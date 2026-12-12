@@ -1154,27 +1154,22 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             const ALDGameState* SitesPublic=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
             const bool bFinalField=SitesPublic&&SitesPublic->PublicMatch.Showdown.bStarted;
             const uint8 CampSegment=SitesPublic?SitesPublic->PublicMatch.Timeline.FieldSegment:0;
-            // Every standing camp of a timed field segment has that segment's growth stage (LDHUD::StandingCampStage), so an
-            // unseen camp's band is known; outside a timed field it reads as base.
-            const int32 SiteBand=LDHUDStyle::CampBand(SitesPublic?LDHUD::StandingCampStage(Cache.Content?&Cache.Content->Get().Parameters:nullptr,
-                SitesPublic->PublicMatch.Timeline):INDEX_NONE);
-            const FLinearColor CampInk=LDHUDStyle::CampBandInk(SiteBand);
-            const FLinearColor CampGlowInk=LDHUDStyle::CampBandGlow(SiteBand);
-            const auto CampGlow=[&](const FVector2f& SiteAt,float SiteEdge)
-            {
-                if(CampGlowInk.A<=0.f){return;}
-                const double GlowRadius=double(SiteEdge)*.72;
-                LDUIPaint::Halo(E,Base+5,G,LDUIPaint::EShape::Circle,FBox2D(FVector2D(SiteAt)-FVector2D(GlowRadius,GlowRadius),FVector2D(SiteAt)+FVector2D(GlowRadius,GlowRadius)),
-                    float(GlowRadius),CampGlowInk,6.f);
-            };
+            // Every standing camp of a timed field segment has that segment's growth stage (LDHUD::StandingCampStage); a camp
+            // diamond takes the own verdict of its tier there (the worst over the tier's species: the site's is not seen).
+            const uint8 SiteStage=uint8(FMath::Max(0,SitesPublic?LDHUD::StandingCampStage(Cache.Content?&Cache.Content->Get().Parameters:nullptr,
+                SitesPublic->PublicMatch.Timeline):0));
+            const FLDProgressionView* ThreatProgression=Cache.Content?PC->ReadOwnProgression():nullptr;
+            const bool bThreat=ThreatProgression&&PC->CombatView.Generation==Own.Match
+                &&CampThreat.Observe(*ThreatProgression,PC->CombatView,*Cache.Content);
             for(FLDMinimapStatic::FSite Site:bFinalField?TArray<FLDMinimapStatic::FSite>():Cache.Sites)
             {
-                // App Spec §5: an Upper, Elite or Ancient camp stands as a High camp until its tier opens.
+                // App Spec §5: an Upper camp stands as a Low camp and an Elite or Ancient camp as a Mid camp until its tier
+                // opens (LDCampGrowth::StandInTier).
                 const ELDDemoCampTier SiteTier=Site.Kind==FLDMinimapStatic::ESite::EliteCamp?ELDDemoCampTier::Elite
                     :Site.Kind==FLDMinimapStatic::ESite::AncientCamp?ELDDemoCampTier::Ancient
                     :Site.Kind==FLDMinimapStatic::ESite::UpperCamp?ELDDemoCampTier::Upper:ELDDemoCampTier::Low;
                 if(LDCampGrowth::Gated(SiteTier)&&Cache.Content&&!LDCampGrowth::TierOpen(Cache.Content->Get().Parameters,SiteTier,CampSegment))
-                {Site.Kind=FLDMinimapStatic::ESite::HighCamp;}
+                {Site.Kind=LDCampGrowth::StandInTier(SiteTier)==ELDDemoCampTier::Low?FLDMinimapStatic::ESite::LowCamp:FLDMinimapStatic::ESite::MidCamp;}
                 const FVector2f At=Spot(FVector(Site.Cm.X,Site.Cm.Y,0.));
                 const FString SiteName=Site.Kind==FLDMinimapStatic::ESite::Capture?FString(LDTerms::CapturePoint)
                     :Site.Kind==FLDMinimapStatic::ESite::LowCamp?FString(LDTerms::CampLow)
@@ -1187,6 +1182,15 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         Cache.Content?*LDHUD::ContentName(&Cache.Content->Get(),Cache.Content->Get().Boss.Id):LDTerms::Boss)
                     :FString(LDTerms::Dorm);
                 const float SiteRadius=Site.Kind==FLDMinimapStatic::ESite::AncientCamp?10.f:Site.Kind==FLDMinimapStatic::ESite::EliteCamp?8.f:7.f;
+                const ELDDemoCampTier ShownTier=Site.Kind==FLDMinimapStatic::ESite::MidCamp?ELDDemoCampTier::Mid
+                    :Site.Kind==FLDMinimapStatic::ESite::HighCamp?ELDDemoCampTier::High:Site.Kind==FLDMinimapStatic::ESite::UpperCamp?ELDDemoCampTier::Upper
+                    :Site.Kind==FLDMinimapStatic::ESite::EliteCamp?ELDDemoCampTier::Elite:Site.Kind==FLDMinimapStatic::ESite::AncientCamp?ELDDemoCampTier::Ancient
+                    :ELDDemoCampTier::Low;
+                const ELDCampThreat SiteVerdict=bThreat?CampThreat.TierVerdict(ShownTier,SiteStage):ELDCampThreat::Unknown;
+                // One step dimmer than the verdict ink, so the own marker and the contenders stand above the camps.
+                const FLinearColor CampVerdictInk=SiteVerdict==ELDCampThreat::Unknown?LDHUDStyle::CampBandInk(0):LDCampThreat::Ink(SiteVerdict);
+                const FLinearColor CampInk(CampVerdictInk.R*LDHUDStyle::MinimapCampShade,CampVerdictInk.G*LDHUDStyle::MinimapCampShade,
+                    CampVerdictInk.B*LDHUDStyle::MinimapCampShade,CampVerdictInk.A);
                 if (Frame && !Site.CampId.IsNone() && Frame->WitnessedEmptyCamps.Contains(Site.CampId))
                 {
                     Named(At,SiteRadius,SiteName+TEXT(" · 已清空"));
@@ -1203,14 +1207,13 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 switch(Site.Kind)
                 {
                 case FLDMinimapStatic::ESite::Capture:Box(5,At+FVector2f(-.75f,-9.f),FVector2f(1.5f,9.5f),FLinearColor(.94f,.94f,.90f));Box(6,At+FVector2f(.75f,-9.f),FVector2f(6.f,4.f),FLinearColor(.92f,.20f,.16f));break;
-                // Camps grow with their tier and wear their growth band's colour, the same as their world labels; the top band
-                // glows red.
-                case FLDMinimapStatic::ESite::LowCamp:CampGlow(At,6.5f);Diamond(5,At,6.5f,Ink);Diamond(6,At,4.5f,CampInk);break;
-                case FLDMinimapStatic::ESite::MidCamp:CampGlow(At,8.75f);Diamond(5,At,8.75f,Ink);Diamond(6,At,6.5f,CampInk);break;
-                case FLDMinimapStatic::ESite::HighCamp:CampGlow(At,11.f);Diamond(5,At,11.f,Ink);Diamond(6,At,8.5f,CampInk);Diamond(7,At,3.f,Ink);break;
-                case FLDMinimapStatic::ESite::UpperCamp:CampGlow(At,12.5f);Diamond(5,At,12.5f,Ink);Diamond(6,At,9.75f,CampInk);Diamond(7,At,3.75f,Ink);break;
-                case FLDMinimapStatic::ESite::EliteCamp:CampGlow(At,14.f);Diamond(5,At,14.f,Ink);Diamond(6,At,11.f,CampInk);Diamond(7,At,4.5f,FLinearColor(1.f,.93f,.76f));break;
-                case FLDMinimapStatic::ESite::AncientCamp:CampGlow(At,17.f);Diamond(5,At,17.f,Ink);Diamond(6,At,14.f,CampInk);Diamond(7,At,8.f,Ink);Diamond(8,At,4.f,CampInk);break;
+                // Camps grow with their tier and wear the own verdict's colour, the same as their level badges.
+                case FLDMinimapStatic::ESite::LowCamp:Diamond(5,At,6.5f,Ink);Diamond(6,At,4.5f,CampInk);break;
+                case FLDMinimapStatic::ESite::MidCamp:Diamond(5,At,8.75f,Ink);Diamond(6,At,6.5f,CampInk);break;
+                case FLDMinimapStatic::ESite::HighCamp:Diamond(5,At,11.f,Ink);Diamond(6,At,8.5f,CampInk);Diamond(7,At,3.f,Ink);break;
+                case FLDMinimapStatic::ESite::UpperCamp:Diamond(5,At,12.5f,Ink);Diamond(6,At,9.75f,CampInk);Diamond(7,At,3.75f,Ink);break;
+                case FLDMinimapStatic::ESite::EliteCamp:Diamond(5,At,14.f,Ink);Diamond(6,At,11.f,CampInk);Diamond(7,At,4.5f,FLinearColor(1.f,.93f,.76f));break;
+                case FLDMinimapStatic::ESite::AncientCamp:Diamond(5,At,17.f,Ink);Diamond(6,At,14.f,CampInk);Diamond(7,At,8.f,Ink);Diamond(8,At,4.f,CampInk);break;
                 // Dorm: a small bed, a white pillow on a blue frame.
                 case FLDMinimapStatic::ESite::Dorm:Box(5,At-FVector2f(6.f,4.f),FVector2f(12.f,8.f),Ink);Box(6,At-FVector2f(5.f,3.f),FVector2f(10.f,6.f),FLinearColor(.25f,.62f,1.f));Box(7,At-FVector2f(5.f,3.f),FVector2f(3.f,6.f),FLinearColor(.95f,.96f,.98f));break;
                 // Boss patrol point: a gold dot on an ink disc.
@@ -1247,13 +1250,16 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),MoveTemp(Ring),ESlateDrawEffect::None,FLinearColor(1.f,.32f,.28f,.95f),2.f,5.f);
                 }
             }
-            if(Public->PublicMatch.Generation==Own.Match&&(Drop.Phase==ELDAirdropPhase::Announced||Drop.Phase==ELDAirdropPhase::Landed))
+            // 天降横财: the hotspot's own drops draw like the field airdrop.
+            for(const FLDAirdropView* Shown:{&Drop,&Public->PublicMatch.Daily.RainDrop})
+            if(Public->PublicMatch.Generation==Own.Match&&(Shown->Phase==ELDAirdropPhase::Announced||Shown->Phase==ELDAirdropPhase::Landed))
             {
-                const FVector2f At=Spot(Drop.PositionCm);const FLinearColor Orange=ALDAirdropMarker::Color();
+                const FLDAirdropView& Each=*Shown;
+                const FVector2f At=Spot(Each.PositionCm);const FLinearColor Orange=ALDAirdropMarker::Color();
                 Box(5,At-FVector2f(7.f,7.f),FVector2f(14.f,14.f),Ink);Box(6,At-FVector2f(6.f,6.f),FVector2f(12.f,12.f),Orange);
-                if(Drop.Phase==ELDAirdropPhase::Landed){Box(7,At-FVector2f(4.f,4.f),FVector2f(8.f,8.f),FLinearColor(.55f,.36f,.16f));Box(7,At-FVector2f(4.f,.75f),FVector2f(8.f,1.5f),Ink);}
+                if(Each.Phase==ELDAirdropPhase::Landed){Box(7,At-FVector2f(4.f,4.f),FVector2f(8.f,8.f),FLinearColor(.55f,.36f,.16f));Box(7,At-FVector2f(4.f,.75f),FVector2f(8.f,1.5f),Ink);}
                 else{Box(7,At-FVector2f(4.f,4.f),FVector2f(8.f,8.f),Ink);}
-                Named(At,9.f,Drop.Phase==ELDAirdropPhase::Landed?FString(LDTerms::AirdropLanded):FString(LDTerms::Airdrop)+TEXT(" · 快到了"));
+                Named(At,9.f,Each.Phase==ELDAirdropPhase::Landed?FString(LDTerms::AirdropLanded):FString(LDTerms::Airdrop)+TEXT(" · 快到了"));
             }
             if(Public->PublicMatch.Generation==Own.Match)
             {
@@ -1381,18 +1387,20 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         Named(At,Camp.bElite?18.f:14.f,Camp.bElite?LDTerms::CommissionEliteCamp:LDTerms::CommissionMidCamp);
                     }
                 }
-                // APP_SPEC §2.1 全城直播: every contender's published position is public by the hotspot's rule (an explicit
-                // exception to fog): a seat-ink dot ringed white, so it never reads as a live sighting.
+                // APP_SPEC §2.1 悬赏 and 烫手山芋: the bounty target's or the bomb holder's published position is public by the
+                // hotspot's rule (an explicit exception to fog): a seat-ink dot ringed in the hotspot's colour.
                 const FLDDailyView& Daily=Public->PublicMatch.Daily;
-                if(Daily.Active==ELDDailyModifier::Livestream)
+                if(Daily.Active==ELDDailyModifier::Bounty||Daily.Active==ELDDailyModifier::HotPotato)
                 {
+                    const bool bBomb=Daily.Active==ELDDailyModifier::HotPotato;
                     for(const FLDDailyMarkView& Mark:Daily.Marks)
                     {
                         const FVector2f At=Spot(Mark.PositionCm);
                         const int32 Seat=LDHUD::SeatOf(Public->DemoLobby,Mark.Contender);
-                        Disc(7,At,13.f,FLinearColor::White);
+                        Disc(7,At,13.f,bBomb?FLinearColor(1.f,.30f,.10f):FLinearColor(1.f,.80f,.20f));
                         Disc(8,At,9.f,Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Grey);
-                        Named(At,7.f,Mark.Contender==Own.ContenderId?FString(TEXT("你")):LDHUD::ObservedContenderName(Public->DemoLobby,Mark.Contender));
+                        const FString Who=Mark.Contender==Own.ContenderId?FString(TEXT("你")):LDHUD::ObservedContenderName(Public->DemoLobby,Mark.Contender);
+                        Named(At,7.f,FString(LDTerms::DailyGlyph(Daily.Active))+TEXT(" ")+Who);
                     }
                 }
                 if(const ULDHUD* Hud=PC->HUDUI.Get())
@@ -1436,20 +1444,20 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 Box(7, At - FVector2f(1.f, 3.5f), FVector2f(2.f, 7.f), Green);
             }
             // Currently visible units only, where their world proxy is presented (the frame sample until it is placed), so
-            // they glide with the world instead of jumping per frame: contenders in their identity tint, camp members amber.
+            // they glide with the world instead of jumping per frame: contenders as seat-ink dots, camp members amber.
             const ALDGameState* PublicState=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
             for(const FLDObservedUnitView& Unit:Frame->Units)
             {
                 FVector Presented=FVector::ZeroVector;const FVector2f At=Spot(Relay->ReadPresentedLocation(Unit.Handle,Unit.ObservationEpoch,Presented)?Presented:FVector(Unit.FeetCm));
                 if(Unit.Kind==ELDObservedUnitKind::Contender)
                 {
-                    // A seat chip in the seat ink (too small for the avatar).
+                    // A dot in the seat ink inside a dark outline and a white edge, so it reads over any ground and camp.
                     int32 Seat=PublicState?LDHUD::SeatOf(PublicState->DemoLobby,Unit.ContenderId):INDEX_NONE;
                     if(Seat==INDEX_NONE){Seat=Unit.Presentation;}
-                    const FBox2D Plate(FVector2D(At)-FVector2D(9.,7.),FVector2D(At)+FVector2D(9.,7.));
-                    LDBroadcastPaint::FillSlab(LDUIPaint::FContext(E,Base+8,G),Base+8,FBox2D(Plate.Min-FVector2D(1.5,1.5),Plate.Max+FVector2D(1.5,1.5)),Ink);
-                    LDBroadcastPaint::FillSlab(LDUIPaint::FContext(E,Base+9,G),Base+9,Plate,Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Raised);
-                    Named(At,9.f,PublicState?LDHUD::ObservedContenderName(PublicState->DemoLobby,Unit.ContenderId):FString());
+                    Disc(8,At,21.f,FLinearColor::White);
+                    Disc(9,At,18.f,LDBroadcast::Ink);
+                    Disc(10,At,13.f,Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Raised);
+                    Named(At,10.f,PublicState?LDHUD::ObservedContenderName(PublicState->DemoLobby,Unit.ContenderId):FString());
                 }
                 // P6 spec §11.3: the second-hand dealer, a green diamond with a pale core.
                 else if(Unit.Kind==ELDObservedUnitKind::CampMember&&Unit.bPeddler)
@@ -1460,15 +1468,22 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
         }
         if(const APawn* Body=bAlive?PC->GetPawn():nullptr)
         {
-            // Own living body as an arrow along its facing (straight up in 跟随角色朝向).
+            // Own living body: the largest mark, an orange arrow along its facing (straight up in 跟随角色朝向) inside a white
+            // ring on a faint orange disc, so it is found first among the camps and contenders.
             const FVector2f At=Spot(Body->GetActorLocation());const FVector Facing=Body->GetActorForwardVector();
             FVector2f Ahead=FVector2f(float(Facing.X*View.Right.X+Facing.Y*View.Right.Y),float(-(Facing.X*View.Forward.X+Facing.Y*View.Forward.Y))).GetSafeNormal();
             if(Ahead.IsNearlyZero()){Ahead=FVector2f(0.f,-1.f);}
             const FVector2f Across(-Ahead.Y,Ahead.X);
-            const TArray<FVector2f> Arrow={At+Ahead*7.f,At-Ahead*5.f+Across*5.f,At-Ahead*2.f,At-Ahead*5.f-Across*5.f};
-            MinimapScanRuns(Arrow,[&Box](float X,float Y,float Width){Box(10,FVector2f(X,Y),FVector2f(Width,1.f),LDBroadcast::Orange);});
-            TArray<FVector2f> Rim=Arrow;Rim.Add(Arrow[0]);Lines(11,Rim,Ink,1.f);
-            Named(At,8.f,TEXT("你"));
+            Disc(10,At,24.f,LDBroadcast::Orange.CopyWithNewOpacity(.25f));
+            {
+                TArray<FVector2f> Ring;
+                for(int32 Step=0;Step<=24;++Step){const float Angle=float(UE_DOUBLE_TWO_PI*Step/24.);Ring.Add(At+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*12.f);}
+                Lines(11,Ring,FLinearColor::White,2.f);
+            }
+            const TArray<FVector2f> Arrow={At+Ahead*10.f,At-Ahead*8.f+Across*8.f,At-Ahead*3.5f,At-Ahead*8.f-Across*8.f};
+            MinimapScanRuns(Arrow,[&Box](float X,float Y,float Width){Box(12,FVector2f(X,Y),FVector2f(Width,1.f),LDBroadcast::Orange);});
+            TArray<FVector2f> Rim=Arrow;Rim.Add(Arrow[0]);Lines(13,Rim,Ink,1.f);
+            Named(At,13.f,TEXT("你"));
         }
         // Actual camera's footprint on Z = OwnFootZ (0 when dead/bodiless) so elevated terrain adds zero parallax offset.
         int32 W=0,H=0;PC->GetViewportSize(W,H);TArray<FVector2f> Footprint;

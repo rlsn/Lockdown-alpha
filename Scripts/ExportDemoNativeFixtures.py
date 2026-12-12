@@ -313,7 +313,7 @@ def parameter_projection(parameters):
         ("DORM.MaxHPRatioPerSec", "DormMaxHPRegenBp"),
         ("CAMP.ReturnDeadEndSec", "CampReturnDeadEndMs"),
         ("CAMP.GrowthHPRatioPerStage", "CampGrowthHPPerStageBp"), ("CAMP.GrowthAttackRatioPerStage", "CampGrowthAttackPerStageBp"),
-        ("CAMP.GrowthResistPerStage", "CampGrowthResistPerStageP2"), ("CAMP.GrowthRewardXPRatioPerStage", "CampGrowthRewardXPPerStageBp"), ("CAMP.ClearHealMaxRatio", "CampClearHealMaxBp"), ("CAMP.ClearHealFlat", "CampClearHealFlatP2"), ("CAMP.ClearMomentum", "CampClearMomentumP2"), ("CAMP.ClearOrbSec", "CampClearOrbMs"),
+        ("CAMP.GrowthResistPerStage", "CampGrowthResistPerStageP2"), ("CAMP.GrowthRewardXPRatioPerStage", "CampGrowthRewardXPPerStageBp"), ("CAMP.ThornsShare", "CampThornsShareBp"), ("CAMP.ThreatRiskyHPLoss", "CampThreatRiskyHPLossBp"), ("CAMP.ThreatCannotHPLoss", "CampThreatCannotHPLossBp"), ("UNIT.BodySeparationSpeedRatio", "BodySeparationSpeedBp"), ("CAMP.ClearHealMaxRatio", "CampClearHealMaxBp"), ("CAMP.ClearHealFlat", "CampClearHealFlatP2"), ("CAMP.ClearMomentum", "CampClearMomentumP2"), ("CAMP.ClearOrbSec", "CampClearOrbMs"),
         ("AIRDROP.ExpireSec", "AirdropExpireMs"), ("CAMPMARK.RevealSec", "CampMarkRevealMs"), ("COMMISSION.MidRewardRatio", "CommissionMidRewardBp"),
         ("AIRDROP.AnnounceLeadSec", "AirdropAnnounceLeadMs"), ("LEADER.RefreshSec", "LeaderRefreshMs"), ("LEADER.SurvivalPointSec", "LeaderSurvivalPointMs"),
         ("RUNE.GroundSec", "RuneGroundMs"),
@@ -342,6 +342,7 @@ def parameter_projection(parameters):
         ("AIRDROP.HealMaxHPRatio", "AirdropHealMaxHPBp"), ("AIRDROP.Momentum", "AirdropMomentumP2"),
         ("AIRDROP.MoveSpeedRatio", "AirdropMoveSpeedBp"),
         ("COMBAT.BreachPerStack", "BreachPerStackP2"), ("COMBAT.BreachSec", "BreachMs"),
+        ("COMBAT.BreachResistRatio", "BreachResistRatioBp"), ("STAT.MaxHP.LevelAmpPerLevel", "MaxHPLevelAmpBp"),
         ("COMBAT.BurnPerSec", "BurnPerSecP2"), ("COMBAT.BurnAPRatioPerSec", "BurnAPRatioBp"),
         ("COMBAT.BurnTickSec", "BurnTickMs"), ("COMBAT.BurnSec", "BurnMs"),
         # #198 elements and reactions.
@@ -413,6 +414,9 @@ def parameter_projection(parameters):
         ("COMBAT.RotHealCut", "ratio", "Elements.RotHealCutBp"),
         ("COMBAT.RotPerSec", "points", "Elements.RotPerSecP2"),
         ("COMBAT.RotAPRatioPerSec", "ratio", "Elements.RotAPRatioPerSecBp"),
+        ("COMBAT.ElementSkillRatio", "ratio", "Elements.ElementSkillRatioBp"),
+        ("COMBAT.BurnSkillRatioPerSec", "ratio", "Elements.BurnSkillRatioPerSecBp"),
+        ("COMBAT.RotSkillRatioPerSec", "ratio", "Elements.RotSkillRatioPerSecBp"),
         ("COMBAT.RotTickSec", "s", "Elements.RotTickMs"),
         ("COMBAT.PushSec", "s", "Elements.PushMs"),
         ("COMBAT.ConductRatio", "ratio", "Elements.ConductRatioBp"),
@@ -477,7 +481,11 @@ def parameter_projection(parameters):
     result["Cards"]["RestMechanismOffers"] = parameters["REST.MechanismOffers"]
     result["Cards"]["VocabWeightBp"] = scalar(parameters["CARDS.VocabWeight"])
     result["Cards"]["OfferScoreWeightBp"] = scalar(parameters["CARDS.OfferScoreWeight"])
+    for source, dest in (('SkillScaleStrengthAD', 'SkillScaleStrengthADBp'), ('SkillScaleBrainsAP', 'SkillScaleBrainsAPBp'), ('SkillScalePhysiqueMaxHP', 'SkillScalePhysiqueMaxHPBp'), ('SkillScaleThickSkinResist', 'SkillScaleThickSkinResistBp'), ('SkillScaleAgilityAttackSpeed', 'SkillScaleAgilityP2'), ('BasicScaleStrengthAD', 'BasicScaleStrengthADBp'), ('BasicScaleBrainsAP', 'BasicScaleBrainsAPBp'), ('BasicScalePhysiqueMaxHP', 'BasicScalePhysiqueMaxHPBp'), ('BasicScaleThickSkinResist', 'BasicScaleThickSkinResistBp'), ('BasicScaleAgilityAttackSpeed', 'BasicScaleAgilityP2'), ('MalletHandsShare', 'MalletHandsShareBp')):
+        result["Cards"][dest] = scalar(parameters["CARDS." + source])
     result["Cards"]["IdleCarryMs"] = scalar(parameters["CARDS.IdleCarrySec"])
+    result["Cards"]["FistSkillShareBp"] = scalar(parameters["CARDS.FistSkillShare"])
+    result["Cards"]["FistSkillCooldownMs"] = scalar(parameters["CARDS.FistSkillCooldownSec"])
     o = lambda key: parameters["OBJECTIVE." + key]
     result["Objective"] = {
         "StartMs": scalar(o("StartSec")), "AnnounceLeadMs": scalar(o("AnnounceLeadSec")), "FlagWindowMs": scalar(o("FlagWindowSec")),
@@ -486,14 +494,14 @@ def parameter_projection(parameters):
     }
     d = lambda key: parameters["DAILY." + key]
     result["Daily"] = {
-        "VoteCandidates": d("VoteCandidates"), "VoteMs": scalar(d("VoteSec")), "FogVisionCutBp": scalar(d("FogVisionCut")),
+        "VoteCandidates": d("VoteCandidates"), "VoteMs": scalar(d("VoteSec")), 
         "TyphoonIntervalMs": scalar(d("TyphoonIntervalSec")), "TyphoonPushCm": rational(d("TyphoonPushCm")),
         "TyphoonWarnMs": scalar(d("TyphoonWarnSec")), "BumperDashCooldownCutBp": scalar(d("BumperDashCooldownCut")),
         "BumperPushCm": rational(d("BumperPushCm")), "PinballBounceRatioBp": scalar(d("PinballBounceRatio")),
         "PinballBounceCount": d("PinballBounceCount"), "PinballTransferRatioBp": scalar(d("PinballTransferRatio")),
         "SwapIntervalMs": scalar(d("SwapIntervalSec")), "SwapWarnMs": scalar(d("SwapWarnSec")),
         "ContagionRadiusCm": rational(d("ContagionRadiusCm")), "ContagionCooldownMs": scalar(d("ContagionCooldownSec")),
-        "LivestreamRefreshMs": scalar(d("LivestreamRefreshSec")),
+        "IceBrakeScaleBp": scalar(d("IceBrakeScale")), "IceAccelScaleBp": scalar(d("IceAccelScale")), "TyphoonProjectileTurnBp": scalar(d("TyphoonProjectileTurn")), "HideStillMs": scalar(d("HideStillSec")), "HideRevealMs": scalar(d("HideRevealSec")), "BountyKillScoreScaleBp": scalar(d("BountyKillScoreScale")), "PotatoFuseMs": scalar(d("PotatoFuseSec")), "PotatoDamageBp": scalar(d("PotatoDamage")), "PotatoPassImmuneMs": scalar(d("PotatoPassImmuneSec")), "PotatoRespawnMs": scalar(d("PotatoRespawnSec")), "TetherReachCm": rational(d("TetherReachCm")), "TetherMs": scalar(d("TetherSec")), "TetherLengthCm": rational(d("TetherLengthCm")), "TetherRetieMs": scalar(d("TetherRetieSec")), "FreeSkillCooldownCutBp": scalar(d("FreeSkillCooldownCut")), "FreeSkillHPCostBp": scalar(d("FreeSkillHPCost")), "AirdropIntervalMs": scalar(d("AirdropIntervalSec")), "GrowPerKillBp": scalar(d("GrowPerKill")), "GrowMaxStacks": d("GrowMaxStacks"),
     }
     a = lambda key: parameters["AFFIX." + key]
     result["Affix"] = {

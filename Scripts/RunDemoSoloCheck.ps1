@@ -7,7 +7,7 @@ $output=New-LDArtifactDirectory 'DemoSolo-CameraAndVisibility'
 $launch=Get-LDGameLaunch -EngineRoot $EngineRoot -PackageRoot $PackageRoot -Output $output
 $report=Join-Path $launch.ProbeOutput 'Solo.json'
 $log=Join-Path $output 'Solo.log'
-$arguments='-unattended -nop4 -nosound -windowed -RenderOffScreen -ResX=1280 -ResY=720 -LDDemoSoloProbe -LDDemoSoloOutput="{0}" -abslog="{1}"' -f $report,$log
+$arguments='-unattended -nop4 -nosound -windowed -RenderOffScreen -ExecCmds="t.MaxFPS 15" -ResX=1280 -ResY=720 -LDDemoSoloProbe -LDDemoSoloOutput="{0}" -abslog="{1}"' -f $report,$log
 $process=$null
 try {
     $process=Start-Process -FilePath $launch.Binary -ArgumentList (Format-LDGameArguments -Launch $launch -Url '/Game/Lockdown/Generated/Maps/L_Demo?Name=SoloCameraCheck' -Arguments $arguments) -WindowStyle Hidden -PassThru

@@ -84,8 +84,8 @@ function Start-FaultRole {
     $user = Join-Path $output "$Phase-$Role-User"
     New-Item -ItemType Directory -Path $user | Out-Null
     # Roles that read the frontend or press menu buttons need Slate to tick, so they render offscreen.
-    $render = if ($Phase -eq 'Leave' -and $Role -eq 'Client1') { '-windowed -RenderOffScreen -ForceRes -ResX=1920 -ResY=1080' }
-        elseif ($Ui) { '-windowed -RenderOffScreen -ResX=960 -ResY=540' } else { '-nullrhi' }
+    $render = if ($Phase -eq 'Leave' -and $Role -eq 'Client1') { '-windowed -RenderOffScreen -ExecCmds="t.MaxFPS 15" -ForceRes -ResX=1920 -ResY=1080' }
+        elseif ($Ui) { '-windowed -RenderOffScreen -ExecCmds="t.MaxFPS 15" -ResX=960 -ResY=540' } else { '-nullrhi' }
     $portArgument = if ($Port) { "-port=$Port" } else { '' }
     $probeArguments = @(
         if ($ClosedPort) { "-LDDemoSessionFaultClosedPort=$ClosedPort" }

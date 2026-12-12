@@ -49,7 +49,7 @@ NATIVE_ENUMS = {
 # Inclusive native numbers that are never reused (#198 retires the passives, cower, attribute cards, their statuses and
 # unused ops; #287 P2 retires the components 1-63 below the cards; P4 retires the grievous status and operation and the
 # projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
-RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [226, 227], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [314, 315], [322, 322], [338, 339], [341, 341], [344, 349], [351, 351], [356, 356], [364, 364], [368, 368], [370, 370], [374, 374], [379, 379], [382, 382], [384, 385], [392, 392], [398, 398], [400, 400], [404, 404], [407, 407]],
+RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [226, 227], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [314, 315], [322, 322], [338, 339], [341, 341], [344, 349], [351, 351], [356, 356], [364, 364], [368, 368], [370, 370], [374, 374], [379, 379], [382, 382], [384, 385], [392, 392], [398, 398], [400, 400], [404, 404], [407, 407], [414, 414]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
                   "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [282, 282], [285, 285], [292, 292], [297, 297], [299, 299], [302, 302], [306, 306], [314, 314], [316, 317], [328, 328], [330, 330]]}
 # #97: the camp difficulty tiers (Low < Mid < High < Upper < Elite < Ancient), three species each; the Boss is its own
@@ -737,7 +737,7 @@ _CARD_MAGNITUDES = {
     "creation_burst": ("ratio", "radius"),
     "share_yield": ("ratio",), "link_line": ("ratio", "hp", "radius", "duration"), "tab": ("duration",),
     "blink_back": ("window",),
-    "chase_steal": ("ratio", "resist"), "element_handoff": ("window",), "juggle": ("ratio",),
+    "chase_steal": ("ratio", "resist_ratio"), "element_handoff": ("window",), "juggle": ("ratio",),
     "bulk_shove": ("distance",), "hp_paid_damage": ("ratio",),
 }
 def _validate_build_card(row, ops, zone_interval):
@@ -1243,7 +1243,7 @@ def validate_numbers(data):
                 "AIRDROP.PickupRadiusCm", "CAMP.ClearOrbRadiusCm",
                 "TURF.DeliveryRadiusCm", "TURF.PickupRadiusCm",
                 "OBJECTIVE.FlagRadiusCm", "OBJECTIVE.ArenaRadiusCm", "EXPLORE.LockerRadiusCm", "EXPLORE.PeddlerOffsetCm",
-                "DAILY.TyphoonPushCm", "DAILY.BumperPushCm", "DAILY.ContagionRadiusCm", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm",
+                "DAILY.TyphoonPushCm", "DAILY.BumperPushCm", "DAILY.ContagionRadiusCm", "DAILY.TetherReachCm", "DAILY.TetherLengthCm", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm",
                 "FIELD.SpawnPatrolMarginCm", "FIELD.MapRecoverySeparationCm", "FIELD.MapRecoverySightCm",
                 "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm",
                 "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm"):
@@ -1501,7 +1501,14 @@ def _validate_pacing(data, timed_field):
             "the vote closes inside every planning window, leaving time to react")
     require(p("DAILY.TyphoonWarnSec") < p("DAILY.TyphoonIntervalSec") and p("DAILY.SwapWarnSec") < p("DAILY.SwapIntervalSec"),
             "InvalidTiming", "DAILY", "a periodic hotspot is announced inside its own interval")
-    for key in ("DAILY.FogVisionCut", "DAILY.BumperDashCooldownCut", "DAILY.PinballBounceRatio", "DAILY.PinballTransferRatio",
+    require(p("DAILY.PotatoRespawnSec") < p("DAILY.PotatoFuseSec") and p("DAILY.HideRevealSec") > 0,
+            "InvalidTiming", "DAILY", "a bomb is handed out again before the next one's fuse runs out")
+    require(p("DAILY.TetherReachCm") <= p("DAILY.TetherLengthCm"), "InvalidGeometry", "DAILY.TetherReachCm",
+            "a tie forms with its rope slack, never already past its length")
+    require(p("DAILY.BountyKillScoreScale") >= 1 and params["DAILY.GrowMaxStacks"] >= 1, "NumericDomain", "DAILY",
+            "a bounty never shrinks the kill score and growth stacks at least once")
+    for key in ("DAILY.IceBrakeScale", "DAILY.IceAccelScale", "DAILY.TyphoonProjectileTurn", "DAILY.PotatoDamage",
+                "DAILY.FreeSkillCooldownCut", "DAILY.FreeSkillHPCost", "DAILY.GrowPerKill", "DAILY.BumperDashCooldownCut", "DAILY.PinballBounceRatio", "DAILY.PinballTransferRatio",
                 "AFFIX.AuditTelegraphCut"):
         require(0 < p(key) < 1, "NumericDomain", key, "a cut or kept share stays strictly between zero and one")
     require(p("AFFIX.TeambuildXPScale") >= 1, "NumericDomain", "AFFIX", "an affix reward never shrinks the base reward")

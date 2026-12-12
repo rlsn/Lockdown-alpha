@@ -51,7 +51,7 @@ namespace LDEffectOpRegistryDetail
             TEXT("share_yield link_line tab blink_back home_turf projectile_carry shield_damage chase_steal ")
             TEXT("element_handoff juggle bulk_shove hp_paid_damage ")},
         {TEXT("CardToo"),
-            TEXT("empower_basic breach burn shield_burst_break ")},
+            TEXT("empower_basic breach burn shield_burst_break hp_damage ")},
         {TEXT("BuildPayload"),
             TEXT("damage shield dash slow stun dispel_slow knockback zone zone_slow zone_damage breach burn zone_burn ")
             TEXT("contact_trap wet electrify chain_bounce zone_wet projectile_pierce pull momentum_gain momentum_steal ")
@@ -76,7 +76,7 @@ namespace LDEffectOpRegistryDetail
             TEXT("basic_projectile combo_sweep combo_cast speed_factor hit_growth control_amp dash_ram tally ")
             TEXT("brain_speed spellblade_echo heavy_mallet projectile_flight_amp eagle_stance runaway_train ")
             TEXT("skate_blade tonnage_crush hulking_presence iron_hedgehog rogue_works martial_scholar delivery_amp ")
-            TEXT("bag_burst crit_heal armor_to_ad chase_steal ")},
+            TEXT("bag_burst crit_heal armor_to_ad chase_steal fuel_the_fire hp_damage bleed tally_double ")},
         {TEXT("DeliversSelf"),
             TEXT("damage shield dash slow stun dispel_slow knockback zone zone_slow zone_damage breach burn zone_burn ")
             TEXT("contact_trap wet electrify zone_wet projectile_pierce pull momentum_gain momentum_steal dash_back ")

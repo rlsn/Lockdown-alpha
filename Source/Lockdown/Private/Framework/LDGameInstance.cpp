@@ -36,6 +36,14 @@
 
 namespace
 {
+    // The applied VSync differs from the player's setting, unless only because a menu page holds vsync on
+    // (ULDGameEngine::SyncMenuVSync): that hold never reaches the saved settings and ends in the match.
+    bool IsPlayerVSyncUnapplied(const UGameUserSettings& Settings)
+    {
+        const auto* Engine = Cast<ULDGameEngine>(GEngine);
+        return Settings.IsVSyncDirty() && !(Engine && Engine->IsMenuVSyncHeld());
+    }
+
     // A pending connection that fails is a failed join; an established game connection that fails interrupts
     // a session. The frontend adds its own context prefix, so these texts carry only the reason. The engine's raw
     // detail (addresses, connection names, timers) stays in its own log line and is not shown to the player.
@@ -580,7 +588,7 @@ FLDDisplaySettingsResult ULDGameInstance::ApplyDisplaySettings(const FLDDisplayS
     Settings->ScalabilityQuality = TargetQuality;
     Settings->ApplyNonResolutionSettings();
     bDisplaySettingsDirty = true;
-    if (Settings->IsVSyncDirty() || Scalability::GetQualityLevels() != Draft.Quality)
+    if (IsPlayerVSyncUnapplied(*Settings) || Scalability::GetQualityLevels() != Draft.Quality)
     { return SetDisplayResult(ELDDisplaySettingsStatus::ApplyFailed, TEXT("显示或画质没有完全应用，可能被引擎覆盖设置锁定；尚未保存。")); }
     // The default render scale (0) is a no-op in the engine; without this, restoring defaults kept the old scale until restart.
     auto* ScreenPercentage = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
@@ -594,7 +602,7 @@ FLDDisplaySettingsResult ULDGameInstance::RetryDisplaySave()
     auto* Settings = DisplaySettingsOwner();
     if (!Settings) { return SetDisplayResult(ELDDisplaySettingsStatus::Unavailable, TEXT("保存显示设置需要可交互的游戏窗口。")); }
     const auto Expected = FLDDisplaySettings::Read(*Settings);
-    if (!Expected.IsValid() || Settings->IsVSyncDirty() || Scalability::GetQualityLevels() != Expected.Quality)
+    if (!Expected.IsValid() || IsPlayerVSyncUnapplied(*Settings) || Scalability::GetQualityLevels() != Expected.Quality)
     { return SetDisplayResult(ELDDisplaySettingsStatus::ApplyFailed, TEXT("请求的显示设置没有完全应用，尚未保存。")); }
     bDisplaySettingsDirty = true;
     if (!GConfig)

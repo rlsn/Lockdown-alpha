@@ -20,6 +20,7 @@
 #include "UI/LDStatBar.h"
 #include "UI/LDUIRoot.h"
 #include "UI/LDWorkshop.h"
+#include "Development/LDBreakoutPresets.h"
 #include "Combat/LDCombatElements.h"
 #include "UnrealClient.h"
 
@@ -207,6 +208,15 @@ public:
             Check(View->bHasCardOffer&&View->BankedOffers.Num()>=2,TEXT("The grant banks several card batches, all drawn"),
                 FString::Printf(TEXT("head %d banked %d queued %d"),View->bHasCardOffer?1:0,View->BankedOffers.Num(),int32(View->QueuedCardOffers)));
             Open(*PC,false);
+            // -LDBuildRingBreakdown: only the damage breakdown shots (拳师, a breakout build with punch cards: Q's breakdown,
+            // then the body's basic attack).
+            if(FParse::Param(FCommandLine::Get(),TEXT("LDBuildRingBreakdown"))&&!LDBreakoutPresets::All().IsEmpty())
+            {
+                const TArray<FLDBreakoutPreset>& Presets=LDBreakoutPresets::All();
+                const FLDBreakoutPreset* Boxer=Presets.FindByPredicate([](const FLDBreakoutPreset& Each){return FString(Each.Id)==TEXT("breakout_boxer");});
+                Dev(*PC,ELDDevTestOp::ApplyBreakoutPreset,0,FName(Boxer?Boxer->Id:Presets[0].Id));
+                Stage=12;Step=0;At=Now;return true;
+            }
             Stage=6;Step=0;Shot=0;Due=Now+1.;
             Plan.Reset();
             {
@@ -236,12 +246,8 @@ public:
         case 6:
             if(RunPlan(*PC,Now)){return true;}
             Check(Tray(*PC)&&Tray(*PC)->IsTrayOpen(),TEXT("The Workshop key opens the build page read-only on the field"));
-            if(ULDWorkshop* Page=Ring(*PC))
-            {
-                Page->ProbeClick(EHit::Option,0,0);
-                Check(!(Tray(*PC)&&Tray(*PC)->HasPendingRequest()),TEXT("A click on an option of the read-only page sends nothing"));
-                Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
-            }
+            // Picking on the field is allowed (PO 2026-11-30 quick pick), so no click is checked here.
+            if(ULDWorkshop* Page=Ring(*PC)){Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);}
             if(PC->HUDUI&&Tray(*PC)&&Tray(*PC)->IsTrayOpen()){PC->HUDUI->ToggleWorkshop();}
             if(!Error.IsEmpty()){return Finish();}
             Resize(*PC,1920,1080);
@@ -310,6 +316,49 @@ public:
             Check(World->IsPaused(),TEXT("The menu of a one-human room pauses the match"));
             if(PC->RootUI&&PC->RootUI->IsMenuOpen()){PC->RootUI->ToggleMenu();}
             Check(!World->IsPaused(),TEXT("Closing the menu resumes the match"));
+            // Last (it resets the build): a breakout sample's max-level build, the page open with Q's damage breakdown.
+            if(LDBreakoutPresets::All().IsEmpty()){return Finish();}
+            Dev(*PC,ELDDevTestOp::ApplyBreakoutPreset,0,FName(LDBreakoutPresets::All()[0].Id));
+            Stage=12;Step=0;At=Now;return true;
+        case 12:
+            // The R1 hotspot vote closes first, so its band never covers the hover shots.
+            if(Now-At<9.){return true;}
+            // Three library cards for the hover shots (a build card, a growing body card, an element card), one DEV request
+            // at a time.
+            {
+                static const TCHAR* const HoverCards[]={TEXT("build_heavy"),TEXT("card_kill_streak"),TEXT("build_blaze")};
+                if(Step<UE_ARRAY_COUNT(HoverCards))
+                {
+                    if(Now-At>=9.+Step*.8&&Dev(*PC,ELDDevTestOp::GrantCard,1,FName(HoverCards[Step]))){++Step;}
+                    return true;
+                }
+                if(Now-At<9.+Step*.8+.8){return true;}
+            }
+            Open(*PC,true);
+            Stage=13;Step=0;Shot=0;Due=Now+1.;
+            Plan.Reset();
+            {
+                FShot& Breakdown=Plan.AddDefaulted_GetRef();Breakdown.Name=TEXT("Page_Breakdown_1920x1080.png");
+                Breakdown.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.ProbeClick(EHit::Row,1,INDEX_NONE);};
+                FShot& Basic=Plan.AddDefaulted_GetRef();Basic.Name=TEXT("Page_Breakdown_Basic_1920x1080.png");
+                Basic.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.ProbeClick(EHit::Row,0,INDEX_NONE);};
+                // The three granted cards' hovers in the library (the PO's card-hover review: build, body, element).
+                for(const TCHAR* Card:{TEXT("build_heavy"),TEXT("card_kill_streak"),TEXT("build_blaze")})
+                {
+                    FShot& Hover=Plan.AddDefaulted_GetRef();Hover.Name=FString::Printf(TEXT("Hover_%s_1920x1080.png"),Card);
+                    const FName Id(Card);
+                    Hover.Setup=[Id](ALDPlayerController&,ULDWorkshop& Page)
+                    {
+                        Page.ShowTab(ULDWorkshop::ETab::Library);
+                        for(int32 Index=0;Index<Page.View().Batches.Num();++Index){Page.ExpandBatch(Index,false);}
+                        const int32 At=Page.View().Hand.IndexOfByPredicate([&Id](const LDBuildRing::FCard& Each){return Each.Definition==Id;});
+                        Page.PinHover(At==INDEX_NONE?EHit::None:EHit::Hand,INDEX_NONE,At);
+                    };
+                }
+            }
+            return true;
+        case 13:
+            if(RunPlan(*PC,Now)){return true;}
             return Finish();
         default: return Finish();
         }
@@ -324,6 +373,9 @@ public:
             FShot& Rest=Plan.AddDefaulted_GetRef();Rest.Name=TEXT("Page_Rest_Batches_")+Suffix+TEXT(".png");Rest.Width=Case.X;Rest.Height=Case.Y;Rest.Text=Case.Z/100.f;
             Rest.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Offers);W.PinHover(EHit::Option,0,1);};
         }
+        // The card installed on Q hovered: it keeps its skill's real numbers.
+        FShot& Installed=Plan.AddDefaulted_GetRef();Installed.Name=TEXT("Hover_installed_q0_1920x1080.png");
+        Installed.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Offers);W.PinHover(EHit::Installed,1,0);};
         // Two batches open to compare, the last one's first option hovered.
         FShot& Two=Plan.AddDefaulted_GetRef();Two.Name=TEXT("Page_Rest_TwoOpen_1920x1080_100.png");
         Two.Setup=[](ALDPlayerController&,ULDWorkshop& W)

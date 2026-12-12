@@ -81,20 +81,20 @@ bool RunCampCost(FAutomationTestBase& Test)
     Input.Attributes = L1;
     Input.EngagementBudgetMs = Budget;
     bool bGood = Test.TestEqual(TEXT("Level 1 bare MaxHP is the approved 860"), L1.MaxHPP2, int64(86000));
-    // Approved basic-only baseline: small 3 x 2 hits, middle 2 x 6 hits at L1.
+    // Approved basic-only baseline (camp rebalance v2, PO 2026-12-11: Low HP 120, High HP 945 and attack 35): small 3 x 2 hits
+    // at L1; a bare L1 body cannot clear the middle camp (its retaliation exhausts the HP first).
     // Clear time is the first windup plus the remaining basic intervals; each living member retaliates independently.
-    // L1 retaliation sums are (1+3+6) x 11.86 and (5+10) x 42.37 (camp attack x 1.4); no regen is credited.
     bGood &= CheckCamp(Test, TEXT("L1 small camp: 6 player hits, 9 member retaliations"),
         LDOpponentPolicy::EstimateCampCost(Input, *Low, *Catalog), ELDCampCostStatus::Ok, 6065, 6, 9, 10674, 75326);
-    bGood &= CheckCamp(Test, TEXT("L1 middle camp: 12 player hits, 13 member retaliations"),
-        LDOpponentPolicy::EstimateCampCost(Input, *High, *Catalog), ELDCampCostStatus::Ok, 13127, 12, 13, 55081, 30919);
+    bGood &= CheckCamp(Test, TEXT("L1 middle camp is not feasible for a bare body"),
+        LDOpponentPolicy::EstimateCampCost(Input, *High, *Catalog), ELDCampCostStatus::NotFeasible, 39021, 34, 37, 109742, 0);
     FLDCampCostInput Ten = Input;
     Ten.CurrentHpP2 = Ten.MaxHpP2 = L10.MaxHPP2;
     Ten.Attributes = L10;
     bGood &= CheckCamp(Test, TEXT("L10 low camp uses projected attack speed and windup"),
-        LDOpponentPolicy::EstimateCampCost(Ten, *Low, *Catalog), ELDCampCostStatus::Ok, 2149, 3, 3, 3087, L10.MaxHPP2 - 3087);
+        LDOpponentPolicy::EstimateCampCost(Ten, *Low, *Catalog), ELDCampCostStatus::Ok, 5143, 6, 8, 8816, L10.MaxHPP2 - 8816);
     bGood &= CheckCamp(Test, TEXT("L10 high camp"),
-        LDOpponentPolicy::EstimateCampCost(Ten, *High, *Catalog), ELDCampCostStatus::Ok, 7139, 8, 7, 25732, L10.MaxHPP2 - 25732);
+        LDOpponentPolicy::EstimateCampCost(Ten, *High, *Catalog), ELDCampCostStatus::Ok, 23107, 24, 22, 60610, L10.MaxHPP2 - 60610);
 
     bGood &= Test.TestEqual(TEXT("A retaliation landing exactly at the death time counts"),
         LDOpponentPolicy::RetaliationHits(0, 350, 1250, 350), int64(1));
@@ -208,13 +208,18 @@ bool RunCampCostBuild(FAutomationTestBase& Test)
 
     const FLDCampCardExpectation None = LDOpponentPolicy::CampCardExpectation(Catalog->Get(), ELDDemoCampTier::Low, High->ResistP2);
     bGood &= Test.TestTrue(TEXT("A low camp draws no cards"), None.ReflectBp == 0 && None.LeechBp == 0 && None.ExtraMsPerMember == 0
-        && None.AttackSpeedBp == 0 && None.ChaseResistPerStackP2 == 0);
+        && None.AttackSpeedBp == 0 && None.ChaseResistPerStackBp == 0);
     if (LDCampGrowth::CardCount(Catalog->Get().Parameters, ELDDemoCampTier::Elite) > 0)
     {
         const FLDCampCardExpectation Elite =
             LDOpponentPolicy::CampCardExpectation(Catalog->Get(), ELDDemoCampTier::Elite, High->ResistP2);
         bGood &= Test.TestTrue(TEXT("An elite camp expects reflection, leech and a last stand"),
             Elite.ReflectBp > 0 && Elite.LeechBp > 0 && Elite.ExtraMsPerMember > 0);
+        FLDDemoContentDefinitions Whole = Catalog->Get();
+        Whole.Parameters.CampThornsShareBp = 10000;
+        const int64 Full = LDOpponentPolicy::CampCardExpectation(Whole, ELDDemoCampTier::Elite, High->ResistP2).ReflectBp;
+        bGood &= Test.TestEqual(TEXT("Camp reflection is scaled by CAMP.ThornsShare"), Elite.ReflectBp,
+            Full * Catalog->Get().Parameters.CampThornsShareBp / 10000);
     }
 
     FLDOpponentPolicyState State;
@@ -1835,6 +1840,46 @@ bool RunRecoveryEscapeKept(FAutomationTestBase& Test)
     return bGood;
 }
 
+// 连体婴: a body tied to a rival cannot walk away from it (the rope reels it back every step), so instead of running it fights
+// the partner, even below its retreat line; a rope to somebody else changes nothing.
+bool RunTetherPartner(FAutomationTestBase& Test)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(Test, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    using EMode = ELDOpponentMode;
+    FLDOpponentDecisionFrame Frame;
+    if (!BaseFrame(Test, C, Frame)) { return false; }
+    Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5;
+    const FLDOpponentUnit Partner = Unit(2, ELDOpponentUnitKind::Contender, 300, 0);
+    const FLDOpponentUnit Stranger = Unit(3, ELDOpponentUnitKind::Contender, 450, 200);
+    Frame.Units = {Partner};
+    Frame.Public.Daily = ELDDailyModifier::Tether;
+    FLDOpponentPolicyState Untied;
+    bool bGood = Test.TestTrue(TEXT("Untied and below the retreat line the body runs"), LDOpponentPolicy::Decide(Frame, C, Untied).Mode
+        == EMode::Disengage);
+    FLDDailyTetherView Rope;
+    Rope.A = Partner.ContenderId;
+    Rope.B = Frame.Self.ContenderId;
+    Rope.EndsAtMs = 60000;
+    Rope.LengthCm = 600.f;
+    Frame.Public.Tethers = {Rope};
+    FLDOpponentPolicyState Tied;
+    const FLDOpponentDecision Fight = LDOpponentPolicy::Decide(Frame, C, Tied);
+    bGood &= Test.TestTrue(FString::Printf(TEXT("Tied, it fights its partner instead of running (mode %u)"), uint8(Fight.Mode)),
+        Fight.Mode == EMode::Engage && Fight.Body.Handle == Partner.Handle);
+    Frame.Units = {Stranger, Partner};
+    FLDOpponentPolicyState Crowded;
+    const FLDOpponentDecision Kept = LDOpponentPolicy::Decide(Frame, C, Crowded);
+    bGood &= Test.TestTrue(TEXT("with another rival in sight too"), Kept.Mode == EMode::Engage && Kept.Body.Handle == Partner.Handle);
+    Rope.B = Stranger.ContenderId;
+    Frame.Public.Tethers = {Rope};
+    FLDOpponentPolicyState Others;
+    bGood &= Test.TestTrue(TEXT("A rope between two others leaves the body's own choice alone"),
+        LDOpponentPolicy::Decide(Frame, C, Others).Mode == EMode::Disengage);
+    return bGood;
+}
+
 bool RunAirdrop(FAutomationTestBase& Test)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
@@ -2509,6 +2554,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentRecoveryEscapeKeptTest, "Lockdow
 bool FLDDemoOpponentRecoveryEscapeKeptTest::RunTest(const FString& Parameters)
 {
     return LDOpponentPolicyTests::RunRecoveryEscapeKept(*this);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentTetherPartnerTest, "Lockdown.Rules.DemoOpponentPolicy.TetherPartner",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentTetherPartnerTest::RunTest(const FString& Parameters)
+{
+    return LDOpponentPolicyTests::RunTetherPartner(*this);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentInnateDashTest, "Lockdown.Rules.DemoOpponentPolicy.InnateDash",

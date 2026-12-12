@@ -75,28 +75,28 @@ FExpectedAttributes ApprovedLevel(int32 Level)
         Expected.HPRegenPerSec = MakeRational(8, 5);
         break;
     case 2:
-        Expected.MaxHPP2 = 98500; Expected.ADP2 = 7320;
-        Expected.ResistP2 = 2000; Expected.AttackSpeed = MakeRational(867, 1000);
+        Expected.MaxHPP2 = 105395; Expected.ADP2 = 7320;
+        Expected.ResistP2 = 1900; Expected.AttackSpeed = MakeRational(867, 1000);
         Expected.HPRegenPerSec = MakeRational(43, 25);
         break;
     case 4:
-        Expected.MaxHPP2 = 123500; Expected.ADP2 = 7960;
-        Expected.ResistP2 = 2400; Expected.AttackSpeed = MakeRational(901, 1000);
+        Expected.MaxHPP2 = 149435; Expected.ADP2 = 7960;
+        Expected.ResistP2 = 2100; Expected.AttackSpeed = MakeRational(901, 1000);
         Expected.HPRegenPerSec = MakeRational(49, 25);
         break;
     case 5:
-        Expected.MaxHPP2 = 136000; Expected.ADP2 = 8280;
-        Expected.ResistP2 = 2600; Expected.AttackSpeed = MakeRational(459, 500);
+        Expected.MaxHPP2 = 174080; Expected.ADP2 = 8280;
+        Expected.ResistP2 = 2200; Expected.AttackSpeed = MakeRational(459, 500);
         Expected.HPRegenPerSec = MakeRational(52, 25);
         break;
     case 6:
-        Expected.MaxHPP2 = 148500; Expected.ADP2 = 8600;
-        Expected.ResistP2 = 2800; Expected.AttackSpeed = MakeRational(187, 200);
+        Expected.MaxHPP2 = 200475; Expected.ADP2 = 8600;
+        Expected.ResistP2 = 2300; Expected.AttackSpeed = MakeRational(187, 200);
         Expected.HPRegenPerSec = MakeRational(11, 5);
         break;
     case 10:
-        Expected.MaxHPP2 = 198500; Expected.ADP2 = 9880;
-        Expected.ResistP2 = 3600; Expected.AttackSpeed = MakeRational(1003, 1000);
+        Expected.MaxHPP2 = 323555; Expected.ADP2 = 9880;
+        Expected.ResistP2 = 2700; Expected.AttackSpeed = MakeRational(1003, 1000);
         Expected.HPRegenPerSec = MakeRational(67, 25);
         break;
     default:
@@ -160,7 +160,17 @@ bool ExpectExplainedFinals(FAutomationTestBase& Test, const FString& Label, cons
         const LDDemoContent::FExact Ratio = N.Add(N.Add(N.Add(N.Value(Row.LevelGrowth.AdditiveRatio),
             N.Value(Row.PermanentChoices.AdditiveRatio)), N.Value(Row.Cards.AdditiveRatio)), N.Value(Row.Dev.AdditiveRatio));
         // #112 §4: every attribute clamps to its catalog bounds; a clamped row reports it and its final differs from the sum.
-        const bool bExplained = N.EQ(N.Mul(N.Add(N.Value(Row.Base), Flat), N.Add(N.Value(1), Ratio)), N.Value(Row.Final));
+        LDDemoContent::FExact Sum = N.Mul(N.Add(N.Value(Row.Base), Flat), N.Add(N.Value(1), Ratio));
+        // Max HP then grows by the level amp, floored to a hundredth (STAT.MaxHP.LevelAmpPerLevel).
+        const FLDDemoContentParameters& Tuning = Catalog.Get().Parameters;
+        if (Row.Attribute == EAttribute::MaxHP && Tuning.MaxHP.PerLevelP2 > 0 && Tuning.MaxHPLevelAmpBp > 0)
+        {
+            const LDDemoContent::FExact Steps = N.Mul(N.Value(Row.LevelGrowth.Flat), N.Value(100, Tuning.MaxHP.PerLevelP2));
+            const LDDemoContent::FExact Grown = N.Mul(N.Mul(Sum, N.Add(N.Value(1), N.Mul(Steps, N.Value(Tuning.MaxHPLevelAmpBp, 10000)))),
+                N.Value(100));
+            Sum = N.Value(Grown.N.ToInt() / Grown.D.ToInt(), 100);
+        }
+        const bool bExplained = N.EQ(Sum, N.Value(Row.Final));
         bGood &= Test.TestTrue(What + TEXT(" keeps attribute order"), Row.Attribute == static_cast<EAttribute>(Index));
         bGood &= Test.TestTrue(What + TEXT(" final is (base + flat) x (1 + ratio), or clamped and marked"),
             bExplained != Row.bClamped);
@@ -337,7 +347,7 @@ bool RunApprovedLevels(FAutomationTestBase& Test)
     {
         return false;
     }
-    bGood &= Test.TestEqual(TEXT("Level 2 maximum HP is 985"), Projection.Final.MaxHPP2, int64(98500));
+    bGood &= Test.TestEqual(TEXT("Level 2 maximum HP is 985 x 1.07"), Projection.Final.MaxHPP2, int64(105395));
     for (const int32 Level : {4, 5, 6})
     {
         const FString Label = FString::Printf(TEXT("Level %d character"), Level);
@@ -381,7 +391,7 @@ bool RunStatPoints(FAutomationTestBase& Test)
     }
     FLDAttributeProjection Projection;
     bool bGood = true;
-    // #198: ten points into each stat at level 10 (base AD 98.8, max HP 1142, MP regeneration 1.92, resistances 36,
+    // #198: ten points into each stat at level 10 (base AD 98.8, max HP 1985 x 1.63 level amp, MP regeneration 1.92, resistances 27,
     // attack speed 0.75 x 1.18, HP regeneration 2.68); each point adds its stat's PerPoint bonuses once, never compounding.
     struct FStatCase
     {
@@ -393,10 +403,10 @@ bool RunStatPoints(FAutomationTestBase& Test)
     };
     const FLDDemoRational Zero = MakeRational(0);
     const TArray<FStatCase> Stats = {
-        {TEXT("stat_physique"), [](FExpectedAttributes& E) { E.MaxHPP2 = 262500; E.HPRegenPerSec = MakeRational(82, 25); },
+        {TEXT("stat_physique"), [](FExpectedAttributes& E) { E.MaxHPP2 = 427875; E.HPRegenPerSec = MakeRational(82, 25); },
             EAttribute::MaxHP, MakeRational(640), Zero},
-        {TEXT("stat_thick_skin"), [](FExpectedAttributes& E) { E.ResistP2 = 8100; },
-            EAttribute::Resist, MakeRational(45), Zero},
+        {TEXT("stat_thick_skin"), [](FExpectedAttributes& E) { E.ResistP2 = 5700; },
+            EAttribute::Resist, MakeRational(30), Zero},
         {TEXT("stat_strength"), [](FExpectedAttributes& E) { E.ADP2 = 13480; E.CritChanceBp = 650; },
             EAttribute::AD, MakeRational(36), Zero},
         {TEXT("stat_brains"), [](FExpectedAttributes& E) { E.APP2 = 6000; E.CooldownHasteP2 = 1000; E.MomentumRegenPerSec = MakeRational(31, 5); },
@@ -430,9 +440,9 @@ bool RunStatPoints(FAutomationTestBase& Test)
     bGood &= ExpectTerms(Test, TEXT("Ten agility points add one move-speed ratio"),
         Projection.Contributions[int32(EAttribute::MoveSpeed)].PermanentChoices, Zero, MakeRational(3, 50));
 
-    // Points of several stats at level 6 (max HP 910, AD 87, attack speed 0.75 x 1.1, HP regeneration 2.2).
+    // Points of several stats at level 6 (max HP (1485 + 192) x 1.35, AD 87, attack speed 0.75 x 1.1, HP regeneration 2.2).
     FExpectedAttributes Mixed = ApprovedLevel(6);
-    Mixed.MaxHPP2 = 167700;
+    Mixed.MaxHPP2 = 226395;
     Mixed.HPRegenPerSec = MakeRational(119, 50);
     Mixed.ADP2 = 9320;
     Mixed.CritChanceBp = 130;
@@ -498,12 +508,12 @@ bool RunCardStatPoints(FAutomationTestBase& Test)
         return false;
     }
     const FLDDemoRational Zero = MakeRational(0);
-    bool bGood = Test.TestEqual(TEXT("A physique card adds one physique point of max HP"), One.Final.MaxHPP2, Plain.Final.MaxHPP2 + 6400);
+    bool bGood = Test.TestEqual(TEXT("A physique card adds one physique point of max HP (x1.63 at level 10)"), One.Final.MaxHPP2, Plain.Final.MaxHPP2 + 10432);
     bGood &= ExpectTerms(Test, TEXT("The card point sits in the Cards term"), One.Contributions[int32(EAttribute::MaxHP)].Cards,
         MakeRational(64), Zero);
     bGood &= ExpectTerms(Test, TEXT("A card point is no allocated choice"), One.Contributions[int32(EAttribute::MaxHP)].PermanentChoices,
         Zero, Zero);
-    bGood &= Test.TestEqual(TEXT("Each installed copy adds its own point"), Two.Final.MaxHPP2, Plain.Final.MaxHPP2 + 12800);
+    bGood &= Test.TestEqual(TEXT("Each installed copy adds its own point"), Two.Final.MaxHPP2, Plain.Final.MaxHPP2 + 20864);
     bGood &= Test.TestEqual(TEXT("Card and allocated points add alike"), Mixed.Final.ADP2, Plain.Final.ADP2 + 3 * 360);
     bGood &= Test.TestEqual(TEXT("A strength card adds its crit share too"), Mixed.Final.CritChanceBp, Plain.Final.CritChanceBp + 3 * 65);
     return bGood;
@@ -576,10 +586,10 @@ bool RunEnvelope(FAutomationTestBase& Test)
     // Level 16 holds 3 + 15 x 3 = 48 points; every stat stays inside its bound with all of them except max HP (base 2060, AD 118,
     // resistances 48, HP regeneration 3.4, momentum regeneration 5, attack speed 0.75 x 1.3).
     if (!Envelope(TEXT("Physique envelope"), TEXT("stat_physique"), 48)) { return false; }
-    bool bGood = Test.TestEqual(TEXT("HP envelope is 2735 + 48 x 64, under the 20000 maximum"), Projection.Final.MaxHPP2, int64(580700));
+    bool bGood = Test.TestEqual(TEXT("HP envelope is (2735 + 48 x 64) x 2.05, under the 20000 maximum"), Projection.Final.MaxHPP2, int64(1190435));
     bGood &= ExpectRational(Test, TEXT("HP regeneration envelope is 3.4 + 48 x 0.06"), Projection.Final.HPRegenPerSec, MakeRational(157, 25));
     if (!Envelope(TEXT("Thick skin envelope"), TEXT("stat_thick_skin"), 48)) { return false; }
-    bGood &= Test.TestTrue(TEXT("Resistance envelope is 48 + 48 x 4.5"), Projection.Final.ResistP2 == 26400);
+    bGood &= Test.TestTrue(TEXT("Resistance envelope is 33 + 48 x 3"), Projection.Final.ResistP2 == 17700);
     if (!Envelope(TEXT("Strength envelope"), TEXT("stat_strength"), 48)) { return false; }
     bGood &= Test.TestTrue(TEXT("AD envelope is 118 + 48 x 3.6 with 48 x 0.65% crit"),
         Projection.Final.ADP2 == 29080 && Projection.Final.CritChanceBp == 3120);
@@ -600,7 +610,7 @@ bool RunEnvelope(FAutomationTestBase& Test)
         && !Projection.Contributions[int32(EAttribute::CooldownHaste)].bClamped
         && !Projection.Contributions[int32(EAttribute::MomentumRegen)].bClamped);
     if (!Envelope(TEXT("Physique past level 16"), TEXT("stat_physique"), 78)) { return false; }
-    bGood &= Test.TestTrue(TEXT("78 physique: max HP 2735 + 78 x 64 under the 20000 maximum"), Projection.Final.MaxHPP2 == 772700
+    bGood &= Test.TestTrue(TEXT("78 physique: max HP (2735 + 78 x 64) x 2.05 under the 20000 maximum"), Projection.Final.MaxHPP2 == 1584035
         && !Projection.Contributions[int32(EAttribute::MaxHP)].bClamped);
     return bGood;
 }
@@ -712,8 +722,8 @@ bool RunResourceMaxChange(FAutomationTestBase& Test)
     {
         return false;
     }
-    bGood &= ExpectResource(Test, TEXT("Low-camp 583.94/860 HP after levelling becomes 668.81/985"), *Catalog,
-        ELDResourcePool::HP, 58394, LevelOne.Final.MaxHPP2, LevelTwo.Final.MaxHPP2, 66881);
+    bGood &= ExpectResource(Test, TEXT("Low-camp 583.94/860 HP after levelling becomes 715.63/1053.95"), *Catalog,
+        ELDResourcePool::HP, 58394, LevelOne.Final.MaxHPP2, LevelTwo.Final.MaxHPP2, 71563);
 
     // Native fast path and exact wide-product path, on both sides of the int64 product boundary.
     bGood &= ExpectResource(Test, TEXT("Largest native product floors exactly"), *Catalog, ELDResourcePool::HP,

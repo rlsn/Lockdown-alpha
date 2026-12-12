@@ -237,11 +237,36 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         FLDBodyCombatState* Tied=FindBody(Tie.Target,&TargetActor);
         const bool bAlive=Caster && Tied && CasterActor && TargetActor && !Caster->bPendingDeath && !Tied->bPendingDeath;
         const double Apart=bAlive ? FVector::Dist2D(FootOf(*CasterActor),FootOf(*TargetActor)) : 0.;
-        if (!bAlive || Tie.EndMs<=NowMs || Apart>Tie.BreakCm || !Caster->Stuns.IsEmpty() || !Caster->Knockbacks.IsEmpty())
+        // 连体婴: a body that left the field (suspended, or in the rest space) lets go too.
+        const ILDLifeAuthority* Life=Tie.bDaily ? Authority() : nullptr;
+        const bool bLeftField=Tie.bDaily && bAlive && (Caster->bSuspended || Tied->bSuspended
+            || (Life && (Life->IsInRestSpace(Tie.Caster.Victim.EntityId) || Life->IsInRestSpace(Tie.Target.Victim.EntityId))));
+        if (!bAlive || bLeftField || Tie.EndMs<=NowMs
+            || (!Tie.bDaily && (Apart>Tie.BreakCm || !Caster->Stuns.IsEmpty() || !Caster->Knockbacks.IsEmpty())))
         {
-            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TETHER_END t=%lld caster=%s target=%s"),NowMs,*LDLog::Id(Tie.Caster.Victim.EntityId),
-                *LDLog::Id(Tie.Target.Victim.EntityId));
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TETHER_END t=%lld caster=%s target=%s daily=%d"),NowMs,*LDLog::Id(Tie.Caster.Victim.EntityId),
+                *LDLog::Id(Tie.Target.Victim.EntityId),Tie.bDaily ? 1 : 0);
+            // The same two are not tied again for the hotspot's re-tie wait.
+            if (Tie.bDaily && Tie.RetieMs>0)
+            {
+                const FGuid& A=Tie.Caster.Victim.EntityId;
+                const FGuid& B=Tie.Target.Victim.EntityId;
+                DailyReties.Add({A<B ? A : B,A<B ? B : A,NowMs+Tie.RetieMs});
+            }
             Tethers.RemoveAt(Index);
+            continue;
+        }
+        // 连体婴: a continuous rope. Each step only the length past the rope is taken back, split by the same keep ratio, after
+        // both bodies made their own moves: no push, no control, no cue. Walking along or toward the partner is untouched.
+        if (Tie.bDaily)
+        {
+            if (Apart<=Tie.LengthCm) { continue; }
+            const double KeepA=double(DisplacementKeepBp(*Caster,NowMs)), KeepB=double(DisplacementKeepBp(*Tied,NowMs));
+            const FVector Taut=FVector(FootOf(*TargetActor)-FootOf(*CasterActor)).GetSafeNormal2D();
+            const double Over=Apart-Tie.LengthCm;
+            if (!ReelTether(*CasterActor,Tie.Caster,Taut,Over*KeepA/FMath::Max(KeepA+KeepB,1.),NowMs,Error)
+                || !ReelTether(*TargetActor,Tie.Target,-Taut,Over*KeepB/FMath::Max(KeepA+KeepB,1.),NowMs,Error))
+            { Error=TEXT("Tether: ")+Error; return false; }
             continue;
         }
         if (Apart<=Tie.LengthCm || NowMs<Tie.NextPullMs) { continue; }
@@ -916,6 +941,28 @@ bool ALDCombatDirector::StartTether(const FLDCombatHit& Hit, int64 NowMs)
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TETHER t=%lld caster=%s target=%s until=%lld"),NowMs,*LDLog::Id(Hit.SourceEntity),
         *LDLog::Id(Hit.Target.Victim.EntityId),Tie.EndMs);
     return true;
+}
+
+bool ALDCombatDirector::ReelTether(ALDCharacter& Actor, const FLDCombatBodyRef& Ref, const FVector& Way, double Cm, int64 NowMs,
+    FString& Error)
+{
+    const FVector Planar=FVector(Way.X,Way.Y,0.).GetSafeNormal();
+    if (!(Cm>.01) || Planar.IsNearlyZero()) { return true; }
+    const FVector From=FootOf(Actor);
+    double Reel=Cm;
+    // Like a push: only along legal ground (a world without a registered map, a rule fixture, leaves it unjudged).
+    const auto* Registry=GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
+    if (Registry && Registry->Enabled() && Registry->GetGeometry() && !Registry->GetGeometry()->Surfaces.IsEmpty()
+        && !ULDCharacterMovementComponent::LandedDashDistance(*Registry,From,Planar,Cm,Actor.GetCapsuleComponent()->GetCollisionShape(),
+            Reel,Error,true))
+    { return false; }
+    FVector To=From+Planar*FMath::Min(Reel,Cm);
+    ALDGameMode* Game=Core();
+    if (const FLDObjectiveView* Fence=Game ? Game->ArenaFenceFor(Ref) : nullptr) { To=Fence->FenceTravel(From,To); }
+    if (FVector::DistSquared2D(From,To)<1e-4) { return true; }
+    Actor.SetActorLocation(Actor.GetActorLocation()+(To-From),false,nullptr,ETeleportType::TeleportPhysics);
+    // Outside native motion: the life's motion stream continues from the new foot.
+    return !Game || Game->RebaseBodyMotion(Ref,NowMs,ELDCommitPhase::Effects,Error);
 }
 
 bool ALDCombatDirector::StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs,

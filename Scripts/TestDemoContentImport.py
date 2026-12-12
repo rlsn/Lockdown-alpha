@@ -675,7 +675,7 @@ class DemoContentImport(unittest.TestCase):
             (lambda data: data["parameters"]["OBJECTIVE.FlagSpraySec"].update(value=25), "InvalidTiming"),
             (lambda data: data["parameters"].update({"LIFE.SpawnChoiceCount": 5}), "InvalidPolicy"),
             (lambda data: data["parameters"].update({"DAILY.VoteCandidates": 5}), "InvalidPolicy"),
-            (lambda data: data["parameters"]["DAILY.FogVisionCut"].update(value=1), "NumericDomain"),
+            (lambda data: data["parameters"]["DAILY.FreeSkillCooldownCut"].update(value=1), "NumericDomain"),
             (lambda data: data["parameters"]["DAILY.SwapWarnSec"].update(value=60), "InvalidTiming"),
             (lambda data: data["parameters"]["EXPLORE.PeddlerLatestSec"].update(value=250), "InvalidTiming"),
             (lambda data: data["parameters"].pop("EXPLORE.LockerStaySec"), "MissingField"),

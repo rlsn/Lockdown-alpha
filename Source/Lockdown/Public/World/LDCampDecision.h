@@ -50,6 +50,9 @@ struct FLDCampDecisionInput
     // Beyond the leash it then holds its ground: it fights back from where it stands instead of returning or chasing,
     // and heads home again only once its target is lost and the grace has run out.
     bool bStrandedInPlace = false;
+    // An engaged member's chase has made no path progress for CAMP.ReturnDeadEndSec (it was not attacking or held up at its
+    // goal meanwhile): it gives the chase up and returns, as a leash would.
+    bool bChaseStalled = false;
     // APP_SPEC §2.1 野怪加班: the nearest living contender the caller found eligible (out of the rest space, not respawn
     // protected), sampled now. An engaged member then hunts it wherever it is and never leashes home; unset keeps the
     // ordinary rules. It never engages an idle member.
@@ -84,6 +87,19 @@ struct LOCKDOWN_API FLDCampReturnWatch
     bool PlanRefused(double NowSeconds, int32 MaxRefused, double RetrySeconds);
     // Free to move but without path progress for LimitSeconds ends the return. Returns true when this call set bDeadEnd.
     bool Stalled(double NowSeconds, double LimitSeconds);
+};
+
+// How far a camp walk has come along its path, counted from where the body stood when the path was planned or detoured.
+// A fresh path from a body standing among its first corners already measures past them, so the baseline is the foot's
+// own measure, never 0: otherwise every replan reads as progress and a member that never moves is never found stalled.
+struct LOCKDOWN_API FLDCampPathProgress
+{
+    double Best = 0;
+    double LastSeconds = 0;
+
+    void Start(const TArray<FVector>& Path, const FVector& FootCm, double NowSeconds);
+    // True when the foot has gone at least MinStepCm further along the path than ever before.
+    bool Observe(const TArray<FVector>& Path, const FVector& FootCm, double NowSeconds, double MinStepCm = 10.);
 };
 
 struct FLDCampDecision

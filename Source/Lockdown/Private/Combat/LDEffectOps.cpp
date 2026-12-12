@@ -128,7 +128,7 @@ namespace LDEffectOpsDetail
         {.Op=Op::TonnageCrush, .Name=TEXT("tonnage_crush"), .Flags=CardOnly|Body},
         {.Op=Op::HulkingPresence, .Name=TEXT("hulking_presence"), .Flags=CardOnly|Body},
         {.Op=Op::IronHedgehog, .Name=TEXT("iron_hedgehog"), .Flags=CardOnly|Body},
-        {.Op=Op::FuelTheFire, .Name=TEXT("fuel_the_fire"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::FuelTheFire, .Name=TEXT("fuel_the_fire"), .Flags=CardOnly|BuildModifier|Body},
         {.Op=Op::RogueWorks, .Name=TEXT("rogue_works"), .Flags=CardOnly|Body},
         {.Op=Op::MartialScholar, .Name=TEXT("martial_scholar"), .Flags=CardOnly|Body},
         {.Op=Op::CraftCost, .Name=TEXT("craft_cost"), .Flags=CardOnly|BuildModifier|CustomFields},
@@ -140,7 +140,7 @@ namespace LDEffectOpsDetail
         // A swap trades places with the one body a unit or a flight strikes first; an area has no single body.
         {.Op=Op::Swap, .Name=TEXT("swap"), .Flags=Payload|BuildPayload, .Deliveries=M(Unit)|M(DirectionProjectile)},
         {.Op=Op::Cleanse, .Name=TEXT("cleanse"), .Flags=Payload|BuildPayload},
-        {.Op=Op::HpDamage, .Name=TEXT("hp_damage"), .Flags=Payload|BuildPayload, .Clauses=C(Damage)},
+        {.Op=Op::HpDamage, .Name=TEXT("hp_damage"), .Flags=Payload|CardToo|BuildPayload|Body, .Clauses=C(Damage)},
         {.Op=Op::HitRefund, .Name=TEXT("hit_refund"), .Flags=CardOnly|BuildModifier},
         {.Op=Op::StatScale, .Name=TEXT("stat_scale"), .Flags=CardOnly|BuildModifier|CustomFields},
         // A flight's shape and carry need a flight.
@@ -153,13 +153,13 @@ namespace LDEffectOpsDetail
         {.Op=Op::WallBounce, .Name=TEXT("wall_bounce"), .Flags=Payload|CardOnly|BuildModifier, .CarriedBy=K(Flight)|K(Bag)},
         {.Op=Op::ReflectStance, .Name=TEXT("reflect_stance"), .Flags=Payload|CardOnly|BuildModifier},
         {.Op=Op::DisplaceResist, .Name=TEXT("displace_resist"), .Flags=Payload|CardOnly|BuildModifier},
-        {.Op=Op::Bleed, .Name=TEXT("bleed"), .Flags=Payload|CardOnly|BuildModifier, .Clauses=C(Damage)},
+        {.Op=Op::Bleed, .Name=TEXT("bleed"), .Flags=Payload|CardOnly|BuildModifier|Body, .Clauses=C(Damage)},
         {.Op=Op::ControlGuard, .Name=TEXT("control_guard"), .Flags=Payload|CardOnly|BuildModifier},
         {.Op=Op::AllIn, .Name=TEXT("all_in"), .Flags=Payload|CardOnly|BuildModifier},
         {.Op=Op::SlideOn, .Name=TEXT("slide_on"), .Flags=Payload|CardOnly|BuildModifier},
         {.Op=Op::LockBreak, .Name=TEXT("lock_break"), .Flags=Payload|CardOnly|BuildModifier},
         {.Op=Op::ImpactMagic, .Name=TEXT("impact_magic"), .Flags=Payload|CardOnly|BuildModifier},
-        {.Op=Op::TallyDouble, .Name=TEXT("tally_double"), .Flags=Payload|CardOnly|BuildModifier},
+        {.Op=Op::TallyDouble, .Name=TEXT("tally_double"), .Flags=Payload|CardOnly|BuildModifier|Body},
         {.Op=Op::PushCrash, .Name=TEXT("push_crash"), .Flags=Payload|CardOnly|BuildModifier},
         {.Op=Op::PushTransfer, .Name=TEXT("push_transfer"), .Flags=Payload|CardOnly|BuildModifier},
         {.Op=Op::PushRebound, .Name=TEXT("push_rebound"), .Flags=Payload|CardOnly|BuildModifier, .CarriedBy=K(Knock)|K(Bag)},
@@ -362,7 +362,7 @@ namespace LDEffectOpsDetail
         {.Op=Op::BasicProjectile, .Key=TEXT("radius"), .Unit=Cm, .Rational=&D::RadiusCm},
         {.Op=Op::ComboSweep, .Key=TEXT("angle"), .Unit=Angle, .Rational=&D::AngleDegrees},
         {.Op=Op::ComboSweep, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
-        // ComboCast (no fields): the third basic step releases the skill the card is installed on, at its full terms.
+        // ComboCast (no fields): a third-step hit releases the skill the card names, free at CARDS.FistSkillShare.
         {.Op=Op::ControlAmp, .Key=TEXT("ratio"), .Unit=Multiplier, .Min=1, .Fixed=&D::RatioBp},
         {.Op=Op::ControlAmp, .Key=TEXT("duration"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
         // K07 area MultiplierBp (x), K10 range RatioBp (+) and far DistanceCm + far_ratio SecondaryRatioBp, K11 control
@@ -556,7 +556,7 @@ namespace LDEffectOpsDetail
         // the holder's own hits, up to Count layers, kept while it stays within RadiusCm or for DurationMs after leaving. A
         // build card's copy marks its host's target for ExtraDurationMs, during which the holder's basics lay the layers.
         {.Op=Op::ChaseSteal, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
-        {.Op=Op::ChaseSteal, .Key=TEXT("resist"), .Unit=Points, .Fixed=&D::BaseP2},
+        {.Op=Op::ChaseSteal, .Key=TEXT("resist_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::ResistRatioBp},
         {.Op=Op::ChaseSteal, .Key=TEXT("max_stacks"), .Unit=Count, .Min=1, .Max=100, .Int=&D::Count},
         {.Op=Op::ChaseSteal, .Key=TEXT("radius"), .Unit=Cm, .Rational=&D::RadiusCm},
         {.Op=Op::ChaseSteal, .Key=TEXT("duration"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},

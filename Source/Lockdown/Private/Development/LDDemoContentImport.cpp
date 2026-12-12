@@ -153,7 +153,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "card_eagle_stance", ELDDemoCardId, CardEagleStance),
     DEMO_ID("cards", "card_heated_up", ELDDemoCardId, CardHeatedUp),
     DEMO_ID("cards", "card_sticky_fists", ELDDemoCardId, CardStickyFists),
-    DEMO_ID("cards", "build_latch_on", ELDDemoCardId, BuildLatchOn),
     DEMO_ID("cards", "card_hands_first", ELDDemoCardId, CardHandsFirst),
     DEMO_ID("cards", "build_pass_it_on", ELDDemoCardId, BuildPassItOn),
     DEMO_ID("cards", "build_juggle", ELDDemoCardId, BuildJuggle),
@@ -207,6 +206,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("statuses", "lock_free", ELDDemoStatusId, LockFree),
     DEMO_ID("statuses", "juggled", ELDDemoStatusId, Juggled),
     DEMO_ID("statuses", "shattered", ELDDemoStatusId, Shattered),
+    DEMO_ID("statuses", "tethered", ELDDemoStatusId, Tethered),
 };
 #undef DEMO_ID
 
@@ -259,7 +259,7 @@ bool NativeMap(const FValue& Value, FCheck& Check)
         {226, 227}, {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274},
         {276, 279}, {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {314, 315}, {322, 322}, {338, 339}, {341, 341},
         {344, 349}, {351, 351}, {356, 356}, {364, 364}, {368, 368}, {370, 370}, {374, 374}, {379, 379}, {382, 382}, {384, 385},
-        {392, 392}, {398, 398}, {400, 400}, {404, 404}, {407, 407}};
+        {392, 392}, {398, 398}, {400, 400}, {404, 404}, {407, 407}, {414, 414}};
     static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {282, 282}, {285, 285}, {292, 292}, {297, 297}, {299, 299}, {302, 302}, {306, 306}, {314, 314}, {316, 317}, {328, 328}, {330, 330}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
@@ -482,6 +482,9 @@ bool ElementParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("COMBAT.RotHealCut"), TEXT("ratio"), TEXT("bp"), &E.RotHealCutBp, 1, 9999},
         {TEXT("COMBAT.RotPerSec"), TEXT("points"), TEXT("p2"), &E.RotPerSecP2, 0, MAX_int64},
         {TEXT("COMBAT.RotAPRatioPerSec"), TEXT("ratio"), TEXT("bp"), &E.RotAPRatioPerSecBp, 0, 10000},
+        {TEXT("COMBAT.ElementSkillRatio"), TEXT("ratio"), TEXT("bp"), &E.ElementSkillRatioBp, 0, 10000},
+        {TEXT("COMBAT.BurnSkillRatioPerSec"), TEXT("ratio"), TEXT("bp"), &E.BurnSkillRatioPerSecBp, 0, 10000},
+        {TEXT("COMBAT.RotSkillRatioPerSec"), TEXT("ratio"), TEXT("bp"), &E.RotSkillRatioPerSecBp, 0, 10000},
         {TEXT("COMBAT.RotTickSec"), TEXT("ms"), TEXT("ms"), &E.RotTickMs, 1, MAX_int64},
         {TEXT("COMBAT.PushSec"), TEXT("ms"), TEXT("ms"), &E.PushMs, 1, MAX_int64},
         {TEXT("COMBAT.ConductRatio"), TEXT("ratio"), TEXT("bp"), &E.ConductRatioBp, 1, MAX_int64},
@@ -591,7 +594,6 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("OBJECTIVE.FlagSpraySec"), TEXT("ms"), TEXT("ms"), &O.FlagSprayMs, 1, MAX_int32},
         {TEXT("OBJECTIVE.ArenaSec"), TEXT("ms"), TEXT("ms"), &O.ArenaMs, 1, MAX_int32},
         {TEXT("DAILY.VoteSec"), TEXT("ms"), TEXT("ms"), &D.VoteMs, 1, MAX_int32},
-        {TEXT("DAILY.FogVisionCut"), TEXT("ratio"), TEXT("bp"), &D.FogVisionCutBp, 1, 9999},
         {TEXT("DAILY.TyphoonIntervalSec"), TEXT("ms"), TEXT("ms"), &D.TyphoonIntervalMs, 1, MAX_int32},
         {TEXT("DAILY.TyphoonWarnSec"), TEXT("ms"), TEXT("ms"), &D.TyphoonWarnMs, 1, MAX_int32},
         {TEXT("DAILY.BumperDashCooldownCut"), TEXT("ratio"), TEXT("bp"), &D.BumperDashCooldownCutBp, 1, 9999},
@@ -600,7 +602,22 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("DAILY.SwapIntervalSec"), TEXT("ms"), TEXT("ms"), &D.SwapIntervalMs, 1, MAX_int32},
         {TEXT("DAILY.SwapWarnSec"), TEXT("ms"), TEXT("ms"), &D.SwapWarnMs, 1, MAX_int32},
         {TEXT("DAILY.ContagionCooldownSec"), TEXT("ms"), TEXT("ms"), &D.ContagionCooldownMs, 1, MAX_int32},
-        {TEXT("DAILY.LivestreamRefreshSec"), TEXT("ms"), TEXT("ms"), &D.LivestreamRefreshMs, 1, MAX_int32},
+        {TEXT("DAILY.IceBrakeScale"), TEXT("ratio"), TEXT("bp"), &D.IceBrakeScaleBp, 1, 9999},
+        {TEXT("DAILY.IceAccelScale"), TEXT("ratio"), TEXT("bp"), &D.IceAccelScaleBp, 1, 9999},
+        {TEXT("DAILY.TyphoonProjectileTurn"), TEXT("ratio"), TEXT("bp"), &D.TyphoonProjectileTurnBp, 1, 9999},
+        {TEXT("DAILY.HideStillSec"), TEXT("ms"), TEXT("ms"), &D.HideStillMs, 1, MAX_int32},
+        {TEXT("DAILY.HideRevealSec"), TEXT("ms"), TEXT("ms"), &D.HideRevealMs, 1, MAX_int32},
+        {TEXT("DAILY.BountyKillScoreScale"), TEXT("ratio"), TEXT("bp"), &D.BountyKillScoreScaleBp, 10000, 100000},
+        {TEXT("DAILY.PotatoFuseSec"), TEXT("ms"), TEXT("ms"), &D.PotatoFuseMs, 1, MAX_int32},
+        {TEXT("DAILY.PotatoDamage"), TEXT("ratio"), TEXT("bp"), &D.PotatoDamageBp, 1, 9999},
+        {TEXT("DAILY.PotatoPassImmuneSec"), TEXT("ms"), TEXT("ms"), &D.PotatoPassImmuneMs, 1, MAX_int32},
+        {TEXT("DAILY.PotatoRespawnSec"), TEXT("ms"), TEXT("ms"), &D.PotatoRespawnMs, 1, MAX_int32},
+        {TEXT("DAILY.TetherSec"), TEXT("ms"), TEXT("ms"), &D.TetherMs, 1, MAX_int32},
+        {TEXT("DAILY.TetherRetieSec"), TEXT("ms"), TEXT("ms"), &D.TetherRetieMs, 1, MAX_int32},
+        {TEXT("DAILY.FreeSkillCooldownCut"), TEXT("ratio"), TEXT("bp"), &D.FreeSkillCooldownCutBp, 1, 9999},
+        {TEXT("DAILY.FreeSkillHPCost"), TEXT("ratio"), TEXT("bp"), &D.FreeSkillHPCostBp, 1, 9999},
+        {TEXT("DAILY.AirdropIntervalSec"), TEXT("ms"), TEXT("ms"), &D.AirdropIntervalMs, 1, MAX_int32},
+        {TEXT("DAILY.GrowPerKill"), TEXT("ratio"), TEXT("bp"), &D.GrowPerKillBp, 1, 9999},
         {TEXT("AFFIX.Chance"), TEXT("ratio"), TEXT("bp"), &A.ChanceBp, 0, 10000},
         {TEXT("ELEMENT.LevelDropChance"), TEXT("ratio"), TEXT("bp"), &M.LevelChanceBp, 0, 10000},
         {TEXT("ELEMENT.KillDropChance"), TEXT("ratio"), TEXT("bp"), &M.KillChanceBp, 0, 10000},
@@ -626,7 +643,7 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     for (const auto& Field : {
         FCmField{TEXT("OBJECTIVE.FlagRadiusCm"), TEXT("cm"), &O.FlagRadiusCm}, {TEXT("OBJECTIVE.ArenaRadiusCm"), TEXT("cm"), &O.ArenaRadiusCm},
         {TEXT("DAILY.TyphoonPushCm"), TEXT("cm"), &D.TyphoonPushCm}, {TEXT("DAILY.BumperPushCm"), TEXT("cm"), &D.BumperPushCm},
-        {TEXT("DAILY.ContagionRadiusCm"), TEXT("cm"), &D.ContagionRadiusCm}, {TEXT("EXPLORE.LockerRadiusCm"), TEXT("cm"), &X.LockerRadiusCm},
+        {TEXT("DAILY.ContagionRadiusCm"), TEXT("cm"), &D.ContagionRadiusCm}, {TEXT("DAILY.TetherReachCm"), TEXT("cm"), &D.TetherReachCm}, {TEXT("DAILY.TetherLengthCm"), TEXT("cm"), &D.TetherLengthCm}, {TEXT("EXPLORE.LockerRadiusCm"), TEXT("cm"), &X.LockerRadiusCm},
         {TEXT("EXPLORE.PeddlerOffsetCm"), TEXT("cm"), &X.PeddlerOffsetCm},
         {TEXT("EXPLORE.PeddlerMoveSpeed"), TEXT("cm/s"), &X.PeddlerMoveSpeedCmPerSec}})
     {
@@ -635,7 +652,7 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     for (const auto& Field : {
         TPair<const TCHAR*, int32*>(TEXT("LIFE.SpawnChoiceCount"), &P.SpawnChoiceCount), {TEXT("OBJECTIVE.FlagPoints"), &O.FlagPoints},
         {TEXT("OBJECTIVE.ArenaPoints"), &O.ArenaPoints}, {TEXT("DAILY.VoteCandidates"), &D.VoteCandidates},
-        {TEXT("DAILY.PinballBounceCount"), &D.PinballBounceCount}, {TEXT("AFFIX.FridgePoints"), &A.FridgePoints},
+        {TEXT("DAILY.PinballBounceCount"), &D.PinballBounceCount}, {TEXT("DAILY.GrowMaxStacks"), &D.GrowMaxStacks}, {TEXT("AFFIX.FridgePoints"), &A.FridgePoints},
         {TEXT("AFFIX.BonusPoints"), &A.BonusPoints},
         {TEXT("AFFIX.AuditSkillPointsMax"), &A.AuditSkillPointsMax}, {TEXT("AFFIX.AuditPoints"), &A.AuditPoints},
         {TEXT("EXPLORE.LockerCount"), &X.LockerCount},
@@ -729,6 +746,10 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("CAMP.GrowthAttackRatioPerStage"), TEXT("ratio"), TEXT("bp"), &P.CampGrowthAttackPerStageBp, 0, MAX_int64},
         {TEXT("CAMP.GrowthResistPerStage"), TEXT("points"), TEXT("p2"), &P.CampGrowthResistPerStageP2, 0, MAX_int64},
         {TEXT("CAMP.GrowthRewardXPRatioPerStage"), TEXT("ratio"), TEXT("bp"), &P.CampGrowthRewardXPPerStageBp, 0, MAX_int64},
+        {TEXT("CAMP.ThornsShare"), TEXT("ratio"), TEXT("bp"), &P.CampThornsShareBp, 0, 10000},
+        {TEXT("CAMP.ThreatRiskyHPLoss"), TEXT("ratio"), TEXT("bp"), &P.CampThreatRiskyHPLossBp, 1, 10000},
+        {TEXT("UNIT.BodySeparationSpeedRatio"), TEXT("ratio"), TEXT("bp"), &P.BodySeparationSpeedBp, 0, 10000},
+        {TEXT("CAMP.ThreatCannotHPLoss"), TEXT("ratio"), TEXT("bp"), &P.CampThreatCannotHPLossBp, 1, 10000},
         {TEXT("CAMP.ClearHealMaxRatio"), TEXT("ratio"), TEXT("bp"), &P.CampClearHealMaxBp, 1, 10000},
         {TEXT("CAMP.ClearHealFlat"), TEXT("hp"), TEXT("p2"), &P.CampClearHealFlatP2, 1, MAX_int64},
         {TEXT("CAMP.ClearMomentum"), TEXT("momentum"), TEXT("p2"), &P.CampClearMomentumP2, 1, MAX_int64},
@@ -782,6 +803,19 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("AI.ExploreRevisitIntervalSec"), TEXT("ms"), TEXT("ms"), &P.AI.ExploreRevisitIntervalMs, 1, MAX_int64},
         {TEXT("AI.EngagementBudgetSec"), TEXT("ms"), TEXT("ms"), &P.AI.EngagementBudgetMs, 1, MAX_int64},
         {TEXT("COMBAT.BreachPerStack"), TEXT("points"), TEXT("p2"), &P.BreachPerStackP2, 1, MAX_int64},
+        {TEXT("COMBAT.BreachResistRatio"), TEXT("ratio"), TEXT("bp"), &P.BreachResistRatioBp, 0, 10000},
+        {TEXT("STAT.MaxHP.LevelAmpPerLevel"), TEXT("ratio"), TEXT("bp"), &P.MaxHPLevelAmpBp, 0, 10000},
+        {TEXT("CARDS.SkillScaleStrengthAD"), TEXT("ratio"), TEXT("bp"), &P.Cards.SkillScaleStrengthADBp, 0, 100000},
+        {TEXT("CARDS.SkillScaleBrainsAP"), TEXT("ratio"), TEXT("bp"), &P.Cards.SkillScaleBrainsAPBp, 0, 100000},
+        {TEXT("CARDS.SkillScalePhysiqueMaxHP"), TEXT("ratio"), TEXT("bp"), &P.Cards.SkillScalePhysiqueMaxHPBp, 0, 10000},
+        {TEXT("CARDS.SkillScaleThickSkinResist"), TEXT("ratio"), TEXT("bp"), &P.Cards.SkillScaleThickSkinResistBp, 0, 100000},
+        {TEXT("CARDS.SkillScaleAgilityAttackSpeed"), TEXT("points"), TEXT("p2"), &P.Cards.SkillScaleAgilityP2, 0, 1000000},
+        {TEXT("CARDS.BasicScaleStrengthAD"), TEXT("ratio"), TEXT("bp"), &P.Cards.BasicScaleStrengthADBp, 0, 100000},
+        {TEXT("CARDS.BasicScaleBrainsAP"), TEXT("ratio"), TEXT("bp"), &P.Cards.BasicScaleBrainsAPBp, 0, 100000},
+        {TEXT("CARDS.BasicScalePhysiqueMaxHP"), TEXT("ratio"), TEXT("bp"), &P.Cards.BasicScalePhysiqueMaxHPBp, 0, 10000},
+        {TEXT("CARDS.BasicScaleThickSkinResist"), TEXT("ratio"), TEXT("bp"), &P.Cards.BasicScaleThickSkinResistBp, 0, 100000},
+        {TEXT("CARDS.BasicScaleAgilityAttackSpeed"), TEXT("points"), TEXT("p2"), &P.Cards.BasicScaleAgilityP2, 0, 1000000},
+        {TEXT("CARDS.MalletHandsShare"), TEXT("ratio"), TEXT("bp"), &P.Cards.MalletHandsShareBp, 0, 10000},
         {TEXT("COMBAT.BreachSec"), TEXT("ms"), TEXT("ms"), &P.BreachMs, 1, MAX_int64},
         {TEXT("COMBAT.BurnPerSec"), TEXT("points"), TEXT("p2"), &P.BurnPerSecP2, 0, MAX_int64},
         {TEXT("COMBAT.BurnAPRatioPerSec"), TEXT("ratio"), TEXT("bp"), &P.BurnAPRatioBp, 0, 10000},
@@ -961,7 +995,9 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
             && P.Milestone.LayersCapBaseBp <= P.Milestone.LayersCapMaxBp, F.Path,
             TEXT("turf progress floors, XP steep threshold, milestone thresholds or layered-shield cap are out of bounds"))
         || !F.Fixed(TEXT("CHAIN.EndSec"), TEXT("ms"), TEXT("ms"), P.ChainEndMs, 1, 600000)
-        || !F.Fixed(TEXT("CARDS.IdleCarrySec"), TEXT("ms"), TEXT("ms"), P.Cards.IdleCarryMs, 1, 600000)) { return false; }
+        || !F.Fixed(TEXT("CARDS.IdleCarrySec"), TEXT("ms"), TEXT("ms"), P.Cards.IdleCarryMs, 1, 600000)
+        || !F.Fixed(TEXT("CARDS.FistSkillShare"), TEXT("ratio"), TEXT("bp"), P.Cards.FistSkillShareBp, 1, 10000)
+        || !F.Fixed(TEXT("CARDS.FistSkillCooldownSec"), TEXT("ms"), TEXT("ms"), P.Cards.FistSkillCooldownMs, 1, 600000)) { return false; }
     // Spec §3.13 shop prices in stat points (the first refresh of a rest may be free).
     for (const auto& Field : {
         TPair<const TCHAR*, int32*>(TEXT("SHOP.CardPrice"), &P.Shop.CardPrice),

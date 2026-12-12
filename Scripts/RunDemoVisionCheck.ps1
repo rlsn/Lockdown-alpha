@@ -41,7 +41,7 @@ function Start-VisionRole {
         param($user, $log)
         # The Host is a participating Listen Host with a real RHI main view; owning clients need no renderer.
         $render = if (-not $headless -and ($Role -eq 'Host' -or ($Role -eq 'Client1' -and $RenderClient1))) {
-            "-windowed -RenderOffScreen $resolutionArguments -LDDemoVisionRendered"
+            "-windowed -RenderOffScreen -ExecCmds=""t.MaxFPS 15"" $resolutionArguments -LDDemoVisionRendered"
         } else { '-nullrhi' }
         if ($Role -eq 'Host') { $render += " -port=$port" }
         $arguments = '-unattended -nop4 -nosound -multihome=127.0.0.1 {0} -UserDir="{1}" -LDDemoVisionProbe -LDDemoVisionRole={2} -LDDemoVisionTimeout={3} -LDDemoVisionOutput="{4}" -abslog="{5}"' -f $render,$user,$Role,$TimeoutSeconds,$evidence,$log

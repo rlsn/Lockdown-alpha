@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Framework/LDPacingTypes.h"
 #include "LDPropHits.h"
 #include "Combat/LDCombatBagBlocker.h"
 #include "Core/LDLog.h"
@@ -165,7 +166,7 @@ bool ALDCombatDirector::ConvertGroundAt(const FVector& Foot, ELDCombatElement In
         if (Conversion.bBurst)
         {
             // Miasma + fire: everyone inside takes MethaneRatio x R (one methane blast), credited to the element's applier.
-            const int64 R=LDCombatElements::ReactionDamageP2(Applier.Level,Applier.SourceAPP2,Elements);
+            const int64 R=LDCombatElements::ReactionDamageP2(Applier,Elements);
             const int64 Amount=LDCombatElements::ScaledP2(R,Elements.MethaneRatioBp);
             TArray<FLDCombatBodyRef> Inside;
             if (!CollectAreaTargets(Before.CentreCm,Reach(Before),FindBody(Applier.SourceBody),Applier.SourceEntity,Inside,Error))
@@ -177,6 +178,7 @@ bool ALDCombatDirector::ConvertGroundAt(const FVector& Foot, ELDCombatElement In
                 FLDCombatHit Burst=GroundHit(Applier,Ref,Amount);
                 Burst.bPeriodic=false;
                 Burst.ReactionKind=ELDCombatReaction::Methane;
+                Burst.GroundKind=uint8(Before.Kind);
                 PendingHits.Add(MoveTemp(Burst));
             }
         }
@@ -206,13 +208,6 @@ int64 ALDCombatDirector::NextGroundDueMs(int64 NowMs) const
 
 bool ALDCombatDirector::GroundLifeEndMs(int64 NowMs, int64 LifeMs, int64& OutMs, FString& Error) const
 {
-    // 环卫罢工: nothing is swept up until the rest clears the field (a tick still falls before MAX_int64).
-    if (const ILDLifeAuthority* Mode=Authority(); Mode && Mode->HasDaily(ELDDailyModifier::Littering))
-    {
-        if (LifeMs<=0) { Error=TEXT("A ground state needs a positive life."); return false; }
-        OutMs=MAX_int64;
-        return true;
-    }
     return LDMatchLifecycle::AddDurationMs(NowMs,LifeMs,OutMs,Error);
 }
 
@@ -256,6 +251,7 @@ bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
             {
             case ELDGroundStateKind::Field:
                 PendingHits.Add(GroundHit(Ground.Owner,Ref,LDCombatElements::ScaledP2(R,Terms.FieldRatioBp)));
+                PendingHits.Last().GroundKind=uint8(Ground.Kind);
                 break;
             case ELDGroundStateKind::Miasma:
                 // N3 A1: its enemies attack slower while inside.
@@ -281,6 +277,8 @@ bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
     // every field body moves as on an enemy's ice everywhere.
     const ILDLifeAuthority* Mode=Authority();
     const bool bIceDay=Mode && Mode->HasDaily(ELDDailyModifier::Ice);
+    const bool bHideDay=Mode && Mode->HasDaily(ELDDailyModifier::HideAndSeek);
+    const FLDDemoContentSnapshot* Content=Catalog();
     for (auto& Pair : Bodies)
     {
         FLDBodyCombatState& Body=Pair.Value;
@@ -288,12 +286,17 @@ bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
         if (!Actor || Body.bPendingDeath)
         {
             Body.bOnEnemyIce=false;
+            Body.bIceDay=false;
+            Body.bDailyHidden=false;
+            Body.bHasDailyStillFoot=false;
             Body.TurfSinceMs=0;
             continue;
         }
         const FVector Foot=FootOf(*Actor);
-        bool bIce=bIceDay && !Body.bSuspended
-            && (Body.Victim.Kind!=ELDVictimKind::Contender || !Mode->IsInRestSpace(Body.Victim.EntityId)), bTurf=false;
+        const bool bDay=bIceDay && !Body.bSuspended
+            && (Body.Victim.Kind!=ELDVictimKind::Contender || !Mode->IsInRestSpace(Body.Victim.EntityId));
+        bool bIce=bDay, bTurf=false;
+        if (bDay!=Body.bIceDay) { Body.bIceDay=bDay; MarkViewChanged(Body.Victim.EntityId); }
         for (const FLDGroundState& Ground : GroundStates)
         {
             if (!LDCombatElements::GroundContains(Ground,Foot)) { continue; }
@@ -304,6 +307,28 @@ bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
         {
             Body.bOnEnemyIce=bIce;
             MarkViewChanged(Body.Victim.EntityId);
+        }
+        // 捉迷藏: still for DAILY.HideStill hides a field contender from enemies; a step, a release or damage taken shows him
+        // for DAILY.HideReveal.
+        bool bHideNow=false;
+        if (bHideDay && Content && Body.Victim.Kind==ELDVictimKind::Contender && !Body.bSuspended && !Mode->IsInRestSpace(Body.Victim.EntityId))
+        {
+            const auto& D=Content->Get().Parameters.Daily;
+            if (!Body.bHasDailyStillFoot || FVector::Dist2D(Foot,Body.DailyStillFootCm)>4.)
+            {
+                Body.DailyStillFootCm=Foot;
+                Body.bHasDailyStillFoot=true;
+                Body.DailyMovedAtMs=NowMs;
+            }
+            bHideNow=LDPacing::DailyHidden(NowMs,Body.DailyMovedAtMs,Body.Cues.ReleasedAtMs,
+                Body.Cues.LastHitId.IsValid() ? Body.Cues.LastHitAtMs : int64(-1),D.HideStillMs,D.HideRevealMs);
+        }
+        else { Body.bHasDailyStillFoot=false; }
+        if (bHideNow!=Body.bDailyHidden)
+        {
+            Body.bDailyHidden=bHideNow;
+            MarkViewChanged(Body.Victim.EntityId);
+            UE_LOG(LogLDCombat,Log,TEXT("LD_DAILY_HIDE t=%lld contender=%s hidden=%d"),NowMs,*LDLog::Id(Body.Victim.EntityId),bHideNow ? 1 : 0);
         }
         if (!bTurf) { Body.TurfSinceMs=0; }
         else if (Body.TurfSinceMs==0) { Body.TurfSinceMs=NowMs; }

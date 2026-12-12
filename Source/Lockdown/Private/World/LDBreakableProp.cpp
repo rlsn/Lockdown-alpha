@@ -345,13 +345,34 @@ void ALDBreakableProp::MakeDebris(double Age)
     const FVector Origin = GetActorLocation();
     const FTransform Transform = Intact->GetComponentTransform();
     const FBox Whole = Bounds();
+    int32 Piece = 0;
     for (UStaticMesh* Fragment : FragmentMeshes)
     {
         if (!Fragment) { continue; }
-        UStaticMeshComponent* Part = CosmeticMesh(*this, *Fragment);
+        UStaticMeshComponent* Part = nullptr;
+        UMaterialInstanceDynamic* Material = nullptr;
+        if (PooledParts.IsValidIndex(Piece) && IsValid(PooledParts[Piece]) && PooledParts[Piece]->GetStaticMesh() == Fragment
+            && PooledMaterials.IsValidIndex(Piece) && IsValid(PooledMaterials[Piece]))
+        {
+            Part = PooledParts[Piece];
+            Material = PooledMaterials[Piece];
+            Material->ClearParameterValues();
+            Part->SetVisibility(true);
+        }
+        else
+        {
+            Part = CosmeticMesh(*this, *Fragment);
+            Material = Part->CreateDynamicMaterialInstance(0);
+            PooledParts.SetNum(FMath::Max(PooledParts.Num(), Piece + 1));
+            PooledMaterials.SetNum(PooledParts.Num());
+            if (IsValid(PooledParts[Piece])) { PooledParts[Piece]->DestroyComponent(); }
+            PooledParts[Piece] = Part;
+            PooledMaterials[Piece] = Material;
+        }
+        ++Piece;
         FFragment& Bit = Fragments.AddDefaulted_GetRef();
         Bit.Part = Part;
-        Bit.Material = Part->CreateDynamicMaterialInstance(0);
+        Bit.Material = Material;
         Bit.Centre = Fragment->GetBoundingBox().GetCenter() * Transform.GetScale3D();
         Bit.Start = Transform.TransformPosition(Fragment->GetBoundingBox().GetCenter());
         const FVector Rim = (Bit.Start - Whole.GetCenter()).GetSafeNormal2D();
@@ -429,7 +450,7 @@ void ALDBreakableProp::UpdateDebris(double Age)
 void ALDBreakableProp::ClearDebris()
 {
     for (const FFragment& Bit : Fragments)
-    { if (UStaticMeshComponent* Part = Bit.Part.Get()) { Part->DestroyComponent(); } }
+    { if (UStaticMeshComponent* Part = Bit.Part.Get()) { Part->SetVisibility(false); } }
     Fragments.Reset();
     if (Puddle) { Puddle->DestroyComponent(); Puddle = nullptr; }
     if (WaterJet) { WaterJet->DestroyComponent(); WaterJet = nullptr; }

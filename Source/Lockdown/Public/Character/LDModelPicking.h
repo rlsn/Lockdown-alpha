@@ -65,6 +65,7 @@ namespace LDModelPicking
     {
         TArray<FMatrix44f> RefToLocal;
         TArray<FBox3f> LeafBounds;
+        FBox3f Bounds = FBox3f(ForceInit); // all LeafBounds: a segment that misses it reaches no leaf
         TArray<int32> LeafSlot; // a skinned leaf's first vertex in Vertices; INDEX_NONE until it is skinned
         TArray<FVector3f> Vertices;
     };

@@ -182,6 +182,16 @@ struct FLDTurfScoreView
     UPROPERTY() int32 Score = 0;
 };
 
+// A downed contender's respawn instant (authority ms), public by the PO's decision (combat HUD review 2026-12-12) so the
+// score bug's seat plates can count it down. Only a dead contender with a scheduled respawn has a row.
+USTRUCT()
+struct FLDRespawnView
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid Contender;
+    UPROPERTY() int64 RespawnAtMs = 0;
+};
+
 // One public hotspot ballot: who voted for which candidate (an index into FLDDailyView::Candidates).
 USTRUCT()
 struct FLDDailyBallotView
@@ -198,6 +208,22 @@ struct FLDDailyMarkView
     GENERATED_BODY()
     UPROPERTY() FGuid Contender;
     UPROPERTY() FVector PositionCm = FVector::ZeroVector;
+};
+
+// 连体婴: one tie as every participant reads it (public by the hotspot's rule, so a remote viewer draws its rope): its two
+// contenders, when it lets go (authority ms) and its rope length.
+USTRUCT()
+struct FLDDailyTetherView
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid A;
+    UPROPERTY() FGuid B;
+    UPROPERTY() int64 EndsAtMs = 0;
+    UPROPERTY() float LengthCm = 0.f;
+    bool operator==(const FLDDailyTetherView& Other) const
+    { return A == Other.A && B == Other.B && EndsAtMs == Other.EndsAtMs && LengthCm == Other.LengthCm; }
+    // The other end of Self's rope; invalid when Self is neither end.
+    FGuid PartnerOf(const FGuid& Self) const { return !Self.IsValid() ? FGuid() : Self == A ? B : Self == B ? A : FGuid(); }
 };
 
 // APP_SPEC §2.1 hotspots. The vote of the current (or last) rest stays published through the segment it decided, so its
@@ -217,6 +243,7 @@ struct FLDDailyView
     UPROPERTY() ELDDailyModifier Result = ELDDailyModifier::None;
     UPROPERTY() ELDDailyModifier Active = ELDDailyModifier::None;
     // Typhoon and swap: when the next trigger fires (authority ms, 0 when none is due this segment) and its warning starts.
+    // 连体婴 has no trigger: its ties form whenever two contenders come close (Tethers).
     UPROPERTY() int64 NextTriggerAtMs = 0;
     UPROPERTY() int64 WarnAtMs = 0;
     // Typhoon: the segment's fixed wind (unit, XY).
@@ -225,8 +252,26 @@ struct FLDDailyView
     // (public by rule, so a pair can always find each other).
     UPROPERTY() TArray<FGuid> SwapPairs;
     UPROPERTY() TArray<FVector> SwapAtCm;
-    // Livestream: every living contender's position at the last refresh.
+    // 悬赏 and 烫手山芋: where the bounty target or the bomb holder stood at the last refresh (public by the hotspot's rule).
     UPROPERTY() TArray<FLDDailyMarkView> Marks;
+    // 悬赏: the contender whose kill scores DAILY.BountyKillScoreScale kills.
+    UPROPERTY() FGuid Bounty;
+    // 烫手山芋: who carries the bomb and when it goes off (authority ms; 0 when none is out).
+    UPROPERTY() FGuid PotatoHolder;
+    UPROPERTY() int64 PotatoExplodeAtMs = 0;
+    // 天降横财: the running drop (the same view as the field airdrop).
+    UPROPERTY() FLDAirdropView RainDrop;
+    // 连体婴: every rope holding now.
+    UPROPERTY() TArray<FLDDailyTetherView> Tethers;
+    // Self's partner on a rope holding now (and when it lets go); invalid when Self is tied to nobody.
+    FGuid TetherPartner(const FGuid& Self, int64* OutEndsAtMs = nullptr) const
+    {
+        for (const FLDDailyTetherView& Tie : Tethers)
+        {
+            if (const FGuid Partner = Tie.PartnerOf(Self); Partner.IsValid()) { if (OutEndsAtMs) { *OutEndsAtMs = Tie.EndsAtMs; } return Partner; }
+        }
+        return FGuid();
+    }
 };
 
 // Whole-room match state. The final turf lists every contender's spray (the turf is a public objective) and never hidden
@@ -267,6 +312,8 @@ struct FLDPublicMatchView
     UPROPERTY() FLDDailyView Daily;
     UPROPERTY() FLDObjectiveView Objective;
     UPROPERTY() TArray<FLDLockerView> Lockers;
+    // Every downed contender's respawn instant, in roster order.
+    UPROPERTY() TArray<FLDRespawnView> Respawns;
 };
 
 UENUM()

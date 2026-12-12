@@ -81,6 +81,17 @@ bool LDCampGrowth::Gated(ELDDemoCampTier Tier)
     return Tier == ELDDemoCampTier::Upper || Tier == ELDDemoCampTier::Elite || Tier == ELDDemoCampTier::Ancient;
 }
 
+ELDDemoCampTier LDCampGrowth::StandInTier(ELDDemoCampTier Tier)
+{
+    switch (Tier)
+    {
+    case ELDDemoCampTier::Upper: return ELDDemoCampTier::Low;
+    case ELDDemoCampTier::Elite:
+    case ELDDemoCampTier::Ancient: return ELDDemoCampTier::Mid;
+    default: return Tier;
+    }
+}
+
 bool LDCampGrowth::CarriesAffix(ELDDemoCampTier Tier)
 {
     return TierRank(Tier) >= TierRank(ELDDemoCampTier::High);

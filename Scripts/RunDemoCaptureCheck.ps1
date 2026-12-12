@@ -47,7 +47,7 @@ function Start-CaptureRole {
         $portArgument = if ($Role -eq 'Host') { "-port=$port" } else { '' }
         # UI commands need initialized rendered widgets on every owner; only the Host saves frames.
         $render = if ($RenderHost) {
-            '-RenderOffScreen -ResX=1280 -ResY=720' + $(if ($Role -eq 'Host' -and -not $NoScreenshots) { ' -LDCaptureRenderHost' } else { '' })
+            '-RenderOffScreen -ExecCmds="t.MaxFPS 15" -ResX=1280 -ResY=720' + $(if ($Role -eq 'Host' -and -not $NoScreenshots) { ' -LDCaptureRenderHost' } else { '' })
         } else { '-nullrhi' }
         $arguments = '-unattended -nop4 -nosound {0} -multihome=127.0.0.1 {1} -UserDir="{2}" -LDDemoCaptureProbe -LDDemoCaptureRole={3} -LDDemoCaptureTimeout={4} -LDDemoCaptureOutput="{5}" -abslog="{6}"' -f $render,$portArgument,$user,$Role,$TimeoutSeconds,$evidence,$log
         if ($AllHuman) { $arguments += ' -LDCaptureAllHuman' }

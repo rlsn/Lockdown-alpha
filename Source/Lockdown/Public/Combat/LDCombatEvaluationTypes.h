@@ -65,13 +65,16 @@ struct FLDDamageEvaluationInput
 
 struct FLDDamageEvaluation
 {
-    // Post-resistance, floored P2; protection makes the effective amount zero.
+    // Post-resistance, floored P2; protection makes the effective amount zero. A shield does not change it.
     int64 DamageP2 = 0;
+    // Drained from the shield pool: the unmitigated amount (a shield takes the hit before resistance).
     int64 ShieldAbsorbedP2 = 0;
     int64 HPLostP2 = 0;
     int64 OverkillP2 = 0;
     int64 RemainingHPP2 = 0;
     int64 RemainingShieldP2 = 0;
+    // The share of DamageP2 the shield took (DamageP2 minus what got past it), in DamageP2's units.
+    int64 ShieldMitigatedP2 = 0;
 };
 
 struct FLDDamageEvaluationResult

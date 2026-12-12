@@ -265,8 +265,8 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("W is the slot R1 opened"),Model.Hosts[2].bFresh&&!Model.Hosts[1].bFresh);
     TestTrue(TEXT("A level-up batch is named by its level, a build-card batch by its kind"),Model.Batches[0].Source==TEXT("Lv3")&&Model.Batches[0].Kind==TEXT("牌")
         &&Model.Batches[1].Kind==TEXT("构筑牌"));
-    TestTrue(TEXT("A build option's face names the row it fits or why it does not"),Model.Batches[1].Options.Num()==3
-        &&Algo::AllOf(Model.Batches[1].Options,[](const LDBuildRing::FOption& Option){return Option.bFits!=!Option.Miss.IsEmpty()&&(Option.bFits||Option.Changes.IsEmpty());}));
+    TestTrue(TEXT("A build option's face fits some row or says why none takes it"),Model.Batches[1].Options.Num()==3
+        &&Algo::AllOf(Model.Batches[1].Options,[](const LDBuildRing::FOption& Option){return Option.bFits!=!Option.Miss.IsEmpty();}));
     TestTrue(TEXT("Two copies of one body card install as one face of two"),Model.Hosts[0].Cards.ContainsByPredicate([](const LDBuildRing::FCard& Card){return Card.Copies==2;}));
     TestTrue(TEXT("The shop is open in a rest"),Model.bShop&&Model.bShopOpen);
     // Stash: the first batch folds and goes last; the next becomes the open one.
@@ -548,35 +548,32 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
     };
     Show();
 
-    // PV-01: a hovered option lists the changes it makes; a stat card's own point reads before → after.
+    // Item 7/8: an offered card assumes no skill. Its hover has no before → after of a skill and no row preview; a build card
+    // with a craft cost states it once, as its own rule ("劲 +6").
     {
         const LDBuildRing::FView& Model=Page->View();
-        const int32 BodyOption=Model.Batches[0].Options.IndexOfByPredicate([&Content](const LDBuildRing::FOption& Option)
-            {return !LDHUD::CardStatId(&Content,Option.Id).IsEmpty();});
-        if(TestTrue(TEXT("The first batch offers a card with a stat"),BodyOption!=INDEX_NONE))
-        {
-            const ULDWorkshop::FInfo Info=Page->InfoOf(ULDWorkshop::FHit{EHit::Option,0,BodyOption});
-            TestTrue(TEXT("A stat card's hover lists its point's values before → after"),
-                Info.Changes.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("→"));}));
-        }
-        bool bAllChanges=false;
+        bool bCost=false;
         for(int32 Batch=0;Batch<Model.Batches.Num();++Batch)
         {
             for(int32 Option=0;Option<Model.Batches[Batch].Options.Num();++Option)
             {
                 const LDBuildRing::FOption& Each=Model.Batches[Batch].Options[Option];
-                const LDHUD::FCraftSlotPreview* Row=Page->PreviewOn(Each.Id,Each.TargetHost);
-                if(!Row||Row->Fit!=LDHUD::ECraftFit::Fits){continue;}
-                // Counted before the hover: the preview row is a memo the hover may refill.
-                int32 Others=0;
-                for(const FString& Change:Row->Changes){Others+=!Change.StartsWith(TEXT("劲耗"))&&!Change.StartsWith(LDTerms::WorkshopCooldown)&&!Change.StartsWith(TEXT("前摇"));}
-                if(Others<=0){continue;}
                 const ULDWorkshop::FInfo Info=Page->InfoOf(ULDWorkshop::FHit{EHit::Option,Batch,Option});
-                AddInfo(FString::Printf(TEXT("%s on host %d: %d preview changes, %d hover lines"),*Each.Id.ToString(),Each.TargetHost,Others,Info.Changes.Num()));
-                bAllChanges|=Info.Changes.Num()>=Others;
+                if(Info.Name.IsEmpty()){continue;}
+                TestTrue(Info.Name+TEXT(": the hover previews no skill"),Info.Changes.IsEmpty()&&!Info.Costs.ContainsByPredicate([](const FString& Line)
+                    {return Line.Contains(TEXT("→"))||Line.Contains(TEXT("装上后"));}));
+                const LDHUD::FCardFormula Formula=LDHUD::CardFormula(&Content,Each.Id,LDHUD::FCardStats(),1);
+                if(Formula.FlatCosts.IsEmpty()){continue;}
+                const int32 CostLines=Info.Costs.FilterByPredicate([](const FString& Line){return Line.StartsWith(LDTerms::Momentum)||Line.StartsWith(TEXT("前摇"))
+                    ||Line.StartsWith(LDTerms::WorkshopCooldown);}).Num();
+                TestEqual(Info.Name+TEXT(": the cost is one line"),CostLines,1);
+                bCost=true;
             }
         }
-        TestTrue(TEXT("A build option's hover draws every change its preview computed, not only the first"),bAllChanges);
+        if(!bCost){AddInfo(TEXT("No offered build card has a craft cost; the cost line was not exercised."));}
+        Page->PinHover(EHit::Option,0,0);
+        TestEqual(TEXT("A hovered option previews on no row"),Page->PreviewOf().Host,int32(INDEX_NONE));
+        Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
         // The card sentence's keywords reach the hover, explained and without rich markup.
         for(int32 Batch=0;Batch<Model.Batches.Num();++Batch)
         {
@@ -946,7 +943,9 @@ bool FLDBuildPageStatsTest::RunTest(const FString& Parameters)
             const ULDWorkshop::FInfo OnBody=Page->InfoOf(ULDWorkshop::FHit{EHit::Installed,HostIndex,CardIndex});
             const FString Text=FString::Join(OnBody.Formula,TEXT(" | "));
             TestTrue(TEXT("The body note stays: ")+Text,Text.Contains(TEXT("装在本体上")));
-            TestFalse(TEXT("No idle damage or burn formula on the body: ")+Text,Text.Contains(TEXT("伤害 "))||Text.Contains(TEXT("灼烧每层每秒")));
+            // Its basic rider (普攻追加伤害, CARDS.BasicScale*) is the body's own line; no skill damage or burn formula shows.
+            const FString Skillless=Text.Replace(TEXT("普攻追加伤害"),TEXT(""));
+            TestFalse(TEXT("No idle damage or burn formula on the body: ")+Text,Skillless.Contains(TEXT("伤害 "))||Text.Contains(TEXT("灼烧每层每秒")));
             TestTrue(TEXT("No 现在 line points past the kept lines"),OnBody.NowLines.IsEmpty());
         }
         Loose->DefinitionId=FName(*Hitter->Id);Loose->Target.Kind=ELDCardTargetKind::None;

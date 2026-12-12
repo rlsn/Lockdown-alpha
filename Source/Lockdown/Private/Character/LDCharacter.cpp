@@ -216,6 +216,7 @@ void ALDCharacter::Tick(float Delta)
     bShownPredicted=bPredicted;
     Body->SetElementStates(Statuses);
     if (const FLDProgressionView* Progression=PC->ReadOwnProgression(); Progression && Progression->bValid) { Body->SetLevel(Progression->Level); }
+    Body->SetGrowPct(PC->CombatView.Life==PC->OwnerState.Life ? PC->CombatView.GrowPct : 0);
     // The shown cast's public look, composed from the own build the way Combat publishes it to observers (LDCastLook): the
     // authority's cue facts name the acting or released learned ability, so a release snapshot that already cleared the
     // action slot keeps it.
@@ -231,7 +232,7 @@ void ALDCharacter::Tick(float Delta)
                 { return Each.DefinitionId==Facts.CastDefinitionId; });
             TOptional<double> FlightRangeCm;
             if (Entry && Entry->RangeCm>0) { FlightRangeCm=double(Entry->RangeCm); }
-            OwnCast=LDHUD::OwnCastView(Content->Get(),*Own,Facts.CastDefinitionId,LDHUD::CardStatsOf(Own->Level,View.Attributes),FlightRangeCm);
+            OwnCast=LDHUD::OwnCastView(Content->Get(),*Own,Facts.CastDefinitionId,LDHUD::CardStatsOf(Own->Level,View.Attributes,&Content->Get().Parameters),FlightRangeCm);
         }
     }
     Body->SetCast(OwnCast);
@@ -296,8 +297,12 @@ void ALDCharacter::Tick(float Delta)
     Camera->SetRelativeLocation(CameraArm->GetComponentRotation().UnrotateVector(GetActorForwardVector().GetSafeNormal2D()*Kick));
     const ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
     const float Fringe=Impacts && !bReduced ? Impacts->ScreenFringe() : 0.f;
-    Camera->PostProcessSettings.bOverride_SceneFringeIntensity=Fringe>0.f;
+    // The play camera owns lens fringe and grain: a level post-process volume (L_Demo's PostProcessVolume_4 sets fringe 30
+    // and grain 1 over a rest rooftop) must not smear the play area; fringe shows only as the hit-confirm flash.
+    Camera->PostProcessSettings.bOverride_SceneFringeIntensity=true;
     Camera->PostProcessSettings.SceneFringeIntensity=Fringe;
+    Camera->PostProcessSettings.bOverride_FilmGrainIntensity=true;
+    Camera->PostProcessSettings.FilmGrainIntensity=0.f;
 }
 
 bool ALDCharacter::PresentationOwnerView(const FLDCombatOwnerView& View, const FLDOwnerState& Owner, bool bHasClock)
@@ -341,7 +346,12 @@ void ALDCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 }
 FVector ALDCharacter::PresentedLocation() const
 {
-    return GetActorLocation()+CastChecked<ULDCharacterMovementComponent>(GetCharacterMovement())->OwnerPresentationOffset();
+    const auto* Move=CastChecked<ULDCharacterMovementComponent>(GetCharacterMovement());
+    FVector At=GetActorLocation()+Move->OwnerPresentationOffset();
+    // The authority body (the Listen Host's own) stands where its last whole-millisecond step left it; it is shown where its
+    // motion is at this frame's time, so a fast push does not stutter by a millisecond's travel from frame to frame.
+    if (HasAuthority()) { At+=FVector(Move->Velocity.X,Move->Velocity.Y,0.)*Move->PresentationLeadSeconds(); }
+    return At;
 }
 void ALDCharacter::UpdateOwnerPresentation(float DeltaSeconds)
 {

@@ -84,6 +84,8 @@ bool IsPublicStatusId(uint8 Id)
     case ELDDemoStatusId::Braced:
     case ELDDemoStatusId::CampEnraged:
     case ELDDemoStatusId::CampGuarding:
+    // 连体婴: both ends of a rope show it to everybody.
+    case ELDDemoStatusId::Tethered:
         return true;
     default:
         return false;
@@ -253,7 +255,7 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
             for (uint16& Card : Unit.CampCards) { Ar << Card; }
         }
     }
-    if (Mask & LDObservation::Level) { Ar << Unit.Level << Unit.MilestoneTopMask; }
+    if (Mask & LDObservation::Level) { Ar << Unit.Level << Unit.MilestoneTopMask << Unit.GrowPct; }
     if (Mask & LDObservation::Health) { Ar << Unit.Health.CurrentP2 << Unit.Health.MaxP2 << Unit.ShieldBar; }
     if (Mask & LDObservation::DummyHitDamage) { Ar << Unit.DummyHitDamageP2; }
     if (Mask & LDObservation::Momentum) { Ar << Unit.MomentumBar << Unit.EmpowerReady; }
@@ -489,6 +491,8 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
                 && (Contender || Status.Stacks!=1 || Status.ExpiresAtServerMs!=0))
             || (Status.StatusId==uint8(ELDDemoStatusId::CampGuarding)
                 && (Contender || Status.Stacks!=1 || Status.ExpiresAtServerMs<=0))
+            || (Status.StatusId==uint8(ELDDemoStatusId::Tethered)
+                && (!Contender || Status.Stacks!=1 || Status.ExpiresAtServerMs<=0))
             // The core derives respawn protection from its protected-until time: contender-only, non-stacking, timed.
             || (Status.StatusId == uint8(ELDDemoStatusId::RespawnProtection)
                 && (!Contender || Status.Stacks != 1 || Status.ExpiresAtServerMs <= 0)))

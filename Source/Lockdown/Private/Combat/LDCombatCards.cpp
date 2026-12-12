@@ -1,6 +1,7 @@
 #include "Combat/LDCombatDirector.h"
 #include "Framework/LDGameMode.h"
 #include "Combat/LDSkillCraft.h"
+#include "Framework/LDPacingTypes.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Core/LDLog.h"
@@ -9,6 +10,7 @@
 #include "Combat/LDCombatKeywords.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDControlRules.h"
+#include "Combat/LDMilestones.h"
 #include "Combat/LDMomentum.h"
 #include "Combat/LDReleaseQuantity.h"
 #include "Combat/LDTacticalRules.h"
@@ -87,6 +89,56 @@ bool LDCombatSourceRules::CardHasteBp(const FLDAttributeProjection& Build, int64
         TArray<FLDPassiveEffectRef> Focus;
         if (!CollectCardEffects(Build,ELDDemoEffectOp::FocusAttackSpeed,Content,Focus,Error)) { return false; }
         for (const FLDPassiveEffectRef& Ref : Focus) { Out+=int64(FMath::Min(FocusHits,Ref.Effect.Count))*Ref.Effect.RatioBp; }
+    }
+    return true;
+}
+
+int64 LDCombatSourceRules::AttackSpeedBonusBp(const FLDProjectedAttributes& Final, const FLDDemoContentParameters& Parameters)
+{
+    const FLDDemoRational& Rate=Final.AttackSpeed;
+    const FLDDemoRational& Base=Parameters.AttackSpeed.Base;
+    if (Rate.Denominator<=0 || Rate.Numerator<=0 || Base.Denominator<=0 || Base.Numerator<=0) { return 0; }
+    const double Ratio=(double(Rate.Numerator)*double(Base.Denominator))/(double(Rate.Denominator)*double(Base.Numerator));
+    return FMath::Clamp<int64>(int64(FMath::FloorToDouble((Ratio-1.)*10000.+1e-6)),0,int64(MAX_int32));
+}
+
+int64 LDCombatSourceRules::CardStatTermP2(const FLDProjectedAttributes& Final, const FLDDemoContentParameters& Parameters,
+    ELDMilestoneStat Stat, bool bBasic)
+{
+    const FLDDemoCardParameters& C=Parameters.Cards;
+    const auto Part=[](int64 ValueP2, int64 Bp) { return ValueP2<=0 || Bp<=0 ? int64(0) : ValueP2/10000*Bp+ValueP2%10000*Bp/10000; };
+    switch (Stat)
+    {
+    case ELDMilestoneStat::Strength: return Part(Final.ADP2,bBasic ? C.BasicScaleStrengthADBp : C.SkillScaleStrengthADBp);
+    case ELDMilestoneStat::Brains: return Part(Final.APP2,bBasic ? C.BasicScaleBrainsAPBp : C.SkillScaleBrainsAPBp);
+    case ELDMilestoneStat::Physique: return Part(Final.MaxHPP2,bBasic ? C.BasicScalePhysiqueMaxHPBp : C.SkillScalePhysiqueMaxHPBp);
+    case ELDMilestoneStat::ThickSkin: return Part(Final.ResistP2,bBasic ? C.BasicScaleThickSkinResistBp : C.SkillScaleThickSkinResistBp);
+    // Per +100% attack speed above the base rate (the level's growth included).
+    case ELDMilestoneStat::Agility: return Part(bBasic ? C.BasicScaleAgilityP2 : C.SkillScaleAgilityP2,AttackSpeedBonusBp(Final,Parameters));
+    default: return 0;
+    }
+}
+
+bool LDCombatSourceRules::CardScaleTermP2(const FLDAttributeProjection& Projection, FName Active, ELDCardTargetKind Target,
+    const FLDCompileContent& Content, int64& OutP2, FString& Error, const FLDProjectedAttributes* Final)
+{
+    OutP2=0;
+    TArray<FName, TInlineAllocator<8>> Seen;
+    for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
+    {
+        if (Term.TargetKind!=Target || (Target==ELDCardTargetKind::Skill && Term.Active!=Active) || Seen.Contains(Term.CardId)) { continue; }
+        Seen.Add(Term.CardId);
+        const FLDDemoCardDefinition* Card=nullptr;
+        FString LookupError;
+        if (!Content.FindCardByName(Term.CardId,Card,LookupError) || !Card)
+        {
+            Error=FString::Printf(TEXT("Installed card %s is not in the approved catalog: %s"),*Term.CardId.ToString(),*LookupError);
+            return false;
+        }
+        ELDMilestoneStat Stat=ELDMilestoneStat::Count;
+        if (!LDMilestones::StatOf(Card->GetStat(),Stat)) { continue; }
+        const int64 PartP2=CardStatTermP2(Final ? *Final : Projection.Final,Content.Get().Parameters,Stat,Target!=ELDCardTargetKind::Skill);
+        OutP2=PartP2>MAX_int64-OutP2 ? MAX_int64 : OutP2+PartP2;
     }
     return true;
 }
@@ -227,9 +279,9 @@ bool ALDCombatDirector::ChainAllows(const FLDCombatHit& Hit, const TCHAR* What) 
 // ---------------------------------------------------------------- release terms
 
 bool ALDCombatDirector::CompileActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
-    FLDCombatActiveTerms& Terms, FString& Error) const
+    FLDCombatActiveTerms& Terms, FString& Error, const FLDProjectedAttributes* ScaleFinal) const
 {
-    return LDCombatSourceRules::CompileCardActive(Projection,Source,Catalog(),Terms,Error);
+    return LDCombatSourceRules::CompileCardActive(Projection,Source,Catalog(),Terms,Error,ScaleFinal);
 }
 
 void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 AreaBp)
@@ -296,15 +348,15 @@ void LDCombatSourceRules::ApplyHomeTurf(FLDCombatActiveTerms& Terms)
 namespace LDCombatCardsDetail
 {
     bool CompileRelease(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
-        const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error);
+        const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error, const FLDProjectedAttributes* ScaleFinal=nullptr);
 }
 
 bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
-    const FLDDemoContentSnapshot* Snapshot, FLDCombatActiveTerms& Terms, FString& Error)
+    const FLDDemoContentSnapshot* Snapshot, FLDCombatActiveTerms& Terms, FString& Error, const FLDProjectedAttributes* ScaleFinal)
 {
-    if (!Snapshot) { return LDCombatCardsDetail::CompileRelease(Projection,Source,nullptr,Terms,Error); }
+    if (!Snapshot) { return LDCombatCardsDetail::CompileRelease(Projection,Source,nullptr,Terms,Error,ScaleFinal); }
     const FLDCompileContent Content(*Snapshot);
-    return LDCombatCardsDetail::CompileRelease(Projection,Source,&Content,Terms,Error);
+    return LDCombatCardsDetail::CompileRelease(Projection,Source,&Content,Terms,Error,ScaleFinal);
 }
 
 bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
@@ -314,7 +366,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
 }
 
 bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
-    const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error)
+    const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error, const FLDProjectedAttributes* ScaleFinal)
 {
     using namespace LDCombatSourceRules;
     if (Source.Kind!=ELDCombatSourceKind::Learned && Source.Kind!=ELDCombatSourceKind::Innate) { return true; }
@@ -475,6 +527,15 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
             }
         }
     }
+    // CARDS.SkillScale*: every distinct build card on this skill adds its stat's term to the skill's damage row (part of the
+    // base damage, after level growth, so it takes the package's multipliers but not the growth). No damage row, no term.
+    if (Source.Kind==ELDCombatSourceKind::Learned && !bNonAttack && Content)
+    {
+        FLDDemoEffectDefinition* Row=Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& E) { return E.GetOp()==ELDDemoEffectOp::Damage; });
+        int64 TermP2=0;
+        if (Row && !CardScaleTermP2(Projection,Source.DefinitionId,ELDCardTargetKind::Skill,*Content,TermP2,Error,ScaleFinal)) { return false; }
+        if (Row && TermP2>0 && Row->BaseP2<=MAX_int64-TermP2) { Row->BaseP2+=TermP2; }
+    }
     // The generic passives (body cards) read this learned release's composed delivery and effects, never its ability id:
     // delivery_amp on the skills of its delivery. Copies and cards add their deltas into one multiplier per term (every term
     // at most doubles per copy).
@@ -624,7 +685,7 @@ LDCombatSourceRules::FLDReleaseGrowth LDCombatSourceRules::ReleaseGrowth(const F
         const int64 MissingTenths=FMath::Clamp<int64>((Input.MaxHpP2-Input.HpP2)*10/Input.MaxHpP2, 0, 10);
         Out.LowHpBp+=MissingTenths*Low->RatioBp;
     }
-    Out.bTallyDouble=Input.bTallyDue && Find(ELDDemoEffectOp::TallyDouble)!=nullptr;
+    Out.bTallyDouble=Input.bTallyDue;
     return Out;
 }
 
@@ -846,6 +907,10 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
                     const int64 ExcessPercent=int64(FMath::FloorToDouble((Uncapped-Threshold)/Threshold*100.+1e-9));
                     int64 MalletBp=0;
                     for (const FLDPassiveEffectRef& Ref : Mallets) { MalletBp+=ExcessPercent*Ref.Effect.RatioBp; }
+                    // With card_hands_first also installed the mallet keeps CARDS.MalletHandsShare of its conversion.
+                    int64 ShareBp=10000;
+                    if (!MalletHandsShareBp(Source->AttributeProjection,ShareBp,Error)) { return false; }
+                    MalletBp=LDCombatCardsDetail::Share(MalletBp,ShareBp);
                     if (MalletBp>0) { Out.Add({Mallets[0].Key,MalletBp}); }
                 }
             }
@@ -1008,6 +1073,9 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
             LedgerCardTriggered(Body,Doubles[0].Key);
         }
     }
+    // card_heavy_mallet and card_hands_first together: each keeps CARDS.MalletHandsShare of its conversion (10000 otherwise).
+    int64 MalletHandsBp=10000;
+    if (!MalletHandsShareBp(Projection,MalletHandsBp,Error)) { return false; }
     // A09: attack speed past the card threshold turns into extra-strike chance (every full 100% is a certain strike).
     TArray<FLDPassiveEffectRef> Overcaps;
     if (!CardsOn(Projection,ELDDemoEffectOp::OvercapExtraHit,Basic,Overcaps,Error)) { return false; }
@@ -1035,6 +1103,7 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
             const double Steps=FMath::Min(FMath::FloorToDouble((Uncapped-Threshold)/Step+1e-9),double(TechPendingHitsCap)*10000.);
             ChanceBp+=int64(Steps)*Ref.Effect.RatioBp;
         }
+        ChanceBp=Share(ChanceBp,MalletHandsBp);
         int32 Strikes=int32(FMath::Min<int64>(ChanceBp/10000,TechPendingHitsCap));
         if (ChanceBp%10000>0 && CritRandom.RandRange(0,9999)<ChanceBp%10000) { ++Strikes; }
         if (Strikes>TechPendingHitsCap)
@@ -1153,6 +1222,7 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
                         const int64 ExcessPct=int64(FMath::FloorToDouble((Uncapped-Threshold)/Threshold*100.+1e-9));
                         int64 ScaleBp=0;
                         for (const FLDPassiveEffectRef& Ref : Mallets) { ScaleBp+=ExcessPct*Ref.Effect.RatioBp; }
+                        ScaleBp=Share(ScaleBp,MalletHandsBp);
                         if (ScaleBp>0) { Primary.KnockbackCm*=1.+double(ScaleBp)/10000.; }
                     }
                 }
@@ -1178,6 +1248,22 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
                 OutExtra.Add(MoveTemp(Crush));
                 LedgerCardTriggered(Body,Tonnage[0].Key);
             }
+        }
+    }
+    // CARDS.BasicScale*: every distinct body card adds its stat's term to one extra damage instance per landed basic of a
+    // contender: its own hit, cut by resistance, never critical, outside the combo step and not repeated by extra strikes.
+    if (Body.Victim.Kind==ELDVictimKind::Contender && !Primary.bExtraStrike)
+    {
+        int64 TermP2=0;
+        if (!LDCombatSourceRules::CardScaleTermP2(Projection,NAME_None,ELDCardTargetKind::Body,FLDCompileContent(*Content),TermP2,Error))
+        { return false; }
+        if (TermP2>0)
+        {
+            FLDCombatHit Scaled=MakeHit(Body,Basic,Primary.Target,Primary.EffectId);
+            Scaled.BaseP2=TermP2;
+            Scaled.bRider=true;
+            Scaled.bPrimaryOnly=true;
+            OutExtra.Add(MoveTemp(Scaled));
         }
     }
     MarkViewChanged(Body.Victim.EntityId);
@@ -1477,18 +1563,21 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         const FLDBodyCombatState* Attacker=FindBody(Hit.SourceBody,&AttackerActor);
         if (ReflectBp>0 && Attacker && !Attacker->bPendingDeath && Attacker!=&Target && ChainAllows(Hit,TEXT("thorns")))
         {
-            // #345 iron_hedgehog (扎手): every point of resistance raises the reflected share by resist_ratio (copies add), so
-            // the reflection grows with how hard the hit was, never with how many hits there were.
+            // #345 iron_hedgehog (扎手): every point of resistance raises the reflected share by resist_ratio, so the reflection
+            // grows with how hard the hit was, never with how many hits there were. Copies add their flat thorns share; this
+            // resistance part counts once (the largest copy).
             TArray<FLDPassiveEffectRef> Hedgehogs;
             if (!CollectPassiveEffects(Target.AttributeProjection,ELDDemoEffectOp::IronHedgehog,Hedgehogs,Error)) { return false; }
             if (!Hedgehogs.IsEmpty())
             {
                 int64 PerPointBp=0;
-                for (const FLDPassiveEffectRef& Ref : Hedgehogs) { PerPointBp+=Ref.Effect.RatioBp; }
+                for (const FLDPassiveEffectRef& Ref : Hedgehogs) { PerPointBp=FMath::Max(PerPointBp,Ref.Effect.RatioBp); }
                 const int64 ResistPoints=FMath::Max<int64>(Target.AttributeProjection.Final.ResistP2,0)/100;
                 ReflectBp+=PerPointBp>0 && ResistPoints>MAX_int64/PerPointBp ? MAX_int64-ReflectBp : ResistPoints*PerPointBp;
                 LedgerCardTriggered(Target,Hedgehogs[0].Key);
             }
+            // CAMP.ThornsShare: a camp member reflects only this share of its whole thorns (the camp's HP pool is far larger).
+            if (Target.Victim.Kind==ELDVictimKind::CampMember) { ReflectBp=Share(ReflectBp,Content->Get().Parameters.CampThornsShareBp); }
             FLDCombatHit Reflect=MakeHit(Target,{ELDCombatSourceKind::Card,FName(TEXT("card_spiky_hide"))},Hit.SourceBody,FGuid());
             Reflect.BaseP2=Share(Damage.DamageP2,ReflectBp);
             Reflect.bReflect=true;
@@ -1557,6 +1646,13 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                     || !RefreshTemporary(Target,ActorOf(Target),NowMs,Error)) { return false; }
             }
         }
+    }
+    // tally_double (a body card): every primary basic punch that lands on a hostile body counts toward the next doubled skill.
+    if (bBasic && !Hit.bExtraStrike && !Hit.bReflect && !Hit.bAddedDamage && !Hit.bPeriodic && !Hit.bStatusSettle)
+    {
+        TArray<FLDPassiveEffectRef> Tallies;
+        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::TallyDouble,Tallies,Error)) { return false; }
+        if (!Tallies.IsEmpty()) { Source->TallyHits=FMath::Min(Source->TallyHits+1,1000); }
     }
     // element_handoff: the host's elements on this hit wait for the holder's next release of another skill.
     if (bNative && Hit.Source.Kind==ELDCombatSourceKind::Learned)
@@ -1644,16 +1740,14 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         }
         return true;
     };
-    if (bNative)
+    // #345 card_fuel_the_fire (a body card): a primary basic punch settles settle_duration of every damage over time on its
+    // target (burn, rot, bleed) without consuming any of it.
+    const auto FuelTheFire=[&]() -> bool
     {
-        if (!SkillHit(Hit.Source) || !BrainMomentum()) { return false; }
-        // #345 card_fuel_the_fire: a hit settles settle_duration of every damage over time on its target (burn, rot, bleed)
-        // without consuming any of it.
         if (ChainAllows(Hit,TEXT("fuel_the_fire")))
         {
             TArray<FLDPassiveEffectRef> Fuels;
-            if (Hit.CastLedger && Hit.CastLedger->ReleaseCards) { Fuels=Hit.CastLedger->ReleaseCards->Fuels; }
-            else if (!CardsOn(Source->AttributeProjection,ELDDemoEffectOp::FuelTheFire,Hit.Source,Fuels,Error)) { return false; }
+            if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::FuelTheFire,Fuels,Error)) { return false; }
             if (!Fuels.IsEmpty())
             {
                 FLDKeywordTerms KwTerms;
@@ -1663,16 +1757,16 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                     int64 SettleMs=0;
                     for (const FLDPassiveEffectRef& Ref : Fuels) { SettleMs+=Ref.Effect.DurationMs; }
                     int64 SettleP2=0;
-                    for (const FLDCombatBurnLayer& Layer : Target.Burn.Layers)
+                    for (int32 Index=0; Index<Target.Burn.Layers.Num(); ++Index)
                     {
+                        const FLDCombatBurnLayer& Layer=Target.Burn.Layers[Index];
                         if (Layer.ExpiresAtMs<=NowMs || LDCombatKeywords::BurnLayerTicksLeft(Layer,KwTerms)<=0) { continue; }
-                        const int64 PerSecP2=LDCombatKeywords::BurnLayerPerSecondP2(Layer.Level,Layer.SourceAPP2,KwTerms);
+                        const int64 PerSecP2=LDCombatKeywords::BurnLayerRateP2(Layer,Index,KwTerms);
                         SettleP2+=PerSecP2*SettleMs/1000;
                     }
                     if (Target.ElementMark.Kind==ELDCombatElement::Rot && Target.ElementMark.ExpiresAtMs>NowMs)
                     {
-                        const int64 RotPerSecP2=LDCombatElements::RotPerSecondP2(Target.ElementMark.Applier.Level,
-                            Target.ElementMark.Applier.SourceAPP2,ElTerms);
+                        const int64 RotPerSecP2=LDCombatElements::RotPerSecondP2(Target.ElementMark.Applier,ElTerms);
                         SettleP2+=RotPerSecP2*SettleMs/1000;
                     }
                     // A bleed's rate is what it still holds over the ticks it has left, at most what it holds.
@@ -1694,6 +1788,12 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                 }
             }
         }
+        return true;
+    };
+    if (bBasic && !FuelTheFire()) { return false; }
+    if (bNative)
+    {
+        if (!SkillHit(Hit.Source) || !BrainMomentum()) { return false; }
         // #345 card_tonnage_crush: own self-area skills also add a 3.5% MaxHP rider (7% vs camp monsters).
         if (ChainAllows(Hit,TEXT("tonnage_crush")) && Catalog())
         {
@@ -1967,6 +2067,27 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
     {
         ++(bKill ? Record->CardGrowth.Kills : Record->CardGrowth.Assists);
         if (!RefreshCardGrowth(Entity,NowMs,Error)) { return false; }
+    }
+    // 越杀越大: a contender kill grows the living killer by DAILY.GrowPerKill (size, area, max HP), to DAILY.GrowMaxStacks.
+    const ILDLifeAuthority* DailyMode=Authority();
+    const FLDDemoContentSnapshot* DailyContent=Catalog();
+    if (bKill && Body && DailyContent && DailyMode && DailyMode->HasDaily(ELDDailyModifier::GrowOnKill)
+        && Victim.Victim.Kind==ELDVictimKind::Contender)
+    {
+        const auto& D=DailyContent->Get().Parameters.Daily;
+        if (Body->DailyGrowStacks<D.GrowMaxStacks)
+        {
+            Body->DailyGrowStacks=LDPacing::GrowStacksAfterKill(Body->DailyGrowStacks,int32(D.GrowMaxStacks));
+            const int64 GrowBp=LDPacing::GrowBp(Body->DailyGrowStacks,D.GrowPerKillBp);
+            Body->DailyGrowPct=uint8(FMath::Clamp<int64>(GrowBp/100,0,255));
+            // The projection grows its max HP by GrowBp once, after level scaling and every other term.
+            Record->Build.DailyGrowBp=GrowBp;
+            MarkViewChanged(Entity);
+            UE_LOG(LogLDCombat,Display,TEXT("LD_DAILY_GROW t=%lld holder=%s stacks=%d grow_bp=%lld"),NowMs,*LDLog::Id(Entity),
+                Body->DailyGrowStacks,GrowBp);
+            TArray<FLDDemoStatBonus> Same=Record->Build.CardGrowth;
+            if (!InstallCardGrowth(Entity,MoveTemp(Same),NowMs,Error)) { return false; }
+        }
     }
     // Y02: every skill cooldown refreshed and the bar filled (a living body only); a build card's takedown_reset refreshes
     // only its host (below). An assist refreshes only the skills that took part (each once per AssistRefreshMs) and
@@ -2278,6 +2399,14 @@ bool ALDCombatDirector::RunAutoRecasts(int64 NowMs, FString& Error)
             *LDLog::Id(Body->Victim.EntityId),*Repeat.Action.Source.DefinitionId.ToString(),Repeat.Action.AutoRecastScaleBp,uint32(Reject));
         if (Reject==ELDCombatReject::None)
         {
+            // The repeat shows as a cast of its own (LDCombatCues): no windup, its release pose, look and effects now, for
+            // the caster and every observer, as a released action does (ReleaseDue).
+            Body->Cues.bReleasedBasic=false;
+            Body->Cues.ReleasedComboStep=0;
+            Body->Cues.ReleasedStartedAtMs=NowMs;
+            Body->Cues.ReleasedAtMs=NowMs;
+            Body->ReleasedSource=Repeat.Action.Source;
+            MarkViewChanged(Body->Victim.EntityId);
             // The repeat's card is a step of the chain its release joined (or opened).
             TGuardValue<FGuid> ChainScope(CurrentChain,LastReleaseChain);
             LedgerCardTriggered(*Body,Repeat.Card.IsNone() ? FName(TEXT("card_encore")) : Repeat.Card,Repeat.Action.Source.DefinitionId);
@@ -2432,7 +2561,8 @@ bool ALDCombatDirector::DashRamHit(FLDBodyCombatState& Body, const FLDCombatDash
 bool ALDCombatDirector::QueueComboCast(FLDBodyCombatState& Body, const FLDCombatAction& Basic, const FLDCombatHit& Primary, int64 NowMs,
     FString& Error)
 {
-    if (Primary.ComboStep!=3 || Primary.bExtraStrike || Body.Victim.Kind!=ELDVictimKind::Contender) { return true; }
+    if (Primary.ComboStep!=3 || Primary.bExtraStrike || Body.Victim.Kind!=ELDVictimKind::Contender || NowMs<Body.FistSkillReadyAtMs)
+    { return true; }
     TArray<FLDPassiveEffectRef> Casts;
     if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ComboCast,{ELDCombatSourceKind::Basic,NAME_None},Casts,Error)) { return false; }
     if (Casts.IsEmpty()) { return true; }
@@ -2455,9 +2585,12 @@ bool ALDCombatDirector::QueueComboCast(FLDBodyCombatState& Body, const FLDCombat
     const FLDCombatSourceRef SkillSource{ELDCombatSourceKind::Learned,Learned->AbilityId};
     FLDCombatActiveTerms Terms;
     if (!ActiveOf(*Record,SkillSource,Ability,Terms)) { return true; }
-    // A08: the third step really releases the named skill toward the struck body: it pays its full momentum and health and
-    // starts its own cooldown (refused like any release when it cannot). The compiled windup beyond its delivery's own
-    // windup delays the release after the punch. It joins the punch's chain, so it never triggers this card again.
+    // A08: the third step's hit releases the named skill toward the struck body for free, at its whole-effect share
+    // (CARDS.FistSkillShare; hard control at half): no momentum or health, no cooldown issued and none awaited, at most once
+    // per CARDS.FistSkillCooldownSec. Derived like any repeat: never empowered, no refund, no card_encore or card_next_up. The
+    // compiled windup beyond its delivery's own windup delays the release after the punch. It joins the punch's chain, so it
+    // never triggers this card again.
+    const FLDDemoCardParameters& CardTerms=Content->Get().Parameters.Cards;
     FLDCombatAction Cast;
     Cast.Kind=ELDCombatActionKind::Ability;
     Cast.Key=Basic.Key;
@@ -2466,6 +2599,9 @@ bool ALDCombatDirector::QueueComboCast(FLDBodyCombatState& Body, const FLDCombat
     Cast.Source=SkillSource;
     Cast.Target=Basic.Target;
     Cast.TargetBody=Primary.Target;
+    Cast.bAutoRecast=true;
+    Cast.bWholeEffectShare=true;
+    Cast.AutoRecastScaleBp=CardTerms.FistSkillShareBp;
     const FVector HolderFoot=FootOf(*HolderActor), TargetFoot=FootOf(*TargetActor);
     Cast.Direction=(TargetFoot-HolderFoot).GetSafeNormal2D();
     Cast.TargetPoint=TargetFoot;
@@ -2486,7 +2622,7 @@ bool ALDCombatDirector::QueueComboCast(FLDBodyCombatState& Body, const FLDCombat
     Repeat.Body={Body.Victim,Body.Identity};
     Repeat.Action=MoveTemp(Cast);
     Repeat.Card=Casts[0].Key;
-    return true;
+    return LDMatchLifecycle::AddDurationMs(NowMs,CardTerms.FistSkillCooldownMs,Body.FistSkillReadyAtMs,Error);
 }
 
 // ---------------------------------------------------------------- Y08 and timed card work
@@ -2601,13 +2737,25 @@ bool ALDCombatDirector::ChaseTermsOf(const FLDAttributeProjection& Projection, F
     for (const FLDPassiveEffectRef& Ref : Chases)
     {
         Out.MoveBp+=Ref.Effect.RatioBp;
-        Out.ResistP2+=Ref.Effect.BaseP2;
+        Out.ResistBp+=Ref.Effect.ResistRatioBp;
         Out.MaxStacks=FMath::Max(Out.MaxStacks,Ref.Effect.Count);
         Out.RadiusCm=FMath::Max(Out.RadiusCm,LDCombatCardsDetail::Cm(Ref.Effect.RadiusCm));
         Out.GraceMs=FMath::Max(Out.GraceMs,Ref.Effect.DurationMs);
         Out.WindowMs=FMath::Max(Out.WindowMs,Ref.Effect.ExtraDurationMs);
         Out.bBody|=Ref.TargetKind==ELDCardTargetKind::Body;
     }
+    return true;
+}
+
+bool ALDCombatDirector::MalletHandsShareBp(const FLDAttributeProjection& Projection, int64& OutBp, FString& Error) const
+{
+    OutBp=10000;
+    const FLDDemoContentSnapshot* Content=Catalog();
+    TArray<FLDPassiveEffectRef> Mallets, Hands;
+    if (!CollectPassiveEffects(Projection,ELDDemoEffectOp::HeavyMallet,Mallets,Error)
+        || !CollectPassiveEffects(Projection,ELDDemoEffectOp::OvercapExtraHit,Hands,Error)) { return false; }
+    if (Content && !Mallets.IsEmpty() && !Hands.IsEmpty())
+    { OutBp=FMath::Clamp<int64>(Content->Get().Parameters.Cards.MalletHandsShareBp,0,10000); }
     return true;
 }
 

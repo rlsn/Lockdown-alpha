@@ -193,25 +193,25 @@
                 "step": "install",
                 "at": "opening_rest",
                 "card": "build_gouge",
-                "target": "craft_q_targeted"
+                "target": "body"
               },
               {
                 "step": "install",
                 "at": "opening_rest",
                 "card": "build_gouge",
-                "target": "craft_q_targeted"
+                "target": "body"
               },
               {
                 "step": "install",
                 "at": "opening_rest",
                 "card": "build_gouge",
-                "target": "craft_q_targeted"
+                "target": "body"
               },
               {
                 "step": "install",
                 "at": "opening_rest",
                 "card": "build_gouge",
-                "target": "craft_q_targeted"
+                "target": "body"
               },
               {
                 "step": "allocate_points",

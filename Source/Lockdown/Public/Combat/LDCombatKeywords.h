@@ -11,6 +11,8 @@ struct FLDDemoContentParameters;
 struct LOCKDOWN_API FLDKeywordTerms
 {
     int64 BreachPerStackP2 = 0;
+    // A stack takes max(BreachPerStackP2, this share of the target's resistance) (COMBAT.BreachResistRatio).
+    int64 BreachResistRatioBp = 0;
     int32 BreachMaxStacks = 0;
     int64 BreachMs = 0;
     int64 BurnPerSecP2 = 0;
@@ -18,6 +20,10 @@ struct LOCKDOWN_API FLDKeywordTerms
     int64 BurnTickMs = 0;
     int64 BurnMs = 0;
     int32 BurnMaxStacks = 0;
+    // A learned skill's burn: each of the first BurnSkillStacks layers (COMBAT.BurnMaxStacks, before any card raises the
+    // cap) ticks at max(the flat rate, BurnSkillRatioPerSec x the skill's damage row) per second (COMBAT.BurnSkillRatioPerSec).
+    int64 BurnSkillRatioPerSecBp = 0;
+    int32 BurnSkillStacks = 0;
     // The burn's fixed part uses the same segmented skill growth as learned abilities.
     int64 SkillGrowthPerLevelBp = 0;
 
@@ -43,6 +49,8 @@ struct FLDCombatBurnLayer
     FLDCombatSourceRef Source;
     int32 Level = 1;
     int64 SourceAPP2 = 0;
+    // The damage row of the learned skill that applied this layer (FLDElementApplier::SkillRowP2); 0 for any other applier.
+    int64 SkillRowP2 = 0;
     int64 ExpiresAtMs = 0;
     int64 NextTickAtMs = 0;
 };
@@ -70,9 +78,11 @@ namespace LDCombatKeywords
     // Adds Stacks up to the cap and restarts the whole group (a full group only restarts); a lapsed group starts over.
     // False for a non-positive count or unusable terms (nothing changes then).
     LOCKDOWN_API bool ApplyBreach(FLDCombatSharedBreach& Breach, int32 Stacks, int64 AtMs, const FLDKeywordTerms& Terms);
-    // The resistance the active stacks take away.
+    // The resistance the active stacks take away at their flat floor (BreachPerStackP2 each).
     LOCKDOWN_API int64 BreachFlatP2(const FLDCombatSharedBreach& Breach, int64 AtMs, const FLDKeywordTerms& Terms);
-    // The resistance a hit meets: ResistanceP2 less the active stacks' flat cut, never below zero.
+    // What one stack takes off ResistanceP2: max(BreachPerStackP2, BreachResistRatioBp of it).
+    LOCKDOWN_API int64 BreachPerStackP2(int64 ResistanceP2, const FLDKeywordTerms& Terms);
+    // The resistance a hit meets: ResistanceP2 less every active stack's cut, never below zero.
     LOCKDOWN_API int64 BreachedResistanceP2(int64 ResistanceP2, const FLDCombatSharedBreach& Breach, int64 AtMs,
         const FLDKeywordTerms& Terms);
     // Clears a lapsed group (half-open at ExpiresAtMs); true when it ended.
@@ -81,8 +91,11 @@ namespace LDCombatKeywords
     // Per-second damage of one layer: G(L) x BurnPerSec + BurnAPRatio x AP, floored to P2 (G(L) of LDSkillGrowth with
     // SKILL.GrowthPerLevel; skill amounts already arrive grown through FLDDemoContentSnapshot::FindValues).
     LOCKDOWN_API int64 BurnLayerPerSecondP2(int32 Level, int64 SourceAPP2, const FLDKeywordTerms& Terms);
-    // One tick of one layer: floor(PerSecond x BurnTickMs / 1000).
-    LOCKDOWN_API int64 BurnLayerTickP2(const FLDCombatBurnLayer& Layer, const FLDKeywordTerms& Terms);
+    // A layer's per-second damage at Index in FLDCombatBurn::Layers (application order): the flat rate, or for one of the
+    // first BurnSkillStacks layers max(flat, BurnSkillRatioPerSec x its SkillRowP2).
+    LOCKDOWN_API int64 BurnLayerRateP2(const FLDCombatBurnLayer& Layer, int32 Index, const FLDKeywordTerms& Terms);
+    // One tick of one layer: floor(BurnLayerRateP2 x BurnTickMs / 1000).
+    LOCKDOWN_API int64 BurnLayerTickP2(const FLDCombatBurnLayer& Layer, int32 Index, const FLDKeywordTerms& Terms);
     // Ticks a layer still owes (its next tick through its last one).
     LOCKDOWN_API int32 BurnLayerTicksLeft(const FLDCombatBurnLayer& Layer, const FLDKeywordTerms& Terms);
     LOCKDOWN_API bool BurnActive(const FLDCombatBurn& Burn, int64 AtMs);

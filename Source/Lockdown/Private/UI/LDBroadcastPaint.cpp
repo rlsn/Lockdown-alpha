@@ -169,11 +169,24 @@ void LDBroadcastPaint::Bar(const LDUIPaint::FContext& P,int32 Layer,const FBox2D
         // Cuts in the track colour: the bar reads as countable blocks of health.
         const float Height=float(Box.Max.Y-Box.Min.Y);
         const float Shift=In.bLean?Lean(Height)*.5f:0.f;
+        const int32 HeavyEvery=In.HeavySegment>In.Segment?FMath::RoundToInt(In.HeavySegment/In.Segment):0;
+        int32 Count=0;
         for(float Cut=In.Segment;Cut<.999f;Cut+=In.Segment)
         {
+            ++Count;
+            const bool bHeavy=HeavyEvery>0&&Count%HeavyEvery==0;
             const float X=BarX(Box,Cut);
-            P.Line(Layer+3,FVector2D(X+Shift,Box.Min.Y),FVector2D(X-Shift,Box.Max.Y),LDBroadcast::Ink.CopyWithNewOpacity(.9f),2.f);
+            P.Line(Layer+3,FVector2D(X+Shift,Box.Min.Y),FVector2D(X-Shift,Box.Max.Y),LDBroadcast::Ink.CopyWithNewOpacity(bHeavy?.95f:.75f),bHeavy?3.f:1.5f);
         }
+    }
+    for(const float At:In.Thresholds)
+    {
+        if(At<=0.f||At>=1.f){continue;}
+        const float Height=float(Box.Max.Y-Box.Min.Y);
+        const float Shift=In.bLean?Lean(Height)*.5f:0.f;
+        const float X=BarX(Box,At);
+        const FLinearColor Ink=In.Fraction>=At?LDBroadcast::Ink.CopyWithNewOpacity(.75f):LDBroadcast::White.CopyWithNewOpacity(.7f);
+        P.Line(Layer+4,FVector2D(X+Shift,Box.Min.Y),FVector2D(X-Shift,Box.Max.Y),Ink,2.f);
     }
     if(In.Notch>=0.f&&In.Notch<=1.f)
     {

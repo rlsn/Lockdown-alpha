@@ -2,6 +2,7 @@
 #include "Containers/Ticker.h"
 #include "UnrealClient.h"
 #include "Core/LDLog.h"
+#include "GameFramework/PlayerState.h"
 #include "Audio/LDAudioSubsystem.h"
 #include "Audio/LDAudioFeel.h"
 #include "Audio/LDMusicSelection.h"
@@ -371,7 +372,15 @@ void ALDPlayerController::SetMenuOpen(bool bOpen)
     {
         const auto* Authority=GetWorld()->GetAuthGameMode<ALDGameMode>();
         const bool bPause=bOpen && Authority && Authority->IsSoloPlay();
-        if (bPause!=GetWorld()->IsPaused()) { UGameplayStatics::SetGamePaused(this,bPause); }
+        if (bPause!=GetWorld()->IsPaused())
+        {
+            UGameplayStatics::SetGamePaused(this,bPause);
+            int64 NowMs=-1;
+            ReadDemoAuthorityTimeMs(NowMs);
+            UE_LOG(LogLDNet,Log,TEXT("LD_PAUSE state=%s t=%lld by=%s"),bPause ? TEXT("on") : TEXT("off"),NowMs,
+                PlayerState ? *PlayerState->GetPlayerName() : TEXT("-"));
+            Trace().OnPauseChanged();
+        }
     }
 }
 
@@ -405,6 +414,7 @@ void ALDPlayerController::PlayerTick(float Delta)
         Super::PlayerTick(Delta);
     }
     InitializeLocalUI();
+    if (RootUI) { RootUI->SyncWorldRendering(); }
     TickDevTestInput(Delta);
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDPlayerTick_Inputs);
@@ -477,6 +487,9 @@ bool ALDPlayerController::UpdateWinnerCamera(float DeltaSeconds)
         Camera->FieldOfView=bHasCameraPose?LastCameraFOV:LDCamera::FieldOfView;
         Camera->PostProcessSettings.bOverride_MotionBlurAmount=true;
         Camera->PostProcessSettings.MotionBlurAmount=0;
+        // Like the play camera: no level volume's lens fringe or grain (ALDCharacter's camera tick).
+        Camera->PostProcessSettings.bOverride_SceneFringeIntensity=true;Camera->PostProcessSettings.SceneFringeIntensity=0.f;
+        Camera->PostProcessSettings.bOverride_FilmGrainIntensity=true;Camera->PostProcessSettings.FilmGrainIntensity=0.f;
     }
     // A short push: from the last pose to the champion at the closest zoom, easing in and out over the first 1.2 s.
     WinnerCameraAge+=FMath::Max(0.f,DeltaSeconds);
@@ -584,6 +597,9 @@ void ALDPlayerController::UpdateLocalViewTarget()
         Camera->PostProcessSettings.AutoExposureMaxBrightness=0;
         Camera->PostProcessSettings.bOverride_MotionBlurAmount=true;
         Camera->PostProcessSettings.MotionBlurAmount=0;
+        // Like the play camera: no level volume's lens fringe or grain (ALDCharacter's camera tick).
+        Camera->PostProcessSettings.bOverride_SceneFringeIntensity=true;Camera->PostProcessSettings.SceneFringeIntensity=0.f;
+        Camera->PostProcessSettings.bOverride_FilmGrainIntensity=true;Camera->PostProcessSettings.FilmGrainIntensity=0.f;
     }
     if (GetViewTarget()!=WaitingCamera) { SetViewTarget(WaitingCamera); }
 }

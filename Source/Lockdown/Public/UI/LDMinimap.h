@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "UI/LDControlSettings.h"
+#include "AI/LDCampThreat.h"
 #include "LDMinimap.generated.h"
 struct FLDMinimapStatic;
 
@@ -10,8 +11,8 @@ struct FLDMinimapStatic;
 // Forward straight up and its Right (Forward turned +90° yaw) to the right.
 namespace LDMinimap
 {
-    // Frame units kept clear inside every frame edge, so a glyph on the fitted content is not cut off.
-    constexpr double EdgeMargin=8.;
+    // Frame units kept clear inside every frame edge. None: the map sits right on the screen corner (PO 2026-12-12).
+    constexpr double EdgeMargin=0.;
     // 固定正北 draws world -Y up: the editor top view, +X right and +Y down.
     constexpr double NorthYawDeg=-90.;
     struct FView
@@ -114,6 +115,8 @@ private:
     // Public terrain raster and owner-local current coverage texture. Units are read from the authorized frame at paint.
     mutable TSharedPtr<FLDMinimapStatic> StaticMap;
     // The mid-field objective's last seen serial and phase, and when it last turned announced or open: its ring flashes once.
+    // The own verdict of each camp tier at the standing stage (the camp diamonds' colour).
+    mutable FLDCampThreatCache CampThreat;
     mutable uint16 ObjectiveFlashKey=0;
     mutable double ObjectiveFlashAt=-1.;
     FVector2D Fraction(const FGeometry& Geometry,const FPointerEvent& Event) const;

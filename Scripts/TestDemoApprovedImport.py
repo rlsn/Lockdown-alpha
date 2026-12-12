@@ -70,8 +70,8 @@ BUILD_FRAMES = {
     "build_blood_pact": ("血契", "build", "modify"),
     "build_recoil": ("后撤", "build", "modify"),
     "build_rot": ("馊掉", "build", "element"),
-    "build_gouge": ("剜肉", "build", "modify"),
-    "build_breach": ("拆甲", "build", "modify"),
+    "build_gouge": ("剜肉", "body", "modify"),
+    "build_breach": ("拆甲", "body", "modify"),
     "build_tonnage": ("吨位碾压", "build", "convert"),
     "build_bulk": ("膀大腰圆", "build", "convert"),
     "build_iron_head": ("铁头功", "build", "convert"),
@@ -89,7 +89,7 @@ BUILD_FRAMES = {
     "build_long_soak": ("腌入味", "build", "element"),
     "build_louder_blast": ("炸得更响", "build", "element"),
     "build_reaction_refund": ("炸了回本", "build", "trigger"),
-    "build_bleed": ("慢慢疼", "build", "modify"),
+    "build_bleed": ("慢慢疼", "body", "modify"),
     "build_skid": ("刹不住车", "build", "modify"),
     "build_turf": ("地头蛇", "build", "modify"),
     "build_stance": ("扎马步", "build", "modify"),
@@ -104,7 +104,7 @@ BUILD_FRAMES = {
     "build_wave": ("一波接一波", "build", "element"),
     "build_burn_guard": ("伤害转盾", "build", "convert"),
     "build_ap_push": ("隔山打牛", "build", "convert"),
-    "build_tally": ("揍一下记一笔", "build", "grow"),
+    "build_tally": ("揍一下记一笔", "body", "grow"),
     "build_ball_kick": ("拿你当球踢", "build", "trigger"),
     "build_bowling": ("人肉保龄球", "build", "trigger"),
     "build_leash": ("拴狗绳", "build", "modify"),
@@ -158,7 +158,7 @@ CRAFT_EFFECTS = {
 # #198 five point-bought stats: native id and the bonuses of one point.
 STAT_POINTS = {
     "stat_physique": (27, {"MaxHPFlat": 64, "HPRegenFlat": r(".06")}),
-    "stat_thick_skin": (28, {"ResistFlat": r("4.5")}),
+    "stat_thick_skin": (28, {"ResistFlat": r("3.0")}),
     "stat_strength": (29, {"ADFlat": r("3.6"), "CritChanceBonusRatio": r(".0065")}),
     "stat_brains": (30, {"APFlat": 6, "CooldownHasteFlat": 1, "MomentumRegenFlat": r(".12")}),
     "stat_agility": (31, {"AttackSpeedBonusRatio": r(".045"), "MoveSpeedBonusRatio": r(".006")}),
@@ -194,7 +194,7 @@ CARD_FRAMES = {
     "card_heavy_mallet": ("千斤重锤", "body", "convert"),
     "card_skate_blade": ("溜冰场", "body", "trigger"),
     "card_hulking_presence": ("大块头有威慑", "body", "convert"),
-    "card_fuel_the_fire": ("火上浇油", "build", "trigger"),
+    "card_fuel_the_fire": ("火上浇油", "body", "trigger"),
     "card_fist_skill": ("拳里带招", "body", "modify"),
     "card_pin_amp": ("按住了就放大", "body", "trigger"),
     "build_charge": ("蓄力", "build", "modify"),
@@ -213,7 +213,6 @@ CARD_FRAMES = {
     "card_eagle_stance": ("站桩", "body", "modify"),
     "card_heated_up": ("盯死一个", "body", "grow"),
     "card_sticky_fists": ("黏上了", "body", "trigger"),
-    "build_latch_on": ("咬住", "build", "trigger"),
     "card_hands_first": ("手比脑快", "body", "convert"),
     "build_pass_it_on": ("顺手", "build", "trigger"),
     "build_juggle": ("补一脚", "build", "trigger"),
@@ -280,7 +279,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("MaxHP", "hp", ("860", "125", "1", "20000")),
             ("AD", "points", ("70", "3.2", "0", "2000")),
             ("AP", "points", ("0", None, "0", "3000")),
-            ("Resist", "points", ("18", "2", "0", "1000")),
+            ("Resist", "points", ("18", "1", "0", "1000")),
             ("HPRegen", "hp/s", ("1.60", "0.12", "0", "12")),
         ):
             for suffix, value in zip(("Base", "PerLevel", "Min", "Max"), values):
@@ -317,9 +316,9 @@ class ApprovedDemoData(unittest.TestCase):
             ("EMPOWER.ElementWaterSlow", "ratio", ".45"), ("EMPOWER.ElementWaterSlowSec", "ms", "1.5"),
             ("EMPOWER.ElementShockReactionRatio", "ratio", ".5"), ("EMPOWER.ElementRotDurationScale", "ratio", "2"),
             ("EMPOWER.ElementChillRootSec", "ms", ".6"),
-            ("AI.DodgeChance", "ratio", ".5"), ("AI.EnemyGroundPathCost", "ratio", "3"), ("AI.BreakoutChance", "ratio", "1"), ("AI.XPBonus", "ratio", ".3"),
+            ("AI.DodgeChance", "ratio", ".5"), ("AI.EnemyGroundPathCost", "ratio", "3"), ("AI.BreakoutChance", "ratio", "1"), ("AI.XPBonus", "ratio", ".38"),
             ("AI.CardSkipChance", "ratio", ".3"),
-            ("CHAIN.EndSec", "ms", "3"), ("CARDS.IdleCarrySec", "ms", "5"),
+            ("CHAIN.EndSec", "ms", "3"), ("CARDS.IdleCarrySec", "ms", "5"), ("CARDS.FistSkillShare", "ratio", ".45"), ("CARDS.FistSkillCooldownSec", "ms", "3"),
             ("DAMAGE.FactorTechCap", "ratio", "1000"), ("AIRDROP.Momentum", "momentum", "40"),
             ("UNIT.MoveSpeedCmPerSec", "cm/s", "240"), ("STAT.MoveSpeed.Min", "cm/s", "138.4"), ("STAT.MoveSpeed.Max", "cm/s", "540"),
             ("UNIT.CollisionRadiusCm", "cm", "40"), ("UNIT.BasicAttackRangeCm", "cm", "250"),
@@ -345,11 +344,11 @@ class ApprovedDemoData(unittest.TestCase):
             ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.8"), ("LIFE.SpawnChoiceSec", "ms", "6"),
             ("OBJECTIVE.StartSec", "ms", "100"), ("OBJECTIVE.AnnounceLeadSec", "ms", "10"), ("OBJECTIVE.FlagWindowSec", "ms", "30"),
             ("OBJECTIVE.FlagRadiusCm", "cm", "200"), ("OBJECTIVE.FlagSpraySec", "ms", "3"), ("OBJECTIVE.ArenaSec", "ms", "40"),
-            ("OBJECTIVE.ArenaRadiusCm", "cm", "900"), ("DAILY.VoteSec", "ms", "20"), ("DAILY.FogVisionCut", "ratio", "0.5"),
-            ("DAILY.TyphoonIntervalSec", "ms", "20"), ("DAILY.TyphoonPushCm", "cm", "400"), ("DAILY.TyphoonWarnSec", "ms", "3"),
+            ("OBJECTIVE.ArenaRadiusCm", "cm", "900"), ("DAILY.VoteSec", "ms", "20"),
+            ("DAILY.TyphoonIntervalSec", "ms", "20"), ("DAILY.TyphoonPushCm", "cm", "800"), ("DAILY.TyphoonWarnSec", "ms", "3"),
             ("DAILY.BumperDashCooldownCut", "ratio", "0.6"), ("DAILY.BumperPushCm", "cm", "300"), ("DAILY.PinballBounceRatio", "ratio", "0.6"),
             ("DAILY.PinballTransferRatio", "ratio", "0.7"), ("DAILY.SwapIntervalSec", "ms", "45"), ("DAILY.SwapWarnSec", "ms", "4"),
-            ("DAILY.ContagionRadiusCm", "cm", "150"), ("DAILY.ContagionCooldownSec", "ms", "3"), ("DAILY.LivestreamRefreshSec", "ms", "2"),
+            ("DAILY.ContagionRadiusCm", "cm", "150"), ("DAILY.ContagionCooldownSec", "ms", "3"), ("DAILY.IceBrakeScale", "ratio", "0.03"), ("DAILY.IceAccelScale", "ratio", "0.1"), ("DAILY.TyphoonProjectileTurn", "ratio", "0.5"), ("DAILY.HideStillSec", "ms", "2"), ("DAILY.HideRevealSec", "ms", "1.5"), ("DAILY.BountyKillScoreScale", "ratio", "2"), ("DAILY.PotatoFuseSec", "ms", "20"), ("DAILY.PotatoDamage", "ratio", "0.4"), ("DAILY.PotatoPassImmuneSec", "ms", "0.5"), ("DAILY.PotatoRespawnSec", "ms", "5"), ("DAILY.TetherReachCm", "cm", "600"), ("DAILY.TetherSec", "ms", "8"), ("DAILY.TetherLengthCm", "cm", "600"), ("DAILY.TetherRetieSec", "ms", "10"), ("DAILY.FreeSkillCooldownCut", "ratio", "0.7"), ("DAILY.FreeSkillHPCost", "ratio", "0.03"), ("DAILY.AirdropIntervalSec", "ms", "20"), ("DAILY.GrowPerKill", "ratio", "0.08"),
             ("AFFIX.Chance", "ratio", "0.3"), ("ELEMENT.LevelDropChance", "ratio", "0.15"),
             ("AFFIX.OvertimeAttackSpeed", "ratio", "0.3"), ("AFFIX.TeambuildXPScale", "ratio", "1.5"),
             ("AFFIX.BonusHP", "ratio", "0.4"), ("AFFIX.LayoffAttack", "ratio", "0.3"), ("AFFIX.AuditTelegraphCut", "ratio", "0.3"),
@@ -365,7 +364,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("CAMP.ResetArrivalRadiusCm", "cm", "100"),
             ("CAMP.ReturnDeadEndSec", "ms", "6"),
             ("CAMP.GrowthHPRatioPerStage", "ratio", ".3"), ("CAMP.GrowthAttackRatioPerStage", "ratio", ".16"),
-            ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".25"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
+            ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".25"), ("CAMP.ThornsShare", "ratio", ".3333"), ("CAMP.ThreatRiskyHPLoss", "ratio", ".4"), ("CAMP.ThreatCannotHPLoss", "ratio", ".8"), ("UNIT.BodySeparationSpeedRatio", "ratio", ".5"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
             ("AIRDROP.ExpireSec", "ms", "30"), ("CAMPMARK.RevealSec", "ms", "11"), ("COMMISSION.MidRewardRatio", "ratio", ".6"),
             ("FIELD.SpawnSeparationCm", "cm", "2400"),
             ("FIELD.SpawnCaptureDistanceCm", "cm", "2000"),
@@ -409,6 +408,13 @@ class ApprovedDemoData(unittest.TestCase):
             ("AI.RetryPolicy.MaxBackoffSec", "ms", ".50"), ("AI.ExploreRevisitIntervalSec", "ms", "20"),
             ("AI.EngagementBudgetSec", "ms", "40"),
             ("COMBAT.BreachPerStack", "points", "5"), ("COMBAT.BreachSec", "ms", "4"),
+            ("COMBAT.BreachResistRatio", "ratio", ".12"), ("STAT.MaxHP.LevelAmpPerLevel", "ratio", ".07"),
+            ("CARDS.SkillScaleStrengthAD", "ratio", ".2"), ("CARDS.SkillScaleBrainsAP", "ratio", ".2"),
+            ("CARDS.SkillScalePhysiqueMaxHP", "ratio", ".005"), ("CARDS.SkillScaleThickSkinResist", "ratio", ".22"),
+            ("CARDS.SkillScaleAgilityAttackSpeed", "points", "24"), ("CARDS.BasicScaleStrengthAD", "ratio", ".05"),
+            ("CARDS.BasicScaleBrainsAP", "ratio", ".05"), ("CARDS.BasicScalePhysiqueMaxHP", "ratio", ".0015"),
+            ("CARDS.BasicScaleThickSkinResist", "ratio", ".055"), ("CARDS.BasicScaleAgilityAttackSpeed", "points", "6"),
+            ("CARDS.MalletHandsShare", "ratio", ".25"),
             ("COMBAT.BurnPerSec", "points", "4.5"), ("COMBAT.BurnAPRatioPerSec", "ratio", ".03"),
             ("COMBAT.BurnTickSec", "ms", ".5"), ("COMBAT.BurnSec", "ms", "3"),
             ("MILESTONE.StockpileShieldMaxHPRatio", "ratio", ".2"), ("MILESTONE.DamagedMomentumRatio", "ratio", ".75"),
@@ -421,7 +427,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("MILESTONE.PickpocketWindowSec", "ms", "5"), ("MILESTONE.PickpocketRegrabSec", "ms", "1.5"),
             ("MILESTONE.GhostDelaySec", "ms", "6"),
             # #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
-            ("COMBAT.WetSec", "ms", "4"), ("COMBAT.WetSlow", "ratio", ".15"),
+            ("COMBAT.WetSec", "ms", "4"), ("COMBAT.WetSlow", "ratio", ".25"),
             ("COMBAT.ReactionBase", "points", "30"), ("COMBAT.ReactionPerLevel", "points", "4"),
             ("COMBAT.ReactionAPRatio", "ratio", ".25"), ("COMBAT.ReactionLockSec", "ms", ".5"), ("COMBAT.FogRadiusCm", "cm", "250"), ("COMBAT.FogSec", "ms", "3"),
             ("COMBAT.FogIntervalSec", "ms", "1"), ("COMBAT.ConductRadiusCm", "cm", "450"), ("COMBAT.ConductSlow", "ratio", ".3"),
@@ -430,12 +436,15 @@ class ApprovedDemoData(unittest.TestCase):
             ("COMBAT.ShockRatio", "ratio", ".5"),
             ("COMBAT.ShockSplashRadiusCm", "cm", "350"),
             ("COMBAT.ChillSec", "ms", "4"),
-            ("COMBAT.ChillAttackSlow", "ratio", ".15"),
-            ("COMBAT.ChillMoveSlow", "ratio", ".1"),
+            ("COMBAT.ChillAttackSlow", "ratio", ".25"),
+            ("COMBAT.ChillMoveSlow", "ratio", ".15"),
             ("COMBAT.RotSec", "ms", "4"),
             ("COMBAT.RotHealCut", "ratio", ".25"),
             ("COMBAT.RotPerSec", "points", "3"),
             ("COMBAT.RotAPRatioPerSec", "ratio", ".03"),
+            ("COMBAT.ElementSkillRatio", "ratio", ".5"),
+            ("COMBAT.BurnSkillRatioPerSec", "ratio", ".08"),
+            ("COMBAT.RotSkillRatioPerSec", "ratio", ".05"),
             ("COMBAT.RotTickSec", "ms", ".5"),
             ("COMBAT.PushSec", "ms", ".12"),
             ("COMBAT.ConductRatio", "ratio", "1.5"),
@@ -495,7 +504,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("GROWTH.OpeningPoints", 3), ("GROWTH.PointsPerLevel", 3), ("GROWTH.MaxLevelPointsXP", 1500), ("GROWTH.MaxLevelPoints", 2),
             # Issue #287 spec §10-§11 (P6) counts.
             ("LIFE.SpawnChoiceCount", 3), ("OBJECTIVE.FlagPoints", 1), ("OBJECTIVE.ArenaPoints", 3),
-            ("DAILY.VoteCandidates", 3), ("DAILY.PinballBounceCount", 1), ("AFFIX.FridgePoints", 1),
+            ("DAILY.VoteCandidates", 3), ("DAILY.PinballBounceCount", 1), ("DAILY.GrowMaxStacks", 10), ("AFFIX.FridgePoints", 1),
             ("AFFIX.BonusPoints", 2), ("AFFIX.AuditSkillPointsMax", 1), ("AFFIX.AuditPoints", 1), ("EXPLORE.LockerCount", 4),
             ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2),
             ("GROWTH.MilestoneTier1Points", 13), ("GROWTH.MilestoneTier2Points", 26), ("GROWTH.MilestoneTier3Points", 39),
@@ -549,7 +558,7 @@ class ApprovedDemoData(unittest.TestCase):
                                            "attack_slowed": 27, "wet": 30, "electrified": 31, "braced": 32,
                                            "camp_enraged": 34, "camp_guarding": 35, "chilled": 36, "rotten": 37,
                                            "control_guarded": 38, "push_resist": 39, "flop_ready": 40, "lock_free": 41,
-                                           "juggled": 42, "shattered": 43})
+                                           "juggled": 42, "shattered": 43, "tethered": 44})
         self.assertFalse({"root", "taunt", "silence", "recast", "brace", "parry_stance", "fan", "channel_cone",
                           "cordon_line", "timed_stat_bonus"} & set(ids["effect_ops"]))
         self.assertEqual((ids["effect_ops"]["damage"], ids["effect_ops"]["dash"], ids["effect_ops"]["heal"]), (1, 8, 280))
@@ -587,7 +596,7 @@ class ApprovedDemoData(unittest.TestCase):
             "knockback": "击退", "silence": "沉默", "burn": "灼烧", "attack_slowed": "攻速降低",
             "wet": "潮湿", "electrified": "感电", "braced": "顶着揍中", "chilled": "冻", "rotten": "馊",
             "control_guarded": "控制抵挡", "push_resist": "扎马步中", "flop_ready": "碰瓷中", "lock_free": "甩锁",
-            "juggled": "颠球", "shattered": "碎冰中",
+            "juggled": "颠球", "shattered": "碎冰中", "tethered": "连体中",
         })
         self.assertIn("「来打老子啊」", next(row for row in self.data["display"] if row["id"] == "taunt")["description_text"])
         for row in self.data["display"]:
@@ -685,7 +694,7 @@ class ApprovedDemoData(unittest.TestCase):
                 self.assertEqual((row["form"], row["type"]), (form, kind))
                 self.assertTrue(1 <= len(row["vocab"]) <= 4 and set(row["vocab"]) <= set(content.CARD_VOCAB))
                 self.assertEqual("choose_element" in row, identity == "card_live_wire")
-        self.assertEqual(len(CARD_FRAMES), 53)
+        self.assertEqual(len(CARD_FRAMES), 52)
 
     def test_retired_content_ids_stay_reserved_and_absent(self):
         ids = content.parse_json((content.ROOT / content.IDS_SOURCE).read_bytes(), "native IDs")
@@ -857,12 +866,12 @@ class ApprovedDemoData(unittest.TestCase):
                          (90, 125, 160, 195, 230, 265, 300, 335, 370, 445, 520, 595, 1170, 1245, 1320))
         self.assertEqual((self.data["progression"]["max_level"], self.data["progression"]["active_slots"]), (16, 3))
         for identity, tier, count, hp, resist, attack, rate, windup, reach, speed, leash, grace, xp, interval in (
-            ("monster_scavenger", "Low", 3, 90, 8, 14, ".80", 350, 150, 192, 900, 3000, 12, 1250),
-            ("monster_rider", "Mid", 2, 210, 14, 28, ".70", 450, 160, 200, 975, 3500, 30, 1429),
-            ("monster_guardian", "High", 2, 315, 20, 50, ".65", 500, 175, 208, 1050, 4000, 48, 1539),
-            ("monster_cook", "Upper", 2, 470, 25, 62, ".60", 500, 175, 208, 1050, 4000, 75, 1667),
-            ("monster_advisor", "Elite", 1, 1350, 30, 126, ".60", 500, 175, 208, 1050, 4000, 225, 1667),
-            ("monster_director", "Ancient", 1, 2100, 40, 182, ".55", 500, 175, 208, 1050, 4000, 405, 1819),
+            ("monster_scavenger", "Low", 3, 120, 8, 14, ".80", 350, 150, 192, 900, 3000, 16, 1250),
+            ("monster_rider", "Mid", 2, 630, 14, 20, ".70", 450, 160, 200, 975, 3500, 60, 1429),
+            ("monster_guardian", "High", 2, 945, 20, 35, ".65", 500, 175, 208, 1050, 4000, 96, 1539),
+            ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 150, 1667),
+            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 450, 1667),
+            ("monster_director", "Ancient", 1, 6300, 40, 182, ".55", 500, 175, 208, 1050, 4000, 810, 1819),
         ):
             row = self.catalog.definition(identity)
             self.assertEqual((row["tier"], row["count_per_camp"], row["reward_xp"]), (tier, count, xp))

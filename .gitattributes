@@ -24,6 +24,8 @@
 /SourceData/UI/*.png filter=lfs diff=lfs merge=lfs -text
 # UI: skill, passive, attribute, opening and status icons generated for this project (#85).
 /SourceData/UI/Icons/*.png filter=lfs diff=lfs merge=lfs -text
+# Card icon glyphs: the unframed sources Scripts/MakeCardIcons.py frames into SourceData/UI/Icons.
+/SourceData/CardGlyphs/*.png filter=lfs diff=lfs merge=lfs -text
 # UI: Source Han Sans SC (SIL OFL 1.1) faces for the interface typography.
 /SourceData/UI/Fonts/*.otf filter=lfs diff=lfs merge=lfs -text
 /SourceData/UI/Fonts/*.ttf filter=lfs diff=lfs merge=lfs -text

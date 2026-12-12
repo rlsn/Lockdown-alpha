@@ -530,6 +530,8 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     Life->ProtectedUntilMs = 0;
     Life->RespawnAtMs = RespawnAt;
     Life->RespawnDurationMs = RespawnAt > 0 ? WaitMs : 0;
+    // The respawn instant is public (FLDPublicMatchView::Respawns).
+    bPublicMatchDirty = true;
     if (bRestLife) { PendingPhasePlacement.Add(Fact.Key.Victim.EntityId); }
     // Spec §10.4: a field death chooses its next spot among the drawn candidates on the death screen.
     // App Spec §2.2: a final death chooses among the route respawns the same way.
@@ -840,6 +842,7 @@ bool ALDGameMode::CommitPlacedLife(FLDPlacedBody& Placed, FLDBodyCombatState&& C
     ++Life->Revision;
     Life->RespawnAtMs = 0;
     Life->RespawnDurationMs = 0;
+    bPublicMatchDirty = true;
     Life->ProtectedUntilMs = ProtectedUntilMs;
     Life->SpawnAnchor = Placed.Reservation->AnchorId();
     Life->SpawnOffset = Placed.Reservation->OffsetIndex();
@@ -1167,7 +1170,14 @@ bool ALDGameMode::SpawnCampMembers(const TArray<FLDCampMemberSpawn>& Spawns, con
                 || Life->Phase == ELDLifePhase::Left || Life->Life == MAX_uint32 || Life->Revision == MAX_uint64
                 || !Life->NativeMotion.IsEmpty())))
         {
-            Error = TEXT("A camp group member is duplicated, unplaced, still alive or not a camp entity.");
+            const TCHAR* Why = !Spawn.EntityId.IsValid() ? TEXT("no id") : bDuplicate ? TEXT("duplicated")
+                : !IsValid(Body) || Body->GetWorld() != GetWorld() ? TEXT("no body")
+                : !Body->GetCharacterMovement()->CurrentFloor.IsWalkableFloor() ? TEXT("no walkable floor")
+                : Life->Kind != ELDVictimKind::CampMember ? TEXT("not a camp entity")
+                : Life->Phase == ELDLifePhase::Alive || Life->Phase == ELDLifePhase::Left ? TEXT("still alive or left")
+                : !Life->NativeMotion.IsEmpty() ? TEXT("motion still pending") : TEXT("life counters exhausted");
+            Error = FString::Printf(TEXT("A camp group member is duplicated, unplaced, still alive or not a camp entity (%s: %s at %s)."),
+                Why, *LDLog::Id(Spawn.EntityId), IsValid(Body) ? *Body->GetActorLocation().ToString() : TEXT("-"));
             return false;
         }
         const FLDVictimKey Victim{ELDVictimKind::CampMember, Spawn.EntityId, (Life ? Life->Life : 0) + 1};
@@ -1197,6 +1207,7 @@ bool ALDGameMode::SpawnCampMembers(const TArray<FLDCampMemberSpawn>& Spawns, con
         Life.Actor = Spawn.Body;
         Life.RespawnAtMs = 0;
         Life.RespawnDurationMs = 0;
+        bPublicMatchDirty = true;
         Life.ProtectedUntilMs = 0;
         BeginLifeMotion(Life, Ref, *Spawn.Body);
         OutBodies.Add(Ref);
@@ -1254,6 +1265,7 @@ void ALDGameMode::RemoveLifeBinding(const FGuid& EntityId)
     Life->ProtectedUntilMs = 0;
     Life->RespawnAtMs = 0;
     Life->RespawnDurationMs = 0;
+    bPublicMatchDirty = true;
     // Native disconnect may already have destroyed the Pawn before Logout.
     // Retire Combat ownership by its stable binding, not weak-pointer liveness.
     if (Combat)

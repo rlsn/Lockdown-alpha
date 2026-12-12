@@ -554,6 +554,25 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
     TestNearlyEqual(TEXT("EaseOutCubic decelerates smoothly over remaining 12.5% to exact 1.0"), LateDelta, 0.125, 1e-9);
     TestTrue(TEXT("Early-half displacement exceeds late-half displacement"), EarlyDelta > LateDelta);
     TestNearlyEqual(TEXT("Total normalized displacement equals 1.0"), EarlyDelta + LateDelta, 1.0, 1e-9);
+    // A push's blended cubic: a full start ratio is EaseOutCubic; any ratio in [0, 1] runs 0 -> 1 without going back.
+    bool bBlendForward = true, bFullIsEaseOut = true;
+    for (const double BlendRatio : {0., .3, 1.})
+    {
+        double BlendPrevious = 0.;
+        for (int32 BlendStep = 0; BlendStep <= 100; ++BlendStep)
+        {
+            const double BlendAt = BlendStep / 100.;
+            const double BlendNow = LDDashCurve::BlendedProgress(BlendAt, BlendRatio);
+            bBlendForward &= BlendNow >= BlendPrevious - 1e-12;
+            if (BlendRatio == 1.) { bFullIsEaseOut &= FMath::IsNearlyEqual(BlendNow, LDDashCurve::EaseOutCubic(BlendAt), 1e-9); }
+            BlendPrevious = BlendNow;
+        }
+        bBlendForward &= FMath::IsNearlyEqual(LDDashCurve::BlendedProgress(1., BlendRatio), 1., 1e-9);
+    }
+    TestTrue(TEXT("The blended push curve always reaches 1 without going back"), bBlendForward);
+    TestTrue(TEXT("and a full start ratio is EaseOutCubic"), bFullIsEaseOut);
+    TestNearlyEqual(TEXT("A start ratio sets the start speed (in mean speeds)"),
+        LDDashCurve::BlendedProgress(1e-6, .3) / 1e-6, .9, 1e-3);
 
     // UX-01 / INPUT-02 (#329 §3.1): Default bQuickCast == true + 0.18s tap/hold release-cast & right-click kiting vs cancel.
     {

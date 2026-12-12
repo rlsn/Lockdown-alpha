@@ -616,6 +616,26 @@ private:
             const FExact Ratio = Numbers.Add(Numbers.Add(Numbers.Add(Sum.Level.Ratio, Sum.Choices.Ratio), Sum.Cards.Ratio),
                 Sum.Dev.Ratio);
             FExact Value = Numbers.Mul(Numbers.Add(Sum.Base, Flat), Numbers.Add(One, Ratio));
+            // STAT.MaxHP.LevelAmpPerLevel: the whole max HP (base, level, points, cards, conversions) grows by the amp per
+            // level above 1, floored to a hundredth of a point. Only contenders are projected here.
+            if (Attribute == EAttribute::MaxHP && Content.Parameters.MaxHPLevelAmpBp > 0 && Build.Level > 1)
+            {
+                const FExact Amp = Numbers.Add(One, Numbers.Mul(Numbers.Value(Content.Parameters.MaxHPLevelAmpBp, 10000),
+                    Numbers.Value(int64(Build.Level) - 1)));
+                const FExact Scaled = Numbers.Mul(Numbers.Mul(Value, Amp), Numbers.Value(100));
+                if (!Check.Good || Scaled.N.IsNegative())
+                {
+                    return ArithmeticFailure(Field);
+                }
+                FBig Quotient = Scaled.N;
+                FBig Remainder;
+                Quotient.DivideWithRemainder(Scaled.D, Remainder);
+                if (!Numbers.NativePair({Quotient, FBig(1)}, Field))
+                {
+                    return ArithmeticFailure(Field);
+                }
+                Value = Numbers.Value(Quotient.ToInt(), 100);
+            }
             // Every attribute clamps last to its catalog bounds (#112 §4): allocated points may push a sum past a cap.
             bool bClamped = false, bAboveMax = false;
             FExact Min, Max;

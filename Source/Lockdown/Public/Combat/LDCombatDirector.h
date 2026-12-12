@@ -21,6 +21,7 @@
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Vision/LDViewTypes.h"
 struct FLDCampCard;
+struct FLDDailyTetherView;
 
 #include "LDCombatDirector.generated.h"
 
@@ -66,8 +67,7 @@ struct FLDCombatCastLedger
     // The bodies this release already hard-controlled: one release controls each body once (bounces, pierces, pulses and
     // repeats included).
     TArray<FLDCombatBodyRef> ControlStruck;
-    // tally_double: the bodies this release already marked; tether: the release already tied its first body.
-    TArray<FGuid> TallyStruck;
+    // tether: the release already tied its first body.
     bool bTethered=false;
     // swap: the release already traded places (with a body or one of its owner's bags).
     bool bSwapped=false;
@@ -255,7 +255,7 @@ struct FLDCombatShoveTerms
 
 struct FLDReleaseCardSnapshot
 {
-    TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches, Hastes, Setups, Flights, Fuels;
+    TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches, Hastes, Setups, Flights;
 };
 
 // One learned active (or the innate D) as its release compiles it: the authored target and value set with the build and skill
@@ -464,6 +464,11 @@ struct FLDBodyCombatState
     // The rune shield's deadline: the rune counts as held while it has not passed and the shield it fed still stands.
     int64 RuneShieldUntilMs = 0;
     bool bRuneStealthBroken = false;
+    // 捉迷藏: when this body's foot last moved (4 cm), where it stood then, and whether it is hidden from enemies now.
+    int64 DailyMovedAtMs = 0;
+    FVector DailyStillFootCm = FVector::ZeroVector;
+    bool bHasDailyStillFoot = false;
+    bool bDailyHidden = false;
     bool HasRune(ELDFieldPickupKind Kind, int64 NowMs) const;
     // Hard-control diminishing returns of this life (LDCombatControl::DiminishHardControl).
     FLDHardControlChain HardControl;
@@ -488,8 +493,10 @@ struct FLDBodyCombatState
     // FlopStunMs on an attacker within FlopReachCm).
     int64 FlopUntilMs=0, FlopMomentumP2=0, FlopStunMs=0;
     double FlopReachCm=0;
-    // tally_double: the marks each skill has made since its last doubled release.
-    TMap<FName,int32> TallyDoubleMarks;
+    // tally_double: the holder's basic punches since its last doubled skill release.
+    int32 TallyHits=0;
+    // card_fist_skill: the earliest time its next free cast may queue.
+    int64 FistSkillReadyAtMs=0;
     // push_transfer: the push this body last took on from another (each body takes one release's push once).
     FGuid TransferredEffectId;
     // tab: damage recorded from another body's hit, settled by its next primary basic or at UntilMs.
@@ -586,6 +593,12 @@ struct FLDBodyCombatState
     // anywhere in the field (movement inertia and the knockback and dash scale read it); Y23's standing start on its own
     // ground state (0 = not standing on one).
     bool bOnEnemyIce=false;
+    // 路面结冰: this field body moves on the hotspot's own ice terms (DAILY.IceAccelScale and DAILY.IceBrakeScale) instead
+    // of an enemy's ice.
+    bool bIceDay=false;
+    // 越杀越大: contender kills of this life (to DAILY.GrowMaxStacks) and the size they add in percent.
+    int32 DailyGrowStacks=0;
+    uint8 DailyGrowPct=0;
     // 人传人: until this authority ms the body takes no passed element.
     int64 ContagionReadyAtMs=0;
     int64 TurfSinceMs=0;
@@ -802,11 +815,11 @@ struct FLDCombatHit
     // tether: the first body the release strikes is tied to its caster (FLDCombatTether).
     int64 TetherMs=0;
     double TetherLengthCm=0, TetherBreakCm=0;
-    // tally_double: the release marks each body it strikes once (FLDBodyCombatState::TallyDoubleMarks).
-    bool bTallyDouble=false;
     // bleed: the damage (base + the caster's AD share, snapshotted) the struck body bleeds over BleedTicks.
     int64 BleedBaseP2=0, BleedADRatioBp=0, BleedIntervalMs=0;
     int32 BleedTicks=0;
+    // The body card that laid the bleed on a basic punch (its ledger trigger).
+    FName BleedCard;
     // hp_damage: shares of the struck body's own max HP and current HP (LDSkillCraft::PercentHealthP2), at most
     // TargetHPCapP2 on a body that is not a contender.
     int64 TargetMaxHPRatioBp=0, TargetHPRatioBp=0, TargetHPCapP2=0;
@@ -831,6 +844,9 @@ struct FLDCombatHit
     FGuid ChainId;
     // A rider of another hit (A11, K13): its own damage type, the parent's crit and factors, never a trigger or a hit count.
     bool bRider=false;
+    // Lands with the struck body's first contact only: a piercing flight never repeats it on the bodies past the first
+    // (CARDS.BasicScale*, one extra instance per landed basic).
+    bool bPrimaryOnly=false;
     // A primary basic's extra strike (A06, A09): a basic hit for triggers, no combo advance.
     bool bExtraStrike=false;
     // An A09 strike converted from attack speed: an added hit of the same attack, never a new step of the attack-speed growth
@@ -889,10 +905,13 @@ struct FLDCombatHit
     uint8 NativeElements=0;
     int32 ElementLevel=1;
     int64 ElementAPP2=0;
+    // A learned skill's damage row at release (FLDElementApplier::SkillRowP2), set by BuildReleasePayload; 0 otherwise.
+    int64 ElementRowP2=0;
     // Status or settle damage (early fire settle, discharge, reaction): never a skill hit for readers (AI spec §8).
     bool bStatusSettle=false;
     // The rot this hit applies when it differs from COMBAT.Rot* (S21 A1's cut and duration, N3 B1's longer rot); 0 = approved.
     int64 RotCutBp=0, RotMs=0;
+    uint8 GroundKind=0;              // ELDGroundStateKind of the ground state this hit came from (ground ticks, methane)
     bool bBurnTick=false;            // a burn tick: no crit, no on-hit, never a Q/W hit for passives
     bool bDotTick=false;             // a bleed or rot tick: damage over time like a burn tick
     int64 AttackSlowBp=0, AttackSlowMs=0;
@@ -1215,6 +1234,11 @@ struct FLDCombatTether
     FGuid BagKey;
     int64 EndMs=0, NextPullMs=0;
     double LengthCm=0, BreakCm=0;
+    // 连体婴: the hotspot's tie holds for its whole time (no break length, control or knockback ends it; a death, the rest
+    // space or a suspended body does). It is a continuous rope (ReelTether), never the pulsed drags of a card's tie. Once it
+    // lets go the same two are not tied again for RetieMs.
+    bool bDaily=false;
+    int64 RetieMs=0;
     // The release's ledger: a drag carries the source skill's push riders (SourcePayload).
     TSharedPtr<FLDCombatCastLedger> CastLedger;
 };
@@ -1281,11 +1305,16 @@ public:
     // A leap's arc peaks this high over the line between its feet.
     static constexpr double LeapApexCm=250.;
     // A body bleeds at most this many build card bleeds at once (the oldest gives way).
-    static constexpr int32 BleedMaxLayers=3;
+    static constexpr int32 BleedMaxLayers=20;
     static constexpr int32 TechPendingHitsCap=16384;
     ALDCombatDirector();
     virtual void Tick(float Delta) override;
     const FLDBodyCombatState* StateFor(const ALDCharacter* Body) const;
+    // Every body Combat holds a resource state for, with that state (Vision's target gather walks these, not the actor list).
+    template<typename FVisit> void ForEachBodyState(FVisit&& Visit) const
+    {
+        for (const auto& Pair : Bodies) { if (ALDCharacter* Body = Pair.Key.Get()) { if (!Visit(*Body, Pair.Value)) { return; } } }
+    }
     bool SetUnlimitedSkills(const FGuid& Contender, bool bEnabled, const FLDGameplayWritePermit& Permit, FString& Detail);
     static int32 ResetSkillTracks(TArray<FLDCombatTrack>& Tracks, int64 NowMs);
     bool SetTestDummyHealth(bool bEnabled, const FLDGameplayWritePermit& Permit, FString& Detail);
@@ -1369,6 +1398,10 @@ public:
         const FGuid& Observed, uint32 ObservationEpoch);
     // Voluntary movement blocked by Root or Stun (LDCombatControl matrix); a taunt forces movement instead.
     bool IsMoveBlocked(const ALDCharacter& Body) const;
+    // Soft body collision: a rooted or stunned body, or one in an action (a windup), is not moved apart from another.
+    bool HoldsGround(const ALDCharacter& Body) const;
+    // The separation speed of two fully overlapping bodies: UNIT.BodySeparationSpeedRatio of the base move speed; 0 without content.
+    double BodySeparationCapCmPerSec() const;
     // The control matrix for one registered body at the current authority time: Root/Disarm/Stun (LDCombatControl)
     // and a taunt's ban on abilities and displacement (LDControl::TauntBlocks).
     bool IsActionBlocked(const FLDBodyCombatState& Body, ELDCombatControlAction Action) const;
@@ -1377,6 +1410,11 @@ public:
     // ice, 1 elsewhere); the owner view carries the same value to the owning client's movement prediction.
     float ReadMoveAccelScale(const ALDCharacter& Body) const;
     float MoveAccelScaleOf(const FLDBodyCombatState& Body) const;
+    // The braking deceleration scale (enemy ice: GROUND.IceAccelScale; ice day: DAILY.IceBrakeScale) and the ground friction
+    // scale (ice day only: DAILY.IceBrakeScale, so a released body slides and a turn drifts); 1 elsewhere.
+    float MoveBrakeScaleOf(const FLDBodyCombatState& Body) const;
+    float MoveFrictionScaleOf(const FLDBodyCombatState& Body) const;
+    void ReadMoveInertia(const ALDCharacter& Body, float& OutBrake, float& OutFriction) const;
     // The taunter's exact body while Victim is taunted now; false otherwise. Navigation forces its order from this.
     bool ReadTaunter(const FLDCombatBodyRef& Victim, FLDCombatBodyRef& OutTaunter) const;
     // Knockbacks that landed on this body life so far; Navigation drops the current order whenever it changes.
@@ -1579,11 +1617,23 @@ public:
     bool EnsureAffixIce(const FLDCombatBodyRef& Member, int64 NowMs, FString& Error);
     // Spec §11.1 typhoon: every field contender is pushed PushCm along Direction (walls stop it) and every ground state
     // drifts as far. RespawnsAndWorld permit.
-    bool ApplyTyphoon(const FVector2D& Direction, double PushCm, const FLDGameplayWritePermit& Permit, FString& Error);
+    // Every projectile in flight also turns TurnBp of the way toward the wind from where it is now (its remaining reach kept).
+    bool ApplyTyphoon(const FVector2D& Direction, double PushCm, int64 TurnBp, const FLDGameplayWritePermit& Permit, FString& Error);
     // 串台: Pairs holds contender ids two by two; each pair whose both contenders have a living, unsuspended field body
     // outside the rest space trades places (the swap card's teleport, no damage or credit); broken pairs are skipped.
     // RespawnsAndWorld permit.
     bool ApplyDailySwap(TConstArrayView<FGuid> Pairs, const FLDGameplayWritePermit& Permit, FString& Error);
+    // 连体婴: any two field contenders (living, unsuspended, out of spawn protection and the rest space, neither already tied)
+    // whose feet stand within ReachCm are tied for DurationMs at LengthCm, closest pair first, one partner each; a pair that
+    // let go less than RetieMs ago is skipped. No damage, credit or control. RespawnsAndWorld permit.
+    bool FormDailyTethers(double ReachCm, double LengthCm, int64 DurationMs, int64 RetieMs, const FLDGameplayWritePermit& Permit, FString& Error);
+    // The hotspot's end (its segment closed or another hotspot runs): every daily tie lets go and the re-tie waits are forgotten.
+    void EndDailyTethers();
+    // Every daily tie holding now, in a stable order.
+    void ReadDailyTethers(TArray<FLDDailyTetherView>& Out) const;
+    // 烫手山芋: the bomb on Contender goes off at this boundary's Effects: RatioBp of its max health, raw (it can kill,
+    // nobody is credited).
+    void QueueDailyBlast(const FGuid& Contender, int64 RatioBp) { PendingDailyBlasts.Add({Contender, RatioBp}); }
     // 弹球机: Push carries at least the hotspot's wall rebound (ReboundBp, Rebounds) and push transfer (TransferBp); a card's
     // stronger term of the same kind stays. Marks the push so its later legs never take the hotspot again.
     static void MergePinball(FLDCombatHit& Push, int64 ReboundBp, int32 Rebounds, int64 TransferBp);
@@ -1723,6 +1773,9 @@ private:
     bool AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, bool bBody,
         const ALDCharacter* Blocker, int64 NowMs, FString& Error, const FLDCombatBag* WallBag=nullptr);
     bool StartTether(const FLDCombatHit& Hit, int64 NowMs);
+    // 连体婴's rope: moves Actor Cm along Way at once (no push, control or cue), no further than legal push ground and the
+    // arena fence allow, and continues its motion stream from there.
+    bool ReelTether(ALDCharacter& Actor, const FLDCombatBodyRef& Ref, const FVector& Way, double Cm, int64 NowMs, FString& Error);
     bool StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs, FString& Error,
         int64 ReturnMs=0, const FLDCombatSourceRef& Source=FLDCombatSourceRef(), const FGuid& EffectId=FGuid(),
         const FLDCombatShoveTerms& Shove=FLDCombatShoveTerms());
@@ -1969,6 +2022,8 @@ private:
     int64 NextMechanicsDueMs(int64 NowMs) const;
     // Status cue of the #112 records: knockback, for every observer.
     void AppendMechanicsStatuses(const FLDBodyCombatState& Body, int64 NowMs, TArray<FLDObservedStatus>& Out) const;
+    // 连体婴: the daily rope Body holds now (and the contender at its other end), or null.
+    const FLDCombatTether* DailyTetherOf(const FLDBodyCombatState& Body, FGuid* OutPartner=nullptr) const;
     // The first trigger effect Op the body holds (CollectPassiveEffects), unset when none; false with Error on a resolver
     // failure.
     bool FindTrigger(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, TOptional<FLDPassiveEffectRef>& Out,
@@ -2156,7 +2211,7 @@ private:
         FString& Error) const;
     // Compiles one learned active's (or the innate D's) terms with the cards installed on it.
     bool CompileActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source, FLDCombatActiveTerms& InOut,
-        FString& Error) const;
+        FString& Error, const FLDProjectedAttributes* ScaleFinal=nullptr) const;
     // The damage factors a release of Source locks now (K09/K12 skill_damage_factor, K16 idle on Track, K17 growth).
     bool ReleaseFactors(const FLDBodyCombatState& Body, const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
         const FLDCombatTrack* Track, int64 NowMs, TArray<FLDDamageFactor>& Out, FString& Error) const;
@@ -2238,8 +2293,10 @@ private:
     // Y08 watches and D05/K06 schedules due by NowMs (Effects).
     bool AdvanceCards(int64 NowMs, FString& Error);
     // chase_steal terms of a holder's copies (layer shares add, the largest layer cap, radius, grace and mark window).
-    struct FChaseTerms { int64 MoveBp=0, ResistP2=0, GraceMs=0, WindowMs=0; int32 MaxStacks=0; double RadiusCm=0; bool bBody=false; };
+    struct FChaseTerms { int64 MoveBp=0, ResistBp=0, GraceMs=0, WindowMs=0; int32 MaxStacks=0; double RadiusCm=0; bool bBody=false; };
     bool ChaseTermsOf(const FLDAttributeProjection& Projection, FChaseTerms& Out, FString& Error) const;
+    // card_heavy_mallet with card_hands_first: the share (bp) each keeps of its conversion; 10000 unless both are installed.
+    bool MalletHandsShareBp(const FLDAttributeProjection& Projection, int64& OutBp, FString& Error) const;
     // The chase layers Holder keeps on Target now (0 when none), the move share they take and the resistance they ignore.
     int32 ChaseStacksOn(const FLDBodyCombatState& Holder, const FLDBodyCombatState& Target, int64 NowMs) const;
     // The strongest chase slow any holder keeps on Target (basis points, below a whole stop).
@@ -2336,6 +2393,12 @@ private:
     TArray<FLDCombatBag> Bags;
     TArray<FLDCombatTape> Tapes;
     TArray<FLDCombatTether> Tethers;
+    // 连体婴: a pair (lower contender id first) that let go, and until when (authority ms) it cannot be tied again.
+    struct FDailyRetie { FGuid A, B; int64 UntilMs=0; };
+    TArray<FDailyRetie> DailyReties;
+    // FormDailyTethers' pairing at NowMs, without the permit (the rule fixture's entry).
+    void PairDailyTethers(double ReachCm, double LengthCm, int64 DurationMs, int64 RetieMs, int64 NowMs);
+    TArray<TPair<FGuid, int64>> PendingDailyBlasts;
     // link_line: every body's foot at the previous step (a crossing is judged between the two).
     TMap<FGuid,FVector> LinkFeet;
     // Slingshot: a pulled body waiting for its fling (AdvanceRoutes).

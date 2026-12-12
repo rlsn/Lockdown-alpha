@@ -168,6 +168,8 @@ public:
     // Transactions (growth applies only there or in DeathsAndRewards): the first living contender inside the pickup disk
     // of a landed drop claims it through the growth reward composite. False only on an authority fault.
     bool ClaimAirdrop(const FLDGameplayWritePermit& Permit, FString& Error);
+    // One drop's claim: the first unprotected toucher of a landed drop takes the airdrop reward. Tag names it in logs.
+    bool ClaimDrop(FLDAirdropState& Drop, const TCHAR* Tag, const FLDGameplayWritePermit& Permit, FString& Error);
     // A whole camp clear leaves a recovery orb on its anchor; the first living contender to touch it takes it.
     void DropCampPickups(const FVector& PositionCm, FName CampId, ELDDemoCampTier Tier);
     bool ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FString& Error);
@@ -225,6 +227,12 @@ public:
     bool ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString& Error);
     // Combat (Effects): one committed contender-on-contender hit; the open arena counts it when both stand inside.
     void NoteContenderDamage(const FGuid& Attacker, const FGuid& Victim, int64 DamageP2);
+    // 烫手山芋: a basic punch of Attacker landed on contender Victim (the bomb passes on).
+    void NoteBasicContenderHit(const FGuid& Attacker, const FGuid& Victim);
+    // 悬赏: how many kills a kill of Victim scores now (DAILY.BountyKillScoreScale on the bounty target, else 1).
+    uint64 KillScoreOf(const FGuid& Victim) const;
+    // 烫手山芋: a contender died, killed by Killer (invalid when unowned); the bomb he carried passes on.
+    void NoteDailyDeath(const FGuid& Victim, const FGuid& Killer);
     // The capture path's hard control on a living contender (spec §10.3 mini flag, §11.3 locker interruption).
     // A hard control on a field contender; bSprayHeld when 盾在人在 keeps his mini flag spray (a locker channel still breaks).
     void NotePacingControl(const FGuid& Contender, bool bSprayHeld = false)
@@ -656,7 +664,25 @@ private:
     FVector2D DailyWind = FVector2D::ZeroVector;
     TArray<FGuid> DailySwapPairs;
     TArray<FVector> DailySwapAtCm;
+    // 连体婴: the ropes as last published (the combat director owns them).
+    TArray<FLDDailyTetherView> DailyTethers;
     TArray<FLDDailyMarkView> DailyMarks;
+    // 悬赏: the target. 天降横财: the segment's own drop schedule. 烫手山芋: the holder, when the bomb goes off (field T), when
+    // the next one is handed out (field T, -1 none due), the last passer's immunity (authority ms) and the segment served.
+    FGuid DailyBounty;
+    FLDAirdropState RainDrop;
+    int32 RainSegment = -1;
+    FGuid PotatoHolder;
+    int64 PotatoExplodeT = -1;
+    int64 PotatoNextT = -1;
+    FGuid PotatoPasser;
+    int64 PotatoPasserUntilMs = 0;
+    int32 PotatoSegment = -1;
+    uint64 PotatoSerial = 0;
+    bool AdvanceDailyPotato(int64 T, const TArray<LDAirdrop::FCandidate>& Feet);
+    void RefreshDailyMarks(int64 T, const TArray<LDAirdrop::FCandidate>& Feet);
+    // 天降横财: pays a landed rain drop to its first toucher (Transactions), like the field airdrop.
+    bool ClaimRainDrop(const FLDGameplayWritePermit& Permit, FString& Error);
     // Field T of the last livestream refresh, of the last fired typhoon gust or swap, and of the trigger last warned of.
     int64 DailyMarksAtMs = -1;
     int64 DailyFiredT = -1;

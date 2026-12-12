@@ -75,8 +75,8 @@ public:
     // The field entry (RespawnsAndWorld): retires every camp body of the ending segment, then stands each group of
     // SegmentIndex up suspended. bReady stays false while a group is blocked; the entry holds until every group stands.
     bool ResetForFieldSegment(uint8 SegmentIndex, const FLDGameplayWritePermit& Permit, bool& bReady, FString& Error);
-    // Spec §11.3 second-hand dealer (RespawnsAndWorld): appears beside CampAnchor at OffsetCm in direction AngleRad (bBlocked:
-    // try again later), and leaves unkilled.
+    // Spec §11.3 second-hand dealer (RespawnsAndWorld): appears beside CampAnchor at OffsetCm in direction AngleRad, else on
+    // the next clear spot of FLDPeddlerPlan::Spots (bBlocked: none is clear, try again later), and leaves unkilled.
     bool SpawnPeddler(FName CampAnchor, double AngleRad, double OffsetCm, const FLDGameplayWritePermit& Permit, bool& bBlocked,
         FString& Error);
     bool RetirePeddler(const FLDGameplayWritePermit& Permit, FString& Error);
@@ -116,8 +116,7 @@ private:
         int32 Index = 0;
         FVector Goal = FVector::ZeroVector;
         bool bActive = false;
-        double BestProgress = 0;
-        double LastProgressSeconds = 0;
+        FLDCampPathProgress Progress;
         // A stalled walk tries one short detour round what blocks it before it gives up (LDPathSteering::TryBlockerDetour).
         bool bDetoured = false;
         // A chase ends beside the crowd that already holds its target's spot (LDPathSteering::BlockedAtHeldGoal).
@@ -157,6 +156,11 @@ private:
     bool RewardBossKill(const FGuid& Killer, const FLDGameplayWritePermit& Permit, FString& Error);
     bool LeaveBossIfDue(const FLDGameplayWritePermit& Permit, FString& Error);
     bool TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePermit& Permit, FString& Error);
+    // A dead-ended return (#28) whose member is only stuck (on a prop, wedged off the navmesh): the member moves to the
+    // nearest legal ground on its camp's surface that has a complete path home (LDBodyUnstuck::ChooseDestination) and walks
+    // home from there. bOutMoved false: no such ground, and the in-place reset stands.
+    bool RelocateStranded(const FLDCampSpec& Spec, int32 Slot, const FLDCombatBodyRef& Ref, const FMemberRead& Self,
+        const FLDGameplayWritePermit& Permit, bool& bOutMoved, FString& Error);
     // Actions: the dealer runs from the nearest contender it sees (it never attacks).
     bool ProcessPeddler(const FLDGameplayWritePermit& Permit, FString& Error);
     // DeathsAndRewards: the dealer's last hit takes a five-card offer and a pick ticket.
@@ -171,6 +175,9 @@ private:
     TMap<FGuid, TWeakObjectPtr<ALDCampMemberCharacter>> Bodies;
     TMap<FGuid, FMotion> Motion;
     TMap<FGuid, FLDCampReturnWatch> Returns;
+    // An engaged member's last chase progress (path progress, an attack, or a wait held up at its goal): past
+    // CAMP.ReturnDeadEndSec without any it gives the chase up (FLDCampDecisionInput::bChaseStalled).
+    TMap<FGuid, double> ChaseProgressAt;
     // #28: members whose current life was last reset in place, not at home (they hold their ground beyond the leash).
     TSet<FGuid> Stranded;
     TSet<int32> BlockedRefresh;

@@ -4,6 +4,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDHUDStyle.h"
 #include "UI/LDTerms.h"
 #include "Combat/LDCombatTypes.h"
 #include "Development/LDDemoContentDefinitions.h"
@@ -480,6 +481,29 @@ bool FLDWorldLabelsStatusLanguageTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("免控 and 站稳 are two helping marks"),Cues.Num()==2&&Cues[0].Glyph==TEXT("免")&&Cues[1].Glyph==TEXT("稳")
         &&Cues[0].Tone==ETone::Helps&&Cues[1].Tone==ETone::Helps);
     TestTrue(TEXT("No cue flag, no mark"),LDWorldLabels::CueParts(0).IsEmpty());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsAdaptiveTicksTest,"Lockdown.Rules.WorldLabels.AdaptiveTicks",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDWorldLabelsAdaptiveTicksTest::RunTest(const FString& Parameters)
+{
+    // The step widens from 100 HP while ticks would sit under 6 px apart; heavy ticks every 1000, every 5000 from a 1000 step.
+    const auto Rule=[](double SpanHP,float Width){return LDHUDStyle::HealthTicks(SpanHP,Width);};
+    TestTrue(TEXT("A fragile bar keeps 100 HP ticks"),Rule(1000.,128.f).Step==100&&Rule(1000.,128.f).Heavy==1000);
+    TestTrue(TEXT("3200 HP on 128 px: 100 is 4 px, so 250"),Rule(3200.,128.f).Step==250);
+    TestTrue(TEXT("9697 HP on 128 px: 250 is 3.3 px, so 500"),Rule(9697.,128.f).Step==500&&Rule(9697.,128.f).Heavy==1000);
+    TestTrue(TEXT("20000 HP on 128 px: 1000 HP ticks, heavy every 5000"),Rule(20000.,128.f).Step==1000&&Rule(20000.,128.f).Heavy==5000);
+    TestTrue(TEXT("60000 HP on 128 px: the coarsest step is 2500"),Rule(60000.,128.f).Step==2500&&Rule(60000.,128.f).Heavy==5000);
+    TestTrue(TEXT("A wide action bar keeps finer ticks"),Rule(9697.,640.f).Step==100);
+    TArray<LDWorldLabels::FBarTick> Ticks;
+    LDWorldLabels::BuildHealthTicks(969700,969700,0,128.f,Ticks);
+    int32 Major=0;float MinGap=1000.f;
+    for(int32 Index=0;Index<Ticks.Num();++Index)
+    {
+        if(Ticks[Index].bMajor){++Major;}
+        if(Index>0){MinGap=FMath::Min(MinGap,Ticks[Index].X-Ticks[Index-1].X);}
+    }
+    TestTrue(TEXT("9697 HP draws 19 ticks at least 6 px apart, 9 of them heavy"),Ticks.Num()==19&&Major==9&&MinGap>=6.f);
     return true;
 }
 #endif

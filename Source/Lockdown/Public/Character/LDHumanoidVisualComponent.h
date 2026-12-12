@@ -39,8 +39,11 @@ public:
     // Camp NPC clothing; never one of the contender tints.
     static FLinearColor MonsterTint(uint8 CreatureId);
     // A camp member's cosmetic variant (FLDObservedUnitView::LookVariant): the dye its head-dye material slots take (alpha
-    // 0 = the source look) and its body scale (x/y build, z height). The Boss and variant 0 keep the base look.
+    // 0 = the source look) and its body scale (z height within ±2.5%; the build stays). The Boss and variant 0 keep the base look.
     static void MonsterVariant(uint8 CreatureId, uint8 LookVariant, FLinearColor& Dye, FVector& BodyScale);
+    // A camp member's display size by its tier (Tier as ELDDemoCampTier): Low 0.90, Mid 1.00, High 1.10, Upper 1.20, Elite
+    // 1.35, Ancient 1.50; anything else 1. Display only: the capsule and every gameplay size stay.
+    static float TierBodyScale(uint8 Tier);
     // Contender look: the catalog's seat body in the roster-slot tint.
     void ApplyPalette(uint8 Slot);
     // Camp NPC look (APP_SPEC 1.1): the catalog's body of the camp tier, varied by its cosmetic LookVariant (MonsterVariant).
@@ -92,6 +95,8 @@ public:
     void SetComboStep(uint8 Step) { ComboStep = Step; }
     // The body's level as its viewer knows it (0 unknown): a rise while it is shown plays the level-up (UpdateStates).
     void SetLevel(uint8 Level);
+    // 越杀越大: the contender's kill growth in percent over its normal size (display only, about the feet; 0 normal).
+    void SetGrowPct(uint8 Pct);
     // The local player's own body: its strikes show at full size with the ball orange; every other body's are smaller,
     // fainter and white (LDSliceVfx::FLook).
     void SetOwnBody(bool bOwn) { bOwnBody = bOwn; }
@@ -186,6 +191,7 @@ private:
     float HalfHeight = 0, HeightCm = 0, ActionImpactSeconds = LDBodyMotion::StrikeAt;
     // A camp variant's horizontal build: its run stride is that many times the authored one.
     float StrideScale = 1.f;
+    uint8 GrowPct = 0;
     float ConfirmStopSeconds = 0, ConfirmSparkScale = 0, HoldSeconds = -1, RetractFrom = 0, RetractImpact = LDBodyMotion::StrikeAt;
     float VisualYaw = 0, LeanPitch = 0, LeanRoll = 0;
     FVector PreviousVelocity = FVector::ZeroVector;

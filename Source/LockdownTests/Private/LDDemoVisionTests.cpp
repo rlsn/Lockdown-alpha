@@ -55,6 +55,7 @@ FLDObservedUnitView ContenderUnit(uint32 Epoch = 1)
     Unit.Facing = 1234;
     Unit.ContenderId = FGuid::NewGuid();
     Unit.Level = 3;
+    Unit.GrowPct = 24;
     Unit.Health.CurrentP2 = 45000;
     Unit.Health.MaxP2 = 60000;
     Unit.MomentumBar = 85;
@@ -389,7 +390,7 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
         }
     }
     const FLDObservedUnitView& Contender = Read.Units[0];
-    TestTrue(TEXT("Contender whitelist survives exactly"), Contender.ContenderId == Full.Units[0].ContenderId && Contender.Level == 3
+    TestTrue(TEXT("Contender whitelist survives exactly"), Contender.ContenderId == Full.Units[0].ContenderId && Contender.Level == 3 && Contender.GrowPct == 24
         && Contender.Health.CurrentP2 == 45000 && Contender.Health.MaxP2 == 60000 && Contender.MomentumBar == 85
         && Contender.Statuses.Num() == 1);
     TestTrue(TEXT("Camp NotApplicable fields stay absent"), Read.Units[1].Level == 0 && Read.Units[1].MomentumBar == 0
@@ -640,7 +641,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     };
     Exact(FLDObservedUnitView::StaticStruct(), {TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("StateRevision"), TEXT("AuthorizedFieldMask"),
         TEXT("Kind"), TEXT("Presentation"), TEXT("FeetCm"), TEXT("Facing"), TEXT("ActionCue"), TEXT("ActionCueAgeMs"), TEXT("ActionCueImpactDelayMs"), TEXT("HitLook"), TEXT("RecentHitAgePlusOneMs"), TEXT("RecentHitId"), TEXT("HitFlags"), TEXT("ActionAbility"), TEXT("ActionCast"), TEXT("ContenderId"), TEXT("CreatureId"),
-        TEXT("Level"), TEXT("MilestoneTopMask"), TEXT("Health"), TEXT("DummyHitDamageP2"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
+        TEXT("Level"), TEXT("MilestoneTopMask"), TEXT("GrowPct"), TEXT("Health"), TEXT("DummyHitDamageP2"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
         TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"), TEXT("LookVariant"), TEXT("CampCards"), TEXT("CampCardElement"),
         TEXT("CueFlags"), TEXT("EmpowerReady"), TEXT("EventCue"), TEXT("EventCueAgePlusOneMs"), TEXT("RecentCleanseAgePlusOneMs")});
     Exact(FLDObservedHitReceipt::StaticStruct(), {TEXT("MatchGeneration"), TEXT("ObserverLife"), TEXT("Generation"),
@@ -1166,14 +1167,24 @@ bool FLDDemoVisionCoveragePublicationTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Publication and AI-frame coverage selection never changes the unit fields"),
         Wire(View, Read) && Read.Units.Num() == 2 && Read.Units[0].Handle == View.Units[0].Handle
         && Read.Units[1].Handle == View.Units[1].Handle && Read.Footprint.CurrentBits == Actual);
-    // Slicing: a fresh scan has no bits to keep and completes at once; a movement rescan only starts at its sample and keeps
-    // the previous bits while Advance runs it a slice at a time, completing bit for bit.
+    // Slicing: a fresh scan has no bits to keep. It only starts at its sample and publishes a zero bitmap until Advance
+    // completes it within FirstScanFrames frames, even when every frame's budget is already spent; a movement rescan only
+    // starts at its sample and keeps the previous bits while Advance runs it a slice at a time, completing bit for bit.
     FLDObserverCoverage Sliced;
     const double Spent = FPlatformTime::Seconds() - 1.;
-    TestTrue(TEXT("A sliced first sample still completes at once"),
-        Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true) && !Sliced.IsScanning());
+    TestFalse(TEXT("A sliced first sample only starts its scan"), Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true));
+    TestTrue(TEXT("and publishes a zero bitmap while it scans"), Sliced.IsFirstScan() && DarkValidFrame());
+    TestFalse(TEXT("A later sample before it completes does not start it over"), Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true));
+    TestTrue(TEXT("and still publishes the zero bitmap"), Sliced.IsFirstScan() && DarkValidFrame());
+    int32 FirstFrames = 0;
+    bool bFirstDone = false;
+    while (!bFirstDone && FirstFrames < 100000) { bFirstDone = Sliced.Advance(Sight, Now, Spent); ++FirstFrames; }
+    TestTrue(FString::Printf(TEXT("With every frame's budget spent it completes within %d frames (%d)"),
+        FLDObserverCoverage::FirstScanFrames, FirstFrames), bFirstDone && FirstFrames <= FLDObserverCoverage::FirstScanFrames
+        && !Sliced.IsScanning());
+    TestFalse(TEXT("The completed first scan is then published as is"), Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true));
     Sight.Coverage(East, Expected);
-    TestTrue(TEXT("and publishes its coverage, never a dark frame"), Actual == Expected);
+    TestTrue(TEXT("and matches an unsliced scan"), Actual == Expected);
     const TArray<uint8> EastBits = Expected;
     Now += Hold;
     TestFalse(TEXT("A sliced movement rescan only starts at its sample"), Sliced.Sample(Sight, West, Now, true, true, Actual, nullptr, true));
@@ -1201,6 +1212,7 @@ bool FLDDemoVisionCoveragePublicationTest::RunTest(const FString& Parameters)
     while (Sliced.IsScanning() && After < 100000) { Sliced.Advance(Sight, Now, Spent); ++After; }
     FLDObserverCoverage Reference;
     Reference.Sample(Sight, West, Now, true, true, Actual, nullptr, true);
+    for (int32 Slice = 0; Reference.IsScanning() && Slice < 100000; ++Slice) { Reference.Advance(Sight, Now, Spent); }
     Reference.Sample(Sight, East, Now + Hold, true, true, Actual, nullptr, true);
     int32 WholeScan = 0;
     while (Reference.IsScanning() && WholeScan < 100000) { Reference.Advance(Sight, Now, Spent); ++WholeScan; }
@@ -1509,7 +1521,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionCampLookVariantTest, "Lockdown.Rul
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDDemoVisionCampLookVariantTest::RunTest(const FString& Parameters)
 {
-    // A crowd of one creature must read apart from a top-down camera: members differ in head dye and build.
+    // A crowd of one creature must read apart from a top-down camera: members differ in head dye (and slightly in height).
     for (const ELDDemoMonsterId Monster : {ELDDemoMonsterId::MonsterScavenger, ELDDemoMonsterId::MonsterGuardian, ELDDemoMonsterId::MonsterAdvisor})
     {
         FLinearColor Dye;
@@ -1517,18 +1529,15 @@ bool FLDDemoVisionCampLookVariantTest::RunTest(const FString& Parameters)
         ULDHumanoidVisualComponent::MonsterVariant(uint8(Monster), 0, Dye, Scale);
         TestTrue(TEXT("Variant 0 keeps the source look"), Dye.A == 0.f && Scale.Equals(FVector::OneVector));
         TSet<uint32> Dyes;
-        float MinBuild = 2.f, MaxBuild = 0.f, MinHeight = 2.f, MaxHeight = 0.f;
+        float MinHeight = 2.f, MaxHeight = 0.f;
         for (int32 Variant = 1; Variant <= 255; ++Variant)
         {
             ULDHumanoidVisualComponent::MonsterVariant(uint8(Monster), uint8(Variant), Dye, Scale);
             Dyes.Add(GetTypeHash(Dye.ToFColor(false)));
-            TestTrue(TEXT("Build is the same across the ground plane"), FMath::IsNearlyEqual(Scale.X, Scale.Y));
-            MinBuild = FMath::Min(MinBuild, float(Scale.X)); MaxBuild = FMath::Max(MaxBuild, float(Scale.X));
+            TestTrue(TEXT("A variant keeps the build (the tier sets the size)"), Scale.X == 1. && Scale.Y == 1.);
             MinHeight = FMath::Min(MinHeight, float(Scale.Z)); MaxHeight = FMath::Max(MaxHeight, float(Scale.Z));
         }
         TestTrue(*FString::Printf(TEXT("Creature %d members wear at least six head looks (%d)"), int32(Monster), Dyes.Num()), Dyes.Num() >= 6);
-        TestTrue(*FString::Printf(TEXT("Creature %d builds span about ±30%% (%.2f..%.2f)"), int32(Monster), MinBuild, MaxBuild),
-            MinBuild <= .75f && MaxBuild >= 1.25f && MinBuild >= .70f && MaxBuild <= 1.30f);
         // Tier bodies stand 13 cm apart (168..233 cm): ±2.5% keeps neighbouring tiers from overlapping.
         TestTrue(*FString::Printf(TEXT("Creature %d heights stay within ±2.5%% so the tiers still read by height (%.3f..%.3f)"), int32(Monster), MinHeight, MaxHeight),
             MinHeight >= .975f && MaxHeight <= 1.025f);
@@ -1537,6 +1546,14 @@ bool FLDDemoVisionCampLookVariantTest::RunTest(const FString& Parameters)
     FVector Scale;
     ULDHumanoidVisualComponent::MonsterVariant(uint8(ELDDemoMonsterId::MonsterDean), 77, Dye, Scale);
     TestTrue(TEXT("The Boss never varies"), Dye.A == 0.f && Scale.Equals(FVector::OneVector));
+    TestTrue(TEXT("Camp bodies grow by tier: 0.90 / 1.00 / 1.10 / 1.20 / 1.35 / 1.50"),
+        ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::Low)) == .90f
+        && ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::Mid)) == 1.f
+        && ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::High)) == 1.10f
+        && ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::Upper)) == 1.20f
+        && ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::Elite)) == 1.35f
+        && ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::Ancient)) == 1.50f
+        && ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::Boss)) == 1.f);
     FString Error;
     FLDObservedUnitView Contender = ContenderUnit();
     Contender.LookVariant = 7;
@@ -1883,6 +1900,29 @@ bool FLDDemoVisionPresentationTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("After the newest sample the pose holds it: nothing is extrapolated"), Pose.Reached == 3
         && Pose.Location.Equals(FVector(900, 20, 90)) && Pose.Velocity.IsZero() && FMath::IsNearlyEqual(Pose.Yaw, 90.f));
     TestTrue(TEXT("No sample, no pose"), P::Sample(TArray<P::FPoint>(), 10.0).Reached == INDEX_NONE);
+
+    // A body's pose: an ease-out push sampled at 20 Hz (rest, 4 moving samples, rest) is one smooth curve through its samples.
+    const TArray<P::FPoint> Push = {Point(20.0, FVector(0, 0, 90), 0.f), Point(20.05, FVector(0, 0, 90), 0.f),
+        Point(20.1, FVector(120, 0, 90), 0.f), Point(20.15, FVector(200, 0, 90), 0.f), Point(20.2, FVector(240, 0, 90), 0.f),
+        Point(20.25, FVector(250, 0, 90), 0.f), Point(20.3, FVector(250, 0, 90), 0.f)};
+    bool bThrough = true, bForward = true, bSmooth = true, bStops = true;
+    double Last = -1., LastSpeed = 0.;
+    for (double At = 20.0; At <= 20.3 + 1e-9; At += .005)
+    {
+        const P::FPose Body = P::SampleBody(Push, At);
+        bForward &= Body.Location.X >= Last - 1e-6 && Body.Location.X <= 250. + 1e-6;
+        bSmooth &= FMath::Abs(Body.Velocity.X - LastSpeed) <= 1500.;
+        Last = Body.Location.X;
+        LastSpeed = Body.Velocity.X;
+        for (const P::FPoint& Each : Push) { if (FMath::IsNearlyEqual(At, Each.At, 1e-6)) { bThrough &= Body.Location.Equals(Each.Location, .01); } }
+        if (At >= 20.25 - 1e-9) { bStops &= FMath::Abs(Body.Velocity.X) < 1. && FMath::IsNearlyEqual(Body.Location.X, 250., .01); }
+    }
+    TestTrue(TEXT("A body's curve passes through every sample"), bThrough);
+    TestTrue(TEXT("never runs back or past the stop"), bForward);
+    TestTrue(TEXT("changes speed without a step at the samples"), bSmooth);
+    TestTrue(TEXT("and comes to rest at the stop"), bStops);
+    Pose = P::SampleBody(Path, 10.25);
+    TestTrue(TEXT("A body still jumps to a snap sample"), Pose.Reached == 2 && Pose.Location.Equals(FVector(100, 20, 90)) && Pose.Velocity.IsZero());
 
     TestTrue(TEXT("The first arrival seeds the offset"), FMath::IsNearlyEqual(P::TrackOffset(false, 0, 0, 105.0, 100.0), 5.0));
     TestTrue(TEXT("An earlier arrival lowers the offset at once"), FMath::IsNearlyEqual(P::TrackOffset(true, 5.0, .1, 105.08, 100.1), 4.98));

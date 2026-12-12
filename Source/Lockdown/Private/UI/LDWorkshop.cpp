@@ -46,8 +46,18 @@ constexpr float ContentX=60.f;
 constexpr float SkillBlock=106.f;     // summary (0..56) over the card strip (62..98)
 constexpr float StripTop=62.f;
 constexpr float LockedBlock=44.f;
+constexpr float CompactBlock=58.f;    // a skill block's summary alone, while the body's breakdown is open
 constexpr float BodyBlock=58.f;
 constexpr float StripTile=36.f;
+// The damage breakdown under an open skill row (design px): rule, title, bar, rows.
+constexpr float BreakdownPad=6.f;
+constexpr float BreakdownTitle=44.f;
+constexpr float BreakdownBar=12.f;
+constexpr float BreakdownGap=10.f;
+constexpr float BreakdownLine=26.f;
+constexpr float BreakdownAmount=250.f;
+float BreakdownBlock(const LDHUD::FDamageBreakdown& Shown)
+{return BreakdownPad+BreakdownTitle+BreakdownBar+BreakdownGap+BreakdownLine*float(Shown.Rows.Num()+(Shown.PerSecondP2>0?1:0))+8.f;}
 constexpr float StripPitch=40.f;
 constexpr float StripRule=18.f;
 constexpr float TabHeight=40.f;
@@ -330,11 +340,6 @@ FString StepOf(const FString& Change)
     FString Number=FString::SanitizeFloat(FMath::Abs(Step),0);
     if(Number.EndsWith(TEXT(".0"))){Number.LeftChopInline(2);}
     return FString::Printf(TEXT("%s %s%s%s"),*Label,Step>=0.?TEXT("+"):TEXT("-"),*Number,*Unit);
-}
-// A cost the card adds: more 劲, a longer cooldown or windup.
-bool IsCost(const FString& Change)
-{
-    return Change.StartsWith(TEXT("劲耗"))||Change.StartsWith(LDTerms::WorkshopCooldown)||Change.StartsWith(TEXT("前摇 +"));
 }
 // A card sentence's ink by run (LDHUD::CardRuns): an element in its HUD colour, an effect by its family.
 FLinearColor CardInk(LDHUD::ECardInk Ink)
@@ -1011,6 +1016,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     const FRowPreview RowPreview=PreviewOf();
     L.Boxes.Reset();L.Rows.Reset();L.Batches.Reset();
     L.Card=FBox2D(ForceInit);L.Left=FBox2D(ForceInit);L.Right=FBox2D(ForceInit);L.PageBar=FBox2D(ForceInit);L.Strips.Reset();
+    L.Breakdown=FBox2D(ForceInit);
     L.Chip=FBox2D(ForceInit);L.RingInner=0.f;L.RingOuter=0.f;L.RingCallout=FBox2D(ForceInit);L.Groups.Reset();
     L.Size=Geometry.GetLocalSize();
     if(L.Size.X<2.||L.Size.Y<2.){L.Size=FVector2D(1920.,1080.);}
@@ -1204,12 +1210,18 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
         float Y=TableTop*U;
         L.Rows.Init(FBox2D(ForceInit),Ring.Hosts.Num());
         L.Strips.Init(FLayout::FStrip(),Ring.Hosts.Num());
+        L.bCompactSkills=BreakdownHost==0&&BreakdownOf(0)!=nullptr;
         for(const int32 HostIndex:{1,2,3,0})
         {
             if(!Ring.Hosts.IsValidIndex(HostIndex)){continue;}
             const FHost& Host=Ring.Hosts[HostIndex];
             const bool bLocked=HostIndex!=0&&(Host.bLocked||Host.Active.IsNone());
-            const float H=(bLocked?LockedBlock:HostIndex==0?BodyBlock:SkillBlock)*U;
+            const bool bCompact=L.bCompactSkills&&HostIndex!=0;
+            float H=(bLocked?LockedBlock:HostIndex==0?BodyBlock:bCompact?CompactBlock:SkillBlock)*U;
+            // The open skill's (or the body's basic attack's) damage breakdown hangs under its row: the row grows by it.
+            const float Own=HostIndex==0?BodyBlock:SkillBlock;
+            const LDHUD::FDamageBreakdown* Open=!bLocked&&HostIndex==BreakdownHost?BreakdownOf(HostIndex):nullptr;
+            if(Open){H+=BreakdownBlock(*Open)*U;L.Breakdown=FBox2D(FVector2D(LX,Y+Own*U),FVector2D(LX+LW,Y+H));}
             const FBox2D Row(FVector2D(LX,Y),FVector2D(LX+LW,Y+H));
             L.Rows[HostIndex]=Row;
             Add(EHit::Row,HostIndex,INDEX_NONE,Row);
@@ -1222,9 +1234,9 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                     Add(EHit::Deliveries,HostIndex,INDEX_NONE,BoxAt(FVector2D(LX+ContentX*U,Y+8.f*U),FVector2D(44.f,44.f)*U));
                 }
             }
-            if(!bLocked)
+            if(!bLocked&&!bCompact)
             {
-                const float Top=HostIndex==0?float(Row.GetCenter().Y)-StripTile*.5f*U:Y+StripTop*U;
+                const float Top=HostIndex==0?Y+(BodyBlock-StripTile)*.5f*U:Y+StripTop*U;
                 LayStrip(HostIndex,LX+ContentX*U,LX+LW-12.f*U,Top);
             }
             Y+=H+RowGap*U;
@@ -1554,11 +1566,9 @@ void ULDWorkshop::LayoutCard()
     const float TextW=W-50.f*U;
     float H=16.f*U+30.f*F;
     for(const FString& Line:Info.Gains){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
+    if(!Info.Costs.IsEmpty()){H+=4.f*U;}
     for(const FString& Line:Info.Costs){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
     if(!Info.Body.IsEmpty()){H+=LDRingPaint::Wrap(Info.Body,Body,TextW+18.f*U,FullLines).Num()*25.f*F;}
-    if(!Info.Target.IsEmpty()){H+=10.f*U+26.f*F;}
-    if(!Info.Delta.IsEmpty()){H+=25.f*F;}
-    if(!Info.Extra.IsEmpty()){H+=LDRingPaint::Wrap(Info.Extra,Body,TextW+18.f*U,FullLines).Num()*25.f*F;}
     for(const FString& Line:Info.Changes){H+=LDRingPaint::Wrap(Line,Body,TextW+18.f*U,FullLines).Num()*25.f*F;}
     // The formulas under a rule, then the copies line.
     if(!Info.Formula.IsEmpty()){H+=10.f*U;}
@@ -1942,7 +1952,7 @@ const LDHUD::FCraftSlotPreview* ULDWorkshop::PreviewOn(FName Card,int32 HostInde
         const bool bPoint=CardPointPreview(Card,Point)&&!Point.AfterAttributes.IsEmpty();
         // PV-04: both on the permanent stats (CardPointPreview projects the point without temporary terms).
         const LDHUD::FCardStats& Lasting=LastingStats();
-        LDHUD::FCardStats After=bPoint?LDHUD::CardStatsOf(Latest.Stats.Level,Point.AfterAttributes):Lasting;
+        LDHUD::FCardStats After=bPoint?LDHUD::CardStatsOf(Latest.Stats.Level,Point.AfterAttributes,Latest.Content?&Latest.Content->Parameters:nullptr):Lasting;
         After.CurrentShieldP2=Latest.Stats.CurrentShieldP2;After.DamageFactorBp=Latest.Stats.DamageFactorBp;
         After.bShowScalingFormula=Latest.Stats.bShowScalingFormula;
         PreviewMemo=LDHUD::CraftPreview(Card,View0,Latest.Content,Lasting,Latest.Keys,ELDDemoElement::None,bPoint?&After:nullptr);
@@ -1977,7 +1987,7 @@ const LDHUD::FCardStats& ULDWorkshop::LastingStats() const
             :TArray<FLDCombatAttributeRowView>();
         if(!Rows.IsEmpty())
         {
-            LastingMemo=LDHUD::CardStatsOf(Latest.Stats.Level,Rows);
+            LastingMemo=LDHUD::CardStatsOf(Latest.Stats.Level,Rows,Latest.Content?&Latest.Content->Parameters:nullptr);
             LastingMemo.CurrentShieldP2=Latest.Stats.CurrentShieldP2;LastingMemo.DamageFactorBp=Latest.Stats.DamageFactorBp;
             LastingMemo.bShowScalingFormula=Latest.Stats.bShowScalingFormula;
         }
@@ -2037,14 +2047,16 @@ ULDWorkshop::FRowPreview ULDWorkshop::PreviewOf() const
     if(!Option&&!Selected.IsNone()){Card=Ring.Hand.FindByPredicate([this](const FCard& Each){return Each.Key==Selected;});}
     if(!Option&&!Card&&Shown0.Kind==EHit::Option){Option=OptionOf(Shown0);}
     if(!Option&&!Card&&Shown0.Kind==EHit::Hand&&Ring.Hand.IsValidIndex(Shown0.Index)){Card=&Ring.Hand[Shown0.Index];}
-    if(Option){Out.Card=Option->Id;Out.IconId=Option->IconId;Out.Name=Option->Name;Out.Form=Option->Form;Out.Host=Option->TargetHost;}
-    else if(Card){Out.Card=Card->Definition;Out.IconId=Card->IconId;Out.Name=Card->Name;Out.Form=Card->Form;Out.Host=Card->TargetHost;}
+    if(Option){Out.Card=Option->Id;Out.IconId=Option->IconId;Out.Name=Option->Name;Out.Form=Option->Form;}
+    else if(Card){Out.Card=Card->Definition;Out.IconId=Card->IconId;Out.Name=Card->Name;Out.Form=Card->Form;}
     else{return Out;}
-    // Mid-drag the row under the pointer, when it takes the card.
-    if(bDragging)
+    // A card not installed assumes no skill (PO item 7): only the row the player points at while dragging or holding it
+    // previews it, when that row takes it.
+    if(bDragging||Card)
     {
-        int32 Over=PinnedOver;
-        if(Over==INDEX_NONE&&FSlateApplication::IsInitialized()&&GetCachedWidget().IsValid())
+        int32 Over=bDragging?PinnedOver:INDEX_NONE;
+        if(Over==INDEX_NONE&&IsRowTarget(Shown0.Kind)){Over=Shown0.Host;}
+        if(Over==INDEX_NONE&&bDragging&&FSlateApplication::IsInitialized()&&GetCachedWidget().IsValid())
         {
             const FHit Under=HitAt(GetCachedGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()));
             if(IsRowTarget(Under.Kind)){Over=Under.Host;}
@@ -2205,7 +2217,8 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     ULDComponentStorage* Cards=Storage.Get();
     ULDChoicesPanel* Tray=Choices.Get();
     const FCard* Held=SelectedCard();
-    if(Latest.bReadOnly&&ChangesBuild(Hit.Kind)){Tell(TEXT("当前只读"));return;}
+    // An empty-handed click on a row only opens its damage breakdown: the read-only page allows it.
+    if(Latest.bReadOnly&&ChangesBuild(Hit.Kind)&&!(Hit.Kind==EHit::Row&&!Held)){Tell(TEXT("当前只读"));return;}
     const bool bRestricted=Hit.Kind==EHit::Reroll||Hit.Kind==EHit::Skip||Hit.Kind==EHit::Toggle||Hit.Kind==EHit::Sell||Hit.Kind==EHit::Trade
         ||(Hit.Kind==EHit::Choice&&Tree.Kind==FTree::EKind::Delivery);
     if(bRestricted)
@@ -2309,8 +2322,14 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         const FHost& Host=Ring.Hosts[Hit.Host];
         if(!Held)
         {
-            // Empty-handed: a locked slot names its rest; an open one explains itself on hover.
-            if(Host.bLocked){Tell(FString::Printf(TEXT("R%d 休息时解锁这个技能槽"),Host.UnlockRest));}
+            // Empty-handed: a locked slot names its rest; an attack skill (or the body, for the basic attack) opens or closes
+            // its damage breakdown.
+            if(Host.bLocked){Tell(FString::Printf(TEXT("R%d 休息时解锁这个技能槽"),Host.UnlockRest));return;}
+            if((Hit.Host==0||!Host.Active.IsNone())&&(BreakdownHost==Hit.Host||BreakdownOf(Hit.Host)))
+            {
+                BreakdownHost=BreakdownHost==Hit.Host?INDEX_NONE:Hit.Host;
+                LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+            }
             return;
         }
         if(!Cards){return;}
@@ -2612,10 +2631,57 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         // The idle rows' formulas (damage, slow, the element's own layers ...) are dropped: only the element line stays.
         Out.Formula.RemoveAll([](const FString& Line){return !Line.StartsWith(TEXT("命中挂"));});
         Out.NowLines.Reset();
-        Out.Formula.Add(TEXT("装在本体上：只从普攻第二拳起挂上这个元素，牌上其余数值都不生效"));
+        // On the body it is a body card for CARDS.BasicScale*: its stat adds the basic's extra hit, not a skill's damage.
+        const FString Scale=Latest.Content?LDHUD::CardScaleLine(Latest.Content->Parameters,*Rules,Lasting,true):FString();
+        if(!Scale.IsEmpty()){Out.Formula.Add(Scale);}
+        Out.Formula.Add(TEXT("装在本体上：只从普攻第二拳起挂上这个元素，牌上其余技能数值都不生效"));
     };
-    // A card: its sentence's parts as gain lines, the costs it adds on its suggested row, the row and the changed numbers.
-    const auto CardInfo=[&](FName Definition,int32 TargetHost,const FString& Target)
+    // The number block keeps only what the sentence does not say: a " · " part of a line with no formula whose every figure
+    // the sentence already states is dropped (a line left empty goes, the 现在 lines' indices follow).
+    const auto DropStated=[&](const FString& Sentence)
+    {
+        const auto Figures=[](const FString& Text)
+        {
+            TArray<FString> Found;FString Run;
+            for(const TCHAR Ch:Text)
+            {
+                if(FChar::IsDigit(Ch)||(Ch==TEXT('.')&&!Run.IsEmpty())){Run.AppendChar(Ch);continue;}
+                if(!Run.IsEmpty()){Run.RemoveFromEnd(TEXT("."));Found.Add(Run);Run.Reset();}
+            }
+            if(!Run.IsEmpty()){Run.RemoveFromEnd(TEXT("."));Found.Add(Run);}
+            return Found;
+        };
+        const TArray<FString> Said=Figures(Sentence);
+        if(Said.IsEmpty()){return;}
+        TArray<FString> Lines;TArray<int32> Now;
+        for(int32 Index=0;Index<Out.Formula.Num();++Index)
+        {
+            const bool bNow=Out.NowLines.Contains(Index);
+            FString Line=Out.Formula[Index];
+            if(!bNow)
+            {
+                TArray<FString> Segments;Line.ParseIntoArray(Segments,TEXT(" · "),true);
+                TArray<FString> Stay;
+                for(const FString& Segment:Segments)
+                {
+                    const TArray<FString> Own=Figures(Segment);
+                    const bool bStated=!Own.IsEmpty()&&!Segment.Contains(TEXT("="))&&!Segment.Contains(TEXT("("))
+                        &&!Own.ContainsByPredicate([&Said](const FString& Figure){return !Said.Contains(Figure);});
+                    if(!bStated){Stay.Add(Segment);}
+                }
+                if(Stay.IsEmpty()){continue;}
+                Line=FString::Join(Stay,TEXT(" · "));
+            }
+            if(bNow){Now.Add(Lines.Num());}
+            Lines.Add(MoveTemp(Line));
+        }
+        Out.Formula=MoveTemp(Lines);Out.NowLines=MoveTemp(Now);
+    };
+    // A card's hover, the same wherever it is hovered (PO item 8): its name and type; its sentence's parts; one block of the
+    // numbers the sentence does not state (formulas, caps, the live count, the copies, the parts its skill has no use for,
+    // the keywords); its cost line once; the recipes it belongs to. Host: the skill row an installed card sits on and
+    // Copies its copies there; INDEX_NONE for a stored or offered card, which assumes no skill (item 7).
+    const auto CardInfo=[&](FName Definition,int32 HostIndex,int32 Copies,const FCard* Placed)
     {
         const LDHUD::FCardFaceView Card=LDHUD::CardFace(Definition,Content,Lasting);
         if(!Card.bKnown){return;}
@@ -2626,96 +2692,43 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         TArray<FString> Parts;
         Card.SentencePlain.ParseIntoArray(Parts,TEXT("；"),true);
         for(FString& Part:Parts){Part.TrimStartAndEndInline();Part.RemoveFromEnd(TEXT("。"));if(!Part.IsEmpty()){Out.Gains.Add(Part);}}
-        // A build card's clauses: what it provides its skill and what it needs there.
-        Out.Body=LDHUD::CardTermsLine(Content,Definition);
-        // Its live formulas as it would work on its suggested place, with the copies already there.
-        int32 Copies=1;
-        if(Ring.Hosts.IsValidIndex(TargetHost))
-        {
-            for(const FCard& Held:Ring.Hosts[TargetHost].Cards){Copies+=Held.Definition==Definition?Held.Copies:0;}
-        }
-        const TOptional<ELDDemoTargetMode> HostMode=HostModeOf(TargetHost);
-        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Lasting,Copies,NonAttackOf(TargetHost),
-            HostMode.IsSet()?&HostMode.GetValue():nullptr,HostShapeOf(TargetHost,Definition));
-        WithNow(Formula,LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,NonAttackOf(TargetHost),
-            HostMode.IsSet()?&HostMode.GetValue():nullptr,HostShapeOf(TargetHost,Definition)));
-        Out.Inert=Formula.Inert;
-        if(Copies>1){Out.Stack=FString::Printf(TEXT("叠加 ×%d"),Copies);}
-        // BD-03: what this copy adds by the craft merge itself (nothing, or only up to a per-hit layer cap).
-        if(Copies>1&&Content&&HostMode.IsSet())
-        {
-            const FString Note=LDWorkshop::CopyStackNote(*Content,HostMode.GetValue(),Definition,Copies);
-            if(!Note.IsEmpty()){Out.Stack+=TEXT(" · ")+Note;}
-        }
-        // BD-04: whom its growth or takedown counts (players only, or players and monsters at their rates).
+        const TOptional<ELDDemoTargetMode> HostMode=HostModeOf(HostIndex);
+        const ELDDemoTargetMode* Mode=HostMode.IsSet()?&HostMode.GetValue():nullptr;
+        const uint8 Shape=HostShapeOf(HostIndex,NAME_None);
+        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Lasting,Copies,NonAttackOf(HostIndex),Mode,Shape);
+        WithNow(Formula,LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,NonAttackOf(HostIndex),Mode,Shape));
+        DropStated(Card.SentencePlain);
+        // BD-04: whom its growth or takedown counts; BD-05: an element card on the body.
         if(Content){Out.Formula.Append(LDWorkshop::CardTargetNotes(*Content,Definition));}
-        BodyElementNote(Definition,TargetHost);
-        // The card completes a recipe on its target skill: said once, after the stack line.
-        if(Content&&Ring.Hosts.IsValidIndex(TargetHost)&&Ring.Hosts[TargetHost].Form==ELDCardForm::Skill)
+        BodyElementNote(Definition,HostIndex);
+        // An installed card: its live count, its copies (BD-03: what the last one adds by the craft merge) and rule A.
+        if(Placed)
         {
-            // The installed copies with the element each holds (the own view), then the card with each element it could take.
-            const FHost& Host=Ring.Hosts[TargetHost];
-            TArray<FName> Held=View0.bValid?LDHUD::InstalledBuildCards(View0,Host.Active,Content):TArray<FName>();
-            TArray<ELDDemoElement> HeldElements=View0.bValid?LDHUD::InstalledBuildElements(View0,Host.Active,Content):TArray<ELDDemoElement>();
-            HeldElements.SetNum(Held.Num());
-            const FLDDemoRecipeDefinition* Before=LDSkillCraft::MatchRecipe(Content->Recipes,Host.Mode,Held,HeldElements);
-            const FLDDemoCardDefinition* Picked=LDHUD::CardDefinitionOf(Content,Definition);
-            TArray<ELDDemoElement> Choices;
-            if(Picked){for(const ELDDemoElement Choice:Picked->ChooseElements){Choices.Add(Choice);}}
-            if(Choices.IsEmpty()){Choices.Add(ELDDemoElement::None);}
-            Held.Add(Definition);HeldElements.Add(ELDDemoElement::None);
-            for(const ELDDemoElement Choice:Choices)
+            int32 Badge=INDEX_NONE;FString Line;
+            if(LiveOf(*Placed,Badge,Line)){Out.Formula.Add(Line);}
+            FString Stack=Formula.Stack;
+            if(Content&&Mode&&Copies>1)
             {
-                HeldElements.Last()=Choice;
-                const FLDDemoRecipeDefinition* After=LDSkillCraft::MatchRecipe(Content->Recipes,Host.Mode,Held,HeldElements);
-                if(!After||After==Before){continue;}
-                FString Adds;
-                LDHUD::ContentText(Content,After->Id,true,Adds);
-                Adds.RemoveFromEnd(TEXT("。"));
-                FString Made=FString::Printf(TEXT("凑成「%s」%s"),*LDHUD::ContentName(Content,After->Id),*(Adds.IsEmpty()?FString():TEXT("：")+Adds));
-                if(Choice!=ELDDemoElement::None){Made=FString(TEXT("选"))+LDHUD::ElementName(Choice)+TEXT(" ")+Made;}
-                Out.Stack=Out.Stack.IsEmpty()?Made:Out.Stack+TEXT(" · ")+Made;
-                break;
+                const FString Note=LDWorkshop::CopyStackNote(*Content,*Mode,Definition,Copies);
+                if(!Note.IsEmpty()){Stack=Stack.IsEmpty()?Note:Stack+TEXT(" · ")+Note;}
             }
+            if(!Stack.IsEmpty()){Out.Formula.Add(Stack);}
+            Out.Inert=Formula.Inert;
         }
-        const LDHUD::FCraftSlotPreview* Row=PreviewOn(Definition,TargetHost);
-        if(Row&&Row->Fit==LDHUD::ECraftFit::Fits)
-        {
-            // The costs read in red (more 劲, a longer cooldown or windup); the target row; its 劲 and every other change the
-            // preview computed, before → after (PV-01: damage, layers, control, shield, heal, area …, the card's own stat point in).
-            for(const FString& Change:Row->Changes){if(IsCost(Change)){Out.Costs.Add(StepOf(Change));}}
-            Out.Target=Target;
-            Out.Delta=FString::Printf(TEXT("劲 %s"),*Points(Ring.Hosts[TargetHost].CostP2));
-            for(const FString& Change:Row->Changes)
-            {
-                if(Change.StartsWith(TEXT("劲耗"))){Out.Delta=Change.Replace(TEXT("劲耗"),TEXT("劲")).Replace(TEXT(" → "),TEXT("→"));}
-                else if(!IsCost(Change)&&!Change.StartsWith(TEXT("前摇"))){Out.Changes.Add(Change);}
-            }
-        }
-        else if(Row){Out.Costs.Add(Row->Reason);}
-        else if(!Target.IsEmpty()){Out.Target=Target;}
-        // Its own +1 stat point once on (PV-01): each value before → after, and the milestone tier it unlocks.
-        if(LDHUD::FStatHoverPreview Point;CardPointPreview(Definition,Point))
-        {
-            Out.Changes.Append(Point.AttributeLines);
-            if(!Point.UnlockNotice.IsEmpty()){Out.Changes.Add(Point.UnlockNotice);}
-        }
-        if(Row&&Row->Fit==LDHUD::ECraftFit::Fits&&Out.Changes.IsEmpty()){Out.Changes.Add(LDTerms::WorkshopPreviewNoChange);}
-        // The card's own flat costs when no preview states them (a shop card, a refused row), then what each release costs its
-        // caster (health, a self slow, a self vulnerability), all in red.
-        const bool bPreviewCosts=Row&&Row->Fit==LDHUD::ECraftFit::Fits&&!Out.Costs.IsEmpty();
-        if(!bPreviewCosts){Out.Costs.Append(Formula.FlatCosts);}
+        // The cost: what it adds to its skill as its own rule ("劲 +6 · 前摇 +0.15 秒") on one line, then what each release
+        // costs its caster.
+        TArray<FString> Flat;
+        for(const FString& Each:Formula.FlatCosts){Flat.Add(Each.Replace(TEXT("劲耗"),LDTerms::Momentum));}
+        if(!Flat.IsEmpty()){Out.Costs.Add(FString::Join(Flat,TEXT(" · ")));}
         Out.Costs.Append(Formula.Costs);
-        // A cost clause of the sentence (windup, cooldown, 劲) is written once, in red: dropped when the preview states the
-        // costs, else moved from the gains to the costs (a shop card or one no row takes still reads its cost as a cost).
-        // A mixed sentence ("冷却更短，更贵") is judged per comma part: a part naming a cost that goes down is a gain.
+        // A cost clause of the sentence (windup, cooldown, 劲) is said once: by the cost line when the card has one, else it
+        // moves from the gains to the costs. A part naming a cost that goes down is a gain.
         const auto IsCostClause=[](const FString& Gain)
         {
             const bool bCostTerm=Gain.StartsWith(TEXT("前摇"))||Gain.StartsWith(TEXT("冷却"))||Gain.StartsWith(TEXT("消耗"))||Gain.StartsWith(TEXT("劲耗"));
             const bool bLower=Gain.Contains(TEXT("短"))||Gain.Contains(TEXT("少"))||Gain.Contains(TEXT("减"))||Gain.Contains(TEXT("低"))||Gain.Contains(TEXT("降"));
             return bCostTerm&&!bLower;
         };
-        const bool bCostsStated=bPreviewCosts||!Formula.FlatCosts.IsEmpty();
         TArray<FString> Kept;
         for(const FString& Gain:Out.Gains)
         {
@@ -2725,12 +2738,13 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             {
                 Bit.TrimStartAndEndInline();
                 if(!IsCostClause(Bit)){Stay.Add(Bit);}
-                else if(!bCostsStated){Out.Costs.Add(Bit);}
+                else if(Flat.IsEmpty()){Out.Costs.Add(Bit);}
             }
             if(Stay.Num()==Bits.Num()){Kept.Add(Gain);}
             else if(!Stay.IsEmpty()){Kept.Add(FString::Join(Stay,TEXT("，")));}
         }
         Out.Gains=MoveTemp(Kept);
+        if(Content){Out.Stack=LDWorkshop::CardRecipeLine(*Content,Definition);}
     };
     switch(Hit.Kind)
     {
@@ -2744,23 +2758,16 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
     case EHit::Option:
         if(const FOption* Option=OptionOf(Hit))
         {
-            CardInfo(Option->Id,Option->TargetHost,Option->Target);
+            CardInfo(Option->Id,INDEX_NONE,1,nullptr);
             // A full build installs nothing new: the click puts it in the bag (FB-02), and the bag is where a replace starts.
-            if(Option->bToBag)
-            {
-                Out.Target.Reset();
-                if(!Out.Costs.ContainsByPredicate([](const FString& Cost){return Cost.Contains(TEXT("已满"))||Cost.Contains(TEXT("满了"));}))
-                {Out.Costs.Add(LDTerms::WorkshopFullHint(Ring.Capacity));}
-                Out.Hint=TEXT("构筑满了：点击收进背包 · 再在背包里点它、点一张已装的牌替换");
-            }
-            else{Out.Hint=TEXT("右键：只收进背包");}
+            if(Option->bToBag){Out.Hint=TEXT("构筑满了：点击收进背包 · 再在背包里点它、点一张已装的牌替换");}
         }
         break;
     case EHit::Hand:
         if(Ring.Hand.IsValidIndex(Hit.Index))
         {
             const FCard& Card=Ring.Hand[Hit.Index];
-            CardInfo(Card.Definition,Card.TargetHost,Card.Target);
+            CardInfo(Card.Definition,INDEX_NONE,1,nullptr);
             const bool bFull=Ring.Capacity>0&&Ring.Installed>=Ring.Capacity;
             if(bFull){Out.Hint=TEXT("构筑满了：点击拿起，再点一张已装的牌替换它");}
         }
@@ -2769,31 +2776,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         if(Ring.Hosts.IsValidIndex(Hit.Host)&&Ring.Hosts[Hit.Host].Cards.IsValidIndex(Hit.Index))
         {
             const FCard& Card=Ring.Hosts[Hit.Host].Cards[Hit.Index];
-            const LDHUD::FCardFaceView Face0=LDHUD::CardFace(Card.Definition,Content,Lasting);
-            Out.Name=Face0.Name;
-            Out.Kind=Face0.Form==ELDCardForm::Build?FString(TEXT("构筑牌")):FString(LDTerms::CardTypeName(uint8(Face0.Type)));
-            if(!Face0.StatId.IsEmpty()){Out.Kind+=FString::Printf(TEXT(" · +1 %s"),*LDHUD::ContentName(Content,Face0.StatId));}
-            Out.Body=Face0.SentencePlain;
-            Out.Keywords=PlainKeywords(Face0.Keywords);
-            int32 Badge=INDEX_NONE;FString Line;
-            if(LiveOf(Card,Badge,Line)){Out.Extra=Line;}
-            const TOptional<ELDDemoTargetMode> HostMode=HostModeOf(Hit.Host);
-            const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Card.Definition,Lasting,Card.Copies,NonAttackOf(Hit.Host),
-                HostMode.IsSet()?&HostMode.GetValue():nullptr,HostShapeOf(Hit.Host,NAME_None));
-            WithNow(Formula,LDHUD::CardFormula(Content,Card.Definition,Latest.Stats,Card.Copies,NonAttackOf(Hit.Host),
-                HostMode.IsSet()?&HostMode.GetValue():nullptr,HostShapeOf(Hit.Host,NAME_None)));
-            Out.Stack=Formula.Stack;Out.Inert=Formula.Inert;
-            // BD-03: what the last copy adds by the craft merge; BD-04: whom its growth or takedown counts.
-            if(Content&&HostMode.IsSet()&&Card.Copies>1)
-            {
-                const FString Note=LDWorkshop::CopyStackNote(*Content,HostMode.GetValue(),Card.Definition,Card.Copies);
-                if(!Note.IsEmpty()){Out.Stack=Out.Stack.IsEmpty()?Note:Out.Stack+TEXT(" · ")+Note;}
-            }
-            if(Content){Out.Formula.Append(LDWorkshop::CardTargetNotes(*Content,Card.Definition));}
-            BodyElementNote(Card.Definition,Hit.Host);
-            // What it adds to this skill's cost and what each release costs you, in red.
-            Out.Costs.Append(Formula.FlatCosts);Out.Costs.Append(Formula.Costs);
-            Out.Hint=TEXT("点击卸下");
+            CardInfo(Card.Definition,Hit.Host,Card.Copies,&Card);
         }
         break;
     case EHit::Row:
@@ -2867,18 +2850,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const FShopItem& Item=Ring.Shop[Hit.Index];
             if(Item.Kind==ELDShopItemKind::Card)
             {
-                // A shop card previews on the place it would take, like an offer: the row, its costs and its numbers.
-                int32 ShopHost=INDEX_NONE;FString ShopTarget;
-                FLDCardTarget Place;
-                if(Content&&View0.bValid&&LDProgression::DefaultCardTarget(*Content,LDProgression::BuildFromView(*Content,View0),Item.Id,Place))
-                {
-                    if(Place.Kind==ELDCardTargetKind::Body){ShopHost=0;ShopTarget=TEXT("体");}
-                    for(int32 HostIndex=1;Place.Kind==ELDCardTargetKind::Skill&&HostIndex<Ring.Hosts.Num();++HostIndex)
-                    {
-                        if(Ring.Hosts[HostIndex].Active==Place.Active){ShopHost=HostIndex;ShopTarget=Ring.Hosts[HostIndex].Key;break;}
-                    }
-                }
-                CardInfo(Item.Id,ShopHost,ShopTarget);
+                CardInfo(Item.Id,INDEX_NONE,1,nullptr);
             }
             else{Out.Name=Item.Name;Out.Body=TEXT("没有能装的白板技能时改为普通牌");}
             // FB-06: the price against the points, and whether the purchase can be taken back.
@@ -3060,14 +3032,24 @@ void ULDWorkshop::PaintTile(FPainter& P,const FBox2D& Box,const FString& IconId,
     const bool bBody=Form==ELDCardForm::Body;
     const float CutBy=bBody?FMath::Min(14.f*U,float(Box.GetSize().X)*.27f):0.f;
     const TArray<FVector2D> Shape=bBody?Cut(Box,CutBy):RectOf(Box);
-    if(State==ETile::Hot||State==ETile::Ghost){P.Fill(bBody?Cut(Grow(Box,3.f*U),CutBy):RectOf(Grow(Box,3.f*U)),LDBroadcast::Ink);}
-    P.Fill(Shape,LDBroadcast::Panel);
+    const bool bStrong=State==ETile::Hot||State==ETile::Ghost;
     UTexture2D* Icon=IconId.IsEmpty()||LDUIIcons::IsPendingArt(IconId)?nullptr:LDUIIcons::Find(IconId);
-    if(Icon){P.Image(Icon,Box,FLinearColor::White,bBody?&Shape:nullptr);}
-    else if(!Name.IsEmpty()){P.Text(Name.Left(1),Box.GetCenter(),Face(EFace::Heavy,float(Box.GetSize().Y)*.5f/FMath::Max(U,.01f),U),LDBroadcast::White,FVector2D(.5,.5));}
-    // The element strip along the bottom.
-    const ELDDemoElement Element=CardElement(Latest.Content,Definition);
-    if(Element!=ELDDemoElement::None){P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Max.Y-Box.GetSize().Y*.18f),Box.Max)),ElementInk(Element));}
+    if(Icon)
+    {
+        // A card icon carries its type's own outline (circle = element, plug square = build, shield = body): it is drawn
+        // whole, with no square behind it or clip; a held or hovered one glows behind its shape.
+        if(bStrong){P.Fill(RoundRect(Grow(Box,-float(Box.GetSize().X)*.06f),float(Box.GetSize().X)*.3f),Glass::Ice.CopyWithNewOpacity(.28f));}
+        P.Image(Icon,Box,FLinearColor::White,nullptr);
+    }
+    else
+    {
+        if(bStrong){P.Fill(bBody?Cut(Grow(Box,3.f*U),CutBy):RectOf(Grow(Box,3.f*U)),LDBroadcast::Ink);}
+        P.Fill(Shape,LDBroadcast::Panel);
+        if(!Name.IsEmpty()){P.Text(Name.Left(1),Box.GetCenter(),Face(EFace::Heavy,float(Box.GetSize().Y)*.5f/FMath::Max(U,.01f),U),LDBroadcast::White,FVector2D(.5,.5));}
+        // The element strip along the bottom (the pictured element cards wear their element's circle instead).
+        const ELDDemoElement Element=CardElement(Latest.Content,Definition);
+        if(Element!=ELDDemoElement::None){P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Max.Y-Box.GetSize().Y*.18f),Box.Max)),ElementInk(Element));}
+    }
     // The stat an installed copy adds a point to: a small icon on the bottom-left corner of tiles large enough to read it.
     if(Box.GetSize().X>=34.f*U&&!Definition.IsNone())
     {
@@ -3081,9 +3063,9 @@ void ULDWorkshop::PaintTile(FPainter& P,const FBox2D& Box,const FString& IconId,
             LDRingPaint::StatGlyph(P,FName(*StatId),0,Badge.GetCenter(),Side*.86f,Glass::Ice);
         }
     }
-    const bool bStrong=State==ETile::Hot||State==ETile::Ghost;
     const FLinearColor Edge=bStrong?Glass::Ice:Glass::Ice.CopyWithNewOpacity(.32f);
-    if(bBody){P.Stroke(Shape,(bStrong?2.5f:1.f)*U,Edge,true);}
+    if(Icon){}
+    else if(bBody){P.Stroke(Shape,(bStrong?2.5f:1.f)*U,Edge,true);}
     else{Frame(P,Box,(bStrong?2.5f:1.f)*U,Edge);}
     // The suggested place's tag on the top-right corner.
     if(!Tag.IsEmpty())
@@ -3267,12 +3249,101 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
             }
             if(Strip->RuleX>0.f){P.Stroke({FVector2D(Strip->RuleX,Strip->Top+4.f*U),FVector2D(Strip->RuleX,Strip->Top+(StripTile-4.f)*U)},1.f*U,Glass::Ice.CopyWithNewOpacity(.2f));}
         }
-        if(!bAnyGroup)
+        if(!bAnyGroup&&!(bSkill&&L.bCompactSkills))
         {
-            const float Y=bSkill?Row.Min.Y+(StripTop+StripTile*.5f)*U:float(Row.GetCenter().Y);
+            const float Y=float(Row.Min.Y)+(bSkill?StripTop+StripTile*.5f:BodyBlock*.5f)*U;
             P.Text(bSkill?TEXT("还没装牌"):TEXT("没有被动牌"),FVector2D(X0,Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));
         }
         P.Opacity=Saved;
+    }
+}
+
+const LDHUD::FDamageBreakdown* ULDWorkshop::BreakdownOf(int32 HostIndex) const
+{
+    if(!Ring.Hosts.IsValidIndex(HostIndex)||(HostIndex!=0&&Ring.Hosts[HostIndex].Active.IsNone())||!Latest.Content||!View0.bValid){return nullptr;}
+    const uint64 Revision=Latest.Combat?Latest.Combat->Revision:0;
+    if(BreakdownMemoHost!=HostIndex||BreakdownMemoModel!=ModelSerial||BreakdownMemoRevision!=Revision)
+    {
+        BreakdownMemoHost=HostIndex;BreakdownMemoModel=ModelSerial;BreakdownMemoRevision=Revision;
+        BreakdownMemo=HostIndex==0?LDHUD::BasicDamageBreakdown(*Latest.Content,View0,LastingStats())
+            :LDHUD::SkillDamageBreakdown(*Latest.Content,View0,Ring.Hosts[HostIndex].Active,LastingStats(),Latest.Combat);
+    }
+    return BreakdownMemo.bValid?&BreakdownMemo:nullptr;
+}
+
+void ULDWorkshop::PaintBreakdown(FPainter& P) const
+{
+    const FLayout& L=Layout;
+    const LDHUD::FDamageBreakdown* Open=L.Breakdown.bIsValid?BreakdownOf(BreakdownHost):nullptr;
+    if(!Open){return;}
+    const float U=L.U,F=L.F;
+    const FBox2D Box=L.Breakdown;
+    const float X0=float(Box.Min.X)+ContentX*U,X1=float(Box.Max.X)-14.f*U;
+    float Y=float(Box.Min.Y)+BreakdownPad*U;
+    P.Stroke({FVector2D(X0,Y),FVector2D(X1,Y)},1.f*U,Glass::Ice.CopyWithNewOpacity(.15f));
+    Y+=BreakdownTitle*.5f*U;
+    P.Text(TEXT("理论最高伤害"),FVector2D(X0,Y),Face(EFace::Regular,16.f,F),Glass::Mist,FVector2D(0.,.5));
+    P.Text(LDHUD::DamageText(Open->TotalP2),FVector2D(X1,Y),Face(EFace::Figure,30.f,F),Glass::Ice,FVector2D(1.,.5));
+    Y+=BreakdownTitle*.5f*U;
+    // One fixed colour per source: the skill neutral, the card term blue, 全押 orange, every other card its own.
+    static const FLinearColor Palette[]={FLinearColor(FColor(0xA7,0x8B,0xFA)),FLinearColor(FColor(0x2D,0xD4,0xBF)),
+        FLinearColor(FColor(0xFA,0xCC,0x15)),FLinearColor(FColor(0xF4,0x72,0xB6)),FLinearColor(FColor(0x4A,0xDE,0x80)),
+        FLinearColor(FColor(0x7D,0xD3,0xFC))};
+    TArray<FLinearColor> Inks;
+    int32 Next=0;
+    for(const LDHUD::FBreakdownRow& Row:Open->Rows)
+    {
+        Inks.Add(Row.Kind==LDHUD::EBreakdownKind::Skill?FLinearColor(FColor(0xCB,0xD2,0xD9))
+            :Row.Kind==LDHUD::EBreakdownKind::CardTerm?FLinearColor(FColor(0x4A,0x9B,0xF0))
+            :Row.Kind==LDHUD::EBreakdownKind::Range?Glass::Dim
+            :Row.Card==FName(TEXT("build_all_in"))?Glass::Ember:Palette[Next++%UE_ARRAY_COUNT(Palette)]);
+    }
+    // The bar: each positive part its share of the width.
+    double Sum=0.;
+    for(const LDHUD::FBreakdownRow& Row:Open->Rows){if(Row.Kind!=LDHUD::EBreakdownKind::Range&&Row.AmountP2>0){Sum+=double(Row.AmountP2);}}
+    float X=X0;
+    for(int32 Index=0;Index<Open->Rows.Num()&&Sum>0.;++Index)
+    {
+        const LDHUD::FBreakdownRow& Row=Open->Rows[Index];
+        if(Row.Kind==LDHUD::EBreakdownKind::Range||Row.AmountP2<=0){continue;}
+        const float W=float(double(X1-X0)*double(Row.AmountP2)/Sum);
+        P.Fill(RectOf(FBox2D(FVector2D(X,Y),FVector2D(X+W,Y+BreakdownBar*U))),Inks[Index]);
+        X+=W;
+    }
+    Y+=(BreakdownBar+BreakdownGap)*U;
+    const auto Factor=[](int64 Bp)
+    {
+        FString Text=FString::Printf(TEXT("%.2f"),double(Bp)/10000.);
+        while(Text.EndsWith(TEXT("0"))){Text.LeftChopInline(1);}
+        if(Text.EndsWith(TEXT("."))){Text.LeftChopInline(1);}
+        return TEXT("×")+Text;
+    };
+    const FSlateFontInfo NameFont=Face(EFace::Regular,15.f,F),AmountFont=Face(EFace::Figure,18.f,F),DetailFont=Face(EFace::Regular,13.f,F);
+    const float AmountX=X0+BreakdownAmount*U,DetailX=AmountX+12.f*U;
+    for(int32 Index=0;Index<Open->Rows.Num();++Index)
+    {
+        const LDHUD::FBreakdownRow& Row=Open->Rows[Index];
+        const float Mid=Y+BreakdownLine*.5f*U;
+        P.Fill(RectOf(FBox2D(FVector2D(X0,Mid-5.f*U),FVector2D(X0+10.f*U,Mid+5.f*U))),Inks[Index]);
+        FString Name=Row.Name;
+        if(Row.Kind==LDHUD::EBreakdownKind::Multiplier){Name+=TEXT(" ")+Factor(Row.FactorBp);}
+        else if(Row.Kind==LDHUD::EBreakdownKind::Range){Name+=TEXT(" ×1–")+Factor(Row.FactorBp).RightChop(1);}
+        P.Text(OneLine(Name,NameFont,AmountX-X0-110.f*U),FVector2D(X0+18.f*U,Mid),NameFont,Glass::Ice,FVector2D(0.,.5));
+        if(Row.Kind!=LDHUD::EBreakdownKind::Range)
+        {
+            const FString Amount=Row.AmountP2<0?TEXT("-")+LDHUD::DamageText(-Row.AmountP2):TEXT("+")+LDHUD::DamageText(Row.AmountP2);
+            P.Text(Amount,FVector2D(AmountX,Mid),AmountFont,Inks[Index],FVector2D(1.,.5));
+        }
+        if(!Row.Detail.IsEmpty()){P.Text(OneLine(Row.Detail,DetailFont,X1-DetailX),FVector2D(DetailX,Mid),DetailFont,Glass::Dim,FVector2D(0.,.5));}
+        Y+=BreakdownLine*U;
+    }
+    // The basic attack's sustained damage under its rows.
+    if(Open->PerSecondP2>0)
+    {
+        const float Mid=Y+BreakdownLine*.5f*U;
+        P.Text(TEXT("每秒"),FVector2D(X0+18.f*U,Mid),NameFont,Glass::Mist,FVector2D(0.,.5));
+        P.Text(LDHUD::DamageText(Open->PerSecondP2),FVector2D(AmountX,Mid),AmountFont,Glass::Ice,FVector2D(1.,.5));
+        P.Text(OneLine(Open->PerSecondDetail,DetailFont,X1-DetailX),FVector2D(DetailX,Mid),DetailFont,Glass::Dim,FVector2D(0.,.5));
     }
 }
 
@@ -3456,18 +3527,7 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                     PaintCardSentence(P,Option.Text,FVector2D(X0,Y),Face(EFace::Bold,16.f,F),X1-X0,OptionLines,OptionLineH*F,U);
                     const float FootY=float(Box.Max.Y)-34.f*U,FY=FootY+17.f*U;
                     P.Stroke({FVector2D(X0,FootY),FVector2D(X1,FootY)},1.f*U,Glass::Ice.CopyWithNewOpacity(.22f));
-                    // The cost: its label dim, its step in figures, at the right.
-                    float Right=X1;
-                    for(const FString& Change:Option.Changes)
-                    {
-                        if(!IsCost(Change)){continue;}
-                        const FString Step=StepOf(Change);
-                        FString Label,Value;
-                        if(!Step.Split(TEXT(" "),&Label,&Value,ESearchCase::CaseSensitive,ESearchDir::FromEnd)){Label.Reset();Value=Step;}
-                        Right-=float(P.Text(Value,FVector2D(Right,FY),Face(EFace::Figure,20.f,F),Glass::Ice,FVector2D(1.,.5)).X)+6.f*U;
-                        if(!Label.IsEmpty()){Right-=float(P.Text(Label,FVector2D(Right,FY),Face(EFace::Regular,14.f,F),Glass::Ice.CopyWithNewOpacity(.55f),FVector2D(1.,.5)).X)+10.f*U;}
-                        break;
-                    }
+                    const float Right=X1;
                     // Where it goes is the player's call (hovering lights the rows that take it); the foot says only what the
                     // card needs of its skill, or, when no row takes it, why.
                     if(Option.bFits&&!Option.Needs.IsEmpty())
@@ -3540,7 +3600,7 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
         const bool bNamed=float(Box.GetSize().Y)>=80.f*U;
         const float TileSize=bNamed?54.f*U:FMath::Min(float(Box.GetSize().Y)-14.f*U,44.f*U);
         const FBox2D Tile=BoxAt(FVector2D(Box.GetCenter().X-TileSize*.5f,bNamed?Box.Min.Y+8.f*U:Box.GetCenter().Y-TileSize*.5f),FVector2D(TileSize,TileSize));
-        PaintTile(P,Tile,Card.IconId,Card.Name,Card.Form,Card.Definition,bDragging&&bHeld?ETile::Dim:ETile::Plain,bNamed?Card.Target:FString());
+        PaintTile(P,Tile,Card.IconId,Card.Name,Card.Form,Card.Definition,bDragging&&bHeld?ETile::Dim:ETile::Plain);
         if(Card.Copies>1){P.Text(FString::Printf(TEXT("×%d"),Card.Copies),FVector2D(Box.Max.X-4.f*U,Tile.Max.Y),Face(EFace::Figure,15.f,F),Glass::Mist,FVector2D(1.,1.));}
         if(bNamed)
         {
@@ -3830,39 +3890,7 @@ void ULDWorkshop::PaintCard(FPainter& P) const
             P.Text(Line,FVector2D(X+18.f*U,Y),Body,Glass::Ice);Y+=25.f*F;bFirst=false;
         }
     }
-    for(const FString& Cost:Info.Costs)
-    {
-        bool bFirst=true;
-        for(const FString& Line:LDRingPaint::Wrap(Cost,Body,TextW,FullLines))
-        {
-            if(bFirst){P.Fill(RectOf(FBox2D(FVector2D(X+1.f*U,Y+12.f*F),FVector2D(X+12.f*U,Y+15.f*F))),LDBroadcast::LiveRed);}
-            P.Text(Line,FVector2D(X+18.f*U,Y),Body,Glass::Mist);Y+=25.f*F;bFirst=false;
-        }
-    }
     for(const FString& Line:LDRingPaint::Wrap(Info.Body,Body,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Body,Glass::Ice.CopyWithNewOpacity(.88f));Y+=25.f*F;}
-    if(!Info.Target.IsEmpty())
-    {
-        Y+=10.f*U;
-        const float ArrowW=float(P.Text(TEXT("→ "),FVector2D(X,Y),Body,Glass::Ice).X);
-        const FSlateFontInfo Key=Info.Target==TEXT("体")?Face(EFace::Heavy,16.f,F):Face(EFace::Figure,18.f,F);
-        const FBox2D Chip(FVector2D(X+ArrowW,Y+2.f*F),FVector2D(X+ArrowW+WidthOf(Info.Target,Key)+12.f*U,Y+22.f*F));
-        TArray<FVector2D> Cap=RoundRect(Chip,4.f*U);Cap.Pop();
-        P.Fill(Cap,Glass::Ice);P.Text(Info.Target,Chip.GetCenter(),Key,LDBroadcast::Ink,FVector2D(.5,.5));
-        Y+=26.f*F;
-    }
-    if(!Info.Delta.IsEmpty())
-    {
-        // 劲 35 → 43: the new number ember.
-        FString From,To;
-        if(Info.Delta.Split(TEXT("→"),&From,&To))
-        {
-            const float FromW=float(P.Text(From.TrimEnd()+TEXT("→"),FVector2D(X,Y),Body,Glass::Ice).X);
-            P.Text(To.TrimStart(),FVector2D(X+FromW,Y),Face(EFace::Bold,18.f,F),Glass::Ember);
-        }
-        else{P.Text(Info.Delta,FVector2D(X,Y),Body,Glass::Ice);}
-        Y+=25.f*F;
-    }
-    for(const FString& Line:LDRingPaint::Wrap(Info.Extra,Body,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Body,Glass::Ember);Y+=25.f*F;}
     // Every change the preview computed, one per line (PV-01, PV-02).
     for(const FString& Change:Info.Changes)
     {
@@ -3935,6 +3963,17 @@ void ULDWorkshop::PaintCard(FPainter& P) const
     {
         for(const FString& Line:LDRingPaint::Wrap(Keyword,Small,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Small,Glass::Mist);Y+=21.f*F;}
     }
+    // The cost line(s) in red after the numbers, then the recipes the card belongs to.
+    if(!Info.Costs.IsEmpty()){Y+=4.f*U;}
+    for(const FString& Cost:Info.Costs)
+    {
+        bool bFirst=true;
+        for(const FString& Line:LDRingPaint::Wrap(Cost,Body,TextW,FullLines))
+        {
+            if(bFirst){P.Fill(RectOf(FBox2D(FVector2D(X+1.f*U,Y+12.f*F),FVector2D(X+12.f*U,Y+15.f*F))),LDBroadcast::LiveRed);}
+            P.Text(Line,FVector2D(X+18.f*U,Y),Body,Glass::Mist);Y+=25.f*F;bFirst=false;
+        }
+    }
     if(!Info.Stack.IsEmpty())
     {
         Y+=4.f*U;
@@ -3951,9 +3990,17 @@ void ULDWorkshop::PaintClosed(FPainter& P) const
 {
     const FLayout& L=Layout;
     const float U=L.U,F=L.F;
-    // The chip: ◆N on orange and the stat key on white while points wait, then the banked batches' count on ink and, where the
-    // build can change (a rest, the death wait), the page key on white.
+    // The chip: ◆N on orange with the stat key outlined on it while points wait (actionable, so orange), then the banked
+    // batches' count and, where the build can change (a rest, the death wait), the page key outlined, on a dark base (combat
+    // HUD review §4: the hint blocks no longer outshine the bar).
     const FString BuildKey=BuildKeyChip();
+    const FLinearColor DarkBase=FLinearColor(FColor(0x22,0x25,0x2C)).CopyWithNewOpacity(.92f);
+    const auto OutlinedKey=[&P](const FBox2D& Cell,const FString& Key,const FSlateFontInfo& Font,const FLinearColor& Ink,float Inset,float Rule)
+    {
+        const FBox2D Cap(Cell.Min+FVector2D(Inset*.3f,Inset),Cell.Max-FVector2D(Inset*.3f,Inset));
+        Frame(P,Cap,Rule,Ink.CopyWithNewOpacity(.75f));
+        P.Text(Key,Cap.GetCenter(),Font,Ink.CopyWithNewOpacity(.75f),FVector2D(.5,.5));
+    };
     if(L.Chip.bIsValid&&(Ring.Unspent>0||!Ring.Batches.IsEmpty()||!BuildKey.IsEmpty()))
     {
         const bool bHot=Focus().Kind==EHit::Chip;
@@ -3970,8 +4017,8 @@ void ULDWorkshop::PaintClosed(FPainter& P) const
             const FString Key=RingKeyLabel(Latest.StatKey);
             const FSlateFontInfo KeyFont=Face(EFace::Bold,20.f,F);
             const float KW=16.f*F+WidthOf(Key,KeyFont);
-            P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom))),LDBroadcast::White);
-            P.Text(Key,FVector2D(X+KW*.5f,Y),KeyFont,LDBroadcast::Ink,FVector2D(.5,.5));
+            P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom))),LDBroadcast::Orange);
+            OutlinedKey(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom)),Key,KeyFont,LDBroadcast::Ink,9.f*U,1.5f*U);
             X+=KW;
         }
         if(!Ring.Batches.IsEmpty())
@@ -3979,7 +4026,7 @@ void ULDWorkshop::PaintClosed(FPainter& P) const
             const FString Count=FString::FromInt(Ring.Batches.Num());
             const FSlateFontInfo Big=Face(EFace::Figure,30.f,F);
             const float W=36.f*F+22.f*F+WidthOf(Count,Big);
-            P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+W,Bottom))),LDBroadcast::Ink.CopyWithNewOpacity(.9f));
+            P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+W,Bottom))),DarkBase);
             PaintIcon(P,EIcon::Stack,FVector2D(X+14.f*F,Y-11.f*F),22.f*F,LDBroadcast::White);
             P.Text(Count,FVector2D(X+44.f*F,Y),Big,LDBroadcast::White,FVector2D(0.,.5));
             X+=W;
@@ -3988,8 +4035,8 @@ void ULDWorkshop::PaintClosed(FPainter& P) const
         {
             const FSlateFontInfo KeyFont=Face(EFace::Bold,20.f,F);
             const float KW=20.f*F+WidthOf(BuildKey,KeyFont);
-            P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom))),LDBroadcast::White);
-            P.Text(BuildKey,FVector2D(X+KW*.5f,Y),KeyFont,LDBroadcast::Ink,FVector2D(.5,.5));
+            P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom))),DarkBase);
+            OutlinedKey(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom)),BuildKey,KeyFont,LDBroadcast::White,9.f*U,1.5f*U);
         }
         if(bHot){P.Fill(RectOf(FBox2D(FVector2D(L.Chip.Min.X,Bottom-3.f*U),FVector2D(L.Chip.Max.X,Bottom))),LDBroadcast::White);}
     }
@@ -4500,7 +4547,7 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
         {
             FPainter P(Elements,LeftWing,Next);
             P.Opacity=Open;
-            PaintLeft(P);PaintStats(P);PaintInstalled(P);
+            PaintLeft(P);PaintBreakdown(P);PaintStats(P);PaintInstalled(P);
             P.Flush();Next=P.Layer;
         }
         {

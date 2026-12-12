@@ -6,14 +6,18 @@
 #include "Components/SceneComponent.h"
 #include "Combat/LDCombatDirector.h"
 #include "Framework/LDPlayerController.h"
+#include "Navigation/LDPathSteering.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDGameState.h"
 #include "Character/LDCharacter.h"
 #include "Engine/World.h"
+#include "Engine/OverlapResult.h"
+#include "Misc/ScopeExit.h"
 #include "Framework/LDDemoEntry.h"
 #include "Region/LDMapRegistry.h"
 #include "Combat/LDGroundLanding.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "EngineUtils.h"
 
 namespace LDCharacterMovementDetail
 {
@@ -21,6 +25,45 @@ namespace LDCharacterMovementDetail
     { return LDDemoEntry::IsWorldMap(World); }
 
     const FName DashSourceName(TEXT("LDDemoDash"));
+
+    // Whether any other Lockdown body's capsule comes within reach of this body's separation query (BodySeparation:
+    // a capsule one centimetre wider than the own). False proves the separation is zero; true decides nothing. The bodies
+    // are listed once per authority step and read where they stand now (earlier bodies of the step have moved).
+    bool AnyBodyNear(const UCharacterMovementComponent& Movement, uint64 StepSerial)
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_BodyNear);
+        struct FList { const UWorld* World = nullptr; uint64 Step = 0; uint64 Frame = 0; TArray<TWeakObjectPtr<const UCapsuleComponent>> Capsules; };
+        static FList List;
+        const UWorld* World = Movement.GetWorld();
+        const ACharacter* Self = Movement.GetCharacterOwner();
+        const UCapsuleComponent* Own = Self ? Self->GetCapsuleComponent() : nullptr;
+        if (!World || !Own) { return true; }
+        if (List.World != World || List.Step != StepSerial || List.Frame != GFrameCounter)
+        {
+            List.World = World;
+            List.Step = StepSerial;
+            List.Frame = GFrameCounter;
+            List.Capsules.Reset();
+            for (TActorIterator<ALDCharacter> It(const_cast<UWorld*>(World)); It; ++It)
+            {
+                if (const UCapsuleComponent* Capsule = It->GetCapsuleComponent()) { List.Capsules.Add(Capsule); }
+            }
+        }
+        // Margin beyond the query's own inflation (1 cm) and any collision skin.
+        constexpr double MarginCm = 5.;
+        const FVector Centre = Own->GetComponentLocation();
+        const double Radius = Own->GetScaledCapsuleRadius() + 1. + MarginCm, Half = Own->GetScaledCapsuleHalfHeight() + MarginCm;
+        for (const TWeakObjectPtr<const UCapsuleComponent>& Weak : List.Capsules)
+        {
+            const UCapsuleComponent* Other = Weak.Get();
+            if (!Other || Other == Own) { continue; }
+            const FVector At = Other->GetComponentLocation();
+            const double Reach = Radius + Other->GetScaledCapsuleRadius();
+            if (FMath::Abs(At.Z - Centre.Z) < Half + Other->GetScaledCapsuleHalfHeight()
+                && FVector::DistSquared2D(At, Centre) < Reach * Reach) { return true; }
+        }
+        return false;
+    }
 }
 
 double LDDashCurve::EaseOutCubic(double NormalizedTime)
@@ -28,6 +71,22 @@ double LDDashCurve::EaseOutCubic(double NormalizedTime)
     const double Clamped=FMath::Clamp(NormalizedTime,0.,1.);
     const double Inv=1.-Clamped;
     return 1.-Inv*Inv*Inv;
+}
+
+double LDDashCurve::BlendedProgress(double NormalizedTime, double StartRatio)
+{
+    const double T=FMath::Clamp(NormalizedTime,0.,1.);
+    const double K=FMath::Clamp(StartRatio,0.,1.);
+    // p(0)=0, p'(0)=3K, p(1)=1, p'(1)=0; p' = (1-t)(6t+3K-9Kt) >= 0 for K in [0, 1].
+    return T*T*(3.-2.*T)+3.*K*T*(1.-T)*(1.-T);
+}
+
+bool FLDRootMotionSource_EaseOutDash::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+    if (!FRootMotionSource_ConstantForce::NetSerialize(Ar,Map,bOutSuccess)) { return false; }
+    Ar << StartSpeedRatio;
+    bOutSuccess=bOutSuccess && !Ar.IsError();
+    return true;
 }
 
 FRootMotionSource* FLDRootMotionSource_EaseOutDash::Clone() const
@@ -51,7 +110,7 @@ void FLDRootMotionSource_EaseOutDash::PrepareRootMotion(
         const double T0=FMath::Clamp(StartSec/TotalSeconds,0.,1.);
         const double T1=FMath::Clamp(EndSec/TotalSeconds,0.,1.);
         const FVector TotalDisplacement=Force*TotalSeconds;
-        const FVector DeltaDisplacement=TotalDisplacement*(LDDashCurve::EaseOutCubic(T1)-LDDashCurve::EaseOutCubic(T0));
+        const FVector DeltaDisplacement=TotalDisplacement*(Progress(T1)-Progress(T0));
         Velocity=DeltaDisplacement/double(MovementTickTime);
     }
     RootMotionParams.Set(FTransform(Velocity));
@@ -184,6 +243,17 @@ bool ULDCharacterMovementComponent::ForcePositionUpdate(float DeltaTime)
 
 void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
 {
+    // Soft body collision (PO 2026-12-11): a body's own movement step (moves, floor and step-up sweeps) ignores other bodies;
+    // a forced push keeps colliding with them (#198 F). Server and owning client run the same rule.
+    UPrimitiveComponent* const Capsule=UpdatedPrimitive;
+    const bool bSoft=Capsule && !(IsDashing()&&bKnockbackMotion) && Capsule->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block;
+    // An idle camp member that provably sleeps this step never switches its pawn response (two physics filter updates).
+    bool bSoftApplied=false;
+    const auto ApplySoft=[&]()
+    {
+        if (bSoft && !bSoftApplied) { Capsule->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore); bSoftApplied=true; }
+    };
+    ON_SCOPE_EXIT { if (bSoftApplied && IsValid(Capsule)) { Capsule->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block); } };
     if (CharacterOwner && CharacterOwner->HasAuthority() && LDCharacterMovementDetail::IsDemoMovement(GetWorld()))
     {
         const auto* Mode=GetWorld()->GetAuthGameMode<ALDGameMode>();
@@ -198,20 +268,47 @@ void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
         TGuardValue<bool> NativeScope(bNativeIntegrationActive,true);
         TGuardValue<const FLDObjectiveView*> FenceScope(MovementFence, Mode->ArenaFenceFor(NativeBody));
         const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
-        const bool CanSleep=bStationaryAuthorityInput && NativeBody.Victim.Kind==ELDVictimKind::CampMember && Registry
+        const bool bSleepCandidate=bStationaryAuthorityInput && NativeBody.Victim.Kind==ELDVictimKind::CampMember && Registry
             && StationaryWorld==Registry->Revision() && StationaryBody==NativeBody;
-        if (CanSleep && TryAdvanceStationaryMovement(DeltaSeconds)) { ++AuthorityStationarySteps; }
+        // No other body's capsule anywhere near this one: the separation below is zero without its overlap query.
+        bool bSlept=false, bTriedSleep=false;
+        if (bSleepCandidate && !LDCharacterMovementDetail::AnyBodyNear(*this,Mode->GetAuthorityStep().StepSerial))
+        {
+            PendingSeparation=FVector::ZeroVector;
+            AppliedSeparation=FVector::ZeroVector;
+            TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_IdleSleep);
+            // The same test the full path would run next (with the pawn response switched): a refusal is not retried.
+            bSlept=TryAdvanceStationaryMovement(DeltaSeconds,bSoft);
+            bTriedSleep=true;
+        }
+        if (!bSlept)
+        {
+            ApplySoft();
+            PendingSeparation=BodySeparation(*Mode);
+        }
+        AppliedSeparation=FVector::ZeroVector;
+        const bool CanSleep=!bTriedSleep && PendingSeparation.IsZero() && bSleepCandidate;
+        if (bSlept || (CanSleep && TryAdvanceStationaryMovement(DeltaSeconds))) { ++AuthorityStationarySteps; }
         else
         {
             Super::PerformMovement(DeltaSeconds);
+            // The separation moved this step only; the body's own velocity carries on.
+            if (!AppliedSeparation.IsZero() && IsMovingOnGround())
+            {
+                Velocity-=AppliedSeparation;
+                if (Acceleration.IsNearlyZero() && Velocity.SizeSquared2D()<1.) { Velocity=FVector::ZeroVector; }
+            }
             RememberStationarySupport();
             if (Registry) { StationaryWorld=Registry->Revision(); }
             StationaryBody=NativeBody;
         }
+        PendingSeparation=FVector::ZeroVector;
+        AppliedSeparation=FVector::ZeroVector;
         ++AuthorityIntegrationCount;
         AuthorityIntegratedSeconds+=DeltaSeconds;
         return;
     }
+    ApplySoft();
     // Predict only the owning contender's movement. Simulated proxies and network corrections take the server pose.
     const FLDObjectiveView* Fence = nullptr;
     if (CharacterOwner && CharacterOwner->GetLocalRole() == ROLE_AutonomousProxy)
@@ -228,6 +325,66 @@ void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
     RememberStationarySupport();
 }
 
+namespace LDCharacterMovementDetail
+{
+    // Soft body collision: a body the separation does not move. A body its remote client predicts is never moved apart by
+    // the authority (the other body takes the whole share), so its owner's prediction and the server agree; rooted, stunned
+    // and acting bodies, and bodies in the air or under root motion (a dash, a push) stay put too.
+    bool HoldsSeparation(const ALDCharacter& Body, const ALDCombatDirector& Combat)
+    {
+        const auto* Movement=Body.GetCharacterMovement();
+        return Body.GetRemoteRole()==ROLE_AutonomousProxy
+            || !Movement || !Movement->IsMovingOnGround() || Movement->HasRootMotionSources() || Combat.HoldsGround(Body);
+    }
+}
+
+FVector ULDCharacterMovementComponent::BodySeparation(const ALDGameMode& Mode) const
+{
+    const auto* Self=Cast<ALDCharacter>(CharacterOwner);
+    if (!Self || !Mode.Combat || !UpdatedPrimitive || LDCharacterMovementDetail::HoldsSeparation(*Self,*Mode.Combat)) { return FVector::ZeroVector; }
+    const double Cap=Mode.Combat->BodySeparationCapCmPerSec();
+    const auto* Capsule=Self->GetCapsuleComponent();
+    if (!(Cap>0.) || !Capsule) { return FVector::ZeroVector; }
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_BodySeparation);
+    const double Radius=Capsule->GetScaledCapsuleRadius(), Half=Capsule->GetScaledCapsuleHalfHeight();
+    const FVector Centre=UpdatedComponent->GetComponentLocation();
+    TArray<FOverlapResult> Overlaps;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(LDBodySeparation),false,Self);
+    GetWorld()->OverlapMultiByObjectType(Overlaps,Centre,FQuat::Identity,FCollisionObjectQueryParams(ECC_Pawn),
+        FCollisionShape::MakeCapsule(float(Radius+1.),float(Half)),Query);
+    TArray<LDPathSteering::FSeparationBody, TInlineAllocator<8>> Others;
+    for (const FOverlapResult& Overlap : Overlaps)
+    {
+        const auto* Other=Cast<ALDCharacter>(Overlap.GetActor());
+        const auto* OtherCapsule=Other?Other->GetCapsuleComponent():nullptr;
+        if (!Other || Other==Self || !OtherCapsule || OtherCapsule!=Overlap.GetComponent()) { continue; }
+        const FVector At=OtherCapsule->GetComponentLocation();
+        // Bodies on different levels (one on a ledge above the other) do not touch.
+        if (FMath::Abs(At.Z-Centre.Z)>=Half+OtherCapsule->GetScaledCapsuleHalfHeight()) { continue; }
+        Others.Add({FVector2D(At.X,At.Y),OtherCapsule->GetScaledCapsuleRadius(),
+            LDCharacterMovementDetail::HoldsSeparation(*Other,*Mode.Combat),Other->GetUniqueID()});
+    }
+    const FVector2D Push=LDPathSteering::SeparationVelocity(FVector2D(Centre.X,Centre.Y),Radius,Self->GetUniqueID(),Others,Cap);
+    return FVector(Push.X,Push.Y,0.);
+}
+
+void ULDCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
+{
+    // 路面结冰: less ground friction, so a turn keeps its old heading for a while and a release slides on.
+    float BrakeScale=1.f, FrictionScale=1.f;
+    if (!bFluid) { InertiaScales(BrakeScale,FrictionScale); }
+    Super::CalcVelocity(DeltaTime,Friction*FrictionScale,bFluid,BrakingDeceleration);
+    if (PendingSeparation.IsZero() || !bNativeIntegrationActive || !IsMovingOnGround()) { return; }
+    Velocity+=PendingSeparation;
+    AppliedSeparation+=PendingSeparation;
+    PendingSeparation=FVector::ZeroVector;
+}
+
+bool ULDCharacterMovementComponent::CanWalkOffLedges() const
+{
+    return (AppliedSeparation.IsZero() || !Acceleration.IsNearlyZero()) && Super::CanWalkOffLedges();
+}
+
 void ULDCharacterMovementComponent::RememberStationarySupport()
 {
     StationaryFloor=CurrentFloor.HitResult.GetComponent();
@@ -239,7 +396,7 @@ void ULDCharacterMovementComponent::RememberStationarySupport()
     }
 }
 
-bool ULDCharacterMovementComponent::TryAdvanceStationaryMovement(float DeltaSeconds)
+bool ULDCharacterMovementComponent::TryAdvanceStationaryMovement(float DeltaSeconds, bool bIgnoreBodies)
 {
     const auto* Floor=StationaryFloor.Get();
     if (!HasValidData() || !UpdatedPrimitive || !Floor || MovementMode!=MOVE_Walking || !CurrentFloor.IsWalkableFloor()
@@ -273,6 +430,7 @@ bool ULDCharacterMovementComponent::TryAdvanceStationaryMovement(float DeltaSeco
     Query.MobilityType=EQueryMobilityType::Dynamic;
     FCollisionResponseParams Response;
     UpdatedPrimitive->InitSweepCollisionParams(Query,Response);
+    if (bIgnoreBodies) { Response.CollisionResponse.SetResponse(ECC_Pawn,ECR_Ignore); }
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_StationaryOverlap);
         if (GetWorld()->OverlapBlockingTestByChannel(LastUpdateLocation,LastUpdateRotation,
@@ -328,7 +486,33 @@ float ULDCharacterMovementComponent::AccelScale() const
 
 float ULDCharacterMovementComponent::GetMaxAcceleration() const { return Super::GetMaxAcceleration()*AccelScale(); }
 
-float ULDCharacterMovementComponent::GetMaxBrakingDeceleration() const { return Super::GetMaxBrakingDeceleration()*AccelScale(); }
+void ULDCharacterMovementComponent::InertiaScales(float& OutBrake, float& OutFriction) const
+{
+    OutBrake=OutFriction=1.f;
+    if (!LDCharacterMovementDetail::IsDemoMovement(GetWorld())) { return; }
+    const auto* Body=Cast<ALDCharacter>(CharacterOwner);
+    if (!Body) { return; }
+    if (Body->HasAuthority())
+    {
+        const auto* Mode=GetWorld()->GetAuthGameMode<ALDGameMode>();
+        if (Mode && Mode->Combat) { Mode->Combat->ReadMoveInertia(*Body,OutBrake,OutFriction); }
+        return;
+    }
+    const auto* PC=Cast<ALDPlayerController>(Body->GetController());
+    if (!PC || !PC->OwnerState.BodyRef.IsValid() || !PC->OwnerState.bActive) { return; }
+    const FLDCombatOwnerView& View=PC->CombatView;
+    if (View.Generation!=PC->OwnerState.Match || View.Life!=PC->OwnerState.Life) { return; }
+    const auto Valid=[](float V){return FMath::IsFinite(V) && V>0 && V<=1 ? V : 1.f;};
+    OutBrake=Valid(View.MoveBrakeScale);
+    OutFriction=Valid(View.MoveFrictionScale);
+}
+
+float ULDCharacterMovementComponent::GetMaxBrakingDeceleration() const
+{
+    float Brake=1.f, Friction=1.f;
+    InertiaScales(Brake,Friction);
+    return Super::GetMaxBrakingDeceleration()*Brake;
+}
 
 bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error,
     bool bKnockback)
@@ -535,10 +719,17 @@ bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction
         return false;
     }
     // Displacement is native root motion integrated by the issued authority steps; never a teleport.
-    // Voluntary dashes follow EaseOutCubic (1 - (1 - t)^3); knockback pushes remain linear ConstantForce.
-    TSharedPtr<FRootMotionSource_ConstantForce> Source=bKnockbackMotion
-        ? MakeShared<FRootMotionSource_ConstantForce>()
-        : StaticCastSharedRef<FRootMotionSource_ConstantForce>(MakeShared<FLDRootMotionSource_EaseOutDash>());
+    // Dashes and pushes alike settle to rest along a cubic, the same distance in the same time; Force stays the mean velocity
+    // (DistanceCm / DurationSeconds). A dash, and a push on a body at rest, start at EaseOutCubic's start speed (3 x the mean).
+    // A push that lands while a dash or push still moves the body starts at the body's speed along the new push instead (a
+    // reversal, a rebound, keeps its speed), never above that start speed: the push blends from the motion it replaces.
+    const TSharedRef<FLDRootMotionSource_EaseOutDash> Curve=MakeShared<FLDRootMotionSource_EaseOutDash>();
+    if (bKnockbackMotion && IsDashing())
+    {
+        const double Along=FVector::DotProduct(FVector(Velocity.X,Velocity.Y,0),Planar.GetSafeNormal());
+        Curve->StartSpeedRatio=float(FMath::Clamp(FMath::Abs(Along)/(3.*Speed),0.,1.));
+    }
+    TSharedPtr<FRootMotionSource_ConstantForce> Source=StaticCastSharedRef<FRootMotionSource_ConstantForce>(Curve);
     Source->InstanceName=LDCharacterMovementDetail::DashSourceName;
     Source->AccumulateMode=ERootMotionAccumulateMode::Override;
     Source->Priority=5;
@@ -587,12 +778,16 @@ bool ULDCharacterMovementComponent::KnockbackLeft(FVector& OutVelocity, double& 
     if (!bKnockbackMotion) { return false; }
     const TSharedPtr<FRootMotionSource> Source=const_cast<ULDCharacterMovementComponent*>(this)->GetRootMotionSource(
         LDCharacterMovementDetail::DashSourceName);
-    // A push is always a constant force (ApplyDashRootMotion).
-    const auto* Push=Source.IsValid() ? static_cast<const FRootMotionSource_ConstantForce*>(Source.Get()) : nullptr;
+    // A push is a cubic constant force (ApplyDashRootMotion): Force is its mean velocity over the whole push. What is left of
+    // it is given as its own mean velocity over the seconds left, so Velocity * Seconds is the distance still to travel.
+    const auto* Push=Source.IsValid() ? static_cast<const FLDRootMotionSource_EaseOutDash*>(Source.Get()) : nullptr;
     if (!Push) { return false; }
-    OutVelocity=FVector(Push->Force.X,Push->Force.Y,0);
-    OutSeconds=double(Push->GetDuration()-Push->GetTime());
-    return OutSeconds>0 && !OutVelocity.IsNearlyZero();
+    const double Total=double(Push->GetDuration());
+    OutSeconds=Total-double(Push->GetTime());
+    if (!(OutSeconds>0) || !(Total>0)) { return false; }
+    const double Left=1.-Push->Progress(double(Push->GetTime())/Total);
+    OutVelocity=FVector(Push->Force.X,Push->Force.Y,0)*(Left*Total/OutSeconds);
+    return !OutVelocity.IsNearlyZero();
 }
 
 void ULDCharacterMovementComponent::StopDemoDash()
@@ -794,6 +989,16 @@ bool ULDCharacterMovementComponent::AdvanceAuthorityMovement(const FLDAuthorityS
         return false;
     }
     PublishWallContacts(*Mode, Body, *Current);
+    // The authority clock advances in whole milliseconds; the frame is shown up to one later (PresentationLeadSeconds).
+    const double Offset=GetWorld()->GetTimeSeconds()-Step.EndServerSeconds;
+    if (LastStepEndSeconds<0 || Offset<LeadOriginSeconds || Offset>LeadOriginSeconds+.05) { LeadOriginSeconds=Offset; }
+    LastStepEndSeconds=Step.EndServerSeconds;
     Error.Reset();
     return true;
+}
+
+double ULDCharacterMovementComponent::PresentationLeadSeconds() const
+{
+    if (LastStepEndSeconds<0 || !GetWorld()) { return 0; }
+    return FMath::Clamp(GetWorld()->GetTimeSeconds()-LeadOriginSeconds-LastStepEndSeconds,0.,.002);
 }

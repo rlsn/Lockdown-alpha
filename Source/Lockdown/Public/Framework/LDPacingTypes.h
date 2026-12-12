@@ -11,8 +11,9 @@ struct FLDDemoContentParameters;
 UENUM()
 enum class ELDDailyModifier : uint8
 {
-    None = 0, Ice = 1, Fog = 2, Typhoon = 3, Bumper = 4, Pinball = 5, Swap = 6, Livestream = 7, Contagion = 8, Littering = 9,
-    Overtime = 10, Patrol = 11
+    // 2, 7 and 9 were 大雾, 全城直播 and 环卫罢工 (retired 2026-12-11): their numbers and ids are never reused.
+    None = 0, Ice = 1, Typhoon = 3, Bumper = 4, Pinball = 5, Swap = 6, Contagion = 8, Overtime = 10, Patrol = 11,
+    HideAndSeek = 12, Bounty = 13, HotPotato = 14, Tether = 15, FreeSkills = 16, AirdropRain = 17, GrowOnKill = 18
 };
 
 // Answer to a hotspot ballot (ALDPlayerController::ServerDailyVote -> ClientDailyVote).
@@ -29,7 +30,10 @@ enum class ELDSpawnChoiceResult : uint8 { None = 0, Chosen = 1, NotContender = 2
 
 namespace LDPacing
 {
-    constexpr int32 DailyModifiers = 11;
+    // The highest hotspot number; retired numbers in between have no id and are never offered.
+    constexpr int32 DailyModifiers = 18;
+    // The hotspots in the library (every number up to DailyModifiers that is not retired).
+    constexpr int32 DailyLibrary = 15;
     // Hotspot segments: the three timed field segments and the final field (index 3).
     constexpr int32 DailySegments = 4;
     constexpr int32 MaxDailyCandidates = 4;
@@ -43,9 +47,11 @@ namespace LDPacing
     LOCKDOWN_API const TCHAR* DailyId(ELDDailyModifier Modifier);
     LOCKDOWN_API const TCHAR* AffixId(ELDCampAffix Affix);
     LOCKDOWN_API ELDDailyModifier DailyFromId(const FString& Id);
+    // A hotspot in the library: not None and not a retired number.
+    LOCKDOWN_API bool DailyLive(ELDDailyModifier Modifier);
 
     // APP_SPEC §2.1: which hotspots may be offered for Segment (0..2 timed, 3 final). The final never offers one that moves
-    // a carrier (typhoon, swap), repeats a public rule (livestream) or needs the field world (camps, Boss).
+    // a carrier (typhoon, swap, tether) or needs the field world (camps, Boss, airdrops); the bounty waits for a score lead.
     LOCKDOWN_API bool DailyAllowed(ELDDailyModifier Modifier, int32 Segment);
     // Up to Count distinct candidates for Segment drawn uniformly from Seed among the allowed ones not in Used, in draw order.
     LOCKDOWN_API void DrawDailyCandidates(uint64 Seed, int32 Segment, int32 Count, const TArray<ELDDailyModifier>& Used,
@@ -71,4 +77,29 @@ namespace LDPacing
     // Spec §11.2: the affix of a camp spawn: none for a Low camp and, with probability AFFIX.Chance, one of the six
     // uniformly. Roll and Pick are independent uniform draws in [0, 10000) and [0, 6).
     LOCKDOWN_API ELDCampAffix RollAffix(const FLDDemoContentParameters& Parameters, bool bLowTier, int64 Roll, int32 Pick);
+
+    // The hotspot rules (APP_SPEC §2.1), pure so they are tested on their own.
+    // 捉迷藏: hidden at NowMs when the body stood still for StillMs and RevealMs passed since its last step, release and hit
+    // (HitAtMs < 0: none).
+    LOCKDOWN_API bool DailyHidden(int64 NowMs, int64 MovedAtMs, int64 ReleasedAtMs, int64 HitAtMs, int64 StillMs, int64 RevealMs);
+    // 悬赏: the living contender with the most kills, then the higher level, then the earlier seat; invalid when none.
+    struct FBountyCandidate { FGuid Contender; uint64 Kills = 0; int32 Level = 0; int32 Seat = MAX_int32; };
+    LOCKDOWN_API FGuid PickBounty(TConstArrayView<FBountyCandidate> Candidates);
+    // 悬赏: the kills a kill scores: ScaleBp rounded on the bounty target (at least one), one otherwise.
+    LOCKDOWN_API uint64 KillScore(bool bBounty, int64 ScaleBp);
+    // 烫手山芋: a basic punch of Attacker on Victim passes the bomb Holder carries, except straight back to the last passer
+    // before PasserUntilMs.
+    LOCKDOWN_API bool PotatoPasses(const FGuid& Holder, const FGuid& Attacker, const FGuid& Victim, const FGuid& Passer,
+        int64 NowMs, int64 PasserUntilMs);
+    // Bp of Amount, exact for any int64 Amount and Bp in [0, 10000].
+    LOCKDOWN_API int64 ShareBp(int64 Amount, int64 Bp);
+    // 技能不要钱: a cooldown cut by CutBp, at least 1 ms.
+    LOCKDOWN_API int64 CutCooldownMs(int64 DurationMs, int64 CutBp);
+    // 天降横财: the landing offsets from the segment start, one each IntervalMs strictly inside a SegmentMs segment.
+    LOCKDOWN_API void RainLandOffsets(int64 SegmentMs, int64 IntervalMs, TArray<int64>& Out);
+    // 越杀越大: the stacks after one more kill (capped at MaxStacks) and the growth they give in bp.
+    LOCKDOWN_API int32 GrowStacksAfterKill(int32 Stacks, int32 MaxStacks);
+    LOCKDOWN_API int64 GrowBp(int32 Stacks, int64 PerKillBp);
+    // 台风: a flight's ground heading turned TurnBp of the way toward the wind (unit, 2D).
+    LOCKDOWN_API FVector TyphoonBend(const FVector& Heading, const FVector2D& Wind, int64 TurnBp);
 }

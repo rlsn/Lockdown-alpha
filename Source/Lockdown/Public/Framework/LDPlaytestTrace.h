@@ -31,6 +31,8 @@ public:
     static constexpr double HitchSeconds = .1;
     // Every frame of the local controller in the Demo world.
     void Tick(ALDPlayerController& PC);
+    // The game paused or resumed: the frame clock starts over, so paused time is never a frame, a hitch or a summary.
+    void OnPauseChanged() { LastFrameAt = -1; }
     // The mark key: the next mark sequence number (from 1); a remote client also writes LD_PLAYER_MARK with its own state
     // (bLogOwnView). The Host's record of every mark comes from ALDGameMode::LogPlaytestMark.
     uint32 Mark(ALDPlayerController& PC, bool bLogOwnView);

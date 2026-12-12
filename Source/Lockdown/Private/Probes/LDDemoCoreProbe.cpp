@@ -302,7 +302,7 @@ public:
                 Pawn->AddInstanceComponent(Shape);
                 Shape->SetCapsuleSize(Capsule.GetCapsuleRadius(),Capsule.GetCapsuleHalfHeight());
                 Shape->SetWorldLocation(FirstAnchor->Position+Offset+FVector(0,0,Capsule.GetCapsuleHalfHeight()+FloorGap));
-                Shape->SetCollisionObjectType(ECC_Pawn);
+                Shape->SetCollisionObjectType(ECC_WorldStatic);
                 Shape->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
                 Shape->SetCollisionResponseToChannels(GetDefault<ALDCharacter>()->GetCapsuleComponent()->GetCollisionResponseToChannels());
                 Shape->SetCanEverAffectNavigation(false);
@@ -313,10 +313,10 @@ public:
             {
                 const auto* Pawn=Weak.Get();
                 AllOccupied&=Pawn && Mode.GetWorld()->OverlapAnyTestByObjectType(Pawn->GetActorLocation(),
-                    FQuat::Identity,FCollisionObjectQueryParams(ECC_Pawn),Capsule,
+                    FQuat::Identity,FCollisionObjectQueryParams(ECC_WorldStatic),Capsule,
                     FCollisionQueryParams(SCENE_QUERY_STAT(DemoSpawnOccupancyFixture)));
             }
-            if (!Check(AllOccupied,TEXT("All seven fixture bodies have native query collision with Pawn blocking responses"))) { return false; }
+            if (!Check(AllOccupied,TEXT("All seven fixture blockers have native static query collision blocking bodies"))) { return false; }
             TSharedPtr<const FLDSpawnReservation> Blocked;
             FString BlockedError;
             const int32 BlockedSeed=Mode.SpawnRandom.GetCurrentSeed();
@@ -366,7 +366,6 @@ public:
             const FGuid RetryOwner=Mode.RosterOrder[1];
             const auto& RetryRecord=Mode.Lives.FindChecked(RetryOwner);
             const uint32 RetryLife=RetryRecord.Life;
-            const FVector RetryFoot=RetryRecord.MotionLastFoot;
             TMap<FGuid,FLDLegalGround> RetrySpots;
             const FGuid RetryOrder[]={RetryOwner};
             if(!Mode.PlanStandSpots(0,RetryOrder,RetrySpots,Error)){return false;}
@@ -387,22 +386,13 @@ public:
             bool bRetryBlocked=false;
             const FVector HeldFoot=RetrySpots.FindChecked(RetryOwner).FootCm;
             const double Clear=2.*Capsule.GetCapsuleRadius();
-            if(!Check(Mode.PlaceRestLife(RetryOwner,Permit,bRetryBlocked,Error)&&bRetryBlocked
-                &&Mode.Lives.FindChecked(RetryOwner).Life==RetryLife
-                &&Mode.Lives.FindChecked(RetryOwner).Phase==ELDLifePhase::Dead
-                &&Mode.PendingPhasePlacement.Contains(RetryOwner)
-                &&Mode.PendingRestSpots.Contains(RetryOwner)
-                &&FVector::DistSquared2D(Mode.PendingRestSpots.FindChecked(RetryOwner).FootCm,HeldFoot)>=FMath::Square(Clear),
-                TEXT("A rest placement blocked by a body commits no life, does not fault and moves its spot off the body")))
-            {return false;}
-            // The body never leaves (a camp member kept as a training dummy for the whole rest): the retry stands beside it.
+            // Soft body collision (PO 2026-12-11): another body on the planned spot does not occupy it; the life commits there.
             if(!Check(Mode.PlaceRestLife(RetryOwner,Permit,bRetryBlocked,Error)&&!bRetryBlocked
                 &&Mode.Lives.FindChecked(RetryOwner).Life==RetryLife+1
                 &&Mode.Lives.FindChecked(RetryOwner).Phase==ELDLifePhase::Alive
                 &&!Mode.PendingPhasePlacement.Contains(RetryOwner)
-                &&FVector::DistSquared2D(Mode.Lives.FindChecked(RetryOwner).MotionLastFoot,RetryFoot)<FMath::Square(Capsule.GetCapsuleRadius()*4.)
-                &&FVector::DistSquared2D(Mode.Lives.FindChecked(RetryOwner).MotionLastFoot,HeldFoot)>=FMath::Square(Clear),
-                TEXT("The rest retry commits one next life beside the body that holds the contender's spot")))
+                &&FVector::DistSquared2D(Mode.Lives.FindChecked(RetryOwner).MotionLastFoot,HeldFoot)<FMath::Square(Clear),
+                TEXT("A body standing on the rest spot does not block the placement: the next life commits on the spot")))
             {return false;}
             for(const auto& Weak:Occupants){if(auto* Pawn=Weak.Get()){Pawn->SetActorEnableCollision(false);Pawn->Destroy();}}
             Occupants.Reset();

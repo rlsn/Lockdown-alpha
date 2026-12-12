@@ -37,6 +37,8 @@ FLDElementTerms FLDElementTerms::From(const FLDDemoContentParameters& Parameters
     Terms.RotPerSecP2=E.RotPerSecP2;
     Terms.RotAPRatioPerSecBp=E.RotAPRatioPerSecBp;
     Terms.RotTickMs=E.RotTickMs;
+    Terms.ElementSkillRatioBp=E.ElementSkillRatioBp;
+    Terms.RotSkillRatioPerSecBp=E.RotSkillRatioPerSecBp;
     Terms.PushMs=E.PushMs;
     Terms.ReactionBaseP2=Parameters.ReactionBaseP2;
     Terms.ReactionPerLevelP2=Parameters.ReactionPerLevelP2;
@@ -189,6 +191,13 @@ namespace LDCombatElements
         return Base+Growth+FromAP;
     }
 
+    int64 ReactionDamageP2(const FLDElementApplier& Applier, const FLDElementTerms& Terms)
+    {
+        const int64 Formula=ReactionDamageP2(Applier.Level,Applier.SourceAPP2,Terms);
+        return FMath::Max(Formula,LDCombatElementsDetail::Share(FMath::Max<int64>(Applier.SkillRowP2,0),
+            FMath::Max<int64>(Terms.ElementSkillRatioBp,0)));
+    }
+
     int64 ScaledP2(int64 ValueP2, int64 RatioBp) { return LDCombatElementsDetail::Share(ValueP2,RatioBp); }
 
     bool MarkActive(const FLDCombatElementMark& Mark, int64 AtMs)
@@ -226,6 +235,20 @@ namespace LDCombatElements
     {
         if (Terms.RotTickMs<=0) { return 0; }
         const int64 Sum=RotPerSecondP2(Level,SourceAPP2,Terms);
+        if (Sum>MAX_int64/Terms.RotTickMs) { return MAX_int64/1000; }
+        return Sum*Terms.RotTickMs/1000;
+    }
+
+    int64 RotPerSecondP2(const FLDElementApplier& Applier, const FLDElementTerms& Terms)
+    {
+        return FMath::Max(RotPerSecondP2(Applier.Level,Applier.SourceAPP2,Terms),LDCombatElementsDetail::Share(
+            FMath::Max<int64>(Applier.SkillRowP2,0),FMath::Max<int64>(Terms.RotSkillRatioPerSecBp,0)));
+    }
+
+    int64 RotTickP2(const FLDElementApplier& Applier, const FLDElementTerms& Terms)
+    {
+        if (Terms.RotTickMs<=0) { return 0; }
+        const int64 Sum=RotPerSecondP2(Applier,Terms);
         if (Sum>MAX_int64/Terms.RotTickMs) { return MAX_int64/1000; }
         return Sum*Terms.RotTickMs/1000;
     }

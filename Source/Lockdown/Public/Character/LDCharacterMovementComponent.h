@@ -12,6 +12,10 @@ namespace LDDashCurve
 {
     // Deterministic EaseOutCubic progress 1 - (1 - t)^3 on [0, 1] for voluntary dashes (#335 §3.1).
     LOCKDOWN_API double EaseOutCubic(double NormalizedTime);
+    // The cubic (Hermite) progress on [0, 1] from 0 to 1 that ends at rest and starts at StartRatio times EaseOutCubic's start
+    // speed (3 x the mean): StartRatio 1 is EaseOutCubic, 0 a smooth start from rest. StartRatio is clamped to [0, 1], where the
+    // progress never runs backwards.
+    LOCKDOWN_API double BlendedProgress(double NormalizedTime, double StartRatio);
 }
 
 USTRUCT()
@@ -22,6 +26,11 @@ struct LOCKDOWN_API FLDRootMotionSource_EaseOutDash : public FRootMotionSource_C
     FLDRootMotionSource_EaseOutDash() = default;
     virtual ~FLDRootMotionSource_EaseOutDash() = default;
 
+    // The start speed as a share of the fresh ease-out start (LDDashCurve::BlendedProgress): 1 for a dash or a push from rest,
+    // less for a push that lands on a body already moving slower along it.
+    UPROPERTY() float StartSpeedRatio = 1.f;
+    double Progress(double NormalizedTime) const { return LDDashCurve::BlendedProgress(NormalizedTime, StartSpeedRatio); }
+
     virtual FRootMotionSource* Clone() const override;
     virtual void PrepareRootMotion(
         float SimulationTime,
@@ -30,6 +39,7 @@ struct LOCKDOWN_API FLDRootMotionSource_EaseOutDash : public FRootMotionSource_C
         const UCharacterMovementComponent& MoveComponent) override;
     virtual UScriptStruct* GetScriptStruct() const override;
     virtual FString ToSimpleString() const override;
+    virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
 };
 
 template<>
@@ -87,6 +97,8 @@ public:
     virtual float GetMaxAcceleration() const override;
     virtual float GetMaxBrakingDeceleration() const override;
     float AccelScale() const;
+    // The braking deceleration and ground friction scales from the same source (路面结冰 slides and drifts).
+    void InertiaScales(float& OutBrake, float& OutFriction) const;
     virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
     virtual void MoveAutonomous(float TimeStamp,float Delta,uint8 Flags,const FVector& Accel) override;
     virtual bool ForcePositionUpdate(float DeltaTime) override;
@@ -165,6 +177,10 @@ public:
     void SetBodyPassThroughSeconds(double Seconds);
     virtual void StartFalling(int32 Iterations, float RemainingTime, float TimeTick, const FVector& Delta, const FVector& SubLocation) override;
     virtual void PhysWalking(float DeltaSeconds, int32 Iterations) override;
+    // Soft body collision: the authority adds the separation from overlapping bodies (LDPathSteering::SeparationVelocity) to
+    // this step's walking velocity once, and a body only being separated never walks off a ledge.
+    virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
+    virtual bool CanWalkOffLedges() const override;
     virtual void PhysFalling(float DeltaSeconds, int32 Iterations) override;
     // MOVE_Flying is only the combat leap (ALDCombatDirector::StartLeap), whose arc the director places every tick; under
     // native capture the flying physics never integrates input or velocity, so a steering body cannot sweep unwitnessed.
@@ -189,6 +205,9 @@ public:
     virtual bool ClientUpdatePositionAfterServerUpdate() override;
     void AdvanceOwnerPresentation(float DeltaSeconds);
     FVector OwnerPresentationOffset() const { return OwnerSmoothing.Offset; }
+    // Authority body: how far the world clock is past the last integrated step (the driver issues whole milliseconds, so up
+    // to one), at most 2 ms. The shown body leads by Velocity times it, so its per-frame travel follows rendered time.
+    double PresentationLeadSeconds() const;
     uint32 CorrectionCount=0;
     double MaxCorrectionCm=0;
     double LastCorrectionCm=0;
@@ -196,9 +215,11 @@ public:
     uint64 AuthorityStationarySteps=0;
     double AuthorityIntegratedSeconds=0;
 protected:
-    bool TryAdvanceStationaryMovement(float DeltaSeconds);
+    // bIgnoreBodies: the own movement step's soft body collision (PerformMovement) applied to the overlap test without
+    // switching the capsule's pawn response.
+    bool TryAdvanceStationaryMovement(float DeltaSeconds, bool bIgnoreBodies = false);
     // The dash root motion itself (no authority or Demo-world gate): a planar override force covering DistanceCm in
-    // DurationSeconds that stops against blocking geometry and ends with zero velocity. Only StartDemoDash and the
+    // DurationSeconds along EaseOutCubic that stops against blocking geometry and ends with zero velocity. Only StartDemoDash and the
     // isolated native probes call it.
     bool ApplyDashRootMotion(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error);
     virtual void HandleImpact(const FHitResult& Hit, float TimeSlice, const FVector& MoveDelta) override;
@@ -207,6 +228,7 @@ protected:
 #if WITH_DEV_AUTOMATION_TESTS
     bool BeginIsolatedNativeMotionProbe(float DeltaSeconds, FString& Error);
     bool EndIsolatedNativeMotionProbe(TSharedPtr<const FLDNativeMotionBatch>& Out, FString& Error);
+    void SetKnockbackMotionForProbe(bool bKnockback) { bKnockbackMotion=bKnockback; }
 #endif
 private:
     friend class FLDPlayerWallContactProbe;
@@ -218,7 +240,14 @@ private:
     FVector PlannedWallFoot = FVector::ZeroVector;
     bool bKnockbackMotion=false;
     bool bWatchKnockbackBlock=false;
+    // The world-minus-authority clock offset (its least seen value: the authority origin) and the last integrated step's end.
+    double LeadOriginSeconds=0;
+    double LastStepEndSeconds=-1;
     double BodyPassThroughUntilSeconds=0;
+    // This authority step's separation still to add, and what was added (taken off the velocity after the step).
+    FVector PendingSeparation=FVector::ZeroVector;
+    FVector AppliedSeparation=FVector::ZeroVector;
+    FVector BodySeparation(const class ALDGameMode& Mode) const;
     TOptional<FKnockbackBlock> KnockbackBlock;
     TOptional<FKnockbackBlock> ClampedBlock;
     TWeakObjectPtr<UPrimitiveComponent> StationaryFloor;

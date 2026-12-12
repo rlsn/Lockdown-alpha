@@ -270,7 +270,18 @@ ELDCommitReject ALDGameMode::PublishCaptureEligibility(const FLDGameplayWritePer
     {
         CountedDeaths.Add(DeathKey);
         ++FindContender(Id)->Deaths;
-        if (Killer) { ++Killer->Kills; }
+        // 悬赏: the bounty target's kill scores DAILY.BountyKillScoreScale kills.
+        if (Killer)
+        {
+            const uint64 Score = KillScoreOf(Id);
+            Killer->Kills += Score;
+            if (Score > 1)
+            {
+                UE_LOG(LogLDMatch, Display, TEXT("LD_DAILY_BOUNTY_KILL victim=%s killer=%s score=%llu"), *LDLog::Id(Id),
+                    *LDLog::Id(Event.CreditContender), Score);
+            }
+        }
+        NoteDailyDeath(Id, Killer ? Event.CreditContender : FGuid());
         for (FLDContenderRecord* Assister : Assisters) { ++Assister->Assists; }
         // D27: the shown leader's death spends the notice and ends its survival run.
         TrendingRuns.Remove(Id);
@@ -746,6 +757,12 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
     View.OpenAtMs = CaptureReducer.GetOpenAtMs();
     View.CircleState = CaptureReducer.GetState();
     View.CaptureEpoch = CaptureReducer.GetEpoch();
+    // Public by the PO's decision (combat HUD review 2026-12-12): each downed contender's respawn instant for the seat plates.
+    for (const FGuid& Id : RosterOrder)
+    {
+        const FLDLifeRecord* Life = Lives.Find(Id);
+        if (Life && Life->Phase == ELDLifePhase::Dead && Life->RespawnAtMs > 0) { View.Respawns.Add({Id, Life->RespawnAtMs}); }
+    }
     View.Showdown = Showdown;
     if (Showdown.bStarted && TurfRush.IsActive())
     {

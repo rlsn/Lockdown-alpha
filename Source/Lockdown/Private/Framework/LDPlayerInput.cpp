@@ -148,6 +148,8 @@ void ALDPlayerController::RebuildV05Mappings()
         if (Binding.Contextual) { continue; }
         auto* Action=NewObject<UInputAction>(NavigationInputContext);
         Action->ValueType=Binding.Axis?EInputActionValueType::Axis1D:EInputActionValueType::Boolean;
+        // Back still works while a solo match is paused under the menu, so Esc closes the menu it opened.
+        Action->bTriggerWhenPaused=Binding.Action==TEXT("Back");
         NavigationInputContext->MapKey(Action,Controls->Key(Binding.Action));
         if (Binding.Axis)
         { V05BindingHandles.Add(Input->BindAction(Action,ETriggerEvent::Triggered,this,&ALDPlayerController::V05Zoom).GetHandle()); }

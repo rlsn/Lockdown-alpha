@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "AI/LDCampThreat.h"
 #include "LDWorldLabels.generated.h"
 struct FLDObservedUnitView;
 struct FLDOwnerState;
@@ -10,8 +11,8 @@ class FLDDemoContentSnapshot;
 
 // Overhead labels of currently visible units (APP_SPEC 7). A contender always shows its public roster name in its seat
 // ink, and a camp member its approved display name (only while targeted or under the pointer; the Boss and the dealer
-// always), tinted by its tier (white, blue, violet, gold; the Boss red) with a bar frame of the same colour. Under the
-// name sits a compact health bar (a contender's level badge, a hexagon rimmed in its seat ink, left of it) and above the
+// always) in white (the Boss red). Under the name sits a compact health bar with a hexagon badge left of it: a contender's
+// level rimmed in its seat ink, a camp member's recommended level rimmed and figured in the own verdict (LDCampThreat); above the
 // name the unit's public statuses in one row of marks.
 //
 // One visual language for every world label (S4):
@@ -19,7 +20,10 @@ class FLDDemoContentSnapshot;
 // - A status is a dark square tile (its picture, else its name's first character); its edge says what it does to its
 //   bearer: green helps, red hurts, white controls (colour blind: blue, orange, white). A held element is the same mark
 //   as a disc in the element's ink. A held milestone top tier is a tile with a gold edge.
+// - A timed status shows its time left as a ring over its tile and its stacks as a corner figure.
 // - A hard control also gets the white chip (its name) and the white bar of its time over the health bar.
+// - A unit's cast in its windup reads as a bar under its bars with the cast's name (never a floating name); 免疫 / 抵抗
+//   is a pale tag right of the bar while recent (never a repeated float).
 // - Order in the row: control, hurts, helps, milestones. Outside the current target and the unit under the pointer a
 //   row shows at most UnfocusedStatusMax marks, the last one a grey "+N" for the rest; the own body and the focused unit
 //   show every mark.
@@ -35,6 +39,18 @@ namespace LDWorldLabels
     // An element status drawn as a disc: its glyph and ink; false for any other status.
     LOCKDOWN_API bool ElementDisc(uint8 StatusId,FString& OutGlyph,FLinearColor& OutInk);
     constexpr int32 UnfocusedStatusMax=4;
+    // The visible runs of a ground ring cut under bodies, kept between frames: reused while the camera, the ring and every
+    // occluder's bounds stay in the same 2 cm cells (the cut only depends on the rays from the camera to the ring).
+    struct FRingOcclusionCache
+    {
+        struct FEntry
+        {
+            TArray<int64> Key;
+            TArray<TArray<FVector>> Runs;
+            uint64 Frame=0;
+        };
+        TArray<FEntry> Entries;
+    };
     struct FLabel
     {
         // One public status as shown: its text and its definition, so it can be drawn in that status's marker colour.
@@ -100,8 +116,8 @@ namespace LDWorldLabels
     // centred on CentreX; the first row's bottom edge rests on Bottom and further rows stack upward. In status order.
     LOCKDOWN_API TArray<FSlateRect> OwnStatusIconRects(int32 Count,float CentreX,float Bottom,float Side,float Gap,int32 PerRow);
 
-    // #328 §1.2: LoL-style segmented health tick marks (100 HP minor half-height switching to 250 HP at >= 3500 HP span,
-    // 1000 HP full-height 2px major dividers).
+    // #328 §1.2: LoL-style health tick marks: half-height minor ticks and full-height 2px major dividers at the step and
+    // heavy interval of LDHUDStyle::HealthTicks for the bar's span and width.
     struct FBarTick
     {
         float X=0.f;
@@ -129,6 +145,18 @@ namespace LDWorldLabels
     LOCKDOWN_API void AdvanceBarTrail(FBarTrailState& State,int64 CurrentHPP2,int64 MaxHPP2,int64 CurrentShieldP2,
         uint8 HitFlags,const FGuid& HitId,double NowSec);
 
+    // A status ring's span: the view carries only a status's end instant, so the time left when an end is first seen is
+    // the full ring and a later end (a refresh) restarts it; an earlier end keeps the span. Returns the remaining share
+    // in [0,1]. Presentation only: a status first seen part-way starts full.
+    struct FRingSpan
+    {
+        int64 ExpiresAtMs=0;
+        int64 SpanMs=0;
+    };
+    LOCKDOWN_API float RingFraction(FRingSpan& Span,int64 ExpiresAtMs,int64 NowMs);
+    // How long a 免疫 / 抵抗 tag stays beside a bar after the newest such event (local presentation, seconds).
+    constexpr double BodyTagSeconds=1.5;
+
     struct FOcclusionSample
     {
         double LastCheckedSec=-10.;
@@ -154,19 +182,40 @@ public:
     // The field site plates and edge marks the last paint drew, in this full-viewport layer's local units. The floating
     // feedback layer above (same canvas, painted after this one) steps its lines off them like off the HUD chrome.
     const TArray<FBox2D>& DrawnSitePlates() const { return SitePlates; }
+    // Where the last paint ended each drawn health bar row on the right (after its tags), at the bar's vertical middle, in
+    // the same local units: a visible unit's by its handle, the own body's apart. The feedback layer pins a unit's merged
+    // reaction name there.
+    bool DrawnBarEnd(const FGuid& Handle,FVector2f& OutAt) const;
+    bool DrawnOwnBarEnd(FVector2f& OutAt) const { OutAt=OwnBarEnd; return bOwnBarEnd; }
 protected:
     virtual void NativeTick(const FGeometry& Geometry,float Delta) override;
     virtual int32 NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Culling,FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool Enabled) const override;
 private:
     mutable TArray<FBox2D> SitePlates;
+    mutable TMap<FGuid,FVector2f> BarEnds;
+    mutable FVector2f OwnBarEnd=FVector2f::ZeroVector;
+    mutable bool bOwnBarEnd=false;
+    // The last 免疫 / 抵抗 body event of each unit in sight (LDObservation::EBodyEvent) and its authority instant (s): its
+    // tag stays beside the bar for LDWorldLabels::BodyTagSeconds after the newest one.
+    struct FBodyTag
+    {
+        uint8 Event=0;
+        double AtSec=0.;
+    };
+    mutable TMap<FGuid,FBodyTag> BodyTags;
+    // The remaining-time rings of the statuses on the units in sight, by handle and status (LDWorldLabels::RingFraction).
+    mutable TMap<FGuid,TMap<uint8,LDWorldLabels::FRingSpan>> UnitStatusRings;
     // Approved public definitions used only for display names; loaded once per widget like the HUD's.
     TSharedPtr<const FLDDemoContentSnapshot> DisplayContent;
     bool bDisplayContentTried=false;
+    // The own verdict of each camp species and stage (a camp member's level badge colour).
+    mutable FLDCampThreatCache CampThreat;
     mutable LDWorldLabels::FBarTrailState OwnTrail;
     mutable uint32 OwnTrailMatch=0,OwnTrailLife=0;
     mutable TMap<FGuid,LDWorldLabels::FBarTrailState> UnitTrails;
     mutable LDWorldLabels::FOcclusionSample OwnOcclusion;
     mutable TMap<FGuid,LDWorldLabels::FOcclusionSample> UnitOcclusions;
+    mutable LDWorldLabels::FRingOcclusionCache RingOcclusion;
     // The pictures of the status icons in sight, kept alive while painted.
     UPROPERTY(Transient) mutable TMap<FString,TObjectPtr<UTexture2D>> StatusTextures;
     mutable TMap<FString,FSlateBrush> StatusBrushes;

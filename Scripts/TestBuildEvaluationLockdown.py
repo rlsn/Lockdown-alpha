@@ -1000,6 +1000,12 @@ class EvidenceTest(AdapterCase):
         self.assertTrue(any("hp_lost 40.0" in item for item in out["violations"]), out["violations"])
         self.assertEqual(lockdown.hit_violations(lockdown.parse_line(hit(1, S, O, "1.00", "0.00", "2.00", "5.00", "3.00"))[1]),
                          ["LD_HIT t=1 hp_lost + absorbed exceeds dmg"])
+        # A shield drains the unmitigated hit: 100 raw on 100 resistance and a 100 shield logs dmg 50, the shield's share 50
+        # and a drain of 100, and no HP lost; that is a legal line.
+        shielded = hit(2, S, O, "50.00", "50.00", "0.00", "620.00", "620.00").replace("absorbed=50.00", "absorbed=50.00 drained=100.00")
+        self.assertEqual(lockdown.hit_violations(lockdown.parse_line(shielded)[1]), [])
+        thin = shielded.replace("drained=100.00", "drained=40.00")
+        self.assertEqual(lockdown.hit_violations(lockdown.parse_line(thin)[1]), ["LD_HIT t=2 drained is less than absorbed"])
 
     def test_branch_label_and_prefix(self):
         reference = manifest()["design"]["arms"][0]["plan"]["subject"]

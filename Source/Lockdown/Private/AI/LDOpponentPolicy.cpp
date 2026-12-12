@@ -6,6 +6,7 @@
 #include "Combat/LDTacticalRules.h"
 #include "Combat/LDMomentum.h"
 #include "Combat/LDCombatElements.h"
+#include "Containers/StaticArray.h"
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
@@ -293,6 +294,7 @@ struct FContext
 
     bool Initialize()
     {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_Initialize);
         const auto& Content = Catalog.Get();
         for (const auto& POI : Frame.POIs)
         {
@@ -348,7 +350,17 @@ struct FContext
     }
 
     // Members are associated with the nearest public camp of their own creature; no hidden camp table.
+    // A unit's camp within one decision: the frame's places and units are fixed for the context's life, and SelectCamp
+    // asks for every camp member once per candidate camp.
+    mutable TMap<const FLDOpponentUnit*, const FLDOpponentPOI*> CampOfMemo;
     const FLDOpponentPOI* CampOf(const FLDOpponentUnit& Unit) const
+    {
+        if (const FLDOpponentPOI* const* Known = CampOfMemo.Find(&Unit)) { return *Known; }
+        const FLDOpponentPOI* Found = FindCampOf(Unit);
+        CampOfMemo.Add(&Unit, Found);
+        return Found;
+    }
+    const FLDOpponentPOI* FindCampOf(const FLDOpponentUnit& Unit) const
     {
         const FLDOpponentPOI* Best = nullptr;
         double BestDistance = 0;
@@ -385,6 +397,7 @@ struct FContext
     // its resting momentum by AI.OrbDetourMissingRatio, when its walk is not suppressed; nullptr otherwise.
     const FLDOpponentPOI* RecoveryOrbTarget(bool bLimitToObjectiveReach = true) const
     {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_RecoveryOrbTarget);
         if (Self.HpP2 >= Self.MaxHpP2 && Self.MomentumP2 >= Self.MaxMomentumP2) { return nullptr; }
         // A healthy body leaves its errand only for an orb worth the walk (AI.OrbDetourMissingRatio); a retreat takes any.
         // Idle momentum drifts back to MOMENTUM.Start, so only the shortfall below that resting bar is worth a walk.
@@ -572,6 +585,7 @@ void Engage(const FContext& C, const FLDOpponentUnit& Unit)
 
 FLDOpponentBodyIntent MoveTo(const FContext& C, const FLDOpponentPOI& POI)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_MoveTo);
     FLDOpponentBodyIntent Body;
     Body.POI = POI.Id;
     Body.Key = FContext::PathKey(POI.Id);
@@ -600,6 +614,7 @@ FLDOpponentBodyIntent Halt(const FContext& C)
 // every walk where the body already stands, and re-ordering it there loops a request at every decision.
 FLDOpponentBodyIntent ApproachPickup(const FContext& C, const FLDOpponentPOI& Drop, double RadiusCm)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_ApproachPickup);
     const double Distance = C.Distance(Drop.FootCm);
     if (Distance * 2. <= RadiusCm) { return Halt(C); }
     const auto& Order = C.Frame.Order;
@@ -740,6 +755,7 @@ bool InGround(const FContext& C, const FVector& Foot, bool bEnemy)
 
 TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActivationNeed& Need, double* OutCloseInCm = nullptr)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_PickActivation);
     if (C.Self.bChanneling) { return {}; }
     ELDOpponentSourceSlot Fixed[] = {
         ELDOpponentSourceSlot::Q, ELDOpponentSourceSlot::W, ELDOpponentSourceSlot::E, ELDOpponentSourceSlot::Dash};
@@ -847,6 +863,9 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             // A release the bar cannot pay now is never asked for (a crafted skill's build cards raise its cost).
             if (Source->MomentumCostP2 > C.Self.MomentumP2) { continue; }
             if (Tier != 0 && bHostKept && Slot == Host.GetValue()) { continue; }
+            // 技能不要钱: a low body stops paying health for Q/W/E.
+            if (C.Frame.Public.Daily == ELDDailyModifier::FreeSkills && Slot != ELDOpponentSourceSlot::Dash
+                && !RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, LDOpponentPolicy::FreeSkillStopHPBp)) { continue; }
             if ((Tier == 2 || Tier == 3) && AreaWaits.Contains(Slot)) { continue; }
             FLDOpponentRetryKey Key;
             Key.Category = ELDOpponentFailure::Activation;
@@ -1069,6 +1088,7 @@ TOptional<FVector> DodgeWay(const FContext& C, const FLDOpponentWarning& Warning
 // AI.DodgeChance (one stable roll per warning); without bRoll (DEV evaluation's WarningReactMs) every such warning is.
 TOptional<FLDOpponentBodyIntent> DodgeIntent(const FContext& C, bool bRoll = true)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_DodgeIntent);
     const FLDOpponentSource* Dash = C.Self.Sources.FindByPredicate([](const FLDOpponentSource& S) { return S.Slot == ELDOpponentSourceSlot::Dash; });
     if (!Dash || !Dash->bReady) { return {}; }
     for (const FLDOpponentWarning& Warning : C.Frame.Warnings)
@@ -1107,6 +1127,7 @@ FLDGroundState GroundShape(const FLDObservedGroundState& View)
 // dodge comes first).
 TOptional<FLDOpponentBodyIntent> LeaveGroundIntent(const FContext& C)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_LeaveGroundIntent);
     const FLDOpponentSource* Dash = C.Self.Sources.FindByPredicate([](const FLDOpponentSource& S) { return S.Slot == ELDOpponentSourceSlot::Dash; });
     if (!Dash || !Dash->bReady) { return {}; }
     for (const FLDOpponentGround& Ground : C.Frame.Grounds)
@@ -1150,6 +1171,7 @@ bool IsSprayer(const FContext& C, const FLDOpponentUnit& Unit)
 
 FLDOpponentBodyIntent EngageBody(const FContext& C, const FLDOpponentUnit& Target, bool bAllowDamage = true)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_EngageBody);
     Engage(C, Target);
     FActivationNeed Need;
     Need.bProtect = C.NeedProtection();
@@ -1297,6 +1319,7 @@ bool SprayUrgent(const FContext& C)
 // while it is closed or not open yet. False without a published turf and gate.
 bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out, EReason& OutReason)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_TurfBody);
     const FLDOpponentPublicMatch& Public = C.Frame.Public;
     if (!(Public.TurfRadiusCm > 0) || Public.Gates.IsEmpty() || !C.Capture) { return false; }
     const FVector& Foot = C.Self.FootCm;
@@ -1368,6 +1391,7 @@ bool ReachedPOI(const FContext& C, FName POI)
 
 const FLDOpponentPOI* PickRetreat(const FContext& C)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_PickRetreat);
     FVector Centroid = FVector::ZeroVector;
     for (const auto* Threat : C.Threats) { Centroid += Threat->FootCm; }
     Centroid /= double(C.Threats.Num());
@@ -1444,6 +1468,7 @@ const FLDOpponentPOI* PickRetreat(const FContext& C)
 
 FLDOpponentBodyIntent DisengageBody(const FContext& C)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_DisengageBody);
     ForgetTarget(C.State);
     const FLDOpponentPOI* Retreat = PickRetreat(C);
     const FLDOpponentUnit* Nearest = nullptr;
@@ -1479,6 +1504,7 @@ bool WorthOpening(const FContext& C, const FLDOpponentUnit& Unit)
 // pool, which grows with level); nullptr otherwise.
 const FLDOpponentUnit* StrongerRival(const FContext& C)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_StrongerRival);
     const FLDOpponentUnit* Best = nullptr;
     for (const auto* Unit : C.Enemies)
     {
@@ -1492,6 +1518,7 @@ const FLDOpponentUnit* StrongerRival(const FContext& C)
 // The current engage target while its engagement budget lasts; a spent budget suppresses it for this visibility interval.
 const FLDOpponentUnit* ContinuedTarget(const FContext& C)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_ContinuedTarget);
     for (const auto* Unit : C.Enemies)
     {
         if (!IsCurrentTarget(C, *Unit) || Unit->bProtected || HandleSuppressed(C, *Unit)) { continue; }
@@ -1519,6 +1546,7 @@ double PointXP(const FContext& C);
 
 const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_SelectCamp);
     if (OutRate) { *OutRate = 0; }
     const auto& Self = C.Self;
     // The opening pick is part of the starting build; growth means a level gained.
@@ -1540,6 +1568,14 @@ const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
         int64 RewardXP = 0;
     };
     TMap<FString, FCampValue> Feasible;
+    // The species estimates of one tier: every species of that tier, from the same input, stage, correction and reserve,
+    // so each camp of the tier reads the same pass (feasible under the reserve, the slowest clear) instead of repeating it.
+    struct FTierCost
+    {
+        bool bOk = true;
+        int64 ClearMs = 0;
+    };
+    TMap<ELDDemoCampTier, FTierCost> TierCosts;
     const double MoveSpeed = ToDouble(Self.Attributes.MoveSpeedCmPerSec);
     // #198 outer §5: the first clear of a publicly marked camp also pays its tier's attribute points, valued like any point.
     const auto& Params = C.Catalog.Get().Parameters;
@@ -1595,41 +1631,25 @@ const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
                 && LDCampGrowth::ScaleBody(C.Catalog.Get().Parameters, *Monster,
                     LDCampGrowth::Stage(C.Catalog.Get().Parameters, C.Frame.Public.FieldNowMs), Grown, Error))
             {
-                bOk=true;
                 const uint8 Stage=LDCampGrowth::Stage(C.Catalog.Get().Parameters,C.Frame.Public.FieldNowMs);
-                for(const auto& Possible:C.Catalog.Get().Monsters)
+                const FTierCost* Tier=TierCosts.Find(Monster->Tier);
+                if(!Tier)
                 {
-                    if(Possible.Tier!=Monster->Tier){continue;}
-                    if(!LDCampGrowth::ScaleBody(C.Catalog.Get().Parameters,Possible,Stage,Grown,Error)){bOk=false;break;}
-                    const auto& Skill=Possible.Skill;
-                    const int64 DamageBp=Skill.Pattern==ELDMonsterPattern::Enrage
-                        ?10000+(Stage>=Skill.EvolveStage?Skill.EvolvedPassiveBp:Skill.PassiveBp)
-                        :((Skill.Every-1)*10000+Skill.RatioBp*Skill.Pulses+(Stage>=Skill.EchoStage?Skill.EchoRatioBp:0))/Skill.Every;
-                    Grown.AttackP2=Grown.AttackP2/10000*DamageBp+Grown.AttackP2%10000*DamageBp/10000;
-                    if(Skill.LowHPHasteBp>0)
-                    {Grown.AttackP2=Grown.AttackP2/10000*(10000+Skill.LowHPHasteBp)+Grown.AttackP2%10000*(10000+Skill.LowHPHasteBp)/10000;}
-                    if(Skill.Pattern==ELDMonsterPattern::Guard){Grown.HPP2+=Grown.HPP2/4;}
-                    // The own skills and build scale the basic-only clear, corrected by what the fights so far showed; the
-                    // tier's expected camp cards make the members tougher.
-                    FLDCampCostInput Scaled = Input;
-                    FLDOwnOutput Own;
-                    FString OwnError;
-                    Scaled.OutputScaleBp = LDOpponentPolicy::OwnOutput(Self, C.Catalog, Grown.ResistP2, Own, OwnError)
-                        ? Own.ScaleBp() * LDOpponentPolicy::OutputCorrectionBp(C.State) / 10000 : 10000;
-                    const FLDCampCardExpectation Cards =
-                        LDOpponentPolicy::CampCardExpectation(C.Catalog.Get(), Possible.Tier, Grown.ResistP2);
-                    Scaled.ReflectBp = Cards.ReflectBp;
-                    Scaled.LeechBp = Cards.LeechBp;
-                    Scaled.ExtraMsPerMember = Cards.ExtraMsPerMember;
-                    Scaled.AttackSpeedBp = Cards.AttackSpeedBp;
-                    Scaled.ChaseResistPerStackP2 = Cards.ChaseResistPerStackP2;
-                    Scaled.ChaseMaxStacks = Cards.ChaseMaxStacks;
-                    const auto Estimate=LDOpponentPolicy::EstimateCampCost(Scaled,Grown,C.Catalog);
-                    const int64 Reserve=Monster->Tier==ELDDemoCampTier::Low?C.AI.LowCampReserveHPBp
-                        :Monster->Tier==ELDDemoCampTier::Mid?(C.AI.LowCampReserveHPBp+C.AI.HighCampReserveHPBp)/2:C.AI.HighCampReserveHPBp;
-                    bOk &= Estimate.Status==ELDCampCostStatus::Ok && RatioAtLeast(Estimate.RemainingHpP2,Self.MaxHpP2,Reserve);
-                    Value.ClearMs=FMath::Max(Value.ClearMs,Estimate.ClearMs);
+                    FTierCost Cost;
+                    for(const auto& Possible:C.Catalog.Get().Monsters)
+                    {
+                        if(Possible.Tier!=Monster->Tier){continue;}
+                        const auto Estimate=LDOpponentPolicy::EstimateSpeciesCost(Input,Self,Possible,Stage,
+                            LDOpponentPolicy::OutputCorrectionBp(C.State),C.Catalog);
+                        const int64 Reserve=Monster->Tier==ELDDemoCampTier::Low?C.AI.LowCampReserveHPBp
+                            :Monster->Tier==ELDDemoCampTier::Mid?(C.AI.LowCampReserveHPBp+C.AI.HighCampReserveHPBp)/2:C.AI.HighCampReserveHPBp;
+                        Cost.bOk &= Estimate.Status==ELDCampCostStatus::Ok && RatioAtLeast(Estimate.RemainingHpP2,Self.MaxHpP2,Reserve);
+                        Cost.ClearMs=FMath::Max(Cost.ClearMs,Estimate.ClearMs);
+                    }
+                    Tier=&TierCosts.Add(Monster->Tier,Cost);
                 }
+                bOk=Tier->bOk;
+                Value.ClearMs=Tier->ClearMs;
                 int64 PerMember=0;
                 bOk &= LDCampGrowth::RewardXP(C.Catalog.Get().Parameters,*Monster,Stage,PerMember);
                 Value.RewardXP=PerMember*Monster->CountPerCamp;
@@ -1689,6 +1709,7 @@ const FLDOpponentUnit* PickCampTarget(const FContext& C, const TArray<const FLDO
 
 bool FarmBody(const FContext& C, FLDOpponentBodyIntent& Out)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_FarmBody);
     auto& State = C.State;
     const FLDOpponentPOI* Camp = State.VisitPOI.IsNone() ? nullptr : C.FindPOI(State.VisitPOI);
     if (Camp && State.VisitEngagedAtMs != 0 && C.Now - State.VisitEngagedAtMs > C.AI.EngagementBudgetMs)
@@ -1823,6 +1844,7 @@ TOptional<double> FightRate(const FContext& C, double RivalHp, double RivalMax, 
 // counts most. Other attackers on the same member and its leech blur the sample; OutputCorrectionBp bounds the result.
 void WatchOutput(const FContext& C)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_WatchOutput);
     FLDOpponentPolicyState& State = C.State;
     const FLDOpponentUnit* Target = nullptr;
     for (const auto& Unit : C.Frame.Units)
@@ -1870,6 +1892,7 @@ struct FErrand
 // on XP-equivalent per ms; immediate danger, current fights and recovery retain their priority.
 FErrand ChooseErrand(const FContext& C)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_ChooseErrand);
     const auto& P = C.Catalog.Get().Parameters;
     const auto& Public = C.Frame.Public;
     double FarmRate = 0;
@@ -1989,6 +2012,7 @@ FErrand ChooseErrand(const FContext& C)
 
 bool ExploreBody(const FContext& C, FLDOpponentBodyIntent& Out)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_ExploreBody);
     auto& State = C.State;
     if (!State.ExplorePOI.IsNone())
     {
@@ -2613,7 +2637,19 @@ struct FView
     bool bInstalledOnly = false;
     const FString* Subject = nullptr;
     uint16 IgnoreSerial = 0;
+    // The own attributes an active's CARDS.SkillScale* term reads (AD, AP, max HP, resistance, attack speed); null when unused.
+    const FLDProjectedAttributes* Stats = nullptr;
 };
+
+// The attributes FView::Stats keys on, in a fixed order.
+TStaticArray<int64, 6> StatKey(const FLDProjectedAttributes* Stats)
+{
+    TStaticArray<int64, 6> Out(InPlace, 0);
+    if (!Stats) { return Out; }
+    Out[0] = Stats->ADP2; Out[1] = Stats->APP2; Out[2] = Stats->MaxHPP2; Out[3] = Stats->ResistP2;
+    Out[4] = Stats->AttackSpeed.Numerator; Out[5] = Stats->AttackSpeed.Denominator;
+    return Out;
+}
 
 struct FKey
 {
@@ -2624,6 +2660,7 @@ struct FKey
     TArray<FLDOpponentCard> Cards;
     FString Subject;
     uint16 IgnoreSerial = 0;
+    TStaticArray<int64, 6> Stats = TStaticArray<int64, 6>(InPlace, 0);
 };
 
 bool SameString(const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); }
@@ -2646,6 +2683,7 @@ uint32 Hash(const FView& View)
     uint32 Out = HashCombineFast(uint32(View.Kind), PointerHash(View.Catalog));
     Out = HashCombineFast(Out, uint32(View.Level) | (uint32(View.IgnoreSerial) << 8));
     if (View.Subject) { Out = HashCombineFast(Out, FCrc::StrCrc32(**View.Subject)); }
+    for (const int64 Value : StatKey(View.Stats)) { Out = HashCombineFast(Out, GetTypeHash(Value)); }
     for (const FLDOpponentActive& Active : View.Actives)
     {
         Out = HashCombineFast(Out, HashCombineFast(FCrc::StrCrc32(*Active.DefinitionId),
@@ -2663,7 +2701,8 @@ uint32 Hash(const FView& View)
 bool Matches(const FKey& Key, const FView& View)
 {
     if (Key.Kind != View.Kind || Key.Catalog != View.Catalog || Key.Level != View.Level || Key.IgnoreSerial != View.IgnoreSerial
-        || Key.Actives.Num() != View.Actives.Num() || !SameString(Key.Subject, View.Subject ? *View.Subject : FString()))
+        || Key.Actives.Num() != View.Actives.Num() || !SameString(Key.Subject, View.Subject ? *View.Subject : FString())
+        || Key.Stats != StatKey(View.Stats))
     { return false; }
     for (int32 Index = 0; Index < Key.Actives.Num(); ++Index)
     {
@@ -2689,6 +2728,7 @@ FKey MakeKey(const FView& View)
     for (const FLDOpponentCard& Card : View.Cards) { if (Counts(View, Card)) { Key.Cards.Add(Card); } }
     if (View.Subject) { Key.Subject = *View.Subject; }
     Key.IgnoreSerial = View.IgnoreSerial;
+    Key.Stats = StatKey(View.Stats);
     return Key;
 }
 
@@ -2789,9 +2829,48 @@ int64 RetaliationHits(int64 RetaliateFromMs, int64 DeathMs, int64 IntervalMs, in
     return (DeathMs - RetaliateFromMs - WindupMs) / IntervalMs + 1;
 }
 
+FLDCampCostEstimate EstimateSpeciesCost(const FLDCampCostInput& Base, const FLDOpponentSelf& Self,
+    const FLDDemoMonsterDefinition& Species, uint8 Stage, int64 CorrectionBp, const FLDDemoContentSnapshot& Catalog)
+{
+    FLDDemoMonsterDefinition Grown;
+    FString Error;
+    if (!LDCampGrowth::ScaleBody(Catalog.Get().Parameters, Species, Stage, Grown, Error))
+    {
+        FLDCampCostEstimate Failed;
+        Failed.Error = Error;
+        return Failed;
+    }
+    // The skill pattern's average weight on each swing; a guard's extra health.
+    const auto& Skill = Species.Skill;
+    const int64 DamageBp = Skill.Pattern == ELDMonsterPattern::Enrage
+        ? 10000 + (Stage >= Skill.EvolveStage ? Skill.EvolvedPassiveBp : Skill.PassiveBp)
+        : ((Skill.Every - 1) * 10000 + Skill.RatioBp * Skill.Pulses + (Stage >= Skill.EchoStage ? Skill.EchoRatioBp : 0)) / Skill.Every;
+    Grown.AttackP2 = Grown.AttackP2 / 10000 * DamageBp + Grown.AttackP2 % 10000 * DamageBp / 10000;
+    if (Skill.LowHPHasteBp > 0)
+    {
+        Grown.AttackP2 = Grown.AttackP2 / 10000 * (10000 + Skill.LowHPHasteBp) + Grown.AttackP2 % 10000 * (10000 + Skill.LowHPHasteBp) / 10000;
+    }
+    if (Skill.Pattern == ELDMonsterPattern::Guard) { Grown.HPP2 += Grown.HPP2 / 4; }
+    // The own skills and build scale the basic-only clear, corrected by what the fights so far showed; the tier's expected
+    // camp cards make the members tougher.
+    FLDCampCostInput Scaled = Base;
+    FLDOwnOutput Own;
+    FString OwnError;
+    Scaled.OutputScaleBp = OwnOutput(Self, Catalog, Grown.ResistP2, Own, OwnError) ? Own.ScaleBp() * CorrectionBp / 10000 : 10000;
+    const FLDCampCardExpectation Cards = CampCardExpectation(Catalog.Get(), Species.Tier, Grown.ResistP2);
+    Scaled.ReflectBp = Cards.ReflectBp;
+    Scaled.LeechBp = Cards.LeechBp;
+    Scaled.ExtraMsPerMember = Cards.ExtraMsPerMember;
+    Scaled.AttackSpeedBp = Cards.AttackSpeedBp;
+    Scaled.ChaseResistPerStackBp = Cards.ChaseResistPerStackBp;
+    Scaled.ChaseMaxStacks = Cards.ChaseMaxStacks;
+    return EstimateCampCost(Scaled, Grown, Catalog);
+}
+
 FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input, const FLDDemoMonsterDefinition& Monster,
     const FLDDemoContentSnapshot& Catalog)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_EstimateCampCost);
     FLDCampCostEstimate Out;
     const auto Unavailable = [](const FString& Message)
     {
@@ -2882,15 +2961,17 @@ FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input, const FLDDem
         const int64 PerMemberHits = Out.RetaliationHits / Monster.CountPerCamp;
         MemberHpP2 = Monster.HPP2 + PerMemberHits * (PerRetaliation.Value->DamageP2 * Input.LeechBp / 10000);
     }
-    // chase_steal: a member's hits ignore its stacks' resistance; its stacks rise by one per own hit, so a member's mean is
-    // half its hits up to the cap.
+    // chase_steal: a member's hits ignore its stacks' share of the resistance; its stacks rise by one per own hit, so a
+    // member's mean is half its hits up to the cap.
     int64 Received = PerRetaliation.Value->DamageP2;
-    if (Input.ChaseResistPerStackP2 > 0 && Input.ChaseMaxStacks > 0 && Out.RetaliationHits > 0)
+    if (Input.ChaseResistPerStackBp > 0 && Input.ChaseMaxStacks > 0 && Out.RetaliationHits > 0)
     {
         const int64 PerMemberHits = FMath::Max<int64>(1, Out.RetaliationHits / Monster.CountPerCamp);
         const int64 MeanStacks = FMath::Min<int64>(PerMemberHits, Input.ChaseMaxStacks) / 2;
+        const int64 ShareBp = FMath::Min<int64>(MeanStacks * Input.ChaseResistPerStackBp, 10000);
+        const int64 Resist = FMath::Max<int64>(Input.Attributes.ResistP2, 0);
         FLDDamageEvaluationInput Chased = Taken;
-        Chased.TargetResistanceP2 = FMath::Max<int64>(0, Input.Attributes.ResistP2 - MeanStacks * Input.ChaseResistPerStackP2);
+        Chased.TargetResistanceP2 = Resist - (Resist / 10000 * ShareBp + Resist % 10000 * ShareBp / 10000);
         const auto Cut = LDTactical::EvaluateDamage(Chased, Catalog);
         if (!Cut.IsSuccess()) { return Unavailable(Cut.Error.Message); }
         Received = Cut.Value->DamageP2;
@@ -2915,6 +2996,7 @@ FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input, const FLDDem
 bool OwnOutput(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, int64 TargetResistP2, FLDOwnOutput& Out,
     FString& Error)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_OwnOutput);
     Out = FLDOwnOutput();
     const auto& Content = Catalog.Get();
     const auto& P = Content.Parameters;
@@ -3037,13 +3119,15 @@ FLDCampCardExpectation CampCardExpectation(const FLDDemoContentDefinitions& Cont
             case ELDDemoEffectOp::LastStand: Out.ExtraMsPerMember += Expected(Effect.DurationMs); break;
             case ELDDemoEffectOp::FocusAttackSpeed: Out.AttackSpeedBp += Expected(Effect.RatioBp * Effect.Count / 2); break;
             case ELDDemoEffectOp::ChaseSteal:
-                Out.ChaseResistPerStackP2 += Expected(Effect.BaseP2);
+                Out.ChaseResistPerStackBp += Expected(Effect.ResistRatioBp);
                 Out.ChaseMaxStacks = FMath::Max(Out.ChaseMaxStacks, Effect.Count);
                 break;
             default: break;
             }
         }
     }
+    // A camp member reflects only CAMP.ThornsShare of its thorns (LDCombatCards).
+    Out.ReflectBp = Out.ReflectBp * FMath::Clamp<int64>(Content.Parameters.CampThornsShareBp, 0, 10000) / 10000;
     return Out;
 }
 
@@ -3104,7 +3188,8 @@ static bool ComputeEffectiveActive(const FLDOpponentSelf& Self, const FLDOpponen
     FLDCombatSourceRef Source;
     Source.Kind = ELDCombatSourceKind::Learned;
     Source.DefinitionId = FName(*Active.DefinitionId);
-    if (!LDCombatSourceRules::CompileCardActive(Own, Source, &Catalog, Terms, Error)) { return false; }
+    // CARDS.SkillScale* reads the own attributes, as Combat's release does (ActiveOf).
+    if (!LDCombatSourceRules::CompileCardActive(Own, Source, &Catalog, Terms, Error, &Self.Attributes)) { return false; }
     Out.Target = Terms.Target;
     Out.WindupMs = Terms.WindupMs;
     Out.Values = MoveTemp(Terms.Values);
@@ -3142,6 +3227,7 @@ bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Activ
     View.Actives = MakeArrayView(&Active, 1);
     View.Cards = Self.Cards;
     View.bInstalledOnly = true;
+    View.Stats = &Self.Attributes;
     const uint32 KeyHash = ScoreMemo::Hash(View);
     if (const ScoreMemo::FActiveResult* Hit = Memo->Actives.Find(KeyHash, View))
     {
@@ -4349,6 +4435,56 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
             Body(EngageBody(C, *Wall));
             return Finish(EMode::Engage, EReason::EngageTarget);
         }
+        // 烫手山芋: the holder punches the nearest rival in sight to pass the bomb; the others keep away from the holder.
+        if (Frame.Public.Daily == ELDDailyModifier::HotPotato && Frame.Public.PotatoHolder.IsValid())
+        {
+            const bool bHolder = Frame.Public.PotatoHolder == Self.ContenderId;
+            const FLDOpponentUnit* Nearest = nullptr;
+            for (const auto* Enemy : C.Enemies)
+            {
+                if (Enemy->bProtected) { continue; }
+                if (!bHolder && Enemy->ContenderId != Frame.Public.PotatoHolder) { continue; }
+                if (!Nearest || C.Distance(Enemy->FootCm) < C.Distance(Nearest->FootCm)) { Nearest = Enemy; }
+            }
+            if (Nearest && bHolder)
+            {
+                Body(EngageBody(C, *Nearest));
+                return Finish(EMode::Engage, EReason::EngageTarget);
+            }
+            if (Nearest && C.Distance(Nearest->FootCm) <= LDOpponentPolicy::PotatoKeepAwayCm)
+            {
+                Body(DisengageBody(C));
+                return Finish(EMode::Disengage, EReason::Recover);
+            }
+        }
+        // 连体婴: a tied body cannot walk away from its partner (every step reels it back), so it never runs from the rope:
+        // it fights the partner it is tied to, even while recovering, and only a partner it cannot see leaves it to its errand,
+        // which then drags the partner along.
+        if (Frame.Public.Daily == ELDDailyModifier::Tether)
+        {
+            FGuid Partner;
+            for (const FLDDailyTetherView& Tie : Frame.Public.Tethers)
+            {
+                if (const FGuid Other = Tie.PartnerOf(Self.ContenderId); Other.IsValid()) { Partner = Other; break; }
+            }
+            for (const auto* Enemy : C.Enemies)
+            {
+                if (!Partner.IsValid() || Enemy->ContenderId != Partner || Enemy->bProtected) { continue; }
+                Body(EngageBody(C, *Enemy));
+                return Finish(EMode::Engage, EReason::EngageTarget);
+            }
+        }
+        // 悬赏: a healthy body goes for the bounty target once it is within reach.
+        if (Frame.Public.Daily == ELDDailyModifier::Bounty && Frame.Public.Bounty.IsValid() && !State.bRecovering)
+        {
+            for (const auto* Enemy : C.Enemies)
+            {
+                if (Enemy->bProtected || HandleSuppressed(C, *Enemy) || Enemy->ContenderId != Frame.Public.Bounty
+                    || C.Distance(Enemy->FootCm) > C.AcquireRadiusCm) { continue; }
+                Body(EngageBody(C, *Enemy));
+                return Finish(EMode::Engage, EReason::EngageTarget);
+            }
+        }
     }
 
     // The turf opens only in the final (App Spec §2.2), where every decision plays for it: recovery has no place to go and a
@@ -4789,6 +4925,7 @@ void LDOpponentPolicy::BodyDetours(const FBodyDisc& Body, const FVector& Along, 
 
 const FLDOpponentUnit* LDOpponentPolicy::WallingUnit(const FLDOpponentDecisionFrame& Frame)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_WallingUnit);
     if (!Frame.WallingHandle.IsValid()) { return nullptr; }
     return Frame.Units.FindByPredicate([&Frame](const FLDOpponentUnit& Unit)
     {

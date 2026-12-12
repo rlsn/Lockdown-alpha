@@ -179,6 +179,9 @@ private:
         FBox2D Right=FBox2D(ForceInit);
         // Each skill block (by host), each batch shown (by shown place), the batches' page bar, the tab body's top.
         TArray<FBox2D> Rows;
+        // The body's breakdown is open: the Q/W/E rows show their summary alone (no card strip), so the table stays above
+        // the minimap.
+        bool bCompactSkills=false;
         TArray<FBox2D> Batches;
         FBox2D PageBar=FBox2D(ForceInit);
         float BodyTop=0.f;
@@ -220,6 +223,8 @@ private:
         // The hover card (empty while nothing is hovered).
         FBox2D Card=FBox2D(ForceInit);
         FBox2D Band=FBox2D(ForceInit);
+        // The open skill's 理论最高伤害 under its row (empty: none open).
+        FBox2D Breakdown=FBox2D(ForceInit);
         TArray<FBoxHit> Boxes;
     };
     EMode Mode=EMode::Closed;
@@ -456,17 +461,16 @@ private:
     const LDBuildRing::FCard* SelectedCard() const;
     const LDBuildRing::FOption* OptionOf(const FHit& Hit) const;
     const LDBuildRing::FBatch* BatchOf(int32 ShownIndex) const;
-    // The hover card for the focused part (empty name: none): the name and its kind, the gain and cost lines, the target and
-    // the numbers it changes there; a card's live formulas (LDHUD::CardFormula) and the line naming its copies.
+    // The hover card for the focused part (empty name: none). A card's, wherever it is hovered: its name and kind, its
+    // sentence's parts, the number block (Formula: only what the sentence does not state), the cost line, its recipes.
     struct FInfo
     {
         FString Name,Kind,Body;
         TArray<FString> Gains,Costs;
-        FString Target;
-        FString Delta,Extra;
-        // Every change the install preview computed (PV-01), and for a stat card the +1 point's before → after values; ember.
+        // A stat hover's before → after values (PV-02); ember.
         TArray<FString> Changes;
         TArray<FString> Formula;
+        // A card: the recipes it belongs to (LDWorkshop::CardRecipeLine), last.
         FString Stack;
         // Rule A: the parts of the card that do nothing on this skill (LDHUD::FCardFormula::Inert), one dim line.
         FString Inert;
@@ -515,6 +519,15 @@ private:
     // PV-04: the card stats on the permanent build (LDHUD::PermanentAttributes; the current stats where it cannot project),
     // memoized on the model; the catalog snapshot the page projects with.
     const LDHUD::FCardStats& LastingStats() const;
+    // A click on a skill row opens its damage breakdown under it (LDHUD::SkillDamageBreakdown on the permanent stats), or
+    // closes it; memoized on the model and the owner view.
+    int32 BreakdownHost=INDEX_NONE;
+    const LDHUD::FDamageBreakdown* BreakdownOf(int32 HostIndex) const;
+    mutable LDHUD::FDamageBreakdown BreakdownMemo;
+    mutable int32 BreakdownMemoHost=INDEX_NONE;
+    mutable uint32 BreakdownMemoModel=0;
+    mutable uint64 BreakdownMemoRevision=0;
+    void PaintBreakdown(LDRingPaint::FPainter& P) const;
     mutable LDHUD::FCardStats LastingMemo;
     mutable bool bLastingMemo=false;
     mutable uint32 LastingMemoModel=0;

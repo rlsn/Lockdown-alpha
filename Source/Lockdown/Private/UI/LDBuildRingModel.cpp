@@ -28,20 +28,19 @@ uint8 RingBonusAttribute(ELDDemoBonusStat Bonus)
     }
     return uint8(A::Count);
 }
-// The suggested place of a card (LDProgression::DefaultCardTarget): its tag (Q/W/E by the key the player presses, or 体) and
-// the host index; empty when no place takes it now.
-void RingTarget(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& Build,const FLDProgressionView& Progression,
-    const LDHUD::FSlotKeys& Keys,FName Definition,FString& OutTag,int32& OutHost)
+// Where a plain click installs a card (LDProgression::DefaultCardTarget): the host index; INDEX_NONE when no place takes it
+// now. Click routing only, never drawn.
+int32 RingTarget(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& Build,const FLDProgressionView& Progression,FName Definition)
 {
-    OutTag.Reset();OutHost=INDEX_NONE;
     FLDCardTarget Target;
-    if(!LDProgression::DefaultCardTarget(Content,Build,Definition,Target)){return;}
-    if(Target.Kind==ELDCardTargetKind::Body){OutTag=TEXT("体");OutHost=int32(LDHUD::EStorageColumn::Body);return;}
-    if(Target.Kind!=ELDCardTargetKind::Skill){return;}
+    if(!LDProgression::DefaultCardTarget(Content,Build,Definition,Target)){return INDEX_NONE;}
+    if(Target.Kind==ELDCardTargetKind::Body){return int32(LDHUD::EStorageColumn::Body);}
+    if(Target.Kind!=ELDCardTargetKind::Skill){return INDEX_NONE;}
     for(const FLDActiveSlotView& Active:Progression.Actives)
     {
-        if(Active.DefinitionId==Target.Active&&Active.Slot<3){OutTag=Keys.Of(Active.Slot);OutHost=int32(Active.Slot)+1;return;}
+        if(Active.DefinitionId==Target.Active&&Active.Slot<3){return int32(Active.Slot)+1;}
     }
+    return INDEX_NONE;
 }
 LDBuildRing::FCard RingCard(const FLDDemoContentDefinitions* Content,const LDHUD::FCardStats& Stats,FName Key,const TArray<FName>& Keys,int32 Copies)
 {
@@ -216,7 +215,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
     {
         FCard Card=RingCard(Content,Lasting,Stored.Card,Stored.Keys,Stored.Copies);
         Card.bFresh=Stored.bFresh;
-        RingTarget(*Content,Build,*Progression,In.Keys,Card.Definition,Card.Target,Card.TargetHost);
+        Card.TargetHost=RingTarget(*Content,Build,*Progression,Card.Definition);
         View.Hand.Add(MoveTemp(Card));
     }
     View.Hand.StableSort([](const FCard& A,const FCard& B){return A.Group<B.Group;});
@@ -263,7 +262,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             const LDHUD::FCardFaceView Face=LDHUD::CardFace(Id,Content,Lasting);
             FOption& Option=Batch.Options.AddDefaulted_GetRef();
             Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Form=Face.Form;
-            RingTarget(*Content,Build,*Progression,In.Keys,Id,Option.Target,Option.TargetHost);
+            Option.TargetHost=RingTarget(*Content,Build,*Progression,Id);
             // A full build installs nothing new: a click keeps the card in the bag (ULDChoicesPanel::PickCard), so the option
             // says so instead of naming a place.
             Option.bToBag=Option.TargetHost!=INDEX_NONE&&View.Capacity>0&&View.Installed>=View.Capacity;
@@ -275,15 +274,10 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             }
             Option.Needs=LDHUD::CardNeeds(Content,Id);
             const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,*Progression,Content,Lasting,In.Keys);
-            // The suggested row when it takes the card, else the first that does; with none, the suggested (or first open)
-            // row's reason.
-            const int32 Host=Option.TargetHost;
-            const LDHUD::FCraftSlotPreview* Suggested=Preview.Slots.FindByPredicate([Host](const LDHUD::FCraftSlotPreview& Each){return int32(Each.Slot)+1==Host;});
-            const LDHUD::FCraftSlotPreview* Row=Suggested&&Suggested->Fit==LDHUD::ECraftFit::Fits?Suggested
-                :Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit==LDHUD::ECraftFit::Fits;});
-            if(Row){Option.bFits=true;Option.Changes=Row->Changes;continue;}
-            if(!Suggested){Suggested=Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit!=LDHUD::ECraftFit::Empty;});}
-            if(Suggested){Option.Miss=Suggested->Reason.IsEmpty()?LDHUD::CraftFitText(Suggested->Fit):Suggested->Reason;}
+            // Whether any row takes it; with none, the first open row's reason.
+            if(Preview.Slots.ContainsByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit==LDHUD::ECraftFit::Fits;})){Option.bFits=true;continue;}
+            const LDHUD::FCraftSlotPreview* Refused=Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit!=LDHUD::ECraftFit::Empty;});
+            if(Refused){Option.Miss=Refused->Reason.IsEmpty()?LDHUD::CraftFitText(Refused->Fit):Refused->Reason;}
         }
     };
     if(Progression->bHasCardOffer){AddBatch(Progression->CardOffer);}

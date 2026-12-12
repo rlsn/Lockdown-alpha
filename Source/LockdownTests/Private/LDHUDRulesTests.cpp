@@ -1,4 +1,5 @@
 #include "UI/LDHUDModel.h"
+#include "Combat/LDMomentum.h"
 #include "Development/LDCampGrowth.h"
 #include "UI/LDChoicesPanel.h"
 #include "Combat/LDChainRules.h"
@@ -32,6 +33,7 @@
 #include "Character/LDHitFeel.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatSourceRules.h"
+#include "Combat/LDMilestones.h"
 #include "Combat/LDTacticalRules.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
@@ -247,6 +249,8 @@ bool FLDHUDLifeStatusTest::RunTest(const FString& Parameters)
     FLDCombatOwnerView Combat;Combat.Generation=2;Combat.Life=3;Combat.RespawnDurationMs=10000;
     const LDHUD::FDeathView Death=LDHUD::Death(Own,true,2350,false,&Combat);
     TestTrue(TEXT("The death banner names the state and the countdown and keeps the build"),Death.bVisible&&Death.Title==LDTerms::DeathTitle&&Death.Countdown==LDTerms::RespawnIn(10));
+    TestEqualSensitive(TEXT("The death view's numeral is the wait in whole seconds, rounded up"),Death.Seconds,FString(TEXT("10")));
+    TestTrue(TEXT("Without the authority clock the death view has no numeral"),LDHUD::Death(Own,false,0).Seconds.IsEmpty());
     TestTrue(TEXT("The death ring uses the server's full wait and a compact clock"),
         Death.bWaiting&&Death.bProgressKnown&&FMath::IsNearlyEqual(Death.Progress,.965f)&&Death.Clock==TEXT("0:10"));
     TestEqual(TEXT("An early clock cannot make the ring exceed a full circle"),LDHUD::Death(Own,true,1000,false,&Combat).Progress,1.f);
@@ -510,21 +514,21 @@ bool FLDHUDPacingViewTest::RunTest(const FString& Parameters)
     for(int32 Id=1;Id<=LDPacing::DailyModifiers;++Id)
     {
         const ELDDailyModifier Modifier=ELDDailyModifier(Id);
+        if(!LDPacing::DailyLive(Modifier)){continue;}
         TestTrue(FString::Printf(TEXT("Hotspot %d has a name, a one-character glyph and a rule line"),Id),
             FString(LDTerms::DailyName(Modifier)).Len()>0&&FString(LDTerms::DailyGlyph(Modifier)).Len()==1
             &&!LDHUD::DailyDescription(Modifier,Params).IsEmpty());
         Glyphs.Add(LDTerms::DailyGlyph(Modifier));
     }
-    TestEqual(TEXT("Every hotspot glyph is distinct"),Glyphs.Num(),LDPacing::DailyModifiers);
+    TestEqual(TEXT("Every hotspot glyph is distinct"),Glyphs.Num(),LDPacing::DailyLibrary);
     // The rule lines take their numbers from content, distances in metres.
     Params.Daily.SwapIntervalMs=45000;Params.Daily.SwapWarnMs=4000;
     Params.Daily.TyphoonIntervalMs=20000;Params.Daily.TyphoonWarnMs=3000;Params.Daily.TyphoonPushCm.Numerator=400;Params.Daily.TyphoonPushCm.Denominator=1;
-    Params.Daily.FogVisionCutBp=5000;
+    Params.Daily.TyphoonProjectileTurnBp=5000;
     TestEqual(TEXT("The swap line names its period and warning"),LDHUD::DailyDescription(ELDDailyModifier::Swap,Params),
         FString(TEXT("每 45 秒全场两两换位置，换前 4 秒告诉你和谁换")));
     TestEqual(TEXT("The typhoon line gives the push in metres"),LDHUD::DailyDescription(ELDDailyModifier::Typhoon,Params),
-        FString(TEXT("每 20 秒顺风刮一阵，人和地面状态吹走 4 米，提前 3 秒预告")));
-    TestEqual(TEXT("The fog line gives the cut as a share"),LDHUD::DailyDescription(ELDDailyModifier::Fog,Params),FString(TEXT("所有人的视野缩小 50%")));
+        FString(TEXT("每 20 秒顺风刮一阵，人和地面状态吹走 4 米，飞着的弹道往风向偏 50%，提前 3 秒预告")));
 
     // The vote (APP_SPEC §2.1): public voters per candidate, the own ballot, the leaders, the tally and the countdown.
     {
@@ -551,6 +555,8 @@ bool FLDHUDPacingViewTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A human contender may vote"),Vote.bCanVote);
         TestTrue(TEXT("Having voted restores Ready's emphasis, but cancelling readiness stays secondary"),
             Vote.ReadyIsPrimary(false,true)&&!Vote.ReadyIsPrimary(true,true));
+        TestTrue(TEXT("A card lights its top line when it leads or holds the own ballot"),Vote.Candidates[1].Lit()&&!Vote.Candidates[0].Lit());
+        TestFalse(TEXT("Once the own ballot is cast the pick keys go back to the build page"),Vote.KeysVote(true,false));
         TestFalse(TEXT("An AI contender never votes"),LDHUD::DailyVote(Daily,Lobby,Bot,true,6000,20000).bCanVote);
         TestFalse(TEXT("Someone outside the roster only watches"),LDHUD::DailyVote(Daily,Lobby,FGuid::NewGuid(),true,6000,20000).bCanVote);
         TestTrue(TEXT("Without the clock no countdown is guessed"),LDHUD::DailyVote(Daily,Lobby,Me,false,0,20000).Countdown.IsEmpty());
@@ -560,6 +566,10 @@ bool FLDHUDPacingViewTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("With no ballot nothing leads"),LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000).Candidates[0].bLead);
         const auto Unvoted=LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000);
         TestTrue(TEXT("Only a visible unanswered vote takes priority over Ready"),!Unvoted.ReadyIsPrimary(false,true)&&Unvoted.ReadyIsPrimary(false,false));
+        TestTrue(TEXT("The pick keys vote while the band shows and this player has no ballot"),Unvoted.KeysVote(true,false));
+        TestFalse(TEXT("A hidden band takes no keys"),Unvoted.KeysVote(false,false));
+        TestFalse(TEXT("A ballot on its way leaves the keys with the build page"),Unvoted.KeysVote(true,true));
+        TestFalse(TEXT("Someone who cannot vote never has the keys taken"),LDHUD::DailyVote(Daily,Lobby,Bot,true,6000,20000).KeysVote(true,false));
         Daily.bVoteOpen=false;
         TestFalse(TEXT("A closed vote takes no ballot"),LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000).bCanVote);
         TestTrue(TEXT("A vote closing without the local ballot also restores Ready"),LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000).ReadyIsPrimary(false,false));
@@ -754,11 +764,16 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
         FLDCommissionView Track;Track.Segment=3;Track.Phase=ELDCommissionPhase::Open;Track.EliteRewardXP=300;Track.MidRewardXP=200;
         for(const TCHAR* Camp:{TEXT("camp_elite"),TEXT("camp_mid_a"),TEXT("camp_mid_b")})
         {FLDCommissionCampView& Row=Track.Camps.AddDefaulted_GetRef();Row.CampId=Camp;Row.bElite=Row.CampId==FName(TEXT("camp_elite"));}
-        const FString Both=LDHUD::CommissionTracker(Track,146000);
-        TestTrue(TEXT("Two live routes are a choice, with the time as m:ss"),Both.Contains(TEXT("（二选一）"))&&Both.Contains(TEXT("2:26")));
+        const LDHUD::FCommissionStrip Both=LDHUD::CommissionStrip(Track,146000);
+        TestEqualSensitive(TEXT("The strip's time reads m:ss"),Both.Clock,FString(TEXT("2:26")));
+        TestEqualSensitive(TEXT("The strip shows each route's progress and no reward"),Both.Progress,
+            FString::Printf(TEXT("%s 0/1 · %s 0/2"),LDTerms::CampElite,LDTerms::CampHigh));
+        TestTrue(TEXT("Two live routes are a choice; the rewards are in the tooltip"),Both.Tip.Contains(TEXT("（二选一）"))&&Both.Tip.Contains(TEXT("+300"))&&Both.Tip.Contains(TEXT("+200")));
         Track.Camps[0].bVoid=true;
-        const FString One=LDHUD::CommissionTracker(Track,146000);
-        TestTrue(TEXT("One void route leaves no choice to offer"),!One.Contains(TEXT("（二选一）"))&&One.Contains(TEXT("已作废")));
+        const LDHUD::FCommissionStrip One=LDHUD::CommissionStrip(Track,146000);
+        TestTrue(TEXT("One void route leaves no choice to offer"),!One.Tip.Contains(TEXT("（二选一）"))&&One.Progress.Contains(TEXT("作废")));
+        Track.Phase=ELDCommissionPhase::Expired;
+        TestFalse(TEXT("A closed commission shows no strip"),LDHUD::CommissionStrip(Track,146000).IsShown());
         Input.OwnCommission=nullptr;
     }
     return true;
@@ -1232,7 +1247,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         for(const FString& Each:Formula.Lines){if(Each.StartsWith(Prefix)){return Each;}}
         return FString();
     };
-    // Bleed: total = base + AD share; ticks named; two copies add; level 10 grows the base.
+    // Bleed: per tick = base + AD share; ticks named; two copies add; level 10 grows the base.
     const FLDDemoCardDefinition* BleedCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::Bleed&&E.ADRatioBp>0&&E.APRatioBp==0&&E.MaxHPRatioBp==0
         &&E.ArmorRatioBp==0&&E.ResistRatioBp==0;},BleedCard);
@@ -1245,23 +1260,23 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             const int64 Total=Bleed.BaseP2+Bleed.ADRatioBp;
             const FString At=FString::Printf(TEXT("%s L%d"),*BleedCard->Id,int32(Stats.Level));
             const LDHUD::FCardFormula One=LDHUD::CardFormula(&Content,Id,Stats,1);
-            const FString OneLine=Line(One,TEXT("流血总伤害 "));
-            TestTrue(At+TEXT(": one copy totals base + AD share: ")+OneLine,OneLine.StartsWith(FString(TEXT("流血总伤害 "))+Whole(Total)+TEXT(" = ")));
-            TestTrue(At+TEXT(": the line names the ticks"),OneLine.Contains(FString::Printf(TEXT("分 %d 跳"),Bleed.Count)));
+            const FString OneLine=Line(One,TEXT("流血每层每跳 "));
+            TestTrue(At+TEXT(": one copy ticks base + AD share: ")+OneLine,OneLine.StartsWith(FString(TEXT("流血每层每跳 "))+Whole(Total)+TEXT(" = ")));
+            TestTrue(At+TEXT(": the line names the ticks"),OneLine.Contains(FString::Printf(TEXT("每层跳 %d 次"),Bleed.Count)));
             TestTrue(At+TEXT(": one copy has no stack line"),One.Stack.IsEmpty());
             const LDHUD::FCardFormula Two=LDHUD::CardFormula(&Content,Id,Stats,2);
-            const FString TwoLine=Line(Two,TEXT("流血总伤害 "));
-            TestTrue(At+TEXT(": two copies add: ")+TwoLine,TwoLine.StartsWith(FString(TEXT("流血总伤害 "))+Whole(2*Total)+TEXT(" = ")));
+            const FString TwoLine=Line(Two,TEXT("流血每层每跳 "));
+            TestTrue(At+TEXT(": two copies add: ")+TwoLine,TwoLine.StartsWith(FString(TEXT("流血每层每跳 "))+Whole(2*Total)+TEXT(" = ")));
             TestTrue(At+TEXT(": two copies say ×2 in effect"),Two.Stack==TEXT("叠加 ×2"));
             const LDHUD::FCardFormula Off=LDHUD::CardFormula(&Content,Id,Stats,2,&SelfTarget);
-            TestTrue(At+TEXT(": a 非攻击 place shows no bleed number"),Line(Off,TEXT("流血总伤害")).IsEmpty());
+            TestTrue(At+TEXT(": a 非攻击 place shows no bleed number"),Line(Off,TEXT("流血每层每跳")).IsEmpty());
             TestTrue(At+TEXT(": a 非攻击 place says the damage does not apply"),
                 Off.Lines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("伤害不生效"));})&&!Off.Stack.Contains(TEXT("生效中")));
         }
         if(Content.Parameters.SkillGrowthPerLevelBp>0&&Grown(*BleedCard,1,ELDDemoEffectOp::Bleed).BaseP2>0)
         {
-            TestNotEqual(TEXT("Level 10 grows the bleed total"),Line(LDHUD::CardFormula(&Content,Id,L1,1),TEXT("流血总伤害 ")),
-                Line(LDHUD::CardFormula(&Content,Id,L10,1),TEXT("流血总伤害 ")));
+            TestNotEqual(TEXT("Level 10 grows the bleed per tick"),Line(LDHUD::CardFormula(&Content,Id,L1,1),TEXT("流血每层每跳 ")),
+                Line(LDHUD::CardFormula(&Content,Id,L10,1),TEXT("流血每层每跳 ")));
         }
     }
     // Damage to shield: the cap is its share of max HP, doubled by a second copy.
@@ -1374,7 +1389,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     }
     if(const FLDDemoCardDefinition* FuelCard=CardWith(ELDDemoEffectOp::FuelTheFire))
     {
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*FuelCard->Id),L1,1),TEXT("命中时目标身上"));
+        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*FuelCard->Id),L1,1),TEXT("普攻每拳让目标身上"));
         TestTrue(TEXT("Fuel adds a burst and keeps the ticks: ")+Text,Text.Contains(TEXT("额外跳"))&&Text.Contains(TEXT("照常"))&&!Text.Contains(TEXT("提前结算")));
     }
     if(const FLDDemoCardDefinition* MalletCard=CardWith(ELDDemoEffectOp::HeavyMallet))
@@ -1410,9 +1425,9 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const LDHUD::FCardFormula One=LDHUD::CardFormula(&Content,FName(*HpDamageCard->Id),L1,1);
         const LDHUD::FCardFormula Two=LDHUD::CardFormula(&Content,FName(*HpDamageCard->Id),L1,2);
         TestTrue(TEXT("Health damage shows both target health terms and the non-contender cap"),
-            Line(One,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 3% + 目标当前生命 × 3% · 非参赛单位上限 160")));
+            Line(One,TEXT("每拳额外伤害 = ")).Contains(TEXT("目标最大生命 × 0.6% + 目标当前生命 × 0.6% · 非参赛单位上限 32")));
         TestTrue(TEXT("Health damage copies add both shares and the cap"),
-            Line(Two,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 6% + 目标当前生命 × 6% · 非参赛单位上限 320")));
+            Line(Two,TEXT("每拳额外伤害 = ")).Contains(TEXT("目标最大生命 × 1.2% + 目标当前生命 × 1.2% · 非参赛单位上限 64")));
     }
     const FLDDemoCardDefinition* CrashCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::PushCrash;},CrashCard);
@@ -1453,11 +1468,11 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::TallyDouble;},TallyCard);
     if(TestNotNull(TEXT("The catalog has a tally-double card"),TallyCard))
     {
-        const FString One=Line(LDHUD::CardFormula(&Content,FName(*TallyCard->Id),L1,1),TEXT("本技能累计命中"));
-        const FString Two=Line(LDHUD::CardFormula(&Content,FName(*TallyCard->Id),L1,2),TEXT("本技能累计命中"));
+        const FString One=Line(LDHUD::CardFormula(&Content,FName(*TallyCard->Id),L1,1),TEXT("普攻累计打中"));
+        const FString Two=Line(LDHUD::CardFormula(&Content,FName(*TallyCard->Id),L1,2),TEXT("普攻累计打中"));
         // The whole package and its stuns double (LDCombatSourceRules::FLDReleaseGrowth::AmpBp).
-        TestTrue(TEXT("Tally shows the next-release condition"),One.Contains(TEXT("累计命中 4 次后，下一次释放的技能载荷与眩晕时长翻倍并清零")));
-        TestTrue(TEXT("A second tally copy lowers its threshold"),Two.Contains(TEXT("累计命中 3 次后，下一次释放的技能载荷与眩晕时长翻倍并清零")));
+        TestTrue(TEXT("Tally shows the next-release condition"),One.Contains(TEXT("普攻累计打中 20 下后，下一次放的技能（哪个都行）载荷与眩晕时长 ×2 并清零")));
+        TestTrue(TEXT("A second tally copy lowers its threshold"),Two.Contains(TEXT("普攻累计打中 19 下后，下一次放的技能（哪个都行）载荷与眩晕时长 ×2 并清零")));
     }
     const FLDDemoCardDefinition* LowHpCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::LowHpAmp;},LowHpCard);
@@ -1875,6 +1890,18 @@ bool FLDHUDSelfIconSourceTest::RunTest(const FString& Parameters)
         Named.Items[1].SourceName.IsEmpty()&&Named.Items[2].SourceName.IsEmpty()&&Named.Items[2].SourceSeat==INDEX_NONE
         &&!LDHUD::SelfIconDetail(Named.Items[1],nullptr).Body.Contains(TEXT("来自")));
     TestTrue(TEXT("Without the lobby no name is shown"),LDHUD::SelfIcons(&Combat,false,0,nullptr).Items[0].SourceName.IsEmpty());
+    {
+        // 连体婴: the tied status names the other end of the rope, with its seconds left.
+        FLDCombatOwnerView Tied;
+        FLDCombatStatusView Rope;Rope.StatusId=uint8(ELDDemoStatusId::Tethered);Rope.ExpiresAtMs=9000;Rope.SourceContender=Lobby.Members[1].ContenderId;
+        Tied.Statuses={Rope};
+        const LDHUD::FSelfIconsView Ends=LDHUD::SelfIcons(&Tied,true,4200,nullptr,&Lobby);
+        TestTrue(TEXT("The tied badge is timed, harmful and names the partner on hover"),Ends.Items.Num()==1&&Ends.Items[0].ExpiresAtMs==9000
+            &&!Ends.Items[0].bPositive&&Ends.Items[0].SourceName==TEXT("玩家乙")
+            &&LDHUD::SelfIconDetail(Ends.Items[0],nullptr).Body.Contains(TEXT("和 玩家乙 拴在一起"))
+            &&!LDHUD::SelfIconDetail(Ends.Items[0],nullptr).Body.Contains(TEXT("来自"))
+            &&LDHUD::StatusSeconds(Ends.Items[0].ExpiresAtMs,4200)==TEXT("5"));
+    }
     // A human ahead of the applier leaves (the lobby drops the member): the name still follows the applier, not a slot.
     FLDLobbyView Left=Lobby;Left.Members.RemoveAt(0);
     const LDHUD::FSelfIconsView After=LDHUD::SelfIcons(&Combat,false,0,nullptr,&Left);
@@ -2046,6 +2073,66 @@ bool FLDHUDDeathCauseTest::RunTest(const FString& Parameters)
     TestEqualSensitive(TEXT("The Upper camp tier has its own name"),CauseAt(7,60000),LDTerms::KilledBy(LDTerms::CampUpper)+LDTerms::NoKillReward);
     FLDOwnerState Own;Own.LifePhase=ELDLifePhase::Dead;Own.RespawnAtMs=12000;
     TestEqualSensitive(TEXT("The death countdown counts whole seconds to the return, no reassurance line"),LDHUD::Death(Own,true,0).Countdown,LDTerms::RespawnIn(12));
+    {
+        // The death view's killer line takes the name alone.
+        const auto KillerAt=[&Feed,&Lobby,&Self](int64 NotBeforeMs)
+        {
+            FString Name;LDHUD::DeathCause(Feed,7,Self,NotBeforeMs,Lobby,LDTerms::CampLow,LDTerms::CampHigh,LDTerms::CampElite,LDTerms::Boss,nullptr,nullptr,&Name);
+            return Name;
+        };
+        AddNotice(9,Self,Rival,ELDKillCause::Contender,97000);
+        TestEqualSensitive(TEXT("A contender's kill names the killer alone"),KillerAt(96500),FString(TEXT("玩家甲")));
+        AddNotice(10,Self,FGuid(),ELDKillCause::CampLow,98000);
+        TestEqualSensitive(TEXT("A camp's kill names the camp's creature"),KillerAt(97500),FString(LDTerms::CampLow));
+        AddNotice(11,Self,FGuid(),ELDKillCause::Unowned,99000);
+        TestTrue(TEXT("A death nobody owns names nobody"),KillerAt(98500).IsEmpty());
+    }
+    {
+        // 谁打的: the recap window's largest sources, one row per attacker and source, largest first, at most three.
+        FLDLobbyMember Second;Second.ContenderId=Other;Second.Name=TEXT("玩家乙");Lobby.Members.Add(Second);
+        FLDOwnerState Dead;Dead.LifePhase=ELDLifePhase::Dead;Dead.Match=7;Dead.Life=2;Dead.ContenderId=Self;
+        FLDDeathRecapView Recap;Recap.Match=7;Recap.Life=2;Recap.WindowMs=10000;
+        const auto Hit=[&Recap](const FGuid& By,FName Monster,ELDCombatSourceKind Kind,FName Id,int64 P2,uint8 Reaction)
+        {
+            FLDDamageLine& Line=Recap.Lines.AddDefaulted_GetRef();
+            Line.Contender=By;Line.MonsterId=Monster;Line.Source.Kind=Kind;Line.Source.DefinitionId=Id;Line.DamageP2=P2;Line.Reaction=Reaction;
+        };
+        Hit(Rival,NAME_None,ELDCombatSourceKind::Basic,NAME_None,30000,0);
+        Hit(Rival,NAME_None,ELDCombatSourceKind::Learned,TEXT("test_skill"),127500,0);
+        Hit(Other,NAME_None,ELDCombatSourceKind::Learned,TEXT("test_skill"),19800,uint8(ELDCombatReaction::Overload));
+        Hit(FGuid(),TEXT("test_camp"),ELDCombatSourceKind::Basic,TEXT("test_camp"),100,0);
+        Hit(Rival,NAME_None,ELDCombatSourceKind::Basic,NAME_None,11200,0);
+        const LDHUD::FDeathSourcesView Sources=LDHUD::DeathSources(Recap,Dead,Lobby,nullptr);
+        if(TestTrue(TEXT("The sources of this life's recap are shown, at most three"),Sources.bAvailable&&Sources.Rows.Num()==LDHUD::DeathSourcesMax))
+        {
+            TestTrue(TEXT("The largest source leads with the full bar"),Sources.Rows[0].Who==TEXT("玩家甲")&&Sources.Rows[0].Amount==TEXT("1275")
+                &&FMath::IsNearlyEqual(Sources.Rows[0].Share,1.f)&&!Sources.Rows[0].bBasic);
+            TestTrue(TEXT("Lines of one attacker and source add up; a basic attack is marked as one"),Sources.Rows[1].Who==TEXT("玩家甲")
+                &&Sources.Rows[1].What==LDTerms::BasicAttack&&Sources.Rows[1].Amount==TEXT("412")&&Sources.Rows[1].bBasic
+                &&FMath::IsNearlyEqual(Sources.Rows[1].Share,412.f/1275.f));
+            TestTrue(TEXT("Reaction damage reads as its reaction"),Sources.Rows[2].Who==TEXT("玩家乙")&&Sources.Rows[2].Amount==TEXT("198")
+                &&Sources.Rows[2].What==LDTerms::ReactionTerm(uint8(ELDCombatReaction::Overload)));
+        }
+        Dead.Life=3;
+        TestFalse(TEXT("Another life's recap is never shown"),LDHUD::DeathSources(Recap,Dead,Lobby,nullptr).bAvailable);
+        Dead.Life=2;Recap.Lines.Reset();
+        // Nobody owns it: the row is its cause alone (the reaction, the ground, the burn), never a doubled fallback.
+        Hit(FGuid(),NAME_None,ELDCombatSourceKind::None,NAME_None,30000,uint8(ELDCombatReaction::Methane));
+        Hit(FGuid(),NAME_None,ELDCombatSourceKind::None,NAME_None,20000,0);Recap.Lines.Last().bBurn=true;
+        Hit(FGuid(),NAME_None,ELDCombatSourceKind::None,NAME_None,10000,0);Recap.Lines.Last().Ground=uint8(ELDGroundStateKind::Field);
+        const LDHUD::FDeathSourcesView Unowned=LDHUD::DeathSources(Recap,Dead,Lobby,nullptr);
+        if(TestEqual(TEXT("Every ownerless cause gets its own row"),Unowned.Rows.Num(),3))
+        {
+            TestTrue(TEXT("An ownerless reaction reads as the reaction alone"),Unowned.Rows[0].Who.IsEmpty()
+                &&Unowned.Rows[0].What==LDTerms::ReactionTerm(uint8(ELDCombatReaction::Methane)));
+            TestTrue(TEXT("An ownerless burn reads as the burn"),Unowned.Rows[1].Who.IsEmpty()&&Unowned.Rows[1].What==LDTerms::Burn);
+            TestTrue(TEXT("An ownerless ground tick reads as its ground"),Unowned.Rows[2].Who.IsEmpty()
+                &&Unowned.Rows[2].What==LDTerms::GroundNames[uint8(ELDGroundStateKind::Field)]);
+        }
+        Recap.Lines.Reset();
+        TestTrue(TEXT("A recap without damage shows no rows"),LDHUD::DeathSources(Recap,Dead,Lobby,nullptr).bAvailable
+            &&LDHUD::DeathSources(Recap,Dead,Lobby,nullptr).Rows.IsEmpty());
+    }
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDKillFeedSelfTest,"Lockdown.Rules.HUDKillFeedSelf",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -2125,6 +2212,13 @@ bool FLDHUDScoreBugTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A fresh public KO strikes the victim's plate"),Plates[0].bRecentKO&&!Plates[1].bRecentKO);
     Plates=LDHUD::SeatPlates(Lobby,Public,Kills,A,true,10000+int64(LDHUD::FEventFeed::LineSeconds*1000.));
     TestFalse(TEXT("The strike leaves with the feed line"),Plates[0].bRecentKO);
+    // A downed seat's public respawn instant counts down in whole seconds, rounded up (PO 2026-12-12).
+    Public.Respawns.Add({B,15200});
+    Plates=LDHUD::SeatPlates(Lobby,Public,Kills,A,true,12000);
+    TestTrue(TEXT("A downed seat shows its respawn seconds, others none"),Plates[1].RespawnSeconds==TEXT("4")&&Plates[0].RespawnSeconds.IsEmpty());
+    TestTrue(TEXT("Without a clock no respawn seconds are guessed"),LDHUD::SeatPlates(Lobby,Public,Kills,A,false,0)[1].RespawnSeconds.IsEmpty());
+    TestTrue(TEXT("A passed respawn instant shows nothing"),LDHUD::SeatPlates(Lobby,Public,Kills,A,true,15200)[1].RespawnSeconds.IsEmpty());
+    Public.Respawns.Reset();
     while(Lobby.Members.Num()<LDMatchLifecycle::VFXMaxContenders)
     {
         FLDLobbyMember& Dummy=Lobby.Members.AddDefaulted_GetRef();
@@ -3227,9 +3321,15 @@ bool FLDHUDLiveSkillTooltipTest::RunTest(const FString& Parameters)
     Sightings.Add(RivalId,SeenRival);
     const TArray<LDHUD::FTacticalScoreRow> TacRows=LDHUD::BuildTacticalScoreboard(Public,Feed,Lobby,SelfId,Sightings,&Build,&Content,true,8000);
     TestTrue(TEXT("Tactical scoreboard lists contenders with crown, sighted level, live spray bar and sighted skill"),
-        TacRows.Num()==2&&TacRows[1].bLeaderCrown&&TacRows[1].LevelText==TEXT("Lv.9")
+        TacRows.Num()==2&&TacRows[1].bLeaderCrown&&TacRows[1].LevelText==TEXT("9")
         &&FMath::IsNearlyEqual(TacRows[1].SprayFraction,.75f)&&TacRows[1].SprayText==TEXT("6.0 / 8 秒")&&!TacRows[1].ActiveNames[0].IsEmpty());
     TestTrue(TEXT("A contender not spraying shows an empty spray bar"),TacRows[0].SprayFraction==0.f&&TacRows[0].SprayText==TEXT("0.0 / 8 秒"));
+    {
+        // Nobody seen, no leader and no own projection: the level cells stay blank, never "Lv.?".
+        FLDPublicMatchView Unseen=Public;Unseen.Leader.Leader.Invalidate();Unseen.Leader.RunnerUp.Invalidate();
+        const TArray<LDHUD::FTacticalScoreRow> Blank=LDHUD::BuildTacticalScoreboard(Unseen,Feed,Lobby,SelfId,TMap<FGuid,LDHUD::FTacticalSighting>(),nullptr,&Content,true,8000);
+        TestTrue(TEXT("An unknown level is a blank cell"),Blank.Num()==2&&Blank[0].LevelText.IsEmpty()&&Blank[1].LevelText.IsEmpty());
+    }
     return true;
 }
 
@@ -4003,6 +4103,62 @@ bool FLDHUDNoticeLanePriorityTest::RunTest(const FString&)
     TestFalse(TEXT("Receipts are not"),LDHUD::NoticeIsRefusal(TEXT("已装上：弹簧鞋。")));
     TestTrue(TEXT("Server refusals and receipts that did not apply are"),LDHUD::NoticeIsRefusal(TEXT("没有受理：积分不够。"))
         &&LDHUD::NoticeIsRefusal(TEXT("没有生效：已经装满。")));
+    // Combat HUD review (PO 2026-12-12): in combat only what concerns the fight shows; gains and hints wait for the calm.
+    TestTrue(TEXT("Gains and first-match hints wait for the calm"),LDHUD::NoticeWaitsForCalm(Gain)&&LDHUD::NoticeWaitsForCalm(Guide));
+    TestTrue(TEXT("Refusals, milestones, plain feedback and card triggers show at once"),!LDHUD::NoticeWaitsForCalm(Reject)
+        &&!LDHUD::NoticeWaitsForCalm(Milestone)&&!LDHUD::NoticeWaitsForCalm(Info)&&!LDHUD::NoticeWaitsForCalm(Card));
+    TestEqualSensitive(TEXT("The waiting gains merge into one line, a repeat counted"),
+        LDHUD::MergeCalmNotices(TArray<FString>{TEXT("A"),TEXT("B"),TEXT("A"),FString()}),FString(TEXT("A "))+LDTerms::CopiesBadge(2)+TEXT("；B"));
+    TestTrue(TEXT("Nothing waiting merges into nothing"),LDHUD::MergeCalmNotices(TArray<FString>()).IsEmpty());
+    FLDCombatOwnerView Fight;
+    TestFalse(TEXT("No combat event yet is calm"),LDHUD::LaneInCombat(&Fight,3000,5000,10000));
+    TestFalse(TEXT("No own projection is calm"),LDHUD::LaneInCombat(nullptr,3000,5000,10000));
+    // The last event at 9000 (BuildSafeAtMs 12000 with a 3 s window): in combat for MOMENTUM.IdleDelayMs (5 s) after it.
+    Fight.BuildSafeAtMs=12000;
+    TestTrue(TEXT("Within the idle delay of the last event is combat"),LDHUD::LaneInCombat(&Fight,3000,5000,13999));
+    TestFalse(TEXT("The idle delay after the last event is calm"),LDHUD::LaneInCombat(&Fight,3000,5000,14000));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDBarStatusRowTest,"Lockdown.Rules.HUDBarStatusRow",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDBarStatusRowTest::RunTest(const FString&)
+{
+    // The action bar's status row (combat HUD review C, PO 2026-12-12): harmful left (control first), helpful, passives last.
+    TArray<LDHUD::FSelfIconView> Items;
+    {LDHUD::FSelfIconView Icon;Icon.bPositive=true;Items.Add(Icon);}
+    {LDHUD::FSelfIconView Icon;Icon.Source=LDHUD::ESelfIconSource::Passive;Items.Add(Icon);}
+    {LDHUD::FSelfIconView Icon;Icon.bPositive=false;Items.Add(Icon);}
+    {LDHUD::FSelfIconView Icon;Icon.Kind=LDHUD::ESelfIconKind::Control;Icon.bPositive=false;Items.Add(Icon);}
+    const TArray<TArray<int32>> One=LDHUD::StatusRowLayout(Items,9);
+    TestTrue(TEXT("One row in order: control, harm, help, passive"),One.Num()==1&&One[0]==TArray<int32>({3,2,0,1}));
+    const TArray<TArray<int32>> Wrapped=LDHUD::StatusRowLayout(Items,3);
+    TestTrue(TEXT("Past a row's width the rest wraps to a second row"),Wrapped.Num()==2&&Wrapped[0]==TArray<int32>({3,2,0})&&Wrapped[1]==TArray<int32>({1}));
+    TestTrue(TEXT("No icons, no rows"),LDHUD::StatusRowLayout(TArray<LDHUD::FSelfIconView>(),9).IsEmpty());
+    TestEqualSensitive(TEXT("Seconds round up"),LDHUD::StatusSeconds(5001,2000),FString(TEXT("4")));
+    TestTrue(TEXT("Untimed or passed shows no seconds"),LDHUD::StatusSeconds(0,2000).IsEmpty()&&LDHUD::StatusSeconds(2000,2000).IsEmpty());
+    // Permanent stacks: a growth card's published count, untimed and positive, with its numbers for the popup. The bare
+    // fixture card has no display text, so its name falls back to the id (logged).
+    AddExpectedMessage(TEXT("LD_HUD_DISPLAY_TEXT_MISSING card_practice"),ELogVerbosity::Error,EAutomationExpectedMessageFlags::Contains,0,false);
+    FLDDemoContentDefinitions Content;
+    {
+        FLDDemoCardDefinition& Card=Content.Cards.AddDefaulted_GetRef();Card.Id=TEXT("card_practice");
+        FLDDemoEffectDefinition& Step=Card.Effects.AddDefaulted_GetRef();Step.RatioBp=500;
+    }
+    FLDCombatOwnerView Combat;
+    TestTrue(TEXT("A zero count shows no passive"),LDHUD::PassiveStackIcons(&Combat,&Content).IsEmpty());
+    {FLDCombatCardStackView Row;Row.Serial=3;Row.CardId=TEXT("card_practice");Row.Count=4;Combat.CardStacks.Add(Row);}
+    const TArray<LDHUD::FSelfIconView> Passives=LDHUD::PassiveStackIcons(&Combat,&Content);
+    TestTrue(TEXT("A counted card is one untimed positive passive with its stacks"),Passives.Num()==1&&Passives[0].Source==LDHUD::ESelfIconSource::Passive
+        &&Passives[0].Stacks==4&&Passives[0].ExpiresAtMs==0&&Passives[0].bPositive);
+    TestTrue(TEXT("Its line carries the numbers"),Passives[0].Line==TEXT("本局命中选手 4 次 · 伤害 +20%"));
+    const LDHUD::FActionDetailView Popup=LDHUD::SelfIconDetail(Passives[0],&Content);
+    TestTrue(TEXT("The popup leads with the numbers and names the card and that it never runs out"),Popup.Body.StartsWith(Passives[0].Line)
+        &&Popup.Body.Contains(TEXT("来自 构筑卡"))&&Popup.Body.Contains(TEXT("不限时")));
+    // 越杀越大: the kill growth over the per-kill share.
+    Content.Parameters.Daily.GrowPerKillBp=1000;Content.Parameters.Daily.GrowMaxStacks=5;Combat.GrowPct=20;
+    const TArray<LDHUD::FSelfIconView> Grown=LDHUD::PassiveStackIcons(&Combat,&Content);
+    TestTrue(TEXT("The kill growth is a passive of two stacks"),Grown.Num()==2&&Grown[1].Stacks==2&&Grown[1].Line.StartsWith(TEXT("2 / 5 层")));
+    TestTrue(TEXT("No own projection, no passives"),LDHUD::PassiveStackIcons(nullptr,&Content).IsEmpty());
     return true;
 }
 
@@ -4357,6 +4513,113 @@ bool FLDHUDPermanentNumbersTest::RunTest(const FString& Parameters)
 // the package exactly as the authority does (LDCombatSourceRules::ReleaseGrowth / ApplyReleaseGrowth), the shown damage is
 // the damage evaluator's raw hit with that package, and the Alt panel breaks it into base, attribute shares, the card factor
 // and each growth. A formula line only ever breaks between terms, so a figure like "(150)" never stands alone.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDSkillBreakdownTest,"Lockdown.Rules.HUDSkillBreakdown",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDSkillBreakdownTest::RunTest(const FString& Parameters)
+{
+    // The rules fixture registers no display text: row names fall back to the stable ids.
+    AddExpectedMessage(TEXT("LD_HUD_DISPLAY_TEXT_MISSING"),ELogVerbosity::Error,EAutomationExpectedMessageFlags::Contains,0,false);
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    // The fallback logs once per id per process: a fresh id makes the expected message occur whatever ran before.
+    LDHUD::ContentName(&Content,FGuid::NewGuid().ToString());
+    const FName SkillId(TEXT("craft_q_targeted"));
+    const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& Each){return Each.Id==TEXT("craft_q_targeted");});
+    if(!TestNotNull(TEXT("The catalog has the targeted Q"),Ability)){return false;}
+    FLDProgressionView Build;Build.bValid=true;Build.Generation=1;Build.Life=1;Build.Level=8;
+    FLDActiveSlotView SlotQ;SlotQ.Slot=0;SlotQ.DefinitionId=SkillId;Build.Actives={SlotQ};
+    uint16 Serial=1;
+    const auto Install=[&Build,&Serial,SkillId](const TCHAR* Card)
+    {
+        FLDCardInstanceView Each;Each.Serial=Serial++;Each.DefinitionId=Card;Each.Target.Kind=ELDCardTargetKind::Skill;Each.Target.Active=SkillId;
+        Build.Cards.Add(Each);
+    };
+    Install(TEXT("build_heavy"));Install(TEXT("build_heavy"));
+    FLDCombatOwnerView Own;Own.Generation=1;Own.Life=1;Own.bHasBody=true;Own.HPP2=200000;Own.MaxHPP2=200000;Own.MomentumP2=5000;Own.MaxMomentumP2=10000;
+    const auto Attribute=[](ELDProjectedAttribute Which,int64 Whole)
+    {FLDCombatAttributeRowView Row;Row.Attribute=uint8(Which);Row.Final.Numerator=Whole;Row.Final.Denominator=1;return Row;};
+    Own.Attributes={Attribute(ELDProjectedAttribute::AD,180),Attribute(ELDProjectedAttribute::AP,140),Attribute(ELDProjectedAttribute::MaxHP,2000)};
+    const LDHUD::FCardStats Stats=LDHUD::CardStatsOf(Build.Level,Own.Attributes,&Content.Parameters);
+    const auto RowsSum=[](const LDHUD::FDamageBreakdown& Shown)
+    {int64 Sum=0;for(const LDHUD::FBreakdownRow& Row:Shown.Rows){Sum+=Row.Kind==LDHUD::EBreakdownKind::Range?0:Row.AmountP2;}return Sum;};
+    // Without a conditional multiplier the total is the compiled release's damage, and the rows add up to it.
+    const LDHUD::FDamageBreakdown Plain=LDHUD::SkillDamageBreakdown(Content,Build,SkillId,Stats,&Own);
+    if(!TestTrue(TEXT("A damaging skill has a breakdown"),Plain.bValid&&Plain.TotalP2>0)){return false;}
+    const TArray<FName> Cards=LDHUD::InstalledBuildCards(Build,SkillId,&Content);
+    const int64 Compiled=LDHUD::CraftDescription(Content,*Ability,Stats,Cards).Numbers.DamageP2;
+    TestEqual(TEXT("Without conditional multipliers the total is the compiled release's damage"),Plain.TotalP2,Compiled);
+    TestEqual(TEXT("The rows shown add up to the total shown"),RowsSum(Plain),(Plain.TotalP2+99)/100*100);
+    TestTrue(TEXT("The skill row leads and the card term follows"),Plain.Rows.Num()>=2&&Plain.Rows[0].Kind==LDHUD::EBreakdownKind::Skill
+        &&Plain.Rows[1].Kind==LDHUD::EBreakdownKind::CardTerm&&Plain.Rows[1].AmountP2>0);
+    TestFalse(TEXT("No multiplier row without a multiplier card"),Plain.Rows.ContainsByPredicate([](const LDHUD::FBreakdownRow& Row)
+        {return Row.Kind==LDHUD::EBreakdownKind::Multiplier;}));
+    // all_in on a full momentum bar and practice's current stacks multiply it; the rows still add up to the total.
+    Install(TEXT("build_all_in"));Install(TEXT("card_practice"));
+    FLDCombatEntryView Entry;Entry.DefinitionId=SkillId;Entry.FactorKeys={FName(TEXT("card_practice"))};Entry.FactorBps={6600};
+    Own.Entries={Entry};
+    const LDHUD::FDamageBreakdown Grown=LDHUD::SkillDamageBreakdown(Content,Build,SkillId,Stats,&Own);
+    if(!TestTrue(TEXT("The multiplied build has a breakdown"),Grown.bValid)){return false;}
+    TestEqual(TEXT("The multiplied rows shown add up to the total shown"),RowsSum(Grown),(Grown.TotalP2+99)/100*100);
+    const LDHUD::FBreakdownRow* Practice=Grown.Rows.FindByPredicate([](const LDHUD::FBreakdownRow& Row){return Row.Card==FName(TEXT("card_practice"));});
+    TestTrue(TEXT("Practice multiplies at its current stacks"),Practice&&Practice->Kind==LDHUD::EBreakdownKind::Multiplier&&Practice->FactorBp==16600
+        &&Practice->AmountP2>0);
+    const LDHUD::FBreakdownRow* AllIn=Grown.Rows.FindByPredicate([](const LDHUD::FBreakdownRow& Row){return Row.Card==FName(TEXT("build_all_in"));});
+    TestTrue(TEXT("all_in multiplies at a full momentum bar"),AllIn&&AllIn->FactorBp>10000&&AllIn->AmountP2>0);
+    return true;
+}
+
+// The body row's basic-attack breakdown: the first punch, the third step's extra, the punch cards, rows adding up to the
+// total shown, and the sustained rate at the attack speed.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDBasicBreakdownTest,"Lockdown.Rules.HUDBasicBreakdown",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDBasicBreakdownTest::RunTest(const FString& Parameters)
+{
+    AddExpectedMessage(TEXT("LD_HUD_DISPLAY_TEXT_MISSING"),ELogVerbosity::Error,EAutomationExpectedMessageFlags::Contains,0,false);
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    LDHUD::ContentName(&Content,FGuid::NewGuid().ToString());
+    FLDProgressionView Build;Build.bValid=true;Build.Generation=1;Build.Life=1;Build.Level=8;
+    uint16 Serial=1;
+    const auto Install=[&Build,&Serial](const TCHAR* Card)
+    {
+        FLDCardInstanceView Each;Each.Serial=Serial++;Each.DefinitionId=Card;Each.Target.Kind=ELDCardTargetKind::Body;
+        Build.Cards.Add(Each);
+    };
+    const auto Attribute=[](ELDProjectedAttribute Which,int64 Numerator,int64 Denominator)
+    {FLDCombatAttributeRowView Row;Row.Attribute=uint8(Which);Row.Final.Numerator=Numerator;Row.Final.Denominator=Denominator;return Row;};
+    const TArray<FLDCombatAttributeRowView> Attributes={Attribute(ELDProjectedAttribute::AD,180,1),Attribute(ELDProjectedAttribute::AP,140,1),
+        Attribute(ELDProjectedAttribute::MaxHP,2000,1),Attribute(ELDProjectedAttribute::AttackSpeed,3,2)};
+    const LDHUD::FCardStats Stats=LDHUD::CardStatsOf(Build.Level,Attributes,&Content.Parameters);
+    const auto RowsSum=[](const LDHUD::FDamageBreakdown& Shown){int64 Sum=0;for(const LDHUD::FBreakdownRow& Row:Shown.Rows){Sum+=Row.AmountP2;}return Sum;};
+    const auto Card=[](const LDHUD::FDamageBreakdown& Shown,const TCHAR* Id)
+    {return Shown.Rows.FindByPredicate([Id](const LDHUD::FBreakdownRow& Row){return Row.Card==FName(Id);});};
+    const LDHUD::FDamageBreakdown Plain=LDHUD::BasicDamageBreakdown(Content,Build,Stats);
+    if(!TestTrue(TEXT("The basic attack has a breakdown"),Plain.bValid&&Plain.Rows.Num()>=1)){return false;}
+    const int64 FirstBp=Content.Character.BasicADRatioBp*LDMomentum::ComboRatioBp(Content.Parameters.Combo,1)/10000;
+    TestTrue(TEXT("The first punch is AD x the basic ratio x the first step"),Plain.Rows[0].Kind==LDHUD::EBreakdownKind::Skill
+        &&Plain.Rows[0].AmountP2==(18000*FirstBp/10000+99)/100*100);
+    TestEqual(TEXT("The rows shown add up to the total shown"),RowsSum(Plain),(Plain.TotalP2+99)/100*100);
+    TestTrue(TEXT("The sustained rate reads the attack speed"),Plain.PerSecondP2>0&&Plain.PerSecondDetail.Contains(TEXT("1.50")));
+    Install(TEXT("build_gouge"));Install(TEXT("build_bleed"));Install(TEXT("card_fuel_the_fire"));Install(TEXT("card_heavy_mallet"));
+    const LDHUD::FDamageBreakdown Carded=LDHUD::BasicDamageBreakdown(Content,Build,Stats);
+    if(!TestTrue(TEXT("The carded basic attack has a breakdown"),Carded.bValid)){return false;}
+    TestEqual(TEXT("The carded rows shown add up to the total shown"),RowsSum(Carded),(Carded.TotalP2+99)/100*100);
+    for(const TCHAR* Id:{TEXT("build_gouge"),TEXT("build_bleed"),TEXT("card_fuel_the_fire"),TEXT("card_heavy_mallet")})
+    {TestTrue(FString::Printf(TEXT("%s has its own positive row"),Id),Card(Carded,Id)&&Card(Carded,Id)->AmountP2>0);}
+    TestTrue(TEXT("千斤重锤 makes the third punch a certain crit"),Carded.Rows.ContainsByPredicate([](const LDHUD::FBreakdownRow& Row)
+        {return Row.Kind==LDHUD::EBreakdownKind::Multiplier&&Row.Name==TEXT("暴击")&&Row.Detail.Contains(TEXT("必定"));}));
+    TestTrue(TEXT("The body cards add a card term"),Carded.Rows.ContainsByPredicate([](const LDHUD::FBreakdownRow& Row){return Row.Kind==LDHUD::EBreakdownKind::CardTerm;}));
+    TestTrue(TEXT("Cards raise both the punch and the rate"),Carded.TotalP2>Plain.TotalP2&&Carded.PerSecondP2>Plain.PerSecondP2);
+    // Past the attack-speed cap the conversion reads the uncapped speed (as Combat does); the punch rate stays capped.
+    LDHUD::FCardStats Over=Stats;Over.AttackSpeedUncappedP2=100000;
+    const LDHUD::FDamageBreakdown Overcap=LDHUD::BasicDamageBreakdown(Content,Build,Over);
+    const LDHUD::FBreakdownRow* CappedMallet=Card(Carded,TEXT("card_heavy_mallet"));
+    const LDHUD::FBreakdownRow* OverMallet=Card(Overcap,TEXT("card_heavy_mallet"));
+    TestTrue(TEXT("千斤重锤 converts the speed above the cap"),CappedMallet&&OverMallet&&OverMallet->AmountP2>CappedMallet->AmountP2);
+    TestTrue(TEXT("The rate line still reads the capped speed"),Overcap.PerSecondDetail.Contains(TEXT("1.50")));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDReleaseFormulaTest,"Lockdown.Rules.HUDReleaseFormula",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
 {
@@ -4408,7 +4671,8 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("The package composes in the authority's order"),Grown.PackageBp,int64(51120));
         TestFalse(TEXT("x5.1 stays under the x10 bound"),Grown.bPackageClamped);
         Release.bTallyDue=true;
-        const TArray<FName> WithTally={TEXT("build_all_in"),TEXT("build_desperado"),TEXT("build_charge"),TEXT("build_tally")};
+        // The tally is a body card: a due tally doubles whichever skill releases.
+        const TArray<FName> WithTally={TEXT("build_all_in"),TEXT("build_desperado"),TEXT("build_charge")};
         const LDHUD::FCraftTerms Capped=LDHUD::CraftTerms(Content,*Ability,5,WithTally,false,nullptr,&Release);
         TestTrue(TEXT("A doubling tally past x10 settles at x10"),Capped.bValid&&Capped.bPackageClamped&&Capped.PackageBp==LDCombatSourceRules::ReleasePackageCapBp);
     }
@@ -4432,7 +4696,11 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
             const LDHUD::FCraftDescription With=LDHUD::CraftDescription(Content,*Ability,Fast,Cards);
             const LDHUD::FCraftDescription Without=LDHUD::CraftDescription(Content,*Ability,Still,Cards);
             TestTrue(TEXT("build_rapid_fire's craft has damage"),With.Numbers.DamageP2>0);
-            TestEqual(TEXT("The craft preview adds the runtime's attack-speed bonus"),With.Numbers.DamageP2-Without.Numbers.DamageP2,RuntimeP2);
+            // CARDS.SkillScaleAgilityAttackSpeed: the agility card also adds its per-card term for the attack speed above the base.
+            const int64 CardScaleP2=LDCombatSourceRules::CardStatTermP2(Final,Content.Parameters,ELDMilestoneStat::Agility,false);
+            TestTrue(TEXT("The agility card's own scaling term is positive at 1.25 attacks/s"),CardScaleP2>0);
+            TestEqual(TEXT("The craft preview adds the runtime's attack-speed bonus and the card's scaling term"),
+                With.Numbers.DamageP2-Without.Numbers.DamageP2,RuntimeP2+CardScaleP2);
             const FString Line=FString::Join(LDHUD::CardFormula(&Content,RapidId,Fast,1).Lines,TEXT(" | "));
             TestTrue(TEXT("The card's own line names the same bonus: ")+Line,Line.Contains(FString::Printf(TEXT("= %lld"),RuntimeP2/100)));
         }

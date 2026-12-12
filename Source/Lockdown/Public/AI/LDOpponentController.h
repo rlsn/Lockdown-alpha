@@ -174,9 +174,6 @@ private:
     // (Out); false keeps it. bOnlyBodies: only a walk blocked by a body is replaced (a kept walk's later check).
     bool RouteAroundGrounds(const FLDOpponentDecisionFrame& Frame, const FVector& FootCm, const FLDSpatialOrderRequest& Request,
         FVector& Out, bool bOnlyBodies = false, const FLDOpponentUnit** OutWalling = nullptr) const;
-    // B01 T03-02: every BodyRerouteIntervalMs while a kept ground walk has a camp member within BodyLookaheadCm, its route
-    // from the current foot is checked again and a detour leg is sent when that member blocks it.
-    void KeepWalkClearOfBodies(const FReads& Reads, const FLDOpponentDecisionFrame& Frame, int64 NowMs, FString& Problem);
     // Sends one ground-walk leg of Intent and makes it the candidate; false when refused on receipt or out of identities.
     bool SubmitWalk(const FReads& Reads, const FLDOpponentBodyIntent& Intent, FLDSpatialOrderRequest Request, bool bDetour,
         const FVector& FinalGroundCm, const FLDOpponentSelf& Self, int64 NowMs, FString& Problem);

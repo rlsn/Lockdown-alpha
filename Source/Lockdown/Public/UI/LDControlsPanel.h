@@ -5,12 +5,15 @@
 #include "Styling/SlateTypes.h"
 #include "LDControlsPanel.generated.h"
 class UBorder;
+class UOverlay;
 class UTextBlock;
 class UVerticalBox;
 class USlider;
 class ULDGameInstance;
-// The settings page (VISION_AND_UI settings page). One category page shows at a time behind named tabs; every row shows its current
-// value. Local preferences apply and save at once; VSync and quality stay a display draft until Apply.
+// The settings page (VISION_AND_UI settings page; the popup kit's full page, menus redesign 2026-12-12). One shared page for the main
+// menu, the lobby and the match: a vertical tab rail picks one category page at a time; every row shows its current value. Local
+// preferences apply and save at once; VSync and quality stay a display draft until Apply. The title bar's small button is the
+// local storage state (shown only while it needs an answer) and briefly the result of an action.
 UCLASS()
 class LOCKDOWN_API ULDControlsPanel : public ULDPanel
 {
@@ -39,6 +42,8 @@ protected:
     virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& Geometry,const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry,const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseWheel(const FGeometry& Geometry,const FPointerEvent& Event) override;
+    virtual UWidget* FocusScope() const override;
+    virtual UWidget* HitArea() const override;
 private:
     // DisplayTrial: a window mode or resolution change just applied waits to be kept; unanswered it reverts by itself.
     enum class EChildConfirmation : uint8 {None,LocalReset,Recovery,CloseDraft,DisplayTrial};
@@ -58,22 +63,28 @@ private:
     // A binding row whose result line just changed; it is scrolled fully into view again once that line has been laid out.
     UPROPERTY() TObjectPtr<UWidget> PendingRevealRow;
     uint64 PendingRevealFrame=0;
-    // The footer line keeps a problem until it is answered; a plain result gives way to the page hint on a page switch.
+    // The last result shows in the title bar for a few seconds (longer for a problem); a plain result gives way on a page switch.
     bool bFeedbackProblem=false;
-    // The footer problem came from the display page (a failed display reset); the apply bar's next success answers it.
+    // The result came from the display page (a failed display reset); the apply bar's next success answers it.
     bool bFeedbackFromDisplay=false;
-    // Shared button face of the native widgets; chosen tabs, options and capturing keys are drawn from it.
-    FButtonStyle RestStyle;
+    FString FeedbackMessage;
+    double FeedbackUntil=0.;
+    // Chosen options and switches that are on, by automation name; their painted faces read it.
+    TSet<FName> ChosenOptions;
     UPROPERTY() TArray<TObjectPtr<UWidget>> Pages;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> RailTabs;
+    // The result text of the title bar, inside the quiet outlined face shown when no storage action is offered.
     UPROPERTY() TObjectPtr<UTextBlock> Feedback;
+    UPROPERTY() TObjectPtr<UWidget> FeedbackChip;
     UPROPERTY() TObjectPtr<UTextBlock> MatchNote;
-    UPROPERTY() TObjectPtr<UWidget> ConfirmCard;
-    UPROPERTY() TObjectPtr<UVerticalBox> ResetRows;
+    // The shade over the page that holds the child confirmations (each a kit dialog at the confirmation width).
+    UPROPERTY() TObjectPtr<UWidget> ConfirmLayer;
+    UPROPERTY() TObjectPtr<UWidget> ResetRows;
     UPROPERTY() TObjectPtr<UTextBlock> ResetPrompt;
-    UPROPERTY() TObjectPtr<UVerticalBox> RecoveryRows;
-    UPROPERTY() TObjectPtr<UVerticalBox> CloseRows;
+    UPROPERTY() TObjectPtr<UWidget> RecoveryRows;
+    UPROPERTY() TObjectPtr<UWidget> CloseRows;
     UPROPERTY() TObjectPtr<UTextBlock> CloseDraftPrompt;
-    UPROPERTY() TObjectPtr<UVerticalBox> TrialRows;
+    UPROPERTY() TObjectPtr<UWidget> TrialRows;
     UPROPERTY() TObjectPtr<UTextBlock> TrialPrompt;
     // The interface page's art-performance row (only in a match world, where the HUD that draws the readout exists).
     UPROPERTY() TObjectPtr<UWidget> ArtPerformanceRow;
@@ -88,7 +99,7 @@ private:
     bool bRevertingTrial=false;
     UPROPERTY() TObjectPtr<UVerticalBox> DisplayRows;
     UPROPERTY() TObjectPtr<UTextBlock> DisplayUnavailable;
-    UPROPERTY() TObjectPtr<UBorder> DisplayBar;
+    UPROPERTY() TObjectPtr<UWidget> DisplayBar;
     UPROPERTY() TObjectPtr<UTextBlock> DisplayFeedback;
     UPROPERTY() TObjectPtr<UTextBlock> WindowModeNote;
     UPROPERTY() TObjectPtr<UTextBlock> ResolutionNote;
@@ -103,7 +114,7 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> ZoomValue;
     UPROPERTY() TObjectPtr<UTextBlock> FollowNote;
     // Built once in ULDControlSettings::Definitions() order, so a rebind keeps focus and every name stays stable.
-    UPROPERTY() TArray<TObjectPtr<UButton>> BindingKeys;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> BindingKeys;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> BindingNotes;
     TWeakObjectPtr<ULDGameInstance> SettingsInstance;
     FLDDisplaySettings DisplayDraft;
@@ -129,7 +140,7 @@ private:
     bool bVolumeSavePending=false;
     // The instance's debounced save (volume, zoom or follow) as last seen, so its end is noticed whoever requested it.
     bool bSeenFlushPending=false;
-    // The save actions the footer currently offers; any change in the settings state that alters them refreshes it.
+    // The storage actions the title bar currently offers; any change in the settings state that alters them refreshes it.
     bool bShownRetrySave=false;
     bool bShownRecover=false;
     ELDDisplaySettingsStatus SeenDisplayStatus = ELDDisplaySettingsStatus::Unavailable;
@@ -138,6 +149,8 @@ private:
     bool IsCategoryTabAt(const FVector2D& Point) const;
     void Populate();
     void PopulatePreferences();
+    void MarkChosen(FName Option,bool bChosen);
+    void SetSwitch(FName Option,bool bOn);
     void PopulateBindings();
     // The effects tab steps the session-only hit-feel tunables (LDHitFeel); they never enter the settings file.
     void PopulateEffects();

@@ -1,4 +1,7 @@
 #include "Combat/LDCombatDirector.h"
+#include "Combat/LDSkillCraft.h"
+#include "Framework/LDLifeAuthority.h"
+#include "Framework/LDPacingTypes.h"
 #include "Core/LDLog.h"
 #include "Combat/LDControlRules.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -436,7 +439,22 @@ FLDAttributeProjectionResult LDCombatSourceRules::ProjectBuildInput(const FLDBui
     }
     Values.DevBonuses=Build.DevBonuses;
     Values.CardGrowth=Build.CardGrowth;
-    return LDAttributeProjection::Project(Values,Content);
+    FLDAttributeProjectionResult Result=LDAttributeProjection::Project(Values,Content);
+    if (Build.DailyGrowBp>0 && Result.IsSuccess())
+    {
+        FLDAttributeProjection& Projection=Result.Value.GetValue();
+        const int64 Grown=Projection.Final.MaxHPP2+LDSkillCraft::ShareP2(Projection.Final.MaxHPP2,Build.DailyGrowBp);
+        Projection.Final.MaxHPP2=Grown;
+        if (FLDAttributeContributions* Row=Projection.Contributions.FindByPredicate([](const FLDAttributeContributions& Item)
+            { return Item.Attribute==ELDProjectedAttribute::MaxHP; }))
+        {
+            int64 Divisor=FMath::Max<int64>(Grown,1), Other=100;
+            while (Other!=0) { const int64 Rest=Divisor%Other; Divisor=Other; Other=Rest; }
+            Row->Final.Numerator=Grown/Divisor;
+            Row->Final.Denominator=100/Divisor;
+        }
+    }
+    return Result;
 }
 
 bool ALDCombatDirector::ProjectBuild(const FLDBuildProjectionInput& Build, FLDAttributeProjection& Out, FString& Error) const
@@ -544,7 +562,9 @@ bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDC
         Live.Final.AttackSpeed=Body->AttributeProjection.Final.AttackSpeed;
         Compiled=&Live;
     }
-    if (!CompileActive(*Compiled,Source,Out,Error))
+    // CARDS.SkillScale* reads the caster's attributes now (temporary AD, AP, resistance and max HP included), as its hover does.
+    const FLDProjectedAttributes* ScaleFinal=Body && !Body->bPendingDeath ? &Body->AttributeProjection.Final : nullptr;
+    if (!CompileActive(*Compiled,Source,Out,Error,ScaleFinal))
     {
         UE_LOG(LogLDCombat,Error,TEXT("LD_COMBAT_WORKSHOP_COMPILE_FAILED entity=%s source=%s error=%s"),*LDLog::Id(Record.Entity),
             *LDLog::Source(Source),*Error);
@@ -632,6 +652,12 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         bool bCapped=false;
         if (ReleaseFactors(*Body,Record,Source,TrackFor(Record,Entry),NowMs,Factors,FactorError))
         {
+            for (const FLDDamageFactor& Factor : Factors)
+            {
+                const int32 At=View.FactorKeys.Find(Factor.Key);
+                if (At==INDEX_NONE) { View.FactorKeys.Add(Factor.Key); View.FactorBps.Add(Factor.Bp); }
+                else { View.FactorBps[At]+=Factor.Bp; }
+            }
             if (Body->HasRune(ELDFieldPickupKind::Damage, NowMs))
             { Factors.Add({FName(TEXT("rune_spell_damage")), Content.Get().Parameters.RuneDamageSpellAmpBp}); }
             if (LDTactical::DamageFactorProduct(Factors,Content.Get().Parameters.DamageFactorTechCapBp,FactorBp,bCapped,FactorError))
@@ -641,7 +667,13 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         FString HasteError;
         if (!Record.bUnlimitedSkills && LDTactical::CooldownDurationMs(Values->CooldownMs,Body->AttributeProjection.Final.CooldownHasteP2,
             Content.Get().Formulas.HasteScaleP2,Hasted,HasteError))
-        { View.NextCooldownMs=FMath::Max(Hasted,Content.Get().Parameters.SkillRanks.CooldownFloorMs); }
+        {
+            // The release's order: haste, 技能不要钱's cut, then the technical floor.
+            const ILDLifeAuthority* DailyMode=Authority();
+            if (DailyMode && DailyMode->HasDaily(ELDDailyModifier::FreeSkills))
+            { Hasted=LDPacing::CutCooldownMs(Hasted,Content.Get().Parameters.Daily.FreeSkillCooldownCutBp); }
+            View.NextCooldownMs=FMath::Max(Hasted,Content.Get().Parameters.SkillRanks.CooldownFloorMs);
+        }
     }
     // A dash has no authored target range; its reach is the Dash effect distance of the active.
     const FLDDemoEffectDefinition* Dash=Target->Mode==ELDDemoTargetMode::DirectionDash
@@ -721,6 +753,14 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     Gate.bControlBlocked=IsCastBlocked(*Body,Source.Kind);
     Gate.bDisplacementBlocked=IsActionBlocked(*Body,ELDCombatControlAction::Displacement);
     View.Unavailable=LDCombatSourceRules::ActiveGate(Gate,Content->Get().Policies);
+    // 技能不要钱: a Q/W/E the body cannot pay DAILY.FreeSkillHPCost for and live is refused (the AI and the key read it).
+    if (View.Unavailable==ELDCombatReject::None && Source.Kind!=ELDCombatSourceKind::Innate && !bSplitOpen)
+    {
+        const ILDLifeAuthority* DailyMode=Authority();
+        if (DailyMode && DailyMode->HasDaily(ELDDailyModifier::FreeSkills)
+            && Body->Resources.HpP2<=LDSkillCraft::ShareP2(Body->Resources.MaxHpP2,Content->Get().Parameters.Daily.FreeSkillHPCostBp))
+        { View.Unavailable=ELDCombatReject::HealthShort; }
+    }
     // blink_back: inside its release's window the cooling key stays pressable (ProcessDirect turns the press into the blink).
     if (View.Unavailable==ELDCombatReject::Cooldown && !Gate.bControlBlocked && !Gate.bDisplacementBlocked && HasBlinkBack(*Body,Source,NowMs))
     { View.Unavailable=ELDCombatReject::None; }
@@ -1282,6 +1322,8 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
                 case ELDDemoStatusId::Chilled:
                 case ELDDemoStatusId::Rotten: Applier=Body->ElementMark.Applier.SourceEntity; break;
                 case ELDDemoStatusId::Juggled: Applier=Body->JuggleHolder; break;
+                // 连体婴: the row names the other end of the rope.
+                case ELDDemoStatusId::Tethered: DailyTetherOf(*Body,&Applier); break;
                 default: break;
                 }
                 Row.SourceContender=RosterSourceOf(Mode->GetRosterOrder(),Applier,Caller.EntityId);
@@ -1326,6 +1368,9 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
     { MoveSpeed=LDCombatSourcesDetail::RationalValue(Projection.Final.MoveSpeedCmPerSec); }
     Out.MoveSpeedCmPerSec=float(MoveSpeed);
     Out.MoveAccelScale=Body && !Body->bPendingDeath ? MoveAccelScaleOf(*Body) : 1.f;
+    Out.MoveBrakeScale=Body && !Body->bPendingDeath ? MoveBrakeScaleOf(*Body) : 1.f;
+    Out.MoveFrictionScale=Body && !Body->bPendingDeath ? MoveFrictionScaleOf(*Body) : 1.f;
+    Out.GrowPct=Body && !Body->bPendingDeath ? Body->DailyGrowPct : 0;
     Out.AttackRangeCm=float(LDCombatSourcesDetail::RationalValue(Projection.Final.AttackRangeCm));
     for (const FLDAttributeContributions& Row : Projection.Contributions)
     {

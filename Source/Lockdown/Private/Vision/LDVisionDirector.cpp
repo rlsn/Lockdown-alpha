@@ -112,7 +112,7 @@ bool SameObservedPresentation(const FLDObservedUnitView& A, const FLDObservedUni
         && A.RecentHitId == B.RecentHitId && A.CueFlags == B.CueFlags && A.EventCue == B.EventCue
         && (A.EventCueAgePlusOneMs != 0) == (B.EventCueAgePlusOneMs != 0)
         && A.ContenderId == B.ContenderId && A.CreatureId == B.CreatureId && A.LookVariant == B.LookVariant && A.Level == B.Level
-        && A.MilestoneTopMask == B.MilestoneTopMask
+        && A.MilestoneTopMask == B.MilestoneTopMask && A.GrowPct == B.GrowPct
         && A.DummyHitDamageP2 == B.DummyHitDamageP2
         && A.Health.CurrentP2 == B.Health.CurrentP2 && A.Health.MaxP2 == B.Health.MaxP2 && A.ShieldBar == B.ShieldBar
         && A.MomentumBar == B.MomentumBar && A.EmpowerReady == B.EmpowerReady
@@ -933,7 +933,7 @@ bool FLDSightGeometry::ContinueCoverage(FCoverageScan& Scan, double DeadlineSeco
     };
     while (Scan.Next.Y < Scan.Region.Max.Y)
     {
-        if (DeadlineSeconds > 0. && Visited > 0 && (Visited % 16) == 0
+        if (DeadlineSeconds > 0. && Visited > 0 && Visited >= Scan.MinVisits && (Visited % 16) == 0
             && FPlatformTime::Seconds() >= DeadlineSeconds) { return false; }
         ++Visited;
         const int32 Index = Scan.Next.Y * LDObservation::CoverageWidth + Scan.Next.X;
@@ -999,11 +999,20 @@ bool FLDObserverCoverage::Sample(const FLDSightGeometry& Sight, const FVector& F
     if (bScanning && PendingWorld != Sight.Revision()) { bScanning = false; }
     if (Bits.Num() != LDObservation::CoverageBytes || World != Sight.Revision())
     {
-        // No bits of this life and world to keep while a scan runs: a fresh one scans to the end now.
-        NextMoveRefreshAt = NowSeconds + MovingRefreshSeconds;
-        if (Begin(Sight, Foot, NowSeconds)) { Advance(Sight, NowSeconds, 0.); }
-        OutBits = Bits;
-        return true;
+        // No bits of this life and world to keep. Unsliced, a fresh scan runs to the end now; sliced, it starts once and
+        // Advance completes it within FirstScanFrames frames, with a zero bitmap published meanwhile.
+        if (!bSliced || !bScanning)
+        {
+            NextMoveRefreshAt = NowSeconds + MovingRefreshSeconds;
+            bFirstScan = true;
+            if (!Begin(Sight, Foot, NowSeconds) || (!bSliced && Advance(Sight, NowSeconds, 0.)))
+            {
+                OutBits = Bits;
+                return true;
+            }
+        }
+        OutBits.Init(0, LDObservation::CoverageBytes);
+        return false;
     }
     bool bRecompute = !bScanning && SourceFeet != Foot && NowSeconds >= NextMoveRefreshAt;
     if (bRecompute && MoveBudget)
@@ -1024,7 +1033,11 @@ bool FLDObserverCoverage::Begin(const FLDSightGeometry& Sight, const FVector& Fo
     PendingFeet = Foot;
     PendingWorld = Sight.Revision();
     PendingBlockers = Sight.BlockerSerial();
-    if (Sight.BeginCoverage(Foot, Pending)) { return true; }
+    if (Sight.BeginCoverage(Foot, Pending))
+    {
+        if (bFirstScan) { Pending.MinVisits = FMath::DivideAndRoundUp(Pending.Region.Area(), FirstScanFrames); }
+        return true;
+    }
     Complete(Sight, NowSeconds);
     return false;
 }
@@ -1047,6 +1060,7 @@ void FLDObserverCoverage::Complete(const FLDSightGeometry& Sight, double NowSeco
     SourceFeet = PendingFeet;
     World = PendingWorld;
     bScanning = false;
+    bFirstScan = false;
 }
 
 bool FLDObserverLedger::Begin(uint32 InMatchGeneration, FString& Error)
@@ -1583,6 +1597,7 @@ bool ALDVisionDirector::BeginMatch(const FLDMatchContext& InMatch, FString& Erro
     NextSampleMs = 0;
     NextPublishMs = 0;
     bSampled = false;
+    bPrefillReported = false;
     bActive = true;
     Error.Reset();
     return true;
@@ -1693,21 +1708,22 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
         Error = TEXT("Observation requires the core, the sole Combat body owner and approved content.");
         return false;
     }
-    for (TActorIterator<ALDCharacter> It(GetWorld()); It; ++It)
+    // Camp members name their creature by native id: one map per gather instead of a search per member.
+    TMap<uint8, const FLDDemoMonsterDefinition*> MonsterOf;
+    for (const FLDDemoMonsterDefinition& Candidate : Content->Get().Monsters) { MonsterOf.FindOrAdd(Candidate.NativeId, &Candidate); }
+    // Combat holds every registered body's resources: its bodies are the gather's, sorted below as before.
+    bool bGathered = true;
+    Core->Combat->ForEachBodyState([&](ALDCharacter& BodyRef, const FLDBodyCombatState& StateRef)
     {
-        ALDCharacter* Body = *It;
+        ALDCharacter* Body = &BodyRef;
+        const FLDBodyCombatState* State = &StateRef;
         FLDCombatBodyRef Ref;
-        if (!Body || !Core->ReadBodyRef(*Body, Ref)) { continue; }
-        const FLDBodyCombatState* State = Core->Combat->StateFor(Body);
-        if (!State)
-        {
-            Error = TEXT("A registered body has no Combat resource owner.");
-            return false;
-        }
+        if (!Core->ReadBodyRef(*Body, Ref)) { return true; }
         FLDObservedPublicFacts Facts;
         if (!Core->ReadObservedPublicFacts(ActiveMatch, Ref, Facts, Error))
         {
             if (Error.IsEmpty()) { Error = TEXT("LD_OBSERVATION_FACTS_UNAVAILABLE"); }
+            bGathered = false;
             return false;
         }
         // Camps owns a member's public projection (identity and the untimed Returning cue). Every body the core
@@ -1716,6 +1732,7 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             && (!Core->Camps || !Core->Camps->AppendObservedFacts(ActiveMatch, Ref, Facts, Error)))
         {
             if (!Core->Camps || Error.IsEmpty()) { Error = TEXT("LD_OBSERVATION_CAMP_FACTS_UNAVAILABLE"); }
+            bGathered = false;
             return false;
         }
         FLDObservedTarget Target;
@@ -1729,17 +1746,20 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
         if (Facts.ActionCue != ELDObservedActionCue::None && (Facts.ActionCueAtMs <= 0 || Facts.ActionCueAtMs > NowMs))
         {
             Error = TEXT("LD_OBSERVATION_ACTION_CUE_INVALID: a Combat action cue has no begin time at or before now.");
+            bGathered = false;
             return false;
         }
         if (Facts.ActionAbility != 0 && Facts.ActionCue != ELDObservedActionCue::Cast)
         {
             Error = TEXT("LD_OBSERVATION_ACTION_CUE_INVALID: a Combat cast source needs a Cast cue and an ability.");
+            bGathered = false;
             return false;
         }
         if (Facts.LastHitAtMs != 0 && (Facts.LastHitAtMs < 0 || Facts.LastHitAtMs > NowMs
             || NowMs - Facts.LastHitAtMs >= LDObservation::RecentHitWindowMs))
         {
             Error = TEXT("LD_OBSERVATION_ACTION_CUE_INVALID: a visible hit is outside its presentation window.");
+            bGathered = false;
             return false;
         }
         Unit.ActionCue = Facts.ActionCue;
@@ -1769,7 +1789,8 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             if (Facts.ActionCueImpactAtMs < Facts.ActionCueAtMs || Facts.ActionCueImpactAtMs - Facts.ActionCueAtMs > MAX_uint16)
             {
                 Error = TEXT("LD_OBSERVATION_ACTION_CUE_INVALID: action release timing is outside the visible action window.");
-                return false;
+                bGathered = false;
+            return false;
             }
             Unit.ActionCueImpactDelayMs = uint16(Facts.ActionCueImpactAtMs - Facts.ActionCueAtMs);
         }
@@ -1794,6 +1815,7 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             Unit.Level = Facts.Level;
             // 三档 only: the public counterplay cue (APP_SPEC §7); tiers one and two stay private.
             Unit.MilestoneTopMask = State->BuildProjection.Milestones.TopMask();
+            Unit.GrowPct = State->DailyGrowPct;
             Unit.MomentumBar = Facts.MomentumBar;
             Unit.EmpowerReady = Facts.EmpowerReady;
             Unit.Actives = Facts.Actives;
@@ -1801,12 +1823,13 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
         else
         {
             const uint8 CreatureId = Facts.CreatureId;
-            const FLDDemoMonsterDefinition* Monster = Content->Get().Monsters.FindByPredicate(
-                [CreatureId](const FLDDemoMonsterDefinition& Candidate) { return Candidate.NativeId == CreatureId; });
+            const FLDDemoMonsterDefinition* const* Found = MonsterOf.Find(CreatureId);
+            const FLDDemoMonsterDefinition* Monster = Found ? *Found : nullptr;
             if (!Monster)
             {
                 Error = TEXT("An observed camp member has no approved creature definition.");
-                return false;
+                bGathered = false;
+            return false;
             }
             Unit.Kind = ELDObservedUnitKind::CampMember;
             Unit.AuthorizedFieldMask = LDObservation::CampFields;
@@ -1825,7 +1848,9 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             Unit.CampCardElement = Facts.CampCardElement;
         }
         Out.Add(MoveTemp(Target));
-    }
+        return true;
+    });
+    if (!bGathered) { return false; }
     Out.Sort([](const FLDObservedTarget& A, const FLDObservedTarget& B)
     {
         return A.Body.Victim.EntityId != B.Body.Victim.EntityId ? A.Body.Victim.EntityId < B.Body.Victim.EntityId
@@ -1962,6 +1987,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
         View.Footprint.RadiusCm = float(Sight.MaximumRadius());
         {
             TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionObserverCoverage);
+            View.Footprint.CurrentBits = MoveTemp(Observer.SpareBits);
             if (bRuneSight) { View.Footprint.CurrentBits.Init(0xFF, LDObservation::CoverageBytes); }
             else
             {
@@ -2074,6 +2100,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     }
     if (!LDObservation::ValidateView(View, Error)) { return false; }
     // The view (units and the whole coverage mask) is kept, not copied, and published from where it is kept.
+    Observer.SpareBits = MoveTemp(Observer.Latest.Footprint.CurrentBits);
     Observer.Latest = MoveTemp(View);
     Observer.bHasLatest = true;
     if (bPublish && Relay)
@@ -2144,31 +2171,42 @@ bool ALDVisionDirector::PublishAuthority(const FLDMatchContext& InMatch, FString
     }
     const int64 NowMs = Core->GetAuthorityNowMs();
     if (const auto* Props = GetWorld()->GetSubsystem<ULDBreakablePropSet>()) { Sight.SetBlockerSerial(Props->SightSerial()); }
-    // APP_SPEC 大雾: while the fog hotspot rules the segment every sight line is DAILY.FogVisionCut shorter. A changed radius
-    // voids every coverage bitmap, so no observer keeps shadows drawn at the other radius.
-    if (Sight.SetRadiusCut(Core->HasDaily(ELDDailyModifier::Fog) ? Content->Get().Parameters.Daily.FogVisionCutBp : 0))
-    {
-        for (FObserver& Observer : Observers) { Observer.Coverage.Reset(); }
-    }
     // Movement rescans run under a per-frame time budget shared in turn: a slice starts only while the budget lasts, from
-    // the observer after the last one served, so the overrun is one slice whatever the number of observers.
+    // the observer after the last one served, so the overrun is one slice whatever the number of observers. A first scan
+    // takes its slice every frame (at least its FLDObserverCoverage::FirstScanFrames share), and the frame it completes in
+    // samples and publishes at once.
     const double ScanDeadline = FPlatformTime::Seconds() + CoverageScanBudgetSeconds;
     const int32 FirstServed = CoverageScanCursor;
+    bool bFirstScanCompleted = false;
     for (int32 Step = 0; Step < Observers.Num(); ++Step)
     {
         const int32 Index = (FirstServed + Step) % Observers.Num();
         FObserver& Observer = Observers[Index];
         if (!Observer.Coverage.IsScanning()) { continue; }
-        if (FPlatformTime::Seconds() >= ScanDeadline) { break; }
+        const bool bFirstScan = Observer.Coverage.IsFirstScan();
+        if (!bFirstScan && FPlatformTime::Seconds() >= ScanDeadline) { continue; }
         CoverageScanCursor = Index + 1;
         TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionCoverageAdvance);
-        Observer.Coverage.Advance(Sight, Core->GetAuthorityNowSeconds(), ScanDeadline);
+        const bool bCompleted = Observer.Coverage.Advance(Sight, Core->GetAuthorityNowSeconds(), ScanDeadline);
+        bFirstScanCompleted |= bFirstScan && bCompleted;
+    }
+    if (bFirstScanCompleted && bSampled)
+    {
+        NextSampleMs = FMath::Min(NextSampleMs, NowMs);
+        NextPublishMs = FMath::Min(NextPublishMs, NowMs);
     }
     // A rest leaves the field idle: its columns are sampled ahead of the next field segment, a little each frame.
     if (Core->IsRestPhase(ActiveMatch) && !Sight.CoveragePrefilled())
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDVision_CoveragePrefill);
         Sight.PrefillCoverage(FPlatformTime::Seconds() + CoveragePrefillBudgetSeconds);
+    }
+    else if (!bPrefillReported && !Sight.CoveragePrefilled())
+    {
+        // A field segment that starts before the rest sampled every column fills the missing ones inside first scans.
+        bPrefillReported = true;
+        UE_LOG(LogLDWorld, Display, TEXT("LD_VISION_PREFILL_UNFINISHED match=%u remaining=%d"), ActiveMatch.Generation,
+            Sight.CoveragePrefillRemaining());
     }
     if (bSampled && NowMs < NextSampleMs) { Error.Reset(); return true; }
     const bool bPublish = !bSampled || NowMs >= NextPublishMs;

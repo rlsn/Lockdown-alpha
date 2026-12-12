@@ -469,6 +469,24 @@ void LDUIPaint::Tile(FSlateWindowElementList& Elements,int32 Layer,const FGeomet
         return;
     }
     const float Fade=State==ETileState::Dim?.28f*Opacity:Opacity;
+    // A card icon carries its type's own outline (circle, plug square or shield): it is shown whole, with no frame, face or
+    // square behind it; only a state draws its glow.
+    if(Icon&&State!=ETileState::Hole)
+    {
+        FLinearColor Lit=FLinearColor::Transparent;
+        switch(State)
+        {
+        case ETileState::Selected: case ETileState::Hovered: Lit=LDHUDStyle::UIAction;break;
+        case ETileState::Legal: Lit=LDHUDStyle::UILegal;break;
+        case ETileState::Replace: Lit=LDHUDStyle::UIReplace;break;
+        case ETileState::Rejected: Lit=LDHUDStyle::UIReject;break;
+        default: break;
+        }
+        if(Lit.A>0.f){Halo(Elements,Layer,Geometry,EShape::Rounded,Grow(Box,-Size*.12f),Size*.3f,Lit.CopyWithNewOpacity(.6f*Fade),12.f);}
+        const FLinearColor Shown=State==ETileState::Dim?FLinearColor(.55f,.55f,.6f,Fade):FLinearColor(1,1,1,Fade*(State==ETileState::Replace?.55f:1.f));
+        Picture(Elements,Layer+3,Geometry,EShape::Rounded,Box,0.f,Icon,Shown);
+        return;
+    }
     // filter: drop-shadow(0 4px 8px rgba(0,0,0,.55)), and the state glow.
     Halo(Elements,Layer,Geometry,Form,Box,Radius,FLinearColor(0,0,0,.5f*Fade),8.f,FVector2D(0,4));
     FLinearColor Glow=FLinearColor::Transparent;float Reach=0.f;

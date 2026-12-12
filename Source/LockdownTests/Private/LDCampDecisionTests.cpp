@@ -1,3 +1,4 @@
+#include "Navigation/LDPathSteering.h"
 #include "World/LDCampDecision.h"
 #include "World/LDCampMember.h"
 #include "Development/LDCampGrowth.h"
@@ -61,16 +62,17 @@ bool FLDCampDecisionTest::RunTest(const FString& Parameters)
         // BeginMatch refuses a roster whose observer could see more than the wire bound: the five other seats of the
         // six-seat roster, every camp member and the Boss.
         int64 Members=0;
-        const FLDDemoMonsterDefinition* High=Catalog->Get().Monsters.FindByPredicate([](const FLDDemoMonsterDefinition& M){return M.Tier==ELDDemoCampTier::High;});
-        if(!TestNotNull(TEXT("The approved catalog has a High tier"),High)){return false;}
         for(const auto& Camp:Catalog->Get().Camps)
         {
             const FLDDemoMonsterDefinition* Monster=nullptr;
             if(!Catalog->FindMonster(Camp.MonsterId,Monster,Error)||!Monster){AddError(Error);return false;}
             // Spec §11.2/§11.3: the teambuild member of a High, Upper, Elite or Ancient camp, then the dealer below. App Spec §5:
-            // an Upper, Elite or Ancient camp stands as a High camp before its tier opens, so it keeps slots for either count.
-            const bool bGated=LDCampGrowth::Gated(Monster->Tier);
-            Members+=(bGated?FMath::Max(Monster->CountPerCamp,High->CountPerCamp):Monster->CountPerCamp)+(LDCampGrowth::CarriesAffix(Monster->Tier)?1:0);
+            // an Upper camp stands as a Low camp and an Elite or Ancient camp as a Mid camp before its tier opens
+            // (LDCampGrowth::StandInTier), so it keeps slots for either count.
+            const ELDDemoCampTier StandIn=LDCampGrowth::StandInTier(Monster->Tier);
+            const FLDDemoMonsterDefinition* Lead=Catalog->Get().Monsters.FindByPredicate([StandIn](const FLDDemoMonsterDefinition& M){return M.Tier==StandIn;});
+            if(!TestNotNull(TEXT("The approved catalog has the stand-in tier"),Lead)){return false;}
+            Members+=FMath::Max(Monster->CountPerCamp,Lead->CountPerCamp)+(LDCampGrowth::CarriesAffix(Monster->Tier)?1:0);
         }
         ++Members;
         if(!TestTrue(FString::Printf(TEXT("A full roster, %lld approved camp members and the Boss fit the %d-unit observation bound"),
@@ -121,6 +123,11 @@ bool FLDCampDecisionTest::RunTest(const FString& Parameters)
         Input.AttackAllowed=true;Candidates[0].FootCm.X=Attack+.01;
         TestTrue(TEXT("A current visible point beyond attack reach requests pursuit"),
             Evaluate()&&Out.Intent==ELDCampIntent::Chase&&Out.GoalFootCm.IsSet()&&Out.GoalFootCm.GetValue()==Candidates[0].FootCm);
+        // A chase without path progress for the dead-end span gives up and returns, inside the leash too.
+        Input.bChaseStalled=true;
+        TestTrue(TEXT("A stalled chase returns home"),Evaluate()&&Out.NextBrain.Phase==ELDCampBrainPhase::Returning
+            &&(Out.Intent==ELDCampIntent::ReturnHome||Out.Intent==ELDCampIntent::ResetReady));
+        Input.bChaseStalled=false;
         Input.AttackRangeCm=Attack+100;
         TestTrue(TEXT("The member's current range (an eagle_stance camp card) reaches past the catalog range"),
             Evaluate()&&Out.Intent==ELDCampIntent::RequestBasicAttack&&Picked(Contender(3)));
@@ -326,6 +333,29 @@ bool FLDCampReturnDeadEndTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Free time short of the span keeps the return going"),C.Stalled(T,Limit));
     T+=.25;C.Tick(T,true);
     TestTrue(TEXT("The free time accumulated across control windows ends the return at the span"),C.Stalled(T,Limit));
+
+    // PO playtest 2026-12-11: a member wedged on a prop replanned every stall (about 2 s) for 134 s and never reached the
+    // dead end. Its fresh path starts among corners round the foot, so the standing foot already measures past them; the
+    // walk's progress counts from that measure, so replanning without moving is no progress and the span still fills.
+    {
+        const TArray<FVector> Path{FVector(-20,0,0),FVector(0,0,0),FVector(5,30,0),FVector(200,30,0)};
+        const FVector Foot(3,22,0);
+        TestTrue(TEXT("The standing foot measures past the path's first corners"),LDPathSteering::AlongPath(Path,Foot)>=10.);
+        FLDCampReturnWatch R;R.Observe(7,0);
+        bool bProgressed=false;
+        double Now2=0;
+        while(Now2<Limit)
+        {
+            FLDCampPathProgress Walk;Walk.Start(Path,Foot,Now2);
+            for(double Tick=.1;Tick<2.2&&Now2+Tick<Limit;Tick+=.1)
+            {if(Walk.Observe(Path,Foot+FVector(0,0,.05),Now2+Tick)){bProgressed=true;R.Progressed(Now2+Tick);}}
+            Now2+=2.2;
+        }
+        TestFalse(TEXT("Replanning a member that never moves is never path progress"),bProgressed);
+        TestTrue(TEXT("A member that never moves reaches the dead end at the approved span despite replanning"),R.Stalled(Limit,Limit));
+        FLDCampPathProgress Walk;Walk.Start(Path,Foot,0);
+        TestTrue(TEXT("Walking on along the path is progress"),Walk.Observe(Path,FVector(40,30,0),1)&&Walk.LastSeconds==1);
+    }
 
     FString Error;
     const auto& Camp=Catalog->Get().Camps[0];

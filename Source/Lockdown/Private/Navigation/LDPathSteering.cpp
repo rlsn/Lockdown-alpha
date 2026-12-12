@@ -319,39 +319,28 @@ namespace LDPathSteering
         const FVector Forward = ToWaypoint.GetSafeNormal2D();
         const FVector Left(-Forward.Y, Forward.X, 0.);
         const FVector Height(0., 0., Capsule->GetScaledCapsuleHalfHeight());
-        // The native movement leaves a body pressed into another one a fraction of a centimetre deep, so the full capsule
-        // starts every sweep inside it: the sweeps use a capsule a contact skin thinner, which sees that body ahead of it and
-        // lets a leg leading away from it pass.
+        // The native movement leaves a body pressed into a prop a fraction of a centimetre deep, so the full capsule starts
+        // every sweep inside it: the sweeps use a capsule a contact skin thinner, which sees the prop ahead of it and lets a
+        // leg leading away from it pass.
         const FCollisionShape Shape = FCollisionShape::MakeCapsule(float(FMath::Max(1., Radius - DetourContactSkinCm)),
             float(FMath::Max(1., Capsule->GetScaledCapsuleHalfHeight() - DetourContactSkinCm)));
         FCollisionQueryParams Query = LDNativeGround::Query(*World);
         Query.AddIgnoredActor(&Body);
 
-        // A standing body (an idle camp member on the route) blocks like a prop: the navmesh path does not go round bodies.
-        const FCollisionObjectQueryParams Bodies(ECC_Pawn);
-        const auto BodySweep = [&](FHitResult& Hit, const FVector& Start, const FVector& End)
-        { return World->SweepSingleByObjectType(Hit, Start + Height, End + Height, FQuat::Identity, Bodies, Shape, Query); };
+        // Only static blockers stall a walk: bodies pass each other while walking (soft collision), so none is gone round.
         const FVector Ahead = Foot + Forward * FMath::Min(Distance, Radius * 3.);
-        FHitResult Blocker, BodyBlocker;
-        const bool bStatic = LDNativeGround::Sweep(*World, Blocker, Foot + Height, Ahead + Height, Shape, Query) && !Move->IsWalkable(Blocker);
-        const bool bBody = BodySweep(BodyBlocker, Foot, Ahead) && !BodyBlocker.bStartPenetrating;
-        if (!bStatic && !bBody) { return false; }
-        const bool bBodyBlocks = bBody && (!bStatic || BodyBlocker.Distance < Blocker.Distance);
-        if (bBodyBlocks) { Blocker = BodyBlocker; }
-        // The route resumes past the blocker: a thin prop needs a few radii, a body its own width beyond the contact too.
-        const auto* Other = bBodyBlocks ? Cast<UCapsuleComponent>(Blocker.GetComponent()) : nullptr;
-        const double Past = Other ? 2. * (Radius + Other->GetScaledCapsuleRadius()) + Radius : Radius * 4.;
-        const double Advance = FMath::Min(Distance, Blocker.Distance + Past);
+        FHitResult Blocker;
+        if (!LDNativeGround::Sweep(*World, Blocker, Foot + Height, Ahead + Height, Shape, Query) || Move->IsWalkable(Blocker)) { return false; }
+        // The route resumes a few radii past the prop.
+        const double Advance = FMath::Min(Distance, Blocker.Distance + Radius * 4.);
         const FVector Rejoin = Foot + Forward * Advance;
-        // The departure leg starts in contact and takes the thinner capsule. Past props, which never give way, every later leg
-        // must fit the body's whole width (keeping the same lift off the floor, which the floor traces below follow); other
-        // bodies are pressed against as on the departure leg.
+        // The departure leg starts in contact and takes the thinner capsule; every later leg must fit the body's whole width
+        // (keeping the same lift off the floor, which the floor traces below follow).
         const FCollisionShape Whole = FCollisionShape::MakeCapsule(float(Radius), Shape.GetCapsuleHalfHeight());
         const auto Clear = [&](const FVector& Start, const FVector& End, bool bDeparture)
         {
             FHitResult Hit;
-            if (LDNativeGround::Sweep(*World, Hit, Start + Height, End + Height, bDeparture ? Shape : Whole, Query)
-                || BodySweep(Hit, Start, End)) { return false; }
+            if (LDNativeGround::Sweep(*World, Hit, Start + Height, End + Height, bDeparture ? Shape : Whole, Query)) { return false; }
             const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector::Dist2D(Start, End) / Radius));
             for (int32 Step = 1; Step <= Steps; ++Step)
             {
@@ -467,32 +456,22 @@ namespace LDPathSteering
             && FVector::DistSquared2D(Body.GetNavAgentLocation(),Goal)<=FMath::Square(AcceptanceCm);
     }
 
-    FVector AvoidVisibleBodies(const FVector& Foot, const FVector& Waypoint, const FVector& Preferred, double Radius,
-        TConstArrayView<FBodyDisc> Others)
+    FVector2D SeparationVelocity(const FVector2D& Self, double Radius, uint32 SelfOrder, TConstArrayView<FSeparationBody> Others,
+        double CapCmPerSec)
     {
-        const FVector Direction=Preferred.GetSafeNormal2D();
-        const double Remaining=FVector::Dist2D(Foot,Waypoint);
-        if (Direction.IsNearlyZero() || Remaining<=UE_KINDA_SMALL_NUMBER) { return Preferred; }
-        double BestAlong=DBL_MAX, BestCross=0, BestClearance=0;
-        for (const FBodyDisc& Other : Others)
+        if (!(CapCmPerSec > 0.) || !(Radius > 0.)) { return FVector2D::ZeroVector; }
+        FVector2D Sum = FVector2D::ZeroVector;
+        for (const FSeparationBody& Other : Others)
         {
-            const FVector2D Delta=Other.Foot-FVector2D(Foot.X,Foot.Y);
-            const double Along=Delta.X*Direction.X+Delta.Y*Direction.Y;
-            const double Cross=Direction.X*Delta.Y-Direction.Y*Delta.X;
-            const double Clearance=Radius+Other.Radius+WaypointToleranceCm;
-            if (Along<=0 || Along>=Remaining || Along>=Clearance*3 || FMath::Abs(Cross)>=Clearance) { continue; }
-            if (Along<BestAlong || (Along==BestAlong && Cross<BestCross))
-            {
-                BestAlong=Along;
-                BestCross=Cross;
-                BestClearance=Clearance;
-            }
+            const double Reach = Radius + Other.Radius;
+            const FVector2D Delta = Self - Other.Centre;
+            const double Apart = Delta.Size();
+            const double Depth = Reach - Apart;
+            if (!(Reach > 0.) || !(Depth > 0.)) { continue; }
+            const FVector2D Direction = Apart > .5 ? Delta / Apart : FVector2D(SelfOrder < Other.Order ? 1. : -1., 0.);
+            Sum += Direction * CapCmPerSec * FMath::Min(Depth / Reach, 1.) * (Other.bAnchored ? 1. : .5);
         }
-        if (BestAlong==DBL_MAX) { return Preferred; }
-        const FVector Left(-Direction.Y,Direction.X,0);
-        const double Side=BestCross>=0 ? -1. : 1.;
-        const double Offset=(BestClearance-FMath::Abs(BestCross))*1.5;
-        return (Direction*FMath::Max(BestAlong,BestClearance)+Left*Side*Offset).GetSafeNormal2D()*Preferred.Size2D();
+        return Sum.SizeSquared() > CapCmPerSec * CapCmPerSec ? Sum.GetSafeNormal() * CapCmPerSec : Sum;
     }
 
     bool BlockedAtHeldGoal(const FVector2D& Foot, double Radius, const FVector2D& Goal, TConstArrayView<FBodyDisc> Others)

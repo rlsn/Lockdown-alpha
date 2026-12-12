@@ -319,9 +319,8 @@ bool ULDMapRegistry::ReserveSpawnAt(const FLDSpawnRequestKey& Request, const FVe
     FLDLegalGround Ground;
     if (!QueryGround(WorldRevision, FootCm, Required, SurfaceHint, Ground, Failure, Error)) { return false; }
     const FVector Origin = LDSpawnPlacement::StandingOrigin(Ground);
-    const bool bOccupied = LDSpawnPlacement::OverlapsStatic(*GetWorld(), Origin, Required)
-        || GetWorld()->OverlapAnyTestByObjectType(Origin, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
-            Required, FCollisionQueryParams(SCENE_QUERY_STAT(DemoSpawnAt)));
+    // Another body on the point does not occupy it: bodies overlap and separate (soft collision, PO 2026-12-11).
+    const bool bOccupied = LDSpawnPlacement::OverlapsStatic(*GetWorld(), Origin, Required);
     if (bOccupied)
     {
         Error = TEXT("SpawnBlocked: the selected field point is occupied.");
@@ -393,9 +392,8 @@ bool ULDMapRegistry::ReserveSpawnPlacement(const TSharedPtr<const FLDSpawnSelect
             return false;
         }
         const FVector Origin=LDSpawnPlacement::StandingOrigin(Ground);
-        bool Occupied=LDSpawnPlacement::OverlapsStatic(*GetWorld(),Origin,Required)
-            || GetWorld()->OverlapAnyTestByObjectType(Origin,FQuat::Identity,
-            FCollisionObjectQueryParams(ECC_Pawn),Required,FCollisionQueryParams(SCENE_QUERY_STAT(DemoSpawnReservation)));
+        // Another body on the point does not occupy it: bodies overlap and separate (soft collision, PO 2026-12-11).
+        bool Occupied=LDSpawnPlacement::OverlapsStatic(*GetWorld(),Origin,Required);
         for (const auto& Pair : SpawnState->Requests)
         {
             if (Pair.Value.Held && CapsulesOverlap(Origin,Pair.Value.Held->Origin,Required)) { Occupied=true; break; }
@@ -435,12 +433,9 @@ bool ULDMapRegistry::ValidateSpawnReservation(const TSharedPtr<const FLDSpawnRes
     { Error=TEXT("Spawn reservation is no longer held by this request."); return false; }
     FCollisionShape Capsule;
     if (!ContentCapsule(*Content,Capsule,Error)) { return false; }
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(DemoSpawnCommit));
-    if (PreparedBody) { Query.AddIgnoredActor(PreparedBody); }
     const FVector Origin=PreparedBody ? PreparedBody->GetActorLocation() : Reservation->Origin;
-    if (LDSpawnPlacement::OverlapsStatic(*GetWorld(),Origin,Capsule)
-        || GetWorld()->OverlapAnyTestByObjectType(Origin,FQuat::Identity,
-        FCollisionObjectQueryParams(ECC_Pawn),Capsule,Query))
+    // Another body overlapping the prepared one is no obstruction (soft collision, PO 2026-12-11).
+    if (LDSpawnPlacement::OverlapsStatic(*GetWorld(),Origin,Capsule))
     { Error=TEXT("SpawnBlocked: the prepared capsule overlaps physical collision before commit."); return false; }
     Error.Reset();
     return true;

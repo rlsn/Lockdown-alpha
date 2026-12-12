@@ -5,9 +5,11 @@
 
 namespace LDPacingDetail
 {
-const TCHAR* const DailyIds[] = {TEXT("none"), TEXT("dm_ice"), TEXT("dm_fog"), TEXT("dm_typhoon"), TEXT("dm_bumper"),
-    TEXT("dm_pinball"), TEXT("dm_swap"), TEXT("dm_livestream"), TEXT("dm_contagion"), TEXT("dm_littering"), TEXT("dm_overtime"),
-    TEXT("dm_patrol")};
+// Retired numbers (2 dm_fog, 7 dm_livestream, 9 dm_littering) keep an empty id: nothing parses to them again.
+const TCHAR* const DailyIds[] = {TEXT("none"), TEXT("dm_ice"), TEXT(""), TEXT("dm_typhoon"), TEXT("dm_bumper"),
+    TEXT("dm_pinball"), TEXT("dm_swap"), TEXT(""), TEXT("dm_contagion"), TEXT(""), TEXT("dm_overtime"),
+    TEXT("dm_patrol"), TEXT("dm_hide"), TEXT("dm_bounty"), TEXT("dm_potato"), TEXT("dm_tether"), TEXT("dm_freeskill"),
+    TEXT("dm_airdrop"), TEXT("dm_grow")};
 const TCHAR* const AffixIds[] = {TEXT("none"), TEXT("ca_overtime"), TEXT("ca_teambuild"), TEXT("ca_fridge"), TEXT("ca_bonus"),
     TEXT("ca_layoff"), TEXT("ca_audit")};
 static_assert(UE_ARRAY_COUNT(DailyIds) == LDPacing::DailyModifiers + 1, "one id per daily modifier");
@@ -17,7 +19,7 @@ static_assert(UE_ARRAY_COUNT(AffixIds) == LDPacing::CampAffixes + 1, "one id per
 const TCHAR* LDPacing::DailyId(ELDDailyModifier Modifier)
 {
     const int32 Index = int32(Modifier);
-    return Index >= 0 && Index <= DailyModifiers ? LDPacingDetail::DailyIds[Index] : TEXT("none");
+    return Index >= 0 && Index <= DailyModifiers && *LDPacingDetail::DailyIds[Index] ? LDPacingDetail::DailyIds[Index] : TEXT("none");
 }
 
 const TCHAR* LDPacing::AffixId(ELDCampAffix Affix)
@@ -30,9 +32,15 @@ ELDDailyModifier LDPacing::DailyFromId(const FString& Id)
 {
     for (int32 Index = 1; Index <= DailyModifiers; ++Index)
     {
-        if (Id.Equals(LDPacingDetail::DailyIds[Index], ESearchCase::CaseSensitive)) { return ELDDailyModifier(Index); }
+        if (*LDPacingDetail::DailyIds[Index] && Id.Equals(LDPacingDetail::DailyIds[Index], ESearchCase::CaseSensitive)) { return ELDDailyModifier(Index); }
     }
     return ELDDailyModifier::None;
+}
+
+bool LDPacing::DailyLive(ELDDailyModifier Modifier)
+{
+    const int32 Index = int32(Modifier);
+    return Index >= 1 && Index <= DailyModifiers && *LDPacingDetail::DailyIds[Index];
 }
 
 bool LDPacing::DailyAllowed(ELDDailyModifier Modifier, int32 Segment)
@@ -41,12 +49,14 @@ bool LDPacing::DailyAllowed(ELDDailyModifier Modifier, int32 Segment)
     const bool bFinal = Segment == DailySegments - 1;
     switch (Modifier)
     {
-    case ELDDailyModifier::Ice: case ELDDailyModifier::Fog: case ELDDailyModifier::Bumper: case ELDDailyModifier::Pinball:
-    case ELDDailyModifier::Contagion: case ELDDailyModifier::Littering:
+    case ELDDailyModifier::Ice: case ELDDailyModifier::Bumper: case ELDDailyModifier::Pinball: case ELDDailyModifier::Contagion:
+    case ELDDailyModifier::HideAndSeek: case ELDDailyModifier::FreeSkills: case ELDDailyModifier::GrowOnKill:
         return true;
-    case ELDDailyModifier::Typhoon: case ELDDailyModifier::Swap: case ELDDailyModifier::Overtime:
+    // The timed hotspots run on the timed field's clock, which the final does not have.
+    case ELDDailyModifier::Typhoon: case ELDDailyModifier::Swap: case ELDDailyModifier::Overtime: case ELDDailyModifier::Tether:
+    case ELDDailyModifier::AirdropRain: case ELDDailyModifier::HotPotato:
         return !bFinal;
-    case ELDDailyModifier::Livestream:
+    case ELDDailyModifier::Bounty:
         return Segment == 1 || Segment == 2;
     // The Boss walks the second and third segments; patrol day sends him out at the start of the second.
     case ELDDailyModifier::Patrol:
@@ -156,4 +166,75 @@ ELDCampAffix LDPacing::RollAffix(const FLDDemoContentParameters& Parameters, boo
     if (bLowTier) { return ELDCampAffix::None; }
     if (Roll < 0 || Roll >= Parameters.Affix.ChanceBp || Pick < 0 || Pick >= CampAffixes) { return ELDCampAffix::None; }
     return ELDCampAffix(Pick + 1);
+}
+
+bool LDPacing::DailyHidden(int64 NowMs, int64 MovedAtMs, int64 ReleasedAtMs, int64 HitAtMs, int64 StillMs, int64 RevealMs)
+{
+    const int64 ShownUntil = FMath::Max3(MovedAtMs + FMath::Max(StillMs, RevealMs), ReleasedAtMs + RevealMs,
+        HitAtMs >= 0 ? HitAtMs + RevealMs : MIN_int64);
+    return NowMs >= ShownUntil;
+}
+
+FGuid LDPacing::PickBounty(TConstArrayView<FBountyCandidate> Candidates)
+{
+    const FBountyCandidate* Best = nullptr;
+    for (const FBountyCandidate& One : Candidates)
+    {
+        if (!One.Contender.IsValid()) { continue; }
+        if (!Best || One.Kills > Best->Kills || (One.Kills == Best->Kills && (One.Level > Best->Level
+            || (One.Level == Best->Level && One.Seat < Best->Seat))))
+        {
+            Best = &One;
+        }
+    }
+    return Best ? Best->Contender : FGuid();
+}
+
+uint64 LDPacing::KillScore(bool bBounty, int64 ScaleBp)
+{
+    return bBounty ? FMath::Max<uint64>(1, uint64(FMath::Max<int64>(0, ScaleBp + 5000) / 10000)) : 1;
+}
+
+bool LDPacing::PotatoPasses(const FGuid& Holder, const FGuid& Attacker, const FGuid& Victim, const FGuid& Passer, int64 NowMs,
+    int64 PasserUntilMs)
+{
+    return Holder.IsValid() && Attacker == Holder && Victim.IsValid() && Victim != Attacker
+        && !(Victim == Passer && NowMs < PasserUntilMs);
+}
+
+int64 LDPacing::ShareBp(int64 Amount, int64 Bp)
+{
+    return Amount / 10000 * Bp + Amount % 10000 * Bp / 10000;
+}
+
+int64 LDPacing::CutCooldownMs(int64 DurationMs, int64 CutBp)
+{
+    return FMath::Max<int64>(1, ShareBp(DurationMs, 10000 - FMath::Clamp<int64>(CutBp, 0, 10000)));
+}
+
+void LDPacing::RainLandOffsets(int64 SegmentMs, int64 IntervalMs, TArray<int64>& Out)
+{
+    Out.Reset();
+    if (IntervalMs <= 0) { return; }
+    for (int64 Land = IntervalMs; Land < SegmentMs; Land += IntervalMs) { Out.Add(Land); }
+}
+
+int32 LDPacing::GrowStacksAfterKill(int32 Stacks, int32 MaxStacks)
+{
+    return FMath::Clamp(Stacks + 1, 0, FMath::Max(0, MaxStacks));
+}
+
+int64 LDPacing::GrowBp(int32 Stacks, int64 PerKillBp)
+{
+    return int64(FMath::Max(0, Stacks)) * FMath::Max<int64>(0, PerKillBp);
+}
+
+FVector LDPacing::TyphoonBend(const FVector& Heading, const FVector2D& Wind, int64 TurnBp)
+{
+    const FVector Ground = FVector(Heading.X, Heading.Y, 0.).GetSafeNormal2D();
+    const FVector Push = FVector(Wind.X, Wind.Y, 0.).GetSafeNormal2D();
+    const double Turn = double(FMath::Clamp<int64>(TurnBp, 0, 10000)) / 10000.;
+    if (Ground.IsNearlyZero() || Push.IsNearlyZero() || Turn <= 0) { return Ground; }
+    const FVector Bend = Ground * (1. - Turn) + Push * Turn;
+    return Bend.IsNearlyZero() ? Push : Bend.GetSafeNormal2D();
 }

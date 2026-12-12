@@ -6,6 +6,7 @@ FLDKeywordTerms FLDKeywordTerms::From(const FLDDemoContentParameters& Parameters
 {
     FLDKeywordTerms Terms;
     Terms.BreachPerStackP2 = Parameters.BreachPerStackP2;
+    Terms.BreachResistRatioBp = Parameters.BreachResistRatioBp;
     Terms.BreachMaxStacks = int32(FMath::Clamp<int64>(Parameters.BreachMaxStacks, 0, MAX_int32));
     Terms.BreachMs = Parameters.BreachMs;
     Terms.BurnPerSecP2 = Parameters.BurnPerSecP2;
@@ -13,6 +14,8 @@ FLDKeywordTerms FLDKeywordTerms::From(const FLDDemoContentParameters& Parameters
     Terms.BurnTickMs = Parameters.BurnTickMs;
     Terms.BurnMs = Parameters.BurnMs;
     Terms.BurnMaxStacks = int32(FMath::Clamp<int64>(Parameters.BurnMaxStacks, 0, MAX_int32));
+    Terms.BurnSkillRatioPerSecBp = Parameters.Elements.BurnSkillRatioPerSecBp;
+    Terms.BurnSkillStacks = Terms.BurnMaxStacks;
     Terms.SkillGrowthPerLevelBp = Parameters.SkillGrowthPerLevelBp;
     return Terms;
 }
@@ -38,9 +41,17 @@ namespace LDCombatKeywords
         return int64(BreachStacks(Breach, AtMs)) * FMath::Max<int64>(Terms.BreachPerStackP2, 0);
     }
 
+    int64 BreachPerStackP2(int64 ResistanceP2, const FLDKeywordTerms& Terms)
+    {
+        const int64 Resist = FMath::Max<int64>(ResistanceP2, 0);
+        const int64 RatioBp = FMath::Clamp<int64>(Terms.BreachResistRatioBp, 0, 10000);
+        return FMath::Max<int64>(FMath::Max<int64>(Terms.BreachPerStackP2, 0), Resist / 10000 * RatioBp + Resist % 10000 * RatioBp / 10000);
+    }
+
     int64 BreachedResistanceP2(int64 ResistanceP2, const FLDCombatSharedBreach& Breach, int64 AtMs, const FLDKeywordTerms& Terms)
     {
-        return FMath::Max<int64>(0, ResistanceP2 - FMath::Clamp<int64>(BreachFlatP2(Breach, AtMs, Terms), 0, MAX_int32));
+        const int64 Cut = int64(BreachStacks(Breach, AtMs)) * BreachPerStackP2(ResistanceP2, Terms);
+        return FMath::Max<int64>(0, ResistanceP2 - FMath::Clamp<int64>(Cut, 0, MAX_int32));
     }
 
     bool ExpireBreach(FLDCombatSharedBreach& Breach, int64 AtMs)
@@ -60,9 +71,17 @@ namespace LDCombatKeywords
         return Base + AP / 10000 * Ratio + AP % 10000 * Ratio / 10000;
     }
 
-    int64 BurnLayerTickP2(const FLDCombatBurnLayer& Layer, const FLDKeywordTerms& Terms)
+    int64 BurnLayerRateP2(const FLDCombatBurnLayer& Layer, int32 Index, const FLDKeywordTerms& Terms)
     {
-        const int64 PerSecond = BurnLayerPerSecondP2(Layer.Level, Layer.SourceAPP2, Terms);
+        const int64 Flat = BurnLayerPerSecondP2(Layer.Level, Layer.SourceAPP2, Terms);
+        if (Index < 0 || Index >= Terms.BurnSkillStacks || Layer.SkillRowP2 <= 0) { return Flat; }
+        const int64 Row = Layer.SkillRowP2, Ratio = FMath::Max<int64>(Terms.BurnSkillRatioPerSecBp, 0);
+        return FMath::Max(Flat, Row / 10000 * Ratio + Row % 10000 * Ratio / 10000);
+    }
+
+    int64 BurnLayerTickP2(const FLDCombatBurnLayer& Layer, int32 Index, const FLDKeywordTerms& Terms)
+    {
+        const int64 PerSecond = BurnLayerRateP2(Layer, Index, Terms);
         const int64 TickMs = FMath::Max<int64>(Terms.BurnTickMs, 0);
         return PerSecond / 1000 * TickMs + PerSecond % 1000 * TickMs / 1000;
     }
@@ -143,10 +162,11 @@ namespace LDCombatKeywords
         Out.Reset();
         OutTickAtMs = NextBurnTickAtMs(Burn);
         if (Terms.BurnTickMs <= 0 || OutTickAtMs == MAX_int64 || OutTickAtMs > AtMs) { return false; }
-        for (FLDCombatBurnLayer& Layer : Burn.Layers)
+        for (int32 Index = 0; Index < Burn.Layers.Num(); ++Index)
         {
+            FLDCombatBurnLayer& Layer = Burn.Layers[Index];
             if (Layer.NextTickAtMs != OutTickAtMs) { continue; }
-            if (Layer.NextTickAtMs <= Layer.ExpiresAtMs) { ShareOf(Out, Layer).DamageP2 += BurnLayerTickP2(Layer, Terms); }
+            if (Layer.NextTickAtMs <= Layer.ExpiresAtMs) { ShareOf(Out, Layer).DamageP2 += BurnLayerTickP2(Layer, Index, Terms); }
             Layer.NextTickAtMs = Layer.NextTickAtMs > MAX_int64 - Terms.BurnTickMs ? MAX_int64 : Layer.NextTickAtMs + Terms.BurnTickMs;
         }
         Burn.Layers.RemoveAll([](const FLDCombatBurnLayer& Layer) { return Layer.NextTickAtMs > Layer.ExpiresAtMs; });
@@ -156,10 +176,11 @@ namespace LDCombatKeywords
     void BurnRemainingShares(const FLDCombatBurn& Burn, const FLDKeywordTerms& Terms, TArray<FLDBurnTickShare>& Out)
     {
         Out.Reset();
-        for (const FLDCombatBurnLayer& Layer : Burn.Layers)
+        for (int32 Index = 0; Index < Burn.Layers.Num(); ++Index)
         {
+            const FLDCombatBurnLayer& Layer = Burn.Layers[Index];
             const int32 Ticks = BurnLayerTicksLeft(Layer, Terms);
-            if (Ticks > 0) { ShareOf(Out, Layer).DamageP2 += BurnLayerTickP2(Layer, Terms) * Ticks; }
+            if (Ticks > 0) { ShareOf(Out, Layer).DamageP2 += BurnLayerTickP2(Layer, Index, Terms) * Ticks; }
         }
         Out.RemoveAll([](const FLDBurnTickShare& Share) { return Share.DamageP2 <= 0; });
     }

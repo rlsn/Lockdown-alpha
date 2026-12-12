@@ -816,19 +816,6 @@ void ULDNavigationComponent::Face(const FVector& Direction)
     if (Body && !Direction.IsNearlyZero()) { Body->SetFacing(Direction.Rotation().Yaw); }
 }
 
-FVector ULDNavigationComponent::AvoidObservedRestBodies(const ALDCharacter& Body, const FVector& Waypoint, const FVector& Preferred,
-    const FLDWorldView& View, const FGuid& Self) const
-{
-    const double Radius=Body.GetCapsuleComponent()->GetScaledCapsuleRadius();
-    TArray<LDPathSteering::FBodyDisc> Others;
-    for (const FLDObservedUnitView& Unit : View.Units)
-    {
-        if (Unit.Kind==ELDObservedUnitKind::Contender && Unit.ContenderId!=Self)
-        { Others.Add({FVector2D(Unit.FeetCm.X,Unit.FeetCm.Y),Radius}); }
-    }
-    return LDPathSteering::AvoidVisibleBodies(Body.GetNavAgentLocation(),Waypoint,Preferred,Radius,Others);
-}
-
 void ULDNavigationComponent::TickComponent(float Delta, ELevelTick TickType, FActorComponentTickFunction* Function)
 {
     Super::TickComponent(Delta,TickType,Function);
@@ -879,14 +866,6 @@ void ULDNavigationComponent::TickComponent(float Delta, ELevelTick TickType, FAc
     if (LDPathSteering::AtGoal(*Body,Destination,AcceptanceRadius)) { bFollowing=false; LDPathSteering::HaltLocomotion(Body); return; }
     LDPathSteering::RouteAroundCreations(Points,PointIndex,*Body);
     FVector Input=LDPathSteering::Steering(Points,PointIndex,*Body);
-    const ALDGameState* Public=GetWorld()->GetGameState<ALDGameState>();
-    const ALDWorldViewRelay* Relay=PC->LocalView();
-    const FLDObservedFrameRead Read=Relay?Relay->ReadObservedFrame():FLDObservedFrameRead();
-    if (FollowKind==ELDSpatialOrderKind::MoveGround && Public && Public->PublicMatch.Generation==PC->OwnerState.Match
-        && Public->PublicMatch.Timeline.Stage==ELDMatchStage::Rest && Points.IsValidIndex(PointIndex)
-        && Read.Frame && Read.Status==ELDObservedViewStatus::Current
-        && Read.Frame->MatchGeneration==PC->OwnerState.Match && Read.Frame->ObserverLife==PC->OwnerState.Life)
-    { Input=AvoidObservedRestBodies(*Body,Points[PointIndex],Input,*Read.Frame,PC->OwnerState.ContenderId); }
     Body->AddMovementInput(Input,1.);
     Face(Input);
     if (Body->GetCharacterMovement()->IsFalling()) { LastProgress=Now; return; }
@@ -1223,15 +1202,19 @@ void ULDNavigationComponent::TickPointer()
                     const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
                     const FVector BodyAt=Pawn?Pawn->GetActorLocation():FVector::ZeroVector;
                     const FLDWorldRevision World=Registry?Registry->Revision():FLDWorldRevision();
+                    // Asked again only when the pointer's ground moves to another 25 cm cell or the body to another 50 cm one.
+                    const auto Cell=[](const FVector& At,double Size)
+                    { return FIntVector(FMath::FloorToInt32(At.X/Size),FMath::FloorToInt32(At.Y/Size),FMath::FloorToInt32(At.Z/Size)); };
+                    const FIntVector GroundCell=Cell(GroundHit.ImpactPoint,CursorGroundCellCm), BodyCell=Cell(BodyAt,CursorBodyCellCm);
                     const bool bSameQuestion=CursorProbedAt>=0. && RealNow-CursorProbedAt<1. && CursorProbePawn.Get()==Pawn
-                        && CursorProbeGround==GroundHit.ImpactPoint && CursorProbeBody==BodyAt && !(CursorProbeWorld!=World);
+                        && CursorProbeGround==GroundCell && CursorProbeBody==BodyCell && !(CursorProbeWorld!=World);
                     if (!bSameQuestion)
                     {
                         bool bKnown=false;
                         const bool bReachable=ProbeGround(GroundHit.ImpactPoint,bKnown);
                         bCursorGroundBlocked=bKnown && !bReachable;
-                        CursorProbeGround=GroundHit.ImpactPoint;
-                        CursorProbeBody=BodyAt;
+                        CursorProbeGround=GroundCell;
+                        CursorProbeBody=BodyCell;
                         CursorProbePawn=Pawn;
                         CursorProbeWorld=World;
                         CursorProbedAt=RealNow;

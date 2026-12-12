@@ -26,6 +26,8 @@
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
 #include "Combat/LDCombatElements.h"
+#include "Combat/LDChainRules.h"
+#include "UI/LDChainCodex.h"
 #include "Framework/LDPlayerController.h"
 #include "InputKeyEventArgs.h"
 #include "NiagaraComponent.h"
@@ -49,6 +51,7 @@
 #include "Core/LDLog.h"
 #include "Probes/LDSlateProbeInput.h"
 #include "World/LDCampMember.h"
+#include "World/LDCampDirector.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Framework/Application/SlateApplication.h"
 
@@ -243,8 +246,21 @@ public:
     }
     // A page that waits with the stage clock running is waiting for the match's own schedule (a locker, the arena, the
     // dealer): the clock runs ten times faster meanwhile, which spends the same stage time the wait would have.
+    // The arena's page when an arena is up and its page is still ahead (INDEX_NONE otherwise).
+    int32 ArenaAhead(ALDPlayerController& PC) const
+    {
+        const FLDPublicMatchView* View=Match(PC);
+        if(!View||View->Objective.Kind!=ELDObjectiveKind::Arena
+            ||(View->Objective.Phase!=ELDObjectivePhase::Announced&&View->Objective.Phase!=ELDObjectivePhase::Open)){return INDEX_NONE;}
+        const int32 Index=Pages.FindLastByPredicate([](const FPage& Planned){return Planned.Name==TEXT("Match_Arena");});
+        return Index>Page?Index:INDEX_NONE;
+    }
     void Hurry(ALDPlayerController& PC,double Now)
     {
+        HurriedAt=Now;
+        // An arena's whole life is field time: five seconds every half second ran through it while Match_Locker waited
+        // for a locker. Tick moves the arena's page in front of the waiting one instead.
+        if(ArenaAhead(PC)!=INDEX_NONE){return;}
         if(Once(Now,1000+int32((Now-PageAt)/.5),1.)){Dev(PC,ELDDevTestOp::AdvanceCountdown,5);}
     }
     // Waits Seconds after the page's first Enter call (a settle time for transitions and fades).
@@ -263,6 +279,22 @@ public:
                 return Settled(Now,.6);
             }});
         Pages.Add({TEXT("Front_Codex"),[this](ALDPlayerController& PC,double Now){if(Once(Now,0)){Click(PC.RootUI,TEXT("ChainCodex"));}return Settled(Now,1.);}});
+        // The codex with found chains: two keys this computer "found" (written to the fresh UserDir's codex slot), then reopened.
+        Pages.Add({TEXT("Front_CodexFound"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0))
+                {
+                    Click(PC.RootUI,TEXT("ChainCodexBack"));
+                    const auto Step=[](const TCHAR* Reaction){return LDChain::ReactionStep(Reaction).ToString();};
+                    TArray<FLDChainCodexEntry> Entries;
+                    const int64 At=FDateTime::UtcNow().ToUnixTimestamp();
+                    LDChainCodex::Record(Entries,Step(TEXT("conduct"))+TEXT(">")+Step(TEXT("overload")),2,At-60);
+                    LDChainCodex::Record(Entries,Step(TEXT("fog"))+TEXT(">")+Step(TEXT("melt"))+TEXT(">")+Step(TEXT("freeze")),3,At);
+                    LDChainCodex::Save(Entries);
+                }
+                if(Once(Now,1,.4)){Click(PC.RootUI,TEXT("ChainCodex"));}
+                return Settled(Now,1.4);
+            }});
         // The start page holds text boxes, which must not restyle while shown: each size closes it, switches resolution and
         // text scale, then reopens it.
         for(int32 Index=0;Index<4;++Index)
@@ -395,6 +427,126 @@ public:
         },15.,false});
     }
 
+    // -LDUICoveragePages names only Match_Tether pages: 连体婴 fixed for the first field (DEV hotspot preset), the host alone
+    // with its AI. The invulnerable host calls one AI beside it (DEV BringResearchAI, then holds it still) and is shot tied
+    // (its own view: the rope, both status badges, the partner's name); once that rope lets go the host and that AI may not
+    // tie again for the re-tie wait, so a second AI called to the same spot ties to the first and the host is shot watching
+    // their rope as a third party.
+    bool WantsOnlyTether() const
+    {
+        for(const FString& Prefix:Wanted){if(!Prefix.StartsWith(TEXT("Match_Tether"))){return false;}}
+        return !Wanted.IsEmpty();
+    }
+    FGuid TetherFirst;
+    double FreeAt=-1.;
+    TArray<FGuid> RivalAIs(ALDPlayerController& PC) const
+    {
+        TArray<FGuid> Out;
+        if(const ALDGameState* GS=PC.GetWorld()->GetGameState<ALDGameState>())
+        {for(const FLDLobbyMember& M:GS->DemoLobby.Members){if(M.Kind==ELDContenderKind::OpponentAI){Out.Add(M.ContenderId);}}}
+        return Out;
+    }
+    void AIOp(ALDPlayerController& PC,ELDDevTestOp Op,int64 Amount,const FGuid& Target)
+    {
+        ELDGrowthReason Reason=ELDGrowthReason::None;
+        PC.SubmitDevTest(Op,Amount,Reason,NAME_None,0,0,FVector::ZeroVector,FLDResearchBuild(),Target);
+    }
+    static void StepHost(ALDPlayerController& PC,const FVector& At)
+    {
+        ELDGrowthReason Reason=ELDGrowthReason::None;
+        PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,At);
+    }
+    static FGuid OwnPartner(ALDPlayerController& PC)
+    {
+        const FLDPublicMatchView* View=Match(PC);
+        return View?View->Daily.TetherPartner(PC.OwnerState.ContenderId):FGuid();
+    }
+    void PlanTether()
+    {
+        Pages.RemoveAll([](const FPage& Planned){return Planned.Name!=TEXT("Lobby_Solo");});
+        Pages.Add({TEXT("Tether_Room"),[this](ALDPlayerController& PC,double Now)
+            {if(Once(Now,0)){PC.SetDemoAICount(6);}return Settled(Now,1.5);},10.,false});
+        Pages.Add({TEXT("Tether_Rest"),[this](ALDPlayerController& PC,double Now)
+            {
+                // The DEV preset op applies from the next match start and is refused in the lobby; the probe runs on the
+                // host, so it sets the same preset on the authority before this match starts.
+                if(Once(Now,0))
+                {
+                    if(auto* Mode=PC.GetWorld()->GetAuthGameMode<ALDGameMode>()){Mode->DevDailyPreset=ELDDailyModifier::Tether;}
+                }
+                if(Once(Now,1,.5)){PC.SetDemoReady(true);PC.StartDemoMatch();}
+                if(InPhase(PC,ELDMatchPhase::Lobby)&&Once(Now,2,4.)){PC.StartDemoMatch();}
+                return InPhase(PC,ELDMatchPhase::Rest)&&Settled(Now,2.);
+            },60.,false});
+        Pages.Add({TEXT("Tether_Field"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){HeldAt=-1.;}
+                const FLDPublicMatchView* View=Match(PC);
+                const bool bField=InPhase(PC,ELDMatchPhase::Development)&&PC.OwnerState.LifePhase==ELDLifePhase::Alive;
+                if(!bField){if(Once(Now,100+int32((Now-PageAt)/3.),1.)){Dev(PC,ELDDevTestOp::SkipPreparation,0);}return false;}
+                if(HeldAt<0.){HeldAt=Now;if(PC.RootUI){PC.RootUI->CloseTopModal();PC.RootUI->CloseTopPanel();}}
+                // One DEV command in flight at a time: invulnerable, then the stage clock held (bodies go on).
+                if(Now-HeldAt>=.3&&Once(Now,1)){Dev(PC,ELDDevTestOp::SetInvulnerable,1);}
+                if(Now-HeldAt>=1.5&&Once(Now,2)){Dev(PC,ELDDevTestOp::SetCountdownPaused,1);}
+                // An open plaza on L_Demo's west side: the spawn spot varies, and a kerb or hedge between two bodies hides
+                // one end (and with it the rope) from the host.
+                if(Now-HeldAt>=2.5&&Once(Now,4)){StepHost(PC,FVector(-10421,633,452));}
+                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(Ring&&Ring->IsOpen()&&Once(Now,3,.5)){PC.HUDUI->ToggleWorkshop();}
+                // Past the spawn protection, with the hotspot running.
+                return View&&View->Daily.Active==ELDDailyModifier::Tether&&Now-HeldAt>=5.;
+            },90.,false});
+        Pages.Add({TEXT("Match_TetherOwn"),[this](ALDPlayerController& PC,double Now)
+            {
+                const TArray<FGuid> AIs=RivalAIs(PC);
+                if(AIs.IsEmpty()){return false;}
+                if(Once(Now,0)){HeldAt=-1.;}
+                if(!OwnPartner(PC).IsValid())
+                {
+                    // Called 2.5 m ahead of the host (again every few seconds until the rope forms), then held still.
+                    for(int32 Try=0;Try<8;++Try){if(Once(Now,10+Try,Try*3.)){AIOp(PC,ELDDevTestOp::BringResearchAI,0,AIs[0]);}}
+                    return false;
+                }
+                if(HeldAt<0.){HeldAt=Now;TetherFirst=OwnPartner(PC);}
+                if(Once(Now,1)){AIOp(PC,ELDDevTestOp::SetResearchAIPaused,1,TetherFirst);}
+                if(Now-HeldAt>=.6&&Once(Now,2)){AIOp(PC,ELDDevTestOp::SetResearchAIPaused,1,TetherFirst);}
+                return Now-HeldAt>=1.2;
+            },40.});
+        Pages.Add({TEXT("Match_TetherThird"),[this](ALDPlayerController& PC,double Now)
+            {
+                TArray<FGuid> AIs=RivalAIs(PC);
+                AIs.Remove(TetherFirst);
+                const FLDPublicMatchView* View=Match(PC);
+                if(AIs.IsEmpty()||!View){return false;}
+                if(Once(Now,0)){HeldAt=-1.;FreeAt=-1.;}
+                // The host's own rope lets go first. In its re-tie wait the host steps 2 m back (the first AI's spot is
+                // taken, so a call lands beside the host instead), then the second AI is called: it stands closer to the
+                // first AI than to the host, so those two are tied and the host watches.
+                if(OwnPartner(PC).IsValid()&&HeldAt<0.){FreeAt=-1.;return false;}
+                if(FreeAt<0.){FreeAt=Now;}
+                const FGuid Called=AIs[0];
+                const FLDDailyTetherView* Watched=View->Daily.Tethers.FindByPredicate([&PC,&Called](const FLDDailyTetherView& Tie)
+                    {return Tie.PartnerOf(Called).IsValid()&&!Tie.PartnerOf(PC.OwnerState.ContenderId).IsValid();});
+                if(!Watched)
+                {
+                    // Any side step keeps the call 2 m from the first AI and 2.5 m from the host; three directions are
+                    // tried in case one is not floor.
+                    const FVector Steps[3]={FVector(-200,0,0),FVector(0,200,0),FVector(0,-200,0)};
+                    for(int32 Try=0;Try<3;++Try)
+                    {
+                        const APawn* Own=PC.GetPawn();
+                        if(Own&&Now-FreeAt>=Try*3.&&Once(Now,20+Try)){StepHost(PC,Own->GetActorLocation()+Steps[Try]+FVector(0,0,120));}
+                        if(Now-FreeAt>=.8+Try*3.&&Once(Now,10+Try)){AIOp(PC,ELDDevTestOp::BringResearchAI,0,Called);}
+                    }
+                    return false;
+                }
+                if(HeldAt<0.){HeldAt=Now;}
+                if(Once(Now,1)){AIOp(PC,ELDDevTestOp::SetResearchAIPaused,1,Called);}
+                if(Now-HeldAt>=.5&&Once(Now,2)){AIOp(PC,ELDDevTestOp::SetResearchAIPaused,1,Called);}
+                return Now-HeldAt>=1.;
+            },60.});
+    }
+
     void PlanMatch()
     {
         Pages.Add({TEXT("Lobby_Solo"),[this](ALDPlayerController& PC,double Now){return PC.RootUI&&InPhase(PC,ELDMatchPhase::Lobby)&&Settled(Now,4.);}});
@@ -431,8 +583,22 @@ public:
                 if(Once(Now,3,.2)){Dev(PC,ELDDevTestOp::SetDailyPreset,0);}
                 if(Once(Now,1,.5)){PC.SetDemoReady(true);PC.StartDemoMatch();}
                 if(InPhase(PC,ELDMatchPhase::Lobby)&&Once(Now,2,4.)){PC.StartDemoMatch();}
-                return InPhase(PC,ELDMatchPhase::Rest)&&Settled(Now,8.);
+                return InPhase(PC,ELDMatchPhase::Rest)&&Settled(Now,8.)&&PC.RootUI&&!PC.RootUI->IsBumperShown();
             },60.});
+        // The Workshop key during the open vote: the build page replaces the band; only the vote chip stays by the score clock.
+        Pages.Add({TEXT("Match_VoteChip"),[this](ALDPlayerController& PC,double Now)
+            {
+                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(Ring&&!Ring->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
+                return Ring&&Ring->IsOpen()&&Settled(Now,1.);
+            }});
+        // The key again while the vote is open: back to the band across the top centre, three cards side by side.
+        Pages.Add({TEXT("Match_VoteClosed"),[this](ALDPlayerController& PC,double Now)
+            {
+                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(Ring&&Ring->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
+                return Ring&&!Ring->IsOpen()&&Settled(Now,1.);
+            }});
         if (Wanted.Num()==1 && Wanted[0]==TEXT("Match_RestArtPerformance"))
         {
             PlanArtPerformance();
@@ -614,12 +780,13 @@ public:
         {
             FPage& Count=Pages.Add_GetRef({TEXT("Match_StageCount"),[this](ALDPlayerController& PC,double Now)
             {
-                // The opening rest runs out by itself (REST.OpeningBuildSec): its own last seconds are the countdown.
+                // The opening rest runs out by itself (REST.OpeningBuildSec): its own last seconds are the countdown. The wait is
+            // up to the whole 57 s build when the pages before it ran fast (a -LDUICoveragePages run), plus the countdown.
                 if(Once(Now,0)){Resize(PC,1920,1080);StageBase=PC.HUDUI?PC.HUDUI->MomentStageAt():-1.;Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
                 ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
                 if(Ring&&Ring->IsOpen()&&Once(Now,3,.3)){PC.HUDUI->ToggleWorkshop();}
                 return PC.HUDUI&&PC.HUDUI->HasStageCount()&&Settled(Now,.6);
-            },50.});
+            },70.});
             Count.Only=0;
         }
         Pages.Add({TEXT("Match_StageCard"),[this](ALDPlayerController& PC,double Now)
@@ -651,19 +818,44 @@ public:
                 return Workshop->IsOpen()&&Settled(Now,2.);
             },20.});
         // A real death: the level-1 host, not invulnerable, stands in DEV ownerless fire and miasma at its feet until it
-        // falls; the death banner, the damage recap and the spawn choice follow from the authority.
-        Pages.Add({TEXT("Match_Death"),[this](ALDPlayerController& PC,double Now)
+        // falls; the death panel follows from the authority. First with the build page open as death opens it (the small
+        // panel between its columns), then a second death with the page closed (the full death view: recap and spawn choice).
+        const auto Burn=[this](ALDPlayerController& PC,double Now,int32 First)
+        {
+            for(int32 Try=0;Try<30;++Try)
             {
+                if(Once(Now,First+Try,.5+Try*2.)){Dev(PC,ELDDevTestOp::SpawnGroundState,Try%2==0?int64(ELDGroundStateKind::Fire):int64(ELDGroundStateKind::Miasma));}
+            }
+        };
+        Pages.Add({TEXT("Match_DeathBuild"),[this,Burn](ALDPlayerController& PC,double Now)
+            {
+                // The stage clock holds through both deaths (the field sites after them still need the field); the
+                // first field site page lets it run again.
+                if(Once(Now,99)){Dev(PC,ELDDevTestOp::SetCountdownPaused,1);}
                 ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
-                if(Ring&&Ring->IsOpen()&&Once(Now,40)){Ring->ProbeClick(ULDWorkshop::EHit::Tab,INDEX_NONE,int32(ULDWorkshop::ETab::Offers));PC.HUDUI->ToggleWorkshop();}
-                if(PC.OwnerState.LifePhase==ELDLifePhase::Dead){return Settled(Now,1.)&&Now-DeadAt>=1.5;}
-                DeadAt=Now;
-                for(int32 Try=0;Try<30;++Try)
+                if(PC.OwnerState.LifePhase==ELDLifePhase::Dead)
                 {
-                    if(Once(Now,Try,.5+Try*2.)){Dev(PC,ELDDevTestOp::SpawnGroundState,Try%2==0?int64(ELDGroundStateKind::Fire):int64(ELDGroundStateKind::Miasma));}
+                    if(Ring&&!Ring->IsOpen()&&Once(Now,40)){PC.HUDUI->ToggleWorkshop();}
+                    return Ring&&Ring->IsOpen()&&Now-DeadAt>=.8;
                 }
+                DeadAt=Now;
+                Burn(PC,Now,0);
                 return false;
             },75.});
+        Pages.Add({TEXT("Match_Death"),[this,Burn](ALDPlayerController& PC,double Now)
+            {
+                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(PC.OwnerState.LifePhase==ELDLifePhase::Alive){bSecondLife=true;}
+                if(!bSecondLife){return false;}
+                if(PC.OwnerState.LifePhase==ELDLifePhase::Dead)
+                {
+                    if(Ring&&Ring->IsOpen()&&Once(Now,40)){PC.HUDUI->ToggleWorkshop();}
+                    return Ring&&!Ring->IsOpen()&&Now-DeadAt>=.8;
+                }
+                DeadAt=Now;
+                Burn(PC,Now,100);
+                return false;
+            },120.});
         Pages.Add({TEXT("Match_Respawned"),[this](ALDPlayerController& PC,double Now)
             {
                 if(PC.OwnerState.LifePhase!=ELDLifePhase::Alive){HeldAt=-1.;return false;}
@@ -818,7 +1010,20 @@ public:
             {
                 const FLDPublicMatchView* View=Match(PC);
                 if(Once(Now,0)){Resize(PC,1920,1080);}
-                return View&&View->Objective.Phase==ELDObjectivePhase::Open&&!View->Objective.bContested&&View->Objective.SprayMs>=900;
+                if(!View||View->Objective.Phase!=ELDObjectivePhase::Open){return false;}
+                // The DEV teleport may have set the host on a prop top inside the flag with no route back to the field: the
+                // body unstuck moves it out after 5 s (LD_BODY_UNSTUCK reason=NoRoute), often as the guest leaves. Back
+                // inside, once a second, at another point of the flag's ring.
+                const APawn* Self=PC.GetPawn();
+                const int32 Try=int32(Now-PageAt);
+                if(Self&&FVector::Dist2D(Self->GetActorLocation(),View->Objective.CentreCm)>=150.&&Once(Now,10+Try))
+                {
+                    const double Angle=.7+Try*2.4;
+                    ELDGrowthReason Reason=ELDGrowthReason::None;
+                    PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,
+                        View->Objective.CentreCm+FVector(FMath::Cos(Angle)*110.,FMath::Sin(Angle)*110.,120.));
+                }
+                return !View->Objective.bContested&&View->Objective.SprayMs>=900;
             },30.});
             Spray.Only=0;
         }
@@ -924,7 +1129,7 @@ public:
                 return false;
             },60.,false});
         // The own personal commission (D3): assigned at the second field's camp-marker reveal. The page waits for it with the
-        // stage clock running, then holds the clock and shoots the tracker line and the commission camps' edge plates.
+        // stage clock running, then holds the clock and shoots the minimap's commission strip and the camps' plates and arrow.
         Pages.Add({TEXT("Match_Commission"),[this](ALDPlayerController& PC,double Now)
             {
                 if(Once(Now,0))
@@ -971,33 +1176,45 @@ public:
         DealerPages.Add({TEXT("Match_PeddlerReward"),[this](ALDPlayerController& PC,double Now)
             {
                 const auto* Mode=PC.GetWorld()->GetAuthGameMode<ALDGameMode>();
-                if(!Mode||!PC.Navigation){return false;}
+                if(!Mode||!Mode->Camps||!PC.Navigation){return false;}
                 if(Once(Now,0))
                 {
                     HeldAt=-1.;
                     ELDGrowthReason Reason=ELDGrowthReason::None;
                     PC.SubmitDevTest(ELDDevTestOp::SetAttribute,150000,Reason,NAME_None,0,uint8(ELDDemoBonusStat::ADFlat));
                 }
-                // The dealer's body by its camp: once it has been clicked and no body stands there any more, it is beaten
-                // (the plan's own flags only tell that it came out and that its time ran out).
-                const ALDCharacter* Dealer=nullptr;double Best=FMath::Square(900.);
-                for(TActorIterator<ALDCampMemberCharacter> It(PC.GetWorld());It;++It)
-                {
-                    const double Distance=FVector::DistSquared2D(It->GetActorLocation(),DealerSite);
-                    if(!It->IsHidden()&&Distance<Best){Best=Distance;Dealer=*It;}
-                }
+                // The dealer's own body (the camp director's dealer life), not whichever camp member stands nearest its camp:
+                // the camp's own members and the next camps stand there too, so the nearest one was often not the dealer and
+                // there was always one. Once clicked and its life is over, it is beaten (or its time ran out).
+                ALDCharacter* Dealer=nullptr;
+                if(Mode->Camps->IsPeddlerAlive()
+                    &&Mode->ResolveBody(Mode->GetMatchContext(),Mode->Camps->GetPeddlerBody(),Dealer)!=ELDCommitReject::None){Dealer=nullptr;}
                 // Only a dealer this page clicked counts: without one the page times out and is reported as missed.
                 if(!Dealer&&bDealerClicked)
                 {
                     if(HeldAt<0.){HeldAt=Now;PC.Navigation->DevSetPointer(TOptional<FVector2D>());}
                     return Now-HeldAt>=2.5;
                 }
+                const APawn* Self=PC.GetPawn();
                 for(int32 Try=0;Try<25;++Try)
                 {
-                    if(!Once(Now,1+Try,1.+Try*1.2)){continue;}
-                    if(Dealer){bDealerClicked=true;}
+                    if(!Once(Now,1+Try,1.+Try*1.2)||!Dealer||!Self){continue;}
+                    // The dealer walks its rounds: a host left out of reach jumps beside it again (field only, as Match_Kill).
+                    // Each try another side: one side can have no standable surface under it (the teleport is refused).
+                    if(FVector::Dist2D(Self->GetActorLocation(),Dealer->GetActorLocation())>320.)
+                    {
+                        if(InPhase(PC,ELDMatchPhase::Development))
+                        {
+                            static const FVector Around[]={FVector(140,0,0),FVector(0,140,0),FVector(-140,0,0),FVector(0,-140,0),FVector::ZeroVector};
+                            ELDGrowthReason Reason=ELDGrowthReason::None;
+                            PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,
+                                Dealer->GetActorLocation()+Around[Try%UE_ARRAY_COUNT(Around)]+FVector(0,0,120));
+                        }
+                        continue;
+                    }
                     FVector2D Screen;
-                    if(Dealer&&PC.ProjectWorldLocationToScreen(Dealer->GetActorLocation(),Screen)){PC.Navigation->DevSetPointer(Screen);PC.Navigation->ClickMove();}
+                    if(PC.ProjectWorldLocationToScreen(Dealer->GetActorLocation(),Screen))
+                    {bDealerClicked=true;PC.Navigation->DevSetPointer(Screen);PC.Navigation->ClickMove();}
                 }
                 return false;
             },45.});
@@ -1020,7 +1237,10 @@ public:
                 if(bDealerInserted){return true;}
                 if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
                 const auto* Mode=PC.GetWorld()->GetAuthGameMode<ALDGameMode>();
-                const bool bThere=Mode&&(Mode->GetPeddler().bGone||DealerOut(PC));
+                // A dealer whose placement stayed blocked through its window never comes out: past its leave time there
+                // is nothing to wait for, and hurrying on ran the clock through the final.
+                const bool bThere=Mode&&(Mode->GetPeddler().bGone||DealerOut(PC)
+                    ||(!Mode->GetPeddler().bSpawned&&Mode->GetFieldNowMs()>=Mode->GetPeddler().LeaveT));
                 if(!bThere){Hurry(PC,Now);}
                 return bThere;
             },240.,false});
@@ -1043,6 +1263,21 @@ public:
             {
                 if(Once(Now,0)){Click(PC.RootUI,TEXT("MatchRules"));}
                 return Settled(Now,.8);
+            }});
+        // The rule reference's 元素 and 元素反应 tables (the menu and the panel opened first when a page runs alone).
+        Pages.Add({TEXT("Match_MenuRulesElements"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)&&PC.RootUI&&!PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}
+                if(Once(Now,1,.2)&&PC.RootUI&&!PC.RootUI->IsRulesOpen()){Click(PC.RootUI,TEXT("MatchRules"));}
+                if(Once(Now,2,.4)){Click(PC.RootUI,TEXT("RulesTab3"));}
+                return Settled(Now,1.2);
+            }});
+        Pages.Add({TEXT("Match_MenuRulesReactions"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)&&PC.RootUI&&!PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}
+                if(Once(Now,1,.2)&&PC.RootUI&&!PC.RootUI->IsRulesOpen()){Click(PC.RootUI,TEXT("MatchRules"));}
+                if(Once(Now,2,.4)){Click(PC.RootUI,TEXT("RulesTab4"));}
+                return Settled(Now,1.2);
             }});
         Pages.Add({TEXT("Match_MenuPressed"),[this](ALDPlayerController& PC,double Now)
             {
@@ -1118,6 +1353,12 @@ public:
                 }
                 return Settled(Now,1.);
             }});
+        // The blueprint page with this match's record (saved when the result locked).
+        Pages.Add({TEXT("Match_ResultsBlueprint"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(PC.BuildBlueprints&&!PC.BuildBlueprints->IsViewerOpen()&&Once(Now,0,.5)){PC.BuildBlueprints->ToggleViewer();}
+                return PC.BuildBlueprints&&PC.BuildBlueprints->IsViewerOpen()&&Settled(Now,1.6);
+            }});
     }
     double ResultsSeen=-1.;
     static int32 Guests(ALDPlayerController& PC)
@@ -1146,7 +1387,10 @@ public:
         Pages.Add({TEXT("Guest_Started"),[this](ALDPlayerController& PC,double Now)
             {
                 for(int32 Try=0;Try<200;++Try){if(InPhase(PC,ELDMatchPhase::Lobby)&&!PC.OwnerState.bReady&&Once(Now,Try,2.*Try)){PC.SetDemoReady(true);}}
-                return !InPhase(PC,ELDMatchPhase::Lobby)&&!InPhase(PC,ELDMatchPhase::Starting)&&Settled(Now,8.);
+                // After the load bumper (an ink screen over the world, held 1.2 s after arrival, then faded): a long load can
+                // use up the 8 s before the match shows, and the shot would catch the bumper instead of the world.
+                return !InPhase(PC,ELDMatchPhase::Lobby)&&!InPhase(PC,ELDMatchPhase::Starting)&&Settled(Now,8.)
+                    &&PC.RootUI&&!PC.RootUI->IsBumperShown();
             },600.,false});
         if(FParse::Param(FCommandLine::Get(),TEXT("LDUICoverageResearch")))
         {
@@ -1238,6 +1482,7 @@ public:
     TWeakObjectPtr<ALDCharacter> PosedBody;
     FVector DealerSite=FVector::ZeroVector;
     bool bDealerClicked=false,bDealerInserted=false,bDealerClockHeld=false;
+    double HurriedAt=-10.;
     TArray<FPage> DealerPages;
     int32 DealerEarliest=MAX_int32;
     // The dealer is out, in a field, with the host alive to go to it.
@@ -1248,6 +1493,7 @@ public:
     }
     TArray<TWeakObjectPtr<AActor>> HiddenBodies;
     double DeadAt=0.;
+    bool bSecondLife=false;
 
     bool Tick(float)
     {
@@ -1269,6 +1515,18 @@ public:
             {
                 Check(Missed.IsEmpty(),TEXT("Every planned page was reached"),FString::Join(Missed,TEXT(", ")));
                 return Finish();
+            }
+        }
+        // A page only waiting for its site (it hurries the clock) gives way to an arena that is up now and is redone after it.
+        if(Step==1&&Now-HurriedAt<1.)
+        {
+            const int32 Arena=ArenaAhead(*PC);
+            if(Arena!=INDEX_NONE)
+            {
+                FPage Moved=MoveTemp(Pages[Arena]);
+                Pages.RemoveAt(Arena);
+                Pages.Insert(MoveTemp(Moved),Page);
+                Step=0;Combo=0;HurriedAt=-10.;
             }
         }
         if(Step==0&&!bDealerInserted&&!DealerPages.IsEmpty()&&Page>=DealerEarliest&&DealerOut(*PC))
@@ -1339,7 +1597,7 @@ void StartUICoverageProbe(ALDPlayerController& PC)
     FString Names;
     if(FParse::Value(FCommandLine::Get(),TEXT("LDUICoveragePages="),Names,false)){Names.ParseIntoArray(Probe->Wanted,TEXT(","));}
     if(Probe->bFrontend){Probe->PlanFrontend();}else if(bClient){Probe->PlanClient();}
-    else{Probe->PlanMatch();if(Probe->WantsOnlyResults()){Probe->PlanDirectResults();}}
+    else{Probe->PlanMatch();if(Probe->WantsOnlyResults()){Probe->PlanDirectResults();}else if(Probe->WantsOnlyTether()){Probe->PlanTether();}}
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float Delta){return Probe->Tick(Delta);}));
 }
 }

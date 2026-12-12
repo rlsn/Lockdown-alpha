@@ -833,7 +833,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 135000,
+          "p2": 405000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -866,7 +866,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 225,
+        "reward_xp": 450,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -957,7 +957,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 5000,
+          "p2": 3500,
           "unit": "points"
         },
         "attack_interval_ms": 1539,
@@ -986,7 +986,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 31500,
+          "p2": 94500,
           "unit": "hp"
         },
         "hp_regen": {
@@ -1019,7 +1019,7 @@
           "p2": 2000,
           "unit": "points"
         },
-        "reward_xp": 48,
+        "reward_xp": 96,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1139,7 +1139,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 135000,
+          "p2": 405000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -1172,7 +1172,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 225,
+        "reward_xp": 450,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1292,7 +1292,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 135000,
+          "p2": 405000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -1325,7 +1325,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 225,
+        "reward_xp": 450,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1445,7 +1445,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 47000,
+          "p2": 141000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -1478,7 +1478,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 75,
+        "reward_xp": 150,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1598,7 +1598,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 9000,
+          "p2": 12000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -1631,7 +1631,7 @@
           "p2": 800,
           "unit": "points"
         },
-        "reward_xp": 12,
+        "reward_xp": 16,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1722,7 +1722,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 2800,
+          "p2": 2000,
           "unit": "points"
         },
         "attack_interval_ms": 1429,
@@ -1751,7 +1751,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 21000,
+          "p2": 63000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -1784,7 +1784,7 @@
           "p2": 1400,
           "unit": "points"
         },
-        "reward_xp": 30,
+        "reward_xp": 60,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1904,7 +1904,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 210000,
+          "p2": 630000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -1937,7 +1937,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 405,
+        "reward_xp": 810,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2057,7 +2057,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 47000,
+          "p2": 141000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -2090,7 +2090,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 75,
+        "reward_xp": 150,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2210,7 +2210,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 210000,
+          "p2": 630000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -2243,7 +2243,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 405,
+        "reward_xp": 810,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2363,7 +2363,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 47000,
+          "p2": 141000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -2396,7 +2396,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 75,
+        "reward_xp": 150,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2487,7 +2487,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 5000,
+          "p2": 3500,
           "unit": "points"
         },
         "attack_interval_ms": 1539,
@@ -2516,7 +2516,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 31500,
+          "p2": 94500,
           "unit": "hp"
         },
         "hp_regen": {
@@ -2549,7 +2549,7 @@
           "p2": 2000,
           "unit": "points"
         },
-        "reward_xp": 48,
+        "reward_xp": 96,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2640,7 +2640,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 5000,
+          "p2": 3500,
           "unit": "points"
         },
         "attack_interval_ms": 1539,
@@ -2669,7 +2669,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 31500,
+          "p2": 94500,
           "unit": "hp"
         },
         "hp_regen": {
@@ -2702,7 +2702,7 @@
           "p2": 2000,
           "unit": "points"
         },
-        "reward_xp": 48,
+        "reward_xp": 96,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2822,7 +2822,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 9000,
+          "p2": 12000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -2855,7 +2855,7 @@
           "p2": 800,
           "unit": "points"
         },
-        "reward_xp": 12,
+        "reward_xp": 16,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2975,7 +2975,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 210000,
+          "p2": 630000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -3008,7 +3008,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 405,
+        "reward_xp": 810,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -3099,7 +3099,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 2800,
+          "p2": 2000,
           "unit": "points"
         },
         "attack_interval_ms": 1429,
@@ -3128,7 +3128,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 21000,
+          "p2": 63000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -3161,7 +3161,7 @@
           "p2": 1400,
           "unit": "points"
         },
-        "reward_xp": 30,
+        "reward_xp": 60,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -3281,7 +3281,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 9000,
+          "p2": 12000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -3314,7 +3314,7 @@
           "p2": 800,
           "unit": "points"
         },
-        "reward_xp": 12,
+        "reward_xp": 16,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -3405,7 +3405,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 2800,
+          "p2": 2000,
           "unit": "points"
         },
         "attack_interval_ms": 1429,
@@ -3434,7 +3434,7 @@
           "unit": "ratio"
         },
         "hp": {
-          "p2": 21000,
+          "p2": 63000,
           "unit": "hp"
         },
         "hp_regen": {
@@ -3467,7 +3467,7 @@
           "p2": 1400,
           "unit": "points"
         },
-        "reward_xp": 30,
+        "reward_xp": 60,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -4192,7 +4192,7 @@
       "effects": [
         {
           "max_hp": {
-            "p2": 400,
+            "p2": 100,
             "unit": "hp"
           },
           "op": "armor_to_hp",
@@ -4414,7 +4414,7 @@
         },
         {
           "max_hp_ratio": {
-            "bp": 1000,
+            "bp": 600,
             "unit": "ratio"
           },
           "monster_ratio": {
@@ -4443,7 +4443,7 @@
           "op": "fuel_the_fire",
           "opcode": 276,
           "settle_duration": {
-            "ms": 1200,
+            "ms": 240,
             "unit": "ms"
           }
         },
@@ -4451,24 +4451,16 @@
           "count": 50,
           "op": "burn_cap",
           "opcode": 232
-        },
-        {
-          "op": "craft_cost",
-          "opcode": 279,
-          "windup": {
-            "ms": 100,
-            "unit": "ms"
-          }
         }
       ],
-      "form": "build",
+      "form": "body",
       "id": "card_fuel_the_fire",
       "native_id": 303,
       "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "element",
-        "skill_hit"
+        "basic_hit"
       ]
     },
     {
@@ -5304,61 +5296,45 @@
       "effects": [
         {
           "limit": {
-            "p2": 16000,
+            "p2": 3200,
             "unit": "points"
           },
           "max_hp_ratio": {
-            "bp": 300,
+            "bp": 60,
             "unit": "ratio"
           },
           "op": "hp_damage",
           "opcode": 289,
           "ratio": {
-            "bp": 300,
+            "bp": 60,
             "unit": "ratio"
           }
-        },
-        {
-          "momentum": {
-            "p2": 1000,
-            "unit": "momentum"
-          },
-          "op": "craft_cost",
-          "opcode": 279
         }
       ],
-      "form": "build",
+      "form": "body",
       "id": "build_gouge",
       "native_id": 326,
       "stat": "stat_strength",
       "type": "modify",
       "vocab": [
-        "skill_hit"
+        "basic_hit"
       ]
     },
     {
       "effects": [
         {
+          "basic_stacks": 1,
           "op": "breach",
-          "opcode": 70,
-          "stacks": 3
-        },
-        {
-          "momentum": {
-            "p2": 600,
-            "unit": "momentum"
-          },
-          "op": "craft_cost",
-          "opcode": 279
+          "opcode": 70
         }
       ],
-      "form": "build",
+      "form": "body",
       "id": "build_breach",
       "native_id": 327,
       "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
-        "skill_hit",
+        "basic_hit",
         "armor"
       ]
     },
@@ -5378,7 +5354,7 @@
             "unit": "points"
           },
           "max_hp_ratio": {
-            "bp": 1500,
+            "bp": 900,
             "unit": "ratio"
           },
           "op": "damage",
@@ -5484,7 +5460,7 @@
           "op": "shield",
           "opcode": 2,
           "resist_ratio": {
-            "bp": 12000,
+            "bp": 6000,
             "unit": "ratio"
           }
         },
@@ -5868,7 +5844,7 @@
             "stat_agility": {
               "stats": {
                 "AttackSpeedBonusRatio": {
-                  "bp": 4000,
+                  "bp": 2500,
                   "unit": "ratio"
                 },
                 "MoveSpeedBonusRatio": {
@@ -6065,11 +6041,11 @@
       "effects": [
         {
           "ad_ratio": {
-            "bp": 2000,
+            "bp": 600,
             "unit": "ratio"
           },
           "base": {
-            "p2": 2000,
+            "p2": 500,
             "unit": "points"
           },
           "interval": {
@@ -6079,23 +6055,15 @@
           "op": "bleed",
           "opcode": 300,
           "ticks": 4
-        },
-        {
-          "cooldown": {
-            "ms": 1000,
-            "unit": "ms"
-          },
-          "op": "craft_cost",
-          "opcode": 279
         }
       ],
-      "form": "build",
+      "form": "body",
       "id": "build_bleed",
       "native_id": 355,
       "stat": "stat_strength",
       "type": "modify",
       "vocab": [
-        "skill_hit",
+        "basic_hit",
         "damaged"
       ]
     },
@@ -6172,7 +6140,7 @@
         },
         {
           "cut": {
-            "bp": 4000,
+            "bp": 2500,
             "unit": "ratio"
           },
           "duration": {
@@ -6592,29 +6560,18 @@
     {
       "effects": [
         {
-          "count": 4,
+          "count": 20,
           "op": "tally_double",
           "opcode": 308
-        },
-        {
-          "op": "craft_cost",
-          "opcode": 279,
-          "windup": {
-            "ms": 100,
-            "unit": "ms"
-          }
         }
       ],
-      "form": "build",
+      "form": "body",
       "id": "build_tally",
       "native_id": 376,
-      "requires": [
-        "damage"
-      ],
       "stat": "stat_strength",
       "type": "grow",
       "vocab": [
-        "skill_hit"
+        "basic_hit"
       ]
     },
     {
@@ -7627,9 +7584,9 @@
             "bp": 300,
             "unit": "ratio"
           },
-          "resist": {
-            "p2": 150,
-            "unit": "points"
+          "resist_ratio": {
+            "bp": 120,
+            "unit": "ratio"
           }
         }
       ],
@@ -7642,54 +7599,6 @@
         "basic_hit",
         "move_speed",
         "attack_speed"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "duration": {
-            "ms": 2000,
-            "unit": "ms"
-          },
-          "max_stacks": 50,
-          "op": "chase_steal",
-          "opcode": 337,
-          "radius": {
-            "denominator": 1,
-            "numerator": 600,
-            "unit": "cm"
-          },
-          "ratio": {
-            "bp": 300,
-            "unit": "ratio"
-          },
-          "resist": {
-            "p2": 150,
-            "unit": "points"
-          },
-          "window": {
-            "ms": 4000,
-            "unit": "ms"
-          }
-        },
-        {
-          "momentum": {
-            "p2": 600,
-            "unit": "momentum"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "form": "build",
-      "id": "build_latch_on",
-      "native_id": 414,
-      "stat": "stat_agility",
-      "type": "trigger",
-      "vocab": [
-        "skill_hit",
-        "basic_hit",
-        "move_speed"
       ]
     },
     {
@@ -8010,7 +7919,7 @@
     },
     {
       "description_key": "build_bleed.description",
-      "description_text": "命中时，挂流血；同一人身上最多叠几层。",
+      "description_text": "普攻每打中一下挂一层流血，每层自己跳完；攻速越快身上层数越多，攻击力越高每层越疼。",
       "icon_id": "icon_build_bleed",
       "id": "build_bleed",
       "name_key": "build_bleed.name",
@@ -8073,7 +7982,7 @@
     },
     {
       "description_key": "build_breach.description",
-      "description_text": "命中时，挂破防。",
+      "description_text": "普攻命中时，挂一层破防。",
       "icon_id": "icon_build_breach",
       "id": "build_breach",
       "name_key": "build_breach.name",
@@ -8217,7 +8126,7 @@
     },
     {
       "description_key": "build_gouge.description",
-      "description_text": "命中时，按目标生命上限造成额外伤害；对野怪有上限。",
+      "description_text": "普攻命中时，按目标生命上限造成额外伤害；对野怪有上限。",
       "icon_id": "icon_build_gouge",
       "id": "build_gouge",
       "name_key": "build_gouge.name",
@@ -8303,15 +8212,6 @@
       "id": "build_juggle",
       "name_key": "build_juggle.name",
       "name_text": "补一脚",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "build_latch_on.description",
-      "description_text": "命中后一段时间里，你每一拳都偷他移速，你打他也越打越破防。",
-      "icon_id": "icon_build_latch_on",
-      "id": "build_latch_on",
-      "name_key": "build_latch_on.name",
-      "name_text": "咬住",
       "namespace": "DemoContent"
     },
     {
@@ -8604,7 +8504,7 @@
     },
     {
       "description_key": "build_tally.description",
-      "description_text": "每打中一个敌人记一笔，攒满后下一次释放伤害和眩晕翻倍；打空也算用掉。",
+      "description_text": "普攻每打中一下记一笔，攒满后下一次放技能伤害和眩晕翻倍，哪个技能都行；打空也算用掉。",
       "icon_id": "icon_build_tally",
       "id": "build_tally",
       "name_key": "build_tally.name",
@@ -8775,7 +8675,7 @@
     },
     {
       "description_key": "card_fist_skill.description",
-      "description_text": "第三拳命中时，顺带释放这一列的技能；照样付劲、进冷却，冷却中不放。",
+      "description_text": "第三拳命中时，免费放一次这一列技能的打折版；不付劲、不进冷却。放完要歇一会儿才能再来。",
       "icon_id": "icon_card_fist_skill",
       "id": "card_fist_skill",
       "name_key": "card_fist_skill.name",
@@ -8784,7 +8684,7 @@
     },
     {
       "description_key": "card_fuel_the_fire.description",
-      "description_text": "命中时，目标身上的持续伤害额外跳一截，原本的照常跳。",
+      "description_text": "普攻命中时，目标身上的持续伤害额外跳一小截，原本的照常跳。",
       "icon_id": "icon_card_fuel_the_fire",
       "id": "card_fuel_the_fire",
       "name_key": "card_fuel_the_fire.name",
@@ -9756,6 +9656,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "tethered.description",
+      "description_text": "和另一个人拴在一起：走出绳长就被一起拉回来。到时间或一方倒下才解开，解开后两人一会儿内不会再被拴上。",
+      "icon_id": "icon_tethered",
+      "id": "tethered",
+      "name_key": "tethered.name",
+      "name_text": "连体中",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "wet.description",
       "description_text": "移速降低；遇火起雾，遇电导电。",
       "icon_id": "icon_wet",
@@ -9791,7 +9700,7 @@
   },
   "identity": {
     "approval": {
-      "decision": "Approvals: 2026-11-02 D01-D03; 2026-11-04 #82 D17-D24 and pointer dash; #79 dorm/camp return/airdrop/Boss/leader; 2026-11-05 #112 spray-guard D33, Boss patrol, camera 2250; 2026-11-07 movement -25%, flagpole 180s, guard 30s, airdrop 80s, loot -50%, vision/leash 1050, #147 build v7, #153 openings; 2026-11-08 #166 level 16/QWE, segmented growth, draft/quality and existing skill/attribute tuning; #97 camp growth stages, Elite camp tier, T2/T3 1.5x Boss 3x Equipment excluded; 2026-11-09 #144 equipment, gold and shops removed; 2026-11-10 #198 v0.11 workshop growth (stats/points/single-level actives) approved: 全部按当前规范批准，进入运行数据; #198 B base components B01-B18, level-up component category weights and empty-pool points from the same approval; #198 F mods M01-M12 and connectors C01-C12 from the same approval; #198 outer §5 field events (airdrop T=45..485 s, 40 s expiry, Boss T=240-540 s without approval buff, camp markers) approved: 批准整套方案，按票内参数实施. playtest input, not a balance test; #225: PK +50%, ceil and rotate.; 2026-11-13 Phase 4 workshop overhaul approved by user: brains AP 6/pt cap 300, mage/ranged active tuning, B04 own-share lifesteal, B13-B16 reworked as skill rules, new M13-M15 and C13-C16, host-legal level-up draws and category weights 45/30/25 35/35/30 25/35/40; 2026-11-15 Phase 5 skill-centric workshop approved by user: new bases B19-B21 (spell focus, low-HP escape, guard), mods M16-M20 (zone tether, shove, finisher, long empower, pull), connectors C17-C21 (zone relocate, stored force, empower spend, control widen, zone detonate); C02 hosts extended; #238 user approved four tiers, twelve species, HR x3 / trainer x2, fixed tier random species, 18/10/4/2 camps, and the proposed playtest combat/reward parameters: 采用这组试玩参数. Not balance acceptance. #287 P2 build cards and P4 elements, reactions, ground states and N1-N3 approved: 不用管schedule， fix doc and approve all numbers. #292 P5 cards, vouchers, rest shop, pick tickets and chains approved under the same decision. #293 P6 pacing, mid-field objectives, respawn choice, bounty, daily modifiers, camp affixes and hidden things approved under the same decision. #305 overhaul review follow-up approved (\"Start everything! Put them into one PR\"): actives at 2/4, skill cooldowns x0.7, combat momentum 5/s, overdrive at 60 (Y11 35), idle carry 5s, A09/A10/A13/K12 values, stat caps raised, reaction 4/level, cards 4 + 1 per 3 levels. #330 gameplay, build balance and pacing overhaul approved. #345 orthogonal 24-skill rework, 16 cross-axis synergy cards, -40% vocab draw weight, pacing & 4 core frameworks approved. 2026-12-08 user-approved growth rework: XP curve C5 (steep 75 from L11, tail +525/level from L14: L13 3690, L16 8100), camp XP growth 0.25/stage, F2/F3 personal camp commissions (D3), late-field XP/s floor at F1 and about 1.5x cap. 2026-12-08 user-approved follow-up: owner-only commissions, AI XP +30%, XP curve E (base 90, +35/level, steep 40 from L11, tail +500 from L14: L10 2070, L13 3630, L16 7365).",
+      "decision": "Approvals: 2026-11-02 D01-D03; 2026-11-04 #82 D17-D24 and pointer dash; #79 dorm/camp return/airdrop/Boss/leader; 2026-11-05 #112 spray-guard D33, Boss patrol, camera 2250; 2026-11-07 movement -25%, flagpole 180s, guard 30s, airdrop 80s, loot -50%, vision/leash 1050, #147 build v7, #153 openings; 2026-11-08 #166 level 16/QWE, segmented growth, draft/quality and existing skill/attribute tuning; #97 camp growth stages, Elite camp tier, T2/T3 1.5x Boss 3x Equipment excluded; 2026-11-09 #144 equipment, gold and shops removed; 2026-11-10 #198 v0.11 workshop growth (stats/points/single-level actives) approved: 全部按当前规范批准，进入运行数据; #198 B base components B01-B18, level-up component category weights and empty-pool points from the same approval; #198 F mods M01-M12 and connectors C01-C12 from the same approval; #198 outer §5 field events (airdrop T=45..485 s, 40 s expiry, Boss T=240-540 s without approval buff, camp markers) approved: 批准整套方案，按票内参数实施. playtest input, not a balance test; #225: PK +50%, ceil and rotate.; 2026-11-13 Phase 4 workshop overhaul approved by user: brains AP 6/pt cap 300, mage/ranged active tuning, B04 own-share lifesteal, B13-B16 reworked as skill rules, new M13-M15 and C13-C16, host-legal level-up draws and category weights 45/30/25 35/35/30 25/35/40; 2026-11-15 Phase 5 skill-centric workshop approved by user: new bases B19-B21 (spell focus, low-HP escape, guard), mods M16-M20 (zone tether, shove, finisher, long empower, pull), connectors C17-C21 (zone relocate, stored force, empower spend, control widen, zone detonate); C02 hosts extended; #238 user approved four tiers, twelve species, HR x3 / trainer x2, fixed tier random species, 18/10/4/2 camps, and the proposed playtest combat/reward parameters: 采用这组试玩参数. Not balance acceptance. #287 P2 build cards and P4 elements, reactions, ground states and N1-N3 approved: 不用管schedule， fix doc and approve all numbers. #292 P5 cards, vouchers, rest shop, pick tickets and chains approved under the same decision. #293 P6 pacing, mid-field objectives, respawn choice, bounty, daily modifiers, camp affixes and hidden things approved under the same decision. #305 overhaul review follow-up approved (\"Start everything! Put them into one PR\"): actives at 2/4, skill cooldowns x0.7, combat momentum 5/s, overdrive at 60 (Y11 35), idle carry 5s, A09/A10/A13/K12 values, stat caps raised, reaction 4/level, cards 4 + 1 per 3 levels. #330 gameplay, build balance and pacing overhaul approved. #345 orthogonal 24-skill rework, 16 cross-axis synergy cards, -40% vocab draw weight, pacing & 4 core frameworks approved. 2026-12-08 user-approved growth rework: XP curve C5 (steep 75 from L11, tail +525/level from L14: L13 3690, L16 8100), camp XP growth 0.25/stage, F2/F3 personal camp commissions (D3), late-field XP/s floor at F1 and about 1.5x cap. 2026-12-08 user-approved follow-up: owner-only commissions, AI XP +30%, XP curve E (base 90, +35/level, steep 40 from L11, tail +500 from L14: L10 2070, L13 3630, L16 7365). 2026-12-11 user-approved skill-system audit package (17 items): level HP amp, card skill/basic scaling, pre-mitigation shields, percent breach, resist/thick-skin cuts, card fixes, camp HP x3, Ancient attack x1.5. 2026-12-11 user-approved camp rebalance v2: unopened Upper camps stand as Low and Elite/Ancient as Mid; Low HP 120; Mid attack 20, High 35; reward XP follows HP (16/90/144/225/675/1215). 2026-12-11 user-approved camp rebalance v3: Ancient attack back to 182 (withdraws the Ancient x1.5), camp members reflect CAMP.ThornsShare (1/3) of their thorns, Mid reward XP 60. 2026-12-11 user-approved: High-and-above camp reward XP is x2 of the original (High 96, Upper 150, Elite 450, Ancient 810). 2026-12-11 user-approved: card skill scale STR AD 0.20, BRA AP 0.20, PHY max HP 0.005 (basic 0.0015), THK resist 0.22, AGI 24; tonnage max HP 0.06/0.09; AI XP +38%; element R>=0.50 row, burn>=0.08 row/s (5 stacks), rot>=0.05 row/s; slows wet 0.25, chill 0.25/0.15; camp threat HP loss 0.4/0.8; separation 0.5. 2026-12-12 PO: 连体婴 ties on approach (reach 6 m, re-tie 10 s), no interval.",
       "status": "approved"
     },
     "handler_revision": 18,
@@ -9906,7 +9815,7 @@
       "unit": "ms"
     },
     "AI.XPBonus": {
-      "bp": 3000,
+      "bp": 3800,
       "unit": "ratio"
     },
     "AIRDROP.AnnounceLeadSec": {
@@ -10033,6 +9942,18 @@
       "ms": 6000,
       "unit": "ms"
     },
+    "CAMP.ThornsShare": {
+      "bp": 3333,
+      "unit": "ratio"
+    },
+    "CAMP.ThreatCannotHPLoss": {
+      "bp": 8000,
+      "unit": "ratio"
+    },
+    "CAMP.ThreatRiskyHPLoss": {
+      "bp": 4000,
+      "unit": "ratio"
+    },
     "CAMP.UpperCards": 1,
     "CAMP.UpperOpenSegment": 2,
     "CAMPMARK.ElitePoints": 2,
@@ -10050,7 +9971,35 @@
       "ms": 8000,
       "unit": "ms"
     },
+    "CARDS.BasicScaleAgilityAttackSpeed": {
+      "p2": 600,
+      "unit": "points"
+    },
+    "CARDS.BasicScaleBrainsAP": {
+      "bp": 500,
+      "unit": "ratio"
+    },
+    "CARDS.BasicScalePhysiqueMaxHP": {
+      "bp": 15,
+      "unit": "ratio"
+    },
+    "CARDS.BasicScaleStrengthAD": {
+      "bp": 500,
+      "unit": "ratio"
+    },
+    "CARDS.BasicScaleThickSkinResist": {
+      "bp": 550,
+      "unit": "ratio"
+    },
     "CARDS.CapacityBase": 6,
+    "CARDS.FistSkillCooldownSec": {
+      "ms": 3000,
+      "unit": "ms"
+    },
+    "CARDS.FistSkillShare": {
+      "bp": 4500,
+      "unit": "ratio"
+    },
     "CARDS.FreeRerolls": 3,
     "CARDS.HitGrowthContenderProgress": 2,
     "CARDS.HitGrowthMonsterProgress": 1,
@@ -10059,6 +10008,10 @@
       "unit": "ms"
     },
     "CARDS.LevelsPerSlot": 1,
+    "CARDS.MalletHandsShare": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
     "CARDS.OfferEveryLevels": 2,
     "CARDS.OfferScoreWeight": {
       "bp": 2000,
@@ -10068,6 +10021,26 @@
     "CARDS.RerollWeightFade": 2,
     "CARDS.RerollsPerRest": 1,
     "CARDS.SellPoints": 1,
+    "CARDS.SkillScaleAgilityAttackSpeed": {
+      "p2": 2400,
+      "unit": "points"
+    },
+    "CARDS.SkillScaleBrainsAP": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "CARDS.SkillScalePhysiqueMaxHP": {
+      "bp": 50,
+      "unit": "ratio"
+    },
+    "CARDS.SkillScaleStrengthAD": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "CARDS.SkillScaleThickSkinResist": {
+      "bp": 2200,
+      "unit": "ratio"
+    },
     "CARDS.SkipPoints": 1,
     "CARDS.VocabWeight": {
       "bp": 12000,
@@ -10090,6 +10063,10 @@
       "p2": 500,
       "unit": "points"
     },
+    "COMBAT.BreachResistRatio": {
+      "bp": 1200,
+      "unit": "ratio"
+    },
     "COMBAT.BreachSec": {
       "ms": 4000,
       "unit": "ms"
@@ -10107,16 +10084,20 @@
       "ms": 3000,
       "unit": "ms"
     },
+    "COMBAT.BurnSkillRatioPerSec": {
+      "bp": 800,
+      "unit": "ratio"
+    },
     "COMBAT.BurnTickSec": {
       "ms": 500,
       "unit": "ms"
     },
     "COMBAT.ChillAttackSlow": {
-      "bp": 1500,
+      "bp": 2500,
       "unit": "ratio"
     },
     "COMBAT.ChillMoveSlow": {
-      "bp": 1000,
+      "bp": 1500,
       "unit": "ratio"
     },
     "COMBAT.ChillSec": {
@@ -10145,6 +10126,10 @@
       "unit": "ms"
     },
     "COMBAT.CorrodeBreachStacks": 3,
+    "COMBAT.ElementSkillRatio": {
+      "bp": 5000,
+      "unit": "ratio"
+    },
     "COMBAT.FermentHealCut": {
       "bp": 6000,
       "unit": "ratio"
@@ -10238,6 +10223,10 @@
       "ms": 4000,
       "unit": "ms"
     },
+    "COMBAT.RotSkillRatioPerSec": {
+      "bp": 500,
+      "unit": "ratio"
+    },
     "COMBAT.RotTickSec": {
       "ms": 500,
       "unit": "ms"
@@ -10269,7 +10258,7 @@
       "unit": "ms"
     },
     "COMBAT.WetSlow": {
-      "bp": 1500,
+      "bp": 2500,
       "unit": "ratio"
     },
     "COMBO.ResetSec": {
@@ -10296,6 +10285,14 @@
       "bp": 6000,
       "unit": "ratio"
     },
+    "DAILY.AirdropIntervalSec": {
+      "ms": 20000,
+      "unit": "ms"
+    },
+    "DAILY.BountyKillScoreScale": {
+      "bp": 20000,
+      "unit": "ratio"
+    },
     "DAILY.BumperDashCooldownCut": {
       "bp": 6000,
       "unit": "ratio"
@@ -10314,13 +10311,34 @@
       "numerator": 150,
       "unit": "cm"
     },
-    "DAILY.FogVisionCut": {
-      "bp": 5000,
+    "DAILY.FreeSkillCooldownCut": {
+      "bp": 7000,
       "unit": "ratio"
     },
-    "DAILY.LivestreamRefreshSec": {
+    "DAILY.FreeSkillHPCost": {
+      "bp": 300,
+      "unit": "ratio"
+    },
+    "DAILY.GrowMaxStacks": 10,
+    "DAILY.GrowPerKill": {
+      "bp": 800,
+      "unit": "ratio"
+    },
+    "DAILY.HideRevealSec": {
+      "ms": 1500,
+      "unit": "ms"
+    },
+    "DAILY.HideStillSec": {
       "ms": 2000,
       "unit": "ms"
+    },
+    "DAILY.IceAccelScale": {
+      "bp": 1000,
+      "unit": "ratio"
+    },
+    "DAILY.IceBrakeScale": {
+      "bp": 300,
+      "unit": "ratio"
     },
     "DAILY.PinballBounceCount": 1,
     "DAILY.PinballBounceRatio": {
@@ -10331,6 +10349,22 @@
       "bp": 7000,
       "unit": "ratio"
     },
+    "DAILY.PotatoDamage": {
+      "bp": 4000,
+      "unit": "ratio"
+    },
+    "DAILY.PotatoFuseSec": {
+      "ms": 20000,
+      "unit": "ms"
+    },
+    "DAILY.PotatoPassImmuneSec": {
+      "ms": 500,
+      "unit": "ms"
+    },
+    "DAILY.PotatoRespawnSec": {
+      "ms": 5000,
+      "unit": "ms"
+    },
     "DAILY.SwapIntervalSec": {
       "ms": 45000,
       "unit": "ms"
@@ -10339,13 +10373,35 @@
       "ms": 4000,
       "unit": "ms"
     },
+    "DAILY.TetherLengthCm": {
+      "denominator": 1,
+      "numerator": 600,
+      "unit": "cm"
+    },
+    "DAILY.TetherReachCm": {
+      "denominator": 1,
+      "numerator": 600,
+      "unit": "cm"
+    },
+    "DAILY.TetherRetieSec": {
+      "ms": 10000,
+      "unit": "ms"
+    },
+    "DAILY.TetherSec": {
+      "ms": 8000,
+      "unit": "ms"
+    },
     "DAILY.TyphoonIntervalSec": {
       "ms": 20000,
       "unit": "ms"
     },
+    "DAILY.TyphoonProjectileTurn": {
+      "bp": 5000,
+      "unit": "ratio"
+    },
     "DAILY.TyphoonPushCm": {
       "denominator": 1,
-      "numerator": 400,
+      "numerator": 800,
       "unit": "cm"
     },
     "DAILY.TyphoonWarnSec": {
@@ -11186,6 +11242,10 @@
       "p2": 86000,
       "unit": "hp"
     },
+    "STAT.MaxHP.LevelAmpPerLevel": {
+      "bp": 700,
+      "unit": "ratio"
+    },
     "STAT.MaxHP.Max": {
       "p2": 2000000,
       "unit": "hp"
@@ -11221,7 +11281,7 @@
       "unit": "points"
     },
     "STAT.Resist.PerLevel": {
-      "p2": 200,
+      "p2": 100,
       "unit": "points"
     },
     "TURF.CooldownSec": {
@@ -11269,6 +11329,10 @@
     "UNIT.BasicAttackWindupSec": {
       "ms": 180,
       "unit": "ms"
+    },
+    "UNIT.BodySeparationSpeedRatio": {
+      "bp": 5000,
+      "unit": "ratio"
     },
     "UNIT.CollisionRadiusCm": {
       "denominator": 1,
@@ -11851,9 +11915,9 @@
             "bp": 300,
             "unit": "ratio"
           },
-          "resist": {
-            "p2": 150,
-            "unit": "points"
+          "resist_ratio": {
+            "bp": 120,
+            "unit": "ratio"
           },
           "window": {
             "ms": 4000,
@@ -12045,7 +12109,7 @@
       "native_id": 28,
       "per_point": {
         "ResistFlat": {
-          "p2": 450,
+          "p2": 300,
           "unit": "points"
         }
       }

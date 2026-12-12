@@ -177,7 +177,7 @@ namespace LDTactical
         {
             return Fail(EError::Overflow, TEXT("TargetResistanceP2"), MathError);
         }
-        Damage = Numbers.Mul(Damage, Numbers.Value(Formulas.ResistanceScaleP2, ResistanceDenominatorP2));
+        const auto ResistanceScale = Numbers.Value(Formulas.ResistanceScaleP2, ResistanceDenominatorP2);
         Damage = Numbers.Mul(Damage, Numbers.Value(Input.DeliveryScaleBp, 10000));
         if (Input.PackageScaleBp != 10000)
         {
@@ -188,15 +188,45 @@ namespace LDTactical
             Damage = Numbers.Mul(Damage, Numbers.Value(10000 + Input.ExposedBp, 10000));
         }
         FLDDamageEvaluation Value;
-        if (!QuantizeEvaluation(Damage, false, Value.DamageP2, Check, TEXT("DamageP2")))
+        // A shield takes the hit before resistance (Damage is still unmitigated here): it drains by the unmitigated amount
+        // and only what gets past it is cut by the target's resistance. Without a shield this is the plain mitigated hit.
+        int64 AfterShieldP2 = 0;
+        const int64 ShieldP2 = Input.TargetShieldP2.GetValue();
+        if (ShieldP2 > 0)
+        {
+            // Compare the exact unmitigated hit with the pool before narrowing: only the drain itself must fit in int64.
+            if (Damage.N.IsNegative() || Damage.D.IsNegative() || Damage.D.IsZero())
+            {
+                return Fail(EError::Overflow, TEXT("DamageP2"), MathError);
+            }
+            LDDemoContent::FBig UnmitigatedP2 = Damage.N;
+            LDDemoContent::FBig Remainder;
+            UnmitigatedP2.DivideWithRemainder(Damage.D, Remainder);
+            Value.ShieldAbsorbedP2 = UnmitigatedP2 >= LDDemoContent::FBig(ShieldP2) ? ShieldP2 : UnmitigatedP2.ToInt();
+            const auto Rest = Numbers.Mul(Numbers.Sub(Damage, Numbers.Value(Value.ShieldAbsorbedP2)), ResistanceScale);
+            if (!QuantizeEvaluation(Rest, false, AfterShieldP2, Check, TEXT("DamageP2")))
+            {
+                return Fail(EError::Overflow, TEXT("DamageP2"), MathError);
+            }
+        }
+        else if (!QuantizeEvaluation(Numbers.Mul(Damage, ResistanceScale), false, AfterShieldP2, Check, TEXT("DamageP2")))
+        {
+            return Fail(EError::Overflow, TEXT("DamageP2"), MathError);
+        }
+        // The reported damage keeps its mitigated meaning: the shield's share (absorbed x resistance) plus the rest sums to
+        // the whole hit x resistance, so a shield changes only where the damage goes, never how large it reads.
+        if (!QuantizeEvaluation(Numbers.Mul(Damage, ResistanceScale), false, Value.DamageP2, Check, TEXT("DamageP2")))
         {
             return Fail(EError::Overflow, TEXT("DamageP2"), MathError);
         }
         // Protection cannot hide missing input, an invalid domain or arithmetic overflow.
         if (Input.bTargetProtected.GetValue())
-        { Value.DamageP2 = 0; }
-        Value.ShieldAbsorbedP2 = FMath::Min(Value.DamageP2, Input.TargetShieldP2.GetValue());
-        const int64 AfterShieldP2 = Value.DamageP2 - Value.ShieldAbsorbedP2;
+        {
+            Value.DamageP2 = 0;
+            Value.ShieldAbsorbedP2 = 0;
+            AfterShieldP2 = 0;
+        }
+        Value.ShieldMitigatedP2 = FMath::Max<int64>(0, Value.DamageP2 - AfterShieldP2);
         Value.HPLostP2 = FMath::Min(AfterShieldP2, Input.TargetHPP2.GetValue());
         Value.OverkillP2 = AfterShieldP2 - Value.HPLostP2;
         Value.RemainingHPP2 = Input.TargetHPP2.GetValue() - Value.HPLostP2;
@@ -383,7 +413,10 @@ namespace LDTactical
     int64 BonusMaxHPOf(const FLDDemoContentParameters& Parameters, int32 Level, int64 TotalMaxHPP2)
     {
         const int64 Steps = FMath::Max<int64>(0, int64(Level) - 1);
-        return FMath::Max<int64>(0, TotalMaxHPP2 - (Parameters.MaxHP.BaseP2 + Steps * Parameters.MaxHP.PerLevelP2));
+        // The own part grows by the level HP amp like the rest of max HP (STAT.MaxHP.LevelAmpPerLevel).
+        const int64 OwnP2 = Parameters.MaxHP.BaseP2 + Steps * Parameters.MaxHP.PerLevelP2;
+        const int64 AmpBp = 10000 + Steps * FMath::Max<int64>(Parameters.MaxHPLevelAmpBp, 0);
+        return FMath::Max<int64>(0, TotalMaxHPP2 - (OwnP2 / 10000 * AmpBp + OwnP2 % 10000 * AmpBp / 10000));
     }
 
     double AreaScaleBeside(int64 AppliedAreaBp, int64 ExtraBp)

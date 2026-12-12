@@ -78,6 +78,10 @@ private:
         double Hop = 0.;
     };
     TArray<FFragment> Fragments;
+    // Debris pieces of an earlier break, one per fragment mesh in order: hidden when it clears and shown again by the next
+    // break instead of new components (their material instances back to the parent's values).
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PooledParts;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> PooledMaterials;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> Puddle;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> WaterJet;
     bool bDebrisStarted = false;

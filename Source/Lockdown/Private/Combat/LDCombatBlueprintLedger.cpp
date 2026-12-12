@@ -111,7 +111,7 @@ void ALDCombatDirector::LedgerHitCommitted(const FLDCombatHit& Hit, const FLDBod
     const int32 Version=LedgerVersion(Contender);
     if (Version==INDEX_NONE) { return; }
     BuildLedger.Add(Contender,Version,ELDBlueprintFact::DamageTaken,Damage.DamageP2);
-    BuildLedger.Add(Contender,Version,ELDBlueprintFact::ShieldAbsorbed,Damage.ShieldAbsorbedP2);
+    BuildLedger.Add(Contender,Version,ELDBlueprintFact::ShieldAbsorbed,Damage.ShieldMitigatedP2);
     BuildLedger.Add(Contender,Version,ELDBlueprintFact::HealthLost,Damage.HPLostP2);
 }
 
@@ -185,6 +185,8 @@ void ALDCombatDirector::RecapHitCommitted(const FLDCombatHit& Hit, FLDBodyCombat
     FLDDamageLine Line;
     Line.Source=Hit.Source;
     Line.DamageP2=Damage.DamageP2;
+    Line.Ground=Hit.GroundKind;
+    Line.bBurn=Hit.bBurnTick;
     // Reaction damage keeps its rule chain: an Overload splash consumed nothing on this body; a setter that is not a single
     // contender stays unnamed (LockDeath further hides setters the victim cannot read).
     if (Hit.ReactionKind!=ELDCombatReaction::None)
@@ -202,8 +204,8 @@ void ALDCombatDirector::RecapHitCommitted(const FLDCombatHit& Hit, FLDBodyCombat
         if (const FLDCombatEntityRecord* Monster=FindRecord(Hit.SourceBody.Victim.EntityId)) { Line.MonsterId=Monster->MonsterAtLife(Hit.SourceBody.Victim.Life); }
     }
     // The pools are already committed: the ST-03 timeline keeps what this hit left.
-    LDDamageRecap::Record(Victim.DamageLog,Line,NowMs,Content->Get().Parameters.AssistWindowMs,Damage.ShieldAbsorbedP2,
-        Victim.Resources.HpP2,Victim.Resources.ShieldP2,Damage.HPLostP2);
+    LDDamageRecap::Record(Victim.DamageLog,Line,NowMs,Content->Get().Parameters.AssistWindowMs,Damage.ShieldMitigatedP2,
+        Victim.Resources.HpP2,Victim.Resources.ShieldP2,Damage.HPLostP2,Damage.ShieldAbsorbedP2);
 }
 
 // ST-03: a hard control or knockback another body landed on a contender life, with its committed (diminished) duration.

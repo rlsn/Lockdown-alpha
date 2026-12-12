@@ -70,10 +70,12 @@ bool CheckDamage(FAutomationTestBase& Test, const FString& Label, const FLDDamag
     Good &= Test.TestEqual(Label + TEXT(": overkill P2"), Value.OverkillP2, Expected.OverkillP2);
     Good &= Test.TestEqual(Label + TEXT(": remaining HP P2"), Value.RemainingHPP2, Expected.RemainingHPP2);
     Good &= Test.TestEqual(Label + TEXT(": remaining shield P2"), Value.RemainingShieldP2, Expected.RemainingShieldP2);
+    Good &= Test.TestEqual(Label + TEXT(": shield's share of the damage P2"), Value.ShieldMitigatedP2, Expected.ShieldMitigatedP2);
     Good &= Test.TestTrue(Label + TEXT(": damage partition conserves P2 without an overflowing resource sum"),
-        Value.DamageP2 >= 0 && Value.ShieldAbsorbedP2 >= 0 && Value.ShieldAbsorbedP2 <= Value.DamageP2
-        && Value.HPLostP2 >= 0 && Value.HPLostP2 <= Value.DamageP2 - Value.ShieldAbsorbedP2
-        && Value.OverkillP2 == Value.DamageP2 - Value.ShieldAbsorbedP2 - Value.HPLostP2);
+        Value.DamageP2 >= 0 && Value.ShieldMitigatedP2 >= 0 && Value.ShieldMitigatedP2 <= Value.DamageP2
+        && (Value.ShieldAbsorbedP2 > 0 || Value.ShieldMitigatedP2 == 0)
+        && Value.HPLostP2 >= 0 && Value.HPLostP2 <= Value.DamageP2 - Value.ShieldMitigatedP2
+        && Value.OverkillP2 == Value.DamageP2 - Value.ShieldMitigatedP2 - Value.HPLostP2);
     Good &= Test.TestTrue(Label + TEXT(": resources conserve P2"),
         Value.HPLostP2 <= Input.TargetHPP2.GetValue() && Value.ShieldAbsorbedP2 <= Input.TargetShieldP2.GetValue()
         && Value.RemainingHPP2 == Input.TargetHPP2.GetValue() - Value.HPLostP2
@@ -167,14 +169,21 @@ bool FLDDemoDamageDomainTest::RunTest(const FString& Parameters)
     auto Input = PrimaryInput(*Catalog);
     Input.TargetHPP2 = int64(3000);
     Input.TargetShieldP2 = int64(1000);
-    if (!CheckDamage(*this, TEXT("Shield then HP then overkill"), Input, *Catalog, {5932, 1000, 3000, 1932, 0, 0})) { return false; }
+    // The shield drains by the unmitigated 70 before resistance; only the 60 past it meet the 18 resistance (60 x 100/118).
+    // The reported damage stays the mitigated 59.32 an unshielded target takes; the shield's share of it is 59.32 - 50.84.
+    if (!CheckDamage(*this, TEXT("Shield takes the unmitigated hit, resistance cuts the rest, then HP, then overkill"), Input, *Catalog,
+        {5932, 1000, 3000, 2084, 0, 0, 848})) { return false; }
     Input.TargetShieldP2 = int64(6000);
-    if (!CheckDamage(*this, TEXT("A full shield absorption is not HP loss"), Input, *Catalog, {5932, 5932, 0, 0, 3000, 68})) { return false; }
+    if (!CheckDamage(*this, TEXT("What gets past a shield is mitigated"), Input, *Catalog, {5932, 6000, 847, 0, 2153, 0, 5085})) { return false; }
+    Input.TargetShieldP2 = int64(8000);
+    // An unbroken shield: the same reported damage as an unshielded hit, while the shield loses the unmitigated 70.
+    if (!CheckDamage(*this, TEXT("An unbroken shield reports the unshielded damage and drains the unmitigated hit"), Input, *Catalog,
+        {5932, 7000, 0, 0, 3000, 1000, 5932})) { return false; }
     Input.bTargetProtected = true;
-    if (!CheckDamage(*this, TEXT("Protection preserves HP and shield"), Input, *Catalog, {0, 0, 0, 0, 3000, 6000})) { return false; }
+    if (!CheckDamage(*this, TEXT("Protection preserves HP and shield"), Input, *Catalog, {0, 0, 0, 0, 3000, 8000})) { return false; }
     Input.bTargetProtected = false;
     Input.SourceADP2 = int64(0);
-    if (!CheckDamage(*this, TEXT("Explicit zero AD does not imply a minimum hit"), Input, *Catalog, {0, 0, 0, 0, 3000, 6000})) { return false; }
+    if (!CheckDamage(*this, TEXT("Explicit zero AD does not imply a minimum hit"), Input, *Catalog, {0, 0, 0, 0, 3000, 8000})) { return false; }
     Input = PrimaryInput(*Catalog);
     Input.TargetHPP2 = int64(0);
     if (!CheckDamage(*this, TEXT("Zero HP is a numeric value, not a second death event"), Input, *Catalog, {5932, 0, 0, 5932, 0, 0})) { return false; }
@@ -306,7 +315,7 @@ bool FLDDemoDamageExactTest::RunTest(const FString& Parameters)
     Input.Definition.Emplace(1, 0, 0);
     Input.TargetShieldP2 = MAX_int64;
     if (!CheckDamage(*this, TEXT("HP plus shield need not fit in one int64"), Input, *Catalog,
-        {1, 1, 0, 0, MAX_int64, MAX_int64 - 1})) { return false; }
+        {1, 1, 0, 0, MAX_int64, MAX_int64 - 1, 1})) { return false; }
     Input.TargetShieldP2 = int64(0);
     Input.Definition.Emplace(0, MAX_int64, 0);
     Input.SourceADP2 = int64(10000);
@@ -348,7 +357,7 @@ bool FLDDemoBasicTimingTest::RunTest(const FString& Parameters)
     struct FMonsterCase { const TCHAR* Id; int64 Interval; int64 Windup; int64 FasterInterval; int64 FasterWindup; int64 Damage; };
     for (const auto& Case : {
         FMonsterCase{TEXT("monster_scavenger"), 1250, 350, 625, 175, 1186},
-        FMonsterCase{TEXT("monster_guardian"), 1539, 500, 770, 250, 4237}})
+        FMonsterCase{TEXT("monster_guardian"), 1539, 500, 770, 250, 2966}})
     {
         FString Error;
         const FLDDemoMonsterDefinition* Monster = nullptr;
@@ -510,7 +519,10 @@ bool FLDDemoDamageControlAmplifyTest::RunTest(const FString& Parameters)
         ELDCombatEvaluationError::Definition);
     // Damage reads only the max HP above the character's own base and level growth.
     const FLDDemoContentParameters& Tuning = Content.Parameters;
-    const int64 Level10HP = Tuning.MaxHP.BaseP2 + 9 * Tuning.MaxHP.PerLevelP2;
+    // The own part at level 10 grows by the level HP amp like the rest of max HP (STAT.MaxHP.LevelAmpPerLevel).
+    const int64 Level10Own = Tuning.MaxHP.BaseP2 + 9 * Tuning.MaxHP.PerLevelP2;
+    const int64 Level10AmpBp = 10000 + 9 * Tuning.MaxHPLevelAmpBp;
+    const int64 Level10HP = Level10Own / 10000 * Level10AmpBp + Level10Own % 10000 * Level10AmpBp / 10000;
     TestEqual(TEXT("A character at its own level-1 maximum has no bonus max HP"),
         LDTactical::BonusMaxHPOf(Tuning, 1, Tuning.MaxHP.BaseP2), int64(0));
     TestEqual(TEXT("Level growth is not bonus max HP"), LDTactical::BonusMaxHPOf(Tuning, 10, Level10HP), int64(0));

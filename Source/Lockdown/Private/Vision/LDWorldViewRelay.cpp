@@ -21,6 +21,7 @@
 #include "Character/LDModelPicking.h"
 #include "Character/LDBodyPuppet.h"
 #include "Character/LDFlightTrailComponent.h"
+#include "Vision/LDTetherRope.h"
 #include "Character/LDCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Framework/LDPlayerController.h"
@@ -63,8 +64,6 @@ struct FLDLocalGroundFog
     TWeakObjectPtr<const ALDCharacter> Pawn;
     uint32 Match = 0;
     uint32 Life = 0;
-    // DAILY.FogVisionCut of the loaded content, applied while the fog hotspot rules the segment.
-    int64 FogCutBp = 0;
     bool bScanning = false;
     double NextScanAt = 0.;
     FVector Source = FVector::ZeroVector;
@@ -363,6 +362,40 @@ LDObservedPresentation::FPose LDObservedPresentation::Sample(TConstArrayView<FPo
     return Pose;
 }
 
+LDObservedPresentation::FPose LDObservedPresentation::SampleBody(TConstArrayView<FPoint> Points, double At)
+{
+    FPose Pose = Sample(Points, At);
+    const int32 From = Pose.Reached;
+    if (From == INDEX_NONE || From + 1 >= Points.Num() || Points[From + 1].bSnap || Points[From + 1].At <= Points[From].At) { return Pose; }
+    const FPoint& P0 = Points[From];
+    const FPoint& P1 = Points[From + 1];
+    const double H = P1.At - P0.At;
+    const FVector Mid = (P1.Location - P0.Location) / H;
+    // A neighbouring segment's velocity; the middle one where there is none (first sight, newest sample) or it is a jump.
+    const auto Segment = [&Points, &Mid](int32 A, int32 B)
+    {
+        if (A < 0 || B >= Points.Num() || Points[B].bSnap || Points[B].At <= Points[A].At) { return Mid; }
+        return (Points[B].Location - Points[A].Location) / (Points[B].At - Points[A].At);
+    };
+    const auto Tangent = [](const FVector& Before, const FVector& After, double BeforeSeconds, double AfterSeconds)
+    {
+        if (FVector::DotProduct(Before, After) <= 0.) { return FVector::ZeroVector; }
+        const FVector Mean = (Before * BeforeSeconds + After * AfterSeconds) / (BeforeSeconds + AfterSeconds);
+        return Mean.GetClampedToMaxSize(3. * FMath::Min(Before.Size(), After.Size()));
+    };
+    const double BeforeSeconds = From > 0 ? FMath::Max(P0.At - Points[From - 1].At, UE_SMALL_NUMBER) : H;
+    const double AfterSeconds = From + 2 < Points.Num() ? FMath::Max(Points[From + 2].At - P1.At, UE_SMALL_NUMBER) : H;
+    const FVector M0 = Tangent(P0.bSnap ? Mid : Segment(From - 1, From), Mid, BeforeSeconds, H);
+    const FVector M1 = Tangent(Mid, Segment(From + 1, From + 2), H, AfterSeconds);
+    const double T = FMath::Clamp((At - P0.At) / H, 0.0, 1.0);
+    const double T2 = T * T, T3 = T2 * T;
+    Pose.Location = P0.Location * (2. * T3 - 3. * T2 + 1.) + M0 * (H * (T3 - 2. * T2 + T)) + P1.Location * (3. * T2 - 2. * T3)
+        + M1 * (H * (T3 - T2));
+    Pose.Velocity = (P0.Location * (6. * T2 - 6. * T) + M0 * (H * (3. * T2 - 4. * T + 1.)) + P1.Location * (6. * T - 6. * T2)
+        + M1 * (H * (3. * T2 - 2. * T))) / H;
+    return Pose;
+}
+
 float LDObservedPresentation::HitAgeSeconds(uint16 AgePlusOneMs, double ElapsedSinceSample)
 {
     return AgePlusOneMs ? float(double(AgePlusOneMs - 1) / 1000.0 + FMath::Max(0.0, ElapsedSinceSample)) : -1.f;
@@ -562,13 +595,14 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
         if (bCamp) { Body->ApplyMonsterLook(Unit.CreatureId, Unit.LookVariant); }
         else { Body->ApplyPalette(Unit.Presentation); }
     }
+    if (!bCamp) { Body->SetGrowPct((Unit.AuthorizedFieldMask & LDObservation::Level) ? Unit.GrowPct : 0); }
     // Body height comes from the art catalog's mesh transform (Combat's visual); the proxy never rescales it.
 }
 
 void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
 {
     if (Points.IsEmpty()) { return; }
-    const LDObservedPresentation::FPose Pose = LDObservedPresentation::Sample(Points, AtServerSec);
+    const LDObservedPresentation::FPose Pose = LDObservedPresentation::SampleBody(Points, AtServerSec);
     SetActorLocationAndRotation(Pose.Location, FRotator(0, Pose.Yaw, 0));
     if (Pose.Reached != INDEX_NONE && Points[Pose.Reached].At > ShownAt)
     {
@@ -608,10 +642,11 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
             FMath::RoundToInt64(Points[Pose.Reached].At * 1000.0) - (Reached.RecentHitAgePlusOneMs - 1)); }
         ShownAt = Points[Pose.Reached].At;
     }
-    if (Pose.Reached > 0)
+    // One point before the reached one stays: SampleBody's velocity at the reached point reads the segment into it.
+    if (Pose.Reached > 1)
     {
-        Points.RemoveAt(0, Pose.Reached);
-        Facts.RemoveAt(0, Pose.Reached);
+        Points.RemoveAt(0, Pose.Reached - 1);
+        Facts.RemoveAt(0, Pose.Reached - 1);
     }
     Body->Animate(Pose.Velocity.GetClampedToMaxSize(1000.0), Delta);
 }
@@ -1699,6 +1734,8 @@ void ALDWorldViewRelay::EndPlay(const EEndPlayReason::Type Reason)
     FadingFlights.Empty();
     for (ALDObservedGroundProxy* Idle : IdleGroundProxies) { if (IsValid(Idle)) { Idle->Destroy(); } }
     IdleGroundProxies.Empty();
+    if (IsValid(TetherRopes)) { TetherRopes->Destroy(); }
+    TetherRopes = nullptr;
     for (auto& Pair : RecoveryOrbProxies) { if (IsValid(Pair.Value)) { Pair.Value->Destroy(); } }
     RecoveryOrbProxies.Empty();
     Super::EndPlay(Reason);
@@ -1846,6 +1883,59 @@ void ALDWorldViewRelay::Present(const TArray<FLDObservedClear>& Cleared)
         Proxy->Destroy();
     }
     SyncProxies();
+}
+
+int32 ALDWorldViewRelay::TetherRopeCount() const
+{
+    return IsValid(TetherRopes) ? TetherRopes->ShownRopes() : 0;
+}
+
+void ALDWorldViewRelay::PresentTetherRopes(const ALDPlayerController& Owning)
+{
+    // 连体婴: each public rope between its two bodies as this viewer presents them (the own pawn, or a body in its current
+    // frame). A rope with an end out of sight is not drawn, so it never shows where a hidden body stands.
+    TArray<ALDTetherRopeView::FEnds> Wanted;
+    const UWorld* World = GetWorld();
+    const ALDGameState* Public = World ? World->GetGameState<ALDGameState>() : nullptr;
+    const FLDObservedFrameRead Read = Receiver.Read();
+    const FLDWorldView* Frame = Read.Status == ELDObservedViewStatus::Current ? Read.Frame : nullptr;
+    if (Public && FApp::CanEverRender() && Public->PublicMatch.Daily.Active == ELDDailyModifier::Tether)
+    {
+        const FGuid Own = Owning.OwnerState.ContenderId;
+        const APawn* OwnBody = Owning.GetPawn();
+        const auto Where = [&](const FGuid& Contender, FVector& Out)
+        {
+            if (Contender == Own) { if (!OwnBody) { return false; } Out = OwnBody->GetActorLocation(); return true; }
+            if (!Frame) { return false; }
+            for (const FLDObservedUnitView& Unit : Frame->Units)
+            {
+                if (Unit.Kind == ELDObservedUnitKind::Contender && Unit.ContenderId == Contender)
+                { return ReadPresentedLocation(Unit.Handle, Unit.ObservationEpoch, Out); }
+            }
+            return false;
+        };
+        // Tied at the hips: a little under the body centre.
+        const FVector Hip(0, 0, -15);
+        for (const FLDDailyTetherView& Tie : Public->PublicMatch.Daily.Tethers)
+        {
+            ALDTetherRopeView::FEnds Ends;
+            if (!Where(Tie.A, Ends.A) || !Where(Tie.B, Ends.B)) { continue; }
+            Ends.A += Hip;
+            Ends.B += Hip;
+            Ends.LengthCm = Tie.LengthCm;
+            Wanted.Add(Ends);
+        }
+    }
+    if (Wanted.IsEmpty() && !IsValid(TetherRopes)) { return; }
+    if (!IsValid(TetherRopes))
+    {
+        FActorSpawnParameters Spawn;
+        Spawn.ObjectFlags |= RF_Transient;
+        Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        TetherRopes = GetWorld()->SpawnActor<ALDTetherRopeView>(FVector::ZeroVector, FRotator::ZeroRotator, Spawn);
+        if (!TetherRopes) { return; }
+    }
+    TetherRopes->Show(Wanted);
 }
 
 bool ALDWorldViewRelay::ReadPresentedLocation(const FGuid& Handle, uint32 ObservationEpoch, FVector& OutWorld, bool* bRecentAttacker) const
@@ -2267,14 +2357,11 @@ void ALDWorldViewRelay::UpdateGroundFog(const ALDPlayerController& Owning, doubl
         if (!LDDemoEntry::LoadRuntimeContent(Content, Error) || !Content)
         { UE_LOG(LogLDWorld, Warning, TEXT("Local ground fog: %s"), *Error); return; }
         const auto& Parameters = Content->Get().Parameters;
-        Fog.FogCutBp = Parameters.Daily.FogVisionCutBp;
         if (!Fog.Sight.Build(*Registry->GetGeometry(), Fog.BuildRevision, Parameters.VisionRadiusCm, Parameters.VisionRange,
             Error, World, &Registry->GetTerrain(), true))
         { UE_LOG(LogLDWorld, Warning, TEXT("Local ground fog: %s"), *Error); return; }
     }
     if (!Fog.Sight.IsValid()) { return; }
-    // APP_SPEC 大雾: the same shortened sight the authority applies while the fog hotspot rules the segment.
-    if (Fog.Sight.SetRadiusCut(Public->Daily.Active == ELDDailyModifier::Fog ? Fog.FogCutBp : 0)) { Clear(); }
 
     const FVector Source = Pawn->GetActorLocation() - FVector(0, 0, Pawn->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
     if (!Fog.Sight.InBounds(Source)) { Clear(); return; }
@@ -2405,6 +2492,7 @@ void ALDWorldViewRelay::Tick(float Delta)
     UpdateGroundFog(*Owning, Now);
     UploadFog();
     PresentProxies(Delta);
+    PresentTetherRopes(*Owning);
     BlendFog(Delta);
     FadeOccludingProps(*Owning, Delta);
 }

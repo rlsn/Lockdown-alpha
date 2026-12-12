@@ -50,11 +50,15 @@ struct FLDDamageLine
     UPROPERTY() FGuid Setter;
     UPROPERTY() uint8 Consumed = 0;
     UPROPERTY() uint8 Reaction = 0;
+    // The environment cause when no skill names it: the ground state (ELDGroundStateKind) a ground tick or methane blast came
+    // from, and a burn tick. The death recap names these instead of a bare 'other source'.
+    UPROPERTY() uint8 Ground = 0;
+    UPROPERTY() bool bBurn = false;
     bool SameAttacker(const FLDDamageLine& Other) const { return Contender == Other.Contender && MonsterId == Other.MonsterId; }
     bool SameKey(const FLDDamageLine& Other) const
     {
         return SameAttacker(Other) && Source == Other.Source && Setter == Other.Setter && Consumed == Other.Consumed
-            && Reaction == Other.Reaction;
+            && Reaction == Other.Reaction && Ground == Other.Ground && bBurn == Other.bBurn;
     }
 };
 
@@ -331,6 +335,9 @@ struct FLDBuildProjectionInput
     // The grow cards' match growth (FLDAttributeBuildValues::CardGrowth). Combat owns it like DevBonuses: a Growth build
     // change keeps the installed one; only Combat's growth handlers change it, without a build revision.
     TArray<FLDDemoStatBonus> CardGrowth;
+    // 越杀越大: the living body's kill growth; the projected max HP grows by it once, after every other term. Combat owns
+    // it like CardGrowth and clears it at the body's death.
+    int64 DailyGrowBp=0;
     uint64 ResultBuildRevision=0;      // strictly increasing
 };
 
@@ -470,6 +477,9 @@ struct FLDCombatEntryView
     // A learned Q/W/E as it would release now: the product of its card damage factors (K09/K12/K16/K17/K18 and an armed
     // K05; 10000 = none) and the cooldown its next release would issue after haste and cards (0 when unknown).
     UPROPERTY() int64 DamageFactorBp=10000;
+    // The same factors one per card (FactorKeys[i] the card, FactorBps[i] its summed bp), for the build page's breakdown.
+    UPROPERTY() TArray<FName> FactorKeys;
+    UPROPERTY() TArray<int64> FactorBps;
     UPROPERTY() int64 NextCooldownMs=0;
     UPROPERTY() FGuid IssuedCooldownId;              // persistent cooldown identity; owner view only
     UPROPERTY() int64 ReadyAtMs=0;                   // persistent track end; <= now means ready
@@ -574,6 +584,18 @@ struct FLDCombatCueFacts
     UPROPERTY() int64 LastDealtAtMs=0;               // 0 = nothing landed in this life
     UPROPERTY() uint8 LastDealtLook=0;               // ELDObservedHitLook
     UPROPERTY() uint8 LastDealtFlags=0;              // LDObservation::EHitFlags
+    // Owner-only receipts of damage over time (burn ticks, periodic pulses), which never stamp the receipt above. Each is a
+    // ring of LDCombatCues::PeriodicSlots rows written at Serial % slots (Serial counts every row of this life), so a
+    // replication carries only the rows that changed.
+    // Dealt: the raw hit id of each tick this life dealt; the owner's client matches LDObservation::ScopedHitId(its
+    // handle, id) against a visible unit's RecentHitId. It never names or locates the target.
+    UPROPERTY() TArray<FGuid> PeriodicDealtIds;
+    UPROPERTY() uint32 PeriodicDealtSerial=0;
+    // Taken: the HP each tick on this body took, by an opaque source key (LDCombatCues::PeriodicSourceKey, salted with
+    // this life's identity, which the client never sees): it groups ticks by source without naming the source.
+    UPROPERTY() TArray<uint32> PeriodicTakenSources;
+    UPROPERTY() TArray<int32> PeriodicTakenP2;
+    UPROPERTY() uint32 PeriodicTakenSerial=0;
     // Owner-only timestamp of the last tactical world pickup (slipper drop or recovery orb) in this life.
     UPROPERTY() int64 LastPickupAtMs=0;
     UPROPERTY() int64 LastRecoveryPackAtMs=0;
@@ -688,6 +710,11 @@ struct FLDCombatOwnerView
     // Spec §8.3: the own body stands on an enemy's ice: it accelerates and brakes at this scale (1 elsewhere); the client
     // movement prediction reads the same authoritative parameter.
     UPROPERTY() float MoveAccelScale=1.f;
+    // Its braking deceleration and ground friction scales (路面结冰: a released body slides, a turn drifts).
+    UPROPERTY() float MoveBrakeScale=1.f;
+    UPROPERTY() float MoveFrictionScale=1.f;
+    // 越杀越大: the own body's size growth in percent (0 normal).
+    UPROPERTY() uint8 GrowPct=0;
     UPROPERTY() float AttackRangeCm=0;
     UPROPERTY() TArray<FLDCombatAttributeRowView> Attributes;
     UPROPERTY() bool bOutOfCombatRegenActive=false;

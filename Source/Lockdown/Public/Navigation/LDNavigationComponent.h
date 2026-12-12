@@ -297,10 +297,13 @@ private:
     double LastCursorProbeAt=-1.;
     FVector2D LastCursorProbePx=FVector2D(-1000.,-1000.);
     bool bCursorGroundBlocked=false;
-    // What the last route probe under the pointer was asked: the same ground point from the same standing body in the
-    // same registered world has the same answer, so a resting pointer does not search a route eight times a second.
-    FVector CursorProbeGround=FVector::ZeroVector;
-    FVector CursorProbeBody=FVector::ZeroVector;
+    // What the last route probe under the pointer was asked, in cells: the pointer's ground point (CursorGroundCellCm) and
+    // the body (CursorBodyCellCm) in the same registered world keep its answer, so neither a resting pointer nor a walk
+    // searches a route eight times a second.
+    static constexpr double CursorGroundCellCm=25.;
+    static constexpr double CursorBodyCellCm=50.;
+    FIntVector CursorProbeGround=FIntVector::ZeroValue;
+    FIntVector CursorProbeBody=FIntVector::ZeroValue;
     TWeakObjectPtr<const APawn> CursorProbePawn;
     FLDWorldRevision CursorProbeWorld;
     double CursorProbedAt=-1.;
@@ -383,8 +386,6 @@ private:
     // CastPoint: walks toward the aimed point and casts once it lies within reach, or from the end of its walk toward the
     // point when no complete path leads into reach (CB-03).
     bool AdvanceCastPoint(ALDGameMode& Mode, ALDCharacter& Body, const FLDGameplayWritePermit& Permit, FString& Error);
-    FVector AvoidObservedRestBodies(const ALDCharacter& Body, const FVector& Waypoint, const FVector& Preferred,
-        const FLDWorldView& View, const FGuid& Self) const;
     FVector AuthoritySteering(const ALDCharacter& Body);
     void TrackProgress(const ALDCharacter& Body, double Now, bool bMoving);
     bool GroundArrived(const ALDCharacter& Body, const FActiveOrder& Order) const;

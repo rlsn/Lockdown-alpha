@@ -9,6 +9,8 @@
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Vision/LDViewTypes.h"
 #include "Vision/LDWorldViewRelay.h"
+#include "Vision/LDVisionDirector.h"
+#include "Combat/LDCombatCues.h"
 #include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
 namespace
@@ -679,6 +681,80 @@ bool FLDWorldFeedbackOffChromeTest::RunTest(const FString& Parameters)
     const TArray<FBox2D> Stacked={Chrome[0],FBox2D(FVector2D(0.,850.),FVector2D(1920.,880.))};
     const FVector2D Past=LDWorldFeedback::OffChrome(FBox2D(FVector2D(900.,890.),FVector2D(960.,920.)),Stacked,140.,Screen);
     TestTrue(TEXT("A float steps past a neighbouring bar when the near edge is blocked"),Past.X==0.&&920.+Past.Y<=850.&&Past.Y>=-140.);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldFeedbackIncomingTicksTest,"Lockdown.Rules.WorldFeedback.IncomingTicks",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDWorldFeedbackIncomingTicksTest::RunTest(const FString& Parameters)
+{
+    using LDWorldFeedback::EKind;
+    LDWorldFeedback::FTracker Tracker;
+    FLDCombatOwnerView Combat=WorldFeedbackTestBody(3,1,1,1000,50000);
+    LDWorldFeedback::FSample Sample=WorldFeedbackTestSample(3,1,FGuid::NewGuid());Sample.OwnCombat=&Combat;
+    LDCombatCues::PushPeriodicTaken(Combat.Cues,7,500);
+    TestTrue(TEXT("The first view only primes, ticks included"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
+    // 100 points lost: two burn ticks of source 7 (20 + 10), one of source 9 (15) and 55 of direct damage.
+    LDCombatCues::PushPeriodicTaken(Combat.Cues,7,2000);LDCombatCues::PushPeriodicTaken(Combat.Cues,9,1500);
+    LDCombatCues::PushPeriodicTaken(Combat.Cues,7,1000);
+    Combat.Revision=2;Combat.AsOfMs=1100;Combat.HPP2=40000;
+    const FWorldFeedbackTestEvents Lost=WorldFeedbackTestObserve(Tracker,Sample);
+    TestTrue(TEXT("Ticks add up per source and the rest of the drop is the direct damage"),
+        WorldFeedbackTestIs(Lost,{{EKind::DamageTaken,30},{EKind::DamageTaken,15},{EKind::DamageTaken,55}})
+        &&Lost[0].PeriodicSource==7&&Lost[1].PeriodicSource==9&&Lost[2].PeriodicSource==0);
+    Combat.Revision=3;Combat.AsOfMs=1200;Combat.HPP2=39000;
+    const FWorldFeedbackTestEvents Direct=WorldFeedbackTestObserve(Tracker,Sample);
+    TestTrue(TEXT("Rows already read are not counted again"),WorldFeedbackTestIs(Direct,{{EKind::DamageTaken,10}})&&Direct[0].PeriodicSource==0);
+    for(int32 Index=0;Index<10;++Index){LDCombatCues::PushPeriodicTaken(Combat.Cues,5,100);}
+    Combat.Revision=4;Combat.AsOfMs=1300;Combat.HPP2=38000;
+    const FWorldFeedbackTestEvents Burst=WorldFeedbackTestObserve(Tracker,Sample);
+    TestTrue(TEXT("A ring that ran past its slots keeps its newest rows"),WorldFeedbackTestIs(Burst,{{EKind::DamageTaken,8},{EKind::DamageTaken,2}}));
+    TestTrue(TEXT("A source key is never 0 and stable per source and life"),LDCombatCues::PeriodicSourceKey(FGuid(),FGuid())!=0
+        &&LDCombatCues::PeriodicSourceKey(FGuid(1,2,3,4),FGuid(5,6,7,8))==LDCombatCues::PeriodicSourceKey(FGuid(1,2,3,4),FGuid(5,6,7,8)));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldFeedbackOwnHitsTest,"Lockdown.Rules.WorldFeedback.OwnHits",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDWorldFeedbackOwnHitsTest::RunTest(const FString& Parameters)
+{
+    using LDWorldFeedback::EKind;
+    LDWorldFeedback::FTracker Tracker;
+    FLDCombatOwnerView Combat=WorldFeedbackTestBody(3,1,1,1000,50000);
+    const FLDObservedUnitView Rival=WorldFeedbackTestUnit(ELDObservedUnitKind::Contender,50000,60000);
+    const FLDObservedUnitView Camp=WorldFeedbackTestUnit(ELDObservedUnitKind::CampMember,30000,30000);
+    FLDWorldView Frame=WorldFeedbackTestFrame(3,1,1,1,10.);Frame.Units={Rival,Camp};
+    LDWorldFeedback::FSample Sample=WorldFeedbackTestSample(3,1,FGuid::NewGuid());Sample.Frame=&Frame;Sample.OwnCombat=&Combat;
+    TestTrue(TEXT("The first frame only primes"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
+    // The own body landed a critical hit at 10.090 s; the rival shows a new hit 11 ms before the 10.1 s sample, the camp
+    // one 40 ms before it.
+    Combat.Cues.LastDealtAtMs=10090;Combat.Cues.LastDealtFlags=LDObservation::Critical;
+    Frame.Revision=2;Frame.SampledAtServerSec=10.1;
+    Frame.Units[0].Health.CurrentP2=46300;Frame.Units[0].RecentHitId=FGuid::NewGuid();Frame.Units[0].RecentHitAgePlusOneMs=11;
+    Frame.Units[0].HitFlags=LDObservation::Critical;
+    Frame.Units[1].Health.CurrentP2=29000;Frame.Units[1].RecentHitId=FGuid::NewGuid();Frame.Units[1].RecentHitAgePlusOneMs=41;
+    FWorldFeedbackTestEvents Hits;
+    for(const LDWorldFeedback::FEvent& Event:WorldFeedbackTestObserve(Tracker,Sample)){if(Event.Kind==EKind::UnitDamage){Hits.Add(Event);}}
+    TestTrue(TEXT("Each drop carries its unit's new hit instant and flags"),Hits.Num()==2&&Hits[0].HitAtMs==10090&&Hits[1].HitAtMs==10060
+        &&(Hits[0].HitFlags&LDObservation::Critical)!=0);
+    TestTrue(TEXT("The hit at an own receipt's instant is the own; another unit's hit at another instant is not"),
+        Hits.Num()==2&&Tracker.DealtAt(Hits[0].HitAtMs)&&!Tracker.DealtAt(Hits[1].HitAtMs));
+    TestTrue(TEXT("No instant is never the own"),!Tracker.DealtAt(0));
+    // Damage over time: the owner-only periodic receipt names the raw hit id; scoped to the unit's handle it is that unit's
+    // RecentHitId, so the own tick on one unit is told from another source's tick at the same instant on another.
+    const FGuid OwnTick=FGuid::NewGuid(),OtherTick=FGuid::NewGuid();
+    LDCombatCues::PushPeriodicDealt(Combat.Cues,OwnTick);
+    Combat.Revision=2;
+    Frame.Revision=3;Frame.SampledAtServerSec=10.6;
+    Frame.Units[0].Health.CurrentP2=45300;Frame.Units[0].RecentHitId=LDObservation::ScopedHitId(Rival.Handle,OwnTick);Frame.Units[0].RecentHitAgePlusOneMs=1;
+    Frame.Units[1].Health.CurrentP2=28000;Frame.Units[1].RecentHitId=LDObservation::ScopedHitId(Camp.Handle,OtherTick);Frame.Units[1].RecentHitAgePlusOneMs=1;
+    FWorldFeedbackTestEvents Ticks;
+    for(const LDWorldFeedback::FEvent& Event:WorldFeedbackTestObserve(Tracker,Sample)){if(Event.Kind==EKind::UnitDamage){Ticks.Add(Event);}}
+    TestTrue(TEXT("Each tick carries its unit's scoped hit id"),Ticks.Num()==2&&Ticks[0].HitId==Frame.Units[0].RecentHitId&&Ticks[1].HitId==Frame.Units[1].RecentHitId);
+    TestTrue(TEXT("The own periodic receipt marks only the own tick"),Ticks.Num()==2&&Tracker.PeriodicDealtOn(Ticks[0].Handle,Ticks[0].HitId)
+        &&!Tracker.PeriodicDealtOn(Ticks[1].Handle,Ticks[1].HitId));
+    TestTrue(TEXT("A receipt scoped to another handle never matches"),!Tracker.PeriodicDealtOn(Camp.Handle,Frame.Units[0].RecentHitId));
+    TestTrue(TEXT("The 3 s guess is gone: no receipt, no own damage"),Ticks.Num()==2&&!Tracker.DealtAt(Ticks[1].HitAtMs));
+    TestEqualSensitive(TEXT("A reaction's first line is its name"),LDWorldFeedback::ReactionCountText(TEXT("发酵"),1),FString(TEXT("发酵")));
+    TestEqualSensitive(TEXT("The same reaction again on the target counts up"),LDWorldFeedback::ReactionCountText(TEXT("发酵"),3),FString(TEXT("发酵 ×3")));
     return true;
 }
 #endif

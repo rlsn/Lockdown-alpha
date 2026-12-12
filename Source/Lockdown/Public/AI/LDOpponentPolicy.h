@@ -183,6 +183,12 @@ struct FLDOpponentPublicMatch
     // D26: the public point of the current airdrop while it is announced or on the ground; None otherwise.
     FName AirdropPOI;
     bool bAirdropLanded = false;
+    // APP_SPEC §2.1: the running hotspot, the 悬赏 target and the 烫手山芋 holder (public by the hotspot's rule).
+    ELDDailyModifier Daily = ELDDailyModifier::None;
+    FGuid Bounty;
+    FGuid PotatoHolder;
+    // 连体婴: every rope holding now (FLDDailyView::Tethers).
+    TArray<FLDDailyTetherView> Tethers;
     // #198 outer §5: the camps whose public marker is open (revealed and not yet taken) now.
     TArray<FName> MarkedCamps;
     // D27: the public 上热搜 notice; Leader invalid when nobody is named.
@@ -485,7 +491,7 @@ struct FLDCampCostInput
     int64 LeechBp = 0;
     int64 ExtraMsPerMember = 0;
     int64 AttackSpeedBp = 0;
-    int64 ChaseResistPerStackP2 = 0;
+    int64 ChaseResistPerStackBp = 0;
     int32 ChaseMaxStacks = 0;
 };
 
@@ -498,7 +504,7 @@ struct FLDCampCardExpectation
     int64 LeechBp = 0;
     int64 ExtraMsPerMember = 0;
     int64 AttackSpeedBp = 0;
-    int64 ChaseResistPerStackP2 = 0;
+    int64 ChaseResistPerStackBp = 0;
     int32 ChaseMaxStacks = 0;
 };
 
@@ -552,6 +558,11 @@ namespace LDOpponentPolicy
     LOCKDOWN_API int64 RetaliationHits(int64 RetaliateFromMs, int64 DeathMs, int64 IntervalMs, int64 WindupMs);
     LOCKDOWN_API FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input,
         const FLDDemoMonsterDefinition& Monster, const FLDDemoContentSnapshot& Catalog);
+    // One species' full camp at Stage against Self: its grown body, its skill pattern's average swing and a guard's extra
+    // health, the tier's expected camp cards, and the own output (OwnOutput) times CorrectionBp. Base carries the own HP,
+    // attributes, readiness and budget.
+    LOCKDOWN_API FLDCampCostEstimate EstimateSpeciesCost(const FLDCampCostInput& Base, const FLDOpponentSelf& Self,
+        const FLDDemoMonsterDefinition& Species, uint8 Stage, int64 CorrectionBp, const FLDDemoContentSnapshot& Catalog);
     // False with Error when the basic timing, a skill or a damage evaluation is refused.
     LOCKDOWN_API bool OwnOutput(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, int64 TargetResistP2,
         FLDOwnOutput& Out, FString& Error);
@@ -761,6 +772,10 @@ namespace LDOpponentPolicy
     constexpr double CloseInMarginCm = 40.;
     // B01 M-12: the longest a ready Q/W/E auto-empower host is kept for the threshold before it is cast unempowered.
     constexpr int64 EmpowerHoldMaxMs = 3000;
+    // 技能不要钱: below this share of max HP no Q/W/E is cast (each costs health); the dash stays free.
+    constexpr int64 FreeSkillStopHPBp = 3000;
+    // 烫手山芋: a body without the bomb keeps away from its holder seen within this distance.
+    constexpr double PotatoKeepAwayCm = 900.;
     // A dodge clears the outline by this much, and passes no visible body's foot closer than this (two capsules).
     constexpr double DodgeClearanceCm = 90.;
     // True when FootCm stands in Warning's public outline (a disc, a line of half-width RadiusCm, or a cone of LengthCm);

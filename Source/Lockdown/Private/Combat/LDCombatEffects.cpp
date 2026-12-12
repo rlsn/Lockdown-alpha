@@ -211,15 +211,9 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     }
     // A primary basic settles the tabs its body ran on this one.
     if (Source && !bProtected && !Body->Tabs.IsEmpty()) { SettleTabs(Hit,*Body,NowMs); }
-    // tally_double marks each struck body once per release; a tether ties the first one.
+    // A tether ties the first body a release strikes.
     if (Source && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && !bProtected)
     {
-        if (Hit.bTallyDouble && Hit.Source.Kind==ELDCombatSourceKind::Learned
-            && (!Hit.CastLedger || !Hit.CastLedger->TallyStruck.Contains(Body->Victim.EntityId)))
-        {
-            if (Hit.CastLedger) { Hit.CastLedger->TallyStruck.Add(Body->Victim.EntityId); }
-            ++Source->TallyDoubleMarks.FindOrAdd(Hit.Source.DefinitionId);
-        }
         if (Hit.TetherMs>0 && (!Hit.CastLedger || !Hit.CastLedger->bTethered))
         {
             if (Hit.CastLedger) { Hit.CastLedger->bTethered=true; }
@@ -229,6 +223,33 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
+    // The source's body cards on its primary basic punch (not a rider, reflection, added damage, tick or settle): hp_damage
+    // adds its share of this body's health to the punch (copies add up, caps too) and bleed lays its layer.
+    if (Source && !bProtected && Hit.SourceEntity!=Body->Victim.EntityId && Hit.HitClass==ELDCombatHitClass::BasicPrimary
+        && !Hit.bRider && !Hit.bReflect && !Hit.bAddedDamage && !Hit.bPeriodic && !Hit.bStatusSettle && !Hit.bFromShieldTrigger)
+    {
+        TArray<FLDPassiveEffectRef> Gouges, Bleeds;
+        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::HpDamage,Gouges,Error)
+            || !CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::Bleed,Bleeds,Error)) { return false; }
+        for (const FLDPassiveEffectRef& Ref : Gouges)
+        {
+            Hit.TargetMaxHPRatioBp+=Ref.Effect.MaxHPRatioBp;
+            Hit.TargetHPRatioBp+=Ref.Effect.RatioBp;
+            Hit.TargetHPCapP2+=Ref.Effect.LimitP2;
+        }
+        if (!Gouges.IsEmpty()) { LedgerCardTriggered(*Source,Gouges[0].Key); }
+        for (const FLDPassiveEffectRef& Ref : Bleeds)
+        {
+            Hit.BleedBaseP2+=Ref.Effect.BaseP2;
+            Hit.BleedADRatioBp+=Ref.Effect.ADRatioBp;
+        }
+        if (!Bleeds.IsEmpty())
+        {
+            Hit.BleedTicks=Bleeds[0].Effect.Count;
+            Hit.BleedIntervalMs=Bleeds[0].Effect.IntervalMs;
+            Hit.BleedCard=Bleeds[0].Key;
+        }
+    }
     // hp_damage: a share of this body's own health joins the package (capped on a body that is not a contender).
     if (Hit.TargetMaxHPRatioBp>0 || Hit.TargetHPRatioBp>0)
     {
@@ -271,15 +292,18 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     if (Hit.MaxHPRatioBp!=0) { Evaluation.SourceMaxHPP2=Hit.SourceMaxHPP2; }
     // The #147 shared breach cuts the resistance by its stacks' flat terms.
     Evaluation.TargetResistanceP2=bRecordedDamage ? 0 : LDCombatKeywords::BreachedResistanceP2(Defence.ResistP2,Body->SharedBreach,NowMs,Keywords);
-    // chase_steal: the holder's own hits ignore its layers' share of the chased body's resistance (no other body's hits do).
+    // chase_steal: the holder's own hits ignore its layers' share of the chased body's resistance after breach (each layer its
+    // copies' resist_ratio, at most all of it; no other body's hits do).
     if (!bRecordedDamage && Source && Evaluation.TargetResistanceP2.IsSet())
     {
         if (const int32 Stacks=ChaseStacksOn(*Source,*Body,NowMs); Stacks>0)
         {
             FChaseTerms Chase;
             if (!ChaseTermsOf(Source->AttributeProjection,Chase,Error)) { return false; }
-            const int64 IgnoredP2=Chase.ResistP2>0 && Stacks>MAX_int64/Chase.ResistP2 ? MAX_int64 : int64(Stacks)*Chase.ResistP2;
-            Evaluation.TargetResistanceP2=FMath::Max<int64>(0,Evaluation.TargetResistanceP2.GetValue()-IgnoredP2);
+            const int64 ShareBp=Chase.ResistBp>0 && Stacks>10000/Chase.ResistBp ? 10000 : FMath::Min<int64>(int64(Stacks)*Chase.ResistBp,10000);
+            const int64 Resist=FMath::Max<int64>(Evaluation.TargetResistanceP2.GetValue(),0);
+            const int64 IgnoredP2=Resist/10000*ShareBp+Resist%10000*ShareBp/10000;
+            Evaluation.TargetResistanceP2=FMath::Max<int64>(0,Resist-IgnoredP2);
         }
     }
     Evaluation.TargetHPP2=Body->Resources.HpP2;
@@ -339,6 +363,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     {
         Damage.DamageP2=100;
         Damage.ShieldAbsorbedP2=FMath::Min<int64>(100,ShieldBeforeP2);
+        Damage.ShieldMitigatedP2=Damage.ShieldAbsorbedP2;
         Damage.HPLostP2=FMath::Min<int64>(100-Damage.ShieldAbsorbedP2,Body->Resources.HpP2);
         Damage.OverkillP2=100-Damage.ShieldAbsorbedP2-Damage.HPLostP2;
         Damage.RemainingHPP2=Body->Resources.HpP2-Damage.HPLostP2;
@@ -346,12 +371,15 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     }
     if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && Hit.CastLedger
         && Hit.CastLedger->Route(ELDDemoEffectOp::Tab)) { WithholdTab(Hit,*Body,NowMs,Damage.DamageP2); }
-    // A build card's bleed on a body that took the hit: the release's snapshot over its ticks, at most BleedMaxLayers.
+    // A bleed card's layer on a body that took the punch: its per-tick damage (base + the punch's AD share) snapshotted for
+    // each of its ticks. Every layer runs its own ticks; a new layer leaves the older ones as they are (BleedMaxLayers bounds
+    // the count only).
     const bool bSurvivesHit=Body->HealthAfterHit(Damage.RemainingHPP2)>0;
     if (Hit.BleedTicks>0 && Hit.BleedIntervalMs>0 && !bProtected && bSurvivesHit)
     {
         const int64 AD=FMath::Max<int64>(Hit.SourceADP2,0);
-        const int64 TotalP2=Hit.BleedBaseP2+(AD>0 && Hit.BleedADRatioBp>MAX_int64/AD ? 0 : AD*Hit.BleedADRatioBp/10000);
+        const int64 TickP2=Hit.BleedBaseP2+(AD>0 && Hit.BleedADRatioBp>MAX_int64/AD ? 0 : AD*Hit.BleedADRatioBp/10000);
+        const int64 TotalP2=TickP2>MAX_int64/FMath::Max(Hit.BleedTicks,1) ? 0 : TickP2*Hit.BleedTicks;
         const int64 ScaledP2=TotalP2/10000*Hit.DeliveryScaleBp+TotalP2%10000*Hit.DeliveryScaleBp/10000;
         if (ScaledP2>0)
         {
@@ -365,6 +393,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             Bleed.SourceEntity=Hit.SourceEntity;
             Bleed.CreditOwner=Hit.CreditOwner;
             Bleed.Source=Hit.Source;
+            if (Source && !Hit.BleedCard.IsNone()) { LedgerCardTriggered(*Source,Hit.BleedCard); }
         }
     }
     // Every fallible read of the hit is resolved before its first write.
@@ -554,7 +583,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         {
             Body->Cues.LastHitAtMs=NowMs;
             Body->Cues.LastHitId=Hit.HitId;
-            Body->LastDummyHitP2=Body->bInfiniteDummyHealth ? Damage.DamageP2-Damage.ShieldAbsorbedP2 : 0;
+            Body->LastDummyHitP2=Body->bInfiniteDummyHealth ? Damage.HPLostP2+Damage.OverkillP2 : 0;
             Body->Cues.LastHitLook=uint8(LDCombatCues::ClassifyHit(Hit));
             Body->Cues.LastHitFlags=LDCombatCues::ClassifyImpact(bCritical,ShieldBeforeP2,Damage);
             if (bShieldBroken) { Body->Cues.LastHitFlags|=LDObservation::ShieldBroken; }
@@ -583,6 +612,18 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         }
         // Committed positive damage (absorbed included) is the owner's assist contribution; controls record in CommitControl.
         if (Damage.DamageP2>0) { RecordAssistContribution(*Body,Hit.CreditOwner,NowMs); }
+        // Damage over time never stamps the hit receipt: its owner-only receipts let the source's client tell its own ticks
+        // on a visible unit, and a struck contender's client add up the ticks it takes by source (LDCombatCues).
+        if (Hit.bPeriodic || Hit.bBurnTick)
+        {
+            if (Source && Damage.DamageP2>0)
+            {
+                LDCombatCues::PushPeriodicDealt(Source->Cues,Hit.HitId);
+                MarkViewChanged(Source->Victim.EntityId);
+            }
+            if (Damage.HPLostP2>0 && Body->Victim.Kind==ELDVictimKind::Contender)
+            { LDCombatCues::PushPeriodicTaken(Body->Cues,LDCombatCues::PeriodicSourceKey(Hit.SourceEntity,Body->Identity),Damage.HPLostP2); }
+        }
     }
     // ST-02: a hostile hit that respawn protection nullified shows "免疫" on the body instead of nothing.
     else if (bProtected && Hit.SourceEntity!=Body->Victim.EntityId && !Hit.bSilent && !Hit.bPeriodic)
@@ -602,7 +643,13 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     // Spec §10.3: the open arena counts contender-on-contender damage dealt inside it.
     if (Damage.DamageP2>0 && Hit.CreditOwner.IsValid() && Body->Victim.Kind==ELDVictimKind::Contender)
     {
-        if (ALDGameMode* Arena=Core()) { Arena->NoteContenderDamage(Hit.CreditOwner,Body->Victim.EntityId,Damage.DamageP2); }
+        if (ALDGameMode* Arena=Core())
+        {
+            Arena->NoteContenderDamage(Hit.CreditOwner,Body->Victim.EntityId,Damage.DamageP2);
+            // 烫手山芋: a basic punch passes the bomb.
+            if (Hit.Source.Kind==ELDCombatSourceKind::Basic && Hit.HitClass==ELDCombatHitClass::BasicPrimary)
+            { Arena->NoteBasicContenderHit(Hit.CreditOwner,Body->Victim.EntityId); }
+        }
     }
     LedgerHitCommitted(Hit,*Body,Damage);
     RecapHitCommitted(Hit,*Body,Damage,NowMs);
@@ -634,13 +681,14 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         using namespace LDCombatEffectsDetail;
         const FLDCombatEntityRecord* SourceRecord=FindRecord(Hit.SourceEntity);
         const FName SourceMonster=Source ? Source->MonsterId : (SourceRecord ? SourceRecord->MonsterAtLife(Hit.SourceBody.Victim.Life) : NAME_None);
-        UE_LOG(LogLDCombat,Log,TEXT("LD_HIT t=%lld src=%s src_kind=%s src_monster=%s credit=%s victim=%s victim_life=%u victim_kind=%s victim_monster=%s via=%s class=%s dmg=%s absorbed=%s hp_lost=%s hp=%s->%s max_hp=%s shield=%s->%s factor_bp=%lld resist=%s crit=%d protected=%d periodic=%d reflect=%d added=%d controls=%s vamp=%s lethal=%d factors=%s empower=%d"),
+        UE_LOG(LogLDCombat,Log,TEXT("LD_HIT t=%lld src=%s src_kind=%s src_monster=%s credit=%s victim=%s victim_life=%u victim_kind=%s victim_monster=%s via=%s class=%s dmg=%s absorbed=%s drained=%s hp_lost=%s hp=%s->%s max_hp=%s shield=%s->%s factor_bp=%lld resist=%s crit=%d protected=%d periodic=%d reflect=%d added=%d controls=%s vamp=%s lethal=%d factors=%s empower=%d"),
             NowMs,*LDLog::Id(Hit.SourceEntity),VictimKindName(Hit.SourceBody.Victim.Kind),
             SourceMonster.IsNone() ? TEXT("-") : *SourceMonster.ToString(),*LDLog::Id(Hit.CreditOwner),
             *LDLog::Id(Body->Victim.EntityId),Body->Victim.Life,VictimKindName(Body->Victim.Kind),
             Body->MonsterId.IsNone() ? TEXT("-") : *Body->MonsterId.ToString(),*LDLog::Source(Hit.Source),HitClassName(Hit.HitClass),
             *LDLog::P2(Damage.DamageP2),
-            *LDLog::P2(Damage.ShieldAbsorbedP2),*LDLog::P2(Damage.HPLostP2),*LDLog::P2(HPBefore),
+            // absorbed: the shield's share of dmg (hp_lost + absorbed <= dmg); drained: what left the pool, before resistance.
+            *LDLog::P2(Damage.ShieldMitigatedP2),*LDLog::P2(Damage.ShieldAbsorbedP2),*LDLog::P2(Damage.HPLostP2),*LDLog::P2(HPBefore),
             *LDLog::P2(HPAfterP2),*LDLog::P2(Body->Resources.MaxHpP2),*LDLog::P2(ShieldBeforeP2),
             *LDLog::P2(Body->Resources.ShieldP2),Evaluation.DamageFactorBp,
             *LDLog::P2(Evaluation.TargetResistanceP2.Get(0)),
@@ -688,7 +736,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         if (!OnShieldBrokenCards(*Body,NowMs,Error,EmpowerSerialOfShield(*Body))) { return false; }
     }
     if (!bProtected && Source && bNativeDirect && !Hit.bDotTick
-        && !OnDamageDealtCards(*Source,Hit,Damage.HPLostP2+Damage.ShieldAbsorbedP2,NowMs,Error)) { return false; }
+        && !OnDamageDealtCards(*Source,Hit,Damage.HPLostP2+Damage.ShieldMitigatedP2,NowMs,Error)) { return false; }
     if (!bProtected && bNativeDirect && Damage.DamageP2>0 && Body->Victim.Kind==ELDVictimKind::Contender && Hit.CreditOwner.IsValid()
         && Hit.CreditOwner!=Body->Victim.EntityId)
     {
@@ -1061,7 +1109,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             for (const FLDCombatHit& Rider : Projectile.Riders)
             {
                 const bool bOnPrimary=Rider.Target==Projectile.Payload.Target;
-                if (!bOnPrimary && !bFirstContact) { continue; }
+                if ((!bOnPrimary || Rider.bPrimaryOnly) && !bFirstContact) { continue; }
                 FLDCombatHit Landed=Rider;
                 Landed.HitId=FGuid::NewGuid();
                 if (bOnPrimary) { Landed.Target=Targets[Struck].Body; }
@@ -1716,6 +1764,19 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
         for (const FGuid& Assister : Death.Assisters)
         {
             if (Assister!=Hit.CreditOwner && !OnCardTakedown(Assister,false,Body,WindowMs,Death.OccurredAtMs,Error)) { return false; }
+        }
+    }
+    // 越杀越大: a death clears the kill growth (the next life starts at its normal size and maximum).
+    if (Body.Victim.Kind==ELDVictimKind::Contender)
+    {
+        Body.DailyGrowStacks=0;
+        Body.DailyGrowPct=0;
+        FLDCombatEntityRecord* Grown=FindRecord(Body.Victim.EntityId);
+        if (Grown && Grown->Build.DailyGrowBp>0)
+        {
+            Grown->Build.DailyGrowBp=0;
+            TArray<FLDDemoStatBonus> Same=Grown->Build.CardGrowth;
+            if (!InstallCardGrowth(Body.Victim.EntityId,MoveTemp(Same),Death.OccurredAtMs,Error)) { return false; }
         }
     }
     PendingDeaths.Add(MoveTemp(Death));

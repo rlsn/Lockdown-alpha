@@ -1,5 +1,6 @@
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDSkillCraft.h"
+#include "Framework/LDPacingTypes.h"
 #include "Character/LDImpactFx.h"
 #include "World/LDBreakableProp.h"
 #include "LDPropHits.h"
@@ -1783,6 +1784,14 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const int64 CraftHealthP2=CraftBound ? LDSkillCraft::ShareP2(Body.Resources.MaxHpP2,CraftBound->RatioBp) : 0;
     if (CraftHealthP2>0 && Body.Resources.HpP2<=CraftHealthP2+HealthCostP2)
     { Reject=ELDCombatReject::HealthShort; return true; }
+    // 技能不要钱: every Q/W/E release (not a repeat or recast) pays DAILY.FreeSkillHPCost of max health, refused while the
+    // body cannot pay it with the release's other health payments and live.
+    const ILDLifeAuthority* DailyMode=Authority();
+    const bool bFreeSkillDay=!bInnate && DailyMode && DailyMode->HasDaily(ELDDailyModifier::FreeSkills);
+    const int64 FreeSkillHealthP2=bFreeSkillDay && !bRecast
+        ? LDSkillCraft::ShareP2(Body.Resources.MaxHpP2,Content->Get().Parameters.Daily.FreeSkillHPCostBp) : 0;
+    if (FreeSkillHealthP2>0 && Body.Resources.HpP2<=FreeSkillHealthP2+CraftHealthP2+HealthCostP2)
+    { Reject=ELDCombatReject::HealthShort; return true; }
     Gate.ReadyAtMs=(bRecast || Record->bUnlimitedSkills) ? Now : Track->ReadyAtMs;
     if (!bInnate)
     {
@@ -1938,6 +1947,11 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     if (!bInnate && !LDTactical::CooldownDurationMs(BaseCooldownMs,Body.AttributeProjection.Final.CooldownHasteP2,
             Content->Get().Formulas.HasteScaleP2,DurationMs,Error)) { return false; }
+    // 技能不要钱: the hasted Q/W/E cooldown is cut by DAILY.FreeSkillCooldownCut.
+    if (bFreeSkillDay)
+    {
+        DurationMs=LDPacing::CutCooldownMs(DurationMs,Content->Get().Parameters.Daily.FreeSkillCooldownCutBp);
+    }
     // SKILL.CooldownFloorSec: the technical floor of a hasted Q/W/E (animation and network), not a gameplay cap.
     if (!bInnate) { DurationMs=FMath::Max(DurationMs,Content->Get().Parameters.SkillRanks.CooldownFloorMs); }
     // 分期: the shortfall's cooldown, hasted like the skill's own.
@@ -1974,8 +1988,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillLifesteal,Source,ReleaseCards->Leeches,Error)
         || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HitHasteOther,Source,ReleaseCards->Hastes,Error)
         || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SetupMark,Source,ReleaseCards->Setups,Error)
-        || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,ReleaseCards->Flights,Error)
-        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::FuelTheFire,Source,ReleaseCards->Fuels,Error)) { return false; }
+        || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,ReleaseCards->Flights,Error)) { return false; }
     // Every fallible step is done: pay once and register the effects. all_in pays the whole bar and grows the package by the
     // paid share of the cost (at most its cap).
     const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bHealthCost || bInstallment ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
@@ -1983,15 +1996,18 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         ? FMath::Max(Gate.MomentumCostP2,Body.Resources.MomentumP2)
         : Gate.MomentumCostP2;
     // all_in, charge, low_hp_amp and tally_double (LDCombatSourceRules::ReleaseGrowth, which the owner's skill popup reads too).
-    // tally_double: the marks of this skill reached their threshold, so this release doubles and starts them over.
+    // tally_double: the holder's basic punches reached the body card's count, so this skill release (any skill, never a repeat
+    // or the innate dash) doubles and starts them over, whether it then strikes anything or not.
     LDCombatSourceRules::FLDReleaseGrowthInput GrowthIn;
     GrowthIn.bAllIn=AllIn!=nullptr;GrowthIn.bCharge=!bInnate && !bRecast;
     GrowthIn.PaidP2=PaidP2;GrowthIn.HpP2=Body.Resources.HpP2;GrowthIn.MaxHpP2=Body.Resources.MaxHpP2;
-    int32* TallyMarks=nullptr;
-    if (const FLDDemoEffectDefinition* Tally=bRecast ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::TallyDouble))
+    if (!bRecast && !bInnate)
     {
-        TallyMarks=&Body.TallyDoubleMarks.FindOrAdd(Source.DefinitionId);
-        GrowthIn.bTallyDue=*TallyMarks>=Tally->Count;
+        TArray<FLDPassiveEffectRef> Tallies;
+        if (!CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::TallyDouble,Tallies,Error)) { return false; }
+        // Each further copy lowers the count by one, at least three (as copies on one skill did).
+        const int32 Need=Tallies.IsEmpty() ? 0 : FMath::Max(3,Tallies[0].Effect.Count-(Tallies.Num()-1));
+        GrowthIn.bTallyDue=Need>0 && Body.TallyHits>=Need;
     }
     const LDCombatSourceRules::FLDReleaseGrowth Growth=LDCombatSourceRules::ReleaseGrowth(*ValuesDef,GrowthIn);
     if (GrowthIn.bAllIn && ValuesDef->MomentumCostP2>0)
@@ -1999,9 +2015,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ALL_IN t=%lld src=%s active=%s paid=%s scale_bp=%lld"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),Growth.AllInBp);
     }
-    if (Growth.bTallyDouble && TallyMarks)
+    if (Growth.bTallyDouble)
     {
-        *TallyMarks=0;
+        Body.TallyHits=0;
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TALLY_DOUBLE t=%lld src=%s active=%s"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString());
     }
@@ -2027,8 +2043,14 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_CRAFT_HEALTH_COST t=%lld src=%s active=%s health=%s"),Now,
             *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(CraftHealthP2));
     }
+    if (FreeSkillHealthP2>0)
+    {
+        Body.Resources.HpP2-=FreeSkillHealthP2;
+        UE_LOG(LogLDCombat,Log,TEXT("LD_DAILY_FREESKILL_COST t=%lld src=%s active=%s health=%s"),Now,
+            *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(FreeSkillHealthP2));
+    }
     // 回本: the health this release paid stays reclaimable for a while.
-    const int64 PaidHealthP2=HealthCostP2+CraftHealthP2;
+    const int64 PaidHealthP2=HealthCostP2+CraftHealthP2+FreeSkillHealthP2;
     NoteHealthPaid(Body,PaidHealthP2,Now);
     // D05: the first segment opens the next ones; each later segment uses one (a skill's, TrySkillDashSegment).
     if (bInnate && Terms.SplitSegments>1)
@@ -2121,13 +2143,14 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     CastLedger->bAutoRecast=Action.bAutoRecast;
     CastLedger->EmpowerSerial=EmpowerSerial;
-    // hp_paid_damage: the health this release paid becomes damage on its first native hit (copies add their share).
+    // hp_paid_damage: the health this release paid becomes damage on its first native hit, converted once (extra copies
+    // add their health cost, not their ratio: the largest copy's ratio counts).
     if (PaidHealthP2>0 && Source.Kind==ELDCombatSourceKind::Learned)
     {
         TArray<FLDPassiveEffectRef> Paid;
         if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HpPaidDamage,Source,Paid,Error)) { return false; }
         int64 PaidBp=0;
-        for (const FLDPassiveEffectRef& Ref : Paid) { PaidBp+=Ref.Effect.RatioBp; }
+        for (const FLDPassiveEffectRef& Ref : Paid) { PaidBp=FMath::Max(PaidBp,Ref.Effect.RatioBp); }
         if (PaidBp>0)
         {
             CastLedger->PaidHealthDamageP2=PaidHealthP2/10000*PaidBp+PaidHealthP2%10000*PaidBp/10000;
@@ -2712,7 +2735,6 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
         Template.TetherLengthCm=LDCA::ToDouble(Tie->DistanceCm);
         Template.TetherBreakCm=LDCA::ToDouble(Tie->RadiusCm);
     }
-    Template.bTallyDouble=LDCA::FindEffect(Values,ELDDemoEffectOp::TallyDouble)!=nullptr;
     Template.SkillCritChanceBp=Terms.SkillCritChanceBp;
     if (const FLDDemoEffectDefinition* Bleed=LDCA::FindEffect(Values,ELDDemoEffectOp::Bleed); Bleed && (Bleed->BaseP2>0 || Bleed->ADRatioBp>0))
     {
@@ -2751,6 +2773,15 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
         if (LDCA::FindEffect(Values,Row.Key)) { Template.NativeElements|=LDCombatElements::Bit(Row.Value); }
     }
     if (!StampElementSnapshot(Body,Template,Error)) { return false; }
+    // A contender's learned skill: its elements read this release's damage row (before package, conditional multipliers and
+    // resistance; the base already holds level growth and the card stat terms).
+    if (Body.Victim.Kind==ELDVictimKind::Contender && DamageEffect)
+    {
+        const auto Term=[](int64 ValueP2, int64 RatioBp)
+        { return ValueP2<=0 || RatioBp<=0 ? int64(0) : ValueP2/10000*RatioBp+ValueP2%10000*RatioBp/10000; };
+        Template.ElementRowP2=FMath::Max<int64>(Template.BaseP2,0)+Term(Template.SourceADP2,Template.ADRatioBp)
+            +Term(Template.SourceAPP2,Template.APRatioBp)+Term(Template.SourceMaxHPP2,Template.MaxHPRatioBp);
+    }
     Template.RotCutBp=RotEffect ? RotEffect->RatioBp : 0;
     Template.RotMs=RotEffect ? RotEffect->DurationMs : 0;
     // Abilities trigger no on-hit effects.
@@ -3036,6 +3067,22 @@ bool ALDCombatDirector::IsMoveBlocked(const ALDCharacter& Actor) const
     return Body && IsActionBlocked(*Body,ELDCombatControlAction::Move);
 }
 
+bool ALDCombatDirector::HoldsGround(const ALDCharacter& Actor) const
+{
+    const auto* Body=Bodies.Find(const_cast<ALDCharacter*>(&Actor));
+    return Body && (Body->Action.IsSet() || IsActionBlocked(*Body,ELDCombatControlAction::Move));
+}
+
+double ALDCombatDirector::BodySeparationCapCmPerSec() const
+{
+    const auto* Content=Catalog();
+    if (!Content) { return 0.; }
+    const auto& P=Content->Get().Parameters;
+    const FLDDemoRational& Base=P.MoveSpeedCmPerSec.Base;
+    const double Speed=Base.Denominator>0 ? double(Base.Numerator)/double(Base.Denominator) : 0.;
+    return FMath::Max(0.,Speed)*double(FMath::Clamp<int64>(P.BodySeparationSpeedBp,0,10000))/10000.;
+}
+
 bool ALDCombatDirector::IsActionBlocked(const FLDBodyCombatState& Body, ELDCombatControlAction Action) const
 {
     const auto* Mode=Core();
@@ -3052,7 +3099,31 @@ float ALDCombatDirector::MoveAccelScaleOf(const FLDBodyCombatState& Body) const
 {
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Content || !Body.bOnEnemyIce) { return 1.f; }
+    if (Body.bIceDay) { return float(double(Content->Get().Parameters.Daily.IceAccelScaleBp)/10000.); }
     return float(double(Content->Get().Parameters.Ground.IceAccelScaleBp)/10000.);
+}
+
+float ALDCombatDirector::MoveBrakeScaleOf(const FLDBodyCombatState& Body) const
+{
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Content || !Body.bOnEnemyIce) { return 1.f; }
+    if (Body.bIceDay) { return float(double(Content->Get().Parameters.Daily.IceBrakeScaleBp)/10000.); }
+    return float(double(Content->Get().Parameters.Ground.IceAccelScaleBp)/10000.);
+}
+
+float ALDCombatDirector::MoveFrictionScaleOf(const FLDBodyCombatState& Body) const
+{
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Content || !Body.bOnEnemyIce || !Body.bIceDay) { return 1.f; }
+    return float(double(Content->Get().Parameters.Daily.IceBrakeScaleBp)/10000.);
+}
+
+void ALDCombatDirector::ReadMoveInertia(const ALDCharacter& Actor, float& OutBrake, float& OutFriction) const
+{
+    const auto* Body=Bodies.Find(const_cast<ALDCharacter*>(&Actor));
+    const bool bLive=Body && !Body->bPendingDeath;
+    OutBrake=bLive ? MoveBrakeScaleOf(*Body) : 1.f;
+    OutFriction=bLive ? MoveFrictionScaleOf(*Body) : 1.f;
 }
 
 float ALDCombatDirector::ReadMoveAccelScale(const ALDCharacter& Actor) const

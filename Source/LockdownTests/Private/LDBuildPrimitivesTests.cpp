@@ -196,6 +196,17 @@ struct FLDBuildPrimitivesAccess
         return Driver.ReleaseLibrary(Body, Source, Terms, Origin, Point, Direction, FGuid::NewGuid(), 0, Error, LineAlong);
     }
     static TArray<FLDCombatTether>& Tethers(ALDCombatDirector& Driver) { return Driver.Tethers; }
+    // 连体婴's pairing at NowMs, and a contender's spawn protection or rest-space stay as the life domain reports them.
+    static void PairDailyTethers(ALDCombatDirector& Driver, double ReachCm, double LengthCm, int64 DurationMs, int64 RetieMs, int64 NowMs)
+    { Driver.PairDailyTethers(ReachCm, LengthCm, DurationMs, RetieMs, NowMs); }
+    static void Protect(ALDGameMode& Mode, const FGuid& Contender, int64 UntilMs)
+    {
+        auto& Life = Mode.Lives.FindOrAdd(Contender);
+        Life.Kind = ELDVictimKind::Contender;
+        Life.Phase = ELDLifePhase::Alive;
+        Life.ProtectedUntilMs = UntilMs;
+    }
+    static TSet<FGuid>& RestLives(ALDGameMode& Mode) { return Mode.RestLives; }
     static bool PlaceStake(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDDemoEffectDefinition& Line, const FVector& At, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 NowMs, FString& Error)
     { return Driver.PlaceStake(Body, Source, Line, At, FGuid::NewGuid(), Ledger, NowMs, Error); }
@@ -937,6 +948,13 @@ bool FLDBuildKeywordRulesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A new stack after a lapse starts over"), ApplyBreach(Breach, 1, 8000, T) && Breach.Stacks == 1);
     TestEqual(TEXT("A stack takes its flat off the resistance"), BreachedResistanceP2(2000, Breach, 8000, T), int64(1700));
     TestEqual(TEXT("and never drives a resistance below zero"), BreachedResistanceP2(200, Breach, 8000, T), int64(0));
+    // COMBAT.BreachResistRatio: a stack takes max(flat, 12% of the resistance).
+    FLDKeywordTerms Percent = T;
+    Percent.BreachResistRatioBp = 1200;
+    TestEqual(TEXT("On 200 resistance a stack takes 12% (24), not 3"), BreachedResistanceP2(20000, Breach, 8000, Percent), int64(17600));
+    TestEqual(TEXT("On 20 resistance the flat 3 is larger"), BreachedResistanceP2(2000, Breach, 8000, Percent), int64(1700));
+    TestTrue(TEXT("Five stacks on 200 resistance take 5 x 24"), ApplyBreach(Breach, 4, 8000, Percent) && Breach.Stacks == 5
+        && BreachedResistanceP2(20000, Breach, 8000, Percent) == 8000);
 
     // #198 fire: every layer keeps its applier, snapshot and own three-second timer; same-instant ticks of one applier merge.
     const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
@@ -969,6 +987,24 @@ bool FLDBuildKeywordRulesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A layer lasts through its deadline"), ApplyBurn(Fresh, Layer(A, 0), 1, 0, T) && BurnActive(Fresh, 3000)
         && !ExpireBurn(Fresh, 3000));
     TestTrue(TEXT("and ends after it"), !BurnActive(Fresh, 3001) && ExpireBurn(Fresh, 3001) && Fresh.Layers.IsEmpty());
+    // A learned skill's fire: the first BurnSkillStacks layers burn at max(flat, 4% of the skill's row) a second; layers a card
+    // let past the approved cap tick at the flat rate.
+    FLDKeywordTerms Skill = T;
+    Skill.BurnSkillRatioPerSecBp = 400;
+    Skill.BurnSkillStacks = Skill.BurnMaxStacks;
+    Skill.BurnMaxStacks += 2;
+    FLDCombatBurnLayer Strong = Layer(A, 0);
+    Strong.SkillRowP2 = 82200;
+    const int64 Flat = BurnLayerPerSecondP2(1, 0, Skill);
+    TestEqual(TEXT("A skill layer burns 4% of an 822 row a second"), BurnLayerRateP2(Strong, 0, Skill), int64(3288));
+    TestEqual(TEXT("past the approved stacks it burns flat"), BurnLayerRateP2(Strong, Skill.BurnSkillStacks, Skill), Flat);
+    FLDCombatBurnLayer Weak = Strong;
+    Weak.SkillRowP2 = 1000;
+    TestEqual(TEXT("A weak row keeps the flat rate"), BurnLayerRateP2(Weak, 0, Skill), Flat);
+    FLDCombatBurn Seven;
+    TestTrue(TEXT("Seven skill layers land under a raised cap"), ApplyBurn(Seven, Strong, 7, 0, Skill) && Seven.Layers.Num() == 7);
+    TestTrue(TEXT("One tick pays five layers at the row rate and two flat"), PopBurnTick(Seven, Skill.BurnTickMs, Skill, TickAt, Shares)
+        && Shares.Num() == 1 && Shares[0].DamageP2 == 5 * (3288 * Skill.BurnTickMs / 1000) + 2 * (Flat * Skill.BurnTickMs / 1000));
 
     // Charged empowerment.
     TArray<FLDCombatEmpower> Armed;
@@ -1534,7 +1570,7 @@ bool FLDExpandedMitigationTest::RunTest(const FString& Parameters)
     const auto Result=LDTactical::EvaluateDamage(Hit,*Catalog);
     if (!TestTrue(TEXT("Exact mitigation evaluates"),Result.IsSuccess())) { return false; }
     TestEqual(TEXT("The delivery scale applies to the mitigated amount"),Result.Value->DamageP2,int64(4800));
-    TestEqual(TEXT("Shield absorbs only after mitigation"),Result.Value->HPLostP2,int64(2800));
+    TestEqual(TEXT("The shield takes the delivery-scaled hit"),Result.Value->HPLostP2,int64(2800));
     Hit.DeliveryScaleBp=-1;
     TestFalse(TEXT("A negative delivery share is refused"),LDTactical::EvaluateDamage(Hit,*Catalog).IsSuccess());
 
@@ -1740,6 +1776,20 @@ bool FLDDemoElementRulesTest::RunTest(const FString& Parameters)
     Terms.ReactionAPRatioBp = 2000;
     TestEqual(TEXT("R at level 1 without AP is 20"), ReactionDamageP2(1, 0, Terms), int64(2000));
     TestEqual(TEXT("R = 20 + (L-1) + 0.2 AP, never scaled by G"), ReactionDamageP2(6, 5000, Terms), int64(2000 + 500 + 1000));
+    // A learned skill's element: R = max(formula, 25% of the skill's row); rot a second max(formula, 2.5% of it).
+    Terms.ElementSkillRatioBp = 2500;
+    Terms.RotSkillRatioPerSecBp = 250;
+    FLDElementApplier Skill;
+    Skill.Level = 16;
+    Skill.SourceAPP2 = 16200;
+    Skill.SkillRowP2 = 82200;
+    TestEqual(TEXT("A level-16 row of 822 gives R 205.5"), ReactionDamageP2(Skill, Terms), int64(20550));
+    Skill.SkillRowP2 = 1000;
+    TestEqual(TEXT("A weak row falls back to the formula"), ReactionDamageP2(Skill, Terms), ReactionDamageP2(16, 16200, Terms));
+    Skill.SkillRowP2 = 0;
+    TestEqual(TEXT("A non-skill applier keeps the formula"), ReactionDamageP2(Skill, Terms), ReactionDamageP2(16, 16200, Terms));
+    Skill.SkillRowP2 = 82200;
+    TestEqual(TEXT("Rot burns 2.5% of the row a second"), RotPerSecondP2(Skill, Terms), int64(2055));
     FLDCombatElementMark Rot;
     Rot.Kind = E::Rot;
     Rot.HealCutBp = 2500;
@@ -1779,7 +1829,7 @@ bool FLDDemoElementFogTest::RunTest(const FString& Parameters)
     Wet.NativeElements = LDCombatElements::Bit(ELDCombatElement::Water);
     if (!TestTrue(FString::Printf(TEXT("A wet hit: %s"), *Error), F.Apply(Wet, Error))) { return false; }
     TestTrue(TEXT("The target is wet for four seconds with its slow"), Body.ElementMark.Kind == ELDCombatElement::Water
-        && Body.ElementMark.ExpiresAtMs == 5000 && Body.Slows.Num() == 1 && Body.Slows[0].RatioBp == 1500);
+        && Body.ElementMark.ExpiresAtMs == 5000 && Body.Slows.Num() == 1 && Body.Slows[0].RatioBp == 2500);
     TArray<FLDObservedStatus> Statuses;
     FAccess::KeywordStatuses(*F.Driver, Body, 1000, Statuses);
     TestNotNull(TEXT("Observers see wet"), FFixture::FindStatus(Statuses, ELDDemoStatusId::Wet));
@@ -2504,7 +2554,7 @@ bool FLDLeechReleaseSnapshotTest::RunTest(const FString&)
         TestEqual(TEXT("Each hit uses the leech installed at release"),F.Body(Holder).Resources.HpP2,
             int64(bInstalledAtRelease ? 57000 : 50000));
     }
-    for (const TCHAR* Card : {TEXT("card_next_up"), TEXT("build_let_fly"), TEXT("card_fuel_the_fire"), TEXT("card_setup_line")})
+    for (const TCHAR* Card : {TEXT("card_next_up"), TEXT("build_let_fly"), TEXT("card_setup_line")})
     for (const bool bInstalledAtRelease : {false,true})
     {
         FFixture F;
@@ -2999,10 +3049,12 @@ bool FLDCardRuleY13Test::RunTest(const FString& Parameters)
     const FLDAttributeProjectionResult Plain = ProjectCards(*F.Catalog, 6, {});
     const FLDAttributeProjection& With = F.Body(Holder).AttributeProjection;
     if (!TestTrue(TEXT("Y13: the bare build projects"), Plain.IsSuccess())) { return false; }
-    // Four max HP per resistance point per copy (P2 units on both sides), the copies' own thick-skin points included.
-    const int64 Expected = Plain.Value->Final.MaxHPP2 + With.Final.ResistP2 * 4 * Copies;
+    // One max HP per resistance point per copy (P2 units on both sides), the copies' own thick-skin points included; the whole
+    // max HP then takes the level-6 amp.
+    const int64 AmpBp = 10000 + F.Catalog->Get().Parameters.MaxHPLevelAmpBp * 5;
+    const int64 Expected = Plain.Value->Final.MaxHPP2 + With.Final.ResistP2 * Copies * AmpBp / 10000;
     return TestTrue(FString::Printf(TEXT("Y13 x%d: max HP %lld -> %lld (want %lld)"), Copies, Plain.Value->Final.MaxHPP2,
-        With.Final.MaxHPP2, Expected), FMath::Abs(With.Final.MaxHPP2 - Expected) <= Copies);
+        With.Final.MaxHPP2, Expected), FMath::Abs(With.Final.MaxHPP2 - Expected) <= Copies + 1);
 });
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY17Test, "Lockdown.Rules.Combat.Cards.Y17",
@@ -3556,25 +3608,40 @@ bool FLDCardRuleA08Test::RunTest(const FString& Parameters)
     FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
     Record.Projection = Body.AttributeProjection;
     Record.Build.Actives = {{FName(Named), ELDCombatEntry::Q}, {FName(CardHost), ELDCombatEntry::E}};
-    TrackOf(F, Holder, Named, 0);
+    // The named skill is on cooldown: the free cast neither waits for it nor issues one.
+    FLDCombatTrack& Track = TrackOf(F, Holder, Named, 0);
+    Track.ReadyAtMs = 100000;
     FLDCombatActiveTerms Terms;
     if (!ActiveTerms(*this, F, Named, Terms)) { return false; }
     Body.Resources.MomentumP2 = Terms.Values.MomentumCostP2 + 1000;
-    F.Now(1000);
-    FLDCombatAction Swing = BasicAt(Target, 3);
-    Swing.ComboStep = 3;
-    FString Error;
-    if (!TestTrue(TEXT("The third step lands: ") + Error, FAccess::LandBasic(*F.Driver, F.Actor(Holder), Body, Swing, Error))) { return false; }
+    const FLDDemoCardParameters& CardTerms = F.Catalog->Get().Parameters.Cards;
+    const auto Third = [&](int64 NowMs)
+    {
+        F.Now(NowMs);
+        FLDCombatAction Swing = BasicAt(Target, 3);
+        Swing.ComboStep = 3;
+        FString SwingError;
+        return TestTrue(TEXT("The third step lands: ") + SwingError, FAccess::LandBasic(*F.Driver, F.Actor(Holder), Body, Swing, SwingError));
+    };
+    if (!Third(1000)) { return false; }
     const auto& Queued = FAccess::AutoRecasts(*F.Driver);
-    bGood &= TestTrue(TEXT("A08 queues one real release of the named Q skill (not a free share)"), Queued.Num() == 1
+    bGood &= TestTrue(TEXT("A08 queues one free whole-effect share of the named Q skill"), Queued.Num() == 1
         && Queued[0].Action.Entry == ELDCombatEntry::Q && Queued[0].Action.Source.DefinitionId == FName(Named)
-        && !Queued[0].Action.bAutoRecast && Queued[0].DueMs == 1000);
+        && Queued[0].Action.bAutoRecast && Queued[0].Action.bWholeEffectShare && !Queued[0].Action.bEmpowered
+        && Queued[0].Action.AutoRecastScaleBp == CardTerms.FistSkillShareBp && Queued[0].DueMs == 1000);
     if (!Drain(*this, F)) { return false; }
     const int64 BeforeP2 = Body.Resources.MomentumP2;
+    FString Error;
     if (!TestTrue(TEXT("The release runs: ") + Error, FAccess::RunAutoRecasts(*F.Driver, 1000, Error))) { return false; }
-    bGood &= TestEqual(TEXT("A08 pays the skill's full momentum"), BeforeP2 - Body.Resources.MomentumP2, Terms.Values.MomentumCostP2);
-    bGood &= TestTrue(TEXT("A08 starts the skill's own cooldown"), Record.Tracks.ContainsByPredicate([Named](const FLDCombatTrack& Row)
-    { return Row.DefinitionId == FName(Named) && Row.ReadyAtMs > 1000; }));
+    bGood &= TestTrue(TEXT("A08 releases the skill while it is on cooldown"), !FAccess::Projectiles(*F.Driver).IsEmpty());
+    bGood &= TestEqual(TEXT("A08 pays no momentum"), Body.Resources.MomentumP2, BeforeP2);
+    bGood &= TestTrue(TEXT("A08 leaves the skill's cooldown as it was"), Record.Tracks.ContainsByPredicate([Named](const FLDCombatTrack& Row)
+    { return Row.DefinitionId == FName(Named) && Row.ReadyAtMs == 100000; }));
+    // Another third step inside CARDS.FistSkillCooldownSec casts nothing; one after it casts again.
+    if (!Third(1000 + CardTerms.FistSkillCooldownMs - 1)) { return false; }
+    bGood &= TestEqual(TEXT("A08 waits its own interval"), FAccess::AutoRecasts(*F.Driver).Num(), 0);
+    if (!Third(1000 + CardTerms.FistSkillCooldownMs)) { return false; }
+    bGood &= TestEqual(TEXT("A08 casts again once its interval passed"), FAccess::AutoRecasts(*F.Driver).Num(), 1);
     return bGood;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA13Test, "Lockdown.Rules.Combat.Cards.A13",
@@ -4623,10 +4690,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU14Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleU14Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_fuel_the_fire"), ELDDemoEffectOp::FuelTheFire, ELDCardTargetKind::Skill},
+    return RunCardRule(*this, {TEXT("card_fuel_the_fire"), ELDDemoEffectOp::FuelTheFire, ELDCardTargetKind::Body},
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
         {
-            // No burn needed: a host hit settles the target's bleed too.
+            // No burn needed: a basic punch settles the target's bleed too.
             const FLDCombatBodyRef Struck = F.AddBody();
             F.Place(Holder, 0, 0);
             F.Place(Struck, 300, 0);
@@ -4635,14 +4702,72 @@ bool FLDCardRuleU14Test::RunTest(const FString& Parameters)
             Bleed.TicksLeft = 4;
             Bleed.IntervalMs = 500;
             FLDCombatHit Hit = FFixture::Hit(Holder, Struck, 1000);
-            Hit.Source.Kind = ELDCombatSourceKind::Learned;
-            Hit.Source.DefinitionId = FName(CardHost);
-            Hit.bDirectAbilityDamage = true;
+            Hit.Source.Kind = ELDCombatSourceKind::Basic;
+            Hit.Source.DefinitionId = NAME_None;
+            Hit.HitClass = ELDCombatHitClass::BasicPrimary;
             FString Error;
-            if (!TestTrue(TEXT("U14: the host skill hits: ") + Error, F.Apply(Hit, Error))) { return false; }
-            return TestTrue(TEXT("U14: a host hit settles the bleed on its target"),
+            if (!TestTrue(TEXT("U14: the punch lands: ") + Error, F.Apply(Hit, Error))) { return false; }
+            return TestTrue(TEXT("U14: a basic punch settles the bleed on its target"),
                 FAccess::PendingHits(*F.Driver).ContainsByPredicate([&Struck](const FLDCombatHit& Row) { return Row.bStatusSettle && Row.Target == Struck; }));
         });
+}
+
+// The basic-punch body cards: 剜肉 adds its share of the target's health to the punch, 慢慢疼 lays an independent layer per
+// punch (older layers run on), 揍一下记一笔 counts the punches; a skill hit does none of it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleBasicPunchBodyCardsTest, "Lockdown.Rules.Combat.Cards.BasicPunchBodyCards",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleBasicPunchBodyCardsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    const auto Punch = [](const FLDCombatBodyRef& From, const FLDCombatBodyRef& To)
+    {
+        FLDCombatHit Hit = FFixture::Hit(From, To, 1000);
+        Hit.Source.Kind = ELDCombatSourceKind::Basic;
+        Hit.HitClass = ELDCombatHitClass::BasicPrimary;
+        return Hit;
+    };
+    // The HP one punch takes, with or without the cards.
+    const auto Lost = [&](const TArray<FCard>& Cards, int64& OutLostP2, FFixture& F, FLDCombatBodyRef& Holder, FLDCombatBodyRef& Struck)
+    {
+        if (!F.Init(*this)) { return false; }
+        Holder = F.AddBody();
+        Struck = F.AddBody();
+        F.Place(Holder, 0, 0);
+        F.Place(Struck, 150, 0);
+        if (!InstallCards(*this, F, Holder, 6, Cards)) { return false; }
+        F.Now(1000);
+        const int64 Before = F.Body(Struck).Resources.HpP2;
+        FString Error;
+        if (!TestTrue(TEXT("The punch lands: ") + Error, F.Apply(Punch(Holder, Struck), Error))) { return false; }
+        OutLostP2 = Before - F.Body(Struck).Resources.HpP2;
+        return true;
+    };
+    FFixture Plain, Carded;
+    FLDCombatBodyRef PlainHolder, PlainStruck, Holder, Struck;
+    int64 PlainLostP2 = 0, CardedLostP2 = 0;
+    if (!Lost({}, PlainLostP2, Plain, PlainHolder, PlainStruck)
+        || !Lost({{TEXT("build_gouge"), ELDCardTargetKind::Body}, {TEXT("build_bleed"), ELDCardTargetKind::Body},
+            {TEXT("build_tally"), ELDCardTargetKind::Body}}, CardedLostP2, Carded, Holder, Struck)) { return false; }
+    bool bGood = TestTrue(FString::Printf(TEXT("剜肉 adds to the punch (%lld > %lld)"), CardedLostP2, PlainLostP2), CardedLostP2 > PlainLostP2);
+    FLDBodyCombatState& Target = Carded.Body(Struck);
+    bGood &= TestEqual(TEXT("慢慢疼 lays one layer per punch"), Target.StaggerBleeds.Num(), 1);
+    bGood &= TestEqual(TEXT("揍一下记一笔 counts the punch"), Carded.Body(Holder).TallyHits, 1);
+    if (Target.StaggerBleeds.Num() == 1) { Target.StaggerBleeds[0].TicksLeft = 1; }
+    Carded.Now(1500);
+    FString Error;
+    if (!TestTrue(TEXT("The second punch lands: ") + Error, Carded.Apply(Punch(Holder, Struck), Error))) { return false; }
+    bGood &= TestEqual(TEXT("A second punch adds a layer"), Target.StaggerBleeds.Num(), 2);
+    bGood &= TestTrue(TEXT("The older layer keeps its own ticks"), Target.StaggerBleeds.Num() == 2 && Target.StaggerBleeds[0].TicksLeft == 1);
+    bGood &= TestEqual(TEXT("The tally counts every punch"), Carded.Body(Holder).TallyHits, 2);
+    // A skill hit lays no layer and counts nothing.
+    FLDCombatHit Skill = FFixture::Hit(Holder, Struck, 1000);
+    Skill.Source.Kind = ELDCombatSourceKind::Learned;
+    Skill.Source.DefinitionId = FName(CardHost);
+    Skill.bDirectAbilityDamage = true;
+    if (!TestTrue(TEXT("The skill hit lands: ") + Error, Carded.Apply(Skill, Error))) { return false; }
+    bGood &= TestEqual(TEXT("A skill hit lays no bleed"), Target.StaggerBleeds.Num(), 2);
+    bGood &= TestEqual(TEXT("A skill hit does not count"), Carded.Body(Holder).TallyHits, 2);
+    return bGood;
 }
 
 
@@ -5014,8 +5139,8 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// #450 扎手: a direct hit on the holder queues one reflection at the attacker; each copy reflects 25% plus 0.1% per
-// point of the holder's resistance.
+// #450 扎手: a direct hit on the holder queues one reflection at the attacker; each copy reflects 25%, and 0.1% per point
+// of the holder's resistance joins once whatever the copies.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleSpikyHideTest, "Lockdown.Rules.Combat.Cards.SpikyHide",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleSpikyHideTest::RunTest(const FString& Parameters)
@@ -5030,7 +5155,7 @@ bool FLDCardRuleSpikyHideTest::RunTest(const FString& Parameters)
     FString Error;
     if (!TestTrue(TEXT("The attacker's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
     const int64 DamageP2 = BeforeP2 - Body.Resources.HpP2;
-    const int64 ShareBp = 2500 * Copies + ResistP2 / 100 * 10 * Copies;
+    const int64 ShareBp = 2500 * Copies + ResistP2 / 100 * 10;
     const int64 Want = DamageP2 / 10000 * ShareBp + DamageP2 % 10000 * ShareBp / 10000;
     const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
     const FLDCombatHit* Reflect = Pending.FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
@@ -5087,6 +5212,12 @@ bool FLDCardRuleStickyFistsTest::RunTest(const FString& Parameters)
     Body.ChaseStacks = Layers;
     bGood &= TestTrue(FString::Printf(TEXT("黏上了 x%d: the holder's hit through the layers takes more (%lld > %lld)"), Copies, Chased, Plain),
         Plain > 0 && Chased > Plain);
+    // Each layer ignores resist_ratio (1.2%) of the resistance per copy: three layers on 50 resistance ignore 1.8 per copy, so the
+    // hit meets 100 / (100 + 50 - 1.8 x copies) instead of 100 / 150.
+    const int64 MetP2 = 15000 - 180 * Copies;
+    const int64 Want = Plain * 15000 / MetP2;
+    bGood &= TestTrue(FString::Printf(TEXT("黏上了 x%d: the layers ignore 1.2%% of the resistance each (%lld, want %lld)"), Copies, Chased, Want),
+        FMath::Abs(Chased - Want) <= 2);
     // Another target starts over and frees the first.
     if (!Basic(*this, F, Holder, Other) || !Drain(*this, F)) { return false; }
     bGood &= TestTrue(TEXT("黏上了: a basic on another target starts one layer on it"), Body.ChaseStacks == 1 && Body.ChaseTarget == Other);
@@ -6429,6 +6560,181 @@ bool FLDCombatLibraryTetherTest::RunTest(const FString& Parameters)
     F.Place(Target, 1200, 0);
     if (!TestTrue(TEXT("The break settles: ") + Error, FAccess::AdvanceLibrary(*F.Driver, 1200, Error))) { return false; }
     bGood &= TestEqual(TEXT("Past its break length the tie is cut"), Ties.Num(), 0);
+    return bGood;
+}
+
+// 连体婴 (the daily tie) is a continuous rope: within its length nothing moves; past it each step takes back only the length
+// past the rope, split by the keep ratio, with no push, control or cue on either body.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryDailyTetherTest, "Lockdown.Rules.Combat.Library.DailyTether",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryDailyTetherTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef A = F.AddBody(), B = F.AddBody();
+    F.Place(A, 0, 0);
+    F.Place(B, 500, 0);
+    FAccess::BindMotion(*F.Mode, A, F.Actor(A));
+    FAccess::BindMotion(*F.Mode, B, F.Actor(B));
+    FLDCombatTether& Tie = FAccess::Tethers(*F.Driver).AddDefaulted_GetRef();
+    Tie.Caster = A;
+    Tie.Target = B;
+    Tie.EndMs = 60000;
+    Tie.LengthCm = Tie.BreakCm = 600;
+    Tie.bDaily = true;
+    FString Error;
+    int64 NowMs = 1000;
+    const auto Step = [&]() { F.Now(++NowMs); return FAccess::AdvanceLibrary(*F.Driver, NowMs, Error); };
+    const auto Untouched = [&](const FLDCombatBodyRef& Ref)
+    {
+        const auto* Move = Cast<ULDCharacterMovementComponent>(F.Actor(Ref).GetCharacterMovement());
+        return Move && !Move->IsDashing() && F.Body(Ref).Knockbacks.IsEmpty() && F.Body(Ref).Cues.LastEventCue == 0;
+    };
+    const FVector A0 = F.Foot(A), B0 = F.Foot(B);
+    if (!TestTrue(TEXT("The tie advances: ") + Error, Step())) { return false; }
+    bool bGood = TestTrue(TEXT("Within the rope neither body moves"),
+        FVector::Dist2D(F.Foot(A), A0) < .01 && FVector::Dist2D(F.Foot(B), B0) < .01);
+    // B walks on past the rope: each step takes back only the excess, half from each body of equal keep.
+    F.Place(B, 700, 0);
+    const FVector B1 = F.Foot(B);
+    const double Over = FVector::Dist2D(A0, B1) - 600.;
+    if (!TestTrue(TEXT("The taut tie advances: ") + Error, Step())) { return false; }
+    bGood &= TestNearlyEqual(TEXT("The rope holds its length"), FVector::Dist2D(F.Foot(A), F.Foot(B)), 600., 1.);
+    bGood &= TestNearlyEqual(TEXT("The caster comes half the excess"), FVector::Dist2D(F.Foot(A), A0), Over * .5, 1.);
+    bGood &= TestNearlyEqual(TEXT("The tied body goes back half"), FVector::Dist2D(F.Foot(B), B1), Over * .5, 1.);
+    bGood &= TestTrue(TEXT("No push, control or cue rides the rope"), Untouched(A) && Untouched(B));
+    const FVector A1 = F.Foot(A), B2 = F.Foot(B);
+    if (!TestTrue(TEXT("The tie advances again: ") + Error, Step())) { return false; }
+    bGood &= TestTrue(TEXT("At its length the rope moves nobody"), FVector::Dist2D(F.Foot(A), A1) < .01 && FVector::Dist2D(F.Foot(B), B2) < .01);
+    // 扎马步 on B: the caster takes the whole excess, and B floats no "抵抗".
+    F.Body(B).ResistUntilMs = 60000;
+    F.Place(B, 900, 0);
+    const FVector B3 = F.Foot(B);
+    const double Further = FVector::Dist2D(A1, B3) - 600.;
+    if (!TestTrue(TEXT("The steady tie advances: ") + Error, Step())) { return false; }
+    bGood &= TestNearlyEqual(TEXT("A body that cannot be moved leaves the whole excess to its partner"),
+        FVector::Dist2D(F.Foot(A), A1), Further, 1.);
+    bGood &= TestTrue(TEXT("and stays where it is, without a resist cue"), FVector::Dist2D(F.Foot(B), B3) < .01 && Untouched(B));
+    bGood &= TestEqual(TEXT("The daily tie holds"), FAccess::Tethers(*F.Driver).Num(), 1);
+    return bGood;
+}
+
+// 连体婴 (PO 2026-12-12, 靠近才拴): two contenders whose feet come within the reach are tied, closest pair first, one partner
+// each; never a camp member, a dead body, one in spawn protection or in the rest space. A tie ends on its timeout or a death,
+// and the same two wait out the re-tie time before they can be tied again. Both ends show the public tied status.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryDailyTetherFormTest, "Lockdown.Rules.Combat.Library.DailyTetherForm",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryDailyTetherFormTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    constexpr double Reach = 600., Length = 600.;
+    constexpr int64 Duration = 8000, Retie = 10000;
+    const FLDCombatBodyRef A = F.AddBody(), B = F.AddBody(), C = F.AddBody(), D = F.AddBody(), E = F.AddBody();
+    const FLDCombatBodyRef Member = F.AddBody(ELDVictimKind::CampMember);
+    TArray<FLDCombatTether>& Ties = FAccess::Tethers(*F.Driver);
+    FString Error;
+    int64 NowMs = 1000;
+    const auto Pair = [&]() { F.Now(NowMs); FAccess::PairDailyTethers(*F.Driver, Reach, Length, Duration, Retie, NowMs); };
+    const auto Advance = [&]() { F.Now(NowMs); return FAccess::AdvanceLibrary(*F.Driver, NowMs, Error); };
+    const auto Holds = [&Ties](const FLDCombatBodyRef& X, const FLDCombatBodyRef& Y)
+    {
+        return Ties.ContainsByPredicate([&](const FLDCombatTether& Tie)
+        { return Tie.bDaily && ((Tie.Caster == X && Tie.Target == Y) || (Tie.Caster == Y && Tie.Target == X)); });
+    };
+    // Parked bodies stand 15 m from each other and from the test ground.
+    const auto Far = [&](const FLDCombatBodyRef& Ref, int32 Slot) { F.Place(Ref, 1500. * Slot, 2500); };
+    Far(C, 0);
+    Far(D, 1);
+    Far(E, 2);
+    Far(Member, 3);
+    // Just beyond the reach nothing forms; at the reach the two are tied for the duration at the rope's length.
+    F.Place(A, 0, 0);
+    F.Place(B, 600.01, 0);
+    Pair();
+    bool bGood = TestEqual(TEXT("Beyond 6 m nobody is tied"), Ties.Num(), 0);
+    F.Place(B, 599.99, 0);
+    Pair();
+    bGood &= TestTrue(TEXT("At 6 m the two are tied"), Ties.Num() == 1 && Holds(A, B));
+    bGood &= TestTrue(TEXT("for the duration, at the rope length, as the hotspot's rope"), Ties.Num() == 1 && Ties[0].EndMs == NowMs + Duration
+        && Ties[0].LengthCm == Length && Ties[0].bDaily && Ties[0].RetieMs == Retie);
+    {
+        TArray<FLDObservedStatus> Seen;
+        F.Driver->AppendObservedStatuses(F.Actor(A), NowMs, Seen);
+        const FLDObservedStatus* Tied = FFixture::FindStatus(Seen, ELDDemoStatusId::Tethered);
+        TArray<FLDObservedStatus> Other;
+        F.Driver->AppendObservedStatuses(F.Actor(B), NowMs, Other);
+        bGood &= TestTrue(TEXT("Both ends show the public tied status until it lets go"), Tied && Tied->ExpiresAtServerMs == NowMs + Duration
+            && FFixture::FindStatus(Other, ELDDemoStatusId::Tethered));
+        TArray<FLDDailyTetherView> Views;
+        F.Driver->ReadDailyTethers(Views);
+        bGood &= TestTrue(TEXT("The public view lists the rope"), Views.Num() == 1 && Views[0].EndsAtMs == NowMs + Duration
+            && Views[0].PartnerOf(A.Victim.EntityId) == B.Victim.EntityId && Views[0].PartnerOf(B.Victim.EntityId) == A.Victim.EntityId);
+    }
+    // One partner: a third body between the tied two joins neither; a camp member beside a free contender ties to nobody.
+    F.Place(C, 300, 50);
+    ++NowMs;
+    Pair();
+    bGood &= TestTrue(TEXT("A body already tied takes no second partner"), Ties.Num() == 1 && Holds(A, B));
+    F.Place(Member, 300, 120);
+    ++NowMs;
+    Pair();
+    bGood &= TestEqual(TEXT("A camp member is never tied"), Ties.Num(), 1);
+    Far(Member, 3);
+    // The first pair to form wins: of three free bodies in reach of each other the closest two are tied, the third waits.
+    F.Place(D, 420, 50);
+    F.Place(E, 880, 50);
+    ++NowMs;
+    Pair();
+    bGood &= TestTrue(TEXT("Of three free bodies the closest two are tied and the third takes neither"), Ties.Num() == 2 && Holds(C, D)
+        && !Ties.ContainsByPredicate([&E](const FLDCombatTether& Tie) { return Tie.Caster == E || Tie.Target == E; }));
+    Far(C, 0);
+    Far(D, 1);
+    Far(E, 2);
+    Ties.RemoveAll([&C](const FLDCombatTether& Tie) { return Tie.Caster == C || Tie.Target == C; });
+    // Timeout: the tie lets go at its end, and the same two are not tied again for the re-tie wait.
+    NowMs = Ties[0].EndMs;
+    if (!TestTrue(TEXT("The rope advances to its end: ") + Error, Advance())) { return false; }
+    bGood &= TestEqual(TEXT("The tie ends on its timeout"), Ties.Num(), 0);
+    ++NowMs;
+    Pair();
+    bGood &= TestEqual(TEXT("The same two are not tied again at once"), Ties.Num(), 0);
+    NowMs += Retie - 2;
+    Pair();
+    bGood &= TestEqual(TEXT("nor just before the re-tie wait is over"), Ties.Num(), 0);
+    NowMs += 1;
+    Pair();
+    bGood &= TestTrue(TEXT("After the re-tie wait they are tied again"), Ties.Num() == 1 && Holds(A, B));
+    // A death lets go at once.
+    F.Body(B).bPendingDeath = true;
+    ++NowMs;
+    if (!TestTrue(TEXT("The rope advances over the death: ") + Error, Advance())) { return false; }
+    bGood &= TestEqual(TEXT("A death ends the tie"), Ties.Num(), 0);
+    // Never formed with a dead body, a protected body or one in the rest space (A is parked; B and C stand 4 m apart).
+    Far(A, 4);
+    F.Place(C, 200, 0);
+    F.Place(B, 600, 0);
+    ++NowMs;
+    Pair();
+    bGood &= TestEqual(TEXT("A dead body is never tied"), Ties.Num(), 0);
+    F.Body(B).bPendingDeath = false;
+    FAccess::Protect(*F.Mode, C.Victim.EntityId, NowMs + 60000);
+    ++NowMs;
+    Pair();
+    bGood &= TestEqual(TEXT("A body in spawn protection is never tied"), Ties.Num(), 0);
+    FAccess::Protect(*F.Mode, C.Victim.EntityId, 0);
+    FAccess::RestLives(*F.Mode).Add(B.Victim.EntityId);
+    ++NowMs;
+    Pair();
+    bGood &= TestEqual(TEXT("A body in the rest space is never tied"), Ties.Num(), 0);
+    FAccess::RestLives(*F.Mode).Reset();
+    ++NowMs;
+    Pair();
+    bGood &= TestTrue(TEXT("Out of protection and the rest space they are tied"), Ties.Num() == 1 && Holds(B, C));
+    F.Driver->EndDailyTethers();
+    bGood &= TestEqual(TEXT("The hotspot's end lets every rope go"), Ties.Num(), 0);
     return bGood;
 }
 
@@ -10053,6 +10359,13 @@ bool FLDSkillCraftPackageClampTest::RunTest(const FString& Parameters)
     {
         const FLDDemoCardDefinition* Card = Defs.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; });
         if (!TestNotNull(FString(TEXT("Card ")) + Id, Card)) { return false; }
+        // The tally is a body card: it doubles whichever skill releases when its punches are due.
+        if (Card->Form == ELDCardForm::Body)
+        {
+            Run.BodyCards.Add(Id);
+            for (const FLDDemoEffectDefinition& Row : Card->Effects) { if (Row.GetOp() == ELDDemoEffectOp::TallyDouble) { Grow(20000); } }
+            continue;
+        }
         const LDProgression::FInstallCheck Check = Run.Install(Build, *On, *Card);
         if (!TestTrue(FString::Printf(TEXT("%s installs on %s (%s)"), Id, Delivery, FRun::FitName(Check.Fit)),
             Check.Fit == LDProgression::EInstallFit::Fits)) { return false; }
@@ -10070,11 +10383,11 @@ bool FLDSkillCraftPackageClampTest::RunTest(const FString& Parameters)
         }
     }
     bool bGood = TestTrue(FString::Printf(TEXT("The stacked package exceeds x10 before the clamp (%lld bp)"), ProductBp), ProductBp > 100000);
-    // A full bar (the harness), a tally due on this skill and nine tenths of the caster's health missing.
-    Run.Prime = [&F, &Run, Delivery]()
+    // A full bar (the harness), the tally's punches due and nine tenths of the caster's health missing.
+    Run.Prime = [&F, &Run]()
     {
         FLDBodyCombatState& Body = F.Body(Run.Caster);
-        Body.TallyDoubleMarks.Add(FName(Delivery), 64);
+        Body.TallyHits = 64;
         Body.Resources.HpP2 = FMath::Max<int64>(1, Body.Resources.MaxHpP2 / 20);
     };
     int64 ReleasedScaleBp = 0;
@@ -10223,6 +10536,25 @@ bool FLDCampCardsTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("A camp member holding 扎手 reflects the hit at the contender"),
         Reflect && Reflect->Target == Attacker && Reflect->BaseP2 > 0
         && Reflect->Source.DefinitionId == FName(TEXT("card_spiky_hide")));
+    // CAMP.ThornsShare (camp rebalance v3): a contender with the same cards and resistance, struck by the same hit, reflects
+    // in full; the camp member reflects that share of it (a few P2 apart at most: the share floors the ratio, then the damage).
+    {
+        const int64 CampReflectP2 = Reflect ? Reflect->BaseP2 : 0;
+        const FLDCombatBodyRef Peer = F.AddBody(ELDVictimKind::Contender, 200000);
+        const FLDCombatBodyRef PeerAttacker = F.AddBody(ELDVictimKind::Contender, 200000);
+        FLDBodyCombatState& PeerBody = F.Body(Peer);
+        PeerBody.AttributeProjection = Body.AttributeProjection;
+        PeerBody.BuildProjection = Body.BuildProjection;
+        if (!TestTrue(TEXT("The hit on the contender holder lands: ") + Error, F.Apply(FFixture::Hit(PeerAttacker, Peer, 20000), Error))) { return false; }
+        const FLDCombatHit* Full = FAccess::PendingHits(*F.Driver).FindByPredicate([&PeerAttacker](const FLDCombatHit& Hit)
+            { return Hit.bReflect && Hit.Target == PeerAttacker; });
+        const int64 ShareBp = Content.Parameters.CampThornsShareBp;
+        const int64 WantP2 = Full ? Full->BaseP2 * ShareBp / 10000 : -1;
+        bGood &= TestTrue(FString::Printf(TEXT("A camp member reflects CAMP.ThornsShare of a contender's thorns (camp %lld, contender %lld, want %lld)"),
+            CampReflectP2, Full ? Full->BaseP2 : -1, WantP2),
+            ShareBp > 0 && ShareBp < 10000 && Full && CampReflectP2 > 0 && CampReflectP2 < Full->BaseP2
+            && FMath::Abs(CampReflectP2 - WantP2) <= 3);
+    }
 
     // Camp reset clears camp-card runtime state (last_stand, focus_attack_speed, chase_steal) and restores MaxWalkSpeed.
     const FLDDemoMonsterDefinition* Guardian = nullptr;

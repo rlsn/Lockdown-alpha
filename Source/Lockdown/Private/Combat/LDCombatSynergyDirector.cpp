@@ -58,7 +58,9 @@ double ALDCombatDirector::HulkingAreaScaleOf(const FLDBodyCombatState& Body, int
             }
         }
     }
-    return LDTactical::AreaScaleBeside(AppliedAreaBp, FMath::Min<int64>(BonusBp, 10000));
+    // 越杀越大: each kill stack widens the areas by DAILY.GrowPerKill.
+    const double Grow = 1. + double(Body.DailyGrowPct) / 100.;
+    return LDTactical::AreaScaleBeside(AppliedAreaBp, FMath::Min<int64>(BonusBp, 10000)) * Grow;
 }
 
 int64 ALDCombatDirector::HulkingKnockbackKeepBp(const FLDBodyCombatState& Body) const

@@ -29,6 +29,12 @@ namespace LDCombatCues
     LOCKDOWN_API FCue Select(const FLDCombatCueFacts& Facts, int64 NowMs);
     // Movement ends a released basic's recovery cue: it shows nothing more (never a Cast). Returns whether facts changed.
     LOCKDOWN_API bool CancelReleasedBasic(FLDCombatCueFacts& Facts);
+    // The owner-only damage-over-time receipt rings (FLDCombatCueFacts::PeriodicDealtIds / PeriodicTaken*).
+    constexpr int32 PeriodicSlots=8;
+    LOCKDOWN_API void PushPeriodicDealt(FLDCombatCueFacts& Facts, const FGuid& HitId);
+    LOCKDOWN_API void PushPeriodicTaken(FLDCombatCueFacts& Facts, uint32 SourceKey, int64 HPLostP2);
+    // An opaque key of a damage source on one body life: equal for every tick of that source on that life, never 0.
+    LOCKDOWN_API uint32 PeriodicSourceKey(const FGuid& SourceEntity, const FGuid& VictimIdentity);
     // Whether a committed hit confirms a landed blow to its source's owner (the owner's hit receipt): real damage
     // from a direct delivery, never a damage-over-time tick, settlement, reflection or ledger payment.
     LOCKDOWN_API bool ConfirmsDealt(const FLDCombatHit& Hit, int64 DamageP2);

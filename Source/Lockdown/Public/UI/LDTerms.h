@@ -135,6 +135,13 @@ inline constexpr TCHAR DeathTitle[]=TEXT("你倒了");
 inline constexpr TCHAR RespawnWait[]=TEXT("回场");
 // The death panel's countdown caption: whole seconds rounded up.
 inline FString RespawnIn(int64 Seconds){return FString::Printf(TEXT("%lld 秒后回场"),Seconds);}
+// The death view (menus redesign 2026-12-12): the caption under its big numeral, the killer line around the name
+// ("被 X 击倒") and the 谁打的 panel's title.
+inline constexpr TCHAR RespawnCaption[]=TEXT("秒后回场");
+inline constexpr TCHAR KnockedByLead[]=TEXT("被 ");
+inline constexpr TCHAR KnockedByTail[]=TEXT(" 淫了");
+inline constexpr TCHAR DeathSourcesTitle[]=TEXT("谁打的");
+inline constexpr TCHAR Metres[]=TEXT("米");
 // A final-field death comes back at the own entrance (APP_SPEC §6): no spawn choice.
 inline constexpr TCHAR ProtectionRule[]=TEXT("出手即失");
 inline constexpr TCHAR OutOfCombatRegen[]=TEXT("脱战回复中");
@@ -323,16 +330,20 @@ inline const TCHAR* DailyName(ELDDailyModifier Modifier)
     switch(Modifier)
     {
     case ELDDailyModifier::Ice: return TEXT("路面结冰");
-    case ELDDailyModifier::Fog: return TEXT("大雾");
     case ELDDailyModifier::Typhoon: return TEXT("台风");
     case ELDDailyModifier::Bumper: return TEXT("碰碰车");
     case ELDDailyModifier::Pinball: return TEXT("弹球机");
     case ELDDailyModifier::Swap: return TEXT("串台");
-    case ELDDailyModifier::Livestream: return TEXT("全城直播");
     case ELDDailyModifier::Contagion: return TEXT("人传人");
-    case ELDDailyModifier::Littering: return TEXT("环卫罢工");
     case ELDDailyModifier::Overtime: return TEXT("野怪加班");
     case ELDDailyModifier::Patrol: return TEXT("老板巡街");
+    case ELDDailyModifier::HideAndSeek: return TEXT("捉迷藏");
+    case ELDDailyModifier::Bounty: return TEXT("悬赏");
+    case ELDDailyModifier::HotPotato: return TEXT("烫手山芋");
+    case ELDDailyModifier::Tether: return TEXT("连体婴");
+    case ELDDailyModifier::FreeSkills: return TEXT("技能不要钱");
+    case ELDDailyModifier::AirdropRain: return TEXT("天降横财");
+    case ELDDailyModifier::GrowOnKill: return TEXT("越杀越大");
     default: return TEXT("");
     }
 }
@@ -341,24 +352,27 @@ inline const TCHAR* DailyGlyph(ELDDailyModifier Modifier)
     switch(Modifier)
     {
     case ELDDailyModifier::Ice: return TEXT("滑");
-    case ELDDailyModifier::Fog: return TEXT("雾");
     case ELDDailyModifier::Typhoon: return TEXT("风");
     case ELDDailyModifier::Bumper: return TEXT("撞");
     case ELDDailyModifier::Pinball: return TEXT("弹");
     case ELDDailyModifier::Swap: return TEXT("串");
-    case ELDDailyModifier::Livestream: return TEXT("播");
     case ELDDailyModifier::Contagion: return TEXT("传");
-    case ELDDailyModifier::Littering: return TEXT("堆");
     case ELDDailyModifier::Overtime: return TEXT("怪");
     case ELDDailyModifier::Patrol: return TEXT("饼");
+    case ELDDailyModifier::HideAndSeek: return TEXT("藏");
+    case ELDDailyModifier::Bounty: return TEXT("赏");
+    case ELDDailyModifier::HotPotato: return TEXT("烫");
+    case ELDDailyModifier::Tether: return TEXT("连");
+    case ELDDailyModifier::FreeSkills: return TEXT("免");
+    case ELDDailyModifier::AirdropRain: return TEXT("财");
+    case ELDDailyModifier::GrowOnKill: return TEXT("大");
     default: return TEXT("");
     }
 }
 // 热点投票（休息的配装窗口开头）。
 inline constexpr TCHAR DailyVoteTitle[]=TEXT("投下一段的热点");
-inline constexpr TCHAR DailyVoteMine[]=TEXT("你的一票");
-inline constexpr TCHAR DailyVoteHow[]=TEXT("截止前可改票");
-inline constexpr TCHAR DailyVoteTie[]=TEXT("平票听等级最低的人");
+// 配装页盖住投票时比分条旁的小签："投票 0:17"。
+inline constexpr TCHAR DailyVoteChip[]=TEXT("投票");
 inline const TCHAR* AffixName(ELDCampAffix Affix)
 {
     switch(Affix)
@@ -402,8 +416,6 @@ inline constexpr TCHAR FlagContested[]=TEXT("争抢中 · 暂停");
 inline constexpr TCHAR LockerOwnOpening[]=TEXT("你在开");
 inline constexpr TCHAR SpawnChoice[]=TEXT("选复活点");
 inline FString SpawnCandidate(int32 Index){return FString::Printf(TEXT("复活点 %d"),Index+1);}
-// 阵亡等待的出生点默认键：Shift+数字（可改键，ULDControlSettings Spawn1..5）。纯数字 1/2/3 只领构筑页第一批的牌。
-inline FString SpawnChoiceKey(int32 Index){return FString::Printf(TEXT("Shift+%d"),Index+1);}
 
 inline constexpr TCHAR Development[]=TEXT("野外发育");
 inline constexpr TCHAR CaptureOpened[]=TEXT("地盘开抢");
@@ -454,10 +466,6 @@ inline constexpr TCHAR BlueprintOpenFolder[]=TEXT("打开所在文件夹");
 inline constexpr TCHAR BlueprintImport[]=TEXT("导入查看");
 
 // 交互丝滑度提示与属性档位名称（APP_SPEC §4）：五维各三档，按设计顺序（体格、脸皮、力道、脑力、身手）。
-inline FString DeathWorkshopPrompt(const FString& Key){return FString::Printf(TEXT("构筑 [%s]"),*Key);}
-// The death panel's build button with the card packs waiting to be claimed.
-inline FString DeathWorkshopPrompt(const FString& Key,int32 PendingBatches)
-{return PendingBatches>0?FString::Printf(TEXT("构筑 [%s] · 牌包 ×%d"),*Key,PendingBatches):DeathWorkshopPrompt(Key);}
 // 首局引导（APP_SPEC §7）：只在本机第一局，各出现一次，按当前键位写；每行前面的键帽就是它的图标。
 // bPageOpen: the build page is already up (it opens by itself), so the key is not asked for.
 inline FString GuideRest(const FString& BuildKey,bool bPageOpen,int64 WinScore)
@@ -515,7 +523,7 @@ inline constexpr FCardKeyword CardKeywords[]={
     // 破防 and 灼烧 read their numbers from content (BreachExplain, BurnExplain via LDHUD::KeywordLines); these are the fallbacks.
     {TEXT("破防"),TEXT("每层降低抗性，层数有上限；新的一层刷新整组时间")},
     {TEXT("灼烧"),TEXT("每层每秒造成伤害，层数有上限，有的牌能加上限；每层各自计时")},
-    {TEXT("护盾"),TEXT("先于生命承受伤害；身上只有一个护盾，新护盾的量直接加进去，持续时间取剩得更久的那个，到期时整个护盾一起消失")},
+    {TEXT("护盾"),TEXT("先于生命承受伤害，按抗性减免前的伤害扣，穿过护盾的部分再按抗性减免；身上只有一个护盾，新护盾的量直接加进去，持续时间取剩得更久的那个，到期时整个护盾一起消失")},
     {TEXT("吸血"),TEXT("按实际扣掉的生命回复生命（不含护盾吸收）；多个吸血相加，没有上限")},
     {TEXT("冻"),TEXT("攻速和移速降低；遇烫融化，遇湿冻住")},
     {TEXT("馊"),TEXT("受到的治疗和护盾减少，并持续受到少量伤害")},
@@ -535,4 +543,11 @@ inline constexpr FCardKeyword CardKeywords[]={
     {ReactionCorrode,ReactionCorrodeRule},
     {ReactionFrostbite,ReactionFrostbiteRule},
 };
+
+// 规则速查「元素反应」表格的格内短句（ReactionRules 的缩写），按 ELDCombatReaction 编号。
+inline constexpr const TCHAR* ReactionBriefs[]={TEXT(""),TEXT("结算灼烧，起雾弄湿"),TEXT("较高伤害、减速，连带湿的"),
+    TEXT("较高伤害、破防，波及周围"),TEXT("双倍伤害，留下水洼"),TEXT("较高伤害、复燃，波及周围"),TEXT(""),TEXT("短时定身"),
+    TEXT("挂上更久更狠的馊"),TEXT(""),TEXT("下次技能伤害大增"),TEXT("挂上几层持久破防"),TEXT(""),TEXT("攻速大幅降低")};
+// 规则速查「元素」表格的「效果」列：烫、湿、麻、冻、馊。
+inline constexpr const TCHAR* ElementBriefs[]={TEXT("灼烧，可叠层"),TEXT("减移速"),TEXT("挨打放电"),TEXT("减攻速和移速"),TEXT("减治疗护盾，持续伤害")};
 }

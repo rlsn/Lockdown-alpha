@@ -37,6 +37,34 @@ bool LDCombatCues::CancelReleasedBasic(FLDCombatCueFacts& Facts)
     return true;
 }
 
+void LDCombatCues::PushPeriodicDealt(FLDCombatCueFacts& Facts, const FGuid& HitId)
+{
+    if (!HitId.IsValid()) { return; }
+    if (Facts.PeriodicDealtIds.Num() != PeriodicSlots) { Facts.PeriodicDealtIds.SetNum(PeriodicSlots); }
+    Facts.PeriodicDealtIds[int32(Facts.PeriodicDealtSerial % uint32(PeriodicSlots))] = HitId;
+    ++Facts.PeriodicDealtSerial;
+}
+
+void LDCombatCues::PushPeriodicTaken(FLDCombatCueFacts& Facts, uint32 SourceKey, int64 HPLostP2)
+{
+    if (HPLostP2 <= 0) { return; }
+    if (Facts.PeriodicTakenSources.Num() != PeriodicSlots)
+    {
+        Facts.PeriodicTakenSources.SetNumZeroed(PeriodicSlots);
+        Facts.PeriodicTakenP2.SetNumZeroed(PeriodicSlots);
+    }
+    const int32 Slot = int32(Facts.PeriodicTakenSerial % uint32(PeriodicSlots));
+    Facts.PeriodicTakenSources[Slot] = SourceKey;
+    Facts.PeriodicTakenP2[Slot] = int32(FMath::Min<int64>(HPLostP2, MAX_int32));
+    ++Facts.PeriodicTakenSerial;
+}
+
+uint32 LDCombatCues::PeriodicSourceKey(const FGuid& SourceEntity, const FGuid& VictimIdentity)
+{
+    const uint32 Key = HashCombine(GetTypeHash(SourceEntity), GetTypeHash(VictimIdentity));
+    return Key != 0 ? Key : 1u;
+}
+
 bool LDCombatCues::ConfirmsDealt(const FLDCombatHit& Hit, int64 DamageP2)
 {
     return DamageP2>0 && !Hit.bPeriodic && !Hit.bBurnTick && !Hit.bStatusSettle && !Hit.bReflect

@@ -530,3 +530,19 @@ bool FLDPeddlerPlan::Plan(const FLDDemoContentParameters& Parameters, TConstArra
     Error.Reset();
     return true;
 }
+
+void FLDPeddlerPlan::Spots(const FVector& AnchorCm, double AngleRad, double OffsetCm, TArray<FVector>& Out)
+{
+    Out.Reset();
+    const auto Toward = [&](double Turn)
+    { return AnchorCm + FVector(FMath::Cos(AngleRad + Turn), FMath::Sin(AngleRad + Turn), 0.) * OffsetCm; };
+    Out.Add(Toward(0.));
+    Out.Add(AnchorCm);
+    const double Eighth = UE_DOUBLE_PI / 4.;
+    for (int32 Step = 1; Step <= 3; ++Step)
+    {
+        Out.Add(Toward(Step * Eighth));
+        Out.Add(Toward(-Step * Eighth));
+    }
+    Out.Add(Toward(UE_DOUBLE_PI));
+}

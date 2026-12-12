@@ -637,7 +637,7 @@ bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Each weather hotspot maps to its bed on the ambience bus; the other hotspots have none"),
         LDAudio::WeatherCue(ELDDailyModifier::Ice)==ELDAudioCue::WeatherCold
         &&LDAudio::WeatherCue(ELDDailyModifier::Typhoon)==ELDAudioCue::WeatherTyphoon
-        &&LDAudio::WeatherCue(ELDDailyModifier::Fog)==ELDAudioCue::None&&LDAudio::WeatherCue(ELDDailyModifier::Swap)==ELDAudioCue::None
+        &&LDAudio::WeatherCue(ELDDailyModifier::HideAndSeek)==ELDAudioCue::None&&LDAudio::WeatherCue(ELDDailyModifier::Swap)==ELDAudioCue::None
         &&LDAudio::WeatherCue(ELDDailyModifier::None)==ELDAudioCue::None&&ULDAudioCatalog::BusOf(ELDAudioCue::WeatherTyphoon)==ELDAudioBus::Ambience
         &&LDAudio::IsBedCue(ELDAudioCue::WeatherRain)&&LDAudio::IsBedCue(ELDAudioCue::AmbienceStreet)&&!LDAudio::IsBedCue(ELDAudioCue::CarrierPing)
         &&ULDAudioCatalog::BusOf(ELDAudioCue::CarrierPing)==ELDAudioBus::Sfx);
@@ -871,7 +871,7 @@ bool FLDAudioMusicSelectionTest::RunTest(const FString& Parameters)
         Public.Phase=Phase;FLDMusicInput Input;Input.Public=&Public;Input.bFrontend=bFrontend;
         TArray<ELDAudioCue> Out={ELDAudioCue::HitBasic};LDAudio::SelectWeather(Input,Out);return Out;
     };
-    Public.Daily.Active=ELDDailyModifier::Fog;
+    Public.Daily.Active=ELDDailyModifier::HideAndSeek;
     TestTrue(TEXT("A hotspot without weather plays no weather"),Weather(ELDMatchPhase::Development).IsEmpty());
     Public.Daily.Active=ELDDailyModifier::None;
     TestTrue(TEXT("No live hotspot plays no weather"),Weather(ELDMatchPhase::Development).IsEmpty());

@@ -449,9 +449,15 @@ bool FLDPacingDailyTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("Typhoon, swap and overtime stay out of the final"), !LDPacing::DailyAllowed(ELDDailyModifier::Typhoon, 3)
         && !LDPacing::DailyAllowed(ELDDailyModifier::Swap, 3) && !LDPacing::DailyAllowed(ELDDailyModifier::Overtime, 3)
         && LDPacing::DailyAllowed(ELDDailyModifier::Swap, 0));
-    bGood &= TestTrue(TEXT("Livestream only in the second and third fields"), !LDPacing::DailyAllowed(ELDDailyModifier::Livestream, 0)
-        && LDPacing::DailyAllowed(ELDDailyModifier::Livestream, 1) && LDPacing::DailyAllowed(ELDDailyModifier::Livestream, 2)
-        && !LDPacing::DailyAllowed(ELDDailyModifier::Livestream, 3));
+    bGood &= TestTrue(TEXT("Bounty only in the second and third fields"), !LDPacing::DailyAllowed(ELDDailyModifier::Bounty, 0)
+        && LDPacing::DailyAllowed(ELDDailyModifier::Bounty, 1) && LDPacing::DailyAllowed(ELDDailyModifier::Bounty, 2)
+        && !LDPacing::DailyAllowed(ELDDailyModifier::Bounty, 3));
+    bGood &= TestTrue(TEXT("Tether, airdrop rain and hot potato stay out of the final"), !LDPacing::DailyAllowed(ELDDailyModifier::Tether, 3)
+        && !LDPacing::DailyAllowed(ELDDailyModifier::AirdropRain, 3) && !LDPacing::DailyAllowed(ELDDailyModifier::HotPotato, 3)
+        && LDPacing::DailyAllowed(ELDDailyModifier::HotPotato, 0) && LDPacing::DailyAllowed(ELDDailyModifier::GrowOnKill, 3));
+    bGood &= TestTrue(TEXT("Retired numbers are never offered and have no id"), !LDPacing::DailyAllowed(ELDDailyModifier(2), 1)
+        && !LDPacing::DailyLive(ELDDailyModifier(7)) && FString(LDPacing::DailyId(ELDDailyModifier(9))) == TEXT("none")
+        && LDPacing::DailyFromId(TEXT("dm_fog")) == ELDDailyModifier::None);
     bGood &= TestTrue(TEXT("Patrol only in the second field"), LDPacing::DailyAllowed(ELDDailyModifier::Patrol, 1)
         && !LDPacing::DailyAllowed(ELDDailyModifier::Patrol, 0) && !LDPacing::DailyAllowed(ELDDailyModifier::Patrol, 2));
     bGood &= TestFalse(TEXT("None is never offered"), LDPacing::DailyAllowed(ELDDailyModifier::None, 0));
@@ -468,11 +474,11 @@ bool FLDPacingDailyTest::RunTest(const FString& Parameters)
         Seen.Append(Day);
         LDPacing::DrawDailyCandidates(Seed, 3, P.Daily.VoteCandidates, {}, Day);
         for (const ELDDailyModifier Modifier : Day) { bFinalClean &= LDPacing::DailyAllowed(Modifier, 3); }
-        LDPacing::DrawDailyCandidates(Seed, 0, P.Daily.VoteCandidates, {ELDDailyModifier::Ice, ELDDailyModifier::Fog}, Day);
-        bUsedSkipped &= !Day.Contains(ELDDailyModifier::Ice) && !Day.Contains(ELDDailyModifier::Fog);
+        LDPacing::DrawDailyCandidates(Seed, 0, P.Daily.VoteCandidates, {ELDDailyModifier::Ice, ELDDailyModifier::HotPotato}, Day);
+        bUsedSkipped &= !Day.Contains(ELDDailyModifier::Ice) && !Day.Contains(ELDDailyModifier::HotPotato);
     }
-    bGood &= TestEqual(TEXT("Every hotspot can be offered for the second field"), Seen.Num(), LDPacing::DailyModifiers);
-    bGood &= TestTrue(TEXT("The final only offers its six"), bFinalClean);
+    bGood &= TestEqual(TEXT("Every hotspot can be offered for the second field"), Seen.Num(), LDPacing::DailyLibrary);
+    bGood &= TestTrue(TEXT("The final only offers its allowed ones"), bFinalClean);
     bGood &= TestTrue(TEXT("A hotspot used earlier in the match is not offered again"), bUsedSkipped);
     // The tally: most ballots win; a tie goes to the lowest-level voter among the tied; no ballot picks from the seed.
     using FBallot = LDPacing::FDailyBallot;
@@ -490,6 +496,7 @@ bool FLDPacingDailyTest::RunTest(const FString& Parameters)
     for (int32 Id = 1; Id <= LDPacing::DailyModifiers; ++Id)
     {
         const ELDDailyModifier Modifier = ELDDailyModifier(Id);
+        if (!LDPacing::DailyLive(Modifier)) { continue; }
         bGood &= TestEqual(*FString::Printf(TEXT("Hotspot %d round-trips its id"), Id), LDPacing::DailyFromId(LDPacing::DailyId(Modifier)), Modifier);
     }
     bGood &= TestEqual(TEXT("An unknown id is none"), LDPacing::DailyFromId(TEXT("dm_unknown")), ELDDailyModifier::None);
@@ -641,6 +648,65 @@ bool FLDPacingPeddlerTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("The plan is fixed by the seed"), A.AppearT == B.AppearT && A.CampAnchor == B.CampAnchor);
     FLDPeddlerPlan None;
     bGood &= TestFalse(TEXT("Without camps there is no dealer"), None.Plan(P, {}, 8, Error));
+    // A blocked planned spot (a building, a member standing on the anchor) falls back to the anchor, then to the same
+    // distance in every other eighth around it, nearest turn first.
+    const FVector Anchor(1000, -2000, 300);
+    TArray<FVector> Spots;
+    FLDPeddlerPlan::Spots(Anchor, UE_DOUBLE_PI / 2., 600., Spots);
+    const auto At = [&](double TurnDeg)
+    {
+        const double Rad = UE_DOUBLE_PI / 2. + FMath::DegreesToRadians(TurnDeg);
+        return Anchor + FVector(FMath::Cos(Rad), FMath::Sin(Rad), 0.) * 600.;
+    };
+    const double Turns[] = {45., -45., 90., -90., 135., -135., 180.};
+    bool bOrder = Spots.Num() == 9 && Spots[0].Equals(At(0.), .01) && Spots[1].Equals(Anchor, .01);
+    for (int32 Index = 0; bOrder && Index < UE_ARRAY_COUNT(Turns); ++Index) { bOrder = Spots[Index + 2].Equals(At(Turns[Index]), .01); }
+    bGood &= TestTrue(TEXT("The dealer's spots: planned, anchor, then the seven other eighths at the same distance"), bOrder);
+    TSet<FIntVector> Distinct;
+    for (const FVector& Spot : Spots) { Distinct.Add(FIntVector(FMath::RoundToInt(Spot.X), FMath::RoundToInt(Spot.Y), FMath::RoundToInt(Spot.Z))); }
+    bGood &= TestTrue(TEXT("Every spot is its own and on the anchor's height"), Distinct.Num() == Spots.Num()
+        && !Spots.ContainsByPredicate([&](const FVector& Spot) { return Spot.Z != Anchor.Z; }));
+    return bGood;
+}
+
+// APP_SPEC §2.1: each hotspot's rule in isolation (PO 2026-12-11 library of fifteen).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPacingHotspotRulesTest, "Lockdown.Rules.DemoRest.HotspotRules",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPacingHotspotRulesTest::RunTest(const FString& Parameters)
+{
+    const FGuid A(1, 0, 0, 0), B(2, 0, 0, 0), C(3, 0, 0, 0);
+    // 捉迷藏: still 2 s hides; a step, a release or a hit shows the body 1.5 s.
+    bool bGood = TestTrue(TEXT("Still for the hide time hides"), LDPacing::DailyHidden(2000, 0, -100000, -1, 2000, 1500)
+        && !LDPacing::DailyHidden(1999, 0, -100000, -1, 2000, 1500));
+    bGood &= TestTrue(TEXT("A release or a hit reveals for the reveal time"), !LDPacing::DailyHidden(5000, 0, 4000, -1, 2000, 1500)
+        && LDPacing::DailyHidden(5500, 0, 4000, -1, 2000, 1500) && !LDPacing::DailyHidden(5000, 0, -100000, 3600, 2000, 1500));
+    // 悬赏: most kills, then level, then the earlier seat; the target's kill scores the scale.
+    bGood &= TestTrue(TEXT("The bounty is the kill leader"), LDPacing::PickBounty({{A, 2, 9, 0}, {B, 3, 1, 5}}) == B);
+    bGood &= TestTrue(TEXT("Ties go to the level, then the seat"), LDPacing::PickBounty({{A, 2, 4, 3}, {B, 2, 5, 5}}) == B
+        && LDPacing::PickBounty({{A, 2, 5, 3}, {B, 2, 5, 1}}) == B && !LDPacing::PickBounty({}).IsValid());
+    bGood &= TestTrue(TEXT("The bounty kill scores double, others one"), LDPacing::KillScore(true, 20000) == 2
+        && LDPacing::KillScore(false, 20000) == 1 && LDPacing::KillScore(true, 10000) == 1);
+    // 烫手山芋: only the holder's punch passes it, never straight back inside the passer's immunity.
+    bGood &= TestTrue(TEXT("The holder's punch passes the bomb"), LDPacing::PotatoPasses(A, A, B, FGuid(), 0, 0)
+        && !LDPacing::PotatoPasses(A, B, C, FGuid(), 0, 0) && !LDPacing::PotatoPasses(FGuid(), A, B, FGuid(), 0, 0));
+    bGood &= TestTrue(TEXT("The passer is immune for a moment"), !LDPacing::PotatoPasses(B, B, A, A, 400, 500)
+        && LDPacing::PotatoPasses(B, B, A, A, 500, 500) && LDPacing::PotatoPasses(B, B, C, A, 400, 500));
+    bGood &= TestEqual(TEXT("The blast takes 40% of max HP"), LDPacing::ShareBp(250000, 4000), int64(100000));
+    // 技能不要钱: cooldowns -70%; 3% of max HP a cast.
+    bGood &= TestTrue(TEXT("A 10 s cooldown becomes 3 s"), LDPacing::CutCooldownMs(10000, 7000) == 3000 && LDPacing::CutCooldownMs(1, 9999) == 1);
+    bGood &= TestEqual(TEXT("A cast costs 3% of max HP"), LDPacing::ShareBp(200000, 300), int64(6000));
+    // 天降横财: a drop every 20 s inside the segment.
+    TArray<int64> Lands;
+    LDPacing::RainLandOffsets(60000, 20000, Lands);
+    bGood &= TestTrue(TEXT("Drops land every interval strictly inside the segment"), Lands == TArray<int64>({20000, 40000}));
+    // 越杀越大: +8% a kill to ten stacks.
+    int32 Stacks = 0;
+    for (int32 Kill = 0; Kill < 12; ++Kill) { Stacks = LDPacing::GrowStacksAfterKill(Stacks, 10); }
+    bGood &= TestTrue(TEXT("Growth stacks to the cap"), Stacks == 10 && LDPacing::GrowBp(Stacks, 800) == 8000 && LDPacing::GrowBp(0, 800) == 0);
+    // 台风: a flight turns half way toward the wind.
+    const FVector Bent = LDPacing::TyphoonBend(FVector(1, 0, 0), FVector2D(0, 1), 5000);
+    bGood &= TestTrue(TEXT("A flight bends toward the wind"), Bent.Equals(FVector(1, 1, 0).GetSafeNormal(), 1e-6)
+        && LDPacing::TyphoonBend(FVector(1, 0, 0), FVector2D(0, 1), 0).Equals(FVector(1, 0, 0)));
     return bGood;
 }
 

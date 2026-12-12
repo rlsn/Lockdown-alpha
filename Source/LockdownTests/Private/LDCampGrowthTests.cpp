@@ -1,4 +1,7 @@
+#include "AI/LDCampThreat.h"
 #include "Development/LDCampGrowth.h"
+#include "Development/LDDemoContentCatalog.h"
+#include "Framework/LDDemoEntry.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Framework/LDMatchTimeline.h"
 #include "UI/LDHUDModel.h"
@@ -114,13 +117,6 @@ bool FLDCampGrowthBandTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("The frame thickens band by band"), LDHUDStyle::CampBandFrame(0) == 1.5f && LDHUDStyle::CampBandFrame(1) == 2.f
         && LDHUDStyle::CampBandFrame(2) == 2.5f && LDHUDStyle::CampBandFrame(3) == 3.f);
     bGood &= TestTrue(TEXT("Only the top band glows"), LDHUDStyle::CampBandGlow(2).A == 0.f && LDHUDStyle::CampBandGlow(3).A > 0.f);
-    // 3. The tier shows as diamonds before the name, never as colour.
-    bGood &= TestTrue(TEXT("Low has no mark, High one diamond, Elite two, Ancient three, the Boss none"),
-        FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Low))).IsEmpty()
-        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::High))) == TEXT("★ ")
-        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Elite))) == TEXT("★★ ")
-        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Ancient))) == TEXT("★★★ ")
-        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Boss))).IsEmpty());
     // 4. A segment's stage is the stage of every life spawned in it.
     for (const int64 SinceMs : {int64(1), int64(159999), int64(160000), int64(359999), int64(360000), int64(599999), int64(600000)})
     {
@@ -149,5 +145,58 @@ bool FLDCampGrowthBandTest::RunTest(const FString& Parameters)
     Timeline.FieldSegment = 0;
     bGood &= TestEqual(TEXT("Before the match the stage is unknown"), LDHUD::StandingCampStage(&P, Timeline), int32(INDEX_NONE));
     return bGood;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCampThreatTest, "Lockdown.Rules.DemoCampThreat",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCampThreatTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    FString Error;
+    if (!TestTrue(TEXT("Approved runtime content loads"), LDDemoEntry::LoadRuntimeContent(Content, Error) && Content.IsValid())) { return false; }
+    const FLDDemoContentParameters& P = Content->Get().Parameters;
+    // 1. The verdict thresholds: HP lost under CAMP.ThreatRiskyHPLoss can, under CAMP.ThreatCannotHPLoss risky, else cannot.
+    TestTrue(TEXT("The approved thresholds are 40% and 80%"), P.CampThreatRiskyHPLossBp == 4000 && P.CampThreatCannotHPLossBp == 8000);
+    FLDCampCostEstimate Estimate;
+    Estimate.Status = ELDCampCostStatus::Ok;
+    const auto Lost = [&](int64 TakenP2) { Estimate.DamageTakenP2 = TakenP2; return LDCampThreat::Classify(Estimate, 100000, P); };
+    TestTrue(TEXT("39.99% lost can"), Lost(39990) == ELDCampThreat::Can);
+    TestTrue(TEXT("40% lost is risky"), Lost(40000) == ELDCampThreat::Risky);
+    TestTrue(TEXT("79.99% lost is risky"), Lost(79990) == ELDCampThreat::Risky);
+    TestTrue(TEXT("80% lost cannot"), Lost(80000) == ELDCampThreat::Cannot);
+    Estimate.Status = ELDCampCostStatus::NotFeasible;
+    TestTrue(TEXT("A camp that cannot be cleared cannot"), LDCampThreat::Classify(Estimate, 100000, P) == ELDCampThreat::Cannot);
+    Estimate.Status = ELDCampCostStatus::EstimateUnavailable;
+    TestTrue(TEXT("No estimate reads unknown"), LDCampThreat::Classify(Estimate, 100000, P) == ELDCampThreat::Unknown);
+    // 2. The recommended level is the lowest level whose bare reference build can.
+    const auto Species = [&](ELDDemoCampTier Tier)
+    { return Content->Get().Monsters.FindByPredicate([Tier](const FLDDemoMonsterDefinition& M) { return M.Tier == Tier; }); };
+    const FLDDemoMonsterDefinition* Low = Species(ELDDemoCampTier::Low);
+    const FLDDemoMonsterDefinition* Ancient = Species(ELDDemoCampTier::Ancient);
+    if (!TestTrue(TEXT("The catalog has Low and Ancient camps"), Low && Ancient)) { return false; }
+    const int32 Top = Content->Get().Progression.MaxLevel;
+    for (const FLDDemoMonsterDefinition* One : {Low, Ancient})
+    {
+        const int32 Level = LDCampThreat::RecommendedLevel(*One, 0, *Content);
+        FLDOpponentSelf At, Below;
+        TestTrue(*FString::Printf(TEXT("%s: recommended %d is in 1..%d+1"), *One->Id, Level, Top), Level >= 1 && Level <= Top + 1);
+        if (Level <= Top)
+        {
+            TestTrue(*FString::Printf(TEXT("%s: the reference build can at %d"), *One->Id, Level), LDCampThreat::ReferenceSelf(uint8(Level), *Content, At)
+                && LDCampThreat::Judge(At, *One, 0, *Content) == ELDCampThreat::Can);
+        }
+        if (Level > 1)
+        {
+            TestTrue(*FString::Printf(TEXT("%s: and not one level lower"), *One->Id), LDCampThreat::ReferenceSelf(uint8(Level - 1), *Content, Below)
+                && LDCampThreat::Judge(Below, *One, 0, *Content) != ELDCampThreat::Can);
+        }
+        AddInfo(FString::Printf(TEXT("%s stage 0 recommended level %s"), *One->Id, *LDCampThreat::LevelText(Level, *Content)));
+    }
+    TestTrue(TEXT("An Ancient camp asks at least the level a Low camp does"),
+        LDCampThreat::RecommendedLevel(*Ancient, 0, *Content) >= LDCampThreat::RecommendedLevel(*Low, 0, *Content));
+    TestEqual(TEXT("Past the top it reads 16+"), LDCampThreat::LevelText(Top + 1, *Content), FString::Printf(TEXT("%d+"), Top));
+    TestTrue(TEXT("Verdict colours"), LDCampThreat::Ink(ELDCampThreat::Can).ToFColor(true) == FColor(0x5B, 0xD6, 0x7A)
+        && LDCampThreat::Ink(ELDCampThreat::Risky).ToFColor(true) == FColor(0xFF, 0xC5, 0x3D)
+        && LDCampThreat::Ink(ELDCampThreat::Cannot).ToFColor(true) == FColor(0xFF, 0x4D, 0x4F));
+    return true;
 }
 #endif

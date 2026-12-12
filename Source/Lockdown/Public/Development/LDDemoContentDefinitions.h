@@ -137,6 +137,27 @@ struct FLDDemoCardParameters
     UPROPERTY() int32 OfferEveryLevels = 0;
     // #305: the idle time Y22 and K16 may carry into a fight (CARDS.IdleCarrySec); they count nothing else outside one.
     UPROPERTY() int64 IdleCarryMs = 0;
+    // card_fist_skill: a third-punch hit releases the column's skill free at this whole-effect share (CARDS.FistSkillShare),
+    // at most once per FistSkillCooldownMs (CARDS.FistSkillCooldownSec).
+    UPROPERTY() int64 FistSkillShareBp = 0;
+    UPROPERTY() int64 FistSkillCooldownMs = 0;
+    // Each distinct build card on a crafted skill adds a term to the skill's base damage by the card's stat
+    // (CARDS.SkillScale*): strength x AD, brains x AP, physique x own max HP, thick skin x own resistance (bp), agility per
+    // +100% attack speed above the base rate (P2).
+    UPROPERTY() int64 SkillScaleStrengthADBp = 0;
+    UPROPERTY() int64 SkillScaleBrainsAPBp = 0;
+    UPROPERTY() int64 SkillScalePhysiqueMaxHPBp = 0;
+    UPROPERTY() int64 SkillScaleThickSkinResistBp = 0;
+    UPROPERTY() int64 SkillScaleAgilityP2 = 0;
+    // Each distinct body card adds the same kind of term to one extra damage instance per landed basic (CARDS.BasicScale*).
+    UPROPERTY() int64 BasicScaleStrengthADBp = 0;
+    UPROPERTY() int64 BasicScaleBrainsAPBp = 0;
+    UPROPERTY() int64 BasicScalePhysiqueMaxHPBp = 0;
+    UPROPERTY() int64 BasicScaleThickSkinResistBp = 0;
+    UPROPERTY() int64 BasicScaleAgilityP2 = 0;
+    // card_heavy_mallet and card_hands_first installed together keep this share of the mallet's convert_ratio and the
+    // extra hit's ratio (CARDS.MalletHandsShare).
+    UPROPERTY() int64 MalletHandsShareBp = 0;
 };
 
 // Spec §3.13 rest shop: SkillSlots skills and CardSlots cards per stock (VocabCardSlots of the cards drawn with VocabWeight for a
@@ -232,12 +253,16 @@ struct FLDDemoDailyParameters
     // The vote: candidates offered and how long the ballot stays open from the start of the planning window.
     UPROPERTY() int32 VoteCandidates = 0;
     UPROPERTY() int64 VoteMs = 0;
-    // 大雾: the share of every vision radius cut.
-    UPROPERTY() int64 FogVisionCutBp = 0;
+    // 路面结冰: on ice day the ground's braking and acceleration on every body shrink to these shares (the owner predicts with
+    // the same values).
+    UPROPERTY() int64 IceBrakeScaleBp = 0;
+    UPROPERTY() int64 IceAccelScaleBp = 0;
     // 台风: one wind direction per segment; a gust every interval, announced WarnMs before, blows bodies and ground.
     UPROPERTY() int64 TyphoonIntervalMs = 0;
     UPROPERTY() FLDDemoRational TyphoonPushCm;
     UPROPERTY() int64 TyphoonWarnMs = 0;
+    // A gust also turns every projectile in flight this share of the way toward the wind.
+    UPROPERTY() int64 TyphoonProjectileTurnBp = 0;
     // 碰碰车: the D dash cooldown cut, and how far a dash that runs into a contender knocks him.
     UPROPERTY() int64 BumperDashCooldownCutBp = 0;
     UPROPERTY() FLDDemoRational BumperPushCm;
@@ -251,8 +276,32 @@ struct FLDDemoDailyParameters
     // 人传人: an element on a contender passes to another within the radius; one body takes a passed element once per cooldown.
     UPROPERTY() FLDDemoRational ContagionRadiusCm;
     UPROPERTY() int64 ContagionCooldownMs = 0;
-    // 全城直播: every contender's position is published this often.
-    UPROPERTY() int64 LivestreamRefreshMs = 0;
+    // 捉迷藏: a contender standing still this long is hidden from enemies; moving, attacking, casting or taking damage reveals
+    // him for RevealMs.
+    UPROPERTY() int64 HideStillMs = 0;
+    UPROPERTY() int64 HideRevealMs = 0;
+    // 悬赏: the score leader is on every minimap; killing him scores the kill this many times.
+    UPROPERTY() int64 BountyKillScoreScaleBp = 0;
+    // 烫手山芋: a bomb on one contender; a basic hit on another passes it (the passer immune for PassImmuneMs); after FuseMs it
+    // takes Damage of the holder's max HP and a new one goes out RespawnMs later.
+    UPROPERTY() int64 PotatoFuseMs = 0;
+    UPROPERTY() int64 PotatoDamageBp = 0;
+    UPROPERTY() int64 PotatoPassImmuneMs = 0;
+    UPROPERTY() int64 PotatoRespawnMs = 0;
+    // 连体婴: two field contenders whose feet come within TetherReachCm are tied for TetherMs at TetherLengthCm (one partner
+    // each); once untied the same two are not tied again for TetherRetieMs.
+    UPROPERTY() FLDDemoRational TetherReachCm;
+    UPROPERTY() int64 TetherMs = 0;
+    UPROPERTY() FLDDemoRational TetherLengthCm;
+    UPROPERTY() int64 TetherRetieMs = 0;
+    // 技能不要钱: Q/W/E cooldowns cut by this share; each release pays this share of max HP (refused when it would kill).
+    UPROPERTY() int64 FreeSkillCooldownCutBp = 0;
+    UPROPERTY() int64 FreeSkillHPCostBp = 0;
+    // 天降横财: an airdrop every interval, its spot shown to everyone.
+    UPROPERTY() int64 AirdropIntervalMs = 0;
+    // 越杀越大: each contender kill adds this share of body size, area radius and max HP, up to MaxStacks; death clears it.
+    UPROPERTY() int64 GrowPerKillBp = 0;
+    UPROPERTY() int32 GrowMaxStacks = 0;
 };
 
 // Spec §11.2 (P6) camp affixes: a High, Elite or Ancient camp spawn carries one of six with probability ChanceBp.
@@ -359,6 +408,9 @@ struct FLDDemoElementParameters
     UPROPERTY() int64 RotHealCutBp = 0;
     UPROPERTY() int64 RotPerSecP2 = 0;
     UPROPERTY() int64 RotAPRatioPerSecBp = 0;
+    UPROPERTY() int64 ElementSkillRatioBp = 0;
+    UPROPERTY() int64 BurnSkillRatioPerSecBp = 0;
+    UPROPERTY() int64 RotSkillRatioPerSecBp = 0;
     UPROPERTY() int64 RotTickMs = 0;
     UPROPERTY() int64 PushMs = 0;
     UPROPERTY() int64 ConductRatioBp = 0;
@@ -512,6 +564,9 @@ struct FLDDemoContentParameters
     GENERATED_BODY()
 
     UPROPERTY() FLDDemoP2Bounds MaxHP;
+    // A contender's final max HP is multiplied by 1 + this x (level - 1) (STAT.MaxHP.LevelAmpPerLevel); camp members and the
+    // Boss keep their own HP.
+    UPROPERTY() int64 MaxHPLevelAmpBp = 0;
     UPROPERTY() FLDDemoP2Bounds AD;
     UPROPERTY() FLDDemoP2Bounds AP;
     UPROPERTY() FLDDemoP2Bounds Resist;
@@ -609,6 +664,15 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CampGrowthAttackPerStageBp = 0;
     UPROPERTY() int64 CampGrowthResistPerStageP2 = 0;
     UPROPERTY() int64 CampGrowthRewardXPPerStageBp = 0;
+    // Camp rebalance v3 (PO 2026-12-11): the share of its thorns (flat copies and the iron_hedgehog resistance part) a camp
+    // member reflects (bp); contenders reflect in full.
+    UPROPERTY() int64 CampThornsShareBp = 0;
+    // The owner's camp threat read (LDCampThreat): HP lost at or above these shares of the max reads risky / cannot.
+    UPROPERTY() int64 CampThreatRiskyHPLossBp = 0;
+    UPROPERTY() int64 CampThreatCannotHPLossBp = 0;
+    // Walking bodies pass each other; two that overlap are pushed apart at up to this share of the base move speed (full
+    // overlap), linear in the overlap depth (UNIT.BodySeparationSpeedRatio).
+    UPROPERTY() int64 BodySeparationSpeedBp = 0;
     // Camp cards (Development/LDCampGrowth.h): each Mid / High / Upper / Elite / Ancient spawn carries this many distinct camp
     // cards, at level CardBaseLevel + CardLevelsPerStage * its growth stage (capped at the top level).
     UPROPERTY() int64 CampMidCards = 0;
@@ -619,7 +683,7 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CampCardBaseLevel = 0;
     UPROPERTY() int64 CampCardLevelsPerStage = 0;
     // App Spec §5 (Development/LDCampGrowth.h): the timed field segment (1-based) in which Upper / Elite / Ancient camps
-    // first stand; before it their anchors stand as High camps.
+    // first stand; before it their anchors stand in as a lower tier (LDCampGrowth::StandInTier).
     UPROPERTY() int64 CampUpperOpenSegment = 0;
     UPROPERTY() int64 CampEliteOpenSegment = 0;
     UPROPERTY() int64 CampAncientOpenSegment = 0;
@@ -701,6 +765,8 @@ struct FLDDemoContentParameters
     // BurnAPRatio x the applier's AP per second per layer (snapshotted per layer), every BurnTickMs from the layer's own
     // application for BurnMs, up to BurnMaxStacks layers (#198). Lifesteal has no cap.
     UPROPERTY() int64 BreachPerStackP2 = 0;
+    // Each breach stack takes max(BreachPerStack, this share of the target's resistance) (COMBAT.BreachResistRatio).
+    UPROPERTY() int64 BreachResistRatioBp = 0;
     UPROPERTY() int64 BreachMaxStacks = 0;
     UPROPERTY() int64 BreachMs = 0;
     UPROPERTY() int64 BurnPerSecP2 = 0;

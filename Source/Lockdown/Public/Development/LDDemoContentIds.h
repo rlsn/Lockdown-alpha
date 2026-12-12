@@ -56,7 +56,7 @@ enum class ELDDemoCardId : uint16
     BuildCharge=394, BuildShieldStore=395, BuildGift=396, BuildUnpack=397, BuildShare=399,
     BuildGang=401, BuildTab=402, BuildOnMyWay=403, BuildShieldStrike=405,
     CardSpikyHide=406, CardSetupLine=408, CardComboChain=409, CardChargeUp=410, CardEagleStance=411, CardHeatedUp=412,
-    CardStickyFists=413, BuildLatchOn=414, CardHandsFirst=415, BuildPassItOn=416, BuildJuggle=417, BuildNoLoitering=418,
+    CardStickyFists=413, CardHandsFirst=415, BuildPassItOn=416, BuildJuggle=417, BuildNoLoitering=418,
     BuildShoveThrough=419, BuildBloodMoney=420
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13, MonsterRider=14, MonsterDebtRunner=15, MonsterTout=16, MonsterCook=17, MonsterDumper=18, MonsterFumigator=19 };
@@ -68,7 +68,7 @@ enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnP
     Disarm=12, Stun=13, Empowered=14,
     Knockback=20, Silence=25, Burn=26, AttackSlowed=27,
     Wet=30, Electrified=31, Braced=32, CampEnraged=34, CampGuarding=35, Chilled=36, Rotten=37,
-    ControlGuarded=38, PushResist=39, FlopReady=40, LockFree=41, Juggled=42, Shattered=43 };
+    ControlGuarded=38, PushResist=39, FlopReady=40, LockFree=41, Juggled=42, Shattered=43, Tethered=44 };
 // Effect operations of the crafted deliveries and the build cards' payloads, the cards (196..232; issue #287 spec §7), the
 // P4 element/ground-state operations (233..242), the #292 P5 card operations (243..255) and the #345 card operations
 // (263..278), the build card cost (279), the build card heal (280), the generic passives (281..286) and the build card atoms (92, 153, 177, 287..291).

@@ -1180,8 +1180,16 @@ def hit_violations(fields):
     out = []
     if lost != drop:
         out.append(f"LD_HIT t={fields.get('t')} hp_lost {lost / 100} != hp {before}->{after}")
+    # absorbed is the shield's share of dmg (after resistance); drained, when logged, is the pool's own drop (before it).
     if lost + absorbed > dealt:
         out.append(f"LD_HIT t={fields.get('t')} hp_lost + absorbed exceeds dmg")
+    if "drained" in fields:
+        try:
+            drained = _hundredths(fields["drained"])
+        except ValueError:
+            return out + [f"LD_HIT without parsable damage fields at t={fields.get('t')}"]
+        if drained < absorbed:
+            out.append(f"LD_HIT t={fields.get('t')} drained is less than absorbed")
     if (fields.get("lethal") == "1") != (_hundredths(after) == 0):
         out.append(f"LD_HIT t={fields.get('t')} lethal flag disagrees with the remaining HP")
     return out

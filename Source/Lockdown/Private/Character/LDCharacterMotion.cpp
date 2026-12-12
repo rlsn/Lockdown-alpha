@@ -259,14 +259,15 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
     int32 StepMove=0;
     if (NativeCapture && NativeCapture->StepDepth && !NativeCapture->SafeDepth && !NativeCapture->AdjustmentDepth)
     { StepMove=++NativeCapture->StepDirectMoves; }
-    // #97: bodies block each other, but a dash runs through them (its path slow hits the bodies it crosses); the capsule
-    // ignores other bodies only for the dash's own sweeps, so everyone else still bumps into the dashing body.
+    // PO 2026-12-11 (supersedes #97's "bodies block each other" for walking): no body hard-blocks another's own movement.
+    // Walking, falling and dashing sweeps ignore other bodies (overlapping ones are pushed apart, BodySeparation); the
+    // capsule ignores them for this body's own movement step (PerformMovement: its floor and step-up sweeps too). A dash's
+    // path slow still hits the bodies it crosses.
     // Issue #329 §4.1: innate dashes without card_pass_through clamp their root-motion distance to 135cm before an engaged
     // enemy in the 220cm +-30deg forward cone (LDCombatPreInput::ClampInnateDashDistance), while keeping sweep pass-through.
-    // #198 F: a forced push (knockback) is blocked by bodies; C02 reads its first real block.
+    // #198 F: a forced push (knockback) is still blocked by bodies; C02 reads its first real block.
     const bool bPushing=IsDashing()&&bKnockbackMotion;
-    const bool bGhost=GetWorld() && GetWorld()->GetTimeSeconds()<BodyPassThroughUntilSeconds;
-    const bool bThroughBodies=Sweep&&UpdatedPrimitive&&!bPushing&&(IsDashing()||bGhost);
+    const bool bThroughBodies=Sweep&&UpdatedPrimitive&&!bPushing&&UpdatedPrimitive->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block;
     if (bThroughBodies) { UpdatedPrimitive->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore); }
     FVector AllowedDelta = Delta;
     if (MovementFence && (Delta.X != 0. || Delta.Y != 0.))
@@ -526,7 +527,13 @@ void ULDCharacterMovementComponent::OnMovementModeChanged(EMovementMode Previous
 void ULDCharacterMovementComponent::FindFloor(const FVector& CapsuleLocation, FFindFloorResult& OutFloorResult,
     bool UseCachedLocation, const FHitResult* DownwardSweepResult) const
 {
+    // Soft body collision (PO 2026-12-11): another body is never a floor, wherever the floor is read (a placement, a
+    // teleport, the movement step); a forced push still meets bodies.
+    UPrimitiveComponent* const Capsule=UpdatedPrimitive;
+    const bool bSoft=Capsule && !(IsDashing()&&bKnockbackMotion) && Capsule->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block;
+    if (bSoft) { Capsule->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore); }
     Super::FindFloor(CapsuleLocation,OutFloorResult,UseCachedLocation,DownwardSweepResult);
+    if (bSoft) { Capsule->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block); }
     if (&OutFloorResult==&CurrentFloor) { CaptureNativeSupport(); }
 }
 
