@@ -123,6 +123,8 @@ public:
         FIntRect Region{0,0,0,0};
         FIntPoint Next{0,0};
         TArray<uint8> Bits;
+        // A slice visits at least this many cells before its deadline may end it (a first scan's per-frame share).
+        int32 MinVisits = 0;
     };
     bool BeginCoverage(const FVector& SourceFootCm, FCoverageScan& Scan) const;
     // A zero deadline runs the whole scan. A yielded scan retains its exact source and next column.
@@ -223,21 +225,30 @@ private:
 class LOCKDOWN_API FLDObserverCoverage
 {
 public:
-    // A moving source rescans at most this often; a first sample, a reset or a new world rescans at once. The client draws
-    // its own fog locally, so this display grant may trail a moving foot by up to this long.
+    // A moving source rescans at most this often; a first sample, a reset or a new world starts its scan at once. The client
+    // draws its own fog locally, so this display grant may trail a moving foot by up to this long.
     static constexpr double MovingRefreshSeconds = .25;
     // Movement rescans one sample may run across all observers: a push that moves every body at once (the typhoon) spreads
     // its rescans over the next samples instead of one frame. First samples and new worlds are never deferred.
     static constexpr int32 MovingRescansPerSample = 2;
+    // A sliced first scan completes within this many frames after its sample: each frame's slice visits at least this
+    // fraction of its region's cells, past the frame's ALDVisionDirector::CoverageScanBudgetSeconds if need be. The region
+    // is the source's sight square clamped to the LDObservation::CoverageWidth x CoverageHeight (512 x 320) grid. 18 =
+    // ceil(35 ms / 2 ms): the costliest cold first scan measured (DemoPerfBudget -Match, 2026-12-12: 15-35 ms) over the
+    // frame budget, so a slice stays near the budget even then; a warm scan finishes inside the budget in a frame or two.
+    static constexpr int32 FirstScanFrames = 18;
     // Returns whether new coverage was completed. Non-published/non-relay samples get a codec-valid zero bitmap. A due movement
     // rescan spends one of MoveBudget (when given); with none left it keeps the previous bits until a later sample.
-    // A first sample, a reset or a new world has no bits to keep and scans to the end at once. With bSliced a movement
-    // rescan only starts here: it keeps the previous bits while Advance runs it within the frame's shared budget.
+    // A first sample, a reset or a new world has no bits to keep. Without bSliced it scans to the end at once. With bSliced
+    // it only starts here and publishes a zero bitmap until Advance completes it, within FirstScanFrames frames; a movement
+    // rescan likewise only starts here and keeps the previous bits while Advance runs it within the frame's shared budget.
     bool Sample(const FLDSightGeometry& Sight, const FVector& Foot, double NowSeconds, bool bPublish, bool bHasRelay, TArray<uint8>& OutBits,
         int32* MoveBudget = nullptr, bool bSliced = false);
     // Continues an unfinished scan until DeadlineSeconds (at least one slice); true when it completed now.
     bool Advance(const FLDSightGeometry& Sight, double NowSeconds, double DeadlineSeconds);
     bool IsScanning() const { return bScanning; }
+    // The scan running is a first scan (no bits of this life and world yet).
+    bool IsFirstScan() const { return bScanning && bFirstScan; }
     void Reset() { *this = FLDObserverCoverage(); }
 private:
     // Starts a scan from Foot; false when it completed at once (a foot outside the map: no coverage).
@@ -252,6 +263,7 @@ private:
     FLDWorldRevision PendingWorld;
     uint32 PendingBlockers = 0;
     bool bScanning = false;
+    bool bFirstScan = false;
 };
 
 // How one observer may see one skill-effect projection: the permissions its source's group gives bodies (#198 R15).
@@ -398,6 +410,8 @@ public:
     int32 CoverageMoveBudget = 0;
     // Movement rescans of all observers share this much time a frame, taken in turn from the observer after the last one
     // served; an unfinished rescan keeps the previous bits and goes on the next frame (the client draws its own fog meanwhile).
+    // A first scan runs inside the same budget but takes at least its FLDObserverCoverage::FirstScanFrames share every frame;
+    // the frame it completes publishes at once instead of at the next publication boundary.
     static constexpr double CoverageScanBudgetSeconds = .002;
     // A rest samples the field's coverage columns ahead within this much time a frame.
     static constexpr double CoveragePrefillBudgetSeconds = .001;

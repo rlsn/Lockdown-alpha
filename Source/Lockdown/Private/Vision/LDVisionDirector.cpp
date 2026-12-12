@@ -933,7 +933,7 @@ bool FLDSightGeometry::ContinueCoverage(FCoverageScan& Scan, double DeadlineSeco
     };
     while (Scan.Next.Y < Scan.Region.Max.Y)
     {
-        if (DeadlineSeconds > 0. && Visited > 0 && (Visited % 16) == 0
+        if (DeadlineSeconds > 0. && Visited > 0 && Visited >= Scan.MinVisits && (Visited % 16) == 0
             && FPlatformTime::Seconds() >= DeadlineSeconds) { return false; }
         ++Visited;
         const int32 Index = Scan.Next.Y * LDObservation::CoverageWidth + Scan.Next.X;
@@ -999,11 +999,20 @@ bool FLDObserverCoverage::Sample(const FLDSightGeometry& Sight, const FVector& F
     if (bScanning && PendingWorld != Sight.Revision()) { bScanning = false; }
     if (Bits.Num() != LDObservation::CoverageBytes || World != Sight.Revision())
     {
-        // No bits of this life and world to keep while a scan runs: a fresh one scans to the end now.
-        NextMoveRefreshAt = NowSeconds + MovingRefreshSeconds;
-        if (Begin(Sight, Foot, NowSeconds)) { Advance(Sight, NowSeconds, 0.); }
-        OutBits = Bits;
-        return true;
+        // No bits of this life and world to keep. Unsliced, a fresh scan runs to the end now; sliced, it starts once and
+        // Advance completes it within FirstScanFrames frames, with a zero bitmap published meanwhile.
+        if (!bSliced || !bScanning)
+        {
+            NextMoveRefreshAt = NowSeconds + MovingRefreshSeconds;
+            bFirstScan = true;
+            if (!Begin(Sight, Foot, NowSeconds) || (!bSliced && Advance(Sight, NowSeconds, 0.)))
+            {
+                OutBits = Bits;
+                return true;
+            }
+        }
+        OutBits.Init(0, LDObservation::CoverageBytes);
+        return false;
     }
     bool bRecompute = !bScanning && SourceFeet != Foot && NowSeconds >= NextMoveRefreshAt;
     if (bRecompute && MoveBudget)
@@ -1024,7 +1033,11 @@ bool FLDObserverCoverage::Begin(const FLDSightGeometry& Sight, const FVector& Fo
     PendingFeet = Foot;
     PendingWorld = Sight.Revision();
     PendingBlockers = Sight.BlockerSerial();
-    if (Sight.BeginCoverage(Foot, Pending)) { return true; }
+    if (Sight.BeginCoverage(Foot, Pending))
+    {
+        if (bFirstScan) { Pending.MinVisits = FMath::DivideAndRoundUp(Pending.Region.Area(), FirstScanFrames); }
+        return true;
+    }
     Complete(Sight, NowSeconds);
     return false;
 }
@@ -1047,6 +1060,7 @@ void FLDObserverCoverage::Complete(const FLDSightGeometry& Sight, double NowSeco
     SourceFeet = PendingFeet;
     World = PendingWorld;
     bScanning = false;
+    bFirstScan = false;
 }
 
 bool FLDObserverLedger::Begin(uint32 InMatchGeneration, FString& Error)
@@ -2158,18 +2172,28 @@ bool ALDVisionDirector::PublishAuthority(const FLDMatchContext& InMatch, FString
     const int64 NowMs = Core->GetAuthorityNowMs();
     if (const auto* Props = GetWorld()->GetSubsystem<ULDBreakablePropSet>()) { Sight.SetBlockerSerial(Props->SightSerial()); }
     // Movement rescans run under a per-frame time budget shared in turn: a slice starts only while the budget lasts, from
-    // the observer after the last one served, so the overrun is one slice whatever the number of observers.
+    // the observer after the last one served, so the overrun is one slice whatever the number of observers. A first scan
+    // takes its slice every frame (at least its FLDObserverCoverage::FirstScanFrames share), and the frame it completes in
+    // samples and publishes at once.
     const double ScanDeadline = FPlatformTime::Seconds() + CoverageScanBudgetSeconds;
     const int32 FirstServed = CoverageScanCursor;
+    bool bFirstScanCompleted = false;
     for (int32 Step = 0; Step < Observers.Num(); ++Step)
     {
         const int32 Index = (FirstServed + Step) % Observers.Num();
         FObserver& Observer = Observers[Index];
         if (!Observer.Coverage.IsScanning()) { continue; }
-        if (FPlatformTime::Seconds() >= ScanDeadline) { break; }
+        const bool bFirstScan = Observer.Coverage.IsFirstScan();
+        if (!bFirstScan && FPlatformTime::Seconds() >= ScanDeadline) { continue; }
         CoverageScanCursor = Index + 1;
         TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionCoverageAdvance);
-        Observer.Coverage.Advance(Sight, Core->GetAuthorityNowSeconds(), ScanDeadline);
+        const bool bCompleted = Observer.Coverage.Advance(Sight, Core->GetAuthorityNowSeconds(), ScanDeadline);
+        bFirstScanCompleted |= bFirstScan && bCompleted;
+    }
+    if (bFirstScanCompleted && bSampled)
+    {
+        NextSampleMs = FMath::Min(NextSampleMs, NowMs);
+        NextPublishMs = FMath::Min(NextPublishMs, NowMs);
     }
     // A rest leaves the field idle: its columns are sampled ahead of the next field segment, a little each frame.
     if (Core->IsRestPhase(ActiveMatch) && !Sight.CoveragePrefilled())

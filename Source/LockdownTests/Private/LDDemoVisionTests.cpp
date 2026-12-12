@@ -1167,14 +1167,24 @@ bool FLDDemoVisionCoveragePublicationTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Publication and AI-frame coverage selection never changes the unit fields"),
         Wire(View, Read) && Read.Units.Num() == 2 && Read.Units[0].Handle == View.Units[0].Handle
         && Read.Units[1].Handle == View.Units[1].Handle && Read.Footprint.CurrentBits == Actual);
-    // Slicing: a fresh scan has no bits to keep and completes at once; a movement rescan only starts at its sample and keeps
-    // the previous bits while Advance runs it a slice at a time, completing bit for bit.
+    // Slicing: a fresh scan has no bits to keep. It only starts at its sample and publishes a zero bitmap until Advance
+    // completes it within FirstScanFrames frames, even when every frame's budget is already spent; a movement rescan only
+    // starts at its sample and keeps the previous bits while Advance runs it a slice at a time, completing bit for bit.
     FLDObserverCoverage Sliced;
     const double Spent = FPlatformTime::Seconds() - 1.;
-    TestTrue(TEXT("A sliced first sample still completes at once"),
-        Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true) && !Sliced.IsScanning());
+    TestFalse(TEXT("A sliced first sample only starts its scan"), Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true));
+    TestTrue(TEXT("and publishes a zero bitmap while it scans"), Sliced.IsFirstScan() && DarkValidFrame());
+    TestFalse(TEXT("A later sample before it completes does not start it over"), Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true));
+    TestTrue(TEXT("and still publishes the zero bitmap"), Sliced.IsFirstScan() && DarkValidFrame());
+    int32 FirstFrames = 0;
+    bool bFirstDone = false;
+    while (!bFirstDone && FirstFrames < 100000) { bFirstDone = Sliced.Advance(Sight, Now, Spent); ++FirstFrames; }
+    TestTrue(FString::Printf(TEXT("With every frame's budget spent it completes within %d frames (%d)"),
+        FLDObserverCoverage::FirstScanFrames, FirstFrames), bFirstDone && FirstFrames <= FLDObserverCoverage::FirstScanFrames
+        && !Sliced.IsScanning());
+    TestFalse(TEXT("The completed first scan is then published as is"), Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true));
     Sight.Coverage(East, Expected);
-    TestTrue(TEXT("and publishes its coverage, never a dark frame"), Actual == Expected);
+    TestTrue(TEXT("and matches an unsliced scan"), Actual == Expected);
     const TArray<uint8> EastBits = Expected;
     Now += Hold;
     TestFalse(TEXT("A sliced movement rescan only starts at its sample"), Sliced.Sample(Sight, West, Now, true, true, Actual, nullptr, true));
@@ -1202,6 +1212,7 @@ bool FLDDemoVisionCoveragePublicationTest::RunTest(const FString& Parameters)
     while (Sliced.IsScanning() && After < 100000) { Sliced.Advance(Sight, Now, Spent); ++After; }
     FLDObserverCoverage Reference;
     Reference.Sample(Sight, West, Now, true, true, Actual, nullptr, true);
+    for (int32 Slice = 0; Reference.IsScanning() && Slice < 100000; ++Slice) { Reference.Advance(Sight, Now, Spent); }
     Reference.Sample(Sight, East, Now + Hold, true, true, Actual, nullptr, true);
     int32 WholeScan = 0;
     while (Reference.IsScanning() && WholeScan < 100000) { Reference.Advance(Sight, Now, Spent); ++WholeScan; }
