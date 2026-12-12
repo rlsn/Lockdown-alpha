@@ -51,6 +51,7 @@
 #include "Core/LDLog.h"
 #include "Probes/LDSlateProbeInput.h"
 #include "World/LDCampMember.h"
+#include "World/LDCampDirector.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Framework/Application/SlateApplication.h"
 
@@ -766,12 +767,13 @@ public:
         {
             FPage& Count=Pages.Add_GetRef({TEXT("Match_StageCount"),[this](ALDPlayerController& PC,double Now)
             {
-                // The opening rest runs out by itself (REST.OpeningBuildSec): its own last seconds are the countdown.
+                // The opening rest runs out by itself (REST.OpeningBuildSec): its own last seconds are the countdown. The wait is
+            // up to the whole 57 s build when the pages before it ran fast (a -LDUICoveragePages run), plus the countdown.
                 if(Once(Now,0)){Resize(PC,1920,1080);StageBase=PC.HUDUI?PC.HUDUI->MomentStageAt():-1.;Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
                 ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
                 if(Ring&&Ring->IsOpen()&&Once(Now,3,.3)){PC.HUDUI->ToggleWorkshop();}
                 return PC.HUDUI&&PC.HUDUI->HasStageCount()&&Settled(Now,.6);
-            },50.});
+            },70.});
             Count.Only=0;
         }
         Pages.Add({TEXT("Match_StageCard"),[this](ALDPlayerController& PC,double Now)
@@ -995,7 +997,20 @@ public:
             {
                 const FLDPublicMatchView* View=Match(PC);
                 if(Once(Now,0)){Resize(PC,1920,1080);}
-                return View&&View->Objective.Phase==ELDObjectivePhase::Open&&!View->Objective.bContested&&View->Objective.SprayMs>=900;
+                if(!View||View->Objective.Phase!=ELDObjectivePhase::Open){return false;}
+                // The DEV teleport may have set the host on a prop top inside the flag with no route back to the field: the
+                // body unstuck moves it out after 5 s (LD_BODY_UNSTUCK reason=NoRoute), often as the guest leaves. Back
+                // inside, once a second, at another point of the flag's ring.
+                const APawn* Self=PC.GetPawn();
+                const int32 Try=int32(Now-PageAt);
+                if(Self&&FVector::Dist2D(Self->GetActorLocation(),View->Objective.CentreCm)>=150.&&Once(Now,10+Try))
+                {
+                    const double Angle=.7+Try*2.4;
+                    ELDGrowthReason Reason=ELDGrowthReason::None;
+                    PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,
+                        View->Objective.CentreCm+FVector(FMath::Cos(Angle)*110.,FMath::Sin(Angle)*110.,120.));
+                }
+                return !View->Objective.bContested&&View->Objective.SprayMs>=900;
             },30.});
             Spray.Only=0;
         }
@@ -1148,33 +1163,42 @@ public:
         DealerPages.Add({TEXT("Match_PeddlerReward"),[this](ALDPlayerController& PC,double Now)
             {
                 const auto* Mode=PC.GetWorld()->GetAuthGameMode<ALDGameMode>();
-                if(!Mode||!PC.Navigation){return false;}
+                if(!Mode||!Mode->Camps||!PC.Navigation){return false;}
                 if(Once(Now,0))
                 {
                     HeldAt=-1.;
                     ELDGrowthReason Reason=ELDGrowthReason::None;
                     PC.SubmitDevTest(ELDDevTestOp::SetAttribute,150000,Reason,NAME_None,0,uint8(ELDDemoBonusStat::ADFlat));
                 }
-                // The dealer's body by its camp: once it has been clicked and no body stands there any more, it is beaten
-                // (the plan's own flags only tell that it came out and that its time ran out).
-                const ALDCharacter* Dealer=nullptr;double Best=FMath::Square(900.);
-                for(TActorIterator<ALDCampMemberCharacter> It(PC.GetWorld());It;++It)
-                {
-                    const double Distance=FVector::DistSquared2D(It->GetActorLocation(),DealerSite);
-                    if(!It->IsHidden()&&Distance<Best){Best=Distance;Dealer=*It;}
-                }
+                // The dealer's own body (the camp director's dealer life), not whichever camp member stands nearest its camp:
+                // the camp's own members and the next camps stand there too, so the nearest one was often not the dealer and
+                // there was always one. Once clicked and its life is over, it is beaten (or its time ran out).
+                ALDCharacter* Dealer=nullptr;
+                if(Mode->Camps->IsPeddlerAlive()
+                    &&Mode->ResolveBody(Mode->GetMatchContext(),Mode->Camps->GetPeddlerBody(),Dealer)!=ELDCommitReject::None){Dealer=nullptr;}
                 // Only a dealer this page clicked counts: without one the page times out and is reported as missed.
                 if(!Dealer&&bDealerClicked)
                 {
                     if(HeldAt<0.){HeldAt=Now;PC.Navigation->DevSetPointer(TOptional<FVector2D>());}
                     return Now-HeldAt>=2.5;
                 }
+                const APawn* Self=PC.GetPawn();
                 for(int32 Try=0;Try<25;++Try)
                 {
-                    if(!Once(Now,1+Try,1.+Try*1.2)){continue;}
-                    if(Dealer){bDealerClicked=true;}
+                    if(!Once(Now,1+Try,1.+Try*1.2)||!Dealer||!Self){continue;}
+                    // The dealer walks its rounds: a host left out of reach jumps beside it again (field only, as Match_Kill).
+                    if(FVector::Dist2D(Self->GetActorLocation(),Dealer->GetActorLocation())>320.)
+                    {
+                        if(InPhase(PC,ELDMatchPhase::Development))
+                        {
+                            ELDGrowthReason Reason=ELDGrowthReason::None;
+                            PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,Dealer->GetActorLocation()+FVector(140,0,120));
+                        }
+                        continue;
+                    }
                     FVector2D Screen;
-                    if(Dealer&&PC.ProjectWorldLocationToScreen(Dealer->GetActorLocation(),Screen)){PC.Navigation->DevSetPointer(Screen);PC.Navigation->ClickMove();}
+                    if(PC.ProjectWorldLocationToScreen(Dealer->GetActorLocation(),Screen))
+                    {bDealerClicked=true;PC.Navigation->DevSetPointer(Screen);PC.Navigation->ClickMove();}
                 }
                 return false;
             },45.});
