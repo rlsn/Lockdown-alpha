@@ -35,7 +35,7 @@
 
 namespace
 {
-const FLinearColor Bright(.92f,.95f,.97f), Secondary(.73f,.81f,.86f), Accent(1.f,.82f,.4f);
+const FLinearColor Bright(.92f,.95f,.97f), Secondary(.73f,.81f,.86f), DevPanelAccent(1.f,.82f,.4f);
 constexpr int32 ResearchCardsPerPage=4;
 void SetText(UTextBlock* Label,const FString& Value)
 {
@@ -148,7 +148,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     };
     auto Heading=[&](UVerticalBox* Parent,const FString& Value)
     {
-        auto* W=Text(Value,17);W->SetColorAndOpacity(Accent);Parent->AddChildToVerticalBox(W)->SetPadding(FMargin(0,6,0,6));
+        auto* W=Text(Value,17);W->SetColorAndOpacity(DevPanelAccent);Parent->AddChildToVerticalBox(W)->SetPadding(FMargin(0,6,0,6));
     };
     auto Note=[&](UVerticalBox* Parent,const FString& Value)
     {Parent->AddChildToVerticalBox(Text(Value,14,true))->SetPadding(FMargin(0,4,0,8));};
@@ -260,7 +260,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         auto* Tab=Button(Nav,Names[I],[this,I](){ShowPage(I);},FName(*FString::Printf(TEXT("ResearchTab%d"),I)));
         Tabs.Add(Tab);
     }
-    PageTitle=Text(TEXT(""));PageTitle->SetColorAndOpacity(Accent);Research->AddChildToVerticalBox(PageTitle)->SetPadding(FMargin(0,0,0,8));
+    PageTitle=Text(TEXT(""));PageTitle->SetColorAndOpacity(DevPanelAccent);Research->AddChildToVerticalBox(PageTitle)->SetPadding(FMargin(0,0,0,8));
     Pages=WidgetTree->ConstructWidget<UWidgetSwitcher>(UWidgetSwitcher::StaticClass(),TEXT("ResearchPages"));
     auto* PageSize=WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("ResearchPageArea"));
     PageSize->SetHeightOverride(680);PageSize->SetClipping(EWidgetClipping::ClipToBounds);
@@ -492,7 +492,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
 #else
     Title->SetText(FText::FromString(TEXT("练习控制")));
 #endif
-    FeedbackLine=Text(TEXT(""),15,true);FeedbackLine->SetColorAndOpacity(Accent);
+    FeedbackLine=Text(TEXT(""),15,true);FeedbackLine->SetColorAndOpacity(DevPanelAccent);
     auto* FeedbackHeight=WidgetTree->ConstructWidget<USizeBox>();FeedbackHeight->SetMinDesiredHeight(44);FeedbackHeight->SetContent(FeedbackLine);
     Root->AddChildToVerticalBox(FeedbackHeight)->SetPadding(FMargin(0,6,0,0));
     Root->AddChildToVerticalBox(Text(TEXT("试验房间不计无作弊对局。仅改变本人；整局和 AI 控制限房主。"),13,true));

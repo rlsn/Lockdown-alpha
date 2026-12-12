@@ -16,6 +16,8 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/DataTable.h"
 
+namespace LDPopup
+{
 namespace
 {
     using FPainter=TFunction<void(const LDUIPaint::FContext&)>;
@@ -82,6 +84,7 @@ namespace
     }
 
     bool IsDigit(TCHAR C){return C>=TEXT('0')&&C<=TEXT('9');}
+}
 }
 
 FSlateFontInfo LDPopup::TitleFont(float Px,float Scale){return LDUIFonts::Font(LDUIFonts::ERole::Title,FMath::Max(1.f,FMath::RoundToFloat(LDBroadcastPaint::PointsOf(Px)*Scale)));}
