@@ -48,7 +48,7 @@ namespace
     const FLinearColor ProblemInk=LDHUDStyle::TextWarning;
     // 1080p sizes of the mock (menus redesign, Settings): type in px, then the rail, the page's side padding, the row and the
     // fixed control column with its slider, numeral and stepper widths (room for 125% text).
-    constexpr float NamePx=21.f,NotePx=15.f,ValuePx=26.f,ChoicePx=18.f,KeyPx=20.f,ChipPx=16.f,SmallPx=16.f;
+    constexpr float SettingNamePx=21.f,NotePx=15.f,SettingValuePx=26.f,ChoicePx=18.f,KeyPx=20.f,ChipPx=16.f,SmallPx=16.f;
     constexpr float RailWidth=230.f,PageSide=44.f,RowHeight=58.f,ControlColumn=600.f,SliderWidth=420.f,SliderValueWidth=110.f;
     constexpr float ValueWidth=200.f,KeyWidth=150.f,PageHeight=840.f,ChipMaxWidth=620.f;
     // How long a plain result (or a problem) stays in the title bar's storage button.
@@ -242,7 +242,7 @@ namespace
         }));
         auto* Line=Tree->ConstructWidget<UHorizontalBox>();
         Line->AddChildToHorizontalBox(Track)->SetVerticalAlignment(VAlign_Center);
-        auto* State=MakeText(Tree,TEXT(""),NamePx,LDPopup::TextInk,LDUIFonts::ERole::Body,false,Part(Name,TEXT("State")));
+        auto* State=MakeText(Tree,TEXT(""),SettingNamePx,LDPopup::TextInk,LDUIFonts::ERole::Body,false,Part(Name,TEXT("State")));
         UHorizontalBoxSlot* StateSlot=Line->AddChildToHorizontalBox(State);StateSlot->SetPadding(FMargin(12,0,0,0));StateSlot->SetVerticalAlignment(VAlign_Center);
         Line->SetVisibility(ESlateVisibility::HitTestInvisible);
         Button->SetContent(Line);
@@ -270,7 +270,7 @@ namespace
     {
         auto* Line=Tree->ConstructWidget<UHorizontalBox>();
         Line->AddChildToHorizontalBox(Arrow(Tree,Lower,TEXT("‹"),MoveTemp(OnLower)))->SetVerticalAlignment(VAlign_Center);
-        auto* Shown=MakeText(Tree,TEXT(""),ValuePx,LDPopup::TextInk,LDUIFonts::ERole::Figure,false,Value);Shown->SetJustification(ETextJustify::Center);
+        auto* Shown=MakeText(Tree,TEXT(""),SettingValuePx,LDPopup::TextInk,LDUIFonts::ERole::Figure,false,Value);Shown->SetJustification(ETextJustify::Center);
         auto* ValueBox=Tree->ConstructWidget<USizeBox>();ValueBox->SetWidthOverride(ValueWidth);
         CastChecked<USizeBoxSlot>(ValueBox->SetContent(Shown))->SetVerticalAlignment(VAlign_Center);
         Line->AddChildToHorizontalBox(ValueBox)->SetVerticalAlignment(VAlign_Center);
@@ -330,7 +330,7 @@ namespace
     {
         auto* Line=Tree->ConstructWidget<UHorizontalBox>();
         auto* Words=Tree->ConstructWidget<UVerticalBox>();
-        Words->AddChildToVerticalBox(MakeText(Tree,Name,NamePx,LDPopup::TextInk,LDUIFonts::ERole::Body,true));
+        Words->AddChildToVerticalBox(MakeText(Tree,Name,SettingNamePx,LDPopup::TextInk,LDUIFonts::ERole::Body,true));
         auto* NoteText=MakeText(Tree,Note,NotePx,NoteInk,LDUIFonts::ERole::Body,true);
         Words->AddChildToVerticalBox(NoteText)->SetPadding(FMargin(0,3,0,0));
         Show(NoteText,!Note.IsEmpty(),ESlateVisibility::HitTestInvisible);
@@ -448,7 +448,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
         {
             UScrollBox* Scroll=nullptr;UVerticalBox* Content=NewPage(Scroll);
             auto* Page=Tree->ConstructWidget<UVerticalBox>();Page->AddChildToVerticalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-            DisplayUnavailable=MakeText(Tree,TEXT(""),NamePx,ProblemInk,LDUIFonts::ERole::Body,true);DisplayUnavailable->SetVisibility(ESlateVisibility::Collapsed);
+            DisplayUnavailable=MakeText(Tree,TEXT(""),SettingNamePx,ProblemInk,LDUIFonts::ERole::Body,true);DisplayUnavailable->SetVisibility(ESlateVisibility::Collapsed);
             Content->AddChildToVerticalBox(DisplayUnavailable)->SetPadding(FMargin(0,18,0,0));
             DisplayRows=Tree->ConstructWidget<UVerticalBox>();Content->AddChildToVerticalBox(DisplayRows);
             AddSection(Tree,DisplayRows,TEXT("显示"));
@@ -551,7 +551,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
                 auto* Line=Tree->ConstructWidget<UHorizontalBox>();
                 auto* SliderBox=Tree->ConstructWidget<USizeBox>();SliderBox->SetWidthOverride(SliderWidth);SliderBox->SetHeightOverride(32);SliderBox->SetContent(Track);
                 Line->AddChildToHorizontalBox(SliderBox)->SetVerticalAlignment(VAlign_Center);
-                auto* Value=MakeText(Tree,TEXT(""),ValuePx,LDPopup::TextInk,LDUIFonts::ERole::Figure);Value->SetJustification(ETextJustify::Right);
+                auto* Value=MakeText(Tree,TEXT(""),SettingValuePx,LDPopup::TextInk,LDUIFonts::ERole::Figure);Value->SetJustification(ETextJustify::Right);
                 auto* ValueBox=Tree->ConstructWidget<USizeBox>();ValueBox->SetWidthOverride(SliderValueWidth);ValueBox->SetContent(Value);
                 Line->AddChildToHorizontalBox(ValueBox)->SetVerticalAlignment(VAlign_Center);
                 BusSliders[Index]=Slider;BusValues[Index]=Value;
@@ -603,7 +603,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
             auto* Distance=Tree->ConstructWidget<UHorizontalBox>();
             Distance->AddChildToHorizontalBox(SmallGhost(TEXT("采用推荐镜头"),TEXT("UseRecommendedCameraZoom"),
                 [this](){ChangePreference([](auto& S){S.UseRecommendedCameraZoom();});}))->SetVerticalAlignment(VAlign_Center);
-            ZoomValue=MakeText(Tree,TEXT(""),ValuePx,LDPopup::TextInk,LDUIFonts::ERole::Figure);ZoomValue->SetJustification(ETextJustify::Right);
+            ZoomValue=MakeText(Tree,TEXT(""),SettingValuePx,LDPopup::TextInk,LDUIFonts::ERole::Figure);ZoomValue->SetJustification(ETextJustify::Right);
             auto* ZoomBox=Tree->ConstructWidget<USizeBox>();ZoomBox->SetWidthOverride(ValueWidth);
             CastChecked<USizeBoxSlot>(ZoomBox->SetContent(ZoomValue))->SetVerticalAlignment(VAlign_Center);
             Distance->AddChildToHorizontalBox(ZoomBox)->SetVerticalAlignment(VAlign_Center);
