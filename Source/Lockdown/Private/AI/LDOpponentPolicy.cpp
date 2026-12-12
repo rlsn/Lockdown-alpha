@@ -350,7 +350,17 @@ struct FContext
     }
 
     // Members are associated with the nearest public camp of their own creature; no hidden camp table.
+    // A unit's camp within one decision: the frame's places and units are fixed for the context's life, and SelectCamp
+    // asks for every camp member once per candidate camp.
+    mutable TMap<const FLDOpponentUnit*, const FLDOpponentPOI*> CampOfMemo;
     const FLDOpponentPOI* CampOf(const FLDOpponentUnit& Unit) const
+    {
+        if (const FLDOpponentPOI* const* Known = CampOfMemo.Find(&Unit)) { return *Known; }
+        const FLDOpponentPOI* Found = FindCampOf(Unit);
+        CampOfMemo.Add(&Unit, Found);
+        return Found;
+    }
+    const FLDOpponentPOI* FindCampOf(const FLDOpponentUnit& Unit) const
     {
         const FLDOpponentPOI* Best = nullptr;
         double BestDistance = 0;
