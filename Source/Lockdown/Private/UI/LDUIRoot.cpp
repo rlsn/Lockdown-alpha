@@ -1621,6 +1621,11 @@ void ULDUIRoot::BuildBumper(UCanvasPanel& Canvas)
     Bumper=Face;
 }
 
+bool ULDUIRoot::IsBumperShown() const
+{
+    return Bumper&&Bumper->GetVisibility()!=ESlateVisibility::Collapsed;
+}
+
 void ULDUIRoot::RefreshBumper(const ALDPlayerController& PC,const ALDGameState* Public,const FLDPublicMatchView* Match)
 {
     if(!Bumper){return;}

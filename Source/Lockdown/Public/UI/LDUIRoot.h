@@ -101,6 +101,8 @@ public:
     bool IsRulesOpen() const;
     // The match's results phase: the HUD result screen owns the page and Back opens no menu over it (like the lobby).
     bool IsResultsPage() const {return bInResults;}
+    // The 进场片花 (load bumper) is on screen, held or fading out.
+    bool IsBumperShown() const;
     // The title and lobby pictures are opaque and fill the screen: while one of them covers the viewport the 3D world behind
     // it is not rendered. Called from the owning controller's tick, which runs before the frame's viewport draw, so the
     // world is back in the very frame the lobby picture goes away (no black frame entering the match).

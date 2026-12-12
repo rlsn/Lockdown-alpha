@@ -583,7 +583,7 @@ public:
                 if(Once(Now,3,.2)){Dev(PC,ELDDevTestOp::SetDailyPreset,0);}
                 if(Once(Now,1,.5)){PC.SetDemoReady(true);PC.StartDemoMatch();}
                 if(InPhase(PC,ELDMatchPhase::Lobby)&&Once(Now,2,4.)){PC.StartDemoMatch();}
-                return InPhase(PC,ELDMatchPhase::Rest)&&Settled(Now,8.);
+                return InPhase(PC,ELDMatchPhase::Rest)&&Settled(Now,8.)&&PC.RootUI&&!PC.RootUI->IsBumperShown();
             },60.});
         // The Workshop key during the open vote: the build page replaces the band; only the vote chip stays by the score clock.
         Pages.Add({TEXT("Match_VoteChip"),[this](ALDPlayerController& PC,double Now)
@@ -1387,7 +1387,10 @@ public:
         Pages.Add({TEXT("Guest_Started"),[this](ALDPlayerController& PC,double Now)
             {
                 for(int32 Try=0;Try<200;++Try){if(InPhase(PC,ELDMatchPhase::Lobby)&&!PC.OwnerState.bReady&&Once(Now,Try,2.*Try)){PC.SetDemoReady(true);}}
-                return !InPhase(PC,ELDMatchPhase::Lobby)&&!InPhase(PC,ELDMatchPhase::Starting)&&Settled(Now,8.);
+                // After the load bumper (an ink screen over the world, held 1.2 s after arrival, then faded): a long load can
+                // use up the 8 s before the match shows, and the shot would catch the bumper instead of the world.
+                return !InPhase(PC,ELDMatchPhase::Lobby)&&!InPhase(PC,ELDMatchPhase::Starting)&&Settled(Now,8.)
+                    &&PC.RootUI&&!PC.RootUI->IsBumperShown();
             },600.,false});
         if(FParse::Param(FCommandLine::Get(),TEXT("LDUICoverageResearch")))
         {
