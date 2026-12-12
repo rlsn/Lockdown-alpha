@@ -75,8 +75,8 @@ public:
     // The field entry (RespawnsAndWorld): retires every camp body of the ending segment, then stands each group of
     // SegmentIndex up suspended. bReady stays false while a group is blocked; the entry holds until every group stands.
     bool ResetForFieldSegment(uint8 SegmentIndex, const FLDGameplayWritePermit& Permit, bool& bReady, FString& Error);
-    // Spec §11.3 second-hand dealer (RespawnsAndWorld): appears beside CampAnchor at OffsetCm in direction AngleRad (bBlocked:
-    // try again later), and leaves unkilled.
+    // Spec §11.3 second-hand dealer (RespawnsAndWorld): appears beside CampAnchor at OffsetCm in direction AngleRad, else on
+    // the next clear spot of FLDPeddlerPlan::Spots (bBlocked: none is clear, try again later), and leaves unkilled.
     bool SpawnPeddler(FName CampAnchor, double AngleRad, double OffsetCm, const FLDGameplayWritePermit& Permit, bool& bBlocked,
         FString& Error);
     bool RetirePeddler(const FLDGameplayWritePermit& Permit, FString& Error);

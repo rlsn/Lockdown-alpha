@@ -318,4 +318,8 @@ struct LOCKDOWN_API FLDPeddlerPlan
     int64 RetryT = 0;
 
     bool Plan(const FLDDemoContentParameters& Parameters, TConstArrayView<FName> Camps, uint64 Seed, FString& Error);
+    // Where the dealer may stand beside its camp anchor, in the order placement tries them: OffsetCm toward AngleRad (the
+    // plan's spot), the anchor itself, then OffsetCm toward AngleRad turned 45, -45, 90, -90, 135, -135 and 180 degrees. The
+    // first clear one is taken, so a building or a standing member on the first two does not keep the dealer away all window.
+    static void Spots(const FVector& AnchorCm, double AngleRad, double OffsetCm, TArray<FVector>& Out);
 };

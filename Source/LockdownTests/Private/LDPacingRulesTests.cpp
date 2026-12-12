@@ -648,6 +648,24 @@ bool FLDPacingPeddlerTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("The plan is fixed by the seed"), A.AppearT == B.AppearT && A.CampAnchor == B.CampAnchor);
     FLDPeddlerPlan None;
     bGood &= TestFalse(TEXT("Without camps there is no dealer"), None.Plan(P, {}, 8, Error));
+    // A blocked planned spot (a building, a member standing on the anchor) falls back to the anchor, then to the same
+    // distance in every other eighth around it, nearest turn first.
+    const FVector Anchor(1000, -2000, 300);
+    TArray<FVector> Spots;
+    FLDPeddlerPlan::Spots(Anchor, UE_DOUBLE_PI / 2., 600., Spots);
+    const auto At = [&](double TurnDeg)
+    {
+        const double Rad = UE_DOUBLE_PI / 2. + FMath::DegreesToRadians(TurnDeg);
+        return Anchor + FVector(FMath::Cos(Rad), FMath::Sin(Rad), 0.) * 600.;
+    };
+    const double Turns[] = {45., -45., 90., -90., 135., -135., 180.};
+    bool bOrder = Spots.Num() == 9 && Spots[0].Equals(At(0.), .01) && Spots[1].Equals(Anchor, .01);
+    for (int32 Index = 0; bOrder && Index < UE_ARRAY_COUNT(Turns); ++Index) { bOrder = Spots[Index + 2].Equals(At(Turns[Index]), .01); }
+    bGood &= TestTrue(TEXT("The dealer's spots: planned, anchor, then the seven other eighths at the same distance"), bOrder);
+    TSet<FIntVector> Distinct;
+    for (const FVector& Spot : Spots) { Distinct.Add(FIntVector(FMath::RoundToInt(Spot.X), FMath::RoundToInt(Spot.Y), FMath::RoundToInt(Spot.Z))); }
+    bGood &= TestTrue(TEXT("Every spot is its own and on the anchor's height"), Distinct.Num() == Spots.Num()
+        && !Spots.ContainsByPredicate([&](const FVector& Spot) { return Spot.Z != Anchor.Z; }));
     return bGood;
 }
 

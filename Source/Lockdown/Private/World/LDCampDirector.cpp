@@ -1817,16 +1817,17 @@ bool ALDCampDirector::SpawnPeddler(FName CampAnchor, double AngleRad, double Off
         return false;
     }
     if (!PeddlerEntity.IsValid()) { PeddlerEntity = FGuid::NewGuid(); }
-    const FVector Desired = Anchor->Position + FVector(FMath::Cos(AngleRad), FMath::Sin(AngleRad), 0.) * OffsetCm;
+    // The planned offset spot, else the camp anchor, else the same distance in the other directions around the anchor.
+    TArray<FVector> Spots;
+    FLDPeddlerPlan::Spots(Anchor->Position, AngleRad, OffsetCm, Spots);
     FLDLegalGround Ground;
-    if (!FindGround(Desired, Anchor->Surface, TEXT("peddler"), {}, Ground, bBlocked, Error)) { return false; }
-    if (bBlocked)
+    for (const FVector& Spot : Spots)
     {
-        // The offset spot is taken or off the walkable ground: stand at the camp anchor itself instead.
-        if (!FindGround(Anchor->Position, Anchor->Surface, TEXT("peddler"), {}, Ground, bBlocked, Error)) { return false; }
-        // Both spots are taken: not a fault. The caller tries again on a later step of the dealer's window.
-        if (bBlocked) { return true; }
+        if (!FindGround(Spot, Anchor->Surface, TEXT("peddler"), {}, Ground, bBlocked, Error)) { return false; }
+        if (!bBlocked) { break; }
     }
+    // Every spot is taken: not a fault. The caller tries again on a later step of the dealer's window.
+    if (bBlocked) { return true; }
     ALDCampMemberCharacter* Body = nullptr;
     bool bCommitted = false;
     ON_SCOPE_EXIT { if (!bCommitted && IsValid(Body)) { Body->Destroy(); } };
