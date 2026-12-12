@@ -17,6 +17,7 @@
 #include "Region/LDMapRegistry.h"
 #include "Combat/LDGroundLanding.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "EngineUtils.h"
 
 namespace LDCharacterMovementDetail
 {
@@ -24,6 +25,45 @@ namespace LDCharacterMovementDetail
     { return LDDemoEntry::IsWorldMap(World); }
 
     const FName DashSourceName(TEXT("LDDemoDash"));
+
+    // Whether any other Lockdown body's capsule comes within reach of this body's separation query (BodySeparation:
+    // a capsule one centimetre wider than the own). False proves the separation is zero; true decides nothing. The bodies
+    // are listed once per authority step and read where they stand now (earlier bodies of the step have moved).
+    bool AnyBodyNear(const UCharacterMovementComponent& Movement, uint64 StepSerial)
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_BodyNear);
+        struct FList { const UWorld* World = nullptr; uint64 Step = 0; uint64 Frame = 0; TArray<TWeakObjectPtr<const UCapsuleComponent>> Capsules; };
+        static FList List;
+        const UWorld* World = Movement.GetWorld();
+        const ACharacter* Self = Movement.GetCharacterOwner();
+        const UCapsuleComponent* Own = Self ? Self->GetCapsuleComponent() : nullptr;
+        if (!World || !Own) { return true; }
+        if (List.World != World || List.Step != StepSerial || List.Frame != GFrameCounter)
+        {
+            List.World = World;
+            List.Step = StepSerial;
+            List.Frame = GFrameCounter;
+            List.Capsules.Reset();
+            for (TActorIterator<ALDCharacter> It(const_cast<UWorld*>(World)); It; ++It)
+            {
+                if (const UCapsuleComponent* Capsule = It->GetCapsuleComponent()) { List.Capsules.Add(Capsule); }
+            }
+        }
+        // Margin beyond the query's own inflation (1 cm) and any collision skin.
+        constexpr double MarginCm = 5.;
+        const FVector Centre = Own->GetComponentLocation();
+        const double Radius = Own->GetScaledCapsuleRadius() + 1. + MarginCm, Half = Own->GetScaledCapsuleHalfHeight() + MarginCm;
+        for (const TWeakObjectPtr<const UCapsuleComponent>& Weak : List.Capsules)
+        {
+            const UCapsuleComponent* Other = Weak.Get();
+            if (!Other || Other == Own) { continue; }
+            const FVector At = Other->GetComponentLocation();
+            const double Reach = Radius + Other->GetScaledCapsuleRadius();
+            if (FMath::Abs(At.Z - Centre.Z) < Half + Other->GetScaledCapsuleHalfHeight()
+                && FVector::DistSquared2D(At, Centre) < Reach * Reach) { return true; }
+        }
+        return false;
+    }
 }
 
 double LDDashCurve::EaseOutCubic(double NormalizedTime)
@@ -207,8 +247,13 @@ void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
     // a forced push keeps colliding with them (#198 F). Server and owning client run the same rule.
     UPrimitiveComponent* const Capsule=UpdatedPrimitive;
     const bool bSoft=Capsule && !(IsDashing()&&bKnockbackMotion) && Capsule->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block;
-    if (bSoft) { Capsule->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore); }
-    ON_SCOPE_EXIT { if (bSoft && IsValid(Capsule)) { Capsule->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block); } };
+    // An idle camp member that provably sleeps this step never switches its pawn response (two physics filter updates).
+    bool bSoftApplied=false;
+    const auto ApplySoft=[&]()
+    {
+        if (bSoft && !bSoftApplied) { Capsule->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore); bSoftApplied=true; }
+    };
+    ON_SCOPE_EXIT { if (bSoftApplied && IsValid(Capsule)) { Capsule->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block); } };
     if (CharacterOwner && CharacterOwner->HasAuthority() && LDCharacterMovementDetail::IsDemoMovement(GetWorld()))
     {
         const auto* Mode=GetWorld()->GetAuthGameMode<ALDGameMode>();
@@ -223,11 +268,27 @@ void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
         TGuardValue<bool> NativeScope(bNativeIntegrationActive,true);
         TGuardValue<const FLDObjectiveView*> FenceScope(MovementFence, Mode->ArenaFenceFor(NativeBody));
         const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
-        PendingSeparation=BodySeparation(*Mode);
-        AppliedSeparation=FVector::ZeroVector;
-        const bool CanSleep=PendingSeparation.IsZero() && bStationaryAuthorityInput && NativeBody.Victim.Kind==ELDVictimKind::CampMember && Registry
+        const bool bSleepCandidate=bStationaryAuthorityInput && NativeBody.Victim.Kind==ELDVictimKind::CampMember && Registry
             && StationaryWorld==Registry->Revision() && StationaryBody==NativeBody;
-        if (CanSleep && TryAdvanceStationaryMovement(DeltaSeconds)) { ++AuthorityStationarySteps; }
+        // No other body's capsule anywhere near this one: the separation below is zero without its overlap query.
+        bool bSlept=false, bTriedSleep=false;
+        if (bSleepCandidate && !LDCharacterMovementDetail::AnyBodyNear(*this,Mode->GetAuthorityStep().StepSerial))
+        {
+            PendingSeparation=FVector::ZeroVector;
+            AppliedSeparation=FVector::ZeroVector;
+            TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_IdleSleep);
+            // The same test the full path would run next (with the pawn response switched): a refusal is not retried.
+            bSlept=TryAdvanceStationaryMovement(DeltaSeconds,bSoft);
+            bTriedSleep=true;
+        }
+        if (!bSlept)
+        {
+            ApplySoft();
+            PendingSeparation=BodySeparation(*Mode);
+        }
+        AppliedSeparation=FVector::ZeroVector;
+        const bool CanSleep=!bTriedSleep && PendingSeparation.IsZero() && bSleepCandidate;
+        if (bSlept || (CanSleep && TryAdvanceStationaryMovement(DeltaSeconds))) { ++AuthorityStationarySteps; }
         else
         {
             Super::PerformMovement(DeltaSeconds);
@@ -247,6 +308,7 @@ void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
         AuthorityIntegratedSeconds+=DeltaSeconds;
         return;
     }
+    ApplySoft();
     // Predict only the owning contender's movement. Simulated proxies and network corrections take the server pose.
     const FLDObjectiveView* Fence = nullptr;
     if (CharacterOwner && CharacterOwner->GetLocalRole() == ROLE_AutonomousProxy)
@@ -334,7 +396,7 @@ void ULDCharacterMovementComponent::RememberStationarySupport()
     }
 }
 
-bool ULDCharacterMovementComponent::TryAdvanceStationaryMovement(float DeltaSeconds)
+bool ULDCharacterMovementComponent::TryAdvanceStationaryMovement(float DeltaSeconds, bool bIgnoreBodies)
 {
     const auto* Floor=StationaryFloor.Get();
     if (!HasValidData() || !UpdatedPrimitive || !Floor || MovementMode!=MOVE_Walking || !CurrentFloor.IsWalkableFloor()
@@ -368,6 +430,7 @@ bool ULDCharacterMovementComponent::TryAdvanceStationaryMovement(float DeltaSeco
     Query.MobilityType=EQueryMobilityType::Dynamic;
     FCollisionResponseParams Response;
     UpdatedPrimitive->InitSweepCollisionParams(Query,Response);
+    if (bIgnoreBodies) { Response.CollisionResponse.SetResponse(ECC_Pawn,ECR_Ignore); }
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_StationaryOverlap);
         if (GetWorld()->OverlapBlockingTestByChannel(LastUpdateLocation,LastUpdateRotation,

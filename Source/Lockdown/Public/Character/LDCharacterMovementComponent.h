@@ -215,7 +215,9 @@ public:
     uint64 AuthorityStationarySteps=0;
     double AuthorityIntegratedSeconds=0;
 protected:
-    bool TryAdvanceStationaryMovement(float DeltaSeconds);
+    // bIgnoreBodies: the own movement step's soft body collision (PerformMovement) applied to the overlap test without
+    // switching the capsule's pawn response.
+    bool TryAdvanceStationaryMovement(float DeltaSeconds, bool bIgnoreBodies = false);
     // The dash root motion itself (no authority or Demo-world gate): a planar override force covering DistanceCm in
     // DurationSeconds along EaseOutCubic that stops against blocking geometry and ends with zero velocity. Only StartDemoDash and the
     // isolated native probes call it.
