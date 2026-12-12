@@ -1202,15 +1202,19 @@ void ULDNavigationComponent::TickPointer()
                     const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
                     const FVector BodyAt=Pawn?Pawn->GetActorLocation():FVector::ZeroVector;
                     const FLDWorldRevision World=Registry?Registry->Revision():FLDWorldRevision();
+                    // Asked again only when the pointer's ground moves to another 25 cm cell or the body to another 50 cm one.
+                    const auto Cell=[](const FVector& At,double Size)
+                    { return FIntVector(FMath::FloorToInt32(At.X/Size),FMath::FloorToInt32(At.Y/Size),FMath::FloorToInt32(At.Z/Size)); };
+                    const FIntVector GroundCell=Cell(GroundHit.ImpactPoint,CursorGroundCellCm), BodyCell=Cell(BodyAt,CursorBodyCellCm);
                     const bool bSameQuestion=CursorProbedAt>=0. && RealNow-CursorProbedAt<1. && CursorProbePawn.Get()==Pawn
-                        && CursorProbeGround==GroundHit.ImpactPoint && CursorProbeBody==BodyAt && !(CursorProbeWorld!=World);
+                        && CursorProbeGround==GroundCell && CursorProbeBody==BodyCell && !(CursorProbeWorld!=World);
                     if (!bSameQuestion)
                     {
                         bool bKnown=false;
                         const bool bReachable=ProbeGround(GroundHit.ImpactPoint,bKnown);
                         bCursorGroundBlocked=bKnown && !bReachable;
-                        CursorProbeGround=GroundHit.ImpactPoint;
-                        CursorProbeBody=BodyAt;
+                        CursorProbeGround=GroundCell;
+                        CursorProbeBody=BodyCell;
                         CursorProbePawn=Pawn;
                         CursorProbeWorld=World;
                         CursorProbedAt=RealNow;
