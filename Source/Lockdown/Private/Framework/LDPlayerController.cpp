@@ -414,6 +414,7 @@ void ALDPlayerController::PlayerTick(float Delta)
         Super::PlayerTick(Delta);
     }
     InitializeLocalUI();
+    if (RootUI) { RootUI->SyncWorldRendering(); }
     TickDevTestInput(Delta);
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDPlayerTick_Inputs);

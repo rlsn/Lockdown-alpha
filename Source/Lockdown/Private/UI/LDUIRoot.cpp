@@ -58,6 +58,7 @@
 #include "UI/LDUIShapes.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/PendingNetGame.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -1212,6 +1213,38 @@ ULDStartPageDraft* ULDUIRoot::StartDraft() const
 {
     const UGameInstance* Instance=GetGameInstance();
     return Instance?Instance->GetSubsystem<ULDStartPageDraft>():nullptr;
+}
+
+void ULDUIRoot::SyncWorldRendering()
+{
+    // Same condition that shows each picture (BuildFrontend; TickWorld's bInLobby), read before this frame's widget tick,
+    // and only while this root is on screen to draw it.
+    const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+    bool bCovered=false;
+    if(PC&&ConfirmLayer&&IsInViewport()&&IsVisible())
+    {
+        if(PC->IsFrontend()){bCovered=FrontendBackground!=nullptr;}
+        else if(LobbyBackground)
+        {
+            const FLDPublicMatchView* Match=CurrentMatch(GetWorld()->GetGameState<ALDGameState>());
+            bCovered=Match&&Match->Phase==ELDMatchPhase::Lobby;
+        }
+    }
+    if(bCovered==bWorldRenderingOff){return;}
+    UGameViewportClient* Viewport=GetWorld()?GetWorld()->GetGameViewport():nullptr;
+    if(!Viewport){return;}
+    Viewport->bDisableWorldRendering=bCovered;
+    bWorldRenderingOff=bCovered;
+}
+
+void ULDUIRoot::NativeDestruct()
+{
+    if(bWorldRenderingOff)
+    {
+        if(UGameViewportClient* Viewport=GetWorld()?GetWorld()->GetGameViewport():nullptr){Viewport->bDisableWorldRendering=false;}
+        bWorldRenderingOff=false;
+    }
+    Super::NativeDestruct();
 }
 
 void ULDUIRoot::NativeTick(const FGeometry& Geometry,float Delta)

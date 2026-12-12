@@ -101,9 +101,14 @@ public:
     bool IsRulesOpen() const;
     // The match's results phase: the HUD result screen owns the page and Back opens no menu over it (like the lobby).
     bool IsResultsPage() const {return bInResults;}
+    // The title and lobby pictures are opaque and fill the screen: while one of them covers the viewport the 3D world behind
+    // it is not rendered. Called from the owning controller's tick, which runs before the frame's viewport draw, so the
+    // world is back in the very frame the lobby picture goes away (no black frame entering the match).
+    void SyncWorldRendering();
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual void NativeTick(const FGeometry& Geometry, float Delta) override;
+    virtual void NativeDestruct() override;
     virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 private:
@@ -261,6 +266,8 @@ private:
     ELDFrontendAttempt AppliedAttempt = ELDFrontendAttempt::None;
     bool bMenuOpen = false;
     bool bInLobby = false;
+    // This root turned the viewport's world rendering off (SyncWorldRendering) and owes the restore.
+    bool bWorldRenderingOff = false;
     bool bInResults = false;
     bool bStartPage = false;
     bool bFrontendHidden = false;
