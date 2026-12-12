@@ -246,8 +246,21 @@ public:
     }
     // A page that waits with the stage clock running is waiting for the match's own schedule (a locker, the arena, the
     // dealer): the clock runs ten times faster meanwhile, which spends the same stage time the wait would have.
+    // The arena's page when an arena is up and its page is still ahead (INDEX_NONE otherwise).
+    int32 ArenaAhead(ALDPlayerController& PC) const
+    {
+        const FLDPublicMatchView* View=Match(PC);
+        if(!View||View->Objective.Kind!=ELDObjectiveKind::Arena
+            ||(View->Objective.Phase!=ELDObjectivePhase::Announced&&View->Objective.Phase!=ELDObjectivePhase::Open)){return INDEX_NONE;}
+        const int32 Index=Pages.FindLastByPredicate([](const FPage& Planned){return Planned.Name==TEXT("Match_Arena");});
+        return Index>Page?Index:INDEX_NONE;
+    }
     void Hurry(ALDPlayerController& PC,double Now)
     {
+        HurriedAt=Now;
+        // An arena's whole life is field time: five seconds every half second ran through it while Match_Locker waited
+        // for a locker. Tick moves the arena's page in front of the waiting one instead.
+        if(ArenaAhead(PC)!=INDEX_NONE){return;}
         if(Once(Now,1000+int32((Now-PageAt)/.5),1.)){Dev(PC,ELDDevTestOp::AdvanceCountdown,5);}
     }
     // Waits Seconds after the page's first Enter call (a settle time for transitions and fades).
@@ -1187,12 +1200,15 @@ public:
                 {
                     if(!Once(Now,1+Try,1.+Try*1.2)||!Dealer||!Self){continue;}
                     // The dealer walks its rounds: a host left out of reach jumps beside it again (field only, as Match_Kill).
+                    // Each try another side: one side can have no standable surface under it (the teleport is refused).
                     if(FVector::Dist2D(Self->GetActorLocation(),Dealer->GetActorLocation())>320.)
                     {
                         if(InPhase(PC,ELDMatchPhase::Development))
                         {
+                            static const FVector Around[]={FVector(140,0,0),FVector(0,140,0),FVector(-140,0,0),FVector(0,-140,0),FVector::ZeroVector};
                             ELDGrowthReason Reason=ELDGrowthReason::None;
-                            PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,Dealer->GetActorLocation()+FVector(140,0,120));
+                            PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,
+                                Dealer->GetActorLocation()+Around[Try%UE_ARRAY_COUNT(Around)]+FVector(0,0,120));
                         }
                         continue;
                     }
@@ -1221,7 +1237,10 @@ public:
                 if(bDealerInserted){return true;}
                 if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
                 const auto* Mode=PC.GetWorld()->GetAuthGameMode<ALDGameMode>();
-                const bool bThere=Mode&&(Mode->GetPeddler().bGone||DealerOut(PC));
+                // A dealer whose placement stayed blocked through its window never comes out: past its leave time there
+                // is nothing to wait for, and hurrying on ran the clock through the final.
+                const bool bThere=Mode&&(Mode->GetPeddler().bGone||DealerOut(PC)
+                    ||(!Mode->GetPeddler().bSpawned&&Mode->GetFieldNowMs()>=Mode->GetPeddler().LeaveT));
                 if(!bThere){Hurry(PC,Now);}
                 return bThere;
             },240.,false});
@@ -1460,6 +1479,7 @@ public:
     TWeakObjectPtr<ALDCharacter> PosedBody;
     FVector DealerSite=FVector::ZeroVector;
     bool bDealerClicked=false,bDealerInserted=false,bDealerClockHeld=false;
+    double HurriedAt=-10.;
     TArray<FPage> DealerPages;
     int32 DealerEarliest=MAX_int32;
     // The dealer is out, in a field, with the host alive to go to it.
@@ -1492,6 +1512,18 @@ public:
             {
                 Check(Missed.IsEmpty(),TEXT("Every planned page was reached"),FString::Join(Missed,TEXT(", ")));
                 return Finish();
+            }
+        }
+        // A page only waiting for its site (it hurries the clock) gives way to an arena that is up now and is redone after it.
+        if(Step==1&&Now-HurriedAt<1.)
+        {
+            const int32 Arena=ArenaAhead(*PC);
+            if(Arena!=INDEX_NONE)
+            {
+                FPage Moved=MoveTemp(Pages[Arena]);
+                Pages.RemoveAt(Arena);
+                Pages.Insert(MoveTemp(Moved),Page);
+                Step=0;Combo=0;HurriedAt=-10.;
             }
         }
         if(Step==0&&!bDealerInserted&&!DealerPages.IsEmpty()&&Page>=DealerEarliest&&DealerOut(*PC))
