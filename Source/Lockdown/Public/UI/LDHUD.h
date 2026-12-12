@@ -829,6 +829,9 @@ private:
     LDHUD::FReadModelGate ReadModelGate;
     // Set by a build in which something on screen moves with time, so the next sample rebuilds as well.
     bool bReadModelLive=false;
+    // The build under way is sampled with a clock bucket (LDHUD::ReadModelClock): the gate rebuilds at least
+    // ReadModelClockHz times a second without a live mark.
+    bool bReadModelClocked=false;
     // Bumped by the HUD's own answers and notices (server results routed here, personal notices, local toggles).
     uint64 ReadModelLocal=0;
     void MarkReadModelDirty(){++ReadModelLocal;}

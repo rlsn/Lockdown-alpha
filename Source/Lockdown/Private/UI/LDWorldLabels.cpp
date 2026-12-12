@@ -827,6 +827,7 @@ void ULDWorldLabels::NativeTick(const FGeometry& Geometry,float Delta)
 
 int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlateRect& C,FSlateWindowElementList& E,int32 L,const FWidgetStyle& S,bool Enabled) const
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDWorldLabels_Paint);
     const int32 Base=Super::NativePaint(A,G,C,E,L,S,Enabled);
     SitePlates.Reset();
     BarEnds.Reset();
@@ -1576,14 +1577,6 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 if(AgeMs<double(Unit.ActionCueImpactDelayMs))
                 {
                     Entry.CastFrac=float(FMath::Clamp(AgeMs/double(Unit.ActionCueImpactDelayMs),0.,1.));
-                    if(!bContender)
-                    {
-                        const FLDDemoMonsterDefinition* Caster=Content?Content->Monsters.FindByPredicate([&Unit](const FLDDemoMonsterDefinition& M)
-                            {return M.NativeId==Unit.CreatureId;}):nullptr;
-                        Entry.CastName=Caster?Caster->Skill.Name:FString();
-                    }
-                    else{Entry.CastName=LDHUD::AbilityName(Content,Unit.ActionAbility);}
-                    if(Entry.CastName.IsEmpty()){Entry.CastName=TEXT("施法");}
                 }
             }
             // 免疫 / 抵抗: the newest such event of the unit holds its tag for BodyTagSeconds.
@@ -1621,23 +1614,9 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 else if(Daily.Active==ELDDailyModifier::Bounty&&Daily.Bounty.IsValid()&&Daily.Bounty==Unit.ContenderId){Entry.Carrier=TEXT("赏");}
             }
             Entry.bFocused=(bHasHovered&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)||(bHasInspected&&Unit.Handle==Inspected.Handle);
-            // Progressive disclosure in a crowd: the focused unit shows every mark, the others their most urgent ones.
-            Entry.MarkOrder=LDWorldLabels::ShownStatusOrder(Entry.Label.StatusParts,Entry.bFocused?0:LDWorldLabels::UnfocusedStatusMax,Entry.HiddenMarks);
             // A camp member keeps its tier in its bar's size and accent; the Boss keeps its name.
             const bool bBossLabel=Entry.Label.CampTier==int8(ELDDemoCampTier::Boss)||Entry.Label.CreatureId==uint8(ELDDemoMonsterId::MonsterDean);
             if(!bContender&&!Entry.bFocused&&!bBossLabel&&!Unit.bPeddler){Entry.Label.Name.Reset();}
-            // A contender's name stays within its bar block: a longer one ends in "…".
-            if(bContender&&LDRingPaint::MeasureKept(Entry.Label.Name,ContenderFont).X>ContenderNameMax)
-            {
-                FString& Name=Entry.Label.Name;
-                while(Name.Len()>1&&LDRingPaint::MeasureKept(Name+TEXT("…"),ContenderFont).X>ContenderNameMax)
-                {
-                    // One whole character at a time: a surrogate pair leaves together.
-                    Name.LeftChopInline(1);
-                    if(Name.Len()>1&&StringConv::IsHighSurrogate(uint32(Name[Name.Len()-1]))){Name.LeftChopInline(1);}
-                }
-                Name+=TEXT("…");
-            }
             const LDWorldLabels::FLabel& Label=Entry.Label;
             {
                 const FVector UnitFeet=Centre-FVector(0.,0.,88.);
@@ -1665,6 +1644,32 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             if((Label.Name.IsEmpty()&&Label.StatusParts.IsEmpty()&&!Label.bHealth)||!Projector.Project(Centre+FVector(0,0,WorldLabelHeadroomCm(Label)),Screen)){continue;}
             Entry.CentreX=float(Screen.X)*ToLocalX;Entry.Bottom=float(Screen.Y)*ToLocalY;
             if(Culled(Entry.CentreX,Entry.Bottom)){continue;}
+            // Text-only work for a label that is drawn (after the cull): the cast's name, the shown marks, the name's fit.
+            if(Entry.CastFrac>=0.f)
+            {
+                if(!bContender)
+                {
+                    const FLDDemoMonsterDefinition* Caster=Content?Content->Monsters.FindByPredicate([&Unit](const FLDDemoMonsterDefinition& M)
+                        {return M.NativeId==Unit.CreatureId;}):nullptr;
+                    Entry.CastName=Caster?Caster->Skill.Name:FString();
+                }
+                else{Entry.CastName=LDHUD::AbilityName(Content,Unit.ActionAbility);}
+                if(Entry.CastName.IsEmpty()){Entry.CastName=TEXT("施法");}
+            }
+            // Progressive disclosure in a crowd: the focused unit shows every mark, the others their most urgent ones.
+            Entry.MarkOrder=LDWorldLabels::ShownStatusOrder(Entry.Label.StatusParts,Entry.bFocused?0:LDWorldLabels::UnfocusedStatusMax,Entry.HiddenMarks);
+            // A contender's name stays within its bar block: a longer one ends in "…".
+            if(bContender&&LDRingPaint::MeasureKept(Entry.Label.Name,ContenderFont).X>ContenderNameMax)
+            {
+                FString& Name=Entry.Label.Name;
+                while(Name.Len()>1&&LDRingPaint::MeasureKept(Name+TEXT("…"),ContenderFont).X>ContenderNameMax)
+                {
+                    // One whole character at a time: a surrogate pair leaves together.
+                    Name.LeftChopInline(1);
+                    if(Name.Len()>1&&StringConv::IsHighSurrogate(uint32(Name[Name.Len()-1]))){Name.LeftChopInline(1);}
+                }
+                Name+=TEXT("…");
+            }
             if(Label.bHealth)
             {
                 const FVector2f Dim=WorldBarDimensions(Label);

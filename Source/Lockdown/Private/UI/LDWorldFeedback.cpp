@@ -1,4 +1,5 @@
 #include "UI/LDWorldFeedback.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UI/LDWorldLabels.h"
 #include "UI/LDWorldProject.h"
 #include "UI/LDBroadcastStyle.h"
@@ -776,6 +777,7 @@ void LDWorldFeedback::MakeSample(const ALDPlayerController& PC,const ALDGameStat
 
 void ULDWorldFeedback::NativeTick(const FGeometry& Geometry,float Delta)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDWorldFeedback_Tick);
     Super::NativeTick(Geometry,Delta);
     if(!bDisplayContentTried)
     {
@@ -842,6 +844,7 @@ void ULDWorldFeedback::NativeTick(const FGeometry& Geometry,float Delta)
 
 int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlateRect& C,FSlateWindowElementList& E,int32 L,const FWidgetStyle& S,bool Enabled) const
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDWorldFeedback_Paint);
     const int32 Base=Super::NativePaint(A,G,C,E,L,S,Enabled);
     const UWorld* World=GetWorld();
     // The own screen edge flash of a kill, critical hit or broken shield: a tinted vignette under every line.

@@ -2016,6 +2016,7 @@ bool ULDHUD::ToggleArtPerformance()
 
 void ULDHUD::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_NativeTick);
     Super::NativeTick(Geometry,DeltaSeconds);
     UWorld* World=GetWorld();
     const auto* GI=World?World->GetGameInstance<ULDGameInstance>():nullptr;
@@ -2162,6 +2163,7 @@ void ULDHUD::SampleReadModel()
     {TRACE_CPUPROFILER_EVENT_SCOPE(LDHUDReadModelKey);Key=ReadModelKey(*PC,*GS);}
     if(!ReadModelGate.ShouldRebuild(Key)){return;}
     TRACE_CPUPROFILER_EVENT_SCOPE(LDHUDRebuildReadModel);
+    bReadModelClocked=Key.Clock>=0;
     RebuildReadModel(*PC,*GS);
     ApplyMenuCover(*PC);
     ReadModelGate.Rebuilt(Key,bReadModelLive);
@@ -2174,6 +2176,7 @@ void ULDHUD::RefreshReadModel()
     const auto* GS=World?World->GetGameState<ALDGameState>():nullptr;
     if(bFrozenForTeardown||!World||World->bIsTearingDown||(GI&&GI->IsLeavingWorld(World))||!PC||!GS||!Band){return;}
     ObserveAudio(*PC,*GS);
+    bReadModelClocked=false;
     RebuildReadModel(*PC,*GS);
     ApplyMenuCover(*PC);
 }
@@ -4368,6 +4371,7 @@ void ULDHUD::RefreshScoreboard(const ALDGameState& Public,const FLDOwnerState& O
 
 void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& P) const
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_PaintScoreboard);
     // The tactical board (on air): a header slab with the board's name and the column labels, then one lower-third row per
     // contender: seat plate, name (orange tick for the own row, a gold 热搜 chip for the leader), the last seen level, the
     // final turf's spray bar, K / D / A figures, the actives seen in public and the revealed final mod.
@@ -4513,8 +4517,11 @@ void ULDHUD::RefreshEventFeed(const ALDGameState& Public,const FLDOwnerState& Ow
         {if(Back&&!FMath::IsNearlyEqual(Back->GetRenderOpacity(),bKillMoment?.7f:1.f)){Back->SetRenderOpacity(bKillMoment?.7f:1.f);}}
         bReadModelLive|=bKillMoment;
     }
-    // Each line fades out and leaves on time.
-    bReadModelLive|=!Lines.IsEmpty();
+    // Each line fades in and out as it is painted (PaintFeed reads its age); the build only has to remove it on time. With
+    // the clock's rebuilds at least every 1/ReadModelClockHz, the full rate starts half a second before the oldest line leaves.
+    const double FeedNow=GetWorld()->GetRealTimeSeconds();
+    bReadModelLive|=Lines.ContainsByPredicate([this,FeedNow](const LDHUD::FEventLine& Line)
+        {return !bReadModelClocked||FeedNow-Line.At>=LDHUD::FEventFeed::LineSeconds-.5;});
 }
 void ULDHUD::SelectResultContender(const FGuid& ContenderId)
 {
@@ -4590,6 +4597,7 @@ void ULDHUD::AnimateResult()
 }
 void ULDHUD::PaintStrip(const LDUIPaint::FContext& P) const
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_PaintStrip);
     // The dark strip behind the columns and slots, then the seat block leaning over its left end with the own avatar
     // and the basic attack's combo ticks over its foot (the current step white, the third gold).
     const FVector2D Size(P.Geometry.GetLocalSize());
@@ -4609,6 +4617,7 @@ void ULDHUD::PaintStrip(const LDUIPaint::FContext& P) const
 }
 void ULDHUD::PaintBarStatus(const LDUIPaint::FContext& P) const
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_PaintBarStatus);
     // Rows from the bottom up (the first row sits on the band), icons from the left; each icon's absolute box is kept for hover.
     BarStatusHits.Reset();
     const float Scale=AppliedScale>0.f?AppliedScale:1.f;
@@ -4646,6 +4655,7 @@ void ULDHUD::PaintBarStatus(const LDUIPaint::FContext& P) const
 }
 void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_PaintFeed);
     // Each line is a lower third right-aligned in the corner: a kill as killer plate + name · cause · victim plate + name, any
     // other line as one slab; a line about the player leads with an orange block. Rows wipe in from the right and fade out
     // over their last half second (local real time; nothing here decides what is told).
@@ -4815,6 +4825,7 @@ void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const
 }
 void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_PaintMoments);
     const double Now=FPlatformTime::Seconds();
     const FVector2D Size(P.Geometry.GetLocalSize());
     const bool bShown=Band&&Band->IsVisible();
@@ -5142,12 +5153,14 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
 }
 int32 ULDHUD::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlateRect& C,FSlateWindowElementList& E,int32 L,const FWidgetStyle& S,bool Enabled) const
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_NativePaint);
     const int32 Base=Super::NativePaint(A,G,C,E,L,S,Enabled);
     return Base+1;
 }
 
 void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,int32 Layer) const
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_PaintWorldPreviews);
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(bFrozenForTeardown||!PC||!Band){return;}
     const FVector2D LocalSize=G.GetLocalSize();

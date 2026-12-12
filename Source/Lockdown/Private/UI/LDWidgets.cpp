@@ -1,4 +1,5 @@
 #include "UI/LDWidgets.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Widgets/SLeafWidget.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Input/SButton.h"
@@ -283,6 +284,7 @@ FReply ULDPanel::NativeOnPreviewKeyDown(const FGeometry& G,const FKeyEvent& E)
 }
 int32 ULDPanel::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlateRect& C,FSlateWindowElementList& E,int32 L,const FWidgetStyle& S,bool Enabled) const
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDPanel_NativePaint);
     const int32 Base=Super::NativePaint(A,G,C,E,L,S,Enabled);
     const auto Opacity=[&S](const UWidget* Widget)
     {
