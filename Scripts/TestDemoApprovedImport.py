@@ -348,7 +348,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("DAILY.TyphoonIntervalSec", "ms", "20"), ("DAILY.TyphoonPushCm", "cm", "800"), ("DAILY.TyphoonWarnSec", "ms", "3"),
             ("DAILY.BumperDashCooldownCut", "ratio", "0.6"), ("DAILY.BumperPushCm", "cm", "300"), ("DAILY.PinballBounceRatio", "ratio", "0.6"),
             ("DAILY.PinballTransferRatio", "ratio", "0.7"), ("DAILY.SwapIntervalSec", "ms", "45"), ("DAILY.SwapWarnSec", "ms", "4"),
-            ("DAILY.ContagionRadiusCm", "cm", "150"), ("DAILY.ContagionCooldownSec", "ms", "3"), ("DAILY.IceBrakeScale", "ratio", "0.03"), ("DAILY.IceAccelScale", "ratio", "0.1"), ("DAILY.TyphoonProjectileTurn", "ratio", "0.5"), ("DAILY.HideStillSec", "ms", "2"), ("DAILY.HideRevealSec", "ms", "1.5"), ("DAILY.BountyKillScoreScale", "ratio", "2"), ("DAILY.PotatoFuseSec", "ms", "20"), ("DAILY.PotatoDamage", "ratio", "0.4"), ("DAILY.PotatoPassImmuneSec", "ms", "0.5"), ("DAILY.PotatoRespawnSec", "ms", "5"), ("DAILY.TetherIntervalSec", "ms", "45"), ("DAILY.TetherWarnSec", "ms", "4"), ("DAILY.TetherSec", "ms", "8"), ("DAILY.TetherLengthCm", "cm", "600"), ("DAILY.FreeSkillCooldownCut", "ratio", "0.7"), ("DAILY.FreeSkillHPCost", "ratio", "0.03"), ("DAILY.AirdropIntervalSec", "ms", "20"), ("DAILY.GrowPerKill", "ratio", "0.08"),
+            ("DAILY.ContagionRadiusCm", "cm", "150"), ("DAILY.ContagionCooldownSec", "ms", "3"), ("DAILY.IceBrakeScale", "ratio", "0.03"), ("DAILY.IceAccelScale", "ratio", "0.1"), ("DAILY.TyphoonProjectileTurn", "ratio", "0.5"), ("DAILY.HideStillSec", "ms", "2"), ("DAILY.HideRevealSec", "ms", "1.5"), ("DAILY.BountyKillScoreScale", "ratio", "2"), ("DAILY.PotatoFuseSec", "ms", "20"), ("DAILY.PotatoDamage", "ratio", "0.4"), ("DAILY.PotatoPassImmuneSec", "ms", "0.5"), ("DAILY.PotatoRespawnSec", "ms", "5"), ("DAILY.TetherReachCm", "cm", "600"), ("DAILY.TetherSec", "ms", "8"), ("DAILY.TetherLengthCm", "cm", "600"), ("DAILY.TetherRetieSec", "ms", "10"), ("DAILY.FreeSkillCooldownCut", "ratio", "0.7"), ("DAILY.FreeSkillHPCost", "ratio", "0.03"), ("DAILY.AirdropIntervalSec", "ms", "20"), ("DAILY.GrowPerKill", "ratio", "0.08"),
             ("AFFIX.Chance", "ratio", "0.3"), ("ELEMENT.LevelDropChance", "ratio", "0.15"),
             ("AFFIX.OvertimeAttackSpeed", "ratio", "0.3"), ("AFFIX.TeambuildXPScale", "ratio", "1.5"),
             ("AFFIX.BonusHP", "ratio", "0.4"), ("AFFIX.LayoffAttack", "ratio", "0.3"), ("AFFIX.AuditTelegraphCut", "ratio", "0.3"),
@@ -558,7 +558,7 @@ class ApprovedDemoData(unittest.TestCase):
                                            "attack_slowed": 27, "wet": 30, "electrified": 31, "braced": 32,
                                            "camp_enraged": 34, "camp_guarding": 35, "chilled": 36, "rotten": 37,
                                            "control_guarded": 38, "push_resist": 39, "flop_ready": 40, "lock_free": 41,
-                                           "juggled": 42, "shattered": 43})
+                                           "juggled": 42, "shattered": 43, "tethered": 44})
         self.assertFalse({"root", "taunt", "silence", "recast", "brace", "parry_stance", "fan", "channel_cone",
                           "cordon_line", "timed_stat_bonus"} & set(ids["effect_ops"]))
         self.assertEqual((ids["effect_ops"]["damage"], ids["effect_ops"]["dash"], ids["effect_ops"]["heal"]), (1, 8, 280))
@@ -596,7 +596,7 @@ class ApprovedDemoData(unittest.TestCase):
             "knockback": "击退", "silence": "沉默", "burn": "灼烧", "attack_slowed": "攻速降低",
             "wet": "潮湿", "electrified": "感电", "braced": "顶着揍中", "chilled": "冻", "rotten": "馊",
             "control_guarded": "控制抵挡", "push_resist": "扎马步中", "flop_ready": "碰瓷中", "lock_free": "甩锁",
-            "juggled": "颠球", "shattered": "碎冰中",
+            "juggled": "颠球", "shattered": "碎冰中", "tethered": "连体中",
         })
         self.assertIn("「来打老子啊」", next(row for row in self.data["display"] if row["id"] == "taunt")["description_text"])
         for row in self.data["display"]:

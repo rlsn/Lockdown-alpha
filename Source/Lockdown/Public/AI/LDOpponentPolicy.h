@@ -187,6 +187,8 @@ struct FLDOpponentPublicMatch
     ELDDailyModifier Daily = ELDDailyModifier::None;
     FGuid Bounty;
     FGuid PotatoHolder;
+    // 连体婴: every rope holding now (FLDDailyView::Tethers).
+    TArray<FLDDailyTetherView> Tethers;
     // #198 outer §5: the camps whose public marker is open (revealed and not yet taken) now.
     TArray<FName> MarkedCamps;
     // D27: the public 上热搜 notice; Leader invalid when nobody is named.

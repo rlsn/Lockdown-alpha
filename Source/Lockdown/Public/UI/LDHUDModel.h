@@ -370,8 +370,6 @@ namespace LDHUD
     // Seconds are whole, rounded up, at least 1.
     LOCKDOWN_API FString TyphoonWarning(const FVector2D& Wind,int64 RemainingMs);
     LOCKDOWN_API FString SwapWarning(const FString& Partner,int64 RemainingMs);
-    // 连体婴: the personal warning naming the partner the next tether ties.
-    LOCKDOWN_API FString TetherWarning(const FString& Partner,int64 RemainingMs);
     // The swap partner of Self from the announced pairs (two entries per pair); invalid when Self is in none.
     LOCKDOWN_API FGuid SwapPartner(const FLDDailyView& Daily,const FGuid& Self);
     LOCKDOWN_API FString AffixDescription(ELDCampAffix Affix,const FLDDemoContentParameters& Parameters);

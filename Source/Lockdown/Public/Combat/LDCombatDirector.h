@@ -21,6 +21,7 @@
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Vision/LDViewTypes.h"
 struct FLDCampCard;
+struct FLDDailyTetherView;
 
 #include "LDCombatDirector.generated.h"
 
@@ -1233,9 +1234,11 @@ struct FLDCombatTether
     FGuid BagKey;
     int64 EndMs=0, NextPullMs=0;
     double LengthCm=0, BreakCm=0;
-    // 连体婴: the hotspot's tie holds for its whole time (no break length, control or knockback ends it; a death does). It is a
-    // continuous rope (ReelTether), never the pulsed drags of a card's tie.
+    // 连体婴: the hotspot's tie holds for its whole time (no break length, control or knockback ends it; a death, the rest
+    // space or a suspended body does). It is a continuous rope (ReelTether), never the pulsed drags of a card's tie. Once it
+    // lets go the same two are not tied again for RetieMs.
     bool bDaily=false;
+    int64 RetieMs=0;
     // The release's ledger: a drag carries the source skill's push riders (SourcePayload).
     TSharedPtr<FLDCombatCastLedger> CastLedger;
 };
@@ -1615,9 +1618,14 @@ public:
     // outside the rest space trades places (the swap card's teleport, no damage or credit); broken pairs are skipped.
     // RespawnsAndWorld permit.
     bool ApplyDailySwap(TConstArrayView<FGuid> Pairs, const FLDGameplayWritePermit& Permit, FString& Error);
-    // 连体婴: each pair whose both contenders stand on the field is tied for DurationMs at LengthCm (the tether's drag, no
-    // damage or credit). RespawnsAndWorld permit.
-    bool ApplyDailyTether(TConstArrayView<FGuid> Pairs, double LengthCm, int64 DurationMs, const FLDGameplayWritePermit& Permit, FString& Error);
+    // 连体婴: any two field contenders (living, unsuspended, out of spawn protection and the rest space, neither already tied)
+    // whose feet stand within ReachCm are tied for DurationMs at LengthCm, closest pair first, one partner each; a pair that
+    // let go less than RetieMs ago is skipped. No damage, credit or control. RespawnsAndWorld permit.
+    bool FormDailyTethers(double ReachCm, double LengthCm, int64 DurationMs, int64 RetieMs, const FLDGameplayWritePermit& Permit, FString& Error);
+    // The hotspot's end (its segment closed or another hotspot runs): every daily tie lets go and the re-tie waits are forgotten.
+    void EndDailyTethers();
+    // Every daily tie holding now, in a stable order.
+    void ReadDailyTethers(TArray<FLDDailyTetherView>& Out) const;
     // 烫手山芋: the bomb on Contender goes off at this boundary's Effects: RatioBp of its max health, raw (it can kill,
     // nobody is credited).
     void QueueDailyBlast(const FGuid& Contender, int64 RatioBp) { PendingDailyBlasts.Add({Contender, RatioBp}); }
@@ -2009,6 +2017,8 @@ private:
     int64 NextMechanicsDueMs(int64 NowMs) const;
     // Status cue of the #112 records: knockback, for every observer.
     void AppendMechanicsStatuses(const FLDBodyCombatState& Body, int64 NowMs, TArray<FLDObservedStatus>& Out) const;
+    // 连体婴: the daily rope Body holds now (and the contender at its other end), or null.
+    const FLDCombatTether* DailyTetherOf(const FLDBodyCombatState& Body, FGuid* OutPartner=nullptr) const;
     // The first trigger effect Op the body holds (CollectPassiveEffects), unset when none; false with Error on a resolver
     // failure.
     bool FindTrigger(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, TOptional<FLDPassiveEffectRef>& Out,
@@ -2378,6 +2388,11 @@ private:
     TArray<FLDCombatBag> Bags;
     TArray<FLDCombatTape> Tapes;
     TArray<FLDCombatTether> Tethers;
+    // 连体婴: a pair (lower contender id first) that let go, and until when (authority ms) it cannot be tied again.
+    struct FDailyRetie { FGuid A, B; int64 UntilMs=0; };
+    TArray<FDailyRetie> DailyReties;
+    // FormDailyTethers' pairing at NowMs, without the permit (the rule fixture's entry).
+    void PairDailyTethers(double ReachCm, double LengthCm, int64 DurationMs, int64 RetieMs, int64 NowMs);
     TArray<TPair<FGuid, int64>> PendingDailyBlasts;
     // link_line: every body's foot at the previous step (a crossing is judged between the two).
     TMap<FGuid,FVector> LinkFeet;

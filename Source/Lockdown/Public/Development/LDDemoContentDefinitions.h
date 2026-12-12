@@ -288,11 +288,12 @@ struct FLDDemoDailyParameters
     UPROPERTY() int64 PotatoDamageBp = 0;
     UPROPERTY() int64 PotatoPassImmuneMs = 0;
     UPROPERTY() int64 PotatoRespawnMs = 0;
-    // 连体婴: every interval, announced WarnMs before, the living contenders are tethered in pairs for TetherMs at the length.
-    UPROPERTY() int64 TetherIntervalMs = 0;
-    UPROPERTY() int64 TetherWarnMs = 0;
+    // 连体婴: two field contenders whose feet come within TetherReachCm are tied for TetherMs at TetherLengthCm (one partner
+    // each); once untied the same two are not tied again for TetherRetieMs.
+    UPROPERTY() FLDDemoRational TetherReachCm;
     UPROPERTY() int64 TetherMs = 0;
     UPROPERTY() FLDDemoRational TetherLengthCm;
+    UPROPERTY() int64 TetherRetieMs = 0;
     // 技能不要钱: Q/W/E cooldowns cut by this share; each release pays this share of max HP (refused when it would kill).
     UPROPERTY() int64 FreeSkillCooldownCutBp = 0;
     UPROPERTY() int64 FreeSkillHPCostBp = 0;

@@ -413,6 +413,126 @@ public:
         },15.,false});
     }
 
+    // -LDUICoveragePages names only Match_Tether pages: 连体婴 fixed for the first field (DEV hotspot preset), the host alone
+    // with its AI. The invulnerable host calls one AI beside it (DEV BringResearchAI, then holds it still) and is shot tied
+    // (its own view: the rope, both status badges, the partner's name); once that rope lets go the host and that AI may not
+    // tie again for the re-tie wait, so a second AI called to the same spot ties to the first and the host is shot watching
+    // their rope as a third party.
+    bool WantsOnlyTether() const
+    {
+        for(const FString& Prefix:Wanted){if(!Prefix.StartsWith(TEXT("Match_Tether"))){return false;}}
+        return !Wanted.IsEmpty();
+    }
+    FGuid TetherFirst;
+    double FreeAt=-1.;
+    TArray<FGuid> RivalAIs(ALDPlayerController& PC) const
+    {
+        TArray<FGuid> Out;
+        if(const ALDGameState* GS=PC.GetWorld()->GetGameState<ALDGameState>())
+        {for(const FLDLobbyMember& M:GS->DemoLobby.Members){if(M.Kind==ELDContenderKind::OpponentAI){Out.Add(M.ContenderId);}}}
+        return Out;
+    }
+    void AIOp(ALDPlayerController& PC,ELDDevTestOp Op,int64 Amount,const FGuid& Target)
+    {
+        ELDGrowthReason Reason=ELDGrowthReason::None;
+        PC.SubmitDevTest(Op,Amount,Reason,NAME_None,0,0,FVector::ZeroVector,FLDResearchBuild(),Target);
+    }
+    static void StepHost(ALDPlayerController& PC,const FVector& At)
+    {
+        ELDGrowthReason Reason=ELDGrowthReason::None;
+        PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,At);
+    }
+    static FGuid OwnPartner(ALDPlayerController& PC)
+    {
+        const FLDPublicMatchView* View=Match(PC);
+        return View?View->Daily.TetherPartner(PC.OwnerState.ContenderId):FGuid();
+    }
+    void PlanTether()
+    {
+        Pages.RemoveAll([](const FPage& Planned){return Planned.Name!=TEXT("Lobby_Solo");});
+        Pages.Add({TEXT("Tether_Room"),[this](ALDPlayerController& PC,double Now)
+            {if(Once(Now,0)){PC.SetDemoAICount(6);}return Settled(Now,1.5);},10.,false});
+        Pages.Add({TEXT("Tether_Rest"),[this](ALDPlayerController& PC,double Now)
+            {
+                // The DEV preset op applies from the next match start and is refused in the lobby; the probe runs on the
+                // host, so it sets the same preset on the authority before this match starts.
+                if(Once(Now,0))
+                {
+                    if(auto* Mode=PC.GetWorld()->GetAuthGameMode<ALDGameMode>()){Mode->DevDailyPreset=ELDDailyModifier::Tether;}
+                }
+                if(Once(Now,1,.5)){PC.SetDemoReady(true);PC.StartDemoMatch();}
+                if(InPhase(PC,ELDMatchPhase::Lobby)&&Once(Now,2,4.)){PC.StartDemoMatch();}
+                return InPhase(PC,ELDMatchPhase::Rest)&&Settled(Now,2.);
+            },60.,false});
+        Pages.Add({TEXT("Tether_Field"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){HeldAt=-1.;}
+                const FLDPublicMatchView* View=Match(PC);
+                const bool bField=InPhase(PC,ELDMatchPhase::Development)&&PC.OwnerState.LifePhase==ELDLifePhase::Alive;
+                if(!bField){if(Once(Now,100+int32((Now-PageAt)/3.),1.)){Dev(PC,ELDDevTestOp::SkipPreparation,0);}return false;}
+                if(HeldAt<0.){HeldAt=Now;if(PC.RootUI){PC.RootUI->CloseTopModal();PC.RootUI->CloseTopPanel();}}
+                // One DEV command in flight at a time: invulnerable, then the stage clock held (bodies go on).
+                if(Now-HeldAt>=.3&&Once(Now,1)){Dev(PC,ELDDevTestOp::SetInvulnerable,1);}
+                if(Now-HeldAt>=1.5&&Once(Now,2)){Dev(PC,ELDDevTestOp::SetCountdownPaused,1);}
+                // An open plaza on L_Demo's west side: the spawn spot varies, and a kerb or hedge between two bodies hides
+                // one end (and with it the rope) from the host.
+                if(Now-HeldAt>=2.5&&Once(Now,4)){StepHost(PC,FVector(-10421,633,452));}
+                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(Ring&&Ring->IsOpen()&&Once(Now,3,.5)){PC.HUDUI->ToggleWorkshop();}
+                // Past the spawn protection, with the hotspot running.
+                return View&&View->Daily.Active==ELDDailyModifier::Tether&&Now-HeldAt>=5.;
+            },90.,false});
+        Pages.Add({TEXT("Match_TetherOwn"),[this](ALDPlayerController& PC,double Now)
+            {
+                const TArray<FGuid> AIs=RivalAIs(PC);
+                if(AIs.IsEmpty()){return false;}
+                if(Once(Now,0)){HeldAt=-1.;}
+                if(!OwnPartner(PC).IsValid())
+                {
+                    // Called 2.5 m ahead of the host (again every few seconds until the rope forms), then held still.
+                    for(int32 Try=0;Try<8;++Try){if(Once(Now,10+Try,Try*3.)){AIOp(PC,ELDDevTestOp::BringResearchAI,0,AIs[0]);}}
+                    return false;
+                }
+                if(HeldAt<0.){HeldAt=Now;TetherFirst=OwnPartner(PC);}
+                if(Once(Now,1)){AIOp(PC,ELDDevTestOp::SetResearchAIPaused,1,TetherFirst);}
+                if(Now-HeldAt>=.6&&Once(Now,2)){AIOp(PC,ELDDevTestOp::SetResearchAIPaused,1,TetherFirst);}
+                return Now-HeldAt>=1.2;
+            },40.});
+        Pages.Add({TEXT("Match_TetherThird"),[this](ALDPlayerController& PC,double Now)
+            {
+                TArray<FGuid> AIs=RivalAIs(PC);
+                AIs.Remove(TetherFirst);
+                const FLDPublicMatchView* View=Match(PC);
+                if(AIs.IsEmpty()||!View){return false;}
+                if(Once(Now,0)){HeldAt=-1.;FreeAt=-1.;}
+                // The host's own rope lets go first. In its re-tie wait the host steps 2 m back (the first AI's spot is
+                // taken, so a call lands beside the host instead), then the second AI is called: it stands closer to the
+                // first AI than to the host, so those two are tied and the host watches.
+                if(OwnPartner(PC).IsValid()&&HeldAt<0.){FreeAt=-1.;return false;}
+                if(FreeAt<0.){FreeAt=Now;}
+                const FGuid Called=AIs[0];
+                const FLDDailyTetherView* Watched=View->Daily.Tethers.FindByPredicate([&PC,&Called](const FLDDailyTetherView& Tie)
+                    {return Tie.PartnerOf(Called).IsValid()&&!Tie.PartnerOf(PC.OwnerState.ContenderId).IsValid();});
+                if(!Watched)
+                {
+                    // Any side step keeps the call 2 m from the first AI and 2.5 m from the host; three directions are
+                    // tried in case one is not floor.
+                    const FVector Steps[3]={FVector(-200,0,0),FVector(0,200,0),FVector(0,-200,0)};
+                    for(int32 Try=0;Try<3;++Try)
+                    {
+                        const APawn* Own=PC.GetPawn();
+                        if(Own&&Now-FreeAt>=Try*3.&&Once(Now,20+Try)){StepHost(PC,Own->GetActorLocation()+Steps[Try]+FVector(0,0,120));}
+                        if(Now-FreeAt>=.8+Try*3.&&Once(Now,10+Try)){AIOp(PC,ELDDevTestOp::BringResearchAI,0,Called);}
+                    }
+                    return false;
+                }
+                if(HeldAt<0.){HeldAt=Now;}
+                if(Once(Now,1)){AIOp(PC,ELDDevTestOp::SetResearchAIPaused,1,Called);}
+                if(Now-HeldAt>=.5&&Once(Now,2)){AIOp(PC,ELDDevTestOp::SetResearchAIPaused,1,Called);}
+                return Now-HeldAt>=1.;
+            },60.});
+    }
+
     void PlanMatch()
     {
         Pages.Add({TEXT("Lobby_Solo"),[this](ALDPlayerController& PC,double Now){return PC.RootUI&&InPhase(PC,ELDMatchPhase::Lobby)&&Settled(Now,4.);}});
@@ -1418,7 +1538,7 @@ void StartUICoverageProbe(ALDPlayerController& PC)
     FString Names;
     if(FParse::Value(FCommandLine::Get(),TEXT("LDUICoveragePages="),Names,false)){Names.ParseIntoArray(Probe->Wanted,TEXT(","));}
     if(Probe->bFrontend){Probe->PlanFrontend();}else if(bClient){Probe->PlanClient();}
-    else{Probe->PlanMatch();if(Probe->WantsOnlyResults()){Probe->PlanDirectResults();}}
+    else{Probe->PlanMatch();if(Probe->WantsOnlyResults()){Probe->PlanDirectResults();}else if(Probe->WantsOnlyTether()){Probe->PlanTether();}}
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float Delta){return Probe->Tick(Delta);}));
 }
 }

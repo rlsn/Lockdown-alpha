@@ -210,6 +210,22 @@ struct FLDDailyMarkView
     UPROPERTY() FVector PositionCm = FVector::ZeroVector;
 };
 
+// 连体婴: one tie as every participant reads it (public by the hotspot's rule, so a remote viewer draws its rope): its two
+// contenders, when it lets go (authority ms) and its rope length.
+USTRUCT()
+struct FLDDailyTetherView
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid A;
+    UPROPERTY() FGuid B;
+    UPROPERTY() int64 EndsAtMs = 0;
+    UPROPERTY() float LengthCm = 0.f;
+    bool operator==(const FLDDailyTetherView& Other) const
+    { return A == Other.A && B == Other.B && EndsAtMs == Other.EndsAtMs && LengthCm == Other.LengthCm; }
+    // The other end of Self's rope; invalid when Self is neither end.
+    FGuid PartnerOf(const FGuid& Self) const { return !Self.IsValid() ? FGuid() : Self == A ? B : Self == B ? A : FGuid(); }
+};
+
 // APP_SPEC §2.1 hotspots. The vote of the current (or last) rest stays published through the segment it decided, so its
 // voters can be shown there. Active rules the running field segment (None in a rest).
 USTRUCT()
@@ -227,6 +243,7 @@ struct FLDDailyView
     UPROPERTY() ELDDailyModifier Result = ELDDailyModifier::None;
     UPROPERTY() ELDDailyModifier Active = ELDDailyModifier::None;
     // Typhoon and swap: when the next trigger fires (authority ms, 0 when none is due this segment) and its warning starts.
+    // 连体婴 has no trigger: its ties form whenever two contenders come close (Tethers).
     UPROPERTY() int64 NextTriggerAtMs = 0;
     UPROPERTY() int64 WarnAtMs = 0;
     // Typhoon: the segment's fixed wind (unit, XY).
@@ -244,6 +261,17 @@ struct FLDDailyView
     UPROPERTY() int64 PotatoExplodeAtMs = 0;
     // 天降横财: the running drop (the same view as the field airdrop).
     UPROPERTY() FLDAirdropView RainDrop;
+    // 连体婴: every rope holding now.
+    UPROPERTY() TArray<FLDDailyTetherView> Tethers;
+    // Self's partner on a rope holding now (and when it lets go); invalid when Self is tied to nobody.
+    FGuid TetherPartner(const FGuid& Self, int64* OutEndsAtMs = nullptr) const
+    {
+        for (const FLDDailyTetherView& Tie : Tethers)
+        {
+            if (const FGuid Partner = Tie.PartnerOf(Self); Partner.IsValid()) { if (OutEndsAtMs) { *OutEndsAtMs = Tie.EndsAtMs; } return Partner; }
+        }
+        return FGuid();
+    }
 };
 
 // Whole-room match state. The final turf lists every contender's spray (the turf is a public objective) and never hidden

@@ -62,8 +62,9 @@ foreach($run in $runs){
     $process=$null;$client=$null
     try {
         $process=Start-Process -FilePath $launch.Binary -ArgumentList (Format-LDGameArguments -Launch $launch -Url $run.Url -Arguments $arguments) -WindowStyle Hidden -PassThru
-        # Results-only pages and the local art-performance check need no guest.
+        # Results-only pages, the daily tether pages (the host is its own third party) and the local art-performance check need no guest.
         $solo=($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Results*'}).Count -eq 0) -or
+            ($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Tether*'}).Count -eq 0) -or
             ($Pages -and $Pages.Count -eq 1 -and $Pages[0] -eq 'Match_RestArtPerformance')
         if($run.Name -eq 'Match' -and -not $solo){
             # A real guest joins the host's room over localhost for the guest views and the host's not-ready / ready states.

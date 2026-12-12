@@ -4,6 +4,7 @@
 #include "Character/LDCharacter.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDLifeAuthority.h"
+#include "Framework/LDCaptureTypes.h"
 #include "Engine/World.h"
 
 // P6 combat hooks (spec §11.1/§11.3): the typhoon's push, the 串台 swap, and the damage-taken read the locker channel uses.
@@ -75,43 +76,100 @@ bool ALDCombatDirector::ApplyTyphoon(const FVector2D& Direction, double PushCm, 
     return true;
 }
 
-bool ALDCombatDirector::ApplyDailyTether(TConstArrayView<FGuid> Pairs, double LengthCm, int64 DurationMs, const FLDGameplayWritePermit& Permit,
-    FString& Error)
+bool ALDCombatDirector::FormDailyTethers(double ReachCm, double LengthCm, int64 DurationMs, int64 RetieMs,
+    const FLDGameplayWritePermit& Permit, FString& Error)
 {
     ILDLifeAuthority* Mode=Authority();
-    if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::RespawnsAndWorld)!=ELDCommitReject::None || !FMath::IsFinite(LengthCm)
-        || LengthCm<=0 || DurationMs<=0)
+    if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::RespawnsAndWorld)!=ELDCommitReject::None || !FMath::IsFinite(ReachCm)
+        || !FMath::IsFinite(LengthCm) || ReachCm<=0 || LengthCm<=0 || DurationMs<=0 || RetieMs<0)
     {
-        Error=TEXT("The tether hotspot needs the current RespawnsAndWorld permit, a positive length and a duration.");
+        Error=TEXT("The tether hotspot needs the current RespawnsAndWorld permit, a positive reach, length and duration.");
         return false;
     }
-    const int64 NowMs=Mode->GetAuthorityNowMs();
-    const auto Field=[this,Mode](const FGuid& Id) -> FLDBodyCombatState*
+    PairDailyTethers(ReachCm,LengthCm,DurationMs,RetieMs,Mode->GetAuthorityNowMs());
+    Error.Reset();
+    return true;
+}
+
+void ALDCombatDirector::PairDailyTethers(double ReachCm, double LengthCm, int64 DurationMs, int64 RetieMs, int64 NowMs)
+{
+    const ILDLifeAuthority* Mode=Authority();
+    DailyReties.RemoveAll([NowMs](const FDailyRetie& Row) { return Row.UntilMs<=NowMs; });
+    const auto Tied=[this](const FGuid& Id)
     {
-        FLDBodyCombatState* Body=FindEntityBody(Id);
-        return Body && !Body->bPendingDeath && !Body->bSuspended && !Mode->IsInRestSpace(Id) ? Body : nullptr;
+        return Tethers.ContainsByPredicate([&Id](const FLDCombatTether& Tie)
+        { return Tie.bDaily && (Tie.Caster.Victim.EntityId==Id || Tie.Target.Victim.EntityId==Id); });
     };
-    int32 Tied=0;
-    for (int32 Index=0; Index+1<Pairs.Num(); Index+=2)
+    // The free contenders on the field, in contender order: never a camp member (the dealer is one), a dead, suspended or
+    // protected body, one in the rest space or one already on a rope.
+    struct FFreeBody { FGuid Id; FLDCombatBodyRef Ref; FVector Foot; };
+    TArray<FFreeBody> Free;
+    for (const auto& Pair : Bodies)
     {
-        FLDBodyCombatState* A=Field(Pairs[Index]);
-        FLDBodyCombatState* B=Field(Pairs[Index+1]);
-        if (!A || !B) { continue; }
+        const ALDCharacter* Actor=Pair.Key.Get();
+        const FLDBodyCombatState& Body=Pair.Value;
+        const FGuid& Id=Body.Victim.EntityId;
+        if (!Actor || !Id.IsValid() || Body.Victim.Kind!=ELDVictimKind::Contender || Body.bPendingDeath || Body.bSuspended || Tied(Id)
+            || (Mode && (Mode->IsInRestSpace(Id) || Mode->IsContenderProtected(Id)))) { continue; }
+        Free.Add({Id,{Body.Victim,Body.Identity},FootOf(*Actor)});
+    }
+    if (Free.Num()<2) { return; }
+    Free.Sort([](const FFreeBody& Left, const FFreeBody& Right) { return Left.Id<Right.Id; });
+    // Every pair within reach that may tie again, closest first: the first pair to form takes both bodies.
+    struct FTetherCandidate { int32 First=0, Second=0; double Apart=0; };
+    TArray<FTetherCandidate> Candidates;
+    for (int32 First=0; First<Free.Num(); ++First)
+    {
+        for (int32 Second=First+1; Second<Free.Num(); ++Second)
+        {
+            const double Apart=FVector::Dist2D(Free[First].Foot,Free[Second].Foot);
+            const FGuid& A=Free[First].Id;
+            const FGuid& B=Free[Second].Id;
+            if (Apart>ReachCm || DailyReties.ContainsByPredicate([&A,&B](const FDailyRetie& Row) { return Row.A==A && Row.B==B; })) { continue; }
+            Candidates.Add({First,Second,Apart});
+        }
+    }
+    Candidates.StableSort([](const FTetherCandidate& Left, const FTetherCandidate& Right) { return Left.Apart<Right.Apart; });
+    TSet<int32> Taken;
+    for (const FTetherCandidate& Candidate : Candidates)
+    {
+        if (Taken.Contains(Candidate.First) || Taken.Contains(Candidate.Second)) { continue; }
+        Taken.Add(Candidate.First);
+        Taken.Add(Candidate.Second);
         FLDCombatTether& Tie=Tethers.AddDefaulted_GetRef();
         Tie.EffectId=FGuid::NewGuid();
-        Tie.Caster={A->Victim,A->Identity};
-        Tie.Target={B->Victim,B->Identity};
+        Tie.Caster=Free[Candidate.First].Ref;
+        Tie.Target=Free[Candidate.Second].Ref;
         Tie.EndMs=NowMs+DurationMs;
         Tie.LengthCm=LengthCm;
         Tie.BreakCm=TNumericLimits<double>::Max();
         Tie.bDaily=true;
-        ++Tied;
-        UE_LOG(LogLDCombat,Log,TEXT("LD_DAILY_TETHER t=%lld a=%s b=%s until=%lld length_cm=%.0f"),NowMs,*LDLog::Id(Pairs[Index]),
-            *LDLog::Id(Pairs[Index+1]),Tie.EndMs,LengthCm);
+        Tie.RetieMs=RetieMs;
+        UE_LOG(LogLDCombat,Display,TEXT("LD_DAILY_TETHER t=%lld a=%s b=%s apart_cm=%.0f until=%lld length_cm=%.0f"),NowMs,
+            *LDLog::Id(Free[Candidate.First].Id),*LDLog::Id(Free[Candidate.Second].Id),Candidate.Apart,Tie.EndMs,LengthCm);
     }
-    UE_LOG(LogLDCombat,Display,TEXT("LD_DAILY_TETHER_FIRE t=%lld pairs=%d tied=%d"),NowMs,Pairs.Num()/2,Tied);
-    Error.Reset();
-    return true;
+}
+
+void ALDCombatDirector::EndDailyTethers()
+{
+    const int32 Ended=Tethers.RemoveAll([](const FLDCombatTether& Tie) { return Tie.bDaily; });
+    if (Ended>0) { UE_LOG(LogLDCombat,Display,TEXT("LD_DAILY_TETHER_CLEAR ties=%d"),Ended); }
+    DailyReties.Reset();
+}
+
+void ALDCombatDirector::ReadDailyTethers(TArray<FLDDailyTetherView>& Out) const
+{
+    Out.Reset();
+    for (const FLDCombatTether& Tie : Tethers)
+    {
+        if (!Tie.bDaily) { continue; }
+        FLDDailyTetherView& View=Out.AddDefaulted_GetRef();
+        View.A=Tie.Caster.Victim.EntityId;
+        View.B=Tie.Target.Victim.EntityId;
+        View.EndsAtMs=Tie.EndMs;
+        View.LengthCm=float(Tie.LengthCm);
+    }
+    Out.Sort([](const FLDDailyTetherView& Left, const FLDDailyTetherView& Right) { return Left.A<Right.A; });
 }
 
 bool ALDCombatDirector::ApplyDailySwap(TConstArrayView<FGuid> Pairs, const FLDGameplayWritePermit& Permit, FString& Error)

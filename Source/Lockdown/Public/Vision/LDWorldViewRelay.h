@@ -441,6 +441,8 @@ public:
     int32 ProjectileProxyCount() const { return ProjectileProxies.Num(); }
     int32 GroundProxyCount() const { return GroundProxies.Num(); }
     int32 RecoveryOrbProxyCount() const { return RecoveryOrbProxies.Num(); }
+    // 连体婴 ropes drawn on the last frame.
+    int32 TetherRopeCount() const;
     // Display location (body centre) of a unit presented right now: its proxy's interpolated pose. False unless the
     // current frame lists this handle and epoch and its proxy is placed, so callers never label a hidden or stale unit.
     bool ReadPresentedLocation(const FGuid& Handle, uint32 ObservationEpoch, FVector& OutWorld, bool* bRecentAttacker = nullptr) const;
@@ -535,6 +537,9 @@ private:
     UPROPERTY() TArray<TObjectPtr<ALDObservedGroundProxy>> IdleGroundProxies;
     // Sight-authorized camp-clear recovery orbs of the current frame, by their serial.
     UPROPERTY() TMap<uint64,TObjectPtr<ALDRecoveryOrbMarker>> RecoveryOrbProxies;
+    // 连体婴: the ropes of the public view drawn between the two bodies this viewer sees (PresentTetherRopes).
+    UPROPERTY() TObjectPtr<class ALDTetherRopeView> TetherRopes;
+    void PresentTetherRopes(const ALDPlayerController& Owning);
     UPROPERTY() TObjectPtr<UTexture2D> FogTexture;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FogMaterial;
     TWeakObjectPtr<AActor> CameraOwner;

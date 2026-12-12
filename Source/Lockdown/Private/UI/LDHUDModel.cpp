@@ -128,6 +128,7 @@ const TCHAR* HudStatusContentId(uint8 Id)
     case ELDDemoStatusId::LockFree: return TEXT("lock_free");
     case ELDDemoStatusId::Juggled: return TEXT("juggled");
     case ELDDemoStatusId::Shattered: return TEXT("shattered");
+    case ELDDemoStatusId::Tethered: return TEXT("tethered");
     default: return nullptr;
     }
 }
@@ -6580,6 +6581,7 @@ bool LDHUD::StatusIsPositive(uint8 StatusId)
     case ELDDemoStatusId::Rotten:
     case ELDDemoStatusId::Juggled:
     case ELDDemoStatusId::Shattered:
+    case ELDDemoStatusId::Tethered:
         return false;
     }
     return false;
@@ -6640,7 +6642,9 @@ LDHUD::FActionDetailView LDHUD::SelfIconDetail(const FSelfIconView& Icon,const F
     TArray<FString> Lines;
     FString Description;
     if(!Icon.ContentId.IsEmpty()&&ContentText(Content,Icon.ContentId,true,Description)&&!Description.IsEmpty()){Lines.Add(Description);}
-    if(!Icon.SourceName.IsEmpty()){Lines.Add(TEXT("来自 ")+Icon.SourceName);}
+    // 连体婴: the other end of the rope, not who put it there.
+    if(!Icon.SourceName.IsEmpty())
+    {Lines.Add((Icon.StatusId==uint8(ELDDemoStatusId::Tethered)?TEXT("和 ")+Icon.SourceName+TEXT(" 拴在一起"):TEXT("来自 ")+Icon.SourceName));}
     switch(Icon.Source)
     {
     case ESelfIconSource::Status:
@@ -6900,8 +6904,8 @@ FString LDHUD::DailyDescription(ELDDailyModifier Modifier,const FLDDemoContentPa
         return FString::Printf(TEXT("开段随机一人背上炸弹，普攻打中别人就传给他；%s 秒后炸掉背着的人 %s 最大生命，%s 秒后再发一颗"),
             *Sec(D.PotatoFuseMs),*Pct(D.PotatoDamageBp),*Sec(D.PotatoRespawnMs));
     case ELDDailyModifier::Tether:
-        return FString::Printf(TEXT("每 %s 秒全场两两拴在一起 %s 秒，最远 %s 米，拴前 %s 秒告诉你和谁拴"),*Sec(D.TetherIntervalMs),*Sec(D.TetherMs),
-            *Metres(D.TetherLengthCm),*Sec(D.TetherWarnMs));
+        return FString::Printf(TEXT("任意两人走进 %s 米内就拴在一起 %s 秒，绳长 %s 米，一人只拴一个；解开后这两人 %s 秒内不再拴"),
+            *Metres(D.TetherReachCm),*Sec(D.TetherMs),*Metres(D.TetherLengthCm),*Sec(D.TetherRetieMs));
     case ELDDailyModifier::FreeSkills:
         return FString::Printf(TEXT("技能冷却 -%s，每放一次 Q/W/E 扣 %s 最大生命（会扣死就放不出）"),*Pct(D.FreeSkillCooldownCutBp),*Pct(D.FreeSkillHPCostBp));
     case ELDDailyModifier::AirdropRain: return FString::Printf(TEXT("每 %s 秒空投一次，落点所有人都看得到"),*Sec(D.AirdropIntervalMs));
@@ -7014,12 +7018,6 @@ FString LDHUD::SwapWarning(const FString& Partner,int64 RemainingMs)
 {
     const int64 Seconds=FMath::Max<int64>(1,(RemainingMs+999)/1000);
     return FString::Printf(TEXT("%lld 秒后和 %s 换位置"),Seconds,*Partner);
-}
-
-FString LDHUD::TetherWarning(const FString& Partner,int64 RemainingMs)
-{
-    const int64 Seconds=FMath::Max<int64>(1,(RemainingMs+999)/1000);
-    return FString::Printf(TEXT("%lld 秒后和 %s 拴在一起"),Seconds,*Partner);
 }
 
 FGuid LDHUD::SwapPartner(const FLDDailyView& Daily,const FGuid& Self)

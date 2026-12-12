@@ -21,6 +21,7 @@
 #include "Character/LDModelPicking.h"
 #include "Character/LDBodyPuppet.h"
 #include "Character/LDFlightTrailComponent.h"
+#include "Vision/LDTetherRope.h"
 #include "Character/LDCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Framework/LDPlayerController.h"
@@ -1733,6 +1734,8 @@ void ALDWorldViewRelay::EndPlay(const EEndPlayReason::Type Reason)
     FadingFlights.Empty();
     for (ALDObservedGroundProxy* Idle : IdleGroundProxies) { if (IsValid(Idle)) { Idle->Destroy(); } }
     IdleGroundProxies.Empty();
+    if (IsValid(TetherRopes)) { TetherRopes->Destroy(); }
+    TetherRopes = nullptr;
     for (auto& Pair : RecoveryOrbProxies) { if (IsValid(Pair.Value)) { Pair.Value->Destroy(); } }
     RecoveryOrbProxies.Empty();
     Super::EndPlay(Reason);
@@ -1880,6 +1883,59 @@ void ALDWorldViewRelay::Present(const TArray<FLDObservedClear>& Cleared)
         Proxy->Destroy();
     }
     SyncProxies();
+}
+
+int32 ALDWorldViewRelay::TetherRopeCount() const
+{
+    return IsValid(TetherRopes) ? TetherRopes->ShownRopes() : 0;
+}
+
+void ALDWorldViewRelay::PresentTetherRopes(const ALDPlayerController& Owning)
+{
+    // 连体婴: each public rope between its two bodies as this viewer presents them (the own pawn, or a body in its current
+    // frame). A rope with an end out of sight is not drawn, so it never shows where a hidden body stands.
+    TArray<ALDTetherRopeView::FEnds> Wanted;
+    const UWorld* World = GetWorld();
+    const ALDGameState* Public = World ? World->GetGameState<ALDGameState>() : nullptr;
+    const FLDObservedFrameRead Read = Receiver.Read();
+    const FLDWorldView* Frame = Read.Status == ELDObservedViewStatus::Current ? Read.Frame : nullptr;
+    if (Public && FApp::CanEverRender() && Public->PublicMatch.Daily.Active == ELDDailyModifier::Tether)
+    {
+        const FGuid Own = Owning.OwnerState.ContenderId;
+        const APawn* OwnBody = Owning.GetPawn();
+        const auto Where = [&](const FGuid& Contender, FVector& Out)
+        {
+            if (Contender == Own) { if (!OwnBody) { return false; } Out = OwnBody->GetActorLocation(); return true; }
+            if (!Frame) { return false; }
+            for (const FLDObservedUnitView& Unit : Frame->Units)
+            {
+                if (Unit.Kind == ELDObservedUnitKind::Contender && Unit.ContenderId == Contender)
+                { return ReadPresentedLocation(Unit.Handle, Unit.ObservationEpoch, Out); }
+            }
+            return false;
+        };
+        // Tied at the hips: a little under the body centre.
+        const FVector Hip(0, 0, -15);
+        for (const FLDDailyTetherView& Tie : Public->PublicMatch.Daily.Tethers)
+        {
+            ALDTetherRopeView::FEnds Ends;
+            if (!Where(Tie.A, Ends.A) || !Where(Tie.B, Ends.B)) { continue; }
+            Ends.A += Hip;
+            Ends.B += Hip;
+            Ends.LengthCm = Tie.LengthCm;
+            Wanted.Add(Ends);
+        }
+    }
+    if (Wanted.IsEmpty() && !IsValid(TetherRopes)) { return; }
+    if (!IsValid(TetherRopes))
+    {
+        FActorSpawnParameters Spawn;
+        Spawn.ObjectFlags |= RF_Transient;
+        Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        TetherRopes = GetWorld()->SpawnActor<ALDTetherRopeView>(FVector::ZeroVector, FRotator::ZeroRotator, Spawn);
+        if (!TetherRopes) { return; }
+    }
+    TetherRopes->Show(Wanted);
 }
 
 bool ALDWorldViewRelay::ReadPresentedLocation(const FGuid& Handle, uint32 ObservationEpoch, FVector& OutWorld, bool* bRecentAttacker) const
@@ -2436,6 +2492,7 @@ void ALDWorldViewRelay::Tick(float Delta)
     UpdateGroundFog(*Owning, Now);
     UploadFog();
     PresentProxies(Delta);
+    PresentTetherRopes(*Owning);
     BlendFog(Delta);
     FadeOccludingProps(*Owning, Delta);
 }

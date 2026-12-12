@@ -196,6 +196,17 @@ struct FLDBuildPrimitivesAccess
         return Driver.ReleaseLibrary(Body, Source, Terms, Origin, Point, Direction, FGuid::NewGuid(), 0, Error, LineAlong);
     }
     static TArray<FLDCombatTether>& Tethers(ALDCombatDirector& Driver) { return Driver.Tethers; }
+    // 连体婴's pairing at NowMs, and a contender's spawn protection or rest-space stay as the life domain reports them.
+    static void PairDailyTethers(ALDCombatDirector& Driver, double ReachCm, double LengthCm, int64 DurationMs, int64 RetieMs, int64 NowMs)
+    { Driver.PairDailyTethers(ReachCm, LengthCm, DurationMs, RetieMs, NowMs); }
+    static void Protect(ALDGameMode& Mode, const FGuid& Contender, int64 UntilMs)
+    {
+        auto& Life = Mode.Lives.FindOrAdd(Contender);
+        Life.Kind = ELDVictimKind::Contender;
+        Life.Phase = ELDLifePhase::Alive;
+        Life.ProtectedUntilMs = UntilMs;
+    }
+    static TSet<FGuid>& RestLives(ALDGameMode& Mode) { return Mode.RestLives; }
     static bool PlaceStake(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDDemoEffectDefinition& Line, const FVector& At, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 NowMs, FString& Error)
     { return Driver.PlaceStake(Body, Source, Line, At, FGuid::NewGuid(), Ledger, NowMs, Error); }
@@ -6606,6 +6617,124 @@ bool FLDCombatLibraryDailyTetherTest::RunTest(const FString& Parameters)
         FVector::Dist2D(F.Foot(A), A1), Further, 1.);
     bGood &= TestTrue(TEXT("and stays where it is, without a resist cue"), FVector::Dist2D(F.Foot(B), B3) < .01 && Untouched(B));
     bGood &= TestEqual(TEXT("The daily tie holds"), FAccess::Tethers(*F.Driver).Num(), 1);
+    return bGood;
+}
+
+// 连体婴 (PO 2026-12-12, 靠近才拴): two contenders whose feet come within the reach are tied, closest pair first, one partner
+// each; never a camp member, a dead body, one in spawn protection or in the rest space. A tie ends on its timeout or a death,
+// and the same two wait out the re-tie time before they can be tied again. Both ends show the public tied status.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryDailyTetherFormTest, "Lockdown.Rules.Combat.Library.DailyTetherForm",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryDailyTetherFormTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    constexpr double Reach = 600., Length = 600.;
+    constexpr int64 Duration = 8000, Retie = 10000;
+    const FLDCombatBodyRef A = F.AddBody(), B = F.AddBody(), C = F.AddBody(), D = F.AddBody(), E = F.AddBody();
+    const FLDCombatBodyRef Member = F.AddBody(ELDVictimKind::CampMember);
+    TArray<FLDCombatTether>& Ties = FAccess::Tethers(*F.Driver);
+    FString Error;
+    int64 NowMs = 1000;
+    const auto Pair = [&]() { F.Now(NowMs); FAccess::PairDailyTethers(*F.Driver, Reach, Length, Duration, Retie, NowMs); };
+    const auto Advance = [&]() { F.Now(NowMs); return FAccess::AdvanceLibrary(*F.Driver, NowMs, Error); };
+    const auto Holds = [&Ties](const FLDCombatBodyRef& X, const FLDCombatBodyRef& Y)
+    {
+        return Ties.ContainsByPredicate([&](const FLDCombatTether& Tie)
+        { return Tie.bDaily && ((Tie.Caster == X && Tie.Target == Y) || (Tie.Caster == Y && Tie.Target == X)); });
+    };
+    // Parked bodies stand 15 m from each other and from the test ground.
+    const auto Far = [&](const FLDCombatBodyRef& Ref, int32 Slot) { F.Place(Ref, 1500. * Slot, 2500); };
+    Far(C, 0);
+    Far(D, 1);
+    Far(E, 2);
+    Far(Member, 3);
+    // Just beyond the reach nothing forms; at the reach the two are tied for the duration at the rope's length.
+    F.Place(A, 0, 0);
+    F.Place(B, 600.01, 0);
+    Pair();
+    bool bGood = TestEqual(TEXT("Beyond 6 m nobody is tied"), Ties.Num(), 0);
+    F.Place(B, 599.99, 0);
+    Pair();
+    bGood &= TestTrue(TEXT("At 6 m the two are tied"), Ties.Num() == 1 && Holds(A, B));
+    bGood &= TestTrue(TEXT("for the duration, at the rope length, as the hotspot's rope"), Ties.Num() == 1 && Ties[0].EndMs == NowMs + Duration
+        && Ties[0].LengthCm == Length && Ties[0].bDaily && Ties[0].RetieMs == Retie);
+    {
+        TArray<FLDObservedStatus> Seen;
+        F.Driver->AppendObservedStatuses(F.Actor(A), NowMs, Seen);
+        const FLDObservedStatus* Tied = FFixture::FindStatus(Seen, ELDDemoStatusId::Tethered);
+        TArray<FLDObservedStatus> Other;
+        F.Driver->AppendObservedStatuses(F.Actor(B), NowMs, Other);
+        bGood &= TestTrue(TEXT("Both ends show the public tied status until it lets go"), Tied && Tied->ExpiresAtServerMs == NowMs + Duration
+            && FFixture::FindStatus(Other, ELDDemoStatusId::Tethered));
+        TArray<FLDDailyTetherView> Views;
+        F.Driver->ReadDailyTethers(Views);
+        bGood &= TestTrue(TEXT("The public view lists the rope"), Views.Num() == 1 && Views[0].EndsAtMs == NowMs + Duration
+            && Views[0].PartnerOf(A.Victim.EntityId) == B.Victim.EntityId && Views[0].PartnerOf(B.Victim.EntityId) == A.Victim.EntityId);
+    }
+    // One partner: a third body between the tied two joins neither; a camp member beside a free contender ties to nobody.
+    F.Place(C, 300, 50);
+    ++NowMs;
+    Pair();
+    bGood &= TestTrue(TEXT("A body already tied takes no second partner"), Ties.Num() == 1 && Holds(A, B));
+    F.Place(Member, 300, 120);
+    ++NowMs;
+    Pair();
+    bGood &= TestEqual(TEXT("A camp member is never tied"), Ties.Num(), 1);
+    Far(Member, 3);
+    // The first pair to form wins: of three free bodies in reach of each other the closest two are tied, the third waits.
+    F.Place(D, 420, 50);
+    F.Place(E, 880, 50);
+    ++NowMs;
+    Pair();
+    bGood &= TestTrue(TEXT("Of three free bodies the closest two are tied and the third takes neither"), Ties.Num() == 2 && Holds(C, D)
+        && !Ties.ContainsByPredicate([&E](const FLDCombatTether& Tie) { return Tie.Caster == E || Tie.Target == E; }));
+    Far(C, 0);
+    Far(D, 1);
+    Far(E, 2);
+    Ties.RemoveAll([&C](const FLDCombatTether& Tie) { return Tie.Caster == C || Tie.Target == C; });
+    // Timeout: the tie lets go at its end, and the same two are not tied again for the re-tie wait.
+    NowMs = Ties[0].EndMs;
+    if (!TestTrue(TEXT("The rope advances to its end: ") + Error, Advance())) { return false; }
+    bGood &= TestEqual(TEXT("The tie ends on its timeout"), Ties.Num(), 0);
+    ++NowMs;
+    Pair();
+    bGood &= TestEqual(TEXT("The same two are not tied again at once"), Ties.Num(), 0);
+    NowMs += Retie - 2;
+    Pair();
+    bGood &= TestEqual(TEXT("nor just before the re-tie wait is over"), Ties.Num(), 0);
+    NowMs += 1;
+    Pair();
+    bGood &= TestTrue(TEXT("After the re-tie wait they are tied again"), Ties.Num() == 1 && Holds(A, B));
+    // A death lets go at once.
+    F.Body(B).bPendingDeath = true;
+    ++NowMs;
+    if (!TestTrue(TEXT("The rope advances over the death: ") + Error, Advance())) { return false; }
+    bGood &= TestEqual(TEXT("A death ends the tie"), Ties.Num(), 0);
+    // Never formed with a dead body, a protected body or one in the rest space (A is parked; B and C stand 4 m apart).
+    Far(A, 4);
+    F.Place(C, 200, 0);
+    F.Place(B, 600, 0);
+    ++NowMs;
+    Pair();
+    bGood &= TestEqual(TEXT("A dead body is never tied"), Ties.Num(), 0);
+    F.Body(B).bPendingDeath = false;
+    FAccess::Protect(*F.Mode, C.Victim.EntityId, NowMs + 60000);
+    ++NowMs;
+    Pair();
+    bGood &= TestEqual(TEXT("A body in spawn protection is never tied"), Ties.Num(), 0);
+    FAccess::Protect(*F.Mode, C.Victim.EntityId, 0);
+    FAccess::RestLives(*F.Mode).Add(B.Victim.EntityId);
+    ++NowMs;
+    Pair();
+    bGood &= TestEqual(TEXT("A body in the rest space is never tied"), Ties.Num(), 0);
+    FAccess::RestLives(*F.Mode).Reset();
+    ++NowMs;
+    Pair();
+    bGood &= TestTrue(TEXT("Out of protection and the rest space they are tied"), Ties.Num() == 1 && Holds(B, C));
+    F.Driver->EndDailyTethers();
+    bGood &= TestEqual(TEXT("The hotspot's end lets every rope go"), Ties.Num(), 0);
     return bGood;
 }
 

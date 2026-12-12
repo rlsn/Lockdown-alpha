@@ -68,7 +68,7 @@ enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnP
     Disarm=12, Stun=13, Empowered=14,
     Knockback=20, Silence=25, Burn=26, AttackSlowed=27,
     Wet=30, Electrified=31, Braced=32, CampEnraged=34, CampGuarding=35, Chilled=36, Rotten=37,
-    ControlGuarded=38, PushResist=39, FlopReady=40, LockFree=41, Juggled=42, Shattered=43 };
+    ControlGuarded=38, PushResist=39, FlopReady=40, LockFree=41, Juggled=42, Shattered=43, Tethered=44 };
 // Effect operations of the crafted deliveries and the build cards' payloads, the cards (196..232; issue #287 spec §7), the
 // P4 element/ground-state operations (233..242), the #292 P5 card operations (243..255) and the #345 card operations
 // (263..278), the build card cost (279), the build card heal (280), the generic passives (281..286) and the build card atoms (92, 153, 177, 287..291).

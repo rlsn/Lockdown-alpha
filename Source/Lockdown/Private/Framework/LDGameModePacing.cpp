@@ -57,6 +57,7 @@ void ALDGameMode::ResetPacing()
     DailyWind = FVector2D::ZeroVector;
     DailySwapPairs.Reset();
     DailySwapAtCm.Reset();
+    DailyTethers.Reset();
     DailyMarks.Reset();
     DailyMarksAtMs = -1;
     DailyFiredT = -1;
@@ -605,14 +606,13 @@ namespace LDGameModePacingDetail
 {
 // 悬赏 and 烫手山芋 marks refresh this often (a presentation rate, not a rule number).
 constexpr int64 DailyMarkRefreshMs = 250;
-// The periodic hotspots: typhoon gusts, swaps and tethers fire every interval, announced Warn before.
+// The periodic hotspots: typhoon gusts and swaps fire every interval, announced Warn before.
 bool DailyPeriod(ELDDailyModifier Active, const FLDDemoDailyParameters& D, int64& Interval, int64& Warn)
 {
     switch (Active)
     {
     case ELDDailyModifier::Typhoon: Interval = D.TyphoonIntervalMs; Warn = D.TyphoonWarnMs; return true;
     case ELDDailyModifier::Swap: Interval = D.SwapIntervalMs; Warn = D.SwapWarnMs; return true;
-    case ELDDailyModifier::Tether: Interval = D.TetherIntervalMs; Warn = D.TetherWarnMs; return true;
     default: Interval = Warn = 0; return false;
     }
 }
@@ -790,7 +790,7 @@ bool ALDGameMode::AdvanceDailyField(int64 T, const FLDGameplayWritePermit& Permi
         return FVector2D(FMath::Cos(Angle), FMath::Sin(Angle));
     }();
     if (!Wind.Equals(DailyWind)) { DailyWind = Wind; bPublicMatchDirty = true; }
-    if (Active != ELDDailyModifier::Swap && Active != ELDDailyModifier::Tether && !DailySwapPairs.IsEmpty())
+    if (Active != ELDDailyModifier::Swap && !DailySwapPairs.IsEmpty())
     { DailySwapPairs.Reset(); DailySwapAtCm.Reset(); bPublicMatchDirty = true; }
     if (Active != ELDDailyModifier::Bounty && Active != ELDDailyModifier::HotPotato && (!DailyMarks.IsEmpty() || DailyBounty.IsValid()))
     { DailyMarks.Reset(); DailyMarksAtMs = -1; DailyBounty.Invalidate(); bPublicMatchDirty = true; }
@@ -799,6 +799,18 @@ bool ALDGameMode::AdvanceDailyField(int64 T, const FLDGameplayWritePermit& Permi
         PotatoHolder.Invalidate(); PotatoExplodeT = -1; PotatoNextT = -1; PotatoSegment = -1; bPublicMatchDirty = true;
     }
     if (Active != ELDDailyModifier::AirdropRain && RainSegment >= 0) { RainDrop = FLDAirdropState(); RainSegment = -1; bPublicMatchDirty = true; }
+    // 连体婴: any two contenders who come close are tied (each step, so a meeting is caught at once); outside its segment
+    // every rope lets go.
+    if (Active == ELDDailyModifier::Tether && bTimed)
+    {
+        if (!Combat->FormDailyTethers(Cm(D.TetherReachCm), Cm(D.TetherLengthCm), D.TetherMs, D.TetherRetieMs, Permit, Error)) { return false; }
+    }
+    else { Combat->EndDailyTethers(); }
+    {
+        TArray<FLDDailyTetherView> Ties;
+        Combat->ReadDailyTethers(Ties);
+        if (Ties != DailyTethers) { DailyTethers = MoveTemp(Ties); bPublicMatchDirty = true; }
+    }
     if (!bTimed) { return true; }
     TArray<LDAirdrop::FCandidate> Feet;
     if (Active == ELDDailyModifier::Bounty || Active == ELDDailyModifier::HotPotato) { Combat->ReadLivingContenderFeet(Feet); }
@@ -856,12 +868,6 @@ bool ALDGameMode::AdvanceDailyField(int64 T, const FLDGameplayWritePermit& Permi
         {
             if (!Combat->ApplyTyphoon(DailyWind, Cm(D.TyphoonPushCm), D.TyphoonProjectileTurnBp, Permit, Error)) { return false; }
         }
-        else if (Active == ELDDailyModifier::Tether)
-        {
-            if (!Combat->ApplyDailyTether(DailySwapPairs, Cm(D.TetherLengthCm), D.TetherMs, Permit, Error)) { return false; }
-            DailySwapPairs.Reset();
-            DailySwapAtCm.Reset();
-        }
         else
         {
             if (!Combat->ApplyDailySwap(DailySwapPairs, Permit, Error)) { return false; }
@@ -876,7 +882,7 @@ bool ALDGameMode::AdvanceDailyField(int64 T, const FLDGameplayWritePermit& Permi
         bPublicMatchDirty = true;
         if (!bTyphoon)
         {
-            // Swap and tether pairs: the living contenders in a seeded order, paired off; an odd one out stays free.
+            // Swap pairs: the living contenders in a seeded order, paired off; an odd one out stays free.
             TArray<LDAirdrop::FCandidate> Living;
             Combat->ReadLivingContenderFeet(Living);
             Living.Sort([](const LDAirdrop::FCandidate& A, const LDAirdrop::FCandidate& B) { return A.Contender < B.Contender; });
@@ -924,6 +930,7 @@ void ALDGameMode::BuildDailyView(FLDDailyView& Out) const
     Out.PotatoExplodeAtMs = PotatoHolder.IsValid() && PotatoExplodeT >= 0 ? FieldDueAuthorityMs(PotatoExplodeT) : 0;
     if (Out.PotatoExplodeAtMs == MAX_int64) { Out.PotatoExplodeAtMs = 0; }
     if (RainDrop.IsActive()) { Out.RainDrop = RainDrop.View(); }
+    if (Out.Active == ELDDailyModifier::Tether) { Out.Tethers = DailyTethers; }
     int64 Interval = 0, Warn = 0;
     if (!DemoContent || !IsFieldRunning()
         || !LDGameModePacingDetail::DailyPeriod(Out.Active, DemoContent->Get().Parameters.Daily, Interval, Warn)) { return; }

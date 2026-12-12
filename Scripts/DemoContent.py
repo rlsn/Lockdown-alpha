@@ -1243,7 +1243,7 @@ def validate_numbers(data):
                 "AIRDROP.PickupRadiusCm", "CAMP.ClearOrbRadiusCm",
                 "TURF.DeliveryRadiusCm", "TURF.PickupRadiusCm",
                 "OBJECTIVE.FlagRadiusCm", "OBJECTIVE.ArenaRadiusCm", "EXPLORE.LockerRadiusCm", "EXPLORE.PeddlerOffsetCm",
-                "DAILY.TyphoonPushCm", "DAILY.BumperPushCm", "DAILY.ContagionRadiusCm", "DAILY.TetherLengthCm", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm",
+                "DAILY.TyphoonPushCm", "DAILY.BumperPushCm", "DAILY.ContagionRadiusCm", "DAILY.TetherReachCm", "DAILY.TetherLengthCm", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm",
                 "FIELD.SpawnPatrolMarginCm", "FIELD.MapRecoverySeparationCm", "FIELD.MapRecoverySightCm",
                 "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm",
                 "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm"):
@@ -1501,9 +1501,10 @@ def _validate_pacing(data, timed_field):
             "the vote closes inside every planning window, leaving time to react")
     require(p("DAILY.TyphoonWarnSec") < p("DAILY.TyphoonIntervalSec") and p("DAILY.SwapWarnSec") < p("DAILY.SwapIntervalSec"),
             "InvalidTiming", "DAILY", "a periodic hotspot is announced inside its own interval")
-    require(p("DAILY.TetherWarnSec") < p("DAILY.TetherIntervalSec") and p("DAILY.TetherSec") < p("DAILY.TetherIntervalSec")
-            and p("DAILY.PotatoRespawnSec") < p("DAILY.PotatoFuseSec") and p("DAILY.HideRevealSec") > 0,
-            "InvalidTiming", "DAILY", "a periodic hotspot is announced and ends inside its own interval")
+    require(p("DAILY.PotatoRespawnSec") < p("DAILY.PotatoFuseSec") and p("DAILY.HideRevealSec") > 0,
+            "InvalidTiming", "DAILY", "a bomb is handed out again before the next one's fuse runs out")
+    require(p("DAILY.TetherReachCm") <= p("DAILY.TetherLengthCm"), "InvalidGeometry", "DAILY.TetherReachCm",
+            "a tie forms with its rope slack, never already past its length")
     require(p("DAILY.BountyKillScoreScale") >= 1 and params["DAILY.GrowMaxStacks"] >= 1, "NumericDomain", "DAILY",
             "a bounty never shrinks the kill score and growth stacks at least once")
     for key in ("DAILY.IceBrakeScale", "DAILY.IceAccelScale", "DAILY.TyphoonProjectileTurn", "DAILY.PotatoDamage",

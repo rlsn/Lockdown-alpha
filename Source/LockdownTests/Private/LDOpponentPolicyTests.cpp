@@ -1840,6 +1840,46 @@ bool RunRecoveryEscapeKept(FAutomationTestBase& Test)
     return bGood;
 }
 
+// 连体婴: a body tied to a rival cannot walk away from it (the rope reels it back every step), so instead of running it fights
+// the partner, even below its retreat line; a rope to somebody else changes nothing.
+bool RunTetherPartner(FAutomationTestBase& Test)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(Test, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    using EMode = ELDOpponentMode;
+    FLDOpponentDecisionFrame Frame;
+    if (!BaseFrame(Test, C, Frame)) { return false; }
+    Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5;
+    const FLDOpponentUnit Partner = Unit(2, ELDOpponentUnitKind::Contender, 300, 0);
+    const FLDOpponentUnit Stranger = Unit(3, ELDOpponentUnitKind::Contender, 450, 200);
+    Frame.Units = {Partner};
+    Frame.Public.Daily = ELDDailyModifier::Tether;
+    FLDOpponentPolicyState Untied;
+    bool bGood = Test.TestTrue(TEXT("Untied and below the retreat line the body runs"), LDOpponentPolicy::Decide(Frame, C, Untied).Mode
+        == EMode::Disengage);
+    FLDDailyTetherView Rope;
+    Rope.A = Partner.ContenderId;
+    Rope.B = Frame.Self.ContenderId;
+    Rope.EndsAtMs = 60000;
+    Rope.LengthCm = 600.f;
+    Frame.Public.Tethers = {Rope};
+    FLDOpponentPolicyState Tied;
+    const FLDOpponentDecision Fight = LDOpponentPolicy::Decide(Frame, C, Tied);
+    bGood &= Test.TestTrue(FString::Printf(TEXT("Tied, it fights its partner instead of running (mode %u)"), uint8(Fight.Mode)),
+        Fight.Mode == EMode::Engage && Fight.Body.Handle == Partner.Handle);
+    Frame.Units = {Stranger, Partner};
+    FLDOpponentPolicyState Crowded;
+    const FLDOpponentDecision Kept = LDOpponentPolicy::Decide(Frame, C, Crowded);
+    bGood &= Test.TestTrue(TEXT("with another rival in sight too"), Kept.Mode == EMode::Engage && Kept.Body.Handle == Partner.Handle);
+    Rope.B = Stranger.ContenderId;
+    Frame.Public.Tethers = {Rope};
+    FLDOpponentPolicyState Others;
+    bGood &= Test.TestTrue(TEXT("A rope between two others leaves the body's own choice alone"),
+        LDOpponentPolicy::Decide(Frame, C, Others).Mode == EMode::Disengage);
+    return bGood;
+}
+
 bool RunAirdrop(FAutomationTestBase& Test)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
@@ -2514,6 +2554,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentRecoveryEscapeKeptTest, "Lockdow
 bool FLDDemoOpponentRecoveryEscapeKeptTest::RunTest(const FString& Parameters)
 {
     return LDOpponentPolicyTests::RunRecoveryEscapeKept(*this);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentTetherPartnerTest, "Lockdown.Rules.DemoOpponentPolicy.TetherPartner",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentTetherPartnerTest::RunTest(const FString& Parameters)
+{
+    return LDOpponentPolicyTests::RunTetherPartner(*this);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentInnateDashTest, "Lockdown.Rules.DemoOpponentPolicy.InnateDash",

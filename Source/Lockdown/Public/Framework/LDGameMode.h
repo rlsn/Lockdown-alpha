@@ -664,6 +664,8 @@ private:
     FVector2D DailyWind = FVector2D::ZeroVector;
     TArray<FGuid> DailySwapPairs;
     TArray<FVector> DailySwapAtCm;
+    // 连体婴: the ropes as last published (the combat director owns them).
+    TArray<FLDDailyTetherView> DailyTethers;
     TArray<FLDDailyMarkView> DailyMarks;
     // 悬赏: the target. 天降横财: the segment's own drop schedule. 烫手山芋: the holder, when the bomb goes off (field T), when
     // the next one is handed out (field T, -1 none due), the last passer's immunity (authority ms) and the segment served.

@@ -608,6 +608,21 @@ void ALDCombatDirector::AppendMechanicsStatuses(const FLDBodyCombatState& Body, 
     int64 AttackSlowUntil=0;
     for (const auto& Slow : Body.AttackSlows) { if (Slow.ExpiresAtMs>NowMs) { AttackSlowUntil=FMath::Max(AttackSlowUntil,Slow.ExpiresAtMs); } }
     if (AttackSlowUntil>0) { Out.Add({uint8(ELDDemoStatusId::AttackSlowed),1,AttackSlowUntil}); }
+    // 连体婴: both ends of a daily rope show it, public, until it lets go.
+    if (const FLDCombatTether* Tie=DailyTetherOf(Body); Tie && Tie->EndMs>NowMs)
+    { Out.Add({uint8(ELDDemoStatusId::Tethered),1,Tie->EndMs}); }
+}
+
+const FLDCombatTether* ALDCombatDirector::DailyTetherOf(const FLDBodyCombatState& Body, FGuid* OutPartner) const
+{
+    const FLDCombatBodyRef Ref{Body.Victim,Body.Identity};
+    for (const FLDCombatTether& Tie : Tethers)
+    {
+        if (!Tie.bDaily || (Tie.Caster!=Ref && Tie.Target!=Ref)) { continue; }
+        if (OutPartner) { *OutPartner=(Tie.Caster==Ref ? Tie.Target : Tie.Caster).Victim.EntityId; }
+        return &Tie;
+    }
+    return nullptr;
 }
 uint64 ALDCombatDirector::ReadKnockbackSerial(const FLDCombatBodyRef& Ref) const
 {

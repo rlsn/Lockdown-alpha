@@ -1890,6 +1890,18 @@ bool FLDHUDSelfIconSourceTest::RunTest(const FString& Parameters)
         Named.Items[1].SourceName.IsEmpty()&&Named.Items[2].SourceName.IsEmpty()&&Named.Items[2].SourceSeat==INDEX_NONE
         &&!LDHUD::SelfIconDetail(Named.Items[1],nullptr).Body.Contains(TEXT("来自")));
     TestTrue(TEXT("Without the lobby no name is shown"),LDHUD::SelfIcons(&Combat,false,0,nullptr).Items[0].SourceName.IsEmpty());
+    {
+        // 连体婴: the tied status names the other end of the rope, with its seconds left.
+        FLDCombatOwnerView Tied;
+        FLDCombatStatusView Rope;Rope.StatusId=uint8(ELDDemoStatusId::Tethered);Rope.ExpiresAtMs=9000;Rope.SourceContender=Lobby.Members[1].ContenderId;
+        Tied.Statuses={Rope};
+        const LDHUD::FSelfIconsView Ends=LDHUD::SelfIcons(&Tied,true,4200,nullptr,&Lobby);
+        TestTrue(TEXT("The tied badge is timed, harmful and names the partner on hover"),Ends.Items.Num()==1&&Ends.Items[0].ExpiresAtMs==9000
+            &&!Ends.Items[0].bPositive&&Ends.Items[0].SourceName==TEXT("玩家乙")
+            &&LDHUD::SelfIconDetail(Ends.Items[0],nullptr).Body.Contains(TEXT("和 玩家乙 拴在一起"))
+            &&!LDHUD::SelfIconDetail(Ends.Items[0],nullptr).Body.Contains(TEXT("来自"))
+            &&LDHUD::StatusSeconds(Ends.Items[0].ExpiresAtMs,4200)==TEXT("5"));
+    }
     // A human ahead of the applier leaves (the lobby drops the member): the name still follows the applier, not a slot.
     FLDLobbyView Left=Lobby;Left.Members.RemoveAt(0);
     const LDHUD::FSelfIconsView After=LDHUD::SelfIcons(&Combat,false,0,nullptr,&Left);

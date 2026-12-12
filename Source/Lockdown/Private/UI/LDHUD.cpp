@@ -2635,9 +2635,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             DailyWarning.bTyphoon=true;DailyWarning.Wind=Daily.Wind.GetSafeNormal();
             DailyWarning.Left=float(double(Daily.NextTriggerAtMs-NowMs)/double(WarnSpan));
         }
-        // 串台 and 连体婴 name the partner the same way.
-        const bool bPaired=Active==ELDDailyModifier::Swap||Active==ELDDailyModifier::Tether;
-        const FGuid Partner=bWarn&&bPaired&&bAlive?LDHUD::SwapPartner(Daily,O.ContenderId):FGuid();
+        const FGuid Partner=bWarn&&Active==ELDDailyModifier::Swap&&bAlive?LDHUD::SwapPartner(Daily,O.ContenderId):FGuid();
         if(Partner.IsValid())
         {
             DailyWarning.bSwap=true;
@@ -2669,8 +2667,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(SwapToldAtMs!=Daily.NextTriggerAtMs)
             {
                 SwapToldAtMs=Daily.NextTriggerAtMs;
-                PushNotice(Active==ELDDailyModifier::Tether?LDHUD::TetherWarning(DailyWarning.PartnerName,Daily.NextTriggerAtMs-NowMs)
-                    :LDHUD::SwapWarning(DailyWarning.PartnerName,Daily.NextTriggerAtMs-NowMs),ENoticeTone::Milestone,LDTerms::DailyGlyph(Active));
+                PushNotice(LDHUD::SwapWarning(DailyWarning.PartnerName,Daily.NextTriggerAtMs-NowMs),ENoticeTone::Milestone,LDTerms::DailyGlyph(Active));
             }
         }
         bReadModelLive|=DailyWarning.bTyphoon||DailyWarning.bSwap;
@@ -3732,6 +3729,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         const FString SubjectName=Subject.Kind==ELDObservedUnitKind::Contender?LDHUD::ObservedContenderName(Lobby,Subject.ContenderId):FString();
         LastTargetCard=LDHUD::ObservedCard(Subject,SubjectName,Content,Frame.Frame?Frame.Frame->SampledAtServerSec:0.);
+        // 连体婴: the rope's chip names the other end (the tie is public).
+        if(const FGuid TiedTo=Subject.Kind==ELDObservedUnitKind::Contender?Public.Daily.TetherPartner(Subject.ContenderId):FGuid();TiedTo.IsValid())
+        {
+            for(LDHUD::FObservedCard::FStatusChip& Chip:LastTargetCard.StatusChips)
+            {if(Chip.StatusId==uint8(ELDDemoStatusId::Tethered)){Chip.Tip+=TEXT("\n和 ")+LDHUD::RosterName(Lobby,TiedTo)+TEXT(" 拴在一起");}}
+        }
         LastTargetHandle=Subject.Handle;
         LastTargetContenderId=Subject.Kind==ELDObservedUnitKind::Contender?Subject.ContenderId:FGuid();
         LastTargetCreatureId=Subject.CreatureId;
@@ -4613,11 +4616,14 @@ void ULDHUD::PaintBarStatus(const LDUIPaint::FContext& P) const
     for(int32 Row=0;Row<BarStatusRows.Num();++Row)
     {
         const float Bottom=Height-float(Row)*(HudStatusSecH+HudStatusSide+4.f);
+        // 连体婴: the partner's name stands at the end of the row that holds the tie's icon.
+        FString TiedTo;
         for(int32 Column=0;Column<BarStatusRows[Row].Num();++Column)
         {
             const int32 Index=BarStatusRows[Row][Column];
             if(!BarStatusItems.IsValidIndex(Index)){continue;}
             const LDHUD::FSelfIconView& Icon=BarStatusItems[Index];
+            if(Icon.StatusId==uint8(ELDDemoStatusId::Tethered)&&!Icon.SourceName.IsEmpty()){TiedTo=Icon.SourceName;}
             const float X=float(Column)*(HudStatusSide+HudStatusGap);
             const FBox2D Box(FVector2D(X,Bottom-HudStatusSide),FVector2D(X+HudStatusSide,Bottom));
             const FLinearColor Rim=Icon.Kind==LDHUD::ESelfIconKind::Control?LDBroadcast::White
@@ -4627,6 +4633,14 @@ void ULDHUD::PaintBarStatus(const LDUIPaint::FContext& P) const
                 BarStatusSecs.IsValidIndex(Index)?BarStatusSecs[Index]:FString(),Scale);
             const FVector2D A=P.Geometry.LocalToAbsolute(Box.Min),B=P.Geometry.LocalToAbsolute(Box.Max);
             BarStatusHits.Emplace(FSlateRect(A.X,A.Y,B.X,B.Y),Index);
+        }
+        if(!TiedTo.IsEmpty())
+        {
+            const FVector2D At(float(BarStatusRows[Row].Num())*(HudStatusSide+HudStatusGap)+2.f,Bottom-HudStatusSide*.5f);
+            const FSlateFontInfo Font=LDBroadcastPaint::LabelFont(LDBroadcast::TypeBody-2.f,true,Scale);
+            for(const FVector2D& Off:{FVector2D(-1.,0.),FVector2D(1.,0.),FVector2D(0.,-1.),FVector2D(0.,1.)})
+            {LDBroadcastPaint::Text(P,P.Layer+4,TiedTo,Font,At+Off,LDHUDStyle::Rim,FVector2D(0.,.5));}
+            LDBroadcastPaint::Text(P,P.Layer+5,TiedTo,Font,At,LDBroadcast::White,FVector2D(0.,.5));
         }
     }
 }

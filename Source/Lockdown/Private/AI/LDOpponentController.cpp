@@ -652,6 +652,7 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     Frame.Public.Daily = Public.Daily.Active;
     Frame.Public.Bounty = Public.Daily.Bounty;
     Frame.Public.PotatoHolder = Public.Daily.PotatoHolder;
+    Frame.Public.Tethers = Public.Daily.Tethers;
     // 天降横财: the hotspot's drop is walked to like the field airdrop while the field airdrop is not out.
     const bool bFieldDrop = Public.Airdrop.Phase == ELDAirdropPhase::Announced || Public.Airdrop.Phase == ELDAirdropPhase::Landed;
     const FLDAirdropView& ShownDrop = bFieldDrop ? Public.Airdrop : Public.Daily.RainDrop;

@@ -4412,6 +4412,23 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
                 return Finish(EMode::Disengage, EReason::Recover);
             }
         }
+        // 连体婴: a tied body cannot walk away from its partner (every step reels it back), so it never runs from the rope:
+        // it fights the partner it is tied to, even while recovering, and only a partner it cannot see leaves it to its errand,
+        // which then drags the partner along.
+        if (Frame.Public.Daily == ELDDailyModifier::Tether)
+        {
+            FGuid Partner;
+            for (const FLDDailyTetherView& Tie : Frame.Public.Tethers)
+            {
+                if (const FGuid Other = Tie.PartnerOf(Self.ContenderId); Other.IsValid()) { Partner = Other; break; }
+            }
+            for (const auto* Enemy : C.Enemies)
+            {
+                if (!Partner.IsValid() || Enemy->ContenderId != Partner || Enemy->bProtected) { continue; }
+                Body(EngageBody(C, *Enemy));
+                return Finish(EMode::Engage, EReason::EngageTarget);
+            }
+        }
         // 悬赏: a healthy body goes for the bounty target once it is within reach.
         if (Frame.Public.Daily == ELDDailyModifier::Bounty && Frame.Public.Bounty.IsValid() && !State.bRecovering)
         {

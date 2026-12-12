@@ -1322,6 +1322,8 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
                 case ELDDemoStatusId::Chilled:
                 case ELDDemoStatusId::Rotten: Applier=Body->ElementMark.Applier.SourceEntity; break;
                 case ELDDemoStatusId::Juggled: Applier=Body->JuggleHolder; break;
+                // 连体婴: the row names the other end of the rope.
+                case ELDDemoStatusId::Tethered: DailyTetherOf(*Body,&Applier); break;
                 default: break;
                 }
                 Row.SourceContender=RosterSourceOf(Mode->GetRosterOrder(),Applier,Caller.EntityId);

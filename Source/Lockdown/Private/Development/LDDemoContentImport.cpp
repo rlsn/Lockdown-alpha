@@ -206,6 +206,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("statuses", "lock_free", ELDDemoStatusId, LockFree),
     DEMO_ID("statuses", "juggled", ELDDemoStatusId, Juggled),
     DEMO_ID("statuses", "shattered", ELDDemoStatusId, Shattered),
+    DEMO_ID("statuses", "tethered", ELDDemoStatusId, Tethered),
 };
 #undef DEMO_ID
 
@@ -611,9 +612,8 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("DAILY.PotatoDamage"), TEXT("ratio"), TEXT("bp"), &D.PotatoDamageBp, 1, 9999},
         {TEXT("DAILY.PotatoPassImmuneSec"), TEXT("ms"), TEXT("ms"), &D.PotatoPassImmuneMs, 1, MAX_int32},
         {TEXT("DAILY.PotatoRespawnSec"), TEXT("ms"), TEXT("ms"), &D.PotatoRespawnMs, 1, MAX_int32},
-        {TEXT("DAILY.TetherIntervalSec"), TEXT("ms"), TEXT("ms"), &D.TetherIntervalMs, 1, MAX_int32},
-        {TEXT("DAILY.TetherWarnSec"), TEXT("ms"), TEXT("ms"), &D.TetherWarnMs, 1, MAX_int32},
         {TEXT("DAILY.TetherSec"), TEXT("ms"), TEXT("ms"), &D.TetherMs, 1, MAX_int32},
+        {TEXT("DAILY.TetherRetieSec"), TEXT("ms"), TEXT("ms"), &D.TetherRetieMs, 1, MAX_int32},
         {TEXT("DAILY.FreeSkillCooldownCut"), TEXT("ratio"), TEXT("bp"), &D.FreeSkillCooldownCutBp, 1, 9999},
         {TEXT("DAILY.FreeSkillHPCost"), TEXT("ratio"), TEXT("bp"), &D.FreeSkillHPCostBp, 1, 9999},
         {TEXT("DAILY.AirdropIntervalSec"), TEXT("ms"), TEXT("ms"), &D.AirdropIntervalMs, 1, MAX_int32},
@@ -643,7 +643,7 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     for (const auto& Field : {
         FCmField{TEXT("OBJECTIVE.FlagRadiusCm"), TEXT("cm"), &O.FlagRadiusCm}, {TEXT("OBJECTIVE.ArenaRadiusCm"), TEXT("cm"), &O.ArenaRadiusCm},
         {TEXT("DAILY.TyphoonPushCm"), TEXT("cm"), &D.TyphoonPushCm}, {TEXT("DAILY.BumperPushCm"), TEXT("cm"), &D.BumperPushCm},
-        {TEXT("DAILY.ContagionRadiusCm"), TEXT("cm"), &D.ContagionRadiusCm}, {TEXT("DAILY.TetherLengthCm"), TEXT("cm"), &D.TetherLengthCm}, {TEXT("EXPLORE.LockerRadiusCm"), TEXT("cm"), &X.LockerRadiusCm},
+        {TEXT("DAILY.ContagionRadiusCm"), TEXT("cm"), &D.ContagionRadiusCm}, {TEXT("DAILY.TetherReachCm"), TEXT("cm"), &D.TetherReachCm}, {TEXT("DAILY.TetherLengthCm"), TEXT("cm"), &D.TetherLengthCm}, {TEXT("EXPLORE.LockerRadiusCm"), TEXT("cm"), &X.LockerRadiusCm},
         {TEXT("EXPLORE.PeddlerOffsetCm"), TEXT("cm"), &X.PeddlerOffsetCm},
         {TEXT("EXPLORE.PeddlerMoveSpeed"), TEXT("cm/s"), &X.PeddlerMoveSpeedCmPerSec}})
     {
