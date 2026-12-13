@@ -2487,6 +2487,33 @@ const FLDCombatHit* PendingOn(FFixture& F, const FLDCombatBodyRef& Target)
 }
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDRestAbilityCooldownTest, "Lockdown.Rules.DemoRest.AbilityCooldown",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDRestAbilityCooldownTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody();
+    FLDBodyCombatState& Body = F.Body(Caster);
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Caster.Victim.EntityId);
+    const TCHAR* Active = TEXT("craft_q_directional");
+    int64 FieldCooldownMs = 0;
+    for (const bool bRest : {false, true})
+    {
+        const int64 NowMs = bRest ? 20000 : 1000;
+        F.Now(NowMs);
+        Body.IsolationGroup = bRest ? ALDGameMode::RestIsolationGroup() : FGuid();
+        if (!ReleaseOnQ(*this, F, Caster, Active)) { return false; }
+        const FLDCombatEntryView View = FAccess::EntryView(*F.Driver, Record, &Body, ELDCombatEntry::Q, NowMs);
+        TestEqual(TEXT("The next cooldown preview matches what the release issued"), View.NextCooldownMs, View.CooldownMs);
+        TestEqual(TEXT("The active is ready at the new cooldown deadline"), View.ReadyAtMs, NowMs + View.CooldownMs);
+        if (!bRest) { FieldCooldownMs = View.CooldownMs; }
+        else { TestEqual(TEXT("Rest issues one fifth of the field cooldown"), View.CooldownMs, FieldCooldownMs / 5); }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDShieldReleaseSnapshotTest, "Lockdown.Rules.Combat.Cards.ShieldReleaseSnapshot",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDShieldReleaseSnapshotTest::RunTest(const FString&)
@@ -9763,7 +9790,8 @@ bool FLDDashEngagedStopTest::RunTest(const FString& Parameters)
     Run.Controller = F.World->SpawnActor<ALDPlayerController>();
     if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller)) { return false; }
     // The D dash toward the engaged target 1.5 m ahead, with Card on the body: how long the dash runs (ms).
-    const auto Dash = [&](const TCHAR* Card) -> int64
+    int64 FieldCooldownMs = 0;
+    const auto Dash = [&](const TCHAR* Card, bool bRest = false) -> int64
     {
         Run.NowMs += 20000;
         F.Now(Run.NowMs);
@@ -9781,6 +9809,7 @@ bool FLDDashEngagedStopTest::RunTest(const FString& Parameters)
         const FLDAttributeProjectionResult Projected = LDAttributeProjection::Project(Values, *F.Catalog);
         if (!Projected.IsSuccess()) { AddError(TEXT("The build does not project: ") + Projected.Error.Message); return -1; }
         FLDBodyCombatState& Body = F.Body(Run.Caster);
+        if (bRest) { Body.IsolationGroup = ALDGameMode::RestIsolationGroup(); }
         Body.BuildProjection = Body.AttributeProjection = Projected.Value.GetValue();
         FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Run.Caster.Victim.EntityId);
         Record.Projection = Body.AttributeProjection;
@@ -9808,6 +9837,11 @@ bool FLDDashEngagedStopTest::RunTest(const FString& Parameters)
             return -1;
         }
         const int64 Out = Body.DashUntilMs - Run.NowMs;
+        const FLDCombatEntryView View = FAccess::EntryView(*F.Driver, Record, &Body, ELDCombatEntry::Dash, Run.NowMs);
+        TestEqual(TEXT("The dash preview matches the issued cooldown"), View.NextCooldownMs, Track.LastDurationMs);
+        TestEqual(TEXT("The dash track uses its cooldown as the recovery time"), Track.ReadyAtMs, Run.NowMs + Track.LastDurationMs);
+        if (!Card && !bRest) { FieldCooldownMs = Track.LastDurationMs; }
+        if (bRest) { TestEqual(TEXT("The rest dash recovers five times as fast"), Track.LastDurationMs, FieldCooldownMs / 5); }
         FAccess::FinishAction(*F.Driver, Body, ELDCombatReject::None, true);
         return Out;
     };
@@ -9816,6 +9850,7 @@ bool FLDDashEngagedStopTest::RunTest(const FString& Parameters)
     TestTrue(FString::Printf(TEXT("A plain D stops short of the engaged enemy (%lld ms against %lld)"), Plain, Phase), Plain >= 0 && Plain < Phase);
     TestTrue(FString::Printf(TEXT("撞着就刷新 runs on through like 穿人而过 (%lld ms)"), Reset), Reset > Plain);
     TestTrue(FString::Printf(TEXT("闷头撞到底 runs on through (%lld ms)"), Ram), Ram > Plain);
+    TestTrue(TEXT("The dash still moves during rest"), Dash(nullptr, true) > 0);
     return true;
 }
 

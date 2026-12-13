@@ -1721,7 +1721,7 @@ private:
     bool AdvanceMonsterStrikes(int64 NowMs,FString& Error);
     bool LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatAction& Action, FString& Error);
     bool ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatAction& Action,
-        ELDCombatReject& Reject, FString& Error);
+        ELDCombatReject& Reject, FString& Error, int64* OutLockMissCooldownMs=nullptr);
     // The one hit payload a hostile release snapshots for every target of it (damage terms, source AD/AP, controls,
     // keyword and element payload, amplification and the mods' package multiplier), before its delivery.
     bool BuildReleasePayload(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
@@ -1733,7 +1733,8 @@ private:
         const FLDCombatAction& Action, const FLDCombatHit& Template, const FLDCombatBodyRef& UnitTarget, const FVector& TargetFoot,
         const FVector& ReleaseFoot, const TArray<FLDCombatBodyRef>& AreaTargets, int64 NowMs, FString& Error);
     // Terminal Finished/Rejected receipt of a released Direct request (abilities and camp basics).
-    void FinishDirectReceipt(const FGuid& Entity, const FLDCombatAction& Action, ELDCombatReject Reject);
+    void FinishDirectReceipt(const FGuid& Entity, const FLDCombatAction& Action, ELDCombatReject Reject,
+        int64 MissCooldownMs=INDEX_NONE);
     bool ResolveUnitTarget(const FLDCombatEntityRecord& Record, const ALDCharacter& Actor, const FLDCombatTarget& Target,
         FLDCombatBodyRef& OutBody, FVector& OutFoot, ELDCombatReject& Reject) const;
     void StoreReceipt(FLDCombatEntityRecord& Record, const FLDCombatActionRequest& Request, FLDCombatActionReceipt Receipt);
@@ -2339,6 +2340,10 @@ private:
         FLDCombatActiveTerms& Out) const;
     // D19 innate dash terms of the approved character.
     bool InnateDashFor(FLDInnateDashTerms& Out, FString& Error) const;
+    static constexpr int64 RestCooldownReductionBp=8000;
+    static bool IsRestContender(const FLDBodyCombatState& Body);
+    bool AbilityCooldownMs(const FLDDemoContentSnapshot& Content, const FLDBodyCombatState& Body, bool bInnate,
+        int64 BaseMs, int64& Out, FString& Error) const;
     bool PlanBindings(const FLDCombatEntityRecord& Record, const FLDBuildProjectionInput& Input, int64 NowMs,
         TArray<FLDCombatBindingPlan>& Out, FString& Error) const;
     FLDCombatEntryView EntryView(const FLDCombatEntityRecord& Record, const FLDBodyCombatState* Body,

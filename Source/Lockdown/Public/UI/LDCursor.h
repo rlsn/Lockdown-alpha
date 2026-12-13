@@ -3,9 +3,8 @@
 #include "GenericPlatform/ICursor.h"
 class UGameViewportClient;
 
-// The game's own pointer: software cursor widgets on the game viewport, so no platform cursor (cross, hand, text beam,
-// resize arrows) ever shows over the game or its UI. Every cursor type draws the same plain arrow (white face, dark
-// outline, the tip on the hotspot) except the two aiming types below, which add a coloured glow round its edge.
+// The game's own pointer: a plain arrow (white face, dark outline) and software tactical shapes in play.
+// Windows presents the same plain arrow as a native cursor on the title, lobby and results pages.
 namespace LDCursor
 {
     // Hovering an attackable enemy contender or camp monster within 12 px: crimson war-sword (#FF4757, #329 §4.3).

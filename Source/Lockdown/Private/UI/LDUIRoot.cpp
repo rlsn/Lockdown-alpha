@@ -1833,8 +1833,10 @@ void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self,bool 
         const int32 Z=50-Away*5;
         if(UTexture2D* Portrait=LoadObject<UTexture2D>(nullptr,*LDUIBackgrounds::SeatAsset(Seat)))
         {
-            // The size goes on the brush: UImage's desired-size override is dropped before its Slate widget exists.
-            const FVector2D Native(FMath::Max(1,Portrait->GetSizeX()),FMath::Max(1,Portrait->GetSizeY()));
+            // Platform dimensions can belong to the placeholder while the portrait is compiling on its first load.
+            const FIntPoint Imported=Portrait->GetImportedSize();
+            const FVector2D Native=Imported.X>0&&Imported.Y>0?FVector2D(Imported):FVector2D(2,3);
+            // Set the brush size before the Slate widget exists so the first layout uses the portrait proportions.
             FSlateBrush Figure;Figure.SetResourceObject(Portrait);Figure.ImageSize=Native*(Height/Native.Y);
             auto* Picture=WidgetTree->ConstructWidget<UImage>();Picture->SetBrush(Figure);
             const float Light=Away==0?1.f:Away==1?.92f:.8f;
@@ -2680,10 +2682,10 @@ void ULDUIRoot::CloseConfirm()
     SetKeyboardFocus();
 }
 
-bool ULDUIRoot::PointerOverUI() const
+bool ULDUIRoot::PointerOverUI(bool bAllowMinimapHover) const
 {
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
-    if(PC&&PC->Navigation->Enabled()&&PC->HUDUI&&PC->HUDUI->PointerOverUI()){return true;}
+    if(PC&&PC->Navigation->Enabled()&&PC->HUDUI&&PC->HUDUI->PointerOverUI(bAllowMinimapHover)){return true;}
     if(!FSlateApplication::IsInitialized()){return false;}
     if(ConfirmLayer&&ConfirmLayer->IsVisible()){return true;}
     const FVector2D Pointer=FSlateApplication::Get().GetCursorPos();

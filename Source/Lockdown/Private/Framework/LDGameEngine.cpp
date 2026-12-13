@@ -102,6 +102,19 @@ namespace LDFrameCapDetail
 
 void ULDGameEngine::Tick(float DeltaSeconds, bool bIdleMode)
 {
+#if PLATFORM_WINDOWS
+    if (GameViewport && !LDFrameCapDetail::HandsOff() && FSlateApplication::IsInitialized())
+    {
+        const UWorld* World = GameViewport->GetWorld();
+        // Let Windows move the menu pointer independently of the rendered frame and its VSync.
+        const bool bUseSoftwareCursor = !World || !LDFrameCapDetail::IsMenuPage(*World);
+        if (GameViewport->GetIsUsingSoftwareCursorWidgets() != bUseSoftwareCursor)
+        {
+            GameViewport->SetUseSoftwareCursorWidgets(bUseSoftwareCursor);
+            FSlateApplication::Get().QueryCursor();
+        }
+    }
+#endif
     SyncMenuVSync();
     Super::Tick(DeltaSeconds, bIdleMode);
 }

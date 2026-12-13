@@ -307,6 +307,31 @@ bool FLDRestPhaseTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("A frozen body keeps its HP and its regeneration clock moves on"),
             SM.Resources.HpP2 == HpBefore && SM.RegenThroughMs == 5000);
     }
+    {
+        const FLDDemoMomentumParameters& Momentum = Catalog->Get().Parameters.Momentum;
+        FLDBodyCombatState Field = SA, Rest = SB;
+        Field.AttributeProjection.Final.MomentumRegenPerSec = Rest.AttributeProjection.Final.MomentumRegenPerSec = Momentum.CombatPerSec;
+        FString Error;
+        for (const bool bEngaged : {false, true})
+        {
+            Field.MomentumEngagedAtMs = Rest.MomentumEngagedAtMs = bEngaged ? TOptional<int64>(5000) : TOptional<int64>();
+            Field.MomentumMicroP2 = Rest.MomentumMicroP2 = 0;
+            int64 FieldP2 = 0, RestP2 = 0;
+            bGood &= TestTrue(TEXT("Passive momentum settles in the field and in rest: ") + Error,
+                Driver->SettleMomentum(Field, Momentum, 5000, 5100, FieldP2, Error)
+                && Driver->SettleMomentum(Rest, Momentum, 5000, 5100, RestP2, Error));
+            bGood &= TestTrue(bEngaged ? TEXT("Engaged recovery triples in rest") : TEXT("Idle recovery triples in rest"),
+                FieldP2 > 0 && RestP2 == FieldP2 * 3);
+        }
+        Field.MomentumEngagedAtMs.Reset();
+        Rest.MomentumEngagedAtMs.Reset();
+        Field.MomentumMicroP2 = Rest.MomentumMicroP2 = 0;
+        int64 FieldP2 = Momentum.StartP2 + 2000, RestP2 = FieldP2;
+        bGood &= TestTrue(TEXT("Rest leaves the downward idle drift at its normal speed"),
+            Driver->SettleMomentum(Field, Momentum, 5000, 5100, FieldP2, Error)
+            && Driver->SettleMomentum(Rest, Momentum, 5000, 5100, RestP2, Error)
+            && RestP2 == FieldP2 && RestP2 < Momentum.StartP2 + 2000);
+    }
     // Phase cleanup and refill under a RespawnsAndWorld permit.
     FLDCombatEntityRecord& Record = Driver->Records.Add(A);
     Record.Kind = ELDVictimKind::Contender;

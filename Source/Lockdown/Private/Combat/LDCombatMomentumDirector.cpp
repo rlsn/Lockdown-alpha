@@ -89,8 +89,9 @@ bool ALDCombatDirector::SettleMomentum(FLDBodyCombatState& Body, const FLDDemoMo
     {
         Rate=LDCombatMomentumDetail::AddRational(LDCombatMomentumDetail::AddRational(Rate,Momentum.CombatPerSec,-1),EmpowerP->CombatPerSec,1);
     }
-    if (!LDMomentum::Settle(Momentum,Rate,
-        Body.MomentumEngagedAtMs,FromMs,NowMs,InOutP2,Body.MomentumMicroP2,CombatP2,IdleP2,Error)) { return false; }
+    constexpr int64 RestRegenMultiplier=3;
+    if (!LDMomentum::Settle(Momentum,Rate,Body.MomentumEngagedAtMs,FromMs,NowMs,InOutP2,Body.MomentumMicroP2,
+        CombatP2,IdleP2,Error,IsRestContender(Body) ? RestRegenMultiplier : 1)) { return false; }
     Body.MomentumLedger.CombatP2+=CombatP2;
     Body.MomentumLedger.IdleP2+=IdleP2;
     return true;

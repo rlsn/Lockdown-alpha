@@ -5,9 +5,15 @@
 namespace LDMomentumDetail
 {
     // Rises from InOutP2 toward Ceiling at Rate over ElapsedMs, carrying a nonnegative remainder.
-    bool Rise(const FLDDemoRational& Rate, int64 ElapsedMs, int64 Ceiling, int64& InOutP2, int64& InOutRemainder,
-        int64& OutChange, FString& Error)
+    bool Rise(FLDDemoRational Rate, int64 RegenMultiplier, int64 ElapsedMs, int64 Ceiling, int64& InOutP2,
+        int64& InOutRemainder, int64& OutChange, FString& Error)
     {
+        if (Rate.Numerator < 0 || Rate.Numerator > MAX_int64 / RegenMultiplier)
+        {
+            Error = TEXT("The boosted momentum regeneration rate is outside its numeric domain.");
+            return false;
+        }
+        Rate.Numerator *= RegenMultiplier;
         int64 Remainder = FMath::Max<int64>(InOutRemainder, 0);
         const int64 Before = InOutP2;
         if (!LDTactical::IntegrateRegen(Rate, ElapsedMs, Ceiling, InOutP2, Remainder, Error)) { return false; }
@@ -29,11 +35,12 @@ namespace LDMomentumDetail
         return true;
     }
 
-    bool Idle(const FLDDemoMomentumParameters& P, int64 ElapsedMs, int64& InOutP2, int64& InOutRemainder, int64& OutChange,
-        FString& Error)
+    bool Idle(const FLDDemoMomentumParameters& P, int64 RegenMultiplier, int64 ElapsedMs, int64& InOutP2,
+        int64& InOutRemainder, int64& OutChange, FString& Error)
     {
         if (ElapsedMs <= 0) { return true; }
-        if (InOutP2 < P.StartP2) { return Rise(P.IdleReturnPerSec, ElapsedMs, P.StartP2, InOutP2, InOutRemainder, OutChange, Error); }
+        if (InOutP2 < P.StartP2)
+        { return Rise(P.IdleReturnPerSec, RegenMultiplier, ElapsedMs, P.StartP2, InOutP2, InOutRemainder, OutChange, Error); }
         if (InOutP2 > P.StartP2) { return Fall(P.IdleReturnPerSec, ElapsedMs, P.StartP2, InOutP2, InOutRemainder, OutChange, Error); }
         InOutRemainder = 0;
         return true;
@@ -48,7 +55,7 @@ bool LDMomentum::InCombat(const FLDDemoMomentumParameters& P, const TOptional<in
 
 bool LDMomentum::Settle(const FLDDemoMomentumParameters& P, const FLDDemoRational& CombatPerSec,
     const TOptional<int64>& EngagedAtMs, int64 FromMs, int64 NowMs, int64& InOutP2, int64& InOutRemainderMicroP2,
-    int64& OutCombatP2, int64& OutIdleP2, FString& Error)
+    int64& OutCombatP2, int64& OutIdleP2, FString& Error, int64 RegenMultiplier)
 {
     using namespace LDMomentumDetail;
     OutCombatP2 = OutIdleP2 = 0;
@@ -57,7 +64,8 @@ bool LDMomentum::Settle(const FLDDemoMomentumParameters& P, const FLDDemoRationa
         Error = TEXT("Momentum cannot settle a reversed interval.");
         return false;
     }
-    if (P.MaxP2 <= 0 || P.StartP2 < 0 || P.StartP2 > P.MaxP2 || InOutP2 < 0 || InOutP2 > P.MaxP2 || P.IdleDelayMs < 0)
+    if (P.MaxP2 <= 0 || P.StartP2 < 0 || P.StartP2 > P.MaxP2 || InOutP2 < 0 || InOutP2 > P.MaxP2
+        || P.IdleDelayMs < 0 || RegenMultiplier <= 0)
     {
         Error = TEXT("Momentum is outside its numeric domain.");
         return false;
@@ -73,13 +81,13 @@ bool LDMomentum::Settle(const FLDDemoMomentumParameters& P, const FLDDemoRationa
         CombatStart = FMath::Clamp(EngagedAtMs.GetValue(), FromMs, NowMs);
         CombatEnd = FMath::Clamp(EngagedAtMs.GetValue() + P.IdleDelayMs, CombatStart, NowMs);
     }
-    if (!Idle(P, CombatStart - FromMs, InOutP2, InOutRemainderMicroP2, OutIdleP2, Error)) { return false; }
+    if (!Idle(P, RegenMultiplier, CombatStart - FromMs, InOutP2, InOutRemainderMicroP2, OutIdleP2, Error)) { return false; }
     if (CombatEnd > CombatStart
-        && !Rise(CombatPerSec, CombatEnd - CombatStart, P.MaxP2, InOutP2, InOutRemainderMicroP2, OutCombatP2, Error))
+        && !Rise(CombatPerSec, RegenMultiplier, CombatEnd - CombatStart, P.MaxP2, InOutP2, InOutRemainderMicroP2, OutCombatP2, Error))
     {
         return false;
     }
-    if (!Idle(P, NowMs - CombatEnd, InOutP2, InOutRemainderMicroP2, OutIdleP2, Error)) { return false; }
+    if (!Idle(P, RegenMultiplier, NowMs - CombatEnd, InOutP2, InOutRemainderMicroP2, OutIdleP2, Error)) { return false; }
     Error.Reset();
     return true;
 }

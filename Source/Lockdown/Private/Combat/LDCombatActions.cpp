@@ -1233,7 +1233,7 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     Receipt.Reject=ELDCombatReject::None;
     if (Action.ReleaseAtMs>Now) { return true; }
     ELDCombatReject Reject=ELDCombatReject::None;
-    if (!ReleaseAbility(*Actor,*Body,Action,Reject,Error)) { return false; }
+    if (!ReleaseAbility(*Actor,*Body,Action,Reject,Error,&Receipt.MissCooldownMs)) { return false; }
     FinishAction(*Body,Reject,Reject==ELDCombatReject::None);
     if (Reject!=ELDCombatReject::None) { Receipt.Phase=ELDCombatPhase::Rejected; Receipt.Reject=Reject; }
     else { Receipt.Phase=ELDCombatPhase::Finished; }
@@ -1282,15 +1282,17 @@ bool ALDCombatDirector::ReleaseDue(const FLDGameplayWritePermit& Permit, FString
             if (Action.Key.Origin==ELDCombatRequestOrigin::Direct) { FinishDirectReceipt(Entry.Key,Action,Reject); }
             continue;
         }
-        if (!ReleaseAbility(*Actor,*Body,Action,Reject,Error)) { return false; }
+        int64 MissCooldownMs=INDEX_NONE;
+        if (!ReleaseAbility(*Actor,*Body,Action,Reject,Error,&MissCooldownMs)) { return false; }
         FinishAction(*Body,Reject,Reject==ELDCombatReject::None);
         if (Reject==ELDCombatReject::None) { Released(); }
-        FinishDirectReceipt(Entry.Key,Action,Reject);
+        FinishDirectReceipt(Entry.Key,Action,Reject,MissCooldownMs);
     }
     return FlushPreInputQueues(Permit,Error);
 }
 
-void ALDCombatDirector::FinishDirectReceipt(const FGuid& Entity, const FLDCombatAction& Action, ELDCombatReject Reject)
+void ALDCombatDirector::FinishDirectReceipt(const FGuid& Entity, const FLDCombatAction& Action, ELDCombatReject Reject,
+    int64 MissCooldownMs)
 {
     auto* Record=FindRecord(Entity);
     if (!Record) { return; }
@@ -1302,6 +1304,7 @@ void ALDCombatDirector::FinishDirectReceipt(const FGuid& Entity, const FLDCombat
     Receipt.CombatToken=Action.Token;
     Receipt.Phase=Reject==ELDCombatReject::None ? ELDCombatPhase::Finished : ELDCombatPhase::Rejected;
     Receipt.Reject=Reject;
+    Receipt.MissCooldownMs=MissCooldownMs;
     if (const auto* Known=Record->Recent.FindByPredicate([&Action](const FLDCombatDirectEntry& Entry)
         { return Entry.Request.DirectSequence==Action.Key.DirectSequence; }))
     {
@@ -1700,7 +1703,7 @@ bool ALDCombatDirector::TrySkillDashSegment(FLDBodyCombatState& Body, ALDCharact
 }
 
 bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatAction& Action,
-    ELDCombatReject& Reject, FString& Error)
+    ELDCombatReject& Reject, FString& Error, int64* OutLockMissCooldownMs)
 {
     Reject=ELDCombatReject::None;
     auto* Mode=Core();
@@ -1845,7 +1848,14 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 Reject=bBroken ? ELDCombatReject::LockMissBroken : bInReach ? ELDCombatReject::LockMissBlocked : ELDCombatReject::LockMissOutOfRange;
                 const int64 MissP2=FMath::Min(FMath::Max<int64>(Body.Resources.MomentumP2,0),(Gate.MomentumCostP2*LockMissMomentumShareBp+9999)/10000);
                 if (MissP2>0) { GrantMomentum(Body,-MissP2,ELDMomentumBook::Spent); }
-                if (!Record->bUnlimitedSkills) { Track->ReadyAtMs=FMath::Max(Track->ReadyAtMs,Now+LockMissCooldownMs); }
+                int64 MissCooldownMs=0;
+                if (!Record->bUnlimitedSkills)
+                {
+                    MissCooldownMs=IsRestContender(Body)
+                        ? LDPacing::CutCooldownMs(LockMissCooldownMs,RestCooldownReductionBp) : LockMissCooldownMs;
+                    Track->ReadyAtMs=FMath::Max(Track->ReadyAtMs,Now+MissCooldownMs);
+                }
+                if (OutLockMissCooldownMs) { *OutLockMissCooldownMs=MissCooldownMs; }
                 ++Body.StateRevision;
                 MarkViewChanged(Body.Victim.EntityId);
                 UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_LOCK_MISS t=%lld src=%s active=%s paid=%s"),Now,*LDLog::Id(Body.Victim.EntityId),
@@ -1936,24 +1946,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     if (bHostile && bAreaMode && AreaEffect
         && !CollectAreaTargets(FootOf(Actor),EffectiveSelfAreaRadiusCm,&Body,Body.Victim.EntityId,AreaTargets,Error))
     { return false; }
-    const int64 BaseCooldownMs=bInnate ? 0 : ValuesDef->CooldownMs;
-    // The duration is fixed at the actual release moment; later build changes never move this endpoint. The innate
-    // dash issues its whole cooldown without haste.
-    int64 DurationMs=bInnate ? Innate.CooldownMs : 0, ReadyAt=0;
-    // 碰碰车: the D dash recovers DAILY.BumperDashCooldownCut sooner.
-    if (bInnate && Authority() && Authority()->HasDaily(ELDDailyModifier::Bumper))
-    {
-        DurationMs=FMath::Max<int64>(1,DurationMs*(10000-Content->Get().Parameters.Daily.BumperDashCooldownCutBp)/10000);
-    }
-    if (!bInnate && !LDTactical::CooldownDurationMs(BaseCooldownMs,Body.AttributeProjection.Final.CooldownHasteP2,
-            Content->Get().Formulas.HasteScaleP2,DurationMs,Error)) { return false; }
-    // 技能不要钱: the hasted Q/W/E cooldown is cut by DAILY.FreeSkillCooldownCut.
-    if (bFreeSkillDay)
-    {
-        DurationMs=LDPacing::CutCooldownMs(DurationMs,Content->Get().Parameters.Daily.FreeSkillCooldownCutBp);
-    }
-    // SKILL.CooldownFloorSec: the technical floor of a hasted Q/W/E (animation and network), not a gameplay cap.
-    if (!bInnate) { DurationMs=FMath::Max(DurationMs,Content->Get().Parameters.SkillRanks.CooldownFloorMs); }
+    // The duration is fixed at the actual release moment.
+    int64 DurationMs=0, ReadyAt=0;
+    if (!AbilityCooldownMs(*Content,Body,bInnate,bInnate ? Innate.CooldownMs : ValuesDef->CooldownMs,DurationMs,Error))
+    { return false; }
     // 分期: the shortfall's cooldown, hasted like the skill's own.
     int64 InstallmentExtraMs=0;
     if (InstallmentMs>0)
@@ -1961,6 +1957,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         int64 ExtraMs=0;
         if (!LDTactical::CooldownDurationMs(InstallmentMs,Body.AttributeProjection.Final.CooldownHasteP2,
                 Content->Get().Formulas.HasteScaleP2,ExtraMs,Error)) { return false; }
+        if (IsRestContender(Body)) { ExtraMs=LDPacing::ShareBp(ExtraMs,10000-RestCooldownReductionBp); }
         DurationMs+=ExtraMs;
         InstallmentExtraMs=ExtraMs;
         UE_LOG(LogLDCombat,Log,TEXT("LD_MILESTONE_INSTALLMENT t=%lld src=%s active=%s short=%s extra_ms=%lld"),Now,
