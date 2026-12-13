@@ -195,7 +195,7 @@ struct FLDObservedCastView
     UPROPERTY() uint8 Delivery = 0;   // 1 + ELDDemoTargetMode of the release; 0 = no cast look (the innate dash, a camp)
     UPROPERTY() uint8 Elements = 0;   // LDObservation::MainElementOf packing
     UPROPERTY() uint16 Ops = 0;       // LDCastLook::EOp bits of its payload; to other observers only from its release on
-    UPROPERTY() uint8 Threat = 0;     // LDCastLook::EThreat marks: what a hit does to the bodies it reaches, from the windup on
+    UPROPERTY() uint8 Threat = 0;     // LDCastLook::EThreat marks: visible charge and hit warnings, public from the windup on
     UPROPERTY() uint8 Tier = 0;       // LDCastLook::ETier
     UPROPERTY() uint16 ReachCm = 0;   // an aimed release's range, a self release's area radius
     UPROPERTY() uint16 WidthCm = 0;   // a flight's radius, a line's half width, a landing's radius

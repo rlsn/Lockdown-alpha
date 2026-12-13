@@ -20,8 +20,8 @@ namespace LDCastLook
         Dash = 1 << 14, Buff = 1 << 15
     };
     // The counterplay marks public from the windup on (FLDObservedCastView::Threat): the release moves the bodies it hits at
-    // least the displacement threshold (a push, a pull or a swap, never which), or controls them (a stun).
-    enum EThreat : uint8 { Displace = 1, Control = 2 };
+    // least the displacement threshold (a push, a pull or a swap, never which), or controls them (a stun). A charged windup also has a visible tell.
+    enum EThreat : uint8 { Displace = 1, Control = 2, ChargeWindup = 4 };
     // The threat tier of a release: harmless, a strike, or a heavy one (docs/systems/VFX.md, threat tiers).
     enum class ETier : uint8 { None, Strike, Heavy };
 

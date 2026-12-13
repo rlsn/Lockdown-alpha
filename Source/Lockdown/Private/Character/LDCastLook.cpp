@@ -178,6 +178,7 @@ FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, c
         case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Pull:
             MoveCm = FMath::Max<double>(MoveCm, CastCm(Effect.DistanceCm)); bHarm = true; break;
         case ELDDemoEffectOp::Swap: bSwap = true; bHarm = true; break;
+        case ELDDemoEffectOp::Charge: Out.Threat |= ChargeWindup; break;
         case ELDDemoEffectOp::Stun: bControl = true; break;
         case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::ZoneSlow: case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap:
             bHarm = true; break;
@@ -213,7 +214,7 @@ FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, c
     // displacement threshold, displaces; the damage share of the caster level's base HP weighs in, at a lower bar over a wide
     // area. A dash only moves the caster and counts as neither.
     const bool bDisplace = bSwap || (MoveCm > 0. && MoveCm >= Threat.DisplaceCm);
-    Out.Threat = uint8((bDisplace ? Displace : 0) | (bControl ? Control : 0));
+    Out.Threat |= uint8((bDisplace ? Displace : 0) | (bControl ? Control : 0));
     const int64 ShareBp = Threat.ReferenceHPP2 > 0 ? ThreatDamageP2(Values, Threat) * 10000 / Threat.ReferenceHPP2 : 0;
     const bool bHeavyDamage = (Threat.HeavyDamageBp > 0 && ShareBp >= Threat.HeavyDamageBp)
         || (Threat.AreaDamageBp > 0 && ShareBp >= Threat.AreaDamageBp && Threat.WideAreaRadiusCm > 0. && CoverCm >= Threat.WideAreaRadiusCm);

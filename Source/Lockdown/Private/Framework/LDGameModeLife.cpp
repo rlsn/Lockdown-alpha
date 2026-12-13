@@ -201,6 +201,16 @@ void ALDGameMode::NotifyLife(const FLDCombatBodyRef& Body, ELDLifeChange Change,
     { Recipient.ClientPlayerSpawnFx(Foot); });
 }
 
+void ALDGameMode::ShowPlayerDashFx(const ALDCharacter& Actor, const FVector& Direction)
+{
+    FLDCombatBodyRef Body;
+    if (!ReadBodyRef(Actor, Body) || Body.Victim.Kind != ELDVictimKind::Contender) { return; }
+    ForEachBodyFxViewer(Body, Actor, [Centre = Actor.GetActorLocation(), Direction](ALDPlayerController& Recipient)
+    {
+        Recipient.ClientPlayerDashFx(Centre, Direction);
+    });
+}
+
 void ALDGameMode::ShowPlayerWallImpact(const FLDCombatBodyRef& Body, const ALDCharacter& Actor, const FVector& Contact)
 {
     if (Body.Victim.Kind != ELDVictimKind::Contender) { return; }

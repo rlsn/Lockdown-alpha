@@ -144,6 +144,7 @@ public:
     virtual bool ReadBodyRef(const ALDCharacter& Body, FLDCombatBodyRef& Out) const override;
     bool CaptureIncomingTime(int64& NotBeforeMs, FString& Error) const;
     virtual bool ReportAuthorityFault(const FLDMatchContext& Match, const FString& Diagnostic) override;
+    void ShowPlayerDashFx(const ALDCharacter& Actor, const FVector& Direction);
     void ShowPlayerWallImpact(const FLDCombatBodyRef& Body, const ALDCharacter& Actor, const FVector& Contact);
     void ShowBodyHitFx(const FLDCombatBodyRef& Body, const ALDCharacter& Actor, ELDObservedBodyHitFx Kind, const FGuid& ConsumedFlight = FGuid());
     virtual bool ReadContenderLife(const FLDMatchContext& Match, const FGuid& ContenderId, FLDContenderLifeRead& Out, FString& Error) const override;

@@ -91,6 +91,7 @@ public:
     UFUNCTION() void OnRep_OwnerState();
     void PresentBodyHitFx(ELDObservedBodyHitFx Kind, const FVector& Torso, const FGuid& Handle, uint32 Epoch, uint32 OwnLife);
     UFUNCTION(Client,Reliable) void ClientBodyHitFx(ELDObservedBodyHitFx Kind, FVector_NetQuantize Torso, const FGuid& Handle, uint32 Epoch, uint32 OwnLife);
+    UFUNCTION(Client,Reliable) void ClientPlayerDashFx(FVector_NetQuantize Centre, FVector_NetQuantizeNormal Direction);
     UFUNCTION(Client,Reliable) void ClientPlayerSpawnFx(FVector_NetQuantize Foot);
     UFUNCTION(Client,Reliable) void ClientLifeReceipt(const FLDOwnerState& State);
     UFUNCTION(Client,Reliable) void ClientIntentResult(uint32 Request,const FString& Reason);

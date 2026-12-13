@@ -45,6 +45,10 @@
 #include "UnrealEngine.h"
 #include "AssetCompilingManager.h"
 #include "Engine/World.h"
+#include "Engine/PrimaryAssetLabel.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "UObject/UObjectIterator.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Combat/LDCombatBagBlocker.h"
@@ -4130,8 +4134,9 @@ bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(Test, Catalog)) { return false; }
 
+    const bool bRenderFX = FApp::CanEverRender() && !FParse::Param(FCommandLine::Get(), TEXT("nullrhi"));
     const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(bRenderFX);
     uint32 Instance = 600;
     FString Short, PackageName;
     do
@@ -4301,6 +4306,37 @@ bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)
             && Mode->FinishAuthorityStep(*Driver, StepErr);
     };
 
+    UPrimaryAssetLabel* DashLabel = LoadObject<UPrimaryAssetLabel>(nullptr,
+        TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/特效_玩家冲刺.特效_玩家冲刺"));
+    if (!Test.TestNotNull(TEXT("Dash presentation has a runtime label"), DashLabel)
+        || !Test.TestEqual(TEXT("The dash label has one authored effect"), DashLabel->ExplicitAssets.Num(), 1)) { return false; }
+    UNiagaraSystem* DashSystem = Cast<UNiagaraSystem>(DashLabel->ExplicitAssets[0].LoadSynchronous());
+    if (!Test.TestNotNull(TEXT("Dash particle system resolves"), DashSystem)) { return false; }
+    Test.TestEqual(TEXT("A dash uses the chosen Ray system"), DashSystem->GetPathName(),
+        FString(TEXT("/Game/Gunsmith_VFX_Pack/VFX/Ray_VFX/NS_Ray_Projectile1.NS_Ray_Projectile1")));
+    const auto DashBurstsAt = [World, DashSystem](const FVector& Centre)
+    {
+        TArray<UNiagaraComponent*> Bursts;
+        for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+        {
+            if (It->GetWorld() == World && It->GetAsset() == DashSystem
+                && It->GetComponentLocation().Equals(Centre, 1.1f)) { Bursts.Add(*It); }
+        }
+        return Bursts;
+    };
+    const FVector FirstCentre = Body->GetActorLocation();
+    TWeakObjectPtr<UNiagaraComponent> FirstBurst;
+    if (bRenderFX)
+    {
+        // Both push and pull use the same forced-motion flag, with opposite directions.
+        for (const FVector& Direction : {FVector::ForwardVector, -FVector::ForwardVector})
+        {
+            if (!Test.TestTrue(TEXT("Forced movement accepted"), Move->StartDemoDash(Direction, 50., .1, StepErr, true))) { return false; }
+            Test.TestEqual(TEXT("Forced motion produces no player dash burst"), DashBurstsAt(FirstCentre).Num(), 0);
+            Move->StopDemoDash();
+        }
+    }
+
     // 1) MoveGround active while IsDashing() stays retained across the entire 0.18s EaseOutCubic dash and resumes steering immediately!
     ULDNavigationComponent& Nav = *PC->Navigation;
     Nav.EnsureBook({Mode->MatchContext.Generation, SelfRef.Victim.Life, 1, 0});
@@ -4308,6 +4344,17 @@ bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)
         || !Test.TestTrue(TEXT("First 30ms dash step runs: ") + StepErr, StepAuthority(30) && Move->IsDashing()))
     {
         return false;
+    }
+    if (bRenderFX)
+    {
+        const auto Bursts = DashBurstsAt(FirstCentre);
+        if (!Test.TestEqual(TEXT("One player dash emits exactly once at the pre-move capsule centre"), Bursts.Num(), 1)) { return false; }
+        FirstBurst = Bursts[0];
+        Test.TestTrue(TEXT("A +X player dash rotates the effect to -Y"),
+            FVector::DotProduct(FirstBurst->GetForwardVector(), -FVector::RightVector) > .99);
+        Test.TestTrue(TEXT("The player dash is scaled uniformly to 80 percent"),
+            FirstBurst->GetComponentScale().Equals(FVector(.8f), .001f));
+        Test.TestNull(TEXT("The dash effect stays in world space"), Bursts[0]->GetAttachParent());
     }
     ULDNavigationComponent::FActiveOrder MidDashMove;
     MidDashMove.Request.Identity = {Mode->MatchContext.Generation, SelfRef.Victim.Life, 1, 0};
@@ -4331,6 +4378,13 @@ bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)
         Nav.ActiveOrder.IsSet() && Nav.ActiveOrder->Request.Kind == ELDSpatialOrderKind::MoveGround
         && !Nav.AuthoritySteering(*Body).IsNearlyZero());
 
+    if (bRenderFX)
+    {
+        Test.TestTrue(TEXT("Moving the player leaves the single start burst at the original centre"),
+            FirstBurst.IsValid() && FirstBurst->GetComponentLocation().Equals(FirstCentre, 1.1f)
+            && !Body->GetActorLocation().Equals(FirstCentre, 5.f) && DashBurstsAt(FirstCentre).Num() == 1);
+    }
+
     // 2) Out-of-range AttackUnit (Enemy +420cm > 250cm AttackRangeCm -> AdmitOrder Plan() maps to NoCompletePath mid-dash)
     // submitted mid-dash while IsDashing() is retained instead of rejected, then admits & starts StartNavAttack upon landing!
     Enemy->SetActorLocation(Body->GetActorLocation() + FVector(420., 0., 0.));
@@ -4353,6 +4407,23 @@ bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)
         if (!Test.TestTrue(TEXT("Mid-dash out-of-range AttackUnit step succeeds: ") + StepErr, StepAuthority(30))) { return false; }
     }
     Test.TestFalse(TEXT("Second dash completed"), Move->IsDashing());
+    if (bRenderFX)
+    {
+        auto* EnemyMove = CastChecked<ULDCharacterMovementComponent>(Enemy->GetCharacterMovement());
+        const FVector EnemyCentre = Enemy->GetActorLocation();
+        if (!Test.TestTrue(TEXT("Visible opponent starts its own voluntary dash"),
+            EnemyMove->StartDemoDash(FVector::RightVector, 80., .15, StepErr))) { return false; }
+        const auto Bursts = DashBurstsAt(EnemyCentre);
+        Test.TestEqual(TEXT("A visible opponent is shown once at its own start position"), Bursts.Num(), 1);
+        if (Bursts.Num() == 1)
+        {
+            Test.TestTrue(TEXT("The opponent dash uses the same 80 percent scale"),
+                Bursts[0]->GetComponentScale().Equals(FVector(.8f), .001f));
+            Test.TestTrue(TEXT("A visible opponent dashing along +Y rotates the effect to +X"),
+                FVector::DotProduct(Bursts[0]->GetForwardVector(), FVector::ForwardVector) > .99);
+        }
+        EnemyMove->StopDemoDash();
+    }
     return Test.TestTrue(TEXT("Out-of-range AttackUnit retained across mid-dash NoCompletePath and starts basic attack upon landing"),
         Nav.ActiveOrder.IsSet() && Nav.ActiveOrder->Request.Kind == ELDSpatialOrderKind::AttackUnit
         && FLDBuildPrimitivesAccess::Bodies(*Driver)[Body].Action.IsSet()

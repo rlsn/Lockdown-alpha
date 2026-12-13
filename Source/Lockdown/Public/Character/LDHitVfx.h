@@ -121,8 +121,10 @@ namespace LDSliceVfx
     {
         LevelUp, Cleanse, Overload, ShieldBreak, Critical, BasicWound, PlayerSpawn, FreezeOrb, FreezeIce,
         FrostTick, Frostbite, SelfRelease, Shatter, Conduct, CorrodeFeet, CorrodeBody, MethaneFeet, MethaneBody,
-        SkillProjectileFlight, SkillProjectileImpact, PlayerWallImpact, Ferment, FogFeet, FogTorso, Count
+        SkillProjectileFlight, SkillProjectileImpact, PlayerWallImpact, Ferment, FogFeet, FogTorso, PlayerCharge, PlayerDash, MeltHail, MeltMeteor, Count
     };
+    inline constexpr float MeltMeteorDelaySeconds = .8f;
+    inline constexpr float MeltDurationSeconds = 4.f;
     // Third-party systems (Content/ThirdParty/CCBY, docs/systems/THIRD_PARTY_ASSETS.md) a project effect plays as one of its
     // layers, as shipped apart from its scale and exposed parameters: a ring of dust puffs with debris thrown out over the
     // floor, a compact fire blast with its smoke, and a crackle of lightning.

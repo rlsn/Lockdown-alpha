@@ -130,6 +130,8 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FLDPresentedModelPickingTest;
     friend class FLDBodyMotionTimelinesTest;
+    friend class FLDChargeWindupVisualTest;
+    friend class FLDMeltSequenceTest;
     friend class FLDBasketballRuntimeTest;
 #endif
     // Resolves the catalog body and paints its tint slots; without a body nothing is drawn and the error is logged.
@@ -153,6 +155,7 @@ private:
     void QueueImpact(double Onset, ELDObservedHitLook HitLook, uint8 HitFlags);
     // The designed swing and skill presentation (LDSliceVfx): telegraph from the windup's start, release at its impact.
     void UpdateSlice(float EffectScale);
+    void UpdateCharge(float EffectScale);
     void UpdateRelease(float EffectScale);
     void UpdateDash(const FVector& Velocity, bool bFalling, float EffectScale);
     UPROPERTY() TObjectPtr<USceneComponent> Pivot;
@@ -173,6 +176,8 @@ private:
     bool GuardOn[GuardStates] = {};
     UPROPERTY() TObjectPtr<UNiagaraComponent> GuardEffects[GuardStates];
     UPROPERTY() TObjectPtr<UNiagaraComponent> DashTrail;
+    UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ChargeEffect;
+    double ChargeEffectOnset = -1.;
     uint8 ShownLevel = 0;
     bool bLevelUp = false;
     // Built by the constructor from the fixed part specs; never saved, so a map saved with another part list cannot
@@ -235,6 +240,8 @@ private:
     double LastGhostAt = -1;
     double ReactionOnset = -1, ReactionAtServerSec = -1;
     uint8 ShownReaction = 0, PendingReactionElement = 0;
+    TArray<double> PendingMeltOnsets;
+    float ObservedMeltAge = 0.f;
     bool bPendingReaction = false, bGhostWarmed = false;
     double EventOnset = -1, EventAtServerSec = -1;
     uint8 ShownEvent = 0;

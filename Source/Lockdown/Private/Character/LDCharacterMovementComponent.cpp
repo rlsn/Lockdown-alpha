@@ -747,6 +747,13 @@ bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction
         Error=TEXT("The native movement component refused the dash root motion.");
         return false;
     }
+    // The force is installed but has not moved the capsule yet. Only a voluntary dash has a departure effect.
+    if (!bKnockbackMotion)
+    {
+        ALDGameMode* Mode = GetWorld()->GetAuthGameMode<ALDGameMode>();
+        const ALDCharacter* Body = Cast<ALDCharacter>(CharacterOwner);
+        if (Mode && Body) { Mode->ShowPlayerDashFx(*Body, Planar.GetSafeNormal()); }
+    }
     Error.Reset();
     return true;
 }
