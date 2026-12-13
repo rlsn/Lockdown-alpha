@@ -173,7 +173,7 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
         ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
         if (!TestTrue(TEXT("The body detour starts on legal ground"),
             Registry->QueryGround(Registry->Revision(), Caster, Capsule, Surface, Start, Failure, Error))) { return false; }
-        // An idle camp member standing on the route: the navmesh path runs through it, so the walker stalls against it.
+        // Walking uses soft body collision, so standing bodies alone leave the navigation route unchanged.
         FActorSpawnParameters Spawn;
         Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
         auto* Body = World->SpawnActor<ALDCharacter>(LDSpawnPlacement::StandingOrigin(Start), FRotator::ZeroRotator, Spawn);
@@ -183,8 +183,7 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
         Body->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
         const FVector Forward = (Requested - Caster).GetSafeNormal2D();
         const double Radius = Capsule.GetCapsuleRadius();
-        // Just ahead of the walker, where it stalls against it; pressed half a centimetre into it 40 degrees off the route, as
-        // the native movement leaves a walker pushing on; and wedged between two such bodies on either side of the route.
+        // Check one body ahead, one overlapping the walker's capsule and two overlapping from opposite sides.
         const double Pressed = Radius * 2. - .5;
         const TArray<TArray<FVector>> Cases{
             {Forward * (Radius * 2.5)},
@@ -199,27 +198,16 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
                 const bool bMiddle = Registry->QueryGround(Registry->Revision(), Caster + Offset, Capsule, Surface, Middle, Failure, Error);
                 ALDCharacter* Stander = bMiddle
                     ? World->SpawnActor<ALDCharacter>(LDSpawnPlacement::StandingOrigin(Middle), FRotator::ZeroRotator, Spawn) : nullptr;
-                if (!TestNotNull(TEXT("Standing body for the body detour"), Stander)) { return false; }
+                if (!TestNotNull(TEXT("Standing body on the walker's route"), Stander)) { return false; }
                 Standers.Add(Stander);
                 if (!TestTrue(TEXT("Standing body uses the approved capsule: ") + Error, Stander->ConfigureDemoMovement(*Content, Error))) { return false; }
             }
-            TArray<FVector> Route{Caster, Requested};
+            const TArray<FVector> OriginalRoute{Caster, Requested};
+            TArray<FVector> Route = OriginalRoute;
             int32 Index = 1;
-            const bool bDetour = LDPathSteering::TryBlockerDetour(Route, Index, *Body);
-            double Clearance = TNumericLimits<double>::Max();
-            for (const ALDCharacter* Stander : Standers)
-            {
-                const FVector Centre = Stander->GetNavAgentLocation() * FVector(1, 1, 0);
-                // The first leg starts where the walker stands, in contact; it must lead away from the bodies.
-                for (int32 Point = 2; Point < Route.Num(); ++Point)
-                {
-                    Clearance = FMath::Min(Clearance, FMath::PointDistToSegment(Centre, Route[Point - 1] * FVector(1, 1, 0),
-                        Route[Point] * FVector(1, 1, 0)) - Stander->GetCapsuleComponent()->GetScaledCapsuleRadius() - Radius);
-                }
-            }
-            TestTrue(FString::Printf(TEXT("%d bodies on the route (nearest %.1f cm) produce a detour around them toward the original goal"),
-                    Offsets.Num(), Offsets[0].Size2D()),
-                bDetour && Route.Num() > 2 && Route.Last() == Requested && Clearance >= -LDPathSteering::DetourContactSkinCm - 1.);
+            TestFalse(FString::Printf(TEXT("%d standing bodies (nearest %.1f cm) leave the soft-collision route in place"),
+                Offsets.Num(), Offsets[0].Size2D()), LDPathSteering::TryBlockerDetour(Route, Index, *Body));
+            TestTrue(TEXT("The route and active waypoint stay the same"), Route == OriginalRoute && Index == 1);
         }
     }
     {
