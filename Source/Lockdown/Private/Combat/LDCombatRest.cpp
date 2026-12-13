@@ -10,6 +10,11 @@
 // world body (camp member, Boss) is suspended: it keeps its HP, regenerates nothing, and can neither be affected nor act,
 // but stays in sight.
 
+bool ALDCombatDirector::IsRestContender(const FLDBodyCombatState& Body)
+{
+    return Body.Victim.Kind==ELDVictimKind::Contender && Body.IsolationGroup==ALDGameMode::RestIsolationGroup();
+}
+
 bool ALDCombatDirector::IsIsolated(const FGuid& SourceEntity, const FLDBodyCombatState& Target) const
 {
 #if WITH_DEV_AUTOMATION_TESTS

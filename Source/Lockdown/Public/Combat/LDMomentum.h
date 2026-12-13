@@ -28,10 +28,10 @@ namespace LDMomentum
     // FLDAttributeFinal::MomentumRegenPerSec) up to P.MaxP2; once idle it drifts toward P.StartP2 at P.IdleReturnPerSec and
     // stops there. InOutRemainderMicroP2 carries the sub-P2 progress (1e-6 P2) of the current direction: positive while
     // rising, negative while falling; a direction change drops it. OutCombatP2/OutIdleP2 report the signed change of each
-    // part. Fails for a reversed interval or an unrepresentable rate.
+    // part. RegenMultiplier scales upward recovery and combat gain. Fails for a reversed interval or an unrepresentable rate.
     LOCKDOWN_API bool Settle(const FLDDemoMomentumParameters& P, const FLDDemoRational& CombatPerSec,
         const TOptional<int64>& EngagedAtMs, int64 FromMs, int64 NowMs, int64& InOutP2, int64& InOutRemainderMicroP2,
-        int64& OutCombatP2, int64& OutIdleP2, FString& Error);
+        int64& OutCombatP2, int64& OutIdleP2, FString& Error, int64 RegenMultiplier = 1);
 
     // The momentum one primary basic hit gains: P.BasicPerRefP2 x IntervalMs / P.BasicRefIntervalMs, floored to P2, so the
     // gain per second does not depend on attack speed. 0 for a non-positive interval.

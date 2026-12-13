@@ -6803,7 +6803,7 @@ FString LDHUD::CombatReceiptNotice(const FLDCombatActionReceipt& Receipt)
         // CB-04: a locked release that whiffed did run and paid: say what it cost (ALDCombatDirector's miss terms).
         if(HUDIsLockMiss(Receipt.Reject))
         {
-            constexpr int64 CooldownMs=ALDCombatDirector::LockMissCooldownMs;
+            const int64 CooldownMs=Receipt.MissCooldownMs>=0 ? Receipt.MissCooldownMs : ALDCombatDirector::LockMissCooldownMs;
             constexpr int64 ShareBp=ALDCombatDirector::LockMissMomentumShareBp;
             const FString Seconds=CooldownMs%1000==0?FString::Printf(TEXT("%lld"),CooldownMs/1000):FString::Printf(TEXT("%.1f"),double(CooldownMs)/1000.);
             const FString Paid=ShareBp==5000?FString(TEXT("一半")):FString::Printf(TEXT("%lld%%的"),ShareBp/100);

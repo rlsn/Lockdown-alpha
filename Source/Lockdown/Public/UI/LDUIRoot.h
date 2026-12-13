@@ -95,7 +95,7 @@ public:
     // The single leave path (lobby, in-match menu and the HUD result screen): back to the frontend.
     void LeaveRoom();
     void ToggleMenu();
-    bool PointerOverUI() const;
+    bool PointerOverUI(bool bAllowMinimapHover=false) const;
     void DismissMenu();
     bool IsMenuOpen() const {return bMenuOpen;}
     bool IsRulesOpen() const;

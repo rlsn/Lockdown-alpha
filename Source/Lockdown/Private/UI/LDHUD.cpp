@@ -1829,9 +1829,10 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
     }
     return Super::RebuildWidget();
 }
-bool ULDHUD::PointerOverUI() const
+bool ULDHUD::PointerOverUI(bool bAllowMinimapHover) const
 {
-    if(!IsVisible()||!FSlateApplication::IsInitialized()){return false;}return IsUIAt(FSlateApplication::Get().GetCursorPos());
+    if(!IsVisible()||!FSlateApplication::IsInitialized()){return false;}
+    return IsUIAt(FSlateApplication::Get().GetCursorPos(),bAllowMinimapHover);
 }
 TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometry) const
 {
@@ -1878,7 +1879,7 @@ TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometr
     }
     return Areas;
 }
-bool ULDHUD::IsUIAt(FVector2D P) const
+bool ULDHUD::IsUIAt(FVector2D P,bool bAllowMinimapHover) const
 {
     if(Minimap&&Minimap->IsDragging()){return true;}
     if(Workshop&&Workshop->IsHit(P)){return true;}
@@ -1892,7 +1893,14 @@ bool ULDHUD::IsUIAt(FVector2D P) const
         for(const ULDCommandButton* SpawnRow:SpawnRows){if(SpawnRow&&SpawnRow->IsVisible()&&SpawnRow->GetCachedGeometry().IsUnderLocation(P)){return true;}}
     }
     for(const ULDPanel* Open:MainPanels()){if(Open&&Open->IsPanelHit(P)){return true;}}
-    for(const auto& Panel:HitPanels){if(Panel&&Panel->IsVisible()&&Panel->GetCachedGeometry().IsUnderLocation(P)){return true;}}return false;
+    for(const auto& Panel:HitPanels)
+    {
+        if(!Panel||!Panel->IsVisible()||!Panel->GetCachedGeometry().IsUnderLocation(P)){continue;}
+        if(bAllowMinimapHover&&Panel.Get()==MapColumn.Get()&&Minimap&&Minimap->IsVisible()
+            &&Minimap->GetCachedGeometry().IsUnderLocation(P)){continue;}
+        return true;
+    }
+    return false;
 }
 TArray<ULDPanel*,TInlineAllocator<4>> ULDHUD::MainPanels() const
 {

@@ -204,6 +204,7 @@ struct FLDCombatActionReceipt
     UPROPERTY() uint64 ReceiptRevision=0;
     UPROPERTY() ELDCombatPhase Phase=ELDCombatPhase::Rejected;
     UPROPERTY() ELDCombatReject Reject=ELDCombatReject::InvalidRequest;
+    UPROPERTY() int64 MissCooldownMs=INDEX_NONE;
     UPROPERTY() bool bProtectionRemoved=false;
     UPROPERTY() uint64 LifeRevision=0;
 };

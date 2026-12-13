@@ -599,6 +599,30 @@ bool ALDCombatDirector::PlanBindings(const FLDCombatEntityRecord& Record, const 
     return LDCombatSourceRules::PlanTrackBindings(Record,Input,NowMs,*Content,Out,Code,Error);
 }
 
+bool ALDCombatDirector::AbilityCooldownMs(const FLDDemoContentSnapshot& Content, const FLDBodyCombatState& Body,
+    bool bInnate, int64 BaseMs, int64& Out, FString& Error) const
+{
+    const auto& Params=Content.Get().Parameters;
+    const ILDLifeAuthority* Life=Authority();
+    Out=BaseMs;
+    if (bInnate)
+    {
+        if (Life && Life->HasDaily(ELDDailyModifier::Bumper))
+        { Out=LDPacing::CutCooldownMs(Out,Params.Daily.BumperDashCooldownCutBp); }
+    }
+    else
+    {
+        if (!LDTactical::CooldownDurationMs(BaseMs,Body.AttributeProjection.Final.CooldownHasteP2,
+            Content.Get().Formulas.HasteScaleP2,Out,Error)) { return false; }
+        if (Life && Life->HasDaily(ELDDailyModifier::FreeSkills))
+        { Out=LDPacing::CutCooldownMs(Out,Params.Daily.FreeSkillCooldownCutBp); }
+    }
+    if (IsRestContender(Body)) { Out=LDPacing::CutCooldownMs(Out,RestCooldownReductionBp); }
+    // Respect the technical floor of a learned active's animation and networking.
+    if (!bInnate) { Out=FMath::Max(Out,Params.SkillRanks.CooldownFloorMs); }
+    return true;
+}
+
 FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Record, const FLDBodyCombatState* Body,
     ELDCombatEntry Entry, int64 NowMs) const
 {
@@ -663,16 +687,12 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
             if (LDTactical::DamageFactorProduct(Factors,Content.Get().Parameters.DamageFactorTechCapBp,FactorBp,bCapped,FactorError))
             { View.DamageFactorBp=FactorBp; }
         }
-        int64 Hasted=0;
-        FString HasteError;
-        if (!Record.bUnlimitedSkills && LDTactical::CooldownDurationMs(Values->CooldownMs,Body->AttributeProjection.Final.CooldownHasteP2,
-            Content.Get().Formulas.HasteScaleP2,Hasted,HasteError))
+        if (!Record.bUnlimitedSkills)
         {
-            // The release's order: haste, 技能不要钱's cut, then the technical floor.
-            const ILDLifeAuthority* DailyMode=Authority();
-            if (DailyMode && DailyMode->HasDaily(ELDDailyModifier::FreeSkills))
-            { Hasted=LDPacing::CutCooldownMs(Hasted,Content.Get().Parameters.Daily.FreeSkillCooldownCutBp); }
-            View.NextCooldownMs=FMath::Max(Hasted,Content.Get().Parameters.SkillRanks.CooldownFloorMs);
+            int64 DurationMs=0;
+            FString CooldownError;
+            if (AbilityCooldownMs(Content,*Body,false,Values->CooldownMs,DurationMs,CooldownError))
+            { View.NextCooldownMs=DurationMs; }
         }
     }
     // A dash has no authored target range; its reach is the Dash effect distance of the active.
@@ -699,6 +719,11 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         }
         View.RangeCm=int32(FMath::RoundToDouble(double(LDCombatSourcesDetail::DisplayCm(LDCombatSourcesDetail::RationalValue(Innate.DistanceCm)))*double(Terms.DashScaleBp)/10000.));
         View.MomentumCostP2=0;
+        if (const auto* Content=Catalog(); Body && Content && !Record.bUnlimitedSkills)
+        {
+            LDCombatSourceRules::ScaleInnateDash(Innate,Terms);
+            AbilityCooldownMs(*Content,*Body,true,Innate.CooldownMs,View.NextCooldownMs,TermsError);
+        }
     }
     if (const FLDCombatTrack* Track=TrackFor(Record,Entry))
     {

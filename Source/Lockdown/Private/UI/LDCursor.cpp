@@ -197,8 +197,24 @@ void LDCursor::Install(UGameViewportClient& Viewport)
 {
     Viewport.SetUseSoftwareCursorWidgets(true);
     const TSharedRef<SWidget> Plain=SNew(SLDCursorArrow);
+#if PLATFORM_WINDOWS
+    // The raster copy of the plain arrow has its tip at pixel (4, 4) in a 48 px image.
+    static const FName MenuArrow(TEXT("Lockdown/Cursors/MenuArrow"));
+    const FVector2D HotSpot(4./48.,4./48.);
+    const TSharedPtr<ICursor> PlatformCursor=FSlateApplication::IsInitialized()
+        ? FSlateApplication::Get().GetPlatformCursor() : nullptr;
+    const bool bHasMenuArrow=PlatformCursor && PlatformCursor->IsCreateCursorFromRGBABufferSupported()
+        && Viewport.SetHardwareCursor(EMouseCursor::Default,MenuArrow,HotSpot);
+#endif
     for(int32 Type=int32(EMouseCursor::Default);Type<int32(EMouseCursor::TotalCursorCount);++Type)
-    {Viewport.SetSoftwareCursorWidget(static_cast<EMouseCursor::Type>(Type),Plain);}
+    {
+        const auto Cursor=static_cast<EMouseCursor::Type>(Type);
+        Viewport.SetSoftwareCursorWidget(Cursor,Plain);
+#if PLATFORM_WINDOWS
+        if(bHasMenuArrow&&Cursor!=EMouseCursor::Default)
+        {Viewport.SetHardwareCursor(Cursor,MenuArrow,HotSpot);}
+#endif
+    }
     const FLinearColor SwordRed=FLinearColor::FromSRGBColor(FColor(0xFF,0x47,0x57));
     const FLinearColor SwordEdge=FLinearColor::FromSRGBColor(FColor(0xFF,0xD1,0x66));
     const FLinearColor CastCyan=FLinearColor::FromSRGBColor(FColor(0x38,0xBD,0xF8));

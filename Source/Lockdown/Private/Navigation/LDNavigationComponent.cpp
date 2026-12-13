@@ -12,6 +12,7 @@
 #include "Framework/LDDemoEntry.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Components/CapsuleComponent.h"
 #include "Camera/CameraActor.h"
@@ -1342,16 +1343,26 @@ void ULDNavigationComponent::UpdateLocalCamera(float Delta)
     if (PC->CanCameraCommand())
     {
         FVector2D Axis=PC->CameraPanAxis();
-        // Edge pan stays off without focus, over UI, during a minimap drag and while an armed preview aims.
-        ELDCombatEntry Armed=ELDCombatEntry::None;
+        // The screen edge still pans over the minimap until a map drag takes control.
         if (bEdgePan && (!PC->HUDUI || !PC->HUDUI->Minimap || !PC->HUDUI->Minimap->IsDragging())
             && !FApp::IsUnattended() && FSlateApplication::IsInitialized() && FSlateApplication::Get().IsActive()
-            && (!PC->RootUI || !PC->RootUI->PointerOverUI()) && !PC->ShouldShowArmedPreview())
+            && (!PC->RootUI || !PC->RootUI->PointerOverUI(/*bAllowMinimapHover=*/true)) && !PC->ShouldShowArmedPreview())
         {
-            float X=0,Y=0; int32 Width=0,Height=0;
+            // A HUD widget can consume mouse moves before the viewport updates its cached cursor position.
+            const FGeometry Viewport=UWidgetLayoutLibrary::GetViewportWidgetGeometry(PC);
+            const FVector2D Size=Viewport.GetLocalSize();
+            int32 Width=0,Height=0;
             PC->GetViewportSize(Width,Height);
-            if (PC->GetMousePosition(X,Y) && X>=0 && Y>=0 && X<Width && Y<Height)
-            { Axis.X+=(X>=Width-8?1:0)-(X<8?1:0); Axis.Y+=(Y<8?1:0)-(Y>=Height-8?1:0); }
+            if (Size.X>0 && Size.Y>0 && Width>0 && Height>0 && FSlateApplication::Get().IsMouseAttached())
+            {
+                const FVector2D Mouse=Viewport.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
+                const FVector2D Pixels=Mouse/Size*FVector2D(Width,Height);
+                if (Pixels.X>=0 && Pixels.Y>=0 && Pixels.X<Width && Pixels.Y<Height)
+                {
+                    Axis.X+=(Pixels.X>=Width-8?1:0)-(Pixels.X<8?1:0);
+                    Axis.Y+=(Pixels.Y<8?1:0)-(Pixels.Y>=Height-8?1:0);
+                }
+            }
         }
         PanCamera(Axis.GetClampedToMaxSize(1),Delta);
     }

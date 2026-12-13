@@ -162,7 +162,7 @@ public:
     // #337 §1.2: immediately suspends HUD, Minimap and world-preview sampling/painting when the world begins leaving/teardown.
     void FreezeForWorldTeardown();
     bool IsFrozenForTeardown() const { return bFrozenForTeardown; }
-    bool PointerOverUI() const;
+    bool PointerOverUI(bool bAllowMinimapHover=false) const;
     // Called by the hit-test-invisible world layer, below the HUD's panels.
     void PaintWorldPreviews(const FGeometry& Geometry,FSlateWindowElementList& Elements,int32 Layer) const;
     TArray<FSlateRect> WorldLabelReservedAreas(const FGeometry& PaintGeometry) const;
@@ -810,7 +810,7 @@ private:
     const FLDDemoContentDefinitions* DisplayDefinitions();
     void RefreshEventFeed(const class ALDGameState& Public,const FLDOwnerState& Own,const FLDDemoContentDefinitions* Content,bool bClock,int64 NowMs);
     void RefreshResult(class ALDPlayerController& PC,const class ALDGameState& Public);
-    bool IsUIAt(FVector2D Absolute) const;
+    bool IsUIAt(FVector2D Absolute,bool bAllowMinimapHover=false) const;
     TArray<ULDPanel*,TInlineAllocator<4>> MainPanels() const;
     void HandleDevTestResult(const FLDDevTestResult& Result);
     // ---- Audio: local 2D cues from the same public DTOs and own projection/receipts this HUD reads ----
