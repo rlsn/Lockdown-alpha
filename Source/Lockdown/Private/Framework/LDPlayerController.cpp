@@ -227,6 +227,16 @@ void ALDPlayerController::PresentBodyHitFx(ELDObservedBodyHitFx Kind, const FVec
     LDAudioFeel::BodyCue(*this, OwnLife != 0, ELDAudioCue::FrostTick, Body ? Body->GetComponentLocation() : FVector(Torso));
 }
 
+void ALDPlayerController::ClientPlayerDashFx_Implementation(FVector_NetQuantize Centre, FVector_NetQuantizeNormal Direction)
+{
+    if (ULDImpactFxSubsystem* Effects = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>())
+    {
+        // The authored ray faces sideways relative to the dash. Correct its yaw in world space.
+        const FRotator EffectRotation(0.f, Direction.Rotation().Yaw - 90.f, 0.f);
+        Effects->PlayBodyEvent(LDSliceVfx::EBodyEvent::PlayerDash, Centre, nullptr, nullptr, 0.f, EffectRotation);
+    }
+}
+
 void ALDPlayerController::ClientPlayerSpawnFx_Implementation(FVector_NetQuantize Foot)
 {
     if (ULDImpactFxSubsystem* Effects = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>())

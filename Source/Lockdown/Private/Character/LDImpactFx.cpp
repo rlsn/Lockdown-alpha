@@ -59,7 +59,8 @@ namespace LDImpactFxDetail
         TEXT("特效_电毒反应_腐蚀脚底"), TEXT("特效_电毒反应_腐蚀身体"),
         TEXT("特效_火毒反应_沼气爆脚底"), TEXT("特效_火毒反应_沼气爆身体"),
         TEXT("特效_方向技能_飞行"), TEXT("特效_方向技能_命中"), TEXT("特效_玩家撞墙"), TEXT("特效_水毒反应_发酵"),
-        TEXT("特效_水火反应_起雾脚底"), TEXT("特效_水火反应_起雾躯干")
+        TEXT("特效_水火反应_起雾脚底"), TEXT("特效_水火反应_起雾躯干"), TEXT("特效_玩家蓄力"), TEXT("特效_玩家冲刺"),
+        TEXT("特效_冰火融化_冰雹"), TEXT("特效_冰火融化_陨石")
     };
     static_assert(UE_ARRAY_COUNT(BodyEventNames) == int32(LDSliceVfx::EBodyEvent::Count));
 
@@ -1743,6 +1744,13 @@ UNiagaraSystem* ULDImpactFxSubsystem::LoadPack(LDSliceVfx::EPack Pack)
     return PackSystems[Index];
 }
 
+UNiagaraSystem* ULDImpactFxSubsystem::GetChargeSystem() const
+{
+    EnsureLoaded();
+    const UPrimaryAssetLabel* Label = BodyEventLabels[int32(LDSliceVfx::EBodyEvent::PlayerCharge)];
+    return Label && Label->ExplicitAssets.Num() == 1 ? Cast<UNiagaraSystem>(Label->ExplicitAssets[0].LoadSynchronous()) : nullptr;
+}
+
 UNiagaraSystem* ULDImpactFxSubsystem::GetSkillProjectileFlight()
 {
     // The authority also reads the authored default when running without a renderer.
@@ -1784,7 +1792,7 @@ void ULDImpactFxSubsystem::PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const
 }
 
 void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At, USceneComponent* Anchor,
-    const ULDHumanoidVisualComponent* CastSource, float AgeSeconds)
+    const ULDHumanoidVisualComponent* CastSource, float AgeSeconds, const FRotator& Rotation)
 {
     const int32 Index = int32(Event);
     if (!FApp::CanEverRender() || At.ContainsNaN() || Index >= UE_ARRAY_COUNT(BodyEventLabels)) { return; }
@@ -1794,10 +1802,13 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
     const float Strength = FMath::Clamp(LocalEffectScale(), 0.f, 1.f);
     if (!Label || Strength <= 0.f) { return; }
     using EEvent = LDSliceVfx::EBodyEvent;
+    const bool bMelt = Event == EEvent::MeltHail || Event == EEvent::MeltMeteor;
+    if (bMelt && AgeSeconds >= LDSliceVfx::MeltDurationSeconds) { return; }
     const bool bScaleReaction = Event == EEvent::Shatter || Event == EEvent::Conduct
         || Event == EEvent::CorrodeFeet || Event == EEvent::CorrodeBody
         || Event == EEvent::MethaneFeet || Event == EEvent::MethaneBody;
-    const FVector Scale(.6f + .4f * Strength);
+    const float EventScale = Event == EEvent::PlayerDash ? .8f : 1.f;
+    const FVector Scale(EventScale * (.6f + .4f * Strength));
     for (const TSoftObjectPtr<UObject>& Layer : Label->ExplicitAssets)
     {
         if (UNiagaraSystem* System = Cast<UNiagaraSystem>(Layer.LoadSynchronous()))
@@ -1815,7 +1826,12 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
             float EmissionSeconds = Event == EEvent::Cleanse ? 1.f : (Event == EEvent::Overload || Event == EEvent::MethaneFeet) ? 5.f : 0.f;
             const bool bFogBurst = Event == EEvent::FogFeet || Event == EEvent::FogTorso;
             const bool bLoopingReactionBurst = bFogBurst && System->IsLooping();
-            if (Event == EEvent::Ferment)
+            if (Event == EEvent::PlayerDash && System->IsLooping())
+            {
+                // Its nine emitters run once (up to one second), but the system clock loops. Let their tails finish.
+                EmissionSeconds = 1.1f;
+            }
+            else if (Event == EEvent::Ferment)
             {
                 // These systems can sustain individual emitters even when the system reports a single loop.
                 EmissionSeconds = 3.5f;
@@ -1844,11 +1860,11 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
             }
             // A timed component must not be recycled before its stop callback.
             const ENCPoolMethod Pool = CastSource ? ENCPoolMethod::ManualRelease
-                : EmissionSeconds > 0.f ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease;
+                : (EmissionSeconds > 0.f || bMelt) ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease;
             if (CastSource) { MakeRoom(); }
             UNiagaraComponent* Effect = Anchor ? UNiagaraFunctionLibrary::SpawnSystemAttached(System, Anchor, NAME_None, At,
-                FRotator::ZeroRotator, Scale, EAttachLocation::KeepWorldPosition, !CastSource, Pool, true, false)
-                : UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, FRotator::ZeroRotator, Scale, !CastSource, true, Pool, false);
+                Rotation, Scale, EAttachLocation::KeepWorldPosition, !CastSource, Pool, true, false)
+                : UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, Rotation, Scale, !CastSource, true, Pool, false);
 #if WITH_DEV_AUTOMATION_TESTS
             if (Effect && bFogBurst && FParse::Param(FCommandLine::Get(), TEXT("LDDemoArtCapture")))
             {
@@ -1889,6 +1905,13 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
                 Added.StopAfter = EmissionSeconds > 0.f ? EmissionSeconds : -1.f;
                 EnforceBudget(Added.Budget);
                 continue;
+            }
+            if (Effect && bMelt)
+            {
+                FTimerHandle Deadline;
+                GetWorld()->GetTimerManager().SetTimer(Deadline, FTimerDelegate::CreateWeakLambda(Effect,
+                    [Effect]() { Effect->DeactivateImmediate(); Effect->DestroyComponent(); }),
+                    LDSliceVfx::MeltDurationSeconds - AgeSeconds, false);
             }
             if (Effect && Event == LDSliceVfx::EBodyEvent::Critical)
             {

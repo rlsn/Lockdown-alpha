@@ -14,6 +14,18 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Character/LDCastLook.h"
+#include "Engine/Engine.h"
+#include "Engine/PrimaryAssetLabel.h"
+#include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "Art/LDArtCatalog.h"
+#include "TimerManager.h"
+#include "UObject/UObjectIterator.h"
 #include <limits>
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBodyMotionTimelinesTest, "Lockdown.Rules.DemoBodyMotion.Timelines",
@@ -274,6 +286,184 @@ bool FLDBodyMotionTimelinesTest::RunTest(const FString& Parameters)
         && LDBodyMotion::RetractAge(.3f,LDBodyMotion::RetractSeconds)<0.f && LDBodyMotion::RetractAge(.3f,-.01f)<0.f);
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChargeWindupVisualTest, "Lockdown.Rules.DemoBodyMotion.ChargeWindupFX",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDChargeWindupVisualTest::RunTest(const FString&)
+{
+    const bool bRendering = FApp::CanEverRender() && !FParse::Param(FCommandLine::Get(), TEXT("nullrhi"));
+    UWorld::InitializationValues Init;
+    Init.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(true)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(bRendering);
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
+    if (!TestNotNull(TEXT("Charge presentation test world"), World)) { return false; }
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
+
+    ULDImpactFxSubsystem* Fx = World->GetSubsystem<ULDImpactFxSubsystem>();
+    if (!TestNotNull(TEXT("Charge presentation subsystem"), Fx)) { return false; }
+    UPrimaryAssetLabel* Label = LoadObject<UPrimaryAssetLabel>(nullptr,
+        TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/特效_玩家蓄力.特效_玩家蓄力"));
+    if (!TestNotNull(TEXT("Charge catalog label resolves"), Label)
+        || !TestEqual(TEXT("Charge label holds one system"), Label->ExplicitAssets.Num(), 1)) { return false; }
+    UNiagaraSystem* System = Cast<UNiagaraSystem>(Label->ExplicitAssets[0].LoadSynchronous());
+    if (!TestNotNull(TEXT("Charge system resolves from the real game catalog"), System)) { return false; }
+    TestEqual(TEXT("Charge uses the player's selected Niagara asset"), System->GetPathName(),
+        FString(TEXT("/Game/Gunsmith_VFX_Pack/VFX/Perfect_Shot_VFX/NS_Perfect_Shot_Start1.NS_Perfect_Shot_Start1")));
+    if (!bRendering)
+    {
+        AddInfo(TEXT("The Niagara lifecycle assertions require a rendering RHI; use -RenderOffscreen to run them."));
+        return true;
+    }
+
+    TestTrue(TEXT("The renderer resolves the same charge system"), Fx->GetChargeSystem() == System);
+    ALDCharacter* Player = World->SpawnActor<ALDCharacter>();
+    if (!TestNotNull(TEXT("Charge fixture player"), Player)) { return false; }
+    ULDHumanoidVisualComponent* Visual = Player->Body;
+    Visual->SetVisibility(true, true);
+    Visual->SetHiddenInGame(false, true);
+    Visual->HeightCm = 200.f;
+    Visual->HalfHeight = 90.f;
+    FLDObservedCastView Cast;
+    Cast.Delivery = uint8(ELDDemoTargetMode::DirectionProjectile) + 1;
+    Visual->SetCast(Cast);
+    Visual->Clock = 5.;
+    Visual->SetCue(2, 0.f, 1.f);
+    Visual->UpdateCharge(1.f);
+    TestNull(TEXT("An ordinary projectile windup has no Charge effect"), Visual->ChargeEffect.Get());
+
+    Cast.Threat = LDCastLook::ChargeWindup;
+    Visual->SetCast(Cast);
+    Visual->UpdateCharge(1.f);
+    UNiagaraComponent* Charge = Visual->ChargeEffect.Get();
+    if (!TestNotNull(TEXT("A marked contender starts charging"), Charge)) { return false; }
+    TestTrue(TEXT("The charge plays at the centre of the visible body"), Charge->IsActive()
+        && Charge->GetAsset() == System && Charge->GetAttachParent() == Visual->Pivot
+        && Charge->GetRelativeLocation().Equals(FVector(0,0,10)));
+    Visual->Clock = 5.75;
+    Visual->SetCue(2, .75f, 1.f);
+    Visual->UpdateCharge(1.f);
+    TestTrue(TEXT("Repeated observations retain one playing effect"), Visual->ChargeEffect == Charge && Charge->IsActive());
+    Visual->Clock = 6.;
+    Visual->UpdateCharge(1.f);
+    TestFalse(TEXT("The release boundary ends the particle system"), Charge->IsActive());
+
+    Visual->Clock = 8.;
+    Visual->SetCue(2, 0.f, 1.f);
+    Visual->UpdateCharge(1.f);
+    TestTrue(TEXT("A later cast restarts the charge"), Charge->IsActive());
+    Visual->SetCue(0);
+    Visual->UpdateCharge(1.f);
+    TestFalse(TEXT("Cancel before release cuts charge"), Charge->IsActive());
+    Visual->SetCue(2, 0.f, 1.f);
+    Visual->UpdateCharge(1.f);
+    TestTrue(TEXT("Casting after cancellation can charge again"), Charge->IsActive());
+    Visual->SetVisibility(false, true);
+    TestFalse(TEXT("Hiding the visual clears a live charge immediately"), Charge->IsActive());
+    Visual->UpdateCharge(1.f);
+    TestFalse(TEXT("A hidden cast cannot restart the effect"), Charge->IsActive());
+    Visual->SetCampBody(true);
+    Visual->SetVisibility(true, true);
+    Visual->UpdateCharge(1.f);
+    TestFalse(TEXT("A camp creature never plays the player Charge effect"), Charge->IsActive());
+    Visual->UnregisterComponent();
+    TestNull(TEXT("Unregister releases the body-owned Niagara component"), Visual->ChargeEffect.Get());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMeltSequenceTest, "Lockdown.Rules.DemoBodyMotion.MeltSequence",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDMeltSequenceTest::RunTest(const FString&)
+{
+    if (!FApp::CanEverRender() || FParse::Param(FCommandLine::Get(), TEXT("nullrhi")))
+    {
+        AddInfo(TEXT("Use -RenderOffscreen to exercise the live Niagara instances."));
+        return true;
+    }
+    UWorld::InitializationValues Init;
+    Init.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(true)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(true);
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
+    if (!TestNotNull(TEXT("Melt test world"), World)) { return false; }
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ALDCharacter* Player = World->SpawnActor<ALDCharacter>();
+    if (!TestNotNull(TEXT("Melt target"), Player))
+    {
+        World->DestroyWorld(false);
+        GEngine->DestroyWorldContext(World);
+        return false;
+    }
+    ULDHumanoidVisualComponent* Body = Player->Body;
+    static const FLDArtCharacter Look;
+    Body->Art = &Look;
+    Body->HalfHeight = 90.f;
+    Body->HeightCm = 180.f;
+    Body->SetVisibility(true, true);
+    Body->SetHiddenInGame(false, true);
+    const FVector Start(100, 200, 300);
+    const FVector Moved(800, 200, 300);
+    Body->SetWorldLocation(Start);
+
+    ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(([this, World, Body, Start, Moved, Step = 0, Frame = MAX_uint64]() mutable
+    {
+        if (Frame == GFrameCounter) { return false; }
+        Frame = GFrameCounter;
+        const auto Count = [World](FName Name, FVector Location)
+        {
+            int32 Matches = 0;
+            for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+            {
+                if (IsValid(*It) && It->GetWorld() == World && It->IsRegistered() && It->GetAsset()
+                    && It->GetAsset()->GetFName() == Name && It->GetComponentLocation().Equals(Location, .1f)) { ++Matches; }
+            }
+            return Matches;
+        };
+        const FName Hail(TEXT("NS_AOE_Hail1")), Meteor(TEXT("NS_AOE_Meteoroid_lite2"));
+        const FVector Feet = Start - FVector(0,0,90), MovedFeet = Moved - FVector(0,0,90);
+        const float Delta[] = {.85f, .79f, .011f, 3.18f, .021f};
+        World->GetTimerManager().Tick(Delta[Step]);
+        if (Step == 0 || Step == 1)
+        {
+            Body->SetReaction(uint8(ELDCombatReaction::Melt), uint8(ELDCombatElement::Fire), Step == 0 ? 0.f : .1f, 10.);
+        }
+        if (Step == 1) { Body->SetWorldLocation(Moved); }
+        Body->Animate(FVector::ZeroVector, Delta[Step]);
+        if (Step == 0)
+        {
+            TestEqual(TEXT("Hail starts at the original feet"), Count(Hail, Feet), 1);
+            TestEqual(TEXT("Meteor does not start with hail"), Count(Meteor, Feet), 0);
+        }
+        if (Step == 1)
+        {
+            TestEqual(TEXT("Repeat report does not restart hail"), Count(Hail, MovedFeet), 0);
+            TestEqual(TEXT("No meteor before 0.8 seconds"), Count(Meteor, MovedFeet), 0);
+        }
+        if (Step == 2)
+        {
+            TestEqual(TEXT("Meteor starts at the moving target's current feet"), Count(Meteor, MovedFeet), 1);
+            TestEqual(TEXT("Meteor does not use the original impact point"), Count(Meteor, Feet), 0);
+            Body->SetReaction(uint8(ELDCombatReaction::Melt), uint8(ELDCombatElement::Chill), 0.f, 10.801);
+            Body->Animate(FVector::ZeroVector, 0.f);
+            TestEqual(TEXT("A second reaction has its own hail"), Count(Hail, MovedFeet), 1);
+        }
+        if (Step == 4)
+        {
+            TestEqual(TEXT("First hail is gone at four seconds"), Count(Hail, Feet), 0);
+            TestEqual(TEXT("Only the second meteor survives the first reaction's deadline"), Count(Meteor, MovedFeet), 1);
+            TestEqual(TEXT("The second hail keeps its own deadline"), Count(Hail, MovedFeet), 1);
+            World->DestroyWorld(false);
+            GEngine->DestroyWorldContext(World);
+            return true;
+        }
+        ++Step;
+        return false;
+    })));
+    return true;
+}
+
+
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBodyMotionSliceLayersTest, "Lockdown.Rules.DemoBodyMotion.SliceLayers",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -152,7 +152,7 @@ public:
     // The event's editable Niagara layers all start at the same world-space point in this frame.
     void PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest);
     void PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At, USceneComponent* Anchor = nullptr,
-        const ULDHumanoidVisualComponent* CastSource = nullptr, float AgeSeconds = 0.f);
+        const ULDHumanoidVisualComponent* CastSource = nullptr, float AgeSeconds = 0.f, const FRotator& Rotation = FRotator::ZeroRotator);
     // A third-party pack system at At, scaled; it plays out and frees itself. Loaded on first use: a missing pack is logged
     // once and the layer is skipped (the game runs without it). Scale follows the local effect strength.
     UNiagaraComponent* PlayPack(LDSliceVfx::EPack Pack, const FVector& At, float Scale, const FRotator& Rotation = FRotator::ZeroRotator);
@@ -187,6 +187,7 @@ public:
     UNiagaraComponent* ShowEffect(USceneComponent& Owner, UNiagaraComponent* Existing, ELDObservedProjectileLook Look,
         float RadiusCm, const FRotator& Heading, uint8 Elements = 0);
     static UNiagaraSystem* GetSkillProjectileFlight();
+    UNiagaraSystem* GetChargeSystem() const;
     static double GetSkillProjectileSpeedCmPerSec();
     UNiagaraSystem* GetBurstSystem() const { EnsureLoaded(); return BurstSystem; }
     UNiagaraSystem* GetZoneSystem() const { EnsureLoaded(); return ZoneSystem; }

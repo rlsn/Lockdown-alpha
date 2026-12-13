@@ -29,6 +29,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
 #include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "UI/LDControlSettings.h"
@@ -244,6 +245,8 @@ void ULDHumanoidVisualComponent::OnRegister()
 void ULDHumanoidVisualComponent::OnUnregister()
 {
     ClearImpacts();
+    if (IsValid(ChargeEffect)) { ChargeEffect->DestroyComponent(); }
+    ChargeEffect = nullptr;
     // The shield loop follows this body but belongs to the audio world: it ends with the body.
     if (ShieldSound.IsValid()) { LDAudioFeel::StopLoop(ShieldSound.Get()); }
     ShieldSound = nullptr;
@@ -267,10 +270,12 @@ void ULDHumanoidVisualComponent::OnHiddenInGameChanged()
 void ULDHumanoidVisualComponent::ClearImpacts()
 {
     PendingImpacts.Reset();
+    PendingMeltOnsets.Reset();
     UWorld* World = GetWorld();
     if (auto* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr) { Impacts->ClearFor(*this); }
     if (IsValid(DashTrail)) { DashTrail->DeactivateImmediate(); }
     bDashing = false;
+    LDHumanoidVisualDetail::Rest(ChargeEffect);
 }
 
 bool ULDHumanoidVisualComponent::CanShowImpact() const
@@ -297,6 +302,37 @@ bool ULDHumanoidVisualComponent::ReadGroundWindup(FGroundWindup& Out) const
     Out.ComboStep = bAttack ? FMath::Clamp<uint8>(ComboStep, 1, 3) : 0;
     Out.bCommit = bCast && bCommitTell;
     return true;
+}
+
+void ULDHumanoidVisualComponent::UpdateCharge(float EffectScale)
+{
+    // Hit-stop may hold the pose. Charging ends on the cast clock itself.
+    const double Age = Clock - ActionOnset;
+    if (Action != LDBodyMotion::EAction::Cast || !LDCastLook::Marks(ShownCast, LDCastLook::ChargeWindup)
+        || bCampBody || Age < 0. || Age >= ActionImpactSeconds || EffectScale <= 0.f || !CanShowImpact())
+    {
+        LDHumanoidVisualDetail::Rest(ChargeEffect);
+        return;
+    }
+    if (!IsValid(ChargeEffect))
+    {
+        UWorld* World = GetWorld();
+        auto* Fx = World && FApp::CanEverRender() ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
+        UNiagaraSystem* System = Fx ? Fx->GetChargeSystem() : nullptr;
+        if (!System) { return; }
+        ChargeEffect = NewObject<UNiagaraComponent>(GetOwner(), NAME_None, RF_Transient);
+        ChargeEffect->SetAutoActivate(false);
+        ChargeEffect->SetAsset(System);
+        ChargeEffect->SetupAttachment(Pivot);
+        ChargeEffect->SetAbsolute(false, false, true);
+        ChargeEffect->RegisterComponent();
+    }
+    ChargeEffect->SetRelativeLocation(FVector(0, 0, HeightCm * .5f - HalfHeight));
+    if (ChargeEffectOnset != ActionOnset || !ChargeEffect->IsActive())
+    {
+        ChargeEffectOnset = ActionOnset;
+        ChargeEffect->Activate(true);
+    }
 }
 
 void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
@@ -1053,6 +1089,7 @@ void ULDHumanoidVisualComponent::SetReaction(uint8 Reaction, uint8 Element, floa
     ShownReaction = Reaction;
     ReactionAtServerSec = AtServerSec;
     ReactionOnset = Clock - AgeSeconds;
+    if (Reaction == uint8(ELDCombatReaction::Melt)) { ObservedMeltAge = AgeSeconds; }
     PendingReactionElement = Element;
     bPendingReaction = true;
 }
@@ -1425,6 +1462,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     const bool bRooted = (Cue & Rooted) != 0;
     PlayClip(bFalling, bRooted || bFalling ? 0.f : float(Velocity.Size2D()));
     UpdateFootsteps(Velocity, Delta, bRooted || bFalling);
+    UpdateCharge(EffectScale);
     UpdateSlice(EffectScale);
     UpdateStates(bFalling, EffectScale);
     UpdateRelease(EffectScale);
@@ -1522,6 +1560,12 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 {
                     Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Overload, GetComponentLocation());
                 }
+                else if (ShownReaction == uint8(ELDCombatReaction::Melt))
+                {
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::MeltHail, Space.TransformPosition(Feet),
+                        nullptr, nullptr, ObservedMeltAge);
+                    PendingMeltOnsets.Add(Clock - ObservedMeltAge);
+                }
                 else if (ShownReaction == uint8(ELDCombatReaction::Fog))
                 {
                     Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::FogFeet, Space.TransformPosition(Feet));
@@ -1558,11 +1602,9 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 else if (const LDSliceVfx::ESystem Own = LDSliceVfx::ReactionSystemOf(ShownReaction); Own != LDSliceVfx::ESystem::Count)
                 {
                     const bool bMine = OwnStrikeAt >= 0 && Clock - OwnStrikeAt < .6;
-                    // A reaction with a splash or zone shows at its approved radius; one that only changes the body shows
-                    // round it (a melt: the pool it leaves at the feet).
+                    // Use the approved splash radius for area reactions.
                     const float Splash = Impacts->ReactionRadiusCm(ShownReaction);
-                    const float Radius = Splash > 0.f ? Splash
-                        : ShownReaction == uint8(ELDCombatReaction::Melt) ? .85f * HeightCm : .7f * HeightCm;
+                    const float Radius = Splash > 0.f ? Splash : .7f * HeightCm;
                     const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, bMine, bOwnBody || bMine);
                     if (Radius > 0.f)
                     {
@@ -1578,6 +1620,17 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
             }
         }
         bPendingReaction = false;
+        for (int32 Index = PendingMeltOnsets.Num() - 1; Index >= 0; --Index)
+        {
+            const float Age = float(Clock - PendingMeltOnsets[Index]);
+            if (Age < LDSliceVfx::MeltMeteorDelaySeconds) { continue; }
+            PendingMeltOnsets.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+            if (CanShowImpact() && Age < LDSliceVfx::MeltDurationSeconds)
+            {
+                Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::MeltMeteor, Space.TransformPosition(Feet),
+                    nullptr, nullptr, Age);
+            }
+        }
         if (bPendingCleanse && CanShowImpact())
         {
             LDAudioFeel::BodyCue(*this, bOwnBody, ELDAudioCue::Cleanse, GetComponentLocation());

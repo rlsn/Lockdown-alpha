@@ -3717,6 +3717,13 @@ bool FLDCastThreatTierTest::RunTest(const FString&)
     const FLDObservedCastView Big=TierOf(Flight,{Hit(30000)});
     TestTrue(TEXT("A damage-only flight past the heavy share is heavy, with no marks"),LDCastLook::TierOf(Big)==LDCastLook::ETier::Heavy&&Big.Threat==0);
     TestTrue(TEXT("An ordinary damage-only flight is a strike"),LDCastLook::TierOf(TierOf(Flight,{Hit(5000)}))==LDCastLook::ETier::Strike);
+    const auto Charge=TierOf(Flight,{HudCraftEffect(ELDDemoEffectOp::Charge),HudCraftEffect(ELDDemoEffectOp::ProjectilePierce)});
+    const auto PublicWindup=LDCastLook::PublicAt(Charge,1000,1300);
+    TestTrue(TEXT("Only a composed charge has the visible charge mark; it does not change the threat tier"),
+        LDCastLook::Marks(Charge,LDCastLook::ChargeWindup)&&!LDCastLook::Marks(Big,LDCastLook::ChargeWindup)
+        &&LDCastLook::TierOf(Charge)==LDCastLook::ETier::None);
+    TestTrue(TEXT("The observer sees the charged windup while its release modules remain private"),
+        LDCastLook::Marks(PublicWindup,LDCastLook::ChargeWindup)&&PublicWindup.Ops==0&&LDCastLook::Has(Charge,LDCastLook::Pierce));
     // A wide area lowers the bar.
     const auto Area=[](int32 Cm){FLDDemoEffectDefinition E=HudCraftEffect(ELDDemoEffectOp::SelfArea);E.RadiusCm.Numerator=Cm;return E;};
     TestTrue(TEXT("A wide self area at the area share is heavy"),LDCastLook::TierOf(TierOf(Self,{Area(400),Hit(20000)}))==LDCastLook::ETier::Heavy);
