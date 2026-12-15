@@ -272,6 +272,17 @@ public:
     {
         // A fresh UserDir opens 怎么玩 by itself the first time the main menu shows.
         Pages.Add({TEXT("Front_HowTo"),[this](ALDPlayerController& PC,double Now){return PC.RootUI&&Settled(Now,3.);}});
+        if(Wanted.Contains(TEXT("Front_HowTo")))
+        {
+            for(int32 I=1;I<6;++I)
+            {
+                Pages.Add({FString::Printf(TEXT("Front_HowTo%d"),I+1),[this,I](ALDPlayerController& PC,double Now)
+                {
+                    if(Once(Now,0)){Check(Click(PC.RootUI,*FString::Printf(TEXT("Lesson%d"),I)),TEXT("Lesson topic is selectable"));}
+                    return Settled(Now,.5);
+                }});
+            }
+        }
         Pages.Add({TEXT("Front_Menu"),[this](ALDPlayerController& PC,double Now)
             {if(Once(Now,0)){Click(PC.RootUI,TEXT("HowToBack"));}return Settled(Now,1.);}});
         Pages.Add({TEXT("Front_MenuHover"),[this](ALDPlayerController& PC,double Now)
@@ -311,6 +322,11 @@ public:
                 }
                 if(Once(Now,1,1.5)){Click(PC.RootUI,TEXT("Start"));}
                 if(Once(Now,3,1.8)){Click(PC.RootUI,TEXT("HostTab"));if(ULDCommandButton* Host=FindButton(PC.RootUI,TEXT("Host"))){Host->SetKeyboardFocus();}}
+                if(Index==0&&Once(Now,5,2.2))
+                {
+                    auto* Step=FindButton(PC.RootUI,TEXT("StartAIMore"));
+                    Check(Step&&LDSlateProbeInput::SendWheel(Step,1.f)&&LDSlateProbeInput::SendWheel(Step,-1.f),TEXT("AI stepper handles both wheel directions"));
+                }
                 return Settled(Now,2.8);
             }});
             Start.Only=Index;
@@ -905,8 +921,7 @@ public:
                     if(Now-DeadAt>=.5&&Once(Now,42))
                     {
                         Check(!Ring->View().Batches.IsEmpty(),TEXT("Death build has a pending offer"));
-                        Check(Click(PC.HUDUI,TEXT("HUDCompactSpawn2")),TEXT("The second compact spawn can be clicked"));
-                        Check(Click(PC.HUDUI,TEXT("HUDDeathRecap")),TEXT("Death recap can open alongside the build"));
+                        Check(Click(PC.HUDUI,TEXT("HUDSpawnChoice2")),TEXT("The second spawn can be clicked alongside the build"));
                     }
                     if(Now-DeadAt<1.){return false;}
                     Check(PC.OwnerState.Pacing.SpawnChosen==1,TEXT("The server selected the second spawn while building"));
@@ -1410,7 +1425,7 @@ public:
                 if(!PC.HUDUI||!PC.HUDUI->Workshop||PC.OwnerState.LifePhase!=ELDLifePhase::Dead){return false;}
                 if(!PC.HUDUI->Workshop->IsOpen()&&Once(Now,2)){PC.HUDUI->ToggleWorkshop();}
                 if(!PC.HUDUI->Workshop->IsOpen()||!Settled(Now,2.)){return false;}
-                Check(PC.OwnerState.Pacing.SpawnCandidates.Num()==5&&Click(PC.HUDUI,TEXT("HUDCompactSpawn5")),TEXT("All five final spawn choices are available alongside the build"));
+                Check(PC.OwnerState.Pacing.SpawnCandidates.Num()==5&&Click(PC.HUDUI,TEXT("HUDSpawnChoice5")),TEXT("All five final spawn choices are available alongside the build"));
                 return true;
             },20.});
         }

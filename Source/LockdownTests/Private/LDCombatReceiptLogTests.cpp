@@ -4,6 +4,7 @@
 #include "Framework/LDCombatReceiptLog.h"
 #include "Misc/AutomationTest.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDHUD.h"
 #include "UI/LDTerms.h"
 #if WITH_DEV_AUTOMATION_TESTS
 namespace
@@ -106,6 +107,14 @@ bool FLDCombatReceiptBurstTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatRefusalFeedbackTest,"Lockdown.Rules.CombatRefusalFeedback",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDCombatRefusalFeedbackTest::RunTest(const FString& Parameters)
 {
+    auto* HUD=NewObject<ULDHUD>();
+    HUD->ActionSlots.SetNum(4);
+    HUD->bLaneInCombat=true;
+    HUD->ShowSkillRefusal(BurstReceipt(41,ELDCombatEntry::W,ELDCombatPhase::Rejected,ELDCombatReject::Cooldown),1,TEXT("R"),{},10.);
+    TestTrue(TEXT("A rejected skill explains the cooldown immediately on the rebound key"),
+        HUD->PersonalNotices.Num()==1&&HUD->PersonalNotices[0].Lead==TEXT("R")&&HUD->PersonalNotices[0].Text.Contains(TEXT("冷却")));
+    HUD->ShowSkillRefusal(BurstReceipt(42,ELDCombatEntry::W,ELDCombatPhase::Rejected,ELDCombatReject::Cancelled),1,TEXT("R"),{},11.);
+    TestEqual(TEXT("Cancelling does not add a refusal"),HUD->PersonalNotices.Num(),1);
     // FB-05: a server refusal of a slot press sounds the reject cue, throttled so a held key cannot spam it.
     FLDAudioCueTracker Tracker;
     TArray<ELDAudioCue> Out;

@@ -557,9 +557,9 @@ inline constexpr FCardKeyword CardKeywords[]={
 };
 
 // 规则速查「元素反应」表格的格内短句（ReactionRules 的缩写），按 ELDCombatReaction 编号。
-inline constexpr const TCHAR* ReactionBriefs[]={TEXT(""),TEXT("结算灼烧，起雾弄湿"),TEXT("较高伤害、减速，连带湿的"),
-    TEXT("较高伤害、破防，波及周围"),TEXT("双倍伤害，留下水洼"),TEXT("较高伤害、复燃，波及周围"),TEXT(""),TEXT("短时定身"),
-    TEXT("挂上更久更狠的馊"),TEXT(""),TEXT("下次技能伤害大增"),TEXT("挂上几层持久破防"),TEXT(""),TEXT("攻速大幅降低")};
+inline constexpr const TCHAR* ReactionBriefs[]={TEXT(""),TEXT("立刻结算灼烧，起雾弄湿周围"),TEXT("高伤并减速，波及附近湿的目标"),
+    TEXT("高伤并破防，波及周围敌人"),TEXT("造成双倍伤害，脚下留水洼"),TEXT("高伤并重新灼烧，波及周围"),TEXT(""),TEXT("造成伤害并短暂定身"),
+    TEXT("造成伤害，挂上更久更痛的馊"),TEXT(""),TEXT("造成伤害，下次挨技能更痛"),TEXT("造成伤害，叠加多层持久破防"),TEXT(""),TEXT("造成伤害，大幅降低攻速")};
 // 规则速查「元素」表格的「效果」列：烫、湿、麻、冻、馊。
-inline constexpr const TCHAR* ElementBriefs[]={TEXT("灼烧，可叠层"),TEXT("减移速"),TEXT("挨打放电"),TEXT("减攻速和移速"),TEXT("减治疗护盾，持续伤害")};
+inline constexpr const TCHAR* ElementBriefs[]={TEXT("持续灼烧，可叠层"),TEXT("降低移速"),TEXT("挨打时放电波及周围"),TEXT("降低攻速和移速"),TEXT("削弱治疗护盾并掉血")};
 }

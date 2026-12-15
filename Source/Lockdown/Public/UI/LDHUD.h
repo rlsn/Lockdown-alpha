@@ -333,7 +333,9 @@ private:
     void SubmitRestReady();
     void ShowRestAnswer(const FString& Text);
     // APP_SPEC §6: the field death's spawn choice, an owner intent the server decides (ALDPlayerController::SubmitSpawnChoice).
-    // The full death view lists the candidates (SpawnRows); the plate over the open build page names the one it returns at.
+    UPROPERTY() TObjectPtr<UWidget> SpawnChoicePanel;
+    UPROPERTY() TObjectPtr<UTextBlock> SpawnChoiceTitle;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> SpawnChoiceButtons;
     bool bSpawnChoiceInFlight=false;
     int32 HoveredSpawn=INDEX_NONE;
     void SubmitSpawnChoice(int32 Index);
@@ -486,39 +488,26 @@ private:
     FString ShownCommissionTip;
     // The Host's 「关闭房间」 ends the room for everyone: the first press arms it until this real time, the second closes.
     double CloseRoomArmedUntil=-1.;
-    // Both views share the death countdown, recap and authorized spawn choices.
-    UPROPERTY() TObjectPtr<UWidget> DeathView;
-    UPROPERTY() TObjectPtr<UWidget> DeathViewCentre;
-    UPROPERTY() TObjectPtr<UCanvasPanelSlot> DeathViewCentreSlot;
-    UPROPERTY() TObjectPtr<URichTextBlock> DeathViewKiller;
-    UPROPERTY() TObjectPtr<UTextBlock> DeathViewSeconds;
-    UPROPERTY() TObjectPtr<UTextBlock> DeathViewCaption;
-    UPROPERTY() TObjectPtr<UWidget> DeathViewPanels;
-    UPROPERTY() TObjectPtr<UCanvasPanelSlot> DeathViewPanelsSlot;
-    UPROPERTY() TObjectPtr<UWidget> DeathSourcesPanel;
-    UPROPERTY() TObjectPtr<ULDCommandButton> RecapToggle;
-    UPROPERTY() TObjectPtr<ULDCommandButton> DeathBuildButton;
-    bool bRecapExpanded=false;
-    UPROPERTY() TArray<TObjectPtr<UWidget>> DeathSourceRows;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> DeathSourceLabels;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> DeathSourceAmounts;
-    LDHUD::FDeathSourcesView DeathSourcesShown;
-    // Shown when the recap has no source (its heading says so).
-    UPROPERTY() TObjectPtr<UTextBlock> DeathSourcesEmpty;
-    UPROPERTY() TObjectPtr<UWidget> SpawnPanel;
-    UPROPERTY() TObjectPtr<UTextBlock> SpawnPanelTitle;
-    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> SpawnRows;
-    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> CompactSpawns;
-    UPROPERTY() TArray<TObjectPtr<UWidget>> SpawnRowKeys;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> SpawnRowNames;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> SpawnRowDistances;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> SpawnRowUnits;
-    // The lit row (the chosen or settled candidate, else the default first); INDEX_NONE without candidates.
-    int32 SpawnLit=INDEX_NONE;
-    // The full view shows: the number keys pick a spawn point.
+    UPROPERTY() TObjectPtr<UBorder> DeathBanner;
+    UPROPERTY() TObjectPtr<UTextBlock> DeathTitle;
+    UPROPERTY() TObjectPtr<UTextBlock> DeathCauseText;
+    // The killer's seat plate before the cause (a contender's kill only).
+    UPROPERTY() TObjectPtr<UWidget> DeathKillerPlate;
+    int32 DeathKillerSeat=INDEX_NONE;
+    UPROPERTY() TObjectPtr<UTextBlock> DeathCountdown;
+    // The ring beside the countdown: the share of the wait still to run (<0: unknown, no sweep).
+    float DeathRingFraction=-1.f;
+    // The recap of the death shown: a heading and one icon chain per attacker.
+    UPROPERTY() TObjectPtr<UTextBlock> DeathRecapHeading;
+    UPROPERTY() TObjectPtr<UWidget> DeathRecapContainer;
+    UPROPERTY() TObjectPtr<ULDCommandButton> DeathWorkshopButton;
+    // One icon chain per recap row (LDRecapChain), rebuilt only when its row changes.
+    UPROPERTY() TArray<TObjectPtr<UHorizontalBox>> DeathRecapRows;
+    TArray<LDHUD::FRecapChain> DeathRecapShown;
+    // ST-03 (mock C1): the health-line timeline of the recap window, painted from DeathTimelineShown.
+    UPROPERTY() TObjectPtr<UWidget> DeathTimelineChart;
+    LDHUD::FDeathTimelineView DeathTimelineShown;
     bool bDeathViewShown=false;
-    // The name lines' style sets (a grey sentence around a bold name) at RichStylesScale; rebuilt when the text scale changes.
-    UPROPERTY() TObjectPtr<UDataTable> DeathViewKillerStyles;
     float RichStylesScale=0.f;
     void ApplyRichScale(float Scale);
     UPROPERTY() TObjectPtr<UBorder> MapColumn;
@@ -661,6 +650,9 @@ private:
     // The seat block's box: the storage's body column follows it.
     UPROPERTY() TObjectPtr<USizeBox> BodySlot;
     UPROPERTY() TArray<FLDHUDActionSlot> ActionSlots;
+    friend class FLDCombatRefusalFeedbackTest;
+    void ShowSkillRefusal(const FLDCombatActionReceipt& Receipt,int32 Index,const FString& Key,
+        TConstArrayView<FLDCombatStatusView> Statuses,double Now);
     // The hovered slot's full description (#328 §3 live skill tooltip + Alt/C expandable formula breakdown).
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> ActionDetailSlot;
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailName;

@@ -431,6 +431,17 @@ bool FLDControlFeelAutoAttackAfterCastTest::RunTest(const FString& Parameters)
     Receive(AutoAttack,ELDOrderStatus::Rejected,ELDOrderFailure::TargetUnavailable);
     TestEqual(TEXT("An ordinary attack refusal still posts its notice"),PC->FeedbackSerial(),NoticeBefore+1);
 
+    RefusedCast.Identity={1,1,8,2};
+    Remember(RefusedCast);
+    Receive(RefusedCast,ELDOrderStatus::Activated,ELDOrderFailure::None);
+    Nav.Local={1,1,9,2};
+    Nav.bLocalPending=true;
+    const uint32 BeforeInterrupt=PC->FeedbackSerial();
+    Receive(RefusedCast,ELDOrderStatus::Cancelled,ELDOrderFailure::Superseded);
+    TestTrue(TEXT("A new order interrupting an approach explains the missing cast even while pending"),
+        PC->FeedbackSerial()==BeforeInterrupt+1&&PC->IntentFeedback.Contains(TEXT("施法")));
+    Nav.ResetLife();
+
     // CB-01 review: a press that replaces a walk into cast range also drops the Shift steps behind that walk, as a newer
     // non-Shift order does; none of them may start while the press winds up.
     {

@@ -531,10 +531,11 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         Card->AddChildToVerticalBox(Head)->SetPadding(FMargin(30,22,30,0));
         HowToTitle=LDPopup::Line(WidgetTree,FString(),32.f,LDPopup::TextInk,Scale,LDUIFonts::ERole::Title);
         Card->AddChildToVerticalBox(HowToTitle)->SetPadding(FMargin(30,8,30,0));
-        LessonStep=DesignText(FString(),32,LDAstra::Linen,LDUIFonts::ERole::Title);
-        LessonStep->SetJustification(ETextJustify::Center);
-        Card->AddChildToVerticalBox(RootPainted(WidgetTree,LessonStep,FMargin(22,58),[](const LDUIPaint::FContext& P)
-            {LDAstra::GlassPanel(P,P.Layer,BoxOf(P));}))->SetPadding(FMargin(30,20));
+        LessonImage=WidgetTree->ConstructWidget<UImage>();
+        LessonImage->SetVisibility(ESlateVisibility::HitTestInvisible);
+        auto* Fit=WidgetTree->ConstructWidget<UScaleBox>();Fit->SetStretch(EStretch::ScaleToFit);Fit->SetContent(LessonImage);
+        auto* Photo=WidgetTree->ConstructWidget<USizeBox>();Photo->SetHeightOverride(316.f);Photo->SetContent(Fit);
+        Card->AddChildToVerticalBox(Photo)->SetPadding(FMargin(30,12));
         HowToLines=WidgetTree->ConstructWidget<UVerticalBox>();
         Card->AddChildToVerticalBox(HowToLines)->SetPadding(FMargin(30,4,30,0));
         Card->AddChildToVerticalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -543,9 +544,6 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         auto* Pager=WidgetTree->ConstructWidget<UHorizontalBox>();
         LessonPrevious=LDPopup::Ghost(WidgetTree,TEXT("上一页"),[this](){ShowHowTo(HowToIndex-1);},TEXT("HowToPrevious"),Scale);
         Pager->AddChildToHorizontalBox(LessonPrevious)->SetVerticalAlignment(VAlign_Center);
-        auto* Demo=MakeButton(TEXT("分步演示"),TEXT("LessonDemo"),[this](){LessonStage=(LessonStage+1)%3;ShowLessonStep();});
-        FrontAction(Demo,false,DesignPx(20),FMargin(14,12));
-        Pager->AddChildToHorizontalBox(Demo)->SetVerticalAlignment(VAlign_Center);
         // One pip per card, the current one orange.
         auto* Pips=WidgetTree->ConstructWidget<USizeBox>();
         Pips->SetWidthOverride(34.f*LDTerms::HowToCards+6.f*(LDTerms::HowToCards-1));Pips->SetHeightOverride(5.f);
@@ -627,6 +625,8 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         FrontAction(HostButton,true,DesignPx(27),FMargin(30,18));
         {
             auto* Stepper=WidgetTree->ConstructWidget<UHorizontalBox>();
+            StartAIRow=Stepper;
+            Stepper->SetVisibility(ESlateVisibility::Visible);
             Stepper->AddChildToHorizontalBox(LDPopup::Line(WidgetTree,TEXT("AI 对手"),20.f,LDPopup::Soft,Scale))->SetVerticalAlignment(VAlign_Center);
             StartAIFewer=MakeButton(TEXT("−"),TEXT("StartAIFewer"),[this](){StepStartAI(-1);});
             FrontAction(StartAIFewer,false,DesignPx(28),FMargin(24,14));
@@ -1535,7 +1535,7 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
         }
     }
     // AI opponents: the Host's counters, a guest's figure; the test field takes real players only, so the row goes away.
-    if(AIRow){AIRow->SetVisibility(bCurrent&&!Lobby.PracticeSelected?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);}
+    if(AIRow){AIRow->SetVisibility(bCurrent&&!Lobby.PracticeSelected?(bHost?ESlateVisibility::Visible:ESlateVisibility::HitTestInvisible):ESlateVisibility::Collapsed);}
     // The stepper's cells (button → face → cell) show for the Host only.
     for(ULDCommandButton* Step:{AIFewerButton.Get(),AIMoreButton.Get()})
     {
@@ -2012,20 +2012,6 @@ void ULDUIRoot::OpenCodex()
     CodexBack->SetKeyboardFocus();
 }
 
-void ULDUIRoot::ShowLessonStep()
-{
-    const auto Keys=HowToKeys();
-    const FString Steps[][3]={
-        {TEXT("广场喷漆"),TEXT("拿到徽章"),TEXT("送去栈桥")},
-        {TEXT("点地面"),TEXT("点对手"),TEXT("追上普攻")},
-        {TEXT("按住 ")+Keys.Q,TEXT("松开出手"),TEXT("命中回劲")},
-        {TEXT("按 ")+Keys.Build,TEXT("选重击"),TEXT("装到 ")+Keys.W},
-        {TEXT("按住 ")+Keys.Stats,TEXT("选一维"),TEXT("松开提交")},
-        {TEXT("泼水"),TEXT("电弧"),TEXT("导电")}};
-    TArray<FString> Shown;
-    for(int32 I=0;I<3;++I){Shown.Add(I==LessonStage?TEXT("「")+Steps[HowToIndex][I]+TEXT("」"):Steps[HowToIndex][I]);}
-    LessonStep->SetText(FText::FromString(FString::Join(Shown,TEXT("   →   "))));
-}
 
 void ULDUIRoot::ShowHowTo(int32 Index)
 {
@@ -2034,7 +2020,10 @@ void ULDUIRoot::ShowHowTo(int32 Index)
     HowToCount->SetText(FText::FromString(FString::Printf(TEXT("%02d"),HowToIndex+1)));
     const int32 Topic=(HowToIndex+LDTerms::HowToCards-1)%LDTerms::HowToCards;
     HowToTitle->SetText(FText::FromString(LDTerms::HowToTitle(Topic)));
-    LessonStage=0;ShowLessonStep();
+    const FString Package=LDUIBackgrounds::LessonPackage(HowToIndex);
+    UTexture2D* Texture=LoadObject<UTexture2D>(nullptr,*(Package+TEXT(".")+FPaths::GetCleanFilename(Package)));
+    if(!Texture){UE_LOG(LogLDUI,Error,TEXT("LD_UI_LESSON_MISSING %s"),*Package);}
+    LessonImage->SetBrushFromTexture(Texture,true);
     LessonPrevious->SetIsEnabled(HowToIndex>0);
     SetLine(Cast<UTextBlock>(LessonNext->GetContent()),HowToIndex==LDTerms::HowToCards-1?TEXT("开始游戏"):TEXT("下一页"));
     for(int32 I=0;I<LessonTabs.Num();++I){LDPopup::RefreshRailTab(LessonTabs[I],I==HowToIndex,23.f,AppliedTextScale);}
@@ -2142,6 +2131,24 @@ void ULDUIRoot::UpdateStartControls()
     SetLine(StartAIFigure,FString::FromInt(AI));
     if(StartAIFewer){StartAIFewer->SetIsEnabled(!bBusy&&AI>0);}
     if(StartAIMore){StartAIMore->SetIsEnabled(!bBusy&&AI<LDMatchLifecycle::MaxOpponents);}
+}
+
+FReply ULDUIRoot::NativeOnMouseWheel(const FGeometry& Geometry,const FPointerEvent& Event)
+{
+    if(Confirm==ELDRootConfirm::None&&!bMenuOpen&&!bSettingsWasOpen&&Event.GetWheelDelta()!=0.f)
+    {
+        const bool bStart=bStartPage&&HostFields&&HostFields->IsVisible()&&!bFrontendHidden;
+        const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+        UWidget* Row=bStart?StartAIRow.Get():bInLobby&&PC&&PC->OwnerState.bLobbyHost?AIRow.Get():nullptr;
+        if(Row&&Row->IsVisible()&&Row->GetCachedGeometry().IsUnderLocation(Event.GetScreenSpacePosition()))
+        {
+            const bool bUp=Event.GetWheelDelta()>0.f;
+            ULDCommandButton* Button=bStart?(bUp?StartAIMore.Get():StartAIFewer.Get()):(bUp?AIMoreButton.Get():AIFewerButton.Get());
+            if(Button&&Button->GetIsEnabled()&&Button->IsVisible()){Button->OnClicked.Broadcast();}
+            return FReply::Handled();
+        }
+    }
+    return Super::NativeOnMouseWheel(Geometry,Event);
 }
 
 void ULDUIRoot::StepStartAI(int32 Delta)
@@ -2587,7 +2594,7 @@ void ULDUIRoot::ShowRulesTab(int32 Tab)
         const auto& Params=Content->Parameters;
         TArray<FString> Lengths;
         for(const int64 Ms:Params.FieldSegmentsMs){Lengths.Add(MinutesText(Ms));}
-        Lines.Insert(FString::Printf(TEXT("赛程：%s段野外 %s 分钟，终局 %s 分钟。终局喷满抢章送栈桥，击杀不决定胜负。"),
+        Lines.Insert(FString::Printf(TEXT("赛程：共%s段野外（时长 %s 分钟），之后进入 %s 分钟终局。终局靠抢章送栈桥定胜负，击杀不决定输赢。"),
             *CountWord(Lengths.Num()),*FString::Join(Lengths,TEXT(" / ")),*MinutesText(Params.ShowdownDurationMs)),0);
     }
     bool bFirstRule=true;
@@ -2632,17 +2639,17 @@ void ULDUIRoot::ShowElementsTable(const FLDDemoContentDefinitions& Content)
     const FLDDemoElementParameters& E=P.Elements;
     const float Scale=AppliedTextScale;
     const FString Numbers[]={
-        FString::Printf(TEXT("每层每秒 %s + %s 技能强度，每 %s 一跳；每层持续 %s，最多 %lld 层；技能挂上的前 %lld 层每层每秒至少 %s × 技能伤害"),
+        FString::Printf(TEXT("每层每秒 %s + %s 技能强度（每 %s 跳一次），持续 %s，最多 %lld 层；技能挂上的前 %lld 层，每层每秒不低于技能伤害的 %s"),
             *RulesPoints(P.BurnPerSecP2),*RulesPercent(P.BurnAPRatioBp),*RulesSeconds(P.BurnTickMs),*RulesSeconds(P.BurnMs),P.BurnMaxStacks,
             P.BurnMaxStacks,*RulesPercent(E.BurnSkillRatioPerSecBp)),
-        FString::Printf(TEXT("移速降低 %s，持续 %s"),*RulesPercent(P.WetSlowBp),*RulesSeconds(P.WetMs)),
-        FString::Printf(TEXT("每受到 %lld 次直接命中，对自己和 %s 米内其他敌人造成 %s × R；持续 %s"),
-            E.ShockEveryNthHit,*RulesMeters(E.ShockSplashRadiusCm),*RulesPercent(E.ShockRatioBp),*RulesSeconds(E.ShockMs)),
-        FString::Printf(TEXT("攻速降低 %s、移速降低 %s，持续 %s"),*RulesPercent(E.ChillAttackSlowBp),*RulesPercent(E.ChillMoveSlowBp),*RulesSeconds(E.ChillMs)),
-        FString::Printf(TEXT("治疗与护盾降低 %s；每秒 %s + %s 技能强度，每 %s 一跳，持续 %s；技能挂上的每秒至少 %s × 技能伤害"),
-            *RulesPercent(E.RotHealCutBp),*RulesPoints(E.RotPerSecP2),*RulesPercent(E.RotAPRatioPerSecBp),*RulesSeconds(E.RotTickMs),*RulesSeconds(E.RotMs),
+        FString::Printf(TEXT("移速 -%s，持续 %s"),*RulesPercent(P.WetSlowBp),*RulesSeconds(P.WetMs)),
+        FString::Printf(TEXT("持续 %s；每挨 %lld 次直接命中，对自己和 %s 米内其他敌人造成 %s × R"),
+            *RulesSeconds(E.ShockMs),E.ShockEveryNthHit,*RulesMeters(E.ShockSplashRadiusCm),*RulesPercent(E.ShockRatioBp)),
+        FString::Printf(TEXT("攻速 -%s、移速 -%s，持续 %s"),*RulesPercent(E.ChillAttackSlowBp),*RulesPercent(E.ChillMoveSlowBp),*RulesSeconds(E.ChillMs)),
+        FString::Printf(TEXT("持续 %s；受治疗与护盾 -%s，每秒 %s + %s 技能强度（每 %s 跳一次）；技能挂上的每秒不低于技能伤害的 %s"),
+            *RulesSeconds(E.RotMs),*RulesPercent(E.RotHealCutBp),*RulesPoints(E.RotPerSecP2),*RulesPercent(E.RotAPRatioPerSecBp),*RulesSeconds(E.RotTickMs),
             *RulesPercent(E.RotSkillRatioPerSecBp)),
-        FString::Printf(TEXT("%s + %s ×（等级 − 1）+ %s 技能强度；技能挂上的元素至少 %s × 技能伤害"),
+        FString::Printf(TEXT("%s + %s ×（等级 − 1）+ %s 技能强度；技能挂上的元素不低于技能伤害的 %s"),
             *RulesPoints(P.ReactionBaseP2),*RulesPoints(P.ReactionPerLevelP2),*RulesPercent(P.ReactionAPRatioBp),*RulesPercent(E.ElementSkillRatioBp))};
     const auto AddRow=[this](UWidget* First,UWidget* Second,UWidget* Third,const FMargin& Pad)
     {
@@ -2662,7 +2669,7 @@ void ULDUIRoot::ShowElementsTable(const FLDDemoContentDefinitions& Content)
         const bool bBase=Index==5;
         UTextBlock* NameCell=LDPopup::Line(WidgetTree,bBase?FString(TEXT("R")):FString(RulesElementTerm(Index)),22.f,
             bBase?LDPopup::TextInk:RulesElementInk(Index),Scale,LDUIFonts::ERole::Title);
-        UTextBlock* EffectCell=LDPopup::Line(WidgetTree,bBase?FString(TEXT("反应伤害")):FString(LDTerms::ElementBriefs[Index]),17.f,LDPopup::Soft,Scale,
+        UTextBlock* EffectCell=LDPopup::Line(WidgetTree,bBase?FString(TEXT("反应基准伤害")):FString(LDTerms::ElementBriefs[Index]),17.f,LDPopup::Soft,Scale,
             LDUIFonts::ERole::Body,true);
         URichTextBlock* NumberCell=LDPopup::RichLine(WidgetTree,RulesTableStyles,Numbers[Index]);
         NumberCell->SetAutoWrapText(true);

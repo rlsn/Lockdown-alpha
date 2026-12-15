@@ -5960,47 +5960,47 @@ TArray<FString> FieldRulesPage(const FLDDemoContentDefinitions* Content)
     if(!Content){Lines.Add(TEXT("内容数据同步中"));return Lines;}
     const FLDDemoContentParameters& P=Content->Parameters;
     const TCHAR* XP=LDTerms::Experience;
-    Lines.Add(FString::Printf(TEXT("%s：落地后 %s内，落点 %s 米内离得最近的人拿走（复活保护中不算）；+%lld %s、+%lld 属性点，回 %s 生命、+%s 劲，移速 +%s 持续 %s。"),
+    Lines.Add(FString::Printf(TEXT("%s：落地后 %s内，站在落点 %s 米内且离得最近的人拿到（处于复活保护时不算）。拿到后 +%lld %s、+%lld 属性点，回复 %s 最大生命和 +%s 劲，移速 +%s 持续 %s。"),
         LDTerms::Airdrop,*HudSeconds(P.AirdropExpireMs),*HudRationalMeters(P.AirdropPickupRadiusCm),P.AirdropRewardXP,XP,P.AirdropRewardPoints,
         *HudPercent(P.AirdropHealMaxHPBp),*HudPoints(P.AirdropMomentumP2),*HudPercent(P.AirdropMoveSpeedBp),*HudSeconds(P.AirdropMoveSpeedMs)));
-    Lines.Add(FString::Printf(TEXT("挂牌营地：每段野外开段 %s 公开一个%s挂牌，F%lld 起再挂一个%s；清空它那一击的人 +%lld / +%lld 属性点；清空时没算到任何人头上就当场作废，段末没人领也作废。"),
+    Lines.Add(FString::Printf(TEXT("挂牌营地：每段野外开场 %s后标出一个%s，第 %lld 段野外起还会多标一个%s。打掉营地最后一击的人拿 +%lld / +%lld 属性点；若最后一击没算到任何玩家头上，或本段结束无人清空，挂牌直接作废。"),
         *HudSeconds(P.CampMarkRevealMs),LDTerms::CampHigh,P.CampEliteOpenSegment,LDTerms::CampElite,P.CampMarkHighPoints,P.CampMarkElitePoints));
     if(P.CommissionFirstSegment>=1)
     {
         // FL-01: the reward is COMMISSION.BaseXP grown like a camp reward for the segment, the two-camp route its MidRewardRatio
         // (LDFieldCommissions::RewardXP).
-        Lines.Add(FString::Printf(TEXT("%s（F%lld 起每段一次）：亲手清 1 个%s拿满额 %s（%lld 起，随营地成长），或亲手清 2 个%s拿满额的 %s，二选一；别人（含 AI）先清掉委托营地，那条路线作废；本段结束没完成就过期。"),
+        Lines.Add(FString::Printf(TEXT("%s：第 %lld 段野外起每段发一次，两条路线二选一——亲手清 1 个%s拿满额%s（%lld 起，随营地强化提升），或亲手清 2 个%s拿满额的 %s。目标营地被别人（含 AI）抢先清掉时，对应路线作废；本段结束未完成也会过期。"),
             LDTerms::CommissionTitle,P.CommissionFirstSegment,LDTerms::CampElite,XP,P.CommissionBaseXP,LDTerms::CampHigh,*HudPercent(P.CommissionMidRewardBp)));
     }
     const auto& O=P.Objective;
-    Lines.Add(FString::Printf(TEXT("%s（F1、F3）：圈里只有一个人才喷得动，进来第二个人就暂停；离圈或被硬控清零，复活保护中不算；先喷满 %s 的人 +%d 属性点。"),
+    Lines.Add(FString::Printf(TEXT("%s：第 1、3 段野外开放。圈内只有你一人时才会涨进度，先喷满 %s 的人 +%d 属性点。进来第二个人就暂停，离圈或吃硬控会清空进度，复活保护期间站在圈里不算。"),
         LDTerms::MiniFlag,*HudSeconds(O.FlagSprayMs),O.FlagPoints));
-    Lines.Add(FString::Printf(TEXT("%s（F2）：能进不能出，栏杆不挡远程攻击。至少两人入场后，最后生还者提前获胜；超时只比圈内生还者对圈内对手的伤害，平手看谁最后一击更早。胜者得 %d 属性点，入场每满 %d 人再加 1 点（每人只算一次，阵亡也算）。"),
+    Lines.Add(FString::Printf(TEXT("%s：第 2 段野外开放，能进不能出，栏杆不挡远程攻击。至少 2 人入场后开打，最后活下来的人提前胜出；超时只比圈内活人对圈内对手的总伤害，平手看谁最后一击更早。胜者拿 %d 属性点，入场每满 %d 人再加 1 点（每人只计一次，阵亡也算）。"),
         LDTerms::Arena,O.ArenaPoints,O.ArenaEntrantsPerPoint));
     const auto& X=P.Explore;
-    Lines.Add(FString::Printf(TEXT("%s：在柜旁 %s 米内站 %s 打开，离开、挨打或被硬控就断；一次只能一个人开，开的人 +%d 属性点。"),
+    Lines.Add(FString::Printf(TEXT("%s：贴近柜子 %s 米内读条 %s 即可打开，成功开启 +%d 属性点。同一时间只能一人操作，中途离开范围、挨打或吃硬控都会打断。"),
         LDTerms::Locker,*HudRationalMeters(X.LockerRadiusCm),*HudSeconds(X.LockerChannelMs),X.LockerPoints));
-    Lines.Add(FString::Printf(TEXT("%s：每局一个，随机出现在某座营地旁，不还手只逃，%s后离开；最后一击 +%d 属性点。"),
+    Lines.Add(FString::Printf(TEXT("%s：每局只刷 1 个，随机出现在某座营地旁，挨打不还手只会逃跑，%s后撤离；补到最后一击的人 +%d 属性点。"),
         LDTerms::Peddler,*HudSeconds(X.PeddlerStayMs),X.PeddlerPoints));
     {
         const FLDDemoMonsterDefinition* Row=Content->Monsters.FindByPredicate([Content](const FLDDemoMonsterDefinition& Each)
             {return Each.Tier==ELDDemoCampTier::Boss&&Each.Id==Content->Boss.Id;});
         FString Leave=FString::Printf(TEXT("野外 %s 时"),*HudSeconds(Content->Boss.LeaveAtMs));
         for(int32 Segment=0;Segment<FLDTimelineParameters::TimedSegments;++Segment)
-        {if(LDPacing::FieldSegmentEndMs(P,Segment)==Content->Boss.LeaveAtMs){Leave=FString::Printf(TEXT("F%d 结束"),Segment+1);}}
-        Lines.Add(FString::Printf(TEXT("%s：只认最后一击，+%lld %s、五维各 +%lld；%s还没倒就走。"),
+        {if(LDPacing::FieldSegmentEndMs(P,Segment)==Content->Boss.LeaveAtMs){Leave=FString::Printf(TEXT("第 %d 段野外结束"),Segment+1);}}
+        Lines.Add(FString::Printf(TEXT("%s：奖励只认最后一击，补刀者拿 +%lld %s、五维各 +%lld。到%s还没倒就会收工离场。"),
             LDTerms::Boss,Row?Row->RewardXP:0,XP,P.BossStatPoints,*Leave));
     }
-    Lines.Add(FString::Printf(TEXT("%s：%lld 级以上、等级唯一最高的人公开大概位置；在榜上每活 %s +1 属性点；淫掉他的人拿悬赏 +%lld %s、+%lld 属性点和一组 %lld 选一的牌。"),
+    Lines.Add(FString::Printf(TEXT("%s：达到 %lld 级且等级全场唯一最高的人会公开大概位置，在榜期间每存活 %s +1 属性点。击杀他的人拿走悬赏：+%lld %s、+%lld 属性点，以及一组 %lld 选 1 的牌。"),
         LDTerms::Leader,P.LeaderMinLevel,*HudSeconds(P.LeaderSurvivalPointMs),P.BountyXP,XP,P.BountyPoints,P.BountyCardOffer));
     const auto& A=P.Affix;
-    Lines.Add(FString::Printf(TEXT("营地词条（清空那一击的人拿）：%s +%d 属性点；%s +%d 属性点；%s +%d 属性点（每人每局限 %d 次）；%s %s ×%s；%s、%s只变强。"),
+    Lines.Add(FString::Printf(TEXT("营地词条：词条奖励归清空营地最后一击的人。%s +%d 属性点；%s +%d 属性点；%s +%d 属性点（每人每局最多 %d 次）；%s给 %s ×%s；%s和%s只强化野怪，不额外给奖。"),
         LDTerms::AffixName(ELDCampAffix::Fridge),A.FridgePoints,LDTerms::AffixName(ELDCampAffix::Bonus),A.BonusPoints,
         LDTerms::AffixName(ELDCampAffix::Audit),A.AuditPoints,A.AuditSkillPointsMax,LDTerms::AffixName(ELDCampAffix::Teambuild),XP,
         *HudDecimal(double(A.TeambuildXPScaleBp)/10000.),LDTerms::AffixName(ELDCampAffix::Overtime),LDTerms::AffixName(ELDCampAffix::Layoff)));
     if(P.KillPointsPerSegment>0)
     {
-        Lines.Add(FString::Printf(TEXT("击杀选手：每段野外的前 %lld 次击杀各 +1 属性点，之后只给%s；助攻 +%lld 属性点。"),P.KillPointsPerSegment,XP,P.AssistPoints));
+        Lines.Add(FString::Printf(TEXT("击杀选手：每段野外前 %lld 次击杀各 +1 属性点，超出后只给%s；每次助攻 +%lld 属性点。"),P.KillPointsPerSegment,XP,P.AssistPoints));
     }
     return Lines;
 }
@@ -6082,8 +6082,10 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
     switch(Tab)
     {
     case ERulesTab::Flow:
-        Lines={TEXT("野外 ×3 → 每段后休息 R1–R3 → 终局抢地盘。"),TEXT("野外：打野怪升级，抢野外事件拿属性点，随时选牌和装卸。"),
-            TEXT("阵亡：等待后从几个复活点选一处复活，等待中可以构筑。"),TEXT("休息：装牌、换投送、逛商店、洗点；全员准备后提前结束。")};
+        Lines={TEXT("对局共三段野外，每段结束后休息一次，最后进入终局抢地盘。"),
+            TEXT("野外：打野升级、抢野外事件赚属性点；打野期间随时可以选牌和装卸构筑。"),
+            TEXT("阵亡：倒地后等待复活，期间可从多个复活点选一处落地，也能趁空调整构筑。"),
+            TEXT("休息：用来装牌、换技能投送、逛商店和洗点；全场玩家都点准备后提前开打。")};
         if(Content)
         {
             // FL-10: the drifts that otherwise go silent.
@@ -6091,19 +6093,19 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
             // FL-08: the wait grows with the level (spec §10.4).
             if(P.RespawnBaseMs>0)
             {
-                Lines[2]=FString::Printf(TEXT("阵亡：等 %s + 每级 %s 再复活，级越高等越久；等的时候从几个复活点选一处，也可以构筑。"),
+                Lines[2]=FString::Printf(TEXT("阵亡：基础等待 %s，每升 1 级多等 %s（等级越高越久）。等待期间可任选复活点，也能照常调整构筑。"),
                     *HudSeconds(P.RespawnBaseMs),*HudSeconds(P.RespawnPerLevelMs));
             }
             if(P.Momentum.IdleDelayMs>0)
             {
-                Lines.Add(FString::Printf(TEXT("劲：脱战 %s后慢慢回到 %s。"),*HudSeconds(P.Momentum.IdleDelayMs),*HudPoints(P.Momentum.StartP2)));
+                Lines.Add(FString::Printf(TEXT("劲：脱战 %s后，会自动慢慢回到 %s。"),*HudSeconds(P.Momentum.IdleDelayMs),*HudPoints(P.Momentum.StartP2)));
             }
         }
         if(Content&&Content->Parameters.CampGrowthMaxStage>0)
         {
             // FL-03: why a camp hits harder later, with the numbers of one stage.
             const FLDDemoContentParameters& P=Content->Parameters;
-            Lines.Add(FString::Printf(TEXT("营地会变强：每过一段野外，之后刷出的营地强化 %lld 级（每级生命 +%s、攻击 +%s、抗性 +%s，最多 %lld 级）；%s从 F%lld、%s从 F%lld 开放。"),
+            Lines.Add(FString::Printf(TEXT("营地变强：每过一段野外，新刷出的营地会强化 %lld 级（每级生命 +%s、攻击 +%s、抗性 +%s，上限 %lld 级）。%s从第 %lld 段野外开放，%s从第 %lld 段野外开放。"),
                 P.CampGrowthStagesPerSegment,*HudPercent(P.CampGrowthHPPerStageBp),*HudPercent(P.CampGrowthAttackPerStageBp),*HudPoints(P.CampGrowthResistPerStageP2),
                 P.CampGrowthMaxStage,LDTerms::CampUpper,P.CampUpperOpenSegment,LDTerms::CampElite,P.CampEliteOpenSegment));
         }
@@ -6112,28 +6114,28 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
         Lines=FieldRulesPage(Content);
         break;
     case ERulesTab::Build:
-        Lines={TEXT("每个 Q/W/E 选一种投送（投掷 / 方向 / 锁定 / 自身），构筑牌装在技能上，被动牌装在本体。"),
-            TEXT("所有已装牌共用一个容量，每升一级 +1；每张牌给它那一维 +1 属性点。"),
-            TEXT("右键只收进背包。"),
-            TEXT("闲置牌可以卖成属性点或三张换一包构筑牌；商店买牌与卖牌在下一步操作前可撤回。")};
+        Lines={TEXT("每个 Q/W/E 技能都要选一种投送方式（投掷 / 方向 / 锁定 / 自身）；构筑牌装进技能槽，被动牌装在本体上。"),
+            TEXT("所有已装的牌共用总容量，人物每升 1 级容量 +1；每装一张牌，还会给它所属那一维 +1 属性点。"),
+            TEXT("右键点击已装的牌会卸回背包，不会直接卖掉。"),
+            TEXT("背包里的闲置牌可以卖成属性点，也能 3 张合成一包新构筑牌；商店买牌和卖牌，在做出下一步操作前都可撤回。")};
         break;
     case ERulesTab::Elements:
     {
         if(!Content){Lines.Add(TEXT("内容数据同步中"));break;}
         const FLDDemoContentParameters& P=Content->Parameters;
         const FLDDemoElementParameters& E=P.Elements;
-        Lines.Add(FString::Printf(TEXT("烫：每层每秒 %s + %s 技能强度伤害，每 %s 一跳；每层持续 %s，上限 %lld 层。技能挂上的前 %lld 层，每层每秒至少 %s × 该技能伤害。"),
+        Lines.Add(FString::Printf(TEXT("烫：持续灼烧，每层每秒造成 %s + %s 技能强度伤害（每 %s 跳一次），单层持续 %s，最多叠 %lld 层。由技能挂上的前 %lld 层，每层每秒伤害不低于该技能伤害的 %s。"),
             *HudPoints(P.BurnPerSecP2),*HudPercent(P.BurnAPRatioBp),*HudSeconds(P.BurnTickMs),*HudSeconds(P.BurnMs),P.BurnMaxStacks,
             P.BurnMaxStacks,*HudPercent(E.BurnSkillRatioPerSecBp)));
         Lines.Add(FString::Printf(TEXT("湿：移速降低 %s，持续 %s。"),*HudPercent(P.WetSlowBp),*HudSeconds(P.WetMs)));
-        Lines.Add(FString::Printf(TEXT("麻：每受到 %lld 次直接命中，对自己与 %s 米内的其他敌人造成 %s × R 伤害；持续 %s。"),
-            E.ShockEveryNthHit,*HudRationalMeters(E.ShockSplashRadiusCm),*HudPercent(E.ShockRatioBp),*HudSeconds(E.ShockMs)));
+        Lines.Add(FString::Printf(TEXT("麻：持续 %s。期间每受到 %lld 次直接命中，就会对自己和 %s 米内其他敌人造成 %s × R 伤害。"),
+            *HudSeconds(E.ShockMs),E.ShockEveryNthHit,*HudRationalMeters(E.ShockSplashRadiusCm),*HudPercent(E.ShockRatioBp)));
         Lines.Add(FString::Printf(TEXT("冻：攻速降低 %s、移速降低 %s，持续 %s。"),
             *HudPercent(E.ChillAttackSlowBp),*HudPercent(E.ChillMoveSlowBp),*HudSeconds(E.ChillMs)));
-        Lines.Add(FString::Printf(TEXT("馊：受到的治疗与护盾降低 %s；每秒 %s + %s 技能强度伤害，每 %s 一跳；持续 %s。技能挂上的每秒至少 %s × 该技能伤害。"),
-            *HudPercent(E.RotHealCutBp),*HudPoints(E.RotPerSecP2),*HudPercent(E.RotAPRatioPerSecBp),*HudSeconds(E.RotTickMs),*HudSeconds(E.RotMs),
+        Lines.Add(FString::Printf(TEXT("馊：持续 %s。期间受到的治疗与护盾减少 %s，且每秒受到 %s + %s 技能强度伤害（每 %s 跳一次）。由技能挂上的馊，每秒伤害不低于该技能伤害的 %s。"),
+            *HudSeconds(E.RotMs),*HudPercent(E.RotHealCutBp),*HudPoints(E.RotPerSecP2),*HudPercent(E.RotAPRatioPerSecBp),*HudSeconds(E.RotTickMs),
             *HudPercent(E.RotSkillRatioPerSecBp)));
-        Lines.Add(FString::Printf(TEXT("R = %s + %s ×（等级 − 1）+ %s 技能强度；技能挂上的元素 R 至少 %s × 该技能伤害（释放时的等级成长与牌加成，乘区与抗性之前）。"),
+        Lines.Add(FString::Printf(TEXT("R = %s + %s ×（等级 − 1）+ %s 技能强度（麻和元素反应的基准伤害）。由技能挂上的元素，其 R 不低于该技能伤害的 %s（按施法时含等级和构筑牌加成的技能伤害算，不含其他增伤与抗性）。"),
             *HudPoints(P.ReactionBaseP2),*HudPoints(P.ReactionPerLevelP2),*HudPercent(P.ReactionAPRatioBp),*HudPercent(E.ElementSkillRatioBp)));
         break;
     }
@@ -6156,25 +6158,25 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
         }
         break;
     case ERulesTab::Final:
-        Lines={TEXT("喷满拿章：圈里人人各喷各的，人多不变慢；硬控、离圈、阵亡退回已越过的台阶。"),
-            TEXT("第一个喷满的拿到徽章和一层护盾，其他人清零，地盘关到这枚徽章没了。"),
-            TEXT("送到栈桥：带着徽章在栈桥尽头的交章点站满读条交章 +1；死了或被掏兜，徽章掉在原地谁捡谁送。"),
-            TEXT("徽章从喷满起走表，到点作废。先交满的人赢；时间到比交章数、谁先交到、喷成次数。")};
-        if(Content&&Content->Parameters.TurfWinScore>0&&Content->Parameters.TurfEmblemLifeMs>0)
-        {
-            Lines.Last()=FString::Printf(TEXT("徽章喷满起 %s 作废。先交满 %lld 枚的人赢；时间到比交章数、谁先交到、喷成次数。"),
-                *HudSeconds(Content->Parameters.TurfEmblemLifeMs),Content->Parameters.TurfWinScore);
-        }
+        Lines={TEXT("喷满拿章：站在地盘圈里各自累计喷漆进度，人多也不会变慢；吃硬控、离圈或阵亡时，进度退回到最近越过的进度档。最先喷满的人拿走徽章并获得一层护盾，其他人进度清零，地盘暂时关闭直到这枚徽章消失。"),
+            TEXT("送到栈桥：带章站进栈桥尽头的圈，读条结束就交成一枚。阵亡或被掏兜会掉章，谁捡到谁就能送。"),
+            TEXT("胜负规则：徽章从喷满开始计时，超时自动作废。率先交满目标枚数的人获胜；时间到还没人交满，依次比交章数、谁先交到、喷满次数。")};
         if(Content&&Content->Parameters.TurfSprayPointCap>0&&Content->Parameters.TurfSprayPoints>0)
         {
-            Lines[1]=FString::Printf(TEXT("第一个喷满的拿到徽章和一层护盾，其他人清零，地盘关到这枚徽章没了；每人前 %lld 次喷满各 +%lld 属性点。"),
+            Lines[0]=FString::Printf(TEXT("喷满拿章：站在地盘圈里各自累计喷漆进度，人多也不会变慢；吃硬控、离圈或阵亡时，进度退回到最近越过的进度档。最先喷满的人拿走徽章并获得一层护盾（每人前 %lld 次喷满各 +%lld 属性点），其他人进度清零，地盘暂时关闭直到这枚徽章消失。"),
                 Content->Parameters.TurfSprayPointCap,Content->Parameters.TurfSprayPoints);
         }
-        Lines.Add(TEXT("终局另开一轮商店；存活和等待复活时都可以换投送、重组构筑、洗点和购物。"));
+        if(Content&&Content->Parameters.TurfWinScore>0&&Content->Parameters.TurfEmblemLifeMs>0)
+        {
+            Lines[2]=FString::Printf(TEXT("胜负规则：徽章从喷满起 %s后自动作废。率先交满 %lld 枚的人获胜；时间到还没人交满，依次比交章数、谁先交到、喷满次数。"),
+                *HudSeconds(Content->Parameters.TurfEmblemLifeMs),Content->Parameters.TurfWinScore);
+        }
+        Lines.Add(TEXT("拦住对手：进交章圈就能暂停对手的读条。你离开后，如果圈里没有别人，对手会接着读。想让他从头读，就把他推出圈，或让他眩晕。只击退、没出圈不算打断。「盾在人在」生效时，眩晕也打不断。"));
+        Lines.Add(TEXT("终局构筑：进入终局会另开一轮商店；无论活着还是在等复活，都可以随时换技能投送、调整构筑、洗点和买牌。"));
         // FL-10: rewards the final field no longer pays, and what a kill gives instead.
-        Lines.Add(Content?FString::Printf(TEXT("终局只有喷满给属性点；击杀、助攻都不给%s，击杀者回 %s 最大生命和 %s 劲。"),LDTerms::Experience,
+        Lines.Add(Content?FString::Printf(TEXT("终局奖励：终局里只有喷满地盘给属性点；击杀和助攻都不再给%s，改为击杀者立即回复 %s 最大生命和 %s 劲。"),LDTerms::Experience,
                 *HudPercent(Content->Parameters.ShowdownKillHealMaxHPBp),*HudPoints(Content->Parameters.ShowdownKillMomentumP2))
-            :FString::Printf(TEXT("终局只有喷满给属性点；击杀、助攻都不给%s。"),LDTerms::Experience));
+            :FString::Printf(TEXT("终局奖励：终局里只有喷满地盘给属性点；击杀和助攻都不再给%s。"),LDTerms::Experience));
         break;
     default: break;
     }

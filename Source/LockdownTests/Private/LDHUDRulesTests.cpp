@@ -3635,37 +3635,42 @@ bool FLDHUDRulesReferenceTest::RunTest(const FString&)
         const FLDDemoContentParameters& RulesParams=Snapshot->Get().Parameters;
         const FString FlowText=FString::Join(LDHUD::RulesPage(LDHUD::ERulesTab::Flow,&Snapshot->Get()),TEXT("\n"));
         TestTrue(TEXT("The flow page explains the momentum drift"),RulesParams.Momentum.IdleDelayMs<=0||FlowText.Contains(TEXT("脱战")));
-        TestTrue(TEXT("The flow page explains camp growth in the camp terms"),FlowText.Contains(TEXT("营地会变强"))
-            &&FlowText.Contains(FString::Printf(TEXT("%s从 F%lld 开放"),LDTerms::CampElite,RulesParams.CampEliteOpenSegment))
+        TestTrue(TEXT("The flow page explains camp growth in the camp terms"),FlowText.Contains(TEXT("营地变强"))
+            &&FlowText.Contains(FString::Printf(TEXT("%s从第 %lld 段野外开放"),LDTerms::CampElite,RulesParams.CampEliteOpenSegment))
             &&!FlowText.Contains(TEXT("迷你旗"))&&!FlowText.Contains(TEXT("空投")));
         // FL-08: the respawn wait grows with the level, from the content's base and per-level terms.
         TestTrue(TEXT("The flow page says the respawn wait grows with the level"),RulesParams.RespawnBaseMs<=0
-            ||(FlowText.Contains(TEXT("级越高等越久"))&&RulesParams.RespawnBaseMs%1000!=0)
-            ||FlowText.Contains(FString::Printf(TEXT("阵亡：等 %lld 秒 + 每级 "),RulesParams.RespawnBaseMs/1000)));
+            ||(FlowText.Contains(TEXT("等级越高越久"))&&RulesParams.RespawnBaseMs%1000!=0)
+            ||FlowText.Contains(FString::Printf(TEXT("阵亡：基础等待 %lld 秒，每升 1 级多等 "),RulesParams.RespawnBaseMs/1000)));
         // FL-06 A8: the 野外 page states every field event's rule with its numbers from content.
         const TArray<FString> Field=LDHUD::RulesPage(LDHUD::ERulesTab::Field,&Snapshot->Get());
         const FString FieldText=FString::Join(Field,TEXT("\n"));
         const auto Line=[&Field](const TCHAR* Lead){const FString* Hit=Field.FindByPredicate([Lead](const FString& Each){return Each.StartsWith(Lead);});return Hit?*Hit:FString();};
-        TestEqualSensitive(TEXT("The airdrop rule"),Line(LDTerms::Airdrop),FString::Printf(TEXT("%s：落地后 30 秒内，落点 1.5 米内离得最近的人拿走（复活保护中不算）；+%lld 流量、+%lld 属性点，回 20%% 生命、+40 劲，移速 +20%% 持续 6 秒。"),
+        for(const FString& Each:Field)
+        {
+            int32 Split=INDEX_NONE;
+            TestTrue(TEXT("Every field rule uses a short expandable topic header"),Each.FindChar(TEXT('：'),Split)&&Split>0&&Split<8);
+        }
+        TestEqualSensitive(TEXT("The airdrop rule"),Line(LDTerms::Airdrop),FString::Printf(TEXT("%s：落地后 30 秒内，站在落点 1.5 米内且离得最近的人拿到（处于复活保护时不算）。拿到后 +%lld 流量、+%lld 属性点，回复 20%% 最大生命和 +40 劲，移速 +20%% 持续 6 秒。"),
             LDTerms::Airdrop,RulesParams.AirdropRewardXP,RulesParams.AirdropRewardPoints));
         TestTrue(TEXT("The mini flag rule says one sprays alone, two pause, leaving or control clears, and what it pays"),
-            Line(LDTerms::MiniFlag).Contains(TEXT("只有一个人才喷得动"))&&Line(LDTerms::MiniFlag).Contains(TEXT("暂停"))&&Line(LDTerms::MiniFlag).Contains(TEXT("清零"))
-            &&Line(LDTerms::MiniFlag).EndsWith(FString::Printf(TEXT("+%d 属性点。"),RulesParams.Objective.FlagPoints)));
-        TestTrue(TEXT("The arena explains the survivor finish and the timeout damage tiebreak"),Line(LDTerms::Arena).Contains(TEXT("至少两人入场"))
-            &&Line(LDTerms::Arena).Contains(TEXT("最后生还者提前获胜"))&&Line(LDTerms::Arena).Contains(TEXT("超时只比圈内生还者对圈内对手的伤害"))
-            &&Line(LDTerms::Arena).Contains(FString::Printf(TEXT("胜者得 %d 属性点，入场每满 %d 人再加 1 点"),
+            Line(LDTerms::MiniFlag).Contains(TEXT("只有你一人"))&&Line(LDTerms::MiniFlag).Contains(TEXT("暂停"))&&Line(LDTerms::MiniFlag).Contains(TEXT("清空进度"))
+            &&Line(LDTerms::MiniFlag).Contains(FString::Printf(TEXT("+%d 属性点"),RulesParams.Objective.FlagPoints)));
+        TestTrue(TEXT("The arena explains the survivor finish and the timeout damage tiebreak"),Line(LDTerms::Arena).Contains(TEXT("至少 2 人入场"))
+            &&Line(LDTerms::Arena).Contains(TEXT("最后活下来的人提前胜出"))&&Line(LDTerms::Arena).Contains(TEXT("超时只比圈内活人对圈内对手的总伤害"))
+            &&Line(LDTerms::Arena).Contains(FString::Printf(TEXT("胜者拿 %d 属性点，入场每满 %d 人再加 1 点"),
                 RulesParams.Objective.ArenaPoints,RulesParams.Objective.ArenaEntrantsPerPoint)));
-        TestTrue(TEXT("The locker rule says one opens at a time and what breaks it"),Line(LDTerms::Locker).Contains(TEXT("一次只能一个人开"))
-            &&Line(LDTerms::Locker).Contains(TEXT("挨打或被硬控就断")));
-        TestTrue(TEXT("The dealer rule says it flees, leaves and pays the last hit"),Line(LDTerms::Peddler).Contains(TEXT("不还手只逃"))
-            &&Line(LDTerms::Peddler).Contains(FString::Printf(TEXT("最后一击 +%d 属性点"),RulesParams.Explore.PeddlerPoints)));
-        TestTrue(TEXT("The Boss rule names its leave from the data"),Line(LDTerms::Boss).Contains(TEXT("F3 结束还没倒就走"))
+        TestTrue(TEXT("The locker rule says one opens at a time and what breaks it"),Line(LDTerms::Locker).Contains(TEXT("只能一人操作"))
+            &&Line(LDTerms::Locker).Contains(TEXT("挨打或吃硬控都会打断")));
+        TestTrue(TEXT("The dealer rule says it flees, leaves and pays the last hit"),Line(LDTerms::Peddler).Contains(TEXT("不还手只会逃跑"))
+            &&Line(LDTerms::Peddler).Contains(FString::Printf(TEXT("最后一击的人 +%d 属性点"),RulesParams.Explore.PeddlerPoints)));
+        TestTrue(TEXT("The Boss rule names its leave from the data"),Line(LDTerms::Boss).Contains(TEXT("第 3 段野外结束还没倒"))
             &&Line(LDTerms::Boss).Contains(FString::Printf(TEXT("五维各 +%lld"),RulesParams.BossStatPoints)));
-        TestTrue(TEXT("The trending rule names the survival point and the bounty"),Line(LDTerms::Leader).Contains(TEXT("每活 120 秒 +1 属性点"))
-            &&Line(LDTerms::Leader).Contains(FString::Printf(TEXT("悬赏 +%lld 流量、+%lld 属性点"),RulesParams.BountyXP,RulesParams.BountyPoints)));
+        TestTrue(TEXT("The trending rule names the survival point and the bounty"),Line(LDTerms::Leader).Contains(TEXT("每存活 120 秒 +1 属性点"))
+            &&Line(LDTerms::Leader).Contains(FString::Printf(TEXT("悬赏：+%lld 流量、+%lld 属性点"),RulesParams.BountyXP,RulesParams.BountyPoints)));
         TestTrue(TEXT("The affix rule names the clear points and the audit's limit"),Line(TEXT("营地词条")).Contains(FString::Printf(TEXT("年终奖 +%d 属性点"),RulesParams.Affix.BonusPoints))
-            &&Line(TEXT("营地词条")).Contains(TEXT("团建 流量 ×1.5")));
-        TestTrue(TEXT("The marker rule says an uncredited clear voids it"),Line(TEXT("挂牌营地")).Contains(TEXT("当场作废")));
+            &&Line(TEXT("营地词条")).Contains(TEXT("团建给 流量 ×1.5")));
+        TestTrue(TEXT("The marker rule says an uncredited clear voids it"),Line(TEXT("挂牌营地")).Contains(TEXT("直接作废")));
         TestTrue(TEXT("The field page names the per-segment kill point cap"),RulesParams.KillPointsPerSegment<=0
             ||Line(TEXT("击杀选手")).Contains(FString::Printf(TEXT("前 %lld 次击杀"),RulesParams.KillPointsPerSegment)));
         TestTrue(TEXT("The field page explains commissions in the camp and XP terms"),Line(LDTerms::CommissionTitle).Contains(LDTerms::CampElite)
@@ -3677,7 +3682,7 @@ bool FLDHUDRulesReferenceTest::RunTest(const FString&)
         const FString FinalText=FString::Join(LDHUD::RulesPage(LDHUD::ERulesTab::Final,&Snapshot->Get()),TEXT("\n"));
         TestTrue(TEXT("The final page says only sprays pay points, per contender, and what a kill gives instead"),
             FinalText.Contains(FString::Printf(TEXT("每人前 %lld 次喷满各 +%lld 属性点"),RulesParams.TurfSprayPointCap,RulesParams.TurfSprayPoints))
-            &&FinalText.Contains(TEXT("击杀者回 25% 最大生命和 50 劲")));
+            &&FinalText.Contains(TEXT("击杀者立即回复 25% 最大生命和 50 劲")));
     }
     TestTrue(TEXT("The menu opens on the current phase's tab"),LDHUD::RulesTabFor(ELDMatchPhase::Rest,false)==LDHUD::ERulesTab::Build
         &&LDHUD::RulesTabFor(ELDMatchPhase::Development,false)==LDHUD::ERulesTab::Field

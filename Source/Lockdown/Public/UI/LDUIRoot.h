@@ -113,6 +113,7 @@ protected:
     virtual void NativeTick(const FGeometry& Geometry, float Delta) override;
     virtual void NativeDestruct() override;
     virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+    virtual FReply NativeOnMouseWheel(const FGeometry& Geometry,const FPointerEvent& Event) override;
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 private:
     // Overhead unit names: the bottom layer of the world canvas, shown exactly while the in-match HUD is.
@@ -153,6 +154,7 @@ private:
     UPROPERTY() TObjectPtr<ULDCommandButton> StartAIFewer;
     UPROPERTY() TObjectPtr<ULDCommandButton> StartAIMore;
     UPROPERTY() TObjectPtr<UTextBlock> StartAIFigure;
+    UPROPERTY() TObjectPtr<UWidget> StartAIRow;
     void StepStartAI(int32 Delta);
     UPROPERTY() TObjectPtr<ULDCommandButton> StartButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> HostButton;
@@ -213,11 +215,9 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> HowToCount;
     UPROPERTY() TObjectPtr<ULDCommandButton> HowToBack;
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> LessonTabs;
-    UPROPERTY() TObjectPtr<UTextBlock> LessonStep;
+    UPROPERTY() TObjectPtr<class UImage> LessonImage;
     UPROPERTY() TObjectPtr<ULDCommandButton> LessonNext;
     UPROPERTY() TObjectPtr<ULDCommandButton> LessonPrevious;
-    int32 LessonStage=0;
-    void ShowLessonStep();
     bool bHowToOpen = false;
     int32 HowToIndex = 0;
     UPROPERTY() TObjectPtr<UTextBlock> MenuPause;

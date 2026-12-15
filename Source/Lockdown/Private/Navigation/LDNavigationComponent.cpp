@@ -759,6 +759,13 @@ void ULDNavigationComponent::ClientOrderReceipt_Implementation(const FLDOrderRec
         }
         break;
     }
+    // An approach replaced before Combat starts has no combat receipt. Its cancellation precedes the new activation.
+    if (bActive && Receipt.Status==ELDOrderStatus::Cancelled && Receipt.Failure==ELDOrderFailure::Superseded
+        && (Receipt.Kind==ELDSpatialOrderKind::CastPoint || Receipt.Kind==ELDSpatialOrderKind::CastUnit))
+    {
+        PC->PostIntentNotice(TEXT("施法还没开始，已被新指令替换"));
+        UE_LOG(LogLDNav,Log,TEXT("LD_CAST_APPROACH_REPLACED order=%u next=%u"),Identity.Order,Local.Order);
+    }
     if (bLocal || (bActive && !bLocalPending))
     {
         Status=LDNavigationDetail::ReceiptText(Receipt,bLocal && bLocalStop);

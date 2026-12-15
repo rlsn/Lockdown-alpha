@@ -1,6 +1,4 @@
 #include "UI/LDResultReport.h"
-#include "LDAstraStyle.h"
-#include "Framework/LDPlayerController.h"
 #include "Blueprint/WidgetTree.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDDamageRecap.h"
@@ -11,7 +9,6 @@
 #include "UI/LDBroadcastPaint.h"
 #include "UI/LDBuildRingPaint.h"
 #include "UI/LDBroadcastStyle.h"
-#include "UI/LDControlSettings.h"
 #include "UI/LDUIBackgrounds.h"
 #include "UI/LDUIIcons.h"
 #include "UI/LDUIPaint.h"
@@ -59,13 +56,13 @@ void ULDResultReport::MomentLines(const FLDResultView& Result,FString& OutTitle,
 FString ULDResultReport::VerdictOf(const FLDResultView& Result,const FString& WinnerName,bool& bOutCrowned)
 {
     bOutCrowned=Result.Winner.IsValid()&&!WinnerName.IsEmpty();
-    if(!bOutCrowned){return Result.Reason==ELDMatchEndReason::HostEnded?FString(TEXT("房主喊停 · 无人获胜")):FString(TEXT("徽章打平 · 无人获胜"));}
+    if(!bOutCrowned){FString Title,Name,Reason;MomentLines(Result,Title,Name,Reason);return Reason.IsEmpty()?Title:Reason+TEXT(" · ")+Title;}
     switch(Result.Decider)
     {
     case ELDResultDecider::Score: return WinnerName+TEXT(" 时间到徽章最多 · ");
     case ELDResultDecider::EarlierScore: return WinnerName+TEXT(" 同分先交到 · ");
     case ELDResultDecider::Sprays: return WinnerName+TEXT(" 同分喷成最多 · ");
-    default: return WinnerName+(Result.Reason==ELDMatchEndReason::ScoreTimeout?TEXT(" 时间到徽章领先 · "):TEXT(" 交够了徽章 · "));
+    default: return WinnerName+(Result.Decider==ELDResultDecider::Delivery?TEXT(" 交够了徽章 · "):TEXT(" · "));
     }
 }
 
@@ -102,23 +99,13 @@ const ULDResultReport::FSeat* ULDResultReport::SeatOf(const FGuid& Id) const
     return Seats.FindByPredicate([&Id](const FSeat& Seat){return Seat.Id==Id;});
 }
 
-void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,const FLDDamageSummaryView& Summary,const FLDDemoContentDefinitions* Content,
-    const FLDDemoContentSnapshot* Snapshot,TConstArrayView<LDHUD::FEventLine> RecentEmblems)
+void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,const FLDDamageSummaryView& Summary,const FLDDemoContentDefinitions* Content,const FLDDemoContentSnapshot* Snapshot)
 {
     const uint64 SummaryKey=HashCombine(HashCombine(GetTypeHash(Summary.ResultId),GetTypeHash(Summary.Lines.Num())),GetTypeHash(Summary.Seats.Num()));
     if(Result.ResultId==ShownResult&&Result.ResultSerial==ShownSerial&&SelfId==ShownSelf&&SummaryKey==ShownSummary&&Content==ShownContent){return;}
     const bool bNewResult=Result.ResultId!=ShownResult||Result.ResultSerial!=ShownSerial;
     ShownResult=Result.ResultId;ShownSerial=Result.ResultSerial;ShownSelf=SelfId;ShownSummary=SummaryKey;ShownContent=Content;
-    if(bNewResult)
-    {
-        ShownView=Result;
-        EmblemHistory.Reset();EmblemHistory.Append(RecentEmblems);
-        SelectedEvent=EmblemHistory.Num()-1;
-        bComparePage=false;
-        PickRects.Reset();
-        MomentLines(Result,MomentTitle,MomentName,MomentReason);
-        Brush(TEXT("FogportCourt"),LDUIBackgrounds::LobbyAsset);
-    }
+    if(bNewResult){ShownView=Result;}
     Seats.Reset();Order.Reset();Places.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;StatNames.Reset();
     WinScore=Content?int32(Content->Parameters.TurfWinScore):0;
     const TArray<const FLDDemoStatDefinition*> Stats=Content?Content->StatsInDesignOrder():TArray<const FLDDemoStatDefinition*>();
@@ -204,8 +191,6 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
         Places=LDHUD::StandingPlaces(Keys);
     }
     const FSeat* Winner=WinnerSeat!=INDEX_NONE?&Seats[WinnerSeat]:nullptr;
-    ChampionArt=Winner?LDUIBackgrounds::SeatAsset(WinnerSeat):FString();
-    if(Winner){Brush(ChampionArt,ChampionArt);}
     Verdict=VerdictOf(Result,Winner?Winner->Name:FString(),bCrowned);
     const int64 Seconds=FMath::Max<int64>(0,Result.DurationMs)/1000;
     Duration=FString::Printf(TEXT("本局 %lld:%02lld"),Seconds/60,Seconds%60);
@@ -236,7 +221,6 @@ void ULDResultReport::Compare(const FGuid& Contender)
 {
     if(!SeatOf(Contender)||(Self!=INDEX_NONE&&Seats[Self].Id==Contender)){return;}
     CompareWith=Contender;
-    bComparePage=true;
     Invalidate(EInvalidateWidgetReason::Paint);
 }
 
@@ -257,26 +241,6 @@ bool ULDResultReport::SourcesOf(const FGuid& Contender,TArray<FString>& OutNames
 FReply ULDResultReport::NativeOnMouseButtonDown(const FGeometry& Geometry,const FPointerEvent& Event)
 {
     const FVector2D At=(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())-Origin)/FMath::Max(Scale,.01f);
-    if(Event.GetEffectingButton()!=EKeys::LeftMouseButton){return Super::NativeOnMouseButtonDown(Geometry,Event);}
-    if(MomentAge>=0.f)
-    {
-        if(FBox2D({1500,932},{1856,1012}).IsInside(At))
-        {if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer())){PC->SkipWinnerMoment();}}
-        return FReply::Handled();
-    }
-    if(!bComparePage)
-    {
-        for(int32 I=0;I<EmblemHistory.Num();++I)
-        {
-            if(FBox2D({898.+I*226,606},{1108.+I*226,668}).IsInside(At))
-            {SelectedEvent=I;Invalidate(EInvalidateWidgetReason::Paint);return FReply::Handled();}
-        }
-    }
-    if(FBox2D({1432,36},{1856,106}).IsInside(At)||(!bComparePage&&FBox2D({1550,800},{1808,876}).IsInside(At)))
-    {
-        bComparePage=At.X>=1640||At.Y>=800;
-        Invalidate(EInvalidateWidgetReason::Paint);return FReply::Handled();
-    }
     for(const TPair<FBox2D,FGuid>& Pick:PickRects){if(Pick.Key.IsInside(At)){Compare(Pick.Value);return FReply::Handled();}}
     return Super::NativeOnMouseButtonDown(Geometry,Event);
 }
@@ -306,11 +270,8 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     // Design space to local.
     const auto At=[this](float X,float Y){return Origin+FVector2D(X,Y)*Scale;};
     const auto Box=[&At](float X0,float Y0,float X1,float Y1){return FBox2D(At(X0,Y0),At(X1,Y1));};
-    const auto* OwnerPC=Cast<ALDPlayerController>(GetOwningPlayer());
-    const float TypeScale=OwnerPC&&OwnerPC->Controls?OwnerPC->Controls->TextScale:1.f;
-    const float FontScale=S*TypeScale;
-    const auto Label=[FontScale](float Px,bool bHeavy=true){return LDBroadcastPaint::LabelFont(Px,bHeavy,FontScale);};
-    const auto Figure=[FontScale](float Px){return LDBroadcastPaint::FigureFont(Px,FontScale);};
+    const auto Label=[S](float Px,bool bHeavy=true){return LDBroadcastPaint::LabelFont(Px,bHeavy,S);};
+    const auto Figure=[S](float Px){return LDBroadcastPaint::FigureFont(Px,S);};
     const auto Text=[&P](int32 L,const FString& Value,const FSlateFontInfo& Font,FVector2D Where,const FLinearColor& Ink,FVector2D Align=FVector2D(0.,.5))
     {return LDBroadcastPaint::Text(P,L,Value,Font,Where,Ink,Align);};
     const auto Picture=[&P,this](int32 L,const FString& Key,const FBox2D& Where,float Opacity=1.f)
@@ -333,97 +294,68 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     };
     const FSeat* Own=Self!=INDEX_NONE?&Seats[Self]:nullptr;
 
-    PickRects.Reset();
-    const auto FitLabel=[&](const FString& Value,float Px,float Room)
-    {
-        const float Width=float(LDBroadcastPaint::Measure(Value,Label(Px)).X)/S;
-        return Label(Width>Room?Px*Room/Width:Px);
-    };
-    const auto Button=[&](float X,float Y,float W,float H,const FString& Value,bool bActive)
-    {
-        const bool bHot=FBox2D({X,Y},{X+W,Y+H}).IsInside(Pointer);
-        P.Shape(Layer+5,LDUIPaint::EShape::Rounded,Box(X,Y,X+W,Y+H),6*S,LDUIPaint::FFill::Solid(
-            bHot?LDAstra::Hit:bActive?LDAstra::Linen:LDAstra::Dim));
-        Text(Layer+6,Value,FitLabel(Value,24,W-30),At(X+W*.5f,Y+H*.5f),bActive||bHot?LDAstra::Ink:LDAstra::Linen,{.5,.5});
-    };
-    const FString Reason=MomentReason.IsEmpty()?Verdict:MomentReason;
+    // ---- the winner moment: only its banner over the world, before the page ---------------------------------------------
     if(MomentAge>=0.f)
     {
-        Picture(Layer+1,TEXT("FogportCourt"),Box(0,0,DesignW,DesignH));
-        P.Shape(Layer+2,LDUIPaint::EShape::Rounded,Box(0,0,DesignW,DesignH),0,LDUIPaint::FFill::Linear(90,
-            {{0,LDAstra::Deep},{.5f,LDAstra::Ink.CopyWithNewOpacity(.94f)},{1,LDAstra::Ink.CopyWithNewOpacity(.44f)}}));
-        if(!ChampionArt.IsEmpty()){Picture(Layer+3,ChampionArt,Box(960,60,1740,1230));}
-        Text(Layer+4,TEXT("雾港   FOGPORT"),Label(28),At(100,84),LDAstra::Linen);
-        Text(Layer+4,MomentTitle,Label(MomentName.IsEmpty()?90:50),At(110,MomentName.IsEmpty()?486:326),LDAstra::Gold);
-        if(!MomentName.IsEmpty()){Text(Layer+4,MomentName,FitLabel(MomentName,112,840),At(110,486),LDAstra::Linen);}
-        Text(Layer+4,Reason,FitLabel(Reason,44,820),At(110,632),LDAstra::Linen);
-        Text(Layer+4,Duration+TEXT("   ·   大学城后街"),Label(24),At(110,972),LDAstra::Muted);
-        const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
-        Button(1500,932,356,80,TEXT("赛后战报   ")+(PC?PC->BindingLabel(TEXT("Back")):FString()),true);
-        return Layer+7;
+        // The band slides in over 0.3 s; the name lands a beat later.
+        const float In=FMath::InterpEaseOut(0.f,1.f,FMath::Clamp(MomentAge/.3f,0.f,1.f),2.f);
+        const float NameIn=FMath::InterpEaseOut(0.f,1.f,FMath::Clamp((MomentAge-.15f)/.3f,0.f,1.f),2.f);
+        const LDUIPaint::FContext Band=P.WithOpacity(In);
+        const float Y0=700.f,Y1=Y0+(MomentName.IsEmpty()?150.f:250.f);
+        LDBroadcastPaint::Block(Band,Layer+1,Box(0.f,Y0,DesignW,Y1),LDBroadcast::Ink.CopyWithNewOpacity(.86f));
+        LDBroadcastPaint::Block(Band,Layer+2,Box(0.f,Y0,DesignW,Y0+6.f),MomentName.IsEmpty()?LDBroadcast::White:LDBroadcast::Gold);
+        if(MomentName.IsEmpty())
+        {
+            Text(Layer+3,MomentTitle,Label(84.f),At(DesignW*.5f,Y0+78.f),LDBroadcast::White.CopyWithNewOpacity(In),FVector2D(.5,.5));
+            return Layer+4;
+        }
+        const FSeat* Champion=WinnerSeat!=INDEX_NONE?&Seats[WinnerSeat]:nullptr;
+        const FSlateFontInfo TitleFont=Label(56.f);
+        const float TitleW=float(LDBroadcastPaint::Measure(MomentTitle,TitleFont).X)/FMath::Max(S,.01f);
+        const float Gap=28.f,PlateH=96.f,PlateW=Champion?PlateH*1.15f+Gap:0.f;
+        // The name takes what the plate, the title and the page margins leave: a long nickname shrinks instead of running off.
+        const float NameRoom=DesignW-2.f*72.f-PlateW-TitleW-Gap;
+        const float FullW=float(LDBroadcastPaint::Measure(MomentName,Label(104.f)).X)/FMath::Max(S,.01f);
+        const float NamePx=FullW>NameRoom&&FullW>0.f?FMath::Max(40.f,104.f*NameRoom/FullW):104.f;
+        const FSlateFontInfo NameFont=Label(NamePx);
+        const float NameW=float(LDBroadcastPaint::Measure(MomentName,NameFont).X)/FMath::Max(S,.01f);
+        float X=DesignW*.5f-(PlateW+TitleW+Gap+NameW)*.5f;
+        const LDUIPaint::FContext Lifted=P.WithOpacity(NameIn);
+        if(Champion){LDBroadcastPaint::SeatPlate(Lifted,Layer+3,Box(X,Y0+30.f,X+PlateH*1.15f,Y0+30.f+PlateH),Champion->Seat);X+=PlateW;}
+        Text(Layer+3,MomentTitle,TitleFont,At(X,Y0+82.f),LDBroadcast::Gold.CopyWithNewOpacity(NameIn));
+        X+=TitleW+Gap;
+        Text(Layer+3,MomentName,NameFont,At(X,Y0+76.f),(Champion?LDBroadcast::SeatInk(uint8(Champion->Seat)):LDBroadcast::White).CopyWithNewOpacity(NameIn));
+        if(!MomentReason.IsEmpty())
+        {Text(Layer+3,MomentReason,Label(36.f,false),At(DesignW*.5f,Y0+190.f),LDBroadcast::White.CopyWithNewOpacity(NameIn),FVector2D(.5,.5));}
+        return Layer+4;
     }
 
-    LDBroadcastPaint::Block(P,Layer,Box(0,0,DesignW,DesignH),LDAstra::Ink);
-    Text(Layer+1,TEXT("赛后战报"),Label(42),At(68,68),LDAstra::Linen);
-    Text(Layer+1,TEXT("大学城后街    ")+Duration,Label(22,false),At(330,74),LDAstra::Muted);
-    Button(1432,36,204,70,TEXT("决胜一刻"),!bComparePage);
-    Button(1644,36,212,70,TEXT("全场数据"),bComparePage);
+    // ---- header: FINAL, the verdict (the gold 淫人王), the own standing and the match's length --------------------------
+    LDBroadcastPaint::FillSlab(P,Layer+1,Box(64.f,40.f,204.f,104.f),LDBroadcast::LiveRed);
+    Text(Layer+2,TEXT("FINAL"),Figure(40.f),At(134.f,72.f),LDBroadcast::White,FVector2D(.5,.5));
+    {
+        const FSlateFontInfo HeadFont=Label(44.f);
+        Text(Layer+2,Verdict,HeadFont,At(228.f,72.f),LDBroadcast::White);
+        if(bCrowned)
+        {
+            const float VerdictW=float(LDBroadcastPaint::Measure(Verdict,HeadFont).X)/FMath::Max(S,.01f);
+            Text(Layer+2,TEXT("淫人王"),HeadFont,At(228.f+VerdictW,72.f),LDBroadcast::Gold);
+        }
+    }
+    const FBox2D DurationBox=Text(Layer+2,Duration,Label(22.f,false),At(1856.f,72.f),LDBroadcast::Grey,FVector2D(1.,.5));
     const int32 OwnRow=Self!=INDEX_NONE?Order.IndexOfByKey(Self):INDEX_NONE;
     const int32 OwnPlace=Places.IsValidIndex(OwnRow)?Places[OwnRow]:0;
     const bool bOwnTied=OwnPlace>0&&Places.FilterByPredicate([OwnPlace](int32 Each){return Each==OwnPlace;}).Num()>1;
-    const FString Standing=!Own?TEXT("本局记录"):Own->bWinner?FString(TEXT("你 · 淫人王"))
-        :FString::Printf(TEXT("你 · %s第 %d 名"),bOwnTied?TEXT("并列"):TEXT(""),OwnPlace);
-    if(!bComparePage)
+    if(Own)
     {
-        const auto Poster=Box(64,140,815,918);
-        Picture(Layer+1,TEXT("FogportCourt"),Poster,.45f);
-        if(!ChampionArt.IsEmpty()){Picture(Layer+2,ChampionArt,Box(286,140,805,918));}
-        P.Shape(Layer+3,LDUIPaint::EShape::Rounded,Poster,0,LDUIPaint::FFill::Linear(180,
-            {{0,LDAstra::Deep.CopyWithNewOpacity(.18f)},{.42f,FLinearColor::Transparent},
-                {.72f,LDAstra::Deep.CopyWithNewOpacity(.84f)},{.84f,LDAstra::Deep},{1,LDAstra::Deep}}));
-        Text(Layer+4,MomentTitle,Label(MomentName.IsEmpty()?64:38),At(100,MomentName.IsEmpty()?490:674),LDAstra::Gold);
-        if(!MomentName.IsEmpty()){Text(Layer+4,MomentName,FitLabel(MomentName,84,660),At(100,802),LDAstra::Linen);}
-        P.Shape(Layer+1,LDUIPaint::EShape::Rounded,Box(850,140,1856,918),9*S,LDUIPaint::FFill::Solid(LDAstra::Linen));
-        if(Own){LDBroadcastPaint::SeatPlate(P,Layer+2,Box(896,178,960,237),Own->Seat);}
-        Text(Layer+3,Standing,Label(40),At(984,208),LDAstra::Ink);
-        const TCHAR* Titles[]={TEXT("交章"),TEXT("喷满"),TEXT("击杀"),TEXT("阵亡"),TEXT("助攻")};
-        const int64 Values[]={Own?Own->TurfScore:0,Own?Own->Sprays:0,Own?Own->Kills:0,Own?Own->Deaths:0,Own?Own->Assists:0};
-        for(int32 I=0;I<5;++I)
-        {
-            Text(Layer+3,Own?LexToString(Values[I]):TEXT("—"),Figure(48),At(916+I*188,326),LDAstra::Ink);
-            Text(Layer+3,Titles[I],Label(21,false),At(916+I*188,380),LDAstra::Slate);
-        }
-        P.Line(Layer+3,At(898,444),At(1808,444),LDAstra::Slate.CopyWithNewOpacity(.35f),S);
-        Text(Layer+3,TEXT("胜负依据"),Label(26),At(898,488),LDAstra::Slate);
-        Text(Layer+3,Reason,FitLabel(Reason,34,890),At(898,552),LDAstra::Ink);
-        if(EmblemHistory.IsValidIndex(SelectedEvent))
-        {
-            for(int32 I=0;I<EmblemHistory.Num();++I)
-            {
-                using EEmblem=LDHUD::FEventLine::EEmblem;
-                const auto Kind=EmblemHistory[I].Emblem;
-                const TCHAR* Verb=Kind==EEmblem::Minted?TEXT("喷满"):Kind==EEmblem::Dropped?TEXT("掉章"):Kind==EEmblem::Picked?TEXT("拾章"):TEXT("交章");
-                Button(898+226*I,606,210,62,FString::Printf(TEXT("%02d  %s"),I+1,Verb),I==SelectedEvent);
-            }
-            const FString Detail=TEXT("本机最近所见  ·  ")+EmblemHistory[SelectedEvent].Text;
-            Text(Layer+3,Detail,FitLabel(Detail,23,896),At(898,713),LDAstra::Ink);
-        }
-        else
-        {
-            Text(Layer+3,TEXT("本机没有记录到徽章事件。可在全场数据里对比选手和构筑。"),Label(22,false),At(898,650),LDAstra::Slate);
-        }
-        if(Own&&Own->bBuild)
-        {
-            Text(Layer+3,TEXT("最终构筑"),Label(23),At(898,772),LDAstra::Ink);
-            for(int32 Host=0;Host<3;++Host)
-            {if(!Own->HostActive[Host].IconId.IsEmpty()){Tile(Layer+3,Own->HostActive[Host],898+88*Host,802,72);}}
-        }
-        Button(1550,800,258,76,TEXT("全场数据  →"),false);
-        return Layer+7;
+        const FString Standing=Own->bWinner?FString(TEXT("你 淫人王"))
+            :bOwnTied?FString::Printf(TEXT("你 并列第 %d 名"),OwnPlace):FString::Printf(TEXT("你 第 %d 名"),OwnPlace);
+        const float Right=float((DurationBox.Min.X-Origin.X)/FMath::Max(S,.01f))-24.f;
+        Text(Layer+2,Standing,Label(30.f),At(Right,72.f),Own->bWinner?LDBroadcast::Gold:LDBroadcast::White,FVector2D(1.,.5));
     }
-    Text(Layer+2,Standing,Label(26),At(970,70),LDAstra::Linen);
 
     // ---- the standings: every seat in the match's own order ---------------------------------------------------------------
+    PickRects.Reset();
     const FSeat* Other=SeatOf(CompareWith);
     {
         const FLinearColor Rule=FLinearColor(FColor(0x3A,0x3E,0x47)),Hair=FLinearColor(FColor(0x22,0x25,0x2C));
@@ -465,7 +397,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             LDBroadcastPaint::Block(P,Layer+1,Box(64.f,Y1-1.f,1856.f,Y1),Hair);
             Text(Layer+2,FString::FromInt(Places.IsValidIndex(Place)?Places[Place]:Place+1),Figure(RankPx),At(88.f,Mid),Seat.bWinner?LDBroadcast::Gold:LDBroadcast::Grey);
             LDBroadcastPaint::SeatPlate(P,Layer+2,Box(178.f,Mid-Avatar*.5f,178.f+Avatar*1.15f,Mid+Avatar*.5f),Seat.Seat);
-            const FBox2D NameBox=Text(Layer+2,Seat.Name,FitLabel(Seat.Name,NamePx,610.f),At(252.f,Mid),LDBroadcast::SeatInk(uint8(Seat.Seat)));
+            const FBox2D NameBox=Text(Layer+2,Seat.Name,Label(NamePx),At(252.f,Mid),LDBroadcast::SeatInk(uint8(Seat.Seat)));
             const float AfterName=float((NameBox.Max.X-Origin.X)/FMath::Max(S,.01f))+12.f;
             if(Seat.bSelf){Text(Layer+2,TEXT("你"),Label(FMath::Min(20.f,NamePx*.7f)),At(AfterName,Mid+2.f),LDBroadcast::Orange);}
             else if(Seat.bLeft){Text(Layer+2,TEXT("已离开"),Label(FMath::Min(20.f,NamePx*.7f),false),At(AfterName,Mid+2.f),LDBroadcast::Grey);}
@@ -488,7 +420,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     // ---- lower left: where the own damage came from, beside the picked seat's ------------------------------------------
     {
         LDBroadcastPaint::Block(P,Layer+1,Box(64.f,640.f,624.f,922.f),LDBroadcast::Panel);
-        Text(Layer+2,TEXT("全局伤害占比 · 前四项，含打野"),Label(23.f),At(90.f,671.f),LDAstra::Linen);
+        Text(Layer+2,TEXT("伤害来源前四项 · 占各自总伤害"),Label(26.f),At(90.f,676.f),LDBroadcast::White);
         // A name that would run into the percent shrinks to what fits, ending in …
         const auto Fit=[S](const FString& Value,const FSlateFontInfo& Font,float Room)
         {
@@ -530,11 +462,10 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         const auto Head=[&](float X,const FSeat* Seat,bool bSelfColumn)
         {
             if(!Seat){Text(Layer+2,TEXT("没有可对比的席位"),Label(20.f,false),At(X,680.f),LDBroadcast::Mute);return;}
-            const FString Caption=bSelfColumn?FString(TEXT("你")):Seat->Name;
-            const FBox2D Named=Text(Layer+2,Caption,FitLabel(Caption,22.f,Seat->bWinner?285.f:400.f),At(X,674.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));
+            const FBox2D Named=Text(Layer+2,bSelfColumn?FString(TEXT("你")):Seat->Name,Label(22.f),At(X,680.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));
             if(bSelfColumn){return;}
             const float After=float((Named.Max.X-Origin.X)/FMath::Max(S,.01f))+10.f;
-            if(Seat->bWinner){Text(Layer+2,TEXT("· 淫人王"),Label(22.f),At(After,674.f),LDBroadcast::Gold);}
+            if(Seat->bWinner){Text(Layer+2,TEXT("· 淫人王"),Label(22.f),At(After,680.f),LDBroadcast::Gold);}
         };
         Head(ColA,Own,true);Head(ColB,Other,false);
         const auto HostRow=[&](float X,const FSeat* Seat,int32 Host,float Y)
@@ -588,15 +519,15 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         const FSlateFontInfo BodyFont=Label(20.f,false);
         const float W=460.f;
         const TArray<FString> Lines=LDRingPaint::Wrap(Body,BodyFont,(W-32.f)*S,5);
-        const float H=24.f+(64.f+Lines.Num()*30.f)*TypeScale+14.f;
+        const float H=24.f+34.f+26.f+Lines.Num()*28.f+14.f;
         float X0=float(Hit.Key.Max.X)+12.f,Y0=float(Hit.Key.Min.Y);
         if(X0+W>DesignW-16.f){X0=float(Hit.Key.Min.X)-12.f-W;}
         Y0=FMath::Clamp(Y0,16.f,DesignH-16.f-H);
         LDBroadcastPaint::FillSlab(P,Layer+10,Box(X0,Y0,X0+W,Y0+H),LDBroadcast::Ink.CopyWithNewOpacity(.97f));
         LDBroadcastPaint::Block(P,Layer+11,Box(X0,Y0,X0+4.f,Y0+H),LDBroadcast::White);
-        Text(Layer+11,Name,FitLabel(Name,26.f,W-32.f),At(X0+16.f,Y0+28.f),LDBroadcast::White);
-        Text(Layer+11,Meta,FitLabel(Meta,18.f,W-32.f),At(X0+16.f,Y0+28.f+32.f*TypeScale),LDBroadcast::Grey);
-        for(int32 Line=0;Line<Lines.Num();++Line){Text(Layer+11,Lines[Line],BodyFont,At(X0+16.f,Y0+28.f+(64.f+Line*30.f)*TypeScale),LDBroadcast::White);}
+        Text(Layer+11,Name,Label(26.f),At(X0+16.f,Y0+28.f),LDBroadcast::White);
+        Text(Layer+11,Meta,Label(18.f,false),At(X0+16.f,Y0+58.f),LDBroadcast::Grey);
+        for(int32 Line=0;Line<Lines.Num();++Line){Text(Layer+11,Lines[Line],BodyFont,At(X0+16.f,Y0+88.f+Line*28.f),LDBroadcast::White);}
         break;
     }
     return Layer+12;
