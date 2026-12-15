@@ -618,6 +618,7 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
         Body->SetCast(Reached.Cue == ELDObservedActionCue::Cast ? Reached.ActionCast : FLDObservedCastView());
         Body->SetComboStep(Reached.Cue == ELDObservedActionCue::Attack ? Reached.ActionComboStep : 0);
         Body->SetCommitTell((Reached.CueFlags & LDObservation::CommitWindup) != 0);
+        Body->SetCardAuras(Reached.CueFlags);
         if (Reached.RecentReactionAgePlusOneMs)
         {
             const double ReactionAge = double(Reached.RecentReactionAgePlusOneMs - 1) / 1000.0;

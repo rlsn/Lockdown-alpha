@@ -438,7 +438,15 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     })));
     TestFalse(TEXT("A commit tell without a cue is refused"), Encodes(Mutated([](FLDWorldView& V)
     { V.Units[0].CueFlags = LDObservation::CommitWindup; })));
-    TestFalse(TEXT("Unknown cue flags are refused"), Encodes(Mutated([](FLDWorldView& V) { V.Units[0].CueFlags = 16; })));
+    TestFalse(TEXT("Unknown cue flags are refused"), Encodes(Mutated([](FLDWorldView& V) { V.Units[0].CueFlags = 64; })));
+    TestTrue(TEXT("Phase 2E card looks encode on a contender, the chase ring on a camp member and both as own flags"),
+        Encodes(Mutated([](FLDWorldView& V)
+    {
+        V.Units[0].CueFlags = LDObservation::MendAura | LDObservation::ChaseRing;
+        V.Units[1].CueFlags = LDObservation::ChaseRing;
+        V.OwnProtoFlags = LDObservation::MendAura | LDObservation::ChaseRing;
+    })));
+    TestFalse(TEXT("A camp member wears no mend ring"), Encodes(Mutated([](FLDWorldView& V) { V.Units[1].CueFlags = LDObservation::MendAura; })));
     TestTrue(TEXT("Control immunity and push steadiness encode on any body kind (ST-01)"), Encodes(Mutated([](FLDWorldView& V)
     {
         V.Units[1].CueFlags = LDObservation::ControlImmune | LDObservation::PushSteady;

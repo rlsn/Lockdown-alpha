@@ -311,4 +311,16 @@ namespace LDCombatSourceRules
     // a dash contact of a contender (Dash), any other direct hit it already answered (Skill), or nothing.
     enum class EStanceAnswer : uint8 { None, Punch, Dash, Skill };
     LOCKDOWN_API EStanceAnswer StanceAnswerOf(const FLDCombatHit& Hit);
+    // The Phase 2E card looks a body wears (LDObservation::MendAura, ChaseRing cue flags): 回春's ring while its rest is
+    // pending (MendRestP2 > 0 before MendUntilMs); 补一脚's chase ring while a juggle mark is held (bJuggleHeld: a holder on
+    // the current push) and open: in flight before JuggleUntilMs while the push still moves the body, or landed
+    // (bJuggleLanded) up to JuggleLateMs after it.
+    struct FCardAuraFacts
+    {
+        int64 NowMs = 0;
+        int64 MendRestP2 = 0, MendUntilMs = 0;
+        bool bJuggleHeld = false, bJuggleMoving = false, bJuggleLanded = false;
+        int64 JuggleUntilMs = 0, JuggleLateMs = 0;
+    };
+    LOCKDOWN_API uint8 CardAuraFlags(const FCardAuraFacts& Facts);
 }

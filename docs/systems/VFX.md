@@ -128,9 +128,14 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
   再按材质叠一层现有素材（`LDSliceVfx::WallPinLookOf`）：水泥墙 `DustRing` ×0.3 灰尘，栏杆（挡人不挡视线的阻挡）`LightningHit` ×0.3 火花，筑墙 / 书包 `DustRing` ×0.22 碎屑。
   材质由被撞组件判定（`ULDCharacterMovementComponent::SurfaceOf`）。未实机验证。
 - **动作化构筑牌**（Phase 2E 第 2 部分，`ELDObservedBodyHitFx::Card*`，只发给看得见该身体的观察者）：全部复用现有系统重新着色、缩放和定时（`LDHitVfx::CardFxLookOf`，`LDPlayerController` 渲染）：
-  碰瓷 / 打回去冷白环带 + 小电火花；铁头功脚下红色危险框 0.5 s；回春翠绿环 2.5 s、碎裂为绿色碎片；护身破盾淡白气浪 + 尘环；揍人续命粗红挥弧；
-  一群人一起挨琥珀冲击环 + 重尘环；补一脚橙色追击环；手感火热金色暴击；连珠炮每发小枪口火花；吨位碾压脚下尘印；再给我来一下脚下「×」4 s；脑子转得快青色电弧。
-  持续类（「×」、回春环、追击环）是在事件位置的定时世界特效，不跟随身体。吨位碾压血条旁重锤小标、脑子转得快另两槽电弧、手感火热的金色甜区刻线未做。未实机验证。
+  碰瓷 / 打回去冷白环带 + 小电火花；铁头功脚下红色危险框 0.5 s；回春碎裂为绿色碎片；护身破盾淡白气浪 + 尘环；揍人续命粗红挥弧；
+  一群人一起挨琥珀冲击环 + 重尘环；补一脚的追击被补上时环碎成橙色碎片（`CardJuggleBreak`）；手感火热金色暴击；连珠炮每发小枪口火花；吨位碾压脚下尘印；脑子转得快青色电弧。
+  再给我来一下在目标脚下用两道地面笔划（`LDHitVfx::RefreshCrossOf`，切片纹理 `ChainBScorchDash`，先后各 0.12 s 喷出）画金黄「×」，留在原地持续到标记的 4 s 结束。
+  持续类身上牌效（Phase 2E 第 3 部分）跟随身体：回春 2.5 s 翠绿气环（`RingBand`）与补一脚橙色追击环（`RingNext`）由公开 `CueFlags` 的 `MendAura` / `ChaseRing`
+  驱动（服务器 `LDCombatSourceRules::CardAuraFlags`），`ULDHumanoidVisualComponent` 每帧把循环特效放在脚下地面（`LDHitVfx::CardAuraLookOf`，他人身上 ×0.75 亮度），
+  位清掉的那一帧消失；回春被选手直击打断时位清掉并播碎片，追击环在追击窗口（空中或落地 0.75 s）结束或被补上时消失。
+  本人的「重锤」小标、操作条青色电弧与瞄准预览金色刻线见[视野与界面手册](VISION_AND_UI.md)。表现参数在 `LDHitVfx`（`CardFxLookOf`、`CardAuraLookOf`、`CrossStroke*`）与 `LDHUD.cpp`（`HudQuickWitArc*`、`HudSweetTick*`）。
+  `Scripts\CaptureDemoArt.ps1 -VfxProof cardlooks` 在演示图舞台身体上检查两种环出现、随身体移动、碎裂即消失与「×」4 s 后释放（只是表现探针，不是画面验收）。未实机验证画面。
 - **方向技能弹道的速度外观**（`FLDObservedProjectileView::FlightVisual` 第 2–3 位，服务器按整段弹速比该槽白板裸速与 `PRESENTATION.Flight*` 分档，`LDSkillCraft::FlightTierOf`）：
   只用现有资源参数化（`LDSliceVfx::FlightTierLookOf`，代理 `ALDObservedProjectileProxy::PresentFlightTier`）——重慢（低于 0.8×）飞行体横向加粗、沿途每 70 ms 在地面落一个小 `DustRing` 尘烟；标准（0.8×–1.25×）是原样的 `特效_方向技能_飞行`；
   破风（1.25× 起）飞行体变细、身后拖一段金色 `DashWake`；超音速（1.6× 起）更细、拖白金尾迹，出手处（从起点看见时）横向爆一圈 `DustRing` 烟环。

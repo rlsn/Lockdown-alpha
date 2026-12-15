@@ -314,6 +314,7 @@ LDAudioFeel::FCardFxVoice LDAudioFeel::CardFxVoiceOf(uint8 Kind, int32 Step)
     case ELDObservedBodyHitFx::CardPunchHeal: return {ELDAudioCue::UIGain, .45f, .75f};
     case ELDObservedBodyHitFx::CardCrowdQuake: return {ELDAudioCue::HitFinisher, 1.f, .5f};
     case ELDObservedBodyHitFx::CardJuggle: return {ELDAudioCue::SwingLight, .5f, 1.35f};
+    case ELDObservedBodyHitFx::CardJuggleBreak: return {ELDAudioCue::SelfShieldBreak, .5f, 1.5f};
     case ELDObservedBodyHitFx::CardSweetSpot: return {ELDAudioCue::SelfDealtCrit, .7f, 1.2f};
     // Each shot of one burst a step higher (a machine gun winding up).
     case ELDObservedBodyHitFx::CardRapidFire: return {ELDAudioCue::HitElectric, .45f, 1.f + .12f * float(FMath::Clamp(Step, 0, 6))};

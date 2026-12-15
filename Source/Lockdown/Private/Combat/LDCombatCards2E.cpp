@@ -1,6 +1,7 @@
 #include "Combat/LDCombatDirector.h"
 
 #include "Character/LDCharacter.h"
+#include "Character/LDCharacterMovementComponent.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Core/LDLog.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -122,7 +123,37 @@ LDCombatSourceRules::EStanceAnswer LDCombatSourceRules::StanceAnswerOf(const FLD
     return EStanceAnswer::None;
 }
 
+uint8 LDCombatSourceRules::CardAuraFlags(const FCardAuraFacts& Facts)
+{
+    uint8 Flags=0;
+    if (Facts.MendRestP2>0 && Facts.NowMs<Facts.MendUntilMs) { Flags|=LDObservation::MendAura; }
+    if (Facts.bJuggleHeld)
+    {
+        const bool bFlying=Facts.NowMs<Facts.JuggleUntilMs && Facts.bJuggleMoving;
+        const bool bLate=Facts.bJuggleLanded && Facts.JuggleLateMs>0 && Facts.NowMs>=Facts.JuggleUntilMs
+            && Facts.NowMs-Facts.JuggleUntilMs<=Facts.JuggleLateMs;
+        if (bFlying || bLate) { Flags|=LDObservation::ChaseRing; }
+    }
+    return Flags;
+}
+
 // ---------------------------------------------------------------- director
+
+uint8 ALDCombatDirector::CardAuraFlagsOf(const FLDBodyCombatState& Body, const ALDCharacter* Actor, int64 NowMs)
+{
+    const auto* Movement=Actor ? Cast<ULDCharacterMovementComponent>(Actor->GetCharacterMovement()) : nullptr;
+    LDCombatSourceRules::FCardAuraFacts Facts;
+    Facts.NowMs=NowMs;
+    Facts.MendRestP2=Body.MendRestP2;
+    Facts.MendUntilMs=Body.MendUntilMs;
+    // The same mark the follow-up's bonus reads (LDCombatEffects): its holder and the push it rides.
+    Facts.bJuggleHeld=Body.JuggleHolder.IsValid() && Body.JuggleSerial==Body.KnockbackSerial;
+    Facts.bJuggleMoving=Movement && Movement->IsDashing();
+    Facts.bJuggleLanded=Body.bJuggleLanded;
+    Facts.JuggleUntilMs=Body.JuggleUntilMs;
+    Facts.JuggleLateMs=Body.JuggleLateWindowMs;
+    return Body.bPendingDeath ? 0 : LDCombatSourceRules::CardAuraFlags(Facts);
+}
 
 void ALDCombatDirector::ShowCardFx(const FLDBodyCombatState& Body, ELDObservedBodyHitFx Kind)
 {

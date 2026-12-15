@@ -713,6 +713,7 @@ namespace LDHUD
         // D05: the split dash's free later segments still open and until when; the slot reads ready with their count.
         uint8 SplitLeft=0;
         int64 SplitUntilMs=0;
+        int64 QuickWitUntilMs=0;  // 脑子转得快: this skill's next release is cut until this authority time (0 = none)
         int32 RangeCm=0;          // the active's current reach (the dash distance for D)
         bool bControlled=false;   // an own control status forbids this entry kind
         FString ControlLabel;     // short specific control badge when controlled (e.g. "定身", "沉默", "眩晕")
@@ -757,6 +758,9 @@ namespace LDHUD
         FString Charges;          // a charged skill's ready charges, e.g. "2"; empty for a single-charge skill; the split dash's open segments
         FString IconId;           // the icon texture id (LDUIIcons); empty without a source
         FString Glyph;            // shown only when IconId has no texture: the name's first character; empty without a source
+        // 脑子转得快 (Phase 2E): a bound Q/W/E whose next release takes the quick-wit cut now (another slot's hit armed it):
+        // cyan arcs round the face until QuickWitUntilMs.
+        bool bQuickWitArc=false;
     };
     LOCKDOWN_API FString ControlStatusBadge(TConstArrayView<FLDCombatStatusView> Statuses,uint8 ControlMask);
     LOCKDOWN_API FActionView Action(const FActionInput& Input,const FActionContext& Context);
@@ -1206,6 +1210,23 @@ namespace LDHUD
         const FLDDemoContentDefinitions* Content);
     // Whether Active sits in a slot of the own view set to 非攻击.
     LOCKDOWN_API bool IsNonAttack(const FLDProgressionView& Progression,FName Active);
+    // Phase 2E action cards on the own build: the first Op effect of a build card installed on Active (null without one),
+    // and whether a bound Q/W/E carries one.
+    LOCKDOWN_API const FLDDemoEffectDefinition* SkillCardEffect(const FLDProgressionView& Progression,FName Active,
+        const FLDDemoContentDefinitions* Content,ELDDemoEffectOp Op);
+    LOCKDOWN_API bool HoldsSkillCardOp(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,ELDDemoEffectOp Op);
+    // 手感火热 (Phase 2E): the gold ticks of a skill's sweet spot (Sweet: its sweet_spot effect) on its aim preview, the same
+    // measures the authority judges (LDCombatSourceRules::InSweetSpot). A flight's band runs along its aim from FlightFromCm
+    // (flight_ratio of its range ReachCm) to FlightToCm (the range); a landing's inner_ratio ring of its radius RadiusCm round
+    // the landing point, and a self area's band from outer_ratio of its radius to its rim round the feet, are RingsCm. A
+    // locked skill draws none (its back hit shows when it lands). Empty without a positive measure.
+    struct FSweetSpotTicks
+    {
+        double FlightFromCm=-1.,FlightToCm=-1.;
+        TArray<double,TInlineAllocator<2>> RingsCm;
+        bool IsEmpty() const { return FlightToCm<0.&&RingsCm.IsEmpty(); }
+    };
+    LOCKDOWN_API FSweetSpotTicks SweetSpotTicks(ELDDemoTargetMode Mode,const FLDDemoEffectDefinition& Sweet,double ReachCm,double RadiusCm);
     // A crafted skill's release terms for an owner at Level: the blank grown like its card text (G(L), rank 1), each card's
     // level-grown payload and bound cost folded in by LDSkillCraft::AddCopy (the growth LDSkillCraft::Compose applies), and
     // the cards' reshape area; on a 非攻击 slot (bNonAttack) its direct damage zeroed, its cost share and its delivery's

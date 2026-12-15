@@ -90,6 +90,10 @@ public:
     const FLDObservedCastView& GetCast() const { return ShownCast; }
     // C-09: the shown windup is a committing start (an observed unit's public commit tell).
     void SetCommitTell(bool bCommit) { bCommitTell = bCommit; }
+    // Phase 2E card looks worn on the body (LDObservation::CardAuraMask bits of its cue flags; the own body's from its own
+    // flags): 回春's jade ring and 补一脚's orange chase ring follow the body at its feet while their bit lasts.
+    void SetCardAuras(uint8 CueFlags) { CardAuras = CueFlags & LDObservation::CardAuraMask; }
+    uint8 GetCardAuras() const { return CardAuras; }
     // The combo step (1..3) of the shown basic attack (FLDObservedUnitView::ActionComboStep; the own body's from its
     // projection): its slash shape and, on the third, the finisher's hit tier. 0 shows the first stage's shape.
     void SetComboStep(uint8 Step) { ComboStep = Step; }
@@ -175,6 +179,10 @@ private:
     static constexpr int32 GuardStates = 13;
     bool GuardOn[GuardStates] = {};
     UPROPERTY() TObjectPtr<UNiagaraComponent> GuardEffects[GuardStates];
+    // One looping card look per LDObservation::CardAuraMask bit (MendAura, ChaseRing), while it is set.
+    static constexpr int32 CardAuraLooks = 2;
+    uint8 CardAuras = 0;
+    UPROPERTY() TObjectPtr<UNiagaraComponent> CardAuraEffects[CardAuraLooks];
     UPROPERTY() TObjectPtr<UNiagaraComponent> DashTrail;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ChargeEffect;
     double ChargeEffectOnset = -1.;

@@ -306,9 +306,23 @@ constexpr int32 HudStatusPerRow=int32((HudHealthW+HudStatusGap)/(HudStatusSide+H
 // Momentum-short slot ink (the mock's #7a3d12 frame and key band, #ffd0a8 key).
 const FLinearColor HudShortEdge(FColor(0x7A,0x3D,0x12));
 const FLinearColor HudShortKey(FColor(0xFF,0xD0,0xA8));
+// 脑子转得快's arcs round a slot face (LDHUD::FActionView::bQuickWitArc): their cyan, how often they are struck anew, the
+// step between kinks along the rim, how far a kink strays from it and how far inside the face's edge they run (px).
+const FLinearColor HudQuickWitArcInk(FColor(0x4C,0xF2,0xFF));
+constexpr float HudQuickWitArcHz=14.f;
+constexpr double HudQuickWitArcStepPx=7.;
+constexpr float HudQuickWitArcJitterPx=3.f;
+constexpr double HudQuickWitArcInsetPx=2.;
 // The basic attack's range ring: shown within this share of the range of an attackable unit, fading over this long.
 constexpr double HudRangeRingReach=1.2;
 constexpr double HudRangeRingFade=.2;
+// 手感火热's sweet spot on the own aim preview (LDHUD::SweetSpotTicks): fine gold ticks across a flight's path every
+// HudSweetTickStepCm from where it starts to crit (each reaching HudSweetTickSpan of the path's half width to either side),
+// thin gold rings for a landing's bull's-eye and a self area's outer band (shown while its windup runs or a unit stands within
+// HudRangeRingReach of its rim).
+const FLinearColor HudSweetTickInk(1.f,.82f,.26f,.95f);
+constexpr double HudSweetTickStepCm=60.;
+constexpr double HudSweetTickSpan=1.15;
 // The corner key plate.
 constexpr float HudCornerH=46.f;
 // The vote band (menus redesign 2026-12-12, after/Vote; 1080p px): its width and top, the cards' gap, width and rule
@@ -432,6 +446,32 @@ void HudPaintActionMask(const LDUIPaint::FContext& P,const FLDHUDActionSlot& Ent
             LDUIPaint::FFill::Solid(FLinearColor(FColor(0x2A,0x2D,0x33))));
         const double Held=Size.X*FMath::Clamp(Entry.MomentumNeed,0.f,1.f);
         if(Held>.5){P.Polygon(P.Layer+2,{FVector2D(0.,LineTop),FVector2D(Held,LineTop),FVector2D(Held,LineTop+5.),FVector2D(0.,LineTop+5.)},LDUIPaint::FFill::Solid(LDHUDStyle::Momentum));}
+    }
+    if(Entry.bQuickWitArc)
+    {
+        // 脑子转得快: two jagged cyan strands crawl round the face's rim, struck anew HudQuickWitArcHz times a second.
+        const int32 Beat=FMath::FloorToInt(float(UiNow)*HudQuickWitArcHz);
+        const double In=HudQuickWitArcInsetPx;
+        const FVector2D Corners[4]={FVector2D(In,In),FVector2D(Size.X-In,In),FVector2D(Size.X-In,Size.Y-In),FVector2D(In,Size.Y-In)};
+        for(int32 Strand=0;Strand<2;++Strand)
+        {
+            FRandomStream Jag(Beat*7+Strand*131);
+            const FLinearColor Ink=HudQuickWitArcInk.CopyWithNewOpacity(Strand==0?.95f:.5f);
+            for(int32 Side=0;Side<4;++Side)
+            {
+                const FVector2D A=Corners[Side],B=Corners[(Side+1)%4];
+                const FVector2D Normal=FVector2D(-(B-A).Y,(B-A).X).GetSafeNormal();
+                const int32 Steps=FMath::Max(2,FMath::CeilToInt(float(FVector2D::Distance(A,B)/HudQuickWitArcStepPx)));
+                FVector2D Last=A;
+                for(int32 Step=1;Step<=Steps;++Step)
+                {
+                    const FVector2D Next=Step==Steps?B:A+(B-A)*(double(Step)/Steps)
+                        +Normal*double(Jag.FRandRange(-HudQuickWitArcJitterPx,HudQuickWitArcJitterPx));
+                    P.Line(P.Layer+3,Last,Next,Ink,Strand==0?1.6f:1.f);
+                    Last=Next;
+                }
+            }
+        }
     }
     if(Entry.FlashAt>=0.)
     {
@@ -3527,6 +3567,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         HudSetText(Entry.Gap,View.Gap);HudSetShown(Entry.GapChip,!View.Gap.IsEmpty()&&!bCooling,ESlateVisibility::HitTestInvisible);
         Entry.CooldownFraction=bCooling?View.CooldownFraction:0.f;
         Entry.InstallmentFraction=bCooling?View.InstallmentFraction:0.f;
+        Entry.bQuickWitArc=View.bQuickWitArc;
+        // The arcs end with the window on the clock alone: keep the read model live while they show.
+        bReadModelLive|=View.bQuickWitArc;
         Entry.bMomentumShort=!bCooling&&(View.ExecutionBlocks&LDHUD::ActionMomentum)!=0;
         // A Q/W/E slot not open yet names the rest that opens it (R1 W, R2 E) where its countdown would be.
         FString LockedRest;
@@ -5425,6 +5468,45 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     const auto* Self=Cast<ALDCharacter>(PC->GetPawn());
     const FLDOwnerState& Own=PC->OwnerState;
     const bool bOwnCombat=Self&&Own.Life!=0&&PC->CombatView.bHasBody&&PC->CombatView.Generation==Own.Match&&PC->CombatView.Life==Own.Life;
+    // 手感火热 (Phase 2E): a bound Q/W/E's sweet spot ticks at its composed reach and radius; empty without the card.
+    const FLDProgressionView* SweetBuild=bOwnCombat&&DisplayContent?PC->ReadOwnProgression():nullptr;
+    const auto SweetSpotOf=[&](const FLDCombatEntryView& Entry)
+    {
+        const FLDDemoEffectDefinition* Sweet=SweetBuild&&SweetBuild->bValid&&!Entry.DefinitionId.IsNone()
+            ?LDHUD::SkillCardEffect(*SweetBuild,Entry.DefinitionId,&DisplayContent->Get(),ELDDemoEffectOp::SweetSpot):nullptr;
+        if(!Sweet){return LDHUD::FSweetSpotTicks();}
+        const FLDDemoContentDefinitions& Defs=DisplayContent->Get();
+        const FLDObservedCastView Composed=LDHUD::OwnCastView(Defs,*SweetBuild,Entry.DefinitionId,
+            LDHUD::CardStatsOf(SweetBuild->Level,PC->CombatView.Attributes,&Defs.Parameters),
+            Entry.RangeCm>0?TOptional<double>(double(Entry.RangeCm)):TOptional<double>());
+        const ELDDemoTargetMode Mode=ELDDemoTargetMode(Entry.TargetMode);
+        return LDHUD::SweetSpotTicks(Mode,*Sweet,double(Entry.RangeCm),double(Mode==ELDDemoTargetMode::Self?Composed.ReachCm:Composed.WidthCm));
+    };
+    if(bOwnCombat&&SweetBuild)
+    {
+        // A self skill is never armed (it releases at once): its outer band shows round the feet while its windup runs or a
+        // visible unit stands within HudRangeRingReach of its rim.
+        const FVector SelfFeet=Self->PresentedLocation()-FVector(0,0,Self->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+        for(const FLDCombatEntryView& Entry:PC->CombatView.Entries)
+        {
+            if(ELDDemoTargetMode(Entry.TargetMode)!=ELDDemoTargetMode::Self||Entry.Entry==ELDCombatEntry::Dash){continue;}
+            const LDHUD::FSweetSpotTicks Sweet=SweetSpotOf(Entry);
+            if(Sweet.RingsCm.IsEmpty()){continue;}
+            bool bShowBand=PC->CombatView.ActionEntry==Entry.Entry&&PC->CombatView.ActionPhase==ELDCombatPhase::Accepted;
+            const ALDWorldViewRelay* BandRelay=bShowBand?nullptr:PC->LocalView();
+            const FLDObservedFrameRead BandRead=BandRelay?BandRelay->ReadObservedFrame():FLDObservedFrameRead();
+            if(const FLDWorldView* BandFrame=BandRelay?LDMinimapRaster::AuthorizedFrame(true,Own.Match,Own.Life,BandRead):nullptr)
+            {
+                const double Reach=Sweet.RingsCm.Last()*HudRangeRingReach;
+                for(const FLDObservedUnitView& Unit:BandFrame->Units)
+                {
+                    const bool bOther=Unit.Kind==ELDObservedUnitKind::CampMember||Unit.ContenderId!=Own.ContenderId;
+                    if(bOther&&FVector::DistSquared2D(FVector(Unit.FeetCm),SelfFeet)<=Reach*Reach){bShowBand=true;break;}
+                }
+            }
+            if(bShowBand){for(const double Ring:Sweet.RingsCm){RangeRing(SelfFeet+FVector(0,0,4.f),float(Ring),HudSweetTickInk,1.4f);}}
+        }
+    }
     if(bOwnCombat&&!bArmedEntry&&!PC->IsAttackMoveArmed()&&PC->CombatView.AttackRangeCm>0)
     {
         // At rest the basic attack's ring stays off (combat HUD review §8): it fades in while a visible contender or camp
@@ -5641,6 +5723,24 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                     ?FLinearColor(FMath::Min(1.f,Preview.R+.18f),FMath::Min(1.f,Preview.G+.18f),FMath::Min(1.f,Preview.B+.12f),.95f)
                     :Preview;
                 RangeRing(End-FVector(0,0,4.f),EndpointRadiiCm[RIdx],RingTint,bInnerSweetSpot?2.4f:2.0f);
+            }
+            // 手感火热: the sweet spot's fine gold ticks on the measures the authority judges (LDHUD::SweetSpotTicks).
+            if(bArmedEntry&&Source)
+            {
+                const LDHUD::FSweetSpotTicks Sweet=SweetSpotOf(*Source);
+                if(bCorridor&&Sweet.FlightToCm>Sweet.FlightFromCm&&Sweet.FlightFromCm>=0.)
+                {
+                    const FVector Right(-Dir.Y,Dir.X,0.);
+                    const double Tick=FMath::Max(double(HalfWidthCm)*HudSweetTickSpan,12.);
+                    const int32 Ticks=FMath::Max(1,FMath::FloorToInt32((Sweet.FlightToCm-Sweet.FlightFromCm)/HudSweetTickStepCm))+1;
+                    for(int32 Index=0;Index<Ticks;++Index)
+                    {
+                        const FVector Mid=Start+Dir*FMath::Min(Sweet.FlightFromCm+HudSweetTickStepCm*Index,Sweet.FlightToCm);
+                        DrawWorldSegment(Mid-Right*Tick,Mid+Right*Tick,HudSweetTickInk,Index==0?2.2f:1.2f);
+                    }
+                    DrawWorldSegment(Start+Dir*Sweet.FlightFromCm,Start+Dir*Sweet.FlightToCm,HudSweetTickInk,1.2f);
+                }
+                if(bPoint){for(const double Ring:Sweet.RingsCm){RangeRing(End-FVector(0,0,4.f),float(Ring),HudSweetTickInk,1.4f);}}
             }
             // A dragged ground skill (tape, wall): the line it lays, centred where the press pinned it (or the aim point),
             // along the drag; a short drag lays it square to the throw. A flight's tape runs along its aim from the feet. Both

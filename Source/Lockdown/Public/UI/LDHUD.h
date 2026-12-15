@@ -115,6 +115,8 @@ struct FLDHUDActionSlot
     float CooldownFraction=0.f;
     // 分期: the extra cooldown's share still to run, painted momentum orange at the head of the sweep.
     float InstallmentFraction=0.f;
+    // 脑子转得快 (LDHUD::FActionView::bQuickWitArc): cyan arcs crawl round the face while the cut waits for this slot.
+    bool bQuickWitArc=false;
     bool bMomentumShort=false;
     UPROPERTY() TObjectPtr<UTextBlock> Countdown;
     UPROPERTY() TObjectPtr<UBorder> Flash;

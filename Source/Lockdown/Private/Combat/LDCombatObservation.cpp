@@ -164,6 +164,8 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
     if (Proto.bAgency && State->Victim.Kind==ELDVictimKind::Contender && NowMs<State->Agency.GuardUntilMs)
     { InOut.CueFlags|=LDObservation::ProtoAgencyGuard; }
     InOut.CueFlags|=ControlWindowFlags(*State,NowMs);
+    InOut.CueFlags|=CardAuraFlagsOf(*State,&Body,NowMs)
+        &(State->Victim.Kind==ELDVictimKind::Contender ? LDObservation::CardAuraMask : uint8(LDObservation::ChaseRing));
     if (State->Cues.LastHitAtMs>0 && NowMs>=State->Cues.LastHitAtMs
         && NowMs-State->Cues.LastHitAtMs<LDCombatCues::HitHoldMs)
     {
@@ -264,7 +266,7 @@ uint8 ALDCombatDirector::OwnObservedFlags(const FGuid& Entity) const
     {
         const FLDBodyCombatState& Body=Pair.Value;
         if (Body.Victim.EntityId!=Entity || Body.bPendingDeath) { continue; }
-        uint8 Flags=ControlWindowFlags(Body,NowMs);
+        uint8 Flags=ControlWindowFlags(Body,NowMs)|CardAuraFlagsOf(Body,Pair.Key.Get(),NowMs);
         if (Proto.bAgency && NowMs<Body.Agency.GuardUntilMs) { Flags|=LDObservation::ProtoAgencyGuard; }
         return Flags;
     }

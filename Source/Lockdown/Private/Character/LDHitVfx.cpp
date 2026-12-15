@@ -1090,8 +1090,8 @@ LDHitVfx::FCardFxLook LDHitVfx::CardFxLookOf(uint8 Kind)
     case ELDObservedBodyHitFx::CardParry: Set(ESystem::RingBand,false,FLinearColor(.82f,.93f,1.f),60.f,.4f,EPack::LightningHit,.35f); break;
     // 铁头功: a red danger frame for half a second at the struck body's feet.
     case ELDObservedBodyHitFx::CardHeadOn: Set(ESystem::RingDanger,true,FLinearColor(1.f,.16f,.12f),85.f,.5f); break;
-    // 回春: a jade-green ring for the 2.5 s window, then green shards when another contender's hit breaks it.
-    case ELDObservedBodyHitFx::CardMend: Set(ESystem::RingBand,true,FLinearColor(.25f,.95f,.55f),90.f,2.5f); break;
+    // 回春: its jade ring is worn while the rest is pending (CardAuraLookOf); green shards when another contender's hit breaks it.
+    case ELDObservedBodyHitFx::CardMend: break;
     case ELDObservedBodyHitFx::CardMendBreak: Set(ESystem::ShardBurst,false,FLinearColor(.25f,.95f,.55f),70.f,.45f); break;
     // 护身: the shield breaking into a pale air wave with a dust ring.
     case ELDObservedBodyHitFx::CardGuardBurst: Set(ESystem::RingBand,true,FLinearColor(.86f,.95f,1.f),300.f,.45f,EPack::DustRing,1.2f); break;
@@ -1099,18 +1099,64 @@ LDHitVfx::FCardFxLook LDHitVfx::CardFxLookOf(uint8 Kind)
     case ELDObservedBodyHitFx::CardPunchHeal: Set(ESystem::Swing3,false,FLinearColor(.86f,.05f,.08f),70.f,.35f); break;
     // 一群人一起挨: an amber shock wave with a heavy dust ring.
     case ELDObservedBodyHitFx::CardCrowdQuake: Set(ESystem::RingBand,true,FLinearColor(1.f,.62f,.16f),220.f,.5f,EPack::DustRing,1.6f); break;
-    // 补一脚: the bright orange chase ring under the lifted body.
-    case ELDObservedBodyHitFx::CardJuggle: Set(ESystem::RingNext,true,FLinearColor(1.f,.5f,.05f),70.f,.9f); break;
+    // 补一脚: the bright orange chase ring is worn while the chase is open (CardAuraLookOf); the follow-up it waited for
+    // shatters it in orange shards.
+    case ELDObservedBodyHitFx::CardJuggle: break;
+    case ELDObservedBodyHitFx::CardJuggleBreak: Set(ESystem::ShardBurst,false,FLinearColor(1.f,.5f,.05f),60.f,.4f); break;
     // 手感火热: a fine bright-gold critical burst.
     case ELDObservedBodyHitFx::CardSweetSpot: Set(ESystem::CritBurst,false,FLinearColor(1.f,.84f,.3f),45.f,.35f); break;
     // 连珠炮: a muzzle spark per shot.
     case ELDObservedBodyHitFx::CardRapidFire: Set(ESystem::CritBurst,false,FLinearColor(1.f,.86f,.55f),25.f,.15f,EPack::LightningHit,.2f); break;
     // 吨位碾压: a heavy dust stamp under the pressed body.
     case ELDObservedBodyHitFx::CardHpLead: Set(ESystem::RingDanger,true,FLinearColor(.95f,.7f,.3f),70.f,.4f,EPack::DustRing,.8f); break;
-    // 再给我来一下: the graffiti cross under the marked body for the mark's 4 s.
-    case ELDObservedBodyHitFx::CardRefreshMark: Set(ESystem::OwnMark,true,FLinearColor(1.f,.92f,.2f),55.f,4.f); break;
+    // 再给我来一下: the graffiti cross painted under the marked body, left there for the mark's 4 s (RefreshCrossOf).
+    case ELDObservedBodyHitFx::CardRefreshMark: Set(ESystem::Count,true,FLinearColor(1.f,.92f,.2f),110.f,4.f); Out.bCross=true; break;
     // 脑子转得快: a cyan arc over the holder.
     case ELDObservedBodyHitFx::CardQuickWit: Set(ESystem::ReturnState,false,FLinearColor(.2f,.95f,1.f),50.f,.6f); break;
+    default: break;
+    }
+    return Out;
+}
+
+LDSliceVfx::FRecipe LDHitVfx::RefreshCrossOf(const FVector& Feet, const FCardFxLook& Look)
+{
+    namespace Slice = LDSliceVfx;
+    Slice::FRecipe Recipe;
+    if (!Look.bCross || Feet.ContainsNaN() || Look.Width <= 0.f || Look.Seconds <= CrossStrokeSeconds) { return Recipe; }
+    // Two strokes across the floor at 45 degrees to the world axes, each painted in from its tail like a spray can.
+    const float Half = Look.Width * .5f;
+    for (int32 Stroke = 0; Stroke < 2; ++Stroke)
+    {
+        const FVector Along = FVector(1., Stroke == 0 ? 1. : -1., 0.).GetSafeNormal();
+        Slice::FLayer Layer;
+        Layer.Tex = Slice::ETex::ChainBScorchDash;
+        Layer.Place = Slice::EPlace::GroundStrip;
+        Layer.At = Feet - Along * Half;
+        Layer.End = Feet + Along * Half;
+        Layer.Dir = Along;
+        Layer.SizeCm = CrossStrokeWidthCm;
+        Layer.DelaySeconds = Stroke * CrossStrokeSeconds;
+        Layer.Seconds = Look.Seconds - Layer.DelaySeconds;
+        Layer.RevealSeconds = CrossStrokeSeconds;
+        Layer.FadeInSeconds = 0.f;
+        Layer.FadeOutSeconds = .35f;
+        Layer.Glow = LDSliceVfxDetail::Hdr(Look.Tint, 1.8f);
+        Layer.Core = LDSliceVfxDetail::Hdr(Look.Tint, 2.4f);
+        Layer.Ink = LDSliceVfxDetail::InkEdge;
+        Recipe.Layers.Add(Layer);
+    }
+    return Recipe;
+}
+
+LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint8 Flag)
+{
+    FCardAuraLook Out;
+    switch (Flag)
+    {
+    // 回春: a jade-green band floating round the holder's feet while the rest is pending.
+    case LDObservation::MendAura: Out = {LDSliceVfx::ESystem::RingBand, FLinearColor(.25f, .95f, .55f), 70.f, 2.f}; break;
+    // 补一脚: a bright orange dashed chase ring under the lifted body while a follow-up can still land.
+    case LDObservation::ChaseRing: Out = {LDSliceVfx::ESystem::RingNext, FLinearColor(1.f, .5f, .05f), 60.f, 2.2f}; break;
     default: break;
     }
     return Out;

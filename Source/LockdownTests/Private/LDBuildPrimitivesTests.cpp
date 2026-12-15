@@ -12390,6 +12390,8 @@ bool FLDCards2EMendTest::RunTest(const FString&)
         Each->MendSource = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_self"));
     }
     FLDCombatHit Bite = FFixture::Hit(Camp, Holder, 100);
+    bGood &= TestEqual(TEXT("The pending rest wears the jade ring (MendAura)"), int32(ALDCombatDirector::CardAuraFlagsOf(Body, nullptr, 1000)),
+        int32(LDObservation::MendAura));
     FLDCombatHit Tick = FFixture::Hit(Rival, Holder, 100);
     Tick.bPeriodic = true;
     if (!TestTrue(TEXT("The hits resolve: ") + Error, F.Apply(Bite, Error) && F.Apply(Tick, Error))) { return false; }
@@ -12399,6 +12401,7 @@ bool FLDCards2EMendTest::RunTest(const FString&)
     Punch.Source.Kind = ELDCombatSourceKind::Basic;
     if (!TestTrue(TEXT("The punch resolves: ") + Error, F.Apply(Punch, Error))) { return false; }
     bGood &= TestTrue(TEXT("A contender's direct hit breaks the rest"), Body.MendRestP2 == 0 && Body.MendUntilMs == 0);
+    bGood &= TestEqual(TEXT("The broken rest's ring is gone at once"), int32(ALDCombatDirector::CardAuraFlagsOf(Body, nullptr, 1000)), 0);
     const int64 Waited = F.Body(Calm).Resources.HpP2;
     if (!TestTrue(TEXT("Mends settle: ") + Error, FAccess::SettleMends(*F.Driver, 3499, Error))) { return false; }
     bGood &= TestEqual(TEXT("Before the window ends nothing more"), F.Body(Calm).Resources.HpP2, Waited);
@@ -12716,6 +12719,10 @@ bool FLDCards2EJuggleLiftTest::RunTest(const FString&)
         const FLDCombatRoot* Row = F.Body(Target).Knockbacks.FindByPredicate([](const FLDCombatRoot& Each) { return Each.ExpiresAtMs > 0; });
         bGood &= TestTrue(bHost ? TEXT("The host's push holds 0.55 s") : TEXT("Another skill's push holds its 0.3 s"),
             Row && Row->ExpiresAtMs == (bHost ? 1550 : 1300));
+        // The orange chase ring is worn by the lifted body while its push carries it (the host's only).
+        bGood &= TestEqual(bHost ? TEXT("The lifted body wears the chase ring") : TEXT("Another skill's push wears none"),
+            int32(ALDCombatDirector::CardAuraFlagsOf(F.Body(Target), &F.Actor(Target), 1100) & LDObservation::ChaseRing),
+            bHost ? int32(LDObservation::ChaseRing) : 0);
     }
     return bGood;
 }

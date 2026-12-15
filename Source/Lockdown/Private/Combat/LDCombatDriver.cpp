@@ -508,7 +508,8 @@ bool ALDCombatDirector::PublishOwnerViews(FString& Error)
             const FLDCombatEntryView& New=View.Entries[Index];
             const FLDCombatEntryView& Old=PC->CombatView.Entries[Index];
             bEntryTermsChanged=New.DamageFactorBp!=Old.DamageFactorBp || New.NextCooldownMs!=Old.NextCooldownMs
-                || New.BlinkUntilMs!=Old.BlinkUntilMs || New.WallLengthCm!=Old.WallLengthCm || New.TapeLengthCm!=Old.TapeLengthCm;
+                || New.BlinkUntilMs!=Old.BlinkUntilMs || New.WallLengthCm!=Old.WallLengthCm || New.TapeLengthCm!=Old.TapeLengthCm
+                || New.QuickWitUntilMs!=Old.QuickWitUntilMs;
         }
         bool bStacksChanged=View.CardStacks.Num()!=PC->CombatView.CardStacks.Num();
         for (int32 Index=0; !bStacksChanged && Index<View.CardStacks.Num(); ++Index)

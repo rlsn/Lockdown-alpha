@@ -2474,10 +2474,13 @@ private:
 public:
     // C-10 prototype: whether this contender is in its agency guard now (always false without -LDProtoAgency).
     bool IsProtoAgencyGuarded(const FGuid& Entity) const;
-    // ST-01: the observer's own LDObservation flags now (prototype guard, control immunity, push steadiness).
+    // ST-01: the observer's own LDObservation flags now (prototype guard, control immunity, push steadiness; Phase 2E card looks).
     uint8 OwnObservedFlags(const FGuid& Entity) const;
     // ST-01: ControlImmune / PushSteady while this body's budget immunity or push steadiness lasts.
     static uint8 ControlWindowFlags(const FLDBodyCombatState& Body, int64 NowMs);
+    // Phase 2E: the MendAura / ChaseRing card looks this body wears now (LDCombatSourceRules::CardAuraFlags; Actor's push
+    // still moving it).
+    static uint8 CardAuraFlagsOf(const FLDBodyCombatState& Body, const ALDCharacter* Actor, int64 NowMs);
 private:
     bool ResolveEntry(const FLDCombatEntityRecord& Record, ELDCombatEntry Entry, FLDCombatSourceRef& OutSource,
         const FLDDemoAbilityDefinition*& OutAbility) const;

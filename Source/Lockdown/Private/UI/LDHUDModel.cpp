@@ -1749,6 +1749,7 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     if(bActive&&Input.MomentumCostP2>0){View.Cost=FString::Printf(TEXT("%lld"),HudWholePoints(Input.MomentumCostP2,false));}
     if(Input.bHasSource&&!Input.Name.IsEmpty()){View.Glyph=Input.Name.Left(1);}
     if(Input.bHasSource){View.IconId=Input.IconId;}
+    View.bQuickWitArc=bActive&&bLearned&&Context.bOwnContext&&Context.bClock&&Input.QuickWitUntilMs>Context.NowMs;
     return View;
 }
 namespace { FString HudMeters(double Cm); }
@@ -3637,6 +3638,44 @@ bool LDHUD::IsNonAttack(const FLDProgressionView& Progression,FName Active)
 {
     const FLDActiveSlotView* Row=Active.IsNone()?nullptr:Progression.Actives.FindByPredicate([Active](const FLDActiveSlotView& Each){return Each.DefinitionId==Active;});
     return Row&&Row->bNonAttack;
+}
+const FLDDemoEffectDefinition* LDHUD::SkillCardEffect(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content,ELDDemoEffectOp Op)
+{
+    for(const FName Card:InstalledBuildCards(Progression,Active,Content))
+    {
+        const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
+        if(!Definition){continue;}
+        if(const FLDDemoEffectDefinition* Found=Definition->Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect){return Effect.GetOp()==Op;}))
+        {return Found;}
+    }
+    return nullptr;
+}
+bool LDHUD::HoldsSkillCardOp(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,ELDDemoEffectOp Op)
+{
+    for(uint8 Slot=0;Slot<3;++Slot)
+    {
+        if(SkillCardEffect(Progression,ActiveInSlot(Progression,Slot),Content,Op)){return true;}
+    }
+    return false;
+}
+LDHUD::FSweetSpotTicks LDHUD::SweetSpotTicks(ELDDemoTargetMode Mode,const FLDDemoEffectDefinition& Sweet,double ReachCm,double RadiusCm)
+{
+    FSweetSpotTicks Out;
+    const auto Share=[](double Cm,int64 Bp){return Cm*double(FMath::Clamp<int64>(Bp,0,10000))/10000.;};
+    switch(Mode)
+    {
+    case ELDDemoTargetMode::DirectionProjectile:
+        if(ReachCm>0.&&Sweet.RatioBp>0){Out.FlightFromCm=Share(ReachCm,Sweet.RatioBp);Out.FlightToCm=ReachCm;}
+        break;
+    case ELDDemoTargetMode::GroundPoint:
+        if(RadiusCm>0.&&Sweet.SecondaryRatioBp>0){Out.RingsCm.Add(Share(RadiusCm,Sweet.SecondaryRatioBp));}
+        break;
+    case ELDDemoTargetMode::Self:
+        if(RadiusCm>0.&&Sweet.CostRatioBp>0){Out.RingsCm.Add(Share(RadiusCm,Sweet.CostRatioBp));Out.RingsCm.Add(RadiusCm);}
+        break;
+    default: break;
+    }
+    return Out;
 }
 LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
     TConstArrayView<FName> Cards,bool bNonAttack,const FLDProjectedAttributes* Final,const LDCombatSourceRules::FLDReleaseGrowthInput* Release,
@@ -6883,6 +6922,7 @@ LDHUD::FActionInput LDHUD::ActionInput(const FLDCombatEntryView& Entry,EActionSl
     Input.MomentumCostP2=Entry.MomentumCostP2;
     Input.ReadyAtMs=Entry.ReadyAtMs;Input.CooldownMs=Entry.CooldownMs;Input.InstallmentMs=Entry.InstallmentMs;Input.Charges=Entry.Charges;Input.BlinkUntilMs=Entry.BlinkUntilMs;
     Input.SplitLeft=Entry.SplitLeft;Input.SplitUntilMs=Entry.SplitUntilMs;
+    Input.QuickWitUntilMs=Entry.QuickWitUntilMs;
     Input.ServerReject=Entry.Unavailable;
     Input.ServerBlock=CombatRejectText(Entry.Unavailable);
     return Input;

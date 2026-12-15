@@ -216,6 +216,8 @@ void ALDPlayerController::PresentBodyHitFx(ELDObservedBodyHitFx Kind, const FVec
             {
                 Effects->PlayFree(Look.System, At, At + FVector(0, 0, 1), Look.Tint, Look.Width, Look.Seconds, LDSliceVfx::FLook());
             }
+            // 再给我来一下's "×" stays painted where the marked body stood, bound to nothing.
+            if (Look.bCross) { Effects->Slice(nullptr, LDHitVfx::RefreshCrossOf(At, Look), 0.f); }
             if (Look.Pack != LDSliceVfx::EPack::Count && Look.PackScale > 0.f) { Effects->PlayPack(Look.Pack, At, Look.PackScale); }
         }
         LDAudioFeel::CardFx(*this, uint8(Kind), Centre, Step);

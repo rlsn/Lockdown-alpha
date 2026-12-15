@@ -884,6 +884,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         }
     }
     if (Body) { View.BlinkUntilMs=BlinkUntilMs(*Body,Source,NowMs); }
+    if (Body && QuickWitCutBp(*Body,Source,NowMs)>0) { View.QuickWitUntilMs=Body->QuickWitUntilMs; }
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Body || Body->bPendingDeath || !Content) { View.Unavailable=ELDCombatReject::Dead; return View; }
     // The cost the release would take now (ReleaseAbility): nothing for the innate dash or a K12 health payment.

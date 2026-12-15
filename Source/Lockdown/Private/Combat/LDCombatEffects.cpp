@@ -293,6 +293,8 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             LedgerCardTriggered(*Source,Body->JuggleCard);
             Body->JuggleHolder.Invalidate();
             Body->JuggleUntilMs=0;
+            // The chase ring the follow-up waited for shatters (its worn ring goes with the mark).
+            ShowCardFx(*Body,ELDObservedBodyHitFx::CardJuggleBreak);
         }
     }
     const bool bRecordedDamage=Hit.RecordedDamageP2.IsSet();

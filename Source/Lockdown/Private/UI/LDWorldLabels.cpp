@@ -14,6 +14,7 @@
 #include "Combat/LDCombatBagBlocker.h"
 #include "Components/CapsuleComponent.h"
 #include "Combat/LDCombatTypes.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
 #include "Development/LDCampGrowth.h"
@@ -97,6 +98,9 @@ const FLinearColor WorldBossFrameInk=FLinearColor(FColor(0xD9,0x77,0x06));
 const FLinearColor WorldBossNameInk(1.f,.30f,.22f);
 // 免疫 / 抵抗 beside a bar: a pale blue chip with dark letters.
 const FLinearColor WorldBodyTagFill=FLinearColor(FColor(0xBF,0xE3,0xFF));
+// 吨位碾压's 重锤 beside a bar the own health share presses (only the holder sees it): a heavy amber chip, dark letters.
+const FLinearColor WorldHammerTagFill=FLinearColor(FColor(0xF2,0xA6,0x3B));
+const TCHAR* const WorldHammerTagWord=TEXT("重锤");
 const FLinearColor WorldHealFlashInk=FLinearColor(FColor(0x86,0xEF,0xAC));
 // C-12: the own body is locked by a unit skill in its windup.
 const FLinearColor WorldIncomingLockInk=FLinearColor(1.f,.2f,.12f);
@@ -262,6 +266,12 @@ TArray<LDWorldLabels::FLabel::FStatusPart> LDWorldLabels::CueParts(uint8 CueFlag
     if(CueFlags&LDObservation::ControlImmune){Add(TEXT("免控"),TEXT("免"));}
     if(CueFlags&LDObservation::PushSteady){Add(TEXT("站稳"),TEXT("稳"));}
     return Parts;
+}
+
+bool LDWorldLabels::PressesHealth(bool bHolder,int64 OwnHpP2,int64 OwnMaxP2,const FLDObservedUnitView& Unit)
+{
+    if(!bHolder||(Unit.AuthorizedFieldMask&LDObservation::Health)==0||Unit.Health.MaxP2<=0||OwnMaxP2<=0){return false;}
+    return LDCombatSourceRules::HealthShareLeads(OwnHpP2,OwnMaxP2,Unit.Health.CurrentP2,Unit.Health.MaxP2);
 }
 
 TArray<int32> LDWorldLabels::ShownStatusOrder(TConstArrayView<FLabel::FStatusPart> Parts,int32 Max,int32& OutHidden)
@@ -931,6 +941,10 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     int64 LabelNowMs=0;
     const bool bLabelClock=PC->ReadDemoAuthorityTimeMs(LabelNowMs);
     const FLDCombatOwnerView& OwnCombatView=PC->CombatView;
+    // 吨位碾压: its holder sees a 重锤 tag beside each bar its own health share presses now (LDWorldLabels::PressesHealth).
+    const FLDProgressionView* TonnageBuild=Content&&OwnCombatView.bHasBody&&OwnCombatView.Generation==Own.Match&&OwnCombatView.Life==Own.Life
+        ?PC->ReadOwnProgression():nullptr;
+    const bool bTonnage=TonnageBuild&&TonnageBuild->bValid&&LDHUD::HoldsSkillCardOp(*TonnageBuild,Content,ELDDemoEffectOp::HpLead);
     // The own camp read: recomputed only when the own build, level or max HP changed (FLDCampThreatCache).
     const FLDProgressionView* ThreatProgression=DisplayContent?PC->ReadOwnProgression():nullptr;
     const bool bThreat=ThreatProgression&&OwnCombatView.Generation==Own.Match
@@ -1548,6 +1562,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         FString Pickpocket;
         // The emblem carrier (public): his bar is framed in gold with the emblem's time left ("章 0:42").
         FString Carrier;
+        // 吨位碾压: the own health share presses this unit (its holder only).
+        bool bHammer=false;
     };
     TArray<FPending> Pending;
     {
@@ -1662,6 +1678,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 }
                 else if(Daily.Active==ELDDailyModifier::Bounty&&Daily.Bounty.IsValid()&&Daily.Bounty==Unit.ContenderId){Entry.Carrier=TEXT("赏");}
             }
+            Entry.bHammer=!Entry.Label.bPeaceful&&LDWorldLabels::PressesHealth(bTonnage,OwnCombatView.HPP2,OwnCombatView.MaxHPP2,Unit);
             Entry.bFocused=(bHasHovered&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)||(bHasInspected&&Unit.Handle==Inspected.Handle);
             // A camp member keeps its tier in its bar's size and accent; the Boss keeps its name.
             const bool bBossLabel=Entry.Label.CampTier==int8(ELDDemoCampTier::Boss)||Entry.Label.CreatureId==uint8(ELDDemoMonsterId::MonsterDean);
@@ -1872,6 +1889,11 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(PE,FSlateLayoutTransform(At)),Entry.Pickpocket,TinyBoldFont,
                     ESlateDrawEffect::None,LDBroadcast::Gold);
                 RightTag+=PE.X+12.f;
+            }
+            if(Entry.bHammer)
+            {
+                const FVector2f HE=LDRingPaint::MeasureKept(WorldHammerTagWord,TinyBoldFont);
+                RightTag+=Chip(WorldHammerTagWord,TinyBoldFont,WorldHammerTagFill,LDBroadcast::Ink,FVector2f(RightTag,BarTop+TotalInnerH*.5f-(HE.Y+2.f)*.5f)).X+6.f;
             }
             // 免疫 / 抵抗 while recent: a tag, never a repeated float.
             if(Entry.BodyEvent!=0){RightTag+=BodyTag(Entry.BodyEvent,RightTag,BarTop+TotalInnerH*.5f)+6.f;}

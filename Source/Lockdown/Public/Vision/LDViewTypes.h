@@ -48,7 +48,8 @@ namespace LDObservation
     // 44 adds the heavy-move marks (LDCastLook::Commit, CommitControl) to a cast's Threat byte and the wall pin body effects
     // (ELDObservedBodyHitFx::WallPin*).
     // 45 adds the 二阶形态 cast mark (LDCastLook::Evolved) to a cast's Threat byte.
-    constexpr uint32 Schema = 45;
+    // 46 adds the 回春 MendAura and 补一脚 ChaseRing cue flags (Phase 2E, also own).
+    constexpr uint32 Schema = 46;
     constexpr double SkillFlightHeightAboveFeetCm = 126.895144;
     constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
     constexpr double SkillFlightCoreLifetimeSeconds = .35;
@@ -127,10 +128,13 @@ namespace LDObservation
     // until its release. ProtoAgencyGuard: a contender in its C-10 prototype guard (only with -LDProtoAgency on the server).
     // ControlImmune: the body is inside its hard-control budget immunity; PushSteady: it is steady against pushes after a
     // displacement chain (ST-01). Any body kind; also the observer's own OwnProtoFlags.
-    enum ECueFlags : uint8 { CommitWindup = 1, ProtoAgencyGuard = 2, ControlImmune = 4, PushSteady = 8 };
-    constexpr uint8 CueFlagsMask = CommitWindup | ProtoAgencyGuard | ControlImmune | PushSteady;
+    // Phase 2E card looks worn on the body (LDCombatSourceRules::CardAuraFlags): MendAura while 回春's rest is pending (a
+    // contender only), ChaseRing while 补一脚's chase mark is open (any body kind). Both also own.
+    enum ECueFlags : uint8 { CommitWindup = 1, ProtoAgencyGuard = 2, ControlImmune = 4, PushSteady = 8, MendAura = 16, ChaseRing = 32 };
+    constexpr uint8 CardAuraMask = MendAura | ChaseRing;
+    constexpr uint8 CueFlagsMask = CommitWindup | ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask;
     // The bits FLDWorldView::OwnProtoFlags may carry about the observer's own body.
-    constexpr uint8 OwnFlagsMask = ProtoAgencyGuard | ControlImmune | PushSteady;
+    constexpr uint8 OwnFlagsMask = ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask;
     // The public elements of one skill or cast in a byte: its main element (ELDDemoElement 1..5, 0 = none) in bits 0..2 and
     // every other element it carries at bit 2 + element. Never the cards that bring them (LDCastLook::ElementsOf).
     inline uint8 MainElementOf(uint8 Packed) { return Packed & 7; }
@@ -152,7 +156,9 @@ UENUM() enum class ELDObservedHitLook : uint8 { None = 0, Magic = 1, Fire = 2, W
 UENUM() enum class ELDObservedBodyHitFx : uint8 { FrostTick, SkillProjectileImpact, PlayerWallImpact, WallPinConcrete, WallPinRail, WallPinCreation,
     // Phase 2E action cards (LDCardFx::LookOf): existing systems re-tinted, re-sized and re-pitched on the body that shows them.
     CardParry, CardHeadOn, CardMend, CardMendBreak, CardGuardBurst, CardPunchHeal, CardCrowdQuake, CardJuggle, CardSweetSpot,
-    CardRapidFire, CardHpLead, CardRefreshMark, CardQuickWit };
+    CardRapidFire, CardHpLead, CardRefreshMark, CardQuickWit,
+    // 补一脚's chase ring spent by the follow-up it waited for.
+    CardJuggleBreak };
 // Declared before the wire projectile record that carries it; Combat maps each projectile source to one look.
 UENUM() enum class ELDObservedProjectileLook : uint8
 {

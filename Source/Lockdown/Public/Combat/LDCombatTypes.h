@@ -495,6 +495,9 @@ struct FLDCombatEntryView
     // D05 on the innate dash: the free later segments still open and until when (0 = none); D is ready for them meanwhile.
     UPROPERTY() uint8 SplitLeft=0;
     UPROPERTY() int64 SplitUntilMs=0;
+    // 脑子转得快 (Phase 2E): until this authority time this learned skill's next release takes the quick-wit momentum cut
+    // (another skill's hit armed it); 0 = none. The action bar's cyan arcs.
+    UPROPERTY() int64 QuickWitUntilMs=0;
     UPROPERTY() ELDCombatReject Unavailable=ELDCombatReject::None; // current blocking reason, display only
 };
 

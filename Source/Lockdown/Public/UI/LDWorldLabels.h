@@ -96,6 +96,10 @@ namespace LDWorldLabels
     // The short windows a body shows with no status of their own (ST-01: 免控 while its control immunity lasts, 站稳 while
     // it ignores pushes; the C-10 prototype's 急眼了), from its cue flags, as helping marks.
     LOCKDOWN_API TArray<FLabel::FStatusPart> CueParts(uint8 CueFlags);
+    // 吨位碾压 (Phase 2E): whether the card's holder (bHolder) presses Unit now: its authorized health share stands below the
+    // holder's own (OwnHpP2 / OwnMaxP2, LDCombatSourceRules::HealthShareLeads, the authority's own test). Never without a
+    // known maximum on either side.
+    LOCKDOWN_API bool PressesHealth(bool bHolder,int64 OwnHpP2,int64 OwnMaxP2,const FLDObservedUnitView& Unit);
     // The parts a row paints, as indices in priority order (EStatusTone, ties in their own order): every one when Max <= 0
     // or they fit, else the first Max - 1 with OutHidden the number left out, which one more mark ("+N") stands for.
     LOCKDOWN_API TArray<int32> ShownStatusOrder(TConstArrayView<FLabel::FStatusPart> Parts,int32 Max,int32& OutHidden);

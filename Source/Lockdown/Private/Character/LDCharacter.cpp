@@ -15,6 +15,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "Framework/LDPlayerController.h"
+#include "Vision/LDWorldViewRelay.h"
 #include "Framework/LDGameState.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDControlSettings.h"
@@ -217,6 +218,15 @@ void ALDCharacter::Tick(float Delta)
     }
     bShownPredicted=bPredicted;
     Body->SetElementStates(Statuses);
+    // Phase 2E card looks on the own body: the observer's own flags of the current frame (this match and life).
+    uint8 OwnAuras=0;
+    if (const ALDWorldViewRelay* Relay=bCurrentView ? PC->LocalView() : nullptr)
+    {
+        const FLDObservedFrameRead Read=Relay->ReadObservedFrame();
+        if (Read.Frame && Read.Status==ELDObservedViewStatus::Current && Read.Frame->MatchGeneration==PC->OwnerState.Match
+            && Read.Frame->ObserverLife==PC->OwnerState.Life) { OwnAuras=Read.Frame->OwnProtoFlags; }
+    }
+    Body->SetCardAuras(OwnAuras);
     if (const FLDProgressionView* Progression=PC->ReadOwnProgression(); Progression && Progression->bValid) { Body->SetLevel(Progression->Level); }
     Body->SetGrowPct(PC->CombatView.Life==PC->OwnerState.Life ? PC->CombatView.GrowPct : 0);
     // The shown cast's public look, composed from the own build the way Combat publishes it to observers (LDCastLook): the

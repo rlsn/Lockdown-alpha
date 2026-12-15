@@ -522,6 +522,22 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         GuardEffects[Index] = Impacts->ShowLoop(*Pivot, GuardEffects[Index], Guards[Index], Feet, Head, FLinearColor::White, .17f * HeightCm,
             Guard, 1.e4f, bOwnBody);
     }
+    // Phase 2E card looks worn at the feet (回春's ring, 补一脚's chase ring): re-placed under the body every frame so they
+    // follow it, gone the frame their cue bit clears (a broken mend's shards are their own body effect).
+    static constexpr uint8 AuraBits[CardAuraLooks] = {LDObservation::MendAura, LDObservation::ChaseRing};
+    const FVector AuraFloor = bShow && CardAuras != 0 ? Impacts->FloorUnder(Feet) + FVector(0, 0, 2.f) : Feet;
+    for (int32 Index = 0; Index < CardAuraLooks; ++Index)
+    {
+        const LDHitVfx::FCardAuraLook Look = LDHitVfx::CardAuraLookOf(AuraBits[Index]);
+        if (!bShow || (CardAuras & AuraBits[Index]) == 0 || Look.System == LDSliceVfx::ESystem::Count)
+        {
+            LDHumanoidVisualDetail::Rest(CardAuraEffects[Index]);
+            continue;
+        }
+        const float Strength = Look.Intensity * (bOwnBody ? 1.f : LDHitVfx::CardAuraOtherDim) * FMath::Clamp(EffectScale, .45f, 1.f);
+        CardAuraEffects[Index] = Impacts->ShowLoop(*Pivot, CardAuraEffects[Index], Look.System, AuraFloor, AuraFloor + FVector(0, 0, 1.f),
+            Look.Tint, Look.Width, Strength, 1.e4f, bOwnBody);
+    }
     if (bLevelUp)
     {
         bLevelUp = false;
