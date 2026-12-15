@@ -70,7 +70,7 @@ Phase 2F 起终局与 F3 押运共用 `RivalCarrierBody` / `CarryWalk`（`LDOppo
 |---|---|---|
 | `LD_AI_CHANNEL_RUSH` | 他在读条，每枚徽章首次决定冲或放弃 | `decision=rush\|late`、`eta_ms`（自己到圈边）、`remain_ms`（读条剩余，-1 为被暂停） |
 | `LD_AI_CHANNEL_BREAK state=attempt` | 对读条中的携带者放出断读牌 | `slot`、`reading`（公开行是否在读）、`at`（他的脚下） |
-| `LD_AI_CHANNEL_BREAK state=result` | 尝试后公开行的结果（2 s 内） | `result=broken`（读条清零）`\|held`（被暂停）`\|prize_gone`（交付或过期）`\|carrier_changed`（掉章换人）`\|none`（仍在读）、`after_ms` |
+| `LD_AI_CHANNEL_BREAK state=result` | 尝试后公开行的结果（2 s 内） | `result=broken`（读条清零，或剩余读条时间比观察到的最小值回跳超过 200 ms，即清零后立刻重读）`\|held`（被暂停）`\|prize_gone`（交付或过期）`\|carrier_changed`（掉章换人）`\|none`（仍在读）、`after_ms` |
 | `LD_AI_RESERVE` | 每枚徽章首次因留牌压下一次施法 | `slot` |
 | `LD_AI_DETOUR` | 改走侧路 | `role=carrier\|chaser`、`bodies`（堵路 / 缠斗人数）、`since_pulse_ms`（持章者距上次脉冲）、`fork` |
 | `LD_AI_AMBUSH` | 设伏放置 | `slot`、`choke=fork\|main_mouth\|side_mouth`、`at`、`carrier_eta_ms` |

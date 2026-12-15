@@ -421,19 +421,22 @@ void ALDOpponentController::ReportFinalNotes(const FLDOpponentDecisionFrame& Fra
         {
             // Only a read the public row shows running (or held) is watched for its result.
             bool bReading = false;
+            int64 LeftMs = MAX_int64;
             if (Row.bEscort)
             {
                 const FLDObjectiveView* Box = Frame.Public.Objectives.FindByPredicate([&Row](const FLDObjectiveView& Each)
                     { return Each.Kind == ELDObjectiveKind::Escort && uint64(Each.Serial) == Row.Serial; });
                 bReading = Box && (Box->DeliverDueAtMs > 0 || Box->bDeliverHeld);
+                if (Box && Box->DeliverDueAtMs > 0 && !Box->bDeliverHeld) { LeftMs = Box->DeliverDueAtMs - NowMs; }
             }
             else if (const FLDEmblemView* Emblem = Frame.Public.Emblems.FindByPredicate([&Row](const FLDEmblemView& Each) { return Each.Serial == Row.Serial; }))
             {
                 bReading = Emblem->DeliverDueAtMs > 0 || Emblem->bDeliverHeld;
+                if (Emblem->DeliverDueAtMs > 0 && !Emblem->bDeliverHeld) { LeftMs = Emblem->DeliverDueAtMs - NowMs; }
             }
             UE_LOG(LogLDAI, Display, TEXT("LD_AI_CHANNEL_BREAK t=%lld contender=%s life=%u scope=%s prize=%llu carrier=%s state=attempt slot=%s reading=%d at=%s"),
                 NowMs, *Who, Life, Scope, Row.Serial, *Carrier, Slot, bReading ? 1 : 0, *LDLog::Cm(Row.PointCm));
-            if (bReading) { BreakWatches.Add({Row.Serial, Row.bEscort, Row.Carrier, uint8(Row.Slot), NowMs}); }
+            if (bReading) { BreakWatches.Add({Row.Serial, Row.bEscort, Row.Carrier, uint8(Row.Slot), NowMs, LeftMs}); }
             break;
         }
         case ELDOpponentFinalEvent::ReserveHeld:
@@ -468,15 +471,13 @@ void ALDOpponentController::ReportFinalNotes(const FLDOpponentDecisionFrame& Fra
     // (delivered or expired) or carried by someone else, or still reading when the watch ends.
     for (int32 Index = BreakWatches.Num() - 1; Index >= 0; --Index)
     {
-        const FBreakWatch& Watch = BreakWatches[Index];
+        FBreakWatch& Watch = BreakWatches[Index];
         const TCHAR* Result = nullptr;
         bool bFound = false;
         const auto Judge = [&](const FGuid& Carrier, int64 DueAtMs, bool bHeld)
         {
             bFound = true;
-            if (Carrier != Watch.Carrier) { Result = TEXT("carrier_changed"); }
-            else if (!bHeld && DueAtMs <= 0) { Result = TEXT("broken"); }
-            else if (bHeld) { Result = TEXT("held"); }
+            Result = ChannelBreakVerdict(Watch.Carrier, Carrier, DueAtMs, bHeld, NowMs, Watch.MinLeftMs);
         };
         if (Watch.bEscort)
         {
@@ -501,6 +502,19 @@ void ALDOpponentController::ReportFinalNotes(const FLDOpponentDecisionFrame& Fra
 void ALDOpponentController::ClientTravelInternal_Implementation(const FString&, ETravelType, bool, FGuid)
 {
     UE_LOG(LogLDAI, Display, TEXT("LD_AI_TRAVEL_IGNORED contender=%s"), *Binding.GetContender().ToString());
+}
+
+const TCHAR* ALDOpponentController::ChannelBreakVerdict(const FGuid& WatchedCarrier, const FGuid& Carrier, int64 DueAtMs, bool bHeld,
+    int64 NowMs, int64& InOutMinLeftMs)
+{
+    if (Carrier != WatchedCarrier) { return TEXT("carrier_changed"); }
+    if (bHeld) { return TEXT("held"); }
+    if (DueAtMs <= 0) { return TEXT("broken"); }
+    // A carrier still in the gate reads again at once: the reset shows only as more time left than before.
+    const int64 LeftMs = DueAtMs - NowMs;
+    if (InOutMinLeftMs != MAX_int64 && LeftMs > InOutMinLeftMs + BreakRestartSlackMs) { return TEXT("broken"); }
+    InOutMinLeftMs = FMath::Min(InOutMinLeftMs, LeftMs);
+    return nullptr;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

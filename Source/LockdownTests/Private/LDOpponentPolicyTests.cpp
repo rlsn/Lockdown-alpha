@@ -5193,6 +5193,23 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFinalChannelBreakTest, "Lockdown
 bool FLDDemoOpponentFinalChannelBreakTest::RunTest(const FString& Parameters)
 {
     using namespace LDOpponentPolicyTests;
+    {
+        // The result watch: a carrier who stays in the gate reads again at once, so the reset shows only as a longer remainder.
+        const FGuid Carrier = FGuid::NewGuid();
+        const auto Verdict = [&Carrier](int64 DueAtMs, bool bHeld, int64 NowMs, int64& MinLeft, const FGuid* Other = nullptr)
+        { return FString(ALDOpponentController::ChannelBreakVerdict(Carrier, Other ? *Other : Carrier, DueAtMs, bHeld, NowMs, MinLeft)); };
+        int64 MinLeft = MAX_int64;
+        TestTrue(TEXT("A read still running has no result yet"), Verdict(2000, false, 500, MinLeft).IsEmpty() && MinLeft == 1500);
+        TestTrue(TEXT("It keeps running as its remainder falls"), Verdict(2000, false, 900, MinLeft).IsEmpty() && MinLeft == 1100);
+        TestEqual(TEXT("A read that started over within one step was broken"), Verdict(3400, false, 1000, MinLeft), FString(TEXT("broken")));
+        MinLeft = MAX_int64;
+        TestEqual(TEXT("A cleared read is broken"), Verdict(0, false, 1000, MinLeft), FString(TEXT("broken")));
+        TestEqual(TEXT("A paused read is held"), Verdict(0, true, 1000, MinLeft), FString(TEXT("held")));
+        MinLeft = 1100;
+        TestTrue(TEXT("A resumed read keeps its remainder and is no break"), Verdict(2200, false, 1100, MinLeft).IsEmpty());
+        const FGuid Thief = FGuid::NewGuid();
+        TestEqual(TEXT("A new carrier ends the watch"), Verdict(2000, false, 500, MinLeft, &Thief), FString(TEXT("carrier_changed")));
+    }
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!ReadApprovedFixture(*this, Catalog)) { return false; }
     FLDOpponentDecisionFrame Base;

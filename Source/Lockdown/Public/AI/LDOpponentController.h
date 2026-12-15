@@ -203,9 +203,20 @@ private:
         FGuid Carrier;
         uint8 Slot = 0;
         int64 AtMs = 0;
+        // The least read time left seen while the read ran: a later, longer remainder means the progress was lost and the
+        // carrier started over within one decision step (broken), which a pause and resume never does.
+        int64 MinLeftMs = MAX_int64;
     };
     TArray<FBreakWatch> BreakWatches;
     static constexpr int64 BreakWatchMs = 2000;
+    // A read left longer than the least seen by more than this restarted (clock steps and rounding stay below it).
+    static constexpr int64 BreakRestartSlackMs = 200;
+public:
+    // LD_AI_CHANNEL_BREAK state=result: what the public row shows of a watched read now ("carrier_changed", "broken", "held"),
+    // or null while it still runs (InOutMinLeftMs keeps the least read time left seen).
+    static const TCHAR* ChannelBreakVerdict(const FGuid& WatchedCarrier, const FGuid& Carrier, int64 DueAtMs, bool bHeld,
+        int64 NowMs, int64& InOutMinLeftMs);
+private:
     void ReportTally();
 
     FLDAIContenderBinding Binding;
