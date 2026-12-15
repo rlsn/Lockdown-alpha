@@ -519,6 +519,7 @@ bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, doub
 {
     PlannedWallHit.Reset();
     bKnockbackMotion=bKnockback;
+    bKnockbackCutShort=false;
     StopKnockbackWatch();
     if (!CharacterOwner || !CharacterOwner->HasAuthority() || !UpdatedComponent
         || !LDCharacterMovementDetail::IsDemoMovement(GetWorld()))
@@ -553,6 +554,7 @@ bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, doub
     if (!LandedDashDistance(*Registry,GetActorFeetLocation(),Direction,DistanceCm,Capsule->GetCollisionShape(),LandedCm,Error,
         bKnockback,&Wall,&WallHit))
     { return false; }
+    bKnockbackCutShort=LandedCm<DistanceCm-UE_KINDA_SMALL_NUMBER;
     if (Wall.IsValid())
     {
         ClampedBlock.Emplace();
@@ -799,6 +801,7 @@ bool ULDCharacterMovementComponent::KnockbackLeft(FVector& OutVelocity, double& 
 
 void ULDCharacterMovementComponent::StopDemoDash()
 {
+    bKnockbackCutShort=true;
     PlannedWallHit.Reset();
     RemoveRootMotionSource(LDCharacterMovementDetail::DashSourceName);
     StopMovementImmediately();

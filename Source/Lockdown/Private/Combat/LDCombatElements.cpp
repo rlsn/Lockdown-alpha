@@ -122,6 +122,21 @@ bool FLDGroundTerms::IsUsable() const
 
 namespace LDCombatElements
 {
+    ELDCombatElement WaveRelay(ELDCombatElement Held, TConstArrayView<ELDCombatElement> Legal)
+    {
+        using E=ELDCombatElement;
+        static constexpr E Ring[]={E::Water,E::Chill,E::Fire,E::Rot,E::Shock};
+        const int32 Start=MakeArrayView(Ring).IndexOfByKey(Held);
+        if (Start==INDEX_NONE) { return E::None; }
+        const int32 Count=UE_ARRAY_COUNT(Ring);
+        for (int32 Step=1; Step<Count; ++Step)
+        {
+            const E Candidate=Ring[(Start+Step)%Count];
+            if (Legal.Contains(Candidate)) { return Candidate; }
+        }
+        return E::None;
+    }
+
     ELDCombatReaction ReactionOf(ELDCombatElement Held, ELDCombatElement Incoming)
     {
         using E=ELDCombatElement;

@@ -258,10 +258,28 @@ struct FLDReleaseCardSnapshot
     TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches, Hastes, Setups, Flights;
 };
 
+struct FLDRunUpSample
+{
+    double NetCm=0;
+    double SpeedCmPerSec=0;
+};
+
+struct LOCKDOWN_API FLDRunUpHistory
+{
+    void Record(const FLDNativeMotionBatch& Batch, int64 WindowMs);
+    double NetCm(double NowSeconds, int64 WindowMs) const;
+    void Reset() { Steps.Reset(); }
+private:
+    struct FStep { double Start, End; FVector2D Delta; };
+    TArray<FStep> Steps;
+};
+
 // One learned active (or the innate D) as its release compiles it: the authored target and value set with the build and skill
 // cards on it (K08/K09 cooldown and cost, K12 health cost, K06 repeats, D05 split dash) applied.
 struct FLDCombatActiveTerms
 {
+    FLDRunUpSample RunUp;
+    bool bUsesRunUp=false;
     FLDDemoTargetDefinition Target;
     FLDDemoAbilityValues Values;
     int64 WindupMs=0;
@@ -368,6 +386,7 @@ struct FLDCombatIncomingLock
 // One accepted, not yet released action of one body life. Dies with the life.
 struct FLDCombatAction
 {
+    FLDRunUpSample RunUp;
     ELDCombatActionKind Kind=ELDCombatActionKind::Basic;
     FLDCombatRequestKey Key;
     uint64 Token=0;
@@ -427,6 +446,7 @@ struct FLDSkillContribution
 
 struct FLDBodyCombatState
 {
+    FLDRunUpHistory RunUp;
     FGuid Identity;
     FLDVictimKey Victim;
     // #198 rest phases (Combat/LDCombatRest.cpp): rest lives share one group; field bodies have
@@ -640,15 +660,16 @@ struct FLDBodyCombatState
     uint8 HandoffElements=0;
     int32 HandoffBurnStacks=0;
     int64 HandoffUntilMs=0;
-    // juggle (on the knocked body): the holder whose host skill knocked it, until the flight ends; another skill of the
-    // holder striking it in flight gains JuggleBonusBp and pushes it again.
     // One owner's damaging zones of one skill (key of owner and skill): the last pulse instant that struck this body.
     TMap<uint32,int64> ZonePulseAtMs;
+    // One mark per push. Only an unblocked completion can open the weaker, damage-only follow-up.
     FGuid JuggleHolder;
+    FGuid JuggleHolderBody;
     FName JuggleFrom, JuggleCard;
     int64 JuggleUntilMs=0, JuggleBonusBp=0, JuggleKnockMs=0;
+    int64 JuggleLateBp=0, JuggleLateWindowMs=0;
+    bool bJuggleLanded=false;
     double JuggleKnockCm=0;
-    // The knockback the mark rides (KnockbackSerial): another knockback, or the flight's end, voids it.
     uint64 JuggleSerial=0;
     TArray<TPair<FName,int64>> RecentCasts;
     int32 TallyMarks=0;
@@ -2340,7 +2361,7 @@ private:
     // The executable active of a resolved entry: a learned active's values grown for its owner's level (#198), or the
     // innate dash, compiled with the record's installed cards (LDCombatCards.cpp); false without one.
     bool ActiveOf(const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source, const FLDDemoAbilityDefinition* Ability,
-        FLDCombatActiveTerms& Out) const;
+        FLDCombatActiveTerms& Out, const FLDRunUpSample* LockedRunUp=nullptr) const;
     // D19 innate dash terms of the approved character.
     bool InnateDashFor(FLDInnateDashTerms& Out, FString& Error) const;
     static constexpr int64 RestCooldownReductionBp=8000;

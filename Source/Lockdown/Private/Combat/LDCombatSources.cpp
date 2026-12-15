@@ -526,7 +526,7 @@ bool ALDCombatDirector::ResolveEntry(const FLDCombatEntityRecord& Record, ELDCom
 }
 
 bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
-    const FLDDemoAbilityDefinition* Ability, FLDCombatActiveTerms& Out) const
+    const FLDDemoAbilityDefinition* Ability, FLDCombatActiveTerms& Out, const FLDRunUpSample* LockedRunUp) const
 {
     Out=FLDCombatActiveTerms();
     const FLDDemoContentSnapshot* Content=Catalog();
@@ -555,6 +555,13 @@ bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDC
     const FLDAttributeProjection* Compiled=&Record.Projection;
     FLDAttributeProjection Live;
     const FLDBodyCombatState* Body=FindEntityBody(Record.Entity);
+    if (LockedRunUp) { Out.RunUp=*LockedRunUp; }
+    else if (Body && !Body->bPendingDeath && Record.Projection.RunUpWindowMs>0)
+    {
+        const auto* Mode=Core();
+        if (!Mode || !EffectiveMoveSpeed(*Body,Out.RunUp.SpeedCmPerSec)) { return false; }
+        Out.RunUp.NetCm=Body->RunUp.NetCm(double(Mode->GetAuthorityNowMs())/1000.,Record.Projection.RunUpWindowMs);
+    }
     if (Body && !Body->bPendingDeath && (Body->AttributeProjection.Final.AttackSpeed.Numerator!=Record.Projection.Final.AttackSpeed.Numerator
         || Body->AttributeProjection.Final.AttackSpeed.Denominator!=Record.Projection.Final.AttackSpeed.Denominator))
     {

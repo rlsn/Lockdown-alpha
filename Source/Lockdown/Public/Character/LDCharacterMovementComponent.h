@@ -169,6 +169,7 @@ public:
     // The dash root motion is running: its moves pass through other bodies (#97), static geometry still stops it.
     bool IsDashing() const;
     bool IsKnockbackMotion() const { return bKnockbackMotion; }
+    bool CanFinishKnockback() const { return bKnockbackMotion && bWatchKnockbackBlock && !bKnockbackCutShort && !ClampedBlock.IsSet(); }
     // The push still running: its planar velocity and the seconds it has left; false when no push is running.
     bool KnockbackLeft(FVector& OutVelocity, double& OutSeconds) const;
     void StopDemoDash();
@@ -239,6 +240,7 @@ private:
     TOptional<FHitResult> PlannedWallHit;
     FVector PlannedWallFoot = FVector::ZeroVector;
     bool bKnockbackMotion=false;
+    bool bKnockbackCutShort=false;
     bool bWatchKnockbackBlock=false;
     // The world-minus-authority clock offset (its least seen value: the authority origin) and the last integrated step's end.
     double LeadOriginSeconds=0;

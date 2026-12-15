@@ -12,6 +12,7 @@
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Development/LDDemoContentCatalog.h"
+#include "Development/LDProgressionRules.h"
 #include "Development/LDSkillGrowth.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDLifeAuthority.h"
@@ -259,26 +260,35 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Hit.TargetHPRatioBp=0;
     }
     const bool bDirectFromOther=IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId;
-    // juggle: another skill of the holder striking the body its host knocked, still in flight, hits harder and pushes it
-    // again as far as the host did (once per flight; the new push marks it again for the skill that dealt it).
-    // The mark holds only while the push it rides still moves the body: a wall that stopped it early or a later knockback
-    // voids it.
+    // One mark for the source life and slot, even when several copies multiply the bonus.
     TOptional<FLDDamageFactor> JuggleFactor;
     const auto* Flying=Cast<ULDCharacterMovementComponent>(Actor->GetCharacterMovement());
-    const bool bJuggled=Body->JuggleUntilMs>=NowMs && Body->JuggleSerial==Body->KnockbackSerial && Flying && Flying->IsDashing();
-    if (!Hit.RecordedDamageP2.IsSet() && Source && bDirectFromOther && Hit.Source.Kind==ELDCombatSourceKind::Learned && bJuggled
-        && Body->JuggleHolder==Source->Victim.EntityId && Body->JuggleFrom!=Hit.Source.DefinitionId && !bProtected)
+    const bool bWithLanding=Body->JuggleLateWindowMs>0;
+    const bool bInFlight=NowMs<=Body->JuggleUntilMs && Flying && Flying->IsDashing()
+        && (!bWithLanding || (NowMs<Body->JuggleUntilMs && Flying->IsKnockbackMotion()));
+    const bool bLanded=Body->bJuggleLanded && NowMs>Body->JuggleUntilMs && NowMs-Body->JuggleUntilMs<=Body->JuggleLateWindowMs;
+    if ((bInFlight || bLanded) && Body->JuggleSerial==Body->KnockbackSerial && !Hit.RecordedDamageP2.IsSet()
+        && Source && bDirectFromOther && Body->JuggleHolder==Source->Victim.EntityId
+        && (!bWithLanding || (Body->JuggleHolderBody==Source->Identity && !Hit.bDotTick && !Hit.bPeriodic
+            && !(Hit.CastLedger && Hit.CastLedger->bAutoRecast)))
+        && Body->JuggleFrom!=Hit.Source.DefinitionId && !bProtected)
     {
-        JuggleFactor=FLDDamageFactor{Body->JuggleCard,Body->JuggleBonusBp};
-        if (!Hit.bKnockbackPull && Hit.KnockbackCm<Body->JuggleKnockCm)
+        const FLDDemoAbilityDefinition *Host=nullptr, *Follow=nullptr;
+        if (bWithLanding && (!Content->FindAbilityByName(Body->JuggleFrom,Host,Error)
+            || !Content->FindAbilityByName(Hit.Source.DefinitionId,Follow,Error))) { return false; }
+        if (!bWithLanding || LDProgression::CraftedSlot(*Host)!=LDProgression::CraftedSlot(*Follow))
         {
-            Hit.KnockbackCm=Body->JuggleKnockCm;
-            Hit.KnockbackMs=FMath::Max<int64>(Hit.KnockbackMs,Body->JuggleKnockMs);
-            Hit.KnockbackSource=Hit.Source;
+            JuggleFactor=FLDDamageFactor{Body->JuggleCard,bInFlight ? Body->JuggleBonusBp : Body->JuggleLateBp};
+            if (bInFlight && !Hit.bKnockbackPull && Hit.KnockbackCm<Body->JuggleKnockCm)
+            {
+                Hit.KnockbackCm=Body->JuggleKnockCm;
+                Hit.KnockbackMs=FMath::Max<int64>(Hit.KnockbackMs,Body->JuggleKnockMs);
+                Hit.KnockbackSource=Hit.Source;
+            }
+            LedgerCardTriggered(*Source,Body->JuggleCard);
+            Body->JuggleHolder.Invalidate();
+            Body->JuggleUntilMs=0;
         }
-        LedgerCardTriggered(*Source,Body->JuggleCard);
-        Body->JuggleHolder.Invalidate();
-        Body->JuggleUntilMs=0;
     }
     const bool bRecordedDamage=Hit.RecordedDamageP2.IsSet();
     const bool bCritical=Hit.bCritical;
@@ -1516,6 +1526,7 @@ bool ALDCombatDirector::InstallBodyProjection(FLDBodyCombatState& Body, ALDChara
     const FLDAttributeProjection& Projection, int64 NowMs, FString& Error)
 {
     const FLDMilestoneTiers Before=Body.BuildProjection.Milestones;
+    if (!Projection.RunUpWindowMs || !Body.BuildProjection.RunUpWindowMs) { Body.RunUp.Reset(); }
     Body.BuildProjection=Projection;
     Body.AttributeProjection=Projection;
     Body.AppliedTemporary={};

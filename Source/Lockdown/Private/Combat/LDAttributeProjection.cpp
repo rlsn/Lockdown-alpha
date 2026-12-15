@@ -716,6 +716,9 @@ private:
             Term.Level = Build.Level;
             for (const FLDDemoEffectDefinition& Effect : Cards[Index].Definition->Effects)
             {
+                if (Term.TargetKind == ELDCardTargetKind::Skill && Effect.GetOp() == ELDDemoEffectOp::StatScale
+                    && ELDSkillScaleTerm(Effect.ScaleTerm) == ELDSkillScaleTerm::KnockbackDistance)
+                { Out.RunUpWindowMs = FMath::Max(Out.RunUpWindowMs, Effect.DurationMs); }
                 if (Effect.Opcode < FLDAttributeProjection::CardOpWords * 64)
                 { Out.CardOps[Effect.Opcode / 64] |= uint64(1) << (Effect.Opcode % 64); }
             }

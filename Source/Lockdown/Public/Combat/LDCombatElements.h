@@ -225,6 +225,8 @@ namespace LDCombatElements
     // The reaction of a held element meeting an incoming one (spec §8.2 5 x 5 table); None when either is None or both are
     // the same.
     LOCKDOWN_API ELDCombatReaction ReactionOf(ELDCombatElement Held, ELDCombatElement Incoming);
+    // The first relay starts after the original mark; later copies still draw from their own legal pools.
+    LOCKDOWN_API ELDCombatElement WaveRelay(ELDCombatElement Held, TConstArrayView<ELDCombatElement> Legal);
     // The table terms of one reaction (ratios, splash, ground).
     LOCKDOWN_API FLDReactionRule RuleOf(ELDCombatReaction Reaction, const FLDElementTerms& Terms);
     // R = ReactionBase + ReactionPerLevel x (Level - 1) + ReactionAPRatio x AP, floored to P2 (not scaled by G).

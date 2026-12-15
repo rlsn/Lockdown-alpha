@@ -150,6 +150,7 @@ struct FLDAttributeProjection
     int64 MissingHPAttackSpeedBp = 0;
     // Every installed card, sorted by serial.
     TArray<FLDInstalledCardTerm> InstalledCards;
+    int64 RunUpWindowMs = 0;
     // The effect operations InstalledCards carry, filled by LDAttributeProjection::Project (bCardOpsIndexed); a card-effect
     // read of an operation none carries returns at once. A projection assembled by hand is read card by card.
     static constexpr int32 CardOpWords = 8;

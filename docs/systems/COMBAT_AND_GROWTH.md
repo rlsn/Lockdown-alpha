@@ -105,6 +105,10 @@
   目标在 `radius` 内层数不掉，离开超过 `duration` 清空；打别的目标从一层重来（范围普攻扫到的其他身体不算换目标）。`focus_attack_speed` 带 `radius` 时同样在半径内不掉层。
 - **顺手**（`element_handoff`）：宿主原生命中挂上的元素与火层（冰面等地面标记的元素在释放时）存下 `window`，本人下一次释放别的技能时加进它的载荷，用后即清。
 - **补一脚**（`juggle`）：宿主击退的身体仍被这次击退推着走时（撞墙停下或被别的击退替换即失效），被持有者另一个技能命中，该命中伤害加 `ratio` 并按原击退再推一次（每次飞行一次）。
+- **首批试调只在 `card_trial` 夹具启用**，不是现役牌面。`TurfRush.DeliveryCards` 读正式内容，`TurfRush.DeliveryCardTrial` 对照相同的门、走位、施法和读条，`Combat.Cards.WaveRelayTrial` 对照两条元素链。
+  - 补一脚配对填写 `landing_ratio` 与 `window`：未撞停、未被替换的推动自然结束后 `(0, 750 ms]`，原施法生命另一槽原生直击每份加 25%，不复制推动；空中每份加 50%，只追加一次推动。两者共享一次机会，持续伤害、反射、派生、免费重放不兑现。
+  - 助跑的 `MoveSpeed` → `knockback_distance` 配对填写 `duration` 与 `distance`：起手有效移速 × 30% × 最近 1.5 秒主动步行净位移占 240 cm 的比例（最多 100%）。一次成功主动释放消费全身共用的历史。冲刺、推拉、传送不计，折返抵消，移除最后一份、跨生命或阶段清空。`flight_speed` 不变。
+  - 一波接一波的 `reaction_element.relay` 开启时，第一份从母反应的原底色沿湿→冻→烫→馊→麻→湿查下一个合法元素；额外份数沿用随机池。被消耗的元素仍排除，同链只豁免一次，下一招仍等反应锁结束。
 - **挤开**（`bulk_shove`）：宿主须带把施法者送进人堆的位移（冲刺或空降，`ELDSkillHost::Ram`；后撤不算）；冲刺碰到的每个身体（每次冲刺各一次）与空降落地时贴身的身体被推开 `distance`（不算控制），
   持有者生命上限每高出对方 `hp_step` 多推 `step_distance`，并另受一次额外生命上限 `max_hp_ratio` 的附加伤害（非攻击技能没有，`ShoveOnContact`）。
 - **血本**（`hp_paid_damage`）：本次释放付出的生命乘 `ratio`（多张只按最大的一份算一次，多出的牌仍加生命代价），在它第一次原生命中时作为附加伤害结算（`FLDCombatCastLedger::PaidHealthDamageP2`，施法者之后死亡也照常结算）。

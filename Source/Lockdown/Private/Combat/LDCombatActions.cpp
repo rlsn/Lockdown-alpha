@@ -1120,6 +1120,7 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     Action.Source=Source;
     Action.Target=Request.Target;
     Action.SourceRevision=Record.SourceRevision;
+    Action.RunUp=Terms.RunUp;
     // Auto-empower: the host's own release started on a bar holding the threshold; a strike adds its readable windup.
     Action.EmpowerProcessor=AdmitEmpower(*Body,Record,Request.Entry,nullptr,Now);
     Action.bEmpowered=Action.EmpowerProcessor!=ELDEmpowerProcessor::None;
@@ -1717,7 +1718,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     { Reject=ELDCombatReject::SourceUnavailable; return true; }
     FLDCombatActiveTerms Terms;
     auto* Track=TrackFor(*Record,Action.Entry);
-    if (!ActiveOf(*Record,Source,Ability,Terms) || !Track)
+    if (!ActiveOf(*Record,Source,Ability,Terms,&Action.RunUp) || !Track)
     { Reject=ELDCombatReject::SourceUnavailable; return true; }
     // Auto-empower: an action admitted as empowered releases empowered while the bar still holds the cost (else normally).
     const FLDDemoEmpowerParameters* EmpowerP=EmpowerTerms();
@@ -2026,6 +2027,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),CompiledPackageBp,Growth.AllInBp,Growth.ChargeBp,Growth.AmpBp());
     }
     GrantMomentum(Body,-PaidP2,ELDMomentumBook::Spent);
+    if (Terms.bUsesRunUp && !bRecast) { Body.RunUp.Reset(); }
     const int32 EmpowerSerial=bEmpowerAsked ? PayEmpower(Body,Action,bEmpowered,Now) : 0;
     if (bHealthCost)
     {

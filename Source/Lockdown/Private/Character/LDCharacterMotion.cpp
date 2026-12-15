@@ -278,6 +278,7 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
         if (Limited != Goal)
         {
             AllowedDelta = Limited - Foot;
+            if (bPushing) { bKnockbackCutShort=true; }
             // A push stopped by the rail did not hit the wall originally predicted beyond it.
             if (bPushing && ClampedBlock && PlannedWallHit && MovementFence->FenceTravel(Foot, PlannedWallFoot) != PlannedWallFoot)
             {
@@ -349,6 +350,8 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
         Record.StartServerSeconds=Begin;
         Record.EndServerSeconds=Capture.Cursor;
         Record.RootMotion=HasRootMotionSources() || HasAnimRootMotion();
+        Record.bActiveWalk=Capture.Walking && !Adjustment && !Record.RootMotion && !bStationaryAuthorityInput
+            && !Acceleration.IsNearlyZero() && AppliedSeparation.IsZero();
         Capture.Append(MoveTemp(Record));
     }
     Capture.LastFoot=To;

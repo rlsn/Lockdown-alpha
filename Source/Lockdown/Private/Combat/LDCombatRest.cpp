@@ -191,6 +191,7 @@ bool ALDCombatDirector::ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter
     // The card state of the old phase: watches, marks, budgets, focus, idle and an open dash segment (Y03's stand stays
     // used for the life).
     Body.PendingImpact.Reset();
+    Body.RunUp.Reset();
     Body.SetupMarks.Reset();
     Body.EffectBudgets.Reset();
     Body.FocusTarget=FLDCombatBodyRef();

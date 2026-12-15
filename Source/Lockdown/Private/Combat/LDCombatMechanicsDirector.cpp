@@ -245,22 +245,33 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     Watched.KnockbackCm=PushCm;
     Watched.KnockbackMs=PushMs;
     if (!WatchKnockbackImpact(Target,Body,Watched,Direction,NowMs,Error)) { return false; }
-    // juggle: a body the holder's host skill knocks flies marked for the rest of this push; another of the holder's skills
-    // striking it in flight cashes the mark (ApplyHit).
+    // A replacement also cancels a landing opportunity on a roll, which does not increment KnockbackSerial.
+    if (Body.JuggleLateWindowMs>0) { Body.JuggleHolder.Invalidate(); }
     if (Hit.KnockbackSource.Kind==ELDCombatSourceKind::Learned && Hit.SourceEntity!=Body.Victim.EntityId)
     {
         if (const FLDBodyCombatState* Holder=FindBody(Hit.SourceBody); Holder && !Holder->bPendingDeath)
         {
             TArray<FLDPassiveEffectRef> Juggles;
             if (!CardsOn(Holder->AttributeProjection,ELDDemoEffectOp::Juggle,Hit.KnockbackSource,Juggles,Error)) { return false; }
-            int64 BonusBp=0;
-            for (const FLDPassiveEffectRef& Ref : Juggles) { BonusBp+=Ref.Effect.RatioBp; }
-            if (BonusBp>0)
+            const bool bEligible=!Hit.bDerived && !Hit.bDotTick && !Hit.bPeriodic && !Hit.bReflect && !Hit.bRider
+                && !Hit.bAddedDamage && !Hit.bBurnTick && !Hit.bStatusSettle && !Hit.bFromShieldTrigger
+                && !Hit.RecordedDamageP2.IsSet() && !(Hit.CastLedger && Hit.CastLedger->bAutoRecast);
+            int64 BonusBp=0, LateBp=0;
+            for (const FLDPassiveEffectRef& Ref : Juggles)
+            {
+                BonusBp+=Ref.Effect.RatioBp;
+                LateBp+=Ref.Effect.SecondaryRatioBp;
+            }
+            if (BonusBp>0 && (LateBp==0 || (bEligible && Movement->IsDashing())))
             {
                 Body.JuggleHolder=Holder->Victim.EntityId;
+                Body.JuggleHolderBody=Holder->Identity;
                 Body.JuggleFrom=Hit.KnockbackSource.DefinitionId;
                 Body.JuggleCard=Juggles[0].Key;
                 Body.JuggleBonusBp=BonusBp;
+                Body.JuggleLateBp=LateBp;
+                Body.JuggleLateWindowMs=Juggles[0].Effect.DurationMs;
+                Body.bJuggleLanded=false;
                 Body.JuggleKnockCm=InHit.KnockbackCm;
                 Body.JuggleKnockMs=InHit.KnockbackMs;
                 Body.JuggleSerial=Body.KnockbackSerial;

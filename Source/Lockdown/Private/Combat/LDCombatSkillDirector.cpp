@@ -128,9 +128,38 @@ bool ALDCombatDirector::IsAggressiveEntry(const FLDCombatBodyRef& Ref, ELDCombat
     return !Phases.IsEmpty();
 }
 
+void FLDRunUpHistory::Record(const FLDNativeMotionBatch& Batch, int64 WindowMs)
+{
+    const double Cutoff=Batch.Step.EndServerSeconds-double(WindowMs)/1000.;
+    int32 Old=0;
+    while (Old<Steps.Num() && Steps[Old].End<=Cutoff) { ++Old; }
+    if (Old) { Steps.RemoveAt(0,Old,EAllowShrinking::No); }
+    for (const auto& Move : Batch.Records)
+    {
+        if (Move.bActiveWalk && Move.Kind==ELDNativeMotionRecordKind::Movement && !Move.RootMotion
+            && Move.EndServerSeconds>Move.StartServerSeconds && Move.EndServerSeconds>Cutoff)
+        { Steps.Add({Move.StartServerSeconds,Move.EndServerSeconds,FVector2D(Move.ToFootCm-Move.FromFootCm)}); }
+    }
+}
+
+double FLDRunUpHistory::NetCm(double NowSeconds, int64 WindowMs) const
+{
+    const double Cutoff=NowSeconds-double(WindowMs)/1000.;
+    FVector2D Net=FVector2D::ZeroVector;
+    for (const auto& Step : Steps)
+    {
+        if (Step.End<=Cutoff) { continue; }
+        // Clip the oldest segment, not the whole frame, when the window starts partway through a walk.
+        Net+=Step.Delta*((Step.End-FMath::Max(Step.Start,Cutoff))/(Step.End-Step.Start));
+    }
+    return Net.Size();
+}
+
 void ALDCombatDirector::CaptureSkillMotion(TSharedPtr<const FLDNativeMotionBatch> Batch)
 {
-    const auto* Body=FindBody(Batch->Body);
+    auto* Body=FindBody(Batch->Body);
+    if (Body && !Body->bPendingDeath && Body->BuildProjection.RunUpWindowMs>0)
+    { Body->RunUp.Record(*Batch,Body->BuildProjection.RunUpWindowMs); }
     ContactMotion.Add({MoveTemp(Batch), Body ? Body->DashContact : nullptr});
 }
 

@@ -468,7 +468,7 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         {
             if (Ref.TargetKind!=ELDCardTargetKind::Skill || !Ref.Targets(Source)) { continue; }
             const int64 StatP2=LDSkillCraft::ScaleStatP2(Projection.Final,ELDSkillScaleStat(Ref.Effect.ScaleStat));
-            const int64 AmountP2=LDSkillCraft::ShareP2(StatP2,Ref.Effect.RatioBp);
+            int64 AmountP2=LDSkillCraft::ShareP2(StatP2,Ref.Effect.RatioBp);
             const auto AddTo=[&Values,AmountP2](ELDDemoEffectOp Op, bool bCreate)
             {
                 FLDDemoEffectDefinition* Row=Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& E) { return E.GetOp()==Op; });
@@ -523,6 +523,12 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
                 break;
             }
             case ELDSkillScaleTerm::KnockbackDistance:
+                if (Ref.Effect.DurationMs>0)
+                {
+                    Terms.bUsesRunUp=true;
+                    const double Charge=FMath::Clamp(Terms.RunUp.NetCm/Cm(Ref.Effect.DistanceCm),0.,1.);
+                    AmountP2=FMath::FloorToInt64(Terms.RunUp.SpeedCmPerSec*double(Ref.Effect.RatioBp)*Charge/100.);
+                }
                 if (AmountP2>0) { Terms.PushAddCm+=double(AmountP2)/100.; }
                 for (FLDDemoEffectDefinition& Effect : Values.Effects)
                 {
@@ -2024,16 +2030,16 @@ bool ALDCombatDirector::OnCardReaction(const FLDCombatReactionFact& Fact, int64 
             }
         }
     }
-    // Y05: the primary target takes a random element other than the one just consumed (each copy one more). Its secondary
-    // reaction in the same rule chain is exempted once from the mother reaction's 0.5 s lock (#330 §5.2.8).
+    // Y05: the first relay uses the original mark. Extra copies roll after rechecking the one shared exemption.
     FLDBodyCombatState* Primary=FindBody(Fact.Primary);
     if (Waves.IsEmpty() || !Primary || Primary->bPendingDeath) { return true; }
     const FGuid ChainKey=CurrentChain.IsValid() ? CurrentChain
         : Fact.TriggerEffectId.IsValid() ? Fact.TriggerEffectId
         : Fact.HitId.IsValid() ? Fact.HitId : FGuid::NewGuid();
     TGuardValue<FGuid> ChainScope(CurrentChain,ChainKey);
-    for (const FLDPassiveEffectRef& Wave : Waves)
+    for (int32 Index=0; Index<Waves.Num(); ++Index)
     {
+        const FLDPassiveEffectRef& Wave=Waves[Index];
         const bool bExemptAvailable=ChainKey.IsValid() && !WaveAfterExemptedChains.Contains(ChainKey);
         Primary->WaveAfterExemptChainId=bExemptAvailable ? ChainKey : FGuid();
         TArray<ELDCombatElement> Choices{ELDCombatElement::Fire,ELDCombatElement::Water,ELDCombatElement::Shock,
@@ -2047,7 +2053,9 @@ bool ALDCombatDirector::OnCardReaction(const FLDCombatReactionFact& Fact, int64 
                 { return LDCombatElements::ReactionOf(Still,Candidate)==ELDCombatReaction::None; });
             if (!Lands.IsEmpty()) { Pool=MoveTemp(Lands); }
         }
-        const ELDCombatElement Kind=Pool[CritRandom.RandRange(0,Pool.Num()-1)];
+        const ELDCombatElement Kind=Index==0 && Wave.Effect.bRelay
+            ? LDCombatElements::WaveRelay(Fact.Consumed,Pool) : Pool[CritRandom.RandRange(0,Pool.Num()-1)];
+        if (Kind==ELDCombatElement::None) { Error=TEXT("Reaction relay has no legal successor."); return false; }
         FLDElementApplier Applier;
         Applier.SourceEntity=Trigger->Victim.EntityId;
         Applier.SourceBody=Fact.TriggerBody;
@@ -2931,6 +2939,12 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
             const bool bEnded=Block.IsSet() || NowMs>=Impact.EndMs || !Movement;
             if (bEnded)
             {
+                if (Body.JuggleLateWindowMs>0 && Body.JuggleHolder.IsValid() && Body.JuggleSerial==Body.KnockbackSerial)
+                {
+                    if (Block || !Movement || !Movement->CanFinishKnockback())
+                    { Body.JuggleHolder.Invalidate(); }
+                    else { Body.bJuggleLanded=true; }
+                }
                 Body.PendingImpact.Reset();
                 if (Movement) { Movement->StopKnockbackWatch(); }
             }
