@@ -24,6 +24,7 @@
 #include "LDGameMode.generated.h"
 
 class ALDVisionDirector;
+enum class ELDControlKind : uint8;
 class ALDCombatDirector;
 class ALDPlayerController;
 class ALDCharacter;
@@ -262,10 +263,8 @@ public:
     ELDCommitReject PublishCaptureMotion(const FLDGameplayWritePermit& Permit, const FLDNativeMotionBatch& Batch);
     // Life provider: Joined/Respawned/ProtectionEnded/Died facts; Left is core-only.
     ELDCommitReject PublishCaptureEligibility(const FLDGameplayWritePermit& Permit, const FLDCaptureEligibilityEvent& Event);
-    // Combat's control path (Actions or Effects permit): a root, stun, taunt or knockback just committed on this
-    // living contender body at the permit's boundary instant. It clears that body's spray progress; disarm, slow
-    // and plain damage never reach it.
-    ELDCommitReject PublishCaptureInterrupt(const FLDGameplayWritePermit& Permit, const FLDCombatBodyRef& Body);
+    // Committed root, stun, taunt, silence or knockback interrupts spray. Only a stun also interrupts delivery.
+    ELDCommitReject PublishCaptureInterrupt(const FLDGameplayWritePermit& Permit, const FLDCombatBodyRef& Body, ELDControlKind Kind);
     void NotifyLifeCommitted(const FLDLifeNotice& Notice);
     FLDPublicMatchView ReadPublicMatch() const;
     FLDAIRegistrationResult RegisterAIContender(AController& Controller, uint8 RosterSlot, const FLDMatchContext& Match);

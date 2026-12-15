@@ -1535,8 +1535,7 @@ public:
     // contender holding the brains top tier (the zone's owner never holds himself).
     void ReadZoneHolds(const FVector2D& CentreCm, double RadiusCm, int64 NowMs, TConstArrayView<TPair<FGuid, FVector2D>> Feet,
         TArray<FGuid>& Out) const;
-    // 盾在人在: the contender holds the thick-skin top tier and a shield of at least its share of max HP, so a hard control
-    // does not break his spray or delivery channel.
+    // 盾在人在: protects spray from interrupting controls and delivery from stuns, never from leaving the circle.
     bool HoldsChannelAgainstControl(const FGuid& Contender) const;
     // 游斗: the HP share a camp member that leashed away from these hostile sources regains on its way home (10000 = all of
     // it), and the sources holding the agility first tier that held it back (OutHolders).
@@ -1849,7 +1848,7 @@ private:
     // Spray interruption (APP_SPEC 2.2): called once for every root, stun, taunt or knockback committed on a body,
     // inside the current Actions/Effects permit. A contender body's spray progress clears through the capture domain;
     // camp bodies and a world without an active spray reducer are untouched. Disarm, slow and damage never call it.
-    bool InterruptSpray(const FLDBodyCombatState& Target, FString& Error);
+    bool InterruptSpray(const FLDBodyCombatState& Target, ELDControlKind Kind, FString& Error);
     // Effective speed of one body: its projection with the current temporary terms.
     bool EffectiveMoveSpeed(const FLDBodyCombatState& Body, double& OutCmPerSec) const;
     bool Regenerate(int64 NowMs, FString& Error);

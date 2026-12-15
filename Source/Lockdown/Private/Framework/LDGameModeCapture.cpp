@@ -45,6 +45,7 @@ bool ALDGameMode::RejudgeCapturePresence(const FGuid& Contender, const FLDCombat
         Fact.bInside = CaptureCircle.Contains(FootCm, Support);
         if (Track->bInside != Fact.bInside && !CaptureReducer.Enqueue(Fact, Error)) { return false; }
         Track->bInside = Fact.bInside;
+        TurfRush.NoteFoot(Contender, FootCm);
     }
     Error.Reset();
     return true;
@@ -158,6 +159,12 @@ ELDCommitReject ALDGameMode::PublishCaptureMotion(const FLDGameplayWritePermit& 
     }
     Track->bInside = Inside;
     Track->LastStep = Batch.Step.StepSerial;
+    const FGuid& Id = Batch.Body.Victim.EntityId;
+    if (TurfRush.GetDeliveries().Contains(Id))
+    {
+        // The gate is a convex XY disk. A segment cannot leave it if both ends stay in, but a later segment can return.
+        for (const auto& Record : Batch.Records) { TurfRush.NoteFoot(Id, Record.ToFootCm); }
+    }
     return ELDCommitReject::None;
 }
 
@@ -307,7 +314,7 @@ ELDCommitReject ALDGameMode::PublishCaptureEligibility(const FLDGameplayWritePer
     return ELDCommitReject::None;
 }
 
-ELDCommitReject ALDGameMode::PublishCaptureInterrupt(const FLDGameplayWritePermit& Permit, const FLDCombatBodyRef& Body)
+ELDCommitReject ALDGameMode::PublishCaptureInterrupt(const FLDGameplayWritePermit& Permit, const FLDCombatBodyRef& Body, ELDControlKind Kind)
 {
     const ELDCommitPhase Phase = Permit.GetPhase();
     if (Phase != ELDCommitPhase::Actions && Phase != ELDCommitPhase::Effects) { return ELDCommitReject::WrongPhase; }
@@ -327,7 +334,7 @@ ELDCommitReject ALDGameMode::PublishCaptureInterrupt(const FLDGameplayWritePermi
         UE_LOG(LogLDMatch, Warning, TEXT("LD_CAPTURE_FACT_REJECTED %s"), *Error);
         return ELDCommitReject::InvalidRequest;
     }
-    // A hard control also breaks a carrier's delivery channel.
+    if (Kind != ELDControlKind::Stun) { return ELDCommitReject::None; }
     TArray<FLDTurfEvent> Events;
     TurfRush.Interrupt(Body.Victim.EntityId, Permit.GetBoundary().AtMs, Events);
     LogTurfEvents(Events);

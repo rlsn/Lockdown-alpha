@@ -11,12 +11,16 @@
 #include "Misc/AutomationTest.h"
 #include "Combat/LDCombatDirector.h"
 #include "Framework/LDGameMode.h"
+#include "Framework/LDDemoEntry.h"
 #include "Framework/LDCaptureReducer.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDNativeMotionTypes.h"
+#include "Region/LDMapRegistry.h"
 #include "Components/BoxComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/PackageName.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "LDTestApprovedFixture.h"
@@ -174,7 +178,11 @@ bool FLDCaptureCombatInterruptTest::RunTest(const FString& Parameters)
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
     const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
         .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    int32 Instance = 200;
+    FString Map;
+    do { Map = UWorld::ConvertToPIEPackageName(LDDemoEntry::WorldMap, Instance++); } while (FindPackage(nullptr, *Map));
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, FName(*FPackageName::GetShortName(Map)), CreatePackage(*Map),
+        true, ERHIFeatureLevel::Num, &Values);
     if (!TestNotNull(TEXT("Fixture world"), World)) { return false; }
     GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
     ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
@@ -333,6 +341,114 @@ bool FLDCaptureCombatInterruptTest::RunTest(const FString& Parameters)
     if (!TestTrue(FString::Printf(TEXT("Leave step: %s"), *Error), Step(50, {}, nullptr, Leave))) { return false; }
     TestTrue(TEXT("Leaving the zone empties the flagpole and nothing of the spray is kept"),
         Mode->CaptureReducer.GetState() == ELDCircleState::Empty && Mode->CaptureReducer.GetProgressMs(Rival, 50) == 0);
+
+    // The same combat path, now with a carried emblem. The gate is an XY disk, independent of turf support.
+    const auto* Registry = World->GetSubsystem<ULDMapRegistry>();
+    auto* Defender = World->SpawnActor<ALDCharacter>();
+    if (!Registry || !Defender) { AddError(TEXT("Missing motion registry or defender")); return false; }
+    auto& DefenderState = Driver->Bodies.Add(Defender);
+    DefenderState.Identity = ControllerBody.BodyIdentity;
+    DefenderState.Victim = ControllerBody.Victim;
+    for (const auto& Ref : {RivalBody, ControllerBody})
+    {
+        Mode->RosterOrder.Add(Ref.Victim.EntityId);
+        auto& Life = Mode->Lives.Add(Ref.Victim.EntityId);
+        Life.Phase = ELDLifePhase::Alive;
+        Life.Life = 1;
+        Life.Actor = Ref == RivalBody ? RivalActor : Defender;
+        Life.Body = Life.MotionBody = Ref;
+        Life.MotionStreamId = FGuid::NewGuid();
+        Mode->CaptureTracks.Add(Ref.Victim.EntityId, {Ref, false, Mode->AuthorityStep.StepSerial, 0});
+    }
+    auto& Rush = Mode->TurfRush;
+    if (!Rush.Begin({2, 100, 2000, 150.}, {{TEXT("gate"), FVector2D::ZeroVector, 250.}}, Error)) { AddError(Error); return false; }
+    TArray<FLDTurfEvent> Events;
+    Rush.Mint(Rival, FVector::ZeroVector, 50, Events);
+    bool bContested = false, bExcursion = false;
+    const auto Travel = [&]()
+    {
+        for (const auto& Ref : {RivalBody, ControllerBody})
+        {
+            const auto& Life = Mode->Lives.FindChecked(Ref.Victim.EntityId);
+            auto Batch = MakeShared<FLDNativeMotionBatch>();
+            Batch->Step = Mode->AuthorityStep;
+            Batch->Body = Ref;
+            Batch->World = Registry->Revision();
+            Batch->StreamId = Life.MotionStreamId;
+            Batch->PreviousSequence = Batch->ThroughSequence = Life.MotionThroughSequence;
+            Batch->StartFootCm = Batch->EndFootCm = Life.MotionLastFoot;
+            const auto Move = [&](const FVector& Foot, double End)
+            {
+                const double Start = Batch->Records.IsEmpty() ? Batch->Step.StartServerSeconds : Batch->Records.Last().EndServerSeconds;
+                auto& Record = Batch->Records.AddDefaulted_GetRef();
+                Record.Sequence = ++Batch->ThroughSequence;
+                Record.StartServerSeconds = Start;
+                Record.EndServerSeconds = End;
+                Record.FromFootCm = Batch->EndFootCm;
+                Record.ToFootCm = Batch->EndFootCm = Foot;
+            };
+            if (Ref == RivalBody && bExcursion)
+            { Move(FVector(251, 0, 0), (Batch->Step.StartServerSeconds + Batch->Step.EndServerSeconds) * .5); }
+            Move(FVector(Ref == RivalBody ? 250 : bContested ? 0 : 500, 0, 0), Batch->Step.EndServerSeconds);
+            if (Mode->CompleteNativeMotion(Mode->AuthorityStep, Ref, *Mode->ActiveWritePermit, Batch) != ELDCommitReject::None)
+            { Error = TEXT("The gate motion batch was refused"); return false; }
+        }
+        return true;
+    };
+    for (int32 Tick = 0; Tick < 5; ++Tick) { World->Tick(LEVELTICK_TimeOnly, .1f); }
+    const auto Read = [&](int64 At, TFunction<bool()> Control = nullptr)
+    {
+        if (!Step(At, {}, Control, Travel)) { AddError(FString::Printf(TEXT("Gate step %lld: %s"), At, *Error)); return false; }
+        return true;
+    };
+    auto& Carrier = Driver->Bodies.FindChecked(RivalActor);
+    const auto Apply = [&](ELDControlKind Kind, bool bExpected = true)
+    {
+        FLDControlApplication App;
+        App.Kind = Kind;
+        App.EffectId = FGuid::NewGuid();
+        App.SourceEntity = App.CreditOwner = Attacker;
+        App.SourceBody = AttackerBody;
+        App.DurationMs = 100;
+        App.RatioBp = Kind == ELDControlKind::Slow ? 2500 : 0;
+        bool bApplied = false;
+        return Driver->CommitControl(Carrier, App, Mode->GetAuthorityNowMs(), bApplied, Error)
+            && TestEqual(TEXT("The intended control actually lands or is immune"), bApplied, bExpected);
+    };
+    const auto Due = [&]() { return Rush.GetDeliveries().FindRef(Rival).DueAtMs; };
+    const auto Kept = [&]() { return Rush.GetDeliveries().FindRef(Rival).KeptMs; };
+    if (!Read(60) || !Read(70, Push)) { return false; }
+    TestTrue(TEXT("A committed push on the rim retains the original channel and deadline"), bPushed && Due() == 160);
+    if (!Read(80, [&]() { return Apply(ELDControlKind::Root) && Apply(ELDControlKind::Silence)
+        && Apply(ELDControlKind::Taunt) && Apply(ELDControlKind::Disarm) && Apply(ELDControlKind::Slow); })) { return false; }
+    TestEqual(TEXT("Stacked non-stuns do not restart delivery"), Due(), int64(160));
+    bContested = true;
+    if (!Read(90) || !Read(100, Push)) { return false; }
+    TestTrue(TEXT("A push cannot erase the contested channel's progress"), bPushed && Due() == 0 && Kept() == 30);
+    if (!Read(110, [&]() { return Apply(ELDControlKind::Stun); })) { return false; }
+    TestTrue(TEXT("A landed stun clears held progress and the new channel is held immediately"),
+        Rush.GetDeliveries().FindRef(Rival).bHeld && Rush.GetDeliveries().FindRef(Rival).StartedAtMs == 110 && Kept() == 0);
+    bContested = false;
+    if (!Read(120)) { return false; }
+    TestEqual(TEXT("The remaining stun duration does not delay a fresh read"), Due(), int64(220));
+    Carrier.BuildProjection.Milestones.Tiers[int32(ELDMilestoneStat::ThickSkin)] = LDMilestones::TopTier;
+    Carrier.Resources.ShieldP2 = LDMilestones::ShareP2(Carrier.Resources.MaxHpP2, Catalog->Get().Parameters.Milestone.HoldShieldMaxHPBp);
+    if (!Read(130, [&]() { return Apply(ELDControlKind::Stun); })) { return false; }
+    TestEqual(TEXT("The milestone at its shield threshold protects against a landed stun"), Due(), int64(220));
+    bExcursion = true;
+    if (!Read(140)) { return false; }
+    bExcursion = false;
+    TestEqual(TEXT("Leaving by one cm and returning in one motion batch restarts even through the shield"), Due(), int64(240));
+    Carrier.Resources.ShieldP2 = 0;
+    Carrier.ControlBudget.ImmuneUntilMs = 160;
+    if (!Read(150, [&]() { return Apply(ELDControlKind::Stun, false); })) { return false; }
+    TestEqual(TEXT("An immune stun does not move the deadline"), Due(), int64(240));
+    FLDCombatHit AtDeadline = Hit(AttackerBody, 0);
+    AtDeadline.StunDurationMs = 100;
+    if (!Step(240, {AtDeadline}, Push, Travel)) { AddError(Error); return false; }
+    TestTrue(TEXT("A stun on the due instant wins over delivery even alongside a push"), Due() == 340 && Rush.GetScore(Rival) == 0);
+    if (!Read(340, Push)) { return false; }
+    TestTrue(TEXT("A push alone on the due instant permits delivery"), bPushed && Rush.GetScore(Rival) == 1 && !Rush.IsCarrying(Rival));
     return true;
 }
 // #134 review: the Host's LD_HIT line records the vamp the source actually regained, after the lifesteal cap and the max-HP clamp.

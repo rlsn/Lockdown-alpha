@@ -221,7 +221,7 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
     // Root, stun, taunt, knockback and (#147 D10) silence reset the victim's spray progress at the moment they land;
     // disarm and slow do not.
     if ((App.Kind==ELDControlKind::Root || App.Kind==ELDControlKind::Stun || App.Kind==ELDControlKind::Taunt
-        || (App.Kind==ELDControlKind::Knockback && !bRoll) || App.Kind==ELDControlKind::Silence) && !InterruptSpray(Victim,Error))
+        || (App.Kind==ELDControlKind::Knockback && !bRoll) || App.Kind==ELDControlKind::Silence) && !InterruptSpray(Victim,App.Kind,Error))
     { return false; }
     // Every committed control or slow is its owner's assist contribution on this life.
     RecordAssistContribution(Victim,App.CreditOwner,NowMs);
@@ -308,7 +308,7 @@ bool ALDCombatDirector::ReduceLearnedCooldown(const FGuid& Entity, FName Definit
     return true;
 }
 
-bool ALDCombatDirector::InterruptSpray(const FLDBodyCombatState& Target, FString& Error)
+bool ALDCombatDirector::InterruptSpray(const FLDBodyCombatState& Target, ELDControlKind Kind, FString& Error)
 {
     auto* Mode=Core();
     if (!Mode) { Error=TEXT("A spray interruption requires the current core."); return false; }
@@ -331,7 +331,7 @@ bool ALDCombatDirector::InterruptSpray(const FLDBodyCombatState& Target, FString
         Error=TEXT("A spray interruption must be committed inside a gameplay permit.");
         return false;
     }
-    const ELDCommitReject Reject=Mode->PublishCaptureInterrupt(*Mode->ActiveWritePermit,{Target.Victim,Target.Identity});
+    const ELDCommitReject Reject=Mode->PublishCaptureInterrupt(*Mode->ActiveWritePermit,{Target.Victim,Target.Identity},Kind);
     if (Reject!=ELDCommitReject::None)
     {
         Error=FString::Printf(TEXT("The spray zone refused the interruption of %s (reject %u)."),*Target.Victim.EntityId.ToString(),uint32(Reject));

@@ -54,7 +54,7 @@ struct FLDEmblem
     bool IsCarried() const { return Carrier.IsValid(); }
 };
 
-// A carrier standing in a gate: the delivery lands at DueAtMs unless he leaves, dies or is hard-controlled first. While
+// A carrier standing in a gate: the delivery lands at DueAtMs unless he leaves, loses the emblem or is stunned first. While
 // another eligible contender stands in the same gate the channel is held: DueAtMs is 0 and KeptMs keeps the progress,
 // which runs on from there once the gate is clear.
 struct FLDTurfDelivery
@@ -64,6 +64,7 @@ struct FLDTurfDelivery
     int64 DueAtMs = 0;
     int64 KeptMs = 0;
     bool bHeld = false;
+    bool bLeftGate = false;
 };
 
 struct FLDTurfScore
@@ -138,7 +139,9 @@ public:
     // 掏兜: a full pickpocket stack knocks a carried emblem down where the carrier stands; he cannot take it back before
     // AtMs + RegrabMs. True when he carried one.
     bool Knock(const FGuid& Contender, const FVector& FootCm, int64 AtMs, int64 RegrabMs, TArray<FLDTurfEvent>& Out);
-    // A hard control on a carrier breaks his delivery channel.
+    // Remember even a brief exit between two boundary samples. Step settles it after lifetime and ownership changes.
+    void NoteFoot(const FGuid& Contender, const FVector& FootCm);
+    // A landed, unprotected stun breaks the current read, not ownership of the emblem.
     void Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out);
     // One boundary: expiries, pickups (nearest, then lowest seat), then delivery channels (held while another living,
     // unprotected contender stands in the gate). The contender who reached the winning score at this instant lands in Reached.

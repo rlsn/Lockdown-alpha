@@ -47,7 +47,7 @@ bool FLDTurfDeliveryTest::RunTest(const FString& Parameters)
     Rules.Step(2000, {TurfSample(A, FVector(100, 0, 0), 0)}, Events, Reached, Error);
     TestTrue(TEXT("Entering a gate starts the 1.5 s channel"), Rules.GetDeliveries().Contains(A) && Rules.GetDeliveries()[A].DueAtMs == 3500);
     Rules.Interrupt(A, 2500, Events);
-    TestFalse(TEXT("A hard control breaks the channel"), Rules.GetDeliveries().Contains(A));
+    TestFalse(TEXT("A stun interrupt breaks the channel"), Rules.GetDeliveries().Contains(A));
     Rules.Step(2600, {TurfSample(A, FVector(100, 0, 0), 0)}, Events, Reached, Error);
     TestTrue(TEXT("Still inside, the channel starts again from zero"), Rules.GetDeliveries()[A].DueAtMs == 4100);
     Rules.Step(3000, {TurfSample(A, FVector(400, 0, 0), 0)}, Events, Reached, Error);
@@ -96,10 +96,24 @@ bool FLDTurfDeliveryHeldTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Entering a gate someone already stands in starts a held channel"), Channel && Channel->bHeld && Channel->KeptMs == 0);
     Rules.Step(20500, {Carrier, TurfSample(B, FVector(0, 100, 0), 1)}, Events, Reached, Error);
     Rules.Interrupt(A, 20600, Events);
-    TestFalse(TEXT("A hard control still breaks a held channel"), Rules.GetDeliveries().Contains(A));
+    TestFalse(TEXT("A stun interrupt still breaks a held channel"), Rules.GetDeliveries().Contains(A));
     Rules.Step(20700, {Carrier}, Events, Reached, Error);
     Rules.Step(22200, {Carrier}, Events, Reached, Error);
     TestTrue(TEXT("Once clear, a fresh channel needs the whole read"), Rules.GetScore(A) == 2 && Reached.Num() == 1);
+    Rules.Mint(A, FVector::ZeroVector, 23000, Events);
+    Rules.Step(23000, {Carrier}, Events, Reached, Error);
+    const auto Other = TurfSample(B, FVector::ZeroVector, 1);
+    Rules.Step(24500, {Carrier, Other}, Events, Reached, Error);
+    TestTrue(TEXT("A rival arriving at the deadline holds the full read before scoring"),
+        Reached.IsEmpty() && Rules.GetDeliveries().FindRef(A).KeptMs == 1500);
+    Rules.NoteFoot(A, FVector(251, 0, 0));
+    Rules.NoteFoot(A, FVector::ZeroVector);
+    Events.Reset();
+    Rules.Step(24600, {Carrier, Other}, Events, Reached, Error);
+    TestTrue(TEXT("Exit and return while held breaks once, restarts held, never resumes"),
+        Events.Num() == 3 && Events[0].Kind == ELDTurfEventKind::DeliveryBroken
+        && Events[1].Kind == ELDTurfEventKind::DeliveryStarted && Events[2].Kind == ELDTurfEventKind::DeliveryHeld
+        && Rules.GetDeliveries().FindRef(A).KeptMs == 0);
     return true;
 }
 
@@ -186,6 +200,12 @@ bool FLDTurfExpiryTest::RunTest(const FString& Parameters)
         && Rules.GetDeliveries().IsEmpty() && Rules.GetScore(A) == 0);
     TestTrue(TEXT("The expiry is announced for its carrier"), Events.ContainsByPredicate([&A](const FLDTurfEvent& Event)
         { return Event.Kind == ELDTurfEventKind::Expired && Event.Contender == A; }));
+    Rules.Mint(A, FVector::ZeroVector, 61000, Events);
+    Rules.Step(119500, {TurfSample(A, FVector::ZeroVector, 0)}, Events, Reached, Error);
+    Events.Reset();
+    Rules.Step(121000, {TurfSample(A, FVector::ZeroVector, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("Expiry wins at the exact delivery deadline"), Events.Num() == 1
+        && Events[0].Kind == ELDTurfEventKind::Expired && Rules.GetScore(A) == 0 && !Rules.HasEmblem());
     return true;
 }
 

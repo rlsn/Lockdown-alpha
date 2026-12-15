@@ -90,6 +90,14 @@ bool FLDTurfRush::Knock(const FGuid& Contender, const FVector& FootCm, int64 AtM
     return true;
 }
 
+void FLDTurfRush::NoteFoot(const FGuid& Contender, const FVector& FootCm)
+{
+    FLDTurfDelivery* Channel = Deliveries.Find(Contender);
+    if (!Channel || Channel->bLeftGate) { return; }
+    const FLDTurfGate* Gate = Gates.FindByPredicate([Channel](const FLDTurfGate& Each) { return Each.Id == Channel->Gate; });
+    Channel->bLeftGate = !Gate || !Gate->Contains(FootCm);
+}
+
 void FLDTurfRush::Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out)
 {
     FLDTurfDelivery Channel;
@@ -150,7 +158,7 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
         if (!Row) { continue; }
         const FLDTurfGate* Gate = Body.bAlive ? Gates.FindByPredicate([&Body](const FLDTurfGate& Each) { return Each.Contains(Body.FootCm); }) : nullptr;
         FLDTurfDelivery* Channel = Deliveries.Find(Body.Contender);
-        if (Channel && (!Gate || Gate->Id != Channel->Gate))
+        if (Channel && (Channel->bLeftGate || !Gate || Gate->Id != Channel->Gate))
         {
             FLDTurfEvent& Broken = Out.Add_GetRef({ELDTurfEventKind::DeliveryBroken, Body.Contender, Row->Serial, Body.FootCm, AtMs});
             Broken.Gate = Channel->Gate;

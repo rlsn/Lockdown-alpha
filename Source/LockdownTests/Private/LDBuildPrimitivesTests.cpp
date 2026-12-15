@@ -76,6 +76,7 @@ struct FLDBuildPrimitivesAccess
 {
     enum class EMotionCase { Swap, Leap, Arena };
     static bool RunNativeMotion(FAutomationTestBase& Test, EMotionCase Case);
+    static bool RunDeliveryCards(FAutomationTestBase& Test);
     static TMap<TWeakObjectPtr<ALDCharacter>, FLDBodyCombatState>& Bodies(ALDCombatDirector& Driver) { return Driver.Bodies; }
     static TMap<FGuid, FLDCombatEntityRecord>& Records(ALDCombatDirector& Driver) { return Driver.Records; }
     static bool StartLeap(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs,
@@ -2448,7 +2449,7 @@ namespace LDBuildPrimitivesTests
 // One real ReleaseAbility of Active on Q, with the body's installed projection as its record's build, from a bar of
 // StartMomentumP2.
 bool ReleaseOnQ(FAutomationTestBase& Test, FFixture& F, const FLDCombatBodyRef& Ref, const TCHAR* Active,
-    int64 StartMomentumP2 = 10000)
+    int64 StartMomentumP2 = 10000, FVector Direction = FVector::ForwardVector)
 {
     FLDBodyCombatState& Body = F.Body(Ref);
     FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Ref.Victim.EntityId);
@@ -2461,7 +2462,7 @@ bool ReleaseOnQ(FAutomationTestBase& Test, FFixture& F, const FLDCombatBodyRef& 
     Action.Kind = ELDCombatActionKind::Ability;
     Action.Entry = ELDCombatEntry::Q;
     Action.Source = SourceOf(ELDCombatSourceKind::Learned, Active);
-    Action.Direction = FVector(1, 0, 0);
+    Action.Direction = Direction;
     ELDCombatReject Reject = ELDCombatReject::None;
     FString Error;
     if (!FAccess::ReleaseAbility(*F.Driver, F.Actor(Ref), Body, Action, Reject, Error) || Reject != ELDCombatReject::None)
@@ -3799,6 +3800,165 @@ void SetTier(FLDBodyCombatState& Body, ELDMilestoneStat Stat, int32 Tier)
 }
 
 const FLDDemoMilestoneParameters& MilestoneTerms(const FFixture& F) { return F.Catalog->Get().Parameters.Milestone; }
+}
+
+// One real directional Q per trial on the saved map. Start at release (after windup), then resolve contact, native
+// displacement and capture in authority order. Moving the carrier's starting foot is the only change between positions.
+bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(Test, true, true)) { return false; }
+    auto& Mode = *F.Mode;
+    auto& Driver = *F.Driver;
+    auto* Registry = F.World->GetSubsystem<ULDMapRegistry>();
+    const FName GateId(TEXT("final_delivery_0"));
+    const FLDMapBinding* Binding = Registry->Resolve(GateId, Registry->Generation);
+    FString Error;
+    if (!Test.TestNotNull(TEXT("Registered delivery gate"), Binding)
+        || !Mode.Vision->Sight.Build(*Registry->GetGeometry(), Registry->Revision(), F.Catalog->Get().Parameters.VisionRadiusCm,
+            F.Catalog->Get().Parameters.VisionRange, Error, F.World, nullptr, true)
+        || !LDCaptureCircle::Resolve(*Registry, *F.Catalog, Mode.CaptureCircle, Error)
+        || !FLDShowdownParameters::FromContent(F.Catalog->Get().Parameters, Mode.ShowdownRules, Error))
+    { Test.AddError(Error); return false; }
+    F.Origin = Binding->Position;
+    FCollisionShape Capsule;
+    if (!ULDMapRegistry::ContentCapsule(*F.Catalog, Capsule, Error)) { Test.AddError(Error); return false; }
+    const auto& P = Mode.ShowdownRules;
+    const FLDTurfGate Gate{GateId, FVector2D(F.Origin), P.DeliveryRadiusCm};
+    Mode.GameState = F.World->SpawnActor<ALDGameState>();
+    F.World->CopyGameState(&Mode, Mode.GameState);
+    Mode.bDemoWorld = Mode.bEntryAccepted = Mode.bAuthorityInitialized = true;
+    SetMatch(Mode);
+    Mode.MatchPhase = ELDMatchPhase::CaptureOpen;
+    Mode.AuthorityStep = {Mode.MatchContext, 1, 0, 0};
+    F.Now(0);
+    const TCHAR* Q = TEXT("craft_q_directional");
+    const FCard Heavy{TEXT("build_heavy"), ELDCardTargetKind::Skill, FName(Q)};
+    const FCard Run{TEXT("build_run_hit"), ELDCardTargetKind::Skill, FName(Q)};
+    const FCard Snare{TEXT("build_snare"), ELDCardTargetKind::Skill, FName(Q)};
+    const FCard Skid{TEXT("build_skid"), ELDCardTargetKind::Skill, FName(Q)};
+    const FCard Juggle{TEXT("build_juggle"), ELDCardTargetKind::Skill, FName(Q)};
+    const auto Trial = [&](const TCHAR* Label, const TArray<FCard>& Cards, double Offset, bool bShield, bool bScores)
+    {
+        const auto Caster = F.AddBody(), Target = F.AddBody();
+        const FGuid Id = Target.Victim.EntityId;
+        ON_SCOPE_EXIT
+        {
+            Mode.Lives.Reset(); Mode.CaptureTracks.Reset(); Mode.RosterOrder.Reset();
+            ClearWorld(Driver);
+            for (const auto& Ref : {Caster, Target})
+            {
+                ALDCharacter& Actor = F.Actor(Ref);
+                Driver.Bodies.Remove(&Actor); Driver.Records.Remove(Ref.Victim.EntityId);
+                F.Actors.Remove(Ref.Victim.EntityId);
+                Actor.Destroy();
+            }
+        };
+        for (const auto& Ref : {Caster, Target})
+        { F.Actor(Ref).GetCapsuleComponent()->SetCapsuleSize(Capsule.GetCapsuleRadius(), Capsule.GetCapsuleHalfHeight()); }
+        F.Place(Caster, 400. - Offset, 0.);
+        F.Place(Target, -Offset, 0.);
+        // ReleaseOnQ skips admission, which normally faces the caster along the aim (also the fallback at point contact).
+        F.Actor(Caster).SetActorRotation((-FVector::ForwardVector).Rotation());
+        if (!InstallCards(Test, F, Caster, 6, Cards) || !InstallCards(Test, F, Target, 16, {})) { return false; }
+        auto& Victim = F.Body(Target);
+        Victim.Resources.HpP2 = Victim.Resources.MaxHpP2 = Victim.AttributeProjection.Final.MaxHPP2;
+        if (bShield)
+        {
+            SetTier(Victim, ELDMilestoneStat::ThickSkin, LDMilestones::TopTier);
+            if (!GrantShield(Driver, Victim, Victim.Resources.MaxHpP2, Mode.GetAuthorityNowMs(), Error)) { return false; }
+        }
+        const int64 Start = Mode.GetAuthorityNowMs() + 50;
+        auto& Rush = Mode.TurfRush;
+        if (!Rush.Begin({P.WinScore, P.DeliverMs, P.EmblemLifeMs, P.PickupRadiusCm}, {Gate}, Error)
+            || !Mode.CaptureReducer.Begin(0, P.SprayMs, Error)) { return false; }
+        for (const auto& Ref : {Caster, Target})
+        {
+            ALDCharacter& Actor = F.Actor(Ref);
+            auto* Move = CastChecked<ULDCharacterMovementComponent>(Actor.GetCharacterMovement());
+            Move->bRunPhysicsWithNoController = true;
+            Move->SetComponentTickEnabled(false);
+            Move->SetMovementMode(MOVE_Walking);
+            Move->FindFloor(Actor.GetActorLocation(), Move->CurrentFloor, false);
+            Move->SetBaseFromFloor(Move->CurrentFloor);
+            if (!Test.TestTrue(TEXT("Trial starts on walkable ground"), Move->CurrentFloor.IsWalkableFloor())) { return false; }
+            BindMotion(Mode, Ref, Actor);
+            Mode.BeginLifeMotion(Mode.Lives.FindChecked(Ref.Victim.EntityId), Ref, Actor);
+            Mode.RosterOrder.Add(Ref.Victim.EntityId);
+            Mode.CaptureTracks.Add(Ref.Victim.EntityId, {Ref, false, Mode.AuthorityStep.StepSerial, 0});
+            FLDCaptureEvent Joined;
+            Joined.Kind = ELDCaptureEventKind::Joined; Joined.Body = Ref; Joined.Phase = ELDCommitPhase::RespawnsAndWorld;
+            if (!FLDCaptureEventTime::FromMs(Start - 1, Joined.Time, Error) || !Mode.CaptureReducer.Enqueue(Joined, Error)) { return false; }
+        }
+        if (!Mode.CaptureReducer.CloseBoundary(Start - 1, Error)) { return false; }
+        TArray<FLDTurfEvent> Events;
+        Rush.Mint(Id, F.Foot(Target), Start, Events);
+        const int64 Due = Start + P.DeliverMs;
+        int64 HitAt = 0, BrokenAt = 0;
+        double PushCm = 0;
+        for (int64 At = Start; At <= Due; At += 50)
+        {
+            F.World->Tick(LEVELTICK_TimeOnly, .055f);
+            if (Mode.BeginAuthorityStep(Driver, Mode.MatchContext, At) != ELDCommitReject::None
+                || !Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Motion, [&](const auto& Permit)
+                {
+                    for (const auto& Ref : {Caster, Target})
+                    {
+                        auto* Move = CastChecked<ULDCharacterMovementComponent>(F.Actor(Ref).GetCharacterMovement());
+                        if (!Move->AdvanceAuthorityMovement(Mode.AuthorityStep, Ref, FVector::ZeroVector, Permit, Error)) { return false; }
+                    }
+                    return true;
+                }, Error)
+                || !Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Actions, [&](const auto&)
+                    { return At != Start + 1950 || ReleaseOnQ(Test, F, Caster, Q, F.Catalog->Get().Parameters.Momentum.MaxP2, -FVector::ForwardVector); }, Error)
+                || !Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Effects, [&](const auto&)
+                {
+                    if (!AdvanceProjectiles(Driver, Error))
+                    {
+                        Test.AddError(FString::Printf(TEXT("Shot from %s toward %s, sight %s to %s"), *F.Foot(Caster).ToString(),
+                            *F.Foot(Target).ToString(), *Mode.Vision->Sight.MinCm().ToString(), *Mode.Vision->Sight.MaxCm().ToString()));
+                        return false;
+                    }
+                    if (const auto* Hit = PendingOn(F, Target)) { HitAt = At; PushCm = Hit->KnockbackCm; }
+                    return ApplyPendingHits(Driver, At, Error);
+                }, Error)
+                || !Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Capture, [&](const auto& Permit)
+                    { return Mode.ExecuteCapturePhase(Permit, Error); }, Error)
+                || !Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Close, [&](const auto& Permit)
+                    { return Mode.ExecuteClosePhase(Permit, Error); }, Error)
+                || !Mode.FinishAuthorityStep(Driver, Error))
+            { Test.AddError(FString::Printf(TEXT("%s at %lld: %s"), Label, At, *Error)); return false; }
+            if (!BrokenAt && At < Due && Rush.GetDeliveries().FindRef(Id).DueAtMs != Due) { BrokenAt = At; }
+        }
+        const double Radius = FVector::Dist2D(F.Foot(Target), F.Origin);
+        Test.AddInfo(FString::Printf(TEXT("%s: offset=%.1f push=%.2f radius=%.2f hit=%lld break=%lld score=%d shield=%lld"),
+            Label, Offset, PushCm, Radius, HitAt - Start, BrokenAt ? BrokenAt - Start : -1, Rush.GetScore(Id), Victim.Resources.ShieldP2));
+        Test.TestEqual(TEXT("Contact after two seconds of reading"), HitAt - Start, int64(2000));
+        Test.TestTrue(Label, bScores ? Rush.GetScore(Id) == 1 && !BrokenAt : Rush.GetScore(Id) == 0 && BrokenAt && Rush.IsCarrying(Id));
+        if (bShield) { Test.TestTrue(TEXT("The shield still qualifies after damage"), Driver.HoldsChannelAgainstControl(Id)); }
+        if (PushCm > 0 && !bScores) { Test.TestTrue(TEXT("Only actual exit breaks a push"), BrokenAt > HitAt && Radius > Gate.RadiusCm); }
+        return true;
+    };
+    return Trial(TEXT("Bare directional Q"), {}, 0., false, true)
+        && Trial(TEXT("Heavy from centre"), {Heavy}, 0., false, true)
+        && Trial(TEXT("Heavy inward"), {Heavy}, -100., false, true)
+        && Trial(TEXT("Heavy from outside shoulder"), {Heavy}, 100., false, false)
+        && Trial(TEXT("Heavy near centre"), {Heavy}, 30., false, true)
+        && Trial(TEXT("Heavy with run-up"), {Heavy, Run}, 30., false, false)
+        && Trial(TEXT("Run-up still inside from centre"), {Heavy, Run}, 0., false, true)
+        && Trial(TEXT("Snare at centre"), {Snare}, 0., false, false)
+        && Trial(TEXT("Shield holds the snare"), {Snare}, 0., true, true)
+        && Trial(TEXT("Shield cannot hold an exit"), {Heavy, Run}, 30., true, false)
+        && Trial(TEXT("Heavy with skid"), {Heavy, Skid}, 0., false, false)
+        && Trial(TEXT("Heavy with juggle, no follow-up"), {Heavy, Juggle}, 0., false, true);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfDeliveryCardsTest, "Lockdown.Rules.TurfRush.DeliveryCards",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfDeliveryCardsTest::RunTest(const FString& Parameters)
+{
+    return FLDBuildPrimitivesAccess::RunDeliveryCards(*this);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMilestonePhysiqueTest, "Lockdown.Rules.Combat.Milestones.Physique",

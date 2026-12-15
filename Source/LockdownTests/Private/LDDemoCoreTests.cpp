@@ -792,9 +792,9 @@ bool FLDCaptureInsideStepTest::RunTest(const FString& Parameters)
                 && Fact(ELDCaptureEventKind::Presence,RivalBody,.004,ELDCommitPhase::Motion,true);
         })
         && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Actions,[&](const FLDGameplayWritePermit& Permit)
-            { StaleInterrupt=Mode->PublishCaptureInterrupt(Permit,{{ELDVictimKind::Contender,Rival,2},RivalBody.BodyIdentity}); return true; },Error)
+            { StaleInterrupt=Mode->PublishCaptureInterrupt(Permit,{{ELDVictimKind::Contender,Rival,2},RivalBody.BodyIdentity},ELDControlKind::Stun); return true; },Error)
         && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Effects,[&](const FLDGameplayWritePermit& Permit)
-            { EffectsInterrupt=Mode->PublishCaptureInterrupt(Permit,RivalBody); return true; },Error)
+            { EffectsInterrupt=Mode->PublishCaptureInterrupt(Permit,RivalBody,ELDControlKind::Root); return true; },Error)
         && Capture();
     if (!TestTrue(FString::Printf(TEXT("Spray step: %s"),*Error),Sprayed)) { return false; }
     TestTrue(TEXT("Only the current living body can be interrupted; the control path is accepted inside its permit"),
