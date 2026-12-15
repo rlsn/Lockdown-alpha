@@ -65,6 +65,7 @@ public:
     // The attempt Notice reports, so the start page shows it on that card; None shows it under the page.
     ELDFrontendAttempt NoticeFor = ELDFrontendAttempt::None;
     bool bStartPage = false;
+    bool bJoinTab = false;
 };
 
 UCLASS()
@@ -118,24 +119,20 @@ private:
     UPROPERTY() TObjectPtr<ULDWorldLabels> WorldLabels;
     // Floating numbers, own rewards and level-up/kill confirmations over the bodies; above the names, shown like them.
     UPROPERTY() TObjectPtr<ULDWorldFeedback> WorldFeedback;
-    // The left column (LIVE, the logo, the main menu or, in its place, the start content, and the general notice line).
+    // Title and room entry share the left edge, not the match workshop's layout.
     UPROPERTY() TObjectPtr<USizeBox> FrontendPage;
     UPROPERTY() TObjectPtr<UVerticalBox> MainMenu;
     UPROPERTY() TObjectPtr<UWidget> StartPage;
     // The two logo lines; they step aside while the start content shows.
     UPROPERTY() TObjectPtr<UWidget> FrontendLogo;
-    // The start page's solid dark band behind the left column (shown with the start content only).
-    UPROPERTY() TObjectPtr<UWidget> StartBand;
-    // Main menu rows (poster column, approved candidate A): each row's button, caption and grey state on its right; the
-    // hovered or focused plain row turns into the white block, so the tick recolours its words.
-    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> MenuRowButtons;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> MenuRowCaptions;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> MenuRowStates;
-    UPROPERTY() TObjectPtr<UTextBlock> CodexState;
-    UPROPERTY() TObjectPtr<UTextBlock> BlueprintState;
-    // The nickname corner (bottom left) and its name.
-    UPROPERTY() TObjectPtr<UWidget> NameCorner;
-    UPROPERTY() TObjectPtr<UTextBlock> NameCornerText;
+    UPROPERTY() TObjectPtr<UHorizontalBox> FrontLinks;
+    UPROPERTY() TObjectPtr<UWidget> HomePatch;
+    UPROPERTY() TObjectPtr<UTextBlock> JoinHint;
+    UPROPERTY() TObjectPtr<UVerticalBox> HostFields;
+    UPROPERTY() TObjectPtr<UVerticalBox> JoinFields;
+    UPROPERTY() TObjectPtr<ULDCommandButton> HostTab;
+    UPROPERTY() TObjectPtr<ULDCommandButton> JoinTab;
+    void SelectStartTab(bool bJoin);
     // A failure notice reads as one plain sentence; the engine's codes wait behind 详情.
     UPROPERTY() TObjectPtr<ULDCommandButton> NoticeDetailButton;
     UPROPERTY() TObjectPtr<UTextBlock> NoticeDetail;
@@ -147,9 +144,6 @@ private:
     bool bNoticeDetailOpen = false;
     UPROPERTY() TArray<TObjectPtr<UWidget>> FrontendCorners;
     UPROPERTY() TObjectPtr<UWidget> FrontendBackground;
-    // The title's low fog layer and the logo's neon glow copies, animated in TickFrontend (interface motion only).
-    UPROPERTY() TObjectPtr<UWidget> FrontendFog;
-    UPROPERTY() TArray<TObjectPtr<UWidget>> FrontendNeon;
     double FrontendShownAt=-1.;
     UPROPERTY() TObjectPtr<UEditableTextBox> NameBox;
     UPROPERTY() TObjectPtr<UEditableTextBox> AddressBox;
@@ -179,6 +173,10 @@ private:
     // the stamp of who sits there and whether they are ready, and when it last changed (the plate's 200 ms wipe).
     UPROPERTY() TObjectPtr<UTextBlock> LobbyRoomLine;
     UPROPERTY() TObjectPtr<UVerticalBox> LobbyRules;
+    UPROPERTY() TObjectPtr<UTextBlock> RoomCount;
+    UPROPERTY() TObjectPtr<UTextBlock> LobbyLeaveCaption;
+    UPROPERTY() TObjectPtr<UTextBlock> LeaveTitle;
+    UPROPERTY() TObjectPtr<UWidget> PauseColumn;
     bool bLobbyRulesBuilt = false;
     UPROPERTY() TObjectPtr<UTextBlock> LobbyMeterFigure;
     UPROPERTY() TObjectPtr<UTextBlock> LobbyMeterLabel;
@@ -243,7 +241,6 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> BumperHeadline;
     UPROPERTY() TObjectPtr<UTextBlock> BumperFormat;
     UPROPERTY() TObjectPtr<UHorizontalBox> BumperSeats;
-    UPROPERTY() TObjectPtr<UTextBlock> BumperHowTo;
     UPROPERTY() TObjectPtr<UTextBlock> BumperProblem;
     uint32 BumperSeatsKey = 0;
     double BumperShownAt = -1.;
@@ -323,7 +320,6 @@ private:
     const FLDDemoContentDefinitions* ResultDefinitions();
     void BuildBumper(UCanvasPanel& Canvas);
     void RefreshBumper(const ALDPlayerController& PC, const ALDGameState* Public, const FLDPublicMatchView* Match);
-    void RefreshMenuStates();
     void BuildLobbyRules();
     LDTerms::FHowToKeys HowToKeys() const;
     // The Back key as bound (the keycaps' "Esc").

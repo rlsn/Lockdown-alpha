@@ -308,10 +308,16 @@ public:
                     if(auto* Name=Cast<UEditableTextBox>(PC.RootUI->WidgetTree->FindWidget(TEXT("PlayerName")))){Name->SetText(FText::FromString(TEXT("雾港街溜子")));}
                 }
                 if(Once(Now,1,1.5)){Click(PC.RootUI,TEXT("Start"));}
-                if(Once(Now,3,1.8)){if(ULDCommandButton* Host=FindButton(PC.RootUI,TEXT("Host"))){Host->SetKeyboardFocus();}}
+                if(Once(Now,3,1.8)){Click(PC.RootUI,TEXT("HostTab"));if(ULDCommandButton* Host=FindButton(PC.RootUI,TEXT("Host"))){Host->SetKeyboardFocus();}}
                 return Settled(Now,2.8);
             }});
             Start.Only=Index;
+            FPage& Join=Pages.Add_GetRef({TEXT("Front_Join"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){Click(PC.RootUI,TEXT("JoinTab"));}
+                return Settled(Now,.6);
+            }});
+            Join.Only=Index;
         }
         Pages.Add({TEXT("Front_Exit"),[this](ALDPlayerController& PC,double Now)
             {
@@ -562,10 +568,19 @@ public:
                 if(Once(Now,0)){PC.SetDemoAICount(6);}
                 return Guests(PC)==1&&GuestReady(PC)&&Settled(Now,2.5);
             },90.});
+        Pages.Add({TEXT("Lobby_Rules"),[this](ALDPlayerController& PC,double Now)
+            {if(Once(Now,0)){Click(PC.RootUI,TEXT("LobbyRules"));}return PC.RootUI&&PC.RootUI->IsRulesOpen()&&Settled(Now,.6);},10.});
+        Pages.Add({TEXT("Lobby_Close"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){Click(PC.RootUI,TEXT("RulesBack"));}
+                if(Once(Now,1,.4)){Click(PC.RootUI,TEXT("LeaveRoom"));}
+                return PC.RootUI&&!PC.RootUI->IsRulesOpen()&&Settled(Now,1.);
+            },10.});
         Pages.Add({TEXT("Lobby_ButtonPressed"),[this](ALDPlayerController& PC,double Now)
             {
-                if(Once(Now,0)){LDSlateProbeInput::Pointer(FindButton(PC.RootUI,TEXT("LobbyBuildBlueprint")),EKeys::LeftMouseButton,true,false);}
-                return Settled(Now,.6);
+                if(Once(Now,0)){Click(PC.RootUI,TEXT("CancelLeave"));}
+                if(Once(Now,1,.4)){LDSlateProbeInput::Pointer(FindButton(PC.RootUI,TEXT("LobbyBuildBlueprint")),EKeys::LeftMouseButton,true,false);}
+                return Settled(Now,1.);
             },10.,false});
         Pages.Add({TEXT("Lobby_Blueprint"),[this](ALDPlayerController& PC,double Now)
             {
