@@ -203,7 +203,8 @@ TSharedRef<SWidget> ULDBlueprintPanel::RebuildWidget()
         // right, the file actions in the foot. Built at text scale 1; NativeTick rescales it to the player's text size.
         UWidgetTree* Tree=WidgetTree;
         LDPopup::FFrameArgs Args;
-        Args.Title=LDTerms::BuildBlueprint;Args.Sub=TEXT("对局记录");Args.Width=LDPopup::PageWidth;Args.Height=BlueprintPageHeight;Args.BodyPad=FMargin(0);
+        Args.Title=LDTerms::BuildBlueprint;Args.Sub=TEXT("本机记录 · 只读");Args.Width=LDPopup::PageWidth;Args.Height=BlueprintPageHeight;Args.BodyPad=FMargin(0);
+        Args.Surface=LDPopup::FFrameArgs::ESurface::Guide;
         Args.OnClose=[this](){ClosePanel();};Args.CloseName=TEXT("BlueprintClose");
         const LDPopup::FFrame Dialog=LDPopup::Frame(Tree,Args,1.f);
         // Esc itself closes; keyboard order starts in the page.
@@ -346,6 +347,14 @@ void ULDBlueprintPanel::ShowDetail(bool bShown)
 }
 void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDemoContentDefinitions* Local)
 {
+    DisplayRecord=Record;
+    ShowVersion(INDEX_NONE,Local);
+}
+void ULDBlueprintPanel::ShowVersion(int32 Index,const FLDDemoContentDefinitions* Local)
+{
+    const auto& Record=DisplayRecord;
+    const auto* Version=Record.Versions.IsValidIndex(Index)?&Record.Versions[Index]:nullptr;
+    const auto& Build=Version?Version->Structure:Record.FinalBuild;
     StructureList->ClearChildren();TilePreviews.Reset();PinnedDetail.Reset();bHistory=false;
     BlueprintShow(StructureList,true);BlueprintShow(PreviewText,true);BlueprintShow(HistoryButton,true);
     BlueprintShow(BodyText,false);BlueprintText(BodyText,Describe(Record,Local));
@@ -354,8 +363,27 @@ void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDem
     const ALDPlayerController* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     const FLDProgressionView* Own=PC?PC->ReadOwnProgression():nullptr;
     LDHUD::FCardStats CardStats;
-    CardStats.Level=Record.FinalLevel;
+    CardStats.Level=Version?Version->LevelTo:Record.FinalLevel;
     CardStats.bShowScalingFormula=true;
+    if(!Record.Versions.IsEmpty())
+    {
+        auto* History=WidgetTree->ConstructWidget<UHorizontalBox>();
+        const auto Change=[this,History](const TCHAR* Label,int32 Target,bool bEnabled)
+        {
+            auto* Choice=LDWidgets::Button(WidgetTree,Label,[this,Target](){ShowVersion(Target,Definitions());});
+            Choice->SetIsEnabled(bEnabled);History->AddChildToHorizontalBox(Choice)->SetPadding(FMargin(0,0,8,0));
+        };
+        Change(TEXT("上一版"),Version?Index-1:Record.Versions.Num()-1,!Version||Index>0);
+        Change(TEXT("下一版"),Index+1,Version&&Index+1<Record.Versions.Num());
+        Change(TEXT("最终构筑"),INDEX_NONE,Version!=nullptr);
+        StructureList->AddChildToVerticalBox(History)->SetPadding(FMargin(0,0,0,12));
+        if(Version)
+        {
+            const FString Time=FString::Printf(TEXT("版本 %d / %d    %s – %s    Lv%u"),Index+1,Record.Versions.Num(),
+                *BlueprintClock(Version->FromMs,Record.StartedAtMs),*BlueprintClock(Version->ToMs,Record.StartedAtMs),uint32(Version->LevelTo));
+            StructureList->AddChildToVerticalBox(LDWidgets::Text(WidgetTree,Time,18))->SetPadding(FMargin(0,0,0,14));
+        }
+    }
     auto* Slots=WidgetTree->ConstructWidget<UHorizontalBox>();
     StructureList->AddChildToVerticalBox(Slots)->SetPadding(FMargin(0,0,0,12));
     auto Tile=[this,Local](const FString& Id,const FString& Caption,const FString& State,const FString& Detail,float Width)
@@ -375,7 +403,7 @@ void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDem
     for(uint8 Key=0;Key<3;++Key)
     {
         const FString KeyName=LDHUD::SlotKey(Key);
-        const FLDBlueprintActive* Active=Record.FinalBuild.Actives.FindByPredicate([&KeyName](const FLDBlueprintActive& Row){return Row.Slot==KeyName;});
+        const FLDBlueprintActive* Active=Build.Actives.FindByPredicate([&KeyName](const FLDBlueprintActive& Row){return Row.Slot==KeyName;});
         const FString Id=Active?Active->Ability:FString();
         const FString Name=Active?BlueprintName(Local,Id):FString(TEXT("空槽"));
         const bool bHeld=Own&&(LDHUD::ActiveInSlot(*Own,Key)==FName(*Id)
@@ -391,12 +419,12 @@ void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDem
             Name+TEXT("\n")+Description,200))->SetPadding(FMargin(0,0,8,0));
     }
     TArray<FString> Stats;
-    for(const FLDBlueprintStat& Stat:Record.FinalBuild.Stats){Stats.Add(BlueprintName(Local,Stat.Stat)+FString::Printf(TEXT(" %d 属性点"),Stat.Points));}
+    for(const FLDBlueprintStat& Stat:Build.Stats){Stats.Add(BlueprintName(Local,Stat.Stat)+FString::Printf(TEXT(" %d 属性点"),Stat.Points));}
     auto* Points=LDWidgets::Text(WidgetTree,TEXT("属性分配：")+FString::Join(Stats,TEXT(" · ")),LDHUDStyle::TypeSmall);
     Points->SetAutoWrapText(false);Points->SetWrapTextAt(600);ScaleNewText(Points);StructureList->AddChildToVerticalBox(Points)->SetPadding(FMargin(0,0,0,12));
     auto* Components=WidgetTree->ConstructWidget<UWrapBox>();Components->SetExplicitWrapSize(true);Components->SetWrapSize(620);Components->SetInnerSlotPadding(FVector2D(8,8));
     StructureList->AddChildToVerticalBox(Components);
-    for(const FLDBlueprintCard& Recorded:Record.FinalBuild.Cards)
+    for(const FLDBlueprintCard& Recorded:Build.Cards)
     {
         const FString Name=BlueprintName(Local,Recorded.Card);
         const bool bHeld=Own&&LDHUD::OwnedCopies(*Own,FName(*Recorded.Card))>0;
@@ -468,6 +496,7 @@ void ULDBlueprintPanel::ShowList()
     // The saved files (Saved/Blueprints), newest listing as the store gives it; dashed holes while there are none.
     const FString Directory=LDBuildBlueprintStore::UserDirectory();
     TArray<FString> Files;LDBuildBlueprintStore::ListViewable(Directory,Files);
+    BlueprintText(CastChecked<UTextBlock>(Placeholder),Files.IsEmpty()?TEXT("还没有历史蓝图。完成对局后可在这里回看构筑。"):TEXT("选一局查看它的构筑"));
     FileList->ClearChildren();
     for(int32 Index=0;Index<Files.Num()&&Index<BlueprintListLimit;++Index)
     {

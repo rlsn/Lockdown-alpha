@@ -212,6 +212,12 @@ private:
     UPROPERTY() TObjectPtr<UVerticalBox> HowToLines;
     UPROPERTY() TObjectPtr<UTextBlock> HowToCount;
     UPROPERTY() TObjectPtr<ULDCommandButton> HowToBack;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> LessonTabs;
+    UPROPERTY() TObjectPtr<UTextBlock> LessonStep;
+    UPROPERTY() TObjectPtr<ULDCommandButton> LessonNext;
+    UPROPERTY() TObjectPtr<ULDCommandButton> LessonPrevious;
+    int32 LessonStage=0;
+    void ShowLessonStep();
     bool bHowToOpen = false;
     int32 HowToIndex = 0;
     UPROPERTY() TObjectPtr<UTextBlock> MenuPause;
@@ -258,6 +264,7 @@ private:
     // The Notice dialog's title and line.
     UPROPERTY() TObjectPtr<UTextBlock> NoticeTitle;
     UPROPERTY() TObjectPtr<UTextBlock> NoticeBody;
+    UPROPERTY() TObjectPtr<ULDCommandButton> RetryConnection;
     // The Notice confirmation's sentence.
     FString ConfirmNotice;
     TWeakObjectPtr<ULDPanel> MainPanels[2];

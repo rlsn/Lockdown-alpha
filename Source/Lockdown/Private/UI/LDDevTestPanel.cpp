@@ -30,6 +30,7 @@
 #include "Components/WidgetSwitcher.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Misc/Paths.h"
 #include "Framework/Application/SlateApplication.h"
 
@@ -177,6 +178,8 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     auto* Root=WidgetTree->ConstructWidget<UVerticalBox>();
     auto* Top=Row(Root);
     auto* Title=Text(TEXT("研究工作台"),25);Title->SetColorAndOpacity(Bright);
+    auto* Scope=Text(TEXT("仅测试房间"),16);Scope->SetColorAndOpacity(LDBroadcast::Orange);
+    auto* ScopeSlot=Top->AddChildToHorizontalBox(Scope);ScopeSlot->SetVerticalAlignment(VAlign_Center);ScopeSlot->SetPadding(FMargin(0,0,18,0));
     Top->AddChildToHorizontalBox(Title)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     Button(Top,TEXT("关闭 · Ctrl+回车"),[this](){ClosePanel();},TEXT("DevTestClose"));
     StatusText=Text(TEXT("等级 同步中"));Root->AddChildToVerticalBox(StatusText);
@@ -496,7 +499,9 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     auto* FeedbackHeight=WidgetTree->ConstructWidget<USizeBox>();FeedbackHeight->SetMinDesiredHeight(44);FeedbackHeight->SetContent(FeedbackLine);
     Root->AddChildToVerticalBox(FeedbackHeight)->SetPadding(FMargin(0,6,0,0));
     Root->AddChildToVerticalBox(Text(TEXT("试验房间不计无作弊对局。仅改变本人；整局和 AI 控制限房主。"),13,true));
-    MainPanel=LDWidgets::Panel(WidgetTree,Root,FMargin(20));
+    MainPanel=LDWidgets::Panel(WidgetTree,Root,FMargin(28,20));
+    MainPanel->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White,10.f,Bright.CopyWithNewOpacity(.22f),1.f));
+    MainPanel->SetBrushColor(FLinearColor(FColor(10,15,21,222)));
     auto* Width=WidgetTree->ConstructWidget<USizeBox>();Width->SetWidthOverride(1600);Width->SetContent(MainPanel);
     auto* Fit=LDWidgets::Fit(WidgetTree,Width);
     auto* Frame=WidgetTree->ConstructWidget<UBorder>();Frame->SetBrushColor(FLinearColor::Transparent);

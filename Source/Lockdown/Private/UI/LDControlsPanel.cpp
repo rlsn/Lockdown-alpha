@@ -383,6 +383,7 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
         AddLayer(Shade);
         LDPopup::FFrameArgs Args;
         Args.Title=TEXT("设置");Args.Width=LDPopup::PageWidth;Args.Height=PageHeight;Args.BodyPad=FMargin(0);
+        Args.Surface=LDPopup::FFrameArgs::ESurface::Guide;
         Args.OnClose=[this](){Close();};Args.CloseName=TEXT("CloseKey");
         const LDPopup::FFrame Dialog=LDPopup::Frame(Tree,Args,1.f);
         // Esc itself closes; keyboard order starts at the rail, not at the keycap.
@@ -417,7 +418,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
         for(int32 Index=0;Index<CategoryCount;++Index)
         {
             const ECategory Target=static_cast<ECategory>(Index);
-            ULDCommandButton* Tab=LDPopup::RailTab(Tree,Categories[Index].Title,[this,Target](){ShowCategory(Target);},Categories[Index].Tab,
+            ULDCommandButton* Tab=LDPopup::RailTab(Tree,FString::Printf(TEXT("%02d    %s"),Index+1,*FString(Categories[Index].Title)),[this,Target](){ShowCategory(Target);},Categories[Index].Tab,
                 [this,Index](){return int32(Category)==Index;},1.f);
             RailTabs.Add(Tab);Rail->AddChildToVerticalBox(Tab);
             // The hit-feel tuning page is a development tool: a shipping build has no 特效 tab.
@@ -1155,7 +1156,7 @@ void ULDControlsPanel::PopulateDisplay()
     Find(WidgetTree,TEXT("ApplyDisplayAndReturn"))->SetIsEnabled(CanApply);
     // The display tab carries a marker while its page holds changes that are not applied yet.
     LDPopup::CaptionOf(RailTabs[int32(ECategory::Display)])->SetText(FText::FromString(
-        Available&&bDisplayDraftDirty?FString(TEXT("画面 ●")):FString(Categories[int32(ECategory::Display)].Title)));
+        FString::Printf(TEXT("%02d    %s%s"),int32(ECategory::Display)+1,CategoryTitle(ECategory::Display),Available&&bDisplayDraftDirty?TEXT(" ●"):TEXT(""))));
     Show(DisplayRows,Available);Show(DisplayBar,Available);
     SetNote(DisplayUnavailable,Available?FString():DisplayMessage,ProblemInk);
     PopulateFooter();

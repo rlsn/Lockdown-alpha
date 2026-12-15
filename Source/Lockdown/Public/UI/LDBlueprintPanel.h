@@ -42,6 +42,8 @@ private:
     void RefreshMatch();
     void SetAction(const FString& Text);
     void ShowRecord(const FLDBlueprintRecord& Record,const FLDDemoContentDefinitions* Local);
+    FLDBlueprintRecord DisplayRecord;
+    void ShowVersion(int32 Index,const FLDDemoContentDefinitions* Local);
     ULDBuildBlueprintComponent* Channel() const;
     const FLDDemoContentDefinitions* Definitions();
     UPROPERTY() TObjectPtr<UWidget> MainPanel;

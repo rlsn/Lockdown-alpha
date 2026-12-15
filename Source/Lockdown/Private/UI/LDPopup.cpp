@@ -1,4 +1,5 @@
 #include "UI/LDPopup.h"
+#include "LDAstraStyle.h"
 #include "UI/LDBroadcastPaint.h"
 #include "UI/LDWidgets.h"
 #include "Blueprint/WidgetTree.h"
@@ -266,7 +267,8 @@ LDPopup::FFrame LDPopup::Frame(UWidgetTree* Tree,const FFrameArgs& Args,float Sc
     auto* Column=Tree->ConstructWidget<UVerticalBox>();
     // Head: the title, its sub line, whatever the page adds on the right, then the Esc keycap.
     auto* Head=Tree->ConstructWidget<UHorizontalBox>();
-    Out.Title=Line(Tree,Args.Title,Args.TitlePx,TextInk,Scale,LDUIFonts::ERole::Title);
+    const bool bPaper=Args.Surface==FFrameArgs::ESurface::Paper;
+    Out.Title=Line(Tree,Args.Title,Args.TitlePx,bPaper?LDAstra::Ink:TextInk,Scale,LDUIFonts::ERole::Title);
     Head->AddChildToHorizontalBox(Out.Title)->SetVerticalAlignment(VAlign_Center);
     Out.Sub=Line(Tree,Args.Sub,18.f,Sub,Scale);
     UHorizontalBoxSlot* SubSlot=Head->AddChildToHorizontalBox(Out.Sub);SubSlot->SetVerticalAlignment(VAlign_Center);SubSlot->SetPadding(FMargin(16.f,4.f,0.f,0.f));
@@ -303,7 +305,14 @@ LDPopup::FFrame LDPopup::Frame(UWidgetTree* Tree,const FFrameArgs& Args,float Sc
     Out.Root=Tree->ConstructWidget<USizeBox>();
     Out.Root->SetWidthOverride(Args.Width);
     if(Args.Height>0.f){Out.Root->SetHeightOverride(Args.Height);}
-    Out.Root->SetContent(Painted(Tree,Column,FMargin(0.f,TopLine,0.f,0.f),[bDanger](const LDUIPaint::FContext& P){PaintFace(P,P.Layer,Whole(P),bDanger);}));
+    Out.Root->SetContent(Painted(Tree,Column,FMargin(0.f,TopLine,0.f,0.f),[bDanger,Surface=Args.Surface](const LDUIPaint::FContext& P)
+    {
+        if(Surface==FFrameArgs::ESurface::Standard){PaintFace(P,P.Layer,Whole(P),bDanger);return;}
+        if(Surface==FFrameArgs::ESurface::Match){LDAstra::GlassPanel(P,P.Layer,Whole(P),0.f,1.2f);return;}
+        const bool bLight=Surface==FFrameArgs::ESurface::Paper;
+        P.Shape(P.Layer,LDUIPaint::EShape::Rounded,Whole(P),10.f,LDUIPaint::FFill::Solid(bLight?LDAstra::Linen:LDAstra::Ink));
+        if(!bLight){P.Frame(P.Layer+1,LDUIPaint::EShape::Rounded,Whole(P),LDAstra::Muted.CopyWithNewOpacity(.26f),1.f,10.f);}
+    }));
     return Out;
 }
 
