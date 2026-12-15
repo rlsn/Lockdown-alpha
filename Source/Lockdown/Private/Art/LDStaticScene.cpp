@@ -393,14 +393,14 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
         if (LDDemoWorld::OptionalKindOf(Pair.Key, Kind)) { OptionalIds.Add(Pair.Key); }
     }
     OptionalIds.Sort();
-    int32 OptionalCounts[2] = {};
+    int32 OptionalCounts[3] = {};
     for (const FString& Id : OptionalIds)
     {
         auto& Anchor = Out.Anchors.AddDefaulted_GetRef();
         Anchor.Id = Id;
         LDDemoWorld::OptionalKindOf(Id, Anchor.Kind);
         Anchor.SurfaceId = Base.Surfaces[0].Id;
-        ++OptionalCounts[Anchor.Kind == ELDDemoWorldAnchorKind::MiniFlag ? 0 : 1];
+        ++OptionalCounts[Anchor.Kind == ELDDemoWorldAnchorKind::MiniFlag ? 0 : Anchor.Kind == ELDDemoWorldAnchorKind::Locker ? 1 : 2];
     }
     // The saved PlayerStarts supply the live field roster. The imported definition is still used
     // by the explicit source projection and by analysis fixtures outside the saved scene.
@@ -432,7 +432,8 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
     { return Base.Anchors.ContainsByPredicate([Kind](const FLDDemoWorldAnchor& A) { return A.Kind == Kind; }); };
     const struct { const TCHAR* Prefix; int32 Count; int32 Min; bool bDeclared; } Minimums[] = {
         {LDDemoWorld::MiniFlagPrefix(), OptionalCounts[0], LDDemoWorld::MinMiniFlags, Declared(ELDDemoWorldAnchorKind::MiniFlag)},
-        {LDDemoWorld::LockerPrefix(), OptionalCounts[1], LDDemoWorld::MinLockers, Declared(ELDDemoWorldAnchorKind::Locker)}};
+        {LDDemoWorld::LockerPrefix(), OptionalCounts[1], LDDemoWorld::MinLockers, Declared(ELDDemoWorldAnchorKind::Locker)},
+        {LDDemoWorld::FinalBoostPrefix(), OptionalCounts[2], LDDemoWorld::MinFinalBoosts, Declared(ELDDemoWorldAnchorKind::FinalBoost)}};
     for (const auto& Minimum : Minimums)
     {
         if (Minimum.bDeclared && Minimum.Count < Minimum.Min)

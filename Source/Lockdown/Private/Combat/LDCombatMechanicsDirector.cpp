@@ -244,8 +244,11 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     if (Hit.SourceEntity!=Body.Victim.EntityId)
     {
         const int64 KeepBp=DisplacementKeepBp(Body,NowMs);
+        const double FullCm=PushCm;
         if (KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
         if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs); }
+        // 重装接盘 (Phase 2F): the wave's first push that moved the carrier spent its cut.
+        else { SpendHeavyCarry(Body,FullCm,PushCm,NowMs); }
     }
     if (Body.bOnEnemyIce)
     {

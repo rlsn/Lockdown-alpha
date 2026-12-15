@@ -469,6 +469,19 @@ inline constexpr TCHAR TurfDeliverHeld[]=TEXT("圈里有人 · 交章暂停");
 inline constexpr TCHAR TurfInterceptHeld[]=TEXT("已拦停交章");
 inline constexpr TCHAR TurfInterceptResumed[]=TEXT("交章已恢复");
 inline constexpr TCHAR TurfGoalPickup[]=TEXT("捡章");
+// Phase 2F 终局猫鼠: the sonar pulse, the live exposure, the overheat, 画地为牢's hold, the boost pad and 重装接盘.
+inline FString SonarNext(int64 LeftMs){return FString::Printf(TEXT("声呐 %.1f 秒"),FMath::Max<int64>(0,LeftMs)/1000.);}
+inline constexpr TCHAR SonarLive[]=TEXT("实时显形");
+inline constexpr TCHAR SonarOverheat[]=TEXT("过热 · 实时暴露");
+inline constexpr TCHAR TurfDeliverZoneHeld[]=TEXT("画地为牢 · 交章暂停");
+inline constexpr TCHAR TurfOwnOverheat[]=TEXT("过热！位置实时暴露 · 章寿加速 · 一拳掉章");
+inline constexpr TCHAR TurfOwnCooled[]=TEXT("推进了 · 过热解除");
+inline constexpr TCHAR CarrierOverheated[]=TEXT("持章者过热 · 一拳掉章");
+inline constexpr TCHAR BoostPad[]=TEXT("加速带");
+inline constexpr TCHAR BoostGlyph[]=TEXT("速");
+inline constexpr TCHAR BoostNotice[]=TEXT("【加速带】加速中");
+inline constexpr TCHAR ZoneChannelHold[]=TEXT("【画地为牢】隔空拖住了交章");
+inline constexpr TCHAR HeavyCarryCut[]=TEXT("【重装接盘】这一下击退被减免");
 // Turf Rush (App Spec §2.2) event lines.
 inline FString EmblemMinted(const FString& Owner){return Owner+TEXT(" 先喷满了，拿到徽章");}
 inline FString EmblemPicked(const FString& Carrier){return Carrier+TEXT(" 捡起了徽章");}

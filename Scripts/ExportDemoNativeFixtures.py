@@ -101,7 +101,7 @@ def expected_world_projection(compilation):
             # ELDDemoWorldAnchorKind numbers (10 and 12-15 are retired).
             "Id": row["id"], "Kind": {"Spawn": 0, "Camp": 1, "Capture": 2, "Dorm": 3, "Airdrop": 4, "BossWaypoint": 5,
                                       "MiniFlag": 6, "Locker": 7, "RestSpawn": 8, "RestService": 9, "FinalSpawn": 11,
-                                      "FinalDelivery": 16, "FinalRespawn": 17}[row["kind"]],
+                                      "FinalDelivery": 16, "FinalRespawn": 17, "FinalBoost": 18}[row["kind"]],
             "SurfaceId": row["surface_id"], "PositionCm": point(row["position_cm"]), "PrototypeId": "",
             "Members": [{"Id": member["id"], "PositionCm": point(member["position_cm"]), "PrototypeId": ""}
                         for member in row.get("members", [])],
@@ -495,6 +495,8 @@ def parameter_projection(parameters):
         "PickpocketRegrabMs": scalar(m("PickpocketRegrabSec")), "GhostDelayMs": scalar(m("GhostDelaySec")),
         "AgilityTier2AttackSpeedBp": scalar(m("AgilityTier2AttackSpeedRatio")),
         "AgilityTier3AttackSpeedBp": scalar(m("AgilityTier3AttackSpeedRatio")),
+        "PickpocketOverheatStacks": m("PickpocketOverheatStacks"), "ZoneChannelHoldMs": scalar(m("ZoneChannelHoldSec")),
+        "ZoneChannelCooldownMs": scalar(m("ZoneChannelCooldownSec")), "HeavyCarryPushCutBp": scalar(m("HeavyCarryPushCutRatio")),
     }
     result["DamageFactorTechCapBp"] = scalar(parameters["DAMAGE.FactorTechCap"])
     result["ChainEndMs"] = scalar(parameters["CHAIN.EndSec"])
@@ -523,6 +525,15 @@ def parameter_projection(parameters):
         "ArenaCooldownHasteBp": scalar(o("ArenaCooldownHaste")), "EscortMs": scalar(o("EscortSec")),
         "EscortDockMinCm": rational(o("EscortDockMinCm")), "EscortDockMaxCm": rational(o("EscortDockMaxCm")),
         "EscortRouteSeparationCm": rational(o("EscortRouteSeparationCm")),
+    }
+    c = lambda key: parameters["CHASE." + key]
+    result["Chase"] = {
+        "SonarPulseMs": scalar(c("SonarPulseSec")), "SonarDelayMs": scalar(c("SonarDelaySec")),
+        "RouteSeparationCm": rational(c("RouteSeparationCm")), "BoostMs": scalar(c("BoostSec")),
+        "BoostCarrierSpeedBp": scalar(c("BoostCarrierSpeedRatio")), "BoostChaserSpeedBp": scalar(c("BoostChaserSpeedRatio")),
+        "BoostSlowWards": c("BoostSlowWards"), "OverheatStallMs": scalar(c("OverheatStallSec")),
+        "OverheatProgressCm": rational(c("OverheatProgressCm")), "OverheatGateDistanceCm": rational(c("OverheatGateDistanceCm")),
+        "OverheatLifeBurnBp": scalar(c("OverheatLifeBurnScale")),
     }
     result["Economy"] = {
         "ActivePerSegment": parameters["CAMP.ActivePerSegment"], "ActiveHotspotShareBp": scalar(parameters["CAMP.ActiveHotspotShare"]),

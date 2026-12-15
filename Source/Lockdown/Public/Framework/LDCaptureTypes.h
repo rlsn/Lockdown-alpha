@@ -179,7 +179,7 @@ struct FLDDeliveryGateView
     UPROPERTY() float RadiusCm = 0;
 };
 
-// The wave's emblem: carried (Carrier valid, PositionCm his foot at the last public refresh; DeliverDueAtMs while his
+// The wave's emblem: carried (Carrier valid, PositionCm his place at the last sonar pulse, or his live foot while Ping.bLive; DeliverDueAtMs while his
 // delivery channel runs, bDeliverHeld with the kept DeliverKeptMs while someone else in the gate holds it) or on the
 // ground. It vanishes at ExpireAtMs, counted from its mint, carried or not. A carrier's marker never makes his body
 // visible or targetable.
@@ -194,6 +194,8 @@ struct FLDEmblemView
     UPROPERTY() int64 DeliverDueAtMs = 0;
     UPROPERTY() int64 DeliverKeptMs = 0;
     UPROPERTY() bool bDeliverHeld = false;
+    // Phase 2F: a carried emblem's sonar pulse, live exposure, overheat and 画地为牢 hold (PositionCm is the pulse's marker).
+    UPROPERTY() FLDCarrierPingView Ping;
 };
 
 // Every contender's delivered score in roster order (final field only).

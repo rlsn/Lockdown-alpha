@@ -10348,6 +10348,50 @@
     "CHAIN.MaxDepth": 16,
     "CHAIN.MaxEffectsPerStep": 256,
     "CHAIN.MinKeySteps": 3,
+    "CHASE.BoostCarrierSpeedRatio": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
+    "CHASE.BoostChaserSpeedRatio": {
+      "bp": 1000,
+      "unit": "ratio"
+    },
+    "CHASE.BoostSec": {
+      "ms": 2500,
+      "unit": "ms"
+    },
+    "CHASE.BoostSlowWards": 1,
+    "CHASE.OverheatGateDistanceCm": {
+      "denominator": 1,
+      "numerator": 1200,
+      "unit": "cm"
+    },
+    "CHASE.OverheatLifeBurnScale": {
+      "bp": 20000,
+      "unit": "ratio"
+    },
+    "CHASE.OverheatProgressCm": {
+      "denominator": 1,
+      "numerator": 500,
+      "unit": "cm"
+    },
+    "CHASE.OverheatStallSec": {
+      "ms": 8000,
+      "unit": "ms"
+    },
+    "CHASE.RouteSeparationCm": {
+      "denominator": 1,
+      "numerator": 400,
+      "unit": "cm"
+    },
+    "CHASE.SonarDelaySec": {
+      "ms": 0,
+      "unit": "ms"
+    },
+    "CHASE.SonarPulseSec": {
+      "ms": 3500,
+      "unit": "ms"
+    },
     "COMBAT.BagKickCm": {
       "denominator": 1,
       "numerator": 400,
@@ -11141,6 +11185,10 @@
       "ms": 6000,
       "unit": "ms"
     },
+    "MILESTONE.HeavyCarryPushCutRatio": {
+      "bp": 3500,
+      "unit": "ratio"
+    },
     "MILESTONE.HoldShieldMaxHPRatio": {
       "bp": 750,
       "unit": "ratio"
@@ -11174,6 +11222,7 @@
       "numerator": 360,
       "unit": "cm"
     },
+    "MILESTONE.PickpocketOverheatStacks": 1,
     "MILESTONE.PickpocketRegrabSec": {
       "ms": 1500,
       "unit": "ms"
@@ -11198,6 +11247,14 @@
     "MILESTONE.TakeoverSprayRatio": {
       "bp": 7500,
       "unit": "ratio"
+    },
+    "MILESTONE.ZoneChannelCooldownSec": {
+      "ms": 6000,
+      "unit": "ms"
+    },
+    "MILESTONE.ZoneChannelHoldSec": {
+      "ms": 2500,
+      "unit": "ms"
     },
     "MOMENTUM.BasicPerRefInterval": {
       "p2": 750,

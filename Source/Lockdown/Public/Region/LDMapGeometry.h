@@ -53,7 +53,7 @@ enum class ELDDemoWorldAnchorKind : uint8;
 
 namespace LDDemoWorld
 {
-    // The kind prefix of an optional point id (MiniFlag, Locker), or nullptr for a required kind.
+    // The kind prefix of an optional point id (MiniFlag, Locker, FinalBoost), or nullptr for a required kind.
     LOCKDOWN_API const TCHAR* OptionalPrefix(ELDDemoWorldAnchorKind Kind);
     // The optional kind whose prefix Id carries; false when none does.
     LOCKDOWN_API bool OptionalKindOf(const FString& Id, ELDDemoWorldAnchorKind& Out);
@@ -72,6 +72,9 @@ namespace LDDemoWorld
     constexpr int32 MinMiniFlags = 3, MaxMiniFlags = 16, MinLockers = 6, MaxLockers = 32;
     inline const TCHAR* MiniFlagPrefix() { return TEXT("mini_flag_"); }
     inline const TCHAR* LockerPrefix() { return TEXT("locker_"); }
+    // Phase 2F 加速带: the final's optional final_boost_* pads (none is a valid level: the pads are off).
+    constexpr int32 MinFinalBoosts = 0, MaxFinalBoosts = 8;
+    inline const TCHAR* FinalBoostPrefix() { return TEXT("final_boost_"); }
     // The shared rest room seats the eight roster slots.
     constexpr int32 RosterSlots = 8;
     constexpr int32 FinalSpawns = 8;
@@ -182,8 +185,10 @@ UENUM()
 // locker_*.
 // FinalSpawn and FinalDelivery are the final field's per-seat entries (final_spawn_0..7) and the Turf Rush delivery gate
 // (final_delivery_0); FinalRespawn the final's respawn choices (final_respawn_0..4); the final's turf is the Capture anchor.
+// Phase 2F: FinalBoost is an optional, copyable final_boost_* pad on the final's streets (LEVEL_AUTHORING_CONTRACT §2); none
+// placed turns the pads off.
 // 10 (the retired TrainingDummy), 12-14 (the retired PK points) and 15 (the retired final turfs) are reserved.
-enum class ELDDemoWorldAnchorKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, BossWaypoint, MiniFlag, Locker, RestSpawn, RestService, FinalSpawn = 11, FinalDelivery = 16, FinalRespawn = 17 };
+enum class ELDDemoWorldAnchorKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, BossWaypoint, MiniFlag, Locker, RestSpawn, RestService, FinalSpawn = 11, FinalDelivery = 16, FinalRespawn = 17, FinalBoost = 18 };
 
 USTRUCT()
 struct FLDDemoWorldAnchor

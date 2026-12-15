@@ -278,13 +278,27 @@ bool ALDGameMode::StepEscort(const FLDGameplayWritePermit& Permit, int64 T, FStr
     const auto LastFoot = [this](const FGuid& Id) { return TurfLastFoot.FindRef(Id); };
     if (!Escort.Step(AtMs, Bodies, LastFoot, Events, Error)) { return false; }
     LogEscortEvents(Events, T);
+    // Phase 2F: the same 8 s stall overheat and 3.5 s sonar pulse as the final's emblem (FLDCarrierHeat, FLDCarrierLocator).
+    StepEscortHeat(AtMs);
     const int64 GhostMs = P.Milestone.GhostDelayMs;
     const FLDObjectiveView Before = *Row;
-    Escort.RefreshMarker(FLDCarrierLocator(), AtMs, !Events.IsEmpty(), GhostMs, LastFoot, [this, GhostMs](const FGuid& Id)
-        { return GhostMs > 0 && Combat && Combat->MilestoneTierOf(Id, ELDMilestoneStat::Agility) >= LDMilestones::TopTier; });
+    const bool bWasLive = Escort.Ping.bLive;
+    bool bPulsed = false;
+    const bool bPingChanged = Escort.RefreshMarker(ChaseLocator(), AtMs, LastFoot, [this, GhostMs](const FGuid& Id)
+        { return GhostMs > 0 && Combat && Combat->MilestoneTierOf(Id, ELDMilestoneStat::Agility) >= LDMilestones::TopTier; }, bPulsed);
+    if (bPulsed)
+    {
+        UE_LOG(LogLDWorld, Display, TEXT("LD_SONAR_PULSE scope=escort carrier=%s marker=%s live=%d next_ms=%lld at_ms=%lld field_t_ms=%lld"),
+            *LDLog::Id(Escort.Ping.Carrier), *LDLog::Cm(Escort.MarkerCm), Escort.Ping.bLive ? 1 : 0, Escort.Ping.NextPulseAtMs, AtMs, T);
+    }
+    if (Escort.Ping.Carrier.IsValid() && Escort.Ping.bLive != bWasLive)
+    {
+        UE_LOG(LogLDWorld, Display, TEXT("LD_CARRIER_LIVE scope=escort state=%s carrier=%s overheated=%d at_ms=%lld"),
+            Escort.Ping.bLive ? TEXT("on") : TEXT("off"), *LDLog::Id(Escort.Ping.Carrier), Escort.Heat.bOverheated ? 1 : 0, AtMs);
+    }
     Escort.WriteView(*Row);
-    if (!Events.IsEmpty() || !Row->BoxCm.Equals(Before.BoxCm) || Row->Carrier != Before.Carrier || Row->Phase != Before.Phase
-        || Row->DeliverDueAtMs != Before.DeliverDueAtMs || Row->bDeliverHeld != Before.bDeliverHeld)
+    if (!Events.IsEmpty() || bPingChanged || !Row->BoxCm.Equals(Before.BoxCm) || Row->Carrier != Before.Carrier || Row->Phase != Before.Phase
+        || Row->DeliverDueAtMs != Before.DeliverDueAtMs || Row->bDeliverHeld != Before.bDeliverHeld || Row->Ping != Before.Ping)
     {
         bPublicMatchDirty = true;
     }

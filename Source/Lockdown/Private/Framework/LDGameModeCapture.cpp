@@ -81,6 +81,9 @@ bool ALDGameMode::InitializeCaptureMatch(FString& Error)
     PendingEmblemKnocks.Reset();
     PendingMintRewards.Reset();
     CarrierTrails.Reset();
+    Chase = {};
+    EscortPathSampledAtMs = 0;
+    bEscortPathBlind = false;
     ZoneContestMasks.Reset();
     OwnArenas.Reset();
     LockerOpeners.Reset();
@@ -823,7 +826,15 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
                     Row.DeliverDueAtMs = Delivery->DueAtMs;
                     Row.DeliverKeptMs = Delivery->KeptMs;
                     Row.bDeliverHeld = Delivery->bHeld;
+                    Row.Ping.bZoneHeld = Delivery->bHeld && Delivery->bZoneHeld;
                 }
+                if (const FLDCarrierPing* Ping = Chase.Pings.Find(Emblem.Serial); Ping && Ping->Carrier == Emblem.Carrier)
+                {
+                    Row.Ping.PulseAtMs = Ping->PulseAtMs;
+                    Row.Ping.NextPulseAtMs = Ping->NextPulseAtMs;
+                    Row.Ping.bLive = Ping->bLive;
+                }
+                Row.Ping.bOverheated = IsCarrierOverheated(Emblem.Carrier);
             }
             else { Row.PositionCm = Emblem.PositionCm; }
         }

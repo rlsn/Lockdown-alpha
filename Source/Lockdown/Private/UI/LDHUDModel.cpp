@@ -1189,23 +1189,30 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
         View.GoalCm=Emblem->PositionCm;View.GoalRadiusCm=150.f;
         return View;
     }
+    const FSonarLook Sonar=SonarLook(Emblem->Ping,true,bClock,NowMs);
+    View.Sonar=Sonar.Tag;
     if(!(Self.IsValid()&&Emblem->Carrier==Self))
     {
         View.Goal=ETurfGoal::Intercept;View.Head=LDTerms::TurfGoalIntercept;
+        // Phase 2F: the carrier's place is only as fresh as the last sonar pulse, unless he reads or overheats.
+        if(!Sonar.Tag.IsEmpty()){View.Head=FString(LDTerms::TurfGoalIntercept)+TEXT(" · ")+Sonar.Tag;}
+        if(Sonar.bOverheated){View.Head=FString(LDTerms::TurfGoalIntercept)+TEXT(" · ")+LDTerms::CarrierOverheated;}
         View.CarrierSeat=SeatOf(Emblem->Carrier);
         View.GoalCm=Emblem->PositionCm;View.GoalRadiusCm=150.f;
         return View;
     }
     View.Goal=ETurfGoal::Deliver;View.Head=LDTerms::TurfGoalDeliver;
     View.bCarrying=true;
+    View.bOwnOverheated=Sonar.bOverheated;
+    if(Sonar.bOverheated){View.Head=LDTerms::TurfOwnOverheat;}
     View.bDelivering=Emblem->DeliverDueAtMs>0||Emblem->bDeliverHeld;
     if(Emblem->bDeliverHeld&&Final.DeliverMs>0)
     {
-        // Someone else stands in the gate: the read waits at its kept progress.
+        // Someone else stands in the gate, or a rival's 画地为牢 zone covers it: the read waits at its kept progress.
         View.OwnProgress=float(FMath::Clamp(double(Emblem->DeliverKeptMs)/double(Final.DeliverMs),0.,1.));
         View.bOwnChannel=true;
         View.bOwnFrozen=true;
-        View.Head=LDTerms::TurfDeliverHeld;
+        View.Head=Emblem->Ping.bZoneHeld?LDTerms::TurfDeliverZoneHeld:LDTerms::TurfDeliverHeld;
     }
     else if(View.bDelivering&&bClock&&Final.DeliverMs>0)
     {
@@ -1224,6 +1231,49 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
     }
     else{View.bHasGoal=false;}
     return View;
+}
+LDHUD::FSonarLook LDHUD::SonarLook(const FLDCarrierPingView& Ping,bool bCarried,bool bClock,int64 NowMs)
+{
+    FSonarLook Look;
+    if(!bCarried||Ping.PulseAtMs<=0){return Look;}
+    Look.bShown=true;
+    Look.bLive=Ping.bLive;
+    Look.bOverheated=Ping.bOverheated;
+    Look.bZoneHeld=Ping.bZoneHeld;
+    if(Ping.bOverheated){Look.Tag=LDTerms::SonarOverheat;}
+    else if(Ping.bLive){Look.Tag=LDTerms::SonarLive;}
+    else if(bClock&&Ping.NextPulseAtMs>Ping.PulseAtMs)
+    {
+        const int64 Left=FMath::Clamp<int64>(Ping.NextPulseAtMs-NowMs,0,Ping.NextPulseAtMs-Ping.PulseAtMs);
+        Look.Ring=float(double(Left)/double(Ping.NextPulseAtMs-Ping.PulseAtMs));
+        Look.Tag=LDTerms::SonarNext(Left);
+    }
+    return Look;
+}
+void LDHUD::FSonarEchoes::Observe(uint64 Key,bool bCarried,const FVector& MarkerCm,const FLDCarrierPingView& Ping,int64 NowMs)
+{
+    if(!bCarried||Ping.PulseAtMs<=0)
+    {
+        Last.Remove(Key);
+        Echoes.RemoveAll([Key](const FEcho& Echo){return Echo.Key==Key;});
+        return;
+    }
+    FLast* Seen=Last.Find(Key);
+    // The previous pulse's place stays behind as a footprint once a newer pulse moved the marker (a live marker leaves none).
+    if(Seen&&Seen->PulseAtMs!=Ping.PulseAtMs&&!Ping.bLive&&Seen->PeriodMs>0&&!Seen->At.Equals(MarkerCm,1.))
+    {
+        Echoes.Add({Key,Seen->At,NowMs,Seen->PeriodMs});
+    }
+    FLast& Now=Last.FindOrAdd(Key);
+    Now.PulseAtMs=Ping.PulseAtMs;
+    Now.PeriodMs=FMath::Max<int64>(0,Ping.NextPulseAtMs-Ping.PulseAtMs);
+    Now.At=MarkerCm;
+    Echoes.RemoveAll([NowMs](const FEcho& Echo){return Alpha(Echo,NowMs)<=0.f;});
+}
+float LDHUD::FSonarEchoes::Alpha(const FEcho& Echo,int64 NowMs)
+{
+    if(Echo.FadeMs<=0){return 0.f;}
+    return float(FMath::Clamp(1.-double(NowMs-Echo.FromMs)/double(Echo.FadeMs),0.,1.));
 }
 LDHUD::FResultRowView LDHUD::ResultRow(const FLDResultRow& Row,const FGuid& Winner,const FGuid& Self)
 {
@@ -2936,7 +2986,8 @@ FString LDHUD::MilestoneRule(const FLDDemoContentParameters& P,ELDMilestoneStat 
     case ELDMilestoneStat::Physique:
         if(Tier==1){return FString::Printf(TEXT("满血满劲也能捡血包和回复球，溢出的回复变成护盾，至多生命上限的 %s，打掉才消失。"),*HudPercent(M.StockpileShieldMaxHPBp));}
         if(Tier==2){return FString::Printf(TEXT("用生命付出的代价留成虚血 %s，期间造成伤害就按伤害量打回来。"),*HudSeconds(M.ReclaimMs));}
-        if(Tier==3){return FString::Printf(TEXT("在圈里被你击杀的人，他未完成喷漆进度的 %s 转给你。"),*HudPercent(M.TakeoverSprayBp));}
+        if(Tier==3){return FString::Printf(TEXT("在圈里被你击杀的人，他未完成喷漆进度的 %s 转给你；你带着徽章时，每一波第一次被击退的距离减 %s（被动抗推至少保留 %s）。"),
+            *HudPercent(M.TakeoverSprayBp),*HudPercent(M.HeavyCarryPushCutBp),*HudPercent(P.Grammar.PushKeepFloorBp));}
         break;
     case ELDMilestoneStat::ThickSkin:
         if(Tier==1){return FString::Printf(TEXT("受到伤害也会充劲，每次为普攻得劲的 %s，%s 至多一次。"),*HudPercent(M.DamagedMomentumBp),*HudSeconds(M.DamagedMomentumIntervalMs));}
@@ -2947,18 +2998,20 @@ FString LDHUD::MilestoneRule(const FLDDemoContentParameters& P,ELDMilestoneStat 
     case ELDMilestoneStat::Strength:
         if(Tier==1){return FString::Printf(TEXT("普攻打生命低于 %s 的野怪必定暴击。"),*HudPercent(M.FinisherHPBp));}
         if(Tier==2){return TEXT("普攻暴击时直接算作第三段。");}
-        if(Tier==3){return FString::Printf(TEXT("第三段普攻命中徽章携带者积一层（一拳最多一层），%s内积满 %lld 层就打落他的徽章，他 %s内捡不回来。"),
-            *HudSeconds(M.PickpocketWindowMs),M.PickpocketStacks,*HudSeconds(M.PickpocketRegrabMs));}
+        if(Tier==3){return FString::Printf(TEXT("第三段普攻命中徽章携带者积一层（一拳最多一层），%s内积满 %lld 层（过热的携带者 %lld 层）就打落他的徽章，他 %s内捡不回来。"),
+            *HudSeconds(M.PickpocketWindowMs),M.PickpocketStacks,M.PickpocketOverheatStacks,*HudSeconds(M.PickpocketRegrabMs));}
         break;
     case ELDMilestoneStat::Brains:
         if(Tier==1){return FString::Printf(TEXT("小地图显示所有营地的剩余血量和有没有人在打，每 %s 刷新。"),*HudSeconds(M.ScoutRefreshMs));}
         if(Tier==2){return FString::Printf(TEXT("劲不够也能放技能，每差 1 点劲加 %s 冷却，受技能急速缩短，「技能不要钱」那天也一起打折。"),*HudSeconds(M.InstallmentMsPerMomentum));}
-        if(Tier==3){return TEXT("你的技能区域盖到圈上时，区域里别人的喷漆停表；你自己的不会因此推进。");}
+        if(Tier==3){return FString::Printf(TEXT("你的技能区域盖到圈上时，区域里别人的喷漆停表；盖到交章圈且圈里有对手在交章时，暂停他的读条（保进度，同一区域至多 %s，同一波每 %s 一次）。"),
+            *HudSeconds(M.ZoneChannelHoldMs),*HudSeconds(M.ZoneChannelCooldownMs));}
         break;
     case ELDMilestoneStat::Agility:
         if(Tier==1){return FString::Printf(TEXT("被你拉脱的野怪回家时至多回 %s 生命。"),*HudPercent(M.LeashRegainBp));}
         if(Tier==2){return FString::Printf(TEXT("攻速 +%s；每跑 %s 米，冲刺冷却减 %s。"),*HudPercent(M.AgilityTier2AttackSpeedBp),*HudRationalMeters(M.MileageDistanceCm),*HudSeconds(M.MileageCooldownCutMs));}
-        if(Tier==3){return FString::Printf(TEXT("攻速再 +%s；你携带徽章时，公开的是你 %s前的位置。"),*HudPercent(M.AgilityTier3AttackSpeedBp),*HudSeconds(M.GhostDelayMs));}
+        if(Tier==3){return FString::Printf(TEXT("攻速再 +%s；你携带徽章时，每 %s的声呐公开的是你 %s前的位置；进交章圈读条或过热时照样实时显形。"),
+            *HudPercent(M.AgilityTier3AttackSpeedBp),*HudSeconds(P.Chase.SonarPulseMs),*HudSeconds(M.GhostDelayMs));}
         break;
     default: break;
     }
@@ -3051,6 +3104,9 @@ TArray<FString> LDHUD::MilestoneNotices(const FMilestoneNoticeCounts& Before,con
     if(After.Takeovers>Before.Takeovers){Out.Add(TEXT("【接盘】对方的进度转到你身上"));}
     if(After.Knocked>Before.Knocked){Out.Add(TEXT("【掏兜】徽章被你打落"));}
     if(After.KnockedOff>Before.KnockedOff){Out.Add(TEXT("你的徽章被【掏兜】打落"));}
+    if(After.ZoneChannelHolds>Before.ZoneChannelHolds){Out.Add(LDTerms::ZoneChannelHold);}
+    if(After.HeavyCarryCuts>Before.HeavyCarryCuts){Out.Add(LDTerms::HeavyCarryCut);}
+    if(After.Boosts>Before.Boosts){Out.Add(LDTerms::BoostNotice);}
     return Out;
 }
 ELDAudioCue LDHUD::MilestoneNoticeCue(const FMilestoneNoticeCounts& Before,const FMilestoneNoticeCounts& After)

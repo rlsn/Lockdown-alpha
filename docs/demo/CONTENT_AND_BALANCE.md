@@ -102,7 +102,7 @@
   `STAT.AttackSpeed.Max` 5 次/秒实际很难超过，牌会形同虚设），只加到第三拳的伤害与推距，新增 `max_ratio` 1.0（取原第三拳必暴 ×2 的收益量级），
   新增 `wall_stun` 0.6 s（第三拳被钉墙时改为真眩晕）。取消第三拳必暴。第三拳的推人仍要靠其它牌（第三拳推人等）。换算系数与上限待 PO 确认。
 - 掏兜单拳限 1 层：同一次主普攻（同一动作 token）在同一携带者、同一窗口内只积 1 层，额外打击、骑乘伤害与派生副本不积层；满层 `MILESTONE.PickpocketStacks` 2 层不变，
-  过热持章者 1 层即掉的入口已留（`LDMilestones::PickpocketStacksToKnock`），由 Phase 2F 接入。
+  过热持章者 `MILESTONE.PickpocketOverheatStacks` 1 层即掉（Phase 2F 已接入 `LDMilestones::PickpocketStacksToKnock`）。
 - 再来一遍：重放不再让施法者重摆出手姿势（角色残影），也不再让技能栏闪金；牌名提示与日志保留。
 - 新增 10 个双卡配方（参与配方的牌从 16 张增至 35 张；不含下一子任务要重做的 14 张牌）。效果全部用已有 op、数值取现有配方同量级，待 PO 逐条审阅：
 
@@ -172,6 +172,20 @@
 - **休整弹簧假人** `REST.DummyMinCm` / `DummyMaxCm` 300 / 1200、`DummyResetSec` 1.5；判圈半径用 `TURF.DeliveryRadiusCm` 250。
 - **AI 热点选牌** `AI.HotspotCards`：弹球机（击退 / 撞墙词条，重击、筑墙）、技能不要钱（治疗 / 护盾词条，回春、护盾）各 +3 分（权重为占位）。
 - 待 PO 确认：急速解读、保底阈值、肥柜数值与「防弹」只作外观（受伤与硬控照常打断）、双路线间距、权重 3、假人只在 R1–R3；以上均未实机验证。
+
+### Phase 2F 终局双路猫鼠与五维三档终局联动（2026-12-16）
+- **声呐脉冲**：`CHASE.SonarPulseSec` 3.5、普通持章 `CHASE.SonarDelaySec` 0、跑没影沿用 `MILESTONE.GhostDelaySec` 6；进交章圈读条或过热即实时显形，实时刷新沿用旧标记的 0.5 s 节奏（代码常量，非平衡数）。
+  终局徽章与 F3 黑箱共用 `FLDCarrierLocator::Sonar`。
+- **双路线**：`CHASE.RouteSeparationCm` 400（与 F3 卸货口的 `OBJECTIVE.EscortRouteSeparationCm` 同值，各自一项）；两端豁免 = 间距 + 交章圈半径（同遍历审计）。
+- **加速带** `final_boost_*`：`CHASE.BoostSec` 2.5、持章 `BoostCarrierSpeedRatio` 0.25 并免疫 `BoostSlowWards` 1 次减速、追兵 `BoostChaserSpeedRatio` 0.1。
+  方案未给踩点半径与追兵时长，按 `TURF.PickupRadiusCm` 150 判踩上、追兵同为 2.5 s；每次踩上（进入）触发一次，站着不重复；移速加成与其他移速加成相加（基础移速 × (1+Σ)）。
+  免疫只挡他人施加的移速减速（`ELDControlKind::Slow`），攻速减速不算。待 PO 确认。
+- **8 秒不推进过热**：`CHASE.OverheatStallSec` 8、`OverheatProgressCm` 500、`OverheatGateDistanceCm` 1200、`OverheatLifeBurnScale` 2；掉章层数 `MILESTONE.PickpocketOverheatStacks` 1。
+  路程用地图注册表完整步行路径（每 0.25 s 测一次），12 m 以内不计；硬控（定身、眩晕、缴械、嘲讽、沉默）与正被击退时暂停计时（不清零）；路程测不到时也只暂停。F3 黑箱以卸货口为目标同样适用。
+- **画地为牢终局联动**：`MILESTONE.ZoneChannelHoldSec` 2.5（同一区域对同一持章者每波累计上限）、`ZoneChannelCooldownSec` 6（从生效起算，同一波内每名持有者）。只用于终局交章，F3 黑箱不受影响（方案只写终局）。待 PO 确认。
+- **重装接盘终局联动**：`MILESTONE.HeavyCarryPushCutRatio` 0.35，折成被动抗推一项 cut/(1−cut)≈0.538 并入 1/(1+Σ)，`COMBAT.PassivePushKeepFloor` 0.58 下限照常。
+  「波」在终局已有定义：一枚徽章从铸出到交付或过期即一波（`FLDTurfRush` 的徽章序号）；掉了再捡回同一枚仍是同一波。推与拉都算受推；只在推动真正生效（非扎马步、非稳定期）时用掉。
+- 以上均未实机验证；L_Demo 目前没有 `final_boost_*` 点位（加速带关闭），待地编。
 ## 平衡目标
 
 调数值时对照下列目标；它们是离线估算的口径（同级对位、技能按冷却施放、不计走位与第三方），不是实机胜率。

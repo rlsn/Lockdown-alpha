@@ -51,7 +51,7 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 | 属性档位、构筑页与菜单 | HUD 的档位提示（`LDHUD::MilestoneCue`）、终局提示（`LDHUD::MilestoneNoticeCue`、盾在人在从有到破）、构筑回执（`LDHUD::BuildAppliedCue`）、工坊里技能凑成另一个配方（`UIRecipe`）、每段野外标题卡首次出现该段热点（`DailyReveal`）、冷却就绪的闪光、加点飞入、席位离开的 RPC 与界面本地状态 |
 | 本人喷漆 | 本人在终局地盘的喷漆推进期间循环 `TurfSprayLoop`；被他人画地停表时停下并响 `TurfPaused`（离圈、喷满不响） |
 | 阶段倒计时 | 按共享时钟：野外段与终局结束前 `EndingWarnMs` 响 `FieldEnding`，最后 `FieldCountdownTicks` 个整秒各响一次 `CountdownTick`（第一下与警告同时）；休息的返场倒计时最后 `CountdownTicks` 个整秒各一下，暂停时不响。两次样本间跨过的几秒只响一下 |
-| 携带者提示 | 终局里只要有人带着徽章，所有人按共享时钟每 `FLDAudioCueTracker::CarrierPingMs` 听一次 `CarrierPing`（拾取本身不响它）；样本间隔过长只补一声，从那一刻重新计时 |
+| 携带者提示 | Phase 2F 声呐脉冲：终局徽章与 F3 黑箱的携带者每次公开脉冲（`FLDCarrierPingView::PulseAtMs` 变化）所有人听一次 `CarrierPing`「滴—」（拾取的那次由拾取声代替，实时显形期间不响）；没有独立的本地计时。交章读条开始仍响 `DeliverStart`（攀升），被暂停（对手进圈或画地为牢）响 `GroundIceStart` 作冰白急刹，断读改响 `ReactionShatter` 清脆碎裂（复用现有素材，专属音效待制作） |
 
 - 声音瞬态与 VFX、动作关键帧对齐在一帧内；对不齐的层宁可不播，也不延后。落空从不补造命中。
 - 停顿与推镜只是本人表现，不暂停输入、移动或权威时间（`ld.Feel.*`，设置页可调）；受击方从不推镜。

@@ -67,7 +67,9 @@ namespace LDMilestones
         uint64 Token = 0;
     };
     LOCKDOWN_API bool PickpocketCounts(const FPickpocketHit& Hit, uint64 LastToken, bool bSameCarrierInWindow);
-    // The stacks that knock a carrier's emblem down: MILESTONE.PickpocketStacks, or one stack on an overheated carrier
-    // (Phase 2F's overheat sets bOverheated; nothing sets it before then).
+    // The stacks that knock a carrier's emblem down: MILESTONE.PickpocketStacks, or MILESTONE.PickpocketOverheatStacks on a
+    // carrier Phase 2F's 8 s stall overheated (never more than a cool carrier needs).
     LOCKDOWN_API int32 PickpocketStacksToKnock(const FLDDemoMilestoneParameters& P, bool bOverheated);
+    // 重装接盘 (Phase 2F): the passive push resistance (bp, a term of 1 / (1 + sum)) that cuts a push by CutBp on its own.
+    LOCKDOWN_API int64 HeavyCarryResistBp(int64 CutBp);
 }

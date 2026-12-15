@@ -35,13 +35,17 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         TEXT("bCold")},
         TEXT("A public locker carries its place, closing time and whether and since when it is held, never who holds it"));
     ExpectStruct(FLDShowdownView::StaticStruct(),{TEXT("bStarted"),TEXT("StartedAtMs"),TEXT("EndsAtMs"),
-        TEXT("SprayMs"),TEXT("SprayFloorsMs"),TEXT("DeliverMs"),TEXT("EmblemLifeMs"),TEXT("WinScore")},
-        TEXT("The public showdown exposes clocks and the winning score, never hidden contenders or builds"));
+        TEXT("SprayMs"),TEXT("SprayFloorsMs"),TEXT("DeliverMs"),TEXT("EmblemLifeMs"),TEXT("WinScore"),TEXT("BoostPadsCm"),TEXT("BoostRadiusCm")},
+        TEXT("The public showdown exposes clocks, the winning score and the 加速带 pads, never hidden contenders or builds"));
     ExpectStruct(FLDSprayView::StaticStruct(),{TEXT("Contender"),TEXT("Presentation"),TEXT("bRunning"),TEXT("SinceMs"),TEXT("KeptMs")},
         TEXT("A public spray carries its contender, tint key and progress clock, never builds, HP or a body position"));
     ExpectStruct(FLDDeliveryGateView::StaticStruct(),{TEXT("CentreCm"),TEXT("RadiusCm")},TEXT("A delivery gate is only a place"));
     ExpectStruct(FLDEmblemView::StaticStruct(),{TEXT("Serial"),TEXT("Carrier"),TEXT("PositionCm"),TEXT("ExpireAtMs"),
-        TEXT("DeliverDueAtMs"),TEXT("DeliverKeptMs"),TEXT("bDeliverHeld")},TEXT("A public emblem carries its carrier and last public marker, never a live body position"));
+        TEXT("DeliverDueAtMs"),TEXT("DeliverKeptMs"),TEXT("bDeliverHeld"),TEXT("Ping")},
+        TEXT("A public emblem carries its carrier, its sonar pulse's marker and clock, never a hidden body position"));
+    // Phase 2F: the sonar pulse's clock and why the marker is live, overheated or held; the place itself stays the marker.
+    ExpectStruct(FLDCarrierPingView::StaticStruct(),{TEXT("PulseAtMs"),TEXT("NextPulseAtMs"),TEXT("bLive"),TEXT("bOverheated"),TEXT("bZoneHeld")},
+        TEXT("A public sonar pulse is a clock and three public states, never a body"));
     ExpectStruct(FLDTurfScoreView::StaticStruct(),{TEXT("Contender"),TEXT("Score")},TEXT("A turf score row is a contender and a count"));
     // P6: the public objective names its place, window and the mini flag's sole sprayer and winner; never HP or builds.
     // Phase 2B: its row slot and, for the F3 escort, the box's origin, its carrier and last public marker (like the final's
@@ -49,7 +53,7 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     ExpectStruct(FLDObjectiveView::StaticStruct(),{TEXT("Serial"),TEXT("Slot"),TEXT("Kind"),TEXT("Phase"),TEXT("AnchorId"),TEXT("CentreCm"),
         TEXT("RadiusCm"),TEXT("OpensAtT"),TEXT("ClosesAtT"),TEXT("Sprayer"),TEXT("SprayMs"),TEXT("SprayNeedMs"),TEXT("bContested"),
         TEXT("Winner"),TEXT("OriginCm"),TEXT("BoxCm"),TEXT("Carrier"),TEXT("BoxExpireAtMs"),TEXT("DeliverDueAtMs"),TEXT("DeliverKeptMs"),
-        TEXT("bDeliverHeld")},TEXT("The public objective carries no HP, build or hidden state"));
+        TEXT("bDeliverHeld"),TEXT("Ping")},TEXT("The public objective carries no HP, build or hidden state"));
     // D26: the current 天降外卖 names only its public point, landing and expiry instants; never its claimer or claim time (§6.3).
     ExpectStruct(FLDAirdropView::StaticStruct(),{TEXT("Serial"),TEXT("Phase"),TEXT("PointId"),TEXT("PositionCm"),TEXT("LandAtMs"),
         TEXT("ExpireAtMs")},TEXT("The public airdrop names only its public point, landing and expiry"));

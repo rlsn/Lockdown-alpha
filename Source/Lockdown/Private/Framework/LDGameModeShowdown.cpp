@@ -69,6 +69,8 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
     Showdown.DeliverMs = Settings.DeliverMs;
     Showdown.EmblemLifeMs = Settings.EmblemLifeMs;
     Showdown.WinScore = Settings.WinScore;
+    // Phase 2F: the 加速带 pads the level placed (none: off) and the turf -> gate main and side routes.
+    BeginChase(Gates);
     bShowdownClosePending = false;
     int64 OpensAt = 0;
     if (!LDMatchLifecycle::AddDurationMs(Showdown.StartedAtMs, Settings.UnlockDelayMs, OpensAt, Error)
@@ -92,6 +94,9 @@ int64 ALDGameMode::NextShowdownDueMs() const
     {
         if (Emblem.ExpireAtMs > AuthorityNowMs) { Due = FMath::Min(Due, Emblem.ExpireAtMs); }
     }
+    // Phase 2F: every sonar pulse and the end of a 画地为牢 hold land on their instants.
+    const int64 ChaseDue = NextChaseDueMs();
+    if (ChaseDue > AuthorityNowMs) { Due = FMath::Min(Due, ChaseDue); }
     return Due;
 }
 
@@ -221,6 +226,8 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
         }
     }
     PendingEmblemKnocks.Reset();
+    // Phase 2F: 画地为牢 holds on the gate and the 加速带 pads, before the reads step.
+    if (!StepChaseBeforeRush(Permit, AtMs, Bodies, Error)) { return false; }
     TArray<FGuid> Reached;
     if (!TurfRush.Step(AtMs, Bodies, Events, Reached, Error)) { return false; }
     LogTurfEvents(Events);
@@ -239,27 +246,10 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
             AtMs, ReopenAt);
         bOutChanged = true;
     }
-    // 跑没影: each carried emblem's feet since its pickup; the agility top tier publishes where he stood GhostDelayMs ago.
-    const int64 GhostMs = DemoContent ? DemoContent->Get().Parameters.Milestone.GhostDelayMs : 0;
-    LDTurfRush::RecordTrails(CarrierTrails, TurfRush.GetEmblems(), [this](const FGuid& Id) { return TurfLastFoot.FindRef(Id); }, AtMs, GhostMs);
-    // The carrier markers refresh on their public cadence or whenever an emblem changed hands (FLDCarrierLocator, shared
-    // with the F3 escort).
-    const FLDCarrierLocator Locator;
-    if (Locator.Due(TurfMarkerAtMs, AtMs, bOutChanged))
-    {
-        TMap<uint64, FVector> Markers;
-        for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
-        {
-            if (!Emblem.IsCarried()) { continue; }
-            const bool bGhost = GhostMs > 0 && Combat
-                && Combat->MilestoneTierOf(Emblem.Carrier, ELDMilestoneStat::Agility) >= LDMilestones::TopTier;
-            const LDTurfRush::FEmblemTrail* Trail = CarrierTrails.Find(Emblem.Serial);
-            Markers.Add(Emblem.Serial, Locator.Marker(Trail ? &Trail->Feet : nullptr, TurfLastFoot.FindRef(Emblem.Carrier), bGhost));
-        }
-        bOutChanged |= !Markers.IsEmpty() || !TurfMarkerCm.IsEmpty();
-        TurfMarkerCm = MoveTemp(Markers);
-        TurfMarkerAtMs = AtMs;
-    }
+    // Phase 2F: the carriers' 8 s stall overheat and their sonar pulses (FLDCarrierLocator, shared with the F3 escort): a
+    // marker every CHASE.SonarPulseSec at where he stood CHASE.SonarDelaySec ago (跑没影: MILESTONE.GhostDelaySec), live while
+    // he reads at a gate or overheats.
+    StepChaseAfterRush(AtMs, bOutChanged);
     if (!Reached.IsEmpty())
     {
         // One emblem at a time: at most one delivery wins at an instant.

@@ -686,7 +686,9 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::RestSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::RestService
             ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalSpawn
             ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalDelivery
-            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalRespawn){continue;}
+            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalRespawn
+            // Phase 2F: the final's boost pads show from the public match view while the final runs.
+            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalBoost){continue;}
         else{Error=Anchor.Id+TEXT(": unsupported anchor kind.");return false;}
         Cache.Sites.Add(Site);
     }
@@ -1394,7 +1396,28 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         const FVector2f At=Spot(Objective.BoxCm);
                         Box(6,At-FVector2f(6.f,6.f),FVector2f(12.f,12.f),Ink);Box(7,At-FVector2f(5.f,5.f),FVector2f(10.f,10.f),LDBroadcast::HazardYellow);
                         Box(8,At-FVector2f(5.f,1.f),FVector2f(10.f,2.f),Ink);
-                        Named(At,9.f,Objective.Carrier.IsValid()?FString(LDTerms::EscortBox)+TEXT(" · 被扛走"):FString(LDTerms::EscortBox));
+                        int64 BoxNowMs=0;
+                        const LDHUD::FSonarLook BoxSonar=LDHUD::SonarLook(Objective.Ping,Objective.Carrier.IsValid(),PC->ReadDemoAuthorityTimeMs(BoxNowMs),BoxNowMs);
+                        FString BoxLabel=Objective.Carrier.IsValid()?FString(LDTerms::EscortBox)+TEXT(" · 被扛走"):FString(LDTerms::EscortBox);
+                        // Phase 2F: the box's sonar pulse, live exposure and overheat, as for the final's emblem.
+                        if(BoxSonar.bShown&&!BoxSonar.Tag.IsEmpty()){BoxLabel+=TEXT(" · ")+BoxSonar.Tag;}
+                        // The box's earlier pulses fade where they were, as for the final's emblem.
+                        if(PC->HUDUI)
+                        {
+                            for(const LDHUD::FSonarEchoes::FEcho& Echo:PC->HUDUI->GetSonarEchoes().Echoes)
+                            {
+                                const float Alpha=Echo.Key==~uint64(Objective.Serial)?LDHUD::FSonarEchoes::Alpha(Echo,BoxNowMs):0.f;
+                                if(Alpha<=0.f){continue;}
+                                const FVector2f Was=Spot(Echo.At);
+                                Lines(7,TArray<FVector2f>{Was+FVector2f(-4.f,-4.f),Was+FVector2f(4.f,-4.f),Was+FVector2f(4.f,4.f),Was+FVector2f(-4.f,4.f),Was+FVector2f(-4.f,-4.f)},
+                                    LDBroadcast::HazardYellow.CopyWithNewOpacity(.7f*Alpha),1.5f);
+                            }
+                        }
+                        if(BoxSonar.bLive||BoxSonar.bOverheated)
+                        {
+                            Lines(9,TArray<FVector2f>{At+FVector2f(-8.f,-8.f),At+FVector2f(8.f,-8.f),At+FVector2f(8.f,8.f),At+FVector2f(-8.f,8.f),At+FVector2f(-8.f,-8.f)},LDBroadcast::LiveRed,1.5f);
+                        }
+                        Named(At,9.f,BoxLabel);
                     }
                 }
                 // Turf Rush (App Spec §2.2): the turf in its state colour, the delivery gate as a dashed white ring and the emblem
@@ -1455,14 +1478,49 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         if(bOwnGoal||bMatchPoint){Lines(6,Circle(Gate.CentreCm,Gate.RadiusCm,24),Gold.CopyWithNewOpacity(.95f),3.f);}
                         if(bOwnGoal||bMatchPoint||Guide.Goal==LDHUD::ETurfGoal::Intercept){Flash(Gate.CentreCm,Gate.RadiusCm,Gold);}
                     }
+                    // Phase 2F 加速带: the final_boost_* pads as green chevrons (none placed: nothing drawn).
+                    for(const FVector& Pad:Match.Showdown.BoostPadsCm)
+                    {
+                        const FVector2f At=Spot(Pad);
+                        Lines(7,TArray<FVector2f>{At+FVector2f(-6.f,4.f),At+FVector2f(0.f,-3.f),At+FVector2f(6.f,4.f)},LDBroadcast::DockGreen,2.5f);
+                        Lines(7,TArray<FVector2f>{At+FVector2f(-6.f,0.f),At+FVector2f(0.f,-7.f),At+FVector2f(6.f,0.f)},LDBroadcast::DockGreen,2.5f);
+                        Named(At,9.f,LDTerms::BoostPad);
+                    }
+                    // Phase 2F 声呐脉冲: the earlier pulses' fading footprints, and under a carried marker the ring counting down to
+                    // the next pulse (red and whole while live).
+                    if(PC->HUDUI)
+                    {
+                        for(const LDHUD::FSonarEchoes::FEcho& Echo:PC->HUDUI->GetSonarEchoes().Echoes)
+                        {
+                            const float Alpha=Match.Emblems.ContainsByPredicate([&Echo](const FLDEmblemView& Each){return Each.Serial==Echo.Key;})
+                                ?LDHUD::FSonarEchoes::Alpha(Echo,TurfNowMs):0.f;
+                            if(Alpha<=0.f){continue;}
+                            const FVector2f At=Spot(Echo.At);
+                            Lines(7,TArray<FVector2f>{At+FVector2f(0.f,-5.f),At+FVector2f(5.f,0.f),At+FVector2f(0.f,5.f),At+FVector2f(-5.f,0.f),At+FVector2f(0.f,-5.f)},
+                                Gold.CopyWithNewOpacity(.7f*Alpha),1.5f);
+                        }
+                    }
                     for(const FLDEmblemView& Emblem:Match.Emblems)
                     {
                         const FVector2f At=Spot(Emblem.PositionCm);
+                        const LDHUD::FSonarLook Sonar=LDHUD::SonarLook(Emblem.Ping,Emblem.Carrier.IsValid(),bTurfClock,TurfNowMs);
+                        if(Sonar.bShown)
+                        {
+                            const float Fraction=Sonar.bLive||Sonar.bOverheated?1.f:Sonar.Ring;
+                            if(Fraction>0.f)
+                            {
+                                TArray<FVector2f> Arc;
+                                const int32 Steps=FMath::Max(1,FMath::CeilToInt32(32.f*Fraction));
+                                for(int32 Step=0;Step<=Steps;++Step){const float Angle=-UE_HALF_PI+float(UE_TWO_PI)*Fraction*float(Step)/float(Steps);Arc.Add(At+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*16.f);}
+                                Lines(8,Arc,Sonar.bLive||Sonar.bOverheated?LDBroadcast::LiveRed:Gold,1.5f);
+                            }
+                        }
                         Box(8,At-FVector2f(6.f,6.f),FVector2f(12.f,12.f),Ink);Box(9,At-FVector2f(4.5f,4.5f),FVector2f(9.f,9.f),Gold);
                         if(Emblem.Carrier.IsValid()){Lines(9,TArray<FVector2f>{At+FVector2f(0.f,-12.f),At+FVector2f(12.f,0.f),At+FVector2f(0.f,12.f),At+FVector2f(-12.f,0.f),At+FVector2f(0.f,-12.f)},Gold,2.f);}
-                        const FString Label=Emblem.Carrier.IsValid()
+                        FString Label=Emblem.Carrier.IsValid()
                             ?FString::Printf(TEXT("徽章 · %s 带着"),*(Emblem.Carrier==Own.ContenderId?FString(TEXT("你")):LDHUD::ObservedContenderName(Public->DemoLobby,Emblem.Carrier)))
                             :FString(TEXT("徽章"));
+                        if(Sonar.bShown&&!Sonar.Tag.IsEmpty()){Label+=TEXT(" · ")+Sonar.Tag;}
                         if(Guide.Goal==LDHUD::ETurfGoal::Intercept||Guide.Goal==LDHUD::ETurfGoal::Pickup)
                         {
                             if(!*GateNote){GoalMark(At,LDTerms::EmblemGlyph,Label,false);}

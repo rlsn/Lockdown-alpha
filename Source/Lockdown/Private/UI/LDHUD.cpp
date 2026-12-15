@@ -2537,6 +2537,21 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             PushNotice(TEXT("交章中断 · 进度清零"),ENoticeTone::Info,LDTerms::GateGlyph);
         }
         ReadingEmblem=bCarrying&&TurfBarView.bDelivering?Public.Emblems[0].Serial:0;
+        // Phase 2F: the own carry overheating (8 s without progress) and cooling again are told once each.
+        const bool bOwnHot=bCarrying&&TurfBarView.bOwnOverheated;
+        if(bOwnHot!=bToldOwnOverheat&&(bOwnHot||bCarrying)){PushNotice(bOwnHot?LDTerms::TurfOwnOverheat:LDTerms::TurfOwnCooled,ENoticeTone::Info,LDTerms::EmblemGlyph);}
+        bToldOwnOverheat=bOwnHot;
+        // The sonar's footprints: each carried emblem's and the escort box's earlier pulses, fading over one pulse.
+        if(SonarMatch!=Public.Generation){SonarEchoes.Reset();SonarMatch=Public.Generation;}
+        if(bClock)
+        {
+            for(const FLDEmblemView& Emblem:Public.Emblems){SonarEchoes.Observe(Emblem.Serial,Emblem.Carrier.IsValid(),Emblem.PositionCm,Emblem.Ping,NowMs);}
+            for(const FLDObjectiveView& Goal:Public.Objectives)
+            {
+                if(Goal.Kind==ELDObjectiveKind::Escort){SonarEchoes.Observe(~uint64(Goal.Serial),Goal.Phase==ELDObjectivePhase::Open&&Goal.Carrier.IsValid(),Goal.BoxCm,Goal.Ping,NowMs);}
+            }
+            bReadModelLive|=!SonarEchoes.Echoes.IsEmpty();
+        }
         if(TurfBarView.bOwnChannel&&TurfBarView.OwnProgress>=0.f)
         {
             const bool bDelivery=TurfBarView.Goal==LDHUD::ETurfGoal::Deliver;
@@ -3207,8 +3222,16 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         LDHUD::FMilestoneNoticeCounts Counts;
         Counts.Takeovers=O.Pacing.TakeoverCount;
-        if(OwnCombat){Counts.LeashHeld=OwnCombat->LeashHeldCount;Counts.Knocked=OwnCombat->KnockedCount;Counts.KnockedOff=OwnCombat->KnockedOffCount;}
-        else if(ToldNoticeMatch==O.Match){Counts.LeashHeld=ToldNotices.LeashHeld;Counts.Knocked=ToldNotices.Knocked;Counts.KnockedOff=ToldNotices.KnockedOff;}
+        if(OwnCombat)
+        {
+            Counts.LeashHeld=OwnCombat->LeashHeldCount;Counts.Knocked=OwnCombat->KnockedCount;Counts.KnockedOff=OwnCombat->KnockedOffCount;
+            Counts.ZoneChannelHolds=OwnCombat->ZoneChannelHoldCount;Counts.HeavyCarryCuts=OwnCombat->HeavyCarryCount;Counts.Boosts=OwnCombat->BoostCount;
+        }
+        else if(ToldNoticeMatch==O.Match)
+        {
+            Counts.LeashHeld=ToldNotices.LeashHeld;Counts.Knocked=ToldNotices.Knocked;Counts.KnockedOff=ToldNotices.KnockedOff;
+            Counts.ZoneChannelHolds=ToldNotices.ZoneChannelHolds;Counts.HeavyCarryCuts=ToldNotices.HeavyCarryCuts;Counts.Boosts=ToldNotices.Boosts;
+        }
         if(ToldNoticeMatch==O.Match)
         {
             for(const FString& Line:LDHUD::MilestoneNotices(ToldNotices,Counts)){PushNotice(Line,ENoticeTone::Milestone);}

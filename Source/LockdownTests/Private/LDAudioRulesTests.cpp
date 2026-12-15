@@ -468,10 +468,10 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A full spray sounds the turf taken and the emblem in the sprayer's hand"),Is({ELDAudioCue::TurfCaptured,ELDAudioCue::BadgeProduced}));
     Public.Emblems[0].DeliverDueAtMs=500000;TestTrue(TEXT("A delivery read starting sounds"),Is({ELDAudioCue::DeliverStart}));
     Public.Emblems[0].DeliverDueAtMs=0;Public.Emblems[0].bDeliverHeld=true;
-    TestTrue(TEXT("Holding delivery is not a break"),Silent());
+    TestTrue(TEXT("Holding delivery brakes with ice, never a break (Phase 2F)"),Is({ELDAudioCue::GroundIceStart}));
     Public.Emblems[0].bDeliverHeld=false;Public.Emblems[0].DeliverDueAtMs=501000;
     TestTrue(TEXT("Resuming delivery is not a new start"),Silent());
-    Public.Emblems[0].DeliverDueAtMs=0;TestTrue(TEXT("A broken delivery read sounds"),Is({ELDAudioCue::DeliverBreak}));
+    Public.Emblems[0].DeliverDueAtMs=0;TestTrue(TEXT("A broken delivery read shatters (Phase 2F)"),Is({ELDAudioCue::ReactionShatter}));
     Public.Emblems[0].Carrier.Invalidate();TestTrue(TEXT("A dropped emblem sounds"),Is({ELDAudioCue::BadgeDrop}));
     Public.Emblems[0].Carrier=Self;TestTrue(TEXT("An ordinary pickup sounds"),Is({ELDAudioCue::BadgePickup}));
     Public.Emblems[0].Carrier.Invalidate();AudioSample(Tracker,Frame);
@@ -481,17 +481,19 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     Public.CircleState=ELDCircleState::Empty;
     TestTrue(TEXT("The turf reopening for the next wave sounds"),Is({ELDAudioCue::TurfUnlock}));
 
-    // The carrier ping: every CarrierPingMs on the shared clock while any emblem is carried, the first that long after the pickup.
-    const int64 Ping=FLDAudioCueTracker::CarrierPingMs;
-    Emblem.Serial=2;Public.Emblems={Emblem};Public.CircleState=ELDCircleState::Closed;Frame.NowMs=200000;
+    // Phase 2F 声呐脉冲: the carrier ping sounds each published pulse (the pickup's own pulse sounds the pickup), never a live
+    // marker's refresh, and never on a clock of its own.
+    Emblem.Serial=2;Emblem.Ping=FLDCarrierPingView();Emblem.Ping.PulseAtMs=200000;Emblem.Ping.NextPulseAtMs=203500;Public.Emblems={Emblem};
+    Public.CircleState=ELDCircleState::Closed;Frame.NowMs=200000;
     TestTrue(TEXT("A carried emblem does not ping on its mint"),Is({ELDAudioCue::TurfCaptured,ELDAudioCue::BadgeProduced}));
-    Frame.NowMs=200000+Ping-1;TestTrue(TEXT("The carrier ping waits its interval"),Silent());
-    Frame.NowMs=200000+Ping;TestTrue(TEXT("The carrier pings after its interval"),Is({ELDAudioCue::CarrierPing}));
-    Frame.NowMs=200000+2*Ping;TestTrue(TEXT("The carrier pings again each interval"),Is({ELDAudioCue::CarrierPing}));
-    Frame.NowMs=300000;TestTrue(TEXT("A long gap pings once"),Is({ELDAudioCue::CarrierPing}));
-    Frame.NowMs=300001;TestTrue(TEXT("A long gap does not catch up missed pings"),Silent());
-    Frame.NowMs=300000+Ping;TestTrue(TEXT("The beat restarts from the late ping"),Is({ELDAudioCue::CarrierPing}));
-    Public.Emblems[0].Carrier.Invalidate();Frame.NowMs=301000+Ping;TestTrue(TEXT("Dropping the emblem sounds the drop"),Is({ELDAudioCue::BadgeDrop}));
+    Frame.NowMs=203499;TestTrue(TEXT("No pulse, no ping"),Silent());
+    Public.Emblems[0].Ping.PulseAtMs=203500;Public.Emblems[0].Ping.NextPulseAtMs=207000;Frame.NowMs=203500;
+    TestTrue(TEXT("A sonar pulse pings"),Is({ELDAudioCue::CarrierPing}));
+    Frame.NowMs=260000;TestTrue(TEXT("Time alone never pings"),Silent());
+    Public.Emblems[0].Ping.PulseAtMs=207000;Public.Emblems[0].Ping.bLive=true;
+    TestTrue(TEXT("A live marker has no pulse to tell"),Silent());
+    Public.Emblems[0].Ping.bLive=false;
+    Public.Emblems[0].Carrier.Invalidate();Frame.NowMs=301000;TestTrue(TEXT("Dropping the emblem sounds the drop"),Is({ELDAudioCue::BadgeDrop}));
     Frame.NowMs=320000;TestTrue(TEXT("An emblem on the ground does not ping"),Silent());
     Frame.NowMs=890000;TestTrue(TEXT("The final field warns before it ends with its first countdown tick"),Is({ELDAudioCue::FieldEnding,ELDAudioCue::CountdownTick}));
     Frame.NowMs=899000;TestTrue(TEXT("The final field ticks its last second"),Is({ELDAudioCue::CountdownTick}));

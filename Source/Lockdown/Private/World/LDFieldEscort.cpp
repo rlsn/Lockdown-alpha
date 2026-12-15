@@ -103,6 +103,37 @@ void LDFieldEscort::DetourAims(TConstArrayView<FVector> Route, double Separation
     }
 }
 
+double LDFieldEscort::PolylineCm(TConstArrayView<FVector> Points)
+{
+    double Total = 0.;
+    for (int32 Index = 0; Index + 1 < Points.Num(); ++Index) { Total += FVector::Dist(Points[Index], Points[Index + 1]); }
+    return Total;
+}
+
+bool LDFieldEscort::ExtractRoutes(TFunctionRef<bool(const FVector&, const FVector&, TArray<FVector>&)> Walk,
+    TFunctionRef<bool(const FVector&, FVector&)> Ground, const FVector& From, const FVector& To, double SeparationCm,
+    double EndExemptCm, FRoutePair& Out)
+{
+    Out = FRoutePair();
+    if (!Walk(From, To, Out.Main) || Out.Main.IsEmpty()) { Out.Main.Reset(); return false; }
+    Out.MainCm = PolylineCm(Out.Main);
+    TArray<FVector> Aims;
+    DetourAims(Out.Main, SeparationCm, Aims);
+    for (const FVector& Aim : Aims)
+    {
+        FVector Via;
+        TArray<FVector> First, Second;
+        if (!Ground(Aim, Via) || !Walk(From, Via, First) || !Walk(Via, To, Second) || First.IsEmpty() || Second.IsEmpty()) { continue; }
+        TArray<FVector> Alternative = First;
+        Alternative.Append(Second.GetData() + (Second[0].Equals(First.Last(), 1.) ? 1 : 0), Second.Num() - (Second[0].Equals(First.Last(), 1.) ? 1 : 0));
+        if (!RoutesSeparated(Out.Main, Alternative, SeparationCm, EndExemptCm)) { continue; }
+        Out.Side = MoveTemp(Alternative);
+        Out.SideCm = PolylineCm(Out.Side);
+        break;
+    }
+    return true;
+}
+
 bool FLDEscortState::Open(const FLDTurfRushParams& Base, int64 LifeMs, const FLDTurfGate& Dock, const FVector& OriginCm, int64 AtMs,
     TArray<FLDTurfEvent>& Out, FString& Error)
 {
@@ -115,7 +146,6 @@ bool FLDEscortState::Open(const FLDTurfRushParams& Base, int64 LifeMs, const FLD
     bOut = true;
     LastBoxCm = OriginCm;
     MarkerCm = OriginCm;
-    MarkerAtMs = AtMs;
     Error.Reset();
     return true;
 }
@@ -152,22 +182,26 @@ bool FLDEscortState::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, T
     return true;
 }
 
-void FLDEscortState::RefreshMarker(const FLDCarrierLocator& Locator, int64 AtMs, bool bChanged, int64 GhostMs,
-    TFunctionRef<FVector(const FGuid&)> FootOf, TFunctionRef<bool(const FGuid&)> Ghosted)
+bool FLDEscortState::RefreshMarker(const FLDCarrierLocator& Locator, int64 AtMs, TFunctionRef<FVector(const FGuid&)> FootOf,
+    TFunctionRef<bool(const FGuid&)> Ghosted, bool& bOutPulsed)
 {
-    LDTurfRush::RecordTrails(Trails, Rush.GetEmblems(), FootOf, AtMs, GhostMs);
+    bOutPulsed = false;
+    LDTurfRush::RecordTrails(Trails, Rush.GetEmblems(), FootOf, AtMs, Locator.TrailMs());
     const FLDEmblem* Carried = Box();
     if (!Carried || !Carried->IsCarried())
     {
-        bMarker = false;
+        const bool bChanged = Ping.Carrier.IsValid() || !MarkerCm.Equals(LastBoxCm);
+        Ping.Advance(Locator, FGuid(), AtMs, false, nullptr, LastBoxCm, false, bOutPulsed);
+        Heat.Track(FGuid(), 0, AtMs);
         MarkerCm = LastBoxCm;
-        return;
+        return bChanged;
     }
-    if (!Locator.Due(MarkerAtMs, AtMs, bChanged || !bMarker)) { return; }
+    const bool bLive = Rush.GetDeliveries().Contains(Carried->Carrier) || Heat.bOverheated;
     const LDTurfRush::FEmblemTrail* Trail = Trails.Find(Carried->Serial);
-    MarkerCm = Locator.Marker(Trail ? &Trail->Feet : nullptr, FootOf(Carried->Carrier), Ghosted(Carried->Carrier));
-    MarkerAtMs = AtMs;
-    bMarker = true;
+    const bool bChanged = Ping.Advance(Locator, Carried->Carrier, AtMs, bLive, Trail ? &Trail->Feet : nullptr, FootOf(Carried->Carrier),
+        Ghosted(Carried->Carrier), bOutPulsed);
+    MarkerCm = Ping.MarkerCm;
+    return bChanged;
 }
 
 void FLDEscortState::WriteView(FLDObjectiveView& Row) const
@@ -181,6 +215,14 @@ void FLDEscortState::WriteView(FLDObjectiveView& Row) const
     Row.DeliverKeptMs = Read && Read->bHeld ? Read->KeptMs : 0;
     Row.bDeliverHeld = Read && Read->bHeld;
     Row.bContested = Row.bDeliverHeld;
+    Row.Ping = FLDCarrierPingView();
+    if (Carried && Carried->IsCarried())
+    {
+        Row.Ping.PulseAtMs = Ping.PulseAtMs;
+        Row.Ping.NextPulseAtMs = Ping.NextPulseAtMs;
+        Row.Ping.bLive = Ping.bLive;
+        Row.Ping.bOverheated = Heat.bOverheated;
+    }
     if (End == EEnd::Delivered)
     {
         Row.Phase = ELDObjectivePhase::Won;

@@ -459,6 +459,13 @@ class ApprovedDemoData(unittest.TestCase):
             ("MILESTONE.PickpocketWindowSec", "ms", "5"), ("MILESTONE.PickpocketRegrabSec", "ms", "1.5"),
             ("MILESTONE.GhostDelaySec", "ms", "6"), ("MILESTONE.AgilityTier2AttackSpeedRatio", "ratio", ".2"),
             ("MILESTONE.AgilityTier3AttackSpeedRatio", "ratio", ".45"),
+            # Phase 2F 终局猫鼠 (PO-approved master plan §06/§02): the 3.5 s sonar pulse (跑没影 keeps 6 s), the 400 cm side route,
+            # the final_boost_* pad, the 8 s stall overheat, 画地为牢 holding a read 2.5 s with a 6 s cooldown, 重装接盘 35%.
+            ("CHASE.SonarPulseSec", "ms", "3.5"), ("CHASE.SonarDelaySec", "ms", "0"), ("CHASE.RouteSeparationCm", "cm", "400"),
+            ("CHASE.BoostSec", "ms", "2.5"), ("CHASE.BoostCarrierSpeedRatio", "ratio", ".25"), ("CHASE.BoostChaserSpeedRatio", "ratio", ".1"),
+            ("CHASE.OverheatStallSec", "ms", "8"), ("CHASE.OverheatProgressCm", "cm", "500"), ("CHASE.OverheatGateDistanceCm", "cm", "1200"),
+            ("CHASE.OverheatLifeBurnScale", "ratio", "2"), ("MILESTONE.ZoneChannelHoldSec", "ms", "2.5"),
+            ("MILESTONE.ZoneChannelCooldownSec", "ms", "6"), ("MILESTONE.HeavyCarryPushCutRatio", "ratio", ".35"),
             # #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
             ("COMBAT.WetSec", "ms", "4"), ("COMBAT.WetSlow", "ratio", ".25"),
             ("COMBAT.ReactionBase", "points", "30"), ("COMBAT.ReactionPerLevel", "points", "4"),
@@ -558,7 +565,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("AFFIX.BonusPoints", 2), ("AFFIX.AuditSkillPointsMax", 1), ("AFFIX.AuditPoints", 1), ("EXPLORE.LockerCount", 4),
             ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2), ("EXPLORE.ColdLockerRewardXP", 550), ("EXPLORE.ColdLockerPoints", 2),
             ("GROWTH.MilestoneTier1Points", 13), ("GROWTH.MilestoneTier2Points", 26), ("GROWTH.MilestoneTier3Points", 39),
-            ("MILESTONE.PickpocketStacks", 2),
+            ("MILESTONE.PickpocketStacks", 2), ("MILESTONE.PickpocketOverheatStacks", 1), ("CHASE.BoostSlowWards", 1),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
             ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
             ("CARDS.RerollsPerRest", 1), ("CARDS.RerollWeightFade", 2),

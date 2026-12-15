@@ -249,7 +249,7 @@ enum class ELDAudioCue : uint8
     AmbienceCoast,
     AmbienceMountain,
     AmbienceSchool,
-    // While any emblem is carried in the final, every FLDAudioCueTracker::CarrierPingMs: the carrier markers going public again.
+    // Each sonar pulse (Phase 2F, FLDCarrierPingView) of a carried final emblem or F3 box: its carrier's place went public again.
     CarrierPing,
     // The weather beds, one per weather daily modifier (LDAudio::WeatherCue): looping 2D sounds on the ambience bus, layered
     // over the area bed while their modifier holds.

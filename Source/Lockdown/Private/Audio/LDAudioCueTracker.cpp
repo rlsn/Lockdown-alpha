@@ -143,6 +143,12 @@ void FLDAudioCueTracker::ObserveFieldEvents(const FLDAudioFrame& Frame, const FL
             const FGuid& HolderWas = Objective.Kind == ELDObjectiveKind::Escort ? Was.Carrier : Was.Sprayer;
             if (Objective.bContested && !Was.bContested) { CaptureCue(Frame, ELDAudioCue::CaptureContested, Out); }
             else if (!Objective.bContested && Holder.IsValid() && Holder != HolderWas) { CaptureCue(Frame, ELDAudioCue::CaptureStarted, Out); }
+            // Phase 2F: the box carrier's sonar pulse sounds like the final's.
+            else if (Objective.Kind == ELDObjectiveKind::Escort && Holder.IsValid() && Holder == HolderWas && Was.Ping.PulseAtMs > 0
+                && Objective.Ping.PulseAtMs != Was.Ping.PulseAtMs && !Objective.Ping.bLive)
+            {
+                LDAudio::AddUnique(Out, ELDAudioCue::CarrierPing);
+            }
         }
     }
 
@@ -213,11 +219,18 @@ void FLDAudioCueTracker::ObserveTurfRush(const FLDAudioFrame& Frame, const FLDPu
         else if (!Emblem.Carrier.IsValid() && Was->Carrier.IsValid()) { LDAudio::AddUnique(Out, ELDAudioCue::BadgeDrop); }
         else if (Emblem.Carrier.IsValid())
         {
-            // A channel held by someone in the gate is still a channel: holding and resuming make no sound.
+            // Phase 2F: the read's rising charge whistle as it starts, an icy brake the instant it is held (a rival or a 画地为牢
+            // zone; resuming is silent) and a crisp shatter when it breaks (D0: leaving the gate or an unheld stun).
             const bool bChannel = Emblem.DeliverDueAtMs > 0 || Emblem.bDeliverHeld;
             const bool bWasChannel = Was->DeliverDueAtMs > 0 || Was->bDeliverHeld;
             if (bChannel && !bWasChannel) { LDAudio::AddUnique(Out, ELDAudioCue::DeliverStart); }
-            else if (!bChannel && bWasChannel) { LDAudio::AddUnique(Out, ELDAudioCue::DeliverBreak); }
+            else if (!bChannel && bWasChannel) { LDAudio::AddUnique(Out, ELDAudioCue::ReactionShatter); }
+            else if (bChannel && Emblem.bDeliverHeld && !Was->bDeliverHeld) { LDAudio::AddUnique(Out, ELDAudioCue::GroundIceStart); }
+            // 声呐脉冲: the "滴—" of each pulse that publishes the carrier's place (a live marker has no pulse to tell).
+            else if (Emblem.Ping.PulseAtMs != Was->Ping.PulseAtMs && Was->Ping.PulseAtMs > 0 && !Emblem.Ping.bLive)
+            {
+                LDAudio::AddUnique(Out, ELDAudioCue::CarrierPing);
+            }
         }
     }
     for (const FLDTurfScoreView& Row : Public.Scores)
@@ -236,7 +249,6 @@ void FLDAudioCueTracker::ObserveClock(const FLDAudioFrame& Frame, const FLDPubli
     {
         ClockGeneration = Public.Generation;
         ClockSeenAtMs = Frame.bClock ? Frame.NowMs : -1;
-        CarrierPingAtMs = -1;
         return;
     }
     const auto Crossed = [this, &Frame](int64 At) { return ClockSeenAtMs < At && Frame.NowMs >= At; };
@@ -261,17 +273,6 @@ void FLDAudioCueTracker::ObserveClock(const FLDAudioFrame& Frame, const FLDPubli
         {
             if (Crossed(Timeline.StepEndsAtMs - Second * 1000)) { LDAudio::AddUnique(Out, ELDAudioCue::CountdownTick); }
         }
-    }
-    // The carrier ping: everyone hears it every CarrierPingMs while any emblem is carried (the pickup sounds on its own).
-    const bool bCarried = Public.Phase == ELDMatchPhase::CaptureOpen
-        && Public.Emblems.ContainsByPredicate([](const FLDEmblemView& Emblem) { return Emblem.Carrier.IsValid(); });
-    if (!bCarried) { CarrierPingAtMs = -1; }
-    else if (CarrierPingAtMs < 0) { CarrierPingAtMs = Frame.NowMs + CarrierPingMs; }
-    else if (Frame.NowMs >= CarrierPingAtMs)
-    {
-        LDAudio::AddUnique(Out, ELDAudioCue::CarrierPing);
-        // A long gap between samples rings once and restarts the beat from now instead of catching up.
-        CarrierPingAtMs = CarrierPingAtMs + CarrierPingMs > Frame.NowMs ? CarrierPingAtMs + CarrierPingMs : Frame.NowMs + CarrierPingMs;
     }
     ClockSeenAtMs = FMath::Max(ClockSeenAtMs, Frame.NowMs);
 }

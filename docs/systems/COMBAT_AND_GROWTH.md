@@ -15,7 +15,10 @@
   （Phase 2B：F3 急件黑箱是第二个 `FLDTurfRush` 实例 `FLDEscortState`，盾在人在、掏兜与眩晕打断读条照终局徽章生效；擂台战意由 `ALDCombatDirector::AbilityCooldownMs` 经 `ILDLifeAuthority::ArenaCooldownHasteBp` 对圈内学会技能的冷却按 `OBJECTIVE.ArenaCooldownHaste` 急速，技术下限与各格最短复用照常兜底），
   画地在迷你旗由 `ReadZoneContests` 产出 `FPresence::bZoneContest`，在终局地盘由 `ReadZoneHolds` 产出 `ZoneHeld` 事实（被停表者的喷漆冻结），盾在人在由 `HoldsChannelAgainstControl` 在控制提交时决定是否打断，
   掏兜排入 `PendingEmblemKnocks` 由 `FLDTurfRush::Knock` 执行（Phase 2E：`LDMilestones::PickpocketCounts` 让同一次主普攻——同一动作 token——在同一携带者同一窗口只积 1 层，额外打击、骑乘与派生副本不积；
-  满层数经 `PickpocketStacksToKnock`，过热持章者 1 层即掉的入口留给 Phase 2F），跑没影由终局携带者标记取延迟轨迹点。对手只经 `FLDObservedUnitView::MilestoneTopMask` 看到三档。
+  满层数经 `PickpocketStacksToKnock`，过热持章者按 `MILESTONE.PickpocketOverheatStacks` 1 层即掉，由 `ALDGameMode::IsCarrierOverheated` 判定），跑没影由声呐脉冲取延迟轨迹点（`FLDCarrierLocator::Sonar` 的 `GhostDelayMs`）。对手只经 `FLDObservedUnitView::MilestoneTopMask` 看到三档。
+  Phase 2F 终局联动：画地为牢由 `ReadZoneClaims`（每个覆盖交章圈的区域及其主人）交给纯规则 `FLDZoneChannelHolds`，决出的持章者在 `FLDTurfBodySample::bZoneHeld` 上让 `FLDTurfRush::Step` 视同圈内有争夺者（只暂停、保进度，
+  `FLDTurfDelivery::bZoneHeld` 标明来源）；重装接盘由 `HeavyCarryResistBp` 并入 `PassivePushResistBp`（1/(1+Σ)，`COMBAT.PassivePushKeepFloor` 下限照常），推动真正生效后由 `SpendHeavyCarry` 记在实体记录 `HeavyCarryWave`（徽章序号＝波）上；
+  加速带由 `GrantChaseBoost` 发计时移速加成（`final_boost` 来源）与 `BoostSlowWards`，`CommitControl` 的减速分支先吃掉一次护符。
   终局交章与喷漆分别判定：`PublishCaptureInterrupt` 保留原喷漆中断事实，仅已生效且未抗断的 `Stun` 清空交章读条。`FLDTurfRush::NoteFoot` 记录已接受的原生运动分段和瞬移落点是否离开当前交章圈（XY，含边界）；`Step` 在处理掉章和过期后判定离圈，即使同一步回圈也从零重读。击退或拉近的标称距离不参与判定，暂停中的读条也遵守此规则。
   身手二、三档的攻速并入 `LDCombatSourceRules::CardHasteBp`（与盯死一个、残血攻速同为临时攻速百分比），权威 `RefreshTemporary` 与加点预览读同一份。
 - **冷却轨道**：每个技能一条 `(Match, Contender, AbilityId)` 轨道，存绝对 `ReadyAtMs`；换槽、换卡面、死亡都沿用。一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，

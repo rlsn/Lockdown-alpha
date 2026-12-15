@@ -9,7 +9,8 @@ struct FLDObjectiveView;
 // opens and must reach a green-lit locker_* dock within OBJECTIVE.EscortSec. It is a second FLDTurfRush instance beside the
 // final's: the same pickup, the same 2.5 s read (TURF.DeliverSec) in a gate of TURF.DeliveryRadiusCm, the same D0 break rule
 // (an eligible rival in the dock only holds the read and keeps its progress; only actually leaving the dock or an effective
-// stun that 盾在人在 did not hold clears it), the same 掏兜 knock-down and the same carrier marker (FLDCarrierLocator).
+// stun that 盾在人在 did not hold clears it), the same 掏兜 knock-down, the same 3.5 s sonar pulse (FLDCarrierLocator, Phase 2F)
+// and the same 8 s stall overheat (FLDCarrierHeat).
 // The dock is planned once per match from the semantic layout and complete walks: zero coordinates are written anywhere.
 namespace LDFieldEscort
 {
@@ -38,10 +39,29 @@ namespace LDFieldEscort
     LOCKDOWN_API void DetourAims(TConstArrayView<FVector> Route, double SeparationCm, TArray<FVector>& Out);
     // The end exemption RoutesSeparated applies near the capture point and the dock (every route leaves and enters there).
     inline double EndExemptCm(double SeparationCm, double DockRadiusCm) { return SeparationCm + DockRadiusCm; }
+
+    // Phase 2F (shared with the F3 dock plan): the runtime port of the map traversal audit's two-route extraction
+    // (LDMapTraversalAudit RouteGrid.Routes): the main route is the complete walk From -> To; the side route is the first
+    // walk through a DetourAims waypoint (resolved to walkable ground) that RoutesSeparated keeps SeparationCm apart from it.
+    struct FRoutePair
+    {
+        TArray<FVector> Main;
+        TArray<FVector> Side;
+        double MainCm = -1.;
+        double SideCm = -1.;
+        bool HasMain() const { return MainCm >= 0.; }
+        bool HasSide() const { return SideCm >= 0.; }
+    };
+    LOCKDOWN_API double PolylineCm(TConstArrayView<FVector> Points);
+    // Walk: the complete walk between two feet (false: none). Ground: an aim's walkable foot (false: none). False without
+    // a main route.
+    LOCKDOWN_API bool ExtractRoutes(TFunctionRef<bool(const FVector&, const FVector&, TArray<FVector>&)> Walk,
+        TFunctionRef<bool(const FVector&, FVector&)> Ground, const FVector& From, const FVector& To, double SeparationCm,
+        double EndExemptCm, FRoutePair& Out);
 }
 
-// The running escort: its rush (one gate, win score 1), whether the box came out, how it ended, its carrier trails and the
-// public marker.
+// The running escort: its rush (one gate, win score 1), whether the box came out, how it ended, its carrier trails, the
+// carrier's sonar ping and overheat watch, and the public marker.
 struct LOCKDOWN_API FLDEscortState
 {
     enum class EEnd : uint8 { None, Delivered, Expired };
@@ -52,8 +72,8 @@ struct LOCKDOWN_API FLDEscortState
     FVector LastBoxCm = FVector::ZeroVector;
     LDTurfRush::FEmblemTrails Trails;
     FVector MarkerCm = FVector::ZeroVector;
-    int64 MarkerAtMs = 0;
-    bool bMarker = false;
+    FLDCarrierPing Ping;
+    FLDCarrierHeat Heat;
     // Whether its end (the delivery's reward, or the expiry) was already settled and told.
     bool bReported = false;
 
@@ -66,9 +86,10 @@ struct LOCKDOWN_API FLDEscortState
     // delivery ends it Delivered (Winner set), the box's life running out ends it Expired; both only once.
     bool Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TFunctionRef<FVector(const FGuid&)> LastFootOf,
         TArray<FLDTurfEvent>& Out, FString& Error);
-    // The public marker of the box: where it lies, or its carrier's marker by Locator (refreshed on its cadence).
-    void RefreshMarker(const FLDCarrierLocator& Locator, int64 AtMs, bool bChanged, int64 GhostMs, TFunctionRef<FVector(const FGuid&)> FootOf,
-        TFunctionRef<bool(const FGuid&)> Ghosted);
+    // The public marker of the box: where it lies, or its carrier's sonar ping by Locator, his live foot while he reads at the
+    // dock or overheats (Heat). True when something public changed; bOutPulsed when a pulse fired.
+    bool RefreshMarker(const FLDCarrierLocator& Locator, int64 AtMs, TFunctionRef<FVector(const FGuid&)> FootOf,
+        TFunctionRef<bool(const FGuid&)> Ghosted, bool& bOutPulsed);
     // Writes the escort's state into its public row (box, carrier, expiry, dock read, Won/Expired).
     void WriteView(FLDObjectiveView& Row) const;
     const FLDEmblem* Box() const { return Rush.GetEmblems().IsEmpty() ? nullptr : &Rush.GetEmblems()[0]; }

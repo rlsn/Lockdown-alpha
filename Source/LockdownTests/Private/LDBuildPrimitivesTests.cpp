@@ -124,6 +124,14 @@ struct FLDBuildPrimitivesAccess
     { return Driver.ReflectFlight(Flight, By, At, NowMs); }
     static int64 DisplacementKeep(ALDCombatDirector& Driver, const FLDBodyCombatState& Body, int64 NowMs)
     { return Driver.DisplacementKeepBp(Body, NowMs); }
+    // Phase 2F: the final's emblem rush, its carriers' overheat watch and the 加速带 boost itself.
+    static FLDTurfRush& Rush(ALDGameMode& Mode) { return Mode.TurfRush; }
+    static FLDCarrierHeat& Heat(ALDGameMode& Mode, uint64 Serial) { return Mode.Chase.Heats.FindOrAdd(Serial); }
+    static bool Overheated(const ALDGameMode& Mode, const FGuid& Contender) { return Mode.IsCarrierOverheated(Contender); }
+    static bool Boost(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, int64 SpeedBp, int64 DurationMs, int32 Wards,
+        int64 NowMs, FString& Error)
+    { return Driver.ApplyChaseBoost(Body, Actor, SpeedBp, DurationMs, Wards, NowMs, Error); }
+    static uint32 HeavyCarries(ALDCombatDirector& Driver, const FGuid& Entity) { return Driver.Records.FindChecked(Entity).HeavyCarryCount; }
     static bool Knockback(ALDCombatDirector& Driver, ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs,
         FString& Error)
     { bool bApplied = false; return Driver.ApplyKnockback(Target, Body, Hit, NowMs, bApplied, Error); }
@@ -11965,6 +11973,121 @@ bool FLDCombatPickpocketSingleStackTest::RunTest(const FString&)
         Stacks == LDMilestones::PickpocketStacksToKnock(M, false) && Stacks == 2);
     bGood &= TestTrue(TEXT("Two stacks within 5 s; an overheated carrier drops it at one"), M.PickpocketWindowMs == 5000
         && LDMilestones::PickpocketStacksToKnock(M, true) == 1);
+    return bGood;
+}
+
+// Phase 2F 重装接盘 (体格 39): while he carries the final's emblem, the first push of each wave (the emblem's serial) keeps 65%
+// (a passive resistance in 1 / (1 + sum), so with other passive resistance it never goes below the 58% floor); the cut is
+// spent by the push that moves him, and a new wave brings it back. An overheated carrier drops it at one 掏兜 stack.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMilestoneHeavyCarryTest, "Lockdown.Rules.Combat.Milestones.HeavyCarry",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDMilestoneHeavyCarryTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDDemoMilestoneParameters& M = MilestoneTerms(F);
+    const int64 FloorBp = F.Catalog->Get().Parameters.Grammar.PushKeepFloorBp;
+    bool bGood = TestTrue(TEXT("The approved cut is 35% and the passive floor 58%"), M.HeavyCarryPushCutBp == 3500 && FloorBp == 5800);
+    const FLDCombatBodyRef Holder = F.AddBody(), Pusher = F.AddBody();
+    FLDBodyCombatState& Body = F.Body(Holder);
+    const FGuid Id = Holder.Victim.EntityId;
+    FLDTurfRush& Rush = FAccess::Rush(*F.Mode);
+    FString Error;
+    TArray<FLDTurfEvent> Events;
+    if (!TestTrue(TEXT("Rush begins: ") + Error, Rush.Begin({2, 2500, 75000, 150}, {{TEXT("final_delivery_0"), FVector2D(5000, 0), 250}}, Error)))
+    { return false; }
+    Rush.Mint(Id, FVector::ZeroVector, 1000, Events);
+    bGood &= TestEqual(TEXT("Without the tier a carrier keeps the whole push"), FAccess::DisplacementKeep(*F.Driver, Body, 1000), int64(10000));
+    SetTier(Body, ELDMilestoneStat::Physique, LDMilestones::TopTier);
+    bGood &= TestEqual(TEXT("The top tier keeps 65% of the wave's first push"), FAccess::DisplacementKeep(*F.Driver, Body, 1000), int64(6500));
+    F.Place(Holder, 0, 0);
+    F.Place(Pusher, -200, 0);
+    F.Now(1000);
+    FLDCombatHit Push = FFixture::Hit(Pusher, Holder, 0);
+    Push.KnockbackCm = 300;
+    Push.KnockbackMs = 300;
+    bGood &= TestTrue(TEXT("A push lands: ") + Error, FAccess::Knockback(*F.Driver, F.Actor(Holder), Body, Push, 1000, Error));
+    bGood &= TestTrue(TEXT("It spent the wave's cut: the next push keeps it all"), FAccess::HeavyCarries(*F.Driver, Id) == 1
+        && FAccess::DisplacementKeep(*F.Driver, Body, 1100) == 10000);
+    // Dropping and taking the same emblem back is the same wave.
+    Rush.Drop(Id, FVector::ZeroVector, 1200, Events);
+    bGood &= TestEqual(TEXT("Not carrying, nothing is cut"), FAccess::DisplacementKeep(*F.Driver, Body, 1200), int64(10000));
+    const uint64 FirstWave = Rush.GetEmblems().IsEmpty() ? 0 : Rush.GetEmblems()[0].Serial;
+    FLDTurfBodySample Sample;
+    Sample.Contender = Id; Sample.Life = Holder.Victim.Life; Sample.bAlive = true;
+    TArray<FGuid> Reached;
+    Rush.Step(1400, {Sample}, Events, Reached, Error);
+    bGood &= TestTrue(TEXT("Taking the same emblem back stays in its wave"), Rush.IsCarrying(Id) && Rush.GetEmblems()[0].Serial == FirstWave
+        && FAccess::DisplacementKeep(*F.Driver, Body, 1400) == 10000);
+    // A new wave (the next emblem) brings the cut back.
+    Rush.Drop(Id, FVector::ZeroVector, 1500, Events);
+    Rush.Mint(Id, FVector::ZeroVector, 1700, Events);
+    bGood &= TestEqual(TEXT("A new wave cuts its first push again"), FAccess::DisplacementKeep(*F.Driver, Body, 1700), int64(6500));
+    // With other passive resistance the cut adds into 1 / (1 + sum) and the 58% floor still holds.
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_hulking_presence"), ELDCardTargetKind::Body}})) { return false; }
+    SetTier(Body, ELDMilestoneStat::Physique, LDMilestones::TopTier);
+    const int64 MaxHpBefore = Body.Resources.MaxHpP2;
+    Body.Resources.MaxHpP2 = MaxHpBefore * 100;
+    bGood &= TestEqual(TEXT("A huge 大块头 carrier still keeps 58%"), FAccess::DisplacementKeep(*F.Driver, Body, 1700), FloorBp);
+    Body.Resources.MaxHpP2 = MaxHpBefore;
+    // 8 秒不推进过热 reaches 掏兜 through the game mode.
+    const uint64 Serial = FAccess::Rush(*F.Mode).FindCarried(Id)->Serial;
+    FLDCarrierHeat& Heat = FAccess::Heat(*F.Mode, Serial);
+    Heat.Track(Id, Serial, 1700);
+    bGood &= TestFalse(TEXT("A cool carrier is not overheated"), FAccess::Overheated(*F.Mode, Id));
+    Heat.bOverheated = true;
+    bGood &= TestTrue(TEXT("An overheated carrier is told to 掏兜 (one stack knocks)"), FAccess::Overheated(*F.Mode, Id)
+        && LDMilestones::PickpocketStacksToKnock(M, true) == 1);
+    return bGood;
+}
+
+// Phase 2F 加速带: a pad speeds its body up for 2.5 s (a carrier +25%, anyone else +10%) and lets a carrier ignore the next
+// slow another body lands meanwhile; the second slow lands.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatFinalBoostTest, "Lockdown.Rules.Combat.FinalBoost",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatFinalBoostTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoChaseParameters& C = F.Catalog->Get().Parameters.Chase;
+    const FLDCombatBodyRef Carrier = F.AddBody(), Chaser = F.AddBody(), Slower = F.AddBody();
+    if (!InstallCards(*this, F, Carrier, 1, {}) || !InstallCards(*this, F, Chaser, 1, {})) { return false; }
+    const auto Speed = [&F](const FLDCombatBodyRef& Ref)
+    {
+        const FLDDemoRational& V = F.Body(Ref).AttributeProjection.Final.MoveSpeedCmPerSec;
+        return V.Denominator > 0 ? double(V.Numerator) / double(V.Denominator) : 0.;
+    };
+    const double Base = Speed(Carrier);
+    FString Error;
+    bool bGood = TestTrue(TEXT("The carrier's pad lands: ") + Error,
+        FAccess::Boost(*F.Driver, F.Body(Carrier), F.Actor(Carrier), C.BoostCarrierSpeedBp, C.BoostMs, C.BoostSlowWards, 1000, Error));
+    bGood &= TestTrue(TEXT("and the chaser's: ") + Error,
+        FAccess::Boost(*F.Driver, F.Body(Chaser), F.Actor(Chaser), C.BoostChaserSpeedBp, C.BoostMs, 0, 1000, Error));
+    // Move speed is base x (1 + every bonus ratio): the pad adds its ratio of the unit's base speed to whatever he runs.
+    const FLDDemoRational& Unit = F.Catalog->Get().Parameters.MoveSpeedCmPerSec.Base;
+    const double UnitCm = Unit.Denominator > 0 ? double(Unit.Numerator) / double(Unit.Denominator) : 0.;
+    bGood &= TestTrue(FString::Printf(TEXT("A carrier runs +25%%, a chaser +10%% of the base (base %.1f, was %.1f, carrier %.1f, chaser %.1f)"),
+        UnitCm, Base, Speed(Carrier), Speed(Chaser)), UnitCm > 0. && FMath::IsNearlyEqual(Speed(Carrier) - Base, UnitCm * .25, 1.)
+        && FMath::IsNearlyEqual(Speed(Chaser) - Base, UnitCm * .1, 1.));
+    const FLDCombatTimedBonus* Bonus = F.Body(Carrier).TimedBonuses.FindByPredicate([](const FLDCombatTimedBonus& Row)
+        { return Row.SourceDefinition == FName(TEXT("final_boost")); });
+    bGood &= TestTrue(TEXT("for 2.5 s"), Bonus && Bonus->ExpiresAtMs == 1000 + C.BoostMs);
+    FLDControlApplication App;
+    App.Kind = ELDControlKind::Slow;
+    App.EffectId = FGuid::NewGuid();
+    App.SourceEntity = App.CreditOwner = Slower.Victim.EntityId;
+    App.SourceBody = Slower;
+    App.DurationMs = 1000;
+    App.RatioBp = 3000;
+    bool bApplied = true;
+    bGood &= TestTrue(TEXT("The carrier's ward turns the first slow away: ") + Error,
+        F.Driver->CommitControl(F.Body(Carrier), App, 1500, bApplied, Error) && !bApplied && F.Body(Carrier).BoostSlowWards == 0);
+    App.EffectId = FGuid::NewGuid();
+    bGood &= TestTrue(TEXT("The second slow lands"), F.Driver->CommitControl(F.Body(Carrier), App, 1600, bApplied, Error) && bApplied);
+    App.EffectId = FGuid::NewGuid();
+    bGood &= TestTrue(TEXT("A chaser's pad wards nothing"), F.Driver->CommitControl(F.Body(Chaser), App, 1600, bApplied, Error) && bApplied);
     return bGood;
 }
 

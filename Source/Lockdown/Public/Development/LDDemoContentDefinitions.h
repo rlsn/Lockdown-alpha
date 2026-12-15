@@ -258,6 +258,31 @@ struct FLDDemoObjectiveParameters
     }
 };
 
+// Phase 2F carrier chase (CHASE.*), shared by the final's emblem and the F3 escort's black box: the carrier's place goes public
+// by a sonar pulse every SonarPulseMs, where he stood SonarDelayMs ago (MILESTONE.GhostDelaySec for 跑没影), and in real time
+// while he reads at a gate or overheats. The final's two routes from the turf to a gate run at least RouteSeparationCm apart.
+// A final_boost_* pad grants BoostMs of BoostCarrierSpeedBp move speed and BoostSlowWards ignored slows to a carrier, and
+// BoostChaserSpeedBp to anyone else. A carrier farther than OverheatGateDistanceCm of walk from the gate who, outside hard
+// control, does not get OverheatProgressCm closer than his best for OverheatStallMs overheats: real-time exposure, his
+// emblem's life burning OverheatLifeBurnBp as fast, until he makes that progress.
+USTRUCT()
+struct FLDDemoChaseParameters
+{
+    GENERATED_BODY()
+
+    UPROPERTY() int64 SonarPulseMs = 0;
+    UPROPERTY() int64 SonarDelayMs = 0;
+    UPROPERTY() FLDDemoRational RouteSeparationCm;
+    UPROPERTY() int64 BoostMs = 0;
+    UPROPERTY() int64 BoostCarrierSpeedBp = 0;
+    UPROPERTY() int64 BoostChaserSpeedBp = 0;
+    UPROPERTY() int32 BoostSlowWards = 0;
+    UPROPERTY() int64 OverheatStallMs = 0;
+    UPROPERTY() FLDDemoRational OverheatProgressCm;
+    UPROPERTY() FLDDemoRational OverheatGateDistanceCm;
+    UPROPERTY() int64 OverheatLifeBurnBp = 0;
+};
+
 // Phase 2D economy (CONTENT_AND_BALANCE): the hungry camp rotation (World/LDCampActivation.h), the event point orbs
 // (属性回血球) and the per-segment event point soft cap.
 USTRUCT()
@@ -330,8 +355,15 @@ struct FLDDemoMilestoneParameters
     UPROPERTY() int64 PickpocketStacks = 0;
     UPROPERTY() int64 PickpocketWindowMs = 0;
     UPROPERTY() int64 PickpocketRegrabMs = 0;
-    // 跑没影: a carrier's public marker shows where he stood this long ago.
+    // 跑没影: a carrier's sonar pulse shows where he stood this long ago (CHASE.SonarDelaySec for everyone else).
     UPROPERTY() int64 GhostDelayMs = 0;
+    // Phase 2F: an overheated carrier's emblem falls at PickpocketOverheatStacks stacks; 画地为牢 holds a carrier's delivery
+    // read like a rival in the gate for at most ZoneChannelHoldMs per zone, once per ZoneChannelCooldownMs per holder in a
+    // wave; 重装接盘 cuts the first push a carrier takes in a wave by HeavyCarryPushCutBp (a passive resistance, floor kept).
+    UPROPERTY() int64 PickpocketOverheatStacks = 0;
+    UPROPERTY() int64 ZoneChannelHoldMs = 0;
+    UPROPERTY() int64 ZoneChannelCooldownMs = 0;
+    UPROPERTY() int64 HeavyCarryPushCutBp = 0;
     // The agility second and top tiers each add this share of the base attack speed (added to the other attack speed bonuses).
     UPROPERTY() int64 AgilityTier2AttackSpeedBp = 0;
     UPROPERTY() int64 AgilityTier3AttackSpeedBp = 0;
@@ -1040,6 +1072,7 @@ struct FLDDemoContentParameters
     UPROPERTY() FLDDemoShopParameters Shop;
     UPROPERTY() FLDDemoObjectiveParameters Objective;
     UPROPERTY() FLDDemoEconomyParameters Economy;
+    UPROPERTY() FLDDemoChaseParameters Chase;
     UPROPERTY() FLDDemoMilestoneParameters Milestone;
     UPROPERTY() FLDDemoDailyParameters Daily;
     UPROPERTY() FLDDemoAffixParameters Affix;

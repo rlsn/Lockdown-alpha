@@ -147,6 +147,7 @@ bool LDStaticSceneEditor::Export(const FString& Filename, FString& Error)
         case ELDDemoWorldAnchorKind::FinalSpawn: Kind = TEXT("FinalSpawn"); break;
         case ELDDemoWorldAnchorKind::FinalDelivery: Kind = TEXT("FinalDelivery"); break;
         case ELDDemoWorldAnchorKind::FinalRespawn: Kind = TEXT("FinalRespawn"); break;
+        case ELDDemoWorldAnchorKind::FinalBoost: Kind = TEXT("FinalBoost"); break;
         }
         if (!Kind) { Error = TEXT("Cannot export an unknown saved layout anchor kind: ") + A.Id; return false; }
         auto J = MakeShared<FJsonObject>(); J->SetStringField(TEXT("id"), A.Id); J->SetStringField(TEXT("kind"), Kind);

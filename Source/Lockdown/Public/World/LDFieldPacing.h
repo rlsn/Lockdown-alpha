@@ -19,6 +19,28 @@ enum class ELDObjectiveKind : uint8 { None = 0, MiniFlag = 1, Arena = 2, Escort 
 UENUM()
 enum class ELDObjectivePhase : uint8 { None = 0, Announced = 1, Open = 2, Won = 3, Expired = 4 };
 
+// Phase 2F 声呐脉冲 (APP_SPEC §2.2), public to every connection with the marker it times: a carried emblem's (or black box's)
+// last sonar pulse and the next one (authority ms; the 3.5 s ring under the marker counts down between them), whether the
+// marker shows his live foot now (bLive: reading at a gate or overheated), whether he overheated (8 s without progress: 掏兜
+// knocks it at one stack, its life burns faster) and whether a rival's 画地为牢 zone (not a rival in the gate) holds his read.
+// Never a body: the marker stays a public place, it does not make the carrier visible or targetable.
+USTRUCT()
+struct FLDCarrierPingView
+{
+    GENERATED_BODY()
+    UPROPERTY() int64 PulseAtMs = 0;
+    UPROPERTY() int64 NextPulseAtMs = 0;
+    UPROPERTY() bool bLive = false;
+    UPROPERTY() bool bOverheated = false;
+    UPROPERTY() bool bZoneHeld = false;
+    bool operator==(const FLDCarrierPingView& Other) const
+    {
+        return PulseAtMs == Other.PulseAtMs && NextPulseAtMs == Other.NextPulseAtMs && bLive == Other.bLive
+            && bOverheated == Other.bOverheated && bZoneHeld == Other.bZoneHeld;
+    }
+    bool operator!=(const FLDCarrierPingView& Other) const { return !(*this == Other); }
+};
+
 // Public read model (FLDPublicMatchView::Objectives, one row per objective of the current segment). Serial is the segment
 // + 1 (0: none this segment yet); Slot tells the rows of one segment apart (F1's two flags are slots 0 and 1).
 USTRUCT()
@@ -53,6 +75,8 @@ struct LOCKDOWN_API FLDObjectiveView
     UPROPERTY() int64 DeliverDueAtMs = 0;
     UPROPERTY() int64 DeliverKeptMs = 0;
     UPROPERTY() bool bDeliverHeld = false;
+    // Phase 2F: the box carrier's sonar pulse, live exposure and overheat (the same rule as the final's emblem).
+    UPROPERTY() FLDCarrierPingView Ping;
 
     bool IsLive() const { return Phase == ELDObjectivePhase::Announced || Phase == ELDObjectivePhase::Open; }
     bool IsOpenArena() const { return Kind == ELDObjectiveKind::Arena && Phase == ELDObjectivePhase::Open; }

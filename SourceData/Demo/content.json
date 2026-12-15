@@ -460,6 +460,17 @@
     "OBJECTIVE.EscortDockMinCm": {"unit": "cm", "value": 4000},
     "OBJECTIVE.EscortDockMaxCm": {"unit": "cm", "value": 5500},
     "OBJECTIVE.EscortRouteSeparationCm": {"unit": "cm", "value": 400},
+    "CHASE.SonarPulseSec": {"unit": "s", "value": 3.5},
+    "CHASE.SonarDelaySec": {"unit": "s", "value": 0},
+    "CHASE.RouteSeparationCm": {"unit": "cm", "value": 400},
+    "CHASE.BoostSec": {"unit": "s", "value": 2.5},
+    "CHASE.BoostCarrierSpeedRatio": {"unit": "ratio", "value": 0.25},
+    "CHASE.BoostChaserSpeedRatio": {"unit": "ratio", "value": 0.1},
+    "CHASE.BoostSlowWards": 1,
+    "CHASE.OverheatStallSec": {"unit": "s", "value": 8},
+    "CHASE.OverheatProgressCm": {"unit": "cm", "value": 500},
+    "CHASE.OverheatGateDistanceCm": {"unit": "cm", "value": 1200},
+    "CHASE.OverheatLifeBurnScale": {"unit": "ratio", "value": 2},
     "BOSS.OrbDelaySec": {"unit": "s", "value": 1.2},
     "BOSS.Orbs": 4,
     "BOSS.OrbPickLimit": 2,
@@ -1257,6 +1268,10 @@
       "unit": "ratio",
       "value": 0.45
     },
+    "MILESTONE.PickpocketOverheatStacks": 1,
+    "MILESTONE.ZoneChannelHoldSec": {"unit": "s", "value": 2.5},
+    "MILESTONE.ZoneChannelCooldownSec": {"unit": "s", "value": 6},
+    "MILESTONE.HeavyCarryPushCutRatio": {"unit": "ratio", "value": 0.35},
     "COMBAT.WetSec": {
       "unit": "s",
       "value": 4

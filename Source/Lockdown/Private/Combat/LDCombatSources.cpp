@@ -1341,6 +1341,9 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
     Out.LeashHeldCount=Record->LeashHeldCount;
     Out.KnockedCount=Record->KnockedCount;
     Out.KnockedOffCount=Record->KnockedOffCount;
+    Out.ZoneChannelHoldCount=Record->ZoneChannelHoldCount;
+    Out.HeavyCarryCount=Record->HeavyCarryCount;
+    Out.BoostCount=Record->BoostCount;
     Out.BuildSafeAtMs=LDCombatSourceRules::BuildSafeAtMs(Record->LastBuildUnsafeAtMs,Content->Get().Parameters.BuildSafeWindowMs);
     // The chain history belongs to the contender: an eliminated one without a body still receives its last chain ends.
     ReadOwnerChains(Caller.EntityId,Out.Chains);

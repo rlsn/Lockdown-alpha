@@ -66,16 +66,17 @@ double ALDCombatDirector::HulkingAreaScaleOf(const FLDBodyCombatState& Body, int
 int64 ALDCombatDirector::PassivePushResistBp(const FLDBodyCombatState& Body) const
 {
     // Every passive push resistance source adds here (LDCombatSourceRules::PassivePushKeepBp): 大块头有威慑's knockback_cut
-    // per hp_step of bonus max HP.
+    // per hp_step of bonus max HP, and 重装接盘's cut of the carrier's first push in a wave (Phase 2F).
+    const int64 HeavyBp = HeavyCarryResistBp(Body);
     TArray<FLDPassiveEffectRef> Hulks;
     FString Error;
     if (!CollectPassiveEffects(Body.AttributeProjection, ELDDemoEffectOp::HulkingPresence, Hulks, Error) || Hulks.IsEmpty())
     {
-        return 0;
+        return HeavyBp;
     }
     const int64 BonusHPP2 = BonusMaxHpP2Of(Body);
-    if (BonusHPP2 <= 0) { return 0; }
-    int64 SumBp = 0;
+    if (BonusHPP2 <= 0) { return HeavyBp; }
+    int64 SumBp = HeavyBp;
     for (const FLDPassiveEffectRef& Ref : Hulks)
     {
         if (Ref.Effect.LimitP2 > 0)

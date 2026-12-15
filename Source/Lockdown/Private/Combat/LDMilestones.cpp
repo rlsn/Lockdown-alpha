@@ -143,6 +143,14 @@ bool PickpocketCounts(const FPickpocketHit& Hit, uint64 LastToken, bool bSameCar
 
 int32 PickpocketStacksToKnock(const FLDDemoMilestoneParameters& P, bool bOverheated)
 {
-    return bOverheated ? 1 : FMath::Max<int32>(1, int32(P.PickpocketStacks));
+    const int32 Cool = FMath::Max<int32>(1, int32(P.PickpocketStacks));
+    return bOverheated ? FMath::Clamp<int32>(int32(P.PickpocketOverheatStacks), 1, Cool) : Cool;
+}
+
+int64 HeavyCarryResistBp(int64 CutBp)
+{
+    // A cut of CutBp keeps 1 - cut; as a passive resistance in 1 / (1 + sum) that is cut / (1 - cut), rounded down.
+    const int64 Cut = FMath::Clamp<int64>(CutBp, 0, 9999);
+    return Cut * 10000 / (10000 - Cut);
 }
 }

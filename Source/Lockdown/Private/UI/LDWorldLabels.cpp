@@ -2172,8 +2172,11 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     if(!SitePlates.IsEmpty()){EdgeAvoid.Add(SitePlates.Last());}
                     if(bOpen)
                     {
-                        const FString BoxName=Goal.Carrier.IsValid()?FString::Printf(TEXT("%s · %s"),LDTerms::EscortBox,
+                        const LDHUD::FSonarLook BoxSonar=LDHUD::SonarLook(Goal.Ping,Goal.Carrier.IsValid(),true,NowMs);
+                        FString BoxName=Goal.Carrier.IsValid()?FString::Printf(TEXT("%s · %s"),LDTerms::EscortBox,
                             Goal.Carrier==Own.ContenderId?TEXT("你扛着"):TEXT("被扛走")):FString(LDTerms::EscortBox);
+                        // Phase 2F: the same sonar pulse, live exposure and overheat as the final's emblem.
+                        if(BoxSonar.bShown&&!BoxSonar.Tag.IsEmpty()){BoxName+=TEXT(" · ")+BoxSonar.Tag;}
                         Plate(Goal.BoxCm,LDTerms::EscortGlyph,*BoxName,LDBroadcast::HazardYellow,FMath::Max<int64>(0,Goal.BoxExpireAtMs-NowMs),-1.f,
                             CarrierSeat>=0?LDBroadcast::SeatInk(uint8(CarrierSeat)):LDBroadcast::White);
                         if(bNearest&&!OnScreen(Goal.BoxCm)){EdgeMark(Goal.BoxCm,LDTerms::EscortGlyph,LDBroadcast::HazardYellow,FMath::Max<int64>(0,Goal.BoxExpireAtMs-NowMs));}
@@ -2280,8 +2283,44 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 {
                     EdgeMark(Turf.GoalCm,LDTerms::EmblemGlyph,LDBroadcast::Gold,0);
                 }
+                // Phase 2F 加速带: each final_boost_* pad the level placed (none: nothing drawn).
+                for(const FVector& Pad:Match.Showdown.BoostPadsCm)
+                {
+                    Plate(Pad,LDTerms::BoostGlyph,LDTerms::BoostPad,LDBroadcast::DockGreen,0,-1.f,LDBroadcast::DockGreen);
+                }
+                // Phase 2F 声呐脉冲: a thin ring on the ground under a carried marker counts down to the next pulse (red and whole
+                // while the marker is live), and every earlier pulse leaves a fading footprint.
+                const auto GroundRing=[&](const FVector& CentreCm,double RadiusCm,float Fraction,const FLinearColor& Ink,float Thick,int32 Layer)
+                {
+                    constexpr int32 Steps=40;
+                    TArray<FVector2f> Arc;
+                    const int32 Count=FMath::Max(1,FMath::CeilToInt32(Steps*FMath::Clamp(Fraction,0.f,1.f)));
+                    for(int32 Step=0;Step<=Count;++Step)
+                    {
+                        const double Angle=-UE_DOUBLE_HALF_PI+UE_DOUBLE_TWO_PI*double(Step)/double(Steps);
+                        FVector2D Screen;
+                        if(!Projector.Project(CentreCm+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*RadiusCm,Screen)){return;}
+                        Arc.Add(FVector2f(float(Screen.X*ToLocalX),float(Screen.Y*ToLocalY)));
+                    }
+                    FSlateDrawElement::MakeLines(E,Base+Layer,G.ToPaintGeometry(),Arc,ESlateDrawEffect::None,Ink,true,Thick);
+                };
+                if(PC->HUDUI)
+                {
+                    for(const LDHUD::FSonarEchoes::FEcho& Echo:PC->HUDUI->GetSonarEchoes().Echoes)
+                    {
+                        const float Alpha=Match.Emblems.ContainsByPredicate([&Echo](const FLDEmblemView& Each){return Each.Serial==Echo.Key;})
+                            ?LDHUD::FSonarEchoes::Alpha(Echo,NowMs):0.f;
+                        if(Alpha>0.f){GroundRing(Echo.At,60.,1.f,LDBroadcast::Gold.CopyWithNewOpacity(.6f*Alpha),1.5f,1);}
+                    }
+                }
                 for(const FLDEmblemView& Emblem:Match.Emblems)
                 {
+                    const LDHUD::FSonarLook Sonar=LDHUD::SonarLook(Emblem.Ping,Emblem.Carrier.IsValid(),true,NowMs);
+                    if(Sonar.bShown&&Emblem.Carrier!=Own.ContenderId)
+                    {
+                        if(Sonar.bLive){GroundRing(Emblem.PositionCm,110.,1.f,LDBroadcast::LiveRed,2.5f,1);}
+                        else if(Sonar.Ring>=0.f){GroundRing(Emblem.PositionCm,110.,Sonar.Ring,LDBroadcast::Gold,1.5f,1);}
+                    }
                     if(Emblem.Carrier.IsValid()&&Emblem.Carrier==Own.ContenderId){continue;}
                     FVector2D Screen;
                     if(!Projector.Project(Emblem.PositionCm+FVector(0.,0.,Emblem.Carrier.IsValid()?300.:60.),Screen)){continue;}
@@ -2315,6 +2354,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                         const FVector2f Ext=LDRingPaint::MeasureKept(Seconds,FigureFont);
                         FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Ext,FSlateLayoutTransform(FVector2f(float(Spot.X)+Radius+6.f,float(Spot.Y)-Ext.Y*.5f))),Seconds,FigureFont,
                             ESlateDrawEffect::None,LDBroadcast::Gold);
+                        // The sonar's word under the seconds: the next pulse, 实时显形 or 过热.
+                        if(Sonar.bShown&&!Sonar.Tag.IsEmpty())
+                        {
+                            const FVector2f TagExt=LDRingPaint::MeasureKept(Sonar.Tag,FigureFont);
+                            FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(TagExt,FSlateLayoutTransform(FVector2f(float(Spot.X)+Radius+6.f,float(Spot.Y)+Ext.Y*.5f))),
+                                Sonar.Tag,FigureFont,ESlateDrawEffect::None,Sonar.bLive||Sonar.bOverheated?LDBroadcast::LiveRed:LDBroadcast::Gold);
+                        }
                     }
                 }
             }

@@ -3257,7 +3257,7 @@
     "decision": "Approved world decisions: D01, D03, D17-D24, CB 15.4/15.7-15.9, #79, #97, #112 and #198. #219 approved public rest services and six training anchors. Rest-service locations and shared sign-up positions are defined by the anchors below. A playtest baseline, not a balance check.; #238 approved 18/10/4/2 tiers, HR x3, trainer x2 and h09/h11 ancient camps; original anchor transforms retained.",
     "status": "approved"
   },
-  "author_schema_sha256": "3b2cc783a6fc0bd14e07a27aee02d9120c7870eb4be24a44fa376179b031a0bd",
+  "author_schema_sha256": "42c223060c216e88448d854d50bf89df70c2c706453695eacce64d8eff949901",
   "geometry": {
     "blockers": [
       {

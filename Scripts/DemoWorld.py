@@ -27,7 +27,8 @@ PARAMETER_REFS = (
 # Spec §10.3/§11.3/§11.4 (P6): MiniFlag (mini_flag_*) is a candidate spot for a field-segment spray flag, Locker (locker_*)
 # a candidate delivery locker. They are optional, copyable layout points: the saved
 # level holds as many as the author wants, each id carries its kind prefix, and fewer than the minimum is an error.
-OPTIONAL_KINDS = {"MiniFlag": "mini_flag_", "Locker": "locker_"}
+# Phase 2F: FinalBoost (final_boost_*) is an optional 加速带 pad on the final's streets; none placed turns the pads off.
+OPTIONAL_KINDS = {"MiniFlag": "mini_flag_", "Locker": "locker_", "FinalBoost": "final_boost_"}
 ANCHOR_KINDS = ("Spawn", "Camp", "Capture", "Dorm", "Airdrop", "BossWaypoint", *OPTIONAL_KINDS, "RestSpawn", "RestService",
                 "FinalSpawn", "FinalDelivery", "FinalRespawn")
 # #97: anchor counts follow the authored world within these bounds. At least one spawn per match seat; one capture;
@@ -38,7 +39,7 @@ MAX_BLOCKERS = 2048
 ANCHOR_COUNTS = {"Spawn": (8, 32), "Camp": (1, 48), "Capture": (1, 1), "Dorm": (0, 8),
                  "Airdrop": (0, 16), "BossWaypoint": (4, 4), "MiniFlag": (3, 16), "Locker": (6, 32),
                  "RestSpawn": (8, 8), "RestService": (3, 3),
-                 "FinalSpawn": (8, 8), "FinalDelivery": (1, 1), "FinalRespawn": (5, 5)}
+                 "FinalSpawn": (8, 8), "FinalDelivery": (1, 1), "FinalRespawn": (5, 5), "FinalBoost": (0, 8)}
 # Turf Rush (App Spec §2.2): the final's turf is the capture anchor and final_delivery_0 its one delivery gate, laid out on
 # the field streets of the saved map; the routes between them are the native map traversal check.
 FINAL_DELIVERIES = 1

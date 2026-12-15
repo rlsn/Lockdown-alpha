@@ -180,6 +180,16 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
     }
     case ELDControlKind::Slow:
     {
+        // Phase 2F 加速带: a ward the pad gave turns another body's slow away while the boost lasts.
+        if (App.SourceEntity!=Victim.Victim.EntityId && Victim.BoostSlowWards>0 && NowMs<Victim.BoostWardUntilMs)
+        {
+            --Victim.BoostSlowWards;
+            ++Victim.StateRevision;
+            CueBody(Victim,LDObservation::EventResisted,NowMs);
+            UE_LOG(LogLDCombat,Display,TEXT("LD_FINAL_BOOST_SLOW_WARD t=%lld victim=%s source=%s left=%d"),NowMs,
+                *LDLog::Id(Victim.Victim.EntityId),*LDLog::Id(App.SourceEntity),Victim.BoostSlowWards);
+            return true;
+        }
         FLDCombatSlow Slow;
         Slow.EffectId=App.EffectId;
         Slow.SourceEntity=App.SourceEntity;

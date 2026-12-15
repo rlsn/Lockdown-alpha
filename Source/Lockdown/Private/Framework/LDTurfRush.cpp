@@ -80,18 +80,188 @@ bool FLDCarrierLocator::Due(int64 LastAtMs, int64 AtMs, bool bChanged) const
 {
     switch (Rule)
     {
+    case ELDCarrierLocate::SonarPulse: return bChanged || AtMs >= LastAtMs + FMath::Max<int64>(1, PulseMs);
     case ELDCarrierLocate::LiveMarker:
     default: return bChanged || AtMs >= LastAtMs + LDTurfRush::MarkerRefreshMs;
     }
 }
 
-FVector FLDCarrierLocator::Marker(const LDTurfRush::FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost) const
+FLDCarrierLocator FLDCarrierLocator::Sonar(int64 InPulseMs, int64 InDelayMs, int64 InGhostDelayMs)
+{
+    FLDCarrierLocator Out;
+    Out.Rule = ELDCarrierLocate::SonarPulse;
+    Out.PulseMs = FMath::Max<int64>(1, InPulseMs);
+    Out.DelayMs = FMath::Max<int64>(0, InDelayMs);
+    Out.GhostDelayMs = FMath::Max<int64>(0, InGhostDelayMs);
+    return Out;
+}
+
+int64 FLDCarrierLocator::TrailMs() const
+{
+    return Rule == ELDCarrierLocate::SonarPulse ? FMath::Max(DelayMs, GhostDelayMs) : GhostDelayMs;
+}
+
+FVector FLDCarrierLocator::Marker(const LDTurfRush::FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost, int64 AtMs) const
 {
     switch (Rule)
     {
+    case ELDCarrierLocate::SonarPulse: return LDTurfRush::FootAgo(Trail, AtMs, bGhost ? GhostDelayMs : DelayMs, LiveFootCm);
     case ELDCarrierLocate::LiveMarker:
     default: return LDTurfRush::MarkerFoot(Trail, LiveFootCm, bGhost);
     }
+}
+
+void LDTurfRush::StepPads(TConstArrayView<FVector> Pads, double RadiusCm, TConstArrayView<TPair<FGuid, FVector>> Feet,
+    TMap<FGuid, int32>& InOutOnPad, TArray<TPair<FGuid, int32>>& Entered)
+{
+    Entered.Reset();
+    TMap<FGuid, int32> OnPad;
+    for (const TPair<FGuid, FVector>& Foot : Feet)
+    {
+        for (int32 Index = 0; Index < Pads.Num(); ++Index)
+        {
+            if (FVector::DistSquared2D(Foot.Value, Pads[Index]) > RadiusCm * RadiusCm) { continue; }
+            OnPad.Add(Foot.Key, Index);
+            const int32* Was = InOutOnPad.Find(Foot.Key);
+            if (!Was || *Was != Index) { Entered.Emplace(Foot.Key, Index); }
+            break;
+        }
+    }
+    InOutOnPad = MoveTemp(OnPad);
+}
+
+FVector LDTurfRush::FootAgo(const FCarrierTrail* Trail, int64 AtMs, int64 DelayMs, const FVector& LiveFootCm)
+{
+    if (DelayMs <= 0 || !Trail || Trail->IsEmpty()) { return LiveFootCm; }
+    const int64 Then = AtMs - DelayMs;
+    const TPair<int64, FVector>* Best = &(*Trail)[0];
+    for (const TPair<int64, FVector>& Sample : *Trail)
+    {
+        if (Sample.Key > Then) { break; }
+        Best = &Sample;
+    }
+    return Best->Value;
+}
+
+bool FLDCarrierPing::Advance(const FLDCarrierLocator& Locator, const FGuid& InCarrier, int64 AtMs, bool bInLive,
+    const LDTurfRush::FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost, bool& bOutPulsed)
+{
+    bOutPulsed = false;
+    const bool bNewCarry = InCarrier != Carrier;
+    const bool bLiveChanged = bInLive != bLive;
+    Carrier = InCarrier;
+    bLive = bInLive;
+    if (!Carrier.IsValid())
+    {
+        PulseAtMs = NextPulseAtMs = 0;
+        return bNewCarry || bLiveChanged;
+    }
+    const FVector Before = MarkerCm;
+    if (bNewCarry || AtMs >= NextPulseAtMs)
+    {
+        bOutPulsed = true;
+        PulseAtMs = AtMs;
+        NextPulseAtMs = AtMs + FMath::Max<int64>(1, Locator.Rule == ELDCarrierLocate::SonarPulse ? Locator.PulseMs : LDTurfRush::MarkerRefreshMs);
+        MarkerCm = bLive ? LiveFootCm : Locator.Marker(Trail, LiveFootCm, bGhost, AtMs);
+        LiveAtMs = AtMs;
+    }
+    else if (bLive && (bLiveChanged || AtMs >= LiveAtMs + LDTurfRush::MarkerRefreshMs))
+    {
+        MarkerCm = LiveFootCm;
+        LiveAtMs = AtMs;
+    }
+    return bOutPulsed || bLiveChanged || !MarkerCm.Equals(Before, 1.);
+}
+
+void FLDCarrierHeat::Track(const FGuid& InCarrier, uint64 InEmblem, int64 AtMs)
+{
+    if (InCarrier == Carrier && InEmblem == Emblem) { return; }
+    *this = FLDCarrierHeat();
+    Carrier = InCarrier;
+    Emblem = InEmblem;
+    LastAtMs = AtMs;
+}
+
+FLDCarrierHeat::EChange FLDCarrierHeat::Step(const FLDCarrierHeatParams& Params, int64 AtMs, double PathCm, bool bHardControlled)
+{
+    const int64 Dt = FMath::Max<int64>(0, AtMs - LastAtMs);
+    LastAtMs = AtMs;
+    if (!Carrier.IsValid() || !Params.IsValid()) { return EChange::None; }
+    const bool bWas = bOverheated;
+    if (PathCm >= 0.)
+    {
+        LastPathCm = PathCm;
+        // At the door, or a walk ProgressCm shorter than the best so far: the watch starts over from here.
+        if (PathCm <= Params.GateDistanceCm || BestCm < 0. || PathCm <= BestCm - Params.ProgressCm)
+        {
+            BestCm = BestCm < 0. ? PathCm : FMath::Min(BestCm, PathCm);
+            StallMs = 0;
+            bOverheated = false;
+            return bWas ? EChange::Cooled : EChange::None;
+        }
+    }
+    if (LastPathCm >= 0. && LastPathCm <= Params.GateDistanceCm) { return EChange::None; }
+    if (!bHardControlled) { StallMs += Dt; }
+    if (!bOverheated && StallMs >= Params.StallMs && BestCm >= 0.)
+    {
+        bOverheated = true;
+        return EChange::Overheated;
+    }
+    return EChange::None;
+}
+
+bool FLDZoneChannelHolds::Step(uint64 InWave, const FGuid& Carrier, TConstArrayView<FClaim> Claims, int64 AtMs, int64 HoldMs,
+    int64 CooldownMs, TArray<FEdge>& Edges)
+{
+    if (InWave != Wave)
+    {
+        for (const FHold& Hold : Active) { Edges.Add({EEdge::Ended, Hold, AtMs}); }
+        Active.Reset();
+        CooldownUntilMs.Reset();
+        UsedMs.Reset();
+        Wave = InWave;
+    }
+    // A hold ends when its zone's time on this carrier runs out, when the zone no longer covers the gate or when its carrier
+    // no longer reads there.
+    for (int32 Index = Active.Num() - 1; Index >= 0; --Index)
+    {
+        const FHold& Hold = Active[Index];
+        const bool bCovers = Claims.ContainsByPredicate([&Hold](const FClaim& Claim) { return Claim.Holder == Hold.Holder && Claim.Zone == Hold.Zone; });
+        if (bCovers && Hold.Carrier == Carrier && Carrier.IsValid() && AtMs < Hold.UntilMs) { continue; }
+        UsedMs.FindOrAdd({Hold.Zone, Hold.Carrier}) += FMath::Max<int64>(0, FMath::Min(AtMs, Hold.UntilMs) - Hold.SinceMs);
+        Edges.Add({EEdge::Ended, Hold, AtMs});
+        Active.RemoveAt(Index);
+    }
+    if (!Carrier.IsValid() || InWave == 0) { return false; }
+    for (const FClaim& Claim : Claims)
+    {
+        const int64 Left = HoldMs - UsedMs.FindRef({Claim.Zone, Carrier});
+        if (!Claim.Holder.IsValid() || Claim.Holder == Carrier || Left <= 0
+            || Active.ContainsByPredicate([&Claim](const FHold& Hold) { return Hold.Holder == Claim.Holder; })
+            || AtMs < CooldownUntilMs.FindRef(Claim.Holder))
+        {
+            continue;
+        }
+        FHold& Hold = Active.Add_GetRef({Claim.Holder, Claim.Zone, Carrier, AtMs, AtMs + Left});
+        CooldownUntilMs.Add(Claim.Holder, AtMs + FMath::Max<int64>(0, CooldownMs));
+        Edges.Add({EEdge::Started, Hold, AtMs});
+    }
+    return Active.ContainsByPredicate([&Carrier](const FHold& Hold) { return Hold.Carrier == Carrier; });
+}
+
+int64 FLDZoneChannelHolds::NextDueMs() const
+{
+    int64 Due = MAX_int64;
+    for (const FHold& Hold : Active) { Due = FMath::Min(Due, Hold.UntilMs); }
+    return Due;
+}
+
+bool FLDTurfRush::BurnLife(const FGuid& Contender, int64 ExtraMs, int64 AtMs)
+{
+    FLDEmblem* Row = FindCarriedMutable(Contender);
+    if (!Row) { return false; }
+    if (ExtraMs > 0) { Row->ExpireAtMs = FMath::Max(AtMs, Row->ExpireAtMs - ExtraMs); }
+    return true;
 }
 
 void FLDTurfRush::Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out)
@@ -194,15 +364,18 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
             Channel = nullptr;
         }
         if (!Gate) { continue; }
-        // Another eligible contender in the same gate holds the channel; it runs on from its kept progress once clear.
-        const bool bContested = Bodies.ContainsByPredicate([&](const FLDTurfBodySample& Other)
+        // Another eligible contender in the same gate holds the channel; it runs on from its kept progress once clear. A
+        // rival's 画地为牢 zone over the gate holds it the same way (Phase 2F, decided by FLDZoneChannelHolds).
+        const bool bRival = Bodies.ContainsByPredicate([&](const FLDTurfBodySample& Other)
             { return Other.Contender != Body.Contender && Eligible(Other) && Gate->Contains(Other.FootCm); });
+        const bool bContested = bRival || Body.bZoneHeld;
         if (!Channel)
         {
             Channel = &Deliveries.Add(Body.Contender, {Gate->Id, AtMs, AtMs + Params.DeliverMs});
             FLDTurfEvent& Started = Out.Add_GetRef({ELDTurfEventKind::DeliveryStarted, Body.Contender, Row->Serial, Body.FootCm, AtMs});
             Started.Gate = Gate->Id;
         }
+        Channel->bZoneHeld = bContested && !bRival;
         if (bContested != Channel->bHeld)
         {
             if (bContested)

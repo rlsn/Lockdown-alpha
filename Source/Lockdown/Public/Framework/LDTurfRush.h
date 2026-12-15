@@ -30,7 +30,8 @@ struct FLDTurfGate
     bool Contains(const FVector& FootCm) const { return FVector2D::DistSquared(FVector2D(FootCm), CentreCm) <= RadiusCm * RadiusCm; }
 };
 
-// A contender body as the boundary sees it. Seat is the roster position (the last pickup tiebreak).
+// A contender body as the boundary sees it. Seat is the roster position (the last pickup tiebreak). bZoneHeld: a rival's
+// 画地为牢 zone covers his gate this boundary (FLDZoneChannelHolds), which holds his read like a rival standing in it.
 struct FLDTurfBodySample
 {
     FGuid Contender;
@@ -39,6 +40,7 @@ struct FLDTurfBodySample
     bool bAlive = false;
     bool bProtected = false;
     int32 Seat = 0;
+    bool bZoneHeld = false;
 };
 
 // One emblem: carried (Carrier valid) or lying on the ground; it vanishes at ExpireAtMs, fixed at its mint.
@@ -65,6 +67,8 @@ struct FLDTurfDelivery
     int64 KeptMs = 0;
     bool bHeld = false;
     bool bLeftGate = false;
+    // Phase 2F: the hold comes from a rival's 画地为牢 zone (no rival stands in the gate).
+    bool bZoneHeld = false;
 };
 
 struct FLDTurfScore
@@ -99,7 +103,8 @@ struct FLDTurfStanding
 
 namespace LDTurfRush
 {
-    // A carrier's public marker refreshes at this cadence (App Spec §2.2); it never reveals or targets the body.
+    // The real-time cadence: the retired LiveMarker rule's marker (before Phase 2F's sonar pulse), and the live marker of a
+    // carrier reading at a gate or overheated (FLDCarrierPing).
     constexpr int64 MarkerRefreshMs = 500;
     // 跑没影: a carrier's feet since his pickup (instant, foot), oldest first.
     using FCarrierTrail = TArray<TPair<int64, FVector>>;
@@ -108,27 +113,109 @@ namespace LDTurfRush
     // The carrier's public marker: where he stood GhostMs ago (the oldest kept sample) for a holder of the agility top
     // tier (bGhost), his live foot otherwise or without a trail.
     LOCKDOWN_API FVector MarkerFoot(const FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost);
+    // Where the carrier stood DelayMs before AtMs: the newest sample at least that old, the oldest one (his pickup) when he
+    // has carried for less, his live foot without a trail or without a delay.
+    LOCKDOWN_API FVector FootAgo(const FCarrierTrail* Trail, int64 AtMs, int64 DelayMs, const FVector& LiveFootCm);
     // Every carried emblem's trail, keyed by the emblem and restarted whenever it changes hands, so a new carry (even one
     // picked up in the step its carrier lost another) starts at its pickup; an emblem no one carries drops its trail.
     struct FEmblemTrail { FGuid Carrier; FCarrierTrail Feet; };
     using FEmblemTrails = TMap<uint64, FEmblemTrail>;
     LOCKDOWN_API void RecordTrails(FEmblemTrails& Trails, TConstArrayView<FLDEmblem> Emblems, TFunctionRef<FVector(const FGuid&)> FootOf,
         int64 AtMs, int64 GhostMs);
+    // Phase 2F 加速带: the pad (index into Pads) each foot stands on now (within RadiusCm of its centre); a body on a pad now that
+    // stood on no pad, or on another one, at the last boundary stepped onto it (Entered). InOutOnPad keeps the bodies on a pad
+    // now. No pad (a level without final_boost_*) never boosts anyone.
+    LOCKDOWN_API void StepPads(TConstArrayView<FVector> Pads, double RadiusCm, TConstArrayView<TPair<FGuid, FVector>> Feet,
+        TMap<FGuid, int32>& InOutOnPad, TArray<TPair<FGuid, int32>>& Entered);
 }
 
 // How the public reads a carrier's place, shared by the final's emblem and the F3 escort's black box so the rule changes in
-// one place. LiveMarker is the current final rule: the marker refreshes every LDTurfRush::MarkerRefreshMs (or whenever the
-// carry changes) at his live foot, or where he stood GhostDelayMs ago for a holder of the agility top tier (跑没影).
-// Phase 2F replaces it with the sonar pulse here.
-enum class ELDCarrierLocate : uint8 { LiveMarker = 0 };
+// one place (Phase 2F, APP_SPEC §2.2). SonarPulse: the carrier's place goes public once a pulse, every PulseMs from his
+// pickup (CHASE.SonarPulseSec), at where he stood DelayMs before the pulse (CHASE.SonarDelaySec), or GhostDelayMs before it
+// for a holder of the agility top tier (跑没影, MILESTONE.GhostDelaySec). While he reads at a gate or overheats the marker is
+// his live foot at every boundary (bLive), whatever his tier. LiveMarker is the retired rule (a live marker every
+// LDTurfRush::MarkerRefreshMs), kept for its regression tests.
+enum class ELDCarrierLocate : uint8 { LiveMarker = 0, SonarPulse = 1 };
 
 struct LOCKDOWN_API FLDCarrierLocator
 {
     ELDCarrierLocate Rule = ELDCarrierLocate::LiveMarker;
+    int64 PulseMs = 0;
+    int64 DelayMs = 0;
+    int64 GhostDelayMs = 0;
+    static FLDCarrierLocator Sonar(int64 InPulseMs, int64 InDelayMs, int64 InGhostDelayMs);
+    // How long a carrier's trail must reach back for this rule.
+    int64 TrailMs() const;
     // Whether the public marker refreshes at AtMs (LastAtMs: its last refresh; bChanged: the carry changed hands).
     bool Due(int64 LastAtMs, int64 AtMs, bool bChanged) const;
-    // The public marker of a carrier whose trail since pickup is Trail and whose live foot is LiveFootCm.
-    FVector Marker(const LDTurfRush::FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost) const;
+    // The public marker at AtMs of a carrier whose trail since pickup is Trail and whose live foot is LiveFootCm.
+    FVector Marker(const LDTurfRush::FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost, int64 AtMs = 0) const;
+};
+
+// One carried emblem's public place under the sonar pulse: the marker, its last pulse and the next one (authority ms), and
+// whether it shows live now. A new carrier (a pickup) pulses at once. Live, the marker follows his foot at the real-time
+// cadence of the retired live marker (LDTurfRush::MarkerRefreshMs), and at once when he turns live.
+struct LOCKDOWN_API FLDCarrierPing
+{
+    FGuid Carrier;
+    FVector MarkerCm = FVector::ZeroVector;
+    int64 PulseAtMs = 0;
+    int64 NextPulseAtMs = 0;
+    int64 LiveAtMs = 0;
+    bool bLive = false;
+    // One boundary: true when the public marker moved or a pulse fired (bOutPulsed), false when nothing public changed.
+    bool Advance(const FLDCarrierLocator& Locator, const FGuid& InCarrier, int64 AtMs, bool bInLive, const LDTurfRush::FCarrierTrail* Trail,
+        const FVector& LiveFootCm, bool bGhost, bool& bOutPulsed);
+};
+
+// Phase 2F 8 秒不推进过热 (CHASE.Overheat*): a carrier farther than GateDistanceCm of walk from the gate who, while not under
+// hard control, goes StallMs without getting ProgressCm closer than his best walk so far overheats; making that progress
+// (or reaching GateDistanceCm) cools him. Hard control pauses the stall clock without resetting it.
+struct FLDCarrierHeatParams
+{
+    int64 StallMs = 0;
+    double ProgressCm = 0;
+    double GateDistanceCm = 0;
+    bool IsValid() const { return StallMs > 0 && ProgressCm > 0 && GateDistanceCm >= 0; }
+};
+
+struct LOCKDOWN_API FLDCarrierHeat
+{
+    enum class EChange : uint8 { None, Overheated, Cooled };
+    FGuid Carrier;
+    uint64 Emblem = 0;
+    double BestCm = -1.;
+    double LastPathCm = -1.;
+    int64 StallMs = 0;
+    int64 LastAtMs = 0;
+    bool bOverheated = false;
+    // Restarts the watch for a new carry (another carrier or emblem); an unchanged carry keeps it.
+    void Track(const FGuid& InCarrier, uint64 InEmblem, int64 AtMs);
+    // One boundary at AtMs: PathCm is this boundary's walk to the gate (negative: not sampled now, the time still counts).
+    EChange Step(const FLDCarrierHeatParams& Params, int64 AtMs, double PathCm, bool bHardControlled);
+};
+
+// Phase 2F 画地为牢 终局联动 (MILESTONE.ZoneChannel*): a live zone of a brains top-tier holder covering the gate of a rival
+// carrier holds that carrier's read as if the holder stood in the gate (D0: only a hold, the progress kept). One zone holds one
+// carrier at most HoldMs in all in a wave; a holder's hold starts at most once per CooldownMs (from its start) in a wave. A
+// new wave (another emblem) forgets every hold, cooldown and zone time used.
+struct LOCKDOWN_API FLDZoneChannelHolds
+{
+    struct FClaim { FGuid Holder; FGuid Zone; };
+    struct FHold { FGuid Holder; FGuid Zone; FGuid Carrier; int64 SinceMs = 0; int64 UntilMs = 0; };
+    enum class EEdge : uint8 { Started, Ended };
+    struct FEdge { EEdge Kind = EEdge::Started; FHold Hold; int64 AtMs = 0; };
+    uint64 Wave = 0;
+    TArray<FHold> Active;
+    TMap<FGuid, int64> CooldownUntilMs;
+    // The hold time each zone has spent on each carrier this wave (zone, carrier).
+    TMap<TPair<FGuid, FGuid>, int64> UsedMs;
+    // One boundary for the carrier reading at a gate (Carrier invalid: nobody reads). Claims: the zones covering that gate now.
+    // True when a hold holds Carrier after this boundary; Edges gets each hold that started or ended.
+    bool Step(uint64 InWave, const FGuid& Carrier, TConstArrayView<FClaim> Claims, int64 AtMs, int64 HoldMs, int64 CooldownMs,
+        TArray<FEdge>& Edges);
+    // The earliest instant a running hold runs out (MAX_int64 without one).
+    int64 NextDueMs() const;
 };
 
 class LOCKDOWN_API FLDTurfRush
@@ -161,8 +248,12 @@ public:
     void NoteFoot(const FGuid& Contender, const FVector& FootCm);
     // A landed, unprotected stun breaks the current read, not ownership of the emblem.
     void Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out);
+    // Phase 2F overheat: the carried emblem of Contender loses ExtraMs more of its life (its expiry moves earlier, never
+    // before AtMs). True when he carries one.
+    bool BurnLife(const FGuid& Contender, int64 ExtraMs, int64 AtMs);
     // One boundary: expiries, pickups (nearest, then lowest seat), then delivery channels (held while another living,
-    // unprotected contender stands in the gate). The contender who reached the winning score at this instant lands in Reached.
+    // unprotected contender stands in the gate, or while a rival's 画地为牢 zone holds it: FLDTurfBodySample::bZoneHeld).
+    // The contender who reached the winning score at this instant lands in Reached.
     bool Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArray<FLDTurfEvent>& Out, TArray<FGuid>& Reached, FString& Error);
 
     // Timeout: score, earlier ReachedAt, completed sprays; a tie or nobody above zero has no winner.

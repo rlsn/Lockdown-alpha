@@ -178,6 +178,8 @@ public:
     // LDHUD::SelfIconsNotice: "状态同步中" in place of the marks while the own projection is missing; painted, never hit-tested.
     const FString& GetOwnStatusNotice() const {return OwnStatusNotice;}
     const LDHUD::FTurfDefense& GetTurfDefense() const {return TurfDefense;}
+    // Phase 2F: the sonar's fading footprints, shared by the world labels and the minimap.
+    const LDHUD::FSonarEchoes& GetSonarEchoes() const {return SonarEchoes;}
     UPROPERTY() TObjectPtr<ULDMinimap> Minimap;
     // The normal main panels (VISION_AND_UI navigation) with DevTestPanel below. The HUD owns them; ULDUIRoot opens one at a
     // time. ChoicesPanel is the 构筑 panel: open, the build ring is open; it holds the offer, rest service and shop commands.
@@ -588,6 +590,10 @@ private:
     LDHUD::FTurfBarView TurfBarView;
     FString ChannelClock;
     uint64 ReadingEmblem=0;
+    // Phase 2F: the sonar's footprints, and the own carry's overheat as last told (the notice on each change).
+    LDHUD::FSonarEchoes SonarEchoes;
+    uint32 SonarMatch=0;
+    bool bToldOwnOverheat=false;
     LDHUD::FTurfDefense TurfDefense;
     // 盾在人在 on the own spray or delivery bar of the top-centre turf bar.
     LDHUD::EChannelShield TurfChannelShield=LDHUD::EChannelShield::None;

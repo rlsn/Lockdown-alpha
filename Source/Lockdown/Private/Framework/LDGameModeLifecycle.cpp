@@ -175,6 +175,9 @@ void ALDGameMode::RetireMatchDomains()
     PendingEmblemKnocks.Reset();
     PendingMintRewards.Reset();
     CarrierTrails.Reset();
+    Chase={};
+    EscortPathSampledAtMs=0;
+    bEscortPathBlind=false;
     TurfMarkerAtMs=0;
     RecoveryOrbs.Reset();
     RecoveryOrbSerial=0;

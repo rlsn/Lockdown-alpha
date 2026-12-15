@@ -2,6 +2,7 @@
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDTacticalRules.h"
+#include "Combat/LDControlRules.h"
 #include "Combat/LDMilestones.h"
 #include "Character/LDCharacter.h"
 #include "Core/LDLog.h"
@@ -114,6 +115,62 @@ void ALDCombatDirector::NoteEmblemKnocked(const FGuid& Source, const FGuid& Carr
 {
     if (FLDCombatEntityRecord* Record=FindRecord(Source)) { ++Record->KnockedCount; MarkViewChanged(Source); }
     if (FLDCombatEntityRecord* Record=FindRecord(Carrier)) { ++Record->KnockedOffCount; MarkViewChanged(Carrier); }
+}
+
+void ALDCombatDirector::ReadZoneClaims(const FVector2D& CentreCm, double RadiusCm, int64 NowMs, TArray<TPair<FGuid, FGuid>>& Out) const
+{
+    Out.Reset();
+    TArray<FGuid> Holders;
+    ReadZoneContests(CentreCm, RadiusCm, NowMs, Holders);
+    if (Holders.IsEmpty()) { return; }
+    for (const FLDCombatZone& Zone : Zones)
+    {
+        if (!Holders.Contains(Zone.CreditOwner) || NowMs < Zone.StartMs || NowMs >= Zone.EndMs
+            || FVector2D::Distance(FVector2D(Zone.CentreCm), CentreCm) > Zone.RadiusCm + RadiusCm)
+        {
+            continue;
+        }
+        Out.AddUnique({Zone.CreditOwner, Zone.EffectId});
+    }
+}
+
+bool ALDCombatDirector::IsHardControlled(const FGuid& Contender, int64 NowMs) const
+{
+    const FLDBodyCombatState* Body=LDCombatMilestoneDetail::LivingContender(Bodies,Contender);
+    return Body && (LDTactical::HasActiveRoot(Body->Roots,NowMs) || LDTactical::HasActiveRoot(Body->Stuns,NowMs)
+        || LDTactical::HasActiveRoot(Body->Disarms,NowMs) || LDControl::IsTaunted(Body->Taunt,NowMs)
+        || LDTactical::HasActiveRoot(Body->Silences,NowMs) || LDTactical::HasActiveRoot(Body->Knockbacks,NowMs));
+}
+
+int64 ALDCombatDirector::HeavyCarryResistBp(const FLDBodyCombatState& Body) const
+{
+    const ALDGameMode* Mode=Core();
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Mode || !Content || Body.bPendingDeath || !HasMilestone(Body,ELDMilestoneStat::Physique,LDMilestones::TopTier)
+        || !Mode->TurfRush.IsActive()) { return 0; }
+    const FLDEmblem* Carried=Mode->TurfRush.FindCarried(Body.Victim.EntityId);
+    const FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId);
+    if (!Carried || !Record || Record->HeavyCarryWave==Carried->Serial) { return 0; }
+    return LDMilestones::HeavyCarryResistBp(Content->Get().Parameters.Milestone.HeavyCarryPushCutBp);
+}
+
+void ALDCombatDirector::SpendHeavyCarry(FLDBodyCombatState& Body, double PushBeforeCm, double PushAfterCm, int64 NowMs)
+{
+    if (HeavyCarryResistBp(Body)<=0) { return; }
+    const ALDGameMode* Mode=Core();
+    const FLDEmblem* Carried=Mode ? Mode->TurfRush.FindCarried(Body.Victim.EntityId) : nullptr;
+    FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId);
+    if (!Carried || !Record) { return; }
+    Record->HeavyCarryWave=Carried->Serial;
+    ++Record->HeavyCarryCount;
+    MarkViewChanged(Body.Victim.EntityId);
+    UE_LOG(LogLDCombat,Display,TEXT("LD_MILESTONE_HEAVY_CARRY t=%lld contender=%s emblem=%llu push_cm=%.0f kept_cm=%.0f"),NowMs,
+        *LDLog::Id(Body.Victim.EntityId),Carried->Serial,PushBeforeCm,PushAfterCm);
+}
+
+void ALDCombatDirector::NoteZoneChannelHold(const FGuid& Holder)
+{
+    if (FLDCombatEntityRecord* Record=FindRecord(Holder)) { ++Record->ZoneChannelHoldCount; MarkViewChanged(Holder); }
 }
 
 void ALDCombatDirector::ReadOwnerMilestones(const FLDBodyCombatState& Body, int64 NowMs, FLDCombatOwnerView& Out) const
@@ -253,8 +310,8 @@ void ALDCombatDirector::NotePickpocket(FLDBodyCombatState& Source, const FLDComb
     MarkViewChanged(Source.Victim.EntityId);
     UE_LOG(LogLDCombat,Log,TEXT("LD_MILESTONE_PICKPOCKET_STACK t=%lld src=%s carrier=%s stacks=%d token=%llu"),NowMs,
         *LDLog::Id(Source.Victim.EntityId),*LDLog::Id(Carrier),Source.PickpocketStacks,Hit.Token);
-    // Phase 2F's overheat (one stack knocks the emblem) plugs in here; no carrier overheats before then.
-    if (Source.PickpocketStacks>=LDMilestones::PickpocketStacksToKnock(P,false))
+    // Phase 2F: an overheated carrier (8 s without progress) drops it at MILESTONE.PickpocketOverheatStacks.
+    if (Source.PickpocketStacks>=LDMilestones::PickpocketStacksToKnock(P,Mode->IsCarrierOverheated(Carrier)))
     {
         Mode->PendingEmblemKnocks.Add({Carrier,NowMs,Source.Victim.EntityId});
         Source.PickpocketStacks=0;

@@ -531,6 +531,9 @@ struct FLDBodyCombatState
     int64 ReflectUntilMs=0;
     // displace_resist (扎马步): until ResistUntilMs another body's forced displacement does not move this body.
     int64 ResistUntilMs=0;
+    // Phase 2F 加速带: until BoostWardUntilMs the next BoostSlowWards slows other bodies land on this body are ignored.
+    int32 BoostSlowWards=0;
+    int64 BoostWardUntilMs=0;
     // Phase 2C wall pin: the latest pin's end (its push window held until then; never a Stun).
     int64 PinnedUntilMs=0;
     // control_guard: from GuardFromMs until GuardUntilMs this body keeps GuardKeepBp of the hard controls other bodies land
@@ -861,6 +864,12 @@ struct FLDCombatEntityRecord
     uint32 LeashHeldCount=0;
     uint32 KnockedCount=0;
     uint32 KnockedOffCount=0;
+    // Phase 2F notices: 画地为牢 held a carrier's read for this contender, 重装接盘 cut a push on him, a 加速带 pad sped him.
+    uint32 ZoneChannelHoldCount=0;
+    uint32 HeavyCarryCount=0;
+    uint32 BoostCount=0;
+    // 重装接盘: the wave (the final's emblem serial) whose first push it already cut (kept across lives: once per wave).
+    uint64 HeavyCarryWave=0;
 };
 
 // One committed hit waiting for the Effects phase.
@@ -1631,6 +1640,9 @@ public:
         const FLDGameplayWritePermit& Permit,FString& Error,int64 FlatHealP2 = 0);
     // Capture, at the mint: a completed final spray shields its living sprayer with MaxBp of his max HP for DurationMs.
     bool GrantMintShield(const FLDCombatBodyRef& Body,int64 MaxBp,int64 DurationMs,const FLDGameplayWritePermit& Permit,FString& Error);
+    // Capture, Phase 2F 加速带: a living contender stepping onto a final_boost_* pad moves SpeedBp faster for DurationMs and
+    // ignores the next SlowWards slows other bodies land on him meanwhile (a fresh pad refreshes both).
+    bool GrantChaseBoost(const FLDCombatBodyRef& Body,int64 SpeedBp,int64 DurationMs,int32 SlowWards,const FLDGameplayWritePermit& Permit,FString& Error);
     bool CancelCampWindup(const FLDCombatBodyRef& Body,const FLDGameplayWritePermit& Permit,FString& Error);
     FLDCampResetPrepareResult PrepareCampReset(const FLDCampResetInput& Input, const FLDGameplayWritePermit& Permit) const;
     void ApplyCampReset(FLDPreparedCampReset&& Prepared, const FLDGameplayWritePermit& Permit);
@@ -1644,6 +1656,17 @@ public:
     // contender holding the brains top tier (the zone's owner never holds himself).
     void ReadZoneHolds(const FVector2D& CentreCm, double RadiusCm, int64 NowMs, TConstArrayView<TPair<FGuid, FVector2D>> Feet,
         TArray<FGuid>& Out) const;
+    // 画地为牢 终局联动 (Phase 2F): every live zone (holder, zone effect) of a living, unprotected brains top-tier holder that
+    // overlaps the circle (a delivery gate).
+    void ReadZoneClaims(const FVector2D& CentreCm, double RadiusCm, int64 NowMs, TArray<TPair<FGuid, FGuid>>& Out) const;
+    // Phase 2F overheat: whether the contender's body is under hard control (root, stun, disarm, taunt, silence) or a push now.
+    bool IsHardControlled(const FGuid& Contender, int64 NowMs) const;
+    // 重装接盘 (体格 39, Phase 2F): the passive resistance (bp, into 1 / (1 + sum)) the body's first push of the final's current
+    // wave takes while he carries its emblem; 0 once spent in that wave, without the tier or without an emblem.
+    int64 HeavyCarryResistBp(const FLDBodyCombatState& Body) const;
+    // Spends it on a push that moved the body (logged with the push before and after the cut).
+    void SpendHeavyCarry(FLDBodyCombatState& Body, double PushBeforeCm, double PushAfterCm, int64 NowMs);
+    void NoteZoneChannelHold(const FGuid& Holder);
     // 盾在人在: protects spray from interrupting controls and delivery from stuns, never from leaving the circle.
     bool HoldsChannelAgainstControl(const FGuid& Contender) const;
     // 游斗: the HP share a camp member that leashed away from these hostile sources regains on its way home (10000 = all of
@@ -2257,6 +2280,9 @@ private:
     double HulkingAreaScaleOf(const FLDBodyCombatState& Body, int64 AppliedAreaBp = 10000) const;
     // The sum of Body's passive push resistances (bp): 大块头有威慑's knockback_cut per hp_step of bonus max HP.
     int64 PassivePushResistBp(const FLDBodyCombatState& Body) const;
+    // The 加速带 boost itself (GrantChaseBoost after its permit): the timed move speed and the slow wards.
+    bool ApplyChaseBoost(FLDBodyCombatState& Body, ALDCharacter& Actor, int64 SpeedBp, int64 DurationMs, int32 SlowWards, int64 NowMs,
+        FString& Error);
     // Enemy bags an area reaches and sees from its anchor (the world sight bodies need, CollectAreaTargets) take its raw amount.
     // HalfLine: a wall's blast reaches from its whole line (CollectAreaTargets).
     bool HitBagsInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error,

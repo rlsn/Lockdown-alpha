@@ -687,6 +687,10 @@ struct FLDCombatOwnerView
     UPROPERTY() uint32 LeashHeldCount=0;
     UPROPERTY() uint32 KnockedCount=0;
     UPROPERTY() uint32 KnockedOffCount=0;
+    // Phase 2F: 画地为牢 held a carrier's read for this contender; 重装接盘 cut a push on him; a 加速带 pad sped him.
+    UPROPERTY() uint32 ZoneChannelHoldCount=0;
+    UPROPERTY() uint32 HeavyCarryCount=0;
+    UPROPERTY() uint32 BoostCount=0;
     // Current effective HP regeneration in points/second; owner-only display, not writable resource state.
     UPROPERTY() double HPRegenPerSec=0;
     // The combo step of the last released basic (0 = none) and its AttackStart; a start after COMBO.ResetSec is step 1.

@@ -674,6 +674,38 @@ namespace LDHUD
         float GoalRadiusCm=0.f;
         // The seats one delivery from the win that carry the emblem now (their plates glow gold).
         TArray<int32> MatchPointSeats;
+        // Phase 2F: the carried emblem's sonar pulse as the strip reads it (Intercept: the next pulse or the live exposure;
+        // Deliver: the own exposure and overheat), and whether the own carry overheated.
+        FString Sonar;
+        bool bOwnOverheated=false;
+    };
+    // Phase 2F 声呐脉冲 (public view only): how a carried marker reads now. Ring is the 3.5 s countdown ring under the marker,
+    // 1 right after a pulse down to 0 at the next one (below zero: no ring: not carried, live, or no clock). Tag is the plate's
+    // word for it: the seconds to the next pulse, 实时 while live (reading at a gate), 过热 while overheated.
+    struct FSonarLook
+    {
+        bool bShown=false;
+        bool bLive=false;
+        bool bOverheated=false;
+        bool bZoneHeld=false;
+        float Ring=-1.f;
+        FString Tag;
+    };
+    LOCKDOWN_API FSonarLook SonarLook(const FLDCarrierPingView& Ping,bool bCarried,bool bClock,int64 NowMs);
+    // The fading footprints the sonar leaves: each pulse's marker stays as an echo after the next pulse moved it, fading out
+    // over one pulse period (its own NextPulseAtMs - PulseAtMs). Fed every frame with the public markers (Key: the emblem
+    // serial, or the escort row); a key no longer carried forgets its pulses.
+    struct LOCKDOWN_API FSonarEchoes
+    {
+        struct FEcho { uint64 Key=0; FVector At=FVector::ZeroVector; int64 FromMs=0; int64 FadeMs=0; };
+        TArray<FEcho> Echoes;
+        void Observe(uint64 Key,bool bCarried,const FVector& MarkerCm,const FLDCarrierPingView& Ping,int64 NowMs);
+        // Opacity in [0,1] of an echo at NowMs (0 once faded).
+        static float Alpha(const FEcho& Echo,int64 NowMs);
+        void Reset(){Echoes.Reset();Last.Reset();}
+    private:
+        struct FLast { int64 PulseAtMs=0; int64 PeriodMs=0; FVector At=FVector::ZeroVector; };
+        TMap<uint64,FLast> Last;
     };
     struct LOCKDOWN_API FTurfDefense
     {
@@ -1007,7 +1039,8 @@ namespace LDHUD
     enum class EChannelShield : uint8 { None, Held, Broken };
     LOCKDOWN_API EChannelShield ChannelShield(const FLDCombatOwnerView* Combat);
     // The one-line milestone notices since the last frame of this match (游斗, 接盘, 掏兜), oldest first.
-    struct FMilestoneNoticeCounts { uint32 LeashHeld=0; uint32 Takeovers=0; uint32 Knocked=0; uint32 KnockedOff=0; };
+    struct FMilestoneNoticeCounts { uint32 LeashHeld=0; uint32 Takeovers=0; uint32 Knocked=0; uint32 KnockedOff=0;
+    uint32 ZoneChannelHolds=0; uint32 HeavyCarryCuts=0; uint32 Boosts=0; };
     LOCKDOWN_API TArray<FString> MilestoneNotices(const FMilestoneNoticeCounts& Before,const FMilestoneNoticeCounts& After);
     // The cue of those notices: a takeover (接盘) or an emblem the player knocked off (掏兜); None for the others.
     LOCKDOWN_API ELDAudioCue MilestoneNoticeCue(const FMilestoneNoticeCounts& Before,const FMilestoneNoticeCounts& After);

@@ -784,6 +784,42 @@ bool MatchLoopParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
             TEXT("the escort ends inside its segment"));
 }
 
+// Phase 2F carrier chase (CONTENT_AND_BALANCE): the sonar pulse, the final's side route, the final_boost_* pads, the stall
+// overheat and the 39-point final upgrades of 力道 (overheated 掏兜), 脑力 (画地为牢) and 体格 (重装接盘).
+bool ChaseParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
+{
+    FLDDemoChaseParameters& C = P.Chase;
+    FLDDemoMilestoneParameters& M = P.Milestone;
+    struct FFixedField { const TCHAR* Key; const TCHAR* Unit; const TCHAR* Storage; int64* Out; int64 Min; int64 Max; };
+    for (const FFixedField& Field : {
+        FFixedField{TEXT("CHASE.SonarPulseSec"), TEXT("ms"), TEXT("ms"), &C.SonarPulseMs, 1, MAX_int32},
+        {TEXT("CHASE.SonarDelaySec"), TEXT("ms"), TEXT("ms"), &C.SonarDelayMs, 0, MAX_int32},
+        {TEXT("CHASE.BoostSec"), TEXT("ms"), TEXT("ms"), &C.BoostMs, 1, MAX_int32},
+        {TEXT("CHASE.BoostCarrierSpeedRatio"), TEXT("ratio"), TEXT("bp"), &C.BoostCarrierSpeedBp, 0, 10000},
+        {TEXT("CHASE.BoostChaserSpeedRatio"), TEXT("ratio"), TEXT("bp"), &C.BoostChaserSpeedBp, 0, 10000},
+        {TEXT("CHASE.OverheatStallSec"), TEXT("ms"), TEXT("ms"), &C.OverheatStallMs, 1, MAX_int32},
+        {TEXT("CHASE.OverheatLifeBurnScale"), TEXT("ratio"), TEXT("bp"), &C.OverheatLifeBurnBp, 10000, 100000},
+        {TEXT("MILESTONE.ZoneChannelHoldSec"), TEXT("ms"), TEXT("ms"), &M.ZoneChannelHoldMs, 1, MAX_int32},
+        {TEXT("MILESTONE.ZoneChannelCooldownSec"), TEXT("ms"), TEXT("ms"), &M.ZoneChannelCooldownMs, 0, MAX_int32},
+        {TEXT("MILESTONE.HeavyCarryPushCutRatio"), TEXT("ratio"), TEXT("bp"), &M.HeavyCarryPushCutBp, 0, 9999}})
+    {
+        if (!F.Fixed(Field.Key, Field.Unit, Field.Storage, *Field.Out, Field.Min, Field.Max)) { return false; }
+    }
+    for (const auto& Field : {TPair<const TCHAR*, FLDDemoRational*>(TEXT("CHASE.RouteSeparationCm"), &C.RouteSeparationCm),
+        {TEXT("CHASE.OverheatProgressCm"), &C.OverheatProgressCm}, {TEXT("CHASE.OverheatGateDistanceCm"), &C.OverheatGateDistanceCm}})
+    {
+        if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Value, true)) { return false; }
+    }
+    if (!F.SmallInt(TEXT("CHASE.BoostSlowWards"), C.BoostSlowWards, 0, 9)
+        || !F.Int(TEXT("MILESTONE.PickpocketOverheatStacks"), M.PickpocketOverheatStacks, 1, 9))
+    {
+        return false;
+    }
+    return Check.Require(M.PickpocketOverheatStacks <= M.PickpocketStacks, F.Path,
+            TEXT("an overheated carrier never needs more 掏兜 stacks than a cool one"))
+        && Check.Require(C.SonarDelayMs <= M.GhostDelayMs, F.Path, TEXT("跑没影's sonar delay is at least everyone's"));
+}
+
 bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
 {
     FFields F(Check, Value, TEXT("content.parameters"));
@@ -1159,7 +1195,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         return false;
     }
     if (!Check.Require(P.VisionRange.IsValid(),F.Path,TEXT("vision height thresholds and radius scales must form a valid range"))) { return false; }
-    if (!PacingParameters(F, P, Check) || !EconomyParameters(F, P, Check) || !MatchLoopParameters(F, P, Check)) { return false; }
+    if (!PacingParameters(F, P, Check) || !EconomyParameters(F, P, Check) || !MatchLoopParameters(F, P, Check)
+        || !ChaseParameters(F, P, Check)) { return false; }
     FLDShowdownParameters Showdown;
     FString ShowdownError;
     if (!FLDShowdownParameters::FromContent(P, Showdown, ShowdownError))

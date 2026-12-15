@@ -389,6 +389,7 @@ private:
     friend class FLDDemoGrowthBuildCommandsTest;
     friend class FLDGrowthRestOffersTest;
     friend struct FLDBuildPrimitivesAccess;
+friend struct FLDChaseAccess;
     friend class FLDRestPhaseTest;
     friend class FLDRestCampTrainingTest;
     friend class FLDDevSceneToolsTest;
@@ -754,6 +755,48 @@ private:
     bool StepEscort(const FLDGameplayWritePermit& Permit, int64 T, FString& Error);
     void LogEscortEvents(const TArray<FLDTurfEvent>& Events, int64 T) const;
     void LogObjectiveRowForEscort(const FLDObjectiveView& View, int64 T) const;
+    // ---- Phase 2F carrier chase (LDGameModeChase.cpp, APP_SPEC §2.2): one sonar pulse rule, one stall overheat, the final's
+    // 画地为牢 holds, 加速带 pads and two routes. Every distance is a complete map-registry walk, never a straight line.
+    struct FLDChaseFinal
+    {
+        // Each carried emblem's public ping and its carrier's overheat watch (by emblem serial).
+        TMap<uint64, FLDCarrierPing> Pings;
+        TMap<uint64, FLDCarrierHeat> Heats;
+        TMap<uint64, int64> PathSampledAtMs;
+        // A walk that could not be measured pauses the stall clock until the next one can.
+        TMap<uint64, bool> PathBlind;
+        FLDZoneChannelHolds ZoneHolds;
+        // 加速带: the pads (final_boost_*, none when the level places none) and the pad each body stood on at the last boundary.
+        struct FPad { FName Id; FVector CentreCm = FVector::ZeroVector; };
+        TArray<FPad> Pads;
+        double PadRadiusCm = 0;
+        TMap<FGuid, int32> OnPad;
+        // The turf -> gate main and side routes (one per gate), for the opponents and the telemetry.
+        TArray<LDFieldEscort::FRoutePair> Routes;
+    };
+    FLDChaseFinal Chase;
+    int64 EscortPathSampledAtMs = 0;
+    bool bEscortPathBlind = false;
+    FLDCarrierLocator ChaseLocator() const;
+    FLDCarrierHeatParams ChaseHeatParams() const;
+    // The complete walk between two feet at the content capsule (false: none) and an aim's walkable foot.
+    bool ChaseWalk(const FVector& FromCm, const FVector& ToCm, TArray<FVector>& OutPoints) const;
+    bool ChaseFoot(const FVector& AimCm, FVector& OutFootCm) const;
+    // The walk from a foot to a goal in cm (negative: no walk).
+    double ChaseWalkCm(const FVector& FromCm, const FVector& ToCm) const;
+    // Showdown entry: the pads and the routes of the registered final (no pad is fine: 加速带 off).
+    void BeginChase(const TArray<FLDTurfGate>& Gates);
+    // Capture, before the rush steps: the 画地为牢 holds on the gates (FLDTurfBodySample::bZoneHeld) and the 加速带 pads.
+    bool StepChaseBeforeRush(const FLDGameplayWritePermit& Permit, int64 AtMs, TArray<FLDTurfBodySample>& Bodies, FString& Error);
+    // After the rush stepped: the carriers' overheat (its faster emblem life) and their sonar pings (the public markers).
+    void StepChaseAfterRush(int64 AtMs, bool& bInOutChanged);
+    // The escort's overheat watch at its dock and its life burn (Transactions, before the box's marker refreshes).
+    void StepEscortHeat(int64 AtMs);
+    // The overheat of a carrier of the final's emblem or the escort's box (掏兜 then knocks at one stack).
+    bool IsCarrierOverheated(const FGuid& Contender) const;
+    int64 NextChaseDueMs() const;
+    // The final's routes from the turf to each gate (main and side), as BeginShowdown extracted them.
+    const TArray<LDFieldEscort::FRoutePair>& GetFinalRoutes() const { return Chase.Routes; }
     // Phase 2B: plans F1's flag pair and F3's dock from the semantic layout and complete walks (InitializePacing), and the
     // F2 cold-zone locker from the camp plan (after PlanCampActivation).
     bool PlanObjectiveActs(const TArray<LDFieldPacing::FPoint>& Flags, const TArray<LDFieldPacing::FPoint>& LockerPoints,

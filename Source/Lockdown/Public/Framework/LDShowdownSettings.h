@@ -19,6 +19,9 @@ struct LOCKDOWN_API FLDShowdownView
     UPROPERTY() int64 DeliverMs = 0;
     UPROPERTY() int64 EmblemLifeMs = 0;
     UPROPERTY() int32 WinScore = 0;
+    // Phase 2F 加速带: the final's final_boost_* pads on the streets (none: the pads are off) and the disk a body steps on.
+    UPROPERTY() TArray<FVector> BoostPadsCm;
+    UPROPERTY() float BoostRadiusCm = 0.f;
 };
 
 struct LOCKDOWN_API FLDShowdownParameters
