@@ -4,6 +4,7 @@
 #include "Framework/LDMatchTimeline.h"
 #include "Framework/LDPacingTypes.h"
 #include "Development/LDCampGrowth.h"
+#include "Development/LDSkillGrowth.h"
 #include "../Region/LDMapGeometryJson.h"
 
 namespace LDDemoContent
@@ -35,7 +36,7 @@ bool BuildEnvelope(const FLDDemoContentDefinitions& D, FNumbers& N, FCheck& Chec
         int64 HP;
         return !bDamage || (N.Mul64(P.MaxHP.MaxP2, Effect.MaxHPRatioBp, HP, Path) && N.Add64(Sum, HP, Sum, Path));
     };
-    // G(L) = 1 + SKILL.GrowthPerLevel x (L - 1) at the top level, so the envelope checks the top level's amounts.
+    // Generic growth for cards and periodic effects. Deliveries use the snapshot's per-effect rules below.
     int64 Growth = 0, Factor = 0;
     if (!N.Mul64(FMath::Max(D.Progression.MaxLevel - 1, 0), P.SkillGrowthPerLevelBp, Growth, TEXT("SKILL.GrowthPerLevel"))
         || !N.Add64(10000, Growth, Factor, TEXT("SKILL.GrowthPerLevel")))
@@ -49,24 +50,22 @@ bool BuildEnvelope(const FLDDemoContentDefinitions& D, FNumbers& N, FCheck& Chec
         Out = Product / 10000;
         return true;
     };
-    const auto CheckGrown = [&Grow, &CheckEffect](const FLDDemoEffectDefinition& Effect, const FString& Path)
-    {
-        FLDDemoEffectDefinition Grown = Effect;
-        return Grow(Effect.BaseP2, Grown.BaseP2, Path) && CheckEffect(Grown, Path);
-    };
     for (const auto& Ability : D.Abilities)
     {
-        for (const auto& Effect : Ability.Values.Effects)
+        FLDDemoAbilityValues Top;
+        if (!Check.Require(LDSkillGrowth::GrowDelivery(Ability, P, uint8(D.Progression.MaxLevel), Top),
+            Ability.Id, TEXT("level growth multiplication overflow"))) { return false; }
+        for (const auto& Effect : Top.Effects)
         {
-            if (!CheckGrown(Effect, Ability.Id)) { return false; }
+            if (!CheckEffect(Effect, Ability.Id)) { return false; }
         }
     }
-    // A card's fixed amounts grow with its holder's level like an active's.
     for (const auto& Card : D.Cards)
     {
         for (const auto& Effect : Card.Effects)
         {
-            if (!CheckGrown(Effect, Card.Id)) { return false; }
+            FLDDemoEffectDefinition Grown = Effect;
+            if (!Grow(Effect.BaseP2, Grown.BaseP2, Card.Id) || !CheckEffect(Grown, Card.Id)) { return false; }
         }
     }
     int64 BurnBase = 0, BurnAP = 0, BurnTotal = 0;

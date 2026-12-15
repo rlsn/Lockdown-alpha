@@ -2426,6 +2426,17 @@ bool RunObjective(FAutomationTestBase& Test)
     FLDOpponentPolicyState Drop;
     bGood &= Test.TestTrue(TEXT("A drop about to land pays more per second than holding the arena"),
         LDOpponentPolicy::Decide(Frame, C, Drop).Reason == ELDOpponentReason::ContestAirdrop);
+    // L1: a drop is 160 XP in 10 s. With no rivals visible, the arena is worth 4 points (120 XP), not 6.
+    Frame.Self.Level = 1;
+    Frame.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 10000;
+    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + 8500;
+    FLDOpponentPolicyState Patient;
+    bGood &= Test.TestTrue(TEXT("The two-entrant estimate loses to the drop with 8.5 s left"),
+        LDOpponentPolicy::Decide(Frame, C, Patient).Reason == ELDOpponentReason::ContestAirdrop);
+    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + 6500;
+    FLDOpponentPolicyState Urgent;
+    bGood &= Test.TestTrue(TEXT("The same prize wins with 6.5 s left"),
+        LDOpponentPolicy::Decide(Frame, C, Urgent).Reason == ELDOpponentReason::ContestObjective);
     return bGood;
 }
 
@@ -3778,6 +3789,16 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
             && Elsewhere.Values.MomentumCostP2 == Bare.Values.MomentumCostP2);
     }
     bGood &= TestTrue(TEXT("The approved catalog has a crafted blank with a fitting build card"), Checked > 0);
+    FLDOpponentSelf MaxLevel;
+    MaxLevel.Level = 16;
+    MaxLevel.Actives = {Active(TEXT("craft_q_targeted"), 0)};
+    MaxLevel.Cards = {InstalledOn(1, TEXT("build_blaze"), TEXT("craft_q_targeted"))};
+    FLDOpponentActiveTerms Locked;
+    FString LookupError;
+    bGood &= TestTrue(TEXT("The AI evaluates the grown blank plus the separately grown card"),
+        LDOpponentPolicy::EffectiveActive(MaxLevel, MaxLevel.Actives[0], C, Locked, LookupError)
+        && !Locked.Values.Effects.IsEmpty() && Locked.Values.Effects[0].BaseP2 == 30562 + 7050
+        && Locked.Values.Effects[0].APRatioBp == 10500);
     return bGood;
 }
 

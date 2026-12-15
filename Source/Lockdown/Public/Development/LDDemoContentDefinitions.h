@@ -181,8 +181,7 @@ struct FLDDemoShopParameters
 
 // Spec §10.3 (P6) mid-field objectives: StartMs of segment-local field time after each timed segment starts, announced
 // AnnounceLeadMs earlier. Segments 1 and 3 hold a spray mini flag (FlagRadiusCm disk, FlagSprayMs of solo spray inside
-// FlagWindowMs); segment 2 holds the arena (ArenaRadiusCm around the flagpole for ArenaMs). The winners take FlagPoints /
-// ArenaPoints attribute points per entrant of the opening.
+// FlagWindowMs); segment 2 holds the arena (ArenaRadiusCm around the flagpole for ArenaMs).
 USTRUCT()
 struct FLDDemoObjectiveParameters
 {
@@ -197,6 +196,13 @@ struct FLDDemoObjectiveParameters
     UPROPERTY() int64 ArenaMs = 0;
     UPROPERTY() FLDDemoRational ArenaRadiusCm;
     UPROPERTY() int32 ArenaPoints = 0;
+    UPROPERTY() int32 ArenaEntrantsPerPoint = 0;
+
+    int64 ArenaWinnerPoints(int32 Entrants) const
+    {
+        return Entrants > 0 && ArenaPoints > 0 && ArenaEntrantsPerPoint > 0
+            ? int64(ArenaPoints) + Entrants / ArenaEntrantsPerPoint : 0;
+    }
 };
 
 // The stat milestones (GROWTH.MilestoneTier<n>Points, MILESTONE.*): one stat's projected points (allocated plus installed
@@ -579,8 +585,9 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CritChanceBaseBp = 0;
     UPROPERTY() int64 CritMultiplierBp = 0;
     UPROPERTY() int64 CooldownHasteBaseP2 = 0;
-    // G(L) = 1 + SkillGrowthPerLevelBp x (L - 1).
+    // Linear per-level steps, with a separate rate for the delivery's own direct damage.
     UPROPERTY() int64 SkillGrowthPerLevelBp = 0;
+    UPROPERTY() int64 BlankDamageGrowthPerLevelBp = 0;
     UPROPERTY() FLDDemoNonAttackParameters NonAttack;
     UPROPERTY() FLDDemoSkillRankParameters SkillRanks;
     UPROPERTY() FLDDemoMomentumParameters Momentum;
@@ -1306,7 +1313,7 @@ struct FLDDemoCardDefinition
     UPROPERTY() FName ExclusiveKey;
     // A body card a camp spawn may carry (camp; Development/LDCampGrowth.h RollCards).
     UPROPERTY() bool bCamp = false;
-    // Fixed amounts grow with the holder's level (LDSkillGrowth) like an active's.
+    // Fixed amounts use the holder's generic skill growth.
     UPROPERTY() TArray<FLDDemoEffectDefinition> Effects;
 
     ELDDemoCardId GetNativeId() const { return static_cast<ELDDemoCardId>(NativeId); }

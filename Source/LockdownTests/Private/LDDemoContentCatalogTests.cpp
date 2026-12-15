@@ -1334,8 +1334,8 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     const FLDDemoContentParameters& P = Definitions.Parameters;
     TestTrue(TEXT("Growth points and the build safe window are the approved values"),
         P.OpeningPoints == 3 && P.PointsPerLevel == 3 && P.MaxLevelPointsXP == 1500 && P.MaxLevelPoints == 2 && P.BuildSafeWindowMs == 4000);
-    TestTrue(TEXT("Skill growth is G(L) = 1 + 0.09 (L - 1)"),
-        P.SkillGrowthPerLevelBp == 900 && P.SkillRanks.CooldownFloorMs == 300);
+    TestTrue(TEXT("Blank direct damage and generic skill amounts have distinct steps"),
+        P.BlankDamageGrowthPerLevelBp == 2050 && P.SkillGrowthPerLevelBp == 900 && P.SkillRanks.CooldownFloorMs == 300);
 
     const FLDDemoAbilityDefinition* Targeted = nullptr;
     if (!TestTrue(TEXT("craft_q_targeted resolves: ") + Error, Snapshot->FindAbility(TEXT("craft_q_targeted"), Targeted, Error))) { return false; }
@@ -1345,8 +1345,8 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Level 1 uses the authored G=1 values"),
         First->Effects[0].BaseP2 == 7500 && First->Effects[0].APRatioBp == 7500 && First->Effects[0].ADRatioBp == 0
         && First->MomentumCostP2 == 3000 && First->CooldownMs == 6000);
-    TestTrue(TEXT("Level 16 grows the base by G(16)=2.35 and keeps ratios, cost and cooldown"),
-        Top->Effects[0].BaseP2 == 17625 && Top->Effects[0].APRatioBp == 7500 && Top->Effects[0].ADRatioBp == 0
+    TestTrue(TEXT("Level 16 grows the blank by 4.075 and keeps ratios, cost and cooldown"),
+        Top->Effects[0].BaseP2 == 30562 && Top->Effects[0].APRatioBp == 7500 && Top->Effects[0].ADRatioBp == 0
         && Top->MomentumCostP2 == 3000 && Top->CooldownMs == 6000);
     const FLDDemoCardDefinition* FlopCard = Definitions.Cards.FindByPredicate(
         [](const FLDDemoCardDefinition& Row) { return Row.Id == TEXT("build_flop"); });

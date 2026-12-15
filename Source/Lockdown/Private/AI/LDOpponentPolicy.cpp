@@ -1938,9 +1938,8 @@ FErrand ChooseErrand(const FContext& C)
                     Time = FMath::Min(Time, FMath::Max(Arrival, WalkMs(C, RivalInside->FootCm, C.AttackRangeCm)) + *Kill);
                 }
             }
-            // Paid per entrant: at least the two a payout needs, more when rivals are already seen inside.
-            const double Entrants = FMath::Max(2, Seen + 1);
-            Best = FErrand{EErrand::Objective, Entrants * double(P.Objective.ArenaPoints) * Point / FMath::Max(1., Time), nullptr, Goal};
+            const int32 Entrants = FMath::Max(2, Seen + 1);
+            Best = FErrand{EErrand::Objective, P.Objective.ArenaWinnerPoints(Entrants) * Point / FMath::Max(1., Time), nullptr, Goal};
         }
     }
     const auto Offer = [&Best](EErrand Kind, double Rate, const FLDOpponentPOI* POI, const FLDOpponentUnit* Unit)

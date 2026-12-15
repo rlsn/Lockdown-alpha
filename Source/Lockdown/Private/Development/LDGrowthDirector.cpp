@@ -493,8 +493,9 @@ ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FN
     if (Outcome == ELDRewardOutcome::Granted)
     {
         PaidEvents.Add(Key);
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_FIELD_REWARD t=%lld contender=%s event=%s serial=%llu xp=%lld result=%s"),
-            Permit.GetBoundary().AtMs, *LDLog::Id(Recipient), *Event.ToString(), Serial, Receipt.XPDelta, *LDLog::EnumName(Receipt.FieldResult));
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_FIELD_REWARD t=%lld contender=%s event=%s serial=%llu xp=%lld result=%s points=%lld"),
+            Permit.GetBoundary().AtMs, *LDLog::Id(Recipient), *Event.ToString(), Serial, Receipt.XPDelta,
+            *LDLog::EnumName(Receipt.FieldResult), Receipt.FieldPoints);
     }
     return Outcome;
 }
@@ -632,6 +633,7 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
             Receipt.CardOfferFirst = GrowthPlan.CardOfferFirst();
             Receipt.CardOfferLast = GrowthPlan.CardOfferLast();
             Receipt.FieldResult = GrowthPlan.FieldGrant().Result;
+            Receipt.FieldPoints = GrowthPlan.FieldGrant().Points;
             Receipt.Revisions.bHasProgression = true;
             Receipt.Revisions.ProgressionRevision = GrowthPlan.Progression().Revision;
             Receipt.Revisions.bHasBuild = true;

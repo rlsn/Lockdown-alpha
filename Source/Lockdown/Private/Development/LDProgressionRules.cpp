@@ -2083,7 +2083,10 @@ ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& 
     case ELDFieldRewardKind::CardOffer: return Points(P.CampMarkElitePoints);
     case ELDFieldRewardKind::BuildCardOffer: return Points(P.Affix.AuditPoints);
     case ELDFieldRewardKind::MiniFlagOffer: return Points(P.Objective.FlagPoints);
-    case ELDFieldRewardKind::ArenaOffer: return Points(P.Objective.ArenaPoints);
+    case ELDFieldRewardKind::ArenaOffer:
+        Out.Result = ELDFieldRewardResult::Points;
+        Out.Points = P.Objective.ArenaWinnerPoints(PointScale);
+        return Out.Points > 0 ? ELDGrowthReason::None : ELDGrowthReason::DataInvalid;
     case ELDFieldRewardKind::LockerOffer: return Points(P.Explore.LockerPoints);
     case ELDFieldRewardKind::PeddlerOffer: return Points(P.Explore.PeddlerPoints);
     case ELDFieldRewardKind::FridgeOffer: return Points(P.Affix.FridgePoints);

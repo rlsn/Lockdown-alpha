@@ -1066,19 +1066,21 @@ bool GrowthTestRunSkillGrowth(FAutomationTestBase& Test)
     FLDDemoAbilityValues Level0;
     bGood &= Test.TestFalse(TEXT("Level 0 is no level"), LDSkillGrowth::GrowValues(Authored, Step, 0, Level0));
 
-    // The snapshot serves every active's one value set for every level, grown by the approved step, and refuses anything else.
+    // Compare the entire delivery catalog against independent linear steps, including the P2 floor.
     for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
     {
         for (int32 Level = 1; Level <= Content.Progression.MaxLevel; ++Level)
         {
             const FLDDemoAbilityValues* Served = Catalog->FindValues(Ability, uint8(Level));
-            FLDDemoAbilityValues Expected;
-            const bool bExpected = LDSkillGrowth::GrowValues(Ability.Values, Step, uint8(Level), Expected);
-            bool bSame = Served && bExpected && Served->Effects.Num() == Expected.Effects.Num()
+            bool bSame = Served && Served->Effects.Num() == Ability.Values.Effects.Num()
                 && Served->MomentumCostP2 == Ability.Values.MomentumCostP2 && Served->CooldownMs == Ability.Values.CooldownMs;
-            for (int32 Index = 0; bSame && Index < Expected.Effects.Num(); ++Index)
+            for (int32 Index = 0; bSame && Index < Ability.Values.Effects.Num(); ++Index)
             {
-                bSame = Served->Effects[Index].BaseP2 == Expected.Effects[Index].BaseP2;
+                const auto& Row = Ability.Values.Effects[Index];
+                const auto& Actual = Served->Effects[Index];
+                const int64 Rate = Row.GetOp() == ELDDemoEffectOp::Damage ? 2050 : 900;
+                bSame = Actual.BaseP2 == Row.BaseP2 * (10000 + Rate * (Level - 1)) / 10000
+                    && Actual.APRatioBp == Row.APRatioBp && Actual.ADRatioBp == Row.ADRatioBp;
             }
             if (!bSame)
             {
@@ -1987,6 +1989,20 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
             return true;
         });
     };
+    const int64 BeforeArena = GrowthBuild().AwardedPoints;
+    if (!RunPhase(ELDCommitPhase::Transactions, [&](const FLDGameplayWritePermit& Permit)
+    {
+        EventOutcome = Growth->CommitFieldReward(Tester, TEXT("arena"), 2, 0, ELDFieldRewardKind::ArenaOffer,
+            Permit, EventReceipt, EventReason, 5);
+        return true;
+    })) { return false; }
+    const auto& Rewards = Development->FindProgression(Tester)->FieldRewards;
+    TestTrue(TEXT("A five-entrant arena pays five points in the build, transaction and owner record"),
+        EventOutcome == ELDRewardOutcome::Granted && GrowthBuild().AwardedPoints == BeforeArena + 5
+        && EventReceipt.FieldPoints == 5 && !Rewards.IsEmpty() && Rewards.Last().Points == 5);
+    if (!ClaimEvent(Leaver, TEXT("arena"), 2, EventXP)) { return false; }
+    TestTrue(TEXT("Replaying that arena for another recipient cannot pay it twice"),
+        EventReason == ELDGrowthReason::FieldRewardDuplicate && GrowthBuild().AwardedPoints == BeforeArena + 5);
     const int64 EventXPBefore = XP(Tester);
     uint8 EventLevel = 0;
     if (!TestTrue(TEXT("The level after the event XP is defined by the approved curve"),

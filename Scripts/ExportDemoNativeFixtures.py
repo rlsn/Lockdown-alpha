@@ -292,6 +292,7 @@ def parameter_projection(parameters):
         ("STAT.AttackSpeedPerLevelRatio", "AttackSpeedPerLevelBp"), ("STAT.CritChance.Base", "CritChanceBaseBp"),
         ("STAT.CritMultiplier", "CritMultiplierBp"), ("STAT.CooldownHaste.Base", "CooldownHasteBaseP2"),
         ("STAT.CooldownHaste.Max", "CooldownHasteMaxP2"), ("SKILL.GrowthPerLevel", "SkillGrowthPerLevelBp"),
+        ("SKILL.BlankDamageGrowthPerLevel", "BlankDamageGrowthPerLevelBp"),
         ("UNIT.BasicAttackWindupSec", "BasicAttackWindupMs"),
         ("CAPTURE.SpraySec", "CaptureSprayMs"), ("VISION.SightGraceSec", "VisionSightGraceMs"),
         ("SHOWDOWN.UnlockDelaySec", "ShowdownUnlockDelayMs"), ("SHOWDOWN.DurationSec", "ShowdownDurationMs"),
@@ -493,6 +494,7 @@ def parameter_projection(parameters):
         "StartMs": scalar(o("StartSec")), "AnnounceLeadMs": scalar(o("AnnounceLeadSec")), "FlagWindowMs": scalar(o("FlagWindowSec")),
         "FlagRadiusCm": rational(o("FlagRadiusCm")), "FlagSprayMs": scalar(o("FlagSpraySec")), "FlagPoints": o("FlagPoints"),
         "ArenaMs": scalar(o("ArenaSec")), "ArenaRadiusCm": rational(o("ArenaRadiusCm")), "ArenaPoints": o("ArenaPoints"),
+        "ArenaEntrantsPerPoint": o("ArenaEntrantsPerPoint"),
     }
     d = lambda key: parameters["DAILY." + key]
     result["Daily"] = {
@@ -1050,9 +1052,14 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     bad_content("unknown_effect_field", lambda d: d["abilities"][0]["effects"][0].update({"unexpected": 1}), "unknown field")
     bad_content("retired_effect_op", lambda d: d["abilities"][0]["effects"].append({"op": "pierce", "opcode": 73}), "opcode")
     bad_content("wrong_target", lambda d: bolt(d).update({"target": {"mode": "Self"}}), "wrong definition target")
-    # #147: fits ungrown, overflows once grown for the top level.
     bad_content("grown_base_overflow", lambda d: bolt(d)["effects"][0]["base"].update({"p2": 6 * 10 ** 14}),
                 "multiplication overflow")
+    # Fits the generic top-level step but overflows the blank's direct damage growth.
+    bad_content("blank_damage_overflow", lambda d: bolt(d)["effects"][0]["base"].update({"p2": 3 * 10 ** 14}),
+                "multiplication overflow")
+    bad_content("arena_zero_group", lambda d: d["parameters"].update({"OBJECTIVE.ArenaEntrantsPerPoint": 0}), "integer outside")
+    bad_content("blank_growth_limit", lambda d: d["parameters"]["SKILL.BlankDamageGrowthPerLevel"].update({"bp": 10001}),
+                "integer outside")
     bad_content("wrong_family", lambda d: d["abilities"][0].update({"cooldown_family": "cd_wrong"}), "cooldown family")
     bad_content("zero_cooldown", lambda d: d["abilities"][0]["cooldown"].update({"ms": 0}), "integer outside")
     bad_content("negative_cost", lambda d: d["abilities"][0]["momentum_cost"].update({"p2": -1}), "integer outside")

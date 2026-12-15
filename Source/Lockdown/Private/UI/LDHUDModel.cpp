@@ -2389,16 +2389,20 @@ LDHUD::FCardText CardRender(const FString& Template,TValueOf&& ValueOf)
     CardMarkKeywords(Text);
     return Text;
 }
+LDHUD::FCardText RenderGrownCard(const FString& Template,const FLDDemoAbilityValues* Grown,const LDHUD::FCardStats& Stats)
+{
+    if(!Grown)
+    {
+        LDHUD::FCardText Text;Text.bComplete=false;Text.Plain=Text.Rich=TEXT("（卡面数据缺失）");return Text;
+    }
+    return CardRender(Template,[Grown,&Stats](const LDDemoCardText::FToken& Token,FString& Out){return !Token.bPerPoint&&CardValue(Token,*Grown,Stats,Out);});
+}
 }
 LDHUD::FCardText LDHUD::CardText(const FString& Template,const FLDDemoAbilityValues& Values,const FCardStats& Stats,
     int64 GrowthPerLevelBp)
 {
     FLDDemoAbilityValues Grown;
-    if(!LDSkillGrowth::GrowValues(Values,GrowthPerLevelBp,Stats.Level,Grown))
-    {
-        FCardText Text;Text.bComplete=false;Text.Plain=Text.Rich=TEXT("（卡面数据缺失）");return Text;
-    }
-    return CardRender(Template,[&Grown,&Stats](const LDDemoCardText::FToken& Token,FString& Out){return !Token.bPerPoint&&CardValue(Token,Grown,Stats,Out);});
+    return RenderGrownCard(Template,LDSkillGrowth::GrowValues(Values,GrowthPerLevelBp,Stats.Level,Grown)?&Grown:nullptr,Stats);
 }
 LDHUD::FCardText LDHUD::StatCardText(const FString& Template,const FLDDemoStatDefinition& Stat)
 {
@@ -2440,7 +2444,9 @@ LDHUD::FActiveCardView LDHUD::ActiveCard(FName DefinitionId,const FLDDemoContent
         return Card;
     }
     const FLDDemoAbilityValues& Values=Ability->Values;
-    const FCardText Sentence=CardText(Display->DescriptionText,Values,Stats,Content->Parameters.SkillGrowthPerLevelBp);
+    FLDDemoAbilityValues Grown;
+    const bool bGrown=LDSkillGrowth::GrowDelivery(*Ability,Content->Parameters,Stats.Level,Grown);
+    const FCardText Sentence=RenderGrownCard(Display->DescriptionText,bGrown?&Grown:nullptr,Stats);
     Card.Sentence=Sentence.Rich;Card.SentencePlain=Sentence.Plain;
     Card.Keywords=KeywordLines(Sentence.Keywords,&Content->Parameters);
     Card.Target=TargetLine(Ability->Target);
@@ -3113,8 +3119,7 @@ LDHUD::FCardFaceView LDHUD::CardFace(FName DefinitionId,const FLDDemoContentDefi
     {
         Card.KindLine+=FString::Printf(TEXT(" · +1 %s"),*ContentName(Content,Card.StatId));
     }
-    // A card's fixed amounts grow with the holder's level like an active's (LDSkillGrowth), so its face renders the same way
-    // against a value set that holds only its effects.
+    // Card payloads use generic growth, including their own damage.
     FLDDemoAbilityValues Values;Values.Effects=Definition->Effects;
     const FCardText Sentence=CardText(Display->DescriptionText,Values,Stats,Content->Parameters.SkillGrowthPerLevelBp);
     Card.Sentence=Sentence.Rich;Card.SentencePlain=Sentence.Plain;
@@ -3571,8 +3576,7 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
     FCraftTerms Out;
     Out.Target=Delivery.Target;Out.WindupMs=Delivery.WindupMs;
     const uint8 Grown=FMath::Max<uint8>(Level,1);
-    const int64 PerLevelBp=Content.Parameters.SkillGrowthPerLevelBp;
-    if(!LDSkillGrowth::GrowValues(Delivery.Values,PerLevelBp,Grown,Out.Values))
+    if(!LDSkillGrowth::GrowDelivery(Delivery,Content.Parameters,Grown,Out.Values))
     {
         Out.Error=FString::Printf(TEXT("%s does not grow for level %u."),*Delivery.Id,uint32(Grown));
         return Out;
@@ -5817,8 +5821,8 @@ TArray<FString> FieldRulesPage(const FLDDemoContentDefinitions* Content)
     const auto& O=P.Objective;
     Lines.Add(FString::Printf(TEXT("%s（F1、F3）：圈里只有一个人才喷得动，进来第二个人就暂停；离圈或被硬控清零，复活保护中不算；先喷满 %s 的人 +%d 属性点。"),
         LDTerms::MiniFlag,*HudSeconds(O.FlagSprayMs),O.FlagPoints));
-    Lines.Add(FString::Printf(TEXT("%s（F2）：能进不能出，栏杆不挡远程攻击。至少两人入场后，最后生还者提前获胜；超时只比圈内生还者对圈内对手的伤害，平手看谁最后一击更早。胜者得 入场人数×%d 属性点。"),
-        LDTerms::Arena,O.ArenaPoints));
+    Lines.Add(FString::Printf(TEXT("%s（F2）：能进不能出，栏杆不挡远程攻击。至少两人入场后，最后生还者提前获胜；超时只比圈内生还者对圈内对手的伤害，平手看谁最后一击更早。胜者得 %d 属性点，入场每满 %d 人再加 1 点（每人只算一次，阵亡也算）。"),
+        LDTerms::Arena,O.ArenaPoints,O.ArenaEntrantsPerPoint));
     const auto& X=P.Explore;
     Lines.Add(FString::Printf(TEXT("%s：在柜旁 %s 米内站 %s 打开，离开、挨打或被硬控就断；一次只能一个人开，开的人 +%d 属性点。"),
         LDTerms::Locker,*HudRationalMeters(X.LockerRadiusCm),*HudSeconds(X.LockerChannelMs),X.LockerPoints));
@@ -5863,7 +5867,8 @@ FString LDHUD::ObjectivePlateName(const FLDObjectiveView& Goal,const FLDDemoCont
     if(bFlag&&bOpen&&bOwnProtectedInside){return ProtectedName(Name);}
     if(bFlag&&bOpen&&Goal.bContested){return LDTerms::FlagContested;}
     const int32 Points=Parameters?(bFlag?Parameters->Objective.FlagPoints:Parameters->Objective.ArenaPoints):0;
-    const FString Reward=bFlag||Points<=0?LDTerms::SitePoints(Name,Points):FString::Printf(TEXT("%s 入场人数×%d 属性点"),Name,Points);
+    const FString Reward=bFlag||!Parameters||Points<=0?LDTerms::SitePoints(Name,Points)
+        :FString::Printf(TEXT("%s %d 属性点，入场每满%d人+1"),Name,Points,Parameters->Objective.ArenaEntrantsPerPoint);
     return !bFlag&&bOpen?Reward+TEXT(" · 只进不出"):Reward;
 }
 LDHUD::FSitePlate LDHUD::LockerPlate(const FLDLockerView& Locker,const FLDDemoContentParameters* Parameters,int64 FieldT,

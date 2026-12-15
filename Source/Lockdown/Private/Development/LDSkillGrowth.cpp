@@ -1,6 +1,7 @@
 #include "Development/LDSkillGrowth.h"
 
 #include "Development/LDDemoContentDefinitions.h"
+#include "Development/LDProgressionRules.h"
 
 namespace LDSkillGrowthDetail
 {
@@ -19,6 +20,19 @@ namespace LDSkillGrowthDetail
         Out = 0;
         if (Value < 0 || Bp < 0 || (Value > 0 && Bp > MAX_int64 / Value)) { return false; }
         Out = Value * Bp / 10000;
+        return true;
+    }
+
+    bool GrowSet(const FLDDemoAbilityValues& Authored, int64 Factor, int64 DamageFactor, FLDDemoAbilityValues& Out)
+    {
+        Out = Authored;
+        if (Factor <= 0 || DamageFactor <= 0) { return false; }
+        for (int32 Index = 0; Index < Authored.Effects.Num(); ++Index)
+        {
+            const auto& Effect = Authored.Effects[Index];
+            const int64 RowFactor = Effect.GetOp() == ELDDemoEffectOp::Damage ? DamageFactor : Factor;
+            if (!LDSkillGrowth::GrowEffect(Effect, RowFactor, Out.Effects[Index])) { return false; }
+        }
         return true;
     }
 }
@@ -81,18 +95,15 @@ bool LDSkillGrowth::ScaleValues(FLDDemoAbilityValues& InOut, int64 BaseBp, int64
 
 bool LDSkillGrowth::GrowValues(const FLDDemoAbilityValues& Authored, int64 PerLevelBp, uint8 Level, FLDDemoAbilityValues& Out)
 {
-    Out = Authored;
     const int64 Factor = FactorBp(PerLevelBp, Level);
-    if (Factor <= 0)
-    {
-        return false;
-    }
-    for (int32 Index = 0; Index < Authored.Effects.Num(); ++Index)
-    {
-        if (!GrowEffect(Authored.Effects[Index], Factor, Out.Effects[Index]))
-        {
-            return false;
-        }
-    }
-    return true;
+    return LDSkillGrowthDetail::GrowSet(Authored, Factor, Factor, Out);
+}
+
+bool LDSkillGrowth::GrowDelivery(const FLDDemoAbilityDefinition& Ability, const FLDDemoContentParameters& Parameters,
+    uint8 Level, FLDDemoAbilityValues& Out)
+{
+    const int64 Factor = FactorBp(Parameters.SkillGrowthPerLevelBp, Level);
+    const int64 DamageFactor = LDProgression::CraftedSlot(Ability) == INDEX_NONE
+        ? Factor : FactorBp(Parameters.BlankDamageGrowthPerLevelBp, Level);
+    return LDSkillGrowthDetail::GrowSet(Ability.Values, Factor, DamageFactor, Out);
 }

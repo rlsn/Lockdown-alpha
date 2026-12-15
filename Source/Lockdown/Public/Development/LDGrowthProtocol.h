@@ -553,6 +553,7 @@ struct LOCKDOWN_API FLDRewardReceipt
     uint16 CardOfferLast = 0;
     // #198 G: the build part of a field reward (None for a death or a reward without one).
     ELDFieldRewardResult FieldResult = ELDFieldRewardResult::None;
+    int64 FieldPoints = 0;
     FLDResultRevisions Revisions;
     // Assisters of a contender kill in the fact's order, each with the part granted in the same commit.
     TArray<FLDRewardShareReceipt> Assists;

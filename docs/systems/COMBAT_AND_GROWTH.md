@@ -37,6 +37,7 @@
 ## 白板技能合成
 
 白板技能 = 一行卡面（`abilities` 的 `craft_<槽>_<卡面>`，只能放进自己的槽，`LDProgression::CraftedSlot`）+ 装在上面的构筑牌。
+`LDSkillGrowth::GrowDelivery` 在合成前仅对卡面自带的 `damage.base` 使用 `SKILL.BlankDamageGrowthPerLevel`，按一级基础值乘以 `1 + 每级增幅 × (等级 − 1)`，向下取整到 P2。系数不成长。快照、卡面与构筑预览共用这一步；构筑牌和配方另按 `SKILL.GrowthPerLevel` 成长，合成后照常应用修饰与非攻击规则。
 入口 `LDCombatSourceRules::CompileCardActive`：每次读取技能条款都从已装牌重新合成（`LDSkillCraft`），不为任何组合保存独立技能。
 
 - **卡面**：投掷 `GroundPoint` + `ground_impact`、方向 `DirectionProjectile`、锁定 `Unit`、自身 `Self` + `self_area`；自带一份按技能强度加成的伤害，不装牌也能放。
@@ -56,7 +57,7 @@
 - **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠；所有 `damage` 的基值与系数加进卡面的一个伤害包。规则在 `LDSkillCraft::AddCopy`。
   每张牌的区域按牌的原生编号各成一层，同层合并、异层并存。
 - **编译顺序**：等级成长（固定数值；回劲与属性转换步长如 `momentum_gain`、`momentum_steal`、`flop`、`armor_to_hp` 保持原值）→ 载荷合并与 `craft_cost` → 非攻击 → `reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
-  `craft_cost` 不随等级成长；重放与再放不付。灼烧与馊的每秒基础伤害同白板技能一样乘施法者等级成长 `G(L)`。
+  `craft_cost` 不随等级成长；重放与再放不付。灼烧与馊的每秒基础伤害按施法者等级乘通用成长 `G(L)`（`SKILL.GrowthPerLevel`）。
 - **技能元素的强度**：学会的技能挂上的元素（含挂在技能命中上的元素牌）随施放快照带上该技能的伤害行（释放时的基值、等级成长与牌的属性项，
   乘区、条件乘数与抗性之前，`FLDCombatHit::ElementRowP2` → `FLDElementApplier::SkillRowP2`）。R = max(公式, `COMBAT.ElementSkillRatio` × 伤害行)，
   反应倍率不变，电击 = R × `COMBAT.ShockRatio`；馊每秒 = max(公式, `COMBAT.RotSkillRatioPerSec` × 伤害行)；灼烧按层的应用顺序，前
@@ -113,7 +114,7 @@
 
 - **等级生命**：参赛者最大生命整体乘 `1 + STAT.MaxHP.LevelAmpPerLevel × (等级 − 1)`（在上限截断前，`LDAttributeProjection` 的 `Finish`）；野怪与 Boss 不受影响。
 - **技能的属性加伤**：技能上每张不同名的构筑牌按其属性给该技能的伤害行加基础伤害（`CARDS.SkillScale*`：力道取攻击力的 20%、脑力取技能强度的 20%、体格取自身完整生命上限的 0.5%、脸皮取抗性的 22%、
-  身手按高于基础的攻速比例每 +100% 加 24，含等级攻速成长）。它是基础伤害的一部分（吃倍率、暴击与效果大小），在 `SKILL.GrowthPerLevel` 放大技能与牌的固定量后加入，不再乘等级成长；没有伤害行的技能不加（`LDCombatSourceRules::CardScaleTermP2`）。
+  身手按高于基础的攻速比例每 +100% 加 24，含等级攻速成长）。它是基础伤害的一部分（吃倍率、暴击与效果大小），在白板和牌的固定量各自成长后加入，不再乘等级成长；没有伤害行的技能不加（`LDCombatSourceRules::CardScaleTermP2`）。
 - **本体的属性追加**：本体上每张不同名的牌让每次命中的主普攻多结算一次追加伤害（`CARDS.BasicScale*`，各项相加成一次），按抗性减免，不暴击、不吃连击倍率、不被追加打击重复；只对参赛者生效。
 - **破防**：每层减去 max(`COMBAT.BreachPerStack`, `COMBAT.BreachResistRatio` × 目标抗性)（`LDCombatKeywords::BreachPerStackP2`）。
 - **大锤与先上手同装**：大锤的转换比例与追加打击比例都乘 `CARDS.MalletHandsShare`，不封顶。

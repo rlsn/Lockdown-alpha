@@ -10891,6 +10891,7 @@
       "ms": 10000,
       "unit": "ms"
     },
+    "OBJECTIVE.ArenaEntrantsPerPoint": 2,
     "OBJECTIVE.ArenaPoints": 3,
     "OBJECTIVE.ArenaRadiusCm": {
       "denominator": 1,
@@ -11116,6 +11117,10 @@
     "SHOWDOWN.UnlockDelaySec": {
       "ms": 10000,
       "unit": "ms"
+    },
+    "SKILL.BlankDamageGrowthPerLevel": {
+      "bp": 2050,
+      "unit": "ratio"
     },
     "SKILL.CooldownFloorSec": {
       "ms": 300,

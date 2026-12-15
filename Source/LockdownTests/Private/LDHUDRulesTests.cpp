@@ -1689,6 +1689,20 @@ bool FLDHUDCardFacesTest::RunTest(const FString& Parameters)
     LDHUD::FCardStats L1;L1.ADP2=Base.Value->Final.ADP2;L1.APP2=Base.Value->Final.APP2;L1.MaxHPP2=Base.Value->Final.MaxHPP2;L1.ResistP2=Base.Value->Final.ResistP2;
     LDHUD::FCardStats L10=L1;L10.Level=10;
     LDHUD::FCardStats Blueprint=L10;Blueprint.bShowScalingFormula=true;
+    LDHUD::FCardStats L16=L1;L16.Level=16;
+    const FLDDemoAbilityDefinition* Locked=nullptr;
+    FString LookupError;
+    if(!TestTrue(TEXT("Locked Q is available"),Catalog->FindAbility(TEXT("craft_q_targeted"),Locked,LookupError)&&Locked)){return false;}
+    TestTrue(TEXT("The L16 active card shows the same rounded blank as combat"),
+        LDHUD::ActiveCard(TEXT("craft_q_targeted"),&Content,L16).SentencePlain.Contains(LDHUD::DamageText(30562)));
+    const auto WithBlaze=LDHUD::CraftTerms(Content,*Locked,16,{FName(TEXT("build_blaze"))});
+    const auto NonAttack=LDHUD::CraftTerms(Content,*Locked,16,{FName(TEXT("build_blaze"))},true);
+    TestTrue(TEXT("Preview adds blaze at generic growth to the stronger blank and keeps both AP terms"),
+        WithBlaze.bValid&&!WithBlaze.Values.Effects.IsEmpty()&&WithBlaze.Values.Effects[0].BaseP2==30562+7050
+        &&WithBlaze.Values.Effects[0].APRatioBp==10500);
+    TestTrue(TEXT("Non-attack removes both direct damage contributions"),
+        NonAttack.bValid&&!NonAttack.Values.Effects.IsEmpty()&&NonAttack.Values.Effects[0].BaseP2==0
+        &&NonAttack.Values.Effects[0].APRatioBp==0);
     const auto Bad=[](const FString& Text){return Text.IsEmpty()||Text.Contains(TEXT("喷漆"))||Text.Contains(TEXT("守护"))||Text.Contains(TEXT("未知"))
         ||Text.Contains(TEXT("?"))||Text.Contains(TEXT("内容目录中找不到"))||Text.Contains(TEXT("同步中"));};
     TestTrue(TEXT("The approved catalog has actives, stats and cards"),
@@ -3563,7 +3577,8 @@ bool FLDHUDRulesReferenceTest::RunTest(const FString&)
             &&Line(LDTerms::MiniFlag).EndsWith(FString::Printf(TEXT("+%d 属性点。"),RulesParams.Objective.FlagPoints)));
         TestTrue(TEXT("The arena explains the survivor finish and the timeout damage tiebreak"),Line(LDTerms::Arena).Contains(TEXT("至少两人入场"))
             &&Line(LDTerms::Arena).Contains(TEXT("最后生还者提前获胜"))&&Line(LDTerms::Arena).Contains(TEXT("超时只比圈内生还者对圈内对手的伤害"))
-            &&Line(LDTerms::Arena).Contains(FString::Printf(TEXT("胜者得 入场人数×%d 属性点"),RulesParams.Objective.ArenaPoints)));
+            &&Line(LDTerms::Arena).Contains(FString::Printf(TEXT("胜者得 %d 属性点，入场每满 %d 人再加 1 点"),
+                RulesParams.Objective.ArenaPoints,RulesParams.Objective.ArenaEntrantsPerPoint)));
         TestTrue(TEXT("The locker rule says one opens at a time and what breaks it"),Line(LDTerms::Locker).Contains(TEXT("一次只能一个人开"))
             &&Line(LDTerms::Locker).Contains(TEXT("挨打或被硬控就断")));
         TestTrue(TEXT("The dealer rule says it flees, leaves and pays the last hit"),Line(LDTerms::Peddler).Contains(TEXT("不还手只逃"))
@@ -3599,6 +3614,7 @@ bool FLDHUDFieldSitePlatesTest::RunTest(const FString&)
 {
     FLDDemoContentParameters P;
     P.AirdropRewardPoints=2;P.Objective.FlagPoints=1;P.Objective.ArenaPoints=2;P.Explore.LockerPoints=1;P.Explore.LockerChannelMs=3000;
+    P.Objective.ArenaEntrantsPerPoint=3;
     P.Explore.PeddlerPoints=2;P.CampMarkHighPoints=1;P.CampMarkElitePoints=2;
     FLDAirdropView Drop;Drop.Phase=ELDAirdropPhase::Landed;
     TestEqualSensitive(TEXT("A drop names its points"),LDHUD::AirdropPlateName(Drop,&P,false),FString(TEXT("天降外卖 +2 属性点")));
@@ -3613,7 +3629,7 @@ bool FLDHUDFieldSitePlatesTest::RunTest(const FString&)
     TestEqualSensitive(TEXT("The own protected foot in the open flag is told first"),LDHUD::ObjectivePlateName(Goal,&P,true),FString(TEXT("喷漆小旗 · 保护中不算")));
     Goal.Kind=ELDObjectiveKind::Arena;
     TestEqualSensitive(TEXT("Before stepping across, the arena names both the reward and the commitment"),
-        LDHUD::ObjectivePlateName(Goal,&P,false),FString(TEXT("擂台 入场人数×2 属性点 · 只进不出")));
+        LDHUD::ObjectivePlateName(Goal,&P,false),FString(TEXT("擂台 2 属性点，入场每满3人+1 · 只进不出")));
     TestEqualSensitive(TEXT("Protection does not exempt an arena entrant from the rail"),
         LDHUD::ObjectivePlateName(Goal,&P,true),LDHUD::ObjectivePlateName(Goal,&P,false));
     // B-1: everyone sees the real channel bar; only the opener reads 你在开.

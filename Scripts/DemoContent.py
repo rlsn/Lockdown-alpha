@@ -1556,11 +1556,14 @@ def _validate_build_envelope(data):
     max_ap = params["STAT.AP.Max"]["p2"]
     max_hp = params["STAT.MaxHP.Max"]["p2"]
     max_resist = params["STAT.Resist.Max"]["p2"]
-    # G(L) = 1 + SKILL.GrowthPerLevel x (L - 1).
     top_level = data["progression"]["max_level"]
-    factor = checked_add(10000, checked_mul(top_level - 1, params["SKILL.GrowthPerLevel"]["bp"], "SKILL.GrowthPerLevel"),
-                         "SKILL.GrowthPerLevel")
-    grow = lambda amount, path: checked_mul(amount, factor, path) // 10000
+
+    def top_factor(key):
+        return checked_add(10000, checked_mul(top_level - 1, params[key]["bp"], key), key)
+
+    factor = top_factor("SKILL.GrowthPerLevel")
+    blank_factor = top_factor("SKILL.BlankDamageGrowthPerLevel")
+    grow = lambda amount, path, scale=factor: checked_mul(amount, scale, path) // 10000
     checked_add(grow(params["COMBAT.BurnPerSec"]["p2"], "COMBAT.BurnPerSec"),
                 checked_mul(max_ap, params["COMBAT.BurnAPRatioPerSec"]["bp"], "COMBAT.BurnAPRatioPerSec") // 10000, "COMBAT.BurnPerSec")
     # #198 reaction R = Base + (L - 1) x PerLevel + APRatio x AP; it never grows with G.
@@ -1569,10 +1572,12 @@ def _validate_build_envelope(data):
                            "COMBAT.ReactionBase")
     checked_add(reaction, checked_mul(max_ap, params["COMBAT.ReactionAPRatio"]["bp"], "COMBAT.ReactionAPRatio") // 10000,
                 "COMBAT.ReactionAPRatio")
+    deliveries = {row["id"] for row in data["abilities"]}
     for row in (*data["abilities"], *data["cards"], *data["recipes"]):
         for effect in all_effects(row):
             base = effect["base"]["p2"] if "base" in effect else 0
-            base = grow(base, row["id"])
+            blank_damage = row["id"] in deliveries and effect["op"] == "damage"
+            base = grow(base, row["id"], blank_factor if blank_damage else factor)
             if effect["op"] == "timed_stat_bonus":
                 for stat in effect.get("stats", {}).values():
                     for storage in ("p2", "bp"):

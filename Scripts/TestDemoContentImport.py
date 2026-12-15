@@ -386,6 +386,9 @@ class DemoContentImport(unittest.TestCase):
 
     def test_integer_overflow_and_checked_multiply_refuse(self):
         mutations = (
+            # At L16 the fixture's 5% generic step fits; the 15% blank step does not.
+            lambda data: next(row for row in data["abilities"] if row["id"] == "craft_q_directional")
+                ["effects"][0]["base"].update(value=3 * 10 ** 12),
             lambda data: data["camps"]["monsters"][0].update(reward_xp=demo.INT64_MAX),
             lambda data: data["parameters"].update({"XP.BaseToNext": demo.INT64_MAX}),
             lambda data: data["parameters"].update({"REWARD.PlayerXP.PerLevel": demo.INT64_MAX}),
@@ -399,6 +402,8 @@ class DemoContentImport(unittest.TestCase):
 
     def test_invalid_quantities_and_units_refuse(self):
         mutations = (
+            lambda data: data["parameters"].update({"OBJECTIVE.ArenaEntrantsPerPoint": 0}),
+            lambda data: data["parameters"]["SKILL.BlankDamageGrowthPerLevel"].update(value=1.0001),
             lambda data: data["parameters"]["STAT.AD.Base"].update(unit="hp"),
             lambda data: data["parameters"]["STAT.CritChance.Base"].update(value=1.0001),
             lambda data: data["parameters"]["STAT.CritChance.Base"].update(value=0.00001),

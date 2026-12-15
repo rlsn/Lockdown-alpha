@@ -125,6 +125,10 @@
       "unit": "ratio",
       "value": 0.09
     },
+    "SKILL.BlankDamageGrowthPerLevel": {
+      "unit": "ratio",
+      "value": 0.205
+    },
     "SKILL.NonAttackCostRatio": {
       "unit": "ratio",
       "value": 0.6
@@ -374,6 +378,7 @@
       "value": 900
     },
     "OBJECTIVE.ArenaPoints": 3,
+    "OBJECTIVE.ArenaEntrantsPerPoint": 2,
     "REGEN.OutOfCombatDelaySec": {
       "unit": "s",
       "value": 5

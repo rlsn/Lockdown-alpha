@@ -651,7 +651,8 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     }
     for (const auto& Field : {
         TPair<const TCHAR*, int32*>(TEXT("LIFE.SpawnChoiceCount"), &P.SpawnChoiceCount), {TEXT("OBJECTIVE.FlagPoints"), &O.FlagPoints},
-        {TEXT("OBJECTIVE.ArenaPoints"), &O.ArenaPoints}, {TEXT("DAILY.VoteCandidates"), &D.VoteCandidates},
+        {TEXT("OBJECTIVE.ArenaPoints"), &O.ArenaPoints}, {TEXT("OBJECTIVE.ArenaEntrantsPerPoint"), &O.ArenaEntrantsPerPoint},
+        {TEXT("DAILY.VoteCandidates"), &D.VoteCandidates},
         {TEXT("DAILY.PinballBounceCount"), &D.PinballBounceCount}, {TEXT("DAILY.GrowMaxStacks"), &D.GrowMaxStacks}, {TEXT("AFFIX.FridgePoints"), &A.FridgePoints},
         {TEXT("AFFIX.BonusPoints"), &A.BonusPoints},
         {TEXT("AFFIX.AuditSkillPointsMax"), &A.AuditSkillPointsMax}, {TEXT("AFFIX.AuditPoints"), &A.AuditPoints},
@@ -707,6 +708,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("STAT.CooldownHaste.Base"), TEXT("points"), TEXT("p2"), &P.CooldownHasteBaseP2, 0, MAX_int64},
         {TEXT("STAT.CooldownHaste.Max"), TEXT("points"), TEXT("p2"), &P.CooldownHasteMaxP2, 0, MAX_int64},
         {TEXT("SKILL.GrowthPerLevel"), TEXT("ratio"), TEXT("bp"), &P.SkillGrowthPerLevelBp, 0, 10000},
+        {TEXT("SKILL.BlankDamageGrowthPerLevel"), TEXT("ratio"), TEXT("bp"), &P.BlankDamageGrowthPerLevelBp, 0, 10000},
         {TEXT("SKILL.NonAttackCostRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.CostBp, 1, 10000},
         {TEXT("SKILL.NonAttackUnitRangeRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.UnitRangeBp, 0, 10000},
         {TEXT("SKILL.NonAttackDirectionRangeRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.DirectionRangeBp, 0, 10000},

@@ -108,9 +108,9 @@ bool FLDPacingArenaTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestTrue(TEXT("Approved: a 40 s arena of 900 cm; its winner takes 3 points, the mini flag 1"),
+    bool bGood = TestTrue(TEXT("Approved: a 40 s arena of 900 cm; base 3 plus one per pair, the mini flag 1"),
         P.Objective.ArenaMs == 40000 && P.Objective.ArenaRadiusCm.Numerator == 900 * P.Objective.ArenaRadiusCm.Denominator
-        && P.Objective.ArenaPoints == 3 && P.Objective.FlagPoints == 1);
+        && P.Objective.ArenaPoints == 3 && P.Objective.ArenaEntrantsPerPoint == 2 && P.Objective.FlagPoints == 1);
     FLDObjectiveState State;
     FString Error;
     const FVector Flagpole(4000, 2000, 0);
@@ -121,11 +121,27 @@ bool FLDPacingArenaTest::RunTest(const FString& Parameters)
         && State.View.Phase == ELDObjectivePhase::Open && State.View.CentreCm.Equals(Flagpole) && State.View.ClosesAtT == Open + 40000);
     bGood &= TestTrue(TEXT("The circle is the approved radius"), State.IsInside(Flagpole + FVector(900, 0, 0))
         && !State.IsInside(Flagpole + FVector(901, 0, 0)));
+    FLDObjectiveState Scoreless = State;
+    const TArray<LDFieldPacing::FPresence> Pair = {At(1, Flagpole), At(2, Flagpole)};
+    bGood &= TestTrue(TEXT("Two entrants still inside without scoring time out with no reward"),
+        !Scoreless.SettleArena(Open, Pair) && Scoreless.SettleArena(Scoreless.View.ClosesAtT, Pair)
+        && Scoreless.View.Phase == ELDObjectivePhase::Expired && !Scoreless.View.Winner.IsValid());
     State.NoteArenaDamage(At(1, Flagpole).Contender, 500, Open + 1000);
     State.NoteArenaDamage(At(2, Flagpole).Contender, 300, Open + 2000);
     State.NoteArenaDamage(At(2, Flagpole).Contender, 200, Open + 3000);
     State.NoteArenaDamage(At(3, Flagpole).Contender, 900, Open + 4000);
     const FVector Inside = Flagpole + FVector(100, 0, 0), Outside = Flagpole + FVector(2000, 0, 0);
+    FLDObjectiveState Crowd = State;
+    Crowd.NoteArenaDamage(At(4, Inside).Contender, 100, Open + 5000);
+    const TArray<LDFieldPacing::FPresence> Four = {At(1, Inside), At(2, Inside), At(3, Inside), At(4, Inside)};
+    Crowd.NoteArenaEntry(At(5, Inside).Contender, Inside);
+    Crowd.NoteArenaEntry(At(1, Inside).Contender, Inside);
+    bGood &= TestTrue(TEXT("Five distinct entrants, four survivors and scorers; a repeat entry does not add a sixth"),
+        !Crowd.SettleArena(Open + 6000, Four) && Crowd.SettleArena(Crowd.View.ClosesAtT, Four)
+        && Crowd.View.Winner == At(3, Inside).Contender && Crowd.ArenaEntrants.Num() == 5
+        && P.Objective.ArenaWinnerPoints(Crowd.ArenaEntrants.Num()) == 5);
+    Crowd.NoteArenaEntry(At(6, Inside).Contender, Inside);
+    bGood &= TestEqual(TEXT("The closed arena ignores late arrivals"), Crowd.ArenaEntrants.Num(), 5);
     bGood &= TestEqual(TEXT("The most damage inside wins"), State.ArenaWinner({At(1, Inside), At(2, Inside), At(3, Inside)}),
         At(3, Inside).Contender);
     bGood &= TestEqual(TEXT("A tie goes to the earlier last hit"), State.ArenaWinner({At(1, Inside), At(2, Inside), At(3, Outside)}),

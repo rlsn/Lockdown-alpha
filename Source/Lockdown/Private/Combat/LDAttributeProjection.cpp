@@ -224,7 +224,7 @@ private:
     }
 
     // Spec §6.1: every installed card once by serial (ascending), a catalog card on a target of its form; its effects grown
-    // for the build level (LDSkillGrowth::GrowEffect, the same rule as an active's value set).
+    // for the build level (LDSkillGrowth::GrowEffect with the generic skill step).
     bool ResolveCards()
     {
         const FLDDemoContentParameters& P = Content.Parameters;

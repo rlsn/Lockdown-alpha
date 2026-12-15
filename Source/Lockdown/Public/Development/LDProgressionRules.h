@@ -496,7 +496,7 @@ namespace LDProgression
     LOCKDOWN_API int32 CardOfferSize(const FLDDemoContentParameters& Parameters, ELDCardOfferSource Source);
     // Kind's build part for Build: one card offer of the kind's source (BuildDraw, HighMarker and CardOffer the ordinary
     // field reward offer). DataInvalid for None.
-    // PointScale multiplies an attribute-point result (the arena pays per entrant); every other reward passes 1.
+    // For the arena PointScale is the distinct entrants locked at close; for other rewards it multiplies points.
     LOCKDOWN_API ELDGrowthReason DrawFieldReward(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
         ELDFieldRewardKind Kind, uint64 Seed, FFieldGrant& Out, int32 PointScale = 1);
     // Private per-event random material of one recipient's field reward.

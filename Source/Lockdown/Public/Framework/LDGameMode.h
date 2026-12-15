@@ -715,7 +715,7 @@ private:
     // The authority ms of the last Transactions pacing pass (damage since then interrupts a locker).
     int64 PacingCheckedAtMs = 0;
     TSet<FLDDeathKey> BountyDeaths;
-    // The arena winner judged at its close, paid at the next Transactions boundary: ArenaPoints per entrant of that opening.
+    // The arena winner and distinct entrant count lock at close, before the next Transactions boundary.
     bool bObjectiveRewardOwed = false;
     int32 ObjectiveRewardScale = 1;
     // Draws the daily modifiers and plans the objectives, lockers and dealer of a new match. False on a fault.

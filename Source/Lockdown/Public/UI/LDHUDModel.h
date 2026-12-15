@@ -140,7 +140,7 @@ namespace LDHUD
         // Each placeholder's value, in template order ("?" when it reads nothing).
         TArray<FString> Values;
     };
-    // Renders an active's card template (LDDemoCardText) against its value set grown for Stats.Level (G(L)). The glossary
+    // Renders a card template against its generically grown effects. ActiveCard handles delivery growth. The glossary
     // keywords (LDTerms::CardKeywords) are wrapped in <b>…</> in Rich.
     LOCKDOWN_API FCardText CardText(const FString& Template,const FLDDemoAbilityValues& Values,const FCardStats& Stats,
         int64 GrowthPerLevelBp);
