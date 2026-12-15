@@ -6,6 +6,8 @@
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
 #include "Engine/World.h"
+#include "NavigationSystem.h"
+#include "NavMesh/RecastNavMesh.h"
 
 // Phase 2F 终局双路猫鼠 (APP_SPEC §2.2, CONTENT_AND_BALANCE): the carrier chase of the final's emblem and the F3 escort's box.
 // The rules are pure (Framework/LDTurfRush.h: FLDCarrierLocator, FLDCarrierPing, FLDCarrierHeat, FLDZoneChannelHolds;
@@ -19,6 +21,38 @@ namespace LDGameModeChaseDetail
 constexpr int64 PathSampleMs = 250;
 
 double Cm(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
+
+// The field navigation as the traversal audit's route grid: every navmesh polygon linked to the turf's (the audit floods
+// the same way from the capture point). False without navigation there.
+bool FieldGrid(UWorld& World, const FLDDemoContentSnapshot& Content, const FVector& TurfCm, LDFieldEscort::FRouteGrid& Out)
+{
+    UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(&World);
+    const ARecastNavMesh* Recast = Nav ? Cast<ARecastNavMesh>(Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate)) : nullptr;
+    FCollisionShape Capsule;
+    FString Error;
+    if (!Recast || !ULDMapRegistry::ContentCapsule(Content, Capsule, Error)) { return false; }
+    const double Radius = Capsule.GetCapsuleRadius();
+    const NavNodeRef Start = Recast->FindNearestPoly(TurfCm, FVector(Radius * 2., Radius * 2., 180.));
+    if (Start == INVALID_NAVNODEREF) { return false; }
+    TSet<NavNodeRef> Reached{Start};
+    TArray<NavNodeRef> Open{Start}, Neighbours;
+    TArray<FVector> Vertices;
+    while (!Open.IsEmpty())
+    {
+        const NavNodeRef Poly = Open.Pop(EAllowShrinking::No);
+        Vertices.Reset();
+        if (Recast->GetPolyVerts(Poly, Vertices)) { Out.Add(Vertices); }
+        Neighbours.Reset();
+        Recast->GetPolyNeighbors(Poly, Neighbours);
+        for (const NavNodeRef Next : Neighbours)
+        {
+            bool bAlready = false;
+            Reached.Add(Next, &bAlready);
+            if (!bAlready) { Open.Add(Next); }
+        }
+    }
+    return !Out.IsEmpty();
+}
 }
 
 FLDCarrierLocator ALDGameMode::ChaseLocator() const
@@ -87,50 +121,82 @@ void ALDGameMode::BeginChase(const TArray<FLDTurfGate>& Gates)
     if (!DemoContent || !Registry || !Geometry) { return; }
     const FLDDemoContentParameters& P = DemoContent->Get().Parameters;
     // 加速带: the level's final_boost_* pads (optional semantic points); a body steps on one within the pickup radius.
+    TArray<FLDChaseFinal::FPad> Authored;
     for (const FLDDemoWorldAnchor& Anchor : Geometry->Anchors)
     {
         if (Anchor.Kind != ELDDemoWorldAnchorKind::FinalBoost) { continue; }
         if (const FLDMapBinding* Binding = Registry->Resolve(FName(*Anchor.Id), Registry->Generation))
         {
-            Chase.Pads.Add({FName(*Anchor.Id), Binding->Position});
+            Authored.Add({FName(*Anchor.Id), Binding->Position});
         }
     }
-    Chase.Pads.Sort([](const FLDChaseFinal::FPad& A, const FLDChaseFinal::FPad& B) { return A.Id.LexicalLess(B.Id); });
-    Chase.PadRadiusCm = Chase.Pads.IsEmpty() ? 0. : LDGameModeChaseDetail::Cm(P.TurfPickupRadiusCm);
-    for (const FLDChaseFinal::FPad& Pad : Chase.Pads) { Showdown.BoostPadsCm.Add(Pad.CentreCm); }
-    Showdown.BoostRadiusCm = float(Chase.PadRadiusCm);
+    Authored.Sort([](const FLDChaseFinal::FPad& A, const FLDChaseFinal::FPad& B) { return A.Id.LexicalLess(B.Id); });
     // The main and the side route from the turf to each gate (the runtime port of the traversal audit's RouteGrid.Routes).
     const double SeparationCm = LDGameModeChaseDetail::Cm(P.Chase.RouteSeparationCm);
     const FVector Turf(CaptureCircle.CenterCm.X, CaptureCircle.CenterCm.Y, TurfFloorZ);
+    LDFieldEscort::FRouteGrid Grid;
+    bool bGridRead = false;
     for (int32 Index = 0; Index < Gates.Num(); ++Index)
     {
         const FVector Gate(Gates[Index].CentreCm.X, Gates[Index].CentreCm.Y, GateFloorZ.IsValidIndex(Index) ? GateFloorZ[Index] : TurfFloorZ);
         LDFieldEscort::FRoutePair& Routes = Chase.Routes.AddDefaulted_GetRef();
+        const double ExemptCm = LDFieldEscort::EndExemptCm(SeparationCm, Gates[Index].RadiusCm);
         LDFieldEscort::ExtractRoutes([this](const FVector& A, const FVector& B, TArray<FVector>& Out) { return ChaseWalk(A, B, Out); },
-            [this](const FVector& Aim, FVector& Out) { return ChaseFoot(Aim, Out); }, Turf, Gate, SeparationCm,
-            LDFieldEscort::EndExemptCm(SeparationCm, Gates[Index].RadiusCm), Routes);
-        UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_ROUTES gate=%s main_cm=%.0f side_cm=%.0f separation_cm=%.0f side=%d"),
-            *Gates[Index].Id.ToString(), Routes.MainCm, Routes.SideCm, SeparationCm, Routes.HasSide() ? 1 : 0);
+            [this](const FVector& Aim, FVector& Out) { return ChaseFoot(Aim, Out); }, Turf, Gate, SeparationCm, ExemptCm, Routes);
+        const TCHAR* SideSource = Routes.HasSide() ? TEXT("detour") : TEXT("none");
+        // A side route only a second waypoint keeps off the main street: the traversal audit's route grid finds it.
+        if (Routes.HasMain() && !Routes.HasSide())
+        {
+            if (!bGridRead)
+            {
+                bGridRead = true;
+                LDGameModeChaseDetail::FieldGrid(*GetWorld(), *DemoContent, Turf, Grid);
+            }
+            TArray<TArray<FVector>> Found;
+            Grid.Routes(Turf, Gate, 2, SeparationCm, ExemptCm, Found);
+            if (Found.Num() >= 2)
+            {
+                Routes.Side = MoveTemp(Found[1]);
+                LDFieldEscort::SimplifyPolyline(Routes.Side, LDFieldEscort::FRouteGrid::CellCm * .5);
+                Routes.SideCm = LDFieldEscort::PolylineCm(Routes.Side);
+                SideSource = TEXT("grid");
+            }
+        }
+        UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_ROUTES gate=%s main_cm=%.0f side_cm=%.0f separation_cm=%.0f side=%d side_source=%s"),
+            *Gates[Index].Id.ToString(), Routes.MainCm, Routes.SideCm, SeparationCm, Routes.HasSide() ? 1 : 0, SideSource);
     }
+    // 零地编: without an authored pad, one pad per side route at its entry where it leaves the main route (DeriveBoostPad),
+    // outside the turf's and the gates' circles.
+    const double RadiusCm = LDGameModeChaseDetail::Cm(P.TurfPickupRadiusCm);
+    double GateClearCm = 0.;
+    for (const FLDTurfGate& Each : Gates) { GateClearCm = FMath::Max(GateClearCm, double(Each.RadiusCm) + RadiusCm); }
+    TArray<FVector> AuthoredCm, PadsCm;
+    for (const FLDChaseFinal::FPad& Pad : Authored) { AuthoredCm.Add(Pad.CentreCm); }
+    const bool bDerived = LDFieldEscort::PlanBoostPads(AuthoredCm, Chase.Routes, RadiusCm,
+        [this](const FVector& Aim, FVector& Out) { return ChaseFoot(Aim, Out); }, PadsCm, CaptureCircle.RadiusCm + RadiusCm, GateClearCm);
+    if (bDerived)
+    {
+        for (int32 Index = 0; Index < PadsCm.Num(); ++Index)
+        {
+            Chase.Pads.Add({FName(*FString::Printf(TEXT("derived_boost_%d"), Index)), PadsCm[Index]});
+        }
+    }
+    else { Chase.Pads = MoveTemp(Authored); }
+    Chase.PadRadiusCm = Chase.Pads.IsEmpty() ? 0. : RadiusCm;
+    for (const FLDChaseFinal::FPad& Pad : Chase.Pads) { Showdown.BoostPadsCm.Add(Pad.CentreCm); }
+    Showdown.BoostRadiusCm = float(Chase.PadRadiusCm);
     for (const FLDChaseFinal::FPad& Pad : Chase.Pads)
     {
-        const auto Off = [&Pad](const TArray<FVector>& Route)
-        {
-            double Best = -1.;
-            for (int32 Index = 0; Index + 1 < Route.Num(); ++Index)
-            {
-                const double D = FMath::PointDistToSegment(FVector(Pad.CentreCm.X, Pad.CentreCm.Y, 0.), FVector(Route[Index].X, Route[Index].Y, 0.),
-                    FVector(Route[Index + 1].X, Route[Index + 1].Y, 0.));
-                Best = Best < 0. ? D : FMath::Min(Best, D);
-            }
-            return Best;
-        };
         const LDFieldEscort::FRoutePair* Routes = Chase.Routes.IsEmpty() ? nullptr : &Chase.Routes[0];
-        UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_BOOST_PAD id=%s pos=%s main_off_cm=%.0f side_off_cm=%.0f"), *Pad.Id.ToString(),
-            *LDLog::Cm(Pad.CentreCm), Routes ? Off(Routes->Main) : -1., Routes ? Off(Routes->Side) : -1.);
+        double ForkCm = -1.;
+        if (Routes && Routes->HasSide() && !LDFieldEscort::ForkAlongCm(Routes->Side, Routes->Main, RadiusCm, ForkCm)) { ForkCm = -1.; }
+        const auto Off = [&Pad](const TArray<FVector>& Route) { return Route.IsEmpty() ? -1. : LDFieldEscort::DistanceToPolylineCm(Pad.CentreCm, Route); };
+        UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_BOOST_PAD id=%s source=%s pos=%s main_off_cm=%.0f side_off_cm=%.0f side_along_cm=%.0f fork_along_cm=%.0f"),
+            *Pad.Id.ToString(), bDerived ? TEXT("derived") : TEXT("authored"), *LDLog::Cm(Pad.CentreCm), Routes ? Off(Routes->Main) : -1.,
+            Routes ? Off(Routes->Side) : -1., Routes && Routes->HasSide() ? LDFieldEscort::ProjectAlongCm(Routes->Side, Pad.CentreCm) : -1., ForkCm);
     }
-    UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_BOOST_PADS count=%d radius_cm=%.0f state=%s"), Chase.Pads.Num(), Chase.PadRadiusCm,
-        Chase.Pads.IsEmpty() ? TEXT("off") : TEXT("on"));
+    UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_BOOST_PADS count=%d radius_cm=%.0f state=%s source=%s"), Chase.Pads.Num(), Chase.PadRadiusCm,
+        Chase.Pads.IsEmpty() ? TEXT("off") : TEXT("on"), bDerived ? TEXT("derived") : TEXT("authored"));
 }
 
 bool ALDGameMode::StepChaseBeforeRush(const FLDGameplayWritePermit& Permit, int64 AtMs, TArray<FLDTurfBodySample>& Bodies, FString& Error)

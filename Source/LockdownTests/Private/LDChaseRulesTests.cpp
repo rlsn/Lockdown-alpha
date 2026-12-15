@@ -248,8 +248,8 @@ bool FLDChaseRoutesTest::RunTest(const FString&)
     return bGood;
 }
 
-// 加速带 (final_boost_*): optional semantic pads. None placed (the Demo world today) boosts nobody; a pad boosts a body once
-// per step onto it, never while it keeps standing there, and again after it left.
+// 加速带 (final_boost_*): optional semantic pads (without one the pads are derived from the routes, DerivedBoostPads). An empty
+// pad list boosts nobody; a pad boosts a body once per step onto it, never while it keeps standing there, and again after it left.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChaseBoostPadsTest, "Lockdown.Rules.TurfRush.BoostPads",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDChaseBoostPadsTest::RunTest(const FString&)
@@ -279,6 +279,102 @@ bool FLDChaseBoostPadsTest::RunTest(const FString&)
     LDTurfRush::StepPads(Pads, 150., {{A, FVector(400, 0, 0)}}, OnPad, Entered);
     LDTurfRush::StepPads(Pads, 150., {{A, FVector(0, 100, 0)}}, OnPad, Entered);
     bGood &= TestTrue(TEXT("Leaving and stepping back on boosts again"), Entered.Num() == 1 && Entered[0].Key == A);
+    return bGood;
+}
+
+// 加速带零地编: without an authored final_boost_* the pad stands at the side route's entry, one pickup radius or more past
+// where it leaves the main route and off the main route's reach; authored pads always win; a route pair without a side route
+// places none.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChaseDerivedBoostPadsTest, "Lockdown.Rules.TurfRush.DerivedBoostPads",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDChaseDerivedBoostPadsTest::RunTest(const FString&)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    const FLDDemoContentParameters* P = LDChaseRulesTests::Approved(*this, Catalog);
+    if (!P) { return false; }
+    const FLDDemoRational& Pick = P->TurfPickupRadiusCm;
+    const double Radius = Pick.Denominator > 0 ? double(Pick.Numerator) / double(Pick.Denominator) : 0.;
+    bool bGood = TestTrue(TEXT("The pad radius is the pickup radius"), Radius > 0.);
+    // The main route runs east over a bridge; the side route shares it to x = 3000 (the bridge's east mouth), then turns north
+    // up the slope, runs east and comes back down to the gate.
+    LDFieldEscort::FRoutePair Routes;
+    Routes.Main = {FVector(0, 0, 0), FVector(10000, 0, 0)};
+    Routes.Side = {FVector(0, 0, 0), FVector(3000, 0, 0), FVector(3000, 2000, 0), FVector(10000, 2000, 0), FVector(10000, 0, 0)};
+    Routes.MainCm = LDFieldEscort::PolylineCm(Routes.Main);
+    Routes.SideCm = LDFieldEscort::PolylineCm(Routes.Side);
+    const auto Ground = [](const FVector& Aim, FVector& Out) { Out = Aim; return true; };
+    double Fork = -1.;
+    bGood &= TestTrue(TEXT("The side route leaves the main route at the bridge's east mouth"),
+        LDFieldEscort::ForkAlongCm(Routes.Side, Routes.Main, Radius, Fork) && FMath::IsNearlyEqual(Fork, 3000., Radius / 4. + 1.));
+    TArray<FVector> Pads;
+    bGood &= TestTrue(TEXT("Without an authored pad the pads are derived"), LDFieldEscort::PlanBoostPads({}, {Routes}, Radius, Ground, Pads));
+    bGood &= TestTrue(FString::Printf(TEXT("One pad on the side route's entry (%s)"), Pads.IsEmpty() ? TEXT("-") : *Pads[0].ToString()),
+        Pads.Num() == 1 && FMath::IsNearlyEqual(Pads[0].X, 3000., 1.) && Pads[0].Y > Radius && Pads[0].Y <= Radius + Radius / 4. + 1.
+        && LDFieldEscort::DistanceToPolylineCm(Pads[0], Routes.Side) < 1.
+        && LDFieldEscort::ProjectAlongCm(Routes.Side, Pads[0]) >= Fork + Radius - 1.);
+    // No walkable ground at the first spots: the next legal ground along the side route.
+    const auto Ledge = [Radius](const FVector& Aim, FVector& Out) { Out = Aim; return Aim.Y > 3. * Radius; };
+    FVector Pad;
+    bGood &= TestTrue(TEXT("The pad goes to the first legal ground past the fork"), LDFieldEscort::DeriveBoostPad(Routes, Radius, Ledge, Pad)
+        && Pad.Y > 3. * Radius && Pad.Y <= 3. * Radius + Radius / 4. + 1.);
+    // A side route that leaves the main one inside the turf: its pad waits outside the turf's circle.
+    LDFieldEscort::FRoutePair Square;
+    Square.Main = {FVector(0, 0, 0), FVector(10000, 0, 0)};
+    Square.Side = {FVector(0, 0, 0), FVector(0, 2000, 0), FVector(10000, 2000, 0), FVector(10000, 0, 0)};
+    Square.MainCm = LDFieldEscort::PolylineCm(Square.Main);
+    Square.SideCm = LDFieldEscort::PolylineCm(Square.Side);
+    bGood &= TestTrue(TEXT("Never inside the turf: the pad stands past its edge"), LDFieldEscort::DeriveBoostPad(Square, Radius, Ground, Pad, 600., 400.)
+        && FMath::IsNearlyZero(Pad.X, 1.) && Pad.Y > 600. && Pad.Y <= 600. + Radius / 4. + 1.);
+    // An authored pad wins.
+    const TArray<FVector> Authored{FVector(5000, -800, 0)};
+    bGood &= TestTrue(TEXT("An authored final_boost_* is kept as placed"), !LDFieldEscort::PlanBoostPads(Authored, {Routes}, Radius, Ground, Pads)
+        && Pads.Num() == 1 && Pads[0].Equals(Authored[0]));
+    // A single bridge: no side route, no pad.
+    LDFieldEscort::FRoutePair Bridge = Routes;
+    Bridge.Side.Reset();
+    Bridge.SideCm = -1.;
+    bGood &= TestTrue(TEXT("Without a side route no pad is placed"), LDFieldEscort::PlanBoostPads({}, {Bridge}, Radius, Ground, Pads) && Pads.IsEmpty());
+    // Two gates whose side routes share the entry count it once.
+    bGood &= TestTrue(TEXT("A shared entry is one pad"), LDFieldEscort::PlanBoostPads({}, {Routes, Routes}, Radius, Ground, Pads) && Pads.Num() == 1);
+    return bGood;
+}
+
+// The runtime port of the traversal audit's route grid: on two streets between two squares (a short north one, a long
+// south one) the first route takes the north street and the second, kept 400 cm off it past 650 cm of either end, the south
+// one; with the south street gone there is no second route. The cell staircase simplifies to the street's corners.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChaseRouteGridTest, "Lockdown.Rules.TurfRush.ChaseRouteGrid",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDChaseRouteGridTest::RunTest(const FString&)
+{
+    const auto Rect = [](double X0, double Y0, double X1, double Y1)
+    { return TArray<FVector>{FVector(X0, Y0, 0), FVector(X1, Y0, 0), FVector(X1, Y1, 0), FVector(X0, Y1, 0)}; };
+    const FVector A(0, 0, 0), B(6000, 0, 0);
+    const auto Build = [&](bool bSouth)
+    {
+        LDFieldEscort::FRouteGrid Grid;
+        Grid.Add(Rect(-200, -1000, 200, 1000));
+        Grid.Add(Rect(5800, -1000, 6200, 1000));
+        Grid.Add(Rect(200, 200, 5800, 600));
+        if (bSouth) { Grid.Add(Rect(200, -1000, 5800, -600)); }
+        return Grid;
+    };
+    TArray<TArray<FVector>> Routes;
+    Build(true).Routes(A, B, 2, 400., 650., Routes);
+    bool bGood = TestEqual(TEXT("Two streets, two routes"), Routes.Num(), 2);
+    if (Routes.Num() == 2)
+    {
+        bGood &= TestTrue(TEXT("The first route is the north street"), LDFieldEscort::DistanceToPolylineCm(FVector(3000, 400, 0), Routes[0]) < 300.);
+        bGood &= TestTrue(TEXT("The second route is the south street, 400 cm apart past the ends"),
+            LDFieldEscort::DistanceToPolylineCm(FVector(3000, -800, 0), Routes[1]) < 300.
+            && LDFieldEscort::RoutesSeparated(Routes[0], Routes[1], 400., 650.));
+        TArray<FVector> Simple = Routes[1];
+        LDFieldEscort::SimplifyPolyline(Simple, 25.);
+        bGood &= TestTrue(FString::Printf(TEXT("The staircase simplifies to a few corners (%d of %d points)"), Simple.Num(), Routes[1].Num()),
+            Simple.Num() >= 2 && Simple.Num() <= 12 && Simple[0].Equals(Routes[1][0]) && Simple.Last().Equals(Routes[1].Last())
+            && FMath::IsNearlyEqual(LDFieldEscort::Length2DCm(Simple), LDFieldEscort::Length2DCm(Routes[1]), LDFieldEscort::Length2DCm(Routes[1]) * .1));
+    }
+    Build(false).Routes(A, B, 2, 400., 650., Routes);
+    bGood &= TestEqual(TEXT("One street, one route"), Routes.Num(), 1);
     return bGood;
 }
 #endif

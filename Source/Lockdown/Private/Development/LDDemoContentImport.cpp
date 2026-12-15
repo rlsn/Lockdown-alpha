@@ -820,6 +820,36 @@ bool ChaseParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         && Check.Require(C.SonarDelayMs <= M.GhostDelayMs, F.Path, TEXT("跑没影's sonar delay is at least everyone's"));
 }
 
+// Phase 2F 终局 AI (OPPONENT_AI.md): the interrupt reserve, the read rush margin, the route detours, the pulse turn, the stall
+// guard, the ambush and interception offsets and the dead prize margin.
+bool FinalAIParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
+{
+    FLDDemoAIParameters& A = P.AI;
+    struct FFixedField { const TCHAR* Key; const TCHAR* Unit; const TCHAR* Storage; int64* Out; int64 Min; int64 Max; };
+    for (const FFixedField& Field : {
+        FFixedField{TEXT("AI.ReserveReleaseHPRatio"), TEXT("ratio"), TEXT("bp"), &A.ReserveReleaseHPBp, 0, 10000},
+        {TEXT("AI.ReserveExecuteHPRatio"), TEXT("ratio"), TEXT("bp"), &A.ReserveExecuteHPBp, 0, 10000},
+        {TEXT("AI.ChannelEtaMarginSec"), TEXT("ms"), TEXT("ms"), &A.ChannelEtaMarginMs, 0, MAX_int32},
+        {TEXT("AI.PulseTurnWindowSec"), TEXT("ms"), TEXT("ms"), &A.PulseTurnWindowMs, 1, MAX_int32},
+        {TEXT("AI.CarryStallGuardSec"), TEXT("ms"), TEXT("ms"), &A.CarryStallGuardMs, 1, MAX_int32},
+        {TEXT("AI.DeadEmblemMarginSec"), TEXT("ms"), TEXT("ms"), &A.DeadEmblemMarginMs, 0, MAX_int32}})
+    {
+        if (!F.Fixed(Field.Key, Field.Unit, Field.Storage, *Field.Out, Field.Min, Field.Max)) { return false; }
+    }
+    for (const auto& Field : {TPair<const TCHAR*, FLDDemoRational*>(TEXT("AI.RouteBlockRadiusCm"), &A.RouteBlockRadiusCm),
+        {TEXT("AI.AmbushGateOffsetCm"), &A.AmbushGateOffsetCm}, {TEXT("AI.InterceptLeadCm"), &A.InterceptLeadCm}})
+    {
+        if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Value, true)) { return false; }
+    }
+    if (!F.SmallInt(TEXT("AI.RouteBlockCount"), A.RouteBlockCount, 1, 8) || !F.SmallInt(TEXT("AI.BridgeBrawlCount"), A.BridgeBrawlCount, 1, 8))
+    {
+        return false;
+    }
+    return Check.Require(A.CarryStallGuardMs < P.Chase.OverheatStallMs, F.Path,
+            TEXT("the carrier's stall guard acts before the overheat"))
+        && Check.Require(A.PulseTurnWindowMs <= P.Chase.SonarPulseMs, F.Path, TEXT("the pulse turn window fits one sonar period"));
+}
+
 bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
 {
     FFields F(Check, Value, TEXT("content.parameters"));
@@ -1196,7 +1226,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
     }
     if (!Check.Require(P.VisionRange.IsValid(),F.Path,TEXT("vision height thresholds and radius scales must form a valid range"))) { return false; }
     if (!PacingParameters(F, P, Check) || !EconomyParameters(F, P, Check) || !MatchLoopParameters(F, P, Check)
-        || !ChaseParameters(F, P, Check)) { return false; }
+        || !ChaseParameters(F, P, Check) || !FinalAIParameters(F, P, Check)) { return false; }
     FLDShowdownParameters Showdown;
     FString ShowdownError;
     if (!FLDShowdownParameters::FromContent(P, Showdown, ShowdownError))

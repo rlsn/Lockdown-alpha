@@ -29,12 +29,12 @@
 - **质变目标（流派）**（`DrawOfferBreakoutGoal` / `DrawBreakoutGoal`）：在 AI 第一次看到选牌（通常是开局 R0 的 `Opening` 选牌）时决定。先按 `AI.BreakoutChance` 掷一次（选手 id + 世代的确定性哈希）；通过后，从候选牌中挑出属于某套 `bAIGoal` 为真的 `LDBreakoutPresets` 样板的牌，按同一哈希确定性地选一张并直接选它（不跳过），流派取含这张牌的样板（多套时同样按哈希随机）。候选牌都不属于任何样板、或第一次选牌在 AI 看到前已结算时，退回旧规则：按 `AI.BreakoutChance` 抽一套样板，同房座位轮换使目标尽量不重复。之后选牌对流派牌加 `AI.BreakoutCardScore`，样板指定的属性成为主属性且不被洗点；流派决定前加点按构筑权重。
 - **加点**：按 `LDMilestones` 的点数（含已装牌的点）依次把主属性推到一档、二档，再把体格推到一档（不让任何流派只靠基础生命作战），然后主属性推到三档（经验只到最后一段野外为止），再把副属性推到一档、二档，之后均衡；没有指定属性的质变目标时，主属性取构筑权重最重的相关属性，副属性取次重的；
   商店差点时只退“备用点”：主副属性在三档之前一点不退，其他属性只退已达档位以上的点，从不跌破已达的档位。
-- **野外**：低血撤退并拾取视野内血包；未撤退时，只有缺血达到 `AI.OrbDetourMissingRatio`，或动量低于静息值 `MOMENTUM.Start` 达到该比例（高出静息值的动量空闲后会回落，不值得绕路）才离开差事去捡，营地战中不捡。已选的拾取目标只在“血未满或动量低于静息值”时保留；走去的路线已完成却仍停在拾取半径外（球在导航网格外，服务端不会发放）时，该球按寻路失败抑制，转去下一件差事，不在球旁原地等待。其余可选差事**统一打分**（`ChooseErrand`）：遭遇战、空投、小旗 / 擂台、二手商人、外卖柜、猎杀热搜各自先过原有资格门槛（血量、距离、等级差），再折算成“XP 当量 ÷ 所需毫秒”，与最佳营地的速率（`SelectCamp`）比较，只有严格高于打野才去做，同分按旧顺序。全部只用已批准数值：1 属性点按本级 `XPToNext ÷ PointsPerLevel`（满级按独立参数 `AI.MaxLevelPointXP`，与玩家的溢出阶梯解耦，`LDOpponentPolicy::PointValueXP`）折 XP；事件价值含 Phase 2D 头奖（小旗 `FlagRewardXP`、擂台 `ArenaRewardXP` + 夹在 5–7 的擂主点、按野外段的外卖 XP）；时间 = 直线步行 + 等待（空投落地、目标开放）+ 持有 / 读条 / 击杀时间（击杀按营地成本模型估算）。交战期望 = 胜率 × 击杀 XP（含等级差缩放与热搜悬赏，悬赏点数读公开的头顶赏金池并夹在 `REWARD.BountyPoints`–`BountyMaxPoints`）−（1 − 胜率）× 复活等待 × 打野速率；胜率用镜像代理 `自HP×自上限 ÷ (自HP×自上限 + 敌HP×敌上限)`，期望不为正不打；射程内期望为正的对手无论打野收益都打。营地战开始后只有交战能打断它。故空投离落地还早时，先刷附近营地还是守点取决于两者每秒价值（Phase 2D 外卖头奖变大后，L1 在落地前 45 s 守点已胜过身边的小野营地）。视野内的属性回血球（`point_orb` POI，差事 `Orb`、理由 `TakeOrb`）按 `ORB.PointOrbPoints` 点折 XP ÷ 步行时间参与同一打分；走到却没捡到（已达本事件限捡数）的球按到访间隔跳过；球不作为探索或撤离目标。不开亏本仗：血量低于 `AI.ResumeFarmHPBp` 时，不对新对手开战；可见对手当前血量高于自己时，也不开战。已在追的目标在预算内照追。获取半径内，若对手的当前血量和血量上限都高于自己，就以 `AvoidStronger` 撤离，打营地时也一样。打野选营时按（营地经验 + 公开标记首清属性点折 XP + 自己个人委托的奖励）÷（直线步行时间 + 估算清营时间）排序，标记不再无条件优先；委托只从自己的所有者视图读（`FLDOpponentSelf::Commission`），未完成未作废的大野委托营地加全额委托经验 + `COMMISSION.ElitePoints` 点，每个中野委托营地加中野奖励 + `COMMISSION.MidPoints` 点（Phase 2D 先清先结，任一座即完成），段末之后不加分；休眠营地（公开 `CampActivation` 里不在活跃池的）不进 POI，其后依次比较可见成员、上次到访、距离和 id。营地成本模型（`EstimateCampCost`）不只算普攻：`OwnOutput` 把连击均值、普攻暴击期望和各攻击技能（含已装构筑卡、冷却急速、区域脉冲、弹道的势大力沉飞行伤害）按冷却频率加总，动量不够时按普攻增益、战斗回复和技能命中回能等比压低施放频率，得到相对普攻的输出倍率；该倍率再乘在线修正 `OutputCorrectionBp`（打营地成员时按其可见血量下降 ÷ 解析预测的累计比，先验 300 HP，限制在 ×0.5–×2，覆盖灼烧、标记等未建模效果）。营地成员按其档位抽卡数 ÷ 营地卡池的期望持卡（`CampCardExpectation`）计入反伤、吸血、死战延时、集火攻速和追猎偷抗，使高档营地更贵。**终局**（`TurfBody`）：Phase 2F 起携带者位置只按声呐脉冲公开（读条或过热时实时），AI 与玩家读同一公开标记（`FLDEmblemView::PositionCm` 与 `Ping`），不读隐藏位置；终局路线 `ALDGameMode::GetFinalRoutes`（主路 + ≥400 cm 侧路）与加速带点位已在规则层提供，AI 决策重写在下一子任务。携带时去交章点读条（已在圈内而圈里有可见、不在保护中的对手时先打他清圈，因为有人在圈里读条会暂停） → 赶得及到期前就捡掉落徽章 → 可见携带者就追打，看不见且他比自己离交章点近就去交章点伏击 → 否则进地盘喷漆，圈内只打圈内喷漆进度最高的对手、不追出圈，不撤退。
+- **野外**：低血撤退并拾取视野内血包；未撤退时，只有缺血达到 `AI.OrbDetourMissingRatio`，或动量低于静息值 `MOMENTUM.Start` 达到该比例（高出静息值的动量空闲后会回落，不值得绕路）才离开差事去捡，营地战中不捡。已选的拾取目标只在“血未满或动量低于静息值”时保留；走去的路线已完成却仍停在拾取半径外（球在导航网格外，服务端不会发放）时，该球按寻路失败抑制，转去下一件差事，不在球旁原地等待。其余可选差事**统一打分**（`ChooseErrand`）：遭遇战、空投、小旗 / 擂台、二手商人、外卖柜、猎杀热搜各自先过原有资格门槛（血量、距离、等级差），再折算成“XP 当量 ÷ 所需毫秒”，与最佳营地的速率（`SelectCamp`）比较，只有严格高于打野才去做，同分按旧顺序。全部只用已批准数值：1 属性点按本级 `XPToNext ÷ PointsPerLevel`（满级按独立参数 `AI.MaxLevelPointXP`，与玩家的溢出阶梯解耦，`LDOpponentPolicy::PointValueXP`）折 XP；事件价值含 Phase 2D 头奖（小旗 `FlagRewardXP`、擂台 `ArenaRewardXP` + 夹在 5–7 的擂主点、按野外段的外卖 XP）；时间 = 直线步行 + 等待（空投落地、目标开放）+ 持有 / 读条 / 击杀时间（击杀按营地成本模型估算）。交战期望 = 胜率 × 击杀 XP（含等级差缩放与热搜悬赏，悬赏点数读公开的头顶赏金池并夹在 `REWARD.BountyPoints`–`BountyMaxPoints`）−（1 − 胜率）× 复活等待 × 打野速率；胜率用镜像代理 `自HP×自上限 ÷ (自HP×自上限 + 敌HP×敌上限)`，期望不为正不打；射程内期望为正的对手无论打野收益都打。营地战开始后只有交战能打断它。故空投离落地还早时，先刷附近营地还是守点取决于两者每秒价值（Phase 2D 外卖头奖变大后，L1 在落地前 45 s 守点已胜过身边的小野营地）。视野内的属性回血球（`point_orb` POI，差事 `Orb`、理由 `TakeOrb`）按 `ORB.PointOrbPoints` 点折 XP ÷ 步行时间参与同一打分；走到却没捡到（已达本事件限捡数）的球按到访间隔跳过；球不作为探索或撤离目标。不开亏本仗：血量低于 `AI.ResumeFarmHPBp` 时，不对新对手开战；可见对手当前血量高于自己时，也不开战。已在追的目标在预算内照追。获取半径内，若对手的当前血量和血量上限都高于自己，就以 `AvoidStronger` 撤离，打营地时也一样。打野选营时按（营地经验 + 公开标记首清属性点折 XP + 自己个人委托的奖励）÷（直线步行时间 + 估算清营时间）排序，标记不再无条件优先；委托只从自己的所有者视图读（`FLDOpponentSelf::Commission`），未完成未作废的大野委托营地加全额委托经验 + `COMMISSION.ElitePoints` 点，每个中野委托营地加中野奖励 + `COMMISSION.MidPoints` 点（Phase 2D 先清先结，任一座即完成），段末之后不加分；休眠营地（公开 `CampActivation` 里不在活跃池的）不进 POI，其后依次比较可见成员、上次到访、距离和 id。营地成本模型（`EstimateCampCost`）不只算普攻：`OwnOutput` 把连击均值、普攻暴击期望和各攻击技能（含已装构筑卡、冷却急速、区域脉冲、弹道的势大力沉飞行伤害）按冷却频率加总，动量不够时按普攻增益、战斗回复和技能命中回能等比压低施放频率，得到相对普攻的输出倍率；该倍率再乘在线修正 `OutputCorrectionBp`（打营地成员时按其可见血量下降 ÷ 解析预测的累计比，先验 300 HP，限制在 ×0.5–×2，覆盖灼烧、标记等未建模效果）。营地成员按其档位抽卡数 ÷ 营地卡池的期望持卡（`CampCardExpectation`）计入反伤、吸血、死战延时、集火攻速和追猎偷抗，使高档营地更贵。**终局**（`TurfBody`）：携带者位置只按声呐脉冲公开（读条或过热时实时），AI 与玩家读同一公开标记（`FLDEmblemView::PositionCm` 与 `Ping`），不读隐藏位置。依次：携带时去交章点读条（已在圈内而圈里有可见、不在保护中的对手时先打他清圈）；徽章赶得及到期前就捡；别人持章时按下节[终局](#终局)行事；否则进地盘喷漆，圈内只打圈内喷漆进度最高的对手、不追出圈，不撤退。
 - **F2 擂台是刷野优先级的例外**：收到全场预告后，用当前移速估算能否在截止前走到栏边，而非只看附近 25 米。血量够、来得及、且没有看见圈内对手比自己血量高时，愿意放下正在打的营地；仍会躲危险、应对眼前对手，其他差事仍可按收益胜出。只见一名可攻击对手时，会估算能否提前获胜。估值把 max(2, 圈内可见对手 + 1) 代入与结算共用的 `ArenaWinnerPoints`（基础点数加每满一组入场者 1 点），不读隐藏的入场人数。进圈后和玩家一样不能出栏：优先与圈内可见选手交战，低血也不会掉头去圈外回血；看不到可攻击的圈内对手时就自保或停步。
 - **三幕野外（Phase 2B）**：公开目标是数组（`FLDOpponentPublicMatch::Objectives`）。F1 两面小旗时取离自己近的一面，已有对手在喷或在争的一面按多一个 `AI.ObjectiveReachCm` 计距离，所以两名 AI 会分头去两面旗（`ObjectiveTarget`）。
   F2 擂台开放时，公开的冷区肥柜（`bColdLocker` 的 `locker` POI，不受客观触达距离限制）按（`EXPLORE.ColdLockerRewardXP` + `ColdLockerPoints` 折 XP）÷（步行 + 开柜读条）与擂台和其他差事统一比较；普通快递柜目标不含冷区柜。
-  F3 押运（差事 `Escort`，`EscortBody`）：自己扛着黑箱时无条件送往卸货口（理由 `CarryEmblem`；在口内有可见未受保护的对手时先打他清口，读条中只打射程内的人、不出口）；
-  黑箱落地且来得及在失效前走到、在两倍触达距离内就去捡（`TakeEmblem`）；别人扛着时追打可见携带者（`ChaseCarrier`），看不见且他离卸货口更近就去口子伏击（`AmbushGate`）。
+  F3 押运（差事 `Escort`，`EscortBody`）：自己扛着黑箱时送往卸货口（理由 `CarryEmblem`；在口内有可见未受保护的对手时先打他清口，读条中只打射程内的人、不出口），送不到了（死章止损）就不再算差事；
+  黑箱落地且来得及在失效前走到、在两倍触达距离内就去捡（`TakeEmblem`）；别人扛着时与终局同一套 `RivalCarrierBody`（读条打断、留牌、止损，没有终局路线所以不设伏、不绕路）。
   押运估值 =（`OBJECTIVE.EscortRewardXP` + `EscortPoints` 折 XP）÷（步行 + 读条），别人扛着时减半。休整弹簧假人（`bRestDummy` 单位）不进 AI 的决策帧，不会被当作营地或对手。
 - **热点选牌加权**（Phase 2B）：AI 选牌（`SelectCard`）读当段热点（野外读生效热点，休整读投票结果 `DailyVoted`），命中数据表 `AI.HotspotCards` 的行时，
   词条（`vocab`）或牌 id（`cards`）对得上的牌加该行 `score`（`HotspotCardBonus`）；目前两行：弹球机加重击 / 筑墙类，技能不要钱加回春 / 护盾类，各 3 分。
@@ -44,10 +44,39 @@
 - **躲预警**：覆盖脚下且即将落地的可见预警，用就绪的 D 冲出轮廓；生产 AI 每个预警按 `AI.DodgeChance` 判一次，构筑评估改为看见后等满反应时间。`LD_AI_DODGE` 记录每次结果与拦下原因。
 - **弹道预判**（`AimAt`、`LDOpponentPolicy::LeadPoint`）：方向技能的弹道瞄向目标在弹道到达时的位置：目标脚下 + 观测速度 ×（前摇 + 按本技能编译弹速算的飞行时间，迭代两次，至多 `MaxLeadMs`）。
   前摇取编译后的值，已含重招承诺窗（Phase 2C，`ApplyCommitWindow`），AI 的施法节奏与构筑评估读同一前摇。
-- **推人与撞墙估算**（Phase 2C）：AI 目前没有自己的推人几何预判；规则侧的抗推（`LDCombatSourceRules::PassivePushKeepBp`）与钉墙结果
-  （`WallImpactOutcome`）是纯函数，留给 2F「推人调用含抗推 / 钉墙的统一几何预判」直接调用；抗推已含重装接盘（`HeavyCarryResistBp`，并入 `PassivePushResistBp`）。
+- **推人几何预判**（Phase 2F，`LDOpponentPolicy::ForecastPush`）：所有终局推人决策走同一纯函数：推距 × `LDCombatSourceRules::PassivePushKeepBp`（对手构筑隐藏，按 `COMBAT.PassivePushKeepFloor` 58% 下限估算，即规则允许的最短推距；已含重装接盘的那一项）；目标身后的静态墙（`FLDOpponentUnit::WallBehindCm`，控制器只对站在交章圈 / 卸货口里的可见对手、沿自己到他的方向对 WorldStatic 做一次射线）截住推距，余下推距交给 `LDCombatSourceRules::WallImpactOutcome`：钉墙只延长位移、不算眩晕、不断读（D0）；只有带撞墙升级（拿你当球踢 / 王牌·E / 千斤重锤，`Knockback.extra_duration` 或 `PushCrash`）的推撞墙才是真眩晕。落点出圈或真眩晕才算能打断读条；拉近按停在自己身前两个身位估算；换位把他换到自己脚下。
   速度只来自本 AI 自己的决策帧（`ObserveMotion`）：同一可见区间（句柄与 epoch 相同）、相隔不超过 `MaxLeadSampleGapMs` 的两次目击的脚下位移，上限 `MaxLeadSpeedCmPerSec`；离开视野或换了可见区间即忘，第一次看到或静止的目标瞄脚下。不读隐藏位置、输入或路径。
   其他投送（锁定、投掷、锥形、直线）仍按原规则瞄准。
 - **自动强化实验**开启时，AI 会为宿主技能攒劲到门槛（有最长等待），见[自动强化实验](COMBAT_AND_GROWTH.md#自动强化实验)。
 - **交章拦截**：合格守方占圈是暂停，不是清零。未抗断的有效眩晕或携带者实际出圈才使其重读；不能从击退命中推断读条已断，钉墙（Phase 2C，非眩晕）同样不断读。`TurfBody` 仍按公共徽章与可见对手选目标，不获得对手的隐藏移动轨迹。
 - **决策样本**：用 `.\Scripts\RunDemoOpponentCheck.ps1 -Telemetry -Accelerated -MatchCount 5 -AICount 7 -LogCmds "LogLDAI Verbose"` 运行 DEV 遥测对局时，每次决策额外记录一条 `LD_AI_SAMPLE schema=1`；运行 `python -B Scripts\ExportOpponentDecisionSamples.py <Telemetry.log>` 可导出为 `DecisionSamples.jsonl`。样本只含 AI 自己的生命、等级和 XP、公开阶段、可见对手 / 营地成员数量与最近距离、公开事件摘要，以及所选模式、原因、身体 / 构筑动作和公共 POI；不记录隐藏对手状态。每行含比赛时间和累计 XP，可按 `contender + gen + life + t_ms` 排序，并以相邻样本 XP 差值作短期成长结果代理。模式、原因、动作字段是 `LDOpponentPolicy.h` 中对应枚举的数值。该日志是离线分析数据，不会改变决策；UE 日志默认级别不显示它。
+
+## 终局
+
+Phase 2F 起终局与 F3 押运共用 `RivalCarrierBody` / `CarryWalk`（`LDOpponentPolicy.cpp`）。输入只有决策帧：公开徽章 / 黑箱行（标记、`Ping`、读条 `DeliverDueAtMs` / `bDeliverHeld`、寿命）、公开静态路线 `FLDOpponentPublicMatch::FinalRoutes`（`ALDGameMode::GetFinalRoutes` 的主路与侧路）、加速带 `BoostPadsCm`、读条时长 `DeliverMs` 与终局结束 `ShowdownEndsAtMs`，加上自己的视野。对手速度一律按公开的基础移速 `UNIT.MoveSpeedCmPerSec` 估算。新阈值全部在 `AI.*`（`content.json`）。
+
+- **识别交章读条**（`IsHighValueChannel`）：可见对手扛着徽章 / 黑箱并站在交章圈 / 卸货口里，就是最高价值打断目标（旧 `IsSprayer` 只认喷漆，漏判交章）。`EngageBody` 对他设 `bChannel`：控制档只选能断读的牌（眩晕；或 `ForecastPush` 判定落点出圈 / 撞墙升级眩晕的推、拉、换位；自己站在圈外时的嘲讽），定身、减速不算。
+- **ETA 决策**：他读条时（公开实时显形），自己走到圈边的时间（有寻路长度用寻路，控制中加上剩余受控）+ `AI.ChannelEtaMarginSec` ≤ 读条剩余（被占圈暂停的读条视为无限）就冲：看得见就打（打断底牌立即出手），已在圈里就站着（人在圈里即暂停读条），否则冲刺朝交章点、走进圈；赶不上就放弃这次读条（看得见且在获取半径内仍顺手一试），回地盘等下一波。
+- **留扣打断底牌**：有对手持章 / 押箱时，`ArmReserve` 取自己的第一张眩晕牌（没有则第一张推 / 拉 / 换位牌，Q→W→E）留着，任何非断读用途（包括对行进中持章者）都不交；自己血量低于 `AI.ReserveReleaseHPRatio`（30%）或目标可见血量不高于 `AI.ReserveExecuteHPRatio` 时解禁。
+- **持章 AI**（`CarryWalk`）：自己镜像公开过热规则：离交章点超过 `CHASE.OverheatGateDistanceCm` 且 `AI.CarryStallGuardSec` 内没把路程推进 `CHASE.OverheatProgressCm`（或已过热）就直奔交章点（防 8 秒过热）。否则主路前方（分岔点之前）有 `AI.RouteBlockCount` 名以上可见、未受保护的对手站在主路自有路段 `AI.RouteBlockRadiusCm` 内时切侧路：在声呐脉冲后的 `AI.PulseTurnWindowSec` 内转向，或下一次脉冲前就会走到分岔口时立即转向（“假冲桥头、脉冲刚闪完切坡”）；侧路沿路点逐段走，下一拐点前路上的加速带先踩。死章：走到圈边 + 完整读条 + `AI.DeadEmblemMarginSec` 超过徽章剩余寿命或终局剩余时间时放弃，回地盘中心（已在圈里读条则不放弃）。
+- **追兵与设伏**：先算他的死章（他沿路线剩余路程按基础移速 + 读条 + 余量超过剩余时间就放弃、回地盘）。构筑里有可在地面点放置的地雷、障碍（筑墙）、封条或减速区域（不是打断底牌）的 AI，到持章者必经的咽喉先设伏：他还没过主侧路分岔点就放分岔口，过了就放他所在路线的交章口（离圈边 `AI.AmbushGateOffsetCm`）；只在自己比他先到（含 `AI.ChannelEtaMarginSec`）时去，射程内就放，每个咽喉每枚徽章只放一次。他比自己离交章点近时去交章点伏击；主路自有路段（窄桥）上已有 `AI.BridgeBrawlCount` 人以上时改走侧路防挤桥。否则沿他的路线找自己能先到的第一个截击点（他的估计位置 + `AI.InterceptLeadCm` 起），找不到才追标记。
+- **预判复活点**（`ALDGameMode::ChooseSpawnForAI` → `LDOpponentPolicy::InterceptRespawn`）：AI 阵亡（阵亡时与实际站起时各选一次）而对手持章时，在 5 个公开终局复活点里取主路上位于“他的公开标记 + 标记年龄 × 基础移速 + `AI.InterceptLeadCm`”之后最近的一个；都在他身后就取最靠交章点的一个。徽章在地上或无人持章时仍按原规则取离公开目标最近的。
+
+### 终局遥测
+
+每条终局决策注记（`FLDOpponentDecision::Notes`，`ELDOpponentFinalEvent`）由控制器写一行 `LogLDAI` Display 日志，与 `LD_AI_DECISION` 同一 `contender` / `life` 键，`t` 为权威毫秒；`scope` 为 `final` 或 `escort`，`prize` 为徽章序号（押运为目标行序号），`carrier` 为公开携带者：
+
+| 日志 | 何时 | 字段 |
+|---|---|---|
+| `LD_AI_CHANNEL_RUSH` | 他在读条，每枚徽章首次决定冲或放弃 | `decision=rush\|late`、`eta_ms`（自己到圈边）、`remain_ms`（读条剩余，-1 为被暂停） |
+| `LD_AI_CHANNEL_BREAK state=attempt` | 对读条中的携带者放出断读牌 | `slot`、`reading`（公开行是否在读）、`at`（他的脚下） |
+| `LD_AI_CHANNEL_BREAK state=result` | 尝试后公开行的结果（2 s 内） | `result=broken`（读条清零）`\|held`（被暂停）`\|prize_gone`（交付或过期）`\|carrier_changed`（掉章换人）`\|none`（仍在读）、`after_ms` |
+| `LD_AI_RESERVE` | 每枚徽章首次因留牌压下一次施法 | `slot` |
+| `LD_AI_DETOUR` | 改走侧路 | `role=carrier\|chaser`、`bodies`（堵路 / 缠斗人数）、`since_pulse_ms`（持章者距上次脉冲）、`fork` |
+| `LD_AI_AMBUSH` | 设伏放置 | `slot`、`choke=fork\|main_mouth\|side_mouth`、`at`、`carrier_eta_ms` |
+| `LD_AI_INTERCEPT kind=route` | 每枚徽章首次去他路线前方截击 | `route=main\|side`、`at`、`carrier_eta_ms` |
+| `LD_AI_RESPAWN_INTERCEPT` | 阵亡 AI 选了持章者前方的复活点（`LogLDAI`，由规则层写） | `respawn`、`marker`、`marker_age_ms`、`respawn_along_cm`、`marker_along_cm` |
+| `LD_AI_DEAD_EMBLEM` | 每枚徽章首次死章止损 | `role=carrier\|chaser`、`need_ms`、`left_ms` |
+| `LD_AI_STALL_GUARD` | 持章者开始防过热直奔 | `stalled_ms`、`overheated` |
+
+统计时与规则层的 `LD_OVERHEAT`、`LD_FINAL_BOOST`、`LD_TURF_*` 交章事件按 `t` 对齐即可得到断读成功率、绕路与加速带使用、设伏与交章结果；这些行只来自决策帧，不含隐藏信息。

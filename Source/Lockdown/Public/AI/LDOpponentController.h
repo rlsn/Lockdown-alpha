@@ -193,6 +193,19 @@ private:
     // B01: one LD_AI_DODGE line per enemy warning that covered the own foot: when a dash out of it is sent, or when it
     // ends (landed or out of sight) undodged, with what held the dash back at the last decision inside its window.
     void WatchDodges(const FLDOpponentDecisionFrame& Frame, const FLDOpponentDecision& Decision, int64 NowMs);
+    // Phase 2F 终局遥测 (OPPONENT_AI.md「终局遥测」): one LD_AI_* line per final note of the decision, and the result of every
+    // interrupt cast at a reading carrier as the public row shows it within BreakWatchMs (LD_AI_CHANNEL_BREAK state=result).
+    void ReportFinalNotes(const FLDOpponentDecisionFrame& Frame, const FLDOpponentDecision& Decision, int64 NowMs);
+    struct FBreakWatch
+    {
+        uint64 Serial = 0;
+        bool bEscort = false;
+        FGuid Carrier;
+        uint8 Slot = 0;
+        int64 AtMs = 0;
+    };
+    TArray<FBreakWatch> BreakWatches;
+    static constexpr int64 BreakWatchMs = 2000;
     void ReportTally();
 
     FLDAIContenderBinding Binding;

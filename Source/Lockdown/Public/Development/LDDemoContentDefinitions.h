@@ -119,6 +119,28 @@ struct FLDDemoAIParameters
     // Phase 2B 热点选牌加权 (AI.HotspotCards): while a row's hotspot runs, an offered card listed by id or sharing one of its
     // vocabulary keys scores the row's Score more (LDOpponentPolicy::SelectCard).
     UPROPERTY() TArray<FLDDemoHotspotCards> HotspotCards;
+    // Phase 2F 终局 AI (OPPONENT_AI.md, LDOpponentPolicy TurfBody/EscortBody). While a rival carries the prize, one stun or
+    // push-class 打断底牌 is kept for his delivery read unless the own health is below ReserveReleaseHPBp or the target's
+    // visible health is at most ReserveExecuteHPBp of its maximum. A read is rushed when the own walk into the gate plus
+    // ChannelEtaMarginMs beats its remaining time.
+    UPROPERTY() int64 ReserveReleaseHPBp = 0;
+    UPROPERTY() int64 ReserveExecuteHPBp = 0;
+    UPROPERTY() int64 ChannelEtaMarginMs = 0;
+    // A carrier detours by the side route when RouteBlockCount visible rivals stand within RouteBlockRadiusCm of the main
+    // route ahead; anyone else heading to the gate takes the side route when BridgeBrawlCount bodies brawl on the main
+    // route's own stretch. A carrier turns within PulseTurnWindowMs after a sonar pulse, and walks straight for the gate once
+    // CarryStallGuardMs (below CHASE.OverheatStallSec) passed without progress.
+    UPROPERTY() int32 RouteBlockCount = 0;
+    UPROPERTY() int32 BridgeBrawlCount = 0;
+    UPROPERTY() FLDDemoRational RouteBlockRadiusCm;
+    UPROPERTY() int64 PulseTurnWindowMs = 0;
+    UPROPERTY() int64 CarryStallGuardMs = 0;
+    // A creation build lays its trap AmbushGateOffsetCm before the gate's edge on the carrier's route (or at the routes'
+    // fork); interceptions (a route point, a final respawn) aim InterceptLeadCm ahead of the carrier's estimated place; a
+    // prize that cannot reach its gate DeadEmblemMarginMs before it expires is given up.
+    UPROPERTY() FLDDemoRational AmbushGateOffsetCm;
+    UPROPERTY() FLDDemoRational InterceptLeadCm;
+    UPROPERTY() int64 DeadEmblemMarginMs = 0;
 };
 
 // Build cards (spec §3.12): capacity CapacityBase + floor((level - 1) / LevelsPerSlot); every offer shows OfferSize cards

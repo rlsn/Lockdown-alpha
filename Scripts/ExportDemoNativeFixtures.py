@@ -608,6 +608,16 @@ def parameter_projection(parameters):
     result["AI"]["CardSkipChanceBp"] = scalar(parameters["AI.CardSkipChance"])
     result["AI"]["HotspotCards"] = [{"Hotspot": HOTSPOT_IDS[row["hotspot"]], "VocabMask": vocab_mask(row["vocab"]),
         "Cards": list(row["cards"]), "Score": row["score"]} for row in parameters["AI.HotspotCards"]]
+    for source, dest in (
+        ("ReserveReleaseHPRatio", "ReserveReleaseHPBp"), ("ReserveExecuteHPRatio", "ReserveExecuteHPBp"),
+        ("ChannelEtaMarginSec", "ChannelEtaMarginMs"), ("PulseTurnWindowSec", "PulseTurnWindowMs"),
+        ("CarryStallGuardSec", "CarryStallGuardMs"), ("DeadEmblemMarginSec", "DeadEmblemMarginMs"),
+    ):
+        result["AI"][dest] = scalar(parameters["AI." + source])
+    result["AI"]["RouteBlockCount"] = parameters["AI.RouteBlockCount"]
+    result["AI"]["BridgeBrawlCount"] = parameters["AI.BridgeBrawlCount"]
+    for key in ("RouteBlockRadiusCm", "AmbushGateOffsetCm", "InterceptLeadCm"):
+        result["AI"][key] = rational(parameters["AI." + key])
     result["Momentum"] = {
         "MaxP2": scalar(parameters["MOMENTUM.Max"]), "StartP2": scalar(parameters["MOMENTUM.Start"]),
         "CombatPerSec": rational(parameters["MOMENTUM.CombatPerSec"]),

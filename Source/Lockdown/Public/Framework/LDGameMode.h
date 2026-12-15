@@ -246,8 +246,12 @@ public:
     // Spec §10.4: the dead contender's candidate spawns and its choice; null without one.
     const FLDSpawnChoice* FindSpawnChoice(const FGuid& Contender) const { return SpawnChoices.Find(Contender); }
     ELDSpawnChoiceResult SubmitSpawnChoice(ALDPlayerController& Controller, uint32 Generation, uint32 Life, uint8 Index);
-    // Spec §13 (AI): the AI's choice, the candidate nearer the nearest public goal.
+    // Spec §13 (AI): the AI's choice, the candidate nearer the nearest public goal; in the final while a rival carries the
+    // emblem, the respawn ahead of his public marker on the main route (LDOpponentPolicy::InterceptRespawn, Phase 2F).
     ELDSpawnChoiceResult ChooseSpawnForAI(const FGuid& Contender);
+    // Phase 2F: the final's routes from the turf to each gate (main and side), as BeginShowdown extracted them from the
+    // static map (public geometry every opponent reads, OPPONENT_AI.md).
+    const TArray<LDFieldEscort::FRoutePair>& GetFinalRoutes() const { return Chase.Routes; }
     // Spec §10.4: whether a committed death was a trending contender's (its killer and assisters take the bounty).
     bool IsBountyDeath(const FLDDeathKey& Key) const { return BountyDeaths.Contains(Key); }
     // Phase 2D bounty pool: the points a trending contender's death pays its killer, its saved pool clamped to
@@ -795,8 +799,6 @@ friend struct FLDChaseAccess;
     // The overheat of a carrier of the final's emblem or the escort's box (掏兜 then knocks at one stack).
     bool IsCarrierOverheated(const FGuid& Contender) const;
     int64 NextChaseDueMs() const;
-    // The final's routes from the turf to each gate (main and side), as BeginShowdown extracted them.
-    const TArray<LDFieldEscort::FRoutePair>& GetFinalRoutes() const { return Chase.Routes; }
     // Phase 2B: plans F1's flag pair and F3's dock from the semantic layout and complete walks (InitializePacing), and the
     // F2 cold-zone locker from the camp plan (after PlanCampActivation).
     bool PlanObjectiveActs(const TArray<LDFieldPacing::FPoint>& Flags, const TArray<LDFieldPacing::FPoint>& LockerPoints,

@@ -24,6 +24,8 @@
 namespace LDOpponentControllerDetail
 {
 constexpr int32 MaxOpponentsPerRoom = LDMatchLifecycle::MaxOpponents;
+// Phase 2F: the height above a contender's foot at which the wall behind him is probed (a body's waist, under every rail).
+constexpr double WallProbeHeightCm = 50.;
 
 // Two detour waypoints a walk would end at alike: within Navigation's 40 cm goal acceptance.
 bool SameDetour(const FVector& A, const FVector& B)
@@ -397,6 +399,105 @@ void ALDOpponentController::WatchDodges(const FLDOpponentDecisionFrame& Frame, c
     }
 }
 
+void ALDOpponentController::ReportFinalNotes(const FLDOpponentDecisionFrame& Frame, const FLDOpponentDecision& Decision, int64 NowMs)
+{
+    static const TCHAR* Slots[] = {TEXT("Q"), TEXT("W"), TEXT("E"), TEXT("D")};
+    const FString Who = Binding.GetContender().ToString();
+    const uint32 Life = Frame.Self.Life;
+    for (const FLDOpponentFinalNote& Row : Decision.Notes)
+    {
+        const TCHAR* Scope = Row.bEscort ? TEXT("escort") : TEXT("final");
+        const TCHAR* Slot = Slots[FMath::Min<int32>(int32(Row.Slot), 3)];
+        const FString Carrier = Row.Carrier.IsValid() ? Row.Carrier.ToString() : FString(TEXT("-"));
+        switch (Row.Event)
+        {
+        case ELDOpponentFinalEvent::ChannelRush:
+        case ELDOpponentFinalEvent::ChannelLate:
+            UE_LOG(LogLDAI, Display, TEXT("LD_AI_CHANNEL_RUSH t=%lld contender=%s life=%u scope=%s prize=%llu carrier=%s decision=%s eta_ms=%lld remain_ms=%lld"),
+                NowMs, *Who, Life, Scope, Row.Serial, *Carrier, Row.Event == ELDOpponentFinalEvent::ChannelRush ? TEXT("rush") : TEXT("late"),
+                Row.EtaMs, Row.RemainMs);
+            break;
+        case ELDOpponentFinalEvent::ChannelBreak:
+        {
+            // Only a read the public row shows running (or held) is watched for its result.
+            bool bReading = false;
+            if (Row.bEscort)
+            {
+                const FLDObjectiveView* Box = Frame.Public.Objectives.FindByPredicate([&Row](const FLDObjectiveView& Each)
+                    { return Each.Kind == ELDObjectiveKind::Escort && uint64(Each.Serial) == Row.Serial; });
+                bReading = Box && (Box->DeliverDueAtMs > 0 || Box->bDeliverHeld);
+            }
+            else if (const FLDEmblemView* Emblem = Frame.Public.Emblems.FindByPredicate([&Row](const FLDEmblemView& Each) { return Each.Serial == Row.Serial; }))
+            {
+                bReading = Emblem->DeliverDueAtMs > 0 || Emblem->bDeliverHeld;
+            }
+            UE_LOG(LogLDAI, Display, TEXT("LD_AI_CHANNEL_BREAK t=%lld contender=%s life=%u scope=%s prize=%llu carrier=%s state=attempt slot=%s reading=%d at=%s"),
+                NowMs, *Who, Life, Scope, Row.Serial, *Carrier, Slot, bReading ? 1 : 0, *LDLog::Cm(Row.PointCm));
+            if (bReading) { BreakWatches.Add({Row.Serial, Row.bEscort, Row.Carrier, uint8(Row.Slot), NowMs}); }
+            break;
+        }
+        case ELDOpponentFinalEvent::ReserveHeld:
+            UE_LOG(LogLDAI, Display, TEXT("LD_AI_RESERVE t=%lld contender=%s life=%u scope=%s prize=%llu carrier=%s slot=%s"),
+                NowMs, *Who, Life, Scope, Row.Serial, *Carrier, Slot);
+            break;
+        case ELDOpponentFinalEvent::Detour:
+            UE_LOG(LogLDAI, Display, TEXT("LD_AI_DETOUR t=%lld contender=%s life=%u scope=%s prize=%llu role=%s route=side bodies=%d since_pulse_ms=%lld fork=%s"),
+                NowMs, *Who, Life, Scope, Row.Serial, Row.Cause == 0 ? TEXT("carrier") : TEXT("chaser"), Row.Count,
+                Row.Cause == 0 ? Row.EtaMs : -1, *LDLog::Cm(Row.PointCm));
+            break;
+        case ELDOpponentFinalEvent::Ambush:
+            UE_LOG(LogLDAI, Display, TEXT("LD_AI_AMBUSH t=%lld contender=%s life=%u scope=%s prize=%llu carrier=%s slot=%s choke=%s at=%s carrier_eta_ms=%lld"),
+                NowMs, *Who, Life, Scope, Row.Serial, *Carrier, Slot,
+                Row.Cause == 0 ? TEXT("fork") : Row.Cause == 1 ? TEXT("main_mouth") : TEXT("side_mouth"), *LDLog::Cm(Row.PointCm), Row.EtaMs);
+            break;
+        case ELDOpponentFinalEvent::RouteIntercept:
+            UE_LOG(LogLDAI, Display, TEXT("LD_AI_INTERCEPT t=%lld contender=%s life=%u scope=%s prize=%llu carrier=%s kind=route route=%s at=%s carrier_eta_ms=%lld"),
+                NowMs, *Who, Life, Scope, Row.Serial, *Carrier, Row.Route == 0 ? TEXT("main") : TEXT("side"), *LDLog::Cm(Row.PointCm), Row.EtaMs);
+            break;
+        case ELDOpponentFinalEvent::DeadEmblem:
+            UE_LOG(LogLDAI, Display, TEXT("LD_AI_DEAD_EMBLEM t=%lld contender=%s life=%u scope=%s prize=%llu carrier=%s role=%s need_ms=%lld left_ms=%lld"),
+                NowMs, *Who, Life, Scope, Row.Serial, *Carrier, Row.Cause == 0 ? TEXT("carrier") : TEXT("chaser"), Row.EtaMs, Row.RemainMs);
+            break;
+        case ELDOpponentFinalEvent::StallGuard:
+            UE_LOG(LogLDAI, Display, TEXT("LD_AI_STALL_GUARD t=%lld contender=%s life=%u scope=%s prize=%llu stalled_ms=%lld overheated=%d"),
+                NowMs, *Who, Life, Scope, Row.Serial, Row.EtaMs, Row.Count);
+            break;
+        }
+    }
+    // The public row tells what came of each interrupt: the read cleared (broken), held by someone in the gate, the prize gone
+    // (delivered or expired) or carried by someone else, or still reading when the watch ends.
+    for (int32 Index = BreakWatches.Num() - 1; Index >= 0; --Index)
+    {
+        const FBreakWatch& Watch = BreakWatches[Index];
+        const TCHAR* Result = nullptr;
+        bool bFound = false;
+        const auto Judge = [&](const FGuid& Carrier, int64 DueAtMs, bool bHeld)
+        {
+            bFound = true;
+            if (Carrier != Watch.Carrier) { Result = TEXT("carrier_changed"); }
+            else if (!bHeld && DueAtMs <= 0) { Result = TEXT("broken"); }
+            else if (bHeld) { Result = TEXT("held"); }
+        };
+        if (Watch.bEscort)
+        {
+            const FLDObjectiveView* Row = Frame.Public.Objectives.FindByPredicate([&Watch](const FLDObjectiveView& Each)
+                { return Each.Kind == ELDObjectiveKind::Escort && uint64(Each.Serial) == Watch.Serial; });
+            if (Row && Row->Phase == ELDObjectivePhase::Open) { Judge(Row->Carrier, Row->DeliverDueAtMs, Row->bDeliverHeld); }
+        }
+        else if (const FLDEmblemView* Row = Frame.Public.Emblems.FindByPredicate([&Watch](const FLDEmblemView& Each) { return Each.Serial == Watch.Serial; }))
+        {
+            Judge(Row->Carrier, Row->DeliverDueAtMs, Row->bDeliverHeld);
+        }
+        if (!bFound) { Result = TEXT("prize_gone"); }
+        if (!Result && NowMs - Watch.AtMs >= BreakWatchMs) { Result = TEXT("none"); }
+        if (!Result) { continue; }
+        UE_LOG(LogLDAI, Display, TEXT("LD_AI_CHANNEL_BREAK t=%lld contender=%s life=%u scope=%s prize=%llu carrier=%s state=result slot=%s result=%s after_ms=%lld"),
+            NowMs, *Who, Life, Watch.bEscort ? TEXT("escort") : TEXT("final"), Watch.Serial, *Watch.Carrier.ToString(),
+            Slots[FMath::Min<int32>(int32(Watch.Slot), 3)], Result, NowMs - Watch.AtMs);
+        BreakWatches.RemoveAt(Index);
+    }
+}
+
 void ALDOpponentController::ClientTravelInternal_Implementation(const FString&, ETravelType, bool, FGuid)
 {
     UE_LOG(LogLDAI, Display, TEXT("LD_AI_TRAVEL_IGNORED contender=%s"), *Binding.GetContender().ToString());
@@ -545,6 +646,7 @@ void ALDOpponentController::Tick(float DeltaSeconds)
     }
     NoteContest(Frame, Decision);
     WatchDodges(Frame, Decision, NowMs);
+    ReportFinalNotes(Frame, Decision, NowMs);
     if (Policy.bBreakoutDrawn && !bGoalReported)
     {
         bGoalReported = true;
@@ -613,6 +715,17 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
         Frame.Public.SprayMs = Public.Showdown.SprayMs;
         Frame.Public.Gates = Public.Gates;
         Frame.Public.Emblems = Public.Emblems;
+        // Phase 2F: the public static routes, pads and respawns, the read time and the end of the final.
+        for (const LDFieldEscort::FRoutePair& Pair : Mode.GetFinalRoutes())
+        {
+            FLDOpponentRoute& Route = Frame.Public.FinalRoutes.AddDefaulted_GetRef();
+            Route.Main = Pair.Main;
+            Route.Side = Pair.Side;
+        }
+        Frame.Public.BoostPadsCm = Public.Showdown.BoostPadsCm;
+        Frame.Public.BoostRadiusCm = Public.Showdown.BoostRadiusCm;
+        Frame.Public.DeliverMs = Public.Showdown.DeliverMs;
+        Frame.Public.ShowdownEndsAtMs = Public.Showdown.EndsAtMs;
     }
     Frame.Public.Phase = Public.Phase;
     Frame.Public.NowMs = NowMs;
@@ -781,6 +894,33 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
         }
         Frame.CapturePathCm = TurfPathCache;
         Frame.GatePathCm = GatePathCache;
+    }
+    // Phase 2F (推人几何预判): the static street behind a visible contender standing at a gate or the F3 dock, on the own line
+    // through his foot. Static map geometry only (WorldStatic), traced from a body the own sight already shows.
+    {
+        TArray<TPair<FVector, double>, TInlineAllocator<4>> Circles;
+        for (const FLDDeliveryGateView& Gate : Frame.Public.Gates) { Circles.Emplace(Gate.CentreCm, Gate.RadiusCm); }
+        for (const FLDObjectiveView& Row : Frame.Public.Objectives)
+        {
+            if (Row.Kind == ELDObjectiveKind::Escort && Row.Phase == ELDObjectivePhase::Open) { Circles.Emplace(Row.CentreCm, Row.RadiusCm); }
+        }
+        for (FLDOpponentUnit& Unit : Frame.Units)
+        {
+            if (Unit.Kind != ELDOpponentUnitKind::Contender || !GetWorld()) { continue; }
+            const TPair<FVector, double>* In = Circles.FindByPredicate([&Unit](const TPair<FVector, double>& Circle)
+                { return FVector::Dist2D(Unit.FootCm, Circle.Key) <= Circle.Value; });
+            const FVector Way = (Unit.FootCm - Me.FootCm).GetSafeNormal2D();
+            if (!In || Way.IsNearlyZero()) { continue; }
+            FCollisionQueryParams Params(SCENE_QUERY_STAT(LDAIWallBehind), false);
+            Params.AddIgnoredActor(GetPawn());
+            FHitResult Hit;
+            const FVector Start = Unit.FootCm + FVector(0., 0., LDOpponentControllerDetail::WallProbeHeightCm);
+            if (GetWorld()->LineTraceSingleByObjectType(Hit, Start, Start + Way * (2. * In->Value),
+                FCollisionObjectQueryParams(ECC_WorldStatic), Params) && Hit.bBlockingHit)
+            {
+                Unit.WallBehindCm = Hit.Distance;
+            }
+        }
     }
     // Retreat ranking scales sight by the support heights the sight query itself uses.
     for (auto& Unit : Frame.Units) { Unit.SightGroundZ = Mode.Vision->SightGroundZ(Unit.FootCm); }

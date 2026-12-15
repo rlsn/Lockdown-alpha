@@ -1,5 +1,6 @@
 #include "World/LDFieldEscort.h"
 #include "World/LDFieldPacing.h"
+#include "Algo/Reverse.h"
 
 namespace LDFieldEscortDetail
 {
@@ -132,6 +133,293 @@ bool LDFieldEscort::ExtractRoutes(TFunctionRef<bool(const FVector&, const FVecto
         break;
     }
     return true;
+}
+
+double LDFieldEscort::DistanceToPolylineCm(const FVector& Point, TConstArrayView<FVector> Line)
+{
+    return Line.IsEmpty() ? MAX_dbl : LDFieldEscortDetail::DistanceToPolyline(FVector2D(Point), Line);
+}
+
+double LDFieldEscort::Length2DCm(TConstArrayView<FVector> Line)
+{
+    double Total = 0.;
+    for (int32 Index = 0; Index + 1 < Line.Num(); ++Index) { Total += FVector::Dist2D(Line[Index], Line[Index + 1]); }
+    return Total;
+}
+
+double LDFieldEscort::ProjectAlongCm(TConstArrayView<FVector> Line, const FVector& Point, double* OutOffCm)
+{
+    double BestAlong = 0., BestOff = Line.IsEmpty() ? MAX_dbl : FVector::Dist2D(Point, Line[0]);
+    double Walked = 0.;
+    const FVector2D At(Point);
+    for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+    {
+        const FVector2D A(Line[Index]), B(Line[Index + 1]);
+        const FVector2D Segment = B - A;
+        const double Length = Segment.Size();
+        const double T = Length > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(At - A, Segment) / (Length * Length), 0., 1.) : 0.;
+        const double Off = FVector2D::Distance(At, A + Segment * T);
+        if (Off < BestOff)
+        {
+            BestOff = Off;
+            BestAlong = Walked + T * Length;
+        }
+        Walked += Length;
+    }
+    if (OutOffCm) { *OutOffCm = BestOff; }
+    return BestAlong;
+}
+
+FVector LDFieldEscort::PointAlong(TConstArrayView<FVector> Line, double AlongCm)
+{
+    if (Line.IsEmpty()) { return FVector::ZeroVector; }
+    double Walked = 0.;
+    for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+    {
+        const double Length = FVector::Dist2D(Line[Index], Line[Index + 1]);
+        if (Walked + Length >= AlongCm && Length > 0.)
+        {
+            return FMath::Lerp(Line[Index], Line[Index + 1], FMath::Clamp((AlongCm - Walked) / Length, 0., 1.));
+        }
+        Walked += Length;
+    }
+    return AlongCm <= 0. ? Line[0] : Line.Last();
+}
+
+bool LDFieldEscort::ForkAlongCm(TConstArrayView<FVector> Side, TConstArrayView<FVector> Main, double OnCm, double& OutForkCm)
+{
+    OutForkCm = 0.;
+    if (Side.Num() < 2 || Main.IsEmpty() || !(OnCm > 0.)) { return false; }
+    const double Step = FMath::Max(OnCm / 4., 1.);
+    const double Total = Length2DCm(Side);
+    double LastOn = 0.;
+    for (double Along = 0.; Along <= Total + UE_DOUBLE_KINDA_SMALL_NUMBER; Along += Step)
+    {
+        const double Off = DistanceToPolylineCm(PointAlong(Side, Along), Main);
+        if (Off <= OnCm / 4.) { LastOn = Along; }
+        if (Off > OnCm)
+        {
+            OutForkCm = LastOn;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool LDFieldEscort::DeriveBoostPad(const FRoutePair& Routes, double PadRadiusCm, TFunctionRef<bool(const FVector&, FVector&)> Ground,
+    FVector& OutPadCm, double StartClearCm, double EndClearCm)
+{
+    double Fork = 0.;
+    if (!Routes.HasSide() || !Routes.HasMain() || !ForkAlongCm(Routes.Side, Routes.Main, PadRadiusCm, Fork)) { return false; }
+    const double Step = FMath::Max(PadRadiusCm / 4., 1.);
+    const double Total = Length2DCm(Routes.Side);
+    for (double Along = Fork + PadRadiusCm; Along <= Total; Along += Step)
+    {
+        const FVector Aim = PointAlong(Routes.Side, Along);
+        if (DistanceToPolylineCm(Aim, Routes.Main) <= PadRadiusCm || FVector::Dist2D(Aim, Routes.Side[0]) <= StartClearCm
+            || FVector::Dist2D(Aim, Routes.Side.Last()) <= EndClearCm) { continue; }
+        FVector Foot;
+        if (!Ground(Aim, Foot) || FMath::Abs(Foot.Z - Aim.Z) > GroundToleranceCm || DistanceToPolylineCm(Foot, Routes.Main) <= PadRadiusCm)
+        {
+            continue;
+        }
+        OutPadCm = Foot;
+        return true;
+    }
+    return false;
+}
+
+bool LDFieldEscort::PlanBoostPads(TConstArrayView<FVector> Authored, TConstArrayView<FRoutePair> Routes, double PadRadiusCm,
+    TFunctionRef<bool(const FVector&, FVector&)> Ground, TArray<FVector>& Out, double StartClearCm, double EndClearCm)
+{
+    Out = TArray<FVector>(Authored.GetData(), Authored.Num());
+    if (!Authored.IsEmpty() || !(PadRadiusCm > 0.)) { return false; }
+    for (const FRoutePair& Pair : Routes)
+    {
+        FVector Pad;
+        if (!DeriveBoostPad(Pair, PadRadiusCm, Ground, Pad, StartClearCm, EndClearCm)) { continue; }
+        if (!Out.ContainsByPredicate([&Pad, PadRadiusCm](const FVector& Kept) { return FVector::Dist2D(Kept, Pad) <= 2. * PadRadiusCm; }))
+        {
+            Out.Add(Pad);
+        }
+    }
+    return true;
+}
+
+FIntPoint LDFieldEscort::FRouteGrid::CellOf(const FVector2D& At)
+{
+    return FIntPoint(FMath::FloorToInt32(At.X / CellCm), FMath::FloorToInt32(At.Y / CellCm));
+}
+
+FVector2D LDFieldEscort::FRouteGrid::Centre(const FIntPoint& Cell)
+{
+    return FVector2D((Cell.X + .5) * CellCm, (Cell.Y + .5) * CellCm);
+}
+
+void LDFieldEscort::FRouteGrid::Add(TConstArrayView<FVector> Polygon)
+{
+    if (Polygon.Num() < 3) { return; }
+    FBox2D Box(ForceInit);
+    for (const FVector& Vertex : Polygon) { Box += FVector2D(Vertex); }
+    const FIntPoint Min = CellOf(Box.Min), Max = CellOf(Box.Max);
+    for (int32 X = Min.X; X <= Max.X; ++X)
+    {
+        for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+        {
+            const FVector At(Centre(FIntPoint(X, Y)), 0.);
+            for (int32 K = 1; K + 1 < Polygon.Num(); ++K)
+            {
+                const FVector Bary = FMath::GetBaryCentric2D(At, FVector(FVector2D(Polygon[0]), 0.), FVector(FVector2D(Polygon[K]), 0.),
+                    FVector(FVector2D(Polygon[K + 1]), 0.));
+                if (Bary.GetMin() < -1e-4) { continue; }
+                Heights.FindOrAdd(FIntPoint(X, Y)).Add(Bary.X * Polygon[0].Z + Bary.Y * Polygon[K].Z + Bary.Z * Polygon[K + 1].Z);
+                break;
+            }
+        }
+    }
+}
+
+bool LDFieldEscort::FRouteGrid::Snap(const FVector& At, FIntPoint& OutCell, int32& OutLayer) const
+{
+    const FIntPoint Home = CellOf(FVector2D(At));
+    for (int32 Ring = 0; Ring < 8; ++Ring)
+    {
+        for (int32 DX = -Ring; DX <= Ring; ++DX)
+        {
+            for (int32 DY = -Ring; DY <= Ring; ++DY)
+            {
+                if (FMath::Max(FMath::Abs(DX), FMath::Abs(DY)) != Ring) { continue; }
+                const TArray<double>* Zs = Heights.Find(Home + FIntPoint(DX, DY));
+                if (!Zs) { continue; }
+                OutCell = Home + FIntPoint(DX, DY);
+                OutLayer = 0;
+                for (int32 Layer = 1; Layer < Zs->Num(); ++Layer)
+                {
+                    if (FMath::Abs((*Zs)[Layer] - At.Z) < FMath::Abs((*Zs)[OutLayer] - At.Z)) { OutLayer = Layer; }
+                }
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool LDFieldEscort::FRouteGrid::Search(const FIntPoint& FromCell, int32 FromLayer, const FIntPoint& ToCell, int32 ToLayer,
+    const TSet<FIntPoint>& Blocked, TArray<TPair<FIntPoint, int32>>& OutPath) const
+{
+    struct FOpen
+    {
+        double Cost;
+        FIntPoint Cell;
+        int32 Layer;
+        bool operator<(const FOpen& Other) const { return Cost < Other.Cost; }
+    };
+    const auto Key = [](const FIntPoint& Cell, int32 Layer) { return (int64(Cell.X) << 36) ^ (int64(uint32(Cell.Y)) << 4) ^ Layer; };
+    TMap<int64, double> Best;
+    TMap<int64, TPair<FIntPoint, int32>> Previous;
+    TArray<FOpen> Open;
+    Best.Add(Key(FromCell, FromLayer), 0.);
+    Open.HeapPush({0., FromCell, FromLayer});
+    static const FIntPoint Steps[8] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+    while (!Open.IsEmpty())
+    {
+        FOpen At;
+        Open.HeapPop(At, EAllowShrinking::No);
+        if (At.Cost > Best.FindRef(Key(At.Cell, At.Layer))) { continue; }
+        if (At.Cell == ToCell && At.Layer == ToLayer)
+        {
+            OutPath.Reset();
+            TPair<FIntPoint, int32> Walk(At.Cell, At.Layer);
+            OutPath.Add(Walk);
+            while (const TPair<FIntPoint, int32>* Back = Previous.Find(Key(Walk.Key, Walk.Value)))
+            {
+                Walk = *Back;
+                OutPath.Add(Walk);
+            }
+            Algo::Reverse(OutPath);
+            return true;
+        }
+        const double Z = Heights.FindChecked(At.Cell)[At.Layer];
+        for (const FIntPoint& Step : Steps)
+        {
+            const FIntPoint Next = At.Cell + Step;
+            const TArray<double>* Zs = Heights.Find(Next);
+            if (!Zs || Blocked.Contains(Next)) { continue; }
+            const bool bDiagonal = Step.X != 0 && Step.Y != 0;
+            if (bDiagonal && (!Heights.Contains(At.Cell + FIntPoint(Step.X, 0)) || !Heights.Contains(At.Cell + FIntPoint(0, Step.Y)))) { continue; }
+            const double Length = bDiagonal ? UE_SQRT_2 : 1.;
+            for (int32 Layer = 0; Layer < Zs->Num(); ++Layer)
+            {
+                if (FMath::Abs((*Zs)[Layer] - Z) > StepCm * Length) { continue; }
+                const double Cost = At.Cost + Length;
+                const int64 Id = Key(Next, Layer);
+                if (const double* Old = Best.Find(Id); Old && *Old <= Cost) { continue; }
+                Best.Add(Id, Cost);
+                Previous.Add(Id, TPair<FIntPoint, int32>(At.Cell, At.Layer));
+                Open.HeapPush({Cost, Next, Layer});
+            }
+        }
+    }
+    return false;
+}
+
+void LDFieldEscort::FRouteGrid::Routes(const FVector& A, const FVector& B, int32 MaxRoutes, double CorridorCm, double ExemptCm,
+    TArray<TArray<FVector>>& Out) const
+{
+    Out.Reset();
+    FIntPoint FromCell, ToCell;
+    int32 FromLayer = 0, ToLayer = 0;
+    if (!Snap(A, FromCell, FromLayer) || !Snap(B, ToCell, ToLayer)) { return; }
+    TSet<FIntPoint> Blocked;
+    TArray<TPair<FIntPoint, int32>> Path;
+    const int32 Reach = FMath::CeilToInt32(CorridorCm / CellCm);
+    while (Out.Num() < MaxRoutes && Search(FromCell, FromLayer, ToCell, ToLayer, Blocked, Path))
+    {
+        TArray<FVector>& Route = Out.AddDefaulted_GetRef();
+        for (const TPair<FIntPoint, int32>& Step : Path)
+        {
+            Route.Add(FVector(Centre(Step.Key), Heights.FindChecked(Step.Key)[Step.Value]));
+            for (int32 DX = -Reach; DX <= Reach; ++DX)
+            {
+                for (int32 DY = -Reach; DY <= Reach; ++DY)
+                {
+                    const FIntPoint Near = Step.Key + FIntPoint(DX, DY);
+                    const FVector2D NearCm = Centre(Near);
+                    if ((DX * DX + DY * DY) * CellCm * CellCm > CorridorCm * CorridorCm || FVector2D::Distance(NearCm, FVector2D(A)) <= ExemptCm
+                        || FVector2D::Distance(NearCm, FVector2D(B)) <= ExemptCm) { continue; }
+                    Blocked.Add(Near);
+                }
+            }
+        }
+    }
+}
+
+void LDFieldEscort::SimplifyPolyline(TArray<FVector>& Points, double ToleranceCm)
+{
+    if (Points.Num() < 3) { return; }
+    TArray<bool> Keep;
+    Keep.Init(false, Points.Num());
+    Keep[0] = Keep.Last() = true;
+    TArray<TPair<int32, int32>> Spans{{0, Points.Num() - 1}};
+    while (!Spans.IsEmpty())
+    {
+        const TPair<int32, int32> Span = Spans.Pop(EAllowShrinking::No);
+        int32 Far = INDEX_NONE;
+        double FarCm = ToleranceCm;
+        const FVector A(Points[Span.Key].X, Points[Span.Key].Y, 0.), B(Points[Span.Value].X, Points[Span.Value].Y, 0.);
+        for (int32 Index = Span.Key + 1; Index < Span.Value; ++Index)
+        {
+            const double Off = FMath::PointDistToSegment(FVector(Points[Index].X, Points[Index].Y, 0.), A, B);
+            if (Off > FarCm) { FarCm = Off; Far = Index; }
+        }
+        if (Far == INDEX_NONE) { continue; }
+        Keep[Far] = true;
+        Spans.Add({Span.Key, Far});
+        Spans.Add({Far, Span.Value});
+    }
+    TArray<FVector> Kept;
+    for (int32 Index = 0; Index < Points.Num(); ++Index) { if (Keep[Index]) { Kept.Add(Points[Index]); } }
+    Points = MoveTemp(Kept);
 }
 
 bool FLDEscortState::Open(const FLDTurfRushParams& Base, int64 LifeMs, const FLDTurfGate& Dock, const FVector& OriginCm, int64 AtMs,

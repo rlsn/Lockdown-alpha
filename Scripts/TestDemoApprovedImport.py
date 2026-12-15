@@ -378,6 +378,11 @@ class ApprovedDemoData(unittest.TestCase):
             ("EXPLORE.PeddlerEarliestSec", "ms", "135"), ("EXPLORE.PeddlerLatestSec", "ms", "570"), ("EXPLORE.PeddlerOffsetCm", "cm", "600"),
             ("EXPLORE.PeddlerHP", "hp", "1800"), ("EXPLORE.PeddlerMoveSpeed", "cm/s", "224"), ("EXPLORE.PeddlerStaySec", "ms", "60"),
             ("AI.ObjectiveEntryHPRatio", "ratio", "0.6"), ("AI.OrbDetourMissingRatio", "ratio", "0.2"), ("AI.ObjectiveReachCm", "cm", "2500"),
+            # Phase 2F 终局 AI (PO-approved master plan §06: the 30% low-health release; the rest are AI tuning pending PO review).
+            ("AI.ReserveReleaseHPRatio", "ratio", "0.3"), ("AI.ReserveExecuteHPRatio", "ratio", "0.25"),
+            ("AI.ChannelEtaMarginSec", "ms", "0.25"), ("AI.RouteBlockRadiusCm", "cm", "300"), ("AI.PulseTurnWindowSec", "ms", "1"),
+            ("AI.CarryStallGuardSec", "ms", "5"), ("AI.AmbushGateOffsetCm", "cm", "500"), ("AI.InterceptLeadCm", "cm", "600"),
+            ("AI.DeadEmblemMarginSec", "ms", "1"),
             ("LIFE.ProtectionSec", "ms", "3"),
             ("REGEN.OutOfCombatDelaySec", "ms", "5"), ("REGEN.OutOfCombatMaxHPRatioPerSec", "ratio", ".015"),
             ("DORM.RadiusCm", "cm", "400"), ("DORM.OutOfCombatDelaySec", "ms", "3"),
@@ -566,6 +571,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2), ("EXPLORE.ColdLockerRewardXP", 550), ("EXPLORE.ColdLockerPoints", 2),
             ("GROWTH.MilestoneTier1Points", 13), ("GROWTH.MilestoneTier2Points", 26), ("GROWTH.MilestoneTier3Points", 39),
             ("MILESTONE.PickpocketStacks", 2), ("MILESTONE.PickpocketOverheatStacks", 1), ("CHASE.BoostSlowWards", 1),
+            # Phase 2F 终局 AI: ≥2 rivals on the main route make a carrier detour, ≥2 brawling on the bridge send others by the side.
+            ("AI.RouteBlockCount", 2), ("AI.BridgeBrawlCount", 2),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
             ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
             ("CARDS.RerollsPerRest", 1), ("CARDS.RerollWeightFade", 2),

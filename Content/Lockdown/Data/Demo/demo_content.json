@@ -9960,11 +9960,17 @@
       "bp": 15000,
       "unit": "ratio"
     },
+    "AI.AmbushGateOffsetCm": {
+      "denominator": 1,
+      "numerator": 500,
+      "unit": "cm"
+    },
     "AI.BreakoutCardScore": 5,
     "AI.BreakoutChance": {
       "bp": 10000,
       "unit": "ratio"
     },
+    "AI.BridgeBrawlCount": 2,
     "AI.CaptureReactionBudgetSec": {
       "ms": 2000,
       "unit": "ms"
@@ -9974,6 +9980,18 @@
       "unit": "ratio"
     },
     "AI.CardVocabScore": 2,
+    "AI.CarryStallGuardSec": {
+      "ms": 5000,
+      "unit": "ms"
+    },
+    "AI.ChannelEtaMarginSec": {
+      "ms": 250,
+      "unit": "ms"
+    },
+    "AI.DeadEmblemMarginSec": {
+      "ms": 1000,
+      "unit": "ms"
+    },
     "AI.DecisionIntervalSec": {
       "ms": 250,
       "unit": "ms"
@@ -10028,6 +10046,11 @@
         ]
       }
     ],
+    "AI.InterceptLeadCm": {
+      "denominator": 1,
+      "numerator": 600,
+      "unit": "cm"
+    },
     "AI.LeaderHuntMaxLevelGap": 2,
     "AI.LowCampReserveHPRatio": {
       "bp": 1500,
@@ -10047,7 +10070,19 @@
       "bp": 2000,
       "unit": "ratio"
     },
+    "AI.PulseTurnWindowSec": {
+      "ms": 1000,
+      "unit": "ms"
+    },
     "AI.RecipeScore": 2,
+    "AI.ReserveExecuteHPRatio": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
+    "AI.ReserveReleaseHPRatio": {
+      "bp": 3000,
+      "unit": "ratio"
+    },
     "AI.ResumeFarmHPRatio": {
       "bp": 4500,
       "unit": "ratio"
@@ -10064,6 +10099,12 @@
     "AI.RetryPolicy.MaxBackoffSec": {
       "ms": 500,
       "unit": "ms"
+    },
+    "AI.RouteBlockCount": 2,
+    "AI.RouteBlockRadiusCm": {
+      "denominator": 1,
+      "numerator": 300,
+      "unit": "cm"
     },
     "AI.XPBonus": {
       "bp": 3800,

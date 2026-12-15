@@ -280,6 +280,10 @@ def content_fixture():
         "DAMAGE.FactorTechCap": q("ratio", 500), "CHAIN.MaxDepth": 8, "CHAIN.MaxEffectsPerStep": 64,
         "CHAIN.EndSec": q("s", 2), "CHAIN.MinKeySteps": 2,
         "AI.CardVocabScore": 3, "AI.RecipeScore": 1, "AI.LeaderHuntMaxLevelGap": 1, "AI.BreakoutChance": q("ratio", 0.5), "AI.BreakoutCardScore": 4, "AI.XPBonus": q("ratio", 0.1), "AI.CardSkipChance": q("ratio", 0.2),
+        "AI.ReserveReleaseHPRatio": q("ratio", 0.3), "AI.ReserveExecuteHPRatio": q("ratio", 0.2), "AI.ChannelEtaMarginSec": q("s", 0.25),
+        "AI.RouteBlockCount": 2, "AI.BridgeBrawlCount": 2, "AI.RouteBlockRadiusCm": q("cm", 300), "AI.PulseTurnWindowSec": q("s", 1),
+        "AI.CarryStallGuardSec": q("s", 4), "AI.AmbushGateOffsetCm": q("cm", 400), "AI.InterceptLeadCm": q("cm", 500),
+        "AI.DeadEmblemMarginSec": q("s", 1),
     })
     formulas = {
         "StatProjection": "AddFlatThenAdditivePercent", "Resistance": "PointsOverScalePlusPoints",

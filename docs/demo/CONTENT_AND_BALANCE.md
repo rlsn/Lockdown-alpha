@@ -185,7 +185,16 @@
 - **画地为牢终局联动**：`MILESTONE.ZoneChannelHoldSec` 2.5（同一区域对同一持章者每波累计上限）、`ZoneChannelCooldownSec` 6（从生效起算，同一波内每名持有者）。只用于终局交章，F3 黑箱不受影响（方案只写终局）。待 PO 确认。
 - **重装接盘终局联动**：`MILESTONE.HeavyCarryPushCutRatio` 0.35，折成被动抗推一项 cut/(1−cut)≈0.538 并入 1/(1+Σ)，`COMBAT.PassivePushKeepFloor` 0.58 下限照常。
   「波」在终局已有定义：一枚徽章从铸出到交付或过期即一波（`FLDTurfRush` 的徽章序号）；掉了再捡回同一枚仍是同一波。推与拉都算受推；只在推动真正生效（非扎马步、非稳定期）时用掉。
-- 以上均未实机验证；L_Demo 目前没有 `final_boost_*` 点位（加速带关闭），待地编。
+- **加速带零地编**（2F-2）：地图没放 `final_boost_*` 时，每条有侧路的地盘 → 交章点路线在侧路离开主路处往侧路方向至少一个踩点半径（`TURF.PickupRadiusCm` 150）、且离主路超过一个半径、在地盘圈与交章圈外的第一个合法地面放一个（推导规则见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)）；放了任一 `final_boost_*` 就只用地编点。L_Demo 目前没放，加速带由推导生成。
+- 以上均未实机验证。
+
+### Phase 2F 终局 AI 参数（2026-12-16）
+- **打断底牌解禁**：`AI.ReserveReleaseHPRatio` 0.3（方案批准值：残血 <30%）、可斩杀目标 `AI.ReserveExecuteHPRatio` 0.25（方案未给数，按可见血量占比，占位）。
+- **冲圈 ETA 余量** `AI.ChannelEtaMarginSec` 0.25（一个决策间隔，占位）；**死章余量** `AI.DeadEmblemMarginSec` 1（占位）。
+- **堵桥 / 缠斗人数** `AI.RouteBlockCount` 2、`AI.BridgeBrawlCount` 2（方案批准值：≥2 人）；判定离主路距离 `AI.RouteBlockRadiusCm` 300（占位，约桥宽加一个身位）。
+- **脉冲后变向窗口** `AI.PulseTurnWindowSec` 1（占位，须不超过一个声呐周期）；**防过热直奔** `AI.CarryStallGuardSec` 5（占位，须早于 `CHASE.OverheatStallSec` 8，导入时校验）。
+- **设伏 / 拦截偏移**：交章口设伏点离圈边 `AI.AmbushGateOffsetCm` 500、截击与复活点预判领先 `AI.InterceptLeadCm` 600（均占位）。
+- 以上占位值待 PO 确认；未实机验证。
 ## 平衡目标
 
 调数值时对照下列目标；它们是离线估算的口径（同级对位、技能按冷却施放、不计走位与第三方），不是实机胜率。

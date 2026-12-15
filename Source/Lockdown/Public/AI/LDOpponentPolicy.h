@@ -177,6 +177,13 @@ struct FLDOpponentSelf
 };
 
 // Public match state shared with every participant; a sprayer never carries a position.
+// Phase 2F: one turf -> gate route pair of the final (static map geometry, LDFieldEscort::FRoutePair's points).
+struct FLDOpponentRoute
+{
+    TArray<FVector> Main;
+    TArray<FVector> Side;
+};
+
 struct FLDOpponentPublicMatch
 {
     ELDMatchPhase Phase = ELDMatchPhase::Faulted;
@@ -223,6 +230,14 @@ struct FLDOpponentPublicMatch
     // The public room roster's contender ids (FLDLobbyView members), as every participant's HUD reads them; the adapter reads
     // it in a rest, where visible contender units outside it are shared training dummies (LDHUD::ObservedContenderName).
     TArray<FGuid> Roster;
+    // Phase 2F 终局 (APP_SPEC §2.2), public static geometry and rules every participant can know: the turf -> gate main and
+    // side routes (ALDGameMode::GetFinalRoutes, one row per gate; Side empty when the streets give none), the 加速带 pads
+    // (FLDShowdownView::BoostPadsCm) and their step radius, the delivery read time and the final's end.
+    TArray<FLDOpponentRoute> FinalRoutes;
+    TArray<FVector> BoostPadsCm;
+    double BoostRadiusCm = 0;
+    int64 DeliverMs = 0;
+    int64 ShowdownEndsAtMs = 0;
 };
 
 enum class ELDOpponentUnitKind : uint8 { Contender, CampMember };
@@ -247,6 +262,9 @@ struct FLDOpponentUnit
     uint8 HeldElement = 0;
     // Spec §11.3: the visible second-hand dealer (its public look).
     bool bPeddler = false;
+    // Phase 2F (final and F3 only): how far behind this visible contender, on the own body's line through his foot, the
+    // static street (a wall, a rail) stops a push; unset when nothing stands within the probe. Static map geometry only.
+    TOptional<double> WallBehindCm;
 };
 
 
@@ -388,12 +406,45 @@ struct FLDOpponentBuildIntent
     FLDOpponentRetryKey Key;
 };
 
+// Phase 2F 终局 AI telemetry (OPPONENT_AI.md「终局遥测」): a final or F3 decision the controller logs as LD_AI_* lines. Never a
+// hidden fact: every field comes from the decision frame.
+//   ChannelRush: a rival reads at the gate and the own walk in (EtaMs) beats his remaining read (RemainMs): rushing in.
+//   ChannelLate: it does not; the body gives the read up (back to the turf).
+//   ChannelBreak: an interrupt (Slot: a stun, or a push, pull or swap forecast to break the read) cast at the reading carrier.
+//   ReserveHeld: the 打断底牌 (Slot) was kept back from an ordinary cast while a rival carries the prize.
+//   Detour: the body turned onto Route (1 the side route); Cause 0 a carrier blocked by Count rivals on the main route,
+//   1 a body heading for the gate past Count bodies brawling on the main route's own stretch.
+//   Ambush: a creation (Slot) laid at PointCm, Cause 0 the routes' fork, 1 the main route's gate mouth, 2 the side's.
+//   RouteIntercept: walking to PointCm on the carrier's route, ahead of his estimated place.
+//   DeadEmblem: the prize cannot reach its gate before it expires or the final ends (EtaMs vs RemainMs): given up.
+//   StallGuard: the carrier walks straight for the gate before the 8 s stall overheat (EtaMs: ms without progress).
+enum class ELDOpponentFinalEvent : uint8
+{
+    ChannelRush, ChannelLate, ChannelBreak, ReserveHeld, Detour, Ambush, RouteIntercept, DeadEmblem, StallGuard
+};
+
+struct FLDOpponentFinalNote
+{
+    ELDOpponentFinalEvent Event = ELDOpponentFinalEvent::ChannelRush;
+    bool bEscort = false;
+    uint64 Serial = 0;
+    FGuid Carrier;
+    ELDOpponentSourceSlot Slot = ELDOpponentSourceSlot::Q;
+    int64 EtaMs = -1;
+    int64 RemainMs = -1;
+    uint8 Route = 0;
+    uint8 Cause = 0;
+    int32 Count = 0;
+    FVector PointCm = FVector::ZeroVector;
+};
+
 struct FLDOpponentDecision
 {
     ELDOpponentMode Mode = ELDOpponentMode::Stopped;
     ELDOpponentReason Reason = ELDOpponentReason::None;
     FLDOpponentBodyIntent Body;
     FLDOpponentBuildIntent Build;
+    TArray<FLDOpponentFinalNote> Notes;
 };
 
 // What a domain's final answer to one intent teaches the failure memory (OPPONENT_AI.md §3.3).
@@ -498,6 +549,19 @@ struct FLDOpponentPolicyState
     uint8 DeliverySwapRest = 0;
     // Lead aim: the visible units of the last decision frames (LDOpponentPolicy::LeadPoint).
     TArray<FLDOpponentSighting> Sightings;
+    // Phase 2F final play, per prize (the final's emblem serial, or the F3 box's with bit 62 set): which telemetry notes were
+    // already given (one bit per ELDOpponentFinalEvent), the route the body walks (0 main, 1 side) as carrier and as anyone
+    // else, the chokes its creations already hold (one bit per Ambush cause).
+    uint64 PrizeKey = 0;
+    uint32 NotedMask = 0;
+    uint8 CarryRoute = 0;
+    uint8 ChaseRoute = 0;
+    uint8 AmbushMask = 0;
+    // The carrier's own stall watch, mirroring the public overheat rule on its own walk to the gate: the best walk so far and
+    // when it last improved by CHASE.OverheatProgressCm (or came within CHASE.OverheatGateDistanceCm); whether the guard is on.
+    double CarryBestCm = -1;
+    int64 CarryProgressAtMs = 0;
+    bool bStallGuard = false;
 };
 
 enum class ELDCampCostStatus : uint8 { Ok, NotFeasible, EstimateUnavailable };
@@ -823,6 +887,32 @@ namespace LDOpponentPolicy
     LOCKDOWN_API void ObserveMotion(const FLDOpponentDecisionFrame& Frame, FLDOpponentPolicyState& State);
     // The velocity the sightings show for Unit (zero for a unit first seen, still or out of sight).
     LOCKDOWN_API FVector SightedVelocity(const FLDOpponentPolicyState& State, const FLDOpponentUnit& Unit);
+    // Phase 2F 推人几何预判, the one forecast every push decision of the final uses: a push of PushCm from TargetFootCm along
+    // Direction keeps LDCombatSourceRules::PassivePushKeepBp(ResistSumBp, COMBAT.PassivePushKeepFloor) of its distance (an
+    // unset resistance, as a rival's hidden build always is to an AI, takes the floor: the shortest push the rules allow); a
+    // static wall WallCm behind the target stops it there and LDCombatSourceRules::WallImpactOutcome judges the rest of the
+    // push (a pin is no stun and breaks no read, D0; only an UpgradeStunMs push stuns). bLeavesCircle: the landing lies
+    // outside the circle (its edge counts inside).
+    struct FLDPushForecast
+    {
+        double TravelCm = 0;
+        FVector LandCm = FVector::ZeroVector;
+        bool bLeavesCircle = false;
+        bool bPinned = false;
+        int64 PinMs = 0;
+        int64 StunMs = 0;
+        // Whether it breaks a delivery read in the circle (D0: leaving it, or a true stun).
+        bool Breaks() const { return bLeavesCircle || StunMs > 0; }
+    };
+    LOCKDOWN_API FLDPushForecast ForecastPush(const FLDDemoGrammarParameters& Grammar, const FVector& TargetFootCm, const FVector& Direction,
+        double PushCm, TOptional<int64> ResistSumBp, TOptional<double> WallCm, int64 UpgradeStunMs, const FVector& CircleCentreCm,
+        double CircleRadiusCm);
+    // Phase 2F 预判复活点拦截 (ALDGameMode::ChooseSpawnForAI): the final respawn (index into RespawnsCm) an AI stands up at while
+    // a rival carries the emblem: the carrier's place along Route (his public marker's, plus SpeedCmPerSec times its age
+    // MarkerAgeMs) and LeadCm more is the earliest he can be cut off; the respawn whose own place along the route lies there or
+    // beyond and nearest it wins; none ahead, the one nearest the gate (the route's end). INDEX_NONE without a route or respawn.
+    LOCKDOWN_API int32 InterceptRespawn(TConstArrayView<FVector> RespawnsCm, TConstArrayView<FVector> RouteCm, const FVector& MarkerCm,
+        int64 MarkerAgeMs, double SpeedCmPerSec, double LeadCm);
     // 烫手山芋: a body without the bomb keeps away from its holder seen within this distance.
     constexpr double PotatoKeepAwayCm = 900.;
     // A dodge clears the outline by this much, and passes no visible body's foot closer than this (two capsules).

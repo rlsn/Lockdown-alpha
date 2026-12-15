@@ -83,7 +83,7 @@
   声呐脉冲（Phase 2F）：公开视图的 `FLDEmblemView::Ping` / `FLDObjectiveView::Ping`（`FLDCarrierPingView`：上次与下次脉冲时刻、`bLive` 读条或过热实时显形、`bOverheated`、`bZoneHeld` 画地为牢暂停）。
   `LDHUD::SonarLook` 给出标记下倒数到下一次脉冲的细环（实时显形时为整圈红环）与「声呐 N.N 秒 / 实时显形 / 过热 · 实时暴露」字样，世界标牌、终局条与小地图共用；
   `LDHUD::FSonarEchoes`（`ULDHUD::GetSonarEchoes`）把每个旧脉冲点留成按一个脉冲周期渐隐的脚印（世界脚印只在终局画，小地图终局与 F3 都画）；终局条在拦截时写下一次脉冲，本人过热时改写过热提示并各推一次个人提示。
-  加速带（`FLDShowdownView::BoostPadsCm`，地图没放 `final_boost_*` 则为空）在世界里挂绿色「速 / 加速带」标牌，小地图画双人字箭头。
+  加速带（`FLDShowdownView::BoostPadsCm`，地图没放 `final_boost_*` 时为路线推导出的点）在世界里挂绿色「速 / 加速带」标牌，小地图画双人字箭头。
   休整弹簧假人（只属于本人）：本人技能命中时在其原位画 `TURF.DeliveryRadiusCm` 虚线圈（复用终局圈标记），出圈变绿实线并播 `UIGain`「叮」与「叮！推出交章圈」，没出圈提示推出距离；数据走所有者视图 `FLDOwnerPacingView::RestDummy`，视野事实带 `bRestDummy`（视野协议 47）。
   世界目标、终局条和地图共用 `LDTerms` 字标（旗、擂、喷、章、交、箱、卸）。小地图悬停先看阻断反馈、再看当前目标，同级取最近、同距取最后画的；不改变点击与预警。交章拦截与恢复继续由 `FTurfDefense` 按本人位置及公开读条判定。
 - **席位身份**：HUD 各处的席位牌都经 `LDBroadcastPaint::SeatPlate` 画成席位色框里的头像（`LDUIBackgrounds::AvatarAsset`，

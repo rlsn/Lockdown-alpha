@@ -1153,6 +1153,44 @@
       "unit": "cm",
       "value": 2500
     },
+    "AI.ReserveReleaseHPRatio": {
+      "unit": "ratio",
+      "value": 0.3
+    },
+    "AI.ReserveExecuteHPRatio": {
+      "unit": "ratio",
+      "value": 0.25
+    },
+    "AI.ChannelEtaMarginSec": {
+      "unit": "s",
+      "value": 0.25
+    },
+    "AI.RouteBlockCount": 2,
+    "AI.BridgeBrawlCount": 2,
+    "AI.RouteBlockRadiusCm": {
+      "unit": "cm",
+      "value": 300
+    },
+    "AI.PulseTurnWindowSec": {
+      "unit": "s",
+      "value": 1
+    },
+    "AI.CarryStallGuardSec": {
+      "unit": "s",
+      "value": 5
+    },
+    "AI.AmbushGateOffsetCm": {
+      "unit": "cm",
+      "value": 500
+    },
+    "AI.InterceptLeadCm": {
+      "unit": "cm",
+      "value": 600
+    },
+    "AI.DeadEmblemMarginSec": {
+      "unit": "s",
+      "value": 1
+    },
     "AI.HotspotCards": [
       {"hotspot": "pinball", "vocab": ["knockback", "wall_impact"], "cards": ["build_heavy", "build_wall"], "score": 3},
       {"hotspot": "free_skills", "vocab": ["heal", "shield"], "cards": ["build_guard", "build_mend"], "score": 3}

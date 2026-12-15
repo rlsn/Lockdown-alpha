@@ -36,6 +36,8 @@ namespace LDCombatCards2EDetail
         Hit.SourceEntity=From.Victim.EntityId;
         Hit.CreditOwner=From.Victim.Kind==ELDVictimKind::Contender ? From.Victim.EntityId : FGuid();
         Hit.Source=CardSource(Card);
+        // A card's rider hit goes through the same evaluation as the release it answers (the flop penalty's Bare does too).
+        Hit.HitClass=ELDCombatHitClass::Ability;
         return Hit;
     }
     // A direct hit of another contender (a punch or a skill's own hit): no tick, settle, reflection or derived copy.

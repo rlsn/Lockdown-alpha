@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "AI/LDOpponentPolicy.h"
 #include "Evaluation/LDEvaluationSeeds.h"
 #include "Core/LDLog.h"
 #include "Combat/LDCombatDirector.h"
@@ -527,6 +528,32 @@ ELDSpawnChoiceResult ALDGameMode::ChooseSpawnForAI(const FGuid& Contender)
     // else the turf; on the field an announced or open objective, else the flagpole.
     if (Showdown.bStarted)
     {
+        // Phase 2F 预判复活点拦截: while a rival carries the emblem, the respawn ahead of his public marker on the main route
+        // (his marker's age at the public base speed plus AI.InterceptLeadCm), else the one nearest the gate.
+        const FLDEmblem* Carried = TurfRush.GetEmblems().FindByPredicate([&Contender](const FLDEmblem& Row)
+            { return Row.IsCarried() && Row.Carrier != Contender; });
+        const FVector* CarrierMarker = Carried ? TurfMarkerCm.Find(Carried->Serial) : nullptr;
+        const FLDCarrierPing* Ping = Carried ? Chase.Pings.Find(Carried->Serial) : nullptr;
+        if (CarrierMarker && DemoContent && !Chase.Routes.IsEmpty() && Chase.Routes[0].HasMain())
+        {
+            const FLDDemoContentParameters& P = DemoContent->Get().Parameters;
+            const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+            const int64 AgeMs = Ping && !Ping->bLive ? FMath::Max<int64>(0, AuthorityNowMs - Ping->PulseAtMs) : 0;
+            const int32 Pick = LDOpponentPolicy::InterceptRespawn(Positions, Chase.Routes[0].Main, *CarrierMarker, AgeMs, Cm(P.MoveSpeedCmPerSec.Base),
+                Cm(P.AI.InterceptLeadCm));
+            if (Choice->Candidates.IsValidIndex(Pick))
+            {
+                if (Choice->Chosen != Pick)
+                {
+                    UE_LOG(LogLDAI, Display, TEXT("LD_AI_RESPAWN_INTERCEPT t=%lld contender=%s carrier=%s prize=%llu respawn=%s marker=%s marker_age_ms=%lld respawn_along_cm=%.0f marker_along_cm=%.0f"),
+                        AuthorityNowMs, *Contender.ToString(), *Carried->Carrier.ToString(), Carried->Serial, *Choice->Candidates[Pick].ToString(),
+                        *LDLog::Cm(*CarrierMarker), AgeMs, LDFieldEscort::ProjectAlongCm(Chase.Routes[0].Main, Positions[Pick]),
+                        LDFieldEscort::ProjectAlongCm(Chase.Routes[0].Main, *CarrierMarker));
+                }
+                Choice->Chosen = Pick;
+                return ELDSpawnChoiceResult::Chosen;
+            }
+        }
         for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
         {
             const FVector* Marker = Emblem.IsCarried() ? TurfMarkerCm.Find(Emblem.Serial) : nullptr;

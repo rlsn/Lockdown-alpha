@@ -12388,6 +12388,14 @@ bool FLDCards2EStanceTest::RunTest(const FString&)
     if (!TestTrue(TEXT("The punch resolves: ") + Error, F.Apply(PunchOf(Attacker, 3), Error))) { return false; }
     bGood &= TestTrue(TEXT("碰瓷 voids a third punch, spends the window, resets the combo and slows the puncher"),
         Body.Resources.HpP2 == Before && Body.FlopUntilMs == 0 && Puncher.ComboStep == 0 && SlowQueued());
+    // The queued slow itself resolves on the puncher (it once lacked a hit class and faulted the authority, 2F-2 telemetry).
+    if (const FLDCombatHit* Queued = FAccess::PendingHits(*F.Driver).FindByPredicate([&](const FLDCombatHit& Row)
+        { return Row.Target == Attacker && Row.SlowBp == 3000; }))
+    {
+        const FLDCombatHit Slow = *Queued;
+        FAccess::PendingHits(*F.Driver).Reset();
+        bGood &= TestTrue(TEXT("The counter's slow resolves on the puncher: ") + Error, F.Apply(Slow, Error));
+    }
     FAccess::PendingHits(*F.Driver).Reset();
     // A derived third punch and an earlier punch land through the window.
     Body.FlopUntilMs = 3000;

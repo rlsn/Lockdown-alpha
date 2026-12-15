@@ -14,6 +14,7 @@
 #include "Development/LDBreakoutPresets.h"
 #include "Framework/LDPacingTypes.h"
 #include "Vision/LDVisionDirector.h"
+#include "World/LDFieldEscort.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 // Unity builds merge translation units: every file-scope helper lives in this module-unique namespace.
@@ -147,6 +148,16 @@ struct FSourceShape
     // Lead aim of a directional flight: the windup before it leaves the hand and its flight speed (cm/s).
     int64 WindupMs = 0;
     double FlightSpeedCmPerSec = 0;
+    // Phase 2F: the push and pull distances, the wall stun a push carries (拿你当球踢, 王牌·E, 千斤重锤: a pin becomes a true
+    // stun) and a sealing tape (a creation that closes a way like a bag).
+    double KnockbackCm = 0;
+    double PullCm = 0;
+    int64 WallStunMs = 0;
+    bool bTape = false;
+    // The 打断底牌 class: a stun, or a push of a body (a crafted skill's pull or swap too) (Phase 2F).
+    bool Interrupts() const { return bStun || bKnockback || (bCrafted && (bPull || bSwap)); }
+    // A creation that holds a way (a contact trap, a bag, a tape, or a slowing zone) laid at a ground point (Phase 2F ambush).
+    bool Ambushes() const { return Mode == ELDDemoTargetMode::GroundPoint && (bTrap || bObstacle || bTape || (bZone && bSlow)); }
 };
 
 void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& Out)
@@ -183,6 +194,7 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
         case ELDDemoEffectOp::Pull:
             Out.bPull = true;
             Out.bPullCentre |= Effect.bCenterOnly;
+            Out.PullCm = FMath::Max(Out.PullCm, ToDouble(Effect.DistanceCm));
             break;
         case ELDDemoEffectOp::EmpowerBasic: Out.bEmpowerBasic = true; break;
         case ELDDemoEffectOp::Flop:
@@ -195,7 +207,13 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
         case ELDDemoEffectOp::Cleanse: Out.bDispelRoot = true; break;
         case ELDDemoEffectOp::Stun: Out.bStun = true; break;
         case ELDDemoEffectOp::Shield: Out.bShield = true; break;
-        case ELDDemoEffectOp::Knockback: Out.bKnockback = true; break;
+        case ELDDemoEffectOp::Knockback:
+            Out.bKnockback = true;
+            Out.KnockbackCm = FMath::Max(Out.KnockbackCm, ToDouble(Effect.DistanceCm));
+            Out.WallStunMs = FMath::Max(Out.WallStunMs, Effect.ExtraDurationMs);
+            break;
+        case ELDDemoEffectOp::PushCrash: Out.WallStunMs = FMath::Max(Out.WallStunMs, Effect.SecondaryDurationMs); break;
+        case ELDDemoEffectOp::Tape: Out.bTape = true; break;
         case ELDDemoEffectOp::Slow: Out.bSlow = true; break;
         case ELDDemoEffectOp::Dash:
             Out.bDash = true;
@@ -280,6 +298,12 @@ struct FActivationNeed
     TOptional<FVector> DashDirection;
     // The target may be chased with any ready dash whose own reach lands inside attack range (ChaseDirection).
     bool bChase = false;
+    // Phase 2F IsHighValueChannel: the target reads at a gate (the final's or the F3 dock, a circle of ChannelRadiusCm round
+    // ChannelCentreCm): only a stun, or a push, pull or swap ForecastPush lands outside that circle, breaks it (D0), and the
+    // 打断底牌 is spent on it.
+    bool bChannel = false;
+    FVector ChannelCentreCm = FVector::ZeroVector;
+    double ChannelRadiusCm = 0;
 };
 
 struct FContext
@@ -313,6 +337,13 @@ struct FContext
     bool bInsideCircle = false;
     TArray<const FLDOpponentUnit*> Enemies;
     TArray<const FLDOpponentUnit*> Threats;
+    // Phase 2F: the 打断底牌 kept while a rival carries the prize (set by TurfBody / EscortBody), whether a cast was held back
+    // for it this decision, and the telemetry notes of this decision.
+    mutable TOptional<ELDOpponentSourceSlot> Reserved;
+    mutable bool bReserveHeld = false;
+    mutable TArray<FLDOpponentFinalNote> Notes;
+    // The slot PickActivation last released at a reading carrier as an interrupt (IsHighValueChannel), for the ChannelBreak note.
+    mutable TOptional<ELDOpponentSourceSlot> ChannelBreakSlot;
 
     bool Initialize()
     {
@@ -819,6 +850,42 @@ bool InGround(const FContext& C, const FVector& Foot, bool bEnemy)
         { return Ground.bEnemy == bEnemy && LDCombatElements::GroundContains(GroundShape(Ground.View), Foot); });
 }
 
+// Phase 2F: the 打断底牌 is released for any use once the own health falls below AI.ReserveReleaseHPRatio, or against a target
+// whose visible health is at most AI.ReserveExecuteHPRatio of its maximum (a kill is worth more than the read).
+bool ReserveReleased(const FContext& C, const FLDOpponentUnit* Target)
+{
+    if (!RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, C.AI.ReserveReleaseHPBp)) { return true; }
+    return Target && Target->HpP2.IsSet() && Target->MaxHpP2.IsSet() && Target->MaxHpP2.GetValue() > 0
+        && !RatioAtLeast(Target->HpP2.GetValue(), Target->MaxHpP2.GetValue(), C.AI.ReserveExecuteHPBp + 1);
+}
+
+// Phase 2F IsHighValueChannel's break test (D0): a stun breaks the read (盾在人在 is the target's hidden build, so it is
+// tried); a push, a pull or a swap only when it lands the target outside the gate (ForecastPush: the target's resistance
+// unknown, so the rules' floor; a static wall behind him stops it and only an upgraded push turns that wall into a stun).
+bool ChannelBreaks(const FContext& C, const FSourceShape& Shape, const FActivationNeed& Need)
+{
+    if (!Need.Target) { return false; }
+    if (Shape.bStun) { return true; }
+    const FVector Foot = Need.Target->FootCm;
+    const FLDDemoContentParameters& P = C.Catalog.Get().Parameters;
+    if (Shape.bKnockback && Shape.KnockbackCm > 0)
+    {
+        const FVector Away = (Foot - C.Self.FootCm).GetSafeNormal2D();
+        if (!Away.IsNearlyZero() && LDOpponentPolicy::ForecastPush(P.Grammar, Foot, Away, Shape.KnockbackCm, {}, Need.Target->WallBehindCm,
+            Shape.WallStunMs, Need.ChannelCentreCm, Need.ChannelRadiusCm).Breaks()) { return true; }
+    }
+    if (Shape.bCrafted && Shape.bPull && !Shape.bPullCentre && Shape.PullCm > 0)
+    {
+        // A pull stops short of the caster (two bodies' radii).
+        const FVector Toward = (C.Self.FootCm - Foot).GetSafeNormal2D();
+        const double Room = FMath::Max(0., C.Distance(Foot) - 2. * ToDouble(P.CollisionRadiusCm));
+        if (!Toward.IsNearlyZero() && LDOpponentPolicy::ForecastPush(P.Grammar, Foot, Toward, FMath::Min(Shape.PullCm, Room), {}, {}, 0,
+            Need.ChannelCentreCm, Need.ChannelRadiusCm).Breaks()) { return true; }
+    }
+    // A swap puts him where the caster stands.
+    return Shape.bCrafted && Shape.bSwap && FVector::Dist2D(C.Self.FootCm, Need.ChannelCentreCm) > Need.ChannelRadiusCm;
+}
+
 TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActivationNeed& Need, double* OutCloseInCm = nullptr)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_PickActivation);
@@ -1036,7 +1103,9 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                 // contender inside its radius, forces that rival onto the caster like any other control.
                 if (Shape.Mode == ELDDemoTargetMode::Self && Shape.bTaunt && Need.Target
                     && (Need.bInterrupt || (Need.bAllowDamage && Need.Target->Kind == ELDOpponentUnitKind::Contender))
-                    && C.Distance(Need.Target->FootCm) <= Shape.TauntRadiusCm)
+                    && C.Distance(Need.Target->FootCm) <= Shape.TauntRadiusCm
+                    // A reader drawn onto a caster outside his gate walks out of it (only that breaks his read).
+                    && (!Need.bChannel || FVector::Dist2D(C.Self.FootCm, Need.ChannelCentreCm) > Need.ChannelRadiusCm))
                 {
                     bUse = true;
                     Key.Target = Need.Target->Handle;
@@ -1050,7 +1119,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                 // the fight). From outside the turf a crafted pull or swap takes a sprayer off it; a crafted swap also puts a
                 // rival into the caster's own ground; a tether keeps a fleeing rival in reach like a slow.
                 const bool bRival = Need.bAllowDamage && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender;
-                const bool bControl = Shape.bRoot
+                const bool bControl = Need.bChannel ? ChannelBreaks(C, Shape, Need) : Shape.bRoot
                     || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback
                         || ((Shape.bPull || Shape.bSwap) && Shape.bCrafted && !C.bInsideCircle)))
                     || (bRival && (Shape.bStun || Shape.bSlow || (Shape.bTether && Shape.bCrafted)) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm)
@@ -1118,7 +1187,14 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             }
             if (bUse && C.CanAttempt(Key))
             {
+                // Phase 2F: the 打断底牌 stays in hand for the carrier's read while a rival carries the prize.
+                if (!Need.bChannel && C.Reserved.IsSet() && Slot == C.Reserved.GetValue() && !ReserveReleased(C, Need.Target))
+                {
+                    C.bReserveHeld = true;
+                    continue;
+                }
                 Body.Key = Key;
+                if (Need.bChannel && Tier == 2) { C.ChannelBreakSlot = Slot; }
                 return Body;
             }
         }
@@ -1239,6 +1315,54 @@ bool IsSprayer(const FContext& C, const FLDOpponentUnit& Unit)
         && FVector::Dist2D(Unit.FootCm, C.TurfCentreCm) <= C.CaptureRadiusCm && SprayOf(C, Unit.ContenderId) != nullptr;
 }
 
+// Phase 2F IsHighValueChannel: a visible rival contender who carries the final's emblem or the F3 box (public carrier) and
+// stands in its gate or dock reads there (or starts to at once). IsSprayer only knew the turf's sprayers, so before this a
+// delivery read was never treated as an interrupt target. OutCentre / OutRadius: the circle the read needs.
+bool IsHighValueChannel(const FContext& C, const FLDOpponentUnit& Unit, FVector* OutCentre = nullptr, double* OutRadius = nullptr)
+{
+    if (Unit.Kind != ELDOpponentUnitKind::Contender || !Unit.ContenderId.IsValid() || Unit.ContenderId == C.Self.ContenderId) { return false; }
+    const auto Inside = [&](const FVector& Centre, double Radius)
+    {
+        if (FVector::Dist2D(Unit.FootCm, Centre) > Radius) { return false; }
+        if (OutCentre) { *OutCentre = Centre; }
+        if (OutRadius) { *OutRadius = Radius; }
+        return true;
+    };
+    for (const FLDEmblemView& Emblem : C.Frame.Public.Emblems)
+    {
+        if (Emblem.Carrier != Unit.ContenderId) { continue; }
+        for (const FLDDeliveryGateView& Gate : C.Frame.Public.Gates) { if (Inside(Gate.CentreCm, Gate.RadiusCm)) { return true; } }
+    }
+    for (const FLDObjectiveView& Row : C.Frame.Public.Objectives)
+    {
+        if (Row.Kind == ELDObjectiveKind::Escort && Row.Phase == ELDObjectivePhase::Open && Row.Carrier == Unit.ContenderId
+            && Inside(Row.CentreCm, Row.RadiusCm)) { return true; }
+    }
+    return false;
+}
+
+// The public serial of the prize a carrier holds (the final's emblem, or the F3 box with bit 62 set), 0 for none.
+uint64 PrizeKeyOf(const FContext& C, const FGuid& Carrier)
+{
+    for (const FLDEmblemView& Emblem : C.Frame.Public.Emblems) { if (Emblem.Carrier == Carrier) { return Emblem.Serial; } }
+    for (const FLDObjectiveView& Row : C.Frame.Public.Objectives)
+    {
+        if (Row.Kind == ELDObjectiveKind::Escort && Row.Carrier == Carrier) { return (uint64(1) << 62) | Row.Serial; }
+    }
+    return 0;
+}
+
+// Phase 2F telemetry: a note of this decision; with bOnce only the first of its kind for the current prize.
+void Note(const FContext& C, FLDOpponentFinalNote Row, bool bOnce = false)
+{
+    const uint32 Bit = 1u << uint32(Row.Event);
+    if (bOnce && (C.State.NotedMask & Bit)) { return; }
+    C.State.NotedMask |= Bit;
+    Row.bEscort = (Row.Serial >> 62) & 1;
+    Row.Serial &= ~(uint64(1) << 62);
+    C.Notes.Add(Row);
+}
+
 FLDOpponentBodyIntent EngageBody(const FContext& C, const FLDOpponentUnit& Target, bool bAllowDamage = true)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_EngageBody);
@@ -1247,11 +1371,26 @@ FLDOpponentBodyIntent EngageBody(const FContext& C, const FLDOpponentUnit& Targe
     Need.bProtect = C.NeedProtection();
     Need.bAllowDamage = bAllowDamage;
     Need.bInterrupt = IsSprayer(C, Target);
+    Need.bChannel = IsHighValueChannel(C, Target, &Need.ChannelCentreCm, &Need.ChannelRadiusCm);
     Need.Target = &Target;
     // Only a visible rival contender is chased with a dash (innate or a learned dash active); camp members never are.
     Need.bChase = Target.Kind == ELDOpponentUnitKind::Contender && !Need.bProtect && bAllowDamage && !C.Rooted();
     double CloseInCm = 0;
-    if (auto Activation = PickActivation(C, Need, &CloseInCm)) { return Activation.GetValue(); }
+    C.ChannelBreakSlot.Reset();
+    if (auto Activation = PickActivation(C, Need, &CloseInCm))
+    {
+        if (C.ChannelBreakSlot.IsSet())
+        {
+            FLDOpponentFinalNote Row;
+            Row.Event = ELDOpponentFinalEvent::ChannelBreak;
+            Row.Serial = PrizeKeyOf(C, Target.ContenderId);
+            Row.Carrier = Target.ContenderId;
+            Row.Slot = C.ChannelBreakSlot.GetValue();
+            Row.PointCm = Target.FootCm;
+            Note(C, Row);
+        }
+        return Activation.GetValue();
+    }
     // B01: a ready cast just out of reach is stepped into on the ground (the next decision casts it).
     if (CloseInCm > 0 && C.Capture && !C.Rooted())
     {
@@ -1381,12 +1520,483 @@ bool SprayUrgent(const FContext& C)
     return LDOpponentPolicy::IsCaptureDefenseUrgent(Input);
 }
 
+// ---- Phase 2F 终局 AI (OPPONENT_AI.md「终局」): the final's emblem and the F3 box share one chase rule set, read only from the
+// public rows (marker, sonar ping, read, expiry), the public static routes and pads, and the own sight. ----
+
+// One prize as its public row tells it: its key (the emblem serial, or the box's with bit 62 set), its carrier and public
+// marker (or where it lies), its expiry, its gate's read (running until DeliverDueAtMs, or held), its sonar ping, the gate
+// and its read time, the own walk to the gate when the world answered and the final's routes to it.
+struct FPrize
+{
+    uint64 Key = 0;
+    FGuid Carrier;
+    FVector MarkerCm = FVector::ZeroVector;
+    int64 ExpireAtMs = 0;
+    int64 DeliverDueAtMs = 0;
+    bool bHeld = false;
+    FLDCarrierPingView Ping;
+    FVector GateCm = FVector::ZeroVector;
+    double GateRadiusCm = 0;
+    int64 ReadMs = 0;
+    TOptional<double> OwnGatePathCm;
+    const FLDOpponentRoute* Routes = nullptr;
+    bool Reading() const { return Carrier.IsValid() && (bHeld || DeliverDueAtMs > 0); }
+};
+
+FPrize FinalPrize(const FContext& C, const FLDEmblemView& Emblem, const FLDDeliveryGateView& Gate)
+{
+    FPrize Out;
+    Out.Key = Emblem.Serial;
+    Out.Carrier = Emblem.Carrier;
+    Out.MarkerCm = Emblem.PositionCm;
+    Out.ExpireAtMs = Emblem.ExpireAtMs;
+    Out.DeliverDueAtMs = Emblem.DeliverDueAtMs;
+    Out.bHeld = Emblem.bDeliverHeld;
+    Out.Ping = Emblem.Ping;
+    Out.GateCm = Gate.CentreCm;
+    Out.GateRadiusCm = Gate.RadiusCm;
+    Out.ReadMs = C.Frame.Public.DeliverMs;
+    Out.OwnGatePathCm = C.Frame.GatePathCm;
+    const FLDOpponentRoute* Routes = C.Frame.Public.FinalRoutes.IsEmpty() ? nullptr : &C.Frame.Public.FinalRoutes[0];
+    Out.Routes = Routes && Routes->Main.Num() >= 2 ? Routes : nullptr;
+    return Out;
+}
+
+FPrize EscortPrize(const FLDObjectiveView& Box)
+{
+    FPrize Out;
+    Out.Key = (uint64(1) << 62) | Box.Serial;
+    Out.Carrier = Box.Carrier;
+    Out.MarkerCm = Box.BoxCm;
+    Out.ExpireAtMs = Box.BoxExpireAtMs;
+    Out.DeliverDueAtMs = Box.DeliverDueAtMs;
+    Out.bHeld = Box.bDeliverHeld;
+    Out.Ping = Box.Ping;
+    Out.GateCm = Box.CentreCm;
+    Out.GateRadiusCm = Box.RadiusCm;
+    Out.ReadMs = Box.SprayNeedMs;
+    return Out;
+}
+
+// A new prize (or none) starts the per-prize memory over: its notes, its routes, its ambushes and the carrier's stall watch.
+void SyncPrize(const FContext& C, uint64 Key)
+{
+    FLDOpponentPolicyState& S = C.State;
+    if (S.PrizeKey == Key) { return; }
+    S.PrizeKey = Key;
+    S.NotedMask = 0;
+    S.CarryRoute = S.ChaseRoute = S.AmbushMask = 0;
+    S.CarryBestCm = -1;
+    S.CarryProgressAtMs = C.Now;
+    S.bStallGuard = false;
+}
+
+FLDOpponentFinalNote PrizeNote(const FPrize& Prize, ELDOpponentFinalEvent Event)
+{
+    FLDOpponentFinalNote Row;
+    Row.Event = Event;
+    Row.Serial = Prize.Key;
+    Row.Carrier = Prize.Carrier;
+    return Row;
+}
+
+// The ms a walk of Cm takes at the own speed, control still holding the body counted (MAX without a speed).
+double TravelMs(const FContext& C, double Cm)
+{
+    const double Speed = ToDouble(C.Self.Attributes.MoveSpeedCmPerSec);
+    if (!(Speed > 0)) { return MAX_dbl; }
+    return FMath::Max(0., Cm) / Speed * 1000. + double(FMath::Max<int64>(0, C.Self.MoveBlockedUntilMs - C.Now));
+}
+
+// A rival's walk is timed at the public base move speed (his build is hidden).
+double RivalSpeedCmPerSec(const FContext& C) { return ToDouble(C.Catalog.Get().Parameters.MoveSpeedCmPerSec.Base); }
+
+// The ms the prize still has: its life, and the final's end when it is known.
+int64 PrizeLeftMs(const FContext& C, const FPrize& Prize)
+{
+    const int64 Left = Prize.ExpireAtMs - C.Now;
+    const bool bFinal = !((Prize.Key >> 62) & 1);
+    return bFinal && C.Frame.Public.ShowdownEndsAtMs > 0 ? FMath::Min(Left, C.Frame.Public.ShowdownEndsAtMs - C.Now) : Left;
+}
+
+// 死章止损: the walk (WalkMs), the full read and AI.DeadEmblemMarginSec do not fit in what the prize has left.
+bool PrizeDead(const FContext& C, const FPrize& Prize, double WalkMs, int64& OutNeedMs, int64& OutLeftMs)
+{
+    OutLeftMs = PrizeLeftMs(C, Prize);
+    OutNeedMs = WalkMs >= double(MAX_int64 / 4) ? MAX_int64 / 4
+        : int64(WalkMs) + Prize.ReadMs + C.AI.DeadEmblemMarginMs;
+    return OutNeedMs > OutLeftMs;
+}
+
+// The own 打断底牌 (Q, W, E order): the first skill that stuns, else the first that pushes (or, crafted, pulls or swaps).
+TOptional<ELDOpponentSourceSlot> InterruptCard(const FContext& C)
+{
+    TOptional<ELDOpponentSourceSlot> Push;
+    for (const ELDOpponentSourceSlot Slot : {ELDOpponentSourceSlot::Q, ELDOpponentSourceSlot::W, ELDOpponentSourceSlot::E})
+    {
+        const FLDOpponentSource* Source = C.Self.Sources.FindByPredicate([Slot](const FLDOpponentSource& S) { return S.Slot == Slot; });
+        FSourceShape Shape;
+        if (!Source || !ResolveSource(*Source, C.Self, C.Catalog, Shape) || !Shape.Interrupts()) { continue; }
+        if (Shape.bStun) { return Slot; }
+        if (!Push.IsSet()) { Push = Slot; }
+    }
+    return Push;
+}
+
+// While a rival carries the final's emblem or the F3 box, the 打断底牌 is kept for his read (PickActivation).
+void ArmReserve(const FContext& C)
+{
+    const auto Rival = [&C](const FGuid& Carrier) { return Carrier.IsValid() && Carrier != C.Self.ContenderId; };
+    const bool bFinal = C.Frame.Public.Emblems.ContainsByPredicate([&](const FLDEmblemView& Row) { return Rival(Row.Carrier); });
+    const bool bEscort = C.Frame.Public.Objectives.ContainsByPredicate([&](const FLDObjectiveView& Row)
+        { return Row.Kind == ELDObjectiveKind::Escort && Row.Phase == ELDObjectivePhase::Open && Rival(Row.Carrier); });
+    C.Reserved = bFinal || bEscort ? InterruptCard(C) : TOptional<ELDOpponentSourceSlot>();
+}
+
+// The visible rival bodies on the main route's own stretch ahead of FromAlongCm: within AI.RouteBlockRadiusCm of the main
+// route, beyond FromAlongCm along it and not on the side route as well (the shared street blocks both). Protected bodies
+// count only with bProtected.
+int32 BodiesOnMain(const FContext& C, const FLDOpponentRoute& Routes, double FromAlongCm, bool bProtected)
+{
+    const double Reach = ToDouble(C.AI.RouteBlockRadiusCm);
+    int32 Count = 0;
+    for (const FLDOpponentUnit* Enemy : C.Enemies)
+    {
+        if (Enemy->bProtected && !bProtected) { continue; }
+        double Off = 0.;
+        const double Along = LDFieldEscort::ProjectAlongCm(Routes.Main, Enemy->FootCm, &Off);
+        if (Off > Reach || Along <= FromAlongCm) { continue; }
+        if (Routes.Side.Num() >= 2 && LDFieldEscort::DistanceToPolylineCm(Enemy->FootCm, Routes.Side) <= Reach) { continue; }
+        ++Count;
+    }
+    return Count;
+}
+
+// Where the side route leaves the main one (its point, and that point's walked length along the main route); false
+// without a side route.
+bool RouteFork(const FContext& C, const FLDOpponentRoute& Routes, FVector& OutPointCm, double& OutMainAlongCm)
+{
+    double Fork = 0.;
+    if (Routes.Side.Num() < 2 || !LDFieldEscort::ForkAlongCm(Routes.Side, Routes.Main, ToDouble(C.AI.RouteBlockRadiusCm), Fork)) { return false; }
+    OutPointCm = LDFieldEscort::PointAlong(Routes.Side, Fork);
+    OutMainAlongCm = LDFieldEscort::ProjectAlongCm(Routes.Main, OutPointCm);
+    return true;
+}
+
+// The next point to walk to along Line toward Gate: a 加速带 pad on the way before the next corner, else the first corner
+// beyond the own place by AI.RouteBlockRadiusCm, else the gate.
+FVector RoutePoint(const FContext& C, TConstArrayView<FVector> Line, const FVector& Gate, double GateRadiusCm)
+{
+    const double Reach = ToDouble(C.AI.RouteBlockRadiusCm);
+    const double Total = LDFieldEscort::Length2DCm(Line);
+    const double Own = LDFieldEscort::ProjectAlongCm(Line, C.Self.FootCm);
+    FVector Next = Gate;
+    double NextAlong = Total;
+    double Walked = 0.;
+    for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+    {
+        Walked += FVector::Dist2D(Line[Index], Line[Index + 1]);
+        if (Walked > Own + Reach && Walked < Total - GateRadiusCm)
+        {
+            Next = Line[Index + 1];
+            NextAlong = Walked;
+            break;
+        }
+    }
+    const FVector* Pad = nullptr;
+    double PadAlong = NextAlong;
+    for (const FVector& Each : C.Frame.Public.BoostPadsCm)
+    {
+        double Off = 0.;
+        const double Along = LDFieldEscort::ProjectAlongCm(Line, Each, &Off);
+        if (Off > Reach || Along <= Own || Along > PadAlong || C.Distance(Each) <= C.Frame.Public.BoostRadiusCm * .5) { continue; }
+        Pad = &Each;
+        PadAlong = Along;
+    }
+    return Pad ? *Pad : Next;
+}
+
+// The carrier's walk to the gate: the stall guard first (no progress for AI.CarryStallGuardSec while farther than
+// CHASE.OverheatGateDistanceCm, or overheated already: straight for the gate), then the route: with AI.RouteBlockCount
+// visible rivals on the main route ahead, before its fork, the side route (turning in the AI.PulseTurnWindowSec right after a
+// sonar pulse, or at once when the fork comes before the next pulse), its 加速带 on the way.
+FLDOpponentBodyIntent CarryWalk(const FContext& C, const FPrize& Prize)
+{
+    const FLDDemoChaseParameters& Chase = C.Catalog.Get().Parameters.Chase;
+    FLDOpponentPolicyState& S = C.State;
+    const double PathCm = Prize.OwnGatePathCm.Get(C.Distance(Prize.GateCm));
+    const double GateDistanceCm = ToDouble(Chase.OverheatGateDistanceCm);
+    if (PathCm <= GateDistanceCm || S.CarryBestCm < 0 || PathCm <= S.CarryBestCm - ToDouble(Chase.OverheatProgressCm))
+    {
+        S.CarryBestCm = S.CarryBestCm < 0 ? PathCm : FMath::Min(S.CarryBestCm, PathCm);
+        S.CarryProgressAtMs = C.Now;
+    }
+    const int64 StalledMs = C.Now - S.CarryProgressAtMs;
+    if (Prize.Ping.bOverheated || (PathCm > GateDistanceCm && StalledMs >= C.AI.CarryStallGuardMs))
+    {
+        if (!S.bStallGuard)
+        {
+            FLDOpponentFinalNote Row = PrizeNote(Prize, ELDOpponentFinalEvent::StallGuard);
+            Row.EtaMs = StalledMs;
+            Row.Count = Prize.Ping.bOverheated ? 1 : 0;
+            Note(C, Row);
+        }
+        S.bStallGuard = true;
+        S.CarryRoute = 0;
+        return WalkToTurfPoint(C, Prize.GateCm);
+    }
+    S.bStallGuard = false;
+    const FLDOpponentRoute* Routes = Prize.Routes;
+    if (!Routes) { return WalkToTurfPoint(C, Prize.GateCm); }
+    const double OwnMain = LDFieldEscort::ProjectAlongCm(Routes->Main, C.Self.FootCm);
+    FVector Fork;
+    double ForkMain = 0.;
+    if (S.CarryRoute == 0 && RouteFork(C, *Routes, Fork, ForkMain) && OwnMain <= ForkMain + ToDouble(C.AI.RouteBlockRadiusCm))
+    {
+        const int32 Blockers = BodiesOnMain(C, *Routes, OwnMain, false);
+        const bool bWindow = Prize.Ping.bLive || C.Now - Prize.Ping.PulseAtMs <= C.AI.PulseTurnWindowMs;
+        const bool bForkFirst = TravelMs(C, C.Distance(Fork)) <= double(Prize.Ping.NextPulseAtMs - C.Now);
+        if (Blockers >= C.AI.RouteBlockCount && (bWindow || bForkFirst))
+        {
+            S.CarryRoute = 1;
+            FLDOpponentFinalNote Row = PrizeNote(Prize, ELDOpponentFinalEvent::Detour);
+            Row.Route = 1;
+            Row.Count = Blockers;
+            Row.PointCm = Fork;
+            Row.EtaMs = C.Now - Prize.Ping.PulseAtMs;
+            Note(C, Row);
+        }
+    }
+    const TArray<FVector>& Line = S.CarryRoute == 1 && Routes->Side.Num() >= 2 ? Routes->Side : Routes->Main;
+    // The main route is the shortest walk: only an authored pad on it is a reason to leave the plain walk to the gate.
+    const FVector Point = RoutePoint(C, Line, Prize.GateCm, Prize.GateRadiusCm);
+    return WalkToTurfPoint(C, &Line == &Routes->Main && !C.Frame.Public.BoostPadsCm.Contains(Point) ? Prize.GateCm : Point);
+}
+
+// Anyone else heading for the gate goes by the side route once AI.BridgeBrawlCount bodies brawl on the main route's own
+// stretch ahead (two bodies already block the 2 m bridge).
+FLDOpponentBodyIntent GateWalk(const FContext& C, const FPrize& Prize)
+{
+    const FLDOpponentRoute* Routes = Prize.Routes;
+    if (!Routes || Routes->Side.Num() < 2) { return WalkToTurfPoint(C, Prize.GateCm); }
+    FLDOpponentPolicyState& S = C.State;
+    const double OwnMain = LDFieldEscort::ProjectAlongCm(Routes->Main, C.Self.FootCm);
+    FVector Fork;
+    double ForkMain = 0.;
+    if (S.ChaseRoute == 0 && RouteFork(C, *Routes, Fork, ForkMain) && OwnMain <= ForkMain + ToDouble(C.AI.RouteBlockRadiusCm))
+    {
+        const int32 Brawl = BodiesOnMain(C, *Routes, OwnMain, true);
+        if (Brawl >= C.AI.BridgeBrawlCount)
+        {
+            S.ChaseRoute = 1;
+            FLDOpponentFinalNote Row = PrizeNote(Prize, ELDOpponentFinalEvent::Detour);
+            Row.Route = 1;
+            Row.Cause = 1;
+            Row.Count = Brawl;
+            Row.PointCm = Fork;
+            Note(C, Row);
+        }
+    }
+    return S.ChaseRoute == 1 ? WalkToTurfPoint(C, RoutePoint(C, Routes->Side, Prize.GateCm, Prize.GateRadiusCm))
+        : WalkToTurfPoint(C, Prize.GateCm);
+}
+
+// The carrier's estimated place on a route: his marker's walked length along it, plus the public base speed times the
+// marker's age (his last pulse; nothing while he shows live). OutLine: the route nearer his marker.
+double CarrierAlongCm(const FContext& C, const FPrize& Prize, const TArray<FVector>*& OutLine)
+{
+    const FLDOpponentRoute& Routes = *Prize.Routes;
+    double MainOff = 0., SideOff = MAX_dbl;
+    const double MainAlong = LDFieldEscort::ProjectAlongCm(Routes.Main, Prize.MarkerCm, &MainOff);
+    const double SideAlong = Routes.Side.Num() >= 2 ? LDFieldEscort::ProjectAlongCm(Routes.Side, Prize.MarkerCm, &SideOff) : 0.;
+    OutLine = SideOff < MainOff ? &Routes.Side : &Routes.Main;
+    const double AgeMs = Prize.Ping.bLive ? 0. : double(FMath::Max<int64>(0, C.Now - Prize.Ping.PulseAtMs));
+    return (SideOff < MainOff ? SideAlong : MainAlong) + RivalSpeedCmPerSec(C) * AgeMs / 1000.;
+}
+
+// 设伏 (a creation build): with a ready creation (a contact trap, a bag, a tape or a slowing zone, never the 打断底牌) the body
+// lays it on the choke the carrier must still pass, when it gets there first: the routes' fork while he has not reached it,
+// otherwise the gate mouth (AI.AmbushGateOffsetCm before the gate's edge) of the route he is on. One creation per choke per
+// prize; out of cast range the body walks to the choke.
+bool AmbushBody(const FContext& C, const FPrize& Prize, FLDOpponentBodyIntent& Out)
+{
+    const FLDOpponentRoute& Routes = *Prize.Routes;
+    TOptional<ELDOpponentSourceSlot> Tool;
+    FSourceShape ToolShape;
+    for (const ELDOpponentSourceSlot Slot : {ELDOpponentSourceSlot::Q, ELDOpponentSourceSlot::W, ELDOpponentSourceSlot::E})
+    {
+        const FLDOpponentSource* Source = C.Self.Sources.FindByPredicate([Slot](const FLDOpponentSource& S) { return S.Slot == Slot; });
+        FSourceShape Shape;
+        FLDOpponentRetryKey Key;
+        Key.Category = ELDOpponentFailure::Activation;
+        Key.Slot = uint8(Slot);
+        if (!Source || !Source->bReady || Source->MomentumCostP2 > C.Self.MomentumP2 || (C.Reserved.IsSet() && C.Reserved.GetValue() == Slot)
+            || !ResolveSource(*Source, C.Self, C.Catalog, Shape) || !Shape.Ambushes() || !C.CanAttempt(Key)) { continue; }
+        Tool = Slot;
+        ToolShape = Shape;
+        break;
+    }
+    if (!Tool.IsSet()) { return false; }
+    const TArray<FVector>* Line = nullptr;
+    const double Est = CarrierAlongCm(C, Prize, Line);
+    const double Offset = Prize.GateRadiusCm + ToDouble(C.AI.AmbushGateOffsetCm);
+    FVector Fork;
+    double ForkMain = 0.;
+    uint8 Cause = 0;
+    FVector Choke;
+    double ChokeAlong = 0.;
+    if (Line == &Routes.Main && RouteFork(C, Routes, Fork, ForkMain) && Est < ForkMain)
+    {
+        Choke = Fork;
+        ChokeAlong = ForkMain;
+    }
+    else
+    {
+        Cause = Line == &Routes.Main ? 1 : 2;
+        ChokeAlong = FMath::Max(0., LDFieldEscort::Length2DCm(*Line) - Offset);
+        Choke = LDFieldEscort::PointAlong(*Line, ChokeAlong);
+    }
+    if ((C.State.AmbushMask & (1u << Cause)) != 0 || ChokeAlong <= Est) { return false; }
+    const double Speed = RivalSpeedCmPerSec(C);
+    const double HisMs = Speed > 0 ? (ChokeAlong - Est) / Speed * 1000. : MAX_dbl;
+    if (TravelMs(C, C.Distance(Choke)) + double(C.AI.ChannelEtaMarginMs) > HisMs) { return false; }
+    if (C.Distance(Choke) <= ToolShape.RangeCm)
+    {
+        Out = FLDOpponentBodyIntent();
+        Out.Kind = EBody::Activate;
+        Out.Source = Tool.GetValue();
+        Out.TargetMode = ToolShape.Mode;
+        Out.Point = Choke;
+        Out.Key.Category = ELDOpponentFailure::Activation;
+        Out.Key.Slot = uint8(Tool.GetValue());
+        C.State.AmbushMask |= 1u << Cause;
+        FLDOpponentFinalNote Row = PrizeNote(Prize, ELDOpponentFinalEvent::Ambush);
+        Row.Slot = Tool.GetValue();
+        Row.Cause = Cause;
+        Row.PointCm = Choke;
+        Row.EtaMs = int64(HisMs);
+        Note(C, Row);
+        return true;
+    }
+    Out = WalkToTurfPoint(C, Choke);
+    return true;
+}
+
+// 持章者必经路线拦截: the first point on the carrier's route, AI.InterceptLeadCm and more ahead of his estimated place and
+// short of the gate's mouth, that the own walk reaches before him (AI.ChannelEtaMarginSec to spare). False when none.
+bool InterceptBody(const FContext& C, const FPrize& Prize, FLDOpponentBodyIntent& Out)
+{
+    const TArray<FVector>* Line = nullptr;
+    const double Est = CarrierAlongCm(C, Prize, Line);
+    const double Speed = RivalSpeedCmPerSec(C);
+    const double End = LDFieldEscort::Length2DCm(*Line) - Prize.GateRadiusCm;
+    const double Step = FMath::Max(ToDouble(C.AI.RouteBlockRadiusCm), 50.);
+    if (!(Speed > 0)) { return false; }
+    for (double Aim = Est + ToDouble(C.AI.InterceptLeadCm); Aim < End; Aim += Step)
+    {
+        const FVector Point = LDFieldEscort::PointAlong(*Line, Aim);
+        const double HisMs = (Aim - Est) / Speed * 1000.;
+        if (TravelMs(C, C.Distance(Point)) + double(C.AI.ChannelEtaMarginMs) > HisMs) { continue; }
+        FLDOpponentFinalNote Row = PrizeNote(Prize, ELDOpponentFinalEvent::RouteIntercept);
+        Row.PointCm = Point;
+        Row.Route = Line == &Prize.Routes->Main ? 0 : 1;
+        Row.EtaMs = int64(HisMs);
+        Note(C, Row, true);
+        Out = WalkToTurfPoint(C, Point);
+        return true;
+    }
+    return false;
+}
+
+// A rival carries the prize. In order: his read at the gate (IsHighValueChannel) is rushed when the own walk into the gate
+// plus AI.ChannelEtaMarginSec beats what is left of it (a held read always), the 打断底牌 then spent on him; a read out of
+// reach is given up; a seen carrier is fought (the 打断底牌 kept); a prize that cannot reach the gate in time is given up
+// (死章止损); a creation build lays its ambush (final routes only); a carrier nearer the gate is awaited there (by the side
+// route past a bridge brawl); otherwise he is intercepted ahead on his route, or cut off at his marker. StandCm: how deep in
+// the gate the body waits; GateRival: a rival standing at the gate to fight. False when the prize is given up.
+bool RivalCarrierBody(const FContext& C, const FPrize& Prize, double StandCm, TFunctionRef<const FLDOpponentUnit*()> GateRival,
+    FLDOpponentBodyIntent& Out, EReason& OutReason)
+{
+    const FVector& Foot = C.Self.FootCm;
+    const FLDOpponentUnit* Seen = nullptr;
+    for (const FLDOpponentUnit* Enemy : C.Enemies)
+    {
+        if (Enemy->ContenderId == Prize.Carrier && !Enemy->bProtected && !HandleSuppressed(C, *Enemy)) { Seen = Enemy; break; }
+    }
+    const double OwnGateCm = Prize.OwnGatePathCm.Get(C.Distance(Prize.GateCm));
+    OutReason = EReason::ChaseCarrier;
+    if (Prize.Reading())
+    {
+        const int64 RemainMs = Prize.bHeld ? MAX_int64 : FMath::Max<int64>(0, Prize.DeliverDueAtMs - C.Now);
+        const bool bInGate = C.Distance(Prize.GateCm) <= Prize.GateRadiusCm;
+        const double EtaMs = bInGate ? 0. : TravelMs(C, OwnGateCm - Prize.GateRadiusCm);
+        FLDOpponentFinalNote Row = PrizeNote(Prize, ELDOpponentFinalEvent::ChannelRush);
+        Row.EtaMs = EtaMs >= double(MAX_int64 / 2) ? -1 : int64(EtaMs);
+        Row.RemainMs = Prize.bHeld ? -1 : RemainMs;
+        if (bInGate || EtaMs + double(C.AI.ChannelEtaMarginMs) <= double(RemainMs))
+        {
+            Note(C, Row, true);
+            if (Seen) { Out = EngageBody(C, *Seen); return true; }
+            ForgetTarget(C.State);
+            // Standing in the gate holds his read (D0): wait there for him to show.
+            if (bInGate) { Out = Halt(C); return true; }
+            FActivationNeed Need;
+            Need.bAllowDamage = false;
+            const FVector Toward = (Prize.GateCm - Foot).GetSafeNormal2D();
+            if (!Toward.IsNearlyZero()) { Need.DashDirection = Toward; }
+            if (auto Dash = PickActivation(C, Need)) { Out = Dash.GetValue(); return true; }
+            Out = WalkToTurfPoint(C, Prize.GateCm);
+            return true;
+        }
+        Row.Event = ELDOpponentFinalEvent::ChannelLate;
+        Note(C, Row, true);
+        // Out of time: only a carrier already in reach is still worth a try; otherwise the next wave is played for.
+        if (Seen && C.Distance(Seen->FootCm) <= C.AcquireRadiusCm) { Out = EngageBody(C, *Seen); return true; }
+        ForgetTarget(C.State);
+        return false;
+    }
+    if (Seen) { Out = EngageBody(C, *Seen); return true; }
+    ForgetTarget(C.State);
+    // 死章止损 for him: his walk at the public base speed (along his route when the routes are known).
+    const double Speed = RivalSpeedCmPerSec(C);
+    double HisGateCm = FVector::Dist2D(Prize.MarkerCm, Prize.GateCm);
+    if (Prize.Routes)
+    {
+        const TArray<FVector>* Line = nullptr;
+        const double Est = CarrierAlongCm(C, Prize, Line);
+        HisGateCm = FMath::Max(0., LDFieldEscort::Length2DCm(*Line) - Est);
+    }
+    int64 NeedMs = 0, LeftMs = 0;
+    if (Speed > 0 && PrizeDead(C, Prize, HisGateCm / Speed * 1000., NeedMs, LeftMs))
+    {
+        FLDOpponentFinalNote Row = PrizeNote(Prize, ELDOpponentFinalEvent::DeadEmblem);
+        Row.EtaMs = NeedMs;
+        Row.RemainMs = LeftMs;
+        Row.Cause = 1;
+        Note(C, Row, true);
+        return false;
+    }
+    if (Prize.Routes && AmbushBody(C, Prize, Out)) { OutReason = EReason::AmbushGate; return true; }
+    if (FVector::Dist2D(Prize.MarkerCm, Prize.GateCm) < OwnGateCm)
+    {
+        // He gets there first; his read is what can still be held (standing in) or broken.
+        OutReason = EReason::AmbushGate;
+        if (C.Distance(Prize.GateCm) > StandCm) { Out = GateWalk(C, Prize); return true; }
+        const FLDOpponentUnit* Rival = GateRival();
+        Out = Rival ? EngageBody(C, *Rival) : Halt(C);
+        return true;
+    }
+    if (Prize.Routes && InterceptBody(C, Prize, Out)) { return true; }
+    Out = WalkToTurfPoint(C, Prize.MarkerCm);
+    return true;
+}
+
 // Turf Rush (App Spec §2.2), read only from the public view and the own sight; distances to the turf and the gate are the
-// own complete paths when the world answered. In order: the carrier walks the emblem to the gate and channels there,
-// hitting only what is in attack range; the emblem on the ground is taken while the body still reaches it before it
-// expires; a rival carrier is chased while seen, waited for at the gate while his public marker is nearer the gate than
-// the body, and otherwise cut off at his marker; with no emblem to play for the body sprays in the turf, or waits by it
-// while it is closed or not open yet. False without a published turf and gate.
+// own complete paths when the world answered. In order: the carrier walks the emblem to the gate (CarryWalk: its stall
+// guard, the side route past a blocked bridge, the 加速带) and reads there, hitting only what is in attack range, or gives a
+// dead emblem up for the turf; the emblem on the ground is taken while the body still reaches it before it expires; a rival
+// carrier is played as RivalCarrierBody says; with no emblem to play for the body sprays in the turf, or waits by it while it
+// is closed or not open yet. False without a published turf and gate.
 bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out, EReason& OutReason)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_TurfBody);
@@ -1395,6 +2005,8 @@ bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out, EReason& OutReason)
     const FVector& Foot = C.Self.FootCm;
     const FLDDeliveryGateView& Gate = Public.Gates[0];
     const FLDEmblemView* Emblem = Public.Emblems.IsEmpty() ? nullptr : &Public.Emblems[0];
+    const FPrize Prize = Emblem ? FinalPrize(C, *Emblem, Gate) : FPrize();
+    SyncPrize(C, Emblem && Emblem->Carrier.IsValid() ? Prize.Key : 0);
     // Rivals seen standing at the gate (an ambush, or a carrier's company) are fought by a body that holds the gate.
     const auto GateRival = [&C, &Gate]() -> const FLDOpponentUnit*
     {
@@ -1420,7 +2032,22 @@ bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out, EReason& OutReason)
             if (Squatter) { Out = EngageBody(C, *Squatter); return true; }
         }
         ForgetTarget(C.State);
-        if (FVector::Dist2D(Foot, Gate.CentreCm) > Gate.RadiusCm * .5) { Out = WalkToTurfPoint(C, Gate.CentreCm); return true; }
+        // 死章止损: an emblem that cannot be read at the gate before it expires (or the final ends) is given up for the
+        // turf, where the next wave's spray starts.
+        int64 NeedMs = 0, LeftMs = 0;
+        // In the gate the read is already the best chance left.
+        if (FVector::Dist2D(Foot, Gate.CentreCm) > Gate.RadiusCm
+            && PrizeDead(C, Prize, TravelMs(C, Prize.OwnGatePathCm.Get(C.Distance(Gate.CentreCm)) - Gate.RadiusCm), NeedMs, LeftMs))
+        {
+            FLDOpponentFinalNote Row = PrizeNote(Prize, ELDOpponentFinalEvent::DeadEmblem);
+            Row.EtaMs = NeedMs;
+            Row.RemainMs = LeftMs;
+            Note(C, Row, true);
+            OutReason = EReason::ContestCapture;
+            Out = CircleBody(C, false);
+            return true;
+        }
+        if (FVector::Dist2D(Foot, Gate.CentreCm) > Gate.RadiusCm * .5) { Out = CarryWalk(C, Prize); return true; }
         // Channelling: leaving the gate breaks it, so only what already stands in attack range is hit.
         if (const FLDOpponentUnit* Rival = GateRival()) { Out = AttackBody(C, *Rival); return true; }
         Out = Halt(C);
@@ -1433,32 +2060,7 @@ bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out, EReason& OutReason)
         Out = WalkToTurfPoint(C, Emblem->PositionCm);
         return true;
     }
-    if (Emblem && Emblem->Carrier.IsValid())
-    {
-        for (const FLDOpponentUnit* Enemy : C.Enemies)
-        {
-            if (Enemy->ContenderId == Emblem->Carrier && !Enemy->bProtected && !HandleSuppressed(C, *Enemy))
-            {
-                OutReason = EReason::ChaseCarrier;
-                Out = EngageBody(C, *Enemy);
-                return true;
-            }
-        }
-        ForgetTarget(C.State);
-        const double OwnToGateCm = C.Frame.GatePathCm.IsSet() ? C.Frame.GatePathCm.GetValue() : FVector::Dist2D(Foot, Gate.CentreCm);
-        if (FVector::Dist2D(Emblem->PositionCm, Gate.CentreCm) < OwnToGateCm)
-        {
-            // He gets there first; his delivery channel is what can still be broken.
-            OutReason = EReason::AmbushGate;
-            if (FVector::Dist2D(Foot, Gate.CentreCm) > Gate.RadiusCm) { Out = WalkToTurfPoint(C, Gate.CentreCm); return true; }
-            const FLDOpponentUnit* Rival = GateRival();
-            Out = Rival ? EngageBody(C, *Rival) : Halt(C);
-            return true;
-        }
-        OutReason = EReason::ChaseCarrier;
-        Out = WalkToTurfPoint(C, Emblem->PositionCm);
-        return true;
-    }
+    if (Emblem && Emblem->Carrier.IsValid() && RivalCarrierBody(C, Prize, Gate.RadiusCm, GateRival, Out, OutReason)) { return true; }
     OutReason = EReason::ContestCapture;
     Out = CircleBody(C, SprayUrgent(C));
     return true;
@@ -1470,17 +2072,33 @@ bool ReachedPOI(const FContext& C, FName POI)
     return Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI == POI && Order.Status == ELDOpponentOrderStatus::Completed;
 }
 
+// Whether the own carried F3 box (or a rival's) can still reach its dock in time (EscortBody's 死章止损, also checked when
+// the errand is chosen).
+bool EscortDead(const FContext& C, const FLDObjectiveView& Box)
+{
+    const FPrize Prize = EscortPrize(Box);
+    const bool bOwn = Box.Carrier == C.Self.ContenderId;
+    // In the dock the read is already the best chance left.
+    if (bOwn && C.Distance(Box.CentreCm) <= Box.RadiusCm) { return false; }
+    const double Speed = bOwn ? ToDouble(C.Self.Attributes.MoveSpeedCmPerSec) : RivalSpeedCmPerSec(C);
+    const double Cm = bOwn ? C.Distance(Box.CentreCm) : FVector::Dist2D(Box.BoxCm, Box.CentreCm);
+    int64 NeedMs = 0, LeftMs = 0;
+    return Box.Carrier.IsValid() && Speed > 0 && PrizeDead(C, Prize, FMath::Max(0., Cm - Box.RadiusCm) / Speed * 1000., NeedMs, LeftMs);
+}
+
 // Phase 2B F3 (APP_SPEC §2.1): the black box, read from its public row and the own sight under the final's rules. The carrier
 // walks it into the green-lit dock and reads there, first clearing a rival standing in the dock (who holds the read) and
-// otherwise hitting only what already stands in reach; a loose box is taken while the body still reaches it before it
-// expires; a rival carrier is chased while seen, waited for in the dock while his public marker is nearer the dock than the
-// body, and otherwise cut off at his marker. False when the body has nothing to play for.
+// otherwise hitting only what already stands in reach; its walk keeps the stall guard (Phase 2F) and a box that can no
+// longer make it is given up; a loose box is taken while the body still reaches it before it expires; a rival carrier is
+// played as RivalCarrierBody says (without the final's routes). False when the body has nothing to play for.
 bool EscortBody(const FContext& C, const FLDObjectiveView& Box, FLDOpponentBodyIntent& Out, EReason& OutReason)
 {
     if (!C.Capture || !(Box.RadiusCm > 0.f)) { return false; }
     const FVector& Foot = C.Self.FootCm;
     const FVector Dock = Box.CentreCm;
     const double Radius = Box.RadiusCm;
+    const FPrize Prize = EscortPrize(Box);
+    SyncPrize(C, Box.Carrier.IsValid() ? Prize.Key : 0);
     const auto DockRival = [&C, &Dock, Radius](double Reach) -> const FLDOpponentUnit*
     {
         const FLDOpponentUnit* Best = nullptr;
@@ -1500,7 +2118,14 @@ bool EscortBody(const FContext& C, const FLDObjectiveView& Box, FLDOpponentBodyI
             if (const FLDOpponentUnit* Squatter = DockRival(0.)) { Out = EngageBody(C, *Squatter); return true; }
         }
         ForgetTarget(C.State);
-        if (FVector::Dist2D(Foot, Dock) > Radius * .5) { Out = WalkToTurfPoint(C, Dock); return true; }
+        if (FVector::Dist2D(Foot, Dock) > Radius && EscortDead(C, Box))
+        {
+            FLDOpponentFinalNote Row = PrizeNote(Prize, ELDOpponentFinalEvent::DeadEmblem);
+            Row.RemainMs = PrizeLeftMs(C, Prize);
+            Note(C, Row, true);
+            return false;
+        }
+        if (FVector::Dist2D(Foot, Dock) > Radius * .5) { Out = CarryWalk(C, Prize); return true; }
         // Reading: leaving the dock breaks it, so only what already stands in attack range is hit.
         const FLDOpponentUnit* Rival = DockRival(C.AttackRangeCm);
         Out = Rival && C.Distance(Rival->FootCm) <= C.AttackRangeCm ? AttackBody(C, *Rival) : Halt(C);
@@ -1514,28 +2139,32 @@ bool EscortBody(const FContext& C, const FLDObjectiveView& Box, FLDOpponentBodyI
         Out = WalkToTurfPoint(C, Box.BoxCm);
         return true;
     }
-    for (const FLDOpponentUnit* Enemy : C.Enemies)
+    return RivalCarrierBody(C, Prize, Radius * .5, [&]() { return DockRival(C.AttackRangeCm); }, Out, OutReason);
+}
+
+// The decision's telemetry notes, with one ReserveHeld note per prize when a cast was held back for the 打断底牌.
+void FlushFinalNotes(const FContext& C, TArray<FLDOpponentFinalNote>& Out)
+{
+    if (C.bReserveHeld && C.Reserved.IsSet())
     {
-        if (Enemy->ContenderId == Box.Carrier && !Enemy->bProtected && !HandleSuppressed(C, *Enemy))
+        FLDOpponentFinalNote Row;
+        Row.Event = ELDOpponentFinalEvent::ReserveHeld;
+        Row.Slot = C.Reserved.GetValue();
+        for (const FLDEmblemView& Emblem : C.Frame.Public.Emblems)
         {
-            OutReason = EReason::ChaseCarrier;
-            Out = EngageBody(C, *Enemy);
-            return true;
+            if (Emblem.Carrier.IsValid() && Emblem.Carrier != C.Self.ContenderId) { Row.Serial = Emblem.Serial; Row.Carrier = Emblem.Carrier; }
         }
+        for (const FLDObjectiveView& Box : C.Frame.Public.Objectives)
+        {
+            if (Box.Kind == ELDObjectiveKind::Escort && Box.Carrier.IsValid() && Box.Carrier != C.Self.ContenderId)
+            {
+                Row.Serial = (uint64(1) << 62) | Box.Serial;
+                Row.Carrier = Box.Carrier;
+            }
+        }
+        Note(C, Row, true);
     }
-    ForgetTarget(C.State);
-    if (FVector::Dist2D(Box.BoxCm, Dock) < FVector::Dist2D(Foot, Dock))
-    {
-        // He gets there first; his dock read is what can still be held (standing in) or broken (a stun).
-        OutReason = EReason::AmbushGate;
-        if (FVector::Dist2D(Foot, Dock) > Radius * .5) { Out = WalkToTurfPoint(C, Dock); return true; }
-        const FLDOpponentUnit* Rival = DockRival(C.AttackRangeCm);
-        Out = Rival ? EngageBody(C, *Rival) : Halt(C);
-        return true;
-    }
-    OutReason = EReason::ChaseCarrier;
-    Out = WalkToTurfPoint(C, Box.BoxCm);
-    return true;
+    Out = MoveTemp(C.Notes);
 }
 
 const FLDOpponentPOI* PickRetreat(const FContext& C)
@@ -2054,7 +2683,7 @@ FErrand ChooseErrand(const FContext& C)
     const double Wait = double(FMath::Max<int64>(0, View.OpensAtT - Public.FieldNowMs));
     // Phase 2B F3: the carrier of the black box always takes it to the dock; anyone else weighs taking the loose box or cutting
     // the carrier off like any other errand.
-    if (const FLDObjectiveView* Box = C.OpenEscort(); Box && C.Self.Phase == ELDLifePhase::Alive)
+    if (const FLDObjectiveView* Box = C.OpenEscort(); Box && C.Self.Phase == ELDLifePhase::Alive && !EscortDead(C, *Box))
     {
         const double Reward = double(P.Objective.EscortRewardXP) + double(P.Objective.EscortPoints) * Point;
         if (Box->Carrier == C.Self.ContenderId) { return FErrand{EErrand::Escort, TNumericLimits<double>::Max(), nullptr, nullptr, Box}; }
@@ -4558,13 +5187,19 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     {
         State.Life = Self.Life;
         ForgetBody(State);
+        // Phase 2F: a new life walks its own way to the gate and watches its own stall.
+        State.CarryRoute = State.ChaseRoute = 0;
+        State.CarryBestCm = -1;
+        State.bStallGuard = false;
     }
     FLDOpponentDecision Out;
-    const auto Finish = [&Out, &State](EMode Mode, EReason Reason)
+    FContext* Decided = nullptr;
+    const auto Finish = [&Out, &State, &Decided](EMode Mode, EReason Reason)
     {
         Out.Mode = Mode;
         Out.Reason = Reason;
         State.Mode = Mode;
+        if (Decided) { FlushFinalNotes(*Decided, Out.Notes); }
         return Out;
     };
     const bool bRunning = Frame.Public.Phase == ELDMatchPhase::Development || Frame.Public.Phase == ELDMatchPhase::CaptureOpen;
@@ -4612,6 +5247,8 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         ForgetBody(State);
         return Finish(EMode::Stopped, EReason::ProviderUnavailable);
     }
+    Decided = &C;
+    ArmReserve(C);
     const bool bBuilt = DecideBuild(Frame, Catalog, State, Out.Build);
     if (Self.Phase == ELDLifePhase::Dead)
     {
@@ -5106,6 +5743,45 @@ FVector LDOpponentPolicy::SightedVelocity(const FLDOpponentPolicyState& State, c
     const FLDOpponentSighting* Row = State.Sightings.FindByPredicate([&Unit](const FLDOpponentSighting& Each)
         { return Each.Handle == Unit.Handle && Each.Epoch == Unit.Epoch; });
     return Row ? Row->VelocityCm : FVector::ZeroVector;
+}
+
+LDOpponentPolicy::FLDPushForecast LDOpponentPolicy::ForecastPush(const FLDDemoGrammarParameters& Grammar, const FVector& TargetFootCm,
+    const FVector& Direction, double PushCm, TOptional<int64> ResistSumBp, TOptional<double> WallCm, int64 UpgradeStunMs,
+    const FVector& CircleCentreCm, double CircleRadiusCm)
+{
+    FLDPushForecast Out;
+    const FVector Way = Direction.GetSafeNormal2D();
+    const int64 KeepBp = ResistSumBp.IsSet() ? LDCombatSourceRules::PassivePushKeepBp(ResistSumBp.GetValue(), Grammar.PushKeepFloorBp)
+        : FMath::Clamp<int64>(Grammar.PushKeepFloorBp, 0, 10000);
+    const double Kept = FMath::Max(0., PushCm) * double(KeepBp) / 10000.;
+    Out.TravelCm = WallCm.IsSet() ? FMath::Clamp(WallCm.GetValue(), 0., Kept) : Kept;
+    Out.LandCm = TargetFootCm + Way * Out.TravelCm;
+    Out.bLeavesCircle = FVector::Dist2D(Out.LandCm, CircleCentreCm) > CircleRadiusCm;
+    if (WallCm.IsSet() && WallCm.GetValue() < Kept)
+    {
+        const LDCombatSourceRules::FLDWallImpactOutcome Wall = LDCombatSourceRules::WallImpactOutcome(Grammar, Kept - Out.TravelCm, UpgradeStunMs);
+        Out.bPinned = Wall.bPinned;
+        Out.PinMs = Wall.PinMs;
+        Out.StunMs = Wall.StunMs;
+    }
+    return Out;
+}
+
+int32 LDOpponentPolicy::InterceptRespawn(TConstArrayView<FVector> RespawnsCm, TConstArrayView<FVector> RouteCm, const FVector& MarkerCm,
+    int64 MarkerAgeMs, double SpeedCmPerSec, double LeadCm)
+{
+    if (RespawnsCm.IsEmpty() || RouteCm.Num() < 2) { return INDEX_NONE; }
+    const double Aim = LDFieldEscort::ProjectAlongCm(RouteCm, MarkerCm)
+        + FMath::Max(0., SpeedCmPerSec) * double(FMath::Max<int64>(0, MarkerAgeMs)) / 1000. + FMath::Max(0., LeadCm);
+    int32 Ahead = INDEX_NONE, Last = INDEX_NONE;
+    double AheadAlong = MAX_dbl, LastAlong = -MAX_dbl;
+    for (int32 Index = 0; Index < RespawnsCm.Num(); ++Index)
+    {
+        const double Along = LDFieldEscort::ProjectAlongCm(RouteCm, RespawnsCm[Index]);
+        if (Along >= Aim && Along < AheadAlong) { Ahead = Index; AheadAlong = Along; }
+        if (Along > LastAlong) { Last = Index; LastAlong = Along; }
+    }
+    return Ahead != INDEX_NONE ? Ahead : Last;
 }
 
 double LDOpponentPolicy::GroundWeightedCm(TConstArrayView<FVector> Points, TConstArrayView<FLDOpponentGround> Grounds, int64 CostBp)
