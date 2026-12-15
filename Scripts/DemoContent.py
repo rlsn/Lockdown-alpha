@@ -871,6 +871,13 @@ def _validate_cards(data):
                         "a health share names a positive share and a positive cap against monsters")
             if effect["op"] == "stat_scale":
                 require(quantity(effect["ratio"]) > 0, "IneffectiveEffect", identity, "a stat scaling names a positive ratio")
+                if "duration" in effect or "distance" in effect:
+                    require(effect["stat"] == "MoveSpeed" and effect["term"] == "knockback_distance"
+                            and "duration" in effect and "distance" in effect and quantity(effect["distance"]) > 0,
+                            "ObjectShape", identity, "a run-up needs both a walk window and a full-charge distance")
+            if effect["op"] == "juggle":
+                require(("window" in effect) == ("landing_ratio" in effect),
+                        "ObjectShape", identity, "a landing bonus needs both a ratio and a window")
             if effect["op"] == "flight":
                 factors = [quantity(effect[key]) for key in ("speed_ratio", "radius_ratio", "range_ratio") if key in effect]
                 require(factors and all(0.1 <= factor <= 10 and factor != 1 for factor in factors), "NumericDomain", identity,

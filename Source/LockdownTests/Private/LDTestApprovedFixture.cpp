@@ -9,7 +9,7 @@
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
 
-bool LDTestApprovedFixture::Read(FAutomationTestBase& Test, TSharedPtr<const FLDDemoContentSnapshot>& Out)
+static bool ReadCatalogFixture(FAutomationTestBase& Test, TSharedPtr<const FLDDemoContentSnapshot>& Out, const FString& CaseName)
 {
     using namespace LDDemoContent;
     FString Root, Error;
@@ -26,7 +26,8 @@ bool LDTestApprovedFixture::Read(FAutomationTestBase& Test, TSharedPtr<const FLD
     }
     static FString CachedRoot;
     static TSharedPtr<const FLDDemoContentSnapshot> Cached;
-    if (Cached && CachedRoot == Root)
+    const bool bApproved = CaseName == TEXT("approved_base");
+    if (bApproved && Cached && CachedRoot == Root)
     {
         Out = Cached;
         return true;
@@ -63,13 +64,13 @@ bool LDTestApprovedFixture::Read(FAutomationTestBase& Test, TSharedPtr<const FLD
             Test.AddError(Error);
             return false;
         }
-        if (!Name.Equals(TEXT("approved_base"), ESearchCase::CaseSensitive))
+        if (!Name.Equals(CaseName, ESearchCase::CaseSensitive))
         {
             continue;
         }
         const TArray<FValue>* ChangedPaths = nullptr;
         FString MutatedQuantity;
-        if (!Check.Require(!bFound, Row.Path, TEXT("duplicate approved_base fixture"))
+        if (!Check.Require(!bFound, Row.Path, TEXT("duplicate catalog fixture"))
             || !Row.Digest(TEXT("catalog_sha256"), Digest)
             || !LDDemoContent::Array(Row.Take(TEXT("changed_paths")), ChangedPaths, Check, Row.Path, 0, MaxFileBytes)
             || !Row.Text(TEXT("mutated_quantity"), MutatedQuantity, 0) || !Row.Done())
@@ -79,7 +80,7 @@ bool LDTestApprovedFixture::Read(FAutomationTestBase& Test, TSharedPtr<const FLD
         }
         bFound = true;
     }
-    if (!Test.TestTrue(TEXT("approved_base is explicit; synthetic base is not an approved balance fixture"), bFound))
+    if (!Test.TestTrue(TEXT("An explicit fixture is required: ") + CaseName, bFound))
     {
         return false;
     }
@@ -87,16 +88,25 @@ bool LDTestApprovedFixture::Read(FAutomationTestBase& Test, TSharedPtr<const FLD
     ULDDemoContentCatalog* Asset = NewObject<ULDDemoContentCatalog>(GetTransientPackage());
     TUniquePtr<FLDDemoPreparedContent> Prepared;
     TSharedPtr<const FLDDemoContentSnapshot> Snapshot;
-    if (!FLDDemoContentBundle::ReadImportFiles(FPaths::Combine(Root, TEXT("approved_base")), Bundle, Error)
+    if (!FLDDemoContentBundle::ReadImportFiles(FPaths::Combine(Root, CaseName), Bundle, Error)
         || !ULDDemoContentCatalog::PrepareImport(*Asset, Bundle, Digest, Prepared, Error)
         || !Asset->CommitImport(Prepared, Digest, Error) || !Asset->Read(Digest, Snapshot, Error) || !Snapshot)
     {
-        Test.AddError(Error.IsEmpty() ? FString(TEXT("The approved_base import produced no snapshot.")) : Error);
+        Test.AddError(Error.IsEmpty() ? CaseName + TEXT(" import produced no snapshot.") : Error);
         return false;
     }
-    CachedRoot = Root;
-    Cached = Snapshot;
+    if (bApproved) { CachedRoot = Root; Cached = Snapshot; }
     Out = MoveTemp(Snapshot);
     return true;
+}
+
+bool LDTestApprovedFixture::Read(FAutomationTestBase& Test, TSharedPtr<const FLDDemoContentSnapshot>& Out)
+{
+    return ReadCatalogFixture(Test, Out, TEXT("approved_base"));
+}
+
+bool LDTestApprovedFixture::ReadCardTrial(FAutomationTestBase& Test, TSharedPtr<const FLDDemoContentSnapshot>& Out)
+{
+    return ReadCatalogFixture(Test, Out, TEXT("card_trial"));
 }
 #endif

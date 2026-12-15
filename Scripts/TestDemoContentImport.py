@@ -1102,6 +1102,10 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "cleanse"}, {"op": "craft_cost", "slow": r(0.2)}], "ObjectShape"),
             ([{"op": "stat_scale", "stat": "Resist", "term": "shield", "ratio": r(0.5)}], "ObjectShape"),
             ([{"op": "stat_scale", "stat": "Speed", "term": "damage", "ratio": r(0.5)}], "SchemaVariant"),
+            ([{"op": "stat_scale", "stat": "AD", "term": "damage", "ratio": r(0.3),
+               "duration": sec(1.5), "distance": cm(240)}], "ObjectShape"),
+            ([{"op": "juggle", "ratio": r(0.5), "landing_ratio": r(0.25)}], "ObjectShape"),
+            ([{"op": "juggle", "ratio": r(0.5), "window": sec(0.75)}], "ObjectShape"),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(code=code, effects=effects):

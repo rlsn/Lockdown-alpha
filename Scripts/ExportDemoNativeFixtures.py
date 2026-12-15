@@ -5,7 +5,7 @@ must be a new directory under this worktree's ignored Artifacts directory.
 
 With --cache the export is kept under that directory, keyed by the hash of every input it reads (this script and the
 Scripts modules it imports, SourceData, the generated Demo data and the native id and contract headers), and reused
-while the key and every exported file's hash still match. The runtime profile writes only the four cases needed by
+while the key and every exported file's hash still match. The runtime profile writes only the cases needed by
 rules outside the heavy data-import group; the full profile writes every valid mutation and refusal case.
 """
 import argparse
@@ -159,7 +159,8 @@ def effect(value):
         "MultiplierBp": 0, "Count": 0, "BasicCount": 0, "SecondaryRatioBp": 0, "SecondaryDurationMs": 0,
         "LimitP2": 0, "Element": 0, "AngleDegrees": rational(), "CostRatioBp": 0,
         "ExtraDurationMs": 0, "ExtraDistanceCm": rational(),
-        "bCenterOnly": False, "bReverse": False, "bAsDash": False, "bAlwaysCrit": False, "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
+        "bCenterOnly": False, "bReverse": False, "bAsDash": False, "bAlwaysCrit": False, "bRelay": False,
+        "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
         "ByStat": [],
     }
     # An op read from its registry field rows lands each field in the member its row names.
@@ -856,6 +857,20 @@ def _approved_job(output):
     return _approved_case(output).digest.hex(), _case_hashes(output, "approved_base")
 
 
+def _card_trial_job(output):
+    """Test-only comparison, deliberately separate from approved_base and never a source of live content."""
+    author = json.loads((demo.ROOT / demo.CONTENT_SOURCE).read_bytes())
+    effects = {row["id"]: {item["op"]: item for item in row["effects"]} for row in author["cards"]}
+    effects["build_juggle"]["juggle"].update(landing_ratio={"unit": "ratio", "value": 0.25}, window={"unit": "s", "value": 0.75})
+    run = next(item for row in author["cards"] if row["id"] == "build_run_hit"
+               for item in row["effects"] if item.get("term") == "knockback_distance")
+    run.update(ratio={"unit": "ratio", "value": 0.30}, duration={"unit": "s", "value": 1.5}, distance={"unit": "cm", "value": 240})
+    effects["build_wave"]["reaction_element"]["relay"] = True
+    world = json.loads((demo.ROOT / demo.WORLD_SOURCE).read_bytes())
+    trial, _ = _valid_case(output, "card_trial", author, world)
+    return trial.digest.hex(), _case_hashes(output, "card_trial")
+
+
 class _InlinePool:
     """Runs jobs immediately in this process, for jobs=1."""
 
@@ -904,6 +919,7 @@ def _export(output, *, profile, value_mutations, jobs, written):
     pool = _InlinePool() if jobs == 1 else ProcessPoolExecutor(jobs, initializer=_init_worker)
     with pool:
         approved = pool.submit(_approved_job, output)
+        trial = pool.submit(_card_trial_job, output)
         pending = []
 
         def valid(name, author=None, world=None, literal=None, mutated_quantity=""):
@@ -920,6 +936,10 @@ def _export(output, *, profile, value_mutations, jobs, written):
         approved_digest, approved_files = approved.result()
         written.update(approved_files)
         index["valid"].append({"name": "approved_base", "catalog_sha256": approved_digest,
+                              "changed_paths": [], "mutated_quantity": ""})
+        trial_digest, trial_files = trial.result()
+        written.update(trial_files)
+        index["valid"].append({"name": "card_trial", "catalog_sha256": trial_digest,
                               "changed_paths": [], "mutated_quantity": ""})
         for name, mutated_quantity, job in pending:
             digest, assertions, files = job.result()

@@ -1417,6 +1417,8 @@ bool EffectRules(const FLDDemoEffectDefinition& Out, bool bCard, FCheck& Check, 
 {
     switch (Out.GetOp())
     {
+    case ELDDemoEffectOp::Juggle:
+        return Check.Require((Out.DurationMs > 0) == (Out.SecondaryRatioBp > 0), Path, TEXT("a landing bonus needs both a ratio and a window"));
     case ELDDemoEffectOp::Damage:
     case ELDDemoEffectOp::Shield:
         return Check.Require(Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.ADRatioBp > 0 || Out.MaxHPRatioBp > 0 || Out.ResistRatioBp > 0,
@@ -1625,6 +1627,13 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !Check.Require(TermIndex != INDEX_NONE, Path + TEXT(".term"), TEXT("unknown scaled term"))) { return false; }
         Out.ScaleStat = uint8(StatIndex);
         Out.ScaleTerm = uint8(TermIndex);
+        if (F.Has(TEXT("duration")) || F.Has(TEXT("distance")))
+        {
+            if (!Check.Require(StatIndex == int32(ELDSkillScaleStat::MoveSpeed) && TermIndex == int32(ELDSkillScaleTerm::KnockbackDistance),
+                    Path, TEXT("only a move-speed push can use a run-up"))
+                || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+                || !F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)) { return false; }
+        }
         break;
     }
     case ELDDemoEffectOp::DeliveryAmp:

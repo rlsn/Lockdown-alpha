@@ -252,7 +252,7 @@ class DemoNativeFixtureParallelismTest(unittest.TestCase):
                 root = Path(temp) / f"jobs-{jobs}"
                 index = native.export(root, profile="runtime", jobs=jobs)
                 self.assertEqual([case["name"] for case in index["valid"]],
-                                 ["base", "approved_base", "exact_integer", "world_spawn_shift"])
+                                 ["base", "approved_base", "card_trial", "exact_integer", "world_spawn_shift"])
                 self.assertEqual([case["name"] for case in index["invalid"]], ["unknown_root_field"])
                 trees[jobs] = {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
                 self.assertEqual(native._file_hashes(root),

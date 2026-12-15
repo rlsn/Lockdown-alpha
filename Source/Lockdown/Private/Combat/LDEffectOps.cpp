@@ -321,6 +321,7 @@ namespace LDEffectOpsDetail
         {.Op=Op::LastStand, .Key=TEXT("threshold"), .Unit=Probability, .Min=1, .Max=9999, .Fixed=&D::RatioBp},
         {.Op=Op::LastStand, .Key=TEXT("duration"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
         {.Op=Op::ReactionMomentum, .Key=TEXT("momentum"), .Unit=Momentum, .Min=1, .Fixed=&D::LimitP2},
+        {.Op=Op::ReactionElement, .Key=TEXT("relay"), .Unit=Flag, .bOptional=true, .Bool=&D::bRelay},
         {.Op=Op::ArmorToHp, .Key=TEXT("max_hp"), .Unit=Hp, .Min=1, .Fixed=&D::BaseP2},
         // Healing overflow and direct damage share this capped shield operation.
         {.Op=Op::OverhealShield, .Key=TEXT("cap_ratio"), .Unit=Probability, .bOptional=true, .Min=1, .Max=10000, .Fixed=&D::MultiplierBp},
@@ -565,6 +566,8 @@ namespace LDEffectOpsDetail
         {.Op=Op::ElementHandoff, .Key=TEXT("window"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
         // A body the host knocked, struck in flight by another of the holder's skills: RatioBp more damage and the host's push again.
         {.Op=Op::Juggle, .Key=TEXT("ratio"), .Unit=Multiplier, .Min=1, .Fixed=&D::RatioBp},
+        {.Op=Op::Juggle, .Key=TEXT("landing_ratio"), .Unit=Probability, .bOptional=true, .Min=1, .Max=10000, .Fixed=&D::SecondaryRatioBp},
+        {.Op=Op::Juggle, .Key=TEXT("window"), .Unit=PositiveSec, .bOptional=true, .Min=1, .Fixed=&D::DurationMs},
         // The host's self move shoves the bodies it strikes DistanceCm, ExtraDistanceCm more per LimitP2 of max HP the holder
         // has over each, and deals MaxHPRatioBp of the holder's bonus max HP.
         {.Op=Op::BulkShove, .Key=TEXT("distance"), .Unit=Cm, .Rational=&D::DistanceCm},

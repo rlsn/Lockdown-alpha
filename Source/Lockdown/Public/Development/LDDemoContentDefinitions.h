@@ -1156,6 +1156,7 @@ struct FLDDemoEffectDefinition
     UPROPERTY() bool bReverse = false;
     UPROPERTY() bool bAsDash = false;
     UPROPERTY() bool bAlwaysCrit = false;
+    UPROPERTY() bool bRelay = false;
     // delivery_amp: one bit per ELDDemoTargetMode its learned skills use (all bits = any delivery).
     UPROPERTY() uint8 DeliveryMask = 0;
     // stat_scale: ELDSkillScaleStat and ELDSkillScaleTerm; the ratio is RatioBp.
