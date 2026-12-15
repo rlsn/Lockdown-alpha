@@ -21,9 +21,7 @@ bool HasDigit(const FString& Text)
 }
 }
 
-// Card faces are number-free (product decision): every number a card has lives in its hover lines, computed from its
-// parameters. So no card's description in the approved catalog may write a literal number into its text (a number typed
-// there would drift from the parameters). No card is exempt today; an exemption must be named here with its reason.
+// No literal digits in card templates. The approved 馊掉 sentence displays numbers through typed placeholders.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardTextNumbersTest, "Lockdown.Rules.CardFaceTextNumberFree",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

@@ -76,7 +76,7 @@ struct FLDBuildPrimitivesAccess
 {
     enum class EMotionCase { Swap, Leap, Arena };
     static bool RunNativeMotion(FAutomationTestBase& Test, EMotionCase Case);
-    static bool RunDeliveryCards(FAutomationTestBase& Test, bool bTrial);
+    static bool RunDeliveryCards(FAutomationTestBase& Test);
     static TMap<TWeakObjectPtr<ALDCharacter>, FLDBodyCombatState>& Bodies(ALDCombatDirector& Driver) { return Driver.Bodies; }
     static TMap<FGuid, FLDCombatEntityRecord>& Records(ALDCombatDirector& Driver) { return Driver.Records; }
     static bool StartLeap(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs,
@@ -3810,8 +3810,8 @@ void SetTier(FLDBodyCombatState& Body, ELDMilestoneStat Stat, int32 Tier)
 const FLDDemoMilestoneParameters& MilestoneTerms(const FFixture& F) { return F.Catalog->Get().Parameters.Milestone; }
 }
 
-// Saved gate and real admission, windup, contact, motion and capture. Keep the candidate and live catalogs separate.
-bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test, bool bTrial)
+// Saved gate and real admission, windup, contact, motion and capture.
+bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
 {
     using namespace LDBuildPrimitivesTests;
     FFixture F;
@@ -3822,11 +3822,6 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test, bool 
     const FName GateId(TEXT("final_delivery_0"));
     const FLDMapBinding* Binding = Registry->Resolve(GateId, Registry->Generation);
     FString Error;
-    if (bTrial)
-    {
-        if (!LDTestApprovedFixture::ReadCardTrial(Test, F.Catalog)) { return false; }
-        Mode.DemoContent = F.Catalog;
-    }
     if (!Test.TestNotNull(TEXT("Registered delivery gate"), Binding)
         || !Mode.Vision->Sight.Build(*Registry->GetGeometry(), Registry->Revision(), F.Catalog->Get().Parameters.VisionRadiusCm,
             F.Catalog->Get().Parameters.VisionRange, Error, F.World, nullptr, true)
@@ -4029,7 +4024,7 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test, bool 
             if (!BrokenAt && At < Due && Rush.GetDeliveries().FindRef(Id).DueAtMs != Due) { BrokenAt = At; }
         }
         const double Radius = FVector::Dist2D(F.Foot(Target), F.Origin);
-        if (WalkMs && bTrial)
+        if (WalkMs)
         {
             Test.AddInfo(FString::Printf(TEXT("walk=%lld net=%.2f speed=%.2f"), WalkMs, Sample.NetCm, Sample.SpeedCmPerSec));
             const double Bonus = Sample.SpeedCmPerSec * .30 * FMath::Min(Sample.NetCm / 240., 1.);
@@ -4056,7 +4051,7 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test, bool 
             if (!bJuggle) { Plain = FollowDamage; }
             else
             {
-                const bool bLate = bTrial && (Follow == EFollow::React || Follow == EFollow::LastInstant);
+                const bool bLate = Follow == EFollow::React || Follow == EFollow::LastInstant;
                 if (Follow == EFollow::Blocked) { Test.TestTrue(TEXT("A body physically stops the first push"), Radius < 190.); }
                 if (Follow == EFollow::LastInstant || Follow == EFollow::TooLate)
                 { Test.TestEqual(TEXT("Contact relative to natural stop"), FollowAt - HitAt - 200, int64(bLate ? 750 : 800)); }
@@ -4076,9 +4071,9 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test, bool 
         && Trial(TEXT("Heavy inward"), {Heavy}, -100., false, true)
         && Trial(TEXT("Heavy from outside shoulder"), {Heavy}, 100., false, false)
         && Trial(TEXT("Heavy near centre"), {Heavy}, 30., false, true)
-        && Trial(TEXT("Heavy with run-up standing"), {Heavy, Run}, 30., false, bTrial)
+        && Trial(TEXT("Heavy with run-up standing"), {Heavy, Run}, 30., false, true)
         && Trial(TEXT("Heavy with run-up partial"), {Heavy, Run}, 30., false, false, nullptr, EFollow::None, 500)
-        && Trial(TEXT("Heavy with run-up full"), {Heavy, Run}, 0., false, !bTrial, nullptr, EFollow::None, 1150)
+        && Trial(TEXT("Heavy with run-up full"), {Heavy, Run}, 0., false, false, nullptr, EFollow::None, 1150)
         && Trial(TEXT("Run-up still inside from centre"), {Heavy, Run}, 0., false, true)
         && Trial(TEXT("Snare at centre"), {Snare}, 0., false, false)
         && Trial(TEXT("Shield holds the snare"), {Snare}, 0., true, true)
@@ -4094,16 +4089,16 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test, bool 
         && Trial(TEXT("Reaction W baseline"), {Heavy}, 0., false, true, nullptr, EFollow::React)
         && Trial(TEXT("Reaction W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::React)
         && Trial(TEXT("Blocked W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::Blocked)
-        && (!bTrial || (Trial(TEXT("Last W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::LastInstant)
-            && Trial(TEXT("Expired W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::TooLate)))
+        && Trial(TEXT("Last W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::LastInstant)
+        && Trial(TEXT("Expired W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::TooLate)
         && Trial(TEXT("Precast W baseline"), {Heavy}, 0., false, true, nullptr, EFollow::SetUp)
         && Trial(TEXT("Precast W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::SetUp)
         && Trial(TEXT("Precast W juggle off centre"), {Heavy, Juggle}, 30., false, false, nullptr, EFollow::SetUp);
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWaveRelayTrialTest, "Lockdown.Rules.Combat.Cards.WaveRelayTrial",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWaveRelayTest, "Lockdown.Rules.Combat.Cards.WaveRelay",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDWaveRelayTrialTest::RunTest(const FString& Parameters)
+bool FLDWaveRelayTest::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     using E = ELDCombatElement;
@@ -4115,9 +4110,8 @@ bool FLDWaveRelayTrialTest::RunTest(const FString& Parameters)
     for (const auto [Held, Gap] : {FSequence{E::Water, 450}, FSequence{E::Chill, 450}, FSequence{E::Water, 500}, FSequence{E::Chill, 500}})
     {
         FFixture F;
-        if (!F.Init(*this, true) || !LDTestApprovedFixture::ReadCardTrial(*this, F.Catalog)) { return false; }
+        if (!F.Init(*this, true)) { return false; }
         auto& Driver = *F.Driver;
-        FAccess::Bind(*F.Mode, Driver, F.Catalog);
         FString Error;
         const auto Caster = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, 1000000);
         F.Place(Caster, 120., 0.);
@@ -4208,14 +4202,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfDeliveryCardsTest, "Lockdown.Rules.TurfR
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDTurfDeliveryCardsTest::RunTest(const FString& Parameters)
 {
-    return FLDBuildPrimitivesAccess::RunDeliveryCards(*this, false);
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfDeliveryTrialTest, "Lockdown.Rules.TurfRush.DeliveryCardTrial",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDTurfDeliveryTrialTest::RunTest(const FString& Parameters)
-{
-    return FLDBuildPrimitivesAccess::RunDeliveryCards(*this, true);
+    return FLDBuildPrimitivesAccess::RunDeliveryCards(*this);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMilestonePhysiqueTest, "Lockdown.Rules.Combat.Milestones.Physique",
@@ -9304,8 +9291,7 @@ bool FLDCombatLibraryKeptElementTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// 助跑 and 手感火热 (stat_scale flight_speed, knockback_distance, crit): the flight adds the caster's move speed, a push 15%
-// of it in cm, and the release's native hits crit at the caster's crit chance.
+// Flight speed is unconditional. Only the push needs a run-up; skill crit still reads the caster's crit chance.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryMoveSpeedAndCritTest, "Lockdown.Rules.Combat.Library.MoveSpeedAndCrit",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCombatLibraryMoveSpeedAndCritTest::RunTest(const FString& Parameters)
@@ -9328,6 +9314,7 @@ bool FLDCombatLibraryMoveSpeedAndCritTest::RunTest(const FString& Parameters)
     Push.Opcode = uint16(ELDDemoEffectOp::Knockback);
     Push.DistanceCm = {300, 1};
     Push.DurationMs = 300;
+    Terms.RunUp = {240., 310.};
     const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
     FString Error;
     if (!TestTrue(TEXT("The host compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Caster).AttributeProjection, Source, Terms, Error)))
@@ -9337,7 +9324,7 @@ bool FLDCombatLibraryMoveSpeedAndCritTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("The flight adds the caster's move speed"),
         FMath::IsNearlyEqual(Cm(Terms.Target.ProjectileSpeedCmPerSec), BaseSpeed + Move, .02));
     const FLDDemoEffectDefinition* Knock = FindEffect(Terms.Values, ELDDemoEffectOp::Knockback);
-    bGood &= TestTrue(TEXT("The push adds 15% of the move speed in cm"), Knock && FMath::IsNearlyEqual(Cm(Knock->DistanceCm), 300. + Move * .15, .02));
+    bGood &= TestTrue(TEXT("Full charge uses the speed locked on admission"), Knock && FMath::IsNearlyEqual(Cm(Knock->DistanceCm), 393., .02));
     bGood &= TestEqual(TEXT("The release crits at the caster's crit chance"), Terms.SkillCritChanceBp, int64(2500));
     FLDCombatHit Payload;
     if (!TestTrue(TEXT("The release builds: ") + Error, FAccess::BuildPayload(*F.Driver, F.Body(Caster), Source, Terms, F.Foot(Caster),

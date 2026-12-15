@@ -68,6 +68,8 @@ constexpr float ActionLine=36.f;      // a tab body's first line of buttons
 constexpr float BatchHead=36.f;
 constexpr float OptionLineH=21.f;      // a sentence line on an open option, scaled with the text
 constexpr int32 OptionLines=3;
+constexpr float OptionInsetLeft=16.f,OptionInsetRight=12.f;
+constexpr float OptionTextPx=16.f;
 // An open option: its header (58), the sentence's three lines (they grow with the text), the foot (34) and a little air, so
 // 125% text never runs the sentence into the foot.
 float OptionHeight(float U,float F){return 96.f*U+OptionLines*OptionLineH*F;}
@@ -2256,6 +2258,24 @@ void ULDWorkshop::ProbeClick(EHit Kind,int32 Host,int32 Index,bool bRight)
     Click(FHit{Kind,Host,Index},bRight);
 #endif
 }
+#if WITH_DEV_AUTOMATION_TESTS
+TArray<FString> ULDWorkshop::ProbeOptionLines(int32 Batch,int32 Index) const
+{
+    const FHit Hit{EHit::Option,Batch,Index};
+    const FBoxHit* Box=Layout.Boxes.FindByPredicate([&Hit](const FBoxHit& Each){return Each.Hit==Hit;});
+    const FOption* Option=OptionOf(Hit);
+    if(!Box||!Option||!IsExpanded(Batch)){return {};}
+    const auto Font=Face(EFace::Bold,OptionTextPx,Layout.F);
+    const float Width=float(Box->Box.GetSize().X)-(OptionInsetLeft+OptionInsetRight)*Layout.U;
+    TArray<FString> Lines;
+    for(const auto& Runs:WrapRuns(LDHUD::CardRuns(Option->Text),Font,Width,OptionLines,Layout.U))
+    {
+        FString& Line=Lines.AddDefaulted_GetRef();
+        for(const auto& Run:Runs){Line+=Run.Text;}
+    }
+    return Lines;
+}
+#endif
 void ULDWorkshop::Click(const FHit& Hit,bool bRight)
 {
     ULDComponentStorage* Cards=Storage.Get();
@@ -2678,7 +2698,12 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         // On the body it is a body card for CARDS.BasicScale*: its stat adds the basic's extra hit, not a skill's damage.
         const FString Scale=Latest.Content?LDHUD::CardScaleLine(Latest.Content->Parameters,*Rules,Lasting,true):FString();
         if(!Scale.IsEmpty()){Out.Formula.Add(Scale);}
-        Out.Formula.Add(TEXT("装在本体上：只从普攻第二拳起挂上这个元素，牌上其余技能数值都不生效"));
+        if(Definition==TEXT("build_rot"))
+        {
+            Out.Formula.Add(TEXT("已经套上的盾不会变薄。"));
+            Out.Formula.Add(TEXT("装在本体上，每套普攻从第二拳起才挂「馊」，不额外附带这张牌的技能直伤。"));
+        }
+        else{Out.Formula.Add(TEXT("装在本体上：只从普攻第二拳起挂上这个元素，牌上其余技能数值都不生效"));}
     };
     // The number block keeps only what the sentence does not say: a " · " part of a line with no formula whose every figure
     // the sentence already states is dropped (a line left empty goes, the 现在 lines' indices follow).
@@ -2739,8 +2764,16 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         const TOptional<ELDDemoTargetMode> HostMode=HostModeOf(HostIndex);
         const ELDDemoTargetMode* Mode=HostMode.IsSet()?&HostMode.GetValue():nullptr;
         const uint8 Shape=HostShapeOf(HostIndex,NAME_None);
-        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Lasting,Copies,NonAttackOf(HostIndex),Mode,Shape);
-        WithNow(Formula,LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,NonAttackOf(HostIndex),Mode,Shape));
+        const bool bLiveRate=Definition==TEXT("card_hands_first")||Definition==TEXT("build_run_hit");
+        LDHUD::FCardStats Stats=bLiveRate?Latest.Stats:Lasting;
+        if(Definition==TEXT("card_hands_first"))
+        {
+            Stats.bHeavyMalletInstalled=View0.Cards.ContainsByPredicate([](const FLDCardInstanceView& Each)
+                {return Each.Target.Kind==ELDCardTargetKind::Body&&Each.DefinitionId==TEXT("card_heavy_mallet");});
+        }
+        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Stats,Copies,NonAttackOf(HostIndex),Mode,Shape);
+        if(bLiveRate){Out.Formula=Formula.Lines;}
+        else{WithNow(Formula,LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,NonAttackOf(HostIndex),Mode,Shape));}
         DropStated(Card.SentencePlain);
         // BD-04: whom its growth or takedown counts; BD-05: an element card on the body.
         if(Content){Out.Formula.Append(LDWorkshop::CardTargetNotes(*Content,Definition));}
@@ -3584,7 +3617,7 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                     const FString OptionStat=LDHUD::CardStatId(Latest.Content,Option.Id);
                     const FLinearColor StatInk=LDRingPaint::StatInk(FName(*OptionStat),Glass::Ice);
                     P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Min.Y+8.f*U),FVector2D(Box.Min.X+4.f*U,Box.Max.Y-8.f*U))),StatInk);
-                    const float X0=float(Box.Min.X)+16.f*U,X1=float(Box.Max.X)-12.f*U,Y0=float(Box.Min.Y);
+                    const float X0=float(Box.Min.X)+OptionInsetLeft*U,X1=float(Box.Max.X)-OptionInsetRight*U,Y0=float(Box.Min.Y);
                     const FString Hint=PickHint(Each.Hit);
                     const float NameY=Y0+(Hint.IsEmpty()?30.f:19.f)*U,Side=(Hint.IsEmpty()?40.f:32.f)*U;
                     PaintTile(P,BoxAt(FVector2D(X0,NameY-Side*.5f),FVector2D(Side,Side)),Option.IconId,Option.Name,Option.Form,Option.Id,ETile::Plain);
@@ -3599,7 +3632,7 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                     const FSlateFontInfo NameFont=FitFace(Option.Name,EFace::Heavy,20.f,15.f,F,X1-NameX);
                     P.Text(OneLine(Option.Name,NameFont,X1-NameX),FVector2D(NameX,NameY),NameFont,Glass::Ice,FVector2D(0.,.5));
                     float Y=Y0+58.f*U;
-                    PaintCardSentence(P,Option.Text,FVector2D(X0,Y),Face(EFace::Bold,16.f,F),X1-X0,OptionLines,OptionLineH*F,U);
+                    PaintCardSentence(P,Option.Text,FVector2D(X0,Y),Face(EFace::Bold,OptionTextPx,F),X1-X0,OptionLines,OptionLineH*F,U);
                     const float FootY=float(Box.Max.Y)-34.f*U,FY=FootY+17.f*U;
                     P.Stroke({FVector2D(X0,FootY),FVector2D(X1,FootY)},1.f*U,Glass::Ice.CopyWithNewOpacity(.22f));
                     const float Right=X1;

@@ -857,20 +857,6 @@ def _approved_job(output):
     return _approved_case(output).digest.hex(), _case_hashes(output, "approved_base")
 
 
-def _card_trial_job(output):
-    """Test-only comparison, deliberately separate from approved_base and never a source of live content."""
-    author = json.loads((demo.ROOT / demo.CONTENT_SOURCE).read_bytes())
-    effects = {row["id"]: {item["op"]: item for item in row["effects"]} for row in author["cards"]}
-    effects["build_juggle"]["juggle"].update(landing_ratio={"unit": "ratio", "value": 0.25}, window={"unit": "s", "value": 0.75})
-    run = next(item for row in author["cards"] if row["id"] == "build_run_hit"
-               for item in row["effects"] if item.get("term") == "knockback_distance")
-    run.update(ratio={"unit": "ratio", "value": 0.30}, duration={"unit": "s", "value": 1.5}, distance={"unit": "cm", "value": 240})
-    effects["build_wave"]["reaction_element"]["relay"] = True
-    world = json.loads((demo.ROOT / demo.WORLD_SOURCE).read_bytes())
-    trial, _ = _valid_case(output, "card_trial", author, world)
-    return trial.digest.hex(), _case_hashes(output, "card_trial")
-
-
 class _InlinePool:
     """Runs jobs immediately in this process, for jobs=1."""
 
@@ -919,7 +905,6 @@ def _export(output, *, profile, value_mutations, jobs, written):
     pool = _InlinePool() if jobs == 1 else ProcessPoolExecutor(jobs, initializer=_init_worker)
     with pool:
         approved = pool.submit(_approved_job, output)
-        trial = pool.submit(_card_trial_job, output)
         pending = []
 
         def valid(name, author=None, world=None, literal=None, mutated_quantity=""):
@@ -936,10 +921,6 @@ def _export(output, *, profile, value_mutations, jobs, written):
         approved_digest, approved_files = approved.result()
         written.update(approved_files)
         index["valid"].append({"name": "approved_base", "catalog_sha256": approved_digest,
-                              "changed_paths": [], "mutated_quantity": ""})
-        trial_digest, trial_files = trial.result()
-        written.update(trial_files)
-        index["valid"].append({"name": "card_trial", "catalog_sha256": trial_digest,
                               "changed_paths": [], "mutated_quantity": ""})
         for name, mutated_quantity, job in pending:
             digest, assertions, files = job.result()

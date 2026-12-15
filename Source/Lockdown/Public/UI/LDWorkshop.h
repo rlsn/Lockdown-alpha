@@ -153,6 +153,9 @@ protected:
     virtual int32 NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Culling,FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool bEnabled) const override;
 private:
     friend class FLDBuildPageLayoutTest;
+#if WITH_DEV_AUTOMATION_TESTS
+    TArray<FString> ProbeOptionLines(int32 Batch,int32 Index) const;
+#endif
     friend class FLDBuildPageIntentTest;
     friend class FLDHUDStatWheelTest;
     friend class FLDBuildPagePredictableTest;

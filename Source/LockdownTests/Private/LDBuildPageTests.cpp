@@ -231,6 +231,37 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
             const TArray<FString> Hovered=Page->LayoutProblems();
             TestTrue(At+TEXT(": the hovered layout has no faults ")+FString::Join(Hovered,TEXT("; ")),Hovered.IsEmpty());
             TestTrue(At+TEXT(": the hover card stands left of the right wing"),L.Card.bIsValid&&L.Card.Max.X<=L.Right.Min.X);
+            const auto Saved=View.CardOffer;
+            const auto SavedStats=Input.Stats;
+            const auto SavedBody=View.Cards[2];
+            Input.Stats=LDHUD::CardStatsOf(View.Level,Input.Attributes,&Content.Parameters);
+            Input.Stats.AttackSpeedUncappedP2=23000;
+            View.Cards[2].DefinitionId=TEXT("card_heavy_mallet");
+            ++View.BuildRevision;
+            for(const TCHAR* Id:{TEXT("build_juggle"),TEXT("build_run_hit"),TEXT("build_wave"),TEXT("build_rot"),
+                TEXT("build_gang"),TEXT("build_demolish"),TEXT("card_hands_first")})
+            {
+                View.CardOffer.Options[1]=FName(Id);
+                View.CardOffer.Source=FName(Id)==TEXT("card_hands_first")?ELDCardOfferSource::LevelUp:ELDCardOfferSource::BuildCard;
+                ++View.CardOffer.OfferRevision;++View.ProgressionRevision;
+                Frame(Case);
+                const FString NameAt=At+TEXT(" ")+Id;
+                const auto Lines=Page->ProbeOptionLines(0,1);
+                const auto Face=LDHUD::CardFace(FName(Id),&Content,Input.Stats);
+                const auto Faults=Page->LayoutProblems();
+                TestTrue(NameAt+TEXT(": entire sentence without truncation"),Face.bKnown&&!Lines.IsEmpty()&&FString::Join(Lines,TEXT(""))==Face.SentencePlain);
+                TestTrue(NameAt+TEXT(": hover fits ")+FString::Join(Faults,TEXT("; ")),L.Card.bIsValid&&Faults.IsEmpty());
+                if(FName(Id)==TEXT("card_hands_first"))
+                {
+                    const auto Hover=Page->InfoOf({ULDWorkshop::EHit::Option,0,1});
+                    TestTrue(NameAt+TEXT(": the installed mallet is reflected in the offer"),
+                        FString::Join(Hover.Formula,TEXT(" ")).Contains(TEXT("当前和「千斤重锤」同装：2.5%")));
+                }
+                AddInfo(NameAt+TEXT(": ")+FString::Join(Lines,TEXT(" | ")));
+            }
+            Input.Stats=SavedStats;View.Cards[2]=SavedBody;++View.BuildRevision;
+            View.CardOffer=Saved;++View.ProgressionRevision;
+            Frame(Case);
         }
         else if(Shown==ULDWorkshop::ETab::Library){TestEqual(At+TEXT(": every library card shows"),Count(ULDWorkshop::EHit::Hand),Page->View().Hand.Num());}
         else if(Shown==ULDWorkshop::ETab::Stats)

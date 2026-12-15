@@ -14,7 +14,5 @@ namespace LDTestApprovedFixture
 {
 // False, with a test error, when the fixture is missing or invalid.
 bool Read(FAutomationTestBase& Test, TSharedPtr<const FLDDemoContentSnapshot>& Out);
-// Explicit opt-in only. Does not populate or replace the approved_base cache.
-bool ReadCardTrial(FAutomationTestBase& Test, TSharedPtr<const FLDDemoContentSnapshot>& Out);
 }
 #endif

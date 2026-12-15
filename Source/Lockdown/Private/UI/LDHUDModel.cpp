@@ -2195,7 +2195,7 @@ FString LDHUD::EffectLine(const FLDDemoEffectDefinition& Effect)
         return FString::Printf(TEXT("摆件结束时，对最多 %d 个敌人结算技能载荷的 %s，范围 %s 米"),
             Effect.Count,*HudPercent(Effect.RatioBp),*HudRationalMeters(Effect.RadiusCm));
     case ELDDemoEffectOp::Demolish:
-        return TEXT("摆件按这个技能的完整载荷爆炸；爆炸只命中敌人");
+        return TEXT("引爆敌我的墙、书包和布好的地雷，只炸敌人。敌方区域直接消失，这次刚放的摆件不引爆。");
     case ELDDemoEffectOp::AllIn:
         return TEXT("技能载荷倍率 = min（实际付出的劲 ÷ 技能劲耗，上限 ")+HudPercent(Effect.MultiplierBp)
             +TEXT("）；用生命付（血契）或劲不够走脑力「分期」时不生效");
@@ -3161,7 +3161,7 @@ LDHUD::FCardFaceView LDHUD::CardFace(FName DefinitionId,const FLDDemoContentDefi
         Card.KindLine+=FString::Printf(TEXT(" · +1 %s"),*ContentName(Content,Card.StatId));
     }
     // Card payloads use generic growth, including their own damage.
-    FLDDemoAbilityValues Values;Values.Effects=Definition->Effects;
+    const FLDDemoAbilityValues Values=LDDemoCardText::FaceValues(*Definition,Content->Parameters);
     const FCardText Sentence=CardText(Display->DescriptionText,Values,Stats,Content->Parameters.SkillGrowthPerLevelBp);
     Card.Sentence=Sentence.Rich;Card.SentencePlain=Sentence.Plain;
     Card.Keywords=KeywordLines(Sentence.Keywords,&Content->Parameters);
@@ -4497,7 +4497,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         }
         Out.Inert=FString::Join(Inert,TEXT("、"));
     }
-    FLDDemoAbilityValues Values;Values.Effects=Definition->Effects;
+    const FLDDemoAbilityValues Values=LDDemoCardText::FaceValues(*Definition,Content->Parameters);
     FLDDemoAbilityValues Grown;
     if(!LDSkillGrowth::GrowValues(Values,Content->Parameters.SkillGrowthPerLevelBp,Stats.Level,Grown)){return Out;}
     // On a 非攻击 skill the server's terms as CraftTerms applies them: the damage rows zeroed (no number shown), then the
@@ -4630,7 +4630,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 N*Effect.Count,*HudPercent(Effect.RatioBp),*HudRationalMeters(Effect.RadiusCm)));
             break;
         case ELDDemoEffectOp::Demolish:
-            Out.Lines.Add(TEXT("摆件按这个技能的完整载荷爆炸；爆炸只命中敌人"));
+            Out.Lines.Add(TEXT("打中墙、书包或布好的地雷就能引爆，不管是谁放的。爆炸只伤敌人，还会带上这招的全部效果。"));
+            Out.Lines.Add(TEXT("敌人铺的区域会直接消失，不会爆炸。这次出手刚放下的摆件不会被一起引爆。"));
             break;
         case ELDDemoEffectOp::AllIn:
             Out.Lines.Add(FString::Printf(TEXT("载荷倍率 = min（实际付出劲 ÷ 当前技能劲耗，上限 %s）；用生命付（血契）或劲不够走脑力「分期」时不生效"),
@@ -4730,6 +4731,22 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                         *Reading,*Times(FactorBp)));
                     break;
                 case ELDSkillScaleTerm::FlightSpeed: case ELDSkillScaleTerm::KnockbackDistance:
+                    if(ScaleOf==ELDSkillScaleTerm::FlightSpeed&&Definition->Id==TEXT("build_run_hit"))
+                    {
+                        Out.Lines.Add(TEXT("你的移速越高，飞行物就飞得越快。站着放也有效。"));
+                        Out.Lines.Add(FString::Printf(TEXT("飞行速度 +（移速 × %s）米/秒；冲刺、后撤等随之变快。"),*Times(FactorBp)));
+                        break;
+                    }
+                    if(ScaleOf==ELDSkillScaleTerm::KnockbackDistance&&Effect.DurationMs>0)
+                    {
+                        Out.Lines.Add(FString::Printf(TEXT("出招前跑得越远，就能把人推得越远、拉得越远。只算最近 %s，跑出 %s 就蓄满，往回跑会抵消。"),
+                            *HudSeconds(Effect.DurationMs),*Meters(Effect.DistanceCm,1)));
+                        const int64 Full=N*Term(Effect.RatioBp,Stats.MoveSpeedP2);
+                        const FString Extra=Stats.MoveSpeedP2>0?FString::Printf(TEXT("多推或多拉 %s 米"),*HudDecimal(double(Full)/10000.)):TEXT("增加推拉距离");
+                        Out.Lines.Add(FString::Printf(TEXT("站着不动，推拉距离不变。跑满后%s（出招时移速的 %s）。"),*Extra,*HudPercent(FactorBp)));
+                        Out.Lines.Add(TEXT("冲刺、被推和传送都不算。几招共用这段助跑，放出带助跑的招式才用掉，出手前被打断不算。"));
+                        break;
+                    }
                     // The rule adds stat x factor in cm (cm/s). Move speed itself reads in m/s, so its factor already reads in metres;
                     // any other stat's factor is shown per metre.
                     Out.Lines.Add(FString::Printf(TEXT("%s +（%s × %s）米%s"),
@@ -4810,6 +4827,16 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *Meters(Tuning.Elements.ShockSplashRadiusCm,1)));
             break;
         case ELDDemoEffectOp::Rot:
+            if(Definition->Id==TEXT("build_rot"))
+            {
+                Out.Lines.Add(FString::Printf(TEXT("敌人中了「馊」，会持续掉血 %s。这期间，他的回血量和新加的护盾都减少 %s。"),
+                    *HudSeconds(Effect.DurationMs),*HudPercent(Effect.RatioBp)));
+                Out.Lines.Add(TEXT("已经套上的盾不会变薄。"));
+                Out.Lines.Add(FString::Printf(TEXT("每秒 %s + %s；技能挂上的每秒至少 %s × 该技能伤害"),
+                    *HudPoints(Tuning.Elements.RotPerSecP2),*PowerShare(Tuning.Elements.RotAPRatioPerSecBp),*HudPercent(Tuning.Elements.RotSkillRatioPerSecBp)));
+                Out.Lines.Add(TEXT("装在本体上，每套普攻从第二拳起才挂「馊」，不额外附带这张牌的技能直伤。"));
+                break;
+            }
             Out.Lines.Add(FString::Printf(TEXT("馊 %s · 治疗和护盾 -%s · 每秒 %s + %s；技能挂上的每秒至少 %s × 该技能伤害"),
                 *HudSeconds(Effect.DurationMs>0?Effect.DurationMs:Tuning.Elements.RotMs),
                 *HudPercent(Effect.RatioBp>0?Effect.RatioBp:Tuning.Elements.RotHealCutBp),*HudPoints(Tuning.Elements.RotPerSecP2),
@@ -5001,8 +5028,10 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *HudPercent(N*Effect.RatioBp),*HudPercent(N*Effect.SecondaryRatioBp),Effect.Count));
             break;
         case ELDDemoEffectOp::LinkLine:
-            Out.Lines.Add(FString::Printf(TEXT("留一根桩（生命 %s · 半径 %s · %s）：敌人穿过它与你其他造物的连线时吃 %s 效果"),
-                *HudPoints(Effect.BaseP2),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs),*HudPercent(N*Effect.RatioBp)));
+            Out.Lines.Add(TEXT("桩会连到你放的其他摆件上。没有摆件可连，就连到你身上。"));
+            Out.Lines.Add(FString::Printf(TEXT("敌人跨过线，会吃到这招 %s 的效果。桩有 %s 点生命，半径 %s，持续 %s。"),
+                *HudPercent(N*Effect.RatioBp),*HudPoints(Effect.BaseP2),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs)));
+            Out.Lines.Add(TEXT("得让敌人跨线，别指望甩着线扫中站着不动的人。"));
             break;
         case ELDDemoEffectOp::Tab:
             Out.Lines.Add(FString::Printf(TEXT("命中照常生效，另把这次伤害的 %s 记在每个敌人身上 %s；你普攻打中他时兑现，到期没打也自动兑现"),
@@ -5021,7 +5050,14 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(FString::Printf(TEXT("%s内放出的下一个其他技能带上这个技能的元素"),*HudSeconds(Effect.DurationMs)));
             break;
         case ELDDemoEffectOp::Juggle:
-            Out.Lines.Add(FString::Printf(TEXT("被这个技能打飞的敌人在空中吃到你别的技能：伤害 +%s，并再推一次"),*HudPercent(Effect.RatioBp)));
+            Out.Lines.Add(TEXT("这招把人打飞后，换另一个技能直接打中他。"));
+            Out.Lines.Add(FString::Printf(TEXT("还在空中：这一下伤害提高 %s，再推一次。"),*HudPercent(N*Effect.RatioBp)));
+            if(Effect.DurationMs>0)
+            {
+                Out.Lines.Add(FString::Printf(TEXT("落地后 %s内：这张牌只加 %s 伤害。"),*HudSeconds(Effect.DurationMs),*HudPercent(N*Effect.SecondaryRatioBp)));
+                Out.Lines.Add(TEXT("每次击飞只能追打一次。半路撞停，或被另一记推打断，就没有落地追打的机会。"));
+                Out.Lines.Add(TEXT("持续伤害、反弹和自动重放都不算。"));
+            }
             break;
         case ELDDemoEffectOp::BulkShove:
             Scaled(Effect,TEXT("冲撞伤害"),FString::Printf(TEXT(" · 推开 %s，你的生命上限每比对方多 %s 再推 %s"),*Meters(Effect.DistanceCm,1),
@@ -5142,19 +5178,35 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::OvercapExtraHit:
         {
-            // The chance at the current rate: each full step past the threshold adds the ratio.
-            FString Now;
             const double Threshold=Effect.ExtraDistanceCm.Denominator>0?double(Effect.ExtraDistanceCm.Numerator)/double(Effect.ExtraDistanceCm.Denominator):0.;
             const double Step=Effect.StepRate.Denominator>0?double(Effect.StepRate.Numerator)/double(Effect.StepRate.Denominator):0.;
-            if(Stats.AttackSpeedP2>0&&Step>0.)
+            const FString First=HudDecimal(Threshold+Step);
+            const FString Mallet=ContentName(Content,TEXT("card_heavy_mallet"));
+            const int64 PerStep=N*Effect.RatioBp;
+            Out.Lines.Add(FString::Printf(TEXT("攻速达到每秒 %s 拳，每拳有 %s 的机会再打一下。攻速每提高 %s 次/秒，几率再加 %s 个百分点。"),
+                *First,*HudPercent(PerStep),*HudDecimal(Step),*HudPoints(PerStep)));
+            const FString Share=Tuning.Cards.MalletHandsShareBp==2500?FString(TEXT("四分之一")):HudPercent(Tuning.Cards.MalletHandsShareBp);
+            Out.Lines.Add(FString::Printf(TEXT("不到每秒 %s 拳不会触发。和「%s」一起装，额外出拳的几率只有单装时的%s。"),
+                *First,*Mallet,*Share));
+            const int64 RateP2=Stats.AttackSpeedUncappedP2>0?Stats.AttackSpeedUncappedP2:Stats.AttackSpeedP2;
+            if(RateP2>0&&Step>0.)
             {
-                const double Rate=double(Stats.AttackSpeedP2)/10000.;
-                const int64 Over=Rate>Threshold?int64(FMath::FloorToDouble((Rate-Threshold)/Step+1e-9)):0;
-                Now=FString::Printf(TEXT("（当前 %.0f 次/分钟 → %s）"),Rate*60.,*HudPercent(Over*Effect.RatioBp));
+                const double Rate=double(RateP2)/10000.;
+                const int64 Steps=Rate>Threshold?FMath::FloorToInt64((Rate-Threshold)/Step+1e-9):0;
+                const int64 Alone=Steps*PerStep,Paired=Term(Tuning.Cards.MalletHandsShareBp,Alone);
+                const double Needed=Threshold+(Steps+1)*Step-Rate;
+                Out.Lines.Add(FString::Printf(TEXT("当前每秒 %s 拳，还差 %s 次/秒就能升一档。"),
+                    *FString::SanitizeFloat(Rate,0),*FString::SanitizeFloat(Needed,0)));
+                const auto Chance=[](int64 Bp)
+                {
+                    if(Bp<10000){return HudPercent(Bp);}
+                    const FString More=Bp%10000?FString::Printf(TEXT("，另有 %s 的几率再打一拳"),*HudPercent(Bp%10000)):FString();
+                    return FString::Printf(TEXT("必定多打 %lld 拳%s"),Bp/10000,*More);
+                };
+                Out.Lines.Add(Stats.bHeavyMalletInstalled
+                    ?FString::Printf(TEXT("当前和「%s」同装：%s。单装时：%s。"),*Mallet,*Chance(Paired),*Chance(Alone))
+                    :FString::Printf(TEXT("当前%s%s。和「%s」同装时：%s。"),Alone<10000?TEXT("多打一拳的几率是 "):TEXT(""),*Chance(Alone),*Mallet,*Chance(Paired)));
             }
-            Out.Lines.Add(FString::Printf(TEXT("%s超过 %s后，每多 %s，每拳多打一拳的几率 +%s%s · 和%s同装时按 %s"),LDTerms::AttackSpeed,
-                *AttacksPerSecond(Effect.ExtraDistanceCm),*AttacksPerSecond(Effect.StepRate),*HudPercent(Effect.RatioBp),*Now,
-                *ContentName(Content,TEXT("card_heavy_mallet")),*HudPercent(Tuning.Cards.MalletHandsShareBp)));
             break;
         }
         // The field-less ops: the runtime's own limits (ALDCombatDirector's constants, the reaction lock) in the hover's words.
@@ -5183,6 +5235,16 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(TEXT("被这一招直接打中的人最先粘上 · 自身释放的区域直接粘在你身上 · 墙粘到别人身上后你就踢不动了 · 粘着的人倒下后留在原地"));
             break;
         case ELDDemoEffectOp::ReactionElement:
+            if(Effect.bRelay)
+            {
+                Out.Lines.Add(TEXT("看敌人原来带着哪种元素，按顺序往后接：湿 → 冻 → 烫 → 馊 → 麻 → 湿"));
+                Out.Lines.Add(TEXT("比如，敌人原本带着「湿」。你用电打出导电后，他身上就会挂上「冻」。"));
+                Out.Lines.Add(TEXT("只给主目标追加元素。下一种挂不上就跳过，从第二张牌起，每张再随机挂一种。"));
+                Out.Lines.Add(FString::Printf(TEXT("同一目标两次反应要隔 %s。这张牌补上的元素可以破例一次，你的下一招仍得等。"),
+                    *HudSeconds(Tuning.ReactionLockMs)));
+                Out.Lines.Add(TEXT("挂上「冻」不等于把人冻住。"));
+                break;
+            }
             // Y05: on the primary target, never the element just consumed, one per copy; its reaction skips the lock once per chain.
             Out.Lines.Add(FString::Printf(TEXT("随机元素挂在主目标身上，不会是刚被反应掉的那种 · 每多一份多挂一个 · 这一挂引起的反应不受 %s 反应间隔限制（每串连锁一次）"),
                 *HudSeconds(Tuning.ReactionLockMs)));

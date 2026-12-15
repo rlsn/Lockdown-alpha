@@ -1560,10 +1560,13 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     if(TestNotNull(TEXT("The catalog has a move-speed flight or push scaling card"),FlightScaleCard))
     {
         const LDHUD::FCardFormula Formula=LDHUD::CardFormula(&Content,FName(*FlightScaleCard->Id),L1,1);
-        const FString Flight=Line(Formula,TEXT("飞行速度 +")),Push=Line(Formula,TEXT("击退距离 +"));
-        TestTrue(TEXT("The scaled flight or push names metres, never centimetres: ")+Flight+Push,
-            (Flight+Push).Contains(TEXT("米"))&&!(Flight+Push).Contains(TEXT("厘米")));
-        if(!Flight.IsEmpty()){TestTrue(TEXT("Flight speed reads per second: ")+Flight,Flight.Contains(TEXT("）米/秒")));}
+        const FString Flight=FString::Join(Formula.Lines,TEXT(" "));
+        TestTrue(TEXT("Flight speed is independent of the charged push: ")+Flight,
+            Flight.Contains(TEXT("米/秒"))&&Flight.Contains(TEXT("站着不动，推拉距离不变"))&&Flight.Contains(TEXT("2.4 米")));
+        LDHUD::FCardStats Moving=L1;
+        Moving.MoveSpeedP2=31000;
+        const auto Charged=LDHUD::CardFormula(&Content,FName(*FlightScaleCard->Id),Moving,2);
+        TestTrue(TEXT("Two copies at 3.1 m/s share the same run"),FString::Join(Charged.Lines,TEXT(" ")).Contains(TEXT("1.86 米")));
     }
     // A momentum refund card states the per-release cap; an on-hit trigger card states that only the skill's own hit counts.
     const FLDDemoCardDefinition* RefundCard=nullptr;
@@ -1628,7 +1631,15 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             TestTrue(FString::Printf(TEXT("%s shows %s: %s"),Card,Needle,*FString::Join(Numbers.Lines,TEXT(" | "))),bFound);
         };
         Says(TEXT("card_heavy_mallet"),TEXT("72 次/分钟"));
-        Says(TEXT("card_hands_first"),TEXT("114 次/分钟"));
+        Says(TEXT("card_hands_first"),TEXT("每秒 2 拳"));
+        LDHUD::FCardStats Hands=L1;
+        Hands.AttackSpeedP2=18000;Hands.AttackSpeedUncappedP2=23000;
+        const auto Chance=[&](){return FString::Join(LDHUD::CardFormula(&Content,TEXT("card_hands_first"),Hands,1).Lines,TEXT(" "));};
+        TestTrue(TEXT("Extra hits read the uncapped rate and the next full step"),Chance().Contains(TEXT("几率是 10%"))&&Chance().Contains(TEXT("还差 0.1 次/秒")));
+        Hands.bHeavyMalletInstalled=true;
+        TestTrue(TEXT("Mallet scales the actual chance"),Chance().Contains(TEXT("同装：2.5%")));
+        Hands.AttackSpeedUncappedP2=19999;
+        TestTrue(TEXT("A partial step earns nothing"),Chance().Contains(TEXT("同装：0%"))&&Chance().Contains(TEXT("还差 0.0001 次/秒")));
         Says(TEXT("card_hang_on"),TEXT("15%"));
         Says(TEXT("build_contagion"),TEXT("2 跳"));
         Says(TEXT("build_refresh"),TEXT("80%"));
@@ -1659,7 +1670,18 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         Shows(TEXT("card_bump_reset"),1,TEXT("技能冲刺只刷新冷却"));
         Shows(TEXT("card_pass_through"),1,TEXT("每个敌人每次冲刺只打一次 · 这一下普攻不算连击"));
         Shows(TEXT("card_heavy_mallet"),1,TEXT("（按不封顶的攻速算）"));
-        Shows(TEXT("build_wave"),1,TEXT("不受 0.5 秒 反应间隔限制"));
+        Shows(TEXT("build_wave"),1,TEXT("湿 → 冻 → 烫 → 馊 → 麻 → 湿"));
+        Shows(TEXT("build_wave"),2,TEXT("从第二张牌起，每张再随机挂一种"));
+        Shows(TEXT("build_wave"),1,TEXT("0.5 秒。这张牌补上的元素可以破例一次"));
+        Shows(TEXT("build_juggle"),2,TEXT("落地后 0.75 秒内：这张牌只加 50% 伤害"));
+        Shows(TEXT("build_gang"),1,TEXT("没有摆件可连，就连到你身上"));
+        Shows(TEXT("build_demolish"),1,TEXT("敌人铺的区域会直接消失"));
+        Shows(TEXT("build_rot"),1,TEXT("已经套上的盾不会变薄"));
+        FLDDemoContentDefinitions Rot=Content;
+        Rot.Parameters.Elements.RotMs=3500;
+        Rot.Parameters.Elements.RotHealCutBp=1750;
+        TestEqual(TEXT("The face follows the same rot parameters as the hover"),LDHUD::CardFace(TEXT("build_rot"),&Rot,L1).SentencePlain,
+            FString(TEXT("让对手馊上3.5秒。持续掉血，回血和新盾都少17.5%。")));
         Shows(TEXT("build_long_soak"),1,TEXT("反应照常触发"));
         Shows(TEXT("build_gift"),1,TEXT("被这一招直接打中的人最先粘上"));
     }

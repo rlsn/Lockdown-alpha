@@ -11,6 +11,20 @@
 // the same way.
 namespace LDDemoCardText
 {
+    // Basic rot inherits its duration and cut from combat unless the effect supplies its own.
+    inline FLDDemoAbilityValues FaceValues(const FLDDemoCardDefinition& Card, const FLDDemoContentParameters& Tuning)
+    {
+        FLDDemoAbilityValues Values;
+        Values.Effects = Card.Effects;
+        for (FLDDemoEffectDefinition& Effect : Values.Effects)
+        {
+            if (Effect.GetOp() != ELDDemoEffectOp::Rot) { continue; }
+            if (Effect.DurationMs == 0) { Effect.DurationMs = Tuning.Elements.RotMs; }
+            if (Effect.RatioBp == 0) { Effect.RatioBp = Tuning.Elements.RotHealCutBp; }
+        }
+        return Values;
+    }
+
     enum class EField : uint8
     {
         // BaseP2 plus the coefficients times the owner's AD, AP, max HP and resistance, grown for the owner's level.

@@ -367,8 +367,11 @@ bool FLDSkillShoveTermsTest::RunTest(const FString& Parameters)
     FLDCombatActiveTerms Terms;
     FString Error;
     if (!TestTrue(TEXT("开溜 + 挤开 + 助跑 compiles: ") + Error, Compile(*Content, *Throw, {Bolt, Shove, Run}, false, Terms, Error))) { return false; }
-    // 助跑's knockback term: 15% of 400 cm/s.
-    TestTrue(FString::Printf(TEXT("助跑's flat push joins the shove (%.1f cm)"), Terms.PushAddCm), FMath::IsNearlyEqual(Terms.PushAddCm, 60., .01));
+    TestTrue(TEXT("Standing still accelerates the dash without extending the shove"), Terms.PushAddCm == 0. && Terms.TravelSpeedBonusCmPerSec > 0.);
+    Terms = {};
+    Terms.RunUp = {120., 400.};
+    if (!Compile(*Content, *Throw, {Bolt, Shove, Run}, false, Terms, Error)) { AddError(Error); return false; }
+    TestTrue(TEXT("Half a run adds 60 cm to the shove"), FMath::IsNearlyEqual(Terms.PushAddCm, 60., .01));
     LDCombatSourceRules::ScaleReleaseEffects(Terms, 15000, true);
     TestTrue(TEXT("\"效果变大\" grows it too"), Terms.PushScaleBp == 15000 && FMath::IsNearlyEqual(Terms.PushAddCm, 90., .01));
 

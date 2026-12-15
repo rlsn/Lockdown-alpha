@@ -5496,10 +5496,19 @@
           "term": "flight_speed"
         },
         {
+          "distance": {
+            "denominator": 1,
+            "numerator": 240,
+            "unit": "cm"
+          },
+          "duration": {
+            "ms": 1500,
+            "unit": "ms"
+          },
           "op": "stat_scale",
           "opcode": 291,
           "ratio": {
-            "bp": 1500,
+            "bp": 3000,
             "unit": "ratio"
           },
           "stat": "MoveSpeed",
@@ -6454,7 +6463,8 @@
       "effects": [
         {
           "op": "reaction_element",
-          "opcode": 218
+          "opcode": 218,
+          "relay": true
         },
         {
           "cooldown": {
@@ -7667,11 +7677,19 @@
     {
       "effects": [
         {
+          "landing_ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          },
           "op": "juggle",
           "opcode": 339,
           "ratio": {
             "bp": 5000,
             "unit": "ratio"
+          },
+          "window": {
+            "ms": 750,
+            "unit": "ms"
           }
         },
         {
@@ -8036,7 +8054,7 @@
     },
     {
       "description_key": "build_demolish.description",
-      "description_text": "命中摆件时，立刻引爆它，包括敌人的。",
+      "description_text": "墙、书包、地雷，谁放的都能引爆。只炸敌人。",
       "icon_id": "icon_build_demolish",
       "id": "build_demolish",
       "name_key": "build_demolish.name",
@@ -8108,7 +8126,7 @@
     },
     {
       "description_key": "build_gang.description",
-      "description_text": "留下一根桩；你的桩和摆件之间连线，跨过线的敌人受到这个技能的命中。",
+      "description_text": "立根桩，拉道线。敌人跨线就挨这招。",
       "icon_id": "icon_build_gang",
       "id": "build_gang",
       "name_key": "build_gang.name",
@@ -8207,7 +8225,7 @@
     },
     {
       "description_key": "build_juggle.description",
-      "description_text": "被这个技能打飞的人还在飞时，被你别的技能打中，就再飞一次。",
+      "description_text": "打飞后换招追打。趁他没落地，还能再推一把。",
       "icon_id": "icon_build_juggle",
       "id": "build_juggle",
       "name_key": "build_juggle.name",
@@ -8369,7 +8387,7 @@
     },
     {
       "description_key": "build_rot.description",
-      "description_text": "命中时，挂馊。装在本体上时，改为普攻第二拳起挂上这个元素。",
+      "description_text": "让对手馊上[rot.duration]秒。持续掉血，回血和新盾都少[rot.ratio]%。",
       "icon_id": "icon_build_rot",
       "id": "build_rot",
       "name_key": "build_rot.name",
@@ -8378,7 +8396,7 @@
     },
     {
       "description_key": "build_run_hit.description",
-      "description_text": "飞行速度和击退距离随你的移速提高。",
+      "description_text": "移速越高，飞行物越快。先跑几步，推拉也更远。",
       "icon_id": "icon_build_run_hit",
       "id": "build_run_hit",
       "name_key": "build_run_hit.name",
@@ -8567,7 +8585,7 @@
     },
     {
       "description_key": "build_wave.description",
-      "description_text": "触发反应后，再挂一个随机元素。",
+      "description_text": "触发元素反应后，按顺序再挂一种元素。",
       "icon_id": "icon_build_wave",
       "id": "build_wave",
       "name_key": "build_wave.name",
@@ -8693,7 +8711,7 @@
     },
     {
       "description_key": "card_hands_first.description",
-      "description_text": "攻速越过门槛后，每拳有几率多打一拳。",
+      "description_text": "每秒能打两拳，就有机会一拳打两下。",
       "icon_id": "icon_card_hands_first",
       "id": "card_hands_first",
       "name_key": "card_hands_first.name",

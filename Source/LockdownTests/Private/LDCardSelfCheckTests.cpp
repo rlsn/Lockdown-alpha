@@ -144,7 +144,7 @@ bool FLDHUDCardSelfCheckTest::RunTest(const FString& Parameters)
         TestTrue(Stat.Id + TEXT(": the card shows a per-point bonus"), Shown.Num() > 0);
         Checked.Add(Stat.Id);
     }
-    // Cards: every placeholder reads a non-zero authored number of the card's own effects.
+    // Resolve the same typed defaults as the face, including COMBAT.RotSec and COMBAT.RotHealCut.
     for (const FLDDemoCardDefinition& Card : Content.Cards)
     {
         const FLDDemoDisplayDefinition* Display = DisplayOf(Content, Card.Id);
@@ -160,10 +160,11 @@ bool FLDHUDCardSelfCheckTest::RunTest(const FString& Parameters)
         {
             continue;
         }
+        const auto Values = LDDemoCardText::FaceValues(Card, Content.Parameters);
         for (const LDDemoCardText::FToken& Token : Tokens)
         {
             if (!Token.bValue) { continue; }
-            const FLDDemoEffectDefinition* Effect = LDDemoCardText::FindEffect(Card.Effects, Token);
+            const FLDDemoEffectDefinition* Effect = LDDemoCardText::FindEffect(Values, Token);
             TestTrue(FString::Printf(TEXT("%s: every placeholder reads a non-zero authored number of its effects"), *Card.Id),
                 !Token.bPerPoint && Effect && Configured(Token, *Effect));
         }
