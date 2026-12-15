@@ -24,6 +24,7 @@ LDCastLook::FThreatTerms LDCastLook::ThreatTermsOf(const FLDDemoContentParameter
     Out.AreaDamageBp = Parameters.ThreatAreaDamageBp;
     Out.WideAreaRadiusCm = CastCm(Parameters.ThreatWideAreaRadiusCm);
     Out.DisplaceCm = CastCm(Parameters.ThreatDisplaceCm);
+    Out.CommitDisplaceCm = CastCm(Parameters.Grammar.CommitDisplaceCm);
     return Out;
 }
 
@@ -60,7 +61,7 @@ int64 LDCastLook::ThreatDamageP2(const FLDDemoAbilityValues& Values, const FThre
     return Damage + ZoneDamage * Pulses;
 }
 
-LDCastLook::FHeavyMove LDCastLook::HeavyMoveOf(const FLDDemoAbilityValues& Values, double DisplaceCm, bool bAce)
+LDCastLook::FHeavyMove LDCastLook::HeavyMoveOf(const FLDDemoAbilityValues& Values, double CommitDisplaceCm, bool bAce)
 {
     FHeavyMove Out;
     for (const FLDDemoEffectDefinition& Effect : Values.Effects)
@@ -70,7 +71,7 @@ LDCastLook::FHeavyMove LDCastLook::HeavyMoveOf(const FLDDemoAbilityValues& Value
         case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Swap: case ELDDemoEffectOp::Tether: Out.bControl = true; break;
         case ELDDemoEffectOp::GroundImpact: Out.bControl |= Effect.ExtraDurationMs > 0; break;
         case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Pull:
-            Out.bControl |= DisplaceCm > 0. && CastCm(Effect.DistanceCm) >= DisplaceCm;
+            Out.bControl |= CommitDisplaceCm > 0. && CastCm(Effect.DistanceCm) >= CommitDisplaceCm;
             break;
         default: break;
         }
@@ -94,9 +95,11 @@ FLinearColor LDCastLook::BurntOrangeInk() { return FLinearColor(FColor(0xCC, 0x5
 LDCastLook::FDangerFrame LDCastLook::DangerFrameOf(const FLDObservedCastView& Cast, bool bOwn, double ObserverCm, const FDangerTerms& Terms)
 {
     FDangerFrame Out;
-    if (!IsCast(Cast) || (!Marks(Cast, Commit) && TierOf(Cast) != ETier::Heavy)) { return Out; }
+    // Review1-A: only a heavy move (its Commit mark) frames; a heavy tier alone (a push under COMBAT.CommitDisplaceCm, high
+    // damage) does not.
+    if (!IsCast(Cast) || !Marks(Cast, Commit)) { return Out; }
     Out.bFrame = true;
-    Out.bControl = Marks(Cast, CommitControl) || Marks(Cast, Control) || Marks(Cast, Displace);
+    Out.bControl = Marks(Cast, CommitControl) || Marks(Cast, Control);
     Out.Ink = Out.bControl ? CrimsonInk() : BurntOrangeInk();
     Out.LiftCm = FMath::Max(0., Terms.LiftCm);
     if (!bOwn && Terms.FarCm > 0. && ObserverCm > Terms.FarCm)
@@ -213,7 +216,7 @@ FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, c
     Out.Delivery = uint8(Target.Mode) + 1;
     if (bTactical) { Out.Threat |= Tactical; }
     if (bEvolved) { Out.Threat |= Evolved; }
-    if (const FHeavyMove Heavy = HeavyMoveOf(Values, Threat.DisplaceCm, bAce); Heavy.bHeavy)
+    if (const FHeavyMove Heavy = HeavyMoveOf(Values, Threat.CommitDisplaceCm, bAce); Heavy.bHeavy)
     { Out.Threat |= uint8(Commit | (Heavy.bControl ? CommitControl : 0)); }
     Out.Elements = ElementsOf(Cards);
     const double Area = double(FMath::Max<int64>(AreaBp, 0)) / 10000.;

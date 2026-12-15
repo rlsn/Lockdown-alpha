@@ -1370,8 +1370,13 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The momentum pays its share"), Support.Values.MomentumCostP2, Shared(Attack.Values.MomentumCostP2, P.CostBp));
     const FLDDemoEffectDefinition* AttackImpact = Find(Attack.Values, ELDDemoEffectOp::GroundImpact);
     const FLDDemoEffectDefinition* SupportImpact = Find(Support.Values, ELDDemoEffectOp::GroundImpact);
-    TestTrue(TEXT("投掷 grows its area"), AttackImpact && SupportImpact
-        && FMath::IsNearlyEqual(Cm(SupportImpact->RadiusCm), Grown(Cm(AttackImpact->RadiusCm), P.GainBp), 0.01));
+    // Review1-A: 区域面积 +45% grows the covered ground, so a circle's radius grows by sqrt(1.45) (1.2042 at bp precision).
+    const int64 RadiusBp = LDSkillCraft::RadiusDeltaBp(P.GainBp);
+    TestEqual(TEXT("A +45% area is a x1.2042 radius"), RadiusBp, int64(2042));
+    TestTrue(TEXT("投掷 grows its area by 45% (its radius by the root)"), AttackImpact && SupportImpact
+        && FMath::IsNearlyEqual(Cm(SupportImpact->RadiusCm), Grown(Cm(AttackImpact->RadiusCm), RadiusBp), 0.01)
+        && FMath::IsNearlyEqual(FMath::Square(Cm(SupportImpact->RadiusCm) / Cm(AttackImpact->RadiusCm)), 1. + P.GainBp / 10000., 0.001)
+        && FMath::IsNearlyEqual(Cm(SupportImpact->DistanceCm), Grown(Cm(AttackImpact->DistanceCm), RadiusBp), 0.01));
     TestTrue(TEXT("投掷 keeps its cast range"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Cm(Attack.Target.RangeCm), 0.01));
 
     // 锁定 and 方向: neither the cast range nor a flight's speed changes; a push goes farther.
@@ -1385,6 +1390,10 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("方向 keeps its reach"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Cm(Attack.Target.RangeCm), 0.01));
     TestTrue(TEXT("方向 keeps its flight speed"), FMath::IsNearlyEqual(Cm(Support.Target.ProjectileSpeedCmPerSec),
         Cm(Attack.Target.ProjectileSpeedCmPerSec), 0.01));
+    // A flight's covered ground is a band along its reach: its width grows by the whole 45%.
+    TestTrue(TEXT("方向 widens its band by 45%"), Cm(Attack.Target.ProjectileRadiusCm) > 0.
+        && FMath::IsNearlyEqual(Cm(Support.Target.ProjectileRadiusCm), Grown(Cm(Attack.Target.ProjectileRadiusCm), P.GainBp), 0.01)
+        && Support.BandAreaBp == 10000 + P.GainBp && Support.AreaBp == 10000 + RadiusBp);
     const std::initializer_list<FName> Heavy = {FName(TEXT("build_heavy"))};
     if (!TestTrue(TEXT("The push compiles both ways"), Compile(QDirectional, Heavy, false, Attack) && Compile(QDirectional, Heavy, true, Support)))
     { AddError(Error); return false; }
@@ -1399,6 +1408,10 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     const FLDDemoEffectDefinition* SupportBag = Find(Support.Values, ELDDemoEffectOp::Bag);
     TestTrue(TEXT("战术专精 builds a sturdier wall"), AttackBag && SupportBag && AttackBag->BaseP2 > 0
         && SupportBag->BaseP2 == AttackBag->BaseP2 / 10000 * (10000 + P.GainBp) + AttackBag->BaseP2 % 10000 * (10000 + P.GainBp) / 10000);
+    // A wall grows whole (its body and its length): each by the root, so its footprint grows by 45%.
+    TestTrue(TEXT("战术专精 grows a wall's footprint by 45%"), AttackBag && SupportBag && Cm(AttackBag->RadiusCm) > 0.
+        && FMath::IsNearlyEqual(Cm(SupportBag->RadiusCm), Grown(Cm(AttackBag->RadiusCm), RadiusBp), 0.01)
+        && FMath::IsNearlyEqual(Cm(SupportBag->ExtraDistanceCm), Grown(Cm(AttackBag->ExtraDistanceCm), RadiusBp), 0.01));
 
     // 自身: the shield and the self_buff stats.
     const std::initializer_list<FName> Gains = {FName(TEXT("build_guard")), FName(TEXT("build_pump"))};

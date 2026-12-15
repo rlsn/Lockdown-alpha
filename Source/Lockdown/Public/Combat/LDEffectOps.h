@@ -101,8 +101,10 @@ namespace LDEffectOps
 
     // Phase 2E 同名双卡: a further copy's row at ShareBp of its strength (CARDS.DuplicateCopyShare). It scales the additive
     // magnitudes its field rows name: amounts (points, health, momentum), coefficients and shares (ratio fields), push, pull
-    // and dash distances, and the length of a stun or a slow. Cadence, counts, radii, angles, speeds, thresholds, factors of a
-    // shape (reshape, flight), costs (craft_cost, hp_cost, control_guard's kept share) and ops read by their own hooks
-    // (CustomFields) stay as authored. A share of 10000 or more changes nothing.
+    // and dash distances, and the length of a stun or a slow. Review1-A: the ops read by their own hooks (CustomFields:
+    // stat_scale with build_run_hit's run-up, self_buff, empower_basic, delivery_amp, the growth and crit cards ...) scale their
+    // strength terms the same way, and a barrage (rapid_fire) its follow-up share. Cadence, counts, radii, angles, speeds,
+    // windows, thresholds, factors of a shape (reshape, flight), elements and costs (craft_cost, hp_cost, control_guard's kept
+    // share) stay as authored. A share of 10000 or more changes nothing.
     LOCKDOWN_API void ScaleCopy(FLDDemoEffectDefinition& Effect, int64 ShareBp);
 }

@@ -452,6 +452,8 @@ bool ReadOwnCombat(const FLDCombatOwnerView& Combat, int64 NowMs, FLDOpponentSel
         Source.bBlinkBack = Entry.SourceKind == ELDCombatSourceKind::Learned && Entry.Unavailable == ELDCombatReject::None
             && !bCharged && !bSilenced && Entry.SplitLeft == 0;
         Source.RangeCm = Entry.RangeCm;
+        // The price the authority would take now (ALDCombatDirector::EffectiveMomentumCostP2: 脑子转得快's cut included), the one
+        // every affordability check of the policy reads.
         Source.MomentumCostP2 = Entry.MomentumCostP2;
         Out.Sources.Add(MoveTemp(Source));
     }

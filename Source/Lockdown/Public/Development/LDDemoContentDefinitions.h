@@ -762,7 +762,8 @@ struct FLDDemoFlightParameters
 };
 
 // Phase 2C combat grammar (COMBAT.Commit*, COMBAT.Pin*, COMBAT.PassivePushKeepFloor, PRESENTATION.ThreatFar*/FrameLift):
-// a heavy move (LDCastLook::HeavyMoveOf: hard control, a long grab or a 王牌·E release) winds up at least its carrier's
+// a heavy move (LDCastLook::HeavyMoveOf: a 王牌·E release, a hard control or grab, or a push or pull of at least
+// CommitDisplaceCm, decoupled from the threat look's PRESENTATION.ThreatDisplaceCm) winds up at least its carrier's
 // commitment window (a flight or line CommitProjectileMs, a ground or self area CommitGroundMs, a locked target CommitLockMs);
 // a push stopped by a wall with at least PinMinRemainingCm of its distance left pins its body PinMs longer (not a Stun) and
 // hurts it PinImpactP2 + PinImpactADRatioBp x the pusher's AD; passive push resistance keeps 1 / (1 + sum) of a push, never
@@ -776,6 +777,7 @@ struct FLDDemoGrammarParameters
     UPROPERTY() int64 CommitProjectileMs = 0;
     UPROPERTY() int64 CommitGroundMs = 0;
     UPROPERTY() int64 CommitLockMs = 0;
+    UPROPERTY() FLDDemoRational CommitDisplaceCm;
     UPROPERTY() FLDDemoRational PinMinRemainingCm;
     UPROPERTY() int64 PinMs = 0;
     UPROPERTY() int64 PinImpactP2 = 0;

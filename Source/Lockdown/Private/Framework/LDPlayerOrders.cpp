@@ -783,6 +783,30 @@ void ALDPlayerController::ServerSetEmpowerHost_Implementation(uint32 Generation,
     if (!Mode->Combat->SubmitEmpowerHost(Caller,Sequence,Host,Reason)) { ClientEmpowerHostRefused(Sequence,Reason); }
 }
 
+void ALDPlayerController::SyncBarrageAim()
+{
+    if (!IsLocalController() || CombatView.BarrageSequence==0 || CombatView.Generation!=OwnerState.Match || CombatView.Life!=OwnerState.Life
+        || OwnerState.LifePhase!=ELDLifePhase::Alive) { return; }
+    int64 NowMs=0;
+    if (!ReadDemoAuthorityTimeMs(NowMs) || NowMs>CombatView.BarrageUntilMs) { return; }
+    const double RealSeconds=FPlatformTime::Seconds();
+    if (RealSeconds<NextBarrageAimSeconds) { return; }
+    FHitResult Ground;
+    if (!Navigation || !Navigation->GroundUnderPointer(Ground)) { return; }
+    NextBarrageAimSeconds=RealSeconds+BarrageAimIntervalSeconds;
+    ServerBarrageAim(CombatView.Generation,CombatView.Life,CombatView.BarrageSequence,PointerHeading(),Ground.ImpactPoint);
+}
+
+void ALDPlayerController::ServerBarrageAim_Implementation(uint32 Generation, uint32 Life, uint64 DirectSequence,
+    FVector_NetQuantizeNormal Direction, FVector_NetQuantize Point)
+{
+    auto* Mode=GetWorld()->GetAuthGameMode<ALDGameMode>();
+    FLDCombatCaller Caller;
+    FString Error;
+    if (!Mode || !Mode->Combat || !Mode->Combat->ResolveControllerCaller(*this,Caller,Error) || Generation!=Caller.Match.Generation) { return; }
+    Mode->Combat->SubmitBarrageAim(Caller,Life,DirectSequence,FVector(Direction),FVector(Point));
+}
+
 void ALDPlayerController::ClientEmpowerHostRefused_Implementation(uint64 Sequence, const FString& Reason)
 {
     UE_LOG(LogLDCombat,Display,TEXT("LD_EMPOWER_HOST refused sequence=%llu reason=%s"),Sequence,*Reason);

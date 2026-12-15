@@ -419,7 +419,8 @@ def parameter_projection(parameters):
         ("COMBAT.PreInputCooldownTailSec", "PreInputCooldownTailMs"), ("COMBAT.PreInputControlTailSec", "PreInputControlTailMs"),
         ("PRESENTATION.ThreatFarDim", "ThreatFarDimBp"))}
     result["Grammar"].update({dest: rational(parameters[source]) for source, dest in (
-        ("COMBAT.PinMinRemainingCm", "PinMinRemainingCm"), ("PRESENTATION.ThreatFarCm", "ThreatFarCm"),
+        ("COMBAT.PinMinRemainingCm", "PinMinRemainingCm"), ("COMBAT.CommitDisplaceCm", "CommitDisplaceCm"),
+        ("PRESENTATION.ThreatFarCm", "ThreatFarCm"),
         ("PRESENTATION.ThreatFrameLiftCm", "ThreatFrameLiftCm"))})
     for group in ("Elements", "Ground"):
         result[group] = {}

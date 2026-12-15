@@ -6,6 +6,7 @@
 #include "AI/LDOpponentFrame.h"
 #include "CollisionShape.h"
 #include "Combat/LDCombatDirector.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDevelopmentDirector.h"
@@ -210,6 +211,7 @@ void ALDOpponentController::ForgetBodyWork()
     Candidate = FOrderTrack();
     StopTrack = FStopTrack();
     Action = FActionTrack();
+    Barrage = FBarrageTrack();
     Walled = FWalled();
     SpentDetourCm.Reset();
 }
@@ -575,6 +577,8 @@ void ALDOpponentController::Tick(float DeltaSeconds)
         return;
     }
     const int64 NowMs = Mode->GetAuthorityNowMs();
+    // 连珠炮 (Review1-A): an open barrage follows its target every tick, between decisions.
+    SteerBarrage(*Mode, NowMs);
 #if WITH_DEV_AUTOMATION_TESTS
     if (NowMs < DecisionClock.NextAtMs() && Evaluation && Evaluation->Profile.WarningReactMs >= 0 && EvaluationWarningDue(*Mode, NowMs))
     {
@@ -1351,6 +1355,7 @@ void ALDOpponentController::DispatchBody(ALDGameMode& Mode, const FReads& Reads,
             Action.bFinal = true;
             Learn(Intent.Key, Settle, Self, NowMs);
         }
+        else { TrackBarrage(Frame, Intent, Request.DirectSequence, Life, NowMs); }
         return;
     }
     FLDMoveIdentity Identity;
@@ -1370,6 +1375,76 @@ void ALDOpponentController::DispatchBody(ALDGameMode& Mode, const FReads& Reads,
     const FVector FinalCm = Request.GroundCm;
     if (bDetour) { Request.GroundCm = Waypoint; }
     SubmitWalk(Reads, Intent, Request, bDetour, FinalCm, Self, NowMs, Problem);
+}
+
+void ALDOpponentController::TrackBarrage(const FLDOpponentDecisionFrame& Frame, const FLDOpponentBodyIntent& Intent, uint64 Sequence,
+    uint32 Life, int64 NowMs)
+{
+    Barrage = FBarrageTrack();
+    const bool bAimed = Intent.TargetMode == ELDDemoTargetMode::DirectionProjectile || Intent.TargetMode == ELDDemoTargetMode::GroundPoint;
+    if (!Content || !bAimed || !Intent.Key.Target.IsValid() || Intent.Source == ELDOpponentSourceSlot::Dash) { return; }
+    const FLDOpponentActive* Active = Frame.Self.Actives.FindByPredicate([&Intent](const FLDOpponentActive& Row)
+        { return Row.Slot == uint8(Intent.Source); });
+    const FLDOpponentUnit* Target = Frame.Units.FindByPredicate([&Intent](const FLDOpponentUnit& Unit)
+        { return Unit.Handle == Intent.Key.Target; });
+    FLDOpponentActiveTerms Terms;
+    FString Error;
+    if (!Active || !Target || !LDOpponentPolicy::EffectiveActive(Frame.Self, *Active, *Content, Terms, Error) || Terms.BarrageShots < 2)
+    { return; }
+    Barrage.bHas = true;
+    Barrage.DirectSequence = Sequence;
+    Barrage.Life = Life;
+    Barrage.Handle = Target->Handle;
+    Barrage.Epoch = Target->Epoch;
+    Barrage.Mode = Terms.Target.Mode;
+    if (Barrage.Mode == ELDDemoTargetMode::DirectionProjectile)
+    { Barrage.FlightSpeedCmPerSec = LDCombatSourceRules::FlightSpeedCmPerSec(Terms.Target, Terms.Values); }
+    else if (const FLDDemoEffectDefinition* Impact = Terms.Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::GroundImpact; }))
+    { Barrage.FixedMs = FMath::Max<int64>(Impact->DelayMs, 0); }
+    // No shot follows before the release; the last one fires by the end of the window.
+    Barrage.NextAimAtMs = NowMs + FMath::Max<int64>(Terms.WindupMs, 0);
+    Barrage.UntilMs = Barrage.NextAimAtMs + FMath::Max<int64>(Terms.BarrageWindowMs, 0) + BarrageAimSlackMs;
+    Barrage.LastFootCm = Target->FootCm;
+    // The first steer starts the motion samples from its own observation read; until then the policy's sighted velocity leads.
+    Barrage.LastSeenAtMs = -1;
+    Barrage.VelocityCm = LDOpponentPolicy::SightedVelocity(Policy, *Target);
+}
+
+void ALDOpponentController::SteerBarrage(ALDGameMode& Mode, int64 NowMs)
+{
+    if (!Barrage.bHas) { return; }
+    if (NowMs > Barrage.UntilMs) { Barrage = FBarrageTrack(); return; }
+    if (NowMs < Barrage.NextAimAtMs || !Mode.Combat || !Mode.Vision || !Content) { return; }
+    Barrage.NextAimAtMs = NowMs + BarrageAimEveryMs;
+    // Only what the own sight shows now: the target's foot and the motion between its sightings.
+    FLDWorldView View;
+    FString Error;
+    TArray<FLDOpponentUnit> Units;
+    if (!Mode.Vision->EnumerateVisibleUnits(*this, ELDObservationPurpose::NewAttackOrder, View, Error)
+        || View.Footprint.SourceStatus != ELDObservationSource::ActiveBody
+        || !LDOpponentFrame::ReadObservedUnits(View, Binding.GetMatch().Generation, *Content, Units, Error)) { return; }
+    const FLDOpponentUnit* Target = Units.FindByPredicate([this](const FLDOpponentUnit& Unit)
+        { return Unit.Handle == Barrage.Handle && Unit.Epoch == Barrage.Epoch; });
+    // Out of sight: the shots keep the last lead synced.
+    if (!Target) { return; }
+    // The motion between two observation samples (a frame not yet refreshed keeps the last velocity).
+    const int64 SeenAtMs = View.SampledAtAuthorityMs > 0 ? View.SampledAtAuthorityMs : NowMs;
+    if (Barrage.LastSeenAtMs >= 0 && SeenAtMs > Barrage.LastSeenAtMs)
+    {
+        const FVector Moved = Target->FootCm - Barrage.LastFootCm;
+        Barrage.VelocityCm = FVector(Moved.X, Moved.Y, 0.) * (1000. / double(SeenAtMs - Barrage.LastSeenAtMs));
+    }
+    if (SeenAtMs > Barrage.LastSeenAtMs)
+    {
+        Barrage.LastFootCm = Target->FootCm;
+        Barrage.LastSeenAtMs = SeenAtMs;
+    }
+    const FVector From = View.Footprint.SourceFeetCm;
+    const FVector Led = LDOpponentPolicy::LeadPoint(From, Target->FootCm, Barrage.VelocityCm, Barrage.FixedMs, Barrage.FlightSpeedCmPerSec);
+    FLDCombatCaller Caller;
+    if (!Mode.Combat->ResolveControllerCaller(*this, Caller, Error)) { return; }
+    Mode.Combat->SubmitBarrageAim(Caller, Barrage.Life, Barrage.DirectSequence, (Led - From).GetSafeNormal2D(), Led);
 }
 
 void ALDOpponentController::DispatchBuild(ALDGameMode& Mode, const FReads& Reads, const FLDOpponentDecisionFrame& Frame,

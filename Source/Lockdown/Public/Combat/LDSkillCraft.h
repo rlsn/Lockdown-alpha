@@ -16,9 +16,11 @@ class FLDCompileContent;
 // Copies of one card are separate cards, so a second copy adds its payload and its costs again.
 // The summed deltas (basis points over x1) the generic passive (delivery_amp) and a 战术专精 slot put into one learned release.
 // BuffBp: the self_buff stat amounts; HealthBp: the health of the creations it leaves (bags and walls, link stakes).
+// SurfaceBp (Review1-A): an area grown as covered ground (战术专精 区域面积): its radii grow by the root of 1 + SurfaceBp
+// (LDSkillCraft::RadiusDeltaBp), its band widths by 1 + SurfaceBp (LDQuantity::EAreaShape).
 struct FLDSkillPassiveTerms
 {
-    int64 AreaBp=0, ReachBp=0, FlightBp=0, LifeBp=0, PushBp=0, HoldBp=0, RestoreBp=0, ZoneBp=0, BuffBp=0, HealthBp=0;
+    int64 AreaBp=0, ReachBp=0, FlightBp=0, LifeBp=0, PushBp=0, HoldBp=0, RestoreBp=0, ZoneBp=0, BuffBp=0, HealthBp=0, SurfaceBp=0;
 };
 
 // What a release sends travelling (LDSkillCraft::Carriers): the flies term's carriers. Recoil: the caster's own bounce off the
@@ -94,8 +96,11 @@ namespace LDSkillCraft
     LOCKDOWN_API void ApplyNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDDemoAbilityValues& Values);
 
     // The gain of a 战术专精 skill, the same on every delivery, added to its release's passive terms so it sums with delivery_amp
-    // into one factor per term: GainBp more shield and heal, area, push and pull distance, and creation health.
+    // into one factor per term: GainBp more shield and heal, push and pull distance and creation health, and GainBp more
+    // covered ground (SurfaceBp, Review1-A: a radius grows by the root of 1 + GainBp, a band width by 1 + GainBp).
     LOCKDOWN_API void AddNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDSkillPassiveTerms& Terms);
+    // The radius delta (bp over x1, rounded) that grows a circle's covered ground by SurfaceDeltaBp: sqrt(1 + delta) - 1.
+    LOCKDOWN_API int64 RadiusDeltaBp(int64 SurfaceDeltaBp);
 
     // 势大力沉 (SKILL.Kinetic*): the whole steps of P.KineticStepBp SpeedCmPerSec stands above BlankCmPerSec (none at or below
     // it), the flight damage they add (KineticDamagePerStepBp each, at most FlightDamageCapBp) and the first contact's push

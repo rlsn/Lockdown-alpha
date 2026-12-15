@@ -459,7 +459,7 @@ int64 LDCombatSourceRules::CommitWindowMs(const FLDDemoGrammarParameters& Gramma
 
 bool LDCombatSourceRules::ApplyCommitWindow(const FLDDemoContentParameters& Parameters, FLDCombatActiveTerms& Terms)
 {
-    const FLDDemoRational& Displace=Parameters.ThreatDisplaceCm;
+    const FLDDemoRational& Displace=Parameters.Grammar.CommitDisplaceCm;
     const double DisplaceCm=Displace.Denominator>0 ? double(Displace.Numerator)/double(Displace.Denominator) : 0.;
     if (!LDCastLook::HeavyMoveOf(Terms.Values,DisplaceCm,Terms.bAceEmpowered).bHeavy) { return false; }
     const int64 WindowMs=CommitWindowMs(Parameters.Grammar,Terms.Target.Mode);
@@ -893,8 +893,9 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     if (Body && QuickWitCutBp(*Body,Source,NowMs)>0) { View.QuickWitUntilMs=Body->QuickWitUntilMs; }
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Body || Body->bPendingDeath || !Content) { View.Unavailable=ELDCombatReject::Dead; return View; }
-    // The cost the release would take now (ReleaseAbility): nothing for the innate dash or a K12 health payment.
-    if (Source.Kind==ELDCombatSourceKind::Innate || Terms.HPCostBpPerMomentum>0) { View.MomentumCostP2=0; }
+    // The cost the release would take now (ReleaseAbility): nothing for the innate dash or a K12 health payment, the
+    // quick-wit cut taken off (EffectiveMomentumCostP2, the admission's price), so the owner and the AI read what it pays.
+    View.MomentumCostP2=EffectiveMomentumCostP2(*Body,Source,Terms,NowMs);
     FLDActiveGateInput Gate;
     Gate.NowMs=NowMs;
     Gate.ReadyAtMs=View.ReadyAtMs;
@@ -1517,6 +1518,12 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
                 Out.ActionPhase=ELDCombatPhase::Accepted;
                 Out.ActionToken=Body->Action->Token;
                 Out.ActionReleaseAtMs=Body->Action->ReleaseAtMs;
+            }
+            // 连珠炮 (Review1-A): the open barrage the owner client keeps aiming (ServerBarrageAim) until its last shot.
+            if (Body->BarrageAim.BarrageId.IsValid() && Body->BarrageAim.DirectSequence>0 && Body->BarrageAim.UntilMs>=NowMs)
+            {
+                Out.BarrageSequence=Body->BarrageAim.DirectSequence;
+                Out.BarrageUntilMs=Body->BarrageAim.UntilMs;
             }
             Out.Cues=CueFactsOf(*Body);
             if (const TArray<FLDCardTriggerCue>* Triggers=CardTriggerCues.Find(Body->Victim.EntityId)) { Out.Cues.CardTriggers=*Triggers; }

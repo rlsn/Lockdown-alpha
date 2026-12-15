@@ -319,8 +319,11 @@ struct FLDCombatActiveTerms
     int32 SplitSegments=0;
     FLDDemoRational SplitDistanceCm;
     int64 SplitWindowMs=0;
-    // K07: the multiplier the reshapes put into this release's areas (10000 without one).
+    // K07: the multiplier the reshapes put into this release's areas (10000 without one): its radii. BandAreaBp: the one its
+    // band widths took (a flight's or line's width, a tape's length; LDQuantity::ELDAreaShape), the same unless an area grew
+    // as covered ground (战术专精, Review1-A).
     int64 AreaBp=10000;
+    int64 BandAreaBp=10000;
     // stat_scale crit: the release's native hits crit at this chance (bp; FLDCombatHit::SkillCritChanceBp).
     int64 SkillCritChanceBp=0;
     // stat_scale flight_speed (rule B): what the release sends travelling goes this much faster (cm/s): its flight (already in
@@ -561,6 +564,23 @@ struct FLDBodyCombatState
     // QuickWitBp less momentum.
     FName QuickWitFrom, QuickWitCard;
     int64 QuickWitBp=0, QuickWitUntilMs=0;
+    // 连珠炮 (Review1-A): the open barrage's live aim. Its barrage, the direct request that fired it (this life's sequence)
+    // and its last shot's instant; whether a ground barrage carpets SpacingCm a shot; and the latest aim its caster synced
+    // for it (SubmitBarrageAim: the owner client's throttled pointer heading and ground point, an AI's live lead), until one
+    // arrives the shots keep the release's own aim.
+    struct FBarrageAim
+    {
+        FGuid BarrageId;
+        uint64 DirectSequence=0;
+        int64 UntilMs=0;
+        bool bGround=false;
+        double SpacingCm=0;
+        bool bAimed=false;
+        int64 AimedAtMs=0;
+        FVector Direction=FVector::ZeroVector;
+        FVector Point=FVector::ZeroVector;
+    };
+    FBarrageAim BarrageAim;
     // tally_double: the holder's basic punches since its last doubled skill release.
     int32 TallyHits=0;
     // card_fist_skill: the earliest time its next free cast may queue.
@@ -1457,6 +1477,14 @@ public:
     // older sequence changes nothing (true, already judged). Refused (false with Reason) while the experiment is off, for a
     // stale caller or for an entry that cannot host. The choice holds for the rest of the match.
     bool SubmitEmpowerHost(const FLDCombatCaller& Caller, uint64 Sequence, ELDCombatEntry Host, FString& Reason);
+    // 连珠炮 (Review1-A): the caller's live aim for its open barrage (the owner client's throttled pointer, ServerBarrageAim; an
+    // AI's lead on its target), the heading and ground point the barrage's next shots take (AimBarrageShot). Taken only for
+    // the caller's current life, for the barrage its direct request DirectSequence fired, while that barrage still has shots
+    // to fire, at most every BarrageAimMinIntervalMs; a planar unit heading or a finite ground point (either may be zero).
+    // False when refused (nothing changes).
+    bool SubmitBarrageAim(const FLDCombatCaller& Caller, uint32 Life, uint64 DirectSequence, const FVector& Direction,
+        const FVector& Point);
+    static constexpr int64 BarrageAimMinIntervalMs=30;
     // The match's EMPOWER terms while the experiment runs, else null.
     const FLDDemoEmpowerParameters* EmpowerTerms() const;
 #if WITH_DEV_AUTOMATION_TESTS
@@ -2363,7 +2391,7 @@ private:
     bool HitFactors(FLDBodyCombatState* Source, FLDBodyCombatState& Target, const FLDCombatHit& Hit, int64 NowMs,
         TArray<FLDDamageFactor>& Out, TArray<FLDCombatSetupMark>& OutTaken, FString& Error);
     // K06: queue the repeats of a release that compiled AutoRecasts; RunAutoRecasts releases the due ones (Actions).
-    bool ScheduleAutoRecasts(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
+    bool ScheduleAutoRecasts(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
         const FLDCombatAction& Action, int64 NowMs, FString& Error);
     bool RunAutoRecasts(int64 NowMs, FString& Error);
     // A committed card-relevant hit on Target from Source (LDCombatCards.cpp): skill-hit triggers (K01/K02/K04/K17, Y16, A03),
@@ -2398,11 +2426,20 @@ private:
         FName Card, int64 NowMs, FString& Error);
     void GuardReboundRefund(FLDBodyCombatState& Holder, const FLDDemoEffectDefinition& Rebound, const FLDCombatSourceRef& Host,
         FName Card, int64 NowMs);
-    // 连珠炮: queues the follow-up shots of a release that compiled a barrage (ScheduleAutoRecasts).
-    bool ScheduleBarrage(const FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action, int64 NowMs,
+    // 连珠炮: queues the follow-up shots of a release that compiled a barrage (ScheduleAutoRecasts) and opens its live aim.
+    bool ScheduleBarrage(FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action, int64 NowMs,
         FString& Error);
+    // 连珠炮 (Review1-A): a follow-up Shot of Body's barrage fired now aims where its caster last aimed for that barrage
+    // (BarrageAim): a flight along the latest heading, a throw at the latest ground point (its carpet step kept along it).
+    void AimBarrageShot(const FLDBodyCombatState& Body, const ALDCharacter& Actor, FLDCombatAction& Shot) const;
     // 脑子转得快: the momentum cut Body's release of Source takes now (consumed by the release; 0 none).
     int64 QuickWitCutBp(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
+    // Review1-A: the momentum Body's release of Source with these compiled terms costs now, the one entry the admission
+    // (ProcessDirect), the release (ReleaseAbility) and the owner read model (its price, its MomentumShort) share, so the AI
+    // frame (LDOpponentFrame::ReadOwnCombat) and policy read the same price: 0 for the innate dash or a K12 health payment,
+    // the quick-wit cut taken off (never on a free repeat, bAutoRecast). 分期, the split dash and 技能不要钱 stay with each gate.
+    int64 EffectiveMomentumCostP2(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
+        int64 NowMs, bool bAutoRecast=false) const;
     // 连胜赌注: Entity's death loses its grow cards' layers (never below their kept peak share) and reprojects.
     bool DecayCardGrowth(const FGuid& Entity, int64 NowMs, FString& Error);
     // An action card's look on Body for every viewer that sees it (ALDGameMode::ShowBodyHitFx).

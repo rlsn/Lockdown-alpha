@@ -54,13 +54,14 @@
   「战术·W」冷却 5.5 s、劲耗 25、射程与作用半径（投掷落点半径、方向弹道半径、自身半径）+12%；「王牌·E」（R2 开放）冷却 8.0 s、劲耗 35。
   这些是各槽基础卡面（投掷、方向）的值；锁定与自身卡面按同一比例保留原有溢价（Q 锁定 4.8 s / 24，W 锁定 6.6 s / 30，E 锁定 9.6 s / 42；
   自身冷却同锁定、劲耗同基础）。前缀名由 `LDHUD::SlotTitle` 给出，技能悬停的投送行以它开头。
-- **王牌·E 原生聚能**（`SKILL.AceShapeScale` ×1.30、`SKILL.AceWallStunSec` 0.5 s）：E 槽每次释放在 `CompileRelease` 末尾放大形状
-  （`ScaleReleaseArea`：弹道与线宽、落点、自身与区域、造物半径；射程与击退距离不变），并把它的击退钉墙升级为真眩晕 0.5 s（见下「重推钉墙壁咚」）。
-  方案 01 节写 E「重推撞墙 0.5 s 眩晕」，02 节写升级为 0.6–0.8 s；按 01 节取 0.5 s，0.6–0.8 s 只用于拿你当球踢（0.6 s）与重做版千斤重锤。
-- **重招亮牌承诺窗**（Phase 2C，`LDCastLook::HeavyMoveOf`、`LDCombatSourceRules::ApplyCommitWindow`，`COMBAT.Commit*`）：重招 = 硬控（眩晕、
-  落点中心眩晕、推或拉至少 `PRESENTATION.ThreatDisplaceCm` 150 cm、换位）、长抓（拴绳）或任意王牌·E 释放。重招的前摇至少是其载体的承诺窗：
+- **王牌·E 原生聚能**（`SKILL.AceShapeScale` ×1.30、`SKILL.AceWallStunSec` 0.65 s）：E 槽每次释放在 `CompileRelease` 末尾放大形状
+  （`ScaleReleaseArea`：弹道与线宽、落点、自身与区域、造物半径；射程与击退距离不变），并把它的击退钉墙升级为真眩晕 0.65 s（见下「重推钉墙壁咚」）。
+  0.65 s 是 Review1-A 用户拍板的统一值（取代方案 01 节 0.5 s 与 02 节 0.6–0.8 s 两种写法）；拿你当球踢（0.6 s）与重做版千斤重锤（0.6 s）用各自牌上的值。
+- **重招亮牌承诺窗**（Phase 2C，`LDCastLook::HeavyMoveOf`、`LDCombatSourceRules::ApplyCommitWindow`，`COMBAT.Commit*`）：重招 = 任意王牌·E 释放、
+  显式硬控 / 抓投（眩晕、落点中心眩晕、换位、拴绳），或推 / 拉至少 `COMBAT.CommitDisplaceCm` 320 cm（Review1-A：与表现层的
+  `PRESENTATION.ThreatDisplaceCm` 150 cm 解耦，普通推人牌如重击 200 cm 在快手·Q / 战术·W 上恢复原前摇）。重招的前摇至少是其载体的承诺窗：
   弹道与直线 0.35 s、落点 / 扇形 / 自身 0.45 s、锁定单体 0.50 s；更长的前摇不变。`CompileRelease` 末尾统一应用，HUD、AI 与卡面前摇读同一结果。
-  重招的施法外观带 `LDCastLook::Commit`（硬控另带 `CommitControl`），观察协议 44；危险框画法见 `docs/systems/VFX.md`。
+  重招的施法外观带 `LDCastLook::Commit`（硬控另带 `CommitControl`），观察协议 44；只有重招画危险框（画法见 `docs/systems/VFX.md`）。
 `LDSkillGrowth::GrowDelivery` 在合成前仅对卡面自带的 `damage.base` 使用 `SKILL.BlankDamageGrowthPerLevel`，按一级基础值乘以 `1 + 每级增幅 × (等级 − 1)`，向下取整到 P2。系数不成长。快照、卡面与构筑预览共用这一步；构筑牌和配方另按 `SKILL.GrowthPerLevel` 成长，合成后照常应用修饰与非攻击规则。
 
 **白板五维线性共鸣**（Phase 2A，`LDCombatSourceRules::BlankScaleTermP2`）：卡面自带伤害行的 `ap_ratio`（白板份额 r）不再只读技能强度，
@@ -88,7 +89,10 @@
 - **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠；所有 `damage` 的基值与系数加进卡面的一个伤害包。规则在 `LDSkillCraft::AddCopy`。
   **同名双卡**（Phase 2E）：同一位置（同一技能或本体）上同名牌的第 2 张起按 `CARDS.DuplicateCopyShare`（65%）计强度数值，代价照付整张；配成的配方要求的张数按整张算
   （`LDSkillCraft::CopyShareBp`）。打折只动 `LDEffectOps::ScaleCopy` 认定的加性强度字段：基值、系数与比例（不含门槛、`hp_below`、自减速与 ×1 以上的倍率）、`distance`、
-  眩晕与减速的 `duration`；层数、半径、间隔、角度、速度与形状倍率（`reshape`、`flight`）、成本（`craft_cost`、`hp_cost`、`control_guard`）、`all_in` 与自定义字段的 op 不动。
+  眩晕与减速的 `duration`；层数、半径、间隔、角度、速度与形状倍率（`reshape`、`flight`）、成本（`craft_cost`、`hp_cost`、`control_guard`）与 `all_in` 不动。
+  自定义字段的 op（Review1-A）在 `ScaleCopy` 里逐个列出强度项：`stat_scale` 的比例与助跑推距上限、`self_buff` 的减伤 / 属性 / `by_stat` 包、`empower_basic`、
+  `triggered_shield`、`knockback_impact`、`delivery_amp`、`skill_crit`、`speed_factor`、`skate_blade` 与成长牌的属性；元素与落点 / 陷阱的形状比例不动。
+  连珠炮第 2 张的 `ratio` 也按份额，编译时各张的每发份额相加（不超过整发），发数与窗口取第一张。
   技能载荷在 `LDSkillCraft::Compose`，修饰与本体牌在 `CollectCardEffects`，HUD 本体普攻拆解与 AI 走同一编译。
   **二阶形态**：没有配方要求时一个技能上 2 张同名牌即为二阶（`LDSkillCraft::SkillEvolved` / `HasEvolvedPair`），施法外观带 `LDCastLook::Evolved`（观察 schema 45）。
   每张牌的区域按牌的原生编号各成一层，同层合并、异层并存。
@@ -103,7 +107,8 @@
   把合成后 `damage`、`zone_damage` 的基值与系数清零，`stat_scale` 也不再加伤害，命中与其余载荷照常；劲耗乘 `SKILL.NonAttackCostRatio`（向上取整）。
   替换原加成表（Phase 2A，显示名「战术专精」）：冷却乘 `SKILL.NonAttackCooldownRatio`（−30%，向上取整），劲耗乘 `SKILL.NonAttackCostRatio`（减半）；
   `AddNonAttack` 对任何卡面都把 `SKILL.NonAttackGainRatio`（+45%）加进本次释放的通用放大项，与 `delivery_amp` 相加成一个倍率：护盾与治疗、
-  区域与范围（半径）、推拉距离、造物血量（书包与墙、连线桩，`FLDSkillPassiveTerms::HealthBp`）。射程、弹速与 `self_buff` 不再加成。
+  区域面积（Review1-A 按面积：`FLDSkillPassiveTerms::SurfaceBp`，径向尺寸乘 √1.45，弹道 / 直线宽度与胶带长度这类条带乘 1.45，见 `LDQuantity::EAreaShape`）、
+  推拉距离、造物血量（书包与墙、连线桩，`FLDSkillPassiveTerms::HealthBp`）。射程、弹速与 `self_buff` 不再加成。
   非攻击的技能不提供“伤害”词条（`Provided`），安装判定与 `Castable` 按该槽的状态计算。它的施法外观带 `LDCastLook::Tactical`，所有观察者染成高明度青白（`LDHitVfx::TacticalTint`）。
 - `self_buff` 的 `by_stat`（上头）按五维顺序各带一包：释放时取持有者投影点数最高的一维（并列取靠前的），给出那一包的限时属性；
   体格一包的 `receive` 让持续期内新得的治疗与护盾按比例增加（在馊的削减之后）。同一技能两张时各维逐项相加。
@@ -120,8 +125,11 @@
 - **动作化重做的 14 张牌**（Phase 2E 第 2 部分，总方案定稿表；数值与假设见 [CONTENT_AND_BALANCE](../demo/CONTENT_AND_BALANCE.md#2026-12-16-phase-2e-第-2-部分14-张牌动作化重做总方案已批准)）。
   新 op `rapid_fire`、`sweet_spot`、`head_on`、`hp_lead`、`guard_rebound`、`crowd_surge`、`quick_wit`（编号 342–348，只在构筑牌上）；规则纯函数在 `LDCombatSourceRules.h`，
   执行在 `LDCombatCards2E.cpp`（命中钩子 `ApplyActionCardTerms` 在 `ApplyHit` 结算前调用）。
-  - 连珠炮（`rapid_fire`）：宿主原生释放在 `window` 内共打 `count` 发（攻速达到 `threshold` 时 `max_count` 发），第 2 发起每发 `ratio` 份额、标 `bDerived`、不带推拉；方向沿释放时准星（服务器没有准星流，取按键瞄准），
-    投掷沿施法者→落点方向每隔一个爆炸半径铺一处，锁定与自身为原地脉冲；锁定目标超出射程 × `break_ratio` 断连。同技能装了再来一遍或天女散花时不生效（运行时互斥，不写 `exclusive`，否则会挡住同名第 2 张）。
+  - 连珠炮（`rapid_fire`）：宿主原生释放在 `window` 内共打 `count` 发（攻速达到 `threshold` 时 `max_count` 发），第 2 发起每发 `ratio` 份额、标 `bDerived`、不带推拉；
+    第 2 发起在发射时刻读施法者最新瞄准（Review1-A，`AimBarrageShot`）：连射窗口内玩家客户端约每 50 ms 同步准星方向与地面点
+    （`ALDPlayerController::ServerBarrageAim`，只认当前生命、发起这次连射的直接请求、窗口未结束，服务器每 30 ms 至多收一次，`SubmitBarrageAim`），
+    AI 每帧按自己视野里目标的最新位置与观测速度算预判点同步（`ALDOpponentController::SteerBarrage`）；没同步过时沿按键瞄准。
+    投掷沿施法者→（最新）落点方向每隔一个爆炸半径铺一处，锁定与自身为原地脉冲；锁定目标超出射程 × `break_ratio` 断连。同技能装了再来一遍或天女散花时不生效（运行时互斥，不写 `exclusive`，否则会挡住同名第 2 张）。
   - 手感火热（`sweet_spot`）：只对一次释放的第一个命中目标判几何甜区，命中即必暴（现有暴击倍率）：方向飞行 ≥ 射程 × `flight_ratio`；投掷距落点中心 ≤ 半径 × `inner_ratio`；
     自身在半径 × `outer_ratio` 到半径之间；锁定打背身（施法者在目标朝向的背后半面）。
   - 碰瓷 / 打回去：架招除反制技能外，也接住敌方选手非派生的第三拳与冲刺：第三拳免伤、清零对方连段并减速 `CARDS.StanceCounterSlow` `CARDS.StanceCounterSlowSec`；
@@ -134,6 +142,7 @@
   - 揍人续命（`lifesteal.max_hp_ratio` / `monster_ratio`）：前两拳不吸血，只有主普攻第三拳命中选手时回自身最大生命 `max_hp_ratio`（野怪 × `monster_ratio`），与伤害和暴击无关。
   - 一群人一起挨（`crowd_surge`）：范围 ×1.25；每多命中 1 名敌方选手本次伤害与击退 +`ratio`，至多 +`max_ratio`（野怪不计，宿主须有范围）。
   - 脑子转得快（`quick_wit`）：命中后 `window` 内下一个其他槽技能劲耗 −`ratio`，随冷却急速线性升到 `max_ratio`（急速 0 → 上限 `STAT.CooldownHaste.Max`）。
+    折后价只有一个入口 `ALDCombatDirector::EffectiveMomentumCostP2`（Review1-A）：服务器接纳与释放扣费、技能读模型的报价与缺劲判定共用，AI 帧（`ReadOwnCombat`）与策略读同一报价。
   - 补一脚（`juggle.extend`）：宿主的推动滑行多 `extend` 秒，落地补伤窗口与空中追推照旧。
   - 越杀越猛 / 熟能生巧 / 越用越顺手：层数以百分之一层存储，每次成长 ×（1 + `CARDS.GrowthRateBonus`）；每次阵亡失去当前层数的 `CARDS.GrowthDeathLoss`，
     但不低于历史峰值 × `CARDS.GrowthPeakKeep`（`GrowthStepC`、`GrowthAfterDeathC`、`DecayCardGrowth`）。
@@ -226,7 +235,7 @@
   与牌自带的撞击伤害相加）、按材质爆火花与闷响，并把这次推的击退窗口再延长 `COMBAT.PinSec` 0.25 s（`FLDBodyCombatState::PinnedUntilMs`）。
   钉墙不是 Stun：不经 `CommitControl`，不进硬控递减与预算，不触发喷漆中断，也不清零交章读条（D0）。拉、自己的位移不钉墙；无来源的推只钉不伤。
   只有带升级来源的推（`FLDCombatHit::KnockbackWallStunMs`，`UpgradeWallPin`）把钉墙换成真眩晕：拿你当球踢（`push_crash` 的 `wall_stun` 0.6 s，
-  同 op 的鱼叉配方同样升级）、王牌·E（0.5 s），以及重做版千斤重锤（第三拳的推动带 `wall_stun` 0.6 s，`FLDCombatHit::UpgradeWallPin`）；自动强化实验的撞墙眩晕也走这个升级。
+  同 op 的鱼叉配方同样升级）、王牌·E（0.65 s，`SKILL.AceWallStunSec`），以及重做版千斤重锤（第三拳的推动带 `wall_stun` 0.6 s，`FLDCombatHit::UpgradeWallPin`）；自动强化实验的撞墙眩晕也走这个升级。
   剩余推距不足 80 cm 的撞墙什么都不发生（包括拿你当球踢，原先任何撞墙都眩晕）。
   墙不受书包的每技能数量上限：每堵墙按自己的寿命存在，冷却允许几堵就立几堵。墙中点落在瞄准处地面上，阻挡体按约 `LDCreationGround::SegmentCm` 一段分段，
   每段立在其下方的可走地面上（`LineFeet`，向两侧逐段沿坡找地面），所以坡上的墙贴着坡面；客户端代理用同一算法摆放墙段。

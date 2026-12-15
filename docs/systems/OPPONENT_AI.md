@@ -44,6 +44,11 @@
 - **躲预警**：覆盖脚下且即将落地的可见预警，用就绪的 D 冲出轮廓；生产 AI 每个预警按 `AI.DodgeChance` 判一次，构筑评估改为看见后等满反应时间。`LD_AI_DODGE` 记录每次结果与拦下原因。
 - **弹道预判**（`AimAt`、`LDOpponentPolicy::LeadPoint`）：方向技能的弹道瞄向目标在弹道到达时的位置：目标脚下 + 观测速度 ×（前摇 + 按本技能编译弹速算的飞行时间，迭代两次，至多 `MaxLeadMs`）。
   前摇取编译后的值，已含重招承诺窗（Phase 2C，`ApplyCommitWindow`），AI 的施法节奏与构筑评估读同一前摇。
+  连珠炮（Review1-A，`ALDOpponentController::TrackBarrage` / `SteerBarrage`）：发出带连射的方向或投掷技能后，控制器在前摇到连射窗口结束（另加 250 ms 余量）之间，
+  每 50 ms（在决策间隔之外，每帧检查）重读一次自己的视野，用目标的最新脚下位置与相邻两次所见的速度按同一 `LeadPoint`（弹速或落点延迟）算预判点，
+  作为这次连射的实时瞄准提交给战斗域（`SubmitBarrageAim`，与玩家客户端的准星同步同一入口与校验）；目标出视野时保留上一次的瞄准。
+- **劲耗报价**（Review1-A）：决策帧的 `FLDOpponentSource::MomentumCostP2` 就是所有者视图里服务器现在会收的价（`EffectiveMomentumCostP2`，含脑子转得快的折扣），
+  能否施放、按缺劲跳过与输出估值里的单次花费都读它；原价买不起、折后买得起时技能照常就绪并被施放。
 - **推人几何预判**（Phase 2F，`LDOpponentPolicy::ForecastPush`）：所有终局推人决策走同一纯函数：推距 × `LDCombatSourceRules::PassivePushKeepBp`（对手构筑隐藏，按 `COMBAT.PassivePushKeepFloor` 58% 下限估算，即规则允许的最短推距；已含重装接盘的那一项）；目标身后的静态墙（`FLDOpponentUnit::WallBehindCm`，控制器只对站在交章圈 / 卸货口里的可见对手、沿自己到他的方向对 WorldStatic 做一次射线）截住推距，余下推距交给 `LDCombatSourceRules::WallImpactOutcome`：钉墙只延长位移、不算眩晕、不断读（D0）；只有带撞墙升级（拿你当球踢 / 王牌·E / 千斤重锤，`Knockback.extra_duration` 或 `PushCrash`）的推撞墙才是真眩晕。落点出圈或真眩晕才算能打断读条；拉近按停在自己身前两个身位估算；换位把他换到自己脚下。
   速度只来自本 AI 自己的决策帧（`ObserveMotion`）：同一可见区间（句柄与 epoch 相同）、相隔不超过 `MaxLeadSampleGapMs` 的两次目击的脚下位移，上限 `MaxLeadSpeedCmPerSec`；离开视野或换了可见区间即忘，第一次看到或静止的目标瞄脚下。不读隐藏位置、输入或路径。
   其他投送（锁定、投掷、锥形、直线）仍按原规则瞄准。

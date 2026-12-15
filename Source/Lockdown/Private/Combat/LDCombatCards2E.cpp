@@ -441,7 +441,7 @@ void ALDCombatDirector::GuardReboundRefund(FLDBodyCombatState& Holder, const FLD
         *Host.DefinitionId.ToString(),Track->ReadyAtMs);
 }
 
-bool ALDCombatDirector::ScheduleBarrage(const FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action,
+bool ALDCombatDirector::ScheduleBarrage(FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action,
     int64 NowMs, FString& Error)
 {
     const int32 Follow=Terms.BarrageShots-1;
@@ -459,6 +459,15 @@ bool ALDCombatDirector::ScheduleBarrage(const FLDBodyCombatState& Body, const FL
         { SpacingCm=LDCombatCards2EDetail::CmOf(Impact->RadiusCm); }
     }
     const FGuid Barrage=FGuid::NewGuid();
+    // Review1-A: the barrage's live aim opens with it (its caster syncs where it aims until the last shot, SubmitBarrageAim).
+    FLDBodyCombatState::FBarrageAim& Live=Body.BarrageAim;
+    Live=FLDBodyCombatState::FBarrageAim();
+    Live.BarrageId=Barrage;
+    Live.DirectSequence=Action.Key.Origin==ELDCombatRequestOrigin::Direct ? Action.Key.DirectSequence : 0;
+    Live.bGround=Terms.Target.Mode==ELDDemoTargetMode::GroundPoint;
+    Live.SpacingCm=SpacingCm;
+    if (!LDMatchLifecycle::AddDurationMs(NowMs,StepMs*Follow,Live.UntilMs,Error)) { return false; }
+    MarkViewChanged(Body.Victim.EntityId);
     for (int32 Shot=1; Shot<=Follow; ++Shot)
     {
         FLDCombatAutoRecast& Repeat=AutoRecasts.AddDefaulted_GetRef();
@@ -480,11 +489,69 @@ bool ALDCombatDirector::ScheduleBarrage(const FLDBodyCombatState& Body, const FL
     return true;
 }
 
+void ALDCombatDirector::AimBarrageShot(const FLDBodyCombatState& Body, const ALDCharacter& Actor, FLDCombatAction& Shot) const
+{
+    const FLDBodyCombatState::FBarrageAim& Live=Body.BarrageAim;
+    if (Shot.BarrageShot==0 || !Live.bAimed || Live.BarrageId!=Shot.BarrageId) { return; }
+    const FVector Foot=FootOf(Actor);
+    const FVector Toward=FVector(Live.Point.X-Foot.X,Live.Point.Y-Foot.Y,0.).GetSafeNormal2D();
+    const FVector Heading=!Live.Direction.IsNearlyZero() ? Live.Direction : Toward;
+    if (Live.bGround)
+    {
+        if (Live.Point.IsZero()) { return; }
+        // A thrown shot lands at the latest ground point, still its carpet step farther along the throw for each shot.
+        const FVector Along=Toward.IsNearlyZero() ? Heading : Toward;
+        Shot.TargetPoint=Live.Point+Along*Live.SpacingCm*double(Shot.BarrageShot);
+        Shot.Target.Point=Shot.TargetPoint;
+        if (!Along.IsNearlyZero()) { Shot.Direction=Along; }
+        return;
+    }
+    if (Heading.IsNearlyZero()) { return; }
+    Shot.Direction=Heading;
+    Shot.Target.Direction=Heading;
+}
+
+bool ALDCombatDirector::SubmitBarrageAim(const FLDCombatCaller& Caller, uint32 Life, uint64 DirectSequence, const FVector& Direction,
+    const FVector& Point)
+{
+    const auto* Mode=Core();
+    FLDCombatEntityRecord* Record=FindRecord(Caller.EntityId);
+    if (!Mode || !Record || Caller.Kind!=ELDVictimKind::Contender || Caller.Match!=Mode->GetMatchContext() || DirectSequence==0) { return false; }
+    FLDBodyCombatState* Body=FindEntityBody(Caller.EntityId);
+    const int64 NowMs=Mode->GetAuthorityNowMs();
+    if (!Body || Body->bPendingDeath || Body->Victim.Life!=Life) { return false; }
+    FLDBodyCombatState::FBarrageAim& Live=Body->BarrageAim;
+    if (!Live.BarrageId.IsValid() || Live.DirectSequence!=DirectSequence || NowMs>Live.UntilMs
+        || (Live.bAimed && NowMs-Live.AimedAtMs<BarrageAimMinIntervalMs)) { return false; }
+    const FVector Heading=LDCombatSourceRules::PlanarHeading(Direction);
+    const bool bPoint=!Point.ContainsNaN() && FMath::Abs(Point.X)<1.e7 && FMath::Abs(Point.Y)<1.e7 && FMath::Abs(Point.Z)<1.e7;
+    if (Heading.IsNearlyZero() && (!bPoint || Point.IsZero())) { return false; }
+    Live.bAimed=true;
+    Live.AimedAtMs=NowMs;
+    Live.Direction=Heading;
+    Live.Point=bPoint ? FVector(Point.X,Point.Y,Point.Z) : FVector::ZeroVector;
+    return true;
+}
+
 int64 ALDCombatDirector::QuickWitCutBp(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const
 {
     if (Source.Kind!=ELDCombatSourceKind::Learned || Body.QuickWitBp<=0 || Body.QuickWitUntilMs<=NowMs || Body.QuickWitFrom==Source.DefinitionId)
     { return 0; }
     return FMath::Min<int64>(Body.QuickWitBp,10000);
+}
+
+int64 LDCombatSourceRules::QuickWitCostP2(int64 CostP2, int64 CutBp)
+{
+    const int64 Cut=FMath::Clamp<int64>(CutBp,0,10000);
+    if (CostP2<=0 || Cut==0) { return FMath::Max<int64>(CostP2,0); }
+    return FMath::Max<int64>(0,CostP2-(CostP2/10000*Cut+CostP2%10000*Cut/10000));
+}
+
+int64 ALDCombatDirector::EffectiveMomentumCostP2(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
+    const FLDCombatActiveTerms& Terms, int64 NowMs, bool bAutoRecast) const
+{
+    if (Source.Kind==ELDCombatSourceKind::Innate || Terms.HPCostBpPerMomentum>0) { return 0; }
+    return LDCombatSourceRules::QuickWitCostP2(Terms.Values.MomentumCostP2,bAutoRecast ? 0 : QuickWitCutBp(Body,Source,NowMs));
 }
 
 bool ALDCombatDirector::DecayCardGrowth(const FGuid& Entity, int64 NowMs, FString& Error)

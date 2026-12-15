@@ -280,6 +280,12 @@ public:
         return EmpowerHostRefusedSequence;
     }
     UFUNCTION(Server,Reliable) void ServerSetEmpowerHost(uint32 Generation,uint64 Sequence,ELDCombatEntry Host);
+    // 连珠炮 (Review1-A): while the own barrage fires (CombatView.BarrageSequence / BarrageUntilMs) the owner client sends its
+    // pointer heading and ground point every BarrageAimIntervalSeconds (SyncBarrageAim); the server takes it only for the
+    // current life and barrage (ALDCombatDirector::SubmitBarrageAim). Never sent outside that window.
+    UFUNCTION(Server,Unreliable) void ServerBarrageAim(uint32 Generation,uint32 Life,uint64 DirectSequence,FVector_NetQuantizeNormal Direction,
+        FVector_NetQuantize Point);
+    static constexpr double BarrageAimIntervalSeconds=.05;
     UFUNCTION(Client,Reliable) void ClientEmpowerHostRefused(uint64 Sequence,const FString& Reason);
     UFUNCTION(Client,Reliable) void ClientCombatReceipt(const FLDCombatActionReceipt& Receipt);
     UPROPERTY(ReplicatedUsing=OnRep_CombatView) FLDCombatOwnerView CombatView;
@@ -302,6 +308,10 @@ private:
     // The last refused host request (its sequence and reason; 0 = none yet).
     uint64 EmpowerHostRefusedSequence=0;
     FString EmpowerHostRefusal;
+    // 连珠炮 (Review1-A): the owner client's aim sync for its own open barrage, throttled (the next send no earlier than this
+    // real time).
+    void SyncBarrageAim();
+    double NextBarrageAimSeconds=0.;
     void InitializeLocalUI();
     void UpdateV05Inputs(float Delta);
     void V05Pressed(FName Action);

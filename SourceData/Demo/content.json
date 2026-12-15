@@ -179,7 +179,7 @@
     },
     "SKILL.AceWallStunSec": {
       "unit": "s",
-      "value": 0.5
+      "value": 0.65
     },
     "SKILL.BlankScalePhysiquePerPoint": {
       "unit": "points",
@@ -1428,6 +1428,7 @@
     "COMBAT.CommitProjectileSec": {"unit": "s", "value": 0.35},
     "COMBAT.CommitGroundSec": {"unit": "s", "value": 0.45},
     "COMBAT.CommitLockSec": {"unit": "s", "value": 0.5},
+    "COMBAT.CommitDisplaceCm": {"unit": "cm", "value": 320},
     "COMBAT.PinMinRemainingCm": {"unit": "cm", "value": 80},
     "COMBAT.PinSec": {"unit": "s", "value": 0.25},
     "COMBAT.PinImpact": {"unit": "points", "value": 30},

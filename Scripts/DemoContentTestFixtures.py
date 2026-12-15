@@ -197,7 +197,7 @@ def content_fixture():
         ("COMBAT.RotTickSec", "s", 0.25),
         ("COMBAT.PushSec", "s", 0.1),
         ("COMBAT.CommitProjectileSec", "s", 0.35), ("COMBAT.CommitGroundSec", "s", 0.45), ("COMBAT.CommitLockSec", "s", 0.5),
-        ("COMBAT.PinMinRemainingCm", "cm", 80), ("COMBAT.PinSec", "s", 0.25), ("COMBAT.PinImpact", "points", 30),
+        ("COMBAT.CommitDisplaceCm", "cm", 320), ("COMBAT.PinMinRemainingCm", "cm", 80), ("COMBAT.PinSec", "s", 0.25), ("COMBAT.PinImpact", "points", 30),
         ("COMBAT.PinImpactADRatio", "ratio", 0.3), ("COMBAT.PassivePushKeepFloor", "ratio", 0.58),
         ("COMBAT.PreInputCooldownTailSec", "s", 0.2), ("COMBAT.PreInputControlTailSec", "s", 0.25),
         ("COMBAT.ConductRatio", "ratio", 1.25),

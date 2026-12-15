@@ -3565,7 +3565,9 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     TestEqual(TEXT("非攻击 keeps the burn"),Support.Numbers.Burn,Loud.Numbers.Burn);
     TestEqual(TEXT("非攻击 pays its share of the cost"),Support.Numbers.MomentumCostP2,int64(1200));
     TestEqual(TEXT("战术专精 cuts the cooldown"),Support.Numbers.CooldownMs,(Loud.Numbers.CooldownMs*7000+9999)/10000);
-    TestTrue(TEXT("非攻击 grows the ground area"),FMath::IsNearlyEqual(Support.Numbers.RadiusCm,Loud.Numbers.RadiusCm*1.35,0.01));
+    // Review1-A: the gain grows the covered ground, so the radius grows by its root (+35% area: x1.1619).
+    TestTrue(TEXT("非攻击 grows the ground area"),FMath::IsNearlyEqual(Support.Numbers.RadiusCm,Loud.Numbers.RadiusCm*(10000+LDSkillCraft::RadiusDeltaBp(3500))/10000.,0.01)
+        &&LDSkillCraft::RadiusDeltaBp(3500)==1619);
     TestTrue(TEXT("The target line names 战术专精"),Support.Delivery.Contains(LDTerms::NonAttack)&&!Loud.Delivery.Contains(LDTerms::NonAttack));
     // The name: the delivery, then the main build card (most copies, ties to the lowest native id).
     const FName Frost(TEXT("test_build_frost"));

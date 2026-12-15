@@ -140,6 +140,31 @@ private:
         uint64 DirectSequence = 0;
         int64 SentAtMs = 0;
     };
+    // 连珠炮 (Review1-A): a barrage skill sent at a visible target: until its last shot can fire the adapter keeps leading
+    // that target from its own observation (its last sighting and the motion its sightings show) and syncs the lead as the
+    // barrage's live aim (ALDCombatDirector::SubmitBarrageAim) every BarrageAimEveryMs.
+    struct FBarrageTrack
+    {
+        bool bHas = false;
+        uint64 DirectSequence = 0;
+        uint32 Life = 0;
+        FGuid Handle;
+        uint32 Epoch = 0;
+        ELDDemoTargetMode Mode = ELDDemoTargetMode::Self;
+        double FlightSpeedCmPerSec = 0.;
+        int64 FixedMs = 0;
+        int64 UntilMs = 0;
+        int64 NextAimAtMs = 0;
+        FVector LastFootCm = FVector::ZeroVector;
+        int64 LastSeenAtMs = -1;
+        FVector VelocityCm = FVector::ZeroVector;
+    };
+    static constexpr int64 BarrageAimEveryMs = 50;
+    // Slack past the windup and window for the request's admission and the authority step of the last shot.
+    static constexpr int64 BarrageAimSlackMs = 250;
+    void SteerBarrage(ALDGameMode& Mode, int64 NowMs);
+    void TrackBarrage(const FLDOpponentDecisionFrame& Frame, const FLDOpponentBodyIntent& Intent, uint64 Sequence, uint32 Life,
+        int64 NowMs);
     // The one build command awaiting its final receipt; a second build change is never sent meanwhile.
     struct FBuildTrack
     {
@@ -227,6 +252,7 @@ private:
     FOrderTrack Candidate;
     FStopTrack StopTrack;
     FActionTrack Action;
+    FBarrageTrack Barrage;
     FBuildTrack Build;
     FLDMoveIdentity LastIdentity;
     // Life whose body-scoped requests are tracked; a change drops them without teaching the policy.

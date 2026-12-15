@@ -60,6 +60,8 @@
 #include "LDTestApprovedFixture.h"
 #include "UI/LDHUDModel.h"
 #include "Character/LDCastLook.h"
+#include "AI/LDOpponentFrame.h"
+#include "AI/LDOpponentPolicy.h"
 #include "Character/LDHitFeel.h"
 #include "Character/LDHitVfx.h"
 #include "Combat/LDCombatPreInput.h"
@@ -332,9 +334,11 @@ struct FLDBuildPrimitivesAccess
     static bool BindGuardRebound(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FGuid& EffectId, FString& Error)
     { return Driver.BindGuardRebound(Body, Source, EffectId, Error); }
-    static bool ScheduleAutoRecasts(ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
+    static bool ScheduleAutoRecasts(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action, int64 NowMs, FString& Error)
     { return Driver.ScheduleAutoRecasts(Body, Source, Terms, Action, NowMs, Error); }
+    static void AimBarrageShot(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const ALDCharacter& Actor,
+        FLDCombatAction& Shot) { Driver.AimBarrageShot(Body, Actor, Shot); }
     static int64 QuickWitCut(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs)
     { return Driver.QuickWitCutBp(Body, Source, NowMs); }
     static bool DecayGrowth(ALDCombatDirector& Driver, const FGuid& Entity, int64 NowMs, FString& Error)
@@ -4204,9 +4208,14 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         && Trial(TEXT("Reaction W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::React)
         && Trial(TEXT("Blocked W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::Blocked)
         && Trial(TEXT("Last W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::LastInstant)
-        && Trial(TEXT("Expired W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::TooLate);
-    // Phase 2C: the precast ground W trials (EFollow::SetUp) are gone. A heavy flight now winds up 0.35 s, so a ground W pressed
-    // before it (its 0.25 s windup must end first, then 0.35 s to land) always lands no later than the push it was to juggle.
+        && Trial(TEXT("Expired W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::TooLate)
+        // Review1-A: a 200 cm push is below COMBAT.CommitDisplaceCm, so the heavy Q keeps its quick windup and a ground W pressed
+        // before it still lands first to set up the juggle (a second push, 1.5x damage). Phase 2E 滞空托举 slides the host's push
+        // 0.25 s longer and the airborne follow-up restarts that slide, so by the read's end the pair has carried the carrier
+        // 189.5 cm: 30 cm off centre it now ends inside (219.5 cm) and the read completes (before 2E it was carried out).
+        && Trial(TEXT("Precast W baseline"), {Heavy}, 0., false, true, nullptr, EFollow::SetUp)
+        && Trial(TEXT("Precast W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::SetUp)
+        && Trial(TEXT("Precast W juggle off centre"), {Heavy, Juggle}, 30., false, true, nullptr, EFollow::SetUp);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWaveRelayTest, "Lockdown.Rules.Combat.Cards.WaveRelay",
@@ -9681,9 +9690,10 @@ bool FLDCombatSlotSkeletonTest::RunTest(const FString&)
     if (!Compile(TEXT("craft_q_directional"), Heavy, Q) || !Compile(TEXT("craft_e_directional"), Heavy, E)) { return false; }
     const FLDDemoEffectDefinition* QPush = FindEffect(Q.Values, ELDDemoEffectOp::Knockback);
     const FLDDemoEffectDefinition* EPush = FindEffect(E.Values, ELDDemoEffectOp::Knockback);
-    bGood &= TestTrue(TEXT("王牌·E's push stuns 0.5 s on a wall, 快手·Q's keeps its authored wall stun"), QPush && EPush
-        && EPush->ExtraDurationMs == FMath::Max<int64>(QPush->ExtraDurationMs, 500) && QPush->ExtraDurationMs < 500
-        && LDCombatSourceRules::WallImpactOutcome(Content.Parameters.Grammar, 120., EPush->ExtraDurationMs).StunMs == 500
+    bGood &= TestTrue(TEXT("王牌·E's push stuns 0.65 s on a wall (Review1-A), 快手·Q's keeps its authored wall stun"), QPush && EPush
+        && Content.Parameters.Slots.AceWallStunMs == 650
+        && EPush->ExtraDurationMs == FMath::Max<int64>(QPush->ExtraDurationMs, 650) && QPush->ExtraDurationMs < 650
+        && LDCombatSourceRules::WallImpactOutcome(Content.Parameters.Grammar, 120., EPush->ExtraDurationMs).StunMs == 650
         && LDCombatSourceRules::WallImpactOutcome(Content.Parameters.Grammar, 120., QPush->ExtraDurationMs).StunMs == 0);
 
     // 白板五维线性共鸣: every invested point is worth SKILL.BlankScale<Stat>PerPoint of ability power to the blank's own share
@@ -9801,7 +9811,7 @@ bool FLDCombatWallPinTest::RunTest(const FString&)
     if (!PayloadWallStun(TEXT("craft_q_directional"), TEXT("build_ball_kick"), BallKick)
         || !PayloadWallStun(TEXT("craft_e_directional"), TEXT("build_heavy"), Ace)
         || !PayloadWallStun(TEXT("craft_q_directional"), TEXT("build_heavy"), Plain)) { return false; }
-    bGood &= TestTrue(TEXT("拿你当球踢 upgrades 0.6 s, 王牌·E 0.5 s, a plain push only pins"), BallKick == 600 && Ace == 500 && Plain == 0);
+    bGood &= TestTrue(TEXT("拿你当球踢 upgrades 0.6 s, 王牌·E 0.65 s, a plain push only pins"), BallKick == 600 && Ace == 650 && Plain == 0);
     FLDCombatHit Mallet;
     Mallet.UpgradeWallPin(600);
     Mallet.UpgradeWallPin(400);
@@ -9884,12 +9894,18 @@ bool FLDCombatHeavyMoveCommitTest::RunTest(const FString&)
         return ActiveTerms(*this, F, Host, Terms) && TestTrue(FString(Host) + TEXT(" compiles: ") + Error,
             FAccess::Compile(*F.Driver, Projection, SourceOf(ELDCombatSourceKind::Learned, Host), Terms, Error));
     };
-    FLDCombatActiveTerms Bare, Pushed, Locked, Ground, Ace;
+    FLDCombatActiveTerms Bare, Pushed, Shoved, Locked, Ground, Ace;
     if (!Compiled(TEXT("craft_q_directional"), {}, Bare) || !Compiled(TEXT("craft_q_directional"), {TEXT("build_heavy")}, Pushed)
+        || !Compiled(TEXT("craft_q_targeted"), {TEXT("build_heavy"), TEXT("build_heavy")}, Shoved)
         || !Compiled(TEXT("craft_q_targeted"), {TEXT("build_snare")}, Locked) || !Compiled(TEXT("craft_w_ground"), {TEXT("build_snare")}, Ground)
         || !Compiled(TEXT("craft_e_directional"), {}, Ace)) { return false; }
     bool bGood = TestEqual(TEXT("An ordinary Q keeps its 0.17 s windup"), Bare.WindupMs, int64(170));
-    bGood &= TestEqual(TEXT("A 200 cm push on a flight commits 0.35 s"), Pushed.WindupMs, int64(350));
+    // Review1-A: the commitment threshold is COMBAT.CommitDisplaceCm 320 cm, not the threat look's 150 cm.
+    bGood &= TestTrue(TEXT("The push threshold is data, apart from the threat look's"),
+        P.Grammar.CommitDisplaceCm.Numerator == 320 * P.Grammar.CommitDisplaceCm.Denominator
+        && P.ThreatDisplaceCm.Numerator == 150 * P.ThreatDisplaceCm.Denominator);
+    bGood &= TestEqual(TEXT("A 200 cm push on a flight keeps the quick windup"), Pushed.WindupMs, Bare.WindupMs);
+    bGood &= TestEqual(TEXT("Two 重击 on a lock (330 cm) commit 0.5 s"), Shoved.WindupMs, int64(500));
     bGood &= TestEqual(TEXT("A locked stun commits 0.5 s"), Locked.WindupMs, int64(500));
     bGood &= TestTrue(TEXT("A ground stun commits at least 0.45 s"), Ground.WindupMs >= 450);
     bGood &= TestTrue(TEXT("Any 王牌·E release commits its carrier's window"), Ace.bAceEmpowered && Ace.WindupMs == 350);
@@ -9898,12 +9914,16 @@ bool FLDCombatHeavyMoveCommitTest::RunTest(const FString&)
         && LDCombatSourceRules::CommitWindowMs(P.Grammar, ELDDemoTargetMode::Unit) == 500
         && LDCombatSourceRules::CommitWindowMs(P.Grammar, ELDDemoTargetMode::DirectionDash) == 0);
 
-    // The public look: Commit on every heavy move, CommitControl on a hard control; a 王牌·E without control is high damage.
+    // The public look: Commit on every heavy move, CommitControl on a hard control; a 王牌·E without control is high damage. A
+    // 200 cm push keeps its heavy threat tier (the 150 cm look) but is no heavy move: no Commit mark, no danger frame.
     const LDCastLook::FThreatTerms Threat = LDCastLook::ThreatTermsOf(P, 1, 0, 0, 0);
     const FLDObservedCastView Plain = LDCastLook::Compose(Bare.Target, Bare.Values, 10000, {}, Threat);
-    const FLDObservedCastView Push = LDCastLook::Compose(Pushed.Target, Pushed.Values, 10000, {}, Threat);
+    const FLDObservedCastView Light = LDCastLook::Compose(Pushed.Target, Pushed.Values, 10000, {}, Threat);
+    const FLDObservedCastView Push = LDCastLook::Compose(Shoved.Target, Shoved.Values, 10000, {}, Threat);
     const FLDObservedCastView AceLook = LDCastLook::Compose(Ace.Target, Ace.Values, 10000, {}, Threat, {}, false, true);
     bGood &= TestTrue(TEXT("Only heavy moves are marked"), !LDCastLook::Marks(Plain, LDCastLook::Commit)
+        && !LDCastLook::Marks(Light, LDCastLook::Commit) && LDCastLook::TierOf(Light) == LDCastLook::ETier::Heavy
+        && LDCastLook::Marks(Light, LDCastLook::Displace)
         && LDCastLook::Marks(Push, LDCastLook::Commit) && LDCastLook::Marks(Push, LDCastLook::CommitControl)
         && LDCastLook::Marks(AceLook, LDCastLook::Commit) && !LDCastLook::Marks(AceLook, LDCastLook::CommitControl));
     const LDCastLook::FDangerTerms Danger = LDCastLook::DangerTermsOf(P);
@@ -9911,9 +9931,9 @@ bool FLDCombatHeavyMoveCommitTest::RunTest(const FString&)
     const LDCastLook::FDangerFrame Far = LDCastLook::DangerFrameOf(Push, false, 500., Danger);
     const LDCastLook::FDangerFrame Own = LDCastLook::DangerFrameOf(Push, true, 900., Danger);
     const LDCastLook::FDangerFrame Hot = LDCastLook::DangerFrameOf(AceLook, false, 100., Danger);
-    bGood &= TestTrue(TEXT("A control frame is crimson, a high-damage one burnt orange, an ordinary cast has none"),
+    bGood &= TestTrue(TEXT("A control frame is crimson, a high-damage one burnt orange, an ordinary cast or push has none"),
         Near.bFrame && Near.Ink == LDCastLook::CrimsonInk() && Hot.bFrame && Hot.Ink == LDCastLook::BurntOrangeInk()
-        && !LDCastLook::DangerFrameOf(Plain, false, 100., Danger).bFrame);
+        && !LDCastLook::DangerFrameOf(Plain, false, 100., Danger).bFrame && !LDCastLook::DangerFrameOf(Light, false, 100., Danger).bFrame);
     bGood &= TestTrue(TEXT("Beyond 4 m another body's frame dims and mutes; near or own it does not"), !Near.bMuted && Near.Opacity == 1.f
         && Far.bMuted && FMath::IsNearlyEqual(Far.Opacity, .4f) && !Own.bMuted && Own.Opacity == 1.f);
     bGood &= TestTrue(TEXT("The frame lifts 4 cm over the ground ink"), FMath::IsNearlyEqual(Near.LiftCm, 4.));
@@ -12204,6 +12224,43 @@ bool FLDCombatDuplicateCopiesTest::RunTest(const FString&)
     { return false; }
     bGood &= TestTrue(TEXT("A second body copy converts at 65% (30 bp -> 19 bp), its wall stun whole"), Mallets.Num() == 2
         && Mallets[0].Effect.RatioBp == 30 && Mallets[1].Effect.RatioBp == 19 && Mallets[1].Effect.ExtraDurationMs == 600);
+    // Review1-A: the ops read by their own hooks take the copy share too. 助跑重击 x2: the second run-up adds 65% of its share
+    // of the move speed and of its push cap, its window whole.
+    TArray<FLDPassiveEffectRef> Scales;
+    if (!TestTrue(TEXT("Collect: ") + Error, FAccess::Collect(*F.Driver, SkillCards(TEXT("craft_q_directional"),
+        {TEXT("build_run_hit"), TEXT("build_run_hit")}), ELDDemoEffectOp::StatScale, Scales, Error))) { return false; }
+    TArray<const FLDDemoEffectDefinition*> RunUps;
+    for (const FLDPassiveEffectRef& Ref : Scales)
+    {
+        if (Ref.Key == FName(TEXT("build_run_hit")) && Ref.Effect.ScaleTerm == uint8(ELDSkillScaleTerm::KnockbackDistance)) { RunUps.Add(&Ref.Effect); }
+    }
+    bGood &= TestTrue(TEXT("助跑重击 x2: the second run-up is 65% (0.3 -> 0.195 of the move speed, 240 -> 156 cm), its window whole"),
+        RunUps.Num() == 2 && RunUps[0]->RatioBp == 3000 && RunUps[1]->RatioBp == 1950 && SameRational(RunUps[0]->DistanceCm, 240)
+        && SameRational(RunUps[1]->DistanceCm, 156) && RunUps[1]->DurationMs == RunUps[0]->DurationMs);
+    // A self buff's ratio, stats and by-stat packages; its duration whole.
+    FLDDemoEffectDefinition Buff;
+    Buff.Opcode = uint16(ELDDemoEffectOp::SelfBuff);
+    Buff.DurationMs = 3000;
+    Buff.RatioBp = 2000;
+    FLDDemoStatBonus Attack, Armour;
+    Attack.Stat = ELDDemoBonusStat::ADFlat;
+    Attack.Amount = 1000;
+    Armour.Stat = ELDDemoBonusStat::ResistFlat;
+    Armour.Amount = 2000;
+    Buff.Stats = {Attack};
+    FLDDemoStatPackage& Package = Buff.ByStat.AddDefaulted_GetRef();
+    Package.Stats = {Armour};
+    Package.ReceiveBp = 3000;
+    LDEffectOps::ScaleCopy(Buff, 6500);
+    bGood &= TestTrue(TEXT("A second self_buff copy lends 65% of its numbers for as long"), Buff.DurationMs == 3000 && Buff.RatioBp == 1300
+        && Buff.Stats[0].Amount == 650 && Buff.ByStat[0].Stats[0].Amount == 1300 && Buff.ByStat[0].ReceiveBp == 1950);
+    // 连珠炮 x2: no extra shot, the second copy's follow-up share at 65% (40% + 26%).
+    FLDCombatActiveTerms Barrage, Barrages;
+    if (!Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire")}, Barrage)
+        || !Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire"), TEXT("build_rapid_fire")}, Barrages)) { return false; }
+    bGood &= TestTrue(TEXT("连珠炮 x2: the same shots and window, each follow-up 40% + 65% x 40%"), Barrage.BarrageScaleBp == 4000
+        && Barrages.BarrageScaleBp == 6600 && Barrages.BarrageShots == Barrage.BarrageShots && Barrages.BarrageWindowMs == Barrage.BarrageWindowMs
+        && Barrages.BarrageBreakBp == Barrage.BarrageBreakBp);
 
     // 二阶形态.
     const FName Heavy(TEXT("build_heavy")), LeechCard(TEXT("build_leech"));
@@ -12763,6 +12820,115 @@ bool FLDCards2EHitTermsTest::RunTest(const FString&)
     return bGood;
 }
 
+// Review1-A 脑子转得快 price: a W the bar cannot pay at its full cost but can at the quick-wit price reads available at that
+// price in the owner model (ALDCombatDirector::EffectiveMomentumCostP2, the admission's price), the AI frame reads it ready at
+// that price, the AI policy casts it, and the release takes exactly that price.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2EQuickWitPriceTest, "Lockdown.Rules.Combat.Cards2E.QuickWitPrice",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCards2EQuickWitPriceTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    FAccess::SetMatch(*F.Mode);
+    const FLDCombatBodyRef Holder = F.AddBody(), Rival = F.AddBody();
+    F.Place(Holder, 0, 0);
+    F.Place(Rival, 300, 0);
+    const TCHAR* const W = TEXT("craft_w_directional");
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_quick_brain"), ELDCardTargetKind::Skill, FName(CardHost)}})) { return false; }
+    FLDBodyCombatState& Body = F.Body(Holder);
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    Record.Projection = Body.AttributeProjection;
+    Record.Build.Actives.Reset();
+    Record.Build.Actives.Add({FName(CardHost), ELDCombatEntry::Q});
+    Record.Build.Actives.Add({FName(W), ELDCombatEntry::W});
+    TrackOf(F, Holder, CardHost, 0);
+    TrackOf(F, Holder, W, 0);
+    const int64 NowMs = 1000;
+    F.Now(NowMs);
+    Body.Resources.MomentumP2 = 2000;
+    const auto ViewOf = [&](ELDCombatEntry Entry) { return FAccess::EntryView(*F.Driver, Record, &Body, Entry, NowMs); };
+    const FLDCombatEntryView Full = ViewOf(ELDCombatEntry::W);
+    bool bGood = TestTrue(TEXT("At its full price the bar cannot pay W"), Full.MomentumCostP2 > Body.Resources.MomentumP2
+        && Full.Unavailable == ELDCombatReject::MomentumShort);
+    // Q's hit armed the window: 50% off another skill's next release for 3 s.
+    Body.QuickWitFrom = FName(CardHost);
+    Body.QuickWitBp = 5000;
+    Body.QuickWitUntilMs = NowMs + 3000;
+    const int64 Price = LDCombatSourceRules::QuickWitCostP2(Full.MomentumCostP2, 5000);
+    const FLDCombatEntryView Cut = ViewOf(ELDCombatEntry::W);
+    bGood &= TestTrue(FString::Printf(TEXT("The owner model prices W at the cut %lld and lets it go"), Price),
+        Price > 0 && Price <= Body.Resources.MomentumP2 && Cut.MomentumCostP2 == Price && Cut.Unavailable == ELDCombatReject::None
+        && Cut.QuickWitUntilMs == NowMs + 3000);
+    bGood &= TestTrue(TEXT("The host itself keeps its full price"), ViewOf(ELDCombatEntry::Q).Unavailable == ELDCombatReject::MomentumShort);
+
+    // The AI frame and policy read the same price.
+    FLDCombatCaller Caller;
+    Caller.Match = F.Mode->GetMatchContext();
+    Caller.EntityId = Holder.Victim.EntityId;
+    FLDCombatOwnerView Own;
+    if (!TestTrue(TEXT("The owner view builds"), F.Driver->BuildOwnerView(Caller, Own))) { return false; }
+    FLDOpponentDecisionFrame Frame;
+    FString Error;
+    if (!TestTrue(TEXT("The AI frame reads the own combat: ") + Error, LDOpponentFrame::ReadOwnCombat(Own, NowMs, Frame.Self, Error)))
+    { return false; }
+    const FLDOpponentSource* Ready = Frame.Self.Sources.FindByPredicate([](const FLDOpponentSource& Row)
+        { return Row.Slot == ELDOpponentSourceSlot::W; });
+    bGood &= TestTrue(TEXT("The AI frame reads W ready at the cut price"), Ready && Ready->bReady && Ready->MomentumCostP2 == Price
+        && Frame.Self.MomentumP2 == Body.Resources.MomentumP2);
+    Frame.Generation = Caller.Match.Generation;
+    Frame.ViewRevision = 1;
+    Frame.Public.Phase = ELDMatchPhase::Development;
+    Frame.Public.NowMs = NowMs;
+    FLDOpponentSelf& Self = Frame.Self;
+    Self.ContenderId = Holder.Victim.EntityId;
+    Self.Phase = ELDLifePhase::Alive;
+    Self.Life = Holder.Victim.Life;
+    Self.Level = 6;
+    Self.Attributes = Body.AttributeProjection.Final;
+    Self.BuildRevision = 1;
+    Self.FootCm = F.Foot(Holder);
+    Self.Actives = {{FString(CardHost), 0}, {FString(W), 1}};
+    FLDOpponentCard Brain;
+    Brain.Serial = 1;
+    Brain.DefinitionId = TEXT("build_quick_brain");
+    Brain.TargetKind = ELDCardTargetKind::Skill;
+    Brain.TargetActive = CardHost;
+    Self.Cards = {Brain};
+    FLDOpponentUnit Unit;
+    Unit.Handle = FGuid(0xD0, 0, 0, 2);
+    Unit.Epoch = 1;
+    Unit.Kind = ELDOpponentUnitKind::Contender;
+    Unit.ContenderId = Rival.Victim.EntityId;
+    Unit.FootCm = F.Foot(Rival);
+    Unit.HpP2 = 50000;
+    Unit.MaxHpP2 = 62000;
+    Frame.Units = {Unit};
+    // The policy reads the field's capture place (none of its errands here).
+    FLDOpponentPOI Capture;
+    Capture.Id = TEXT("capture");
+    Capture.Kind = ELDOpponentPOIKind::Capture;
+    Capture.FootCm = F.Foot(Holder) + FVector(0., 3000., 0.);
+    Frame.POIs = {Capture};
+    FLDOpponentPolicyState State;
+    const FLDOpponentBodyIntent Cast = LDOpponentPolicy::EngageUnit(Frame, *F.Catalog, State, Frame.Units[0]);
+    bGood &= TestTrue(FString::Printf(TEXT("The AI casts W at the cut price (body %d, slot %d)"), int32(Cast.Kind), int32(Cast.Source)),
+        Cast.Kind == ELDOpponentBodyKind::Activate && Cast.Source == ELDOpponentSourceSlot::W);
+
+    // The release takes exactly that price and spends the window.
+    FLDCombatAction Action;
+    Action.Kind = ELDCombatActionKind::Ability;
+    Action.Entry = ELDCombatEntry::W;
+    Action.Source = SourceOf(ELDCombatSourceKind::Learned, W);
+    Action.Direction = FVector::ForwardVector;
+    ELDCombatReject Reject = ELDCombatReject::None;
+    if (!TestTrue(TEXT("W releases: ") + Error, FAccess::ReleaseAbility(*F.Driver, F.Actor(Holder), Body, Action, Reject, Error)
+        && Reject == ELDCombatReject::None)) { return false; }
+    bGood &= TestTrue(TEXT("The release pays the cut price and spends the window"), Body.Resources.MomentumP2 == 2000 - Price
+        && Body.QuickWitBp == 0 && Body.QuickWitUntilMs == 0);
+    return bGood;
+}
+
 // 连珠炮: the barrage compiles 3 shots (4 from 1.2 attacks/s) over 0.3 s at 40% with a 1.2x break; never beside 再来一遍 or
 // 天女散花; its follow-ups queue as derived shots, a thrown one stepping along the throw; a repeat never barrages.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2ERapidFireTest, "Lockdown.Rules.Combat.Cards2E.RapidFire",
@@ -12817,6 +12983,58 @@ bool FLDCards2ERapidFireTest::RunTest(const FString&)
     bGood &= TestTrue(TEXT("Each blast one radius farther along the throw"), Queued.Num() == 2
         && FMath::IsNearlyEqual(Queued[0].Action.TargetPoint.X - Action.TargetPoint.X, Radius, .01)
         && FMath::IsNearlyEqual(Queued[1].Action.TargetPoint.X - Action.TargetPoint.X, 2. * Radius, .01));
+    // Review1-A: the follow-ups read their caster's latest aim as they fire. Only the current life's barrage, fired by that
+    // direct request, takes an aim, while it still has shots, at most every 30 ms.
+    {
+        FLDBodyCombatState& Body = F.Body(Holder);
+        FLDCombatCaller Caller;
+        Caller.Match = F.Mode->GetMatchContext();
+        Caller.EntityId = Holder.Victim.EntityId;
+        const uint32 Life = Holder.Victim.Life;
+        FLDCombatAction Swept;
+        Swept.Kind = ELDCombatActionKind::Ability;
+        Swept.Key.Origin = ELDCombatRequestOrigin::Direct;
+        Swept.Key.DirectSequence = 7;
+        Swept.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
+        Swept.Direction = FVector(1, 0, 0);
+        F.Now(1000);
+        Queued.Reset();
+        if (!TestTrue(TEXT("The swept barrage queues: ") + Error, FAccess::ScheduleAutoRecasts(*F.Driver, Body, Swept.Source, Plain, Swept, 1000, Error)))
+        { return false; }
+        bGood &= TestTrue(TEXT("The barrage opens its live aim until its last shot"), Body.BarrageAim.DirectSequence == 7
+            && Body.BarrageAim.UntilMs == 1300 && !Body.BarrageAim.bAimed && Body.BarrageAim.BarrageId == Queued[0].Action.BarrageId);
+        FLDCombatAction Unaimed = Queued[0].Action;
+        FAccess::AimBarrageShot(*F.Driver, Body, F.Actor(Holder), Unaimed);
+        bGood &= TestTrue(TEXT("Without a synced aim a shot keeps the release's"), Unaimed.Direction.Equals(FVector(1, 0, 0)));
+        const FVector Left(0, 1, 0);
+        bGood &= TestTrue(TEXT("Another request's or life's aim is refused"),
+            !F.Driver->SubmitBarrageAim(Caller, Life, 6, Left, FVector::ZeroVector)
+            && !F.Driver->SubmitBarrageAim(Caller, Life + 1, 7, Left, FVector::ZeroVector) && !Body.BarrageAim.bAimed);
+        F.Now(1100);
+        bGood &= TestTrue(TEXT("The barrage's own aim is taken"), F.Driver->SubmitBarrageAim(Caller, Life, 7, Left, FVector::ZeroVector)
+            && Body.BarrageAim.bAimed);
+        bGood &= TestFalse(TEXT("A second aim within 30 ms is not"), F.Driver->SubmitBarrageAim(Caller, Life, 7, -Left, FVector::ZeroVector));
+        FLDCombatAction Second = Queued[1].Action;
+        FAccess::AimBarrageShot(*F.Driver, Body, F.Actor(Holder), Second);
+        bGood &= TestTrue(TEXT("The next shot flies along the latest heading"), Second.Direction.Equals(Left) && FVector(Second.Target.Direction).Equals(Left, .01));
+        F.Now(1301);
+        bGood &= TestFalse(TEXT("After the last shot no aim is taken"), F.Driver->SubmitBarrageAim(Caller, Life, 7, -Left, FVector::ZeroVector));
+        // A thrown barrage lands at the latest ground point, still stepping its carpet along the new throw.
+        FLDCombatAction Throw = Action;
+        Throw.Key.Origin = ELDCombatRequestOrigin::Direct;
+        Throw.Key.DirectSequence = 8;
+        F.Now(2000);
+        Queued.Reset();
+        if (!TestTrue(TEXT("The swept carpet queues: ") + Error, FAccess::ScheduleAutoRecasts(*F.Driver, Body, Throw.Source, Thrown, Throw, 2000, Error)))
+        { return false; }
+        const FVector Point = F.Foot(Holder) + FVector(0, 600, 0);
+        F.Now(2050);
+        bGood &= TestTrue(TEXT("A ground aim is taken"), F.Driver->SubmitBarrageAim(Caller, Life, 8, FVector::ZeroVector, Point));
+        FLDCombatAction Blast = Queued[1].Action;
+        FAccess::AimBarrageShot(*F.Driver, Body, F.Actor(Holder), Blast);
+        bGood &= TestTrue(TEXT("The second blast lands two radii past the latest point along the new throw"),
+            FMath::IsNearlyEqual(Blast.TargetPoint.X, Point.X, .01) && FMath::IsNearlyEqual(Blast.TargetPoint.Y, Point.Y + 2. * Radius, .01));
+    }
     Queued.Reset();
     FLDCombatAction Repeat = Action;
     Repeat.bAutoRecast = true;

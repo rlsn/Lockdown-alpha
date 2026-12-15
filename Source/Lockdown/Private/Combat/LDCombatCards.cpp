@@ -343,11 +343,21 @@ bool ALDCombatDirector::CompileActive(const FLDAttributeProjection& Projection, 
 
 void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 AreaBp)
 {
+    ScaleReleaseArea(Terms,AreaBp,AreaBp);
+}
+
+void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 RadiusBp, int64 BandBp)
+{
     using namespace LDCombatCardsDetail;
-    Terms.AreaBp=Terms.AreaBp/10000*AreaBp+Terms.AreaBp%10000*AreaBp/10000;
-    const auto Scale=[AreaBp](FLDDemoRational& Cm) { if (Cm.Numerator>0) { Cm=ScaleRational(Cm,AreaBp); } };
-    LDQuantity::ForEachTarget(ELDQty::Area,Terms.Target,Scale);
-    LDQuantity::ForEachEffect(ELDQty::Area,Terms.Values,[&Scale](FLDDemoEffectDefinition&, FLDDemoRational& Cm) { Scale(Cm); });
+    using EShape=LDQuantity::EAreaShape;
+    const int64 AreaBp=RadiusBp;
+    Terms.AreaBp=Terms.AreaBp/10000*RadiusBp+Terms.AreaBp%10000*RadiusBp/10000;
+    Terms.BandAreaBp=Terms.BandAreaBp/10000*BandBp+Terms.BandAreaBp%10000*BandBp/10000;
+    const auto Scale=[RadiusBp,BandBp](FLDDemoRational& Cm, EShape Shape)
+    { if (Cm.Numerator>0) { Cm=ScaleRational(Cm,Shape==EShape::Band ? BandBp : RadiusBp); } };
+    LDQuantity::ForEachTargetArea(Terms.Target,Scale);
+    LDQuantity::ForEachEffect(ELDQty::Area,Terms.Values,[&Scale](FLDDemoEffectDefinition& Effect, FLDDemoRational& Cm)
+    { Scale(Cm,LDQuantity::AreaShapeOf(Effect.GetOp())); });
     // A pull toward the centre still reaches the centre from the grown edge: it pulls as much farther, and the push it turns
     // grows by the same length (what the push flings past the pull stays as it was).
     if (Terms.PullTerms.IsSet() && Terms.PullTerms->bCenterOnly && Terms.PullTerms->DistanceCm.Numerator>0 && AreaBp>10000)
@@ -368,7 +378,7 @@ void LDCombatSourceRules::PierceFlightShape(const FLDDemoTargetDefinition& Fligh
 {
     using namespace LDCombatCardsDetail;
     OutSpeedCmPerSec=Cm(Flight.ProjectileSpeedCmPerSec)+FMath::Max(Terms.TravelSpeedBonusCmPerSec,0.);
-    OutRadiusCm=Cm(Flight.ProjectileRadiusCm)*double(FMath::Max<int64>(Terms.AreaBp,1))/10000.;
+    OutRadiusCm=Cm(Flight.ProjectileRadiusCm)*double(FMath::Max<int64>(Terms.BandAreaBp,1))/10000.;
 }
 
 ELDCombatElement LDCombatSourceRules::ReleaseElement(const FLDDemoAbilityValues& Values)
@@ -482,7 +492,8 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         Terms.AutoRecastScaleBp=FMath::Max(Terms.AutoRecastScaleBp,Ref.Effect.MultiplierBp);
     }
     // Phase 2E 连珠炮: the host's release fires a barrage, never beside a repeat (再来一遍) or a fan (天女散花): they exclude each
-    // other, so a skill carrying either keeps it and fires no barrage. Copies add no shots.
+    // other, so a skill carrying either keeps it and fires no barrage. Copies add no shots; Review1-A: a further copy adds its
+    // follow-up share at the copy share (LDEffectOps::ScaleCopy, 40% + 65% x 40%), never past a whole shot.
     if (Source.Kind==ELDCombatSourceKind::Learned && Terms.AutoRecasts==0 && !Has(ELDDemoEffectOp::ProjectileFan))
     {
         TArray<FLDPassiveEffectRef> Barrages;
@@ -495,7 +506,9 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
             const double Rate=Speed.Denominator>0 ? double(Speed.Numerator)/double(Speed.Denominator) : 0.;
             Terms.BarrageShots=BarrageShots(Fire.Count,Fire.BasicCount,Rate,Cm(Fire.StepRate));
             Terms.BarrageWindowMs=Fire.DurationMs;
-            Terms.BarrageScaleBp=Fire.RatioBp;
+            Terms.BarrageScaleBp=0;
+            for (const FLDPassiveEffectRef& Ref : Barrages) { Terms.BarrageScaleBp+=FMath::Max<int64>(Ref.Effect.RatioBp,0); }
+            Terms.BarrageScaleBp=FMath::Min<int64>(Terms.BarrageScaleBp,10000);
             Terms.BarrageBreakBp=Fire.MultiplierBp;
         }
     }
@@ -670,7 +683,13 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         if (bNonAttack && Content) { LDSkillCraft::AddNonAttack(Content->Get().Parameters.NonAttack,Passives); }
         AreaDeltaBp+=Passives.AreaBp;
     }
-    if (AreaDeltaBp>0) { ScaleReleaseArea(Terms,10000+AreaDeltaBp); }
+    // 战术专精's area grows the covered ground (Review1-A): radii by the root of its factor, band widths by the factor itself;
+    // every other area term grows both alike.
+    if (AreaDeltaBp>0 || Passives.SurfaceBp>0)
+    {
+        const int64 DeltaBp=FMath::Max<int64>(AreaDeltaBp,0), SurfaceBp=FMath::Max<int64>(Passives.SurfaceBp,0);
+        ScaleReleaseArea(Terms,10000+DeltaBp+LDSkillCraft::RadiusDeltaBp(SurfaceBp),10000+DeltaBp+SurfaceBp);
+    }
     if (RangeBp>0)
     {
         LDQuantity::ForEachTarget(ELDQty::Reach,Terms.Target,[RangeBp](FLDDemoRational& Cm) { Cm=ScaleRational(Cm,10000+RangeBp); });
@@ -2481,7 +2500,7 @@ bool ALDCombatDirector::MakeBasicStrike(const FLDBodyCombatState& Body, const FL
 
 // ---------------------------------------------------------------- K06 repeats
 
-bool ALDCombatDirector::ScheduleAutoRecasts(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
+bool ALDCombatDirector::ScheduleAutoRecasts(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
     const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action, int64 NowMs, FString& Error)
 {
     if (Action.bAutoRecast || Source.Kind!=ELDCombatSourceKind::Learned) { return true; }
@@ -2518,7 +2537,10 @@ bool ALDCombatDirector::RunAutoRecasts(int64 NowMs, FString& Error)
         if (!Body || !Actor || Body->bPendingDeath) { continue; }
         ELDCombatReject Reject=ELDCombatReject::None;
         LastReleaseChain=FGuid();
-        if (!ReleaseAbility(*Actor,*Body,Repeat.Action,Reject,Error)) { return false; }
+        // 连珠炮 (Review1-A): a follow-up shot reads its caster's latest aim for the barrage as it fires.
+        FLDCombatAction Shot=Repeat.Action;
+        AimBarrageShot(*Body,*Actor,Shot);
+        if (!ReleaseAbility(*Actor,*Body,Shot,Reject,Error)) { return false; }
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_AUTO_RECAST t=%lld src=%s active=%s share_bp=%lld result=%u"),NowMs,
             *LDLog::Id(Body->Victim.EntityId),*Repeat.Action.Source.DefinitionId.ToString(),Repeat.Action.AutoRecastScaleBp,uint32(Reject));
         // 连珠炮 (Phase 2E): a shot that cannot fire (a locked target past the break, a lost target) ends its barrage.

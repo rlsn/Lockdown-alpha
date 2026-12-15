@@ -42,7 +42,7 @@
 
 配成的配方（`LDSkillCraft::MatchRecipe`）给技能加一次自己的效果行，算作这个技能上多装的一张构筑牌，但不占容量、没有成本、不进条款和装配判断。入口只有 `LDSkillCraft::SkillRecipe`（按序号取这个技能上的牌和元素去匹配，等级取其中最低的）和 `RecipeRows`（按等级成长；`ground_mark` 用配方的 `ground_element`；这种投送送不出的载荷行不生效，不拒牌）。载荷行由 `Compose` 在所有牌之后用 `AddCopy` 合入（区域行进 `layer_card` 那张牌的地面层；合不进去时技能保持牌给的样子）；修正行由 `CollectCardEffects` 按技能补一条引用（`Key` 是配方 id，`Serial` 为 0）；`Project` 把配方的 op 并进 `CardOps`。服务器编译、构筑页预览（`LDHUD::CraftTerms` 带元素）、构筑环、工坊和 AI（`AI.RecipeScore`）读的都是这一处，所以预览和释放一致。数据见 `content.json` 的 `recipes[].effects`；导入器和 `DemoContent.py` 拒绝成本行、需要自己命中的附带行、没有 `layer_card` 的区域行和没有元素的 `ground_mark`。
 
-同名多张（Phase 2E）：`Compose` 与 `CollectCardEffects` 按位置（技能或本体）数同名牌的第几张，第 2 张起经 `LDEffectOps::ScaleCopy` 按 `CARDS.DuplicateCopyShare` 缩放强度字段，配成的配方要求的张数（`LDSkillCraft::RecipeCopiesOf`）按整张；同一位置上没有配方要求的 2 张同名牌让技能进入二阶形态（`LDSkillCraft::SkillEvolved`，只影响外观）。`rapid_fire`、`sweet_spot`、`head_on`（Phase 2E 第 2 部分）的字段是发数、几何比例与倍率，不打折。
+同名多张（Phase 2E）：`Compose` 与 `CollectCardEffects` 按位置（技能或本体）数同名牌的第几张，第 2 张起经 `LDEffectOps::ScaleCopy` 按 `CARDS.DuplicateCopyShare` 缩放强度字段，配成的配方要求的张数（`LDSkillCraft::RecipeCopiesOf`）按整张；同一位置上没有配方要求的 2 张同名牌让技能进入二阶形态（`LDSkillCraft::SkillEvolved`，只影响外观）。`rapid_fire`、`sweet_spot`、`head_on`（Phase 2E 第 2 部分）的发数、几何比例与倍率不打折；Review1-A 起 `rapid_fire` 的每发份额 `ratio` 与自定义字段 op 的强度项（`ScaleCopy` 里逐个列出）按份额缩放。
 
 动作化构筑牌（Phase 2E 第 2 部分）：`rapid_fire`、`sweet_spot`、`head_on`、`hp_lead`、`guard_rebound`、`crowd_surge`、`quick_wit` 是只在牌上的构筑修饰 op（字段表行在 `LDEffectOps.cpp`），处理器在 `LDCombatCards2E.cpp`；`heal` 新增可选的 `first_ratio`/`window` 成对字段（回春分段），`lifesteal` 改为 `max_hp_ratio`/`monster_ratio`，`hit_refund` 新增 `fresh_ratio`/`mark`/`window`，`juggle` 新增 `extend`。规则见[战斗与成长](COMBAT_AND_GROWTH.md)。
 
@@ -80,8 +80,11 @@ Phase 2A 起 Q/W/E 的卡面行各有骨架（数值在 `content.json` 的 `craf
   `FLDCombatTrack::CutReadyAt` / `RefreshReadyAt`，不直接写 `ReadyAtMs`（休息开场与开发测试的整体清冷却除外）。
 - 王牌·E 原生聚能：`CompileRelease` 末尾对 E 槽 `ScaleReleaseArea(SKILL.AceShapeScale)` 并把击退的钉墙升级眩晕抬到 `SKILL.AceWallStunSec`，
   `FLDCombatActiveTerms::bAceEmpowered` 标记；撞墙的结果只由 `LDCombatSourceRules::WallImpactOutcome` 决定（2C 钉墙 / 升级眩晕）。
-- 重招承诺窗（2C）：`CompileRelease` 最后调 `LDCombatSourceRules::ApplyCommitWindow`，重招（`LDCastLook::HeavyMoveOf`，含王牌·E）的
-  `WindupMs` 至少为载体的 `COMBAT.Commit*`；施法外观（服务器 `LDCombatObservation`、本人 `LDHUD::OwnCastView`）用同一判定打 `Commit` / `CommitControl`。
+- 重招承诺窗（2C）：`CompileRelease` 最后调 `LDCombatSourceRules::ApplyCommitWindow`，重招（`LDCastLook::HeavyMoveOf`：王牌·E、显式硬控 / 抓投，
+  或推拉至少 `COMBAT.CommitDisplaceCm`，与表现层 `PRESENTATION.ThreatDisplaceCm` 分开）的 `WindupMs` 至少为载体的 `COMBAT.Commit*`；施法外观
+  （服务器 `LDCombatObservation`、本人 `LDHUD::OwnCastView`）用同一判定打 `Commit` / `CommitControl`，危险框只画带 `Commit` 的施法。
+- 区域按面积长（Review1-A）：`ScaleReleaseArea(Terms, RadiusBp, BandBp)` 按 `LDQuantity::AreaShapeOf` / `ForEachTargetArea` 分开径向尺寸（`AreaBp`）与条带宽度
+  （弹道半径、线宽、胶带长度，`BandAreaBp`）；战术专精的 `FLDSkillPassiveTerms::SurfaceBp` 让径向乘 √(1 + 增益)、条带乘 1 + 增益，其余区域项两者同乘。
 - 白板五维线性共鸣：`CompileRelease` 在合成后把卡面自带伤害行的 `ap_ratio` 换成 `BlankScaleTermP2`（读 `FLDAttributeProjection::StatPoints`）。
 
 ## 构筑预览与弹速

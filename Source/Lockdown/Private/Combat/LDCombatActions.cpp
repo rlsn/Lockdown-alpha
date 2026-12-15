@@ -1097,12 +1097,10 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
         Gate.ChargeMs=Track->LastDurationMs;
     }
     Gate.MomentumP2=Body->Resources.MomentumP2;
-    // The release's own cost (ReleaseAbility): nothing for the innate dash or a K12 health payment.
-    const bool bInnateEntry=Source.Kind==ELDCombatSourceKind::Innate;
-    Gate.MomentumCostP2=bInnateEntry || Terms.HPCostBpPerMomentum>0 ? 0 : ValuesDef->MomentumCostP2;
+    // The release's own cost (ReleaseAbility, EffectiveMomentumCostP2): nothing for the innate dash or a K12 health payment;
     // 脑子转得快 (Phase 2E): inside its window another skill's release costs that much less (ReleaseAbility spends the window).
-    if (const int64 QuickCutBp=QuickWitCutBp(*Body,Source,Now); QuickCutBp>0 && Gate.MomentumCostP2>0)
-    { Gate.MomentumCostP2-=Gate.MomentumCostP2/10000*QuickCutBp+Gate.MomentumCostP2%10000*QuickCutBp/10000; }
+    const bool bInnateEntry=Source.Kind==ELDCombatSourceKind::Innate;
+    Gate.MomentumCostP2=EffectiveMomentumCostP2(*Body,Source,Terms,Now);
     // 分期: a holder short of the cost starts the release; ReleaseAbility turns the shortfall into cooldown.
     if (InstallmentApplies(*Body,bInnateEntry,Terms.HPCostBpPerMomentum>0,Gate.MomentumCostP2)) { Gate.MomentumCostP2=Gate.MomentumP2; }
     if (bSplitSegment) { Gate.MomentumCostP2=0; }
@@ -1795,13 +1793,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         LDCombatSourceRules::ScaleReleaseEffects(Terms,Action.AutoRecastScaleBp,true);
     }
     ApplyArcaneRune(Body, Source, Now, Terms);
-    // 脑子转得快 (Phase 2E): a release of another skill inside the window costs less momentum (spent once it pays below).
+    // 脑子转得快 (Phase 2E): a release of another skill inside the window costs less momentum (spent once it pays below); the
+    // same cut the admission and the owner read model priced (EffectiveMomentumCostP2).
     const int64 QuickCutBp=Action.bAutoRecast ? 0 : QuickWitCutBp(Body,Source,Now);
-    if (QuickCutBp>0 && Terms.Values.MomentumCostP2>0)
-    {
-        const int64 Cost=Terms.Values.MomentumCostP2;
-        Terms.Values.MomentumCostP2=Cost-(Cost/10000*QuickCutBp+Cost%10000*QuickCutBp/10000);
-    }
+    Terms.Values.MomentumCostP2=LDCombatSourceRules::QuickWitCostP2(Terms.Values.MomentumCostP2,QuickCutBp);
     // 连珠炮 (Phase 2E): a barrage's follow-up shot is a derived copy without its push (BuildReleasePayload marks it).
     if (Action.BarrageShot>0)
     {

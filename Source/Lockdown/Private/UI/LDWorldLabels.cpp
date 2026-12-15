@@ -706,7 +706,8 @@ namespace
             Ink.Path(Arrow, Color, Tell.ComboStep == 3 ? 2.7f : 2.05f);
             return;
         }
-        // Phase 2C danger frame (LDCastLook::DangerFrameOf): a heavy move or heavy tier draws thin outlines and a scan line
+        // Phase 2C danger frame (LDCastLook::DangerFrameOf): a heavy move (Review1-A: a 王牌·E, a hard control or grab, or a push
+        // of at least COMBAT.CommitDisplaceCm) draws thin outlines and a scan line
         // sweeping its inside with the windup (never a solid fill), in crimson or burnt orange only, lifted over the element
         // decals; another body's frame far from the local body dims.
         const double ObserverCm = Ink.bObserver ? FVector::Dist2D(Ink.ObserverFoot, Tell.Feet) : -1.;

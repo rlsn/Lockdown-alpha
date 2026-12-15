@@ -7,7 +7,7 @@
 
 | 要找 | 在 `content.json` 的哪里 |
 | --- | --- |
-| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、按槽最短复用间隔 `SKILL.<Q|W|E>MinReuseSec`、王牌·E 原生聚能 `SKILL.Ace*`、白板五维共鸣每点 `SKILL.BlankScale*PerPoint`、战术专精的劲耗 / 冷却比例与统一增益、势大力沉的弹速档与飞行伤害 / 击退上限）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`COMMISSION.*`（个人委托）、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`（含 Phase 2C 的重招承诺窗 `COMBAT.Commit*`、钉墙 `COMBAT.Pin*`、被动抗推下限 `COMBAT.PassivePushKeepFloor`、馊削盾 `COMBAT.RotShieldCut`）、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*`（含方向弹道的速度外观分档 `PRESENTATION.Flight*`、重招危险框 `PRESENTATION.ThreatFar*` / `ThreatFrameLiftCm`） |
+| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、按槽最短复用间隔 `SKILL.<Q|W|E>MinReuseSec`、王牌·E 原生聚能 `SKILL.Ace*`、白板五维共鸣每点 `SKILL.BlankScale*PerPoint`、战术专精的劲耗 / 冷却比例与统一增益、势大力沉的弹速档与飞行伤害 / 击退上限）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`COMMISSION.*`（个人委托）、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`（含 Phase 2C 的重招承诺窗 `COMBAT.Commit*`（含重推门槛 `COMBAT.CommitDisplaceCm`）、钉墙 `COMBAT.Pin*`、被动抗推下限 `COMBAT.PassivePushKeepFloor`、馊削盾 `COMBAT.RotShieldCut`）、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*`（含方向弹道的速度外观分档 `PRESENTATION.Flight*`、重招危险框 `PRESENTATION.ThreatFar*` / `ThreatFrameLiftCm`） |
 | 公式与跨域政策的选择 | `formulas`、`policies`（下节解释） |
 | 角色、白板卡面、五维 | `character`、`abilities`（12 行 `craft_<q|w|e>_<卡面>`；方向白板裸弹速 4,000 cm/s，弹速牌都在它上面合成；Phase 2A 三槽骨架：Q 冷却 4.0 s / 劲耗 20 / 前摇 −15%，W 5.5 s / 25 / 射程与作用半径 +12%，E 8.0 s / 35，锁定与自身卡面按同比例保留溢价）、`stats` |
 | 被动牌与构筑牌 | `cards`（`form: body` 被动牌，`form: build` 构筑牌；`vocab`、`requires`、`exclusive`、`craft_cost`、`effects`） |
@@ -72,19 +72,23 @@
 
 - 三槽骨架写进 `craft_*` 行：方案的「基础冷却 / 劲耗」取投掷与方向卡面（原 5 s / 25）的值，锁定与自身卡面按同比例保留原溢价——Q ×0.8 / ×0.8（锁定 4.8 s / 24），W ×1.1 / ×1（锁定 6.6 s / 30），E ×1.6 / ×1.4（锁定 9.6 s / 42）。
   前摇 −15% 按毫秒向下取整（0.25→0.212、0.2→0.17、0.15→0.127 s）；W 射程、落点、内圈、弹道与自身半径 ×1.12。按比例保留溢价是对方案的解读，待 PO 确认。
-- 最短复用 `SKILL.QMinReuseSec` 1.7 / `WMinReuseSec` 2.4 / `EMinReuseSec` 3.5 s；王牌·E `SKILL.AceShapeScale` 1.3、`SKILL.AceWallStunSec` 0.5 s。
+- 最短复用 `SKILL.QMinReuseSec` 1.7 / `WMinReuseSec` 2.4 / `EMinReuseSec` 3.5 s；王牌·E `SKILL.AceShapeScale` 1.3、`SKILL.AceWallStunSec` 0.65 s
+  （Review1-A 用户拍板统一为 0.65 s，取代方案 01 节 0.5 s 与 02 节「0.6–0.8 s」两种写法）。
 - 战术专精 `SKILL.NonAttackCostRatio` 0.5、`SKILL.NonAttackCooldownRatio` 0.7、`SKILL.NonAttackGainRatio` 0.45（替换旧的按卡面补偿表，旧键已删）。
-  「区域面积 +45%」按现有「范围」语义作用于半径（与旧的投掷范围补偿、K07 相同），待 PO 确认是否改为按面积。
+  「区域面积 +45%」按面积计（Review1-A）：圆形 / 径向尺寸（区域与落点半径及内圈、扇形射程、陷阱触发圈、造物的身体与墙长）乘 √1.45 ≈ 1.2042
+  （`LDSkillCraft::RadiusDeltaBp`，按 bp 取整，面积 ×1.4501）；只有一边随区域变的条带（弹道 / 直线的宽度、胶带长度）乘 1.45，覆盖面积同样 +45%。
 - 白板五维共鸣 `SKILL.BlankScale<维>PerPoint` 五维都取 6（= 脑力每点技能强度）：方案未给每维权重，按「各维已投点数占比加权、总系数等于原技能强度系数」实现，待 PO 确认。
 
 ## 2026-12-16 Phase 2C 战斗语法底座（总方案已批准）
 
-- 重招承诺窗 `COMBAT.CommitProjectileSec` 0.35 / `CommitGroundSec` 0.45 / `CommitLockSec` 0.5 s。重招判定：眩晕、落点中心眩晕、推或拉至少
-  `PRESENTATION.ThreatDisplaceCm` 150 cm、换位、拴绳，或任意王牌·E 释放（「重推」门槛沿用现有威胁档的位移阈值，方案未单列）。扇形归「地面 / 自环」窗。
-  影响：例如快手·Q 方向 + 重击（推 200 cm）前摇 0.17 → 0.35 s，王牌·E 方向前摇 0.2 → 0.35 s。
+- 重招承诺窗 `COMBAT.CommitProjectileSec` 0.35 / `CommitGroundSec` 0.45 / `CommitLockSec` 0.5 s。重招判定（Review1-A 用户拍板，与表现层
+  `PRESENTATION.ThreatDisplaceCm` 150 cm 解耦）：王牌·E 释放、显式硬控 / 抓投（眩晕、落点中心眩晕、换位、拴绳），或推 / 拉至少
+  `COMBAT.CommitDisplaceCm` 320 cm。只有重招进入承诺窗前摇下限与危险框扫描；扇形归「地面 / 自环」窗。
+  影响：快手·Q / 战术·W 上的普通推人牌（重击 200 cm、引力 180 cm、钩索 220 cm）恢复原前摇（快手·Q 方向 + 重击 0.17 s）；两张重击在锁定上（330 cm）
+  或炮弹配方（400 cm）仍是重招；王牌·E 方向前摇 0.2 → 0.35 s 不变。威胁档（命中特效的重档）仍按 150 cm。
 - 钉墙 `COMBAT.PinMinRemainingCm` 80 cm、`COMBAT.PinSec` 0.25 s；冲击伤害 `COMBAT.PinImpact` 30 + `COMBAT.PinImpactADRatio` 0.3 × AD——方案未给伤害，
-  沿用拿你当球踢 `push_crash` 现有撞击数值（与牌自带撞击伤害相加）。升级眩晕：拿你当球踢沿用其 `wall_stun` 0.6 s；王牌·E 沿用 `SKILL.AceWallStunSec` 0.5 s
-  （方案 01 节 0.5 s 与 02 节「0.6–0.8 s」不一致，按 01 节）。
+  沿用拿你当球踢 `push_crash` 现有撞击数值（与牌自带撞击伤害相加）。升级眩晕：拿你当球踢沿用其 `wall_stun` 0.6 s；王牌·E 原生聚能 `SKILL.AceWallStunSec`
+  0.65 s（Review1-A 统一值）；重做版千斤重锤第三拳沿用其 `heavy_mallet` 0.6 s。
 - 「馊掉」`COMBAT.RotShieldCut` 0.5（新护盾），治疗仍 `COMBAT.RotHealCut` 0.25。
 - 被动抗推 1 ÷（1 + Σ），下限 `COMBAT.PassivePushKeepFloor` 0.58；大块头有威慑每档 `knockback_cut` 0.1 不变（4 档 → 保留 71%，约 7.3 档触底 58%）。
 - 危险框 `PRESENTATION.ThreatFarCm` 400、`PRESENTATION.ThreatFrameLiftCm` 4；压暗系数 `PRESENTATION.ThreatFarDim` 0.4 为假设，方案只写「压暗」，待 PO 确认。
@@ -94,8 +98,10 @@
 - 预输入尾端：`COMBAT.PreInputCooldownTailSec` 0.2 s、`COMBAT.PreInputControlTailSec` 0.25 s。冷却按「下一次可用」算（多次充能取第一格回来；最短复用已在 `ReadyAtMs` 里）；
   硬控按施法门（定身只拦位移技）判断。仍受 450 ms 预输入保留时长约束，所以两个阈值都必须小于 0.45 s（`DemoContent.py` 校验）。
 - 同名双卡 `CARDS.DuplicateCopyShare` 0.65：同一位置（同一技能或本体）上同名牌的第 2 张起，按 65% 计算强度数值（基值、系数与比例、推拉冲距离、眩晕与减速时长）；
-  已配成配方要求的那几张按整张算。层数、半径、间隔、角度、速度、门槛、形状倍率（`reshape`/`flight`）和成本（`craft_cost`、`hp_cost`、`control_guard` 的保留比例）不打折，
-  自定义字段的 op（`CustomFields`，如 `self_buff`、`stat_scale`、`contact_trap`）也不打折。「数值」的范围是对方案的解读，待 PO 确认。
+  已配成配方要求的那几张按整张算。层数、半径、间隔、角度、速度、门槛、形状倍率（`reshape`/`flight`）和成本（`craft_cost`、`hp_cost`、`control_guard` 的保留比例）不打折。
+  自定义字段的 op（`CustomFields`）也按 65% 计强度项（Review1-A）：`stat_scale` 的比例与助跑重击的推距上限（窗口不变）、`self_buff` 的减伤 / 属性 / 分属性包、
+  `empower_basic`、`triggered_shield`、`knockback_impact`、`delivery_amp`、`skill_crit`、`speed_factor`、`skate_blade` 与三张成长牌的属性；元素、落点 / 陷阱的
+  形状比例不打折。连珠炮第 2 张不加发数，把它的每发份额按 65% 加到第 2 发起的每一发上（40% + 26% = 66%，不超过整发）。「数值」的范围是对方案的解读，待 PO 确认。
 - 二阶形态跃迁：没有配方要求时，一个技能上有 2 张同名牌即进入二阶形态（`LDCastLook::Evolved`），释放时出手特效 ×1.25、脚下金圈、无副色时取金色副色，并叠一声升调的亮音；
   每局每个技能第一次以二阶形态释放时，本人额外播放升级金浪与升调号角。方案没写具体形态，这里只做通用的音画升档，待 PO 确认。
 - 千斤重锤：门槛沿用卡上 `threshold` 1.2 次/秒、换算沿用 `convert_ratio` 0.3%/1%（方案的「溢出攻速」理解为超过这道线的部分——全局攻速上限
@@ -127,7 +133,7 @@
 
 | 牌 | 数值 | 假设 / 说明 |
 | --- | --- | --- |
-| 连珠炮 `build_rapid_fire` | 0.3 s 内共 3 发（攻速 ≥ 1.2 次/秒 时 4 发），第 2 发起每发 40%；锁定超出 1.2× 射程断连 | 第 4 发门槛沿用千斤重锤 1.2 次/秒；每发份额沿用该牌旧 40%；「随准星」取按键瞄准；投掷地毯间距 = 爆炸半径；自身脉冲不断连 |
+| 连珠炮 `build_rapid_fire` | 0.3 s 内共 3 发（攻速 ≥ 1.2 次/秒 时 4 发），第 2 发起每发 40%；锁定超出 1.2× 射程断连 | 第 4 发门槛沿用千斤重锤 1.2 次/秒；每发份额沿用该牌旧 40%；「随准星」（Review1-A）：第 2 发起在发射时刻读施法者最新瞄准——玩家客户端在连射窗口内节流同步准星方向与地面点，AI 实时跟踪目标的预判位；未同步时沿按键瞄准；投掷地毯间距 = 爆炸半径（沿最新投掷方向）；自身脉冲不断连 |
 | 手感火热 `build_hot_hand` | 方向 ≥65% 射程、投掷内圈 40%、自身外环 70–100%、锁定背身，只对首个目标必暴 | 原 `stat_scale crit` 撤掉 |
 | 碰瓷 / 打回去 | 第三拳：免伤、清连段、减速 30% 0.6 s；技能：眩晕 0.6 s（碰瓷原值） | 减速量 30%（`CARDS.StanceCounterSlow`）方案未给；打回去接冲刺同第三拳不眩晕，碰瓷接冲刺眩晕 |
 | 铁头功 `build_iron_head` | 抗性附伤在对方前摇 / 冲刺 / 挥拳时 ×2，并清对方连段 | — |
@@ -137,7 +143,7 @@
 | 护身 `build_guard` | 盾被敌方选手打破时 300 cm 内推开 200 cm；到期未破返还 45% 冷却 | 气浪半径沿用 `EMPOWER.GuardBurstRadiusCm` 300 cm |
 | 揍人续命 `card_punch_heal` | 第三拳命中选手回 4.5% 最大生命，野怪减半 | 营地成员装这张牌不再回血（营地牌只有普攻、没有第三拳选手目标），待 PO 确认 |
 | 一群人一起挨 `card_crowd_hit` | 范围 ×1.25；每多 1 名敌方选手 +20%，上限 +60% | 宿主须有范围 |
-| 脑子转得快 `build_quick_brain` | 3 s 内下一个其他槽技能劲耗 −50%～−75% | 冷却急速 0 → `STAT.CooldownHaste.Max` 线性插值 |
+| 脑子转得快 `build_quick_brain` | 3 s 内下一个其他槽技能劲耗 −50%～−75% | 冷却急速 0 → `STAT.CooldownHaste.Max` 线性插值；报价、可用判定、AI 与服务器扣费读同一折后价（Review1-A） |
 | 补一脚 `build_juggle` | 滑行 +0.25 s；落地补伤 25%、空中 50%、窗口 0.75 s 不变 | — |
 | 越杀越猛 `card_kill_streak` / 熟能生巧 `card_muscle_memory` / 越用越顺手 `card_practice` | 叠层 ×1.35；阵亡失去当前 35%，不低于峰值一半 | 助攻 0.5 层也 ×1.35 |
 

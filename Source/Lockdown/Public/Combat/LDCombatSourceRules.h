@@ -163,6 +163,9 @@ namespace LDCombatSourceRules
     // Grows a release's area by AreaBp: its flight or line width, a cone's reach, every area and creation radius (an impact's
     // and a trap's inner ring, a bag's body and wall). Terms.AreaBp multiplies by it.
     LOCKDOWN_API void ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 AreaBp);
+    // The same with the radii (LDQuantity::EAreaShape::Radius, Terms.AreaBp) grown by RadiusBp and the band widths (Band,
+    // Terms.BandAreaBp) by BandBp: an area grown as covered ground (战术专精 面积) passes the root of its factor for the radii.
+    LOCKDOWN_API void ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 RadiusBp, int64 BandBp);
     // 糖葫芦 on a locked release: the flight that goes on through its target takes the slot's directional flight (Flight) as
     // this release grows it: its radius by the release's area (Terms.AreaBp), its speed by what the release sends travelling
     // (Terms.TravelSpeedBonusCmPerSec).
@@ -250,8 +253,9 @@ namespace LDCombatSourceRules
     // A heavy move's commitment window by its carrier (COMBAT.Commit*): a flight or a line CommitProjectileMs, a ground point,
     // cone or self area CommitGroundMs, a locked target CommitLockMs; 0 for a dash.
     LOCKDOWN_API int64 CommitWindowMs(const FLDDemoGrammarParameters& Grammar, ELDDemoTargetMode Mode);
-    // A release's terms after the commitment rule: a heavy move (LDCastLook::HeavyMoveOf over its composed values, a 王牌·E
-    // release included) winds up at least its carrier's window. True when the windup grew.
+    // A release's terms after the commitment rule: a heavy move (LDCastLook::HeavyMoveOf over its composed values at
+    // COMBAT.CommitDisplaceCm, a 王牌·E release included) winds up at least its carrier's window; an ordinary push keeps its own
+    // windup. True when the windup grew.
     LOCKDOWN_API bool ApplyCommitWindow(const FLDDemoContentParameters& Parameters, FLDCombatActiveTerms& Terms);
     LOCKDOWN_API ELDWallSurface WallSurfaceOf(bool bCreation, bool bBlocksSight);
 
@@ -298,6 +302,8 @@ namespace LDCombatSourceRules
     // 脑子转得快: the momentum cut (bp) at cooldown haste HasteP2: RatioBp at none, rising linearly to MaxBp at HasteMaxP2
     // (STAT.CooldownHaste.Max) and beyond.
     LOCKDOWN_API int64 QuickWitBp(int64 RatioBp, int64 MaxBp, int64 HasteP2, int64 HasteMaxP2);
+    // 脑子转得快 (Review1-A): a momentum cost after a quick-wit cut of CutBp (floored, never below 0).
+    LOCKDOWN_API int64 QuickWitCostP2(int64 CostP2, int64 CutBp);
     // 再给我来一下: the share of the remaining cooldown a release returns: FreshBp on a contender without the holder's mark while
     // the slot's fresh window is open, else BaseBp.
     LOCKDOWN_API int64 RefreshShareBp(bool bFreshContender, bool bWindowOpen, int64 BaseBp, int64 FreshBp);

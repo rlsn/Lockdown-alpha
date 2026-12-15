@@ -484,6 +484,23 @@ class PlanTest(AdapterCase):
                 problems = self.requirements(subject)["problems"]
                 self.assertTrue(any(expected in item and item.startswith("IllegalDecision") for item in problems), problems)
 
+    def test_a_displace_card_needs_a_pushing_host(self):
+        # Review1-A: 补一脚 (requires displace) on a host without a push is refused before the run (it used to end every Case
+        # Invalid); a push installed on that host first lets it on.
+        build = WORKSHOP["build"]
+        cards = ["build_juggle", "build_heavy", "card_third_breath", "card_hang_on"]
+        deliver, opening, points = build[0], build[1], build[6]
+        juggle = {"step": "install", "at": "opening_rest", "card": "build_juggle", "target": "craft_q_ground"}
+        heavy = {**juggle, "card": "build_heavy"}
+        alone = self.requirements({"level_cards": cards, "build": [deliver, opening, juggle, points]})["problems"]
+        self.assertTrue(any("requires a host that displaces" in item and item.startswith("IllegalDecision") for item in alone), alone)
+        hosted = self.requirements({"level_cards": cards, "build": [deliver, opening, heavy, juggle, points]})["problems"]
+        self.assertFalse(any("displaces" in item for item in hosted), hosted)
+        removed = self.requirements({"level_cards": cards, "build": [deliver, opening, heavy,
+                                                                    {"step": "uninstall", "at": "opening_rest", "card": "build_heavy"},
+                                                                    juggle, points]})["problems"]
+        self.assertTrue(any("requires a host that displaces" in item for item in removed), removed)
+
     def test_workshop_step_shapes_are_strict(self):
         base = {"step": "install", "at": "opening_rest", "card": "build_blaze", "target": "craft_q_ground"}
         shapes = (

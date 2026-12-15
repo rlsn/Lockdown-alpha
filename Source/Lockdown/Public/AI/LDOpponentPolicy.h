@@ -101,9 +101,11 @@ struct FLDOpponentActiveTerms
     // 势大力沉: the flight damage a directional skill's speed above its slot's blank adds to its hits (bp,
     // FLDCombatActiveTerms::KineticDamageBp).
     int64 KineticDamageBp = 0;
-    // 连珠炮 (Phase 2E): the shots of its barrage (0 none) and the share each follow-up deals (FLDCombatActiveTerms).
+    // 连珠炮 (Phase 2E): the shots of its barrage (0 none), the share each follow-up deals and the window they fire over
+    // (FLDCombatActiveTerms).
     int32 BarrageShots = 0;
     int64 BarrageScaleBp = 0;
+    int64 BarrageWindowMs = 0;
 };
 
 // The points the own build allocated to one catalog stat.

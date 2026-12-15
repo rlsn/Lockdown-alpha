@@ -10484,6 +10484,11 @@
       "ms": 4000,
       "unit": "ms"
     },
+    "COMBAT.CommitDisplaceCm": {
+      "denominator": 1,
+      "numerator": 320,
+      "unit": "cm"
+    },
     "COMBAT.CommitGroundSec": {
       "ms": 450,
       "unit": "ms"
@@ -11659,7 +11664,7 @@
       "unit": "ratio"
     },
     "SKILL.AceWallStunSec": {
-      "ms": 500,
+      "ms": 650,
       "unit": "ms"
     },
     "SKILL.BlankDamageGrowthPerLevel": {

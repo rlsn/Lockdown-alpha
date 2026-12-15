@@ -130,7 +130,7 @@
         "COMBAT.ChillSec", "COMBAT.ChillAttackSlow", "COMBAT.ChillMoveSlow", "COMBAT.RotSec",
         "COMBAT.RotHealCut", "COMBAT.RotPerSec", "COMBAT.RotAPRatioPerSec", "COMBAT.ElementSkillRatio", "COMBAT.BurnSkillRatioPerSec", "COMBAT.RotSkillRatioPerSec", "COMBAT.RotTickSec",
         "COMBAT.PushSec", "COMBAT.ConductRatio", "COMBAT.OverloadRatio",
-        "COMBAT.CommitProjectileSec", "COMBAT.CommitGroundSec", "COMBAT.CommitLockSec", "COMBAT.PinMinRemainingCm", "COMBAT.PinSec",
+        "COMBAT.CommitProjectileSec", "COMBAT.CommitGroundSec", "COMBAT.CommitLockSec", "COMBAT.CommitDisplaceCm", "COMBAT.PinMinRemainingCm", "COMBAT.PinSec",
         "COMBAT.PinImpact", "COMBAT.PinImpactADRatio", "COMBAT.PassivePushKeepFloor", "COMBAT.RotShieldCut", "COMBAT.PreInputCooldownTailSec", "COMBAT.PreInputControlTailSec",
         "COMBAT.MeltRatio", "COMBAT.MethaneRatio", "COMBAT.MethaneBurnStacks", "COMBAT.MethaneRadiusCm",
         "COMBAT.FreezeRootSec", "COMBAT.FermentRotSec", "COMBAT.FermentHealCut",
@@ -437,7 +437,7 @@
         "COMBAT.RotTickSec": {"$ref": "#/$defs/positive_sec"},
        
         "COMBAT.PushSec": {"$ref": "#/$defs/positive_sec"},
-        "COMBAT.CommitProjectileSec": {"$ref": "#/$defs/sec"}, "COMBAT.CommitGroundSec": {"$ref": "#/$defs/sec"}, "COMBAT.CommitLockSec": {"$ref": "#/$defs/sec"},
+        "COMBAT.CommitProjectileSec": {"$ref": "#/$defs/sec"}, "COMBAT.CommitGroundSec": {"$ref": "#/$defs/sec"}, "COMBAT.CommitLockSec": {"$ref": "#/$defs/sec"}, "COMBAT.CommitDisplaceCm": {"$ref": "#/$defs/cm"},
         "COMBAT.PinMinRemainingCm": {"$ref": "#/$defs/cm"}, "COMBAT.PinSec": {"$ref": "#/$defs/sec"},
         "COMBAT.PinImpact": {"$ref": "#/$defs/points"}, "COMBAT.PinImpactADRatio": {"$ref": "#/$defs/multiplier"},
         "COMBAT.PassivePushKeepFloor": {"$ref": "#/$defs/probability"}, "COMBAT.RotShieldCut": {"$ref": "#/$defs/probability"},

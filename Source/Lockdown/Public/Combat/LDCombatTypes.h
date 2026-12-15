@@ -718,6 +718,10 @@ struct FLDCombatOwnerView
     UPROPERTY() ELDCombatPhase ActionPhase=ELDCombatPhase::Finished; // Accepted while a windup is pending
     UPROPERTY() uint64 ActionToken=0;
     UPROPERTY() int64 ActionReleaseAtMs=0;
+    // 连珠炮 (Review1-A): the direct request whose barrage is still firing and its last shot's authority time (0 = none): the
+    // owner client syncs its aim for it meanwhile (ALDPlayerController::ServerBarrageAim, throttled).
+    UPROPERTY() uint64 BarrageSequence=0;
+    UPROPERTY() int64 BarrageUntilMs=0;
     // Voluntary movement is blocked (Root or Stun); the client movement prediction reads it.
     UPROPERTY() bool bRooted=false;
     UPROPERTY() float MoveSpeedCmPerSec=0;

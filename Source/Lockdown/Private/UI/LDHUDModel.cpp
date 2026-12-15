@@ -6133,7 +6133,7 @@ LDHUD::FNonAttackToggle LDHUD::NonAttackToggle(const FLDProgressionView& Progres
     Out.bShown=true;
     Out.bNonAttack=IsNonAttack(Progression,Active);
     // 战术专精 replaces the slot's table the same way on every delivery.
-    Out.Gain=FString::Printf(TEXT("护盾、治疗、范围、推拉距离、造物血量 +%s"),*HudPercent(Content->Parameters.NonAttack.GainBp));
+    Out.Gain=FString::Printf(TEXT("护盾、治疗、范围面积、推拉距离、造物血量 +%s"),*HudPercent(Content->Parameters.NonAttack.GainBp));
     if(Out.bNonAttack){return Out;}
     // The server's rule on the own build: the cards that go back when the slot turns 非攻击.
     LDProgression::FBuildContext Preview;

@@ -1107,7 +1107,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("AIRDROP.FieldSeparationCm"), &P.AirdropFieldSeparationCm},
         {TEXT("PRESENTATION.ThreatWideAreaRadiusCm"), &P.ThreatWideAreaRadiusCm}, {TEXT("PRESENTATION.ThreatDisplaceCm"), &P.ThreatDisplaceCm},
         {TEXT("PRESENTATION.ThreatFarCm"), &P.Grammar.ThreatFarCm}, {TEXT("PRESENTATION.ThreatFrameLiftCm"), &P.Grammar.ThreatFrameLiftCm},
-        {TEXT("COMBAT.PinMinRemainingCm"), &P.Grammar.PinMinRemainingCm},
+        {TEXT("COMBAT.PinMinRemainingCm"), &P.Grammar.PinMinRemainingCm}, {TEXT("COMBAT.CommitDisplaceCm"), &P.Grammar.CommitDisplaceCm},
         {TEXT("TURF.DeliveryRadiusCm"), &P.TurfDeliveryRadiusCm}, {TEXT("TURF.PickupRadiusCm"), &P.TurfPickupRadiusCm},
         {TEXT("MILESTONE.MileageDistanceCm"), &P.Milestone.MileageDistanceCm}})
     {

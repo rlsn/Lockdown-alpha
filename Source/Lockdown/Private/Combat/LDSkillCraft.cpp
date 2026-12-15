@@ -94,11 +94,18 @@ void LDSkillCraft::ApplyNonAttack(const FLDDemoNonAttackParameters& Parameters, 
 
 void LDSkillCraft::AddNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDSkillPassiveTerms& Terms)
 {
-    // 战术专精 grows the same terms on every delivery: shields and heals, areas, push and pull distances and the creations' health.
+    // 战术专精 grows the same terms on every delivery: shields and heals, the covered ground of its areas, push and pull
+    // distances and the creations' health.
     Terms.RestoreBp+=Parameters.GainBp;
-    Terms.AreaBp+=Parameters.GainBp;
+    Terms.SurfaceBp+=Parameters.GainBp;
     Terms.PushBp+=Parameters.GainBp;
     Terms.HealthBp+=Parameters.GainBp;
+}
+
+int64 LDSkillCraft::RadiusDeltaBp(int64 SurfaceDeltaBp)
+{
+    if (SurfaceDeltaBp<=0) { return 0; }
+    return FMath::RoundToInt64((FMath::Sqrt(1.+double(SurfaceDeltaBp)/10000.)-1.)*10000.);
 }
 
 bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)

@@ -117,10 +117,11 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
 - **王牌·E 开放仪式**（仅本人，`LDHitFeel::AdvanceAceRite`，`ALDCharacter`）：同一局里第三个技能槽开放（R2）时在脚下播放升级的金色 `LevelUp` 身体事件；
   此后第一次放 E 镜头向后推 10 cm（`LDHitFeel::AceRecoilKickCm`，减少效果时 ×0.45）。只复用现有资源，未实机验证。
 - **威胁档**（`LDCastLook::Compose`，阈值在 `content.json` 的 `PRESENTATION.Threat*`）：重 `Heavy` = 有控制或位移标记，或伤害占比 / 大范围伤害达到阈值；打击 `Strike` = 其余有伤害或区域的；无害 `None`。
-- **重招危险框**（Phase 2C，`LDCastLook::DangerFrameOf`，世界地面墨线 `LDWorldLabels` 的 `PaintWindup`）：重招（`Commit`，硬控 / 长抓 / 王牌·E，
-  前摇至少按载体 0.35 / 0.45 / 0.50 s，见 `docs/systems/COMBAT_AND_GROWTH.md`）或重档的前摇画危险框，防视觉污染三原则：
+- **重招危险框**（Phase 2C，`LDCastLook::DangerFrameOf`，世界地面墨线 `LDWorldLabels` 的 `PaintWindup`）：只有重招（`Commit`：王牌·E、显式硬控 / 抓投、
+  推拉至少 `COMBAT.CommitDisplaceCm` 320 cm，Review1-A；前摇至少按载体 0.35 / 0.45 / 0.50 s，见 `docs/systems/COMBAT_AND_GROWTH.md`）的前摇画危险框；
+  只因 150 cm 位移或伤害占比进重档的施法仍是重档命中特效，但不画框。防视觉污染三原则：
   ① 不画实心色块：只画细外框（1.7 px），内部一条扫描线随前摇进度从脚下扫到射程（直线带）或从圆心扫到半径（圆环），扫过的 1/4、1/2、3/4 处留 30% 淡线；
-  ② 只用两色：硬控（`CommitControl`，或控制 / 位移标记）猩红 `LDCastLook::CrimsonInk`，其余（高伤、无控制的王牌·E）焦橙 `BurntOrangeInk`，框内各层不再用元素色；
+  ② 只用两色：硬控（`CommitControl`，或控制标记）猩红 `LDCastLook::CrimsonInk`，其余（无控制的王牌·E）焦橙 `BurntOrangeInk`，框内各层不再用元素色；
   他人的框离本人身体超过 `PRESENTATION.ThreatFarCm` 400 cm 时透明度乘 `PRESENTATION.ThreatFarDim` 0.4 并静音蓄力声（压暗系数为待 PO 确认的假设，方案未给数值）；
   ③ 框整体比普通地面墨线再抬高 `PRESENTATION.ThreatFrameLiftCm` 4 cm，盖过元素地面贴花。框只随施法者可见时的施法外观出现（观察规则不变：看不见施法者的观察者收不到）。
   未做实机截图验证。

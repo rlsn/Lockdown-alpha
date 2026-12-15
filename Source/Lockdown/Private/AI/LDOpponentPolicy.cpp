@@ -4035,6 +4035,7 @@ static bool ComputeEffectiveActive(const FLDOpponentSelf& Self, const FLDOpponen
     Out.KineticDamageBp = Terms.KineticDamageBp;
     Out.BarrageShots = Terms.BarrageShots;
     Out.BarrageScaleBp = Terms.BarrageScaleBp;
+    Out.BarrageWindowMs = Terms.BarrageWindowMs;
     // The compiler moves a pull that rides a knockback out of the value set; the AI reads it with the other payloads.
     if (Terms.PullTerms.IsSet()) { Out.Values.Effects.Add(Terms.PullTerms.GetValue()); }
     if (Out.bCrafted && Out.Element == ELDDemoSkillElement::None)

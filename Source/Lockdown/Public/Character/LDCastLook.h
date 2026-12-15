@@ -31,19 +31,20 @@ namespace LDCastLook
     enum class ETier : uint8 { None, Strike, Heavy };
 
     // Phase 2C 重招: a release with a commitment window (LDCombatSourceRules::ApplyCommitWindow). bControl: a hard control
-    // (a stun or a centre stun it carries, a push or pull of at least DisplaceCm, a swap) or a long grab (a tether); bAce: a
-    // 王牌·E release (its native empowerment) is heavy whatever it carries.
+    // (a stun or a centre stun it carries, a push or pull of at least CommitDisplaceCm, COMBAT.CommitDisplaceCm, a swap) or a
+    // long grab (a tether); bAce: a 王牌·E release (its native empowerment) is heavy whatever it carries. The threshold is the
+    // gameplay one, not the threat look's PRESENTATION.ThreatDisplaceCm (Review1-A).
     struct FHeavyMove
     {
         bool bHeavy = false;
         bool bControl = false;
     };
-    LOCKDOWN_API FHeavyMove HeavyMoveOf(const FLDDemoAbilityValues& Values, double DisplaceCm, bool bAce);
+    LOCKDOWN_API FHeavyMove HeavyMoveOf(const FLDDemoAbilityValues& Values, double CommitDisplaceCm, bool bAce);
 
-    // The danger frame of a cast's windup (Phase 2C, docs/systems/VFX.md): a heavy move or a heavy tier draws thin outlines
-    // and a scan line sweeping its inside with the windup, in two inks only (crimson for a hard control, burnt orange for high
-    // damage), lifted LiftCm above the ground ink so it reads over element decals. Another body's frame beyond FarCm of the
-    // local body dims to FarDim and its charge is muted; the caster's own never dims.
+    // The danger frame of a cast's windup (Phase 2C, docs/systems/VFX.md): only a heavy move (its Commit mark) draws thin
+    // outlines and a scan line sweeping its inside with the windup, in two inks only (crimson for a hard control, burnt orange
+    // otherwise: a 王牌·E without one), lifted LiftCm above the ground ink so it reads over element decals. Another body's frame
+    // beyond FarCm of the local body dims to FarDim and its charge is muted; the caster's own never dims.
     struct FDangerTerms
     {
         double FarCm = 0.;
@@ -77,6 +78,8 @@ namespace LDCastLook
         int64 AreaDamageBp = 0;
         double WideAreaRadiusCm = 0.;
         double DisplaceCm = 0.;
+        // COMBAT.CommitDisplaceCm: the push or pull that makes a heavy move (its Commit marks), apart from the look's DisplaceCm.
+        double CommitDisplaceCm = 0.;
     };
     // The terms of a caster at Level with these total stats (content parameters PRESENTATION.Threat*).
     LOCKDOWN_API FThreatTerms ThreatTermsOf(const FLDDemoContentParameters& Parameters, int32 Level, int64 ADP2, int64 APP2,

@@ -310,7 +310,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("SKILL.NonAttackGainRatio", "ratio", ".45"),
             # Phase 2A slot skeletons: each slot's shortest reuse, the ace's native empowerment and the blank's five-stat scale.
             ("SKILL.QMinReuseSec", "ms", "1.7"), ("SKILL.WMinReuseSec", "ms", "2.4"), ("SKILL.EMinReuseSec", "ms", "3.5"),
-            ("SKILL.AceShapeScale", "ratio", "1.3"), ("SKILL.AceWallStunSec", "ms", ".5"),
+            ("SKILL.AceShapeScale", "ratio", "1.3"), ("SKILL.AceWallStunSec", "ms", ".65"),
             ("SKILL.BlankScalePhysiquePerPoint", "points", "6"), ("SKILL.BlankScaleThickSkinPerPoint", "points", "6"),
             ("SKILL.BlankScaleStrengthPerPoint", "points", "6"), ("SKILL.BlankScaleBrainsPerPoint", "points", "6"),
             ("SKILL.BlankScaleAgilityPerPoint", "points", "6"),
@@ -496,7 +496,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("COMBAT.PushSec", "ms", ".12"),
             # Phase 2C combat grammar: the heavy-move commitment windows by carrier, the wall pin and the passive push floor.
             ("COMBAT.CommitProjectileSec", "ms", ".35"), ("COMBAT.CommitGroundSec", "ms", ".45"), ("COMBAT.CommitLockSec", "ms", ".5"),
-            ("COMBAT.PinMinRemainingCm", "cm", "80"), ("COMBAT.PinSec", "ms", ".25"), ("COMBAT.PinImpact", "points", "30"),
+            # Review1-A: only a push or pull of at least 320 cm commits (decoupled from the 150 cm threat look).
+            ("COMBAT.CommitDisplaceCm", "cm", "320"), ("COMBAT.PinMinRemainingCm", "cm", "80"), ("COMBAT.PinSec", "ms", ".25"), ("COMBAT.PinImpact", "points", "30"),
             ("COMBAT.PinImpactADRatio", "ratio", ".3"), ("COMBAT.PassivePushKeepFloor", "ratio", ".58"),
             # Phase 2E pre-input tails: a press inside a cooldown's last 0.2 s or a hard control's last 0.25 s waits and fires.
             ("COMBAT.PreInputCooldownTailSec", "ms", ".2"), ("COMBAT.PreInputControlTailSec", "ms", ".25"),

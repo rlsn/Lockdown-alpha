@@ -741,22 +741,96 @@ void LDEffectOps::ScaleCopy(FLDDemoEffectDefinition& Effect, int64 ShareBp)
 {
     if (ShareBp >= 10000 || ShareBp <= 0) { return; }
     const ELDDemoEffectOp Op = Effect.GetOp();
+    const auto Scale = [ShareBp](int64 Value)
+    {
+        return Value <= 0 ? Value : Value / 10000 * ShareBp + Value % 10000 * ShareBp / 10000;
+    };
+    const auto ScaleCm = [ShareBp](FLDDemoRational& Distance)
+    {
+        if (Distance.Numerator <= 0 || Distance.Denominator <= 0) { return; }
+        Distance.Numerator *= ShareBp;
+        Distance.Denominator *= 10000;
+        int64 A = Distance.Numerator, B = Distance.Denominator;
+        while (B != 0) { const int64 T = A % B; A = B; B = T; }
+        if (A > 1) { Distance.Numerator /= A; Distance.Denominator /= A; }
+    };
+    const auto ScaleStats = [&Scale, &ScaleCm](TArray<FLDDemoStatBonus>& Stats)
+    {
+        for (FLDDemoStatBonus& Bonus : Stats) { Bonus.Amount = Scale(Bonus.Amount); ScaleCm(Bonus.Cm); }
+    };
     switch (Op)
     {
     // Costs and shape factors: a second copy pays and reshapes as authored.
     case ELDDemoEffectOp::CraftCost: case ELDDemoEffectOp::HpCost: case ELDDemoEffectOp::ControlGuard:
     case ELDDemoEffectOp::Reshape: case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::AllIn:
-    // Phase 2E: a barrage's shots and share, a sweet spot's lines and a head-on factor are shapes, not strengths.
-    case ELDDemoEffectOp::RapidFire: case ELDDemoEffectOp::SweetSpot: case ELDDemoEffectOp::HeadOn:
+    // Phase 2E: a sweet spot's lines and a head-on factor are shapes, not strengths.
+    case ELDDemoEffectOp::SweetSpot: case ELDDemoEffectOp::HeadOn:
+        return;
+    // Review1-A: a barrage's shot count, window, threshold and break stay its shape; the share each follow-up shot deals is its
+    // strength, so a second copy adds its share at the copy share (the compile sums the copies' shares).
+    case ELDDemoEffectOp::RapidFire:
+        Effect.RatioBp = Scale(Effect.RatioBp);
+        return;
+    // Review1-A: the ops read by their own hooks (CustomFields) scale their strength terms too: amounts, coefficients and
+    // shares, the stats they lend, a push's run-up distance and a control's length. Their cadence, counts, radii, windows,
+    // thresholds and elements stay as authored.
+    case ELDDemoEffectOp::SelfBuff:
+        Effect.RatioBp = Scale(Effect.RatioBp);
+        ScaleStats(Effect.Stats);
+        for (FLDDemoStatPackage& Package : Effect.ByStat) { ScaleStats(Package.Stats); Package.ReceiveBp = Scale(Package.ReceiveBp); }
+        return;
+    case ELDDemoEffectOp::EmpowerBasic:
+        Effect.BaseP2 = Scale(Effect.BaseP2);
+        Effect.ADRatioBp = Scale(Effect.ADRatioBp);
+        Effect.APRatioBp = Scale(Effect.APRatioBp);
+        Effect.LimitP2 = Scale(Effect.LimitP2);
+        if (Effect.ExtraDurationMs > 0) { Effect.ExtraDurationMs = FMath::Max<int64>(1, Scale(Effect.ExtraDurationMs)); }
+        ScaleStats(Effect.Stats);
+        return;
+    case ELDDemoEffectOp::TriggeredShield:
+        Effect.BaseP2 = Scale(Effect.BaseP2);
+        Effect.MaxHPRatioBp = Scale(Effect.MaxHPRatioBp);
+        Effect.SecondaryRatioBp = Scale(Effect.SecondaryRatioBp);
+        return;
+    case ELDDemoEffectOp::KnockbackImpact:
+        Effect.BaseP2 = Scale(Effect.BaseP2);
+        Effect.ADRatioBp = Scale(Effect.ADRatioBp);
+        Effect.APRatioBp = Scale(Effect.APRatioBp);
+        Effect.MaxHPRatioBp = Scale(Effect.MaxHPRatioBp);
+        Effect.ResistRatioBp = Scale(Effect.ResistRatioBp);
+        if (Effect.SecondaryDurationMs > 0) { Effect.SecondaryDurationMs = FMath::Max<int64>(1, Scale(Effect.SecondaryDurationMs)); }
+        return;
+    case ELDDemoEffectOp::StatScale:
+        // build_run_hit's run-up: its share of the move speed and the push it adds at most (its window stays).
+        Effect.RatioBp = FMath::Max<int64>(1, Scale(Effect.RatioBp));
+        ScaleCm(Effect.DistanceCm);
+        return;
+    case ELDDemoEffectOp::DeliveryAmp:
+        Effect.RatioBp = Scale(Effect.RatioBp);
+        Effect.SecondaryRatioBp = Scale(Effect.SecondaryRatioBp);
+        Effect.MultiplierBp = Scale(Effect.MultiplierBp);
+        Effect.CostRatioBp = Scale(Effect.CostRatioBp);
+        return;
+    case ELDDemoEffectOp::SkillCrit:
+        Effect.RatioBp = Scale(Effect.RatioBp);
+        ScaleStats(Effect.Stats);
+        return;
+    case ELDDemoEffectOp::KillGrowth: case ELDDemoEffectOp::ControlGrowth: case ELDDemoEffectOp::HitGrowth:
+        ScaleStats(Effect.Stats);
+        return;
+    case ELDDemoEffectOp::SpeedFactor:
+        Effect.RatioBp = FMath::Max<int64>(1, Scale(Effect.RatioBp));
+        return;
+    case ELDDemoEffectOp::SkateBlade:
+        Effect.BaseP2 = Scale(Effect.BaseP2);
+        Effect.APRatioBp = Scale(Effect.APRatioBp);
+        ScaleStats(Effect.Stats);
         return;
     default:
         break;
     }
+    // The other ops with their own hooks have no strength of their own (an element, a shape, a cost).
     if (Of(Op).Flags & CustomFields) { return; }
-    const auto Scale = [ShareBp](int64 Value)
-    {
-        return Value <= 0 ? Value : Value / 10000 * ShareBp + Value % 10000 * ShareBp / 10000;
-    };
     for (const FFieldRow& Row : Fields(Op))
     {
         const FStringView Key(Row.Key);
@@ -772,18 +846,7 @@ void LDEffectOps::ScaleCopy(FLDDemoEffectDefinition& Effect, int64 ShareBp)
             { Effect.*Row.Fixed = Scale(Effect.*Row.Fixed); }
             break;
         case EFieldKind::Cm:
-            if (Row.Rational && Key == TEXT("distance"))
-            {
-                FLDDemoRational& Distance = Effect.*Row.Rational;
-                if (Distance.Numerator > 0 && Distance.Denominator > 0)
-                {
-                    Distance.Numerator *= ShareBp;
-                    Distance.Denominator *= 10000;
-                    int64 A = Distance.Numerator, B = Distance.Denominator;
-                    while (B != 0) { const int64 T = A % B; A = B; B = T; }
-                    if (A > 1) { Distance.Numerator /= A; Distance.Denominator /= A; }
-                }
-            }
+            if (Row.Rational && Key == TEXT("distance")) { ScaleCm(Effect.*Row.Rational); }
             break;
         case EFieldKind::PositiveSec:
             // The length of a control the copy lays (a stun, a slow); every other time is cadence or a window.

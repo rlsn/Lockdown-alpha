@@ -15,3 +15,6 @@ DEV 实验工具（不是产品模式）：在无画面 Listen Host（固定步�
 - **无效样本**单列原因、不进分母（如 `NoEngagement`、`NeverCast`）；判读规则变化时 Adapter 版本递增，旧证据用 `analyze --rejudge` 重判。
 - **房主开关**（`empower`、`host_switches`）作用于整个进程，记入 `runner.json engine_switches`，记录与场景不符整批判 `Invalid`；off/on 对照是同一组种子的两次运行。
 - `duel_site` 的 `clear_camps: true` 是评估夹具，开场后全部营地离场且不再刷新。
+- **装牌前提先查**（Review1-A）：Adapter 在计划阶段按能力表核对每个 `install`：要求宿主能推人的构筑牌（`requires: displace`，如补一脚）必须装在
+  卡面或之前装上的牌已带推 / 拉 / 书包的技能上，否则整臂判 `IllegalDecision`、不开跑（以前要跑完才逐局 `Invalid`）。补一脚对照臂因此带一张重击作推人宿主
+  （`Scripts/BuildEvaluationManifests/p2-final-paired.json` 的 `juggle` 臂）。

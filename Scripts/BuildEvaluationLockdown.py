@@ -66,6 +66,9 @@ ELEMENTS = {"fire": "Fire", "water": "Water", "electric": "Electric"}
 # A card's place by its form (ELDCardTargetKind log names); a build or skill card names its crafted skill instead.
 CARD_PLACES = {"dash": "Dash", "body": "Body"}
 FORM_PLACE = {"dash": "dash", "body": "body", "skill": None, "build": None}
+# The payload ops that give a crafted skill its displace term (LDEffectOps Clauses C(Displace)): a build card that requires
+# "displace" (补一脚) needs one of them on its host, from its delivery or a card installed on it before.
+DISPLACE_OPS = frozenset({"knockback", "pull", "bag"})
 # Planned build steps: their capability decision, the authority kind (ELDBuildCommandKind) and their fields. Card steps are
 # logged as LD_CARD, the others as LD_BUILD.
 STEPS = {
@@ -176,6 +179,7 @@ def describe(project_root):
         mechanics[card["id"]] = {
             "status": "Supported", "kind": "card", "form": card["form"], "type": card["type"], "vocab": list(card["vocab"]),
             "choose_element": list(card.get("choose_element", [])),
+            "requires": list(card.get("requires", [])),
             "effect_ops": [effect["op"] for effect in card.get("effects", [])],
             "evidence": CATALOG_EVIDENCE}
     places = sorted(anchor["id"] for anchor in world["anchors"] if anchor["kind"] in PUBLIC_PLACE_KINDS)
@@ -421,6 +425,8 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
     for card in level_cards:
         received[card] = received.get(card, 0) + 1
     installed = {}
+    # The build cards each crafted skill holds, in install order.
+    hosted = {}
     allocated = 0
     field = False
     mechanics, decisions, problems = set(), set(), []
@@ -471,12 +477,24 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
                 problem(f"{card} {'chooses one of ' + str(choices_of) if choices_of else 'takes no element'}")
             elif "element" in step and step["element"] not in choices_of:
                 problem(f"{card} chooses one of {choices_of}")
+            if not place and "displace" in row.get("requires", ()):
+                ops = set(rows.get(target, {}).get("effect_ops", ()))
+                for held in hosted.get(target, ()):
+                    ops.update(rows.get(held, {}).get("effect_ops", ()))
+                if not ops & DISPLACE_OPS:
+                    problem(f"{card} requires a host that displaces: install a push or pull card on {target} before it")
+            if not place:
+                hosted.setdefault(target, []).append(card)
             installed[card] = installed.get(card, 0) + 1
         elif kind == "uninstall":
             if not installed.get(card):
                 problem(f"no copy of {card} is installed by an earlier step")
             else:
                 installed[card] -= 1
+                for cards in hosted.values():
+                    if card in cards:
+                        cards.remove(card)
+                        break
         elif kind == "allocate_points":
             wrong = [stat for stat in step["points"] if rows[stat]["kind"] != "stat"]
             if wrong:
