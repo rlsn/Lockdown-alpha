@@ -54,12 +54,16 @@ struct FLDEmblem
     bool IsCarried() const { return Carrier.IsValid(); }
 };
 
-// A carrier standing in a gate: the delivery lands at DueAtMs unless he leaves, dies or is hard-controlled first.
+// A carrier standing in a gate: the delivery lands at DueAtMs unless he leaves, dies or is hard-controlled first. While
+// another eligible contender stands in the same gate the channel is held: DueAtMs is 0 and KeptMs keeps the progress,
+// which runs on from there once the gate is clear.
 struct FLDTurfDelivery
 {
     FName Gate;
     int64 StartedAtMs = 0;
     int64 DueAtMs = 0;
+    int64 KeptMs = 0;
+    bool bHeld = false;
 };
 
 struct FLDTurfScore
@@ -69,7 +73,8 @@ struct FLDTurfScore
     int64 ReachedAtMs = 0;
 };
 
-enum class ELDTurfEventKind : uint8 { Minted, Dropped, PickedUp, Expired, DeliveryStarted, DeliveryBroken, Delivered };
+enum class ELDTurfEventKind : uint8 { Minted, Dropped, PickedUp, Expired, DeliveryStarted, DeliveryBroken, Delivered, DeliveryHeld,
+    DeliveryResumed };
 
 struct FLDTurfEvent
 {
@@ -135,8 +140,8 @@ public:
     bool Knock(const FGuid& Contender, const FVector& FootCm, int64 AtMs, int64 RegrabMs, TArray<FLDTurfEvent>& Out);
     // A hard control on a carrier breaks his delivery channel.
     void Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out);
-    // One boundary: expiries, pickups (nearest, then lowest seat), then delivery channels. The contender who reached the
-    // winning score at this instant lands in Reached.
+    // One boundary: expiries, pickups (nearest, then lowest seat), then delivery channels (held while another living,
+    // unprotected contender stands in the gate). The contender who reached the winning score at this instant lands in Reached.
     bool Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArray<FLDTurfEvent>& Out, TArray<FGuid>& Reached, FString& Error);
 
     // Timeout: score, earlier ReachedAt, completed sprays; a tie or nobody above zero has no winner.

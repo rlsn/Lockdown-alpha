@@ -424,6 +424,7 @@ inline constexpr TCHAR TurfGoalSpray[]=TEXT("喷满拿章");
 inline constexpr TCHAR TurfGoalWait[]=TEXT("等开圈");
 inline constexpr TCHAR TurfGoalIntercept[]=TEXT("截住");
 inline constexpr TCHAR TurfGoalDeliver[]=TEXT("送到栈桥");
+inline constexpr TCHAR TurfDeliverHeld[]=TEXT("圈里有人 · 交章暂停");
 inline constexpr TCHAR TurfGoalPickup[]=TEXT("捡章");
 // Turf Rush (App Spec §2.2) event lines.
 inline FString EmblemMinted(const FString& Owner){return Owner+TEXT(" 先喷满了，拿到徽章");}

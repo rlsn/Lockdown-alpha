@@ -295,6 +295,19 @@ void ALDPlayerController::ClientDamageSummary_Implementation(const FLDDamageSumm
     }
     if (Summary.Match<DamageSummary.Match) { return; }
     DamageSummary=Summary;
+    // The seats' breakdowns are an addition to the own list: a malformed one drops them all, never the own statistic.
+    for (const FLDSeatDamageView& Seat : Summary.Seats)
+    {
+        if (Summary.Seats.Num()>LDDamageRecap::MaxLines || !Seat.Contender.IsValid() || Seat.RestP2<0
+            || Seat.Lines.Num()>LDDamageRecap::SeatLines || (!Seat.bAvailable && (!Seat.Lines.IsEmpty() || Seat.RestP2>0))
+            || !LDDamageRecap::ValidateLines(Seat.Lines,Error))
+        {
+            UE_LOG(LogLDMatch,Warning,TEXT("LD_DAMAGE_SUMMARY_SEATS_REJECTED match=%u reason=%s"),Summary.Match,
+                Error.IsEmpty() ? TEXT("malformed seat") : *Error);
+            DamageSummary.Seats.Reset();
+            break;
+        }
+    }
 }
 
 void ALDPlayerController::ClientBuildStats_Implementation(const FLDBuildStatsView& Stats)

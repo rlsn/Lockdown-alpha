@@ -8,6 +8,8 @@ param([string]$EngineRoot,[string]$PackageRoot,[ValidateSet('Frontend','Match','
     [switch]$AllSizes,
     # The recorded-foot trace in the host log (hundreds of MB a run).
     [switch]$TraceFoot,
+    # The real-time overlap probe (-LDUIAudit) runs in every process; its LD_UI_OVERLAP lines are listed per log at the end.
+    [switch]$UIAudit,
     # The host signs up for the first rest's PK itself (an entrant's views) instead of watching and betting.
     # The host records its own frames (the game recorder, never the screen) into this folder for review footage.
     [string]$RecordGame)
@@ -24,6 +26,7 @@ $launch=Get-LDGameLaunch -EngineRoot $EngineRoot -PackageRoot $PackageRoot -Outp
 $runs=@()
 $probe=''
 if($AllSizes -and -not $RecordGame){$probe+=' -LDUICoverageAllSizes'}
+if($UIAudit){$probe+=' -LDUIAudit'}
 if($Pages){
     $probe+=' -LDUICoveragePages='+($Pages -join ',')
     $front=@($Pages | Where-Object {$_ -like 'Front*'})
@@ -71,8 +74,9 @@ foreach($run in $runs){
             Start-Sleep -Seconds 25
             $clientUser=Join-Path $output 'User-Client'
             New-Item -ItemType Directory -Path $clientUser | Out-Null
-            $clientArgs='-unattended -nop4 -nosound -windowed -multihome=127.0.0.1 '+$render+'-ForceRes -ResX=1920 -ResY=1080 -UserDir="{0}" -LDUICoverageProbe -LDUICoverageClient'+$(if($AllSizes -and -not $RecordGame){' -LDUICoverageAllSizes'}else{''})+' -LDUICoverageOutput="{1}" -abslog="{2}"' -f $clientUser,$launch.ProbeOutput,(Join-Path $output 'Client.log')
+            $clientArgs=('-unattended -nop4 -nosound -windowed -multihome=127.0.0.1 '+$render+'-ForceRes -ResX=1920 -ResY=1080 -UserDir="{0}" -LDUICoverageProbe -LDUICoverageClient'+$(if($AllSizes -and -not $RecordGame){' -LDUICoverageAllSizes'}else{''})+' -LDUICoverageOutput="{1}" -abslog="{2}"') -f $clientUser,$launch.ProbeOutput,(Join-Path $output 'Client.log')
             if($research){$clientArgs+=' -LDUICoverageResearch'}
+            if($UIAudit){$clientArgs+=' -LDUIAudit'}
             $client=Start-Process -FilePath $launch.Binary -ArgumentList (Format-LDGameArguments -Launch $launch -Url $guestUrl -Arguments $clientArgs) -WindowStyle Hidden -PassThru
         }
         # A host that was refused its map or hit a fault never reaches a page: stop on the log line instead of waiting.
@@ -103,6 +107,12 @@ foreach($run in $runs){
     $errors=@(Select-String -LiteralPath $log -Pattern 'Fatal error|Assertion failed|LD_DEMO_AUTHORITY_FAULT')
     if($errors.Count){$failed+="$($run.Name): $($errors[0].Line)"}
     Write-Host "$($run.Name): $(@($r.screenshots).Count) shots; missed: $(@($r.missed) -join ', ')"
+}
+if($UIAudit){
+    foreach($audited in Get-ChildItem -LiteralPath $output -Filter '*.log'){
+        $overlaps=@(Select-String -LiteralPath $audited.FullName -Pattern 'LD_UI_OVERLAP')
+        Write-Host "$($audited.Name): $($overlaps.Count) LD_UI_OVERLAP"
+    }
 }
 if($failed.Count){throw "UI coverage capture incomplete: $($failed -join ' | '). Evidence: $output"}
 Write-Host "UI coverage captured; inspect visually: $output"

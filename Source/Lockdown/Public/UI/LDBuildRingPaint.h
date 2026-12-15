@@ -65,4 +65,7 @@ namespace LDRingPaint
     // The one monochrome vector glyph of each of the five stats (by stat id; FallbackIndex 0..4 for an unknown id), centred
     // at Centre and spanning Size x Size. Every screen that shows a stat (build page, card corners, nameplates) draws it.
     LOCKDOWN_API void StatGlyph(FPainter& P,FName StatId,int32 FallbackIndex,FVector2D Centre,float Size,const FLinearColor& Color);
+    // A card's stat as a colour (what its damage scales with): 法强 violet, 攻击 coral, 生命 green, 抗性 steel, 攻速 teal;
+    // an unknown stat, the fallback.
+    LOCKDOWN_API FLinearColor StatInk(FName StatId,const FLinearColor& Fallback);
 }

@@ -36,7 +36,7 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         TEXT("A public spray carries its contender, tint key and progress clock, never builds, HP or a body position"));
     ExpectStruct(FLDDeliveryGateView::StaticStruct(),{TEXT("CentreCm"),TEXT("RadiusCm")},TEXT("A delivery gate is only a place"));
     ExpectStruct(FLDEmblemView::StaticStruct(),{TEXT("Serial"),TEXT("Carrier"),TEXT("PositionCm"),TEXT("ExpireAtMs"),
-        TEXT("DeliverDueAtMs")},TEXT("A public emblem carries its carrier and last public marker, never a live body position"));
+        TEXT("DeliverDueAtMs"),TEXT("DeliverKeptMs"),TEXT("bDeliverHeld")},TEXT("A public emblem carries its carrier and last public marker, never a live body position"));
     ExpectStruct(FLDTurfScoreView::StaticStruct(),{TEXT("Contender"),TEXT("Score")},TEXT("A turf score row is a contender and a count"));
     // P6: the public objective names its place, window and the mini flag's sole sprayer and winner; never HP or builds.
     ExpectStruct(FLDObjectiveView::StaticStruct(),{TEXT("Serial"),TEXT("Kind"),TEXT("Phase"),TEXT("AnchorId"),TEXT("CentreCm"),
@@ -103,7 +103,7 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         // Both room-wide practice switches are visible to every member.
         TEXT("PracticeSelected"),TEXT("bVFXDummyInfiniteHealth"),
         // The results page's room state: the winner moment's end, the automatic return and the 再来一局 votes.
-        TEXT("WinnerMomentEndsAt"),TEXT("RematchReturnAt"),TEXT("RematchHumans"),TEXT("RematchVotes")};
+        TEXT("WinnerMomentEndsAt"),TEXT("RematchHumans"),TEXT("RematchVotes")};
     int32 LobbyCount=0;
     for(TFieldIterator<FProperty> It(FLDLobbyView::StaticStruct());It;++It)
     {++LobbyCount;TestTrue(TEXT("Demo Lobby contains only public room facts"),Lobby.Contains(It->GetFName()));TestNull(TEXT("Lobby cannot expose canonical objects"),CastField<FObjectPropertyBase>(*It));}

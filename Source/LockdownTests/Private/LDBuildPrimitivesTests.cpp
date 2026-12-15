@@ -10,6 +10,7 @@
 #include "Combat/LDCombatControlRules.h"
 #include "Combat/LDCombatMechanics.h"
 #include "Combat/LDTacticalRules.h"
+#include "Framework/LDPacingTypes.h"
 #include "Combat/LDDashContactRules.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDSkillCraft.h"
@@ -226,6 +227,9 @@ struct FLDBuildPrimitivesAccess
     { return Driver.FinisherCrit(Source, Target); }
     static bool InstallmentApplies(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, bool bInnate, bool bOther, int64 CostP2)
     { return Driver.InstallmentApplies(Body, bInnate, bOther, CostP2); }
+    static bool InstallmentCooldownMs(const ALDCombatDirector& Driver, const FLDDemoContentSnapshot& Content, const FLDBodyCombatState& Body,
+        int64 InstallmentMs, bool bFreeSkillDay, int64& Out, FString& Error)
+    { return Driver.InstallmentCooldownMs(Content, Body, InstallmentMs, bFreeSkillDay, Out, Error); }
     static bool AdvanceMilestones(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceMilestones(NowMs, Error); }
     static void DropLostMilestones(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDMilestoneTiers& Before, int64 NowMs)
     { Driver.DropLostMilestones(Body, Before, NowMs); }
@@ -3960,6 +3964,18 @@ bool FLDMilestoneBrainsTest::RunTest(const FString& Parameters)
     bGood &= TestFalse(TEXT("Another payment rule takes precedence"), FAccess::InstallmentApplies(*F.Driver, Body, false, true, 4000));
     bGood &= TestEqual(TEXT("分期 adds its cooldown per missing momentum, rounded up"), LDMilestones::InstallmentMs(M, 2500),
         (2500 * M.InstallmentMsPerMomentum + 99) / 100);
+    {
+        // The extra cooldown takes the free-skill day's cut like the skill's own cooldown.
+        const int64 Shortfall = LDMilestones::InstallmentMs(M, 2500);
+        int64 Plain = 0, FreeDay = 0;
+        FString Error;
+        bGood &= TestTrue(TEXT("分期 cooldown on an ordinary day: ") + Error,
+            FAccess::InstallmentCooldownMs(*F.Driver, *F.Catalog, Body, Shortfall, false, Plain, Error));
+        bGood &= TestTrue(TEXT("分期 cooldown on the free-skill day: ") + Error,
+            FAccess::InstallmentCooldownMs(*F.Driver, *F.Catalog, Body, Shortfall, true, FreeDay, Error));
+        bGood &= TestTrue(TEXT("The free-skill day cuts 分期's extra cooldown"), Plain > 0 && FreeDay < Plain
+            && FreeDay == LDPacing::CutCooldownMs(Plain, F.Catalog->Get().Parameters.Daily.FreeSkillCooldownCutBp));
+    }
 
     // 画地 (top tier): the holder's live zone over a circle is one contest-only claim, while the holder is alive.
     FLDCombatZone Zone;
@@ -4040,6 +4056,20 @@ bool FLDMilestoneAgilityTest::RunTest(const FString& Parameters)
     F.Place(Holder, StepCm * 6, 0);
     if (!FAccess::AdvanceMilestones(*F.Driver, 1300, Error)) { AddError(Error); return false; }
     bGood &= TestEqual(TEXT("Without the tier running counts nothing"), Record.Tracks.Last().ReadyAtMs, 20000 - 2 * M.MileageCooldownCutMs);
+    // The second and top tiers add their attack speed; losing a tier takes its share away.
+    bGood &= TestTrue(TEXT("The agility tiers carry attack speed"), M.AgilityTier2AttackSpeedBp > 0 && M.AgilityTier3AttackSpeedBp > 0);
+    const int64 MaxP2 = Body.Resources.MaxHpP2;
+    auto HasteAt = [&](int32 Tier)
+    {
+        SetTier(Body, ELDMilestoneStat::Agility, Tier);
+        int64 Haste = -1;
+        FString HasteError;
+        return LDCombatSourceRules::CardHasteBp(Body.BuildProjection, MaxP2, MaxP2, 0, F.Catalog.Get(), Haste, HasteError) ? Haste : -1;
+    };
+    bGood &= TestEqual(TEXT("The first tier adds no attack speed"), HasteAt(1), int64(0));
+    bGood &= TestEqual(TEXT("The second tier adds its share"), HasteAt(2), M.AgilityTier2AttackSpeedBp);
+    bGood &= TestEqual(TEXT("The top tier adds both shares"), HasteAt(3), M.AgilityTier2AttackSpeedBp + M.AgilityTier3AttackSpeedBp);
+    bGood &= TestEqual(TEXT("Falling back a tier drops its share"), HasteAt(2), M.AgilityTier2AttackSpeedBp);
     return bGood;
 }
 

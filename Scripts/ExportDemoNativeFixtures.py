@@ -300,7 +300,7 @@ def parameter_projection(parameters):
         ("TURF.MintShieldMaxHPRatio", "TurfMintShieldMaxHPBp"),
         ("REST.OpeningBuildSec", "RestOpeningBuildMs"), ("REST.BuildSec", "RestBuildMs"),
         ("REST.ReturnSec", "RestReturnMs"), ("REST.EntryReadyTimeoutSec", "RestEntryReadyTimeoutMs"),
-        ("MATCH.WinnerMomentSec", "WinnerMomentMs"), ("MATCH.RematchReturnSec", "RematchReturnMs"),
+        ("MATCH.WinnerMomentSec", "WinnerMomentMs"),
         ("SHOWDOWN.KillHealMaxHPRatio", "ShowdownKillHealMaxHPBp"), ("SHOWDOWN.KillMomentum", "ShowdownKillMomentumP2"),
         ("PRESENTATION.ThreatHeavyDamageRatio", "ThreatHeavyDamageBp"), ("PRESENTATION.ThreatAreaDamageRatio", "ThreatAreaDamageBp"),
         ("LIFE.RespawnBaseSec", "RespawnBaseMs"), ("LIFE.RespawnPerLevelSec", "RespawnPerLevelMs"),
@@ -471,6 +471,8 @@ def parameter_projection(parameters):
         "TakeoverSprayBp": scalar(m("TakeoverSprayRatio")), "HoldShieldMaxHPBp": scalar(m("HoldShieldMaxHPRatio")),
         "PickpocketStacks": m("PickpocketStacks"), "PickpocketWindowMs": scalar(m("PickpocketWindowSec")),
         "PickpocketRegrabMs": scalar(m("PickpocketRegrabSec")), "GhostDelayMs": scalar(m("GhostDelaySec")),
+        "AgilityTier2AttackSpeedBp": scalar(m("AgilityTier2AttackSpeedRatio")),
+        "AgilityTier3AttackSpeedBp": scalar(m("AgilityTier3AttackSpeedRatio")),
     }
     result["DamageFactorTechCapBp"] = scalar(parameters["DAMAGE.FactorTechCap"])
     result["ChainEndMs"] = scalar(parameters["CHAIN.EndSec"])

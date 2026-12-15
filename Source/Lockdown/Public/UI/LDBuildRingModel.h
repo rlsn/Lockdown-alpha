@@ -78,6 +78,8 @@ namespace LDBuildRing
         int64 CostP2=0;
         int64 CooldownMs=0;
         int64 WindupMs=0;
+        // A release paid in health (build_blood_pact) takes no momentum.
+        bool bHealthCost=false;
         bool bCastable=true;
         // The slot is set to 非攻击 (SetNonAttack).
         bool bNonAttack=false;
@@ -197,6 +199,10 @@ namespace LDBuildRing
         bool bCanShop=false;
     };
     LOCKDOWN_API FView Build(const FInputs& In);
+    // The open skills' momentum costs added up, when they exceed the bar (MaxP2): "Q W E 劲耗合计 140 ＞ 劲条 100", then what
+    // casting them back to back does: 分期 (Brains tier 2, LDMilestones) turns the shortfall into extra cooldown, otherwise the
+    // next waits for momentum. Empty while the sum fits.
+    LOCKDOWN_API FString MomentumBudgetHint(const FView& View, int64 MaxP2);
     // The five-stat rows' mapping, from the catalog's per-point bonuses (the attribute projection's own inputs): every
     // (stat in design order, ELDProjectedAttribute) pair a point of that stat raises, stat by stat in per-point order, each
     // attribute once.

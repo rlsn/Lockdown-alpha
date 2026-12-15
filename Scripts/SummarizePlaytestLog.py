@@ -457,10 +457,13 @@ LOW_PICK_RATE = 0.04
 # The same-level bare build (no cards, no points, level-1 skills) has no default output rate: the breakout ratio needs a
 # measured one (--baseline-run of BuildEvaluation bare-mirror duels, or --baseline-dps). The old spec §3.9 estimate
 # (L1 72, L10 154, extended linearly) predates the current HP curve and overstated the native L16 bare mirror ~1.6x.
-# A reaction's settle hit carries its applier's own source and LD_HIT has no reaction field, so reaction damage stays in
-# its applier's category; a separate reaction share would need an authority field on LD_HIT.
+# A reaction's own damage hits (its primary and splash, the result page's 反应 share) carry LD_HIT reaction=<kind>; an older
+# Host's LD_HIT has no reaction field, so its reaction damage stays in the applier's category and the share is no data.
 DAMAGE_CATEGORIES = (("basic", "basic"), ("skill", "skill"), ("card", "card"), ("other", "other"))
+REACTION_CATEGORY = ("reaction", "reaction")
 DAMAGE_NOTE = "reaction settles count under their applier's source; reaction share: no data (LD_HIT has no reaction field)"
+REACTION_NOTE = ("reaction = a reaction's own damage hits (LD_HIT reaction=; primary and splash); the burn a fog settles and "
+                 "a card's reaction blast stay under their source")
 MOMENTUM_INCOME = ("basic", "combat", "skill", "reaction", "other")
 NO_DATA = "no data"
 NOT_APPLICABLE = "n/a (the Host log has no such mechanic)"
@@ -546,6 +549,9 @@ def baseline_from_runs(paths):
 
 
 def hit_category(event):
+    reaction = event.get("reaction", "-")
+    if reaction and reaction != "-":
+        return "reaction"
     via = event.get("via", "")
     if via == "basic":
         return "basic"
@@ -753,14 +759,22 @@ def match_metrics(events, baseline):
     out = {"has_hits": bool(hits), "has_casts": bool(casts), "contenders": sorted(contenders)}
 
     share = {"contender": defaultdict(float), "camp": defaultdict(float)}
+    by_contender = defaultdict(lambda: {"reaction": 0.0, "total": 0.0})
     for event in hits:
         if event.get("src") not in contenders or event.get("src") == event.get("victim") or event.get("protected") == "1":
             continue
         group = "camp" if event.get("victim_kind") == "camp" else "contender" if event.get("victim") in contenders else None
         if group is None:
             continue
-        share[group][hit_category(event)] += number(event, "dmg")
+        category = hit_category(event)
+        share[group][category] += number(event, "dmg")
+        if group == "contender":
+            by_contender[event.get("src")]["total"] += number(event, "dmg")
+            if category == "reaction":
+                by_contender[event.get("src")]["reaction"] += number(event, "dmg")
     out["damage_share"] = share
+    out["has_reaction_field"] = any("reaction" in event.fields for event in hits)
+    out["reaction_by_contender"] = dict(by_contender)
 
     fights = [fight for contender in sorted(contenders) for fight in contender_fights(contender, casts, hits, deaths, contenders)]
     for fight in fights:
@@ -886,11 +900,26 @@ def build_fingerprint(row):
     return (tuple(actives), row.get("points"), tuple(sorted(installed)))
 
 
-def share_line(amounts):
+def share_line(amounts, reactions=False):
     total = sum(amounts.values())
     if not total:
         return NO_DATA
-    return f"{total:.0f} dmg: " + ", ".join(f"{label} {100 * amounts.get(key, 0) / total:.1f}%" for key, label in DAMAGE_CATEGORIES)
+    categories = DAMAGE_CATEGORIES + ((REACTION_CATEGORY,) if reactions else ())
+    return f"{total:.0f} dmg: " + ", ".join(f"{label} {100 * amounts.get(key, 0) / total:.1f}%" for key, label in categories)
+
+
+def reaction_lines(has_field, by_contender, names):
+    """The damage note, then (with the reaction field) each contender's reaction share of its hits on contenders."""
+    if not has_field:
+        return [f"  - {DAMAGE_NOTE}"]
+    lines = [f"  - {REACTION_NOTE}"]
+    rows = [(contender, amounts) for contender, amounts in by_contender.items() if amounts["total"] > 0]
+    if rows:
+        rows.sort(key=lambda row: -row[1]["reaction"])
+        lines.append("- Reaction share by contender (hits on contenders): " + ", ".join(
+            f"{names(contender)} {100 * amounts['reaction'] / amounts['total']:.1f}% "
+            f"({amounts['reaction']:.0f}/{amounts['total']:.0f})" for contender, amounts in rows))
+    return lines
 
 
 def casts_text(fights, has_casts):
@@ -1033,9 +1062,10 @@ def metric_lines(metrics, names, baseline_source):
         # The phase lines stand without a hit: a match nobody fought in still has its field share.
         return [f"- {NO_DATA}: the metrics need the Host log (LD_HIT, LD_CAST, LD_DEATH_RECEIPT, LD_MOMENTUM).",
                 *([share_line_text] if metrics["field_share"] else [])]
-    lines = [f"- Damage share, hits on contenders: {share_line(metrics['damage_share']['contender'])}",
-             f"- Damage share, hits on camps: {share_line(metrics['damage_share']['camp'])}",
-             f"  - {DAMAGE_NOTE}"]
+    reactions = metrics["has_reaction_field"]
+    lines = [f"- Damage share, hits on contenders: {share_line(metrics['damage_share']['contender'], reactions)}",
+             f"- Damage share, hits on camps: {share_line(metrics['damage_share']['camp'], reactions)}",
+             *reaction_lines(reactions, metrics["reaction_by_contender"], names)]
     fights, kills = metrics["fights"], metrics["kills"]
     lines.append(f"- Casts per person per fight (Q/W/E releases): {casts_text(fights, metrics['has_casts'])}")
     lines.append(f"  - same-level fights: {casts_text([fight for fight in fights if fight.same_level], metrics['has_casts'])}")
@@ -1168,6 +1198,9 @@ def aggregate_lines(all_metrics, baseline_source):
               *([f"Casts leave out {no_casts} matches without LD_CAST lines.", ""] if no_casts and has_casts else []),
               f"Breakout baseline: {baseline_source or 'none measured'}.", ""]
     totals = {"contender": defaultdict(float), "camp": defaultdict(float)}
+    # Matches of an older Host keep their reaction damage under its applier: show the known reaction share, marked partial.
+    reaction_matches = sum(1 for metrics in host if metrics["has_reaction_field"])
+    reactions = reaction_matches > 0
     momentum, lives, missing, empower = defaultdict(float), 0, 0, None
     for metrics in host:
         for group, amounts in metrics["damage_share"].items():
@@ -1178,9 +1211,15 @@ def aggregate_lines(all_metrics, baseline_source):
         lives += metrics["momentum_lives"]
         missing += metrics["lives_without_ledger"]
         empower = empower_merge(empower, metrics["empower"])
-    lines.append(f"- Damage share, hits on contenders: {share_line(totals['contender'])}")
-    lines.append(f"- Damage share, hits on camps: {share_line(totals['camp'])}")
-    lines.append(f"  - {DAMAGE_NOTE}")
+    lines.append(f"- Damage share, hits on contenders: {share_line(totals['contender'], reactions)}")
+    lines.append(f"- Damage share, hits on camps: {share_line(totals['camp'], reactions)}")
+    if reaction_matches == len(host):
+        lines.append(f"  - {REACTION_NOTE}")
+    elif reactions:
+        lines.append(f"  - {REACTION_NOTE}; partial: {len(host) - reaction_matches} of {len(host)} matches have no reaction "
+                     "field, so their reaction damage stays under its applier's source")
+    else:
+        lines.append(f"  - {DAMAGE_NOTE}")
     lines.append(f"- Momentum income: {momentum_text(momentum, lives)}"
                  + (f"; incomplete: {missing} field lives have no ledger (alive at the match end)" if missing else ""))
     lines.append(f"- Auto-empower: {empower_text(empower)}")
@@ -1204,6 +1243,25 @@ def header_lines(logs):
     return ["## Logs", *rows, ""] if rows else []
 
 
+def ui_audit_lines(logs):
+    """The live UI audit (-LDUIAudit): each problem it reported once, with its screenshot; nothing when it was off."""
+    rows = []
+    for source, events in logs:
+        if not any(event.tag == "LD_UI_AUDIT_ON" for event in events):
+            continue
+        found = [event for event in events if event.tag == "LD_UI_OVERLAP"]
+        stats = [event for event in events if event.tag == "LD_UI_AUDIT"]
+        frames = stats[-1].get("frames", "?") if stats else "?"
+        rows.append(f"- {source}: {len(found)} problem(s) in {frames} audited frame(s)")
+        for event in found:
+            where = f"{event.get('a_surface')} \"{event.get('a')}\" @{event.get('a_rect')}"
+            if event.get("b", "-") != "-":
+                where += f" x {event.get('b_surface')} \"{event.get('b')}\" @{event.get('b_rect')}"
+            shot = event.get("shot", "-")
+            rows.append(f"  - {event.get('kind')} ({event.get('res')}): {where}" + (f" - {shot}" if shot != "-" else ""))
+    return ["## UI audit", *rows, ""] if rows else []
+
+
 def summarize(logs, death_window=10.0, mark_before=30.0, mark_after=10.0, mark_all=False, baseline=None, metrics_only=False,
               baseline_source=None):
     events, names = [], Names()
@@ -1219,6 +1277,8 @@ def summarize(logs, death_window=10.0, mark_before=30.0, mark_after=10.0, mark_a
     report.out()
     if not metrics_only:
         for text in header_lines(logs):
+            report.out(text)
+        for text in ui_audit_lines(logs):
             report.out(text)
     # A generation is unique only inside one Host process. When several Host logs reuse one, each Host log's match stays
     # apart and the client logs of that generation, which cannot be tied to one of them, are listed on their own.

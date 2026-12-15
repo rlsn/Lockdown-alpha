@@ -242,6 +242,9 @@ struct FLDDemoMilestoneParameters
     UPROPERTY() int64 PickpocketRegrabMs = 0;
     // 跑没影: a carrier's public marker shows where he stood this long ago.
     UPROPERTY() int64 GhostDelayMs = 0;
+    // The agility second and top tiers each add this share of the base attack speed (added to the other attack speed bonuses).
+    UPROPERTY() int64 AgilityTier2AttackSpeedBp = 0;
+    UPROPERTY() int64 AgilityTier3AttackSpeedBp = 0;
 };
 
 // APP_SPEC §2.1 hotspots (今日热点): the vote and the numbers of the hotspots that have any (DAILY.*).
@@ -622,10 +625,9 @@ struct FLDDemoContentParameters
     // #198 approved outer parameters §1: a field return whose bodies cannot all stand waits at most this long after its
     // boundary (then it is an explicit fault).
     UPROPERTY() int64 RestEntryReadyTimeoutMs = 0;
-    // App Spec §7: the winner moment every client sees before the results page, then the results page's automatic
-    // return to the room (counted from the end of the moment).
+    // App Spec §7: the winner moment every client sees before the results page. The page itself stays until every present
+    // human votes 再来一局, the Host returns the room or the players leave.
     UPROPERTY() int64 WinnerMomentMs = 0;
-    UPROPERTY() int64 RematchReturnMs = 0;
     // SHOWDOWN.KillHealMaxHPRatio: a contender kill in the final field heals the killer this share of its maximum HP.
     UPROPERTY() int64 ShowdownKillHealMaxHPBp = 0;
     // SHOWDOWN.KillMomentum: and gives this much momentum.

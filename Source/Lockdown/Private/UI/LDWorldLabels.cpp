@@ -1942,8 +1942,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const FVector OwnAt=IsValid(OwnBody)?OwnBody->PresentedLocation():(PC->GetPawn()?PC->GetPawn()->GetActorLocation():FVector::ZeroVector);
             TArray<FBox2D> EdgeAvoid;
             for(const FSlateRect& Area:HudReserved){EdgeAvoid.Emplace(FVector2D(Area.Left,Area.Top),FVector2D(Area.Right,Area.Bottom));}
+            // A site has one edge mark per pass: a plate falling back to its mark and the caller's own off-screen branch
+            // would otherwise draw it twice.
+            TArray<TPair<FVector,FString>> EdgeDrawn;
             const auto EdgeMark=[&](const FVector& SiteCm,const TCHAR* Glyph,const FLinearColor& Ink,int64 LeftMs,const FLinearColor* GlyphFill=nullptr,const FLinearColor* Rim=nullptr)
             {
+                if(EdgeDrawn.ContainsByPredicate([&](const TPair<FVector,FString>& Each){return Each.Value==Glyph&&Each.Key.Equals(SiteCm,1.);})){return;}
+                EdgeDrawn.Emplace(SiteCm,Glyph);
                 FVector2D Screen;
                 const bool bFront=Projector.Project(SiteCm,Screen);
                 FVector2f To(float(Screen.X)*ToLocalX-Size.X*.5f,float(Screen.Y)*ToLocalY-Size.Y*.5f);
@@ -1963,6 +1968,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     ESlateDrawEffect::None,LDBroadcast::Orange,true,4.f);
                 const FVector2f At(FMath::RoundToFloat(Centre.X-W*.5f),FMath::RoundToFloat(Centre.Y-Side*.5f));
                 SitePlates.Emplace(FVector2D(At)-FVector2D(3.5,3.5),FVector2D(At)+FVector2D(W+3.5f,Side+3.5f));
+                // The next edge mark keeps off this one, as off the HUD.
+                EdgeAvoid.Emplace(FVector2D(At)-FVector2D(3.5,3.5),FVector2D(At)+FVector2D(W+3.5f,Side+3.5f));
                 if(Rim){Box(1,At-FVector2f(3.5f,3.5f),FVector2f(W+7.f,Side+7.f),*Rim);}
                 Box(1,At-FVector2f(1.5f,1.5f),FVector2f(W+3.f,Side+3.f),WorldOuterRim);
                 Box(2,At,FVector2f(W,Side),FLinearColor(.02f,.035f,.055f,.92f));
@@ -1998,6 +2005,10 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const FVector2f NameExt=LDRingPaint::MeasureKept(Name,NameFont),GlyphExt=LDRingPaint::MeasureKept(Glyph,GlyphFont),SecondsExt=LDRingPaint::MeasureKept(Seconds,FigureFont);
                 const float W=Side+10.f+NameExt.X+(Seconds.IsEmpty()?0.f:12.f+SecondsExt.X)+12.f;
                 const FVector2f At(FMath::RoundToFloat(X-W*.5f),FMath::RoundToFloat(Y-Side));
+                // HUD chrome wins here too: a plate that would sit on a HUD block (the score bug, the field chip) reads as its
+                // edge mark instead, which keeps off them.
+                const FBox2D Room(FVector2D(At)-FVector2D(3.5,3.5),FVector2D(At)+FVector2D(W+3.5f,Side+(Progress>=0.f?12.f:3.5f)));
+                for(const FBox2D& Chrome:EdgeAvoid){if(Chrome.Intersect(Room)){EdgeMark(SiteCm,Glyph,Ink,LeftMs,GlyphFill,ZoneRim);return;}}
                 // The plate with its rims and, when shown, the progress bar under it.
                 SitePlates.Emplace(FVector2D(At)-FVector2D(3.5,3.5),FVector2D(At)+FVector2D(W+3.5f,Side+(Progress>=0.f?12.f:3.5f)));
                 // 画地: the own zone counts on this circle, so its plate is ruled in the own seat ink.
@@ -2133,7 +2144,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 }
                 for(const FLDDeliveryGateView& Gate:Match.Gates)
                 {
-                    Plate(Gate.CentreCm,TEXT("交"),TEXT(""),Turf.bCarrying?LDBroadcast::Gold:LDBroadcast::White,0,Turf.bDelivering?Turf.OwnProgress:-1.f,LDBroadcast::Gold);
+                    Plate(Gate.CentreCm,TEXT("交"),Turf.bCarrying&&Turf.bOwnFrozen?LDTerms::TurfDeliverHeld:TEXT(""),Turf.bCarrying?LDBroadcast::Gold:LDBroadcast::White,0,
+                        Turf.bDelivering?Turf.OwnProgress:-1.f,Turf.bCarrying&&Turf.bOwnFrozen?LDBroadcast::Grey:LDBroadcast::Gold);
                     if(Turf.bCarrying&&!OnScreen(Gate.CentreCm)){EdgeMark(Gate.CentreCm,TEXT("交"),LDBroadcast::Gold,0);}
                 }
                 if((Turf.Goal==LDHUD::ETurfGoal::Intercept||Turf.Goal==LDHUD::ETurfGoal::Pickup)&&!OnScreen(Turf.GoalCm))

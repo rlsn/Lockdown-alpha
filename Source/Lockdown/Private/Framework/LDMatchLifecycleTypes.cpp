@@ -126,12 +126,9 @@ ELDLobbyProjectionResult LDMatchLifecycle::AcceptLobbyView(const FLDLobbyView& C
     }
     // The results page's room state exists only in Results; every vote is a listed human, once, in order.
     const bool bResults = Candidate.Phase == ELDMatchPhase::Results;
-    if (!FMath::IsFinite(Candidate.WinnerMomentEndsAt) || !FMath::IsFinite(Candidate.RematchReturnAt)
-        || Candidate.WinnerMomentEndsAt < 0. || Candidate.RematchReturnAt < 0.
-        || (Candidate.RematchReturnAt > 0. && Candidate.RematchReturnAt < Candidate.WinnerMomentEndsAt)
+    if (!FMath::IsFinite(Candidate.WinnerMomentEndsAt) || Candidate.WinnerMomentEndsAt < 0.
         || Candidate.RematchHumans > Humans || Candidate.RematchVotes.Num() > Candidate.RematchHumans
-        || (!bResults && (Candidate.WinnerMomentEndsAt > 0. || Candidate.RematchReturnAt > 0. || Candidate.RematchHumans
-            || !Candidate.RematchVotes.IsEmpty())))
+        || (!bResults && (Candidate.WinnerMomentEndsAt > 0. || Candidate.RematchHumans || !Candidate.RematchVotes.IsEmpty())))
     {
         Error = TEXT("Invalid results-page room state.");
         return ELDLobbyProjectionResult::Malformed;

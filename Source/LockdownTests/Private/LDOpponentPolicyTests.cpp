@@ -3249,8 +3249,21 @@ bool FLDDemoOpponentTurfRushTest::RunTest(const FString& Parameters)
     Carrier.Self.FootCm = Gate.CentreCm;
     Carrier.Units = {Unit(2, ELDOpponentUnitKind::Contender, Gate.CentreCm.X + Attack - 10., Gate.CentreCm.Y)};
     Decision = Decide(Carrier);
+    const bool bInGate = Attack - 10. <= Gate.RadiusCm;
     bGood &= Says(TEXT("A channelling carrier hits a rival within attack range"), Decision,
-        Decision.Body.Kind == EBody::AttackUnit && Decision.Body.Handle == Carrier.Units[0].Handle, EReason::CarryEmblem);
+        bInGate ? Decision.Body.Kind != EBody::None && !WalksTo(Decision, Gate.CentreCm)
+            : Decision.Body.Kind == EBody::AttackUnit && Decision.Body.Handle == Carrier.Units[0].Handle, EReason::CarryEmblem);
+    // A rival standing in the gate holds the delivery read, so the carrier clears him even beyond attack range.
+    auto Squatted = Carrier;
+    Squatted.Self.FootCm = Gate.CentreCm - FVector(Gate.RadiusCm * .8, 0., 0.);
+    Squatted.Units = {Unit(2, ELDOpponentUnitKind::Contender, Gate.CentreCm.X + Gate.RadiusCm * .8, Gate.CentreCm.Y)};
+    Decision = Decide(Squatted);
+    bGood &= Says(TEXT("A carrier in the gate goes for a rival standing in it"), Decision,
+        Decision.Body.Kind != EBody::None && !WalksTo(Decision, Gate.CentreCm), EReason::CarryEmblem);
+    Squatted.Units[0].bProtected = true;
+    Decision = Decide(Squatted);
+    bGood &= Says(TEXT("A protected rival in the gate does not hold the read, so the carrier keeps to the centre"), Decision,
+        WalksTo(Decision, Gate.CentreCm), EReason::CarryEmblem);
     Carrier.Units[0].FootCm.X = Gate.CentreCm.X + Attack + 200.;
     Decision = Decide(Carrier);
     bGood &= Says(TEXT("A channelling carrier never leaves the gate for a rival beyond reach"), Decision,

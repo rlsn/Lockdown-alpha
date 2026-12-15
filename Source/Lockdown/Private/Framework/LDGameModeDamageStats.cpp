@@ -6,9 +6,10 @@
 #include "Framework/LDPlayerController.h"
 #include "Vision/LDVisionDirector.h"
 
-// Owner-only damage statistics. The authority only forwards what Combat committed: the recap frozen in a death fact and
-// the per-source totals of the finished match. AI contenders get none; a list above the transport bound is not sent,
-// so the owner shows the statistic as unavailable instead of a cut list.
+// Damage statistics. The authority only forwards what Combat committed: the recap frozen in a death fact (owner only) and
+// the per-source totals of the finished match (the own full list, plus every seat's largest sources for the results
+// page). AI contenders receive none; a list above the transport bound is not sent, so the owner shows the statistic as
+// unavailable instead of a cut list.
 void ALDGameMode::SendDeathRecap(const FLDCommittedDeath& Fact)
 {
     ALDPlayerController* Controller = FindContenderController(Fact.Key.Victim.EntityId);
@@ -116,6 +117,18 @@ void ALDGameMode::PublishDamageSummaries()
     {
         UE_LOG(LogLDMatch, Error, TEXT("LD_CHAIN_FINISH_FAILED generation=%u %s"), MatchContext.Generation, *ChainError);
     }
+    // Every seat of the result, once for all humans: after the match, any seat's breakdown is public on the results page.
+    TArray<FLDSeatDamageView> Seats;
+    for (const FLDResultRow& Row : ResultView.Rows)
+    {
+        TArray<FLDDamageLine> Totals;
+        if (Combat->DamageTotalsOf(Row.ContenderId, Totals)) { Seats.Add(LDDamageRecap::SeatDamage(Row.ContenderId, Totals)); }
+        else
+        {
+            FLDSeatDamageView& Missing = Seats.AddDefaulted_GetRef();
+            Missing.Contender = Row.ContenderId;
+        }
+    }
     for (const auto& Pair : Contenders)
     {
         ALDPlayerController* Controller = Pair.Key.Get();
@@ -124,6 +137,7 @@ void ALDGameMode::PublishDamageSummaries()
         FLDDamageSummaryView View;
         View.Match = MatchContext.Generation;
         View.ResultId = ResultView.ResultId;
+        View.Seats = Seats;
         if (!Combat->DamageTotalsOf(Contender.Session, View.Lines) || View.Lines.Num() > LDDamageRecap::MaxLines)
         {
             UE_LOG(LogLDMatch, Warning, TEXT("LD_DAMAGE_SUMMARY_SKIPPED generation=%u contender=%s lines=%d"),

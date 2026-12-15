@@ -731,7 +731,6 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("REST.ReturnSec"), TEXT("ms"), TEXT("ms"), &P.RestReturnMs, 1, MAX_int64},
         {TEXT("REST.EntryReadyTimeoutSec"), TEXT("ms"), TEXT("ms"), &P.RestEntryReadyTimeoutMs, 1, MAX_int64},
         {TEXT("MATCH.WinnerMomentSec"), TEXT("ms"), TEXT("ms"), &P.WinnerMomentMs, 1, MAX_int32},
-        {TEXT("MATCH.RematchReturnSec"), TEXT("ms"), TEXT("ms"), &P.RematchReturnMs, 1, MAX_int32},
         {TEXT("LIFE.ProtectionSec"), TEXT("ms"), TEXT("ms"), &P.ProtectionMs, 0, MAX_int64},
         {TEXT("SHOWDOWN.KillHealMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.ShowdownKillHealMaxHPBp, 1, 10000},
         {TEXT("SHOWDOWN.KillMomentum"), TEXT("momentum"), TEXT("p2"), &P.ShowdownKillMomentumP2, 1, MAX_int64},
@@ -839,6 +838,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("MILESTONE.PickpocketWindowSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.PickpocketWindowMs, 1, MAX_int64},
         {TEXT("MILESTONE.PickpocketRegrabSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.PickpocketRegrabMs, 1, MAX_int64},
         {TEXT("MILESTONE.GhostDelaySec"), TEXT("ms"), TEXT("ms"), &P.Milestone.GhostDelayMs, 1, MAX_int64},
+        {TEXT("MILESTONE.AgilityTier2AttackSpeedRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.AgilityTier2AttackSpeedBp, 0, 10000},
+        {TEXT("MILESTONE.AgilityTier3AttackSpeedRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.AgilityTier3AttackSpeedBp, 0, 10000},
         // #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
         {TEXT("COMBAT.WetSec"), TEXT("ms"), TEXT("ms"), &P.WetMs, 1, MAX_int64},
         {TEXT("COMBAT.WetSlow"), TEXT("ratio"), TEXT("bp"), &P.WetSlowBp, 1, 9999},

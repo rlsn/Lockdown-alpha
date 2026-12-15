@@ -797,7 +797,12 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
             {
                 const FVector* Marker = TurfMarkerCm.Find(Emblem.Serial);
                 Row.PositionCm = Marker ? *Marker : Emblem.PositionCm;
-                if (const FLDTurfDelivery* Delivery = TurfRush.GetDeliveries().Find(Emblem.Carrier)) { Row.DeliverDueAtMs = Delivery->DueAtMs; }
+                if (const FLDTurfDelivery* Delivery = TurfRush.GetDeliveries().Find(Emblem.Carrier))
+                {
+                    Row.DeliverDueAtMs = Delivery->DueAtMs;
+                    Row.DeliverKeptMs = Delivery->KeptMs;
+                    Row.bDeliverHeld = Delivery->bHeld;
+                }
             }
             else { Row.PositionCm = Emblem.PositionCm; }
         }

@@ -461,14 +461,13 @@ private:
     FGuid PreviousLobbyResultId;
     TMap<FGuid, FGuid> PreviousLobbyAI;
     // ---- the results page (App Spec §7, Framework/LDGameModeSession.cpp) ----
-    // The present humans' 再来一局 votes on the locked result; the winner moment's end and the automatic return in server
-    // world seconds (0 when the match content gave none); the timer that takes the room back to the Lobby.
+    // The present humans' 再来一局 votes on the locked result and the winner moment's end in server world seconds (0 when
+    // the match content gave none). The page has no automatic return: the room goes back once every present human votes,
+    // or when the Host returns it.
     TSet<FGuid> RematchVotes;
     double WinnerMomentEndsAt = 0;
-    double RematchReturnAt = 0;
-    FTimerHandle RematchTimer;
     FTimerHandle RematchVoteTimer;
-    // Starts the winner moment and the return countdown of the result that just locked.
+    // Starts the winner moment of the result that just locked.
     void OpenRematch();
     void ClearRematch();
     // Every present, connected human voted 再来一局 (and there is at least one).
@@ -476,9 +475,9 @@ private:
     // The rest build step ends early once every connected human on the roster is ready (FL-09: a disconnected human holds
     // nobody); Humans counts them, false with none.
     bool RestReadyAgreed(int32& Humans) const;
-    // Takes the room back to the Lobby when Result is still the locked result (and, for bOnlyIfAgreed, every present
-    // human still wants another round); anything older does nothing.
-    void ReturnForRematch(FGuid Result, bool bOnlyIfAgreed);
+    // Takes the room back to the Lobby when Result is still the locked result and every present human still wants another
+    // round; anything older, or a vote withdrawn since, does nothing.
+    void ReturnForRematch(FGuid Result);
     bool AdmitRoomMember(ALDPlayerController* Controller, FString& Reason, bool bFromRoomTravel = false);
     bool BeginPracticeTravel(bool bEntering, FString& Detail);
     bool bPracticeRoomSelected = false;

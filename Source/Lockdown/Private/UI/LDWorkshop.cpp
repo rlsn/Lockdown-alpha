@@ -309,6 +309,16 @@ FString OneLine(const FString& Text,const FSlateFontInfo& Font,float Width)
     const TArray<FString> Lines=LDRingPaint::Wrap(Text,Font,Width,1);
     return Lines.IsEmpty()?FString():Lines[0];
 }
+// The largest size from Points down to MinPoints at which Text fits Width (a name shrinks before it is ellipsised).
+FSlateFontInfo FitFace(const FString& Text,EFace Kind,float Points,float MinPoints,float F,float Width)
+{
+    for(float Size=Points;Size>MinPoints;Size-=1.f)
+    {
+        const FSlateFontInfo Font=Face(Kind,Size,F);
+        if(WidthOf(Text,Font)<=Width){return Font;}
+    }
+    return Face(Kind,MinPoints,F);
+}
 // The attributes a stat's points raise, with their current values (the stat row's grey line).
 FString StatLine(TConstArrayView<FDerived> Derived,int32 Stat)
 {
@@ -1313,7 +1323,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                 {
                     const FBox2D Cell=Open[Index]
                         ?BoxAt(FVector2D(RX+Option*(CellW+8.f*U),Y+BatchHead*U),FVector2D(CellW,OptionHeight(U,F)))
-                        :BoxAt(FVector2D(RX+(126.f+Option*106.f)*U,Y+5.f*U),FVector2D(100.f,40.f)*U);
+                        :BoxAt(FVector2D(RX+(126.f+Option*122.f)*U,Y+5.f*U),FVector2D(116.f,40.f)*U);
                     Add(EHit::Option,Index,Option,Cell);
                 }
                 Y+=H+BatchGap*U;
@@ -1576,7 +1586,6 @@ void ULDWorkshop::LayoutCard()
     if(!Info.Inert.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Keywords.IsEmpty()){H+=4.f*U;}
     for(const FString& Line:Info.Keywords){H+=LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
-    if(!Info.Stack.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(Info.Stack,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Hint.IsEmpty()){H+=8.f*U+LDRingPaint::Wrap(Info.Hint,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     // A 属性 row's waterfall: each step a line (a total with its rule above), then the rule.
     for(const LDHUD::FStatSheetStep& Step:Info.Steps){H+=Step.bTotal?30.f*F+4.f*U:26.f*F;}
@@ -1634,6 +1643,13 @@ FBox2D ULDWorkshop::RingAbsoluteBounds() const
     if(!IsRingActive()||L.RingOuter<=0.f||!GetCachedWidget().IsValid()){return FBox2D(ForceInit);}
     FBox2D Local(L.RingCentre-FVector2D(L.RingOuter),L.RingCentre+FVector2D(L.RingOuter));
     if(L.RingCallout.bIsValid){Local+=L.RingCallout;}
+    const FGeometry& G=GetCachedGeometry();
+    return FBox2D(G.LocalToAbsolute(Local.Min),G.LocalToAbsolute(Local.Max));
+}
+FBox2D ULDWorkshop::ChipAbsoluteBounds() const
+{
+    const FBox2D& Local=Layout.Chip;
+    if(!Local.bIsValid||!IsVisible()||!GetCachedWidget().IsValid()){return FBox2D(ForceInit);}
     const FGeometry& G=GetCachedGeometry();
     return FBox2D(G.LocalToAbsolute(Local.Min),G.LocalToAbsolute(Local.Max));
 }
@@ -2744,7 +2760,6 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             else if(!Stay.IsEmpty()){Kept.Add(FString::Join(Stay,TEXT("，")));}
         }
         Out.Gains=MoveTemp(Kept);
-        if(Content){Out.Stack=LDWorkshop::CardRecipeLine(*Content,Definition);}
     };
     switch(Hit.Kind)
     {
@@ -2789,6 +2804,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
                     Host.bNonAttack,LDHUD::InstalledBuildElements(View0,Host.Active,Content));
                 Out.Name=Craft.Name;Out.Kind=Host.Key;Out.Body=FString::Join(Craft.Lines,TEXT("\n"));
                 if(!Host.bCastable){Out.Costs.Add(FString::Printf(TEXT("劲耗超过劲条 %s，放不出来"),*Points(Content->Parameters.Momentum.MaxP2)));}
+                if(const FString Budget=LDBuildRing::MomentumBudgetHint(Ring,Content->Parameters.Momentum.MaxP2);!Budget.IsEmpty()){Out.Costs.Add(Budget);}
             }
         }
         break;
@@ -3050,17 +3066,19 @@ void ULDWorkshop::PaintTile(FPainter& P,const FBox2D& Box,const FString& IconId,
         const ELDDemoElement Element=CardElement(Latest.Content,Definition);
         if(Element!=ELDDemoElement::None){P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Max.Y-Box.GetSize().Y*.18f),Box.Max)),ElementInk(Element));}
     }
-    // The stat an installed copy adds a point to: a small icon on the bottom-left corner of tiles large enough to read it.
-    if(Box.GetSize().X>=34.f*U&&!Definition.IsNone())
+    // The card's stat (what its damage scales with) in its colour: a line under every tile, and on tiles large enough to read
+    // it, a small icon on the bottom-left corner.
+    if(const FString StatId=Definition.IsNone()?FString():LDHUD::CardStatId(Latest.Content,Definition);!StatId.IsEmpty())
     {
-        // The same vector glyph as the stats panel and the nameplates.
-        const FString StatId=LDHUD::CardStatId(Latest.Content,Definition);
-        if(!StatId.IsEmpty())
+        const FLinearColor Ink=LDRingPaint::StatInk(FName(*StatId),Glass::Ice);
+        P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X+2.f*U,Box.Max.Y+2.f*U),FVector2D(Box.Max.X-2.f*U,Box.Max.Y+4.5f*U))),Ink);
+        if(Box.GetSize().X>=34.f*U)
         {
+            // The same vector glyph as the stats panel and the nameplates.
             const float Side=FMath::Min(15.f*U,float(Box.GetSize().X)*.3f);
             const FBox2D Badge(FVector2D(Box.Min.X+2.f*U,Box.Max.Y-Side-2.f*U),FVector2D(Box.Min.X+2.f*U+Side,Box.Max.Y-2.f*U));
             P.Fill(RectOf(Grow(Badge,1.f*U)),LDBroadcast::Ink);
-            LDRingPaint::StatGlyph(P,FName(*StatId),0,Badge.GetCenter(),Side*.86f,Glass::Ice);
+            LDRingPaint::StatGlyph(P,FName(*StatId),0,Badge.GetCenter(),Side*.86f,Ink);
         }
     }
     const FLinearColor Edge=bStrong?Glass::Ice:Glass::Ice.CopyWithNewOpacity(.32f);
@@ -3114,6 +3132,21 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
             else if(Tick<Next){P.Fill(Shape,Glass::Ember);}
             else{P.Stroke(Shape,1.5f*U,Glass::Dim,true);}
             X+=18.f*U;
+        }
+        // 劲 over budget: the open skills' costs together exceed the bar (gold, the cost ink), between the ticks and ◆/洗点; the
+        // consequence drops first when the line is short.
+        if(Latest.Content)
+        {
+            FString Hint=LDBuildRing::MomentumBudgetHint(Ring,Latest.Content->Parameters.Momentum.MaxP2);
+            float Right=float(L.Left.Max.X);
+            if(const FBoxHit* Respec=L.Boxes.FindByPredicate([](const FBoxHit& Each){return Each.Hit.Kind==EHit::Respec;}))
+            {
+                Right=float(Respec->Box.Min.X)-12.f*U-WidthOf(FString::Printf(TEXT("◆%lld"),Ring.Unspent),Face(EFace::Figure,26.f,F))-16.f*U;
+            }
+            const FSlateFontInfo Font=Face(EFace::Bold,15.f,F);
+            FString Short;
+            if(!Hint.IsEmpty()&&WidthOf(Hint,Font)>Right-X&&Hint.Split(TEXT(" · "),&Short,nullptr)){Hint=Short;}
+            if(!Hint.IsEmpty()&&WidthOf(Hint,Font)<=Right-X){P.Text(Hint,FVector2D(X,Y),Font,LDBroadcast::Gold,FVector2D(0.,.5));}
         }
     }
     for(const int32 HostIndex:{1,2,3,0})
@@ -3512,7 +3545,9 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                     // takes it) and the cost it adds.
                     const FBox2D& Box=Each.Box;
                     Glass::Panel(P,Box,U,bHot?1.f:0.f,8.f);
-                    P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Min.Y+8.f*U),FVector2D(Box.Min.X+3.f*U,Box.Max.Y-8.f*U))),Glass::Ice);
+                    const FString OptionStat=LDHUD::CardStatId(Latest.Content,Option.Id);
+                    const FLinearColor StatInk=LDRingPaint::StatInk(FName(*OptionStat),Glass::Ice);
+                    P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Min.Y+8.f*U),FVector2D(Box.Min.X+4.f*U,Box.Max.Y-8.f*U))),StatInk);
                     const float X0=float(Box.Min.X)+16.f*U,X1=float(Box.Max.X)-12.f*U,Y0=float(Box.Min.Y);
                     PaintTile(P,BoxAt(FVector2D(X0,Y0+10.f*U),FVector2D(40.f,40.f)*U),Option.IconId,Option.Name,Option.Form,Option.Id,ETile::Plain);
                     float NameR=X1;
@@ -3521,8 +3556,10 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                         NameR-=float(P.Text(FString::FromInt(Each.Hit.Index+1),FVector2D(X1,Y0+30.f*U),Face(EFace::Figure,22.f,F),
                             Glass::Ice.CopyWithNewOpacity(.55f),FVector2D(1.,.5)).X)+8.f*U;
                     }
+                    // The stat already shows on the tile's corner, its under-line and the left rule; the name keeps the width.
                     const float NameX=X0+50.f*U;
-                    P.Text(OneLine(Option.Name,Face(EFace::Heavy,20.f,F),NameR-NameX),FVector2D(NameX,Y0+30.f*U),Face(EFace::Heavy,20.f,F),Glass::Ice,FVector2D(0.,.5));
+                    const FSlateFontInfo NameFont=FitFace(Option.Name,EFace::Heavy,20.f,15.f,F,NameR-NameX);
+                    P.Text(OneLine(Option.Name,NameFont,NameR-NameX),FVector2D(NameX,Y0+30.f*U),NameFont,Glass::Ice,FVector2D(0.,.5));
                     float Y=Y0+58.f*U;
                     PaintCardSentence(P,Option.Text,FVector2D(X0,Y),Face(EFace::Bold,16.f,F),X1-X0,OptionLines,OptionLineH*F,U);
                     const float FootY=float(Box.Max.Y)-34.f*U,FY=FootY+17.f*U;
@@ -3546,7 +3583,9 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                     // A folded batch: a small tile and the name.
                     if(bHot){Glass::Rim(P,Each.Box,U,1.5f,Glass::Ice.CopyWithNewOpacity(.9f),6.f);}
                     PaintTile(P,BoxAt(Each.Box.Min+FVector2D(2.f,2.f)*U,FVector2D(36.f,36.f)*U),Option.IconId,Option.Name,Option.Form,Option.Id,bHot?ETile::Hot:ETile::Plain);
-                    P.Text(OneLine(Option.Name,Face(EFace::Bold,15.f,F),56.f*U),FVector2D(Each.Box.Min.X+44.f*U,Each.Box.GetCenter().Y),Face(EFace::Bold,15.f,F),Glass::Ice,FVector2D(0.,.5));
+                    const float NameW=float(Each.Box.Max.X)-4.f*U-(float(Each.Box.Min.X)+44.f*U);
+                    const FSlateFontInfo NameFont=FitFace(Option.Name,EFace::Bold,15.f,12.f,F,NameW);
+                    P.Text(OneLine(Option.Name,NameFont,NameW),FVector2D(Each.Box.Min.X+44.f*U,Each.Box.GetCenter().Y),NameFont,Glass::Ice,FVector2D(0.,.5));
                 }
             }
         }
@@ -3973,11 +4012,6 @@ void ULDWorkshop::PaintCard(FPainter& P) const
             if(bFirst){P.Fill(RectOf(FBox2D(FVector2D(X+1.f*U,Y+12.f*F),FVector2D(X+12.f*U,Y+15.f*F))),LDBroadcast::LiveRed);}
             P.Text(Line,FVector2D(X+18.f*U,Y),Body,Glass::Mist);Y+=25.f*F;bFirst=false;
         }
-    }
-    if(!Info.Stack.IsEmpty())
-    {
-        Y+=4.f*U;
-        for(const FString& Line:LDRingPaint::Wrap(Info.Stack,Small,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Small,Glass::Ember);Y+=21.f*F;}
     }
     if(!Info.Hint.IsEmpty())
     {

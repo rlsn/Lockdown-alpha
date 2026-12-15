@@ -239,7 +239,6 @@ void ALDPlayerController::ExecuteQuickCastAim(ELDCombatEntry Entry)
             ++ArmedCancelSerial;
             ++NoTargetSerial;
             SyncArmedEntryFromQuickCastHolds();
-            PostIntentNotice(TEXT("指针附近没有目标"));
         }
         return;
     }
@@ -551,8 +550,8 @@ void ALDPlayerController::FlushQueuedCombat()
     }
     if (FPlatformTime::Seconds()-QueuedCombat.QueuedAt>LDCombatPreInput::HoldSeconds)
     {
+        // An expired pre-input is dropped silently: the slot's cooldown already shows why it did not fire.
         QueuedCombat={};
-        PostIntentNotice(TEXT("前一个技能未结束，预输入已取消"));
         return;
     }
     int64 NowMs=0;

@@ -91,12 +91,12 @@ const ULDResultReport::FSeat* ULDResultReport::SeatOf(const FGuid& Id) const
 
 void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,const FLDDamageSummaryView& Summary,const FLDDemoContentDefinitions* Content,const FLDDemoContentSnapshot* Snapshot)
 {
-    const uint64 SummaryKey=HashCombine(GetTypeHash(Summary.ResultId),GetTypeHash(Summary.Lines.Num()));
+    const uint64 SummaryKey=HashCombine(HashCombine(GetTypeHash(Summary.ResultId),GetTypeHash(Summary.Lines.Num())),GetTypeHash(Summary.Seats.Num()));
     if(Result.ResultId==ShownResult&&Result.ResultSerial==ShownSerial&&SelfId==ShownSelf&&SummaryKey==ShownSummary&&Content==ShownContent){return;}
     const bool bNewResult=Result.ResultId!=ShownResult||Result.ResultSerial!=ShownSerial;
     ShownResult=Result.ResultId;ShownSerial=Result.ResultSerial;ShownSelf=SelfId;ShownSummary=SummaryKey;ShownContent=Content;
     if(bNewResult){ShownView=Result;}
-    Seats.Reset();Order.Reset();Places.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;Sources.Reset();StatNames.Reset();
+    Seats.Reset();Order.Reset();Places.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;StatNames.Reset();
     WinScore=Content?int32(Content->Parameters.TurfWinScore):0;
     const TArray<const FLDDemoStatDefinition*> Stats=Content?Content->StatsInDesignOrder():TArray<const FLDDemoStatDefinition*>();
     for(const FLDDemoStatDefinition* Stat:Stats){StatNames.Add(LDHUD::ContentName(Content,Stat->Id));}
@@ -184,14 +184,18 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
     Verdict=VerdictOf(Result,Winner?Winner->Name:FString(),bCrowned);
     const int64 Seconds=FMath::Max<int64>(0,Result.DurationMs)/1000;
     Duration=FString::Printf(TEXT("本局 %lld:%02lld"),Seconds/60,Seconds%60);
-    // Where the own damage came from: the own summary of exactly this result (its top four sources).
-    const LDHUD::FDamageListView Damage=LDHUD::DamageSummary(Summary,Result,Content);
-    bSources=Damage.bAvailable;
-    for(int32 Index=0;Index<Damage.Shares.Num()&&Sources.Num()<4;++Index)
+    // Where each seat's damage came from (its top four sources): the own full summary for the own seat, the seats' list of
+    // exactly this result for the others.
+    for(FSeat& Seat:Seats)
     {
-        const LDHUD::FDamageShareRow& Share=Damage.Shares[Index];
-        Sources.Add({Share.IconId,Share.Glyph,Share.Name,Share.PercentText,Share.Share});
-        Brush(Share.IconId,FString());
+        const LDHUD::FDamageListView Damage=Seat.bSelf?LDHUD::DamageSummary(Summary,Result,Content):LDHUD::SeatDamageSummary(Summary,Result,Seat.Id,Content);
+        Seat.bSources=Damage.bAvailable;
+        for(int32 Index=0;Index<Damage.Shares.Num()&&Seat.Sources.Num()<4;++Index)
+        {
+            const LDHUD::FDamageShareRow& Share=Damage.Shares[Index];
+            Seat.Sources.Add({Share.IconId,Share.Glyph,Share.Name,Share.PercentText,Share.Share});
+            Brush(Share.IconId,FString());
+        }
     }
     // The comparison starts on the winner (on the own win: the next seat in the match's own order).
     if(bNewResult||!SeatOf(CompareWith)||(Self!=INDEX_NONE&&CompareWith==Seats[Self].Id))
@@ -208,6 +212,15 @@ void ULDResultReport::Compare(const FGuid& Contender)
     if(!SeatOf(Contender)||(Self!=INDEX_NONE&&Seats[Self].Id==Contender)){return;}
     CompareWith=Contender;
     Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+bool ULDResultReport::SourcesOf(const FGuid& Contender,TArray<FString>& OutNames,TArray<FString>& OutPercents) const
+{
+    OutNames.Reset();OutPercents.Reset();
+    const FSeat* Seat=SeatOf(Contender);
+    if(!Seat||!Seat->bSources){return false;}
+    for(const FSource& Source:Seat->Sources){OutNames.Add(Source.Name);OutPercents.Add(Source.Percent);}
+    return true;
 }
 
 FReply ULDResultReport::NativeOnMouseButtonDown(const FGeometry& Geometry,const FPointerEvent& Event)
@@ -389,22 +402,42 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         }
     }
 
-    // ---- lower left: where the own damage came from --------------------------------------------------------------------
+    // ---- lower left: where the own damage came from, beside the picked seat's ------------------------------------------
     {
         LDBroadcastPaint::Block(P,Layer+1,Box(64.f,640.f,624.f,922.f),LDBroadcast::Panel);
-        Text(Layer+2,TEXT("你的伤害来源"),Label(26.f),At(90.f,682.f),LDBroadcast::White);
-        if(!Own||!bSources){Text(Layer+2,TEXT("伤害统计不可用"),Label(20.f,false),At(90.f,740.f),LDBroadcast::Mute);}
-        else if(Sources.IsEmpty()){Text(Layer+2,TEXT("本局没有造成伤害"),Label(20.f,false),At(90.f,740.f),LDBroadcast::Mute);}
-        float TopShare=0.f;for(const FSource& Source:Sources){TopShare=FMath::Max(TopShare,Source.Share);}
-        for(int32 Index=0;Own&&bSources&&Index<Sources.Num();++Index)
+        Text(Layer+2,TEXT("伤害来源"),Label(26.f),At(90.f,676.f),LDBroadcast::White);
+        // A name that would run into the percent shrinks to what fits, ending in …
+        const auto Fit=[S](const FString& Value,const FSlateFontInfo& Font,float Room)
         {
-            const float Y=716.f+Index*50.f;
-            if(Brushes.Contains(Sources[Index].IconId)){FItem Source;Source.IconId=Sources[Index].IconId;Tile(Layer+2,Source,90.f,Y,38.f);}
-            else{LDBroadcastPaint::Block(P,Layer+2,Box(90.f,Y,128.f,Y+38.f),LDBroadcast::Raised);Text(Layer+3,Sources[Index].Glyph,Label(18.f),At(109.f,Y+19.f),LDBroadcast::White,FVector2D(.5,.5));}
-            Text(Layer+3,Sources[Index].Name,Label(21.f,false),At(142.f,Y+19.f),LDBroadcast::White);
-            if(TopShare>0.f){LDBroadcastPaint::Block(P,Layer+2,Box(334.f,Y+12.f,334.f+176.f*Sources[Index].Share/TopShare,Y+26.f),LDBroadcast::White);}
-            Text(Layer+3,Sources[Index].Percent,Figure(26.f),At(598.f,Y+19.f),LDBroadcast::White,FVector2D(1.,.5));
-        }
+            const auto Width=[&Font,S](const FString& Each){return float(LDBroadcastPaint::Measure(Each,Font).X)/FMath::Max(S,.01f);};
+            if(Width(Value)<=Room){return Value;}
+            FString Cut=Value;
+            while(Cut.Len()>1&&Width(Cut+TEXT("…"))>Room){Cut.LeftChopInline(1);}
+            return Cut+TEXT("…");
+        };
+        const auto Column=[&](float X,const FSeat* Seat,bool bSelfColumn)
+        {
+            constexpr float W=250.f;
+            if(!Seat){Text(Layer+2,TEXT("点上面任一行对比"),Label(18.f,false),At(X,712.f),LDBroadcast::Mute);return;}
+            Text(Layer+2,Fit(bSelfColumn?FString(TEXT("你")):Seat->Name,Label(20.f),W),Label(20.f),At(X,712.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));
+            if(!Seat->bSources){Text(Layer+2,TEXT("伤害统计不可用"),Label(18.f,false),At(X,758.f),LDBroadcast::Mute);return;}
+            if(Seat->Sources.IsEmpty()){Text(Layer+2,TEXT("本局没有造成伤害"),Label(18.f,false),At(X,758.f),LDBroadcast::Mute);return;}
+            float TopShare=0.f;for(const FSource& Source:Seat->Sources){TopShare=FMath::Max(TopShare,Source.Share);}
+            for(int32 Index=0;Index<Seat->Sources.Num();++Index)
+            {
+                const FSource& Source=Seat->Sources[Index];
+                const float Y=736.f+Index*46.f;
+                if(Brushes.Contains(Source.IconId)){FItem Icon;Icon.IconId=Source.IconId;Tile(Layer+2,Icon,X,Y,34.f);}
+                else{LDBroadcastPaint::Block(P,Layer+2,Box(X,Y,X+34.f,Y+34.f),LDBroadcast::Raised);Text(Layer+3,Source.Glyph,Label(16.f),At(X+17.f,Y+17.f),LDBroadcast::White,FVector2D(.5,.5));}
+                const FSlateFontInfo NameFont=Label(18.f,false);
+                Text(Layer+3,Fit(Source.Name,NameFont,W-44.f-58.f),NameFont,At(X+44.f,Y+13.f),LDBroadcast::White);
+                if(TopShare>0.f){LDBroadcastPaint::Block(P,Layer+2,Box(X+44.f,Y+28.f,X+44.f+(W-44.f-58.f)*Source.Share/TopShare,Y+32.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));}
+                Text(Layer+3,Source.Percent,Figure(22.f),At(X+W,Y+17.f),LDBroadcast::White,FVector2D(1.,.5));
+            }
+        };
+        Column(90.f,Own,true);
+        LDBroadcastPaint::Block(P,Layer+1,Box(353.f,700.f,355.f,912.f),LDBroadcast::White.CopyWithNewOpacity(.12f));
+        Column(368.f,Other,false);
     }
 
     // ---- lower right: the own build beside another seat's, and the stat points -------------------------------------------

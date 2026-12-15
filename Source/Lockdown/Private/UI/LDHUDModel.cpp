@@ -37,10 +37,12 @@ int64 LDHUD::ReadModelClock(double RealSeconds,bool bTimed)
 {
     return bTimed?int64(FMath::FloorToDouble(RealSeconds*ReadModelClockHz)):int64(-1);
 }
-LDHUD::FMenuCover LDHUD::MenuCover(bool bSettingsOpen,bool bMenuOpen)
+LDHUD::FMenuCover LDHUD::MenuCover(bool bSettingsOpen,bool bMenuOpen,bool bBumperShown)
 {
     FMenuCover Cover;
-    Cover.bCentreLayers=!bSettingsOpen&&!bMenuOpen;
+    Cover.bPlayHud=!bBumperShown;
+    Cover.bWorldLabels=!bBumperShown;
+    Cover.bCentreLayers=!bSettingsOpen&&!bMenuOpen&&!bBumperShown;
     Cover.bResult=!bSettingsOpen&&!bMenuOpen;
     return Cover;
 }
@@ -1067,8 +1069,16 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
     }
     View.Goal=ETurfGoal::Deliver;View.Head=LDTerms::TurfGoalDeliver;
     View.bCarrying=true;
-    View.bDelivering=Emblem->DeliverDueAtMs>0;
-    if(View.bDelivering&&bClock&&Final.DeliverMs>0)
+    View.bDelivering=Emblem->DeliverDueAtMs>0||Emblem->bDeliverHeld;
+    if(Emblem->bDeliverHeld&&Final.DeliverMs>0)
+    {
+        // Someone else stands in the gate: the read waits at its kept progress.
+        View.OwnProgress=float(FMath::Clamp(double(Emblem->DeliverKeptMs)/double(Final.DeliverMs),0.,1.));
+        View.bOwnChannel=true;
+        View.bOwnFrozen=true;
+        View.Head=LDTerms::TurfDeliverHeld;
+    }
+    else if(View.bDelivering&&bClock&&Final.DeliverMs>0)
     {
         View.OwnProgress=float(FMath::Clamp(double(Final.DeliverMs-(Emblem->DeliverDueAtMs-NowMs))/double(Final.DeliverMs),0.,1.));
         View.bOwnChannel=true;
@@ -1446,18 +1456,43 @@ LDHUD::FDeathSourcesView LDHUD::DeathSources(const FLDDeathRecapView& Recap,cons
     }
     return View;
 }
+namespace
+{
+// One damage list (largest first) as the result page's rows: at most DamageSummarySourcesMax cells, the last summing what
+// does not fit together with ExtraRestP2 (sources the sender already summed). bOwn picks the heading's wording.
+LDHUD::FDamageListView HudDamageShares(const TArray<FLDDamageLine>& Lines,int64 ExtraRestP2,const FLDDemoContentDefinitions* Content,bool bOwn);
+}
+
 LDHUD::FDamageListView LDHUD::DamageSummary(const FLDDamageSummaryView& Summary,const FLDResultView& Result,const FLDDemoContentDefinitions* Content)
 {
+    if(!Result.ResultId.IsValid()||Summary.ResultId!=Result.ResultId||Summary.Match!=Result.Generation){return FDamageListView();}
+    return HudDamageShares(Summary.Lines,0,Content,true);
+}
+
+LDHUD::FDamageListView LDHUD::SeatDamageSummary(const FLDDamageSummaryView& Summary,const FLDResultView& Result,const FGuid& Contender,
+    const FLDDemoContentDefinitions* Content)
+{
+    if(!Result.ResultId.IsValid()||Summary.ResultId!=Result.ResultId||Summary.Match!=Result.Generation||!Contender.IsValid()){return FDamageListView();}
+    const FLDSeatDamageView* Seat=Summary.Seats.FindByPredicate([&Contender](const FLDSeatDamageView& Each){return Each.Contender==Contender;});
+    if(!Seat||!Seat->bAvailable){return FDamageListView();}
+    return HudDamageShares(Seat->Lines,Seat->RestP2,Content,false);
+}
+
+namespace
+{
+LDHUD::FDamageListView HudDamageShares(const TArray<FLDDamageLine>& Lines,int64 ExtraRestP2,const FLDDemoContentDefinitions* Content,bool bOwn)
+{
+    using namespace LDHUD;
     FDamageListView View;
-    if(!Result.ResultId.IsValid()||Summary.ResultId!=Result.ResultId||Summary.Match!=Result.Generation){return View;}
     View.bAvailable=true;
-    if(Summary.Lines.IsEmpty()){View.Heading=TEXT("你本局没有造成伤害");return View;}
-    int64 AllP2=0,RestP2=0;
-    for(const FLDDamageLine& Line:Summary.Lines){AllP2+=Line.DamageP2;}
-    const int32 Shown=Summary.Lines.Num()>DamageSummarySourcesMax?DamageSummarySourcesMax-1:Summary.Lines.Num();
-    for(int32 Index=0;Index<Summary.Lines.Num();++Index)
+    if(Lines.IsEmpty()&&ExtraRestP2<=0){View.Heading=bOwn?TEXT("你本局没有造成伤害"):TEXT("本局没有造成伤害");return View;}
+    int64 AllP2=FMath::Max<int64>(0,ExtraRestP2),RestP2=AllP2;
+    for(const FLDDamageLine& Line:Lines){AllP2+=Line.DamageP2;}
+    const int32 Cells=Lines.Num()+(RestP2>0?1:0);
+    const int32 Shown=Cells>DamageSummarySourcesMax?DamageSummarySourcesMax-1:Lines.Num();
+    for(int32 Index=0;Index<Lines.Num();++Index)
     {
-        const FLDDamageLine& Line=Summary.Lines[Index];
+        const FLDDamageLine& Line=Lines[Index];
         if(Index<Shown)
         {
             const FString SourceName=DamageSourceName(Content,Line.Source);
@@ -1505,8 +1540,10 @@ LDHUD::FDamageListView LDHUD::DamageSummary(const FLDDamageSummaryView& Summary,
         Share.Glyph=TEXT("其");
         Share.Kind=4;
     }
-    View.Heading=FString::Printf(TEXT("你造成的伤害 %lld"),HudWholePoints(AllP2,true));
+    const int64 Whole=HudWholePoints(AllP2,true);
+    View.Heading=bOwn?FString::Printf(TEXT("你造成的伤害 %lld"),Whole):FString::Printf(TEXT("造成的伤害 %lld"),Whole);
     return View;
+}
 }
 
 FString LDHUD::ChainStepName(const FLDDemoContentDefinitions* Content,FName Step)
@@ -1536,10 +1573,6 @@ FString LDHUD::ChainStepName(const FLDDemoContentDefinitions* Content,FName Step
 FString LDHUD::ChainKeyText(const FLDDemoContentDefinitions* Content,const TArray<FName>& Key)
 {
     return FString::JoinBy(Key,TEXT(" → "),[Content](FName Step){return ChainStepName(Content,Step);});
-}
-FString LDHUD::NewChainNotice(const FLDDemoContentDefinitions* Content,const TArray<FName>& Key)
-{
-    return TEXT("新连锁：")+ChainKeyText(Content,Key);
 }
 FString LDHUD::ControlStatusBadge(TConstArrayView<FLDCombatStatusView> Statuses,uint8 ControlMask)
 {
@@ -2777,13 +2810,13 @@ FString LDHUD::MilestoneRule(const FLDDemoContentParameters& P,ELDMilestoneStat 
         break;
     case ELDMilestoneStat::Brains:
         if(Tier==1){return FString::Printf(TEXT("小地图显示所有营地的剩余血量和有没有人在打，每 %s 刷新。"),*HudSeconds(M.ScoutRefreshMs));}
-        if(Tier==2){return FString::Printf(TEXT("劲不够也能放技能，每差 1 点劲加 %s 冷却，受技能急速缩短。"),*HudSeconds(M.InstallmentMsPerMomentum));}
+        if(Tier==2){return FString::Printf(TEXT("劲不够也能放技能，每差 1 点劲加 %s 冷却，受技能急速缩短，「技能不要钱」那天也一起打折。"),*HudSeconds(M.InstallmentMsPerMomentum));}
         if(Tier==3){return TEXT("你的技能区域盖到圈上时，区域里别人的喷漆停表；你自己的不会因此推进。");}
         break;
     case ELDMilestoneStat::Agility:
         if(Tier==1){return FString::Printf(TEXT("被你拉脱的野怪回家时至多回 %s 生命。"),*HudPercent(M.LeashRegainBp));}
-        if(Tier==2){return FString::Printf(TEXT("每跑 %s 米，冲刺冷却减 %s。"),*HudRationalMeters(M.MileageDistanceCm),*HudSeconds(M.MileageCooldownCutMs));}
-        if(Tier==3){return FString::Printf(TEXT("你携带徽章时，公开的是你 %s前的位置。"),*HudSeconds(M.GhostDelayMs));}
+        if(Tier==2){return FString::Printf(TEXT("攻速 +%s；每跑 %s 米，冲刺冷却减 %s。"),*HudPercent(M.AgilityTier2AttackSpeedBp),*HudRationalMeters(M.MileageDistanceCm),*HudSeconds(M.MileageCooldownCutMs));}
+        if(Tier==3){return FString::Printf(TEXT("攻速再 +%s；你携带徽章时，公开的是你 %s前的位置。"),*HudPercent(M.AgilityTier3AttackSpeedBp),*HudSeconds(M.GhostDelayMs));}
         break;
     default: break;
     }
@@ -3347,7 +3380,7 @@ ELDDemoElement HudCraftElement(ELDDemoEffectOp Op)
 LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD::FCardStats& Stats)
 {
     LDHUD::FCraftNumbers Out;
-    Out.MomentumCostP2=Terms.Values.MomentumCostP2;Out.CooldownMs=Terms.Values.CooldownMs;Out.WindupMs=Terms.WindupMs;
+    Out.MomentumCostP2=Terms.Values.MomentumCostP2;Out.bHealthCost=Terms.bHealthCost;Out.CooldownMs=Terms.Values.CooldownMs;Out.WindupMs=Terms.WindupMs;
     Out.RangeCm=LDCombatSourceRules::FlightRangeCm(Terms.Target.Mode,Terms.Values,HudCm(Terms.Target.RangeCm));
     // A package as the card text reads it (CardValue): a shield or heal reads the whole max HP, damage only the part above the base.
     // Damage is the server's raw hit (LDHUD::DamagePackageP2).
@@ -3547,6 +3580,7 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
         Out.AllInBp=Growth.AllInBp;Out.ChargeBp=Growth.ChargeBp;Out.AmpBp=Growth.AmpBp();
     }
     Out.PackageBp=Terms.PackageScaleBp;
+    Out.bHealthCost=Terms.HPCostBpPerMomentum>0;
     Out.Target=Terms.Target;Out.WindupMs=Terms.WindupMs;Out.Values=MoveTemp(Terms.Values);Out.AreaBp=Terms.AreaBp;
     // Without the owner's stats a stat_scale rider is an empty row: nothing to list.
     Out.Values.Effects.RemoveAll([](const FLDDemoEffectDefinition& Effect)

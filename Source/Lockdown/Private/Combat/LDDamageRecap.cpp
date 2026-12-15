@@ -286,6 +286,19 @@ void LDDamageRecap::SortTotals(TArray<FLDDamageLine>& Totals)
     { return A.DamageP2!=B.DamageP2 ? A.DamageP2>B.DamageP2 : LDDamageRecapDetail::SourceLess(A.Source,B.Source); });
 }
 
+FLDSeatDamageView LDDamageRecap::SeatDamage(const FGuid& Contender, const TArray<FLDDamageLine>& SortedTotals)
+{
+    FLDSeatDamageView Seat;
+    Seat.Contender=Contender;
+    Seat.bAvailable=true;
+    for (int32 Index=0; Index<SortedTotals.Num(); ++Index)
+    {
+        if (Index<SeatLines) { Seat.Lines.Add(SortedTotals[Index]); }
+        else { Seat.RestP2+=FMath::Max<int64>(0,SortedTotals[Index].DamageP2); }
+    }
+    return Seat;
+}
+
 bool LDDamageRecap::ValidateLines(const TArray<FLDDamageLine>& Lines, FString& Error)
 {
     if (Lines.Num()>MaxLines)

@@ -1338,6 +1338,17 @@ bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out, EReason& OutReason)
     if (Emblem && Emblem->Carrier == C.Self.ContenderId)
     {
         OutReason = EReason::CarryEmblem;
+        // A rival standing in the gate holds the delivery read: a carrier inside the gate clears it first.
+        if (FVector::Dist2D(Foot, Gate.CentreCm) <= Gate.RadiusCm)
+        {
+            const FLDOpponentUnit* Squatter = nullptr;
+            for (const FLDOpponentUnit* Enemy : C.Enemies)
+            {
+                if (Enemy->bProtected || HandleSuppressed(C, *Enemy) || FVector::Dist2D(Enemy->FootCm, Gate.CentreCm) > Gate.RadiusCm) { continue; }
+                if (!Squatter || C.Distance(Enemy->FootCm) < C.Distance(Squatter->FootCm)) { Squatter = Enemy; }
+            }
+            if (Squatter) { Out = EngageBody(C, *Squatter); return true; }
+        }
         ForgetTarget(C.State);
         if (FVector::Dist2D(Foot, Gate.CentreCm) > Gate.RadiusCm * .5) { Out = WalkToTurfPoint(C, Gate.CentreCm); return true; }
         // Channelling: leaving the gate breaks it, so only what already stands in attack range is hit.

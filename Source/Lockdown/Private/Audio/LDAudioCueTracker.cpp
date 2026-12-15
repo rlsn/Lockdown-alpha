@@ -208,8 +208,11 @@ void FLDAudioCueTracker::ObserveTurfRush(const FLDAudioFrame& Frame, const FLDPu
         else if (!Emblem.Carrier.IsValid() && Was->Carrier.IsValid()) { LDAudio::AddUnique(Out, ELDAudioCue::BadgeDrop); }
         else if (Emblem.Carrier.IsValid())
         {
-            if (Emblem.DeliverDueAtMs > 0 && Was->DeliverDueAtMs == 0) { LDAudio::AddUnique(Out, ELDAudioCue::DeliverStart); }
-            else if (Emblem.DeliverDueAtMs == 0 && Was->DeliverDueAtMs > 0) { LDAudio::AddUnique(Out, ELDAudioCue::DeliverBreak); }
+            // A channel held by someone in the gate is still a channel: holding and resuming make no sound.
+            const bool bChannel = Emblem.DeliverDueAtMs > 0 || Emblem.bDeliverHeld;
+            const bool bWasChannel = Was->DeliverDueAtMs > 0 || Was->bDeliverHeld;
+            if (bChannel && !bWasChannel) { LDAudio::AddUnique(Out, ELDAudioCue::DeliverStart); }
+            else if (!bChannel && bWasChannel) { LDAudio::AddUnique(Out, ELDAudioCue::DeliverBreak); }
         }
     }
     for (const FLDTurfScoreView& Row : Public.Scores)

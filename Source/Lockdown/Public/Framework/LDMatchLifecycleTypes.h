@@ -260,11 +260,10 @@ struct FLDLobbyView
     UPROPERTY() bool DevTestSession = false;
     UPROPERTY() bool bVFXDummyInfiniteHealth = false;
     UPROPERTY() bool DevContentReload = false;
-    // Only in Results (App Spec §7): when the winner moment ends and the results page opens, and when the room goes back
-    // to the Lobby by itself, in server world seconds (AGameStateBase::GetServerWorldTimeSeconds; 0 when the match's
-    // content could not give them); the present connected humans and those of them who voted 再来一局 (sorted).
+    // Only in Results (App Spec §7): when the winner moment ends and the results page opens, in server world seconds
+    // (AGameStateBase::GetServerWorldTimeSeconds; 0 when the match's content could not give it); the present connected
+    // humans and those of them who voted 再来一局 (sorted). The page has no automatic return.
     UPROPERTY() double WinnerMomentEndsAt = 0;
-    UPROPERTY() double RematchReturnAt = 0;
     UPROPERTY() uint8 RematchHumans = 0;
     UPROPERTY() TArray<FGuid> RematchVotes;
 };

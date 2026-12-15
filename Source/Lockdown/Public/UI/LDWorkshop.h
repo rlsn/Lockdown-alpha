@@ -120,6 +120,8 @@ public:
     bool IsRingActive() const;
     // The open stat ring with its callout, in absolute space (invalid while closed): world labels keep off it.
     FBox2D RingAbsoluteBounds() const;
+    // The field chip (◆ points, 按住 C, B 构筑) in absolute space (invalid when not laid out): world labels keep off it too.
+    FBox2D ChipAbsoluteBounds() const;
     void FinishStatAllocation(bool bCommit);
     // Probes (WITH_DEV_AUTOMATION_TESTS; nothing otherwise): the click a pointer press on that part makes.
     void ProbeClick(EHit Kind,int32 Host,int32 Index,bool bRight=false);
@@ -470,8 +472,6 @@ private:
         // A stat hover's before → after values (PV-02); ember.
         TArray<FString> Changes;
         TArray<FString> Formula;
-        // A card: the recipes it belongs to (LDWorkshop::CardRecipeLine), last.
-        FString Stack;
         // Rule A: the parts of the card that do nothing on this skill (LDHUD::FCardFormula::Inert), one dim line.
         FString Inert;
         // The card sentence's keywords, each "name：explanation" (LDHUD::KeywordLines without the markup), small and dim.
