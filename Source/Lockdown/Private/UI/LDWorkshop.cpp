@@ -309,6 +309,16 @@ FString OneLine(const FString& Text,const FSlateFontInfo& Font,float Width)
     const TArray<FString> Lines=LDRingPaint::Wrap(Text,Font,Width,1);
     return Lines.IsEmpty()?FString():Lines[0];
 }
+// The largest size from Points down to MinPoints at which Text fits Width (a name shrinks before it is ellipsised).
+FSlateFontInfo FitFace(const FString& Text,EFace Kind,float Points,float MinPoints,float F,float Width)
+{
+    for(float Size=Points;Size>MinPoints;Size-=1.f)
+    {
+        const FSlateFontInfo Font=Face(Kind,Size,F);
+        if(WidthOf(Text,Font)<=Width){return Font;}
+    }
+    return Face(Kind,MinPoints,F);
+}
 // The attributes a stat's points raise, with their current values (the stat row's grey line).
 FString StatLine(TConstArrayView<FDerived> Derived,int32 Stat)
 {
@@ -1313,7 +1323,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                 {
                     const FBox2D Cell=Open[Index]
                         ?BoxAt(FVector2D(RX+Option*(CellW+8.f*U),Y+BatchHead*U),FVector2D(CellW,OptionHeight(U,F)))
-                        :BoxAt(FVector2D(RX+(126.f+Option*106.f)*U,Y+5.f*U),FVector2D(100.f,40.f)*U);
+                        :BoxAt(FVector2D(RX+(126.f+Option*122.f)*U,Y+5.f*U),FVector2D(116.f,40.f)*U);
                     Add(EHit::Option,Index,Option,Cell);
                 }
                 Y+=H+BatchGap*U;
@@ -3546,14 +3556,10 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                         NameR-=float(P.Text(FString::FromInt(Each.Hit.Index+1),FVector2D(X1,Y0+30.f*U),Face(EFace::Figure,22.f,F),
                             Glass::Ice.CopyWithNewOpacity(.55f),FVector2D(1.,.5)).X)+8.f*U;
                     }
-                    float NameX=X0+50.f*U;
-                    // What its damage scales with, in the stat's colour, before the name.
-                    if(!OptionStat.IsEmpty())
-                    {
-                        LDRingPaint::StatGlyph(P,FName(*OptionStat),0,FVector2D(NameX+8.f*U,Y0+30.f*U),16.f*U,StatInk);
-                        NameX+=22.f*U;
-                    }
-                    P.Text(OneLine(Option.Name,Face(EFace::Heavy,20.f,F),NameR-NameX),FVector2D(NameX,Y0+30.f*U),Face(EFace::Heavy,20.f,F),Glass::Ice,FVector2D(0.,.5));
+                    // The stat already shows on the tile's corner, its under-line and the left rule; the name keeps the width.
+                    const float NameX=X0+50.f*U;
+                    const FSlateFontInfo NameFont=FitFace(Option.Name,EFace::Heavy,20.f,15.f,F,NameR-NameX);
+                    P.Text(OneLine(Option.Name,NameFont,NameR-NameX),FVector2D(NameX,Y0+30.f*U),NameFont,Glass::Ice,FVector2D(0.,.5));
                     float Y=Y0+58.f*U;
                     PaintCardSentence(P,Option.Text,FVector2D(X0,Y),Face(EFace::Bold,16.f,F),X1-X0,OptionLines,OptionLineH*F,U);
                     const float FootY=float(Box.Max.Y)-34.f*U,FY=FootY+17.f*U;
@@ -3577,7 +3583,9 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                     // A folded batch: a small tile and the name.
                     if(bHot){Glass::Rim(P,Each.Box,U,1.5f,Glass::Ice.CopyWithNewOpacity(.9f),6.f);}
                     PaintTile(P,BoxAt(Each.Box.Min+FVector2D(2.f,2.f)*U,FVector2D(36.f,36.f)*U),Option.IconId,Option.Name,Option.Form,Option.Id,bHot?ETile::Hot:ETile::Plain);
-                    P.Text(OneLine(Option.Name,Face(EFace::Bold,15.f,F),56.f*U),FVector2D(Each.Box.Min.X+44.f*U,Each.Box.GetCenter().Y),Face(EFace::Bold,15.f,F),Glass::Ice,FVector2D(0.,.5));
+                    const float NameW=float(Each.Box.Max.X)-4.f*U-(float(Each.Box.Min.X)+44.f*U);
+                    const FSlateFontInfo NameFont=FitFace(Option.Name,EFace::Bold,15.f,12.f,F,NameW);
+                    P.Text(OneLine(Option.Name,NameFont,NameW),FVector2D(Each.Box.Min.X+44.f*U,Each.Box.GetCenter().Y),NameFont,Glass::Ice,FVector2D(0.,.5));
                 }
             }
         }
