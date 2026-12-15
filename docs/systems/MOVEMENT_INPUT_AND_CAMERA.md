@@ -9,6 +9,8 @@
 阻塞面板开启期间抑制世界点击与施法，已接受的服务器移动订单继续执行，关闭时不重放期间的输入。
 
 - 快速施法的轻点 / 按住按槽独立跟踪（`QuickCastHolds`）；右键只取消已进入预览的槽（`CancelPreviewedQuickCastHolds`），且不吞掉这次右键移动。
+- 锁定技能在指针 `QuickCastSnapPx` 内没有单位时，改用 `ULDNavigationComponent::ReadRecentAttackTarget`：本条命最近一次攻击指令的目标（右键攻击即记；攻击移动由订单回执 `FLDOrderReceipt::Target` 带回本观察者句柄），仍可见才用；S 与新生命清除。
+  都没有时本地不发请求，日志记 `LD_COMBAT_INPUT quick-cast-no-target`，改打时记 `quick-cast-recent-target`。
 - 按住右键移动是节流重发，显式新单、排队施法、`S`、换命与立即施法使合并缓存失效（`InvalidateClickMoveCoalesce`）。
 - 预输入队列在客户端与服务器各一份，覆盖全部目标模式；死亡、换局、`S` 或过期清空并回执。
   过期回执为 `PreInputExpired`（技能格闪字并出提示），`S` 与被挤掉的仍是静默的 `Cancelled`。

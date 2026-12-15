@@ -232,8 +232,16 @@ void ALDPlayerController::ExecuteQuickCastAim(ELDCombatEntry Entry)
             Aim.Point=Prop->AttackPoint();
             ConfirmArmedEntry(Aim);
         }
+        else if (Navigation && Navigation->ReadRecentAttackTarget(Aim.Observed,Aim.ObservationEpoch))
+        {
+            UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT quick-cast-recent-target entry=%u"),uint32(Entry));
+            Aim.Kind=ELDCombatTargetKind::Unit;
+            ConfirmArmedEntry(Aim);
+        }
         else
         {
+            // Nothing is sent: the slot shakes and the HUD says why (LDHUD NoTargetSerial).
+            UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT quick-cast-no-target entry=%u"),uint32(Entry));
             ClearQuickCastHold(Entry);
             ArmedCancelEntry=Entry;
             ++ArmedCancelSerial;
@@ -352,6 +360,12 @@ bool ALDPlayerController::ConfirmArmedCombat()
         {
             Aim.Kind=ELDCombatTargetKind::Prop;
             Aim.Point=Prop->AttackPoint();
+        }
+        else if (Navigation && Navigation->ReadRecentAttackTarget(Handle,Epoch))
+        {
+            Aim.Kind=ELDCombatTargetKind::Unit;
+            Aim.Observed=Handle;
+            Aim.ObservationEpoch=Epoch;
         }
     }
     else if (Mode==ELDDemoTargetMode::DirectionProjectile || Mode==ELDDemoTargetMode::DirectionDash || Mode==ELDDemoTargetMode::DirectionCone

@@ -731,6 +731,12 @@ FLDOrderReceipt ULDNavigationComponent::MakeReceipt(const FActiveOrder& Order, E
     // A pressing pursuit keeps walking inside the attack range, so the owner's prediction must not stop at its edge.
     Receipt.AcceptanceCm=bChase?float(Order.bPress?0.:Order.RangeCm):Order.Acceptance;
     Receipt.bEngaged=Order.bEngaged;
+    if ((Order.Request.Kind==ELDSpatialOrderKind::AttackUnit || Order.Request.Kind==ELDSpatialOrderKind::AttackMove)
+        && Order.Target.IsValid() && Order.TargetEpoch!=0)
+    {
+        Receipt.Target=Order.Target;
+        Receipt.TargetEpoch=Order.TargetEpoch;
+    }
     Receipt.bProtectionRemoved=Order.bProtectionRemoved;
     Receipt.LifeRevision=Order.LifeRevision;
     return Receipt;
@@ -744,6 +750,8 @@ void ULDNavigationComponent::PublishActive(ELDOrderStatus Outcome)
     Order.bSentGoal=Receipt.bHasGoal;
     Order.SentGoal=Receipt.GoalCm;
     Order.bSentEngaged=Receipt.bEngaged;
+    Order.SentTarget=Receipt.Target;
+    Order.SentTargetEpoch=Receipt.TargetEpoch;
     Publish(Receipt,true);
 }
 
@@ -997,6 +1005,7 @@ bool ULDNavigationComponent::ProcessAuthorityOrders(const FLDGameplayWritePermit
     const FActiveOrder& Order=ActiveOrder.GetValue();
     const FLDOrderReceipt Latest=MakeReceipt(Order,ELDOrderStatus::Progress,ELDOrderFailure::None);
     if (Latest.bHasGoal!=Order.bSentGoal || Latest.bEngaged!=Order.bSentEngaged
+        || Latest.Target!=Order.SentTarget || Latest.TargetEpoch!=Order.SentTargetEpoch
         || (Latest.bHasGoal && FVector::DistSquared2D(FVector(Latest.GoalCm),Order.SentGoal)>=FMath::Square(GoalShiftCm)))
     { PublishActive(ELDOrderStatus::Progress); }
     return true;
@@ -2057,7 +2066,8 @@ bool ULDNavigationComponent::ActivateBufferedCast(const FLDSpatialOrderRequest& 
     if (ActiveOrder && ActiveOrder->Request.Identity==Request.Identity)
     {
         const FLDOrderReceipt Latest=MakeReceipt(*ActiveOrder,ELDOrderStatus::Progress,ELDOrderFailure::None);
-        if (Latest.bHasGoal!=ActiveOrder->bSentGoal || Latest.bEngaged!=ActiveOrder->bSentEngaged)
+        if (Latest.bHasGoal!=ActiveOrder->bSentGoal || Latest.bEngaged!=ActiveOrder->bSentEngaged
+            || Latest.Target!=ActiveOrder->SentTarget || Latest.TargetEpoch!=ActiveOrder->SentTargetEpoch)
         {
             PublishActive(ELDOrderStatus::Progress);
         }

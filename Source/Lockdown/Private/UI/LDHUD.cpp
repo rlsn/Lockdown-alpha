@@ -3433,7 +3433,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(bNoTarget)
             {
                 Entry.ShakeAt=UiNow;
-                PushNotice(TEXT("没选中目标，把鼠标移到目标身上"),ENoticeTone::Reject,Context.KeyLabel);
+                PushNotice(TEXT("没有目标：把鼠标移到目标身上，或先右键攻击它"),ENoticeTone::Reject,Context.KeyLabel);
             }
         }
         const FHudLookStyle Style=HudLookStyle(Look);

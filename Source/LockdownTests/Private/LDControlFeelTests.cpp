@@ -442,6 +442,51 @@ bool FLDControlFeelAutoAttackAfterCastTest::RunTest(const FString& Parameters)
         PC->FeedbackSerial()==BeforeInterrupt+1&&PC->IntentFeedback.Contains(TEXT("施法")));
     Nav.ResetLife();
 
+    // 2026-12-15 decision: a unit skill cast with no unit near the pointer falls back to the latest own attack's unit, which
+    // kiting moves keep and an attack-move's receipt names.
+    {
+        const auto Recent=[&Nav](const FGuid& Unit,uint32 UnitEpoch)
+        { return Nav.RecentAttack.Observed==Unit&&Nav.RecentAttack.ObservationEpoch==UnitEpoch; };
+        const auto Activate=[&](const FLDSpatialOrderRequest& Request,const FGuid& Unit,uint32 UnitEpoch)
+        {
+            FLDOrderReceipt Receipt;
+            Receipt.Identity=Request.Identity;
+            Receipt.Kind=Request.Kind;
+            Receipt.Status=ELDOrderStatus::Progress;
+            Receipt.Failure=ELDOrderFailure::None;
+            Receipt.ReceiptSerial=++ReceiptSerial;
+            Receipt.Target=Unit;
+            Receipt.TargetEpoch=UnitEpoch;
+            Nav.ClientOrderReceipt_Implementation(Receipt);
+        };
+        FLDSpatialOrderRequest Attack=AttackA;
+        Attack.Identity={1,1,20,3};
+        Remember(Attack);
+        TestTrue(TEXT("A sent right-click attack is the recent attack target at once"),Recent(SkillTarget,7));
+        FLDSpatialOrderRequest Walk;
+        Walk.Identity={1,1,21,3};
+        Walk.Kind=ELDSpatialOrderKind::MoveGround;
+        Remember(Walk);
+        Activate(Walk,FGuid(),0);
+        TestTrue(TEXT("A ground move after the attack keeps it"),Recent(SkillTarget,7));
+        FLDSpatialOrderRequest Sweep;
+        Sweep.Identity={1,1,22,3};
+        Sweep.Kind=ELDSpatialOrderKind::AttackMove;
+        Remember(Sweep);
+        Activate(Sweep,FGuid(),0);
+        TestTrue(TEXT("An attack-move that has found nobody yet keeps it"),Recent(SkillTarget,7));
+        Activate(Sweep,Prior,3);
+        TestTrue(TEXT("The unit an attack-move engages, named by its receipt, becomes the recent attack target"),Recent(Prior,3));
+        Activate(Attack,SkillTarget,7);
+        TestTrue(TEXT("An older order's late receipt does not take it back"),Recent(Prior,3));
+        FGuid Fallback;
+        uint32 FallbackEpoch=0;
+        TestFalse(TEXT("Without a unit this owner still sees there is nothing to fall back to"),
+            Nav.ReadRecentAttackTarget(Fallback,FallbackEpoch)||Fallback.IsValid());
+        Nav.ResetLife();
+        TestFalse(TEXT("A new life forgets it"),Nav.RecentAttack.Observed.IsValid());
+    }
+
     // CB-01 review: a press that replaces a walk into cast range also drops the Shift steps behind that walk, as a newer
     // non-Shift order does; none of them may start while the press winds up.
     {

@@ -64,6 +64,10 @@ public:
     bool AimPoint(double FallbackPlaneZ, FVector& OutWorldPoint) const;
     // The visible unit a right click would attack now (the hover ring and attack cursor); false when none.
     bool ReadHovered(FGuid& OutHandle, uint32& OutEpoch) const;
+    // The unit this life's latest own attack order went for (a right-click attack, or the unit an attack-move engaged),
+    // while this owner still sees it. A ground move after it keeps it; Stop and a new life forget it. A unit skill cast with
+    // no unit near the pointer falls back to it (2026-12-15 decision).
+    bool ReadRecentAttackTarget(FGuid& OutHandle, uint32& OutEpoch) const;
     // DEV scenarios (WITH_DEV_AUTOMATION_TESTS) stand in for the mouse; an empty value restores it. Inert otherwise.
     void DevSetPointer(const TOptional<FVector2D>& Pointer);
     void DevSetAimRay(const TOptional<TPair<FVector, FVector>>& Ray);
@@ -220,6 +224,8 @@ private:
         bool bHumanLease=false, bPinned=false, bEngaged=false, bCloseIn=false;
         bool bReplanned=false, bForceReplan=false, bProgressReplan=false;
         bool bProtectionRemoved=false, bSentGoal=false, bSentEngaged=false;
+        FGuid SentTarget;
+        uint32 SentTargetEpoch=0;
         // Pursuit while the next basic beat is not ready yet: the target is in range but walking away, so the body
         // keeps following instead of holding at the range edge (no stop-and-go when chasing at a similar speed).
         bool bPress=false;
@@ -424,6 +430,9 @@ private:
         uint32 ObservationEpoch=0;
     };
     TArray<FAttackIntent> SentAttackTargets;
+    // ReadRecentAttackTarget: the latest own attack's unit; Identity names the order (and so the match and life) it came from.
+    FAttackIntent RecentAttack;
+    void NoteRecentAttack(const FLDMoveIdentity& Identity, const FGuid& Observed, uint32 ObservationEpoch);
     // The follow-up of a non-Shift cast, and the last automatic attack whose refusal is no extra toast.
     FAttackIntent CastFollowUp;
     FLDMoveIdentity AutoAttackIdentity;

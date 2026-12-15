@@ -452,13 +452,37 @@ void ULDNavigationComponent::RememberSentOrder(const FLDSpatialOrderRequest& Req
 {
     ClearCastFollowUp();
     if (Request.Kind==ELDSpatialOrderKind::AttackUnit)
-    { SentAttackTargets.Add({Request.Identity,Request.Observed,Request.ObservationEpoch}); }
+    {
+        SentAttackTargets.Add({Request.Identity,Request.Observed,Request.ObservationEpoch});
+        NoteRecentAttack(Request.Identity,Request.Observed,Request.ObservationEpoch);
+    }
     if (Target.IsValid()) { CastFollowUp={Request.Identity,Target,ObservationEpoch}; }
     if (bAutomaticAttack) { AutoAttackIdentity=Request.Identity; }
 }
 
 void ULDNavigationComponent::ClearCastFollowUp()
 { CastFollowUp={}; }
+
+void ULDNavigationComponent::NoteRecentAttack(const FLDMoveIdentity& Identity, const FGuid& Observed, uint32 ObservationEpoch)
+{
+    if (!Observed.IsValid() || ObservationEpoch==0 || Identity.Order<RecentAttack.Identity.Order) { return; }
+    RecentAttack={Identity,Observed,ObservationEpoch};
+}
+
+bool ULDNavigationComponent::ReadRecentAttackTarget(FGuid& OutHandle, uint32& OutEpoch) const
+{
+    OutHandle.Invalidate();
+    OutEpoch=0;
+    const auto* PC=Controller();
+    const auto* Relay=PC?PC->LocalView():nullptr;
+    FLDObservedUnitView Unit;
+    if (!Relay || !RecentAttack.Observed.IsValid() || RecentAttack.Identity.Match!=PC->OwnerState.Match
+        || RecentAttack.Identity.Life!=PC->OwnerState.Life
+        || !Relay->ReadUnit(RecentAttack.Observed,RecentAttack.ObservationEpoch,Unit)) { return false; }
+    OutHandle=RecentAttack.Observed;
+    OutEpoch=RecentAttack.ObservationEpoch;
+    return true;
+}
 
 bool ULDNavigationComponent::ReadBasicEngagement(const FVector& OwnFootCm, float RangeCm) const
 {
@@ -615,6 +639,7 @@ void ULDNavigationComponent::Stop()
     PC->CancelArmedCombat();
     if (!NextLocalIdentity(true,Local)) { return; }
     ClearCastFollowUp();
+    RecentAttack={};
     EarlyOrder={};
     bLocalStop=bLocalPending=true;
     bFollowing=false;
@@ -661,6 +686,7 @@ void ULDNavigationComponent::ResetLife()
     EarlyOrder=RevokedOrder={};
     ClearCastFollowUp();
     SentAttackTargets.Reset();
+    RecentAttack={};
     AutoAttackIdentity={};
     Points.Reset();
     QueuedMarks.Reset();
@@ -713,6 +739,8 @@ void ULDNavigationComponent::ClientOrderReceipt_Implementation(const FLDOrderRec
         ActiveGoal=Receipt.GoalCm;
         ActiveAcceptance=Receipt.AcceptanceCm;
         bActiveEngaged=Receipt.bEngaged;
+        if (Receipt.Kind==ELDSpatialOrderKind::AttackUnit || Receipt.Kind==ELDSpatialOrderKind::AttackMove)
+        { NoteRecentAttack(Identity,Receipt.Target,Receipt.TargetEpoch); }
         if (bLocal) { bLocalPending=false; }
         if (bLocal && Receipt.Status==ELDOrderStatus::Activated && AcceptedOrder!=Identity.Order)
         { AcceptedOrder=Identity.Order; RouteAcceptanceMs.Add((FPlatformTime::Seconds()-LocalSentAt)*1000); }

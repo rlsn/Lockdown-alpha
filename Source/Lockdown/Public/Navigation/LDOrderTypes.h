@@ -111,6 +111,10 @@ struct FLDOrderReceipt
     UPROPERTY() float AcceptanceCm=0;
     // Within range and handing basic attacks to Combat: the owner stops its local steering.
     UPROPERTY() bool bEngaged=false;
+    // AttackUnit / AttackMove: this owner's handle of the unit its order goes for (one it currently sees); none before an
+    // attack-move finds one. The owner's quick cast falls back to it (ULDNavigationComponent::ReadRecentAttackTarget).
+    UPROPERTY() FGuid Target;
+    UPROPERTY() uint32 TargetEpoch=0;
     UPROPERTY() bool bProtectionRemoved=false;
     UPROPERTY() uint64 LifeRevision=0;
 };
