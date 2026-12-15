@@ -74,7 +74,7 @@ function Start-OpponentRole {
         if ($UIOnly) { $arguments += ' -LDDemoOpponentUIOnly' }
         if ($LogCmds) { $arguments += " -LogCmds=""$LogCmds""" }
         # The offscreen Host renders at most 15 fps (no window, no vsync); a caller's -ExecCmds joins the same argument.
-        $exec = if ($Role -eq 'Host') { @('t.MaxFPS 15') } else { @() }
+        $exec = @(if ($Role -eq 'Host') { 't.MaxFPS 15' })
         $extra = if ($ExtraArguments -and $Role -in 'Host','Telemetry') { $ExtraArguments } else { '' }
         if ($extra -match '-ExecCmds="([^"]*)"') { $exec += $Matches[1]; $extra = $extra -replace '-ExecCmds="[^"]*"', '' }
         if ($exec.Count) { $arguments += ' -ExecCmds="' + ($exec -join ',') + '"' }
