@@ -49,9 +49,9 @@ namespace LDMinimap
     constexpr double SpawnBadgeRadius=8.;
     constexpr double SpawnBadgeHitRadius=22.;
     LOCKDOWN_API int32 HitSpawnCandidate(const FView& View,const FVector2D& Local,TConstArrayView<FVector> CandidatesCm);
-    // The hover tag's mark: the index of the mark (centre, hit radius) nearest Local among those whose radius reaches it,
-    // the later one on a tie (it is drawn on top); INDEX_NONE when none does.
-    LOCKDOWN_API int32 HoveredMark(TConstArrayView<FVector2f> Centres,TConstArrayView<float> Radii,const FVector2D& Local);
+    // Within hit radii, prefer a blocking reason, then the current goal, then the nearest mark (last on ties).
+    LOCKDOWN_API int32 HoveredMark(TConstArrayView<FVector2f> Centres,TConstArrayView<float> Radii,const FVector2D& Local,
+        TConstArrayView<uint8> Priorities={});
     // Intersects a downward camera ray with the horizontal plane Z = PlaneZ (OwnFootZ while alive, 0 otherwise) so elevated
     // terrain never shifts the minimap camera frustum by high-ground parallax.
     LOCKDOWN_API bool IntersectCameraPlane(const FVector& Origin,const FVector& Direction,double PlaneZ,FVector& OutHit);
@@ -102,7 +102,7 @@ protected:
     virtual void NativeOnMouseLeave(const FPointerEvent& Event) override;
 private:
     // A named mark the last paint drew (local units): the one nearest the pointer, within its radius, names itself in a tag.
-    struct FMark { FVector2f At=FVector2f::ZeroVector; float Radius=0.f; FString Name; };
+    struct FMark { FVector2f At=FVector2f::ZeroVector; float Radius=0.f; FString Name; uint8 Priority=0; };
     mutable TArray<FMark> Marks;
     // The pointer over the map (local units); unset while it is elsewhere.
     TOptional<FVector2D> HoverAt;

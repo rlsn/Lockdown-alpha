@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 
-// APP_SPEC §7 首局引导: while this machine has never finished a match, the HUD shows its three one-line hints once each in
+// APP_SPEC §7 首局引导: while this machine has never finished a match, the HUD shows its one-line hints once each in
 // that match (ULDHUD, through the personal lane). The flag lives in GameUserSettings ([Lockdown.FirstMatch] bFinished); the
 // settings page resets it.
 namespace LDFirstMatchGuide

@@ -117,15 +117,15 @@ namespace LDBuildRing
         FString IconId;
         FString Text;
         ELDCardForm Form=ELDCardForm::Body;
-        // Where a plain click installs it (LDProgression::DefaultCardTarget's host; INDEX_NONE: none takes it now). Never drawn:
-        // an offered card assumes no skill.
+        // The actual click suggestion. A suggested target can still fail CheckInstall and leave the card in the bag.
         int32 TargetHost=INDEX_NONE;
+        bool bSuggestedFits=false;
         // A build card: the host terms it requires ("飞出去的东西"); whether any row takes it, or, when none does, why
         // ("缺少飞出去的东西").
         FString Needs;
         bool bFits=false;
         FString Miss;
-        // A click would install it, but the build is full: it goes to the bag (FB-02).
+        // A full build stores any new pick (FB-02).
         bool bToBag=false;
     };
     // One banked card batch (the head first, then the banked ones in queue order): its source (Lv6, 击杀 …), its kind (牌 or

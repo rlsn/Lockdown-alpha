@@ -333,25 +333,6 @@ FString Seconds(int64 Ms)
     return Ms%1000==0?FString::Printf(TEXT("%lld 秒"),Ms/1000):FString::Printf(TEXT("%.1f 秒"),double(Ms)/1000.);
 }
 FString Points(int64 P2){return FString::Printf(TEXT("%lld"),(P2+50)/100);}
-// A change line "伤害 45 → 79" as its step ("伤害 +34", "劲 +8", "冷却 +2s"); a line without two numbers stays as it is.
-FString StepOf(const FString& Change)
-{
-    FString Head,Tail;
-    if(!Change.Split(TEXT("→"),&Head,&Tail)){return Change;}
-    Head.TrimStartAndEndInline();Tail.TrimStartAndEndInline();
-    int32 Space=INDEX_NONE;
-    if(!Head.FindLastChar(TEXT(' '),Space)){return Change;}
-    const FString Label=Head.Left(Space).Replace(TEXT("劲耗"),TEXT("劲"));
-    FString From=Head.Mid(Space+1),To=Tail;
-    FString Unit;
-    while(!To.IsEmpty()&&!FChar::IsDigit(To[To.Len()-1])){Unit=To.Right(1)+Unit;To.LeftChopInline(1);}
-    while(!From.IsEmpty()&&!FChar::IsDigit(From[From.Len()-1])){From.LeftChopInline(1);}
-    if(From.IsEmpty()||To.IsEmpty()||!From.IsNumeric()||!To.IsNumeric()){return Change;}
-    const double Step=FCString::Atod(*To)-FCString::Atod(*From);
-    FString Number=FString::SanitizeFloat(FMath::Abs(Step),0);
-    if(Number.EndsWith(TEXT(".0"))){Number.LeftChopInline(2);}
-    return FString::Printf(TEXT("%s %s%s%s"),*Label,Step>=0.?TEXT("+"):TEXT("-"),*Number,*Unit);
-}
 // A card sentence's ink by run (LDHUD::CardRuns): an element in its HUD colour, an effect by its family.
 FLinearColor CardInk(LDHUD::ECardInk Ink)
 {
@@ -1595,7 +1576,7 @@ void ULDWorkshop::LayoutCard()
     auto HeightAt=[&](float W)
     {
     const float TextW=W-50.f*U;
-    float H=16.f*U+30.f*F;
+    float H=14.f*U+36.f*F;
     for(const FString& Line:Info.Gains){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
     if(!Info.Costs.IsEmpty()){H+=4.f*U;}
     for(const FString& Line:Info.Costs){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
@@ -1603,7 +1584,12 @@ void ULDWorkshop::LayoutCard()
     for(const FString& Line:Info.Changes){H+=LDRingPaint::Wrap(Line,Body,TextW+18.f*U,FullLines).Num()*25.f*F;}
     // The formulas under a rule, then the copies line.
     if(!Info.Formula.IsEmpty()){H+=10.f*U;}
-    for(const FString& Line:Info.Formula){H+=WrapRuns(LDHUD::FormulaRuns(Line),Small,TextW+18.f*U,FullLines,U).Num()*21.f*F;}
+    for(int32 Index=0;Index<Info.Formula.Num();++Index)
+    {
+        const FString& Line=Info.Formula[Index];
+        H+=(Info.NowLines.Contains(Index)?LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()
+            :WrapRuns(LDHUD::FormulaRuns(Line),Small,TextW+18.f*U,FullLines,U).Num())*21.f*F;
+    }
     if(!Info.Inert.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Keywords.IsEmpty()){H+=4.f*U;}
     for(const FString& Line:Info.Keywords){H+=LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
@@ -1618,6 +1604,11 @@ void ULDWorkshop::LayoutCard()
     const float Room=Floor-8.f*U;
     const float Corridor=L.Left.bIsValid&&L.Right.bIsValid?float(L.Right.Min.X-L.Left.Max.X)-20.f*U:float(L.Size.X)-16.f*U;
     float W=(Shown0.Kind==EHit::Rules?500.f:Shown0.Kind==EHit::Sheet?SheetCardWidth:HoverWidth)*U;
+    if(Shown0.Kind==EHit::Option)
+    {
+        const float Header=WidthOf(Info.Name,Face(EFace::Heavy,22.f,F))+WidthOf(Info.Kind,Face(EFace::Bold,16.f,F))+42.f*U;
+        W=FMath::Min(Corridor,FMath::Max3(W,Header,HoverWidth*F));
+    }
     float H=HeightAt(W);
     while(H>Room&&W+40.f*U<=Corridor){W+=40.f*U;H=HeightAt(W);}
     // Beside the hovered part, towards the centre: left of the right wing, right of the left wing.
@@ -1745,7 +1736,13 @@ void ULDWorkshop::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
         const FVector2D Pointer=Geometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
         if(Pointer.X>=0.&&Pointer.Y>=0.&&Pointer.X<=Layout.Size.X&&Pointer.Y<=Layout.Size.Y){Next=HitAt(Pointer);}
     }
-    if(!(Next==Hovered)){Hovered=Next;LayoutCard();}
+    if(!(Next==Hovered))
+    {
+        const bool bPreviewMoved=bDragging||!Selected.IsNone()||Next.Kind==EHit::Option||Hovered.Kind==EHit::Option;
+        Hovered=Next;
+        if(bPreviewMoved&&IsOpen()){ComputeLayout(Geometry);}
+        else{LayoutCard();}
+    }
     else if(!IsOpen()&&bRing&&Focus().Kind==EHit::Stat){LayoutCard();}
     const FHit Shown0=Focus();
     const int32 FocusedRingStat=(!IsOpen()&&bRing&&Shown0.Kind==EHit::Stat)?Shown0.Index:INDEX_NONE;
@@ -2055,8 +2052,11 @@ uint8 ULDWorkshop::HeldTargets(FName& OutDefinition) const
         Form=Held->Form;OutDefinition=Held->Definition;
         bNew=Ring.Hand.ContainsByPredicate([this](const FCard& Card){return Card.Key==Selected;});
     }
-    else if(const FOption* Option=OptionOf(DraggedOption)){Form=Option->Form;OutDefinition=Option->Id;bNew=true;}
-    else if(const FOption* Hover=Focus().Kind==EHit::Option?OptionOf(Focus()):nullptr){Form=Hover->Form;OutDefinition=Hover->Id;bNew=true;}
+    else if(const FOption* Option=OptionOf(bDragging?DraggedOption:Focus()))
+    {
+        if(Option->bToBag||Latest.bReadOnly||(!Option->bFits&&!Option->bSuggestedFits)){return 0;}
+        Form=Option->Form;OutDefinition=Option->Id;bNew=true;
+    }
     if(Form==ELDCardForm::Count){return 0;}
     if(HostFormOf(Form)!=ELDCardForm::Skill){return 1u<<0;}
     // A build card not yet installed lights only the rows its preview admits; an installed one moving keeps its capacity.
@@ -2076,20 +2076,25 @@ uint8 ULDWorkshop::HeldTargets(FName& OutDefinition) const
 ULDWorkshop::FRowPreview ULDWorkshop::PreviewOf() const
 {
     FRowPreview Out;
-    if(!IsOpen()){return Out;}
+    if(!IsOpen()||Latest.bVeiled||Latest.bReadOnly||Tree.Kind!=FTree::EKind::None){return Out;}
     // What is held or hovered: a dragged option, a selected library card, a hovered option or library card.
     const FHit Shown0=Focus();
     const FOption* Option=bDragging?OptionOf(DraggedOption):nullptr;
     const FCard* Card=nullptr;
     if(!Option&&!Selected.IsNone()){Card=Ring.Hand.FindByPredicate([this](const FCard& Each){return Each.Key==Selected;});}
-    if(!Option&&!Card&&Shown0.Kind==EHit::Option){Option=OptionOf(Shown0);}
-    if(!Option&&!Card&&Shown0.Kind==EHit::Hand&&Ring.Hand.IsValidIndex(Shown0.Index)){Card=&Ring.Hand[Shown0.Index];}
+    if(!bDragging&&!Option&&!Card&&Tab==ETab::Offers&&Shown0.Kind==EHit::Option){Option=OptionOf(Shown0);}
+    if(Option&&((Choices.IsValid()&&Choices->HasPendingRequest())
+        ||LDProgression::CommandGate(ELDBuildCommandKind::PickCard,ChangeContext())!=ELDGrowthReason::None)){return Out;}
     if(Option){Out.Card=Option->Id;Out.IconId=Option->IconId;Out.Name=Option->Name;Out.Form=Option->Form;}
     else if(Card){Out.Card=Card->Definition;Out.IconId=Card->IconId;Out.Name=Card->Name;Out.Form=Card->Form;}
     else{return Out;}
-    // A card not installed assumes no skill (PO item 7): only the row the player points at while dragging or holding it
-    // previews it, when that row takes it.
-    if(bDragging||Card)
+    if(Out.Form!=ELDCardForm::Build||!Latest.Content||LDHUD::WorkshopFull(View0,Latest.Content)){return {};}
+    if(Option&&!bDragging)
+    {
+        if(Option->bToBag||!Option->bSuggestedFits){return {};}
+        Out.Host=Option->TargetHost;
+    }
+    else
     {
         int32 Over=bDragging?PinnedOver:INDEX_NONE;
         if(Over==INDEX_NONE&&IsRowTarget(Shown0.Kind)){Over=Shown0.Host;}
@@ -2098,10 +2103,11 @@ ULDWorkshop::FRowPreview ULDWorkshop::PreviewOf() const
             const FHit Under=HitAt(GetCachedGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()));
             if(IsRowTarget(Under.Kind)){Over=Under.Host;}
         }
-        FName Definition;
-        if(Over!=INDEX_NONE&&(HeldTargets(Definition)&(1u<<Over))!=0){Out.Host=Over;}
+        Out.Host=Over;
     }
     Out.Slot=PreviewOn(Out.Card,Out.Host);
+    if(!Out.Slot||Out.Slot->Fit!=LDHUD::ECraftFit::Fits||!Ring.Hosts.IsValidIndex(Out.Host)
+        ||Ring.Hosts[Out.Host].Active!=Out.Slot->Active||Ring.Hosts[Out.Host].bLocked){return {};}
     return Out;
 }
 bool ULDWorkshop::HandleKey(int32 Index,bool bAlt)
@@ -2158,6 +2164,7 @@ FReply ULDWorkshop::NativeOnMouseButtonUp(const FGeometry& Geometry,const FPoint
 }
 void ULDWorkshop::NativeOnMouseCaptureLost(const FCaptureLostEvent& Event)
 {
+    if(bDragging){Selected=NAME_None;Hovered=FHit();}
     bPressing=false;bDragging=false;bDragFromRow=false;DraggedOption=FHit();PressHit=FHit();
     Super::NativeOnMouseCaptureLost(Event);
 }
@@ -2800,7 +2807,12 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             if(!Out.Hint.IsEmpty()){Out.Hint+=TEXT("\n");}
             if(Option->bToBag){Out.Hint+=TEXT("构筑满了：点击收进背包 · 再在背包里点它、点一张已装的牌替换");}
             else if(Option->TargetHost==INDEX_NONE){Out.Hint+=TEXT("没有推荐位置，点击或右键收进背包");}
-            else{Out.Hint+=TEXT("点击装到推荐位 · 拖动指定位置 · 右键仅入包");}
+            else if(!Option->bSuggestedFits){Out.Hint+=Option->bFits?TEXT("点击收进背包 · 可拖到亮起的位置"):TEXT("当前装不上 · 点击收进背包");}
+            else if(Ring.Hosts.IsValidIndex(Option->TargetHost))
+            {
+                const FString Place=Option->TargetHost==0?FString(TEXT("本体")):Ring.Hosts[Option->TargetHost].Key;
+                Out.Hint+=FString::Printf(TEXT("点击装到%s · 拖动指定位置 · 右键仅入包"),*Place);
+            }
         }
         break;
     case EHit::Hand:
@@ -2996,23 +3008,11 @@ namespace
 // and lifts them a little. Returns the cluster's left edge.
 float PaintNumbers(FPainter& P,const FHost& Host,const LDHUD::FCraftSlotPreview* Change,float Pulse,float Right,float Y,float U,float F)
 {
-    FString Cost=Points(Host.CostP2),CostTo,Cooldown=Seconds(Host.CooldownMs),CooldownTo,Windup=WindupText(Host.WindupMs),WindupTo;
-    if(Change)
-    {
-        for(const FString& Each:Change->Changes)
-        {
-            FString From,To;
-            if(Each.StartsWith(TEXT("劲耗"))&&Each.Split(TEXT("→"),&From,&To)){CostTo=To.TrimStartAndEnd();}
-            else if(Each.StartsWith(LDTerms::WorkshopCooldown)&&Each.Split(TEXT("→"),&From,&To)){CooldownTo=To.TrimStartAndEnd();}
-            else if(Each.StartsWith(TEXT("前摇")))
-            {
-                // "前摇 +0.15 秒": the windup after it.
-                FString Step=Each.Mid(2).TrimStartAndEnd();Step.RemoveFromEnd(TEXT("秒"));
-                const double Delta=FCString::Atod(*Step.Replace(TEXT("+"),TEXT("")));
-                if(Delta!=0.){WindupTo=WindupText(FMath::Max<int64>(0,Host.WindupMs+int64(FMath::RoundToDouble(Delta*1000.))));}
-            }
-        }
-    }
+    const FString Cost=Host.bHealthCost?FString(TEXT("生命")):Points(Host.CostP2);
+    const FString Cooldown=Seconds(Host.CooldownMs),Windup=WindupText(Host.WindupMs);
+    if(Change&&Change->bChooseElement){Change=nullptr;}
+    const FString CostTo=Change?(Change->bHealthCost?FString(TEXT("生命")):Points(Change->CostP2)):FString();
+    const FString CooldownTo=Change?Seconds(Change->CooldownMs):FString(),WindupTo=Change?WindupText(Change->WindupMs):FString();
     const FSlateFontInfo Label=Face(EFace::Regular,15.f,F);
     float X=Right;
     const float Mark=18.f*U;
@@ -3032,9 +3032,11 @@ float PaintNumbers(FPainter& P,const FHost& Host,const LDHUD::FCraftSlotPreview*
         X-=float(P.Text(Word,FVector2D(X,Y+1.f*U),Label,Glass::Dim,FVector2D(1.,.5)).X);
         X-=14.f*U;
     };
-    Pair(TEXT("冷却"),Cooldown,CooldownTo,Glass::Ice);
-    Pair(TEXT("前摇"),Windup,WindupTo,Glass::Ice);
-    Pair(TEXT("劲"),Cost,CostTo,LDBroadcast::Gold);
+    // A preview reserves the name's space: only the costs that change need two figures.
+    const bool bAll=!Change||(Cooldown==CooldownTo&&Windup==WindupTo&&Cost==CostTo);
+    if(bAll||Cooldown!=CooldownTo){Pair(TEXT("冷却"),Cooldown,CooldownTo,Glass::Ice);}
+    if(bAll||Windup!=WindupTo){Pair(TEXT("前摇"),Windup,WindupTo,Glass::Ice);}
+    if(bAll||Cost!=CostTo){Pair(Host.bHealthCost?TEXT("消耗"):TEXT("劲"),Cost,CostTo,LDBroadcast::Gold);}
     return X+14.f*U;
 }
 // A key cap: the key in ink on ice (a locked one dim), rounded.
@@ -3215,8 +3217,9 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
             const LDHUD::FCraftSlotPreview* Change=bHot?Preview.Slot:nullptr;
             const float NumbersLeft=PaintNumbers(P,Host,Change,Pulse,Row.Max.X-14.f*U,Row.Min.Y+20.f*U,U,F);
             const float NX=float(Icon.Max.X)+12.f*U;
-            const FSlateFontInfo NameFont=Face(EFace::Heavy,20.f,F);
-            const float NameW=float(P.Text(OneLine(Host.Name,NameFont,FMath::Max(40.f*U,NumbersLeft-NX-(Host.bFresh?40.f:16.f)*U)),
+            const float Available=FMath::Max(0.f,NumbersLeft-NX-(Host.bFresh?40.f:16.f)*U);
+            const FSlateFontInfo NameFont=FitFace(Host.Name,EFace::Heavy,20.f,14.f,F,Available);
+            const float NameW=float(P.Text(OneLine(Host.Name,NameFont,Available),
                 FVector2D(NX,Row.Min.Y+20.f*U),NameFont,Glass::Ice,FVector2D(0.,.5)).X);
             if(Host.bFresh)
             {
@@ -3274,14 +3277,21 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
                     else{P.Text(Line,FVector2D(X,Row.Min.Y+46.f*U),Font,Glass::Mist,FVector2D(0.,.5));}
                 }
             }
-            // The previewed card's other change (伤害 +12, 前摇 +0.15s), under the numbers.
             if(Change)
             {
-                for(const FString& Each:Change->Changes)
+                const float X=ChipX+4.f*U;
+                float End=float(Row.Max.X)-14.f*U;
+                const float Mid=float(Row.Min.Y)+46.f*U;
+                if(!Change->RecipeChange.IsEmpty())
                 {
-                    if(Each.StartsWith(TEXT("劲耗"))||Each.StartsWith(LDTerms::WorkshopCooldown)||Each.StartsWith(TEXT("前摇"))){continue;}
-                    P.Text(OneLine(StepOf(Each),Face(EFace::Bold,15.f,F),220.f*U),FVector2D(Row.Max.X-14.f*U,Row.Min.Y+46.f*U),Face(EFace::Bold,15.f,F),Glass::Ember,FVector2D(1.,.5));
-                    break;
+                    const float Room=(End-X)*(Change->Impact.IsEmpty()?1.f:.55f);
+                    const auto Font=FitFace(Change->RecipeChange,EFace::Bold,14.f,12.f,F,Room);
+                    End-=float(P.Text(OneLine(Change->RecipeChange,Font,Room),FVector2D(End,Mid),Font,LDBroadcast::Gold,FVector2D(1.,.5)).X)+12.f*U;
+                }
+                if(!Change->Impact.IsEmpty()&&End>X)
+                {
+                    const auto Font=FitFace(Change->Impact,EFace::Bold,15.f,12.f,F,End-X);
+                    P.Text(OneLine(Change->Impact,Font,End-X),FVector2D(X,Mid),Font,Glass::Ember,FVector2D(0.,.5));
                 }
             }
         }
@@ -3439,9 +3449,10 @@ void ULDWorkshop::PaintInstalled(FPainter& P) const
     }
     // The previewed card on its strip: a hypothetical, so half-clear with an ember dashed rim (a confirmed card is solid).
     const FRowPreview Preview=PreviewOf();
-    for(const FLayout::FStrip& Strip:L.Strips)
+    if(!Preview.Slot||!L.Strips.IsValidIndex(Preview.Host)){return;}
+    const FLayout::FStrip& Strip=L.Strips[Preview.Host];
+    if(Strip.Preview.bIsValid)
     {
-        if(!Strip.Preview.bIsValid){continue;}
         const float Saved=P.Opacity;P.Opacity*=.55f;
         PaintTile(P,Strip.Preview,Preview.IconId,Preview.Name,Preview.Form,Preview.Card,ETile::Plain);
         P.Opacity=Saved;

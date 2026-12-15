@@ -366,12 +366,28 @@ public:
     void BuildRestPlan()
     {
         Plan.Reset();
-        // The board: the first batch open, its middle option hovered (the row preview and the hover card).
-        for(const FIntVector& Case:{FIntVector(1920,1080,100),FIntVector(1280,720,100),FIntVector(1920,1080,125)})
+        // Prefer a real candidate with a receiving skill, without changing the offers.
+        const auto PreviewCandidate=[](ULDWorkshop& W,bool bDrag)
+        {
+            W.ShowTab(ULDWorkshop::ETab::Offers);
+            for(int32 Batch=0;Batch<W.View().Batches.Num();++Batch)
+            {
+                const auto& Options=W.View().Batches[Batch].Options;
+                const int32 Option=Options.IndexOfByPredicate([](const LDBuildRing::FOption& Card)
+                    {return Card.bSuggestedFits&&Card.TargetHost>0&&!Card.bToBag;});
+                if(Option==INDEX_NONE){continue;}
+                if(bDrag){W.PinDrag(Batch,Option,Options[Option].TargetHost==1?2:1);}
+                else{W.PinHover(EHit::Option,Batch,Option);}
+                return;
+            }
+            if(bDrag){W.PinDrag(0,0,2);}
+            else{W.PinHover(EHit::Option,0,1);}
+        };
+        for(const FIntVector& Case:{FIntVector(1920,1080,100),FIntVector(1280,720,100),FIntVector(1920,1080,125),FIntVector(1280,720,125)})
         {
             const FString Suffix=FString::Printf(TEXT("%dx%d_%d"),Case.X,Case.Y,Case.Z);
             FShot& Rest=Plan.AddDefaulted_GetRef();Rest.Name=TEXT("Page_Rest_Batches_")+Suffix+TEXT(".png");Rest.Width=Case.X;Rest.Height=Case.Y;Rest.Text=Case.Z/100.f;
-            Rest.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Offers);W.PinHover(EHit::Option,0,1);};
+            Rest.Setup=[PreviewCandidate](ALDPlayerController&,ULDWorkshop& W){PreviewCandidate(W,false);};
         }
         // The card installed on Q hovered: it keeps its skill's real numbers.
         FShot& Installed=Plan.AddDefaulted_GetRef();Installed.Name=TEXT("Hover_installed_q0_1920x1080.png");
@@ -384,9 +400,11 @@ public:
             const int32 Last=W.View().Batches.Num()-1;
             W.ExpandBatch(Last,true);W.PinHover(EHit::Option,Last,0);
         };
-        // An option dragged onto the W row.
+        // The same option dragged to the other open row, then cancelled.
         FShot& Drag=Plan.AddDefaulted_GetRef();Drag.Name=TEXT("Page_Rest_Drag_1920x1080_100.png");
-        Drag.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ExpandBatch(W.View().Batches.Num()-1,false);W.PinDrag(0,0,2);};
+        Drag.Setup=[PreviewCandidate](ALDPlayerController&,ULDWorkshop& W){W.ExpandBatch(W.View().Batches.Num()-1,false);PreviewCandidate(W,true);};
+        FShot& Cancel=Plan.AddDefaulted_GetRef();Cancel.Name=TEXT("Page_Rest_Cancel_1920x1080_100.png");
+        Cancel.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.PinDrag(INDEX_NONE,INDEX_NONE,INDEX_NONE);};
         // The W skill's detail (a click on its block) with its delivery tree open and one delivery hovered.
         FShot& Detail=Plan.AddDefaulted_GetRef();Detail.Name=TEXT("Page_Rest_Detail_1920x1080_100.png");
         Detail.Setup=[](ALDPlayerController&,ULDWorkshop& W)

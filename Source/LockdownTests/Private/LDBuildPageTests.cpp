@@ -572,8 +572,7 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
     };
     Show();
 
-    // Item 7/8: an offered card assumes no skill. Its hover has no before → after of a skill and no row preview; a build card
-    // with a craft cost states it once, as its own rule ("劲 +6").
+    // The comparison belongs to the receiving skill, not to the card's own explanation.
     {
         const LDBuildRing::FView& Model=Page->View();
         bool bCost=false;
@@ -596,7 +595,7 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         }
         if(!bCost){AddInfo(TEXT("No offered build card has a craft cost; the cost line was not exercised."));}
         Page->PinHover(EHit::Option,0,0);
-        TestEqual(TEXT("A hovered option previews on no row"),Page->PreviewOf().Host,int32(INDEX_NONE));
+        TestEqual(TEXT("A body card never predicts a skill change"),Page->PreviewOf().Host,int32(INDEX_NONE));
         Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
         // The card sentence's keywords reach the hover, explained and without rich markup.
         for(int32 Batch=0;Batch<Model.Batches.Num();++Batch)
@@ -617,6 +616,41 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
             Stat.Changes.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("→"));}));
     }
 
+    {
+        const auto Saved=View.BankedOffers[0].Options;
+        const int32 Installed=Page->View().Installed;
+        View.BankedOffers[0].Options[0]=TEXT("build_blaze");++View.BankedOffers[0].OfferRevision;++View.ProgressionRevision;Show();
+        Page->ShowTab(ULDWorkshop::ETab::Offers);
+        const int32 Recommended=Page->View().Batches[1].Options[0].TargetHost;
+        const int32 Before=Sent.Num();
+        Page->PinHover(EHit::Option,1,0);
+        const auto Hover=Page->PreviewOf();
+        if(!TestTrue(TEXT("Hover follows the actual click target, including its behavior and cost"),
+            Recommended>0&&Hover.Host==Recommended&&Hover.Slot&&Hover.Slot->bDefault&&!Hover.Slot->Impact.IsEmpty()
+            &&Hover.Slot->WindupMs>Page->View().Hosts[Recommended].WindupMs)){return false;}
+        Page->PinDrag(1,0,Recommended==1?2:1);
+        TestEqual(TEXT("Dragging overrides the recommendation"),Page->PreviewOf().Host,Recommended==1?2:1);
+        Page->PinDrag(1,0,3);
+        TestEqual(TEXT("A locked target never falls back to the suggested skill"),Page->PreviewOf().Host,INDEX_NONE);
+        Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);Page->PinDrag(INDEX_NONE,INDEX_NONE,INDEX_NONE);
+        TestTrue(TEXT("Cancel clears the row without submitting or changing the build"),!Page->PreviewOf().Slot&&Sent.Num()==Before
+            &&Page->View().Installed==Installed);
+        Page->PinHover(EHit::Option,1,0);Input.bReadOnly=true;Show();
+        TestFalse(TEXT("Read-only offers never promise an install"),Page->PreviewOf().Slot!=nullptr);
+        Input.bReadOnly=false;Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+        View.BankedOffers[0].Options=Saved;++View.BankedOffers[0].OfferRevision;++View.ProgressionRevision;Show();
+        FLDProgressionView RecipeView=View;
+        RecipeView.Cards.Reset();
+        const auto PreviewMine=[&](){return LDHUD::CraftPreview(TEXT("build_mine"),RecipeView,&Content,Input.Stats,Input.Keys);};
+        const auto First=PreviewMine();
+        TestTrue(TEXT("One mine on a ground skill leaves a recipe one copy away"),
+            First.Slots.IsValidIndex(1)&&First.Slots[1].RecipeChange.StartsWith(TEXT("再加 ")));
+        auto& Mine=RecipeView.Cards.AddDefaulted_GetRef();Mine.Serial=1;Mine.DefinitionId=TEXT("build_mine");
+        Mine.Target.Kind=ELDCardTargetKind::Skill;Mine.Target.Active=RecipeView.Actives[1].DefinitionId;
+        const auto Second=PreviewMine();
+        TestTrue(TEXT("The second mine previews the recipe actually chosen by the matcher"),
+            Second.Slots.IsValidIndex(1)&&Second.Slots[1].RecipeChange==TEXT("配成 ")+LDHUD::ContentName(&Content,TEXT("recipe_minefield")));
+    }
     // FB-06: a price the points do not cover greys with its reason; the build-card offer says it cannot be taken back.
     {
         View.UnspentPoints=1;Input.Progression=&View;Show();
@@ -817,6 +851,9 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         }
         View.CardCapacity=Capacity;
         Input.Progression=&View;Show();
+        Page->PinHover(EHit::Option,1,0);
+        TestTrue(TEXT("A full build does not preview a skill for a stored pick"),!Page->PreviewOf().Slot);
+        Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
         const LDBuildRing::FView& Model=Page->View();
         const int32 Option=Model.Batches[0].Options.IndexOfByPredicate([](const LDBuildRing::FOption& Each){return Each.Form==ELDCardForm::Body&&Each.TargetHost!=INDEX_NONE;});
         if(TestTrue(TEXT("The first batch offers a body card"),Option!=INDEX_NONE))

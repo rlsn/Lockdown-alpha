@@ -400,6 +400,11 @@ inline const TCHAR* AffixGlyph(ELDCampAffix Affix)
     }
 }
 inline constexpr TCHAR MiniFlag[]=TEXT("喷漆小旗");
+inline constexpr TCHAR FlagGlyph[]=TEXT("旗");
+inline constexpr TCHAR ArenaGlyph[]=TEXT("擂");
+inline constexpr TCHAR TurfGlyph[]=TEXT("喷");
+inline constexpr TCHAR GateGlyph[]=TEXT("交");
+inline constexpr TCHAR EmblemGlyph[]=TEXT("章");
 inline constexpr TCHAR Arena[]=TEXT("擂台");
 inline constexpr TCHAR Locker[]=TEXT("快递柜");
 inline constexpr TCHAR Peddler[]=TEXT("二手贩子");
@@ -477,6 +482,9 @@ inline FString GuideRest(const FString& BuildKey,bool bPageOpen,int64 WinScore)
     return Goal+(bPageOpen?FString(TEXT(" · 构筑好了点准备")):FString::Printf(TEXT(" · [%s] 调整构筑"),*BuildKey));
 }
 inline FString GuidePoints(const FString& StatKey){return FString::Printf(TEXT("有属性点没加 · 按住 [%s] 加点"),*StatKey);}
+inline constexpr TCHAR GuideFlag[]=TEXT("小旗要独占 · 有人争抢就暂停喷漆");
+inline constexpr TCHAR GuideTurf[]=TEXT("地盘上各喷各的 · 先喷满的人拿章");
+inline constexpr TCHAR GuideGate[]=TEXT("带章进交章圈 · 有对手就暂停，进度保留");
 // SpawnKeys: the spawn-choice keys as bound (ULDControlSettings::SlotsLabel), e.g. "Shift+1/2/3".
 inline FString GuideFieldDeath(const FString& BuildKey,bool bPageOpen=false,const FString& SpawnKeys=TEXT("Shift+1/2/3"))
 {return bPageOpen?FString::Printf(TEXT("挑个复活点（%s），等的时候调整构筑"),*SpawnKeys):FString::Printf(TEXT("挑个复活点（%s），等的时候按 [%s] 调整构筑"),*SpawnKeys,*BuildKey);}

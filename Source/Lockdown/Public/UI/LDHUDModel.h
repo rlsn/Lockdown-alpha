@@ -597,6 +597,16 @@ namespace LDHUD
     // minimap. Spray: no emblem is out (the turf is open, or Wait while it is locked or closed until it reopens); Intercept:
     // another contender carries the emblem; Deliver: the player carries it; Pickup: it lies on the ground.
     enum class ETurfGoal : uint8 { None, Spray, Wait, Intercept, Deliver, Pickup };
+    LOCKDOWN_API const TCHAR* TurfGlyph(ETurfGoal Goal);
+    enum class EStageHint : uint8 { None, Flag, Turf, Gate };
+    struct LOCKDOWN_API FStageHints
+    {
+        uint8 Told=0;
+        EStageHint Pending=EStageHint::None;
+        uint64 Serial=0;
+        // Keep a blocked hint only while this same opening or emblem remains relevant.
+        EStageHint Observe(const FLDPublicMatchView& Match,const FGuid& Self,int64 NowMs,bool bCanShow);
+    };
     // One contender on the strip, in roster order: his seat, the emblems he delivered and his spray on the turf.
     struct FTurfSeatView
     {
@@ -645,6 +655,7 @@ namespace LDHUD
         FString Distance;
         bool bCarrying=false;
         bool bDelivering=false;
+        bool bGateFeedback=false;
         bool bHasGoal=false;
         FVector GoalCm=FVector::ZeroVector;
         float GoalRadiusCm=0.f;
@@ -1232,6 +1243,7 @@ namespace LDHUD
         double RadiusCm=0.;
         int64 ImpactDelayMs=0;
         double RangeCm=0.;
+        double FlightSpeedCmPerSec=0.;
         int64 MomentumCostP2=0;
         // Paid in health instead (FCraftTerms::bHealthCost): MomentumCostP2 is the nominal cost, no momentum is taken.
         bool bHealthCost=false;
@@ -1460,6 +1472,10 @@ namespace LDHUD
         ECraftFit Fit=ECraftFit::Empty;
         FString Reason;
         TArray<FString> Changes;
+        FString Impact,RecipeChange;
+        int64 CostP2=0,CooldownMs=0,WindupMs=0;
+        bool bHealthCost=false;
+        bool bChooseElement=false;
         // The skill's cost once the card is on ("装上后 劲 30 · 冷却 6s · 前摇 0.3s"); empty for a slot that cannot take it.
         FString After;
         // LDProgression::DefaultCardTarget's host: where a plain pick installs it.

@@ -700,7 +700,7 @@ private:
     // line already shown counts up (×N) and moves to the newest row instead of taking a new one. Each
     // row is a lead block (the tone's ink, or a first-match hint's key cap) and one line on an ink slab (local real time).
     // Layer ① is PaintMoments (stage title card, own K.O., the winner moment), layer ③ the event feed.
-    enum class ENoticeTone : uint8 { Info, Gain, Milestone, Reject, Guide, Card };
+    enum class ENoticeTone : uint8 { Info, Gain, Milestone, Reject, Guide, Card, Stage };
     // A build card trigger: at most this many rows of the lane, so triggers never push other lines out.
     static constexpr int32 PersonalLaneCardRows=2;
     // The newest card trigger receipt already told (LDHUD::FreshCardTriggers), for the match generation that numbered it.
@@ -745,6 +745,8 @@ private:
     uint32 GuideMatch=0;
     bool bGuideRestTold=false;
     bool bGuidePointsTold=false;
+    bool bGuideDeathTold=false;
+    LDHUD::FStageHints StageHints;
     uint32 GuideFinishedMatch=0;
     // Layer ①: own K.O.s waiting for the centre (a stage title card or an earlier K.O. holds it), by victim seat.
     TArray<int32> PendingKillSeats;

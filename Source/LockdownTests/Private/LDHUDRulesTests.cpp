@@ -701,6 +701,42 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
     const auto HeldRead=LDHUD::TurfBar(Carrying,Self,SeatOf,true,4000,&Feet);
     TestTrue(TEXT("A held carrier keeps the half-read channel"),HeldRead.bOwnChannel&&HeldRead.bOwnFrozen&&FMath::IsNearlyEqual(HeldRead.OwnProgress,.5f));
     {
+        using EHint=LDHUD::EStageHint;
+        LDHUD::FStageHints Hints;
+        FLDPublicMatchView Field;
+        Field.Phase=ELDMatchPhase::Development;
+        Field.Objective.Kind=ELDObjectiveKind::MiniFlag;Field.Objective.Phase=ELDObjectivePhase::Announced;
+        Field.Objective.Serial=1;Field.Objective.RadiusCm=200.f;Field.Objective.ClosesAtT=100000;
+        TestTrue(TEXT("An announcement is not yet a playable flag"),Hints.Observe(Field,Self,4000,true)==EHint::None);
+        Field.Objective.Phase=ELDObjectivePhase::Open;
+        LDHUD::FStageHints Missed;
+        TestTrue(TEXT("Priority feedback defers the flag only within its opening"),
+            Hints.Observe(Field,Self,4000,false)==EHint::None&&Hints.Observe(Field,Self,4100,true)==EHint::Flag
+            &&Hints.Observe(Field,Self,4200,true)==EHint::None&&Missed.Observe(Field,Self,4100,false)==EHint::None);
+        Field.Objective.Phase=ELDObjectivePhase::Expired;
+        TestTrue(TEXT("No catch-up after close"),Missed.Observe(Field,Self,4300,true)==EHint::None);
+        Field.Objective.Phase=ELDObjectivePhase::Open;Field.Objective.Serial=3;
+        TestTrue(TEXT("F3 is not a replay of F1"),Missed.Observe(Field,Self,4400,true)==EHint::None);
+        FLDPublicMatchView Area=Public;Area.Emblems.Reset();Area.CircleState=ELDCircleState::NotOpen;
+        TestTrue(TEXT("Locked turf is not yet a spray"),Hints.Observe(Area,Self,4000,true)==EHint::None);
+        Area.CircleState=ELDCircleState::Spraying;
+        TestTrue(TEXT("Spraying is taught once and both sides learn what blocks the first delivery"),
+            Hints.Observe(Area,Self,4000,true)==EHint::Turf&&Hints.Observe(Area,Self,4100,true)==EHint::None
+            &&Hints.Observe(Public,Self,4200,true)==EHint::Gate&&Hints.Observe(Carrying,Self,4300,true)==EHint::None);
+        LDHUD::FStageHints CarrierHints;
+        TestTrue(TEXT("A held delivery yields to the pause and is taught only while still carrying"),
+            CarrierHints.Observe(Carrying,Self,4200,false)==EHint::None&&CarrierHints.Observe(Carrying,Self,4400,true)==EHint::Gate
+            &&CarrierHints.Observe(Carrying,Self,4500,true)==EHint::None);
+        LDHUD::FStageHints Lost;
+        FLDPublicMatchView Dropped=Carrying;Dropped.Emblems[0].Carrier.Invalidate();
+        TestTrue(TEXT("A lost emblem cannot leave a deferred tip"),
+            Lost.Observe(Carrying,Self,4200,false)==EHint::None&&Lost.Observe(Dropped,Self,4300,true)==EHint::None
+            &&Lost.Observe(Carrying,Self,4400,true)==EHint::None);
+        TestTrue(TEXT("The active target switches between turf, rival emblem and gate"),
+            FString(LDHUD::TurfGlyph(Spray.Goal))==LDTerms::TurfGlyph&&FString(LDHUD::TurfGlyph(Chase.Goal))==LDTerms::EmblemGlyph
+            &&FString(LDHUD::TurfGlyph(HeldRead.Goal))==LDTerms::GateGlyph);
+    }
+    {
         FLDOwnerState Defender;Defender.Match=Public.Generation;Defender.ContenderId=Self;Defender.Life=1;Defender.LifePhase=ELDLifePhase::Alive;
         LDHUD::FTurfDefense Defense;
         const FVector Edge=Gate.CentreCm+FVector(Gate.RadiusCm,0.,500.);
@@ -2984,6 +3020,8 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
         const TArray<float> Radii={8.f,8.f,8.f};
         TestEqual(TEXT("A hover names the nearest mark"),LDMinimap::HoveredMark(Centres,Radii,FVector2D(58.,50.)),1);
         TestEqual(TEXT("Marks on one spot: the one drawn last"),LDMinimap::HoveredMark(Centres,Radii,FVector2D(51.,50.)),2);
+        TestEqual(TEXT("A blocking reason beats the active goal and a closer ordinary mark"),
+            LDMinimap::HoveredMark(Centres,Radii,FVector2D(51.,50.),{2,0,1}),0);
         TestEqual(TEXT("Beyond every radius names nothing"),LDMinimap::HoveredMark(Centres,Radii,FVector2D(90.,50.)),INDEX_NONE);
 
         const FVector HighGroundFoot(1200.,-800.,450.);
@@ -4142,7 +4180,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNoticeLanePriorityTest,"Lockdown.Rules.HU
 bool FLDHUDNoticeLanePriorityTest::RunTest(const FString&)
 {
     // ULDHUD::ENoticeTone order.
-    constexpr uint8 Info=0,Gain=1,Milestone=2,Reject=3,Guide=4,Card=5;
+    constexpr uint8 Info=0,Gain=1,Milestone=2,Reject=3,Guide=4,Card=5,Stage=6;
+    TestEqual(TEXT("A stage hint cannot evict a rejection or a milestone"),
+        LDHUD::LaneEvictIndex(TArray<uint8>{Milestone,Guide,Reject,Reject},Stage),INDEX_NONE);
+    TestFalse(TEXT("An expired goal never enters the calm replay queue"),LDHUD::NoticeWaitsForCalm(Stage));
     TestEqual(TEXT("Four gains: an incoming refusal pushes the oldest gain out"),LDHUD::LaneEvictIndex(TArray<uint8>{Gain,Gain,Gain,Gain},Reject),0);
     TestEqual(TEXT("Four gains: a fifth gain pushes the oldest out"),LDHUD::LaneEvictIndex(TArray<uint8>{Gain,Gain,Gain,Gain},Gain),0);
     TestEqual(TEXT("Hints and refusals: an incoming gain is not told"),LDHUD::LaneEvictIndex(TArray<uint8>{Guide,Reject,Reject,Guide},Gain),int32(INDEX_NONE));
@@ -4705,6 +4746,9 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
+    FName FormulaTable;
+    if(!HudRegisterApprovedNames(*this,Content,FormulaTable)){return false;}
+    ON_SCOPE_EXIT{if(!FormulaTable.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(FormulaTable);}};
     const FName SkillId(TEXT("craft_q_targeted"));
     const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& Each){return Each.Id==TEXT("craft_q_targeted");});
     if(!TestNotNull(TEXT("The catalog has the targeted Q"),Ability)){return false;}

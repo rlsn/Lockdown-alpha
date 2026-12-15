@@ -345,8 +345,8 @@ constexpr float HudLaneWrap=560.f;
 constexpr double HudNoticeFade=.4;
 double HudNoticeSeconds(uint8 Tone)
 {
-    // Info, Gain, Milestone, Reject, Guide, Card (ULDHUD::ENoticeTone order).
-    static const double Seconds[]={3.5,3.5,4.5,4.,8.,1.2+HudNoticeFade};
+    // Info, Gain, Milestone, Reject, Guide, Card, Stage (ULDHUD::ENoticeTone order).
+    static const double Seconds[]={3.5,3.5,4.5,4.,8.,1.2+HudNoticeFade,8.};
     return Tone<UE_ARRAY_COUNT(Seconds)?Seconds[Tone]:3.5;
 }
 // The lead block's ink: white for a plain line, orange for a gain (something to act on), gold for a milestone, live red
@@ -2365,7 +2365,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     }
     // 首局引导: the first Results phase this client sees ends the guide for good; a new match starts its hints afresh.
     if(bResults&&GuideFinishedMatch!=Public.Generation){GuideFinishedMatch=Public.Generation;LDFirstMatchGuide::MarkMatchFinished();}
-    if(bOwnMatch&&GuideMatch!=O.Match){GuideMatch=O.Match;bGuideRestTold=bGuidePointsTold=false;}
+    if(bOwnMatch&&GuideMatch!=O.Match)
+    {
+        GuideMatch=O.Match;bGuideRestTold=bGuidePointsTold=bGuideDeathTold=false;StageHints={};
+        PersonalNotices.RemoveAll([](const FPersonalNotice& Item){return Item.Tone==ENoticeTone::Stage||Item.Tone==ENoticeTone::Guide;});
+        CalmNotices.RemoveAll([](const FCalmNotice& Item){return Item.Tone==ENoticeTone::Guide;});
+    }
     if(!bShow)
     {
         if(Workshop){Workshop->Present(ULDWorkshop::FInput());}
@@ -2457,7 +2462,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         TurfBarView=bOwnMatch?LDHUD::TurfBar(Public,O.ContenderId,[&Lobby](const FGuid& Id){return LDHUD::SeatOf(Lobby,Id);},bClock,NowMs,
             OwnPawn?&OwnFeet:nullptr):LDHUD::FTurfBarView();
         const TCHAR* Defense=TurfDefense.Observe(Public,O,bClock&&OwnPawn?&OwnFeet:nullptr,NowMs);
-        if(*Defense){TurfBarView.Head=Defense;}
+        if(*Defense){TurfBarView.Head=Defense;TurfBarView.bGateFeedback=true;}
+        else if(TurfBarView.Goal==LDHUD::ETurfGoal::Spray&&bClock&&OwnPawn&&LDHUD::OwnProtected(O,true,NowMs)
+            &&FVector::DistSquared2D(OwnFeet,Public.TurfCentreCm)<=FMath::Square(double(Public.TurfRadiusCm)))
+        {TurfBarView.Head=LDTerms::SiteProtected;}
     }
     {
         // The own channel's hold shield breaking (盾在人在 lost) sounds once as it turns from held to broken.
@@ -3909,8 +3917,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         // A test-mode receipt line (LDPlayerDevTest) never reaches the lane outside a test session.
         if(!PC->IntentFeedback.StartsWith(TEXT("测试模式"))||Lobby.DevTestSession){PushNotice(PC->IntentFeedback,bRefused?ENoticeTone::Reject:ENoticeTone::Info);}
     }
-    // 首局引导 (APP_SPEC §7): while this machine has never finished a match, three hints once each in this match, through
-    // the personal lane with the key as bound now.
+    // 首局引导: use the current bindings, not the keyboard defaults.
     if(bOwnMatch&&LDFirstMatchGuide::IsActive())
     {
         const FString BuildKey=PC->BindingLabel(TEXT("Workshop"));
@@ -3923,6 +3930,35 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         {
             const FString StatKey=PC->BindingLabel(TEXT("Details"));
             bGuidePointsTold=true;PushNotice(LDTerms::GuidePoints(StatKey),ENoticeTone::Guide,StatKey);
+        }
+        if(!bGuideDeathTold&&bDeathWait&&bClock&&PC->Controls)
+        {
+            const LDHUD::FSpawnChoiceView Spawn=LDHUD::SpawnChoice(O,true,NowMs);
+            if(Spawn.bVisible)
+            {
+                const FString Keys=PC->Controls->SlotsLabel(LDControlActions::Spawns().Left(Spawn.Count));
+                bGuideDeathTold=true;
+                PushNotice(Public.Showdown.bStarted?LDTerms::GuideFinalDeath(BuildKey,bPageUp,Keys)
+                    :LDTerms::GuideFieldDeath(BuildKey,bPageUp,Keys),ENoticeTone::Guide,BuildLead);
+            }
+        }
+        // Unlike a gain, an objective hint must never be replayed from the calm queue after its opening.
+        if(bClock)
+        {
+            const auto Previous=StageHints.Pending;
+            const bool bSafe=bAlive&&!bPageUp&&!Overlay&&!bLaneInCombat&&!DailyWarning.bSwap&&!DailyWarning.bTyphoon
+                &&!TurfBarView.bOwnFrozen&&!TurfBarView.bGateFeedback&&ScoreHold==LDHUD::EScoreboardHold::None
+                &&!WinnerMomentActive();
+            const auto Hint=StageHints.Observe(Public,O.ContenderId,NowMs,bSafe);
+            if(Previous!=StageHints.Pending||!bSafe)
+            {PersonalNotices.RemoveAll([](const FPersonalNotice& Item){return Item.Tone==ENoticeTone::Stage;});}
+            switch(Hint)
+            {
+            case LDHUD::EStageHint::Flag: PushNotice(LDTerms::GuideFlag,ENoticeTone::Stage,LDTerms::FlagGlyph);break;
+            case LDHUD::EStageHint::Turf: PushNotice(LDTerms::GuideTurf,ENoticeTone::Stage,LDTerms::TurfGlyph);break;
+            case LDHUD::EStageHint::Gate: PushNotice(LDTerms::GuideGate,ENoticeTone::Stage,LDTerms::GateGlyph);break;
+            default: break;
+            }
         }
     }
     PresentPersonalLane(UiNow,!WinnerMomentActive());
@@ -5043,13 +5079,8 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
         LDBroadcastPaint::FillSlab(P,P.Layer+6,FBox2D(FVector2D(X0,Y0),FVector2D(X0+W,Y0+H)),LDBroadcast::Ink.CopyWithNewOpacity(.94f));
         TurfBarAbsolute=FBox2D(P.Geometry.LocalToAbsolute(FVector2D(X0,Y0)),P.Geometry.LocalToAbsolute(FVector2D(X0+W,Y0+H)));
         const float Pulse=.55f+.45f*float(FMath::Abs(FMath::Sin(FPlatformTime::Seconds()*4.)));
-        // The emblem: a gold diamond on an ink rim.
-        {
-            const FVector2D C(X0+Pad+Icon,Mid);
-            P.Polygon(P.Layer+7,{C+FVector2D(0.,-Icon),C+FVector2D(Icon,0.),C+FVector2D(0.,Icon),C+FVector2D(-Icon,0.)},LDUIPaint::FFill::Solid(LDBroadcast::Ink));
-            const float I=Icon-3.f;
-            P.Polygon(P.Layer+8,{C+FVector2D(0.,-I),C+FVector2D(I,0.),C+FVector2D(0.,I),C+FVector2D(-I,0.)},LDUIPaint::FFill::Solid(LDBroadcast::Gold));
-        }
+        LDBroadcastPaint::Text(P,P.Layer+8,V.bGateFeedback?LDTerms::GateGlyph:LDHUD::TurfGlyph(V.Goal),LDBroadcastPaint::LabelFont(20.f,true),
+            FVector2D(X0+Pad+Icon,Mid),V.bOwnFrozen?LDBroadcast::LiveRed:LDBroadcast::Gold,FVector2D(.5,.5));
         float X=X0+Pad+Icon*2.f+8.f;
         LDBroadcastPaint::Text(P,P.Layer+8,V.Head,HeadFont,FVector2D(X,Mid),V.Goal==LDHUD::ETurfGoal::Wait?LDBroadcast::Grey:LDBroadcast::White,FVector2D(0.,.5));
         X+=HeadW;

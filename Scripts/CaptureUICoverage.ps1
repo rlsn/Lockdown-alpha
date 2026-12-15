@@ -65,8 +65,8 @@ foreach($run in $runs){
     $process=$null;$client=$null
     try {
         $process=Start-Process -FilePath $launch.Binary -ArgumentList (Format-LDGameArguments -Launch $launch -Url $run.Url -Arguments $arguments) -WindowStyle Hidden -PassThru
-        # Results-only pages, the daily tether pages (the host is its own third party) and the local art-performance check need no guest.
-        $solo=($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Results*'}).Count -eq 0) -or
+        # Match the native WantsOnlyResults plan: final and results pages start directly with AI, without a guest.
+        $solo=($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Results*' -and $_ -notlike 'Match_Final*'}).Count -eq 0) -or
             ($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Tether*'}).Count -eq 0) -or
             ($Pages -and $Pages.Count -eq 1 -and $Pages[0] -eq 'Match_RestArtPerformance')
         if($run.Name -eq 'Match' -and -not $solo){

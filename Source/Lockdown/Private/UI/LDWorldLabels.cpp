@@ -1961,7 +1961,11 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const float Side=FMath::RoundToFloat(32.f*TextScale);
                 const float W=Side+10.f+(Seconds.IsEmpty()?0.f:SecExt.X+12.f)+FarExt.X+12.f;
                 // The chip sits inward of the arrow, both moved off the HUD chrome (LDHUD::EdgeMarkPlace).
-                const LDHUD::FEdgeMarkPlace Place=LDHUD::EdgeMarkPlace(FVector2D(To),FVector2D(Size),FVector2D(W,Side),EdgeAvoid,46.f,30.f);
+                // Only the movable arrow yields to already placed nameplates, not the anchored site itself.
+                TArray<FBox2D> Avoid=EdgeAvoid;
+                for(const FSlateRect& NameRect:Placed)
+                {Avoid.Emplace(FVector2D(NameRect.Left,NameRect.Top),FVector2D(NameRect.Right,NameRect.Bottom));}
+                const LDHUD::FEdgeMarkPlace Place=LDHUD::EdgeMarkPlace(FVector2D(To),FVector2D(Size),FVector2D(W,Side),Avoid,46.f,30.f);
                 const FVector2f Dir(Place.Dir),Tip(Place.Tip),Centre(Place.ChipCentre);
                 const FVector2f Across(-Dir.Y,Dir.X);
                 FSlateDrawElement::MakeLines(E,Base+4,G.ToPaintGeometry(),{Tip+Dir*14.f,Tip-Dir*10.f+Across*14.f,Tip-Dir*10.f-Across*14.f,Tip+Dir*14.f},
@@ -2059,14 +2063,6 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const auto OwnInside=[&](const FVector& CentreCm,double RadiusCm)
             {return bOwnProtected&&RadiusCm>0.&&FVector::DistSquared2D(CentreCm,OwnAt)<=RadiusCm*RadiusCm;};
             const auto RationalCm=[](const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;};
-            const FLDAirdropView& Drop=Match.Airdrop;
-            if(Drop.Phase==ELDAirdropPhase::Announced||Drop.Phase==ELDAirdropPhase::Landed)
-            {
-                const bool bLanded=Drop.Phase==ELDAirdropPhase::Landed;
-                const FString Name=LDHUD::AirdropPlateName(Drop,Params,bLanded&&Params&&OwnInside(Drop.PositionCm,RationalCm(Params->AirdropPickupRadiusCm)));
-                const FLinearColor Ink=bLanded?LDBroadcast::Gold:LDBroadcast::White;
-                Plate(Drop.PositionCm,TEXT("外"),*Name,Ink,(bLanded?Drop.ExpireAtMs:Drop.LandAtMs)-T,-1.f,Ink);
-            }
             const FLDObjectiveView& Goal=Match.Objective;
             const int32 OwnSeat=LDHUD::SeatOf(Public->DemoLobby,Own.ContenderId);
             const FLinearColor OwnZoneInk=OwnSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(OwnSeat)):LDBroadcast::Orange;
@@ -2080,10 +2076,21 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const LDHUD::EChannelShield Hold=bFlag&&bOpen&&bOwnCombat&&Goal.Sprayer==Own.ContenderId&&!Goal.bContested
                     ?LDHUD::ChannelShield(&OwnCombatView):LDHUD::EChannelShield::None;
                 const FString Name=LDHUD::ObjectivePlateName(Goal,Params,bOpen&&OwnInside(Goal.CentreCm,Goal.RadiusCm));
-                Plate(Goal.CentreCm,bFlag?TEXT("旗"):TEXT("擂"),*Name,bOpen?LDBroadcast::Orange:LDBroadcast::White,
+                const TCHAR* Glyph=bFlag?LDTerms::FlagGlyph:LDTerms::ArenaGlyph;
+                const FLinearColor GoalInk=bFlag&&bOpen&&Goal.bContested?LDBroadcast::LiveRed:bOpen?LDBroadcast::Orange:LDBroadcast::White;
+                Plate(Goal.CentreCm,Glyph,*Name,GoalInk,
                     (bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T,Spray,Goal.bContested?LDBroadcast::LiveRed:Seat>=0?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::White,
                     Hold,(ZoneMask&FLDOwnerPacingView::ZoneObjectiveBit)!=0?&OwnZoneInk:nullptr);
-                if(!OnScreen(Goal.CentreCm)){EdgeMark(Goal.CentreCm,bFlag?TEXT("旗"):TEXT("擂"),bOpen?LDBroadcast::Orange:LDBroadcast::White,(bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T);}
+                if(!OnScreen(Goal.CentreCm)){EdgeMark(Goal.CentreCm,Glyph,GoalInk,(bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T);}
+                if(!SitePlates.IsEmpty()){EdgeAvoid.Add(SitePlates.Last());}
+            }
+            const FLDAirdropView& Drop=Match.Airdrop;
+            if(Drop.Phase==ELDAirdropPhase::Announced||Drop.Phase==ELDAirdropPhase::Landed)
+            {
+                const bool bLanded=Drop.Phase==ELDAirdropPhase::Landed;
+                const FString Name=LDHUD::AirdropPlateName(Drop,Params,bLanded&&Params&&OwnInside(Drop.PositionCm,RationalCm(Params->AirdropPickupRadiusCm)));
+                const FLinearColor Ink=bLanded?LDBroadcast::Gold:LDBroadcast::White;
+                Plate(Drop.PositionCm,TEXT("外"),*Name,Ink,(bLanded?Drop.ExpireAtMs:Drop.LandAtMs)-T,-1.f,Ink);
             }
             const int32 OwnLocker=LDHUD::OwnOpeningLocker(Match.Lockers,Own.Pacing.bLockerOpening,OwnAt);
             for(int32 Index=0;Index<Match.Lockers.Num();++Index)
@@ -2135,12 +2142,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     const int64 ShutMs=Match.CircleState==ELDCircleState::NotOpen?Match.OpenAtMs-NowMs
                         :Match.CircleState==ELDCircleState::Closed&&Match.ReopenAtMs>0?Match.ReopenAtMs-NowMs:0;
                     const bool bTurfOpen=Match.CircleState==ELDCircleState::Empty||Match.CircleState==ELDCircleState::Spraying;
-                    Plate(Match.TurfCentreCm,TEXT("喷"),bTurfOpen&&OwnInside(Match.TurfCentreCm,Match.TurfRadiusCm)?LDTerms::SiteProtected:TEXT(""),
+                    Plate(Match.TurfCentreCm,LDTerms::TurfGlyph,bTurfOpen&&OwnInside(Match.TurfCentreCm,Match.TurfRadiusCm)?LDTerms::SiteProtected:
+                        bTurfOpen&&Turf.bOwnFrozen?*Turf.Head:TEXT(""),
                         Turf.Goal==LDHUD::ETurfGoal::Spray?LDBroadcast::Orange:LDBroadcast::White,ShutMs,
                         Turf.Goal==LDHUD::ETurfGoal::Spray?Turf.OwnProgress:-1.f,Turf.bOwnFrozen?LDBroadcast::Grey:OwnZoneInk,
                         Turf.Goal==LDHUD::ETurfGoal::Spray&&Turf.bOwnChannel&&bOwnCombat?LDHUD::ChannelShield(&OwnCombatView):LDHUD::EChannelShield::None,
                         (ZoneMask&1u)!=0?&OwnZoneInk:nullptr);
-                    if(bTurfGoal&&!OnScreen(Match.TurfCentreCm)){EdgeMark(Match.TurfCentreCm,TEXT("喷"),LDBroadcast::Orange,ShutMs);}
+                    if(bTurfGoal&&!OnScreen(Match.TurfCentreCm)){EdgeMark(Match.TurfCentreCm,LDTerms::TurfGlyph,LDBroadcast::Orange,ShutMs);}
                 }
                 LDHUD::FTurfDefense Defense=PC->HUDUI?PC->HUDUI->GetTurfDefense():LDHUD::FTurfDefense();
                 const APawn* DefenderPawn=PC->GetPawn();
@@ -2148,14 +2156,14 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const TCHAR* GateNote=Defense.Observe(Match,Own,DefenderPawn?&DefenderAt:nullptr,NowMs);
                 for(const FLDDeliveryGateView& Gate:Match.Gates)
                 {
-                    Plate(Gate.CentreCm,TEXT("交"),Turf.bCarrying&&Turf.bOwnFrozen?LDTerms::TurfDeliverHeld:GateNote,Turf.bCarrying?LDBroadcast::Gold:LDBroadcast::White,0,
+                    Plate(Gate.CentreCm,LDTerms::GateGlyph,Turf.bCarrying&&Turf.bOwnFrozen?LDTerms::TurfDeliverHeld:GateNote,Turf.bCarrying?LDBroadcast::Gold:LDBroadcast::White,0,
                         Turf.bDelivering?Turf.OwnProgress:-1.f,Turf.bCarrying&&Turf.bOwnFrozen?LDBroadcast::Grey:LDBroadcast::Gold);
-                    if(Turf.bCarrying&&!OnScreen(Gate.CentreCm)){EdgeMark(Gate.CentreCm,TEXT("交"),LDBroadcast::Gold,0);}
+                    if(Turf.bCarrying&&!OnScreen(Gate.CentreCm)){EdgeMark(Gate.CentreCm,LDTerms::GateGlyph,LDBroadcast::Gold,0);}
                 }
                 if((Turf.Goal==LDHUD::ETurfGoal::Intercept||Turf.Goal==LDHUD::ETurfGoal::Pickup)&&!OnScreen(Turf.GoalCm))
                 {
                     const int64 LifeMs=Match.Emblems.IsEmpty()?0:Match.Emblems[0].ExpireAtMs-NowMs;
-                    EdgeMark(Turf.GoalCm,TEXT("章"),LDBroadcast::Gold,LifeMs);
+                    EdgeMark(Turf.GoalCm,LDTerms::EmblemGlyph,LDBroadcast::Gold,LifeMs);
                 }
                 for(const FLDEmblemView& Emblem:Match.Emblems)
                 {

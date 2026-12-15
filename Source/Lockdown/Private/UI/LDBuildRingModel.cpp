@@ -30,10 +30,12 @@ uint8 RingBonusAttribute(ELDDemoBonusStat Bonus)
 }
 // Where a plain click installs a card (LDProgression::DefaultCardTarget): the host index; INDEX_NONE when no place takes it
 // now. Click routing only, never drawn.
-int32 RingTarget(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& Build,const FLDProgressionView& Progression,FName Definition)
+int32 RingTarget(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& Build,const FLDProgressionView& Progression,FName Definition,
+    bool* SuggestedFits=nullptr)
 {
     FLDCardTarget Target;
     if(!LDProgression::DefaultCardTarget(Content,Build,Definition,Target)){return INDEX_NONE;}
+    if(SuggestedFits){*SuggestedFits=LDProgression::CheckInstall(Content,Build,Definition,Target).Fit==LDProgression::EInstallFit::Fits;}
     if(Target.Kind==ELDCardTargetKind::Body){return int32(LDHUD::EStorageColumn::Body);}
     if(Target.Kind!=ELDCardTargetKind::Skill){return INDEX_NONE;}
     for(const FLDActiveSlotView& Active:Progression.Actives)
@@ -281,13 +283,13 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             const LDHUD::FCardFaceView Face=LDHUD::CardFace(Id,Content,Lasting);
             FOption& Option=Batch.Options.AddDefaulted_GetRef();
             Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Form=Face.Form;
-            Option.TargetHost=RingTarget(*Content,Build,*Progression,Id);
+            Option.TargetHost=RingTarget(*Content,Build,*Progression,Id,&Option.bSuggestedFits);
             // A full build installs nothing new: a click keeps the card in the bag (ULDChoicesPanel::PickCard), so the option
             // says so instead of naming a place.
-            Option.bToBag=Option.TargetHost!=INDEX_NONE&&View.Capacity>0&&View.Installed>=View.Capacity;
+            Option.bToBag=View.Installed>=View.Capacity;
             if(Face.Form!=ELDCardForm::Build)
             {
-                Option.bFits=Option.TargetHost!=INDEX_NONE&&!Option.bToBag;
+                Option.bFits=Option.bSuggestedFits&&!Option.bToBag;
                 if(Option.bToBag){Option.Miss=LDTerms::WorkshopFullHint(View.Capacity);}
                 continue;
             }

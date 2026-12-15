@@ -2,6 +2,7 @@
 #include "World/LDFieldPacing.h"
 #include "UI/LDMinimapRaster.h"
 #include "UI/LDHUD.h"
+#include "UI/LDBuildRingPaint.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDBroadcastPaint.h"
@@ -158,13 +159,16 @@ int32 LDMinimap::HitSpawnCandidate(const FView& View,const FVector2D& Local,TCon
     }
     return Best;
 }
-int32 LDMinimap::HoveredMark(TConstArrayView<FVector2f> Centres,TConstArrayView<float> Radii,const FVector2D& Local)
+int32 LDMinimap::HoveredMark(TConstArrayView<FVector2f> Centres,TConstArrayView<float> Radii,const FVector2D& Local,
+    TConstArrayView<uint8> Priorities)
 {
-    int32 Best=INDEX_NONE;double BestDistance=TNumericLimits<double>::Max();
+    int32 Best=INDEX_NONE;double BestDistance=TNumericLimits<double>::Max();uint8 BestPriority=0;
     for(int32 Index=0;Index<Centres.Num()&&Index<Radii.Num();++Index)
     {
         const double Distance=FVector2D::Distance(FVector2D(Centres[Index]),Local);
-        if(Distance<=double(Radii[Index])&&Distance<=BestDistance){Best=Index;BestDistance=Distance;}
+        const uint8 Priority=Priorities.IsValidIndex(Index)?Priorities[Index]:0;
+        if(Distance<=double(Radii[Index])&&(Priority>BestPriority||(Priority==BestPriority&&Distance<=BestDistance)))
+        {Best=Index;BestDistance=Distance;BestPriority=Priority;}
     }
     return Best;
 }
@@ -1104,7 +1108,19 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
     const LDMinimap::FView View=bGround?MinimapLiveView(*PC,Region,Size):LDMinimap::FView();
     Marks.Reset();
     // A named mark for the hover tag: its centre and how far from it the pointer still names it.
-    auto Named=[this](const FVector2f& At,float Radius,FString Name){if(!Name.IsEmpty()){Marks.Add(FMark{At,FMath::Max(Radius,6.f),MoveTemp(Name)});}};
+    auto Named=[this](const FVector2f& At,float Radius,FString Name,uint8 MarkRank=0)
+    {if(!Name.IsEmpty()){Marks.Add(FMark{At,FMath::Max(Radius,6.f),MoveTemp(Name),MarkRank});}};
+    const auto GoalMark=[&](const FVector2f& At,const TCHAR* Glyph,const FString& Name,bool bBlocked)
+    {
+        // Leave the centre for the seat marker; the same site can be hovered on the ring or the badge.
+        const FVector2f Badge=At+FVector2f(0.f,-18.f);
+        const auto Font=LDUIFonts::Font(LDUIFonts::ERole::Strong,11);
+        const FVector2f Extent=LDRingPaint::MeasureKept(Glyph,Font);
+        Disc(12,Badge,20.f,Ink);
+        FSlateDrawElement::MakeText(E,Base+12,G.ToPaintGeometry(Extent,FSlateLayoutTransform(Badge-Extent*.5f)),
+            Glyph,Font,ESlateDrawEffect::None,bBlocked?LDBroadcast::LiveRed:LDBroadcast::Gold);
+        Named(At,11.f,Name,bBlocked?2:1);Named(Badge,10.f,Name,bBlocked?2:1);
+    };
     if(View.IsValid())
     {
         // Every mark goes through the same view as the gestures; point glyphs stay upright at their mapped spot.
@@ -1265,8 +1281,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             {
                 const int32 OwnZoneSeat=LDHUD::SeatOf(Public->DemoLobby,Own.ContenderId);
                 const FLinearColor OwnZoneInk=OwnZoneSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(OwnZoneSeat)):LDBroadcast::Orange;
-                // P6 spec §10.3: the mid-field objective's circle, dashed while announced and solid while open, with a flag
-                // on a mini flag's centre.
+                // The objective's circle is dashed while announced and solid while open.
                 const FLDObjectiveView& Objective=Public->PublicMatch.Objective;
                 if((Objective.Phase==ELDObjectivePhase::Announced||Objective.Phase==ELDObjectivePhase::Open)&&Objective.RadiusCm>0.f)
                 {
@@ -1296,13 +1311,15 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         }
                     }
                     const bool bFlagObjective=Objective.Kind==ELDObjectiveKind::MiniFlag;
-                    Named(Spot(Objective.CentreCm),10.f,FString(bFlagObjective?LDTerms::MiniFlag:LDTerms::Arena)
-                        +(Objective.Phase==ELDObjectivePhase::Announced?TEXT(" · 快开了"):TEXT("")));
-                    if(bFlagObjective)
-                    {
-                        const FVector2f At=Spot(Objective.CentreCm);
-                        Box(6,At+FVector2f(-.75f,-8.f),FVector2f(1.5f,8.5f),FLinearColor(.94f,.94f,.90f));Box(7,At+FVector2f(.75f,-8.f),FVector2f(5.f,3.5f),Gold);
-                    }
+                    const bool bOpen=Objective.Phase==ELDObjectivePhase::Open;
+                    int64 NowMs=0;
+                    const APawn* Pawn=PC->GetPawn();
+                    const bool bProtected=bFlagObjective&&bOpen&&Pawn&&PC->ReadDemoAuthorityTimeMs(NowMs)
+                        &&LDHUD::OwnProtected(Own,true,NowMs)&&Objective.ContainsFoot(Pawn->GetActorLocation());
+                    const bool bBlocked=bProtected||(bFlagObjective&&bOpen&&Objective.bContested);
+                    const FString Name=bBlocked?LDHUD::ObjectivePlateName(Objective,nullptr,bProtected)
+                        :FString(bFlagObjective?LDTerms::MiniFlag:LDTerms::Arena)+(bOpen?TEXT(""):TEXT(" · 快开了"));
+                    GoalMark(Spot(Objective.CentreCm),bFlagObjective?LDTerms::FlagGlyph:LDTerms::ArenaGlyph,Name,bBlocked);
                 }
                 // Turf Rush (App Spec §2.2): the turf in its state colour, the delivery gate as a dashed white ring and the emblem
                 // as a gold diamond (a carrier's at his last public position). The one goal of the guidance (LDHUD::TurfBar)
@@ -1329,18 +1346,36 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     if(Match.TurfRadiusCm>0.f)
                     {
                         Lines(5,Circle(Match.TurfCentreCm,Match.TurfRadiusCm,32),ALDCaptureMarker::ColorFor(Match.CircleState),3.f);
-                        Named(Spot(Match.TurfCentreCm),10.f,LDTerms::CapturePoint);
+                        const bool bSpray=Guide.Goal==LDHUD::ETurfGoal::Spray;
+                        if(bSpray||Guide.Goal==LDHUD::ETurfGoal::Wait)
+                        {
+                            const APawn* Pawn=PC->GetPawn();
+                            const bool bProtected=bSpray&&Pawn&&LDHUD::OwnProtected(Own,bTurfClock,TurfNowMs)
+                                &&FVector::DistSquared2D(Pawn->GetActorLocation(),Match.TurfCentreCm)<=FMath::Square(double(Match.TurfRadiusCm));
+                            GoalMark(Spot(Match.TurfCentreCm),LDTerms::TurfGlyph,bProtected?FString(LDTerms::SiteProtected):Guide.Head,
+                                bProtected||Guide.bOwnFrozen);
+                        }
+                        else{Named(Spot(Match.TurfCentreCm),10.f,LDTerms::CapturePoint);}
                         // 画地: the own zone covers the turf (bit 0), so its edge is doubled in the own seat ink (the own map only).
                         if((Own.Pacing.ZoneContestMask&1u)!=0){Lines(6,Circle(Match.TurfCentreCm,Match.TurfRadiusCm,32),OwnZoneInk,1.5f);}
                         if(Guide.Goal==LDHUD::ETurfGoal::Spray||Guide.Goal==LDHUD::ETurfGoal::Wait){Flash(Match.TurfCentreCm,Match.TurfRadiusCm,FLinearColor::White);}
                     }
                     // Match point: someone one delivery from the win carries the emblem, so the gate glows gold too.
                     const bool bMatchPoint=!Guide.MatchPointSeats.IsEmpty();
+                    LDHUD::FTurfDefense Defense=PC->HUDUI?PC->HUDUI->GetTurfDefense():LDHUD::FTurfDefense();
+                    const APawn* Defender=PC->GetPawn();
+                    const FVector Feet=Defender?Defender->GetActorLocation():FVector::ZeroVector;
+                    const TCHAR* GateNote=Defense.Observe(Match,Own,bTurfClock&&Defender?&Feet:nullptr,TurfNowMs);
                     for(const FLDDeliveryGateView& Gate:Match.Gates)
                     {
                         FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),Circle(Gate.CentreCm,Gate.RadiusCm,24),ESlateDrawEffect::None,FLinearColor(.95f,.95f,.95f,.95f),2.f,4.f);
-                        Named(Spot(Gate.CentreCm),10.f,TEXT("栈桥交章点"));
                         const bool bOwnGoal=Guide.Goal==LDHUD::ETurfGoal::Deliver;
+                        if(bOwnGoal||*GateNote)
+                        {
+                            const bool bHeld=bOwnGoal?Guide.bOwnFrozen:Match.Emblems[0].bDeliverHeld;
+                            GoalMark(Spot(Gate.CentreCm),LDTerms::GateGlyph,bOwnGoal?Guide.Head:FString(GateNote),bHeld);
+                        }
+                        else{Named(Spot(Gate.CentreCm),10.f,TEXT("栈桥交章点"));}
                         if(bOwnGoal||bMatchPoint){Lines(6,Circle(Gate.CentreCm,Gate.RadiusCm,24),Gold.CopyWithNewOpacity(.95f),3.f);}
                         if(bOwnGoal||bMatchPoint||Guide.Goal==LDHUD::ETurfGoal::Intercept){Flash(Gate.CentreCm,Gate.RadiusCm,Gold);}
                     }
@@ -1349,10 +1384,16 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         const FVector2f At=Spot(Emblem.PositionCm);
                         Box(8,At-FVector2f(6.f,6.f),FVector2f(12.f,12.f),Ink);Box(9,At-FVector2f(4.5f,4.5f),FVector2f(9.f,9.f),Gold);
                         if(Emblem.Carrier.IsValid()){Lines(9,TArray<FVector2f>{At+FVector2f(0.f,-12.f),At+FVector2f(12.f,0.f),At+FVector2f(0.f,12.f),At+FVector2f(-12.f,0.f),At+FVector2f(0.f,-12.f)},Gold,2.f);}
-                        Named(At,Emblem.Carrier.IsValid()?12.f:7.f,Emblem.Carrier.IsValid()
+                        const FString Label=Emblem.Carrier.IsValid()
                             ?FString::Printf(TEXT("徽章 · %s 带着"),*(Emblem.Carrier==Own.ContenderId?FString(TEXT("你")):LDHUD::ObservedContenderName(Public->DemoLobby,Emblem.Carrier)))
-                            :FString(TEXT("徽章")));
-                        if(Guide.Goal==LDHUD::ETurfGoal::Intercept||Guide.Goal==LDHUD::ETurfGoal::Pickup){Flash(Emblem.PositionCm,0.,Gold);}
+                            :FString(TEXT("徽章"));
+                        if(Guide.Goal==LDHUD::ETurfGoal::Intercept||Guide.Goal==LDHUD::ETurfGoal::Pickup)
+                        {
+                            if(!*GateNote){GoalMark(At,LDTerms::EmblemGlyph,Label,false);}
+                            else{Named(At,12.f,Label);}
+                            Flash(Emblem.PositionCm,0.,Gold);
+                        }
+                        else{Named(At,12.f,Label);}
                     }
                 }
                 // P6 spec §11.3: the delivery lockers out now (public), a brown box with a pale lid while someone holds it.
@@ -1557,7 +1598,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         Disc(15,At,PulseRim,Emerald.CopyWithNewOpacity(.82f+.18f*Breath));
                         Disc(16,At,Diameter-4.f,DarkFill.CopyWithNewOpacity(.96f));
                     }
-                    Named(At,float(LDMinimap::SpawnBadgeRadius),LDTerms::SpawnCandidate(Index));
+                    Named(At,float(LDMinimap::SpawnBadgeRadius),LDTerms::SpawnCandidate(Index),3);
                     const FString Label=FString::FromInt(Index+1);
                     const FVector2f Extent=FontMeasure.IsValid()?FontMeasure->Measure(Label,BadgeFont):FVector2f(9.f,16.f);
                     const FLinearColor TextInk=bChosen?FLinearColor(.01f,.015f,.02f,1.f):FLinearColor::White;
@@ -1570,15 +1611,15 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 const int32 Locked=Own.Pacing.SpawnCandidateCm.IsValidIndex(Own.Pacing.SpawnChosen)?Own.Pacing.SpawnChosen:0;
                 const FVector2f At=Spot(Own.Pacing.SpawnCandidateCm[Locked]);
                 Disc(14,At,11.f,Ink);Disc(15,At,8.f,FLinearColor(FColor(0xFA,0xCC,0x15)));
-                Named(At,6.f,LDTerms::SpawnCandidate(Locked));
+                Named(At,6.f,LDTerms::SpawnCandidate(Locked),3);
             }
         }
         // The hover tag: the mark under the pointer names itself on a small panel above it, kept inside the frame.
         if(HoverAt.IsSet()&&!bDragging&&!Marks.IsEmpty())
         {
-            TArray<FVector2f> Centres;TArray<float> Radii;
-            for(const FMark& Each:Marks){Centres.Add(Each.At);Radii.Add(Each.Radius);}
-            const int32 Hovered=LDMinimap::HoveredMark(Centres,Radii,HoverAt.GetValue());
+            TArray<FVector2f> Centres;TArray<float> Radii;TArray<uint8> Priorities;
+            for(const FMark& Each:Marks){Centres.Add(Each.At);Radii.Add(Each.Radius);Priorities.Add(Each.Priority);}
+            const int32 Hovered=LDMinimap::HoveredMark(Centres,Radii,HoverAt.GetValue(),Priorities);
             FSlateRenderer* TagRenderer=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetRenderer():nullptr;
             if(Marks.IsValidIndex(Hovered)&&TagRenderer)
             {
