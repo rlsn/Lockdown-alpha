@@ -1950,14 +1950,14 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     int64 DurationMs=0, ReadyAt=0;
     if (!AbilityCooldownMs(*Content,Body,bInnate,bInnate ? Innate.CooldownMs : ValuesDef->CooldownMs,DurationMs,Error))
     { return false; }
-    // 分期: the shortfall's cooldown, hasted like the skill's own.
+    // 分期: the shortfall's cooldown, hasted and cut by the free-skill day like the skill's own.
     int64 InstallmentExtraMs=0;
     if (InstallmentMs>0)
     {
+        const ILDLifeAuthority* Life=Authority();
         int64 ExtraMs=0;
-        if (!LDTactical::CooldownDurationMs(InstallmentMs,Body.AttributeProjection.Final.CooldownHasteP2,
-                Content->Get().Formulas.HasteScaleP2,ExtraMs,Error)) { return false; }
-        if (IsRestContender(Body)) { ExtraMs=LDPacing::ShareBp(ExtraMs,10000-RestCooldownReductionBp); }
+        if (!InstallmentCooldownMs(*Content,Body,InstallmentMs,Life && Life->HasDaily(ELDDailyModifier::FreeSkills),ExtraMs,Error))
+        { return false; }
         DurationMs+=ExtraMs;
         InstallmentExtraMs=ExtraMs;
         UE_LOG(LogLDCombat,Log,TEXT("LD_MILESTONE_INSTALLMENT t=%lld src=%s active=%s short=%s extra_ms=%lld"),Now,

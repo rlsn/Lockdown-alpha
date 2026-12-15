@@ -405,7 +405,6 @@ FLDLobbyView ALDGameMode::ReadLobby() const
     if (MatchPhase == ELDMatchPhase::Results)
     {
         View.WinnerMomentEndsAt = WinnerMomentEndsAt;
-        View.RematchReturnAt = RematchReturnAt;
         for (const auto& Pair : Contenders)
         {
             const FLDContenderRecord& Record = Pair.Value;
@@ -451,7 +450,7 @@ void ALDGameMode::PublishLobby()
     {
         GetWorldTimerManager().ClearTimer(RematchVoteTimer);
         RematchVoteTimer = GetWorldTimerManager().SetTimerForNextTick(
-            FTimerDelegate::CreateUObject(this, &ALDGameMode::ReturnForRematch, ResultView.ResultId, true));
+            FTimerDelegate::CreateUObject(this, &ALDGameMode::ReturnForRematch, ResultView.ResultId));
     }
 }
 
@@ -460,30 +459,20 @@ void ALDGameMode::OpenRematch()
     ClearRematch();
     if (!DemoContent || !GetWorld())
     {
-        // Without the match's content there is no approved moment or countdown: the page opens at once and only a vote
-        // or the Host returns the room.
+        // Without the match's content there is no approved moment: the page opens at once.
         UE_LOG(LogLDMatch, Warning, TEXT("LD_REMATCH_TIMING_UNAVAILABLE generation=%u"), MatchContext.Generation);
         return;
     }
     const FLDDemoContentParameters& Params = DemoContent->Get().Parameters;
-    const double Now = GetWorld()->GetTimeSeconds();
-    WinnerMomentEndsAt = Now + double(Params.WinnerMomentMs) / 1000.;
-    RematchReturnAt = WinnerMomentEndsAt + double(Params.RematchReturnMs) / 1000.;
-    GetWorldTimerManager().SetTimer(RematchTimer,
-        FTimerDelegate::CreateUObject(this, &ALDGameMode::ReturnForRematch, ResultView.ResultId, false), float(RematchReturnAt - Now), false);
-    UE_LOG(LogLDMatch, Display, TEXT("LD_REMATCH_OPEN generation=%u moment_ms=%lld return_ms=%lld"), MatchContext.Generation,
-        Params.WinnerMomentMs, Params.RematchReturnMs);
+    WinnerMomentEndsAt = GetWorld()->GetTimeSeconds() + double(Params.WinnerMomentMs) / 1000.;
+    UE_LOG(LogLDMatch, Display, TEXT("LD_REMATCH_OPEN generation=%u moment_ms=%lld"), MatchContext.Generation, Params.WinnerMomentMs);
 }
 
 void ALDGameMode::ClearRematch()
 {
-    if (GetWorld())
-    {
-        GetWorldTimerManager().ClearTimer(RematchTimer);
-        GetWorldTimerManager().ClearTimer(RematchVoteTimer);
-    }
+    if (GetWorld()) { GetWorldTimerManager().ClearTimer(RematchVoteTimer); }
     RematchVotes.Reset();
-    WinnerMomentEndsAt = RematchReturnAt = 0;
+    WinnerMomentEndsAt = 0;
 }
 
 bool ALDGameMode::RematchAgreed() const
@@ -499,20 +488,18 @@ bool ALDGameMode::RematchAgreed() const
     return Humans > 0;
 }
 
-void ALDGameMode::ReturnForRematch(FGuid Result, bool bOnlyIfAgreed)
+void ALDGameMode::ReturnForRematch(FGuid Result)
 {
-    // A timer of an older result, a room already leaving or a closed room never acts; a vote withdrawn since keeps the page.
+    // An older result, a room already leaving, a closed room or a vote withdrawn since never acts.
     if (MatchPhase != ELDMatchPhase::Results || !Result.IsValid() || ResultView.ResultId != Result || bRoomTravelPending) { return; }
-    const bool bAgreed = RematchAgreed();
-    if (bOnlyIfAgreed && !bAgreed) { return; }
+    if (!RematchAgreed()) { return; }
     FString Error;
     if (!RetireMatch(false, Error))
     {
         FaultAuthority(Error);
         return;
     }
-    UE_LOG(LogLDMatch, Display, TEXT("LD_REMATCH_RETURN generation=%u cause=%s"), MatchContext.Generation,
-        bAgreed ? TEXT("votes") : TEXT("countdown"));
+    UE_LOG(LogLDMatch, Display, TEXT("LD_REMATCH_RETURN generation=%u cause=votes"), MatchContext.Generation);
 }
 
 FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Controller, const FLDSessionRequest& Request)

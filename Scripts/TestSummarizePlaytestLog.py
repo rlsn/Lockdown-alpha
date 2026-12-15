@@ -242,6 +242,54 @@ class SummarizePlaytestLogTest(unittest.TestCase):
         self.assertIn("no data: the metrics need the Host log", client)
         self.assertIn("## Metrics across 0 matches with Host lines", client)
 
+    def test_ui_audit_lists_each_reported_problem_with_its_screenshot(self):
+        rows = [
+            line(1, "LogLDUI", "Display", 'LD_UI_AUDIT_ON persist_ms=300 max_reports=300 max_shots=20 shots="C:/Saved/Screenshots"'),
+            line(2, "LogLDUI", "Display", 'LD_UI_OVERLAP kind=overlap frame=9 res=1280x720 a_surface=LDWorkshop a="劲耗 140" '
+                 'a_rect=10,20,80,18 a_visible=10,20,80,18 b_surface=LDWorkshop b="洗点 \\"2\\"" b_rect=60,24,40,18 '
+                 'shot="C:/Saved/Screenshots/UIAudit_01.png"'),
+            line(3, "LogLDUI", "Display", 'LD_UI_OVERLAP kind=clipped frame=12 res=1280x720 a_surface=LDHUD a="很长的说明" '
+                 'a_rect=0,0,90,18 a_visible=0,0,40,18 b_surface=- b=- b_rect=- shot="-"'),
+            line(4, "LogLDUI", "Display", "LD_UI_AUDIT frames=240 texts_per_frame=80.0 problem_frames=30 reports=2 shots=1 res=1280x720"),
+            line(5, "LogLDMatch", "Display", "LD_MATCH_STARTED generation=5 contenders=2 started_at_ms=0"),
+        ]
+        (self.root / "Audit.log").write_text("\n".join(rows) + "\n", encoding="utf-8")
+        (self.root / "Plain.log").write_text(rows[-1] + "\n", encoding="utf-8")
+        text = summarize(collect([str(self.root / "Audit.log"), str(self.root / "Plain.log")]))
+        audit = text.split("## UI audit")[1].split("\n## ")[0]
+        self.assertIn("- Audit: 2 problem(s) in 240 audited frame(s)", audit)
+        self.assertIn('overlap (1280x720): LDWorkshop "劲耗 140" @10,20,80,18 x LDWorkshop "洗点 "2"" @60,24,40,18 - '
+                      "C:/Saved/Screenshots/UIAudit_01.png", audit)
+        self.assertIn('clipped (1280x720): LDHUD "很长的说明" @0,0,90,18\n', audit)
+        self.assertNotIn("Plain", audit)
+        self.assertNotIn("## UI audit", summarize(collect([str(self.root / "Plain.log")])))
+
+    def test_reaction_field_splits_reaction_damage_per_contender(self):
+        a, b = AI, CLIENT
+
+        def hit(at, t, src, victim, dmg, reaction):
+            return line(at, "LogLDCombat", "Log",
+                        f"LD_HIT t={t} src={src} src_kind=contender src_monster=- credit={src} victim={victim} victim_life=1 "
+                        f"victim_kind=contender victim_monster=- via=learned:active_zap class=ability dmg={dmg} absorbed=0.00 "
+                        f"hp_lost={dmg} hp=900.00->800.00 max_hp=900.00 shield=0.00->0.00 factor_bp=10000 resist=0.00 crit=0 "
+                        f"protected=0 periodic=0 reflect=0 added=0 controls=- vamp=0.00 lethal=0 factors=- empower=0 "
+                        f"reaction={reaction}")
+
+        rows = [
+            line(1, "LogLDMatch", "Display", "LD_MATCH_STARTED generation=5 contenders=2 started_at_ms=0"),
+            line(1, "LogLDMatch", "Display", f"LD_MATCH_ROSTER generation=5 slot=0 contender={a} name=A kind=AI host=0 character=c address=ai"),
+            line(1, "LogLDMatch", "Display", f"LD_MATCH_ROSTER generation=5 slot=1 contender={b} name=B kind=AI host=0 character=c address=ai"),
+            hit(2, 1000, a, b, "300.00", "-"),
+            hit(2, 1000, a, b, "100.00", "conduct"),
+            hit(3, 2000, b, a, "200.00", "-"),
+        ]
+        (self.root / "Reaction.log").write_text("\n".join(rows) + "\n", encoding="utf-8")
+        text = summarize(collect([str(self.root / "Reaction.log")]), metrics_only=True)
+        metrics = text.split("### Metrics (spec §16)")[1].split("## Metrics across")[0]
+        self.assertIn("hits on contenders: 600 dmg: basic 0.0%, skill 83.3%, card 0.0%, other 0.0%, reaction 16.7%", metrics)
+        self.assertIn("Reaction share by contender (hits on contenders): A 25.0% (100/400), B 0.0% (0/200)", metrics)
+        self.assertNotIn("no data (LD_HIT has no reaction field)", text)
+
     def test_metrics_read_p2_lines_casts_factors_reactions_and_chains(self):
         a, b = AI, CLIENT
 

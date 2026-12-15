@@ -90,6 +90,13 @@ bool LDCombatSourceRules::CardHasteBp(const FLDAttributeProjection& Build, int64
         if (!CollectCardEffects(Build,ELDDemoEffectOp::FocusAttackSpeed,Content,Focus,Error)) { return false; }
         for (const FLDPassiveEffectRef& Ref : Focus) { Out+=int64(FMath::Min(FocusHits,Ref.Effect.Count))*Ref.Effect.RatioBp; }
     }
+    // The agility second and top tiers add their attack speed on top (an all-in agility build keeps up with a split one).
+    if (Content)
+    {
+        const FLDDemoMilestoneParameters& Milestone=Content->Get().Parameters.Milestone;
+        if (Build.Milestones.Has(ELDMilestoneStat::Agility,2)) { Out+=Milestone.AgilityTier2AttackSpeedBp; }
+        if (Build.Milestones.Has(ELDMilestoneStat::Agility,3)) { Out+=Milestone.AgilityTier3AttackSpeedBp; }
+    }
     return true;
 }
 

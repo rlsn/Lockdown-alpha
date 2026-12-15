@@ -30,6 +30,10 @@
 #include "UI/LDWorldFeedback.h"
 #include "UI/LDWorldLabels.h"
 #include "Blueprint/WidgetTree.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/SCompoundWidget.h"
 #include "Components/Border.h"
 #include "Components/ButtonSlot.h"
 #include "Components/CanvasPanel.h"
@@ -267,6 +271,38 @@ namespace
     }
 }
 
+namespace
+{
+    // Slate's draw pass starts at the first batch of the window's lowest layer even when that batch was dropped as empty
+    // (a whitespace-only text, a mesh without triangles), and drawing it fails RenderBatch.NumIndices > 0 (UE 5.8
+    // FSlateBatchData::MergeRenderBatches). The root paints under every widget of the game, so it opens its layer with
+    // one drawable, invisible triangle before any child paints.
+    class SLDFirstBatchAnchor final : public SCompoundWidget
+    {
+    public:
+        SLATE_BEGIN_ARGS(SLDFirstBatchAnchor){}
+            SLATE_DEFAULT_SLOT(FArguments,Content)
+        SLATE_END_ARGS()
+        void Construct(const FArguments& Args)
+        {
+            SetVisibility(EVisibility::SelfHitTestInvisible);
+            ChildSlot[Args._Content.Widget];
+        }
+        virtual int32 OnPaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Culling,FSlateWindowElementList& Elements,
+            int32 LayerId,const FWidgetStyle& Style,bool bParentEnabled) const override
+        {
+            if(FSlateApplication::IsInitialized()&&FSlateApplication::Get().GetRenderer())
+            {
+                const FSlateResourceHandle White=FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")));
+                const FSlateVertex Point=FSlateVertex::Make<ESlateVertexRounding::Disabled>(Geometry.GetAccumulatedRenderTransform(),FVector2f::ZeroVector,
+                    FVector2f::ZeroVector,FColor::Transparent);
+                FSlateDrawElement::MakeCustomVerts(Elements,LayerId,White,TArray<FSlateVertex>({Point,Point,Point}),TArray<SlateIndex>({0,1,2}),nullptr,0,0);
+            }
+            return SCompoundWidget::OnPaint(Args,Geometry,Culling,Elements,LayerId,Style,bParentEnabled);
+        }
+    };
+}
+
 TSharedRef<SWidget> ULDUIRoot::RebuildWidget()
 {
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
@@ -281,7 +317,7 @@ TSharedRef<SWidget> ULDUIRoot::RebuildWidget()
         if(bFrontend){BuildFrontend(*PC,*Canvas);}else{BuildWorld(*Canvas);}
         BuildConfirm(*Canvas,bFrontend);
     }
-    return Super::RebuildWidget();
+    return SNew(SLDFirstBatchAnchor)[Super::RebuildWidget()];
 }
 
 void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
@@ -1390,7 +1426,7 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
         // Same condition that shows the in-match HUD (ULDHUD::RefreshReadModel): this owner's running match, no Settings over
         // it; the in-match menu card leaves them up (LDHUD::MenuCover). Both world layers themselves draw only the owner's
         // current authorized frame and own facts.
-        const bool bLabels=PC.HUDUI&&bPlaying&&PC.OwnerState.Match==Match->Generation&&LDHUD::MenuCover(bSettings,bMenuOpen).bWorldLabels;
+        const bool bLabels=PC.HUDUI&&bPlaying&&PC.OwnerState.Match==Match->Generation&&LDHUD::MenuCover(bSettings,bMenuOpen,IsBumperShown()).bWorldLabels;
         const ESlateVisibility Labels=bLabels?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed;
         if(WorldLabels&&WorldLabels->GetVisibility()!=Labels){WorldLabels->SetVisibility(Labels);}
         if(WorldFeedback&&WorldFeedback->GetVisibility()!=Labels){WorldFeedback->SetVisibility(Labels);}

@@ -866,6 +866,27 @@ bool FLDBuildPageStatsTest::RunTest(const FString& Parameters)
     // PV-03: the 属性 tab lists every attribute; a row's popover is its source waterfall and rule; 只看永久 hides the temporary
     // steps; a click pins a row. PV-04: a library card's numbers read the permanent build, with a cyan 现在 line under a
     // number a temporary bonus raises, and none without one.
+    // The open skills' momentum costs over the bar: the build page says so, and what back-to-back casts then cost.
+    {
+        LDBuildRing::FView Budget;
+        const auto AddHost=[&Budget](LDHUD::EStorageColumn Column,const TCHAR* Key,int64 CostP2,bool bLocked)
+        {
+            LDBuildRing::FHost& Host=Budget.Hosts.AddDefaulted_GetRef();
+            Host.Column=Column;Host.Key=Key;Host.Active=FName(TEXT("craft_test"));Host.CostP2=CostP2;Host.bLocked=bLocked;
+        };
+        AddHost(LDHUD::EStorageColumn::Body,TEXT(""),0,false);
+        AddHost(LDHUD::EStorageColumn::SlotQ,TEXT("Q"),7900,false);
+        AddHost(LDHUD::EStorageColumn::SlotW,TEXT("W"),6100,false);
+        AddHost(LDHUD::EStorageColumn::SlotE,TEXT("E"),9000,true);
+        LDBuildRing::FStat& Brains=Budget.Stats.AddDefaulted_GetRef();
+        Brains.Id=FName(TEXT("stat_brains"));Brains.Tier=1;
+        TestEqual(TEXT("Over the bar without 分期, the next cast waits for momentum"),LDBuildRing::MomentumBudgetHint(Budget,10000),
+            FString(TEXT("Q W 劲耗合计 140 ＞ 劲条 100 · 连放要等回劲")));
+        Brains.Tier=2;
+        TestEqual(TEXT("With 分期 the shortfall becomes cooldown"),LDBuildRing::MomentumBudgetHint(Budget,10000),
+            FString(TEXT("Q W 劲耗合计 140 ＞ 劲条 100 · 连放会分期，多出冷却")));
+        TestTrue(TEXT("Under the bar there is no hint"),LDBuildRing::MomentumBudgetHint(Budget,14000).IsEmpty());
+    }
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();

@@ -13,11 +13,11 @@ class UTexture2D;
 // The match's result page (积分榜, approved candidate B): a header with FINAL, the verdict and the own standing; one standings
 // table of every seat in the match's own order (delivered emblems, then completed sprays; the champion's row gold, the own row
 // framed orange) with delivered emblems, completed sprays, damage to players, damage taken and K/D/A; under it where the own
-// damage came from (left) and the own build beside another seat's (right: the winner by default, a click on any table row
-// picks another). The footer strip is left to the HUD's actions (leaving, 构筑蓝图, votes, 再来一局). Painted at one fixed
-// 1920 x 1080 design layout scaled to the widget, so it never re-lays out and never scrolls. Before the page, the winner
-// moment (App Spec §7) paints only its banner over the world. Reads the frozen public result, the own damage summary of that
-// result and the display catalog only.
+// damage came from beside the picked seat's (left) and the own build beside the picked seat's (right): the winner by
+// default, a click on any table row picks another. The footer strip is left to the HUD's actions (leaving, 构筑蓝图,
+// votes, 再来一局). Painted at one fixed 1920 x 1080 design layout scaled to the widget, so it never re-lays out and never
+// scrolls. Before the page, the winner moment (App Spec §7) paints only its banner over the world. Reads the frozen public
+// result, the damage summary of that result and the display catalog only.
 UCLASS()
 class LOCKDOWN_API ULDResultReport : public UUserWidget
 {
@@ -27,9 +27,12 @@ public:
     // Snapshot (optional) gives each seat's base and level attributes, so the hover cards read bonus terms exactly.
     void Present(const FLDResultView& Result,const FGuid& Self,const FLDDamageSummaryView& Summary,const FLDDemoContentDefinitions* Content,
         const FLDDemoContentSnapshot* Snapshot=nullptr);
-    // The seat whose build stands beside the own one (a result row's contender); unknown ids are ignored.
+    // The seat whose build and damage stand beside the own ones (a result row's contender); unknown ids are ignored.
     void Compare(const FGuid& Contender);
     const FGuid& Compared() const {return CompareWith;}
+    // The damage sources the page lists for a seat (tests read them): names and percents, largest first; false when the
+    // seat has no statistic.
+    bool SourcesOf(const FGuid& Contender,TArray<FString>& OutNames,TArray<FString>& OutPercents) const;
     // Fades the page in from the result's arrival (seconds since); <0 shows it whole.
     void SetAge(float Age){Reveal=Age;}
     // The winner moment's banner instead of the page, Age seconds into it (<0: the page).
@@ -52,6 +55,7 @@ private:
     // A skill, card or final mod drawn as a tile: its icon and what the hover card reads it from.
     enum class EItem : uint8 { None, Card, Active };
     struct FItem{FString IconId;FName Id;EItem Kind=EItem::None;uint8 Level=1;int32 Seat=INDEX_NONE;};
+    struct FSource{FString IconId,Glyph,Name,Percent;float Share=0.f;};
     struct FSeat
     {
         FGuid Id;
@@ -73,8 +77,10 @@ private:
         // The seat's final attributes from the result (its frozen projection), for the hover cards' numbers.
         LDHUD::FCardStats Stats;
         bool bStats=false;
+        // Where the seat's damage came from (its largest sources); bSources false when no statistic arrived for it.
+        bool bSources=false;
+        TArray<FSource> Sources;
     };
-    struct FSource{FString IconId,Glyph,Name,Percent;float Share=0.f;};
     TArray<FSeat> Seats;
     // Seat indices in the match's own order: the champion, then delivered emblems, then completed sprays (LDHUD::StandsBefore).
     TArray<int32> Order;
@@ -91,8 +97,6 @@ private:
     float MomentAge=-1.f;
     FString MomentTitle,MomentName,MomentReason;
     int32 WinnerSeat=INDEX_NONE;
-    bool bSources=false;
-    TArray<FSource> Sources;
     TArray<FString> StatNames;
     // The points that open milestone tiers 1-3.
     int32 TierPoints[3]={};

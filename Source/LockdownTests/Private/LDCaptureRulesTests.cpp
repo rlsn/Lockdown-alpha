@@ -896,13 +896,13 @@ bool FLDCaptureSessionTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("With every present human in, the room agrees"),
             Mode->ProcessSessionCommand(Guest, Vote).Outcome == ELDSessionOutcome::Committed && Mode->RematchAgreed()
             && Mode->RematchVotes.Contains(HostId));
-        Mode->ReturnForRematch(FGuid::NewGuid(), false);
+        Mode->ReturnForRematch(FGuid::NewGuid());
         TestTrue(TEXT("A return for another result does nothing"), Mode->MatchPhase == ELDMatchPhase::Results);
         Vote.Key = {Generation, 14};
         Vote.Ready = false;
         TestTrue(TEXT("Withdrawing again before the return keeps the page open"),
             Mode->ProcessSessionCommand(Guest, Vote).Outcome == ELDSessionOutcome::Committed && !Mode->RematchAgreed());
-        Mode->ReturnForRematch(Result.ResultId, true);
+        Mode->ReturnForRematch(Result.ResultId);
         TestTrue(TEXT("A vote withdrawn before the next tick keeps the page open"), Mode->MatchPhase == ELDMatchPhase::Results);
     }
 

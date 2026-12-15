@@ -130,6 +130,25 @@ FString LDBuildRing::BatchKind(ELDCardOfferSource Source)
     }
 }
 
+FString LDBuildRing::MomentumBudgetHint(const FView& View, int64 MaxP2)
+{
+    if(MaxP2<=0){return FString();}
+    FString Keys;
+    int64 TotalP2=0;
+    for(const FHost& Host:View.Hosts)
+    {
+        if(Host.Column==LDHUD::EStorageColumn::Body||Host.bLocked||Host.bEmpty||Host.Active.IsNone()||Host.CostP2<=0){continue;}
+        TotalP2+=Host.CostP2;
+        Keys+=(Keys.IsEmpty()?TEXT(""):TEXT(" "))+Host.Key;
+    }
+    if(TotalP2<=MaxP2){return FString();}
+    const FName Brains(*LDMilestones::StatIdOf(ELDMilestoneStat::Brains));
+    const FStat* Stat=View.Stats.FindByPredicate([Brains](const FStat& Each){return Each.Id==Brains;});
+    const bool bInstallment=Stat&&Stat->Tier>=2;
+    return FString::Printf(TEXT("%s 劲耗合计 %lld ＞ 劲条 %lld · %s"),*Keys,(TotalP2+50)/100,(MaxP2+50)/100,
+        bInstallment?TEXT("连放会分期，多出冷却"):TEXT("连放要等回劲"));
+}
+
 LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
 {
     FView View;

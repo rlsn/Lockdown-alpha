@@ -623,6 +623,17 @@ bool ALDCombatDirector::AbilityCooldownMs(const FLDDemoContentSnapshot& Content,
     return true;
 }
 
+bool ALDCombatDirector::InstallmentCooldownMs(const FLDDemoContentSnapshot& Content, const FLDBodyCombatState& Body,
+    int64 InstallmentMs, bool bFreeSkillDay, int64& Out, FString& Error) const
+{
+    Out=0;
+    if (!LDTactical::CooldownDurationMs(InstallmentMs,Body.AttributeProjection.Final.CooldownHasteP2,
+            Content.Get().Formulas.HasteScaleP2,Out,Error)) { return false; }
+    if (bFreeSkillDay) { Out=LDPacing::CutCooldownMs(Out,Content.Get().Parameters.Daily.FreeSkillCooldownCutBp); }
+    if (IsRestContender(Body)) { Out=LDPacing::ShareBp(Out,10000-RestCooldownReductionBp); }
+    return true;
+}
+
 FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Record, const FLDBodyCombatState* Body,
     ELDCombatEntry Entry, int64 NowMs) const
 {

@@ -393,6 +393,12 @@ private:
         TArray<int32> Seats;
     };
     FDailyStrip DailyResultShown;
+    // Absolute bottom of the strip where it was last painted, and that frame; cached geometry outlives a collapsed ancestor.
+    FVector2D DailyStripPaintedBottom=FVector2D::ZeroVector;
+    uint64 DailyStripPaintedFrame=0;
+    // The stage countdown's digit (at its peak) and next-stage slab, absolute, where and when last painted.
+    mutable FBox2D StageCountPainted=FBox2D(ForceInit);
+    mutable uint64 StageCountPaintedFrame=0;
     UPROPERTY() TObjectPtr<UWidget> DailyResultStrip;
     // The field hotspot's live warnings for the world layer (PaintWorldPreviews) and the minimap: the typhoon's wind while a
     // gust is announced; the own swap partner, his seat, name, last known position and the warning's share still to run.

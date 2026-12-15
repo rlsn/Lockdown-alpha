@@ -151,7 +151,7 @@ void ALDGameMode::FillResultDecider(FLDResultView& View) const
 void ALDGameMode::LogTurfEvents(const TArray<FLDTurfEvent>& Events) const
 {
     static const TCHAR* Names[] = {TEXT("MINT"), TEXT("DROP"), TEXT("PICKUP"), TEXT("EXPIRE"), TEXT("DELIVER_START"),
-        TEXT("DELIVER_BREAK"), TEXT("DELIVER")};
+        TEXT("DELIVER_BREAK"), TEXT("DELIVER"), TEXT("DELIVER_HELD"), TEXT("DELIVER_RESUME")};
     for (const FLDTurfEvent& Event : Events)
     {
         UE_LOG(LogLDMatch, Display, TEXT("LD_TURF_%s generation=%u contender=%s emblem=%llu gate=%s score=%d at_ms=%lld pos=%s"),

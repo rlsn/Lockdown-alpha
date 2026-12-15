@@ -124,8 +124,13 @@ AI 数量与地图沿大厅流程配置，局内仅控制现有 AI；不支持�
 - 时间戳是 UTC。房主日志有完整权威信息（命中、心跳、死亡原因、经验、选牌、网络质量、局末汇总）；客户端日志只有该玩家能看到的。要查“实际为什么”需要同一局房主的日志。
 - 对局中遇到怪事按 F9：本人与房主日志都记下这一刻的序号，抱怨时说“第 N 个标记附近”。
 - 整理：`python -B .\Scripts\SummarizePlaytestLog.py 房主=<房主日志> 我=<本人日志> --out Artifacts\Playtest.md`（也接受单份日志或 RunDemo 输出目录，`--check-client` 核对客户端日志没有房主专有行，`--metrics-only` 只出指标）。
-  缺数据的指标写 “no data”，不输出 0；指标口径见脚本。
+  缺数据的指标写 “no data”，不输出 0；指标口径见脚本。`LD_HIT reaction=<反应名>` 标出反应本身的伤害（主目标与溅射，即结算页的反应伤害），整理时单列「reaction」占比并按选手写出各自对选手伤害中反应的占比；旧日志没有该字段，写 “no data”。
 - `-LogCmds="LogLDTrace off"` 关掉每秒心跳；`-LogCmds="LogLDNav Verbose"` 打开某一分类。
+- **界面重叠探针**：启动参数加 `-LDUIAudit`（Development/Debug 构建；Test/Shipping 只记 `LD_UI_AUDIT_UNAVAILABLE`）。逐帧读游戏窗口实际画出的每段文字、图标（贴图图片或贴图网格，两边都不超过 160 像素）、Slate 按钮与不透明面板，
+  报告文字互相压字（`overlap`）、文字跨过不属于它的图标（`over_icon`）或按钮（`over_button`）、被另一界面画在上面的不透明面板挡住一部分（`under_panel`）、横向被裁掉字（`clipped`）、跑出窗口（`offscreen`）。持续 0.3 秒后每个问题记一次 `LD_UI_OVERLAP`（数字不区分问题），前 20 个各截一张图（`Saved\Screenshots\UIAudit_*.png`，截图里问题框描成品红），每 30 秒及退出时记一行 `LD_UI_AUDIT` 统计（每帧文字、图标、按钮、面板数）。
+  不算问题：被更高层不透明面板完整盖住的字或图标、两者交叠处被它们之间的面板盖住、文字阴影（偏移不超过 4 像素或字高的 5%）、同一界面上重述自己某段字的闪光（如升级时亮起的「LV 16」盖着「LV」「16」）、同一文本块自己的多行、图标上的角标或字（交叠占文字或图标 60% 以上，含行内图标）、按钮自己的标签、同一界面自己的面板、占窗口四分之一以上的弹窗或整页面板边缘露出的底页文字、伤害数字互相堆叠、飘过头顶标签或沉到 HUD 面板下。
+  头顶标签、伤害数字和小地图同样检查重叠（伤害数字只查与固定 HUD），但它们随世界滑出窗口或面板边缘不算被裁或出屏。图标靠渲染资源识别，无渲染（NullRHI）的自动化测试里只验证规则。整理脚本在「UI audit」一节列出全部问题。实现见 `LDUIAudit.h`。
+  全界面巡检：`.\Scripts\CaptureUICoverage.ps1 -UIAudit [-PackageRoot <打包目录>]` 给前端、房主和客人进程都加上探针，结束时按日志列出 `LD_UI_OVERLAP` 条数；覆盖截图优先，探针只在没有待截的覆盖图时截自己的图。
 - **帧率**：`.\Scripts\RunPerfBudget.ps1 -Match -PackageRoot <打包目录>`（结论以打包版为准；不加 `-PackageRoot` 是编辑器 `-game`，波动大只用于定位）。
   `-Trace` 录 Unreal Insights，`-ExtraArguments '-ExecCmds="<cvar> <值>"'` 做单项 A/B；整局追踪用 `RunDemoOpponentCheck.ps1 -Trace`，追踪那一局不作帧率结论。
   无界面导出计时表：`UnrealInsights.exe -OpenTraceFile="<utrace>" -ExecOnAnalysisCompleteCmd="TimingInsights.ExportTimerStatistics <csv> -threads=GameThread" -AutoQuit -NoUI`。

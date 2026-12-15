@@ -45,7 +45,21 @@ struct FLDReactionAssistView
     uint64 Serial = 0;
 };
 
-// Owner-only match total of the damage credited to one contender, per source, frozen with the result.
+// One contender's match damage per source, as every human's result page lists it: the largest SeatLines sources
+// (LDDamageRecap::SortTotals order) and the rest summed into RestP2. bAvailable is false when Combat had no record of it.
+USTRUCT()
+struct FLDSeatDamageView
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid Contender;
+    UPROPERTY() bool bAvailable = false;
+    UPROPERTY() TArray<FLDDamageLine> Lines;
+    UPROPERTY() int64 RestP2 = 0;
+};
+
+// Match totals of the damage credited to contenders, per source, frozen with the result. Lines is the owner's own full
+// list; Seats holds every contender of the result (the owner too) cut to its largest sources, so the results page can
+// show any seat's breakdown once the match is over.
 USTRUCT()
 struct FLDDamageSummaryView
 {
@@ -53,6 +67,7 @@ struct FLDDamageSummaryView
     UPROPERTY() uint32 Match = 0;
     UPROPERTY() FGuid ResultId;
     UPROPERTY() TArray<FLDDamageLine> Lines;
+    UPROPERTY() TArray<FLDSeatDamageView> Seats;
     // Spec §6.5 结算“本局最离谱”: every contender's longest chain and strongest hit, by contender id.
     UPROPERTY() TArray<FLDResultHighlight> Highlights;
 };
@@ -109,6 +124,10 @@ namespace LDDamageRecap
 {
     // Transport bound of one view; a list that would exceed it is not sent.
     inline constexpr int32 MaxLines = 96;
+    // The sources kept per seat in a result summary (FLDSeatDamageView); the rest are summed.
+    inline constexpr int32 SeatLines = 8;
+    // One seat's view from its sorted match totals: the largest SeatLines lines, the rest summed into RestP2.
+    LOCKDOWN_API FLDSeatDamageView SeatDamage(const FGuid& Contender, const TArray<FLDDamageLine>& SortedTotals);
     // The transport bound of a recap's fatal composition (FLDDeathRecapView::FatalCards).
     inline constexpr int32 MaxFatalCards = 16;
     // ST-03 timeline bounds. The chart is ~440 px for 15 s (~29 px per second): 48 ticks still average ~9 px apart, and

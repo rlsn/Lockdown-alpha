@@ -10763,13 +10763,17 @@
         "unit": "ms"
       }
     ],
-    "MATCH.RematchReturnSec": {
-      "ms": 20000,
-      "unit": "ms"
-    },
     "MATCH.WinnerMomentSec": {
       "ms": 4000,
       "unit": "ms"
+    },
+    "MILESTONE.AgilityTier2AttackSpeedRatio": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "MILESTONE.AgilityTier3AttackSpeedRatio": {
+      "bp": 4500,
+      "unit": "ratio"
     },
     "MILESTONE.DamagedMomentumIntervalSec": {
       "ms": 1000,

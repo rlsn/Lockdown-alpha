@@ -63,6 +63,46 @@ bool FLDTurfDeliveryTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfDeliveryHeldTest, "Lockdown.Rules.TurfRush.DeliveryHeld",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfDeliveryHeldTest::RunTest(const FString& Parameters)
+{
+    FLDTurfRush Rules = TurfRules(*this);
+    const FGuid A = FGuid::NewGuid();
+    const FGuid B = FGuid::NewGuid();
+    TArray<FLDTurfEvent> Events;
+    TArray<FGuid> Reached;
+    FString Error;
+    Rules.Mint(A, FVector(0, 0, 0), 1000, Events);
+    const FLDTurfBodySample Carrier = TurfSample(A, FVector(0, 0, 0), 0);
+    Rules.Step(2000, {Carrier}, Events, Reached, Error);
+    Rules.Step(2600, {Carrier, TurfSample(B, FVector(100, 0, 0), 1)}, Events, Reached, Error);
+    const FLDTurfDelivery* Channel = Rules.GetDeliveries().Find(A);
+    TestTrue(TEXT("A rival entering the gate holds the channel at its kept 0.6 s"), Channel && Channel->bHeld && Channel->DueAtMs == 0
+        && Channel->KeptMs == 600 && Events.Last().Kind == ELDTurfEventKind::DeliveryHeld);
+    Rules.Step(9000, {Carrier, TurfSample(B, FVector(100, 0, 0), 1)}, Events, Reached, Error);
+    TestTrue(TEXT("Nothing is delivered while he stays"), Rules.GetScore(A) == 0 && Rules.IsCarrying(A));
+    Rules.Step(9100, {Carrier, TurfSample(B, FVector(100, 0, 0), 1, true)}, Events, Reached, Error);
+    Channel = Rules.GetDeliveries().Find(A);
+    TestTrue(TEXT("A protected rival does not hold it: the read runs on from where it stopped"), Channel && !Channel->bHeld
+        && Channel->DueAtMs == 10000 && Events.Last().Kind == ELDTurfEventKind::DeliveryResumed);
+    Rules.Step(9500, {Carrier, TurfSample(B, FVector(400, 0, 0), 1)}, Events, Reached, Error);
+    Rules.Step(10000, {Carrier, TurfSample(B, FVector(400, 0, 0), 1)}, Events, Reached, Error);
+    TestTrue(TEXT("A rival outside the gate does not hold it"), Rules.GetScore(A) == 1);
+
+    Rules.Mint(A, FVector(0, 0, 0), 20000, Events);
+    Rules.Step(20000, {Carrier, TurfSample(B, FVector(0, 100, 0), 1)}, Events, Reached, Error);
+    Channel = Rules.GetDeliveries().Find(A);
+    TestTrue(TEXT("Entering a gate someone already stands in starts a held channel"), Channel && Channel->bHeld && Channel->KeptMs == 0);
+    Rules.Step(20500, {Carrier, TurfSample(B, FVector(0, 100, 0), 1)}, Events, Reached, Error);
+    Rules.Interrupt(A, 20600, Events);
+    TestFalse(TEXT("A hard control still breaks a held channel"), Rules.GetDeliveries().Contains(A));
+    Rules.Step(20700, {Carrier}, Events, Reached, Error);
+    Rules.Step(22200, {Carrier}, Events, Reached, Error);
+    TestTrue(TEXT("Once clear, a fresh channel needs the whole read"), Rules.GetScore(A) == 2 && Reached.Num() == 1);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfDropTest, "Lockdown.Rules.TurfRush.DropAndPickup",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDTurfDropTest::RunTest(const FString& Parameters)

@@ -2001,6 +2001,10 @@ private:
     bool FinisherCrit(const FLDBodyCombatState& Source, const FLDCombatBodyRef& Target) const;
     // 分期: a holder short of a skill's momentum pays what the bar holds; the shortfall is extra cooldown.
     bool InstallmentApplies(const FLDBodyCombatState& Body, bool bInnate, bool bOtherPayment, int64 CostP2) const;
+    // 分期's extra cooldown for InstallmentMs of shortfall: hasted like the skill's own cooldown, cut by the free-skill day
+    // (bFreeSkillDay) and by the rest like it.
+    bool InstallmentCooldownMs(const FLDDemoContentSnapshot& Content, const FLDBodyCombatState& Body, int64 InstallmentMs,
+        bool bFreeSkillDay, int64& Out, FString& Error) const;
     // 掏兜: a holder's third-step basic hit on an emblem carrier adds a stack; a full stack knocks the emblem down.
     void NotePickpocket(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs);
     // Reclaimable HP lapse, dash mileage and pickpocket windows (Effects, with the synergy states).

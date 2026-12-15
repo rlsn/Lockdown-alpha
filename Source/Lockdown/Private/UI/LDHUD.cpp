@@ -979,6 +979,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                     const FDailyStrip& S=DailyResultShown;
                     if(S.Modifier==ELDDailyModifier::None){return;}
                     const FBox2D Box=Whole(P);
+                    DailyStripPaintedBottom=P.Geometry.LocalToAbsolute(Box.Max);DailyStripPaintedFrame=GFrameCounter;
                     LDBroadcastPaint::Block(P,P.Layer,Box,LDBroadcast::Ink.CopyWithNewOpacity(.93f));
                     LDBroadcastPaint::Block(P,P.Layer+1,FBox2D(Box.Min,FVector2D(Box.Min.X+6.,Box.Max.Y)),LDBroadcast::Gold);
                     HudHotTile(P,P.Layer+1,FBox2D(FVector2D(Box.Min.X+6.,Box.Min.Y),FVector2D(Box.Min.X+6.+TileW,Box.Max.Y)),S.Modifier,62.f);
@@ -1877,6 +1878,16 @@ TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometr
         const FVector2D TopLeft=PaintGeometry.AbsoluteToLocal(Ring.Min),BottomRight=PaintGeometry.AbsoluteToLocal(Ring.Max);
         Areas.Add(FSlateRect(TopLeft.X,TopLeft.Y,BottomRight.X,BottomRight.Y));
     }
+    if(const FBox2D Chip=Workshop?Workshop->ChipAbsoluteBounds():FBox2D(ForceInit);Chip.bIsValid)
+    {
+        const FVector2D TopLeft=PaintGeometry.AbsoluteToLocal(Chip.Min),BottomRight=PaintGeometry.AbsoluteToLocal(Chip.Max);
+        Areas.Add(FSlateRect(TopLeft.X,TopLeft.Y,BottomRight.X,BottomRight.Y));
+    }
+    if(StageCountPainted.bIsValid&&GFrameCounter-StageCountPaintedFrame<=1)
+    {
+        const FVector2D TopLeft=PaintGeometry.AbsoluteToLocal(StageCountPainted.Min),BottomRight=PaintGeometry.AbsoluteToLocal(StageCountPainted.Max);
+        Areas.Add(FSlateRect(TopLeft.X,TopLeft.Y,BottomRight.X,BottomRight.Y));
+    }
     return Areas;
 }
 bool ULDHUD::IsUIAt(FVector2D P,bool bAllowMinimapHover) const
@@ -2193,7 +2204,7 @@ void ULDHUD::ApplyMenuCover(const ALDPlayerController& PC)
     // UI-01 (mock B3): the in-match menu is a card at the top centre and the match runs on around it. The build above left
     // the play corners up; the centre layers (target card, rest and vote stacks, scoreboard, death column, hover popup and
     // the painted centre moments) step aside until the card closes, as they do under a full cover.
-    const LDHUD::FMenuCover Cover=LDHUD::MenuCover(PC.ControlsUI&&PC.ControlsUI->IsOpen(),PC.RootUI&&PC.RootUI->IsMenuOpen());
+    const LDHUD::FMenuCover Cover=LDHUD::MenuCover(PC.ControlsUI&&PC.ControlsUI->IsOpen(),PC.RootUI&&PC.RootUI->IsMenuOpen(),PC.RootUI&&PC.RootUI->IsBumperShown());
     bMenuCardCover=Cover.bPlayHud&&!Cover.bCentreLayers&&Band&&Band->IsVisible();
     if(!bMenuCardCover){return;}
     for(UWidget* Hidden:{static_cast<UWidget*>(TargetCard.Get()),static_cast<UWidget*>(DeathBanner.Get()),static_cast<UWidget*>(RestActionsPanel.Get()),
@@ -2279,7 +2290,7 @@ LDHUD::FReadModelKey ULDHUD::ReadModelKey(ALDPlayerController& PC,const ALDGameS
         const FLDPublicMatchView& Public=GS.PublicMatch;
         const bool bPlaying=Public.Generation!=0&&Public.Generation==PC.OwnerState.Match
             &&(Public.Phase==ELDMatchPhase::Rest||Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen);
-        const bool bCovered=!LDHUD::MenuCover(PC.ControlsUI&&PC.ControlsUI->IsOpen(),PC.RootUI&&PC.RootUI->IsMenuOpen()).bPlayHud;
+        const bool bCovered=!LDHUD::MenuCover(PC.ControlsUI&&PC.ControlsUI->IsOpen(),PC.RootUI&&PC.RootUI->IsMenuOpen(),PC.RootUI&&PC.RootUI->IsBumperShown()).bPlayHud;
         Key.Clock=LDHUD::ReadModelClock(GetWorld()->GetRealTimeSeconds(),
             bPlaying&&(!bCovered||(DevTestPanel&&DevTestPanel->IsPanelOpen())));
     }
@@ -2310,7 +2321,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     if(bOwnMatch&&bAlive&&O.Life!=0&&bClock&&(LifeSeenMatch!=O.Match||LifeSeenLife!=O.Life)){LifeSeenMatch=O.Match;LifeSeenLife=O.Life;LifeSeenAliveMs=NowMs;}
     // Settings draws its scrim and page above this widget; like the in-match menu card it keeps the play corners
     // (ApplyMenuCover clears the centre after this build) and only the result screen gives way.
-    const LDHUD::FMenuCover Cover=LDHUD::MenuCover(PC->ControlsUI&&PC->ControlsUI->IsOpen(),PC->RootUI&&PC->RootUI->IsMenuOpen());
+    const LDHUD::FMenuCover Cover=LDHUD::MenuCover(PC->ControlsUI&&PC->ControlsUI->IsOpen(),PC->RootUI&&PC->RootUI->IsMenuOpen(),PC->RootUI&&PC->RootUI->IsBumperShown());
     const bool Overlay=!Cover.bResult;
     const bool bShow=Playing&&Cover.bPlayHud;
     if(!Playing)
@@ -3038,7 +3049,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(BarStatusItems.IsEmpty()){BarStatusHits.Reset();}
     }
 
-    // Spec §6.5: every chain end of the own view reaches the local codex once; a key it had not seen shows one line.
+    // Spec §6.5: every chain end of the own view reaches the local codex once (silently: a long chain's name would cover the
+    // screen as a lane line).
     if(OwnCombat&&!OwnCombat->Chains.IsEmpty())
     {
         if(ChainMatch!=O.Match){ChainMatch=O.Match;ChainSerial=0;}
@@ -3050,10 +3062,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             ChainSerial=End.Serial;
             if(!bLoaded){Codex=LDChainCodex::Load();bLoaded=true;}
             bChanged=true;
-            if(LDChainCodex::Record(Codex,LDChain::Text(End.Key,TEXT(">")),End.Steps,FDateTime::UtcNow().ToUnixTimestamp()))
-            {
-                PushNotice(LDHUD::NewChainNotice(DisplayDefinitions(),End.Key),ENoticeTone::Gain);
-            }
+            LDChainCodex::Record(Codex,LDChain::Text(End.Key,TEXT(">")),End.Steps,FDateTime::UtcNow().ToUnixTimestamp());
         }
         if(bChanged&&!LDChainCodex::Save(Codex)){UE_LOG(LogLDUI,Warning,TEXT("LD_UI_CHAIN_CODEX_SAVE_FAILED entries=%d"),Codex.Num());}
     }
@@ -3233,9 +3242,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     const float BandTop=HudSafeBottom+float(Band->GetDesiredSize().Y);
     if(TopCentreSlot)
     {
-        // The rest actions stand under the banner at the top centre, between the build page's wings.
+        // The rest actions stand under the banner at the top centre, between the build page's wings; in the final they move
+        // down with the target card, under the guidance strip.
         const FAnchors Anchor(.5f,0);const FVector2D Align(.5f,0);
-        const FVector2D Where(0,HudTopCentreY);
+        const float Shift=TurfBarView.bShown
+            ?FMath::RoundToFloat(float(GetCachedGeometry().GetLocalSize().Y)*HudTurfBarTop+HudTurfBarH+HudRowGap)-HudSafeTop:0.f;
+        const FVector2D Where(0,HudTopCentreY+Shift);
         if(!(TopCentreSlot->GetAnchors()==Anchor)){TopCentreSlot->SetAnchors(Anchor);}
         if(!TopCentreSlot->GetAlignment().Equals(Align)){TopCentreSlot->SetAlignment(Align);}
         if(!TopCentreSlot->GetPosition().Equals(Where,.5f)){TopCentreSlot->SetPosition(Where);}
@@ -3268,7 +3280,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         TArray<FLDCombatActionReceipt> Arrived;
         if(const uint32 Lost=PC->CombatReceipts.ReadSince(SeenCombatReceipt,Arrived)){UE_LOG(LogLDUI,Warning,TEXT("LD_HUD_COMBAT_RECEIPTS_MISSED %u"),Lost);}
-        bool bHandledAsSlotTip=false;
         for(const FLDCombatActionReceipt& Receipt:Arrived)
         {
             if(Receipt.Generation!=O.Match||Receipt.Life!=O.Life){continue;}
@@ -3277,24 +3288,15 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             {
                 if((Pressed<3?PC->SkillAtKey[Pressed]:HudActionEntries[Pressed])==Receipt.Entry){MatchedSlot=Pressed;}
             }
-            const FString SlotReason=LDHUD::CombatReceiptSlotNotice(Receipt,OwnCombat?TConstArrayView<FLDCombatStatusView>(OwnCombat->Statuses):TConstArrayView<FLDCombatStatusView>(),
-                ActionSlots.IsValidIndex(MatchedSlot)?ActionSlots[MatchedSlot].ControlMask:uint8(0));
-            if(!SlotReason.IsEmpty())
-            {
-                // The refused slot flashes red on its key band; the reason is one line in the personal lane.
-                if(ActionSlots.IsValidIndex(MatchedSlot)){ActionSlots[MatchedSlot].RejectedAt=UiNow;}
-                PushNotice(SlotReason,ENoticeTone::Reject);
-                bHandledAsSlotTip=true;
-            }
+            // A refused action is told on its slot only (red flash and the refusal sound); the personal lane stays clear
+            // of combat refusals.
+            if(!LDHUD::CombatReceiptSlotNotice(Receipt,{},0).IsEmpty()&&ActionSlots.IsValidIndex(MatchedSlot))
+            {ActionSlots[MatchedSlot].RejectedAt=UiNow;}
             if(Receipt.bProtectionRemoved&&ToldProtectionLifeRevision!=Receipt.LifeRevision)
             {
                 ToldProtectionLifeRevision=Receipt.LifeRevision;
                 PushNotice(LDTerms::ProtectionRemoved());
             }
-        }
-        if(!bHandledAsSlotTip)
-        {
-            PushNotice(LDHUD::CombatReceiptsNotice(Arrived,O.Match,O.Life,ToldProtectionLifeRevision),ENoticeTone::Reject);
         }
     }
     uint8 ControlBits=0;
@@ -3649,8 +3651,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             else{OverTopLeft=FVector2D(DetailMark->Left,DetailMark->Top);OverBottomRight=FVector2D(DetailMark->Right,DetailMark->Bottom);}
             const FBox2D Over(Area.AbsoluteToLocal(OverTopLeft),Area.AbsoluteToLocal(OverBottomRight));
             Popup->ForceLayoutPrepass();
-            const FVector2D PopupSize=Popup->GetDesiredSize();
             const FVector2D Screen=Area.GetLocalSize();
+            // A popup taller than the screen (the expanded formulas of a long build) shrinks to fit rather than run off it.
+            const double FitRoom=Screen.Y-2.*HudSafeTop,FullH=Popup->GetDesiredSize().Y;
+            const float Fit=FullH>FitRoom&&FullH>0.?FMath::Max(.65f,float(FitRoom/FullH)):1.f;
+            if(!FMath::IsNearlyEqual(Popup->GetRenderTransform().Scale.X,Fit)){Popup->SetRenderTransformPivot(FVector2D::ZeroVector);Popup->SetRenderScale(FVector2D(Fit,Fit));}
+            const FVector2D PopupSize=Popup->GetDesiredSize()*Fit;
             const auto LocalBox=[&Area](const UWidget* Other)
             {
                 if(!Other||!Other->IsVisible()){return FBox2D(ForceInit);}
@@ -4577,18 +4583,11 @@ void ULDHUD::RefreshResult(ALDPlayerController& PC,const ALDGameState& Public)
         return;
     }
     if(ResultReport){ResultReport->SetMoment(-1.f);}
-    // 再来一局: the present humans' votes and the automatic return, both from the public room of this result.
+    // 再来一局: the present humans' votes from the public room of this result; the page waits for them (no automatic return).
     const bool bRoomOfResult=Room.Generation==Result.Generation&&Room.Phase==ELDMatchPhase::Results;
     const int32 Votes=bRoomOfResult?Room.RematchVotes.Num():0;
     const bool bVoted=bRoomOfResult&&Room.RematchVotes.Contains(PC.OwnerState.ContenderId);
-    FString Line=FString::Printf(TEXT("%d/%d 想再来"),Votes,bRoomOfResult?int32(Room.RematchHumans):0);
-    if(bRoomOfResult&&Room.RematchReturnAt>0.)
-    {
-        const int32 Left=FMath::Max<int32>(0,FMath::CeilToInt32(Room.RematchReturnAt-Public.GetServerWorldTimeSeconds()));
-        Line+=FString::Printf(TEXT(" · %d 秒后回房间"),Left);
-        bResultTicking=true;
-    }
-    HudSetText(RematchLine,Line);
+    HudSetText(RematchLine,FString::Printf(TEXT("%d/%d 想再来"),Votes,bRoomOfResult?int32(Room.RematchHumans):0));
     HudSetText(Cast<UTextBlock>(RematchButton->GetContent()),bVoted?TEXT("撤回再来"):TEXT("再来一局"));
     RematchButton->SetIsEnabled(bRoomOfResult);
     AnimateResult();
@@ -4985,14 +4984,19 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
         const float Cover=FMath::Max(Closing,bCard?1.f-Opening:0.f);
         if(!bCard&&!StageCount.IsEmpty()&&Cover<.97f)
         {
-            // Each second lands big and settles (no bounce); the stage it leads to sits on a small slab under it.
+            // Each second lands big and settles (no bounce); the stage it leads to sits on a small slab under it, or beside it
+            // when the hotspot strip leaves no room between itself and the own character.
             const float Hit=FMath::Pow(StageBeat,6.f);
             // Under the hotspot result strip while it shows, still clear of the own character.
             double Below=0.;
-            if(DailyResultStrip&&DailyResultStrip->IsVisible())
+            bool bBeside=false;
+            if(DailyResultStrip&&DailyResultStrip->IsVisible()&&GFrameCounter-DailyStripPaintedFrame<=1)
+            {Below=P.Geometry.AbsoluteToLocal(DailyStripPaintedBottom).Y+90.;bBeside=true;}
+            // Under the death card too: it is placed directly on the HUD canvas, so its cached geometry is current while shown.
+            if(DeathBanner&&DeathBanner->IsVisible())
             {
-                const FGeometry& Strip=DailyResultStrip->GetCachedGeometry();
-                Below=P.Geometry.AbsoluteToLocal(Strip.LocalToAbsolute(FVector2D(Strip.GetLocalSize()))).Y+90.;
+                const FGeometry& Card=DeathBanner->GetCachedGeometry();
+                Below=FMath::Max(Below,P.Geometry.AbsoluteToLocal(Card.LocalToAbsolute(FVector2D(Card.GetLocalSize()))).Y+90.);
             }
             const FVector2D At(Size.X*.5,FMath::Max(Size.Y*.21,Below));
             const FSlateFontInfo Figure=LDBroadcastPaint::FigureFont(150.f*(1.f+.35f*Hit));
@@ -5000,9 +5004,17 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             LDBroadcastPaint::Text(P,P.Layer+7,StageCount,Figure,At,StageCount==TEXT("1")||StageCount==TEXT("2")||StageCount==TEXT("3")?LDBroadcast::Orange:LDBroadcast::White,FVector2D(.5,.5));
             const FSlateFontInfo Label=LDBroadcastPaint::LabelFont(26.f,true);
             const FVector2D NextSize=LDBroadcastPaint::Measure(StageNextTitle,Label);
-            const FVector2D Mid(At.X,At.Y+104.);
+            // Beside: right of the digit at its landing peak, so the slab stays put while the digit settles; under: below that peak.
+            const FVector2D Peak=LDBroadcastPaint::Measure(StageCount,LDBroadcastPaint::FigureFont(150.f*1.35f))*.5;
+            const FVector2D Mid=bBeside
+                ?FVector2D(At.X+Peak.X+24.+NextSize.X*.5+22.,At.Y)
+                :FVector2D(At.X,At.Y+FMath::Max(104.,Peak.Y+28.));
             LDBroadcastPaint::FillSlab(P,P.Layer+6,FBox2D(Mid-FVector2D(NextSize.X*.5+22.,22.),Mid+FVector2D(NextSize.X*.5+22.,22.)),LDBroadcast::Ink.CopyWithNewOpacity(.92f));
             LDBroadcastPaint::Text(P,P.Layer+7,StageNextTitle,Label,Mid,LDBroadcast::White,FVector2D(.5,.5));
+            // World labels keep off the countdown as off any HUD block (WorldLabelReservedAreas).
+            FBox2D Block(At-Peak,At+Peak);
+            Block+=FBox2D(Mid-FVector2D(NextSize.X*.5+22.,22.),Mid+FVector2D(NextSize.X*.5+22.,22.));
+            StageCountPainted=FBox2D(P.Geometry.LocalToAbsolute(Block.Min),P.Geometry.LocalToAbsolute(Block.Max));StageCountPaintedFrame=GFrameCounter;
         }
     }
     // The final's guidance strip (LDHUD::TurfBar, App Spec §2.2): the one goal and its own facts on the first row, then every

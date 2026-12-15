@@ -309,10 +309,6 @@
       "unit": "s",
       "value": 4
     },
-    "MATCH.RematchReturnSec": {
-      "unit": "s",
-      "value": 20
-    },
     "REST.OpeningBuildSec": {
       "unit": "s",
       "value": 57
@@ -1132,6 +1128,14 @@
     "MILESTONE.GhostDelaySec": {
       "unit": "s",
       "value": 6
+    },
+    "MILESTONE.AgilityTier2AttackSpeedRatio": {
+      "unit": "ratio",
+      "value": 0.2
+    },
+    "MILESTONE.AgilityTier3AttackSpeedRatio": {
+      "unit": "ratio",
+      "value": 0.45
     },
     "COMBAT.WetSec": {
       "unit": "s",

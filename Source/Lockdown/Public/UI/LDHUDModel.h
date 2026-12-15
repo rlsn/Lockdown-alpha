@@ -64,7 +64,8 @@ namespace LDHUD
     // What an open menu or Settings leaves of the in-match HUD (UI-01, mock B3). Settings draws its scrim and page over the HUD: the play corners and world labels stay, dimmed. The in-match menu
     // is a card at the top centre with the match running on around it: the play corners (score bug and roster with the clock,
     // minimap, own band and its notices, the kill feed) and the world labels stay; the centre layers step aside, and so
-    // does the result screen.
+    // does the result screen. The match-start bumper is an opaque loading card on the root under the HUD: everything in
+    // play waits until it is gone, so no HUD line is drawn over it.
     struct FMenuCover
     {
         bool bPlayHud=true;
@@ -72,7 +73,7 @@ namespace LDHUD
         bool bCentreLayers=true;
         bool bResult=true;
     };
-    LOCKDOWN_API FMenuCover MenuCover(bool bSettingsOpen,bool bMenuOpen);
+    LOCKDOWN_API FMenuCover MenuCover(bool bSettingsOpen,bool bMenuOpen,bool bBumperShown=false);
     // A countdown ring over a step this long or longer moves under half a pixel per clock bucket (the full workshop's
     // 23-unit step ring), so the clock bucket draws it as smoothly as every sample does.
     inline constexpr int64 ReadModelSmoothRingMs=30000;
@@ -570,11 +571,13 @@ namespace LDHUD
     LOCKDOWN_API FDeathTimelineView DeathTimeline(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby);
     // The result page's own damage: available only for the summary of exactly the result shown. One row per source.
     LOCKDOWN_API FDamageListView DamageSummary(const FLDDamageSummaryView& Summary,const FLDResultView& Result,const FLDDemoContentDefinitions* Content);
+    // Any seat's damage of the shown result (FLDDamageSummaryView::Seats, the sender's largest sources plus their summed
+    // rest): available only for that result and a seat Combat accounted for.
+    LOCKDOWN_API FDamageListView SeatDamageSummary(const FLDDamageSummaryView& Summary,const FLDResultView& Result,const FGuid& Contender,
+        const FLDDemoContentDefinitions* Content);
     // Spec §6.5 chains: a step kind's display name (a card or skill name, a reaction, a ground state, 击杀) and a key as one line.
     LOCKDOWN_API FString ChainStepName(const FLDDemoContentDefinitions* Content,FName Step);
     LOCKDOWN_API FString ChainKeyText(const FLDDemoContentDefinitions* Content,const TArray<FName>& Key);
-    // The one-line prompt of a chain the local codex had not seen: "新连锁：A → B → C".
-    LOCKDOWN_API FString NewChainNotice(const FLDDemoContentDefinitions* Content,const TArray<FName>& Key);
     // The prompt said to a reaction's setter: "你的潮湿被老王引爆（导电）". It reports the detonation only; assist credit
     // still comes from the setter's own contribution within REWARD.AssistWindowSec, as for every assist.
     LOCKDOWN_API FString ReactionAssistText(const FLDDemoContentDefinitions* Content,const FLDReactionAssistView& View,const FString& TriggerName);

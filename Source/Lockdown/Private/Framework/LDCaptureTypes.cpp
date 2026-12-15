@@ -95,7 +95,9 @@ bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString&
     for (const FLDEmblemView& Emblem : View.Emblems)
     {
         if (Emblem.Serial == 0 || Emblem.PositionCm.ContainsNaN() || Emblem.ExpireAtMs <= 0
-            || (!Emblem.Carrier.IsValid() && Emblem.DeliverDueAtMs != 0) || Emblem.DeliverDueAtMs < 0)
+            || (!Emblem.Carrier.IsValid() && (Emblem.DeliverDueAtMs != 0 || Emblem.bDeliverHeld)) || Emblem.DeliverDueAtMs < 0
+            || (Emblem.bDeliverHeld && Emblem.DeliverDueAtMs != 0) || (!Emblem.bDeliverHeld && Emblem.DeliverKeptMs != 0)
+            || Emblem.DeliverKeptMs < 0 || Emblem.DeliverKeptMs > Final.DeliverMs)
         { return FailCaptureView(Error, TEXT("Invalid public emblem.")); }
     }
     for (const FLDTurfScoreView& Row : View.Scores)

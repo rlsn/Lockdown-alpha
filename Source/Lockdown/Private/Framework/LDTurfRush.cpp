@@ -158,13 +158,33 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
             Channel = nullptr;
         }
         if (!Gate) { continue; }
+        // Another eligible contender in the same gate holds the channel; it runs on from its kept progress once clear.
+        const bool bContested = Bodies.ContainsByPredicate([&](const FLDTurfBodySample& Other)
+            { return Other.Contender != Body.Contender && Eligible(Other) && Gate->Contains(Other.FootCm); });
         if (!Channel)
         {
             Channel = &Deliveries.Add(Body.Contender, {Gate->Id, AtMs, AtMs + Params.DeliverMs});
             FLDTurfEvent& Started = Out.Add_GetRef({ELDTurfEventKind::DeliveryStarted, Body.Contender, Row->Serial, Body.FootCm, AtMs});
             Started.Gate = Gate->Id;
         }
-        if (Channel->DueAtMs > AtMs) { continue; }
+        if (bContested != Channel->bHeld)
+        {
+            if (bContested)
+            {
+                Channel->KeptMs = FMath::Clamp<int64>(Params.DeliverMs - (Channel->DueAtMs - AtMs), 0, Params.DeliverMs);
+                Channel->DueAtMs = 0;
+            }
+            else
+            {
+                Channel->DueAtMs = AtMs + (Params.DeliverMs - Channel->KeptMs);
+                Channel->KeptMs = 0;
+            }
+            Channel->bHeld = bContested;
+            FLDTurfEvent& Changed = Out.Add_GetRef({bContested ? ELDTurfEventKind::DeliveryHeld : ELDTurfEventKind::DeliveryResumed,
+                Body.Contender, Row->Serial, Body.FootCm, AtMs});
+            Changed.Gate = Gate->Id;
+        }
+        if (Channel->bHeld || Channel->DueAtMs > AtMs) { continue; }
         FLDTurfScore& Score = Scores.FindOrAdd(Body.Contender);
         if (Score.Score == MAX_int32)
         {

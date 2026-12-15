@@ -629,6 +629,36 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
     View = LDHUD::DamageSummary(Many, Result, nullptr);
     TestTrue(TEXT("More sources than cells: the last cell sums the rest"), View.Rows.Num() == LDHUD::DamageSummarySourcesMax
         && View.Rows.Last() == TEXT("其他 36") && View.Heading == TEXT("你造成的伤害 155"));
+
+    // Any seat's breakdown on the results page: the sender keeps the largest SeatLines sources and sums the rest.
+    {
+        const FGuid Rival(0xD6, 0, 0, 7);
+        TArray<FLDDamageLine> Totals;
+        for (int32 Index = 0; Index < LDDamageRecap::SeatLines + 3; ++Index)
+        { Totals.Add(Line(FGuid(), Source(ELDCombatSourceKind::Card, *FString::Printf(TEXT("card_%02d"), Index)), 100 * (20 - Index))); }
+        const FLDSeatDamageView Seat = LDDamageRecap::SeatDamage(Rival, Totals);
+        TestTrue(TEXT("A seat keeps its largest sources and sums the rest"), Seat.bAvailable && Seat.Contender == Rival
+            && Seat.Lines.Num() == LDDamageRecap::SeatLines && Seat.Lines[0].DamageP2 == 2000 && Seat.RestP2 == 1200 + 1100 + 1000);
+        FLDDamageSummaryView Shared = Summary;
+        Shared.Seats = {Seat};
+        View = LDHUD::SeatDamageSummary(Shared, Result, Rival, nullptr);
+        int64 AllP2 = 0;
+        for (const FLDDamageLine& Each : Totals) { AllP2 += Each.DamageP2; }
+        TestTrue(TEXT("Another seat's breakdown counts its summed rest in the total and the last cell"),
+            View.bAvailable && View.Heading == FString::Printf(TEXT("造成的伤害 %lld"), AllP2 / 100)
+            && View.Rows.Num() == LDHUD::DamageSummarySourcesMax && View.Rows.Last().StartsWith(TEXT("其他 ")));
+        TestEqual(TEXT("The shares of a seat add up to its whole total"), [&View]
+        { float Sum = 0.f; for (const LDHUD::FDamageShareRow& Row : View.Shares) { Sum += Row.Share; } return FMath::RoundToInt(Sum * 100.f); }(), 100);
+        TestFalse(TEXT("A seat the summary does not list is not available"),
+            LDHUD::SeatDamageSummary(Shared, Result, FGuid(0xD6, 0, 0, 8), nullptr).bAvailable);
+        TestFalse(TEXT("A seat of another result is not available"), LDHUD::SeatDamageSummary(Shared, Other, Rival, nullptr).bAvailable);
+        FLDSeatDamageView Silent;
+        Silent.Contender = Rival;
+        Silent.bAvailable = true;
+        Shared.Seats = {Silent};
+        View = LDHUD::SeatDamageSummary(Shared, Result, Rival, nullptr);
+        TestTrue(TEXT("A seat without damage says so"), View.bAvailable && View.Rows.IsEmpty() && View.Heading == TEXT("本局没有造成伤害"));
+    }
     return true;
 }
 

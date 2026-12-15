@@ -2854,6 +2854,9 @@ bool FLDHUDMenuCoverTest::RunTest(const FString&)
         TestTrue(TEXT("Settings keeps the play corners and the world labels, and clears the centre and the result"),
             FullCover.bPlayHud&&FullCover.bWorldLabels&&!FullCover.bCentreLayers&&!FullCover.bResult);
     }
+    const LDHUD::FMenuCover Bumper=LDHUD::MenuCover(false,false,true);
+    TestTrue(TEXT("The match-start bumper holds back the whole play HUD and the world labels"),
+        !Bumper.bPlayHud&&!Bumper.bWorldLabels&&!Bumper.bCentreLayers);
     return true;
 }
 

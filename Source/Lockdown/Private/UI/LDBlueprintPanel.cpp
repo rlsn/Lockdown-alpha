@@ -171,6 +171,8 @@ ULDCommandButton* BlueprintRow(UWidgetTree* Tree,const FString& Value,TFunction<
     UTextBlock* Words=CastChecked<UTextBlock>(Button->GetContent());Words->RemoveFromParent();
     Words->SetFont(LDPopup::BodyFont(18.f,1.f));Words->SetColorAndOpacity(FSlateColor(LDPopup::TextInk));
     Words->SetAutoWrapText(true);Words->SetJustification(ETextJustify::Left);
+    // A saved file's name is one long token (match-<id>.ldbuild.json): it breaks inside the token rather than lose its end.
+    Words->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
     TWeakObjectPtr<ULDCommandButton> Weak(Button);
     Button->SetContent(BlueprintPainted(Tree,Words,FMargin(20.f,16.f),[Weak,IsSelected](const LDUIPaint::FContext& P)
     {
