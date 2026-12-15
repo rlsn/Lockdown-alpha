@@ -133,4 +133,16 @@ int64 LeashReturnHpP2(int64 HpBeforeP2, int64 MaxHpP2, int64 RegainBp)
     if (RegainBp >= 10000) { return MaxHpP2; }
     return FMath::Clamp<int64>(HpBeforeP2 + ShareP2(MaxHpP2, RegainBp), 1, MaxHpP2);
 }
+
+bool PickpocketCounts(const FPickpocketHit& Hit, uint64 LastToken, bool bSameCarrierInWindow)
+{
+    if (!Hit.bThirdPrimary || Hit.bExtraStrike || Hit.bRider || Hit.bDerived) { return false; }
+    // The same punch already laid its stack on this carrier in this window.
+    return !(bSameCarrierInWindow && Hit.Token != 0 && Hit.Token == LastToken);
+}
+
+int32 PickpocketStacksToKnock(const FLDDemoMilestoneParameters& P, bool bOverheated)
+{
+    return bOverheated ? 1 : FMath::Max<int32>(1, int32(P.PickpocketStacks));
+}
 }

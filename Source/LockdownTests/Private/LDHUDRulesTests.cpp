@@ -1336,8 +1336,9 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             TestTrue(At+TEXT(": one copy has no stack line"),One.Stack.IsEmpty());
             const LDHUD::FCardFormula Two=LDHUD::CardFormula(&Content,Id,Stats,2);
             const FString TwoLine=Line(Two,TEXT("流血每层每跳 "));
-            TestTrue(At+TEXT(": two copies add: ")+TwoLine,TwoLine.StartsWith(FString(TEXT("流血每层每跳 "))+Whole(2*Total)+TEXT(" = ")));
-            TestTrue(At+TEXT(": two copies say ×2 in effect"),Two.Stack==TEXT("叠加 ×2"));
+            // Phase 2E 同名双卡: the second copy adds 65%.
+            TestTrue(At+TEXT(": two copies add one and 65%: ")+TwoLine,TwoLine.StartsWith(FString(TEXT("流血每层每跳 "))+Whole(Total+Total/10000*6500+Total%10000*6500/10000)+TEXT(" = ")));
+            TestTrue(At+TEXT(": two copies say ×2 and the 65% share"),Two.Stack==TEXT("叠加 ×2 · 第2张起按 65%"));
             const LDHUD::FCardFormula Off=LDHUD::CardFormula(&Content,Id,Stats,2,&SelfTarget);
             TestTrue(At+TEXT(": a 非攻击 place shows no bleed number"),Line(Off,TEXT("流血每层每跳")).IsEmpty());
             TestTrue(At+TEXT(": a 非攻击 place says the damage does not apply"),
@@ -1464,8 +1465,11 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     }
     if(const FLDDemoCardDefinition* MalletCard=CardWith(ELDDemoEffectOp::HeavyMallet))
     {
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*MalletCard->Id),L1,1),TEXT("第三拳必定暴击"));
-        TestTrue(TEXT("Heavy mallet names basic damage and knockback: ")+Text,Text.Contains(TEXT("普攻伤害和击退")));
+        const LDHUD::FCardFormula Mallet=LDHUD::CardFormula(&Content,FName(*MalletCard->Id),L1,1);
+        const FString Text=Line(Mallet,TEXT("攻速超过"));
+        TestTrue(TEXT("Heavy mallet names the third punch's damage and push and its cap: ")+Text,Text.Contains(TEXT("第三拳伤害和击退"))&&Text.Contains(TEXT("最多")));
+        TestTrue(TEXT("Heavy mallet names its wall stun and no certain crit"),Mallet.Lines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("改为眩晕"))&&L.Contains(TEXT("0.6"));})
+            &&!Mallet.Lines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("必定暴击"));}));
     }
     if(const FLDDemoCardDefinition* CrushCard=CardWith(ELDDemoEffectOp::TonnageCrush))
     {
@@ -4743,8 +4747,9 @@ bool FLDHUDBasicBreakdownTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The carded rows shown add up to the total shown"),RowsSum(Carded),(Carded.TotalP2+99)/100*100);
     for(const TCHAR* Id:{TEXT("build_gouge"),TEXT("build_bleed"),TEXT("card_fuel_the_fire"),TEXT("card_heavy_mallet")})
     {TestTrue(FString::Printf(TEXT("%s has its own positive row"),Id),Card(Carded,Id)&&Card(Carded,Id)->AmountP2>0);}
-    TestTrue(TEXT("千斤重锤 makes the third punch a certain crit"),Carded.Rows.ContainsByPredicate([](const LDHUD::FBreakdownRow& Row)
-        {return Row.Kind==LDHUD::EBreakdownKind::Multiplier&&Row.Name==TEXT("暴击")&&Row.Detail.Contains(TEXT("必定"));}));
+    // Phase 2E: 千斤重锤 no longer makes the third punch a certain crit.
+    TestFalse(TEXT("千斤重锤 makes no certain crit"),Carded.Rows.ContainsByPredicate([](const LDHUD::FBreakdownRow& Row)
+        {return Row.Name==TEXT("暴击")&&Row.Detail.Contains(TEXT("必定"));}));
     TestTrue(TEXT("The body cards add a card term"),Carded.Rows.ContainsByPredicate([](const LDHUD::FBreakdownRow& Row){return Row.Kind==LDHUD::EBreakdownKind::CardTerm;}));
     TestTrue(TEXT("Cards raise both the punch and the rate"),Carded.TotalP2>Plain.TotalP2&&Carded.PerSecondP2>Plain.PerSecondP2);
     // Past the attack-speed cap the conversion reads the uncapped speed (as Combat does); the punch rate stays capped.

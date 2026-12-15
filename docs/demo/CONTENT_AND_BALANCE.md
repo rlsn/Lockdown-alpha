@@ -48,7 +48,7 @@
 
 ## 设计约定
 
-- **没有稀有度**：每张牌强度预算相同，抽取只看兼容性（[发牌位策略](../APP_SPEC.md#44-构筑牌)），不看强弱；同名份数叠加不设上限，按时间或命中攒层的效果用 `max_stacks` 限每份的层数。语义上不能叠的牌用 `exclusive` 限 1。
+- **没有稀有度**：每张牌强度预算相同，抽取只看兼容性（[发牌位策略](../APP_SPEC.md#44-构筑牌)），不看强弱；同名份数叠加不设上限（第 2 张起按 `CARDS.DuplicateCopyShare` 计，配方要求的张数除外），按时间或命中攒层的效果用 `max_stacks` 限每份的层数。语义上不能叠的牌用 `exclusive` 限 1。
 - **上限只有三种**：成长、攻速、偷速、伤害增长与每击收益这类“胡牌”乐趣不设低上限，只受 `STAT.*.Max`、`DAMAGE.FactorTechCap`、释放倍率 ×10 的求值域这类技术边界约束；
   新加限制只在三种情况下：①保住对手的操作（减速不能减到动不了），②一张低投入的牌让一整个流派在数学上必输，③帧率与递归（造物数量、同源区域叠加）。
   每击效果宁可把单张牌的数值定小，也不加每秒上限。
@@ -88,6 +88,38 @@
 - 「馊掉」`COMBAT.RotShieldCut` 0.5（新护盾），治疗仍 `COMBAT.RotHealCut` 0.25。
 - 被动抗推 1 ÷（1 + Σ），下限 `COMBAT.PassivePushKeepFloor` 0.58；大块头有威慑每档 `knockback_cut` 0.1 不变（4 档 → 保留 71%，约 7.3 档触底 58%）。
 - 危险框 `PRESENTATION.ThreatFarCm` 400、`PRESENTATION.ThreatFrameLiftCm` 4；压暗系数 `PRESENTATION.ThreatFarDim` 0.4 为假设，方案只写「压暗」，待 PO 确认。
+
+## 2026-12-16 Phase 2E 第 1 部分：卡牌系统层（总方案已批准）
+
+- 预输入尾端：`COMBAT.PreInputCooldownTailSec` 0.2 s、`COMBAT.PreInputControlTailSec` 0.25 s。冷却按「下一次可用」算（多次充能取第一格回来；最短复用已在 `ReadyAtMs` 里）；
+  硬控按施法门（定身只拦位移技）判断。仍受 450 ms 预输入保留时长约束，所以两个阈值都必须小于 0.45 s（`DemoContent.py` 校验）。
+- 同名双卡 `CARDS.DuplicateCopyShare` 0.65：同一位置（同一技能或本体）上同名牌的第 2 张起，按 65% 计算强度数值（基值、系数与比例、推拉冲距离、眩晕与减速时长）；
+  已配成配方要求的那几张按整张算。层数、半径、间隔、角度、速度、门槛、形状倍率（`reshape`/`flight`）和成本（`craft_cost`、`hp_cost`、`control_guard` 的保留比例）不打折，
+  自定义字段的 op（`CustomFields`，如 `self_buff`、`stat_scale`、`contact_trap`）也不打折。「数值」的范围是对方案的解读，待 PO 确认。
+- 二阶形态跃迁：没有配方要求时，一个技能上有 2 张同名牌即进入二阶形态（`LDCastLook::Evolved`），释放时出手特效 ×1.25、脚下金圈、无副色时取金色副色，并叠一声升调的亮音；
+  每局每个技能第一次以二阶形态释放时，本人额外播放升级金浪与升调号角。方案没写具体形态，这里只做通用的音画升档，待 PO 确认。
+- 千斤重锤：门槛沿用卡上 `threshold` 1.2 次/秒、换算沿用 `convert_ratio` 0.3%/1%（方案的「溢出攻速」理解为超过这道线的部分——全局攻速上限
+  `STAT.AttackSpeed.Max` 5 次/秒实际很难超过，牌会形同虚设），只加到第三拳的伤害与推距，新增 `max_ratio` 1.0（取原第三拳必暴 ×2 的收益量级），
+  新增 `wall_stun` 0.6 s（第三拳被钉墙时改为真眩晕）。取消第三拳必暴。第三拳的推人仍要靠其它牌（第三拳推人等）。换算系数与上限待 PO 确认。
+- 掏兜单拳限 1 层：同一次主普攻（同一动作 token）在同一携带者、同一窗口内只积 1 层，额外打击、骑乘伤害与派生副本不积层；满层 `MILESTONE.PickpocketStacks` 2 层不变，
+  过热持章者 1 层即掉的入口已留（`LDMilestones::PickpocketStacksToKnock`），由 Phase 2F 接入。
+- 再来一遍：重放不再让施法者重摆出手姿势（角色残影），也不再让技能栏闪金；牌名提示与日志保留。
+- 新增 10 个双卡配方（参与配方的牌从 16 张增至 35 张；不含下一子任务要重做的 14 张牌）。效果全部用已有 op、数值取现有配方同量级，待 PO 逐条审阅：
+
+| 配方 | 牌 | 投送 | 效果（已有 op） |
+| --- | --- | --- | --- |
+| 炼狱 `recipe_inferno` | 烈焰 + 别站这儿 | 任意 | 别站这儿的区每 0.5 s 挂 1 层灼烧（`zone_burn`，同火墙） |
+| 蒸汽 `recipe_steam` | 一波接一波 + 腌入味 | 任意 | 半径 220 cm、3 s 的潮湿区，区内减速 20%（`zone` + `zone_wet` + `zone_slow`，参照雷暴 / 护城河） |
+| 陨石 `recipe_meteor` | 空降 + 留痕 | 投掷 | 落点的敌人被震开 180 cm（`knockback`，重击为 200 cm） |
+| 调包 `recipe_switcheroo` | 乾坤大挪移 + 金蝉脱壳 | 任意 | 命中眩晕 0.5 s（`stun`，绊索为 0.8 s） |
+| 扒手 `recipe_pickpocket` | 夺劲 + 拴狗绳 | 任意 | 命中减速 30%、2.5 s（`slow`，与拴绳时长一致） |
+| 串串电 `recipe_live_skewer` | 糖葫芦 + 传染 | 方向 | 命中挂感电（`electrify`） |
+| 放血枪 `recipe_blood_bull` | 血本 + 让子弹飞 | 方向 | 飞行物再穿 2 人，后面的人挨 60%（`projectile_pierce`，撞城锤为 8 人 100%） |
+| 火水两重天 `recipe_fire_and_water` | 顺手 + 炸得更响 | 任意 | 触发元素反应时回 10 劲，最多回本（`reaction_momentum`，炸了回本为 15） |
+| 清泉 `recipe_spring` | 见者有份 + 盾厚拳硬 | 任意 | 释放时解掉自身减速（`dispel_slow`） |
+| 铁桶阵 `recipe_bulwark` | 反弹板 + 扎马步 | 任意 | 释放后 1.5 s 内弹回撞到你的东西（`reflect_stance`，同重甲） |
+
+  前 9 个沿用 2026-12-09 因缺 op 撤下的配方 id 与图标（图标主题对应）；铁桶阵是新 id，图标由铁壁配方图标加反弹板构筑图标角标合成（`SourceData/UI/ui_icons.json` 来源说明）。
 
 ## 平衡目标
 

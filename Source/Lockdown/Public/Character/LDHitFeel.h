@@ -101,6 +101,19 @@ namespace LDHitFeel
     inline constexpr int32 AceSlots = 3;
     inline constexpr float AceRecoilKickCm = -10.f;
 
+    // 二阶形态跃迁 (presentation only, Phase 2E): the first release in a match of each own skill in its evolved form
+    // (LDCastLook::Evolved) bursts the level-up gold wave and a raised fanfare (LDAudioFeel::EvolveRite); later releases only
+    // carry the evolved look. A skill that loses its pair and regains it in the same match plays nothing again.
+    struct FEvolveRite
+    {
+        uint32 Match = 0;
+        int64 SeenReleaseAtMs = 0;
+        TArray<FName> Evolved;
+    };
+    // ReleasedAtMs the own last release, Skill its learned skill (None for a basic), bEvolved whether its cast was evolved.
+    // True once per skill per match, on a release newer than every one seen.
+    LOCKDOWN_API bool AdvanceEvolveRite(FEvolveRite& Rite, uint32 Match, int64 ReleasedAtMs, FName Skill, bool bEvolved);
+
     // The own swing prediction (presentation only): while the accepted attack order stands in reach of its target and
     // the basic attack's cadence is due, the own body starts its swing at once instead of a round trip later. The
     // predicted pose holds short of its impact frame until the authority's start of that swing confirms it; with no

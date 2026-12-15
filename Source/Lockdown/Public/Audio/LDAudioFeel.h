@@ -104,6 +104,13 @@ namespace LDAudioFeel
     inline constexpr float AceMuzzlePitch = .5f;
     LOCKDOWN_API ELDAudioCue AceRiteCue(bool bShot, float& OutPitch);
     LOCKDOWN_API void AceRite(const UObject& Context, bool bShot, const FVector& At);
+    // 二阶形态 (Phase 2E, LDCastLook::Evolved): every release of an evolved skill carries a raised shimmer (the gain chime,
+    // EvolvedAccentPitch); its first release in a match (LDHitFeel::AdvanceEvolveRite) plays the level-up fanfare raised too.
+    inline constexpr ELDAudioCue EvolvedAccentCue = ELDAudioCue::UIGain;
+    inline constexpr float EvolvedAccentPitch = 1.25f;
+    inline constexpr float EvolvedAccentGain = .45f;
+    inline constexpr float EvolveRitePitch = 1.18f;
+    LOCKDOWN_API void EvolveRite(const UObject& Context, const FVector& At);
     LOCKDOWN_API void FlightTier(const UObject& Context, bool bOwn, uint8 Tier, const FVector& At);
     // A body pinned on a wall (Phase 2C, ELDWallSurface order), from existing recordings at another pitch: a dull thud (the
     // finisher hit lowered) under the material's accent (concrete: the prop break lowered; a rail: the prop sparks; a creation:

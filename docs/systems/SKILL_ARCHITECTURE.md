@@ -42,6 +42,8 @@
 
 配成的配方（`LDSkillCraft::MatchRecipe`）给技能加一次自己的效果行，算作这个技能上多装的一张构筑牌，但不占容量、没有成本、不进条款和装配判断。入口只有 `LDSkillCraft::SkillRecipe`（按序号取这个技能上的牌和元素去匹配，等级取其中最低的）和 `RecipeRows`（按等级成长；`ground_mark` 用配方的 `ground_element`；这种投送送不出的载荷行不生效，不拒牌）。载荷行由 `Compose` 在所有牌之后用 `AddCopy` 合入（区域行进 `layer_card` 那张牌的地面层；合不进去时技能保持牌给的样子）；修正行由 `CollectCardEffects` 按技能补一条引用（`Key` 是配方 id，`Serial` 为 0）；`Project` 把配方的 op 并进 `CardOps`。服务器编译、构筑页预览（`LDHUD::CraftTerms` 带元素）、构筑环、工坊和 AI（`AI.RecipeScore`）读的都是这一处，所以预览和释放一致。数据见 `content.json` 的 `recipes[].effects`；导入器和 `DemoContent.py` 拒绝成本行、需要自己命中的附带行、没有 `layer_card` 的区域行和没有元素的 `ground_mark`。
 
+同名多张（Phase 2E）：`Compose` 与 `CollectCardEffects` 按位置（技能或本体）数同名牌的第几张，第 2 张起经 `LDEffectOps::ScaleCopy` 按 `CARDS.DuplicateCopyShare` 缩放强度字段，配成的配方要求的张数（`LDSkillCraft::RecipeCopiesOf`）按整张；同一位置上没有配方要求的 2 张同名牌让技能进入二阶形态（`LDSkillCraft::SkillEvolved`，只影响外观）。
+
 ## 效果注册表（阶段 5）
 
 `Source/Lockdown/Private/Combat/LDEffectOps.cpp` 每个 `ELDDemoEffectOp` 一行：数据名；标志（载荷、地面层、只在牌上、牌和主动技都有、构筑牌的主动形态或牌形态、本体牌）；能投送它的方式；它自带的条款；它给技能的自身位移与冲撞；它送出去的载体和它要搭的载体；射程和范围读它的哪些距离字段。

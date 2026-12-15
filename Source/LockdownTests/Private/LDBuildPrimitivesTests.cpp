@@ -60,6 +60,11 @@
 #include "LDTestApprovedFixture.h"
 #include "UI/LDHUDModel.h"
 #include "Character/LDCastLook.h"
+#include "Character/LDHitFeel.h"
+#include "Character/LDHitVfx.h"
+#include "Combat/LDCombatPreInput.h"
+#include "Combat/LDEffectOps.h"
+#include "Combat/LDMilestones.h"
 #include "Misc/ScopeExit.h"
 #include "Core/LDLog.h"
 #include "Dom/JsonObject.h"
@@ -300,6 +305,14 @@ struct FLDBuildPrimitivesAccess
     static bool Collect(const ALDCombatDirector& Driver, const FLDAttributeProjection& Projection, ELDDemoEffectOp Op,
         TArray<FLDPassiveEffectRef>& Out, FString& Error)
     { return Driver.CollectPassiveEffects(Projection, Op, Out, Error); }
+    // Phase 2E.
+    static bool OnBasicLanded(ALDCombatDirector& Driver, FLDBodyCombatState& Body, FLDCombatHit& Primary, TArray<FLDCombatHit>& Extra,
+        FString& Error)
+    { return Driver.OnBasicLanded(Body, Primary, Extra, Error); }
+    static bool MalletThirdTerms(const ALDCombatDirector& Driver, const FLDAttributeProjection& Projection, int64& OutBonusBp,
+        int64& OutWallStunMs, FName& OutKey, FString& Error)
+    { return Driver.MalletThirdTerms(Projection, OutBonusBp, OutWallStunMs, OutKey, Error); }
+    static auto& CardTriggerCues(ALDCombatDirector& Driver) { return Driver.CardTriggerCues; }
     // #198 F mods and connectors.
     static bool Compile(const ALDCombatDirector& Driver, const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
         FLDCombatActiveTerms& Terms, FString& Error)
@@ -1942,6 +1955,14 @@ struct FCard
     FName Active;
     ELDDemoElement Element = ELDDemoElement::None;
 };
+
+// Phase 2E 同名双卡: what Copies copies of one card add when each copy adds PerCopy (the second and later at
+// CARDS.DuplicateCopyShare 65%, floored as LDEffectOps::ScaleCopy floors).
+int64 CopiesTotal(int64 PerCopy, int32 Copies)
+{
+    const int64 Further = PerCopy <= 0 ? PerCopy : PerCopy / 10000 * 6500 + PerCopy % 10000 * 6500 / 10000;
+    return PerCopy + int64(FMath::Max(Copies - 1, 0)) * Further;
+}
 
 FLDAttributeProjectionResult ProjectCards(const FLDDemoContentSnapshot& Catalog, uint8 Level, const TArray<FCard>& Rows)
 {
@@ -3763,7 +3784,8 @@ bool FLDCardRuleD07Test::RunTest(const FString& Parameters)
             FString Error;
             if (!TestTrue(TEXT("The D dash compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Holder).AttributeProjection,
                 SourceOf(ELDCombatSourceKind::Innate, TEXT("innate_dash")), Terms, Error))) { return false; }
-            return TestEqual(FString::Printf(TEXT("D07 x%d: the dash runs +60%% per copy"), Copies), Terms.DashScaleBp, int64(10000 + 6000 * Copies));
+            return TestEqual(FString::Printf(TEXT("D07 x%d: the dash runs +60%% for the first copy, 65%% of it for another"), Copies),
+                Terms.DashScaleBp, int64(10000 + CopiesTotal(6000, Copies)));
         });
 }
 
@@ -5742,7 +5764,7 @@ bool FLDCardRuleSpikyHideTest::RunTest(const FString& Parameters)
     FString Error;
     if (!TestTrue(TEXT("The attacker's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
     const int64 DamageP2 = BeforeP2 - Body.Resources.HpP2;
-    const int64 ShareBp = 2500 * Copies + ResistP2 / 100 * 10;
+    const int64 ShareBp = CopiesTotal(2500, Copies) + ResistP2 / 100 * 10;
     const int64 Want = DamageP2 / 10000 * ShareBp + DamageP2 % 10000 * ShareBp / 10000;
     const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
     const FLDCombatHit* Reflect = Pending.FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
@@ -5799,9 +5821,9 @@ bool FLDCardRuleStickyFistsTest::RunTest(const FString& Parameters)
     Body.ChaseStacks = Layers;
     bGood &= TestTrue(FString::Printf(TEXT("黏上了 x%d: the holder's hit through the layers takes more (%lld > %lld)"), Copies, Chased, Plain),
         Plain > 0 && Chased > Plain);
-    // Each layer ignores resist_ratio (1.2%) of the resistance per copy: three layers on 50 resistance ignore 1.8 per copy, so the
-    // hit meets 100 / (100 + 50 - 1.8 x copies) instead of 100 / 150.
-    const int64 MetP2 = 15000 - 180 * Copies;
+    // Each layer ignores resist_ratio (1.2%, 65% of it for a second copy) of the resistance: three layers on 50 resistance
+    // ignore 1.8 for one copy, so the hit meets 100 / (100 + 50 - 1.8) instead of 100 / 150.
+    const int64 MetP2 = 15000 - CopiesTotal(120, Copies) * 3 / 2;
     const int64 Want = Plain * 15000 / MetP2;
     bGood &= TestTrue(FString::Printf(TEXT("黏上了 x%d: the layers ignore 1.2%% of the resistance each (%lld, want %lld)"), Copies, Chased, Want),
         FMath::Abs(Chased - Want) <= 2);
@@ -5980,7 +6002,7 @@ bool FLDCardRuleChargeUpTest::RunTest(const FString& Parameters)
     FLDCombatHit Hit = FFixture::Hit(Holder, Target, 10000);
     FString Error;
     if (!TestEqual(FString::Printf(TEXT("蓄势 x%d: the capped charge amplifies the next hit"), Copies),
-        FactorBp(*this, F, Holder, Target, Hit, NowMs), int64(5 * 800 * Copies)))
+        FactorBp(*this, F, Holder, Target, Hit, NowMs), int64(5 * CopiesTotal(800, Copies))))
     { return false; }
     FLDCombatHit Burn = Hit;
     Burn.bBurnTick = true;
@@ -5998,7 +6020,7 @@ bool FLDCardRuleChargeUpTest::RunTest(const FString& Parameters)
     if (!TestEqual(TEXT("The hit resets the idle clock"), Body.IdleSinceMs, NowMs)) { return false; }
     Body.MomentumEngagedAtMs = NowMs + 2500;
     return TestEqual(FString::Printf(TEXT("蓄势 x%d: 2.5 s later two steps are back"), Copies),
-        FactorBp(*this, F, Holder, Target, Hit, NowMs + 2500), int64(2 * 800 * Copies));
+        FactorBp(*this, F, Holder, Target, Hit, NowMs + 2500), int64(2 * CopiesTotal(800, Copies)));
 });
 }
 
@@ -6018,7 +6040,8 @@ bool FLDCardRuleHeatedUpTest::RunTest(const FString& Parameters)
         LDCombatSourceRules::CardHasteBp(Body.AttributeProjection, MaxP2, MaxP2, 4, F.Catalog.Get(), Few, Error)
         && LDCombatSourceRules::CardHasteBp(Body.AttributeProjection, MaxP2, MaxP2, 15, F.Catalog.Get(), Many, Error))) { return false; }
     return TestTrue(FString::Printf(TEXT("盯死一个 x%d: 4 stacks give %lld bp (want %d), 15 stacks stop at the cap of 10 with %lld bp (want %d)"),
-        Copies, Few, 4 * 300 * Copies, Many, 10 * 300 * Copies), Few == 4 * 300 * Copies && Many == 10 * 300 * Copies);
+        Copies, Few, int32(4 * CopiesTotal(300, Copies)), Many, int32(10 * CopiesTotal(300, Copies))),
+        Few == 4 * CopiesTotal(300, Copies) && Many == 10 * CopiesTotal(300, Copies));
 });
 }
 
@@ -6047,7 +6070,7 @@ bool FLDCardRuleEagleStanceTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The step lingers: ") + Error, RangeAt(2000, Linger))) { return false; }
     Actor.SetActorLocation(Actor.GetActorLocation() + FVector(100., 0., 0.));
     if (!TestTrue(TEXT("The linger ends: ") + Error, RangeAt(2500, After) && RangeAt(3000, After))) { return false; }
-    const double Bonus = 150. * Copies;
+    const double Bonus = 150. * (1. + .65 * (Copies - 1));
     if (!TestTrue(FString::Printf(TEXT("站桩 x%d: base %.0f, 0.799 s %.0f, 0.8 s %.0f (want +%.0f), linger %.0f, after %.0f"),
         Copies, BaseCm, Early, Still, Bonus, Linger, After),
         FMath::IsNearlyEqual(Early, BaseCm) && FMath::IsNearlyEqual(Still, BaseCm + Bonus)
@@ -6097,7 +6120,7 @@ bool FLDCardRuleSetupLineTest::RunTest(const FString& Parameters)
     if (!TestEqual(TEXT("A marked hit of another skill at expiry takes nothing"),
         FactorBp(*this, F, Holder, Target, SkillHit(TEXT("craft_q_directional")), NowMs + 4000, &Taken), int64(0))) { return false; }
     if (!TestEqual(FString::Printf(TEXT("先手铺垫 x%d: another skill's hit takes +30%% per copy"), Copies),
-        FactorBp(*this, F, Holder, Target, SkillHit(TEXT("craft_q_directional")), NowMs + 3999, &Taken), int64(3000 * Copies))
+        FactorBp(*this, F, Holder, Target, SkillHit(TEXT("craft_q_directional")), NowMs + 3999, &Taken), int64(CopiesTotal(3000, Copies)))
         || !TestEqual(TEXT("And takes every mark"), Taken.Num(), Copies)) { return false; }
     F.Now(NowMs + 1000);
     if (!TestTrue(TEXT("The follow-up lands: ") + Error, F.Apply(SkillHit(TEXT("craft_q_directional")), Error) && F.Flush(Error))) { return false; }
@@ -6124,8 +6147,8 @@ bool FLDCardRuleComboChainTest::RunTest(const FString& Parameters)
         SourceOf(ELDCombatSourceKind::Learned, CardHost), NowMs, Factors, Error))) { return false; }
     int64 Sum = 0;
     for (const FLDDamageFactor& Factor : Factors) { Sum += Factor.Bp; }
-    return TestEqual(FString::Printf(TEXT("连招 x%d: two other casts within 4 s give +%d bp"), Copies, 2 * 1500 * Copies),
-        Sum, int64(2 * 1500 * Copies));
+    return TestEqual(FString::Printf(TEXT("连招 x%d: two other casts within 4 s give +%lld bp"), Copies, 2 * CopiesTotal(1500, Copies)),
+        Sum, int64(2 * CopiesTotal(1500, Copies)));
 });
 }
 
@@ -11740,4 +11763,373 @@ bool FLDDailyPinballMergeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Each term keeps the stronger of card and hotspot, never both"), Carded.KnockbackReboundBp == 8000
         && Carded.KnockbackRebounds == 2 && Carded.KnockbackTransferBp == 5000);
     return true;
+}
+
+// ---- Phase 2E system layer (2E-1).
+namespace LDBuildPrimitivesTests
+{
+// One crafted skill's projection: Cards on Host (copies repeated), level 1.
+FLDAttributeProjection SkillCards(const TCHAR* Host, TArray<const TCHAR*> Cards)
+{
+    FLDAttributeProjection Projection;
+    for (const TCHAR* Card : Cards)
+    {
+        FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
+        Term.CardId = FName(Card);
+        Term.Serial = uint16(Projection.InstalledCards.Num());
+        Term.TargetKind = ELDCardTargetKind::Skill;
+        Term.Active = FName(Host);
+        Term.Level = 1;
+    }
+    return Projection;
+}
+}
+
+// Phase 2E 预输入扩展: a Q/W/E/D press inside its cooldown's last COMBAT.PreInputCooldownTailSec or its caster's hard control's last
+// COMBAT.PreInputControlTailSec joins the pre-input queue (and fires the first Actions phase it can) instead of being refused.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatPreInputTailsTest, "Lockdown.Rules.Combat.PreInputTails",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatPreInputTailsTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoGrammarParameters& G = F.Catalog->Get().Parameters.Grammar;
+    bool bGood = TestTrue(TEXT("The tails are data: 0.2 s of cooldown, 0.25 s of hard control"),
+        G.PreInputCooldownTailMs == 200 && G.PreInputControlTailMs == 250);
+    using LDCombatPreInput::HoldsForTail;
+    bGood &= TestTrue(TEXT("A cooldown with at most 0.2 s left holds; more, or none, holds nothing"),
+        HoldsForTail(200, 0, 200, 250) && HoldsForTail(1, 0, 200, 250) && !HoldsForTail(201, 0, 200, 250) && !HoldsForTail(0, 0, 200, 250));
+    bGood &= TestTrue(TEXT("A control with at most 0.25 s left holds; both in their tails hold; one past its tail does not"),
+        HoldsForTail(0, 250, 200, 250) && !HoldsForTail(0, 251, 200, 250) && HoldsForTail(150, 200, 200, 250)
+        && !HoldsForTail(150, 300, 200, 250) && !HoldsForTail(300, 100, 200, 250));
+    bGood &= TestTrue(TEXT("A charged track is back with its first charge (2A-2's floor is already in ReadyAtMs)"),
+        LDCombatPreInput::ChargeLeftMs(4150, 4000, 1, 4000) == 150 && LDCombatPreInput::ChargeLeftMs(9000, 4000, 2, 4000) == 1000
+        && LDCombatPreInput::ChargeLeftMs(5000, 4000, 2, 4000) == 0 && LDCombatPreInput::ChargeLeftMs(3000, 4000, 1, 4000) == 0);
+
+    // The authority's read on the innate D dash of a fixture contender.
+    const FLDCombatBodyRef Holder = F.AddBody();
+    F.Now(10000);
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    Record.Tracks.Reset();
+    FLDCombatTrack& Track = Record.Tracks.AddDefaulted_GetRef();
+    Track.Kind = ELDCombatSourceKind::Innate;
+    Track.DefinitionId = LDCombatSourceRules::InnateDashId();
+    Track.LastDurationMs = 4000;
+    const FGuid Entity = Holder.Victim.EntityId;
+    const auto Holds = [&](int64 ReadyAtMs)
+    {
+        Record.Tracks[0].ReadyAtMs = ReadyAtMs;
+        return F.Driver->PreInputTailHolds(Entity, ELDCombatEntry::Dash);
+    };
+    bGood &= TestTrue(TEXT("A D press 0.15 s before its cooldown ends waits; 0.3 s before is refused as before; a ready one goes now"),
+        Holds(10150) && !Holds(10300) && !Holds(10000));
+    Record.Tracks[0].ReadyAtMs = 10150;
+    bGood &= TestTrue(TEXT("The tail press is buffered (no refusal receipt is told for it)"), F.Driver->ShouldBufferPreInput(Entity, ELDCombatEntry::Dash));
+    Record.Tracks[0].ReadyAtMs = 0;
+    FLDBodyCombatState& Body = F.Body(Holder);
+    FLDCombatRoot& Stun = Body.Stuns.AddDefaulted_GetRef();
+    Stun.EffectId = FGuid::NewGuid();
+    Stun.ExpiresAtMs = 10200;
+    bGood &= TestTrue(TEXT("0.2 s of stun left: the press waits"), F.Driver->PreInputTailHolds(Entity, ELDCombatEntry::Dash));
+    Body.Stuns[0].ExpiresAtMs = 10400;
+    bGood &= TestFalse(TEXT("0.4 s of stun left: refused as before"), F.Driver->PreInputTailHolds(Entity, ELDCombatEntry::Dash));
+    Record.Tracks[0].ReadyAtMs = 10100;
+    Body.Stuns[0].ExpiresAtMs = 10200;
+    bGood &= TestTrue(TEXT("A cooldown and a stun both in their tails: the press waits for both"),
+        F.Driver->PreInputTailHolds(Entity, ELDCombatEntry::Dash));
+    return bGood;
+}
+
+// Phase 2E: an encore's repeat (再来一遍) replays no cast pose on its caster and flashes no skill slot; its name still reaches the
+// owner's lane and its flight still flies. A punch's free cast (拳到技能来) keeps its cast pose and its gold slot flash.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatEncoreQuietTest, "Lockdown.Rules.Combat.EncoreQuiet",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatEncoreQuietTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    bool bGood = TestTrue(TEXT("An encore trigger flashes no slot; a punch's free cast does; a hostless trigger never does"),
+        !LDHUD::CardTriggerFlashesSlot({TEXT("card_encore"), TEXT("craft_q_self"), 1900, 5})
+        && LDHUD::CardTriggerFlashesSlot({TEXT("card_fist_skill"), TEXT("craft_q_self"), 1900, 6})
+        && !LDHUD::CardTriggerFlashesSlot({TEXT("card_hang_on"), NAME_None, 1000, 4}));
+    for (const bool bEncore : {true, false})
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, int64(1) << 50);
+        F.Place(Holder, 0, 0);
+        F.Place(Target, 150, 0);
+        const TCHAR* const Named = TEXT("craft_q_directional");
+        if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_fist_skill"), ELDCardTargetKind::Body, FName(Named)}})) { return false; }
+        FLDBodyCombatState& Body = F.Body(Holder);
+        FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+        Record.Projection = Body.AttributeProjection;
+        Record.Build.Actives = {{FName(Named), ELDCombatEntry::Q}, {FName(CardHost), ELDCombatEntry::E}};
+        TrackOf(F, Holder, Named, 0).ReadyAtMs = 100000;
+        F.Now(1000);
+        FLDCombatAction Swing = BasicAt(Target, 3);
+        Swing.ComboStep = 3;
+        FString Error;
+        if (!TestTrue(TEXT("The third step lands: ") + Error, FAccess::LandBasic(*F.Driver, F.Actor(Holder), Body, Swing, Error))
+            || !Drain(*this, F)) { return false; }
+        auto& Queued = FAccess::AutoRecasts(*F.Driver);
+        if (!TestEqual(TEXT("One repeat is queued"), Queued.Num(), 1)) { return false; }
+        if (bEncore) { Queued[0].Card = FName(TEXT("card_encore")); }
+        Body.Cues.ReleasedAtMs = 0;
+        FAccess::CardTriggerCues(*F.Driver).Reset();
+        if (!TestTrue(TEXT("The repeat releases: ") + Error, FAccess::RunAutoRecasts(*F.Driver, 1000, Error))) { return false; }
+        const TArray<FLDCardTriggerCue>* Cues = FAccess::CardTriggerCues(*F.Driver).Find(Holder.Victim.EntityId);
+        const FName Card(bEncore ? TEXT("card_encore") : TEXT("card_fist_skill"));
+        bGood &= TestTrue(TEXT("The repeat's flight flies"), !FAccess::Projectiles(*F.Driver).IsEmpty());
+        bGood &= TestTrue(TEXT("Its card still reaches the owner with the skill it rode"), Cues && Cues->ContainsByPredicate([&Card, Named](const FLDCardTriggerCue& Cue)
+        { return Cue.Card == Card && Cue.Host == FName(Named); }));
+        bGood &= TestEqual(bEncore ? TEXT("An encore replays no cast pose") : TEXT("A punch's free cast shows as a cast"),
+            Body.Cues.ReleasedAtMs, int64(bEncore ? 0 : 1000));
+    }
+    return bGood;
+}
+
+// Phase 2E 掏兜 (力道 39): a third primary punch on a carrier lays one stack, never two from one punch (its extra strikes and
+// copies landing in the same instant lay none); two stacks within 5 s knock the emblem; an overheated carrier (2F) needs one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatPickpocketSingleStackTest, "Lockdown.Rules.Combat.PickpocketSingleStack",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatPickpocketSingleStackTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoMilestoneParameters& M = F.Catalog->Get().Parameters.Milestone;
+    using LDMilestones::FPickpocketHit;
+    FPickpocketHit Third;
+    Third.bThirdPrimary = true;
+    Third.Token = 7;
+    FPickpocketHit Extra = Third;
+    Extra.bExtraStrike = true;
+    FPickpocketHit Rider = Third;
+    Rider.bRider = true;
+    FPickpocketHit Derived = Third;
+    Derived.bDerived = true;
+    FPickpocketHit Early;
+    Early.Token = 8;
+    bool bGood = TestTrue(TEXT("Only the third primary punch itself counts"), LDMilestones::PickpocketCounts(Third, 0, false)
+        && !LDMilestones::PickpocketCounts(Extra, 0, false) && !LDMilestones::PickpocketCounts(Rider, 0, false)
+        && !LDMilestones::PickpocketCounts(Derived, 0, false) && !LDMilestones::PickpocketCounts(Early, 0, false));
+    bGood &= TestTrue(TEXT("The same punch on the same carrier in its window lays no second stack"),
+        !LDMilestones::PickpocketCounts(Third, 7, true) && LDMilestones::PickpocketCounts(Third, 7, false)
+        && LDMilestones::PickpocketCounts(Third, 6, true));
+    // A punch whose hit lands twice in the same instant (its A06 copy keeps the step and the token), then the next punch.
+    int32 Stacks = 0;
+    uint64 Last = 0;
+    bool bWindow = false;
+    for (const FPickpocketHit& Hit : {Third, Third, Extra})
+    {
+        if (LDMilestones::PickpocketCounts(Hit, Last, bWindow)) { ++Stacks; Last = Hit.Token; bWindow = true; }
+    }
+    bGood &= TestEqual(TEXT("One punch, one stack"), Stacks, 1);
+    FPickpocketHit Next = Third;
+    Next.Token = 9;
+    if (LDMilestones::PickpocketCounts(Next, Last, bWindow)) { ++Stacks; }
+    bGood &= TestTrue(TEXT("The next third punch lays the second stack, which knocks the emblem"),
+        Stacks == LDMilestones::PickpocketStacksToKnock(M, false) && Stacks == 2);
+    bGood &= TestTrue(TEXT("Two stacks within 5 s; an overheated carrier drops it at one"), M.PickpocketWindowMs == 5000
+        && LDMilestones::PickpocketStacksToKnock(M, true) == 1);
+    return bGood;
+}
+
+// Phase 2E 千斤重锤: no certain crit; attack speed past the card's threshold grows the third punch's damage and push (+0.3% per 1%
+// over, at most +100%), and a third punch pinned on a wall stuns 0.6 s (the 2C upgrade hook) instead of only pinning.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatHeavyMalletReworkTest, "Lockdown.Rules.Combat.HeavyMalletRework",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatHeavyMalletReworkTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    using LDCombatSourceRules::MalletBonusBp;
+    bool bGood = TestTrue(TEXT("Twice the threshold: +100% over it is +30%; the cap holds; below it nothing; 手比脑快 keeps its share"),
+        MalletBonusBp(2.4, 1.2, 30, 10000, 10000) == 3000 && MalletBonusBp(100., 1.2, 30, 10000, 10000) == 10000
+        && MalletBonusBp(1.1, 1.2, 30, 10000, 10000) == 0 && MalletBonusBp(2.4, 1.2, 30, 10000, 2500) == 750);
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoCardDefinition* Card = F.Catalog->Get().Cards.FindByPredicate([](const FLDDemoCardDefinition& Row) { return Row.Id == TEXT("card_heavy_mallet"); });
+    const FLDDemoEffectDefinition* Row = Card ? Card->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::HeavyMallet; }) : nullptr;
+    bGood &= TestTrue(TEXT("The card's data: +0.3% per 1%, at most +100%, a 0.6 s wall stun"), Row && Row->RatioBp == 30
+        && Row->MultiplierBp == 10000 && Row->ExtraDurationMs == 600);
+    const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody();
+    F.Place(Holder, 0, 0);
+    F.Place(Target, 150, 0);
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_heavy_mallet"), ELDCardTargetKind::Body}, {TEXT("card_third_shove"), ELDCardTargetKind::Body}}))
+    { return false; }
+    FLDBodyCombatState& Body = F.Body(Holder);
+    const auto Land = [&](uint8 Step, FLDCombatHit& Out)
+    {
+        Out = FFixture::Hit(Holder, Target, 1000);
+        Out.Source.Kind = ELDCombatSourceKind::Basic;
+        Out.HitClass = ELDCombatHitClass::BasicPrimary;
+        Out.ComboStep = Step;
+        TArray<FLDCombatHit> Extra;
+        FString Error;
+        return TestTrue(TEXT("The punch lands its cards: ") + Error, FAccess::OnBasicLanded(*F.Driver, Body, Out, Extra, Error));
+    };
+    FLDCombatHit First, Third;
+    if (!Land(1, First) || !Land(3, Third)) { return false; }
+    bGood &= TestTrue(TEXT("The third punch is no certain crit and carries the 0.6 s wall upgrade; the first carries none"),
+        !Third.bCritical && Third.KnockbackWallStunMs == 600 && First.KnockbackWallStunMs == 0 && Third.KnockbackCm > 0.);
+    bGood &= TestEqual(TEXT("A pinned third punch stuns 0.6 s (2C WallImpactOutcome)"),
+        LDCombatSourceRules::WallImpactOutcome(F.Catalog->Get().Parameters.Grammar, 120., Third.KnockbackWallStunMs).StunMs, int64(600));
+    // Push the uncapped attack speed past the threshold: the third punch's push grows by the same bonus as its damage.
+    const double Plain = Third.KnockbackCm;
+    FLDAttributeContributions* Speed = Body.AttributeProjection.Contributions.FindByPredicate([](const FLDAttributeContributions& Item)
+        { return Item.Attribute == ELDProjectedAttribute::AttackSpeed; });
+    if (!TestNotNull(TEXT("The attack speed row"), Speed)) { return false; }
+    Speed->Temporary.AdditiveRatio = {5, 1};
+    int64 BonusBp = 0, StunMs = 0;
+    FName Key;
+    FString Error;
+    if (!TestTrue(TEXT("The mallet's terms read: ") + Error, FAccess::MalletThirdTerms(*F.Driver, Body.AttributeProjection, BonusBp, StunMs, Key, Error)))
+    { return false; }
+    bGood &= TestTrue(FString::Printf(TEXT("Overflowing attack speed converts, inside the cap (%lld bp)"), BonusBp), BonusBp > 0 && BonusBp <= 10000
+        && StunMs == 600 && Key == FName(TEXT("card_heavy_mallet")));
+    if (!Land(3, Third)) { return false; }
+    bGood &= TestTrue(TEXT("The third punch's push grows by the bonus"), FMath::IsNearlyEqual(Third.KnockbackCm, Plain * (1. + double(BonusBp) / 10000.), .01));
+    return bGood;
+}
+
+// Phase 2E 同名双卡: a second copy of a card no completed recipe asks for adds 65% of its numbers (its cost stays whole); a
+// recipe's own copies stay whole; a skill holding such a pair takes its 二阶形态 look (Evolved mark, gold accent) and the
+// first evolved release of each skill in a match plays the step-up rite once.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatDuplicateCopiesTest, "Lockdown.Rules.Combat.DuplicateCopies",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatDuplicateCopiesTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoContentDefinitions& Content = F.Catalog->Get();
+    bool bGood = TestEqual(TEXT("CARDS.DuplicateCopyShare is 65%"), Content.Parameters.Cards.DuplicateCopyShareBp, int64(6500));
+    bGood &= TestTrue(TEXT("The first copy and a recipe's copies are whole; a further one 65%"),
+        LDSkillCraft::CopyShareBp(0, 0, 6500) == 10000 && LDSkillCraft::CopyShareBp(1, 0, 6500) == 6500
+        && LDSkillCraft::CopyShareBp(1, 2, 6500) == 10000 && LDSkillCraft::CopyShareBp(2, 2, 6500) == 6500);
+    const auto Compile = [&](const TCHAR* Host, TArray<const TCHAR*> Cards, FLDCombatActiveTerms& Terms)
+    {
+        FString Error;
+        return ActiveTerms(*this, F, Host, Terms) && TestTrue(FString(Host) + TEXT(" compiles: ") + Error,
+            FAccess::Compile(*F.Driver, SkillCards(Host, Cards), SourceOf(ELDCombatSourceKind::Learned, Host), Terms, Error));
+    };
+    const auto Damage = [](const FLDCombatActiveTerms& Terms)
+    {
+        const FLDDemoEffectDefinition* Row = FindEffect(Terms.Values, ELDDemoEffectOp::Damage);
+        return Row ? Row->BaseP2 : int64(-1);
+    };
+    const auto Push = [](const FLDCombatActiveTerms& Terms)
+    {
+        const FLDDemoEffectDefinition* Row = FindEffect(Terms.Values, ELDDemoEffectOp::Knockback);
+        return Row && Row->DistanceCm.Denominator > 0 ? double(Row->DistanceCm.Numerator) / double(Row->DistanceCm.Denominator) : -1.;
+    };
+    // A locked Q: 重击 x2 on a flight would be the 炮弹 recipe (whole copies).
+    const TCHAR* const Host = TEXT("craft_q_targeted");
+    FLDCombatActiveTerms None, One, Two;
+    if (!Compile(Host, {}, None) || !Compile(Host, {TEXT("build_heavy")}, One) || !Compile(Host, {TEXT("build_heavy"), TEXT("build_heavy")}, Two))
+    { return false; }
+    const int64 FirstAdds = Damage(One) - Damage(None), SecondAdds = Damage(Two) - Damage(One);
+    bGood &= TestTrue(FString::Printf(TEXT("重击 x2: the second copy adds 65%% of the first's damage (%lld vs %lld)"), SecondAdds, FirstAdds),
+        FirstAdds > 0 && FMath::Abs(SecondAdds * 10000 - FirstAdds * 6500) <= 10000);
+    bGood &= TestTrue(FString::Printf(TEXT("and 65%% of its push (%.1f cm)"), Push(Two)), FMath::IsNearlyEqual(Push(Two), Push(One) * 1.65, .01));
+    bGood &= TestTrue(TEXT("Its cost stays whole"), Two.Values.MomentumCostP2 - One.Values.MomentumCostP2 == One.Values.MomentumCostP2 - None.Values.MomentumCostP2);
+    // 吸血 x2 is the 吸血鬼 recipe: both copies whole.
+    FLDCombatActiveTerms Leech, Leeches;
+    if (!Compile(Host, {TEXT("build_leech")}, Leech) || !Compile(Host, {TEXT("build_leech"), TEXT("build_leech")}, Leeches)) { return false; }
+    bGood &= TestEqual(TEXT("A recipe's own copies stay whole"), Damage(Leeches) - Damage(Leech), Damage(Leech) - Damage(None));
+    // A body card's second copy: 千斤重锤's conversion at 65%.
+    const FLDCombatBodyRef Holder = F.AddBody();
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_heavy_mallet"), ELDCardTargetKind::Body}, {TEXT("card_heavy_mallet"), ELDCardTargetKind::Body}}))
+    { return false; }
+    TArray<FLDPassiveEffectRef> Mallets;
+    FString Error;
+    if (!TestTrue(TEXT("Collect: ") + Error, FAccess::Collect(*F.Driver, F.Body(Holder).AttributeProjection, ELDDemoEffectOp::HeavyMallet, Mallets, Error)))
+    { return false; }
+    bGood &= TestTrue(TEXT("A second body copy converts at 65% (30 bp -> 19 bp), its wall stun whole"), Mallets.Num() == 2
+        && Mallets[0].Effect.RatioBp == 30 && Mallets[1].Effect.RatioBp == 19 && Mallets[1].Effect.ExtraDurationMs == 600);
+
+    // 二阶形态.
+    const FName Heavy(TEXT("build_heavy")), LeechCard(TEXT("build_leech"));
+    const FLDDemoRecipeDefinition* Vampire = Content.Recipes.FindByPredicate([](const FLDDemoRecipeDefinition& Row) { return Row.Id == TEXT("recipe_vampire"); });
+    bGood &= TestTrue(TEXT("A non-recipe pair evolves; a recipe's own pair does not, a third copy past it does"),
+        LDSkillCraft::HasEvolvedPair({Heavy, Heavy}, nullptr) && !LDSkillCraft::HasEvolvedPair({Heavy}, nullptr)
+        && Vampire && !LDSkillCraft::HasEvolvedPair({LeechCard, LeechCard}, Vampire)
+        && LDSkillCraft::HasEvolvedPair({LeechCard, LeechCard, LeechCard}, Vampire));
+    bGood &= TestTrue(TEXT("The skill read over a build"), LDSkillCraft::SkillEvolved(SkillCards(Host, {TEXT("build_heavy"), TEXT("build_heavy")}),
+        FName(Host), Content, ELDDemoTargetMode::Unit)
+        && !LDSkillCraft::SkillEvolved(SkillCards(Host, {TEXT("build_leech"), TEXT("build_leech")}), FName(Host), Content, ELDDemoTargetMode::Unit)
+        && !LDSkillCraft::SkillEvolved(SkillCards(TEXT("craft_q_directional"), {TEXT("build_heavy"), TEXT("build_heavy")}),
+            FName(TEXT("craft_q_directional")), Content, ELDDemoTargetMode::DirectionProjectile));
+    const LDCastLook::FThreatTerms Threat = LDCastLook::ThreatTermsOf(Content.Parameters, 1, 0, 0, 0);
+    const FLDObservedCastView Plain = LDCastLook::Compose(One.Target, One.Values, 10000, {}, Threat);
+    const FLDObservedCastView Evolved = LDCastLook::Compose(Two.Target, Two.Values, 10000, {}, Threat, {}, false, false, true);
+    bGood &= TestTrue(TEXT("The evolved cast is marked and takes the gold accent"), !LDCastLook::Marks(Plain, LDCastLook::Evolved)
+        && LDCastLook::Marks(Evolved, LDCastLook::Evolved) && LDHitVfx::CastLookOf(Evolved).Accent.Equals(LDHitVfx::EvolvedGold)
+        && !LDHitVfx::CastLookOf(Plain).Accent.Equals(LDHitVfx::EvolvedGold));
+    LDHitFeel::FEvolveRite Rite;
+    const FName Skill(Host);
+    bGood &= TestTrue(TEXT("The step-up rite: primed by the match, once per skill on its first evolved release"),
+        !LDHitFeel::AdvanceEvolveRite(Rite, 3, 100, Skill, true) && !LDHitFeel::AdvanceEvolveRite(Rite, 3, 200, Skill, false)
+        && LDHitFeel::AdvanceEvolveRite(Rite, 3, 300, Skill, true) && !LDHitFeel::AdvanceEvolveRite(Rite, 3, 400, Skill, true)
+        && LDHitFeel::AdvanceEvolveRite(Rite, 3, 500, FName(TEXT("craft_w_ground")), true)
+        && !LDHitFeel::AdvanceEvolveRite(Rite, 4, 600, Skill, true) && LDHitFeel::AdvanceEvolveRite(Rite, 4, 700, Skill, true));
+    return bGood;
+}
+
+// Phase 2E: ten two-card recipes join the twenty (the recipe cards grow from 16 to 34+, none of the 14 cards the next subtask
+// reworks among the new ones); each is matched on a host its delivery fits and adds its row there.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftNewRecipesTest, "Lockdown.Rules.SkillCraft.NewRecipes",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillCraftNewRecipesTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoContentDefinitions& Content = F.Catalog->Get();
+    TSet<FName> Members;
+    for (const FLDDemoRecipeDefinition& Recipe : Content.Recipes) { for (const FLDDemoRecipeCard& Row : Recipe.Cards) { Members.Add(Row.Card); } }
+    bool bGood = TestTrue(FString::Printf(TEXT("30 recipes over %d cards (34 or more)"), Members.Num()), Content.Recipes.Num() == 30 && Members.Num() >= 34);
+    struct FCase { const TCHAR* Recipe; const TCHAR* Host; const TCHAR* A; const TCHAR* B; ELDDemoEffectOp Op; bool bModifier; };
+    const FCase Cases[] = {
+        {TEXT("recipe_inferno"), TEXT("craft_w_ground"), TEXT("build_blaze"), TEXT("build_no_loitering"), ELDDemoEffectOp::ZoneBurn, false},
+        {TEXT("recipe_steam"), TEXT("craft_q_ground"), TEXT("build_wave"), TEXT("build_long_soak"), ELDDemoEffectOp::ZoneWet, false},
+        {TEXT("recipe_meteor"), TEXT("craft_q_ground"), TEXT("build_leap"), TEXT("build_ice"), ELDDemoEffectOp::Knockback, false},
+        {TEXT("recipe_switcheroo"), TEXT("craft_q_targeted"), TEXT("build_swap"), TEXT("build_vanish"), ELDDemoEffectOp::Stun, false},
+        {TEXT("recipe_pickpocket"), TEXT("craft_q_targeted"), TEXT("build_drain"), TEXT("build_leash"), ELDDemoEffectOp::Slow, false},
+        {TEXT("recipe_live_skewer"), TEXT("craft_q_directional"), TEXT("build_skewer"), TEXT("build_contagion"), ELDDemoEffectOp::Electrify, false},
+        {TEXT("recipe_blood_bull"), TEXT("craft_q_directional"), TEXT("build_blood_money"), TEXT("build_let_fly"), ELDDemoEffectOp::ProjectilePierce, false},
+        {TEXT("recipe_fire_and_water"), TEXT("craft_q_directional"), TEXT("build_pass_it_on"), TEXT("build_louder_blast"), ELDDemoEffectOp::ReactionMomentum, true},
+        {TEXT("recipe_spring"), TEXT("craft_q_self"), TEXT("build_share"), TEXT("build_shield_strike"), ELDDemoEffectOp::DispelSlow, false},
+        {TEXT("recipe_bulwark"), TEXT("craft_q_self"), TEXT("build_escort"), TEXT("build_stance"), ELDDemoEffectOp::ReflectStance, false},
+    };
+    const TSet<FName> Reworked{FName(TEXT("build_rapid_fire")), FName(TEXT("build_hot_hand")), FName(TEXT("build_flop")), FName(TEXT("build_hit_back")),
+        FName(TEXT("build_iron_head")), FName(TEXT("build_refresh")), FName(TEXT("build_tonnage")), FName(TEXT("build_mend")), FName(TEXT("build_guard")),
+        FName(TEXT("card_punch_heal")), FName(TEXT("card_crowd_hit")), FName(TEXT("build_quick_brain")), FName(TEXT("build_juggle")),
+        FName(TEXT("card_kill_streak")), FName(TEXT("card_muscle_memory")), FName(TEXT("card_practice"))};
+    for (const FCase& Case : Cases)
+    {
+        bGood &= TestTrue(FString(Case.Recipe) + TEXT(" names none of the cards the next subtask reworks"),
+            !Reworked.Contains(FName(Case.A)) && !Reworked.Contains(FName(Case.B)));
+        const FLDDemoAbilityDefinition* Ability = Content.Abilities.FindByPredicate([&Case](const FLDDemoAbilityDefinition& Row) { return Row.Id == Case.Host; });
+        if (!TestNotNull(FString(Case.Host) + TEXT(" exists"), Ability)) { return false; }
+        const FLDDemoRecipeDefinition* Matched = LDSkillCraft::MatchRecipe(Content.Recipes, Ability->Target.Mode, {FName(Case.A), FName(Case.B)});
+        bGood &= TestTrue(FString(Case.Recipe) + TEXT(" is recognised on ") + Case.Host, Matched && Matched->Id == Case.Recipe);
+        const FLDAttributeProjection Projection = SkillCards(Case.Host, {Case.A, Case.B});
+        FString Error;
+        if (Case.bModifier)
+        {
+            TArray<FLDPassiveEffectRef> Rows;
+            bGood &= TestTrue(FString(Case.Recipe) + TEXT(" adds its modifier: ") + Error, FAccess::Collect(*F.Driver, Projection, Case.Op, Rows, Error)
+                && Rows.ContainsByPredicate([&Case](const FLDPassiveEffectRef& Ref) { return Ref.Key == FName(Case.Recipe) && Ref.Active == FName(Case.Host); }));
+            continue;
+        }
+        FLDCombatActiveTerms Terms;
+        if (!ActiveTerms(*this, F, Case.Host, Terms)) { return false; }
+        bGood &= TestTrue(FString(Case.Recipe) + TEXT(" compiles: ") + Error,
+            FAccess::Compile(*F.Driver, Projection, SourceOf(ELDCombatSourceKind::Learned, Case.Host), Terms, Error));
+        bGood &= TestNotNull(FString(Case.Recipe) + TEXT(" adds its row"), FindEffect(Terms.Values, Case.Op));
+    }
+    return bGood;
 }

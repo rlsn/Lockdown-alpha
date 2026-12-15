@@ -47,7 +47,8 @@ namespace LDObservation
     // 43 adds the 战术专精 cast mark (LDCastLook::Tactical) to a cast's Threat byte.
     // 44 adds the heavy-move marks (LDCastLook::Commit, CommitControl) to a cast's Threat byte and the wall pin body effects
     // (ELDObservedBodyHitFx::WallPin*).
-    constexpr uint32 Schema = 44;
+    // 45 adds the 二阶形态 cast mark (LDCastLook::Evolved) to a cast's Threat byte.
+    constexpr uint32 Schema = 45;
     constexpr double SkillFlightHeightAboveFeetCm = 126.895144;
     constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
     constexpr double SkillFlightCoreLifetimeSeconds = .35;

@@ -2,6 +2,7 @@
 #include "Combat/LDCombatSourceRules.h"
 #include "Core/LDLog.h"
 #include "Combat/LDCombatCues.h"
+#include "Combat/LDSkillCraft.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCastLook.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -218,8 +219,11 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
             // 战术专精: the release of a slot set to it is tinted for every observer (LDCastLook::Tactical).
             const bool bTactical=CastSource.Kind==ELDCombatSourceKind::Learned
                 && CastRecord->Projection.NonAttackActives.Contains(CastSource.DefinitionId);
+            // 二阶形态 (Phase 2E): a skill holding a second copy of a card its recipe does not ask for steps its look up.
+            const bool bEvolved=CastSource.Kind==ELDCombatSourceKind::Learned
+                && LDSkillCraft::SkillEvolved(CastRecord->Projection,CastSource.DefinitionId,CastContent->Get(),CastTerms.Target.Mode);
             InOut.ActionCast=LDCastLook::PublicAt(LDCastLook::Compose(CastTerms.Target,CastTerms.Values,10000,
-                BuildCardsOn(CastSource.DefinitionId),Threat,CastReach,bTactical,CastTerms.bAceEmpowered),NowMs,Cue.ImpactAtMs);
+                BuildCardsOn(CastSource.DefinitionId),Threat,CastReach,bTactical,CastTerms.bAceEmpowered,bEvolved),NowMs,Cue.ImpactAtMs);
         }
         else { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_CAST_LOOK_UNAVAILABLE %s %s"),*CastSource.DefinitionId.ToString(),*CastError); }
     }

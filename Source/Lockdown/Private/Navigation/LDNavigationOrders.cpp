@@ -248,7 +248,10 @@ FLDOrderReceipt ULDNavigationComponent::SubmitSpatial(const FLDOrderCaller& Call
         // spent and the attempt still ends protection in the next Actions phase (APP_SPEC 7.1).
         double ReachCm=0;
         ELDOrderFailure Refused=ELDOrderFailure::None;
-        if (!CastReady(*AuthorityMode(),*Cast,Request.Kind==ELDSpatialOrderKind::CastUnit,ReachCm,Refused))
+        // Phase 2E: a cast pressed into its cooldown's or a hard control's last moments joins the pre-input queue below instead
+        // of being refused here.
+        const bool bTail=AuthorityMode()->Combat && AuthorityMode()->Combat->PreInputTailHolds(Caller.Body.Victim.EntityId,Cast->Entry);
+        if (!bTail && !CastReady(*AuthorityMode(),*Cast,Request.Kind==ELDSpatialOrderKind::CastUnit,ReachCm,Refused))
         {
             Book.Received=Request.Identity;
             AddRecord(Request,false);
@@ -259,7 +262,7 @@ FLDOrderReceipt ULDNavigationComponent::SubmitSpatial(const FLDOrderCaller& Call
         }
         // Issue #329 §3.2: a Unit or GroundPoint cast pressed during an active ability windup joins the 2-step 450ms FIFO
         // pre-input queue instead of overwriting the active windup or wiping queued steps.
-        if (AuthorityMode()->Combat && AuthorityMode()->Combat->ShouldBufferPreInput(Caller.Body.Victim.EntityId,Cast->Entry))
+        if (bTail || (AuthorityMode()->Combat && AuthorityMode()->Combat->ShouldBufferPreInput(Caller.Body.Victim.EntityId,Cast->Entry)))
         {
             Book.Received=Request.Identity;
             AddRecord(Request,false);

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "folder": "Icons",
-  "provenance": "Lockdown UI icon set: 134 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons. The eight archetype icons (sticky_fists, latch_on, hands_first, pass_it_on, juggle, no_loitering, shove_through, blood_money) are composites of an existing icon and a second one as a corner badge. The six own-window status icons (control_guarded, push_resist, flop_ready, lock_free, juggled, shattered) are existing status/card icons with the backdrop re-tinted to the status colour, some with a corner badge or a strike. The 连体婴 tied status icon (tethered) is the grapple recipe icon over a blurred harmful-status backdrop.",
+  "provenance": "Lockdown UI icon set: 134 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons. The eight archetype icons (sticky_fists, latch_on, hands_first, pass_it_on, juggle, no_loitering, shove_through, blood_money) are composites of an existing icon and a second one as a corner badge. The six own-window status icons (control_guarded, push_resist, flop_ready, lock_free, juggled, shattered) are existing status/card icons with the backdrop re-tinted to the status colour, some with a corner badge or a strike. The 连体婴 tied status icon (tethered) is the grapple recipe icon over a blurred harmful-status backdrop. The 铁桶阵 recipe icon (bulwark) is the iron wall recipe icon with the 反弹板 build icon as a corner badge.",
   "icons": [
     {
       "id": "icon_build_shield_strike",
@@ -1398,6 +1398,12 @@
     {
       "id": "icon_recipe_iron_wall",
       "sha256": "e82533095609f18d9d1e307f8eb32a1c7c88549054df7636c1db087a0c22a57d",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_recipe_bulwark",
+      "sha256": "e2711a236afb040dbaa9546c9a992123893c284dc89acc7e1efeca5fee967add",
       "width": 128,
       "height": 128
     },

@@ -604,6 +604,9 @@ struct FLDBodyCombatState
     FGuid PickpocketTarget;
     int32 PickpocketStacks=0;
     int64 PickpocketAtMs=0;
+    // Phase 2E 掏兜: the basic action (its token) that laid the last stack; one primary basic lays at most one, whatever extra
+    // strikes or copies of its hit land with it (LDMilestones::PickpocketCounts).
+    uint64 PickpocketToken=0;
     FGuid WaveAfterExemptChainId;
     // #147 build v7 keywords (LDCombatKeywords): silence instances (shaped like disarm and stun), the one shared breach
     // and burn of this life and the damage-triggered shield's rest (B09: it starts only on a granted shield).
@@ -1432,6 +1435,10 @@ public:
     // (a valid body: the taunter that replaced the order) is left to land, since the taunt still allows it.
     void CancelNavAttack(const FGuid& Entity, const FLDMoveIdentity& Move, const FLDCombatBodyRef& Keep=FLDCombatBodyRef());
     bool ShouldBufferPreInput(const FGuid& Entity, ELDCombatEntry Entry) const;
+    // Phase 2E pre-input tails (LDCombatPreInput::HoldsForTail): this Q/W/E/D is stopped now only by a cooldown with at most
+    // COMBAT.PreInputCooldownTailSec left and/or a hard control with at most COMBAT.PreInputControlTailSec left, so a press waits
+    // in the pre-input queue and fires the moment it can (no refusal is told for it).
+    bool PreInputTailHolds(const FGuid& Entity, ELDCombatEntry Entry) const;
     // CB-01: an accepted Direct press ends the owner's walk-to-cast order (it replaces the walk); a refused one keeps it.
     void SupersedeCastWalk(const FGuid& Entity, const FLDCombatActionReceipt& Receipt);
     bool HasBufferedDirectSequence(const FGuid& Entity, uint64 DirectSequence) const;
@@ -1452,6 +1459,8 @@ public:
     // The control matrix for one registered body at the current authority time: Root/Disarm/Stun (LDCombatControl)
     // and a taunt's ban on abilities and displacement (LDControl::TauntBlocks).
     bool IsActionBlocked(const FLDBodyCombatState& Body, ELDCombatControlAction Action) const;
+    // The same matrix at AtMs (a later moment of the controls already on the body).
+    bool IsActionBlockedAt(const FLDBodyCombatState& Body, ELDCombatControlAction Action, int64 AtMs) const;
     bool ReadMoveSpeed(const ALDCharacter& Body, float& OutCmPerSec) const;
     // Spec §8.3 ice inertia: the authoritative acceleration and braking scale of Body now (GROUND.IceAccelScale on an enemy's
     // ice, 1 elsewhere); the owner view carries the same value to the owning client's movement prediction.
@@ -2353,6 +2362,10 @@ private:
     bool ChaseTermsOf(const FLDAttributeProjection& Projection, FChaseTerms& Out, FString& Error) const;
     // card_heavy_mallet with card_hands_first: the share (bp) each keeps of its conversion; 10000 unless both are installed.
     bool MalletHandsShareBp(const FLDAttributeProjection& Projection, int64& OutBp, FString& Error) const;
+    // 千斤重锤 (Phase 2E): the third punch's damage and push bonus (LDCombatSourceRules::MalletBonusBp) and its wall-pin upgrade
+    // (wall_stun, a true Stun); OutKey names the card (None without one).
+    bool MalletThirdTerms(const FLDAttributeProjection& Projection, int64& OutBonusBp, int64& OutWallStunMs, FName& OutKey,
+        FString& Error) const;
     // The chase layers Holder keeps on Target now (0 when none), the move share they take and the resistance they ignore.
     int32 ChaseStacksOn(const FLDBodyCombatState& Holder, const FLDBodyCombatState& Target, int64 NowMs) const;
     // The strongest chase slow any holder keeps on Target (basis points, below a whole stop).

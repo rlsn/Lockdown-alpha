@@ -396,6 +396,9 @@ namespace LDEffectOpsDetail
         {.Op=Op::SpellbladeEcho, .Key=TEXT("duration"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
         {.Op=Op::HeavyMallet, .Key=TEXT("threshold"), .Unit=AttackRate, .Rational=&D::ExtraDistanceCm},
         {.Op=Op::HeavyMallet, .Key=TEXT("convert_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
+        // Phase 2E: the third punch's damage and push bonus stops at max_ratio; a third punch pinned on a wall stuns wall_stun.
+        {.Op=Op::HeavyMallet, .Key=TEXT("max_ratio"), .Unit=Multiplier, .Min=1, .Fixed=&D::MultiplierBp},
+        {.Op=Op::HeavyMallet, .Key=TEXT("wall_stun"), .Unit=PositiveSec, .Min=1, .Fixed=&D::ExtraDurationMs},
         {.Op=Op::ProjectileFlightAmp, .Key=TEXT("distance"), .Unit=Cm, .Rational=&D::DistanceCm},
         {.Op=Op::ProjectileFlightAmp, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
         {.Op=Op::ProjectileFlightAmp, .Key=TEXT("max_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::SecondaryRatioBp},
@@ -675,5 +678,61 @@ const TCHAR* LDEffectOps::RationalUnit(EFieldKind Unit)
     case EFieldKind::Angle: return TEXT("degrees");
     case EFieldKind::AttackRate: return TEXT("attacks/s");
     default: return nullptr;
+    }
+}
+
+void LDEffectOps::ScaleCopy(FLDDemoEffectDefinition& Effect, int64 ShareBp)
+{
+    if (ShareBp >= 10000 || ShareBp <= 0) { return; }
+    const ELDDemoEffectOp Op = Effect.GetOp();
+    switch (Op)
+    {
+    // Costs and shape factors: a second copy pays and reshapes as authored.
+    case ELDDemoEffectOp::CraftCost: case ELDDemoEffectOp::HpCost: case ELDDemoEffectOp::ControlGuard:
+    case ELDDemoEffectOp::Reshape: case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::AllIn:
+        return;
+    default:
+        break;
+    }
+    if (Of(Op).Flags & CustomFields) { return; }
+    const auto Scale = [ShareBp](int64 Value)
+    {
+        return Value <= 0 ? Value : Value / 10000 * ShareBp + Value % 10000 * ShareBp / 10000;
+    };
+    for (const FFieldRow& Row : Fields(Op))
+    {
+        const FStringView Key(Row.Key);
+        switch (Row.Unit)
+        {
+        case EFieldKind::Points: case EFieldKind::Hp: case EFieldKind::Momentum:
+            if (Row.Fixed) { Effect.*Row.Fixed = Scale(Effect.*Row.Fixed); }
+            break;
+        case EFieldKind::Probability: case EFieldKind::Multiplier:
+            // A threshold, a factor (a value above x1 that multiplies) or a self cost is no strength of the copy.
+            if (Row.Fixed && Row.Min <= 10000 && Key != TEXT("hp_below") && Key != TEXT("threshold") && Key != TEXT("slow"))
+            { Effect.*Row.Fixed = Scale(Effect.*Row.Fixed); }
+            break;
+        case EFieldKind::Cm:
+            if (Row.Rational && Key == TEXT("distance"))
+            {
+                FLDDemoRational& Distance = Effect.*Row.Rational;
+                if (Distance.Numerator > 0 && Distance.Denominator > 0)
+                {
+                    Distance.Numerator *= ShareBp;
+                    Distance.Denominator *= 10000;
+                    int64 A = Distance.Numerator, B = Distance.Denominator;
+                    while (B != 0) { const int64 T = A % B; A = B; B = T; }
+                    if (A > 1) { Distance.Numerator /= A; Distance.Denominator /= A; }
+                }
+            }
+            break;
+        case EFieldKind::PositiveSec:
+            // The length of a control the copy lays (a stun, a slow); every other time is cadence or a window.
+            if (Row.Fixed && Key == TEXT("duration") && (Op == ELDDemoEffectOp::Stun || Op == ELDDemoEffectOp::Slow))
+            { Effect.*Row.Fixed = FMath::Max<int64>(1, Scale(Effect.*Row.Fixed)); }
+            break;
+        default:
+            break;
+        }
     }
 }

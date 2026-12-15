@@ -864,6 +864,8 @@ LDHitVfx::FSkillLook LDHitVfx::CastLookOf(const FLDObservedCastView& Cast)
         Out.bElement = true;
         Out.Tint = TacticalTint;
     }
+    // 二阶形态: a gold accent where the cast has none of its own.
+    if (LDCastLook::Marks(Cast, LDCastLook::Evolved) && Out.Accent.A <= 0.f) { Out.Accent = EvolvedGold; }
     return Out;
 }
 

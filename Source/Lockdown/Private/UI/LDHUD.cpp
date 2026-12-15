@@ -3362,8 +3362,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
 #endif
     int32 DetailIndex=INDEX_NONE;LDHUD::FActionDetailView DetailView;
     LDHUD::FLiveSkillTooltip LiveSkillDetail;bool bHasLiveSkillDetail=false;
-    // A build card that triggered for the own life rides the personal lane by name (×N while it repeats); an encore's
-    // repeat also flashes its skill's slot gold.
+    // A build card that triggered for the own life rides the personal lane by name (×N while it repeats); a punch's free cast
+    // (card_fist_skill) also flashes its skill's slot gold. Phase 2E: an encore's repeat flashes no slot (it read as the slot's
+    // cooldown being over); its name still rides the lane.
     FName EncoreHost;
     if(OwnCombat&&bClock)
     {
@@ -3374,7 +3375,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             FString Glyph;
             const FString CardName=LDHUD::CardTriggerLine(Content,Cue.Card,Glyph);
             if(!CardName.IsEmpty()){PushNotice(CardName,ENoticeTone::Card,Glyph);}
-            if(!Cue.Host.IsNone()){EncoreHost=Cue.Host;}
+            if(LDHUD::CardTriggerFlashesSlot(Cue)){EncoreHost=Cue.Host;}
         }
     }
     for(int32 Index=0;Index<ActionSlots.Num();++Index)

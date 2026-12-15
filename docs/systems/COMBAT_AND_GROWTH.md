@@ -13,7 +13,8 @@
   `DropLostMilestones`，失去的档留下的不到期护盾（另一档仍保持不到期时保留）、虚血、里程与掏兜层数当场清除；休息与死亡由 `ClearMilestoneState` 清空。
   占圈类三档只经既有权威入口：接盘写进 `FLDCaptureEvent::TakeoverBp`（地盘）与 `FLDObjectiveState::NoteTakeover`（迷你旗、擂台），
   画地在迷你旗由 `ReadZoneContests` 产出 `FPresence::bZoneContest`，在终局地盘由 `ReadZoneHolds` 产出 `ZoneHeld` 事实（被停表者的喷漆冻结），盾在人在由 `HoldsChannelAgainstControl` 在控制提交时决定是否打断，
-  掏兜排入 `PendingEmblemKnocks` 由 `FLDTurfRush::Knock` 执行，跑没影由终局携带者标记取延迟轨迹点。对手只经 `FLDObservedUnitView::MilestoneTopMask` 看到三档。
+  掏兜排入 `PendingEmblemKnocks` 由 `FLDTurfRush::Knock` 执行（Phase 2E：`LDMilestones::PickpocketCounts` 让同一次主普攻——同一动作 token——在同一携带者同一窗口只积 1 层，额外打击、骑乘与派生副本不积；
+  满层数经 `PickpocketStacksToKnock`，过热持章者 1 层即掉的入口留给 Phase 2F），跑没影由终局携带者标记取延迟轨迹点。对手只经 `FLDObservedUnitView::MilestoneTopMask` 看到三档。
   终局交章与喷漆分别判定：`PublishCaptureInterrupt` 保留原喷漆中断事实，仅已生效且未抗断的 `Stun` 清空交章读条。`FLDTurfRush::NoteFoot` 记录已接受的原生运动分段和瞬移落点是否离开当前交章圈（XY，含边界）；`Step` 在处理掉章和过期后判定离圈，即使同一步回圈也从零重读。击退或拉近的标称距离不参与判定，暂停中的读条也遵守此规则。
   身手二、三档的攻速并入 `LDCombatSourceRules::CardHasteBp`（与盯死一个、残血攻速同为临时攻速百分比），权威 `RefreshTemporary` 与加点预览读同一份。
 - **冷却轨道**：每个技能一条 `(Match, Contender, AbilityId)` 轨道，存绝对 `ReadyAtMs`；换槽、换卡面、死亡都沿用。一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，
@@ -81,6 +82,11 @@
   锁定技能的糖葫芦先命中目标，再以同槽方向卡面的弹道（弹速与宽度）从目标沿施法者到目标的方向接着飞本技能的射程，穿过 `count` 个身体（`DeliverReleasePayload`）。
   拆迁、连锁、交换、牵绳、天女散花仍不能装锁定（拆迁只作用于命中的摆件）；封条、空降、天女散花不能装自身。
 - **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠；所有 `damage` 的基值与系数加进卡面的一个伤害包。规则在 `LDSkillCraft::AddCopy`。
+  **同名双卡**（Phase 2E）：同一位置（同一技能或本体）上同名牌的第 2 张起按 `CARDS.DuplicateCopyShare`（65%）计强度数值，代价照付整张；配成的配方要求的张数按整张算
+  （`LDSkillCraft::CopyShareBp`）。打折只动 `LDEffectOps::ScaleCopy` 认定的加性强度字段：基值、系数与比例（不含门槛、`hp_below`、自减速与 ×1 以上的倍率）、`distance`、
+  眩晕与减速的 `duration`；层数、半径、间隔、角度、速度与形状倍率（`reshape`、`flight`）、成本（`craft_cost`、`hp_cost`、`control_guard`）、`all_in` 与自定义字段的 op 不动。
+  技能载荷在 `LDSkillCraft::Compose`，修饰与本体牌在 `CollectCardEffects`，HUD 本体普攻拆解与 AI 走同一编译。
+  **二阶形态**：没有配方要求时一个技能上 2 张同名牌即为二阶（`LDSkillCraft::SkillEvolved` / `HasEvolvedPair`），施法外观带 `LDCastLook::Evolved`（观察 schema 45）。
   每张牌的区域按牌的原生编号各成一层，同层合并、异层并存。
 - **编译顺序**：等级成长（固定数值；回劲与属性转换步长如 `momentum_gain`、`momentum_steal`、`flop`、`armor_to_hp` 保持原值）→ 载荷合并与 `craft_cost` → 非攻击 → `reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
   `craft_cost` 不随等级成长；重放与再放不付。灼烧与馊的每秒基础伤害按施法者等级乘通用成长 `G(L)`（`SKILL.GrowthPerLevel`）。
@@ -106,7 +112,7 @@
 - **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲不计入。
 - **白板技能只有 1 格充能**（`SkillCharges`），冷却中装牌不会多出一次释放。
 - **配方命名**：`LDSkillCraft::MatchRecipe` 取总份数最多的匹配行，同分时指定投送的行优先于 `any`，再按行序；导入器拒绝非构筑牌、少于 2 份、无投送能装下或与前一行重复的配方。
-- **配方效果**（PO 2026-12-09）：每个技能最多配成一个配方，配成后免费加一次它的效果行（`recipes[].effects`，约等于再装一张该槽的构筑牌，随等级成长），不占容量、不加劲耗和冷却；这种投送送不出的行不生效。效果只用已有的 op；需要新 op 的 9 个配方（炼狱、陨石、清泉、蒸汽、扒手、调包、火水两重天、串串电、放血枪）已删除。实现见 `docs/systems/SKILL_ARCHITECTURE.md#配方效果`；AI 选牌时配成配方加 `AI.RecipeScore`，差一份加一半。
+- **配方效果**（PO 2026-12-09）：每个技能最多配成一个配方，配成后免费加一次它的效果行（`recipes[].effects`，约等于再装一张该槽的构筑牌，随等级成长），不占容量、不加劲耗和冷却；这种投送送不出的行不生效。效果只用已有的 op；当时需要新 op 的 9 个配方已删除，Phase 2E 用已有 op 重新设计并沿用这 9 个 id，另加铁桶阵，共 30 个（清单见 [CONTENT_AND_BALANCE](../demo/CONTENT_AND_BALANCE.md#2026-12-16-phase-2e-第-1-部分卡牌系统层总方案已批准)）。实现见 `docs/systems/SKILL_ARCHITECTURE.md#配方效果`；AI 选牌时配成配方加 `AI.RecipeScore`，差一份加一半。
 - **混战保护**（只对他人施加的控制）：强制位移在共享窗口内递减并有站稳期；硬控在递减之后还受滚动预算约束（`LDCombatControl`）；
   被缩短或挡下的硬控与推动记身体事件 `EventResisted`（头上飘“抵抗”），免控期与站稳期作为公开 `CueFlags`（`ControlImmune`、`PushSteady`，
   自己的走 `OwnProtoFlags`）显示“免控”“站稳”，各种身体都有。
@@ -196,7 +202,7 @@
   与牌自带的撞击伤害相加）、按材质爆火花与闷响，并把这次推的击退窗口再延长 `COMBAT.PinSec` 0.25 s（`FLDBodyCombatState::PinnedUntilMs`）。
   钉墙不是 Stun：不经 `CommitControl`，不进硬控递减与预算，不触发喷漆中断，也不清零交章读条（D0）。拉、自己的位移不钉墙；无来源的推只钉不伤。
   只有带升级来源的推（`FLDCombatHit::KnockbackWallStunMs`，`UpgradeWallPin`）把钉墙换成真眩晕：拿你当球踢（`push_crash` 的 `wall_stun` 0.6 s，
-  同 op 的鱼叉配方同样升级）、王牌·E（0.5 s），以及重做版千斤重锤（第三拳 0.6 s，接口已留，由下一子任务接入）；自动强化实验的撞墙眩晕也走这个升级。
+  同 op 的鱼叉配方同样升级）、王牌·E（0.5 s），以及重做版千斤重锤（第三拳的推动带 `wall_stun` 0.6 s，`FLDCombatHit::UpgradeWallPin`）；自动强化实验的撞墙眩晕也走这个升级。
   剩余推距不足 80 cm 的撞墙什么都不发生（包括拿你当球踢，原先任何撞墙都眩晕）。
   墙不受书包的每技能数量上限：每堵墙按自己的寿命存在，冷却允许几堵就立几堵。墙中点落在瞄准处地面上，阻挡体按约 `LDCreationGround::SegmentCm` 一段分段，
   每段立在其下方的可走地面上（`LineFeet`，向两侧逐段沿坡找地面），所以坡上的墙贴着坡面；客户端代理用同一算法摆放墙段。

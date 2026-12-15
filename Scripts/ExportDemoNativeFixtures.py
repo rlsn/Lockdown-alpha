@@ -406,6 +406,7 @@ def parameter_projection(parameters):
         ("COMBAT.CommitProjectileSec", "CommitProjectileMs"), ("COMBAT.CommitGroundSec", "CommitGroundMs"),
         ("COMBAT.CommitLockSec", "CommitLockMs"), ("COMBAT.PinSec", "PinMs"), ("COMBAT.PinImpact", "PinImpactP2"),
         ("COMBAT.PinImpactADRatio", "PinImpactADRatioBp"), ("COMBAT.PassivePushKeepFloor", "PushKeepFloorBp"),
+        ("COMBAT.PreInputCooldownTailSec", "PreInputCooldownTailMs"), ("COMBAT.PreInputControlTailSec", "PreInputControlTailMs"),
         ("PRESENTATION.ThreatFarDim", "ThreatFarDimBp"))}
     result["Grammar"].update({dest: rational(parameters[source]) for source, dest in (
         ("COMBAT.PinMinRemainingCm", "PinMinRemainingCm"), ("PRESENTATION.ThreatFarCm", "ThreatFarCm"),
@@ -494,7 +495,7 @@ def parameter_projection(parameters):
     result["Cards"]["RestMechanismOffers"] = parameters["REST.MechanismOffers"]
     result["Cards"]["VocabWeightBp"] = scalar(parameters["CARDS.VocabWeight"])
     result["Cards"]["OfferScoreWeightBp"] = scalar(parameters["CARDS.OfferScoreWeight"])
-    for source, dest in (('SkillScaleStrengthAD', 'SkillScaleStrengthADBp'), ('SkillScaleBrainsAP', 'SkillScaleBrainsAPBp'), ('SkillScalePhysiqueMaxHP', 'SkillScalePhysiqueMaxHPBp'), ('SkillScaleThickSkinResist', 'SkillScaleThickSkinResistBp'), ('SkillScaleAgilityAttackSpeed', 'SkillScaleAgilityP2'), ('BasicScaleStrengthAD', 'BasicScaleStrengthADBp'), ('BasicScaleBrainsAP', 'BasicScaleBrainsAPBp'), ('BasicScalePhysiqueMaxHP', 'BasicScalePhysiqueMaxHPBp'), ('BasicScaleThickSkinResist', 'BasicScaleThickSkinResistBp'), ('BasicScaleAgilityAttackSpeed', 'BasicScaleAgilityP2'), ('MalletHandsShare', 'MalletHandsShareBp')):
+    for source, dest in (('SkillScaleStrengthAD', 'SkillScaleStrengthADBp'), ('SkillScaleBrainsAP', 'SkillScaleBrainsAPBp'), ('SkillScalePhysiqueMaxHP', 'SkillScalePhysiqueMaxHPBp'), ('SkillScaleThickSkinResist', 'SkillScaleThickSkinResistBp'), ('SkillScaleAgilityAttackSpeed', 'SkillScaleAgilityP2'), ('BasicScaleStrengthAD', 'BasicScaleStrengthADBp'), ('BasicScaleBrainsAP', 'BasicScaleBrainsAPBp'), ('BasicScalePhysiqueMaxHP', 'BasicScalePhysiqueMaxHPBp'), ('BasicScaleThickSkinResist', 'BasicScaleThickSkinResistBp'), ('BasicScaleAgilityAttackSpeed', 'BasicScaleAgilityP2'), ('MalletHandsShare', 'MalletHandsShareBp'), ('DuplicateCopyShare', 'DuplicateCopyShareBp')):
         result["Cards"][dest] = scalar(parameters["CARDS." + source])
     result["Cards"]["IdleCarryMs"] = scalar(parameters["CARDS.IdleCarrySec"])
     result["Cards"]["FistSkillShareBp"] = scalar(parameters["CARDS.FistSkillShare"])

@@ -563,6 +563,13 @@ void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
     // along the facing to its composed reach (a flight and a landing are their carriers, drawn from Combat's observed effects).
     const FVector Floor = Impacts->FloorUnder(Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, -HalfHeight)));
     const FVector Chest = Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, .55f * HeightCm - HalfHeight));
+    // 二阶形态 (Phase 2E): the evolved skill's release layers grow and a gold ring opens at its feet.
+    const bool bEvolved = LDCastLook::Marks(ShownCast, LDCastLook::Evolved);
+    const float Grow = bEvolved ? LDHitVfx::EvolvedScale : 1.f;
+    if (bEvolved && Late < .3f)
+    {
+        Impacts->Play(LDSliceVfx::ESystem::RingBand, *this, Floor, Floor, LDHitVfx::EvolvedGold, 90.f * Grow, .5f, Look, Late);
+    }
     for (const LDSliceVfx::FCastLayer& Layer : LDSliceVfx::CastLayers(ShownCast, LDSliceVfx::ECastPhase::Release, bOwnBody))
     {
         if (Layer.bZapSpark) { Impacts->PlayZapRelease(At, Look, Late); continue; }
@@ -575,7 +582,7 @@ void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
         }
         const FVector End = Layer.bAlong ? Start + Ahead * (Reach > 0.f ? Reach : 200.f) : Start;
         Impacts->Play(Layer.System, *this, Start, End, LDSliceVfx::CastInkOf(Layer.Ink, ShownCast, Look),
-            Layer.bSized ? Layer.Width * Look.Size : Layer.Width, Layer.Seconds * Look.Seconds, Look, Late, false, LDImpactFx::EBudget::Release,
+            (Layer.bSized ? Layer.Width * Look.Size : Layer.Width) * Grow, Layer.Seconds * Look.Seconds, Look, Late, false, LDImpactFx::EBudget::Release,
             Layer.bDecor);
     }
     if (LDCastLook::Has(ShownCast, LDCastLook::Heal) && Late < .2f)

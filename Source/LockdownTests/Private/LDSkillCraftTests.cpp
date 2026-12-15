@@ -249,8 +249,10 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     // The blaze's damage joins the face's one package.
     const FLDDemoEffectDefinition* BuiltBlaze = FindLike(Built.Values, BlazeDamage);
     const FLDDemoEffectDefinition* BaseBlaze = FindLike(Base[0], BlazeDamage);
-    TestEqual(TEXT("Two blazes add their damage twice"), BuiltBlaze ? BuiltBlaze->BaseP2 : 0,
-        (BaseBlaze ? BaseBlaze->BaseP2 : 0) + 2 * BlazeDamage.BaseP2);
+    // Phase 2E 同名双卡: the second blaze adds 65% of its damage (CARDS.DuplicateCopyShare); its burn stacks are counts and add whole.
+    const int64 SecondBlazeP2 = BlazeDamage.BaseP2 / 10000 * 6500 + BlazeDamage.BaseP2 % 10000 * 6500 / 10000;
+    TestEqual(TEXT("Two blazes add their damage once and 65% again"), BuiltBlaze ? BuiltBlaze->BaseP2 : 0,
+        (BaseBlaze ? BaseBlaze->BaseP2 : 0) + BlazeDamage.BaseP2 + SecondBlazeP2);
     TestEqual(TEXT("Two blazes add their burn twice"), Find(Built.Values, ELDDemoEffectOp::Burn) ? Find(Built.Values, ELDDemoEffectOp::Burn)->Count : 0,
         2 * BlazeBurn.Count);
     TestNotNull(TEXT("The frost's chill rides the same hit"), Find(Built.Values, ELDDemoEffectOp::Chill));
@@ -1744,7 +1746,7 @@ bool FLDSkillCraftCommonSenseTest::RunTest(const FString& Parameters)
             Out.DistanceCm.Denominator > 0 && FMath::IsNearlyEqual(double(Out.DistanceCm.Numerator) / Out.DistanceCm.Denominator, 455., 1e-6)
             && Out.DurationMs == 260 * 10000 / 16000);
     }
-    // E: 串串电 needed an operation that does not exist; PO 2026-12-09 took it out with the other such recipes.
+    // E: the old 串串电 (糖葫芦 + 电弧) needed an operation that does not exist and stays unmatched; Phase 2E names 糖葫芦 + 传染 so.
     const TArray<FName> Skewer{FName(TEXT("build_skewer")), FName(TEXT("build_spark"))};
     bGood &= TestNull(TEXT("串串电 is gone"), LDSkillCraft::MatchRecipe(Content->Get().Recipes, EMode::Unit, Skewer));
     return bGood;
@@ -1843,11 +1845,13 @@ bool FLDSkillCraftRecipeEffectsTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(FString::Printf(TEXT("%s adds rows and no cost"), *Recipe.Id), !Recipe.Effects.IsEmpty()
             && !Recipe.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Row) { return Row.GetOp() == ELDDemoEffectOp::CraftCost; }));
     }
-    for (const TCHAR* Removed : {TEXT("recipe_inferno"), TEXT("recipe_meteor"), TEXT("recipe_spring"), TEXT("recipe_steam"),
+    // Phase 2E reuses the retired ids (and their icons) for two-card recipes built from existing operations
+    // (SkillCraft.NewRecipes checks each one).
+    for (const TCHAR* Reused : {TEXT("recipe_inferno"), TEXT("recipe_meteor"), TEXT("recipe_spring"), TEXT("recipe_steam"),
         TEXT("recipe_pickpocket"), TEXT("recipe_fire_and_water"), TEXT("recipe_switcheroo"), TEXT("recipe_live_skewer"), TEXT("recipe_blood_bull")})
     {
-        bGood &= TestFalse(FString::Printf(TEXT("%s is gone"), Removed),
-            Definitions.Recipes.ContainsByPredicate([Removed](const FLDDemoRecipeDefinition& Recipe) { return Recipe.Id == Removed; }));
+        const FLDDemoRecipeDefinition* Row = Definitions.Recipes.FindByPredicate([Reused](const FLDDemoRecipeDefinition& Recipe) { return Recipe.Id == Reused; });
+        bGood &= TestTrue(FString::Printf(TEXT("%s names two cards"), Reused), Row && Row->Cards.Num() == 2);
     }
     bGood &= TestTrue(TEXT("The AI weighs a recipe"), Definitions.Parameters.AI.RecipeScore > 0);
     // 游击's blink_back needs somewhere to return to: it acts on a flight and nowhere else, in the hover and the composed skill.

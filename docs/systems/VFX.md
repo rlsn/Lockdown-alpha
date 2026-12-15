@@ -110,6 +110,10 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
 - **战术专精的施法染色**（Phase 2A，`LDCastLook::Tactical`，`Threat` 字节第 4 位，观察协议 43）：槽设为战术专精的释放由服务器标记（`LDCombatObservation`，按 `NonAttackActives`），
   本人按自己的构筑同样标记；`LDHitVfx::CastLookOf` 把整段施法的默认墨色换成高明度青白 `LDHitVfx::TacticalTint`（护盾蓝提亮），原元素色降为点缀。
   重档的热环仍按控制 / 位移标记着色。弹道本身（`FLDObservedProjectileView`）不带此标记，未染色——未实机验证。
+- **二阶形态**（Phase 2E，`LDCastLook::Evolved`，`Threat` 字节第 7 位，观察协议 45）：没有配方要求的 2 张同名牌装在同一技能上时（`LDSkillCraft::SkillEvolved`），
+  服务器与本人构筑都标记这次释放；`ULDHumanoidVisualComponent::UpdateRelease` 把出手各层宽度 ×`LDHitVfx::EvolvedScale` 1.25 并在脚下开一圈金色 `RingBand`，
+  `LDHitVfx::CastLookOf` 在没有副色时取金色 `EvolvedGold` 作副色；每局每个技能第一次以二阶释放时本人另播升级金浪（`LDHitFeel::AdvanceEvolveRite`）。
+  只复用现有系统改尺寸与颜色，方案没给具体形态，未实机验证。
 - **王牌·E 开放仪式**（仅本人，`LDHitFeel::AdvanceAceRite`，`ALDCharacter`）：同一局里第三个技能槽开放（R2）时在脚下播放升级的金色 `LevelUp` 身体事件；
   此后第一次放 E 镜头向后推 10 cm（`LDHitFeel::AceRecoilKickCm`，减少效果时 ×0.45）。只复用现有资源，未实机验证。
 - **威胁档**（`LDCastLook::Compose`，阈值在 `content.json` 的 `PRESENTATION.Threat*`）：重 `Heavy` = 有控制或位移标记，或伤害占比 / 大范围伤害达到阈值；打击 `Strike` = 其余有伤害或区域的；无害 `None`。

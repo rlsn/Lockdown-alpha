@@ -33,6 +33,7 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 | 状态开始 | 增益（架势、强化普攻）、减益（减速、攻速降低、易伤）、缴械与沉默、嘲讽，和硬控同样一次一响；可见身体（含本人）升级随 `SetLevel` 上升响 `LevelUpOther`，本人另有升级提示 |
 | 造物与世界 | 造物出现或自然结束（`LDAudioFeel::CreationEdgeCue`：碎片、火场、书包、传单、他人的飞行物进入视野、投掷物落地）；破坏物开始爆开（`StartBurst`，按视野）；他人阵亡血爆在 0.5 s 内进入视野，本人没有活着的身体或就在血爆处时不响；电场每次咬人在第一个被咬的身体上响一下 |
 | 王牌·E 开放仪式 | 本人 R2 开放 E 时播放降调的 `UIToggleAttack`（上膛声，`LDAudioFeel::AceBoltPitch`），之后第一次放 E 播放降调的 `PropBlast`（低频炮口音，`LDAudioFeel::AceMuzzlePitch`），时机由 `LDHitFeel::AdvanceAceRite` 决定。复用现有录音，只改音高；未实机试听 |
+| 二阶形态（Phase 2E） | `LDCastLook::Evolved` 的释放在技能出手声上叠一声升调的 `UIGain`（`LDAudioFeel::EvolvedAccentPitch` ×1.25，增益 0.45）；每局每个技能第一次以二阶释放时本人另播升调的 `LevelUp`（`LDAudioFeel::EvolveRite`，×1.18）。复用现有录音，只改音高；未实机试听 |
 | 弹道速度外观 | 方向技能弹道进入视野时按速度档（`LDAudioFeel::FlightTierVoiceOf`，档位见[技能架构](SKILL_ARCHITECTURE.md#构筑预览与弹速)）：破风是升调的 `FlightPass` 啸叫，超音速是更高的啸叫加降调的 `PropBlast` 音爆；标准与重慢不加声。复用现有录音，只改音高 |
 | 钉墙闷响（Phase 2C） | 被钉墙的身体（`ELDObservedBodyHitFx::WallPin*`，只发给看得见它的观察者）：降调的 `HitFinisher` 闷响（×0.62）叠材质点缀（`LDAudioFeel::WallPinVoiceOf`：水泥墙降调 `PropBreak`、栏杆 `PropSparks` 火花、筑墙降调 `BagLand`）。复用现有录音，只改音高；未实机试听 |
 | 重招危险框静音（Phase 2C） | 他人重招的前摇离本人身体超过 `PRESENTATION.ThreatFarCm` 400 cm 时不放蓄力声 `CastCharge`（`LDCastLook::DangerFrameOf` 的 `bMuted`），与地面危险框压暗同一判定 |

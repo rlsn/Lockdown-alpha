@@ -64,6 +64,8 @@ private:
     float KickCm = 0.f;
     // The 王牌·E unlock rite (LDHitFeel::AdvanceAceRite): the R2 unlock and the first E release after it.
     LDHitFeel::FAceRite AceRite;
+    // 二阶形态跃迁 (LDHitFeel::AdvanceEvolveRite): the first evolved release of each own skill in a match.
+    LDHitFeel::FEvolveRite EvolveRite;
     // The own predicted swing (LDHitFeel::AdvanceSwing) for SwingLife, and the content's basic windup it shows until the
     // authority reports one.
     LDHitFeel::FSwingPrediction Swing;

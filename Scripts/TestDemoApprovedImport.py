@@ -137,7 +137,18 @@ RECIPE_NAMES = {
     "recipe_guerrilla": "游击",
     "recipe_heavy_armor": "重甲",
     "recipe_battering_ram": "撞城锤",
-    "recipe_fired_up": "杀红眼"}
+    "recipe_fired_up": "杀红眼",
+    # Phase 2E: ten two-card recipes from existing operations (docs/demo/CONTENT_AND_BALANCE.md).
+    "recipe_inferno": "炼狱",
+    "recipe_steam": "蒸汽",
+    "recipe_meteor": "陨石",
+    "recipe_switcheroo": "调包",
+    "recipe_pickpocket": "扒手",
+    "recipe_live_skewer": "串串电",
+    "recipe_blood_bull": "放血枪",
+    "recipe_fire_and_water": "火水两重天",
+    "recipe_spring": "清泉",
+    "recipe_bulwark": "铁桶阵"}
 # Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s) before its slot's Phase 2A
 # skeleton scales it (test_all_crafted_delivery_values).
 CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 25, 5), "directional": ("DirectionProjectile", 800, r(".2"), 25, 5),
@@ -424,7 +435,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("CARDS.SkillScaleAgilityAttackSpeed", "points", "24"), ("CARDS.BasicScaleStrengthAD", "ratio", ".05"),
             ("CARDS.BasicScaleBrainsAP", "ratio", ".05"), ("CARDS.BasicScalePhysiqueMaxHP", "ratio", ".0015"),
             ("CARDS.BasicScaleThickSkinResist", "ratio", ".055"), ("CARDS.BasicScaleAgilityAttackSpeed", "points", "6"),
-            ("CARDS.MalletHandsShare", "ratio", ".25"),
+            ("CARDS.MalletHandsShare", "ratio", ".25"), ("CARDS.DuplicateCopyShare", "ratio", ".65"),
             ("COMBAT.BurnPerSec", "points", "4.5"), ("COMBAT.BurnAPRatioPerSec", "ratio", ".03"),
             ("COMBAT.BurnTickSec", "ms", ".5"), ("COMBAT.BurnSec", "ms", "3"),
             ("MILESTONE.StockpileShieldMaxHPRatio", "ratio", ".2"), ("MILESTONE.DamagedMomentumRatio", "ratio", ".75"),
@@ -464,6 +475,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("COMBAT.CommitProjectileSec", "ms", ".35"), ("COMBAT.CommitGroundSec", "ms", ".45"), ("COMBAT.CommitLockSec", "ms", ".5"),
             ("COMBAT.PinMinRemainingCm", "cm", "80"), ("COMBAT.PinSec", "ms", ".25"), ("COMBAT.PinImpact", "points", "30"),
             ("COMBAT.PinImpactADRatio", "ratio", ".3"), ("COMBAT.PassivePushKeepFloor", "ratio", ".58"),
+            # Phase 2E pre-input tails: a press inside a cooldown's last 0.2 s or a hard control's last 0.25 s waits and fires.
+            ("COMBAT.PreInputCooldownTailSec", "ms", ".2"), ("COMBAT.PreInputControlTailSec", "ms", ".25"),
             ("COMBAT.ConductRatio", "ratio", "1.5"),
             ("COMBAT.OverloadRatio", "ratio", "1.5"),
             ("COMBAT.MeltRatio", "ratio", "2"),
@@ -703,15 +716,20 @@ class ApprovedDemoData(unittest.TestCase):
         self.assertEqual([row["id"] for row in self.data["cards"]],
                          sorted([*CARD_FRAMES, *BUILD_FRAMES], key=lambda identity: self.catalog.definition(identity)["native_id"]))
         self.assertEqual([row["id"] for row in self.data["recipes"]], list(RECIPE_NAMES))
-        # PO 2026-12-09: every recipe has a real effect (no name-only recipe); the ones whose ops do not exist yet are out.
+        # PO 2026-12-09: every recipe has a real effect (no name-only recipe). Phase 2E reuses the nine ids then removed for
+        # two-card recipes built from existing operations; none of them names a card the next subtask reworks.
         for row in self.data["recipes"]:
             with self.subTest(recipe=row["id"]):
                 self.assertTrue(row["effects"] and all("opcode" in effect for effect in row["effects"]))
                 self.assertNotIn("craft_cost", {effect["op"] for effect in row["effects"]})
-        for removed in ("recipe_inferno", "recipe_meteor", "recipe_spring", "recipe_steam", "recipe_pickpocket",
-                        "recipe_fire_and_water", "recipe_switcheroo", "recipe_live_skewer", "recipe_blood_bull"):
-            self.assertNotIn(removed, {row["id"] for row in self.data["recipes"]})
-            self.assertNotIn(removed, {row["id"] for row in self.data["display"]})
+        reworked = {"build_rapid_fire", "build_hot_hand", "build_flop", "build_hit_back", "build_iron_head", "build_refresh",
+                    "build_tonnage", "build_mend", "card_punch_heal", "card_crowd_hit", "build_quick_brain", "build_juggle",
+                    "card_kill_streak", "card_muscle_memory", "card_practice"}
+        for row in self.data["recipes"][20:]:
+            with self.subTest(recipe=row["id"]):
+                self.assertEqual(len(row["cards"]), 2)
+                self.assertFalse(reworked & {entry["card"] for entry in row["cards"]})
+        self.assertGreaterEqual(len({entry["card"] for row in self.data["recipes"] for entry in row["cards"]}), 34)
         for identity, (_, form, kind) in BUILD_FRAMES.items():
             self.assertEqual((self.catalog.definition(identity)["form"], self.catalog.definition(identity)["type"]), (form, kind))
         previous = 199

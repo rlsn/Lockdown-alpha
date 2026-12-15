@@ -207,11 +207,12 @@ TArray<ELDDemoElement, TInlineAllocator<5>> LDCastLook::Accents(uint8 Packed)
 
 FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, int64 AreaBp,
     TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm,
-    bool bTactical, bool bAce)
+    bool bTactical, bool bAce, bool bEvolved)
 {
     FLDObservedCastView Out;
     Out.Delivery = uint8(Target.Mode) + 1;
     if (bTactical) { Out.Threat |= Tactical; }
+    if (bEvolved) { Out.Threat |= Evolved; }
     if (const FHeavyMove Heavy = HeavyMoveOf(Values, Threat.DisplaceCm, bAce); Heavy.bHeavy)
     { Out.Threat |= uint8(Commit | (Heavy.bControl ? CommitControl : 0)); }
     Out.Elements = ElementsOf(Cards);

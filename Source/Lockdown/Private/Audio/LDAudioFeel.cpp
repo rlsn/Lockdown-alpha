@@ -104,6 +104,8 @@ void LDAudioFeel::Release(const UObject& BodyContext, bool bOwnBody, const FLDOb
     Audio->PlaySkillRelease(Voice.Delivery, !bOwnBody, At, Gain);
     if (Voice.Element != ELDSkillVoice::None && Audio->HasOwnSkillRelease(Voice.Element)) { Audio->PlaySkillRelease(Voice.Element, !bOwnBody, At, .6f * Gain); }
     if (Voice.Module != ELDAudioCue::None) { Audio->PlayAt(Voice.Module, At, ModuleGain * Gain); }
+    // 二阶形态 (Phase 2E): an evolved skill's release carries a raised shimmer over its voice (an existing recording re-pitched).
+    if (LDCastLook::Marks(Cast, LDCastLook::Evolved)) { Audio->PlayAt(EvolvedAccentCue, At, EvolvedAccentGain * Gain, EvolvedAccentPitch); }
 }
 
 void LDAudioFeel::Impact(const UObject& BodyContext, ELDObservedHitLook Look, uint8 HitFlags, bool bFinisher, const FLDObservedCastView& Cast,
@@ -292,6 +294,11 @@ void LDAudioFeel::AceRite(const UObject& Context, bool bShot, const FVector& At)
     float Pitch = 1.f;
     const ELDAudioCue Cue = AceRiteCue(bShot, Pitch);
     if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->PlayAt(Cue, At, 1.f, Pitch); }
+}
+
+void LDAudioFeel::EvolveRite(const UObject& Context, const FVector& At)
+{
+    if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->PlayAt(ELDAudioCue::LevelUp, At, 1.f, EvolveRitePitch); }
 }
 
 void LDAudioFeel::FlightTier(const UObject& Context, bool bOwn, uint8 Tier, const FVector& At)

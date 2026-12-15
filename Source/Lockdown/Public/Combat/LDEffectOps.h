@@ -98,4 +98,11 @@ namespace LDEffectOps
     LOCKDOWN_API const TCHAR* FixedStorage(EFieldKind Unit);
     // The JSON unit of a rational kind ("cm", ...), or null for the other kinds.
     LOCKDOWN_API const TCHAR* RationalUnit(EFieldKind Unit);
+
+    // Phase 2E 同名双卡: a further copy's row at ShareBp of its strength (CARDS.DuplicateCopyShare). It scales the additive
+    // magnitudes its field rows name: amounts (points, health, momentum), coefficients and shares (ratio fields), push, pull
+    // and dash distances, and the length of a stun or a slow. Cadence, counts, radii, angles, speeds, thresholds, factors of a
+    // shape (reshape, flight), costs (craft_cost, hp_cost, control_guard's kept share) and ops read by their own hooks
+    // (CustomFields) stay as authored. A share of 10000 or more changes nothing.
+    LOCKDOWN_API void ScaleCopy(FLDDemoEffectDefinition& Effect, int64 ShareBp);
 }

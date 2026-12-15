@@ -253,8 +253,9 @@ bool FLDSkillCraftInvariantOrderTest::RunTest(const FString& Parameters)
 }
 
 // (c) N copies of one card cost exactly N x its bound cost and follow each payload's merge rule (COMBAT_AND_GROWTH 白板技能合成):
-// damage, zone damage, shield and heal packages, burn/breach/zone-burn stacks, stun/slow durations, knockback, pull and
-// dash-back distances and momentum gains add N times; an area takes the largest radius with its duration and pulses N
+// damage, zone damage, shield and heal packages, stun/slow durations, knockback, pull and dash-back distances and momentum
+// gains add once per copy (Phase 2E: the second and later copies at CARDS.DuplicateCopyShare unless their recipe asks for them);
+// burn/breach/zone-burn stacks add N times; an area takes the largest radius with its duration and pulses N
 // times; a bag adds its duration, a trap lays one mine per copy with one copy's life, both keep their largest radius and
 // the throw's impact; a shield keeps its longest duration; elements and the other once-only payloads stay one row. (d) The composed cost
 // and times never fall below the blank's.
@@ -286,6 +287,28 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                 FComposed Composed;
                 FString Error;
                 if (!TestTrue(Label + TEXT(" composes ") + Error, Compose(*Content, *Blank, Copies, Level, Composed, Error))) { bGood = false; continue; }
+                // Phase 2E 同名双卡: the second and later copies add CARDS.DuplicateCopyShare of their amounts, unless the recipe
+                // these copies complete asks for them (LDSkillCraft::CopyShareBp); counts, radii and costs stay whole.
+                TArray<FName> Ids;
+                Ids.Init(FName(*Card->Id), int32(N));
+                const int32 RecipeCopies = LDSkillCraft::RecipeCopiesOf(LDSkillCraft::MatchRecipe(Content->Get().Recipes, Blank->Target.Mode, Ids), FName(*Card->Id));
+                TArray<int64> Shares;
+                int64 ShareSumBp = 0;
+                for (int32 Copy = 0; Copy < int32(N); ++Copy)
+                {
+                    Shares.Add(LDSkillCraft::CopyShareBp(Copy, RecipeCopies, Content->Get().Parameters.Cards.DuplicateCopyShareBp));
+                    ShareSumBp += Shares.Last();
+                }
+                const auto Total = [&Shares](int64 Value, bool bTime = false)
+                {
+                    int64 Sum = 0;
+                    for (const int64 Bp : Shares)
+                    {
+                        const int64 Part = Bp >= 10000 || Value <= 0 ? Value : Value / 10000 * Bp + Value % 10000 * Bp / 10000;
+                        Sum += bTime && Value > 0 ? FMath::Max<int64>(1, Part) : Part;
+                    }
+                    return Sum;
+                };
                 bGood &= TestEqual(Label + TEXT(": momentum"), Composed.Values.MomentumCostP2, Base->MomentumCostP2 + N * Cost.MomentumP2);
                 bGood &= TestEqual(Label + TEXT(": cooldown"), Composed.Values.CooldownMs, Base->CooldownMs + N * Cost.CooldownMs);
                 bGood &= TestEqual(Label + TEXT(": windup"), Composed.WindupMs, Blank->WindupMs + N * Cost.WindupMs);
@@ -301,14 +324,14 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                     switch (Op)
                     {
                     case ELDDemoEffectOp::Shield:
-                        bGood &= TestEqual(Row + TEXT("shield base"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + N * Authored.BaseP2);
+                        bGood &= TestEqual(Row + TEXT("shield base"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + Total(Authored.BaseP2));
                         bGood &= TestEqual(Row + TEXT("shield duration is the longest"), Got->DurationMs,
                             FMath::Max(Had ? Had->DurationMs : 0, Authored.DurationMs));
                         break;
                     case ELDDemoEffectOp::Heal:
                     case ELDDemoEffectOp::MomentumGain:
                     case ELDDemoEffectOp::MomentumSteal:
-                        bGood &= TestEqual(Row + TEXT("amount"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + N * Authored.BaseP2);
+                        bGood &= TestEqual(Row + TEXT("amount"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + Total(Authored.BaseP2));
                         break;
                     case ELDDemoEffectOp::Zone:
                         bGood &= TestTrue(Row + TEXT("zone radius is the largest"), SameCm(Got->RadiusCm,
@@ -341,7 +364,8 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                     case ELDDemoEffectOp::DashBack:
                     {
                         FLDDemoRational Want = Authored.DistanceCm;
-                        Want.Numerator *= N;
+                        Want.Numerator *= ShareSumBp;
+                        Want.Denominator *= 10000;
                         if (Had && Had->DistanceCm.Denominator > 0)
                         {
                             Want.Numerator = Want.Numerator * Had->DistanceCm.Denominator + Had->DistanceCm.Numerator * Want.Denominator;
@@ -355,22 +379,23 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                         break;
                     case ELDDemoEffectOp::Damage:
                     case ELDDemoEffectOp::ZoneDamage:
-                        bGood &= TestEqual(Row + TEXT("base"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + N * Authored.BaseP2);
-                        bGood &= TestEqual(Row + TEXT("AD"), Got->ADRatioBp, (Had ? Had->ADRatioBp : 0) + N * Authored.ADRatioBp);
-                        bGood &= TestEqual(Row + TEXT("AP"), Got->APRatioBp, (Had ? Had->APRatioBp : 0) + N * Authored.APRatioBp);
-                        bGood &= TestEqual(Row + TEXT("max HP"), Got->MaxHPRatioBp, (Had ? Had->MaxHPRatioBp : 0) + N * Authored.MaxHPRatioBp);
+                        bGood &= TestEqual(Row + TEXT("base"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + Total(Authored.BaseP2));
+                        bGood &= TestEqual(Row + TEXT("AD"), Got->ADRatioBp, (Had ? Had->ADRatioBp : 0) + Total(Authored.ADRatioBp));
+                        bGood &= TestEqual(Row + TEXT("AP"), Got->APRatioBp, (Had ? Had->APRatioBp : 0) + Total(Authored.APRatioBp));
+                        bGood &= TestEqual(Row + TEXT("max HP"), Got->MaxHPRatioBp, (Had ? Had->MaxHPRatioBp : 0) + Total(Authored.MaxHPRatioBp));
                         break;
                     case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Breach:
                         bGood &= TestEqual(Row + TEXT("stacks"), int64(Got->Count), int64(Had ? Had->Count : 0) + N * int64(Authored.Count));
                         break;
                     case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Slow:
-                        bGood &= TestEqual(Row + TEXT("duration"), Got->DurationMs, (Had ? Had->DurationMs : 0) + N * Authored.DurationMs);
+                        bGood &= TestEqual(Row + TEXT("duration"), Got->DurationMs, (Had ? Had->DurationMs : 0) + Total(Authored.DurationMs, true));
                         break;
                     case ELDDemoEffectOp::Knockback:
                     {
                         // Distances add: N x the card's own (over its denominator) plus the blank's.
                         FLDDemoRational Want = Authored.DistanceCm;
-                        Want.Numerator *= N;
+                        Want.Numerator *= ShareSumBp;
+                        Want.Denominator *= 10000;
                         if (Had && Had->DistanceCm.Denominator > 0)
                         {
                             Want.Numerator = Want.Numerator * Had->DistanceCm.Denominator + Had->DistanceCm.Numerator * Want.Denominator;

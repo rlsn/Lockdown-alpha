@@ -227,6 +227,18 @@ namespace LDSkillCraft
     LOCKDOWN_API bool RecipeRows(const FLDDemoRecipeDefinition& Recipe, ELDDemoTargetMode Delivery, int64 PerLevelBp, uint8 Level,
         TArray<FLDDemoEffectDefinition>& Out);
 
+    // Phase 2E 同名双卡: the copies of Card a recipe asks for (0 without a recipe or when it names another card).
+    LOCKDOWN_API int32 RecipeCopiesOf(const FLDDemoRecipeDefinition* Recipe, FName Card);
+    // The share a copy of a card adds on its host (LDEffectOps::ScaleCopy): 10000 for the first copy and for every copy the
+    // host's completed recipe asks for, DuplicateShareBp (CARDS.DuplicateCopyShare) for each further one. CopyIndex counts from 0.
+    LOCKDOWN_API int64 CopyShareBp(int32 CopyIndex, int32 RecipeCopies, int64 DuplicateShareBp);
+    // 二阶形态 (Phase 2E): a crafted skill holding a second copy of one build card that its recipe does not ask for (the skill's
+    // look and sound step up a tier, LDCastLook::Evolved). Cards: the build cards on the skill, one entry per copy.
+    LOCKDOWN_API bool HasEvolvedPair(TConstArrayView<FName> Cards, const FLDDemoRecipeDefinition* Recipe);
+    // The same read over the cards Projection installs on the learned skill Active (of Delivery).
+    LOCKDOWN_API bool SkillEvolved(const FLDAttributeProjection& Projection, FName Active, const FLDDemoContentDefinitions& Content,
+        ELDDemoTargetMode Delivery);
+
     // Folds one installed copy's level-grown effects into the host's terms:
     //   damage               base and every ratio add into the face's one package, resolved as one hit;
     //   zone_damage          base and every ratio add into the one package;

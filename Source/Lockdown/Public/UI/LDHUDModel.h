@@ -369,6 +369,9 @@ namespace LDHUD
     // The receipts of CardTriggers to tell now: serial above Told and no older than FreshMs at NowMs (a late view or a
     // first view after a reconnect tells nothing stale), oldest first. Told advances past every receipt seen.
     LOCKDOWN_API TArray<FLDCardTriggerCue> FreshCardTriggers(TConstArrayView<FLDCardTriggerCue> CardTriggers,uint32& Told,int64 NowMs,int64 FreshMs);
+    // Whether a card trigger flashes the skill slot it rode gold: a punch's free cast does; an encore's repeat (Phase 2E) and a
+    // trigger without a host skill do not.
+    LOCKDOWN_API bool CardTriggerFlashesSlot(const FLDCardTriggerCue& Cue);
     // One-line answer to a refused hotspot ballot.
     LOCKDOWN_API FString DailyVoteText(ELDDailyVoteResult Result);
     // The eight-way compass word of a ground direction (world -Y is north, +X east, as the minimap's 固定正北); empty for zero.

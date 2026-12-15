@@ -435,6 +435,16 @@ int64 LDCombatSourceRules::PassivePushKeepBp(int64 ResistSumBp, int64 FloorBp)
     return FMath::Max(Floor,int64(10000)*10000/(10000+Sum));
 }
 
+int64 LDCombatSourceRules::MalletBonusBp(double UncappedPerSec, double ThresholdPerSec, int64 RatioBpSum, int64 CapBp, int64 ShareBp)
+{
+    if (!(ThresholdPerSec>0.) || !FMath::IsFinite(UncappedPerSec) || UncappedPerSec<=ThresholdPerSec || RatioBpSum<=0) { return 0; }
+    // Whole percents over the threshold, bounded so the product stays inside int64 long before the cap.
+    const int64 ExcessPercent=FMath::Min<int64>(int64(FMath::FloorToDouble((UncappedPerSec-ThresholdPerSec)/ThresholdPerSec*100.+1e-9)),1000000);
+    const int64 Raw=ExcessPercent*FMath::Min<int64>(RatioBpSum,1000000);
+    const int64 Shared=Raw/10000*FMath::Clamp<int64>(ShareBp,0,10000)+Raw%10000*FMath::Clamp<int64>(ShareBp,0,10000)/10000;
+    return FMath::Clamp<int64>(Shared,0,FMath::Max<int64>(CapBp,0));
+}
+
 int64 LDCombatSourceRules::CommitWindowMs(const FLDDemoGrammarParameters& Grammar, ELDDemoTargetMode Mode)
 {
     switch (Mode)

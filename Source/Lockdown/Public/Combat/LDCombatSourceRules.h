@@ -242,6 +242,10 @@ namespace LDCombatSourceRules
     // 1 / (1 + sum) of its distance, never below FloorBp (COMBAT.PassivePushKeepFloor). Only an active stance (扎马步) stops
     // a push whole, outside this formula.
     LOCKDOWN_API int64 PassivePushKeepBp(int64 ResistSumBp, int64 FloorBp);
+    // 千斤重锤 (Phase 2E): the third punch's damage and push bonus (bp) from attack speed past the card's threshold. Every whole
+    // percent the uncapped rate stands above ThresholdPerSec adds RatioBpSum (the copies' convert_ratio, 65% for a second copy),
+    // CARDS.MalletHandsShare when 手比脑快 also converts (ShareBp), at most CapBp (max_ratio). No crit is granted any more.
+    LOCKDOWN_API int64 MalletBonusBp(double UncappedPerSec, double ThresholdPerSec, int64 RatioBpSum, int64 CapBp, int64 ShareBp);
     // A heavy move's commitment window by its carrier (COMBAT.Commit*): a flight or a line CommitProjectileMs, a ground point,
     // cone or self area CommitGroundMs, a locked target CommitLockMs; 0 for a dash.
     LOCKDOWN_API int64 CommitWindowMs(const FLDDemoGrammarParameters& Grammar, ELDDemoTargetMode Mode);

@@ -19,6 +19,7 @@
 #include "Combat/LDTacticalRules.h"
 #include "Combat/LDDamageRecap.h"
 #include "Combat/LDSkillCraft.h"
+#include "Combat/LDEffectOps.h"
 #include "Combat/LDChainRules.h"
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatKeywords.h"
@@ -2898,7 +2899,7 @@ FString LDHUD::MilestoneRule(const FLDDemoContentParameters& P,ELDMilestoneStat 
     case ELDMilestoneStat::Strength:
         if(Tier==1){return FString::Printf(TEXT("普攻打生命低于 %s 的野怪必定暴击。"),*HudPercent(M.FinisherHPBp));}
         if(Tier==2){return TEXT("普攻暴击时直接算作第三段。");}
-        if(Tier==3){return FString::Printf(TEXT("第三段普攻命中徽章携带者积一层，%s内积满 %lld 层就打落他的徽章，他 %s内捡不回来。"),
+        if(Tier==3){return FString::Printf(TEXT("第三段普攻命中徽章携带者积一层（一拳最多一层），%s内积满 %lld 层就打落他的徽章，他 %s内捡不回来。"),
             *HudSeconds(M.PickpocketWindowMs),M.PickpocketStacks,*HudSeconds(M.PickpocketRegrabMs));}
         break;
     case ELDMilestoneStat::Brains:
@@ -3794,7 +3795,10 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
     const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(Content.Parameters,Progression.Level,Stats.ADP2,Stats.APP2,
         Stats.ResistP2);
-    return LDCastLook::Compose(Terms.Target,Terms.Values,10000,Definitions,Threat,EffectiveFlightRangeCm,bTactical,Terms.bAce);
+    // 二阶形态 (Phase 2E): the same read Combat publishes (LDSkillCraft::SkillEvolved) over the own cards on this skill.
+    const bool bEvolved=LDSkillCraft::HasEvolvedPair(Cards,LDSkillCraft::MatchRecipe(Content.Recipes,Crafted->Target.Mode,Cards,
+        InstalledBuildElements(Progression,DefinitionId,&Content)));
+    return LDCastLook::Compose(Terms.Target,Terms.Values,10000,Definitions,Threat,EffectiveFlightRangeCm,bTactical,Terms.bAce,bEvolved);
 }
 namespace
 {
@@ -4259,17 +4263,24 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
     TArray<FHeld> Held;
     TArray<FName,TInlineAllocator<16>> Distinct;
     const int64 GrowBp=LDSkillGrowth::FactorBp(P.SkillGrowthPerLevelBp,Stats.Level);
+    TArray<FName,TInlineAllocator<16>> CopiesSeen;
     for(const FLDCardInstanceView& Instance:Build.Cards)
     {
         if(!Instance.IsInstalled()||Instance.Target.Kind!=ELDCardTargetKind::Body){continue;}
         const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Instance.DefinitionId);
         if(!Definition){continue;}
         Distinct.AddUnique(Instance.DefinitionId);
+        // Phase 2E 同名双卡: a further copy of a body card adds CARDS.DuplicateCopyShare of its numbers, as Combat reads it.
+        int32 CopyIndex=0;
+        for(const FName Seen:CopiesSeen){CopyIndex+=Seen==Instance.DefinitionId?1:0;}
+        CopiesSeen.Add(Instance.DefinitionId);
+        const int64 CopyBp=LDSkillCraft::CopyShareBp(CopyIndex,0,P.Cards.DuplicateCopyShareBp);
         for(const FLDDemoEffectDefinition& Authored:Definition->Effects)
         {
             FHeld& Row=Held.AddDefaulted_GetRef();
             Row.Card=Instance.DefinitionId;Row.Definition=Definition;
             if(GrowBp<=0||!LDSkillGrowth::GrowEffect(Authored,GrowBp,Row.Effect)){Row.Effect=Authored;}
+            LDEffectOps::ScaleCopy(Row.Effect,CopyBp);
         }
     }
     const auto With=[&Held](ELDDemoEffectOp Op){TArray<const FHeld*> Rows;for(const FHeld& Row:Held){if(Row.Effect.GetOp()==Op){Rows.Add(&Row);}}return Rows;};
@@ -4289,13 +4300,14 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
     // 千斤重锤 and 先出手 together keep CARDS.MalletHandsShare of their conversions.
     const TArray<const FHeld*> Mallets=With(ELDDemoEffectOp::HeavyMallet),Hands=With(ELDDemoEffectOp::OvercapExtraHit);
     const int64 PairBp=!Mallets.IsEmpty()&&!Hands.IsEmpty()?FMath::Clamp<int64>(P.Cards.MalletHandsShareBp,0,10000):10000;
+    // Phase 2E: 千斤重锤 grows the third punch only, at most its max_ratio (LDCombatSourceRules::MalletBonusBp, as Combat).
     int64 MalletBp=0;
-    for(const FHeld* Row:Mallets)
+    if(!Mallets.IsEmpty())
     {
-        const double Threshold=Rate(Row->Effect.ExtraDistanceCm);
-        if(Threshold>0.&&Overcap>Threshold){MalletBp+=int64(FMath::FloorToDouble((Overcap-Threshold)/Threshold*100.+1e-9))*Row->Effect.RatioBp;}
+        int64 RatioSum=0,CapBp=0;
+        for(const FHeld* Row:Mallets){RatioSum+=Row->Effect.RatioBp;CapBp=FMath::Max(CapBp,Row->Effect.MultiplierBp);}
+        MalletBp=LDCombatSourceRules::MalletBonusBp(Overcap,Rate(Mallets[0]->Effect.ExtraDistanceCm),RatioSum,CapBp,PairBp);
     }
-    MalletBp=Share(MalletBp,PairBp);
     int64 ExtraBp=0;
     for(const FHeld* Row:Hands)
     {
@@ -4372,9 +4384,8 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
     if(MalletBp>0)
     {Grow(Mallets[0]->Card,Name(Mallets[0]->Card),10000+MalletBp,FString::Printf(TEXT("攻速 %.2f 超过 %.2f"),Overcap,Rate(Mallets[0]->Effect.ExtraDistanceCm)));}
     if(ChargeBp>0){Grow(With(ELDDemoEffectOp::IdleCharge)[0]->Card,Name(With(ELDDemoEffectOp::IdleCharge)[0]->Card),10000+ChargeBp,ChargeDetail);}
-    const bool bSureCrit=!Mallets.IsEmpty();
-    if((bSureCrit||Stats.CritChanceBp>0)&&CritBp>10000)
-    {Grow(NAME_None,TEXT("暴击"),CritBp,bSureCrit?FString::Printf(TEXT("第三拳必定暴击（%s）"),*Name(Mallets[0]->Card)):FString::Printf(TEXT("暴击时（暴击率 %s）"),*HudPercent(Stats.CritChanceBp)));}
+    if(Stats.CritChanceBp>0&&CritBp>10000)
+    {Grow(NAME_None,TEXT("暴击"),CritBp,FString::Printf(TEXT("暴击时（暴击率 %s）"),*HudPercent(Stats.CritChanceBp)));}
     if(ExtraBp>0)
     {AddRow(EBreakdownKind::CardDamage,Hands[0]->Card,Name(Hands[0]->Card),10000,Share(Running,ExtraBp),FString::Printf(TEXT("多打一下 %s 的期望"),*HudPercent(ExtraBp)));}
     if(CardTerm>0){AddRow(EBreakdownKind::CardTerm,NAME_None,FString::Printf(TEXT("卡牌加成 · %d 张"),Distinct.Num()),10000,CardTerm,FString::Join(Split,TEXT("  ")));}
@@ -4410,15 +4421,15 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
             Shown=Up;
         }
     }
-    // The sustained rate: each step's punch with the cards that act on it, the crit at its chance (certain on the third
-    // step with 千斤重锤), 先出手's expected extra punch, plus what lands beside every punch, at the attack speed.
+    // The sustained rate: each step's punch with the cards that act on it (千斤重锤 on the third step only), the crit at its
+    // chance, 先出手's expected extra punch, plus what lands beside every punch, at the attack speed.
     const int64 ChanceBp=FMath::Clamp<int64>(Stats.CritChanceBp,0,10000);
     int64 Cycle=0;
     for(uint8 Step=1;Step<=3;++Step)
     {
         int64 Hit=Punch(Step)+Gouge;
-        if(MalletBp>0){Hit=Share(Hit,10000+MalletBp);}
-        const int64 StepCritBp=Step==3&&bSureCrit?CritBp:10000+Share(CritBp-10000,ChanceBp);
+        if(MalletBp>0&&Step==3){Hit=Share(Hit,10000+MalletBp);}
+        const int64 StepCritBp=10000+Share(CritBp-10000,ChanceBp);
         Hit=Share(Hit,StepCritBp);
         Hit+=Share(Hit,ExtraBp);
         Cycle+=Hit+CardTerm+Layer+Fuel+(Step==3?Crush:0);
@@ -4578,6 +4589,9 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         LDSkillCraft::ApplyPassives(Passives,Target,Grown,NoPull);
     }
     const int64 N=FMath::Max(1,Copies);
+    // Phase 2E 同名双卡: the second and later copies add CARDS.DuplicateCopyShare of their amounts (LDEffectOps::ScaleCopy).
+    const int64 CopiesBp=10000+(N-1)*FMath::Clamp<int64>(Content->Parameters.Cards.DuplicateCopyShareBp,1,10000);
+    const auto AllCopies=[CopiesBp](int64 Value){return Value<=0?Value:Value/10000*CopiesBp+Value%10000*CopiesBp/10000;};
     const auto Term=[](int64 RatioBp,int64 StatP2){return RatioBp>0&&StatP2>0?StatP2/10000*RatioBp+StatP2%10000*RatioBp/10000:int64(0);};
     const auto Whole=[](int64 P2){return FString::Printf(TEXT("%lld"),(P2+50)/100);};
     // A scaled amount: its live total, then base and each stat share with the stat's current value (copies add both).
@@ -4589,16 +4603,17 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         const ELDDemoEffectOp Op=Effect.GetOp();
         const bool bDamage=Op==ELDDemoEffectOp::Damage||Op==ELDDemoEffectOp::ZoneDamage;
         FLDDemoEffectDefinition Merged=Effect;
-        Merged.BaseP2*=N;Merged.ADRatioBp*=N;Merged.APRatioBp*=N;Merged.MaxHPRatioBp*=N;Merged.ResistRatioBp*=N;
+        Merged.BaseP2=AllCopies(Merged.BaseP2);Merged.ADRatioBp=AllCopies(Merged.ADRatioBp);Merged.APRatioBp=AllCopies(Merged.APRatioBp);
+        Merged.MaxHPRatioBp=AllCopies(Merged.MaxHPRatioBp);Merged.ResistRatioBp=AllCopies(Merged.ResistRatioBp);
         FCardStats Plain=Stats;Plain.DamageFactorBp=10000;
         const int64 Total=bDamage?DamagePackageP2(Merged,Plain,HudWholeMaxHP(Effect),false)
-            :N*(Effect.BaseP2+Term(Effect.ADRatioBp,Stats.ADP2)+Term(Effect.APRatioBp,Stats.APP2)+Term(Effect.MaxHPRatioBp,HP)
+            :AllCopies(Effect.BaseP2+Term(Effect.ADRatioBp,Stats.ADP2)+Term(Effect.APRatioBp,Stats.APP2)+Term(Effect.MaxHPRatioBp,HP)
                 +Term(Effect.ArmorRatioBp,Stats.ResistP2)+Term(Effect.ResistRatioBp,Stats.ResistP2));
         TArray<FString> Parts;
-        if(Effect.BaseP2>0){Parts.Add(HudPoints(N*Effect.BaseP2));}
+        if(Effect.BaseP2>0){Parts.Add(HudPoints(AllCopies(Effect.BaseP2)));}
         const auto Share=[&](int64 Bp,const FString& Name,int64 StatP2)
         {
-            if(Bp>0){Parts.Add(FString::Printf(TEXT("%s %s (%s)"),*HudPercent(N*Bp),*Name,*Whole(StatP2)));}
+            if(Bp>0){Parts.Add(FString::Printf(TEXT("%s %s (%s)"),*HudPercent(AllCopies(Bp)),*Name,*Whole(StatP2)));}
         };
         Share(Effect.ADRatioBp,LDTerms::AttackDamage,Stats.ADP2);
         Share(Effect.APRatioBp,LDTerms::AbilityPower,Stats.APP2);
@@ -5190,10 +5205,13 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         }
         case ELDDemoEffectOp::HeavyMallet:
-            // The excess reads the attack speed before its cap (LDCombatCards' heavy_mallet); copies add their share.
-            Out.Lines.Add(FString::Printf(TEXT("第三拳必定暴击（同一拳的额外打击也暴击）· %s超过 %s后，每超出门槛 1%% 普攻伤害和击退各 +%s（按不封顶的攻速算）· 和%s同装时按 %s"),
-                LDTerms::AttackSpeed,*AttacksPerSecond(Effect.ExtraDistanceCm),*HudPercent(N*Effect.RatioBp),
-                *ContentName(Content,TEXT("card_hands_first")),*HudPercent(Tuning.Cards.MalletHandsShareBp)));
+            // Phase 2E: the excess reads the attack speed before its cap (LDCombatCards' heavy_mallet) and grows the third punch
+            // only, at most max_ratio; a third punch pinned on a wall stuns wall_stun (no certain crit any more).
+            Out.Lines.Add(FString::Printf(TEXT("%s超过 %s后，每超出门槛 1%% 第三拳伤害和击退各 +%s，最多 +%s（按不封顶的攻速算）· 和%s同装时按 %s"),
+                LDTerms::AttackSpeed,*AttacksPerSecond(Effect.ExtraDistanceCm),*HudPercent(AllCopies(Effect.RatioBp)),
+                *HudPercent(Effect.MultiplierBp),*ContentName(Content,TEXT("card_hands_first")),*HudPercent(Tuning.Cards.MalletHandsShareBp)));
+            Out.Lines.Add(FString::Printf(TEXT("第三拳把人推到墙上钉住（推距还剩至少 %s）时，改为眩晕 %s · 推人要靠别的牌（例如%s）"),
+                *Meters(Tuning.Grammar.PinMinRemainingCm,1),*HudSeconds(Effect.ExtraDurationMs),*ContentName(Content,TEXT("card_third_shove"))));
             break;
         case ELDDemoEffectOp::SkateBlade:
             Scaled(Effect,TEXT("冰面滑行伤害"),FString::Printf(TEXT(" · 被击退的敌人在冰面上每滑 %s 结算一次 · 你站在冰面上时 %s"),
@@ -5404,7 +5422,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
     if(bDamageOff){Out.Lines.Add(TEXT("非攻击技能上：这张牌的伤害不生效"));}
     if(Copies>1)
     {
-        Out.Stack=FString::Printf(TEXT("叠加 ×%d"),Copies);
+        // Phase 2E 同名双卡: further copies add CARDS.DuplicateCopyShare of their numbers (a recipe's own copies stay whole).
+        Out.Stack=FString::Printf(TEXT("叠加 ×%d · 第2张起按 %s"),Copies,*HudPercent(Content->Parameters.Cards.DuplicateCopyShareBp));
     }
     if(Stats.bShowScalingFormula)
     {
@@ -7258,6 +7277,10 @@ TArray<FLDCardTriggerCue> LDHUD::FreshCardTriggers(TConstArrayView<FLDCardTrigge
     }
     Told=Newest;
     return Out;
+}
+bool LDHUD::CardTriggerFlashesSlot(const FLDCardTriggerCue& Cue)
+{
+    return !Cue.Host.IsNone()&&Cue.Card!=FName(TEXT("card_encore"));
 }
 FString LDHUD::DailyVoteText(ELDDailyVoteResult Result)
 {

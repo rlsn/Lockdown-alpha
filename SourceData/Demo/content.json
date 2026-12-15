@@ -531,6 +531,7 @@
       "unit": "ratio",
       "value": 0.25
     },
+    "CARDS.DuplicateCopyShare": {"unit": "ratio", "value": 0.65},
     "CARDS.RerollWeightFade": 2,
     "CARDS.SkipPoints": 1,
     "CARDS.SellPoints": 1,
@@ -1328,6 +1329,8 @@
     "COMBAT.PinImpact": {"unit": "points", "value": 30},
     "COMBAT.PinImpactADRatio": {"unit": "ratio", "value": 0.3},
     "COMBAT.PassivePushKeepFloor": {"unit": "ratio", "value": 0.58},
+    "COMBAT.PreInputCooldownTailSec": {"unit": "s", "value": 0.2},
+    "COMBAT.PreInputControlTailSec": {"unit": "s", "value": 0.25},
     "COMBAT.ConductRatio": {
       "unit": "ratio",
       "value": 1.5
@@ -2830,7 +2833,7 @@
       "type": "convert",
       "vocab": [
         "combo3",
-        "crit",
+        "wall_impact",
         "knockback",
         "basic_hit"
       ],
@@ -2844,7 +2847,9 @@
           "convert_ratio": {
             "unit": "ratio",
             "value": 0.003
-          }
+          },
+          "max_ratio": {"unit": "ratio", "value": 1},
+          "wall_stun": {"unit": "s", "value": 0.6}
         }
       ]
     },
@@ -5727,7 +5732,17 @@
     {"id": "recipe_guerrilla", "delivery": "any", "cards": [{"card": "build_recoil", "copies": 1}, {"card": "build_snare", "copies": 1}], "effects": [{"op": "blink_back", "window": {"unit": "s", "value": 3}}]},
     {"id": "recipe_heavy_armor", "delivery": "any", "cards": [{"card": "build_guard", "copies": 1}, {"card": "build_heavy", "copies": 1}], "effects": [{"op": "reflect_stance", "duration": {"unit": "s", "value": 1.5}}]},
     {"id": "recipe_battering_ram", "delivery": "Self", "cards": [{"card": "build_bolt", "copies": 1}, {"card": "build_heavy", "copies": 1}], "effects": [{"op": "projectile_pierce", "count": 8, "damage_ratio": {"unit": "ratio", "value": 1}}]},
-    {"id": "recipe_fired_up", "delivery": "any", "cards": [{"card": "build_pump", "copies": 2}], "effects": [{"op": "takedown_reset"}]}
+    {"id": "recipe_fired_up", "delivery": "any", "cards": [{"card": "build_pump", "copies": 2}], "effects": [{"op": "takedown_reset"}]},
+    {"id": "recipe_inferno", "delivery": "any", "cards": [{"card": "build_blaze", "copies": 1}, {"card": "build_no_loitering", "copies": 1}], "layer_card": "build_no_loitering", "effects": [{"op": "zone_burn", "stacks": 1, "interval": {"unit": "s", "value": 0.5}}]},
+    {"id": "recipe_steam", "delivery": "any", "cards": [{"card": "build_wave", "copies": 1}, {"card": "build_long_soak", "copies": 1}], "layer_card": "build_wave", "effects": [{"op": "zone", "radius": {"unit": "cm", "value": 220}, "duration": {"unit": "s", "value": 3}, "interval": {"unit": "s", "value": 0.5}, "delay": {"unit": "s", "value": 0}, "count": 6}, {"op": "zone_wet"}, {"op": "zone_slow", "ratio": {"unit": "ratio", "value": 0.2}, "interval": {"unit": "s", "value": 0.5}, "duration": {"unit": "s", "value": 0.5}}]},
+    {"id": "recipe_meteor", "delivery": "GroundPoint", "cards": [{"card": "build_leap", "copies": 1}, {"card": "build_ice", "copies": 1}], "effects": [{"op": "knockback", "distance": {"unit": "cm", "value": 180}, "duration": {"unit": "s", "value": 0.2}}]},
+    {"id": "recipe_switcheroo", "delivery": "any", "cards": [{"card": "build_swap", "copies": 1}, {"card": "build_vanish", "copies": 1}], "effects": [{"op": "stun", "duration": {"unit": "s", "value": 0.5}}]},
+    {"id": "recipe_pickpocket", "delivery": "any", "cards": [{"card": "build_drain", "copies": 1}, {"card": "build_leash", "copies": 1}], "effects": [{"op": "slow", "ratio": {"unit": "ratio", "value": 0.3}, "duration": {"unit": "s", "value": 2.5}}]},
+    {"id": "recipe_live_skewer", "delivery": "DirectionProjectile", "cards": [{"card": "build_skewer", "copies": 1}, {"card": "build_contagion", "copies": 1}], "effects": [{"op": "electrify"}]},
+    {"id": "recipe_blood_bull", "delivery": "DirectionProjectile", "cards": [{"card": "build_blood_money", "copies": 1}, {"card": "build_let_fly", "copies": 1}], "effects": [{"op": "projectile_pierce", "count": 2, "damage_ratio": {"unit": "ratio", "value": 0.6}}]},
+    {"id": "recipe_fire_and_water", "delivery": "any", "cards": [{"card": "build_pass_it_on", "copies": 1}, {"card": "build_louder_blast", "copies": 1}], "effects": [{"op": "reaction_momentum", "momentum": {"unit": "momentum", "value": 10}}]},
+    {"id": "recipe_spring", "delivery": "any", "cards": [{"card": "build_share", "copies": 1}, {"card": "build_shield_strike", "copies": 1}], "effects": [{"op": "dispel_slow"}]},
+    {"id": "recipe_bulwark", "delivery": "any", "cards": [{"card": "build_escort", "copies": 1}, {"card": "build_stance", "copies": 1}], "effects": [{"op": "reflect_stance", "duration": {"unit": "s", "value": 1.5}}]}
   ],
   "camps": {
     "monsters": [
@@ -8671,7 +8686,7 @@
       "name_key": "card_heavy_mallet.name",
       "name_text": "千斤重锤",
       "description_key": "card_heavy_mallet.description",
-      "description_text": "攻速越过一道线后，超出的部分加到普攻伤害和击退上；第三拳必定暴击。",
+      "description_text": "攻速越过一道线后，超出的部分加到第三拳的伤害和击退上（有上限）；第三拳把人推到墙上钉住时，改为强眩晕。",
       "icon_id": "icon_card_heavy_mallet"
     },
     {
@@ -10098,6 +10113,16 @@
     {"id": "recipe_guerrilla", "namespace": "DemoContent", "name_key": "recipe_guerrilla.name", "name_text": "游击", "description_key": "recipe_guerrilla.description", "description_text": "撤开后再按一次，冲回这个技能打出去的东西旁边。", "icon_id": "icon_recipe_guerrilla"},
     {"id": "recipe_heavy_armor", "namespace": "DemoContent", "name_key": "recipe_heavy_armor.name", "name_text": "重甲", "description_key": "recipe_heavy_armor.description", "description_text": "释放后一小段时间里，把撞到你的东西弹回去。", "icon_id": "icon_recipe_heavy_armor"},
     {"id": "recipe_battering_ram", "namespace": "DemoContent", "name_key": "recipe_battering_ram.name", "name_text": "撞城锤", "description_key": "recipe_battering_ram.description", "description_text": "冲刺一路撞到的每个敌人都挨一下。", "icon_id": "icon_recipe_battering_ram"},
-    {"id": "recipe_fired_up", "namespace": "DemoContent", "name_key": "recipe_fired_up.name", "name_text": "杀红眼", "description_key": "recipe_fired_up.description", "description_text": "被这个技能打过的人倒下（击杀或助攻），这个技能立刻转好。", "icon_id": "icon_recipe_fired_up"}
+    {"id": "recipe_fired_up", "namespace": "DemoContent", "name_key": "recipe_fired_up.name", "name_text": "杀红眼", "description_key": "recipe_fired_up.description", "description_text": "被这个技能打过的人倒下（击杀或助攻），这个技能立刻转好。", "icon_id": "icon_recipe_fired_up"},
+    {"id": "recipe_inferno", "namespace": "DemoContent", "name_key": "recipe_inferno.name", "name_text": "炼狱", "description_key": "recipe_inferno.description", "description_text": "别站这儿的区烧起来：待在里面每跳挂一层灼烧。", "icon_id": "icon_recipe_inferno"},
+    {"id": "recipe_steam", "namespace": "DemoContent", "name_key": "recipe_steam.name", "name_text": "蒸汽", "description_key": "recipe_steam.description", "description_text": "命中处腾起一团蒸汽：区里的人一直是湿的，走路也变慢。", "icon_id": "icon_recipe_steam"},
+    {"id": "recipe_meteor", "namespace": "DemoContent", "name_key": "recipe_meteor.name", "name_text": "陨石", "description_key": "recipe_meteor.description", "description_text": "空降砸地：落点的敌人被震开。", "icon_id": "icon_recipe_meteor"},
+    {"id": "recipe_switcheroo", "namespace": "DemoContent", "name_key": "recipe_switcheroo.name", "name_text": "调包", "description_key": "recipe_switcheroo.description", "description_text": "命中的敌人被晃晕一下。", "icon_id": "icon_recipe_switcheroo"},
+    {"id": "recipe_pickpocket", "namespace": "DemoContent", "name_key": "recipe_pickpocket.name", "name_text": "扒手", "description_key": "recipe_pickpocket.description", "description_text": "命中的敌人减速一段时间，拴着跑不掉。", "icon_id": "icon_recipe_pickpocket"},
+    {"id": "recipe_live_skewer", "namespace": "DemoContent", "name_key": "recipe_live_skewer.name", "name_text": "串串电", "description_key": "recipe_live_skewer.description", "description_text": "穿过的、跳到的每个人都挂上感电。", "icon_id": "icon_recipe_live_skewer"},
+    {"id": "recipe_blood_bull", "namespace": "DemoContent", "name_key": "recipe_blood_bull.name", "name_text": "放血枪", "description_key": "recipe_blood_bull.description", "description_text": "飞行物再穿过两个人，后面的人挨打折的一下。", "icon_id": "icon_recipe_blood_bull"},
+    {"id": "recipe_fire_and_water", "namespace": "DemoContent", "name_key": "recipe_fire_and_water.name", "name_text": "火水两重天", "description_key": "recipe_fire_and_water.description", "description_text": "触发元素反应时回劲，最多回本。", "icon_id": "icon_recipe_fire_and_water"},
+    {"id": "recipe_spring", "namespace": "DemoContent", "name_key": "recipe_spring.name", "name_text": "清泉", "description_key": "recipe_spring.description", "description_text": "释放时解掉你身上的减速。", "icon_id": "icon_recipe_spring"},
+    {"id": "recipe_bulwark", "namespace": "DemoContent", "name_key": "recipe_bulwark.name", "name_text": "铁桶阵", "description_key": "recipe_bulwark.description", "description_text": "释放后一小段时间里，把撞到你的东西弹回去。", "icon_id": "icon_recipe_bulwark"}
   ]
 }

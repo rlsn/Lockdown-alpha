@@ -721,7 +721,7 @@ _CARD_MAGNITUDES = {
     "shield_burst_break": ("radius",),
     "brain_speed": ("ap_step", "attack_speed_ratio", "base"),
     "spellblade_echo": ("ap_ratio", "radius"),
-    "heavy_mallet": ("threshold", "convert_ratio"),
+    "heavy_mallet": ("threshold", "convert_ratio", "max_ratio", "wall_stun"),
     "projectile_flight_amp": ("distance", "ratio", "max_ratio"),
     "eagle_stance": ("distance",),
     "runaway_train": ("speed_ratio", "distance_ratio", "wall_refund"),
@@ -1347,6 +1347,12 @@ def validate_numbers(data):
             "passive push resistance keeps a positive part of a push")
     require(p("COMBAT.RotHealCut") <= p("COMBAT.RotShieldCut") < 1, "NumericDomain", "COMBAT.RotShieldCut",
             "rot cuts a new shield at least as much as a heal and never removes it whole")
+    # Phase 2E: a press into a cooldown's or a hard control's last moments waits inside the 450 ms pre-input hold
+    # (LDCombatPreInput::HoldWindowMs); a second copy of a card keeps a positive share of its numbers.
+    for key in ("COMBAT.PreInputCooldownTailSec", "COMBAT.PreInputControlTailSec"):
+        require(0 < p(key) < 0.45, "InvalidTiming", key, "a pre-input tail is positive and inside the 450 ms hold")
+    require(0 < p("CARDS.DuplicateCopyShare") <= 1, "NumericDomain", "CARDS.DuplicateCopyShare",
+            "a further copy of a card keeps a positive share of its numbers, never more than a whole one")
     for key in ("COMBAT.WetSlow", "COMBAT.ConductSlow", "COMBAT.ChillAttackSlow", "COMBAT.ChillMoveSlow", "COMBAT.RotHealCut",
                 "COMBAT.FermentHealCut", "COMBAT.FrostbiteAttackSlow", "GROUND.IceAccelScale"):
         require(0 < p(key) < 1, "NumericDomain", key, "a slow or cut must be strictly between zero and one")

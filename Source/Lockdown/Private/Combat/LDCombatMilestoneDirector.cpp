@@ -227,22 +227,32 @@ void ALDCombatDirector::NotePickpocket(FLDBodyCombatState& Source, const FLDComb
 {
     ALDGameMode* Mode=Core();
     const FLDDemoContentSnapshot* Content=Catalog();
-    if (!Mode || !Content || Hit.HitClass!=ELDCombatHitClass::BasicPrimary || Hit.ComboStep!=3
-        || Hit.Target.Victim.Kind!=ELDVictimKind::Contender || !HasMilestone(Source,ELDMilestoneStat::Strength,LDMilestones::TopTier)
+    if (!Mode || !Content || Hit.Target.Victim.Kind!=ELDVictimKind::Contender || !HasMilestone(Source,ELDMilestoneStat::Strength,LDMilestones::TopTier)
         || !Mode->TurfRush.IsActive() || !Mode->TurfRush.IsCarrying(Hit.Target.Victim.EntityId))
     {
         return;
     }
     const FLDDemoMilestoneParameters& P=Content->Get().Parameters.Milestone;
     const FGuid& Carrier=Hit.Target.Victim.EntityId;
-    if (Source.PickpocketTarget!=Carrier || NowMs-Source.PickpocketAtMs>P.PickpocketWindowMs) { Source.PickpocketStacks=0; }
+    const bool bSameWindow=Source.PickpocketTarget==Carrier && NowMs-Source.PickpocketAtMs<=P.PickpocketWindowMs;
+    // Phase 2E: the third primary punch lays one stack, however many copies or extra strikes of it land in the same instant.
+    LDMilestones::FPickpocketHit Punch;
+    Punch.bThirdPrimary=Hit.HitClass==ELDCombatHitClass::BasicPrimary && Hit.ComboStep==3;
+    Punch.bExtraStrike=Hit.bExtraStrike || Hit.bAttackSpeedStrike;
+    Punch.bRider=Hit.bRider;
+    Punch.bDerived=Hit.bDerived;
+    Punch.Token=Hit.Token;
+    if (!LDMilestones::PickpocketCounts(Punch,Source.PickpocketToken,bSameWindow)) { return; }
+    if (!bSameWindow) { Source.PickpocketStacks=0; }
     Source.PickpocketTarget=Carrier;
     Source.PickpocketAtMs=NowMs;
+    Source.PickpocketToken=Hit.Token;
     ++Source.PickpocketStacks;
     MarkViewChanged(Source.Victim.EntityId);
-    UE_LOG(LogLDCombat,Log,TEXT("LD_MILESTONE_PICKPOCKET_STACK t=%lld src=%s carrier=%s stacks=%d"),NowMs,
-        *LDLog::Id(Source.Victim.EntityId),*LDLog::Id(Carrier),Source.PickpocketStacks);
-    if (Source.PickpocketStacks>=P.PickpocketStacks)
+    UE_LOG(LogLDCombat,Log,TEXT("LD_MILESTONE_PICKPOCKET_STACK t=%lld src=%s carrier=%s stacks=%d token=%llu"),NowMs,
+        *LDLog::Id(Source.Victim.EntityId),*LDLog::Id(Carrier),Source.PickpocketStacks,Hit.Token);
+    // Phase 2F's overheat (one stack knocks the emblem) plugs in here; no carrier overheats before then.
+    if (Source.PickpocketStacks>=LDMilestones::PickpocketStacksToKnock(P,false))
     {
         Mode->PendingEmblemKnocks.Add({Carrier,NowMs,Source.Victim.EntityId});
         Source.PickpocketStacks=0;
@@ -308,6 +318,7 @@ void ALDCombatDirector::ClearMilestoneState(FLDBodyCombatState& Body)
     Body.PickpocketTarget.Invalidate();
     Body.PickpocketStacks=0;
     Body.PickpocketAtMs=0;
+    Body.PickpocketToken=0;
 }
 
 void ALDCombatDirector::DropLostMilestones(FLDBodyCombatState& Body, const FLDMilestoneTiers& Before, int64 NowMs)

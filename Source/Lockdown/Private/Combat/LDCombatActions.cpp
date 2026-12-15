@@ -696,10 +696,43 @@ bool ALDCombatDirector::ShouldBufferPreInput(const FGuid& Entity, ELDCombatEntry
     {
         return LDCombatPreInput::ServerHolds(Entry,true,Body->Action->ReleaseAtMs,Now);
     }
+    // Phase 2E: a press into the last moments of its cooldown or of a hard control waits and fires the moment it can.
+    if (PreInputTailHolds(Entity,Entry)) { return true; }
     // CB-01: a walk into cast range never holds a press; the press goes now and, once accepted, replaces the walk.
     if (const auto* PC=Mode->FindContenderController(Entity); PC && PC->Navigation && PC->Navigation->IsActiveCastOrderInFlight())
     { return false; }
     return !Record->PreInputQueue.IsEmpty();
+}
+
+bool ALDCombatDirector::PreInputTailHolds(const FGuid& Entity, ELDCombatEntry Entry) const
+{
+    const auto* Mode=Core();
+    const auto* Content=Catalog();
+    const auto* Record=FindRecord(Entity);
+    const auto* Body=FindEntityBody(Entity);
+    if (!Mode || !Content || !Record || !Body || Body->bPendingDeath || !LDCombatPreInput::IsDirectEntry(Entry)) { return false; }
+    const int64 Now=Mode->GetAuthorityNowMs();
+    // Only a cooldown or a control stops it (a blink_back key, an open split segment or a ready slot is no tail press).
+    const FLDCombatEntryView View=EntryView(*Record,Body,Entry,Now);
+    if (View.Unavailable!=ELDCombatReject::Cooldown && View.Unavailable!=ELDCombatReject::ControlBlocked) { return false; }
+    if (LDControl::IsTaunted(Body->Taunt,Now)) { return false; }
+    const FLDDemoGrammarParameters& Terms=Content->Get().Parameters.Grammar;
+    // The 2A-2 shortest reuse is in ReadyAtMs already; a charged track is ready once one charge is back.
+    const bool bSplitOpen=View.SplitLeft>0 && View.SplitUntilMs>=Now;
+    const int64 CooldownLeftMs=bSplitOpen ? 0
+        : LDCombatPreInput::ChargeLeftMs(View.ReadyAtMs,Now,FMath::Max<int32>(View.Charges,1),View.CooldownMs);
+    // The hard control is over within its tail when the same gate the release reads (cast, and displacement for a move)
+    // no longer blocks at the tail's end; the exact moment does not matter, the queue re-checks every Actions phase.
+    const ELDCombatSourceKind Kind=View.SourceKind;
+    const auto Blocked=[this,Body,Kind,Entry](int64 AtMs)
+    {
+        return IsActionBlockedAt(*Body,ELDCombatControlAction::Cast,AtMs)
+            || (Kind!=ELDCombatSourceKind::Innate && IsActionBlockedAt(*Body,ELDCombatControlAction::Skill,AtMs))
+            || (Entry==ELDCombatEntry::Dash && IsActionBlockedAt(*Body,ELDCombatControlAction::Displacement,AtMs));
+    };
+    int64 ControlLeftMs=0;
+    if (Blocked(Now)) { ControlLeftMs=Blocked(Now+Terms.PreInputControlTailMs) ? MAX_int64 : Terms.PreInputControlTailMs; }
+    return LDCombatPreInput::HoldsForTail(CooldownLeftMs,ControlLeftMs,Terms.PreInputCooldownTailMs,Terms.PreInputControlTailMs);
 }
 
 void ALDCombatDirector::SupersedeCastWalk(const FGuid& Entity, const FLDCombatActionReceipt& Receipt)
@@ -853,6 +886,9 @@ bool ALDCombatDirector::FlushPreInputQueues(const FLDGameplayWritePermit& Permit
             // A step pressed before a walk an earlier buffered step started waits behind it instead of ending it unseen.
             if (LDCombatPreInput::FlushWaitsForWalk(Record->PreInputQueue[0].bBehindWalk,
                 PC && PC->Navigation && PC->Navigation->IsActiveCastOrderInFlight())) { break; }
+            // Phase 2E: a head still inside its cooldown's or hard control's tail fires the first Actions phase it can (its
+            // expiry still bounds the wait).
+            if (PreInputTailHolds(Entity,Record->PreInputQueue[0].Entry)) { break; }
             FPendingCombatIntent Head=MoveTemp(Record->PreInputQueue[0]);
             Record->PreInputQueue.RemoveAt(0);
             if (Head.CastMode==ELDCombatPreInputMode::Direct)
@@ -3094,9 +3130,15 @@ double ALDCombatDirector::BodySeparationCapCmPerSec() const
 bool ALDCombatDirector::IsActionBlocked(const FLDBodyCombatState& Body, ELDCombatControlAction Action) const
 {
     const auto* Mode=Core();
+    return Mode && IsActionBlockedAt(Body,Action,Mode->GetAuthorityNowMs());
+}
+
+bool ALDCombatDirector::IsActionBlockedAt(const FLDBodyCombatState& Body, ELDCombatControlAction Action, int64 AtMs) const
+{
+    const auto* Mode=Core();
     const auto* Content=Catalog();
     if (!Mode || !Content) { return false; }
-    const int64 Now=Mode->GetAuthorityNowMs();
+    const int64 Now=AtMs;
     // A knockback blocks every voluntary action while its displacement lasts (#112 R4).
     return LDCombatControl::Blocks(Body.Roots,Body.Disarms,Body.Stuns,Now,Content->Get().Policies,Action,&Body.Silences)
         || LDControl::TauntBlocks(Body.Taunt,Now,Action)

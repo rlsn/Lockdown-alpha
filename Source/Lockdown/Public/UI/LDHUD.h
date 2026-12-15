@@ -135,7 +135,8 @@ struct FLDHUDActionSlot
     uint32 CoolingMatch=0;
     uint32 CoolingLife=0;
     double FlashAt=-1;
-    // An encore's repeat of this slot's skill: the next flash is gold instead of the ready flash's ink.
+    // A punch's free cast of this slot's skill (LDHUD::CardTriggerFlashesSlot): the next flash is gold instead of the ready
+    // flash's ink. An encore's repeat flashes nothing (Phase 2E).
     bool bFlashGold=false;
     double RejectedAt=-1;
     // The control gates this slot answers to (ELDCombatControlBlock bits), as last presented.

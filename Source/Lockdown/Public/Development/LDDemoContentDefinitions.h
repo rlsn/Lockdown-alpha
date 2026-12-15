@@ -158,6 +158,9 @@ struct FLDDemoCardParameters
     // card_heavy_mallet and card_hands_first installed together keep this share of the mallet's convert_ratio and the
     // extra hit's ratio (CARDS.MalletHandsShare).
     UPROPERTY() int64 MalletHandsShareBp = 0;
+    // Phase 2E 同名双卡: a second (and any further) copy of one card on the same host that no completed recipe asks for adds
+    // this share of its numbers (CARDS.DuplicateCopyShare); its cost stays whole.
+    UPROPERTY() int64 DuplicateCopyShareBp = 10000;
 };
 
 // Spec §3.13 rest shop: SkillSlots skills and CardSlots cards per stock (VocabCardSlots of the cards drawn with VocabWeight for a
@@ -637,6 +640,11 @@ struct FLDDemoGrammarParameters
     UPROPERTY() FLDDemoRational ThreatFarCm;
     UPROPERTY() int64 ThreatFarDimBp = 0;
     UPROPERTY() FLDDemoRational ThreatFrameLiftCm;
+    // Phase 2E pre-input tails (COMBAT.PreInputCooldownTailSec / PreInputControlTailSec): a Q/W/E/D press whose cooldown has at
+    // most PreInputCooldownTailMs left, or whose caster's hard control has at most PreInputControlTailMs left, joins the pre-input
+    // queue and fires the moment it can (LDCombatPreInput::TailWaitMs).
+    UPROPERTY() int64 PreInputCooldownTailMs = 0;
+    UPROPERTY() int64 PreInputControlTailMs = 0;
 };
 
 USTRUCT()

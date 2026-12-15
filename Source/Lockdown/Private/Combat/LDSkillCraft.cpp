@@ -677,6 +677,44 @@ bool LDSkillCraft::RecipeRows(const FLDDemoRecipeDefinition& Recipe, ELDDemoTarg
     return true;
 }
 
+int32 LDSkillCraft::RecipeCopiesOf(const FLDDemoRecipeDefinition* Recipe, FName Card)
+{
+    int32 Copies=0;
+    if (Recipe)
+    {
+        for (const FLDDemoRecipeCard& Row : Recipe->Cards) { Copies+=Row.Card==Card ? Row.Copies : 0; }
+    }
+    return Copies;
+}
+
+int64 LDSkillCraft::CopyShareBp(int32 CopyIndex, int32 RecipeCopies, int64 DuplicateShareBp)
+{
+    if (CopyIndex<=0 || CopyIndex<RecipeCopies) { return 10000; }
+    return FMath::Clamp<int64>(DuplicateShareBp,1,10000);
+}
+
+bool LDSkillCraft::HasEvolvedPair(TConstArrayView<FName> Cards, const FLDDemoRecipeDefinition* Recipe)
+{
+    for (int32 Index=0; Index<Cards.Num(); ++Index)
+    {
+        int32 Copies=0;
+        for (const FName Card : Cards) { Copies+=Card==Cards[Index] ? 1 : 0; }
+        if (Copies>=2 && Copies>RecipeCopiesOf(Recipe,Cards[Index])) { return true; }
+    }
+    return false;
+}
+
+bool LDSkillCraft::SkillEvolved(const FLDAttributeProjection& Projection, FName Active, const FLDDemoContentDefinitions& Content,
+    ELDDemoTargetMode Delivery)
+{
+    TArray<FName, TInlineAllocator<16>> Ids;
+    for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
+    {
+        if (Term.TargetKind==ELDCardTargetKind::Skill && Term.Active==Active) { Ids.Add(Term.CardId); }
+    }
+    return Ids.Num()>=2 && HasEvolvedPair(Ids,SkillRecipe(Projection,Active,Content,Delivery));
+}
+
 bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
     int64 MaxMomentumP2, int64& OutCostP2, int64 CostShareBp)
 {
@@ -1116,6 +1154,10 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
     ELDDemoTargetMode Mode, FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error)
 {
     const int64 PerLevelBp=Content.Get().Parameters.SkillGrowthPerLevelBp;
+    // Phase 2E 同名双卡: a further copy no completed recipe asks for adds CARDS.DuplicateCopyShare of its numbers.
+    uint8 RecipeLevel=0;
+    const FLDDemoRecipeDefinition* Recipe=SkillRecipe(Projection,Active,Content.Get(),Mode,&RecipeLevel);
+    TMap<FName,int32, TInlineSetAllocator<16>> CopiesSeen;
     for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
     {
         if (Term.TargetKind!=ELDCardTargetKind::Skill || Term.Active!=Active) { continue; }
@@ -1127,6 +1169,8 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
             return false;
         }
         if (Card->Form!=ELDCardForm::Build) { continue; }
+        const int64 CopyBp=CopyShareBp(CopiesSeen.FindOrAdd(Term.CardId)++,RecipeCopiesOf(Recipe,Term.CardId),
+            Content.Get().Parameters.Cards.DuplicateCopyShareBp);
         // Fixed amounts grow with the holder's level like the host's own; ratios, times and costs do not.
         const int64 Factor=LDSkillGrowth::FactorBp(PerLevelBp,Term.Level);
         TArray<FLDDemoEffectDefinition> Grown;
@@ -1139,6 +1183,7 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
                 Error=FString::Printf(TEXT("Installed card %s does not grow for level %u."),*Term.CardId.ToString(),uint32(Term.Level));
                 return false;
             }
+            LDEffectOps::ScaleCopy(Each,CopyBp);
             // ground_mark leaves the element this copy was installed with.
             if (Each.GetOp()==ELDDemoEffectOp::GroundMark) { Each.Element=Term.Element; }
         }
@@ -1150,8 +1195,7 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
     }
     // The recipe the cards complete adds its payload rows once (its modifier rows reach their handlers through
     // CollectCardEffects). Recipes are free and never refuse a card: rows that do not merge leave the skill as its cards made it.
-    uint8 RecipeLevel=0;
-    if (const FLDDemoRecipeDefinition* Recipe=SkillRecipe(Projection,Active,Content.Get(),Mode,&RecipeLevel))
+    if (Recipe)
     {
         TArray<FLDDemoEffectDefinition> Rows;
         if (RecipeRows(*Recipe,Mode,PerLevelBp,RecipeLevel,Rows))

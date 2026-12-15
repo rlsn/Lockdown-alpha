@@ -24,7 +24,9 @@ namespace LDCastLook
     // Tactical: its slot is set to 战术专精 (no direct damage): every observer tints it the high-key cyan-white of a shield.
     // Commit (Phase 2C 重招): a heavy move (HeavyMoveOf) that holds its carrier's commitment window; CommitControl: its heavy
     // move is a hard control (its danger frame is crimson, else burnt orange).
-    enum EThreat : uint8 { Displace = 1, Control = 2, ChargeWindup = 4, Tactical = 8, Commit = 16, CommitControl = 32 };
+    // Evolved (Phase 2E 二阶形态): the skill holds a second copy of a build card its recipe does not ask for; its look and sound
+    // step up a tier (bigger release, gold accent, raised accent voice).
+    enum EThreat : uint8 { Displace = 1, Control = 2, ChargeWindup = 4, Tactical = 8, Commit = 16, CommitControl = 32, Evolved = 64 };
     // The threat tier of a release: harmless, a strike, or a heavy one (docs/systems/VFX.md, threat tiers).
     enum class ETier : uint8 { None, Strike, Heavy };
 
@@ -100,10 +102,11 @@ namespace LDCastLook
     inline ELDDemoElement MainElement(uint8 Packed) { return static_cast<ELDDemoElement>(LDObservation::MainElementOf(Packed)); }
 
     // The look of one release from its composed terms (AreaBp: the reshapes' area multiplier), the build cards on it and the
-    // caster's threat terms; bTactical marks a 战术专精 slot's release (EThreat::Tactical), bAce a 王牌·E release (a heavy move).
+    // caster's threat terms; bTactical marks a 战术专精 slot's release (EThreat::Tactical), bAce a 王牌·E release (a heavy move),
+    // bEvolved a skill in its 二阶形态 (EThreat::Evolved, LDSkillCraft::SkillEvolved).
     LOCKDOWN_API FLDObservedCastView Compose(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, int64 AreaBp,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm = {},
-        bool bTactical = false, bool bAce = false);
+        bool bTactical = false, bool bAce = false, bool bEvolved = false);
     // The look another observer may read at NowMs of a cast released at ReleaseAtMs: the modules wait for the release.
     inline FLDObservedCastView PublicAt(FLDObservedCastView Cast, int64 NowMs, int64 ReleaseAtMs)
     {

@@ -238,6 +238,23 @@ LDHitFeel::EAceRiteStep LDHitFeel::AdvanceAceRite(FAceRite& Rite, uint32 Match, 
     return EAceRiteStep::FirstShot;
 }
 
+bool LDHitFeel::AdvanceEvolveRite(FEvolveRite& Rite, uint32 Match, int64 ReleasedAtMs, FName Skill, bool bEvolved)
+{
+    if (Match == 0) { return false; }
+    if (Rite.Match != Match)
+    {
+        Rite = FEvolveRite();
+        Rite.Match = Match;
+        Rite.SeenReleaseAtMs = ReleasedAtMs;
+        return false;
+    }
+    if (ReleasedAtMs <= Rite.SeenReleaseAtMs) { return false; }
+    Rite.SeenReleaseAtMs = ReleasedAtMs;
+    if (!bEvolved || Skill.IsNone() || Rite.Evolved.Contains(Skill)) { return false; }
+    Rite.Evolved.Add(Skill);
+    return true;
+}
+
 FString LDHitFeel::Word(uint8 HitFlags)
 {
     switch (TierOf(HitFlags))

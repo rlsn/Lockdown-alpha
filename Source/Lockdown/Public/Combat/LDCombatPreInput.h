@@ -55,4 +55,11 @@ namespace LDCombatPreInput
     // The buffered head waits only behind a walk into cast range that a flush started for an earlier buffered step and that
     // is still walking; otherwise the next step goes (and an accepted one replaces a walk) (CB-01).
     LOCKDOWN_API bool FlushWaitsForWalk(bool bHeadBehindWalk, bool bWalkInFlight);
+    // Phase 2E pre-input tails: a press its slot's cooldown (CooldownLeftMs until a charge is back) or its caster's hard control
+    // (ControlLeftMs) still stops is held, and fires the moment both are over, when each is within its tail
+    // (COMBAT.PreInputCooldownTailSec / PreInputControlTailSec). Nothing left to wait for, or more than a tail, holds nothing.
+    LOCKDOWN_API bool HoldsForTail(int64 CooldownLeftMs, int64 ControlLeftMs, int64 CooldownTailMs, int64 ControlTailMs);
+    // The time until a charge of a track is back (0 when one is ready now): ReadyAtMs is when the last charge is back and every
+    // charge recovers ChargeMs (LDCombatSourceRules::ChargesReady).
+    LOCKDOWN_API int64 ChargeLeftMs(int64 ReadyAtMs, int64 NowMs, int32 Charges, int64 ChargeMs);
 }

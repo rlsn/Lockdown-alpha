@@ -3,6 +3,7 @@
 #include "Character/LDCameraSettings.h"
 #include "Character/LDCharacterMovementComponent.h"
 #include "Character/LDHitFeel.h"
+#include "Character/LDCastLook.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDImpactFx.h"
 #include "Audio/LDAudioFeel.h"
@@ -318,6 +319,19 @@ void ALDCharacter::Tick(float Delta)
                 KickAge=0.f;
                 KickCm=LDHitFeel::AceRecoilKickCm*(bReduced ? .45f : 1.f);
                 LDAudioFeel::AceRite(*this,true,PresentedLocation());
+            }
+            // 二阶形态跃迁 (Phase 2E): the first evolved release of each skill this match bursts the gold wave with a raised fanfare.
+            const bool bEvolvedRelease=!Facts.bReleasedBasic && !Facts.CastDefinitionId.IsNone()
+                && LDCastLook::IsCast(OwnCast) && LDCastLook::Marks(OwnCast,LDCastLook::Evolved);
+            if (LDHitFeel::AdvanceEvolveRite(EvolveRite,RiteView->Generation,Facts.ReleasedAtMs,
+                Facts.bReleasedBasic ? NAME_None : Facts.CastDefinitionId,bEvolvedRelease))
+            {
+                if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr)
+                {
+                    const FVector Foot=PresentedLocation()-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::LevelUp,Impacts->FloorUnder(Foot));
+                }
+                LDAudioFeel::EvolveRite(*this,PresentedLocation());
             }
         }
     }
