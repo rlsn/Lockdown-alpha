@@ -195,6 +195,21 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         if (!TryFlop(Body,Hit,NowMs,bVoided,Error)) { return false; }
         if (bVoided) { return true; }
     }
+    // 补一脚 滞空托举 (Phase 2E): a push of a host the holder's juggle rides slides its card's extend longer (the same distance,
+    // slower), so a follow-up has time to land; its knockback window grows with it.
+    bool bJuggleLift=false;
+    if (Hit.KnockbackSource.Kind==ELDCombatSourceKind::Learned && Hit.SourceEntity!=Body.Victim.EntityId && !Hit.bDerived
+        && !Hit.bKnockbackPull && !(Hit.CastLedger && Hit.CastLedger->bAutoRecast))
+    {
+        if (const FLDBodyCombatState* Lifter=FindBody(Hit.SourceBody); Lifter && !Lifter->bPendingDeath)
+        {
+            TArray<FLDPassiveEffectRef> Lifts;
+            if (!CardsOn(Lifter->AttributeProjection,ELDDemoEffectOp::Juggle,Hit.KnockbackSource,Lifts,Error)) { return false; }
+            int64 ExtendMs=0;
+            for (const FLDPassiveEffectRef& Ref : Lifts) { ExtendMs=FMath::Max(ExtendMs,Ref.Effect.ExtraDurationMs); }
+            if (ExtendMs>0) { Hit.KnockbackMs+=ExtendMs; bJuggleLift=true; }
+        }
+    }
     // The control itself (window, interruptions, order drop, spray, assists) commits through the single control path.
     FLDControlApplication App;
     App.Kind=ELDControlKind::Knockback;
@@ -276,6 +291,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
                 Body.JuggleKnockMs=InHit.KnockbackMs;
                 Body.JuggleSerial=Body.KnockbackSerial;
                 if (!LDMatchLifecycle::AddDurationMs(NowMs,PushMs,Body.JuggleUntilMs,Error)) { return false; }
+                // The orange chase ring under the lifted body (LDCardFx).
+                if (bJuggleLift) { ShowCardFx(Body,ELDObservedBodyHitFx::CardJuggle); }
             }
         }
     }

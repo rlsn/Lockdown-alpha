@@ -90,6 +90,9 @@ public:
     UPROPERTY(ReplicatedUsing=OnRep_OwnerState) FLDOwnerState OwnerState;
     UFUNCTION() void OnRep_OwnerState();
     void PresentBodyHitFx(ELDObservedBodyHitFx Kind, const FVector& Torso, const FGuid& Handle, uint32 Epoch, uint32 OwnLife);
+    // 连珠炮's rising shots (presentation only): the shot of the current burst and when the last one sounded.
+    int32 RapidFireStep = 0;
+    double RapidFireAtSeconds = -1000.;
     UFUNCTION(Client,Reliable) void ClientBodyHitFx(ELDObservedBodyHitFx Kind, FVector_NetQuantize Torso, const FGuid& Handle, uint32 Epoch, uint32 OwnLife);
     UFUNCTION(Client,Reliable) void ClientPlayerDashFx(FVector_NetQuantize Centre, FVector_NetQuantizeNormal Direction);
     UFUNCTION(Client,Reliable) void ClientPlayerSpawnFx(FVector_NetQuantize Foot);

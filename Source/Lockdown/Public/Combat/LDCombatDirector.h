@@ -89,6 +89,15 @@ struct FLDCombatCastLedger
     // hit_refund: the share of its own remaining cooldown the release returns on its first native hit (once).
     int64 HitRefundBp=0;
     bool bHitRefunded=false;
+    // Phase 2E 点名换人 (hit_refund): the share a contender without the holder's mark returns instead (once per release, at
+    // most once per the slot's FreshWindowMs: FLDCombatTrack::FreshRefundReadyAtMs), the mark the release's contender hits
+    // leave (RefreshMarkMs) and what the release already returned (RefundedBp of the cooldown left when it first refunded).
+    int64 FreshRefundBp=0, FreshWindowMs=0, RefreshMarkMs=0, RefundedBp=0;
+    bool bFreshRefunded=false;
+    // Phase 2E 手感火热: the release's first struck body already took (or missed) its sweet spot.
+    bool bSweetTaken=false;
+    // Phase 2E 人堆增压: the enemy contenders the release struck so far (crowd_surge counts them).
+    TArray<FLDCombatBodyRef> CrowdStruck;
     // projectile_return on the release: its 后撤 (dash_back) comes back to where it started.
     bool bRecoilReturns=false;
     // Auto-empower: the caster's serial of an empowered release (0 = none); its hits never give their caster momentum.
@@ -173,6 +182,11 @@ struct FLDCombatBranchState
         // shield_store: the release whose payload copy the shield holds (StoredP2: the shield's amount when stored).
         TSharedPtr<FLDCombatCastLedger> Stored;
         int64 StoredP2=0;
+        // Phase 2E 护身 (guard_rebound): another contender breaking the shield pushes the holder's enemies off; a lapse unbroken
+        // returns a share of ReboundHost's remaining cooldown.
+        TOptional<FLDDemoEffectDefinition> Rebound;
+        FLDCombatSourceRef ReboundHost;
+        FName ReboundCard;
     };
     TArray<FShieldBranch> ShieldBranches;
     FShieldBranch& ShieldBranchFor(const FGuid& EffectId, uint32 PoolSerial)
@@ -297,6 +311,10 @@ struct FLDCombatActiveTerms
     // K06: AutoRecasts repeats of this release, each AutoRecastDelayMs after the previous, at AutoRecastScaleBp.
     int32 AutoRecasts=0;
     int64 AutoRecastDelayMs=0, AutoRecastScaleBp=0;
+    // Phase 2E 连珠炮 (rapid_fire): BarrageShots shots in all over BarrageWindowMs, the ones after the first derived at
+    // BarrageScaleBp without their push; a locked one breaks past BarrageBreakBp of its cast range (0 shots: none).
+    int32 BarrageShots=0;
+    int64 BarrageWindowMs=0, BarrageScaleBp=0, BarrageBreakBp=0;
     // D05: the innate dash runs in SplitSegments segments of SplitDistanceCm, the next one within SplitWindowMs.
     int32 SplitSegments=0;
     FLDDemoRational SplitDistanceCm;
@@ -420,6 +438,10 @@ struct FLDCombatAction
     int64 AutoRecastScaleBp=10000;
     // A08: the share scales the whole effect (damage, shields, heals and control durations), not only its damage.
     bool bWholeEffectShare=false;
+    // Phase 2E 连珠炮: a barrage's follow-up shot (1.. after the release; 0 = none), its barrage and its locked break share.
+    FGuid BarrageId;
+    uint8 BarrageShot=0;
+    int64 BarrageBreakBp=0;
     // Spec §6.5: the chain a free repeat (K06, A08) continues; unset for a player's own action (it opens one).
     FGuid ChainId;
     // Auto-empower: the owner's own action of its host, started on a bar holding EMPOWER.Threshold (a repeat never is).
@@ -523,6 +545,17 @@ struct FLDBodyCombatState
     // FlopStunMs on an attacker within FlopReachCm).
     int64 FlopUntilMs=0, FlopMomentumP2=0, FlopStunMs=0;
     double FlopReachCm=0;
+    // Phase 2E 回春 (heal first_ratio/window): the rest of the release's heal, granted at MendUntilMs unless a direct hit from
+    // another contender lands first (BreakMend).
+    int64 MendRestP2=0, MendUntilMs=0;
+    FLDCombatSourceRef MendSource;
+    FGuid MendEffectId;
+    // Phase 2E 点名换人: the holders whose hit_refund marked this life, each until its instant.
+    TArray<TPair<FGuid,int64>> RefreshMarks;
+    // Phase 2E 顺势省劲 (quick_wit): the next release of a learned skill other than QuickWitFrom before QuickWitUntilMs costs
+    // QuickWitBp less momentum.
+    FName QuickWitFrom, QuickWitCard;
+    int64 QuickWitBp=0, QuickWitUntilMs=0;
     // tally_double: the holder's basic punches since its last doubled skill release.
     int32 TallyHits=0;
     // card_fist_skill: the earliest time its next free cast may queue.
@@ -746,6 +779,11 @@ struct FLDCardGrowth
     TMap<uint16,int32> SkillHits;
     // A13: primary basic hits on contenders.
     int32 BasicHits=0;
+    // Phase 2E 连胜赌注: the layers the three grow cards read, in hundredths (each event adds CARDS.GrowthRateBonus more), and
+    // the highest each ever held; a death loses CARDS.GrowthDeathLoss of them, never below CARDS.GrowthPeakKeep of the peak
+    // (LDCombatSourceRules::GrowthAfterDeath). Y20 kills (assists at the card's share), A13 basic-hit progress, K17 host hits.
+    int64 KillLayersC=0, KillPeakC=0, BasicProgressC=0, BasicPeakC=0;
+    TMap<uint16,int64> SkillLayersC, SkillPeakC;
 };
 
 // Persistent cooldown identity; the entry slot is only its current binding.
@@ -761,6 +799,8 @@ struct FLDCombatTrack
     // Phase 2A: the slot's shortest reuse after its last release (release + SKILL.<Q|W|E>MinReuseSec; 0 = none). No cut,
     // refund or refresh (CutReadyAt, RefreshReadyAt) brings ReadyAtMs before it.
     int64 ReuseFloorAtMs=0;
+    // Phase 2E 点名换人: before this instant the slot returns no fresh-target share again (hit_refund window).
+    int64 FreshRefundReadyAtMs=0;
     FGuid LastEffectId;
     // A cooldown cut of AmountMs (LDCombatSourceRules::ReduceReadyAt with ReuseFloorAtMs).
     LOCKDOWN_API void CutReadyAt(int64 NowMs, int64 AmountMs);
@@ -905,6 +945,9 @@ struct FLDCombatHit
     int64 OnHitScaleBp=0;
     bool bLifesteal=false;
     int64 LifestealRatioBp=0;
+    // 揍人续命 (Phase 2E): LifestealRatioBp is a share of the puncher's own max HP, healed by a third primary punch; against a
+    // body that is not a contender only LifestealMonsterBp of it.
+    int64 LifestealMonsterBp=10000;
     // B04: the share of this hit's raw package that is its own (not merged empowered packages); lifesteal heals only it.
     int64 LifestealShareBp=10000;
     // Added damage (dash contact damage): never an on-hit trigger.
@@ -1004,6 +1047,14 @@ struct FLDCombatHit
     // A settle derived from the release's payload by a carrier it left (a tether, link line, stored shield, tab, creation
     // burst): never a native direct hit, so it starts no derived settle, rider, refund or momentum of its own.
     bool bDerived=false;
+    // Phase 2E action cards: the host release's delivery (ELDDemoTargetMode + 1; 0 none), the range of the flight a contact
+    // came from, the centre and radius of the ground impact or self area that struck it (手感火热's sweet spot), and the share
+    // of the caster's resistance its damage carries (铁头功's head-on doubles it).
+    uint8 Delivery=0;
+    double FlightRangeCm=0;
+    FVector AreaCentreCm=FVector::ZeroVector;
+    double AreaRadiusCm=0;
+    int64 ResistShareP2=0;
     // A derived settle by one of the release's creations reaching a body (a tape, a link line, a creation burst): the skill
     // hit someone, so its hit_refund still pays (RefundReleaseCooldown).
     bool bCreationContact=false;
@@ -2298,6 +2349,33 @@ private:
     // Issue #292 P5 cards: D04/D09 on a perfect dodge of Body; Y06 on a broken shield of Holder; Y29 a share of the burn damage
     // Source dealt as its shield; Y24's tally of a hit of Source on Target.
     bool OnShieldBrokenCards(FLDBodyCombatState& Holder, int64 NowMs, FString& Error, int32 EmpowerSerial=0);
+    // Phase 2E action cards (LDCombatCards2E.cpp).
+    // A host native hit's terms before it resolves: 手感火热's certain crit in its sweet spot (the release's first struck body
+    // only), 铁头功's doubled share on a body in its windup, dash or swing (its combo reset), 吨位碾压's extra push and slow on a
+    // body below the holder's health share, 一群人一起挨's surge per extra enemy contender of the release, and 脑子转得快's arming.
+    bool ApplyActionCardTerms(FLDCombatHit& Hit, FLDBodyCombatState& Target, FLDBodyCombatState& Source, int64 NowMs, FString& Error);
+    // 碰瓷 / 打回去 街头当身: a stance answering another contender's non-derived third primary punch (void, its combo reset, the
+    // puncher slowed CARDS.StanceCounterSlow) or dash contact. bVoided when it answered.
+    bool TryStanceCounter(FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs, bool& bVoided, FString& Error);
+    // 回春: another contender's direct hit on Body breaks its pending rest; SettleMends grants the rests that waited out.
+    void BreakMend(FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs);
+    bool SettleMends(int64 NowMs, FString& Error);
+    // 护身: binds the host's guard_rebound to the shield Body's release (EffectId) just joined.
+    bool BindGuardRebound(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FGuid& EffectId, FString& Error);
+    // 护身: the bound shield broken by another contender pushes Holder's enemies off; one that lapses unbroken refunds its host.
+    bool GuardReboundBurst(FLDBodyCombatState& Holder, const FLDDemoEffectDefinition& Rebound, const FLDCombatSourceRef& Host,
+        FName Card, int64 NowMs, FString& Error);
+    void GuardReboundRefund(FLDBodyCombatState& Holder, const FLDDemoEffectDefinition& Rebound, const FLDCombatSourceRef& Host,
+        FName Card, int64 NowMs);
+    // 连珠炮: queues the follow-up shots of a release that compiled a barrage (ScheduleAutoRecasts).
+    bool ScheduleBarrage(const FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action, int64 NowMs,
+        FString& Error);
+    // 脑子转得快: the momentum cut Body's release of Source takes now (consumed by the release; 0 none).
+    int64 QuickWitCutBp(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
+    // 连胜赌注: Entity's death loses its grow cards' layers (never below their kept peak share) and reprojects.
+    bool DecayCardGrowth(const FGuid& Entity, int64 NowMs, FString& Error);
+    // An action card's look on Body for every viewer that sees it (ALDGameMode::ShowBodyHitFx).
+    void ShowCardFx(const FLDBodyCombatState& Body, ELDObservedBodyHitFx Kind);
     bool OnDamageDealtCards(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 ActualDamageP2, int64 NowMs, FString& Error);
     bool OnTallyHit(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
     // D07: a dash (the innate D or a learned skill's) ramming Target deals the card's damage and pushes it away.
@@ -2328,7 +2406,8 @@ private:
         FString& Error);
     // hit_refund: the release's first hit on someone (a native one, or one of its creations': a tape, link line or creation
     // burst) returns its share of the skill's remaining cooldown, once per release.
-    void RefundReleaseCooldown(const FLDCombatHit& Hit, FLDBodyCombatState& Source, int64 NowMs);
+    // Phase 2E 点名换人: Target (the struck body, may be null) is marked; an unmarked contender returns the fresh share.
+    void RefundReleaseCooldown(const FLDCombatHit& Hit, FLDBodyCombatState& Source, FLDBodyCombatState* Target, int64 NowMs);
     // Shield bursts of a committed hit on Target: when this hit broke its shield (bShieldBroken), every empowered or stored
     // term bound to that shield bursts once, by its own terms.
     bool OnBranchHitTaken(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 DamageP2, bool bShieldBroken,

@@ -111,6 +111,18 @@ namespace LDAudioFeel
     inline constexpr float EvolvedAccentGain = .45f;
     inline constexpr float EvolveRitePitch = 1.18f;
     LOCKDOWN_API void EvolveRite(const UObject& Context, const FVector& At);
+    // Phase 2E action cards (ELDObservedBodyHitFx::Card*): an existing recording re-pitched per look (AUDIO_AND_FEEL): the
+    // stance's metal guard (the parry shock raised), the head-on's heavy finisher, the mend's gain chime and its broken shield,
+    // the rebound's low thump, the crowd wave's sub-bass finisher, the barrage's rising zap (Step: the shot in its burst) and
+    // the marks' light clicks. Kind is the ELDObservedBodyHitFx value; None for a kind without a voice.
+    struct FCardFxVoice
+    {
+        ELDAudioCue Cue = ELDAudioCue::None;
+        float Gain = 0.f;
+        float Pitch = 1.f;
+    };
+    LOCKDOWN_API FCardFxVoice CardFxVoiceOf(uint8 Kind, int32 Step = 0);
+    LOCKDOWN_API void CardFx(const UObject& Context, uint8 Kind, const FVector& At, int32 Step = 0);
     LOCKDOWN_API void FlightTier(const UObject& Context, bool bOwn, uint8 Tier, const FVector& At);
     // A body pinned on a wall (Phase 2C, ELDWallSurface order), from existing recordings at another pitch: a dull thud (the
     // finisher hit lowered) under the material's accent (concrete: the prop break lowered; a rail: the prop sparks; a creation:

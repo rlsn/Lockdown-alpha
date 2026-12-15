@@ -1100,6 +1100,9 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     // The release's own cost (ReleaseAbility): nothing for the innate dash or a K12 health payment.
     const bool bInnateEntry=Source.Kind==ELDCombatSourceKind::Innate;
     Gate.MomentumCostP2=bInnateEntry || Terms.HPCostBpPerMomentum>0 ? 0 : ValuesDef->MomentumCostP2;
+    // 脑子转得快 (Phase 2E): inside its window another skill's release costs that much less (ReleaseAbility spends the window).
+    if (const int64 QuickCutBp=QuickWitCutBp(*Body,Source,Now); QuickCutBp>0 && Gate.MomentumCostP2>0)
+    { Gate.MomentumCostP2-=Gate.MomentumCostP2/10000*QuickCutBp+Gate.MomentumCostP2%10000*QuickCutBp/10000; }
     // 分期: a holder short of the cost starts the release; ReleaseAbility turns the shortfall into cooldown.
     if (InstallmentApplies(*Body,bInnateEntry,Terms.HPCostBpPerMomentum>0,Gate.MomentumCostP2)) { Gate.MomentumCostP2=Gate.MomentumP2; }
     if (bSplitSegment) { Gate.MomentumCostP2=0; }
@@ -1792,6 +1795,21 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         LDCombatSourceRules::ScaleReleaseEffects(Terms,Action.AutoRecastScaleBp,true);
     }
     ApplyArcaneRune(Body, Source, Now, Terms);
+    // 脑子转得快 (Phase 2E): a release of another skill inside the window costs less momentum (spent once it pays below).
+    const int64 QuickCutBp=Action.bAutoRecast ? 0 : QuickWitCutBp(Body,Source,Now);
+    if (QuickCutBp>0 && Terms.Values.MomentumCostP2>0)
+    {
+        const int64 Cost=Terms.Values.MomentumCostP2;
+        Terms.Values.MomentumCostP2=Cost-(Cost/10000*QuickCutBp+Cost%10000*QuickCutBp/10000);
+    }
+    // 连珠炮 (Phase 2E): a barrage's follow-up shot is a derived copy without its push (BuildReleasePayload marks it).
+    if (Action.BarrageShot>0)
+    {
+        Terms.Values.Effects.RemoveAll([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp()==ELDDemoEffectOp::Knockback || Effect.GetOp()==ELDDemoEffectOp::Pull; });
+        Terms.Pull.Reset();
+        Terms.PullTerms.Reset();
+    }
     const FLDDemoAbilityValues* ValuesDef=&Terms.Values;
     const FLDDemoTargetDefinition& TargetDef=Terms.Target;
     // The caster's foot before any displacement of this release (areas, zones and pushes centre here).
@@ -1867,7 +1885,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // A locked skill on a body: a target that left the reach (plus LockSlackCm) or the sight during the windup makes
         // the release miss. The miss pays half its momentum and its cooldown runs LockMissCooldownMs.
         const bool bLockedBody=!bInnate && !bRecast && !Prop;
-        const double ReachCm=bLockedBody ? RangeCm+LockSlackCm : RangeCm;
+        const double ReachCm=bLockedBody ? RangeCm+LockSlackCm
+            : Action.BarrageShot>0 && Action.BarrageBreakBp>0 ? RangeCm*double(Action.BarrageBreakBp)/10000. : RangeCm;
         bool bFault=false;
         // lock_break: a lock started before its target broke it misses.
         const FLDBodyCombatState* Locked=bLockedBody ? FindBody(UnitTarget) : nullptr;
@@ -2067,6 +2086,13 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),CompiledPackageBp,Growth.AllInBp,Growth.ChargeBp,Growth.AmpBp());
     }
     GrantMomentum(Body,-PaidP2,ELDMomentumBook::Spent);
+    if (QuickCutBp>0)
+    {
+        Body.QuickWitUntilMs=0;
+        Body.QuickWitBp=0;
+        ++Body.StateRevision;
+        LedgerCardTriggered(Body,Body.QuickWitCard,Source.DefinitionId);
+    }
     if (Terms.bUsesRunUp && !bRecast) { Body.RunUp.Reset(); }
     const int32 EmpowerSerial=bEmpowerAsked ? PayEmpower(Body,Action,bEmpowered,Now) : 0;
     if (bHealthCost)
@@ -2247,6 +2273,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 break;
             }
             if (!GrantShieldTo(Body,Amount,Effect.DurationMs,EffectId,Body.Victim.EntityId,Now,Error,Source)) { return false; }
+            // 护身 (Phase 2E): the host's guard_rebound binds to the shield this grant joined.
+            if (!bInnate && !BindGuardRebound(Body,Source,EffectId,Error)) { return false; }
             // shield_store: the shield this grant joined holds a copy of the release payload; normal delivery still occurs.
             if (CastLedger->Route(ELDDemoEffectOp::ShieldStore) && Body.ShieldLive(Now) && Body.Shield->EffectId==EffectId)
             {
@@ -2288,8 +2316,21 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             const int64 Amount=Effect.BaseP2+Effect.APRatioBp*Final.APP2/10000
                 +MaxHP/10000*Effect.MaxHPRatioBp+MaxHP%10000*Effect.MaxHPRatioBp/10000;
             if (bYieldDeferred) { CastLedger->YieldHealP2+=Amount; break; }
+            // 回春 (Phase 2E): RatioBp of it at once; the rest waits DurationMs and is lost to another contender's direct hit
+            // (SettleMends, BreakMend).
+            int64 First=Amount;
+            if (Effect.RatioBp>0 && Effect.DurationMs>0 && !bRecast)
+            {
+                First=Amount/10000*Effect.RatioBp+Amount%10000*Effect.RatioBp/10000;
+                Body.MendRestP2=Amount-First;
+                if (!LDMatchLifecycle::AddDurationMs(Now,Effect.DurationMs,Body.MendUntilMs,Error)) { return false; }
+                Body.MendSource=Source;
+                Body.MendEffectId=EffectId;
+                ++Body.StateRevision;
+                ShowCardFx(Body,ELDObservedBodyHitFx::CardMend);
+            }
             FString HealError;
-            HealBody(Body,Amount,Source,nullptr,EffectId,&HealError);
+            HealBody(Body,First,Source,nullptr,EffectId,&HealError);
             if (!HealError.IsEmpty()) { Error=HealError; return false; }
             break;
         }
@@ -2599,6 +2640,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // One hit payload per target, snapshotted at release; a skill's own delivery takes it, or the standard one does.
         FLDCombatHit Template;
         if (!BuildReleasePayload(Body,Source,Terms,ReleaseFoot,EffectId,Action.Token,CastLedger,Template,Error)) { return false; }
+        // 连珠炮 (Phase 2E): every shot after the first is a derived copy (no crit, rider, refund, momentum or trigger of its own).
+        if (Action.BarrageShot>0) { Template.bDerived=true; }
         // element_handoff: another skill's hit handed its elements to this release (once, within its window).
         if (Source.Kind==ELDCombatSourceKind::Learned && Body.HandoffElements!=0 && Body.HandoffUntilMs>=Now
             && Body.HandoffFrom!=Source.DefinitionId)
@@ -2736,6 +2779,9 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     const int64 ResistShareP2=(DamageEffect && DamageEffect->ResistRatioBp>0 && Resist>0)
         ? (Resist/10000*DamageEffect->ResistRatioBp+Resist%10000*DamageEffect->ResistRatioBp/10000) : 0;
     Template.BaseP2=(DamageEffect ? DamageEffect->BaseP2 : 0)+ResistShareP2;
+    // Phase 2E: 铁头功 doubles this resistance share; 手感火热 reads the delivery.
+    Template.ResistShareP2=ResistShareP2;
+    Template.Delivery=uint8(Terms.Target.Mode)+1;
     Template.MonsterMultiplierBp=DamageEffect ? DamageEffect->CostRatioBp : 0;
     Template.ADRatioBp=DamageEffect ? DamageEffect->ADRatioBp : 0;
     Template.APRatioBp=DamageEffect ? DamageEffect->APRatioBp : 0;
@@ -3031,7 +3077,16 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         const FLDDemoEffectDefinition* Around=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::SelfArea);
         // The same circle the release collected its targets in.
         const double AroundRadius=Around ? LDCA::ToDouble(Around->RadiusCm)*HulkingAreaScaleOf(Body,Terms.AreaBp) : 0.;
-        for (const FLDCombatBodyRef& Target : AreaTargets) { Deliver(Target); }
+        // 手感火热 (Phase 2E) reads where each body stood in the circle.
+        for (const FLDCombatBodyRef& Target : AreaTargets)
+        {
+            FLDCombatHit Hit=Template;
+            Hit.HitId=FGuid::NewGuid();
+            Hit.Target=Target;
+            Hit.AreaCentreCm=ReleaseFoot;
+            Hit.AreaRadiusCm=AroundRadius;
+            PendingHits.Add(MoveTemp(Hit));
+        }
         if (Around && !HitBagsInCircle(ReleaseFoot, AroundRadius, Template, NowMs, Error)) { return false; }
         if (Around) { LDPropHits::Circle(*GetWorld(), ReleaseFoot, AroundRadius, Template); }
     }

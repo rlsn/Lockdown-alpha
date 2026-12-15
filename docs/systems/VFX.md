@@ -127,6 +127,10 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
 - **钉墙火花与闷响**（Phase 2C，`ELDObservedBodyHitFx::WallPin*`，只发给看得见被钉身体的观察者 `ForEachBodyFxViewer`）：都播撞墙身体事件 `PlayerWallImpact`，
   再按材质叠一层现有素材（`LDSliceVfx::WallPinLookOf`）：水泥墙 `DustRing` ×0.3 灰尘，栏杆（挡人不挡视线的阻挡）`LightningHit` ×0.3 火花，筑墙 / 书包 `DustRing` ×0.22 碎屑。
   材质由被撞组件判定（`ULDCharacterMovementComponent::SurfaceOf`）。未实机验证。
+- **动作化构筑牌**（Phase 2E 第 2 部分，`ELDObservedBodyHitFx::Card*`，只发给看得见该身体的观察者）：全部复用现有系统重新着色、缩放和定时（`LDHitVfx::CardFxLookOf`，`LDPlayerController` 渲染）：
+  碰瓷 / 打回去冷白环带 + 小电火花；铁头功脚下红色危险框 0.5 s；回春翠绿环 2.5 s、碎裂为绿色碎片；护身破盾淡白气浪 + 尘环；揍人续命粗红挥弧；
+  一群人一起挨琥珀冲击环 + 重尘环；补一脚橙色追击环；手感火热金色暴击；连珠炮每发小枪口火花；吨位碾压脚下尘印；再给我来一下脚下「×」4 s；脑子转得快青色电弧。
+  持续类（「×」、回春环、追击环）是在事件位置的定时世界特效，不跟随身体。吨位碾压血条旁重锤小标、脑子转得快另两槽电弧、手感火热的金色甜区刻线未做。未实机验证。
 - **方向技能弹道的速度外观**（`FLDObservedProjectileView::FlightVisual` 第 2–3 位，服务器按整段弹速比该槽白板裸速与 `PRESENTATION.Flight*` 分档，`LDSkillCraft::FlightTierOf`）：
   只用现有资源参数化（`LDSliceVfx::FlightTierLookOf`，代理 `ALDObservedProjectileProxy::PresentFlightTier`）——重慢（低于 0.8×）飞行体横向加粗、沿途每 70 ms 在地面落一个小 `DustRing` 尘烟；标准（0.8×–1.25×）是原样的 `特效_方向技能_飞行`；
   破风（1.25× 起）飞行体变细、身后拖一段金色 `DashWake`；超音速（1.6× 起）更细、拖白金尾迹，出手处（从起点看见时）横向爆一圈 `DustRing` 烟环。

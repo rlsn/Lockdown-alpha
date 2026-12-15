@@ -1610,14 +1610,11 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::StatScale
             &&ELDSkillScaleTerm(E.ScaleTerm)==ELDSkillScaleTerm::Damage
             &&ELDSkillScaleStat(E.ScaleStat)==ELDSkillScaleStat::AttackSpeed;},ScaleCard);
-        if(TestNotNull(TEXT("The catalog has an attack-speed damage scaling card"),ScaleCard))
-        {
-            LDHUD::FCardStats SpeedStats=L1;
-            SpeedStats.AttackSpeedP2=12500;
-            const FString Text=Line(LDHUD::CardFormula(&Content,FName(*ScaleCard->Id),SpeedStats,1),TEXT("额外伤害 = "));
-            TestTrue(TEXT("Attack-speed damage shows its live coefficient result: ")+Text,
-                Text.Contains(TEXT("当前攻速（当前 75 次/分钟） × 40% = 50")));
-        }
+        // Phase 2E: 连珠炮 no longer adds damage by attack speed; attack speed buys its barrage a fourth shot instead.
+        TestNull(TEXT("No card scales damage by attack speed any more"),ScaleCard);
+        const FString Barrage=FString::Join(LDHUD::CardFormula(&Content,FName(TEXT("build_rapid_fire")),L1,1).Lines,TEXT(" | "));
+        TestTrue(TEXT("连珠炮 names its shots, the attack-speed step and its exclusion: ")+Barrage,
+            Barrage.Contains(TEXT("一共 3 发"))&&Barrage.Contains(TEXT("72 次/分钟"))&&Barrage.Contains(TEXT("4 发"))&&Barrage.Contains(TEXT("互斥")));
     }
     // Rule A: a build card's term its host has no use for is named as inert there (泼水's larger area on a locked skill that leaves
     // nothing under its target; 站远点照样抽你's reach and speed on a self skill whose caster does not move).
@@ -1654,7 +1651,19 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A partial step earns nothing"),Chance().Contains(TEXT("同装：0%"))&&Chance().Contains(TEXT("还差 0.0001 次/秒")));
         Says(TEXT("card_hang_on"),TEXT("15%"));
         Says(TEXT("build_contagion"),TEXT("2 跳"));
-        Says(TEXT("build_refresh"),TEXT("80%"));
+        Says(TEXT("build_refresh"),TEXT("85%"));
+        Says(TEXT("build_refresh"),TEXT("40%"));
+        Says(TEXT("build_flop"),TEXT("第三拳"));
+        Says(TEXT("build_hit_back"),TEXT("30%"));
+        Says(TEXT("build_hot_hand"),TEXT("65%"));
+        Says(TEXT("build_iron_head"),TEXT("×2"));
+        Says(TEXT("build_tonnage"),TEXT("1.6 米"));
+        Says(TEXT("build_mend"),TEXT("35%"));
+        Says(TEXT("build_guard"),TEXT("45%"));
+        Says(TEXT("card_punch_heal"),TEXT("4.5%"));
+        Says(TEXT("card_crowd_hit"),TEXT("+60%"));
+        Says(TEXT("build_quick_brain"),TEXT("75%"));
+        Says(TEXT("card_kill_streak"),TEXT("连胜赌注"));
         Says(TEXT("build_leech"),TEXT("35%"));
         Says(TEXT("card_practice"),TEXT("3%"));
     }
@@ -2043,8 +2052,9 @@ bool FLDHUDBasicAttackTermTest::RunTest(const FString& Parameters)
     const FString NotReady=LDHUD::CombatRejectText(ELDCombatReject::AttackNotReady);
     TestTrue(TEXT("The attack-not-ready reason names the basic attack by its player term"),
         NotReady.Contains(LDTerms::BasicAttack,ESearchCase::CaseSensitive));
-    FLDDemoEffectDefinition Lifesteal;Lifesteal.Opcode=uint8(ELDDemoEffectOp::Lifesteal);Lifesteal.RatioBp=1500;
-    TestEqualSensitive(TEXT("The lifesteal line names the basic attack by its player term"),LDHUD::EffectLine(Lifesteal),FString(LDTerms::BasicAttack)+TEXT("打掉的")+LDTerms::Health+TEXT("的 15% 回复自身"));
+    FLDDemoEffectDefinition Lifesteal;Lifesteal.Opcode=uint8(ELDDemoEffectOp::Lifesteal);Lifesteal.MaxHPRatioBp=450;Lifesteal.SecondaryRatioBp=5000;
+    TestEqualSensitive(TEXT("The lifesteal line names the basic attack by its player term"),LDHUD::EffectLine(Lifesteal),FString(LDTerms::BasicAttack)
+        +TEXT("第三拳命中回复自身")+LDTerms::MaxHealth()+TEXT("的 4.5%（打野怪 ×50%，不吃暴击）"));
     TestEqualSensitive(TEXT("The basic entry label uses the player term"),LDHUD::EntryLabel(ELDCombatEntry::Basic),FString(LDTerms::BasicAttack));
     const TCHAR* const Retired[]={TEXT("大比兜"),TEXT("精神状态"),TEXT("电量"),TEXT("力大砖飞"),TEXT("阴阳怪气"),TEXT("嘴硬"),TEXT("心大"),TEXT("手速"),
         TEXT("润"),TEXT("整活频率"),TEXT("物理超度"),TEXT("精神攻击"),TEXT("心理防线"),TEXT("提裤子"),TEXT("腿软"),TEXT("捂裆"),TEXT("免死金牌")};
@@ -4579,10 +4589,8 @@ bool FLDHUDStatSheetTest::RunTest(const FString& Parameters)
             const LDHUD::FStatSheet Sheet=LDHUD::StatSheet(*Catalog,Held,nullptr,{},Now);
             const LDHUD::FStatSheetRow* Steal=Extra(Sheet,LDHUD::EStatExtra::Lifesteal);
             const LDHUD::FStatSheetRow* Reflect=Extra(Sheet,LDHUD::EStatExtra::Thorns);
-            const int64 StealBp=RatioOf(*Leech,ELDDemoEffectOp::Lifesteal);
-            TestTrue(TEXT("The lifesteal row names the basic share and its card"),bProjects&&Steal&&Steal->Group==0
-                &&FMath::IsNearlyEqual(Steal->Permanent,double(StealBp)/100.)&&Steal->PermanentSub.Contains(LDTerms::BasicAttack)
-                &&Steal->Steps.ContainsByPredicate([&](const LDHUD::FStatSheetStep& Step){return Step.Label.Contains(LDHUD::ContentName(&Content,Leech->Id));}));
+            // Phase 2E 揍人续命 heals a share of max HP on the third punch, not a share of the damage: it adds no lifesteal row.
+            TestTrue(TEXT("揍人续命 leaves no damage lifesteal row"),bProjects&&!Steal&&RatioOf(*Leech,ELDDemoEffectOp::Lifesteal)==0);
             const int64 PerPointBp=RatioOf(*Spiky,ELDDemoEffectOp::IronHedgehog);
             const int64 WantBp=RatioOf(*Spiky,ELDDemoEffectOp::Thorns)+PerPointBp*(FMath::Max<int64>(HeldProjection.Final.ResistP2,0)/100);
             TestTrue(TEXT("The thorns row adds the per-resistance share at the current resistance"),bProjects&&Reflect&&Reflect->Group==0
@@ -4835,22 +4843,19 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
         const FLDDemoCardDefinition* Rapid=LDHUD::CardDefinitionOf(&Content,RapidId);
         const FLDDemoEffectDefinition* Scale=Rapid?Rapid->Effects.FindByPredicate([](const FLDDemoEffectDefinition& E)
             {return E.GetOp()==ELDDemoEffectOp::StatScale&&ELDSkillScaleStat(E.ScaleStat)==ELDSkillScaleStat::AttackSpeed;}):nullptr;
-        if(TestNotNull(TEXT("build_rapid_fire scales with attack speed"),Scale))
+        // Phase 2E: 连珠炮 fires a barrage instead of adding damage by attack speed; only its agility card term reads the rate.
+        TestNull(TEXT("build_rapid_fire no longer scales damage with attack speed"),Scale);
         {
             FLDProjectedAttributes Final;Final.AttackSpeed.Numerator=5;Final.AttackSpeed.Denominator=4;
-            const int64 RuntimeP2=LDSkillCraft::ShareP2(LDSkillCraft::ScaleStatP2(Final,ELDSkillScaleStat::AttackSpeed),Scale->RatioBp);
-            TestEqual(TEXT("1.25 attacks/s x 40% is 50 damage at runtime"),RuntimeP2,int64(5000));
             const TArray<FName> Cards={RapidId};
             const LDHUD::FCraftDescription With=LDHUD::CraftDescription(Content,*Ability,Fast,Cards);
             const LDHUD::FCraftDescription Without=LDHUD::CraftDescription(Content,*Ability,Still,Cards);
             TestTrue(TEXT("build_rapid_fire's craft has damage"),With.Numbers.DamageP2>0);
-            // CARDS.SkillScaleAgilityAttackSpeed: the agility card also adds its per-card term for the attack speed above the base.
+            // CARDS.SkillScaleAgilityAttackSpeed: the agility card adds its per-card term for the attack speed above the base.
             const int64 CardScaleP2=LDCombatSourceRules::CardStatTermP2(Final,Content.Parameters,ELDMilestoneStat::Agility,false);
             TestTrue(TEXT("The agility card's own scaling term is positive at 1.25 attacks/s"),CardScaleP2>0);
-            TestEqual(TEXT("The craft preview adds the runtime's attack-speed bonus and the card's scaling term"),
-                With.Numbers.DamageP2-Without.Numbers.DamageP2,RuntimeP2+CardScaleP2);
-            const FString Line=FString::Join(LDHUD::CardFormula(&Content,RapidId,Fast,1).Lines,TEXT(" | "));
-            TestTrue(TEXT("The card's own line names the same bonus: ")+Line,Line.Contains(FString::Printf(TEXT("= %lld"),RuntimeP2/100)));
+            TestEqual(TEXT("The craft preview adds the card's scaling term on the runtime's scale"),
+                With.Numbers.DamageP2-Without.Numbers.DamageP2,CardScaleP2);
         }
     }
     // The popup against the damage evaluator: 蓄力 on the targeted Q with a card damage factor.

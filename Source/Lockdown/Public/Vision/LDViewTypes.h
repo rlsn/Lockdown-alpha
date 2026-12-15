@@ -149,7 +149,10 @@ UENUM() enum class ELDObservedUnitKind : uint8 { Contender = 1, CampMember = 2 }
 UENUM() enum class ELDObservedActionCue : uint8 { None = 0, Attack = 1, Cast = 2 };
 UENUM() enum class ELDObservedHitLook : uint8 { None = 0, Magic = 1, Fire = 2, Water = 3, Electric = 4 };
 // WallPin*: a pushed body pinned on a wall (Phase 2C), by the wall's material (ELDWallSurface order).
-UENUM() enum class ELDObservedBodyHitFx : uint8 { FrostTick, SkillProjectileImpact, PlayerWallImpact, WallPinConcrete, WallPinRail, WallPinCreation };
+UENUM() enum class ELDObservedBodyHitFx : uint8 { FrostTick, SkillProjectileImpact, PlayerWallImpact, WallPinConcrete, WallPinRail, WallPinCreation,
+    // Phase 2E action cards (LDCardFx::LookOf): existing systems re-tinted, re-sized and re-pitched on the body that shows them.
+    CardParry, CardHeadOn, CardMend, CardMendBreak, CardGuardBurst, CardPunchHeal, CardCrowdQuake, CardJuggle, CardSweetSpot,
+    CardRapidFire, CardHpLead, CardRefreshMark, CardQuickWit };
 // Declared before the wire projectile record that carries it; Combat maps each projectile source to one look.
 UENUM() enum class ELDObservedProjectileLook : uint8
 {

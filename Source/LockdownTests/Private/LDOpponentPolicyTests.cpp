@@ -215,8 +215,9 @@ bool RunCampCostBuild(FAutomationTestBase& Test)
     {
         const FLDCampCardExpectation Elite =
             LDOpponentPolicy::CampCardExpectation(Catalog->Get(), ELDDemoCampTier::Elite, High->ResistP2);
-        bGood &= Test.TestTrue(TEXT("An elite camp expects reflection, leech and a last stand"),
-            Elite.ReflectBp > 0 && Elite.LeechBp > 0 && Elite.ExtraMsPerMember > 0);
+        // Phase 2E 揍人续命 heals only a contender's third punch: a camp member's copy leeches nothing.
+        bGood &= Test.TestTrue(TEXT("An elite camp expects reflection and a last stand, and no leech"),
+            Elite.ReflectBp > 0 && Elite.LeechBp == 0 && Elite.ExtraMsPerMember > 0);
         FLDDemoContentDefinitions Whole = Catalog->Get();
         Whole.Parameters.CampThornsShareBp = 10000;
         const int64 Full = LDOpponentPolicy::CampCardExpectation(Whole, ELDDemoCampTier::Elite, High->ResistP2).ReflectBp;

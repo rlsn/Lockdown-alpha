@@ -42,7 +42,9 @@
 
 配成的配方（`LDSkillCraft::MatchRecipe`）给技能加一次自己的效果行，算作这个技能上多装的一张构筑牌，但不占容量、没有成本、不进条款和装配判断。入口只有 `LDSkillCraft::SkillRecipe`（按序号取这个技能上的牌和元素去匹配，等级取其中最低的）和 `RecipeRows`（按等级成长；`ground_mark` 用配方的 `ground_element`；这种投送送不出的载荷行不生效，不拒牌）。载荷行由 `Compose` 在所有牌之后用 `AddCopy` 合入（区域行进 `layer_card` 那张牌的地面层；合不进去时技能保持牌给的样子）；修正行由 `CollectCardEffects` 按技能补一条引用（`Key` 是配方 id，`Serial` 为 0）；`Project` 把配方的 op 并进 `CardOps`。服务器编译、构筑页预览（`LDHUD::CraftTerms` 带元素）、构筑环、工坊和 AI（`AI.RecipeScore`）读的都是这一处，所以预览和释放一致。数据见 `content.json` 的 `recipes[].effects`；导入器和 `DemoContent.py` 拒绝成本行、需要自己命中的附带行、没有 `layer_card` 的区域行和没有元素的 `ground_mark`。
 
-同名多张（Phase 2E）：`Compose` 与 `CollectCardEffects` 按位置（技能或本体）数同名牌的第几张，第 2 张起经 `LDEffectOps::ScaleCopy` 按 `CARDS.DuplicateCopyShare` 缩放强度字段，配成的配方要求的张数（`LDSkillCraft::RecipeCopiesOf`）按整张；同一位置上没有配方要求的 2 张同名牌让技能进入二阶形态（`LDSkillCraft::SkillEvolved`，只影响外观）。
+同名多张（Phase 2E）：`Compose` 与 `CollectCardEffects` 按位置（技能或本体）数同名牌的第几张，第 2 张起经 `LDEffectOps::ScaleCopy` 按 `CARDS.DuplicateCopyShare` 缩放强度字段，配成的配方要求的张数（`LDSkillCraft::RecipeCopiesOf`）按整张；同一位置上没有配方要求的 2 张同名牌让技能进入二阶形态（`LDSkillCraft::SkillEvolved`，只影响外观）。`rapid_fire`、`sweet_spot`、`head_on`（Phase 2E 第 2 部分）的字段是发数、几何比例与倍率，不打折。
+
+动作化构筑牌（Phase 2E 第 2 部分）：`rapid_fire`、`sweet_spot`、`head_on`、`hp_lead`、`guard_rebound`、`crowd_surge`、`quick_wit` 是只在牌上的构筑修饰 op（字段表行在 `LDEffectOps.cpp`），处理器在 `LDCombatCards2E.cpp`；`heal` 新增可选的 `first_ratio`/`window` 成对字段（回春分段），`lifesteal` 改为 `max_hp_ratio`/`monster_ratio`，`hit_refund` 新增 `fresh_ratio`/`mark`/`window`，`juggle` 新增 `extend`。规则见[战斗与成长](COMBAT_AND_GROWTH.md)。
 
 ## 效果注册表（阶段 5）
 

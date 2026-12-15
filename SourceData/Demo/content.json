@@ -532,6 +532,11 @@
       "value": 0.25
     },
     "CARDS.DuplicateCopyShare": {"unit": "ratio", "value": 0.65},
+    "CARDS.GrowthRateBonus": {"unit": "ratio", "value": 0.35},
+    "CARDS.GrowthDeathLoss": {"unit": "ratio", "value": 0.35},
+    "CARDS.GrowthPeakKeep": {"unit": "ratio", "value": 0.5},
+    "CARDS.StanceCounterSlow": {"unit": "ratio", "value": 0.3},
+    "CARDS.StanceCounterSlowSec": {"unit": "s", "value": 0.6},
     "CARDS.RerollWeightFade": 2,
     "CARDS.SkipPoints": 1,
     "CARDS.SellPoints": 1,
@@ -2444,9 +2449,10 @@
           "op": "reshape",
           "area": {
             "unit": "ratio",
-            "value": 1.35
+            "value": 1.25
           }
         },
+        {"op": "crowd_surge", "ratio": {"unit": "ratio", "value": 0.2}, "max_ratio": {"unit": "ratio", "value": 0.6}},
         {
           "op": "craft_cost",
           "momentum": {
@@ -2734,9 +2740,13 @@
       "effects": [
         {
           "op": "lifesteal",
-          "ratio": {
+          "max_hp_ratio": {
             "unit": "ratio",
-            "value": 0.15
+            "value": 0.045
+          },
+          "monster_ratio": {
+            "unit": "ratio",
+            "value": 0.5
           }
         }
       ]
@@ -3349,6 +3359,7 @@
             "value": 3
           }
         },
+        {"op": "guard_rebound", "distance": {"unit": "cm", "value": 200}, "radius": {"unit": "cm", "value": 300}, "refund": {"unit": "ratio", "value": 0.45}},
         {
           "op": "craft_cost",
           "cooldown": {
@@ -3376,6 +3387,14 @@
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0.1
+          },
+          "first_ratio": {
+            "unit": "ratio",
+            "value": 0.35
+          },
+          "window": {
+            "unit": "s",
+            "value": 2.5
           }
         },
         {
@@ -3771,6 +3790,7 @@
             "value": 0.09
           }
         },
+        {"op": "hp_lead", "distance": {"unit": "cm", "value": 160}, "slow": {"unit": "ratio", "value": 0.3}, "slow_duration": {"unit": "s", "value": 1.5}},
         {
           "op": "craft_cost",
           "momentum": {
@@ -3867,6 +3887,7 @@
             "value": 0.6
           }
         },
+        {"op": "head_on", "ratio": {"unit": "ratio", "value": 2}},
         {
           "op": "craft_cost",
           "cooldown": {
@@ -3928,15 +3949,7 @@
         "skill_hit"
       ],
       "effects": [
-        {
-          "op": "stat_scale",
-          "stat": "CritChance",
-          "term": "crit",
-          "ratio": {
-            "unit": "ratio",
-            "value": 1
-          }
-        },
+        {"op": "sweet_spot", "flight_ratio": {"unit": "ratio", "value": 0.65}, "inner_ratio": {"unit": "ratio", "value": 0.4}, "outer_ratio": {"unit": "ratio", "value": 0.7}},
         {
           "op": "craft_cost",
           "momentum": {
@@ -3978,15 +3991,7 @@
             "value": 0
           }
         },
-        {
-          "op": "stat_scale",
-          "stat": "CooldownHaste",
-          "term": "momentum",
-          "ratio": {
-            "unit": "ratio",
-            "value": 0.25
-          }
-        },
+        {"op": "quick_wit", "window": {"unit": "s", "value": 3}, "ratio": {"unit": "ratio", "value": 0.5}, "max_ratio": {"unit": "ratio", "value": 0.75}},
         {
           "op": "craft_cost",
           "windup": {
@@ -4009,15 +4014,7 @@
         "skill_hit"
       ],
       "effects": [
-        {
-          "op": "stat_scale",
-          "stat": "AttackSpeed",
-          "term": "damage",
-          "ratio": {
-            "unit": "ratio",
-            "value": 0.4
-          }
-        },
+        {"op": "rapid_fire", "count": 3, "max_count": 4, "threshold": {"unit": "attacks/s", "value": 1.2}, "window": {"unit": "s", "value": 0.3}, "ratio": {"unit": "ratio", "value": 0.4}, "break_ratio": {"unit": "ratio", "value": 1.2}},
         {
           "op": "craft_cost",
           "momentum": {
@@ -4283,7 +4280,19 @@
           "op": "hit_refund",
           "ratio": {
             "unit": "ratio",
-            "value": 0.8
+            "value": 0.4
+          },
+          "fresh_ratio": {
+            "unit": "ratio",
+            "value": 0.85
+          },
+          "mark": {
+            "unit": "s",
+            "value": 4
+          },
+          "window": {
+            "unit": "s",
+            "value": 4
           }
         },
         {
@@ -5670,7 +5679,7 @@
       "type": "trigger",
       "vocab": ["knockback", "skill_hit"],
       "effects": [
-        {"op": "juggle", "ratio": {"unit": "ratio", "value": 0.5}, "landing_ratio": {"unit": "ratio", "value": 0.25}, "window": {"unit": "s", "value": 0.75}},
+        {"op": "juggle", "ratio": {"unit": "ratio", "value": 0.5}, "landing_ratio": {"unit": "ratio", "value": 0.25}, "window": {"unit": "s", "value": 0.75}, "extend": {"unit": "s", "value": 0.25}},
         {"op": "craft_cost", "momentum": {"unit": "momentum", "value": 6}}
       ],
       "requires": ["displace"]
@@ -8506,7 +8515,7 @@
       "name_key": "card_muscle_memory.name",
       "name_text": "熟能生巧",
       "description_key": "card_muscle_memory.description",
-      "description_text": "普攻命中时，本局永久成长。",
+      "description_text": "普攻命中时，本局永久成长，叠得更快；每次阵亡掉一部分层数。",
       "icon_id": "icon_card_muscle_memory"
     },
     {
@@ -8533,7 +8542,7 @@
       "name_key": "card_crowd_hit.name",
       "name_text": "一群人一起挨",
       "description_key": "card_crowd_hit.description",
-      "description_text": "范围变大。",
+      "description_text": "范围变大；一次打中的选手越多，伤害和击退越高。",
       "icon_id": "icon_card_crowd_hit"
     },
     {
@@ -8560,7 +8569,7 @@
       "name_key": "card_practice.name",
       "name_text": "越用越顺手",
       "description_key": "card_practice.description",
-      "description_text": "打中玩家时，这个技能的伤害本局永久变高。",
+      "description_text": "打中玩家时，这个技能的伤害本局永久变高，叠得更快；每次阵亡掉一部分层数。",
       "icon_id": "icon_card_practice"
     },
     {
@@ -8650,7 +8659,7 @@
       "name_key": "card_punch_heal.name",
       "name_text": "揍人续命",
       "description_key": "card_punch_heal.description",
-      "description_text": "普攻命中时，回血。",
+      "description_text": "第三拳命中按生命上限回血，打野怪减半；前两拳不回。",
       "icon_id": "icon_card_punch_heal"
     },
     {
@@ -8659,7 +8668,7 @@
       "name_key": "card_kill_streak.name",
       "name_text": "越杀越猛",
       "description_key": "card_kill_streak.description",
-      "description_text": "击杀玩家时，本局永久成长；助攻算一半。",
+      "description_text": "击杀玩家时，本局永久成长，叠得更快；助攻算一半。每次阵亡掉一部分层数。",
       "icon_id": "icon_card_kill_streak"
     },
     {
@@ -8794,7 +8803,7 @@
       "name_key": "build_guard.name",
       "name_text": "护身",
       "description_key": "build_guard.description",
-      "description_text": "释放时，获得护盾。",
+      "description_text": "得护盾；被选手打破时气浪推开周围敌人，没破则返还冷却。",
       "icon_id": "icon_build_guard"
     },
     {
@@ -8803,7 +8812,7 @@
       "name_key": "build_mend.name",
       "name_text": "回春",
       "description_key": "build_mend.description",
-      "description_text": "释放时，回血并解除减速。",
+      "description_text": "解除减速并先回一部分血；气环散去前没挨选手直击才回满，挨打就断。",
       "icon_id": "icon_build_mend"
     },
     {
@@ -8893,7 +8902,7 @@
       "name_key": "build_tonnage.name",
       "name_text": "吨位碾压",
       "description_key": "build_tonnage.description",
-      "description_text": "命中时，按你的生命上限造成额外伤害。",
+      "description_text": "按生命上限加伤；你的血量百分比比他高时，额外震退并减速。",
       "icon_id": "icon_build_tonnage"
     },
     {
@@ -8911,7 +8920,7 @@
       "name_key": "build_iron_head.name",
       "name_text": "铁头功",
       "description_key": "build_iron_head.description",
-      "description_text": "命中时，按你的抗性造成额外伤害，并获得护盾。",
+      "description_text": "得抗性护盾，命中按抗性加伤；顶住正在抬手、冲刺的人加伤翻倍并清他连段。",
       "icon_id": "icon_build_iron_head"
     },
     {
@@ -8929,7 +8938,7 @@
       "name_key": "build_hot_hand.name",
       "name_text": "手感火热",
       "description_key": "build_hot_hand.description",
-      "description_text": "这个技能可以暴击；封条、桩线和拆开还有补的伤害不暴击。",
+      "description_text": "打中甜区必暴（只算第一个人）：飞满远端、投中靶心、外环刀锋、打背身。",
       "icon_id": "icon_build_hot_hand"
     },
     {
@@ -8938,7 +8947,7 @@
       "name_key": "build_quick_brain.name",
       "name_text": "脑子转得快",
       "description_key": "build_quick_brain.description",
-      "description_text": "命中时，按你的技能急速回劲，最多回本。",
+      "description_text": "命中后，下一个其他技能少花劲，急速越高省得越多。",
       "icon_id": "icon_build_quick_brain"
     },
     {
@@ -8947,7 +8956,7 @@
       "name_key": "build_rapid_fire.name",
       "name_text": "连珠炮",
       "description_key": "build_rapid_fire.description",
-      "description_text": "伤害随你的攻速提高。",
+      "description_text": "一口气连射几发（攻速够快多一发），后几发打折、不推人；与再来一遍、天女散花互斥。",
       "icon_id": "icon_build_rapid_fire"
     },
     {
@@ -9010,7 +9019,7 @@
       "name_key": "build_refresh.name",
       "name_text": "再给我来一下",
       "description_key": "build_refresh.description",
-      "description_text": "命中时，返还冷却。",
+      "description_text": "命中返还冷却并在选手脚下画“×”；打脚下没“×”的选手返还更多。",
       "icon_id": "icon_build_refresh"
     },
     {
@@ -9127,7 +9136,7 @@
       "name_key": "build_hit_back.name",
       "name_text": "打回去",
       "description_key": "build_hit_back.description",
-      "description_text": "释放后短时间内，把撞到你的东西弹回去。",
+      "description_text": "短时间内架招：弹回撞来的东西，也挡下选手的第三拳和冲刺。",
       "icon_id": "icon_build_hit_back"
     },
     {
@@ -9280,7 +9289,7 @@
       "name_key": "build_flop.name",
       "name_text": "碰瓷",
       "description_key": "build_flop.description",
-      "description_text": "释放后，下一次被技能打中或推动时免伤倒地，近处出手的人眩晕；普攻照常。",
+      "description_text": "下次被技能、冲刺或选手第三拳打中时免伤倒地：近处出手者眩晕，挡下第三拳则清他连段并减速。",
       "icon_id": "icon_build_flop"
     },
     {
@@ -9469,7 +9478,7 @@
       "name_key": "build_juggle.name",
       "name_text": "补一脚",
       "description_key": "build_juggle.description",
-      "description_text": "打飞后换招追打。趁他没落地，还能再推一把。",
+      "description_text": "打飞后多滑一会儿，换招追打；没落地再推一把。",
       "icon_id": "icon_build_juggle"
     },
     {

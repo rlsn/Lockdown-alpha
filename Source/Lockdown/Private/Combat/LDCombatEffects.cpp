@@ -198,6 +198,11 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         if (!TryFlop(*Body,Hit,NowMs,bVoided,Error)) { return false; }
         if (bVoided) { return true; }
     }
+    // Phase 2E: a direct hit from another contender breaks 回春's pending rest; a host's native hit takes its action cards'
+    // terms (sweet spot, head-on, health lead, crowd surge) before its crit and damage resolve.
+    if (!bProtected) { BreakMend(*Body,Hit,NowMs); }
+    if (Source && !bProtected && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId
+        && !ApplyActionCardTerms(Hit,*Body,*Source,NowMs,Error)) { return false; }
     // A primary basic crits (its whole package), sampled once at its release; a skill hit crits only through Y09 or its own
     // stat_scale crit card, which let a native skill hit sample its own (once per HitId), before a tab defers it whole.
     if (!Hit.bCritical && Source && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId)
@@ -457,23 +462,18 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Damage.OverkillP2=0;
         Damage.RemainingHPP2=FloorP2;
     }
-    // Vamp of this hit: on-hit lifesteal (Y17, already at its on-hit coefficient) on the HP actually lost, only the hit's
-    // own share of it (merged empowered packages never feed it), never the shield's share. Every source adds up; no cap.
-    int64 VampBp=0;
-    if (Source && !Hit.bReflect && !Hit.bBurnTick && !Hit.bStatusSettle && Damage.HPLostP2>0 && Hit.OnHitScaleBp>0 && Hit.bLifesteal)
-    {
-        VampBp=Hit.LifestealRatioBp;
-    }
+    // 揍人续命 (Phase 2E): only a contender's third primary punch that landed heals its puncher a fixed share of its own max HP
+    // (its monster share against a body that is not a contender); the damage, a crit and the first two punches heal nothing.
     int64 HealP2=0;
-    if (VampBp>0)
+    if (Source && !bProtected && Hit.bLifesteal && Hit.OnHitScaleBp>0 && Hit.HitClass==ELDCombatHitClass::BasicPrimary
+        && Hit.ComboStep==3 && Source->Victim.Kind==ELDVictimKind::Contender && !Hit.bReflect && !Hit.bDerived && !Hit.bRider
+        && !Hit.bExtraStrike && !Hit.bAttackSpeedStrike && !Hit.bAddedDamage && Damage.DamageP2>0
+        && Hit.SourceEntity!=Body->Victim.EntityId)
     {
-        if (VampBp<0 || Damage.HPLostP2>MAX_int64/VampBp || Hit.LifestealShareBp<0 || Hit.LifestealShareBp>10000)
-        {
-            Error=TEXT("Vamp scaling is outside the checked numeric domain.");
-            return false;
-        }
-        HealP2=Damage.HPLostP2*VampBp/10000;
-        HealP2=HealP2/10000*Hit.LifestealShareBp+HealP2%10000*Hit.LifestealShareBp/10000;
+        const int64 ShareBp=Body->Victim.Kind==ELDVictimKind::Contender ? Hit.LifestealRatioBp
+            : Hit.LifestealRatioBp/10000*Hit.LifestealMonsterBp+Hit.LifestealRatioBp%10000*Hit.LifestealMonsterBp/10000;
+        const int64 MaxHp=FMath::Max<int64>(Source->Resources.MaxHpP2,0);
+        HealP2=MaxHp/10000*ShareBp+MaxHp%10000*ShareBp/10000;
     }
 
     const int64 HPBefore=Body->Resources.HpP2;
@@ -686,7 +686,11 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         FString HealError;
         HealBody(*Source,HealP2,Vamp.IsSet() ? Vamp->Source : FLDCombatSourceRef(),&VampHealedP2,FGuid(),&HealError);
         if (!HealError.IsEmpty()) { Error=MoveTemp(HealError); return false; }
-        if (Vamp.IsSet() && VampHealedP2>0) { LedgerCardTriggered(*Source,Vamp->Key); }
+        if (Vamp.IsSet() && VampHealedP2>0)
+        {
+            LedgerCardTriggered(*Source,Vamp->Key);
+            ShowCardFx(*Source,ELDObservedBodyHitFx::CardPunchHeal);
+        }
     }
     // Host playtest record of this committed hit (docs/DEVELOPMENT.md): every term the player could ask about afterwards.
     if (UE_LOG_ACTIVE(LogLDCombat,Log))
@@ -737,7 +741,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             && !ApplyBranchRiders(Hit,*Source,*Body,NowMs,Error)) { return false; }
         // hit_refund: one of the release's creations reaching someone is the skill hitting them too.
         if (!bProtected && Hit.bCreationContact && Hit.bDirectAbilityDamage && Hit.SourceEntity!=Body->Victim.EntityId)
-        { RefundReleaseCooldown(Hit,*Source,NowMs); }
+        { RefundReleaseCooldown(Hit,*Source,Body,NowMs); }
     }
     if (!bProtected && !OnBranchHitTaken(Hit,*Body,Damage.DamageP2,bShieldBroken,NowMs,Error)) { return false; }
     // The re-routing cards on this committed hit (zone_attach, share_yield).
@@ -810,14 +814,18 @@ bool ALDCombatDirector::SnapshotOnHit(const FLDBodyCombatState& Source, int64 Sc
     InOut.OnHitScaleBp=FMath::Max<int64>(0,ScaleBp);
     InOut.bLifesteal=false;
     InOut.LifestealRatioBp=0;
+    InOut.LifestealMonsterBp=10000;
     Error.Reset();
     if (InOut.OnHitScaleBp==0) { return true; }
     TArray<FLDPassiveEffectRef> Effects;
     if (!CollectPassiveEffects(Source.AttributeProjection,ELDDemoEffectOp::Lifesteal,Effects,Error)) { return false; }
+    // 揍人续命 (Phase 2E): copies add their max-HP shares (65% for a second, CollectPassiveEffects); the monster share is the
+    // smallest one.
     for (const FLDPassiveEffectRef& Ref : Effects)
     {
         InOut.bLifesteal=true;
-        InOut.LifestealRatioBp+=Ref.Effect.RatioBp*InOut.OnHitScaleBp/10000;
+        InOut.LifestealRatioBp+=Ref.Effect.MaxHPRatioBp;
+        InOut.LifestealMonsterBp=FMath::Min(InOut.LifestealMonsterBp,Ref.Effect.SecondaryRatioBp);
     }
     return true;
 }
@@ -1092,6 +1100,8 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             }
 #endif
             Contact.FlightDistanceCm=Projectile.PriorTravelCm+Projectile.TravelledCm+FVector::Dist2D(From,HitAt);
+            // 手感火热 (Phase 2E): the whole reach the flight had (its earlier legs and this one).
+            Contact.FlightRangeCm=Projectile.PriorTravelCm+Projectile.RangeCm;
             // 势大力沉: the first body a fast flight strikes is pushed farther (a pull or a carry keeps its own distance).
             if (bFirstContact && Projectile.KineticPushBp>0 && !Projectile.bCarry && !Contact.bKnockbackPull && Contact.KnockbackCm>0)
             { Contact.KnockbackCm*=double(10000+Projectile.KineticPushBp)/10000.; }

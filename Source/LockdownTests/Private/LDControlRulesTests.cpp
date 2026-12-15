@@ -515,7 +515,8 @@ bool FLDPlaytestLogHitVampTest::RunTest(const FString& Parameters)
         int32 End = INDEX_NONE;
         return Rest.FindChar(TEXT(' '), End) ? Rest.Left(End) : Rest;
     };
-    // A 300-point hit with a full on-hit lifesteal; spec §3.7 leaves lifesteal uncapped (only the max HP clamps it).
+    // A 300-point third punch with 揍人续命's heal at 30% of the source's max HP (Phase 2E: a fixed share, never the damage's);
+    // only the max HP clamps it.
     const auto Strike = [&](int64& OutHPLost, int64& OutHealed, FString& OutVamp)
     {
         FLDCombatHit Hit;
@@ -523,11 +524,13 @@ bool FLDPlaytestLogHitVampTest::RunTest(const FString& Parameters)
         Hit.Target = VictimRef;
         Hit.SourceBody = SourceRef;
         Hit.SourceEntity = Hit.CreditOwner = SourceRef.Victim.EntityId;
-        Hit.HitClass = ELDCombatHitClass::Ability;
+        Hit.HitClass = ELDCombatHitClass::BasicPrimary;
+        Hit.Source.Kind = ELDCombatSourceKind::Basic;
+        Hit.ComboStep = 3;
         Hit.BaseP2 = 30000;
         Hit.OnHitScaleBp = 10000;
         Hit.bLifesteal = true;
-        Hit.LifestealRatioBp = 10000;
+        Hit.LifestealRatioBp = 3000;
         const int64 VictimBefore = Victim.Resources.HpP2, SourceBefore = Source.Resources.HpP2;
         const int32 Before = Capture.Lines.Num();
         FString Error;
@@ -547,14 +550,14 @@ bool FLDPlaytestLogHitVampTest::RunTest(const FString& Parameters)
     FString Vamp;
     if (!Strike(HPLost, Healed, Vamp)) { return false; }
     TestTrue(TEXT("The hit took HP for the source's lifesteal"), HPLost > 0);
-    const int64 CapBp = 10000;
-    TestEqual(TEXT("The source regains the full uncapped lifesteal"), Healed, HPLost * CapBp / 10000);
+    const int64 ShareP2 = Source.Resources.MaxHpP2 * 3000 / 10000;
+    TestEqual(TEXT("The source regains the card's whole share of its max HP"), Healed, ShareP2);
     TestEqual(TEXT("vamp is the source's actual HP gain"), Vamp, LDLog::P2(Healed));
 
     // The source is near full HP: the line records the clamped gain.
     Source.Resources.HpP2 = 89900;
     if (!Strike(HPLost, Healed, Vamp)) { return false; }
-    TestTrue(TEXT("This lifesteal would overfill the source"), HPLost * CapBp / 10000 > Source.Resources.MaxHpP2 - 89900);
+    TestTrue(TEXT("This heal would overfill the source"), ShareP2 > Source.Resources.MaxHpP2 - 89900);
     TestTrue(TEXT("The source stops at its max HP"), Source.Resources.HpP2 == Source.Resources.MaxHpP2 && Healed == 10100);
     TestEqual(TEXT("vamp is the source's actual HP gain at the max-HP clamp"), Vamp, LDLog::P2(Healed));
     return true;

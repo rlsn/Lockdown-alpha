@@ -432,6 +432,8 @@ bool ALDCombatDirector::RunDeaths(const FLDGameplayWritePermit& Permit, FString&
         if (!Mode->Vision->RecordObservedDeath(Permit,Fact.VictimBody,Fact.OccurredAtSeconds,Error)) { return false; }
         if (Fact.Key.Victim.Kind==ELDVictimKind::Contender)
         {
+            // Phase 2E 连胜赌注: the death loses part of the grow cards' layers before the life ends.
+            if (!DecayCardGrowth(Fact.Key.Victim.EntityId,Mode->GetAuthorityNowMs(),Error)) { return false; }
             if (!Mode->EndContenderLife(Fact,Permit,Error)) { return false; }
             continue;
         }

@@ -481,6 +481,24 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         Terms.AutoRecastDelayMs=FMath::Max(Terms.AutoRecastDelayMs,Ref.Effect.DelayMs);
         Terms.AutoRecastScaleBp=FMath::Max(Terms.AutoRecastScaleBp,Ref.Effect.MultiplierBp);
     }
+    // Phase 2E 连珠炮: the host's release fires a barrage, never beside a repeat (再来一遍) or a fan (天女散花): they exclude each
+    // other, so a skill carrying either keeps it and fires no barrage. Copies add no shots.
+    if (Source.Kind==ELDCombatSourceKind::Learned && Terms.AutoRecasts==0 && !Has(ELDDemoEffectOp::ProjectileFan))
+    {
+        TArray<FLDPassiveEffectRef> Barrages;
+        if (!CollectCardEffects(Projection,ELDDemoEffectOp::RapidFire,Content,Barrages,Error)) { return false; }
+        Barrages.RemoveAll([&Source](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source); });
+        if (!Barrages.IsEmpty())
+        {
+            const FLDDemoEffectDefinition& Fire=Barrages[0].Effect;
+            const FLDDemoRational& Speed=Projection.Final.AttackSpeed;
+            const double Rate=Speed.Denominator>0 ? double(Speed.Numerator)/double(Speed.Denominator) : 0.;
+            Terms.BarrageShots=BarrageShots(Fire.Count,Fire.BasicCount,Rate,Cm(Fire.StepRate));
+            Terms.BarrageWindowMs=Fire.DurationMs;
+            Terms.BarrageScaleBp=Fire.RatioBp;
+            Terms.BarrageBreakBp=Fire.MultiplierBp;
+        }
+    }
     // D05: the dash splits into two segments (copies add a segment each). The innate D's segments run the card's distance
     // (ScaleInnateDash); a learned skill's dash takes it here, and the cards below grow it as they grow the skill's dash.
     if ((Source.Kind==ELDCombatSourceKind::Innate || bSkillDash) && !Splits.IsEmpty())
@@ -870,11 +888,11 @@ bool ALDCombatDirector::ReleaseFactors(const FLDBodyCombatState& Body, const FLD
         const int64 Steps=(NowMs-From)/Ref.Effect.IntervalMs;
         if (Steps>0) { Out.Add({Ref.Key,Steps*Ref.Effect.RatioBp}); }
     }
-    // K17: every contender hit of the host this match.
+    // K17: every contender hit layer of the host this match (Phase 2E: grown faster, lost in part on a death).
     for (const FLDPassiveEffectRef& Ref : Growth)
     {
-        const int32* Hits=Record.CardGrowth.SkillHits.Find(Ref.Serial);
-        if (Hits && *Hits>0) { Out.Add({Ref.Key,int64(*Hits)*Ref.Effect.RatioBp}); }
+        const int64* HostLayers=Record.CardGrowth.SkillLayersC.Find(Ref.Serial);
+        if (HostLayers && *HostLayers>0) { Out.Add({Ref.Key,*HostLayers*Ref.Effect.RatioBp/100}); }
     }
     // K18: every release of another skill within the card's window adds its share.
     TArray<FLDPassiveEffectRef> Combos;
@@ -1614,7 +1632,17 @@ bool ALDCombatDirector::OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCom
     {
         if (FLDCombatEntityRecord* Record=FindRecord(Holder.Victim.EntityId))
         {
-            for (const FLDPassiveEffectRef& Growth : Growths) { ++Record->CardGrowth.SkillHits.FindOrAdd(Growth.Serial); }
+            const FLDDemoContentSnapshot* GrowthContent=Catalog();
+            const int64 RateBp=GrowthContent ? GrowthContent->Get().Parameters.Cards.GrowthRateBonusBp : 0;
+            for (const FLDPassiveEffectRef& Growth : Growths)
+            {
+                ++Record->CardGrowth.SkillHits.FindOrAdd(Growth.Serial);
+                // Phase 2E 连胜赌注: the layers the factor reads, CARDS.GrowthRateBonus faster.
+                int64& HostLayers=Record->CardGrowth.SkillLayersC.FindOrAdd(Growth.Serial);
+                HostLayers+=LDCombatSourceRules::GrowthStepC(100,RateBp);
+                int64& Peak=Record->CardGrowth.SkillPeakC.FindOrAdd(Growth.Serial);
+                Peak=FMath::Max(Peak,HostLayers);
+            }
             LedgerCardTriggered(Holder,Growths[0].Key);
         }
     }
@@ -2007,8 +2035,13 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                 const FLDDemoCardParameters& CardParameters=Parameters.Cards;
                 if (FLDCombatEntityRecord* Record=FindRecord(Source->Victim.EntityId))
                 {
-                    Record->CardGrowth.BasicHits+=(Hit.Target.Victim.Kind==ELDVictimKind::Contender)
+                    const int64 Progress=(Hit.Target.Victim.Kind==ELDVictimKind::Contender)
                         ? CardParameters.HitGrowthContenderProgress : CardParameters.HitGrowthMonsterProgress;
+                    Record->CardGrowth.BasicHits+=int32(Progress);
+                    // Phase 2E 连胜赌注: the progress the growth reads grows CARDS.GrowthRateBonus faster.
+                    FLDCardGrowth& Grow=Record->CardGrowth;
+                    Grow.BasicProgressC+=LDCombatSourceRules::GrowthStepC(Progress*100,CardParameters.GrowthRateBonusBp);
+                    Grow.BasicPeakC=FMath::Max(Grow.BasicPeakC,Grow.BasicProgressC);
                     if (!RefreshCardGrowth(Source->Victim.EntityId,NowMs,Error)) { return false; }
                 }
             }
@@ -2150,6 +2183,12 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
     if (!Streaks.IsEmpty())
     {
         ++(bKill ? Record->CardGrowth.Kills : Record->CardGrowth.Assists);
+        // Phase 2E 连胜赌注: a kill one layer, an assist the card's share, each CARDS.GrowthRateBonus faster.
+        const FLDDemoContentSnapshot* GrowthContent=Catalog();
+        const int64 RateBp=GrowthContent ? GrowthContent->Get().Parameters.Cards.GrowthRateBonusBp : 0;
+        FLDCardGrowth& Grow=Record->CardGrowth;
+        Grow.KillLayersC+=LDCombatSourceRules::GrowthStepC(bKill ? 100 : Streaks[0].Effect.RatioBp/100,RateBp);
+        Grow.KillPeakC=FMath::Max(Grow.KillPeakC,Grow.KillLayersC);
         if (!RefreshCardGrowth(Entity,NowMs,Error)) { return false; }
     }
     // 越杀越大: a contender kill grows the living killer by DAILY.GrowPerKill (size, area, max HP), to DAILY.GrowMaxStacks.
@@ -2276,13 +2315,12 @@ bool ALDCombatDirector::CardGrowthTerms(const FLDAttributeProjection& Projection
         || !CollectPassiveEffects(Projection,ELDDemoEffectOp::HitGrowth,Counted,Error))
     { return false; }
     TMap<ELDDemoBonusStat,int64> Totals;
-    // Y20: kills add the full stats, assists the card's share (each copy).
+    // Y20: every kill layer adds the full stats (an assist the card's share of one layer, CardGrowth.KillLayersC; each copy).
     for (const FLDPassiveEffectRef& Ref : Streak)
     {
         for (const FLDDemoStatBonus& Stat : Ref.Effect.Stats)
         {
-            const int64 Assist=LDCombatCardsDetail::Share(Stat.Amount,Ref.Effect.RatioBp);
-            Totals.FindOrAdd(Stat.Stat)+=Stat.Amount*Counters.Kills+Assist*Counters.Assists;
+            Totals.FindOrAdd(Stat.Stat)+=Stat.Amount*Counters.KillLayersC/100;
         }
     }
     // Y21: every hard control taken adds the resistances (each copy).
@@ -2290,11 +2328,11 @@ bool ALDCombatDirector::CardGrowthTerms(const FLDAttributeProjection& Projection
     {
         for (const FLDDemoStatBonus& Stat : Ref.Effect.Stats) { Totals.FindOrAdd(Stat.Stat)+=Stat.Amount*Counters.ControlsTaken; }
     }
-    // A13: every full count of basic hits on contenders adds the card's stats (each copy).
+    // A13: every full count of basic-hit progress adds the card's stats (each copy; CardGrowth.BasicProgressC).
     for (const FLDPassiveEffectRef& Ref : Counted)
     {
-        const int32 Events=Ref.Effect.Trigger==ELDDemoEffectTrigger::BasicHit ? Counters.BasicHits : 0;
-        const int32 Steps=Ref.Effect.Count>0 ? Events/Ref.Effect.Count : 0;
+        const int64 Events=Ref.Effect.Trigger==ELDDemoEffectTrigger::BasicHit ? Counters.BasicProgressC : 0;
+        const int64 Steps=Ref.Effect.Count>0 ? Events/(int64(Ref.Effect.Count)*100) : 0;
         for (const FLDDemoStatBonus& Stat : Ref.Effect.Stats) { Totals.FindOrAdd(Stat.Stat)+=Stat.Amount*Steps; }
     }
     for (const TPair<ELDDemoBonusStat,int64>& Pair : Totals)
@@ -2446,7 +2484,9 @@ bool ALDCombatDirector::MakeBasicStrike(const FLDBodyCombatState& Body, const FL
 bool ALDCombatDirector::ScheduleAutoRecasts(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
     const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action, int64 NowMs, FString& Error)
 {
-    if (Terms.AutoRecasts<=0 || Action.bAutoRecast || Source.Kind!=ELDCombatSourceKind::Learned) { return true; }
+    if (Action.bAutoRecast || Source.Kind!=ELDCombatSourceKind::Learned) { return true; }
+    if (Terms.BarrageShots>1 && !ScheduleBarrage(Body,Terms,Action,NowMs,Error)) { return false; }
+    if (Terms.AutoRecasts<=0) { return true; }
     for (int32 Index=1; Index<=Terms.AutoRecasts; ++Index)
     {
         FLDCombatAutoRecast& Repeat=AutoRecasts.AddDefaulted_GetRef();
@@ -2481,13 +2521,23 @@ bool ALDCombatDirector::RunAutoRecasts(int64 NowMs, FString& Error)
         if (!ReleaseAbility(*Actor,*Body,Repeat.Action,Reject,Error)) { return false; }
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_AUTO_RECAST t=%lld src=%s active=%s share_bp=%lld result=%u"),NowMs,
             *LDLog::Id(Body->Victim.EntityId),*Repeat.Action.Source.DefinitionId.ToString(),Repeat.Action.AutoRecastScaleBp,uint32(Reject));
+        // 连珠炮 (Phase 2E): a shot that cannot fire (a locked target past the break, a lost target) ends its barrage.
+        if (Repeat.Action.BarrageShot>0 && Reject!=ELDCombatReject::None)
+        {
+            const FGuid Barrage=Repeat.Action.BarrageId;
+            AutoRecasts.RemoveAll([&Barrage](const FLDCombatAutoRecast& Row) { return Row.Action.BarrageId==Barrage; });
+            Index=0;
+            continue;
+        }
+        if (Repeat.Action.BarrageShot>0) { ShowCardFx(*Body,ELDObservedBodyHitFx::CardRapidFire); }
         if (Reject==ELDCombatReject::None)
         {
             const FName Card=Repeat.Card.IsNone() ? FName(TEXT("card_encore")) : Repeat.Card;
             // A punch's free cast (card_fist_skill) shows as a cast of its own (LDCombatCues): no windup, its release pose, look
             // and effects now, for the caster and every observer, as a released action does (ReleaseDue). Phase 2E: an encore's
-            // repeat replays no cast pose on its caster (no afterimage of the body); its flights and areas still show.
-            if (Card!=FName(TEXT("card_encore")))
+            // repeat replays no cast pose on its caster (no afterimage of the body); its flights and areas still show, as do a
+            // barrage's shots (连珠炮).
+            if (Card!=FName(TEXT("card_encore")) && Repeat.Action.BarrageShot==0)
             {
                 Body->Cues.bReleasedBasic=false;
                 Body->Cues.ReleasedComboStep=0;
@@ -2968,6 +3018,7 @@ bool ALDCombatDirector::EndChase(FLDBodyCombatState& Holder, int64 NowMs, FStrin
 
 bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
 {
+    if (!SettleMends(NowMs,Error)) { return false; }
     for (auto& Pair : Bodies)
     {
         FLDBodyCombatState& Body=Pair.Value;
@@ -3208,6 +3259,8 @@ int64 ALDCombatDirector::NextCardsDueMs(int64 NowMs) const
         if (Body.SplitDashLeft>0) { Consider(Body.SplitDashUntilMs+1); }
         if (Body.FocusHits>0) { Consider(Body.FocusUntilMs+1); }
         if (Body.LastStandUntilMs>NowMs) { Consider(Body.LastStandUntilMs); }
+        // Phase 2E 回春: the rest of a mend that waits out its window.
+        if (Body.MendRestP2>0) { Consider(Body.MendUntilMs); }
     }
     for (const FLDCombatAutoRecast& Repeat : AutoRecasts) { Consider(Repeat.DueMs); }
     return Due;

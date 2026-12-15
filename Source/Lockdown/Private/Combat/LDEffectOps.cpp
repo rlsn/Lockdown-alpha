@@ -193,6 +193,14 @@ namespace LDEffectOpsDetail
         {.Op=Op::Juggle, .Name=TEXT("juggle"), .Flags=CardOnly|BuildModifier},
         {.Op=Op::BulkShove, .Name=TEXT("bulk_shove"), .Flags=CardOnly|BuildModifier},
         {.Op=Op::HpPaidDamage, .Name=TEXT("hp_paid_damage"), .Flags=CardOnly|BuildModifier},
+        // Phase 2E 动作化 build cards (LDCombatCards2E.cpp).
+        {.Op=Op::RapidFire, .Name=TEXT("rapid_fire"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::SweetSpot, .Name=TEXT("sweet_spot"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::HeadOn, .Name=TEXT("head_on"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::HpLead, .Name=TEXT("hp_lead"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::GuardRebound, .Name=TEXT("guard_rebound"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::CrowdSurge, .Name=TEXT("crowd_surge"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::QuickWit, .Name=TEXT("quick_wit"), .Flags=CardOnly|BuildModifier},
     };
 #undef M
 #undef C
@@ -217,10 +225,10 @@ namespace LDEffectOpsDetail
         {.Op=Op::Shield, .Key=TEXT("duration"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
         {.Op=Op::Shield, .Key=TEXT("ad_ratio"), .Unit=Multiplier, .bOptional=true, .Fixed=&D::ADRatioBp},
         {.Op=Op::Shield, .Key=TEXT("max_hp_ratio"), .Unit=Probability, .bOptional=true, .Max=10000, .Fixed=&D::MaxHPRatioBp},
-        // hp_below + low_hp_multiplier: the lifesteal is multiplied against a target below that HP share (#147).
-        {.Op=Op::Lifesteal, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
-        {.Op=Op::Lifesteal, .Key=TEXT("hp_below"), .Unit=Probability, .bOptional=true, .Min=1, .Max=9999, .Fixed=&D::SecondaryRatioBp},
-        {.Op=Op::Lifesteal, .Key=TEXT("low_hp_multiplier"), .Unit=Multiplier, .bOptional=true, .Min=10001, .Fixed=&D::MultiplierBp},
+        // 揍人续命 (Phase 2E): a contender's third primary punch heals its puncher MaxHPRatioBp of its own max HP (SecondaryRatioBp
+        // of that against a body that is not a contender); never a share of the damage, so a crit does not grow it.
+        {.Op=Op::Lifesteal, .Key=TEXT("max_hp_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::MaxHPRatioBp},
+        {.Op=Op::Lifesteal, .Key=TEXT("monster_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::SecondaryRatioBp},
         // A build card's forward dash (the innate D dash is projected from character.dash, not parsed here).
         // A backward dash goes against the aim.
         {.Op=Op::Dash, .Key=TEXT("distance"), .Unit=Cm, .Rational=&D::DistanceCm},
@@ -427,6 +435,10 @@ namespace LDEffectOpsDetail
         {.Op=Op::Heal, .Key=TEXT("base"), .Unit=Hp, .Fixed=&D::BaseP2},
         {.Op=Op::Heal, .Key=TEXT("ap_ratio"), .Unit=Multiplier, .bOptional=true, .Fixed=&D::APRatioBp},
         {.Op=Op::Heal, .Key=TEXT("max_hp_ratio"), .Unit=Probability, .bOptional=true, .Max=10000, .Fixed=&D::MaxHPRatioBp},
+        // 回春 (Phase 2E): the release heals RatioBp of it at once; the rest follows when DurationMs pass without a direct hit
+        // from another contender (FLDBodyCombatState::MendRestP2).
+        {.Op=Op::Heal, .Key=TEXT("first_ratio"), .Unit=Probability, .bOptional=true, .Min=1, .Max=9999, .Fixed=&D::RatioBp},
+        {.Op=Op::Heal, .Key=TEXT("window"), .Unit=PositiveSec, .bOptional=true, .Min=1, .Fixed=&D::DurationMs},
         {.Op=Op::BagBurst, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
         {.Op=Op::CritHeal, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
         {.Op=Op::ArmorToAd, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
@@ -435,8 +447,13 @@ namespace LDEffectOpsDetail
         {.Op=Op::HpDamage, .Key=TEXT("max_hp_ratio"), .Unit=Probability, .bOptional=true, .Min=1, .Max=10000, .Fixed=&D::MaxHPRatioBp},
         {.Op=Op::HpDamage, .Key=TEXT("ratio"), .Unit=Probability, .bOptional=true, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
         {.Op=Op::HpDamage, .Key=TEXT("limit"), .Unit=Points, .Min=1, .Fixed=&D::LimitP2},
-        // The share of its own remaining cooldown a build card's release returns on its first native hit.
+        // The share of its own remaining cooldown a build card's release returns on its first native hit; Phase 2E 点名换人:
+        // SecondaryRatioBp instead when that hit (or a later one of the release) strikes a contender without the holder's mark,
+        // at most once per IntervalMs per slot; every contender it strikes is marked for DurationMs.
         {.Op=Op::HitRefund, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=9999, .Fixed=&D::RatioBp},
+        {.Op=Op::HitRefund, .Key=TEXT("fresh_ratio"), .Unit=Probability, .Min=1, .Max=9999, .Fixed=&D::SecondaryRatioBp},
+        {.Op=Op::HitRefund, .Key=TEXT("mark"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
+        {.Op=Op::HitRefund, .Key=TEXT("window"), .Unit=PositiveSec, .Min=1, .Fixed=&D::IntervalMs},
         // A flight's shape factors (x1 = 10000 bp, below one slows or narrows): speed MultiplierBp, radius RatioBp, reach
         // SecondaryRatioBp; copies multiply.
         {.Op=Op::Flight, .Key=TEXT("speed_ratio"), .Unit=Multiplier, .bOptional=true, .Min=1000, .Max=100000, .Fixed=&D::MultiplierBp},
@@ -571,6 +588,8 @@ namespace LDEffectOpsDetail
         {.Op=Op::Juggle, .Key=TEXT("ratio"), .Unit=Multiplier, .Min=1, .Fixed=&D::RatioBp},
         {.Op=Op::Juggle, .Key=TEXT("landing_ratio"), .Unit=Probability, .bOptional=true, .Min=1, .Max=10000, .Fixed=&D::SecondaryRatioBp},
         {.Op=Op::Juggle, .Key=TEXT("window"), .Unit=PositiveSec, .bOptional=true, .Min=1, .Fixed=&D::DurationMs},
+        // Phase 2E 滞空托举: the host's pushes slide ExtraDurationMs longer (same distance, slower), the window to follow them up.
+        {.Op=Op::Juggle, .Key=TEXT("extend"), .Unit=PositiveSec, .bOptional=true, .Min=1, .Fixed=&D::ExtraDurationMs},
         // The host's self move shoves the bodies it strikes DistanceCm, ExtraDistanceCm more per LimitP2 of max HP the holder
         // has over each, and deals MaxHPRatioBp of the holder's bonus max HP.
         {.Op=Op::BulkShove, .Key=TEXT("distance"), .Unit=Cm, .Rational=&D::DistanceCm},
@@ -579,6 +598,43 @@ namespace LDEffectOpsDetail
         {.Op=Op::BulkShove, .Key=TEXT("max_hp_ratio"), .Unit=Probability, .Max=10000, .Fixed=&D::MaxHPRatioBp},
         // The health the host's release paid: RatioBp of it as damage on the release's first hit.
         {.Op=Op::HpPaidDamage, .Key=TEXT("ratio"), .Unit=Multiplier, .Min=1, .Fixed=&D::RatioBp},
+        // Phase 2E 连珠炮: the host release fires Count shots in all (BasicCount when its caster attacks at StepRate or faster)
+        // over DurationMs; every shot after the first is a derived copy at RatioBp of the payload without its push. A locked or
+        // self barrage breaks once its target is past MultiplierBp of the cast range.
+        {.Op=Op::RapidFire, .Key=TEXT("count"), .Unit=Count, .Min=2, .Max=8, .Int=&D::Count},
+        {.Op=Op::RapidFire, .Key=TEXT("max_count"), .Unit=Count, .Min=2, .Max=8, .Int=&D::BasicCount},
+        {.Op=Op::RapidFire, .Key=TEXT("threshold"), .Unit=AttackRate, .Rational=&D::StepRate},
+        {.Op=Op::RapidFire, .Key=TEXT("window"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
+        {.Op=Op::RapidFire, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
+        {.Op=Op::RapidFire, .Key=TEXT("break_ratio"), .Unit=Multiplier, .Min=10001, .Fixed=&D::MultiplierBp},
+        // Phase 2E 手感火热: the host's first struck body crits for certain in the geometry's sweet spot: a flight past RatioBp of
+        // its range, a ground impact inside SecondaryRatioBp of its radius, a self area's ring from CostRatioBp of its radius
+        // out, a locked hit on the target's back.
+        {.Op=Op::SweetSpot, .Key=TEXT("flight_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
+        {.Op=Op::SweetSpot, .Key=TEXT("inner_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::SecondaryRatioBp},
+        {.Op=Op::SweetSpot, .Key=TEXT("outer_ratio"), .Unit=Probability, .Min=1, .Max=9999, .Fixed=&D::CostRatioBp},
+        // Phase 2E 铁头功: a host hit on a body in its windup, dash or swing deals the card's damage x MultiplierBp and resets the
+        // body's combo.
+        {.Op=Op::HeadOn, .Key=TEXT("ratio"), .Unit=Multiplier, .Min=10001, .Fixed=&D::MultiplierBp},
+        // Phase 2E 吨位碾压: a host hit on a body whose health share is below the holder's pushes it DistanceCm more and slows
+        // it SecondaryRatioBp for SecondaryDurationMs.
+        {.Op=Op::HpLead, .Key=TEXT("distance"), .Unit=Cm, .Rational=&D::DistanceCm},
+        {.Op=Op::HpLead, .Key=TEXT("slow"), .Unit=Probability, .Min=1, .Max=9999, .Fixed=&D::SecondaryRatioBp},
+        {.Op=Op::HpLead, .Key=TEXT("slow_duration"), .Unit=PositiveSec, .Min=1, .Fixed=&D::SecondaryDurationMs},
+        // Phase 2E 护身: another contender breaking the host's shield pushes every enemy within RadiusCm DistanceCm away; a shield
+        // that runs out unbroken returns RatioBp of the host's remaining cooldown.
+        {.Op=Op::GuardRebound, .Key=TEXT("distance"), .Unit=Cm, .Rational=&D::DistanceCm},
+        {.Op=Op::GuardRebound, .Key=TEXT("radius"), .Unit=Cm, .Rational=&D::RadiusCm},
+        {.Op=Op::GuardRebound, .Key=TEXT("refund"), .Unit=Probability, .Min=1, .Max=9999, .Fixed=&D::RatioBp},
+        // Phase 2E 人堆增压: every enemy contender past the first a host release strikes adds RatioBp to its damage and push,
+        // at most MultiplierBp.
+        {.Op=Op::CrowdSurge, .Key=TEXT("ratio"), .Unit=Multiplier, .Min=1, .Fixed=&D::RatioBp},
+        {.Op=Op::CrowdSurge, .Key=TEXT("max_ratio"), .Unit=Multiplier, .Min=1, .Fixed=&D::MultiplierBp},
+        // Phase 2E 顺势省劲: a host hit cuts the momentum cost of the holder's next release of another skill within DurationMs
+        // by RatioBp, growing with cooldown haste to SecondaryRatioBp at STAT.CooldownHaste.Max.
+        {.Op=Op::QuickWit, .Key=TEXT("window"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
+        {.Op=Op::QuickWit, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
+        {.Op=Op::QuickWit, .Key=TEXT("max_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::SecondaryRatioBp},
     };
 }
 
@@ -690,6 +746,8 @@ void LDEffectOps::ScaleCopy(FLDDemoEffectDefinition& Effect, int64 ShareBp)
     // Costs and shape factors: a second copy pays and reshapes as authored.
     case ELDDemoEffectOp::CraftCost: case ELDDemoEffectOp::HpCost: case ELDDemoEffectOp::ControlGuard:
     case ELDDemoEffectOp::Reshape: case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::AllIn:
+    // Phase 2E: a barrage's shots and share, a sweet spot's lines and a head-on factor are shapes, not strengths.
+    case ELDDemoEffectOp::RapidFire: case ELDDemoEffectOp::SweetSpot: case ELDDemoEffectOp::HeadOn:
         return;
     default:
         break;
@@ -709,7 +767,8 @@ void LDEffectOps::ScaleCopy(FLDDemoEffectDefinition& Effect, int64 ShareBp)
             break;
         case EFieldKind::Probability: case EFieldKind::Multiplier:
             // A threshold, a factor (a value above x1 that multiplies) or a self cost is no strength of the copy.
-            if (Row.Fixed && Row.Min <= 10000 && Key != TEXT("hp_below") && Key != TEXT("threshold") && Key != TEXT("slow"))
+            if (Row.Fixed && Row.Min <= 10000 && Key != TEXT("hp_below") && Key != TEXT("threshold") && Key != TEXT("slow")
+                && Key != TEXT("first_ratio") && !(Op == ELDDemoEffectOp::Lifesteal && Key == TEXT("monster_ratio")))
             { Effect.*Row.Fixed = Scale(Effect.*Row.Fixed); }
             break;
         case EFieldKind::Cm:

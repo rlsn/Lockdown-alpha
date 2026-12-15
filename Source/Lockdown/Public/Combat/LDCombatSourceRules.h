@@ -11,6 +11,7 @@ struct FLDDemoAbilityValues;
 
 struct FLDCombatEntityRecord;
 struct FLDCombatActiveTerms;
+struct FLDCombatHit;
 struct FLDPassiveEffectRef;
 struct FLDDemoPolicies;
 struct FLDDemoContentParameters;
@@ -283,4 +284,31 @@ namespace LDCombatSourceRules
     // The absolute ms from which a contender whose last combat action was at LastUnsafeAtMs (0 = none) is safe to build
     // again: LastUnsafeAtMs + WindowMs, or 0 without an action.
     LOCKDOWN_API int64 BuildSafeAtMs(int64 LastUnsafeAtMs, int64 WindowMs);
+
+    // Phase 2E action cards (the pure rules of LDCombatCards2E.cpp; docs/systems/COMBAT_AND_GROWTH.md).
+    // 手感火热: whether a host hit sits in its delivery's sweet spot: a flight past FlightBp of its range (MeasureBp: flown /
+    // range), a ground impact inside InnerBp of its radius, a self area from OuterBp of its radius out (MeasureBp: distance /
+    // radius), a locked hit on its target's back (bBehind). Delivery is ELDDemoTargetMode.
+    LOCKDOWN_API bool InSweetSpot(ELDDemoTargetMode Delivery, int64 MeasureBp, bool bBehind, int64 FlightBp, int64 InnerBp, int64 OuterBp);
+    // 一群人一起挨: the damage and push growth of a release that struck Contenders enemy contenders: RatioBp per one past the
+    // first, at most MaxBp.
+    LOCKDOWN_API int64 CrowdSurgeBp(int32 Contenders, int64 RatioBp, int64 MaxBp);
+    // 吨位碾压: whether the holder's health share stands above the struck body's.
+    LOCKDOWN_API bool HealthShareLeads(int64 HolderHpP2, int64 HolderMaxP2, int64 TargetHpP2, int64 TargetMaxP2);
+    // 脑子转得快: the momentum cut (bp) at cooldown haste HasteP2: RatioBp at none, rising linearly to MaxBp at HasteMaxP2
+    // (STAT.CooldownHaste.Max) and beyond.
+    LOCKDOWN_API int64 QuickWitBp(int64 RatioBp, int64 MaxBp, int64 HasteP2, int64 HasteMaxP2);
+    // 再给我来一下: the share of the remaining cooldown a release returns: FreshBp on a contender without the holder's mark while
+    // the slot's fresh window is open, else BaseBp.
+    LOCKDOWN_API int64 RefreshShareBp(bool bFreshContender, bool bWindowOpen, int64 BaseBp, int64 FreshBp);
+    // 连珠炮: the shots of a barrage: Count, MaxCount when its caster attacks at ThresholdPerSec or faster.
+    LOCKDOWN_API int32 BarrageShots(int32 Count, int32 MaxCount, double AttacksPerSec, double ThresholdPerSec);
+    // 连胜赌注: one event's growth in hundredths of a layer (UnitsC per event, x (1 + RateBonusBp)), and the layers a death
+    // leaves: LossBp of them lost, never below KeepBp of PeakC (and never more than before).
+    LOCKDOWN_API int64 GrowthStepC(int64 UnitsC, int64 RateBonusBp);
+    LOCKDOWN_API int64 GrowthAfterDeathC(int64 LayersC, int64 PeakC, int64 LossBp, int64 KeepBp);
+    // 碰瓷 / 打回去: what a stance answers in Hit from another body: a non-derived third primary punch of a contender (Punch),
+    // a dash contact of a contender (Dash), any other direct hit it already answered (Skill), or nothing.
+    enum class EStanceAnswer : uint8 { None, Punch, Dash, Skill };
+    LOCKDOWN_API EStanceAnswer StanceAnswerOf(const FLDCombatHit& Hit);
 }

@@ -161,6 +161,14 @@ struct FLDDemoCardParameters
     // Phase 2E 同名双卡: a second (and any further) copy of one card on the same host that no completed recipe asks for adds
     // this share of its numbers (CARDS.DuplicateCopyShare); its cost stays whole.
     UPROPERTY() int64 DuplicateCopyShareBp = 10000;
+    // Phase 2E 连胜赌注 (越杀越猛, 熟能生巧, 越用越顺手): their layers grow GrowthRateBonusBp faster; each death of the holder
+    // loses GrowthDeathLossBp of the current layers, never below GrowthPeakKeepBp of the highest it ever held.
+    UPROPERTY() int64 GrowthRateBonusBp = 0;
+    UPROPERTY() int64 GrowthDeathLossBp = 0;
+    UPROPERTY() int64 GrowthPeakKeepBp = 10000;
+    // Phase 2E 街头当身 (碰瓷, 打回去): a third punch a stance blocks slows its puncher StanceCounterSlowBp for StanceCounterSlowMs.
+    UPROPERTY() int64 StanceCounterSlowBp = 0;
+    UPROPERTY() int64 StanceCounterSlowMs = 0;
 };
 
 // Spec §3.13 rest shop: SkillSlots skills and CardSlots cards per stock (VocabCardSlots of the cards drawn with VocabWeight for a

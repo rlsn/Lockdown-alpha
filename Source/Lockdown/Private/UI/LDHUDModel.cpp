@@ -2172,7 +2172,8 @@ FString LDHUD::EffectLine(const FLDDemoEffectDefinition& Effect)
     {
     case ELDDemoEffectOp::Damage: return FString(LDTerms::Damage)+TEXT(" ")+HudScaling(Effect);
     case ELDDemoEffectOp::Shield: return FString(TEXT("获得"))+LDTerms::Shield+TEXT(" ")+HudScaling(Effect)+TEXT("，持续 ")+HudSeconds(Effect.DurationMs);
-    case ELDDemoEffectOp::Lifesteal: return FString(LDTerms::BasicAttack)+TEXT("打掉的")+LDTerms::Health+TEXT("的 ")+HudPercent(Effect.RatioBp)+TEXT(" 回复自身");
+    case ELDDemoEffectOp::Lifesteal: return FString(LDTerms::BasicAttack)+TEXT("第三拳命中回复自身")+LDTerms::MaxHealth()+TEXT("的 ")+HudPercent(Effect.MaxHPRatioBp)
+        +TEXT("（打野怪 ×")+HudPercent(Effect.SecondaryRatioBp)+TEXT("，不吃暴击）");
     case ELDDemoEffectOp::Dash: return TEXT("朝方向冲刺 ")+HudRationalMeters(Effect.DistanceCm)+TEXT(" 米（")+HudSeconds(Effect.DurationMs)+TEXT("）");
     case ELDDemoEffectOp::Slow:
     {
@@ -4471,6 +4472,12 @@ LDHUD::ECraftFit LDHUD::CraftFitOf(const LDProgression::FInstallCheck& Check)
 }
 namespace
 {
+    // Phase 2E 连胜赌注: the stake line of the three grow cards (CARDS.GrowthRateBonus, GrowthDeathLoss, GrowthPeakKeep).
+    FString GrowthStakeLine(const FLDDemoCardParameters& Cards)
+    {
+        return FString::Printf(TEXT("连胜赌注：叠层快 %s；每次阵亡掉当前层数的 %s（至少保留历史最高的 %s）"),*HudPercent(Cards.GrowthRateBonusBp),
+            *HudPercent(Cards.GrowthDeathLossBp),*HudPercent(Cards.GrowthPeakKeepBp));
+    }
     // One name per ELDSkillClause bit of Mask, joined with 、.
     FString HudClauseNames(uint32 Mask,bool bRam=false)
     {
@@ -4650,7 +4657,11 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::Shield: case ELDDemoEffectOp::TriggeredShield:
             Scaled(Effect,TEXT("护盾"),Effect.DurationMs>0?FString::Printf(TEXT(" · 持续 %s"),*HudSeconds(Effect.DurationMs)):FString());
             break;
-        case ELDDemoEffectOp::Heal: Scaled(Effect,TEXT("治疗"),TEXT(" · 释放时回复自身"));break;
+        case ELDDemoEffectOp::Heal:
+            Scaled(Effect,TEXT("治疗"),Effect.RatioBp>0&&Effect.DurationMs>0
+                ?FString::Printf(TEXT(" · 释放时先回 %s，其余 %s 后才回；期间挨选手直击就断掉"),*HudPercent(Effect.RatioBp),*HudSeconds(Effect.DurationMs))
+                :FString(TEXT(" · 释放时回复自身")));
+            break;
         case ELDDemoEffectOp::Bleed:
             Scaled(Effect,TEXT("流血每层每跳"),FString::Printf(TEXT(" · 每层跳 %d 次、每 %s · 普攻每打中一下挂一层，新的一层不重置旧的 · 同一人最多 %d 层"),
                 Effect.Count,*HudSeconds(Effect.IntervalMs),ALDCombatDirector::BleedMaxLayers));
@@ -4847,12 +4858,9 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         // The other terms each card states in data, named in the hover card's words.
         case ELDDemoEffectOp::CraftCost: break;
         case ELDDemoEffectOp::Lifesteal:
-        {
-            FString Text=FString::Printf(TEXT("普攻回血 = 实际扣血 × %s"),*HudPercent(Effect.RatioBp));
-            if(Effect.MultiplierBp>0){Text+=FString::Printf(TEXT(" · 目标生命低于 %s 时 ×%s"),*HudPercent(Effect.SecondaryRatioBp),*Times(Effect.MultiplierBp));}
-            Out.Lines.Add(Text);
+            Out.Lines.Add(FString::Printf(TEXT("第三拳命中回血 = 你的%s × %s · 打野怪 ×%s · 前两拳不回，暴击不放大"),*LDTerms::MaxHealth(),
+                *HudPercent(AllCopies(Effect.MaxHPRatioBp)),*HudPercent(Effect.SecondaryRatioBp)));
             break;
-        }
         case ELDDemoEffectOp::SkillLifesteal:
             Out.Lines.Add(FString::Printf(TEXT("回血 = 这次实际扣血 × %s（护盾挡下的不算）"),*HudPercent(N*Effect.RatioBp)));
             break;
@@ -5056,18 +5064,23 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::ReflectStance:
             Out.Lines.Add(FString::Printf(TEXT("释放后 %s内弹回飞向你的敌方飞行物"),*HudSeconds(N*Effect.DurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("架招期间也挡选手的第三拳重击和冲刺：免伤，清零对方连段并%s %s · %s（派生的拳不算）"),LDTerms::Slow,
+                *HudPercent(Content->Parameters.Cards.StanceCounterSlowBp),*HudSeconds(Content->Parameters.Cards.StanceCounterSlowMs)));
             break;
         case ELDDemoEffectOp::HitHasteOther:
             Out.Lines.Add(FString::Printf(TEXT("命中时，其他技能剩余%s -%s · 每次释放一次"),LDTerms::WorkshopCooldown,*HudSeconds(N*Effect.AmountMs)));
             break;
         case ELDDemoEffectOp::HitRefund:
             Out.Lines.Add(FString::Printf(TEXT("首次命中返还剩余%s的 %s · 每次释放一次"),LDTerms::WorkshopCooldown,*HudPercent(Effect.RatioBp)));
+            Out.Lines.Add(FString::Printf(TEXT("命中的选手脚下画 %s 的“×”；打中脚下没有你的“×”的选手改为返还 %s（同一技能 %s内最多一次）"),
+                *HudSeconds(Effect.DurationMs),*HudPercent(Effect.SecondaryRatioBp),*HudSeconds(Effect.IntervalMs)));
             break;
         case ELDDemoEffectOp::AutoRecast:
             Out.Lines.Add(FString::Printf(TEXT("%s后自动再放 %lld 次，效果 %s"),*HudSeconds(Effect.DelayMs),N,*HudPercent(Effect.MultiplierBp)));
             break;
         case ELDDemoEffectOp::SkillGrowth:
             Out.Lines.Add(FString::Printf(TEXT("这个技能每命中一次，本局效果 +%s，不设上限"),*HudPercent(Effect.RatioBp)));
+            Out.Lines.Add(GrowthStakeLine(Content->Parameters.Cards));
             break;
         case ELDDemoEffectOp::FuelTheFire:
             Out.Lines.Add(FString::Printf(TEXT("普攻每拳让目标身上的灼烧、馊和流血额外跳 %s 的量，原本的照常跳"),*HudSeconds(N*Effect.DurationMs)));
@@ -5101,8 +5114,10 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *HudPoints(Effect.BaseP2),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs)));
             break;
         case ELDDemoEffectOp::Flop:
-            Out.Lines.Add(FString::Printf(TEXT("%s内下一次被打或被推：免掉，回 %s %s，%s内的出手者%s %s"),*HudSeconds(N*Effect.DurationMs),
+            Out.Lines.Add(FString::Printf(TEXT("%s内下一次被技能或冲刺打中、被推：免掉，回 %s %s，%s内的出手者%s %s"),*HudSeconds(N*Effect.DurationMs),
                 *HudPoints(Effect.BaseP2),LDTerms::Momentum,*Meters(Effect.DistanceCm,1),LDTerms::Stun,*HudSeconds(Effect.SecondaryDurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("也挡选手的第三拳重击：免伤，清零对方连段并%s %s · %s（派生的拳不算）"),LDTerms::Slow,
+                *HudPercent(Content->Parameters.Cards.StanceCounterSlowBp),*HudSeconds(Content->Parameters.Cards.StanceCounterSlowMs)));
             break;
         case ELDDemoEffectOp::ShareYield:
             Out.Lines.Add(FString::Printf(TEXT("护盾、治疗和增益按命中的人各给一份：直接命中 %s · 跳伤 %s · 最多 %d 人"),
@@ -5132,7 +5147,9 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::Juggle:
             Out.Lines.Add(TEXT("这招把人打飞后，换另一个技能直接打中他。"));
-            Out.Lines.Add(FString::Printf(TEXT("还在空中：这一下伤害提高 %s，再推一次。"),*HudPercent(N*Effect.RatioBp)));
+            Out.Lines.Add(Effect.ExtraDurationMs>0
+                ?FString::Printf(TEXT("还在空中（击退多滑 %s）：这一下伤害提高 %s，再推一次。"),*HudSeconds(Effect.ExtraDurationMs),*HudPercent(N*Effect.RatioBp))
+                :FString::Printf(TEXT("还在空中：这一下伤害提高 %s，再推一次。"),*HudPercent(N*Effect.RatioBp)));
             if(Effect.DurationMs>0)
             {
                 Out.Lines.Add(FString::Printf(TEXT("落地后 %s内：这张牌只加 %s 伤害。"),*HudSeconds(Effect.DurationMs),*HudPercent(N*Effect.SecondaryRatioBp)));
@@ -5161,10 +5178,42 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::HitGrowth:
             Out.Lines.Add(FString::Printf(TEXT("普攻命中每攒满 %d 进度升一档，每档 %s，本局保留"),Effect.Count,*StatList(Effect.Stats)));
+            Out.Lines.Add(GrowthStakeLine(Content->Parameters.Cards));
             break;
         case ELDDemoEffectOp::KillGrowth: case ELDDemoEffectOp::ControlGrowth:
             Out.Lines.Add(FString::Printf(TEXT("%s每次 %s，本局保留%s"),Effect.GetOp()==ELDDemoEffectOp::KillGrowth?TEXT("击杀"):TEXT("控制敌人"),
                 *StatList(Effect.Stats),*(Effect.RatioBp>0?FString::Printf(TEXT("；助攻按 %s 计"),*HudPercent(Effect.RatioBp)):FString())));
+            if(Effect.GetOp()==ELDDemoEffectOp::KillGrowth){Out.Lines.Add(GrowthStakeLine(Content->Parameters.Cards));}
+            break;
+        // Phase 2E action cards.
+        case ELDDemoEffectOp::RapidFire:
+            Out.Lines.Add(FString::Printf(TEXT("连射：一共 %d 发（攻速达到 %s 时 %d 发），%s内打完；第 2 发起每发 %s 伤害、不带击退"),Effect.Count,
+                *AttacksPerSecond(Effect.StepRate),Effect.BasicCount,*HudSeconds(Effect.DurationMs),*HudPercent(Effect.RatioBp)));
+            Out.Lines.Add(FString::Printf(TEXT("方向：随瞄准连射 · 投掷：沿投掷线地毯连炸 · 锁定/自身：高频脉冲，目标超出 %s 射程就断 · 与再来一遍、天女散花互斥"),
+                *Times(Effect.MultiplierBp)));
+            break;
+        case ELDDemoEffectOp::SweetSpot:
+            Out.Lines.Add(FString::Printf(TEXT("甜区必暴（只对第一个打中的人）：方向飞满射程 %s 以上 · 投掷正中内圈 %s · 自身范围外环 %s–100%% · 锁定打背身"),
+                *HudPercent(Effect.RatioBp),*HudPercent(Effect.SecondaryRatioBp),*HudPercent(Effect.CostRatioBp)));
+            break;
+        case ELDDemoEffectOp::HeadOn:
+            Out.Lines.Add(FString::Printf(TEXT("打中正在前摇、冲刺或挥拳的人：按%s的额外伤害 ×%s，并清零他的普攻连段"),LDTerms::Resist,*Times(Effect.MultiplierBp)));
+            break;
+        case ELDDemoEffectOp::HpLead:
+            Out.Lines.Add(FString::Printf(TEXT("你的血量百分比高于目标时：额外%s %s，并%s %s · %s"),LDTerms::WorkshopKnockback,*Meters(Effect.DistanceCm,1),
+                LDTerms::Slow,*HudPercent(Effect.SecondaryRatioBp),*HudSeconds(Effect.SecondaryDurationMs)));
+            break;
+        case ELDDemoEffectOp::GuardRebound:
+            Out.Lines.Add(FString::Printf(TEXT("护盾被敌方选手打破：%s内的敌人被气浪推开 %s · 护盾自然到期没破：返还剩余%s的 %s"),
+                *Meters(Effect.RadiusCm,1),*Meters(Effect.DistanceCm,1),LDTerms::WorkshopCooldown,*HudPercent(Effect.RatioBp)));
+            break;
+        case ELDDemoEffectOp::CrowdSurge:
+            Out.Lines.Add(FString::Printf(TEXT("一次打中的敌方选手每多 1 人（野怪不算），这次伤害和击退 +%s，最多 +%s"),*HudPercent(Effect.RatioBp),
+                *HudPercent(Effect.MultiplierBp)));
+            break;
+        case ELDDemoEffectOp::QuickWit:
+            Out.Lines.Add(FString::Printf(TEXT("命中后 %s内，下一个其他技能的%s消耗 -%s（%s越高越多，到%s上限 -%s）"),*HudSeconds(Effect.DurationMs),
+                LDTerms::Momentum,*HudPercent(Effect.RatioBp),LDTerms::Haste,LDTerms::Haste,*HudPercent(Effect.SecondaryRatioBp)));
             break;
         case ELDDemoEffectOp::DashSplit:
             Out.Lines.Add(FString::Printf(TEXT("冲刺分两段：每段 %s · 第二段要在 %s内按出"),*Meters(Effect.DistanceCm,1),*HudSeconds(Effect.DurationMs)));
@@ -6681,7 +6730,7 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
             Row.PermanentText=Row.CurrentText=HudPercent(Shares[0].Bp);
             Row.PermanentSub=Row.CurrentSub=FString::Join(Parts,TEXT(" · "));
             for(const FLDPassiveEffectRef& Ref:Basics)
-            {Row.Steps.Add({EStatSource::Cards,FString::Printf(TEXT("%s（%s%s）"),*CardName(Ref),LDTerms::BasicAttack,bSkills?TEXT("和技能"):TEXT("")),TEXT("+")+HudPercent(Ref.Effect.RatioBp)});}
+            if(Ref.Effect.RatioBp>0){Row.Steps.Add({EStatSource::Cards,FString::Printf(TEXT("%s（%s%s）"),*CardName(Ref),LDTerms::BasicAttack,bSkills?TEXT("和技能"):TEXT("")),TEXT("+")+HudPercent(Ref.Effect.RatioBp)});}
             for(const FLDPassiveEffectRef& Ref:OnSkills)
             {
                 const FString Skill=Ref.Active.IsNone()?FString(TEXT("技能")):ContentName(&Definitions,Ref.Active.ToString());

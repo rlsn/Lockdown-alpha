@@ -191,6 +191,36 @@ void ALDPlayerController::PresentBodyHitFx(ELDObservedBodyHitFx Kind, const FVec
         Body = Relay ? Relay->ReadPresentedBody(Handle, Epoch) : nullptr;
         if (!Body && Kind == ELDObservedBodyHitFx::FrostTick) { return; }
     }
+    // Phase 2E action cards: an existing system re-tinted at the shown body's floor or chest, a pack burst and a re-pitched voice.
+    if (uint8(Kind) >= uint8(ELDObservedBodyHitFx::CardParry))
+    {
+        FVector Centre = Torso;
+        FVector Foot = Torso;
+        FVector Top;
+        double Radius = 0;
+        if (Body && Body->PresentedPickVolume(Foot, Top, Radius)) { Centre = (Foot + Top) * .5; }
+        int32 Step = 0;
+        if (Kind == ELDObservedBodyHitFx::CardRapidFire)
+        {
+            // A barrage's shots climb in pitch while they come within half a second of each other.
+            const double NowSeconds = FPlatformTime::Seconds();
+            RapidFireStep = NowSeconds - RapidFireAtSeconds < .5 ? RapidFireStep + 1 : 0;
+            RapidFireAtSeconds = NowSeconds;
+            Step = RapidFireStep;
+        }
+        if (ULDImpactFxSubsystem* Effects = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>())
+        {
+            const LDHitVfx::FCardFxLook Look = LDHitVfx::CardFxLookOf(uint8(Kind));
+            const FVector At = Look.bFloor ? Effects->FloorUnder(Foot) : Centre;
+            if (Look.System != LDSliceVfx::ESystem::Count)
+            {
+                Effects->PlayFree(Look.System, At, At + FVector(0, 0, 1), Look.Tint, Look.Width, Look.Seconds, LDSliceVfx::FLook());
+            }
+            if (Look.Pack != LDSliceVfx::EPack::Count && Look.PackScale > 0.f) { Effects->PlayPack(Look.Pack, At, Look.PackScale); }
+        }
+        LDAudioFeel::CardFx(*this, uint8(Kind), Centre, Step);
+        return;
+    }
     if (Kind == ELDObservedBodyHitFx::SkillProjectileImpact)
     {
         FVector Centre = Torso;

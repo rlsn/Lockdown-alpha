@@ -313,6 +313,26 @@ struct FLDBuildPrimitivesAccess
         int64& OutWallStunMs, FName& OutKey, FString& Error)
     { return Driver.MalletThirdTerms(Projection, OutBonusBp, OutWallStunMs, OutKey, Error); }
     static auto& CardTriggerCues(ALDCombatDirector& Driver) { return Driver.CardTriggerCues; }
+    // Phase 2E action cards (LDCombatCards2E.cpp).
+    static bool ActionCardTerms(ALDCombatDirector& Driver, FLDCombatHit& Hit, FLDBodyCombatState& Target, FLDBodyCombatState& Source,
+        int64 NowMs, FString& Error)
+    { return Driver.ApplyActionCardTerms(Hit, Target, Source, NowMs, Error); }
+    static void RefundRelease(ALDCombatDirector& Driver, const FLDCombatHit& Hit, FLDBodyCombatState& Source, FLDBodyCombatState* Target,
+        int64 NowMs)
+    { Driver.RefundReleaseCooldown(Hit, Source, Target, NowMs); }
+    static bool SettleMends(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.SettleMends(NowMs, Error); }
+    static bool BindGuardRebound(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
+        const FGuid& EffectId, FString& Error)
+    { return Driver.BindGuardRebound(Body, Source, EffectId, Error); }
+    static bool ScheduleAutoRecasts(ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
+        const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action, int64 NowMs, FString& Error)
+    { return Driver.ScheduleAutoRecasts(Body, Source, Terms, Action, NowMs, Error); }
+    static int64 QuickWitCut(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs)
+    { return Driver.QuickWitCutBp(Body, Source, NowMs); }
+    static bool DecayGrowth(ALDCombatDirector& Driver, const FGuid& Entity, int64 NowMs, FString& Error)
+    { return Driver.DecayCardGrowth(Entity, NowMs, Error); }
+    static bool SnapshotOnHit(const ALDCombatDirector& Driver, const FLDBodyCombatState& Source, FLDCombatHit& Hit, FString& Error)
+    { return Driver.SnapshotOnHit(Source, 10000, Hit, Error); }
     // #198 F mods and connectors.
     static bool Compile(const ALDCombatDirector& Driver, const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
         FLDCombatActiveTerms& Terms, FString& Error)
@@ -3922,6 +3942,13 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         Mode.Contenders.Add(Defender).Session = Id;
         const bool bSnare = Cards.ContainsByPredicate([](const FCard& Card) { return FName(Card.Id) == TEXT("build_snare"); });
         const bool bJuggle = Cards.ContainsByPredicate([](const FCard& Card) { return FName(Card.Id) == TEXT("build_juggle"); });
+        // Phase 2E 滞空托举: the juggle host's push slides its card's extend longer, so every follow-up comes as much later.
+        int64 Lift = 0;
+        if (const FLDDemoCardDefinition* Lifter = bJuggle ? F.Catalog->Get().Cards.FindByPredicate([](const FLDDemoCardDefinition& Row)
+            { return Row.Id == TEXT("build_juggle"); }) : nullptr)
+        {
+            for (const FLDDemoEffectDefinition& Effect : Lifter->Effects) { if (Effect.GetOp() == ELDDemoEffectOp::Juggle) { Lift = Effect.ExtraDurationMs; } }
+        }
         const bool bLock = bSnare && Defence;
         const TCHAR* Host = bLock ? TEXT("craft_q_targeted") : Q;
         const TCHAR* W = Follow == EFollow::SetUp ? TEXT("craft_w_ground") : TEXT("craft_w_directional");
@@ -3982,7 +4009,8 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         uint64 Sequence = 0;
         const bool bVanish = Defence && FName(Defence) == TEXT("build_vanish");
         double PushCm = 0;
-        const int64 End = (Follow == EFollow::LastInstant || Follow == EFollow::TooLate) ? Start + 3000 : Due;
+        const int64 End = (Follow == EFollow::LastInstant || Follow == EFollow::TooLate) ? Start + 3000 + Lift
+            : (Follow == EFollow::React || Follow == EFollow::Blocked) ? FMath::Max(Due, Start + 2050 + Lift + 500) : Due;
         const int64 Flight = bLock || bPrecast ? 0 : 50;
         // Phase 2C: a heavy Q (its 200 cm push or its stun) winds up its commitment window. It is pressed earlier by the whole
         // steps its windup grew, so its release falls in the same authority step and contact stays two seconds into the reading.
@@ -4025,9 +4053,9 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
                 {
                     const int64 Time = At - Start;
                     const bool bDefend = Defence && Time == 1750 - Flight;
-                    const bool bFollow = ((Follow == EFollow::React || Follow == EFollow::Blocked) && Time == 2050)
+                    const bool bFollow = ((Follow == EFollow::React || Follow == EFollow::Blocked) && Time == 2050 + Lift)
                         || (Follow == EFollow::SetUp && Time == 1450)
-                        || (Follow == EFollow::LastInstant && Time == 2650 - Flight) || (Follow == EFollow::TooLate && Time == 2700 - Flight);
+                        || (Follow == EFollow::LastInstant && Time == 2650 + Lift - Flight) || (Follow == EFollow::TooLate && Time == 2700 + Lift - Flight);
                     if (bFollow || bDefend || Time == PressMs)
                     {
                         const auto Press = [&](const FLDCombatBodyRef& Ref, ELDCombatTargetKind Kind)
@@ -4128,7 +4156,7 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
                 const bool bLate = Follow == EFollow::React || Follow == EFollow::LastInstant;
                 if (Follow == EFollow::Blocked) { Test.TestTrue(TEXT("A body physically stops the first push"), Radius < 190.); }
                 if (Follow == EFollow::LastInstant || Follow == EFollow::TooLate)
-                { Test.TestEqual(TEXT("Contact relative to natural stop"), FollowAt - HitAt - 200, int64(bLate ? 750 : 800)); }
+                { Test.TestEqual(TEXT("Contact relative to natural stop"), FollowAt - HitAt - 200 - Lift, int64(bLate ? 750 : 800)); }
                 Test.TestTrue(TEXT("Only the airborne follow-up adds a second push"),
                     Victim.KnockbackSerial == (bEarly ? 2 : 1));
                 Test.TestTrue(TEXT("Compare the same delivery with and without juggle"),
@@ -5730,6 +5758,8 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
     Track.DefinitionId = Skill;
     Track.ReadyAtMs = 1000;
     Record.CardGrowth.SkillHits.Add(1, 4);
+    // Phase 2E 连胜赌注: the count the stacks show is the layers (hundredths).
+    Record.CardGrowth.SkillLayersC.Add(1, 400);
     FLDBodyCombatState& Body = F.Body(Holder);
     TArray<FLDCombatCardStackView> Stacks;
     if (!TestTrue(TEXT("The owner card stacks build"),
@@ -9388,7 +9418,7 @@ bool FLDCombatLibraryKeptElementTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// Flight speed is unconditional. Only the push needs a run-up; skill crit still reads the caster's crit chance.
+// Flight speed is unconditional. Only the push needs a run-up; 手感火热 (Phase 2E) no longer reads the caster's crit chance.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryMoveSpeedAndCritTest, "Lockdown.Rules.Combat.Library.MoveSpeedAndCrit",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCombatLibraryMoveSpeedAndCritTest::RunTest(const FString& Parameters)
@@ -9422,11 +9452,12 @@ bool FLDCombatLibraryMoveSpeedAndCritTest::RunTest(const FString& Parameters)
         FMath::IsNearlyEqual(Cm(Terms.Target.ProjectileSpeedCmPerSec), BaseSpeed + Move, .02));
     const FLDDemoEffectDefinition* Knock = FindEffect(Terms.Values, ELDDemoEffectOp::Knockback);
     bGood &= TestTrue(TEXT("Full charge uses the speed locked on admission"), Knock && FMath::IsNearlyEqual(Cm(Knock->DistanceCm), 393., .02));
-    bGood &= TestEqual(TEXT("The release crits at the caster's crit chance"), Terms.SkillCritChanceBp, int64(2500));
+    // Phase 2E 手感火热: no crit chance from the caster any more; its sweet spot crits instead (Cards2E.HitTerms).
+    bGood &= TestEqual(TEXT("手感火热 gives the release no crit chance"), Terms.SkillCritChanceBp, int64(0));
     FLDCombatHit Payload;
     if (!TestTrue(TEXT("The release builds: ") + Error, FAccess::BuildPayload(*F.Driver, F.Body(Caster), Source, Terms, F.Foot(Caster),
         Payload, Error))) { return false; }
-    bGood &= TestEqual(TEXT("and its hits carry it"), Payload.SkillCritChanceBp, int64(2500));
+    bGood &= TestEqual(TEXT("nor do its hits"), Payload.SkillCritChanceBp, int64(0));
     FLDCombatAction Action;
     Action.Kind = ELDCombatActionKind::Ability;
     Action.Direction = FVector::ForwardVector;
@@ -12131,5 +12162,601 @@ bool FLDSkillCraftNewRecipesTest::RunTest(const FString&)
             FAccess::Compile(*F.Driver, Projection, SourceOf(ELDCombatSourceKind::Learned, Case.Host), Terms, Error));
         bGood &= TestNotNull(FString(Case.Recipe) + TEXT(" adds its row"), FindEffect(Terms.Values, Case.Op));
     }
+    return bGood;
+}
+
+// ---------------------------------------------------------------- Phase 2E 首批 14 张动作化重做 (LDCombatCards2E.cpp)
+
+// The pure rules: each carrier's sweet spot, the crowd surge, the health lead, the haste-to-cut line, the fresh refund, the
+// barrage count, the growth stake and what a stance answers.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2ERulesTest, "Lockdown.Rules.Combat.Cards2E.Rules",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCards2ERulesTest::RunTest(const FString&)
+{
+    using namespace LDCombatSourceRules;
+    using EMode = ELDDemoTargetMode;
+    struct FSweet { EMode Mode; int64 Measure; bool bBehind; bool bCrit; const TCHAR* What; };
+    const FSweet Sweets[] = {
+        {EMode::DirectionProjectile, 6500, false, true, TEXT("a flight at 65% of its range")},
+        {EMode::DirectionProjectile, 6499, false, false, TEXT("a flight short of 65%")},
+        {EMode::GroundPoint, 4000, false, true, TEXT("a blast inside the 40% bullseye")},
+        {EMode::GroundPoint, 4001, false, false, TEXT("a blast outside the bullseye")},
+        {EMode::Self, 7000, false, true, TEXT("a self area's outer ring from 70%")},
+        {EMode::Self, 6999, false, false, TEXT("a self area inside the ring")},
+        {EMode::Unit, 0, true, true, TEXT("a locked hit on the back")},
+        {EMode::Unit, 0, false, false, TEXT("a locked hit from the front")},
+    };
+    bool bGood = true;
+    for (const FSweet& Case : Sweets)
+    {
+        bGood &= TestEqual(Case.What, InSweetSpot(Case.Mode, Case.Measure, Case.bBehind, 6500, 4000, 7000), Case.bCrit);
+    }
+    bGood &= TestTrue(TEXT("Crowd: one contender nothing, +20% per extra, capped at +60%"), CrowdSurgeBp(1, 2000, 6000) == 0
+        && CrowdSurgeBp(2, 2000, 6000) == 2000 && CrowdSurgeBp(4, 2000, 6000) == 6000 && CrowdSurgeBp(6, 2000, 6000) == 6000);
+    bGood &= TestTrue(TEXT("Health lead: a higher share leads, an equal one does not"), HealthShareLeads(90, 100, 50, 100)
+        && !HealthShareLeads(500, 1000, 50, 100) && HealthShareLeads(800, 1000, 100, 200) && !HealthShareLeads(1, 0, 1, 1));
+    bGood &= TestTrue(TEXT("Quick wit: 50% at no haste, 75% at the haste cap, linear between"), QuickWitBp(5000, 7500, 0, 40000) == 5000
+        && QuickWitBp(5000, 7500, 20000, 40000) == 6250 && QuickWitBp(5000, 7500, 40000, 40000) == 7500 && QuickWitBp(5000, 7500, 90000, 40000) == 7500);
+    bGood &= TestTrue(TEXT("Refresh: 85% only on a fresh contender with the slot's window open"), RefreshShareBp(true, true, 4000, 8500) == 8500
+        && RefreshShareBp(true, false, 4000, 8500) == 4000 && RefreshShareBp(false, true, 4000, 8500) == 4000);
+    bGood &= TestTrue(TEXT("Barrage: 3 shots, 4 from 1.2 attacks per second"), BarrageShots(3, 4, 1.19, 1.2) == 3 && BarrageShots(3, 4, 1.2, 1.2) == 4);
+    bGood &= TestTrue(TEXT("Growth: each event 35% faster"), GrowthStepC(100, 3500) == 135 && GrowthStepC(50, 3500) == 67);
+    bGood &= TestTrue(TEXT("Growth: a death loses 35% of the layers, never below half the peak"), GrowthAfterDeathC(1000, 1000, 3500, 5000) == 650
+        && GrowthAfterDeathC(650, 1000, 3500, 5000) == 500 && GrowthAfterDeathC(500, 1000, 3500, 5000) == 500 && GrowthAfterDeathC(0, 1000, 3500, 5000) == 0);
+    FLDCombatHit Punch;
+    Punch.SourceBody.Victim.Kind = ELDVictimKind::Contender;
+    Punch.HitClass = ELDCombatHitClass::BasicPrimary;
+    Punch.ComboStep = 3;
+    FLDCombatHit Derived = Punch, Second = Punch, Monster = Punch, Extra = Punch, Dash = Punch;
+    Derived.bDerived = true;
+    Second.ComboStep = 2;
+    Monster.SourceBody.Victim.Kind = ELDVictimKind::CampMember;
+    Extra.bExtraStrike = true;
+    Dash.HitClass = ELDCombatHitClass::Ability;
+    Dash.ComboStep = 0;
+    Dash.bDashContactHit = true;
+    bGood &= TestTrue(TEXT("A stance answers a contender's own third punch and dash, never a derived, extra, earlier or monster punch"),
+        StanceAnswerOf(Punch) == EStanceAnswer::Punch && StanceAnswerOf(Dash) == EStanceAnswer::Dash
+        && StanceAnswerOf(Derived) == EStanceAnswer::None && StanceAnswerOf(Second) == EStanceAnswer::None
+        && StanceAnswerOf(Monster) == EStanceAnswer::None && StanceAnswerOf(Extra) == EStanceAnswer::None);
+    return bGood;
+}
+
+// 碰瓷 / 打回去 街头当身: another contender's third punch is void, its combo starts over and it is slowed 30% for 0.6 s; a derived
+// punch lands; flop still stuns a skill's attacker; the reflect stance answers punches and dashes through its whole window.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2EStanceTest, "Lockdown.Rules.Combat.Cards2E.StanceCounter",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCards2EStanceTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody(), Attacker = F.AddBody(), Camp = F.AddBody(ELDVictimKind::CampMember);
+    F.Place(Holder, 0, 0);
+    F.Place(Attacker, 150, 0);
+    F.Place(Camp, 0, 150);
+    F.Now(1000);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    FLDBodyCombatState& Puncher = F.Body(Attacker);
+    const FLDDemoCardParameters& Cards = F.Catalog->Get().Parameters.Cards;
+    bool bGood = TestTrue(TEXT("The counter slow is 30% for 0.6 s"), Cards.StanceCounterSlowBp == 3000 && Cards.StanceCounterSlowMs == 600);
+    const auto PunchOf = [&](const FLDCombatBodyRef& From, uint8 Step)
+    {
+        FLDCombatHit Hit = FFixture::Hit(From, Holder, 5000);
+        Hit.Source.Kind = ELDCombatSourceKind::Basic;
+        Hit.Source.DefinitionId = NAME_None;
+        Hit.HitClass = ELDCombatHitClass::BasicPrimary;
+        Hit.ComboStep = Step;
+        return Hit;
+    };
+    const auto SlowQueued = [&]()
+    {
+        return FAccess::PendingHits(*F.Driver).ContainsByPredicate([&](const FLDCombatHit& Row)
+        { return Row.Target == Attacker && Row.SlowBp == 3000 && Row.SlowDurationMs == 600 && Row.StunDurationMs == 0; });
+    };
+    FString Error;
+    // 碰瓷: a third punch.
+    Body.FlopUntilMs = 3000;
+    Body.FlopStunMs = 600;
+    Body.FlopReachCm = 600;
+    Puncher.ComboStep = 3;
+    int64 Before = Body.Resources.HpP2;
+    if (!TestTrue(TEXT("The punch resolves: ") + Error, F.Apply(PunchOf(Attacker, 3), Error))) { return false; }
+    bGood &= TestTrue(TEXT("碰瓷 voids a third punch, spends the window, resets the combo and slows the puncher"),
+        Body.Resources.HpP2 == Before && Body.FlopUntilMs == 0 && Puncher.ComboStep == 0 && SlowQueued());
+    FAccess::PendingHits(*F.Driver).Reset();
+    // A derived third punch and an earlier punch land through the window.
+    Body.FlopUntilMs = 3000;
+    FLDCombatHit Derived = PunchOf(Attacker, 3);
+    Derived.bDerived = true;
+    Before = Body.Resources.HpP2;
+    if (!TestTrue(TEXT("The derived punch resolves: ") + Error, F.Apply(Derived, Error) && F.Apply(PunchOf(Attacker, 1), Error))) { return false; }
+    bGood &= TestTrue(TEXT("A derived and a first punch both land and keep the window"), Body.Resources.HpP2 < Before && Body.FlopUntilMs == 3000);
+    // A skill hit is answered as before: void and the stun on an attacker in reach.
+    FLDCombatHit Skill = FFixture::Hit(Attacker, Holder, 5000);
+    Skill.Source = SourceOf(ELDCombatSourceKind::Learned, CardHost);
+    Skill.bDirectAbilityDamage = true;
+    Before = Body.Resources.HpP2;
+    if (!TestTrue(TEXT("The skill hit resolves: ") + Error, F.Apply(Skill, Error))) { return false; }
+    bGood &= TestTrue(TEXT("碰瓷 still voids a skill and stuns its caster 0.6 s"), Body.Resources.HpP2 == Before
+        && FAccess::PendingHits(*F.Driver).ContainsByPredicate([&](const FLDCombatHit& Row) { return Row.Target == Attacker && Row.StunDurationMs == 600; }));
+    FAccess::PendingHits(*F.Driver).Reset();
+    // 打回去: the reflect stance answers every third punch and dash in its window, never a monster's punch.
+    Body.ReflectUntilMs = 3000;
+    Before = Body.Resources.HpP2;
+    FLDCombatHit Dash = FFixture::Hit(Attacker, Holder, 5000);
+    Dash.Source = SourceOf(ELDCombatSourceKind::Innate, TEXT("dash"));
+    Dash.bDashContactHit = true;
+    if (!TestTrue(TEXT("The stance hits resolve: ") + Error, F.Apply(PunchOf(Attacker, 3), Error) && F.Apply(PunchOf(Attacker, 3), Error)
+        && F.Apply(Dash, Error))) { return false; }
+    bGood &= TestTrue(TEXT("打回去 blocks two third punches and a dash in one window"), Body.Resources.HpP2 == Before && Body.ReflectUntilMs == 3000
+        && SlowQueued());
+    if (!TestTrue(TEXT("The monster punch resolves: ") + Error, F.Apply(PunchOf(Camp, 3), Error))) { return false; }
+    bGood &= TestTrue(TEXT("A monster's punch is no contender's: it lands"), Body.Resources.HpP2 < Before);
+    return bGood;
+}
+
+// 再给我来一下 点名换人: 40% of the remaining cooldown, 85% on a contender without the holder's 4 s mark, at most once per slot per
+// 4 s; a later hit of the release on a fresh contender tops a base return up; the slot's shortest reuse still holds.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2ERefreshTest, "Lockdown.Rules.Combat.Cards2E.Refresh",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCards2ERefreshTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody(), A = F.AddBody(), B = F.AddBody(), C = F.AddBody(), Camp = F.AddBody(ELDVictimKind::CampMember);
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_refresh"), ELDCardTargetKind::Skill, FName(CardHost)}})) { return false; }
+    FLDBodyCombatState& Body = F.Body(Holder);
+    TArray<FLDPassiveEffectRef> Refunds;
+    FString Error;
+    if (!TestTrue(TEXT("The card collects: ") + Error, FAccess::CardsOn(*F.Driver, Body, ELDDemoEffectOp::HitRefund,
+        SourceOf(ELDCombatSourceKind::Learned, CardHost), Refunds, Error) && Refunds.Num() == 1)) { return false; }
+    const FLDDemoEffectDefinition Row = Refunds[0].Effect;
+    bool bGood = TestTrue(TEXT("The card's data: 40%, 85%, a 4 s mark and a 4 s window"), Row.RatioBp == 4000 && Row.SecondaryRatioBp == 8500
+        && Row.DurationMs == 4000 && Row.IntervalMs == 4000);
+    // One release at NowMs (cooldown 10 s left) striking Targets in order; returns the slot's ReadyAtMs after it.
+    const auto Release = [&](int64 NowMs, TArray<FLDCombatBodyRef> Targets, int64 FloorMs = 0)
+    {
+        F.Now(NowMs);
+        FLDCombatTrack& Track = TrackOf(F, Holder, CardHost, NowMs + 10000);
+        Track.ReuseFloorAtMs = FloorMs;
+        const TSharedPtr<FLDCombatCastLedger> Ledger = MakeShared<FLDCombatCastLedger>();
+        Ledger->HitRefundBp = Row.RatioBp;
+        Ledger->FreshRefundBp = Row.SecondaryRatioBp;
+        Ledger->RefreshMarkMs = Row.DurationMs;
+        Ledger->FreshWindowMs = Row.IntervalMs;
+        for (const FLDCombatBodyRef& Target : Targets)
+        {
+            FLDCombatHit Hit = FFixture::Hit(Holder, Target, 100);
+            Hit.Source = SourceOf(ELDCombatSourceKind::Learned, CardHost);
+            Hit.CastLedger = Ledger;
+            FAccess::RefundRelease(*F.Driver, Hit, Body, &F.Body(Target), NowMs);
+        }
+        return Track.ReadyAtMs;
+    };
+    const auto Marked = [&](const FLDCombatBodyRef& Target, int64 NowMs)
+    {
+        return F.Body(Target).RefreshMarks.ContainsByPredicate([&](const TPair<FGuid, int64>& Mark) { return Mark.Key == Holder.Victim.EntityId && Mark.Value > NowMs; });
+    };
+    bGood &= TestEqual(TEXT("A fresh contender returns 85%"), Release(1000, {A}), int64(1000 + 1500));
+    bGood &= TestTrue(TEXT("It leaves the holder's mark under him for 4 s"), Marked(A, 4999) && !Marked(A, 5000));
+    bGood &= TestEqual(TEXT("The marked contender returns 40%"), Release(2000, {A}), int64(2000 + 6000));
+    bGood &= TestEqual(TEXT("Another fresh contender inside the slot's 4 s returns 40%"), Release(3000, {B}), int64(3000 + 6000));
+    bGood &= TestEqual(TEXT("A monster returns 40%"), Release(3500, {Camp}), int64(3500 + 6000));
+    bGood &= TestTrue(TEXT("No mark on the monster"), !Marked(Camp, 3500));
+    bGood &= TestEqual(TEXT("Past the window and the mark, 85% again"), Release(7000, {A}), int64(7000 + 1500));
+    // A release striking a marked contender first, then a fresh one: the base return is topped up to the fresh share.
+    F.Body(C).RefreshMarks.Reset();
+    F.Body(B).RefreshMarks.Reset();
+    F.Body(C).RefreshMarks.Emplace(Holder.Victim.EntityId, 30000);
+    bGood &= TestEqual(TEXT("Marked then fresh in one release: 85% in all"), Release(12000, {C, B}), int64(12000 + 1500));
+    // The shortest reuse (2A-2) bounds even the fresh return.
+    F.Body(A).RefreshMarks.Reset();
+    bGood &= TestEqual(TEXT("The fresh return stops at the slot's floor"), Release(20000, {A}, 22400), int64(22400));
+    return bGood;
+}
+
+// 回春: the release heals 35% at once and the rest 2.5 s later, unless a contender's direct hit lands first (a monster's
+// hit or a tick does not break it); two copies keep one split.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2EMendTest, "Lockdown.Rules.Combat.Cards2E.Mend",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCards2EMendTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    bool bGood = true;
+    FString Error;
+    for (const int32 Copies : {1, 2})
+    {
+        TArray<const TCHAR*> Cards;
+        for (int32 Index = 0; Index < Copies; ++Index) { Cards.Add(TEXT("build_mend")); }
+        FLDCombatActiveTerms Terms;
+        if (!ActiveTerms(*this, F, TEXT("craft_q_self"), Terms)
+            || !TestTrue(TEXT("The mend compiles: ") + Error, FAccess::Compile(*F.Driver, SkillCards(TEXT("craft_q_self"), Cards),
+                SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_self")), Terms, Error))) { return false; }
+        const FLDDemoEffectDefinition* Heal = FindEffect(Terms.Values, ELDDemoEffectOp::Heal);
+        bGood &= TestTrue(FString::Printf(TEXT("%d copies: 35%% first, a 2.5 s window"), Copies), Heal && Heal->RatioBp == 3500 && Heal->DurationMs == 2500);
+    }
+    const FLDCombatBodyRef Holder = F.AddBody(), Rival = F.AddBody(), Camp = F.AddBody(ELDVictimKind::CampMember), Calm = F.AddBody();
+    F.Now(1000);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    for (FLDBodyCombatState* Each : {&Body, &F.Body(Calm)})
+    {
+        Each->Resources.HpP2 = 50000;
+        Each->MendRestP2 = 6500;
+        Each->MendUntilMs = 3500;
+        Each->MendSource = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_self"));
+    }
+    FLDCombatHit Bite = FFixture::Hit(Camp, Holder, 100);
+    FLDCombatHit Tick = FFixture::Hit(Rival, Holder, 100);
+    Tick.bPeriodic = true;
+    if (!TestTrue(TEXT("The hits resolve: ") + Error, F.Apply(Bite, Error) && F.Apply(Tick, Error))) { return false; }
+    bGood &= TestEqual(TEXT("A monster's hit and a tick leave the rest"), Body.MendRestP2, int64(6500));
+    FLDCombatHit Punch = FFixture::Hit(Rival, Holder, 100);
+    Punch.HitClass = ELDCombatHitClass::BasicPrimary;
+    Punch.Source.Kind = ELDCombatSourceKind::Basic;
+    if (!TestTrue(TEXT("The punch resolves: ") + Error, F.Apply(Punch, Error))) { return false; }
+    bGood &= TestTrue(TEXT("A contender's direct hit breaks the rest"), Body.MendRestP2 == 0 && Body.MendUntilMs == 0);
+    const int64 Waited = F.Body(Calm).Resources.HpP2;
+    if (!TestTrue(TEXT("Mends settle: ") + Error, FAccess::SettleMends(*F.Driver, 3499, Error))) { return false; }
+    bGood &= TestEqual(TEXT("Before the window ends nothing more"), F.Body(Calm).Resources.HpP2, Waited);
+    if (!TestTrue(TEXT("Mends settle: ") + Error, FAccess::SettleMends(*F.Driver, 3500, Error))) { return false; }
+    bGood &= TestTrue(TEXT("The unbroken rest heals at the window's end"), F.Body(Calm).Resources.HpP2 == Waited + 6500 && F.Body(Calm).MendRestP2 == 0);
+    bGood &= TestEqual(TEXT("The broken rest never comes"), Body.MendRestP2, int64(0));
+    return bGood;
+}
+
+// 护身: an enemy contender breaking the shield pushes the bodies around its holder off; a shield that runs out unbroken
+// returns 45% of its host's remaining cooldown; 铁壁 (two copies) still braces.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2EGuardTest, "Lockdown.Rules.Combat.Cards2E.GuardRebound",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCards2EGuardTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const TCHAR* Self = TEXT("craft_q_self");
+    const FLDCombatBodyRef Holder = F.AddBody(), Breaker = F.AddBody(), Near = F.AddBody(), Lapsed = F.AddBody();
+    F.Place(Holder, 0, 0);
+    F.Place(Breaker, 150, 0);
+    F.Place(Near, 0, 200);
+    F.Place(Lapsed, 600, 600);
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_guard"), ELDCardTargetKind::Skill, FName(Self)}})
+        || !InstallCards(*this, F, Lapsed, 6, {{TEXT("build_guard"), ELDCardTargetKind::Skill, FName(Self)}})) { return false; }
+    F.Now(1000);
+    FString Error;
+    const FLDCombatSourceRef Host = SourceOf(ELDCombatSourceKind::Learned, Self);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    if (!TestTrue(TEXT("The shield binds its rebound: ") + Error, FAccess::GrantShield(*F.Driver, Body, 1000, 1000, Error)
+        && FAccess::BindGuardRebound(*F.Driver, Body, Host, Body.Shield->EffectId, Error))) { return false; }
+    bool bGood = TestTrue(TEXT("200 cm, a 300 cm reach and 45%"), Body.Branch.ShieldBranches.ContainsByPredicate([](const FLDCombatBranchState::FShieldBranch& Row)
+        { return Row.Rebound.IsSet() && Row.Rebound->RatioBp == 4500 && SameRational(Row.Rebound->DistanceCm, 200) && SameRational(Row.Rebound->RadiusCm, 300); }));
+    for (const FLDCombatBodyRef& Ref : {Holder, Breaker, Near})
+    { if (!TestTrue(TEXT("Movement configures: ") + Error, F.Actor(Ref).ConfigureDemoMovement(*F.Catalog, Error))) { return false; } }
+    auto* NearMove = CastChecked<ULDCharacterMovementComponent>(F.Actor(Near).GetCharacterMovement());
+    bGood &= TestFalse(TEXT("The bystander stands still before"), NearMove->IsDashing());
+    if (!TestTrue(TEXT("The breaking hit resolves: ") + Error, F.Apply(FFixture::Hit(Breaker, Holder, 5000), Error))) { return false; }
+    bGood &= TestTrue(TEXT("Breaking it pushes the bodies around off"), NearMove->IsDashing());
+    // The lapse: a shield of 3 s that nobody breaks.
+    FLDBodyCombatState& Quiet = F.Body(Lapsed);
+    FLDCombatTrack& Track = TrackOf(F, Lapsed, Self, 11000);
+    if (!TestTrue(TEXT("The quiet shield binds: ") + Error, FAccess::GrantShield(*F.Driver, Quiet, 1000, 1000, Error)
+        && FAccess::BindGuardRebound(*F.Driver, Quiet, Host, Quiet.Shield->EffectId, Error))) { return false; }
+    const int64 ExpiresAt = Quiet.Shield->ExpiresAtMs;
+    F.Now(ExpiresAt);
+    if (!TestTrue(TEXT("Branches advance: ") + Error, FAccess::AdvanceBranches(*F.Driver, ExpiresAt, Error))) { return false; }
+    const int64 Left = 11000 - ExpiresAt;
+    bGood &= TestEqual(TEXT("An unbroken lapse returns 45% of the cooldown left"), Track.ReadyAtMs, 11000 - (Left / 10000 * 4500 + Left % 10000 * 4500 / 10000));
+    // 铁壁 (two guards) still compiles its brace.
+    FLDCombatActiveTerms Terms;
+    if (!ActiveTerms(*this, F, Self, Terms)
+        || !TestTrue(TEXT("铁壁 compiles: ") + Error, FAccess::Compile(*F.Driver, SkillCards(Self, {TEXT("build_guard"), TEXT("build_guard")}), Host, Terms, Error)))
+    { return false; }
+    bGood &= TestNotNull(TEXT("铁壁 keeps its displace_resist"), FindEffect(Terms.Values, ELDDemoEffectOp::DisplaceResist));
+    return bGood;
+}
+
+// 揍人续命: only the third punch heals, 4.5% of the puncher's max HP on a contender, half on a monster; a crit heals the same.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2EPunchHealTest, "Lockdown.Rules.Combat.Cards2E.PunchHeal",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCards2EPunchHealTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, int64(1) << 40),
+        Camp = F.AddBody(ELDVictimKind::CampMember, int64(1) << 40);
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_punch_heal"), ELDCardTargetKind::Body}})) { return false; }
+    F.Now(1000);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    Body.Resources.MaxHpP2 = 100000;
+    FString Error;
+    bool bGood = true;
+    struct FCase { uint8 Step; bool bCrit; bool bCamp; int64 Healed; const TCHAR* What; };
+    const FCase Cases[] = {
+        {3, false, false, 4500, TEXT("A third punch on a contender heals 4.5%")},
+        {3, true, false, 4500, TEXT("A critical third punch heals the same")},
+        {3, false, true, 2250, TEXT("On a monster half")},
+        {1, false, false, 0, TEXT("A first punch heals nothing")},
+        {2, false, false, 0, TEXT("A second punch heals nothing")},
+    };
+    for (const FCase& Case : Cases)
+    {
+        Body.Resources.HpP2 = 50000;
+        FLDCombatHit Punch = FFixture::Hit(Holder, Case.bCamp ? Camp : Target, 1000);
+        Punch.Source.Kind = ELDCombatSourceKind::Basic;
+        Punch.HitClass = ELDCombatHitClass::BasicPrimary;
+        Punch.ComboStep = Case.Step;
+        Punch.bCritical = Case.bCrit;
+        if (!TestTrue(TEXT("The punch snapshots and lands: ") + Error, FAccess::SnapshotOnHit(*F.Driver, Body, Punch, Error) && F.Apply(Punch, Error)))
+        { return false; }
+        bGood &= TestEqual(Case.What, Body.Resources.HpP2 - 50000, Case.Healed);
+    }
+    return bGood;
+}
+
+// The host-hit terms: 手感火热's sweet spot on its first struck body per carrier, 铁头功's head-on on a body in its windup,
+// 吨位碾压's health lead, 一群人一起挨's surge per extra enemy contender and 脑子转得快's arming.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2EHitTermsTest, "Lockdown.Rules.Combat.Cards2E.HitTerms",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCards2EHitTermsTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(), B = F.AddBody(), Camp = F.AddBody(ELDVictimKind::CampMember);
+    F.Place(Holder, 0, 0);
+    F.Place(Target, 150, 0);
+    F.Now(1000);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    FLDBodyCombatState& Struck = F.Body(Target);
+    FString Error;
+    bool bGood = true;
+    const auto HitOn = [&](const TCHAR* Host, const TSharedPtr<FLDCombatCastLedger>& Ledger, const FLDCombatBodyRef& To)
+    {
+        FLDCombatHit Hit = FFixture::Hit(Holder, To, 1000);
+        Hit.Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+        Hit.bDirectAbilityDamage = true;
+        Hit.CastLedger = Ledger;
+        const FLDDemoAbilityDefinition* Ability = nullptr;
+        FString Lookup;
+        if (F.Catalog->FindAbility(Host, Ability, Lookup) && Ability) { Hit.Delivery = uint8(Ability->Target.Mode) + 1; }
+        return Hit;
+    };
+    const auto Terms = [&](FLDCombatHit& Hit)
+    { return TestTrue(TEXT("The terms apply: ") + Error, FAccess::ActionCardTerms(*F.Driver, Hit, Struck, Body, 1000, Error)); };
+    // 手感火热, per carrier.
+    struct FSweet { const TCHAR* Host; double FlownCm; double FromCentreCm; double Yaw; bool bCrit; const TCHAR* What; };
+    const FSweet Sweets[] = {
+        {TEXT("craft_q_directional"), 700, 0, 0, true, TEXT("A flight at 70% of its range crits")},
+        {TEXT("craft_q_directional"), 500, 0, 0, false, TEXT("A flight at 50% does not")},
+        {TEXT("craft_q_ground"), 0, 60, 0, true, TEXT("A blast's bullseye crits")},
+        {TEXT("craft_q_ground"), 0, 150, 0, false, TEXT("A blast's rim does not")},
+        {TEXT("craft_q_self"), 0, 150, 0, true, TEXT("A self area's outer ring crits")},
+        {TEXT("craft_q_self"), 0, 60, 0, false, TEXT("Its middle does not")},
+        {TEXT("craft_q_targeted"), 0, 0, 0, true, TEXT("A locked hit on the back crits")},
+        {TEXT("craft_q_targeted"), 0, 0, 180, false, TEXT("From the front it does not")},
+    };
+    for (const FSweet& Case : Sweets)
+    {
+        if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_hot_hand"), ELDCardTargetKind::Skill, FName(Case.Host)}})) { return false; }
+        F.Actor(Target).SetActorRotation(FRotator(0, Case.Yaw, 0));
+        const TSharedPtr<FLDCombatCastLedger> Ledger = MakeShared<FLDCombatCastLedger>();
+        FLDCombatHit Hit = HitOn(Case.Host, Ledger, Target);
+        Hit.FlightRangeCm = 1000;
+        Hit.FlightDistanceCm = Case.FlownCm;
+        Hit.AreaRadiusCm = 200;
+        Hit.AreaCentreCm = F.Foot(Target) - FVector(Case.FromCentreCm, 0, 0);
+        if (!Terms(Hit)) { return false; }
+        bGood &= TestEqual(Case.What, Hit.bCritical, Case.bCrit);
+        if (Case.bCrit)
+        {
+            FLDCombatHit Next = Hit;
+            Next.bCritical = false;
+            if (!Terms(Next)) { return false; }
+            bGood &= TestFalse(TEXT("Only the release's first struck body tries it"), Next.bCritical);
+        }
+    }
+    F.Actor(Target).SetActorRotation(FRotator::ZeroRotator);
+    // 铁头功: the resistance share again on a body in its windup, and its combo starts over.
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_iron_head"), ELDCardTargetKind::Skill, FName(CardHost)}})) { return false; }
+    FLDCombatHit Idle = HitOn(CardHost, MakeShared<FLDCombatCastLedger>(), Target);
+    Idle.ResistShareP2 = 400;
+    if (!Terms(Idle)) { return false; }
+    bGood &= TestEqual(TEXT("An idle body takes the plain share"), Idle.BaseP2, int64(1000));
+    FLDCombatAction Windup;
+    Windup.StartedAtMs = 900;
+    Windup.ReleaseAtMs = 1300;
+    Struck.Action = Windup;
+    Struck.ComboStep = 2;
+    FLDCombatHit Head = HitOn(CardHost, MakeShared<FLDCombatCastLedger>(), Target);
+    Head.ResistShareP2 = 400;
+    if (!Terms(Head)) { return false; }
+    bGood &= TestTrue(TEXT("A body in its windup takes the share twice and loses its combo"), Head.BaseP2 == 1400 && Struck.ComboStep == 0);
+    Struck.Action.Reset();
+    // 吨位碾压: 160 cm more and a 30% slow for 1.5 s while the holder's share leads.
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_tonnage"), ELDCardTargetKind::Skill, FName(CardHost)}})) { return false; }
+    Body.Resources.HpP2 = Body.Resources.MaxHpP2;
+    Struck.Resources.HpP2 = Struck.Resources.MaxHpP2 / 2;
+    FLDCombatHit Lead = HitOn(CardHost, MakeShared<FLDCombatCastLedger>(), Target);
+    if (!Terms(Lead)) { return false; }
+    bGood &= TestTrue(TEXT("The lead pushes 160 cm and slows 30% for 1.5 s"), FMath::IsNearlyEqual(Lead.KnockbackCm, 160.)
+        && Lead.KnockbackMs == F.Catalog->Get().Parameters.Elements.PushMs && Lead.SlowBp == 3000 && Lead.SlowDurationMs == 1500);
+    FLDCombatHit Pushing = HitOn(CardHost, MakeShared<FLDCombatCastLedger>(), Target);
+    Pushing.KnockbackCm = 100;
+    Pushing.KnockbackMs = 200;
+    if (!Terms(Pushing)) { return false; }
+    bGood &= TestTrue(TEXT("An existing push goes 160 cm farther at its own pace"), FMath::IsNearlyEqual(Pushing.KnockbackCm, 260.) && Pushing.KnockbackMs == 520);
+    Body.Resources.HpP2 = Body.Resources.MaxHpP2 / 4;
+    FLDCombatHit Behind = HitOn(CardHost, MakeShared<FLDCombatCastLedger>(), Target);
+    if (!Terms(Behind)) { return false; }
+    bGood &= TestTrue(TEXT("A lower share adds nothing"), Behind.KnockbackCm == 0. && Behind.SlowBp == 0);
+    Body.Resources.HpP2 = Body.Resources.MaxHpP2;
+    // 一群人一起挨: +20% per enemy contender past the first in the release, monsters not counted.
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_crowd_hit"), ELDCardTargetKind::Skill, FName(TEXT("craft_q_self"))}})) { return false; }
+    const TSharedPtr<FLDCombatCastLedger> Crowd = MakeShared<FLDCombatCastLedger>();
+    TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    Pending.Reset();
+    Pending.Add(HitOn(TEXT("craft_q_self"), Crowd, B));
+    Pending.Add(HitOn(TEXT("craft_q_self"), Crowd, Camp));
+    FLDCombatHit Lone = HitOn(TEXT("craft_q_self"), MakeShared<FLDCombatCastLedger>(), Target);
+    Lone.KnockbackCm = 100;
+    if (!Terms(Lone)) { return false; }
+    bGood &= TestTrue(TEXT("Alone: nothing"), Lone.PackageScaleBp == 10000 && FMath::IsNearlyEqual(Lone.KnockbackCm, 100.));
+    FLDCombatHit Packed = HitOn(TEXT("craft_q_self"), Crowd, Target);
+    Packed.KnockbackCm = 100;
+    if (!Terms(Packed)) { return false; }
+    bGood &= TestTrue(TEXT("Two contenders (and a monster): +20% damage and push"), Packed.PackageScaleBp == 12000 && FMath::IsNearlyEqual(Packed.KnockbackCm, 120.));
+    Pending.Reset();
+    // 脑子转得快: 50% off another skill's next release within 3 s, 75% at the haste cap; never the host's own.
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_quick_brain"), ELDCardTargetKind::Skill, FName(CardHost)}})) { return false; }
+    const FLDCombatSourceRef Other = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_w_ground"));
+    for (const bool bCapped : {false, true})
+    {
+        Body.AttributeProjection.Final.CooldownHasteP2 = bCapped ? F.Catalog->Get().Parameters.CooldownHasteMaxP2 : 0;
+        Body.QuickWitUntilMs = 0;
+        FLDCombatHit Wit = HitOn(CardHost, MakeShared<FLDCombatCastLedger>(), Target);
+        if (!Terms(Wit)) { return false; }
+        const int64 Expected = bCapped ? 7500 : 5000;
+        bGood &= TestTrue(FString::Printf(TEXT("Armed at %lld bp for another skill, none for its own, gone after 3 s"), Expected),
+            FAccess::QuickWitCut(*F.Driver, Body, Other, 1000) == Expected
+            && FAccess::QuickWitCut(*F.Driver, Body, SourceOf(ELDCombatSourceKind::Learned, CardHost), 1000) == 0
+            && FAccess::QuickWitCut(*F.Driver, Body, Other, 4000) == 0);
+    }
+    return bGood;
+}
+
+// 连珠炮: the barrage compiles 3 shots (4 from 1.2 attacks/s) over 0.3 s at 40% with a 1.2x break; never beside 再来一遍 or
+// 天女散花; its follow-ups queue as derived shots, a thrown one stepping along the throw; a repeat never barrages.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2ERapidFireTest, "Lockdown.Rules.Combat.Cards2E.RapidFire",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCards2ERapidFireTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    FString Error;
+    bool bGood = true;
+    const auto Compile = [&](const TCHAR* Host, TArray<const TCHAR*> Cards, FLDCombatActiveTerms& Out, int64 Hundredths = 0)
+    {
+        FLDAttributeProjection Projection = SkillCards(Host, Cards);
+        if (Hundredths > 0) { Projection.Final.AttackSpeed = {Hundredths, 100}; }
+        return ActiveTerms(*this, F, Host, Out)
+            && TestTrue(TEXT("The skill compiles: ") + Error, FAccess::Compile(*F.Driver, Projection, SourceOf(ELDCombatSourceKind::Learned, Host), Out, Error));
+    };
+    FLDCombatActiveTerms Plain, Fast, Encore, Fan;
+    if (!Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire")}, Plain) || !Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire")}, Fast, 120)
+        || !Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire"), TEXT("card_encore")}, Encore)
+        || !Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire"), TEXT("build_fan_shot")}, Fan)) { return false; }
+    bGood &= TestTrue(TEXT("3 shots over 0.3 s at 40%, a 1.2x break"), Plain.BarrageShots == 3 && Plain.BarrageWindowMs == 300
+        && Plain.BarrageScaleBp == 4000 && Plain.BarrageBreakBp == 12000);
+    bGood &= TestEqual(TEXT("4 shots from 1.2 attacks per second"), Fast.BarrageShots, 4);
+    bGood &= TestTrue(TEXT("再来一遍 and 天女散花 exclude the barrage"), Encore.BarrageShots == 0 && Encore.AutoRecasts == 1 && Fan.BarrageShots == 0);
+    const FLDCombatBodyRef Holder = F.AddBody();
+    F.Place(Holder, 0, 0);
+    FLDCombatAction Action;
+    Action.Kind = ELDCombatActionKind::Ability;
+    Action.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
+    Action.Direction = FVector(1, 0, 0);
+    auto& Queued = FAccess::AutoRecasts(*F.Driver);
+    Queued.Reset();
+    if (!TestTrue(TEXT("The barrage queues: ") + Error, FAccess::ScheduleAutoRecasts(*F.Driver, F.Body(Holder), Action.Source, Plain, Action, 1000, Error)))
+    { return false; }
+    bGood &= TestTrue(TEXT("Two follow-ups 0.15 s apart, derived shots of one barrage at 40%"), Queued.Num() == 2
+        && Queued[0].Action.BarrageShot == 1 && Queued[1].Action.BarrageShot == 2 && Queued[0].DueMs == 1150 && Queued[1].DueMs == 1300
+        && Queued[0].Action.AutoRecastScaleBp == 4000 && Queued[0].Action.bAutoRecast && Queued[0].Action.BarrageId == Queued[1].Action.BarrageId
+        && Queued[0].Action.BarrageBreakBp == 12000 && Queued[0].Card == FName(TEXT("build_rapid_fire")));
+    // A thrown barrage carpets its throw, one blast radius per shot.
+    FLDCombatActiveTerms Thrown;
+    if (!Compile(TEXT("craft_q_ground"), {TEXT("build_rapid_fire")}, Thrown)) { return false; }
+    const FLDDemoEffectDefinition* Impact = FindEffect(Thrown.Values, ELDDemoEffectOp::GroundImpact);
+    if (!TestNotNull(TEXT("A ground impact"), Impact)) { return false; }
+    const double Radius = double(Impact->RadiusCm.Numerator) / double(Impact->RadiusCm.Denominator);
+    Action.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+    Action.TargetPoint = F.Foot(Holder) + FVector(500, 0, 0);
+    Queued.Reset();
+    if (!TestTrue(TEXT("The carpet queues: ") + Error, FAccess::ScheduleAutoRecasts(*F.Driver, F.Body(Holder), Action.Source, Thrown, Action, 1000, Error)))
+    { return false; }
+    bGood &= TestTrue(TEXT("Each blast one radius farther along the throw"), Queued.Num() == 2
+        && FMath::IsNearlyEqual(Queued[0].Action.TargetPoint.X - Action.TargetPoint.X, Radius, .01)
+        && FMath::IsNearlyEqual(Queued[1].Action.TargetPoint.X - Action.TargetPoint.X, 2. * Radius, .01));
+    Queued.Reset();
+    FLDCombatAction Repeat = Action;
+    Repeat.bAutoRecast = true;
+    if (!TestTrue(TEXT("A repeat schedules: ") + Error, FAccess::ScheduleAutoRecasts(*F.Driver, F.Body(Holder), Action.Source, Thrown, Repeat, 1000, Error)))
+    { return false; }
+    bGood &= TestEqual(TEXT("A repeat queues no barrage"), Queued.Num(), 0);
+    return bGood;
+}
+
+// 补一脚 滞空托举: a push of the host slides 0.25 s longer (its knockback window too); another skill's push does not.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2EJuggleLiftTest, "Lockdown.Rules.Combat.Cards2E.JuggleLift",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCards2EJuggleLiftTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    bool bGood = true;
+    for (const bool bHost : {true, false})
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody();
+        F.Place(Holder, 0, 0);
+        F.Place(Target, 150, 0);
+        if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_juggle"), ELDCardTargetKind::Skill, FName(CardHost)}})) { return false; }
+        F.Now(1000);
+        FLDCombatHit Push = FFixture::Hit(Holder, Target, 0);
+        Push.Source = Push.KnockbackSource = SourceOf(ELDCombatSourceKind::Learned, bHost ? CardHost : TEXT("craft_w_ground"));
+        Push.KnockbackCm = 200;
+        Push.KnockbackMs = 300;
+        FString Error;
+        if (!TestTrue(TEXT("The push lands: ") + Error, FAccess::Knockback(*F.Driver, F.Actor(Target), F.Body(Target), Push, 1000, Error))) { return false; }
+        const FLDCombatRoot* Row = F.Body(Target).Knockbacks.FindByPredicate([](const FLDCombatRoot& Each) { return Each.ExpiresAtMs > 0; });
+        bGood &= TestTrue(bHost ? TEXT("The host's push holds 0.55 s") : TEXT("Another skill's push holds its 0.3 s"),
+            Row && Row->ExpiresAtMs == (bHost ? 1550 : 1300));
+    }
+    return bGood;
+}
+
+// 连胜赌注: 越杀越猛's layers grow 35% faster (a kill 1.35 layers, an assist half of one at that pace), and each death loses
+// 35% of them, never below half the highest held; the projection follows.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2EGrowthStakeTest, "Lockdown.Rules.Combat.Cards2E.GrowthStake",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCards2EGrowthStakeTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody(), Victim = F.AddBody();
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_kill_streak"), ELDCardTargetKind::Body}})) { return false; }
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    Record.Projection = F.Body(Holder).AttributeProjection;
+    FLDInstalledCardValue& Installed = Record.Build.Cards.AddDefaulted_GetRef();
+    Installed.CardId = FName(TEXT("card_kill_streak"));
+    Installed.Serial = 1;
+    Installed.TargetKind = ELDCardTargetKind::Body;
+    F.Now(1000);
+    FString Error;
+    for (const bool bKill : {true, true, false})
+    {
+        if (!TestTrue(TEXT("The takedown counts: ") + Error, FAccess::Takedown(*F.Driver, Holder.Victim.EntityId, bKill, F.Body(Victim), 5000, 1000, Error)))
+        { return false; }
+    }
+    FLDCardGrowth& Grow = Record.CardGrowth;
+    bool bGood = TestTrue(TEXT("Two kills and an assist: 1.35 + 1.35 + 0.67 layers"), Grow.KillLayersC == 337 && Grow.KillPeakC == 337 && Grow.Kills == 2);
+    const auto Ad = [&Record]()
+    {
+        const FLDDemoStatBonus* Row = Record.Build.CardGrowth.FindByPredicate([](const FLDDemoStatBonus& Each) { return Each.Stat == ELDDemoBonusStat::ADFlat; });
+        return Row ? Row->Amount : int64(0);
+    };
+    const int64 Grown = Ad();
+    bGood &= TestTrue(TEXT("The projection grows by the layers"), Grown > 0);
+    if (!TestTrue(TEXT("The death decays: ") + Error, FAccess::DecayGrowth(*F.Driver, Holder.Victim.EntityId, 2000, Error))) { return false; }
+    bGood &= TestTrue(TEXT("A death loses 35%"), Grow.KillLayersC == 337 - 117 && Ad() < Grown);
+    if (!TestTrue(TEXT("The deaths decay: ") + Error, FAccess::DecayGrowth(*F.Driver, Holder.Victim.EntityId, 3000, Error)
+        && FAccess::DecayGrowth(*F.Driver, Holder.Victim.EntityId, 4000, Error))) { return false; }
+    bGood &= TestEqual(TEXT("Never below half the peak"), Grow.KillLayersC, int64(168));
     return bGood;
 }

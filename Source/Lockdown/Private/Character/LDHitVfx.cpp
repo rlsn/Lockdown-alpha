@@ -6,6 +6,7 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
 #include "UI/LDBroadcastStyle.h"
+#include "Vision/LDViewTypes.h"
 
 namespace LDHitVfxDetail
 {
@@ -1066,4 +1067,51 @@ bool LDHitVfx::GroundAppearBurstOf(uint8 Kind, EBurst& Out, FLinearColor& Tint)
     // The electric field fades in as the Niagara Field (ULDImpactFxSubsystem::ShowGroundField).
     default: return false;
     }
+}
+
+LDHitVfx::FCardFxLook LDHitVfx::CardFxLookOf(uint8 Kind)
+{
+    using LDSliceVfx::ESystem;
+    using LDSliceVfx::EPack;
+    FCardFxLook Out;
+    const auto Set=[&Out](ESystem System, bool bFloor, const FLinearColor& Tint, float Width, float Seconds, EPack Pack=EPack::Count, float PackScale=0.f)
+    {
+        Out.System=System;
+        Out.bFloor=bFloor;
+        Out.Tint=Tint;
+        Out.Width=Width;
+        Out.Seconds=Seconds;
+        Out.Pack=Pack;
+        Out.PackScale=PackScale;
+    };
+    switch (static_cast<ELDObservedBodyHitFx>(Kind))
+    {
+    // 碰瓷 / 打回去: a cold-white guard outline round the chest and a small crackle where the blow stopped.
+    case ELDObservedBodyHitFx::CardParry: Set(ESystem::RingBand,false,FLinearColor(.82f,.93f,1.f),60.f,.4f,EPack::LightningHit,.35f); break;
+    // 铁头功: a red danger frame for half a second at the struck body's feet.
+    case ELDObservedBodyHitFx::CardHeadOn: Set(ESystem::RingDanger,true,FLinearColor(1.f,.16f,.12f),85.f,.5f); break;
+    // 回春: a jade-green ring for the 2.5 s window, then green shards when another contender's hit breaks it.
+    case ELDObservedBodyHitFx::CardMend: Set(ESystem::RingBand,true,FLinearColor(.25f,.95f,.55f),90.f,2.5f); break;
+    case ELDObservedBodyHitFx::CardMendBreak: Set(ESystem::ShardBurst,false,FLinearColor(.25f,.95f,.55f),70.f,.45f); break;
+    // 护身: the shield breaking into a pale air wave with a dust ring.
+    case ELDObservedBodyHitFx::CardGuardBurst: Set(ESystem::RingBand,true,FLinearColor(.86f,.95f,1.f),300.f,.45f,EPack::DustRing,1.2f); break;
+    // 揍人续命: a thick red arc of blood over the puncher.
+    case ELDObservedBodyHitFx::CardPunchHeal: Set(ESystem::Swing3,false,FLinearColor(.86f,.05f,.08f),70.f,.35f); break;
+    // 一群人一起挨: an amber shock wave with a heavy dust ring.
+    case ELDObservedBodyHitFx::CardCrowdQuake: Set(ESystem::RingBand,true,FLinearColor(1.f,.62f,.16f),220.f,.5f,EPack::DustRing,1.6f); break;
+    // 补一脚: the bright orange chase ring under the lifted body.
+    case ELDObservedBodyHitFx::CardJuggle: Set(ESystem::RingNext,true,FLinearColor(1.f,.5f,.05f),70.f,.9f); break;
+    // 手感火热: a fine bright-gold critical burst.
+    case ELDObservedBodyHitFx::CardSweetSpot: Set(ESystem::CritBurst,false,FLinearColor(1.f,.84f,.3f),45.f,.35f); break;
+    // 连珠炮: a muzzle spark per shot.
+    case ELDObservedBodyHitFx::CardRapidFire: Set(ESystem::CritBurst,false,FLinearColor(1.f,.86f,.55f),25.f,.15f,EPack::LightningHit,.2f); break;
+    // 吨位碾压: a heavy dust stamp under the pressed body.
+    case ELDObservedBodyHitFx::CardHpLead: Set(ESystem::RingDanger,true,FLinearColor(.95f,.7f,.3f),70.f,.4f,EPack::DustRing,.8f); break;
+    // 再给我来一下: the graffiti cross under the marked body for the mark's 4 s.
+    case ELDObservedBodyHitFx::CardRefreshMark: Set(ESystem::OwnMark,true,FLinearColor(1.f,.92f,.2f),55.f,4.f); break;
+    // 脑子转得快: a cyan arc over the holder.
+    case ELDObservedBodyHitFx::CardQuickWit: Set(ESystem::ReturnState,false,FLinearColor(.2f,.95f,1.f),50.f,.6f); break;
+    default: break;
+    }
+    return Out;
 }

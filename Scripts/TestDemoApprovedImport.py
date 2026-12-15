@@ -436,6 +436,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("CARDS.BasicScaleBrainsAP", "ratio", ".05"), ("CARDS.BasicScalePhysiqueMaxHP", "ratio", ".0015"),
             ("CARDS.BasicScaleThickSkinResist", "ratio", ".055"), ("CARDS.BasicScaleAgilityAttackSpeed", "points", "6"),
             ("CARDS.MalletHandsShare", "ratio", ".25"), ("CARDS.DuplicateCopyShare", "ratio", ".65"),
+            ("CARDS.GrowthRateBonus", "ratio", ".35"), ("CARDS.GrowthDeathLoss", "ratio", ".35"), ("CARDS.GrowthPeakKeep", "ratio", ".5"),
+            ("CARDS.StanceCounterSlow", "ratio", ".3"), ("CARDS.StanceCounterSlowSec", "ms", ".6"),
             ("COMBAT.BurnPerSec", "points", "4.5"), ("COMBAT.BurnAPRatioPerSec", "ratio", ".03"),
             ("COMBAT.BurnTickSec", "ms", ".5"), ("COMBAT.BurnSec", "ms", "3"),
             ("MILESTONE.StockpileShieldMaxHPRatio", "ratio", ".2"), ("MILESTONE.DamagedMomentumRatio", "ratio", ".75"),

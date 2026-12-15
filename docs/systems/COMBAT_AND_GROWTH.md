@@ -113,6 +113,26 @@
 - **白板技能只有 1 格充能**（`SkillCharges`），冷却中装牌不会多出一次释放。
 - **配方命名**：`LDSkillCraft::MatchRecipe` 取总份数最多的匹配行，同分时指定投送的行优先于 `any`，再按行序；导入器拒绝非构筑牌、少于 2 份、无投送能装下或与前一行重复的配方。
 - **配方效果**（PO 2026-12-09）：每个技能最多配成一个配方，配成后免费加一次它的效果行（`recipes[].effects`，约等于再装一张该槽的构筑牌，随等级成长），不占容量、不加劲耗和冷却；这种投送送不出的行不生效。效果只用已有的 op；当时需要新 op 的 9 个配方已删除，Phase 2E 用已有 op 重新设计并沿用这 9 个 id，另加铁桶阵，共 30 个（清单见 [CONTENT_AND_BALANCE](../demo/CONTENT_AND_BALANCE.md#2026-12-16-phase-2e-第-1-部分卡牌系统层总方案已批准)）。实现见 `docs/systems/SKILL_ARCHITECTURE.md#配方效果`；AI 选牌时配成配方加 `AI.RecipeScore`，差一份加一半。
+- **动作化重做的 14 张牌**（Phase 2E 第 2 部分，总方案定稿表；数值与假设见 [CONTENT_AND_BALANCE](../demo/CONTENT_AND_BALANCE.md#2026-12-16-phase-2e-第-2-部分14-张牌动作化重做总方案已批准)）。
+  新 op `rapid_fire`、`sweet_spot`、`head_on`、`hp_lead`、`guard_rebound`、`crowd_surge`、`quick_wit`（编号 342–348，只在构筑牌上）；规则纯函数在 `LDCombatSourceRules.h`，
+  执行在 `LDCombatCards2E.cpp`（命中钩子 `ApplyActionCardTerms` 在 `ApplyHit` 结算前调用）。
+  - 连珠炮（`rapid_fire`）：宿主原生释放在 `window` 内共打 `count` 发（攻速达到 `threshold` 时 `max_count` 发），第 2 发起每发 `ratio` 份额、标 `bDerived`、不带推拉；方向沿释放时准星（服务器没有准星流，取按键瞄准），
+    投掷沿施法者→落点方向每隔一个爆炸半径铺一处，锁定与自身为原地脉冲；锁定目标超出射程 × `break_ratio` 断连。同技能装了再来一遍或天女散花时不生效（运行时互斥，不写 `exclusive`，否则会挡住同名第 2 张）。
+  - 手感火热（`sweet_spot`）：只对一次释放的第一个命中目标判几何甜区，命中即必暴（现有暴击倍率）：方向飞行 ≥ 射程 × `flight_ratio`；投掷距落点中心 ≤ 半径 × `inner_ratio`；
+    自身在半径 × `outer_ratio` 到半径之间；锁定打背身（施法者在目标朝向的背后半面）。
+  - 碰瓷 / 打回去：架招除反制技能外，也接住敌方选手非派生的第三拳与冲刺：第三拳免伤、清零对方连段并减速 `CARDS.StanceCounterSlow` `CARDS.StanceCounterSlowSec`；
+    挡技能仍按牌的眩晕。碰瓷接冲刺眩晕，打回去接冲刺同第三拳（`TryStanceCounter`、`StanceAnswerOf`）。
+  - 铁头功（`head_on`）：释放立得抗性护盾；命中处于前摇、冲刺或挥拳中的敌人时，抗性附伤 × `ratio` 并重置其连段。
+  - 再给我来一下（`hit_refund`）：命中返还 `ratio` 冷却并在目标脚下画 `mark` 秒「×」；命中脚下没有本人「×」的选手改为返还 `fresh_ratio`，同槽 `window` 内至多一次高额返还；返还不越过最短复用下限。
+  - 吨位碾压（`hp_lead`）：附伤照旧；施法者生命百分比高于目标时额外震退 `distance` 并减速 `slow`、`slow_duration`。
+  - 回春（`heal.first_ratio` / `window`）：秒解减速，先给治疗量的 `first_ratio`，`window` 内未挨选手直击则在到期时补足其余；挨选手直击即碎裂（`BreakMend`、`SettleMends`）。
+  - 护身（`guard_rebound`）：护盾被敌方选手打破时以 `radius` 推开周围敌人 `distance`；自然到期未破返还 `refund` 冷却。
+  - 揍人续命（`lifesteal.max_hp_ratio` / `monster_ratio`）：前两拳不吸血，只有主普攻第三拳命中选手时回自身最大生命 `max_hp_ratio`（野怪 × `monster_ratio`），与伤害和暴击无关。
+  - 一群人一起挨（`crowd_surge`）：范围 ×1.25；每多命中 1 名敌方选手本次伤害与击退 +`ratio`，至多 +`max_ratio`（野怪不计，宿主须有范围）。
+  - 脑子转得快（`quick_wit`）：命中后 `window` 内下一个其他槽技能劲耗 −`ratio`，随冷却急速线性升到 `max_ratio`（急速 0 → 上限 `STAT.CooldownHaste.Max`）。
+  - 补一脚（`juggle.extend`）：宿主的推动滑行多 `extend` 秒，落地补伤窗口与空中追推照旧。
+  - 越杀越猛 / 熟能生巧 / 越用越顺手：层数以百分之一层存储，每次成长 ×（1 + `CARDS.GrowthRateBonus`）；每次阵亡失去当前层数的 `CARDS.GrowthDeathLoss`，
+    但不低于历史峰值 × `CARDS.GrowthPeakKeep`（`GrowthStepC`、`GrowthAfterDeathC`、`DecayCardGrowth`）。
 - **混战保护**（只对他人施加的控制）：强制位移在共享窗口内递减并有站稳期；硬控在递减之后还受滚动预算约束（`LDCombatControl`）；
   被缩短或挡下的硬控与推动记身体事件 `EventResisted`（头上飘“抵抗”），免控期与站稳期作为公开 `CueFlags`（`ControlImmune`、`PushSteady`，
   自己的走 `OwnProtoFlags`）显示“免控”“站稳”，各种身体都有。
@@ -143,7 +163,7 @@
   目标在 `radius` 内层数不掉，离开超过 `duration` 清空；打别的目标从一层重来（范围普攻扫到的其他身体不算换目标）。`focus_attack_speed` 带 `radius` 时同样在半径内不掉层。
 - **顺手**（`element_handoff`）：宿主原生命中挂上的元素与火层（冰面等地面标记的元素在释放时）存下 `window`，本人下一次释放别的技能时加进它的载荷，用后即清。
 - **推拉、追打和元素接力**：`TurfRush.DeliveryCards` 和 `Combat.Cards.WaveRelay` 使用正式内容，分别覆盖原生位移、交章与两条元素反应链。
-  - 补一脚配对填写 `landing_ratio` 与 `window`：未撞停、未被替换的推动自然结束后 `(0, 750 ms]`，原施法生命另一槽原生直击每份加 25%，不复制推动；空中每份加 50%，只追加一次推动。两者共享一次机会，持续伤害、反射、派生、免费重放不兑现。
+  - 补一脚配对填写 `landing_ratio`、`window` 与 `extend`（Phase 2E：推动滑行时长加 `extend`，目标脚下亮橙色追击环）：未撞停、未被替换的推动自然结束后 `(0, 750 ms]`，原施法生命另一槽原生直击每份加 25%，不复制推动；空中每份加 50%，只追加一次推动。两者共享一次机会，持续伤害、反射、派生、免费重放不兑现。
   - 助跑的 `MoveSpeed` → `knockback_distance` 配对填写 `duration` 与 `distance`：起手有效移速 × 30% × 最近 1.5 秒主动步行净位移占 240 cm 的比例（最多 100%）。一次成功主动释放消费全身共用的历史。冲刺、推拉、传送不计，折返抵消，移除最后一份、跨生命或阶段清空。`flight_speed` 不变。
   - 一波接一波的 `reaction_element.relay` 开启时，第一份从母反应的原底色沿湿→冻→烫→馊→麻→湿查下一个合法元素；额外份数沿用随机池。被消耗的元素仍排除，同链只豁免一次，下一招仍等反应锁结束。
 - **挤开**（`bulk_shove`）：宿主须带把施法者送进人堆的位移（冲刺或空降，`ELDSkillHost::Ram`；后撤不算）；冲刺碰到的每个身体（每次冲刺各一次）与空降落地时贴身的身体被推开 `distance`（不算控制），

@@ -762,12 +762,28 @@ bool ALDCombatDirector::TryFlop(FLDBodyCombatState& Body, const FLDCombatHit& Hi
 {
     using namespace LDCombatLibraryDetail;
     bVoided=false;
-    if (Body.FlopUntilMs<=NowMs || !Hit.SourceEntity.IsValid() || Hit.SourceEntity==Body.Victim.EntityId) { return true; }
-    if (!IsNativeDirectHit(Hit) && Hit.KnockbackCm<=0) { return true; }
+    if (!Hit.SourceEntity.IsValid() || Hit.SourceEntity==Body.Victim.EntityId) { return true; }
+    // 打回去 (Phase 2E 街头当身): through its whole window the reflect stance also answers a third punch or a dash.
+    if (Body.ReflectUntilMs>NowMs)
+    {
+        if (!TryStanceCounter(Body,Hit,NowMs,bVoided,Error)) { return false; }
+        if (bVoided) { return true; }
+    }
+    if (Body.FlopUntilMs<=NowMs) { return true; }
+    const LDCombatSourceRules::EStanceAnswer Answer=LDCombatSourceRules::StanceAnswerOf(Hit);
+    if (Answer==LDCombatSourceRules::EStanceAnswer::None && Hit.KnockbackCm<=0) { return true; }
     Body.FlopUntilMs=0;
     ++Body.StateRevision;
     bVoided=true;
     GrantMomentum(Body,Body.FlopMomentumP2,ELDMomentumBook::Other);
+    // Phase 2E: another contender's third punch is answered like the reflect stance answers it (combo reset and slow, no stun).
+    if (Answer==LDCombatSourceRules::EStanceAnswer::Punch)
+    {
+        bool bAnswered=false;
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_FLOP t=%lld body=%s by=%s punch=1"),NowMs,*LDLog::Id(Body.Victim.EntityId),*LDLog::Id(Hit.SourceEntity));
+        return TryStanceCounter(Body,Hit,NowMs,bAnswered,Error);
+    }
+    ShowCardFx(Body,ELDObservedBodyHitFx::CardParry);
     ALDCharacter* SelfActor=nullptr;
     ALDCharacter* AttackerActor=nullptr;
     FindBody({Body.Victim,Body.Identity},&SelfActor);

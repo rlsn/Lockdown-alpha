@@ -1228,8 +1228,8 @@ bool ALDCombatDirector::OwnerCardStacks(const FLDCombatEntityRecord& Record, con
     if (!CollectPassiveEffects(Projection,ELDDemoEffectOp::SkillGrowth,Refs,Error)) { return false; }
     for (const FLDPassiveEffectRef& Ref : Refs)
     {
-        const int32* Hits=Record.CardGrowth.SkillHits.Find(Ref.Serial);
-        Add(Ref,Hits ? *Hits : 0);
+        const int64* HostLayers=Record.CardGrowth.SkillLayersC.Find(Ref.Serial);
+        Add(Ref,HostLayers ? *HostLayers/100 : 0);
     }
     if (!Body) { return true; }
     // K16: whole intervals the host stood ready and idle (ReleaseFactors).

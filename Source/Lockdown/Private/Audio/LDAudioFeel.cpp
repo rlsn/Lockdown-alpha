@@ -3,6 +3,7 @@
 #include "Character/LDHitFeel.h"
 #include "Character/LDCastLook.h"
 #include "Combat/LDCombatElements.h"
+#include "Vision/LDViewTypes.h"
 #include "Components/AudioComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -299,6 +300,35 @@ void LDAudioFeel::AceRite(const UObject& Context, bool bShot, const FVector& At)
 void LDAudioFeel::EvolveRite(const UObject& Context, const FVector& At)
 {
     if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->PlayAt(ELDAudioCue::LevelUp, At, 1.f, EvolveRitePitch); }
+}
+
+LDAudioFeel::FCardFxVoice LDAudioFeel::CardFxVoiceOf(uint8 Kind, int32 Step)
+{
+    switch (static_cast<ELDObservedBodyHitFx>(Kind))
+    {
+    case ELDObservedBodyHitFx::CardParry: return {ELDAudioCue::SelfParry, .9f, 1.3f};
+    case ELDObservedBodyHitFx::CardHeadOn: return {ELDAudioCue::HitFinisher, 1.f, .8f};
+    case ELDObservedBodyHitFx::CardMend: return {ELDAudioCue::UIGain, .5f, .9f};
+    case ELDObservedBodyHitFx::CardMendBreak: return {ELDAudioCue::SelfShieldBreak, .7f, 1.2f};
+    case ELDObservedBodyHitFx::CardGuardBurst: return {ELDAudioCue::HitFinisher, .9f, .6f};
+    case ELDObservedBodyHitFx::CardPunchHeal: return {ELDAudioCue::UIGain, .45f, .75f};
+    case ELDObservedBodyHitFx::CardCrowdQuake: return {ELDAudioCue::HitFinisher, 1.f, .5f};
+    case ELDObservedBodyHitFx::CardJuggle: return {ELDAudioCue::SwingLight, .5f, 1.35f};
+    case ELDObservedBodyHitFx::CardSweetSpot: return {ELDAudioCue::SelfDealtCrit, .7f, 1.2f};
+    // Each shot of one burst a step higher (a machine gun winding up).
+    case ELDObservedBodyHitFx::CardRapidFire: return {ELDAudioCue::HitElectric, .45f, 1.f + .12f * float(FMath::Clamp(Step, 0, 6))};
+    case ELDObservedBodyHitFx::CardHpLead: return {ELDAudioCue::HitBasic, .7f, .7f};
+    case ELDObservedBodyHitFx::CardRefreshMark: return {ELDAudioCue::UIClick, .35f, 1.3f};
+    case ELDObservedBodyHitFx::CardQuickWit: return {ELDAudioCue::HitElectric, .3f, 1.5f};
+    default: return {};
+    }
+}
+
+void LDAudioFeel::CardFx(const UObject& Context, uint8 Kind, const FVector& At, int32 Step)
+{
+    const FCardFxVoice Voice = CardFxVoiceOf(Kind, Step);
+    if (Voice.Cue == ELDAudioCue::None) { return; }
+    if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->PlayAt(Voice.Cue, At, Voice.Gain, Voice.Pitch); }
 }
 
 void LDAudioFeel::FlightTier(const UObject& Context, bool bOwn, uint8 Tier, const FVector& At)

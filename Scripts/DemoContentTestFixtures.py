@@ -145,6 +145,8 @@ def content_fixture():
         ("AI.EngagementBudgetSec", "s", 30),
         ("COMBAT.BreachPerStack", "points", 2), ("COMBAT.BreachSec", "s", 3), ("COMBAT.BreachResistRatio", "ratio", 0.1),
         ("STAT.MaxHP.LevelAmpPerLevel", "ratio", 0.05), ("CARDS.MalletHandsShare", "ratio", 0.5), ("CARDS.DuplicateCopyShare", "ratio", 0.65),
+        ("CARDS.GrowthRateBonus", "ratio", 0.35), ("CARDS.GrowthDeathLoss", "ratio", 0.35), ("CARDS.GrowthPeakKeep", "ratio", 0.5),
+        ("CARDS.StanceCounterSlow", "ratio", 0.3), ("CARDS.StanceCounterSlowSec", "s", 0.6),
         ("CARDS.SkillScaleStrengthAD", "ratio", 0.2), ("CARDS.SkillScaleBrainsAP", "ratio", 0.2),
         ("CARDS.SkillScalePhysiqueMaxHP", "ratio", 0.01), ("CARDS.SkillScaleThickSkinResist", "ratio", 0.2),
         ("CARDS.SkillScaleAgilityAttackSpeed", "points", 20), ("CARDS.BasicScaleStrengthAD", "ratio", 0.04),

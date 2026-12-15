@@ -3889,11 +3889,23 @@
       "effects": [
         {
           "area": {
-            "bp": 13500,
+            "bp": 12500,
             "unit": "ratio"
           },
           "op": "reshape",
           "opcode": 249
+        },
+        {
+          "max_ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          },
+          "op": "crowd_surge",
+          "opcode": 347,
+          "ratio": {
+            "bp": 2000,
+            "unit": "ratio"
+          }
         },
         {
           "momentum": {
@@ -4213,12 +4225,16 @@
       "camp": true,
       "effects": [
         {
-          "op": "lifesteal",
-          "opcode": 7,
-          "ratio": {
-            "bp": 1500,
+          "max_hp_ratio": {
+            "bp": 450,
             "unit": "ratio"
-          }
+          },
+          "monster_ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "op": "lifesteal",
+          "opcode": 7
         }
       ],
       "form": "body",
@@ -4904,6 +4920,24 @@
           "opcode": 2
         },
         {
+          "distance": {
+            "denominator": 1,
+            "numerator": 200,
+            "unit": "cm"
+          },
+          "op": "guard_rebound",
+          "opcode": 346,
+          "radius": {
+            "denominator": 1,
+            "numerator": 300,
+            "unit": "cm"
+          },
+          "refund": {
+            "bp": 4500,
+            "unit": "ratio"
+          }
+        },
+        {
           "cooldown": {
             "ms": 1500,
             "unit": "ms"
@@ -4928,12 +4962,20 @@
             "p2": 5000,
             "unit": "hp"
           },
+          "first_ratio": {
+            "bp": 3500,
+            "unit": "ratio"
+          },
           "max_hp_ratio": {
             "bp": 1000,
             "unit": "ratio"
           },
           "op": "heal",
-          "opcode": 280
+          "opcode": 280,
+          "window": {
+            "ms": 2500,
+            "unit": "ms"
+          }
         },
         {
           "op": "dispel_slow",
@@ -5369,6 +5411,23 @@
           "opcode": 1
         },
         {
+          "distance": {
+            "denominator": 1,
+            "numerator": 160,
+            "unit": "cm"
+          },
+          "op": "hp_lead",
+          "opcode": 345,
+          "slow": {
+            "bp": 3000,
+            "unit": "ratio"
+          },
+          "slow_duration": {
+            "ms": 1500,
+            "unit": "ms"
+          }
+        },
+        {
           "momentum": {
             "p2": 1000,
             "unit": "momentum"
@@ -5473,6 +5532,14 @@
           }
         },
         {
+          "op": "head_on",
+          "opcode": 344,
+          "ratio": {
+            "bp": 20000,
+            "unit": "ratio"
+          }
+        },
+        {
           "cooldown": {
             "ms": 1000,
             "unit": "ms"
@@ -5547,14 +5614,20 @@
     {
       "effects": [
         {
-          "op": "stat_scale",
-          "opcode": 291,
-          "ratio": {
-            "bp": 10000,
+          "flight_ratio": {
+            "bp": 6500,
             "unit": "ratio"
           },
-          "stat": "CritChance",
-          "term": "crit"
+          "inner_ratio": {
+            "bp": 4000,
+            "unit": "ratio"
+          },
+          "op": "sweet_spot",
+          "opcode": 343,
+          "outer_ratio": {
+            "bp": 7000,
+            "unit": "ratio"
+          }
         },
         {
           "momentum": {
@@ -5601,14 +5674,20 @@
           "opcode": 1
         },
         {
-          "op": "stat_scale",
-          "opcode": 291,
-          "ratio": {
-            "bp": 2500,
+          "max_ratio": {
+            "bp": 7500,
             "unit": "ratio"
           },
-          "stat": "CooldownHaste",
-          "term": "momentum"
+          "op": "quick_wit",
+          "opcode": 348,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "window": {
+            "ms": 3000,
+            "unit": "ms"
+          }
         },
         {
           "op": "craft_cost",
@@ -5635,14 +5714,27 @@
     {
       "effects": [
         {
-          "op": "stat_scale",
-          "opcode": 291,
+          "break_ratio": {
+            "bp": 12000,
+            "unit": "ratio"
+          },
+          "count": 3,
+          "max_count": 4,
+          "op": "rapid_fire",
+          "opcode": 342,
           "ratio": {
             "bp": 4000,
             "unit": "ratio"
           },
-          "stat": "AttackSpeed",
-          "term": "damage"
+          "threshold": {
+            "denominator": 5,
+            "numerator": 6,
+            "unit": "attacks/s"
+          },
+          "window": {
+            "ms": 300,
+            "unit": "ms"
+          }
         },
         {
           "momentum": {
@@ -5931,11 +6023,23 @@
     {
       "effects": [
         {
+          "fresh_ratio": {
+            "bp": 8500,
+            "unit": "ratio"
+          },
+          "mark": {
+            "ms": 4000,
+            "unit": "ms"
+          },
           "op": "hit_refund",
           "opcode": 290,
           "ratio": {
-            "bp": 8000,
+            "bp": 4000,
             "unit": "ratio"
+          },
+          "window": {
+            "ms": 4000,
+            "unit": "ms"
           }
         },
         {
@@ -7685,6 +7789,10 @@
     {
       "effects": [
         {
+          "extend": {
+            "ms": 250,
+            "unit": "ms"
+          },
           "landing_ratio": {
             "bp": 2500,
             "unit": "ratio"
@@ -8116,7 +8224,7 @@
     },
     {
       "description_key": "build_flop.description",
-      "description_text": "释放后，下一次被技能打中或推动时免伤倒地，近处出手的人眩晕；普攻照常。",
+      "description_text": "下次被技能、冲刺或选手第三拳打中时免伤倒地：近处出手者眩晕，挡下第三拳则清他连段并减速。",
       "icon_id": "icon_build_flop",
       "id": "build_flop",
       "name_key": "build_flop.name",
@@ -8170,7 +8278,7 @@
     },
     {
       "description_key": "build_guard.description",
-      "description_text": "释放时，获得护盾。",
+      "description_text": "得护盾；被选手打破时气浪推开周围敌人，没破则返还冷却。",
       "icon_id": "icon_build_guard",
       "id": "build_guard",
       "name_key": "build_guard.name",
@@ -8188,7 +8296,7 @@
     },
     {
       "description_key": "build_hit_back.description",
-      "description_text": "释放后短时间内，把撞到你的东西弹回去。",
+      "description_text": "短时间内架招：弹回撞来的东西，也挡下选手的第三拳和冲刺。",
       "icon_id": "icon_build_hit_back",
       "id": "build_hit_back",
       "name_key": "build_hit_back.name",
@@ -8206,7 +8314,7 @@
     },
     {
       "description_key": "build_hot_hand.description",
-      "description_text": "这个技能可以暴击；封条、桩线和拆开还有补的伤害不暴击。",
+      "description_text": "打中甜区必暴（只算第一个人）：飞满远端、投中靶心、外环刀锋、打背身。",
       "icon_id": "icon_build_hot_hand",
       "id": "build_hot_hand",
       "name_key": "build_hot_hand.name",
@@ -8224,7 +8332,7 @@
     },
     {
       "description_key": "build_iron_head.description",
-      "description_text": "命中时，按你的抗性造成额外伤害，并获得护盾。",
+      "description_text": "得抗性护盾，命中按抗性加伤；顶住正在抬手、冲刺的人加伤翻倍并清他连段。",
       "icon_id": "icon_build_iron_head",
       "id": "build_iron_head",
       "name_key": "build_iron_head.name",
@@ -8233,7 +8341,7 @@
     },
     {
       "description_key": "build_juggle.description",
-      "description_text": "打飞后换招追打。趁他没落地，还能再推一把。",
+      "description_text": "打飞后多滑一会儿，换招追打；没落地再推一把。",
       "icon_id": "icon_build_juggle",
       "id": "build_juggle",
       "name_key": "build_juggle.name",
@@ -8296,7 +8404,7 @@
     },
     {
       "description_key": "build_mend.description",
-      "description_text": "释放时，回血并解除减速。",
+      "description_text": "解除减速并先回一部分血；气环散去前没挨选手直击才回满，挨打就断。",
       "icon_id": "icon_build_mend",
       "id": "build_mend",
       "name_key": "build_mend.name",
@@ -8350,7 +8458,7 @@
     },
     {
       "description_key": "build_quick_brain.description",
-      "description_text": "命中时，按你的技能急速回劲，最多回本。",
+      "description_text": "命中后，下一个其他技能少花劲，急速越高省得越多。",
       "icon_id": "icon_build_quick_brain",
       "id": "build_quick_brain",
       "name_key": "build_quick_brain.name",
@@ -8359,7 +8467,7 @@
     },
     {
       "description_key": "build_rapid_fire.description",
-      "description_text": "伤害随你的攻速提高。",
+      "description_text": "一口气连射几发（攻速够快多一发），后几发打折、不推人；与再来一遍、天女散花互斥。",
       "icon_id": "icon_build_rapid_fire",
       "id": "build_rapid_fire",
       "name_key": "build_rapid_fire.name",
@@ -8386,7 +8494,7 @@
     },
     {
       "description_key": "build_refresh.description",
-      "description_text": "命中时，返还冷却。",
+      "description_text": "命中返还冷却并在选手脚下画“×”；打脚下没“×”的选手返还更多。",
       "icon_id": "icon_build_refresh",
       "id": "build_refresh",
       "name_key": "build_refresh.name",
@@ -8548,7 +8656,7 @@
     },
     {
       "description_key": "build_tonnage.description",
-      "description_text": "命中时，按你的生命上限造成额外伤害。",
+      "description_text": "按生命上限加伤；你的血量百分比比他高时，额外震退并减速。",
       "icon_id": "icon_build_tonnage",
       "id": "build_tonnage",
       "name_key": "build_tonnage.name",
@@ -8665,7 +8773,7 @@
     },
     {
       "description_key": "card_crowd_hit.description",
-      "description_text": "范围变大。",
+      "description_text": "范围变大；一次打中的选手越多，伤害和击退越高。",
       "icon_id": "icon_card_crowd_hit",
       "id": "card_crowd_hit",
       "name_key": "card_crowd_hit.name",
@@ -8791,7 +8899,7 @@
     },
     {
       "description_key": "card_kill_streak.description",
-      "description_text": "击杀玩家时，本局永久成长；助攻算一半。",
+      "description_text": "击杀玩家时，本局永久成长，叠得更快；助攻算一半。每次阵亡掉一部分层数。",
       "icon_id": "icon_card_kill_streak",
       "id": "card_kill_streak",
       "name_key": "card_kill_streak.name",
@@ -8836,7 +8944,7 @@
     },
     {
       "description_key": "card_muscle_memory.description",
-      "description_text": "普攻命中时，本局永久成长。",
+      "description_text": "普攻命中时，本局永久成长，叠得更快；每次阵亡掉一部分层数。",
       "icon_id": "icon_card_muscle_memory",
       "id": "card_muscle_memory",
       "name_key": "card_muscle_memory.name",
@@ -8872,7 +8980,7 @@
     },
     {
       "description_key": "card_practice.description",
-      "description_text": "打中玩家时，这个技能的伤害本局永久变高。",
+      "description_text": "打中玩家时，这个技能的伤害本局永久变高，叠得更快；每次阵亡掉一部分层数。",
       "icon_id": "icon_card_practice",
       "id": "card_practice",
       "name_key": "card_practice.name",
@@ -8881,7 +8989,7 @@
     },
     {
       "description_key": "card_punch_heal.description",
-      "description_text": "普攻命中时，回血。",
+      "description_text": "第三拳命中按生命上限回血，打野怪减半；前两拳不回。",
       "icon_id": "icon_card_punch_heal",
       "id": "card_punch_heal",
       "name_key": "card_punch_heal.name",
@@ -10121,6 +10229,18 @@
       "unit": "ratio"
     },
     "CARDS.FreeRerolls": 3,
+    "CARDS.GrowthDeathLoss": {
+      "bp": 3500,
+      "unit": "ratio"
+    },
+    "CARDS.GrowthPeakKeep": {
+      "bp": 5000,
+      "unit": "ratio"
+    },
+    "CARDS.GrowthRateBonus": {
+      "bp": 3500,
+      "unit": "ratio"
+    },
     "CARDS.HitGrowthContenderProgress": 2,
     "CARDS.HitGrowthMonsterProgress": 1,
     "CARDS.IdleCarrySec": {
@@ -10162,6 +10282,14 @@
       "unit": "ratio"
     },
     "CARDS.SkipPoints": 1,
+    "CARDS.StanceCounterSlow": {
+      "bp": 3000,
+      "unit": "ratio"
+    },
+    "CARDS.StanceCounterSlowSec": {
+      "ms": 600,
+      "unit": "ms"
+    },
     "CARDS.VocabWeight": {
       "bp": 12000,
       "unit": "ratio"

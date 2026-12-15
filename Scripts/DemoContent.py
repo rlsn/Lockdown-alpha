@@ -619,7 +619,7 @@ _NEW_OP_MAGNITUDES = {
 
 # #147 optional terms that only come in pairs (the native importer refuses the same shapes).
 _PAIRED_FIELDS = {
-    "lifesteal": (("hp_below", "low_hp_multiplier"),),
+    "heal": (("first_ratio", "window"),),
     "triggered_shield": (("burst_ratio", "burst_radius"),),
 }
 
@@ -714,7 +714,7 @@ _CARD_MAGNITUDES = {
     "missing_hp_attack_speed": ("ratio",), "haste_momentum": ("haste", "momentum"),
     "idle_charge": ("ratio",), "element_aura": ("radius",), "reaction_factor": ("ratio", "radius"),
     "dash_ice": ("width", "duration"), "ground_growth": ("ratio", "interval"),
-    "idle_ready_amp": ("ratio",), "thorns": ("ratio",), "skill_lifesteal": ("ratio",), "lifesteal": ("ratio",),
+    "idle_ready_amp": ("ratio",), "thorns": ("ratio",), "skill_lifesteal": ("ratio",), "lifesteal": ("max_hp_ratio",),
     "basic_projectile": ("distance", "speed", "radius"), "combo_sweep": ("angle", "ratio"),
     "speed_factor": ("ratio",), "control_amp": ("ratio",), "shield_spend": ("ratio",), "shield_damage": ("ratio",), "recent_cast_amp": ("ratio",),
     "dash_ram": ("ratio", "distance"), "tally": ("base",),
@@ -739,6 +739,9 @@ _CARD_MAGNITUDES = {
     "blink_back": ("window",),
     "chase_steal": ("ratio", "resist_ratio"), "element_handoff": ("window",), "juggle": ("ratio",),
     "bulk_shove": ("distance",), "hp_paid_damage": ("ratio",),
+    "rapid_fire": ("ratio",), "sweet_spot": ("flight_ratio", "inner_ratio", "outer_ratio"), "head_on": ("ratio",),
+    "hp_lead": ("distance",), "guard_rebound": ("distance", "refund"), "crowd_surge": ("ratio", "max_ratio"),
+    "quick_wit": ("ratio", "max_ratio"),
 }
 def _validate_build_card(row, ops, zone_interval):
     """Modular skill crafting: a build card is a self-contained bundle in the plain forms LDSkillCraft merges (the native
@@ -1351,6 +1354,10 @@ def validate_numbers(data):
     # (LDCombatPreInput::HoldWindowMs); a second copy of a card keeps a positive share of its numbers.
     for key in ("COMBAT.PreInputCooldownTailSec", "COMBAT.PreInputControlTailSec"):
         require(0 < p(key) < 0.45, "InvalidTiming", key, "a pre-input tail is positive and inside the 450 ms hold")
+    # Phase 2E 连胜赌注 and 街头当身: a death keeps part of the layers; a blocked third punch slows, never stops.
+    require(0 <= p("CARDS.GrowthDeathLoss") < 1 and 0 <= p("CARDS.GrowthPeakKeep") <= 1, "NumericDomain", "CARDS.GrowthDeathLoss",
+            "a death loses part of the growth layers and keeps at most all of the peak")
+    require(0 < p("CARDS.StanceCounterSlow") < 1, "NumericDomain", "CARDS.StanceCounterSlow", "a slow must keep something")
     require(0 < p("CARDS.DuplicateCopyShare") <= 1, "NumericDomain", "CARDS.DuplicateCopyShare",
             "a further copy of a card keeps a positive share of its numbers, never more than a whole one")
     for key in ("COMBAT.WetSlow", "COMBAT.ConductSlow", "COMBAT.ChillAttackSlow", "COMBAT.ChillMoveSlow", "COMBAT.RotHealCut",

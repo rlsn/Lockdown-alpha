@@ -416,6 +416,20 @@ namespace LDHitVfx
     // a cast without an accent takes the gold as its accent. Existing systems only, re-sized and re-tinted.
     constexpr float EvolvedScale = 1.25f;
     inline const FLinearColor EvolvedGold = FLinearColor(1.f, .78f, .22f);
+    // Phase 2E action cards (ELDObservedBodyHitFx::Card*, LDCombatCards2E.cpp): one generated System on the shown body's floor
+    // (bFloor) or chest, re-tinted, sized Width for Seconds, and an optional third-party Pack burst of PackScale. Existing
+    // systems only; untested in engine. Kind is the ELDObservedBodyHitFx value; an unknown kind has no System and no Pack.
+    struct FCardFxLook
+    {
+        LDSliceVfx::ESystem System = LDSliceVfx::ESystem::Count;
+        bool bFloor = true;
+        FLinearColor Tint = FLinearColor::White;
+        float Width = 0.f;
+        float Seconds = 0.f;
+        LDSliceVfx::EPack Pack = LDSliceVfx::EPack::Count;
+        float PackScale = 0.f;
+    };
+    LOCKDOWN_API FCardFxLook CardFxLookOf(uint8 Kind);
 
     // A visible skill effect (ELDObservedProjectileLook): a ground zone's looping particles (NS_LDZone) sized to its
     // radius, a flight's ribbon trail (NS_LDSwingTrail), and the bursts it lands, launches and ends with.

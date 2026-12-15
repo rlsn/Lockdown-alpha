@@ -392,6 +392,9 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
             auto Hit=Fired.Payload;
             Hit.HitId=FGuid::NewGuid();
             Hit.Target=Ref;
+            // 手感火热 (Phase 2E) reads where the body stood in the blast.
+            Hit.AreaCentreCm=Fired.CentreCm;
+            Hit.AreaRadiusCm=Fired.RadiusCm;
             if (!Fired.bTrap && FVector::Dist2D(Fired.CentreCm, FootOf(*Target)) > Fired.InnerRadiusCm)
             {
                 Hit.DeliveryScaleBp=Hit.DeliveryScaleBp/10000*Fired.OuterRatioBp+Hit.DeliveryScaleBp%10000*Fired.OuterRatioBp/10000;

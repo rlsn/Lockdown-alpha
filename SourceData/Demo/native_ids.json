@@ -304,6 +304,13 @@
     "element_handoff": 338,
     "juggle": 339,
     "bulk_shove": 340,
-    "hp_paid_damage": 341
+    "hp_paid_damage": 341,
+    "rapid_fire": 342,
+    "sweet_spot": 343,
+    "head_on": 344,
+    "hp_lead": 345,
+    "guard_rebound": 346,
+    "crowd_surge": 347,
+    "quick_wit": 348
   }
 }

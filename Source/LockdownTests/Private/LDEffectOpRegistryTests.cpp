@@ -49,7 +49,8 @@ namespace LDEffectOpRegistryDetail
             TEXT("impact_magic tally_double push_crash push_transfer push_rebound tether projectile_fan tape demolish ")
             TEXT("escort_bag leap flop low_hp_amp ground_mark charge shield_store zone_attach creation_burst ")
             TEXT("share_yield link_line tab blink_back home_turf projectile_carry shield_damage chase_steal ")
-            TEXT("element_handoff juggle bulk_shove hp_paid_damage ")},
+            TEXT("element_handoff juggle bulk_shove hp_paid_damage ")
+            TEXT("rapid_fire sweet_spot head_on hp_lead guard_rebound crowd_surge quick_wit ")},
         {TEXT("CardToo"),
             TEXT("empower_basic breach burn shield_burst_break hp_damage ")},
         {TEXT("BuildPayload"),
@@ -65,7 +66,8 @@ namespace LDEffectOpRegistryDetail
             TEXT("lock_break impact_magic tally_double push_crash push_transfer push_rebound tether projectile_fan ")
             TEXT("tape demolish escort_bag leap flop low_hp_amp ground_mark charge shield_store zone_attach ")
             TEXT("creation_burst share_yield link_line tab blink_back home_turf projectile_carry shield_damage ")
-            TEXT("chase_steal element_handoff juggle bulk_shove hp_paid_damage ")},
+            TEXT("chase_steal element_handoff juggle bulk_shove hp_paid_damage ")
+            TEXT("rapid_fire sweet_spot head_on hp_lead guard_rebound crowd_surge quick_wit ")},
         {TEXT("Body"),
             TEXT("lifesteal empower_basic thorns triggered_shield breach knockback_impact shield_burst_break ")
             TEXT("combo_momentum basic_cooldown_cut combo_skill_hit combo_knockback combo_double overcap_extra_hit ")
@@ -148,7 +150,8 @@ namespace LDEffectOpRegistryDetail
             TEXT("slide_on lock_break impact_magic tally_double push_crash push_transfer push_rebound tether ")
             TEXT("projectile_fan tape demolish escort_bag leap flop low_hp_amp ground_mark charge shield_store ")
             TEXT("zone_attach creation_burst share_yield link_line tab blink_back home_turf projectile_carry ")
-            TEXT("shield_damage chase_steal element_handoff juggle bulk_shove hp_paid_damage ")},
+            TEXT("shield_damage chase_steal element_handoff juggle bulk_shove hp_paid_damage ")
+            TEXT("rapid_fire sweet_spot head_on hp_lead guard_rebound crowd_surge quick_wit ")},
     };
 
     const TCHAR* const CarrierNames[] = {TEXT("Flight"), TEXT("Knock"), TEXT("Bag"), TEXT("Dash"), TEXT("Leap"), TEXT("Recoil")};

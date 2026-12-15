@@ -844,6 +844,11 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("CARDS.BasicScaleAgilityAttackSpeed"), TEXT("points"), TEXT("p2"), &P.Cards.BasicScaleAgilityP2, 0, 1000000},
         {TEXT("CARDS.MalletHandsShare"), TEXT("ratio"), TEXT("bp"), &P.Cards.MalletHandsShareBp, 0, 10000},
         {TEXT("CARDS.DuplicateCopyShare"), TEXT("ratio"), TEXT("bp"), &P.Cards.DuplicateCopyShareBp, 1, 10000},
+        {TEXT("CARDS.GrowthRateBonus"), TEXT("ratio"), TEXT("bp"), &P.Cards.GrowthRateBonusBp, 0, 100000},
+        {TEXT("CARDS.GrowthDeathLoss"), TEXT("ratio"), TEXT("bp"), &P.Cards.GrowthDeathLossBp, 0, 10000},
+        {TEXT("CARDS.GrowthPeakKeep"), TEXT("ratio"), TEXT("bp"), &P.Cards.GrowthPeakKeepBp, 0, 10000},
+        {TEXT("CARDS.StanceCounterSlow"), TEXT("ratio"), TEXT("bp"), &P.Cards.StanceCounterSlowBp, 1, 9999},
+        {TEXT("CARDS.StanceCounterSlowSec"), TEXT("ms"), TEXT("ms"), &P.Cards.StanceCounterSlowMs, 1, MAX_int64},
         {TEXT("COMBAT.BreachSec"), TEXT("ms"), TEXT("ms"), &P.BreachMs, 1, MAX_int64},
         {TEXT("COMBAT.BurnPerSec"), TEXT("points"), TEXT("p2"), &P.BurnPerSecP2, 0, MAX_int64},
         {TEXT("COMBAT.BurnAPRatioPerSec"), TEXT("ratio"), TEXT("bp"), &P.BurnAPRatioBp, 0, 10000},
@@ -1458,11 +1463,15 @@ bool EffectRules(const FLDDemoEffectDefinition& Out, bool bCard, FCheck& Check, 
         return Check.Require(Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.ADRatioBp > 0, Path, TEXT("ineffective effect"));
     case ELDDemoEffectOp::HpDamage:
         return Check.Require(Out.MaxHPRatioBp > 0 || Out.RatioBp > 0, Path, TEXT("a health share names a positive share"));
-    case ELDDemoEffectOp::Heal:
-        return Check.Require(Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.MaxHPRatioBp > 0, Path, TEXT("ineffective heal"));
     case ELDDemoEffectOp::Lifesteal:
-        return Check.Require((Out.SecondaryRatioBp > 0) == (Out.MultiplierBp > 0), Path,
-            TEXT("a low-HP lifesteal needs its threshold and multiplier"));
+        return true;
+    case ELDDemoEffectOp::RapidFire:
+        return Check.Require(Out.BasicCount >= Out.Count, Path, TEXT("a barrage's fast count is at least its count"));
+    case ELDDemoEffectOp::QuickWit:
+        return Check.Require(Out.SecondaryRatioBp >= Out.RatioBp, Path, TEXT("a cost cut grows from its ratio up to its max_ratio"));
+    case ELDDemoEffectOp::Heal:
+        return Check.Require((Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.MaxHPRatioBp > 0) && (Out.RatioBp > 0) == (Out.DurationMs > 0),
+            Path, TEXT("ineffective heal, or a split heal without both its first share and its window"));
     case ELDDemoEffectOp::Zone:
         return Check.Require(Out.DelayMs + Out.IntervalMs * (Out.Count - 1) <= Out.DurationMs, Path,
             TEXT("a zone needs a positive radius and its pulses inside its duration"));

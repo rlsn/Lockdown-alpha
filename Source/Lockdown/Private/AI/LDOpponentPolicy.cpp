@@ -122,6 +122,10 @@ struct FSourceShape
     // A crafted skill (EffectiveActive): its shield and heal land on the caster at the release whatever the delivery.
     bool bCrafted = false;
     bool bHeal = false;
+    // Phase 2E: 回春's split heal (its rest breaks under a rival's hit: cast it out of reach) and 铁头功's head-on (released at a
+    // rival caught in its windup).
+    bool bSplitHeal = false;
+    bool bHeadOn = false;
     // A pull, and one toward the centre of the area it lands with (it gathers bodies for an area).
     bool bPull = false;
     bool bPullCentre = false;
@@ -172,7 +176,10 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
             Out.bObstacle = true;
             Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm));
             break;
-        case ELDDemoEffectOp::Heal: Out.bHeal = true; break;
+        case ELDDemoEffectOp::Heal:
+            Out.bHeal = true;
+            Out.bSplitHeal |= Effect.RatioBp > 0 && Effect.DurationMs > 0;
+            break;
         case ELDDemoEffectOp::Pull:
             Out.bPull = true;
             Out.bPullCentre |= Effect.bCenterOnly;
@@ -227,6 +234,14 @@ bool ResolveSource(const FLDOpponentSource& Source, const FLDOpponentSelf& Self,
         Out.Element = uint8(Terms.Element);
         Out.bCrafted = Terms.bCrafted;
         ReadEffects(Terms.Values.Effects, Out);
+        // Modifier cards stay out of the composed values: read the own build cards on this skill.
+        for (const FLDOpponentCard& Owned : Self.Cards)
+        {
+            if (!Owned.IsInstalled() || Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Learned->DefinitionId) { continue; }
+            const FLDDemoCardDefinition* Held = Catalog.Get().Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Row) { return Row.Id == Owned.DefinitionId; });
+            Out.bHeadOn |= Held && Held->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+                { return Effect.GetOp() == ELDDemoEffectOp::HeadOn; });
+        }
         if (Out.Mode == ELDDemoTargetMode::DirectionProjectile)
         {
             Out.RangeCm = Source.RangeCm > 0 ? Source.RangeCm
@@ -915,8 +930,12 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                 const bool bContender = Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender;
                 const bool bRetreatNow = Shape.bRetreat && Need.bProtect && bContender && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm;
                 const bool bSwapOut = Shape.bSwap && bContender && InGround(C, C.Self.FootCm, true) && !InGround(C, Need.Target->FootCm, true);
-                if (!bUse && Shape.bCrafted && (((Shape.bShield || Shape.bHeal) && Need.bProtect) || (Shape.bShield && IncomingBurst(C))
-                    || bCounterNow || bEscapeNow || bRetreatNow || bSwapOut || (Shape.bDispelRoot && Need.bCleanseRoot)))
+                // Phase 2E: a split heal waits until no rival contender stands in basic reach (its hit would break the rest);
+                // a head-on skill meets a rival whose telegraph is about to land (it doubles on a body in its windup).
+                const bool bMendBlocked = Shape.bSplitHeal && bContender && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm;
+                const bool bHeadOnNow = Shape.bHeadOn && Need.bAllowDamage && bContender && bTargetInRange && IncomingBurst(C);
+                if (!bUse && Shape.bCrafted && (((Shape.bShield || (Shape.bHeal && !bMendBlocked)) && Need.bProtect) || (Shape.bShield && IncomingBurst(C))
+                    || bCounterNow || bEscapeNow || bRetreatNow || bSwapOut || bHeadOnNow || (Shape.bDispelRoot && Need.bCleanseRoot)))
                 {
                     if (Shape.Mode == ELDDemoTargetMode::Self)
                     {
@@ -3104,6 +3123,8 @@ bool OwnOutput(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalo
             Cast += HitP2 * double(Pulses);
         }
         if (!(Cast > 0)) { continue; }
+        // 连珠炮: every follow-up shot of its barrage deals its share again.
+        if (Terms.BarrageShots > 1) { Cast *= 1. + double(Terms.BarrageShots - 1) * double(Terms.BarrageScaleBp) / 10000.; }
         int64 CooldownMs = 0;
         if (!LDTactical::CooldownDurationMs(Terms.Values.CooldownMs, Self.Attributes.CooldownHasteP2, Content.Formulas.HasteScaleP2,
             CooldownMs, SkillError)) { continue; }
@@ -3153,7 +3174,8 @@ FLDCampCardExpectation CampCardExpectation(const FLDDemoContentDefinitions& Cont
             case ELDDemoEffectOp::IronHedgehog:
                 Out.ReflectBp += Expected(Effect.RatioBp * (FMath::Max<int64>(MemberResistP2, 0) / 100));
                 break;
-            case ELDDemoEffectOp::Lifesteal: Out.LeechBp += Expected(Effect.RatioBp); break;
+            // 揍人续命 (Phase 2E) heals only a contender's third punch, by its own max HP: a camp member's copy leeches nothing.
+            case ELDDemoEffectOp::Lifesteal: break;
             case ELDDemoEffectOp::LastStand: Out.ExtraMsPerMember += Expected(Effect.DurationMs); break;
             case ELDDemoEffectOp::FocusAttackSpeed: Out.AttackSpeedBp += Expected(Effect.RatioBp * Effect.Count / 2); break;
             case ELDDemoEffectOp::ChaseSteal:
@@ -3236,6 +3258,8 @@ static bool ComputeEffectiveActive(const FLDOpponentSelf& Self, const FLDOpponen
     Out.WindupMs = Terms.WindupMs;
     Out.Values = MoveTemp(Terms.Values);
     Out.KineticDamageBp = Terms.KineticDamageBp;
+    Out.BarrageShots = Terms.BarrageShots;
+    Out.BarrageScaleBp = Terms.BarrageScaleBp;
     // The compiler moves a pull that rides a knockback out of the value set; the AI reads it with the other payloads.
     if (Terms.PullTerms.IsSet()) { Out.Values.Effects.Add(Terms.PullTerms.GetValue()); }
     if (Out.bCrafted && Out.Element == ELDDemoSkillElement::None)
@@ -3637,6 +3661,19 @@ static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoConte
                         break;
                     }
                 }
+            }
+        }
+        // Phase 2E action cards change how the host is played rather than its payload: each counts as one rider.
+        for (const FLDDemoEffectDefinition& Effect : Definition->Effects)
+        {
+            switch (Effect.GetOp())
+            {
+            case ELDDemoEffectOp::RapidFire: case ELDDemoEffectOp::SweetSpot: case ELDDemoEffectOp::HeadOn: case ELDDemoEffectOp::HpLead:
+            case ELDDemoEffectOp::GuardRebound: case ELDDemoEffectOp::CrowdSurge: case ELDDemoEffectOp::QuickWit:
+            case ELDDemoEffectOp::HitRefund: case ELDDemoEffectOp::Juggle:
+                ++Added;
+                break;
+            default: break;
             }
         }
         const double Score = Unit * (double(Added + (bStronger ? 1 : 0)) - CostShare + Synergy - Stack) + RecipeBonus;

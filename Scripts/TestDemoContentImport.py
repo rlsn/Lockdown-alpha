@@ -1020,7 +1020,7 @@ class DemoContentImport(unittest.TestCase):
         self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"Unit", "DirectionProjectile"})
         # A build card's own cooldown refund, host refresh, propagation, host-local amps and bound health and self slow.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
-        self.edit(build([{"op": "hit_refund", "ratio": r(0.3)}, {"op": "takedown_reset"},
+        self.edit(build([{"op": "hit_refund", "ratio": r(0.3), "fresh_ratio": r(0.6), "mark": sec(4), "window": sec(4)}, {"op": "takedown_reset"},
                          {"op": "projectile_pierce", "count": 1, "damage_ratio": r(0.6)},
                          {"op": "delivery_amp", "delivery": "DirectionProjectile", "speed_ratio": r(0.3)},
                          {"op": "craft_cost", "hp": r(0.05), "slow": r(0.2), "slow_duration": sec(1)}]))
@@ -1092,7 +1092,7 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "swap"}], "MissingHandler"),
             ([{"op": "dash", "distance": cm(300), "duration": sec(0.2), "ghost": sec(0.1)}], "ObjectShape"),
             ([{"op": "hp_damage", "limit": {"unit": "points", "value": 100}}], "IneffectiveEffect"),
-            ([{"op": "hit_refund", "ratio": r(1)}], "NumericDomain"),
+            ([{"op": "hit_refund", "ratio": r(1), "fresh_ratio": r(0.85), "mark": sec(4), "window": sec(4)}], "NumericDomain"),
             ([{"op": "flight", "speed_ratio": r(1)}], "NumericDomain"),
             ([{"op": "all_in", "max_ratio": r(1)}], "NumericDomain"),
             ([{"op": "demolish", "ratio": r(1)}], "SchemaVariant"),

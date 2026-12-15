@@ -111,5 +111,6 @@ enum class ELDDemoEffectOp : uint16
     Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundMark=323, Charge=324,
     ShieldStore=325, ZoneAttach=326, CreationBurst=327, ShareYield=329, LinkLine=331,
     Tab=332, BlinkBack=333, HomeTurf=334, ProjectileCarry=335, ShieldDamage=336,
-    ChaseSteal=337, ElementHandoff=338, Juggle=339, BulkShove=340, HpPaidDamage=341
+    ChaseSteal=337, ElementHandoff=338, Juggle=339, BulkShove=340, HpPaidDamage=341,
+    RapidFire=342, SweetSpot=343, HeadOn=344, HpLead=345, GuardRebound=346, CrowdSurge=347, QuickWit=348
 };

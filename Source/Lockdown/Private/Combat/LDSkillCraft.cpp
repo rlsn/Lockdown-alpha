@@ -189,6 +189,8 @@ bool LDSkillCraft::EffectActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinit
                 || (Effect.MultiplierBp>0 && SpeedActs(Mode,Host)) || Effect.CostRatioBp>0);
     case ELDDemoEffectOp::StatScale:
         return Effect.ScaleTerm!=uint8(ELDSkillScaleTerm::Area) || AreaActs(Mode,Host);
+    // Phase 2E 人堆增压: it counts the contenders one release strikes, so it needs an area to strike several.
+    case ELDDemoEffectOp::CrowdSurge: return AreaActs(Mode,Host);
     // An element card's body row acts only when the card sits on the body.
     case ELDDemoEffectOp::SkillElement: return false;
     // A shove rides a move that carries the caster into bodies (a dash's contacts, a leap's landing); a recoil leaves them.
@@ -879,6 +881,9 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             break;
         case ELDDemoEffectOp::Heal:
             bFits=AddPackage(Into,Effect);
+            // 回春's split (Phase 2E): one first share and one window, whatever the copies.
+            Into.RatioBp=FMath::Max(Into.RatioBp,Effect.RatioBp);
+            Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             break;
         case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Breach: case ELDDemoEffectOp::ZoneBurn:
             bFits=AddCount(Into.Count,Effect.Count);
