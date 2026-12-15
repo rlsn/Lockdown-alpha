@@ -146,14 +146,46 @@ FVector LDMinimap::ClampToGround(const FVector& World,const FBox2D& Ground)
     const FVector2D Span=Ground.GetSize();
     return FVector(FMath::Clamp(World.X,Ground.Min.X,Ground.Min.X+.999999*Span.X),FMath::Clamp(World.Y,Ground.Min.Y,Ground.Min.Y+.999999*Span.Y),0.);
 }
+TArray<FVector2D> LDMinimap::SpawnBadgeCentres(const FView& View,TConstArrayView<FVector> CandidatesCm)
+{
+    TArray<FVector2D> Centres;
+    if(!View.IsValid()){return Centres;}
+    constexpr double Gap=SpawnBadgeRadius*2.+4.;
+    for(const FVector& World:CandidatesCm)
+    {
+        const FVector2D Anchor=ToFrame(View,World);
+        const auto Clear=[&Centres](const FVector2D& At)
+        {return !Centres.ContainsByPredicate([&At](const FVector2D& Other){return FVector2D::DistSquared(Other,At)<Gap*Gap-.01;});};
+        FVector2D Best=Anchor;
+        if(!Clear(Anchor))
+        {
+            double Cost=TNumericLimits<double>::Max();
+            for(int32 Ring=1;Ring<=2;++Ring)
+            {
+                for(int32 Step=0;Step<12;++Step)
+                {
+                    const FVector2D At=Anchor+FVector2D(Gap*Ring,0.).GetRotated(Step*30.);
+                    if(At.X<SpawnBadgeRadius||At.Y<SpawnBadgeRadius||At.X>View.FrameSize.X-SpawnBadgeRadius
+                        ||At.Y>View.FrameSize.Y-SpawnBadgeRadius||!Clear(At)){continue;}
+                    const double Score=FVector2D::DistSquared(At,View.FrameSize*.5);
+                    if(Score<Cost){Cost=Score;Best=At;}
+                }
+                if(Cost<TNumericLimits<double>::Max()){break;}
+            }
+        }
+        Centres.Add(Best);
+    }
+    return Centres;
+}
 int32 LDMinimap::HitSpawnCandidate(const FView& View,const FVector2D& Local,TConstArrayView<FVector> CandidatesCm)
 {
     if(!View.IsValid()||Local.ContainsNaN()){return INDEX_NONE;}
     int32 Best=INDEX_NONE;
     double BestDistSq=SpawnBadgeHitRadius*SpawnBadgeHitRadius;
-    for(int32 Index=0;Index<CandidatesCm.Num();++Index)
+    const auto Centres=SpawnBadgeCentres(View,CandidatesCm);
+    for(int32 Index=0;Index<Centres.Num();++Index)
     {
-        const FVector2D Spot=ToFrame(View,CandidatesCm[Index]);
+        const FVector2D Spot=Centres[Index];
         const double DistSq=FVector2D::DistSquared(Local,Spot);
         if(DistSq<=BestDistSq){BestDistSq=DistSq;Best=Index;}
     }
@@ -1562,9 +1594,12 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 const TSharedPtr<FSlateFontMeasure> FontMeasure=Renderer?TSharedPtr<FSlateFontMeasure>(Renderer->GetFontMeasureService()):nullptr;
                 const int32 Count=FMath::Min(Choice.Count,Own.Pacing.SpawnCandidateCm.Num());
                 const float Diameter=float(LDMinimap::SpawnBadgeRadius*2.);
+                const auto Centres=LDMinimap::SpawnBadgeCentres(View,MakeArrayView(Own.Pacing.SpawnCandidateCm).Left(Count));
                 for(int32 Index=0;Index<Count;++Index)
                 {
-                    const FVector2f At=Spot(Own.Pacing.SpawnCandidateCm[Index]);
+                    const FVector2f Anchor=Spot(Own.Pacing.SpawnCandidateCm[Index]);
+                    const FVector2f At(Centres[Index]);
+                    if(!At.Equals(Anchor,.1f)){Lines(13,{Anchor,At},FLinearColor::White,1.5f);}
                     const bool bChosen=Index==Choice.Chosen;
                     // The spawn button under the pointer: a widening white ring around its candidate.
                     if(PC->HUDUI&&PC->HUDUI->HoveredSpawnCandidate()==Index)

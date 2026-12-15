@@ -360,7 +360,6 @@ private:
     UPROPERTY() TObjectPtr<USizeBox> DailyVoteWidth;
     UPROPERTY() TObjectPtr<UTextBlock> DailyVoteSegment;
     UPROPERTY() TObjectPtr<UTextBlock> DailyVoteClock;
-    UPROPERTY() TObjectPtr<class UWrapBox> DailyVoteRow;
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> DailyVoteCards;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyVoteGlyphs;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyVoteNames;
@@ -376,8 +375,10 @@ private:
     bool bDailyVoteKeys=false;
     // A ballot sent by key and not yet seen in the public vote (cleared by a refusal, the own ballot or the vote's end).
     bool bDailyBallotPending=false;
+    int32 PendingBallot=INDEX_NONE;
     // The build page over an open vote: "投票 0:17" beside the score clock.
     UPROPERTY() TObjectPtr<UWidget> DailyVoteChip;
+    UPROPERTY() TObjectPtr<ULDCommandButton> VoteBuildButton;
     UPROPERTY() TObjectPtr<UTextBlock> DailyVoteChipText;
     // This frame: the vote is open, it waits for the own ballot (the page does not open by itself), the band shows; and
     // the same of the last frame. The page opens once the ballot lands or the shown vote ends.
@@ -453,12 +454,16 @@ private:
     UPROPERTY() TObjectPtr<UBorder> EventFeedPanel;
     UPROPERTY() TObjectPtr<USizeBox> EventFeedSpot;
     LDHUD::FEventFeed EventFeed;
+    TArray<LDHUD::FEventLine> LiveAlerts;
     // The own roster name: a feed row naming the player writes it in orange.
     FString FeedSelfName;
     void PaintFeed(const LDUIPaint::FContext& P) const;
     // #328 §4.4: the hold-Tab tactical scoreboard (seat plate, crown, last-seen level, final spray bar, K/D/A, Q/W/E icons, final mod),
     // painted from ScoreBoard by PaintScoreboard.
     UPROPERTY() TObjectPtr<UBorder> ScorePanel;
+    UPROPERTY() TObjectPtr<UHorizontalBox> MatchLinks;
+    UPROPERTY() TObjectPtr<ULDCommandButton> ScoreToggle;
+    bool bBoardPinned=false;
     // The world shaded 40% under the open board (combat HUD review §7).
     UPROPERTY() TObjectPtr<UBorder> ScoreShade;
     // The final field: the 喷漆 and 徽章 columns have content and draw; before it they stay off.
@@ -481,18 +486,7 @@ private:
     FString ShownCommissionTip;
     // The Host's 「关闭房间」 ends the room for everyone: the first press arms it until this real time, the second closes.
     double CloseRoomArmedUntil=-1.;
-    // APP_SPEC §6/§7 阵亡画面 (menus redesign 2026-12-12). With the build page open (it opens by itself on death) only a
-    // small plate in the page's centre gap (after/DeathBuild): the countdown, who knocked the player down and the B key
-    // with the spawn point it returns at. With the page closed the full view (after/Death): the world greyed and shaded,
-    // the killer line and the big countdown in the centre, then 谁打的 (the recap's largest sources) and 选复活点 (one row
-    // per candidate; a click or its number key picks it). Not choosing keeps the default; the countdown never waits.
-    UPROPERTY() TObjectPtr<UBorder> DeathBanner;
-    UPROPERTY() TObjectPtr<UTextBlock> DeathPlateSeconds;
-    UPROPERTY() TObjectPtr<UTextBlock> DeathPlateCaption;
-    UPROPERTY() TObjectPtr<URichTextBlock> DeathPlateKiller;
-    UPROPERTY() TObjectPtr<UWidget> DeathPlateSpawn;
-    UPROPERTY() TObjectPtr<UWidget> DeathPlateKey;
-    UPROPERTY() TObjectPtr<URichTextBlock> DeathPlatePlace;
+    // Both views share the death countdown, recap and authorized spawn choices.
     UPROPERTY() TObjectPtr<UWidget> DeathView;
     UPROPERTY() TObjectPtr<UWidget> DeathViewCentre;
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> DeathViewCentreSlot;
@@ -502,6 +496,9 @@ private:
     UPROPERTY() TObjectPtr<UWidget> DeathViewPanels;
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> DeathViewPanelsSlot;
     UPROPERTY() TObjectPtr<UWidget> DeathSourcesPanel;
+    UPROPERTY() TObjectPtr<ULDCommandButton> RecapToggle;
+    UPROPERTY() TObjectPtr<ULDCommandButton> DeathBuildButton;
+    bool bRecapExpanded=false;
     UPROPERTY() TArray<TObjectPtr<UWidget>> DeathSourceRows;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DeathSourceLabels;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DeathSourceAmounts;
@@ -511,6 +508,7 @@ private:
     UPROPERTY() TObjectPtr<UWidget> SpawnPanel;
     UPROPERTY() TObjectPtr<UTextBlock> SpawnPanelTitle;
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> SpawnRows;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> CompactSpawns;
     UPROPERTY() TArray<TObjectPtr<UWidget>> SpawnRowKeys;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> SpawnRowNames;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> SpawnRowDistances;
@@ -519,14 +517,7 @@ private:
     int32 SpawnLit=INDEX_NONE;
     // The full view shows: the number keys pick a spawn point.
     bool bDeathViewShown=false;
-    // The greyed world: the view target's camera whose colour the full view took, and its settings to give back.
-    TWeakObjectPtr<class UCameraComponent> GreyCamera;
-    bool bGreyHadSaturation=false,bGreyHadGain=false;
-    FVector4 GreySaturation=FVector4(1,1,1,1),GreyGain=FVector4(1,1,1,1);
-    void SetWorldGrey(bool bGrey);
     // The name lines' style sets (a grey sentence around a bold name) at RichStylesScale; rebuilt when the text scale changes.
-    UPROPERTY() TObjectPtr<UDataTable> DeathPlateKillerStyles;
-    UPROPERTY() TObjectPtr<UDataTable> DeathPlatePlaceStyles;
     UPROPERTY() TObjectPtr<UDataTable> DeathViewKillerStyles;
     float RichStylesScale=0.f;
     void ApplyRichScale(float Scale);
@@ -599,6 +590,8 @@ private:
     // name, the flag's state line (the circle head) and its bar.
     // The final field's top-centre bar (LDHUD::TurfBar), painted by PaintMoments.
     LDHUD::FTurfBarView TurfBarView;
+    FString ChannelClock;
+    uint64 ReadingEmblem=0;
     LDHUD::FTurfDefense TurfDefense;
     // 盾在人在 on the own spray or delivery bar of the top-centre turf bar.
     LDHUD::EChannelShield TurfChannelShield=LDHUD::EChannelShield::None;
@@ -746,6 +739,7 @@ private:
     bool bGuideRestTold=false;
     bool bGuidePointsTold=false;
     bool bGuideDeathTold=false;
+    FString DeathGuide;
     LDHUD::FStageHints StageHints;
     uint32 GuideFinishedMatch=0;
     // Layer ①: own K.O.s waiting for the centre (a stage title card or an earlier K.O. holds it), by victim seat.
@@ -763,7 +757,6 @@ private:
     uint32 SeenArmedCancel=0;
     uint32 SeenNoTarget=0;
     // Set when a field death begins; spent when the build page opens by itself for a waiting card batch.
-    bool bDeathAutoOpenArmed=false;
     UPROPERTY() TArray<TObjectPtr<UBorder>> HitPanels;
     // The controller's intent feedback already handed to the personal lane.
     FString SeenIntent;

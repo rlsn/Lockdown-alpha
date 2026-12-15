@@ -645,6 +645,27 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
         FLDResultView PageResult = Result;
         PageResult.Rows.AddDefaulted_GetRef().ContenderId = Killer;
         PageResult.Rows.AddDefaulted_GetRef().ContenderId = Rival;
+        {
+            FLDResultView Unclaimed = PageResult;
+            Unclaimed.Winner.Invalidate();
+            Unclaimed.Reason = ELDMatchEndReason::NoChampion;
+            FString Title, WinnerName, Reason;
+            ULDResultReport::MomentLines(Unclaimed, Title, WinnerName, Reason);
+            TestTrue(TEXT("A scoreless finish explains that nobody delivered"), WinnerName.IsEmpty() && Reason.Contains(TEXT("没人交成")));
+            for (auto& Row : Unclaimed.Rows) { Row.TurfScore = 1; }
+            ULDResultReport::MomentLines(Unclaimed, Title, WinnerName, Reason);
+            TestFalse(TEXT("A scored tie is not a scoreless finish"), Reason.Contains(TEXT("没人交成")));
+            Unclaimed.Reason = ELDMatchEndReason::HostEnded;
+            ULDResultReport::MomentLines(Unclaimed, Title, WinnerName, Reason);
+            TestTrue(TEXT("A host stop is not a timeout"), Reason.Contains(TEXT("房主")) && !Reason.Contains(TEXT("时间到")));
+            Unclaimed.Reason = ELDMatchEndReason::ScoreTimeout;
+            Unclaimed.Decider = ELDResultDecider::EarlierScore;
+            Unclaimed.Winner = Rival;
+            Unclaimed.Rows.Last().Name = TEXT("先交者");
+            ULDResultReport::MomentLines(Unclaimed, Title, WinnerName, Reason);
+            TestTrue(TEXT("The tie-break identifies the champion independently of the last visible event"),
+                WinnerName == TEXT("先交者") && Reason.Contains(WinnerName));
+        }
         ULDResultReport* Page = NewObject<ULDResultReport>();
         Shared.Lines = {Line(FGuid(), Bolt, 8000), Line(FGuid(), Basic, 2000)};
         Page->Present(PageResult, Killer, Shared, nullptr);

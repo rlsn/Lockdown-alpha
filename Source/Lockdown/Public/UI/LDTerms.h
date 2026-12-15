@@ -485,6 +485,7 @@ inline FString GuidePoints(const FString& StatKey){return FString::Printf(TEXT("
 inline constexpr TCHAR GuideFlag[]=TEXT("小旗要独占 · 有人争抢就暂停喷漆");
 inline constexpr TCHAR GuideTurf[]=TEXT("地盘上各喷各的 · 先喷满的人拿章");
 inline constexpr TCHAR GuideGate[]=TEXT("带章进交章圈 · 有对手就暂停，进度保留");
+inline constexpr TCHAR GuideIntercept[]=TEXT("进交章圈能暂停对手交章 · 离开后对手可继续");
 // SpawnKeys: the spawn-choice keys as bound (ULDControlSettings::SlotsLabel), e.g. "Shift+1/2/3".
 inline FString GuideFieldDeath(const FString& BuildKey,bool bPageOpen=false,const FString& SpawnKeys=TEXT("Shift+1/2/3"))
 {return bPageOpen?FString::Printf(TEXT("挑个复活点（%s），等的时候调整构筑"),*SpawnKeys):FString::Printf(TEXT("挑个复活点（%s），等的时候按 [%s] 调整构筑"),*SpawnKeys,*BuildKey);}

@@ -254,11 +254,12 @@ public:
             Stage=7;Step=0;At=Now;return true;
         case 7:
         {
-            // A real death: DEV fire and miasma at the feet (peace off) until the body falls; the page opens by itself.
+            // Spawn choice comes first; the build key must leave it operable.
             if(PC->OwnerState.LifePhase==ELDLifePhase::Dead)
             {
                 if(Now-At<1.5){return true;}
-                Check(Tray(*PC)&&Tray(*PC)->IsTrayOpen(),TEXT("The death wait opens the build page"));
+                if(Tray(*PC)&&!Tray(*PC)->IsTrayOpen()&&PC->HUDUI){PC->HUDUI->ToggleWorkshop();}
+                Check(Tray(*PC)&&Tray(*PC)->IsTrayOpen(),TEXT("The death wait accepts the build key"));
                 Stage=8;Step=0;Shot=0;Due=Now+.3;
                 Plan.Reset();
                 FShot& Death=Plan.AddDefaulted_GetRef();Death.Name=TEXT("Page_Death_1920x1080.png");
@@ -404,7 +405,7 @@ public:
         FShot& Drag=Plan.AddDefaulted_GetRef();Drag.Name=TEXT("Page_Rest_Drag_1920x1080_100.png");
         Drag.Setup=[PreviewCandidate](ALDPlayerController&,ULDWorkshop& W){W.ExpandBatch(W.View().Batches.Num()-1,false);PreviewCandidate(W,true);};
         FShot& Cancel=Plan.AddDefaulted_GetRef();Cancel.Name=TEXT("Page_Rest_Cancel_1920x1080_100.png");
-        Cancel.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.PinDrag(INDEX_NONE,INDEX_NONE,INDEX_NONE);};
+        Cancel.Setup=[this](ALDPlayerController&,ULDWorkshop& W){Check(W.CancelInteraction(),TEXT("Escape cancels an active drag"));};
         // The W skill's detail (a click on its block) with its delivery tree open and one delivery hovered.
         FShot& Detail=Plan.AddDefaulted_GetRef();Detail.Name=TEXT("Page_Rest_Detail_1920x1080_100.png");
         Detail.Setup=[](ALDPlayerController&,ULDWorkshop& W)
@@ -412,9 +413,14 @@ public:
             W.PinDrag(INDEX_NONE,INDEX_NONE,INDEX_NONE);
             W.ProbeClick(EHit::Row,2,INDEX_NONE);W.ProbeClick(EHit::Deliveries,2,INDEX_NONE);W.PinHover(EHit::Choice,2,1);
         };
+        FShot& Pair=Plan.AddDefaulted_GetRef();Pair.Name=TEXT("Page_Rest_Pair_1280x720_125.png");Pair.Width=1280;Pair.Height=720;Pair.Text=1.25f;
+        Pair.Setup=[](ALDPlayerController&,ULDWorkshop& W)
+        {
+            W.CloseTree();W.ProbeClick(EHit::Rules,INDEX_NONE,1);W.ProbeClick(EHit::Pair,0,1);W.ProbeClick(EHit::Pair,1,3);
+        };
         // The shop tab with an item hovered.
         FShot& Shop=Plan.AddDefaulted_GetRef();Shop.Name=TEXT("Page_Rest_Shop_1920x1080_100.png");
-        Shop.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Shop);W.PinHover(EHit::Shop,INDEX_NONE,1);};
+        Shop.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.CloseTree();W.ShowTab(ULDWorkshop::ETab::Shop);W.PinHover(EHit::Shop,INDEX_NONE,1);};
         FShot& Shop720=Plan.AddDefaulted_GetRef();Shop720.Name=TEXT("Page_Rest_Shop_1280x720_100.png");Shop720.Width=1280;Shop720.Height=720;
         // The library tab by group with two cards marked for sale or trade.
         FShot& Library=Plan.AddDefaulted_GetRef();Library.Name=TEXT("Page_Rest_Library_1920x1080_100.png");

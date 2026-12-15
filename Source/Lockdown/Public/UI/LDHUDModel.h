@@ -604,6 +604,7 @@ namespace LDHUD
     {
         uint8 Told=0;
         EStageHint Pending=EStageHint::None;
+        bool bCarrier=false;
         uint64 Serial=0;
         // Keep a blocked hint only while this same opening or emblem remains relevant.
         EStageHint Observe(const FLDPublicMatchView& Match,const FGuid& Self,int64 NowMs,bool bCanShow);
@@ -1838,6 +1839,7 @@ namespace LDHUD
         FString SourceName;
         uint8 Reaction=0;
         int32 DepartureSeat=INDEX_NONE;
+        bool bWarning=false;
         // A Turf Rush emblem line, drawn as the actor's plate and name, then the event's glyphs: Minted, Picked and Dropped
         // the emblem (struck through when dropped), Delivered the emblem and the score pips against the win.
         enum class EEmblem : uint8 { None, Minted, Picked, Dropped, Delivered };
@@ -1867,10 +1869,13 @@ namespace LDHUD
         static constexpr int64 StaleKillMs=6000;
         void Observe(const FEventFeedInput& Input);
         const TArray<FEventLine>& Lines() const {return Shown;}
+        TConstArrayView<FEventLine> RecentEmblems(uint32 Match) const
+        {return Match==Generation?MakeArrayView(EmblemHistory):TConstArrayView<FEventLine>();}
         // The reaction assists told by the last Observe, oldest first; empty when none was.
         const TArray<FString>& AssistPrompts() const {return Prompts;}
     private:
         TArray<FEventLine> Shown;
+        TArray<FEventLine> EmblemHistory;
         TArray<FString> Prompts;
         uint64 ReactionAssistSerial=0;
         uint32 Generation=0;

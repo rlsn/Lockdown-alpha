@@ -26,7 +26,7 @@ public:
     // Rebuilds the page's model when the result, the own seat, the summary or the catalog changed; otherwise nothing.
     // Snapshot (optional) gives each seat's base and level attributes, so the hover cards read bonus terms exactly.
     void Present(const FLDResultView& Result,const FGuid& Self,const FLDDamageSummaryView& Summary,const FLDDemoContentDefinitions* Content,
-        const FLDDemoContentSnapshot* Snapshot=nullptr);
+        const FLDDemoContentSnapshot* Snapshot=nullptr,TConstArrayView<LDHUD::FEventLine> RecentEmblems={});
     // The seat whose build and damage stand beside the own ones (a result row's contender); unknown ids are ignored.
     void Compare(const FGuid& Contender);
     const FGuid& Compared() const {return CompareWith;}
@@ -91,6 +91,10 @@ private:
     int32 WinScore=0;
     int32 Self=INDEX_NONE;
     FGuid CompareWith;
+    bool bComparePage=false;
+    TArray<LDHUD::FEventLine> EmblemHistory;
+    int32 SelectedEvent=INDEX_NONE;
+    FString ChampionArt;
     FString Verdict,Duration;
     bool bCrowned=false;
     // The frozen result the page was built from (the winner moment reads it).

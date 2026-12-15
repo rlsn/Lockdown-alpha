@@ -1052,8 +1052,15 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         {
             Disc(1,Centre,Side+3.f,WorldOuterRim);
             Disc(2,Centre,Side,ElementInk);
-            const FVector2f GE=LDRingPaint::MeasureKept(Glyph,GlyphFont);
-            FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(GE,FSlateLayoutTransform(Centre-GE*.5f)),Glyph,GlyphFont,ESlateDrawEffect::None,WorldOuterRim);
+            const FString Caption=Stacks>1?Glyph+FString::FromInt(Stacks):Glyph;
+            FSlateFontInfo Face=GlyphFont;
+            FVector2f GE=LDRingPaint::MeasureKept(Caption,Face);
+            if(Stacks>1&&GE.X>Side)
+            {
+                Face.Size=FMath::Max(1,FMath::FloorToInt(Face.Size*Side/GE.X));
+                GE=LDRingPaint::MeasureKept(Caption,Face);
+            }
+            FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(GE,FSlateLayoutTransform(Centre-GE*.5f)),Caption,Face,ESlateDrawEffect::None,WorldOuterRim);
         }
         else
         {
@@ -1075,7 +1082,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     Tone==ETone::Overflow?FLinearColor::White:Edge);
             }
         }
-        if(Stacks>1)
+        if(Stacks>1&&!bElement)
         {
             const FString StackText=FString::FromInt(Stacks);const FVector2f StackExtent=LDRingPaint::MeasureKept(StackText,TinyBoldFont);
             const FVector2f StackAt(At.X+Side-StackExtent.X+1.f,At.Y+Side-StackExtent.Y+1.f);
@@ -2075,7 +2082,12 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const float Spray=bFlag&&bOpen&&Goal.SprayNeedMs>0?FMath::Clamp(float(double(Goal.SprayMs)/double(Goal.SprayNeedMs)),0.f,1.f):-1.f;
                 const LDHUD::EChannelShield Hold=bFlag&&bOpen&&bOwnCombat&&Goal.Sprayer==Own.ContenderId&&!Goal.bContested
                     ?LDHUD::ChannelShield(&OwnCombatView):LDHUD::EChannelShield::None;
-                const FString Name=LDHUD::ObjectivePlateName(Goal,Params,bOpen&&OwnInside(Goal.CentreCm,Goal.RadiusCm));
+                FString Name=LDHUD::ObjectivePlateName(Goal,Params,bOpen&&OwnInside(Goal.CentreCm,Goal.RadiusCm));
+                if(bFlag&&bOpen&&Goal.SprayNeedMs>0&&Goal.Sprayer.IsValid()&&!OwnInside(Goal.CentreCm,Goal.RadiusCm))
+                {
+                    Name=Goal.bContested?TEXT("小旗争抢中 · 暂停"):
+                        FString::Printf(TEXT("小旗 · 喷漆 %.1f / %.1f 秒"),Goal.SprayMs/1000.,Goal.SprayNeedMs/1000.);
+                }
                 const TCHAR* Glyph=bFlag?LDTerms::FlagGlyph:LDTerms::ArenaGlyph;
                 const FLinearColor GoalInk=bFlag&&bOpen&&Goal.bContested?LDBroadcast::LiveRed:bOpen?LDBroadcast::Orange:LDBroadcast::White;
                 Plate(Goal.CentreCm,Glyph,*Name,GoalInk,
@@ -2162,8 +2174,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 }
                 if((Turf.Goal==LDHUD::ETurfGoal::Intercept||Turf.Goal==LDHUD::ETurfGoal::Pickup)&&!OnScreen(Turf.GoalCm))
                 {
-                    const int64 LifeMs=Match.Emblems.IsEmpty()?0:Match.Emblems[0].ExpireAtMs-NowMs;
-                    EdgeMark(Turf.GoalCm,LDTerms::EmblemGlyph,LDBroadcast::Gold,LifeMs);
+                    EdgeMark(Turf.GoalCm,LDTerms::EmblemGlyph,LDBroadcast::Gold,0);
                 }
                 for(const FLDEmblemView& Emblem:Match.Emblems)
                 {

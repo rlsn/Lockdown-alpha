@@ -109,9 +109,9 @@ FString BlueprintFacts(const FLDBlueprintVersion& Version)
 }
 FString BlueprintOutcome(const FLDBlueprintRecord& Record)
 {
-    // The current end reasons (LDBuildBlueprint::EndReasonKey): score reached, timed decision, nobody won, Host ended.
+    // A score_reached snapshot records the outcome, not the deciding delivery (DEV can also decide a winner).
     const FString Ending=Record.EndReason==TEXT("host_ended")?FString(TEXT("房主结束了本局"))
-        :Record.EndReason==TEXT("score_reached")?FString(TEXT("交够徽章获胜"))
+        :Record.EndReason==TEXT("score_reached")?FString(TEXT("本局已决胜"))
         :Record.EndReason==TEXT("score_timeout")?FString(TEXT("到时判胜"))
         :Record.EndReason==TEXT("no_champion")?FString(TEXT("无人获胜")):Record.EndReason;
     if(Record.Outcome==TEXT("won")){return Ending+TEXT(" · 你是")+LDTerms::Winner;}
@@ -171,8 +171,6 @@ ULDCommandButton* BlueprintRow(UWidgetTree* Tree,const FString& Value,TFunction<
     UTextBlock* Words=CastChecked<UTextBlock>(Button->GetContent());Words->RemoveFromParent();
     Words->SetFont(LDPopup::BodyFont(18.f,1.f));Words->SetColorAndOpacity(FSlateColor(LDPopup::TextInk));
     Words->SetAutoWrapText(true);Words->SetJustification(ETextJustify::Left);
-    // A saved file's name is one long token (match-<id>.ldbuild.json): it breaks inside the token rather than lose its end.
-    Words->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
     TWeakObjectPtr<ULDCommandButton> Weak(Button);
     Button->SetContent(BlueprintPainted(Tree,Words,FMargin(20.f,16.f),[Weak,IsSelected](const LDUIPaint::FContext& P)
     {
@@ -462,7 +460,7 @@ void ULDBlueprintPanel::RefreshMatch()
     {
         const FLDBlueprintRecord& Record=Owner->Record();
         const int64 Seconds=FMath::Max<int64>(0,Record.DurationMs)/1000;
-        ULDCommandButton* Row=BlueprintRow(WidgetTree,FString::Printf(TEXT("%s · 用时 %lld:%02lld · Lv%u"),*BlueprintOutcome(Record),Seconds/60,Seconds%60,uint32(Record.FinalLevel)),
+        ULDCommandButton* Row=BlueprintRow(WidgetTree,FString::Printf(TEXT("%s\n用时 %lld:%02lld · Lv%u"),*BlueprintOutcome(Record),Seconds/60,Seconds%60,uint32(Record.FinalLevel)),
             [this](){ShowMatch();},NAME_None,[this](){return Mode==EMode::Match;});
         ScaleNewText(LDPopup::CaptionOf(Row));
         MatchTile->AddChildToVerticalBox(Row);
@@ -501,9 +499,16 @@ void ULDBlueprintPanel::ShowList()
     for(int32 Index=0;Index<Files.Num()&&Index<BlueprintListLimit;++Index)
     {
         const FString Path=Files[Index];
-        ULDCommandButton* Row=BlueprintRow(WidgetTree,LDBuildBlueprintStore::DisplayPath(Path),[this,Path](){ShowImported(Path);},NAME_None,
+        FString Filename=FPaths::GetCleanFilename(Path);
+        Filename.RemoveFromEnd(TEXT(".ldbuild.json"));
+        if(Filename.StartsWith(TEXT("match-"))&&Filename.Len()==38)
+        {Filename=Filename.Left(14)+TEXT("…")+Filename.Right(4);}
+        ULDCommandButton* Row=BlueprintRow(WidgetTree,Filename,[this,Path](){ShowImported(Path);},NAME_None,
             [this,Path](){return Mode==EMode::Imported&&SelectedPath==Path;});
-        ScaleNewText(LDPopup::CaptionOf(Row));
+        Row->SetToolTipText(FText::FromString(LDBuildBlueprintStore::DisplayPath(Path)));
+        UTextBlock* Caption=LDPopup::CaptionOf(Row);
+        Caption->SetAutoWrapText(false);Caption->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+        ScaleNewText(Caption);
         FileList->AddChildToVerticalBox(Row)->SetPadding(FMargin(0,0,0,10));
     }
     if(Files.IsEmpty())

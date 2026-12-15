@@ -722,7 +722,8 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
         Area.CircleState=ELDCircleState::Spraying;
         TestTrue(TEXT("Spraying is taught once and both sides learn what blocks the first delivery"),
             Hints.Observe(Area,Self,4000,true)==EHint::Turf&&Hints.Observe(Area,Self,4100,true)==EHint::None
-            &&Hints.Observe(Public,Self,4200,true)==EHint::Gate&&Hints.Observe(Carrying,Self,4300,true)==EHint::None);
+            &&Hints.Observe(Public,Self,4200,true)==EHint::Gate&&!Hints.bCarrier
+            &&Hints.Observe(Carrying,Self,4300,true)==EHint::None&&Hints.bCarrier);
         LDHUD::FStageHints CarrierHints;
         TestTrue(TEXT("A held delivery yields to the pause and is taught only while still carrying"),
             CarrierHints.Observe(Carrying,Self,4200,false)==EHint::None&&CarrierHints.Observe(Carrying,Self,4400,true)==EHint::Gate
@@ -787,7 +788,7 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
         {return Line.Emblem==LDHUD::FEventLine::EEmblem::Picked&&Line.EmblemSeat==1&&!Line.bSelf;}));
     const TArray<LDHUD::FEventLine> Points=Feed.Lines().FilterByPredicate([](const LDHUD::FEventLine& Line){return Line.Text.StartsWith(TEXT("赛点"));});
     TestTrue(TEXT("A rival one delivery from the win taking the emblem calls the match point once, naming the gate's way"),
-        Points.Num()==1&&Points[0].Text==LDTerms::MatchPoint(TEXT("某人 2"))&&!Points[0].bSelf);
+        Points.Num()==1&&Points[0].Text==LDTerms::MatchPoint(TEXT("某人 2"))&&!Points[0].bSelf&&Points[0].bWarning);
     FLDPublicMatchView Delivered=Picked;Delivered.Emblems.Reset();Delivered.Scores=Scores(0,2,0);
     Input.Public=&Delivered;Input.LocalSeconds=5.;Feed.Observe(Input);
     const LDHUD::FEventLine* Scored=Feed.Lines().FindByPredicate([](const LDHUD::FEventLine& Line){return Line.Emblem==LDHUD::FEventLine::EEmblem::Delivered;});
@@ -799,6 +800,12 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
     FLDPublicMatchView Gone=Again;Gone.Emblems.Reset();
     Input.Public=&Gone;Input.LocalSeconds=7.;Feed.Observe(Input);
     TestTrue(TEXT("An emblem gone without a delivery is told as expired"),!Feed.Lines().IsEmpty()&&Feed.Lines().Last().Text==LDTerms::EmblemExpired);
+    Input.LocalSeconds=20.;Feed.Observe(Input);
+    const auto History=Feed.RecentEmblems(Gone.Generation);
+    TestTrue(TEXT("The review keeps the latest observed emblem changes after the feed fades, not inferred deliveries"),
+        Feed.Lines().IsEmpty()&&History.Num()==4&&History[0].Emblem==LDHUD::FEventLine::EEmblem::Dropped
+        &&History[2].EmblemScore==2&&History[3].Emblem==LDHUD::FEventLine::EEmblem::Minted);
+    TestTrue(TEXT("No previous match events in a new result"),Feed.RecentEmblems(Gone.Generation+1).IsEmpty());
 
     // FL-02 and review on #467: a stolen route is told as lost (which one, or the whole commission), never as expired, and a
     // commission no camp could be found for says so.
@@ -993,7 +1000,8 @@ bool FLDHUDCardTextTest::RunTest(const FString& Parameters)
         const FString Timed=ULDBlueprintPanel::Describe(Ended,nullptr);
         Ended.EndReason=TEXT("no_champion");Ended.Outcome=TEXT("none");
         const FString Nobody=ULDBlueprintPanel::Describe(Ended,nullptr);
-        TestTrue(TEXT("Blueprint outcomes read the current endings"),Won.Contains(TEXT("交够徽章获胜"))&&Timed.Contains(TEXT("到时判胜"))
+        TestTrue(TEXT("Blueprint outcomes name the winner without inferring an unrecorded delivery"),
+            Won.Contains(LDTerms::Winner)&&!Won.Contains(TEXT("交够徽章"))&&Timed.Contains(TEXT("到时判胜"))
             &&Nobody.Contains(TEXT("无人获胜")));
         TestTrue(TEXT("Blueprint text hides protocol, catalog and revision metadata"),!Won.Contains(TEXT("0.0.0-test"))&&!Won.Contains(TEXT("777"))
             &&!Won.Contains(TEXT("协议"))&&!Won.Contains(TEXT("修订")));
@@ -3037,6 +3045,14 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
             LDMinimap::HitSpawnCandidate(View,Spot1+FVector2D(15.,12.),Candidates),1);
         TestEqual(TEXT("Click beyond 22px misses spawn badges"),
             LDMinimap::HitSpawnCandidate(View,Spot1+FVector2D(21.,12.),Candidates),INDEX_NONE);
+        const TArray<FVector> Close={Candidates[0],Candidates[1],Candidates[2],FVector(10,0,0),FVector(10,5,0)};
+        const auto Badges=LDMinimap::SpawnBadgeCentres(View,Close);
+        for(int32 I=0;I<Badges.Num();++I)
+        {
+            TestEqual(TEXT("Each separated spawn badge selects its own anchor"),LDMinimap::HitSpawnCandidate(View,Badges[I],Close),I);
+            for(int32 J=0;J<I;++J)
+            {TestTrue(TEXT("Nearby route badges remain distinct"),FVector2D::Distance(Badges[I],Badges[J])>2.*LDMinimap::SpawnBadgeRadius);}
+        }
         // The hover tag names the nearest mark whose radius reaches the pointer; on a tie the later (drawn on top) one.
         const TArray<FVector2f> Centres={FVector2f(50.f,50.f),FVector2f(60.f,50.f),FVector2f(50.f,50.f)};
         const TArray<float> Radii={8.f,8.f,8.f};

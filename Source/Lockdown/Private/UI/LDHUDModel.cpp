@@ -574,7 +574,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
     const double Now=In.LocalSeconds;
     const uint32 Match=In.Public?In.Public->Generation:0;
     // A new match (or none) starts an empty feed whose first observation only records the state.
-    if(Match!=Generation){Generation=Match;bPrimed=false;KillSerial=0;Shown.Reset();}
+    if(Match!=Generation){Generation=Match;bPrimed=false;KillSerial=0;Shown.Reset();EmblemHistory.Reset();}
     Prompts.Reset();
     auto Add=[this,Now](const FString& Text,bool bSelf,uint64 ClaimSerial=0,ELDFieldMarkerKind MarkerKind=ELDFieldMarkerKind::None,uint8 MarkerSegment=0)
     {
@@ -661,6 +661,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             {
                 TyphoonToldAtMs=Daily.NextTriggerAtMs;
                 Add(TyphoonWarning(Daily.Wind,Daily.NextTriggerAtMs-In.NowMs),false);
+                Shown.Last().bWarning=true;
             }
         }
         if(bPrimed)
@@ -740,6 +741,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                 Line.Emblem=Kind;Line.EmblemSeat=In.Lobby?SeatOf(*In.Lobby,Actor):INDEX_NONE;Line.EmblemName=Who(Actor);
                 return &Line;
             };
+            const int32 BeforeEmblems=Shown.Num();
             for(const FLDEmblemView& Row:Public.Emblems)
             {
                 const FGuid* Before=EmblemCarriers.Find(Row.Serial);
@@ -763,6 +765,12 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                     if(FEventLine* Line=Emblem(FEventLine::EEmblem::Delivered,Row.Contender)){Line->EmblemScore=Row.Score;Line->EmblemWin=Public.Showdown.WinScore;}
                 }
             }
+            // Retain only public transitions actually seen by this client, never infer missing links on reconnect.
+            for(int32 Index=BeforeEmblems;Index<Shown.Num();++Index)
+            {
+                EmblemHistory.Add(Shown[Index]);
+                if(EmblemHistory.Num()>4){EmblemHistory.RemoveAt(0);}
+            }
             // An emblem gone without a delivery ran out its life.
             for(const TPair<uint64,FGuid>& Before:EmblemCarriers)
             {
@@ -772,7 +780,11 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             // Match point: told once each time someone one delivery from the win takes an emblem in hand.
             // Each carrier is told once when he reaches match point with an emblem in hand, however many there are.
             for(const FGuid& Point:MatchPointCarriers(Public))
-            {if(!MatchPointWas.Contains(Point)){Add(LDTerms::MatchPoint(Who(Point)),In.Self.IsValid()&&Point==In.Self);}}
+            {
+                if(MatchPointWas.Contains(Point)){continue;}
+                Add(LDTerms::MatchPoint(Who(Point)),In.Self.IsValid()&&Point==In.Self);
+                Shown.Last().bWarning=true;
+            }
         }
         // D3: the own personal commission, in the personal lane only: given, a Mid camp done, moved or void, expired.
         if(In.OwnCommission)
@@ -1049,6 +1061,7 @@ LDHUD::EStageHint LDHUD::FStageHints::Observe(const FLDPublicMatchView& Match,co
             &&Match.Emblems[0].ExpireAtMs>NowMs&&!Match.Gates.IsEmpty()&&Match.Gates[0].RadiusCm>0.f)
         {Current=EStageHint::Gate;Opening=Match.Emblems[0].Serial;}
     }
+    bCarrier=Current==EStageHint::Gate&&Match.Emblems[0].Carrier==Self;
     if(Pending!=Current||Serial!=Opening)
     {
         if(Pending!=EStageHint::None){Told|=1u<<uint8(Pending);}

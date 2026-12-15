@@ -78,6 +78,8 @@ public:
     // -LDUICoveragePages=A,B: only pages whose name starts with one of these are shot. The pages before them still run
     // (they are how the match gets there) without their shots, and the run ends after the last wanted page.
     TArray<FString> Wanted;
+    FGuid BeforeVoteOffer;
+    bool bReopenedVote=false;
     bool IsWanted(const FString& Name) const
     {
         if(Wanted.IsEmpty()){return true;}
@@ -353,6 +355,24 @@ public:
     }
     bool WantsFinal() const
     {return Wanted.ContainsByPredicate([](const FString& Prefix){return Prefix.StartsWith(TEXT("Match_Final"));});}
+    bool WaitForResult(ALDPlayerController& PC,double Now)
+    {
+        const auto* View=Match(PC);
+        if(!View){return false;}
+        if(View->Phase==ELDMatchPhase::Results){return true;}
+        if(View->Timeline.bCountdownPaused)
+        {
+            if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
+            return false;
+        }
+        // DEV AdvanceCountdown moves both final timestamps. A direct run has almost no earlier field time
+        // to borrow; never shift the published final start before the match start or the end before opening.
+        if(!View->Showdown.bStarted||!Once(Now,100+int32((Now-PageAt)/3.),2.)){return false;}
+        const int64 SafeMs=FMath::Min(View->Showdown.StartedAtMs-View->StartedAtMs,
+            View->Showdown.EndsAtMs-FMath::Max(View->OpenAtMs,View->ServerNowMs)-1000);
+        if(SafeMs>=1000){Dev(PC,ELDDevTestOp::AdvanceCountdown,SafeMs/1000);}
+        return false;
+    }
     void PlanDirectResults()
     {
         TArray<FPage> Direct;
@@ -369,7 +389,7 @@ public:
                         const bool bField=InPhase(PC,ELDMatchPhase::Development)&&PC.OwnerState.LifePhase==ELDLifePhase::Alive;
                         if(!bField){if(Once(Now,100+int32((Now-PageAt)/3.),1.)){Dev(PC,ELDDevTestOp::SkipPreparation,0);}return false;}
                         // A max-level sample build, so the results have a build to show.
-                        if(HeldAt<0.){HeldAt=Now;Dev(PC,ELDDevTestOp::ApplyBreakoutPreset,0,TEXT("breakout_element_loop"));}
+                        if(HeldAt<0.){HeldAt=Now;Dev(PC,ELDDevTestOp::ApplyBreakoutPreset,0,TEXT("breakout_reactor"));}
                         return Now-HeldAt>=2.;
                     },60.,false});
                 if(WantsFinal()){continue;}
@@ -380,7 +400,8 @@ public:
                         return bResults;
                     },30.,false});
             }
-            else if(Planned.Name==TEXT("Lobby_Solo")||Planned.Name.StartsWith(TEXT("Match_Results"))||Planned.Name.StartsWith(TEXT("Match_Final")))
+            else if(Planned.Name==TEXT("Lobby_Solo")||Planned.Name.StartsWith(TEXT("Match_Results"))
+                ||(WantsFinal()&&Planned.Name.StartsWith(TEXT("Match_Final"))))
             {Direct.Add(Planned);}
         }
         Pages=MoveTemp(Direct);DealerPages.Reset();
@@ -614,6 +635,35 @@ public:
                 if(Ring&&Ring->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
                 return Ring&&!Ring->IsOpen()&&Settled(Now,1.);
             }});
+        if(Wanted.Contains(TEXT("Match_VoteInput")))
+        {
+            Pages.Add({TEXT("Match_VoteInput"),[this](ALDPlayerController& PC,double Now)
+            {
+                auto* HUD=PC.HUDUI.Get();
+                const auto* State=PC.GetWorld()->GetGameState<ALDGameState>();
+                if(!HUD||!State||!PC.Controls||!HUD->Workshop){return false;}
+                const auto* Progression=PC.ReadOwnProgression();
+                const auto* Ballot=State->PublicMatch.Daily.Ballots.FindByPredicate([&PC](const FLDDailyBallotView& B)
+                    {return B.Contender==PC.OwnerState.ContenderId;});
+                if(Once(Now,0))
+                {
+                    Check(Progression&&Progression->bHasCardOffer,TEXT("Vote starts with an unclaimed batch"));
+                    if(Progression){BeforeVoteOffer=Progression->CardOffer.OfferId;}
+                    for(int32 I:{0,1})
+                    {Check(HUD->HandleContextualKeyPress(PC.BindingKey(LDControlActions::Picks()[I]),false,false,false),TEXT("Ballot and repeated key are consumed"));}
+                    return false;
+                }
+                if(!Ballot||!Progression){return false;}
+                if(Ballot->Choice==0&&HUD->Workshop->IsOpen()&&Once(Now,1,.5))
+                {bReopenedVote=Click(HUD,TEXT("HUDRevote"));Check(bReopenedVote,TEXT("The vote chip reopens the ballot"));return false;}
+                if(Ballot->Choice==0&&bReopenedVote&&!HUD->Workshop->IsOpen()&&Once(Now,2,1.5))
+                {Check(Click(HUD,TEXT("HUDDailyVote2")),TEXT("A different ballot can be cast explicitly"));return false;}
+                if(!Fired.Contains(2)||!Settled(Now,2.5)){return false;}
+                Check(Ballot->Choice==2,TEXT("The published ballot reflects the explicit change"),FString::FromInt(Ballot->Choice));
+                Check(bReopenedVote&&BeforeVoteOffer.IsValid()&&Progression->bHasCardOffer&&BeforeVoteOffer==Progression->CardOffer.OfferId,TEXT("Voting never consumes a card"));
+                return true;
+            },12.});
+        }
         if (Wanted.Num()==1 && Wanted[0]==TEXT("Match_RestArtPerformance"))
         {
             PlanArtPerformance();
@@ -833,8 +883,7 @@ public:
                 return Workshop->IsOpen()&&Settled(Now,2.);
             },20.});
         // A real death: the level-1 host, not invulnerable, stands in DEV ownerless fire and miasma at its feet until it
-        // falls; the death panel follows from the authority. First with the build page open as death opens it (the small
-        // panel between its columns), then a second death with the page closed (the full death view: recap and spawn choice).
+        // falls; open the build page on the first death, leave it closed on the second.
         const auto Burn=[this](ALDPlayerController& PC,double Now,int32 First)
         {
             for(int32 Try=0;Try<30;++Try)
@@ -851,7 +900,17 @@ public:
                 if(PC.OwnerState.LifePhase==ELDLifePhase::Dead)
                 {
                     if(Ring&&!Ring->IsOpen()&&Once(Now,40)){PC.HUDUI->ToggleWorkshop();}
-                    return Ring&&Ring->IsOpen()&&Now-DeadAt>=.8;
+                    if(!Ring||!Ring->IsOpen()){return false;}
+                    if(Once(Now,41)){Ring->ShowTab(ULDWorkshop::ETab::Offers);}
+                    if(Now-DeadAt>=.5&&Once(Now,42))
+                    {
+                        Check(!Ring->View().Batches.IsEmpty(),TEXT("Death build has a pending offer"));
+                        Check(Click(PC.HUDUI,TEXT("HUDCompactSpawn2")),TEXT("The second compact spawn can be clicked"));
+                        Check(Click(PC.HUDUI,TEXT("HUDDeathRecap")),TEXT("Death recap can open alongside the build"));
+                    }
+                    if(Now-DeadAt<1.){return false;}
+                    Check(PC.OwnerState.Pacing.SpawnChosen==1,TEXT("The server selected the second spawn while building"));
+                    return true;
                 }
                 DeadAt=Now;
                 Burn(PC,Now,0);
@@ -1318,8 +1377,7 @@ public:
             {
                 if(Once(Now,0)&&PC.RootUI){PC.RootUI->CloseTopModal();PC.RootUI->CloseTopPanel();if(PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}}
                 if(Once(Now,9)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
-                if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,10,1.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
-                if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,11,40.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
+                if(InPhase(PC,ELDMatchPhase::Development)&&Match(PC)&&!Match(PC)->Showdown.bStarted&&Once(Now,10,1.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
                 // The shot is taken while the turf is still locked (the opening's steps show only then).
                 const FLDPublicMatchView* View=Match(PC);
                 const bool bLocked=View&&View->Showdown.bStarted&&View->TurfRadiusCm>0&&View->CircleState==ELDCircleState::NotOpen;
@@ -1332,8 +1390,7 @@ public:
                 if(Once(Now,0)&&PC.RootUI){PC.RootUI->CloseTopModal();PC.RootUI->CloseTopPanel();if(PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}}
                 if(Once(Now,9)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
                 // One request; a second one while the queued opening is pending is refused (StaleContext) and toasts.
-                if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,10,1.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
-                if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,11,40.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
+                if(InPhase(PC,ELDMatchPhase::Development)&&Match(PC)&&!Match(PC)->Showdown.bStarted&&Once(Now,10,1.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
                 return InPhase(PC,ELDMatchPhase::CaptureOpen)&&Settled(Now,10.);
             },120.});
         // The final with the wave's emblem out (carried or on the ground): the objective bar's emblem line and its clock.
@@ -1344,17 +1401,33 @@ public:
                 if(HeldAt<0.){HeldAt=Now;}
                 return Now-HeldAt>=.6;
             },120.});
+        if(Wanted.Contains(TEXT("Match_FinalDeath")))
+        {
+            Pages.Add({TEXT("Match_FinalDeath"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetInvulnerable,0);}
+                if(Once(Now,1,1.)){Dev(PC,ELDDevTestOp::KillSelf,0);}
+                if(!PC.HUDUI||!PC.HUDUI->Workshop||PC.OwnerState.LifePhase!=ELDLifePhase::Dead){return false;}
+                if(!PC.HUDUI->Workshop->IsOpen()&&Once(Now,2)){PC.HUDUI->ToggleWorkshop();}
+                if(!PC.HUDUI->Workshop->IsOpen()||!Settled(Now,2.)){return false;}
+                Check(PC.OwnerState.Pacing.SpawnCandidates.Num()==5&&Click(PC.HUDUI,TEXT("HUDCompactSpawn5")),TEXT("All five final spawn choices are available alongside the build"));
+                return true;
+            },20.});
+        }
+        if(Wanted.Contains(TEXT("Match_ResultsMoment")))
+        {
+            Pages.Add({TEXT("Match_ResultsMoment"),[this](ALDPlayerController& PC,double Now)
+            {
+                return WaitForResult(PC,Now)&&PC.ActiveWinnerMoment()!=nullptr;
+            },900.});
+        }
         Pages.Add({TEXT("Match_Results"),[this](ALDPlayerController& PC,double Now)
             {
 
                 // The result is locked by the final field's ordinary end; only its clock is brought forward.
-                if(!InPhase(PC,ELDMatchPhase::Results))
-                {
-                    if(Once(Now,100+int32((Now-PageAt)/3.),2.)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);Dev(PC,ELDDevTestOp::AdvanceCountdown,3600);}
-                    ResultsSeen=-1.;return false;
-                }
+                if(!WaitForResult(PC,Now)){ResultsSeen=-1.;return false;}
                 if(ResultsSeen<0.){ResultsSeen=Now;}
-                return Now-ResultsSeen>=3.;
+                return !PC.ActiveWinnerMoment()&&Now-ResultsSeen>=3.;
             },900.});
         Pages.Add({TEXT("Match_ResultsReplay"),[this](ALDPlayerController& PC,double Now)
             {
@@ -1374,6 +1447,15 @@ public:
                 if(PC.BuildBlueprints&&!PC.BuildBlueprints->IsViewerOpen()&&Once(Now,0,.5)){PC.BuildBlueprints->ToggleViewer();}
                 return PC.BuildBlueprints&&PC.BuildBlueprints->IsViewerOpen()&&Settled(Now,1.6);
             }});
+        // A focused presentation run does not depend on a particular sequence of random field sites or kills.
+        if(Wanted.Contains(TEXT("Match_Scoreboard")))
+        {
+            const int32 Start=Pages.IndexOfByPredicate([](const FPage& P){return P.Name==TEXT("Match_Respawned");})+1;
+            const int32 End=Pages.IndexOfByPredicate([](const FPage& P){return P.Name==TEXT("Match_Scoreboard");});
+            if(Start>0&&End>Start&&!MakeArrayView(Pages).Slice(Start,End-Start).ContainsByPredicate([this](const FPage& P){return IsWanted(P.Name);})
+                &&!DealerPages.ContainsByPredicate([this](const FPage& P){return IsWanted(P.Name);}))
+            {Pages.RemoveAt(Start,End-Start);DealerPages.Reset();}
+        }
     }
     double ResultsSeen=-1.;
     static int32 Guests(ALDPlayerController& PC)
@@ -1571,7 +1653,8 @@ public:
             Step=2;Combo=0;
         }
         // Every page at 1920x1080 and 100 % text; -LDUICoverageAllSizes adds 1280x720 and 125 % text.
-        const int32 Count=Current.bAllSizes&&Current.Only<0&&bAllSizes?4:1;
+        const bool bMoment=Current.Name==TEXT("Match_ResultsMoment");
+        const int32 Count=Current.bAllSizes&&Current.Only<0&&bAllSizes?(bMoment?2:4):1;
         if(Combo>=Count){Step=0;Combo=0;++Page;return true;}
         const FCombo& Next=Combos[Current.Only>=0?Current.Only:Combo];
         if(Step==2)
@@ -1584,6 +1667,7 @@ public:
             Due=FMath::Max(Due,Now+.6);Step=3;return true;
         }
         if(Now<Due){return true;}
+        if(bMoment&&!bCapturing){Check(PC->ActiveWinnerMoment()!=nullptr,TEXT("The winner moment is still on screen"),Next.Tag);}
         if(!bCapturing&&Current.Name.StartsWith(TEXT("Match_Research"))&&PC->HUDUI&&PC->HUDUI->DevTestPanel)
         {CheckResearchLayout(*PC->HUDUI->DevTestPanel,Current.Name+TEXT("_")+Next.Tag);}
         if(Capture(FString::Printf(TEXT("%s_%s.png"),*Current.Name,Next.Tag))){return true;}
