@@ -189,6 +189,24 @@ bool FLDBodyMotionTimelinesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A kill outweighs a critical hit and a broken shield sits between"),
         Kill.Tier==LDHitFeel::ETier::Kill && Kill.StopSeconds==.16f && Kill.KickCm==12.f
         && Break.Tier==LDHitFeel::ETier::ShieldBreak && Break.StopSeconds==.09f);
+    // A supersonic skill flight's hit holds like a critical hit and kicks the camera twice the base (12 cm at 6 cm).
+    const LDHitFeel::FConfirm Sonic=LDHitFeel::ConfirmOf(Tuning,0,true), SonicKill=LDHitFeel::ConfirmOf(Tuning,LDCombatCues::DealtLethal,true);
+    TestTrue(TEXT("A supersonic hit holds 100 ms and kicks 12 cm; a kill keeps its own longer hold"),
+        Sonic.StopSeconds==.1f && Sonic.SparkScale==2.2f && Sonic.KickCm==12.f && SonicKill.StopSeconds==.16f
+        && LDHitFeel::ConfirmOf(Tuning,0,false).KickCm==Plain.KickCm);
+    // The speed look of a directional flight (LDSliceVfx::FlightTierLookOf): heavy is fatter and drops dust, fast and
+    // supersonic trail a wake, only supersonic bursts its ring.
+    {
+        const LDSliceVfx::FFlightTierLook Standard=LDSliceVfx::FlightTierLookOf(0),Heavy=LDSliceVfx::FlightTierLookOf(1),
+            Fast=LDSliceVfx::FlightTierLookOf(2),Supersonic=LDSliceVfx::FlightTierLookOf(3);
+        TestTrue(TEXT("The standard flight is the authored one"),Standard.WidthScale==1.f&&Standard.DustEverySeconds==0.f
+            &&Standard.WakeWidth==0.f&&Standard.BoomRingScale==0.f);
+        TestTrue(TEXT("A heavy flight is fatter and rolls dust"),Heavy.WidthScale>1.f&&Heavy.DustEverySeconds>0.f&&Heavy.DustScale>0.f
+            &&Heavy.WakeWidth==0.f&&Heavy.BoomRingScale==0.f);
+        TestTrue(TEXT("A fast flight is thinner in a wake, without a ring"),Fast.WidthScale<1.f&&Fast.WakeWidth>0.f&&Fast.BoomRingScale==0.f);
+        TestTrue(TEXT("A supersonic flight is thinnest, its wake widest, and it rings"),Supersonic.WidthScale<Fast.WidthScale
+            &&Supersonic.WakeWidth>Fast.WakeWidth&&Supersonic.BoomRingScale>0.f);
+    }
     TestTrue(TEXT("The authority keeps the strongest receipt of one instant: kill, critical, broken shield, then any hit"),
         LDCombatCues::DealtRank(LDCombatCues::DealtLethal)>LDCombatCues::DealtRank(LDObservation::Critical|LDObservation::ShieldBroken)
         && LDCombatCues::DealtRank(LDObservation::Critical)>LDCombatCues::DealtRank(LDObservation::ShieldBroken)

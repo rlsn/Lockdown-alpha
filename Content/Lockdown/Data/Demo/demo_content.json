@@ -45,7 +45,7 @@
         },
         "projectile_speed": {
           "denominator": 1,
-          "numerator": 9000,
+          "numerator": 4000,
           "unit": "cm/s"
         },
         "range": {
@@ -291,7 +291,7 @@
         },
         "projectile_speed": {
           "denominator": 1,
-          "numerator": 9000,
+          "numerator": 4000,
           "unit": "cm/s"
         },
         "range": {
@@ -537,7 +537,7 @@
         },
         "projectile_speed": {
           "denominator": 1,
-          "numerator": 9000,
+          "numerator": 4000,
           "unit": "cm/s"
         },
         "range": {
@@ -10938,6 +10938,18 @@
       "ms": 100000,
       "unit": "ms"
     },
+    "PRESENTATION.FlightFastRatio": {
+      "bp": 12500,
+      "unit": "ratio"
+    },
+    "PRESENTATION.FlightHeavyBelowRatio": {
+      "bp": 8000,
+      "unit": "ratio"
+    },
+    "PRESENTATION.FlightSupersonicRatio": {
+      "bp": 16000,
+      "unit": "ratio"
+    },
     "PRESENTATION.ThreatAreaDamageRatio": {
       "bp": 1500,
       "unit": "ratio"
@@ -11144,8 +11156,28 @@
       "ms": 300,
       "unit": "ms"
     },
+    "SKILL.FlightDamageCap": {
+      "bp": 6500,
+      "unit": "ratio"
+    },
     "SKILL.GrowthPerLevel": {
       "bp": 900,
+      "unit": "ratio"
+    },
+    "SKILL.KineticDamagePerStep": {
+      "bp": 500,
+      "unit": "ratio"
+    },
+    "SKILL.KineticPushCap": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "SKILL.KineticPushPerStep": {
+      "bp": 300,
+      "unit": "ratio"
+    },
+    "SKILL.KineticSpeedStepRatio": {
+      "bp": 1000,
       "unit": "ratio"
     },
     "SKILL.NonAttackCostRatio": {

@@ -307,6 +307,11 @@ struct FLDCombatActiveTerms
     // stat_scale flight_speed (rule B): what the release sends travelling goes this much faster (cm/s): its flight (already in
     // Target), its caster's dash or leap, the bags it leaves when they are kicked (FLDCombatHit::TravelSpeedBonusCmPerSec).
     double TravelSpeedBonusCmPerSec=0;
+    // 势大力沉 on a learned directional flight (LDSkillCraft::Kinetic): its slot blank's flight speed (cm/s, 0 for any other
+    // release), the flight damage its hits add (bp, FLDCombatHit::KineticDamageBp) and its first contact's push growth (bp).
+    double BlankFlightCmPerSec=0;
+    int64 KineticDamageBp=0;
+    int64 KineticPushBp=0;
     // stat_scale knockback (rule B): the kick of the bags it leaves grows by this much (bp over x1; FLDCombatHit::KickPushBp).
     int64 TravelPushDeltaBp=0;
     // What grew this release's pushes (stat_scale knockback and its flat distance, charge, home_turf, "效果变大", K05): the
@@ -962,6 +967,12 @@ struct FLDCombatHit
     // #345: monster damage scale and projectile flight distance terms.
     int64 MonsterMultiplierBp=0;
     double FlightDistanceCm=0;
+    // 势大力沉: the flight damage a learned directional flight's contacts add (FLDCombatActiveTerms::KineticDamageBp); it joins
+    // projectile_flight_amp's share under one key (LDSkillCraft::FlightDamageBp) on hits that flew.
+    int64 KineticDamageBp=0;
+    // The look of the skill flight this hit came from (LDSkillCraft::EFlightTier, 0 for any other hit): a supersonic one
+    // confirms to its owner like a critical hit (FLDCombatCueFacts::bLastDealtSupersonic).
+    uint8 FlightTier=0;
     double SourceDashDistanceCm=0;
     // stat_scale flight_speed: the bags this release leaves slide this much faster when kicked (cm/s, FLDCombatActiveTerms).
     double TravelSpeedBonusCmPerSec=0;
@@ -1164,6 +1175,8 @@ struct FLDCombatProjectile
     bool bReturn=false, bReturned=false;
     // Set only on a contender's directional skill at release; preserved on turns and reflections.
     bool bSkillProjectile=false;
+    // 势大力沉: the first body this flight strikes is pushed this much farther (bp over x1). Its look is Payload.FlightTier.
+    int64 KineticPushBp=0;
     // projectile_carry: the flight goes on through every body it strikes (each takes the full package) and pushes it, and
     // each own creation it touches, along to the end of its reach.
     bool bCarry=false;

@@ -333,6 +333,15 @@ private:
     double FlightPresentationOffset = -1.;
     float FlightSimulatedAge = 0.f;
     double FlightCoreSpeedCmPerSec = LDObservation::SkillFlightCoreSpeedCmPerSecond;
+    // A directional skill flight's speed look (LDObservation::FlightTierOf, LDSliceVfx::FlightTierLookOf): its golden wake and
+    // when its next dust puff drops (heavy).
+    UPROPERTY() TObjectPtr<class UNiagaraComponent> FlightWake;
+    static constexpr double FlightWakeLengthCm = 160.;
+    uint8 ShownFlightTier = 0;
+    double NextFlightDustAtSec = -1.;
+    void PlayFlightTier(const FLDObservedProjectileView& Projectile, const FVector& At);
+    void PresentFlightTier(const FVector& At, double AtServerSec);
+    void ClearFlightWake();
     UFUNCTION()
     void OnFlightParticlesFinished(UNiagaraComponent* Component);
     FRotator ShownHeading = FRotator::ZeroRotator;

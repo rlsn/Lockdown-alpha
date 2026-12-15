@@ -7,6 +7,7 @@
 #include "AI/LDOpponentRequests.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDSkillCraft.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDCombatTypes.h"
 #include "Development/LDBreakoutPresets.h"
 #include "Development/LDCampGrowth.h"
@@ -904,6 +905,67 @@ bool RunPriorities(FAutomationTestBase& Test)
     Frame.Self.Sources[0].bReady = false;
     bGood &= Expect(Test, TEXT("Without authority readiness the basic attack order continues"), Decide(Frame), EMode::Engage,
         EBody::AttackUnit);
+
+    // Lead aim: two sightings 250 ms apart show the target walking +Y at the base move speed; the flight then goes where the
+    // target will be and meets it (projectile radius plus body radius), where an aim at its foot would trail it.
+    {
+        const FLDDemoAbilityDefinition* BoltAbility = nullptr;
+        FString Error;
+        if (!Test.TestTrue(TEXT("The crafted E flight is in the catalog"), C.FindAbility(BoltRow.ToString(), BoltAbility, Error) && BoltAbility))
+        { return false; }
+        const double Speed = LDCombatSourceRules::FlightSpeedCmPerSec(BoltAbility->Target, BoltAbility->Values);
+        const double Walk = double(C.Get().Parameters.MoveSpeedCmPerSec.Base.Numerator) / double(FMath::Max<int64>(C.Get().Parameters.MoveSpeedCmPerSec.Base.Denominator, 1));
+        const double Reach = double(BoltAbility->Target.RangeCm.Numerator) / double(FMath::Max<int64>(BoltAbility->Target.RangeCm.Denominator, 1));
+        const double Tolerance = double(BoltAbility->Target.ProjectileRadiusCm.Numerator) / double(FMath::Max<int64>(BoltAbility->Target.ProjectileRadiusCm.Denominator, 1))
+            + double(C.Get().Parameters.CollisionRadiusCm.Numerator) / double(FMath::Max<int64>(C.Get().Parameters.CollisionRadiusCm.Denominator, 1));
+        // Inside the acquire radius (twice the basic reach) so the rival is engaged.
+        const double X = FMath::Min(Reach - 100., 480.);
+        Frame = Base;
+        Frame.Self.Actives = {Active(*BoltRow.ToString(), 2)};
+        Frame.Self.Sources = {Bolt};
+        FLDOpponentPolicyState Seen;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, X, 0)};
+        LDOpponentPolicy::Decide(Frame, C, Seen);
+        Frame.Public.NowMs += 250;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, X, Walk * .25)};
+        const FLDOpponentDecision Led = LDOpponentPolicy::Decide(Frame, C, Seen);
+        const FLDOpponentDecision Plain = Decide(Frame);
+        bGood &= Test.TestTrue(TEXT("The sightings show the walk"),
+            LDOpponentPolicy::SightedVelocity(Seen, Frame.Units[0]).Equals(FVector(0, Walk, 0), 1.e-3));
+        // The closest the flight (leaving after the windup) comes to the walking target's centre within its reach.
+        const auto Closest = [&](const FVector& Direction)
+        {
+            double Best = TNumericLimits<double>::Max();
+            for (double T = 0.; T <= double(BoltAbility->WindupMs) / 1000. + Reach / Speed; T += .001)
+            {
+                const double Flown = FMath::Max(0., T - double(BoltAbility->WindupMs) / 1000.) * Speed;
+                if (Flown <= 0.) { continue; }
+                Best = FMath::Min(Best, FVector::Dist2D(Direction * Flown, FVector(X, Walk * (.25 + T), 0)));
+            }
+            return Best;
+        };
+        bGood &= Test.TestTrue(TEXT("Both release the flight"), Led.Body.Kind == EBody::Activate && Plain.Body.Kind == EBody::Activate
+            && Led.Body.TargetMode == ELDDemoTargetMode::DirectionProjectile);
+        bGood &= Test.TestTrue(TEXT("The lead aims ahead of the walking target"), Led.Body.Direction.Y > Plain.Body.Direction.Y + 1.e-3);
+        bGood &= Test.TestTrue(FString::Printf(TEXT("The led flight meets the target (closest %.1f cm, tolerance %.1f cm)"),
+            Closest(Led.Body.Direction), Tolerance), Closest(Led.Body.Direction) <= Tolerance);
+        bGood &= Test.TestTrue(TEXT("and passes closer than an aim at its foot"), Closest(Led.Body.Direction) < Closest(Plain.Body.Direction));
+        Frame.Units[0].Epoch = 2;
+        bGood &= Test.TestTrue(TEXT("A new visibility interval forgets the earlier sighting"),
+            (LDOpponentPolicy::ObserveMotion(Frame, Seen), LDOpponentPolicy::SightedVelocity(Seen, Frame.Units[0]).IsNearlyZero()));
+        // At the edge of its reach a sprinting target (400 cm/s) slips an aim at its foot; the lead point still meets it.
+        const FVector Far(Reach - 40., 0, 0), Sprint(0, 400, 0);
+        const FVector Point = LDOpponentPolicy::LeadPoint(FVector::ZeroVector, Far, Sprint, BoltAbility->WindupMs, Speed);
+        const auto Meets = [&](const FVector& Direction)
+        {
+            double Best = TNumericLimits<double>::Max();
+            for (double T = double(BoltAbility->WindupMs) / 1000.; T <= double(BoltAbility->WindupMs) / 1000. + Reach / Speed; T += .001)
+            { Best = FMath::Min(Best, FVector::Dist2D(Direction * (T - double(BoltAbility->WindupMs) / 1000.) * Speed, Far + Sprint * T)); }
+            return Best;
+        };
+        bGood &= Test.TestTrue(TEXT("A sprinting target at the reach's edge: the lead meets it, the foot aim misses"),
+            Meets(Point.GetSafeNormal2D()) <= Tolerance && Meets(Far.GetSafeNormal2D()) > Tolerance);
+    }
 
     FLDOpponentPolicyState State;
     Frame = Base;

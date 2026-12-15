@@ -153,6 +153,26 @@
       "unit": "ratio",
       "value": 0.35
     },
+    "SKILL.KineticSpeedStepRatio": {
+      "unit": "ratio",
+      "value": 0.1
+    },
+    "SKILL.KineticDamagePerStep": {
+      "unit": "ratio",
+      "value": 0.05
+    },
+    "SKILL.KineticPushPerStep": {
+      "unit": "ratio",
+      "value": 0.03
+    },
+    "SKILL.FlightDamageCap": {
+      "unit": "ratio",
+      "value": 0.65
+    },
+    "SKILL.KineticPushCap": {
+      "unit": "ratio",
+      "value": 0.2
+    },
     "SKILL.CooldownFloorSec": {
       "unit": "s",
       "value": 0.3
@@ -294,6 +314,18 @@
     "PRESENTATION.ThreatDisplaceCm": {
       "unit": "cm",
       "value": 150
+    },
+    "PRESENTATION.FlightHeavyBelowRatio": {
+      "unit": "ratio",
+      "value": 0.8
+    },
+    "PRESENTATION.FlightFastRatio": {
+      "unit": "ratio",
+      "value": 1.25
+    },
+    "PRESENTATION.FlightSupersonicRatio": {
+      "unit": "ratio",
+      "value": 1.6
     },
     "MATCH.FieldSegmentSec": [
       {
@@ -1556,7 +1588,7 @@
         },
         "projectile_speed": {
           "unit": "cm/s",
-          "value": 9000
+          "value": 4000
         }
       },
       "windup": {
@@ -1770,7 +1802,7 @@
         },
         "projectile_speed": {
           "unit": "cm/s",
-          "value": 9000
+          "value": 4000
         }
       },
       "windup": {
@@ -1984,7 +2016,7 @@
         },
         "projectile_speed": {
           "unit": "cm/s",
-          "value": 9000
+          "value": 4000
         }
       },
       "windup": {

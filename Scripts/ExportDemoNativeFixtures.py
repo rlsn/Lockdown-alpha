@@ -599,6 +599,11 @@ def parameter_projection(parameters):
     result["NonAttack"] = {dest: scalar(parameters["SKILL.NonAttack" + source]) for source, dest in (
         ("CostRatio", "CostBp"), ("UnitRangeRatio", "UnitRangeBp"), ("DirectionRangeRatio", "DirectionRangeBp"),
         ("DirectionSpeedRatio", "DirectionSpeedBp"), ("GroundAreaRatio", "GroundAreaBp"), ("SelfGainRatio", "SelfGainBp"))}
+    result["Flight"] = {dest: scalar(parameters[source]) for source, dest in (
+        ("SKILL.KineticSpeedStepRatio", "KineticStepBp"), ("SKILL.KineticDamagePerStep", "KineticDamagePerStepBp"),
+        ("SKILL.KineticPushPerStep", "KineticPushPerStepBp"), ("SKILL.FlightDamageCap", "FlightDamageCapBp"),
+        ("SKILL.KineticPushCap", "KineticPushCapBp"), ("PRESENTATION.FlightHeavyBelowRatio", "HeavyBelowBp"),
+        ("PRESENTATION.FlightFastRatio", "FastFromBp"), ("PRESENTATION.FlightSupersonicRatio", "SupersonicFromBp"))}
     return result
 
 

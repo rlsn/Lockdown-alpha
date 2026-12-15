@@ -61,7 +61,8 @@ enum class ELDEvaluationStepKind : uint8
 //   foot has been in sight that long and lands within LDOpponentPolicy::DodgeLeadMs, not at the next decision interval.
 // - LeadAim: a ground-point, projectile, line or cone activation aims at where the rival will be when it lands: its foot
 //   plus its observed velocity (two consecutive sightings, capped at MaxLeadSpeedCmPerSec) times the windup, a ground
-//   effect's delay and a projectile's flight, up to MaxLeadMs. Applied before AimErrorCm.
+//   effect's delay and a projectile's flight, up to MaxLeadMs. Applied before AimErrorCm. Without it a projectile still
+//   leads by the production engagement's own sightings (LDOpponentPolicy::LeadPoint over the policy state it is given).
 // - ReserveDash: its engagement of the rival never spends the innate dash on a chase or a damaging dash, so it is ready for
 //   a WarningReactMs dodge (or held unused).
 // Rolls are CityHash64 of the Case seed's "eval.operation" stream, the own contender identity and a per-profile counter.
@@ -80,10 +81,11 @@ namespace LDEvaluationPolicy
     inline constexpr int32 MaxAimErrorCm = 400;
     inline constexpr int32 MaxSkipBp = 9000;
     inline constexpr int32 MaxWarningReactMs = 1500;
-    // Lead aim: the fastest observed rival velocity it extrapolates, the longest lead and the oldest sighting it pairs.
-    inline constexpr double MaxLeadSpeedCmPerSec = 1000.;
-    inline constexpr int64 MaxLeadMs = 1500;
-    inline constexpr int64 MaxLeadSampleGapMs = 1000;
+    // Lead aim: the fastest observed rival velocity it extrapolates, the longest lead and the oldest sighting it pairs (the
+    // production lead aim's, LDOpponentPolicy::LeadPoint).
+    inline constexpr double MaxLeadSpeedCmPerSec = LDOpponentPolicy::MaxLeadSpeedCmPerSec;
+    inline constexpr int64 MaxLeadMs = LDOpponentPolicy::MaxLeadMs;
+    inline constexpr int64 MaxLeadSampleGapMs = LDOpponentPolicy::MaxLeadSampleGapMs;
     // A skipped slot is held at least this long before it rolls again.
     inline constexpr int32 MinSkipHoldMs = 500;
     // The shortest lever an aim error turns a direction by.

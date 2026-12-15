@@ -266,3 +266,27 @@ void LDAudioFeel::WorldCue(const UObject& Context, ELDAudioCue Cue, const FVecto
 {
     if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->PlayAt(Cue, At, Gain); }
 }
+
+LDAudioFeel::FFlightTierVoice LDAudioFeel::FlightTierVoiceOf(uint8 Tier)
+{
+    FFlightTierVoice Voice;
+    if (Tier == 2) { Voice.Whistle = ELDAudioCue::FlightPass; Voice.WhistlePitch = 1.45f; }
+    else if (Tier == 3)
+    {
+        Voice.Whistle = ELDAudioCue::FlightPass;
+        Voice.WhistlePitch = 1.75f;
+        Voice.Boom = ELDAudioCue::PropBlast;
+        Voice.BoomPitch = .55f;
+    }
+    return Voice;
+}
+
+void LDAudioFeel::FlightTier(const UObject& Context, bool bOwn, uint8 Tier, const FVector& At)
+{
+    const FFlightTierVoice Voice = FlightTierVoiceOf(Tier);
+    ULDAudioSubsystem* Audio = Voice.Whistle != ELDAudioCue::None || Voice.Boom != ELDAudioCue::None ? AudioOf(Context) : nullptr;
+    if (!Audio) { return; }
+    const float Gain = bOwn ? 1.f : OtherDangerGain;
+    if (Voice.Whistle != ELDAudioCue::None) { Audio->PlayAt(Voice.Whistle, At, Gain, Voice.WhistlePitch); }
+    if (Voice.Boom != ELDAudioCue::None) { Audio->PlayAt(Voice.Boom, At, Gain, Voice.BoomPitch); }
+}

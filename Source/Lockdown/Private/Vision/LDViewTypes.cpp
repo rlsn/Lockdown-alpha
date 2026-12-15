@@ -300,7 +300,7 @@ bool SerializeObservedProjectile(FArchive& Ar, UPackageMap* Map, FLDObservedProj
     if(Ar.IsLoading()){Projectile.bOwn=Own!=0;}
     Ar << Projectile.Heading << Look << Projectile.RadiusCm << Projectile.InnerRadiusCm << Projectile.AngleDegrees << Projectile.LengthCm
         << Projectile.WarningRemainingMs << Projectile.Elements << Projectile.Cue;
-    if (Look == uint8(ELDObservedProjectileLook::SkillProjectile)) { Ar.SerializeBits(&Projectile.FlightVisual, 2); }
+    if (Look == uint8(ELDObservedProjectileLook::SkillProjectile)) { Ar.SerializeBits(&Projectile.FlightVisual, 4); }
     bool bFrom = true;
     if (Projectile.Cue != 0)
     {
@@ -552,7 +552,7 @@ FLDObservedGroundState LDObservation::GroundView(const FLDObservedGroundFact& Fa
 bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projectile, FString& Error)
 {
     if (!Projectile.Handle.IsValid()) { return FailObservation(Error, TEXT("An observed projectile requires an opaque handle.")); }
-    if (Projectile.FlightVisual > (ExtendedSkillFlight | OngoingSkillFlight)
+    if ((Projectile.FlightVisual & ~FlightVisualMask) != 0
         || (Projectile.FlightVisual != 0 && Projectile.Look != ELDObservedProjectileLook::SkillProjectile))
     { return FailObservation(Error, TEXT("Flight presentation flags require a visible directional skill.")); }
     if (!IsFiniteObservedPoint(Projectile.PositionCm)) { return FailObservation(Error, TEXT("An observed projectile position is outside the finite world range.")); }

@@ -78,6 +78,9 @@ namespace LDHitFeel
         ETier Tier = ETier::Normal;
     };
     LOCKDOWN_API FConfirm ConfirmOf(const FTuning& Tuning, uint8 HitFlags);
+    // A receipt whose blow came from a supersonic skill flight (FLDCombatCueFacts::bLastDealtSupersonic): at least a critical
+    // hit's hold and spark, and twice the base camera kick (12 cm at the starting values).
+    LOCKDOWN_API FConfirm ConfirmOf(const FTuning& Tuning, uint8 HitFlags, bool bSupersonic);
     // The onomatopoeia of one receipt: "啪！", a shield's "铛！", "破盾！", "暴击！" and a kill's "终结！".
     LOCKDOWN_API FString Word(uint8 HitFlags);
 

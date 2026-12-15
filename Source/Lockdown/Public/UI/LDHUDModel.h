@@ -1219,6 +1219,9 @@ namespace LDHUD
         bool bPackageClamped=false;
         // A release paid in health instead of momentum (build_blood_pact: HPCostBpPerMomentum).
         bool bHealthCost=false;
+        // 势大力沉 (FLDCombatActiveTerms::KineticDamageBp, KineticPushBp): the flight damage and first-contact push its speed
+        // above the slot's blank adds (bp).
+        int64 KineticDamageBp=0,KineticPushBp=0;
     };
     // Final: the owner's final attributes, which the cards that grow with a stat (stat_scale: 膀大腰圆, 助跑) read; null
     // without them (those cards then add nothing). Release: the owner's state at release (momentum paid, health), which the
@@ -1246,6 +1249,8 @@ namespace LDHUD
         int64 ImpactDelayMs=0;
         double RangeCm=0.;
         double FlightSpeedCmPerSec=0.;
+        // 势大力沉: the flight damage its speed adds on a hit (bp; one multiplier with 让子弹飞, SKILL.FlightDamageCap).
+        int64 KineticDamageBp=0;
         int64 MomentumCostP2=0;
         // Paid in health instead (FCraftTerms::bHealthCost): MomentumCostP2 is the nominal cost, no momentum is taken.
         bool bHealthCost=false;

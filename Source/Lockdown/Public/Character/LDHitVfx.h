@@ -116,6 +116,20 @@ namespace LDSliceVfx
     // A visible flight's or placed area's own looping system (ELDObservedProjectileLook): Start where it is, End a metre
     // ahead along its heading, Width its radius. OutTint its ink. ESystem::Count for a look without one yet.
     LOCKDOWN_API ESystem EffectSystemOf(uint8 ProjectileLook, FLinearColor& OutTint);
+    // A directional skill flight's speed look (LDObservation::FlightTierOf, LDSkillCraft::EFlightTier), made of the shared
+    // flight system and existing layers only: the flight body's scale across its path; a heavy flight drops a small DustRing
+    // under itself every DustEverySeconds (0: never); a fast or supersonic one trails a DashWake of WakeTint (WakeWidth 0:
+    // none); a supersonic one bursts a DustRing smoke ring of BoomRingScale across its path at launch (0: none).
+    struct FFlightTierLook
+    {
+        float WidthScale = 1.f;
+        float DustEverySeconds = 0.f;
+        float DustScale = 0.f;
+        float WakeWidth = 0.f;
+        FLinearColor WakeTint = FLinearColor::White;
+        float BoomRingScale = 0.f;
+    };
+    LOCKDOWN_API FFlightTierLook FlightTierLookOf(uint8 Tier);
     // Point-in-time events on a visible character. Each binding may play several Niagara systems.
     enum class EBodyEvent : uint8
     {

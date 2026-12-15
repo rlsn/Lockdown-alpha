@@ -3470,6 +3470,7 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
     Out.MomentumCostP2=Terms.Values.MomentumCostP2;Out.bHealthCost=Terms.bHealthCost;Out.CooldownMs=Terms.Values.CooldownMs;Out.WindupMs=Terms.WindupMs;
     Out.RangeCm=LDCombatSourceRules::FlightRangeCm(Terms.Target.Mode,Terms.Values,HudCm(Terms.Target.RangeCm));
     Out.FlightSpeedCmPerSec=LDCombatSourceRules::FlightSpeedCmPerSec(Terms.Target,Terms.Values);
+    Out.KineticDamageBp=Terms.KineticDamageBp;
     // A package as the card text reads it (CardValue): a shield or heal reads the whole max HP, damage only the part above the base.
     // Damage is the server's raw hit (LDHUD::DamagePackageP2).
     const auto Package=[&Stats,&Terms](const FLDDemoEffectDefinition& Effect,bool bWholeMaxHP,bool bFactor)
@@ -3579,6 +3580,7 @@ TArray<FString> HudCraftChanges(const LDHUD::FCraftNumbers& A,const LDHUD::FCraf
     HudCraftChange(Out,TEXT("范围"),HudMeters(A.RadiusCm)+TEXT(" 米"),HudMeters(B.RadiusCm)+TEXT(" 米"),A.RadiusCm<=0.);
     HudCraftChange(Out,TEXT("射程"),HudMeters(A.RangeCm)+TEXT(" 米"),HudMeters(B.RangeCm)+TEXT(" 米"),A.RangeCm<=0.);
     HudCraftChange(Out,TEXT("飞行速度"),HudMeters(A.FlightSpeedCmPerSec)+TEXT(" 米/秒"),HudMeters(B.FlightSpeedCmPerSec)+TEXT(" 米/秒"),A.FlightSpeedCmPerSec<=0.);
+    HudCraftChange(Out,TEXT("势大力沉 命中伤害"),HudPercent(A.KineticDamageBp),HudPercent(B.KineticDamageBp),A.KineticDamageBp<=0);
     for(const FString& Line:B.Other){if(!A.Other.Contains(Line)){Out.Add(TEXT("+")+Line);}}
     // Prefer a changed rider to the incidental damage from the card's stat point.
     if(!Out.IsEmpty()){Impact=Out[Out.Num()>1&&Out[0].StartsWith(TEXT("伤害"))?1:0];}
@@ -3673,6 +3675,7 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
     }
     Out.PackageBp=Terms.PackageScaleBp;
     Out.bHealthCost=Terms.HPCostBpPerMomentum>0;
+    Out.KineticDamageBp=Terms.KineticDamageBp;Out.KineticPushBp=Terms.KineticPushBp;
     Out.Target=Terms.Target;Out.WindupMs=Terms.WindupMs;Out.Values=MoveTemp(Terms.Values);Out.AreaBp=Terms.AreaBp;
     // Without the owner's stats a stat_scale rider is an empty row: nothing to list.
     Out.Values.Effects.RemoveAll([](const FLDDemoEffectDefinition& Effect)
@@ -4042,7 +4045,7 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
         }
     }
     // The multipliers, each at the largest value this build reaches by its own rules.
-    struct FFactorRow{EBreakdownKind Kind;FName Card;int64 FactorBp;FString Detail;};
+    struct FFactorRow{EBreakdownKind Kind;FName Card;int64 FactorBp;FString Detail;FString Label;};
     TArray<FFactorRow> Factors;
     const auto CardWith=[&](ELDDemoEffectOp Op)->FName
     {
@@ -4095,6 +4098,8 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
     int32 Others=0;
     for(const FLDActiveSlotView& Slot:Build.Actives){Others+=!Slot.DefinitionId.IsNone()&&Slot.DefinitionId!=Active?1:0;}
     TArray<FName,TInlineAllocator<8>> Done;
+    // 让子弹飞 and 势大力沉 share one flight multiplier (SKILL.FlightDamageCap); they are added after the cards.
+    int64 FlightAmpBp=0;FName FlightCard;FString FlightDetail;
     for(const FLDCardInstanceView& Instance:Build.Cards)
     {
         if(!Instance.IsInstalled()){continue;}
@@ -4123,9 +4128,9 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
             case ELDDemoEffectOp::ProjectileFlightAmp:
                 if(bHere&&Effect.RatioBp>0)
                 {
-                    Bp=Effect.SecondaryRatioBp;
                     const double StepCm=Effect.DistanceCm.Denominator>0?double(Effect.DistanceCm.Numerator)/double(Effect.DistanceCm.Denominator):0.;
-                    Detail=FString::Printf(TEXT("飞满 %s 米"),*HudMeters(StepCm*double((Effect.SecondaryRatioBp+Effect.RatioBp-1)/Effect.RatioBp)));
+                    FlightAmpBp+=Effect.SecondaryRatioBp;FlightCard=Instance.DefinitionId;
+                    FlightDetail=FString::Printf(TEXT("飞满 %s 米"),*HudMeters(StepCm*double((Effect.SecondaryRatioBp+Effect.RatioBp-1)/Effect.RatioBp)));
                 }
                 break;
             case ELDDemoEffectOp::IdleCharge:
@@ -4147,6 +4152,17 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
             else{Factors.Add({EBreakdownKind::Multiplier,Instance.DefinitionId,10000+Bp,Detail});}
         }
         Done.Add(Instance.DefinitionId);
+    }
+    if(const int64 FlightBp=LDSkillCraft::FlightDamageBp(P.Flight,FlightAmpBp,Grown.KineticDamageBp);FlightBp>0)
+    {
+        Keyed.Add({FlightCard.IsNone()?FName(TEXT("flight_kinetic")):FlightCard,FlightBp});
+        const int64 AmpBp=FMath::Min(FlightAmpBp,FlightBp);
+        if(AmpBp>0){Factors.Add({EBreakdownKind::Multiplier,FlightCard,10000+AmpBp,FlightDetail});}
+        if(FlightBp>AmpBp)
+        {
+            Factors.Add({EBreakdownKind::Multiplier,NAME_None,(10000+FlightBp)*10000/(10000+AmpBp),
+                FString::Printf(TEXT("弹速高于白板，与让子弹飞合计上限 %s"),*HudPercent(P.Flight.FlightDamageCapBp)),TEXT("势大力沉")});
+        }
     }
     int64 FactorBp=10000;bool bCapped=false;FString FactorError;
     if(!LDTactical::DamageFactorProduct(Keyed,P.DamageFactorTechCapBp,FactorBp,bCapped,FactorError)){FactorBp=10000;}
@@ -4170,7 +4186,7 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
     {
         const int64 Next=Running/10000*Factor.FactorBp+Running%10000*Factor.FactorBp/10000;
         const FName Card=Factor.Card;
-        AddRow(Factor.Kind,Card,Card.IsNone()?FString():Name(Card),Factor.FactorBp,Next-Running,Factor.Detail);
+        AddRow(Factor.Kind,Card,!Factor.Label.IsEmpty()?Factor.Label:Card.IsNone()?FString():Name(Card),Factor.FactorBp,Next-Running,Factor.Detail);
         Running=Next;
     }
     if(Running!=Total)
@@ -4681,10 +4697,14 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         }
         case ELDDemoEffectOp::ProjectileFlightAmp:
-            Out.Lines.Add(FString::Printf(TEXT("飞行命中伤害：每完整飞行 %s 米 +%s · 每份上限 %s · %d 份合计上限 %s"),
+        {
+            // SKILL.FlightDamageCap: with 势大力沉 (flight speed above the slot's blank) one flight multiplier, capped together.
+            const int64 CapBp=Content->Parameters.Flight.FlightDamageCapBp;
+            Out.Lines.Add(FString::Printf(TEXT("飞行命中伤害：每完整飞行 %s 米 +%s · 每份上限 %s · %d 份合计上限 %s · 与势大力沉合计上限 %s"),
                 *HudRationalMeters(Effect.DistanceCm),*HudPercent(Effect.RatioBp),*HudPercent(Effect.SecondaryRatioBp),int32(N),
-                *HudPercent(N*Effect.SecondaryRatioBp)));
+                *HudPercent(FMath::Min(N*Effect.SecondaryRatioBp,CapBp)),*HudPercent(CapBp)));
             break;
+        }
         case ELDDemoEffectOp::TallyDouble:
         {
             const int32 Threshold=FMath::Max(3,int32(Effect.Count)-int32(N-1));

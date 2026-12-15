@@ -140,6 +140,9 @@ struct FSourceShape
     bool bRetreat = false;
     // A dash card turned backward (it dashes against the aim).
     bool bDashAway = false;
+    // Lead aim of a directional flight: the windup before it leaves the hand and its flight speed (cm/s).
+    int64 WindupMs = 0;
+    double FlightSpeedCmPerSec = 0;
 };
 
 void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& Out)
@@ -228,6 +231,8 @@ bool ResolveSource(const FLDOpponentSource& Source, const FLDOpponentSelf& Self,
         {
             Out.RangeCm = Source.RangeCm > 0 ? Source.RangeCm
                 : LDCombatSourceRules::FlightRangeCm(Out.Mode, Terms.Values, ToDouble(Terms.Target.RangeCm));
+            Out.WindupMs = Terms.WindupMs;
+            Out.FlightSpeedCmPerSec = LDCombatSourceRules::FlightSpeedCmPerSec(Terms.Target, Terms.Values);
         }
         return true;
     }
@@ -242,6 +247,8 @@ bool ResolveSource(const FLDOpponentSource& Source, const FLDOpponentSelf& Self,
     {
         Out.RangeCm = Source.RangeCm > 0 ? Source.RangeCm
             : LDCombatSourceRules::FlightRangeCm(Out.Mode, Ability->Values, ToDouble(Ability->Target.RangeCm));
+        Out.WindupMs = Ability->WindupMs;
+        Out.FlightSpeedCmPerSec = LDCombatSourceRules::FlightSpeedCmPerSec(Ability->Target, Ability->Values);
     }
     return true;
 }
@@ -684,6 +691,19 @@ TOptional<FVector> ChaseDirection(const FContext& C, const FLDOpponentUnit& Targ
     return Toward.IsNearlyZero() ? TOptional<FVector>() : TOptional<FVector>(Toward);
 }
 
+// Lead aim: a directional flight goes toward where its target will be when the flight reaches it (the velocity its own
+// sightings of the target show, LDOpponentPolicy::SightedVelocity); every other shape, a still or newly seen target, at its foot.
+FVector AimAt(const FContext& C, const FSourceShape& Shape, const FLDOpponentUnit& Target)
+{
+    const FVector Foot = (Target.FootCm - C.Self.FootCm).GetSafeNormal2D();
+    if (Shape.Mode != ELDDemoTargetMode::DirectionProjectile) { return Foot; }
+    const FVector Velocity = LDOpponentPolicy::SightedVelocity(C.State, Target);
+    if (Velocity.IsNearlyZero()) { return Foot; }
+    const FVector Led = (LDOpponentPolicy::LeadPoint(C.Self.FootCm, Target.FootCm, Velocity, Shape.WindupMs, Shape.FlightSpeedCmPerSec)
+        - C.Self.FootCm).GetSafeNormal2D();
+    return Led.IsNearlyZero() ? Foot : Led;
+}
+
 // B01 M-12: the own Q/W/E source the auto-empower host is while the experiment runs (none for the basic, D or off).
 TOptional<ELDOpponentSourceSlot> EmpowerHostSlot(const FLDOpponentSelf& Self)
 {
@@ -917,7 +937,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                     }
                     else if (bTargetInRange && Shape.Mode == ELDDemoTargetMode::DirectionProjectile)
                     {
-                        Body.Direction = (Need.Target->FootCm - C.Self.FootCm).GetSafeNormal2D();
+                        Body.Direction = AimAt(C, Shape, *Need.Target);
                         bUse = !Body.Direction.IsNearlyZero();
                         Key.Target = Need.Target->Handle;
                     }
@@ -997,7 +1017,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                     else if (Shape.Mode == ELDDemoTargetMode::DirectionProjectile || Shape.Mode == ELDDemoTargetMode::DirectionCone
                         || Shape.Mode == ELDDemoTargetMode::DirectionLine)
                     {
-                        const FVector Direction = (Need.Target->FootCm - C.Self.FootCm).GetSafeNormal2D();
+                        const FVector Direction = AimAt(C, Shape, *Need.Target);
                         bUse = !Direction.IsNearlyZero();
                         Body.Direction = Direction;
                         Key.Target = Need.Target->Handle;
@@ -3076,6 +3096,11 @@ bool OwnOutput(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalo
                 { return Row.GetOp() == ELDDemoEffectOp::Zone && Row.Layer == Effect.Layer; });
                 Pulses = Zone && Zone->Count > 0 ? Zone->Count : 1;
             }
+            // 势大力沉: a fast flight's hits take its kinetic flight damage (SKILL.FlightDamageCap).
+            else if (Terms.KineticDamageBp > 0)
+            {
+                HitP2 *= double(10000 + LDSkillCraft::FlightDamageBp(P.Flight, 0, Terms.KineticDamageBp)) / 10000.;
+            }
             Cast += HitP2 * double(Pulses);
         }
         if (!(Cast > 0)) { continue; }
@@ -3205,6 +3230,7 @@ static bool ComputeEffectiveActive(const FLDOpponentSelf& Self, const FLDOpponen
     Out.Target = Terms.Target;
     Out.WindupMs = Terms.WindupMs;
     Out.Values = MoveTemp(Terms.Values);
+    Out.KineticDamageBp = Terms.KineticDamageBp;
     // The compiler moves a pull that rides a knockback out of the value set; the AI reads it with the other payloads.
     if (Terms.PullTerms.IsSet()) { Out.Values.Effects.Add(Terms.PullTerms.GetValue()); }
     if (Out.bCrafted && Out.Element == ELDDemoSkillElement::None)
@@ -4395,6 +4421,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         return Finish(EMode::DeadWaiting, bBuilt ? EReason::ChooseOffer : EReason::DeadWaiting);
     }
     WatchOutput(C);
+    ObserveMotion(Frame, State);
     // While an accepted action owns the body, nothing new is sent that could cancel its windup.
     const bool bActionLive = Self.bChanneling || (Frame.Order.IsLive() && Frame.Order.Kind == ELDOpponentOrderKind::Action);
 
@@ -4792,6 +4819,7 @@ FLDOpponentBodyIntent EngageUnit(const FLDOpponentDecisionFrame& Frame, const FL
     using namespace Detail;
     FContext C(Frame, Catalog, State);
     if (!C.Initialize()) { return {}; }
+    ObserveMotion(Frame, State);
     return EngageBody(C, Target);
 }
 
@@ -4815,6 +4843,54 @@ TOptional<FLDOpponentBodyIntent> DodgeWarning(const FLDOpponentDecisionFrame& Fr
 }
 
 #endif
+}
+
+FVector LDOpponentPolicy::LeadPoint(const FVector& From, const FVector& TargetFoot, const FVector& VelocityCm, int64 FixedMs,
+    double SpeedCmPerSec)
+{
+    const FVector Velocity(VelocityCm.X, VelocityCm.Y, 0.);
+    FVector Predicted = TargetFoot;
+    if (Velocity.IsNearlyZero()) { return Predicted; }
+    // A flight's time depends on where it meets the target: two refinements settle it.
+    for (int32 Pass = 0; Pass < (SpeedCmPerSec > 0. ? 2 : 1); ++Pass)
+    {
+        const double FlightMs = SpeedCmPerSec > 0. ? FVector::Dist2D(From, Predicted) / SpeedCmPerSec * 1000. : 0.;
+        const double LeadMs = FMath::Min(double(FMath::Max<int64>(FixedMs, 0)) + FlightMs, double(MaxLeadMs));
+        Predicted = TargetFoot + Velocity * (LeadMs / 1000.);
+    }
+    return Predicted;
+}
+
+void LDOpponentPolicy::ObserveMotion(const FLDOpponentDecisionFrame& Frame, FLDOpponentPolicyState& State)
+{
+    const int64 Now = Frame.Public.NowMs;
+    TArray<FLDOpponentSighting> Seen;
+    Seen.Reserve(Frame.Units.Num());
+    for (const FLDOpponentUnit& Unit : Frame.Units)
+    {
+        const FLDOpponentSighting* Last = State.Sightings.FindByPredicate([&Unit](const FLDOpponentSighting& Each)
+            { return Each.Handle == Unit.Handle && Each.Epoch == Unit.Epoch; });
+        // A second read of the same instant keeps the earlier sighting and its velocity.
+        if (Last && Last->AtMs == Now) { Seen.Add(*Last); continue; }
+        FLDOpponentSighting& Row = Seen.AddDefaulted_GetRef();
+        Row.Handle = Unit.Handle;
+        Row.Epoch = Unit.Epoch;
+        Row.FootCm = Unit.FootCm;
+        Row.AtMs = Now;
+        if (Last && Last->AtMs >= 0 && Now > Last->AtMs && Now - Last->AtMs <= MaxLeadSampleGapMs)
+        {
+            Row.VelocityCm = ((Unit.FootCm - Last->FootCm) * FVector(1, 1, 0) / (double(Now - Last->AtMs) / 1000.))
+                .GetClampedToMaxSize2D(MaxLeadSpeedCmPerSec);
+        }
+    }
+    State.Sightings = MoveTemp(Seen);
+}
+
+FVector LDOpponentPolicy::SightedVelocity(const FLDOpponentPolicyState& State, const FLDOpponentUnit& Unit)
+{
+    const FLDOpponentSighting* Row = State.Sightings.FindByPredicate([&Unit](const FLDOpponentSighting& Each)
+        { return Each.Handle == Unit.Handle && Each.Epoch == Unit.Epoch; });
+    return Row ? Row->VelocityCm : FVector::ZeroVector;
 }
 
 double LDOpponentPolicy::GroundWeightedCm(TConstArrayView<FVector> Points, TConstArrayView<FLDOpponentGround> Grounds, int64 CostBp)

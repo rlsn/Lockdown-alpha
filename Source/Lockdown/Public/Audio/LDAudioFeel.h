@@ -86,6 +86,18 @@ namespace LDAudioFeel
     // flyers armed, another's flying object appearing, a thrown object coming to rest. Looks without one stay silent.
     LOCKDOWN_API void CreationEdge(const UObject& Context, bool bOwn, ELDObservedProjectileLook Look, bool bEnd, const FVector& At);
     LOCKDOWN_API ELDAudioCue CreationEdgeCue(bool bOwn, ELDObservedProjectileLook Look, bool bEnd);
+    // A directional skill flight's speed look as it appears (LDObservation::FlightTierOf), from existing recordings at another
+    // pitch: a fast flight whistles (FlightPass raised), a supersonic one whistles higher and booms (PropBlast lowered); the
+    // standard and heavy flights add nothing. Cue None for an empty layer.
+    struct FFlightTierVoice
+    {
+        ELDAudioCue Whistle = ELDAudioCue::None;
+        float WhistlePitch = 1.f;
+        ELDAudioCue Boom = ELDAudioCue::None;
+        float BoomPitch = 1.f;
+    };
+    LOCKDOWN_API FFlightTierVoice FlightTierVoiceOf(uint8 Tier);
+    LOCKDOWN_API void FlightTier(const UObject& Context, bool bOwn, uint8 Tier, const FVector& At);
     // A world moment the local player sees (a death burst, a breakable breaking), at its place.
     LOCKDOWN_API void WorldCue(const UObject& Context, ELDAudioCue Cue, const FVector& At, float Gain = OtherDangerGain);
 }

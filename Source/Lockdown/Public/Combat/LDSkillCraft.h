@@ -98,6 +98,25 @@ namespace LDSkillCraft
     // GroundPoint's area, a Self skill's shield, heal and self_buff stats.
     LOCKDOWN_API void AddNonAttack(const FLDDemoNonAttackParameters& Parameters, ELDDemoTargetMode Mode, FLDSkillPassiveTerms& Terms);
 
+    // 势大力沉 (SKILL.Kinetic*): the whole steps of P.KineticStepBp SpeedCmPerSec stands above BlankCmPerSec (none at or below
+    // it), the flight damage they add (KineticDamagePerStepBp each, at most FlightDamageCapBp) and the first contact's push
+    // (KineticPushPerStepBp each, at most KineticPushCapBp). SpeedCmPerSec leaves out what a 非攻击 slot adds.
+    struct FKinetic
+    {
+        int64 Steps=0;
+        int64 DamageBp=0;
+        int64 PushBp=0;
+    };
+    LOCKDOWN_API FKinetic Kinetic(const FLDDemoFlightParameters& P, double SpeedCmPerSec, double BlankCmPerSec);
+    // The flight damage factor of one hit: projectile_flight_amp's share plus the kinetic damage, one key, at most
+    // P.FlightDamageCapBp.
+    LOCKDOWN_API int64 FlightDamageBp(const FLDDemoFlightParameters& P, int64 FlightAmpBp, int64 KineticBp);
+    // The flight look of a directional skill flight by its whole speed over its slot's blank speed (PRESENTATION.Flight*):
+    // heavy below HeavyBelowBp, fast from FastFromBp, supersonic from SupersonicFromBp, standard otherwise. Its value is the
+    // two-bit tier the observed flight carries (LDObservation::FlightTierShift).
+    enum class EFlightTier : uint8 { Standard=0, Heavy=1, Fast=2, Supersonic=3 };
+    LOCKDOWN_API EFlightTier FlightTierOf(const FLDDemoFlightParameters& P, double SpeedCmPerSec, double BlankCmPerSec);
+
     // A body card that names one Q/W/E skill when it is installed (combo_cast: the third basic step releases that skill).
     LOCKDOWN_API bool PicksSkill(const FLDDemoCardDefinition& Card);
 

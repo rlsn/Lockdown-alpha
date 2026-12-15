@@ -297,6 +297,9 @@ class ApprovedDemoData(unittest.TestCase):
             ("SKILL.NonAttackCostRatio", "ratio", ".6"), ("SKILL.NonAttackUnitRangeRatio", "ratio", ".3"),
             ("SKILL.NonAttackDirectionRangeRatio", "ratio", ".25"), ("SKILL.NonAttackDirectionSpeedRatio", "ratio", ".6"),
             ("SKILL.NonAttackGroundAreaRatio", "ratio", ".35"), ("SKILL.NonAttackSelfGainRatio", "ratio", ".35"),
+            # 势大力沉: the flight speed step, its damage and first-contact push per step and the caps.
+            ("SKILL.KineticSpeedStepRatio", "ratio", ".1"), ("SKILL.KineticDamagePerStep", "ratio", ".05"),
+            ("SKILL.KineticPushPerStep", "ratio", ".03"), ("SKILL.FlightDamageCap", "ratio", ".65"), ("SKILL.KineticPushCap", "ratio", ".2"),
             ("MOMENTUM.Max", "momentum", "100"), ("MOMENTUM.Start", "momentum", "50"),
             ("MOMENTUM.CombatPerSec", "momentum/s", "5"), ("MOMENTUM.BasicPerRefInterval", "momentum", "7.5"),
             ("MOMENTUM.BasicRefIntervalSec", "ms", "1.334"), ("MOMENTUM.SkillHit", "momentum", "5"),
@@ -341,7 +344,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("MATCH.WinnerMomentSec", "ms", "4"),
             # The rest PK (R1 and R2): sign-up inside the build step, then draw+betting, ready, fight, and settlement+payout.
             # Issue #287 spec §10-§11 (P6): the showdown kill reward, respawn, objectives, hotspots, affixes and hidden things.
-            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.25"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
+            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.25"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("PRESENTATION.FlightHeavyBelowRatio", "ratio", ".8"), ("PRESENTATION.FlightFastRatio", "ratio", "1.25"), ("PRESENTATION.FlightSupersonicRatio", "ratio", "1.6"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
             ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.8"), ("LIFE.SpawnChoiceSec", "ms", "6"),
             ("OBJECTIVE.StartSec", "ms", "100"), ("OBJECTIVE.AnnounceLeadSec", "ms", "10"), ("OBJECTIVE.FlagWindowSec", "ms", "30"),
             ("OBJECTIVE.FlagRadiusCm", "cm", "200"), ("OBJECTIVE.FlagSpraySec", "ms", "3"), ("OBJECTIVE.ArenaSec", "ms", "40"),
@@ -667,7 +670,7 @@ class ApprovedDemoData(unittest.TestCase):
                 self.assertEqual((amount(row["momentum_cost"]), amount(row["cooldown"])), (momentum, cooldown))
                 self.assertEqual([(effect["op"], author_units(effect)) for effect in row["effects"]], CRAFT_EFFECTS[delivery])
         bolt = self.catalog.definition("craft_q_directional")["target"]
-        self.assertEqual((amount(bolt["projectile_radius"]), amount(bolt["projectile_speed"])), (55, 9000))
+        self.assertEqual((amount(bolt["projectile_radius"]), amount(bolt["projectile_speed"])), (55, 4000))
 
     def test_progression_fields(self):
         # Q, W and E open in the rests R0-R2 (no level opens a slot).

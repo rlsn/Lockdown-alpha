@@ -96,6 +96,9 @@ struct FLDOpponentActiveTerms
     ELDDemoSkillElement Element = ELDDemoSkillElement::None;
     uint32 VocabMask = 0;
     FLDDemoAbilityValues Values;
+    // 势大力沉: the flight damage a directional skill's speed above its slot's blank adds to its hits (bp,
+    // FLDCombatActiveTerms::KineticDamageBp).
+    int64 KineticDamageBp = 0;
 };
 
 // The points the own build allocated to one catalog stat.
@@ -423,6 +426,17 @@ struct FLDOpponentVisit
     int64 VisitedAtMs = 0;
 };
 
+// Lead aim (LDOpponentPolicy::LeadPoint): one visible unit's last sighting (its handle and epoch of this visibility interval)
+// and the velocity two sightings of that interval show; a unit out of sight is forgotten.
+struct FLDOpponentSighting
+{
+    FGuid Handle;
+    uint32 Epoch = 0;
+    FVector FootCm = FVector::ZeroVector;
+    int64 AtMs = -1;
+    FVector VelocityCm = FVector::ZeroVector;
+};
+
 // Strategy-only memory: never a second body, cooldown or camp table.
 struct FLDOpponentPolicyState
 {
@@ -470,6 +484,8 @@ struct FLDOpponentPolicyState
     // Modular skill crafting: the window in which a held delivery was last changed (a rest: 1 + RestIndex; a field segment
     // alive: 10 + FieldSegment); one change per window.
     uint8 DeliverySwapRest = 0;
+    // Lead aim: the visible units of the last decision frames (LDOpponentPolicy::LeadPoint).
+    TArray<FLDOpponentSighting> Sightings;
 };
 
 enum class ELDCampCostStatus : uint8 { Ok, NotFeasible, EstimateUnavailable };
@@ -774,6 +790,21 @@ namespace LDOpponentPolicy
     constexpr int64 EmpowerHoldMaxMs = 3000;
     // 技能不要钱: below this share of max HP no Q/W/E is cast (each costs health); the dash stays free.
     constexpr int64 FreeSkillStopHPBp = 3000;
+    // Lead aim: a directional skill flight is aimed at where its target will be when it lands. The fastest sighted velocity
+    // it extrapolates, the longest lead and the oldest sighting it pairs with the current one (FLDOpponentSighting).
+    constexpr double MaxLeadSpeedCmPerSec = 1000.;
+    constexpr int64 MaxLeadMs = 1500;
+    constexpr int64 MaxLeadSampleGapMs = 1000;
+    // The point a release from From meets a target at TargetFoot moving at VelocityCm: its foot plus the velocity times
+    // FixedMs (windup, a ground delay) and the flight from From at SpeedCmPerSec (0: none), refined twice, at most MaxLeadMs.
+    LOCKDOWN_API FVector LeadPoint(const FVector& From, const FVector& TargetFoot, const FVector& VelocityCm, int64 FixedMs,
+        double SpeedCmPerSec);
+    // Records the frame's visible units as sightings (LDOpponentPolicy::FLDOpponentSighting): a unit seen in the same
+    // visibility interval within MaxLeadSampleGapMs gets the velocity between its two feet (capped at MaxLeadSpeedCmPerSec);
+    // every unit out of sight is dropped. Decide calls it on every running field frame.
+    LOCKDOWN_API void ObserveMotion(const FLDOpponentDecisionFrame& Frame, FLDOpponentPolicyState& State);
+    // The velocity the sightings show for Unit (zero for a unit first seen, still or out of sight).
+    LOCKDOWN_API FVector SightedVelocity(const FLDOpponentPolicyState& State, const FLDOpponentUnit& Unit);
     // 烫手山芋: a body without the bomb keeps away from its holder seen within this distance.
     constexpr double PotatoKeepAwayCm = 900.;
     // A dodge clears the outline by this much, and passes no visible body's foot closer than this (two capsules).

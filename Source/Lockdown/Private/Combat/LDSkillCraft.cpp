@@ -114,6 +114,33 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     return (LDEffectOps::Of(Op).Flags & LDEffectOps::Payload)!=0;
 }
 
+LDSkillCraft::FKinetic LDSkillCraft::Kinetic(const FLDDemoFlightParameters& P, double SpeedCmPerSec, double BlankCmPerSec)
+{
+    FKinetic Out;
+    if (P.KineticStepBp<=0 || !(BlankCmPerSec>0.) || !FMath::IsFinite(SpeedCmPerSec) || SpeedCmPerSec<=BlankCmPerSec) { return Out; }
+    // Whole steps only; the epsilon keeps an exact multiple (4,000 x 1.6) from flooring a step short.
+    const double AboveBp=(SpeedCmPerSec/BlankCmPerSec-1.)*10000.;
+    Out.Steps=int64(FMath::FloorToDouble(FMath::Min(AboveBp,1.e12)/double(P.KineticStepBp)+1.e-6));
+    Out.DamageBp=FMath::Min(Out.Steps*P.KineticDamagePerStepBp,P.FlightDamageCapBp);
+    Out.PushBp=FMath::Min(Out.Steps*P.KineticPushPerStepBp,P.KineticPushCapBp);
+    return Out;
+}
+
+int64 LDSkillCraft::FlightDamageBp(const FLDDemoFlightParameters& P, int64 FlightAmpBp, int64 KineticBp)
+{
+    return FMath::Min(FMath::Max<int64>(FlightAmpBp,0)+FMath::Max<int64>(KineticBp,0),P.FlightDamageCapBp);
+}
+
+LDSkillCraft::EFlightTier LDSkillCraft::FlightTierOf(const FLDDemoFlightParameters& P, double SpeedCmPerSec, double BlankCmPerSec)
+{
+    if (!(BlankCmPerSec>0.) || !FMath::IsFinite(SpeedCmPerSec) || SpeedCmPerSec<=0.) { return EFlightTier::Standard; }
+    const double RatioBp=SpeedCmPerSec/BlankCmPerSec*10000.+1.e-6;
+    if (P.SupersonicFromBp>0 && RatioBp>=double(P.SupersonicFromBp)) { return EFlightTier::Supersonic; }
+    if (P.FastFromBp>0 && RatioBp>=double(P.FastFromBp)) { return EFlightTier::Fast; }
+    if (RatioBp<double(P.HeavyBelowBp)) { return EFlightTier::Heavy; }
+    return EFlightTier::Standard;
+}
+
 // Which deliveries deliver each payload, and why: the Deliveries of its LDEffectOps row.
 bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
 {

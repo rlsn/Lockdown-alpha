@@ -924,14 +924,7 @@ void LDEvaluationPolicy::Lead(const FLDOpponentDecisionFrame& Frame, const FLDDe
     }
     const double Speed = bProjectile ? LDCombatSourceRules::FlightSpeedCmPerSec(Terms.Target, Terms.Values) : 0.;
     const FVector Foot = Frame.Self.FootCm;
-    FVector Predicted = Rival.FootCm;
-    // A projectile's flight depends on where it meets the rival: two refinements settle it.
-    for (int32 Pass = 0; Pass < (Speed > 0 ? 2 : 1); ++Pass)
-    {
-        const double FlightMs = Speed > 0 ? FVector::Dist2D(Foot, Predicted) / Speed * 1000. : 0.;
-        const double LeadMs = FMath::Min(double(FixedMs) + FlightMs, double(MaxLeadMs));
-        Predicted = Rival.FootCm + State.RivalVelocity * (LeadMs / 1000.);
-    }
+    FVector Predicted = LDOpponentPolicy::LeadPoint(Foot, Rival.FootCm, State.RivalVelocity, FixedMs, Speed);
     if (bPoint)
     {
         const double Reach = FMath::Max(Source->RangeCm > 0 ? double(Source->RangeCm) : 0., FVector::Dist2D(Foot, Body.Point));

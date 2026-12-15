@@ -308,6 +308,23 @@ LDSliceVfx::ESystem LDSliceVfx::EffectSystemOf(uint8 ProjectileLook, FLinearColo
     }
 }
 
+LDSliceVfx::FFlightTierLook LDSliceVfx::FlightTierLookOf(uint8 Tier)
+{
+    FFlightTierLook Look;
+    switch (Tier)
+    {
+    // 重慢尘烟轮: a fatter, heavier body rolling a trail of dust puffs.
+    case 1: Look.WidthScale = 1.35f; Look.DustEverySeconds = .07f; Look.DustScale = .28f; break;
+    // 破风金锥: a narrower body in a golden wake.
+    case 2: Look.WidthScale = .85f; Look.WakeWidth = 26.f; Look.WakeTint = FLinearColor(1.f, .78f, .22f); break;
+    // 超音速: a needle in a hot white-gold wake, bursting a smoke ring across its path at launch.
+    case 3: Look.WidthScale = .7f; Look.WakeWidth = 34.f; Look.WakeTint = FLinearColor(1.f, .92f, .62f);
+        Look.BoomRingScale = .75f; break;
+    default: break;
+    }
+    return Look;
+}
+
 const TCHAR* LDSliceVfx::PackPath(EPack Pack)
 {
     switch (Pack)

@@ -107,6 +107,10 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
 - **白板技能按公开组合分层表现**（`LDCastLook`）：服务器把投送、元素、威胁标记、威胁档与范围随施法提示公开（`FLDObservedCastView`），效果模块到释放时刻才公开（`LDCastLook::PublicAt`）；
   本人按自己的构筑合成同一份。表现只按它取，不按牌、配方或技能 id，没有按组合单独做的资产；大小取合成后的几何。
 - **威胁档**（`LDCastLook::Compose`，阈值在 `content.json` 的 `PRESENTATION.Threat*`）：重 `Heavy` = 有控制或位移标记，或伤害占比 / 大范围伤害达到阈值；打击 `Strike` = 其余有伤害或区域的；无害 `None`。
+- **方向技能弹道的速度外观**（`FLDObservedProjectileView::FlightVisual` 第 2–3 位，服务器按整段弹速比该槽白板裸速与 `PRESENTATION.Flight*` 分档，`LDSkillCraft::FlightTierOf`）：
+  只用现有资源参数化（`LDSliceVfx::FlightTierLookOf`，代理 `ALDObservedProjectileProxy::PresentFlightTier`）——重慢（低于 0.8×）飞行体横向加粗、沿途每 70 ms 在地面落一个小 `DustRing` 尘烟；标准（0.8×–1.25×）是原样的 `特效_方向技能_飞行`；
+  破风（1.25× 起）飞行体变细、身后拖一段金色 `DashWake`；超音速（1.6× 起）更细、拖白金尾迹，出手处（从起点看见时）横向爆一圈 `DustRing` 烟环。
+  飞行系统只公开 `User.ProjectileSpeedCmPerSec`，颜色无法直接改，故“金锥”由金色尾迹层表达；只改横向缩放，核心沿飞行方向的运动不变。尾迹与尘烟算装饰，受 `DecorShown` 预算与特效强度约束。
 - 前摇与释放层由 `LDSliceVfx::CastLayers` 合成，层数有上限；他人看到的前摇与本人完全相同，只减装饰层。
 - **素材包系统**作为一层播放：`ULDImpactFxSubsystem::PlayPack(LDSliceVfx::EPack, …)`，路径表 `LDSliceVfx::PackPath`；只改整体缩放、公开的 User 参数与按名字关闭发射器（`PackMutedEmitters`），
   缺失时记一次 `LD_PACK_FX missing` 并跳过。按路径加载的素材不会被引用带进打包：新增 `EPack` 时把它的目录加进 `Config/DefaultGame.ini` 的 `DirectoriesToAlwaysCook`。

@@ -290,6 +290,17 @@ bool FLDAudioFeelSyncTest::RunTest(const FString& Parameters)
         &&LDAudioFeel::CreationEdgeCue(false,ELook::Sock,true)==ELDAudioCue::DropLand&&LDAudioFeel::CreationEdgeCue(false,ELook::FistWind,true)==ELDAudioCue::None
         &&LDAudioFeel::CreationEdgeCue(false,ELook::ShardBurst,true)==ELDAudioCue::None);
     TestTrue(TEXT("A creation burst keeps its own blast"),LDAudioFeel::CreationEdgeCue(false,ELook::CreationBurst,false)==ELDAudioCue::None);
+    // A directional skill flight's speed look (LDObservation::FlightTierOf): a fast flight whistles, a supersonic one whistles
+    // higher and booms; standard and heavy flights add nothing.
+    {
+        const LDAudioFeel::FFlightTierVoice Standard=LDAudioFeel::FlightTierVoiceOf(0),Heavy=LDAudioFeel::FlightTierVoiceOf(1),
+            Fast=LDAudioFeel::FlightTierVoiceOf(2),Supersonic=LDAudioFeel::FlightTierVoiceOf(3);
+        TestTrue(TEXT("Standard and heavy flights stay silent"),Standard.Whistle==ELDAudioCue::None&&Standard.Boom==ELDAudioCue::None
+            &&Heavy.Whistle==ELDAudioCue::None&&Heavy.Boom==ELDAudioCue::None);
+        TestTrue(TEXT("A fast flight whistles above the plain pass"),Fast.Whistle==ELDAudioCue::FlightPass&&Fast.WhistlePitch>1.f&&Fast.Boom==ELDAudioCue::None);
+        TestTrue(TEXT("A supersonic flight whistles higher and booms low"),Supersonic.Whistle==ELDAudioCue::FlightPass
+            &&Supersonic.WhistlePitch>Fast.WhistlePitch&&Supersonic.Boom!=ELDAudioCue::None&&Supersonic.BoomPitch<1.f);
+    }
 
     // The match start: only the first field segment after the opening rest, never replayed for a late joiner.
     {

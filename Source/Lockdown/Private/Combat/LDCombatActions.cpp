@@ -2877,6 +2877,14 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         Projectile.bCarry=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileCarry)!=nullptr;
         if (const FLDDemoEffectDefinition* Walls=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::WallBounce)) { Projectile.WallBounces=Walls->Count; }
         Projectile.Payload=Template;
+        // 势大力沉: the contacts take the kinetic flight damage, the first one the push; the look follows the whole speed.
+        Projectile.Payload.KineticDamageBp=Terms.KineticDamageBp;
+        Projectile.KineticPushBp=Terms.KineticPushBp;
+        if (const FLDDemoContentSnapshot* Content=Catalog(); Content && Terms.BlankFlightCmPerSec>0.)
+        {
+            Projectile.Payload.FlightTier=uint8(LDSkillCraft::FlightTierOf(Content->Get().Parameters.Flight,Projectile.SpeedCmPerSec,
+                Terms.BlankFlightCmPerSec));
+        }
         // A crafted flight leaves its zone, bag or trap where it stops, and bounces from its first struck body.
         if (LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::Zone) || LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::Bag)
             || LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ContactTrap))

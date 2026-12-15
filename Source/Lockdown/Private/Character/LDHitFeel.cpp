@@ -200,6 +200,18 @@ LDHitFeel::FConfirm LDHitFeel::ConfirmOf(const FTuning& Tuning, uint8 HitFlags)
     return Confirm;
 }
 
+LDHitFeel::FConfirm LDHitFeel::ConfirmOf(const FTuning& Tuning, uint8 HitFlags, bool bSupersonic)
+{
+    FConfirm Confirm = ConfirmOf(Tuning, HitFlags);
+    if (bSupersonic)
+    {
+        Confirm.StopSeconds = FMath::Max(Confirm.StopSeconds, Tuning.CritStopSeconds);
+        Confirm.SparkScale = FMath::Max(Confirm.SparkScale, Tuning.CritSparkScale);
+        Confirm.KickCm = FMath::Max(Confirm.KickCm, Tuning.KickCm * 2.f);
+    }
+    return Confirm;
+}
+
 FString LDHitFeel::Word(uint8 HitFlags)
 {
     switch (TierOf(HitFlags))

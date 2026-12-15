@@ -609,11 +609,14 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             const uint8 Dealt=LDCombatCues::ClassifyDealt(bCritical,ShieldBeforeP2,Damage,
                 HPBefore>0 && Body->Resources.HpP2==0);
             // One receipt per authority instant: an area release confirms its strongest hit whatever the target order.
+            const bool bSupersonic=Hit.FlightTier==uint8(LDSkillCraft::EFlightTier::Supersonic);
             if (Source->Cues.LastDealtAtMs!=NowMs || LDCombatCues::DealtRank(Dealt)>LDCombatCues::DealtRank(Source->Cues.LastDealtFlags))
             {
                 Source->Cues.LastDealtLook=uint8(LDCombatCues::ClassifyHit(Hit));
                 Source->Cues.LastDealtFlags=Dealt;
+                Source->Cues.bLastDealtSupersonic=bSupersonic || (Source->Cues.LastDealtAtMs==NowMs && Source->Cues.bLastDealtSupersonic);
             }
+            else if (bSupersonic) { Source->Cues.bLastDealtSupersonic=true; }
             Source->Cues.LastDealtAtMs=NowMs;
             MarkViewChanged(Source->Victim.EntityId);
             bSendOwnHit=true;
@@ -1089,6 +1092,9 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             }
 #endif
             Contact.FlightDistanceCm=Projectile.PriorTravelCm+Projectile.TravelledCm+FVector::Dist2D(From,HitAt);
+            // 势大力沉: the first body a fast flight strikes is pushed farther (a pull or a carry keeps its own distance).
+            if (bFirstContact && Projectile.KineticPushBp>0 && !Projectile.bCarry && !Contact.bKnockbackPull && Contact.KnockbackCm>0)
+            { Contact.KnockbackCm*=double(10000+Projectile.KineticPushBp)/10000.; }
             // A centre pull gathers on the body the flight strikes (the zone it leaves where it stops pulls toward its own centre).
             if (Contact.bKnockbackFromAnchor) { Contact.KnockbackAnchorCm=Targets[Struck].FootCm; }
             // projectile_carry: the struck body is pushed along the flight for the reach it has left.

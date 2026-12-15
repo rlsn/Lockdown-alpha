@@ -43,12 +43,19 @@ namespace LDObservation
     // 39 adds a camp unit's LookVariant (head dye and build) after bPeddler.
     // 40 adds the directional skill flight look.
     // 41 distinguishes a flight already under way and one that outlives the authored pulse.
-    constexpr uint32 Schema = 41;
+    // 42 adds a directional skill flight's speed look (FlightTierShift).
+    constexpr uint32 Schema = 42;
     constexpr double SkillFlightHeightAboveFeetCm = 126.895144;
     constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
     constexpr double SkillFlightCoreLifetimeSeconds = .35;
     constexpr double SkillFlightEntryAgeSeconds = .05;
     enum EFlightVisual : uint8 { ExtendedSkillFlight = 1, OngoingSkillFlight = 2 };
+    // FlightVisual bits 2-3: the flight's look by its speed over its slot's blank (LDSkillCraft::EFlightTier: 0 standard,
+    // 1 heavy, 2 fast, 3 supersonic).
+    constexpr uint8 FlightTierShift = 2;
+    constexpr uint8 FlightTierMask = 3 << FlightTierShift;
+    constexpr uint8 FlightVisualMask = ExtendedSkillFlight | OngoingSkillFlight | FlightTierMask;
+    constexpr uint8 FlightTierOf(uint8 FlightVisual) { return uint8((FlightVisual & FlightTierMask) >> FlightTierShift); }
     constexpr uint8 RuneSightFlag = 1U << uint8(ELDFieldPickupKind::Stealth);
     constexpr uint8 RuneStealthBrokenFlag = 1U;
     constexpr uint8 RuneFlagsMask = (1U << (uint8(ELDFieldPickupKind::Damage) + 1)) - 1;

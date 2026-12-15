@@ -715,6 +715,14 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("SKILL.NonAttackDirectionSpeedRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.DirectionSpeedBp, 0, 10000},
         {TEXT("SKILL.NonAttackGroundAreaRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.GroundAreaBp, 0, 10000},
         {TEXT("SKILL.NonAttackSelfGainRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.SelfGainBp, 0, 10000},
+        {TEXT("SKILL.KineticSpeedStepRatio"), TEXT("ratio"), TEXT("bp"), &P.Flight.KineticStepBp, 1, 10000},
+        {TEXT("SKILL.KineticDamagePerStep"), TEXT("ratio"), TEXT("bp"), &P.Flight.KineticDamagePerStepBp, 0, 10000},
+        {TEXT("SKILL.KineticPushPerStep"), TEXT("ratio"), TEXT("bp"), &P.Flight.KineticPushPerStepBp, 0, 10000},
+        {TEXT("SKILL.FlightDamageCap"), TEXT("ratio"), TEXT("bp"), &P.Flight.FlightDamageCapBp, 0, 10000},
+        {TEXT("SKILL.KineticPushCap"), TEXT("ratio"), TEXT("bp"), &P.Flight.KineticPushCapBp, 0, 10000},
+        {TEXT("PRESENTATION.FlightHeavyBelowRatio"), TEXT("ratio"), TEXT("bp"), &P.Flight.HeavyBelowBp, 1, 10000},
+        {TEXT("PRESENTATION.FlightFastRatio"), TEXT("ratio"), TEXT("bp"), &P.Flight.FastFromBp, 10000, MAX_int32},
+        {TEXT("PRESENTATION.FlightSupersonicRatio"), TEXT("ratio"), TEXT("bp"), &P.Flight.SupersonicFromBp, 10000, MAX_int32},
         {TEXT("UNIT.BasicAttackWindupSec"), TEXT("ms"), TEXT("ms"), &P.BasicAttackWindupMs, 1, MAX_int64},
         {TEXT("CAPTURE.SpraySec"), TEXT("ms"), TEXT("ms"), &P.CaptureSprayMs, 1, MAX_int64},
         {TEXT("VISION.SightGraceSec"), TEXT("ms"), TEXT("ms"), &P.VisionSightGraceMs, 1, MAX_int64},
@@ -1027,7 +1035,9 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
             && P.FogRadiusCm.Numerator > 0 && P.ConductRadiusCm.Numerator > 0
             && P.OverloadRadiusCm.Numerator > 0, F.Path,
             TEXT("element reactions need positive radii, overload stacks within the breach cap and fog pulses inside the fog"))
-        || !Check.Require(P.BagKickCm.Numerator > 0, F.Path, TEXT("a kicked bag slides a positive distance")))
+        || !Check.Require(P.BagKickCm.Numerator > 0, F.Path, TEXT("a kicked bag slides a positive distance"))
+        || !Check.Require(P.Flight.SupersonicFromBp > P.Flight.FastFromBp, F.Path,
+            TEXT("a supersonic flight look starts above the fast one")))
     {
         return false;
     }

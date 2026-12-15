@@ -397,6 +397,7 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
             { Fact.FlightVisual |= LDObservation::ExtendedSkillFlight; }
             if (Projectile.PriorTravelCm+Projectile.TravelledCm >= Projectile.SpeedCmPerSec * LDObservation::SkillFlightEntryAgeSeconds)
             { Fact.FlightVisual |= LDObservation::OngoingSkillFlight; }
+            Fact.FlightVisual |= uint8((Projectile.Payload.FlightTier & 3) << LDObservation::FlightTierShift);
         }
         // A crafted flight carries its hit's elements, so its body takes their ink.
         if (!bSpellWave && !bMonster && !bFlyingBasic) { Fact.Elements=ElementsOfHit(Projectile.Payload); }

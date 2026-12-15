@@ -97,6 +97,8 @@
   `creation`（摆件）条款由书包、陷阱、区域、封条和连线桩提供；`anchor`（可冲回）由摆件、弹道或击退提供，冲刺和空降只带着施法者自己，不提供。
 - **按属性改宿主**（`stat_scale`，一张牌每项至多一行）：`flight_speed` 把属性×比例加到弹速上（在 `flight` 的倍率之前），`knockback_distance` 加到击退距离上（cm），
   `crit` 让该技能的原生直接命中按属性×比例的暴击率暴击，倍率用现有暴击倍率（与 Y09 同时存在时取大，不叠加）。
+- **势大力沉**（原生，`SKILL.Kinetic*`）：方向技能的弹速每比该槽白板裸速（Q/W/E 方向白板 4,000 cm/s）高一个完整 10% 档，命中飞行伤害 +5%、首个被撞身体的击退 +3%（击退至多 +20%）；
+  非攻击槽给的弹速不计档，低于白板不扣。飞行伤害与让子弹飞同一乘区相加，合计至多 `SKILL.FlightDamageCap`（+65%；只有让子弹飞时同样封顶）。规则与实现见[技能架构](SKILL_ARCHITECTURE.md#构筑预览与弹速)。
 - **元素牌**：`reaction_factor` 让宿主触发的反应把主目标伤害的 `ratio` 波及 `radius` 内的其他身体与摆件（`HitBagsInCircle`）；
   `element_keep` 让宿主挂上的元素（标记与火层）不被它参与的反应消耗。
   元素构筑牌另带一行 `skill_element`：装在本体上时只有这一行生效（普攻从每套连击第 2 拳起挂上该元素），装在技能上时这一行不生效（`CollectCardEffects`、`LDSkillCraft::SitsOnBody`）。

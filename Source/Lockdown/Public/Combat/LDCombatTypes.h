@@ -585,6 +585,9 @@ struct FLDCombatCueFacts
     UPROPERTY() int64 LastDealtAtMs=0;               // 0 = nothing landed in this life
     UPROPERTY() uint8 LastDealtLook=0;               // ELDObservedHitLook
     UPROPERTY() uint8 LastDealtFlags=0;              // LDObservation::EHitFlags
+    // The receipt's blow came from a supersonic skill flight (LDSkillCraft::EFlightTier): it holds and kicks like a critical
+    // hit (LDHitFeel::ConfirmOf).
+    UPROPERTY() bool bLastDealtSupersonic=false;
     // Owner-only receipts of damage over time (burn ticks, periodic pulses), which never stamp the receipt above. Each is a
     // ring of LDCombatCues::PeriodicSlots rows written at Serial % slots (Serial counts every row of this life), so a
     // replication carries only the rows that changed.

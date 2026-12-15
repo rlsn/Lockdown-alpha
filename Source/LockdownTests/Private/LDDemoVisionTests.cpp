@@ -1587,15 +1587,17 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
         FLDWorldView Sent = Full;
         auto& Bolt = Sent.Projectiles[0];
         Bolt.Look = ELDObservedProjectileLook::SkillProjectile;
-        Bolt.FlightVisual = LDObservation::ExtendedSkillFlight | LDObservation::OngoingSkillFlight;
+        Bolt.FlightVisual = LDObservation::ExtendedSkillFlight | LDObservation::OngoingSkillFlight
+            | uint8(3 << LDObservation::FlightTierShift);
         FLDWorldView Received;
-        TestTrue(TEXT("Visible directional flight retains both visual flags on the wire"),
-            Wire(Sent, Received) && !Received.Projectiles.IsEmpty() && Received.Projectiles[0].FlightVisual == Bolt.FlightVisual);
+        TestTrue(TEXT("Visible directional flight retains its visual flags and speed look on the wire"),
+            Wire(Sent, Received) && !Received.Projectiles.IsEmpty() && Received.Projectiles[0].FlightVisual == Bolt.FlightVisual
+            && LDObservation::FlightTierOf(Received.Projectiles[0].FlightVisual) == 3);
         FString Reason;
         Bolt.Look = ELDObservedProjectileLook::Chalk;
         TestFalse(TEXT("Other flight looks decline directional visual flags"), LDObservation::ValidateProjectile(Bolt, Reason));
         Bolt.Look = ELDObservedProjectileLook::SkillProjectile;
-        Bolt.FlightVisual = 4;
+        Bolt.FlightVisual = 16;
         TestFalse(TEXT("Unknown flight presentation bits are refused"), LDObservation::ValidateProjectile(Bolt, Reason));
     }
     TestTrue(TEXT("A full set of flights round-trips"), Wire(Full, Read) && Read.Projectiles.Num() == LDObservation::MaxProjectiles);

@@ -633,6 +633,25 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
             Effect.DurationMs=FMath::Max<int64>(1,FMath::RoundToInt64(Distance*1000./(Speed+Terms.TravelSpeedBonusCmPerSec)));
         }
     }
+    // 势大力沉: a learned directional flight faster than its slot's blank adds flight damage and first-contact push; what a
+    // 非攻击 slot adds to its speed does not count (only the multiplier terms above 0 apply, as ApplyPassives grows them).
+    if (Source.Kind==ELDCombatSourceKind::Learned && Content && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile)
+    {
+        const FLDDemoAbilityDefinition* Blank=nullptr;
+        FString LookupError;
+        if (Content->FindAbilityByName(Source.DefinitionId,Blank,LookupError) && Blank
+            && Blank->Target.Mode==ELDDemoTargetMode::DirectionProjectile)
+        {
+            const FLDDemoContentParameters& P=Content->Get().Parameters;
+            Terms.BlankFlightCmPerSec=Cm(Blank->Target.ProjectileSpeedCmPerSec);
+            const int64 NonAttackBp=bNonAttack ? FMath::Max<int64>(P.NonAttack.DirectionSpeedBp,0) : 0;
+            const int64 GrownBp=FMath::Max<int64>(Passives.FlightBp,0), OwnBp=FMath::Max<int64>(Passives.FlightBp-NonAttackBp,0);
+            const double Speed=FlightSpeedCmPerSec(Terms.Target,Values)*double(10000+OwnBp)/double(10000+GrownBp);
+            const LDSkillCraft::FKinetic Kinetic=LDSkillCraft::Kinetic(P.Flight,Speed,Terms.BlankFlightCmPerSec);
+            Terms.KineticDamageBp=Kinetic.DamageBp;
+            Terms.KineticPushBp=Kinetic.PushBp;
+        }
+    }
     if (Values.CooldownMs<0 || Terms.PackageScaleBp<=0 || Terms.DashScaleBp<=0 || Terms.CooldownScaleBp<0)
     {
         Error=FString::Printf(TEXT("The cards on %s compile to a negative cooldown or a non-positive multiplier."),*LDLog::Source(Source));
@@ -938,13 +957,16 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
         }
     }
     // #345 card_let_bullets_fly: flying skills and basic_projectile gain +ratio per distance traveled up to max_ratio.
-    // A knocked body's impact counts its flight the same way (rule 1).
+    // A knocked body's impact counts its flight the same way (rule 1). 势大力沉 adds its kinetic damage under the same key
+    // (one multiplier, at most SKILL.FlightDamageCap).
     if (Hit.FlightDistanceCm>0. && !Hit.bRider)
     {
         int64 FlightBp=0;
         FName FlightKey;
         const FLDReleaseCardSnapshot* ReleaseCards=Hit.CastLedger ? Hit.CastLedger->ReleaseCards.Get() : nullptr;
         if (!FlightAmpBp(*Source,Hit.Source,ReleaseCards,Hit.FlightDistanceCm,FlightBp,FlightKey,Error)) { return false; }
+        FlightBp=LDSkillCraft::FlightDamageBp(Content->Get().Parameters.Flight,FlightBp,Hit.KineticDamageBp);
+        if (FlightBp>0 && FlightKey.IsNone()) { FlightKey=FName(TEXT("flight_kinetic")); }
         if (FlightBp>0) { Out.Add({FlightKey,FlightBp}); }
     }
     return true;

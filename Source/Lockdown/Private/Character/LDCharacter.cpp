@@ -280,7 +280,7 @@ void ALDCharacter::Tick(float Delta)
         }
         if (LDHitFeel::TakeFreshReceipt(ConfirmedAtMs,View.Cues.LastDealtAtMs,NowMs))
         {
-            const LDHitFeel::FConfirm Confirm=LDHitFeel::ConfirmOf(LDHitFeel::Read(),View.Cues.LastDealtFlags);
+            const LDHitFeel::FConfirm Confirm=LDHitFeel::ConfirmOf(LDHitFeel::Read(),View.Cues.LastDealtFlags,View.Cues.bLastDealtSupersonic);
             // The server time only judges the receipt; the layers start now, together with the confirmation sounds.
             Body->SetConfirm(0.f,Confirm.StopSeconds,Confirm.SparkScale);
             KickAge=0.f;

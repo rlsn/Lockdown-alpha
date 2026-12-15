@@ -3870,7 +3870,12 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         };
         for (const auto& Ref : {Caster, Target})
         { if (!F.Actor(Ref).ConfigureDemoMovement(*F.Catalog, Error)) { Test.AddError(Error); return false; } }
-        F.Place(Caster, 400. - Offset + .24 * WalkMs, 0.);
+        // At 4,000 cm/s the directional Q needs about 76 ms to reach a body 400 cm away, one authority step more than the old
+        // near-instant flight: it is pressed one step earlier (Flight) so contact stays two seconds into the reading. A ground
+        // W precast before it (windup and delay 600 ms) would land in the same step as a Q pressed after its windup, so those
+        // trials shoot from just outside the gate instead, close enough for the flight to land within the step.
+        const bool bPrecast = Follow == EFollow::SetUp;
+        F.Place(Caster, bPrecast ? 255. : 400. - Offset + .24 * WalkMs, 0.);
         F.Place(Target, -Offset, 0.);
         if (Follow == EFollow::Blocked)
         {
@@ -3943,6 +3948,7 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         const bool bVanish = Defence && FName(Defence) == TEXT("build_vanish");
         double PushCm = 0;
         const int64 End = (Follow == EFollow::LastInstant || Follow == EFollow::TooLate) ? Start + 3000 : Due;
+        const int64 Flight = bLock || bPrecast ? 0 : 50;
         for (int64 At = Start; At <= End; At += 50)
         {
             F.World->Tick(LEVELTICK_TimeOnly, .055f);
@@ -3953,8 +3959,8 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
                     {
                         auto* Move = CastChecked<ULDCharacterMovementComponent>(F.Actor(Ref).GetCharacterMovement());
                         // Continue a partial run through windup: the push must still use the earlier admission sample.
-                        const bool bWalk = Ref == Caster && WalkMs > 0 && At - Start > 1750 - WalkMs
-                            && At - Start <= (WalkMs == 500 ? 1950 : 1750);
+                        const bool bWalk = Ref == Caster && WalkMs > 0 && At - Start > 1750 - Flight - WalkMs
+                            && At - Start <= (WalkMs == 500 ? 1950 : 1750) - Flight;
                         if (!Move->AdvanceAuthorityMovement(Mode.AuthorityStep, Ref, bWalk ? -FVector::ForwardVector : FVector::ZeroVector, Permit, Error)) { return false; }
                     }
                     return true;
@@ -3962,11 +3968,11 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
                 || !Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Actions, [&](const auto& Permit)
                 {
                     const int64 Time = At - Start;
-                    const bool bDefend = Defence && Time == 1750;
+                    const bool bDefend = Defence && Time == 1750 - Flight;
                     const bool bFollow = ((Follow == EFollow::React || Follow == EFollow::Blocked) && Time == 2050)
                         || (Follow == EFollow::SetUp && Time == 1450)
-                        || (Follow == EFollow::LastInstant && Time == 2650) || (Follow == EFollow::TooLate && Time == 2700);
-                    if (bFollow || Time == (bSnare && !bLock ? 1650 : 1750))
+                        || (Follow == EFollow::LastInstant && Time == 2650 - Flight) || (Follow == EFollow::TooLate && Time == 2700 - Flight);
+                    if (bFollow || Time == (bSnare && !bLock ? 1650 : 1750) - Flight)
                     {
                         const auto Press = [&](const FLDCombatBodyRef& Ref, ELDCombatTargetKind Kind)
                         {
@@ -6578,7 +6584,10 @@ bool FLDDirectionalSkillReachTest::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     const TCHAR* Active = TEXT("craft_q_directional");
-    const auto CheckRelease = [&](const TCHAR* SkillCard, int32 BasicCm, int32 ExpectedFlightCm, double ExpectedSpeed, bool bFan=false)
+    // 势大力沉 and the speed look ride on the launched flight: ExpectedTier (LDSkillCraft::EFlightTier) and the kinetic damage
+    // and first-contact push (bp) of its speed over the 4,000 cm/s blank.
+    const auto CheckRelease = [&](const TCHAR* SkillCard, int32 BasicCm, int32 ExpectedFlightCm, double ExpectedSpeed, bool bFan=false,
+        uint8 ExpectedTier=0, int64 ExpectedKineticBp=0, int64 ExpectedPushBp=0)
     {
         FFixture F;
         if (!F.Init(*this, true)) { return false; }
@@ -6613,14 +6622,18 @@ bool FLDDirectionalSkillReachTest::RunTest(const FString& Parameters)
             TestTrue(Case + TEXT(" emits a skill projectile"), Shot.bSkillProjectile);
             TestEqual(Case + TEXT(" flies the distance shown by the HUD"), Shot.RangeCm, double(Q->RangeCm));
             TestEqual(Case + TEXT(" applies the flight speed factor once"), Shot.SpeedCmPerSec, ExpectedSpeed, .01);
+            TestEqual(Case + TEXT(" shows its speed look"), Shot.Payload.FlightTier, ExpectedTier);
+            TestEqual(Case + TEXT(" adds the kinetic flight damage"), Shot.Payload.KineticDamageBp, ExpectedKineticBp);
+            TestEqual(Case + TEXT(" pushes its first contact farther"), Shot.KineticPushBp, ExpectedPushBp);
         }
         return true;
     };
-    bool bOk = CheckRelease(nullptr, 250, 800, 9000.);
-    bOk &= CheckRelease(nullptr, 500, 800, 9000.);
-    bOk &= CheckRelease(TEXT("card_long_reach"), 250, 1040, 14400.);
-    bOk &= CheckRelease(TEXT("card_long_reach"), 250, 1040, 14400., true);
-    bOk &= CheckRelease(TEXT("build_bulldozer"), 250, 700, 3150.);
+    // The 4,000 cm/s blank; 站远点 +60% is 1.6x (six 10% steps: +30% damage, +18% push, supersonic); 推土机 x0.35 is heavy.
+    bool bOk = CheckRelease(nullptr, 250, 800, 4000.);
+    bOk &= CheckRelease(nullptr, 500, 800, 4000.);
+    bOk &= CheckRelease(TEXT("card_long_reach"), 250, 1040, 6400., false, 3, 3000, 1800);
+    bOk &= CheckRelease(TEXT("card_long_reach"), 250, 1040, 6400., true, 3, 3000, 1800);
+    bOk &= CheckRelease(TEXT("build_bulldozer"), 250, 700, 1400., false, 1, 0, 0);
     return bOk;
 }
 
@@ -9414,6 +9427,83 @@ bool FLDCombatLibraryKnockedFlightTest::RunTest(const FString& Parameters)
             && Pending[0].PackageScaleBp == 3000 && Pending[0].bAddedDamage && Pending[0].FlightDistanceCm == 0);
         const int64 Before = F.Body(Target).Resources.HpP2;
         bGood &= TestTrue(TEXT("The crash settles: ") + Error, F.Flush(Error) && F.Body(Target).Resources.HpP2 < Before);
+    }
+    return bGood;
+}
+
+// 势大力沉 (SKILL.Kinetic*, SKILL.FlightDamageCap): every whole 10% a learned flight's speed stands above its slot's blank adds
+// +5% flight damage and +3% first-contact push (at most +20%); what a 非攻击 slot adds to the speed counts for nothing; with
+// 让子弹飞 it is one flight multiplier, at most +65%. The speed look reads the whole speed over the blank.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryKineticFlightTest, "Lockdown.Rules.Combat.Library.KineticFlight",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryKineticFlightTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using ETier = LDSkillCraft::EFlightTier;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoFlightParameters& P = F.Catalog->Get().Parameters.Flight;
+    const LDSkillCraft::FKinetic Fast = LDSkillCraft::Kinetic(P, 6400., 4000.);
+    bool bGood = TestTrue(TEXT("1.6x the blank: six whole steps, +30% damage, +18% push"),
+        Fast.Steps == 6 && Fast.DamageBp == 3000 && Fast.PushBp == 1800);
+    bGood &= TestTrue(TEXT("Only whole steps count; at or below the blank nothing"), LDSkillCraft::Kinetic(P, 4399., 4000.).Steps == 0
+        && LDSkillCraft::Kinetic(P, 4000., 4000.).Steps == 0 && LDSkillCraft::Kinetic(P, 1400., 4000.).Steps == 0);
+    const LDSkillCraft::FKinetic Huge = LDSkillCraft::Kinetic(P, 20000., 4000.);
+    bGood &= TestTrue(TEXT("The push stops at +20%, the damage at +65%"), Huge.PushBp == 2000 && Huge.DamageBp == 6500);
+    bGood &= TestEqual(TEXT("让子弹飞 +60% and kinetic +30% share the +65% cap"), LDSkillCraft::FlightDamageBp(P, 6000, 3000), int64(6500));
+    const auto Tier = [&P](double Speed) { return LDSkillCraft::FlightTierOf(P, Speed, 4000.); };
+    bGood &= TestTrue(TEXT("Speed looks: heavy below 0.8x, standard to 1.25x, fast to 1.6x, supersonic from 1.6x"),
+        Tier(1400.) == ETier::Heavy && Tier(3199.) == ETier::Heavy && Tier(3200.) == ETier::Standard && Tier(4999.) == ETier::Standard
+        && Tier(5000.) == ETier::Fast && Tier(6399.) == ETier::Fast && Tier(6400.) == ETier::Supersonic);
+
+    const TCHAR* Host = TEXT("craft_q_directional");
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    for (const bool bLongReach : {false, true})
+    for (const bool bNonAttack : {false, true})
+    {
+        FFixture G;
+        if (!G.Init(*this)) { return false; }
+        const FLDCombatBodyRef Caster = G.AddBody();
+        TArray<FCard> Cards;
+        if (bLongReach) { Cards.Add({TEXT("card_long_reach"), ELDCardTargetKind::Skill, FName(Host)}); }
+        if (!InstallCards(*this, G, Caster, 6, Cards)) { return false; }
+        if (bNonAttack) { G.Body(Caster).AttributeProjection.NonAttackActives.Add(FName(Host)); }
+        FLDCombatActiveTerms Terms;
+        FString Error;
+        if (!ActiveTerms(*this, G, Host, Terms)
+            || !TestTrue(TEXT("The host compiles: ") + Error, FAccess::Compile(*G.Driver, G.Body(Caster).AttributeProjection, Source, Terms, Error)))
+        { return false; }
+        const FString Case = FString::Printf(TEXT("%s%s"), bLongReach ? TEXT("站远点") : TEXT("bare"), bNonAttack ? TEXT(" 非攻击") : TEXT(""));
+        bGood &= TestTrue(Case + TEXT(": the blank flies 4,000 cm/s and every speed term adds to it"),
+            Terms.BlankFlightCmPerSec == 4000. && FMath::IsNearlyEqual(Cm(Terms.Target.ProjectileSpeedCmPerSec),
+                4000. * (1. + (bLongReach ? .6 : 0.) + (bNonAttack ? .6 : 0.)), .01));
+        bGood &= TestTrue(Case + TEXT(": only the cards' speed is kinetic, never the 非攻击 slot's"),
+            Terms.KineticDamageBp == (bLongReach ? 3000 : 0) && Terms.KineticPushBp == (bLongReach ? 1800 : 0));
+    }
+
+    // The hit: one flight key, the sum capped.
+    for (const bool bLetFly : {false, true})
+    {
+        FFixture G;
+        if (!G.Init(*this)) { return false; }
+        const FLDCombatBodyRef Holder = G.AddBody(), Target = G.AddBody();
+        TArray<FCard> Cards;
+        if (bLetFly) { Cards.Add({TEXT("build_let_fly"), ELDCardTargetKind::Skill, FName(Host)}); }
+        if (!InstallCards(*this, G, Holder, 6, Cards)) { return false; }
+        FLDCombatHit Hit = FFixture::Hit(Holder, Target, 10000);
+        Hit.Source = Source;
+        Hit.bDirectAbilityDamage = true;
+        Hit.KineticDamageBp = 3000;
+        Hit.FlightDistanceCm = 500.;
+        // build_let_fly: +6% each 100 cm, at most +60%.
+        bGood &= TestEqual(bLetFly ? TEXT("+30% flown and +30% kinetic add") : TEXT("Kinetic alone"), FactorBp(*this, G, Holder, Target, Hit, 1000),
+            int64(bLetFly ? 6000 : 3000));
+        Hit.FlightDistanceCm = 1000.;
+        bGood &= TestEqual(bLetFly ? TEXT("+60% flown and +30% kinetic stop at +65%") : TEXT("Kinetic alone, any distance"),
+            FactorBp(*this, G, Holder, Target, Hit, 1000), int64(bLetFly ? 6500 : 3000));
+        Hit.bRider = true;
+        bGood &= TestEqual(TEXT("A rider takes no flight factor"), FactorBp(*this, G, Holder, Target, Hit, 1000), int64(0));
     }
     return bGood;
 }

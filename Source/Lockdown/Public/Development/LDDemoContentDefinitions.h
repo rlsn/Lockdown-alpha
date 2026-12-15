@@ -567,6 +567,26 @@ struct FLDDemoNonAttackParameters
     UPROPERTY() int64 SelfGainBp = 0;
 };
 
+// 势大力沉 and the flight look (LDSkillCraft::Kinetic, LDSkillCraft::FlightTierOf): every whole KineticStepBp a learned
+// directional flight's speed stands above its slot's blank speed (the 非攻击 slot's speed left out) adds
+// KineticDamagePerStepBp to its hits' flight damage factor (the key it shares with projectile_flight_amp, the sum at most
+// FlightDamageCapBp) and KineticPushPerStepBp to its first contact's push (at most KineticPushCapBp). The look reads the
+// whole flight speed over the blank: heavy below HeavyBelowBp, fast from FastFromBp, supersonic from SupersonicFromBp.
+USTRUCT()
+struct FLDDemoFlightParameters
+{
+    GENERATED_BODY()
+
+    UPROPERTY() int64 KineticStepBp = 0;
+    UPROPERTY() int64 KineticDamagePerStepBp = 0;
+    UPROPERTY() int64 KineticPushPerStepBp = 0;
+    UPROPERTY() int64 FlightDamageCapBp = 0;
+    UPROPERTY() int64 KineticPushCapBp = 0;
+    UPROPERTY() int64 HeavyBelowBp = 0;
+    UPROPERTY() int64 FastFromBp = 0;
+    UPROPERTY() int64 SupersonicFromBp = 0;
+};
+
 USTRUCT()
 struct FLDDemoContentParameters
 {
@@ -589,6 +609,7 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 SkillGrowthPerLevelBp = 0;
     UPROPERTY() int64 BlankDamageGrowthPerLevelBp = 0;
     UPROPERTY() FLDDemoNonAttackParameters NonAttack;
+    UPROPERTY() FLDDemoFlightParameters Flight;
     UPROPERTY() FLDDemoSkillRankParameters SkillRanks;
     UPROPERTY() FLDDemoMomentumParameters Momentum;
     UPROPERTY() FLDDemoComboParameters Combo;

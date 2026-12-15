@@ -69,6 +69,12 @@
 
 ## 构筑预览与弹速
 
-构筑页有本人属性时将其传给 `LDHUD::CraftTerms`，用于膀大腰圆的范围、助跑的速度等属性项。方向技能实际发射与评估预判共用 `LDCombatSourceRules::FlightSpeedCmPerSec`：先取构筑编译后的速度，再应用一次 `flight` 倍率。同次多发共用这次释放的速度。
+构筑页有本人属性时将其传给 `LDHUD::CraftTerms`，用于膀大腰圆的范围、助跑的速度等属性项。方向技能实际发射、构筑预览、正式对局 AI 的预判与评估预判共用 `LDCombatSourceRules::FlightSpeedCmPerSec`：先取构筑编译后的速度，再应用一次 `flight` 倍率。同次多发共用这次释放的速度。Q/W/E 方向白板的裸弹速是 `content.json` 里的 4,000 cm/s，站远点、助跑、推土机等弹速牌都在它上面合成。
+
+**势大力沉**（原生规则，不是牌，`LDSkillCraft::Kinetic`）：学会的方向技能编译完（`CompileRelease` 末尾）按实际弹速比该槽白板裸速（`FLDCombatActiveTerms::BlankFlightCmPerSec`）高出的完整 `SKILL.KineticSpeedStepRatio` 档数，
+每档给命中 `SKILL.KineticDamagePerStep` 的飞行伤害（`FLDCombatHit::KineticDamageBp`）与首个被撞身体 `SKILL.KineticPushPerStep` 的击退（`FLDCombatProjectile::KineticPushBp`，上限 `SKILL.KineticPushCap`；拉、推着走不加）。
+非攻击槽加的弹速不算（只按卡牌与属性的弹速项计档）；低于白板不扣。飞行伤害与让子弹飞同一个乘区键相加，合计至多 `SKILL.FlightDamageCap`（`LDSkillCraft::FlightDamageBp`，`HitFactors`）。
+构筑页的伤害明细把两者列在同一乘区（让子弹飞一行、势大力沉一行），改牌对比列出“势大力沉 命中伤害”的变化。
 
 观察者只沿获准的轨迹样本显示弹道。Niagara 的 `User.ProjectileSpeedCmPerSec` 只决定特效内部运动；`ALDObservedProjectileProxy` 按粒子年龄反向偏移发射源，让核心跟随采样位置，不用特效参数决定命中时间。
+弹道的速度外观（`FLDObservedProjectileView::FlightVisual` 第 2–3 位，`LDSkillCraft::FlightTierOf`）按整段弹速比白板裸速分档：低于 `PRESENTATION.FlightHeavyBelowRatio` 重慢，`PRESENTATION.FlightFastRatio` 起破风，`PRESENTATION.FlightSupersonicRatio` 起超音速，其余标准；表现见 [VFX](VFX.md#5-表现绑定契约) 与[音频手册](AUDIO_AND_FEEL.md#2-事件同步契约)。

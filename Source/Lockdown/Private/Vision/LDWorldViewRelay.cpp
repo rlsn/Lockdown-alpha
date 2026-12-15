@@ -936,6 +936,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     const FLinearColor Color=Effect.bOwn ? FMath::Lerp(ObservedEffectColor(Effect.Look),FLinearColor(.08f,.85f,.6f),.5f)
         : ObservedEffectColor(Effect.Look);
     if (ShownLook==ELook::SkillProjectile && !bSkillFlight) { Trail->Restart(bFlight); }
+    if (!bSkillFlight) { ClearFlightWake(); }
     ShownLook=Effect.Look;
     ShownRadius=Effect.RadiusCm; ShownInnerRadius=Effect.InnerRadiusCm; ShownAngle=Effect.AngleDegrees;
     ShownLength=Effect.LengthCm;bShownOwn=Effect.bOwn;ShownElements=Effect.Elements;
@@ -965,6 +966,10 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
                 Particles->SetVariableBool(TEXT("User.ExtendFlightCore"),(Effect.FlightVisual & LDObservation::ExtendedSkillFlight)!=0);
                 FlightCoreSpeedCmPerSec=ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec();
                 Particles->SetVariableFloat(TEXT("User.ProjectileSpeedCmPerSec"),float(FlightCoreSpeedCmPerSec));
+                // The speed look fattens or thins the body across its local +Y heading only, so its core keeps its travel.
+                ShownFlightTier=LDObservation::FlightTierOf(Effect.FlightVisual);
+                const float Width=LDSliceVfx::FlightTierLookOf(ShownFlightTier).WidthScale;
+                Particles->SetRelativeScale3D(FVector(Width,1.f,Width));
                 Particles->SetupAttachment(RootComponent);
                 // Its core travels in local +Y at the artist's speed. Present() positions the source, not the mesh.
                 Particles->SetAbsolute(true,true,false);
@@ -1270,6 +1275,9 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
         Points.Reset();
         FlightPresentationOffset=-1.;
         FlightSimulatedAge=0.f;
+        ClearFlightWake();
+        ShownFlightTier=0;
+        NextFlightDustAtSec=-1.;
         FlightVisualStartSec=SampledAtServerSec - ((Projectile.FlightVisual & LDObservation::OngoingSkillFlight)
             ? LDObservation::SkillFlightEntryAgeSeconds : 0.);
         SetActorLocationAndRotation(Point.Location, FRotator(0, Point.Yaw, 0));
@@ -1311,6 +1319,7 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
         || ShownInnerRadius!=Projectile.InnerRadiusCm || ShownAngle!=Projectile.AngleDegrees
         || ShownLength!=Projectile.LengthCm || bShownOwn!=Projectile.bOwn || ShownElements!=Projectile.Elements) { ApplyLook(Projectile); }
     if ((bAppear || bWasAreaWarning) && !bAreaWarning) { PlayBurst(false); }
+    if (bAppear && Projectile.Look==ELDObservedProjectileLook::SkillProjectile) { PlayFlightTier(Projectile, Point.Location); }
     if (ObservedHandle != Projectile.Handle) { ShownCue=0; ShownCueAtServerSec=-1; }
     PlayCue(Projectile, SampledAtServerSec);
     ObservedHandle = Projectile.Handle;
@@ -1386,6 +1395,7 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
             if (FlightSimulatedAge>Age+UE_SMALL_NUMBER)
             { Particles->SetWorldLocation(Pose.Location-ShownHeading.Vector()*(FlightCoreSpeedCmPerSec*FlightSimulatedAge)); }
         }
+        PresentFlightTier(Pose.Location, AtServerSec);
     }
     else if (const ULDImpactFxSubsystem* Follow=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr; Follow && IsValid(Particles))
     { Follow->MoveEffect(Particles,IsObservedFlight(ShownLook)&&Trail ? Trail->GetComponentLocation() : GetActorLocation(),ShownHeading); }
@@ -1525,6 +1535,47 @@ void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
     else { Impacts->Kit(GetActorLocation(),Burst,*this); }
 }
 
+void ALDObservedProjectileProxy::ClearFlightWake()
+{
+    if (IsValid(FlightWake)) { FlightWake->DestroyComponent(); }
+    FlightWake=nullptr;
+}
+
+void ALDObservedProjectileProxy::PlayFlightTier(const FLDObservedProjectileView& Projectile, const FVector& At)
+{
+    ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
+    if (!Impacts || IsHidden()) { return; }
+    const uint8 Tier=LDObservation::FlightTierOf(Projectile.FlightVisual);
+    // Its whistle and boom play whatever the effect strength, as a creation's sound does.
+    LDAudioFeel::FlightTier(*this, Projectile.bOwn, Tier, At);
+    // The sonic ring only at a launch seen from its start, across the path (its ring plane faces the heading).
+    const LDSliceVfx::FFlightTierLook Look=LDSliceVfx::FlightTierLookOf(Tier);
+    if (Look.BoomRingScale>0.f && (Projectile.FlightVisual & LDObservation::OngoingSkillFlight)==0)
+    {
+        const float Yaw=float(Projectile.Heading)/65536.f*360.f;
+        Impacts->PlayPack(LDSliceVfx::EPack::DustRing, At, Look.BoomRingScale, FRotator(90.f, Yaw, 0.f));
+    }
+}
+
+void ALDObservedProjectileProxy::PresentFlightTier(const FVector& At, double AtServerSec)
+{
+    const LDSliceVfx::FFlightTierLook Look=LDSliceVfx::FlightTierLookOf(ShownFlightTier);
+    ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
+    // Decoration under the relay's budget (ShowDecor): dropped first in a crowded fight, never the flight's body.
+    if (!Impacts || IsHidden() || !bDecorShown || Impacts->LocalEffectScale()<=0.f) { ClearFlightWake(); return; }
+    if (Look.WakeWidth>0.f)
+    {
+        const FVector Behind=At-ShownHeading.Vector().GetSafeNormal2D()*FlightWakeLengthCm;
+        FlightWake=Impacts->ShowLoop(*RootComponent, FlightWake, LDSliceVfx::ESystem::DashWake, Behind, At, Look.WakeTint, Look.WakeWidth,
+            1.f, .4f, bShownOwn);
+    }
+    if (Look.DustEverySeconds>0.f && AtServerSec>=NextFlightDustAtSec)
+    {
+        NextFlightDustAtSec=AtServerSec+Look.DustEverySeconds;
+        Impacts->PlayPack(LDSliceVfx::EPack::DustRing, Impacts->FloorUnder(At)+FVector(0,0,4), Look.DustScale);
+    }
+}
+
 void ALDObservedProjectileProxy::PlayCue(const FLDObservedProjectileView& Effect, double SampledAtServerSec)
 {
     if (UsesSlateIndicator(Effect.Look) || bAreaWarning || Effect.Cue==0 || Effect.CueAgePlusOneMs==0) { return; }
@@ -1590,6 +1641,7 @@ bool ALDObservedProjectileProxy::FinishSkillFlightParticles()
 
     // Retire the gameplay handle now. The same emitter instances keep their existing particles and world transform.
     ObservedHandle.Invalidate();
+    ClearFlightWake();
     SetActorHiddenInGame(false);
     for (const auto& Emitter : Instance->GetEmitters())
     {
@@ -1629,6 +1681,9 @@ void ALDObservedProjectileProxy::Park()
     ReleaseGhost();
     for (UNiagaraComponent* Loop : ElementLoops) { if (IsValid(Loop)) { Loop->DestroyComponent(); } }
     ElementLoops.Reset();
+    ClearFlightWake();
+    ShownFlightTier=0;
+    NextFlightDustAtSec=-1.;
     bDecorShown=true;
     LaidAt=FVector(TNumericLimits<double>::Max());
     Shape->ClearInstances();
