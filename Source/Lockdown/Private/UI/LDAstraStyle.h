@@ -1,10 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+namespace LDUIPaint { struct FContext; }
 
 // Opt-in surfaces only: the workshop and its shared widgets retain their broadcast inks.
 namespace LDAstra
 {
+    void GlassPanel(const LDUIPaint::FContext& Paint,int32 Layer,const FBox2D& Box,float Lit=0.f,float Opacity=1.f);
     inline const FLinearColor Ink(FColor(12,26,34));
     inline const FLinearColor Deep(FColor(9,21,27));
     inline const FLinearColor Linen(FColor(245,243,231));

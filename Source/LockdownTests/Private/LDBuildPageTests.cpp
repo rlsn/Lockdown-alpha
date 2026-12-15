@@ -219,6 +219,14 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
                 {return Box.Hit.Kind!=ULDWorkshop::EHit::Tab||L.Card.Min.Y>=Box.Box.Max.Y;}));
         }
         Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
+        Page->ProbeClick(ULDWorkshop::EHit::Rules,INDEX_NONE,1);
+        Frame(Case);
+        TestEqual(At+TEXT(": both element choices plus back and the shield are hit-testable"),Count(ULDWorkshop::EHit::Pair),12);
+        Page->ProbeClick(ULDWorkshop::EHit::Pair,0,1);
+        Page->ProbeClick(ULDWorkshop::EHit::Pair,1,3);
+        Frame(Case);
+        TestTrue(At+TEXT(": pair preview fits above the action bar"),L.Tree.bIsValid&&(!L.Band.bIsValid||L.Tree.Max.Y<L.Band.Min.Y));
+        TestTrue(At+TEXT(": escape returns to the same tab"),Page->CancelInteraction()&&Page->ShownTab()==Shown);
         Frame(Case);
         TestTrue(At+TEXT(": the smallest text (15 design px) keeps 10 physical px"),15.f*L.F*L.K>=9.9f);
         if(Shown==ULDWorkshop::ETab::Offers)
@@ -663,7 +671,8 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Dragging overrides the recommendation"),Page->PreviewOf().Host,Recommended==1?2:1);
         Page->PinDrag(1,0,3);
         TestEqual(TEXT("A locked target never falls back to the suggested skill"),Page->PreviewOf().Host,INDEX_NONE);
-        Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);Page->PinDrag(INDEX_NONE,INDEX_NONE,INDEX_NONE);
+        Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+        TestTrue(TEXT("Escape consumes the drag, not the open page"),Page->CancelInteraction()&&!Page->CancelInteraction()&&Page->IsOpen());
         TestTrue(TEXT("Cancel clears the row without submitting or changing the build"),!Page->PreviewOf().Slot&&Sent.Num()==Before
             &&Page->View().Installed==Installed);
         Page->PinHover(EHit::Option,1,0);Input.bReadOnly=true;Show();

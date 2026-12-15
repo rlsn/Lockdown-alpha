@@ -111,7 +111,8 @@ public:
     // of an open delivery tree. Deliveries: a Q/W/E row's skill icon (opens its tree). Choice: a node of the open tree (Host
     // its row, Index the option). Sheet: a row of the 属性 tab (Index its row); SheetMode: its 现在 (0) / 只看永久 (1) switch.
     enum class EHit : uint8 { None, Batch, Option, Reroll, Stash, Tab, Hand, Row, Deliveries, Installed, Stat, Respec, Shop,
-        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice, Rules, Sheet, SheetMode, Skip };
+        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice, Rules, Sheet, SheetMode, Skip, Pair };
+    bool CancelInteraction();
     // Back: closes the open tree (nothing is sent). False when none was open.
     bool CloseTree();
     // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, show a
@@ -255,7 +256,7 @@ private:
     // Each strip group's first shown card (key Host*2+group) when its cards do not fit: the +N chip pages through them.
     TMap<int32,int32> StripFrom;
     // A press on this part keeps an open tree (its nodes and the icon that opened it); any other press only closes it.
-    static bool KeepsTreeOpen(EHit Kind){return Kind==EHit::Choice||Kind==EHit::Toggle||Kind==EHit::Deliveries;}
+    static bool KeepsTreeOpen(EHit Kind){return Kind==EHit::Choice||Kind==EHit::Toggle||Kind==EHit::Deliveries||Kind==EHit::Pair;}
     // A drag released or held over this part lands on its host's row (the skill icon is part of the row).
     static bool IsRowTarget(EHit Kind){return Kind==EHit::Row||Kind==EHit::Installed||Kind==EHit::Deliveries;}
     // The batch the player opened by its head last (it keeps its room when the others fold), and the batch the pick keys take:
@@ -389,8 +390,9 @@ private:
     // The tree under a row: the element of a card going onto it (from a batch's option or a library copy), or its delivery.
     struct FTree
     {
-        enum class EKind : uint8 { None, Element, Delivery };
+        enum class EKind : uint8 { None, Element, Delivery, Pair };
         EKind Kind=EKind::None;
+        int32 HeldElement=INDEX_NONE,IncomingElement=INDEX_NONE;
         int32 Host=INDEX_NONE;
         FName Card;
         FGuid Offer;
@@ -405,6 +407,7 @@ private:
     bool AskElement(int32 Host,FName Definition,const FGuid& Offer,int32 Option,FName Key);
     void Choose(int32 Index);
     void PaintTree(LDRingPaint::FPainter& P) const;
+    void PaintElementPair(LDRingPaint::FPainter& P) const;
     // The delivery choice of each Q/W/E skill (LDHUD::DeliveryPicker, memoized on ModelSerial), shown in its tree.
     const LDHUD::FDeliveryPicker* PickerOf(int32 HostIndex) const;
     mutable TArray<LDHUD::FDeliveryPicker> Pickers;

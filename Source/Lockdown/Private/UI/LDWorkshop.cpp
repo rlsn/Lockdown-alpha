@@ -26,6 +26,8 @@
 #include "UI/LDWidgets.h"
 #include "UI/LDWorldFeedback.h"
 #include "UI/LDWorkshopModel.h"
+#include "LDAstraStyle.h"
+#include "UI/LDUIPaint.h"
 #include "Vision/LDWorldViewRelay.h"
 
 using namespace LDBuildRing;
@@ -538,6 +540,14 @@ void PaintIcon(FPainter& P,EIcon Icon,FVector2D Min,float Size,const FLinearColo
 
 }
 
+// Match overlays use the workshop's material without changing the paint of any workshop page.
+void LDAstra::GlassPanel(const LDUIPaint::FContext& Paint,int32 Layer,const FBox2D& Box,float Lit,float Opacity)
+{
+    LDRingPaint::FPainter Painter(Paint.Elements,Paint.Geometry,Layer-1);
+    Painter.Opacity=Paint.Opacity;
+    Glass::Panel(Painter,Box,1.f,Lit,8.f,Opacity);
+}
+
 // ---- lifetime ------------------------------------------------------------------------------------------------------------
 
 TSharedRef<SWidget> ULDWorkshop::RebuildWidget()
@@ -770,7 +780,7 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     {
         Selected=NAME_None;Marked.Reset();bDragging=false;bPressing=false;DraggedOption=FHit();CloseTree();
         if(const TSharedPtr<SWidget> Widget=GetCachedWidget();Widget.IsValid()&&Widget->HasMouseCapture()
-            &&FSlateApplication::IsInitialized()){FSlateApplication::Get().ReleaseMouseCapture();}
+            &&FSlateApplication::IsInitialized()){FSlateApplication::Get().ReleaseAllPointerCapture();}
     }
     if(Previous==EMode::Open&&Mode!=EMode::Open)
     {
@@ -850,7 +860,7 @@ void ULDWorkshop::ApplyVisibility()
         // A press or drag under the veil is dropped, so its release cannot act on the hidden page; tab, page and selection stay.
         bPressing=false;bDragging=false;bDragFromRow=false;DraggedOption=FHit();PressHit=FHit();
         if(const TSharedPtr<SWidget> Widget=GetCachedWidget();Widget.IsValid()&&Widget->HasMouseCapture()
-            &&FSlateApplication::IsInitialized()){FSlateApplication::Get().ReleaseMouseCapture();}
+            &&FSlateApplication::IsInitialized()){FSlateApplication::Get().ReleaseAllPointerCapture();}
     }
     // The veiled page lays nothing out, so a ring released under it would keep its latch and open state: the next ring
     // would reuse the old centre and skip its own placement. The page's tab, page and selection stay.
@@ -1464,7 +1474,20 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     }
     // The open tree hangs under its row (a delivery tree under the row's chip), over the rows below, above the HUD band.
     L.Tree=FBox2D(ForceInit);
-    if(Tree.Kind!=FTree::EKind::None&&L.Rows.IsValidIndex(Tree.Host)&&L.Rows[Tree.Host].bIsValid)
+    if(Tree.Kind==FTree::EKind::Pair&&L.Right.bIsValid)
+    {
+        const FVector2D Corner=L.Right.Min;
+        L.Tree=BoxAt(Corner,FVector2D(WingWidth,386.f)*U);
+        Add(EHit::Pair,INDEX_NONE,INDEX_NONE,L.Tree);
+        const float Cell=(WingWidth-40.f)/Tree.Elements.Num();
+        for(int32 Row=0;Row<2;++Row)
+        {
+            for(int32 I=0;I<Tree.Elements.Num();++I)
+            {Add(EHit::Pair,Row,I,BoxAt(Corner+FVector2D(20.f+Cell*I,72.f+92.f*Row)*U,FVector2D(Cell-6.f,48.f)*U));}
+        }
+        Add(EHit::Pair,2,0,BoxAt(Corner+FVector2D(WingWidth-114.f,10.f)*U,FVector2D(94.f,36.f)*U));
+    }
+    else if(Tree.Kind!=FTree::EKind::None&&L.Rows.IsValidIndex(Tree.Host)&&L.Rows[Tree.Host].bIsValid)
     {
         const FBox2D Row=L.Rows[Tree.Host];
         float X0=Row.Min.X+(ContentX+18.f)*U,Y0=Row.Max.Y-6.f*U;
@@ -1482,7 +1505,9 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
         const int32 Nodes=Count+(bToggle?1:0);
         if(Nodes>0)
         {
-            const float TW=TreeWidth*U,TH=(TreePad*2.f+TreeHead+Nodes*TreeNode)*U;
+            const float TW=(bToggle?WingWidth:TreeWidth)*U;
+            const float TH=(TreePad*2.f+TreeHead+Nodes*TreeNode)*U+(bToggle?104.f*F:0.f);
+            if(bToggle){X0=float(L.Left.Min.X);}
             Y0=FMath::Clamp(Y0,HeadTop*U,FMath::Max(HeadTop*U,Floor-TH));
             L.Tree=FBox2D(FVector2D(X0,Y0),FVector2D(X0+TW,Y0+TH));
             // The panel itself keeps the pointer; each node is a choice.
@@ -1566,7 +1591,7 @@ void ULDWorkshop::LayoutCard()
         }
         return;
     }
-    if(Shown0.IsNone()){return;}
+    if(Shown0.IsNone()||Tree.Kind==FTree::EKind::Pair){return;}
     const FInfo Info=InfoOf(Shown0);
     if(Info.Name.IsEmpty()){return;}
     const float U=L.U,F=L.F;
@@ -1822,6 +1847,15 @@ const LDHUD::FDeliveryPicker* ULDWorkshop::PickerOf(int32 HostIndex) const
     }
     return &Pickers[HostIndex-1];
 }
+bool ULDWorkshop::CancelInteraction()
+{
+    if(!bDragging){return CloseTree();}
+    Selected=NAME_None;Hovered=FHit();DraggedOption=FHit();PressHit=FHit();PinnedOver=INDEX_NONE;
+    bDragging=bPressing=bDragFromRow=false;
+    if(const TSharedPtr<SWidget> Widget=GetCachedWidget();Widget.IsValid()&&Widget->HasMouseCapture()
+        &&FSlateApplication::IsInitialized()){FSlateApplication::Get().ReleaseAllPointerCapture();}
+    return true;
+}
 bool ULDWorkshop::CloseTree()
 {
     const bool bWas=Tree.Kind!=FTree::EKind::None;
@@ -1872,6 +1906,37 @@ void ULDWorkshop::Choose(int32 Index)
     }
     if(Storage.IsValid()&&!Picked.Key.IsNone()){Storage->DropOn(Picked.Key,Ring.Hosts[Picked.Host].Column,Picked.Replacing,Element);}
 }
+void ULDWorkshop::PaintElementPair(FPainter& P) const
+{
+    const float U=Layout.U,F=Layout.F;
+    const FBox2D& Box=Layout.Tree;
+    const auto At=[&](float X,float Y){return Box.Min+FVector2D(X,Y)*U;};
+    P.Text(TEXT("元素搭配"),At(20,26),Face(EFace::Heavy,21.f,F),Glass::Ice,FVector2D(0.,.5));
+    P.Text(TEXT("目标身上已有"),At(20,55),Face(EFace::Regular,16.f,F),Glass::Mist,FVector2D(0.,.5));
+    P.Text(TEXT("再打上"),At(20,146),Face(EFace::Regular,16.f,F),Glass::Mist,FVector2D(0.,.5));
+    for(const FBoxHit& Each:Layout.Boxes)
+    {
+        if(Each.Hit.Kind!=EHit::Pair||Each.Hit.Host==INDEX_NONE){continue;}
+        const bool bBack=Each.Hit.Host==2;
+        const bool bChosen=!bBack&&Each.Hit.Index==(Each.Hit.Host==0?Tree.HeldElement:Tree.IncomingElement);
+        const FLinearColor Ink=bBack?Glass::Mist:ElementInk(Tree.Elements[Each.Hit.Index]);
+        Glass::Panel(P,Each.Box,U,Focus()==Each.Hit?.65f:0.f);
+        if(bChosen){Glass::Rim(P,Each.Box,U,2.f,Ink);}
+        P.Text(bBack?FString(TEXT("返回")):LDHUD::ElementName(Tree.Elements[Each.Hit.Index]),Each.Box.GetCenter(),
+            Face(EFace::Bold,bBack?15.f:19.f,F),Ink,FVector2D(.5,.5));
+    }
+    if(!Tree.Elements.IsValidIndex(Tree.HeldElement)||!Tree.Elements.IsValidIndex(Tree.IncomingElement)){return;}
+    const auto Held=Tree.Elements[Tree.HeldElement],Incoming=Tree.Elements[Tree.IncomingElement];
+    const auto Reaction=LDCombatElements::ReactionOf(LDCombatElements::FromDemo(Held),LDCombatElements::FromDemo(Incoming));
+    const FString Name=LDTerms::ReactionTerm(uint8(Reaction));
+    P.Text(LDHUD::ElementName(Held)+TEXT(" + ")+LDHUD::ElementName(Incoming)+TEXT("  →  ")+(Name.IsEmpty()?TEXT("没有反应"):Name),
+        At(20,248),Face(EFace::Heavy,22.f,F),LDBroadcast::Gold,FVector2D(0.,.5));
+    const auto Font=Face(EFace::Regular,17.f,F);
+    const FString Rule=Name.IsEmpty()?TEXT("相同元素之间不会触发反应。"):LDTerms::ReactionExplanation(Name);
+    float Y=282.f;
+    for(const FString& Line:LDRingPaint::Wrap(Rule,Font,(WingWidth-40.f)*U,3))
+    {P.Text(Line,At(20,Y),Font,Glass::Ice);Y+=26.f*F/U;}
+}
 void ULDWorkshop::PaintTree(FPainter& P) const
 {
     const FLayout& L=Layout;
@@ -1882,6 +1947,7 @@ void ULDWorkshop::PaintTree(FPainter& P) const
     const FBox2D Box=L.Tree;
     P.Fill(RoundRect(Box,6.f*U),LDBroadcast::Ink.CopyWithNewOpacity(.94f));
     Glass::Rim(P,Box,U,1.f,Glass::Ice.CopyWithNewOpacity(.25f),6.f);
+    if(Tree.Kind==FTree::EKind::Pair){PaintElementPair(P);return;}
     // The root: the card going in (its tile rimmed dashed-ember like a place not yet taken) or the skill's key, then the ask.
     const float RootY=float(Box.Min.Y)+(TreePad+TreeHead*.5f)*U;
     float X=float(Box.Min.X)+TreePad*U;
@@ -1897,7 +1963,7 @@ void ULDWorkshop::PaintTree(FPainter& P) const
     else if(Ring.Hosts.IsValidIndex(Tree.Host))
     {
         X+=float(P.Text(Ring.Hosts[Tree.Host].Key,FVector2D(X,RootY),Face(EFace::Heavy,18.f,F),Glass::Ice,FVector2D(0.,.5)).X)+10.f*U;
-        P.Text(TEXT("选发射方式"),FVector2D(X,RootY),Face(EFace::Regular,15.f,F),Glass::Ember,FVector2D(0.,.5));
+        P.Text(TEXT("换投送"),FVector2D(X,RootY),Face(EFace::Regular,15.f,F),Glass::Ember,FVector2D(0.,.5));
     }
     // The branches: a trunk down from the root and one twig into each node.
     const float TrunkX=float(Box.Min.X)+(TreePad+12.f)*U;
@@ -1936,7 +2002,7 @@ void ULDWorkshop::PaintTree(FPainter& P) const
             TX+=float(P.Text(Option.Name,FVector2D(TX,MidY),Face(EFace::Heavy,17.f,F),Glass::Ice,FVector2D(0.,.5)).X)+10.f*U;
             // The current one shows only its ✓.
             if(Option.bCurrent){P.Text(TEXT("✓"),FVector2D(Node.Max.X-10.f*U,MidY),Face(EFace::Heavy,17.f,F),Glass::Ember,FVector2D(1.,.5));}
-            else
+            else if(!bHot)
             {
                 const float Right=float(Node.Max.X)-8.f*U;
                 P.Text(OneLine(Option.Line(Content),Face(EFace::Regular,14.f,F),FMath::Max(20.f*U,Right-TX)),FVector2D(TX,MidY),Face(EFace::Regular,14.f,F),Glass::Mist,FVector2D(0.,.5));
@@ -1967,12 +2033,17 @@ void ULDWorkshop::PaintTree(FPainter& P) const
                 P.Text(Word,Chip.GetCenter(),Font,bOn?Glass::Ember:Glass::Mist,FVector2D(.5,.5));
                 TX=float(Chip.Max.X)+8.f*U;
             }
-            if(bHot)
+            const bool bDelivery=Shown0.Kind==EHit::Choice&&Picker->Options.IsValidIndex(Shown0.Index)&&!Picker->Options[Shown0.Index].bCurrent;
+            const FString Detail=bDelivery?Picker->Options[Shown0.Index].Line(Content):LDHUD::NonAttackToggle(View0,Content,Picker->Slot).Line(Content);
+            if(bHot||bDelivery)
             {
-                const FString Line=LDHUD::NonAttackToggle(View0,Content,Picker->Slot).Line(Content);
-                P.Text(OneLine(Line,Face(EFace::Regular,14.f,F),FMath::Max(20.f*U,float(Node.Max.X)-8.f*U-TX)),FVector2D(TX,MidY),Face(EFace::Regular,14.f,F),Glass::Mist,FVector2D(0.,.5));
-                P.Fill(RectOf(FBox2D(FVector2D(Node.Min.X,Node.Min.Y+6.f*U),FVector2D(Node.Min.X+3.f*U,Node.Max.Y-6.f*U))),Glass::Ember);
+                const FString Action=bDelivery?TEXT("换为")+Picker->Options[Shown0.Index].Name:bNonAttack?TEXT("切回攻击"):TEXT("切为非攻击");
+                P.Text(Action,FVector2D(Node.Max.X-8.f*U,MidY),Face(EFace::Bold,16.f,F),Glass::Ember,FVector2D(1.,.5));
             }
+            const auto Font=Face(EFace::Regular,16.f,F);
+            float TY=float(Node.Max.Y)+6.f*U;
+            for(const FString& Line:LDRingPaint::Wrap(Detail,Font,float(Node.GetSize().X)-20.f*U,4))
+            {P.Text(Line,FVector2D(Node.Min.X+10.f*U,TY),Font,Glass::Ice);TY+=24.f*F;}
         }
     }
     P.Stroke({FVector2D(TrunkX,RootY+TreeHead*.5f*U-4.f*U),FVector2D(TrunkX,LastY)},2.f*U,Branch);
@@ -2293,6 +2364,21 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     switch(Hit.Kind)
     {
     case EHit::Rules:
+        if(!bRight&&Hit.Index==1)
+        {
+            Tree=FTree();Tree.Kind=FTree::EKind::Pair;
+            Tree.Elements={ELDDemoElement::Water,ELDDemoElement::Chill,ELDDemoElement::Fire,ELDDemoElement::Rot,ELDDemoElement::Electric};
+            LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+        }
+        return;
+    case EHit::Pair:
+        if(Tree.Kind!=FTree::EKind::Pair||bRight){return;}
+        if(Hit.Host==2){CloseTree();return;}
+        if(Tree.Elements.IsValidIndex(Hit.Index))
+        {
+            if(Hit.Host==0){Tree.HeldElement=Hit.Index;}
+            if(Hit.Host==1){Tree.IncomingElement=Hit.Index;}
+        }
         return;
     case EHit::Tab:
         if(Hit.Index>=0&&Hit.Index<=int32(ETab::Stats)){SetTab(ETab(Hit.Index),true);LDWidgets::PlayCue(this,ELDAudioCue::UITab);}
@@ -2829,6 +2915,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         const LDHUD::ERulesTab RulesTab=Hit.Index==0?LDHUD::ERulesTab::Elements:LDHUD::ERulesTab::Reactions;
         Out.Name=LDHUD::RulesTabName(RulesTab);
         Out.Formula=LDHUD::RulesPage(RulesTab,Content);
+        if(Hit.Index==1){Out.Hint=TEXT("点击试配两种元素");}
         break;
     }
     case EHit::Option:
@@ -3317,11 +3404,11 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
                 const float Mid=float(Row.Min.Y)+46.f*U;
                 if(!Change->RecipeChange.IsEmpty())
                 {
-                    const float Room=(End-X)*(Change->Impact.IsEmpty()?1.f:.55f);
+                    const float Room=(End-X)*(bDragging||Change->Impact.IsEmpty()?1.f:.55f);
                     const auto Font=FitFace(Change->RecipeChange,EFace::Bold,14.f,12.f,F,Room);
                     End-=float(P.Text(OneLine(Change->RecipeChange,Font,Room),FVector2D(End,Mid),Font,LDBroadcast::Gold,FVector2D(1.,.5)).X)+12.f*U;
                 }
-                if(!Change->Impact.IsEmpty()&&End>X)
+                if(!Change->Impact.IsEmpty()&&End>X&&(!bDragging||Change->RecipeChange.IsEmpty()))
                 {
                     const auto Font=FitFace(Change->Impact,EFace::Bold,15.f,12.f,F,End-X);
                     P.Text(OneLine(Change->Impact,Font,End-X),FVector2D(X,Mid),Font,Glass::Ember,FVector2D(0.,.5));
