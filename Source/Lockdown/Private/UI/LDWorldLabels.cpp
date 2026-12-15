@@ -1942,8 +1942,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const FVector OwnAt=IsValid(OwnBody)?OwnBody->PresentedLocation():(PC->GetPawn()?PC->GetPawn()->GetActorLocation():FVector::ZeroVector);
             TArray<FBox2D> EdgeAvoid;
             for(const FSlateRect& Area:HudReserved){EdgeAvoid.Emplace(FVector2D(Area.Left,Area.Top),FVector2D(Area.Right,Area.Bottom));}
+            // A site has one edge mark per pass: a plate falling back to its mark and the caller's own off-screen branch
+            // would otherwise draw it twice.
+            TArray<TPair<FVector,FString>> EdgeDrawn;
             const auto EdgeMark=[&](const FVector& SiteCm,const TCHAR* Glyph,const FLinearColor& Ink,int64 LeftMs,const FLinearColor* GlyphFill=nullptr,const FLinearColor* Rim=nullptr)
             {
+                if(EdgeDrawn.ContainsByPredicate([&](const TPair<FVector,FString>& Each){return Each.Value==Glyph&&Each.Key.Equals(SiteCm,1.);})){return;}
+                EdgeDrawn.Emplace(SiteCm,Glyph);
                 FVector2D Screen;
                 const bool bFront=Projector.Project(SiteCm,Screen);
                 FVector2f To(float(Screen.X)*ToLocalX-Size.X*.5f,float(Screen.Y)*ToLocalY-Size.Y*.5f);

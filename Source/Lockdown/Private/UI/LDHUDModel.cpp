@@ -3380,7 +3380,7 @@ ELDDemoElement HudCraftElement(ELDDemoEffectOp Op)
 LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD::FCardStats& Stats)
 {
     LDHUD::FCraftNumbers Out;
-    Out.MomentumCostP2=Terms.Values.MomentumCostP2;Out.CooldownMs=Terms.Values.CooldownMs;Out.WindupMs=Terms.WindupMs;
+    Out.MomentumCostP2=Terms.Values.MomentumCostP2;Out.bHealthCost=Terms.bHealthCost;Out.CooldownMs=Terms.Values.CooldownMs;Out.WindupMs=Terms.WindupMs;
     Out.RangeCm=LDCombatSourceRules::FlightRangeCm(Terms.Target.Mode,Terms.Values,HudCm(Terms.Target.RangeCm));
     // A package as the card text reads it (CardValue): a shield or heal reads the whole max HP, damage only the part above the base.
     // Damage is the server's raw hit (LDHUD::DamagePackageP2).
@@ -3580,6 +3580,7 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
         Out.AllInBp=Growth.AllInBp;Out.ChargeBp=Growth.ChargeBp;Out.AmpBp=Growth.AmpBp();
     }
     Out.PackageBp=Terms.PackageScaleBp;
+    Out.bHealthCost=Terms.HPCostBpPerMomentum>0;
     Out.Target=Terms.Target;Out.WindupMs=Terms.WindupMs;Out.Values=MoveTemp(Terms.Values);Out.AreaBp=Terms.AreaBp;
     // Without the owner's stats a stat_scale rider is an empty row: nothing to list.
     Out.Values.Effects.RemoveAll([](const FLDDemoEffectDefinition& Effect)

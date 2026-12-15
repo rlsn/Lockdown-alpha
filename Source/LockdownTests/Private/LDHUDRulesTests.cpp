@@ -4672,6 +4672,9 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
         const LDHUD::FCraftTerms Plain=LDHUD::CraftTerms(Content,*Ability,5,Cards);
         if(!TestTrue(TEXT("The cards compile on the targeted Q"),Plain.bValid&&Plain.Values.MomentumCostP2>0)){return false;}
         TestEqual(TEXT("Without a release state the package is the compiled one"),Plain.PackageBp,int64(10000));
+        TestFalse(TEXT("A skill without 血契 pays momentum"),Plain.bHealthCost);
+        const LDHUD::FCraftTerms Pact=LDHUD::CraftTerms(Content,*Ability,5,{FName(TEXT("build_blood_pact"))});
+        TestTrue(TEXT("血契 makes the release pay health"),Pact.bValid&&Pact.bHealthCost);
         LDCombatSourceRules::FLDReleaseGrowthInput Release;
         Release.bAllIn=true;Release.bCharge=true;Release.PaidP2=2*Plain.Values.MomentumCostP2;Release.HpP2=30000;Release.MaxHpP2=100000;
         const LDHUD::FCraftTerms Grown=LDHUD::CraftTerms(Content,*Ability,5,Cards,false,nullptr,&Release);

@@ -1197,6 +1197,8 @@ namespace LDHUD
         // the hits settle with (at most x10, bPackageClamped). 10000 each without one.
         int64 AllInBp=10000,ChargeBp=10000,AmpBp=10000,PackageBp=10000;
         bool bPackageClamped=false;
+        // A release paid in health instead of momentum (build_blood_pact: HPCostBpPerMomentum).
+        bool bHealthCost=false;
     };
     // Final: the owner's final attributes, which the cards that grow with a stat (stat_scale: 膀大腰圆, 助跑) read; null
     // without them (those cards then add nothing). Release: the owner's state at release (momentum paid, health), which the
@@ -1224,6 +1226,8 @@ namespace LDHUD
         int64 ImpactDelayMs=0;
         double RangeCm=0.;
         int64 MomentumCostP2=0;
+        // Paid in health instead (FCraftTerms::bHealthCost): MomentumCostP2 is the nominal cost, no momentum is taken.
+        bool bHealthCost=false;
         int64 CooldownMs=0;
         int64 WindupMs=0;
         // Displacement and momentum riding on the hit: a pull (toward the caster, or the impact's centre) replaces the

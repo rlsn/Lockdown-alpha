@@ -886,6 +886,8 @@ bool FLDBuildPageStatsTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("With 分期 the shortfall becomes cooldown"),LDBuildRing::MomentumBudgetHint(Budget,10000),
             FString(TEXT("Q W 劲耗合计 140 ＞ 劲条 100 · 连放会分期，多出冷却")));
         TestTrue(TEXT("Under the bar there is no hint"),LDBuildRing::MomentumBudgetHint(Budget,14000).IsEmpty());
+        Budget.Hosts[1].bHealthCost=true;
+        TestTrue(TEXT("A skill paid in health takes no momentum, so Q W fit the bar"),LDBuildRing::MomentumBudgetHint(Budget,10000).IsEmpty());
     }
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}

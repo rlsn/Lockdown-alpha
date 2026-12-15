@@ -78,6 +78,8 @@ namespace LDBuildRing
         int64 CostP2=0;
         int64 CooldownMs=0;
         int64 WindupMs=0;
+        // A release paid in health (build_blood_pact) takes no momentum.
+        bool bHealthCost=false;
         bool bCastable=true;
         // The slot is set to 非攻击 (SetNonAttack).
         bool bNonAttack=false;

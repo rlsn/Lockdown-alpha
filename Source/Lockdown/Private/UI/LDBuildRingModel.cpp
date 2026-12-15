@@ -137,7 +137,7 @@ FString LDBuildRing::MomentumBudgetHint(const FView& View, int64 MaxP2)
     int64 TotalP2=0;
     for(const FHost& Host:View.Hosts)
     {
-        if(Host.Column==LDHUD::EStorageColumn::Body||Host.bLocked||Host.bEmpty||Host.Active.IsNone()||Host.CostP2<=0){continue;}
+        if(Host.Column==LDHUD::EStorageColumn::Body||Host.bLocked||Host.bEmpty||Host.Active.IsNone()||Host.CostP2<=0||Host.bHealthCost){continue;}
         TotalP2+=Host.CostP2;
         Keys+=(Keys.IsEmpty()?TEXT(""):TEXT(" "))+Host.Key;
     }
@@ -217,7 +217,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
                 Host.RecipeHint=FString::Printf(TEXT("再 1 张 %s → 「%s」%s"),*Card,*LDHUD::ContentName(Content,Hint.Recipe.ToString()),
                     *(Adds.IsEmpty()?FString():TEXT("：")+Adds));
             }
-            Host.CostP2=Craft.Numbers.MomentumCostP2;Host.CooldownMs=Craft.Numbers.CooldownMs;Host.WindupMs=Craft.Numbers.WindupMs;
+            Host.CostP2=Craft.Numbers.MomentumCostP2;Host.bHealthCost=Craft.Numbers.bHealthCost;Host.CooldownMs=Craft.Numbers.CooldownMs;Host.WindupMs=Craft.Numbers.WindupMs;
             TArray<const FLDDemoCardDefinition*> Cards;
             for(const FName Card:Held){if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card)){Cards.Add(Definition);}}
             int64 CostP2=0;
