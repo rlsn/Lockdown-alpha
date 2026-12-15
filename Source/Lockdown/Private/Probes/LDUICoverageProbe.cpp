@@ -57,6 +57,13 @@
 
 namespace LDDemoTests
 {
+// Phase 2B: the probe pages read the segment's first objective row (F1's slot-0 flag, the arena).
+static const FLDObjectiveView& FirstObjective(const FLDPublicMatchView& View)
+{
+    static const FLDObjectiveView None;
+    return View.Objectives.IsEmpty() ? None : View.Objectives[0];
+}
+
 class FUICoverageProbe:public TSharedFromThis<FUICoverageProbe>
 {
 public:
@@ -252,8 +259,8 @@ public:
     int32 ArenaAhead(ALDPlayerController& PC) const
     {
         const FLDPublicMatchView* View=Match(PC);
-        if(!View||View->Objective.Kind!=ELDObjectiveKind::Arena
-            ||(View->Objective.Phase!=ELDObjectivePhase::Announced&&View->Objective.Phase!=ELDObjectivePhase::Open)){return INDEX_NONE;}
+        if(!View||FirstObjective(*View).Kind!=ELDObjectiveKind::Arena
+            ||(FirstObjective(*View).Phase!=ELDObjectivePhase::Announced&&FirstObjective(*View).Phase!=ELDObjectivePhase::Open)){return INDEX_NONE;}
         const int32 Index=Pages.FindLastByPredicate([](const FPage& Planned){return Planned.Name==TEXT("Match_Arena");});
         return Index>Page?Index:INDEX_NONE;
     }
@@ -1071,7 +1078,7 @@ public:
         FieldSite(TEXT("Match_Airdrop"),[](const FLDPublicMatchView& View,FVector& Site)
             {Site=View.Airdrop.PositionCm;return View.Airdrop.Phase==ELDAirdropPhase::Announced||View.Airdrop.Phase==ELDAirdropPhase::Landed;},40.);
         FieldSite(TEXT("Match_Objective"),[](const FLDPublicMatchView& View,FVector& Site)
-            {Site=View.Objective.CentreCm;return View.Objective.Phase==ELDObjectivePhase::Announced||View.Objective.Phase==ELDObjectivePhase::Open;},70.);
+            {Site=FirstObjective(View).CentreCm;return FirstObjective(View).Phase==ELDObjectivePhase::Announced||FirstObjective(View).Phase==ELDObjectivePhase::Open;},70.);
         // The open flag: the host steps inside (DEV teleport) while the guest client does the same, so the flag is
         // contested; the guest leaves again a few seconds later and the host's own spray runs.
         {
@@ -1079,7 +1086,7 @@ public:
             {
                 const FLDPublicMatchView* View=Match(PC);
                 if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);HeldAt=-1.;Resize(PC,1920,1080);}
-                if(!View||View->Objective.Kind!=ELDObjectiveKind::MiniFlag||View->Objective.Phase!=ELDObjectivePhase::Open){return false;}
+                if(!View||FirstObjective(*View).Kind!=ELDObjectiveKind::MiniFlag||FirstObjective(*View).Phase!=ELDObjectivePhase::Open){return false;}
                 if(HeldAt<0.){HeldAt=Now;}
                 static const FVector Within[]={FVector(-60,0,0),FVector(0,70,0),FVector(60,40,0)};
                 for(int32 Try=0;Try<3;++Try)
@@ -1087,32 +1094,32 @@ public:
                     if(Now-HeldAt>=.2+Try*1.&&Once(Now,1+Try))
                     {
                         const APawn* Self=PC.GetPawn();
-                        if(Self&&FVector::Dist2D(Self->GetActorLocation(),View->Objective.CentreCm)<110.){break;}
+                        if(Self&&FVector::Dist2D(Self->GetActorLocation(),FirstObjective(*View).CentreCm)<110.){break;}
                         ELDGrowthReason Reason=ELDGrowthReason::None;
-                        PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,View->Objective.CentreCm+Within[Try]+FVector(0,0,120));
+                        PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,FirstObjective(*View).CentreCm+Within[Try]+FVector(0,0,120));
                     }
                 }
-                return View->Objective.bContested&&Now-HeldAt>=1.2;
+                return FirstObjective(*View).bContested&&Now-HeldAt>=1.2;
             },45.});
             Contested.Only=0;
             FPage& Spray=Pages.Add_GetRef({TEXT("Match_FlagSpray"),[this](ALDPlayerController& PC,double Now)
             {
                 const FLDPublicMatchView* View=Match(PC);
                 if(Once(Now,0)){Resize(PC,1920,1080);}
-                if(!View||View->Objective.Phase!=ELDObjectivePhase::Open){return false;}
+                if(!View||FirstObjective(*View).Phase!=ELDObjectivePhase::Open){return false;}
                 // The DEV teleport may have set the host on a prop top inside the flag with no route back to the field: the
                 // body unstuck moves it out after 5 s (LD_BODY_UNSTUCK reason=NoRoute), often as the guest leaves. Back
                 // inside, once a second, at another point of the flag's ring.
                 const APawn* Self=PC.GetPawn();
                 const int32 Try=int32(Now-PageAt);
-                if(Self&&FVector::Dist2D(Self->GetActorLocation(),View->Objective.CentreCm)>=150.&&Once(Now,10+Try))
+                if(Self&&FVector::Dist2D(Self->GetActorLocation(),FirstObjective(*View).CentreCm)>=150.&&Once(Now,10+Try))
                 {
                     const double Angle=.7+Try*2.4;
                     ELDGrowthReason Reason=ELDGrowthReason::None;
                     PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,
-                        View->Objective.CentreCm+FVector(FMath::Cos(Angle)*110.,FMath::Sin(Angle)*110.,120.));
+                        FirstObjective(*View).CentreCm+FVector(FMath::Cos(Angle)*110.,FMath::Sin(Angle)*110.,120.));
                 }
-                return !View->Objective.bContested&&View->Objective.SprayMs>=900;
+                return !FirstObjective(*View).bContested&&FirstObjective(*View).SprayMs>=900;
             },30.});
             Spray.Only=0;
         }
@@ -1233,7 +1240,7 @@ public:
         FieldSite(TEXT("Match_Locker"),[](const FLDPublicMatchView& View,FVector& Site)
             {if(View.Lockers.IsEmpty()){return false;}Site=View.Lockers[0].PositionCm;return true;},85.,true);
         FieldSite(TEXT("Match_Arena"),[](const FLDPublicMatchView& View,FVector& Site)
-            {Site=View.Objective.CentreCm;return View.Objective.Kind==ELDObjectiveKind::Arena&&(View.Objective.Phase==ELDObjectivePhase::Announced||View.Objective.Phase==ELDObjectivePhase::Open);},110.);
+            {Site=FirstObjective(View).CentreCm;return FirstObjective(View).Kind==ELDObjectiveKind::Arena&&(FirstObjective(View).Phase==ELDObjectivePhase::Announced||FirstObjective(View).Phase==ELDObjectivePhase::Open);},110.);
         // The second-hand dealer: the match plans its time and camp (ALDGameMode::GetPeddler; anywhere from the end of the
         // first field to the third, out for about a minute), so its three pages are not at a fixed place: Tick puts them
         // in front of the next page as soon as it is out in a field (after the host's preset). The host jumps beside its
@@ -1547,7 +1554,7 @@ public:
                 const FLDPublicMatchView* View=Match(PC);
                 if(Once(Now,0)){HeldAt=-1.;Resize(PC,1920,1080);}
                 // It steps in only once somebody is spraying (the host): alone it would simply win the flag.
-                if(!View||View->Objective.Kind!=ELDObjectiveKind::MiniFlag||View->Objective.Phase!=ELDObjectivePhase::Open||View->Objective.SprayMs<=0){return false;}
+                if(!View||FirstObjective(*View).Kind!=ELDObjectiveKind::MiniFlag||FirstObjective(*View).Phase!=ELDObjectivePhase::Open||FirstObjective(*View).SprayMs<=0){return false;}
                 if(HeldAt<0.){HeldAt=Now;}
                 static const FVector Within[]={FVector(50,-60,0),FVector(-40,-70,0),FVector(70,0,0)};
                 for(int32 Try=0;Try<3;++Try)
@@ -1555,9 +1562,9 @@ public:
                     if(Now-HeldAt>=.1+Try*1.&&Once(Now,1+Try))
                     {
                         const APawn* Self=PC.GetPawn();
-                        if(Self&&FVector::Dist2D(Self->GetActorLocation(),View->Objective.CentreCm)<120.){break;}
+                        if(Self&&FVector::Dist2D(Self->GetActorLocation(),FirstObjective(*View).CentreCm)<120.){break;}
                         ELDGrowthReason Reason=ELDGrowthReason::None;
-                        PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,View->Objective.CentreCm+Within[Try]+FVector(0,0,120));
+                        PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,FirstObjective(*View).CentreCm+Within[Try]+FVector(0,0,120));
                     }
                 }
                 return Now-HeldAt>=5.;
@@ -1569,7 +1576,7 @@ public:
                 const FLDPublicMatchView* View=Match(PC);
                 if(Once(Now,0)){HeldAt=-1.;}
                 const APawn* Self=PC.GetPawn();
-                const bool bOut=View&&Self&&FVector::Dist2D(Self->GetActorLocation(),View->Objective.CentreCm)>double(View->Objective.RadiusCm)+100.;
+                const bool bOut=View&&Self&&FVector::Dist2D(Self->GetActorLocation(),FirstObjective(*View).CentreCm)>double(FirstObjective(*View).RadiusCm)+100.;
                 // The way out: eight bearings 7.6 m from the centre, the next one tried while the last found no surface to
                 // stand on (a flag next to a building leaves some of them inside it).
                 for(int32 Try=0;Try<8&&View&&View->Phase==ELDMatchPhase::Development&&!bOut;++Try)
@@ -1579,7 +1586,7 @@ public:
                         const double Angle=.4+UE_DOUBLE_TWO_PI*Try/8.;
                         ELDGrowthReason Reason=ELDGrowthReason::None;
                         PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,
-                            View->Objective.CentreCm+FVector(FMath::Cos(Angle)*760.,FMath::Sin(Angle)*760.,120.));
+                            FirstObjective(*View).CentreCm+FVector(FMath::Cos(Angle)*760.,FMath::Sin(Angle)*760.,120.));
                         break;
                     }
                 }

@@ -394,6 +394,9 @@
     },
     "REST.BuildOffers": 1,
     "REST.MechanismOffers": 1,
+    "REST.DummyMinCm": {"unit": "cm", "value": 300},
+    "REST.DummyMaxCm": {"unit": "cm", "value": 1200},
+    "REST.DummyResetSec": {"unit": "s", "value": 1.5},
     "LIFE.ProtectionSec": {
       "unit": "s",
       "value": 3
@@ -452,6 +455,11 @@
     "OBJECTIVE.EscortPoints": 4,
     "OBJECTIVE.EscortRewardXP": 550,
     "OBJECTIVE.EscortOrbs": 3,
+    "OBJECTIVE.ArenaCooldownHaste": {"unit": "ratio", "value": 0.2},
+    "OBJECTIVE.EscortSec": {"unit": "s", "value": 45},
+    "OBJECTIVE.EscortDockMinCm": {"unit": "cm", "value": 4000},
+    "OBJECTIVE.EscortDockMaxCm": {"unit": "cm", "value": 5500},
+    "OBJECTIVE.EscortRouteSeparationCm": {"unit": "cm", "value": 400},
     "BOSS.OrbDelaySec": {"unit": "s", "value": 1.2},
     "BOSS.Orbs": 4,
     "BOSS.OrbPickLimit": 2,
@@ -1013,6 +1021,8 @@
       "value": 60
     },
     "EXPLORE.PeddlerPoints": 2,
+    "EXPLORE.ColdLockerRewardXP": 550,
+    "EXPLORE.ColdLockerPoints": 2,
     "XP.BaseToNext": 110,
     "XP.IncreasePerLevel": 43,
     "REWARD.PlayerXP.Base": 70,
@@ -1132,6 +1142,10 @@
       "unit": "cm",
       "value": 2500
     },
+    "AI.HotspotCards": [
+      {"hotspot": "pinball", "vocab": ["knockback", "wall_impact"], "cards": ["build_heavy", "build_wall"], "score": 3},
+      {"hotspot": "free_skills", "vocab": ["heal", "shield"], "cards": ["build_guard", "build_mend"], "score": 3}
+    ],
     "COMBAT.BreachPerStack": {
       "unit": "points",
       "value": 5

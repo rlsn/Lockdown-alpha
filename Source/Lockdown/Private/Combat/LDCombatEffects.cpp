@@ -606,6 +606,11 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             { Body->Cues.LastHitFlags|=LDObservation::BasicWound; }
         }
         MarkViewChanged(Body->Victim.EntityId);
+        // Phase 2B 弹簧假人: a hit of the owner's own skill on his rest sandbag lights its ring (judged by the rest owner).
+        if (Body->RestDummyOwner.IsValid() && Hit.Source.Kind==ELDCombatSourceKind::Learned)
+        {
+            if (ALDGameMode* DummyMode=Core()) { DummyMode->NoteRestDummyHit(Body->Victim.EntityId,NowMs); }
+        }
         if (Source && LDCombatCues::ConfirmsDealt(Hit,Damage.DamageP2))
         {
             const uint8 Dealt=LDCombatCues::ClassifyDealt(bCritical,ShieldBeforeP2,Damage,

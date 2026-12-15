@@ -242,8 +242,10 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
     // 跑没影: each carried emblem's feet since its pickup; the agility top tier publishes where he stood GhostDelayMs ago.
     const int64 GhostMs = DemoContent ? DemoContent->Get().Parameters.Milestone.GhostDelayMs : 0;
     LDTurfRush::RecordTrails(CarrierTrails, TurfRush.GetEmblems(), [this](const FGuid& Id) { return TurfLastFoot.FindRef(Id); }, AtMs, GhostMs);
-    // The carrier markers refresh on their public cadence or whenever an emblem changed hands.
-    if (bOutChanged || AtMs >= TurfMarkerAtMs + LDTurfRush::MarkerRefreshMs)
+    // The carrier markers refresh on their public cadence or whenever an emblem changed hands (FLDCarrierLocator, shared
+    // with the F3 escort).
+    const FLDCarrierLocator Locator;
+    if (Locator.Due(TurfMarkerAtMs, AtMs, bOutChanged))
     {
         TMap<uint64, FVector> Markers;
         for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
@@ -252,7 +254,7 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
             const bool bGhost = GhostMs > 0 && Combat
                 && Combat->MilestoneTierOf(Emblem.Carrier, ELDMilestoneStat::Agility) >= LDMilestones::TopTier;
             const LDTurfRush::FEmblemTrail* Trail = CarrierTrails.Find(Emblem.Serial);
-            Markers.Add(Emblem.Serial, LDTurfRush::MarkerFoot(Trail ? &Trail->Feet : nullptr, TurfLastFoot.FindRef(Emblem.Carrier), bGhost));
+            Markers.Add(Emblem.Serial, Locator.Marker(Trail ? &Trail->Feet : nullptr, TurfLastFoot.FindRef(Emblem.Carrier), bGhost));
         }
         bOutChanged |= !Markers.IsEmpty() || !TurfMarkerCm.IsEmpty();
         TurfMarkerCm = MoveTemp(Markers);

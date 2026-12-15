@@ -30,6 +30,8 @@ public:
     virtual ALDVisionDirector* GetVisionAuthority() const = 0;
     // APP_SPEC §2.1: whether this hotspot rules the running field segment (never in a rest).
     virtual bool HasDaily(ELDDailyModifier Modifier) const = 0;
+    // Phase 2B 擂台战意: the cooldown haste (bp) a contender's new learned cooldowns take now (standing in the open arena).
+    virtual int64 ArenaCooldownHasteBp(const FGuid& Contender) const { return 0; }
 #if WITH_DEV_AUTOMATION_TESTS
     virtual bool IsDevPeaceful(const FGuid& Contender) const = 0;
     virtual bool IsDevInvulnerable(const FGuid& Contender) const { return false; }

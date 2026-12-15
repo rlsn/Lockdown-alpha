@@ -317,9 +317,8 @@ void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
         const auto* PC = Cast<ALDPlayerController>(CharacterOwner->GetController());
         const auto* State = GetWorld()->GetGameState<ALDGameState>();
         if (PC && PC->OwnerState.bActive && State && PC->OwnerState.Match == State->PublicMatch.Generation
-            && (State->PublicMatch.Phase == ELDMatchPhase::Development || State->PublicMatch.Phase == ELDMatchPhase::CaptureOpen)
-            && State->PublicMatch.Objective.IsOpenArena())
-        { Fence = &State->PublicMatch.Objective; }
+            && (State->PublicMatch.Phase == ELDMatchPhase::Development || State->PublicMatch.Phase == ELDMatchPhase::CaptureOpen))
+        { Fence = LDFieldPacing::FindArena(State->PublicMatch.Objectives, true); }
     }
     TGuardValue<const FLDObjectiveView*> FenceScope(MovementFence, Fence);
     Super::PerformMovement(DeltaSeconds);

@@ -750,6 +750,12 @@ bool ALDCombatDirector::AbilityCooldownMs(const FLDDemoContentSnapshot& Content,
             Content.Get().Formulas.HasteScaleP2,Out,Error)) { return false; }
         if (Life && Life->HasDaily(ELDDailyModifier::FreeSkills))
         { Out=LDPacing::CutCooldownMs(Out,Params.Daily.FreeSkillCooldownCutBp); }
+        // Phase 2B 擂台战意: a learned cooldown started inside the open arena runs OBJECTIVE.ArenaCooldownHaste faster; the
+        // slot's shortest reuse (Track.ReuseFloorAtMs) still holds.
+        if (Life && Body.Victim.Kind==ELDVictimKind::Contender)
+        {
+            if (const int64 HasteBp=Life->ArenaCooldownHasteBp(Body.Victim.EntityId); HasteBp>0) { Out=LDPacing::HasteCooldownMs(Out,HasteBp); }
+        }
     }
     if (IsRestContender(Body)) { Out=LDPacing::CutCooldownMs(Out,RestCooldownReductionBp); }
     // Respect the technical floor of a learned active's animation and networking.

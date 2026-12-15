@@ -12,6 +12,7 @@
   战斗规则集中在 `LDCombatMilestoneDirector.cpp`，只看持有者 `BuildProjection.Milestones` 与 `MILESTONE.*`：`InstallBodyProjection` 发现档位变化即调
   `DropLostMilestones`，失去的档留下的不到期护盾（另一档仍保持不到期时保留）、虚血、里程与掏兜层数当场清除；休息与死亡由 `ClearMilestoneState` 清空。
   占圈类三档只经既有权威入口：接盘写进 `FLDCaptureEvent::TakeoverBp`（地盘）与 `FLDObjectiveState::NoteTakeover`（迷你旗、擂台），
+  （Phase 2B：F3 急件黑箱是第二个 `FLDTurfRush` 实例 `FLDEscortState`，盾在人在、掏兜与眩晕打断读条照终局徽章生效；擂台战意由 `ALDCombatDirector::AbilityCooldownMs` 经 `ILDLifeAuthority::ArenaCooldownHasteBp` 对圈内学会技能的冷却按 `OBJECTIVE.ArenaCooldownHaste` 急速，技术下限与各格最短复用照常兜底），
   画地在迷你旗由 `ReadZoneContests` 产出 `FPresence::bZoneContest`，在终局地盘由 `ReadZoneHolds` 产出 `ZoneHeld` 事实（被停表者的喷漆冻结），盾在人在由 `HoldsChannelAgainstControl` 在控制提交时决定是否打断，
   掏兜排入 `PendingEmblemKnocks` 由 `FLDTurfRush::Knock` 执行（Phase 2E：`LDMilestones::PickpocketCounts` 让同一次主普攻——同一动作 token——在同一携带者同一窗口只积 1 层，额外打击、骑乘与派生副本不积；
   满层数经 `PickpocketStacksToKnock`，过热持章者 1 层即掉的入口留给 Phase 2F），跑没影由终局携带者标记取延迟轨迹点。对手只经 `FLDObservedUnitView::MilestoneTopMask` 看到三档。

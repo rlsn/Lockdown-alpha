@@ -58,6 +58,10 @@ private:
     void SyncAirdropMarker();
     TWeakObjectPtr<ALDAirdropMarker> AirdropMarker;
     uint32 AirdropMarkerFailedGeneration = 0;
+    // Phase 2B F3: the black box's crate on its hazard-yellow ring (the airdrop crate, re-tinted), following the public box.
+    void SyncEscortMarker();
+    TWeakObjectPtr<ALDAirdropMarker> EscortMarker;
+    uint32 EscortMarkerFailedGeneration = 0;
     FLDLobbyView LatestDemoLobby;
     FLDDemoClockView LatestDemoClock;
     FLDPublicMatchView LatestPublicMatch;

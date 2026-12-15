@@ -332,10 +332,10 @@ struct FLDPublicMatchView
     UPROPERTY() TArray<FLDDeliveryGateView> Gates;
     UPROPERTY() TArray<FLDEmblemView> Emblems;
     UPROPERTY() TArray<FLDTurfScoreView> Scores;
-    // APP_SPEC §2.1/§10.3/§11.3 (P6): the hotspot vote and active hotspot, the current (or last) mid-field objective and the
-    // delivery lockers out now.
+    // APP_SPEC §2.1/§10.3/§11.3 (P6, Phase 2B): the hotspot vote and active hotspot, the current (or last) segment's
+    // mid-field objective rows (F1's two flags, F2's arena, F3's escort) and the delivery lockers out now.
     UPROPERTY() FLDDailyView Daily;
-    UPROPERTY() FLDObjectiveView Objective;
+    UPROPERTY() TArray<FLDObjectiveView> Objectives;
     UPROPERTY() TArray<FLDLockerView> Lockers;
     // Every downed contender's respawn instant, in roster order.
     UPROPERTY() TArray<FLDRespawnView> Respawns;

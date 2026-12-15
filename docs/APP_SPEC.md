@@ -51,6 +51,8 @@ C++ 与 JSON 技术标识保持英文原名，不做全库重命名。
   前三段野外只有阵亡等待或休息时可跳过、重抽、换卡面、切换攻击/非攻击和交易背包；商店与洗点在休息规划窗开放。终局存活或阵亡等待时，以上操作全部开放，不暂停战斗。
 - **休息在城区地图上就地进行**：不传送；满血满劲、冷却就绪，野外进度 $T$ 暂停。参赛者之间互不伤害、互不控制。
   R1–R3 开始时全部营地重生为满血训练假人，包括已清空与部分阵亡的营地；野怪会还手，所有参赛者与野怪生命最低为 1，打营地不给经验、掉落或三选一；
+  **弹簧假人**（Phase 2B，R1–R3）：每名在场参赛者在自己身边 `REST.DummyMinCm`–`REST.DummyMaxCm` 内、整圈避开训练营地仇恨圈的合法空地上得到一个只属于自己的涂鸦沙袋（不还手、不掉血，别人打不到）。
+  本人技能命中瞬间以它的原位为圆心亮起 `TURF.DeliveryRadiusCm` 交章刻度虚线圈；沙袋停稳后出圈则绿圈 +「叮！」，没出圈则写出推出的距离，`REST.DummyResetSec` 后弹回原位。返场时收走。
   R0 的营地仍冻结；Boss 与二手贩子在休息中冻结、不受击。野外阵亡等待中的人在休息开始时直接站起。
 - **休息两步**：规划窗（全部在场真人准备后提前结束，可撤回）与返场倒计时。倒计时期间照常移动、战斗与调整构筑。
 - **下次出生点**：休息结束时站在哪里，下一段野外就从哪里开始并带复活保护；不是合法地面时移到最近合法点，再不行用分散出生点。
@@ -59,19 +61,29 @@ C++ 与 JSON 技术标识保持英文原名，不做全库重命名。
 - **野外事件**（按野外累计时间 $T$ 驱动，时刻均为占位值）：天降外卖（提前公布落点；落地后落点 `AIRDROP.PickupRadiusCm` 内离落点最近、不在复活保护中的人拿走，
   按野外段得 `AIRDROP.RewardXP` / `RewardXPF2` / `RewardXPF3` XP、属性点、恢复生命、回满劲和 `AIRDROP.MoveSpeedSec` 加速；落地 `AIRDROP.ExpireSec` 没人拿就消失）、
   每段挂牌营地（按当段实际档位，中野与对角象限大野各一处，大野未开放的段只标中野；清空它那一击的击杀归属者得属性点；清空时没有可记的本局参赛者，挂牌当场作废，段末没人领也作废）、
-  F1/F3 喷漆小旗与 F2 中心擂台、快递柜与二手贩子（规则见下）、上热搜（达到 `LEADER.MinLevel` 级的榜首公开模糊圆，存活时头顶悬赏池蓄点，被杀给悬赏）、画饼老板（最后一击得 XP 与属性点，倒地后爆属性回血球，第三段野外结束未死则退场）。
+  F1 双点小旗、F2 中心擂台与对角冷区肥柜、F3 违禁黑箱押运（三幕，规则见下）、快递柜与二手贩子、上热搜（达到 `LEADER.MinLevel` 级的榜首公开模糊圆，存活时头顶悬赏池蓄点，被杀给悬赏）、画饼老板（最后一击得 XP 与属性点，倒地后爆属性回血球，第三段野外结束未死则退场）。
 - **事件头奖与分红**（Phase 2D）：公共争夺事件给头奖（XP + 属性点），并在周围合法地面弹出**属性回血球**（金色十字，碰到 +`ORB.PointOrbPoints` 属性点并按回复球回血，寿命同清营回复球，任何人可捡）：
-  小旗成旗弹 `OBJECTIVE.FlagOrbs` 颗；画饼老板倒地 `BOSS.OrbDelaySec` 后爆 `BOSS.Orbs` 颗，每人最多捡 `BOSS.OrbPickLimit` 颗；黑箱押运（F3，事件由 2B 接入）送达给 `OBJECTIVE.EscortPoints` 点 + `OBJECTIVE.EscortRewardXP` XP 并爆 `OBJECTIVE.EscortOrbs` 颗。
+  小旗成旗弹 `OBJECTIVE.FlagOrbs` 颗；画饼老板倒地 `BOSS.OrbDelaySec` 后爆 `BOSS.Orbs` 颗，每人最多捡 `BOSS.OrbPickLimit` 颗；黑箱押运（F3）送达者得 `OBJECTIVE.EscortPoints` 点 + `OBJECTIVE.EscortRewardXP` XP 并爆 `OBJECTIVE.EscortOrbs` 颗。
   同一野外段里同一人从野外事件（含球、委托、挂牌、词条，不含悬赏、击杀与终局喷漆）拿到的属性点累计超过 `FIELD.EventPointSoftCap` 后，超出部分按 `FIELD.EventPointOverflowRatio` 折算（向下取整）。
-- **喷漆小旗**（F1、F3）：开段 `OBJECTIVE.StartSec` 开、提前 `OBJECTIVE.AnnounceLeadSec` 公布，开 `OBJECTIVE.FlagWindowSec`；每段从 `mini_flag_*` 点里抽一处，半径 `OBJECTIVE.FlagRadiusCm`。
+- **喷漆小旗**（F1 双点对峙）：开段 `OBJECTIVE.StartSec` 开、提前 `OBJECTIVE.AnnounceLeadSec` 公布，开 `OBJECTIVE.FlagWindowSec`，半径 `OBJECTIVE.FlagRadiusCm`。
+  开局按导航完整路长从 `mini_flag_*` 点里挑出**相距最远的一对**同时开放（零硬编码坐标）；没有两面互相走得到的合法小旗时退化为一面。两面各自独立结算，HUD 指向离自己最近的一面。
   圈里恰好一名存活、非保护、未被硬控的参赛者时只有他累积喷漆（盾在人在扛住硬控）；圈里有两人或以上（别人的画地区域罩住小旗也算一人）时暂停，原喷者仍在圈内则保留进度；
   喷者离圈或被硬控清零，新的独占者从 0 开始（接盘除外）。先喷满 `OBJECTIVE.FlagSpraySec` 者得 `OBJECTIVE.FlagPoints` 属性点与 `OBJECTIVE.FlagRewardXP` XP，旗边弹出 `OBJECTIVE.FlagOrbs` 颗属性回血球；窗口结束没人喷满则作废。与终局地盘“人人各喷各的”不同。
 - **擂台**（F2）：开段 `OBJECTIVE.StartSec` 开，最长 `OBJECTIVE.ArenaSec`；主旗杆半径 `OBJECTIVE.ArenaRadiusCm` 处亮起栏杆。开放期间可以随时进场，进场后步行、冲刺、位移都不能越栏离开。栏杆不挡远程攻击；只有双方都在圈内才记参赛者伤害。
   先到一人不结算；至少两人参赛后只剩一人生还，立即开栏，最后生还者获胜。超时则看收圈时活着站在圈内的选手，记伤最高者获奖，平手比谁的最后一击更早；无人合格则作废。
   擂主得 `OBJECTIVE.ArenaPoints`（3）属性点，入场每满 `OBJECTIVE.ArenaEntrantsPerPoint`（2）人再加 1 点，结果夹在 `OBJECTIVE.ArenaPointsMin`–`ArenaPointsMax`（5–7）之间，另得 `OBJECTIVE.ArenaRewardXP` XP；
   其余在圈内对圈内对手打出过至少 `OBJECTIVE.ArenaFloorDamage` 伤害的参赛者各保底 `OBJECTIVE.ArenaFloorPoints` 属性点（事件 `arena_floor`）。
+  **擂台战意**（Phase 2B）：擂台开放期间站在圈内的参赛者，学会的技能冷却按 `OBJECTIVE.ArenaCooldownHaste` 急速缩短（冷却 ÷ (1 + 急速)），各技能格最短复用 `SKILL.*MinReuseSec` 照常兜底。
+  **对角冷区肥柜**：擂台开放的同时，以旗杆为中心分四象限，在当段活跃营地最多那一象限的对角象限里，挑离旗杆最远、这段时间没有普通快递柜的 `locker_*` 刷出一只高价值防弹快递柜
+  （对角象限没有可用点时取全图最远的可用点）。开柜规则同快递柜（「防弹」目前只是外观与名称，受伤与硬控照常打断），留 `EXPLORE.LockerStaySec`，开柜者得 `EXPLORE.ColdLockerPoints` 属性点与 `EXPLORE.ColdLockerRewardXP` XP（事件 `cold_locker`）。
   入场人数是本次开放期间进过圈的不同参赛者（中途阵亡也算），在结算时锁定。
   擂台开着时站在圈内的人在上中看到只属于自己的一行：圈内没有其他对手时写「圈内无对手，不计分」，有对手时写自己的圈内伤害与按收圈规则的当前名次。
+- **违禁黑箱押运**（F3）：开段 `OBJECTIVE.StartSec` 在主旗杆刷出黑黄条纹「急件黑箱」，限时 `OBJECTIVE.EscortSec`。开局从 `locker_*` 里挑卸货口：
+  离主旗杆导航路长在 `OBJECTIVE.EscortDockMinCm`–`EscortDockMaxCm`、口子半径 `TURF.DeliveryRadiusCm` 内地面平整、且第二条路线全程离第一条至少 `OBJECTIVE.EscortRouteSeparationCm`（两端除外）的点里按种子抽一个，
+  闪绿灯公开；没有合格点时取路长最接近区间的可达点。黑箱是终局之外的第二个交章实例：拾取半径 `TURF.PickupRadiusCm`，在卸货口读条 `TURF.DeliverSec`，
+  圈内有合格对手只暂停、保留进度，只有真正离开卸货口或未被盾在人在扛住的有效眩晕才清零；掏兜照常；携带者位置按终局当前的携带者标记公开（统一脉冲由 2F 接入）。
+  送达者得 `OBJECTIVE.EscortPoints` 属性点与 `OBJECTIVE.EscortRewardXP` XP，并在周围爆 `OBJECTIVE.EscortOrbs` 颗属性回血球；时限到仍未送达则黑箱作废，无人得奖。
+  没有可用的卸货口时 F3 退化为一面喷漆小旗。
 - **快递柜**：每局从 `locker_*` 点里抽 `EXPLORE.LockerCount` 个，各在 `EXPLORE.LockerEarliestSec`–`EXPLORE.LockerLatestSec` 之间的随机时刻出现，留 `EXPLORE.LockerStaySec`，出现后公开。
   在柜 `EXPLORE.LockerRadiusCm` 内连续站满 `EXPLORE.LockerChannelSec` 打开，开柜者得 `EXPLORE.LockerPoints` 属性点；离开、受伤、被硬控或柜子离场即中断。一个柜子同一时刻只有一人在开：
   没人在开时，由柜旁合格者（存活、非保护、本步未受伤未被硬控）里参赛者 id 最小的那位开始，开的人不断别人开不了。每个柜子每局只开一次。

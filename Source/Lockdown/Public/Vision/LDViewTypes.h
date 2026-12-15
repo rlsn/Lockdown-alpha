@@ -49,7 +49,8 @@ namespace LDObservation
     // (ELDObservedBodyHitFx::WallPin*).
     // 45 adds the 二阶形态 cast mark (LDCastLook::Evolved) to a cast's Threat byte.
     // 46 adds the 回春 MendAura and 补一脚 ChaseRing cue flags (Phase 2E, also own).
-    constexpr uint32 Schema = 46;
+    // 47 adds a camp unit's bRestDummy (Phase 2B 弹簧假人) after bPeddler.
+    constexpr uint32 Schema = 47;
     constexpr double SkillFlightHeightAboveFeetCm = 126.895144;
     constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
     constexpr double SkillFlightCoreLifetimeSeconds = .35;
@@ -257,6 +258,8 @@ struct FLDObservedUnitView
     // CampMember only (spec §11.2/§11.3): its camp spawn's affix (ELDCampAffix) and whether it is the second-hand dealer.
     UPROPERTY() uint8 CampAffix = 0;
     UPROPERTY() bool bPeddler = false;
+    // CampMember only (Phase 2B): a rest life's own graffiti sandbag (弹簧假人), which never acts.
+    UPROPERTY() bool bRestDummy = false;
     // CampMember only: a cosmetic variant (1..255) fixed for the member's life, picking its head dye and build so a
     // crowd of one creature reads apart from above. 0 = the base look (contenders, or a member without a variant).
     UPROPERTY() uint8 LookVariant = 0;
@@ -466,6 +469,7 @@ struct FLDObservedPublicFacts
     uint8 CreatureId = 0;
     uint8 CampAffix = 0;
     bool bPeddler = false;
+    bool bRestDummy = false;
     // CampMember only: the native ids of the camp cards its spawn carries and the element its element card holds (0 none).
     TArray<uint16> CampCards;
     uint8 CampCardElement = 0;

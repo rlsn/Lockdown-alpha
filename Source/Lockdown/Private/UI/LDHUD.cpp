@@ -2411,15 +2411,19 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     // The rings are world presentation: they follow the match even while a menu covers the HUD.
     SyncGateRings(Public,bOwnMatch);
     SyncObjectiveRing(Public,bOwnMatch);
+    SyncRestDummyRing(Public,bOwnMatch?&O.Pacing.RestDummy:nullptr);
     {
         // 画地: the circles the own zone contests read in the own seat ink, on this machine only.
         const int32 OwnSeat=bOwnMatch?LDHUD::SeatOf(Lobby,O.ContenderId):INDEX_NONE;
         const FLinearColor ZoneInk=OwnSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(OwnSeat)):LDBroadcast::Orange;
         const uint8 ZoneMask=bOwnMatch?O.Pacing.ZoneContestMask:0;
         GS->ShowViewerZoneContests(ZoneMask,ZoneInk);
-        if(ALDShowdownRingMarker* Ring=ObjectiveRing.Get())
+        for(int32 Index=0;Index<ObjectiveRings.Num();++Index)
         {
-            Ring->ShowSafeTint((ZoneMask&FLDOwnerPacingView::ZoneObjectiveBit)!=0?ZoneInk:ALDShowdownRingMarker::PreviewColor());
+            ALDShowdownRingMarker* Ring=ObjectiveRings[Index].Get();
+            if(!Ring||!Public.Objectives.IsValidIndex(Index)||Public.Objectives[Index].Kind!=ELDObjectiveKind::MiniFlag){continue;}
+            const uint8 Bit=FLDOwnerPacingView::ZoneObjectiveBitOf(Public.Objectives[Index].Slot);
+            Ring->ShowSafeTint((ZoneMask&Bit)!=0?ZoneInk:ALDShowdownRingMarker::PreviewColor());
         }
     }
     // 首局引导: the first Results phase this client sees ends the guide for good; a new match starts its hints afresh.
@@ -4049,7 +4053,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             {PersonalNotices.RemoveAll([](const FPersonalNotice& Item){return Item.Tone==ENoticeTone::Stage;});}
             switch(Hint)
             {
-            case LDHUD::EStageHint::Flag: PushNotice(LDTerms::GuideFlag,ENoticeTone::Stage,LDTerms::FlagGlyph);break;
+            case LDHUD::EStageHint::Flag: PushNotice(StageHints.bMultiFlag?LDTerms::GuideFlags:LDTerms::GuideFlag,ENoticeTone::Stage,LDTerms::FlagGlyph);break;
+            case LDHUD::EStageHint::Arena: PushNotice(LDTerms::GuideArena,ENoticeTone::Stage,LDTerms::ArenaGlyph);break;
+            case LDHUD::EStageHint::Escort: PushNotice(StageHints.bCarrier?LDTerms::GuideEscort:LDTerms::GuideEscortIntercept,ENoticeTone::Stage,LDTerms::EscortGlyph);break;
             case LDHUD::EStageHint::Turf: PushNotice(LDTerms::GuideTurf,ENoticeTone::Stage,LDTerms::TurfGlyph);break;
             case LDHUD::EStageHint::Gate: PushNotice(StageHints.bCarrier?LDTerms::GuideGate:LDTerms::GuideIntercept,ENoticeTone::Stage,LDTerms::GateGlyph);break;
             default: break;
@@ -4394,27 +4400,66 @@ void ULDHUD::SyncGateRings(const FLDPublicMatchView& Public,bool bOwnMatch)
 void ULDHUD::SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch)
 {
     UWorld* World=GetWorld();
-    const FLDObjectiveView& Objective=Public.Objective;
-    const bool bLive=Objective.Phase==ELDObjectivePhase::Announced||Objective.Phase==ELDObjectivePhase::Open;
-    const bool bShow=bOwnMatch&&bLive&&World&&!World->bIsTearingDown&&Objective.RadiusCm>0.f
-        &&(Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen)
+    // Phase 2B: one ring per live objective row (F1's two flags, the arena, the F3 dock lit green).
+    const bool bPhase=bOwnMatch&&World&&!World->bIsTearingDown&&(Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen)
         &&LDDemoEntry::IsWorldMap(World);
-    if(!KeepRing(ObjectiveRing,bShow,Public,uint32(Objective.Serial),Objective.CentreCm,ALDShowdownRingMarker::PreviewColor())){return;}
-    // Announced: only the preview of the circle; open: the circle itself.
-    const bool bOpen=Objective.Phase==ELDObjectivePhase::Open;
-    ObjectiveRing->Show(bOpen?Objective.RadiusCm:0.,!bOpen,Objective.RadiusCm);
+    const int32 Count=bPhase?Public.Objectives.Num():0;
+    for(int32 Index=ObjectiveRings.Num()-1;Index>=Count;--Index)
+    {
+        if(ALDShowdownRingMarker* Ring=ObjectiveRings[Index].Get()){Ring->Destroy();}
+        ObjectiveRings.RemoveAt(Index);
+    }
+    ObjectiveRings.SetNum(Count);
+    for(int32 Index=0;Index<Count;++Index)
+    {
+        const FLDObjectiveView& Objective=Public.Objectives[Index];
+        const bool bShow=Objective.IsLive()&&Objective.RadiusCm>0.f;
+        const bool bEscort=Objective.Kind==ELDObjectiveKind::Escort;
+        const FLinearColor Tint=bEscort&&Objective.Phase==ELDObjectivePhase::Open?LDBroadcast::DockGreen:ALDShowdownRingMarker::PreviewColor();
+        if(!KeepRing(ObjectiveRings[Index],bShow,Public,uint32(Objective.Serial)<<8|uint32(Objective.Slot)|(bEscort?uint32(Objective.Phase)<<16:0u),
+            Objective.CentreCm,Tint)){continue;}
+        // Announced: only the preview of the circle; open: the circle itself.
+        const bool bOpen=Objective.Phase==ELDObjectivePhase::Open;
+        ObjectiveRings[Index]->Show(bOpen?Objective.RadiusCm:0.,!bOpen,Objective.RadiusCm);
+    }
+}
+void ULDHUD::SyncRestDummyRing(const FLDPublicMatchView& Public,const FLDRestDummyView* Dummy)
+{
+    // Phase 2B 弹簧假人: the delivery-gate ring around the own sandbag's home while a push is judged: dashed while it flies or
+    // fell short, solid green with a 叮 once it left the ring.
+    const bool bLit=Dummy&&(Dummy->Phase==ELDRestDummyPhase::Ring||Dummy->Phase==ELDRestDummyPhase::PushedOut||Dummy->Phase==ELDRestDummyPhase::Short)
+        &&Dummy->RingRadiusCm>0.f&&Public.Phase==ELDMatchPhase::Rest;
+    const bool bOut=bLit&&Dummy->Phase==ELDRestDummyPhase::PushedOut;
+    if(Dummy&&Dummy->Phase==ELDRestDummyPhase::Standing){RestDummyToldSerial=0;}
+    if(bOut&&Dummy->Serial!=RestDummyToldSerial)
+    {
+        RestDummyToldSerial=Dummy->Serial;LDWidgets::PlayCue(this,ELDAudioCue::UIGain);
+        PushNotice(LDTerms::RestDummyOut,ENoticeTone::Gain,LDTerms::RestDummy);
+    }
+    else if(bLit&&Dummy->Phase==ELDRestDummyPhase::Short&&Dummy->Serial!=RestDummyToldSerial)
+    {
+        // Short of the ring: how far it went, against the ring.
+        RestDummyToldSerial=Dummy->Serial;
+        PushNotice(LDTerms::RestDummyShort(Dummy->DistanceCm,Dummy->RingRadiusCm),ENoticeTone::Info,LDTerms::RestDummy);
+    }
+    if(!KeepRing(RestDummyRing,bLit,Public,0xD0000000u|(Dummy?Dummy->Serial:0u),bLit?Dummy->HomeCm:FVector::ZeroVector,
+        ALDShowdownRingMarker::PreviewColor())){return;}
+    if(bOut){RestDummyRing->Show(Dummy->RingRadiusCm,false,0.);RestDummyRing->ShowSafeTint(LDBroadcast::DockGreen);}
+    else{RestDummyRing->Show(0.,true,Dummy->RingRadiusCm);}
 }
 void ULDHUD::NativeDestruct()
 {
+    if(ALDShowdownRingMarker* Ring=RestDummyRing.Get()){Ring->Destroy();}
+    RestDummyRing.Reset();
     if(UAudioComponent* Spraying=SprayLoop.Get()){Spraying->Stop();}
     SprayLoop.Reset();
     for(TWeakObjectPtr<ALDShowdownRingMarker>& Gate:GateRings){if(ALDShowdownRingMarker* Ring=Gate.Get()){Ring->Destroy();}}
     GateRings.Reset();
-    for(TWeakObjectPtr<ALDShowdownRingMarker>* Weak:{&ObjectiveRing})
+    for(TWeakObjectPtr<ALDShowdownRingMarker>& Weak:ObjectiveRings)
     {
-        if(ALDShowdownRingMarker* Ring=Weak->Get()){Ring->Destroy();}
-        Weak->Reset();
+        if(ALDShowdownRingMarker* Ring=Weak.Get()){Ring->Destroy();}
     }
+    ObjectiveRings.Reset();
     Super::NativeDestruct();
 }
 void ULDHUD::ObserveAudio(ALDPlayerController& PC,const ALDGameState& Public)

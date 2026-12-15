@@ -122,22 +122,27 @@ void FLDAudioCueTracker::ObserveFieldEvents(const FLDAudioFrame& Frame, const FL
         { LDAudio::AddUnique(Out, ELDAudioCue::CampFirstClear); }
     }
 
-    // The mid-field objective (mini flag or arena): opening, a new sole sprayer, a contest and the win.
-    const FLDObjectiveView& Objective = Public.Objective;
-    if (Objective.Serial != 0)
+    // The mid-field objectives (F1's two flags, the arena, the F3 escort), each row by its serial and slot: opening, a new
+    // sole sprayer or carrier, a contest (a held dock read) and the win.
+    for (const FLDObjectiveView& Objective : Public.Objectives)
     {
-        const bool bSame = Objective.Serial == ObjectiveSeen.Serial;
-        const bool bWasOpen = bSame && ObjectiveSeen.Phase == ELDObjectivePhase::Open;
-        if (Objective.Phase == ELDObjectivePhase::Announced && (!bSame || ObjectiveSeen.Phase != ELDObjectivePhase::Announced))
+        if (Objective.Serial == 0) { continue; }
+        const FLDObjectiveView* Seen = ObjectivesSeen.FindByPredicate([&Objective](const FLDObjectiveView& Row)
+            { return Row.Serial == Objective.Serial && Row.Slot == Objective.Slot; });
+        const FLDObjectiveView Was = Seen ? *Seen : FLDObjectiveView();
+        const bool bSame = Seen != nullptr;
+        const bool bWasOpen = bSame && Was.Phase == ELDObjectivePhase::Open;
+        if (Objective.Phase == ELDObjectivePhase::Announced && (!bSame || Was.Phase != ELDObjectivePhase::Announced))
         { LDAudio::AddUnique(Out, ELDAudioCue::ObjectiveAnnounced); }
         else if (Objective.Phase == ELDObjectivePhase::Open && !bWasOpen) { LDAudio::AddUnique(Out, ELDAudioCue::CaptureOpened); }
-        else if (Objective.Phase == ELDObjectivePhase::Won && (!bSame || ObjectiveSeen.Phase != ELDObjectivePhase::Won))
+        else if (Objective.Phase == ELDObjectivePhase::Won && (!bSame || Was.Phase != ELDObjectivePhase::Won))
         { LDAudio::AddUnique(Out, ELDAudioCue::CaptureDone); }
         else if (Objective.Phase == ELDObjectivePhase::Open)
         {
-            if (Objective.bContested && !ObjectiveSeen.bContested) { CaptureCue(Frame, ELDAudioCue::CaptureContested, Out); }
-            else if (!Objective.bContested && Objective.Sprayer.IsValid() && Objective.Sprayer != ObjectiveSeen.Sprayer)
-            { CaptureCue(Frame, ELDAudioCue::CaptureStarted, Out); }
+            const FGuid& Holder = Objective.Kind == ELDObjectiveKind::Escort ? Objective.Carrier : Objective.Sprayer;
+            const FGuid& HolderWas = Objective.Kind == ELDObjectiveKind::Escort ? Was.Carrier : Was.Sprayer;
+            if (Objective.bContested && !Was.bContested) { CaptureCue(Frame, ELDAudioCue::CaptureContested, Out); }
+            else if (!Objective.bContested && Holder.IsValid() && Holder != HolderWas) { CaptureCue(Frame, ELDAudioCue::CaptureStarted, Out); }
         }
     }
 
@@ -276,7 +281,7 @@ void FLDAudioCueTracker::Remember(const FLDPublicMatchView& Public)
     TimelineSeen = Public.Timeline;
     AirdropSeen = Public.Airdrop;
     MarkersSeen = Public.Markers;
-    ObjectiveSeen = Public.Objective;
+    ObjectivesSeen = Public.Objectives;
     LockersSeen = Public.Lockers;
     LeaderSeen = Public.Leader.Leader;
     BossSeen = Public.Boss.Phase;

@@ -1842,6 +1842,7 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             Unit.CreatureId = CreatureId;
             Unit.CampAffix = Facts.CampAffix;
             Unit.bPeddler = Facts.bPeddler;
+    Unit.bRestDummy = Facts.bRestDummy;
             // Cosmetic only: a byte of the member's identity hash, never the identity itself.
             Unit.LookVariant = uint8(1 + GetTypeHash(Ref.Victim.EntityId) % 255);
             Unit.CampCards = Facts.CampCards;

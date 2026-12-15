@@ -650,10 +650,11 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     Frame.POIs.RemoveAll([&Public](const FLDOpponentPOI& Place)
         { return Place.Kind == ELDOpponentPOIKind::Camp && Public.CampActivation.IsDormant(Place.Id); });
     // P6 spec §10.3: the public mid-field objective, as every participant reads it.
-    Frame.Public.Objective = Public.Objective;
+    Frame.Public.Objectives = Public.Objectives;
     // The own claim comes from the owner view; the public view never names the claimer.
     Reads.ClaimedAirdrop = Own.Growth.AirdropClaimedSerial;
     Frame.Public.Daily = Public.Daily.Active;
+    Frame.Public.DailyVoted = Public.Daily.Result;
     Frame.Public.Bounty = Public.Daily.Bounty;
     Frame.Public.PotatoHolder = Public.Daily.PotatoHolder;
     Frame.Public.Tethers = Public.Daily.Tethers;
@@ -706,6 +707,7 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
             Place.Kind = ELDOpponentPOIKind::Locker;
             Place.SurfaceId = Anchor->Surface;
             Place.FootCm = Anchor->Position;
+            Place.bColdLocker = Locker.bCold;
         }
     }
     // Unspawned or left: the policy stops without any further read.

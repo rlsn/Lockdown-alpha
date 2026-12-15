@@ -212,6 +212,14 @@ int64 LDPacing::CutCooldownMs(int64 DurationMs, int64 CutBp)
     return FMath::Max<int64>(1, ShareBp(DurationMs, 10000 - FMath::Clamp<int64>(CutBp, 0, 10000)));
 }
 
+int64 LDPacing::HasteCooldownMs(int64 DurationMs, int64 HasteBp)
+{
+    if (DurationMs <= 0 || HasteBp <= 0) { return DurationMs; }
+    const int64 Divisor = 10000 + FMath::Min<int64>(HasteBp, 1000000);
+    // DurationMs stays far below MAX_int64 / 10000 (a cooldown is at most a match long).
+    return FMath::Max<int64>(1, (DurationMs * 10000 + Divisor - 1) / Divisor);
+}
+
 void LDPacing::RainLandOffsets(int64 SegmentMs, int64 IntervalMs, TArray<int64>& Out)
 {
     Out.Reset();

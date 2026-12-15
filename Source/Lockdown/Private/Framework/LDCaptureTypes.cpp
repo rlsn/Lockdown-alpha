@@ -71,8 +71,8 @@ bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString&
     if (Final.bStarted && (View.TurfCentreCm.ContainsNaN() || !FMath::IsFinite(View.TurfRadiusCm) || View.TurfRadiusCm <= 0))
     { return FailCaptureView(Error, TEXT("Invalid public turf circle.")); }
     if (View.Sprays.Num() > CaptureResultRowsMax || View.Gates.Num() > 8 || View.Emblems.Num() > 1
-        || View.Scores.Num() > CaptureResultRowsMax)
-    { return FailCaptureView(Error, TEXT("Too many public sprays, gates, emblems or scores.")); }
+        || View.Scores.Num() > CaptureResultRowsMax || View.Objectives.Num() > 4)
+    { return FailCaptureView(Error, TEXT("Too many public sprays, gates, emblems, scores or objective rows.")); }
     // Sprays exist only on an open turf; a Closed turf has none and names its reopening only after the emblem left.
     const bool bSpraying = View.CircleState == ELDCircleState::Spraying;
     if (bSpraying == View.Sprays.IsEmpty() || (View.CircleState != ELDCircleState::Closed && View.ReopenAtMs != 0)

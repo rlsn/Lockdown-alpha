@@ -62,6 +62,7 @@ bool ALDGameMode::PlanCampActivation(FString& Error)
         {
             if (!Drawn.Active[Index]) { continue; }
             Plan.Active.Add(Sites[Index].CampId);
+            Plan.ActiveCm.Add(Sites[Index].PositionCm);
             High += Sites[Index].Tier == ELDDemoCampTier::High ? 1 : 0;
         }
         Plan.Active.Sort([](FName A, FName B) { return A.LexicalLess(B); });

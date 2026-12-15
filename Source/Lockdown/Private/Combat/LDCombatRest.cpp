@@ -22,6 +22,8 @@ bool ALDCombatDirector::IsIsolated(const FGuid& SourceEntity, const FLDBodyComba
         && SourceEntity != Target.Victim.EntityId) { return true; }
 #endif
     if (IsOutOfGroup(SourceEntity,Target)) { return true; }
+    // Phase 2B 弹簧假人: a rest sandbag is its owner's alone.
+    if (Target.RestDummyOwner.IsValid()) { return SourceEntity!=Target.RestDummyOwner; }
     // #406 rest training: the camps of a rest are training targets and fight back, but PvP stays off: a rest life is
     // reached only by a camp member's effect (never another rest life's, nor its own released effect).
     if (Target.IsolationGroup != ALDGameMode::RestIsolationGroup() || Target.Victim.Kind != ELDVictimKind::Contender) { return false; }
@@ -77,6 +79,25 @@ bool ALDCombatDirector::SetRestIsolation(const FLDCombatBodyRef& Ref, bool bRest
         ++Body->StateRevision;
         MarkViewChanged(Ref.Victim.EntityId);
     }
+    Error.Reset();
+    return true;
+}
+
+bool ALDCombatDirector::MarkRestDummy(const FLDCombatBodyRef& Ref, const FGuid& Holder, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    const ALDGameMode* Mode=Core();
+    FLDBodyCombatState* Body=FindBody(Ref);
+    if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::RespawnsAndWorld)!=ELDCommitReject::None
+        || !Body || Body->bPendingDeath || Ref.Victim.Kind!=ELDVictimKind::CampMember || !Holder.IsValid())
+    {
+        Error=TEXT("A rest dummy needs a living camp body, its owner and the current RespawnsAndWorld permit.");
+        return false;
+    }
+    Body->IsolationGroup=ALDGameMode::RestIsolationGroup();
+    Body->bInfiniteDummyHealth=true;
+    Body->RestDummyOwner=Holder;
+    ++Body->StateRevision;
+    MarkViewChanged(Ref.Victim.EntityId);
     Error.Reset();
     return true;
 }

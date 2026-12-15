@@ -2404,22 +2404,23 @@ bool RunObjective(FAutomationTestBase& Test)
         && Test.TestEqual(TEXT("The approved entry health is 60 %"), C.Get().Parameters.AI.ObjectiveEntryHPBp, int64(6000));
 
     auto Frame = Base;
-    Frame.Public.Objective.Serial = 1;
-    Frame.Public.Objective.Kind = ELDObjectiveKind::MiniFlag;
-    Frame.Public.Objective.Phase = ELDObjectivePhase::Open;
-    Frame.Public.Objective.AnchorId = TEXT("mini_flag_0");
-    Frame.Public.Objective.CentreCm = FVector(1000, -1500, 0);
-    Frame.Public.Objective.RadiusCm = 200.f;
+    Frame.Public.Objectives.SetNum(1);
+    Frame.Public.Objectives[0].Serial = 1;
+    Frame.Public.Objectives[0].Kind = ELDObjectiveKind::MiniFlag;
+    Frame.Public.Objectives[0].Phase = ELDObjectivePhase::Open;
+    Frame.Public.Objectives[0].AnchorId = TEXT("mini_flag_0");
+    Frame.Public.Objectives[0].CentreCm = FVector(1000, -1500, 0);
+    Frame.Public.Objectives[0].RadiusCm = 200.f;
     FLDOpponentPolicyState Runner;
     const auto Run = LDOpponentPolicy::Decide(Frame, C, Runner);
     bGood &= Expect(Test, TEXT("An open mini flag in reach draws a healthy body to its point"), Run, EMode::Objective,
         EBody::MoveGround, TEXT("mini_flag_0"))
         && Test.TestTrue(TEXT("Going for the objective is its own reason"), Run.Reason == ELDOpponentReason::ContestObjective);
-    Frame.Public.Objective.Phase = ELDObjectivePhase::Announced;
+    Frame.Public.Objectives[0].Phase = ELDObjectivePhase::Announced;
     FLDOpponentPolicyState Early;
     bGood &= Test.TestTrue(TEXT("An announced objective draws the body ahead of its opening"),
         LDOpponentPolicy::Decide(Frame, C, Early).Reason == ELDOpponentReason::ContestObjective);
-    Frame.Public.Objective.Phase = ELDObjectivePhase::Open;
+    Frame.Public.Objectives[0].Phase = ELDObjectivePhase::Open;
     Frame.Self.FootCm = FVector(1020, -1490, 0);
     FLDOpponentPolicyState Holder;
     bGood &= Expect(Test, TEXT("On the point the body holds inside the circle instead of re-ordering the walk"),
@@ -2437,13 +2438,13 @@ bool RunObjective(FAutomationTestBase& Test)
     Frame.Self.HpP2 = Frame.Self.MaxHpP2;
     for (const ELDObjectivePhase Over : {ELDObjectivePhase::Won, ELDObjectivePhase::Expired})
     {
-        Frame.Public.Objective.Phase = Over;
+        Frame.Public.Objectives[0].Phase = Over;
         FLDOpponentPolicyState Done;
         bGood &= Test.TestTrue(TEXT("A won or expired objective draws nobody"),
             LDOpponentPolicy::Decide(Frame, C, Done).Reason != ELDOpponentReason::ContestObjective);
     }
-    Frame.Public.Objective.Phase = ELDObjectivePhase::Open;
-    Frame.Public.Objective.AnchorId = TEXT("l1");
+    Frame.Public.Objectives[0].Phase = ELDObjectivePhase::Open;
+    Frame.Public.Objectives[0].AnchorId = TEXT("l1");
     FLDOpponentPolicyState Stray;
     bGood &= Test.TestTrue(TEXT("A mini flag that names no public mini flag point is ignored"),
         LDOpponentPolicy::Decide(Frame, C, Stray).Reason != ELDOpponentReason::ContestObjective);
@@ -2451,12 +2452,13 @@ bool RunObjective(FAutomationTestBase& Test)
     // The arena surrounds the flagpole: its place is the capture point.
     Frame = Base;
     Frame.Self.FootCm = FVector(0, 1500, 0);
-    Frame.Public.Objective.Serial = 2;
-    Frame.Public.Objective.Kind = ELDObjectiveKind::Arena;
-    Frame.Public.Objective.Phase = ELDObjectivePhase::Open;
-    Frame.Public.Objective.CentreCm = FVector(0, 3000, 0);
-    Frame.Public.Objective.RadiusCm = 900.f;
-    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + C.Get().Parameters.Objective.ArenaMs;
+    Frame.Public.Objectives.SetNum(1);
+    Frame.Public.Objectives[0].Serial = 2;
+    Frame.Public.Objectives[0].Kind = ELDObjectiveKind::Arena;
+    Frame.Public.Objectives[0].Phase = ELDObjectivePhase::Open;
+    Frame.Public.Objectives[0].CentreCm = FVector(0, 3000, 0);
+    Frame.Public.Objectives[0].RadiusCm = 900.f;
+    Frame.Public.Objectives[0].ClosesAtT = Frame.Public.FieldNowMs + C.Get().Parameters.Objective.ArenaMs;
     FLDOpponentPolicyState Arena;
     bGood &= Expect(Test, TEXT("An open arena in reach draws the body to the flagpole"), LDOpponentPolicy::Decide(Frame, C, Arena),
         EMode::Objective, EBody::MoveGround, TEXT("capture"));
@@ -2471,7 +2473,7 @@ bool RunObjective(FAutomationTestBase& Test)
         bGood &= Expect(Test, TEXT("A healthy farmer can leave a camp for a reachable arena beyond local pickup range"),
             LDOpponentPolicy::Decide(Farming, C, Farmer), EMode::Objective, EBody::MoveGround, TEXT("capture"));
         auto Closing = Frame;
-        Closing.Public.FieldNowMs = Closing.Public.Objective.ClosesAtT - 1;
+        Closing.Public.FieldNowMs = Closing.Public.Objectives[0].ClosesAtT - 1;
         FLDOpponentPolicyState Late;
         bGood &= Test.TestTrue(TEXT("A body outside does not commit to a ring it cannot reach before the bell"),
             LDOpponentPolicy::Decide(Closing, C, Late).Reason != ELDOpponentReason::ContestObjective);
@@ -2493,7 +2495,7 @@ bool RunObjective(FAutomationTestBase& Test)
     Frame.Public.AirdropPOI = TEXT("airdrop_s");
     Frame.POIs.Add(POI(TEXT("airdrop_s"), ELDOpponentPOIKind::Airdrop, 0, 1000));
     Frame.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 1000;
-    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + C.Get().Parameters.Objective.ArenaMs;
+    Frame.Public.Objectives[0].ClosesAtT = Frame.Public.FieldNowMs + C.Get().Parameters.Objective.ArenaMs;
     FLDOpponentPolicyState Drop;
     bGood &= Test.TestTrue(TEXT("A drop about to land pays more per second than holding the arena"),
         LDOpponentPolicy::Decide(Frame, C, Drop).Reason == ELDOpponentReason::ContestAirdrop);
@@ -2501,11 +2503,11 @@ bool RunObjective(FAutomationTestBase& Test)
     // arena is 400 XP + the two-entrant 3 + 1 points held to the Phase 2D floor of 5 (~583 XP): the break-even is ~19.9 s.
     Frame.Self.Level = 1;
     Frame.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 10000;
-    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + 21000;
+    Frame.Public.Objectives[0].ClosesAtT = Frame.Public.FieldNowMs + 21000;
     FLDOpponentPolicyState Patient;
     bGood &= Test.TestTrue(TEXT("The two-entrant estimate loses to the drop with 21 s left"),
         LDOpponentPolicy::Decide(Frame, C, Patient).Reason == ELDOpponentReason::ContestAirdrop);
-    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + 18500;
+    Frame.Public.Objectives[0].ClosesAtT = Frame.Public.FieldNowMs + 18500;
     FLDOpponentPolicyState Urgent;
     bGood &= Test.TestTrue(TEXT("The same prize wins with 18.5 s left"),
         LDOpponentPolicy::Decide(Frame, C, Urgent).Reason == ELDOpponentReason::ContestObjective);
@@ -5064,6 +5066,78 @@ bool FLDDemoOpponentMovementMechanicsTest::RunTest(const FString& Parameters)
         else { AddWarning(TEXT("No backward escape card fits a self delivery.")); }
     }
     else { AddWarning(TEXT("The catalog has no self delivery on W.")); }
+    return bGood;
+}
+
+// Phase 2B: F1's two flags (the nearer one, a flag a rival already sprays counting a reach farther) and F3's black box (the
+// loose box is taken, the own box is carried to the dock).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFieldActsTest, "Lockdown.Rules.DemoOpponentPolicy.FieldActs",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentFieldActsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    using EMode = ELDOpponentMode;
+    using EBody = ELDOpponentBodyKind;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    WithoutCamps(Base);
+    Base.POIs.Add(POI(TEXT("mini_flag_0"), ELDOpponentPOIKind::MiniFlag, 1000, -1500));
+    Base.POIs.Add(POI(TEXT("mini_flag_1"), ELDOpponentPOIKind::MiniFlag, -1500, 500));
+    Base.Self.FootCm = FVector(500, -500, 0);
+    auto Frame = Base;
+    Frame.Public.Objectives.SetNum(2);
+    for (int32 Slot = 0; Slot < 2; ++Slot)
+    {
+        FLDObjectiveView& Row = Frame.Public.Objectives[Slot];
+        Row.Serial = 1;
+        Row.Slot = uint8(Slot);
+        Row.Kind = ELDObjectiveKind::MiniFlag;
+        Row.Phase = ELDObjectivePhase::Open;
+        Row.AnchorId = Slot == 0 ? TEXT("mini_flag_0") : TEXT("mini_flag_1");
+        Row.CentreCm = Slot == 0 ? FVector(1000, -1500, 0) : FVector(-1500, 500, 0);
+        Row.RadiusCm = 200.f;
+    }
+    FLDOpponentPolicyState Near;
+    bool bGood = Expect(*this, TEXT("Two open flags: the nearer one"), LDOpponentPolicy::Decide(Frame, C, Near), EMode::Objective,
+        EBody::MoveGround, TEXT("mini_flag_0"));
+    Frame.Public.Objectives[0].Sprayer = FGuid(0xE0, 0, 0, 7);
+    FLDOpponentPolicyState Split;
+    bGood &= Expect(*this, TEXT("A rival already spraying the nearer flag sends the body to the other"),
+        LDOpponentPolicy::Decide(Frame, C, Split), EMode::Objective, EBody::MoveGround, TEXT("mini_flag_1"));
+
+    Frame = Base;
+    Frame.Public.FieldNowMs = 520000;
+    Frame.Public.Objectives.SetNum(1);
+    FLDObjectiveView& Box = Frame.Public.Objectives[0];
+    Box.Serial = 3;
+    Box.Kind = ELDObjectiveKind::Escort;
+    Box.Phase = ELDObjectivePhase::Open;
+    Box.AnchorId = TEXT("locker_dock");
+    Box.CentreCm = FVector(-3000, -3000, 0);
+    Box.RadiusCm = 250.f;
+    Box.SprayNeedMs = C.Get().Parameters.TurfDeliverMs;
+    Box.OriginCm = Box.BoxCm = FVector(0, 0, 0);
+    Box.BoxExpireAtMs = Frame.Public.NowMs + C.Get().Parameters.Objective.EscortMs;
+    Box.ClosesAtT = Frame.Public.FieldNowMs + C.Get().Parameters.Objective.EscortMs;
+    FLDOpponentPolicyState Taker;
+    const FLDOpponentDecision Take = LDOpponentPolicy::Decide(Frame, C, Taker);
+    bGood &= TestTrue(FString::Printf(TEXT("A loose black box nearby is taken (reason %u body %u)"), uint8(Take.Reason), uint8(Take.Body.Kind)),
+        Take.Reason == ELDOpponentReason::TakeEmblem && Take.Body.Kind == EBody::MoveGround);
+    Box.Carrier = Frame.Self.ContenderId;
+    Box.BoxCm = Frame.Self.FootCm;
+    FLDOpponentPolicyState Carrier;
+    const FLDOpponentDecision Carry = LDOpponentPolicy::Decide(Frame, C, Carrier);
+    bGood &= TestTrue(FString::Printf(TEXT("The own box is carried to the dock (reason %u body %u)"), uint8(Carry.Reason), uint8(Carry.Body.Kind)),
+        Carry.Reason == ELDOpponentReason::CarryEmblem && Carry.Body.Kind == EBody::MoveGround);
+    Box.Phase = ELDObjectivePhase::Expired;
+    Box.Carrier.Invalidate();
+    FLDOpponentPolicyState After;
+    const FLDOpponentDecision Void = LDOpponentPolicy::Decide(Frame, C, After);
+    bGood &= TestTrue(TEXT("An expired box draws nobody"), Void.Reason != ELDOpponentReason::TakeEmblem && Void.Reason != ELDOpponentReason::CarryEmblem);
     return bGood;
 }
 

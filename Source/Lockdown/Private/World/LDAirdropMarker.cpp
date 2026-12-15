@@ -52,6 +52,46 @@ void ALDAirdropMarker::ShowPhase(ELDAirdropPhase Phase)
     Crate->SetVisibility(Phase == ELDAirdropPhase::Landed);
 }
 
+bool ALDAirdropMarker::BuildEscort(const FVector& BoxCm, double RadiusCm, uint32 InGeneration, uint64 InSerial, FString& Error)
+{
+    const FLDArtResolved* Art = ULDArtSubsystem::Get(this);
+    if (!InGeneration || !InSerial || BoxCm.ContainsNaN() || !Crate || !Art || !Art->AirdropCrate || !Art->AirdropCrate->Mesh
+        || !LDGroundRing::Lay(Ring, RadiusCm))
+    {
+        Error = TEXT("The escort box marker needs the public box, the match generation, the art crate, the cooked ring mesh and a positive radius.");
+        return false;
+    }
+    UMaterialInstanceDynamic* NewRing = nullptr;
+    if (!LDGroundRing::Paint(*this, *Ring, NewRing, Error)) { return false; }
+    RingPaint = NewRing;
+    RingPaint->SetVectorParameterValue(TEXT("Tint"), EscortColor());
+    Crate->SetStaticMesh(Art->AirdropCrate->Mesh);
+    Crate->EmptyOverrideMaterials();
+    Crate->ClearInstances();
+    Crate->AddInstance(Art->AirdropTransform);
+    Center = BoxCm;
+    Radius = RadiusCm;
+    Generation = InGeneration;
+    Serial = InSerial;
+    SetActorLocationAndRotation(Center, FRotator::ZeroRotator);
+    ShowPhase(ELDAirdropPhase::Landed);
+    Error.Reset();
+    return true;
+}
+
+void ALDAirdropMarker::MoveTo(const FVector& At)
+{
+    if (At.ContainsNaN() || At.Equals(Center, .5)) { return; }
+    Center = At;
+    SetActorLocation(Center);
+}
+
+FLinearColor ALDAirdropMarker::EscortColor()
+{
+    // Industrial hazard yellow (LDBroadcast::HazardYellow), apart from the final's gold emblem.
+    return FLinearColor(FColor(0xF2, 0xB8, 0x00));
+}
+
 FLinearColor ALDAirdropMarker::Color()
 {
     // Warm orange, distinct from the capture states and the dorm blue.

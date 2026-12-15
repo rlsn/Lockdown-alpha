@@ -193,6 +193,8 @@ struct FLDOpponentPublicMatch
     bool bAirdropLanded = false;
     // APP_SPEC §2.1: the running hotspot, the 悬赏 target and the 烫手山芋 holder (public by the hotspot's rule).
     ELDDailyModifier Daily = ELDDailyModifier::None;
+    // The last vote's result (in a rest: the coming segment's hotspot), for Phase 2B's hotspot card weights.
+    ELDDailyModifier DailyVoted = ELDDailyModifier::None;
     FGuid Bounty;
     FGuid PotatoHolder;
     // 连体婴: every rope holding now (FLDDailyView::Tethers).
@@ -205,8 +207,9 @@ struct FLDOpponentPublicMatch
     FVector LeaderCircleCentreCm = FVector::ZeroVector;
     // Phase 2D: the leader's public bounty pool (its killer takes it, clamped to REWARD.BountyPoints..BountyMaxPoints).
     uint8 LeaderBountyPool = 0;
-    // P6 spec §10.3: the public mid-field objective (Serial 0: none yet this segment).
-    FLDObjectiveView Objective;
+    // P6 spec §10.3 / Phase 2B: the public mid-field objective rows of the segment (F1's two flags, the arena, the F3
+    // escort), as every participant reads them.
+    TArray<FLDObjectiveView> Objectives;
     // Turf Rush (App Spec §2.2), final field only, exactly as every participant's HUD reads it: the turf circle, its state
     // and every contender's spray on it, the full spray time, the delivery gate and the wave's emblem (a carrier's at his
     // last public marker, which never makes his body visible or targetable). TurfRadiusCm is 0 outside the final.
@@ -273,6 +276,8 @@ struct FLDOpponentPOI
     // Camps only.
     FString MonsterId;
     ELDDemoCampTier Tier = ELDDemoCampTier::Low;
+    // Lockers only: Phase 2B's cold-zone locker (FLDLockerView::bCold).
+    bool bColdLocker = false;
 };
 
 enum class ELDOpponentOrderKind : uint8 { None, MoveGround, AttackUnit, Action };
@@ -707,8 +712,11 @@ namespace LDOpponentPolicy
     // option when neither applies), a passive its PassiveGain; AI.BreakoutCardScore more when it belongs to Goal, plus a
     // jitter in [0, 1) drawn from the offer and the card; the highest score wins (WantsCardSkip decides a skip first). Build
     // cards and passives share the capacity, so the pick weighs them on one scale. False without an offer.
+    // Phase 2B 热点选牌加权: while Hotspot runs, an option its AI.HotspotCards row lists by id or shares a vocabulary key with
+    // scores the row's Score more (HotspotCardBonus).
     LOCKDOWN_API bool SelectCard(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, FString& OutCard,
-        FString& Error);
+        FString& Error, ELDDailyModifier Hotspot = ELDDailyModifier::None);
+    LOCKDOWN_API double HotspotCardBonus(const FLDDemoContentDefinitions& Content, ELDDailyModifier Hotspot, const FLDDemoCardDefinition& Card);
     // The installed cards (each counts against CardCapacity).
     LOCKDOWN_API int32 InstalledCards(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog);
     // The place the AI puts a card (LDProgression::DefaultCardTarget over the own build; a build card's BuildCardGain host);

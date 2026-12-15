@@ -243,6 +243,11 @@ def values(value):
     }
 
 
+# ELDDailyModifier (Framework/LDPacingTypes.h) by hotspot id, as LDDemoContentImport.cpp maps AI.HotspotCards.
+HOTSPOT_IDS = {"ice": 1, "typhoon": 3, "bumper": 4, "pinball": 5, "swap": 6, "contagion": 8, "overtime": 10, "patrol": 11,
+    "hide_and_seek": 12, "bounty": 13, "hot_potato": 14, "tether": 15, "free_skills": 16, "airdrop_rain": 17, "grow_on_kill": 18}
+
+
 def vocab_mask(keys):
     return sum(1 << demo.CARD_VOCAB.index(key) for key in keys)
 
@@ -515,6 +520,9 @@ def parameter_projection(parameters):
         "ArenaPointsMin": o("ArenaPointsMin"), "ArenaPointsMax": o("ArenaPointsMax"), "ArenaFloorPoints": o("ArenaFloorPoints"),
         "ArenaFloorDamageP2": scalar(o("ArenaFloorDamage")), "EscortPoints": o("EscortPoints"),
         "EscortRewardXP": o("EscortRewardXP"), "EscortOrbs": o("EscortOrbs"),
+        "ArenaCooldownHasteBp": scalar(o("ArenaCooldownHaste")), "EscortMs": scalar(o("EscortSec")),
+        "EscortDockMinCm": rational(o("EscortDockMinCm")), "EscortDockMaxCm": rational(o("EscortDockMaxCm")),
+        "EscortRouteSeparationCm": rational(o("EscortRouteSeparationCm")),
     }
     result["Economy"] = {
         "ActivePerSegment": parameters["CAMP.ActivePerSegment"], "ActiveHotspotShareBp": scalar(parameters["CAMP.ActiveHotspotShare"]),
@@ -555,6 +563,9 @@ def parameter_projection(parameters):
         "PeddlerStayMs": scalar(x("PeddlerStaySec")), "PeddlerPoints": x("PeddlerPoints"),
         "LockerEarliestMs": scalar(x("LockerEarliestSec")), "LockerLatestMs": scalar(x("LockerLatestSec")),
         "LockerStayMs": scalar(x("LockerStaySec")),
+        "ColdLockerRewardXP": x("ColdLockerRewardXP"), "ColdLockerPoints": x("ColdLockerPoints"),
+        "RestDummyMinCm": rational(parameters["REST.DummyMinCm"]), "RestDummyMaxCm": rational(parameters["REST.DummyMaxCm"]),
+        "RestDummyResetMs": scalar(parameters["REST.DummyResetSec"]),
     }
     result["Shop"] = {dest: parameters["SHOP." + dest] for dest in (
         "CardSlots", "VocabCardSlots", "CardPrice", "RefreshPrice", "RefreshStep",
@@ -584,6 +595,8 @@ def parameter_projection(parameters):
     result["AI"]["OrbDetourMissingBp"] = scalar(parameters["AI.OrbDetourMissingRatio"])
     result["AI"]["ObjectiveReachCm"] = rational(parameters["AI.ObjectiveReachCm"])
     result["AI"]["CardSkipChanceBp"] = scalar(parameters["AI.CardSkipChance"])
+    result["AI"]["HotspotCards"] = [{"Hotspot": HOTSPOT_IDS[row["hotspot"]], "VocabMask": vocab_mask(row["vocab"]),
+        "Cards": list(row["cards"]), "Score": row["score"]} for row in parameters["AI.HotspotCards"]]
     result["Momentum"] = {
         "MaxP2": scalar(parameters["MOMENTUM.Max"]), "StartP2": scalar(parameters["MOMENTUM.Start"]),
         "CombatPerSec": rational(parameters["MOMENTUM.CombatPerSec"]),

@@ -95,13 +95,14 @@ enum class ELDFieldRewardResult : uint8 { None = 0, CardOffer = 7, Points = 8, S
 // MiniFlagOffer..BonusOffer (P6): a card offer of that source's size. BuildCardOffer: the audit affix's build-card offer.
 // FinalSpray: a completed spray on the final turf (App Spec §2.2), the only reward the final field pays.
 // Phase 2D (all attribute points, never a card offer): ArenaFloor an arena entrant's floor share, Escort the F3 escort's
-// delivery (Phase 2B), PointOrb one picked point orb, CommissionElite / CommissionMid a commission's points.
+// delivery (Phase 2B), PointOrb one picked point orb, CommissionElite / CommissionMid a commission's points. Phase 2B:
+// ColdLocker the F2 cold-zone locker (EXPLORE.ColdLockerPoints with its XP).
 enum class ELDFieldRewardKind : uint8
 {
     None = 0, BuildDraw = 1, HighMarker = 2, CardOffer = 3, MiniFlagOffer = 4, ArenaOffer = 5, LockerOffer = 6, PeddlerOffer = 7,
     FridgeOffer = 8, BonusOffer = 9, BountyOffer = 10, BossKill = 11, BuildCardOffer = 12, FinalSpray = 13,
-    ArenaFloor = 14, Escort = 15, PointOrb = 16, CommissionElite = 17, CommissionMid = 18,
-    Last = CommissionMid
+    ArenaFloor = 14, Escort = 15, PointOrb = 16, CommissionElite = 17, CommissionMid = 18, ColdLocker = 19,
+    Last = ColdLocker
 };
 
 enum class ELDRewardOutcome : uint8 { None = 0, Granted = 1, NoReward = 2, RetryableNotCommitted = 3, PermanentlyRejected = 4 };

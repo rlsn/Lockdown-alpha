@@ -484,6 +484,8 @@ struct FLDBodyCombatState
     FGuid IsolationGroup;
     bool bSuspended=false;
     bool bInfiniteDummyHealth=false;
+    // Phase 2B 弹簧假人: the rest life whose own sandbag this body is (invalid for every other body); only its owner reaches it.
+    FGuid RestDummyOwner;
     // Damage past the shield for this body's most recent visible hit while its HP was held full.
     int64 LastDummyHitP2=0;
     struct FResources
@@ -1694,6 +1696,9 @@ public:
     static constexpr int64 RestHPFloorP2=100;
     // Freezes or thaws a world body (camp member, Boss) for a rest; its HP stays as it is. RespawnsAndWorld permit.
     bool SetBodySuspended(const FLDCombatBodyRef& Body, bool bSuspended, const FLDGameplayWritePermit& Permit, FString& Error);
+    // Phase 2B 弹簧假人: makes a fresh camp body Owner's rest sandbag: in the rest group, full health whatever it takes, and
+    // reached only by Owner's effects (IsIsolated).
+    bool MarkRestDummy(const FLDCombatBodyRef& Body, const FGuid& Holder, const FLDGameplayWritePermit& Permit, FString& Error);
     // Phase boundary cleanup (approved §8): every in-flight effect is cancelled (CancelledByPhase, no damage, break or
     // death is invented) and every control, mark, burn, breach, shield and temporary term on every remaining body ends.
     // Returns the number of cancelled effects. RespawnsAndWorld permit.

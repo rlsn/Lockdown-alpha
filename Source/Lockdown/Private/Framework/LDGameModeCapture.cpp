@@ -46,6 +46,7 @@ bool ALDGameMode::RejudgeCapturePresence(const FGuid& Contender, const FLDCombat
         if (Track->bInside != Fact.bInside && !CaptureReducer.Enqueue(Fact, Error)) { return false; }
         Track->bInside = Fact.bInside;
         TurfRush.NoteFoot(Contender, FootCm);
+        if (Escort.IsRunning()) { Escort.Rush.NoteFoot(Contender, FootCm); }
     }
     Error.Reset();
     return true;
@@ -164,6 +165,10 @@ ELDCommitReject ALDGameMode::PublishCaptureMotion(const FLDGameplayWritePermit& 
     {
         // The gate is a convex XY disk. A segment cannot leave it if both ends stay in, but a later segment can return.
         for (const auto& Record : Batch.Records) { TurfRush.NoteFoot(Id, Record.ToFootCm); }
+    }
+    if (Escort.IsRunning() && Escort.Rush.GetDeliveries().Contains(Id))
+    {
+        for (const auto& Record : Batch.Records) { Escort.Rush.NoteFoot(Id, Record.ToFootCm); }
     }
     return ELDCommitReject::None;
 }
@@ -339,6 +344,14 @@ ELDCommitReject ALDGameMode::PublishCaptureInterrupt(const FLDGameplayWritePermi
     TurfRush.Interrupt(Body.Victim.EntityId, Permit.GetBoundary().AtMs, Events);
     LogTurfEvents(Events);
     bPublicMatchDirty |= !Events.IsEmpty();
+    // Phase 2B F3: the same D0 rule breaks the escort's dock read (a stun 盾在人在 did not hold; never a pin).
+    if (Escort.IsRunning())
+    {
+        TArray<FLDTurfEvent> EscortEvents;
+        Escort.Rush.Interrupt(Body.Victim.EntityId, Permit.GetBoundary().AtMs, EscortEvents);
+        LogEscortEvents(EscortEvents, GetFieldNowMs());
+        bPublicMatchDirty |= !EscortEvents.IsEmpty();
+    }
     return ELDCommitReject::None;
 }
 
@@ -431,10 +444,11 @@ uint8 ALDGameMode::ZoneContestMaskOf(const FGuid& Contender, int64 AtMs) const
         Combat->ReadZoneContests(CaptureCircle.CenterCm, CaptureCircle.RadiusCm, AtMs, Contesting);
         if (Contesting.Contains(Contender)) { Mask |= 1u; }
     }
-    if (Objective.View.Kind == ELDObjectiveKind::MiniFlag && Objective.View.Phase == ELDObjectivePhase::Open)
+    for (const FLDObjectiveView& View : Objective.Views)
     {
-        Combat->ReadZoneContests(FVector2D(Objective.View.CentreCm), Objective.View.RadiusCm, AtMs, Contesting);
-        if (Contesting.Contains(Contender)) { Mask |= FLDOwnerPacingView::ZoneObjectiveBit; }
+        if (!View.IsOpenFlag()) { continue; }
+        Combat->ReadZoneContests(FVector2D(View.CentreCm), View.RadiusCm, AtMs, Contesting);
+        if (Contesting.Contains(Contender)) { Mask |= FLDOwnerPacingView::ZoneObjectiveBitOf(View.Slot); }
     }
     return Mask;
 }
@@ -840,8 +854,8 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
             Rotation.SmokeUntilT = Plan.HotspotOpensT;
             Rotation.SmokeFromT = FMath::Max<int64>(0, Plan.HotspotOpensT - Lead);
         }
-        // P6: the current (or last) mid-field objective and the delivery lockers out now.
-        View.Objective = Objective.View;
+        // P6 / Phase 2B: the current (or last) segment's mid-field objective rows and the delivery lockers out now.
+        View.Objectives = Objective.Views;
         Lockers.View(GetFieldNowMs(), View.Lockers);
     }
     BuildDailyView(View.Daily);

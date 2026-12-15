@@ -11,6 +11,7 @@
 #include "Development/LDCampGrowth.h"
 #include "Framework/LDMatchTimeline.h"
 #include "../World/LDDemoWorldContract.h"
+#include "Algo/Find.h"
 
 namespace LDDemoContent
 {
@@ -723,6 +724,66 @@ bool EconomyParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         && Check.Require(E.BossOrbPickLimit <= FMath::Max(1, E.BossOrbs), F.Path, TEXT("the Boss orb pick limit fits its orbs"));
 }
 
+bool Ids(const FValue& Value, TArray<FString>& Out, FCheck& Check, const FString& Path, int32 Min, int32 Max);
+bool VocabField(FFields& F, uint32& Out, int32 MinKeys, FCheck& Check, const FString& Path);
+
+// Phase 2B match loop (CONTENT_AND_BALANCE): 擂台战意, the F3 escort's black box and dock, the cold-zone locker, the rest
+// spring dummy and the AI's hotspot card weights.
+bool MatchLoopParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
+{
+    FLDDemoObjectiveParameters& O = P.Objective;
+    FLDDemoExploreParameters& X = P.Explore;
+    if (!F.Fixed(TEXT("OBJECTIVE.ArenaCooldownHaste"), TEXT("ratio"), TEXT("bp"), O.ArenaCooldownHasteBp, 0, 100000)
+        || !F.Fixed(TEXT("OBJECTIVE.EscortSec"), TEXT("ms"), TEXT("ms"), O.EscortMs, 1, MAX_int32)
+        || !F.Fixed(TEXT("REST.DummyResetSec"), TEXT("ms"), TEXT("ms"), X.RestDummyResetMs, 1, MAX_int32)
+        || !F.Int(TEXT("EXPLORE.ColdLockerRewardXP"), X.ColdLockerRewardXP, 0, MAX_int32)
+        || !F.SmallInt(TEXT("EXPLORE.ColdLockerPoints"), X.ColdLockerPoints, 1, 64))
+    {
+        return false;
+    }
+    for (const auto& Field : {TPair<const TCHAR*, FLDDemoRational*>(TEXT("OBJECTIVE.EscortDockMinCm"), &O.EscortDockMinCm),
+        {TEXT("OBJECTIVE.EscortDockMaxCm"), &O.EscortDockMaxCm}, {TEXT("OBJECTIVE.EscortRouteSeparationCm"), &O.EscortRouteSeparationCm},
+        {TEXT("REST.DummyMinCm"), &X.RestDummyMinCm}, {TEXT("REST.DummyMaxCm"), &X.RestDummyMaxCm}})
+    {
+        if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Value, true)) { return false; }
+    }
+    using EHot = ELDDailyModifier;
+    static const TPair<const TCHAR*, EHot> Hotspots[] = {{TEXT("ice"), EHot::Ice}, {TEXT("typhoon"), EHot::Typhoon},
+        {TEXT("bumper"), EHot::Bumper}, {TEXT("pinball"), EHot::Pinball}, {TEXT("swap"), EHot::Swap}, {TEXT("contagion"), EHot::Contagion},
+        {TEXT("overtime"), EHot::Overtime}, {TEXT("patrol"), EHot::Patrol}, {TEXT("hide_and_seek"), EHot::HideAndSeek},
+        {TEXT("bounty"), EHot::Bounty}, {TEXT("hot_potato"), EHot::HotPotato}, {TEXT("tether"), EHot::Tether},
+        {TEXT("free_skills"), EHot::FreeSkills}, {TEXT("airdrop_rain"), EHot::AirdropRain}, {TEXT("grow_on_kill"), EHot::GrowOnKill}};
+    const FString TablePath = F.Path + TEXT(".AI.HotspotCards");
+    const TArray<FValue>* Rows;
+    if (!Array(F.Take(TEXT("AI.HotspotCards")), Rows, Check, TablePath, 0, 32)) { return false; }
+    P.AI.HotspotCards.Reset();
+    for (const FValue& Value : *Rows)
+    {
+        FFields Row(Check, Value, TablePath);
+        FLDDemoHotspotCards& Out = P.AI.HotspotCards.AddDefaulted_GetRef();
+        FString Name;
+        if (!Row.Identifier(TEXT("hotspot"), Name)) { return false; }
+        const auto* Found = Algo::FindByPredicate(Hotspots, [&Name](const TPair<const TCHAR*, EHot>& Each)
+            { return Name.Equals(Each.Key, ESearchCase::CaseSensitive); });
+        if (!Check.Require(Found && !P.AI.HotspotCards.ContainsByPredicate([&](const FLDDemoHotspotCards& Other)
+                { return &Other != &Out && Other.Hotspot == uint8(Found->Value); }), Row.Path, TEXT("unknown or repeated hotspot"))
+            || !VocabField(Row, Out.VocabMask, 0, Check, Row.Path)
+            || !Ids(Row.Take(TEXT("cards")), Out.Cards, Check, Row.Path + TEXT(".cards"), 0, 16)
+            || !Row.Int(TEXT("score"), Out.Score, 1, 1000) || !Row.Done()
+            || !Check.Require(Out.VocabMask != 0 || !Out.Cards.IsEmpty(), Row.Path, TEXT("a hotspot row weighs some card")))
+        {
+            return false;
+        }
+        Out.Hotspot = uint8(Found->Value);
+    }
+    return Check.Require(O.EscortDockMinCm.Numerator * O.EscortDockMaxCm.Denominator < O.EscortDockMaxCm.Numerator * O.EscortDockMinCm.Denominator,
+            F.Path, TEXT("the escort dock band is ordered"))
+        && Check.Require(X.RestDummyMinCm.Numerator * X.RestDummyMaxCm.Denominator < X.RestDummyMaxCm.Numerator * X.RestDummyMinCm.Denominator,
+            F.Path, TEXT("the rest dummy band is ordered"))
+        && Check.Require(O.StartMs + O.EscortMs <= LDPacing::ShortestFieldSegmentMs(P), F.Path,
+            TEXT("the escort ends inside its segment"));
+}
+
 bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
 {
     FFields F(Check, Value, TEXT("content.parameters"));
@@ -1098,7 +1159,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         return false;
     }
     if (!Check.Require(P.VisionRange.IsValid(),F.Path,TEXT("vision height thresholds and radius scales must form a valid range"))) { return false; }
-    if (!PacingParameters(F, P, Check) || !EconomyParameters(F, P, Check)) { return false; }
+    if (!PacingParameters(F, P, Check) || !EconomyParameters(F, P, Check) || !MatchLoopParameters(F, P, Check)) { return false; }
     FLDShowdownParameters Showdown;
     FString ShowdownError;
     if (!FLDShowdownParameters::FromContent(P, Showdown, ShowdownError))

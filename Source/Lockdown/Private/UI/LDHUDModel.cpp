@@ -721,27 +721,44 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             }
             // Turf Rush: the emblem minted, picked up, dropped, delivered or expired (App Spec §2.2).
             const auto Who=[&](const FGuid& Id){const FString N=In.Self.IsValid()&&Id==In.Self?FString(TEXT("你")):Name(Id);return N.IsEmpty()?FString(TEXT("未列名参赛者")):N;};
-            // FL-06: the mini flag's and the arena's winner, told once from the public view; the own win gets its points
-            // from the own receipt below.
+            // FL-06 / Phase 2B: each objective row's winner (F1's two flags, the arena, the F3 escort), told once from the public
+            // view; the own win gets its points from the own receipt below.
             {
-                const FLDObjectiveView& Goal=Public.Objective;
-                const bool bKnown=Goal.Kind==ELDObjectiveKind::MiniFlag||Goal.Kind==ELDObjectiveKind::Arena;
-                if(bKnown&&Goal.Phase==ELDObjectivePhase::Won&&Goal.Winner.IsValid()
-                    &&(Goal.Serial!=ObjectiveSerial||ObjectivePhase!=ELDObjectivePhase::Won))
+                int32 FlagsOpening=0;
+                for(const FLDObjectiveView& Goal:Public.Objectives)
                 {
-                    const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag;
-                    const bool bOwn=In.Self.IsValid()&&Goal.Winner==In.Self;
-                    Add(bFlag?LDTerms::MiniFlagWon(Who(Goal.Winner)):LDTerms::ArenaWon(Who(Goal.Winner)),bOwn);
-                    if(bOwn&&!Shown.IsEmpty())
-                    {Shown.Last().RewardEvent=FName(bFlag?TEXT("mini_flag"):TEXT("arena"));Shown.Last().RewardSerial=Goal.Serial;}
+                    const uint16 Key=uint16(Goal.Serial)<<8|uint16(Goal.Slot);
+                    const ELDObjectivePhase* Was=ObjectivePhases.Find(Key);
+                    const bool bKnown=Goal.Kind==ELDObjectiveKind::MiniFlag||Goal.Kind==ELDObjectiveKind::Arena||Goal.Kind==ELDObjectiveKind::Escort;
+                    const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag,bEscort=Goal.Kind==ELDObjectiveKind::Escort;
+                    if(bKnown&&Goal.Phase==ELDObjectivePhase::Won&&Goal.Winner.IsValid()&&(!Was||*Was!=ELDObjectivePhase::Won))
+                    {
+                        const bool bOwn=In.Self.IsValid()&&Goal.Winner==In.Self;
+                        Add(bFlag?LDTerms::MiniFlagWon(Who(Goal.Winner)):bEscort?LDTerms::EscortWon(Who(Goal.Winner)):LDTerms::ArenaWon(Who(Goal.Winner)),bOwn);
+                        if(bOwn&&!Shown.IsEmpty())
+                        {
+                            Shown.Last().RewardEvent=FName(bFlag?TEXT("mini_flag"):bEscort?TEXT("escort"):TEXT("arena"));
+                            Shown.Last().RewardSerial=bFlag?(uint64(Goal.Serial)|uint64(Goal.Slot)<<8):uint64(Goal.Serial);
+                        }
+                    }
+                    // Its opening and a run-out with no winner, each told once (the flags of one act share one opening line).
+                    else if(bKnown&&(!Was||Goal.Phase!=*Was))
+                    {
+                        if(Goal.Phase==ELDObjectivePhase::Open){if(bFlag){++FlagsOpening;}else{Add(bEscort?FString(LDTerms::EscortOpened):LDTerms::ObjectiveOpened(false),false);}}
+                        else if(Goal.Phase==ELDObjectivePhase::Expired&&!Goal.Winner.IsValid())
+                        {Add(bEscort?FString(LDTerms::EscortExpired):LDTerms::ObjectiveExpired(bFlag),false);}
+                    }
+                    // F3: the box changing hands.
+                    if(bEscort&&Goal.Phase==ELDObjectivePhase::Open&&EscortCarrier!=Goal.Carrier)
+                    {
+                        if(Goal.Carrier.IsValid()){Add(LDTerms::EscortPicked(Who(Goal.Carrier)),In.Self.IsValid()&&Goal.Carrier==In.Self);}
+                        else if(EscortCarrier.IsValid()){Add(LDTerms::EscortDropped(Who(EscortCarrier)),In.Self.IsValid()&&EscortCarrier==In.Self);}
+                    }
                 }
-                // Its opening and a run-out with no winner, each told once.
-                else if(bKnown&&(Goal.Serial!=ObjectiveSerial||Goal.Phase!=ObjectivePhase))
-                {
-                    const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag;
-                    if(Goal.Phase==ELDObjectivePhase::Open){Add(LDTerms::ObjectiveOpened(bFlag),false);}
-                    else if(Goal.Phase==ELDObjectivePhase::Expired&&!Goal.Winner.IsValid()){Add(LDTerms::ObjectiveExpired(bFlag),false);}
-                }
+                if(FlagsOpening>0){Add(LDTerms::FlagsOpened(FlagsOpening),false);}
+                // F2: the cold-zone locker coming out.
+                const bool bCold=Public.Lockers.ContainsByPredicate([](const FLDLockerView& Locker){return Locker.bCold;});
+                if(bCold&&!bColdLockerSeen){Add(LDTerms::ColdLockerOpened,false);}
             }
             // Each line keeps its words (the line's text) and is drawn as the actor's plate and the event's glyphs.
             const auto Emblem=[&](FEventLine::EEmblem Kind,const FGuid& Actor)
@@ -843,7 +860,13 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             CommissionSegment=Own.Segment;CommissionPhase=Own.Phase;CommissionCamps=MoveTemp(Camps);CommissionMidDone=MidDone;CommissionVoid=Void;bCommissionEliteVoid=bEliteVoid;
         }
         bPrimed=true;Phase=Public.Phase;AirdropSerial=Public.Airdrop.Serial;AirdropPhase=Public.Airdrop.Phase;BossPhase=Public.Boss.Phase;
-        ObjectiveSerial=Public.Objective.Serial;ObjectivePhase=Public.Objective.Phase;
+        ObjectivePhases.Reset();EscortCarrier.Invalidate();
+        for(const FLDObjectiveView& Goal:Public.Objectives)
+        {
+            ObjectivePhases.Add(uint16(Goal.Serial)<<8|uint16(Goal.Slot),Goal.Phase);
+            if(Goal.Kind==ELDObjectiveKind::Escort&&Goal.Phase==ELDObjectivePhase::Open){EscortCarrier=Goal.Carrier;}
+        }
+        bColdLockerSeen=Public.Lockers.ContainsByPredicate([](const FLDLockerView& Locker){return Locker.bCold;});
         MarkerSegment=Public.Markers.IsEmpty()?0:Public.Markers[0].Segment;MarkerPhases[0]=MarkerPhases[1]=ELDFieldMarkerPhase::None;
         for(const FLDFieldMarkerView& Marker:Public.Markers)
         {
@@ -1059,11 +1082,15 @@ LDHUD::EStageHint LDHUD::FStageHints::Observe(const FLDPublicMatchView& Match,co
 {
     EStageHint Current=EStageHint::None;
     uint64 Opening=0;
-    const auto& Goal=Match.Objective;
-    if(Match.Phase==ELDMatchPhase::Development&&!Match.Showdown.bStarted&&Goal.Kind==ELDObjectiveKind::MiniFlag
-        &&Goal.Phase==ELDObjectivePhase::Open&&Goal.RadiusCm>0.f&&LDMatchTimeline::FieldNowFromView(Match.Timeline,NowMs)<Goal.ClosesAtT)
+    const int64 FieldNow=LDMatchTimeline::FieldNowFromView(Match.Timeline,NowMs);
+    const bool bField=Match.Phase==ELDMatchPhase::Development&&!Match.Showdown.bStarted;
+    for(const FLDObjectiveView& Goal:Match.Objectives)
     {
-        Current=EStageHint::Flag;Opening=Goal.Serial;
+        if(!bField||Goal.Phase!=ELDObjectivePhase::Open||Goal.RadiusCm<=0.f||FieldNow>=Goal.ClosesAtT){continue;}
+        if(Goal.Kind==ELDObjectiveKind::MiniFlag){Current=EStageHint::Flag;Opening=Goal.Serial;}
+        else if(Goal.Kind==ELDObjectiveKind::Arena){Current=EStageHint::Arena;Opening=Goal.Serial;}
+        else if(Goal.Kind==ELDObjectiveKind::Escort){Current=EStageHint::Escort;Opening=Goal.Serial;}
+        break;
     }
     if(Match.Phase==ELDMatchPhase::CaptureOpen&&Match.Showdown.bStarted)
     {
@@ -1076,6 +1103,12 @@ LDHUD::EStageHint LDHUD::FStageHints::Observe(const FLDPublicMatchView& Match,co
         {Current=EStageHint::Gate;Opening=Match.Emblems[0].Serial;}
     }
     bCarrier=Current==EStageHint::Gate&&Match.Emblems[0].Carrier==Self;
+    bMultiFlag=Current==EStageHint::Flag&&Match.Objectives.FilterByPredicate([](const FLDObjectiveView& Goal){return Goal.Kind==ELDObjectiveKind::MiniFlag;}).Num()>1;
+    if(Current==EStageHint::Escort)
+    {
+        const FLDObjectiveView* Escort=LDFieldPacing::FindKind(Match.Objectives,ELDObjectiveKind::Escort);
+        bCarrier=Escort&&Self.IsValid()&&Escort->Carrier==Self;
+    }
     if(Pending!=Current||Serial!=Opening)
     {
         if(Pending!=EStageHint::None){Told|=1u<<uint8(Pending);}
@@ -6072,7 +6105,8 @@ FString LDHUD::FieldRewardEventName(FName Event)
     if(Event==FName(TEXT("arena"))){return LDTerms::Arena;}
     if(Event==FName(TEXT("arena_floor"))){return FString(LDTerms::Arena)+TEXT("保底");}
     if(Event==FName(TEXT("point_orb"))){return TEXT("属性回血球");}
-    if(Event==FName(TEXT("escort"))){return TEXT("急件黑箱");}
+    if(Event==FName(TEXT("escort"))){return LDTerms::EscortBox;}
+    if(Event==FName(TEXT("cold_locker"))){return LDTerms::ColdLocker;}
     if(Event==FName(TEXT("locker"))){return LDTerms::Locker;}
     if(Event==FName(TEXT("peddler"))){return LDTerms::Peddler;}
     if(Event==FName(TEXT("camp_commission"))){return LDTerms::Commission;}
@@ -6097,7 +6131,7 @@ FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoC
 bool LDHUD::FieldRewardInFeed(FName Event)
 {
     return Event==FName(TEXT("airdrop"))||Event==FName(TEXT("boss"))||Event==FName(TEXT("camp_marker_high"))||Event==FName(TEXT("camp_marker_elite"))
-        ||Event==FName(TEXT("mini_flag"))||Event==FName(TEXT("arena"));
+        ||Event==FName(TEXT("mini_flag"))||Event==FName(TEXT("arena"))||Event==FName(TEXT("escort"));
 }
 TArray<FLDFieldRewardView> LDHUD::NewFieldRewards(const FLDProgressionView& Progression,int32 Known)
 {
@@ -6155,13 +6189,17 @@ TArray<FString> FieldRulesPage(const FLDDemoContentDefinitions* Content)
             *HudPercent(P.CommissionMidRewardBp),P.CommissionMidPoints));
     }
     const auto& O=P.Objective;
-    Lines.Add(FString::Printf(TEXT("%s：第 1、3 段野外开放。圈内只有你一人时才会涨进度，先喷满 %s 的人 +%d 属性点、+%lld %s，旗边再弹出 %d 颗属性回血球谁捡归谁。进来第二个人就暂停，离圈或吃硬控会清空进度，复活保护期间站在圈里不算。"),
+    Lines.Add(FString::Printf(TEXT("%s：第 1 段野外两面同开（全图走路最远的一对，HUD 指向最近的一面）。圈内只有你一人时才会涨进度，先喷满 %s 的人 +%d 属性点、+%lld %s，旗边再弹出 %d 颗属性回血球谁捡归谁。进来第二个人就暂停，离圈或吃硬控会清空进度，复活保护期间站在圈里不算。"),
         LDTerms::MiniFlag,*HudSeconds(O.FlagSprayMs),O.FlagPoints,O.FlagRewardXP,XP,O.FlagOrbs));
-    Lines.Add(FString::Printf(TEXT("%s：第 2 段野外开放，能进不能出，栏杆不挡远程攻击。至少 2 人入场后开打，最后活下来的人提前胜出；超时只比圈内活人对圈内对手的总伤害，平手看谁最后一击更早。擂主拿 %d 属性点，入场每满 %d 人再加 1 点（夹在 %d–%d 点之间，每人只计一次，阵亡也算）和 +%lld %s；其余在圈内打出过伤害的人各保底 +%d 属性点。"),
-        LDTerms::Arena,O.ArenaPoints,O.ArenaEntrantsPerPoint,O.ArenaPointsMin,O.ArenaPointsMax,O.ArenaRewardXP,XP,O.ArenaFloorPoints));
+    Lines.Add(FString::Printf(TEXT("%s：第 2 段野外开放，能进不能出，栏杆不挡远程攻击。笼内全员获得%s：在笼内放出的技能冷却加快 %s（每槽最短复用间隔不变）。至少 2 人入场后开打，最后活下来的人提前胜出；超时只比圈内活人对圈内对手的总伤害，平手看谁最后一击更早。擂主拿 %d 属性点，入场每满 %d 人再加 1 点（夹在 %d–%d 点之间，每人只计一次，阵亡也算）和 +%lld %s；其余在圈内打出过伤害的人各保底 +%d 属性点。"),
+        LDTerms::Arena,LDTerms::ArenaFervor,*HudPercent(O.ArenaCooldownHasteBp),O.ArenaPoints,O.ArenaEntrantsPerPoint,O.ArenaPointsMin,O.ArenaPointsMax,O.ArenaRewardXP,XP,O.ArenaFloorPoints));
+    Lines.Add(FString::Printf(TEXT("%s：第 3 段野外在中心旗杆刷出，%s内扛进亮绿灯的%s（站进口里读条 %s）就算送达：送达者 +%d 属性点、+%lld %s，口边弹出 %d 颗属性回血球。和终局交章同一套规则：口里有对手只暂停、进度保留；离开卸货口或吃到没被「盾在人在」挡住的眩晕才清零；扛箱人死亡或被掏兜就地掉箱。超时没送到黑箱报废，谁也不给。"),
+        LDTerms::EscortBox,*HudSeconds(O.EscortMs),LDTerms::EscortDock,*HudSeconds(P.TurfDeliverMs),O.EscortPoints,O.EscortRewardXP,XP,O.EscortOrbs));
     const auto& X=P.Explore;
     Lines.Add(FString::Printf(TEXT("%s：贴近柜子 %s 米内读条 %s 即可打开，成功开启 +%d 属性点。同一时间只能一人操作，中途离开范围、挨打或吃硬控都会打断。"),
         LDTerms::Locker,*HudRationalMeters(X.LockerRadiusCm),*HudSeconds(X.LockerChannelMs),X.LockerPoints));
+    Lines.Add(FString::Printf(TEXT("%s：擂台开打时在离热闹最远的对角冷区刷出 1 个，开法同快递柜，打开 +%lld %s、+%d 属性点，%s后撤走。"),
+        LDTerms::ColdLocker,X.ColdLockerRewardXP,XP,X.ColdLockerPoints,*HudSeconds(X.LockerStayMs)));
     Lines.Add(FString::Printf(TEXT("%s：每局只刷 1 个，随机出现在某座营地旁，挨打不还手只会逃跑，%s后撤离；补到最后一击的人 +%d 属性点。"),
         LDTerms::Peddler,*HudSeconds(X.PeddlerStayMs),X.PeddlerPoints));
     {
@@ -6202,6 +6240,12 @@ FString LDHUD::AirdropPlateName(const FLDAirdropView& Drop,const FLDDemoContentP
 FString LDHUD::ObjectivePlateName(const FLDObjectiveView& Goal,const FLDDemoContentParameters* Parameters,bool bOwnProtectedInside)
 {
     const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag,bOpen=Goal.Phase==ELDObjectivePhase::Open;
+    if(Goal.Kind==ELDObjectiveKind::Escort)
+    {
+        // F3: the green-lit dock; the box itself is drawn at its own place.
+        const FString Dock=FString(LDTerms::EscortDock)+TEXT(" · ")+LDTerms::SitePoints(LDTerms::EscortBox,Parameters?Parameters->Objective.EscortPoints:0);
+        return bOpen&&Goal.bDeliverHeld?FString(LDTerms::EscortDock)+TEXT(" · ")+LDTerms::FlagContested:Dock;
+    }
     const TCHAR* Name=bFlag?LDTerms::MiniFlag:LDTerms::Arena;
     if(bFlag&&bOpen&&bOwnProtectedInside){return ProtectedName(Name);}
     if(bFlag&&bOpen&&Goal.bContested){return LDTerms::FlagContested;}
@@ -6220,7 +6264,8 @@ LDHUD::FSitePlate LDHUD::LockerPlate(const FLDLockerView& Locker,const FLDDemoCo
     const int64 ChannelMs=Parameters?Parameters->Explore.LockerChannelMs:0;
     if(Locker.bChanneling&&ChannelMs>0){Plate.Progress=FMath::Clamp(float(double(FieldT-Locker.ChannelSinceT)/double(ChannelMs)),0.f,1.f);}
     if(bOwnOpening&&Locker.bChanneling){Plate.Name=LDTerms::LockerOwnOpening;}
-    else if(bOwnProtectedInside){Plate.Name=ProtectedName(LDTerms::Locker);}
+    else if(bOwnProtectedInside){Plate.Name=ProtectedName(Locker.bCold?LDTerms::ColdLocker:LDTerms::Locker);}
+    else if(Locker.bCold){Plate.Name=LDTerms::SitePoints(LDTerms::ColdLocker,Parameters?Parameters->Explore.ColdLockerPoints:0);}
     else{Plate.Name=LDTerms::SitePoints(LDTerms::Locker,Parameters?Parameters->Explore.LockerPoints:0);}
     return Plate;
 }

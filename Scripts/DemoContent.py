@@ -1566,6 +1566,17 @@ def _validate_pacing(data, timed_field):
     require(0 < p("EXPLORE.LockerEarliestSec") <= p("EXPLORE.LockerLatestSec")
             and p("EXPLORE.LockerLatestSec") + p("EXPLORE.LockerStaySec") <= timed_field,
             "InvalidTiming", "EXPLORE.Locker", "every locker comes out and leaves inside the timed field")
+    # Phase 2B match loop: the escort fits its segment, the dock and dummy bands are ordered, the hotspot rows name cards.
+    require(start + p("OBJECTIVE.EscortSec") <= segment, "InvalidTiming", "OBJECTIVE.EscortSec", "the escort ends inside its segment")
+    require(p("OBJECTIVE.EscortDockMinCm") < p("OBJECTIVE.EscortDockMaxCm"), "InvalidGeometry", "OBJECTIVE.EscortDock",
+            "the escort dock band is ordered")
+    require(p("REST.DummyMinCm") < p("REST.DummyMaxCm"), "InvalidGeometry", "REST.Dummy", "the rest dummy band is ordered")
+    card_ids = {row["id"] for row in data["cards"]}
+    hotspots = [row["hotspot"] for row in params["AI.HotspotCards"]]
+    require(len(hotspots) == len(set(hotspots)), "DuplicateId", "AI.HotspotCards", "one row per hotspot")
+    for row in params["AI.HotspotCards"]:
+        require(set(row["cards"]) <= card_ids and row["cards"] == sorted(set(row["cards"])) and (row["cards"] or row["vocab"]),
+                "InvalidReference", "AI.HotspotCards", "a hotspot row weighs sorted catalog cards or vocabulary keys")
 
 
 def _validate_momentum(data):

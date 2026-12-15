@@ -425,6 +425,11 @@ class ApprovedDemoData(unittest.TestCase):
             ("CAMP.ActiveHotspotShare", "ratio", ".4"), ("CAMP.HotspotSmokeLeadSec", "ms", "15"),
             ("OBJECTIVE.ArenaFloorDamage", "hp", "1"), ("BOSS.OrbDelaySec", "ms", "1.2"), ("ORB.ScatterRadiusCm", "cm", "300"),
             ("FIELD.EventPointOverflowRatio", "ratio", ".5"), ("REWARD.BountyAssistWindowSec", "ms", "8"),
+            # Phase 2B match loop: 擂台战意, the F3 escort and dock band, and the rest spring dummy.
+            ("OBJECTIVE.ArenaCooldownHaste", "ratio", ".2"), ("OBJECTIVE.EscortSec", "ms", "45"),
+            ("OBJECTIVE.EscortDockMinCm", "cm", "4000"), ("OBJECTIVE.EscortDockMaxCm", "cm", "5500"),
+            ("OBJECTIVE.EscortRouteSeparationCm", "cm", "400"), ("REST.DummyMinCm", "cm", "300"), ("REST.DummyMaxCm", "cm", "1200"),
+            ("REST.DummyResetSec", "ms", "1.5"),
             ("REWARD.AssistWindowSec", "ms", "15"), ("REWARD.AssistXPRatio", "ratio", "0.3"), ("REWARD.LevelGapXPStep", "ratio", ".12"), ("REWARD.LevelGapXPMin", "ratio", ".4"), ("REWARD.LevelGapXPMax", "ratio", "1.6"), ("ELEMENT.KillDropChance", "ratio", "0.15"), ("GROWTH.BuildSafeWindowSec", "ms", "4"),
             ("AI.RetreatHPRatio", "ratio", ".25"), ("AI.ResumeFarmHPRatio", "ratio", ".45"),
             ("AI.HighCampEntryHPRatio", "ratio", ".80"), ("AI.HighCampReserveHPRatio", "ratio", ".35"),
@@ -551,7 +556,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("OBJECTIVE.ArenaEntrantsPerPoint", 2),
             ("DAILY.VoteCandidates", 3), ("DAILY.PinballBounceCount", 1), ("DAILY.GrowMaxStacks", 10), ("AFFIX.FridgePoints", 1),
             ("AFFIX.BonusPoints", 2), ("AFFIX.AuditSkillPointsMax", 1), ("AFFIX.AuditPoints", 1), ("EXPLORE.LockerCount", 4),
-            ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2),
+            ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2), ("EXPLORE.ColdLockerRewardXP", 550), ("EXPLORE.ColdLockerPoints", 2),
             ("GROWTH.MilestoneTier1Points", 13), ("GROWTH.MilestoneTier2Points", 26), ("GROWTH.MilestoneTier3Points", 39),
             ("MILESTONE.PickpocketStacks", 2),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
@@ -566,8 +571,15 @@ class ApprovedDemoData(unittest.TestCase):
         expected["AIRDROP.LandSec"] = ("ms", ("45", "124", "240", "345", "495", "626"))
         expected["MATCH.FieldSegmentSec"] = ("ms", ("180", "240", "300"))
         expected["SHOWDOWN.SprayRatchetSec"] = ("ms", ("3", "6"))
+        # Phase 2B 热点选牌加权: the plan's two examples (弹球机局重击/筑墙, 技能不要钱局回春/护盾).
+        expected["AI.HotspotCards"] = ("table", (
+            {"hotspot": "pinball", "vocab": ("knockback", "wall_impact"), "cards": ("build_heavy", "build_wall"), "score": 3},
+            {"hotspot": "free_skills", "vocab": ("heal", "shield"), "cards": ("build_guard", "build_mend"), "score": 3}))
         self.assertEqual(set(self.data["parameters"]), set(expected))
         for key, (unit, value) in expected.items():
+            if unit == "table":
+                self.assertEqual(tuple(self.catalog.parameter(key)), value)
+                continue
             with self.subTest(key=key):
                 actual = self.catalog.parameter(key)
                 if unit is None and type(value) is tuple:

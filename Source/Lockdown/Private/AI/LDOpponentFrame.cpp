@@ -266,6 +266,8 @@ bool ReadObservedUnits(const FLDWorldView& View, uint32 MatchGeneration, const F
     }
     for (const auto& Unit : View.Units)
     {
+        // Phase 2B: a rest sandbag (弹簧假人) is no one to fight, train on or avoid.
+        if (Unit.bRestDummy) { continue; }
         FLDOpponentUnit Mapped;
         Mapped.Handle = Unit.Handle;
         Mapped.Epoch = Unit.ObservationEpoch;

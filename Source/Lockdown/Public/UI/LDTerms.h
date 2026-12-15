@@ -424,12 +424,32 @@ inline constexpr TCHAR EmblemGlyph[]=TEXT("章");
 inline constexpr TCHAR Arena[]=TEXT("擂台");
 inline constexpr TCHAR Locker[]=TEXT("快递柜");
 inline constexpr TCHAR Peddler[]=TEXT("二手贩子");
+// Phase 2B three acts: F2's cold-zone locker and 擂台战意, F3's black box and its green-lit dock (black-and-yellow, never
+// the final's gold emblem).
+inline constexpr TCHAR ColdLocker[]=TEXT("冷区肥柜");
+inline constexpr TCHAR ArenaFervor[]=TEXT("擂台战意");
+inline constexpr TCHAR EscortBox[]=TEXT("急件黑箱");
+inline constexpr TCHAR EscortDock[]=TEXT("卸货口");
+inline constexpr TCHAR EscortGlyph[]=TEXT("箱");
+inline constexpr TCHAR DockGlyph[]=TEXT("卸");
 // FL-06: the public mid-field results (APP_SPEC §7 ③), with the own points when the line is about the player.
 inline FString MiniFlagWon(const FString& Who){return Who+TEXT(" 喷下了小旗");}
 inline FString ArenaWon(const FString& Who){return Who+TEXT(" 拿下擂台");}
+inline FString EscortWon(const FString& Who){return Who+TEXT(" 把急件黑箱送进了卸货口");}
+inline FString EscortPicked(const FString& Who){return Who+TEXT(" 扛起了急件黑箱");}
+inline FString EscortDropped(const FString& Who){return Who+TEXT(" 的急件黑箱掉了");}
 // The mid-field objective opening, and running out with no winner.
 inline FString ObjectiveOpened(bool bFlag){return bFlag?FString(TEXT("喷漆小旗开喷了")):FString(TEXT("擂台开打了"));}
 inline FString ObjectiveExpired(bool bFlag){return bFlag?FString(TEXT("喷漆小旗没人喷下，作废了")):FString(TEXT("擂台没人拿下，散了"));}
+inline FString FlagsOpened(int32 Count){return Count>1?FString::Printf(TEXT("%d 面喷漆小旗同时开喷，就近去抢"),Count):ObjectiveOpened(true);}
+inline constexpr TCHAR EscortOpened[]=TEXT("急件黑箱出现在中心旗杆，扛去亮绿灯的卸货口");
+inline constexpr TCHAR EscortExpired[]=TEXT("急件黑箱超时报废，谁也没拿到");
+inline constexpr TCHAR ColdLockerOpened[]=TEXT("对角冷区刷出了防弹肥柜");
+inline constexpr TCHAR ArenaFervorHint[]=TEXT("擂台战意：笼内放技能冷却更快");
+// Phase 2B 弹簧假人: the own rest sandbag and its push verdict.
+inline constexpr TCHAR RestDummy[]=TEXT("涂鸦沙袋");
+inline constexpr TCHAR RestDummyOut[]=TEXT("叮！推出交章圈");
+inline FString RestDummyShort(double DistanceCm,double RingCm){return FString::Printf(TEXT("没推出：%.1f 米 / %.1f 米"),DistanceCm/100.,RingCm/100.);}
 // A field site plate's name with the points it pays, and the states the player cannot read off the world.
 inline FString SitePoints(const FString& Name,int64 Points){return Points>0?FString::Printf(TEXT("%s +%lld 属性点"),*Name,Points):Name;}
 inline constexpr TCHAR SiteProtected[]=TEXT("保护中不算");
@@ -502,6 +522,11 @@ inline constexpr TCHAR GuideFlag[]=TEXT("小旗要独占 · 有人争抢就暂�
 inline constexpr TCHAR GuideTurf[]=TEXT("地盘上各喷各的 · 先喷满的人拿章");
 inline constexpr TCHAR GuideGate[]=TEXT("带章进交章圈 · 有对手就暂停，进度保留");
 inline constexpr TCHAR GuideIntercept[]=TEXT("进交章圈能暂停对手交章 · 离开后对手可继续");
+// Phase 2B stage cards: the two flags, 擂台战意 and the escort.
+inline constexpr TCHAR GuideFlags[]=TEXT("两面小旗同时开 · HUD 指向最近的一面");
+inline constexpr TCHAR GuideArena[]=TEXT("笼内擂台战意：技能冷却加快 · 打出伤害锁保底");
+inline constexpr TCHAR GuideEscort[]=TEXT("扛急件黑箱进绿灯卸货口 · 有对手在口里就暂停，进度保留");
+inline constexpr TCHAR GuideEscortIntercept[]=TEXT("站进卸货口能暂停对手卸货 · 眩晕打断读条");
 // SpawnKeys: the spawn-choice keys as bound (ULDControlSettings::SlotsLabel), e.g. "Shift+1/2/3".
 inline FString GuideFieldDeath(const FString& BuildKey,bool bPageOpen=false,const FString& SpawnKeys=TEXT("Shift+1/2/3"))
 {return bPageOpen?FString::Printf(TEXT("挑个复活点（%s），等的时候调整构筑"),*SpawnKeys):FString::Printf(TEXT("挑个复活点（%s），等的时候按 [%s] 调整构筑"),*SpawnKeys,*BuildKey);}

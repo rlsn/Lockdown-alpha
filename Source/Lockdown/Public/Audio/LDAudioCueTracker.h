@@ -79,7 +79,7 @@ private:
     FLDTimelineView TimelineSeen;
     FLDAirdropView AirdropSeen;
     TArray<FLDFieldMarkerView> MarkersSeen;
-    FLDObjectiveView ObjectiveSeen;
+    TArray<FLDObjectiveView> ObjectivesSeen;
     TArray<FLDLockerView> LockersSeen;
     FGuid LeaderSeen;
     ELDBossPhase BossSeen = ELDBossPhase::None;

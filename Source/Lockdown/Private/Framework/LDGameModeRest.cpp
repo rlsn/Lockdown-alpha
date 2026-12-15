@@ -213,7 +213,8 @@ bool ALDGameMode::AdvanceTimeline(const FLDGameplayWritePermit& Permit, FString&
     if (!PrepareEntry(Permit, bBodiesReady, Error)
         || !Timeline.Advance(Permit.GetBoundary().AtMs, false, bBodiesReady, Events, Error)
         || !ApplyTimelineEvents(Events, Permit, Error)
-        || !RetryPhasePlacements(Permit, Error))
+        || !RetryPhasePlacements(Permit, Error)
+        || !AdvanceRestDummies(Permit, Error))
     {
         return false;
     }
@@ -317,6 +318,8 @@ bool ALDGameMode::ApplyTimelineEvents(const TArray<FLDTimelineEvent>& Events, co
             RestReady.Reset();
             // A vote still open when its window ended early settles before the segment starts.
             if (!CloseDailyVote(Error)) { return false; }
+            // Phase 2B: the rest sandbags leave with the rest.
+            if (!RetireRestDummies(Permit, Error)) { return false; }
             const bool bFinal = Event.FieldSegment >= FLDTimelineParameters::TimedSegments;
             // Every field body was prepared jointly before the timeline entered the field; they stand together now, while
             // the phase is still Rest (the R0 return is every contender's spray-roster join).

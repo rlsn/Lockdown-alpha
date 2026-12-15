@@ -16,6 +16,8 @@
 #include "World/LDWorldQueryTypes.h"
 #include "World/LDLeaderNotice.h"
 #include "World/LDFieldPacing.h"
+#include "World/LDFieldEscort.h"
+#include "World/LDRestDummy.h"
 #include "Framework/LDPacingTypes.h"
 #include "Vision/LDViewTypes.h"
 #include "Core/LDLog.h"
@@ -207,6 +209,7 @@ public:
     // ---- P6 field pacing (Framework/LDGameModePacing.cpp; World/LDFieldPacing.h) ----
     // APP_SPEC §2.1: the hotspot ruling the running field segment (None in a rest or before a vote decided it).
     virtual bool HasDaily(ELDDailyModifier Modifier) const override { return Modifier != ELDDailyModifier::None && ActiveDaily() == Modifier; }
+    virtual int64 ArenaCooldownHasteBp(const FGuid& Contender) const override;
     ELDDailyModifier ActiveDaily() const;
     // The hotspot each segment was voted (None until decided); index 3 is the final.
     const TArray<ELDDailyModifier>& GetSegmentDaily() const { return SegmentDaily; }
@@ -660,6 +663,8 @@ private:
     struct FCampPlan
     {
         TArray<FName> Active;
+        // The active camps' anchors (draw order; Phase 2B's cold-zone locker reads where the segment's camps gather).
+        TArray<FVector> ActiveCm;
         TArray<FVector> Hotspots;
         double HotRadiusCm = 0;
         int64 HotspotOpensT = 0;
@@ -742,6 +747,19 @@ private:
     bool AdvanceDailyField(int64 T, const FLDGameplayWritePermit& Permit, FString& Error);
     void BuildDailyView(FLDDailyView& Out) const;
     FLDObjectiveState Objective;
+    // Phase 2B F3: the black-box escort (a second FLDTurfRush beside the final's), opened with the third segment's objective.
+    FLDEscortState Escort;
+    // Phase 2B: steps the escort (Transactions): opens the box with its row, drops, knocks, pickups, the dock read, the
+    // public marker and the delivery's headline reward.
+    bool StepEscort(const FLDGameplayWritePermit& Permit, int64 T, FString& Error);
+    void LogEscortEvents(const TArray<FLDTurfEvent>& Events, int64 T) const;
+    void LogObjectiveRowForEscort(const FLDObjectiveView& View, int64 T) const;
+    // Phase 2B: plans F1's flag pair and F3's dock from the semantic layout and complete walks (InitializePacing), and the
+    // F2 cold-zone locker from the camp plan (after PlanCampActivation).
+    bool PlanObjectiveActs(const TArray<LDFieldPacing::FPoint>& Flags, const TArray<LDFieldPacing::FPoint>& LockerPoints,
+        FLDObjectiveState::FPlan& Out, FString& Error) const;
+    bool PlanColdLocker(FString& Error);
+    TArray<LDFieldPacing::FPoint> PacingLockerPoints;
     FLDLockerState Lockers;
     FLDPeddlerPlan Peddler;
     TMap<FGuid, FLDSpawnChoice> SpawnChoices;
@@ -798,6 +816,26 @@ private:
     // stood, at the nearest legal ground; a contender without a body or legal ground nearby takes a planned field spawn.
     // Blocked rest placements wait here until they stand; a spot a body holds moves (MoveBlockedRestSpot).
     TMap<FGuid, FLDLegalGround> PendingRestSpots;
+    // Phase 2B 弹簧假人: each rest life's own sandbag (owner -> its body, home ground, judge and whether one of the owner's
+    // skills hit it since the last step); the mid rests (R1-R3) stand them, the field entry retires them.
+    struct FRestDummyRow
+    {
+        FLDCombatBodyRef Body;
+        FLDLegalGround Home;
+        FLDRestDummyState Judge;
+        bool bSkillHit = false;
+        int64 RetryAtMs = 0;
+    };
+    TMap<FGuid, FRestDummyRow> RestDummies;
+    bool AdvanceRestDummies(const FLDGameplayWritePermit& Permit, FString& Error);
+    bool RetireRestDummies(const FLDGameplayWritePermit& Permit, FString& Error);
+    bool PlaceRestDummy(const FGuid& Holder, const FVector& HolderFootCm, FLDLegalGround& Out) const;
+public:
+    // Combat (Effects): a hit of the owner's own skill landed on the rest sandbag DummyEntity.
+    void NoteRestDummyHit(const FGuid& DummyEntity, int64 AtMs);
+    const FLDRestDummyView* RestDummyViewOf(const FGuid& Holder) const
+    { const FRestDummyRow* Row = RestDummies.Find(Holder); return Row ? &Row->Judge.View : nullptr; }
+private:
     bool PlanStandSpots(uint8 Segment, TConstArrayView<FGuid> Order, TMap<FGuid, FLDLegalGround>& Out, FString& Error) const;
     // The nearest legal stand spot to FootCm (the foot first, then the registered spawn offsets) clear of the Taken feet;
     // bAvoidPawns also skips a spot a body stands on now (a camp member that stood up on a planned field point).

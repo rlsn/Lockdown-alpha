@@ -7,22 +7,26 @@
 
 struct FLDDemoContentParameters;
 
-// APP_SPEC §2.1 mid-field objectives. Timed field segment 0 and 2 hold a spray mini flag at a mini_flag_* point drawn
-// uniformly; segment 1 holds the arena around the flagpole. Each opens OBJECTIVE.StartSec into its segment (field
-// progress T), announced OBJECTIVE.AnnounceLeadSec earlier, and closes after its window. Every instant is field progress T,
-// so a rest pauses it like every other field timer.
+// APP_SPEC §2.1 mid-field objectives (Phase 2B three acts). Timed field segment 0 holds F1: the two mini_flag_* points
+// farthest apart by walk, both sprayable at once (one when fewer than two walk to each other); segment 1 holds F2, the arena
+// around the flagpole; segment 2 holds F3, the black-box escort from the capture point to a locker_* dock (World/
+// LDFieldEscort.h), or a single seeded mini flag when no dock was planned. Each opens OBJECTIVE.StartSec into its segment
+// (field progress T), announced OBJECTIVE.AnnounceLeadSec earlier, and closes after its window. Every instant is field
+// progress T, so a rest pauses it like every other field timer.
 UENUM()
-enum class ELDObjectiveKind : uint8 { None = 0, MiniFlag = 1, Arena = 2 };
+enum class ELDObjectiveKind : uint8 { None = 0, MiniFlag = 1, Arena = 2, Escort = 3 };
 
 UENUM()
 enum class ELDObjectivePhase : uint8 { None = 0, Announced = 1, Open = 2, Won = 3, Expired = 4 };
 
-// Public read model (inside FLDPublicMatchView). Serial is the segment + 1 (0: none this segment yet).
+// Public read model (FLDPublicMatchView::Objectives, one row per objective of the current segment). Serial is the segment
+// + 1 (0: none this segment yet); Slot tells the rows of one segment apart (F1's two flags are slots 0 and 1).
 USTRUCT()
 struct LOCKDOWN_API FLDObjectiveView
 {
     GENERATED_BODY()
     UPROPERTY() uint8 Serial = 0;
+    UPROPERTY() uint8 Slot = 0;
     UPROPERTY() ELDObjectiveKind Kind = ELDObjectiveKind::None;
     UPROPERTY() ELDObjectivePhase Phase = ELDObjectivePhase::None;
     UPROPERTY() FName AnchorId;
@@ -32,19 +36,34 @@ struct LOCKDOWN_API FLDObjectiveView
     UPROPERTY() int64 OpensAtT = 0;
     UPROPERTY() int64 ClosesAtT = 0;
     // Mini flag: the sole sprayer and its accumulated spray (public like the flagpole's spray); bContested while two or
-    // more stand inside.
+    // more stand inside. Escort: SprayNeedMs is the dock's delivery read.
     UPROPERTY() FGuid Sprayer;
     UPROPERTY() int64 SprayMs = 0;
     UPROPERTY() int64 SprayNeedMs = 0;
     UPROPERTY() bool bContested = false;
     UPROPERTY() FGuid Winner;
+    // Escort (F3): AnchorId/CentreCm/RadiusCm are the green-lit dock. The black box starts at OriginCm (the capture point);
+    // BoxCm is where it lies, or its carrier's public marker; it leaves at BoxExpireAtMs (authority ms). The dock read runs
+    // like the final gate: DeliverDueAtMs while it runs, bDeliverHeld with DeliverKeptMs while another contender in the dock
+    // holds it. A carrier's marker never makes his body visible or targetable.
+    UPROPERTY() FVector OriginCm = FVector::ZeroVector;
+    UPROPERTY() FVector BoxCm = FVector::ZeroVector;
+    UPROPERTY() FGuid Carrier;
+    UPROPERTY() int64 BoxExpireAtMs = 0;
+    UPROPERTY() int64 DeliverDueAtMs = 0;
+    UPROPERTY() int64 DeliverKeptMs = 0;
+    UPROPERTY() bool bDeliverHeld = false;
 
+    bool IsLive() const { return Phase == ELDObjectivePhase::Announced || Phase == ELDObjectivePhase::Open; }
     bool IsOpenArena() const { return Kind == ELDObjectiveKind::Arena && Phase == ELDObjectivePhase::Open; }
+    bool IsOpenFlag() const { return Kind == ELDObjectiveKind::MiniFlag && Phase == ELDObjectivePhase::Open; }
     bool ContainsFoot(const FVector& Foot) const;
     // Applied to continuous contender motion only. A discontinuous relocation has no path between its two feet.
     FVector FenceTravel(const FVector& From, const FVector& To) const;
     bool BlocksTeleport(const FVector& From, const FVector& To) const
     { return IsOpenArena() && ContainsFoot(From) && !ContainsFoot(To); }
+    // Where the objective is played: the box for an escort that has not been delivered, the circle's centre otherwise.
+    FVector GoalCm() const { return Kind == ELDObjectiveKind::Escort && Phase == ELDObjectivePhase::Open ? BoxCm : CentreCm; }
 };
 
 // Public view of one delivery locker that is out now (inside FLDPublicMatchView): where it stands, the field progress T at
@@ -60,6 +79,8 @@ struct LOCKDOWN_API FLDLockerView
     UPROPERTY() bool bChanneling = false;
     // While channelling: the field T the channel started (0 otherwise).
     UPROPERTY() int64 ChannelSinceT = 0;
+    // Phase 2B 冷区肥柜: the bulletproof high-value locker the F2 cold zone holds while the arena is open.
+    UPROPERTY() bool bCold = false;
 };
 
 // 摸底 (brains milestone, owner-only): one camp's living members' remaining HP share and whether any of them is fighting.
@@ -111,6 +132,30 @@ struct LOCKDOWN_API FLDCommissionView
     bool IsOpen() const { return Phase == ELDCommissionPhase::Open; }
 };
 
+// Phase 2B 弹簧假人 (owner-only): a rest life's own graffiti sandbag. Standing: it waits at HomeCm. Ring: a hit of the own
+// skill landed and the delivery-gate ring (RingRadiusCm around HomeCm) shows while it flies. PushedOut: the push carried it
+// out of the ring (green, 叮). Short: it stopped DistanceCm from home, inside the ring; it springs back at ResetAtMs
+// (authority ms). Serial counts the judged pushes.
+UENUM()
+enum class ELDRestDummyPhase : uint8 { None = 0, Standing = 1, Ring = 2, PushedOut = 3, Short = 4 };
+
+USTRUCT()
+struct LOCKDOWN_API FLDRestDummyView
+{
+    GENERATED_BODY()
+    UPROPERTY() ELDRestDummyPhase Phase = ELDRestDummyPhase::None;
+    UPROPERTY() uint32 Serial = 0;
+    UPROPERTY() FVector HomeCm = FVector::ZeroVector;
+    UPROPERTY() float RingRadiusCm = 0;
+    UPROPERTY() float DistanceCm = 0;
+    UPROPERTY() int64 ResetAtMs = 0;
+    bool operator==(const FLDRestDummyView& Other) const
+    {
+        return Phase == Other.Phase && Serial == Other.Serial && HomeCm.Equals(Other.HomeCm) && RingRadiusCm == Other.RingRadiusCm
+            && DistanceCm == Other.DistanceCm && ResetAtMs == Other.ResetAtMs;
+    }
+};
+
 // Owner-only P6 projection: the death screen's spawn candidates and choice (spec §10.4) and, for a holder of the brains
 // milestone's first tier, the camp layer refreshed every MILESTONE.ScoutRefreshSec.
 USTRUCT()
@@ -119,11 +164,13 @@ struct LOCKDOWN_API FLDOwnerPacingView
     GENERATED_BODY()
     UPROPERTY() TArray<FLDScoutCampView> ScoutCamps;
     // 接盘: how many times this match a killed contender's progress (turf spray, mini flag spray or arena damage) passed to
-    // this contender. 画地: the circles a zone of this contender's own contests now (bit n = turf n, ZoneObjectiveBit = the
-    // mid-field objective).
+    // this contender. 画地: the circles a zone of this contender's own contests now (bit n = turf n, ZoneObjectiveBitOf(Slot)
+    // = the mid-field flag of that slot; ZoneObjectiveBit is slot 0's).
     UPROPERTY() uint32 TakeoverCount = 0;
     UPROPERTY() uint8 ZoneContestMask = 0;
     static constexpr uint8 ZoneObjectiveBit = 1u << 7;
+    static constexpr uint8 ZoneObjectiveBitOf(uint8 Slot) { return uint8(1u << (7 - (Slot < 5 ? Slot : 5))); }
+    static constexpr uint8 ZoneObjectiveBits = (1u << 7) | (1u << 6);
     UPROPERTY() uint32 SpawnLife = 0;
     UPROPERTY() TArray<FName> SpawnCandidates;
     UPROPERTY() TArray<FVector> SpawnCandidateCm;
@@ -140,6 +187,8 @@ struct LOCKDOWN_API FLDOwnerPacingView
     UPROPERTY() FLDCommissionView Commission;
     // Whether this contender is the one channelling a delivery locker now (the public locker view never names its opener).
     UPROPERTY() bool bLockerOpening = false;
+    // Phase 2B 弹簧假人: the own rest dummy (only this contender's).
+    UPROPERTY() FLDRestDummyView RestDummy;
 };
 
 namespace LDFieldPacing
@@ -153,7 +202,8 @@ namespace LDFieldPacing
     // A living contender as the field rules see it at a boundary: its committed foot, whether it is protected, whether a
     // hard control (root, stun, taunt, knockback) landed on it and whether it took damage since the last boundary.
     // bSprayHeld: 盾在人在 kept the mini flag spray through that control (a locker channel still breaks). bZoneContest: 画地,
-    // a zone of the contender's own overlaps the open mini flag, which contests it like standing inside.
+    // a zone of the contender's own overlaps every open mini flag, which contests them like standing inside;
+    // ZoneContestSlots names the flags (bit n: slot n) one of its zones overlaps.
     struct FPresence
     {
         FGuid Contender;
@@ -163,12 +213,21 @@ namespace LDFieldPacing
         bool bSprayHeld = false;
         bool bDamaged = false;
         bool bZoneContest = false;
+        uint8 ZoneContestSlots = 0;
     };
 
-    // The objective kind of timed segment Segment (0..2).
+    // The objective kind of timed segment Segment (0..2) as planned with every act (F3 falls back to a mini flag without a dock).
     LOCKDOWN_API ELDObjectiveKind KindOfSegment(int32 Segment);
     // splitmix-style index draw in [0, Count) from a seed and a salt; INDEX_NONE when Count is not positive.
     LOCKDOWN_API int32 Draw(uint64 Seed, uint64 Salt, int32 Count);
+    // F1: the two of Count mini flags whose walk between them (PathCm, negative: no walk) is longest, ties by the lower
+    // indices. False when no two of them walk to each other.
+    LOCKDOWN_API bool FarthestPair(int32 Count, TFunctionRef<double(int32, int32)> PathCm, int32& OutA, int32& OutB);
+    // The public rows read: the live arena (announced or open), the open arena, and the live row nearest Foot (by its goal:
+    // the box of an open escort, else the circle's centre); nullptr when none.
+    LOCKDOWN_API const FLDObjectiveView* FindArena(TConstArrayView<FLDObjectiveView> Views, bool bOpenOnly = false);
+    LOCKDOWN_API const FLDObjectiveView* NearestLive(TConstArrayView<FLDObjectiveView> Views, const FVector& FootCm);
+    LOCKDOWN_API const FLDObjectiveView* FindKind(TConstArrayView<FLDObjectiveView> Views, ELDObjectiveKind Kind);
 
     // 摸底: one camp member as the camp layer reads it (no position).
     struct FScoutMember
@@ -188,17 +247,34 @@ namespace LDFieldPacing
         TArray<FLDScoutCampView>& Out);
 }
 
-// The match's mid-field objective (one at a time).
+// The match's mid-field objectives (the rows of one segment at a time).
 struct LOCKDOWN_API FLDObjectiveState
 {
+    // What the match start planned from the map (零硬编码坐标: semantic anchors and walks only). FlagSlots: the indices into
+    // the mini flags F1 opens (two: the farthest pair; one: the fallback; none: a seeded single flag). bEscort: F3 runs the
+    // black-box escort from OriginCm to the dock (DockId at DockCm, DockRadiusCm, its read DeliverMs); without it F3 is a
+    // seeded single mini flag.
+    struct FPlan
+    {
+        TArray<int32> FlagSlots;
+        bool bEscort = false;
+        FName DockId;
+        FVector DockCm = FVector::ZeroVector;
+        double DockRadiusCm = 0;
+        int64 DeliverMs = 0;
+        FVector OriginCm = FVector::ZeroVector;
+    };
+
     // Field progress T at which each timed segment starts (MATCH.FieldSegmentSec).
     TArray<int64> SegmentStartsMs;
-    int64 StartMs = 0, AnnounceLeadMs = 0, FlagWindowMs = 0, FlagSprayMs = 0, ArenaMs = 0;
+    int64 StartMs = 0, AnnounceLeadMs = 0, FlagWindowMs = 0, FlagSprayMs = 0, ArenaMs = 0, EscortMs = 0;
     double FlagRadiusCm = 0, ArenaRadiusCm = 0;
     TArray<LDFieldPacing::FPoint> MiniFlags;
     FVector ArenaCentreCm = FVector::ZeroVector;
+    FPlan Plan;
     uint64 Seed = 0;
-    FLDObjectiveView View;
+    // The current segment's rows (empty before the first announcement).
+    TArray<FLDObjectiveView> Views;
     // Field progress T of the last spray accounting.
     int64 LastStepT = 0;
     // Arena: damage each contender dealt to contenders while both stood in the circle, and its last such hit (field T).
@@ -206,25 +282,31 @@ struct LOCKDOWN_API FLDObjectiveState
     TMap<FGuid, int64> ArenaLastHitT;
     // Distinct contenders who entered this opening. A new life is free to enter from outside, not trapped at its spawn.
     TSet<FGuid> ArenaEntrants;
-    // 接盘: the mini flag spray a killer took from a sprayer he killed in the circle, where his own next spray starts.
-    TMap<FGuid, int64> TakeoverSprayMs;
+    // 接盘: per flag row, the spray a killer took from a sprayer he killed in its circle, where his own next spray starts.
+    TArray<TMap<FGuid, int64>> TakeoverSprayMs;
 
     bool IsActive() const { return !SegmentStartsMs.IsEmpty() && Seed != 0; }
     bool Begin(const FLDDemoContentParameters& Parameters, TConstArrayView<LDFieldPacing::FPoint> Flags, const FVector& Arena,
-        uint64 InSeed, FString& Error);
-    // Phase 2D: the hotspot centres of timed segment Segment (its mid-field objective: the mini flag point the seed draws, or
-    // the flagpole for the arena), known from the match start, and the field T its objective opens. The camp rotation
-    // gathers camps there (World/LDCampActivation.h); Phase 2B's objectives report their own centres here.
+        uint64 InSeed, FString& Error, const FPlan* InPlan = nullptr);
+    // The kind segment Segment actually holds with this plan (F3 without a dock: a mini flag).
+    ELDObjectiveKind SegmentKind(int32 Segment) const;
+    // The mini flags segment Segment opens (indices into MiniFlags): F1's planned slots, else one seeded draw.
+    void SegmentFlags(int32 Segment, TArray<int32>& Out) const;
+    // Phase 2D: the hotspot centres of timed segment Segment (its mid-field objectives: F1's flags, the flagpole for the
+    // arena, F3's capture point and dock), known from the match start, and the field T its objective opens. The camp rotation
+    // gathers camps there (World/LDCampActivation.h).
     void SegmentHotspots(int32 Segment, TArray<FVector>& Out) const;
     int64 SegmentOpensT(int32 Segment) const;
+    int64 SegmentClosesT(int32 Segment) const;
     // Field progress T of the next announce, open or close of a timed segment's objective, MAX_int64 when none is left.
     int64 NextDueT(int64 NowT) const;
-    // Moves to the objective NowT falls in: announces, opens and expires at inclusive boundaries. True when the view changed.
+    // Moves to the objectives NowT falls in: announces, opens and expires flags at inclusive boundaries (the arena and the
+    // escort settle through their owners). True when a row's phase or the segment changed.
     bool Advance(int64 NowT);
-    // Mini flag spray between the last step and NowT (APP_SPEC §2.1: alone in the circle accumulates; two or more pause it;
-    // leaving or a hard control clears it). True when the sprayer won at this step (View.Winner set).
-    bool StepFlag(int64 NowT, TConstArrayView<LDFieldPacing::FPresence> Living, bool& bChanged);
-    // 接盘: a contender killed inside the open mini flag or arena hands TakeoverBp of his progress (his unfinished spray, or
+    // Mini flag spray between the last step and NowT on every open flag (APP_SPEC §2.1: alone in the circle accumulates; two
+    // or more pause it; leaving or a hard control clears it). True when a sprayer won at this step; OutWon lists the rows.
+    bool StepFlag(int64 NowT, TConstArrayView<LDFieldPacing::FPresence> Living, bool& bChanged, TArray<int32>* OutWon = nullptr);
+    // 接盘: a contender killed inside an open mini flag or arena hands TakeoverBp of his progress (his unfinished spray, or
     // his arena damage) to his killer. True when progress moved.
     bool NoteTakeover(const FGuid& Victim, const FGuid& Killer, const FVector& VictimFootCm, int64 TakeoverBp);
     // Arena: one committed contender-on-contender hit (both feet inside the open circle).
@@ -248,7 +330,16 @@ struct LOCKDOWN_API FLDObjectiveState
         { return bInside == Other.bInside && bRival == Other.bRival && DamageP2 == Other.DamageP2 && Rank == Other.Rank; }
     };
     FOwnArena OwnArena(const FGuid& Self, TConstArrayView<LDFieldPacing::FPresence> Living) const;
+    // The arena's 参与保底: every contender other than Winner whose damage dealt inside the open circle (contender on
+    // contender, both feet inside) reached MinDamageP2 (OBJECTIVE.ArenaFloorDamage), sorted by id.
+    void ArenaFloorEarners(const FGuid& Winner, int64 MinDamageP2, TArray<FGuid>& Out) const;
+    // Inside the circle of an open mini flag or arena row.
     bool IsInside(const FVector& FootCm) const;
+    // The arena row (live or settled this segment) and the escort row; nullptr when the segment holds none.
+    FLDObjectiveView* ArenaView();
+    const FLDObjectiveView* ArenaView() const;
+    FLDObjectiveView* EscortView();
+    const FLDObjectiveView* EscortView() const;
 };
 
 // Spec §10.4 (P6): the dead contender's candidate spawns (drawn without replacement from the spawn anchors) and its choice.
@@ -268,6 +359,13 @@ namespace LDFieldPacing
     LOCKDOWN_API void DrawCandidates(uint64 Seed, uint64 Salt, TConstArrayView<FName> Anchors, int32 Count, TArray<FName>& Out);
     // Spec §13: the AI chooses the candidate nearer the nearest public goal (an open/announced objective centre or the flagpole).
     LOCKDOWN_API int32 NearestCandidate(TConstArrayView<FVector> Candidates, TConstArrayView<FVector> Goals);
+    // Phase 2B 冷区: the quadrant of At around Centre (0: +X+Y, 1: -X+Y, 2: -X-Y, 3: +X-Y; on an axis the lower index).
+    LOCKDOWN_API int32 Quadrant(const FVector& Centre, const FVector& At);
+    // The cold-zone locker: the busiest quadrant of Busy around Centre (most points, ties by the lower quadrant) and, in the
+    // quadrant diagonal to it, the Free candidate farthest from Centre (ties by the lexically smaller id); without one there,
+    // the Free candidate farthest from Centre anywhere. INDEX_NONE when none is free.
+    LOCKDOWN_API int32 PickColdLocker(TConstArrayView<FPoint> Candidates, const FVector& Centre, TConstArrayView<FVector> Busy,
+        TFunctionRef<bool(int32)> Free, bool* bOutDiagonal = nullptr);
 }
 
 // APP_SPEC §2.1 delivery lockers (快递柜): like the airdrop, a public random drop, but held rather than touched. EXPLORE.LockerCount of
@@ -288,6 +386,8 @@ struct LOCKDOWN_API FLDLockerState
         // The contender channelling it and the field T the channel started (invalid: none).
         FGuid Opener;
         int64 ChannelSinceT = 0;
+        // Phase 2B 冷区肥柜: the F2 cold zone's high-value locker (EXPLORE.ColdLocker*), not one of the stocked ones.
+        bool bCold = false;
 
         bool IsOut(int64 NowT) const { return !bOpened && NowT >= AppearT && NowT < LeaveT; }
     };
@@ -296,6 +396,10 @@ struct LOCKDOWN_API FLDLockerState
     int64 ChannelMs = 0;
 
     bool Begin(const FLDDemoContentParameters& Parameters, TConstArrayView<LDFieldPacing::FPoint> Points, uint64 Seed, FString& Error);
+    // Phase 2B: the cold-zone locker at Point, out from AppearT to LeaveT.
+    void AddCold(const LDFieldPacing::FPoint& Point, int64 AppearT, int64 LeaveT);
+    // Whether the stocked locker at Id is out at any instant of [FromT, ToT).
+    bool StockedOverlaps(FName Id, int64 FromT, int64 ToT) const;
     // One boundary of channels: a locker that is out and has no channel starts one for the inside contender with the smallest
     // id; the channel breaks when its opener leaves the disk, takes damage or is hard-controlled, or the locker leaves, and
     // opens the locker once it ran ChannelMs. Opened lists the lockers opened at NowT and their openers; bChanged when any

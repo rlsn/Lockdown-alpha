@@ -640,7 +640,8 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
     ALDGameMode* Mode = AuthorityMode();
     ALDCampMemberCharacter* Body = Bodies.FindRef(Ref.Victim.EntityId).Get();
     ALDCharacter* Resolved = nullptr;
-    if ((!State.FindLiving(Ref) && !Boss.IsBody(Ref) && Ref != PeddlerBody) || !Body || Mode->ResolveBody(Step.Match, Ref, Resolved) != ELDCommitReject::None
+    if ((!State.FindLiving(Ref) && !Boss.IsBody(Ref) && Ref != PeddlerBody && !IsRestDummy(Ref)) || !Body
+        || Mode->ResolveBody(Step.Match, Ref, Resolved) != ELDCommitReject::None
         || Resolved != Body)
     {
         Error = TEXT("Camp motion was issued for a stale or unregistered camp body.");
@@ -1084,7 +1085,7 @@ bool ALDCampDirector::ProcessBoss(const FLDGameplayWritePermit& Permit, FString&
 bool ALDCampDirector::OnCombatHostileContact(const FLDCombatHostileContact& Fact, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (!CheckPermit(Permit, ELDCommitPhase::Effects, Error)) { return false; }
-    if (Fact.VictimBody == PeddlerBody)
+    if (Fact.VictimBody == PeddlerBody || RestDummyBodies.Contains(Fact.VictimBody))
     {
         Error.Reset();
         return true;
@@ -1112,6 +1113,15 @@ bool ALDCampDirector::OnCombatHostileContact(const FLDCombatHostileContact& Fact
 bool ALDCampDirector::ConsumeMemberDeath(const FLDCommittedDeath& Fact, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (!CheckPermit(Permit, ELDCommitPhase::DeathsAndRewards, Error)) { return false; }
+    // Phase 2B: a rest dummy holds full health; should one ever fall it simply leaves, paying nothing.
+    if (RestDummyBodies.Contains(Fact.VictimBody))
+    {
+        if (ALDCampMemberCharacter* Body = Bodies.FindRef(Fact.VictimBody.Victim.EntityId).Get()) { Body->Destroy(); }
+        Bodies.Remove(Fact.VictimBody.Victim.EntityId);
+        RestDummyBodies.Remove(Fact.VictimBody);
+        Error.Reset();
+        return true;
+    }
     if (PeddlerBody.IsValid() && Fact.VictimBody == PeddlerBody)
     {
         const FGuid Entity = Fact.VictimBody.Victim.EntityId;
@@ -1757,6 +1767,7 @@ void ALDCampDirector::EndMatch()
     MemberCards.Reset();
     PeddlerEntity.Invalidate();
     PeddlerBody = {};
+    RestDummyBodies.Reset();
     AuditPointsPaid.Reset();
     bBossBlockedLogged = false;
     BossSequence = 0;
@@ -1805,6 +1816,16 @@ bool ALDCampDirector::AppendObservedFacts(const FLDMatchContext& Match, const FL
             return false;
         }
         InOut.CreatureId = Boss.Rules.CreatureId;
+        Error.Reset();
+        return true;
+    }
+    // Phase 2B: a rest dummy shows the creature it wears, named as the owner's sandbag.
+    if (RestDummyBodies.Contains(Body))
+    {
+        const FLDDemoMonsterDefinition* Monster = Content->Get().Monsters.FindByPredicate(
+            [](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::Low; });
+        InOut.CreatureId = Monster ? Monster->NativeId : 0;
+        InOut.bRestDummy = true;
         Error.Reset();
         return true;
     }
@@ -1904,6 +1925,83 @@ bool ALDCampDirector::RetirePeddler(const FLDGameplayWritePermit& Permit, FStrin
     Mode->MarkPublicMatchDirty();
     UE_LOG(LogLDWorld, Display, TEXT("LD_PEDDLER_LEAVE at_ms=%lld"), Mode->GetAuthorityNowMs());
     Error.Reset();
+    return true;
+}
+
+bool ALDCampDirector::SpawnRestDummy(const FGuid& Holder, const FLDLegalGround& Ground, const FLDGameplayWritePermit& Permit,
+    FLDCombatBodyRef& Out, FString& Error)
+{
+    Out = {};
+    if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
+    ALDGameMode* Mode = AuthorityMode();
+    // The sandbag wears the first Low-tier species of the approved content, like the dealer; it never acts.
+    const FLDDemoMonsterDefinition* Monster = Content->Get().Monsters.FindByPredicate(
+        [](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::Low; });
+    if (!Mode || !Mode->Combat || !Monster || !Holder.IsValid())
+    {
+        Error = TEXT("The rest dummy needs the core, Combat, its owner and an approved Low-tier body.");
+        return false;
+    }
+    ALDCampMemberCharacter* Body = nullptr;
+    bool bCommitted = false;
+    ON_SCOPE_EXIT { if (!bCommitted && IsValid(Body)) { Body->Destroy(); } };
+    if (!CreateBody(Ground, *Monster, TEXT("rest_dummy"), Body, Error)) { return false; }
+    const FGuid Entity = FGuid::NewGuid();
+    FLDCampMemberSpawn Spawn{Entity, Body, FName(*Monster->Id), 0, ELDCampAffix::None, false};
+    TArray<FLDCombatBodyRef> Refs;
+    if (!Mode->SpawnCampMembers({Spawn}, Permit, Refs, Error)) { return false; }
+    bCommitted = true;
+    if (Refs.Num() != 1 || !Mode->Combat->MarkRestDummy(Refs[0], Holder, Permit, Error))
+    {
+        if (Error.IsEmpty()) { Error = TEXT("Core committed a rest dummy life the camp owner did not request."); }
+        return false;
+    }
+    Out = Refs[0];
+    RestDummyBodies.Add(Out);
+    Bodies.Add(Entity, Body);
+    Body->SetActorHiddenInGame(false);
+    Error.Reset();
+    return true;
+}
+
+bool ALDCampDirector::SpringRestDummy(const FLDCombatBodyRef& Ref, const FLDLegalGround& Home, const FLDGameplayWritePermit& Permit,
+    FString& Error)
+{
+    if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
+    ALDGameMode* Mode = AuthorityMode();
+    ALDCampMemberCharacter* Body = RestDummyBodies.Contains(Ref) ? Bodies.FindRef(Ref.Victim.EntityId).Get() : nullptr;
+    auto* Movement = Body ? Body->GetCharacterMovement() : nullptr;
+    if (!Mode || !Body || !Movement)
+    {
+        Error = TEXT("Only a standing rest dummy springs back home.");
+        return false;
+    }
+    // A blocked spring waits for the next reset rather than faulting the rest.
+    if (!Body->TeleportTo(LDSpawnPlacement::StandingOrigin(Home), Body->GetActorRotation(), false, true)) { Error.Reset(); return true; }
+    Movement->StopMovementImmediately();
+    Movement->SetMovementMode(MOVE_Walking);
+    return Mode->RebaseBodyMotion(Ref, Permit.GetBoundary().AtMs, ELDCommitPhase::RespawnsAndWorld, Error);
+}
+
+bool ALDCampDirector::RetireRestDummy(const FLDCombatBodyRef& Ref, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
+    if (!RestDummyBodies.Contains(Ref)) { Error.Reset(); return true; }
+    ALDGameMode* Mode = AuthorityMode();
+    if (!Mode->RetireCampBody(Ref, Permit, Error)) { return false; }
+    if (ALDCampMemberCharacter* Body = Bodies.FindRef(Ref.Victim.EntityId).Get()) { Body->Destroy(); }
+    Bodies.Remove(Ref.Victim.EntityId);
+    RestDummyBodies.Remove(Ref);
+    Error.Reset();
+    return true;
+}
+
+bool ALDCampDirector::ReadRestDummyFoot(const FLDCombatBodyRef& Ref, FVector& OutFootCm) const
+{
+    const ALDCampMemberCharacter* Body = RestDummyBodies.Contains(Ref) ? Bodies.FindRef(Ref.Victim.EntityId).Get() : nullptr;
+    const UCharacterMovementComponent* Movement = Body ? Body->GetCharacterMovement() : nullptr;
+    if (!Movement) { return false; }
+    OutFootCm = Movement->GetActorFeetLocation();
     return true;
 }
 

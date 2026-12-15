@@ -123,7 +123,7 @@ bool ALDGameMode::InitializeAuthorityCore(FString& Error)
         return false;
     }
     // Phase 2D: the camp rotation of every timed segment, from the pacing seed and the segments' hotspots (InitializePacing).
-    if (!PlanCampActivation(Error))
+    if (!PlanCampActivation(Error) || !PlanColdLocker(Error))
     {
         RetireMatchDomains();
         return false;

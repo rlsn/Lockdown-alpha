@@ -1345,21 +1345,25 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             {
                 const int32 OwnZoneSeat=LDHUD::SeatOf(Public->DemoLobby,Own.ContenderId);
                 const FLinearColor OwnZoneInk=OwnZoneSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(OwnZoneSeat)):LDBroadcast::Orange;
-                // The objective's circle is dashed while announced and solid while open.
-                const FLDObjectiveView& Objective=Public->PublicMatch.Objective;
-                if((Objective.Phase==ELDObjectivePhase::Announced||Objective.Phase==ELDObjectivePhase::Open)&&Objective.RadiusCm>0.f)
+                // Phase 2B: every objective row of the segment (F1's two flags, the arena, the F3 dock and its black box). A
+                // circle is dashed while announced and solid while open.
+                for(const FLDObjectiveView& Objective:Public->PublicMatch.Objectives)
                 {
+                    if((Objective.Phase!=ELDObjectivePhase::Announced&&Objective.Phase!=ELDObjectivePhase::Open)||Objective.RadiusCm<=0.f){continue;}
+                    const bool bEscort=Objective.Kind==ELDObjectiveKind::Escort;
                     TArray<FVector2f> Ring;
                     for(int32 Step=0;Step<=32;++Step){const double Angle=UE_DOUBLE_TWO_PI*Step/32.;Ring.Add(Spot(Objective.CentreCm+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*double(Objective.RadiusCm)));}
-                    const FLinearColor Gold(1.f,.80f,.20f,.95f);
-                    // 画地: the own zone contests the open mini flag: its edge reads in the own seat ink.
-                    const bool bOwnZone=(Own.Pacing.ZoneContestMask&FLDOwnerPacingView::ZoneObjectiveBit)!=0;
+                    // The escort's dock lights green; the box is hazard yellow, never the final's gold emblem.
+                    const FLinearColor Gold=bEscort?LDBroadcast::DockGreen.CopyWithNewOpacity(.95f):FLinearColor(1.f,.80f,.20f,.95f);
+                    // 画地: the own zone contests this open mini flag: its edge reads in the own seat ink.
+                    const bool bOwnZone=Objective.Kind==ELDObjectiveKind::MiniFlag
+                        &&(Own.Pacing.ZoneContestMask&FLDOwnerPacingView::ZoneObjectiveBitOf(Objective.Slot))!=0;
                     if(Objective.Phase==ELDObjectivePhase::Announced){FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),MoveTemp(Ring),ESlateDrawEffect::None,Gold,2.f,4.f);}
                     else{Lines(5,Ring,bOwnZone?OwnZoneInk:Gold,2.f);}
-                    // When it is announced and when it opens, the ring flashes once: two gold pulses grow out of it.
+                    // When the act is announced and when it opens, the rings flash once: two pulses grow out of each.
                     const uint16 FlashKey=uint16(Objective.Serial)<<8|uint16(Objective.Phase);
                     const double Now=FPlatformTime::Seconds();
-                    if(FlashKey!=ObjectiveFlashKey){ObjectiveFlashKey=FlashKey;ObjectiveFlashAt=Now;}
+                    if(Objective.Slot==0&&FlashKey!=ObjectiveFlashKey){ObjectiveFlashKey=FlashKey;ObjectiveFlashAt=Now;}
                     const double FlashAge=Now-ObjectiveFlashAt;
                     if(ObjectiveFlashAt>=0.&&FlashAge<1.6)
                     {
@@ -1380,10 +1384,18 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     const APawn* Pawn=PC->GetPawn();
                     const bool bProtected=bFlagObjective&&bOpen&&Pawn&&PC->ReadDemoAuthorityTimeMs(NowMs)
                         &&LDHUD::OwnProtected(Own,true,NowMs)&&Objective.ContainsFoot(Pawn->GetActorLocation());
-                    const bool bBlocked=bProtected||(bFlagObjective&&bOpen&&Objective.bContested);
+                    const bool bBlocked=bProtected||(bFlagObjective&&bOpen&&Objective.bContested)||(bEscort&&bOpen&&Objective.bDeliverHeld);
                     const FString Name=bBlocked?LDHUD::ObjectivePlateName(Objective,nullptr,bProtected)
-                        :FString(bFlagObjective?LDTerms::MiniFlag:LDTerms::Arena)+(bOpen?TEXT(""):TEXT(" · 快开了"));
-                    GoalMark(Spot(Objective.CentreCm),bFlagObjective?LDTerms::FlagGlyph:LDTerms::ArenaGlyph,Name,bBlocked);
+                        :FString(bFlagObjective?LDTerms::MiniFlag:bEscort?LDTerms::EscortDock:LDTerms::Arena)+(bOpen?TEXT(""):TEXT(" · 快开了"));
+                    GoalMark(Spot(Objective.CentreCm),bFlagObjective?LDTerms::FlagGlyph:bEscort?LDTerms::DockGlyph:LDTerms::ArenaGlyph,Name,bBlocked);
+                    if(bEscort&&bOpen)
+                    {
+                        // The black box: a hazard-yellow square with a black band where it lies or at its carrier's public marker.
+                        const FVector2f At=Spot(Objective.BoxCm);
+                        Box(6,At-FVector2f(6.f,6.f),FVector2f(12.f,12.f),Ink);Box(7,At-FVector2f(5.f,5.f),FVector2f(10.f,10.f),LDBroadcast::HazardYellow);
+                        Box(8,At-FVector2f(5.f,1.f),FVector2f(10.f,2.f),Ink);
+                        Named(At,9.f,Objective.Carrier.IsValid()?FString(LDTerms::EscortBox)+TEXT(" · 被扛走"):FString(LDTerms::EscortBox));
+                    }
                 }
                 // Turf Rush (App Spec §2.2): the turf in its state colour, the delivery gate as a dashed white ring and the emblem
                 // as a gold diamond (a carrier's at his last public position). The one goal of the guidance (LDHUD::TurfBar)

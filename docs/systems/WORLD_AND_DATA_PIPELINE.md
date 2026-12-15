@@ -32,6 +32,11 @@
 - **休息室定位点**（不进入野外随机出生池）：`rest_spawn_0..7`、`rest_service_1..3`（休息室布局与可达路径参考，服务本身均在工坊台内提交）。
 - **终局定位点**（摆在野外街道上）：入场口 `final_spawn_0..7`（每个座位一个，只管进场）、阵亡后自选的复活点 `final_respawn_0..4` 与交章点 `final_delivery_0`；终局地盘是主旗杆 `capture`；路线检查见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)。
 - **两类可选锚点**（支持作者移动、复制与不低于下限的删除，复制 ID 为 `<原id>_copy_<8位hex>`）：`mini_flag_*`（3–16 个）与 `locker_*`（6–32 个），作用圆须落在合法地面且避开营地净空圈，仅在事件预告/出现期间显示在小地图上。
+  三幕野外（Phase 2B）在权威初始化时只从这些锚点与地图注册表的完整寻路（`ULDMapRegistry::QueryCompletePath`）规划，零硬编码坐标（`ALDGameMode::PlanObjectiveActs`，`Framework/LDGameModeActs.cpp`）：
+  F1 取 `mini_flag_*` 两两完整路长最长的一对（`LDFieldPacing::FarthestPair`，没有可走通的一对则退化单旗）；F3 卸货口取 `locker_*` 中 F3 窗口内没有普通快递柜、离 `capture` 路长在 `OBJECTIVE.EscortDockMinCm`–`EscortDockMaxCm`、
+  口子半径 `TURF.DeliveryRadiusCm` 内 `FGroundSampler` 判平整、且绕第一条路线中点两侧 2/3/5 倍 `OBJECTIVE.EscortRouteSeparationCm` 的途经点能找到全程相距不小于该值的第二条路线（`LDFieldEscort::RoutesSeparated`，两端各豁免分离距离 + 口子半径）的点，
+  按种子抽一个（`LDFieldEscort::PickDock`；无合格点取路长最近区间的可达点并记 `fallback=1`），日志 `LD_OBJECTIVE_PLAN act=f1|f3` 与逐点 `LD_ESCORT_DOCK_CANDIDATE`。
+  F2 冷区肥柜在营地轮替规划之后取（`PlanColdLocker`，`LD_COLD_LOCKER_PLAN`）：以旗杆为中心、当段活跃营地最多象限的对角象限里离旗杆最远的空闲 `locker_*`（`LDFieldPacing::PickColdLocker`）。
 
 改动世界几何与内容后依序执行：`SyncDemoWorldData.py` → `SyncDemoContentData.py` → `BuildEditor.ps1` → `BootstrapAssets.ps1 -Mode Regenerate`（纯数值/文案改动用 `-Mode RefreshDefinitions`；只补新增语义锚点用 `-Mode RefreshLayoutPoints`）。`RefreshLayoutPoints` 只补新增的语义点并改写标签，从不移动或删除作者的 actor：挂在营地中心下的成员点身份是`<营地>_<槽位>`（`LDStaticScene::CampMemberId`，与运行时投影相同），复制营地后仍带原件标签的成员会被改写为这个身份并记下槽位（日志 `LD_LAYOUT_MEMBER_RETAGGED`）；作者删掉的已有营地、空投点、出生点与可选点保持删除，自定成员营地不补生成器成员；定义与投影都不用的点只报 `LD_LAYOUT_POINT_STALE`，由地图作者删除。
 
@@ -46,6 +51,6 @@
 
 `FLDCampRoster::Camps` 是各营地自身档位的阵容，`FLDCampRoster::Segments` 是每段野外的阵容：档位未开放（`LDCampGrowth::TierOpen`）的模板按替身档位生成（`LDCampGrowth::StandInTier`：准大野按小野，大野、远古按准中野），生成式营地取替身档位的数量与团建位规则、按槽位循环复用自身成员点，作者自定成员保留槽数、未开放档位的槽改抽替身档位。整组新生命按生成时刻的野外段（与成长阶段同一 $T$）选定阵容；成员实体按各段阵容的最大槽数分配，空出的槽不生成。标记营地、对手 AI 的营地地点与小地图图标都按当段阵容读取档位。
 
-饥饿猎场轮替（Phase 2D）：`ALDGameMode::PlanCampActivation` 在权威初始化时按对局种子（盐 `0xCA4F`）为每个限时野外段调用纯函数 `LDCampActivation::Plan`，输入是 `LDCamp::BuildRoster` 的营地名册（只认营地语义锚点与 layout points 复制出的 `_copy_` 营地，零硬编码坐标）、旗杆捕获锚点（象限中心，`LDFieldMarkers::Quadrant`）与 `FLDObjectiveState::SegmentHotspots`（当段小旗点 / 擂台旗杆；2B 改目标时同步写这里）。顺序：四象限保底（准大野及以上 / 中野及以下）→ 中野总数下限（离热点近者先）→ 热点份额（最近者）→ 种子抽余下。结果写 `LD_CAMP_PLAN`，`FLDCampLifecycle::SetDormant` 让休眠营地不刷、不重生、不进公开视图；`ALDCampDirector` 在初始生成、`ResetForFieldSegment` 与休息训练时换段应用。挂牌（`LDFieldMarkers::Resolve` 的 `ActiveBySegment`）、个人委托、小地图（公开 `FLDCampActivationView`）、对手 AI 的营地 POI 与侦察都只读活跃池。
+饥饿猎场轮替（Phase 2D）：`ALDGameMode::PlanCampActivation` 在权威初始化时按对局种子（盐 `0xCA4F`）为每个限时野外段调用纯函数 `LDCampActivation::Plan`，输入是 `LDCamp::BuildRoster` 的营地名册（只认营地语义锚点与 layout points 复制出的 `_copy_` 营地，零硬编码坐标）、旗杆捕获锚点（象限中心，`LDFieldMarkers::Quadrant`）与 `FLDObjectiveState::SegmentHotspots`（F1 两面小旗点 / F2 擂台旗杆 / F3 旗杆与卸货口）。顺序：四象限保底（准大野及以上 / 中野及以下）→ 中野总数下限（离热点近者先）→ 热点份额（最近者）→ 种子抽余下。结果写 `LD_CAMP_PLAN`，`FLDCampLifecycle::SetDormant` 让休眠营地不刷、不重生、不进公开视图；`ALDCampDirector` 在初始生成、`ResetForFieldSegment` 与休息训练时换段应用。挂牌（`LDFieldMarkers::Resolve` 的 `ActiveBySegment`）、个人委托、小地图（公开 `FLDCampActivationView`）、对手 AI 的营地 POI 与侦察都只读活跃池。
 
 营地随身卡：`ALDCampDirector` 在抽词条后用营地物种随机流为每名成员抽卡（`LDCampGrowth::RollCards`），随生成请求交给 `PrepareCampMemberBody`，写入成员投影的 `InstalledCards`（`LDCampGrowth::CardTerms`）。只有效果全在 `LDCampGrowth::CampCardOp` 内的身体卡可标 `camp`：动量、连段、冲刺、技能、成长与里程碑操作依赖竞争者状态。营地成员不走 `Project`，所以卡的属性点与 `armor_to_hp` 不生效。卡名经 `FLDObservedUnitView::CampCards` 公开复制；对手 AI 的选营估算与词条一样不计随身卡。

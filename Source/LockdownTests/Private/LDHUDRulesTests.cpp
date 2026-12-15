@@ -705,17 +705,18 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
         LDHUD::FStageHints Hints;
         FLDPublicMatchView Field;
         Field.Phase=ELDMatchPhase::Development;
-        Field.Objective.Kind=ELDObjectiveKind::MiniFlag;Field.Objective.Phase=ELDObjectivePhase::Announced;
-        Field.Objective.Serial=1;Field.Objective.RadiusCm=200.f;Field.Objective.ClosesAtT=100000;
+        Field.Objectives.SetNum(1);
+        Field.Objectives[0].Kind=ELDObjectiveKind::MiniFlag;Field.Objectives[0].Phase=ELDObjectivePhase::Announced;
+        Field.Objectives[0].Serial=1;Field.Objectives[0].RadiusCm=200.f;Field.Objectives[0].ClosesAtT=100000;
         TestTrue(TEXT("An announcement is not yet a playable flag"),Hints.Observe(Field,Self,4000,true)==EHint::None);
-        Field.Objective.Phase=ELDObjectivePhase::Open;
+        Field.Objectives[0].Phase=ELDObjectivePhase::Open;
         LDHUD::FStageHints Missed;
         TestTrue(TEXT("Priority feedback defers the flag only within its opening"),
             Hints.Observe(Field,Self,4000,false)==EHint::None&&Hints.Observe(Field,Self,4100,true)==EHint::Flag
             &&Hints.Observe(Field,Self,4200,true)==EHint::None&&Missed.Observe(Field,Self,4100,false)==EHint::None);
-        Field.Objective.Phase=ELDObjectivePhase::Expired;
+        Field.Objectives[0].Phase=ELDObjectivePhase::Expired;
         TestTrue(TEXT("No catch-up after close"),Missed.Observe(Field,Self,4300,true)==EHint::None);
-        Field.Objective.Phase=ELDObjectivePhase::Open;Field.Objective.Serial=3;
+        Field.Objectives[0].Phase=ELDObjectivePhase::Open;Field.Objectives[0].Serial=3;
         TestTrue(TEXT("F3 is not a replay of F1"),Missed.Observe(Field,Self,4400,true)==EHint::None);
         FLDPublicMatchView Area=Public;Area.Emblems.Reset();Area.CircleState=ELDCircleState::NotOpen;
         TestTrue(TEXT("Locked turf is not yet a spray"),Hints.Observe(Area,Self,4000,true)==EHint::None);
@@ -2464,16 +2465,17 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     // FL-06 B-2: the mini flag's and the arena's winners are public results, told once; the own win waits for its receipt's
     // points, and its receipt then stays out of the personal lane.
     In.LocalSeconds=140;Feed.Observe(In);
-    Public.Objective.Serial=1;Public.Objective.Kind=ELDObjectiveKind::MiniFlag;Public.Objective.Phase=ELDObjectivePhase::Open;
+    Public.Objectives.SetNum(1);
+    Public.Objectives[0].Serial=1;Public.Objectives[0].Kind=ELDObjectiveKind::MiniFlag;Public.Objectives[0].Phase=ELDObjectivePhase::Open;
     In.LocalSeconds=141;Feed.Observe(In);
     TestTrue(TEXT("An open flag is told once (FL-06)"),Feed.Lines().Num()==1&&Feed.Lines()[0].Text==LDTerms::ObjectiveOpened(true));
-    Public.Objective.Phase=ELDObjectivePhase::Won;Public.Objective.Winner=Rival;In.LocalSeconds=142;Feed.Observe(In);
+    Public.Objectives[0].Phase=ELDObjectivePhase::Won;Public.Objectives[0].Winner=Rival;In.LocalSeconds=142;Feed.Observe(In);
     TestTrue(TEXT("Another contender's flag win names him"),Feed.Lines().Num()==2&&Feed.Lines()[1].Text==LDTerms::MiniFlagWon(TEXT("甲"))
         &&Feed.Lines()[1].Text==FString(TEXT("甲 喷下了小旗"))&&!Feed.Lines()[1].bSelf);
     In.LocalSeconds=142.5;Feed.Observe(In);
     TestEqual(TEXT("A win is told once"),Feed.Lines().Num(),2);
-    Public.Objective=FLDObjectiveView();Public.Objective.Serial=2;Public.Objective.Kind=ELDObjectiveKind::Arena;Public.Objective.Phase=ELDObjectivePhase::Won;
-    Public.Objective.Winner=Self;In.LocalSeconds=143;Feed.Observe(In);
+    Public.Objectives[0]=FLDObjectiveView();Public.Objectives[0].Serial=2;Public.Objectives[0].Kind=ELDObjectiveKind::Arena;Public.Objectives[0].Phase=ELDObjectivePhase::Won;
+    Public.Objectives[0].Winner=Self;In.LocalSeconds=143;Feed.Observe(In);
     TestTrue(TEXT("The own arena win is told with 你 before its receipt"),Feed.Lines().Last().Text==LDTerms::ArenaWon(TEXT("你"))&&Feed.Lines().Last().bSelf);
     {FLDFieldRewardView Mine;Mine.Event=TEXT("arena");Mine.Serial=2;Mine.Result=ELDFieldRewardResult::Points;Mine.Points=2;OwnRewards.Add(Mine);}
     In.LocalSeconds=143.5;Feed.Observe(In);
@@ -2482,8 +2484,8 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     TestEqualSensitive(TEXT("The points are not added twice"),Feed.Lines().Last().Text,FString(TEXT("你 拿下擂台 · +2 属性点")));
     TestTrue(TEXT("Mid-field wins stay out of the personal lane"),LDHUD::FieldRewardInFeed(TEXT("mini_flag"))&&LDHUD::FieldRewardInFeed(TEXT("arena"))
         &&!LDHUD::FieldRewardInFeed(TEXT("locker")));
-    FLDPublicMatchView NoWinner=Public;NoWinner.Objective.Serial=3;NoWinner.Objective.Kind=ELDObjectiveKind::MiniFlag;NoWinner.Objective.Phase=ELDObjectivePhase::Expired;
-    NoWinner.Objective.Winner.Invalidate();In.Public=&NoWinner;In.LocalSeconds=150;Feed.Observe(In);
+    FLDPublicMatchView NoWinner=Public;NoWinner.Objectives[0].Serial=3;NoWinner.Objectives[0].Kind=ELDObjectiveKind::MiniFlag;NoWinner.Objectives[0].Phase=ELDObjectivePhase::Expired;
+    NoWinner.Objectives[0].Winner.Invalidate();In.Public=&NoWinner;In.LocalSeconds=150;Feed.Observe(In);
     TestTrue(TEXT("A flag nobody sprayed is told as void (FL-06)"),Feed.Lines().Num()==1&&Feed.Lines()[0].Text==LDTerms::ObjectiveExpired(true));
     In.LocalSeconds=151;Feed.Observe(In);
     TestEqual(TEXT("and only once"),Feed.Lines().Num(),1);

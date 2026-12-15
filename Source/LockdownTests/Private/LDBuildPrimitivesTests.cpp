@@ -5125,7 +5125,8 @@ bool FLDBuildPrimitivesAccess::RunNativeMotion(FAutomationTestBase& Test, EMotio
         FLDTimelineParameters Timing;
         if (!FLDTimelineParameters::FromContent(Catalog->Get().Parameters, Timing, StepErr)
             || !Mode->Timeline.Begin(Timing, EndMs, StepErr, true)) { Test.AddError(StepErr); return false; }
-        FLDObjectiveView& Ring = Mode->Objective.View;
+        Mode->Objective.Views.SetNum(1);
+        FLDObjectiveView& Ring = Mode->Objective.Views[0];
         Ring.Kind = ELDObjectiveKind::Arena;
         Ring.Phase = ELDObjectivePhase::Open;
         Ring.RadiusCm = 90;

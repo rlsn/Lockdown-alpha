@@ -95,6 +95,8 @@ namespace LDPacing
     LOCKDOWN_API int64 ShareBp(int64 Amount, int64 Bp);
     // 技能不要钱: a cooldown cut by CutBp, at least 1 ms.
     LOCKDOWN_API int64 CutCooldownMs(int64 DurationMs, int64 CutBp);
+    // Phase 2B 擂台战意: a cooldown that runs HasteBp faster, ceil(DurationMs x 10000 / (10000 + HasteBp)), at least 1 ms.
+    LOCKDOWN_API int64 HasteCooldownMs(int64 DurationMs, int64 HasteBp);
     // 天降横财: the landing offsets from the segment start, one each IntervalMs strictly inside a SegmentMs segment.
     LOCKDOWN_API void RainLandOffsets(int64 SegmentMs, int64 IntervalMs, TArray<int64>& Out);
     // 越杀越大: the stacks after one more kill (capped at MaxStacks) and the growth they give in bp.

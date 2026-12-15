@@ -21,6 +21,11 @@ public:
     // Lays the ring and crate for one drop of one match generation; false with a reason when the cooked mesh or
     // material or the art crate is missing or the view names no drop.
     bool Build(const FLDAirdropView& View, double RadiusCm, uint32 InGeneration, FString& Error);
+    // Phase 2B F3: the black box, the same crate on a hazard-yellow ring of the pickup radius at the box's public place;
+    // MoveTo follows the box (or its carrier's public marker) as the public view moves it.
+    bool BuildEscort(const FVector& BoxCm, double RadiusCm, uint32 InGeneration, uint64 InSerial, FString& Error);
+    void MoveTo(const FVector& At);
+    static FLinearColor EscortColor();
     // Mirrors the phase of the same drop: the crate appears on landing; a claimed drop shows nothing.
     void ShowPhase(ELDAirdropPhase Phase);
     static FLinearColor Color();

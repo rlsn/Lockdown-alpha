@@ -59,6 +59,18 @@ struct FLDDemoRationalBounds
 };
 
 USTRUCT()
+struct FLDDemoHotspotCards
+{
+    GENERATED_BODY()
+
+    // ELDDailyModifier (Framework/LDPacingTypes.h) of the hotspot this row weighs for.
+    UPROPERTY() uint8 Hotspot = 0;
+    UPROPERTY() uint32 VocabMask = 0;
+    UPROPERTY() TArray<FString> Cards;
+    UPROPERTY() int64 Score = 0;
+};
+
+USTRUCT()
 struct FLDDemoAIParameters
 {
     GENERATED_BODY()
@@ -104,6 +116,9 @@ struct FLDDemoAIParameters
     // The XP an attribute point is worth to an AI at the top level (AI.MaxLevelPointXP), its own valuation independent of
     // the overflow ladder (GROWTH.MaxLevelPointsXP / MaxLevelPointsXPStep), which only pays points.
     UPROPERTY() int64 MaxLevelPointXP = 0;
+    // Phase 2B 热点选牌加权 (AI.HotspotCards): while a row's hotspot runs, an offered card listed by id or sharing one of its
+    // vocabulary keys scores the row's Score more (LDOpponentPolicy::SelectCard).
+    UPROPERTY() TArray<FLDDemoHotspotCards> HotspotCards;
 };
 
 // Build cards (spec §3.12): capacity CapacityBase + floor((level - 1) / LevelsPerSlot); every offer shows OfferSize cards
@@ -225,6 +240,14 @@ struct FLDDemoObjectiveParameters
     UPROPERTY() int32 EscortPoints = 0;
     UPROPERTY() int64 EscortRewardXP = 0;
     UPROPERTY() int32 EscortOrbs = 0;
+    // Phase 2B: 擂台战意, a cooldown started inside the open arena runs ArenaCooldownHasteBp faster (divided by 1 + haste);
+    // the F3 escort's black box lives EscortMs from the capture point to a locker_* dock whose path is within
+    // [EscortDockMinCm, EscortDockMaxCm] and which a second route reaches at least EscortRouteSeparationCm from the first.
+    UPROPERTY() int64 ArenaCooldownHasteBp = 0;
+    UPROPERTY() int64 EscortMs = 0;
+    UPROPERTY() FLDDemoRational EscortDockMinCm;
+    UPROPERTY() FLDDemoRational EscortDockMaxCm;
+    UPROPERTY() FLDDemoRational EscortRouteSeparationCm;
 
     // The approved base formula (ArenaPoints + one per full ArenaEntrantsPerPoint entrants) clamped to the headline range.
     int64 ArenaWinnerPoints(int32 Entrants) const
@@ -424,6 +447,15 @@ struct FLDDemoExploreParameters
     UPROPERTY() FLDDemoRational PeddlerMoveSpeedCmPerSec;
     UPROPERTY() int64 PeddlerStayMs = 0;
     UPROPERTY() int32 PeddlerPoints = 0;
+    // Phase 2B 冷区肥柜: while the F2 arena is open one bulletproof locker stands on a locker_* point of the quadrant diagonal
+    // to the segment's busiest one; opening it pays ColdLockerRewardXP and ColdLockerPoints.
+    UPROPERTY() int64 ColdLockerRewardXP = 0;
+    UPROPERTY() int32 ColdLockerPoints = 0;
+    // Phase 2B 弹簧假人: a rest life's own non-fighting dummy stands on open ground [RestDummyMinCm, RestDummyMaxCm] from it;
+    // a dummy that was not pushed out of the delivery-gate ring springs back RestDummyResetMs after the push.
+    UPROPERTY() FLDDemoRational RestDummyMinCm;
+    UPROPERTY() FLDDemoRational RestDummyMaxCm;
+    UPROPERTY() int64 RestDummyResetMs = 0;
 };
 
 // Momentum (劲), the one skill resource of a contender (CONTENT_AND_BALANCE §3.3, LDMomentum). Camp members hold none.

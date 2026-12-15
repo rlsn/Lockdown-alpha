@@ -35,7 +35,7 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
         {ELDFieldRewardKind::LockerOffer, 1}, {ELDFieldRewardKind::PeddlerOffer, 2}, {ELDFieldRewardKind::FridgeOffer, 1},
         {ELDFieldRewardKind::BonusOffer, 2}, {ELDFieldRewardKind::BossKill, 2}, {ELDFieldRewardKind::ArenaFloor, 2},
         {ELDFieldRewardKind::Escort, 4}, {ELDFieldRewardKind::PointOrb, 1}, {ELDFieldRewardKind::CommissionElite, 2},
-        {ELDFieldRewardKind::CommissionMid, 1}};
+        {ELDFieldRewardKind::CommissionMid, 1}, {ELDFieldRewardKind::ColdLocker, 2}};
     for (const TPair<ELDFieldRewardKind, int64>& Row : Paying)
     {
         LDProgression::FFieldGrant Grant;

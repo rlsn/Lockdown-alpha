@@ -430,7 +430,11 @@ private:
     // Local world rings, never replicated: the final showdown's street closure and the mid-field objective's circle.
     // Turf Rush: one painted ring per delivery gate.
     TArray<TWeakObjectPtr<class ALDShowdownRingMarker>> GateRings;
-    TWeakObjectPtr<class ALDShowdownRingMarker> ObjectiveRing;
+    TArray<TWeakObjectPtr<class ALDShowdownRingMarker>> ObjectiveRings;
+    // Phase 2B 弹簧假人: the own sandbag's ring and the last push already told with its 叮.
+    TWeakObjectPtr<class ALDShowdownRingMarker> RestDummyRing;
+    uint32 RestDummyToldSerial=0;
+    void SyncRestDummyRing(const FLDPublicMatchView& Public,const FLDRestDummyView* Dummy);
     uint32 RingFailedMatch=0;
     uint32 RingFailedKey=0;
     void SyncGateRings(const FLDPublicMatchView& Public,bool bOwnMatch);

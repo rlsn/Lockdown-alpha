@@ -227,8 +227,10 @@ void ALDCombatDirector::NotePickpocket(FLDBodyCombatState& Source, const FLDComb
 {
     ALDGameMode* Mode=Core();
     const FLDDemoContentSnapshot* Content=Catalog();
+    const FGuid& Victim=Hit.Target.Victim.EntityId;
+    const bool bCarrier=Mode && ((Mode->TurfRush.IsActive() && Mode->TurfRush.IsCarrying(Victim)) || Mode->Escort.IsCarrying(Victim));
     if (!Mode || !Content || Hit.Target.Victim.Kind!=ELDVictimKind::Contender || !HasMilestone(Source,ELDMilestoneStat::Strength,LDMilestones::TopTier)
-        || !Mode->TurfRush.IsActive() || !Mode->TurfRush.IsCarrying(Hit.Target.Victim.EntityId))
+        || !bCarrier)
     {
         return;
     }

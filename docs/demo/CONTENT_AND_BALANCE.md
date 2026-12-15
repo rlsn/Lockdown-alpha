@@ -154,7 +154,7 @@
   AI 对满级后 1 属性点的估值改读独立参数 `AI.MaxLevelPointXP`（750），不随玩家阶梯变化（`LDOpponentPolicy::PointValueXP`）。
 - **饥饿猎场**：`CAMP.ActivePerSegment` 32、`ActiveHotspotShare` 0.4、`ActiveMinHigh` 4、`ActiveQuadrantUpper` / `ActiveQuadrantLower` 各 1、`HotspotSmokeLeadSec` 15。热点为当段小旗点或擂台旗杆；名册不足 32 座时全开。
 - **事件头奖**：小旗 `OBJECTIVE.FlagPoints` 2 + `FlagRewardXP` 220、弹 `FlagOrbs` 2 颗；擂台擂主沿用「3 + 每满 2 人 +1」再夹在 `ArenaPointsMin`–`ArenaPointsMax`（5–7）、`ArenaRewardXP` 400，
-  达标参与者（圈内对圈内对手至少 `ArenaFloorDamage` 1 点伤害，阈值为占位）保底 `ArenaFloorPoints` 2；黑箱押运 `EscortPoints` 4 + `EscortRewardXP` 550、`EscortOrbs` 3（事件由 2B 接入）；
+  达标参与者（圈内对圈内对手至少 `ArenaFloorDamage` 1 点伤害，阈值为占位）保底 `ArenaFloorPoints` 2；黑箱押运 `EscortPoints` 4 + `EscortRewardXP` 550、`EscortOrbs` 3；
   画饼老板 `reward_xp` 800 + `REWARD.BossStatPoints` 2 点（不再五维各加），`BOSS.OrbDelaySec` 1.2 s 后爆 `BOSS.Orbs` 4 颗，每人限捡 `BOSS.OrbPickLimit` 2；
   天降外卖 `AIRDROP.RewardXP` / `RewardXPF2` / `RewardXPF3` 220 / 380 / 550 + 2 点、`AIRDROP.Momentum` 80（满劲）、`MoveSpeedSec` 8。
   属性回血球 `ORB.PointOrbPoints` 1、散布半径 `ORB.ScatterRadiusCm` 300（占位）；回血量与寿命沿用清营回复球。
@@ -163,6 +163,15 @@
 - **热搜赏金池**：`LEADER.SurvivalPointSec` 90 改为蓄池周期；`REWARD.BountyPoints` 3 为池下限、`BountyMaxPoints` 5、`BountyAssistWindowSec` 8、`BountyAssistPoints` 2（在普通助攻点之外）。
 - 待 PO 确认的解读：老板「+2 点」按未分配属性点；外卖 220/380/550 按野外段；外卖「满劲」按 `AIRDROP.Momentum` = `MOMENTUM.Max`；小旗与押运的球不限捡；离榜清池；街口烟柱目前只画在小地图，世界内的烟柱表现未做；
   快递柜 / 肥柜数值未改（留给 2B）。以上均未实机验证。
+
+### Phase 2B 三幕心流（2026-12-16）
+- **F1 双点小旗**：数值不变（`OBJECTIVE.FlagPoints` 2 + `FlagRewardXP` 220、`FlagOrbs` 2），两面各自结算。
+- **F2 擂台战意** `OBJECTIVE.ArenaCooldownHaste` 0.2：圈内学会技能冷却 ÷ 1.2（按急速解读「加快 20%」，即约 −16.7% 时长；技术下限与 `SKILL.*MinReuseSec` 兜底）。参与保底阈值仍为 `ArenaFloorDamage` 1 点圈内对圈内伤害（方案未给数，沿用 2D 占位）。
+- **冷区肥柜** `EXPLORE.ColdLockerRewardXP` 550、`ColdLockerPoints` 2（方案未给数，取外卖最高档 550 XP + 2 点；读条与停留沿用快递柜）。
+- **F3 违禁黑箱押运** `OBJECTIVE.EscortSec` 45、卸货口路长 `EscortDockMinCm` / `EscortDockMaxCm` 4000 / 5500、双路线间距 `EscortRouteSeparationCm` 400（占位）；读条、口子半径、拾取半径沿用 `TURF.DeliverSec` 2.5、`DeliveryRadiusCm` 250、`PickupRadiusCm` 150；奖励 4 点 + 550 XP + 3 颗球；超时无奖。
+- **休整弹簧假人** `REST.DummyMinCm` / `DummyMaxCm` 300 / 1200、`DummyResetSec` 1.5；判圈半径用 `TURF.DeliveryRadiusCm` 250。
+- **AI 热点选牌** `AI.HotspotCards`：弹球机（击退 / 撞墙词条，重击、筑墙）、技能不要钱（治疗 / 护盾词条，回春、护盾）各 +3 分（权重为占位）。
+- 待 PO 确认：急速解读、保底阈值、肥柜数值与「防弹」只作外观（受伤与硬控照常打断）、双路线间距、权重 3、假人只在 R1–R3；以上均未实机验证。
 ## 平衡目标
 
 调数值时对照下列目标；它们是离线估算的口径（同级对位、技能按冷却施放、不计走位与第三方），不是实机胜率。

@@ -440,23 +440,53 @@ struct FContext
         }
         return Best;
     }
-    // P6 spec §10.3: the public place of the live mid-field objective (a mini_flag_* point, or the flagpole for the arena)
-    // while it is announced or open, within the approved reach, for a body at the approved entry health, when its walk is
-    // not suppressed; nullptr otherwise.
-    const FLDOpponentPOI* ObjectiveTarget() const
+    // P6 spec §10.3 / Phase 2B: the public place of a live mid-field objective row (a mini_flag_* point, or the flagpole for
+    // the arena) while it is announced or open, within the approved reach, for a body at the approved entry health, when its
+    // walk is not suppressed; nullptr otherwise. F1's two flags: the nearer one, a flag a rival already sprays or contests
+    // counting a reach farther (the two flags split the field); OutView names the row taken. The F3 escort has no fixed
+    // place (EscortErrand).
+    const FLDOpponentPOI* ObjectiveTarget(const FLDObjectiveView** OutView = nullptr) const
     {
-        const FLDObjectiveView& Goal = Frame.Public.Objective;
-        if ((Goal.Phase != ELDObjectivePhase::Announced && Goal.Phase != ELDObjectivePhase::Open)
-            || !RatioAtLeast(Self.HpP2, Self.MaxHpP2, AI.ObjectiveEntryHPBp))
+        if (OutView) { *OutView = nullptr; }
+        if (!RatioAtLeast(Self.HpP2, Self.MaxHpP2, AI.ObjectiveEntryHPBp)) { return nullptr; }
+        const FLDOpponentPOI* Best = nullptr;
+        const FLDObjectiveView* BestView = nullptr;
+        double BestCost = MAX_dbl;
+        for (const FLDObjectiveView& Goal : Frame.Public.Objectives)
         {
-            return nullptr;
+            if (Goal.Phase != ELDObjectivePhase::Announced && Goal.Phase != ELDObjectivePhase::Open) { continue; }
+            const FLDOpponentPOI* Place = Goal.Kind == ELDObjectiveKind::Arena ? Capture
+                : Goal.Kind == ELDObjectiveKind::MiniFlag && !Goal.AnchorId.IsNone() ? FindPOI(Goal.AnchorId) : nullptr;
+            if (Place && Goal.Kind == ELDObjectiveKind::MiniFlag && Place->Kind != ELDOpponentPOIKind::MiniFlag) { Place = nullptr; }
+            // The announced arena is a timed trip, not a local pickup; ChooseErrand checks arrival at the rail.
+            if (!Place || (Goal.Kind != ELDObjectiveKind::Arena && Distance(Place->FootCm) > ObjectiveReachCm)
+                || !CanAttempt(PathKey(Place->Id))) { continue; }
+            const bool bTaken = Goal.Kind == ELDObjectiveKind::MiniFlag
+                && (Goal.bContested || (Goal.Sprayer.IsValid() && Goal.Sprayer != Self.ContenderId));
+            const double Cost = Goal.Kind == ELDObjectiveKind::Arena ? -1. : Distance(Place->FootCm) + (bTaken ? ObjectiveReachCm : 0.);
+            if (!Best || Cost < BestCost)
+            {
+                Best = Place;
+                BestView = &Goal;
+                BestCost = Cost;
+            }
         }
-        const FLDOpponentPOI* Place = Goal.Kind == ELDObjectiveKind::Arena ? Capture
-            : Goal.Kind == ELDObjectiveKind::MiniFlag && !Goal.AnchorId.IsNone() ? FindPOI(Goal.AnchorId) : nullptr;
-        if (Place && Goal.Kind == ELDObjectiveKind::MiniFlag && Place->Kind != ELDOpponentPOIKind::MiniFlag) { Place = nullptr; }
-        // The announced arena is a timed trip, not a local pickup; ChooseErrand checks arrival at the rail.
-        return Place && (Goal.Kind == ELDObjectiveKind::Arena || Distance(Place->FootCm) <= ObjectiveReachCm)
-            && CanAttempt(PathKey(Place->Id)) ? Place : nullptr;
+        if (OutView) { *OutView = BestView; }
+        return Best;
+    }
+    // Phase 2B F2 冷区肥柜: the public cold-zone locker for a body at the objective entry health (anywhere on the map: it is
+    // weighed against the arena by its rate), when its walk is not suppressed; nullptr otherwise.
+    const FLDOpponentPOI* ColdLockerTarget() const
+    {
+        if (!RatioAtLeast(Self.HpP2, Self.MaxHpP2, AI.ObjectiveEntryHPBp)) { return nullptr; }
+        return Frame.POIs.FindByPredicate([this](const FLDOpponentPOI& POI)
+            { return POI.Kind == ELDOpponentPOIKind::Locker && POI.bColdLocker && CanAttempt(PathKey(POI.Id)); });
+    }
+    // Phase 2B F3: the open escort row, nullptr when none runs.
+    const FLDObjectiveView* OpenEscort() const
+    {
+        return Frame.Public.Objectives.FindByPredicate([](const FLDObjectiveView& Goal)
+            { return Goal.Kind == ELDObjectiveKind::Escort && Goal.Phase == ELDObjectivePhase::Open; });
     }
     // #305 spec §11.3: the nearest seen, unopened locker within the objective reach for a body at the objective entry
     // health, when its walk is not suppressed; nullptr otherwise.
@@ -469,7 +499,8 @@ struct FContext
             // A live walk to the locker keeps it: a path round a ramp can lead out of the straight-line reach first, and
             // dropping it there flips the body between the locker and its next goal at every decision.
             const bool bWalking = Frame.Order.IsLive() && Frame.Order.Kind == ELDOpponentOrderKind::MoveGround && Frame.Order.POI == POI.Id;
-            if (POI.Kind != ELDOpponentPOIKind::Locker || (!bWalking && Distance(POI.FootCm) > ObjectiveReachCm) || !CanAttempt(PathKey(POI.Id))) { continue; }
+            if (POI.Kind != ELDOpponentPOIKind::Locker || POI.bColdLocker || (!bWalking && Distance(POI.FootCm) > ObjectiveReachCm)
+                || !CanAttempt(PathKey(POI.Id))) { continue; }
             if (!Best || Distance(POI.FootCm) < Distance(Best->FootCm)) { Best = &POI; }
         }
         return Best;
@@ -1439,6 +1470,74 @@ bool ReachedPOI(const FContext& C, FName POI)
     return Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI == POI && Order.Status == ELDOpponentOrderStatus::Completed;
 }
 
+// Phase 2B F3 (APP_SPEC §2.1): the black box, read from its public row and the own sight under the final's rules. The carrier
+// walks it into the green-lit dock and reads there, first clearing a rival standing in the dock (who holds the read) and
+// otherwise hitting only what already stands in reach; a loose box is taken while the body still reaches it before it
+// expires; a rival carrier is chased while seen, waited for in the dock while his public marker is nearer the dock than the
+// body, and otherwise cut off at his marker. False when the body has nothing to play for.
+bool EscortBody(const FContext& C, const FLDObjectiveView& Box, FLDOpponentBodyIntent& Out, EReason& OutReason)
+{
+    if (!C.Capture || !(Box.RadiusCm > 0.f)) { return false; }
+    const FVector& Foot = C.Self.FootCm;
+    const FVector Dock = Box.CentreCm;
+    const double Radius = Box.RadiusCm;
+    const auto DockRival = [&C, &Dock, Radius](double Reach) -> const FLDOpponentUnit*
+    {
+        const FLDOpponentUnit* Best = nullptr;
+        for (const FLDOpponentUnit* Enemy : C.Enemies)
+        {
+            if (Enemy->bProtected || HandleSuppressed(C, *Enemy) || FVector::Dist2D(Enemy->FootCm, Dock) > Radius + Reach) { continue; }
+            if (!Best || C.Distance(Enemy->FootCm) < C.Distance(Best->FootCm)) { Best = Enemy; }
+        }
+        return Best;
+    };
+    if (Box.Carrier == C.Self.ContenderId)
+    {
+        OutReason = EReason::CarryEmblem;
+        if (FVector::Dist2D(Foot, Dock) <= Radius)
+        {
+            // A rival standing in the dock holds the read: clear him first.
+            if (const FLDOpponentUnit* Squatter = DockRival(0.)) { Out = EngageBody(C, *Squatter); return true; }
+        }
+        ForgetTarget(C.State);
+        if (FVector::Dist2D(Foot, Dock) > Radius * .5) { Out = WalkToTurfPoint(C, Dock); return true; }
+        // Reading: leaving the dock breaks it, so only what already stands in attack range is hit.
+        const FLDOpponentUnit* Rival = DockRival(C.AttackRangeCm);
+        Out = Rival && C.Distance(Rival->FootCm) <= C.AttackRangeCm ? AttackBody(C, *Rival) : Halt(C);
+        return true;
+    }
+    if (!Box.Carrier.IsValid())
+    {
+        if (!ReachesBefore(C, Box.BoxCm, Box.BoxExpireAtMs)) { return false; }
+        OutReason = EReason::TakeEmblem;
+        ForgetTarget(C.State);
+        Out = WalkToTurfPoint(C, Box.BoxCm);
+        return true;
+    }
+    for (const FLDOpponentUnit* Enemy : C.Enemies)
+    {
+        if (Enemy->ContenderId == Box.Carrier && !Enemy->bProtected && !HandleSuppressed(C, *Enemy))
+        {
+            OutReason = EReason::ChaseCarrier;
+            Out = EngageBody(C, *Enemy);
+            return true;
+        }
+    }
+    ForgetTarget(C.State);
+    if (FVector::Dist2D(Box.BoxCm, Dock) < FVector::Dist2D(Foot, Dock))
+    {
+        // He gets there first; his dock read is what can still be held (standing in) or broken (a stun).
+        OutReason = EReason::AmbushGate;
+        if (FVector::Dist2D(Foot, Dock) > Radius * .5) { Out = WalkToTurfPoint(C, Dock); return true; }
+        const FLDOpponentUnit* Rival = DockRival(C.AttackRangeCm);
+        Out = Rival ? EngageBody(C, *Rival) : Halt(C);
+        return true;
+    }
+    OutReason = EReason::ChaseCarrier;
+    Out = WalkToTurfPoint(C, Box.BoxCm);
+    return true;
+}
+
 const FLDOpponentPOI* PickRetreat(const FContext& C)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_PickRetreat);
@@ -1924,7 +2023,7 @@ void WatchOutput(const FContext& C)
     State.OutputWatchAtMs = C.Now;
 }
 
-enum class EErrand : uint8 { None, Engage, Airdrop, Objective, Dealer, Locker, Hunt, Orb };
+enum class EErrand : uint8 { None, Engage, Airdrop, Objective, Dealer, Locker, Hunt, Orb, Escort };
 
 struct FErrand
 {
@@ -1932,6 +2031,8 @@ struct FErrand
     double Rate = 0;
     const FLDOpponentUnit* Unit = nullptr;
     const FLDOpponentPOI* POI = nullptr;
+    // Objective and Escort: the public row taken.
+    const FLDObjectiveView* View = nullptr;
 };
 
 // Prefer a reachable, viable arena over routine farming, including a camp already started. Other errands still compete
@@ -1945,10 +2046,29 @@ FErrand ChooseErrand(const FContext& C)
     SelectCamp(C, &FarmRate);
     FErrand Best;
     Best.Rate = FarmRate;
-    const FLDOpponentPOI* Goal = C.ObjectiveTarget();
-    const FLDObjectiveView& View = Public.Objective;
+    const FLDObjectiveView* GoalView = nullptr;
+    const FLDOpponentPOI* Goal = C.ObjectiveTarget(&GoalView);
+    static const FLDObjectiveView NoView;
+    const FLDObjectiveView& View = GoalView ? *GoalView : NoView;
     const double Point = PointXP(C);
     const double Wait = double(FMath::Max<int64>(0, View.OpensAtT - Public.FieldNowMs));
+    // Phase 2B F3: the carrier of the black box always takes it to the dock; anyone else weighs taking the loose box or cutting
+    // the carrier off like any other errand.
+    if (const FLDObjectiveView* Box = C.OpenEscort(); Box && C.Self.Phase == ELDLifePhase::Alive)
+    {
+        const double Reward = double(P.Objective.EscortRewardXP) + double(P.Objective.EscortPoints) * Point;
+        if (Box->Carrier == C.Self.ContenderId) { return FErrand{EErrand::Escort, TNumericLimits<double>::Max(), nullptr, nullptr, Box}; }
+        if (RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, C.AI.ObjectiveEntryHPBp) && C.CanWalk())
+        {
+            // The loose box within twice the objective reach (it is the act's one prize); a carried one is cut off at the dock.
+            const FVector Target = Box->Carrier.IsValid() ? Box->CentreCm : Box->BoxCm;
+            if (C.Distance(Target) <= 2. * C.ObjectiveReachCm)
+            {
+                const double Time = WalkMs(C, Target, double(Box->RadiusCm) * .5) + double(Box->SprayNeedMs);
+                Best = FErrand{EErrand::Escort, Reward / FMath::Max(1., Time) * (Box->Carrier.IsValid() ? .5 : 1.), nullptr, nullptr, Box};
+            }
+        }
+    }
     if (Goal && View.Kind == ELDObjectiveKind::Arena && ToDouble(C.Self.Attributes.MoveSpeedCmPerSec) > 0)
     {
         const double Arrival = FMath::Max(Wait, WalkMs(C, Goal->FootCm, View.RadiusCm));
@@ -1975,12 +2095,13 @@ FErrand ChooseErrand(const FContext& C)
             }
             const int32 Entrants = FMath::Max(2, Seen + 1);
             Best = FErrand{EErrand::Objective, (double(P.Objective.ArenaRewardXP) + P.Objective.ArenaWinnerPoints(Entrants) * Point)
-                / FMath::Max(1., Time), nullptr, Goal};
+                / FMath::Max(1., Time), nullptr, Goal, GoalView};
         }
     }
-    const auto Offer = [&Best](EErrand Kind, double Rate, const FLDOpponentPOI* POI, const FLDOpponentUnit* Unit)
+    const auto Offer = [&Best](EErrand Kind, double Rate, const FLDOpponentPOI* POI, const FLDOpponentUnit* Unit,
+        const FLDObjectiveView* Row = nullptr)
     {
-        if (Rate > Best.Rate) { Best = FErrand{Kind, Rate, Unit, POI}; }
+        if (Rate > Best.Rate) { Best = FErrand{Kind, Rate, Unit, POI, Row}; }
     };
 
     // A rival in reach that is worth fighting is fought whatever the farm pays: turning away from it gives it free hits.
@@ -2028,7 +2149,7 @@ FErrand ChooseErrand(const FContext& C)
             : P.Objective.FlagSprayMs;
         const double Time = FMath::Max(WalkMs(C, Goal->FootCm, double(View.RadiusCm) / 2.), Wait) + Hold;
         Offer(EErrand::Objective, (double(P.Objective.FlagRewardXP) + double(P.Objective.FlagPoints) * Point) / FMath::Max(1., Time),
-            Goal, nullptr);
+            Goal, nullptr, GoalView);
     }
     // Phase 2D: a visible point orb is one point (and a heal) for the walk; one already reached without a pick (the event's
     // limit, or a contested touch) waits out the revisit interval.
@@ -2046,6 +2167,12 @@ FErrand ChooseErrand(const FContext& C)
             Offer(EErrand::Dealer, double(P.Explore.PeddlerPoints) * Point
                 / FMath::Max(1., WalkMs(C, Dealer->FootCm, C.AttackRangeCm) + Kill.GetValue()), nullptr, Dealer);
         }
+    }
+    // Phase 2B F2: the cold-zone locker against the arena (and the rest), by its own rate.
+    if (const FLDOpponentPOI* Cold = C.ColdLockerTarget())
+    {
+        Offer(EErrand::Locker, (double(P.Explore.ColdLockerRewardXP) + double(P.Explore.ColdLockerPoints) * Point)
+            / FMath::Max(1., WalkMs(C, Cold->FootCm, C.LockerStandCm) + double(P.Explore.LockerChannelMs)), Cold, nullptr);
     }
     if (const FLDOpponentPOI* Locker = C.LockerTarget())
     {
@@ -2233,7 +2360,8 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
         Key.Target = Self.CardOffer->OfferId;
         FString Card = bGoalPick ? State.BreakoutCard : FString();
         if (State.Failures.CanAttempt(Key, Print, Now)
-            && (bGoalPick || LDOpponentPolicy::SelectCard(Self, Catalog, State.BreakoutGoal, Card, Error)))
+            && (bGoalPick || LDOpponentPolicy::SelectCard(Self, Catalog, State.BreakoutGoal, Card, Error,
+                Frame.Public.Daily != ELDDailyModifier::None ? Frame.Public.Daily : Frame.Public.DailyVoted)))
         {
             Out = FLDOpponentBuildIntent();
             Out.Kind = ELDOpponentBuildKind::PickCard;
@@ -4102,7 +4230,16 @@ double PassiveGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     return double(Content.Parameters.AI.CardVocabScore) * Touches * Capacity / (Capacity + double(Passives));
 }
 
-bool SelectCard(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, FString& OutCard, FString& Error)
+double HotspotCardBonus(const FLDDemoContentDefinitions& Content, ELDDailyModifier Hotspot, const FLDDemoCardDefinition& Card)
+{
+    if (Hotspot == ELDDailyModifier::None) { return 0.; }
+    const FLDDemoHotspotCards* Row = Content.Parameters.AI.HotspotCards.FindByPredicate([Hotspot](const FLDDemoHotspotCards& Each)
+        { return Each.Hotspot == uint8(Hotspot); });
+    return Row && ((Row->VocabMask & Card.VocabMask) != 0 || Row->Cards.Contains(Card.Id)) ? double(Row->Score) : 0.;
+}
+
+bool SelectCard(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, FString& OutCard, FString& Error,
+    ELDDailyModifier Hotspot)
 {
     OutCard.Reset();
     if (!Self.CardOffer.IsSet() || Self.CardOffer->Options.IsEmpty()) { return false; }
@@ -4137,6 +4274,7 @@ bool SelectCard(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catal
             Score = Gain >= 0. ? Gain + Jitter : -.5 + Jitter / 10.;
         }
         if (Preset && LDBreakoutPresets::HasCard(*Preset, FName(*Option))) { Score += double(AI.BreakoutCardScore); }
+        Score += HotspotCardBonus(Content, Hotspot, *Card);
         if (Score > Best)
         {
             Best = Score;
@@ -4513,8 +4651,8 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         Out.Body = Intent;
         if (bActionLive) { Out.Body = FLDOpponentBodyIntent(); Out.Body.Kind = EBody::Keep; }
     };
-    const FLDObjectiveView& Arena = Frame.Public.Objective;
-    const bool bInArena = Arena.IsOpenArena() && Arena.ContainsFoot(Self.FootCm);
+    const FLDObjectiveView* ArenaRow = LDFieldPacing::FindArena(Frame.Public.Objectives, true);
+    const bool bInArena = ArenaRow && ArenaRow->ContainsFoot(Self.FootCm);
     // A telegraph about to land on the own foot comes first (issue #287 spec §13).
     if (!bActionLive && Self.Phase == ELDLifePhase::Alive)
     {
@@ -4606,7 +4744,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         const FLDOpponentUnit* Target = nullptr;
         for (const auto* Enemy : C.Enemies)
         {
-            if (Enemy->bProtected || HandleSuppressed(C, *Enemy) || !Arena.ContainsFoot(Enemy->FootCm)) { continue; }
+            if (Enemy->bProtected || HandleSuppressed(C, *Enemy) || !ArenaRow->ContainsFoot(Enemy->FootCm)) { continue; }
             if (IsCurrentTarget(C, *Enemy)) { Target = Enemy; break; }
             if (!Target || UnitBefore(C, *Enemy, *Target)) { Target = Enemy; }
         }
@@ -4758,8 +4896,17 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     if (const FLDOpponentPOI* Goal = Errand.Kind == EErrand::Objective ? Errand.POI : nullptr)
     {
         EndVisit(State, false);
-        Body(C.Distance(Goal->FootCm) * 2. <= double(Frame.Public.Objective.RadiusCm) ? Halt(C) : MoveTo(C, *Goal));
+        Body(Errand.View && C.Distance(Goal->FootCm) * 2. <= double(Errand.View->RadiusCm) ? Halt(C) : MoveTo(C, *Goal));
         return Finish(EMode::Objective, EReason::ContestObjective);
+    }
+    // Phase 2B F3: the black box: carried to the dock, taken while loose, or its carrier cut off (EscortBody).
+    if (const FLDObjectiveView* Box = Errand.Kind == EErrand::Escort ? Errand.View : nullptr)
+    {
+        EndVisit(State, false);
+        FLDOpponentBodyIntent Intent;
+        EReason Reason = EReason::ContestObjective;
+        Body(EscortBody(C, *Box, Intent, Reason) ? Intent : Halt(C));
+        return Finish(EMode::Objective, Reason);
     }
     if (const FLDOpponentUnit* Dealer = Errand.Kind == EErrand::Dealer ? Errand.Unit : nullptr)
     {

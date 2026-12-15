@@ -151,6 +151,8 @@ LDWorldLabels::FLabel LDWorldLabels::Build(const FLDObservedUnitView& Unit,const
     {
         // P6 spec §11.2/§11.3: the dealer goes by its own name; an affixed camp member wears its affix glyph and name.
         Label.Name=Unit.bPeddler?LDHUD::PeddlerName(Content?&Content->Parameters:nullptr):LDHUD::CreatureName(Content,Unit.CreatureId);
+        // Phase 2B 弹簧假人: the own rest sandbag goes by its own name and never shows a growth stage.
+        if(Unit.bRestDummy){Label.Name=LDTerms::RestDummy;}
         if(!Unit.bPeddler&&Unit.CampAffix!=0)
         {
             const ELDCampAffix Affix=ELDCampAffix(Unit.CampAffix);
@@ -167,7 +169,7 @@ LDWorldLabels::FLabel LDWorldLabels::Build(const FLDObservedUnitView& Unit,const
         }
         if(!Cards.IsEmpty()){Label.Name+=TEXT(" · ")+FString::Join(Cards,TEXT("、"));}
         Label.CreatureId=Unit.CreatureId;
-        const FLDDemoMonsterDefinition* Monster=Content&&!Unit.bPeddler?Content->Monsters.FindByPredicate([&Unit](const FLDDemoMonsterDefinition& M)
+        const FLDDemoMonsterDefinition* Monster=Content&&!Unit.bPeddler&&!Unit.bRestDummy?Content->Monsters.FindByPredicate([&Unit](const FLDDemoMonsterDefinition& M)
             {return M.NativeId==Unit.CreatureId;}):nullptr;
         if(Monster)
         {
@@ -2144,14 +2146,42 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const auto OwnInside=[&](const FVector& CentreCm,double RadiusCm)
             {return bOwnProtected&&RadiusCm>0.&&FVector::DistSquared2D(CentreCm,OwnAt)<=RadiusCm*RadiusCm;};
             const auto RationalCm=[](const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;};
-            const FLDObjectiveView& Goal=Match.Objective;
             const int32 OwnSeat=LDHUD::SeatOf(Public->DemoLobby,Own.ContenderId);
             const FLinearColor OwnZoneInk=OwnSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(OwnSeat)):LDBroadcast::Orange;
             const uint8 ZoneMask=Own.Pacing.ZoneContestMask;
             const bool bOwnCombat=OwnCombatView.Generation==Own.Match&&OwnCombatView.Life==Own.Life;
-            if(Goal.Phase==ELDObjectivePhase::Announced||Goal.Phase==ELDObjectivePhase::Open)
+            // Phase 2B: every objective row of the segment (F1's two flags, the arena, the F3 escort's dock and box); only the
+            // live row nearest the own feet draws its off-screen edge mark, so the HUD points at the nearest flag.
+            const FLDObjectiveView* NearestGoal=LDFieldPacing::NearestLive(Match.Objectives,OwnAt);
+            for(const FLDObjectiveView& Goal:Match.Objectives)
             {
+                if(Goal.Phase!=ELDObjectivePhase::Announced&&Goal.Phase!=ELDObjectivePhase::Open){continue;}
                 const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag,bOpen=Goal.Phase==ELDObjectivePhase::Open;
+                const bool bEscort=Goal.Kind==ELDObjectiveKind::Escort;
+                const bool bNearest=&Goal==NearestGoal;
+                if(bEscort)
+                {
+                    // F3: the green-lit dock (its read as the progress) and the black-and-yellow box where it lies or its
+                    // carrier's public marker.
+                    const float DockRead=bOpen&&Goal.SprayNeedMs>0&&(Goal.DeliverDueAtMs>0||Goal.bDeliverHeld)
+                        ?FMath::Clamp(float(double(Goal.bDeliverHeld?Goal.DeliverKeptMs:Goal.SprayNeedMs-(Goal.DeliverDueAtMs-NowMs))/double(Goal.SprayNeedMs)),0.f,1.f):-1.f;
+                    const FLinearColor DockInk=bOpen?LDBroadcast::DockGreen:LDBroadcast::White;
+                    const int32 CarrierSeat=Goal.Carrier.IsValid()?LDHUD::SeatOf(Public->DemoLobby,Goal.Carrier):INDEX_NONE;
+                    Plate(Goal.CentreCm,LDTerms::DockGlyph,*LDHUD::ObjectivePlateName(Goal,Params,false),DockInk,
+                        (bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T,DockRead,Goal.bDeliverHeld?LDBroadcast::LiveRed:CarrierSeat>=0?LDBroadcast::SeatInk(uint8(CarrierSeat)):LDBroadcast::White);
+                    if(!SitePlates.IsEmpty()){EdgeAvoid.Add(SitePlates.Last());}
+                    if(bOpen)
+                    {
+                        const FString BoxName=Goal.Carrier.IsValid()?FString::Printf(TEXT("%s · %s"),LDTerms::EscortBox,
+                            Goal.Carrier==Own.ContenderId?TEXT("你扛着"):TEXT("被扛走")):FString(LDTerms::EscortBox);
+                        Plate(Goal.BoxCm,LDTerms::EscortGlyph,*BoxName,LDBroadcast::HazardYellow,FMath::Max<int64>(0,Goal.BoxExpireAtMs-NowMs),-1.f,
+                            CarrierSeat>=0?LDBroadcast::SeatInk(uint8(CarrierSeat)):LDBroadcast::White);
+                        if(bNearest&&!OnScreen(Goal.BoxCm)){EdgeMark(Goal.BoxCm,LDTerms::EscortGlyph,LDBroadcast::HazardYellow,FMath::Max<int64>(0,Goal.BoxExpireAtMs-NowMs));}
+                        if(!SitePlates.IsEmpty()){EdgeAvoid.Add(SitePlates.Last());}
+                    }
+                    else if(bNearest&&!OnScreen(Goal.CentreCm)){EdgeMark(Goal.CentreCm,LDTerms::DockGlyph,DockInk,Goal.OpensAtT-T);}
+                    continue;
+                }
                 const int32 Seat=Goal.Sprayer.IsValid()?LDHUD::SeatOf(Public->DemoLobby,Goal.Sprayer):INDEX_NONE;
                 const float Spray=bFlag&&bOpen&&Goal.SprayNeedMs>0?FMath::Clamp(float(double(Goal.SprayMs)/double(Goal.SprayNeedMs)),0.f,1.f):-1.f;
                 const LDHUD::EChannelShield Hold=bFlag&&bOpen&&bOwnCombat&&Goal.Sprayer==Own.ContenderId&&!Goal.bContested
@@ -2166,8 +2196,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const FLinearColor GoalInk=bFlag&&bOpen&&Goal.bContested?LDBroadcast::LiveRed:bOpen?LDBroadcast::Orange:LDBroadcast::White;
                 Plate(Goal.CentreCm,Glyph,*Name,GoalInk,
                     (bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T,Spray,Goal.bContested?LDBroadcast::LiveRed:Seat>=0?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::White,
-                    Hold,(ZoneMask&FLDOwnerPacingView::ZoneObjectiveBit)!=0?&OwnZoneInk:nullptr);
-                if(!OnScreen(Goal.CentreCm)){EdgeMark(Goal.CentreCm,Glyph,GoalInk,(bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T);}
+                    Hold,bFlag&&(ZoneMask&FLDOwnerPacingView::ZoneObjectiveBitOf(Goal.Slot))!=0?&OwnZoneInk:nullptr);
+                if(bNearest&&!OnScreen(Goal.CentreCm)){EdgeMark(Goal.CentreCm,Glyph,GoalInk,(bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T);}
                 if(!SitePlates.IsEmpty()){EdgeAvoid.Add(SitePlates.Last());}
             }
             const FLDAirdropView& Drop=Match.Airdrop;

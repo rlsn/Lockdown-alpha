@@ -30,7 +30,7 @@ flowchart TD
 | 语义对象 / 范围 | 当前已支持编辑自由 | 现存硬限制（删改会明确报错拒绝） |
 | --- | --- | --- |
 | 普通建筑、地面、植被、灯光 | 自由增删、拆分多块地面、替换模型与材质，保存即 Play；视线随当前支撑面及地形碰撞更新，`LDIndependentRamp` 用于独立坡道标识 | 必需玩法点脚下须有可行走支撑、胶囊净空及通往中心旗杆的完整路径；暂不支持上下双层重叠可走桥洞或局内动态拆墙导航 |
-| 野外出生点 / 主旗杆 / 空投 | 可在关卡中移动位置，站立高度自动贴合地面；可选锚点 `mini_flag_*`、`locker_*` 可增删移动，数量边界见 [`LDMapGeometry`](../Source/Lockdown/Public/Region/LDMapGeometry.h#L72) 与[下限回归](../Source/LockdownEditor/Private/Tests/LDStaticSceneTests.cpp#L356) | 关卡提供带唯一 `PlayerStartTag` 的野外出生点。主旗杆 `capture` 和 Boss 巡逻点 `boss_patrol_1..4` 为必需语义角色。作者可移动、复制或删除空投保底锚点，正常空投与分散入场从当前支撑和导航采样。旧的躺平角定位点不会产生玩法区域 |
+| 野外出生点 / 主旗杆 / 空投 | 可在关卡中移动位置，站立高度自动贴合地面；可选锚点 `mini_flag_*`、`locker_*` 可增删移动（Phase 2B：F1 运行时取路长最远的两面 `mini_flag_*`；F2 冷区肥柜与 F3 卸货口也从 `locker_*` 运行时挑选，卸货口要离 `capture` 路长 40–55 m、口边平整、有两条分开的路线，因此不需要为它们另加锚点），数量边界见 [`LDMapGeometry`](../Source/Lockdown/Public/Region/LDMapGeometry.h#L72) 与[下限回归](../Source/LockdownEditor/Private/Tests/LDStaticSceneTests.cpp#L356) | 关卡提供带唯一 `PlayerStartTag` 的野外出生点。主旗杆 `capture` 和 Boss 巡逻点 `boss_patrol_1..4` 为必需语义角色。作者可移动、复制或删除空投保底锚点，正常空投与分散入场从当前支撑和导航采样。旧的躺平角定位点不会产生玩法区域 |
 | 34 处野怪营地 | 整组营地可移动、复制或调整成员槽位；模板决定档位，每段开场自动按档抽种 | 至少保留 1 组有效营地且总实体数在观察容量内；每个成员家点距营地中心不得超过该档最小拴绳，否则开局编组明确报错（超出的成员一交战就回家满血重置）；显式运行 `SyncDemoMap.ps1` 导出时仍核对目录名册（12 小 / 6 准中 / 6 中 / 4 准大 / 4 大 / 2 远古） |
 | 地名标记（可选） | 不带语义标签的 `LDLayoutPoint`，在 Details 的 `Place` 里填 `PlaceName`；可自由增删移动。界面按平面距离取最近的一个给出生点起名 | 纯界面用途，不参与生成与阶段逻辑；一个都没有时出生点写「出生点 N」 |
 | 环境声区（可选） | 同一类点的 `Place` 里选 `Ambience`（街道 / 海边 / 山地 / 学校）；不填地名也可以只做环境标记。听者听平面距离最近的地名或环境标记的声床，增删移动标记即可改区 | 纯声音表现，不参与生成与阶段逻辑；一个都没有时全图街道 |

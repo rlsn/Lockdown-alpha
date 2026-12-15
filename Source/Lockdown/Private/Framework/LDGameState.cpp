@@ -50,21 +50,22 @@ void ALDGameState::OnRep_PublicMatch()
     }
     SyncCaptureMarker();
     SyncAirdropMarker();
+    SyncEscortMarker();
     SyncArenaFence();
 }
 
 void ALDGameState::SyncArenaFence()
 {
-    const FLDObjectiveView& View = PublicMatch.Objective;
+    const FLDObjectiveView* Arena = LDFieldPacing::FindArena(PublicMatch.Objectives);
     ALDArenaFenceMarker* Fence = ArenaFence.Get();
-    if (View.Kind != ELDObjectiveKind::Arena || View.RadiusCm <= 0
-        || (View.Phase != ELDObjectivePhase::Announced && View.Phase != ELDObjectivePhase::Open)
+    if (!Arena || Arena->RadiusCm <= 0
         || (PublicMatch.Phase != ELDMatchPhase::Development && PublicMatch.Phase != ELDMatchPhase::CaptureOpen)
         || !ShowsWorldEvents())
     {
         if (Fence) { Fence->Destroy(); ArenaFence.Reset(); }
         return;
     }
+    const FLDObjectiveView& View = *Arena;
     if (!Fence)
     {
         if (ArenaFenceFailedGeneration == PublicMatch.Generation) { return; }
@@ -135,6 +136,44 @@ void ALDGameState::SyncAirdropMarker()
         return;
     }
     AirdropMarker=Marker;
+}
+
+void ALDGameState::SyncEscortMarker()
+{
+    UWorld* World=GetWorld();
+    const FLDObjectiveView* Escort=LDFieldPacing::FindKind(PublicMatch.Objectives,ELDObjectiveKind::Escort);
+    const bool bShow=Escort&&Escort->Phase==ELDObjectivePhase::Open&&ShowsWorldEvents()&&World;
+    const uint64 Serial=Escort?uint64(Escort->Serial):0;
+    ALDAirdropMarker* Marker=EscortMarker.Get();
+    if (Marker&&(!bShow||Marker->GetGeneration()!=PublicMatch.Generation||Marker->GetSerial()!=Serial))
+    {
+        Marker->Destroy();
+        EscortMarker.Reset();
+        Marker=nullptr;
+    }
+    if (!bShow) { return; }
+    if (Marker) { Marker->MoveTo(Escort->BoxCm); return; }
+    if (EscortMarkerFailedGeneration==PublicMatch.Generation) { return; }
+    FString Error;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    double Radius=0;
+    if (LDDemoEntry::LoadRuntimeContent(Content,Error)&&Content)
+    {
+        const FLDDemoRational& Approved=Content->Get().Parameters.TurfPickupRadiusCm;
+        Radius=Approved.Denominator>0?double(Approved.Numerator)/double(Approved.Denominator):0.;
+    }
+    FActorSpawnParameters Spawn;
+    Spawn.ObjectFlags|=RF_Transient;
+    Marker=Content?World->SpawnActor<ALDAirdropMarker>(Spawn):nullptr;
+    if (!Marker||!Marker->BuildEscort(Escort->BoxCm,Radius,PublicMatch.Generation,Serial,Error))
+    {
+        if (Marker) { Marker->Destroy(); }
+        if (Error.IsEmpty()) { Error=TEXT("The escort box marker actor could not be spawned."); }
+        EscortMarkerFailedGeneration=PublicMatch.Generation;
+        UE_LOG(LogLDMatch,Error,TEXT("LD_ESCORT_MARKER_UNAVAILABLE generation=%u %s"),PublicMatch.Generation,*Error);
+        return;
+    }
+    EscortMarker=Marker;
 }
 
 void ALDGameState::SyncCaptureMarker()

@@ -23,14 +23,16 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     ExpectStruct(FLDPublicMatchView::StaticStruct(),{TEXT("Generation"),TEXT("PublicRevision"),TEXT("Phase"),TEXT("ServerNowMs"),
         TEXT("StartedAtMs"),TEXT("OpenAtMs"),TEXT("CircleState"),TEXT("CaptureEpoch"),TEXT("TurfCentreCm"),TEXT("TurfRadiusCm"),
         TEXT("Sprays"),TEXT("ReopenAtMs"),TEXT("ResultId"),TEXT("Airdrop"),TEXT("Leader"),TEXT("Boss"),TEXT("Markers"),TEXT("Timeline"),
-        TEXT("Showdown"),TEXT("Gates"),TEXT("Emblems"),TEXT("Scores"),TEXT("Daily"),TEXT("Objective"),TEXT("Lockers"),TEXT("Respawns"),TEXT("CampActivation")},TEXT("The public flagpole carries only public objective and timeline state"));
+        TEXT("Showdown"),TEXT("Gates"),TEXT("Emblems"),TEXT("Scores"),TEXT("Daily"),TEXT("Objectives"),TEXT("Lockers"),TEXT("Respawns"),TEXT("CampActivation")},TEXT("The public flagpole carries only public objective and timeline state"));
     // Phase 2D 饥饿猎场: the camp rotation is public map knowledge: which camps stand this segment, the hot zones and the smoke clock.
     ExpectStruct(FLDCampActivationView::StaticStruct(),{TEXT("Segment"),TEXT("bPlanned"),TEXT("ActiveCamps"),TEXT("Hotspots"),TEXT("HotRadiusCm"),
         TEXT("SmokeFromT"),TEXT("SmokeUntilT")},TEXT("The public camp rotation names only camps, hot zones and its smoke clock"));
     // The PO made respawn instants public (combat HUD review 2026-12-12): a downed contender and when he returns, nothing else.
     ExpectStruct(FLDRespawnView::StaticStruct(),{TEXT("Contender"),TEXT("RespawnAtMs")},TEXT("A public respawn row is a contender and its respawn instant"));
     // FL-06 B-1: since when it is held gives everyone a real bar; who holds it stays owner-only (FLDOwnerPacingView::bLockerOpening).
-    ExpectStruct(FLDLockerView::StaticStruct(),{TEXT("AnchorId"),TEXT("PositionCm"),TEXT("ClosesAtT"),TEXT("bChanneling"),TEXT("ChannelSinceT")},
+    // Phase 2B: whether it is the F2 cold-zone locker is public.
+    ExpectStruct(FLDLockerView::StaticStruct(),{TEXT("AnchorId"),TEXT("PositionCm"),TEXT("ClosesAtT"),TEXT("bChanneling"),TEXT("ChannelSinceT"),
+        TEXT("bCold")},
         TEXT("A public locker carries its place, closing time and whether and since when it is held, never who holds it"));
     ExpectStruct(FLDShowdownView::StaticStruct(),{TEXT("bStarted"),TEXT("StartedAtMs"),TEXT("EndsAtMs"),
         TEXT("SprayMs"),TEXT("SprayFloorsMs"),TEXT("DeliverMs"),TEXT("EmblemLifeMs"),TEXT("WinScore")},
@@ -42,9 +44,12 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         TEXT("DeliverDueAtMs"),TEXT("DeliverKeptMs"),TEXT("bDeliverHeld")},TEXT("A public emblem carries its carrier and last public marker, never a live body position"));
     ExpectStruct(FLDTurfScoreView::StaticStruct(),{TEXT("Contender"),TEXT("Score")},TEXT("A turf score row is a contender and a count"));
     // P6: the public objective names its place, window and the mini flag's sole sprayer and winner; never HP or builds.
-    ExpectStruct(FLDObjectiveView::StaticStruct(),{TEXT("Serial"),TEXT("Kind"),TEXT("Phase"),TEXT("AnchorId"),TEXT("CentreCm"),
+    // Phase 2B: its row slot and, for the F3 escort, the box's origin, its carrier and last public marker (like the final's
+    // emblem, never a live body position), its expiry and the dock read.
+    ExpectStruct(FLDObjectiveView::StaticStruct(),{TEXT("Serial"),TEXT("Slot"),TEXT("Kind"),TEXT("Phase"),TEXT("AnchorId"),TEXT("CentreCm"),
         TEXT("RadiusCm"),TEXT("OpensAtT"),TEXT("ClosesAtT"),TEXT("Sprayer"),TEXT("SprayMs"),TEXT("SprayNeedMs"),TEXT("bContested"),
-        TEXT("Winner")},TEXT("The public objective carries no HP, build or hidden state"));
+        TEXT("Winner"),TEXT("OriginCm"),TEXT("BoxCm"),TEXT("Carrier"),TEXT("BoxExpireAtMs"),TEXT("DeliverDueAtMs"),TEXT("DeliverKeptMs"),
+        TEXT("bDeliverHeld")},TEXT("The public objective carries no HP, build or hidden state"));
     // D26: the current 天降外卖 names only its public point, landing and expiry instants; never its claimer or claim time (§6.3).
     ExpectStruct(FLDAirdropView::StaticStruct(),{TEXT("Serial"),TEXT("Phase"),TEXT("PointId"),TEXT("PositionCm"),TEXT("LandAtMs"),
         TEXT("ExpireAtMs")},TEXT("The public airdrop names only its public point, landing and expiry"));

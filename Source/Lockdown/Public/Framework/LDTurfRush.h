@@ -116,6 +116,21 @@ namespace LDTurfRush
         int64 AtMs, int64 GhostMs);
 }
 
+// How the public reads a carrier's place, shared by the final's emblem and the F3 escort's black box so the rule changes in
+// one place. LiveMarker is the current final rule: the marker refreshes every LDTurfRush::MarkerRefreshMs (or whenever the
+// carry changes) at his live foot, or where he stood GhostDelayMs ago for a holder of the agility top tier (跑没影).
+// Phase 2F replaces it with the sonar pulse here.
+enum class ELDCarrierLocate : uint8 { LiveMarker = 0 };
+
+struct LOCKDOWN_API FLDCarrierLocator
+{
+    ELDCarrierLocate Rule = ELDCarrierLocate::LiveMarker;
+    // Whether the public marker refreshes at AtMs (LastAtMs: its last refresh; bChanged: the carry changed hands).
+    bool Due(int64 LastAtMs, int64 AtMs, bool bChanged) const;
+    // The public marker of a carrier whose trail since pickup is Trail and whose live foot is LiveFootCm.
+    FVector Marker(const LDTurfRush::FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost) const;
+};
+
 class LOCKDOWN_API FLDTurfRush
 {
 public:
@@ -134,6 +149,9 @@ public:
 
     // A completed spray: the sprayer carries the wave's emblem, which expires LifeMs later.
     void Mint(const FGuid& Owner, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out);
+    // Phase 2B escort: an emblem nobody carries yet, lying at FootCm from AtMs and expiring LifeMs later (a Minted event
+    // without a contender).
+    void Place(const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out);
     // Death or leaving the room: a carried emblem falls where the body was.
     void Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out);
     // 掏兜: a full pickpocket stack knocks a carried emblem down where the carrier stands; he cannot take it back before

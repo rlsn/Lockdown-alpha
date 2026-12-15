@@ -42,21 +42,22 @@ bool FLDAudioCuePublicTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The first sample of a match only primes"),AudioSample(Tracker,Frame).IsEmpty());
 
     // The mid-field mini flag: announced, opened, sprayed, contested, won.
-    Public.Objective.Serial=1;Public.Objective.Kind=ELDObjectiveKind::MiniFlag;Public.Objective.Phase=ELDObjectivePhase::Announced;Frame.LocalSeconds=10.5;
+    Public.Objectives.SetNum(1);FLDObjectiveView& Objective=Public.Objectives[0];
+    Objective.Serial=1;Objective.Kind=ELDObjectiveKind::MiniFlag;Objective.Phase=ELDObjectivePhase::Announced;Frame.LocalSeconds=10.5;
     TestTrue(TEXT("Announcing the objective sounds once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::ObjectiveAnnounced}));
     TestTrue(TEXT("A held announcement does not repeat"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.Objective.Phase=ELDObjectivePhase::Open;Frame.LocalSeconds=11;
+    Objective.Phase=ELDObjectivePhase::Open;Frame.LocalSeconds=11;
     TestTrue(TEXT("Opening the mini flag sounds once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureOpened}));
     TestTrue(TEXT("The same public state never repeats a cue"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.Objective.Sprayer=Other;Frame.LocalSeconds=12.5;
+    Objective.Sprayer=Other;Frame.LocalSeconds=12.5;
     TestTrue(TEXT("A new sole sprayer sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureStarted}));
-    Public.Objective.bContested=true;Frame.LocalSeconds=14;
+    Objective.bContested=true;Frame.LocalSeconds=14;
     TestTrue(TEXT("A contest sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureContested}));
-    Public.Objective.bContested=false;Public.Objective.Sprayer=Self;Frame.LocalSeconds=14.4;
+    Objective.bContested=false;Objective.Sprayer=Self;Frame.LocalSeconds=14.4;
     TestTrue(TEXT("A flap inside the repeat limit stays silent"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.LocalSeconds=20;
     TestTrue(TEXT("A limited change is not replayed later"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.Objective.Phase=ELDObjectivePhase::Won;Public.Objective.Winner=Self;Frame.LocalSeconds=20.2;
+    Objective.Phase=ELDObjectivePhase::Won;Objective.Winner=Self;Frame.LocalSeconds=20.2;
     TestTrue(TEXT("Winning the mini flag sounds even inside the repeat limit"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureDone}));
     TestTrue(TEXT("The same win does not sound again"),AudioSample(Tracker,Frame).IsEmpty());
 

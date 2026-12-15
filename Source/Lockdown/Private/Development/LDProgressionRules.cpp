@@ -2134,6 +2134,7 @@ ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& 
     case ELDFieldRewardKind::PointOrb: return Points(P.Economy.PointOrbPoints);
     case ELDFieldRewardKind::CommissionElite: return Points(P.CommissionElitePoints);
     case ELDFieldRewardKind::CommissionMid: return Points(P.CommissionMidPoints);
+    case ELDFieldRewardKind::ColdLocker: return Points(P.Explore.ColdLockerPoints);
     case ELDFieldRewardKind::BountyOffer:
         Out.Result = ELDFieldRewardResult::CardOffer;
         Out.OfferSource = ELDCardOfferSource::Bounty;

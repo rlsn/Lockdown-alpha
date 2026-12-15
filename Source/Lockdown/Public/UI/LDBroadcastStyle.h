@@ -24,6 +24,10 @@ namespace LDBroadcast
     inline const FLinearColor Orange = FLinearColor(FColor(0xFF, 0x6B, 0x1A));
     inline const FLinearColor LiveRed = FLinearColor(FColor(0xE8, 0x00, 0x2E));
     inline const FLinearColor Gold = FLinearColor(FColor(0xFF, 0xD2, 0x3D));
+    // Phase 2B F3: the escort's industrial hazard yellow (black-and-yellow box) and its dock's green light, apart from the
+    // final's gold emblem.
+    inline const FLinearColor HazardYellow = FLinearColor(FColor(0xF2, 0xB8, 0x00));
+    inline const FLinearColor DockGreen = FLinearColor(FColor(0x3D, 0xDC, 0x84));
 
     // Elements (ELDCombatElement order: none, fire, water, shock, chill, rot). Shared by HUD chips, the build ring's
     // reaction table and the combat VFX tint, so one element reads as one colour everywhere.

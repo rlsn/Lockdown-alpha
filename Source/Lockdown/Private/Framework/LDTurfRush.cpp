@@ -66,6 +66,34 @@ void FLDTurfRush::Mint(const FGuid& Owner, const FVector& FootCm, int64 AtMs, TA
     Out.Add({ELDTurfEventKind::Minted, Owner, Row.Serial, FootCm, AtMs});
 }
 
+void FLDTurfRush::Place(const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out)
+{
+    if (!bActive) { return; }
+    FLDEmblem& Row = Emblems.AddDefaulted_GetRef();
+    Row.Serial = ++NextSerial;
+    Row.PositionCm = FootCm;
+    Row.ExpireAtMs = AtMs + Params.LifeMs;
+    Out.Add({ELDTurfEventKind::Minted, FGuid(), Row.Serial, FootCm, AtMs});
+}
+
+bool FLDCarrierLocator::Due(int64 LastAtMs, int64 AtMs, bool bChanged) const
+{
+    switch (Rule)
+    {
+    case ELDCarrierLocate::LiveMarker:
+    default: return bChanged || AtMs >= LastAtMs + LDTurfRush::MarkerRefreshMs;
+    }
+}
+
+FVector FLDCarrierLocator::Marker(const LDTurfRush::FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost) const
+{
+    switch (Rule)
+    {
+    case ELDCarrierLocate::LiveMarker:
+    default: return LDTurfRush::MarkerFoot(Trail, LiveFootCm, bGhost);
+    }
+}
+
 void FLDTurfRush::Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out)
 {
     FLDEmblem* Row = FindCarriedMutable(Contender);

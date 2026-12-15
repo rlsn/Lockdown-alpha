@@ -608,12 +608,14 @@ namespace LDHUD
     // another contender carries the emblem; Deliver: the player carries it; Pickup: it lies on the ground.
     enum class ETurfGoal : uint8 { None, Spray, Wait, Intercept, Deliver, Pickup };
     LOCKDOWN_API const TCHAR* TurfGlyph(ETurfGoal Goal);
-    enum class EStageHint : uint8 { None, Flag, Turf, Gate };
+    enum class EStageHint : uint8 { None, Flag, Turf, Gate, Arena, Escort };
     struct LOCKDOWN_API FStageHints
     {
         uint8 Told=0;
         EStageHint Pending=EStageHint::None;
         bool bCarrier=false;
+        // Phase 2B F1: more than one flag is open (the stage card names the nearest-flag pointer).
+        bool bMultiFlag=false;
         uint64 Serial=0;
         // Keep a blocked hint only while this same opening or emblem remains relevant.
         EStageHint Observe(const FLDPublicMatchView& Match,const FGuid& Self,int64 NowMs,bool bCanShow);
@@ -1927,9 +1929,11 @@ namespace LDHUD
         uint64 AirdropSerial=0;
         ELDAirdropPhase AirdropPhase=ELDAirdropPhase::None;
         ELDBossPhase BossPhase=ELDBossPhase::None;
-        // The mid-field objective as last observed.
-        uint8 ObjectiveSerial=0;
-        ELDObjectivePhase ObjectivePhase=ELDObjectivePhase::None;
+        // The mid-field objective rows as last observed (serial << 8 | slot -> phase), the escort's carrier and whether the
+        // cold-zone locker was out.
+        TMap<uint16,ELDObjectivePhase> ObjectivePhases;
+        FGuid EscortCarrier;
+        bool bColdLockerSeen=false;
         // The camp markers as last observed: their segment and the High / Elite phases.
         uint8 MarkerSegment=0;
         ELDFieldMarkerPhase MarkerPhases[2]={ELDFieldMarkerPhase::None,ELDFieldMarkerPhase::None};

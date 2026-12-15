@@ -82,6 +82,16 @@ public:
     bool RetirePeddler(const FLDGameplayWritePermit& Permit, FString& Error);
     bool IsPeddlerAlive() const { return PeddlerBody.IsValid(); }
     const FLDCombatBodyRef& GetPeddlerBody() const { return PeddlerBody; }
+    // Phase 2B 弹簧假人 (RespawnsAndWorld, in a rest): Owner's own graffiti sandbag at Ground, the first Low-tier body that
+    // never acts or moves on its own (Combat marks it Owner's: rest group, full health, Owner's effects only); springing it
+    // back home (a relocation, like a stranded member's); retiring it with the rest. False only on an authority fault.
+    bool SpawnRestDummy(const FGuid& Holder, const FLDLegalGround& Ground, const FLDGameplayWritePermit& Permit, FLDCombatBodyRef& Out,
+        FString& Error);
+    bool SpringRestDummy(const FLDCombatBodyRef& Body, const FLDLegalGround& Home, const FLDGameplayWritePermit& Permit, FString& Error);
+    bool RetireRestDummy(const FLDCombatBodyRef& Body, const FLDGameplayWritePermit& Permit, FString& Error);
+    bool IsRestDummy(const FLDCombatBodyRef& Body) const { return RestDummyBodies.Contains(Body); }
+    // The dummy's current foot (false without its body).
+    bool ReadRestDummyFoot(const FLDCombatBodyRef& Body, FVector& OutFootCm) const;
     // Spec §11.2: the affix of a camp's current spawn (None while it waits).
     ELDCampAffix CampAffixOf(FName CampId) const { return CampAffixes.FindRef(CampId); }
     // D26: the public Boss view and state (read-only).
@@ -190,6 +200,8 @@ private:
     // Spec §11.3: the dealer's identity and its living body (invalid when none stands).
     FGuid PeddlerEntity;
     FLDCombatBodyRef PeddlerBody;
+    // Phase 2B: the rest dummies standing now.
+    TArray<FLDCombatBodyRef> RestDummyBodies;
     FName PeddlerSurface;
     // Contenders already paid the audit affix's build-card offer this match (AFFIX.AuditSkillPointsMax each).
     TMap<FGuid, int32> AuditPointsPaid;

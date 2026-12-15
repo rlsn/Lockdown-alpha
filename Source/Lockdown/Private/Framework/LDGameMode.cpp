@@ -361,6 +361,8 @@ void ALDGameMode::SyncOwner(ALDPlayerController* PC)
         // D3: the owner's own personal commission only.
         FieldCommissions.View(State->ContenderId,State->Pacing.Commission);
         State->Pacing.bLockerOpening=IsFieldRunning()&&!IsShowdown()&&Lockers.IsOpening(State->ContenderId);
+        // Phase 2B 弹簧假人: the own rest sandbag only.
+        if (const FLDRestDummyView* Dummy=RestDummyViewOf(State->ContenderId)) { State->Pacing.RestDummy=*Dummy; }
         if (const FLDObjectiveState::FOwnArena* Arena=OwnArenas.Find(State->ContenderId))
         {
             State->Pacing.bArenaInside=Arena->bInside;
