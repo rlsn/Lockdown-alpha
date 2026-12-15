@@ -243,8 +243,11 @@ bool FLDFieldMarkersTest::RunTest(const FString& Parameters)
         && State.High.Phase == ELDFieldMarkerPhase::Expired && State.Elite.Phase == ELDFieldMarkerPhase::Expired);
 
     FLDFieldMarkerState Invalid = MakeState(P);
+    Invalid.Schedule.High[1].SetNum(1);
+    bGood &= TestFalse(TEXT("A High tier with a single camp cannot avoid repeating it"), Invalid.IsActive());
+    Invalid = MakeState(P);
     Invalid.Schedule.Elite[1].SetNum(1);
-    bGood &= TestFalse(TEXT("A tier with a single camp cannot avoid repeating it"), Invalid.IsActive());
+    bGood &= TestTrue(TEXT("Phase 2D: a lone active Elite camp is drawn as it is"), Invalid.IsActive());
     Invalid = MakeState(P);
     Invalid.Schedule.RevealOffsetMs = Invalid.Schedule.SegmentEndsMs[0];
     bGood &= TestFalse(TEXT("A reveal outside its segment is not valid"), Invalid.IsActive());

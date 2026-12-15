@@ -835,12 +835,12 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
         {FLDCommissionCampView& Row=Track.Camps.AddDefaulted_GetRef();Row.CampId=Camp;Row.bElite=Row.CampId==FName(TEXT("camp_elite"));}
         const LDHUD::FCommissionStrip Both=LDHUD::CommissionStrip(Track,146000);
         TestEqualSensitive(TEXT("The strip's time reads m:ss"),Both.Clock,FString(TEXT("2:26")));
-        TestEqualSensitive(TEXT("The strip shows each route's progress and no reward"),Both.Progress,
-            FString::Printf(TEXT("%s 0/1 · %s 0/2"),LDTerms::CampElite,LDTerms::CampHigh));
-        TestTrue(TEXT("Two live routes are a choice; the rewards are in the tooltip"),Both.Tip.Contains(TEXT("（二选一）"))&&Both.Tip.Contains(TEXT("+300"))&&Both.Tip.Contains(TEXT("+200")));
+        TestEqualSensitive(TEXT("The strip shows each camp kind and no reward"),Both.Progress,
+            FString::Printf(TEXT("%s 0/1 · %s 任 2 选 1"),LDTerms::CampElite,LDTerms::CampHigh));
+        TestTrue(TEXT("Live camps race: the first clear ends it; the rewards are in the tooltip"),Both.Tip.Contains(TEXT("（先清先结）"))&&Both.Tip.Contains(TEXT("+300"))&&Both.Tip.Contains(TEXT("+200")));
         Track.Camps[0].bVoid=true;
         const LDHUD::FCommissionStrip One=LDHUD::CommissionStrip(Track,146000);
-        TestTrue(TEXT("One void route leaves no choice to offer"),!One.Tip.Contains(TEXT("（二选一）"))&&One.Progress.Contains(TEXT("作废")));
+        TestTrue(TEXT("One void route leaves no race to offer"),!One.Tip.Contains(TEXT("（先清先结）"))&&One.Progress.Contains(TEXT("作废")));
         Track.Phase=ELDCommissionPhase::Expired;
         TestFalse(TEXT("A closed commission shows no strip"),LDHUD::CommissionStrip(Track,146000).IsShown());
         Input.OwnCommission=nullptr;
@@ -884,29 +884,31 @@ bool FLDHUDPublicMatchTest::RunTest(const FString& Parameters)
     Dean.Phase=ELDBossPhase::Down;Dean.KilledBy=Me;Dean.DownAtMs=90000;
     // FL-06 A2: the own last hit reads its XP (the Boss row) and stat bonus (REWARD.BossStatPoints) from content.
     FLDDemoContentDefinitions BossRewards;BossRewards.Boss.Id=TEXT("monster_dean");BossRewards.Parameters.BossStatPoints=2;
-    BossRewards.Parameters.BountyPoints=3;BossRewards.Parameters.LeaderSurvivalPointMs=120000;
+    BossRewards.Parameters.BountyPoints=3;BossRewards.Parameters.BountyMaxPoints=5;BossRewards.Parameters.BountyAssistPoints=2;BossRewards.Parameters.LeaderSurvivalPointMs=90000;
     {FLDDemoMonsterDefinition& BossRow=BossRewards.Monsters.AddDefaulted_GetRef();BossRow.Id=TEXT("monster_dean");BossRow.Tier=ELDDemoCampTier::Boss;BossRow.RewardXP=650;}
-    TestEqualSensitive(TEXT("The last hit is told its XP and stat bonus"),LDHUD::BossDownLine(Dean,Me,FString(),LDTerms::Boss,&BossRewards),
-        FString(TEXT("你放倒了 "))+LDTerms::Boss+TEXT(" · +650 流量，五维各 +2"));
+    TestEqualSensitive(TEXT("The last hit is told its XP and attribute points"),LDHUD::BossDownLine(Dean,Me,FString(),LDTerms::Boss,&BossRewards),
+        FString(TEXT("你放倒了 "))+LDTerms::Boss+TEXT(" · +650 流量，+2 属性点"));
     TestEqualSensitive(TEXT("Without content the numbers are left out, never guessed"),LDHUD::BossDownLine(Dean,Me,FString(),LDTerms::Boss),
         FString(TEXT("你放倒了 "))+LDTerms::Boss);
     TestFalse(TEXT("No 吃到大饼 buff is promised any more"),LDHUD::BossDownLine(Dean,Me,FString(),LDTerms::Boss,&BossRewards).Contains(TEXT("吃到大饼")));
-    TestEqualSensitive(TEXT("The Boss's appearance names the last hit's stat bonus"),LDTerms::BossAppeared(LDTerms::Boss,2),
-        FString(LDTerms::Boss)+TEXT(" 出场了 · 最后一击五维各 +2"));
+    TestEqualSensitive(TEXT("The Boss's appearance names the last hit's points and its orbs"),LDTerms::BossAppeared(LDTerms::Boss,2),
+        FString(LDTerms::Boss)+TEXT(" 出场了 · 最后一击 +2 属性点，倒地还爆属性回血球"));
     TestEqualSensitive(TEXT("Others see the public roster name"),LDHUD::BossDownLine(Dean,FGuid::NewGuid(),TEXT("甲"),LDTerms::Boss),
         LDTerms::BossDownBy(TEXT("甲"),LDTerms::Boss));
     // D27: the 上热搜 line names the leader (#144: no bounty); the leader is told directly.
     FLDLeaderView Named;
     TestTrue(TEXT("Nobody named shows no leader line"),LDHUD::LeaderLine(Named.Leader,Me,FString()).IsEmpty());
     Named.Leader=FGuid::NewGuid();Named.RefreshedAtMs=20000;
-    TestEqualSensitive(TEXT("Another contender's notice names the public roster name and his bounty"),LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲"),&BossRewards),
-        FString(TEXT("上热搜：甲 · 悬赏 +3 属性点")));
+    TestEqualSensitive(TEXT("Another contender's notice names the public roster name, his bounty floor and the assist share"),LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲"),&BossRewards),
+        FString(TEXT("上热搜：甲 · 悬赏 +3 属性点，临死前助攻各 +2")));
+    TestEqualSensitive(TEXT("Phase 2D: a saved pool past the floor raises the bounty, capped at its top"),LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲"),&BossRewards,9),
+        FString(TEXT("上热搜：甲 · 悬赏 +5 属性点，临死前助攻各 +2")));
     TestTrue(TEXT("The notice is called 上热搜 and carries no gold"),LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲")).StartsWith(LDTerms::Leader)
         &&!LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲"),&BossRewards).Contains(TEXT("赏金")));
     TestEqualSensitive(TEXT("An unlisted leader is not given an invented name"),LDHUD::LeaderLine(Named.Leader,Me,FString()),LDTerms::LeaderNamed(TEXT("未列名参赛者"),0));
     Named.Leader=Me;
     TestEqualSensitive(TEXT("The leader is told its rough place is public, how often surviving pays and that its killer takes the bounty"),
-        LDHUD::LeaderLine(Named.Leader,Me,TEXT("我"),&BossRewards),FString(TEXT("你上热搜了 · 大概位置公开，活着每 120 秒 +1 属性点；谁淫了你谁拿悬赏 +3 属性点")));
+        LDHUD::LeaderLine(Named.Leader,Me,TEXT("我"),&BossRewards),FString(TEXT("你上热搜了 · 大概位置公开，活着每 90 秒 悬赏 +1；谁放倒你谁拿走悬赏 +3 属性点")));
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCardTextTest,"Lockdown.Rules.HUDCardText",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -2413,7 +2415,7 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The own claim, arriving later, relabels the shown line with the receipt's numbers"),
         Feed.Lines().Last().Text==LDTerms::AirdropOwnClaim(100,2)&&Feed.Lines().Last().bSelf);
     TestEqualSensitive(TEXT("The own claim names its XP, points and the recovery"),LDTerms::AirdropOwnClaim(100,2),
-        FString(TEXT("你抢到了天降外卖 · +100 流量 +2 属性点，回血回劲加速")));
+        FString(TEXT("你抢到了天降外卖 · +100 流量 +2 属性点，回血满劲加速")));
     In.OwnFieldRewards=nullptr;
     Public.Boss.Phase=ELDBossPhase::Down;Public.Boss.KilledBy=Rival;In.LocalSeconds=104;Feed.Observe(In);
     TestEqualSensitive(TEXT("A downed Boss names its last hit"),Feed.Lines().Last().Text,LDTerms::BossDownBy(TEXT("甲"),LDTerms::Boss));
@@ -3666,23 +3668,26 @@ bool FLDHUDRulesReferenceTest::RunTest(const FString&)
             int32 Split=INDEX_NONE;
             TestTrue(TEXT("Every field rule uses a short expandable topic header"),Each.FindChar(TEXT('：'),Split)&&Split>0&&Split<8);
         }
-        TestEqualSensitive(TEXT("The airdrop rule"),Line(LDTerms::Airdrop),FString::Printf(TEXT("%s：落地后 30 秒内，站在落点 1.5 米内且离得最近的人拿到（处于复活保护时不算）。拿到后 +%lld 流量、+%lld 属性点，回复 20%% 最大生命和 +40 劲，移速 +20%% 持续 6 秒。"),
-            LDTerms::Airdrop,RulesParams.AirdropRewardXP,RulesParams.AirdropRewardPoints));
+        TestEqualSensitive(TEXT("The airdrop rule"),Line(LDTerms::Airdrop),FString::Printf(TEXT("%s：落地后 30 秒内，站在落点 1.5 米内且离得最近的人拿到（处于复活保护时不算）。拿到后按野外段 +%lld / +%lld / +%lld 流量、+%lld 属性点，回复 20%% 最大生命、回满劲（+80），移速 +20%% 持续 8 秒。"),
+            LDTerms::Airdrop,RulesParams.AirdropRewardXP,RulesParams.AirdropRewardXPF2,RulesParams.AirdropRewardXPF3,RulesParams.AirdropRewardPoints));
         TestTrue(TEXT("The mini flag rule says one sprays alone, two pause, leaving or control clears, and what it pays"),
             Line(LDTerms::MiniFlag).Contains(TEXT("只有你一人"))&&Line(LDTerms::MiniFlag).Contains(TEXT("暂停"))&&Line(LDTerms::MiniFlag).Contains(TEXT("清空进度"))
             &&Line(LDTerms::MiniFlag).Contains(FString::Printf(TEXT("+%d 属性点"),RulesParams.Objective.FlagPoints)));
         TestTrue(TEXT("The arena explains the survivor finish and the timeout damage tiebreak"),Line(LDTerms::Arena).Contains(TEXT("至少 2 人入场"))
             &&Line(LDTerms::Arena).Contains(TEXT("最后活下来的人提前胜出"))&&Line(LDTerms::Arena).Contains(TEXT("超时只比圈内活人对圈内对手的总伤害"))
-            &&Line(LDTerms::Arena).Contains(FString::Printf(TEXT("胜者拿 %d 属性点，入场每满 %d 人再加 1 点"),
-                RulesParams.Objective.ArenaPoints,RulesParams.Objective.ArenaEntrantsPerPoint)));
+            &&Line(LDTerms::Arena).Contains(FString::Printf(TEXT("擂主拿 %d 属性点，入场每满 %d 人再加 1 点（夹在 %d–%d 点之间"),
+                RulesParams.Objective.ArenaPoints,RulesParams.Objective.ArenaEntrantsPerPoint,RulesParams.Objective.ArenaPointsMin,RulesParams.Objective.ArenaPointsMax))
+            &&Line(LDTerms::Arena).Contains(FString::Printf(TEXT("各保底 +%d 属性点"),RulesParams.Objective.ArenaFloorPoints)));
         TestTrue(TEXT("The locker rule says one opens at a time and what breaks it"),Line(LDTerms::Locker).Contains(TEXT("只能一人操作"))
             &&Line(LDTerms::Locker).Contains(TEXT("挨打或吃硬控都会打断")));
         TestTrue(TEXT("The dealer rule says it flees, leaves and pays the last hit"),Line(LDTerms::Peddler).Contains(TEXT("不还手只会逃跑"))
             &&Line(LDTerms::Peddler).Contains(FString::Printf(TEXT("最后一击的人 +%d 属性点"),RulesParams.Explore.PeddlerPoints)));
         TestTrue(TEXT("The Boss rule names its leave from the data"),Line(LDTerms::Boss).Contains(TEXT("第 3 段野外结束还没倒"))
-            &&Line(LDTerms::Boss).Contains(FString::Printf(TEXT("五维各 +%lld"),RulesParams.BossStatPoints)));
-        TestTrue(TEXT("The trending rule names the survival point and the bounty"),Line(LDTerms::Leader).Contains(TEXT("每存活 120 秒 +1 属性点"))
-            &&Line(LDTerms::Leader).Contains(FString::Printf(TEXT("悬赏：+%lld 流量、+%lld 属性点"),RulesParams.BountyXP,RulesParams.BountyPoints)));
+            &&Line(LDTerms::Boss).Contains(FString::Printf(TEXT("+%lld 属性点"),RulesParams.BossStatPoints))
+            &&Line(LDTerms::Boss).Contains(FString::Printf(TEXT("%d 颗属性回血球（每人最多捡 %d 颗）"),RulesParams.Economy.BossOrbs,RulesParams.Economy.BossOrbPickLimit)));
+        TestTrue(TEXT("The trending rule names the pool accrual, the bounty range and the assist share"),Line(LDTerms::Leader).Contains(TEXT("每存活 90 秒 头顶悬赏 +1 点"))
+            &&Line(LDTerms::Leader).Contains(FString::Printf(TEXT("悬赏：+%lld 流量、攒下的悬赏点数（%lld–%lld 点）"),RulesParams.BountyXP,RulesParams.BountyPoints,RulesParams.BountyMaxPoints))
+            &&Line(LDTerms::Leader).Contains(FString::Printf(TEXT("助攻者各 +%lld 属性点并回满劲"),RulesParams.BountyAssistPoints)));
         TestTrue(TEXT("The affix rule names the clear points and the audit's limit"),Line(TEXT("营地词条")).Contains(FString::Printf(TEXT("年终奖 +%d 属性点"),RulesParams.Affix.BonusPoints))
             &&Line(TEXT("营地词条")).Contains(TEXT("团建给 流量 ×1.5")));
         TestTrue(TEXT("The marker rule says an uncredited clear voids it"),Line(TEXT("挂牌营地")).Contains(TEXT("直接作废")));
@@ -3726,6 +3731,11 @@ bool FLDHUDFieldSitePlatesTest::RunTest(const FString&)
     Goal.Kind=ELDObjectiveKind::Arena;
     TestEqualSensitive(TEXT("Before stepping across, the arena names both the reward and the commitment"),
         LDHUD::ObjectivePlateName(Goal,&P,false),FString(TEXT("擂台 2 属性点，入场每满3人+1 · 只进不出")));
+    {
+        FLDDemoContentParameters Held=P;Held.Objective.ArenaPointsMin=5;Held.Objective.ArenaPointsMax=7;Held.Objective.ArenaFloorPoints=2;
+        TestEqualSensitive(TEXT("Phase 2D: the arena plate names the held winner range and the damage floor"),
+            LDHUD::ObjectivePlateName(Goal,&Held,false),FString(TEXT("擂台 5–7 属性点，打过伤害保底 2 · 只进不出")));
+    }
     TestEqualSensitive(TEXT("Protection does not exempt an arena entrant from the rail"),
         LDHUD::ObjectivePlateName(Goal,&P,true),LDHUD::ObjectivePlateName(Goal,&P,false));
     // B-1: everyone sees the real channel bar; only the opener reads 你在开.

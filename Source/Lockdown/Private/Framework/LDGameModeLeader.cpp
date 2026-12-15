@@ -46,8 +46,9 @@ bool ALDGameMode::AdvanceLeaderNotice(const FLDGameplayWritePermit& Permit, FStr
     }
     const FGuid Before = LeaderNotice.Leader;
     if (LeaderNotice.Refresh(NowMs, Candidates)) { bPublicMatchDirty = true; }
-    // Every trending contender's unbroken run (the leader, and the runner-up on a melon day) earns one stat point every
-    // LEADER.SurvivalPointSec; leaving the trending set or dying ends the run. Points are granted in Transactions.
+    // Phase 2D: every trending contender's unbroken run (the leader, and the runner-up on a melon day) saves one bounty pool
+    // point every LEADER.SurvivalPointSec; leaving the trending set or dying ends the run and empties the pool. Nobody is
+    // paid for surviving any more: the pool goes to whoever ends the run (BountyPointsOf).
     for (auto It = TrendingRuns.CreateIterator(); It; ++It)
     {
         if (!LeaderNotice.IsTrending(It.Key())) { It.RemoveCurrent(); }
@@ -58,12 +59,12 @@ bool ALDGameMode::AdvanceLeaderNotice(const FLDGameplayWritePermit& Permit, FStr
         if (!Id.IsValid()) { continue; }
         FTrendingRun* Run = TrendingRuns.Find(Id);
         if (!Run) { TrendingRuns.Add(Id, {NowMs, 0}); continue; }
-        while (EveryMs > 0 && Run->Counted < (NowMs - Run->SinceMs) / EveryMs)
+        const int32 Saved = LDLeaderNotice::SavedPool(Run->SinceMs, NowMs, EveryMs);
+        if (Saved != Run->Counted)
         {
-            ++Run->Counted;
-            const uint32 Words[7] = {Id.A, Id.B, Id.C, Id.D, uint32(Run->SinceMs), uint32(Run->Counted), 0x54524E44u};
-            const uint64 Hash = CityHash64(reinterpret_cast<const char*>(Words), sizeof(Words));
-            TrendingPointsOwed.Add({Id, FGuid(uint32(Hash >> 32), uint32(Hash), MatchContext.Generation, 0x54524E44u)});
+            Run->Counted = Saved;
+            bPublicMatchDirty = true;
+            UE_LOG(LogLDWorld, Display, TEXT("LD_BOUNTY_POOL contender=%s pool=%d field_t_ms=%lld"), *LDLog::Id(Id), Saved, NowMs);
         }
     }
     if (LeaderNotice.Leader != Before || LeaderNotice.Leader.IsValid())
@@ -74,25 +75,18 @@ bool ALDGameMode::AdvanceLeaderNotice(const FLDGameplayWritePermit& Permit, FStr
     return true;
 }
 
-bool ALDGameMode::PayTrendingPoints(const FLDGameplayWritePermit& Permit, FString& Error)
+int32 ALDGameMode::BountyPoolOf(const FGuid& Contender) const
 {
-    if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None || !Development)
-    {
-        Error = TEXT("Trending survival points require the current Transactions permit and growth.");
-        return false;
-    }
-    for (int32 Index = 0; Index < TrendingPointsOwed.Num();)
-    {
-        const FTrendingPoint Point = TrendingPointsOwed[Index];
-        const ELDGrowthReason Reason = Development->GrantAwardPoints(Point.Contender, 1, Point.AwardId, Permit);
-        UE_LOG(LogLDWorld, Display, TEXT("LD_LEADER_SURVIVAL_POINT contender=%s award=%s reason=%d"), *LDLog::Id(Point.Contender),
-            *Point.AwardId.ToString(), int32(Reason));
-        // Granted (or already granted) points are done; a contender who left never gets one; anything else waits for the
-        // next Transactions phase.
-        if (Reason == ELDGrowthReason::None || Reason == ELDGrowthReason::AwardDuplicate || Reason == ELDGrowthReason::LeftMatch
-            || Reason == ELDGrowthReason::OldMatch || Reason == ELDGrowthReason::MatchClosed)
-        { TrendingPointsOwed.RemoveAt(Index); continue; }
-        ++Index;
-    }
-    return true;
+    const FTrendingRun* Run = LeaderNotice.IsTrending(Contender) ? TrendingRuns.Find(Contender) : nullptr;
+    const int64 EveryMs = DemoContent ? DemoContent->Get().Parameters.LeaderSurvivalPointMs : 0;
+    if (!Run || EveryMs <= 0) { return 0; }
+    return LDLeaderNotice::SavedPool(Run->SinceMs, GetFieldNowMs(), EveryMs);
+}
+
+int64 ALDGameMode::BountyPointsOf(const FLDDeathKey& Key) const
+{
+    const int32* Pool = BountyPools.Find(Key);
+    if (!Pool || !DemoContent) { return 0; }
+    const auto& P = DemoContent->Get().Parameters;
+    return LDLeaderNotice::BountyPayout(*Pool, P.BountyPoints, P.BountyMaxPoints);
 }

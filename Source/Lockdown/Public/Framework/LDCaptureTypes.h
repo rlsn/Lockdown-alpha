@@ -102,6 +102,26 @@ struct FLDLeaderView
     // Spec §11.1 rumor day: the second trending contender and its own blurred circle (invalid otherwise).
     UPROPERTY() FGuid RunnerUp;
     UPROPERTY() FVector RunnerUpCentreCm = FVector::ZeroVector;
+    // Phase 2D: the bounty pool each trending contender has saved up (its killer takes it, clamped to the bounty range).
+    UPROPERTY() uint8 BountyPool = 0;
+    UPROPERTY() uint8 RunnerUpBountyPool = 0;
+};
+
+// Phase 2D 饥饿猎场, public to every connection: the timed field segment (0..2) whose camp plan this is (the running one, or
+// in a rest the coming one), its active camps (dormant camps show no icon), the hotspot centres with the hot zone radius
+// the minimap shades, and the field T window of the street-corner smoke column before the hotspot opens.
+USTRUCT()
+struct FLDCampActivationView
+{
+    GENERATED_BODY()
+    UPROPERTY() uint8 Segment = 0;
+    UPROPERTY() bool bPlanned = false;
+    UPROPERTY() TArray<FName> ActiveCamps;
+    UPROPERTY() TArray<FVector> Hotspots;
+    UPROPERTY() float HotRadiusCm = 0.f;
+    UPROPERTY() int64 SmokeFromT = 0;
+    UPROPERTY() int64 SmokeUntilT = 0;
+    bool IsDormant(FName CampId) const { return bPlanned && !ActiveCamps.Contains(CampId); }
 };
 
 // The approved fog-independent Boss soundtrack. Only listeners in range receive its acoustic position;
@@ -303,6 +323,8 @@ struct FLDPublicMatchView
     UPROPERTY() FLDBossView Boss;
     // #198 outer §5: the camp markers of the current (or, until the next reveal, the last) timed field segment.
     UPROPERTY() TArray<FLDFieldMarkerView> Markers;
+    // Phase 2D: the camp rotation of the running (or coming) timed field segment.
+    UPROPERTY() FLDCampActivationView CampActivation;
     // #198: the outer timeline (rest steps, field segment and T).
     UPROPERTY() FLDTimelineView Timeline;
     UPROPERTY() FLDShowdownView Showdown;

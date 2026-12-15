@@ -23,7 +23,10 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     ExpectStruct(FLDPublicMatchView::StaticStruct(),{TEXT("Generation"),TEXT("PublicRevision"),TEXT("Phase"),TEXT("ServerNowMs"),
         TEXT("StartedAtMs"),TEXT("OpenAtMs"),TEXT("CircleState"),TEXT("CaptureEpoch"),TEXT("TurfCentreCm"),TEXT("TurfRadiusCm"),
         TEXT("Sprays"),TEXT("ReopenAtMs"),TEXT("ResultId"),TEXT("Airdrop"),TEXT("Leader"),TEXT("Boss"),TEXT("Markers"),TEXT("Timeline"),
-        TEXT("Showdown"),TEXT("Gates"),TEXT("Emblems"),TEXT("Scores"),TEXT("Daily"),TEXT("Objective"),TEXT("Lockers"),TEXT("Respawns")},TEXT("The public flagpole carries only public objective and timeline state"));
+        TEXT("Showdown"),TEXT("Gates"),TEXT("Emblems"),TEXT("Scores"),TEXT("Daily"),TEXT("Objective"),TEXT("Lockers"),TEXT("Respawns"),TEXT("CampActivation")},TEXT("The public flagpole carries only public objective and timeline state"));
+    // Phase 2D 饥饿猎场: the camp rotation is public map knowledge: which camps stand this segment, the hot zones and the smoke clock.
+    ExpectStruct(FLDCampActivationView::StaticStruct(),{TEXT("Segment"),TEXT("bPlanned"),TEXT("ActiveCamps"),TEXT("Hotspots"),TEXT("HotRadiusCm"),
+        TEXT("SmokeFromT"),TEXT("SmokeUntilT")},TEXT("The public camp rotation names only camps, hot zones and its smoke clock"));
     // The PO made respawn instants public (combat HUD review 2026-12-12): a downed contender and when he returns, nothing else.
     ExpectStruct(FLDRespawnView::StaticStruct(),{TEXT("Contender"),TEXT("RespawnAtMs")},TEXT("A public respawn row is a contender and its respawn instant"));
     // FL-06 B-1: since when it is held gives everyone a real bar; who holds it stays owner-only (FLDOwnerPacingView::bLockerOpening).
@@ -51,7 +54,7 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     // D27: the leader notice is deliberately public, but only as a fuzzy circle; never the leader's exact position.
     // Spec §11.1 rumor day: the runner-up is named the same way, with its own fuzzy circle.
     ExpectStruct(FLDLeaderView::StaticStruct(),{TEXT("Leader"),TEXT("LeaderLevel"),TEXT("CircleCentreCm"),TEXT("RefreshedAtMs"),TEXT("RunnerUp"),
-        TEXT("RunnerUpCentreCm")},TEXT("The public leader notice names only the trending contenders, the leader's level and their fuzzy circles"));
+        TEXT("RunnerUpCentreCm"),TEXT("BountyPool"),TEXT("RunnerUpBountyPool")},TEXT("The public leader notice names only the trending contenders, the leader's level, their fuzzy circles and their bounty pools"));
     ExpectStruct(FLDBossView::StaticStruct(),{TEXT("Phase"),TEXT("AppearAtMs"),TEXT("LeaveAtMs"),TEXT("KilledBy"),TEXT("DownAtMs")},
         TEXT("The room-public Boss view never carries the Boss position or health"));
     ExpectStruct(FLDBossMusicView::StaticStruct(),{TEXT("Generation"),TEXT("StartedAtMs"),TEXT("LastHitAtMs"),TEXT("PositionCm")},

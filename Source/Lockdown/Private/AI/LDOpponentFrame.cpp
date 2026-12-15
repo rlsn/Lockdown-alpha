@@ -243,10 +243,12 @@ void ReadRecoveryOrbs(const FLDWorldView& View, FName Surface, TArray<FLDOpponen
     if (Surface.IsNone()) { return; }
     for (const FLDObservedRecoveryOrb& Orb : View.RecoveryOrbs)
     {
-        if (Orb.Kind != ELDFieldPickupKind::Recovery) { continue; }
+        // Phase 2D: a point orb (属性回血球) is a place of its own kind; runes are not walked to.
+        const bool bPoint = Orb.Kind == ELDFieldPickupKind::PointOrb;
+        if (Orb.Kind != ELDFieldPickupKind::Recovery && !bPoint) { continue; }
         FLDOpponentPOI& Place = InOut.AddDefaulted_GetRef();
-        Place.Id = FName(*FString::Printf(TEXT("recovery_orb_%llu"), Orb.Serial));
-        Place.Kind = ELDOpponentPOIKind::RecoveryOrb;
+        Place.Id = FName(*FString::Printf(TEXT("%s_orb_%llu"), bPoint ? TEXT("point") : TEXT("recovery"), Orb.Serial));
+        Place.Kind = bPoint ? ELDOpponentPOIKind::PointOrb : ELDOpponentPOIKind::RecoveryOrb;
         Place.SurfaceId = Surface;
         Place.FootCm = Orb.PositionCm;
     }

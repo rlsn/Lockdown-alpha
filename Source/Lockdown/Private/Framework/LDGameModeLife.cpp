@@ -547,7 +547,12 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     // App Spec §2.2: a final death chooses among the route respawns the same way.
     if (!TestMode && !bRestLife && RespawnAt > 0) { OpenSpawnChoice(Id, Life->Life, Fact.OccurredAtMs, RespawnAt); }
     // Spec §10.4: a trending contender's death pays its killer and assisters the bounty (latched before LeaderDied clears LeaderNotice).
-    if (bTrendingDeath) { BountyDeaths.Add(Fact.Key); }
+    if (bTrendingDeath)
+    {
+        BountyDeaths.Add(Fact.Key);
+        // Phase 2D: the pool this run saved latches with the death; the killer takes it (BountyPointsOf).
+        BountyPools.Add(Fact.Key, BountyPoolOf(Id));
+    }
     Life->Body = {};
     if (auto* Body = Life->Actor.Get())
     {

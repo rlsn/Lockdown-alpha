@@ -1677,6 +1677,16 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     Entry.Carrier=bLabelClock&&Daily.PotatoExplodeAtMs>0?TEXT("烫 ")+LDHUD::Clock(Daily.PotatoExplodeAtMs-LabelNowMs):FString(TEXT("烫"));
                 }
                 else if(Daily.Active==ELDDailyModifier::Bounty&&Daily.Bounty.IsValid()&&Daily.Bounty==Unit.ContenderId){Entry.Carrier=TEXT("赏");}
+                // Phase 2D 上热搜赏金池: the trending contender carries its saved bounty pool over its head (its killer takes
+                // it, at least REWARD.BountyPoints and at most BountyMaxPoints).
+                else if(const FLDLeaderView& Notice=Public->PublicMatch.Leader;
+                    (Notice.Leader.IsValid()&&Notice.Leader==Unit.ContenderId)||(Notice.RunnerUp.IsValid()&&Notice.RunnerUp==Unit.ContenderId))
+                {
+                    const int32 Pool=Notice.Leader==Unit.ContenderId?Notice.BountyPool:Notice.RunnerUpBountyPool;
+                    const int32 Pays=Content?FMath::Clamp<int32>(Pool,int32(Content->Parameters.BountyPoints),
+                        FMath::Max(int32(Content->Parameters.BountyPoints),int32(Content->Parameters.BountyMaxPoints))):Pool;
+                    Entry.Carrier=FString::Printf(TEXT("悬赏 +%d"),Pays);
+                }
             }
             Entry.bHammer=!Entry.Label.bPeaceful&&LDWorldLabels::PressesHealth(bTonnage,OwnCombatView.HPP2,OwnCombatView.MaxHPP2,Unit);
             Entry.bFocused=(bHasHovered&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)||(bHasInspected&&Unit.Handle==Inspected.Handle);

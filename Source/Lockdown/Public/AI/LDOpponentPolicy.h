@@ -44,7 +44,9 @@ enum class ELDOpponentReason : uint8
     // where its next field life stands.
     RestRoam,
     // A visible rival stronger on both health bars is stepped away from instead of fought.
-    AvoidStronger
+    AvoidStronger,
+    // Phase 2D: a visible point orb (属性回血球) worth more than the farm.
+    TakeOrb
 };
 
 enum class ELDOpponentSourceSlot : uint8 { Q, W, E, Dash };
@@ -201,6 +203,8 @@ struct FLDOpponentPublicMatch
     FGuid Leader;
     uint8 LeaderLevel = 0;
     FVector LeaderCircleCentreCm = FVector::ZeroVector;
+    // Phase 2D: the leader's public bounty pool (its killer takes it, clamped to REWARD.BountyPoints..BountyMaxPoints).
+    uint8 LeaderBountyPool = 0;
     // P6 spec §10.3: the public mid-field objective (Serial 0: none yet this segment).
     FLDObjectiveView Objective;
     // Turf Rush (App Spec §2.2), final field only, exactly as every participant's HUD reads it: the turf circle, its state
@@ -255,7 +259,7 @@ struct FLDOpponentGround
 // Locker (#305): a delivery locker that is out now (the public match view); never a static place.
 // RecoveryOrb: a visible recovery pack from a camp clear or map pickup.
 // 7 (the retired PK sign-up) is reserved.
-enum class ELDOpponentPOIKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, MiniFlag, Locker, RecoveryOrb = 8 };
+enum class ELDOpponentPOIKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, MiniFlag, Locker, RecoveryOrb = 8, PointOrb = 9 };
 
 // Static public place from the approved world and content; never a live occupancy fact.
 struct FLDOpponentPOI
@@ -590,6 +594,9 @@ namespace LDOpponentPolicy
     // The measured output correction (bp, 5000..20000): observed HP the own targets lost while in reach over the analytic
     // output predicted for those same moments, both sides with a prior of 300 HP so a few samples move it little.
     LOCKDOWN_API int64 OutputCorrectionBp(const FLDOpponentPolicyState& State);
+    // The XP one attribute point is worth to an AI at Level: the level's step over the points it pays; at the top level the
+    // AI's own AI.MaxLevelPointXP (Phase 2D: independent of the growing overflow ladder steps).
+    LOCKDOWN_API double PointValueXP(const FLDDemoContentDefinitions& Content, uint8 Level);
     LOCKDOWN_API FLDOpponentUsage AbilityUsage(const FLDDemoAbilityDefinition& Ability);
     // The terms Active releases with as the own build makes them, compiled like Combat's ActiveOf: the row's target and windup
     // with the values grown for Self.Level, then LDCombatSourceRules::CompileCardActive over every installed card of

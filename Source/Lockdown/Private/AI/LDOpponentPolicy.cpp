@@ -1454,7 +1454,8 @@ const FLDOpponentPOI* PickRetreat(const FContext& C)
     // just reached.
     const auto Usable = [&C](const FLDOpponentPOI& POI)
     {
-        if (POI.Kind == ELDOpponentPOIKind::Capture || POI.Kind == ELDOpponentPOIKind::RecoveryOrb || POI.Id == C.State.VisitPOI
+        if (POI.Kind == ELDOpponentPOIKind::Capture || POI.Kind == ELDOpponentPOIKind::RecoveryOrb || POI.Kind == ELDOpponentPOIKind::PointOrb
+            || POI.Id == C.State.VisitPOI
             || C.Suppressed(FContext::PathKey(POI.Id)) || ReachedPOI(C, POI.Id)) { return false; }
         for (const auto& Unit : C.Frame.Units)
         {
@@ -1637,18 +1638,17 @@ const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
             : POI.Tier == ELDDemoCampTier::Elite ? Params.CampMarkElitePoints : 0;
         return double(Points) * Point;
     };
-    // D3: the own commission's camps still to clear add their route's reward: the Elite camp its whole reward, a Mid camp
-    // the Mid reward over the Mid camps the route still needs.
-    const auto CommissionXP = [&C, &Self](const FLDOpponentPOI& POI)
+    // D3 / Phase 2D 先清先结: the own commission's camps still open add their reward: the Elite camp its XP and points, each
+    // High camp the High XP and points (either one completes the commission).
+    const auto CommissionXP = [&C, &Self, &Params, Point](const FLDOpponentPOI& POI)
     {
         const FLDCommissionView& Own = Self.Commission;
         if (!Own.IsOpen() || C.Frame.Public.FieldNowMs >= Own.EndsAtT) { return 0.; }
-        int32 MidLeft = 0;
-        for (const auto& Camp : Own.Camps) { MidLeft += !Camp.bElite && !Camp.bDone && !Camp.bVoid ? 1 : 0; }
         for (const auto& Camp : Own.Camps)
         {
             if (Camp.CampId != POI.Id || Camp.bDone || Camp.bVoid) { continue; }
-            return Camp.bElite ? double(Own.EliteRewardXP) : double(Own.MidRewardXP) / FMath::Max(1, MidLeft);
+            return Camp.bElite ? double(Own.EliteRewardXP) + double(Params.CommissionElitePoints) * Point
+                : double(Own.MidRewardXP) + double(Params.CommissionMidPoints) * Point;
         }
         return 0.;
     };
@@ -1810,17 +1810,11 @@ bool FarmBody(const FContext& C, FLDOpponentBodyIntent& Out)
 
 // Utility errands: every optional field errand is valued in XP-equivalent per ms from approved rewards only, and the one with
 // the most beats the best camp (SelectCamp's rate). An attribute point is worth the XP of the own level's step over the
-// points that level pays (at the top level, the XP per post-cap point grant).
+// points that level pays; at the top level it is the AI's own AI.MaxLevelPointXP, decoupled from the overflow ladder (whose
+// growing steps would otherwise make every later point look worth more and pull the AI off its farm).
 double PointXP(const FContext& C)
 {
-    const auto& Content = C.Catalog.Get();
-    const auto& P = Content.Parameters;
-    const int32 Index = int32(C.Self.Level) - 1;
-    if (Index >= 0 && Index < Content.Progression.XPToNext.Num() && P.PointsPerLevel > 0)
-    {
-        return double(Content.Progression.XPToNext[Index]) / double(P.PointsPerLevel);
-    }
-    return P.MaxLevelPoints > 0 ? double(P.MaxLevelPointsXP) / double(P.MaxLevelPoints) : 0.;
+    return LDOpponentPolicy::PointValueXP(C.Catalog.Get(), C.Self.Level);
 }
 
 double WalkMs(const FContext& C, const FVector& Point, double StopCm = 0.)
@@ -1873,7 +1867,9 @@ double KillGainXP(const FContext& C, uint8 VictimLevel, bool bBounty)
     int64 Scaled = 0;
     if (LDProgression::ContenderKillReward(P, uint8(Content.Progression.MaxLevel), VictimLevel, Base) != ELDGrowthReason::None
         || LDProgression::LevelGapXP(P, Base.XP, C.Self.Level, VictimLevel, Scaled) != ELDGrowthReason::None) { return 0.; }
-    return double(Scaled) + (bBounty ? double(P.BountyXP) + double(P.BountyPoints) * PointXP(C) : 0.);
+    // Phase 2D: the trending victim's public bounty pool, clamped to the payout range.
+    const int64 Bounty = FMath::Clamp<int64>(C.Frame.Public.LeaderBountyPool, P.BountyPoints, FMath::Max(P.BountyPoints, P.BountyMaxPoints));
+    return double(Scaled) + (bBounty ? double(P.BountyXP) + double(Bounty) * PointXP(C) : 0.);
 }
 
 // A fight's rate: its expected gain minus the farm time a death would cost (the respawn wait at the farm rate), per ms of
@@ -1928,7 +1924,7 @@ void WatchOutput(const FContext& C)
     State.OutputWatchAtMs = C.Now;
 }
 
-enum class EErrand : uint8 { None, Engage, Airdrop, Objective, Dealer, Locker, Hunt };
+enum class EErrand : uint8 { None, Engage, Airdrop, Objective, Dealer, Locker, Hunt, Orb };
 
 struct FErrand
 {
@@ -1978,7 +1974,8 @@ FErrand ChooseErrand(const FContext& C)
                 }
             }
             const int32 Entrants = FMath::Max(2, Seen + 1);
-            Best = FErrand{EErrand::Objective, P.Objective.ArenaWinnerPoints(Entrants) * Point / FMath::Max(1., Time), nullptr, Goal};
+            Best = FErrand{EErrand::Objective, (double(P.Objective.ArenaRewardXP) + P.Objective.ArenaWinnerPoints(Entrants) * Point)
+                / FMath::Max(1., Time), nullptr, Goal};
         }
     }
     const auto Offer = [&Best](EErrand Kind, double Rate, const FLDOpponentPOI* POI, const FLDOpponentUnit* Unit)
@@ -2022,14 +2019,23 @@ FErrand ChooseErrand(const FContext& C)
                 if (Land >= Public.FieldNowMs) { Time = FMath::Max(Time, double(Land - Public.FieldNowMs)); break; }
             }
         }
-        Offer(EErrand::Airdrop, (double(P.AirdropRewardXP) + double(P.AirdropRewardPoints) * Point) / FMath::Max(1., Time), Drop, nullptr);
+        Offer(EErrand::Airdrop, (double(P.AirdropRewardXPFor(LDCampGrowth::FieldSegment(P, Public.FieldNowMs)))
+            + double(P.AirdropRewardPoints) * Point) / FMath::Max(1., Time), Drop, nullptr);
     }
     if (Goal && View.Kind == ELDObjectiveKind::MiniFlag)
     {
         const double Hold = View.SprayNeedMs > 0 ? FMath::Max<int64>(0, View.SprayNeedMs - (View.Sprayer == C.Self.ContenderId ? View.SprayMs : 0))
             : P.Objective.FlagSprayMs;
         const double Time = FMath::Max(WalkMs(C, Goal->FootCm, double(View.RadiusCm) / 2.), Wait) + Hold;
-        Offer(EErrand::Objective, double(P.Objective.FlagPoints) * Point / FMath::Max(1., Time), Goal, nullptr);
+        Offer(EErrand::Objective, (double(P.Objective.FlagRewardXP) + double(P.Objective.FlagPoints) * Point) / FMath::Max(1., Time),
+            Goal, nullptr);
+    }
+    // Phase 2D: a visible point orb is one point (and a heal) for the walk; one already reached without a pick (the event's
+    // limit, or a contested touch) waits out the revisit interval.
+    for (const auto& POI : C.Frame.POIs)
+    {
+        if (POI.Kind != ELDOpponentPOIKind::PointOrb || C.RecentlyVisited(POI.Id) || !C.CanAttempt(FContext::PathKey(POI.Id))) { continue; }
+        Offer(EErrand::Orb, double(P.Economy.PointOrbPoints) * Point / FMath::Max(1., WalkMs(C, POI.FootCm, C.RecoveryRadiusCm)), &POI, nullptr);
     }
     const FLDOpponentUnit* Dealer = C.DealerTarget();
     if (Dealer && !HandleSuppressed(C, *Dealer))
@@ -2079,7 +2085,8 @@ bool ExploreBody(const FContext& C, FLDOpponentBodyIntent& Out)
     {
         for (const auto& POI : C.Frame.POIs)
         {
-            if (POI.Kind == ELDOpponentPOIKind::Capture || !C.CanAttempt(FContext::PathKey(POI.Id))) { continue; }
+            if (POI.Kind == ELDOpponentPOIKind::Capture || POI.Kind == ELDOpponentPOIKind::PointOrb
+                || !C.CanAttempt(FContext::PathKey(POI.Id))) { continue; }
             // Least recently visited public place first, then nearest, then stable id.
             bool bBetter = !Target;
             if (Target)
@@ -3196,6 +3203,17 @@ int64 OutputCorrectionBp(const FLDOpponentPolicyState& State)
     constexpr double PriorP2 = 30000.;
     const double Ratio = (FMath::Max(State.OutputObservedP2, 0.) + PriorP2) / (FMath::Max(State.OutputPredictedP2, 0.) + PriorP2);
     return int64(FMath::Clamp(Ratio, .5, 2.) * 10000.);
+}
+
+double PointValueXP(const FLDDemoContentDefinitions& Content, uint8 Level)
+{
+    const auto& P = Content.Parameters;
+    const int32 Index = int32(Level) - 1;
+    if (Index >= 0 && Index < Content.Progression.XPToNext.Num() && P.PointsPerLevel > 0)
+    {
+        return double(Content.Progression.XPToNext[Index]) / double(P.PointsPerLevel);
+    }
+    return double(P.AI.MaxLevelPointXP);
 }
 
 FLDOpponentUsage AbilityUsage(const FLDDemoAbilityDefinition& Ability)
@@ -4760,6 +4778,14 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         EndVisit(State, false);
         Body(MoveTo(C, *Hunt));
         return Finish(EMode::Explore, EReason::HuntLeader);
+    }
+    if (const FLDOpponentPOI* Orb = Errand.Kind == EErrand::Orb ? Errand.POI : nullptr)
+    {
+        // Standing on it without a pick means the event's limit (or a faster hand): leave it for the revisit interval.
+        if (C.Distance(Orb->FootCm) <= C.RecoveryRadiusCm * .5) { C.RecordVisit(Orb->Id); }
+        EndVisit(State, false);
+        Body(ApproachPickup(C, *Orb, C.RecoveryRadiusCm));
+        return Finish(EMode::Objective, EReason::TakeOrb);
     }
     FLDOpponentBodyIntent Intent;
     if (FarmBody(C, Intent))

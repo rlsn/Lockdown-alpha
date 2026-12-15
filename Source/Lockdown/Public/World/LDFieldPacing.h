@@ -212,6 +212,11 @@ struct LOCKDOWN_API FLDObjectiveState
     bool IsActive() const { return !SegmentStartsMs.IsEmpty() && Seed != 0; }
     bool Begin(const FLDDemoContentParameters& Parameters, TConstArrayView<LDFieldPacing::FPoint> Flags, const FVector& Arena,
         uint64 InSeed, FString& Error);
+    // Phase 2D: the hotspot centres of timed segment Segment (its mid-field objective: the mini flag point the seed draws, or
+    // the flagpole for the arena), known from the match start, and the field T its objective opens. The camp rotation
+    // gathers camps there (World/LDCampActivation.h); Phase 2B's objectives report their own centres here.
+    void SegmentHotspots(int32 Segment, TArray<FVector>& Out) const;
+    int64 SegmentOpensT(int32 Segment) const;
     // Field progress T of the next announce, open or close of a timed segment's objective, MAX_int64 when none is left.
     int64 NextDueT(int64 NowT) const;
     // Moves to the objective NowT falls in: announces, opens and expires at inclusive boundaries. True when the view changed.
@@ -302,6 +307,18 @@ struct LOCKDOWN_API FLDLockerState
     void View(int64 NowT, TArray<FLDLockerView>& Out) const;
     // Whether Contender channels a locker now (its owner's FLDOwnerPacingView::bLockerOpening).
     bool IsOpening(const FGuid& Contender) const;
+};
+
+// Phase 2D 属性回血球: the orbs one headline event burst (Event, Serial) and how many of them each contender picked; a contender
+// may pick while under PickLimit (0: any number).
+struct LOCKDOWN_API FLDPointOrbEvent
+{
+    FName Event;
+    uint64 Serial = 0;
+    int32 PickLimit = 0;
+    TMap<FGuid, int32> Picks;
+    bool CanPick(const FGuid& Contender) const { return Contender.IsValid() && (PickLimit <= 0 || Picks.FindRef(Contender) < PickLimit); }
+    void NotePick(const FGuid& Contender) { ++Picks.FindOrAdd(Contender); }
 };
 
 // APP_SPEC §2.1 second-hand dealer (二手贩子): one per match at a uniform field T in [EXPLORE.PeddlerEarliestSec, PeddlerLatestSec], beside a

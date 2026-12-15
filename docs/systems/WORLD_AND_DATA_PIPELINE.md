@@ -46,4 +46,6 @@
 
 `FLDCampRoster::Camps` 是各营地自身档位的阵容，`FLDCampRoster::Segments` 是每段野外的阵容：档位未开放（`LDCampGrowth::TierOpen`）的模板按替身档位生成（`LDCampGrowth::StandInTier`：准大野按小野，大野、远古按准中野），生成式营地取替身档位的数量与团建位规则、按槽位循环复用自身成员点，作者自定成员保留槽数、未开放档位的槽改抽替身档位。整组新生命按生成时刻的野外段（与成长阶段同一 $T$）选定阵容；成员实体按各段阵容的最大槽数分配，空出的槽不生成。标记营地、对手 AI 的营地地点与小地图图标都按当段阵容读取档位。
 
+饥饿猎场轮替（Phase 2D）：`ALDGameMode::PlanCampActivation` 在权威初始化时按对局种子（盐 `0xCA4F`）为每个限时野外段调用纯函数 `LDCampActivation::Plan`，输入是 `LDCamp::BuildRoster` 的营地名册（只认营地语义锚点与 layout points 复制出的 `_copy_` 营地，零硬编码坐标）、旗杆捕获锚点（象限中心，`LDFieldMarkers::Quadrant`）与 `FLDObjectiveState::SegmentHotspots`（当段小旗点 / 擂台旗杆；2B 改目标时同步写这里）。顺序：四象限保底（准大野及以上 / 中野及以下）→ 中野总数下限（离热点近者先）→ 热点份额（最近者）→ 种子抽余下。结果写 `LD_CAMP_PLAN`，`FLDCampLifecycle::SetDormant` 让休眠营地不刷、不重生、不进公开视图；`ALDCampDirector` 在初始生成、`ResetForFieldSegment` 与休息训练时换段应用。挂牌（`LDFieldMarkers::Resolve` 的 `ActiveBySegment`）、个人委托、小地图（公开 `FLDCampActivationView`）、对手 AI 的营地 POI 与侦察都只读活跃池。
+
 营地随身卡：`ALDCampDirector` 在抽词条后用营地物种随机流为每名成员抽卡（`LDCampGrowth::RollCards`），随生成请求交给 `PrepareCampMemberBody`，写入成员投影的 `InstalledCards`（`LDCampGrowth::CardTerms`）。只有效果全在 `LDCampGrowth::CampCardOp` 内的身体卡可标 `camp`：动量、连段、冲刺、技能、成长与里程碑操作依赖竞争者状态。营地成员不走 `Project`，所以卡的属性点与 `armor_to_hp` 不生效。卡名经 `FLDObservedUnitView::CampCards` 公开复制；对手 AI 的选营估算与词条一样不计随身卡。

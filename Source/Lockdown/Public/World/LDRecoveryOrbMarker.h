@@ -26,6 +26,8 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "Rune") FLinearColor ShieldColor = FLinearColor(0.02f, 0.62f, 0.78f);
     UPROPERTY(EditDefaultsOnly, Category = "Rune") FLinearColor StealthColor = FLinearColor(0.01f, 0.01f, 0.012f);
     UPROPERTY(EditDefaultsOnly, Category = "Rune") FLinearColor ArcaneColor = FLinearColor(0.85f, 0.10f, 0.45f);
+    // Phase 2D 属性回血球: the same cross in gold, so a point orb reads apart from a plain recovery orb and every rune.
+    UPROPERTY(EditDefaultsOnly, Category = "Rune") FLinearColor PointOrbColor = FLinearColor(1.f, 0.62f, 0.05f);
     UPROPERTY(EditDefaultsOnly, Category = "Rune", meta = (ClampMin = "0")) float GlowScale = 0.3f;
 private:
     bool Tint(FString& Error);

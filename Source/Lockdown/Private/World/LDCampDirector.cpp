@@ -138,9 +138,12 @@ bool ALDCampDirector::FreezeForRest(bool bTraining, const FLDGameplayWritePermit
     bRestTraining = bTraining;
     if (bTraining)
     {
+        // Phase 2D: the training camps are the coming segment's active camps, as the public plan already shows them.
+        ApplyCampPlan(Mode->GetTimeline().GetRestIndex());
         for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
         {
             if (!RetireCampForReset(Camp, Permit, Error)) { return false; }
+            if (State.IsDormant(Camp)) { continue; }
             bool bBlocked = false;
             if (!StandResetGroup(Camp, Permit, bBlocked, Error, true)) { return false; }
         }
@@ -188,18 +191,37 @@ bool ALDCampDirector::ResetForFieldSegment(uint8 SegmentIndex, const FLDGameplay
         {
             if (!RetireCampForReset(Camp, Permit, Error)) { return false; }
         }
+        // Phase 2D: only the segment's active camps stand up again; the dormant ones stay empty and unlisted.
+        ApplyCampPlan(SegmentIndex);
         PreparedFieldSegment = SegmentIndex;
     }
     bReady = true;
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
     {
-        if (!State.FindCamp(Camp)->bRespawnPending) { continue; }
+        if (!State.FindCamp(Camp)->bRespawnPending || State.IsDormant(Camp)) { continue; }
         bool bBlocked = false;
         if (!StandResetGroup(Camp, Permit, bBlocked, Error)) { return false; }
         if (bBlocked) { bReady = false; }
     }
     Error.Reset();
     return true;
+}
+
+void ALDCampDirector::ApplyCampPlan(uint8 Segment)
+{
+    const ALDGameMode* Mode = AuthorityMode();
+    const TArray<FName>* Active = Mode && !bTestField ? Mode->ActiveCampsOf(Segment) : nullptr;
+    const FLDCampRoster* Roster = State.GetRoster();
+    if (!Active || !Roster)
+    {
+        State.SetDormant({});
+        return;
+    }
+    TArray<bool> Dormant;
+    for (const FLDCampSpec& Camp : Roster->Camps) { Dormant.Add(!Active->Contains(Camp.CampId)); }
+    State.SetDormant(Dormant);
+    UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_ACTIVE segment=%u active=%d dormant=%d"), uint32(Segment), Active->Num(),
+        Dormant.FilterByPredicate([](bool bDormant) { return bDormant; }).Num());
 }
 
 bool ALDCampDirector::RetireCampForReset(int32 Camp, const FLDGameplayWritePermit& Permit, FString& Error)
@@ -312,7 +334,7 @@ bool ALDCampDirector::AdvanceRestTraining(const FLDGameplayWritePermit& Permit, 
     if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
     {
-        if (bRestTraining && State.FindCamp(Camp)->bRespawnPending)
+        if (bRestTraining && State.FindCamp(Camp)->bRespawnPending && !State.IsDormant(Camp))
         {
             bool bBlocked = false;
             if (!StandResetGroup(Camp, Permit, bBlocked, Error, true)) { return false; }
@@ -382,6 +404,8 @@ bool ALDCampDirector::SpawnInitialCamps(const FLDGameplayWritePermit& Permit, FS
     }
     NextInitialCamp = 0;
     InitialBatchFrame = GFrameCounter;
+    // Phase 2D: the first field segment's plan decides which camps stand at all.
+    ApplyCampPlan(0);
     return SpawnInitialBatch(InitialGroupsPerFrame, Permit, Error);
 }
 
@@ -407,6 +431,12 @@ bool ALDCampDirector::SpawnInitialBatch(int32 Count, const FLDGameplayWritePermi
     for (int32 Spawned = 0; Spawned < Count && HasPendingInitialCamps(); ++Spawned)
     {
         const int32 Camp = NextInitialCamp;
+        if (State.IsDormant(Camp))
+        {
+            ++NextInitialCamp;
+            --Spawned;
+            continue;
+        }
         bool bBlocked = false;
         if (!State.CanSpawnInitial(Camp, Error) || !SpawnGroup(Camp, Permit, bBlocked, Error)) { return false; }
         ++NextInitialCamp;
@@ -1098,10 +1128,19 @@ bool ALDCampDirector::ConsumeMemberDeath(const FLDCommittedDeath& Fact, const FL
         const FGuid Entity = Fact.VictimBody.Victim.EntityId;
         Boss.Died(Fact.VictimBody, Fact.CreditOwner, AuthorityMode()->GetTimeline().FieldMsAt(Fact.OccurredAtMs));
         Motion.Remove(Entity);
-        if (ALDCampMemberCharacter* Body = Bodies.FindRef(Entity).Get()) { Body->Destroy(); }
+        FVector FallCm = Boss.Rules.Waypoints.IsEmpty() ? FVector::ZeroVector : Boss.Rules.Waypoints[0];
+        if (ALDCampMemberCharacter* Body = Bodies.FindRef(Entity).Get())
+        {
+            const UCharacterMovementComponent* Move = Body->GetCharacterMovement();
+            FallCm = Move ? Move->GetActorFeetLocation() : Body->GetActorLocation();
+            Body->Destroy();
+        }
         Bodies.Remove(Entity);
         AuthorityMode()->MarkPublicMatchDirty();
         UE_LOG(LogLDWorld, Display, TEXT("LD_BOSS_DOWN killer=%s at_ms=%lld"), *Fact.CreditOwner.ToString(), Fact.OccurredAtMs);
+        // Phase 2D: BOSS.OrbDelaySec after the fall its point orbs burst around where it fell, whoever dealt the last hit.
+        const FLDDemoEconomyParameters& Economy = Content->Get().Parameters.Economy;
+        AuthorityMode()->BurstPointOrbs(TEXT("boss"), 1, FallCm, Economy.BossOrbs, Economy.BossOrbPickLimit, Economy.BossOrbDelayMs);
         return RewardBossKill(Fact.CreditOwner, Permit, Error);
     }
     int32 Camp = INDEX_NONE;
@@ -1169,7 +1208,7 @@ void ALDCampDirector::ReadScoutCamps(TArray<FLDScoutCampView>& Out) const
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
     {
         const FLDCampGroupState* Group = State.FindCamp(Camp);
-        if (!Group) { continue; }
+        if (!Group || State.IsDormant(Camp)) { continue; }
         TArray<LDFieldPacing::FScoutMember> Members;
         for (const FLDCampMemberState& Member : Group->Members)
         {

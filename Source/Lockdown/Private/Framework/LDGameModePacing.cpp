@@ -87,7 +87,11 @@ void ALDGameMode::ResetPacing()
     PacingCheckedAtMs = 0;
     BountyDeaths.Reset();
     TrendingRuns.Reset();
-    TrendingPointsOwed.Reset();
+    BountyPools.Reset();
+    ArenaFloorOwed.Reset();
+    PointOrbEvents.Reset();
+    PointOrbOwners.Reset();
+    PendingOrbBursts.Reset();
 }
 
 bool ALDGameMode::InitializePacing(FString& Error)
@@ -151,6 +155,7 @@ int64 ALDGameMode::NextPacingDueMs() const
     if (!Peddler.bSpawned && Peddler.AppearT > T) { Due = FMath::Min(Due, Peddler.AppearT); }
     if (Peddler.bSpawned && !Peddler.bGone && Peddler.LeaveT > T) { Due = FMath::Min(Due, Peddler.LeaveT); }
     Due = FMath::Min(Due, NextDailyTriggerT(T));
+    for (const FPendingOrbBurst& Burst : PendingOrbBursts) { Due = FMath::Min(Due, FMath::Max(Burst.DueT, T + 1)); }
     return Due == MAX_int64 ? MAX_int64 : FieldDueAuthorityMs(Due);
 }
 
@@ -204,9 +209,28 @@ bool ALDGameMode::AdvanceFieldPacing(const FLDGameplayWritePermit& Permit, FStri
         {
             bObjectiveRewardOwed = Objective.View.Winner.IsValid();
             ObjectiveRewardScale = FMath::Max(1, Objective.ArenaEntrants.Num());
+            // Phase 2D: every other entrant whose damage inside reached OBJECTIVE.ArenaFloorDamage keeps the floor share.
+            ArenaFloorOwed.Reset();
+            for (const TPair<FGuid, int64>& Dealt : Objective.ArenaDamageP2)
+            {
+                if (Dealt.Key != Objective.View.Winner && Dealt.Value >= P.Objective.ArenaFloorDamageP2 && IsMemberPresent(Dealt.Key)
+                    && P.Objective.ArenaFloorPoints > 0)
+                {
+                    ArenaFloorOwed.Add(Dealt.Key);
+                }
+            }
+            ArenaFloorOwed.Sort();
             bPublicMatchDirty = true;
             LogObjective(Objective, T, &Living);
         }
+    }
+    // Phase 2D: point orb bursts whose field T came (the Boss's fall).
+    for (int32 Index = 0; Index < PendingOrbBursts.Num();)
+    {
+        if (T < PendingOrbBursts[Index].DueT) { ++Index; continue; }
+        const FPendingOrbBurst Burst = PendingOrbBursts[Index];
+        PendingOrbBursts.RemoveAt(Index);
+        BurstPointOrbsNow(Burst);
     }
     // Spec §11.3: the dealer comes out once beside a camp, and leaves unkilled.
     if (!Peddler.bSpawned && T >= Peddler.AppearT && T < Peddler.LeaveT && T >= Peddler.RetryT)
@@ -283,18 +307,28 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
     {
         const FLDObjectiveView& View = Objective.View;
         LogObjective(Objective, T);
-        if (!PayPacingReward(View.Winner, TEXT("mini_flag"), View.Serial, ELDFieldRewardKind::MiniFlagOffer,
-            Permit, Error)) { return false; }
+        // Phase 2D headline: the sprayer's points and XP, then the flag's point orbs burst around it for anyone.
+        if (!PayEventHeadline(View.Winner, TEXT("mini_flag"), View.Serial, P.Objective.FlagRewardXP, ELDFieldRewardKind::MiniFlagOffer,
+            View.CentreCm, P.Objective.FlagOrbs, 0, Permit, Error)) { return false; }
     }
     if (bChanged) { bPublicMatchDirty = true; }
-    // The arena winner's points.
+    // The arena winner's points and XP, and every qualifying entrant's floor share.
     if (bObjectiveRewardOwed)
     {
         const FLDObjectiveView& View = Objective.View;
-        if (!PayPacingReward(View.Winner, TEXT("arena"), View.Serial, ELDFieldRewardKind::ArenaOffer, Permit, Error, ObjectiveRewardScale))
+        if (!PayFieldReward(View.Winner, TEXT("arena"), View.Serial, P.Objective.ArenaRewardXP, ELDFieldRewardKind::ArenaOffer,
+            Permit, Error, ObjectiveRewardScale))
         { return false; }
         bObjectiveRewardOwed = false;
     }
+    for (const FGuid& Entrant : ArenaFloorOwed)
+    {
+        const int32 Seat = RosterOrder.IndexOfByKey(Entrant);
+        if (Seat == INDEX_NONE) { continue; }
+        if (!PayFieldReward(Entrant, TEXT("arena_floor"), uint64(Objective.View.Serial) << 8 | uint64(Seat + 1), 0,
+            ELDFieldRewardKind::ArenaFloor, Permit, Error)) { return false; }
+    }
+    ArenaFloorOwed.Reset();
     // Lockers: the public ones that are out, their channels and openings.
     TArray<TPair<int32, FGuid>> Opened;
     bool bLockerChanged = false;

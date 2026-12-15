@@ -32,7 +32,7 @@ TSubclassOf<ALDRecoveryOrbMarker> ALDRecoveryOrbMarker::PresentationClass()
 
 bool ALDRecoveryOrbMarker::Build(const FVector& CenterCm, ELDFieldPickupKind InKind, uint64 InSerial, uint32 InGeneration, FString& Error)
 {
-    if (!InSerial || !InGeneration || CenterCm.ContainsNaN() || uint8(InKind) > uint8(ELDFieldPickupKind::Damage))
+    if (!InSerial || !InGeneration || CenterCm.ContainsNaN() || uint8(InKind) > uint8(ELDFieldPickupKind::PointOrb))
     {
         Error = TEXT("The pickup presentation needs an authorized pickup of a known kind, a valid location and a match generation.");
         return false;
@@ -62,7 +62,8 @@ bool ALDRecoveryOrbMarker::Tint(FString& Error)
             *GetClass()->GetName(), *CrossComponent.ToString(), *CrossColorParameter.ToString(), *CrossGlowParameter.ToString());
         return false;
     }
-    const FLinearColor Color = Kind == ELDFieldPickupKind::Speed ? SpeedColor
+    const FLinearColor Color = Kind == ELDFieldPickupKind::PointOrb ? PointOrbColor
+        : Kind == ELDFieldPickupKind::Speed ? SpeedColor
         : Kind == ELDFieldPickupKind::Damage ? DamageColor
         : Kind == ELDFieldPickupKind::Shield ? ShieldColor
         : Kind == ELDFieldPickupKind::Stealth ? StealthColor

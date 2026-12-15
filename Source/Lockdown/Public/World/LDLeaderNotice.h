@@ -77,4 +77,9 @@ namespace LDLeaderNotice
     // match identity. No fallback values.
     LOCKDOWN_API bool Resolve(const FLDDemoContentSnapshot& Content, int64 StartedAtMs, const FGuid& LedgerMatch,
         FLDLeaderState& Out, FString& Error);
+    // Phase 2D bounty pool: the points an unbroken trending run that began at SinceMs has saved by NowMs (one per full
+    // EveryMs, LEADER.SurvivalPointSec; at most 255), and what its killer takes: the pool clamped to [Min, Max]
+    // (REWARD.BountyPoints..BountyMaxPoints).
+    LOCKDOWN_API int32 SavedPool(int64 SinceMs, int64 NowMs, int64 EveryMs);
+    LOCKDOWN_API int64 BountyPayout(int64 Pool, int64 Min, int64 Max);
 }

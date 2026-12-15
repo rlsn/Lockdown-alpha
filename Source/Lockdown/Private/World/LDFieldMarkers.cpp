@@ -97,8 +97,9 @@ bool FLDFieldMarkerSchedule::IsValid() const
     for (int32 Index = 0; Index < SegmentEndsMs.Num(); ++Index)
     {
         const int64 Start = Index == 0 ? 0 : SegmentEndsMs[Index - 1];
-        // A drawn tier needs a second camp so it can avoid repeating the previous segment's.
-        if (SegmentEndsMs[Index] - Start <= RevealOffsetMs || High[Index].Num() < 2 || Elite[Index].Num() == 1) { return false; }
+        // A drawn tier needs a second camp so it can avoid repeating the previous segment's High camp; a lone active Elite
+        // camp (Phase 2D rotation) is drawn as it is.
+        if (SegmentEndsMs[Index] - Start <= RevealOffsetMs || High[Index].Num() < 2) { return false; }
         for (const TArray<LDFieldMarkers::FCandidate>* Group : {&High[Index], &Elite[Index]})
         {
             for (const LDFieldMarkers::FCandidate& Camp : *Group)
@@ -253,7 +254,7 @@ void FLDFieldMarkerState::View(TArray<FLDFieldMarkerView>& Out) const
 }
 
 bool LDFieldMarkers::Resolve(const FLDDemoContentSnapshot& Content, const FLDDemoWorldGeometry& Geometry, int64 StartedAtMs,
-    uint64 AirdropSeed, FLDFieldMarkerState& Out, FString& Error)
+    uint64 AirdropSeed, FLDFieldMarkerState& Out, FString& Error, const TArray<TArray<FName>>* ActiveBySegment)
 {
     Out = {};
     const FLDDemoContentDefinitions& D = Content.Get();
@@ -265,10 +266,12 @@ bool LDFieldMarkers::Resolve(const FLDDemoContentSnapshot& Content, const FLDDem
     const auto ById = [](const FCandidate& A, const FCandidate& B) { return A.CampId.LexicalLess(B.CampId); };
     for (uint8 Segment = 0; Segment < FLDTimelineParameters::TimedSegments; ++Segment)
     {
+        const TArray<FName>* Active = ActiveBySegment && ActiveBySegment->IsValidIndex(Segment) ? &(*ActiveBySegment)[Segment] : nullptr;
         TArray<FCandidate> High, Elite;
         for (int32 Camp = 0; Camp < Roster.Camps.Num(); ++Camp)
         {
             const FLDCampSpec& Lineup = Roster.Lineup(Camp, Segment);
+            if (Active && !Active->Contains(Lineup.CampId)) { continue; }
             if (Lineup.Tier == ELDDemoCampTier::High) { High.Add({Lineup.CampId, Lineup.AnchorCm}); }
             else if (Lineup.Tier == ELDDemoCampTier::Elite) { Elite.Add({Lineup.CampId, Lineup.AnchorCm}); }
         }
@@ -295,7 +298,7 @@ bool LDFieldMarkers::Resolve(const FLDDemoContentSnapshot& Content, const FLDDem
     S.Seed = S.Seed ? S.Seed : 1;
     if (!S.IsValid())
     {
-        Error = TEXT("The approved camp marker parameters or camps are invalid (each timed segment needs two High camps and none or two Elite camps).");
+        Error = TEXT("The approved camp marker parameters or camps are invalid (each timed segment needs two High camps).");
         return false;
     }
     Out = MoveTemp(Candidate);

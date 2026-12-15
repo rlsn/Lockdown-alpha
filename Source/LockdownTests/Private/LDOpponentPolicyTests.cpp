@@ -1961,14 +1961,21 @@ bool RunAirdrop(FAutomationTestBase& Test)
     bool bGood = Expect(Test, TEXT("Without a public drop the healthy body farms"),
         LDOpponentPolicy::Decide(Frame, C, Farmer), EMode::Farm, EBody::MoveGround);
     {
-        // Utility errands: on the point long before the landing, the camp next door pays more than standing there.
+        // Utility errands: the wait for the landing is part of the drop's time. Phase 2D made the first-field drop 220 XP + 2
+        // points (~293 XP at L1, ~6.5 XP/s over the 45 s wait), which already outpays an L1 clear of the scavenger camp
+        // beside the point, so the body holds the point; without the drop it farms that camp.
         auto Early = Base;
         Early.Public.AirdropPOI = TEXT("airdrop_s");
         Early.Self.FootCm = FVector(20, -3300, 0);
         Early.Public.FieldNowMs = 0;
         FLDOpponentPolicyState Idle;
-        bGood &= Test.TestEqual(TEXT("Long before the landing the body farms the camp beside the point"),
-            LDOpponentPolicy::Decide(Early, C, Idle).Mode, EMode::Farm);
+        bGood &= Test.TestEqual(TEXT("Phase 2D: 45 s before the landing the head prize outpays the L1 camp beside the point"),
+            LDOpponentPolicy::Decide(Early, C, Idle).Mode, EMode::Airdrop);
+        auto NoDrop = Early;
+        NoDrop.Public.AirdropPOI = NAME_None;
+        FLDOpponentPolicyState Farming;
+        bGood &= Test.TestEqual(TEXT("Without the drop the same body farms the camp beside the point"),
+            LDOpponentPolicy::Decide(NoDrop, C, Farming).Mode, EMode::Farm);
     }
     // The mechanics below hold a drop about to land, which pays more per second than any camp.
     Base.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 1000;
@@ -2490,16 +2497,17 @@ bool RunObjective(FAutomationTestBase& Test)
     FLDOpponentPolicyState Drop;
     bGood &= Test.TestTrue(TEXT("A drop about to land pays more per second than holding the arena"),
         LDOpponentPolicy::Decide(Frame, C, Drop).Reason == ELDOpponentReason::ContestAirdrop);
-    // L1: a drop is 160 XP in 10 s. With no rivals visible, the arena is worth 4 points (120 XP), not 6.
+    // L1 (a point is 110 / 3 XP): a first-field drop is 220 XP + 2 points (~293 XP) in 10 s. With no rivals visible, the
+    // arena is 400 XP + the two-entrant 3 + 1 points held to the Phase 2D floor of 5 (~583 XP): the break-even is ~19.9 s.
     Frame.Self.Level = 1;
     Frame.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 10000;
-    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + 8500;
+    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + 21000;
     FLDOpponentPolicyState Patient;
-    bGood &= Test.TestTrue(TEXT("The two-entrant estimate loses to the drop with 8.5 s left"),
+    bGood &= Test.TestTrue(TEXT("The two-entrant estimate loses to the drop with 21 s left"),
         LDOpponentPolicy::Decide(Frame, C, Patient).Reason == ELDOpponentReason::ContestAirdrop);
-    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + 6500;
+    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + 18500;
     FLDOpponentPolicyState Urgent;
-    bGood &= Test.TestTrue(TEXT("The same prize wins with 6.5 s left"),
+    bGood &= Test.TestTrue(TEXT("The same prize wins with 18.5 s left"),
         LDOpponentPolicy::Decide(Frame, C, Urgent).Reason == ELDOpponentReason::ContestObjective);
     return bGood;
 }

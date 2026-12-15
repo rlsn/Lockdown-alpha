@@ -167,8 +167,14 @@ bool ALDGameMode::ConsumeCampClear(FName CampId, const FGuid& ClearOwner, int64 
         FieldCommissions.OnClear(CampId, Clearer, FieldMs, Events);
         for (const FLDCommissionEvent& E : Events)
         {
-            if (E.Kind == ELDCommissionEventKind::Complete
-                && !PayFieldReward(E.Contender, LDFieldCommissions::RewardEvent(), E.Serial, E.RewardXP, ELDFieldRewardKind::None, Permit, Error))
+            if (E.Kind != ELDCommissionEventKind::Complete) { continue; }
+            // Phase 2D: the commission's XP and its points (COMMISSION.ElitePoints / MidPoints) in one map event reward.
+            const auto& P = DemoContent->Get().Parameters;
+            const bool bElite = E.Route == ELDCommissionRoute::Elite;
+            const int64 Points = bElite ? P.CommissionElitePoints : P.CommissionMidPoints;
+            const ELDFieldRewardKind Kind = Points <= 0 ? ELDFieldRewardKind::None
+                : bElite ? ELDFieldRewardKind::CommissionElite : ELDFieldRewardKind::CommissionMid;
+            if (!PayFieldReward(E.Contender, LDFieldCommissions::RewardEvent(), E.Serial, E.RewardXP, Kind, Permit, Error))
             {
                 return false;
             }

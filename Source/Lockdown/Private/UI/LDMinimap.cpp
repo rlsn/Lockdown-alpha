@@ -1,5 +1,6 @@
 #include "UI/LDMinimap.h"
 #include "World/LDFieldPacing.h"
+#include "Framework/LDMatchTimeline.h"
 #include "UI/LDMinimapRaster.h"
 #include "UI/LDHUD.h"
 #include "UI/LDBuildRingPaint.h"
@@ -1209,8 +1210,39 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             const FLDProgressionView* ThreatProgression=Cache.Content?PC->ReadOwnProgression():nullptr;
             const bool bThreat=ThreatProgression&&PC->CombatView.Generation==Own.Match
                 &&CampThreat.Observe(*ThreatProgression,PC->CombatView,*Cache.Content);
+            // Phase 2D 饥饿猎场: the segment's hot zone, a pale amber wash under the camps around each hotspot centre; in the
+            // last CAMP.HotspotSmokeLeadSec before the hotspot opens, grey smoke puffs rise on its rim (the street-corner
+            // smoke column of the plan, here on the map).
+            const FLDCampActivationView* Rotation=SitesPublic&&!bFinalField&&SitesPublic->PublicMatch.Generation==Own.Match
+                &&SitesPublic->PublicMatch.CampActivation.bPlanned?&SitesPublic->PublicMatch.CampActivation:nullptr;
+            if(Rotation&&Rotation->HotRadiusCm>0.f)
+            {
+                const float Diameter=FMath::Max(24.f,float(2.*double(Rotation->HotRadiusCm)*View.Scale));
+                for(const FVector& Hot:Rotation->Hotspots){Disc(4,Spot(Hot),Diameter,FLinearColor(1.f,.70f,.25f,.14f));}
+                int64 SmokeNowMs=SitesPublic->PublicMatch.ServerNowMs;PC->ReadDemoAuthorityTimeMs(SmokeNowMs);
+                const int64 FieldNow=LDMatchTimeline::FieldNowFromView(SitesPublic->PublicMatch.Timeline,SmokeNowMs);
+                if(SitesPublic->PublicMatch.Timeline.Stage==ELDMatchStage::Field&&FieldNow>=Rotation->SmokeFromT&&FieldNow<Rotation->SmokeUntilT)
+                {
+                    const float Rise=float(FMath::Fmod(FPlatformTime::Seconds(),1.5)/1.5);
+                    for(const FVector& Hot:Rotation->Hotspots)
+                    {
+                        for(int32 Rim=0;Rim<4;++Rim)
+                        {
+                            const float Angle=float(UE_DOUBLE_HALF_PI*Rim+UE_DOUBLE_PI*.25);
+                            const FVector2f Foot=Spot(Hot)+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*Diameter*.5f;
+                            for(int32 Puff=0;Puff<3;++Puff)
+                            {
+                                const float Lift=FMath::Fmod(Rise+Puff/3.f,1.f);
+                                Disc(5,Foot-FVector2f(0.f,14.f*Lift),5.f+4.f*Lift,FLinearColor(.72f,.72f,.70f,.75f*(1.f-Lift)));
+                            }
+                        }
+                    }
+                }
+            }
             for(FLDMinimapStatic::FSite Site:bFinalField?TArray<FLDMinimapStatic::FSite>():Cache.Sites)
             {
+                // Phase 2D: a dormant camp stands nowhere this segment and shows no icon.
+                if(Rotation&&!Site.CampId.IsNone()&&Rotation->IsDormant(Site.CampId)){continue;}
                 // App Spec §5: an Upper camp stands as a Low camp and an Elite or Ancient camp as a Mid camp until its tier
                 // opens (LDCampGrowth::StandInTier).
                 const ELDDemoCampTier SiteTier=Site.Kind==FLDMinimapStatic::ESite::EliteCamp?ELDDemoCampTier::Elite
@@ -1507,6 +1539,14 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             for (const FLDObservedRecoveryOrb& Pack : Frame->RecoveryOrbs)
             {
                 const FVector2f At = Spot(Pack.PositionCm);
+                // Phase 2D 属性回血球: an amber cross, apart from the green recovery cross and the gold rune box.
+                if (Pack.Kind == ELDFieldPickupKind::PointOrb)
+                {
+                    const FLinearColor Amber(1.f, .62f, .05f);
+                    Box(7, At - FVector2f(4.5f, 1.25f), FVector2f(9.f, 2.5f), Amber);
+                    Box(7, At - FVector2f(1.25f, 4.5f), FVector2f(2.5f, 9.f), Amber);
+                    continue;
+                }
                 if (Pack.Kind != ELDFieldPickupKind::Recovery)
                 {
                     Box(7, At - FVector2f(3.f, 3.f), FVector2f(6.f, 6.f), LDBroadcast::Gold);

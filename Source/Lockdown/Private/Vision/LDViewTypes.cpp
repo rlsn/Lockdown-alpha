@@ -691,7 +691,7 @@ bool LDObservation::ValidateView(const FLDWorldView& View, FString& Error)
         bool bDupOrb = false;
         OrbSerials.Add(Orb.Serial, &bDupOrb);
         if (Orb.Serial == 0 || bDupOrb || !IsFiniteObservedPoint(Orb.PositionCm)
-            || uint8(Orb.Kind) > uint8(ELDFieldPickupKind::Damage))
+            || uint8(Orb.Kind) > uint8(ELDFieldPickupKind::PointOrb))
         {
             return FailObservation(Error, TEXT("An observed recovery orb requires a unique nonzero serial and finite position."));
         }

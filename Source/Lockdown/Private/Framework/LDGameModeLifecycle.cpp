@@ -122,8 +122,16 @@ bool ALDGameMode::InitializeAuthorityCore(FString& Error)
         RetireMatchDomains();
         return false;
     }
+    // Phase 2D: the camp rotation of every timed segment, from the pacing seed and the segments' hotspots (InitializePacing).
+    if (!PlanCampActivation(Error))
+    {
+        RetireMatchDomains();
+        return false;
+    }
+    TArray<TArray<FName>> ActiveCamps;
+    for (const FCampPlan& Plan : CampPlans) { ActiveCamps.Add(Plan.Active); }
     // #198 outer §5: the camp markers of the timed field segments, drawn from a seed derived from the airdrop's.
-    if (!LDFieldMarkers::Resolve(*DemoContent, *Registry->GetGeometry(), 0, Airdrop.Schedule.Seed, FieldMarkers, Error))
+    if (!LDFieldMarkers::Resolve(*DemoContent, *Registry->GetGeometry(), 0, Airdrop.Schedule.Seed, FieldMarkers, Error, &ActiveCamps))
     {
         if (Error.IsEmpty()) { Error = TEXT("Camp markers require the registered Demo world geometry."); }
         RetireMatchDomains();
@@ -178,6 +186,10 @@ void ALDGameMode::RetireMatchDomains()
     Airdrop={};
     FieldMarkers={};
     FieldCommissions={};
+    CampPlans.Reset();
+    PointOrbEvents.Reset();
+    PointOrbOwners.Reset();
+    PendingOrbBursts.Reset();
     OwedFieldRewards.Reset();
     LeaderNotice={};
     CaptureTracks.Reset();

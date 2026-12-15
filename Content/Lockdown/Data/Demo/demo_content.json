@@ -794,7 +794,7 @@
       "p2": 3000,
       "unit": "points"
     },
-    "reward_xp": 650
+    "reward_xp": 800
   },
   "camps": {
     "monsters": [
@@ -10007,6 +10007,7 @@
       "bp": 1500,
       "unit": "ratio"
     },
+    "AI.MaxLevelPointXP": 750,
     "AI.ObjectiveEntryHPRatio": {
       "bp": 6000,
       "unit": "ratio"
@@ -10091,7 +10092,7 @@
       }
     ],
     "AIRDROP.Momentum": {
-      "p2": 4000,
+      "p2": 8000,
       "unit": "momentum"
     },
     "AIRDROP.MoveSpeedRatio": {
@@ -10099,7 +10100,7 @@
       "unit": "ratio"
     },
     "AIRDROP.MoveSpeedSec": {
-      "ms": 6000,
+      "ms": 8000,
       "unit": "ms"
     },
     "AIRDROP.PickupRadiusCm": {
@@ -10108,7 +10109,23 @@
       "unit": "cm"
     },
     "AIRDROP.RewardPoints": 2,
-    "AIRDROP.RewardXP": 100,
+    "AIRDROP.RewardXP": 220,
+    "AIRDROP.RewardXPF2": 380,
+    "AIRDROP.RewardXPF3": 550,
+    "BOSS.OrbDelaySec": {
+      "ms": 1200,
+      "unit": "ms"
+    },
+    "BOSS.OrbPickLimit": 2,
+    "BOSS.Orbs": 4,
+    "CAMP.ActiveHotspotShare": {
+      "bp": 4000,
+      "unit": "ratio"
+    },
+    "CAMP.ActiveMinHigh": 4,
+    "CAMP.ActivePerSegment": 32,
+    "CAMP.ActiveQuadrantLower": 1,
+    "CAMP.ActiveQuadrantUpper": 1,
     "CAMP.AncientCards": 2,
     "CAMP.AncientOpenSegment": 3,
     "CAMP.CardBaseLevel": 4,
@@ -10150,11 +10167,15 @@
       "unit": "points"
     },
     "CAMP.GrowthRewardXPRatioPerStage": {
-      "bp": 2500,
+      "bp": 1500,
       "unit": "ratio"
     },
     "CAMP.GrowthStagesPerSegment": 3,
     "CAMP.HighCards": 1,
+    "CAMP.HotspotSmokeLeadSec": {
+      "ms": 15000,
+      "unit": "ms"
+    },
     "CAMP.MidCards": 0,
     "CAMP.ResetArrivalRadiusCm": {
       "denominator": 1,
@@ -10573,7 +10594,9 @@
       }
     ],
     "COMMISSION.BaseXP": 225,
+    "COMMISSION.ElitePoints": 2,
     "COMMISSION.FirstSegment": 2,
+    "COMMISSION.MidPoints": 1,
     "COMMISSION.MidRewardRatio": {
       "bp": 6000,
       "unit": "ratio"
@@ -10892,6 +10915,11 @@
       "ms": 60000,
       "unit": "ms"
     },
+    "FIELD.EventPointOverflowRatio": {
+      "bp": 5000,
+      "unit": "ratio"
+    },
+    "FIELD.EventPointSoftCap": 6,
     "FIELD.MapRecoveryCount": 10,
     "FIELD.MapRecoverySeparationCm": {
       "denominator": 1,
@@ -10999,8 +11027,9 @@
       "ms": 4000,
       "unit": "ms"
     },
-    "GROWTH.MaxLevelPoints": 2,
+    "GROWTH.MaxLevelPoints": 1,
     "GROWTH.MaxLevelPointsXP": 1500,
+    "GROWTH.MaxLevelPointsXPStep": 1500,
     "GROWTH.MilestoneTier1Points": 13,
     "GROWTH.MilestoneTier2Points": 26,
     "GROWTH.MilestoneTier3Points": 39,
@@ -11022,7 +11051,7 @@
       "unit": "ms"
     },
     "LEADER.SurvivalPointSec": {
-      "ms": 120000,
+      "ms": 90000,
       "unit": "ms"
     },
     "LIFE.ProtectionSec": {
@@ -11185,22 +11214,35 @@
       "unit": "ms"
     },
     "OBJECTIVE.ArenaEntrantsPerPoint": 2,
+    "OBJECTIVE.ArenaFloorDamage": {
+      "p2": 100,
+      "unit": "hp"
+    },
+    "OBJECTIVE.ArenaFloorPoints": 2,
     "OBJECTIVE.ArenaPoints": 3,
+    "OBJECTIVE.ArenaPointsMax": 7,
+    "OBJECTIVE.ArenaPointsMin": 5,
     "OBJECTIVE.ArenaRadiusCm": {
       "denominator": 1,
       "numerator": 900,
       "unit": "cm"
     },
+    "OBJECTIVE.ArenaRewardXP": 400,
     "OBJECTIVE.ArenaSec": {
       "ms": 40000,
       "unit": "ms"
     },
-    "OBJECTIVE.FlagPoints": 1,
+    "OBJECTIVE.EscortOrbs": 3,
+    "OBJECTIVE.EscortPoints": 4,
+    "OBJECTIVE.EscortRewardXP": 550,
+    "OBJECTIVE.FlagOrbs": 2,
+    "OBJECTIVE.FlagPoints": 2,
     "OBJECTIVE.FlagRadiusCm": {
       "denominator": 1,
       "numerator": 200,
       "unit": "cm"
     },
+    "OBJECTIVE.FlagRewardXP": 220,
     "OBJECTIVE.FlagSpraySec": {
       "ms": 3000,
       "unit": "ms"
@@ -11212,6 +11254,12 @@
     "OBJECTIVE.StartSec": {
       "ms": 100000,
       "unit": "ms"
+    },
+    "ORB.PointOrbPoints": 1,
+    "ORB.ScatterRadiusCm": {
+      "denominator": 1,
+      "numerator": 300,
+      "unit": "cm"
     },
     "PRESENTATION.FlightFastRatio": {
       "bp": 12500,
@@ -11293,7 +11341,13 @@
       "unit": "ratio"
     },
     "REWARD.BossStatPoints": 2,
+    "REWARD.BountyAssistPoints": 2,
+    "REWARD.BountyAssistWindowSec": {
+      "ms": 8000,
+      "unit": "ms"
+    },
     "REWARD.BountyCardOffer": 3,
+    "REWARD.BountyMaxPoints": 5,
     "REWARD.BountyPoints": 3,
     "REWARD.BountyXP": 150,
     "REWARD.KillPointsPerSegment": 5,
@@ -11747,11 +11801,11 @@
       "bp": 7500,
       "unit": "ratio"
     },
-    "XP.BaseToNext": 90,
-    "XP.IncreasePerLevel": 35,
-    "XP.SteepExtraPerLevel": 40,
+    "XP.BaseToNext": 110,
+    "XP.IncreasePerLevel": 43,
+    "XP.SteepExtraPerLevel": 49,
     "XP.SteepFromLevel": 11,
-    "XP.TailExtraPerLevel": 500,
+    "XP.TailExtraPerLevel": 602,
     "XP.TailFromLevel": 14
   },
   "policies": {
@@ -11785,38 +11839,38 @@
     "xp_start": 0,
     "xp_thresholds": [
       0,
-      90,
-      215,
-      375,
-      570,
-      800,
-      1065,
-      1365,
-      1700,
-      2070,
-      2515,
-      3035,
-      3630,
-      4800,
-      6045,
-      7365
+      110,
+      263,
+      459,
+      698,
+      980,
+      1305,
+      1673,
+      2084,
+      2538,
+      3084,
+      3722,
+      4452,
+      5876,
+      7392,
+      9000
     ],
     "xp_to_next": [
-      90,
-      125,
-      160,
-      195,
-      230,
-      265,
-      300,
-      335,
-      370,
-      445,
-      520,
-      595,
-      1170,
-      1245,
-      1320
+      110,
+      153,
+      196,
+      239,
+      282,
+      325,
+      368,
+      411,
+      454,
+      546,
+      638,
+      730,
+      1424,
+      1516,
+      1608
     ]
   },
   "recipes": [

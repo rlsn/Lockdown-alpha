@@ -318,6 +318,7 @@ def parameter_projection(parameters):
         ("CAMP.GrowthResistPerStage", "CampGrowthResistPerStageP2"), ("CAMP.GrowthRewardXPRatioPerStage", "CampGrowthRewardXPPerStageBp"), ("CAMP.ThornsShare", "CampThornsShareBp"), ("CAMP.ThreatRiskyHPLoss", "CampThreatRiskyHPLossBp"), ("CAMP.ThreatCannotHPLoss", "CampThreatCannotHPLossBp"), ("UNIT.BodySeparationSpeedRatio", "BodySeparationSpeedBp"), ("CAMP.ClearHealMaxRatio", "CampClearHealMaxBp"), ("CAMP.ClearHealFlat", "CampClearHealFlatP2"), ("CAMP.ClearMomentum", "CampClearMomentumP2"), ("CAMP.ClearOrbSec", "CampClearOrbMs"),
         ("AIRDROP.ExpireSec", "AirdropExpireMs"), ("CAMPMARK.RevealSec", "CampMarkRevealMs"), ("COMMISSION.MidRewardRatio", "CommissionMidRewardBp"),
         ("AIRDROP.AnnounceLeadSec", "AirdropAnnounceLeadMs"), ("LEADER.RefreshSec", "LeaderRefreshMs"), ("LEADER.SurvivalPointSec", "LeaderSurvivalPointMs"),
+        ("REWARD.BountyAssistWindowSec", "BountyAssistWindowMs"),
         ("RUNE.GroundSec", "RuneGroundMs"),
         ("RUNE.LowDrop", "RuneLowDropBp"),
         ("RUNE.MidDrop", "RuneMidDropBp"),
@@ -397,6 +398,10 @@ def parameter_projection(parameters):
         ("GROWTH.OpeningPoints", "OpeningPoints"), ("GROWTH.PointsPerLevel", "PointsPerLevel"),
         ("TURF.WinScore", "TurfWinScore"), ("TURF.SprayPoints", "TurfSprayPoints"), ("TURF.SprayPointCap", "TurfSprayPointCap"),
         ("GROWTH.MaxLevelPointsXP", "MaxLevelPointsXP"), ("GROWTH.MaxLevelPoints", "MaxLevelPoints"),
+        ("GROWTH.MaxLevelPointsXPStep", "MaxLevelPointsXPStep"),
+        ("AIRDROP.RewardXPF2", "AirdropRewardXPF2"), ("AIRDROP.RewardXPF3", "AirdropRewardXPF3"),
+        ("COMMISSION.ElitePoints", "CommissionElitePoints"), ("COMMISSION.MidPoints", "CommissionMidPoints"),
+        ("REWARD.BountyMaxPoints", "BountyMaxPoints"), ("REWARD.BountyAssistPoints", "BountyAssistPoints"),
         ("LIFE.SpawnChoiceCount", "SpawnChoiceCount"),
         ("CHAIN.MaxDepth", "ChainMaxDepth"), ("CHAIN.MaxEffectsPerStep", "ChainMaxEffectsPerStep"),
         ("CHAIN.MinKeySteps", "ChainMinKeySteps"),
@@ -506,6 +511,19 @@ def parameter_projection(parameters):
         "FlagRadiusCm": rational(o("FlagRadiusCm")), "FlagSprayMs": scalar(o("FlagSpraySec")), "FlagPoints": o("FlagPoints"),
         "ArenaMs": scalar(o("ArenaSec")), "ArenaRadiusCm": rational(o("ArenaRadiusCm")), "ArenaPoints": o("ArenaPoints"),
         "ArenaEntrantsPerPoint": o("ArenaEntrantsPerPoint"),
+        "FlagRewardXP": o("FlagRewardXP"), "FlagOrbs": o("FlagOrbs"), "ArenaRewardXP": o("ArenaRewardXP"),
+        "ArenaPointsMin": o("ArenaPointsMin"), "ArenaPointsMax": o("ArenaPointsMax"), "ArenaFloorPoints": o("ArenaFloorPoints"),
+        "ArenaFloorDamageP2": scalar(o("ArenaFloorDamage")), "EscortPoints": o("EscortPoints"),
+        "EscortRewardXP": o("EscortRewardXP"), "EscortOrbs": o("EscortOrbs"),
+    }
+    result["Economy"] = {
+        "ActivePerSegment": parameters["CAMP.ActivePerSegment"], "ActiveHotspotShareBp": scalar(parameters["CAMP.ActiveHotspotShare"]),
+        "ActiveMinHigh": parameters["CAMP.ActiveMinHigh"], "ActiveQuadrantUpper": parameters["CAMP.ActiveQuadrantUpper"],
+        "ActiveQuadrantLower": parameters["CAMP.ActiveQuadrantLower"], "HotspotSmokeLeadMs": scalar(parameters["CAMP.HotspotSmokeLeadSec"]),
+        "BossOrbDelayMs": scalar(parameters["BOSS.OrbDelaySec"]), "BossOrbs": parameters["BOSS.Orbs"],
+        "BossOrbPickLimit": parameters["BOSS.OrbPickLimit"], "PointOrbPoints": parameters["ORB.PointOrbPoints"],
+        "OrbScatterRadiusCm": rational(parameters["ORB.ScatterRadiusCm"]), "EventPointSoftCap": parameters["FIELD.EventPointSoftCap"],
+        "EventPointOverflowBp": scalar(parameters["FIELD.EventPointOverflowRatio"]),
     }
     d = lambda key: parameters["DAILY." + key]
     result["Daily"] = {
@@ -559,6 +577,7 @@ def parameter_projection(parameters):
     result["AI"]["BreakoutChanceBp"] = scalar(parameters["AI.BreakoutChance"])
     result["AI"]["BreakoutCardScore"] = parameters["AI.BreakoutCardScore"]
     result["AI"]["XPBonusBp"] = scalar(parameters["AI.XPBonus"])
+    result["AI"]["MaxLevelPointXP"] = parameters["AI.MaxLevelPointXP"]
     result["AI"]["DodgeChanceBp"] = scalar(parameters["AI.DodgeChance"])
     result["AI"]["EnemyGroundPathCostBp"] = scalar(parameters["AI.EnemyGroundPathCost"])
     result["AI"]["ObjectiveEntryHPBp"] = scalar(parameters["AI.ObjectiveEntryHPRatio"])

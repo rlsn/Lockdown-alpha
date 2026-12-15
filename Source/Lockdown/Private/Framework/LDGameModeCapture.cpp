@@ -820,8 +820,26 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
     {
         View.Airdrop = Airdrop.View();
         View.Leader = LeaderNotice.View();
+        View.Leader.BountyPool = uint8(FMath::Clamp(BountyPoolOf(View.Leader.Leader), 0, 255));
+        View.Leader.RunnerUpBountyPool = uint8(FMath::Clamp(BountyPoolOf(View.Leader.RunnerUp), 0, 255));
         View.Boss = Camps ? Camps->BossView() : FLDBossView();
         FieldMarkers.View(View.Markers);
+        // Phase 2D: the running timed segment's camp plan, or in a rest the coming one's.
+        const int32 PlanSegment = Timeline.GetStage() == ELDMatchStage::Field ? int32(Timeline.GetFieldSegment())
+            : Timeline.GetStage() == ELDMatchStage::Rest ? int32(Timeline.GetRestIndex()) : INDEX_NONE;
+        if (CampPlans.IsValidIndex(PlanSegment))
+        {
+            const FCampPlan& Plan = CampPlans[PlanSegment];
+            FLDCampActivationView& Rotation = View.CampActivation;
+            Rotation.bPlanned = true;
+            Rotation.Segment = uint8(PlanSegment);
+            Rotation.ActiveCamps = Plan.Active;
+            Rotation.Hotspots = Plan.Hotspots;
+            Rotation.HotRadiusCm = float(Plan.HotRadiusCm);
+            const int64 Lead = DemoContent ? DemoContent->Get().Parameters.Economy.HotspotSmokeLeadMs : 0;
+            Rotation.SmokeUntilT = Plan.HotspotOpensT;
+            Rotation.SmokeFromT = FMath::Max<int64>(0, Plan.HotspotOpensT - Lead);
+        }
         // P6: the current (or last) mid-field objective and the delivery lockers out now.
         View.Objective = Objective.View;
         Lockers.View(GetFieldNowMs(), View.Lockers);

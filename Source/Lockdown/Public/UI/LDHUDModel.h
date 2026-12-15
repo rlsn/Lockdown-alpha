@@ -217,10 +217,10 @@ namespace LDHUD
         bool bMax=false;
     };
     // Thresholds are cumulative XP from the approved progression; the cap shows MAX instead of an eleventh level. At the cap
-    // XP still buys GROWTH.MaxLevelPoints per full MaxLevelPointsXP past the top threshold: with both given, the bar is the
-    // progress to the next of those points.
+    // XP still buys GROWTH.MaxLevelPoints per overflow step past the top threshold (the Phase 2D ladder: MaxLevelPointsXp,
+    // then MaxLevelPointsXpStep more for each next step): with both given, the bar is the progress to the next grant.
     LOCKDOWN_API FLevelView Level(int32 Level,int32 MaxLevel,int64 CumulativeXp,int64 LevelThresholdXp,bool bHasNext,int64 NextThresholdXp,
-        int64 MaxLevelPointsXp=0,int32 MaxLevelPoints=0);
+        int64 MaxLevelPointsXp=0,int32 MaxLevelPoints=0,int64 MaxLevelPointsXpStep=0);
     // FL-03: a camp member's growth stage, read back from its public max health: the one stage whose grown body (with the
     // spawn's affix terms) has exactly that health. INDEX_NONE when none matches (a camp card changed it) or data is missing.
     LOCKDOWN_API int32 CampStageOf(const FLDDemoContentDefinitions* Content,const FLDDemoMonsterDefinition& Base,ELDCampAffix Affix,bool bPeddler,
@@ -431,11 +431,12 @@ namespace LDHUD
     LOCKDOWN_API FLinearColor MarkerColor();
     // D3: the personal commission colour (own camps only), kept apart from the public marker violet.
     LOCKDOWN_API FLinearColor CommissionColor();
-    // D27 (#79): the public 上热搜 line: who is named and the bounty points his killer takes; the own player is told that his
-    // place is public and how often staying alive on the list pays a point (numbers from content, left out without it).
-    // Empty when nobody is named.
+    // D27 (#79) / Phase 2D: the public 上热搜 line: who is named and the bounty his killer takes (its saved Pool clamped to
+    // REWARD.BountyPoints..BountyMaxPoints, with the bounty assist share); the own player is told that his place is public
+    // and how often staying alive on the list adds a pool point (numbers from content, left out without it). Empty when
+    // nobody is named.
     LOCKDOWN_API FString LeaderLine(const FGuid& Trending,const FGuid& Self,const FString& LeaderName,
-        const FLDDemoContentDefinitions* Content=nullptr);
+        const FLDDemoContentDefinitions* Content=nullptr,int32 Pool=0);
     // Public contender death notice; names come from the public roster and camp tiers from approved display text.
     // A contender kill lists its assisters after the line (AssisterNames in the notice's order).
     LOCKDOWN_API FString KillLine(const FLDKillNotice& Notice,const FString& VictimName,const FString& KillerName,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const TArray<FString>& AssisterNames=TArray<FString>());

@@ -3070,7 +3070,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     if(Progression)
     {
         Level=LDHUD::Level(Progression->Level,Progression->MaxLevel,Progression->CumulativeXP,Progression->LevelThresholdXP,Progression->bHasNextThreshold,
-            Progression->NextThresholdXP,Content?Content->Parameters.MaxLevelPointsXP:0,Content?int32(Content->Parameters.MaxLevelPoints):0);
+            Progression->NextThresholdXP,Content?Content->Parameters.MaxLevelPointsXP:0,Content?int32(Content->Parameters.MaxLevelPoints):0,
+            Content?Content->Parameters.MaxLevelPointsXPStep:0);
     }
     else{Level.Level=TEXT("等级 —");Level.Experience=TEXT("成长数据同步中");}
     LevelBar->SetPercent(Level.Fraction);

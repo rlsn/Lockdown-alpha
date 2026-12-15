@@ -8,16 +8,16 @@
 
 struct FLDDemoContentParameters;
 
-// D3 personal commissions (approved design). In each timed field segment s >= COMMISSION.FirstSegment, at the camp
-// marker reveal (CAMPMARK.RevealSec into it), every present contender is privately commissioned one camp standing as
-// Elite there plus two camps standing as High there, drawn independently per contender (several may race for one camp)
-// and never one of that segment's public camp markers. Only the commission's owner sees it. A route completes when its
-// owner is the clearing death's credit owner of its Elite camp (full reward), or of both its High camps within the
-// segment (COMMISSION.MidRewardRatio of the full reward, floored); the first completed route ends the commission. The
-// full reward is COMMISSION.BaseXP grown like a camp's XP reward for the segment's camp growth stage
-// (LDCampGrowth::RewardXP). When anyone else (or nobody) clears an open commission camp first, that camp's route becomes
-// void. A commission whose routes are both void, or that is unfinished at its segment's end (the following rest),
-// expires. The final field has none.
+// D3 personal commissions (approved design, Phase 2D rework). In each timed field segment s >= COMMISSION.FirstSegment, at
+// the camp marker reveal (CAMPMARK.RevealSec into it), every present contender is privately commissioned one camp standing as
+// Elite there plus two camps standing as High there (all among the segment's active camps), drawn independently per
+// contender (several may race for one camp) and never one of that segment's public camp markers. Only the commission's owner
+// sees it. Phase 2D 先清先结: the first of them its owner clears (the clearing death's credit owner) completes the commission:
+// the Elite camp pays the full reward and COMMISSION.ElitePoints, either High camp COMMISSION.MidRewardRatio of it (floored)
+// and COMMISSION.MidPoints. The full reward is COMMISSION.BaseXP grown like a camp's XP reward for the segment's camp growth
+// stage (LDCampGrowth::RewardXP). When anyone else (or nobody) clears an open commission camp first, that camp becomes void
+// (the Elite route with it; a High camp alone, the other still counts). A commission whose camps are all void, or that is
+// unfinished at its segment's end (the following rest), expires. The final field has none.
 namespace LDFieldCommissions
 {
     // Seats are roster positions; a serial keeps 16 per segment.
@@ -40,6 +40,9 @@ struct FLDCommissionSlot
 {
     LDFieldMarkers::FCandidate Camp;
     bool bDone = false;
+    // Phase 2D: this High camp alone was cleared by someone else first (the other High camp still counts).
+    bool bVoid = false;
+    FGuid VoidBy;
     bool IsSet() const { return !Camp.CampId.IsNone(); }
 };
 

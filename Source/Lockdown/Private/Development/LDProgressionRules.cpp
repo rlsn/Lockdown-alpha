@@ -297,7 +297,8 @@ ELDGrowthReason LDProgression::EarnedPoints(const FLDDemoContentDefinitions& Con
     {
         return Reason;
     }
-    if (XPLevel != Level || P.OpeningPoints < 0 || P.PointsPerLevel < 0 || P.MaxLevelPoints < 0 || P.MaxLevelPointsXP <= 0)
+    if (XPLevel != Level || P.OpeningPoints < 0 || P.PointsPerLevel < 0 || P.MaxLevelPoints < 0 || P.MaxLevelPointsXP <= 0
+        || P.MaxLevelPointsXPStep < 0)
     {
         return ELDGrowthReason::DataInvalid;
     }
@@ -308,8 +309,9 @@ ELDGrowthReason LDProgression::EarnedPoints(const FLDDemoContentDefinitions& Con
     }
     if (int32(Level) == Progression.MaxLevel)
     {
-        // Every full MaxLevelPointsXP past the top threshold grants MaxLevelPoints more; XP keeps accumulating.
-        Grants = (XP - Progression.XPThresholds[Progression.MaxLevel - 1]) / P.MaxLevelPointsXP;
+        // Phase 2D ladder: each overflow step past the top threshold grants MaxLevelPoints and costs MaxLevelPointsXPStep
+        // more than the one before; XP keeps accumulating.
+        Grants = OverflowGrants(P.MaxLevelPointsXP, P.MaxLevelPointsXPStep, XP - Progression.XPThresholds[Progression.MaxLevel - 1]);
         if (!ProgressionCheckedMul(P.MaxLevelPoints, Grants, Extra) || !ProgressionCheckedAdd(Earned, Extra, Earned))
         {
             return ELDGrowthReason::ArithmeticOverflow;
@@ -317,6 +319,39 @@ ELDGrowthReason LDProgression::EarnedPoints(const FLDDemoContentDefinitions& Con
     }
     Out = Earned;
     return ELDGrowthReason::None;
+}
+
+int64 LDProgression::CapEventPoints(int64 Before, int64 Raw, int64 Cap, int64 OverBp)
+{
+    if (Raw <= 0) { return 0; }
+    Before = FMath::Max<int64>(0, Before);
+    const auto Kept = [Cap, OverBp](int64 Total)
+    {
+        const int64 Over = FMath::Max<int64>(0, Total - FMath::Max<int64>(0, Cap));
+        return Total - Over + Over / 10000 * OverBp + Over % 10000 * OverBp / 10000;
+    };
+    return FMath::Max<int64>(0, Kept(Before + Raw) - Kept(Before));
+}
+
+int64 LDProgression::OverflowStepStartXP(int64 FirstXP, int64 StepXP, int64 Grant)
+{
+    // Grant k (0-based) starts after k steps: k x First + k (k - 1) / 2 x Step, saturating at MAX_int64.
+    if (Grant <= 0 || FirstXP <= 0 || StepXP < 0) { return 0; }
+    const double Exact = double(Grant) * double(FirstXP) + double(Grant) * double(Grant - 1) / 2. * double(StepXP);
+    if (Exact >= 9.e18) { return MAX_int64; }
+    return Grant * FirstXP + Grant * (Grant - 1) / 2 * StepXP;
+}
+
+int64 LDProgression::OverflowGrants(int64 FirstXP, int64 StepXP, int64 OverflowXP)
+{
+    if (OverflowXP <= 0 || FirstXP <= 0 || StepXP < 0) { return 0; }
+    if (StepXP == 0) { return OverflowXP / FirstXP; }
+    // The largest k with OverflowStepStartXP(k) <= OverflowXP; the root bounds the search to a handful of steps.
+    const double A = double(StepXP) / 2., B = double(FirstXP) - double(StepXP) / 2.;
+    int64 Grants = FMath::Max<int64>(0, int64((-B + FMath::Sqrt(B * B + 4. * A * double(OverflowXP))) / (2. * A)) - 1);
+    while (OverflowStepStartXP(FirstXP, StepXP, Grants + 1) <= OverflowXP) { ++Grants; }
+    while (Grants > 0 && OverflowStepStartXP(FirstXP, StepXP, Grants) > OverflowXP) { --Grants; }
+    return Grants;
 }
 
 ELDGrowthReason LDProgression::UnspentPoints(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int64 XP,
@@ -2092,9 +2127,13 @@ ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& 
     case ELDFieldRewardKind::FridgeOffer: return Points(P.Affix.FridgePoints);
     case ELDFieldRewardKind::BonusOffer: return Points(P.Affix.BonusPoints);
     case ELDFieldRewardKind::FinalSpray: return Points(P.TurfSprayPoints);
-    case ELDFieldRewardKind::BossKill:
-        Out.Result = ELDFieldRewardResult::StatBonus;
-        return ELDGrowthReason::None;
+    // Phase 2D: the Boss's last hit pays REWARD.BossStatPoints attribute points (no longer that many in every stat).
+    case ELDFieldRewardKind::BossKill: return Points(P.BossStatPoints);
+    case ELDFieldRewardKind::ArenaFloor: return Points(P.Objective.ArenaFloorPoints);
+    case ELDFieldRewardKind::Escort: return Points(P.Objective.EscortPoints);
+    case ELDFieldRewardKind::PointOrb: return Points(P.Economy.PointOrbPoints);
+    case ELDFieldRewardKind::CommissionElite: return Points(P.CommissionElitePoints);
+    case ELDFieldRewardKind::CommissionMid: return Points(P.CommissionMidPoints);
     case ELDFieldRewardKind::BountyOffer:
         Out.Result = ELDFieldRewardResult::CardOffer;
         Out.OfferSource = ELDCardOfferSource::Bounty;
@@ -2131,7 +2170,7 @@ ELDGrowthReason LDProgression::ApplyFieldGrant(const FLDDemoContentDefinitions& 
         break;
     }
     case ELDFieldRewardResult::Points:
-        if (Grant.Points <= 0 || Build.AwardedPoints > MAX_int64 - Grant.Points) { return ELDGrowthReason::ArithmeticOverflow; }
+        if (Grant.Points < 0 || Build.AwardedPoints > MAX_int64 - Grant.Points) { return ELDGrowthReason::ArithmeticOverflow; }
         Build.AwardedPoints += Grant.Points;
         break;
     // The Boss kill: REWARD.BossStatPoints allocated points in every stat.

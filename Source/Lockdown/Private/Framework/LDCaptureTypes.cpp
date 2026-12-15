@@ -138,6 +138,13 @@ bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString&
         { return FailCaptureView(Error, TEXT("A camp marker does not match its segment, kind, phase or the field clock.")); }
     }
     const FLDBossView& Boss = View.Boss;
+    // Phase 2D: a camp plan names a timed segment, finite hotspots and a finite hot zone, and its smoke window is ordered.
+    const FLDCampActivationView& Rotation = View.CampActivation;
+    if ((Rotation.bPlanned ? (Rotation.Segment >= FLDTimelineParameters::TimedSegments || Rotation.ActiveCamps.Num() > 256
+            || Rotation.ActiveCamps.Contains(NAME_None) || Rotation.Hotspots.ContainsByPredicate([](const FVector& At) { return At.ContainsNaN(); })
+            || !FMath::IsFinite(Rotation.HotRadiusCm) || Rotation.HotRadiusCm < 0.f || Rotation.SmokeFromT < 0 || Rotation.SmokeUntilT < Rotation.SmokeFromT)
+        : (!Rotation.ActiveCamps.IsEmpty() || !Rotation.Hotspots.IsEmpty() || Rotation.HotRadiusCm != 0.f)))
+    { return FailCaptureView(Error, TEXT("The camp rotation does not name a timed segment, its camps or a finite hot zone.")); }
     if (Boss.Phase == ELDBossPhase::None ? (Boss.AppearAtMs != 0 || Boss.LeaveAtMs != 0 || Boss.KilledBy.IsValid() || Boss.DownAtMs != 0)
         : (Boss.AppearAtMs <= 0 || Boss.LeaveAtMs <= Boss.AppearAtMs || uint8(Boss.Phase) > uint8(ELDBossPhase::Left)
             // A blocked appearance stays Pending past its time and retries; Pending never names a killer.
@@ -179,7 +186,7 @@ bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString&
         if (View.CircleState != ELDCircleState::NotOpen || View.ResultId.IsValid()
             || View.ServerNowMs || View.StartedAtMs || View.OpenAtMs || View.CaptureEpoch || bDrop
             || Named.Leader.IsValid() || Boss.Phase != ELDBossPhase::None || Line.Stage != ELDMatchStage::None
-            || !View.Markers.IsEmpty())
+            || !View.Markers.IsEmpty() || Rotation.bPlanned)
         { return FailCaptureView(Error, TEXT("Rooms outside an active match publish no spray state.")); }
         break;
     }

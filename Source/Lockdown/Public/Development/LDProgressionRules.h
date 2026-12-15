@@ -155,6 +155,9 @@ struct FLDProgressionState
     FLDShopState Shop;
     // Contender kills rewarded in each field segment: the first REWARD.KillPointsPerSegment pay one stat point each.
     uint8 PvPKillsInSegment[4] = {};
+    // Phase 2D: the raw event points received in each timed field segment, the running total the event point soft cap
+    // (FIELD.EventPointSoftCap) reads.
+    int64 EventPointsInSegment[4] = {};
 };
 
 namespace LDProgression
@@ -217,8 +220,17 @@ namespace LDProgression
         FRewardAmounts& Out);
 
     // Points earned by a contender at Level with cumulative XP: GROWTH.OpeningPoints, GROWTH.PointsPerLevel for every level
-    // crossed, at the top level GROWTH.MaxLevelPoints for every full GROWTH.MaxLevelPointsXP past its threshold.
+    // crossed, at the top level GROWTH.MaxLevelPoints for every overflow step past its threshold (OverflowGrants).
     LOCKDOWN_API ELDGrowthReason EarnedPoints(const FLDDemoContentDefinitions& Content, uint8 Level, int64 XP, int64& Out);
+    // Phase 2D overflow ladder: the k-th grant (1-based) needs FirstXP + (k - 1) x StepXP more XP than the one before
+    // (1,500 / 3,000 / 4,500 ...). OverflowStepStartXP: the overflow XP at which grant Grant + 1's step starts (0 for the
+    // first, saturating). OverflowGrants: how many grants OverflowXP past the top threshold has paid.
+    LOCKDOWN_API int64 OverflowStepStartXP(int64 FirstXP, int64 StepXP, int64 Grant);
+    LOCKDOWN_API int64 OverflowGrants(int64 FirstXP, int64 StepXP, int64 OverflowXP);
+    // Phase 2D event point soft cap (FIELD.EventPointSoftCap / EventPointOverflowRatio): the points a contender keeps of Raw
+    // more event points in a segment where it already received Before raw ones; past Cap the running total pays OverBp of
+    // itself, rounded down over the total.
+    LOCKDOWN_API int64 CapEventPoints(int64 Before, int64 Raw, int64 Cap, int64 OverBp);
     // Earned (with the awarded points) minus allocated and minus what the shop took; AuthorityFault when they exceed what was
     // earned.
     LOCKDOWN_API ELDGrowthReason UnspentPoints(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int64 XP,
@@ -484,8 +496,10 @@ namespace LDProgression
         ELDFieldRewardResult Result = ELDFieldRewardResult::None;
         // CardOffer: the source the queued offer carries (its size).
         ELDCardOfferSource OfferSource = ELDCardOfferSource::FieldReward;
-        // Points: the attribute points the reward adds to the awarded ones.
+        // Points: the attribute points the reward adds to the awarded ones (after the Phase 2D event point soft cap; zero
+        // when the cap kept none), and RawPoints what the event paid before that cap.
         int64 Points = 0;
+        int64 RawPoints = 0;
     };
     // The number of cards an offer of Source shows: CARDS.OfferSize, or a P6 source's own size.
     // Card offers queued by levelling from Before to After: one per level crossed that CARDS.OfferEveryLevels divides.

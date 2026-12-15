@@ -176,8 +176,6 @@ public:
     void DropCampPickups(const FVector& PositionCm, FName CampId, ELDDemoCampTier Tier);
     bool ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FString& Error);
     const TArray<FLDRecoveryOrbView>& GetRecoveryOrbs() const { return RecoveryOrbs; }
-    // Transactions: grants the trending survival points counted so far; one that fails stays owed.
-    bool PayTrendingPoints(const FLDGameplayWritePermit& Permit, FString& Error);
     // Driver step planning: the next airdrop announcement or landing boundary, MAX_int64 when none.
     int64 NextAirdropDueMs() const;
     // #198 outer §5 camp markers (World/LDFieldMarkers.h, Framework/LDGameModeFieldMarkers.cpp), keyed to field progress T.
@@ -249,6 +247,21 @@ public:
     ELDSpawnChoiceResult ChooseSpawnForAI(const FGuid& Contender);
     // Spec §10.4: whether a committed death was a trending contender's (its killer and assisters take the bounty).
     bool IsBountyDeath(const FLDDeathKey& Key) const { return BountyDeaths.Contains(Key); }
+    // Phase 2D bounty pool: the points a trending contender's death pays its killer, its saved pool clamped to
+    // REWARD.BountyPoints..BountyMaxPoints (0 for any other death).
+    int64 BountyPointsOf(const FLDDeathKey& Key) const;
+    // Phase 2D: the bounty pool a trending contender has saved up now (LEADER.SurvivalPointSec per point), 0 for anyone else.
+    int32 BountyPoolOf(const FGuid& Contender) const;
+    // Phase 2D 饥饿猎场 (World/LDCampActivation.h): the camps that stand in timed field segment Segment (0-based); null when
+    // the match plans none (the test field stands every camp).
+    const TArray<FName>* ActiveCampsOf(uint8 Segment) const;
+    // Phase 2D headline events: pays Recipient the headline (XP and Kind's points) through PayFieldReward, then bursts Orbs
+    // point orbs (属性回血球) around CentreCm onto legal ground; one contender picks at most PickLimit of them (0: any).
+    bool PayEventHeadline(const FGuid& Recipient, FName Event, uint64 Serial, int64 XP, ELDFieldRewardKind Kind,
+        const FVector& CentreCm, int32 Orbs, int32 PickLimit, const FLDGameplayWritePermit& Permit, FString& Error, int32 PointScale = 1);
+    // Bursts Count point orbs of the event (Event, Serial) around CentreCm, at most PickLimit per contender (0: any). DelayMs
+    // of field progress later when positive (the Boss's fall), else now.
+    void BurstPointOrbs(FName Event, uint64 Serial, const FVector& CentreCm, int32 Count, int32 PickLimit, int64 DelayMs = 0);
     // Whether a contender of this match is an opponent AI (AI.XPBonus scales its XP).
     bool IsOpponentAI(const FGuid& ContenderId) const;
     // A world owner (the camp director's Boss) changed what the public match view shows.
@@ -635,14 +648,42 @@ private:
     TArray<FLDOwedFieldReward> OwedFieldRewards;
     bool CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const FLDGameplayWritePermit& Permit, FString& Error);
     FLDLeaderState LeaderNotice;
-    // The current trending leader's unbroken run (since its first refresh as leader) and how many survival points it has
-    // been paid for it; another leader or a death starts over.
-    // LEADER.SurvivalPointSec: each trending contender's unbroken run (field ms it began, points owed so far) and the points
-    // owed but not yet granted; RespawnsAndWorld counts them, Transactions grants them (PayTrendingPoints).
+    // LEADER.SurvivalPointSec (Phase 2D bounty pool): each trending contender's unbroken run (field ms it began, pool points
+    // saved so far); leaving the trending set or dying ends the run. RespawnsAndWorld counts them.
     struct FTrendingRun { int64 SinceMs = 0; int32 Counted = 0; };
     TMap<FGuid, FTrendingRun> TrendingRuns;
-    struct FTrendingPoint { FGuid Contender; FGuid AwardId; };
-    TArray<FTrendingPoint> TrendingPointsOwed;
+    // Phase 2D: a trending contender's run saves one bounty pool point per LEADER.SurvivalPointSec (FTrendingRun::Counted);
+    // its death latches the pool here for the killer's reward.
+    TMap<FLDDeathKey, int32> BountyPools;
+    // Phase 2D 饥饿猎场: the plan of each timed field segment (index 0..2): its active camps (id order), its hotspot
+    // centres and the hot zone radius, and when its hotspot opens (field T) for the minimap's smoke column.
+    struct FCampPlan
+    {
+        TArray<FName> Active;
+        TArray<FVector> Hotspots;
+        double HotRadiusCm = 0;
+        int64 HotspotOpensT = 0;
+    };
+    TArray<FCampPlan> CampPlans;
+    bool PlanCampActivation(FString& Error);
+    // Phase 2D point orbs: the event each live orb (by serial) belongs to (World/LDFieldPacing.h FLDPointOrbEvent); a burst
+    // waiting for its field T (the Boss's fall).
+    TArray<FLDPointOrbEvent> PointOrbEvents;
+    TMap<uint64, int32> PointOrbOwners;
+    struct FPendingOrbBurst
+    {
+        int64 DueT = 0;
+        FName Event;
+        uint64 Serial = 0;
+        FVector CentreCm = FVector::ZeroVector;
+        int32 Count = 0;
+        int32 PickLimit = 0;
+    };
+    TArray<FPendingOrbBurst> PendingOrbBursts;
+    void BurstPointOrbsNow(const FPendingOrbBurst& Burst);
+    // Phase 2D arena: the entrants (besides the winner) whose damage inside reached the floor at the close, paid their
+    // floor share at the next Transactions boundary.
+    TArray<FGuid> ArenaFloorOwed;
     // ---- P6 field pacing state (Framework/LDGameModePacing.cpp) ----
     // APP_SPEC §2.1 hotspots: the voted hotspot of each segment, the vote of the current (or last) rest, and the periodic
     // triggers of the running segment.

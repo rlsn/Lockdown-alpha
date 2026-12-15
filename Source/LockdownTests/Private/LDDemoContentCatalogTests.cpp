@@ -1333,7 +1333,7 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The timed fields last 180, 240 and 300 s"), Definitions.Parameters.FieldSegmentsMs == TArray<int64>({180000, 240000, 300000}));
     const FLDDemoContentParameters& P = Definitions.Parameters;
     TestTrue(TEXT("Growth points and the build safe window are the approved values"),
-        P.OpeningPoints == 3 && P.PointsPerLevel == 3 && P.MaxLevelPointsXP == 1500 && P.MaxLevelPoints == 2 && P.BuildSafeWindowMs == 4000);
+        P.OpeningPoints == 3 && P.PointsPerLevel == 3 && P.MaxLevelPointsXP == 1500 && P.MaxLevelPoints == 1 && P.MaxLevelPointsXPStep == 1500 && P.BuildSafeWindowMs == 4000);
     TestTrue(TEXT("Blank direct damage and generic skill amounts have distinct steps"),
         P.BlankDamageGrowthPerLevelBp == 2050 && P.SkillGrowthPerLevelBp == 900 && P.SkillRanks.CooldownFloorMs == 300);
 

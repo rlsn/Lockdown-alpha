@@ -237,10 +237,11 @@ bool FLDAirdropApprovedScheduleTest::RunTest(const FString& Parameters)
     const auto& P = Catalog->Get().Parameters;
     bool bGood = TestTrue(TEXT("The approved landings are T=45/124/240/345/495/626 s"),
         P.AirdropLandMs == TArray<int64>({45000, 124000, 240000, 345000, 495000, 626000}));
-    bGood &= TestTrue(TEXT("Announced 15 s early, gone 30 s after landing, 100 XP and the approved reward effects"),
-        P.AirdropAnnounceLeadMs == 15000 && P.AirdropExpireMs == 30000 && P.AirdropRewardXP == 100
-        && P.AirdropHealMaxHPBp == 2000 && P.AirdropMomentumP2 == 4000 && P.AirdropMoveSpeedBp == 2000
-        && P.AirdropMoveSpeedMs == 6000);
+    bGood &= TestTrue(TEXT("Announced 15 s early, gone 30 s after landing, 220/380/550 XP by field and the approved reward effects"),
+        P.AirdropAnnounceLeadMs == 15000 && P.AirdropExpireMs == 30000 && P.AirdropRewardXP == 220
+        && P.AirdropRewardXPF2 == 380 && P.AirdropRewardXPF3 == 550
+        && P.AirdropHealMaxHPBp == 2000 && P.AirdropMomentumP2 == 8000 && P.AirdropMoveSpeedBp == 2000
+        && P.AirdropMoveSpeedMs == 8000);
     FLDAirdropState State = LDAirdropTests::MakeState();
     State.Schedule.StartedAtMs = 0;
     State.Schedule.LandMs = P.AirdropLandMs;

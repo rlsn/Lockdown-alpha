@@ -85,6 +85,25 @@ bool FLDObjectiveState::Begin(const FLDDemoContentParameters& Parameters, TConst
     return true;
 }
 
+void FLDObjectiveState::SegmentHotspots(int32 Segment, TArray<FVector>& Out) const
+{
+    Out.Reset();
+    if (!IsActive() || !SegmentStartsMs.IsValidIndex(Segment)) { return; }
+    switch (LDFieldPacing::KindOfSegment(Segment))
+    {
+    case ELDObjectiveKind::Arena: Out.Add(ArenaCentreCm); break;
+    case ELDObjectiveKind::MiniFlag:
+        if (!MiniFlags.IsEmpty()) { Out.Add(MiniFlags[LDFieldPacing::Draw(Seed, uint64(Segment + 1), MiniFlags.Num())].PositionCm); }
+        break;
+    default: break;
+    }
+}
+
+int64 FLDObjectiveState::SegmentOpensT(int32 Segment) const
+{
+    return IsActive() && SegmentStartsMs.IsValidIndex(Segment) ? SegmentStartsMs[Segment] + StartMs : 0;
+}
+
 int64 FLDObjectiveState::NextDueT(int64 NowT) const
 {
     if (!IsActive()) { return MAX_int64; }

@@ -110,7 +110,8 @@ namespace LDFieldMarkers
     // Candidates from the approved camp roster (per timed segment, the camps standing as High and as Elite there), the
     // flagpole as the map centre, MATCH.FieldSegmentSec and CAMPMARK.RevealSec, for the timed segments of a match whose field progress
     // starts at StartedAtMs. The seed derives from the server-only airdrop seed (so a build evaluation replays it). No
-    // fallback values.
+    // fallback values. Phase 2D: with ActiveBySegment (one active camp list per timed segment, World/LDCampActivation.h) a
+    // segment draws only among its active camps.
     LOCKDOWN_API bool Resolve(const FLDDemoContentSnapshot& Content, const FLDDemoWorldGeometry& Geometry, int64 StartedAtMs,
-        uint64 AirdropSeed, FLDFieldMarkerState& Out, FString& Error);
+        uint64 AirdropSeed, FLDFieldMarkerState& Out, FString& Error, const TArray<TArray<FName>>* ActiveBySegment = nullptr);
 }

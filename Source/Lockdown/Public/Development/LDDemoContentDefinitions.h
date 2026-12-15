@@ -101,6 +101,9 @@ struct FLDDemoAIParameters
     UPROPERTY() int64 CardSkipChanceBp = 0;
     // Every XP grant an opponent AI receives (camps, commissions, kills, events) grows by this share (AI.XPBonus).
     UPROPERTY() int64 XPBonusBp = 0;
+    // The XP an attribute point is worth to an AI at the top level (AI.MaxLevelPointXP), its own valuation independent of
+    // the overflow ladder (GROWTH.MaxLevelPointsXP / MaxLevelPointsXPStep), which only pays points.
+    UPROPERTY() int64 MaxLevelPointXP = 0;
 };
 
 // Build cards (spec §3.12): capacity CapacityBase + floor((level - 1) / LevelsPerSlot); every offer shows OfferSize cards
@@ -208,12 +211,59 @@ struct FLDDemoObjectiveParameters
     UPROPERTY() FLDDemoRational ArenaRadiusCm;
     UPROPERTY() int32 ArenaPoints = 0;
     UPROPERTY() int32 ArenaEntrantsPerPoint = 0;
+    // Phase 2D headline rewards: a sprayed mini flag pays FlagRewardXP with its FlagPoints and scatters FlagOrbs point orbs;
+    // the arena winner takes ArenaRewardXP with ArenaWinnerPoints clamped to [ArenaPointsMin, ArenaPointsMax], and every
+    // other entrant who dealt at least ArenaFloorDamageP2 inside keeps ArenaFloorPoints; the F3 escort (Phase 2B) pays its
+    // deliverer EscortRewardXP with EscortPoints and scatters EscortOrbs.
+    UPROPERTY() int64 FlagRewardXP = 0;
+    UPROPERTY() int32 FlagOrbs = 0;
+    UPROPERTY() int64 ArenaRewardXP = 0;
+    UPROPERTY() int32 ArenaPointsMin = 0;
+    UPROPERTY() int32 ArenaPointsMax = 0;
+    UPROPERTY() int32 ArenaFloorPoints = 0;
+    UPROPERTY() int64 ArenaFloorDamageP2 = 0;
+    UPROPERTY() int32 EscortPoints = 0;
+    UPROPERTY() int64 EscortRewardXP = 0;
+    UPROPERTY() int32 EscortOrbs = 0;
 
+    // The approved base formula (ArenaPoints + one per full ArenaEntrantsPerPoint entrants) clamped to the headline range.
     int64 ArenaWinnerPoints(int32 Entrants) const
     {
-        return Entrants > 0 && ArenaPoints > 0 && ArenaEntrantsPerPoint > 0
-            ? int64(ArenaPoints) + Entrants / ArenaEntrantsPerPoint : 0;
+        if (Entrants <= 0 || ArenaPoints <= 0 || ArenaEntrantsPerPoint <= 0) { return 0; }
+        const int64 Base = int64(ArenaPoints) + Entrants / ArenaEntrantsPerPoint;
+        return ArenaPointsMin > 0 && ArenaPointsMax >= ArenaPointsMin ? FMath::Clamp<int64>(Base, ArenaPointsMin, ArenaPointsMax) : Base;
     }
+};
+
+// Phase 2D economy (CONTENT_AND_BALANCE): the hungry camp rotation (World/LDCampActivation.h), the event point orbs
+// (属性回血球) and the per-segment event point soft cap.
+USTRUCT()
+struct FLDDemoEconomyParameters
+{
+    GENERATED_BODY()
+
+    // CAMP.Active*: each timed segment stands ActivePerSegment camps, ActiveHotspotShareBp of them nearest the segment's
+    // hotspot, at least ActiveMinHigh standing as High, and per map quadrant at least ActiveQuadrantUpper Upper-or-Elite
+    // and ActiveQuadrantLower Low-or-Mid camps. The minimap smoke column rises HotspotSmokeLeadMs before the hotspot opens.
+    UPROPERTY() int32 ActivePerSegment = 0;
+    UPROPERTY() int64 ActiveHotspotShareBp = 0;
+    UPROPERTY() int32 ActiveMinHigh = 0;
+    UPROPERTY() int32 ActiveQuadrantUpper = 0;
+    UPROPERTY() int32 ActiveQuadrantLower = 0;
+    UPROPERTY() int64 HotspotSmokeLeadMs = 0;
+    // BOSS.*: BossOrbDelayMs after the Boss falls BossOrbs point orbs burst around it; one contender picks at most
+    // BossOrbPickLimit of them.
+    UPROPERTY() int64 BossOrbDelayMs = 0;
+    UPROPERTY() int32 BossOrbs = 0;
+    UPROPERTY() int32 BossOrbPickLimit = 0;
+    // ORB.*: a point orb pays PointOrbPoints attribute points (and the recovery orb's heal); orbs scatter within
+    // OrbScatterRadiusCm of their event onto legal ground.
+    UPROPERTY() int32 PointOrbPoints = 0;
+    UPROPERTY() FLDDemoRational OrbScatterRadiusCm;
+    // FIELD.EventPoint*: inside one timed field segment the event points one contender receives beyond EventPointSoftCap
+    // pay EventPointOverflowBp of themselves (rounded down over the running total).
+    UPROPERTY() int64 EventPointSoftCap = 0;
+    UPROPERTY() int64 EventPointOverflowBp = 0;
 };
 
 // The stat milestones (GROWTH.MilestoneTier<n>Points, MILESTONE.*): one stat's projected points (allocated plus installed
@@ -834,6 +884,12 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 AirdropAnnounceLeadMs = 0;
     UPROPERTY() FLDDemoRational AirdropPickupRadiusCm;
     UPROPERTY() int64 AirdropRewardXP = 0;
+    // Phase 2D: the airdrop XP in the second and third timed field segments (AIRDROP.RewardXP is the first's).
+    UPROPERTY() int64 AirdropRewardXPF2 = 0;
+    UPROPERTY() int64 AirdropRewardXPF3 = 0;
+    // The airdrop XP of timed field segment Segment (0-based; the last for any later one).
+    int64 AirdropRewardXPFor(int32 Segment) const
+    { return Segment <= 0 ? AirdropRewardXP : Segment == 1 ? AirdropRewardXPF2 : AirdropRewardXPF3; }
     // The attribute points a claimed airdrop adds to its XP (AIRDROP.RewardPoints).
     UPROPERTY() int64 AirdropRewardPoints = 0;
     UPROPERTY() int64 AirdropHealMaxHPBp = 0;
@@ -848,15 +904,19 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CampMarkHighPoints = 0;
     UPROPERTY() int64 CampMarkElitePoints = 0;
     // D3 personal commissions (World/LDFieldCommissions.h): from timed field segment CommissionFirstSegment on, each present
-    // contender is privately commissioned one Elite or two High camps at the marker reveal. The Elite route pays
-    // CommissionBaseXP grown like a camp reward for the segment's stage; the High route CommissionMidRewardBp of it.
+    // contender is privately commissioned one Elite and two High camps at the marker reveal; the first of them it clears
+    // completes the commission (Phase 2D). The Elite camp pays CommissionBaseXP grown like a camp reward for the segment's
+    // stage and CommissionElitePoints; a High camp CommissionMidRewardBp of that XP and CommissionMidPoints.
     UPROPERTY() int64 CommissionFirstSegment = 0;
     UPROPERTY() int64 CommissionBaseXP = 0;
     UPROPERTY() int64 CommissionMidRewardBp = 0;
+    UPROPERTY() int32 CommissionElitePoints = 0;
+    UPROPERTY() int32 CommissionMidPoints = 0;
     // D27 (#79) 上热搜: the leader is named every LeaderRefreshMs; see World/LDLeaderNotice.h.
     UPROPERTY() int64 LeaderMinLevel = 0;
     UPROPERTY() int64 LeaderRefreshMs = 0;
-    // LEADER.SurvivalPointSec: the trending leader earns one stat point for every this long it stays the leader alive.
+    // LEADER.SurvivalPointSec: every this long a trending contender stays trending alive adds one point to its bounty pool
+    // (Phase 2D; the pool is paid to its killer, REWARD.BountyPoints..BountyMaxPoints).
     UPROPERTY() int64 LeaderSurvivalPointMs = 0;
     UPROPERTY() FLDDemoRational LeaderCircleRadiusCm;
     UPROPERTY() FLDDemoRational LeaderCircleMaxOffsetCm;
@@ -910,13 +970,18 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 BountyXP = 0;
     // REWARD.BountyCardOffer: the size of the card offer the bounty killer picks one from.
     UPROPERTY() int64 BountyCardOffer = 0;
-    // REWARD.BountyPoints: extra stat points for that bounty killer.
+    // REWARD.BountyPoints / BountyMaxPoints: the bounty killer takes the victim's bounty pool clamped to this range.
     UPROPERTY() int64 BountyPoints = 0;
+    UPROPERTY() int64 BountyMaxPoints = 0;
+    // REWARD.BountyAssist*: every contender whose assist contribution fell within BountyAssistWindowMs before a bounty death
+    // gets BountyAssistPoints more and a full momentum bar.
+    UPROPERTY() int64 BountyAssistWindowMs = 0;
+    UPROPERTY() int64 BountyAssistPoints = 0;
     // REWARD.AssistPoints: stat points for each assister on a contender kill.
     UPROPERTY() int64 AssistPoints = 0;
     // REWARD.KillPointsPerSegment: per field segment, this many first contender kills pay one stat point each.
     UPROPERTY() int64 KillPointsPerSegment = 0;
-    // REWARD.BossStatPoints: allocated points the Boss kill adds to every stat.
+    // REWARD.BossStatPoints: the attribute points the Boss's last hit pays (Phase 2D: unspent points, no longer per stat).
     UPROPERTY() int64 BossStatPoints = 0;
     UPROPERTY() int64 PlayerXPPerLevel = 0;
     // Contender kills only: a contribution within this window before the death earns an assist; the killer and the
@@ -929,17 +994,20 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 LevelGapXPMinBp = 0;
     UPROPERTY() int64 LevelGapXPMaxBp = 0;
     // #198 points: OpeningPoints at BeginMatch, PointsPerLevel for every level crossed up to the cap, then MaxLevelPoints
-    // for every full MaxLevelPointsXP past the top threshold. A build change commits only BuildSafeWindowMs after the
+    // for each overflow step past the top threshold: the k-th step needs MaxLevelPointsXP + (k - 1) x MaxLevelPointsXPStep
+    // more XP (Phase 2D ladder 1,500 / 3,000 / 4,500 ...). A build change commits only BuildSafeWindowMs after the
     // contender's last combat action (GROWTH.BuildSafeWindowSec).
     UPROPERTY() int64 OpeningPoints = 0;
     UPROPERTY() int64 PointsPerLevel = 0;
     UPROPERTY() int64 MaxLevelPointsXP = 0;
+    UPROPERTY() int64 MaxLevelPointsXPStep = 0;
     UPROPERTY() int64 MaxLevelPoints = 0;
     UPROPERTY() int64 BuildSafeWindowMs = 0;
     UPROPERTY() FLDDemoAIParameters AI;
     UPROPERTY() FLDDemoCardParameters Cards;
     UPROPERTY() FLDDemoShopParameters Shop;
     UPROPERTY() FLDDemoObjectiveParameters Objective;
+    UPROPERTY() FLDDemoEconomyParameters Economy;
     UPROPERTY() FLDDemoMilestoneParameters Milestone;
     UPROPERTY() FLDDemoDailyParameters Daily;
     UPROPERTY() FLDDemoAffixParameters Affix;
@@ -1090,7 +1158,9 @@ enum class ELDCardVocab : uint8
 };
 
 UENUM()
-enum class ELDFieldPickupKind : uint8 { Recovery, Speed, Arcane, Stealth, Shield, Damage };
+// Recovery: a camp clear's recovery orb. Speed..Damage: the runes. PointOrb (Phase 2D 属性回血球): a headline event's orb, one
+// attribute point and the recovery orb's heal for whoever picks it within its event's pick limit.
+enum class ELDFieldPickupKind : uint8 { Recovery, Speed, Arcane, Stealth, Shield, Damage, PointOrb };
 
 UENUM()
 // Boss is the D26 画饼老板's monster row: one roaming body, never placed in a camp. Elite (#97) is the third camp tier,

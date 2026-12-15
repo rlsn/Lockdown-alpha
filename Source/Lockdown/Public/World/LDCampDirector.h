@@ -218,6 +218,8 @@ private:
     // there is no Boss.
     bool bTestField = false;
     bool RetireCampForReset(int32 Camp, const FLDGameplayWritePermit& Permit, FString& Error);
+    // Phase 2D: the dormant mask of timed field segment Segment from the match's camp plan (every camp active without one).
+    void ApplyCampPlan(uint8 Segment);
     // Stands one pending group of the reset up suspended; bBlocked when its placement must wait.
     bool StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bTraining = false);
 };

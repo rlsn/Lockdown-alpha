@@ -1377,6 +1377,20 @@ def validate_numbers(data):
     require(p("AIRDROP.HealMaxHPRatio") > 0 and p("AIRDROP.Momentum") > 0
             and p("AIRDROP.MoveSpeedRatio") > 0 and p("AIRDROP.MoveSpeedSec") > 0,
             "InvalidPolicy", "AIRDROP", "healing, momentum and move-speed rewards must all be positive")
+    # Phase 2D headline events and their shares: ordered ranges, a pick limit inside the Boss's orbs, a bounty assist inside
+    # the assist window and an overflow that keeps at most the whole.
+    require(params["OBJECTIVE.ArenaPointsMin"] <= params["OBJECTIVE.ArenaPointsMax"], "NumericDomain", "OBJECTIVE.ArenaPointsMin",
+            "the arena winner's point range is ordered")
+    require(params["REWARD.BountyPoints"] <= params["REWARD.BountyMaxPoints"], "NumericDomain", "REWARD.BountyMaxPoints",
+            "the bounty pool payout range is ordered")
+    require(p("REWARD.BountyAssistWindowSec") <= p("REWARD.AssistWindowSec"), "InvalidTiming", "REWARD.BountyAssistWindowSec",
+            "a bounty assist is an assist: its window fits the assist window")
+    require(params["BOSS.OrbPickLimit"] <= max(1, params["BOSS.Orbs"]), "NumericDomain", "BOSS.OrbPickLimit",
+            "the Boss orb pick limit fits its orbs")
+    require(p("ORB.ScatterRadiusCm") > 0, "InvalidGeometry", "ORB.ScatterRadiusCm", "point orbs scatter a positive distance")
+    require(params["CAMP.ActiveMinHigh"] + 4 * (params["CAMP.ActiveQuadrantUpper"] + params["CAMP.ActiveQuadrantLower"])
+            <= params["CAMP.ActivePerSegment"], "NumericDomain", "CAMP.ActivePerSegment",
+            "the active camp floors fit the active camp count")
     spray_ratchets = [quantity(v) for v in params["SHOWDOWN.SprayRatchetSec"]]
     require(0 < spray_ratchets[0] < spray_ratchets[1] < p("CAPTURE.SpraySec"),
             "InvalidTiming", "SHOWDOWN.SprayRatchetSec", "turf progress floors must ascend strictly inside the spray duration")
@@ -1414,8 +1428,9 @@ def validate_numbers(data):
                 "REWARD.PlayerXP")
     require(0 < p("REWARD.LevelGapXPMin") <= 1 <= p("REWARD.LevelGapXPMax"), "NumericDomain", "REWARD.LevelGapXP",
             "the level-gap XP factor must be clamped around 1")
-    # #198 points: the opening grant and one grant per level-up to the cap stay inside int64; past the cap every full
-    # GROWTH.MaxLevelPointsXP beyond the top threshold grants GROWTH.MaxLevelPoints.
+    # #198 points: the opening grant and one grant per level-up to the cap stay inside int64; past the cap the k-th
+    # overflow step needs GROWTH.MaxLevelPointsXP + (k - 1) x GROWTH.MaxLevelPointsXPStep more XP and grants
+    # GROWTH.MaxLevelPoints (Phase 2D ladder).
     checked_add(params["GROWTH.OpeningPoints"], checked_mul(level_steps, params["GROWTH.PointsPerLevel"], "GROWTH.PointsPerLevel"),
                 "GROWTH.OpeningPoints")
     # Spec §3.12: capacity grows one slot every CARDS.LevelsPerSlot levels; an offer shows CARDS.OfferSize distinct cards.

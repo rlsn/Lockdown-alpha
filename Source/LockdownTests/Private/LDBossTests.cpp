@@ -270,9 +270,9 @@ bool FLDBossFieldLifecycleTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("Its combat values stay as approved (5500 HP, 210 attack)"),
         Row && Row->HPP2 == 550000 && Row->AttackP2 == 21000);
     LDProgression::FRewardAmounts Amounts;
-    bGood &= TestTrue(TEXT("The last hit's DeathReward is the approved 650 XP"),
+    bGood &= TestTrue(TEXT("The last hit's DeathReward is the approved 800 XP"),
         LDProgression::MonsterKillReward(*Catalog, FName(*Rules.Id), 0, Amounts) == ELDGrowthReason::None
-        && Amounts.XP == 650);
+        && Amounts.XP == 800);
     bGood &= TestTrue(TEXT("The Boss is not a camp and never takes a camp growth stage"),
         LDProgression::MonsterKillReward(*Catalog, FName(*Rules.Id), 1, Amounts) == ELDGrowthReason::DataInvalid
         && Amounts.XP == 0);

@@ -58,19 +58,19 @@ inline FString AirdropOwnClaim(int64 XP,int64 Points)
     FString Gains;
     if(XP>0){Gains+=FString::Printf(TEXT("+%lld %s "),XP,Experience);}
     if(Points>0){Gains+=FString::Printf(TEXT("+%lld 属性点，"),Points);}
-    return FString(TEXT("你抢到了"))+Airdrop+TEXT(" · ")+Gains+TEXT("回血回劲加速");
+    return FString(TEXT("你抢到了"))+Airdrop+TEXT(" · ")+Gains+TEXT("回血满劲加速");
 }
 inline FString AirdropTaken(){return FString(Airdrop)+TEXT("被人抢走了");}
 inline constexpr TCHAR Boss[]=TEXT("画饼老板");
-// 击败画饼老板的最后一击得流量与五维加点（APP_SPEC §2.1）；数字来自内容数据。
-inline FString BossAppeared(const FString& Name,int64 StatPoints)
-{return StatPoints>0?FString::Printf(TEXT("%s 出场了 · 最后一击五维各 +%lld"),*Name,StatPoints):Name+TEXT(" 出场了");}
+// 击败画饼老板的最后一击得流量与属性点（Phase 2D，APP_SPEC §2.1）；数字来自内容数据。
+inline FString BossAppeared(const FString& Name,int64 Points)
+{return Points>0?FString::Printf(TEXT("%s 出场了 · 最后一击 +%lld 属性点，倒地还爆属性回血球"),*Name,Points):Name+TEXT(" 出场了");}
 inline FString BossLeft(const FString& Name){return Name+TEXT(" 没人放倒，收工走人");}
-inline FString BossDownSelf(const FString& Name,int64 XP,int64 StatPoints)
+inline FString BossDownSelf(const FString& Name,int64 XP,int64 Points)
 {
     TArray<FString> Gains;
     if(XP>0){Gains.Add(FString::Printf(TEXT("+%lld %s"),XP,Experience));}
-    if(StatPoints>0){Gains.Add(FString::Printf(TEXT("五维各 +%lld"),StatPoints));}
+    if(Points>0){Gains.Add(FString::Printf(TEXT("+%lld 属性点"),Points));}
     return FString(TEXT("你放倒了 "))+Name+(Gains.IsEmpty()?FString():FString(TEXT(" · "))+FString::Join(Gains,TEXT("，")));
 }
 inline FString BossDownBy(const FString& Killer,const FString& Name){return Killer+TEXT(" 放倒了 ")+Name;}
@@ -82,18 +82,22 @@ inline FString CampMarkRevealed(bool bHigh,int64 Points)
 inline FString CampMarkTaken(bool bHigh){return FString(CampMarkName(bHigh))+TEXT("被人领走了");}
 inline FString CampMarkOwnClaim(bool bHigh,int64 Points){return FString::Printf(TEXT("你领到%s · +%lld 属性点"),CampMarkName(bHigh),Points);}
 inline FString CampMarkExpired(){return FString(TEXT("挂牌没人领，作废了"));}
-// 个人委托（D3）：只给自己看的营地委托，亲手清 1 个大野，或亲手清 2 个中野；被别人抢先清掉的那条路线作废（APP_SPEC §2.1）
+// 个人委托（D3，Phase 2D 先清先结）：只给自己看的营地委托，1 个大野与 2 个中野，亲手先清掉其中任意一个就结单：大野拿满额经验与
+// 属性点，中野拿中野份额与属性点；被别人抢先清掉的那座作废（APP_SPEC §2.1）
 inline constexpr TCHAR CommissionGlyph[]=TEXT("委");
 inline constexpr TCHAR CommissionTitle[]=TEXT("个人委托");
 inline constexpr TCHAR CommissionEliteCamp[]=TEXT("委托·大野");
 inline constexpr TCHAR CommissionMidCamp[]=TEXT("委托·中野");
-inline FString CommissionGiven(int64 EliteXP,int64 MidXP)
-{return FString::Printf(TEXT("个人委托：亲手清 1 个大野 +%lld %s，或亲手清 2 个中野 +%lld %s（被人抢先清掉就作废）"),EliteXP,Experience,MidXP,Experience);}
-inline FString CommissionGivenElite(int64 EliteXP){return FString::Printf(TEXT("个人委托：亲手清 1 个大野 +%lld %s（被人抢先清掉就作废）"),EliteXP,Experience);}
-inline FString CommissionGivenMid(int64 MidXP){return FString::Printf(TEXT("个人委托：亲手清 2 个中野 +%lld %s（被人抢先清掉就作废）"),MidXP,Experience);}
-inline FString CommissionProgress(int32 Done){return FString::Printf(TEXT("委托中野 %d/2"),Done);}
-// Which route someone else's clear voided: one leaves the other open, both end the commission. By: the clearer's name, or
-// empty when unknown.
+inline FString CommissionPoints(int64 Points){return Points>0?FString::Printf(TEXT("、+%lld 属性点"),Points):FString();}
+inline FString CommissionGiven(int64 EliteXP,int64 MidXP,int64 ElitePoints=0,int64 MidPoints=0)
+{return FString::Printf(TEXT("个人委托（先清先结）：亲手清大野 +%lld %s%s，或任 1 个中野 +%lld %s%s（被人抢先清掉的那座作废）"),
+    EliteXP,Experience,*CommissionPoints(ElitePoints),MidXP,Experience,*CommissionPoints(MidPoints));}
+inline FString CommissionGivenElite(int64 EliteXP,int64 ElitePoints=0)
+{return FString::Printf(TEXT("个人委托：亲手清 1 个大野 +%lld %s%s（被人抢先清掉就作废）"),EliteXP,Experience,*CommissionPoints(ElitePoints));}
+inline FString CommissionGivenMid(int64 MidXP,int64 MidPoints=0)
+{return FString::Printf(TEXT("个人委托：亲手清任 1 个中野 +%lld %s%s（被人抢先清掉的那座作废）"),MidXP,Experience,*CommissionPoints(MidPoints));}
+// Which camps someone else's clear voided: the Elite camp leaves the High ones open, every High camp leaves the Elite one,
+// both end the commission. By: the clearer's name, or empty when unknown.
 inline FString CommissionLost(bool bEliteVoid,bool bMidVoid,const FString& By=FString())
 {
     const FString Who=By.IsEmpty()?FString(TEXT("别人")):FString(TEXT(" "))+By+TEXT(" ");
@@ -101,20 +105,31 @@ inline FString CommissionLost(bool bEliteVoid,bool bMidVoid,const FString& By=FS
     return bEliteVoid?FString::Printf(TEXT("委托大野被%s先清了 · 还能做中野"),*Who)
         :FString::Printf(TEXT("委托中野被%s先清了 · 还能做大野"),*Who);
 }
+// One High camp of two was cleared by someone else; the other still completes the commission.
+inline FString CommissionMidStolen(const FString& By=FString())
+{
+    const FString Who=By.IsEmpty()?FString(TEXT("别人")):FString(TEXT(" "))+By+TEXT(" ");
+    return FString::Printf(TEXT("一个委托中野被%s先清了 · 另一个中野或大野照样结单"),*Who);
+}
 // A segment whose commission found no camp to give.
 inline FString CommissionNone(){return FString(TEXT("这段没派个人委托：没剩能派的营地"));}
 inline constexpr TCHAR Commission[]=TEXT("委托完成");
 inline FString CommissionExpired(){return FString(TEXT("委托过期了"));}
 inline constexpr TCHAR Leader[]=TEXT("上热搜");
-// Another contender trending, with the bounty his killer takes (REWARD.BountyPoints; none when zero).
-inline FString LeaderNamed(const FString& Name,int64 BountyPoints)
-{return BountyPoints>0?FString::Printf(TEXT("%s：%s · 悬赏 +%lld 属性点"),Leader,*Name,BountyPoints):FString(Leader)+TEXT("：")+Name;}
-// The own notice: the fuzzy place is public, and each Every of unbroken life on the list pays a point (none when empty);
-// whoever kills the leader takes BountyPoints (none when zero).
+// Another contender trending, with the bounty pool his killer takes now (clamped to REWARD.BountyPoints..BountyMaxPoints;
+// none when zero).
+inline FString LeaderNamed(const FString& Name,int64 BountyPoints,int64 AssistPoints=0)
+{
+    if(BountyPoints<=0){return FString(Leader)+TEXT("：")+Name;}
+    const FString Assist=AssistPoints>0?FString::Printf(TEXT("，临死前助攻各 +%lld"),AssistPoints):FString();
+    return FString::Printf(TEXT("%s：%s · 悬赏 +%lld 属性点%s"),Leader,*Name,BountyPoints,*Assist);
+}
+// The own notice: the fuzzy place is public, and each Every of unbroken life on the list adds a point to the own bounty pool
+// (none when empty); whoever takes the leader down takes the pool (BountyPoints now; none when zero).
 inline FString LeaderSelf(const FString& Every,int64 BountyPoints=0)
 {
-    const FString Head=Every.IsEmpty()?FString(TEXT("你"))+Leader+TEXT("了 · 大概位置公开"):FString::Printf(TEXT("你%s了 · 大概位置公开，活着每 %s +1 属性点"),Leader,*Every);
-    return BountyPoints>0?Head+FString::Printf(TEXT("；谁淫了你谁拿悬赏 +%lld 属性点"),BountyPoints):Head;
+    const FString Head=Every.IsEmpty()?FString(TEXT("你"))+Leader+TEXT("了 · 大概位置公开"):FString::Printf(TEXT("你%s了 · 大概位置公开，活着每 %s 悬赏 +1"),Leader,*Every);
+    return BountyPoints>0?Head+FString::Printf(TEXT("；谁放倒你谁拿走悬赏 +%lld 属性点"),BountyPoints):Head;
 }
 
 // 状态名：与目录 display 行同名

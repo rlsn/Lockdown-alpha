@@ -57,15 +57,19 @@ C++ 与 JSON 技术标识保持英文原名，不做全库重命名。
   R3 之后从各自的终局入场口进入终局。
 - **技能格**：R0 开 Q、R1 开 W、R2 开 E，开放即放入该槽默认卡面；R3 只做最终调整。等级不开放技能格。
 - **野外事件**（按野外累计时间 $T$ 驱动，时刻均为占位值）：天降外卖（提前公布落点；落地后落点 `AIRDROP.PickupRadiusCm` 内离落点最近、不在复活保护中的人拿走，
-  得 XP、属性点、恢复生命与劲和短暂加速；落地 `AIRDROP.ExpireSec` 没人拿就消失）、
+  按野外段得 `AIRDROP.RewardXP` / `RewardXPF2` / `RewardXPF3` XP、属性点、恢复生命、回满劲和 `AIRDROP.MoveSpeedSec` 加速；落地 `AIRDROP.ExpireSec` 没人拿就消失）、
   每段挂牌营地（按当段实际档位，中野与对角象限大野各一处，大野未开放的段只标中野；清空它那一击的击杀归属者得属性点；清空时没有可记的本局参赛者，挂牌当场作废，段末没人领也作废）、
-  F1/F3 喷漆小旗与 F2 中心擂台、快递柜与二手贩子（规则见下）、上热搜（达到 `LEADER.MinLevel` 级的榜首公开模糊圆，存活得属性点，被杀给悬赏）、画饼老板（击杀得 XP 与五维加点，第三段野外结束未死则退场）。
+  F1/F3 喷漆小旗与 F2 中心擂台、快递柜与二手贩子（规则见下）、上热搜（达到 `LEADER.MinLevel` 级的榜首公开模糊圆，存活时头顶悬赏池蓄点，被杀给悬赏）、画饼老板（最后一击得 XP 与属性点，倒地后爆属性回血球，第三段野外结束未死则退场）。
+- **事件头奖与分红**（Phase 2D）：公共争夺事件给头奖（XP + 属性点），并在周围合法地面弹出**属性回血球**（金色十字，碰到 +`ORB.PointOrbPoints` 属性点并按回复球回血，寿命同清营回复球，任何人可捡）：
+  小旗成旗弹 `OBJECTIVE.FlagOrbs` 颗；画饼老板倒地 `BOSS.OrbDelaySec` 后爆 `BOSS.Orbs` 颗，每人最多捡 `BOSS.OrbPickLimit` 颗；黑箱押运（F3，事件由 2B 接入）送达给 `OBJECTIVE.EscortPoints` 点 + `OBJECTIVE.EscortRewardXP` XP 并爆 `OBJECTIVE.EscortOrbs` 颗。
+  同一野外段里同一人从野外事件（含球、委托、挂牌、词条，不含悬赏、击杀与终局喷漆）拿到的属性点累计超过 `FIELD.EventPointSoftCap` 后，超出部分按 `FIELD.EventPointOverflowRatio` 折算（向下取整）。
 - **喷漆小旗**（F1、F3）：开段 `OBJECTIVE.StartSec` 开、提前 `OBJECTIVE.AnnounceLeadSec` 公布，开 `OBJECTIVE.FlagWindowSec`；每段从 `mini_flag_*` 点里抽一处，半径 `OBJECTIVE.FlagRadiusCm`。
   圈里恰好一名存活、非保护、未被硬控的参赛者时只有他累积喷漆（盾在人在扛住硬控）；圈里有两人或以上（别人的画地区域罩住小旗也算一人）时暂停，原喷者仍在圈内则保留进度；
-  喷者离圈或被硬控清零，新的独占者从 0 开始（接盘除外）。先喷满 `OBJECTIVE.FlagSpraySec` 者得 `OBJECTIVE.FlagPoints` 属性点；窗口结束没人喷满则作废。与终局地盘“人人各喷各的”不同。
+  喷者离圈或被硬控清零，新的独占者从 0 开始（接盘除外）。先喷满 `OBJECTIVE.FlagSpraySec` 者得 `OBJECTIVE.FlagPoints` 属性点与 `OBJECTIVE.FlagRewardXP` XP，旗边弹出 `OBJECTIVE.FlagOrbs` 颗属性回血球；窗口结束没人喷满则作废。与终局地盘“人人各喷各的”不同。
 - **擂台**（F2）：开段 `OBJECTIVE.StartSec` 开，最长 `OBJECTIVE.ArenaSec`；主旗杆半径 `OBJECTIVE.ArenaRadiusCm` 处亮起栏杆。开放期间可以随时进场，进场后步行、冲刺、位移都不能越栏离开。栏杆不挡远程攻击；只有双方都在圈内才记参赛者伤害。
   先到一人不结算；至少两人参赛后只剩一人生还，立即开栏，最后生还者获胜。超时则看收圈时活着站在圈内的选手，记伤最高者获奖，平手比谁的最后一击更早；无人合格则作废。
-  胜者得 `OBJECTIVE.ArenaPoints`（3）属性点，入场每满 `OBJECTIVE.ArenaEntrantsPerPoint`（2）人再加 1 点。
+  擂主得 `OBJECTIVE.ArenaPoints`（3）属性点，入场每满 `OBJECTIVE.ArenaEntrantsPerPoint`（2）人再加 1 点，结果夹在 `OBJECTIVE.ArenaPointsMin`–`ArenaPointsMax`（5–7）之间，另得 `OBJECTIVE.ArenaRewardXP` XP；
+  其余在圈内对圈内对手打出过至少 `OBJECTIVE.ArenaFloorDamage` 伤害的参赛者各保底 `OBJECTIVE.ArenaFloorPoints` 属性点（事件 `arena_floor`）。
   入场人数是本次开放期间进过圈的不同参赛者（中途阵亡也算），在结算时锁定。
   擂台开着时站在圈内的人在上中看到只属于自己的一行：圈内没有其他对手时写「圈内无对手，不计分」，有对手时写自己的圈内伤害与按收圈规则的当前名次。
 - **快递柜**：每局从 `locker_*` 点里抽 `EXPLORE.LockerCount` 个，各在 `EXPLORE.LockerEarliestSec`–`EXPLORE.LockerLatestSec` 之间的随机时刻出现，留 `EXPLORE.LockerStaySec`，出现后公开。
@@ -74,11 +78,13 @@ C++ 与 JSON 技术标识保持英文原名，不做全库重命名。
   公开视图只带开柜起点、不带身份，所有人看到真实读条；开柜者本人的标牌写「你在开」。
 - **二手贩子**：每局一个，在 `EXPLORE.PeddlerEarliestSec`–`EXPLORE.PeddlerLatestSec` 之间的随机时刻出现在随机一座营地旁，留 `EXPLORE.PeddlerStaySec` 后离开；不公告，只按迷雾可见。
   不还手只逃；最后一击的击杀归属者（击杀时存活）得 `EXPLORE.PeddlerPoints` 属性点。
-- **个人委托**（D3）：F2、F3（自 `COMMISSION.FirstSegment` 起的限时野外段，终局没有）开始后与营地标记同时揭示，每位在场参赛者各得一份只有自己可见的委托：1 个大野（Elite）营地，或 2 个中野（High）营地；
-  指派避开当段公开标记的营地，每人独立抽取，多名参赛者可能被指派到同一营地（相互竞争）。只有委托主人亲手清空才算（以清空那一击的击杀归属为准）：亲手清空指派的大野营地得全额经验；亲手清空 2 个指派中野营地得全额的 `COMMISSION.MidRewardRatio`；任一路线完成后委托结束。
-  指派营地被别人（含无归属）抢先清空时，该营地所在路线作废、不改派，另一路线仍可完成；两条路线都作废或进入休整时未完成的委托过期。
+- **个人委托**（D3）：F2、F3（自 `COMMISSION.FirstSegment` 起的限时野外段，终局没有）开始后与营地标记同时揭示，每位在场参赛者各得一份只有自己可见的委托：1 个大野（Elite）营地与 2 个中野（High）营地，先清先结（Phase 2D）；
+  指派避开当段公开标记的营地，每人独立抽取，多名参赛者可能被指派到同一营地（相互竞争）。只有委托主人亲手清空才算（以清空那一击的击杀归属为准）：亲手清空指派的大野营地得全额经验 + `COMMISSION.ElitePoints` 属性点；亲手清空任 1 个指派中野营地得全额的 `COMMISSION.MidRewardRatio` + `COMMISSION.MidPoints` 属性点；第一座清完委托即结束。
+  指派营地被别人（含无归属）抢先清空时，该营地作废、不改派，其余指派营地仍可完成；全部作废或进入休整时未完成的委托过期。
   全额 = `COMMISSION.BaseXP` 按揭示时刻的营地成长阶段放大（与营地经验同规则），经野外奖励 XP 通道发放（事件 `camp_commission`）。委托只在自己的小地图（青色方框）与世界标牌（青色「委」）上显示。
-- **野外发牌只来自升级**（另有悬赏与元素掉落）：击杀参赛者、野怪最后一击与野外事件不发牌，改给属性点。
+- **野外发牌只来自升级**（另有悬赏与元素掉落）：击杀参赛者、野怪最后一击、野外事件与个人委托不发牌，改给属性点。
+- **上热搜悬赏池**（Phase 2D）：上热搜者不再定时白拿属性点；在榜期间每存活 `LEADER.SurvivalPointSec` 头顶悬赏池 +1 点（头顶与公开视图显示）。
+  击杀者拿走 `REWARD.BountyXP` XP、悬赏池点数（夹在 `REWARD.BountyPoints`–`REWARD.BountyMaxPoints`）与一组悬赏牌；他阵亡前 `REWARD.BountyAssistWindowSec` 内的助攻者各 +`REWARD.BountyAssistPoints` 属性点并回满劲（在普通助攻点之外）。离榜即清池。
 
 ### 2.2 终局抢章（`FinalField`）与胜负
 
@@ -135,7 +141,8 @@ C++ 与 JSON 技术标识保持英文原名，不做全库重命名。
 
 ## 4. 经验与成长
 
-- **属性点是唯一构筑货币**：开局、每次升级、满级后每段 XP，以及野外事件、热搜与击杀都给属性点；没有金币，商店直接花属性点。
+- **属性点是唯一构筑货币**：开局、每次升级、满级后的溢出 XP，以及野外事件、热搜与击杀都给属性点；没有金币，商店直接花属性点。
+- **等级曲线**（Phase 2D）：累计 XP 阈值见 `progression.xp_thresholds`，L16 = 9,000 XP；野怪每成长阶段经验 +`CAMP.GrowthRewardXPRatioPerStage`（15%）。满级溢出改为阶梯：第 k 个溢出点比上一个多需 `GROWTH.MaxLevelPointsXP` + (k − 1) × `GROWTH.MaxLevelPointsXPStep` XP（1,500、3,000、4,500……），每级给 `GROWTH.MaxLevelPoints`（1）点。
 - **属性里程碑**：五维每项的里程碑点数 = 已分配点 + 每张已装的牌（构筑牌与被动牌）所带的 1 点（见 4.4），达到 `GROWTH.MilestoneTier1/2/3Points`
   分别解锁一档 / 二档 / 三档，高档同时拥有低档；洗点、卸牌或换牌跌破门槛即刻失去该档，该档留下的状态（存粮或千层留下的不到期护盾、虚血、里程、掏兜层数）一并清除。
   一档帮战斗与刷野，二档改写构筑规则，三档管终局；占圈类三档同样作用于野外迷你旗与擂台。各档数值都在 `MILESTONE.*`。
@@ -190,6 +197,8 @@ R1–R3 的规划窗各开一轮，终局再开一轮。花属性点购买货架
 
 - **地形语义**：高台、可行走坡道、**高墙**（挡移动、弹道与视野）与**矮墙**（挡身体与普通冲刺，透视线、远程弹道与高抛）。挡住本人的建筑、树、岩石在本机淡化。
 - **营地**：六档（小野 < 准中野 < 中野 < 准大野 < 大野 < 远古），每段野外按成长阶段满编生成，每次从该档 3 种野怪中抽种；清空后本段保持为空。
+  **饥饿猎场轮替**（Phase 2D）：每段只激活 `CAMP.ActivePerSegment` 座营地（`LDCampActivation::Plan`，对局种子确定），约 `CAMP.ActiveHotspotShare` 聚在当段热点（小旗 / 擂台）附近；
+  四象限各保底 `CAMP.ActiveQuadrantUpper` 座准大野/大野与 `CAMP.ActiveQuadrantLower` 座中低野，全图至少 `CAMP.ActiveMinHigh` 座中野。休眠营地不刷、不显示图标，挂牌、个人委托、小地图与侦察只读活跃池；小地图在热点画淡琥珀底纹，开段前 `CAMP.HotspotSmokeLeadSec` 在热点冒预告烟（目前只在小地图）。
   准大野从第 `CAMP.UpperOpenSegment` 段、大野从第 `CAMP.EliteOpenSegment` 段、远古从第 `CAMP.AncientOpenSegment` 段野外起才刷（当前 F2、F2、F3）；
   之前准大野点位按小野刷、大野和远古点位按准中野刷（该档抽种、数量、词条与奖励，`LDCampGrowth::StandInTier`），保持地图密度。点位成员点多于所放档位的数量时，多出的点空着。
   中野及以上营地有几率带词条（小野、准中野不带），并各从标了 `camp` 的身体卡里不重复随机预装 `CAMP.MidCards`/`HighCards`/`UpperCards`/`EliteCards`/`AncientCards` 张（元素卡随机一种元素），卡等级为 `CAMP.CardBaseLevel` 加每成长阶段 `CAMP.CardLevelsPerStage`；营地标签显示所带卡名。

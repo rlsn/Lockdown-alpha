@@ -645,6 +645,10 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     Frame.Public.Leader = Public.Leader.Leader;
     Frame.Public.LeaderLevel = Public.Leader.LeaderLevel;
     Frame.Public.LeaderCircleCentreCm = Public.Leader.CircleCentreCm;
+    Frame.Public.LeaderBountyPool = Public.Leader.BountyPool;
+    // Phase 2D 饥饿猎场: a dormant camp stands nowhere this segment, as its hidden icon tells a human.
+    Frame.POIs.RemoveAll([&Public](const FLDOpponentPOI& Place)
+        { return Place.Kind == ELDOpponentPOIKind::Camp && Public.CampActivation.IsDormant(Place.Id); });
     // P6 spec §10.3: the public mid-field objective, as every participant reads it.
     Frame.Public.Objective = Public.Objective;
     // The own claim comes from the owner view; the public view never names the claimer.

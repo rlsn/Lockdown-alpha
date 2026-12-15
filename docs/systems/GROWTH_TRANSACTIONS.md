@@ -36,12 +36,17 @@
 ## 死亡与野外奖励
 
 - **唯一致死结算**（`ALDGrowthDirector::CommitDeathReward`）：以 `DeathKey` 去重。
-  - 野怪与 Boss：XP 全归最后一击，没有助攻分摊，不掉元素牌；Boss 改给五维加点（`ELDFieldRewardResult::StatBonus`）。
+  - 野怪与 Boss：XP 全归最后一击，没有助攻分摊，不掉元素牌；Boss 另给 `REWARD.BossStatPoints` 未分配属性点（Phase 2D：`ELDFieldRewardKind::BossKill` 走 `Points`，不再是五维各加），倒地 `BOSS.OrbDelaySec` 后在落点周围爆属性回血球。
   - 参赛者击杀：同一事务内 Prepare 击杀者与窗口内全部助攻者。等级差系数由 `LDProgression::LevelGapXP` 计算；悬赏、每段击杀额外奖励与元素掉落在同一提交。助攻者不稀释击杀者。
+    悬赏（Phase 2D 赏金池）：击杀者拿 `ALDGameMode::BountyPointsOf`（受害者头顶池点数夹在 `REWARD.BountyPoints`–`BountyMaxPoints`）；`FLDCommittedDeath::BountyAssisters`（阵亡前 `REWARD.BountyAssistWindowSec` 内的助攻者）各另加 `REWARD.BountyAssistPoints` 点并回满劲。
+  - `LD_REWARD` 行带 `source=camp|event|pvp|other`（营地 / 地图事件、Boss 与二手贩子 / 参赛者击杀与助攻 / 其他），`victim_kind` 区分 `camp`、`boss`、`peddler`、`contender`；`SummarizePlaytestLog.py` 的 Growth 段按它汇总 XP 来源占比。
 - **元素掉落**（`RollElementDrop`，种子 `ElementDropSeed`）：排一组 `ELDCardOfferSource::ElementCard` 三选一：第 1 张抽装得上的元素类构筑牌，其余抽任意装得上的构筑牌，不足少给；没有元素牌时整组抽任意构筑牌，再退到普通牌组。
 - **休息发牌**（`GrantRestOffers`，每次中途休息与重抽同时发放）：每位参赛者排 `REST.BuildOffers` 组 `Rest`（任意构筑牌）与 `REST.MechanismOffers` 组 `RestMechanism`（第 1 张抽产出位移、造物、元素或自身增益条款的构筑牌，其余抽任意构筑牌）三选一，不足少给，再退到任意构筑牌、普通牌组。
 - **抽牌**（`LDProgression::DrawCardOfferForSource`，种子 `CardOfferSeed(…, Ordinal, Rerolls)`）：一条种子流逐位无放回加权抽取，各位权重见 `CardOfferWeights`；重抽把该组的 `Rerolls` 加一并以新种子按同一规则重抽。
 - **野外事件奖励**（`PayFieldReward` / `CommitOwedFieldReward`）按 `(EventKind, Serial)` 幂等记账，都给属性点（悬赏击杀仍排一组牌）；暂态锁定时进入待付队列由权威步重试，终局冻结后停止。
+  - Phase 2D 头奖（`ALDGameMode::PayEventHeadline`）：XP 与属性点同一事务，可选在事件点周围弹出属性回血球（`BurstPointOrbs`，`StandSpotNear` 找合法地面）。新增种类 `ArenaFloor`（擂台保底，事件 `arena_floor`，序号 `(擂台序号 << 8) | (座位 + 1)`）、`Escort`（黑箱押运，留给 2B 接入）、`PointOrb`（事件 `point_orb`，序号为球序号）、`CommissionElite` / `CommissionMid`（个人委托点数）。
+  - 属性回血球拾取（`ClaimRecoveryOrbs`）：按事件与每人限捡数过滤（老板球 `BOSS.OrbPickLimit`），先按回复球回血，再以 `("point_orb", 球序号)` 走同一发放事务。
+  - 单段软顶：`ULDDevelopmentDirector::PrepareFieldReward` 按限时野外段累计每人从事件拿到的原始点数（`FLDProgressionState::EventPointsInSegment`），超过 `FIELD.EventPointSoftCap` 的部分乘 `FIELD.EventPointOverflowRatio` 向下取整（`LDProgression::CapEventPoints`）；终局喷漆、悬赏与击杀不计入。
 - **DEV 质变预设**（`LDBreakoutPresets`）与 **DEV 发牌**（`ELDDevTestOp::GrantCard`，直接放入背包）只在 DEV 测试会话开放，供手感验证。
   预设里的流派（`bAIGoal` 为假）只供测试菜单一键配出地形与构筑规则的满级构筑，不进 AI 的质变目标。
 - **DEV 自由构筑**（`SetSkill`、`InstallCard`、`UnlockSlots`、`ClearCards`）复用 `ApplySetDelivery`、`ReceiveCard`、`ApplyInstallCard` 与 `OpenSlots`，

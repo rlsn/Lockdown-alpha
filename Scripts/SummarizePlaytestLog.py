@@ -57,6 +57,29 @@ GROWTH_TAGS = (
 )
 
 
+XP_SOURCES = ("camp", "event", "pvp", "other")
+
+
+def xp_sources(rows):
+    """Phase 2D ledger: LD_REWARD XP by its source= field (camp creatures, map events with the Boss and the dealer, contender
+    kills and assists, anything else); older logs without the field are sorted by victim_kind and cause."""
+    totals = {}
+    for event in rows:
+        if event.tag != "LD_REWARD":
+            continue
+        try:
+            xp = int(event.get("xp") or 0)
+        except ValueError:
+            continue
+        source = event.get("source")
+        if source not in XP_SOURCES:
+            kind = event.get("victim_kind")
+            source = ("pvp" if kind == "contender" else "camp" if kind == "camp" else "event" if kind in ("boss", "peddler")
+                      or event.get("cause") == "map_event" else "other")
+        totals[source] = totals.get(source, 0) + xp
+    return {source: totals[source] for source in XP_SOURCES if totals.get(source)}
+
+
 @dataclass
 class Event:
     when: datetime
@@ -348,8 +371,9 @@ class Report:
             who = self.names(event.get("contender")) if event.get("contender") else event.source
             if event.tag == "LD_REWARD":
                 victim = event.get("victim")
-                of = (f" of {self.names(victim)}" if event.get("victim_kind") == "contender"
-                      else f" of camp:{self.monsters.get(victim, victim[:8])}" if event.get("victim_kind") == "camp"
+                kind = event.get("victim_kind")
+                of = (f" of {self.names(victim)}" if kind == "contender"
+                      else f" of {kind}:{self.monsters.get(victim, victim[:8])}" if kind in ("camp", "boss", "peddler")
                       else f" {event.get('event')} #{event.get('serial')}" if event.get("event") else "")
                 text = (f"+{event.get('xp')} xp ({event.get('cause')} {event.get('role')}{of}) "
                         f"xp {event.get('xp_after')} level {event.get('level')}")
@@ -369,6 +393,11 @@ class Report:
                 text = (f"build level {event.get('level')}: skills {event.get('skills')} "
                         f"points {event.get('points')} unspent {event.get('unspent')}")
             self.out(f"- {clock(event, start)} {who}: {text}")
+        ledger = xp_sources(rows)
+        if ledger:
+            total = sum(ledger.values())
+            parts = ", ".join(f"{source} {xp} ({xp * 100 // total}%)" for source, xp in ledger.items())
+            self.out(f"- XP by source: {parts}")
         self.out()
 
     def marks(self, events, start):

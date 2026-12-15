@@ -145,6 +145,24 @@
 「×」画在目标脚下留 4 s，回春气环与追击环跟随身体、状态结束或碎裂即消失（见 [VFX](../systems/VFX.md)、[视野与界面](../systems/VISION_AND_UI.md)）。未实机验证。
 `stat_scale` 的 `crit`、`momentum` 两项不再有牌使用（字段保留）。
 
+## 2026-12-16 Phase 2D 经济与饥饿猎场（总方案已批准）
+
+- **等级曲线**：`XP.BaseToNext` 110、`IncreasePerLevel` 43、`SteepExtraPerLevel` 49、`TailExtraPerLevel` 602，按原曲线形状整体放大到 L16 = 9,000 XP（原 7,365）。累计阈值 L1–L16：
+  0、110、263、459、698、980、1,305、1,673、2,084、2,538、3,084、3,722、4,452、5,876、7,392、9,000。
+- **野怪阶段经验** `CAMP.GrowthRewardXPRatioPerStage` 0.25 → 0.15；个人委托奖励随之下调（F2 大野 326 / 中野 195，F3 427 / 256）。
+- **满级溢出阶梯**：`GROWTH.MaxLevelPoints` 1、`MaxLevelPointsXP` 1,500、`MaxLevelPointsXPStep` 1,500：第 k 个溢出点比上一个多需 1,500 × k XP（累计 1,500、4,500、9,000……）。
+  AI 对满级后 1 属性点的估值改读独立参数 `AI.MaxLevelPointXP`（750），不随玩家阶梯变化（`LDOpponentPolicy::PointValueXP`）。
+- **饥饿猎场**：`CAMP.ActivePerSegment` 32、`ActiveHotspotShare` 0.4、`ActiveMinHigh` 4、`ActiveQuadrantUpper` / `ActiveQuadrantLower` 各 1、`HotspotSmokeLeadSec` 15。热点为当段小旗点或擂台旗杆；名册不足 32 座时全开。
+- **事件头奖**：小旗 `OBJECTIVE.FlagPoints` 2 + `FlagRewardXP` 220、弹 `FlagOrbs` 2 颗；擂台擂主沿用「3 + 每满 2 人 +1」再夹在 `ArenaPointsMin`–`ArenaPointsMax`（5–7）、`ArenaRewardXP` 400，
+  达标参与者（圈内对圈内对手至少 `ArenaFloorDamage` 1 点伤害，阈值为占位）保底 `ArenaFloorPoints` 2；黑箱押运 `EscortPoints` 4 + `EscortRewardXP` 550、`EscortOrbs` 3（事件由 2B 接入）；
+  画饼老板 `reward_xp` 800 + `REWARD.BossStatPoints` 2 点（不再五维各加），`BOSS.OrbDelaySec` 1.2 s 后爆 `BOSS.Orbs` 4 颗，每人限捡 `BOSS.OrbPickLimit` 2；
+  天降外卖 `AIRDROP.RewardXP` / `RewardXPF2` / `RewardXPF3` 220 / 380 / 550 + 2 点、`AIRDROP.Momentum` 80（满劲）、`MoveSpeedSec` 8。
+  属性回血球 `ORB.PointOrbPoints` 1、散布半径 `ORB.ScatterRadiusCm` 300（占位）；回血量与寿命沿用清营回复球。
+- **单段事件软顶** `FIELD.EventPointSoftCap` 6、`EventPointOverflowRatio` 0.5：同一野外段同一人的事件点数超过 6 后超出部分折半向下取整。
+- **委托点数** `COMMISSION.ElitePoints` 2、`MidPoints` 1；先清先结。
+- **热搜赏金池**：`LEADER.SurvivalPointSec` 90 改为蓄池周期；`REWARD.BountyPoints` 3 为池下限、`BountyMaxPoints` 5、`BountyAssistWindowSec` 8、`BountyAssistPoints` 2（在普通助攻点之外）。
+- 待 PO 确认的解读：老板「+2 点」按未分配属性点；外卖 220/380/550 按野外段；外卖「满劲」按 `AIRDROP.Momentum` = `MOMENTUM.Max`；小旗与押运的球不限捡；离榜清池；街口烟柱目前只画在小地图，世界内的烟柱表现未做；
+  快递柜 / 肥柜数值未改（留给 2B）。以上均未实机验证。
 ## 平衡目标
 
 调数值时对照下列目标；它们是离线估算的口径（同级对位、技能按冷却施放、不计走位与第三方），不是实机胜率。
@@ -156,7 +174,7 @@
 | 对位 | 均衡加点的同级对位击杀时间随等级基本持平（各级与 L1 相差不超过 ±25%） |
 | 构筑 | 一张牌一份约 +20–50%；10 秒持续伤害落在中位流派的 0.6–1.6 倍。三份同名或多张乘区凑齐的“胡牌”可以超出，但不加上限，只按[上限只有三种](#设计约定)处理 |
 | 循环 | 冷却返还与回劲在单目标上不能自给自足；对多个身体可以 |
-| 成长 | 8 人局在最后一段野外结束时（终局不给经验）至少 6 人 ≥ L13，最低者 ≥ L10–11，最高与最低相差 ≤ 4 级，每人至少一项三档里程碑；最强的刷野玩家仍在第三段野外后段（野外时间 T ≥ 620 s）才到 L16；满级后的点数只是零头 |
+| 成长 | 8 人局在最后一段野外结束时（终局不给经验）至少 6 人 ≥ L13，最低者 ≥ L10–11，最高与最低相差 ≤ 4 级，每人至少一项三档里程碑；最强的刷野玩家仍在第三段野外后段（野外时间 T ≥ 620 s）才到 L16；满级后的点数只是零头（Phase 2D 溢出阶梯 1,500 / 3,000 / 4,500……） |
 | 野怪 | 每点有效生命给的经验随档位不下降；L1 裸普攻能打过任一小野；同一档营地对当时中位成型玩家造成的伤害（占其生命），到第三段野外仍不低于该档开放时的一半，落后的玩家在第三段面对的压力约等于第一段（`CAMP.GrowthAttackRatioPerStage` 与营地随身卡主管）；中位成型玩家清同档营地的用时到第三段不低于该档开放时的一半，后段每秒清野经验不低于第一段、且不超过约 1.5 倍（`CAMP.GrowthHPRatioPerStage` 与 `CAMP.GrowthRewardXPRatioPerStage` 同步调整） |
 | 终局 | 一波（开圈到交章）在有争抢时约 65–80 s；终局内的复活等待约占一波的 15–25% |
 

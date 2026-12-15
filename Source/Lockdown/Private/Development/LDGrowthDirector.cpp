@@ -404,7 +404,8 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
         Killer.PvPKillSegment = int32(M->GetTimeline().GetFieldSegment());
         if (bLeaderShutdown)
         {
-            Killer.BonusStatPoints += Content->Get().Parameters.BountyPoints;
+            // Phase 2D: the trending victim's saved bounty pool, clamped to REWARD.BountyPoints..BountyMaxPoints.
+            Killer.BonusStatPoints += M->BountyPointsOf(Death.Key);
         }
     }
     for (const FGuid& Assister : Death.Assisters)
@@ -415,17 +416,24 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
         if (bContenderVictim)
         {
             Share.BonusStatPoints = Content->Get().Parameters.AssistPoints;
+            // Phase 2D: an assist within the last REWARD.BountyAssistWindowSec of a trending contender's life shares the bounty.
+            if (bLeaderShutdown && Death.BountyAssisters.Contains(Assister))
+            {
+                Share.BonusStatPoints += Content->Get().Parameters.BountyAssistPoints;
+            }
         }
     }
     if (bLeaderShutdown)
     {
-        UE_LOG(LogLDGrowth, Display, TEXT("LD_LEADER_SHUTDOWN killer=%s victim=%s bonus_xp=%lld bonus_points=%lld"),
+        UE_LOG(LogLDGrowth, Display, TEXT("LD_LEADER_SHUTDOWN killer=%s victim=%s bonus_xp=%lld bonus_points=%lld bounty_assists=%d assist_points=%lld"),
             *LDLog::Id(Recipient), *LDLog::Id(Death.Key.Victim.EntityId), Content->Get().Parameters.BountyXP,
-            Content->Get().Parameters.BountyPoints);
+            M->BountyPointsOf(Death.Key), Death.BountyAssisters.Num(), Content->Get().Parameters.BountyAssistPoints);
     }
     ELDGrowthReason Reason = ELDGrowthReason::None;
+    const TCHAR* VictimKind = bContenderVictim ? TEXT("contender")
+        : Basis.RewardDefinitionId == FName(*Content->Get().Boss.Id) ? TEXT("boss") : Basis.bPeddlerAtDeath ? TEXT("peddler") : TEXT("camp");
     const FString Detail = FString::Printf(TEXT("victim=%s victim_life=%u victim_kind=%s"), *LDLog::Id(Death.Key.Victim.EntityId),
-        Death.Key.Victim.Life, bContenderVictim ? TEXT("contender") : TEXT("camp"));
+        Death.Key.Victim.Life, VictimKind);
     const ELDRewardOutcome Outcome = CommitRewardShares(Shares, TEXT("death"), Permit, Receipt, Reason, Detail);
     if (Outcome != ELDRewardOutcome::Granted)
     {
@@ -447,6 +455,20 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
         {
             UE_LOG(LogLDGrowth, Error, TEXT("LD_BOUNTY_OFFER_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
         }
+        // Phase 2D: every bounty assister still standing also refills its momentum bar (满劲).
+        if (M->IsBountyDeath(Death.Key))
+        {
+            for (const FGuid& Assister : Death.BountyAssisters)
+            {
+                FLDContenderLifeRead AssisterLife;
+                FString LifeError, RecoverError;
+                if (M->ReadContenderLife(M->GetMatchContext(), Assister, AssisterLife, LifeError) && AssisterLife.Phase == ELDLifePhase::Alive
+                    && !M->Combat->RecoverContender(AssisterLife.Body, 0, 0, Content->Get().Parameters.Momentum.MaxP2, Permit, RecoverError))
+                {
+                    UE_LOG(LogLDGrowth, Error, TEXT("LD_BOUNTY_ASSIST_MOMENTUM_FAULT assister=%s: %s"), *LDLog::Id(Assister), *RecoverError);
+                }
+            }
+        }
         // The drops above add offers to the killer's progression: the receipt names the revision the whole death committed.
         if (const FLDProgressionState* Committed = M->Development->FindProgression(Recipient))
         {
@@ -466,7 +488,7 @@ ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FN
     ELDFieldRewardKind Kind, const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason, int32 PointScale)
 {
     Reason = ELDGrowthReason::None;
-    const bool bKnownKind = uint8(Kind) <= uint8(ELDFieldRewardKind::FinalSpray);
+    const bool bKnownKind = uint8(Kind) <= uint8(ELDFieldRewardKind::Last);
     if (!Recipient.IsValid() || Event.IsNone() || !Serial || XP < 0 || !bKnownKind || PointScale < 1
         || (Kind == ELDFieldRewardKind::None && XP == 0))
     {
@@ -671,17 +693,22 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
         }
     }
     // Host playtest record of every installed part (docs/DEVELOPMENT.md): who got what, why, and the levels it reached.
+    // source= sorts the XP into the Phase 2D ledger: camp (camp creatures), event (map events, the Boss and the dealer) and
+    // pvp (contender kills and assists).
     const bool bDeath = FCString::Strcmp(Cause, TEXT("death")) == 0;
+    const TCHAR* Source = !bDeath ? (FCString::Strcmp(Cause, TEXT("map_event")) == 0 ? TEXT("event") : TEXT("other"))
+        : LogDetail.Contains(TEXT("victim_kind=contender")) ? TEXT("pvp")
+        : LogDetail.Contains(TEXT("victim_kind=camp")) ? TEXT("camp") : TEXT("event");
     for (int32 Index = 0; Index < Shares.Num(); ++Index)
     {
         const FRewardShare& Share = Shares[Index];
         const uint8 Before = Index == 0 ? Receipt.LevelBefore : Receipt.Assists[Index - 1].LevelBefore;
         const uint8 After = Index == 0 ? Receipt.LevelAfter : Receipt.Assists[Index - 1].LevelAfter;
         const FLDProgressionState* Progression = M->Development->FindProgression(Share.Recipient);
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_REWARD t=%lld contender=%s cause=%s role=%s xp=%lld xp_after=%lld level=%u->%u %s"),
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_REWARD t=%lld contender=%s cause=%s role=%s xp=%lld xp_after=%lld level=%u->%u %s source=%s"),
             Permit.GetBoundary().AtMs, *LDLog::Id(Share.Recipient), Cause,
             Index == 0 ? (Shares.Num() > 1 || bDeath ? TEXT("killer") : TEXT("recipient")) : TEXT("assist"),
-            Share.Amounts.XP, Progression ? Progression->CumulativeXP : -1, uint32(Before), uint32(After), *LogDetail);
+            Share.Amounts.XP, Progression ? Progression->CumulativeXP : -1, uint32(Before), uint32(After), *LogDetail, Source);
         if (After > Before)
         {
             int64 Unspent = 0;

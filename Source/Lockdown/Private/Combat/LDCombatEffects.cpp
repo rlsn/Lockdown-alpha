@@ -1747,6 +1747,9 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
         LDAssist::SelectAssisters(Body.AssistContributions,Hit.CreditOwner,Body.Victim.EntityId,Mode->GetAuthorityNowMs(),
             Content->Get().Parameters.AssistWindowMs,[Mode](const FGuid& Contender) { return Mode->IsContenderPresent(Contender); },
             Death.Assisters);
+        LDAssist::SelectAssisters(Body.AssistContributions,Hit.CreditOwner,Body.Victim.EntityId,Mode->GetAuthorityNowMs(),
+            FMath::Min(Content->Get().Parameters.BountyAssistWindowMs,Content->Get().Parameters.AssistWindowMs),
+            [Mode](const FGuid& Contender) { return Mode->IsContenderPresent(Contender); },Death.BountyAssisters);
     }
     // The owner's recap of this death: the same window as the assists, the fatal hit included.
     if (Body.Victim.Kind==ELDVictimKind::Contender)

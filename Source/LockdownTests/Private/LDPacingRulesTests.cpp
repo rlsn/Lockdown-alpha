@@ -108,9 +108,10 @@ bool FLDPacingArenaTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestTrue(TEXT("Approved: a 40 s arena of 900 cm; base 3 plus one per pair, the mini flag 1"),
+    bool bGood = TestTrue(TEXT("Approved: a 40 s arena of 900 cm; base 3 plus one per pair (Phase 2D: held to 5-7), the mini flag 2"),
         P.Objective.ArenaMs == 40000 && P.Objective.ArenaRadiusCm.Numerator == 900 * P.Objective.ArenaRadiusCm.Denominator
-        && P.Objective.ArenaPoints == 3 && P.Objective.ArenaEntrantsPerPoint == 2 && P.Objective.FlagPoints == 1);
+        && P.Objective.ArenaPoints == 3 && P.Objective.ArenaEntrantsPerPoint == 2 && P.Objective.ArenaPointsMin == 5
+        && P.Objective.ArenaPointsMax == 7 && P.Objective.FlagPoints == 2);
     FLDObjectiveState State;
     FString Error;
     const FVector Flagpole(4000, 2000, 0);

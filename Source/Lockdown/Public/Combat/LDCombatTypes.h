@@ -281,6 +281,9 @@ struct FLDCommittedDeath
     // Contender victims with an eligible killer only: the other contenders still in the match whose latest assist
     // contribution fell within REWARD.AssistWindowSec before the fatal hit, sorted. Frozen with the fact.
     TArray<FGuid> Assisters;
+    // Phase 2D: the assisters whose latest contribution fell within REWARD.BountyAssistWindowSec (a trending victim's bounty
+    // assist share), sorted; a subset of Assisters.
+    TArray<FGuid> BountyAssisters;
     // Contender victims only: the damage this life took within RecapWindowMs (REWARD.AssistWindowSec, the assist window)
     // before the fatal hit (LDDamageRecap::Summarize); the camp member definition of a fatal camp hit names that killer.
     TArray<FLDDamageLine> Recap;

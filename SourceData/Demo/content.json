@@ -431,7 +431,7 @@
       "unit": "s",
       "value": 3
     },
-    "OBJECTIVE.FlagPoints": 1,
+    "OBJECTIVE.FlagPoints": 2,
     "OBJECTIVE.ArenaSec": {
       "unit": "s",
       "value": 40
@@ -442,6 +442,23 @@
     },
     "OBJECTIVE.ArenaPoints": 3,
     "OBJECTIVE.ArenaEntrantsPerPoint": 2,
+    "OBJECTIVE.FlagRewardXP": 220,
+    "OBJECTIVE.FlagOrbs": 2,
+    "OBJECTIVE.ArenaRewardXP": 400,
+    "OBJECTIVE.ArenaPointsMin": 5,
+    "OBJECTIVE.ArenaPointsMax": 7,
+    "OBJECTIVE.ArenaFloorPoints": 2,
+    "OBJECTIVE.ArenaFloorDamage": {"unit": "hp", "value": 1},
+    "OBJECTIVE.EscortPoints": 4,
+    "OBJECTIVE.EscortRewardXP": 550,
+    "OBJECTIVE.EscortOrbs": 3,
+    "BOSS.OrbDelaySec": {"unit": "s", "value": 1.2},
+    "BOSS.Orbs": 4,
+    "BOSS.OrbPickLimit": 2,
+    "ORB.PointOrbPoints": 1,
+    "ORB.ScatterRadiusCm": {"unit": "cm", "value": 300},
+    "FIELD.EventPointSoftCap": 6,
+    "FIELD.EventPointOverflowRatio": {"unit": "ratio", "value": 0.5},
     "REGEN.OutOfCombatDelaySec": {
       "unit": "s",
       "value": 5
@@ -465,7 +482,8 @@
     "GROWTH.OpeningPoints": 3,
     "GROWTH.PointsPerLevel": 3,
     "GROWTH.MaxLevelPointsXP": 1500,
-    "GROWTH.MaxLevelPoints": 2,
+    "GROWTH.MaxLevelPointsXPStep": 1500,
+    "GROWTH.MaxLevelPoints": 1,
     "GROWTH.MilestoneTier1Points": 13,
     "GROWTH.MilestoneTier2Points": 26,
     "GROWTH.MilestoneTier3Points": 39,
@@ -590,6 +608,12 @@
     "CAMP.UpperOpenSegment": 2,
     "CAMP.EliteOpenSegment": 2,
     "CAMP.AncientOpenSegment": 3,
+    "CAMP.ActivePerSegment": 32,
+    "CAMP.ActiveHotspotShare": {"unit": "ratio", "value": 0.4},
+    "CAMP.ActiveMinHigh": 4,
+    "CAMP.ActiveQuadrantUpper": 1,
+    "CAMP.ActiveQuadrantLower": 1,
+    "CAMP.HotspotSmokeLeadSec": {"unit": "s", "value": 15},
     "CAMP.GrowthHPRatioPerStage": {
       "unit": "ratio",
       "value": 0.3
@@ -604,7 +628,7 @@
     },
     "CAMP.GrowthRewardXPRatioPerStage": {
       "unit": "ratio",
-      "value": 0.25
+      "value": 0.15
     },
     "CAMP.ThornsShare": {
       "unit": "ratio",
@@ -736,7 +760,9 @@
       "unit": "cm",
       "value": 150
     },
-    "AIRDROP.RewardXP": 100,
+    "AIRDROP.RewardXP": 220,
+    "AIRDROP.RewardXPF2": 380,
+    "AIRDROP.RewardXPF3": 550,
     "AIRDROP.RewardPoints": 2,
     "AIRDROP.HealMaxHPRatio": {
       "unit": "ratio",
@@ -744,7 +770,7 @@
     },
     "AIRDROP.Momentum": {
       "unit": "momentum",
-      "value": 40
+      "value": 80
     },
     "AIRDROP.MoveSpeedRatio": {
       "unit": "ratio",
@@ -752,7 +778,7 @@
     },
     "AIRDROP.MoveSpeedSec": {
       "unit": "s",
-      "value": 6
+      "value": 8
     },
     "CAMPMARK.RevealSec": {
       "unit": "s",
@@ -766,6 +792,8 @@
       "unit": "ratio",
       "value": 0.6
     },
+    "COMMISSION.ElitePoints": 2,
+    "COMMISSION.MidPoints": 1,
     "LEADER.MinLevel": 5,
     "LEADER.RefreshSec": {
       "unit": "s",
@@ -773,7 +801,7 @@
     },
     "LEADER.SurvivalPointSec": {
       "unit": "s",
-      "value": 120
+      "value": 90
     },
     "LEADER.CircleRadiusCm": {
       "unit": "cm",
@@ -985,13 +1013,16 @@
       "value": 60
     },
     "EXPLORE.PeddlerPoints": 2,
-    "XP.BaseToNext": 90,
-    "XP.IncreasePerLevel": 35,
+    "XP.BaseToNext": 110,
+    "XP.IncreasePerLevel": 43,
     "REWARD.PlayerXP.Base": 70,
     "REWARD.PlayerXP.PerLevel": 20,
     "REWARD.BountyXP": 150,
     "REWARD.BountyCardOffer": 3,
     "REWARD.BountyPoints": 3,
+    "REWARD.BountyMaxPoints": 5,
+    "REWARD.BountyAssistWindowSec": {"unit": "s", "value": 8},
+    "REWARD.BountyAssistPoints": 2,
     "REWARD.AssistPoints": 1,
     "REWARD.KillPointsPerSegment": 5,
     "REWARD.BossStatPoints": 2,
@@ -1084,6 +1115,7 @@
       "unit": "ratio",
       "value": 0.38
     },
+    "AI.MaxLevelPointXP": 750,
     "AI.CardSkipChance": {
       "unit": "ratio",
       "value": 0.3
@@ -1476,9 +1508,9 @@
       }
     ],
     "XP.SteepFromLevel": 11,
-    "XP.SteepExtraPerLevel": 40,
+    "XP.SteepExtraPerLevel": 49,
     "XP.TailFromLevel": 14,
-    "XP.TailExtraPerLevel": 500
+    "XP.TailExtraPerLevel": 602
   },
   "formulas": {
     "StatProjection": "AddFlatThenAdditivePercent",
@@ -8393,7 +8425,7 @@
       "unit": "s",
       "value": 720
     },
-    "reward_xp": 650
+    "reward_xp": 800
   },
   "progression": {
     "max_level": 16,
@@ -8401,21 +8433,21 @@
     "xp_start": 0,
     "xp_thresholds": [
       0,
-      90,
-      215,
-      375,
-      570,
-      800,
-      1065,
-      1365,
-      1700,
-      2070,
-      2515,
-      3035,
-      3630,
-      4800,
-      6045,
-      7365
+      110,
+      263,
+      459,
+      698,
+      980,
+      1305,
+      1673,
+      2084,
+      2538,
+      3084,
+      3722,
+      4452,
+      5876,
+      7392,
+      9000
     ]
   },
   "world": {

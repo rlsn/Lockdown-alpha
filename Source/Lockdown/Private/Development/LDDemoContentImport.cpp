@@ -675,6 +675,54 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
             TEXT("every locker comes out, can be opened and leaves inside the timed field"));
 }
 
+// Phase 2D economy: the headline event rewards, the camp rotation, the point orbs, the event point soft cap, the overflow
+// ladder step, the bounty pool and the commission points (CONTENT_AND_BALANCE).
+bool EconomyParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
+{
+    FLDDemoObjectiveParameters& O = P.Objective;
+    FLDDemoEconomyParameters& E = P.Economy;
+    struct FSmallField { const TCHAR* Key; int32* Value; int32 Min; int32 Max; };
+    for (const FSmallField& Field : {
+        FSmallField{TEXT("OBJECTIVE.FlagOrbs"), &O.FlagOrbs, 0, 16}, {TEXT("OBJECTIVE.ArenaPointsMin"), &O.ArenaPointsMin, 1, 64},
+        {TEXT("OBJECTIVE.ArenaPointsMax"), &O.ArenaPointsMax, 1, 64}, {TEXT("OBJECTIVE.ArenaFloorPoints"), &O.ArenaFloorPoints, 0, 64},
+        {TEXT("OBJECTIVE.EscortPoints"), &O.EscortPoints, 1, 64}, {TEXT("OBJECTIVE.EscortOrbs"), &O.EscortOrbs, 0, 16},
+        {TEXT("BOSS.Orbs"), &E.BossOrbs, 0, 16}, {TEXT("BOSS.OrbPickLimit"), &E.BossOrbPickLimit, 1, 16},
+        {TEXT("ORB.PointOrbPoints"), &E.PointOrbPoints, 1, 64},
+        {TEXT("CAMP.ActivePerSegment"), &E.ActivePerSegment, 1, 256}, {TEXT("CAMP.ActiveMinHigh"), &E.ActiveMinHigh, 0, 256},
+        {TEXT("CAMP.ActiveQuadrantUpper"), &E.ActiveQuadrantUpper, 0, 64}, {TEXT("CAMP.ActiveQuadrantLower"), &E.ActiveQuadrantLower, 0, 64},
+        {TEXT("COMMISSION.ElitePoints"), &P.CommissionElitePoints, 0, 64}, {TEXT("COMMISSION.MidPoints"), &P.CommissionMidPoints, 0, 64}})
+    {
+        if (!F.SmallInt(Field.Key, *Field.Value, Field.Min, Field.Max)) { return false; }
+    }
+    struct FIntField { const TCHAR* Key; int64* Value; int64 Min; };
+    for (const FIntField& Field : {
+        FIntField{TEXT("OBJECTIVE.FlagRewardXP"), &O.FlagRewardXP, 0}, {TEXT("OBJECTIVE.ArenaRewardXP"), &O.ArenaRewardXP, 0},
+        {TEXT("OBJECTIVE.EscortRewardXP"), &O.EscortRewardXP, 0}, {TEXT("FIELD.EventPointSoftCap"), &E.EventPointSoftCap, 0},
+        {TEXT("GROWTH.MaxLevelPointsXPStep"), &P.MaxLevelPointsXPStep, 0}, {TEXT("AI.MaxLevelPointXP"), &P.AI.MaxLevelPointXP, 1},
+        {TEXT("AIRDROP.RewardXPF2"), &P.AirdropRewardXPF2, 1}, {TEXT("AIRDROP.RewardXPF3"), &P.AirdropRewardXPF3, 1},
+        {TEXT("REWARD.BountyMaxPoints"), &P.BountyMaxPoints, 0}, {TEXT("REWARD.BountyAssistPoints"), &P.BountyAssistPoints, 0}})
+    {
+        if (!F.Int(Field.Key, *Field.Value, Field.Min, MAX_int32)) { return false; }
+    }
+    struct FFixedField { const TCHAR* Key; const TCHAR* Unit; const TCHAR* Storage; int64* Out; int64 Min; int64 Max; };
+    for (const FFixedField& Field : {
+        FFixedField{TEXT("OBJECTIVE.ArenaFloorDamage"), TEXT("hp"), TEXT("p2"), &O.ArenaFloorDamageP2, 1, MAX_int64},
+        {TEXT("BOSS.OrbDelaySec"), TEXT("ms"), TEXT("ms"), &E.BossOrbDelayMs, 0, MAX_int32},
+        {TEXT("CAMP.HotspotSmokeLeadSec"), TEXT("ms"), TEXT("ms"), &E.HotspotSmokeLeadMs, 1, MAX_int32},
+        {TEXT("CAMP.ActiveHotspotShare"), TEXT("ratio"), TEXT("bp"), &E.ActiveHotspotShareBp, 0, 10000},
+        {TEXT("FIELD.EventPointOverflowRatio"), TEXT("ratio"), TEXT("bp"), &E.EventPointOverflowBp, 0, 10000},
+        {TEXT("REWARD.BountyAssistWindowSec"), TEXT("ms"), TEXT("ms"), &P.BountyAssistWindowMs, 1, MAX_int64}})
+    {
+        if (!F.Fixed(Field.Key, Field.Unit, Field.Storage, *Field.Out, Field.Min, Field.Max)) { return false; }
+    }
+    if (!F.Fraction(TEXT("ORB.ScatterRadiusCm"), TEXT("cm"), E.OrbScatterRadiusCm, true)) { return false; }
+    return Check.Require(O.ArenaPointsMin <= O.ArenaPointsMax, F.Path, TEXT("the arena winner's point range is ordered"))
+        && Check.Require(P.BountyPoints <= P.BountyMaxPoints, F.Path, TEXT("the bounty pool payout range is ordered"))
+        && Check.Require(P.BountyAssistWindowMs <= P.AssistWindowMs, F.Path,
+            TEXT("a bounty assist is an assist: its window fits the assist window"))
+        && Check.Require(E.BossOrbPickLimit <= FMath::Max(1, E.BossOrbs), F.Path, TEXT("the Boss orb pick limit fits its orbs"));
+}
+
 bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
 {
     FFields F(Check, Value, TEXT("content.parameters"));
@@ -1050,7 +1098,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         return false;
     }
     if (!Check.Require(P.VisionRange.IsValid(),F.Path,TEXT("vision height thresholds and radius scales must form a valid range"))) { return false; }
-    if (!PacingParameters(F, P, Check)) { return false; }
+    if (!PacingParameters(F, P, Check) || !EconomyParameters(F, P, Check)) { return false; }
     FLDShowdownParameters Showdown;
     FString ShowdownError;
     if (!FLDShowdownParameters::FromContent(P, Showdown, ShowdownError))

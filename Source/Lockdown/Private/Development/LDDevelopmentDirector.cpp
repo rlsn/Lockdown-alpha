@@ -1559,6 +1559,23 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareFieldReward(const FGuid& C
     {
         return DevelopmentPrepareFailure(DrawReason, TEXT("The field reward does not draw from the approved supply."));
     }
+    // Phase 2D: past FIELD.EventPointSoftCap within one timed field segment an event's points pay half (the final spray and
+    // the bounty card offer are not field event points).
+    if (Grant.Result == ELDFieldRewardResult::Points && Kind != ELDFieldRewardKind::FinalSpray)
+    {
+        const ALDGameMode* GameMode = Mode();
+        const int32 Segment = GameMode && GameMode->GetTimeline().GetStage() == ELDMatchStage::Field
+            ? int32(GameMode->GetTimeline().GetFieldSegment()) : INDEX_NONE;
+        if (Segment >= 0 && Segment < int32(UE_ARRAY_COUNT(Prepared.NewProgression.EventPointsInSegment)))
+        {
+            int64& Tally = Prepared.NewProgression.EventPointsInSegment[Segment];
+            const int64 Raw = Grant.Points;
+            Grant.Points = LDProgression::CapEventPoints(Tally, Raw, Definitions.Parameters.Economy.EventPointSoftCap,
+                Definitions.Parameters.Economy.EventPointOverflowBp);
+            Tally = Raw > MAX_int64 - Tally ? MAX_int64 : Tally + Raw;
+            Grant.RawPoints = Raw;
+        }
+    }
     const FLDGrowthBuild BuildBefore = Prepared.NewBuild;
     const uint16 EarnedBefore = Prepared.NewProgression.CardOffersEarned;
     const ELDGrowthReason GrantReason = LDProgression::ApplyFieldGrant(Definitions, Grant, Event, Serial, GrantXP,
