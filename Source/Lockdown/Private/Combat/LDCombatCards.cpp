@@ -669,7 +669,7 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         }
     }
     // 王牌·E: every release of the E slot carries one native empowerment (SKILL.Ace*): its shapes grow by AceShapeScaleBp
-    // and its push stuns AceWallStunMs when it drives a body into a wall (WallImpactStunMs).
+    // and its push pinned on a wall is upgraded to an AceWallStunMs true stun (WallImpactOutcome).
     if (Slot==FLDDemoSlotParameters::AceSlot && Content)
     {
         const FLDDemoSlotParameters& Slots=Content->Get().Parameters.Slots;
@@ -680,6 +680,8 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         }
         Terms.bAceEmpowered=true;
     }
+    // Phase 2C 重招: a heavy move of a learned skill winds up at least its carrier's commitment window.
+    if (Source.Kind==ELDCombatSourceKind::Learned && Content) { ApplyCommitWindow(Content->Get().Parameters,Terms); }
     if (Values.CooldownMs<0 || Terms.PackageScaleBp<=0 || Terms.DashScaleBp<=0 || Terms.CooldownScaleBp<0)
     {
         Error=FString::Printf(TEXT("The cards on %s compile to a negative cooldown or a non-positive multiplier."),*LDLog::Source(Source));
@@ -3072,27 +3074,87 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                     Crash.FlightDistanceCm=FlownCm;
                     PendingHits.Add(MoveTemp(Crash));
                 }
-                // The wall impact's control (LDCombatSourceRules::WallImpactOutcome): the push's wall stun, a true Stun.
-                const LDCombatSourceRules::FLDWallImpactOutcome WallOutcome=LDCombatSourceRules::WallImpactOutcome(Impact.WallStunMs);
-                if (!Block->bBody && WallOutcome.StunMs>0)
-                {
-                    FLDCombatHit Stun;
-                    Stun.HitId=FGuid::NewGuid();
-                    Stun.EffectId=Impact.EffectId;
-                    Stun.Target=SelfRef;
-                    Stun.SourceBody=Impact.Holder;
-                    Stun.SourceEntity=Impact.Holder.Victim.EntityId;
-                    Stun.CreditOwner=Impact.CreditOwner;
-                    Stun.Source=Impact.PushSource;
-                    Stun.HitClass=ELDCombatHitClass::Ability;
-                    Stun.StunDurationMs=WallOutcome.StunMs;
-                    PendingHits.Add(MoveTemp(Stun));
-                    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_WALL_STUN t=%lld target=%s stun_ms=%lld"),NowMs,
-                        *LDLog::Id(Body.Victim.EntityId),WallOutcome.StunMs);
-                }
+                // Phase 2C 重推钉墙壁咚 (LDCombatSourceRules::WallImpactOutcome): a push a wall stops with enough of it left pins
+                // the body (its push window held longer, not a Stun) and hurts it, or with an upgrade stuns it outright.
+                if (!Block->bBody && !PinOnWall(Body,*Actor,Impact,Block->RemainingCm,Block->Surface,NowMs,Error)) { return false; }
             }
         }
     }
+    return true;
+}
+
+bool ALDCombatDirector::PinOnWall(FLDBodyCombatState& Body, const ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact,
+    double RemainingCm, ELDWallSurface Surface, int64 NowMs, FString& Error)
+{
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Content) { Error=TEXT("A wall pin requires the approved Demo content."); return false; }
+    // A pull, or a body's own move, never pins it.
+    const bool bOwnMove=Impact.Holder.Victim.EntityId.IsValid() && Impact.Holder.Victim.EntityId==Body.Victim.EntityId;
+    if (bOwnMove || (Impact.Push && Impact.Push->bKnockbackPull)) { return true; }
+    const FLDDemoGrammarParameters& Grammar=Content->Get().Parameters.Grammar;
+    const LDCombatSourceRules::FLDWallImpactOutcome Outcome=LDCombatSourceRules::WallImpactOutcome(Grammar,RemainingCm,Impact.WallStunMs);
+    if (!Outcome.bPinned) { return true; }
+    const FLDCombatBodyRef SelfRef{Body.Victim,Body.Identity};
+    const FLDBodyCombatState* Holder=FindBody(Impact.Holder);
+    const bool bHolder=Holder && !Holder->bPendingDeath;
+    // The impact: PinImpact plus the pusher's AD share (a sourceless push only pins).
+    if (bHolder)
+    {
+        FLDCombatHit Crash;
+        Crash.HitId=FGuid::NewGuid();
+        Crash.EffectId=Impact.EffectId;
+        Crash.Target=SelfRef;
+        Crash.SourceBody=Impact.Holder;
+        Crash.SourceEntity=Impact.Holder.Victim.EntityId;
+        Crash.CreditOwner=Impact.CreditOwner;
+        Crash.Source=Impact.PushSource;
+        Crash.HitClass=ELDCombatHitClass::Ability;
+        Crash.BaseP2=LDCombatSourceRules::PinImpactP2(Grammar,Impact.HolderADP2);
+        Crash.bAddedDamage=true;
+        if (Crash.BaseP2>0) { PendingHits.Add(MoveTemp(Crash)); }
+    }
+    if (Outcome.StunMs>0)
+    {
+        // The upgrade (拿你当球踢, 王牌·E, the reworked 千斤重锤): a true Stun through the control path.
+        FLDCombatHit Stun;
+        Stun.HitId=FGuid::NewGuid();
+        Stun.EffectId=Impact.EffectId;
+        Stun.Target=SelfRef;
+        Stun.SourceBody=Impact.Holder;
+        Stun.SourceEntity=Impact.Holder.Victim.EntityId;
+        Stun.CreditOwner=Impact.CreditOwner;
+        Stun.Source=Impact.PushSource;
+        Stun.HitClass=ELDCombatHitClass::Ability;
+        Stun.StunDurationMs=Outcome.StunMs;
+        PendingHits.Add(MoveTemp(Stun));
+    }
+    else if (Outcome.PinMs>0 && !(Proto.bAgency && NowMs<Body.Agency.GuardUntilMs))
+    {
+        // The pin holds the push's own window (a knockback row: every voluntary action and move stays blocked) PinMs longer.
+        // It never commits a control: no Stun, no diminishing returns or budget, no broken spray or delivery read.
+        int64 UntilMs=0;
+        if (!LDMatchLifecycle::AddDurationMs(NowMs,Outcome.PinMs,UntilMs,Error)) { return false; }
+        if (FLDCombatRoot* Row=Body.Knockbacks.FindByPredicate([&Impact](const FLDCombatRoot& Each) { return Each.EffectId==Impact.EffectId; }))
+        { Row->ExpiresAtMs=FMath::Max(Row->ExpiresAtMs,UntilMs); }
+        else
+        {
+            FLDCombatRoot& Added=Body.Knockbacks.AddDefaulted_GetRef();
+            Added.EffectId=Impact.EffectId;
+            Added.SourceEntity=Impact.Holder.Victim.EntityId;
+            Added.ExpiresAtMs=UntilMs;
+        }
+        Body.PinnedUntilMs=FMath::Max(Body.PinnedUntilMs,UntilMs);
+        ++Body.StateRevision;
+        MarkViewChanged(Body.Victim.EntityId);
+    }
+    if (ALDGameMode* GameMode=Core())
+    {
+        const ELDObservedBodyHitFx Fx=Surface==ELDWallSurface::Rail ? ELDObservedBodyHitFx::WallPinRail
+            : Surface==ELDWallSurface::Creation ? ELDObservedBodyHitFx::WallPinCreation : ELDObservedBodyHitFx::WallPinConcrete;
+        GameMode->ShowBodyHitFx(SelfRef,Actor,Fx);
+    }
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_WALL_PIN t=%lld target=%s left_cm=%.0f pin_ms=%lld stun_ms=%lld surface=%u"),NowMs,
+        *LDLog::Id(Body.Victim.EntityId),RemainingCm,Outcome.PinMs,Outcome.StunMs,uint32(Surface));
     return true;
 }
 

@@ -2646,8 +2646,8 @@ void ULDUIRoot::ShowElementsTable(const FLDDemoContentDefinitions& Content)
         FString::Printf(TEXT("持续 %s；每挨 %lld 次直接命中，对自己和 %s 米内其他敌人造成 %s × R"),
             *RulesSeconds(E.ShockMs),E.ShockEveryNthHit,*RulesMeters(E.ShockSplashRadiusCm),*RulesPercent(E.ShockRatioBp)),
         FString::Printf(TEXT("攻速 -%s、移速 -%s，持续 %s"),*RulesPercent(E.ChillAttackSlowBp),*RulesPercent(E.ChillMoveSlowBp),*RulesSeconds(E.ChillMs)),
-        FString::Printf(TEXT("持续 %s；受治疗与护盾 -%s，每秒 %s + %s 技能强度（每 %s 跳一次）；技能挂上的每秒不低于技能伤害的 %s"),
-            *RulesSeconds(E.RotMs),*RulesPercent(E.RotHealCutBp),*RulesPoints(E.RotPerSecP2),*RulesPercent(E.RotAPRatioPerSecBp),*RulesSeconds(E.RotTickMs),
+        FString::Printf(TEXT("持续 %s；受治疗 -%s、新护盾 -%s，每秒 %s + %s 技能强度（每 %s 跳一次）；技能挂上的每秒不低于技能伤害的 %s"),
+            *RulesSeconds(E.RotMs),*RulesPercent(E.RotHealCutBp),*RulesPercent(FMath::Max(E.RotShieldCutBp,E.RotHealCutBp)),*RulesPoints(E.RotPerSecP2),*RulesPercent(E.RotAPRatioPerSecBp),*RulesSeconds(E.RotTickMs),
             *RulesPercent(E.RotSkillRatioPerSecBp)),
         FString::Printf(TEXT("%s + %s ×（等级 − 1）+ %s 技能强度；技能挂上的元素不低于技能伤害的 %s"),
             *RulesPoints(P.ReactionBaseP2),*RulesPoints(P.ReactionPerLevelP2),*RulesPercent(P.ReactionAPRatioBp),*RulesPercent(E.ElementSkillRatioBp))};

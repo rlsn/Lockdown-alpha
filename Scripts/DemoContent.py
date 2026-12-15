@@ -1253,7 +1253,8 @@ def validate_numbers(data):
                 "DAILY.TyphoonPushCm", "DAILY.BumperPushCm", "DAILY.ContagionRadiusCm", "DAILY.TetherReachCm", "DAILY.TetherLengthCm", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm",
                 "FIELD.SpawnPatrolMarginCm", "FIELD.MapRecoverySeparationCm", "FIELD.MapRecoverySightCm",
                 "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm",
-                "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm"):
+                "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm", "PRESENTATION.ThreatFarCm",
+                "PRESENTATION.ThreatFrameLiftCm", "COMBAT.PinMinRemainingCm"):
         require(p(key) > 0, "InvalidGeometry", key, "distance must be positive")
     require(0 < params["PRESENTATION.ThreatAreaDamageRatio"]["bp"] <= params["PRESENTATION.ThreatHeavyDamageRatio"]["bp"],
             "NumericDomain", "PRESENTATION.ThreatAreaDamageRatio", "the wide-area damage bar must be positive and not above the heavy one")
@@ -1338,6 +1339,14 @@ def validate_numbers(data):
                 "GROUND.MiasmaRadiusCm", "GROUND.FieldRadiusCm"):
         require(p(key) > 0, "InvalidGeometry", key, "element and ground-state distances must be positive")
     require(p("COMBAT.BagKickCm") > 0, "InvalidGeometry", "COMBAT.BagKickCm", "a kicked bag slides a positive distance")
+    # Phase 2C: a heavy move's commitment windows grow from a flight to a ground or self area to a locked target; passive
+    # push resistance keeps a positive part of a push below a whole one, and rot cuts a shield at least as much as a heal.
+    require(p("COMBAT.CommitProjectileSec") <= p("COMBAT.CommitGroundSec") <= p("COMBAT.CommitLockSec"), "InvalidTiming",
+            "COMBAT.CommitLockSec", "the commitment windows grow from a flight to a ground area to a locked target")
+    require(0 < p("COMBAT.PassivePushKeepFloor") < 1, "NumericDomain", "COMBAT.PassivePushKeepFloor",
+            "passive push resistance keeps a positive part of a push")
+    require(p("COMBAT.RotHealCut") <= p("COMBAT.RotShieldCut") < 1, "NumericDomain", "COMBAT.RotShieldCut",
+            "rot cuts a new shield at least as much as a heal and never removes it whole")
     for key in ("COMBAT.WetSlow", "COMBAT.ConductSlow", "COMBAT.ChillAttackSlow", "COMBAT.ChillMoveSlow", "COMBAT.RotHealCut",
                 "COMBAT.FermentHealCut", "COMBAT.FrostbiteAttackSlow", "GROUND.IceAccelScale"):
         require(0 < p(key) < 1, "NumericDomain", key, "a slow or cut must be strictly between zero and one")

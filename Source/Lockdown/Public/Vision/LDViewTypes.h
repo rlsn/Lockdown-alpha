@@ -45,7 +45,9 @@ namespace LDObservation
     // 41 distinguishes a flight already under way and one that outlives the authored pulse.
     // 42 adds a directional skill flight's speed look (FlightTierShift).
     // 43 adds the 战术专精 cast mark (LDCastLook::Tactical) to a cast's Threat byte.
-    constexpr uint32 Schema = 43;
+    // 44 adds the heavy-move marks (LDCastLook::Commit, CommitControl) to a cast's Threat byte and the wall pin body effects
+    // (ELDObservedBodyHitFx::WallPin*).
+    constexpr uint32 Schema = 44;
     constexpr double SkillFlightHeightAboveFeetCm = 126.895144;
     constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
     constexpr double SkillFlightCoreLifetimeSeconds = .35;
@@ -145,7 +147,8 @@ UENUM() enum class ELDObservedUnitKind : uint8 { Contender = 1, CampMember = 2 }
 // 3 (the retired Hit reaction cue) is a hole: a landed hit is only the RecentHit fields and never poses the body.
 UENUM() enum class ELDObservedActionCue : uint8 { None = 0, Attack = 1, Cast = 2 };
 UENUM() enum class ELDObservedHitLook : uint8 { None = 0, Magic = 1, Fire = 2, Water = 3, Electric = 4 };
-UENUM() enum class ELDObservedBodyHitFx : uint8 { FrostTick, SkillProjectileImpact, PlayerWallImpact };
+// WallPin*: a pushed body pinned on a wall (Phase 2C), by the wall's material (ELDWallSurface order).
+UENUM() enum class ELDObservedBodyHitFx : uint8 { FrostTick, SkillProjectileImpact, PlayerWallImpact, WallPinConcrete, WallPinRail, WallPinCreation };
 // Declared before the wire projectile record that carries it; Combat maps each projectile source to one look.
 UENUM() enum class ELDObservedProjectileLook : uint8
 {

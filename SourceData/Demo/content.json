@@ -343,6 +343,9 @@
       "unit": "cm",
       "value": 150
     },
+    "PRESENTATION.ThreatFarCm": {"unit": "cm", "value": 400},
+    "PRESENTATION.ThreatFarDim": {"unit": "ratio", "value": 0.4},
+    "PRESENTATION.ThreatFrameLiftCm": {"unit": "cm", "value": 4},
     "PRESENTATION.FlightHeavyBelowRatio": {
       "unit": "ratio",
       "value": 0.8
@@ -1288,6 +1291,7 @@
       "unit": "ratio",
       "value": 0.25
     },
+    "COMBAT.RotShieldCut": {"unit": "ratio", "value": 0.5},
     "COMBAT.RotPerSec": {
       "unit": "points",
       "value": 3
@@ -1316,6 +1320,14 @@
       "unit": "s",
       "value": 0.12
     },
+    "COMBAT.CommitProjectileSec": {"unit": "s", "value": 0.35},
+    "COMBAT.CommitGroundSec": {"unit": "s", "value": 0.45},
+    "COMBAT.CommitLockSec": {"unit": "s", "value": 0.5},
+    "COMBAT.PinMinRemainingCm": {"unit": "cm", "value": 80},
+    "COMBAT.PinSec": {"unit": "s", "value": 0.25},
+    "COMBAT.PinImpact": {"unit": "points", "value": 30},
+    "COMBAT.PinImpactADRatio": {"unit": "ratio", "value": 0.3},
+    "COMBAT.PassivePushKeepFloor": {"unit": "ratio", "value": 0.58},
     "COMBAT.ConductRatio": {
       "unit": "ratio",
       "value": 1.5
@@ -8677,7 +8689,7 @@
       "name_key": "card_hulking_presence.name",
       "name_text": "大块头有威慑",
       "description_key": "card_hulking_presence.description",
-      "description_text": "生命上限越高，以你为中心的范围越大、第三拳越重、越难被击退。",
+      "description_text": "生命上限越高，以你为中心的范围越大、第三拳越重、越难被击退（再难推也至少被推出原距离的一半多）。",
       "icon_id": "icon_card_hulking_presence"
     },
     {
@@ -8839,7 +8851,7 @@
       "name_key": "build_rot.name",
       "name_text": "馊掉",
       "description_key": "build_rot.description",
-      "description_text": "让对手馊上[rot.duration]秒。持续掉血，回血和新盾都少[rot.ratio]%。",
+      "description_text": "对手馊上[rot.duration]秒：掉血，回血少[rot.ratio]%，新盾少[rot.secondary_ratio]%。",
       "icon_id": "icon_build_rot"
     },
     {
@@ -9172,7 +9184,7 @@
       "name_key": "build_ball_kick.name",
       "name_text": "拿你当球踢",
       "description_key": "build_ball_kick.description",
-      "description_text": "被击退的敌人撞到墙或单位时，两边都受到伤害并眩晕。",
+      "description_text": "被击退的敌人撞到单位时，两边都受到伤害并眩晕；狠狠撞上墙被钉住时，改为受到伤害并真眩晕。",
       "icon_id": "icon_build_ball_kick"
     },
     {

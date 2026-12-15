@@ -164,6 +164,20 @@ void ALDPlayerController::PresentBodyHitFx(ELDObservedBodyHitFx Kind, const FVec
         }
         return;
     }
+    // Phase 2C: a body pinned on a wall, by the wall's material (the wall impact, its grit or sparks, a thud).
+    if (Kind == ELDObservedBodyHitFx::WallPinConcrete || Kind == ELDObservedBodyHitFx::WallPinRail || Kind == ELDObservedBodyHitFx::WallPinCreation)
+    {
+        const uint8 Surface = uint8(Kind) - uint8(ELDObservedBodyHitFx::WallPinConcrete);
+        if (ULDImpactFxSubsystem* Effects = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>())
+        {
+            const LDSliceVfx::FWallPinLook Look = LDSliceVfx::WallPinLookOf(Surface);
+            Effects->PlayBodyEvent(LDSliceVfx::EBodyEvent::PlayerWallImpact, Torso);
+            if (Look.DustScale > 0.f) { Effects->PlayPack(LDSliceVfx::EPack::DustRing, Torso, Look.DustScale); }
+            if (Look.SparkScale > 0.f) { Effects->PlayPack(LDSliceVfx::EPack::LightningHit, Torso, Look.SparkScale); }
+        }
+        LDAudioFeel::WallPin(*this, OwnLife != 0, Surface, Torso);
+        return;
+    }
     const ULDHumanoidVisualComponent* Body = nullptr;
     if (OwnLife)
     {

@@ -1506,7 +1506,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const FString Text=Line(LDHUD::CardFormula(&Content,FName(*CrashCard->Id),L1,1),TEXT("撞击伤害 "));
         TestTrue(TEXT("Push-crash shows live damage and both stun durations: ")+Text,
             Text.Contains(TEXT("撞击伤害 60 = 30 + 30% 攻击力 (100)"))
-                &&Text.Contains(TEXT("撞人眩晕 0.6 秒"))&&Text.Contains(TEXT("撞墙眩晕 0.6 秒")));
+                &&Text.Contains(TEXT("撞人眩晕 0.6 秒"))&&Text.Contains(TEXT("钉墙升级为眩晕 0.6 秒（撞墙时剩余推距至少 0.8 米）")));
     }
     const FLDDemoCardDefinition* ImpactCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::ImpactMagic;},ImpactCard);
@@ -1689,7 +1689,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         Rot.Parameters.Elements.RotMs=3500;
         Rot.Parameters.Elements.RotHealCutBp=1750;
         TestEqual(TEXT("The face follows the same rot parameters as the hover"),LDHUD::CardFace(TEXT("build_rot"),&Rot,L1).SentencePlain,
-            FString(TEXT("让对手馊上3.5秒。持续掉血，回血和新盾都少17.5%。")));
+            FString(TEXT("对手馊上3.5秒：掉血，回血少17.5%，新盾少50%。")));
         Shows(TEXT("build_long_soak"),1,TEXT("反应照常触发"));
         Shows(TEXT("build_gift"),1,TEXT("被这一招直接打中的人最先粘上"));
     }

@@ -219,7 +219,7 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
             const bool bTactical=CastSource.Kind==ELDCombatSourceKind::Learned
                 && CastRecord->Projection.NonAttackActives.Contains(CastSource.DefinitionId);
             InOut.ActionCast=LDCastLook::PublicAt(LDCastLook::Compose(CastTerms.Target,CastTerms.Values,10000,
-                BuildCardsOn(CastSource.DefinitionId),Threat,CastReach,bTactical),NowMs,Cue.ImpactAtMs);
+                BuildCardsOn(CastSource.DefinitionId),Threat,CastReach,bTactical,CastTerms.bAceEmpowered),NowMs,Cue.ImpactAtMs);
         }
         else { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_CAST_LOOK_UNAVAILABLE %s %s"),*CastSource.DefinitionId.ToString(),*CastError); }
     }

@@ -7,7 +7,7 @@
 
 | 要找 | 在 `content.json` 的哪里 |
 | --- | --- |
-| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、按槽最短复用间隔 `SKILL.<Q|W|E>MinReuseSec`、王牌·E 原生聚能 `SKILL.Ace*`、白板五维共鸣每点 `SKILL.BlankScale*PerPoint`、战术专精的劲耗 / 冷却比例与统一增益、势大力沉的弹速档与飞行伤害 / 击退上限）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`COMMISSION.*`（个人委托）、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*`（含方向弹道的速度外观分档 `PRESENTATION.Flight*`） |
+| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、按槽最短复用间隔 `SKILL.<Q|W|E>MinReuseSec`、王牌·E 原生聚能 `SKILL.Ace*`、白板五维共鸣每点 `SKILL.BlankScale*PerPoint`、战术专精的劲耗 / 冷却比例与统一增益、势大力沉的弹速档与飞行伤害 / 击退上限）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`COMMISSION.*`（个人委托）、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`（含 Phase 2C 的重招承诺窗 `COMBAT.Commit*`、钉墙 `COMBAT.Pin*`、被动抗推下限 `COMBAT.PassivePushKeepFloor`、馊削盾 `COMBAT.RotShieldCut`）、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*`（含方向弹道的速度外观分档 `PRESENTATION.Flight*`、重招危险框 `PRESENTATION.ThreatFar*` / `ThreatFrameLiftCm`） |
 | 公式与跨域政策的选择 | `formulas`、`policies`（下节解释） |
 | 角色、白板卡面、五维 | `character`、`abilities`（12 行 `craft_<q|w|e>_<卡面>`；方向白板裸弹速 4,000 cm/s，弹速牌都在它上面合成；Phase 2A 三槽骨架：Q 冷却 4.0 s / 劲耗 20 / 前摇 −15%，W 5.5 s / 25 / 射程与作用半径 +12%，E 8.0 s / 35，锁定与自身卡面按同比例保留溢价）、`stats` |
 | 被动牌与构筑牌 | `cards`（`form: body` 被动牌，`form: build` 构筑牌；`vocab`、`requires`、`exclusive`、`craft_cost`、`effects`） |
@@ -76,6 +76,18 @@
 - 战术专精 `SKILL.NonAttackCostRatio` 0.5、`SKILL.NonAttackCooldownRatio` 0.7、`SKILL.NonAttackGainRatio` 0.45（替换旧的按卡面补偿表，旧键已删）。
   「区域面积 +45%」按现有「范围」语义作用于半径（与旧的投掷范围补偿、K07 相同），待 PO 确认是否改为按面积。
 - 白板五维共鸣 `SKILL.BlankScale<维>PerPoint` 五维都取 6（= 脑力每点技能强度）：方案未给每维权重，按「各维已投点数占比加权、总系数等于原技能强度系数」实现，待 PO 确认。
+
+## 2026-12-16 Phase 2C 战斗语法底座（总方案已批准）
+
+- 重招承诺窗 `COMBAT.CommitProjectileSec` 0.35 / `CommitGroundSec` 0.45 / `CommitLockSec` 0.5 s。重招判定：眩晕、落点中心眩晕、推或拉至少
+  `PRESENTATION.ThreatDisplaceCm` 150 cm、换位、拴绳，或任意王牌·E 释放（「重推」门槛沿用现有威胁档的位移阈值，方案未单列）。扇形归「地面 / 自环」窗。
+  影响：例如快手·Q 方向 + 重击（推 200 cm）前摇 0.17 → 0.35 s，王牌·E 方向前摇 0.2 → 0.35 s。
+- 钉墙 `COMBAT.PinMinRemainingCm` 80 cm、`COMBAT.PinSec` 0.25 s；冲击伤害 `COMBAT.PinImpact` 30 + `COMBAT.PinImpactADRatio` 0.3 × AD——方案未给伤害，
+  沿用拿你当球踢 `push_crash` 现有撞击数值（与牌自带撞击伤害相加）。升级眩晕：拿你当球踢沿用其 `wall_stun` 0.6 s；王牌·E 沿用 `SKILL.AceWallStunSec` 0.5 s
+  （方案 01 节 0.5 s 与 02 节「0.6–0.8 s」不一致，按 01 节）。
+- 「馊掉」`COMBAT.RotShieldCut` 0.5（新护盾），治疗仍 `COMBAT.RotHealCut` 0.25。
+- 被动抗推 1 ÷（1 + Σ），下限 `COMBAT.PassivePushKeepFloor` 0.58；大块头有威慑每档 `knockback_cut` 0.1 不变（4 档 → 保留 71%，约 7.3 档触底 58%）。
+- 危险框 `PRESENTATION.ThreatFarCm` 400、`PRESENTATION.ThreatFrameLiftCm` 4；压暗系数 `PRESENTATION.ThreatFarDim` 0.4 为假设，方案只写「压暗」，待 PO 确认。
 
 ## 平衡目标
 

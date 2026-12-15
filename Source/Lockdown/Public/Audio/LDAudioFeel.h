@@ -105,6 +105,18 @@ namespace LDAudioFeel
     LOCKDOWN_API ELDAudioCue AceRiteCue(bool bShot, float& OutPitch);
     LOCKDOWN_API void AceRite(const UObject& Context, bool bShot, const FVector& At);
     LOCKDOWN_API void FlightTier(const UObject& Context, bool bOwn, uint8 Tier, const FVector& At);
+    // A body pinned on a wall (Phase 2C, ELDWallSurface order), from existing recordings at another pitch: a dull thud (the
+    // finisher hit lowered) under the material's accent (concrete: the prop break lowered; a rail: the prop sparks; a creation:
+    // a bag landing lowered). Cue None for an empty layer.
+    struct FWallPinVoice
+    {
+        ELDAudioCue Thud = ELDAudioCue::None;
+        float ThudPitch = 1.f;
+        ELDAudioCue Accent = ELDAudioCue::None;
+        float AccentPitch = 1.f;
+    };
+    LOCKDOWN_API FWallPinVoice WallPinVoiceOf(uint8 Surface);
+    LOCKDOWN_API void WallPin(const UObject& Context, bool bOwnBody, uint8 Surface, const FVector& At);
     // A world moment the local player sees (a death burst, a breakable breaking), at its place.
     LOCKDOWN_API void WorldCue(const UObject& Context, ELDAudioCue Cue, const FVector& At, float Gain = OtherDangerGain);
 }

@@ -325,6 +325,19 @@ LDSliceVfx::FFlightTierLook LDSliceVfx::FlightTierLookOf(uint8 Tier)
     return Look;
 }
 
+LDSliceVfx::FWallPinLook LDSliceVfx::WallPinLookOf(uint8 Surface)
+{
+    FWallPinLook Look;
+    switch (Surface)
+    {
+    // Concrete: a grey grit puff off the wall. A rail: sparks off the metal. A creation: its debris, a smaller puff.
+    case 1: Look.SparkScale = .3f; break;
+    case 2: Look.DustScale = .22f; break;
+    default: Look.DustScale = .3f; break;
+    }
+    return Look;
+}
+
 const TCHAR* LDSliceVfx::PackPath(EPack Pack)
 {
     switch (Pack)

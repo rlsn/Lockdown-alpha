@@ -286,9 +286,12 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
             if (Kind==ELDCombatElement::Rot)
             {
                 Mark.HealCutBp=Extras.RotCutBp>0 ? Extras.RotCutBp : Terms.RotHealCutBp;
+                // 馊掉: a new shield loses RotShieldCutBp, never less than the heal cut.
+                Mark.ShieldCutBp=FMath::Max(Terms.RotShieldCutBp,Mark.HealCutBp);
                 if (bSame)
                 {
                     Mark.HealCutBp=FMath::Max(Mark.HealCutBp,Before.HealCutBp);
+                    Mark.ShieldCutBp=FMath::Max(Mark.ShieldCutBp,Before.ShieldCutBp);
                     Mark.ExpiresAtMs=FMath::Max(Mark.ExpiresAtMs,Before.ExpiresAtMs);
                     Mark.NextTickMs=Before.NextTickMs;
                 }

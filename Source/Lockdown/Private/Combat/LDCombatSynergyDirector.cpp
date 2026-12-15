@@ -63,27 +63,27 @@ double ALDCombatDirector::HulkingAreaScaleOf(const FLDBodyCombatState& Body, int
     return LDTactical::AreaScaleBeside(AppliedAreaBp, FMath::Min<int64>(BonusBp, 10000)) * Grow;
 }
 
-int64 ALDCombatDirector::HulkingKnockbackKeepBp(const FLDBodyCombatState& Body) const
+int64 ALDCombatDirector::PassivePushResistBp(const FLDBodyCombatState& Body) const
 {
-    const FLDDemoContentSnapshot* Content = Catalog();
-    if (!Content) { return 10000; }
+    // Every passive push resistance source adds here (LDCombatSourceRules::PassivePushKeepBp): 大块头有威慑's knockback_cut
+    // per hp_step of bonus max HP.
     TArray<FLDPassiveEffectRef> Hulks;
     FString Error;
     if (!CollectPassiveEffects(Body.AttributeProjection, ELDDemoEffectOp::HulkingPresence, Hulks, Error) || Hulks.IsEmpty())
     {
-        return 10000;
+        return 0;
     }
     const int64 BonusHPP2 = BonusMaxHpP2Of(Body);
-    if (BonusHPP2 <= 0) { return 10000; }
-    int64 CutBp = 0;
+    if (BonusHPP2 <= 0) { return 0; }
+    int64 SumBp = 0;
     for (const FLDPassiveEffectRef& Ref : Hulks)
     {
         if (Ref.Effect.LimitP2 > 0)
         {
-            CutBp += (BonusHPP2 / Ref.Effect.LimitP2) * Ref.Effect.SecondaryRatioBp;
+            SumBp += (BonusHPP2 / Ref.Effect.LimitP2) * Ref.Effect.SecondaryRatioBp;
         }
     }
-    return FMath::Clamp<int64>(10000 - CutBp, 2000, 10000);
+    return SumBp;
 }
 
 bool ALDCombatDirector::IsEagleStanceActive(const FLDBodyCombatState& Body, int64 NowMs) const

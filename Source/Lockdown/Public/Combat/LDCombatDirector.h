@@ -17,6 +17,7 @@
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDMomentum.h"
 #include "Combat/LDAutoEmpower.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Development/LDBuildBlueprint.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Vision/LDViewTypes.h"
@@ -336,7 +337,7 @@ struct FLDCombatKnockbackImpact
     FLDCombatSourceRef PushSource;
     int64 HolderADP2=0, HolderAPP2=0;
     int64 EndMs=0;
-    // A skill branch's wall stun of this push (static geometry only).
+    // The push's wall pin upgrade (FLDCombatHit::KnockbackWallStunMs): a true Stun instead of the pin.
     int64 WallStunMs=0;
     // stat_scale impact_damage: the damage the pushed body takes when a wall or a body stops the push.
     int64 ImpactP2=0;
@@ -506,6 +507,8 @@ struct FLDBodyCombatState
     int64 ReflectUntilMs=0;
     // displace_resist (扎马步): until ResistUntilMs another body's forced displacement does not move this body.
     int64 ResistUntilMs=0;
+    // Phase 2C wall pin: the latest pin's end (its push window held until then; never a Stun).
+    int64 PinnedUntilMs=0;
     // control_guard: from GuardFromMs until GuardUntilMs this body keeps GuardKeepBp of the hard controls other bodies land
     // on it (the next GuardLeft of them; every one while GuardLeft is negative).
     int64 GuardKeepBp=10000, GuardFromMs=0, GuardUntilMs=0;
@@ -866,8 +869,11 @@ struct FLDCombatHit
     // A contender's primary basic: its combo step (1..3) and committed attack interval (momentum income per hit).
     uint8 ComboStep=0;
     int64 BasicIntervalMs=0;
-    // A knockback that stuns when a wall stops it.
+    // The wall pin's upgrade (Phase 2C, LDCombatSourceRules::WallImpactOutcome): a push pinned on a wall stuns this long
+    // instead (a true Stun). Only an upgrade source sets it: 拿你当球踢 (push_crash wall_stun), 王牌·E (SKILL.AceWallStunSec)
+    // and the reworked 千斤重锤's third punch (UpgradeWallPin on its basic hit); every other push only pins.
     int64 KnockbackWallStunMs=0;
+    void UpgradeWallPin(int64 StunMs) { KnockbackWallStunMs=FMath::Max(KnockbackWallStunMs,StunMs); }
     // stat_scale impact_damage: what the pushed body takes when the push is stopped (the knockback's BaseP2).
     int64 KnockbackImpactP2=0;
     // Spec §3.7: the damage factors this hit carries from its source (a release's locked factors, a basic's taken ones); the
@@ -1335,8 +1341,6 @@ public:
     // A reflected flight: at most this many reflections, each keeping ReflectKeepBp of the payload.
     static constexpr int32 MaxFlightReflections=2;
     static constexpr int64 ReflectKeepBp=7000;
-    // The product of a body's displacement resistances never keeps less than this share.
-    static constexpr int64 DisplacementKeepFloorBp=2500;
     // An assist refreshes the skill that took part (once per AssistRefreshMs for one skill) and returns AssistMomentumP2; a
     // kill refreshes every skill and fills the bar. One target refreshes a dash at most once per DashTargetRefreshMs.
     static constexpr int64 AssistMomentumP2=3000;
@@ -1800,8 +1804,8 @@ private:
     // ReflectKeepBp of its payload, can strike its first caster, pays its new owner no momentum and leaves no creation.
     // False when the flight was already reflected MaxFlightReflections times.
     bool ReflectFlight(FLDCombatProjectile& Flight, const FLDBodyCombatState& Reflector, const FVector& At, int64 NowMs);
-    // The share of another body's forced displacement Body keeps now: its size (hulking_presence), its resistance window
-    // (displace_resist) multiply, never below DisplacementKeepFloorBp.
+    // The share of another body's forced displacement Body keeps now: 0 inside its 扎马步 window (displace_resist, the only
+    // whole immunity), else 1 / (1 + its passive resistance, PassivePushResistBp), never below COMBAT.PassivePushKeepFloor.
     int64 DisplacementKeepBp(const FLDBodyCombatState& Body, int64 NowMs) const;
     // Whether Foot stands in one of Body's own live creations: a zone, a trap's ring or a bag's blast (a board is none).
     bool StandsInOwnCreation(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const;
@@ -2186,7 +2190,8 @@ private:
     // The hulking presence growth of an area. AppliedAreaBp is the multiplier the release's own reshapes already put
     // into the radius: both add into one multiplier, neither compounds.
     double HulkingAreaScaleOf(const FLDBodyCombatState& Body, int64 AppliedAreaBp = 10000) const;
-    int64 HulkingKnockbackKeepBp(const FLDBodyCombatState& Body) const;
+    // The sum of Body's passive push resistances (bp): 大块头有威慑's knockback_cut per hp_step of bonus max HP.
+    int64 PassivePushResistBp(const FLDBodyCombatState& Body) const;
     // Enemy bags an area reaches and sees from its anchor (the world sight bodies need, CollectAreaTargets) take its raw amount.
     // HalfLine: a wall's blast reaches from its whole line (CollectAreaTargets).
     bool HitBagsInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error,
@@ -2339,6 +2344,10 @@ private:
         const ALDCharacter* BlockerActor, int64 NowMs, FString& Error);
     // Y08 watches and D05/K06 schedules due by NowMs (Effects).
     bool AdvanceCards(int64 NowMs, FString& Error);
+    // Phase 2C 重推钉墙壁咚: a wall stopped Impact's push with RemainingCm still to go (LDCombatSourceRules::WallImpactOutcome):
+    // a pin queues the impact damage, holds the push window and shows the Surface's sparks; an upgrade queues a true Stun.
+    bool PinOnWall(FLDBodyCombatState& Body, const ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, double RemainingCm,
+        ELDWallSurface Surface, int64 NowMs, FString& Error);
     // chase_steal terms of a holder's copies (layer shares add, the largest layer cap, radius, grace and mark window).
     struct FChaseTerms { int64 MoveBp=0, ResistBp=0, GraceMs=0, WindowMs=0; int32 MaxStacks=0; double RadiusCm=0; bool bBody=false; };
     bool ChaseTermsOf(const FLDAttributeProjection& Projection, FChaseTerms& Out, FString& Error) const;

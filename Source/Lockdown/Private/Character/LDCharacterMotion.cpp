@@ -305,6 +305,14 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
             KnockbackBlock->bBody=bBody;
             KnockbackBlock->Blocker=Blocker;
             KnockbackBlock->Direction=Heading;
+            // What the push had still to go: this step's unswept part, the running push's rest and the landing's shortfall.
+            FVector LeftVelocity;
+            double LeftSeconds=0;
+            const double StepLeftCm=FVector(AllowedDelta.X,AllowedDelta.Y,0).Size()*FMath::Clamp(1.-double(Hit->Time),0.,1.);
+            const double RunLeftCm=KnockbackLeft(LeftVelocity,LeftSeconds) ? LeftVelocity.Size2D()*LeftSeconds : 0.;
+            KnockbackBlock->RemainingCm=StepLeftCm+RunLeftCm+KnockbackShortCm;
+            KnockbackBlock->Surface=SurfaceOf(*Hit);
+            KnockbackBlock->Contact=Hit->ImpactPoint;
             bWatchKnockbackBlock=false;
         }
     }

@@ -33,7 +33,8 @@
 2. **伤害**：一次命中只有一个伤害包（卡面与构筑牌的伤害在合成时已相加），按目标唯一的抗性（`ResistP2`，含破防）结算；暴击倍增整个包；吸血与命中触发按整次合计。
    护盾先按抗性减免前的伤害吸收，穿过护盾的部分再按抗性减免（`EvaluateDamage`，所有护盾同一规则）；报告的伤害（反伤、转盾、得劲、记账、助攻与日志读它）仍是减免后的整次伤害，护盾不改变它的大小。
    `DamageP2` 包含减免后的护盾份额 `ShieldMitigatedP2`、实扣生命 `HPLostP2` 与过量伤害 `OverkillP2`。复盘统计的护盾吸收是减免后的份额；重建盾条用实扣盾值 `ShieldAbsorbedP2`。
-3. **治疗**一律走 `HealBody`（受馊削减；溢出转盾与存粮在这里结算）。
+3. **治疗**一律走 `HealBody`（受馊削减；溢出转盾与存粮在这里结算）。新护盾一律走 `GrantShieldTo`：「馊掉」（Phase 2C）让活着的馊把新得的护盾削
+   `COMBAT.RotShieldCut` 50%（不低于治疗削减，`LDCombatElements::AfterRotShieldP2`；发酵的强馊取两者较大），已有的盾不变；治疗仍削 `COMBAT.RotHealCut`。
 4. **元素**：一次命中先挂灼烧层，再按湿、麻、冻、馊的固定顺序结算（`ApplyElements`），与装牌顺序无关。
 5. **护栏（技术，非玩法）**：一个权威步的命中数与排队命中有上限（`TechHitsPerStep`、`TechPendingHitsCap`），超出记 `LD_CHAIN_GUARD`；连锁有深度与单步上限。
 6. **重放防护**：免费自动重放不得劲、不减其他技能冷却、不武装命中返还（回劲上限为 0），切断自我放大循环；
@@ -49,8 +50,12 @@
   这些是各槽基础卡面（投掷、方向）的值；锁定与自身卡面按同一比例保留原有溢价（Q 锁定 4.8 s / 24，W 锁定 6.6 s / 30，E 锁定 9.6 s / 42；
   自身冷却同锁定、劲耗同基础）。前缀名由 `LDHUD::SlotTitle` 给出，技能悬停的投送行以它开头。
 - **王牌·E 原生聚能**（`SKILL.AceShapeScale` ×1.30、`SKILL.AceWallStunSec` 0.5 s）：E 槽每次释放在 `CompileRelease` 末尾放大形状
-  （`ScaleReleaseArea`：弹道与线宽、落点、自身与区域、造物半径；射程与击退距离不变），并让它的击退撞墙时真眩晕 0.5 s（击退自带撞墙眩晕取大）。
-  撞墙结算只经 `LDCombatSourceRules::WallImpactOutcome`：Phase 2C 的「钉墙」（非 Stun 的位移延长）在这个接口上扩展。
+  （`ScaleReleaseArea`：弹道与线宽、落点、自身与区域、造物半径；射程与击退距离不变），并把它的击退钉墙升级为真眩晕 0.5 s（见下「重推钉墙壁咚」）。
+  方案 01 节写 E「重推撞墙 0.5 s 眩晕」，02 节写升级为 0.6–0.8 s；按 01 节取 0.5 s，0.6–0.8 s 只用于拿你当球踢（0.6 s）与重做版千斤重锤。
+- **重招亮牌承诺窗**（Phase 2C，`LDCastLook::HeavyMoveOf`、`LDCombatSourceRules::ApplyCommitWindow`，`COMBAT.Commit*`）：重招 = 硬控（眩晕、
+  落点中心眩晕、推或拉至少 `PRESENTATION.ThreatDisplaceCm` 150 cm、换位）、长抓（拴绳）或任意王牌·E 释放。重招的前摇至少是其载体的承诺窗：
+  弹道与直线 0.35 s、落点 / 扇形 / 自身 0.45 s、锁定单体 0.50 s；更长的前摇不变。`CompileRelease` 末尾统一应用，HUD、AI 与卡面前摇读同一结果。
+  重招的施法外观带 `LDCastLook::Commit`（硬控另带 `CommitControl`），观察协议 44；危险框画法见 `docs/systems/VFX.md`。
 `LDSkillGrowth::GrowDelivery` 在合成前仅对卡面自带的 `damage.base` 使用 `SKILL.BlankDamageGrowthPerLevel`，按一级基础值乘以 `1 + 每级增幅 × (等级 − 1)`，向下取整到 P2。系数不成长。快照、卡面与构筑预览共用这一步；构筑牌和配方另按 `SKILL.GrowthPerLevel` 成长，合成后照常应用修饰与非攻击规则。
 
 **白板五维线性共鸣**（Phase 2A，`LDCombatSourceRules::BlankScaleTermP2`）：卡面自带伤害行的 `ap_ratio`（白板份额 r）不再只读技能强度，
@@ -105,7 +110,10 @@
 - **混战保护**（只对他人施加的控制）：强制位移在共享窗口内递减并有站稳期；硬控在递减之后还受滚动预算约束（`LDCombatControl`）；
   被缩短或挡下的硬控与推动记身体事件 `EventResisted`（头上飘“抵抗”），免控期与站稳期作为公开 `CueFlags`（`ControlImmune`、`PushSteady`，
   自己的走 `OwnProtoFlags`）显示“免控”“站稳”，各种身体都有。
-  同一次释放对同一身体只结算一次眩晕与一次得劲。位移距离按体型保留一部分，有下限；`displace_resist`（扎马步）的窗口内，别人的推、拉、拖拽、换位与墙的推挤都推不动它（`DisplacementKeepBp` 为 0，`LD_COMBAT_PUSH_STANCE`）。
+  同一次释放对同一身体只结算一次眩晕与一次得劲。**被动抗推**（Phase 2C）：各被动来源相加（`PassivePushResistBp`，当前只有大块头有威慑：每 `hp_step`
+  额外生命上限 +`knockback_cut`），推距保留 1 ÷（1 + 合计），最少保留 `COMBAT.PassivePushKeepFloor` 58%（`LDCombatSourceRules::PassivePushKeepBp`，
+  修掉旧版压到 20% 的漏洞）；只有主动冷却技 `displace_resist`（扎马步）的窗口内，别人的推、拉、拖拽、换位与墙的推挤都推不动它（`DisplacementKeepBp` 为 0，`LD_COMBAT_PUSH_STANCE`）。
+  混战保护的位移递减与站稳期是对连续强制位移的递减，不算被动抗推，未改。
 - **锁定落空**：锁定卡面的目标在前摇结束时超出距离余量或断开视线，释放落空，只付一半劲耗并进入短冷却。
   回执为 `LockMissOutOfRange` / `LockMissBlocked` / `LockMissBroken`（甩锁），提示写明“打空”和代价（读 `LockMissMomentumShareBp`、`LockMissCooldownMs`）。
 - **结果可见**（ST-02、CB-05）：被复活保护抵消的敌对命中记身体事件 `EventImmune`（飘“免疫”）；看得见的命中只被护盾吃掉时，世界反馈按 `HitFlags` 的
@@ -181,7 +189,15 @@
   区域、锥形、弹道、电链、拆迁、贴附和冲回都按墙线上离自己最近的点结算（`BagNearest`、`BagGapToSegment`）；爆炸也从整条墙线算起：
   离墙线最近的点在爆炸半径内的身体、摆件与道具都被炸到，击退从墙线上离身体最近的点推开（`ExplodeBag`、`NearestOnLine`），站在自己墙边也算站在自己的摆件里；
   公开的 `CreationBurst` 记录带墙线的方向与长度，客户端沿墙线分几处播放同一爆炸。
-  被击飞的身体撞墙按撞墙结算（撞墙眩晕、`push_crash`、`push_rebound`），书包的阻挡体与静态几何一样拦下推力（`MoveUpdatedComponentImpl`）。
+  被击飞的身体撞墙按撞墙结算（钉墙、`push_crash`、`push_rebound`），书包的阻挡体与静态几何一样拦下推力（`MoveUpdatedComponentImpl`）。
+- **重推钉墙壁咚**（Phase 2C，`LDCombatSourceRules::WallImpactOutcome`、`ALDCombatDirector::PinOnWall`）：击退被墙、栏杆或筑墙（书包阻挡体）拦下时，
+  剩余推距（`FKnockbackBlock::RemainingCm`：落点计划被墙截短的距离 + 正在进行的推还剩的距离）至少 `COMBAT.PinMinRemainingCm` 80 cm 才算钉墙：
+  受一次冲击伤害 `COMBAT.PinImpact` 30 + 推人者 AD × `COMBAT.PinImpactADRatio` 0.3（沿用拿你当球踢 `push_crash` 现有的撞击数值，方案未给伤害；
+  与牌自带的撞击伤害相加）、按材质爆火花与闷响，并把这次推的击退窗口再延长 `COMBAT.PinSec` 0.25 s（`FLDBodyCombatState::PinnedUntilMs`）。
+  钉墙不是 Stun：不经 `CommitControl`，不进硬控递减与预算，不触发喷漆中断，也不清零交章读条（D0）。拉、自己的位移不钉墙；无来源的推只钉不伤。
+  只有带升级来源的推（`FLDCombatHit::KnockbackWallStunMs`，`UpgradeWallPin`）把钉墙换成真眩晕：拿你当球踢（`push_crash` 的 `wall_stun` 0.6 s，
+  同 op 的鱼叉配方同样升级）、王牌·E（0.5 s），以及重做版千斤重锤（第三拳 0.6 s，接口已留，由下一子任务接入）；自动强化实验的撞墙眩晕也走这个升级。
+  剩余推距不足 80 cm 的撞墙什么都不发生（包括拿你当球踢，原先任何撞墙都眩晕）。
   墙不受书包的每技能数量上限：每堵墙按自己的寿命存在，冷却允许几堵就立几堵。墙中点落在瞄准处地面上，阻挡体按约 `LDCreationGround::SegmentCm` 一段分段，
   每段立在其下方的可走地面上（`LineFeet`，向两侧逐段沿坡找地面），所以坡上的墙贴着坡面；客户端代理用同一算法摆放墙段。
   墙落下、滑到或被挂到谁身上，被压住的身体都可走出来（服务器阻挡体与远端客户端代理在它离开前忽略它，`FLDCombatBag::Ghosts`、`GhostBodiesInBag`），离开后照常阻挡；

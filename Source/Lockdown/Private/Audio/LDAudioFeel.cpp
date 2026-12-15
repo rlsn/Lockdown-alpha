@@ -303,3 +303,26 @@ void LDAudioFeel::FlightTier(const UObject& Context, bool bOwn, uint8 Tier, cons
     if (Voice.Whistle != ELDAudioCue::None) { Audio->PlayAt(Voice.Whistle, At, Gain, Voice.WhistlePitch); }
     if (Voice.Boom != ELDAudioCue::None) { Audio->PlayAt(Voice.Boom, At, Gain, Voice.BoomPitch); }
 }
+
+LDAudioFeel::FWallPinVoice LDAudioFeel::WallPinVoiceOf(uint8 Surface)
+{
+    FWallPinVoice Voice;
+    Voice.Thud = ELDAudioCue::HitFinisher;
+    Voice.ThudPitch = .62f;
+    switch (Surface)
+    {
+    case 1: Voice.Accent = ELDAudioCue::PropSparks; Voice.AccentPitch = 1.15f; break;
+    case 2: Voice.Accent = ELDAudioCue::BagLand; Voice.AccentPitch = .8f; break;
+    default: Voice.Accent = ELDAudioCue::PropBreak; Voice.AccentPitch = .7f; break;
+    }
+    return Voice;
+}
+
+void LDAudioFeel::WallPin(const UObject& Context, bool bOwnBody, uint8 Surface, const FVector& At)
+{
+    const FWallPinVoice Voice = WallPinVoiceOf(Surface);
+    ULDAudioSubsystem* Audio = AudioOf(Context);
+    if (!Audio) { return; }
+    if (Voice.Thud != ELDAudioCue::None) { Body(*Audio, Voice.Thud, bOwnBody, At, 1.f, Voice.ThudPitch); }
+    if (Voice.Accent != ELDAudioCue::None) { Body(*Audio, Voice.Accent, bOwnBody, At, .7f, Voice.AccentPitch); }
+}

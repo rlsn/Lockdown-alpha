@@ -49,6 +49,7 @@
 **混战预算**（`LDImpactFx`）：瞬时特效池按命中、释放、前摇分别封顶，超出先淘汰他人最旧的装饰，前摇的危险层从不淘汰；同一系统同一身体短时间内的重复合并。
 持续飞行物与区域的装饰按离镜头远近保留，本体、轮廓与预警始终显示。
 本人刚受直接伤害时，只有当前可见的攻击者会短暂显示橙色角标（最长 1.5 秒）；丢失视野即消失，不指向迷雾。
+重招危险框的两色、扫描与远处压暗规则见 §5「重招危险框」。
 
 ## 2. 批准目录（视觉回归基准）
 
@@ -112,6 +113,16 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
 - **王牌·E 开放仪式**（仅本人，`LDHitFeel::AdvanceAceRite`，`ALDCharacter`）：同一局里第三个技能槽开放（R2）时在脚下播放升级的金色 `LevelUp` 身体事件；
   此后第一次放 E 镜头向后推 10 cm（`LDHitFeel::AceRecoilKickCm`，减少效果时 ×0.45）。只复用现有资源，未实机验证。
 - **威胁档**（`LDCastLook::Compose`，阈值在 `content.json` 的 `PRESENTATION.Threat*`）：重 `Heavy` = 有控制或位移标记，或伤害占比 / 大范围伤害达到阈值；打击 `Strike` = 其余有伤害或区域的；无害 `None`。
+- **重招危险框**（Phase 2C，`LDCastLook::DangerFrameOf`，世界地面墨线 `LDWorldLabels` 的 `PaintWindup`）：重招（`Commit`，硬控 / 长抓 / 王牌·E，
+  前摇至少按载体 0.35 / 0.45 / 0.50 s，见 `docs/systems/COMBAT_AND_GROWTH.md`）或重档的前摇画危险框，防视觉污染三原则：
+  ① 不画实心色块：只画细外框（1.7 px），内部一条扫描线随前摇进度从脚下扫到射程（直线带）或从圆心扫到半径（圆环），扫过的 1/4、1/2、3/4 处留 30% 淡线；
+  ② 只用两色：硬控（`CommitControl`，或控制 / 位移标记）猩红 `LDCastLook::CrimsonInk`，其余（高伤、无控制的王牌·E）焦橙 `BurntOrangeInk`，框内各层不再用元素色；
+  他人的框离本人身体超过 `PRESENTATION.ThreatFarCm` 400 cm 时透明度乘 `PRESENTATION.ThreatFarDim` 0.4 并静音蓄力声（压暗系数为待 PO 确认的假设，方案未给数值）；
+  ③ 框整体比普通地面墨线再抬高 `PRESENTATION.ThreatFrameLiftCm` 4 cm，盖过元素地面贴花。框只随施法者可见时的施法外观出现（观察规则不变：看不见施法者的观察者收不到）。
+  未做实机截图验证。
+- **钉墙火花与闷响**（Phase 2C，`ELDObservedBodyHitFx::WallPin*`，只发给看得见被钉身体的观察者 `ForEachBodyFxViewer`）：都播撞墙身体事件 `PlayerWallImpact`，
+  再按材质叠一层现有素材（`LDSliceVfx::WallPinLookOf`）：水泥墙 `DustRing` ×0.3 灰尘，栏杆（挡人不挡视线的阻挡）`LightningHit` ×0.3 火花，筑墙 / 书包 `DustRing` ×0.22 碎屑。
+  材质由被撞组件判定（`ULDCharacterMovementComponent::SurfaceOf`）。未实机验证。
 - **方向技能弹道的速度外观**（`FLDObservedProjectileView::FlightVisual` 第 2–3 位，服务器按整段弹速比该槽白板裸速与 `PRESENTATION.Flight*` 分档，`LDSkillCraft::FlightTierOf`）：
   只用现有资源参数化（`LDSliceVfx::FlightTierLookOf`，代理 `ALDObservedProjectileProxy::PresentFlightTier`）——重慢（低于 0.8×）飞行体横向加粗、沿途每 70 ms 在地面落一个小 `DustRing` 尘烟；标准（0.8×–1.25×）是原样的 `特效_方向技能_飞行`；
   破风（1.25× 起）飞行体变细、身后拖一段金色 `DashWake`；超音速（1.6× 起）更细、拖白金尾迹，出手处（从起点看见时）横向爆一圈 `DustRing` 烟环。

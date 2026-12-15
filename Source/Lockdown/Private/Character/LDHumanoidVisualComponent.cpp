@@ -38,6 +38,20 @@
 
 namespace LDHumanoidVisualDetail
 {
+    // Phase 2C: whether another body's danger frame is beyond the dimming range of the local body (LDCastLook::DangerFrameOf),
+    // so its charge stays silent. Without content or a local body nothing is muted.
+    bool FarDangerMuted(const UActorComponent& Self, const FLDObservedCastView& Cast, const FVector& At)
+    {
+        const UWorld* World = Self.GetWorld();
+        const APlayerController* Local = World ? World->GetFirstPlayerController() : nullptr;
+        const APawn* Observer = Local ? Local->GetPawn() : nullptr;
+        TSharedPtr<const FLDDemoContentSnapshot> Content;
+        FString Error;
+        if (!Observer || !LDDemoEntry::LoadRuntimeContent(Content, Error) || !Content) { return false; }
+        return LDCastLook::DangerFrameOf(Cast, false, FVector::Dist2D(Observer->GetActorLocation(), At),
+            LDCastLook::DangerTermsOf(Content->Get().Parameters)).bMuted;
+    }
+
     // Status markers and effect shapes around the skeletal body. Part order is fixed; indices below are used by Layout,
     // Animate and ApplyLook.
     enum EPart : int32
@@ -594,7 +608,9 @@ void ULDHumanoidVisualComponent::UpdateSound()
     {
         ChargeSoundOnset = ActionOnset;
         if (ChargeSound.IsValid()) { LDAudioFeel::CutCharge(ChargeSound.Get()); }
-        ChargeSound = bAudible && ActionImpactSeconds >= LDAudioFeel::ChargeMinSeconds && Age < ActionImpactSeconds - .05f
+        // Phase 2C: another body's danger frame far from the local body is muted (LDCastLook::DangerFrameOf).
+        const bool bFarMuted = !bOwnBody && !bCampBody && LDHumanoidVisualDetail::FarDangerMuted(*this, ShownCast, At);
+        ChargeSound = bAudible && !bFarMuted && ActionImpactSeconds >= LDAudioFeel::ChargeMinSeconds && Age < ActionImpactSeconds - .05f
             ? LDAudioFeel::Charge(*this, bOwnBody, At) : nullptr;
         // The boss winding up any cast is told apart from the camp's ordinary casts.
         if (bAudible && bCampBody && bBossBody && Age < ActionImpactSeconds) { LDAudioFeel::WorldCue(*this, ELDAudioCue::BossTell, At); }

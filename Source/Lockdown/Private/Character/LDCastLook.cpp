@@ -60,6 +60,53 @@ int64 LDCastLook::ThreatDamageP2(const FLDDemoAbilityValues& Values, const FThre
     return Damage + ZoneDamage * Pulses;
 }
 
+LDCastLook::FHeavyMove LDCastLook::HeavyMoveOf(const FLDDemoAbilityValues& Values, double DisplaceCm, bool bAce)
+{
+    FHeavyMove Out;
+    for (const FLDDemoEffectDefinition& Effect : Values.Effects)
+    {
+        switch (Effect.GetOp())
+        {
+        case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Swap: case ELDDemoEffectOp::Tether: Out.bControl = true; break;
+        case ELDDemoEffectOp::GroundImpact: Out.bControl |= Effect.ExtraDurationMs > 0; break;
+        case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Pull:
+            Out.bControl |= DisplaceCm > 0. && CastCm(Effect.DistanceCm) >= DisplaceCm;
+            break;
+        default: break;
+        }
+    }
+    Out.bHeavy = Out.bControl || bAce;
+    return Out;
+}
+
+LDCastLook::FDangerTerms LDCastLook::DangerTermsOf(const FLDDemoContentParameters& Parameters)
+{
+    FDangerTerms Out;
+    Out.FarCm = CastCm(Parameters.Grammar.ThreatFarCm);
+    Out.FarDim = float(FMath::Clamp<int64>(Parameters.Grammar.ThreatFarDimBp, 0, 10000)) / 10000.f;
+    Out.LiftCm = CastCm(Parameters.Grammar.ThreatFrameLiftCm);
+    return Out;
+}
+
+FLinearColor LDCastLook::CrimsonInk() { return FLinearColor(FColor(0xDC, 0x14, 0x3C)); }
+FLinearColor LDCastLook::BurntOrangeInk() { return FLinearColor(FColor(0xCC, 0x55, 0x00)); }
+
+LDCastLook::FDangerFrame LDCastLook::DangerFrameOf(const FLDObservedCastView& Cast, bool bOwn, double ObserverCm, const FDangerTerms& Terms)
+{
+    FDangerFrame Out;
+    if (!IsCast(Cast) || (!Marks(Cast, Commit) && TierOf(Cast) != ETier::Heavy)) { return Out; }
+    Out.bFrame = true;
+    Out.bControl = Marks(Cast, CommitControl) || Marks(Cast, Control) || Marks(Cast, Displace);
+    Out.Ink = Out.bControl ? CrimsonInk() : BurntOrangeInk();
+    Out.LiftCm = FMath::Max(0., Terms.LiftCm);
+    if (!bOwn && Terms.FarCm > 0. && ObserverCm > Terms.FarCm)
+    {
+        Out.Opacity = FMath::Clamp(Terms.FarDim, 0.f, 1.f);
+        Out.bMuted = true;
+    }
+    return Out;
+}
+
 uint16 LDCastLook::ModuleOf(ELDDemoEffectOp Op)
 {
     switch (Op)
@@ -160,11 +207,13 @@ TArray<ELDDemoElement, TInlineAllocator<5>> LDCastLook::Accents(uint8 Packed)
 
 FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, int64 AreaBp,
     TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm,
-    bool bTactical)
+    bool bTactical, bool bAce)
 {
     FLDObservedCastView Out;
     Out.Delivery = uint8(Target.Mode) + 1;
     if (bTactical) { Out.Threat |= Tactical; }
+    if (const FHeavyMove Heavy = HeavyMoveOf(Values, Threat.DisplaceCm, bAce); Heavy.bHeavy)
+    { Out.Threat |= uint8(Commit | (Heavy.bControl ? CommitControl : 0)); }
     Out.Elements = ElementsOf(Cards);
     const double Area = double(FMath::Max<int64>(AreaBp, 0)) / 10000.;
     bool bDamage = false, bHarm = false, bControl = false, bSwap = false;

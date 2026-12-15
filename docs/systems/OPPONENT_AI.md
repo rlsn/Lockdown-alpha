@@ -33,8 +33,11 @@
 - **连体婴**：被拴住时（公开的 `FLDDailyView::Tethers`）走不开对方，所以不逃：看得见搭档就打它，回血线以下也一样；看不见搭档时照常做差事，把对方拖着走。别人之间的绳不影响自己的选择。
 - **躲预警**：覆盖脚下且即将落地的可见预警，用就绪的 D 冲出轮廓；生产 AI 每个预警按 `AI.DodgeChance` 判一次，构筑评估改为看见后等满反应时间。`LD_AI_DODGE` 记录每次结果与拦下原因。
 - **弹道预判**（`AimAt`、`LDOpponentPolicy::LeadPoint`）：方向技能的弹道瞄向目标在弹道到达时的位置：目标脚下 + 观测速度 ×（前摇 + 按本技能编译弹速算的飞行时间，迭代两次，至多 `MaxLeadMs`）。
+  前摇取编译后的值，已含重招承诺窗（Phase 2C，`ApplyCommitWindow`），AI 的施法节奏与构筑评估读同一前摇。
+- **推人与撞墙估算**（Phase 2C）：AI 目前没有自己的推人几何预判；规则侧的抗推（`LDCombatSourceRules::PassivePushKeepBp`）与钉墙结果
+  （`WallImpactOutcome`）是纯函数，留给 2F「推人调用含抗推 / 钉墙的统一几何预判」直接调用。
   速度只来自本 AI 自己的决策帧（`ObserveMotion`）：同一可见区间（句柄与 epoch 相同）、相隔不超过 `MaxLeadSampleGapMs` 的两次目击的脚下位移，上限 `MaxLeadSpeedCmPerSec`；离开视野或换了可见区间即忘，第一次看到或静止的目标瞄脚下。不读隐藏位置、输入或路径。
   其他投送（锁定、投掷、锥形、直线）仍按原规则瞄准。
 - **自动强化实验**开启时，AI 会为宿主技能攒劲到门槛（有最长等待），见[自动强化实验](COMBAT_AND_GROWTH.md#自动强化实验)。
-- **交章拦截**：合格守方占圈是暂停，不是清零。未抗断的有效眩晕或携带者实际出圈才使其重读；不能从击退命中推断读条已断。`TurfBody` 仍按公共徽章与可见对手选目标，不获得对手的隐藏移动轨迹。
+- **交章拦截**：合格守方占圈是暂停，不是清零。未抗断的有效眩晕或携带者实际出圈才使其重读；不能从击退命中推断读条已断，钉墙（Phase 2C，非眩晕）同样不断读。`TurfBody` 仍按公共徽章与可见对手选目标，不获得对手的隐藏移动轨迹。
 - **决策样本**：用 `.\Scripts\RunDemoOpponentCheck.ps1 -Telemetry -Accelerated -MatchCount 5 -AICount 7 -LogCmds "LogLDAI Verbose"` 运行 DEV 遥测对局时，每次决策额外记录一条 `LD_AI_SAMPLE schema=1`；运行 `python -B Scripts\ExportOpponentDecisionSamples.py <Telemetry.log>` 可导出为 `DecisionSamples.jsonl`。样本只含 AI 自己的生命、等级和 XP、公开阶段、可见对手 / 营地成员数量与最近距离、公开事件摘要，以及所选模式、原因、身体 / 构筑动作和公共 POI；不记录隐藏对手状态。每行含比赛时间和累计 XP，可按 `contender + gen + life + t_ms` 排序，并以相邻样本 XP 差值作短期成长结果代理。模式、原因、动作字段是 `LDOpponentPolicy.h` 中对应枚举的数值。该日志是离线分析数据，不会改变决策；UE 日志默认级别不显示它。

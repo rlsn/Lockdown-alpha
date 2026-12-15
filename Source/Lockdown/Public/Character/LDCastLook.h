@@ -22,9 +22,46 @@ namespace LDCastLook
     // The counterplay marks public from the windup on (FLDObservedCastView::Threat): the release moves the bodies it hits at
     // least the displacement threshold (a push, a pull or a swap, never which), or controls them (a stun). A charged windup also has a visible tell.
     // Tactical: its slot is set to 战术专精 (no direct damage): every observer tints it the high-key cyan-white of a shield.
-    enum EThreat : uint8 { Displace = 1, Control = 2, ChargeWindup = 4, Tactical = 8 };
+    // Commit (Phase 2C 重招): a heavy move (HeavyMoveOf) that holds its carrier's commitment window; CommitControl: its heavy
+    // move is a hard control (its danger frame is crimson, else burnt orange).
+    enum EThreat : uint8 { Displace = 1, Control = 2, ChargeWindup = 4, Tactical = 8, Commit = 16, CommitControl = 32 };
     // The threat tier of a release: harmless, a strike, or a heavy one (docs/systems/VFX.md, threat tiers).
     enum class ETier : uint8 { None, Strike, Heavy };
+
+    // Phase 2C 重招: a release with a commitment window (LDCombatSourceRules::ApplyCommitWindow). bControl: a hard control
+    // (a stun or a centre stun it carries, a push or pull of at least DisplaceCm, a swap) or a long grab (a tether); bAce: a
+    // 王牌·E release (its native empowerment) is heavy whatever it carries.
+    struct FHeavyMove
+    {
+        bool bHeavy = false;
+        bool bControl = false;
+    };
+    LOCKDOWN_API FHeavyMove HeavyMoveOf(const FLDDemoAbilityValues& Values, double DisplaceCm, bool bAce);
+
+    // The danger frame of a cast's windup (Phase 2C, docs/systems/VFX.md): a heavy move or a heavy tier draws thin outlines
+    // and a scan line sweeping its inside with the windup, in two inks only (crimson for a hard control, burnt orange for high
+    // damage), lifted LiftCm above the ground ink so it reads over element decals. Another body's frame beyond FarCm of the
+    // local body dims to FarDim and its charge is muted; the caster's own never dims.
+    struct FDangerTerms
+    {
+        double FarCm = 0.;
+        float FarDim = 1.f;
+        double LiftCm = 0.;
+    };
+    LOCKDOWN_API FDangerTerms DangerTermsOf(const FLDDemoContentParameters& Parameters);
+    struct FDangerFrame
+    {
+        bool bFrame = false;
+        bool bControl = false;
+        FLinearColor Ink = FLinearColor::Transparent;
+        float Opacity = 1.f;
+        double LiftCm = 0.;
+        bool bMuted = false;
+    };
+    // ObserverCm: the local body's distance to the caster (negative when unknown: no dimming).
+    LOCKDOWN_API FDangerFrame DangerFrameOf(const FLDObservedCastView& Cast, bool bOwn, double ObserverCm, const FDangerTerms& Terms);
+    LOCKDOWN_API FLinearColor CrimsonInk();
+    LOCKDOWN_API FLinearColor BurntOrangeInk();
 
     // The caster's side of the threat tier: its stats, its level's base max HP and the content's thresholds.
     struct FThreatTerms
@@ -63,10 +100,10 @@ namespace LDCastLook
     inline ELDDemoElement MainElement(uint8 Packed) { return static_cast<ELDDemoElement>(LDObservation::MainElementOf(Packed)); }
 
     // The look of one release from its composed terms (AreaBp: the reshapes' area multiplier), the build cards on it and the
-    // caster's threat terms; bTactical marks a 战术专精 slot's release (EThreat::Tactical).
+    // caster's threat terms; bTactical marks a 战术专精 slot's release (EThreat::Tactical), bAce a 王牌·E release (a heavy move).
     LOCKDOWN_API FLDObservedCastView Compose(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, int64 AreaBp,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm = {},
-        bool bTactical = false);
+        bool bTactical = false, bool bAce = false);
     // The look another observer may read at NowMs of a cast released at ReleaseAtMs: the modules wait for the release.
     inline FLDObservedCastView PublicAt(FLDObservedCastView Cast, int64 NowMs, int64 ReleaseAtMs)
     {

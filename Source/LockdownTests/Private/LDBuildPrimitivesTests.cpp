@@ -59,6 +59,7 @@
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
 #include "UI/LDHUDModel.h"
+#include "Character/LDCastLook.h"
 #include "Misc/ScopeExit.h"
 #include "Core/LDLog.h"
 #include "Dom/JsonObject.h"
@@ -352,6 +353,10 @@ struct FLDBuildPrimitivesAccess
     static bool StartChain(ALDCombatDirector& Driver, const FLDCombatHit& Payload, const FLDCombatBodyRef& First, const FVector& FirstFoot,
         const FLDDemoEffectDefinition& Bounce, int64 NowMs, FString& Error)
     { return Driver.StartChain(Payload, First, FirstFoot, Bounce, NowMs, Error); }
+    // Phase 2C: a wall stopping a watched push with RemainingCm left (the movement's block, without geometry).
+    static bool PinOnWall(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const ALDCharacter& Actor,
+        const FLDCombatKnockbackImpact& Impact, double RemainingCm, ELDWallSurface Surface, int64 NowMs, FString& Error)
+    { return Driver.PinOnWall(Body, Actor, Impact, RemainingCm, Surface, NowMs, Error); }
     // #198 H combat event correctness: the real release, delivery and Effects entries.
     static bool BuildPayload(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDCombatActiveTerms& Terms, const FVector& Foot, FLDCombatHit& Out, FString& Error)
@@ -3362,7 +3367,9 @@ bool FLDElementsRotTest::RunTest(const FString& Parameters)
     TArray<FLDObservedStatus> Statuses;
     FAccess::KeywordStatuses(*F.Driver, Body, 1000, Statuses);
     TestNotNull(TEXT("Observers see the rot"), FFixture::FindStatus(Statuses, ELDDemoStatusId::Rotten));
-    TestTrue(TEXT("A new 100 shield arrives as 75"), FAccess::GrantShield(*F.Driver, Body, 10000, 1000, Error) && Body.Resources.ShieldP2 == 7500);
+    // 馊掉 (Phase 2C): a new shield loses COMBAT.RotShieldCut (50%), a heal keeps the 25% heal cut.
+    TestTrue(TEXT("A new 100 shield arrives as 50"), Body.ElementMark.ShieldCutBp == 5000
+        && FAccess::GrantShield(*F.Driver, Body, 10000, 1000, Error) && Body.Resources.ShieldP2 == 5000);
     Body.Resources.HpP2 = 500000;
     TestTrue(TEXT("A 100 heal arrives as 75"), FAccess::Heal(*F.Driver, Body, 10000) && Body.Resources.HpP2 == 507500);
     TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
@@ -3851,8 +3858,9 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
     const FCard Juggle{TEXT("build_juggle"), ELDCardTargetKind::Skill, FName(Q)};
     enum class EFollow { None, React, SetUp, LastInstant, TooLate, Blocked };
     int64 PlainFollowP2 = 0, PlainGroundP2 = 0;
+    // PinStunMs (Phase 2C, D0): at contact a wall pins the carrier (0) or, with an upgrade, stuns it that long; -1: no wall.
     const auto Trial = [&](const TCHAR* Label, TArray<FCard> Cards, double Offset, bool bShield, bool bScores,
-        const TCHAR* Defence = nullptr, EFollow Follow = EFollow::None, int64 WalkMs = 0)
+        const TCHAR* Defence = nullptr, EFollow Follow = EFollow::None, int64 WalkMs = 0, int64 PinStunMs = -1)
     {
         const auto Caster = F.AddBody(), Target = F.AddBody();
         const FGuid Id = Target.Victim.EntityId;
@@ -3954,6 +3962,27 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         double PushCm = 0;
         const int64 End = (Follow == EFollow::LastInstant || Follow == EFollow::TooLate) ? Start + 3000 : Due;
         const int64 Flight = bLock || bPrecast ? 0 : 50;
+        // Phase 2C: a heavy Q (its 200 cm push or its stun) winds up its commitment window. It is pressed earlier by the whole
+        // steps its windup grew, so its release falls in the same authority step and contact stays two seconds into the reading.
+        int64 EarlierMs = 0;
+        {
+            const FLDDemoAbilityDefinition* QAbility = nullptr;
+            FLDCombatActiveTerms QTerms;
+            if (!F.Catalog->FindAbilityByName(FName(Host), QAbility, Error) || !QAbility
+                || !Driver.ActiveOf(Driver.Records.FindChecked(Caster.Victim.EntityId), SourceOf(ELDCombatSourceKind::Learned, Host),
+                    QAbility, QTerms)) { Test.AddError(TEXT("The trial Q compiles: ") + Error); return false; }
+            int64 RawWindupMs = QAbility->WindupMs;
+            FLDDemoAbilityValues Folded;
+            for (const FCard& Card : Cards)
+            {
+                const FLDDemoCardDefinition* Def = nullptr;
+                if (!F.Catalog->FindCardByName(FName(Card.Id), Def, Error) || !Def
+                    || !LDSkillCraft::AddCopy(QAbility->Target.Mode, Def->Effects, Folded, RawWindupMs, Error))
+                { Test.AddError(TEXT("The trial Q's cards fold: ") + Error); return false; }
+            }
+            EarlierMs = FMath::Max<int64>(QTerms.WindupMs - RawWindupMs, 0) / 50 * 50;
+        }
+        const int64 PressMs = (bSnare && !bLock ? 1650 : 1750) - Flight - EarlierMs;
         for (int64 At = Start; At <= End; At += 50)
         {
             F.World->Tick(LEVELTICK_TimeOnly, .055f);
@@ -3964,8 +3993,8 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
                     {
                         auto* Move = CastChecked<ULDCharacterMovementComponent>(F.Actor(Ref).GetCharacterMovement());
                         // Continue a partial run through windup: the push must still use the earlier admission sample.
-                        const bool bWalk = Ref == Caster && WalkMs > 0 && At - Start > 1750 - Flight - WalkMs
-                            && At - Start <= (WalkMs == 500 ? 1950 : 1750) - Flight;
+                        const bool bWalk = Ref == Caster && WalkMs > 0 && At - Start > PressMs - WalkMs
+                            && At - Start <= PressMs + (WalkMs == 500 ? 200 : 0);
                         if (!Move->AdvanceAuthorityMovement(Mode.AuthorityStep, Ref, bWalk ? -FVector::ForwardVector : FVector::ZeroVector, Permit, Error)) { return false; }
                     }
                     return true;
@@ -3977,7 +4006,7 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
                     const bool bFollow = ((Follow == EFollow::React || Follow == EFollow::Blocked) && Time == 2050)
                         || (Follow == EFollow::SetUp && Time == 1450)
                         || (Follow == EFollow::LastInstant && Time == 2650 - Flight) || (Follow == EFollow::TooLate && Time == 2700 - Flight);
-                    if (bFollow || Time == (bSnare && !bLock ? 1650 : 1750) - Flight)
+                    if (bFollow || bDefend || Time == PressMs)
                     {
                         const auto Press = [&](const FLDCombatBodyRef& Ref, ELDCombatTargetKind Kind)
                         {
@@ -4002,7 +4031,7 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
                             return true;
                         };
                         if (bDefend && !Press(Target, ELDCombatTargetKind::Self)) { return false; }
-                        if (!Press(Caster, bFollow && Follow == EFollow::SetUp ? ELDCombatTargetKind::Point
+                        if ((bFollow || Time == PressMs) && !Press(Caster, bFollow && Follow == EFollow::SetUp ? ELDCombatTargetKind::Point
                             : bLock ? ELDCombatTargetKind::Unit : ELDCombatTargetKind::Direction)) { return false; }
                     }
                     return Driver.ReleaseDue(Permit, Error);
@@ -4016,6 +4045,18 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
                         return false;
                     }
                     Granted = FMath::Max(Granted, Victim.Resources.ShieldP2);
+                    if (PinStunMs >= 0 && At - Start == 2000)
+                    {
+                        FLDCombatKnockbackImpact Wall;
+                        Wall.EffectId = FGuid::NewGuid();
+                        Wall.Holder = Caster;
+                        Wall.CreditOwner = Caster.Victim.EntityId;
+                        Wall.PushSource = SourceOf(ELDCombatSourceKind::Learned, Host);
+                        Wall.WallStunMs = PinStunMs;
+                        if (!Driver.PinOnWall(Victim, F.Actor(Target), Wall, 120., ELDWallSurface::Concrete, At, Error)) { return false; }
+                        if (PinStunMs == 0 && !Test.TestTrue(TEXT("The wall pins the carrier without a stun"),
+                            Victim.PinnedUntilMs > At && Victim.Stuns.IsEmpty())) { return false; }
+                    }
                     const int64 Before = Victim.Resources.HpP2;
                     if (const auto* Hit = PendingOn(F, Target))
                     {
@@ -4078,6 +4119,10 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         return true;
     };
     return Trial(TEXT("Bare directional Q"), {}, 0., false, true)
+        // D0: a wall pin is no Stun and keeps the read; only an upgraded pin (a true stun) breaks it, unless 盾在人在 holds it.
+        && Trial(TEXT("Wall pin keeps the read"), {}, 0., false, true, nullptr, EFollow::None, 0, 0)
+        && Trial(TEXT("Upgraded wall pin breaks the read"), {}, 0., false, false, nullptr, EFollow::None, 0, 600)
+        && Trial(TEXT("Shield holds an upgraded wall pin"), {}, 0., true, true, nullptr, EFollow::None, 0, 600)
         && Trial(TEXT("Heavy from centre"), {Heavy}, 0., false, true)
         && Trial(TEXT("Heavy inward"), {Heavy}, -100., false, true)
         && Trial(TEXT("Heavy from outside shoulder"), {Heavy}, 100., false, false)
@@ -4101,10 +4146,9 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         && Trial(TEXT("Reaction W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::React)
         && Trial(TEXT("Blocked W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::Blocked)
         && Trial(TEXT("Last W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::LastInstant)
-        && Trial(TEXT("Expired W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::TooLate)
-        && Trial(TEXT("Precast W baseline"), {Heavy}, 0., false, true, nullptr, EFollow::SetUp)
-        && Trial(TEXT("Precast W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::SetUp)
-        && Trial(TEXT("Precast W juggle off centre"), {Heavy, Juggle}, 30., false, false, nullptr, EFollow::SetUp);
+        && Trial(TEXT("Expired W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::TooLate);
+    // Phase 2C: the precast ground W trials (EFollow::SetUp) are gone. A heavy flight now winds up 0.35 s, so a ground W pressed
+    // before it (its 0.25 s windup must end first, then 0.35 s to land) always lands no later than the push it was to juggle.
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWaveRelayTest, "Lockdown.Rules.Combat.Cards.WaveRelay",
@@ -6803,9 +6847,20 @@ bool FLDCombatDisplacementResistTest::RunTest(const FString& Parameters)
     const FLDCombatBodyRef Holder = F.AddBody(), Pusher = F.AddBody();
     FLDBodyCombatState& Body = F.Body(Holder);
     bool bGood = TestEqual(TEXT("No resistance keeps the whole push"), FAccess::DisplacementKeep(*F.Driver, Body, 1000), int64(10000));
+    // Phase 2C: passive resistance keeps 1 / (1 + sum), never below COMBAT.PassivePushKeepFloor (58%); 大块头有威慑 at any size
+    // stops there (it used to reach 20%).
+    const int64 FloorBp = F.Catalog->Get().Parameters.Grammar.PushKeepFloorBp;
+    bGood &= TestTrue(TEXT("1 / (1 + sum) down to the 58% floor"), FloorBp == 5800
+        && LDCombatSourceRules::PassivePushKeepBp(0, FloorBp) == 10000 && LDCombatSourceRules::PassivePushKeepBp(4000, FloorBp) == 7142
+        && LDCombatSourceRules::PassivePushKeepBp(8000, FloorBp) == FloorBp);
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_hulking_presence"), ELDCardTargetKind::Body}})) { return false; }
+    const int64 MaxHpBefore = Body.Resources.MaxHpP2;
+    Body.Resources.MaxHpP2 = MaxHpBefore * 100;
+    bGood &= TestEqual(TEXT("A huge 大块头 keeps 58% of a push, not 20%"), FAccess::DisplacementKeep(*F.Driver, Body, 1000), FloorBp);
     Body.ResistUntilMs = 4000;
     bGood &= TestEqual(TEXT("扎马步 keeps none of it"), FAccess::DisplacementKeep(*F.Driver, Body, 1000), int64(0));
-    bGood &= TestEqual(TEXT("until it ends"), FAccess::DisplacementKeep(*F.Driver, Body, 4000), int64(10000));
+    bGood &= TestEqual(TEXT("until it ends"), FAccess::DisplacementKeep(*F.Driver, Body, 4000), FloorBp);
+    Body.Resources.MaxHpP2 = MaxHpBefore;
     // A push and a forced push in the window leave the body where it stands, uninterrupted.
     F.Place(Holder, 0, 0);
     F.Place(Pusher, -200, 0);
@@ -9549,7 +9604,7 @@ bool FLDCombatSlotSkeletonTest::RunTest(const FString&)
     bGood &= TestTrue(TEXT("王牌·E: 8.0 s, 35 momentum, its flight x1.3 wide, its reach unchanged"), E.Values.CooldownMs == 8000
         && E.Values.MomentumCostP2 == 3500 && E.bAceEmpowered && FMath::IsNearlyEqual(Cm(E.Target.ProjectileRadiusCm), 55. * 1.3, .01)
         && FMath::IsNearlyEqual(Cm(E.Target.RangeCm), 800., .01));
-    // The native empowerment's push stuns on a wall (a true stun, WallImpactOutcome); another slot's push keeps its own.
+    // The native empowerment's push pinned on a wall upgrades to a true stun (WallImpactOutcome); another slot's push only pins.
     FLDAttributeProjection Heavy;
     for (const TCHAR* Host : {TEXT("craft_q_directional"), TEXT("craft_e_directional")})
     {
@@ -9565,7 +9620,8 @@ bool FLDCombatSlotSkeletonTest::RunTest(const FString&)
     const FLDDemoEffectDefinition* EPush = FindEffect(E.Values, ELDDemoEffectOp::Knockback);
     bGood &= TestTrue(TEXT("王牌·E's push stuns 0.5 s on a wall, 快手·Q's keeps its authored wall stun"), QPush && EPush
         && EPush->ExtraDurationMs == FMath::Max<int64>(QPush->ExtraDurationMs, 500) && QPush->ExtraDurationMs < 500
-        && LDCombatSourceRules::WallImpactOutcome(EPush->ExtraDurationMs).StunMs == 500);
+        && LDCombatSourceRules::WallImpactOutcome(Content.Parameters.Grammar, 120., EPush->ExtraDurationMs).StunMs == 500
+        && LDCombatSourceRules::WallImpactOutcome(Content.Parameters.Grammar, 120., QPush->ExtraDurationMs).StunMs == 0);
 
     // 白板五维线性共鸣: every invested point is worth SKILL.BlankScale<Stat>PerPoint of ability power to the blank's own share
     // (ap_ratio 1.0 on the Q flight); the ability power no brains point explains (kill growth) still counts.
@@ -9630,6 +9686,174 @@ bool FLDCombatSlotSkeletonTest::RunTest(const FString&)
         Record.Tracks[0].RefreshReadyAt(10000);
         bGood &= TestEqual(TEXT("A haste cut and a refresh on top stay at the floor"), Record.Tracks[0].ReadyAtMs, int64(11700));
     }
+    return bGood;
+}
+
+// Phase 2C 重推钉墙壁咚: a push a wall stops with at least COMBAT.PinMinRemainingCm left pins its body (impact damage, its push
+// window held COMBAT.PinSec longer) without a Stun, a diminishing step or the control budget; only an upgrade source (拿你当
+// 球踢, 王牌·E, the reworked 千斤重锤's hook) stuns instead. The delivery read is covered by TurfRush.DeliveryCards.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatWallPinTest, "Lockdown.Rules.Combat.WallPin",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatWallPinTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoGrammarParameters& G = F.Catalog->Get().Parameters.Grammar;
+    using LDCombatSourceRules::WallImpactOutcome;
+    bool bGood = TestTrue(TEXT("80 cm left pins 0.25 s, 79 cm does nothing"), !WallImpactOutcome(G, 79., 0).bPinned
+        && WallImpactOutcome(G, 80., 0).bPinned && WallImpactOutcome(G, 80., 0).PinMs == 250 && WallImpactOutcome(G, 80., 0).StunMs == 0);
+    bGood &= TestTrue(TEXT("An upgrade stuns instead of pinning, and still needs the 80 cm"), WallImpactOutcome(G, 200., 600).StunMs == 600
+        && WallImpactOutcome(G, 200., 600).PinMs == 0 && !WallImpactOutcome(G, 40., 600).bPinned && WallImpactOutcome(G, 40., 600).StunMs == 0);
+    bGood &= TestEqual(TEXT("The impact: 30 + 30% of the pusher's AD"), LDCombatSourceRules::PinImpactP2(G, 10000), int64(3000 + 3000));
+    bGood &= TestTrue(TEXT("Material classes: a creation, a rail (blocks bodies, not sight), concrete"),
+        LDCombatSourceRules::WallSurfaceOf(true, true) == ELDWallSurface::Creation
+        && LDCombatSourceRules::WallSurfaceOf(false, false) == ELDWallSurface::Rail
+        && LDCombatSourceRules::WallSurfaceOf(false, true) == ELDWallSurface::Concrete);
+
+    // The upgrade sources on a release's payload: 拿你当球踢's 0.6 s, 王牌·E's 0.5 s; a plain heavy push carries none.
+    const FLDCombatBodyRef Caster = F.AddBody(), Target = F.AddBody();
+    F.Place(Caster, 0, 0);
+    F.Place(Target, 300, 0);
+    const auto PayloadWallStun = [&](const TCHAR* Host, const TCHAR* Card, int64& OutMs)
+    {
+        FLDAttributeProjection Projection;
+        FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
+        Term.CardId = FName(Card);
+        Term.Serial = 1;
+        Term.TargetKind = ELDCardTargetKind::Skill;
+        Term.Active = FName(Host);
+        Term.Level = 1;
+        FLDCombatActiveTerms Terms;
+        FLDCombatHit Payload;
+        FString Error;
+        const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+        if (!ActiveTerms(*this, F, Host, Terms) || !FAccess::Compile(*F.Driver, Projection, Source, Terms, Error)
+            || !FAccess::BuildPayload(*F.Driver, F.Body(Caster), Source, Terms, F.Foot(Caster), Payload, Error))
+        { AddError(FString(Host) + TEXT(" + ") + Card + TEXT(": ") + Error); return false; }
+        OutMs = Payload.KnockbackWallStunMs;
+        return true;
+    };
+    int64 BallKick = -1, Ace = -1, Plain = -1;
+    if (!PayloadWallStun(TEXT("craft_q_directional"), TEXT("build_ball_kick"), BallKick)
+        || !PayloadWallStun(TEXT("craft_e_directional"), TEXT("build_heavy"), Ace)
+        || !PayloadWallStun(TEXT("craft_q_directional"), TEXT("build_heavy"), Plain)) { return false; }
+    bGood &= TestTrue(TEXT("拿你当球踢 upgrades 0.6 s, 王牌·E 0.5 s, a plain push only pins"), BallKick == 600 && Ace == 500 && Plain == 0);
+    FLDCombatHit Mallet;
+    Mallet.UpgradeWallPin(600);
+    Mallet.UpgradeWallPin(400);
+    bGood &= TestEqual(TEXT("The hook keeps the longer upgrade (the reworked 千斤重锤's third punch)"), Mallet.KnockbackWallStunMs, int64(600));
+
+    // A pin on a body: its push window holds 0.25 s longer, the impact queues, and nothing commits a control.
+    FLDBodyCombatState& Body = F.Body(Target);
+    const FGuid PushId = FGuid::NewGuid();
+    FLDCombatRoot& Window = Body.Knockbacks.AddDefaulted_GetRef();
+    Window.EffectId = PushId;
+    Window.SourceEntity = Caster.Victim.EntityId;
+    Window.ExpiresAtMs = 1100;
+    FLDCombatKnockbackImpact Impact;
+    Impact.EffectId = PushId;
+    Impact.Holder = Caster;
+    Impact.CreditOwner = Caster.Victim.EntityId;
+    Impact.PushSource = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
+    Impact.HolderADP2 = 10000;
+    F.Now(1000);
+    TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    Pending.Reset();
+    FString Error;
+    const FLDHardControlChain ChainBefore = Body.HardControl;
+    const int32 BudgetBefore = Body.ControlBudget.Landed.Num();
+    if (!TestTrue(TEXT("A short push into a wall: ") + Error, FAccess::PinOnWall(*F.Driver, Body, F.Actor(Target), Impact, 60., ELDWallSurface::Concrete,
+        1000, Error))) { return false; }
+    bGood &= TestTrue(TEXT("With 60 cm left nothing happens"), Pending.IsEmpty() && Window.ExpiresAtMs == 1100 && Body.PinnedUntilMs == 0);
+    if (!TestTrue(TEXT("A long push into a wall: ") + Error, FAccess::PinOnWall(*F.Driver, Body, F.Actor(Target), Impact, 120., ELDWallSurface::Rail,
+        1000, Error))) { return false; }
+    const FLDCombatRoot* Held = Body.Knockbacks.FindByPredicate([&PushId](const FLDCombatRoot& Row) { return Row.EffectId == PushId; });
+    bGood &= TestTrue(TEXT("The pin holds the push window to now + 0.25 s"), Held && Held->ExpiresAtMs == 1250 && Body.PinnedUntilMs == 1250);
+    bGood &= TestTrue(TEXT("Its impact queues, without a stun"), Pending.Num() == 1 && Pending[0].BaseP2 == 6000 && Pending[0].StunDurationMs == 0
+        && Pending[0].bAddedDamage && Pending[0].Target == Target);
+    const int64 HpBefore = Body.Resources.HpP2;
+    bGood &= TestTrue(TEXT("The impact lands: ") + Error, F.Flush(Error) && Body.Resources.HpP2 < HpBefore);
+    bGood &= TestTrue(TEXT("Not a Stun: no stun row, no diminishing step, no budget entry"), Body.Stuns.IsEmpty()
+        && Body.HardControl.Count == ChainBefore.Count && Body.ControlBudget.Landed.Num() == BudgetBefore);
+    // A pull or the body's own move never pins.
+    FLDCombatHit Pull;
+    Pull.bKnockbackPull = true;
+    FLDCombatKnockbackImpact Pulled = Impact;
+    Pulled.Push = MakeShared<const FLDCombatHit>(Pull);
+    bGood &= TestTrue(TEXT("A pull into a wall does not pin"), FAccess::PinOnWall(*F.Driver, Body, F.Actor(Target), Pulled, 300.,
+        ELDWallSurface::Concrete, 1000, Error) && Pending.IsEmpty());
+    // An upgrade source stuns through the control path.
+    FLDCombatKnockbackImpact Upgraded = Impact;
+    Upgraded.WallStunMs = 600;
+    if (!TestTrue(TEXT("An upgraded push into a wall: ") + Error, FAccess::PinOnWall(*F.Driver, Body, F.Actor(Target), Upgraded, 120.,
+        ELDWallSurface::Creation, 1000, Error))) { return false; }
+    bGood &= TestTrue(TEXT("The upgrade queues its impact and a 0.6 s stun"), Pending.Num() == 2
+        && Pending.ContainsByPredicate([](const FLDCombatHit& Hit) { return Hit.StunDurationMs == 600; }));
+    bGood &= TestTrue(TEXT("The stun lands as a true Stun: ") + Error, F.Flush(Error) && !Body.Stuns.IsEmpty());
+    return bGood;
+}
+
+// Phase 2C 重招亮牌承诺窗: a heavy move (hard control, a long grab or any 王牌·E release) winds up at least its carrier's window
+// (a flight 0.35 s, a ground or self area 0.45 s, a locked target 0.5 s) and its public look carries the Commit marks; its
+// danger frame is crimson for a control and burnt orange otherwise, dims beyond 4 m of the local body and lifts 4 cm.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatHeavyMoveCommitTest, "Lockdown.Rules.Combat.HeavyMoveCommit",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatHeavyMoveCommitTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoContentParameters& P = F.Catalog->Get().Parameters;
+    const auto Compiled = [&](const TCHAR* Host, TArray<const TCHAR*> Cards, FLDCombatActiveTerms& Terms)
+    {
+        FLDAttributeProjection Projection;
+        for (const TCHAR* Card : Cards)
+        {
+            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
+            Term.CardId = FName(Card);
+            Term.Serial = uint16(Projection.InstalledCards.Num());
+            Term.TargetKind = ELDCardTargetKind::Skill;
+            Term.Active = FName(Host);
+            Term.Level = 1;
+        }
+        FString Error;
+        return ActiveTerms(*this, F, Host, Terms) && TestTrue(FString(Host) + TEXT(" compiles: ") + Error,
+            FAccess::Compile(*F.Driver, Projection, SourceOf(ELDCombatSourceKind::Learned, Host), Terms, Error));
+    };
+    FLDCombatActiveTerms Bare, Pushed, Locked, Ground, Ace;
+    if (!Compiled(TEXT("craft_q_directional"), {}, Bare) || !Compiled(TEXT("craft_q_directional"), {TEXT("build_heavy")}, Pushed)
+        || !Compiled(TEXT("craft_q_targeted"), {TEXT("build_snare")}, Locked) || !Compiled(TEXT("craft_w_ground"), {TEXT("build_snare")}, Ground)
+        || !Compiled(TEXT("craft_e_directional"), {}, Ace)) { return false; }
+    bool bGood = TestEqual(TEXT("An ordinary Q keeps its 0.17 s windup"), Bare.WindupMs, int64(170));
+    bGood &= TestEqual(TEXT("A 200 cm push on a flight commits 0.35 s"), Pushed.WindupMs, int64(350));
+    bGood &= TestEqual(TEXT("A locked stun commits 0.5 s"), Locked.WindupMs, int64(500));
+    bGood &= TestTrue(TEXT("A ground stun commits at least 0.45 s"), Ground.WindupMs >= 450);
+    bGood &= TestTrue(TEXT("Any 王牌·E release commits its carrier's window"), Ace.bAceEmpowered && Ace.WindupMs == 350);
+    bGood &= TestTrue(TEXT("The windows are data"), LDCombatSourceRules::CommitWindowMs(P.Grammar, ELDDemoTargetMode::DirectionProjectile) == 350
+        && LDCombatSourceRules::CommitWindowMs(P.Grammar, ELDDemoTargetMode::Self) == 450
+        && LDCombatSourceRules::CommitWindowMs(P.Grammar, ELDDemoTargetMode::Unit) == 500
+        && LDCombatSourceRules::CommitWindowMs(P.Grammar, ELDDemoTargetMode::DirectionDash) == 0);
+
+    // The public look: Commit on every heavy move, CommitControl on a hard control; a 王牌·E without control is high damage.
+    const LDCastLook::FThreatTerms Threat = LDCastLook::ThreatTermsOf(P, 1, 0, 0, 0);
+    const FLDObservedCastView Plain = LDCastLook::Compose(Bare.Target, Bare.Values, 10000, {}, Threat);
+    const FLDObservedCastView Push = LDCastLook::Compose(Pushed.Target, Pushed.Values, 10000, {}, Threat);
+    const FLDObservedCastView AceLook = LDCastLook::Compose(Ace.Target, Ace.Values, 10000, {}, Threat, {}, false, true);
+    bGood &= TestTrue(TEXT("Only heavy moves are marked"), !LDCastLook::Marks(Plain, LDCastLook::Commit)
+        && LDCastLook::Marks(Push, LDCastLook::Commit) && LDCastLook::Marks(Push, LDCastLook::CommitControl)
+        && LDCastLook::Marks(AceLook, LDCastLook::Commit) && !LDCastLook::Marks(AceLook, LDCastLook::CommitControl));
+    const LDCastLook::FDangerTerms Danger = LDCastLook::DangerTermsOf(P);
+    const LDCastLook::FDangerFrame Near = LDCastLook::DangerFrameOf(Push, false, 300., Danger);
+    const LDCastLook::FDangerFrame Far = LDCastLook::DangerFrameOf(Push, false, 500., Danger);
+    const LDCastLook::FDangerFrame Own = LDCastLook::DangerFrameOf(Push, true, 900., Danger);
+    const LDCastLook::FDangerFrame Hot = LDCastLook::DangerFrameOf(AceLook, false, 100., Danger);
+    bGood &= TestTrue(TEXT("A control frame is crimson, a high-damage one burnt orange, an ordinary cast has none"),
+        Near.bFrame && Near.Ink == LDCastLook::CrimsonInk() && Hot.bFrame && Hot.Ink == LDCastLook::BurntOrangeInk()
+        && !LDCastLook::DangerFrameOf(Plain, false, 100., Danger).bFrame);
+    bGood &= TestTrue(TEXT("Beyond 4 m another body's frame dims and mutes; near or own it does not"), !Near.bMuted && Near.Opacity == 1.f
+        && Far.bMuted && FMath::IsNearlyEqual(Far.Opacity, .4f) && !Own.bMuted && Own.Opacity == 1.f);
+    bGood &= TestTrue(TEXT("The frame lifts 4 cm over the ground ink"), FMath::IsNearlyEqual(Near.LiftCm, 4.));
     return bGood;
 }
 

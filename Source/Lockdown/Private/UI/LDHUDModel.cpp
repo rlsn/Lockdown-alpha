@@ -3681,7 +3681,7 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
     }
     Out.PackageBp=Terms.PackageScaleBp;
     Out.bHealthCost=Terms.HPCostBpPerMomentum>0;
-    Out.KineticDamageBp=Terms.KineticDamageBp;Out.KineticPushBp=Terms.KineticPushBp;
+    Out.KineticDamageBp=Terms.KineticDamageBp;Out.KineticPushBp=Terms.KineticPushBp;Out.bAce=Terms.bAceEmpowered;
     Out.Target=Terms.Target;Out.WindupMs=Terms.WindupMs;Out.Values=MoveTemp(Terms.Values);Out.AreaBp=Terms.AreaBp;
     // Without the owner's stats a stat_scale rider is an empty row: nothing to list.
     Out.Values.Effects.RemoveAll([](const FLDDemoEffectDefinition& Effect)
@@ -3794,7 +3794,7 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
     const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(Content.Parameters,Progression.Level,Stats.ADP2,Stats.APP2,
         Stats.ResistP2);
-    return LDCastLook::Compose(Terms.Target,Terms.Values,10000,Definitions,Threat,EffectiveFlightRangeCm,bTactical);
+    return LDCastLook::Compose(Terms.Target,Terms.Values,10000,Definitions,Threat,EffectiveFlightRangeCm,bTactical,Terms.bAce);
 }
 namespace
 {
@@ -4710,8 +4710,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         }
         case ELDDemoEffectOp::PushCrash:
-            Scaled(Effect,TEXT("撞击伤害"),FString::Printf(TEXT(" · 撞人眩晕 %s · 撞墙眩晕 %s"),
-                *HudSeconds(Effect.DurationMs),*HudSeconds(Effect.SecondaryDurationMs)));
+            Scaled(Effect,TEXT("撞击伤害"),FString::Printf(TEXT(" · 撞人眩晕 %s · 钉墙升级为眩晕 %s（撞墙时剩余推距至少 %s）"),
+                *HudSeconds(Effect.DurationMs),*HudSeconds(Effect.SecondaryDurationMs),*Meters(Tuning.Grammar.PinMinRemainingCm,1)));
             break;
         case ELDDemoEffectOp::ImpactMagic:
             Scaled(Effect,TEXT("碰撞伤害"),FString());
@@ -4893,17 +4893,19 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::Rot:
             if(Definition->Id==TEXT("build_rot"))
             {
-                Out.Lines.Add(FString::Printf(TEXT("敌人中了「馊」，会持续掉血 %s。这期间，他的回血量和新加的护盾都减少 %s。"),
-                    *HudSeconds(Effect.DurationMs),*HudPercent(Effect.RatioBp)));
+                Out.Lines.Add(FString::Printf(TEXT("敌人中了「馊」，会持续掉血 %s。这期间，他的回血量减少 %s，新加的护盾减少 %s。"),
+                    *HudSeconds(Effect.DurationMs),*HudPercent(Effect.RatioBp),*HudPercent(FMath::Max(Tuning.Elements.RotShieldCutBp,Effect.RatioBp))));
                 Out.Lines.Add(TEXT("已经套上的盾不会变薄。"));
                 Out.Lines.Add(FString::Printf(TEXT("每秒 %s + %s；技能挂上的每秒至少 %s × 该技能伤害"),
                     *HudPoints(Tuning.Elements.RotPerSecP2),*PowerShare(Tuning.Elements.RotAPRatioPerSecBp),*HudPercent(Tuning.Elements.RotSkillRatioPerSecBp)));
                 Out.Lines.Add(TEXT("装在本体上，每套普攻从第二拳起才挂「馊」，不额外附带这张牌的技能直伤。"));
                 break;
             }
-            Out.Lines.Add(FString::Printf(TEXT("馊 %s · 治疗和护盾 -%s · 每秒 %s + %s；技能挂上的每秒至少 %s × 该技能伤害"),
+            Out.Lines.Add(FString::Printf(TEXT("馊 %s · 治疗 -%s · 新护盾 -%s · 每秒 %s + %s；技能挂上的每秒至少 %s × 该技能伤害"),
                 *HudSeconds(Effect.DurationMs>0?Effect.DurationMs:Tuning.Elements.RotMs),
-                *HudPercent(Effect.RatioBp>0?Effect.RatioBp:Tuning.Elements.RotHealCutBp),*HudPoints(Tuning.Elements.RotPerSecP2),
+                *HudPercent(Effect.RatioBp>0?Effect.RatioBp:Tuning.Elements.RotHealCutBp),
+                *HudPercent(FMath::Max(Tuning.Elements.RotShieldCutBp,Effect.RatioBp>0?Effect.RatioBp:Tuning.Elements.RotHealCutBp)),
+                *HudPoints(Tuning.Elements.RotPerSecP2),
                 *PowerShare(Tuning.Elements.RotAPRatioPerSecBp),*HudPercent(Tuning.Elements.RotSkillRatioPerSecBp)));
             break;
         case ELDDemoEffectOp::GroundMark:
@@ -5200,9 +5202,11 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::HulkingPresence:
         {
             const int64 Steps=Effect.LimitP2>0?Stats.BonusMaxHPP2/Effect.LimitP2:0;
-            Out.Lines.Add(FString::Printf(TEXT("每 %s 额外%s (%s)：范围 +%s（最多 +100%%）· 受到击退 -%s（最多 -80%%）· 当前 %lld 档"),
+            // Passive push resistance (Phase 2C): a push keeps 1 / (1 + sum), never below COMBAT.PassivePushKeepFloor.
+            const int64 KeepBp=LDCombatSourceRules::PassivePushKeepBp(Steps*N*Effect.SecondaryRatioBp,Tuning.Grammar.PushKeepFloorBp);
+            Out.Lines.Add(FString::Printf(TEXT("每 %s 额外%s (%s)：范围 +%s（最多 +100%%）· 抗推 +%s（推距 = 1 ÷ (1 + 抗推)，至少留 %s）· 当前 %lld 档，被推 %s"),
                 *HudPoints(Effect.LimitP2),*LDTerms::MaxHealth(),*Whole(Stats.BonusMaxHPP2),*HudPercent(N*Effect.RatioBp),
-                *HudPercent(N*Effect.SecondaryRatioBp),Steps));
+                *HudPercent(N*Effect.SecondaryRatioBp),*HudPercent(Tuning.Grammar.PushKeepFloorBp),Steps,*HudPercent(KeepBp)));
             break;
         }
         case ELDDemoEffectOp::TonnageCrush:
@@ -6179,8 +6183,8 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
             *HudSeconds(E.ShockMs),E.ShockEveryNthHit,*HudRationalMeters(E.ShockSplashRadiusCm),*HudPercent(E.ShockRatioBp)));
         Lines.Add(FString::Printf(TEXT("冻：攻速降低 %s、移速降低 %s，持续 %s。"),
             *HudPercent(E.ChillAttackSlowBp),*HudPercent(E.ChillMoveSlowBp),*HudSeconds(E.ChillMs)));
-        Lines.Add(FString::Printf(TEXT("馊：持续 %s。期间受到的治疗与护盾减少 %s，且每秒受到 %s + %s 技能强度伤害（每 %s 跳一次）。由技能挂上的馊，每秒伤害不低于该技能伤害的 %s。"),
-            *HudSeconds(E.RotMs),*HudPercent(E.RotHealCutBp),*HudPoints(E.RotPerSecP2),*HudPercent(E.RotAPRatioPerSecBp),*HudSeconds(E.RotTickMs),
+        Lines.Add(FString::Printf(TEXT("馊：持续 %s。期间受到的治疗减少 %s、新加的护盾减少 %s，且每秒受到 %s + %s 技能强度伤害（每 %s 跳一次）。由技能挂上的馊，每秒伤害不低于该技能伤害的 %s。"),
+            *HudSeconds(E.RotMs),*HudPercent(E.RotHealCutBp),*HudPercent(FMath::Max(E.RotShieldCutBp,E.RotHealCutBp)),*HudPoints(E.RotPerSecP2),*HudPercent(E.RotAPRatioPerSecBp),*HudSeconds(E.RotTickMs),
             *HudPercent(E.RotSkillRatioPerSecBp)));
         Lines.Add(FString::Printf(TEXT("R = %s + %s ×（等级 − 1）+ %s 技能强度（麻和元素反应的基准伤害）。由技能挂上的元素，其 R 不低于该技能伤害的 %s（按施法时含等级和构筑牌加成的技能伤害算，不含其他增伤与抗性）。"),
             *HudPoints(P.ReactionBaseP2),*HudPoints(P.ReactionPerLevelP2),*HudPercent(P.ReactionAPRatioBp),*HudPercent(E.ElementSkillRatioBp)));

@@ -7919,7 +7919,7 @@
     },
     {
       "description_key": "build_ball_kick.description",
-      "description_text": "被击退的敌人撞到墙或单位时，两边都受到伤害并眩晕。",
+      "description_text": "被击退的敌人撞到单位时，两边都受到伤害并眩晕；狠狠撞上墙被钉住时，改为受到伤害并真眩晕。",
       "icon_id": "icon_build_ball_kick",
       "id": "build_ball_kick",
       "name_key": "build_ball_kick.name",
@@ -8387,7 +8387,7 @@
     },
     {
       "description_key": "build_rot.description",
-      "description_text": "让对手馊上[rot.duration]秒。持续掉血，回血和新盾都少[rot.ratio]%。",
+      "description_text": "对手馊上[rot.duration]秒：掉血，回血少[rot.ratio]%，新盾少[rot.secondary_ratio]%。",
       "icon_id": "icon_build_rot",
       "id": "build_rot",
       "name_key": "build_rot.name",
@@ -8765,7 +8765,7 @@
     },
     {
       "description_key": "card_hulking_presence.description",
-      "description_text": "生命上限越高，以你为中心的范围越大、第三拳越重、越难被击退。",
+      "description_text": "生命上限越高，以你为中心的范围越大、第三拳越重、越难被击退（再难推也至少被推出原距离的一半多）。",
       "icon_id": "icon_card_hulking_presence",
       "id": "card_hulking_presence",
       "name_key": "card_hulking_presence.name",
@@ -10122,6 +10122,18 @@
       "ms": 4000,
       "unit": "ms"
     },
+    "COMBAT.CommitGroundSec": {
+      "ms": 450,
+      "unit": "ms"
+    },
+    "COMBAT.CommitLockSec": {
+      "ms": 500,
+      "unit": "ms"
+    },
+    "COMBAT.CommitProjectileSec": {
+      "ms": 350,
+      "unit": "ms"
+    },
     "COMBAT.ConductRadiusCm": {
       "denominator": 1,
       "numerator": 450,
@@ -10205,6 +10217,27 @@
       "bp": 15000,
       "unit": "ratio"
     },
+    "COMBAT.PassivePushKeepFloor": {
+      "bp": 5800,
+      "unit": "ratio"
+    },
+    "COMBAT.PinImpact": {
+      "p2": 3000,
+      "unit": "points"
+    },
+    "COMBAT.PinImpactADRatio": {
+      "bp": 3000,
+      "unit": "ratio"
+    },
+    "COMBAT.PinMinRemainingCm": {
+      "denominator": 1,
+      "numerator": 80,
+      "unit": "cm"
+    },
+    "COMBAT.PinSec": {
+      "ms": 250,
+      "unit": "ms"
+    },
     "COMBAT.PushSec": {
       "ms": 120,
       "unit": "ms"
@@ -10240,6 +10273,10 @@
     "COMBAT.RotSec": {
       "ms": 4000,
       "unit": "ms"
+    },
+    "COMBAT.RotShieldCut": {
+      "bp": 5000,
+      "unit": "ratio"
     },
     "COMBAT.RotSkillRatioPerSec": {
       "bp": 500,
@@ -10957,6 +10994,20 @@
     "PRESENTATION.ThreatDisplaceCm": {
       "denominator": 1,
       "numerator": 150,
+      "unit": "cm"
+    },
+    "PRESENTATION.ThreatFarCm": {
+      "denominator": 1,
+      "numerator": 400,
+      "unit": "cm"
+    },
+    "PRESENTATION.ThreatFarDim": {
+      "bp": 4000,
+      "unit": "ratio"
+    },
+    "PRESENTATION.ThreatFrameLiftCm": {
+      "denominator": 1,
+      "numerator": 4,
       "unit": "cm"
     },
     "PRESENTATION.ThreatHeavyDamageRatio": {

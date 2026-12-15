@@ -479,6 +479,10 @@ namespace
         FVector Camera = FVector::ZeroVector;
         TConstArrayView<FGroundOccluder> Occluders;
         LDWorldLabels::FRingOcclusionCache* RingCache = nullptr;
+        // Phase 2C danger frames: their terms (content PRESENTATION.Threat*) and the local body's feet (bObserver false: none).
+        LDCastLook::FDangerTerms Danger;
+        FVector ObserverFoot = FVector::ZeroVector;
+        bool bObserver = false;
 
         void Path(TArrayView<const FVector> Points, const FLinearColor& Color, float Thickness, bool bClipToSight = false) const
         {
@@ -678,11 +682,11 @@ namespace
     {
         ULDHumanoidVisualComponent::FGroundWindup Tell;
         if (!Body || !Body->ReadGroundWindup(Tell)) { return; }
-        const FVector Feet = Tell.Feet + FVector(0, 0, 3);
-        const float Opacity = .58f + .37f * Tell.Progress;
         if (Tell.ComboStep != 0)
         {
             // This is a targeted strike. A short chevron shows the windup's direction without advertising an area hit.
+            const FVector Feet = Tell.Feet + FVector(0, 0, 3);
+            const float Opacity = .58f + .37f * Tell.Progress;
             const FLinearColor Color = (bOwn ? FLinearColor(1.f, .79f, .47f) : FLinearColor(1.f, .39f, .26f)).CopyWithNewOpacity(Opacity);
             const FVector Side(-Tell.Forward.Y, Tell.Forward.X, 0.);
             const FVector Root = Feet + Tell.Forward * 65.;
@@ -690,24 +694,56 @@ namespace
             Ink.Path(Arrow, Color, Tell.ComboStep == 3 ? 2.7f : 2.05f);
             return;
         }
-        const bool bHeavy = LDCastLook::TierOf(Tell.Cast) == LDCastLook::ETier::Heavy;
+        // Phase 2C danger frame (LDCastLook::DangerFrameOf): a heavy move or heavy tier draws thin outlines and a scan line
+        // sweeping its inside with the windup (never a solid fill), in crimson or burnt orange only, lifted over the element
+        // decals; another body's frame far from the local body dims.
+        const double ObserverCm = Ink.bObserver ? FVector::Dist2D(Ink.ObserverFoot, Tell.Feet) : -1.;
+        const LDCastLook::FDangerFrame Danger = LDCastLook::DangerFrameOf(Tell.Cast, bOwn, ObserverCm, Ink.Danger);
+        const bool bHeavy = Danger.bFrame;
+        const FVector Feet = Tell.Feet + FVector(0, 0, 3. + (bHeavy ? Danger.LiftCm : 0.));
+        const float Opacity = (.58f + .37f * Tell.Progress) * (bHeavy ? Danger.Opacity : 1.f);
+        const double Scan = FMath::Clamp(double(Tell.Progress), 0., 1.);
+        const FVector Side(-Tell.Forward.Y, Tell.Forward.X, 0.);
         for (const LDSliceVfx::FCastLayer& Layer : LDSliceVfx::CastLayers(Tell.Cast, LDSliceVfx::ECastPhase::Telegraph, bOwn))
         {
-            const FLinearColor Color = LDSliceVfx::CastInkOf(Layer.Ink, Tell.Cast, LDSliceVfx::FLook()).CopyWithNewOpacity(Opacity);
+            const FLinearColor Color = (bHeavy ? Danger.Ink : LDSliceVfx::CastInkOf(Layer.Ink, Tell.Cast, LDSliceVfx::FLook())).CopyWithNewOpacity(Opacity);
             if (Layer.bAlong)
             {
-                Ink.Corridor(Feet, Tell.Forward, Tell.Cast.ReachCm, Layer.Width, Color, bHeavy ? 3.f : 2.f, !bOwn);
+                const double Reach = Tell.Cast.ReachCm;
+                Ink.Corridor(Feet, Tell.Forward, Reach, Layer.Width, Color, bHeavy ? 1.7f : 2.f, !bOwn);
+                if (bHeavy && Reach > 1.)
+                {
+                    // The scan: faint hatches behind it, the bright line at the windup's progress.
+                    for (const double At : {.25, .5, .75})
+                    {
+                        if (At >= Scan) { break; }
+                        const FVector Mid = Feet + Tell.Forward * (Reach * At);
+                        const FVector Hatch[] = {Mid - Side * Layer.Width, Mid + Side * Layer.Width};
+                        Ink.Path(Hatch, Color.CopyWithNewOpacity(Opacity * .3f), 1.f, !bOwn);
+                    }
+                    const FVector Mid = Feet + Tell.Forward * (Reach * Scan);
+                    const FVector Line[] = {Mid - Side * Layer.Width, Mid + Side * Layer.Width};
+                    Ink.Path(Line, Color, 1.4f, !bOwn);
+                }
             }
             else if (Layer.Anchor == LDSliceVfx::ECastAnchor::Hand)
             {
-                const FVector Side(-Tell.Forward.Y, Tell.Forward.X, 0.);
                 const FVector Front = Feet + Tell.Forward * 75.;
                 const FVector Aim[] = {Front - Side * 25., Front + Tell.Forward * 26., Front + Side * 25.};
-                Ink.Path(Aim, Color, 2.f);
+                Ink.Path(Aim, Color, bHeavy ? 1.7f : 2.f);
             }
             else
             {
-                Ink.Arc(Feet, Layer.Width, 0., UE_DOUBLE_PI, Color, bHeavy ? 2.4f : 1.7f, !bOwn);
+                Ink.Arc(Feet, Layer.Width, 0., UE_DOUBLE_PI, Color, 1.7f, !bOwn);
+                if (bHeavy && Layer.Width > 1.)
+                {
+                    for (const double At : {.25, .5, .75})
+                    {
+                        if (At >= Scan) { break; }
+                        Ink.Arc(Feet, Layer.Width * At, 0., UE_DOUBLE_PI, Color.CopyWithNewOpacity(Opacity * .3f), 1.f, !bOwn);
+                    }
+                    Ink.Arc(Feet, Layer.Width * Scan, 0., UE_DOUBLE_PI, Color, 1.4f, !bOwn);
+                }
             }
         }
         if (Tell.bCommit && !bHeavy)
@@ -865,6 +901,12 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     const ALDCharacter* MarkerBody = Own.LifePhase==ELDLifePhase::Alive && Own.BodyRef.IsValid() ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;
     FGroundInk GroundInk{G, E, Projector, Relay, Frame, LDObservation::MapCoverageBounds(World), FVector2D(ToLocalX, ToLocalY), Base+1};
     GroundInk.RingCache = &RingOcclusion;
+    if (DisplayContent) { GroundInk.Danger = LDCastLook::DangerTermsOf(DisplayContent->Get().Parameters); }
+    if (IsValid(MarkerBody))
+    {
+        GroundInk.ObserverFoot = MarkerBody->GetActorLocation();
+        GroundInk.bObserver = true;
+    }
     PaintGroundIndicators(GroundInk, *PC, MarkerBody);
     auto Culled=[&Size](float X,float Y)
     {

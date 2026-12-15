@@ -4,6 +4,7 @@
 #include "GameFramework/RootMotionSource.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Character/LDNativeMotionTypes.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "LDCharacterMovementComponent.generated.h"
 
 struct FLDObjectiveView;
@@ -152,12 +153,21 @@ public:
         const FCollisionShape& Capsule, FHitResult& OutHit, bool bLedgeSides = false);
     // #198 F C02: the first real block of the current push (a body, or registered static geometry facing the push; walkable
     // support and grazing slides are none). Watching starts with WatchKnockbackBlock and ends with the first fact.
+    // Phase 2C pin: RemainingCm is the push distance still to go when the block stopped it (the planned distance its landing
+    // fell short by, plus what the running push had left); Surface the struck wall's material class (presentation only),
+    // Contact the struck point.
     struct FKnockbackBlock
     {
         bool bBody=false;
         TWeakObjectPtr<AActor> Blocker;
         FVector Direction=FVector::ZeroVector;
+        double RemainingCm=0;
+        ELDWallSurface Surface=ELDWallSurface::Concrete;
+        FVector Contact=FVector::ZeroVector;
     };
+    // The material class of a blocking hit (LDCombatSourceRules::WallSurfaceOf): a bag's blocker is a creation, a component
+    // that does not block sight a rail, anything else concrete.
+    static ELDWallSurface SurfaceOf(const FHitResult& Hit);
     void WatchKnockbackBlock() { bWatchKnockbackBlock=true; KnockbackBlock.Reset(); }
     // The native block, else (once the push's motion has ended) the static geometry its landing stopped short of.
     TOptional<FKnockbackBlock> TakeKnockbackBlock();
@@ -241,6 +251,8 @@ private:
     FVector PlannedWallFoot = FVector::ZeroVector;
     bool bKnockbackMotion=false;
     bool bKnockbackCutShort=false;
+    // The planned push distance its landing fell short of (a wall ahead): part of a block's RemainingCm.
+    double KnockbackShortCm=0;
     bool bWatchKnockbackBlock=false;
     // The world-minus-authority clock offset (its least seen value: the authority origin) and the last integrated step's end.
     double LeadOriginSeconds=0;

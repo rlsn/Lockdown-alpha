@@ -1227,6 +1227,8 @@ namespace LDHUD
         // 势大力沉 (FLDCombatActiveTerms::KineticDamageBp, KineticPushBp): the flight damage and first-contact push its speed
         // above the slot's blank adds (bp).
         int64 KineticDamageBp=0,KineticPushBp=0;
+        // 王牌·E's native empowerment (FLDCombatActiveTerms::bAceEmpowered): a heavy move whatever it carries.
+        bool bAce=false;
     };
     // Final: the owner's final attributes, which the cards that grow with a stat (stat_scale: 膀大腰圆, 助跑) read; null
     // without them (those cards then add nothing). Release: the owner's state at release (momentum paid, health), which the

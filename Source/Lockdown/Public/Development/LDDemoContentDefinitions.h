@@ -415,6 +415,8 @@ struct FLDDemoElementParameters
     UPROPERTY() int64 ChillMoveSlowBp = 0;
     UPROPERTY() int64 RotMs = 0;
     UPROPERTY() int64 RotHealCutBp = 0;
+    // 馊掉 (Phase 2C): the cut a live rot takes off every new shield (COMBAT.RotShieldCut); heals keep RotHealCutBp.
+    UPROPERTY() int64 RotShieldCutBp = 0;
     UPROPERTY() int64 RotPerSecP2 = 0;
     UPROPERTY() int64 RotAPRatioPerSecBp = 0;
     UPROPERTY() int64 ElementSkillRatioBp = 0;
@@ -612,6 +614,31 @@ struct FLDDemoFlightParameters
     UPROPERTY() int64 SupersonicFromBp = 0;
 };
 
+// Phase 2C combat grammar (COMBAT.Commit*, COMBAT.Pin*, COMBAT.PassivePushKeepFloor, PRESENTATION.ThreatFar*/FrameLift):
+// a heavy move (LDCastLook::HeavyMoveOf: hard control, a long grab or a 王牌·E release) winds up at least its carrier's
+// commitment window (a flight or line CommitProjectileMs, a ground or self area CommitGroundMs, a locked target CommitLockMs);
+// a push stopped by a wall with at least PinMinRemainingCm of its distance left pins its body PinMs longer (not a Stun) and
+// hurts it PinImpactP2 + PinImpactADRatioBp x the pusher's AD; passive push resistance keeps 1 / (1 + sum) of a push, never
+// below PushKeepFloorBp. Presentation: another body's danger frame dims to ThreatFarDimBp (its charge muted) beyond
+// ThreatFarCm of the local body, and the frame stands ThreatFrameLiftCm above the ground ink.
+USTRUCT()
+struct FLDDemoGrammarParameters
+{
+    GENERATED_BODY()
+
+    UPROPERTY() int64 CommitProjectileMs = 0;
+    UPROPERTY() int64 CommitGroundMs = 0;
+    UPROPERTY() int64 CommitLockMs = 0;
+    UPROPERTY() FLDDemoRational PinMinRemainingCm;
+    UPROPERTY() int64 PinMs = 0;
+    UPROPERTY() int64 PinImpactP2 = 0;
+    UPROPERTY() int64 PinImpactADRatioBp = 0;
+    UPROPERTY() int64 PushKeepFloorBp = 0;
+    UPROPERTY() FLDDemoRational ThreatFarCm;
+    UPROPERTY() int64 ThreatFarDimBp = 0;
+    UPROPERTY() FLDDemoRational ThreatFrameLiftCm;
+};
+
 USTRUCT()
 struct FLDDemoContentParameters
 {
@@ -636,6 +663,7 @@ struct FLDDemoContentParameters
     UPROPERTY() FLDDemoNonAttackParameters NonAttack;
     UPROPERTY() FLDDemoSlotParameters Slots;
     UPROPERTY() FLDDemoFlightParameters Flight;
+    UPROPERTY() FLDDemoGrammarParameters Grammar;
     UPROPERTY() FLDDemoSkillRankParameters SkillRanks;
     UPROPERTY() FLDDemoMomentumParameters Momentum;
     UPROPERTY() FLDDemoComboParameters Combo;

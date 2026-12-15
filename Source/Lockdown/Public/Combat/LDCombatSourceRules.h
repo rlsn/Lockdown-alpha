@@ -14,9 +14,14 @@ struct FLDCombatActiveTerms;
 struct FLDPassiveEffectRef;
 struct FLDDemoPolicies;
 struct FLDDemoContentParameters;
+struct FLDDemoGrammarParameters;
 enum class ELDMilestoneStat : uint8;
 class FLDDemoContentSnapshot;
 class FLDCompileContent;
+
+// The material class of the wall a push struck (the pin's sparks and thud only): a player-built wall or bag, a blocker
+// that stops bodies but not sight (a rail or fence), or anything else (concrete).
+enum class ELDWallSurface : uint8 { Concrete, Rail, Creation };
 
 // The executable terms of the innate D dash (D19).
 struct FLDInnateDashTerms
@@ -218,14 +223,32 @@ namespace LDCombatSourceRules
         const FLDDemoSlotParameters& Slots, int64 BrainsAPPerPointP2, int64 RatioBp);
     // The ability power one point of brains gives in this catalog (0 when the stat has none).
     LOCKDOWN_API int64 BrainsAPPerPointP2(const FLDDemoContentDefinitions& Content);
-    // What a pushed body takes when a wall (never a body) stops its push: WallStunMs is the push's own wall stun (the
-    // knockback's, push_crash's and 王牌·E's native one, the largest kept), dealt as a true Stun. The one seam for wall impacts:
-    // Phase 2C's pinning (钉墙, a displacement extension that is not a Stun) joins this outcome.
+    // What a pushed body takes when a wall (never a body) stops its push (Phase 2C 重推钉墙壁咚): with at least
+    // PinMinRemainingCm of the push still to go (RemainingCm) it is pinned: impact damage (PinImpact), the material's sparks
+    // and thud, and its push window held PinMs longer (a displacement extension: not a Stun, no diminishing returns or
+    // control budget, no broken delivery read). A push carrying an upgrade (UpgradeStunMs: FLDCombatHit::KnockbackWallStunMs,
+    // set only by 拿你当球踢, 王牌·E and the reworked 千斤重锤) stuns that long instead (a true Stun). A shorter push into a
+    // wall changes nothing. The one seam for wall impacts.
     struct FLDWallImpactOutcome
     {
+        bool bPinned=false;
+        int64 PinMs=0;
         int64 StunMs=0;
     };
-    LOCKDOWN_API FLDWallImpactOutcome WallImpactOutcome(int64 WallStunMs);
+    LOCKDOWN_API FLDWallImpactOutcome WallImpactOutcome(const FLDDemoGrammarParameters& Grammar, double RemainingCm, int64 UpgradeStunMs);
+    // The pin's impact damage before resistances: PinImpactP2 + PinImpactADRatioBp x the pusher's AD.
+    LOCKDOWN_API int64 PinImpactP2(const FLDDemoGrammarParameters& Grammar, int64 PusherADP2);
+    // Passive push resistance (Phase 2C): every passive source adds its share into ResistSumBp, and a push keeps
+    // 1 / (1 + sum) of its distance, never below FloorBp (COMBAT.PassivePushKeepFloor). Only an active stance (扎马步) stops
+    // a push whole, outside this formula.
+    LOCKDOWN_API int64 PassivePushKeepBp(int64 ResistSumBp, int64 FloorBp);
+    // A heavy move's commitment window by its carrier (COMBAT.Commit*): a flight or a line CommitProjectileMs, a ground point,
+    // cone or self area CommitGroundMs, a locked target CommitLockMs; 0 for a dash.
+    LOCKDOWN_API int64 CommitWindowMs(const FLDDemoGrammarParameters& Grammar, ELDDemoTargetMode Mode);
+    // A release's terms after the commitment rule: a heavy move (LDCastLook::HeavyMoveOf over its composed values, a 王牌·E
+    // release included) winds up at least its carrier's window. True when the windup grew.
+    LOCKDOWN_API bool ApplyCommitWindow(const FLDDemoContentParameters& Parameters, FLDCombatActiveTerms& Terms);
+    LOCKDOWN_API ELDWallSurface WallSurfaceOf(bool bCreation, bool bBlocksSight);
 
     // Skill charges: a skill that keeps N live placed objects of its own (N4 bags: the bag count; N2 fans: one) holds N
     // charges, so it can place them back to back; Y12 adds one per copy to both. Every other skill holds one.

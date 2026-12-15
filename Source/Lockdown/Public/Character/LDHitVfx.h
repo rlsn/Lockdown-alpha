@@ -130,6 +130,15 @@ namespace LDSliceVfx
         float BoomRingScale = 0.f;
     };
     LOCKDOWN_API FFlightTierLook FlightTierLookOf(uint8 Tier);
+    // A body pinned on a wall (Phase 2C, ELDWallSurface order: concrete, rail, creation), from existing systems only: the
+    // wall-impact body event always, a DustRing puff of DustScale (concrete grit, a creation's debris; 0 none) and a
+    // LightningHit crackle of SparkScale for the sparks off a metal rail (0 none). Untested in engine.
+    struct FWallPinLook
+    {
+        float DustScale = 0.f;
+        float SparkScale = 0.f;
+    };
+    LOCKDOWN_API FWallPinLook WallPinLookOf(uint8 Surface);
     // Point-in-time events on a visible character. Each binding may play several Niagara systems.
     enum class EBodyEvent : uint8
     {

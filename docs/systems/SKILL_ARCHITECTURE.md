@@ -74,8 +74,10 @@ Phase 2A 起 Q/W/E 的卡面行各有骨架（数值在 `content.json` 的 `craf
 
 - 按槽最短复用间隔：`LDCombatSourceRules::MinReuseMs` 在释放时托底冷却并写进 `FLDCombatTrack::ReuseFloorAtMs`；改冷却的代码只调
   `FLDCombatTrack::CutReadyAt` / `RefreshReadyAt`，不直接写 `ReadyAtMs`（休息开场与开发测试的整体清冷却除外）。
-- 王牌·E 原生聚能：`CompileRelease` 末尾对 E 槽 `ScaleReleaseArea(SKILL.AceShapeScale)` 并把击退的撞墙眩晕抬到 `SKILL.AceWallStunSec`，
-  `FLDCombatActiveTerms::bAceEmpowered` 标记；撞墙的控制只由 `LDCombatSourceRules::WallImpactOutcome` 决定（2C 钉墙从这里扩展）。
+- 王牌·E 原生聚能：`CompileRelease` 末尾对 E 槽 `ScaleReleaseArea(SKILL.AceShapeScale)` 并把击退的钉墙升级眩晕抬到 `SKILL.AceWallStunSec`，
+  `FLDCombatActiveTerms::bAceEmpowered` 标记；撞墙的结果只由 `LDCombatSourceRules::WallImpactOutcome` 决定（2C 钉墙 / 升级眩晕）。
+- 重招承诺窗（2C）：`CompileRelease` 最后调 `LDCombatSourceRules::ApplyCommitWindow`，重招（`LDCastLook::HeavyMoveOf`，含王牌·E）的
+  `WindupMs` 至少为载体的 `COMBAT.Commit*`；施法外观（服务器 `LDCombatObservation`、本人 `LDHUD::OwnCastView`）用同一判定打 `Commit` / `CommitControl`。
 - 白板五维线性共鸣：`CompileRelease` 在合成后把卡面自带伤害行的 `ap_ratio` 换成 `BlankScaleTermP2`（读 `FLDAttributeProjection::StatPoints`）。
 
 ## 构筑预览与弹速

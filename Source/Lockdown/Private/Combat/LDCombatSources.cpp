@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Character/LDCastLook.h"
 #include "Combat/LDSkillCraft.h"
 #include "Framework/LDLifeAuthority.h"
 #include "Framework/LDPacingTypes.h"
@@ -408,11 +409,58 @@ int64 LDCombatSourceRules::MinReuseMs(const FLDDemoContentDefinitions& Content, 
     return FMath::Max<int64>(Content.Parameters.Slots.MinReuseMs(SlotOf(Content,DefinitionId)),0);
 }
 
-LDCombatSourceRules::FLDWallImpactOutcome LDCombatSourceRules::WallImpactOutcome(int64 WallStunMs)
+LDCombatSourceRules::FLDWallImpactOutcome LDCombatSourceRules::WallImpactOutcome(const FLDDemoGrammarParameters& Grammar, double RemainingCm,
+    int64 UpgradeStunMs)
 {
     FLDWallImpactOutcome Out;
-    Out.StunMs=FMath::Max<int64>(WallStunMs,0);
+    const FLDDemoRational& Min=Grammar.PinMinRemainingCm;
+    const double MinCm=Min.Denominator>0 ? double(Min.Numerator)/double(Min.Denominator) : 0.;
+    if (!FMath::IsFinite(RemainingCm) || RemainingCm<MinCm || RemainingCm<=0.) { return Out; }
+    Out.bPinned=true;
+    if (UpgradeStunMs>0) { Out.StunMs=UpgradeStunMs; }
+    else { Out.PinMs=FMath::Max<int64>(Grammar.PinMs,0); }
     return Out;
+}
+
+int64 LDCombatSourceRules::PinImpactP2(const FLDDemoGrammarParameters& Grammar, int64 PusherADP2)
+{
+    const int64 AD=FMath::Max<int64>(PusherADP2,0), RatioBp=FMath::Max<int64>(Grammar.PinImpactADRatioBp,0);
+    return FMath::Max<int64>(Grammar.PinImpactP2,0)+AD/10000*RatioBp+AD%10000*RatioBp/10000;
+}
+
+int64 LDCombatSourceRules::PassivePushKeepBp(int64 ResistSumBp, int64 FloorBp)
+{
+    const int64 Floor=FMath::Clamp<int64>(FloorBp,0,10000);
+    const int64 Sum=FMath::Max<int64>(ResistSumBp,0);
+    return FMath::Max(Floor,int64(10000)*10000/(10000+Sum));
+}
+
+int64 LDCombatSourceRules::CommitWindowMs(const FLDDemoGrammarParameters& Grammar, ELDDemoTargetMode Mode)
+{
+    switch (Mode)
+    {
+    case ELDDemoTargetMode::DirectionProjectile: case ELDDemoTargetMode::DirectionLine: return FMath::Max<int64>(Grammar.CommitProjectileMs,0);
+    case ELDDemoTargetMode::GroundPoint: case ELDDemoTargetMode::DirectionCone: case ELDDemoTargetMode::Self:
+        return FMath::Max<int64>(Grammar.CommitGroundMs,0);
+    case ELDDemoTargetMode::Unit: return FMath::Max<int64>(Grammar.CommitLockMs,0);
+    default: return 0;
+    }
+}
+
+bool LDCombatSourceRules::ApplyCommitWindow(const FLDDemoContentParameters& Parameters, FLDCombatActiveTerms& Terms)
+{
+    const FLDDemoRational& Displace=Parameters.ThreatDisplaceCm;
+    const double DisplaceCm=Displace.Denominator>0 ? double(Displace.Numerator)/double(Displace.Denominator) : 0.;
+    if (!LDCastLook::HeavyMoveOf(Terms.Values,DisplaceCm,Terms.bAceEmpowered).bHeavy) { return false; }
+    const int64 WindowMs=CommitWindowMs(Parameters.Grammar,Terms.Target.Mode);
+    if (WindowMs<=Terms.WindupMs) { return false; }
+    Terms.WindupMs=WindowMs;
+    return true;
+}
+
+ELDWallSurface LDCombatSourceRules::WallSurfaceOf(bool bCreation, bool bBlocksSight)
+{
+    return bCreation ? ELDWallSurface::Creation : bBlocksSight ? ELDWallSurface::Concrete : ELDWallSurface::Rail;
 }
 
 int64 LDCombatSourceRules::BrainsAPPerPointP2(const FLDDemoContentDefinitions& Content)

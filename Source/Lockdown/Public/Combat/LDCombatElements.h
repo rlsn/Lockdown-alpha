@@ -47,6 +47,8 @@ struct LOCKDOWN_API FLDElementTerms
     int64 ChillMoveSlowBp = 0;
     int64 RotMs = 0;
     int64 RotHealCutBp = 0;
+    // 馊掉 (Phase 2C): the cut a live rot takes off a new shield (COMBAT.RotShieldCut).
+    int64 RotShieldCutBp = 0;
     int64 RotPerSecP2 = 0;
     int64 RotAPRatioPerSecBp = 0;
     int64 RotTickMs = 0;
@@ -135,7 +137,8 @@ struct FLDElementApplier
 
 // The held mark of a target life (water, shock, chill or rot). Wet and chill hold their slow instances (SlowEffectId,
 // AttackSlowEffectId) that end with the mark. Shock counts the direct hits taken since it landed (every ShockEveryNth-th one
-// strikes). Rot cuts new heals and shields by HealCutBp and ticks its damage every RotTickMs from NextTickMs.
+// strikes). Rot cuts new heals by HealCutBp and new shields by ShieldCutBp (馊掉, never less than the heal cut) and ticks its
+// damage every RotTickMs from NextTickMs.
 struct FLDCombatElementMark
 {
     ELDCombatElement Kind = ELDCombatElement::None;
@@ -145,6 +148,7 @@ struct FLDCombatElementMark
     int64 ExpiresAtMs = 0;
     int32 ShockHits = 0;
     int64 HealCutBp = 0;
+    int64 ShieldCutBp = 0;
     int64 NextTickMs = 0;
 };
 
@@ -247,8 +251,10 @@ namespace LDCombatElements
     // An applier's rot: per second max(the formula, RotSkillRatioPerSec x its SkillRowP2), one tick over RotTick / 1 s.
     LOCKDOWN_API int64 RotPerSecondP2(const FLDElementApplier& Applier, const FLDElementTerms& Terms);
     LOCKDOWN_API int64 RotTickP2(const FLDElementApplier& Applier, const FLDElementTerms& Terms);
-    // A new heal or shield of AmountP2 under a live rot mark: floor(Amount x (1 - HealCut)).
+    // A new heal of AmountP2 under a live rot mark: floor(Amount x (1 - HealCut)).
     LOCKDOWN_API int64 AfterRotP2(int64 AmountP2, const FLDCombatElementMark& Mark, int64 AtMs);
+    // A new shield of AmountP2 under a live rot mark (馊掉): floor(Amount x (1 - ShieldCut)).
+    LOCKDOWN_API int64 AfterRotShieldP2(int64 AmountP2, const FLDCombatElementMark& Mark, int64 AtMs);
     // Spec §8.3 "再加元素": what a ground state of Kind becomes when Incoming lands inside it. Same kind = None (no change);
     // bVanishes = it ends (after its burst, if any); bFog = a fog rises at its centre; bBurst = methane (miasma + fire:
     // everyone inside takes MethaneRatio x R).

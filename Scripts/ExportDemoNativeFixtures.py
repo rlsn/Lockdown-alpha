@@ -402,6 +402,14 @@ def parameter_projection(parameters):
         ("CHAIN.MinKeySteps", "ChainMinKeySteps"),
     ):
         result[dest] = parameters[source]
+    result["Grammar"] = {dest: scalar(parameters[source]) for source, dest in (
+        ("COMBAT.CommitProjectileSec", "CommitProjectileMs"), ("COMBAT.CommitGroundSec", "CommitGroundMs"),
+        ("COMBAT.CommitLockSec", "CommitLockMs"), ("COMBAT.PinSec", "PinMs"), ("COMBAT.PinImpact", "PinImpactP2"),
+        ("COMBAT.PinImpactADRatio", "PinImpactADRatioBp"), ("COMBAT.PassivePushKeepFloor", "PushKeepFloorBp"),
+        ("PRESENTATION.ThreatFarDim", "ThreatFarDimBp"))}
+    result["Grammar"].update({dest: rational(parameters[source]) for source, dest in (
+        ("COMBAT.PinMinRemainingCm", "PinMinRemainingCm"), ("PRESENTATION.ThreatFarCm", "ThreatFarCm"),
+        ("PRESENTATION.ThreatFrameLiftCm", "ThreatFrameLiftCm"))})
     for group in ("Elements", "Ground"):
         result[group] = {}
     for source, kind, dest in (
@@ -414,6 +422,7 @@ def parameter_projection(parameters):
         ("COMBAT.ChillMoveSlow", "ratio", "Elements.ChillMoveSlowBp"),
         ("COMBAT.RotSec", "s", "Elements.RotMs"),
         ("COMBAT.RotHealCut", "ratio", "Elements.RotHealCutBp"),
+        ("COMBAT.RotShieldCut", "ratio", "Elements.RotShieldCutBp"),
         ("COMBAT.RotPerSec", "points", "Elements.RotPerSecP2"),
         ("COMBAT.RotAPRatioPerSec", "ratio", "Elements.RotAPRatioPerSecBp"),
         ("COMBAT.ElementSkillRatio", "ratio", "Elements.ElementSkillRatioBp"),

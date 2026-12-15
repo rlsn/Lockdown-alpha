@@ -96,9 +96,9 @@ bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, 
     const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource, int64 TotalCapP2)
 {
     if (Body.bPendingDeath) { return true; }
-    // Spec §8.1: a live rot cuts the new shield before it joins the shield (a live received share then grows it); the
-    // standing amount is untouched.
-    AmountP2=Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,NowMs),NowMs);
+    // Spec §8.1, 馊掉 (Phase 2C): a live rot cuts the new shield by its shield cut before it joins the shield (a live received
+    // share then grows it); the standing amount is untouched.
+    AmountP2=Body.Branch.ReceivedP2(LDCombatElements::AfterRotShieldP2(AmountP2,Body.ElementMark,NowMs),NowMs);
     // 千层: the holder's grant never expires and keeps the total under the cap.
     AmountP2=LayeredShieldGrant(Body,AmountP2,NowMs,DurationMs);
     // A grant capped on the whole shield (存粮) takes its room after the received share grew it.
@@ -217,8 +217,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     // A push is blocked by bodies as well as static geometry (#198 F: C02 reads its first real block).
     // Spec §8.3: a body on an enemy's ice slides GROUND.IceDisplacementScale as far.
     double PushCm=Hit.KnockbackCm;
-    // Displacement resistance (size, a steadying zone): another body's pushes and pulls travel the kept share, never below
-    // DisplacementKeepFloorBp (扎马步 refused them above).
+    // Passive displacement resistance (size): another body's pushes and pulls travel the kept share, 1 / (1 + sum) and never
+    // below COMBAT.PassivePushKeepFloor (扎马步 refused them above).
     // slide_on: the body slides on along the push after it (at the push's speed, kept like the push).
     int64 PushMs=Hit.KnockbackMs;
     if (Hit.KnockbackSlideCm>0 && Hit.KnockbackCm>0)
@@ -313,9 +313,12 @@ bool ALDCombatDirector::StandsInOwnCreation(const FLDBodyCombatState& Body, cons
 
 int64 ALDCombatDirector::DisplacementKeepBp(const FLDBodyCombatState& Body, int64 NowMs) const
 {
-    // 扎马步: inside its window nothing another body does moves this body.
+    // 扎马步: inside its window nothing another body does moves this body (the only whole immunity).
     if (Body.ResistUntilMs>NowMs) { return 0; }
-    return FMath::Max(FMath::Clamp<int64>(HulkingKnockbackKeepBp(Body),0,10000),DisplacementKeepFloorBp);
+    // Passive resistance keeps 1 / (1 + sum), never below COMBAT.PassivePushKeepFloor.
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Content) { return 10000; }
+    return LDCombatSourceRules::PassivePushKeepBp(PassivePushResistBp(Body),Content->Get().Parameters.Grammar.PushKeepFloorBp);
 }
 
 bool ALDCombatDirector::ExpireMechanics(FLDBodyCombatState& Body, int64 NowMs)

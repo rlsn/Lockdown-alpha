@@ -350,7 +350,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("MATCH.WinnerMomentSec", "ms", "4"),
             # The rest PK (R1 and R2): sign-up inside the build step, then draw+betting, ready, fight, and settlement+payout.
             # Issue #287 spec §10-§11 (P6): the showdown kill reward, respawn, objectives, hotspots, affixes and hidden things.
-            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.25"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("PRESENTATION.FlightHeavyBelowRatio", "ratio", ".8"), ("PRESENTATION.FlightFastRatio", "ratio", "1.25"), ("PRESENTATION.FlightSupersonicRatio", "ratio", "1.6"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
+            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.25"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("PRESENTATION.ThreatFarCm", "cm", "400"), ("PRESENTATION.ThreatFarDim", "ratio", ".4"), ("PRESENTATION.ThreatFrameLiftCm", "cm", "4"), ("PRESENTATION.FlightHeavyBelowRatio", "ratio", ".8"), ("PRESENTATION.FlightFastRatio", "ratio", "1.25"), ("PRESENTATION.FlightSupersonicRatio", "ratio", "1.6"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
             ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.8"), ("LIFE.SpawnChoiceSec", "ms", "6"),
             ("OBJECTIVE.StartSec", "ms", "100"), ("OBJECTIVE.AnnounceLeadSec", "ms", "10"), ("OBJECTIVE.FlagWindowSec", "ms", "30"),
             ("OBJECTIVE.FlagRadiusCm", "cm", "200"), ("OBJECTIVE.FlagSpraySec", "ms", "3"), ("OBJECTIVE.ArenaSec", "ms", "40"),
@@ -451,6 +451,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("COMBAT.ChillMoveSlow", "ratio", ".15"),
             ("COMBAT.RotSec", "ms", "4"),
             ("COMBAT.RotHealCut", "ratio", ".25"),
+            # Phase 2C 馊掉: a live rot halves every new shield.
+            ("COMBAT.RotShieldCut", "ratio", ".5"),
             ("COMBAT.RotPerSec", "points", "3"),
             ("COMBAT.RotAPRatioPerSec", "ratio", ".03"),
             ("COMBAT.ElementSkillRatio", "ratio", ".5"),
@@ -458,6 +460,10 @@ class ApprovedDemoData(unittest.TestCase):
             ("COMBAT.RotSkillRatioPerSec", "ratio", ".05"),
             ("COMBAT.RotTickSec", "ms", ".5"),
             ("COMBAT.PushSec", "ms", ".12"),
+            # Phase 2C combat grammar: the heavy-move commitment windows by carrier, the wall pin and the passive push floor.
+            ("COMBAT.CommitProjectileSec", "ms", ".35"), ("COMBAT.CommitGroundSec", "ms", ".45"), ("COMBAT.CommitLockSec", "ms", ".5"),
+            ("COMBAT.PinMinRemainingCm", "cm", "80"), ("COMBAT.PinSec", "ms", ".25"), ("COMBAT.PinImpact", "points", "30"),
+            ("COMBAT.PinImpactADRatio", "ratio", ".3"), ("COMBAT.PassivePushKeepFloor", "ratio", ".58"),
             ("COMBAT.ConductRatio", "ratio", "1.5"),
             ("COMBAT.OverloadRatio", "ratio", "1.5"),
             ("COMBAT.MeltRatio", "ratio", "2"),

@@ -5,6 +5,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
 #include "Combat/LDCombatDirector.h"
+#include "Combat/LDCombatBagBlocker.h"
 #include "Framework/LDPlayerController.h"
 #include "Navigation/LDPathSteering.h"
 #include "Framework/LDGameMode.h"
@@ -520,6 +521,7 @@ bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, doub
     PlannedWallHit.Reset();
     bKnockbackMotion=bKnockback;
     bKnockbackCutShort=false;
+    KnockbackShortCm=0;
     StopKnockbackWatch();
     if (!CharacterOwner || !CharacterOwner->HasAuthority() || !UpdatedComponent
         || !LDCharacterMovementDetail::IsDemoMovement(GetWorld()))
@@ -557,9 +559,13 @@ bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, doub
     bKnockbackCutShort=LandedCm<DistanceCm-UE_KINDA_SMALL_NUMBER;
     if (Wall.IsValid())
     {
+        KnockbackShortCm=FMath::Max(0.,DistanceCm-LandedCm);
         ClampedBlock.Emplace();
         ClampedBlock->Blocker=Wall;
         ClampedBlock->Direction=FVector(Direction.X,Direction.Y,0).GetSafeNormal();
+        ClampedBlock->RemainingCm=KnockbackShortCm;
+        ClampedBlock->Surface=SurfaceOf(WallHit);
+        ClampedBlock->Contact=WallHit.ImpactPoint;
     }
     // No legal ground along the way: the body stays where it is (a push into ground it could never walk from). A push
     // still replaces a dash in progress; ClampedBlock settles once it has stopped.
@@ -763,6 +769,14 @@ bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction
 void ULDCharacterMovementComponent::SetBodyPassThroughSeconds(double Seconds)
 {
     if (GetWorld() && FMath::IsFinite(Seconds) && Seconds>0) { BodyPassThroughUntilSeconds=GetWorld()->GetTimeSeconds()+Seconds; }
+}
+
+ELDWallSurface ULDCharacterMovementComponent::SurfaceOf(const FHitResult& Hit)
+{
+    const UPrimitiveComponent* Part=Hit.GetComponent();
+    const bool bCreation=Cast<ALDCombatBagBlocker>(Hit.GetActor())!=nullptr;
+    const bool bBlocksSight=!Part || Part->GetCollisionResponseToChannel(ECC_GameTraceChannel2)==ECR_Block;
+    return LDCombatSourceRules::WallSurfaceOf(bCreation,bBlocksSight);
 }
 
 TOptional<ULDCharacterMovementComponent::FKnockbackBlock> ULDCharacterMovementComponent::TakeKnockbackBlock()

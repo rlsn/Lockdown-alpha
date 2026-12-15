@@ -34,6 +34,8 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 | 造物与世界 | 造物出现或自然结束（`LDAudioFeel::CreationEdgeCue`：碎片、火场、书包、传单、他人的飞行物进入视野、投掷物落地）；破坏物开始爆开（`StartBurst`，按视野）；他人阵亡血爆在 0.5 s 内进入视野，本人没有活着的身体或就在血爆处时不响；电场每次咬人在第一个被咬的身体上响一下 |
 | 王牌·E 开放仪式 | 本人 R2 开放 E 时播放降调的 `UIToggleAttack`（上膛声，`LDAudioFeel::AceBoltPitch`），之后第一次放 E 播放降调的 `PropBlast`（低频炮口音，`LDAudioFeel::AceMuzzlePitch`），时机由 `LDHitFeel::AdvanceAceRite` 决定。复用现有录音，只改音高；未实机试听 |
 | 弹道速度外观 | 方向技能弹道进入视野时按速度档（`LDAudioFeel::FlightTierVoiceOf`，档位见[技能架构](SKILL_ARCHITECTURE.md#构筑预览与弹速)）：破风是升调的 `FlightPass` 啸叫，超音速是更高的啸叫加降调的 `PropBlast` 音爆；标准与重慢不加声。复用现有录音，只改音高 |
+| 钉墙闷响（Phase 2C） | 被钉墙的身体（`ELDObservedBodyHitFx::WallPin*`，只发给看得见它的观察者）：降调的 `HitFinisher` 闷响（×0.62）叠材质点缀（`LDAudioFeel::WallPinVoiceOf`：水泥墙降调 `PropBreak`、栏杆 `PropSparks` 火花、筑墙降调 `BagLand`）。复用现有录音，只改音高；未实机试听 |
+| 重招危险框静音（Phase 2C） | 他人重招的前摇离本人身体超过 `PRESENTATION.ThreatFarCm` 400 cm 时不放蓄力声 `CastCharge`（`LDCastLook::DangerFrameOf` 的 `bMuted`），与地面危险框压暗同一判定 |
 | 脚步 | 可见身体奔跑时按跑步片段的步频（片段长度 × 跑速 / 2 一步），冲刺、击退、定身与倒地不响 |
 | 命中 | 受击身体的已结算命中（`SetHitReaction` → `PendingImpacts`）；攻击者确认是本人回执 `LastDealtAtMs`。都由服务器结算，从不预测 |
 | 反应 / 击杀 | `SetReaction`；击杀只有公开击杀播报（`KillNotice`）：任何人被击杀，全场不分位置都响同一个声音，本人击杀与本人阵亡没有另外的声音 |

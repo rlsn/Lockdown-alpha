@@ -8,6 +8,7 @@
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDSkillCraft.h"
 #include "Combat/LDCombatSourceRules.h"
+#include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatTypes.h"
 #include "Development/LDBreakoutPresets.h"
 #include "Development/LDCampGrowth.h"
@@ -3810,8 +3811,20 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
         if (!TestTrue(Host.Id + TEXT(": the bare blank resolves ") + Error, LDOpponentPolicy::EffectiveActive(Self, Self.Actives[0], C, Bare, Error)))
         { bGood = false; continue; }
         const FLDDemoAbilityValues* Base = C.FindValues(Host, 1);
+        // Phase 2C: a heavy move (any 王牌·E release included) winds up at least its carrier's commitment window.
+        const auto Committed = [&C, &Host](const FLDDemoAbilityValues& Values, int64 WindupMs)
+        {
+            FLDCombatActiveTerms Terms;
+            Terms.Target = Host.Target;
+            Terms.Values = Values;
+            Terms.WindupMs = WindupMs;
+            Terms.bAceEmpowered = LDProgression::CraftedSlot(Host) == FLDDemoSlotParameters::AceSlot;
+            LDCombatSourceRules::ApplyCommitWindow(C.Get().Parameters, Terms);
+            return Terms.WindupMs;
+        };
         bGood &= TestTrue(Host.Id + TEXT(": a bare crafted slot is its blank"), Bare.bCrafted && Base && Bare.Values.Effects.Num() == Base->Effects.Num()
-            && Bare.Values.MomentumCostP2 == Base->MomentumCostP2 && Bare.WindupMs == Host.WindupMs && Bare.Target.Mode == Host.Target.Mode);
+            && Bare.Values.MomentumCostP2 == Base->MomentumCostP2 && Bare.WindupMs == Committed(*Base, Host.WindupMs)
+            && Bare.Target.Mode == Host.Target.Mode);
         Self.Cards = {InstalledOn(1, Card->Id, Host.Id)};
         if (!TestTrue(Host.Id + TEXT(" + ") + Card->Id + TEXT(" resolves ") + Error,
             LDOpponentPolicy::EffectiveActive(Self, Self.Actives[0], C, Built, Error)))
@@ -3837,6 +3850,7 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
                     LDCombatSourceRules::BrainsAPPerPointP2(C.Get()), RatioBp);
             }
         }
+        ExpectedWindup = Committed(Expected, ExpectedWindup);
         bool bSame = Built.Values.MomentumCostP2 == Expected.MomentumCostP2 && Built.Values.CooldownMs == Expected.CooldownMs
             && Built.WindupMs == ExpectedWindup && Built.Values.Effects.Num() == Expected.Effects.Num();
         // Rows pair in order: a card's own damage component is a second Damage row.

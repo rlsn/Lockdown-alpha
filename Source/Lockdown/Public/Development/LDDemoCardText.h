@@ -21,6 +21,8 @@ namespace LDDemoCardText
             if (Effect.GetOp() != ELDDemoEffectOp::Rot) { continue; }
             if (Effect.DurationMs == 0) { Effect.DurationMs = Tuning.Elements.RotMs; }
             if (Effect.RatioBp == 0) { Effect.RatioBp = Tuning.Elements.RotHealCutBp; }
+            // 馊掉: [rot.secondary_ratio] reads the new-shield cut (never less than the heal cut).
+            if (Effect.SecondaryRatioBp == 0) { Effect.SecondaryRatioBp = FMath::Max(Tuning.Elements.RotShieldCutBp, Effect.RatioBp); }
         }
         return Values;
     }
