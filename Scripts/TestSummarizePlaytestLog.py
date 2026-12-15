@@ -289,7 +289,11 @@ class SummarizePlaytestLogTest(unittest.TestCase):
         self.assertIn("hits on contenders: 600 dmg: basic 0.0%, skill 83.3%, card 0.0%, other 0.0%, reaction 16.7%", metrics)
         self.assertIn("Reaction share by contender (hits on contenders): A 25.0% (100/400), B 0.0% (0/200)", metrics)
         self.assertNotIn("no data (LD_HIT has no reaction field)", text)
-
+        # Mixed with an older Host's match: the known reaction amount still shows, marked partial.
+        mixed = summarize(collect([str(self.root / "Reaction.log"), str(self.root / "Host.log")]), metrics_only=True)
+        across = mixed.split("## Metrics across 2 matches with Host lines")[1]
+        self.assertIn("hits on contenders: 1110 dmg: basic 5.4%, skill 85.6%, card 0.0%, other 0.0%, reaction 9.0%", across)
+        self.assertIn("partial: 1 of 2 matches have no reaction field", across)
     def test_metrics_read_p2_lines_casts_factors_reactions_and_chains(self):
         a, b = AI, CLIENT
 

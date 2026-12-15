@@ -5,6 +5,8 @@
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
 #include "UI/LDUIAudit.h"
+#include "UI/LDBroadcastPaint.h"
+#include "UI/LDUIPaint.h"
 #include "Engine/Texture2D.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -240,5 +242,44 @@ bool FLDUIAuditPaintTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The hint laid across the button is over it"),Button!=nullptr&&Texts[Button->A].Text==TEXT("Hint text")
         &&Targets[Button->B].Name==TEXT("<button OK>"));
     TestEqual(TEXT("Nothing else is reported"),Problems.Num(),bPictures?4:3);
+    return true;
+}
+
+// A filled panel painted as a mesh (a broadcast slab) is a cover and a panel though its feathered rim fades to nothing; a
+// hollow outline is neither.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDUIAuditMeshPanelTest,"Lockdown.Rules.UIAudit.MeshPanel",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDUIAuditMeshPanelTest::RunTest(const FString& Parameters)
+{
+    using namespace LDUIAudit;
+    if(!FCollector::IsAvailable()){AddInfo(TEXT("Slate debugging is compiled out; the audit is unavailable in this build."));return true;}
+    if(!FSlateApplication::IsInitialized()||!FSlateApplication::Get().GetRenderer())
+    {
+        AddError(TEXT("The Slate application is required to paint."));
+        return false;
+    }
+    const FVector2D Size(400,200);
+    const TSharedRef<SWindow> Window=SNew(SWindow).ClientSize(FVector2f(Size));
+    const FGeometry Root=FGeometry::MakeRoot(Size,FSlateLayoutTransform());
+    FCollector Collector;
+    FSlateWindowElementList Draw{TSharedPtr<SWindow>(Window)};
+    Collector.BeginList(Draw);
+    const LDUIPaint::FContext P(Draw,0,Root);
+    const FBox2D Slab(FVector2D(40,40),FVector2D(240,90));
+    LDBroadcastPaint::FillSlab(P,5,Slab,FLinearColor::Black);
+    const FBox2D Ring(FVector2D(260,40),FVector2D(380,160));
+    P.Edge(6,LDUIShapes::EShape::Octagon,Ring,0.f,FLinearColor::White,2.f);
+    TArray<FTextItem> Texts;
+    TArray<FTarget> Targets;
+    TArray<FCover> Covers;
+    Collector.Gather(Draw,Texts,Targets,Covers);
+    const FCover* Cover=Covers.FindByPredicate([](const FCover& C){return C.Layer==5;});
+    TestTrue(TEXT("The slab is a cover"),Cover!=nullptr);
+    if(Cover)
+    {
+        TestTrue(TEXT("Its cover spans the slab's body"),Cover->Rect.Min.X<=Slab.Min.X+12.&&Cover->Rect.Max.X>=Slab.Max.X-12.
+            &&Cover->Rect.Min.Y<=Slab.Min.Y+1.&&Cover->Rect.Max.Y>=Slab.Max.Y-1.);
+    }
+    TestEqual(TEXT("The slab is a panel target"),Targets.FilterByPredicate([](const FTarget& T){return T.Kind==ETarget::Panel&&T.Layer==5;}).Num(),1);
+    TestFalse(TEXT("A hollow outline covers nothing"),Covers.ContainsByPredicate([](const FCover& C){return C.Layer==6;}));
     return true;
 }

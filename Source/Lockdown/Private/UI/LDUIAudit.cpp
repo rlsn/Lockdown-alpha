@@ -31,6 +31,9 @@ namespace
     constexpr double EdgeTolerancePx=1.;
     constexpr float MinAlpha=0.05f;
     constexpr float CoverAlpha=0.85f;
+    // A painted mesh whose opaque triangles fill this share of their bounds is a filled panel (a 12° slab as tall as it is
+    // wide fills 0.83); a stroke or ring fills far less.
+    constexpr double AuditFilledShare=0.75;
     // A picture both of whose sides fit this is an icon; a larger one is art a text may sit on.
     constexpr double AuditIconMaxPx=160.;
     constexpr float AuditIconAlpha=0.5f;
@@ -480,11 +483,35 @@ void LDUIAudit::FCollector::Gather(const FSlateWindowElementList& List,TArray<FT
             {
                 const FSlateCustomVertsElement& E=Verts[Entry.Index];
                 FBox2D Rect(ForceInit);
-                bool bOpaque=true;
                 uint8 MaxAlpha=0;
-                for(const FSlateVertex& V:E.Vertices){Rect+=FVector2D(V.Position);bOpaque&=V.Color.A>=uint8(CoverAlpha*255.f);MaxAlpha=FMath::Max(MaxAlpha,V.Color.A);}
+                for(const FSlateVertex& V:E.Vertices){Rect+=FVector2D(V.Position);MaxAlpha=FMath::Max(MaxAlpha,V.Color.A);}
                 if(!AuditPlain.Contains(E.ResourceProxy)){if(MaxAlpha>=uint8(AuditIconAlpha*255.f)){AuditAddIcon(E,Entry,Rect);}}
-                else if(bOpaque){AddCover(E,Entry,Rect);}
+                else
+                {
+                    // A filled shape's opaque interior (its feathered rim fades to nothing) covers most of its own bounds; a
+                    // stroke's opaque band does not.
+                    const uint8 Opaque=uint8(CoverAlpha*255.f);
+                    FBox2D Interior(ForceInit);
+                    double Area=0.;
+                    for(int32 I=0;I+2<E.Indices.Num();I+=3)
+                    {
+                        const FSlateVertex* T[3];
+                        bool bTri=true;
+                        for(int32 K=0;K<3;++K)
+                        {
+                            const int32 At=int32(E.Indices[I+K]);
+                            bTri&=E.Vertices.IsValidIndex(At);
+                            if(!bTri){break;}
+                            T[K]=&E.Vertices[At];
+                            bTri&=T[K]->Color.A>=Opaque;
+                        }
+                        if(!bTri){continue;}
+                        const FVector2D A(T[0]->Position),B(T[1]->Position),C(T[2]->Position);
+                        Area+=FMath::Abs(FVector2D::CrossProduct(B-A,C-A))*.5;
+                        Interior+=A;Interior+=B;Interior+=C;
+                    }
+                    if(Interior.bIsValid&&Area>=AuditFilledShare*Width(Interior)*Height(Interior)){AddCover(E,Entry,Interior);}
+                }
             }
             break;
         default:

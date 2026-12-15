@@ -1198,7 +1198,9 @@ def aggregate_lines(all_metrics, baseline_source):
               *([f"Casts leave out {no_casts} matches without LD_CAST lines.", ""] if no_casts and has_casts else []),
               f"Breakout baseline: {baseline_source or 'none measured'}.", ""]
     totals = {"contender": defaultdict(float), "camp": defaultdict(float)}
-    reactions = bool(host) and all(metrics["has_reaction_field"] for metrics in host if metrics["has_hits"])
+    # Matches of an older Host keep their reaction damage under its applier: show the known reaction share, marked partial.
+    reaction_matches = sum(1 for metrics in host if metrics["has_reaction_field"])
+    reactions = reaction_matches > 0
     momentum, lives, missing, empower = defaultdict(float), 0, 0, None
     for metrics in host:
         for group, amounts in metrics["damage_share"].items():
@@ -1211,7 +1213,13 @@ def aggregate_lines(all_metrics, baseline_source):
         empower = empower_merge(empower, metrics["empower"])
     lines.append(f"- Damage share, hits on contenders: {share_line(totals['contender'], reactions)}")
     lines.append(f"- Damage share, hits on camps: {share_line(totals['camp'], reactions)}")
-    lines.append(f"  - {REACTION_NOTE if reactions else DAMAGE_NOTE}")
+    if reaction_matches == len(host):
+        lines.append(f"  - {REACTION_NOTE}")
+    elif reactions:
+        lines.append(f"  - {REACTION_NOTE}; partial: {len(host) - reaction_matches} of {len(host)} matches have no reaction "
+                     "field, so their reaction damage stays under its applier's source")
+    else:
+        lines.append(f"  - {DAMAGE_NOTE}")
     lines.append(f"- Momentum income: {momentum_text(momentum, lives)}"
                  + (f"; incomplete: {missing} field lives have no ledger (alive at the match end)" if missing else ""))
     lines.append(f"- Auto-empower: {empower_text(empower)}")
