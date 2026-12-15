@@ -212,6 +212,32 @@ LDHitFeel::FConfirm LDHitFeel::ConfirmOf(const FTuning& Tuning, uint8 HitFlags, 
     return Confirm;
 }
 
+LDHitFeel::EAceRiteStep LDHitFeel::AdvanceAceRite(FAceRite& Rite, uint32 Match, int32 Slots, int64 ReleasedAtMs, bool bAceRelease)
+{
+    if (Match == 0) { return EAceRiteStep::None; }
+    if (Rite.Match != Match)
+    {
+        Rite = FAceRite();
+        Rite.Match = Match;
+        Rite.Slots = Slots;
+        Rite.SeenReleaseAtMs = ReleasedAtMs;
+        return EAceRiteStep::None;
+    }
+    if (Slots >= AceSlots && Rite.Slots >= 0 && Rite.Slots < AceSlots)
+    {
+        Rite.Slots = Slots;
+        Rite.bArmed = true;
+        Rite.SeenReleaseAtMs = FMath::Max(Rite.SeenReleaseAtMs, ReleasedAtMs);
+        return EAceRiteStep::Unlocked;
+    }
+    Rite.Slots = FMath::Max(Rite.Slots, Slots);
+    if (ReleasedAtMs <= Rite.SeenReleaseAtMs) { return EAceRiteStep::None; }
+    Rite.SeenReleaseAtMs = ReleasedAtMs;
+    if (!Rite.bArmed || !bAceRelease) { return EAceRiteStep::None; }
+    Rite.bArmed = false;
+    return EAceRiteStep::FirstShot;
+}
+
 FString LDHitFeel::Word(uint8 HitFlags)
 {
     switch (TierOf(HitFlags))

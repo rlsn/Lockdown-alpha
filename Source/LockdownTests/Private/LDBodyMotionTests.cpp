@@ -1,4 +1,5 @@
 #include "Character/LDBodyMotion.h"
+#include "Audio/LDAudioFeel.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDHitFeel.h"
 #include "Character/LDHumanoidVisualComponent.h"
@@ -194,6 +195,38 @@ bool FLDBodyMotionTimelinesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A supersonic hit holds 100 ms and kicks 12 cm; a kill keeps its own longer hold"),
         Sonic.StopSeconds==.1f && Sonic.SparkScale==2.2f && Sonic.KickCm==12.f && SonicKill.StopSeconds==.16f
         && LDHitFeel::ConfirmOf(Tuning,0,false).KickCm==Plain.KickCm);
+    // The 王牌·E unlock rite: a new match primes; the third slot opening plays once; the first E release after it kicks back
+    // once; a Q release in between and a later E release do nothing.
+    {
+        LDHitFeel::FAceRite Rite;
+        using EStep=LDHitFeel::EAceRiteStep;
+        const bool bPrimed=LDHitFeel::AdvanceAceRite(Rite,7,2,1000,false)==EStep::None;
+        const bool bUnlocked=LDHitFeel::AdvanceAceRite(Rite,7,3,1000,false)==EStep::Unlocked
+            &&LDHitFeel::AdvanceAceRite(Rite,7,3,1000,false)==EStep::None;
+        const bool bQFirst=LDHitFeel::AdvanceAceRite(Rite,7,3,2000,false)==EStep::None;
+        const bool bShot=LDHitFeel::AdvanceAceRite(Rite,7,3,3000,true)==EStep::FirstShot
+            &&LDHitFeel::AdvanceAceRite(Rite,7,3,4000,true)==EStep::None;
+        const bool bJoined=LDHitFeel::AdvanceAceRite(Rite,8,3,0,false)==EStep::None&&LDHitFeel::AdvanceAceRite(Rite,8,3,500,true)==EStep::None;
+        TestTrue(TEXT("The ace rite plays its unlock once and its recoil on the first E release only"),
+            bPrimed&&bUnlocked&&bQFirst&&bShot&&bJoined&&LDHitFeel::AceRecoilKickCm==-10.f);
+        float Pitch=1.f;
+        TestTrue(TEXT("The rite's voices are the lowered toggle click and prop blast"),
+            LDAudioFeel::AceRiteCue(false,Pitch)==ELDAudioCue::UIToggleAttack&&Pitch<1.f
+            &&LDAudioFeel::AceRiteCue(true,Pitch)==ELDAudioCue::PropBlast&&Pitch<1.f);
+    }
+    // 战术专精: the release of a slot set to it carries the Tactical mark, and every observer tints it the shield's cyan-white
+    // (its element moves to the accent).
+    {
+        FLDDemoTargetDefinition Target;
+        Target.Mode=ELDDemoTargetMode::Self;
+        FLDDemoAbilityValues Values;
+        const FLDObservedCastView Loud=LDCastLook::Compose(Target,Values,10000,{},LDCastLook::FThreatTerms());
+        const FLDObservedCastView Quiet=LDCastLook::Compose(Target,Values,10000,{},LDCastLook::FThreatTerms(),{},true);
+        const LDHitVfx::FSkillLook LoudLook=LDHitVfx::CastLookOf(Loud),QuietLook=LDHitVfx::CastLookOf(Quiet);
+        TestTrue(TEXT("A 战术专精 cast is marked and tinted cyan-white"),!LDCastLook::Marks(Loud,LDCastLook::Tactical)
+            &&LDCastLook::Marks(Quiet,LDCastLook::Tactical)&&QuietLook.bElement&&QuietLook.Tint.Equals(LDHitVfx::TacticalTint)
+            &&!LoudLook.Tint.Equals(LDHitVfx::TacticalTint));
+    }
     // The speed look of a directional flight (LDSliceVfx::FlightTierLookOf): heavy is fatter and drops dust, fast and
     // supersonic trail a wake, only supersonic bursts its ring.
     {

@@ -84,6 +84,23 @@ namespace LDHitFeel
     // The onomatopoeia of one receipt: "啪！", a shield's "铛！", "破盾！", "暴击！" and a kill's "终结！".
     LOCKDOWN_API FString Word(uint8 HitFlags);
 
+    // The 王牌·E unlock rite (presentation only, Phase 2A): the third Q/W/E slot opening within one match (the R2 rest) bursts a
+    // gold wave and racks a bolt; the next E release of that match recoils the camera AceRecoilKickCm (backwards) with a low
+    // muzzle boom (LDAudioFeel::AceRite). Existing assets only: the level-up burst, the toggle click and the prop blast.
+    struct FAceRite
+    {
+        uint32 Match = 0;
+        int32 Slots = -1;
+        bool bArmed = false;
+        int64 SeenReleaseAtMs = 0;
+    };
+    enum class EAceRiteStep : uint8 { None, Unlocked, FirstShot };
+    // Slots: the own open Q/W/E slots (FLDProgressionView::Actives); ReleasedAtMs the own last release (FLDCombatCueFacts) and
+    // bAceRelease whether it was an E skill's. A new match primes the watermarks without playing anything.
+    LOCKDOWN_API EAceRiteStep AdvanceAceRite(FAceRite& Rite, uint32 Match, int32 Slots, int64 ReleasedAtMs, bool bAceRelease);
+    inline constexpr int32 AceSlots = 3;
+    inline constexpr float AceRecoilKickCm = -10.f;
+
     // The own swing prediction (presentation only): while the accepted attack order stands in reach of its target and
     // the basic attack's cadence is due, the own body starts its swing at once instead of a round trip later. The
     // predicted pose holds short of its impact frame until the authority's start of that swing confirms it; with no

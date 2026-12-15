@@ -18,6 +18,11 @@
   身手二、三档的攻速并入 `LDCombatSourceRules::CardHasteBp`（与盯死一个、残血攻速同为临时攻速百分比），权威 `RefreshTemporary` 与加点预览读同一份。
 - **冷却轨道**：每个技能一条 `(Match, Contender, AbilityId)` 轨道，存绝对 `ReadyAtMs`；换槽、换卡面、死亡都沿用。一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，
   换卡面或装卸牌时轨道改绑新行（`PlanTrackBindings`），不改 `ReadyAtMs`。D 冲刺单独一条 `Innate` 轨道。
+- **按槽最短复用间隔**（Phase 2A，`SKILL.QMinReuseSec` 1.7 s / `WMinReuseSec` 2.4 s / `EMinReuseSec` 3.5 s，`LDCombatSourceRules::MinReuseMs`）：
+  释放时冷却至少取该槽下限，并在轨道记下 `FLDCombatTrack::ReuseFloorAtMs`（释放时刻 + 下限）。此后命中返还、`hit_haste`、想一想、换位失败、
+  冲刺撞人返还、里程、击杀/助攻刷新等一切减冷却与刷新都只经 `CutReadyAt` / `RefreshReadyAt`（`ReduceReadyAt` 带下限的重载），
+  不会把同槽下一次释放提前到下限之前，也不会把轨道拉长。下限直接体现在 `ReadyAtMs` 上，HUD 冷却与服务器判定一致；
+  本人技能条的下一次冷却（`NextCooldownMs`）同样至少为下限。白板技能仍只有 1 格充能，充能规则不变；重放与再放不改下限。
 - 技能条款在起手与释放时各读一次；前摇中任何会改动该技能的构筑变更回 `SkillWindingUp`（`BuildChangeTouchesWindup` / `TouchesSkill`）。已释放的弹道、落点与命中用释放时快照。
 - 劲、冷却与代价只在成功 `Release` 时提交；前摇被打断不付任何代价。
 
@@ -38,7 +43,22 @@
 ## 白板技能合成
 
 白板技能 = 一行卡面（`abilities` 的 `craft_<槽>_<卡面>`，只能放进自己的槽，`LDProgression::CraftedSlot`）+ 装在上面的构筑牌。
+
+- **三槽骨架**（Phase 2A，数据在 `content.json` 的 `craft_*` 行）：「快手·Q」冷却 4.0 s、劲耗 20、前摇 −15%（按毫秒向下取整）；
+  「战术·W」冷却 5.5 s、劲耗 25、射程与作用半径（投掷落点半径、方向弹道半径、自身半径）+12%；「王牌·E」（R2 开放）冷却 8.0 s、劲耗 35。
+  这些是各槽基础卡面（投掷、方向）的值；锁定与自身卡面按同一比例保留原有溢价（Q 锁定 4.8 s / 24，W 锁定 6.6 s / 30，E 锁定 9.6 s / 42；
+  自身冷却同锁定、劲耗同基础）。前缀名由 `LDHUD::SlotTitle` 给出，技能悬停的投送行以它开头。
+- **王牌·E 原生聚能**（`SKILL.AceShapeScale` ×1.30、`SKILL.AceWallStunSec` 0.5 s）：E 槽每次释放在 `CompileRelease` 末尾放大形状
+  （`ScaleReleaseArea`：弹道与线宽、落点、自身与区域、造物半径；射程与击退距离不变），并让它的击退撞墙时真眩晕 0.5 s（击退自带撞墙眩晕取大）。
+  撞墙结算只经 `LDCombatSourceRules::WallImpactOutcome`：Phase 2C 的「钉墙」（非 Stun 的位移延长）在这个接口上扩展。
 `LDSkillGrowth::GrowDelivery` 在合成前仅对卡面自带的 `damage.base` 使用 `SKILL.BlankDamageGrowthPerLevel`，按一级基础值乘以 `1 + 每级增幅 × (等级 − 1)`，向下取整到 P2。系数不成长。快照、卡面与构筑预览共用这一步；构筑牌和配方另按 `SKILL.GrowthPerLevel` 成长，合成后照常应用修饰与非攻击规则。
+
+**白板五维线性共鸣**（Phase 2A，`LDCombatSourceRules::BlankScaleTermP2`）：卡面自带伤害行的 `ap_ratio`（白板份额 r）不再只读技能强度，
+合成后（不含战术专精）从伤害行移走，改为 r ×（Σ 各维已投点数 × `SKILL.BlankScale<维>PerPoint` + 脑力点数解释不了的技能强度，如杀戮成长与临时增益）
+加进基础伤害（与 `CARDS.SkillScale*` 同为基础的一部分，吃乘区、不吃等级成长）。点数为投影的五维点（已分配 + 已装牌各 1 点，`FLDAttributeProjection::StatPoints`），
+五维全参与、线性无悬崖；装牌自带的伤害系数与 `CARDS.SkillScale*` 牌项照旧，不重复计算。五维每点均取 6（= 脑力每点技能强度），
+即总缩放强度与旧版「只吃技能强度」相同、按投点比例分摊到五维——这是待 PO 确认的假设（方案未给每维权重）。
+本人 HUD 预览经 `LDHUD::SetStatPoints` / `CraftTerms(..., Points)`、正式对局 AI 经 `ComputeEffectiveActive` 带同一份点数编译。
 入口 `LDCombatSourceRules::CompileCardActive`：每次读取技能条款都从已装牌重新合成（`LDSkillCraft`），不为任何组合保存独立技能。
 
 - **卡面**：投掷 `GroundPoint` + `ground_impact`、方向 `DirectionProjectile`、锁定 `Unit`、自身 `Self` + `self_area`；自带一份按技能强度加成的伤害，不装牌也能放。
@@ -64,10 +84,12 @@
   反应倍率不变，电击 = R × `COMBAT.ShockRatio`；馊每秒 = max(公式, `COMBAT.RotSkillRatioPerSec` × 伤害行)；灼烧按层的应用顺序，前
   `COMBAT.BurnMaxStacks` 层每层每秒 = max(公式, `COMBAT.BurnSkillRatioPerSec` × 伤害行)，加上限牌多出的层按公式。普攻、牌自身的触发、地面、雾、
   区域与营地的元素不带伤害行，照公式。
-- **非攻击**（槽的开关 `FLDLearnedActive::bNonAttack`，经 `FLDAttributeProjection::NonAttackActives` 进合成）：`LDSkillCraft::ApplyNonAttack`
+- **战术专精**（原「非攻击」；槽的开关 `FLDLearnedActive::bNonAttack`，经 `FLDAttributeProjection::NonAttackActives` 进合成）：`LDSkillCraft::ApplyNonAttack`
   把合成后 `damage`、`zone_damage` 的基值与系数清零，`stat_scale` 也不再加伤害，命中与其余载荷照常；劲耗乘 `SKILL.NonAttackCostRatio`（向上取整）。
-  补偿由 `AddNonAttack` 加进本次释放的通用放大项，与 `delivery_amp` 相加成一个倍率：锁定射程、方向射程与弹速、投掷范围、自身的护盾与治疗系数及 `self_buff` 属性值（含 `by_stat` 各维的属性与受疗比例）。
-  冷却不变。非攻击的技能不提供“伤害”词条（`Provided`），安装判定与 `Castable` 按该槽的状态计算。
+  替换原加成表（Phase 2A，显示名「战术专精」）：冷却乘 `SKILL.NonAttackCooldownRatio`（−30%，向上取整），劲耗乘 `SKILL.NonAttackCostRatio`（减半）；
+  `AddNonAttack` 对任何卡面都把 `SKILL.NonAttackGainRatio`（+45%）加进本次释放的通用放大项，与 `delivery_amp` 相加成一个倍率：护盾与治疗、
+  区域与范围（半径）、推拉距离、造物血量（书包与墙、连线桩，`FLDSkillPassiveTerms::HealthBp`）。射程、弹速与 `self_buff` 不再加成。
+  非攻击的技能不提供“伤害”词条（`Provided`），安装判定与 `Castable` 按该槽的状态计算。它的施法外观带 `LDCastLook::Tactical`，所有观察者染成高明度青白（`LDHitVfx::TacticalTint`）。
 - `self_buff` 的 `by_stat`（上头）按五维顺序各带一包：释放时取持有者投影点数最高的一维（并列取靠前的），给出那一包的限时属性；
   体格一包的 `receive` 让持续期内新得的治疗与护盾按比例增加（在馊的削减之后）。同一技能两张时各维逐项相加。
 - **只作用于宿主**：构筑牌上的 `delivery_amp`、`element_keep`、`burn_cap`、`reaction_factor`、`reaction_momentum`、`projectile_flight_amp`、`double_stall`
@@ -98,7 +120,7 @@
 - **按属性改宿主**（`stat_scale`，一张牌每项至多一行）：`flight_speed` 把属性×比例加到弹速上（在 `flight` 的倍率之前），`knockback_distance` 加到击退距离上（cm），
   `crit` 让该技能的原生直接命中按属性×比例的暴击率暴击，倍率用现有暴击倍率（与 Y09 同时存在时取大，不叠加）。
 - **势大力沉**（原生，`SKILL.Kinetic*`）：方向技能的弹速每比该槽白板裸速（Q/W/E 方向白板 4,000 cm/s）高一个完整 10% 档，命中飞行伤害 +5%、首个被撞身体的击退 +3%（击退至多 +20%）；
-  非攻击槽给的弹速不计档，低于白板不扣。飞行伤害与让子弹飞同一乘区相加，合计至多 `SKILL.FlightDamageCap`（+65%；只有让子弹飞时同样封顶）。规则与实现见[技能架构](SKILL_ARCHITECTURE.md#构筑预览与弹速)。
+  战术专精不加弹速，低于白板不扣。飞行伤害与让子弹飞同一乘区相加，合计至多 `SKILL.FlightDamageCap`（+65%；只有让子弹飞时同样封顶）。规则与实现见[技能架构](SKILL_ARCHITECTURE.md#构筑预览与弹速)。
 - **元素牌**：`reaction_factor` 让宿主触发的反应把主目标伤害的 `ratio` 波及 `radius` 内的其他身体与摆件（`HitBagsInCircle`）；
   `element_keep` 让宿主挂上的元素（标记与火层）不被它参与的反应消耗。
   元素构筑牌另带一行 `skill_element`：装在本体上时只有这一行生效（普攻从每套连击第 2 拳起挂上该元素），装在技能上时这一行不生效（`CollectCardEffects`、`LDSkillCraft::SitsOnBody`）。

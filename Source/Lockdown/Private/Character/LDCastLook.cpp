@@ -159,10 +159,12 @@ TArray<ELDDemoElement, TInlineAllocator<5>> LDCastLook::Accents(uint8 Packed)
 }
 
 FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, int64 AreaBp,
-    TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm)
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm,
+    bool bTactical)
 {
     FLDObservedCastView Out;
     Out.Delivery = uint8(Target.Mode) + 1;
+    if (bTactical) { Out.Threat |= Tactical; }
     Out.Elements = ElementsOf(Cards);
     const double Area = double(FMath::Max<int64>(AreaBp, 0)) / 10000.;
     bool bDamage = false, bHarm = false, bControl = false, bSwap = false;

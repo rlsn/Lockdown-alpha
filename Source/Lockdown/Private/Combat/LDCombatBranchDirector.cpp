@@ -81,7 +81,7 @@ void ALDCombatDirector::RefundReleaseCooldown(const FLDCombatHit& Hit, FLDBodyCo
     // 分期's shortfall surcharge is a paid cost, not cooldown: only the cooldown before it is refundable.
     const int64 Refundable=Track ? Track->ReadyAtMs-NowMs-FMath::Max<int64>(Track->LastInstallmentMs,0) : 0;
     if (!Track || Refundable<=0) { return; }
-    Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Share(Refundable,Ledger->HitRefundBp));
+    Track->CutReadyAt(NowMs,Share(Refundable,Ledger->HitRefundBp));
     MarkViewChanged(Source.Victim.EntityId);
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_HIT_REFUND t=%lld src=%s via=%s creation=%d ready=%lld"),NowMs,*LDLog::Id(Source.Victim.EntityId),
         *LDLog::Source(Hit.Source),Hit.bCreationContact ? 1 : 0,Track->ReadyAtMs);
@@ -164,7 +164,7 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
                     { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Hit.Source.DefinitionId; });
                     if (Track && Track->ReadyAtMs>NowMs)
                     {
-                        Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Share(Track->ReadyAtMs-NowMs,5000));
+                        Track->CutReadyAt(NowMs,Share(Track->ReadyAtMs-NowMs,5000));
                         MarkViewChanged(Source.Victim.EntityId);
                     }
                 }

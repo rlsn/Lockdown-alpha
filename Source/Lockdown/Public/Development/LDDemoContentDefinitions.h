@@ -551,24 +551,49 @@ struct FLDDemoEmpowerParameters
     UPROPERTY() int64 ChillRootMs = 0;
 };
 
-// SKILL.NonAttack*: a Q/W/E slot set to 非攻击 (LDSkillCraft::ApplyNonAttack/AddNonAttack). CostBp is the share of the
-// composed momentum cost it pays; the others are the additive deltas of its delivery: a Unit's cast range, a
-// DirectionProjectile's cast range and flight speed, a GroundPoint's area, a Self skill's shield, heal and self_buff stats.
+// SKILL.NonAttack* (战术专精, a Q/W/E slot's toggle that replaces its table: LDSkillCraft::ApplyNonAttack/AddNonAttack). CostBp
+// and CooldownBp are the shares of the composed momentum cost and cooldown it keeps; GainBp is the delta it adds to the shield
+// and heal, the area, the push and pull distance and the creations' health of its release.
 USTRUCT()
 struct FLDDemoNonAttackParameters
 {
     GENERATED_BODY()
 
     UPROPERTY() int64 CostBp = 0;
-    UPROPERTY() int64 UnitRangeBp = 0;
-    UPROPERTY() int64 DirectionRangeBp = 0;
-    UPROPERTY() int64 DirectionSpeedBp = 0;
-    UPROPERTY() int64 GroundAreaBp = 0;
-    UPROPERTY() int64 SelfGainBp = 0;
+    UPROPERTY() int64 CooldownBp = 0;
+    UPROPERTY() int64 GainBp = 0;
+};
+
+// The Q/W/E slot skeletons (SKILL.<Q|W|E>MinReuseSec, SKILL.Ace*, SKILL.BlankScale*PerPoint): each slot's shortest interval
+// between two releases (every cooldown cut and refund stops there); the E slot's native empowerment on every release (its
+// shapes x AceShapeScaleBp, and its push into a wall stuns AceWallStunMs); and the AP-equivalent each invested point of a stat
+// gives the blank's own direct damage (LDCombatSourceRules::BlankScaleTermP2).
+USTRUCT()
+struct FLDDemoSlotParameters
+{
+    GENERATED_BODY()
+
+    UPROPERTY() int64 QMinReuseMs = 0;
+    UPROPERTY() int64 WMinReuseMs = 0;
+    UPROPERTY() int64 EMinReuseMs = 0;
+    UPROPERTY() int64 AceShapeScaleBp = 0;
+    UPROPERTY() int64 AceWallStunMs = 0;
+    UPROPERTY() int64 PhysiquePerPointP2 = 0;
+    UPROPERTY() int64 ThickSkinPerPointP2 = 0;
+    UPROPERTY() int64 StrengthPerPointP2 = 0;
+    UPROPERTY() int64 BrainsPerPointP2 = 0;
+    UPROPERTY() int64 AgilityPerPointP2 = 0;
+
+    // Slot 0..2 (Q, W, E); 0 for any other.
+    int64 MinReuseMs(int32 Slot) const
+    {
+        return Slot == 0 ? QMinReuseMs : Slot == 1 ? WMinReuseMs : Slot == 2 ? EMinReuseMs : 0;
+    }
+    static constexpr int32 AceSlot = 2;
 };
 
 // 势大力沉 and the flight look (LDSkillCraft::Kinetic, LDSkillCraft::FlightTierOf): every whole KineticStepBp a learned
-// directional flight's speed stands above its slot's blank speed (the 非攻击 slot's speed left out) adds
+// directional flight's speed stands above its slot's blank speed adds
 // KineticDamagePerStepBp to its hits' flight damage factor (the key it shares with projectile_flight_amp, the sum at most
 // FlightDamageCapBp) and KineticPushPerStepBp to its first contact's push (at most KineticPushCapBp). The look reads the
 // whole flight speed over the blank: heavy below HeavyBelowBp, fast from FastFromBp, supersonic from SupersonicFromBp.
@@ -609,6 +634,7 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 SkillGrowthPerLevelBp = 0;
     UPROPERTY() int64 BlankDamageGrowthPerLevelBp = 0;
     UPROPERTY() FLDDemoNonAttackParameters NonAttack;
+    UPROPERTY() FLDDemoSlotParameters Slots;
     UPROPERTY() FLDDemoFlightParameters Flight;
     UPROPERTY() FLDDemoSkillRankParameters SkillRanks;
     UPROPERTY() FLDDemoMomentumParameters Momentum;

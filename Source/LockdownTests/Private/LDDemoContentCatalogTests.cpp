@@ -1342,12 +1342,13 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     const FLDDemoAbilityValues* First = Snapshot->FindValues(*Targeted, 1);
     const FLDDemoAbilityValues* Top = Snapshot->FindValues(*Targeted, 16);
     if (!TestTrue(TEXT("The value set resolves for levels 1 and 16"), First && Top)) { return false; }
+    // 快手·Q's 锁定 row: 4.8 s and 24 momentum (Phase 2A, the 锁定 premium kept on Q's skeleton).
     TestTrue(TEXT("Level 1 uses the authored G=1 values"),
         First->Effects[0].BaseP2 == 7500 && First->Effects[0].APRatioBp == 7500 && First->Effects[0].ADRatioBp == 0
-        && First->MomentumCostP2 == 3000 && First->CooldownMs == 6000);
+        && First->MomentumCostP2 == 2400 && First->CooldownMs == 4800);
     TestTrue(TEXT("Level 16 grows the blank by 4.075 and keeps ratios, cost and cooldown"),
         Top->Effects[0].BaseP2 == 30562 && Top->Effects[0].APRatioBp == 7500 && Top->Effects[0].ADRatioBp == 0
-        && Top->MomentumCostP2 == 3000 && Top->CooldownMs == 6000);
+        && Top->MomentumCostP2 == 2400 && Top->CooldownMs == 4800);
     const FLDDemoCardDefinition* FlopCard = Definitions.Cards.FindByPredicate(
         [](const FLDDemoCardDefinition& Row) { return Row.Id == TEXT("build_flop"); });
     FLDDemoEffectDefinition GrownFlop;

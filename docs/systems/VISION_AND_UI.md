@@ -42,8 +42,9 @@
   「元素」与「元素反应」悬停卡复用 `LDHUD::RulesPage`；点击后者可在原工作区选两种元素，用 `LDCombatElements::ReactionOf` 查表，不发送装牌命令。拖动中的返回键只取消本次拖放。换投送与攻防切换在操作前显示卸下的牌，仍由原档位损失判断决定是否确认。
   卡面短句不写死数字。「馊掉」用 `[rot.duration]` 和 `[rot.ratio]` 读取普通馊的持续时间和减疗、减新盾比例。悬停说明区分「助跑」的静止与跑满、「补一脚」的空中与落地追击、「一波接一波」的首次接力与额外随机份数。「手比脑快」按未截断攻速列出距下一档的差值，区分单装与同装「千斤重锤」的实际几率。
   行下的树（`ULDWorkshop::FTree`，命中 `Choice`）只有一棵：技能行的技能图标（命中 `Deliveries`）展开 `LDHUD::DeliveryPicker` 的选项，点一枝经 `SetDelivery`；
-  投送树的最后一枝是攻击/非攻击开关（命中 `Toggle`），点一下经 `SetNonAttack` 切换，悬停说明取 `LDHUD::NonAttackToggle`
-  （去掉直接伤害、劲耗比例、本卡面补偿与会卸下的牌），技能行在非攻击时加「非攻击」标签，技能说明按 `CraftDescription` 的非攻击结果显示。
+  投送树的最后一枝是攻击/战术专精开关（命中 `Toggle`，`LDTerms::NonAttack`；原「非攻击」，只改文案不改布局），点一下经 `SetNonAttack` 切换，悬停说明取 `LDHUD::NonAttackToggle`
+  （去掉直接伤害、劲耗与冷却比例、统一 +45% 的增益与会卸下的牌），技能行在战术专精时加「战术专精」标签，技能说明按 `CraftDescription` 的战术专精结果显示。
+  技能说明与动作条悬停的投送行以槽前缀开头（`LDHUD::SlotTitle`：快手·Q / 战术·W / 王牌·E）；动作条悬停的伤害构成另列「五维共鸣（按已投点数）」一行。
   带 `choose_element` 的牌落到行上先展开元素树，点一枝才发 `PickCardOn` / `PickCard` 或 `ULDComponentStorage::DropOn`（带所选元素），点树外或返回键（`ULDHUD::CancelStorage`）只收起。
   牌的悬停卡在收益与代价下写 `LDHUD::CardFormula` 的实时公式（按 `CardStatsOf` 的当前属性与等级成长；落在非攻击技能上时按 `ApplyNonAttack` 去掉伤害）和叠加行；
   构筑牌落在某个技能上时，这个技能用不上的部分（如锁定技能没留下区域、墙或陷阱时的「范围更大」）用暗色写成「在这个技能上不生效：…」（`FCardFormula::Inert`）；拖到技能图标上的牌按落到该行处理；「+N」的悬停卡列出没放下的牌，点击按 `StripFrom` 翻页（只是本页显示）。

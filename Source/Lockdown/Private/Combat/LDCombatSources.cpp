@@ -375,6 +375,75 @@ int64 LDCombatSourceRules::ReduceReadyAt(int64 ReadyAtMs, int64 NowMs, int64 Amo
     return AmountMs>=ReadyAtMs-NowMs ? NowMs : ReadyAtMs-AmountMs;
 }
 
+int64 LDCombatSourceRules::ReduceReadyAt(int64 ReadyAtMs, int64 NowMs, int64 AmountMs, int64 FloorAtMs)
+{
+    const int64 Cut=ReduceReadyAt(ReadyAtMs,NowMs,AmountMs);
+    return Cut==ReadyAtMs ? ReadyAtMs : FMath::Max(Cut,FMath::Min(ReadyAtMs,FloorAtMs));
+}
+
+void FLDCombatTrack::CutReadyAt(int64 NowMs, int64 AmountMs)
+{
+    ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(ReadyAtMs,NowMs,AmountMs,ReuseFloorAtMs);
+}
+
+void FLDCombatTrack::RefreshReadyAt(int64 NowMs)
+{
+    ReadyAtMs=LDCombatSourceRules::RefreshReadyAt(ReadyAtMs,NowMs,ReuseFloorAtMs);
+}
+
+int64 LDCombatSourceRules::RefreshReadyAt(int64 ReadyAtMs, int64 NowMs, int64 FloorAtMs)
+{
+    return ReadyAtMs<=NowMs ? ReadyAtMs : FMath::Min(ReadyAtMs,FMath::Max(NowMs,FloorAtMs));
+}
+
+int32 LDCombatSourceRules::SlotOf(const FLDDemoContentDefinitions& Content, FName DefinitionId)
+{
+    const FString Id=DefinitionId.ToString();
+    const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([&Id](const FLDDemoAbilityDefinition& Row) { return Row.Id==Id; });
+    return Ability ? LDProgression::CraftedSlot(*Ability) : INDEX_NONE;
+}
+
+int64 LDCombatSourceRules::MinReuseMs(const FLDDemoContentDefinitions& Content, FName DefinitionId)
+{
+    return FMath::Max<int64>(Content.Parameters.Slots.MinReuseMs(SlotOf(Content,DefinitionId)),0);
+}
+
+LDCombatSourceRules::FLDWallImpactOutcome LDCombatSourceRules::WallImpactOutcome(int64 WallStunMs)
+{
+    FLDWallImpactOutcome Out;
+    Out.StunMs=FMath::Max<int64>(WallStunMs,0);
+    return Out;
+}
+
+int64 LDCombatSourceRules::BrainsAPPerPointP2(const FLDDemoContentDefinitions& Content)
+{
+    const FString Brains=LDMilestones::StatIdOf(ELDMilestoneStat::Brains);
+    for (const FLDDemoStatDefinition& Stat : Content.Stats)
+    {
+        if (Stat.Id!=Brains) { continue; }
+        int64 Out=0;
+        for (const FLDDemoStatBonus& Bonus : Stat.PerPoint) { if (Bonus.Stat==ELDDemoBonusStat::APFlat) { Out+=FMath::Max<int64>(Bonus.Amount,0); } }
+        return Out;
+    }
+    return 0;
+}
+
+int64 LDCombatSourceRules::BlankScaleTermP2(const LDMilestones::FStatPoints& Points, const FLDProjectedAttributes& Final,
+    const FLDDemoSlotParameters& Slots, int64 BrainsAPPerPointP2, int64 RatioBp)
+{
+    if (RatioBp<=0) { return 0; }
+    const int64 PerPoint[LDMilestones::StatCount]={Slots.PhysiquePerPointP2,Slots.ThickSkinPerPointP2,Slots.StrengthPerPointP2,
+        Slots.BrainsPerPointP2,Slots.AgilityPerPointP2};
+    double ScaleP2=0.;
+    for (int32 Stat=0; Stat<LDMilestones::StatCount; ++Stat)
+    { ScaleP2+=double(FMath::Max(Points.Points[Stat],0))*double(FMath::Max<int64>(PerPoint[Stat],0)); }
+    // The ability power no brains point explains still scales the blank as it always did.
+    const double PointAPP2=double(FMath::Max(Points.Of(ELDMilestoneStat::Brains),0))*double(FMath::Max<int64>(BrainsAPPerPointP2,0));
+    ScaleP2+=FMath::Max(double(FMath::Max<int64>(Final.APP2,0))-PointAPP2,0.);
+    const double TermP2=FMath::FloorToDouble(ScaleP2*double(RatioBp)/10000.+1.e-6);
+    return TermP2>=double(MAX_int64/2) ? MAX_int64/2 : int64(TermP2);
+}
+
 FVector LDCombatSourceRules::CraftDashHeading(const FVector& AimDirection, ELDDemoTargetMode Mode, const FVector& Foot,
     const FVector& TargetPoint, const FVector& TargetFoot, const FVector& Facing)
 {
@@ -710,7 +779,10 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
             int64 DurationMs=0;
             FString CooldownError;
             if (AbilityCooldownMs(Content,*Body,false,Values->CooldownMs,DurationMs,CooldownError))
-            { View.NextCooldownMs=DurationMs; }
+            {
+                View.NextCooldownMs=IsRestContender(*Body) ? DurationMs
+                    : FMath::Max(DurationMs,LDCombatSourceRules::MinReuseMs(Content.Get(),Source.DefinitionId));
+            }
         }
     }
     // A dash has no authored target range; its reach is the Dash effect distance of the active.

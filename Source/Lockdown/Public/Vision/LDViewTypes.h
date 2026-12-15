@@ -44,7 +44,8 @@ namespace LDObservation
     // 40 adds the directional skill flight look.
     // 41 distinguishes a flight already under way and one that outlives the authored pulse.
     // 42 adds a directional skill flight's speed look (FlightTierShift).
-    constexpr uint32 Schema = 42;
+    // 43 adds the 战术专精 cast mark (LDCastLook::Tactical) to a cast's Threat byte.
+    constexpr uint32 Schema = 43;
     constexpr double SkillFlightHeightAboveFeetCm = 126.895144;
     constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
     constexpr double SkillFlightCoreLifetimeSeconds = .35;

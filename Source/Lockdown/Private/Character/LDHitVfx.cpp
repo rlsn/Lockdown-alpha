@@ -844,6 +844,13 @@ LDHitVfx::FSkillLook LDHitVfx::CastLookOf(const FLDObservedCastView& Cast)
     }
     const TArray<ELDDemoElement, TInlineAllocator<5>> Others = LDCastLook::Accents(Cast.Elements);
     if (!Others.IsEmpty()) { Out.Accent = ElementTint(uint8(Others[0])); }
+    // 战术专精: the whole cast takes the high-key cyan-white of a shield (its element, when it has one, stays as the accent).
+    if (LDCastLook::Marks(Cast, LDCastLook::Tactical))
+    {
+        if (Out.bElement && Others.IsEmpty()) { Out.Accent = Out.Tint; }
+        Out.bElement = true;
+        Out.Tint = TacticalTint;
+    }
     return Out;
 }
 

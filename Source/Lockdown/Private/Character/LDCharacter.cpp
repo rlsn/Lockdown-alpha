@@ -19,6 +19,7 @@
 #include "UI/LDControlSettings.h"
 #include "Framework/LDDemoEntry.h"
 #include "Combat/LDCombatCues.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDMomentum.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
@@ -289,6 +290,35 @@ void ALDCharacter::Tick(float Delta)
             if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr)
             { Impacts->FlashScreen(LDHitVfx::ScreenFlashOf(View.Cues.LastDealtFlags,bReduced)); }
             LDAudioFeel::Confirm(*this,View.Cues.LastDealtFlags,Feel.ConfirmVolume);
+        }
+        // The 王牌·E unlock rite: the gold wave and racked bolt as R2 opens E, the recoil and low boom of its first release.
+        if (const FLDProgressionView* RiteView=PC->ReadOwnProgression(); RiteView && RiteView->bValid)
+        {
+            bool bAceRelease=false;
+            if (AceRite.bArmed && Facts.ReleasedAtMs>AceRite.SeenReleaseAtMs && !Facts.bReleasedBasic && !Facts.CastDefinitionId.IsNone())
+            {
+                TSharedPtr<const FLDDemoContentSnapshot> RiteContent;
+                FString RiteError;
+                bAceRelease=LDDemoEntry::LoadRuntimeContent(RiteContent,RiteError) && RiteContent.IsValid()
+                    && LDCombatSourceRules::SlotOf(RiteContent->Get(),Facts.CastDefinitionId)==FLDDemoSlotParameters::AceSlot;
+            }
+            const LDHitFeel::EAceRiteStep Rite=LDHitFeel::AdvanceAceRite(AceRite,RiteView->Generation,RiteView->Actives.Num(),
+                Facts.ReleasedAtMs,bAceRelease);
+            if (Rite==LDHitFeel::EAceRiteStep::Unlocked)
+            {
+                if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr)
+                {
+                    const FVector Foot=PresentedLocation()-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::LevelUp,Impacts->FloorUnder(Foot));
+                }
+                LDAudioFeel::AceRite(*this,false,PresentedLocation());
+            }
+            else if (Rite==LDHitFeel::EAceRiteStep::FirstShot)
+            {
+                KickAge=0.f;
+                KickCm=LDHitFeel::AceRecoilKickCm*(bReduced ? .45f : 1.f);
+                LDAudioFeel::AceRite(*this,true,PresentedLocation());
+            }
         }
     }
     Body->Animate(GetVelocity(),Delta);

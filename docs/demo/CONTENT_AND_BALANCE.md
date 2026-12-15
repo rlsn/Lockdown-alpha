@@ -7,9 +7,9 @@
 
 | 要找 | 在 `content.json` 的哪里 |
 | --- | --- |
-| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、非攻击的劲耗与补偿、势大力沉的弹速档与飞行伤害 / 击退上限）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`COMMISSION.*`（个人委托）、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*`（含方向弹道的速度外观分档 `PRESENTATION.Flight*`） |
+| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、按槽最短复用间隔 `SKILL.<Q|W|E>MinReuseSec`、王牌·E 原生聚能 `SKILL.Ace*`、白板五维共鸣每点 `SKILL.BlankScale*PerPoint`、战术专精的劲耗 / 冷却比例与统一增益、势大力沉的弹速档与飞行伤害 / 击退上限）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`COMMISSION.*`（个人委托）、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*`（含方向弹道的速度外观分档 `PRESENTATION.Flight*`） |
 | 公式与跨域政策的选择 | `formulas`、`policies`（下节解释） |
-| 角色、白板卡面、五维 | `character`、`abilities`（12 行 `craft_<q|w|e>_<卡面>`；方向白板裸弹速 4,000 cm/s，弹速牌都在它上面合成）、`stats` |
+| 角色、白板卡面、五维 | `character`、`abilities`（12 行 `craft_<q|w|e>_<卡面>`；方向白板裸弹速 4,000 cm/s，弹速牌都在它上面合成；Phase 2A 三槽骨架：Q 冷却 4.0 s / 劲耗 20 / 前摇 −15%，W 5.5 s / 25 / 射程与作用半径 +12%，E 8.0 s / 35，锁定与自身卡面按同比例保留溢价）、`stats` |
 | 被动牌与构筑牌 | `cards`（`form: body` 被动牌，`form: build` 构筑牌；`vocab`、`requires`、`exclusive`、`craft_cost`、`effects`） |
 | 配方名 | `recipes`；名称与图标在同 id 的 `display` 行 |
 | 营地、野怪、Boss | `camps`、`boss` |
@@ -68,6 +68,15 @@
 - 擂台胜者属性点 = `OBJECTIVE.ArenaPoints` + 向下取整（结算锁定的不同入场人数 ÷ `OBJECTIVE.ArenaEntrantsPerPoint`）。基础 3 点，每满 2 人加 1；2–8 人依次为 4、4、5、5、6、6、7 点。不改变胜者判定。
 - Q/W/E 四种投送的自带 `damage.base` 按 `SKILL.BlankDamageGrowthPerLevel` 线性成长（20.5%/级，L16 ×4.075，向下取整到 P2），再合入牌和构筑修饰。`SKILL.GrowthPerLevel` 仍为 9%/级，装牌附伤、治疗、护盾等沿用原规则。此轮未调整经验或规划时间。
 
+## 2026-12-16 Phase 2A 三槽分化与战术专精（总方案已批准）
+
+- 三槽骨架写进 `craft_*` 行：方案的「基础冷却 / 劲耗」取投掷与方向卡面（原 5 s / 25）的值，锁定与自身卡面按同比例保留原溢价——Q ×0.8 / ×0.8（锁定 4.8 s / 24），W ×1.1 / ×1（锁定 6.6 s / 30），E ×1.6 / ×1.4（锁定 9.6 s / 42）。
+  前摇 −15% 按毫秒向下取整（0.25→0.212、0.2→0.17、0.15→0.127 s）；W 射程、落点、内圈、弹道与自身半径 ×1.12。按比例保留溢价是对方案的解读，待 PO 确认。
+- 最短复用 `SKILL.QMinReuseSec` 1.7 / `WMinReuseSec` 2.4 / `EMinReuseSec` 3.5 s；王牌·E `SKILL.AceShapeScale` 1.3、`SKILL.AceWallStunSec` 0.5 s。
+- 战术专精 `SKILL.NonAttackCostRatio` 0.5、`SKILL.NonAttackCooldownRatio` 0.7、`SKILL.NonAttackGainRatio` 0.45（替换旧的按卡面补偿表，旧键已删）。
+  「区域面积 +45%」按现有「范围」语义作用于半径（与旧的投掷范围补偿、K07 相同），待 PO 确认是否改为按面积。
+- 白板五维共鸣 `SKILL.BlankScale<维>PerPoint` 五维都取 6（= 脑力每点技能强度）：方案未给每维权重，按「各维已投点数占比加权、总系数等于原技能强度系数」实现，待 PO 确认。
+
 ## 平衡目标
 
 调数值时对照下列目标；它们是离线估算的口径（同级对位、技能按冷却施放、不计走位与第三方），不是实机胜率。
@@ -75,7 +84,7 @@
 | 系统 | 目标 |
 | --- | --- |
 | 五维 | 各维对本流派的每点边际收益，最高与最低之比 ≤ 1.6（L8、L16）；防御点的收益不低于进攻点的约 0.75 倍；输出点全加任一输出维（力道或身手）时普攻输出峰值不低于最佳分配的约 80%（48 点 / L16；身手二、三档的 `MILESTONE.AgilityTier2/3AttackSpeedRatio` 主管） |
-| 技能 | 同级无牌、无加点、无盾，白板技能单次直伤扣除抗性后，占目标生命上限的比例在 L16 仍保留 L1 的约 55% 以上（`SKILL.BlankDamageGrowthPerLevel`） |
+| 技能 | 同级无牌、无加点、无盾，白板技能单次直伤扣除抗性后，占目标生命上限的比例在 L16 仍保留 L1 的约 55% 以上（`SKILL.BlankDamageGrowthPerLevel`；五维共鸣在无加点时为零，不影响该基准） |
 | 对位 | 均衡加点的同级对位击杀时间随等级基本持平（各级与 L1 相差不超过 ±25%） |
 | 构筑 | 一张牌一份约 +20–50%；10 秒持续伤害落在中位流派的 0.6–1.6 倍。三份同名或多张乘区凑齐的“胡牌”可以超出，但不加上限，只按[上限只有三种](#设计约定)处理 |
 | 循环 | 冷却返还与回劲在单目标上不能自给自足；对多个身体可以 |

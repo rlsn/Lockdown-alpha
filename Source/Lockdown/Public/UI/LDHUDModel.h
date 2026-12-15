@@ -117,8 +117,13 @@ namespace LDHUD
         bool bShowScalingFormula=false;
         // A learned skill's current card damage factor (10000 = none), applied to its damage numbers.
         int64 DamageFactorBp=10000;
+        // The owner's projected points of each stat (LDMilestones::FStatPoints order; LDHUD::SetStatPoints), which the blank's
+        // five-stat scale reads; all zero when unknown.
+        int32 StatPoints[5]={};
         bool operator==(const FCardStats& Other) const=default;
     };
+    // Fills Stats.StatPoints with the owner's projected points (LDHUD::OwnMilestonePoints).
+    LOCKDOWN_API void SetStatPoints(FCardStats& Stats,const FLDProgressionView& Progression,const FLDDemoContentDefinitions& Content);
     // Whether two owner projections hold the same values, for presenters that rebuild their view only on a change.
     LOCKDOWN_API bool SameProgression(const FLDProgressionView& A,const FLDProgressionView& B);
     LOCKDOWN_API bool SameAttributes(const TArray<FLDCombatAttributeRowView>& A,const TArray<FLDCombatAttributeRowView>& B);
@@ -1227,10 +1232,12 @@ namespace LDHUD
     // without them (those cards then add nothing). Release: the owner's state at release (momentum paid, health), which the
     // release-time cards read; null for the compiled terms alone. Elements: the element each of Cards holds (as
     // InstalledBuildElements; empty: none chose one), which a recipe asking for one reads, so the preview completes the same
-    // recipe (LDSkillCraft::SkillRecipe) the server compiles.
+    // recipe (LDSkillCraft::SkillRecipe) the server compiles. Points: the owner's projected points of each stat, which the
+    // blank's five-stat scale reads (LDCombatSourceRules::BlankScaleTermP2); null reads as none.
     LOCKDOWN_API FCraftTerms CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
         TConstArrayView<FName> Cards,bool bNonAttack=false,const FLDProjectedAttributes* Final=nullptr,
-        const LDCombatSourceRules::FLDReleaseGrowthInput* Release=nullptr,TConstArrayView<ELDDemoElement> Elements={});
+        const LDCombatSourceRules::FLDReleaseGrowthInput* Release=nullptr,TConstArrayView<ELDDemoElement> Elements={},
+        const LDMilestones::FStatPoints* Points=nullptr);
     // One release of a crafted skill against the owner's stats (zero where it has none).
     struct FCraftNumbers
     {
@@ -1367,6 +1374,9 @@ namespace LDHUD
     // place a crafted skill is named.
     LOCKDOWN_API FString CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
         TConstArrayView<FName> Cards,TConstArrayView<ELDDemoElement> Elements={});
+    // Phase 2A: a Q/W/E slot's skeleton prefix (快手·Q, 战术·W, 王牌·E; slot 0..2, empty otherwise). The skill hover's delivery
+    // line (FCraftDescription::Delivery) leads with it.
+    LOCKDOWN_API FString SlotTitle(int32 Slot);
     // The own cast's public look (LDCastLook::Compose) from the own build, as Combat publishes it to observers; empty for a
     // skill that is no crafted skill or whose terms do not compose.
     // A Q/W/E skill's icon composed from existing icons: the base (a named recipe's, else the delivery's or a fixed skill's

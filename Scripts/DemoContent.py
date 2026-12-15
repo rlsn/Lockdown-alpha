@@ -1545,6 +1545,14 @@ def _validate_momentum(data):
     ratios = [quantity(value) for value in params["COMBO.StepRatios"]]
     require(all(ratio > 0 for ratio in ratios), "NumericDomain", "COMBO.StepRatios", "every combo step deals damage")
     require(params["SKILL.CooldownFloorSec"]["ms"] > 0, "NumericDomain", "SKILL.CooldownFloorSec", "the floor must be positive")
+    # The Q/W/E slot skeletons: each slot's shortest reuse holds above the technical floor, the ace's native empowerment
+    # only grows its shape, and 战术专精 shortens the cooldown it keeps.
+    for slot in "QWE":
+        require(params[f"SKILL.{slot}MinReuseSec"]["ms"] >= params["SKILL.CooldownFloorSec"]["ms"], "NumericDomain",
+                f"SKILL.{slot}MinReuseSec", "a slot's shortest reuse cannot undercut the technical cooldown floor")
+    require(p("SKILL.AceShapeScale") >= 1, "NumericDomain", "SKILL.AceShapeScale", "the ace's native empowerment only grows its shape")
+    require(0 < p("SKILL.NonAttackCooldownRatio") <= 1, "NumericDomain", "SKILL.NonAttackCooldownRatio",
+            "战术专精 keeps a positive part of the cooldown")
     # The auto-empower experiment (EMPOWER.*): its price fits under its threshold, both fit the bar, and its shapes only grow.
     require(0 < p("EMPOWER.Cost") <= p("EMPOWER.Threshold") <= top, "NumericDomain", "EMPOWER",
             "the empower cost fits under its threshold and the threshold fits the bar")

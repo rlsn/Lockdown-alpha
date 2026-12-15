@@ -17,6 +17,7 @@
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
 #include "Development/LDDemoContentCatalog.h"
+#include "Development/LDProgressionRules.h"
 #include "Development/LDSkillGrowth.h"
 #include "Framework/LDLifeAuthority.h"
 
@@ -391,14 +392,15 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
     const bool bNonAttack=Source.Kind==ELDCombatSourceKind::Learned && Projection.NonAttackActives.Contains(Source.DefinitionId);
     // Modular skill crafting: a crafted host first takes the payload and bound costs of its build cards (LDSkillCraft); their
     // workshop modifiers (reshape) then apply below like any other card on this skill.
+    const FLDDemoAbilityDefinition* Host=nullptr;
     if (Source.Kind==ELDCombatSourceKind::Learned && Content)
     {
-        const FLDDemoAbilityDefinition* Host=nullptr;
         FString LookupError;
-        if (Content->FindAbilityByName(Source.DefinitionId,Host,LookupError) && Host
-            && !LDSkillCraft::Compose(Projection,Source.DefinitionId,*Content,Terms.Target.Mode,Values,Terms.WindupMs,Error))
+        if (!Content->FindAbilityByName(Source.DefinitionId,Host,LookupError)) { Host=nullptr; }
+        if (Host && !LDSkillCraft::Compose(Projection,Source.DefinitionId,*Content,Terms.Target.Mode,Values,Terms.WindupMs,Error))
         { return false; }
     }
+    const int32 Slot=Host ? LDProgression::CraftedSlot(*Host) : INDEX_NONE;
     const auto Has=[&Values](ELDDemoEffectOp Op)
     { return Values.Effects.ContainsByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==Op; }); };
     // A build card's pull leaves the value set and turns the skill's push toward the caster.
@@ -548,6 +550,22 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
             }
         }
     }
+    // 白板五维线性共鸣: the blank's own ap_ratio share of the damage row reads every stat by its invested points
+    // (BlankScaleTermP2), folded into the base like the CARDS term below; the cards' own ratios stay on the row.
+    if (Slot!=INDEX_NONE && !bNonAttack && Content)
+    {
+        const FLDDemoEffectDefinition* BlankRow=Host->Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& E) { return E.GetOp()==ELDDemoEffectOp::Damage; });
+        FLDDemoEffectDefinition* Row=Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& E) { return E.GetOp()==ELDDemoEffectOp::Damage; });
+        const int64 RatioBp=BlankRow && Row ? FMath::Min(FMath::Max<int64>(BlankRow->APRatioBp,0),Row->APRatioBp) : 0;
+        if (RatioBp>0)
+        {
+            const FLDDemoContentDefinitions& Defs=Content->Get();
+            const int64 TermP2=BlankScaleTermP2(Projection.StatPoints,ScaleFinal ? *ScaleFinal : Projection.Final,Defs.Parameters.Slots,
+                BrainsAPPerPointP2(Defs),RatioBp);
+            Row->APRatioBp-=RatioBp;
+            if (TermP2>0 && Row->BaseP2<=MAX_int64-TermP2) { Row->BaseP2+=TermP2; }
+        }
+    }
     // CARDS.SkillScale*: every distinct build card on this skill adds its stat's term to the skill's damage row (part of the
     // base damage, after level growth, so it takes the package's multipliers but not the growth). No damage row, no term.
     if (Source.Kind==ELDCombatSourceKind::Learned && !bNonAttack && Content)
@@ -582,7 +600,7 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
             Passives.ReachBp+=Ref.Effect.RatioBp;
             Passives.PushBp+=Ref.Effect.RatioBp;
         }
-        if (bNonAttack && Content) { LDSkillCraft::AddNonAttack(Content->Get().Parameters.NonAttack,Terms.Target.Mode,Passives); }
+        if (bNonAttack && Content) { LDSkillCraft::AddNonAttack(Content->Get().Parameters.NonAttack,Passives); }
         AreaDeltaBp+=Passives.AreaBp;
     }
     if (AreaDeltaBp>0) { ScaleReleaseArea(Terms,10000+AreaDeltaBp); }
@@ -633,8 +651,8 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
             Effect.DurationMs=FMath::Max<int64>(1,FMath::RoundToInt64(Distance*1000./(Speed+Terms.TravelSpeedBonusCmPerSec)));
         }
     }
-    // 势大力沉: a learned directional flight faster than its slot's blank adds flight damage and first-contact push; what a
-    // 非攻击 slot adds to its speed does not count (only the multiplier terms above 0 apply, as ApplyPassives grows them).
+    // 势大力沉: a learned directional flight faster than its slot's blank adds flight damage and first-contact push (战术专精
+    // adds no flight speed).
     if (Source.Kind==ELDCombatSourceKind::Learned && Content && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile)
     {
         const FLDDemoAbilityDefinition* Blank=nullptr;
@@ -644,13 +662,23 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         {
             const FLDDemoContentParameters& P=Content->Get().Parameters;
             Terms.BlankFlightCmPerSec=Cm(Blank->Target.ProjectileSpeedCmPerSec);
-            const int64 NonAttackBp=bNonAttack ? FMath::Max<int64>(P.NonAttack.DirectionSpeedBp,0) : 0;
-            const int64 GrownBp=FMath::Max<int64>(Passives.FlightBp,0), OwnBp=FMath::Max<int64>(Passives.FlightBp-NonAttackBp,0);
-            const double Speed=FlightSpeedCmPerSec(Terms.Target,Values)*double(10000+OwnBp)/double(10000+GrownBp);
-            const LDSkillCraft::FKinetic Kinetic=LDSkillCraft::Kinetic(P.Flight,Speed,Terms.BlankFlightCmPerSec);
+            const LDSkillCraft::FKinetic Kinetic=LDSkillCraft::Kinetic(P.Flight,FlightSpeedCmPerSec(Terms.Target,Values),
+                Terms.BlankFlightCmPerSec);
             Terms.KineticDamageBp=Kinetic.DamageBp;
             Terms.KineticPushBp=Kinetic.PushBp;
         }
+    }
+    // 王牌·E: every release of the E slot carries one native empowerment (SKILL.Ace*): its shapes grow by AceShapeScaleBp
+    // and its push stuns AceWallStunMs when it drives a body into a wall (WallImpactStunMs).
+    if (Slot==FLDDemoSlotParameters::AceSlot && Content)
+    {
+        const FLDDemoSlotParameters& Slots=Content->Get().Parameters.Slots;
+        if (Slots.AceShapeScaleBp>10000) { ScaleReleaseArea(Terms,Slots.AceShapeScaleBp); }
+        for (FLDDemoEffectDefinition& Effect : Values.Effects)
+        {
+            if (Effect.GetOp()==ELDDemoEffectOp::Knockback) { Effect.ExtraDurationMs=FMath::Max(Effect.ExtraDurationMs,Slots.AceWallStunMs); }
+        }
+        Terms.bAceEmpowered=true;
     }
     if (Values.CooldownMs<0 || Terms.PackageScaleBp<=0 || Terms.DashScaleBp<=0 || Terms.CooldownScaleBp<0)
     {
@@ -1481,7 +1509,7 @@ bool ALDCombatDirector::HasteOtherActives(FLDBodyCombatState& Holder, const FLDC
         {
             if (Track.Kind!=ELDCombatSourceKind::Learned || Track.ReadyAtMs<=NowMs) { continue; }
             if (Host.Kind==ELDCombatSourceKind::Learned && Track.DefinitionId==Host.DefinitionId) { continue; }
-            Track.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs,NowMs,Haste.Effect.AmountMs);
+            Track.CutReadyAt(NowMs,Haste.Effect.AmountMs);
             ++Cut;
         }
         if (Cut==0) { continue; }
@@ -1933,7 +1961,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                     }
                     if (Cooling.IsEmpty()) { continue; }
                     FLDCombatTrack& Picked=*Cooling[CritRandom.RandRange(0,Cooling.Num()-1)];
-                    Picked.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Picked.ReadyAtMs,NowMs,Ref.Effect.AmountMs);
+                    Picked.CutReadyAt(NowMs,Ref.Effect.AmountMs);
                     MarkViewChanged(Source->Victim.EntityId);
                     LedgerCardTriggered(*Source,Ref.Key);
                 }
@@ -2046,7 +2074,7 @@ bool ALDCombatDirector::OnCardReaction(const FLDCombatReactionFact& Fact, int64 
                 FLDCombatTrack* Track=Record->Tracks.FindByPredicate([&Fact](const FLDCombatTrack& Row)
                 { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Fact.TriggerSource.DefinitionId; });
                 if (!Track || Track->ReadyAtMs<=NowMs) { continue; }
-                Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Haste.Effect.AmountMs);
+                Track->CutReadyAt(NowMs,Haste.Effect.AmountMs);
                 MarkViewChanged(Trigger->Victim.EntityId);
                 LedgerCardTriggered(*Trigger,Haste.Key);
             }
@@ -2148,7 +2176,7 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
             { return Row.Contributor==Entity && Row.Skill==Track.DefinitionId && Row.AtMs<=NowMs && NowMs-Row.AtMs<=WindowMs; });
             const int64* Again=Body->AssistRefreshedAt.Find(Track.DefinitionId);
             if (!bTookPart || (Again && *Again>NowMs)) { continue; }
-            Track.ReadyAtMs=NowMs;
+            Track.RefreshReadyAt(NowMs);
             Body->AssistRefreshedAt.Add(Track.DefinitionId,NowMs+AssistRefreshMs);
             bRefreshed=true;
         }
@@ -2161,7 +2189,7 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
     {
         for (FLDCombatTrack& Track : Record->Tracks)
         {
-            if (Track.Kind==ELDCombatSourceKind::Learned && Track.ReadyAtMs>NowMs) { Track.ReadyAtMs=NowMs; }
+            if (Track.Kind==ELDCombatSourceKind::Learned && Track.ReadyAtMs>NowMs) { Track.RefreshReadyAt(NowMs); }
         }
         const FLDDemoContentSnapshot* Content=Catalog();
         if (Content) { GrantMomentum(*Body,Content->Get().Parameters.Momentum.MaxP2,ELDMomentumBook::Other); }
@@ -2182,7 +2210,7 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
             FLDCombatTrack* Track=Record->Tracks.FindByPredicate([&Ref](const FLDCombatTrack& Row)
             { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Ref.Active; });
             if (!bHostHit || !Track || Track->ReadyAtMs<=NowMs) { continue; }
-            Track->ReadyAtMs=NowMs;
+            Track->RefreshReadyAt(NowMs);
             MarkViewChanged(Entity);
             LedgerCardTriggered(*Body,Ref.Key);
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_HOST_REFRESH t=%lld holder=%s host=%s kill=%d"),NowMs,*LDLog::Id(Entity),
@@ -3017,7 +3045,7 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                                     if (Track.Kind==ELDCombatSourceKind::Innate && Track.DefinitionId==InnateId && Track.ReadyAtMs>NowMs)
                                     {
                                         const int64 Rem=Track.ReadyAtMs-NowMs;
-                                        Track.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs,NowMs,LDCombatCardsDetail::Share(Rem,RefundBp));
+                                        Track.CutReadyAt(NowMs,LDCombatCardsDetail::Share(Rem,RefundBp));
                                     }
                                 }
                                 MarkViewChanged(Holder->Victim.EntityId);
@@ -3044,7 +3072,9 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                     Crash.FlightDistanceCm=FlownCm;
                     PendingHits.Add(MoveTemp(Crash));
                 }
-                if (!Block->bBody && Impact.WallStunMs>0)
+                // The wall impact's control (LDCombatSourceRules::WallImpactOutcome): the push's wall stun, a true Stun.
+                const LDCombatSourceRules::FLDWallImpactOutcome WallOutcome=LDCombatSourceRules::WallImpactOutcome(Impact.WallStunMs);
+                if (!Block->bBody && WallOutcome.StunMs>0)
                 {
                     FLDCombatHit Stun;
                     Stun.HitId=FGuid::NewGuid();
@@ -3055,10 +3085,10 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                     Stun.CreditOwner=Impact.CreditOwner;
                     Stun.Source=Impact.PushSource;
                     Stun.HitClass=ELDCombatHitClass::Ability;
-                    Stun.StunDurationMs=Impact.WallStunMs;
+                    Stun.StunDurationMs=WallOutcome.StunMs;
                     PendingHits.Add(MoveTemp(Stun));
                     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_WALL_STUN t=%lld target=%s stun_ms=%lld"),NowMs,
-                        *LDLog::Id(Body.Victim.EntityId),Impact.WallStunMs);
+                        *LDLog::Id(Body.Victim.EntityId),WallOutcome.StunMs);
                 }
             }
         }

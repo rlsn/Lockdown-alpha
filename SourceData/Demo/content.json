@@ -131,27 +131,15 @@
     },
     "SKILL.NonAttackCostRatio": {
       "unit": "ratio",
-      "value": 0.6
+      "value": 0.5
     },
-    "SKILL.NonAttackUnitRangeRatio": {
+    "SKILL.NonAttackCooldownRatio": {
       "unit": "ratio",
-      "value": 0.3
+      "value": 0.7
     },
-    "SKILL.NonAttackDirectionRangeRatio": {
+    "SKILL.NonAttackGainRatio": {
       "unit": "ratio",
-      "value": 0.25
-    },
-    "SKILL.NonAttackDirectionSpeedRatio": {
-      "unit": "ratio",
-      "value": 0.6
-    },
-    "SKILL.NonAttackGroundAreaRatio": {
-      "unit": "ratio",
-      "value": 0.35
-    },
-    "SKILL.NonAttackSelfGainRatio": {
-      "unit": "ratio",
-      "value": 0.35
+      "value": 0.45
     },
     "SKILL.KineticSpeedStepRatio": {
       "unit": "ratio",
@@ -172,6 +160,46 @@
     "SKILL.KineticPushCap": {
       "unit": "ratio",
       "value": 0.2
+    },
+    "SKILL.QMinReuseSec": {
+      "unit": "s",
+      "value": 1.7
+    },
+    "SKILL.WMinReuseSec": {
+      "unit": "s",
+      "value": 2.4
+    },
+    "SKILL.EMinReuseSec": {
+      "unit": "s",
+      "value": 3.5
+    },
+    "SKILL.AceShapeScale": {
+      "unit": "ratio",
+      "value": 1.3
+    },
+    "SKILL.AceWallStunSec": {
+      "unit": "s",
+      "value": 0.5
+    },
+    "SKILL.BlankScalePhysiquePerPoint": {
+      "unit": "points",
+      "value": 6
+    },
+    "SKILL.BlankScaleThickSkinPerPoint": {
+      "unit": "points",
+      "value": 6
+    },
+    "SKILL.BlankScaleStrengthPerPoint": {
+      "unit": "points",
+      "value": 6
+    },
+    "SKILL.BlankScaleBrainsPerPoint": {
+      "unit": "points",
+      "value": 6
+    },
+    "SKILL.BlankScaleAgilityPerPoint": {
+      "unit": "points",
+      "value": 6
     },
     "SKILL.CooldownFloorSec": {
       "unit": "s",
@@ -1520,15 +1548,15 @@
       },
       "windup": {
         "unit": "s",
-        "value": 0.25
+        "value": 0.212
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 25
+        "value": 20
       },
       "cooldown": {
         "unit": "s",
-        "value": 5
+        "value": 4
       },
       "effects": [
         {
@@ -1593,15 +1621,15 @@
       },
       "windup": {
         "unit": "s",
-        "value": 0.2
+        "value": 0.17
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 25
+        "value": 20
       },
       "cooldown": {
         "unit": "s",
-        "value": 5
+        "value": 4
       },
       "effects": [
         {
@@ -1639,15 +1667,15 @@
       },
       "windup": {
         "unit": "s",
-        "value": 0.15
+        "value": 0.127
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 30
+        "value": 24
       },
       "cooldown": {
         "unit": "s",
-        "value": 6
+        "value": 4.8
       },
       "effects": [
         {
@@ -1681,15 +1709,15 @@
       },
       "windup": {
         "unit": "s",
-        "value": 0.15
+        "value": 0.127
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 25
+        "value": 20
       },
       "cooldown": {
         "unit": "s",
-        "value": 6
+        "value": 4.8
       },
       "effects": [
         {
@@ -1729,7 +1757,7 @@
         "mode": "GroundPoint",
         "range": {
           "unit": "cm",
-          "value": 650
+          "value": 728
         }
       },
       "windup": {
@@ -1742,18 +1770,18 @@
       },
       "cooldown": {
         "unit": "s",
-        "value": 5
+        "value": 5.5
       },
       "effects": [
         {
           "op": "ground_impact",
           "radius": {
             "unit": "cm",
-            "value": 220
+            "value": 246.4
           },
           "inner_radius": {
             "unit": "cm",
-            "value": 220
+            "value": 246.4
           },
           "outer_ratio": {
             "unit": "ratio",
@@ -1794,11 +1822,11 @@
         "mode": "DirectionProjectile",
         "range": {
           "unit": "cm",
-          "value": 800
+          "value": 896
         },
         "projectile_radius": {
           "unit": "cm",
-          "value": 55
+          "value": 61.6
         },
         "projectile_speed": {
           "unit": "cm/s",
@@ -1815,7 +1843,7 @@
       },
       "cooldown": {
         "unit": "s",
-        "value": 5
+        "value": 5.5
       },
       "effects": [
         {
@@ -1848,7 +1876,7 @@
         "mode": "Unit",
         "range": {
           "unit": "cm",
-          "value": 420
+          "value": 470.4
         }
       },
       "windup": {
@@ -1861,7 +1889,7 @@
       },
       "cooldown": {
         "unit": "s",
-        "value": 6
+        "value": 6.6
       },
       "effects": [
         {
@@ -1903,14 +1931,14 @@
       },
       "cooldown": {
         "unit": "s",
-        "value": 6
+        "value": 6.6
       },
       "effects": [
         {
           "op": "self_area",
           "radius": {
             "unit": "cm",
-            "value": 300
+            "value": 336
           }
         },
         {
@@ -1952,11 +1980,11 @@
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 25
+        "value": 35
       },
       "cooldown": {
         "unit": "s",
-        "value": 5
+        "value": 8
       },
       "effects": [
         {
@@ -2025,11 +2053,11 @@
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 25
+        "value": 35
       },
       "cooldown": {
         "unit": "s",
-        "value": 5
+        "value": 8
       },
       "effects": [
         {
@@ -2071,11 +2099,11 @@
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 30
+        "value": 42
       },
       "cooldown": {
         "unit": "s",
-        "value": 6
+        "value": 9.6
       },
       "effects": [
         {
@@ -2113,11 +2141,11 @@
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 25
+        "value": 35
       },
       "cooldown": {
         "unit": "s",
-        "value": 6
+        "value": 9.6
       },
       "effects": [
         {

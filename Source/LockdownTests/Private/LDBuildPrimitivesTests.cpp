@@ -2265,8 +2265,10 @@ bool FLDCombatEventAttributeMarginalTest::RunTest(const FString& Parameters)
                 uint32(Level), Variant, Stats.APP2, Stats.ADP2, Stats.CritChanceBp, Stats.CooldownHasteP2,
                 SkillLoss[Variant], BasicLoss[Variant]));
         }
-        TestTrue(TEXT("One brain point increases this S06 hit; one strength point increases a noncritical basic"),
-            SkillLoss[0] > SkillLoss[1] && BasicLoss[1] > BasicLoss[0]);
+        // 白板五维线性共鸣: the blank's own share reads every invested point alike, so trading a brain point for a strength
+        // point keeps this S06 hit.
+        TestTrue(TEXT("A brain or a strength point scales this S06 hit alike; one strength point increases a noncritical basic"),
+            SkillLoss[0] == SkillLoss[1] && BasicLoss[1] > BasicLoss[0]);
     }
     return true;
 }
@@ -3898,6 +3900,9 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         TArray<FCard> Protection;
         if (Defence) { Protection.Add({Defence, ELDCardTargetKind::Skill, FName(Self)}); }
         if (!InstallCards(Test, F, Caster, 6, Cards) || !InstallCards(Test, F, Target, 16, Protection)) { return false; }
+        // The juggle comparisons keep the caster's stat points equal across trials: the juggle card's own point would otherwise
+        // grow the follow-up blank's five-stat term (白板五维线性共鸣) on top of the juggle factor.
+        F.Body(Caster).AttributeProjection.StatPoints = LDMilestones::FStatPoints();
         const auto Equip = [&](const FLDCombatBodyRef& Ref, const TCHAR* Active, ELDCombatEntry Entry)
         {
             auto& Record = Driver.Records.FindChecked(Ref.Victim.EntityId);
@@ -6237,7 +6242,8 @@ bool FLDEmpowerThresholdAndCostTest::RunTest(const FString& Parameters)
     const FLDDemoEmpowerParameters& P = F.Catalog->Get().Parameters.Empower;
     // Off: S06 costs its momentum as before.
     if (!ReleaseOnQ(*this, F, Holder, TEXT("craft_q_directional"), 10000)) { return false; }
-    TestEqual(TEXT("Off, a Q release pays its momentum cost"), F.Body(Holder).Resources.MomentumP2, int64(7500));
+    // 快手·Q costs 20 momentum (Phase 2A).
+    TestEqual(TEXT("Off, a Q release pays its momentum cost"), F.Body(Holder).Resources.MomentumP2, int64(8000));
     F.Driver->bEmpowerTestOverride = true;
     Record.EmpowerHost = ELDCombatEntry::Q;
     Record.Build.Actives.Reset();
@@ -6281,7 +6287,7 @@ bool FLDEmpowerThresholdAndCostTest::RunTest(const FString& Parameters)
     Record.bUnlimitedSkills = false;
     if (!ReleaseOnQ(*this, F, Holder, TEXT("craft_q_directional"), 10000)) { return false; }
     TestTrue(TEXT("Disabling unlimited skills restores the authored cost and cooldown"),
-        Body.Resources.MomentumP2 == 7500 && Record.Tracks[0].LastDurationMs > 0);
+        Body.Resources.MomentumP2 == 8000 && Record.Tracks[0].LastDurationMs > 0);
     return true;
 }
 
@@ -9474,11 +9480,11 @@ bool FLDCombatLibraryKineticFlightTest::RunTest(const FString& Parameters)
         if (!ActiveTerms(*this, G, Host, Terms)
             || !TestTrue(TEXT("The host compiles: ") + Error, FAccess::Compile(*G.Driver, G.Body(Caster).AttributeProjection, Source, Terms, Error)))
         { return false; }
-        const FString Case = FString::Printf(TEXT("%s%s"), bLongReach ? TEXT("站远点") : TEXT("bare"), bNonAttack ? TEXT(" 非攻击") : TEXT(""));
-        bGood &= TestTrue(Case + TEXT(": the blank flies 4,000 cm/s and every speed term adds to it"),
+        const FString Case = FString::Printf(TEXT("%s%s"), bLongReach ? TEXT("站远点") : TEXT("bare"), bNonAttack ? TEXT(" 战术专精") : TEXT(""));
+        bGood &= TestTrue(Case + TEXT(": the blank flies 4,000 cm/s, the cards' speed adds to it and 战术专精 adds none"),
             Terms.BlankFlightCmPerSec == 4000. && FMath::IsNearlyEqual(Cm(Terms.Target.ProjectileSpeedCmPerSec),
-                4000. * (1. + (bLongReach ? .6 : 0.) + (bNonAttack ? .6 : 0.)), .01));
-        bGood &= TestTrue(Case + TEXT(": only the cards' speed is kinetic, never the 非攻击 slot's"),
+                4000. * (1. + (bLongReach ? .6 : 0.)), .01));
+        bGood &= TestTrue(Case + TEXT(": the cards' speed is kinetic"),
             Terms.KineticDamageBp == (bLongReach ? 3000 : 0) && Terms.KineticPushBp == (bLongReach ? 1800 : 0));
     }
 
@@ -9504,6 +9510,125 @@ bool FLDCombatLibraryKineticFlightTest::RunTest(const FString& Parameters)
             FactorBp(*this, G, Holder, Target, Hit, 1000), int64(bLetFly ? 6500 : 3000));
         Hit.bRider = true;
         bGood &= TestEqual(TEXT("A rider takes no flight factor"), FactorBp(*this, G, Holder, Target, Hit, 1000), int64(0));
+    }
+    return bGood;
+}
+
+// Phase 2A slot skeletons: Q/W/E compile their own cooldown, cost, windup and reach (content), each slot's shortest reuse stops
+// every refund, cut and refresh, every E release carries its native empowerment, and the blank's own damage reads every stat by
+// its invested points.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatSlotSkeletonTest, "Lockdown.Rules.Combat.SlotSkeleton",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatSlotSkeletonTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoContentDefinitions& Content = F.Catalog->Get();
+    bool bGood = TestTrue(TEXT("Shortest reuse: Q 1.7 s, W 2.4 s, E 3.5 s, none for the innate dash"),
+        LDCombatSourceRules::MinReuseMs(Content, FName(TEXT("craft_q_targeted"))) == 1700
+        && LDCombatSourceRules::MinReuseMs(Content, FName(TEXT("craft_w_ground"))) == 2400
+        && LDCombatSourceRules::MinReuseMs(Content, FName(TEXT("craft_e_self"))) == 3500
+        && LDCombatSourceRules::MinReuseMs(Content, LDCombatSourceRules::InnateDashId()) == 0);
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    const auto Compile = [&](const TCHAR* Host, const FLDAttributeProjection& Projection, FLDCombatActiveTerms& Terms)
+    {
+        FString Error;
+        return ActiveTerms(*this, F, Host, Terms) && TestTrue(FString(Host) + TEXT(" compiles: ") + Error,
+            FAccess::Compile(*F.Driver, Projection, SourceOf(ELDCombatSourceKind::Learned, Host), Terms, Error));
+    };
+    const FLDAttributeProjection Bare;
+    FLDCombatActiveTerms Q, W, E;
+    if (!Compile(TEXT("craft_q_directional"), Bare, Q) || !Compile(TEXT("craft_w_directional"), Bare, W)
+        || !Compile(TEXT("craft_e_directional"), Bare, E)) { return false; }
+    bGood &= TestTrue(TEXT("快手·Q: 4.0 s, 20 momentum, windup -15%"), Q.Values.CooldownMs == 4000 && Q.Values.MomentumCostP2 == 2000
+        && Q.WindupMs == 170 && !Q.bAceEmpowered);
+    bGood &= TestTrue(TEXT("战术·W: 5.5 s, 25 momentum, reach and flight radius +12%"), W.Values.CooldownMs == 5500
+        && W.Values.MomentumCostP2 == 2500 && FMath::IsNearlyEqual(Cm(W.Target.RangeCm), 896., .01)
+        && FMath::IsNearlyEqual(Cm(W.Target.ProjectileRadiusCm), 61.6, .01));
+    bGood &= TestTrue(TEXT("王牌·E: 8.0 s, 35 momentum, its flight x1.3 wide, its reach unchanged"), E.Values.CooldownMs == 8000
+        && E.Values.MomentumCostP2 == 3500 && E.bAceEmpowered && FMath::IsNearlyEqual(Cm(E.Target.ProjectileRadiusCm), 55. * 1.3, .01)
+        && FMath::IsNearlyEqual(Cm(E.Target.RangeCm), 800., .01));
+    // The native empowerment's push stuns on a wall (a true stun, WallImpactOutcome); another slot's push keeps its own.
+    FLDAttributeProjection Heavy;
+    for (const TCHAR* Host : {TEXT("craft_q_directional"), TEXT("craft_e_directional")})
+    {
+        FLDInstalledCardTerm& Term = Heavy.InstalledCards.AddDefaulted_GetRef();
+        Term.CardId = FName(TEXT("build_heavy"));
+        Term.Serial = uint16(Heavy.InstalledCards.Num());
+        Term.TargetKind = ELDCardTargetKind::Skill;
+        Term.Active = FName(Host);
+        Term.Level = 1;
+    }
+    if (!Compile(TEXT("craft_q_directional"), Heavy, Q) || !Compile(TEXT("craft_e_directional"), Heavy, E)) { return false; }
+    const FLDDemoEffectDefinition* QPush = FindEffect(Q.Values, ELDDemoEffectOp::Knockback);
+    const FLDDemoEffectDefinition* EPush = FindEffect(E.Values, ELDDemoEffectOp::Knockback);
+    bGood &= TestTrue(TEXT("王牌·E's push stuns 0.5 s on a wall, 快手·Q's keeps its authored wall stun"), QPush && EPush
+        && EPush->ExtraDurationMs == FMath::Max<int64>(QPush->ExtraDurationMs, 500) && QPush->ExtraDurationMs < 500
+        && LDCombatSourceRules::WallImpactOutcome(EPush->ExtraDurationMs).StunMs == 500);
+
+    // 白板五维线性共鸣: every invested point is worth SKILL.BlankScale<Stat>PerPoint of ability power to the blank's own share
+    // (ap_ratio 1.0 on the Q flight); the ability power no brains point explains (kill growth) still counts.
+    const auto Scaled = [&](std::initializer_list<TPair<ELDMilestoneStat, int32>> Points, int64 APP2, int64& OutBaseP2, int64& OutRatioBp)
+    {
+        FLDAttributeProjection Projection;
+        Projection.Final.APP2 = APP2;
+        for (const TPair<ELDMilestoneStat, int32>& Row : Points) { Projection.StatPoints.Points[int32(Row.Key)] = Row.Value; }
+        FLDCombatActiveTerms Terms;
+        if (!Compile(TEXT("craft_q_directional"), Projection, Terms)) { return false; }
+        const FLDDemoEffectDefinition* Damage = FindEffect(Terms.Values, ELDDemoEffectOp::Damage);
+        OutBaseP2 = Damage ? Damage->BaseP2 : -1;
+        OutRatioBp = Damage ? Damage->APRatioBp : -1;
+        return Damage != nullptr;
+    };
+    int64 Base = 0, Ratio = 0;
+    using S = ELDMilestoneStat;
+    if (!Scaled({}, 0, Base, Ratio)) { return false; }
+    bGood &= TestTrue(TEXT("No point, no ability power: the blank's 100 alone, its ap_ratio moved into the term"), Base == 10000 && Ratio == 0);
+    for (const auto& Case : {TPair<const TCHAR*, int32>(TEXT("ten brains points"), 0), {TEXT("ten strength points"), 1},
+        {TEXT("five and five"), 2}, {TEXT("two of each and two more agility"), 3}})
+    {
+        bool bOk = false;
+        switch (Case.Value)
+        {
+        case 0: bOk = Scaled({{S::Brains, 10}}, 6000, Base, Ratio); break;
+        case 1: bOk = Scaled({{S::Strength, 10}}, 0, Base, Ratio); break;
+        case 2: bOk = Scaled({{S::Strength, 5}, {S::Brains, 5}}, 3000, Base, Ratio); break;
+        default: bOk = Scaled({{S::Physique, 2}, {S::ThickSkin, 2}, {S::Strength, 2}, {S::Brains, 2}, {S::Agility, 2}}, 1200, Base, Ratio); break;
+        }
+        bGood &= TestTrue(FString(Case.Key) + TEXT(" scale the blank alike (+60)"), bOk && Base == 16000 && Ratio == 0);
+    }
+    if (!Scaled({{S::Physique, 3}}, 1500, Base, Ratio)) { return false; }
+    bGood &= TestTrue(TEXT("Three physique points and kill-growth power add up linearly (+18 + 15)"), Base == 10000 + 1800 + 1500);
+
+    // The shortest reuse holds against a 95% hit refund, a further haste cut and a refresh; without it the refund goes through.
+    const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody();
+    for (const bool bFloor : {true, false})
+    {
+        F.Now(10000);
+        FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+        Record.Tracks.Reset();
+        FLDCombatTrack& Track = Record.Tracks.AddDefaulted_GetRef();
+        Track.Kind = ELDCombatSourceKind::Learned;
+        Track.DefinitionId = FName(TEXT("craft_q_directional"));
+        Track.ReadyAtMs = 14000;
+        Track.LastDurationMs = 4000;
+        Track.ReuseFloorAtMs = bFloor ? 11700 : 0;
+        TSharedPtr<FLDCombatCastLedger> Ledger = MakeShared<FLDCombatCastLedger>();
+        Ledger->HitRefundBp = 9500;
+        FLDCombatHit Hit = FFixture::Hit(Holder, Target, 500);
+        Hit.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
+        Hit.bDirectAbilityDamage = true;
+        Hit.CastLedger = Ledger;
+        FString Error;
+        if (!TestTrue(TEXT("The refunding hit applies: ") + Error, F.Apply(Hit, Error))) { return false; }
+        const FLDCombatTrack& After = Record.Tracks[0];
+        bGood &= TestEqual(bFloor ? TEXT("A 95% refund stops at release + 1.7 s") : TEXT("Without a floor the refund cuts 95%"),
+            After.ReadyAtMs, int64(bFloor ? 11700 : 10200));
+        if (!bFloor) { continue; }
+        Record.Tracks[0].CutReadyAt(10000, 2000);
+        Record.Tracks[0].RefreshReadyAt(10000);
+        bGood &= TestEqual(TEXT("A haste cut and a refresh on top stay at the floor"), Record.Tracks[0].ReadyAtMs, int64(11700));
     }
     return bGood;
 }
@@ -10302,8 +10427,10 @@ bool FLDSkillDashBodyCardsTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("The skill's dash carries the reset"), bArmed);
         const int64 MomentumP2 = Body.Resources.MomentumP2;
         if (Contact.IsValid()) { Contact->PaidMomentumP2 = 1000; }
-        bGood &= bArmed && TestTrue(TEXT("Meeting a contender refreshes the skill: ") + StepError,
-            FAccess::DashContact(*F.Driver, Body, *Contact, Run.Target.Victim.EntityId, Run.NowMs, StepError) && Track()->ReadyAtMs == Run.NowMs);
+        // The refresh stops at the slot's shortest reuse after the release (Phase 2A).
+        bGood &= bArmed && TestTrue(TEXT("Meeting a contender refreshes the skill, no sooner than its slot's shortest reuse: ") + StepError,
+            FAccess::DashContact(*F.Driver, Body, *Contact, Run.Target.Victim.EntityId, Run.NowMs, StepError)
+            && Track()->ReuseFloorAtMs > Run.NowMs && Track()->ReadyAtMs == Track()->ReuseFloorAtMs);
         bGood &= TestEqual(TEXT("A skill's dash gets no momentum back"), Body.Resources.MomentumP2, MomentumP2);
     });
     // A skill whose release does not dash opens no segment and arms no dash contact.

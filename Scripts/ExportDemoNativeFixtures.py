@@ -597,8 +597,13 @@ def parameter_projection(parameters):
         "CooldownFloorMs": scalar(parameters["SKILL.CooldownFloorSec"]),
     }
     result["NonAttack"] = {dest: scalar(parameters["SKILL.NonAttack" + source]) for source, dest in (
-        ("CostRatio", "CostBp"), ("UnitRangeRatio", "UnitRangeBp"), ("DirectionRangeRatio", "DirectionRangeBp"),
-        ("DirectionSpeedRatio", "DirectionSpeedBp"), ("GroundAreaRatio", "GroundAreaBp"), ("SelfGainRatio", "SelfGainBp"))}
+        ("CostRatio", "CostBp"), ("CooldownRatio", "CooldownBp"), ("GainRatio", "GainBp"))}
+    result["Slots"] = {dest: scalar(parameters[source]) for source, dest in (
+        ("SKILL.QMinReuseSec", "QMinReuseMs"), ("SKILL.WMinReuseSec", "WMinReuseMs"), ("SKILL.EMinReuseSec", "EMinReuseMs"),
+        ("SKILL.AceShapeScale", "AceShapeScaleBp"), ("SKILL.AceWallStunSec", "AceWallStunMs"),
+        ("SKILL.BlankScalePhysiquePerPoint", "PhysiquePerPointP2"), ("SKILL.BlankScaleThickSkinPerPoint", "ThickSkinPerPointP2"),
+        ("SKILL.BlankScaleStrengthPerPoint", "StrengthPerPointP2"), ("SKILL.BlankScaleBrainsPerPoint", "BrainsPerPointP2"),
+        ("SKILL.BlankScaleAgilityPerPoint", "AgilityPerPointP2"))}
     result["Flight"] = {dest: scalar(parameters[source]) for source, dest in (
         ("SKILL.KineticSpeedStepRatio", "KineticStepBp"), ("SKILL.KineticDamagePerStep", "KineticDamagePerStepBp"),
         ("SKILL.KineticPushPerStep", "KineticPushPerStepBp"), ("SKILL.FlightDamageCap", "FlightDamageCapBp"),

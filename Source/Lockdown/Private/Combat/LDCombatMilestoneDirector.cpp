@@ -290,7 +290,7 @@ bool ALDCombatDirector::AdvanceMilestones(int64 NowMs, FString& Error)
         while (Body.MileageCm>=StepCm) { Body.MileageCm-=StepCm; ++Cuts; }
         if (Cuts>0)
         {
-            Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,int64(Cuts)*P.MileageCooldownCutMs);
+            Track->CutReadyAt(NowMs,int64(Cuts)*P.MileageCooldownCutMs);
             MarkViewChanged(Body.Victim.EntityId);
         }
     }

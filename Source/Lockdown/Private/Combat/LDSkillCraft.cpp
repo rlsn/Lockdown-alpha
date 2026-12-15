@@ -80,6 +80,7 @@ namespace LDSkillCraftDetail
 void LDSkillCraft::ApplyNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDDemoAbilityValues& Values)
 {
     Values.MomentumCostP2=LDSkillCraftDetail::ScaleCost(Values.MomentumCostP2,Parameters.CostBp);
+    Values.CooldownMs=LDSkillCraftDetail::ScaleCost(Values.CooldownMs,Parameters.CooldownBp);
     for (FLDDemoEffectDefinition& Row : Values.Effects)
     {
         // The direct damage: the ops that give a skill the damage term (Clauses; Provided drops it on a 非攻击 slot).
@@ -91,22 +92,13 @@ void LDSkillCraft::ApplyNonAttack(const FLDDemoNonAttackParameters& Parameters, 
     }
 }
 
-void LDSkillCraft::AddNonAttack(const FLDDemoNonAttackParameters& Parameters, ELDDemoTargetMode Mode, FLDSkillPassiveTerms& Terms)
+void LDSkillCraft::AddNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDSkillPassiveTerms& Terms)
 {
-    switch (Mode)
-    {
-    case ELDDemoTargetMode::Unit: Terms.ReachBp+=Parameters.UnitRangeBp; break;
-    case ELDDemoTargetMode::DirectionProjectile:
-        Terms.ReachBp+=Parameters.DirectionRangeBp;
-        Terms.FlightBp+=Parameters.DirectionSpeedBp;
-        break;
-    case ELDDemoTargetMode::GroundPoint: Terms.AreaBp+=Parameters.GroundAreaBp; break;
-    case ELDDemoTargetMode::Self:
-        Terms.RestoreBp+=Parameters.SelfGainBp;
-        Terms.BuffBp+=Parameters.SelfGainBp;
-        break;
-    default: break;
-    }
+    // 战术专精 grows the same terms on every delivery: shields and heals, areas, push and pull distances and the creations' health.
+    Terms.RestoreBp+=Parameters.GainBp;
+    Terms.AreaBp+=Parameters.GainBp;
+    Terms.PushBp+=Parameters.GainBp;
+    Terms.HealthBp+=Parameters.GainBp;
 }
 
 bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
@@ -465,7 +457,16 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
         switch (Effect.GetOp())
         {
         case ELDDemoEffectOp::Zone: Lengthen(Effect,Terms.LifeBp+Terms.ZoneBp); break;
-        case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap: case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::EscortBag:
+        case ELDDemoEffectOp::Bag:
+            Lengthen(Effect,Terms.LifeBp);
+            Effect.BaseP2=Grow(Effect.BaseP2,Terms.HealthBp);
+            Effect.LimitP2=Grow(Effect.LimitP2,Terms.HealthBp);
+            break;
+        case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::EscortBag:
+            Lengthen(Effect,Terms.LifeBp);
+            Effect.BaseP2=Grow(Effect.BaseP2,Terms.HealthBp);
+            break;
+        case ELDDemoEffectOp::ContactTrap:
             Lengthen(Effect,Terms.LifeBp);
             break;
         // A tape lives longer, and its stun and slow hold longer.

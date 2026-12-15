@@ -138,7 +138,8 @@ RECIPE_NAMES = {
     "recipe_heavy_armor": "重甲",
     "recipe_battering_ram": "撞城锤",
     "recipe_fired_up": "杀红眼"}
-# Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s); every slot holds the same four.
+# Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s) before its slot's Phase 2A
+# skeleton scales it (test_all_crafted_delivery_values).
 CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 25, 5), "directional": ("DirectionProjectile", 800, r(".2"), 25, 5),
                 "targeted": ("Unit", 420, r(".15"), 30, 6), "self": ("Self", None, r(".15"), 25, 6)}
 
@@ -293,10 +294,15 @@ class ApprovedDemoData(unittest.TestCase):
             # Momentum, combo and overdrive (issue #287 spec §3.3-§3.5, approved with every P1 number).
             ("SKILL.GrowthPerLevel", "ratio", "0.09"), ("SKILL.CooldownFloorSec", "ms", ".3"),
             ("SKILL.BlankDamageGrowthPerLevel", "ratio", "0.205"),
-            # A non-attack slot: its momentum share and the compensation of each delivery.
-            ("SKILL.NonAttackCostRatio", "ratio", ".6"), ("SKILL.NonAttackUnitRangeRatio", "ratio", ".3"),
-            ("SKILL.NonAttackDirectionRangeRatio", "ratio", ".25"), ("SKILL.NonAttackDirectionSpeedRatio", "ratio", ".6"),
-            ("SKILL.NonAttackGroundAreaRatio", "ratio", ".35"), ("SKILL.NonAttackSelfGainRatio", "ratio", ".35"),
+            # 战术专精 (the non-attack toggle) replaces its slot's table: its momentum and cooldown shares and the +45% gain.
+            ("SKILL.NonAttackCostRatio", "ratio", ".5"), ("SKILL.NonAttackCooldownRatio", "ratio", ".7"),
+            ("SKILL.NonAttackGainRatio", "ratio", ".45"),
+            # Phase 2A slot skeletons: each slot's shortest reuse, the ace's native empowerment and the blank's five-stat scale.
+            ("SKILL.QMinReuseSec", "ms", "1.7"), ("SKILL.WMinReuseSec", "ms", "2.4"), ("SKILL.EMinReuseSec", "ms", "3.5"),
+            ("SKILL.AceShapeScale", "ratio", "1.3"), ("SKILL.AceWallStunSec", "ms", ".5"),
+            ("SKILL.BlankScalePhysiquePerPoint", "points", "6"), ("SKILL.BlankScaleThickSkinPerPoint", "points", "6"),
+            ("SKILL.BlankScaleStrengthPerPoint", "points", "6"), ("SKILL.BlankScaleBrainsPerPoint", "points", "6"),
+            ("SKILL.BlankScaleAgilityPerPoint", "points", "6"),
             # 势大力沉: the flight speed step, its damage and first-contact push per step and the caps.
             ("SKILL.KineticSpeedStepRatio", "ratio", ".1"), ("SKILL.KineticDamagePerStep", "ratio", ".05"),
             ("SKILL.KineticPushPerStep", "ratio", ".03"), ("SKILL.FlightDamageCap", "ratio", ".65"), ("SKILL.KineticPushCap", "ratio", ".2"),
@@ -658,9 +664,18 @@ class ApprovedDemoData(unittest.TestCase):
 
     def test_all_crafted_delivery_values(self):
         # Every ability is a crafted delivery row of one slot carrying one value set at G=1; a slot's rows share its family.
+        # Phase 2A slot skeletons on each delivery's frame: Q 4.0 s / 20 momentum (x0.8 / x0.8) with its windup -15% (whole ms
+        # down), W 5.5 s / 25 (x1.1 / x1) with reach and radii +12%, E 8.0 s / 35 (x1.6 / x1.4); a delivery keeps its own premium.
+        skeletons = {"q": (r(".8"), r(".8"), r(".85"), 1), "w": (r("1.1"), 1, 1, r("1.12")), "e": (r("1.6"), r("1.4"), 1, 1)}
         for identity in CRAFTED_NAMES:
             delivery = identity.split("_", 2)[2]
             mode, reach, windup, momentum, cooldown = CRAFT_FRAMES[delivery]
+            cooldown_share, momentum_share, windup_share, reach_share = skeletons[identity[6]]
+            cooldown, momentum = cooldown * cooldown_share, momentum * momentum_share
+            windup = Fraction(math.floor(windup * windup_share * 1000), 1000)
+            reach = None if reach is None else reach * reach_share
+            effects = [(op, {key: value * reach_share if key in ("radius", "inner_radius") else value for key, value in terms.items()})
+                       for op, terms in CRAFT_EFFECTS[delivery]]
             with self.subTest(identity=identity):
                 row = self.catalog.definition(identity)
                 self.assertFalse({"ranks", "branches", "opening", "crafted", "kind", "draftable"} & set(row))
@@ -668,9 +683,11 @@ class ApprovedDemoData(unittest.TestCase):
                                  (mode, windup, "cd_" + identity[:7]))
                 self.assertEqual(amount(row["target"]["range"]) if "range" in row["target"] else None, reach)
                 self.assertEqual((amount(row["momentum_cost"]), amount(row["cooldown"])), (momentum, cooldown))
-                self.assertEqual([(effect["op"], author_units(effect)) for effect in row["effects"]], CRAFT_EFFECTS[delivery])
+                self.assertEqual([(effect["op"], author_units(effect)) for effect in row["effects"]], effects)
         bolt = self.catalog.definition("craft_q_directional")["target"]
         self.assertEqual((amount(bolt["projectile_radius"]), amount(bolt["projectile_speed"])), (55, 4000))
+        wide = self.catalog.definition("craft_w_directional")["target"]
+        self.assertEqual(amount(wide["projectile_radius"]), r("61.6"))
 
     def test_progression_fields(self):
         # Q, W and E open in the rests R0-R2 (no level opens a slot).

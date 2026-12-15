@@ -97,6 +97,13 @@ namespace LDAudioFeel
         float BoomPitch = 1.f;
     };
     LOCKDOWN_API FFlightTierVoice FlightTierVoiceOf(uint8 Tier);
+    // The 王牌·E unlock rite's voices (LDHitFeel::AdvanceAceRite), from existing recordings at another pitch: the racked bolt
+    // at the unlock (the attack toggle's click, AceBoltPitch) and the low muzzle boom of the first E release (the prop blast,
+    // AceMuzzlePitch).
+    inline constexpr float AceBoltPitch = .62f;
+    inline constexpr float AceMuzzlePitch = .5f;
+    LOCKDOWN_API ELDAudioCue AceRiteCue(bool bShot, float& OutPitch);
+    LOCKDOWN_API void AceRite(const UObject& Context, bool bShot, const FVector& At);
     LOCKDOWN_API void FlightTier(const UObject& Context, bool bOwn, uint8 Tier, const FVector& At);
     // A world moment the local player sees (a death burst, a breakable breaking), at its place.
     LOCKDOWN_API void WorldCue(const UObject& Context, ELDAudioCue Cue, const FVector& At, float Gain = OtherDangerGain);

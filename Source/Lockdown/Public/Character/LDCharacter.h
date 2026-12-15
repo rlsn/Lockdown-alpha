@@ -62,6 +62,8 @@ private:
     int64 RecoveryPackAtMs = 0;
     float KickAge = 1.f;
     float KickCm = 0.f;
+    // The 王牌·E unlock rite (LDHitFeel::AdvanceAceRite): the R2 unlock and the first E release after it.
+    LDHitFeel::FAceRite AceRite;
     // The own predicted swing (LDHitFeel::AdvanceSwing) for SwingLife, and the content's basic windup it shows until the
     // authority reports one.
     LDHitFeel::FSwingPrediction Swing;

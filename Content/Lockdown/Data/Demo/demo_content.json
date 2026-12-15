@@ -2,7 +2,7 @@
   "abilities": [
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 8000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_e",
@@ -32,7 +32,7 @@
       "hit_type": "projectile",
       "id": "craft_e_directional",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 3500,
         "unit": "momentum"
       },
       "native_id": 146,
@@ -65,7 +65,7 @@
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 8000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_e",
@@ -117,7 +117,7 @@
       "hit_type": "area",
       "id": "craft_e_ground",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 3500,
         "unit": "momentum"
       },
       "native_id": 145,
@@ -140,7 +140,7 @@
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 9600,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_e",
@@ -179,7 +179,7 @@
       "hit_type": "area",
       "id": "craft_e_self",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 3500,
         "unit": "momentum"
       },
       "native_id": 148,
@@ -196,7 +196,7 @@
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 9600,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_e",
@@ -226,7 +226,7 @@
       "hit_type": "targeted",
       "id": "craft_e_targeted",
       "momentum_cost": {
-        "p2": 3000,
+        "p2": 4200,
         "unit": "momentum"
       },
       "native_id": 147,
@@ -248,7 +248,7 @@
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 4000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_q",
@@ -278,7 +278,7 @@
       "hit_type": "projectile",
       "id": "craft_q_directional",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 2000,
         "unit": "momentum"
       },
       "native_id": 138,
@@ -305,13 +305,13 @@
         "range"
       ],
       "windup": {
-        "ms": 200,
+        "ms": 170,
         "unit": "ms"
       }
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 4000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_q",
@@ -363,7 +363,7 @@
       "hit_type": "area",
       "id": "craft_q_ground",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 2000,
         "unit": "momentum"
       },
       "native_id": 137,
@@ -380,13 +380,13 @@
         "area"
       ],
       "windup": {
-        "ms": 250,
+        "ms": 212,
         "unit": "ms"
       }
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 4800,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_q",
@@ -425,7 +425,7 @@
       "hit_type": "area",
       "id": "craft_q_self",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 2000,
         "unit": "momentum"
       },
       "native_id": 140,
@@ -436,13 +436,13 @@
         "area"
       ],
       "windup": {
-        "ms": 150,
+        "ms": 127,
         "unit": "ms"
       }
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 4800,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_q",
@@ -472,7 +472,7 @@
       "hit_type": "targeted",
       "id": "craft_q_targeted",
       "momentum_cost": {
-        "p2": 3000,
+        "p2": 2400,
         "unit": "momentum"
       },
       "native_id": 139,
@@ -488,13 +488,13 @@
         "range"
       ],
       "windup": {
-        "ms": 150,
+        "ms": 127,
         "unit": "ms"
       }
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 5500,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_w",
@@ -531,8 +531,8 @@
       "target": {
         "mode": "DirectionProjectile",
         "projectile_radius": {
-          "denominator": 1,
-          "numerator": 55,
+          "denominator": 5,
+          "numerator": 308,
           "unit": "cm"
         },
         "projectile_speed": {
@@ -542,7 +542,7 @@
         },
         "range": {
           "denominator": 1,
-          "numerator": 800,
+          "numerator": 896,
           "unit": "cm"
         }
       },
@@ -557,7 +557,7 @@
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 5500,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_w",
@@ -568,8 +568,8 @@
             "unit": "ms"
           },
           "inner_radius": {
-            "denominator": 1,
-            "numerator": 220,
+            "denominator": 5,
+            "numerator": 1232,
             "unit": "cm"
           },
           "op": "ground_impact",
@@ -579,8 +579,8 @@
             "unit": "ratio"
           },
           "radius": {
-            "denominator": 1,
-            "numerator": 220,
+            "denominator": 5,
+            "numerator": 1232,
             "unit": "cm"
           }
         },
@@ -617,7 +617,7 @@
         "mode": "GroundPoint",
         "range": {
           "denominator": 1,
-          "numerator": 650,
+          "numerator": 728,
           "unit": "cm"
         }
       },
@@ -632,7 +632,7 @@
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 6600,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_w",
@@ -642,7 +642,7 @@
           "opcode": 14,
           "radius": {
             "denominator": 1,
-            "numerator": 300,
+            "numerator": 336,
             "unit": "cm"
           }
         },
@@ -688,7 +688,7 @@
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 6600,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_w",
@@ -725,8 +725,8 @@
       "target": {
         "mode": "Unit",
         "range": {
-          "denominator": 1,
-          "numerator": 420,
+          "denominator": 5,
+          "numerator": 2352,
           "unit": "cm"
         }
       },
@@ -11148,12 +11148,44 @@
       "ms": 10000,
       "unit": "ms"
     },
+    "SKILL.AceShapeScale": {
+      "bp": 13000,
+      "unit": "ratio"
+    },
+    "SKILL.AceWallStunSec": {
+      "ms": 500,
+      "unit": "ms"
+    },
     "SKILL.BlankDamageGrowthPerLevel": {
       "bp": 2050,
       "unit": "ratio"
     },
+    "SKILL.BlankScaleAgilityPerPoint": {
+      "p2": 600,
+      "unit": "points"
+    },
+    "SKILL.BlankScaleBrainsPerPoint": {
+      "p2": 600,
+      "unit": "points"
+    },
+    "SKILL.BlankScalePhysiquePerPoint": {
+      "p2": 600,
+      "unit": "points"
+    },
+    "SKILL.BlankScaleStrengthPerPoint": {
+      "p2": 600,
+      "unit": "points"
+    },
+    "SKILL.BlankScaleThickSkinPerPoint": {
+      "p2": 600,
+      "unit": "points"
+    },
     "SKILL.CooldownFloorSec": {
       "ms": 300,
+      "unit": "ms"
+    },
+    "SKILL.EMinReuseSec": {
+      "ms": 3500,
       "unit": "ms"
     },
     "SKILL.FlightDamageCap": {
@@ -11180,29 +11212,25 @@
       "bp": 1000,
       "unit": "ratio"
     },
+    "SKILL.NonAttackCooldownRatio": {
+      "bp": 7000,
+      "unit": "ratio"
+    },
     "SKILL.NonAttackCostRatio": {
-      "bp": 6000,
+      "bp": 5000,
       "unit": "ratio"
     },
-    "SKILL.NonAttackDirectionRangeRatio": {
-      "bp": 2500,
+    "SKILL.NonAttackGainRatio": {
+      "bp": 4500,
       "unit": "ratio"
     },
-    "SKILL.NonAttackDirectionSpeedRatio": {
-      "bp": 6000,
-      "unit": "ratio"
+    "SKILL.QMinReuseSec": {
+      "ms": 1700,
+      "unit": "ms"
     },
-    "SKILL.NonAttackGroundAreaRatio": {
-      "bp": 3500,
-      "unit": "ratio"
-    },
-    "SKILL.NonAttackSelfGainRatio": {
-      "bp": 3500,
-      "unit": "ratio"
-    },
-    "SKILL.NonAttackUnitRangeRatio": {
-      "bp": 3000,
-      "unit": "ratio"
+    "SKILL.WMinReuseSec": {
+      "ms": 2400,
+      "unit": "ms"
     },
     "STAT.AD.Base": {
       "p2": 7000,

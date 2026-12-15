@@ -2037,7 +2037,7 @@ void ULDWorkshop::PaintTree(FPainter& P) const
             const FString Detail=bDelivery?Picker->Options[Shown0.Index].Line(Content):LDHUD::NonAttackToggle(View0,Content,Picker->Slot).Line(Content);
             if(bHot||bDelivery)
             {
-                const FString Action=bDelivery?TEXT("换为")+Picker->Options[Shown0.Index].Name:bNonAttack?TEXT("切回攻击"):TEXT("切为非攻击");
+                const FString Action=bDelivery?TEXT("换为")+Picker->Options[Shown0.Index].Name:bNonAttack?FString(TEXT("切回攻击")):FString(TEXT("切为"))+LDTerms::NonAttack;
                 P.Text(Action,FVector2D(Node.Max.X-8.f*U,MidY),Face(EFace::Bold,16.f,F),Glass::Ember,FVector2D(1.,.5));
             }
             const auto Font=Face(EFace::Regular,16.f,F);
@@ -2062,6 +2062,7 @@ const LDHUD::FCraftSlotPreview* ULDWorkshop::PreviewOn(FName Card,int32 HostInde
         LDHUD::FCardStats After=bPoint?LDHUD::CardStatsOf(Latest.Stats.Level,Point.AfterAttributes,Latest.Content?&Latest.Content->Parameters:nullptr):Lasting;
         After.CurrentShieldP2=Latest.Stats.CurrentShieldP2;After.DamageFactorBp=Latest.Stats.DamageFactorBp;
         After.bShowScalingFormula=Latest.Stats.bShowScalingFormula;
+        FMemory::Memcpy(After.StatPoints,Lasting.StatPoints,sizeof(After.StatPoints));
         PreviewMemo=LDHUD::CraftPreview(Card,View0,Latest.Content,Lasting,Latest.Keys,ELDDemoElement::None,bPoint?&After:nullptr);
     }
     if(!PreviewMemo.bBuild){return nullptr;}
@@ -2097,6 +2098,7 @@ const LDHUD::FCardStats& ULDWorkshop::LastingStats() const
             LastingMemo=LDHUD::CardStatsOf(Latest.Stats.Level,Rows,Latest.Content?&Latest.Content->Parameters:nullptr);
             LastingMemo.CurrentShieldP2=Latest.Stats.CurrentShieldP2;LastingMemo.DamageFactorBp=Latest.Stats.DamageFactorBp;
             LastingMemo.bShowScalingFormula=Latest.Stats.bShowScalingFormula;
+            FMemory::Memcpy(LastingMemo.StatPoints,Latest.Stats.StatPoints,sizeof(LastingMemo.StatPoints));
         }
     }
     return LastingMemo;

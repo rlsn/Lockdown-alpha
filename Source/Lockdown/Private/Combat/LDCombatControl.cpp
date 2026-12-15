@@ -282,7 +282,7 @@ bool ALDCombatDirector::ReduceCooldown(const FGuid& Entity, ELDCombatEntry Entry
     FLDCombatEntityRecord* Record=FindRecord(Entity);
     FLDCombatTrack* Track=Record ? TrackFor(*Record,Entry) : nullptr;
     if (!Mode || !Track) { return false; }
-    const int64 Ready=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,Mode->GetAuthorityNowMs(),AmountMs);
+    const int64 Ready=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,Mode->GetAuthorityNowMs(),AmountMs,Track->ReuseFloorAtMs);
     if (Ready!=Track->ReadyAtMs)
     {
         Track->ReadyAtMs=Ready;
@@ -299,7 +299,7 @@ bool ALDCombatDirector::ReduceLearnedCooldown(const FGuid& Entity, FName Definit
     FLDCombatTrack* Track=Record->Tracks.FindByPredicate([DefinitionId](const FLDCombatTrack& Candidate)
     { return Candidate.Kind==ELDCombatSourceKind::Learned && Candidate.DefinitionId==DefinitionId; });
     if (!Track) { return false; }
-    const int64 Ready=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,Mode->GetAuthorityNowMs(),AmountMs);
+    const int64 Ready=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,Mode->GetAuthorityNowMs(),AmountMs,Track->ReuseFloorAtMs);
     if (Ready!=Track->ReadyAtMs)
     {
         Track->ReadyAtMs=Ready;

@@ -1285,11 +1285,11 @@ bool FLDSkillCraftRequiresTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// 非攻击 (a slot's toggle) through the real release-terms compiler: every direct damage (damage, zone_damage, hp_damage, bleed)
-// is zeroed while burn, rot, the elements and the other payloads stay; the momentum pays SKILL.NonAttackCostRatio and the
-// cooldown never changes; each delivery gets its own compensation (锁定 range, 方向 range and flight speed, 投掷 area, 自身
-// shield and self_buff stats). The install rules read the slot: a card requiring damage is not legal there, and its cost
-// share is what Castable checks.
+// 战术专精 (a slot's toggle, the former 非攻击) through the real release-terms compiler: it replaces the slot's table. Every direct
+// damage (damage, zone_damage, hp_damage, bleed) is zeroed while burn, rot, the elements and the other payloads stay; the momentum
+// pays SKILL.NonAttackCostRatio and the cooldown SKILL.NonAttackCooldownRatio; shields and heals, areas, push and pull distances
+// and the creations' health grow by SKILL.NonAttackGainRatio on every delivery, and no cast range, flight speed or self_buff
+// changes. The install rules read the slot: a card requiring damage is not legal there, and its cost share is what Castable checks.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftNonAttackTest, "Lockdown.Rules.SkillCraft.NonAttack",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1299,8 +1299,8 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
     const FLDDemoNonAttackParameters& P = Content->Get().Parameters.NonAttack;
-    if (!TestTrue(TEXT("The approved terms lower the cost and compensate every delivery"), P.CostBp > 0 && P.CostBp < 10000
-        && P.UnitRangeBp > 0 && P.DirectionRangeBp > 0 && P.DirectionSpeedBp > 0 && P.GroundAreaBp > 0 && P.SelfGainBp > 0))
+    if (!TestTrue(TEXT("The approved table halves the cost, cuts the cooldown and grows the gains"), P.CostBp == 5000
+        && P.CooldownBp == 7000 && P.GainBp == 4500))
     { return false; }
     const uint8 Level = 3;
     FString Error;
@@ -1363,27 +1363,40 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The burn stays"), Count(Support.Values, ELDDemoEffectOp::Burn), Count(Attack.Values, ELDDemoEffectOp::Burn));
     TestNotNull(TEXT("The rot stays"), Find(Support.Values, ELDDemoEffectOp::Rot));
     TestNotNull(TEXT("The impact still lands"), Find(Support.Values, ELDDemoEffectOp::GroundImpact));
-    TestEqual(TEXT("The cooldown never changes"), Support.Values.CooldownMs, Attack.Values.CooldownMs);
+    TestEqual(TEXT("The cooldown keeps its share"), Support.Values.CooldownMs, Shared(Attack.Values.CooldownMs, P.CooldownBp));
     TestEqual(TEXT("The windup never changes"), Support.WindupMs, Attack.WindupMs);
     TestEqual(TEXT("The momentum pays its share"), Support.Values.MomentumCostP2, Shared(Attack.Values.MomentumCostP2, P.CostBp));
     const FLDDemoEffectDefinition* AttackImpact = Find(Attack.Values, ELDDemoEffectOp::GroundImpact);
     const FLDDemoEffectDefinition* SupportImpact = Find(Support.Values, ELDDemoEffectOp::GroundImpact);
     TestTrue(TEXT("投掷 grows its area"), AttackImpact && SupportImpact
-        && FMath::IsNearlyEqual(Cm(SupportImpact->RadiusCm), Grown(Cm(AttackImpact->RadiusCm), P.GroundAreaBp), 0.01));
+        && FMath::IsNearlyEqual(Cm(SupportImpact->RadiusCm), Grown(Cm(AttackImpact->RadiusCm), P.GainBp), 0.01));
     TestTrue(TEXT("投掷 keeps its cast range"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Cm(Attack.Target.RangeCm), 0.01));
 
-    // 锁定 and 方向: the cast range, and a flight's speed.
+    // 锁定 and 方向: neither the cast range nor a flight's speed changes; a push goes farther.
     const std::initializer_list<FName> BlazeOnly = {FName(TEXT("build_blaze"))};
     if (!TestTrue(TEXT("The unit skill compiles both ways"), Compile(QTargeted, BlazeOnly, false, Attack) && Compile(QTargeted, BlazeOnly, true, Support)))
     { AddError(Error); return false; }
-    TestTrue(TEXT("锁定 reaches further"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Grown(Cm(Attack.Target.RangeCm), P.UnitRangeBp), 0.01));
+    TestTrue(TEXT("锁定 keeps its reach"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Cm(Attack.Target.RangeCm), 0.01));
     TestEqual(TEXT("锁定 keeps its burn"), Count(Support.Values, ELDDemoEffectOp::Burn), Count(Attack.Values, ELDDemoEffectOp::Burn));
     if (!TestTrue(TEXT("The flight compiles both ways"), Compile(QDirectional, BlazeOnly, false, Attack) && Compile(QDirectional, BlazeOnly, true, Support)))
     { AddError(Error); return false; }
-    TestTrue(TEXT("方向 reaches further"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Grown(Cm(Attack.Target.RangeCm), P.DirectionRangeBp), 0.01));
-    TestTrue(TEXT("方向 flies faster"), FMath::IsNearlyEqual(Cm(Support.Target.ProjectileSpeedCmPerSec),
-        Grown(Cm(Attack.Target.ProjectileSpeedCmPerSec), P.DirectionSpeedBp), 0.01));
-    TestEqual(TEXT("方向 keeps its cooldown"), Support.Values.CooldownMs, Attack.Values.CooldownMs);
+    TestTrue(TEXT("方向 keeps its reach"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Cm(Attack.Target.RangeCm), 0.01));
+    TestTrue(TEXT("方向 keeps its flight speed"), FMath::IsNearlyEqual(Cm(Support.Target.ProjectileSpeedCmPerSec),
+        Cm(Attack.Target.ProjectileSpeedCmPerSec), 0.01));
+    const std::initializer_list<FName> Heavy = {FName(TEXT("build_heavy"))};
+    if (!TestTrue(TEXT("The push compiles both ways"), Compile(QDirectional, Heavy, false, Attack) && Compile(QDirectional, Heavy, true, Support)))
+    { AddError(Error); return false; }
+    const FLDDemoEffectDefinition* AttackPush = Find(Attack.Values, ELDDemoEffectOp::Knockback);
+    const FLDDemoEffectDefinition* SupportPush = Find(Support.Values, ELDDemoEffectOp::Knockback);
+    TestTrue(TEXT("战术专精 pushes farther"), AttackPush && SupportPush
+        && FMath::IsNearlyEqual(Cm(SupportPush->DistanceCm), Grown(Cm(AttackPush->DistanceCm), P.GainBp), 0.01));
+    const std::initializer_list<FName> Wall = {FName(TEXT("build_wall"))};
+    if (!TestTrue(TEXT("The wall compiles both ways"), Compile(QGround, Wall, false, Attack) && Compile(QGround, Wall, true, Support)))
+    { AddError(Error); return false; }
+    const FLDDemoEffectDefinition* AttackBag = Find(Attack.Values, ELDDemoEffectOp::Bag);
+    const FLDDemoEffectDefinition* SupportBag = Find(Support.Values, ELDDemoEffectOp::Bag);
+    TestTrue(TEXT("战术专精 builds a sturdier wall"), AttackBag && SupportBag && AttackBag->BaseP2 > 0
+        && SupportBag->BaseP2 == AttackBag->BaseP2 / 10000 * (10000 + P.GainBp) + AttackBag->BaseP2 % 10000 * (10000 + P.GainBp) / 10000);
 
     // 自身: the shield and the self_buff stats.
     const std::initializer_list<FName> Gains = {FName(TEXT("build_guard")), FName(TEXT("build_pump"))};
@@ -1392,13 +1405,13 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     const FLDDemoEffectDefinition* AttackShield = Find(Attack.Values, ELDDemoEffectOp::Shield);
     const FLDDemoEffectDefinition* SupportShield = Find(Support.Values, ELDDemoEffectOp::Shield);
     TestTrue(TEXT("自身 shields more"), AttackShield && SupportShield && AttackShield->BaseP2 > 0
-        && SupportShield->BaseP2 == AttackShield->BaseP2 / 10000 * (10000 + P.SelfGainBp) + AttackShield->BaseP2 % 10000 * (10000 + P.SelfGainBp) / 10000);
+        && SupportShield->BaseP2 == AttackShield->BaseP2 / 10000 * (10000 + P.GainBp) + AttackShield->BaseP2 % 10000 * (10000 + P.GainBp) / 10000);
     const FLDDemoEffectDefinition* AttackBuff = Find(Attack.Values, ELDDemoEffectOp::SelfBuff);
     const FLDDemoEffectDefinition* SupportBuff = Find(Support.Values, ELDDemoEffectOp::SelfBuff);
-    TestTrue(TEXT("自身 buffs more, every stat's package"), AttackBuff && SupportBuff && AttackBuff->ByStat.Num() == 5
+    TestTrue(TEXT("自身 keeps its self_buff (no longer part of the table)"), AttackBuff && SupportBuff && AttackBuff->ByStat.Num() == 5
         && SupportBuff->ByStat.Num() == 5 && SupportBuff->DurationMs == AttackBuff->DurationMs
-        && SupportBuff->ByStat[0].ReceiveBp > AttackBuff->ByStat[0].ReceiveBp
-        && SupportBuff->ByStat[4].Stats.Num() == 2 && SupportBuff->ByStat[4].Stats[0].Amount > AttackBuff->ByStat[4].Stats[0].Amount);
+        && SupportBuff->ByStat[0].ReceiveBp == AttackBuff->ByStat[0].ReceiveBp
+        && SupportBuff->ByStat[4].Stats.Num() == 2 && SupportBuff->ByStat[4].Stats[0].Amount == AttackBuff->ByStat[4].Stats[0].Amount);
 
     // The install rules read the slot.
     FLDDemoCardDefinition OnDamage;

@@ -3821,6 +3821,22 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
         int64 ExpectedWindup = Host.WindupMs;
         bGood &= TestTrue(Host.Id + TEXT(": the composer folds the card"),
             LDSkillCraft::AddCopy(Host.Target.Mode, Card->Effects, Expected, ExpectedWindup, Error));
+        // 白板五维线性共鸣: the blank's own ap_ratio leaves the row for its five-stat term, which the installed card's own stat
+        // point feeds (no allocated point and no power here).
+        if (const FLDDemoEffectDefinition* BlankRow = Base ? Base->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Row)
+            { return Row.GetOp() == ELDDemoEffectOp::Damage; }) : nullptr)
+        {
+            if (FLDDemoEffectDefinition* Row = Expected.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Each)
+                { return Each.GetOp() == ELDDemoEffectOp::Damage; }))
+            {
+                const int64 RatioBp = FMath::Min(BlankRow->APRatioBp, Row->APRatioBp);
+                LDMilestones::FStatPoints Points;
+                LDMilestones::AddCard(Points, C.Get(), FName(*Card->Id));
+                Row->APRatioBp -= RatioBp;
+                Row->BaseP2 += LDCombatSourceRules::BlankScaleTermP2(Points, Self.Attributes, C.Get().Parameters.Slots,
+                    LDCombatSourceRules::BrainsAPPerPointP2(C.Get()), RatioBp);
+            }
+        }
         bool bSame = Built.Values.MomentumCostP2 == Expected.MomentumCostP2 && Built.Values.CooldownMs == Expected.CooldownMs
             && Built.WindupMs == ExpectedWindup && Built.Values.Effects.Num() == Expected.Effects.Num();
         // Rows pair in order: a card's own damage component is a second Damage row.
@@ -3857,10 +3873,15 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
     MaxLevel.Cards = {InstalledOn(1, TEXT("build_blaze"), TEXT("craft_q_targeted"))};
     FLDOpponentActiveTerms Locked;
     FString LookupError;
+    // 白板五维线性共鸣: the blank's 0.75 share leaves the row; blaze's own stat point feeds its five-stat term.
+    LDMilestones::FStatPoints BlazePoints;
+    LDMilestones::AddCard(BlazePoints, C.Get(), FName(TEXT("build_blaze")));
+    const int64 BlazeTermP2 = LDCombatSourceRules::BlankScaleTermP2(BlazePoints, MaxLevel.Attributes, C.Get().Parameters.Slots,
+        LDCombatSourceRules::BrainsAPPerPointP2(C.Get()), 7500);
     bGood &= TestTrue(TEXT("The AI evaluates the grown blank plus the separately grown card"),
         LDOpponentPolicy::EffectiveActive(MaxLevel, MaxLevel.Actives[0], C, Locked, LookupError)
-        && !Locked.Values.Effects.IsEmpty() && Locked.Values.Effects[0].BaseP2 == 30562 + 7050
-        && Locked.Values.Effects[0].APRatioBp == 10500);
+        && !Locked.Values.Effects.IsEmpty() && BlazeTermP2 > 0 && Locked.Values.Effects[0].BaseP2 == 30562 + 7050 + BlazeTermP2
+        && Locked.Values.Effects[0].APRatioBp == 10500 - 7500);
     return bGood;
 }
 

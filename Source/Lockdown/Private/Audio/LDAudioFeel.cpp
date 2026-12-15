@@ -281,6 +281,19 @@ LDAudioFeel::FFlightTierVoice LDAudioFeel::FlightTierVoiceOf(uint8 Tier)
     return Voice;
 }
 
+ELDAudioCue LDAudioFeel::AceRiteCue(bool bShot, float& OutPitch)
+{
+    OutPitch = bShot ? AceMuzzlePitch : AceBoltPitch;
+    return bShot ? ELDAudioCue::PropBlast : ELDAudioCue::UIToggleAttack;
+}
+
+void LDAudioFeel::AceRite(const UObject& Context, bool bShot, const FVector& At)
+{
+    float Pitch = 1.f;
+    const ELDAudioCue Cue = AceRiteCue(bShot, Pitch);
+    if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->PlayAt(Cue, At, 1.f, Pitch); }
+}
+
 void LDAudioFeel::FlightTier(const UObject& Context, bool bOwn, uint8 Tier, const FVector& At)
 {
     const FFlightTierVoice Voice = FlightTierVoiceOf(Tier);

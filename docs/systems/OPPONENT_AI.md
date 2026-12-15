@@ -17,8 +17,9 @@
 - **构筑与玩家共用闸门**：接入见 [`DecideBuild`](../../Source/Lockdown/Private/AI/LDOpponentPolicy.cpp#L1748)。AI 从不按具体技能 id 判断：槽位条款由 `EffectiveActive` 给出，与战斗 `ActiveOf` 同起点，经 `CompileCardActive` 叠上本人全部牌。
 - **卡面**：`DeliveryScore` 只看本人构筑牌，槽上牌的倾向（`CardLean`：区域、书包、陷阱偏投掷，弹道形状偏方向，护盾、治疗、增益、位移偏自身，
   控制与单体偏锁定）也计分，两张同向的牌才足以换；背包里的牌只在新卡面提供它要的词条时才算能救活；至少高出 1 分才换，每个休息窗与每个野外段至多一次（`DeliverySwapRest`），不会来回切。
-- **攻击 / 非攻击**（`SelectNonAttack`）：槽上构筑牌至少三分之二是辅助牌（`IsSupportCard`）、没有需要“伤害”词条的牌，且另有槽在攻击时设为非攻击；
-  辅助牌跌破一半或没有别的攻击槽时改回。只发 `ApplySetNonAttack` 在当前闸门下会接受的切换。
+- **攻击 / 战术专精**（原非攻击，`SelectNonAttack`）：槽上构筑牌至少三分之二是辅助牌（`IsSupportCard`）、没有需要“伤害”词条的牌，且另有槽在攻击时设为战术专精；
+  辅助牌跌破一半或没有别的攻击槽时改回。只发 `ApplySetNonAttack` 在当前闸门下会接受的切换。构筑评估按同一编译结果读战术专精的冷却、劲耗与增益，
+  按自己的五维点数编译白板的五维共鸣（`ComputeEffectiveActive`），技能频率按该槽最短复用间隔托底（`SKILL.<Q|W|E>MinReuseSec`）。
 - **选牌与装牌**：构筑牌按 `BuildCardGain`、被动牌按 `PassiveGain` 同一把尺比较，安装可行性只用玩家规则 `LDProgression::CheckInstall`；
   被动越多下一张越不值，容量自然留给构筑牌。`BuildCardGain` 另计与宿主共享的词汇和卡面倾向，宿主上已有两张以上构筑牌时每多一张递减，牌因此分散到各槽。
 - **闲置牌**（`IdleCards`：现在没有宿主、换卡面也装不上的背包里的牌）：够 `CardTradeCount` 张就三换一；不足时在休息窗卖出，阵亡等待中留着。

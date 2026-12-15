@@ -1966,6 +1966,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     // One charge spent: a single-charge track is ready (ReadyAt <= now) here, so this is now + duration; a charged track
     // with a recovery running queues this charge after it.
+    // Phase 2A: a Q/W/E release never comes back sooner than its slot's shortest reuse (SKILL.<Q|W|E>MinReuseSec), however
+    // much haste shortened it; the rest's sparring keeps its own fifth of the cooldown.
+    const int64 MinReuseMs=bInnate || bRecast || IsRestContender(Body) ? 0 : LDCombatSourceRules::MinReuseMs(Content->Get(),Source.DefinitionId);
+    if (MinReuseMs>0) { DurationMs=FMath::Max(DurationMs,MinReuseMs); }
     if (Record->bUnlimitedSkills)
     {
         ReadyAt=Now;
@@ -2119,6 +2123,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         Track->ReadyAtMs=ReadyAt;
         Track->LastDurationMs=DurationMs;
         Track->LastInstallmentMs=InstallmentExtraMs;
+        Track->ReuseFloorAtMs=Record->bUnlimitedSkills || MinReuseMs<=0 ? 0 : Now+MinReuseMs;
     }
     const auto& Final=Body.AttributeProjection.Final;
     const FGuid EffectId=FGuid::NewGuid();

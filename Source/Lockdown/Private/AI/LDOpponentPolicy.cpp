@@ -2478,7 +2478,7 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
             return false;
         }
         const uint32 ActiveVocab = Terms.VocabMask;
-        int64 FaceAP = 0, DamageAP = 0;
+        int64 FaceAP = 0;
         const FLDDemoAbilityDefinition* Face = nullptr;
         if (Catalog.FindAbility(Active.DefinitionId, Face, Error) && Face)
         {
@@ -2491,7 +2491,6 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         {
             ADWeight += Effect.ADRatioBp;
             APWeight += Effect.APRatioBp;
-            DamageAP += Effect.GetOp() == ELDDemoEffectOp::Damage ? Effect.APRatioBp : 0;
             PhysiqueWeight += Effect.MaxHPRatioBp;
             SkinWeight += Effect.ArmorRatioBp;
             const ELDDemoEffectOp Op = Effect.GetOp();
@@ -2506,8 +2505,9 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
             AgilityWeight += 3000;
             ADWeight += 1500;
         }
-        const int64 FaceShare = FMath::Min(FaceAP, DamageAP);
-        APWeight -= FaceShare;
+        // The face's own share no longer rides the composed ratios (白板五维线性共鸣 folds it into the base, read from every
+        // invested point), so the composed ratios are the cards' alone; the face's share still follows the build's lean below.
+        const int64 FaceShare = Active.bNonAttack ? 0 : FMath::Max<int64>(FaceAP, 0);
         FaceWeight += FaceShare;
     }
 
@@ -3108,6 +3108,8 @@ bool OwnOutput(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalo
         if (!LDTactical::CooldownDurationMs(Terms.Values.CooldownMs, Self.Attributes.CooldownHasteP2, Content.Formulas.HasteScaleP2,
             CooldownMs, SkillError)) { continue; }
         CooldownMs = FMath::Max3<int64>(CooldownMs, P.SkillRanks.CooldownFloorMs, Terms.WindupMs + 1);
+        // Its slot's shortest reuse (SKILL.<Q|W|E>MinReuseSec) bounds how often it can go.
+        CooldownMs = FMath::Max<int64>(CooldownMs, P.Slots.MinReuseMs(int32(Active.Slot)));
         int64 CostP2 = Terms.Values.MomentumCostP2;
         for (const FLDOpponentSource& Source : Self.Sources)
         {
@@ -3221,6 +3223,9 @@ static bool ComputeEffectiveActive(const FLDOpponentSelf& Self, const FLDOpponen
         Term.Level = Self.Level;
     }
     Own.InstalledCards.StableSort([](const FLDInstalledCardTerm& A, const FLDInstalledCardTerm& B) { return A.Serial < B.Serial; });
+    // The blank's five-stat scale reads the own points (allocated, plus one per installed card naming a stat).
+    for (const auto& Row : Self.StatPoints) { LDMilestones::AddAllocated(Own.StatPoints, Row.StatId, int32(Row.Points)); }
+    for (const FLDInstalledCardTerm& Term : Own.InstalledCards) { LDMilestones::AddCard(Own.StatPoints, Catalog.Get(), Term.CardId); }
     if (Active.bNonAttack) { Own.NonAttackActives.Add(FName(*Active.DefinitionId)); }
     FLDCombatSourceRef Source;
     Source.Kind = ELDCombatSourceKind::Learned;

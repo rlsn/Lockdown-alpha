@@ -1210,7 +1210,7 @@ bool RunWarningsAndLead(FAutomationTestBase& Test)
     const double Slow = Aim(200), Fast = Aim(600);
     bGood &= Test.TestTrue(TEXT("More movement speed with 助跑 shortens the predicted flight"), Fast > 0. && Fast < Slow);
     Run.Self.Actives[0].bNonAttack = true;
-    bGood &= Test.TestTrue(TEXT("Non-attack flight speed further reduces lead"), Aim(600) < Fast);
+    bGood &= Test.TestTrue(TEXT("战术专精 adds no flight speed, so the lead stays"), FMath::IsNearlyEqual(Aim(600), Fast, 1.e-6));
 
     // ---- Strafe: round the rival on the standoff circle, two steps one way, then back ----
     FLDEvaluationProfile Strafing = Exact;

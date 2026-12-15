@@ -106,6 +106,17 @@ bool FLDCombatReduceReadyAtTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A ready track is unchanged"), ReduceReadyAt(3000, 4000, 1000), int64(3000));
     TestEqual(TEXT("A non-positive cut changes nothing"), ReduceReadyAt(10000, 4000, 0), int64(10000));
     TestEqual(TEXT("A negative cut changes nothing"), ReduceReadyAt(10000, 4000, -500), int64(10000));
+    // Phase 2A: a slot's shortest reuse (FloorAtMs) stops every cut and refresh, and never makes a track end later.
+    TestEqual(TEXT("A deep cut stops at the slot's shortest reuse"), ReduceReadyAt(10000, 4000, 9000, 7000), int64(7000));
+    TestEqual(TEXT("A shallow cut above the floor is whole"), ReduceReadyAt(10000, 4000, 1000, 7000), int64(9000));
+    TestEqual(TEXT("A cut never lengthens a track already ending before the floor"), ReduceReadyAt(6000, 4000, 1000, 7000), int64(6000));
+    TestEqual(TEXT("A ready track is unchanged under a floor"), ReduceReadyAt(3000, 4000, 1000, 7000), int64(3000));
+    TestEqual(TEXT("A spent floor lets the cut reach now"), ReduceReadyAt(10000, 4000, MAX_int64, 2000), int64(4000));
+    using LDCombatSourceRules::RefreshReadyAt;
+    TestEqual(TEXT("A refresh waits for the floor"), RefreshReadyAt(10000, 4000, 7000), int64(7000));
+    TestEqual(TEXT("A refresh without a floor is ready now"), RefreshReadyAt(10000, 4000, 0), int64(4000));
+    TestEqual(TEXT("A refresh never lengthens a track"), RefreshReadyAt(5000, 4000, 7000), int64(5000));
+    TestEqual(TEXT("A ready track stays ready"), RefreshReadyAt(3000, 4000, 7000), int64(3000));
     return true;
 }
 

@@ -1373,10 +1373,10 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         Line(LDHUD::CardFormula(&Content,ShieldStrike,ShieldStats,1),TEXT("当前减伤前额外伤害 ")).Contains(TEXT("100 = 护盾 400")));
     TestTrue(TEXT("An unavailable shield shows a formula, not an invented live amount"),
         Line(LDHUD::CardFormula(&Content,ShieldStrike,L1,1),TEXT("当前减伤前额外伤害 ")).IsEmpty());
-    // A 非攻击 Self skill's compensation reaches a shield card's number, as CraftTerms applies it.
+    // A 战术专精 skill's gain reaches a shield card's number, as CraftTerms applies it.
     const FLDDemoCardDefinition* GuardCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::Shield&&(E.BaseP2>0||E.APRatioBp>0);},GuardCard);
-    if(GuardCard&&Content.Parameters.NonAttack.SelfGainBp>0)
+    if(GuardCard&&Content.Parameters.NonAttack.GainBp>0)
     {
         const FName Id(*GuardCard->Id);
         const FString Attack=Line(LDHUD::CardFormula(&Content,Id,L1,1),TEXT("护盾 "));
@@ -1763,9 +1763,10 @@ bool FLDHUDCardFacesTest::RunTest(const FString& Parameters)
         LDHUD::ActiveCard(TEXT("craft_q_targeted"),&Content,L16).SentencePlain.Contains(LDHUD::DamageText(30562)));
     const auto WithBlaze=LDHUD::CraftTerms(Content,*Locked,16,{FName(TEXT("build_blaze"))});
     const auto NonAttack=LDHUD::CraftTerms(Content,*Locked,16,{FName(TEXT("build_blaze"))},true);
-    TestTrue(TEXT("Preview adds blaze at generic growth to the stronger blank and keeps both AP terms"),
+    // 白板五维线性共鸣: the blank's own AP share becomes its five-stat term (no points and no power here: nothing), the card's stays.
+    TestTrue(TEXT("Preview adds blaze at generic growth to the stronger blank and keeps the card's AP term"),
         WithBlaze.bValid&&!WithBlaze.Values.Effects.IsEmpty()&&WithBlaze.Values.Effects[0].BaseP2==30562+7050
-        &&WithBlaze.Values.Effects[0].APRatioBp==10500);
+        &&WithBlaze.Values.Effects[0].APRatioBp==10500-7500);
     TestTrue(TEXT("Non-attack removes both direct damage contributions"),
         NonAttack.bValid&&!NonAttack.Values.Effects.IsEmpty()&&NonAttack.Values.Effects[0].BaseP2==0
         &&NonAttack.Values.Effects[0].APRatioBp==0);
@@ -3537,17 +3538,17 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     TestEqual(TEXT("Each copy's momentum adds"),Two.Numbers.MomentumCostP2,int64(2500));
     TestEqual(TEXT("Each copy's windup adds"),Two.Numbers.WindupMs,int64(600));
     TestTrue(TEXT("Copies stack into one entry with a count"),Two.Cards.Num()==1&&Two.Cards[0].EndsWith(TEXT(" ×2")));
-    // A 非攻击 slot: no damage, the burn stays, the cost pays its share, the ground area grows, the cooldown stays.
+    // A 战术专精 slot: no damage, the burn stays, the cost and the cooldown pay their shares, the ground area grows.
     FLDDemoContentDefinitions Quiet=Content;
-    Quiet.Parameters.NonAttack.CostBp=6000;Quiet.Parameters.NonAttack.GroundAreaBp=3500;
+    Quiet.Parameters.NonAttack.CostBp=6000;Quiet.Parameters.NonAttack.CooldownBp=7000;Quiet.Parameters.NonAttack.GainBp=3500;
     const LDHUD::FCraftDescription Loud=LDHUD::CraftDescription(Quiet,Quiet.Abilities[0],Stats,{Fire});
     const LDHUD::FCraftDescription Support=LDHUD::CraftDescription(Quiet,Quiet.Abilities[0],Stats,{Fire},true);
     TestTrue(TEXT("非攻击 shows no damage"),Support.bKnown&&Loud.Numbers.DamageP2>0&&Support.Numbers.DamageP2==0);
     TestEqual(TEXT("非攻击 keeps the burn"),Support.Numbers.Burn,Loud.Numbers.Burn);
     TestEqual(TEXT("非攻击 pays its share of the cost"),Support.Numbers.MomentumCostP2,int64(1200));
-    TestEqual(TEXT("非攻击 keeps the cooldown"),Support.Numbers.CooldownMs,Loud.Numbers.CooldownMs);
+    TestEqual(TEXT("战术专精 cuts the cooldown"),Support.Numbers.CooldownMs,(Loud.Numbers.CooldownMs*7000+9999)/10000);
     TestTrue(TEXT("非攻击 grows the ground area"),FMath::IsNearlyEqual(Support.Numbers.RadiusCm,Loud.Numbers.RadiusCm*1.35,0.01));
-    TestTrue(TEXT("The target line names 非攻击"),Support.Delivery.Contains(TEXT("非攻击"))&&!Loud.Delivery.Contains(TEXT("非攻击")));
+    TestTrue(TEXT("The target line names 战术专精"),Support.Delivery.Contains(LDTerms::NonAttack)&&!Loud.Delivery.Contains(LDTerms::NonAttack));
     // The name: the delivery, then the main build card (most copies, ties to the lowest native id).
     const FName Frost(TEXT("test_build_frost"));
     TestEqual(TEXT("No card names the delivery"),LDHUD::CraftedName(Content,Blank,{}),FString(TEXT("投掷")));
@@ -4865,7 +4866,12 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
     const LDHUD::FLiveSkillTooltip Tip=LDHUD::EvaluateLiveSkillTooltip(Shown,In,Ctx,&Build,&Own,&Content,true);
     TestEqual(TEXT("The popup's release settles with 蓄力's package"),Tip.ReleasePackageBp,int64(18000));
     LDHUD::FCardStats Stats=LDHUD::CardStatsOf(Build.Level,Own.Attributes);Stats.DamageFactorBp=In.DamageFactorBp;
-    const LDHUD::FCraftTerms Terms=LDHUD::CraftTerms(Content,*Ability,Build.Level,{FName(TEXT("build_charge"))});
+    // The owner's power reaches the blank through its five-stat term (no stat point here: all of it is unexplained power).
+    FLDProjectedAttributes OwnerFinal;OwnerFinal.ADP2=Stats.ADP2;OwnerFinal.APP2=Stats.APP2;OwnerFinal.MaxHPP2=Stats.MaxHPP2;
+    // ... and the installed card's own stat point (the popup reads the owner's projected points).
+    const LDMilestones::FStatPoints OwnPoints=LDHUD::OwnMilestonePoints(Build,Content);
+    const LDHUD::FCraftTerms Terms=LDHUD::CraftTerms(Content,*Ability,Build.Level,{FName(TEXT("build_charge"))},false,&OwnerFinal,nullptr,{},
+        &OwnPoints);
     int64 EvaluatedP2=0;
     for(const FLDDemoEffectDefinition& Effect:Terms.Values.Effects)
     {
@@ -4894,8 +4900,7 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
     };
     TestTrue(TEXT("The card damage factor is a card line"),Has(TEXT("× 115% 牌的伤害加成"),LDHUD::EFormulaKind::Card));
     TestTrue(TEXT("蓄力 is a release-time line"),Has(TEXT("× 180% "),LDHUD::EFormulaKind::Release));
-    TestTrue(TEXT("The attack share names its value now"),Has(FString(TEXT("% "))+LDTerms::AttackDamage+TEXT(" (137)"),LDHUD::EFormulaKind::Plain)
-        ||Has(FString(TEXT("% "))+LDTerms::AbilityPower+TEXT(" (91)"),LDHUD::EFormulaKind::Plain));
+    TestTrue(TEXT("The blank's five-stat share is its own line"),Has(TEXT("五维共鸣"),LDHUD::EFormulaKind::Plain));
     TestTrue(TEXT("The installed card follows under its name"),Has(TEXT("「"),LDHUD::EFormulaKind::Head));
     const LDHUD::FLiveSkillTooltip Folded=LDHUD::EvaluateLiveSkillTooltip(Shown,In,Ctx,&Build,&Own,&Content,false);
     TestTrue(TEXT("Folded, the panel is empty and the footer offers it"),Folded.FormulaLines.IsEmpty()&&!Folded.FooterHint.IsEmpty()

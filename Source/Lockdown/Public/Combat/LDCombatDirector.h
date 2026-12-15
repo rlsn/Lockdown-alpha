@@ -312,6 +312,8 @@ struct FLDCombatActiveTerms
     double BlankFlightCmPerSec=0;
     int64 KineticDamageBp=0;
     int64 KineticPushBp=0;
+    // 王牌·E: this release is an E slot's and carries its native empowerment (SKILL.Ace*: shapes grown, push wall stun).
+    bool bAceEmpowered=false;
     // stat_scale knockback (rule B): the kick of the bags it leaves grows by this much (bp over x1; FLDCombatHit::KickPushBp).
     int64 TravelPushDeltaBp=0;
     // What grew this release's pushes (stat_scale knockback and its flat distance, charge, home_turf, "效果变大", K05): the
@@ -750,7 +752,14 @@ struct FLDCombatTrack
     int64 LastDurationMs=0;
     // 分期: the part of LastDurationMs the release added for its momentum shortfall (after haste); 0 otherwise.
     int64 LastInstallmentMs=0;
+    // Phase 2A: the slot's shortest reuse after its last release (release + SKILL.<Q|W|E>MinReuseSec; 0 = none). No cut,
+    // refund or refresh (CutReadyAt, RefreshReadyAt) brings ReadyAtMs before it.
+    int64 ReuseFloorAtMs=0;
     FGuid LastEffectId;
+    // A cooldown cut of AmountMs (LDCombatSourceRules::ReduceReadyAt with ReuseFloorAtMs).
+    LOCKDOWN_API void CutReadyAt(int64 NowMs, int64 AmountMs);
+    // "Ready now", or at ReuseFloorAtMs when that is later (LDCombatSourceRules::RefreshReadyAt).
+    LOCKDOWN_API void RefreshReadyAt(int64 NowMs);
 };
 
 struct FLDCombatDirectEntry

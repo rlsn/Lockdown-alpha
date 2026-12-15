@@ -106,6 +106,11 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
 - **参赛者阵亡**：死亡提交时移除角色并向所有在局客户端广播一次地面位置、法线和飞溅方向。本地通过 `特效_玩家阵亡` 运行 `NS_Blood_Hit1`，每个死亡实例在自己的地面落点生成一枚深度遮挡的血迹。当前视野控制整套系统的渲染，视野外的系统继续按资产时序运行，视野抵达时显示仍存续的血迹。
 - **白板技能按公开组合分层表现**（`LDCastLook`）：服务器把投送、元素、威胁标记、威胁档与范围随施法提示公开（`FLDObservedCastView`），效果模块到释放时刻才公开（`LDCastLook::PublicAt`）；
   本人按自己的构筑合成同一份。表现只按它取，不按牌、配方或技能 id，没有按组合单独做的资产；大小取合成后的几何。
+- **战术专精的施法染色**（Phase 2A，`LDCastLook::Tactical`，`Threat` 字节第 4 位，观察协议 43）：槽设为战术专精的释放由服务器标记（`LDCombatObservation`，按 `NonAttackActives`），
+  本人按自己的构筑同样标记；`LDHitVfx::CastLookOf` 把整段施法的默认墨色换成高明度青白 `LDHitVfx::TacticalTint`（护盾蓝提亮），原元素色降为点缀。
+  重档的热环仍按控制 / 位移标记着色。弹道本身（`FLDObservedProjectileView`）不带此标记，未染色——未实机验证。
+- **王牌·E 开放仪式**（仅本人，`LDHitFeel::AdvanceAceRite`，`ALDCharacter`）：同一局里第三个技能槽开放（R2）时在脚下播放升级的金色 `LevelUp` 身体事件；
+  此后第一次放 E 镜头向后推 10 cm（`LDHitFeel::AceRecoilKickCm`，减少效果时 ×0.45）。只复用现有资源，未实机验证。
 - **威胁档**（`LDCastLook::Compose`，阈值在 `content.json` 的 `PRESENTATION.Threat*`）：重 `Heavy` = 有控制或位移标记，或伤害占比 / 大范围伤害达到阈值；打击 `Strike` = 其余有伤害或区域的；无害 `None`。
 - **方向技能弹道的速度外观**（`FLDObservedProjectileView::FlightVisual` 第 2–3 位，服务器按整段弹速比该槽白板裸速与 `PRESENTATION.Flight*` 分档，`LDSkillCraft::FlightTierOf`）：
   只用现有资源参数化（`LDSliceVfx::FlightTierLookOf`，代理 `ALDObservedProjectileProxy::PresentFlightTier`）——重慢（低于 0.8×）飞行体横向加粗、沿途每 70 ms 在地面落一个小 `DustRing` 尘烟；标准（0.8×–1.25×）是原样的 `特效_方向技能_飞行`；

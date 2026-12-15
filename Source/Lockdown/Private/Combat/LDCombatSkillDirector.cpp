@@ -621,7 +621,7 @@ bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashCon
         {
             if (TargetKind==ELDVictimKind::Contender)
             {
-                Track->ReadyAtMs=NowMs;
+                Track->RefreshReadyAt(NowMs);
                 // Only the D dash gets its momentum back; a skill's dash gets its cooldown back and nothing else.
                 if (Dash.Source.Kind==ELDCombatSourceKind::Innate && Dash.PaidMomentumP2>0)
                 {
@@ -630,7 +630,7 @@ bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashCon
             }
             else
             {
-                Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Track->LastDurationMs/2);
+                Track->CutReadyAt(NowMs,Track->LastDurationMs/2);
             }
             MarkViewChanged(Body.Victim.EntityId);
             LedgerCardTriggered(Body, FName(TEXT("card_bump_reset")));

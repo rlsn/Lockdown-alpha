@@ -21,7 +21,8 @@ namespace LDCastLook
     };
     // The counterplay marks public from the windup on (FLDObservedCastView::Threat): the release moves the bodies it hits at
     // least the displacement threshold (a push, a pull or a swap, never which), or controls them (a stun). A charged windup also has a visible tell.
-    enum EThreat : uint8 { Displace = 1, Control = 2, ChargeWindup = 4 };
+    // Tactical: its slot is set to 战术专精 (no direct damage): every observer tints it the high-key cyan-white of a shield.
+    enum EThreat : uint8 { Displace = 1, Control = 2, ChargeWindup = 4, Tactical = 8 };
     // The threat tier of a release: harmless, a strike, or a heavy one (docs/systems/VFX.md, threat tiers).
     enum class ETier : uint8 { None, Strike, Heavy };
 
@@ -62,9 +63,10 @@ namespace LDCastLook
     inline ELDDemoElement MainElement(uint8 Packed) { return static_cast<ELDDemoElement>(LDObservation::MainElementOf(Packed)); }
 
     // The look of one release from its composed terms (AreaBp: the reshapes' area multiplier), the build cards on it and the
-    // caster's threat terms.
+    // caster's threat terms; bTactical marks a 战术专精 slot's release (EThreat::Tactical).
     LOCKDOWN_API FLDObservedCastView Compose(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, int64 AreaBp,
-        TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm = {});
+        TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm = {},
+        bool bTactical = false);
     // The look another observer may read at NowMs of a cast released at ReleaseAtMs: the modules wait for the release.
     inline FLDObservedCastView PublicAt(FLDObservedCastView Cast, int64 NowMs, int64 ReleaseAtMs)
     {

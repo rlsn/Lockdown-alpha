@@ -199,6 +199,33 @@ namespace LDCombatSourceRules
     // a cooling track ends AmountMs earlier but never before NowMs; MAX_int64 makes it ready now. A ready track
     // (ReadyAtMs <= NowMs) is unchanged and a non-positive amount changes nothing.
     LOCKDOWN_API int64 ReduceReadyAt(int64 ReadyAtMs, int64 NowMs, int64 AmountMs);
+    // The same cut that also stops at FloorAtMs, the slot's shortest reuse after its last release (FLDCombatTrack::
+    // ReuseFloorAtMs): a track never ends before it, and a cut never makes a track end later than it did.
+    LOCKDOWN_API int64 ReduceReadyAt(int64 ReadyAtMs, int64 NowMs, int64 AmountMs, int64 FloorAtMs);
+    // A refresh ("ready now") that still respects FloorAtMs: the track ends at the later of now and the floor, never later
+    // than it did.
+    LOCKDOWN_API int64 RefreshReadyAt(int64 ReadyAtMs, int64 NowMs, int64 FloorAtMs);
+    // The Q/W/E slot of a learned skill (LDProgression::CraftedSlot of its row; INDEX_NONE otherwise).
+    LOCKDOWN_API int32 SlotOf(const FLDDemoContentDefinitions& Content, FName DefinitionId);
+    // Its slot's shortest interval between two releases (SKILL.<Q|W|E>MinReuseSec; 0 outside a Q/W/E slot): no haste, cut,
+    // refund or refresh brings the next release of that slot closer to the last one.
+    LOCKDOWN_API int64 MinReuseMs(const FLDDemoContentDefinitions& Content, FName DefinitionId);
+    // 白板五维线性共鸣: the blank's own direct damage (its ap_ratio share RatioBp) reads every stat by the points invested in
+    // it, each point SKILL.BlankScale<Stat>PerPoint of ability power, plus the ability power the brains points do not explain
+    // (kill growth, timed buffs). All points in brains give RatioBp x AP as before; no point gives RatioBp x AP too.
+    // BrainsAPPerPointP2: the ability power one brains point gives (its stat row's APFlat).
+    LOCKDOWN_API int64 BlankScaleTermP2(const LDMilestones::FStatPoints& Points, const FLDProjectedAttributes& Final,
+        const FLDDemoSlotParameters& Slots, int64 BrainsAPPerPointP2, int64 RatioBp);
+    // The ability power one point of brains gives in this catalog (0 when the stat has none).
+    LOCKDOWN_API int64 BrainsAPPerPointP2(const FLDDemoContentDefinitions& Content);
+    // What a pushed body takes when a wall (never a body) stops its push: WallStunMs is the push's own wall stun (the
+    // knockback's, push_crash's and 王牌·E's native one, the largest kept), dealt as a true Stun. The one seam for wall impacts:
+    // Phase 2C's pinning (钉墙, a displacement extension that is not a Stun) joins this outcome.
+    struct FLDWallImpactOutcome
+    {
+        int64 StunMs=0;
+    };
+    LOCKDOWN_API FLDWallImpactOutcome WallImpactOutcome(int64 WallStunMs);
 
     // Skill charges: a skill that keeps N live placed objects of its own (N4 bags: the bag count; N2 fans: one) holds N
     // charges, so it can place them back to back; Y12 adds one per copy to both. Every other skill holds one.

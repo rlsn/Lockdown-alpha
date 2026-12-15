@@ -401,6 +401,8 @@ namespace LDHitVfx
         bool bElement = false;
     };
     LOCKDOWN_API FSkillLook CastLookOf(const FLDObservedCastView& Cast);
+    // 战术专精's cast tint (LDCastLook::Tactical): a high-key cyan-white, the shield's blue at full brightness.
+    inline const FLinearColor TacticalTint = FLinearColor(.72f, .95f, 1.f);
 
     // A visible skill effect (ELDObservedProjectileLook): a ground zone's looping particles (NS_LDZone) sized to its
     // radius, a flight's ribbon trail (NS_LDSwingTrail), and the bursts it lands, launches and ends with.

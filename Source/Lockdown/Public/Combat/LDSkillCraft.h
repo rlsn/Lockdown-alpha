@@ -14,11 +14,11 @@ class FLDCompileContent;
 //
 // The result never depends on the order the cards were installed or received in: every merge rule is commutative.
 // Copies of one card are separate cards, so a second copy adds its payload and its costs again.
-// The summed deltas (basis points over x1) the generic passive (delivery_amp) and a 非攻击 slot put into one learned release.
-// BuffBp: the self_buff stat amounts (a 非攻击 self skill's compensation, LDSkillCraft::AddNonAttack).
+// The summed deltas (basis points over x1) the generic passive (delivery_amp) and a 战术专精 slot put into one learned release.
+// BuffBp: the self_buff stat amounts; HealthBp: the health of the creations it leaves (bags and walls, link stakes).
 struct FLDSkillPassiveTerms
 {
-    int64 AreaBp=0, ReachBp=0, FlightBp=0, LifeBp=0, PushBp=0, HoldBp=0, RestoreBp=0, ZoneBp=0, BuffBp=0;
+    int64 AreaBp=0, ReachBp=0, FlightBp=0, LifeBp=0, PushBp=0, HoldBp=0, RestoreBp=0, ZoneBp=0, BuffBp=0, HealthBp=0;
 };
 
 // What a release sends travelling (LDSkillCraft::Carriers): the flies term's carriers. Recoil: the caster's own bounce off the
@@ -87,20 +87,19 @@ namespace LDSkillCraft
     // knock.
     LOCKDOWN_API uint8 CarriedBy(const FLDDemoEffectDefinition& Effect);
 
-    // 非攻击 (a Q/W/E slot's toggle, FLDLearnedActive::bNonAttack) on composed Values: every direct damage is zeroed (the
-    // base and ratios of damage, zone_damage, hp_damage and bleed; the hits still land with every other effect, elements,
-    // burn, rot and reactions included) and the momentum cost becomes the CostBp share of the composed cost (rounded up).
-    // The cooldown never changes.
+    // 战术专精 (a Q/W/E slot's toggle, FLDLearnedActive::bNonAttack) on composed Values: it replaces the slot's table. Every
+    // direct damage is zeroed (the base and ratios of damage, zone_damage, hp_damage and bleed; the hits still land with every
+    // other effect, elements, burn, rot and reactions included), the momentum cost becomes the CostBp share and the cooldown the
+    // CooldownBp share of the composed ones (both rounded up).
     LOCKDOWN_API void ApplyNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDDemoAbilityValues& Values);
 
-    // The compensation of a 非攻击 skill of Mode, added to its release's passive terms so it sums with delivery_amp into one
-    // factor per term: a Unit's cast range, a DirectionProjectile's cast range and flight speed, a
-    // GroundPoint's area, a Self skill's shield, heal and self_buff stats.
-    LOCKDOWN_API void AddNonAttack(const FLDDemoNonAttackParameters& Parameters, ELDDemoTargetMode Mode, FLDSkillPassiveTerms& Terms);
+    // The gain of a 战术专精 skill, the same on every delivery, added to its release's passive terms so it sums with delivery_amp
+    // into one factor per term: GainBp more shield and heal, area, push and pull distance, and creation health.
+    LOCKDOWN_API void AddNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDSkillPassiveTerms& Terms);
 
     // 势大力沉 (SKILL.Kinetic*): the whole steps of P.KineticStepBp SpeedCmPerSec stands above BlankCmPerSec (none at or below
     // it), the flight damage they add (KineticDamagePerStepBp each, at most FlightDamageCapBp) and the first contact's push
-    // (KineticPushPerStepBp each, at most KineticPushCapBp). SpeedCmPerSec leaves out what a 非攻击 slot adds.
+    // (KineticPushPerStepBp each, at most KineticPushCapBp).
     struct FKinetic
     {
         int64 Steps=0;

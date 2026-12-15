@@ -215,8 +215,11 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
             double LiveReach=0.;
             if (CastTerms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && CastRangeCm(*State,CastTerms.Target,LiveReach,CastError))
             { CastReach=LDCombatSourceRules::FlightRangeCm(CastTerms.Target.Mode,CastTerms.Values,LiveReach); }
+            // 战术专精: the release of a slot set to it is tinted for every observer (LDCastLook::Tactical).
+            const bool bTactical=CastSource.Kind==ELDCombatSourceKind::Learned
+                && CastRecord->Projection.NonAttackActives.Contains(CastSource.DefinitionId);
             InOut.ActionCast=LDCastLook::PublicAt(LDCastLook::Compose(CastTerms.Target,CastTerms.Values,10000,
-                BuildCardsOn(CastSource.DefinitionId),Threat,CastReach),NowMs,Cue.ImpactAtMs);
+                BuildCardsOn(CastSource.DefinitionId),Threat,CastReach,bTactical),NowMs,Cue.ImpactAtMs);
         }
         else { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_CAST_LOOK_UNAVAILABLE %s %s"),*CastSource.DefinitionId.ToString(),*CastError); }
     }
