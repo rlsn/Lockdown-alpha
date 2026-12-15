@@ -2449,7 +2449,7 @@ namespace LDBuildPrimitivesTests
 // One real ReleaseAbility of Active on Q, with the body's installed projection as its record's build, from a bar of
 // StartMomentumP2.
 bool ReleaseOnQ(FAutomationTestBase& Test, FFixture& F, const FLDCombatBodyRef& Ref, const TCHAR* Active,
-    int64 StartMomentumP2 = 10000, FVector Direction = FVector::ForwardVector)
+    int64 StartMomentumP2 = 10000)
 {
     FLDBodyCombatState& Body = F.Body(Ref);
     FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Ref.Victim.EntityId);
@@ -2462,7 +2462,7 @@ bool ReleaseOnQ(FAutomationTestBase& Test, FFixture& F, const FLDCombatBodyRef& 
     Action.Kind = ELDCombatActionKind::Ability;
     Action.Entry = ELDCombatEntry::Q;
     Action.Source = SourceOf(ELDCombatSourceKind::Learned, Active);
-    Action.Direction = Direction;
+    Action.Direction = FVector::ForwardVector;
     ELDCombatReject Reject = ELDCombatReject::None;
     FString Error;
     if (!FAccess::ReleaseAbility(*F.Driver, F.Actor(Ref), Body, Action, Reject, Error) || Reject != ELDCombatReject::None)
@@ -3822,8 +3822,9 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         || !FLDShowdownParameters::FromContent(F.Catalog->Get().Parameters, Mode.ShowdownRules, Error))
     { Test.AddError(Error); return false; }
     F.Origin = Binding->Position;
-    FCollisionShape Capsule;
-    if (!ULDMapRegistry::ContentCapsule(*F.Catalog, Capsule, Error)) { Test.AddError(Error); return false; }
+    auto* Attacker = F.World->SpawnActor<ALDPlayerController>();
+    auto* Defender = F.World->SpawnActor<ALDPlayerController>();
+    if (!Attacker || !Defender) { Test.AddError(TEXT("Missing delivery controllers")); return false; }
     const auto& P = Mode.ShowdownRules;
     const FLDTurfGate Gate{GateId, FVector2D(F.Origin), P.DeliveryRadiusCm};
     Mode.GameState = F.World->SpawnActor<ALDGameState>();
@@ -3839,13 +3840,16 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
     const FCard Snare{TEXT("build_snare"), ELDCardTargetKind::Skill, FName(Q)};
     const FCard Skid{TEXT("build_skid"), ELDCardTargetKind::Skill, FName(Q)};
     const FCard Juggle{TEXT("build_juggle"), ELDCardTargetKind::Skill, FName(Q)};
-    const auto Trial = [&](const TCHAR* Label, const TArray<FCard>& Cards, double Offset, bool bShield, bool bScores)
+    enum class EFollow { None, React, SetUp };
+    int64 PlainFollowP2 = 0, PlainGroundP2 = 0;
+    const auto Trial = [&](const TCHAR* Label, TArray<FCard> Cards, double Offset, bool bShield, bool bScores,
+        const TCHAR* Defence = nullptr, EFollow Follow = EFollow::None)
     {
         const auto Caster = F.AddBody(), Target = F.AddBody();
         const FGuid Id = Target.Victim.EntityId;
         ON_SCOPE_EXIT
         {
-            Mode.Lives.Reset(); Mode.CaptureTracks.Reset(); Mode.RosterOrder.Reset();
+            ResetObservation(Mode); Mode.CaptureTracks.Reset(); Mode.RosterOrder.Reset();
             ClearWorld(Driver);
             for (const auto& Ref : {Caster, Target})
             {
@@ -3856,12 +3860,35 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
             }
         };
         for (const auto& Ref : {Caster, Target})
-        { F.Actor(Ref).GetCapsuleComponent()->SetCapsuleSize(Capsule.GetCapsuleRadius(), Capsule.GetCapsuleHalfHeight()); }
+        { if (!F.Actor(Ref).ConfigureDemoMovement(*F.Catalog, Error)) { Test.AddError(Error); return false; } }
         F.Place(Caster, 400. - Offset, 0.);
         F.Place(Target, -Offset, 0.);
-        // ReleaseOnQ skips admission, which normally faces the caster along the aim (also the fallback at point contact).
-        F.Actor(Caster).SetActorRotation((-FVector::ForwardVector).Rotation());
-        if (!InstallCards(Test, F, Caster, 6, Cards) || !InstallCards(Test, F, Target, 16, {})) { return false; }
+        TArray<FLDObservedUnitView> Units;
+        if (!BindReactionObserver(Mode, *Attacker, {{Caster, &F.Actor(Caster)}, {Target, &F.Actor(Target)}}, Error, &Units)
+            || Units.Num() != 1) { Test.AddError(TEXT("No observed carrier: ") + Error); return false; }
+        Mode.AuthorityStep.Match = Mode.MatchContext;
+        Mode.Contenders.Add(Defender).Session = Id;
+        const bool bSnare = Cards.ContainsByPredicate([](const FCard& Card) { return FName(Card.Id) == TEXT("build_snare"); });
+        const bool bJuggle = Cards.ContainsByPredicate([](const FCard& Card) { return FName(Card.Id) == TEXT("build_juggle"); });
+        const bool bLock = bSnare && Defence;
+        const TCHAR* Host = bLock ? TEXT("craft_q_targeted") : Q;
+        const TCHAR* W = Follow == EFollow::SetUp ? TEXT("craft_w_ground") : TEXT("craft_w_directional");
+        for (FCard& Card : Cards) { Card.Active = FName(Host); }
+        const TCHAR* Self = TEXT("craft_q_self");
+        TArray<FCard> Protection;
+        if (Defence) { Protection.Add({Defence, ELDCardTargetKind::Skill, FName(Self)}); }
+        if (!InstallCards(Test, F, Caster, 6, Cards) || !InstallCards(Test, F, Target, 16, Protection)) { return false; }
+        const auto Equip = [&](const FLDCombatBodyRef& Ref, const TCHAR* Active, ELDCombatEntry Entry)
+        {
+            auto& Record = Driver.Records.FindChecked(Ref.Victim.EntityId);
+            Record.Projection = F.Body(Ref).AttributeProjection;
+            Record.Build.Actives.Add({FName(Active), Entry});
+            TrackOf(F, Ref, Active, 0);
+            F.Body(Ref).Resources.MomentumP2 = F.Catalog->Get().Parameters.Momentum.MaxP2;
+        };
+        Equip(Caster, Host, ELDCombatEntry::Q);
+        if (Follow != EFollow::None) { Equip(Caster, W, ELDCombatEntry::W); }
+        if (Defence) { Equip(Target, Self, ELDCombatEntry::Q); }
         auto& Victim = F.Body(Target);
         Victim.Resources.HpP2 = Victim.Resources.MaxHpP2 = Victim.AttributeProjection.Final.MaxHPP2;
         if (bShield)
@@ -3895,7 +3922,9 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         TArray<FLDTurfEvent> Events;
         Rush.Mint(Id, F.Foot(Target), Start, Events);
         const int64 Due = Start + P.DeliverMs;
-        int64 HitAt = 0, BrokenAt = 0;
+        int64 HitAt = 0, BrokenAt = 0, FollowAt = 0, FollowDamage = 0, Granted = 0;
+        uint64 Sequence = 0;
+        const bool bVanish = Defence && FName(Defence) == TEXT("build_vanish");
         double PushCm = 0;
         for (int64 At = Start; At <= Due; At += 50)
         {
@@ -3910,18 +3939,58 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
                     }
                     return true;
                 }, Error)
-                || !Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Actions, [&](const auto&)
-                    { return At != Start + 1950 || ReleaseOnQ(Test, F, Caster, Q, F.Catalog->Get().Parameters.Momentum.MaxP2, -FVector::ForwardVector); }, Error)
+                || !Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Actions, [&](const auto& Permit)
+                {
+                    const int64 Time = At - Start;
+                    const bool bDefend = Defence && Time == 1750;
+                    const bool bFollow = (Follow == EFollow::React && Time == 2050) || (Follow == EFollow::SetUp && Time == 1450);
+                    if (bFollow || Time == (bSnare && !bLock ? 1650 : 1750))
+                    {
+                        const auto Press = [&](const FLDCombatBodyRef& Ref, ELDCombatTargetKind Kind)
+                        {
+                            auto& Record = Driver.Records.FindChecked(Ref.Victim.EntityId);
+                            FLDCombatActionRequest Request;
+                            Request.Generation = Mode.MatchContext.Generation;
+                            Request.Life = Ref.Victim.Life;
+                            Request.DirectSequence = ++Sequence;
+                            Request.ExpectedSourceRevision = Record.SourceRevision;
+                            Request.Entry = bFollow ? ELDCombatEntry::W : ELDCombatEntry::Q;
+                            Request.Target.Kind = Kind;
+                            if (Kind == ELDCombatTargetKind::Unit)
+                            { Request.Target.Observed = Units[0].Handle; Request.Target.ObservationEpoch = Units[0].ObservationEpoch; }
+                            else if (Kind == ELDCombatTargetKind::Point) { Request.Target.Point = F.Foot(Target) - FVector(100., 0., 0.); }
+                            else { Request.Target.Direction = Ref == Caster ? -FVector::ForwardVector : FVector::ForwardVector; }
+                            FLDCombatActionReceipt Receipt;
+                            if (!Driver.ProcessDirect(Record, Request, Permit, Receipt, Error)) { return false; }
+                            if (Receipt.Reject != ELDCombatReject::None)
+                            { Error = FString::Printf(TEXT("Input refused: %d"), int32(Receipt.Reject)); return false; }
+                            Driver.StoreReceipt(Record, Request, Receipt);
+                            return true;
+                        };
+                        if (bDefend && !Press(Target, ELDCombatTargetKind::Self)) { return false; }
+                        if (!Press(Caster, bFollow && Follow == EFollow::SetUp ? ELDCombatTargetKind::Point
+                            : bLock ? ELDCombatTargetKind::Unit : ELDCombatTargetKind::Direction)) { return false; }
+                    }
+                    return Driver.ReleaseDue(Permit, Error);
+                }, Error)
                 || !Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Effects, [&](const auto&)
                 {
-                    if (!AdvanceProjectiles(Driver, Error))
+                    if (!AdvanceSkillContent(Driver, At, Error) || !AdvanceProjectiles(Driver, Error) || !Driver.AdvanceCards(At, Error))
                     {
                         Test.AddError(FString::Printf(TEXT("Shot from %s toward %s, sight %s to %s"), *F.Foot(Caster).ToString(),
                             *F.Foot(Target).ToString(), *Mode.Vision->Sight.MinCm().ToString(), *Mode.Vision->Sight.MaxCm().ToString()));
                         return false;
                     }
-                    if (const auto* Hit = PendingOn(F, Target)) { HitAt = At; PushCm = Hit->KnockbackCm; }
-                    return ApplyPendingHits(Driver, At, Error);
+                    Granted = FMath::Max(Granted, Victim.Resources.ShieldP2);
+                    const int64 Before = Victim.Resources.HpP2;
+                    if (const auto* Hit = PendingOn(F, Target))
+                    {
+                        if (Hit->Source.DefinitionId == FName(W)) { FollowAt = At; }
+                        else { HitAt = At; PushCm = Hit->KnockbackCm; }
+                    }
+                    if (!ApplyPendingHits(Driver, At, Error)) { return false; }
+                    if (FollowAt == At) { FollowDamage = Before - Victim.Resources.HpP2; }
+                    return true;
                 }, Error)
                 || !Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Capture, [&](const auto& Permit)
                     { return Mode.ExecuteCapturePhase(Permit, Error); }, Error)
@@ -3933,8 +4002,31 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         }
         const double Radius = FVector::Dist2D(F.Foot(Target), F.Origin);
         Test.AddInfo(FString::Printf(TEXT("%s: offset=%.1f push=%.2f radius=%.2f hit=%lld break=%lld score=%d shield=%lld"),
-            Label, Offset, PushCm, Radius, HitAt - Start, BrokenAt ? BrokenAt - Start : -1, Rush.GetScore(Id), Victim.Resources.ShieldP2));
-        Test.TestEqual(TEXT("Contact after two seconds of reading"), HitAt - Start, int64(2000));
+            Label, Offset, PushCm, Radius, HitAt ? HitAt - Start : -1, BrokenAt ? BrokenAt - Start : -1, Rush.GetScore(Id), Victim.Resources.ShieldP2));
+        if (bVanish)
+        {
+            const auto& Recent = Driver.Records.FindChecked(Caster.Victim.EntityId).Recent;
+            Test.TestTrue(TEXT("Retreat breaks an admitted lock but exits the gate"), !HitAt && Radius > Gate.RadiusCm
+                && !Recent.IsEmpty() && Recent.Last().Receipt.Reject == ELDCombatReject::LockMissBroken);
+        }
+        else { Test.TestEqual(TEXT("Contact after two seconds of reading"), HitAt - Start, int64(2000)); }
+        if (Defence && FName(Defence) == TEXT("build_guard")) { Test.TestTrue(TEXT("Guard gives a real shield"), Granted > 0); }
+        if (Follow != EFollow::None)
+        {
+            Test.AddInfo(FString::Printf(TEXT("%s: follow=%lld after push, damageP2=%lld, momentumP2=%lld"), Label,
+                FollowAt - HitAt, FollowDamage, F.Body(Caster).Resources.MomentumP2));
+            Test.TestTrue(TEXT("The second skill lands"), FollowAt > HitAt && FollowDamage > 0);
+            const bool bEarly = Follow == EFollow::SetUp;
+            int64& Plain = bEarly ? PlainGroundP2 : PlainFollowP2;
+            if (!bJuggle) { Plain = FollowDamage; }
+            else
+            {
+                Test.TestTrue(TEXT("Only the airborne follow-up adds a second push"),
+                    Victim.KnockbackSerial == (bEarly ? 2 : 1));
+                Test.TestTrue(TEXT("Compare the same delivery with and without juggle"),
+                    Plain > 0 && (bEarly ? FollowDamage > Plain : FollowDamage == Plain));
+            }
+        }
         Test.TestTrue(Label, bScores ? Rush.GetScore(Id) == 1 && !BrokenAt : Rush.GetScore(Id) == 0 && BrokenAt && Rush.IsCarrying(Id));
         if (bShield) { Test.TestTrue(TEXT("The shield still qualifies after damage"), Driver.HoldsChannelAgainstControl(Id)); }
         if (PushCm > 0 && !bScores) { Test.TestTrue(TEXT("Only actual exit breaks a push"), BrokenAt > HitAt && Radius > Gate.RadiusCm); }
@@ -3951,7 +4043,18 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         && Trial(TEXT("Shield holds the snare"), {Snare}, 0., true, true)
         && Trial(TEXT("Shield cannot hold an exit"), {Heavy, Run}, 30., true, false)
         && Trial(TEXT("Heavy with skid"), {Heavy, Skid}, 0., false, false)
-        && Trial(TEXT("Heavy with juggle, no follow-up"), {Heavy, Juggle}, 0., false, true);
+        && Trial(TEXT("Heavy with juggle, no follow-up"), {Heavy, Juggle}, 0., false, true)
+        && Trial(TEXT("Stance vs push"), {Heavy}, 100., false, true, TEXT("build_stance"))
+        && Trial(TEXT("Stance vs locked stun"), {Snare}, 0., false, false, TEXT("build_stance"))
+        && Trial(TEXT("Guard vs push"), {Heavy}, 100., false, false, TEXT("build_guard"))
+        && Trial(TEXT("Guard vs locked stun"), {Snare}, 0., false, false, TEXT("build_guard"))
+        && Trial(TEXT("Guard vs damage"), {}, 0., false, true, TEXT("build_guard"))
+        && Trial(TEXT("Retreat vs locked stun"), {Snare}, 0., false, false, TEXT("build_vanish"))
+        && Trial(TEXT("Reaction W baseline"), {Heavy}, 0., false, true, nullptr, EFollow::React)
+        && Trial(TEXT("Reaction W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::React)
+        && Trial(TEXT("Precast W baseline"), {Heavy}, 0., false, true, nullptr, EFollow::SetUp)
+        && Trial(TEXT("Precast W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::SetUp)
+        && Trial(TEXT("Precast W juggle off centre"), {Heavy, Juggle}, 30., false, false, nullptr, EFollow::SetUp);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfDeliveryCardsTest, "Lockdown.Rules.TurfRush.DeliveryCards",
