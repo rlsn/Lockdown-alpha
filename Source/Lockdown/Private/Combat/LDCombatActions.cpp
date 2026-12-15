@@ -1,7 +1,6 @@
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDSkillCraft.h"
 #include "Framework/LDPacingTypes.h"
-#include "Character/LDImpactFx.h"
 #include "World/LDBreakableProp.h"
 #include "LDPropHits.h"
 #include "Combat/LDCombatCues.h"
@@ -2848,7 +2847,7 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         Projectile.SourceMaxHPP2=Template.SourceMaxHPP2;
         Projectile.OriginCm=FootOf(Actor);
         Projectile.Direction=Action.Direction;
-        Projectile.SpeedCmPerSec=LDCA::ToDouble(TargetDef.ProjectileSpeedCmPerSec);
+        Projectile.SpeedCmPerSec=LDCombatSourceRules::FlightSpeedCmPerSec(TargetDef,Terms.Values);
         if (!CastRangeCm(Body,TargetDef,Projectile.RangeCm,Error)) { return false; }
         Projectile.RangeCm=LDCombatSourceRules::FlightRangeCm(TargetDef.Mode,Terms.Values,Projectile.RangeCm);
         Projectile.RadiusCm=LDCA::ToDouble(TargetDef.ProjectileRadiusCm);
@@ -2870,11 +2869,8 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         // A build card's flight shape (speed, radius, reach factors), its return and its wall bounces.
         if (const FLDDemoEffectDefinition* Shape=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::Flight))
         {
-            Projectile.SpeedCmPerSec*=double(Shape->MultiplierBp)/10000.;
             Projectile.RadiusCm*=double(Shape->RatioBp)/10000.;
         }
-        // All shots in this cast share the speed chosen on the original Niagara system.
-        if (Projectile.bSkillProjectile) { Projectile.SpeedCmPerSec=ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec(); }
         Projectile.bReturn=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
         Projectile.bCarry=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileCarry)!=nullptr;
         if (const FLDDemoEffectDefinition* Walls=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::WallBounce)) { Projectile.WallBounces=Walls->Count; }
@@ -2900,8 +2896,8 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
 #if WITH_DEV_AUTOMATION_TESTS
             if (FParse::Param(FCommandLine::Get(), TEXT("LDFanDuel")))
             {
-                UE_LOG(LogLDCombat, Log, TEXT("LD_FAN_LAUNCH t=%lld flight=%s owner=%s origin=%s dir=%s speed=%.2f range=%.2f"),
-                    NowMs, *Copy.FlightId.ToString(), *Copy.SourceEntity.ToString(), *Copy.OriginCm.ToString(), *Copy.Direction.ToString(), Copy.SpeedCmPerSec, Copy.RangeCm);
+                UE_LOG(LogLDCombat, Log, TEXT("LD_FAN_LAUNCH t=%lld flight=%s owner=%s origin=%s dir=%s speed=%.2f range=%.2f frame=%llu"),
+                    NowMs, *Copy.FlightId.ToString(), *Copy.SourceEntity.ToString(), *Copy.OriginCm.ToString(), *Copy.Direction.ToString(), Copy.SpeedCmPerSec, Copy.RangeCm, GFrameCounter);
             }
 #endif
             Projectiles.Add(MoveTemp(Copy));

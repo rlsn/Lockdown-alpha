@@ -17,6 +17,11 @@ def centimeters(value):
     return value["numerator"] / value["denominator"]
 
 reach = centimeters(skill["target"]["range"])
+# The fan fixture has no speed cards. Its optional Niagara override must not change the release.
+flight = skill["target"]["projectile_speed"]
+if flight["unit"] != "cm/s":
+    raise ValueError(f"Expected centimetres per second, got {flight}")
+speed = flight["numerator"] / flight["denominator"]
 basic_reach = centimeters(catalog["parameters"]["UNIT.BasicAttackRangeCm"])
 roles = ("Host", "Client1", "Client2")
 errors = []
@@ -71,8 +76,8 @@ for index, ((start, owner), volley) in enumerate(sorted(batches.items())):
     if not ready:
         errors.append(f"{owner}: missing setup for round {trial}")
         continue
-    speed = float(ready["authored"])
-    check(speed > 0 and (requested_speed is None or math.isclose(speed, requested_speed)), f"{owner}: authored speed {speed}")
+    authored = float(ready["authored"])
+    check(authored > 0 and (requested_speed is None or math.isclose(authored, requested_speed)), f"{owner}: authored speed {authored}")
     check(math.isclose(float(ready["basicrange"]), basic_reach, abs_tol=.1), f"{owner}: unexpected current basic attack reach")
     check(abs(float(ready["hudrange"]) - reach) <= .5, f"{owner}: HUD skill reach must equal authored skill reach {reach}")
     check(len(volley) == 3, f"{owner} at {start}: fan count")
@@ -124,16 +129,30 @@ focus = [row for row in shots if row["trial"] == 2 and row["victim"]]
 check(len(focus) >= 3 and len({r["finish"] for r in focus}) < len(focus), "No overlapping fan contacts in focused fire")
 pull = folder.name.endswith("-Pull")
 expected_assets = {"NS_Perfect_Projectile1"}
+launch_frames = {r["flight"]: r["frame"] for r in launch}
+server_contacts = [r for r in arena if r["event"] == "CONTACT"]
 views_summary = {}
 for role, rows in views.items():
     bursts = [r for r in rows if r["event"]=="BURST"]
     contacts = [r for r in rows if r["event"]=="IMPACT"]
     retired = [r for r in rows if r["event"]=="RETIRE"]
     check(len(contacts)==len(bursts)==sum(map(len,round_hits.values())), f"{role}: missing or extra bursts")
-    check(len(retired) == len(contacts) and all(r["existed"] == "1" for r in retired), f"{role}: a visible hit in the open arena missed its launch or retirement")
-    for r in retired:
+    check(len(retired) == len(contacts) == len(server_contacts), f"{role}: missing impact retirement")
+    for r, contact in zip(retired, server_contacts):
+        # Vision publishes after all substeps. A flight consumed in its launch frame has no authorized handle.
+        same_frame = launch_frames[contact["flight"]] == contact["frame"]
+        check((r["handle"] == "0"*32) == same_frame and r["existed"] == ("0" if same_frame else "1"),
+              f"{role}: unexpected flight authorization or missing proxy for {contact['flight']}")
         check(r["hidden"]=="1" and not any(draw["event"]=="DRAW" and draw["handle"]==r["handle"] and int(draw["frame"])>int(r["frame"]) for draw in rows), f"{role}: consumed projectile reappeared")
     draws = [r for r in rows if r["event"]=="DRAW"]
+    # The emitter origin offsets its internal motion, even when its speed differs from the authorized path.
+    core_speeds = {r["round"]: float(r["authored"]) for r in rows if r["event"] == "READY"}
+    for draw in draws:
+        core = core_speeds.get(draw["round"])
+        age = float(draw["age"])
+        offset = math.dist(xyz(draw, "at"), xyz(draw, "head"))
+        check(core is not None and abs(offset - core * age) <= .1 + core * .000005,
+              f"{role}: flight core detached from observed head at frame {draw['frame']}")
     seen_assets = {r.get("asset", "") for r in draws}
     check(seen_assets == expected_assets, f"{role}: drawn flight assets {seen_assets}, expected {expected_assets}")
     miss_handles = {r["handle"] for r in draws if r["round"]=="0"}

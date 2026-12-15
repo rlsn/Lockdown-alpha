@@ -174,6 +174,7 @@ public:
     void ReportOwnStatusRects(TArray<FSlateRect> AbsoluteRects) const {OwnStatusHitRects=MoveTemp(AbsoluteRects);}
     // LDHUD::SelfIconsNotice: "状态同步中" in place of the marks while the own projection is missing; painted, never hit-tested.
     const FString& GetOwnStatusNotice() const {return OwnStatusNotice;}
+    const LDHUD::FTurfDefense& GetTurfDefense() const {return TurfDefense;}
     UPROPERTY() TObjectPtr<ULDMinimap> Minimap;
     // The normal main panels (VISION_AND_UI navigation) with DevTestPanel below. The HUD owns them; ULDUIRoot opens one at a
     // time. ChoicesPanel is the 构筑 panel: open, the build ring is open; it holds the offer, rest service and shop commands.
@@ -598,6 +599,7 @@ private:
     // name, the flag's state line (the circle head) and its bar.
     // The final field's top-centre bar (LDHUD::TurfBar), painted by PaintMoments.
     LDHUD::FTurfBarView TurfBarView;
+    LDHUD::FTurfDefense TurfDefense;
     // 盾在人在 on the own spray or delivery bar of the top-centre turf bar.
     LDHUD::EChannelShield TurfChannelShield=LDHUD::EChannelShield::None;
     // The match and field segment whose hotspot was announced (DailyReveal), and the own turf spray's playing loop.

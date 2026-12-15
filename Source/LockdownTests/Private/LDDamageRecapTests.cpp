@@ -11,6 +11,7 @@
 #include "Internationalization/StringTableRegistry.h"
 #include "Misc/AutomationTest.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDResultReport.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIIcons.h"
 #include "Vision/LDViewTypes.h"
@@ -641,9 +642,23 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
             && Seat.Lines.Num() == LDDamageRecap::SeatLines && Seat.Lines[0].DamageP2 == 2000 && Seat.RestP2 == 1200 + 1100 + 1000);
         FLDDamageSummaryView Shared = Summary;
         Shared.Seats = {Seat};
+        FLDResultView PageResult = Result;
+        PageResult.Rows.AddDefaulted_GetRef().ContenderId = Killer;
+        PageResult.Rows.AddDefaulted_GetRef().ContenderId = Rival;
+        ULDResultReport* Page = NewObject<ULDResultReport>();
+        Shared.Lines = {Line(FGuid(), Bolt, 8000), Line(FGuid(), Basic, 2000)};
+        Page->Present(PageResult, Killer, Shared, nullptr);
+        TArray<FString> Names, Percents;
+        TArray<float> Widths;
+        TestTrue(TEXT("An 80 percent leader fills only 80 percent of the report track"),
+            Page->SourcesOf(Killer, Names, Percents, &Widths) && Widths.Num()==2 && Percents[0]==TEXT("80%")
+            && FMath::IsNearlyEqual(Widths[0],148.f*.8f));
         View = LDHUD::SeatDamageSummary(Shared, Result, Rival, nullptr);
         int64 AllP2 = 0;
         for (const FLDDamageLine& Each : Totals) { AllP2 += Each.DamageP2; }
+        TestTrue(TEXT("The other column uses the same track and includes undisplayed damage in its denominator"),
+            Page->SourcesOf(Rival, Names, Percents, &Widths) && Widths.Num()==4
+            && FMath::IsNearlyEqual(Widths[0],148.f*2000.f/float(AllP2),.001f));
         TestTrue(TEXT("Another seat's breakdown counts its summed rest in the total and the last cell"),
             View.bAvailable && View.Heading == FString::Printf(TEXT("造成的伤害 %lld"), AllP2 / 100)
             && View.Rows.Num() == LDHUD::DamageSummarySourcesMax && View.Rows.Last().StartsWith(TEXT("其他 ")));

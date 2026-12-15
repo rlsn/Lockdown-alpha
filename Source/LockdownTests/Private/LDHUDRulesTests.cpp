@@ -697,6 +697,32 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
     Carrying.Emblems[0].DeliverDueAtMs=5000;
     const LDHUD::FTurfBarView In=LDHUD::TurfBar(Carrying,Self,SeatOf,true,4000,&Feet);
     TestTrue(TEXT("Inside the gate the delivery is the own channel bar"),In.bDelivering&&In.bOwnChannel&&FMath::IsNearlyEqual(In.OwnProgress,.5f)&&In.Distance.IsEmpty());
+    Carrying.Emblems[0].DeliverDueAtMs=0;Carrying.Emblems[0].bDeliverHeld=true;Carrying.Emblems[0].DeliverKeptMs=1000;
+    const auto HeldRead=LDHUD::TurfBar(Carrying,Self,SeatOf,true,4000,&Feet);
+    TestTrue(TEXT("A held carrier keeps the half-read channel"),HeldRead.bOwnChannel&&HeldRead.bOwnFrozen&&FMath::IsNearlyEqual(HeldRead.OwnProgress,.5f));
+    {
+        FLDOwnerState Defender;Defender.Match=Public.Generation;Defender.ContenderId=Self;Defender.Life=1;Defender.LifePhase=ELDLifePhase::Alive;
+        LDHUD::FTurfDefense Defense;
+        const FVector Edge=Gate.CentreCm+FVector(Gate.RadiusCm,0.,500.);
+        const auto Note=[&](const FVector* At){return FString(Defense.Observe(Public,Defender,At,4000));};
+        Emblem.bDeliverHeld=true;
+        Defender.ProtectedUntilMs=4001;
+        TestTrue(TEXT("Protected defenders do not claim a hold"),Note(&Edge).IsEmpty());
+        Defender.ProtectedUntilMs=4000;
+        TestTrue(TEXT("No pawn or outside the gate gives no hold"),Note(nullptr).IsEmpty()&&Note(&Feet).IsEmpty());
+        TestTrue(TEXT("A hold at zero progress includes the XY boundary"),Note(&Edge)==LDTerms::TurfInterceptHeld);
+        TestTrue(TEXT("Leaving while another defender holds is not a resume"),Note(&Feet).IsEmpty());
+        Emblem.bDeliverHeld=false;Emblem.DeliverDueAtMs=5500;
+        TestTrue(TEXT("The observed read resumes after leaving"),Note(&Feet)==LDTerms::TurfInterceptResumed);
+        Emblem.DeliverDueAtMs=0;
+        TestTrue(TEXT("An interrupted read clears the notice"),Note(&Feet).IsEmpty());
+        Emblem.DeliverDueAtMs=5500;
+        TestTrue(TEXT("A fresh read after a break is not a resume"),Note(&Edge).IsEmpty());
+        Emblem.DeliverDueAtMs=0;Emblem.bDeliverHeld=true;Note(&Edge);
+        ++Defender.Life;Emblem.bDeliverHeld=false;Emblem.DeliverDueAtMs=5500;
+        TestTrue(TEXT("A new life does not inherit the hold"),Note(&Feet).IsEmpty());
+        Emblem.DeliverDueAtMs=0;
+    }
 
     // State 4: the emblem lies on the ground: pick it up where it fell.
     FLDPublicMatchView Ground=Public;Ground.Emblems[0].Carrier.Invalidate();Ground.Emblems[0].PositionCm=FVector(300.,0.,0.);

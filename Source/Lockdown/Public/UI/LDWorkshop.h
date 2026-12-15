@@ -9,6 +9,7 @@
 #include "LDWorkshop.generated.h"
 
 class ULDChoicesPanel;
+class ULDControlSettings;
 class ULDComponentStorage;
 class ULDStatBar;
 class UTexture2D;
@@ -65,6 +66,8 @@ public:
         FString StatKey;
         // The build page's key (B): the closed chip names it where the build can change.
         FString BuildKey;
+        TArray<FString> PickHints;
+        LOCKDOWN_API void SetPickHints(const ULDControlSettings& Controls);
         TArray<FLDCombatAttributeRowView> Attributes;
         // The rest's index (R0..R3) in a rest, else INDEX_NONE.
         int32 RestIndex=INDEX_NONE;
@@ -252,11 +255,12 @@ private:
     static bool KeepsTreeOpen(EHit Kind){return Kind==EHit::Choice||Kind==EHit::Toggle||Kind==EHit::Deliveries;}
     // A drag released or held over this part lands on its host's row (the skill icon is part of the row).
     static bool IsRowTarget(EHit Kind){return Kind==EHit::Row||Kind==EHit::Installed||Kind==EHit::Deliveries;}
-    // The batch the player opened by its head last (it keeps its room when the others fold), and the batch keys 1/2/3 take:
+    // The batch the player opened by its head last (it keeps its room when the others fold), and the batch the pick keys take:
     // the first shown open on the current page (INDEX_NONE: none).
     FGuid OpenedOffer;
     bool bFollowOpened=false;
     int32 KeyBatch() const;
+    FString PickHint(const FHit& Hit) const;
     // Motion: when the page closed (it slides out), the last time an animation started (the HUD keeps presenting until then).
     double ClosedAt=-1.;
     double AnimUntil=-1.;

@@ -358,6 +358,14 @@ namespace LDCombatCardsDetail
         const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error, const FLDProjectedAttributes* ScaleFinal=nullptr);
 }
 
+double LDCombatSourceRules::FlightSpeedCmPerSec(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values)
+{
+    const double Speed=LDCombatCardsDetail::Cm(Target.ProjectileSpeedCmPerSec);
+    const auto* Flight=Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp()==ELDDemoEffectOp::Flight; });
+    return Flight ? Speed*(double(Flight->MultiplierBp)/10000.) : Speed;
+}
+
 bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
     const FLDDemoContentSnapshot* Snapshot, FLDCombatActiveTerms& Terms, FString& Error, const FLDProjectedAttributes* ScaleFinal)
 {

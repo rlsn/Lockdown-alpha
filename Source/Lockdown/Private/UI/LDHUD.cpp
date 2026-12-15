@@ -2369,6 +2369,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     if(!bShow)
     {
         if(Workshop){Workshop->Present(ULDWorkshop::FInput());}
+        TurfDefense={};
         if(Storage){Storage->Present(nullptr,O.Match,LDProgression::EMatchStage::Closed,O.LifePhase,nullptr,false);}
         for(UWidget* Hidden:{static_cast<UWidget*>(TargetCard.Get()),static_cast<UWidget*>(DeathBanner.Get()),static_cast<UWidget*>(PersonalLaneBox.Get()),
             static_cast<UWidget*>(EventFeedPanel.Get()),static_cast<UWidget*>(RestActionsPanel.Get()),static_cast<UWidget*>(UndoPanel.Get()),
@@ -2455,6 +2456,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const FVector OwnFeet=OwnPawn?OwnPawn->GetActorLocation():FVector::ZeroVector;
         TurfBarView=bOwnMatch?LDHUD::TurfBar(Public,O.ContenderId,[&Lobby](const FGuid& Id){return LDHUD::SeatOf(Lobby,Id);},bClock,NowMs,
             OwnPawn?&OwnFeet:nullptr):LDHUD::FTurfBarView();
+        const TCHAR* Defense=TurfDefense.Observe(Public,O,bClock&&OwnPawn?&OwnFeet:nullptr,NowMs);
+        if(*Defense){TurfBarView.Head=Defense;}
     }
     {
         // The own channel's hold shield breaking (盾在人在 lost) sounds once as it turns from held to broken.
@@ -3136,6 +3139,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         In.Attributes=OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>();
         In.RestIndex=bRestPhase?int32(Public.Timeline.RestIndex):INDEX_NONE;
         In.bReadOnly=BuildStage==LDProgression::EMatchStage::Closed;
+        if(bWorkshopOpen&&!In.bReadOnly&&PC->Controls){In.SetPickHints(*PC->Controls);}
         // Holding the ring key shows the stat ring; arriving points fly from the own character.
         In.bStatRing=bDetailsHeld;
         if(const APawn* Own=PC->GetPawn())
@@ -4104,7 +4108,7 @@ bool ULDHUD::HandleContextualKeyPress(const FKey& Key,bool bAlt,bool bCtrl,bool 
     // The keys as bound (ULDControlSettings: Pick*, QuickPick*, Spawn*; defaults 1/2/3, Alt+1/2/3, Shift+1..5).
     const ULDControlSettings* Bound=PC->Controls.Get();
     const auto SlotOf=[Bound,&Key](TConstArrayView<FName> Actions){return Bound?Bound->SlotOf(Actions,Key):INDEX_NONE;};
-    // 1) Alt + quick pick: 3-choice offer quick-pick (works both expanded and combat-folded).
+    // 1) Alt + quick pick: collect without installing from the first open batch.
     if(bAlt&&!bCtrl&&Workshop&&Workshop->HandleKey(SlotOf(LDControlActions::QuickPicks()),true))
     {
         MarkReadModelDirty();
@@ -4149,7 +4153,7 @@ bool ULDHUD::HandleContextualKeyPress(const FKey& Key,bool bAlt,bool bCtrl,bool 
         }
     }
     // 5) The open build page: the pick keys take an option of the first open batch.
-    if(!bCtrl&&!bShift&&Workshop&&Workshop->HandleKey(SlotOf(LDControlActions::Picks()),false))
+    if(!bAlt&&!bCtrl&&!bShift&&Workshop&&Workshop->HandleKey(SlotOf(LDControlActions::Picks()),false))
     {
         MarkReadModelDirty();
         return true;

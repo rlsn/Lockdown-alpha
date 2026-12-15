@@ -193,7 +193,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
         for(int32 Index=0;Index<Damage.Shares.Num()&&Seat.Sources.Num()<4;++Index)
         {
             const LDHUD::FDamageShareRow& Share=Damage.Shares[Index];
-            Seat.Sources.Add({Share.IconId,Share.Glyph,Share.Name,Share.PercentText,Share.Share});
+            Seat.Sources.Add({Share.IconId,Share.Glyph,Share.Name,Share.PercentText,SourceTrack*Share.Share});
             Brush(Share.IconId,FString());
         }
     }
@@ -214,12 +214,17 @@ void ULDResultReport::Compare(const FGuid& Contender)
     Invalidate(EInvalidateWidgetReason::Paint);
 }
 
-bool ULDResultReport::SourcesOf(const FGuid& Contender,TArray<FString>& OutNames,TArray<FString>& OutPercents) const
+bool ULDResultReport::SourcesOf(const FGuid& Contender,TArray<FString>& OutNames,TArray<FString>& OutPercents,TArray<float>* OutWidths) const
 {
     OutNames.Reset();OutPercents.Reset();
+    if(OutWidths){OutWidths->Reset();}
     const FSeat* Seat=SeatOf(Contender);
     if(!Seat||!Seat->bSources){return false;}
-    for(const FSource& Source:Seat->Sources){OutNames.Add(Source.Name);OutPercents.Add(Source.Percent);}
+    for(const FSource& Source:Seat->Sources)
+    {
+        OutNames.Add(Source.Name);OutPercents.Add(Source.Percent);
+        if(OutWidths){OutWidths->Add(Source.Width);}
+    }
     return true;
 }
 
@@ -405,7 +410,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     // ---- lower left: where the own damage came from, beside the picked seat's ------------------------------------------
     {
         LDBroadcastPaint::Block(P,Layer+1,Box(64.f,640.f,624.f,922.f),LDBroadcast::Panel);
-        Text(Layer+2,TEXT("伤害来源"),Label(26.f),At(90.f,676.f),LDBroadcast::White);
+        Text(Layer+2,TEXT("伤害来源前四项 · 占各自总伤害"),Label(26.f),At(90.f,676.f),LDBroadcast::White);
         // A name that would run into the percent shrinks to what fits, ending in …
         const auto Fit=[S](const FString& Value,const FSlateFontInfo& Font,float Room)
         {
@@ -422,7 +427,6 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             Text(Layer+2,Fit(bSelfColumn?FString(TEXT("你")):Seat->Name,Label(20.f),W),Label(20.f),At(X,712.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));
             if(!Seat->bSources){Text(Layer+2,TEXT("伤害统计不可用"),Label(18.f,false),At(X,758.f),LDBroadcast::Mute);return;}
             if(Seat->Sources.IsEmpty()){Text(Layer+2,TEXT("本局没有造成伤害"),Label(18.f,false),At(X,758.f),LDBroadcast::Mute);return;}
-            float TopShare=0.f;for(const FSource& Source:Seat->Sources){TopShare=FMath::Max(TopShare,Source.Share);}
             for(int32 Index=0;Index<Seat->Sources.Num();++Index)
             {
                 const FSource& Source=Seat->Sources[Index];
@@ -430,8 +434,9 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
                 if(Brushes.Contains(Source.IconId)){FItem Icon;Icon.IconId=Source.IconId;Tile(Layer+2,Icon,X,Y,34.f);}
                 else{LDBroadcastPaint::Block(P,Layer+2,Box(X,Y,X+34.f,Y+34.f),LDBroadcast::Raised);Text(Layer+3,Source.Glyph,Label(16.f),At(X+17.f,Y+17.f),LDBroadcast::White,FVector2D(.5,.5));}
                 const FSlateFontInfo NameFont=Label(18.f,false);
-                Text(Layer+3,Fit(Source.Name,NameFont,W-44.f-58.f),NameFont,At(X+44.f,Y+13.f),LDBroadcast::White);
-                if(TopShare>0.f){LDBroadcastPaint::Block(P,Layer+2,Box(X+44.f,Y+28.f,X+44.f+(W-44.f-58.f)*Source.Share/TopShare,Y+32.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));}
+                Text(Layer+3,Fit(Source.Name,NameFont,SourceTrack),NameFont,At(X+44.f,Y+13.f),LDBroadcast::White);
+                LDBroadcastPaint::Block(P,Layer+2,Box(X+44.f,Y+28.f,X+44.f+SourceTrack,Y+32.f),LDBroadcast::Raised);
+                if(Source.Width>0.f){LDBroadcastPaint::Block(P,Layer+3,Box(X+44.f,Y+28.f,X+44.f+Source.Width,Y+32.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));}
                 Text(Layer+3,Source.Percent,Figure(22.f),At(X+W,Y+17.f),LDBroadcast::White,FVector2D(1.,.5));
             }
         };

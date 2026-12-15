@@ -3,7 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Development/LDDemoContentCatalog.h"
 #include "Evaluation/LDEvaluationSeeds.h"
-#include "Character/LDImpactFx.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Hash/CityHash.h"
 
 namespace LDEvaluationPolicyDetail
@@ -922,7 +922,7 @@ void LDEvaluationPolicy::Lead(const FLDOpponentDecisionFrame& Frame, const FLDDe
         }
         FixedMs += Delay;
     }
-    const double Speed = bProjectile ? ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec() : 0.;
+    const double Speed = bProjectile ? LDCombatSourceRules::FlightSpeedCmPerSec(Terms.Target, Terms.Values) : 0.;
     const FVector Foot = Frame.Self.FootCm;
     FVector Predicted = Rival.FootCm;
     // A projectile's flight depends on where it meets the rival: two refinements settle it.

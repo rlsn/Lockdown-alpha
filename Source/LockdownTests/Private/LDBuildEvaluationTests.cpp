@@ -1194,6 +1194,24 @@ bool RunWarningsAndLead(FAutomationTestBase& Test)
             bPoint ? Same.Point.Equals(FVector(Attack - 10, 100, 0), 1.e-3) : Same.Direction.Equals(Still.Direction, 1.e-4));
     }
 
+    auto Run = Casting(*Rows.Bolt, 20250, 100);
+    Run.Self.Cards = {Card(1, TEXT("build_run_hit"), ELDCardTargetKind::Skill, *Rows.Bolt)};
+    FLDEvaluationProfileState Moving;
+    Moving.RivalVelocity = FVector(0, 400, 0);
+    const auto Aim = [&](int64 MoveSpeed)
+    {
+        Run.Self.Attributes.MoveSpeedCmPerSec = {MoveSpeed, 1};
+        FLDOpponentBodyIntent Body;
+        Body.Source = ELDOpponentSourceSlot::Q;
+        Body.TargetMode = ELDDemoTargetMode::DirectionProjectile;
+        LDEvaluationPolicy::Lead(Run, C, Moving, Run.Units[0], Body);
+        return Body.Direction.Y;
+    };
+    const double Slow = Aim(200), Fast = Aim(600);
+    bGood &= Test.TestTrue(TEXT("More movement speed with 助跑 shortens the predicted flight"), Fast > 0. && Fast < Slow);
+    Run.Self.Actives[0].bNonAttack = true;
+    bGood &= Test.TestTrue(TEXT("Non-attack flight speed further reduces lead"), Aim(600) < Fast);
+
     // ---- Strafe: round the rival on the standoff circle, two steps one way, then back ----
     FLDEvaluationProfile Strafing = Exact;
     Strafing.Stance = ELDEvaluationStance::Strafe;

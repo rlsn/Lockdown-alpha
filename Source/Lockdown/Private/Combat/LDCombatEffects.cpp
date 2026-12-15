@@ -1074,8 +1074,8 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
 #if WITH_DEV_AUTOMATION_TESTS
             if (Projectile.bSkillProjectile && FParse::Param(FCommandLine::Get(), TEXT("LDFanDuel")))
             {
-                UE_LOG(LogLDCombat, Log, TEXT("LD_FAN_CONTACT t=%lld flight=%s victim=%s at=%s centre=%s"), NowMs, *Projectile.FlightId.ToString(),
-                    *Contact.Target.Victim.EntityId.ToString(), *HitAt.ToString(), *Targets[Struck].Actor->GetActorLocation().ToString());
+                UE_LOG(LogLDCombat, Log, TEXT("LD_FAN_CONTACT t=%lld flight=%s victim=%s at=%s centre=%s frame=%llu"), NowMs, *Projectile.FlightId.ToString(),
+                    *Contact.Target.Victim.EntityId.ToString(), *HitAt.ToString(), *Targets[Struck].Actor->GetActorLocation().ToString(), GFrameCounter);
             }
 #endif
             Contact.FlightDistanceCm=Projectile.PriorTravelCm+Projectile.TravelledCm+FVector::Dist2D(From,HitAt);

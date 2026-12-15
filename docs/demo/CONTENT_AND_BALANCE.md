@@ -30,10 +30,10 @@
 
 | 键 | 含义 |
 | --- | --- |
-| `StatProjection` / `StatStacking` | 基值 + 等级 + 五维点 + 临时来源的 flat 先相加，同类 percent 相加后乘一次；构筑牌是同一投影的永久来源 |
+| `StatProjection` / `StatStacking` | 基值、等级、五维点、已装牌与临时来源的 flat 先相加，同类 percent 相加后乘一次；参赛者生命上限在截断前再整体乘 `1 + STAT.MaxHP.LevelAmpPerLevel × (等级 − 1)` |
 | `Resistance` | `D × 100 / (100 + R)`，R 是目标唯一的抗性（`STAT.Resist`）；只有一种伤害，没有类型克制、负抗与穿透 |
 | `Crit` / `CritSampling` | 每个普攻 AttackId 抽一次；倍增普攻主击的整个伤害包（含随它合并的强化普攻包）；技能不暴击（例外由牌写明） |
-| `Damage` | 原始量（一次命中的所有伤害分量合成一个包）→ 暴击 → × Π(1 + Σ同源加成) → 抗性（含破防）→ 向下取 0.01 → 护盾 → 生命；不设最低 1 点伤害；乘积有技术上限 `DAMAGE.FactorTechCap` |
+| `Damage` | 原始量（一次命中的所有伤害分量合成一个包）→ 暴击 → × Π(1 + Σ同源加成) → 按减免前的量扣盾 → 余量按抗性（含破防）减免 → 向下取到 0.01 → 扣生命。报告伤害另按整包减免后向下取到 0.01，不是实扣盾值与实扣生命之和。不设最低 1 点伤害；乘积有技术上限 `DAMAGE.FactorTechCap` |
 | `AttackIntervalMs` / `AttackWindupMs` | 前摇在出手前被打断退还已提交节拍；到出手时刻才失效的挥空照常消耗 |
 | `CooldownMs` | `ceil(1000 × BaseCD × 100 / (100 + 急速))`，只在成功释放时计算，不低于 `SKILL.CooldownFloorSec` |
 | `Regen` / `RegenIntegration` | 按权威时间积分，保留亚 P2 余数；先按旧速率积分到变更时刻再换新速率 |

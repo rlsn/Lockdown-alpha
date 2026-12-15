@@ -2648,17 +2648,18 @@ struct FView
     bool bInstalledOnly = false;
     const FString* Subject = nullptr;
     uint16 IgnoreSerial = 0;
-    // The own attributes an active's CARDS.SkillScale* term reads (AD, AP, max HP, resistance, attack speed); null when unused.
+    // Own attributes read by CARDS.SkillScale* and the flight-speed term; null when unused.
     const FLDProjectedAttributes* Stats = nullptr;
 };
 
 // The attributes FView::Stats keys on, in a fixed order.
-TStaticArray<int64, 6> StatKey(const FLDProjectedAttributes* Stats)
+TStaticArray<int64, 8> StatKey(const FLDProjectedAttributes* Stats)
 {
-    TStaticArray<int64, 6> Out(InPlace, 0);
+    TStaticArray<int64, 8> Out(InPlace, 0);
     if (!Stats) { return Out; }
     Out[0] = Stats->ADP2; Out[1] = Stats->APP2; Out[2] = Stats->MaxHPP2; Out[3] = Stats->ResistP2;
     Out[4] = Stats->AttackSpeed.Numerator; Out[5] = Stats->AttackSpeed.Denominator;
+    Out[6] = Stats->MoveSpeedCmPerSec.Numerator; Out[7] = Stats->MoveSpeedCmPerSec.Denominator;
     return Out;
 }
 
@@ -2671,7 +2672,7 @@ struct FKey
     TArray<FLDOpponentCard> Cards;
     FString Subject;
     uint16 IgnoreSerial = 0;
-    TStaticArray<int64, 6> Stats = TStaticArray<int64, 6>(InPlace, 0);
+    TStaticArray<int64, 8> Stats = TStaticArray<int64, 8>(InPlace, 0);
 };
 
 bool SameString(const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); }
@@ -3183,6 +3184,7 @@ static bool ComputeEffectiveActive(const FLDOpponentSelf& Self, const FLDOpponen
     // this skill, folds a crafted host's build cards (LDSkillCraft::Compose) and then applies the workshop modifiers
     // (reshape ...), the same pure fold Combat compiles its release terms with.
     FLDAttributeProjection Own;
+    Own.Final.MoveSpeedCmPerSec = Self.Attributes.MoveSpeedCmPerSec;
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
         if (!Owned.IsInstalled()) { continue; }

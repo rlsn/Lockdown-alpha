@@ -67,6 +67,8 @@
 
 数据：`SourceData/Demo/native_ids.json`（编号）、`content.schema.json`（照 `TestEffectFieldSpec.py` 打印的形状加一行）、`content.json`（用它的牌）。字段之间有规则时再在导入器 `EffectRules`（以及需要专门错误码时的 `DemoContent.py`）加一条；字段解析不规则、只能标 `CustomFields` 的 op，仍要改导入器 `Effect()`、`DemoContent.py` 和 `ExportDemoNativeFixtures.py`。
 
-## 未核实
+## 构筑预览与弹速
 
-构筑页预览走同一个编译，但还拿不到角色属性：按自身属性成长的两张牌（膀大腰圆的范围、助跑的速度）仍记在 `SkillPreviewGaps.txt` 里。要清掉它们，需要把角色的最终属性传进 `LDHUD::CraftTerms`。
+构筑页有本人属性时将其传给 `LDHUD::CraftTerms`，用于膀大腰圆的范围、助跑的速度等属性项。方向技能实际发射与评估预判共用 `LDCombatSourceRules::FlightSpeedCmPerSec`：先取构筑编译后的速度，再应用一次 `flight` 倍率。同次多发共用这次释放的速度。
+
+观察者只沿获准的轨迹样本显示弹道。Niagara 的 `User.ProjectileSpeedCmPerSec` 只决定特效内部运动；`ALDObservedProjectileProxy` 按粒子年龄反向偏移发射源，让核心跟随采样位置，不用特效参数决定命中时间。

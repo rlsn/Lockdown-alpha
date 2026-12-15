@@ -455,6 +455,10 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     Public.CircleState=ELDCircleState::Closed;Public.Sprays.Reset();
     TestTrue(TEXT("A full spray sounds the turf taken and the emblem in the sprayer's hand"),Is({ELDAudioCue::TurfCaptured,ELDAudioCue::BadgeProduced}));
     Public.Emblems[0].DeliverDueAtMs=500000;TestTrue(TEXT("A delivery read starting sounds"),Is({ELDAudioCue::DeliverStart}));
+    Public.Emblems[0].DeliverDueAtMs=0;Public.Emblems[0].bDeliverHeld=true;
+    TestTrue(TEXT("Holding delivery is not a break"),Silent());
+    Public.Emblems[0].bDeliverHeld=false;Public.Emblems[0].DeliverDueAtMs=501000;
+    TestTrue(TEXT("Resuming delivery is not a new start"),Silent());
     Public.Emblems[0].DeliverDueAtMs=0;TestTrue(TEXT("A broken delivery read sounds"),Is({ELDAudioCue::DeliverBreak}));
     Public.Emblems[0].Carrier.Invalidate();TestTrue(TEXT("A dropped emblem sounds"),Is({ELDAudioCue::BadgeDrop}));
     Public.Emblems[0].Carrier=Self;TestTrue(TEXT("An ordinary pickup sounds"),Is({ELDAudioCue::BadgePickup}));

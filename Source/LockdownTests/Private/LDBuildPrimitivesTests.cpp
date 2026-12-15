@@ -6174,7 +6174,7 @@ bool FLDDirectionalSkillReachTest::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     const TCHAR* Active = TEXT("craft_q_directional");
-    const auto CheckRelease = [&](const TCHAR* SkillCard, int32 BasicCm, int32 ExpectedFlightCm)
+    const auto CheckRelease = [&](const TCHAR* SkillCard, int32 BasicCm, int32 ExpectedFlightCm, double ExpectedSpeed, bool bFan=false)
     {
         FFixture F;
         if (!F.Init(*this, true)) { return false; }
@@ -6182,6 +6182,7 @@ bool FLDDirectionalSkillReachTest::RunTest(const FString& Parameters)
         FAccess::SetMatch(*F.Mode);
         TArray<FCard> Cards;
         if (SkillCard) { Cards.Add({SkillCard, ELDCardTargetKind::Skill, FName(Active)}); }
+        if (bFan) { Cards.Add({TEXT("build_fan_shot"), ELDCardTargetKind::Skill, FName(Active)}); }
         if (!InstallCards(*this, F, Caster, 6, Cards)) { return false; }
         FLDBodyCombatState& Body = F.Body(Caster);
         Body.BuildProjection.Final.AttackRangeCm = Body.AttributeProjection.Final.AttackRangeCm = {BasicCm, 1};
@@ -6197,19 +6198,25 @@ bool FLDDirectionalSkillReachTest::RunTest(const FString& Parameters)
         const TArray<FLDCombatProjectile>& Flights = FAccess::Projectiles(*F.Driver);
         const FString Case = FString::Printf(TEXT("%s, basic %d cm"), SkillCard ? SkillCard : TEXT("bare"), BasicCm);
         if (!TestTrue(Case + TEXT(" equips the directional on Q"), Q && Q->DefinitionId == FName(Active))
-            || !TestTrue(Case + TEXT(" emits one skill projectile"), Flights.Num() == 1 && Flights[0].bSkillProjectile))
+            || !TestEqual(Case + TEXT(" emits the expected volley"), Flights.Num(), bFan ? 3 : 1))
         {
             return false;
         }
         TestEqual(Case + TEXT(" reports the basic attack reach"), View.AttackRangeCm, float(BasicCm));
         TestEqual(Case + TEXT(" previews the modified skill reach"), Q->RangeCm, ExpectedFlightCm);
-        TestEqual(Case + TEXT(" flies the distance shown by the HUD"), Flights[0].RangeCm, double(Q->RangeCm));
+        for (const FLDCombatProjectile& Shot : Flights)
+        {
+            TestTrue(Case + TEXT(" emits a skill projectile"), Shot.bSkillProjectile);
+            TestEqual(Case + TEXT(" flies the distance shown by the HUD"), Shot.RangeCm, double(Q->RangeCm));
+            TestEqual(Case + TEXT(" applies the flight speed factor once"), Shot.SpeedCmPerSec, ExpectedSpeed, .01);
+        }
         return true;
     };
-    bool bOk = CheckRelease(nullptr, 250, 800);
-    bOk &= CheckRelease(nullptr, 500, 800);
-    bOk &= CheckRelease(TEXT("card_long_reach"), 250, 1040);
-    bOk &= CheckRelease(TEXT("build_bulldozer"), 250, 700);
+    bool bOk = CheckRelease(nullptr, 250, 800, 9000.);
+    bOk &= CheckRelease(nullptr, 500, 800, 9000.);
+    bOk &= CheckRelease(TEXT("card_long_reach"), 250, 1040, 14400.);
+    bOk &= CheckRelease(TEXT("card_long_reach"), 250, 1040, 14400., true);
+    bOk &= CheckRelease(TEXT("build_bulldozer"), 250, 700, 3150.);
     return bOk;
 }
 
@@ -8919,6 +8926,15 @@ bool FLDCombatLibraryMoveSpeedAndCritTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The release builds: ") + Error, FAccess::BuildPayload(*F.Driver, F.Body(Caster), Source, Terms, F.Foot(Caster),
         Payload, Error))) { return false; }
     bGood &= TestEqual(TEXT("and its hits carry it"), Payload.SkillCritChanceBp, int64(2500));
+    FLDCombatAction Action;
+    Action.Kind = ELDCombatActionKind::Ability;
+    Action.Direction = FVector::ForwardVector;
+    if (!FAccess::DeliverPayload(*F.Driver, F.Actor(Caster), F.Body(Caster), Terms, Action, Payload, FLDCombatBodyRef(),
+        FVector::ZeroVector, F.Foot(Caster), 1000, Error)) { AddError(Error); return false; }
+    const TArray<FLDCombatProjectile>& Flights = FAccess::Projectiles(*F.Driver);
+    if (!TestTrue(TEXT("A contender launches the directional skill"), Flights.Num() == 1 && Flights[0].bSkillProjectile)) { return false; }
+    bGood &= TestEqual(TEXT("The launched flight keeps the speed compiled with 助跑"), Flights[0].SpeedCmPerSec,
+        Cm(Terms.Target.ProjectileSpeedCmPerSec), .02);
     return bGood;
 }
 

@@ -990,6 +990,34 @@ float LDHUD::SprayFraction(const FLDSprayView& Spray,int64 SprayMs,bool bClock,i
     if(Spray.bRunning){return bClock?float(FMath::Clamp(double(NowMs-Spray.SinceMs)/double(SprayMs),0.,1.)):-1.f;}
     return Spray.KeptMs>0?float(FMath::Clamp(double(Spray.KeptMs)/double(SprayMs),0.,1.)):-1.f;
 }
+const TCHAR* LDHUD::FTurfDefense::Observe(const FLDPublicMatchView& Public,const FLDOwnerState& Own,const FVector* Feet,int64 NowMs)
+{
+    // No gate id is published with the read. Never infer it from the carrier's delayed marker.
+    if(Feet&&Public.Phase==ELDMatchPhase::CaptureOpen&&Public.Showdown.bStarted&&Public.Gates.Num()==1&&Public.Emblems.Num()==1
+        &&Own.Match!=0&&Own.Match==Public.Generation&&Own.ContenderId.IsValid()&&Own.Life!=0
+        &&Own.LifePhase==ELDLifePhase::Alive&&Own.ProtectedUntilMs<=NowMs)
+    {
+        const FLDEmblemView& E=Public.Emblems[0];
+        const FLDDeliveryGateView& Gate=Public.Gates[0];
+        if(E.Serial!=0&&E.Carrier.IsValid()&&E.Carrier!=Own.ContenderId&&E.ExpireAtMs>NowMs)
+        {
+            const bool bSame=Match==Own.Match&&Life==Own.Life&&Self==Own.ContenderId&&Carrier==E.Carrier&&Serial==E.Serial;
+            if(E.bDeliverHeld)
+            {
+                if(FVector::DistSquared2D(*Feet,Gate.CentreCm)<=FMath::Square(double(Gate.RadiusCm)))
+                {
+                    Match=Own.Match;Life=Own.Life;Self=Own.ContenderId;Carrier=E.Carrier;Serial=E.Serial;
+                    return LDTerms::TurfInterceptHeld;
+                }
+                if(bSame){return TEXT("");} // Another defender may still hold the read after we leave.
+            }
+            else if(bSame&&E.DeliverDueAtMs>NowMs){return LDTerms::TurfInterceptResumed;}
+        }
+    }
+    *this=FTurfDefense();
+    return TEXT("");
+}
+
 LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<int32(const FGuid&)> SeatOf,bool bClock,int64 NowMs,
     const FVector* OwnFeetCm)
 {

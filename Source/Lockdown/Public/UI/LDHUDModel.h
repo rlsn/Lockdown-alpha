@@ -651,6 +651,13 @@ namespace LDHUD
         // The seats one delivery from the win that carry the emblem now (their plates glow gold).
         TArray<int32> MatchPointSeats;
     };
+    struct LOCKDOWN_API FTurfDefense
+    {
+        uint32 Match=0,Life=0;
+        FGuid Self,Carrier;
+        uint64 Serial=0;
+        const TCHAR* Observe(const FLDPublicMatchView& Public,const FLDOwnerState& Own,const FVector* Feet,int64 NowMs);
+    };
     // Every contender one delivery from the win who carries the emblem now (public scores and carriers), in emblem order.
     LOCKDOWN_API TArray<FGuid> MatchPointCarriers(const FLDPublicMatchView& Public);
     // OwnFeetCm (optional): the own body's feet, for the distance to the gate.

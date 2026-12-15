@@ -32,7 +32,7 @@ public:
     const FGuid& Compared() const {return CompareWith;}
     // The damage sources the page lists for a seat (tests read them): names and percents, largest first; false when the
     // seat has no statistic.
-    bool SourcesOf(const FGuid& Contender,TArray<FString>& OutNames,TArray<FString>& OutPercents) const;
+    bool SourcesOf(const FGuid& Contender,TArray<FString>& OutNames,TArray<FString>& OutPercents,TArray<float>* OutWidths=nullptr) const;
     // Fades the page in from the result's arrival (seconds since); <0 shows it whole.
     void SetAge(float Age){Reveal=Age;}
     // The winner moment's banner instead of the page, Age seconds into it (<0: the page).
@@ -55,7 +55,8 @@ private:
     // A skill, card or final mod drawn as a tile: its icon and what the hover card reads it from.
     enum class EItem : uint8 { None, Card, Active };
     struct FItem{FString IconId;FName Id;EItem Kind=EItem::None;uint8 Level=1;int32 Seat=INDEX_NONE;};
-    struct FSource{FString IconId,Glyph,Name,Percent;float Share=0.f;};
+    static constexpr float SourceTrack=250.f-44.f-58.f;
+    struct FSource{FString IconId,Glyph,Name,Percent;float Width=0.f;};
     struct FSeat
     {
         FGuid Id;

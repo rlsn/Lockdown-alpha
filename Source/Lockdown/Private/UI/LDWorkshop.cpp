@@ -16,6 +16,7 @@
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDChoicesPanel.h"
 #include "UI/LDComponentStorage.h"
+#include "UI/LDControlSettings.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDStatBar.h"
@@ -939,6 +940,26 @@ void ULDWorkshop::Rebuild()
         BatchKey=Key;BatchAt=bMore?UiNow():-1.;
         if(bMore&&IsOpen()){LDWidgets::PlayCue(this,ELDAudioCue::UIOfferDeal);}
     }
+}
+void ULDWorkshop::FInput::SetPickHints(const ULDControlSettings& Controls)
+{
+    const auto Picks=LDControlActions::Picks(),Quick=LDControlActions::QuickPicks();
+    PickHints.Reset(Picks.Num());
+    for(int32 Index=0;Index<Picks.Num();++Index)
+    {
+        FString& Hint=PickHints.AddDefaulted_GetRef();
+        if(Controls.Key(Picks[Index]).IsValid()){Hint=Controls.Label(Picks[Index])+TEXT(" 拿牌");}
+        if(Quick.IsValidIndex(Index)&&Controls.Key(Quick[Index]).IsValid())
+        {
+            if(!Hint.IsEmpty()){Hint+=TEXT(" · ");}
+            Hint+=Controls.Label(Quick[Index])+TEXT(" 仅入包");
+        }
+    }
+}
+FString ULDWorkshop::PickHint(const FHit& Hit) const
+{
+    return IsOpen()&&!Latest.bVeiled&&!Latest.bReadOnly&&Tab==ETab::Offers&&Hit.Host==KeyBatch()&&Latest.PickHints.IsValidIndex(Hit.Index)
+        ?Latest.PickHints[Hit.Index]:FString();
 }
 int32 ULDWorkshop::KeyBatch() const
 {
@@ -2300,7 +2321,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         return;
     case EHit::Option:
     {
-        // A click picks the option and installs it on its suggested place; a right click (Alt+1/2/3) only collects it.
+        // A click tries the suggested place; a right click or quick pick only collects it.
         const FBatch* Batch=BatchOf(Hit.Host);
         if(!Batch||!Tray||!Batch->Options.IsValidIndex(Hit.Index)){return;}
         const FOption& Picked=Batch->Options[Hit.Index];
@@ -2775,7 +2796,11 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             CardInfo(Option->Id,INDEX_NONE,1,nullptr);
             // A full build installs nothing new: the click puts it in the bag (FB-02), and the bag is where a replace starts.
-            if(Option->bToBag){Out.Hint=TEXT("构筑满了：点击收进背包 · 再在背包里点它、点一张已装的牌替换");}
+            Out.Hint=PickHint(Hit);
+            if(!Out.Hint.IsEmpty()){Out.Hint+=TEXT("\n");}
+            if(Option->bToBag){Out.Hint+=TEXT("构筑满了：点击收进背包 · 再在背包里点它、点一张已装的牌替换");}
+            else if(Option->TargetHost==INDEX_NONE){Out.Hint+=TEXT("没有推荐位置，点击或右键收进背包");}
+            else{Out.Hint+=TEXT("点击装到推荐位 · 拖动指定位置 · 右键仅入包");}
         }
         break;
     case EHit::Hand:
@@ -3497,7 +3522,7 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
         const bool bFirst=Index==KeyBatch();
         const bool bHeadHot=Shown0==FHit{EHit::Batch,Index,INDEX_NONE};
         if(!bOpen){Glass::Panel(P,Plate,U,bHeadHot?.45f:0.f,8.f,.85f);}
-        // The head: the brand slash (ember on the batch 1/2/3 take), the fold mark, the source and the kind.
+        // The head: the brand slash (ember on the keyboard batch), the fold mark, the source and the kind.
         {
             const float Y=float(Plate.Min.Y)+HeadH*.5f;
             float X=float(Plate.Min.X)+(bOpen?0.f:10.f*U);
@@ -3540,7 +3565,7 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                 const bool bHot=Shown0==Each.Hit||(bDragging&&DraggedOption==Each.Hit);
                 if(bOpen)
                 {
-                    // An open batch: the left rule; the icon, the name and the number key (the batch 1/2/3 take); the card's one
+                    // An open batch: the left rule; the icon, the name and the bound actions; the card's one
                     // sentence in bold, its elements and effects in their inks; the foot with what it needs (or why nothing
                     // takes it) and the cost it adds.
                     const FBox2D& Box=Each.Box;
@@ -3549,17 +3574,19 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                     const FLinearColor StatInk=LDRingPaint::StatInk(FName(*OptionStat),Glass::Ice);
                     P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Min.Y+8.f*U),FVector2D(Box.Min.X+4.f*U,Box.Max.Y-8.f*U))),StatInk);
                     const float X0=float(Box.Min.X)+16.f*U,X1=float(Box.Max.X)-12.f*U,Y0=float(Box.Min.Y);
-                    PaintTile(P,BoxAt(FVector2D(X0,Y0+10.f*U),FVector2D(40.f,40.f)*U),Option.IconId,Option.Name,Option.Form,Option.Id,ETile::Plain);
-                    float NameR=X1;
-                    if(bFirst)
+                    const FString Hint=PickHint(Each.Hit);
+                    const float NameY=Y0+(Hint.IsEmpty()?30.f:19.f)*U,Side=(Hint.IsEmpty()?40.f:32.f)*U;
+                    PaintTile(P,BoxAt(FVector2D(X0,NameY-Side*.5f),FVector2D(Side,Side)),Option.IconId,Option.Name,Option.Form,Option.Id,ETile::Plain);
+                    if(!Hint.IsEmpty())
                     {
-                        NameR-=float(P.Text(FString::FromInt(Each.Hit.Index+1),FVector2D(X1,Y0+30.f*U),Face(EFace::Figure,22.f,F),
-                            Glass::Ice.CopyWithNewOpacity(.55f),FVector2D(1.,.5)).X)+8.f*U;
+                        // Never abbreviate a binding into a different key. Long chords are spelled out in the hover.
+                        const FSlateFontInfo Keys=Face(EFace::Bold,14.f,F);
+                        P.Text(WidthOf(Hint,Keys)<=X1-X0?Hint:FString(TEXT("悬停查看快捷键")),FVector2D(X0,Y0+46.f*U),Keys,Glass::Mist,FVector2D(0.,.5));
                     }
                     // The stat already shows on the tile's corner, its under-line and the left rule; the name keeps the width.
-                    const float NameX=X0+50.f*U;
-                    const FSlateFontInfo NameFont=FitFace(Option.Name,EFace::Heavy,20.f,15.f,F,NameR-NameX);
-                    P.Text(OneLine(Option.Name,NameFont,NameR-NameX),FVector2D(NameX,Y0+30.f*U),NameFont,Glass::Ice,FVector2D(0.,.5));
+                    const float NameX=X0+Side+10.f*U;
+                    const FSlateFontInfo NameFont=FitFace(Option.Name,EFace::Heavy,20.f,15.f,F,X1-NameX);
+                    P.Text(OneLine(Option.Name,NameFont,X1-NameX),FVector2D(NameX,NameY),NameFont,Glass::Ice,FVector2D(0.,.5));
                     float Y=Y0+58.f*U;
                     PaintCardSentence(P,Option.Text,FVector2D(X0,Y),Face(EFace::Bold,16.f,F),X1-X0,OptionLines,OptionLineH*F,U);
                     const float FootY=float(Box.Max.Y)-34.f*U,FY=FootY+17.f*U;

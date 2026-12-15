@@ -2142,9 +2142,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                         (ZoneMask&1u)!=0?&OwnZoneInk:nullptr);
                     if(bTurfGoal&&!OnScreen(Match.TurfCentreCm)){EdgeMark(Match.TurfCentreCm,TEXT("喷"),LDBroadcast::Orange,ShutMs);}
                 }
+                LDHUD::FTurfDefense Defense=PC->HUDUI?PC->HUDUI->GetTurfDefense():LDHUD::FTurfDefense();
+                const APawn* DefenderPawn=PC->GetPawn();
+                const FVector DefenderAt=DefenderPawn?DefenderPawn->GetActorLocation():FVector::ZeroVector;
+                const TCHAR* GateNote=Defense.Observe(Match,Own,DefenderPawn?&DefenderAt:nullptr,NowMs);
                 for(const FLDDeliveryGateView& Gate:Match.Gates)
                 {
-                    Plate(Gate.CentreCm,TEXT("交"),Turf.bCarrying&&Turf.bOwnFrozen?LDTerms::TurfDeliverHeld:TEXT(""),Turf.bCarrying?LDBroadcast::Gold:LDBroadcast::White,0,
+                    Plate(Gate.CentreCm,TEXT("交"),Turf.bCarrying&&Turf.bOwnFrozen?LDTerms::TurfDeliverHeld:GateNote,Turf.bCarrying?LDBroadcast::Gold:LDBroadcast::White,0,
                         Turf.bDelivering?Turf.OwnProgress:-1.f,Turf.bCarrying&&Turf.bOwnFrozen?LDBroadcast::Grey:LDBroadcast::Gold);
                     if(Turf.bCarrying&&!OnScreen(Gate.CentreCm)){EdgeMark(Gate.CentreCm,TEXT("交"),LDBroadcast::Gold,0);}
                 }

@@ -6,6 +6,7 @@
 #include "UI/LDComponentStorage.h"
 #include "UI/LDTerms.h"
 #include "UI/LDWorkshop.h"
+#include "UI/LDControlSettings.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
@@ -159,6 +160,9 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     FLDProgressionView View=PageFixtureView(Content);
     ULDWorkshop::FInput Input;Input.Mode=ULDWorkshop::EMode::Open;Input.bShown=true;Input.Progression=&View;Input.Match=1;Input.Content=&Content;
     Input.Stage=LDProgression::EMatchStage::Rest;Input.RestIndex=1;Input.Snapshot=Catalog.Get();
+    ULDControlSettings* Bindings=NewObject<ULDControlSettings>();
+    Bindings->ResetBindings();
+    Input.SetPickHints(*Bindings);
     const FLDAttributeProjectionResult Projected=LDAttributeProjection::Project(FLDAttributeBuildValues(8,{}),*Catalog);
     if(!TestTrue(TEXT("The level-8 build projects"),Projected.IsSuccess())){return false;}
     for(const FLDAttributeContributions& Contribution:Projected.Value->Contributions)
@@ -471,12 +475,32 @@ bool FLDBuildPageIntentTest::RunTest(const FString& Parameters)
     Page->Click(ULDWorkshop::FHit{EHit::Installed,0,0},false);
     TestTrue(TEXT("A click on an installed card sends the storage's uninstall"),Sent.Num()==Before+2&&Sent.Last().Kind==ELDBuildCommandKind::UninstallCard);
     Answer();
+    ULDControlSettings* Controls=NewObject<ULDControlSettings>();
+    Controls->ResetBindings();
+    FString KeyError;
+    if(!TestTrue(TEXT("The two actions rebind independently"),Controls->Rebind(TEXT("Pick1"),EKeys::Z,KeyError)
+        &&Controls->Rebind(TEXT("QuickPick1"),EKeys::X,KeyError))){return false;}
+    Input.SetPickHints(*Controls);
+    Page->Present(Input);
+    Page->ComputeLayout(FGeometry::MakeRoot(FVector2D(1920,1080),FSlateLayoutTransform()));
+    const int32 Batch=Page->KeyBatch();
+    if(!TestTrue(TEXT("The offer page has a keyboard batch"),Batch!=INDEX_NONE)){return false;}
+    const FString Hint=Page->PickHint({EHit::Option,Batch,0});
+    TestTrue(TEXT("The actionable card names both rebound actions"),Hint.Contains(TEXT("Z 拿牌"))&&Hint.Contains(TEXT("Alt+X 仅入包"))
+        &&Page->PickHint({EHit::Option,Batch+1,0}).IsEmpty());
+    TestTrue(TEXT("The shown Alt chord collects without installing"),Page->HandleKey(Controls->SlotOf(LDControlActions::QuickPicks(),EKeys::X),true)
+        &&Sent.Num()==Before+3&&!Sent.Last().bInstallIfPossible);
+    Answer();
+    TestTrue(TEXT("The shown plain binding requests the recommended slot"),Page->HandleKey(Controls->SlotOf(LDControlActions::Picks(),EKeys::Z),false)
+        &&Sent.Num()==Before+4&&Sent.Last().bInstallIfPossible==(Page->View().Batches[Batch].Options[0].TargetHost!=INDEX_NONE));
+    Answer();
     // The death wait's shop refuses locally.
+    const int32 BeforeDeath=Sent.Num();
     Input.RestIndex=INDEX_NONE;View.LifePhase=ELDLifePhase::Dead;Input.Stage=LDProgression::EMatchStage::Live;
     Page->Present(Input);
     Lines.Reset();
     Page->Click(ULDWorkshop::FHit{EHit::Shop,INDEX_NONE,0},false);
-    TestTrue(TEXT("The death wait's shop sends nothing and says why"),Sent.Num()==Before+2&&Lines.Num()==1);
+    TestTrue(TEXT("The death wait's shop sends nothing and says why"),Sent.Num()==BeforeDeath&&Lines.Num()==1);
     // Respawning closes the death-wait page while a card press may still own Slate's pointer.
     const TSharedRef<SWidget> PageWidget=Page->TakeWidget();
     const TSharedRef<SWindow> Window=SNew(SWindow).ClientSize(FVector2D(1920,1080))[PageWidget];
