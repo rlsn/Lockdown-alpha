@@ -330,7 +330,8 @@ namespace LDProgression
     // whose crafted host's delivery cannot carry its payload, LDSkillCraft::Fits). On a crafted skill, with every card on it
     // plus this one: MissingTerms (MissingTerms: the ELDSkillClause bits the offending card requires that no card or the
     // blank provides; Broken: a card already there that this one leaves without its terms, None when it is this card) or Exclusive
-    // (the card shares its exclusive key with ExclusiveWith) when LDSkillCraft::Legal refuses the
+    // (the card shares its exclusive key with ExclusiveWith, or LDSkillCraft::Excludes pairs it with ExclusiveWith: 连珠炮
+    // against 再来一遍 or 天女散花) when LDSkillCraft::Legal refuses the
     // set; Uncastable when LDSkillCraft::Castable does (the composed momentum cost CostP2 past a full bar, or a health cost
     // reaching the whole max HP); Overstacked when the composer cannot fold the set (LDSkillCraft::Composes: a flight
     // factor multiplied past its bounds). Full past the shared capacity. Serial (an owned copy) leaves its place first, so a move or
@@ -354,8 +355,8 @@ namespace LDProgression
         const FLDCardTarget& Target, uint16 Serial = 0);
     // The place a picked card goes when the picker names none: its form's only place, or for a skill card the learned skill it
     // suits best (shared vocabulary with the delivery counts double, with the build cards already there once; ties go to the
-    // skill holding fewer build cards, then Q/W/E order); a Y25 card takes its first element. False when no legal place exists
-    // now (a skill card without a learned skill).
+    // skill holding fewer build cards, then Q/W/E order, never a skill where the card is Exclusive with one already there);
+    // a Y25 card takes its first element. False when no legal place exists now (a skill card without a learned skill).
     LOCKDOWN_API bool DefaultCardTarget(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         FLDCardTarget& Out);
     // Up to Size distinct cards (CardOfferSize of the offer's source), deterministic in Seed, each a legal card (a build card

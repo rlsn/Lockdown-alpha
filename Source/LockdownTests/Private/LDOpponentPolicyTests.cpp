@@ -6012,4 +6012,155 @@ bool FLDDemoOpponentFinalRespawnInterceptTest::RunTest(const FString& Parameters
     return bGood;
 }
 
+// Playtest 0.17.0 (the human out-farmed every AI several times over): in a quiet window (no objective act open, no rival)
+// a body bound for an errand that is no fight clears an active camp on its way first, when that camp's XP per ms of the walk
+// it adds plus its clear beats the errand. The same camp the same walk away but off the way (behind the body) does not.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentWaysideCampTest, "Lockdown.Rules.DemoOpponentPolicy.WaysideCamp",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentWaysideCampTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    WithoutCamps(Base);
+    Base.Self.FootCm = FVector::ZeroVector;
+    Base.Public.FieldNowMs = 0;
+    Base.POIs.Add(POI(TEXT("mini_flag_0"), ELDOpponentPOIKind::MiniFlag, 2000, 0));
+    Base.Public.Objectives.SetNum(1);
+    FLDObjectiveView& Flag = Base.Public.Objectives[0];
+    Flag.Serial = 1;
+    Flag.Kind = ELDObjectiveKind::MiniFlag;
+    Flag.Phase = ELDObjectivePhase::Announced;
+    Flag.AnchorId = TEXT("mini_flag_0");
+    Flag.CentreCm = FVector(2000, 0, 0);
+    Flag.RadiusCm = 200.f;
+    // One scavenger camp 1200 cm from the body either way: on the walk to the flag, or behind the body (1200 cm off that
+    // walk, outside its 900 cm leash). Farming it from here pays the same either way.
+    FLDOpponentDecisionFrame OnWay = Base, Behind = Base;
+    OnWay.POIs.Add(POI(TEXT("l1"), ELDOpponentPOIKind::Camp, 1200, 0, TEXT("monster_scavenger")));
+    Behind.POIs.Add(POI(TEXT("l1"), ELDOpponentPOIKind::Camp, -1200, 0, TEXT("monster_scavenger")));
+    // The flag's opening swept from far off toward now: the first one whose errand outpays farming that camp, so the
+    // errand beats the farm by at most one step (5 %).
+    int64 Threshold = -1;
+    bool bFarmedFirst = false;
+    for (double Wait = 600000.; Wait >= 1000.; Wait *= .95)
+    {
+        Behind.Public.Objectives[0].OpensAtT = int64(Wait);
+        FLDOpponentPolicyState State;
+        const FLDOpponentDecision Decision = LDOpponentPolicy::Decide(Behind, C, State);
+        if (Wait == 600000.) { bFarmedFirst = Decision.Mode == ELDOpponentMode::Farm && Decision.Body.POI == FName(TEXT("l1")); }
+        if (Decision.Reason == ELDOpponentReason::ContestObjective)
+        {
+            Threshold = int64(Wait);
+            break;
+        }
+    }
+    bool bGood = TestTrue(TEXT("A flag opening ten minutes away does not outpay farming the camp"), bFarmedFirst);
+    if (!TestTrue(TEXT("A nearer opening outpays farming the camp: the body behind it walks to the flag"), Threshold > 0)) { return false; }
+    OnWay.Public.Objectives[0].OpensAtT = Threshold;
+    FLDOpponentPolicyState Quiet;
+    bGood &= Expect(*this, TEXT("A quiet body bound for the flag clears the camp on its way first"), LDOpponentPolicy::Decide(OnWay, C, Quiet),
+        ELDOpponentMode::Farm, ELDOpponentBodyKind::MoveGround, TEXT("l1"));
+    bGood &= TestTrue(TEXT("and visits that camp"), Quiet.VisitPOI == FName(TEXT("l1")));
+    // An open act is no quiet window: the errand goes first.
+    FLDOpponentDecisionFrame Running = OnWay;
+    Running.Public.Objectives[0].Phase = ELDObjectivePhase::Open;
+    FLDOpponentPolicyState Busy;
+    bGood &= TestTrue(TEXT("With the flag open the body goes for it, not the camp on its way"),
+        LDOpponentPolicy::Decide(Running, C, Busy).Reason == ELDOpponentReason::ContestObjective);
+    return bGood;
+}
+
+// Playtest 0.17.0 (every AI kept W ground, E projectile): a rest window changes W or E to the delivery of the build's stat
+// focus (strength the targeted strike, physique the burst round the body), so different builds field different W/E kits.
+// A build whose focus delivery the default kit already holds keeps it, a tied or empty build has no focus, and the cards on
+// a slot still outweigh the focus.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentStatFocusDeliveryTest, "Lockdown.Rules.DemoOpponentPolicy.StatFocusDelivery",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentStatFocusDeliveryTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const FLDDemoContentDefinitions& Content = C.Get();
+    if (!TestTrue(TEXT("The approved catalog has crafted deliveries"), LDOpponentPolicy::HasCraftedDeliveries(C))) { return false; }
+    const auto ModeOf = [&C](const FString& Id)
+    {
+        const FLDDemoAbilityDefinition* Found = nullptr;
+        FString Ignored;
+        return C.FindAbility(Id, Found, Ignored) && Found ? Found->Target.Mode : ELDDemoTargetMode::DirectionCone;
+    };
+    const auto Focused = [&C](const TMap<FString, int32>& Points)
+    {
+        FLDOpponentSelf Self;
+        Self.Level = 10;
+        Self.Actives = {DefaultSkill(C, 0), DefaultSkill(C, 1), DefaultSkill(C, 2)};
+        Self.StatPoints = StatRows(C, Points);
+        return Self;
+    };
+    // The W and E a build fields after its rest windows: each change SelectDelivery sends, until it sends none.
+    const auto Kit = [&](FLDOpponentSelf Self, int32& OutChanges)
+    {
+        OutChanges = 0;
+        uint8 Slot = 0;
+        FString Row;
+        while (OutChanges < 4 && LDOpponentPolicy::SelectDelivery(Self, C, false, true, Slot, Row))
+        {
+            ++OutChanges;
+            for (FLDOpponentActive& Held : Self.Actives) { if (Held.Slot == Slot) { Held.DefinitionId = Row; } }
+        }
+        return TPair<ELDDemoTargetMode, ELDDemoTargetMode>(ModeOf(Self.Actives[1].DefinitionId), ModeOf(Self.Actives[2].DefinitionId));
+    };
+    const ELDDemoTargetMode DefaultW = ModeOf(LDProgression::DefaultDelivery(Content, 1).ToString());
+    const ELDDemoTargetMode DefaultE = ModeOf(LDProgression::DefaultDelivery(Content, 2).ToString());
+    int32 StrengthChanges = 0, PhysiqueChanges = 0, BrainsChanges = 0, TiedChanges = 0, EmptyChanges = 0;
+    const auto Strength = Kit(Focused({{TEXT("stat_strength"), 6}}), StrengthChanges);
+    const auto Physique = Kit(Focused({{TEXT("stat_physique"), 6}}), PhysiqueChanges);
+    const auto Brains = Kit(Focused({{TEXT("stat_brains"), 6}}), BrainsChanges);
+    Kit(Focused({{TEXT("stat_strength"), 3}, {TEXT("stat_brains"), 3}}), TiedChanges);
+    Kit(Focused({}), EmptyChanges);
+    bool bGood = TestTrue(TEXT("A strength build changes one of W and E to the targeted strike, once"),
+        StrengthChanges == 1 && (Strength.Key == ELDDemoTargetMode::Unit) != (Strength.Value == ELDDemoTargetMode::Unit));
+    bGood &= TestTrue(TEXT("A physique build changes one of W and E to the burst round the body, once"),
+        PhysiqueChanges == 1 && (Physique.Key == ELDDemoTargetMode::Self) != (Physique.Value == ELDDemoTargetMode::Self));
+    bGood &= TestTrue(TEXT("A brains build keeps the default kit: it already throws its area"),
+        BrainsChanges == 0 && Brains.Key == DefaultW && Brains.Value == DefaultE && DefaultW == ELDDemoTargetMode::GroundPoint);
+    const auto Same = [](const TPair<ELDDemoTargetMode, ELDDemoTargetMode>& A, const TPair<ELDDemoTargetMode, ELDDemoTargetMode>& B)
+    { return A.Key == B.Key && A.Value == B.Value; };
+    bGood &= TestTrue(TEXT("Different builds field different W/E kits"), !Same(Strength, Physique) && !Same(Strength, Brains) && !Same(Physique, Brains));
+    bGood &= TestTrue(TEXT("A tied or empty build has no focus and keeps the default kit"), TiedChanges == 0 && EmptyChanges == 0);
+    // A build card on W that the focus delivery cannot carry keeps W.
+    if (const FLDDemoCardDefinition* Grounded = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Card)
+        { return Card.Form == ELDCardForm::Build && LDSkillCraft::Fits(DefaultW, Card) && !LDSkillCraft::Fits(ELDDemoTargetMode::Unit, Card); }))
+    {
+        FLDOpponentSelf Carded = Focused({{TEXT("stat_strength"), 6}});
+        Carded.CardCapacity = 6;
+        Carded.Cards = {InstalledOn(1, Grounded->Id, Carded.Actives[1].DefinitionId)};
+        uint8 Slot = 0;
+        FString Row;
+        const bool bChanged = LDOpponentPolicy::SelectDelivery(Carded, C, false, true, Slot, Row);
+        bGood &= TestFalse(TEXT("A card on W the targeted strike cannot carry keeps W"), bChanged && Slot == 1);
+    }
+    else { AddWarning(TEXT("No build card fits W's default but not the targeted strike; the card case is skipped.")); }
+    // The production build step sends the change in a rest window, like a player's SetDelivery.
+    FLDOpponentDecisionFrame Frame;
+    if (!BaseFrame(*this, C, Frame)) { return false; }
+    Frame.Public.Phase = ELDMatchPhase::Rest;
+    Frame.Public.Timeline.Stage = ELDMatchStage::Rest;
+    Frame.Public.Timeline.Step = ELDRestStep::Build;
+    Frame.Public.Timeline.RestIndex = 1;
+    Frame.Self.Actives = {DefaultSkill(C, 0), DefaultSkill(C, 1), DefaultSkill(C, 2)};
+    Frame.Self.StatPoints = StatRows(C, {{TEXT("stat_strength"), 6}});
+    FLDOpponentPolicyState State;
+    const FLDOpponentDecision Decision = LDOpponentPolicy::Decide(Frame, C, State);
+    bGood &= TestTrue(TEXT("A strength AI's rest sends SetDelivery to the targeted strike on W or E"),
+        Decision.Build.Kind == ELDOpponentBuildKind::SetDelivery && (Decision.Build.Slot == 1 || Decision.Build.Slot == 2)
+        && ModeOf(Decision.Build.Option) == ELDDemoTargetMode::Unit);
+    return bGood;
+}
+
 #endif

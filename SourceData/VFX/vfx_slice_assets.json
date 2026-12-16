@@ -9,11 +9,11 @@
     "Blender/slice_chain_candidates.py": "910cc6d3c50b73e7b6906d7668c2f283bacfedfafe0eedc958553b9c918aa53a",
     "Blender/slice_field.py": "cafda59fece4c94fafd389fbf660ac3397e5220882dcc1c6f9460d22b369f9db",
     "Blender/slice_elements.py": "3c333a2d81e3574b547639b89fb8d4d757b15149ba559a62bac88bce2dcca30e",
-    "Blender/slice_props.py": "7523375b1f9808af7ae4c4d502f3e628c00025b231d91855d593515469ef0195"
+    "Blender/slice_props.py": "707245231fa7f2b126aa96d38a6d5a693f896c1ee178887a9eaef9b7811cf4a9"
   },
   "tools": {
     "Blender/slice_preview.py": "361a7274af48268b072fcbaffd2a85dff9115682edee775bf2ac53e1ebca8880",
-    "Blender/slice_manifest.py": "06c73a93e8878aa375da98befed3839f4d63f431367884704790d9c81604fa10"
+    "Blender/slice_manifest.py": "fad3d426d94eb69b3c73c29f915ce130f4a4b565a63865b693204b6e1a65e1b8"
   },
   "glow_levels": {
     "ink": 0.0,
@@ -751,6 +751,26 @@
       "vertex_count": 160,
       "triangle_count": 80,
       "fbx_export": "Blender 5.2.4 export_scene.fbx: apply_unit_scale, scale_length 0.01, axis_forward X, axis_up Z, mesh_smooth_type FACE, no leaf bones; verify orientation after import (see HANDOFF)"
+    },
+    {
+      "id": "SM_LD_SpeedPad",
+      "kind": "static_mesh",
+      "file": "Slice/SM_LD_SpeedPad.fbx",
+      "purpose": "The final's boost pad (\u52a0\u901f\u5e26): a Fogport street air-pressure guide plate lying flat on its road, three forward-swept double chevrons lit along the way it boosts.",
+      "usage": "StaticMeshComponent of the pad's runway marker (ALDShowdownRingMarker), laid along the road's seated forward and slope: Body the flat character material tinted dark iron, Trim the slice material (M_LDSlice) with tex_slash_edge as its mask, Core the runway teal and Ink street gold, breathing.",
+      "units": "centimetres",
+      "orientation": "forward +X (the boost direction), up +Z",
+      "uv": "Body faces UV 0; Trim faces carry one UV each into tex_slash_edge, read alike whether or not the import flips V: the chevrons on its white-hot core (middle row, Core colour), the fins and edge lines on its ink band (top and bottom rows, Ink colour)",
+      "materials": "two slots, Body (dark-iron deck, riveted wings, intake louvres) and Trim (glowing chevrons, edge lines, outlet fins)",
+      "pivot": "the ground under its centre",
+      "extents_cm": "x -135..135, y -100..100 (deck +-82.5 with 37.5 cut corners), z 0..5.6; every point inside the 150 cm pickup circle; edge ramps 3 cm",
+      "budget": "2732 triangles, one opaque and one translucent surface",
+      "sha256": "6c59daa54f1d2b81b509bbfbd4e2660550a375ff6817a82046ffccc77fd70198",
+      "geometry_sha256": "21eb26ec2b8521081bf4ba3297c290e9d000411099a505a9e5767eecb2d03ac2",
+      "sha256_note": "sha256 is the committed FBX bytes; regenerating changes it (FBX creation timestamp), geometry_sha256 is the reproducible check",
+      "vertex_count": 1472,
+      "triangle_count": 2732,
+      "fbx_export": "Blender 5.3.1 export_scene.fbx: apply_unit_scale, scale_length 0.01, axis_forward X, axis_up Z, mesh_smooth_type FACE, no leaf bones; verify orientation after import (see HANDOFF)"
     }
   ]
 }

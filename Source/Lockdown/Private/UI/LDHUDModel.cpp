@@ -593,7 +593,17 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
     {
         if(Text.IsEmpty()){return;}
         FEventLine& Line=Shown.AddDefaulted_GetRef();Line.Text=Text;Line.bSelf=bSelf;Line.At=Now;Line.AirdropClaimSerial=ClaimSerial;
+        Line.Serial=++LineSerial;
         Line.MarkerKind=MarkerKind;Line.MarkerSegment=MarkerSegment;
+    };
+    // A public contest event: the line is told as usual, then marked for the live feed and the callout with its sites.
+    auto TellEvent=[&](const FString& Text,bool bSelf,EPublicEvent Kind,const FString& Title,TArray<FVector> Sites)
+    {
+        const int32 Before=Shown.Num();
+        Add(Text,bSelf);
+        if(Shown.Num()==Before){return;}
+        FEventLine& Line=Shown.Last();
+        Line.bPublicEvent=true;Line.PublicEvent=Kind;Line.CalloutTitle=Title;Line.EventSites=MoveTemp(Sites);
     };
     auto Name=[&In](const FGuid& Id){return In.Lobby?RosterName(*In.Lobby,Id):FString();};
     if(Match!=0)
@@ -682,7 +692,8 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             if(Public.Phase!=Phase&&Public.Phase==ELDMatchPhase::CaptureOpen){Add(LDTerms::CaptureOpened,false);}
             if(Public.Airdrop.Serial!=AirdropSerial||Public.Airdrop.Phase!=AirdropPhase)
             {
-                if(Public.Airdrop.Phase==ELDAirdropPhase::Landed){Add(LDTerms::AirdropLanded,false);}
+                if(Public.Airdrop.Phase==ELDAirdropPhase::Landed)
+                {TellEvent(LDTerms::AirdropLanded,false,EPublicEvent::Airdrop,TEXT("空投外卖落地"),{Public.Airdrop.PositionCm});}
                 // Labelled below from the own claim serial; the public view never says who took it.
                 else if(Public.Airdrop.Phase==ELDAirdropPhase::Claimed){Add(LDTerms::AirdropTaken(),false,Public.Airdrop.Serial);}
                 else if(Public.Airdrop.Phase==ELDAirdropPhase::Expired){Add(LDTerms::AirdropExpired(),false);}
@@ -690,7 +701,11 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             if(Public.Boss.Phase!=BossPhase)
             {
                 const FString Boss=In.BossName.IsEmpty()?FString(LDTerms::Boss):In.BossName;
-                if(Public.Boss.Phase==ELDBossPhase::Alive){Add(LDTerms::BossAppeared(Boss,In.Content?In.Content->Parameters.BossStatPoints:0),false);}
+                if(Public.Boss.Phase==ELDBossPhase::Alive)
+                {
+                    // Its body stays under fog: the callout names it without a place.
+                    TellEvent(LDTerms::BossAppeared(Boss,In.Content?In.Content->Parameters.BossStatPoints:0),false,EPublicEvent::Boss,Boss+TEXT("出场"),{});
+                }
                 else if(Public.Boss.Phase==ELDBossPhase::Down)
                 {Add(BossDownLine(Public.Boss,In.Self,Name(Public.Boss.KilledBy),Boss,In.Content),In.Self.IsValid()&&Public.Boss.KilledBy==In.Self);}
                 else if(Public.Boss.Phase==ELDBossPhase::Left){Add(LDTerms::BossLeft(Boss),false);}
@@ -708,7 +723,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                     if(Marker.Phase==ELDFieldMarkerPhase::Revealed)
                     {
                         const int64 Points=In.Content?(bHigh?In.Content->Parameters.CampMarkHighPoints:In.Content->Parameters.CampMarkElitePoints):0;
-                        Add(LDTerms::CampMarkRevealed(bHigh,Points),false);
+                        TellEvent(LDTerms::CampMarkRevealed(bHigh,Points),false,EPublicEvent::CampMark,LDTerms::CampMarkName(bHigh),{Marker.PositionCm});
                     }
                     // Labelled below from the own field rewards; the public view never says who took it.
                     else if(Marker.Phase==ELDFieldMarkerPhase::Claimed){Add(LDTerms::CampMarkTaken(bHigh),false,0,Marker.Kind,Marker.Segment);}
@@ -720,8 +735,15 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             for(const FGuid& Named:{Public.Leader.Leader,Public.Leader.RunnerUp})
             {
                 if(Named.IsValid()&&Named!=Leader&&Named!=RunnerUp)
-                {Add(LeaderLine(Named,In.Self,Name(Named),In.Content,Named==Public.Leader.Leader?Public.Leader.BountyPool:Public.Leader.RunnerUpBountyPool),
-                    In.Self.IsValid()&&Named==In.Self);}
+                {
+                    // The public fuzzy circle of another's naming; the own naming has no place to point at.
+                    const bool bOwnName=In.Self.IsValid()&&Named==In.Self;
+                    const FString Title=bOwnName?FString(TEXT("你上热搜了")):FString(TEXT("新热搜 · "))+(Name(Named).IsEmpty()?FString(TEXT("未列名参赛者")):Name(Named));
+                    TArray<FVector> Sites;
+                    if(!bOwnName){Sites.Add(Named==Public.Leader.Leader?Public.Leader.CircleCentreCm:Public.Leader.RunnerUpCentreCm);}
+                    TellEvent(LeaderLine(Named,In.Self,Name(Named),In.Content,Named==Public.Leader.Leader?Public.Leader.BountyPool:Public.Leader.RunnerUpBountyPool),
+                        bOwnName,EPublicEvent::Leader,Title,MoveTemp(Sites));
+                }
             }
             // Turf Rush: the emblem minted, picked up, dropped, delivered or expired (App Spec §2.2).
             const auto Who=[&](const FGuid& Id){const FString N=In.Self.IsValid()&&Id==In.Self?FString(TEXT("你")):Name(Id);return N.IsEmpty()?FString(TEXT("未列名参赛者")):N;};
@@ -729,6 +751,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             // view; the own win gets its points from the own receipt below.
             {
                 int32 FlagsOpening=0;
+                TArray<FVector> FlagSites;
                 for(const FLDObjectiveView& Goal:Public.Objectives)
                 {
                     const uint16 Key=uint16(Goal.Serial)<<8|uint16(Goal.Slot);
@@ -748,7 +771,12 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                     // Its opening and a run-out with no winner, each told once (the flags of one act share one opening line).
                     else if(bKnown&&(!Was||Goal.Phase!=*Was))
                     {
-                        if(Goal.Phase==ELDObjectivePhase::Open){if(bFlag){++FlagsOpening;}else{Add(bEscort?FString(LDTerms::EscortOpened):LDTerms::ObjectiveOpened(false),false);}}
+                        if(Goal.Phase==ELDObjectivePhase::Open)
+                        {
+                            if(bFlag){++FlagsOpening;FlagSites.Add(Goal.CentreCm);}
+                            else if(bEscort){TellEvent(LDTerms::EscortOpened,false,EPublicEvent::Escort,TEXT("急件黑箱出现"),{Goal.GoalCm()});}
+                            else{TellEvent(LDTerms::ObjectiveOpened(false),false,EPublicEvent::Arena,TEXT("铁笼擂台开打"),{Goal.CentreCm});}
+                        }
                         else if(Goal.Phase==ELDObjectivePhase::Expired&&!Goal.Winner.IsValid())
                         {Add(bEscort?FString(LDTerms::EscortExpired):LDTerms::ObjectiveExpired(bFlag),false);}
                     }
@@ -759,10 +787,11 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                         else if(EscortCarrier.IsValid()){Add(LDTerms::EscortDropped(Who(EscortCarrier)),In.Self.IsValid()&&EscortCarrier==In.Self);}
                     }
                 }
-                if(FlagsOpening>0){Add(LDTerms::FlagsOpened(FlagsOpening),false);}
+                if(FlagsOpening>0)
+                {TellEvent(LDTerms::FlagsOpened(FlagsOpening),false,EPublicEvent::Flags,FlagsOpening>1?TEXT("双旗开喷"):TEXT("喷漆小旗开喷"),MoveTemp(FlagSites));}
                 // F2: the cold-zone locker coming out.
-                const bool bCold=Public.Lockers.ContainsByPredicate([](const FLDLockerView& Locker){return Locker.bCold;});
-                if(bCold&&!bColdLockerSeen){Add(LDTerms::ColdLockerOpened,false);}
+                const FLDLockerView* Cold=Public.Lockers.FindByPredicate([](const FLDLockerView& Locker){return Locker.bCold;});
+                if(Cold&&!bColdLockerSeen){TellEvent(LDTerms::ColdLockerOpened,false,EPublicEvent::ColdLocker,TEXT("冷区肥柜刷新"),{Cold->PositionCm});}
             }
             // Each line keeps its words (the line's text) and is drawn as the actor's plate and the event's glyphs.
             const auto Emblem=[&](FEventLine::EEmblem Kind,const FGuid& Actor)
@@ -922,6 +951,52 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
     }
     Shown.RemoveAll([Now](const FEventLine& Line){return Now-Line.At>=LineSeconds;});
     if(Shown.Num()>MaxLines){Shown.RemoveAt(0,Shown.Num()-MaxLines);}
+}
+bool LDHUD::ShowsInLiveFeed(const FEventLine& Line)
+{
+    return Line.bWarning||Line.DepartureSeat!=INDEX_NONE||(Line.bSelf&&!Line.bKill)||Line.bPublicEvent;
+}
+FString LDHUD::CompassWord(const FVector& From,const FVector& To,double MinCm)
+{
+    const double East=To.X-From.X,North=From.Y-To.Y;
+    if(East*East+North*North<=MinCm*MinCm){return FString();}
+    // Clockwise from north in eighths: 0 北, 1 东北, 2 东 ... 7 西北.
+    static const TCHAR* const Words[]={TEXT("北"),TEXT("东北"),TEXT("东"),TEXT("东南"),TEXT("南"),TEXT("西南"),TEXT("西"),TEXT("西北")};
+    const double Eighths=FMath::Atan2(East,North)/(UE_DOUBLE_PI/4.);
+    const int32 Index=((FMath::RoundToInt32(Eighths)%8)+8)%8;
+    return Words[Index];
+}
+FString LDHUD::CompactMetres(double Cm)
+{
+    return FString::Printf(TEXT("%lldm"),(long long)FMath::RoundToInt64(FMath::Max(0.,Cm)/100.));
+}
+FString LDHUD::CalloutText(const FEventLine& Line,const FVector* OwnFeet)
+{
+    const FString Title=Line.CalloutTitle.IsEmpty()?Line.Text:Line.CalloutTitle;
+    if(!OwnFeet||Line.EventSites.IsEmpty()){return Title;}
+    const FVector* Nearest=nullptr;
+    for(const FVector& Site:Line.EventSites)
+    {if(!Nearest||FVector::DistSquared2D(*OwnFeet,Site)<FVector::DistSquared2D(*OwnFeet,*Nearest)){Nearest=&Site;}}
+    const FString Word=CompassWord(*OwnFeet,*Nearest);
+    if(Word.IsEmpty()){return Title+TEXT(" · 就在脚下");}
+    return FString::Printf(TEXT("%s · %s %s"),*Title,*Word,*CompactMetres(FVector::Dist2D(*OwnFeet,*Nearest)));
+}
+void LDHUD::FEventCallouts::Observe(TConstArrayView<FEventLine> Lines,uint32 Match,double Now)
+{
+    if(Match!=Generation){Generation=Match;Queue.Reset();Started=-1.;}
+    // The one shown leaves once its time is up; the next starts now.
+    if(!Queue.IsEmpty()&&Started>=0.&&Now-Started>=ShowSeconds){Queue.RemoveAt(0);Started=-1.;}
+    uint64 Newest=SeenSerial;
+    for(const FEventLine& Line:Lines)
+    {
+        if(!Line.bPublicEvent||Line.Serial<=SeenSerial){continue;}
+        Newest=FMath::Max(Newest,Line.Serial);
+        Queue.Add(Line);
+    }
+    SeenSerial=Newest;
+    // Too many waiting: the oldest waiting one leaves, never the one already shown.
+    while(Queue.Num()>MaxQueued+1){Queue.RemoveAt(Started>=0.?1:0);}
+    if(!Queue.IsEmpty()&&Started<0.){Started=Now;}
 }
 FString LDHUD::KillLine(const FLDKillNotice& Notice,const FString& VictimName,const FString& KillerName,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const TArray<FString>& AssisterNames)
 {
@@ -1462,14 +1537,9 @@ FString HudTimelineSeconds(int64 Ms)
     if(Text.EndsWith(TEXT(".0"))){Text.LeftChopInline(2);}
     return Text;
 }
-// ST-03 被控: the time inside the window under at least one received control (overlapping spans count once).
-int64 HudControlledMs(const FLDDeathRecapView& Recap)
+// ST-03 被控: the time under at least one of the spans (overlapping spans count once).
+int64 HudMergedMs(TArray<TPair<int64,int64>> Spans)
 {
-    TArray<TPair<int64,int64>> Spans;
-    for(const FLDRecapControl& Control:Recap.Controls)
-    {
-        if(Control.DurationMs>0){Spans.Add({int64(Control.BeforeMs)-Control.DurationMs,int64(Control.BeforeMs)});}
-    }
     Spans.Sort([](const TPair<int64,int64>& A,const TPair<int64,int64>& B){return A.Key<B.Key;});
     int64 Total=0,From=0,To=0;bool bOpen=false;
     for(const TPair<int64,int64>& Span:Spans)
@@ -1479,6 +1549,31 @@ int64 HudControlledMs(const FLDDeathRecapView& Recap)
         From=Span.Key;To=Span.Value;bOpen=true;
     }
     return bOpen?Total+To-From:Total;
+}
+// ST-03 被控: the time inside the window under at least one received control (overlapping spans count once).
+int64 HudControlledMs(const FLDDeathRecapView& Recap)
+{
+    TArray<TPair<int64,int64>> Spans;
+    for(const FLDRecapControl& Control:Recap.Controls)
+    {
+        if(Control.DurationMs>0){Spans.Add({int64(Control.BeforeMs)-Control.DurationMs,int64(Control.BeforeMs)});}
+    }
+    return HudMergedMs(MoveTemp(Spans));
+}
+// The death panel's seconds with one decimal always: "2.3", "0.0".
+FString HudTenthsSeconds(int64 Ms)
+{
+    return FString::Printf(TEXT("%.1f"),double(FMath::Max<int64>(Ms,0))/1000.);
+}
+// One move of an attacker in the death panel: the reaction it set off, else the ground or burn that did it, else its skill,
+// card or basic (as DeathSources reads it).
+FString HudRecapMove(const FLDDemoContentDefinitions* Content,const FLDDamageLine& Line)
+{
+    if(Line.Reaction!=0){return HudReactionTerm(Line.Reaction);}
+    if(Line.Ground>0&&Line.Ground<UE_ARRAY_COUNT(LDTerms::GroundNames)){return LDTerms::GroundNames[Line.Ground];}
+    if(Line.bBurn){return LDTerms::Burn;}
+    if(Line.Source.Kind!=ELDCombatSourceKind::None){return LDHUD::DamageSourceName(Content,Line.Source);}
+    return TEXT("其他来源");
 }
 }
 FString LDHUD::RecapControlName(uint8 Kind)
@@ -1494,7 +1589,8 @@ FString LDHUD::RecapControlName(uint8 Kind)
     default: return FString();
     }
 }
-LDHUD::FDeathTimelineView LDHUD::DeathTimeline(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby)
+LDHUD::FDeathTimelineView LDHUD::DeathTimeline(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby,
+    const FLDDemoContentDefinitions* Content)
 {
     FDeathTimelineView View;
     if(Own.LifePhase!=ELDLifePhase::Dead||Own.Match==0||Recap.Match!=Own.Match||Recap.Life!=Own.Life||Recap.WindowMs<=0
@@ -1535,6 +1631,12 @@ LDHUD::FDeathTimelineView LDHUD::DeathTimeline(const FLDDeathRecapView& Recap,co
         Tick.bHeavy=Amount*10>=Scale||Amount==Largest;
         if(Tick.bHeavy){Tick.Label=FString::Printf(TEXT("-%lld"),HudWholePoints(Amount,true));}
     }
+    // Each control's piece of the window (ms from its start) and the source it came from; a source is one contender, one camp
+    // definition or the one unnamed bucket (the server already cleared appliers the victim may not read, SC-06).
+    struct FControlPiece{int64 From=0;int64 To=0;int32 Source=INDEX_NONE;};
+    struct FSourceBuild{FDeathControlSource Row;FGuid Contender;FName MonsterId;TArray<uint8> KindIds;TArray<TPair<int64,int64>> Held;};
+    TArray<FControlPiece> Pieces;
+    TArray<FSourceBuild> Builds;
     for(const FLDRecapControl& Control:Recap.Controls)
     {
         const FString Name=RecapControlName(Control.Kind);
@@ -1544,13 +1646,77 @@ LDHUD::FDeathTimelineView LDHUD::DeathTimeline(const FLDDeathRecapView& Recap,co
         Span.Width=FMath::Max(X(Control.BeforeMs-Control.DurationMs)-Span.X,0.f);
         Paint(Control.Contender,Control.MonsterId,Span.Seat,Span.bCamp);
         Span.Label=FString::Printf(TEXT("%s %s秒"),*Name,*HudTimelineSeconds(Control.DurationMs));
+        const int64 From=FMath::Clamp<int64>(Recap.WindowMs-Control.BeforeMs,0,Recap.WindowMs);
+        const int64 To=FMath::Clamp<int64>(From+Control.DurationMs,From,Recap.WindowMs);
+        if(To<=From){continue;}
+        int32 SourceIndex=Builds.IndexOfByPredicate([&Control](const FSourceBuild& Each){return Each.Contender==Control.Contender&&Each.MonsterId==Control.MonsterId;});
+        if(SourceIndex==INDEX_NONE)
+        {
+            SourceIndex=Builds.Num();
+            FSourceBuild& Added=Builds.AddDefaulted_GetRef();
+            Added.Contender=Control.Contender;Added.MonsterId=Control.MonsterId;
+            Paint(Control.Contender,Control.MonsterId,Added.Row.Seat,Added.Row.bCamp);
+            if(Control.Contender.IsValid())
+            {
+                Added.Row.Name=RosterName(Lobby,Control.Contender);
+                if(Added.Row.Name.IsEmpty()){Added.Row.Name=TEXT("未列名参赛者");}
+            }
+            else if(!Control.MonsterId.IsNone()){Added.Row.Name=ContentName(Content,Control.MonsterId.ToString());}
+            if(Added.Row.Name.IsEmpty()){Added.Row.Name=TEXT("不明来源");}
+        }
+        Builds[SourceIndex].KindIds.AddUnique(Control.Kind);
+        Builds[SourceIndex].Held.Add({From,To});
+        Pieces.Add({From,To,SourceIndex});
     }
     View.ControlledMs=HudControlledMs(Recap);
-    // The axis: every 5 seconds back from the fatal hit.
-    for(int64 Back=(Recap.WindowMs/5000)*5000;Back>=0;Back-=5000)
+    // The band: cut the window at every control's edges; each piece under control takes the latest control begun there.
     {
-        View.Axis.Add({X(int32(Back)),Back>0?FString::Printf(TEXT("-%lld秒"),Back/1000):FString(TEXT("0"))});
-        if(Back==0){break;}
+        TArray<int64> Cuts;
+        for(const FControlPiece& Piece:Pieces){Cuts.AddUnique(Piece.From);Cuts.AddUnique(Piece.To);}
+        Cuts.Sort();
+        int32 BandSource=INDEX_NONE;
+        int64 BandFromMs=0,BandToMs=-1;
+        for(int32 Cut=0;Cut+1<Cuts.Num();++Cut)
+        {
+            const int64 CutFrom=Cuts[Cut],CutTo=Cuts[Cut+1];
+            const FControlPiece* Holder=nullptr;
+            for(const FControlPiece& Piece:Pieces)
+            {
+                if(Piece.From<=CutFrom&&Piece.To>=CutTo&&(!Holder||Piece.From>=Holder->From)){Holder=&Piece;}
+            }
+            if(!Holder){continue;}
+            if(!View.Band.IsEmpty()&&BandSource==Holder->Source&&BandToMs==CutFrom)
+            {
+                BandToMs=CutTo;
+                View.Band.Last().Width=float(double(BandToMs-BandFromMs)/Window);
+                continue;
+            }
+            BandSource=Holder->Source;BandFromMs=CutFrom;BandToMs=CutTo;
+            FDeathTimelineSpan& Segment=View.Band.AddDefaulted_GetRef();
+            Segment.X=float(double(CutFrom)/Window);
+            Segment.Width=float(double(CutTo-CutFrom)/Window);
+            Segment.Seat=Builds[Holder->Source].Row.Seat;
+            Segment.bCamp=Builds[Holder->Source].Row.bCamp;
+        }
+    }
+    // 控制来源: each source's kinds, its own controlled time (its overlaps once), largest first.
+    for(FSourceBuild& Build:Builds)
+    {
+        Build.KindIds.Sort();
+        for(const uint8 KindId:Build.KindIds){Build.Row.Kinds.Add(RecapControlName(KindId));}
+        Build.Row.Ms=HudMergedMs(Build.Held);
+        Build.Row.Seconds=HudTenthsSeconds(Build.Row.Ms)+TEXT("秒");
+        View.Sources.Add(Build.Row);
+    }
+    View.Sources.StableSort([](const FDeathControlSource& A,const FDeathControlSource& B){return A.Ms>B.Ms;});
+    if(View.Sources.Num()>DeathControlSourcesMax){View.Sources.SetNum(DeathControlSourcesMax);}
+    const double LongestMs=View.Sources.IsEmpty()?1.:double(FMath::Max<int64>(View.Sources[0].Ms,1));
+    for(FDeathControlSource& Source:View.Sources){Source.Share=float(FMath::Clamp(double(Source.Ms)/LongestMs,0.,1.));}
+    // The axis: only -15, -10 and -5 seconds and the death.
+    for(const int64 Back:{int64(15000),int64(10000),int64(5000),int64(0)})
+    {
+        if(Back>Recap.WindowMs){continue;}
+        View.Axis.Add({X(int32(Back)),Back>0?FString::Printf(TEXT("-%lld秒"),Back/1000):FString(TEXT("阵亡"))});
     }
     return View;
 }
@@ -1594,15 +1760,20 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
     }
     if(bLedger)
     {
-        // P1-E: the honest health total sits beside the shield, so overkill never reads as health the player had.
-        const int32 At=Extra.Find(TEXT("　被控"));
-        const FString Lost=FString::Printf(TEXT("　实扣生命 %lld"),HudWholePoints(AllHealthP2,true));
-        if(At==INDEX_NONE){Extra+=Lost;}else{Extra.InsertAt(At,Lost);}
+        // P1-E tally: the health really lost (overkill never reads as health the player had), the shield broken and the time
+        // under control, overlapping controls once.
+        View.Heading=FString::Printf(TEXT("近%s秒：实扣血 %lld · 破盾 %lld · 被控总计 %s秒"),*Window,HudWholePoints(AllHealthP2,true),
+            HudWholePoints(AllShieldP2,true),*HudTenthsSeconds(ControlledMs));
     }
-    View.Heading=FString::Printf(TEXT("近 %s 秒　承受 %lld"),*Window,HudWholePoints(AllP2,true))+Extra;
+    else{View.Heading=FString::Printf(TEXT("近 %s 秒　承受 %lld"),*Window,HudWholePoints(AllP2,true))+Extra;}
     // One scale for both lanes of every bar: the max health, or what the window drained when it was more.
     const double LedgerScale=double(FMath::Max<int64>(FMath::Max3<int64>(Recap.MaxHealthP2,AllHealthP2,AllShieldP2),1));
     const auto LedgerShare=[LedgerScale](int64 P2){return float(FMath::Clamp(double(P2)/LedgerScale,0.,1.));};
+    // The attacker list's bars and shares: parts of the window's whole total, so the rows add up to one.
+    const double TallyScale=double(FMath::Max<int64>(AllP2,1));
+    const auto TallyShare=[TallyScale](int64 P2){return float(FMath::Clamp(double(P2)/TallyScale,0.,1.));};
+    const auto TallyPercent=[TallyScale](int64 P2){return FString::Printf(TEXT("%d%%"),FMath::RoundToInt(float(100.*double(P2)/TallyScale)));};
+    struct FRecapMove{FString What;int64 P2=0;};
     // The last hit's attacker: the newest timeline point (the fatal hit, or the group it closed).
     const FLDRecapHit* LastHit=Recap.Hits.IsEmpty()?nullptr:&Recap.Hits.Last();
     // The fatal cast's composition takes the last row, inside the same bound.
@@ -1619,6 +1790,7 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         TArray<FRecapNode>& Nodes=View.Chains.AddDefaulted_GetRef().Nodes;
         Nodes.Add(HudRecapNode(ERecapNode::Attacker,ERecapLink::None,Name));
         Nodes.Add(HudRecapNode(ERecapNode::Amount,ERecapLink::None,FString::Printf(TEXT("%lld"),HudWholePoints(Attacker.TotalP2,true))));
+        const bool bLast=LastHit&&LastHit->Contender==Head.Contender&&LastHit->MonsterId==Head.MonsterId;
         if(bLedger)
         {
             const FString LedgerText=FString::Printf(TEXT("破盾 %lld 扣血 %lld"),HudWholePoints(Attacker.ShieldP2,true),HudWholePoints(Attacker.HealthP2,true));
@@ -1628,7 +1800,6 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
             LedgerNode.HealthShare=LedgerShare(Attacker.HealthP2);
             LedgerNode.ShieldShare=LedgerShare(Attacker.ShieldP2);
             Nodes.Add(MoveTemp(LedgerNode));
-            const bool bLast=LastHit&&LastHit->Contender==Head.Contender&&LastHit->MonsterId==Head.MonsterId;
             if(bLast)
             {
                 Parts.Add(TEXT("【致命】"));
@@ -1663,13 +1834,41 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         const FString Tag=bKiller?FString(TEXT("击杀")):Head.Contender.IsValid()&&Recap.Assisters.Contains(Head.Contender)?FString(LDTerms::Assist):FString();
         if(!Tag.IsEmpty()){Parts.Add(Tag);Nodes.Add(HudRecapNode(ERecapNode::Tag,ERecapLink::Gap,Tag));}
         View.Rows.Add(FString::Join(Parts,TEXT(" · ")));
+        FDeathAttackerRow& Row=View.Attackers.AddDefaulted_GetRef();
+        Row.Name=Name;
+        Row.Seat=Head.Contender.IsValid()?SeatOf(Lobby,Head.Contender):INDEX_NONE;
+        Row.bCamp=!Head.Contender.IsValid()&&!Head.MonsterId.IsNone();
+        Row.Amount=FString::Printf(TEXT("%lld"),HudWholePoints(Attacker.TotalP2,true));
+        Row.Share=TallyPercent(Attacker.TotalP2);
+        Row.HealthShare=TallyShare(bLedger?Attacker.HealthP2:Attacker.TotalP2);
+        Row.ShieldShare=bLedger?TallyShare(Attacker.ShieldP2):0.f;
+        Row.Tag=Tag;
+        Row.bFatal=bLast;
+        TArray<FRecapMove> Moves;
+        for(int32 MoveLine=0;MoveLine<Attacker.Num;++MoveLine)
+        {
+            const FLDDamageLine& Each=Recap.Lines[Attacker.First+MoveLine];
+            const FString What=HudRecapMove(Content,Each);
+            FRecapMove* Same=Moves.FindByPredicate([&What](const FRecapMove& Known){return Known.What==What;});
+            if(!Same){Same=&Moves.AddDefaulted_GetRef();Same->What=What;}
+            Same->P2+=TakenP2(Each);
+        }
+        Moves.StableSort([](const FRecapMove& A,const FRecapMove& B){return A.P2>B.P2;});
+        for(int32 MoveIndex=0;MoveIndex<FMath::Min(Moves.Num(),DeathAttackerMovesMax);++MoveIndex){Row.Moves.Add(Moves[MoveIndex].What);}
     }
     if(Shown<Attackers.Num())
     {
-        int64 RestP2=0;
-        for(int32 Index=Shown;Index<Attackers.Num();++Index){RestP2+=Attackers[Index].TotalP2;}
+        int64 RestP2=0,RestHealthP2=0,RestShieldP2=0;
+        for(int32 Index=Shown;Index<Attackers.Num();++Index)
+        {RestP2+=Attackers[Index].TotalP2;RestHealthP2+=Attackers[Index].HealthP2;RestShieldP2+=Attackers[Index].ShieldP2;}
         View.Rows.Add(HudDamageEntry(FString::Printf(TEXT("其他 %d 个攻击者"),Attackers.Num()-Shown),RestP2));
         View.Chains.AddDefaulted_GetRef().Nodes.Add(HudRecapNode(ERecapNode::Rest,ERecapLink::None,View.Rows.Last()));
+        FDeathAttackerRow& Rest=View.Attackers.AddDefaulted_GetRef();
+        Rest.Name=FString::Printf(TEXT("其他 %d 个攻击者"),Attackers.Num()-Shown);
+        Rest.Amount=FString::Printf(TEXT("%lld"),HudWholePoints(RestP2,true));
+        Rest.Share=TallyPercent(RestP2);
+        Rest.HealthShare=TallyShare(bLedger?RestHealthP2:RestP2);
+        Rest.ShieldShare=bLedger?TallyShare(RestShieldP2):0.f;
     }
     if(bComposition)
     {
@@ -1687,6 +1886,24 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
             Nodes.Add(HudRecapNode(ERecapNode::Source,ERecapLink::Gap,FString(),ContentIconId(Content,Card.ToString()),Name));
         }
         View.Rows.Add(FString::Join(Parts,TEXT(" · ")));
+        // The panel's composition row: the fatal skill, its cards with their copies counted (×N), the extra ones as +N.
+        FDeathAttackerRow& Composed=View.Attackers.AddDefaulted_GetRef();
+        Composed.bComposition=true;Composed.bFatal=true;Composed.Name=Skill;Composed.Tag=TEXT("致命");
+        TArray<TPair<FString,int32>> Copies;
+        for(const FName CardId:Recap.FatalCards)
+        {
+            FString CardName=ContentName(Content,CardId.ToString());
+            if(CardName.IsEmpty()){CardName=CardId.ToString();}
+            if(TPair<FString,int32>* Seen=Copies.FindByPredicate([&CardName](const TPair<FString,int32>& Each){return Each.Key==CardName;})){++Seen->Value;}
+            else{Copies.Add({CardName,1});}
+        }
+        for(const TPair<FString,int32>& Copy:Copies){Composed.Moves.Add(Copy.Value>1?FString::Printf(TEXT("%s×%d"),*Copy.Key,Copy.Value):Copy.Key);}
+        if(Composed.Moves.Num()>DeathAttackerMovesMax+1)
+        {
+            const int32 More=Composed.Moves.Num()-DeathAttackerMovesMax;
+            Composed.Moves.SetNum(DeathAttackerMovesMax);
+            Composed.Moves.Add(FString::Printf(TEXT("+%d"),More));
+        }
     }
     return View;
 }
@@ -2020,6 +2237,22 @@ LDHUD::FSlotFace LDHUD::SlotFace(const FActionView& View,const FString& Unopened
     {Face.Corner=ESlotCorner::Gap;Face.CornerText=View.Gap;}
     else if(!View.Cost.IsEmpty()){Face.Corner=bShort?ESlotCorner::CostShort:ESlotCorner::Cost;Face.CornerText=View.Cost;}
     return Face;
+}
+LDHUD::FSlotFaceLayout LDHUD::SlotFaceLayout(float FaceSide,float Rule)
+{
+    // The corner badges' inset and side, the cost corner's reach (差NN at the small type) and the gap kept round the centre.
+    constexpr double SlotInsetPx=2.,SlotBadgePx=22.,SlotCostW=46.,SlotCostH=22.,SlotZoneGap=1.;
+    const double Side=FaceSide;
+    FSlotFaceLayout Layout;
+    Layout.Element=FBox2D(FVector2D(SlotInsetPx,SlotInsetPx),FVector2D(SlotInsetPx+SlotBadgePx,SlotInsetPx+SlotBadgePx));
+    Layout.Charge=FBox2D(FVector2D(Side-SlotInsetPx-SlotBadgePx,SlotInsetPx),FVector2D(Side-SlotInsetPx,SlotInsetPx+SlotBadgePx));
+    Layout.Emblem=FBox2D(FVector2D(SlotInsetPx,Side-SlotInsetPx-SlotBadgePx),FVector2D(SlotInsetPx+SlotBadgePx,Side-SlotInsetPx));
+    Layout.Cost=FBox2D(FVector2D(Side-SlotCostW,Side-SlotCostH),FVector2D(Side,Side));
+    Layout.Centre=FBox2D(FVector2D(SlotInsetPx,SlotInsetPx+SlotBadgePx+SlotZoneGap),
+        FVector2D(Side-SlotInsetPx,FMath::Min(Side-SlotInsetPx-SlotBadgePx,Side-SlotCostH)-SlotZoneGap));
+    const double Above=double(Rule)+SlotRefusalCapsuleGap;
+    Layout.Refusal=FBox2D(FVector2D(Side*.5-SlotRefusalCapsuleW*.5,-Above-SlotRefusalCapsuleH),FVector2D(Side*.5+SlotRefusalCapsuleW*.5,-Above));
+    return Layout;
 }
 
 LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const FString& ContenderName,const FLDDemoContentDefinitions* Content,double SampledAtServerSec)
@@ -4827,7 +5060,7 @@ FString LDHUD::CraftFitText(ECraftFit Fit)
     case ECraftFit::Fixed: return TEXT("只能装在白板技能上");
     case ECraftFit::Delivery: return TEXT("这种投送带不了这张牌");
     case ECraftFit::Terms: return TEXT("这个技能缺少这张牌要的词条");
-    case ECraftFit::Exclusive: return TEXT("同类牌只能装一张");
+    case ECraftFit::Exclusive: return TEXT("与已装牌冲突");
     case ECraftFit::Momentum: return TEXT("装上后劲耗超过劲条上限");
     case ECraftFit::Full: return TEXT("构筑满了");
     case ECraftFit::Refused: return TEXT("这里装不了");
@@ -6201,7 +6434,14 @@ FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const 
         return Check.Broken.IsNone()?Lacks:FString::Printf(TEXT("%s（%s）"),*Lacks,*ContentName(&Content,Check.Broken.ToString()));
     }
     case LDProgression::EInstallFit::Exclusive:
-        return FString::Printf(TEXT("已装「%s」，同类只能装一张"),*ContentName(&Content,Check.ExclusiveWith.ToString()));
+    {
+        // Two cards sharing an exclusive key are the same kind; a pair the craft rules exclude (连珠炮 against 再来一遍,
+        // 天女散花 or a fanning recipe) only conflicts.
+        const FLDDemoCardDefinition* With=CardDefinitionOf(&Content,Check.ExclusiveWith);
+        const FString WithName=ContentName(&Content,Check.ExclusiveWith.ToString());
+        if(With&&With->ExclusiveKey.IsNone()){return FString::Printf(TEXT("与「%s」冲突，同一技能只能装其一"),*WithName);}
+        return FString::Printf(TEXT("已装「%s」，同类只能装一张"),*WithName);
+    }
     case LDProgression::EInstallFit::Uncastable:
         if(Check.CostP2>Content.Parameters.Momentum.MaxP2)
         {
@@ -6401,7 +6641,13 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
             TArray<const FLDDemoCardDefinition*> Kept;
             for(const FName Card:Option.Keep){Kept.Add(CardDefinitionOf(Content,Card));}
             int32 Offending=INDEX_NONE;
-            if(LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack)||!Option.Keep.IsValidIndex(Offending)){break;}
+            if(LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack))
+            {
+                // Then 连珠炮 against a fan its recipe adds there (the server's ProgressionReclaimDependents): the newer goes back.
+                const FLDDemoCardDefinition* FannedWith=nullptr;
+                Offending=LDSkillCraft::RecipeBarrageConflict(Content->Recipes,Mode,Kept,{},FannedWith);
+            }
+            if(!Option.Keep.IsValidIndex(Offending)){break;}
             if(Kept[Offending]){CostP2-=LDSkillCraft::MomentumCostP2(*Kept[Offending]);}
             Option.Back.Add(Option.Keep[Offending]);
             Option.Keep.RemoveAt(Offending);

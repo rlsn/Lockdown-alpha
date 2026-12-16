@@ -445,6 +445,87 @@ bool FLDChaseThroatRouteTest::RunTest(const FString&)
         LDFieldEscort::PlanBoostPads({}, {Routes}, Radius, OnStreet, Pads, 300. + Radius, 550., Cm(P->Chase.BoostTwinDetourCm), &Kinds) && Pads.Num() == 2
         && Pads[0].X <= -5300. && Pads[0].X >= -5900. && Pads[0].Y < -Radius && Pads[0].Y > -1000.
         && Pads[1].Y <= -2100. && Pads[1].Y >= -2500. && Pads[1].X < -6500. && Pads[1].X > -8600.);
+    // P3-C: seated on the field navigation (the route grid) each pad lies along its street, centred across it, its whole
+    // runway footprint on walkable ground and clear of the main street: the slope street runs north (world -Y), the coast
+    // street west towards the gate.
+    TArray<LDFieldEscort::FPadSeat> Seats;
+    LDFieldEscort::SeatBoostPads(Pads, Kinds, {Routes}, Radius,
+        [&Grid](const FVector2D& At, double NearZ, double ToleranceCm, double& OutZ) { return Grid.HeightAt(At, NearZ, ToleranceCm, OutZ); },
+        true, 300. + Radius, 550., Seats);
+    const double HalfLength = LDFieldEscort::PadHalfLengthOfRadius * Radius, HalfWidth = LDFieldEscort::PadHalfWidthOfRadius * Radius;
+    const double FewDegrees = FMath::Cos(FMath::DegreesToRadians(3.));
+    const auto OnStreets = [&OnStreet, HalfLength, HalfWidth](const LDFieldEscort::FPadSeat& Seat)
+    {
+        const FVector2D F = FVector2D(Seat.Forward).GetSafeNormal(), S(-F.Y, F.X);
+        FVector Foot;
+        for (const double A : {-1., 1.})
+        {
+            for (const double B : {-1., 1.})
+            {
+                if (!OnStreet(FVector(FVector2D(Seat.CentreCm) + F * (A * HalfLength) + S * (B * HalfWidth), 0.), Foot)) { return false; }
+            }
+        }
+        return true;
+    };
+    bGood &= TestTrue(TEXT("Both pads are seated"), Seats.Num() == 2 && Seats[0].bFits && Seats[1].bFits);
+    if (Seats.Num() == 2)
+    {
+        bGood &= TestTrue(FString::Printf(TEXT("The slope pad runs north along its street, centred across it (%s fwd %s)"), *Seats[0].CentreCm.ToString(),
+                *Seats[0].Forward.ToString()),
+            FVector::DotProduct(Seats[0].Forward, FVector(0., -1., 0.)) >= FewDegrees && FMath::Abs(Seats[0].CentreCm.X + 5600.) <= 15.
+            && Seats[0].CentreCm.Y < -(Radius + HalfLength) && Seats[0].CentreCm.Y > -1000.);
+        bGood &= TestTrue(FString::Printf(TEXT("The coast pad runs west along its street, centred across it (%s fwd %s)"), *Seats[1].CentreCm.ToString(),
+                *Seats[1].Forward.ToString()),
+            FVector::DotProduct(Seats[1].Forward, FVector(-1., 0., 0.)) >= FewDegrees && FMath::Abs(Seats[1].CentreCm.Y + 2300.) <= 15.);
+        const double Along = LDFieldEscort::ProjectAlongCm(Routes.Side, Seats[1].CentreCm);
+        const FVector2D Tangent = (FVector2D(LDFieldEscort::PointAlong(Routes.Side, Along + HalfLength))
+            - FVector2D(LDFieldEscort::PointAlong(Routes.Side, Along - HalfLength))).GetSafeNormal();
+        bGood &= TestTrue(TEXT("On the straight coast the pad's forward is the side route's tangent"),
+            FVector2D::DotProduct(FVector2D(Seats[1].Forward).GetSafeNormal(), Tangent) >= FewDegrees);
+        for (const LDFieldEscort::FPadSeat& Seat : Seats)
+        {
+            bGood &= TestTrue(TEXT("Every footprint corner stands on a street"), OnStreets(Seat));
+            bGood &= TestTrue(TEXT("The runway never reaches the main street"), [&]()
+            {
+                const FVector2D F = FVector2D(Seat.Forward).GetSafeNormal(), S(-F.Y, F.X);
+                for (const double A : {-1., 1.})
+                {
+                    for (const double B : {-1., 1.})
+                    {
+                        const FVector Corner(FVector2D(Seat.CentreCm) + F * (A * HalfLength) + S * (B * HalfWidth), 0.);
+                        if (LDFieldEscort::DistanceToPolylineCm(Corner, Routes.Main) <= Radius) { return false; }
+                    }
+                }
+                return true;
+            }());
+            bGood &= TestTrue(TEXT("A flat street seats a flat pad"), FMath::IsNearlyZero(Seat.Forward.Z, 1e-6) && Seat.Normal.Equals(FVector::UpVector, 1e-6));
+        }
+    }
+    // An authored pad is only oriented, never moved.
+    TArray<LDFieldEscort::FPadSeat> Kept;
+    const TArray<FVector> Placed{Seats.Num() == 2 ? Seats[1].CentreCm + FVector(0., 40., 0.) : FVector(-7500., -2260., 0.)};
+    LDFieldEscort::SeatBoostPads(Placed, {}, {Routes}, Radius,
+        [&Grid](const FVector2D& At, double NearZ, double ToleranceCm, double& OutZ) { return Grid.HeightAt(At, NearZ, ToleranceCm, OutZ); },
+        false, 300. + Radius, 550., Kept);
+    bGood &= TestTrue(TEXT("An authored pad keeps its place and takes its street's direction"), Kept.Num() == 1 && Kept[0].CentreCm.Equals(Placed[0])
+        && FVector::DotProduct(Kept[0].Forward, FVector(-1., 0., 0.)) >= FewDegrees);
+    // A ramp: the pad lies along the slope, pitched with it, its normal tilted back up the hill.
+    LDFieldEscort::FRouteGrid Ramp;
+    Ramp.Add({FVector(0, -200, 0), FVector(2000, -200, -400), FVector(2000, 200, -400), FVector(0, 200, 0)});
+    LDFieldEscort::FRoutePair Down;
+    Down.Main = {FVector(0, 3000, 0), FVector(2000, 3000, -400)};
+    Down.Side = {FVector(0, 0, 0), FVector(2000, 0, -400)};
+    Down.MainCm = LDFieldEscort::PolylineCm(Down.Main);
+    Down.SideCm = LDFieldEscort::PolylineCm(Down.Side);
+    TArray<LDFieldEscort::FPadSeat> Sloped;
+    LDFieldEscort::SeatBoostPads({FVector(1000, 0, -200)}, {uint8(1)}, {Down}, Radius,
+        [&Ramp](const FVector2D& At, double NearZ, double ToleranceCm, double& OutZ) { return Ramp.HeightAt(At, NearZ, ToleranceCm, OutZ); },
+        true, 0., 0., Sloped);
+    const FVector Fall = FVector(2000., 0., -400.).GetSafeNormal();
+    bGood &= TestTrue(FString::Printf(TEXT("A ramp pad lies down its slope (fwd %s normal %s)"), Sloped.Num() ? *Sloped[0].Forward.ToString() : TEXT("-"),
+            Sloped.Num() ? *Sloped[0].Normal.ToString() : TEXT("-")),
+        Sloped.Num() == 1 && Sloped[0].bFits && FVector::DotProduct(Sloped[0].Forward, Fall) >= FewDegrees
+        && FMath::Abs(FVector::DotProduct(Sloped[0].Normal, Sloped[0].Forward)) < 1e-6 && Sloped[0].Normal.Z > .9 && Sloped[0].Normal.X > .1);
     // Without the slope there is no side route around the throat.
     LDFieldEscort::FRouteGrid Bridge;
     for (int32 Index = 0; Index < 4; ++Index) { Bridge.Add(Streets[Index]); }

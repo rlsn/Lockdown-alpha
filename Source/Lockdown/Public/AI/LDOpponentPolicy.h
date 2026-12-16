@@ -704,7 +704,9 @@ namespace LDOpponentPolicy
     // and +2 per one no learned skill can take (BuildCardGain finds no host), a stored card counting only when the slot on
     // Mode (its row and the cards that would move) provides the host terms it requires, +1 per build card on the slot's skill that Mode
     // carries and that leans to Mode (CardLean), +0.5 for the slot's default delivery and -0.25 per other slot already
-    // holding a crafted skill of Mode.
+    // holding a crafted skill of Mode. Playtest 0.17.0: on W or E, +2 when Mode is the build's stat focus delivery (the stat
+    // with strictly the most allocated points: strength Unit, physique or thick skin Self, brains GroundPoint, agility
+    // DirectionProjectile) and the other of W and E does not already hold it.
     // What build card Card would add (BuildCardGain, at least 0) on the best crafted slot after changing that slot to another
     // delivery that carries it (its cards that delivery cannot carry back in the library); -1 when no change would host it.
     LOCKDOWN_API double SwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card);

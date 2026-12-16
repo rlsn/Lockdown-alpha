@@ -1,10 +1,13 @@
 #include "World/LDCaptureMarker.h"
 #include "Character/LDImpactFx.h"
 #include "Vision/LDViewTypes.h"
+#include "World/LDFieldEscort.h"
 #include "World/LDFieldPacing.h"
 #include "NiagaraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -103,6 +106,94 @@ FVector2D LDGroundRing::RunwayForward(const FVector& PadCm, const FVector& TurfC
     return Along.IsNearlyZero() ? FVector2D(1., 0.) : Along.GetSafeNormal();
 }
 
+FVector LDGroundRing::RunwayAlong(const FVector& PadCm, const FLDShowdownView& Final, const FVector& TurfCm, TConstArrayView<FVector> GatesCm)
+{
+    for (int32 Index = 0; Index < Final.BoostPadsCm.Num(); ++Index)
+    {
+        if (!Final.BoostPadForwards.IsValidIndex(Index) || FVector::Dist2D(Final.BoostPadsCm[Index], PadCm) > 1.) { continue; }
+        const FVector& Seated = Final.BoostPadForwards[Index];
+        if (!Seated.ContainsNaN() && !FVector2D(Seated).IsNearlyZero()) { return Seated.GetSafeNormal(); }
+    }
+    return FVector(RunwayForward(PadCm, TurfCm, GatesCm), 0.);
+}
+
+const TCHAR* LDGroundRing::RunwayDecalMaterialPath()
+{
+    return TEXT("/Game/__AoeVFX/_GenericSource/Material/MI/MI_Vfx_Decal_Simple_Circle4.MI_Vfx_Decal_Simple_Circle4");
+}
+
+const TCHAR* LDGroundRing::RunwayChevronTexturePath()
+{
+    return TEXT("/Game/_LevelUpSpawn/_GenericSource/Texture/T_Vfx_Mark_Arrow01.T_Vfx_Mark_Arrow01");
+}
+
+FLinearColor LDGroundRing::RunwayGold() { return FLinearColor(FColor(0xE8, 0xB0, 0x4A)); }
+
+FRotator LDGroundRing::RunwayDecalRotation(const FVector& Along)
+{
+    FVector Forward = Along.ContainsNaN() ? FVector::ZeroVector : Along.GetSafeNormal();
+    if (FVector2D(Forward).IsNearlyZero()) { Forward = FVector::ForwardVector; }
+    const FVector Side = FVector(-Forward.Y, Forward.X, 0.).GetSafeNormal();
+    FVector Up = FVector::CrossProduct(Forward, Side).GetSafeNormal();
+    if (Up.Z < 0.) { Up = -Up; }
+    return FRotationMatrix::MakeFromXY(-Up, -Forward).Rotator();
+}
+
+FVector LDGroundRing::RunwayDecalSize(double RadiusCm)
+{
+    return FVector(RunwayDecalDepthCm, LDFieldEscort::PadHalfLengthOfRadius * RadiusCm, LDFieldEscort::PadHalfWidthOfRadius * RadiusCm);
+}
+
+UMaterialInstanceDynamic* LDGroundRing::RunwayDecalPaint(UObject& Outer, const FLinearColor& Ink, const FLinearColor& Under, FString& Error)
+{
+    UMaterialInterface* Decal = LoadObject<UMaterialInterface>(nullptr, RunwayDecalMaterialPath());
+    UTexture* Chevron = LoadObject<UTexture>(nullptr, RunwayChevronTexturePath());
+    const UMaterial* Base = Decal ? Decal->GetMaterial() : nullptr;
+    if (!Base || Base->MaterialDomain != MD_DeferredDecal || !Chevron)
+    {
+        Error = FString::Printf(TEXT("The runway decal %s or its chevrons %s are missing or not a deferred decal."), RunwayDecalMaterialPath(),
+            RunwayChevronTexturePath());
+        return nullptr;
+    }
+    UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(Decal, &Outer);
+    if (!Paint)
+    {
+        Error = TEXT("The runway decal paint could not be made.");
+        return nullptr;
+    }
+    // M_Vfx_Decal_Simple's parameters: the stamped texture, its spin (none: the chevrons hold the road's direction), the ink of
+    // its strokes and of its dark ground.
+    Paint->SetTextureParameterValue(TEXT("RingTex"), Chevron);
+    Paint->SetScalarParameterValue(TEXT("RotateSpeed"), 0.f);
+    Paint->SetVectorParameterValue(TEXT("MainColor"), Ink);
+    Paint->SetVectorParameterValue(TEXT("BlackColor"), Under);
+    return Paint;
+}
+
+FLinearColor LDGroundRing::RunwayIron() { return FLinearColor(FColor(0x1E, 0x22, 0x28)); }
+
+FRotator LDGroundRing::RunwayPlateRotation(const FVector& Along)
+{
+    FVector Forward = Along.ContainsNaN() ? FVector::ZeroVector : Along.GetSafeNormal();
+    if (FVector2D(Forward).IsNearlyZero()) { Forward = FVector::ForwardVector; }
+    const FVector Side = FVector(-Forward.Y, Forward.X, 0.).GetSafeNormal();
+    FVector Up = FVector::CrossProduct(Forward, Side).GetSafeNormal();
+    if (Up.Z < 0.) { Up = -Up; }
+    return FRotationMatrix::MakeFromXZ(Forward, Up).Rotator();
+}
+
+FVector LDGroundRing::RunwayPlateScale(double RadiusCm)
+{
+    const double Plan = FMath::IsFinite(RadiusCm) && RadiusCm > 0. ? RadiusCm / RunwayPlateRadiusCm : 1.;
+    return FVector(Plan, Plan, 1.);
+}
+
+float LDGroundRing::RunwayBreath(double Seconds, float EffectScale)
+{
+    const float Swell = .5f + .5f * float(FMath::Sin(UE_DOUBLE_TWO_PI * RunwayBreathHz * (FMath::IsFinite(Seconds) ? Seconds : 0.)));
+    return 1.f + (RunwayBreathPeak - 1.f) * Swell * FMath::Clamp(EffectScale, 0.f, 1.f);
+}
+
 bool LDGroundRing::RunwayStrokes(double RadiusCm, const FVector2D& Forward, TArray<TPair<FVector2D, FVector2D>>& Out)
 {
     Out.Reset();
@@ -110,8 +201,8 @@ bool LDGroundRing::RunwayStrokes(double RadiusCm, const FVector2D& Forward, TArr
     const FVector2D F = Forward.IsNearlyZero() ? FVector2D(1., 0.) : Forward.GetSafeNormal();
     const FVector2D S(-F.Y, F.X);
     const auto At = [&F, &S](double Along, double Side) { return F * Along + S * Side; };
-    // A cut-corner pad (half length H, half width W, corners cut C) inside the pickup circle.
-    const double H = .9 * RadiusCm, W = .55 * RadiusCm, C = .25 * RadiusCm;
+    // A cut-corner pad (half length H, half width W, corners cut C) inside the pickup circle: the seated footprint.
+    const double H = LDFieldEscort::PadHalfLengthOfRadius * RadiusCm, W = LDFieldEscort::PadHalfWidthOfRadius * RadiusCm, C = .25 * RadiusCm;
     const FVector2D Outline[] = {At(-H + C, -W), At(H - C, -W), At(H, -W + C), At(H, W - C), At(H - C, W), At(-H + C, W), At(-H, W - C), At(-H, -W + C)};
     for (int32 Index = 0; Index < RunwayOutlineStrokes; ++Index) { Out.Emplace(Outline[Index], Outline[(Index + 1) % RunwayOutlineStrokes]); }
     // Two chevrons (») ahead along the route: each arm runs from its back corner to the chevron's tip.

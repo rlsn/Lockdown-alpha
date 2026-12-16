@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "folder": "Icons",
-  "provenance": "Lockdown UI icon set: 134 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons. The eight archetype icons (sticky_fists, latch_on, hands_first, pass_it_on, juggle, no_loitering, shove_through, blood_money) are composites of an existing icon and a second one as a corner badge. The six own-window status icons (control_guarded, push_resist, flop_ready, lock_free, juggled, shattered) are existing status/card icons with the backdrop re-tinted to the status colour, some with a corner badge or a strike. The 连体婴 tied status icon (tethered) is the grapple recipe icon over a blurred harmful-status backdrop. The 铁桶阵 recipe icon (bulwark) is the iron wall recipe icon with the 反弹板 build icon as a corner badge. The four Phase 4 physique / thick-skin recipe icons (night_market, rotten_fist, shakedown, thorn_ball) are composites of an existing icon (筑墙, 吨位碾压, the 擒拿 recipe, 扎手) with a second one (挤开, 馊掉, 护身, 浑身带刺) as a corner badge.",
+  "provenance": "Lockdown UI icon set: 134 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons. The eight archetype icons (sticky_fists, latch_on, hands_first, pass_it_on, juggle, no_loitering, shove_through, blood_money) are composites of an existing icon and a second one as a corner badge. The six own-window status icons (control_guarded, push_resist, flop_ready, lock_free, juggled, shattered) are existing status/card icons with the backdrop re-tinted to the status colour, some with a corner badge or a strike. The 连体婴 tied status icon (tethered) is the grapple recipe icon over a blurred harmful-status backdrop. The 铁桶阵 recipe icon (bulwark) is the iron wall recipe icon with the 反弹板 build icon as a corner badge. The four Phase 4 physique / thick-skin recipe icons (night_market, rotten_fist, shakedown, thorn_ball) are composites of an existing icon (筑墙, 吨位碾压, the 擒拿 recipe, 扎手) with a second one (挤开, 馊掉, 护身, 浑身带刺) as a corner badge. The fifteen hotspot icons (icon_dm_airdrop .. icon_dm_typhoon, one per library hotspot, named icon_ + the hotspot's stable id) are the 128x128 exports of the project's hotspot icon set (Fogport-Hotspots).",
   "icons": [
     {
       "id": "icon_build_shield_strike",
@@ -1608,6 +1608,96 @@
     {
       "id": "icon_recipe_thorn_ball",
       "sha256": "12eebfcc96c1e3714161d3be666b8270be20604b2491d80f6228ae353a679346",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_airdrop",
+      "sha256": "1b01ec478f8281db42c0dc53e5411e5f0ff167a7af0f89dd1395b2f93a3ab079",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_bounty",
+      "sha256": "fdb1060ba3415b8a6f257bc75ded85c8a1cce5c143d0233b36bb3ca8ecccf7d2",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_bumper",
+      "sha256": "36adb75cdab16640a9b1caa28d4282c8f0719d9ce4b95c54abca8dc183bdbad4",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_contagion",
+      "sha256": "78aefe24ee397f4f7bd925678235d3be5a97e27f88b186638857caf5c207ca80",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_freeskill",
+      "sha256": "ebdf45525601a4f0dfb64b2faae2cb28a32829b40b54b8620deaf998934815d3",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_grow",
+      "sha256": "ceda078ca04e34bdc6fe9c28f29b33b327ef8509ab0c17ad62c2fd5c99ab5b4a",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_hide",
+      "sha256": "989936922e813d552b5a314b7e4cc1ca17ebaac3ed815a7263ad43a0242e2096",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_ice",
+      "sha256": "a2f383b7c59c4bc03adec31eaaf097e8b12cbbd7ab31bc80526020a24f8d3318",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_overtime",
+      "sha256": "8367111110f994780c23f9c4eeb343068273927d6a67f2ab71401eb6d935c233",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_patrol",
+      "sha256": "d7e990d44593b7eede22423420fa1488b59288b0e5f41a4dc92bd57a3d1934d8",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_pinball",
+      "sha256": "60b892d4f1352c8ce8140e37d6d8d325cf639db950494cf93b5ebec1b28589ae",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_potato",
+      "sha256": "c00c14efdd2aa79d0f832bbf0f585d0c1cd5eb10bb708d0dc76f0c6f29cbda18",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_swap",
+      "sha256": "dc2c9a425c284e2bb832e679c110d42a2f7f4a6880f3d5b6d417daad9a073738",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_tether",
+      "sha256": "1e6f340a3f7ec847ee40135b2f57df2d8fc04666fd464839f289f3bd990e1ffe",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_dm_typhoon",
+      "sha256": "d518fd4faf7790090aab556af0dfeceecae66f8f8e993297c73caae24a09b246",
       "width": 128,
       "height": 128
     }

@@ -21,6 +21,9 @@ struct LOCKDOWN_API FLDShowdownView
     UPROPERTY() int32 WinScore = 0;
     // Phase 2F 加速带: the final's final_boost_* pads on the streets (none: the pads are off) and the disk a body steps on.
     UPROPERTY() TArray<FVector> BoostPadsCm;
+    // P3-C: each pad's forward along its road (unit, pitched with the slope, towards the gate its route leads to), one per
+    // BoostPadsCm entry (LDFieldEscort::SeatBoostPads); the runway's chevrons and air flow point this way.
+    UPROPERTY() TArray<FVector> BoostPadForwards;
     UPROPERTY() float BoostRadiusCm = 0.f;
 };
 

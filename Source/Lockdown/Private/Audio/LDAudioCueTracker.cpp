@@ -158,6 +158,11 @@ void FLDAudioCueTracker::ObserveFieldEvents(const FLDAudioFrame& Frame, const FL
         if (Was.bChanneling && !Public.Lockers.ContainsByPredicate([&Was](const FLDLockerView& Now) { return Now.AnchorId == Was.AnchorId; }))
         { LDAudio::AddUnique(Out, ELDAudioCue::LockerOpen); }
     }
+    // Phase 2B 冷区肥柜: the F2 cold-zone locker coming out is a public high-value target; it reuses the camp marker's reveal
+    // sting (no sound of its own).
+    const auto IsCold = [](const FLDLockerView& Locker) { return Locker.bCold; };
+    if (Public.Lockers.ContainsByPredicate(IsCold) && !LockersSeen.ContainsByPredicate(IsCold))
+    { LDAudio::AddUnique(Out, ELDAudioCue::CampMarked); }
 
     // 上热搜: a newly named leader; the player hears his own naming apart from another's.
     const FGuid& Leader = Public.Leader.Leader;

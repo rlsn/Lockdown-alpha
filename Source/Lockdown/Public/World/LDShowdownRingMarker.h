@@ -7,12 +7,16 @@
 
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
+class UDecalComponent;
+class UStaticMeshComponent;
 
 // Local presentation of one painted circle pair (LDGroundRing) around a public centre: the current circle and, while it is
 // previewed, the next one. The HUD owns one per Turf Rush delivery gate (ULDHUD::SyncGateRings) and one for a mid-field
 // objective's circle (the mini flag or the arena). P3-C: its ground grammar (LDGroundRing::EGrammar) follows the key it is built
-// with (a contested gate or objective lays the warm-gold double track over its circle; a boost pad is a mint-teal runway with a
-// double chevron along its route instead of a circle) unless SetGrammar names another.
+// with (a contested gate or objective lays the warm-gold double track over its circle; a boost pad is no circle but the street's
+// air-pressure guide plate SM_LD_SpeedPad lying along its road and slope, its teal chevrons and gold fins breathing, with a low
+// DashWake air flow along it; a teal chevron decal over a gold under-stroke stands in while the plate is not imported) unless
+// SetGrammar names another.
 // It is never replicated and has no collision, navigation, sight or height effect; the authority judges every circle from
 // the same approved parameters.
 UCLASS(NotPlaceable, Transient)
@@ -31,12 +35,17 @@ public:
     void ShowSafeTint(const FLinearColor& Tint);
     void SetGrammar(LDGroundRing::EGrammar InGrammar) { Grammar = InGrammar; }
     LDGroundRing::EGrammar GetGrammar() const { return Grammar; }
-    // A runway's forward direction (ground plane, unit): by default RunwayForward from the public match (the turf and the
-    // gates); SetRunwayForward fixes it.
+    // A runway's forward direction (ground plane, unit): by default the pad's seated road forward from the public match
+    // (LDGroundRing::RunwayAlong); SetRunwayForward fixes it on the ground plane.
     void SetRunwayForward(const FVector2D& Forward);
     const FVector2D& GetRunwayForward() const { return RunwayForward; }
     bool IsBaseShown() const;
+    // The runway is shown: its plate, or the chevron decal standing in for it; and its air flow, where effects show.
     bool IsRunwayShown() const;
+    bool IsRunwayPlateShown() const;
+    bool IsRunwayWindShown() const;
+    // The road's forward the runway lies along (unit, pitched with the slope).
+    const FVector& GetRunwayAlong() const { return ShownAlong; }
     static FLinearColor SafeColor();
     static FLinearColor PreviewColor();
     uint32 GetGeneration() const { return Generation; }
@@ -55,18 +64,34 @@ private:
     // The designed looks over the lines: the danger side of the safe ring, the broken line of the next one.
     UPROPERTY() TObjectPtr<class UNiagaraComponent> SafeGlow;
     UPROPERTY() TObjectPtr<class UNiagaraComponent> PreviewGlow;
-    // P3-C: the contested gold double track and the boost pad's runway.
+    // P3-C: the contested gold double track; the boost pad's runway: the teal chevron decal, its gold under-stroke and the air flow.
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Base;
-    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Runway;
+    UPROPERTY() TObjectPtr<UDecalComponent> Runway;
+    UPROPERTY() TObjectPtr<UDecalComponent> RunwayUnder;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BasePaint;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RunwayPaint;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RunwayUnderPaint;
+    UPROPERTY() TObjectPtr<class UNiagaraComponent> RunwayWind;
+    // The plate (LDSliceVfx::EMesh::SpeedPad): Body the flat character paint in dark iron, Trim the slice material breathing.
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Plate;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PlateBody;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PlateTrim;
     LDGroundRing::EGrammar Grammar = LDGroundRing::EGrammar::Contested;
     FVector2D RunwayForward = FVector2D::ZeroVector;
+    // The road's forward the runway lies along (unit, pitched with the slope).
+    FVector ShownAlong = FVector::ZeroVector;
     bool bRunwayForwardFixed = false;
+    // The decal paint or the plate's paints failed once this build (reported once, never retried every frame).
+    bool bRunwayPaintFailed = false;
+    bool bPlatePaintFailed = false;
     double LaidBaseCm = 0;
     double LaidRunwayCm = 0;
-    FVector2D LaidRunwayForward = FVector2D::ZeroVector;
+    FVector LaidRunwayAlong = FVector::ZeroVector;
+    float LaidWindScale = -1.f;
     void ShowRunway(double RadiusCm);
+    void HideRunway();
+    // Lays the plate when its mesh and paints are there; false (the decal stands in) otherwise.
+    bool ShowPlate(double RadiusCm, bool bRelay, float EffectScale);
     FVector Centre = FVector::ZeroVector;
     FLinearColor SafeTint = FLinearColor::Transparent;
     // The tint Build painted the circle in: its glow's colour (ShowSafeTint repaints only the line).

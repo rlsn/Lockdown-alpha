@@ -2583,6 +2583,85 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("and only once"),Feed.Lines().Num(),1);
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDEventCalloutTest,"Lockdown.Rules.HUDEventCallout",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDEventCalloutTest::RunTest(const FString& Parameters)
+{
+    // 事件播报: the public contest events are flagged, shown in the live feed without Tab and called out with their places.
+    const FGuid Self=FGuid::NewGuid(),Rival=FGuid::NewGuid();
+    FLDLobbyView Lobby;
+    {FLDLobbyMember Member;Member.ContenderId=Self;Member.Name=TEXT("我");Lobby.Members.Add(Member);}
+    {FLDLobbyMember Member;Member.ContenderId=Rival;Member.Name=TEXT("甲");Lobby.Members.Add(Member);}
+    FLDPublicMatchView Public;Public.Generation=3;Public.Phase=ELDMatchPhase::Development;Public.Boss.Phase=ELDBossPhase::Pending;
+    FLDKillFeedView Kills;Kills.Generation=3;
+    LDHUD::FEventFeedInput In;In.Public=&Public;In.Kills=&Kills;In.Lobby=&Lobby;In.Self=Self;In.bClock=true;In.NowMs=20000;In.LocalSeconds=100;
+    In.LowCampName=LDTerms::CampLow;In.HighCampName=LDTerms::CampHigh;In.EliteCampName=LDTerms::CampElite;In.BossName=LDTerms::Boss;
+    LDHUD::FEventFeed Feed;
+    Feed.Observe(In);
+    // A kill, a drop landing, the Boss appearing, a rival on hot search, F1's two flags opening and the F2 cold-zone locker.
+    {FLDKillNotice Fresh;Fresh.Serial=1;Fresh.Cause=ELDKillCause::Contender;Fresh.Victim=Self;Fresh.Killer=Rival;Fresh.OccurredAtMs=19500;Kills.Notices.Add(Fresh);}
+    Public.Airdrop.Serial=1;Public.Airdrop.Phase=ELDAirdropPhase::Landed;Public.Airdrop.PositionCm=FVector(3000.,-3000.,0.);
+    Public.Boss.Phase=ELDBossPhase::Alive;
+    Public.Leader.Leader=Rival;Public.Leader.CircleCentreCm=FVector(-5000.,0.,0.);
+    for(const uint8 Slot:{uint8(0),uint8(1)})
+    {
+        FLDObjectiveView& Flag=Public.Objectives.AddDefaulted_GetRef();
+        Flag.Serial=1;Flag.Slot=Slot;Flag.Kind=ELDObjectiveKind::MiniFlag;Flag.Phase=ELDObjectivePhase::Open;Flag.CentreCm=FVector(Slot==0?-2000.:2000.,0.,0.);
+    }
+    {FLDLockerView& Cold=Public.Lockers.AddDefaulted_GetRef();Cold.AnchorId=TEXT("locker_cold");Cold.PositionCm=FVector(0.,3000.,0.);Cold.bCold=true;}
+    In.LocalSeconds=101;Feed.Observe(In);
+    const TArray<LDHUD::FEventLine>& Lines=Feed.Lines();
+    if(!TestEqual(TEXT("Six lines are told"),Lines.Num(),6)){return false;}
+    TestTrue(TEXT("A kill is no public contest event and stays off the live feed"),!Lines[0].bPublicEvent&&!LDHUD::ShowsInLiveFeed(Lines[0]));
+    const LDHUD::EPublicEvent Kinds[]={LDHUD::EPublicEvent::Airdrop,LDHUD::EPublicEvent::Boss,LDHUD::EPublicEvent::Leader,LDHUD::EPublicEvent::Flags,
+        LDHUD::EPublicEvent::ColdLocker};
+    for(int32 Index=1;Index<Lines.Num();++Index)
+    {
+        TestTrue(FString::Printf(TEXT("Public line %d is flagged as its event and shows without Tab"),Index),
+            Lines[Index].bPublicEvent&&Lines[Index].PublicEvent==Kinds[Index-1]&&!Lines[Index].bSelf&&!Lines[Index].bWarning&&LDHUD::ShowsInLiveFeed(Lines[Index]));
+    }
+    TestTrue(TEXT("Each told line has its own serial, oldest first"),Lines[0].Serial>0&&Lines[0].Serial<Lines[1].Serial&&Lines[4].Serial<Lines[5].Serial);
+    TestTrue(TEXT("The fogged Boss has no place to point at"),Lines[2].EventSites.IsEmpty());
+    TestEqual(TEXT("Both flags are the F1 line's sites"),Lines[4].EventSites.Num(),2);
+    // L_Demo's north is world -Y, east +X.
+    const FVector Origin=FVector::ZeroVector;
+    const TPair<FVector,const TCHAR*> Compass[]={{FVector(0.,-1000.,0.),TEXT("北")},{FVector(1000.,-1000.,0.),TEXT("东北")},{FVector(1000.,0.,0.),TEXT("东")},
+        {FVector(1000.,1000.,0.),TEXT("东南")},{FVector(0.,1000.,0.),TEXT("南")},{FVector(-1000.,1000.,0.),TEXT("西南")},{FVector(-1000.,0.,0.),TEXT("西")},
+        {FVector(-1000.,-1000.,0.),TEXT("西北")},{FVector(300.,-1000.,0.),TEXT("北")}};
+    for(const TPair<FVector,const TCHAR*>& Way:Compass)
+    {TestEqualSensitive(FString::Printf(TEXT("(%.0f, %.0f) reads %s"),Way.Key.X,Way.Key.Y,Way.Value),LDHUD::CompassWord(Origin,Way.Key),FString(Way.Value));}
+    TestTrue(TEXT("Standing on the spot names no direction"),LDHUD::CompassWord(Origin,FVector(50.,-50.,0.)).IsEmpty());
+    TestEqualSensitive(TEXT("A distance reads in compact metres"),LDHUD::CompactMetres(4243.),FString(TEXT("42m")));
+    TestEqualSensitive(TEXT("The drop reads its name, compass word and metres from the own feet"),LDHUD::CalloutText(Lines[1],&Origin),
+        FString(TEXT("空投外卖落地 · 东北 42m")));
+    const FVector NearEast(1500.,0.,0.);
+    TestEqualSensitive(TEXT("Two flags read towards the nearer one"),LDHUD::CalloutText(Lines[4],&NearEast),FString(TEXT("双旗开喷 · 东 5m")));
+    TestEqualSensitive(TEXT("Without the own feet only the name"),LDHUD::CalloutText(Lines[5],nullptr),FString(TEXT("冷区肥柜刷新")));
+    TestEqualSensitive(TEXT("A rival on hot search reads towards his public circle"),LDHUD::CalloutText(Lines[3],&Origin),FString(TEXT("新热搜 · 甲 · 西 50m")));
+    // The callouts: one at a time for ShowSeconds, the next when it ends, each line once.
+    LDHUD::FEventCallouts Callouts;
+    Callouts.Observe(Lines,3,101.);
+    TestTrue(TEXT("The first public event is called out now"),Callouts.Current()&&Callouts.Current()->PublicEvent==LDHUD::EPublicEvent::Airdrop&&Callouts.StartedAt()==101.);
+    Callouts.Observe(Lines,3,102.);
+    TestTrue(TEXT("It holds within its time, the shown lines not queued again"),Callouts.Current()&&Callouts.Current()->PublicEvent==LDHUD::EPublicEvent::Airdrop);
+    const double Step=LDHUD::FEventCallouts::ShowSeconds+.01;
+    Callouts.Observe(Lines,3,101.+Step);
+    TestTrue(TEXT("The next one follows when it ends"),Callouts.Current()&&Callouts.Current()->PublicEvent==LDHUD::EPublicEvent::Boss
+        &&Callouts.StartedAt()==101.+Step);
+    for(int32 Turn=2;Turn<=5;++Turn){Callouts.Observe(Lines,3,101.+Step*Turn);}
+    TestFalse(TEXT("Each public event is called out once, then none"),Callouts.IsBusy());
+    // Beyond MaxQueued waiting lines the oldest waiting ones leave, never the one shown.
+    TArray<LDHUD::FEventLine> Burst;
+    for(uint64 Serial=100;Serial<uint64(100+LDHUD::FEventCallouts::MaxQueued+3);++Serial)
+    {LDHUD::FEventLine& Line=Burst.AddDefaulted_GetRef();Line.Serial=Serial;Line.bPublicEvent=true;Line.CalloutTitle=FString::Printf(TEXT("%llu"),Serial);}
+    Callouts.Observe(MakeArrayView(Burst.GetData(),1),3,200.);
+    Callouts.Observe(Burst,3,201.);
+    TestTrue(TEXT("The shown one stays through a burst"),Callouts.Current()&&Callouts.Current()->Serial==100);
+    Callouts.Observe(Burst,3,200.+Step);
+    TestTrue(TEXT("The oldest waiting ones left: the next shown is the oldest kept"),Callouts.Current()&&Callouts.Current()->Serial==103);
+    Callouts.Observe(Lines,4,300.);
+    TestFalse(TEXT("A new match starts with no callout"),Callouts.IsBusy());
+    return true;
+}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDChoicesFoldTest,"Lockdown.Rules.HUDChoicesFold",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDChoicesFoldTest::RunTest(const FString& Parameters)
 {
@@ -2963,6 +3042,23 @@ bool FLDHUDIconsTest::RunTest(const FString& Parameters)
     TArray<FString> Needed{LDUIIcons::Dash,LDUIIcons::OutOfCombatRegen,LDUIIcons::DormRegen};
     for(const FLDDemoDisplayDefinition& Display:Content.Display){if(!NoSquare.Contains(Display.Id)){Needed.Add(Display.IconId);}}
     for(uint8 Element=1;Element<=5;++Element){Needed.Add(LDUIIcons::ElementIcon(Element));}
+    // The hotspots have no display row: each library hotspot draws icon_<its stable id> (the vote cards, the result strip, the
+    // score bug's badge and the stage card), one distinct icon each.
+    {
+        TSet<FString> HotIcons;
+        for(int32 Number=1;Number<=LDPacing::DailyModifiers;++Number)
+        {
+            const ELDDailyModifier Modifier=ELDDailyModifier(Number);
+            const FString IconId=LDUIIcons::DailyIcon(Modifier);
+            TestTrue(FString::Printf(TEXT("Hotspot %d has an icon exactly when it is in the library"),Number),(!IconId.IsEmpty())==LDPacing::DailyLive(Modifier));
+            if(IconId.IsEmpty()){continue;}
+            TestTrue(FString::Printf(TEXT("%s is a well-formed icon id"),*IconId),!LDUIIcons::PackageFor(IconId).IsEmpty());
+            HotIcons.Add(IconId);Needed.Add(IconId);
+        }
+        TestEqual(TEXT("Every library hotspot has its own icon"),HotIcons.Num(),LDPacing::DailyLibrary);
+        TestEqualSensitive(TEXT("A hotspot's icon is icon_ and its stable id"),LDUIIcons::DailyIcon(ELDDailyModifier::AirdropRain),FString(TEXT("icon_dm_airdrop")));
+        TestTrue(TEXT("No hotspot has no icon"),LDUIIcons::DailyIcon(ELDDailyModifier::None).IsEmpty());
+    }
     TestTrue(TEXT("The catalog lists actives, stats and statuses"),Needed.Num()>3+Content.Abilities.Num()+Content.Stats.Num());
     for(const FString& IconId:Needed)
     {
@@ -4549,7 +4645,7 @@ bool FLDHUDSlotFaceZonesTest::RunTest(const FString& Parameters)
     FLDCombatStatusView Silence;Silence.StatusId=uint8(ELDDemoStatusId::Silence);Silence.ControlBlocks=uint8(ELDCombatControlBlock::Cast);
     Rooted.ControlLabel=LDHUD::ControlStatusBadge({Silence},uint8(ELDCombatControlBlock::Cast));
     const LDHUD::FSlotFace Held=LDHUD::SlotFace(LDHUD::Action(Rooted,Ctx),FString(TEXT("R1")),-1.);
-    TestTrue(TEXT("The specific control tag outranks the cooldown, whose seconds move to the bottom edge"),
+    TestTrue(TEXT("The specific control tag outranks the cooldown, whose seconds stand beside it on the centre row"),
         Held.Centre==ECentre::Control&&Held.CentreText==TEXT("沉默")&&Held.EdgeSeconds==TEXT("3.2"));
     // The order holds for any mix (a view built directly: an unopened rest under a cooldown).
     LDHUD::FActionView Mixed;Mixed.CooldownRemainingMs=1000;Mixed.Countdown=TEXT("1.0");
@@ -4571,6 +4667,39 @@ bool FLDHUDSlotFaceZonesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Once the shake ends the corner reads the cost again"),
         LDHUD::SlotFace(ShortView,FString(),LDHUD::SlotRefusalShakeSeconds).Corner==ECorner::CostShort);
     TestTrue(TEXT("A shake of a slot that is not short never shows a gap"),LDHUD::SlotFace(LDHUD::Action(In,Ctx),FString(),.2).Corner==ECorner::Cost);
+
+    // The face's fixed zones (combat HUD slot overlap fix): on the 84 px slot's 80 px face the element badge, the charges,
+    // the centre, the emblem and the cost never overlap, so no mix of states can stack them; the centre band is tall enough
+    // for the cooldown figure; the refusal capsule stands above the slot, outside the face and clear of every zone.
+    constexpr float Rule=2.f,FaceSide=84.f-2.f*Rule;
+    const LDHUD::FSlotFaceLayout Layout=LDHUD::SlotFaceLayout(FaceSide,Rule);
+    const auto Overlaps=[](const FBox2D& A,const FBox2D& B){return A.Min.X<B.Max.X&&B.Min.X<A.Max.X&&A.Min.Y<B.Max.Y&&B.Min.Y<A.Max.Y;};
+    const TPair<const TCHAR*,FBox2D> Zones[]={{TEXT("element"),Layout.Element},{TEXT("charge"),Layout.Charge},{TEXT("centre"),Layout.Centre},
+        {TEXT("emblem"),Layout.Emblem},{TEXT("cost"),Layout.Cost}};
+    FString Clashes,Outside;
+    const int32 ZoneCount=int32(UE_ARRAY_COUNT(Zones));
+    for(int32 A=0;A<ZoneCount;++A)
+    {
+        const FBox2D& Box=Zones[A].Value;
+        if(!(Box.Min.X>=0.&&Box.Min.Y>=0.&&Box.Max.X<=FaceSide&&Box.Max.Y<=FaceSide&&Box.Max.X>Box.Min.X&&Box.Max.Y>Box.Min.Y)){Outside+=Zones[A].Key;}
+        for(int32 B=A+1;B<ZoneCount;++B)
+        {
+            if(Overlaps(Box,Zones[B].Value)){Clashes+=FString::Printf(TEXT("%s/%s "),Zones[A].Key,Zones[B].Key);}
+        }
+    }
+    TestTrue(TEXT("Every zone lies on the face with an area: ")+Outside,Outside.IsEmpty());
+    TestTrue(TEXT("No two zones of the face overlap: ")+Clashes,Clashes.IsEmpty());
+    TestTrue(TEXT("The centre band holds the cooldown figure and spans the face between the corner rows"),
+        Layout.Centre.GetSize().Y>=LDHUD::SlotCooldownFontPx&&Layout.Centre.GetSize().Y>=LDHUD::SlotControlFontPx
+        &&Layout.Centre.Min.Y>=Layout.Element.Max.Y&&Layout.Centre.Min.Y>=Layout.Charge.Max.Y
+        &&Layout.Centre.Max.Y<=Layout.Emblem.Min.Y&&Layout.Centre.Max.Y<=Layout.Cost.Min.Y);
+    const FBox2D Slot(FVector2D(-Rule,-Rule),FVector2D(FaceSide+Rule,FaceSide+Rule));
+    TestTrue(TEXT("The refusal capsule stands above the slot's outer edge, centred over it"),
+        Layout.Refusal.Max.Y<=Slot.Min.Y-LDHUD::SlotRefusalCapsuleGap+.01&&!Overlaps(Layout.Refusal,Slot)
+        &&FMath::IsNearlyEqual(Layout.Refusal.GetCenter().X,Slot.GetCenter().X,.01)&&Layout.Refusal.Min.X>=Slot.Min.X&&Layout.Refusal.Max.X<=Slot.Max.X);
+    bool bClear=true;
+    for(const TPair<const TCHAR*,FBox2D>& Zone:Zones){bClear&=!Overlaps(Layout.Refusal,Zone.Value);}
+    TestTrue(TEXT("The refusal capsule covers no zone of the face"),bClear);
     return true;
 }
 

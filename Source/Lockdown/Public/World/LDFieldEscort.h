@@ -100,6 +100,59 @@ namespace LDFieldEscort
         TFunctionRef<bool(const FVector&, FVector&)> Ground, TArray<FVector>& Out, double StartClearCm = 0., double EndClearCm = 0.,
         double TwinDetourCm = -1., TArray<uint8>* OutKinds = nullptr);
 
+    // P3-C 加速带 footprint: a pad of radius R paints a runway PadHalfLengthOfRadius * R either way along its forward and
+    // PadHalfWidthOfRadius * R either side, inside its pickup circle (LDGroundRing::RunwayStrokes, the marker's decal).
+    constexpr double PadHalfLengthOfRadius = .9;
+    constexpr double PadHalfWidthOfRadius = .55;
+    // Seating (presentation geometry, never a rule number): a derived pad may move up to PadSeatSlideOfRadius radii along its
+    // route, only where the route turns by at most PadSeatMaxTurnDeg over the footprint, and lies along the road within
+    // PadSeatMaxAxisDeg of the route's chord (a grid route cuts a ramp's corner; the ramp runs straight down).
+    constexpr double PadSeatSlideOfRadius = 4.;
+    constexpr double PadSeatMaxTurnDeg = 20.;
+    constexpr double PadSeatMaxAxisDeg = 45.;
+    // A road's edges are looked for out to PadSeatReachOfRadius radii either side (a 400 cm street whose route hugs one kerb
+    // still shows its far kerb); its back, middle and front cross-sections make one straight road when their middles agree
+    // within PadSeatStraightOfHalfWidth runway half widths and their widths within twice that.
+    constexpr double PadSeatReachOfRadius = 4.;
+    constexpr double PadSeatStraightOfHalfWidth = .5;
+    // The walkable ground (the field navigation, FRouteGrid::HeightAt) under a plan point: the height nearest NearZ within
+    // ToleranceCm; false where there is none.
+    using FWalkableHeight = TFunctionRef<bool(const FVector2D&, double, double, double&)>;
+    // Whether the footprint HalfLengthCm along Forward (plan, unit) and HalfWidthCm across round CentreCm lies on one walkable
+    // surface: from the centre, every sample (quarter lengths along, half widths across) stands on ground within
+    // FRouteGrid::StepCm of the sample before it (never across a cliff, a wall or onto another layer). OutGrade / OutCrossGrade:
+    // the rise per centimetre along Forward and across it (to its left, (-Forward.Y, Forward.X)).
+    LOCKDOWN_API bool FootprintOnGround(const FVector& CentreCm, const FVector2D& Forward, double HalfLengthCm, double HalfWidthCm,
+        FWalkableHeight Walkable, double* OutGrade = nullptr, double* OutCrossGrade = nullptr);
+    // A pad seated on its road: its centre, its forward along the ground (unit, pitched with the slope, the way its route runs
+    // to the gate), the ground's normal, how far it moved in plan and whether its whole footprint stands on walkable ground.
+    struct FPadSeat
+    {
+        FVector CentreCm = FVector::ZeroVector;
+        FVector Forward = FVector::ForwardVector;
+        FVector Normal = FVector::UpVector;
+        double ShiftCm = 0.;
+        bool bFits = false;
+    };
+    // Seats a pad on Line (the route it lies along, turf -> gate). Its forward is the road's axis: of the directions within
+    // PadSeatMaxAxisDeg of Line's chord over the footprint, one along which the footprint lies on a straight road first (its
+    // back, middle and front cross-sections all bounded within PadSeatReachOfRadius radii and agreeing, see
+    // PadSeatStraightOfHalfWidth), then the one along which the footprint's centre line fits across the widest range (skewed
+    // across a road it fits less), ties to the chord. With MaxSlideCm > 0 the pad slides along Line in quarter radii (forward
+    // only, or both ways with bBothWays) to the first place where Line runs straight, the footprint is centred across its
+    // straight road and fits on walkable ground, every footprint sample stays farther than PadRadiusCm from Main, the centre
+    // clears the route's ends (StartClearCm, EndClearCm) and two radii from every other pad; a place on a straight road wins
+    // over an earlier one at a junction or a plaza edge (which keeps the route's line). MaxSlideCm 0 keeps the pad where it is
+    // (an authored pad) and only orients it. False (Out: the pad unmoved, forward along Line's chord) when no place fits.
+    LOCKDOWN_API bool SeatBoostPad(TConstArrayView<FVector> Line, TConstArrayView<FVector> Main, const FVector& PadCm, double PadRadiusCm,
+        FWalkableHeight Walkable, double MaxSlideCm, bool bBothWays, TConstArrayView<FVector> OtherPads, double StartClearCm,
+        double EndClearCm, FPadSeat& Out);
+    // Seats the final's pads (PlanBoostPads' result and kinds): each on the route polyline of Routes nearest it (a side route,
+    // else a main one). Derived pads (bMove) slide up to PadSeatSlideOfRadius radii, an entry pad forward along its route
+    // and a straight pad either way; authored pads are only oriented.
+    LOCKDOWN_API void SeatBoostPads(TConstArrayView<FVector> Pads, TConstArrayView<uint8> Kinds, TConstArrayView<FRoutePair> Routes,
+        double PadRadiusCm, FWalkableHeight Walkable, bool bMove, double StartClearCm, double EndClearCm, TArray<FPadSeat>& Out);
+
     // The runtime port of the map traversal audit's route grid (LDMapTraversalAudit.cpp FRouteGrid, the check behind
     // Lockdown.Rules.StaticScene.MapTraversal): the field navigation rasterised into CellCm cells holding every walkable
     // height over their centres; neighbouring cells link when their heights differ by at most StepCm per cell. Routes finds
@@ -123,6 +176,8 @@ namespace LDFieldEscort
         void Routes(const FVector& A, const FVector& B, int32 MaxRoutes, double CorridorCm, double ExemptCm, TArray<TArray<FVector>>& Out) const;
         bool ThroatSide(TConstArrayView<FVector> Main, double ThroatCm, double CorridorCm, double ExemptCm, TArray<FVector>& OutSide,
             double& OutForkAlongCm) const;
+        // The walkable height of At's cell nearest NearZ within ToleranceCm (an LDFieldEscort::FWalkableHeight).
+        bool HeightAt(const FVector2D& At, double NearZ, double ToleranceCm, double& OutZ) const;
 
     private:
         TMap<FIntPoint, TArray<double>> Heights;

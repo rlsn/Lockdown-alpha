@@ -1019,6 +1019,19 @@ void ULDHumanoidVisualComponent::ApplyEditorPreview(const FLDArtCharacter& Look,
 void ULDHumanoidVisualComponent::ApplyLook(const FLDArtCharacter* Look, const FLinearColor& Identity, const FString& What)
 {
     using namespace LDHumanoidVisualDetail;
+    // Playtest 0.17.0: nothing changed (the same catalog body in the same tint, its mesh and basketball graph still bound):
+    // the look stands without rebinding the graph; only the base layout a variant or growth scaled is restored.
+    if (Look && Look->Mesh && Look == Art && Identity.Equals(AppliedIdentity, 0.f) && Mesh->GetSkeletalMeshAsset() == Look->Mesh
+        && !Paints.IsEmpty() && (!Look->BasketballMotion || Cast<ULDBasketballAnimInstance>(Mesh->GetAnimInstance())))
+    {
+        Mesh->SetRelativeTransform(Art->MeshTransform);
+        HeightCm = Art->HeightCm;
+        StrideScale = 1.f;
+        Mesh->Activate();
+        Mesh->SetHiddenInGame(false);
+        Layout();
+        return;
+    }
     Art = Look && Look->Mesh ? Look : nullptr;
     Paints.Reset();
     Mesh->EmptyOverrideMaterials();
@@ -1060,8 +1073,18 @@ void ULDHumanoidVisualComponent::ApplyLook(const FLDArtCharacter* Look, const FL
         {
             Animation->Bind(Art->BasketballMotion,Basketball,
                 Art->MeshTransform.GetRotation().UnrotateVector(FVector::ForwardVector));
-            UE_LOG(LogLDContent,Display,TEXT("LD_BASKETBALL_PRESENTATION body=%s owner_class=%s graph=%s source=%s"),
-                *Art->Id,*GetOwner()->GetClass()->GetName(),*Animation->GetClass()->GetPathName(),*Art->BasketballMotion->SourceSha256);
+            // One line per body and owner class per frame: several units appearing in one frame bind their own proxies,
+            // which says nothing new after the first.
+            static uint64 LoggedFrame = MAX_uint64;
+            static FString LoggedKey;
+            const FString Key = Art->Id + TEXT("|") + GetOwner()->GetClass()->GetName();
+            if (LoggedFrame != GFrameCounter || LoggedKey != Key)
+            {
+                LoggedFrame = GFrameCounter;
+                LoggedKey = Key;
+                UE_LOG(LogLDContent,Display,TEXT("LD_BASKETBALL_PRESENTATION body=%s owner_class=%s graph=%s source=%s"),
+                    *Art->Id,*GetOwner()->GetClass()->GetName(),*Animation->GetClass()->GetPathName(),*Art->BasketballMotion->SourceSha256);
+            }
         }
     }
     // Every slot takes the hit flash; only the catalog's tint slots take the identity colour.
@@ -1082,6 +1105,7 @@ void ULDHumanoidVisualComponent::ApplyLook(const FLDArtCharacter* Look, const FL
         }
     }
     WearParts(Identity, What);
+    AppliedIdentity = Identity;
     Mesh->Activate();
     Mesh->SetHiddenInGame(false);
     UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Lockdown/Generated/Materials/M_Character.M_Character"));

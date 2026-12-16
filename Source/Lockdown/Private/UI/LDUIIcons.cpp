@@ -1,5 +1,6 @@
 #include "UI/LDUIIcons.h"
 #include "Core/LDLog.h"
+#include "Framework/LDPacingTypes.h"
 #include "Components/Image.h"
 #include "Engine/Texture2D.h"
 #include "Misc/PackageName.h"
@@ -50,6 +51,13 @@ FString LDUIIcons::ElementIcon(uint8 Element)
     case 5: return TEXT("icon_element_rot");
     default: return FString();
     }
+}
+
+FString LDUIIcons::DailyIcon(ELDDailyModifier Modifier)
+{
+    if (!LDPacing::DailyLive(Modifier)) { return FString(); }
+    const FString Id(LDPacing::DailyId(Modifier));
+    return Id.IsEmpty() ? FString() : TEXT("icon_") + Id;
 }
 
 bool LDUIIcons::IsPendingArt(const FString& IconId)

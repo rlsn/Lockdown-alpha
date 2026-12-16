@@ -604,7 +604,8 @@ namespace
         {
             return VfxFail(Error, Spec.Package + TEXT(" was not imported from the current bytes of SourceData/VFX/") + Spec.File + TEXT("; run ImportDemoArt.ps1 -Mode ImportVFX."));
         }
-        // A prop (a skill proxy's body) has no swing to check; it keeps its two slots, body and trim.
+        // A prop (a skill proxy's body, or the boost pad's plate SM_LD_SpeedPad) has no swing to check; it keeps its two
+        // slots, body and trim.
         if (int32(Spec.Mesh) >= LDSliceVfx::SlashMeshCount)
         {
             return Mesh->GetStaticMaterials().Num() == 2 ? true

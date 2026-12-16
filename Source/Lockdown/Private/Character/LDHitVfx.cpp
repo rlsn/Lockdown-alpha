@@ -132,6 +132,7 @@ const TCHAR* LDSliceVfx::MeshId(EMesh Mesh)
     case EMesh::PropBrick: return TEXT("SM_LD_PropBrick");
     case EMesh::PropFlyer: return TEXT("SM_LD_PropFlyer");
     case EMesh::PropTape: return TEXT("SM_LD_PropTape");
+    case EMesh::SpeedPad: return TEXT("SM_LD_SpeedPad");
     default: return TEXT("");
     }
 }

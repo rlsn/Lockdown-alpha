@@ -72,25 +72,32 @@ bool ProgressionCraftedCastable(const FLDDemoContentDefinitions& Content, const 
     const FLDDemoAbilityDefinition* Host = ProgressionFindAbility(Content, Active);
     if (!Host) { return true; }
     TArray<const FLDDemoCardDefinition*> Cards;
+    TArray<ELDDemoElement> Elements;
     for (const FLDCardInstance& Card : Build.Cards)
     {
         if (Card.Target.Kind != ELDCardTargetKind::Skill || Card.Target.Active != Active) { continue; }
         const FLDDemoCardDefinition* Held = ProgressionFindCard(Content, Card.Id);
         if (!Held) { return false; }
         Cards.Add(Held);
+        Elements.Add(Card.Target.Element);
     }
     int64 CostP2 = 0;
-    // Every card's required host terms are present and no exclusive key repeats (LDSkillCraft::Legal).
+    // Every card's required host terms are present, no exclusive key repeats (LDSkillCraft::Legal) and no 连珠炮 meets a fan
+    // its recipe adds (LDSkillCraft::RecipeBarrageConflict).
     int32 Offending = INDEX_NONE;
+    const FLDDemoCardDefinition* FannedWith = nullptr;
     const bool bNonAttack = LDProgression::IsNonAttack(Build, Active);
     return LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, CostP2,
             bNonAttack ? Content.Parameters.NonAttack.CostBp : 10000)
         && LDSkillCraft::Composes(Host->Target.Mode, Host->Values, Cards)
-        && LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, bNonAttack);
+        && LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, bNonAttack)
+        && LDSkillCraft::RecipeBarrageConflict(Content.Recipes, Host->Target.Mode, Cards, Elements, FannedWith) == INDEX_NONE;
 }
 
 // After a card leaves the crafted skill Active, the cards that no longer have the host terms they require go back to the
-// library, the newest first, until the skill is legal again; their serials join OutReclaimed.
+// library, the newest first, until the skill is legal again; then, while 连珠炮 meets a fan its recipe adds, the newer of the
+// pair (LDSkillCraft::RecipeBarrageConflict: a delivery change onto the recipe's delivery, or a removal that leaves the fan
+// recipe the best match). Their serials join OutReclaimed.
 void ProgressionReclaimDependents(const FLDDemoContentDefinitions& Content, FLDGrowthBuild& Build, FName Active,
     TArray<uint16>* OutReclaimed)
 {
@@ -100,16 +107,22 @@ void ProgressionReclaimDependents(const FLDDemoContentDefinitions& Content, FLDG
     {
         TArray<int32> Indices;
         TArray<const FLDDemoCardDefinition*> Cards;
+        TArray<ELDDemoElement> Elements;
         for (int32 Index = 0; Index < Build.Cards.Num(); ++Index)
         {
             const FLDCardInstance& Card = Build.Cards[Index];
             if (Card.Target.Kind != ELDCardTargetKind::Skill || Card.Target.Active != Active) { continue; }
             Indices.Add(Index);
             Cards.Add(ProgressionFindCard(Content, Card.Id));
+            Elements.Add(Card.Target.Element);
         }
         int32 Offending = INDEX_NONE;
-        if (LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, LDProgression::IsNonAttack(Build, Active))
-            || Offending == INDEX_NONE) { return; }
+        if (LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, LDProgression::IsNonAttack(Build, Active)))
+        {
+            const FLDDemoCardDefinition* FannedWith = nullptr;
+            Offending = LDSkillCraft::RecipeBarrageConflict(Content.Recipes, Host->Target.Mode, Cards, Elements, FannedWith);
+        }
+        if (Offending == INDEX_NONE) { return; }
         FLDCardInstance& Returned = Build.Cards[Indices[Offending]];
         Returned.Target = FLDCardTarget();
         if (OutReclaimed) { OutReclaimed->Add(Returned.Serial); }
@@ -955,33 +968,41 @@ LDProgression::FInstallCheck LDProgression::CheckInstall(const FLDDemoContentDef
     if (Host && Definition)
     {
         TArray<const FLDDemoCardDefinition*> Cards;
+        TArray<ELDDemoElement> Elements;
         for (const FLDCardInstance& Card : Trial.Cards)
         {
             if (Card.Target.Kind != ELDCardTargetKind::Skill || Card.Target.Active != Target.Active) { continue; }
             const FLDDemoCardDefinition* Held = ProgressionFindCard(Content, Card.Id);
             if (!Held) { return Refuse(EInstallFit::Target, ELDGrowthReason::DataInvalid); }
             Cards.Add(Held);
+            Elements.Add(Card.Target.Element);
         }
         Cards.Add(Definition);
+        Elements.Add(Target.Element);
         int32 Offending = INDEX_NONE;
         const bool bNonAttack = IsNonAttack(Trial, Target.Active);
         if (!LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, bNonAttack))
         {
             const FLDDemoCardDefinition* Bad = Cards.IsValidIndex(Offending) ? Cards[Offending] : Definition;
             if (Offending != Cards.Num() - 1 && Cards.IsValidIndex(Offending)) { Out.Broken = FName(*Bad->Id); }
-            if (!Bad->ExclusiveKey.IsNone())
+            // A shared exclusive key, or 连珠炮 against 再来一遍 / 天女散花 (LDSkillCraft::Conflicts): named by the card it meets.
+            for (int32 Index = 0; Index < Cards.Num(); ++Index)
             {
-                for (int32 Index = 0; Index < Cards.Num(); ++Index)
-                {
-                    if (Index == Offending || Cards[Index]->ExclusiveKey != Bad->ExclusiveKey) { continue; }
-                    Out.ExclusiveWith = FName(*Cards[Index]->Id);
-                    return Refuse(EInstallFit::Exclusive, ELDGrowthReason::InvalidTarget);
-                }
+                if (Index == Offending || !LDSkillCraft::Conflicts(*Cards[Index], *Bad)) { continue; }
+                Out.ExclusiveWith = FName(*Cards[Index]->Id);
+                return Refuse(EInstallFit::Exclusive, ELDGrowthReason::InvalidTarget);
             }
             Out.MissingTerms = LDSkillCraft::Missing(Host->Target.Mode, Host->Values, Cards, *Bad, bNonAttack);
             Out.bNeedsRam = (Out.MissingTerms & (1u << uint8(ELDSkillClause::SelfMove))) != 0 && LDSkillCraft::NeedsRam(*Bad);
             Out.bNoCost = Out.MissingTerms == 0 && LDSkillCraft::PaysWithCost(*Bad) && LDSkillCraft::CostsNothing(Host->Values, Cards);
             return Refuse(EInstallFit::MissingTerms, ELDGrowthReason::InvalidTarget);
+        }
+        // 连珠炮 against the fan a completed recipe adds (two 地雷): refused both ways, named by the card of the other side.
+        const FLDDemoCardDefinition* FannedWith = nullptr;
+        if (LDSkillCraft::RecipeBarrageConflict(Content.Recipes, Host->Target.Mode, Cards, Elements, FannedWith) != INDEX_NONE)
+        {
+            Out.ExclusiveWith = FannedWith ? FName(*FannedWith->Id) : NAME_None;
+            return Refuse(EInstallFit::Exclusive, ELDGrowthReason::InvalidTarget);
         }
         if (!LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, Out.CostP2,
             bNonAttack ? Content.Parameters.NonAttack.CostBp : 10000))
@@ -1070,12 +1091,33 @@ bool LDProgression::DefaultCardTarget(const FLDDemoContentDefinitions& Content, 
             const uint32 ActiveVocab = Ability ? Ability->VocabMask : 0u;
             uint32 HeldVocab = 0u;
             int32 Load = 0;
+            // Never a skill holding a card this one conflicts with (an exclusive key, 连珠炮 against 再来一遍 or 天女散花,
+            // LDSkillCraft::Conflicts): CheckInstall would refuse it there, so the pick goes elsewhere or stays in the library.
+            bool bConflicts = false;
+            TArray<const FLDDemoCardDefinition*> HeldCards;
+            TArray<ELDDemoElement> HeldElements;
             for (const FLDCardInstance& Held : Build.Cards)
             {
                 if (Held.Target.Kind != ELDCardTargetKind::Skill || Held.Target.Active != Active.Id) { continue; }
-                if (const FLDDemoCardDefinition* HeldCard = ProgressionFindCard(Content, Held.Id)) { HeldVocab |= HeldCard->VocabMask; }
+                if (const FLDDemoCardDefinition* HeldCard = ProgressionFindCard(Content, Held.Id))
+                {
+                    HeldVocab |= HeldCard->VocabMask;
+                    bConflicts |= Definition->Form == ELDCardForm::Build && LDSkillCraft::Conflicts(*HeldCard, *Definition);
+                    HeldCards.Add(HeldCard);
+                    HeldElements.Add(Held.Target.Element);
+                }
                 ++Load;
             }
+            // Nor one where it would meet the fan of a recipe there (LDSkillCraft::RecipeBarrageConflict).
+            if (!bConflicts && Ability && Definition->Form == ELDCardForm::Build)
+            {
+                HeldCards.Add(Definition);
+                HeldElements.Add(Out.Element);
+                const FLDDemoCardDefinition* FannedWith = nullptr;
+                bConflicts = LDSkillCraft::RecipeBarrageConflict(Content.Recipes, Ability->Target.Mode, HeldCards, HeldElements, FannedWith)
+                    != INDEX_NONE;
+            }
+            if (bConflicts) { continue; }
             const int32 Shared = 2 * FMath::CountBits64(uint64(ActiveVocab & Definition->VocabMask))
                 + FMath::CountBits64(uint64(HeldVocab & Definition->VocabMask));
             // A build card only considers the crafted skills whose delivery carries it.

@@ -926,8 +926,8 @@ bool FLDDamageRecapTimelineViewTest::RunTest(const FString& Parameters)
     LDDamageRecap::Timeline(Log, Controls, TimelineDeath, TimelineWindow, TimelineVictim, Recap.Assisters, Recap.Hits, Recap.Controls);
 
     const LDHUD::FDamageListView List = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
-    TestEqual(TEXT("The heading reads taken, shield-absorbed, health really lost and controlled time (overlaps once)"), List.Heading,
-        FString(TEXT("近 15 秒　承受 980　护盾吸收 120　实扣生命 860　被控 2.3 秒")));
+    TestEqual(TEXT("The tally reads the health really lost, the shield broken and the controlled time (overlaps once)"), List.Heading,
+        FString(TEXT("近15秒：实扣血 860 · 破盾 120 · 被控总计 2.3秒")));
     TestTrue(TEXT("Attacker rows: the killer and the assister tagged, the camp rider last"), List.Rows.Num() == 3
         && List.Rows[0].StartsWith(TEXT("老王 682")) && List.Rows[0].EndsWith(TEXT("击杀"))
         && List.Rows[1].StartsWith(TEXT("阿强 238")) && List.Rows[1].EndsWith(LDTerms::Assist) && List.Rows[2].StartsWith(TEXT("monster_rider 60")));
@@ -950,8 +950,46 @@ bool FLDDamageRecapTimelineViewTest::RunTest(const FString& Parameters)
         && Chart.Spans[0].Label == TEXT("定身 1.5秒") && Chart.Spans[0].Seat == 2 && FMath::IsNearlyEqual(Chart.Spans[0].Width, .1f, 1e-4f)
         && Chart.Spans[1].Label == TEXT("眩晕 0.8秒") && Chart.Spans[1].Seat == 1
         && Chart.Spans[2].Seat == INDEX_NONE && !Chart.Spans[2].bCamp);
-    TestTrue(TEXT("The axis marks every 5 seconds back to the death"), Chart.Axis.Num() == 4 && Chart.Axis[0].Label == TEXT("-15秒")
-        && Chart.Axis.Last().Label == TEXT("0") && FMath::IsNearlyEqual(Chart.Axis[1].X, 1.f / 3.f, 1e-4f));
+    TestTrue(TEXT("The axis holds exactly the -15, -10 and -5 second marks and the death"), Chart.Axis.Num() == 4 && Chart.Axis[0].Label == TEXT("-15秒")
+        && Chart.Axis[1].Label == TEXT("-10秒") && Chart.Axis[2].Label == TEXT("-5秒") && Chart.Axis[3].Label == TEXT("阵亡")
+        && FMath::IsNearlyEqual(Chart.Axis[0].X, 0.f) && FMath::IsNearlyEqual(Chart.Axis[1].X, 1.f / 3.f, 1e-4f)
+        && FMath::IsNearlyEqual(Chart.Axis[2].X, 2.f / 3.f, 1e-4f) && FMath::IsNearlyEqual(Chart.Axis[3].X, 1.f));
+
+    // 控制来源: per source, largest first, its kinds and its own seconds; the third root's applier stays unnamed (SC-06).
+    TestTrue(TEXT("Control sources: the assister's root, the killer's stun, then the unnamed applier"), Chart.Sources.Num() == 3
+        && Chart.Sources[0].Name == TEXT("阿强") && Chart.Sources[0].Seat == 2 && Chart.Sources[0].Kinds == TArray<FString>{TEXT("定身")}
+        && Chart.Sources[0].Ms == 1500 && Chart.Sources[0].Seconds == TEXT("1.5秒") && FMath::IsNearlyEqual(Chart.Sources[0].Share, 1.f)
+        && Chart.Sources[1].Name == TEXT("老王") && Chart.Sources[1].Seat == 1 && Chart.Sources[1].Kinds == TArray<FString>{TEXT("眩晕")}
+        && Chart.Sources[1].Seconds == TEXT("0.8秒") && FMath::IsNearlyEqual(Chart.Sources[1].Share, 800.f / 1500.f, 1e-4f)
+        && Chart.Sources[2].Name == TEXT("不明来源") && Chart.Sources[2].Seat == INDEX_NONE && !Chart.Sources[2].bCamp && Chart.Sources[2].Ms == 500);
+    // The band: one row, the overlap taken by the stun begun later, its pieces never overlapping and adding up to 被控.
+    float BandWidth = 0.f;
+    bool bApart = true;
+    for (int32 Index = 0; Index < Chart.Band.Num(); ++Index)
+    {
+        BandWidth += Chart.Band[Index].Width;
+        bApart &= Chart.Band[Index].Label.IsEmpty() && (Index == 0 || Chart.Band[Index - 1].X + Chart.Band[Index - 1].Width <= Chart.Band[Index].X + 1e-4f);
+    }
+    TestTrue(TEXT("The merged control band has one piece per source run, without words or overlaps"), Chart.Band.Num() == 3 && bApart
+        && Chart.Band[0].Seat == 2 && FMath::IsNearlyEqual(Chart.Band[0].X, 6400.f / 15000.f, 1e-4f) && FMath::IsNearlyEqual(Chart.Band[0].Width, 1000.f / 15000.f, 1e-4f)
+        && Chart.Band[1].Seat == 1 && FMath::IsNearlyEqual(Chart.Band[1].X, 7400.f / 15000.f, 1e-4f) && FMath::IsNearlyEqual(Chart.Band[1].Width, 800.f / 15000.f, 1e-4f)
+        && Chart.Band[2].Seat == INDEX_NONE && FMath::IsNearlyEqual(BandWidth, float(Chart.ControlledMs) / 15000.f, 1e-4f));
+
+    // The attacker list: seat, the amount really removed and its share, the bar's two lanes, the largest moves and the tags.
+    TestTrue(TEXT("The attacker list follows the rows with seats, amounts and shares"), List.Attackers.Num() == 3
+        && List.Attackers[0].Name == TEXT("老王") && List.Attackers[0].Seat == 1 && List.Attackers[0].Amount == TEXT("682") && List.Attackers[0].Share == TEXT("70%")
+        && List.Attackers[0].Tag == TEXT("击杀") && List.Attackers[0].bFatal
+        && List.Attackers[1].Name == TEXT("阿强") && List.Attackers[1].Seat == 2 && List.Attackers[1].Share == TEXT("24%") && List.Attackers[1].Tag == LDTerms::Assist
+        && !List.Attackers[1].bFatal && List.Attackers[2].bCamp && List.Attackers[2].Seat == INDEX_NONE && List.Attackers[2].Share == TEXT("6%"));
+    float Lanes = 0.f;
+    for (const LDHUD::FDeathAttackerRow& Row : List.Attackers) { Lanes += Row.HealthShare + Row.ShieldShare; }
+    TestTrue(TEXT("Each bar splits its share into health lost and shield broken; all bars add up to the window"), List.Attackers.Num() == 3
+        && FMath::IsNearlyEqual(List.Attackers[0].HealthShare, 68200.f / 98000.f, 1e-4f) && FMath::IsNearlyEqual(List.Attackers[0].ShieldShare, 0.f)
+        && FMath::IsNearlyEqual(List.Attackers[1].HealthShare, 17800.f / 98000.f, 1e-4f) && FMath::IsNearlyEqual(List.Attackers[1].ShieldShare, 6000.f / 98000.f, 1e-4f)
+        && FMath::IsNearlyEqual(List.Attackers[2].HealthShare, 0.f) && FMath::IsNearlyEqual(Lanes, 1.f, 1e-4f));
+    TestTrue(TEXT("An attacker's moves come largest first"), List.Attackers.Num() == 3
+        && List.Attackers[0].Moves == TArray<FString>{TEXT("active_lock"), LDTerms::BasicAttack}
+        && List.Attackers[1].Moves == TArray<FString>{TEXT("active_freeze"), LDTerms::BasicAttack});
 
     FLDOwnerState NextLife = Own;
     NextLife.Life = 3;
@@ -966,6 +1004,74 @@ bool FLDDamageRecapTimelineViewTest::RunTest(const FString& Parameters)
     const UFunction* Rpc = ALDPlayerController::StaticClass()->FindFunctionByName(TEXT("ClientDeathRecap"));
     TestTrue(TEXT("The recap, timeline included, is a reliable client RPC to the owning connection only"),
         Rpc && Rpc->HasAllFunctionFlags(FUNC_Net | FUNC_NetClient | FUNC_NetReliable) && !Rpc->HasAnyFunctionFlags(FUNC_NetMulticast));
+    return true;
+}
+
+// The death panel's 控制来源 (combat death recap): overlapping controls count once in 被控总计 and within each source; the
+// sources come largest first with their kinds in ELDControlKind order, at most DeathControlSourcesMax; a camp member reads its
+// definition. The fatal cast's composition is the attacker list's last row.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDamageRecapControlSourcesTest, "Lockdown.Rules.DamageRecap.ControlSources",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDamageRecapControlSourcesTest::RunTest(const FString& Parameters)
+{
+    FLDLobbyView Lobby;
+    for (const TPair<FGuid, const TCHAR*>& Each : {TPair<FGuid, const TCHAR*>(Killer, TEXT("老王")), TPair<FGuid, const TCHAR*>(Helper, TEXT("阿强")),
+        TPair<FGuid, const TCHAR*>(Third, TEXT("小李")), TPair<FGuid, const TCHAR*>(Fifth, TEXT("小周"))})
+    {
+        FLDLobbyMember& Row = Lobby.Members.AddDefaulted_GetRef();
+        Row.ContenderId = Each.Key;
+        Row.Name = Each.Value;
+    }
+    FLDOwnerState Own;
+    Own.Match = 3;
+    Own.Life = 2;
+    Own.ContenderId = TimelineVictim;
+    Own.LifePhase = ELDLifePhase::Dead;
+    FLDDeathRecapView Recap;
+    Recap.Match = 3;
+    Recap.Life = 2;
+    Recap.WindowMs = TimelineWindow;
+    const auto Control = [&Recap](const FGuid& Who, const TCHAR* Monster, ELDControlKind Kind, int32 BeforeMs, int32 DurationMs)
+    {
+        FLDRecapControl& Row = Recap.Controls.AddDefaulted_GetRef();
+        Row.Contender = Who;
+        if (Monster) { Row.MonsterId = FName(Monster); }
+        Row.Kind = uint8(Kind);
+        Row.BeforeMs = BeforeMs;
+        Row.DurationMs = DurationMs;
+    };
+    // The killer's stun and knockback overlap by 0.5 s, the assister's root overlaps the knockback by 0.5 s: 6..9 s once.
+    Control(Killer, nullptr, ELDControlKind::Knockback, 8500, 1000);
+    Control(Killer, nullptr, ELDControlKind::Stun, 9000, 1000);
+    Control(Helper, nullptr, ELDControlKind::Root, 8000, 2000);
+    Control(FGuid(), TEXT("monster_rider"), ELDControlKind::Knockback, 3000, 500);
+    Control(Fifth, nullptr, ELDControlKind::Silence, 2000, 300);
+    Control(Third, nullptr, ELDControlKind::Disarm, 1000, 200);
+    const LDHUD::FDeathTimelineView Chart = LDHUD::DeathTimeline(Recap, Own, Lobby);
+    int64 RawMs = 0;
+    for (const FLDRecapControl& Each : Recap.Controls) { RawMs += Each.DurationMs; }
+    TestTrue(TEXT("被控总计 counts overlapping controls once"), Chart.bAvailable && RawMs == 5000 && Chart.ControlledMs == 4000);
+    TestTrue(TEXT("Sources come by their own controlled time, the smallest beyond the bound left out"), Chart.Sources.Num() == LDHUD::DeathControlSourcesMax
+        && Chart.Sources[0].Name == TEXT("阿强") && Chart.Sources[0].Ms == 2000 && Chart.Sources[1].Name == TEXT("老王")
+        && Chart.Sources[2].Name == TEXT("monster_rider") && Chart.Sources[2].bCamp && Chart.Sources[2].Ms == 500
+        && Chart.Sources[3].Name == TEXT("小周") && Chart.Sources[3].Seconds == TEXT("0.3秒")
+        && !Chart.Sources.ContainsByPredicate([](const LDHUD::FDeathControlSource& Each) { return Each.Name == TEXT("小李"); }));
+    TestTrue(TEXT("One source's overlapping controls count once and list each kind in order"), Chart.Sources.Num() == LDHUD::DeathControlSourcesMax
+        && Chart.Sources[1].Ms == 1500 && Chart.Sources[1].Seconds == TEXT("1.5秒") && Chart.Sources[1].Seat == 0
+        && Chart.Sources[1].Kinds == TArray<FString>({TEXT("眩晕"), TEXT("击退")}) && FMath::IsNearlyEqual(Chart.Sources[1].Share, .75f, 1e-4f));
+    float BandWidth = 0.f;
+    for (const LDHUD::FDeathTimelineSpan& Piece : Chart.Band) { BandWidth += Piece.Width; }
+    TestTrue(TEXT("The band covers the controlled time once"), FMath::IsNearlyEqual(BandWidth, 4000.f / 15000.f, 1e-4f));
+
+    // The composition row: the fatal skill, its cards with their copies counted.
+    Recap.Lines = {Line(Killer, Source(ELDCombatSourceKind::Learned, TEXT("active_test_fatal")), 5000)};
+    Recap.Killer = Killer;
+    Recap.FatalSource = Source(ELDCombatSourceKind::Learned, TEXT("active_test_fatal"));
+    Recap.FatalCards = {TEXT("card_test_a"), TEXT("card_test_a"), TEXT("card_test_b")};
+    const LDHUD::FDamageListView List = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
+    TestTrue(TEXT("The fatal cast's composition closes the attacker list"), List.Attackers.Num() == 2 && List.Attackers.Num() == List.Rows.Num()
+        && List.Attackers.Last().bComposition && List.Attackers.Last().Name == TEXT("active_test_fatal") && List.Attackers.Last().Tag == TEXT("致命")
+        && List.Attackers.Last().Moves == TArray<FString>({TEXT("card_test_a×2"), TEXT("card_test_b")}));
     return true;
 }
 
@@ -1042,8 +1148,8 @@ bool FLDDamageRecapLedgerTest::RunTest(const FString& Parameters)
     Own.ContenderId = TimelineVictim;
     Own.LifePhase = ELDLifePhase::Dead;
     const LDHUD::FDamageListView View = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
-    TestEqual(TEXT("The heading's total is what the hits really removed (health and shield, the fatal overkill excluded)"), View.Heading,
-        FString(TEXT("近 15 秒　承受 580　护盾吸收 60　实扣生命 500")));
+    TestEqual(TEXT("The tally is what the hits really removed (health lost and shield broken, the fatal overkill excluded)"), View.Heading,
+        FString(TEXT("近15秒：实扣血 500 · 破盾 80 · 被控总计 0.0秒")));
     TestEqual(TEXT("That total is exactly the bars' health and shield lanes"), HealthLostP2 + ShieldBrokenP2, int64(58000));
     TestTrue(TEXT("Each row and source amount reads what it broke and really took; the last hit is 致命"), View.Rows.Num() == 3
         && View.Rows[0] == TEXT("老王 300 · 破盾 0 扣血 300 · 【致命】 · ability_bolt 300 · 击杀")

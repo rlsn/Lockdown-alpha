@@ -382,18 +382,34 @@ uint16 LDSkillCraft::Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues&
     return Out;
 }
 
+bool LDSkillCraft::Excludes(const FLDDemoCardDefinition& A, const FLDDemoCardDefinition& B)
+{
+    const auto Has=[](const FLDDemoCardDefinition& Card, ELDDemoEffectOp Op)
+    { return Card.Effects.ContainsByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==Op; }); };
+    const auto Repeats=[&Has](const FLDDemoCardDefinition& Card)
+    { return Has(Card,ELDDemoEffectOp::AutoRecast) || Has(Card,ELDDemoEffectOp::ProjectileFan); };
+    return (Has(A,ELDDemoEffectOp::RapidFire) && Repeats(B)) || (Has(B,ELDDemoEffectOp::RapidFire) && Repeats(A));
+}
+
+bool LDSkillCraft::Conflicts(const FLDDemoCardDefinition& A, const FLDDemoCardDefinition& B)
+{
+    return (!A.ExclusiveKey.IsNone() && A.ExclusiveKey==B.ExclusiveKey) || Excludes(A,B);
+}
+
 bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
     TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard, bool bNonAttack)
 {
     OutCard=INDEX_NONE;
-    TSet<FName> Keys;
     const bool bFree=CostsNothing(Blank,Cards);
     for (int32 Index=0; Index<Cards.Num(); ++Index)
     {
         const FLDDemoCardDefinition* Card=Cards[Index];
         if (!Card) { OutCard=Index; continue; }
         bool bDuplicate=false;
-        if (!Card->ExclusiveKey.IsNone()) { Keys.Add(Card->ExclusiveKey,&bDuplicate); }
+        for (int32 Earlier=0; Earlier<Index && !bDuplicate; ++Earlier)
+        {
+            bDuplicate=Cards[Earlier] && Conflicts(*Cards[Earlier],*Card);
+        }
         if (bDuplicate || Missing(Mode,Blank,Cards,*Card,bNonAttack)!=0 || (bFree && PaysWithCost(*Card))) { OutCard=Index; }
     }
     return OutCard==INDEX_NONE;
@@ -762,6 +778,40 @@ bool LDSkillCraft::RecipeRowActs(ELDDemoTargetMode Delivery, const FLDDemoEffect
     // row acts only where the delivery itself always leaves one, a flight.
     if (Row.GetOp()==ELDDemoEffectOp::BlinkBack && Delivery!=ELDDemoTargetMode::DirectionProjectile) { return false; }
     return !IsPayloadOp(Row.GetOp()) || DeliversEffect(Delivery,Row);
+}
+
+int32 LDSkillCraft::RecipeBarrageConflict(TConstArrayView<FLDDemoRecipeDefinition> Recipes, ELDDemoTargetMode Delivery,
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, TConstArrayView<ELDDemoElement> Elements,
+    const FLDDemoCardDefinition*& OutWith)
+{
+    OutWith=nullptr;
+    if (Cards.Num()<2) { return INDEX_NONE; }
+    const auto Barrage=[](const FLDDemoCardDefinition& Card)
+    { return Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==ELDDemoEffectOp::RapidFire; }); };
+    TArray<FName, TInlineAllocator<16>> Ids;
+    bool bBarrage=false;
+    for (const FLDDemoCardDefinition* Card : Cards)
+    {
+        if (!Card) { return INDEX_NONE; }
+        Ids.Add(FName(*Card->Id));
+        bBarrage|=Barrage(*Card);
+    }
+    const FLDDemoRecipeDefinition* Recipe=bBarrage ? MatchRecipe(Recipes,Delivery,Ids,Elements) : nullptr;
+    if (!Recipe || !Recipe->Effects.ContainsByPredicate([Delivery](const FLDDemoEffectDefinition& Row)
+        { return Row.GetOp()==ELDDemoEffectOp::ProjectileFan && RecipeRowActs(Delivery,Row); }))
+    { return INDEX_NONE; }
+    const auto InRecipe=[Recipe](FName Id) { return Recipe->Cards.ContainsByPredicate([Id](const FLDDemoRecipeCard& Row) { return Row.Card==Id; }); };
+    int32 Newest=INDEX_NONE;
+    for (int32 Index=0; Index<Cards.Num(); ++Index)
+    {
+        if (Barrage(*Cards[Index]) || InRecipe(Ids[Index])) { Newest=Index; }
+    }
+    const bool bNewestFires=Barrage(*Cards[Newest]);
+    for (int32 Index=0; Index<Cards.Num() && !OutWith; ++Index)
+    {
+        if (bNewestFires ? InRecipe(Ids[Index]) && !Barrage(*Cards[Index]) : Barrage(*Cards[Index])) { OutWith=Cards[Index]; }
+    }
+    return Newest;
 }
 
 bool LDSkillCraft::RecipeRows(const FLDDemoRecipeDefinition& Recipe, ELDDemoTargetMode Delivery, int64 PerLevelBp, uint8 Level,

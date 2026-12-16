@@ -232,6 +232,13 @@ namespace LDWorldLabels
     LOCKDOWN_API bool ComputeSilhouetteBounds(const FVector2f& HeadPx,const FVector2f& FootPx,float HalfWidthPx,FSlateRect& OutRect);
     LOCKDOWN_API bool IsChestOccludedByStaticWorld(const UWorld& World,const FVector& CameraLocation,
         const FVector& PresentedFeet,const AActor* IgnoredBody=nullptr);
+
+    // Off-screen edge marks (every active public contest target): their arrows' screen angles (radians, any turn) spread so
+    // neighbours round the screen's middle stand at least MinGap apart (clamped to an even share of the turn when they cannot
+    // all fit). Order round the circle is kept; a cluster spreads evenly round its own mean and marks already clear do not
+    // move. Returned in input order, each in (-PI, PI].
+    constexpr float EdgeMarkMinGapRad=UE_PI/15.f;
+    LOCKDOWN_API TArray<float> SpreadEdgeAngles(TConstArrayView<float> Angles,float MinGap=EdgeMarkMinGapRad);
 }
 
 // Full-viewport layer under the HUD that is never hit-tested or focused; ULDUIRoot shows it exactly while the in-match

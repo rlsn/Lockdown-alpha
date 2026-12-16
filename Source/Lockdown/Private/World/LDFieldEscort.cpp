@@ -339,6 +339,288 @@ bool LDFieldEscort::PlanBoostPads(TConstArrayView<FVector> Authored, TConstArray
     return true;
 }
 
+namespace LDFieldEscortDetail
+{
+// The plan direction from Line's point AlongA to its point AlongB (zero where they meet).
+FVector2D Chord(TConstArrayView<FVector> Line, double AlongA, double AlongB)
+{
+    return (FVector2D(LDFieldEscort::PointAlong(Line, AlongB)) - FVector2D(LDFieldEscort::PointAlong(Line, AlongA))).GetSafeNormal();
+}
+
+FVector2D Turned(const FVector2D& Direction, double Degrees)
+{
+    const double Radians = FMath::DegreesToRadians(Degrees);
+    const double Cos = FMath::Cos(Radians), Sin = FMath::Sin(Radians);
+    return FVector2D(Direction.X * Cos - Direction.Y * Sin, Direction.X * Sin + Direction.Y * Cos);
+}
+
+// A seat's forward along the ground and the ground's normal from its plan axis and the rises along and across it.
+void Orient(LDFieldEscort::FPadSeat& Seat, const FVector2D& Axis, double Grade, double CrossGrade)
+{
+    const FVector Along(Axis.X, Axis.Y, Grade), Left(-Axis.Y, Axis.X, CrossGrade);
+    Seat.Forward = Along.GetSafeNormal();
+    const FVector Up = FVector::CrossProduct(Along, Left).GetSafeNormal();
+    Seat.Normal = Up.IsNearlyZero() ? FVector::UpVector : Up.Z < 0. ? -Up : Up;
+}
+
+// Whether the footprint round Aim along Axis lies on one straight road: walked from Aim along Axis to the footprint's back,
+// middle and front, the road across each (every LateralCm within a step of the last, out to Reach either side) has both its
+// edges, and their middles agree within PadSeatStraightOfHalfWidth half widths and their widths within twice that (a junction
+// or a plaza edge does not). OutMiddle: the middle across the footprint's centre, along (-Axis.Y, Axis.X) from Aim.
+bool StraightRoad(const FVector& Aim, const FVector2D& Axis, double HalfLength, double HalfWidth, double Reach, double LateralCm,
+    LDFieldEscort::FWalkableHeight Walkable, double& OutMiddle)
+{
+    const FVector2D Across(-Axis.Y, Axis.X);
+    const int32 Steps = FMath::Max(1, FMath::FloorToInt32(Reach / LateralCm));
+    double MiddleLow = MAX_dbl, MiddleHigh = -MAX_dbl, WidthLow = MAX_dbl, WidthHigh = -MAX_dbl;
+    for (const double Station : {-HalfLength, 0., HalfLength})
+    {
+        FVector2D At(Aim);
+        double Z = Aim.Z;
+        for (int32 Quarter = 1; Station != 0. && Quarter <= 4; ++Quarter)
+        {
+            At = FVector2D(Aim) + Axis * (Station * Quarter / 4.);
+            if (!Walkable(At, Z, LDFieldEscort::FRouteGrid::StepCm, Z)) { return false; }
+        }
+        int32 Count[2] = {0, 0};
+        for (int32 Edge = 0; Edge < 2; ++Edge)
+        {
+            double EdgeZ = Z;
+            for (int32 Out2 = 1; Out2 <= Steps; ++Out2)
+            {
+                double Next = 0.;
+                if (!Walkable(At + Across * ((Edge == 0 ? -1. : 1.) * Out2 * LateralCm), EdgeZ, LDFieldEscort::FRouteGrid::StepCm, Next)) { break; }
+                Count[Edge] = Out2;
+                EdgeZ = Next;
+            }
+        }
+        if (Count[0] >= Steps || Count[1] >= Steps) { return false; }
+        const double Middle = double(Count[1] - Count[0]) * LateralCm * .5, Width = double(Count[0] + Count[1]) * LateralCm;
+        if (Station == 0.) { OutMiddle = Middle; }
+        MiddleLow = FMath::Min(MiddleLow, Middle);
+        MiddleHigh = FMath::Max(MiddleHigh, Middle);
+        WidthLow = FMath::Min(WidthLow, Width);
+        WidthHigh = FMath::Max(WidthHigh, Width);
+    }
+    const double Tolerance = LDFieldEscort::PadSeatStraightOfHalfWidth * HalfWidth;
+    return MiddleHigh - MiddleLow <= Tolerance && WidthHigh - WidthLow <= 2. * Tolerance;
+}
+}
+
+bool LDFieldEscort::FootprintOnGround(const FVector& CentreCm, const FVector2D& Forward, double HalfLengthCm, double HalfWidthCm,
+    FWalkableHeight Walkable, double* OutGrade, double* OutCrossGrade)
+{
+    if (Forward.IsNearlyZero() || Forward.ContainsNaN() || CentreCm.ContainsNaN() || !(HalfLengthCm > 0.) || !(HalfWidthCm >= 0.)) { return false; }
+    const FVector2D F = Forward.GetSafeNormal(), S(-F.Y, F.X), Middle(CentreCm);
+    constexpr int32 AlongSamples = 4;
+    const int32 AcrossSamples = HalfWidthCm > 0. ? 2 : 0;
+    double CentreZ = 0.;
+    if (!Walkable(Middle, CentreCm.Z, GroundToleranceCm, CentreZ)) { return false; }
+    // The spine across, from the centre out to either edge; then each row along, from the spine out to either end. Every
+    // sample stands within a step of the one before it.
+    TArray<double, TInlineAllocator<5>> Spine;
+    Spine.Init(CentreZ, 2 * AcrossSamples + 1);
+    for (const int32 Sign : {1, -1})
+    {
+        double Z = CentreZ;
+        for (int32 Across = 1; Across <= AcrossSamples; ++Across)
+        {
+            double Next = 0.;
+            if (!Walkable(Middle + S * (Sign * HalfWidthCm * Across / AcrossSamples), Z, FRouteGrid::StepCm, Next)) { return false; }
+            Spine[AcrossSamples + Sign * Across] = Next;
+            Z = Next;
+        }
+    }
+    double Front = CentreZ, Back = CentreZ;
+    for (int32 Across = -AcrossSamples; Across <= AcrossSamples; ++Across)
+    {
+        const FVector2D Row = Middle + S * (AcrossSamples > 0 ? HalfWidthCm * Across / AcrossSamples : 0.);
+        for (const int32 Sign : {1, -1})
+        {
+            double Z = Spine[AcrossSamples + Across];
+            for (int32 Along = 1; Along <= AlongSamples; ++Along)
+            {
+                double Next = 0.;
+                if (!Walkable(Row + F * (Sign * HalfLengthCm * Along / AlongSamples), Z, FRouteGrid::StepCm, Next)) { return false; }
+                Z = Next;
+            }
+            if (Across == 0) { (Sign > 0 ? Front : Back) = Z; }
+        }
+    }
+    if (OutGrade) { *OutGrade = (Front - Back) / (2. * HalfLengthCm); }
+    if (OutCrossGrade) { *OutCrossGrade = AcrossSamples > 0 ? (Spine[2 * AcrossSamples] - Spine[0]) / (2. * HalfWidthCm) : 0.; }
+    return true;
+}
+
+bool LDFieldEscort::SeatBoostPad(TConstArrayView<FVector> Line, TConstArrayView<FVector> Main, const FVector& PadCm, double PadRadiusCm,
+    FWalkableHeight Walkable, double MaxSlideCm, bool bBothWays, TConstArrayView<FVector> OtherPads, double StartClearCm,
+    double EndClearCm, FPadSeat& Out)
+{
+    Out = FPadSeat();
+    Out.CentreCm = PadCm;
+    if (Line.Num() < 2 || !(PadRadiusCm > 0.) || PadCm.ContainsNaN()) { return false; }
+    const double HalfLength = PadHalfLengthOfRadius * PadRadiusCm, HalfWidth = PadHalfWidthOfRadius * PadRadiusCm;
+    // The road's edges are looked for out to PadSeatReachOfRadius radii either side, in LateralCm steps; the axis in AxisStepDeg turns.
+    constexpr double LateralCm = 10.;
+    constexpr double AxisStepDeg = 3.;
+    const double Reach = PadSeatReachOfRadius * PadRadiusCm;
+    const int32 LateralSteps = FMath::Max(1, FMath::FloorToInt32(Reach / LateralCm));
+    const double Total = Length2DCm(Line);
+    const double Along0 = ProjectAlongCm(Line, PadCm);
+    // Unseated: where it is, along its route's chord, pitched with the ground under it when that much fits.
+    FVector2D Chord0 = LDFieldEscortDetail::Chord(Line, Along0 - HalfLength, Along0 + HalfLength);
+    if (Chord0.IsNearlyZero()) { Chord0 = (FVector2D(Line.Last()) - FVector2D(Line[0])).GetSafeNormal(); }
+    if (Chord0.IsNearlyZero()) { Chord0 = FVector2D(1., 0.); }
+    double Grade0 = 0.;
+    if (!FootprintOnGround(PadCm, Chord0, HalfLength, 0., Walkable, &Grade0)) { Grade0 = 0.; }
+    LDFieldEscortDetail::Orient(Out, Chord0, Grade0, 0.);
+
+    const double Step = FMath::Max(PadRadiusCm / 4., 1.);
+    const int32 Slides = MaxSlideCm > 0. ? FMath::FloorToInt32(MaxSlideCm / Step + 1e-6) : 0;
+    const bool bMove = Slides > 0;
+    const double StraightDot = FMath::Cos(FMath::DegreesToRadians(PadSeatMaxTurnDeg));
+    const int32 AxisTurns = FMath::FloorToInt32(PadSeatMaxAxisDeg / AxisStepDeg + 1e-6);
+    TOptional<FPadSeat> Open;
+    for (int32 Index = 0; Index <= 2 * Slides; ++Index)
+    {
+        // 0, +1, -1, +2, -2 ... quarter radii along the route (backwards only with bBothWays).
+        const double Sign = Index % 2 ? 1. : -1.;
+        if (Index > 0 && Sign < 0. && !bBothWays) { continue; }
+        const double Along = Along0 + (Index == 0 ? 0. : Sign * double((Index + 1) / 2) * Step);
+        if (Along < 0. || Along > Total) { continue; }
+        FVector Aim = Index == 0 ? PadCm : PointAlong(Line, Along);
+        if (bMove)
+        {
+            const FVector2D Back = LDFieldEscortDetail::Chord(Line, Along - HalfLength, Along);
+            const FVector2D Front = LDFieldEscortDetail::Chord(Line, Along, Along + HalfLength);
+            if (Back.IsNearlyZero() || Front.IsNearlyZero() || FVector2D::DotProduct(Back, Front) < StraightDot) { continue; }
+        }
+        const FVector2D Tangent = LDFieldEscortDetail::Chord(Line, Along - HalfLength, Along + HalfLength);
+        double AimZ = 0.;
+        if (Tangent.IsNearlyZero() || !Walkable(FVector2D(Aim), Aim.Z, GroundToleranceCm, AimZ)) { continue; }
+        Aim.Z = AimZ;
+        // The road's axis: a straight road first (StraightRoad: both edges found at the footprint's back, middle and front,
+        // agreeing), then the widest fit of the footprint's centre line across it (skewed it fits less), ties to the chord.
+        bool bFound = false, bStraight = false;
+        int32 BestSlack = -1;
+        double BestMiddle = 0.;
+        FVector2D Axis = Tangent;
+        for (int32 Turn = 0; Turn <= 2 * AxisTurns; ++Turn)
+        {
+            const double Degrees = Turn == 0 ? 0. : (Turn % 2 ? 1. : -1.) * double((Turn + 1) / 2) * AxisStepDeg;
+            const FVector2D Try = LDFieldEscortDetail::Turned(Tangent, Degrees);
+            if (!FootprintOnGround(Aim, Try, HalfLength, 0., Walkable)) { continue; }
+            const FVector2D Across(-Try.Y, Try.X);
+            int32 Count[2] = {0, 0};
+            for (int32 Edge = 0; Edge < 2; ++Edge)
+            {
+                double Z = Aim.Z;
+                for (int32 Out2 = 1; Out2 <= LateralSteps; ++Out2)
+                {
+                    const FVector2D At = FVector2D(Aim) + Across * ((Edge == 0 ? -1. : 1.) * Out2 * LateralCm);
+                    double Next = 0.;
+                    if (!Walkable(At, Z, FRouteGrid::StepCm, Next) || !FootprintOnGround(FVector(At, Next), Try, HalfLength, 0., Walkable)) { break; }
+                    Count[Edge] = Out2;
+                    Z = Next;
+                }
+            }
+            double Middle = 0.;
+            const bool bRoad = LDFieldEscortDetail::StraightRoad(Aim, Try, HalfLength, HalfWidth, Reach, LateralCm, Walkable, Middle);
+            const int32 Slack = Count[0] + Count[1];
+            if (!bFound || (bRoad && !bStraight) || (bRoad == bStraight && Slack > BestSlack))
+            {
+                bFound = true;
+                bStraight = bRoad;
+                BestSlack = Slack;
+                BestMiddle = Middle;
+                Axis = Try;
+            }
+        }
+        if (!bFound) { continue; }
+        // Centred across a straight road; anywhere else (a junction, a plaza) it keeps the route's line.
+        const FVector2D Across(-Axis.Y, Axis.X);
+        const double Shift = bMove && bStraight ? BestMiddle : 0.;
+        FVector Centre = Aim + FVector(Across * Shift, 0.);
+        double CentreZ = 0.;
+        if (!Walkable(FVector2D(Centre), Aim.Z, FRouteGrid::StepCm, CentreZ)) { continue; }
+        Centre.Z = CentreZ;
+        double Grade = 0., CrossGrade = 0.;
+        if (!FootprintOnGround(Centre, Axis, HalfLength, HalfWidth, Walkable, &Grade, &CrossGrade)) { continue; }
+        if (bMove)
+        {
+            bool bClear = FVector::Dist2D(Centre, Line[0]) > StartClearCm && FVector::Dist2D(Centre, Line.Last()) > EndClearCm;
+            for (const FVector& Other : OtherPads) { bClear &= FVector::Dist2D(Other, Centre) > 2. * PadRadiusCm; }
+            // A body on the main route never treads on the painted runway.
+            for (const double A : {-1., 0., 1.})
+            {
+                for (const double B : {-1., 0., 1.})
+                {
+                    bClear &= DistanceToPolylineCm(Centre + FVector(Axis * (A * HalfLength) + Across * (B * HalfWidth), 0.), Main) > PadRadiusCm;
+                }
+            }
+            if (!bClear) { continue; }
+        }
+        FPadSeat Seat;
+        Seat.CentreCm = Centre;
+        Seat.ShiftCm = FVector::Dist2D(Centre, PadCm);
+        Seat.bFits = true;
+        LDFieldEscortDetail::Orient(Seat, Axis, Grade, CrossGrade);
+        if (bStraight || !bMove)
+        {
+            Out = Seat;
+            return true;
+        }
+        if (!Open.IsSet()) { Open = Seat; }
+    }
+    if (!Open.IsSet()) { return false; }
+    Out = Open.GetValue();
+    return true;
+}
+
+void LDFieldEscort::SeatBoostPads(TConstArrayView<FVector> Pads, TConstArrayView<uint8> Kinds, TConstArrayView<FRoutePair> Routes,
+    double PadRadiusCm, FWalkableHeight Walkable, bool bMove, double StartClearCm, double EndClearCm, TArray<FPadSeat>& Out)
+{
+    Out.Reset();
+    TArray<FVector> Placed(Pads.GetData(), Pads.Num());
+    TArray<FVector> Others;
+    for (int32 Index = 0; Index < Pads.Num(); ++Index)
+    {
+        // The route the pad lies along: the nearest polyline, a side route before a main one.
+        const FRoutePair* Pair = nullptr;
+        const TArray<FVector>* Line = nullptr;
+        double Nearest = MAX_dbl;
+        for (const FRoutePair& Each : Routes)
+        {
+            for (const TArray<FVector>* Route : {&Each.Side, &Each.Main})
+            {
+                if (Route->Num() < 2) { continue; }
+                const double Off = DistanceToPolylineCm(Pads[Index], *Route);
+                if (Off < Nearest)
+                {
+                    Nearest = Off;
+                    Pair = &Each;
+                    Line = Route;
+                }
+            }
+        }
+        Others.Reset();
+        for (int32 Other = 0; Other < Placed.Num(); ++Other)
+        {
+            if (Other != Index) { Others.Add(Placed[Other]); }
+        }
+        FPadSeat& Seat = Out.AddDefaulted_GetRef();
+        if (!Pair || !Line)
+        {
+            Seat.CentreCm = Pads[Index];
+            continue;
+        }
+        const bool bStraight = Kinds.IsValidIndex(Index) && Kinds[Index] == 1;
+        SeatBoostPad(*Line, Pair->Main, Pads[Index], PadRadiusCm, Walkable, bMove ? PadSeatSlideOfRadius * PadRadiusCm : 0., bStraight, Others,
+            StartClearCm, EndClearCm, Seat);
+        Placed[Index] = Seat.CentreCm;
+    }
+}
+
 FIntPoint LDFieldEscort::FRouteGrid::CellOf(const FVector2D& At)
 {
     return FIntPoint(FMath::FloorToInt32(At.X / CellCm), FMath::FloorToInt32(At.Y / CellCm));
@@ -395,6 +677,20 @@ bool LDFieldEscort::FRouteGrid::Snap(const FVector& At, FIntPoint& OutCell, int3
         }
     }
     return false;
+}
+
+bool LDFieldEscort::FRouteGrid::HeightAt(const FVector2D& At, double NearZ, double ToleranceCm, double& OutZ) const
+{
+    const TArray<double>* Zs = Heights.Find(CellOf(At));
+    if (!Zs || Zs->IsEmpty()) { return false; }
+    double Best = (*Zs)[0];
+    for (const double Z : *Zs)
+    {
+        if (FMath::Abs(Z - NearZ) < FMath::Abs(Best - NearZ)) { Best = Z; }
+    }
+    if (!(FMath::Abs(Best - NearZ) <= ToleranceCm)) { return false; }
+    OutZ = Best;
+    return true;
 }
 
 bool LDFieldEscort::FRouteGrid::Search(const FIntPoint& FromCell, int32 FromLayer, const FIntPoint& ToCell, int32 ToLayer,

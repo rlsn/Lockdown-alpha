@@ -8,6 +8,7 @@ RunBuildEvaluation.ps1.
 import hashlib
 import json
 import copy
+import re
 import sys
 import tempfile
 import unittest
@@ -267,6 +268,17 @@ class CapabilitiesTest(AdapterCase):
         self.assertEqual(lockdown.level_for(self.content["progression"], 459), 4)
         self.assertEqual(lockdown.level_for(self.content["progression"], 458), 3)
 
+    def test_card_fits_are_the_native_skill_compile_pairs(self):
+        # The native skill-compile golden (LDSkillCompileGoldenTests) lists every crafted blank with each build card
+        # LDSkillCraft::Fits it: the adapter's fits are exactly those pairs.
+        golden = (ROOT / "Source/LockdownTests/Golden/SkillCompile.txt").read_text(encoding="utf-8")
+        native = set(re.findall(r"^(craft_\w+) \+ (\w+) x1$", golden, re.MULTILINE))
+        rows = self.caps["mechanics"]
+        mirrored = {(blank, card) for card, row in rows.items() if row["kind"] == "card"
+                    for blank, host in rows.items() if host["kind"] == "delivery" and host["target_mode"] in row["fits"]}
+        self.assertTrue(native)
+        self.assertEqual(mirrored, native)
+
 
 class PlanTest(AdapterCase):
     def requirements(self, subject, supply=SUPPLY):
@@ -500,6 +512,80 @@ class PlanTest(AdapterCase):
                                                                     {"step": "uninstall", "at": "opening_rest", "card": "build_heavy"},
                                                                     juggle, points]})["problems"]
         self.assertTrue(any("requires a host that displaces" in item for item in removed), removed)
+
+    def test_a_delivery_change_moves_the_cards_its_new_delivery_carries(self):
+        # PR #487 review: ApplySetDelivery moves 重击 from craft_q_ground to craft_q_directional, so 补一脚 (requires displace)
+        # finds its push on the new host.
+        build = WORKSHOP["build"]
+        cards = ["build_heavy", "build_juggle", "card_third_breath", "card_hang_on"]
+        deliver, opening, points = build[0], build[1], build[6]
+        steps = [deliver, opening, {"step": "install", "at": "opening_rest", "card": "build_heavy", "target": "craft_q_ground"},
+                 {"step": "deliver", "at": "opening_rest", "delivery": "craft_q_directional", "slot": "Q"},
+                 {"step": "install", "at": "opening_rest", "card": "build_juggle", "target": "craft_q_directional"}, points]
+        self.assertEqual(self.requirements({"level_cards": cards, "build": steps})["problems"], [])
+        self.assertEqual(lockdown.planned_cards(steps, self.caps, cards),
+                         {("build_heavy", "Skill", "craft_q_directional", "None"): 1,
+                          ("build_juggle", "Skill", "craft_q_directional", "None"): 1})
+        stale = [*steps[:4], {**steps[4], "target": "craft_q_ground"}, points]
+        problems = self.requirements({"level_cards": cards, "build": stale})["problems"]
+        self.assertTrue(any("cannot prove craft_q_ground is held here" in item for item in problems), problems)
+
+    def test_a_delivery_change_reclaims_the_cards_its_new_delivery_cannot_carry(self):
+        # 天女散花 fans a flight or a throw, never a locked hit: the targeted delivery sends it back to the library, 重击 moves.
+        build = WORKSHOP["build"]
+        cards = ["build_fan_shot", "build_heavy", "card_third_breath", "card_hang_on"]
+        deliver, opening, points = build[0], build[1], build[6]
+        fan = {"step": "install", "at": "opening_rest", "card": "build_fan_shot", "target": "craft_q_ground"}
+        steps = [deliver, opening, fan, {**fan, "card": "build_heavy"},
+                 {"step": "deliver", "at": "opening_rest", "delivery": "craft_q_targeted", "slot": "Q"}, points]
+        self.assertEqual(self.requirements({"level_cards": cards, "build": steps})["problems"], [])
+        self.assertEqual(lockdown.planned_cards(steps, self.caps, cards), {("build_heavy", "Skill", "craft_q_targeted", "None"): 1})
+        for expected, step in {"cannot carry build_fan_shot": {**fan, "target": "craft_q_targeted"},
+                               "no copy of build_fan_shot is installed": {"step": "uninstall", "at": "opening_rest",
+                                                                          "card": "build_fan_shot"}}.items():
+            with self.subTest(expected=expected):
+                problems = self.requirements({"level_cards": cards, "build": [*steps[:5], step, points]})["problems"]
+                self.assertTrue(any(expected in item and item.startswith("IllegalDecision") for item in problems), problems)
+
+    def test_a_delivery_change_past_the_bar_reclaims_the_newest_moved_build_card(self):
+        # craft_q_ground costs 20 and craft_q_targeted 24: 80 of cards fill the ground bar and overflow the targeted one, so
+        # the newest moved build card (by serial: the last level card, 泼水, though it went in first) goes back.
+        cards = ["build_heavy"] * 6 + ["card_encore", "build_soak"]
+        params = self.caps["scenarios"]["duel_site"]["parameters"]
+        supply = lockdown.cumulative_xp({"xp_to_next": params["xp_to_next"]})[-1]
+        earned = params["opening_points"] + params["points_per_level"] * (lockdown.level_for({"xp_to_next": params["xp_to_next"]}, supply) - 1)
+        on_ground = [{"step": "install", "at": "opening_rest", "card": card, "target": "craft_q_ground"}
+                     for card in ("build_soak", "card_encore", *["build_heavy"] * 6)]
+        steps = [WORKSHOP["build"][0], *on_ground, {"step": "deliver", "at": "opening_rest", "delivery": "craft_q_targeted", "slot": "Q"},
+                 {"step": "allocate_points", "at": "opening_rest", "points": {"stat_physique": earned}}]
+        self.assertEqual(self.requirements({"level_cards": cards, "build": steps}, supply=supply)["problems"], [])
+        self.assertEqual(lockdown.planned_cards(steps, self.caps, cards),
+                         {("build_heavy", "Skill", "craft_q_targeted", "None"): 6, ("card_encore", "Skill", "craft_q_targeted", "None"): 1})
+        again = [*steps[:-1], {**on_ground[0], "target": "craft_q_targeted"}, steps[-1]]
+        problems = self.requirements({"level_cards": cards, "build": again}, supply=supply)["problems"]
+        self.assertTrue(any("build_soak on craft_q_targeted costs past a full momentum bar" in item for item in problems), problems)
+
+    def test_rapid_fire_never_shares_a_skill_with_a_repeat_or_a_fan(self):
+        # Playtest 0.17.0: 连珠炮 went onto craft_q_self beside two 再来一遍. The native gate refuses it both ways
+        # (LDSkillCraft::Excludes), and so does the plan.
+        build = WORKSHOP["build"]
+        deliver, opening, points = build[0], build[1], build[6]
+
+        def install(card):
+            return {"step": "install", "at": "opening_rest", "card": card, "target": "craft_q_ground"}
+
+        for first, second in (("card_encore", "build_rapid_fire"), ("build_rapid_fire", "card_encore"),
+                              ("build_fan_shot", "build_rapid_fire"), ("build_rapid_fire", "build_fan_shot")):
+            with self.subTest(first=first, second=second):
+                cards = [first, second, "card_third_breath", "card_hang_on"]
+                problems = self.requirements({"level_cards": cards,
+                                              "build": [deliver, opening, install(first), install(second), points]})["problems"]
+                self.assertTrue(any(f"{second} and {first} never share a skill" in item and item.startswith("IllegalDecision")
+                                    for item in problems), problems)
+        cards = ["card_encore", "build_fan_shot", "card_encore", "card_hang_on"]
+        self.assertEqual(self.requirements({"level_cards": cards, "build": [deliver, opening, install("card_encore"),
+                                                                          install("build_fan_shot"), install("card_encore"),
+                                                                          points]})["problems"], [])
 
     def test_workshop_step_shapes_are_strict(self):
         base = {"step": "install", "at": "opening_rest", "card": "build_blaze", "target": "craft_q_ground"}

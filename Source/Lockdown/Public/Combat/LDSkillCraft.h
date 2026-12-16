@@ -138,8 +138,17 @@ namespace LDSkillCraft
     LOCKDOWN_API uint16 Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack=false);
 
+    // Whether A and B never share one skill: 连珠炮 (rapid_fire) excludes a repeat (再来一遍, auto_recast) and a fan (天女散花,
+    // projectile_fan) both ways. Copies of one card and a repeat beside a fan stay legal.
+    LOCKDOWN_API bool Excludes(const FLDDemoCardDefinition& A, const FLDDemoCardDefinition& B);
+    // Whether A and B may not sit on one skill together: they share an exclusive key or one Excludes the other. Legal,
+    // CheckInstall's Exclusive and the pick's default place (DefaultCardTarget) read this one rule.
+    LOCKDOWN_API bool Conflicts(const FLDDemoCardDefinition& A, const FLDDemoCardDefinition& B);
+
     // Whether this card set is legal on a skill of Blank (Mode): no card misses a term (Missing), and no two cards share an
-    // exclusive key, and no card paid with the skill's cost sits on a skill that costs nothing (CostsNothing). OutCard: the newest (last) offending card's index in Cards, INDEX_NONE when legal.
+    // exclusive key or exclude each other (Conflicts: the newer of the pair offends), and no card paid with the skill's cost
+    // sits on a skill that costs nothing (CostsNothing). OutCard: the newest (last) offending card's index in Cards,
+    // INDEX_NONE when legal.
     LOCKDOWN_API bool Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard, bool bNonAttack=false);
 
@@ -251,6 +260,13 @@ namespace LDSkillCraft
     // cannot deliver stays inert, it never refuses a card); a modifier always.
     LOCKDOWN_API bool RecipeRowActs(ELDDemoTargetMode Delivery, const FLDDemoEffectDefinition& Row);
 
+    // 连珠炮 against a fan its skill's recipe adds (two 地雷: recipe_minefield): when Cards (copies repeated, Elements as in
+    // MatchRecipe) on a skill of Delivery hold a rapid_fire card and complete a recipe whose projectile_fan row acts there
+    // (RecipeRowActs), the index in Cards of the newer of the pair (the last rapid_fire or recipe card), OutWith the card of
+    // the other side it meets; INDEX_NONE otherwise.
+    LOCKDOWN_API int32 RecipeBarrageConflict(TConstArrayView<FLDDemoRecipeDefinition> Recipes, ELDDemoTargetMode Delivery,
+        TConstArrayView<const FLDDemoCardDefinition*> Cards, TConstArrayView<ELDDemoElement> Elements,
+        const FLDDemoCardDefinition*& OutWith);
     // A completed recipe's rows on a skill of Delivery, once per skill however many copies its cards have: the authored rows
     // that act there (RecipeRowActs), fixed amounts grown for Level, a ground_mark leaving the recipe's ground element. False
     // when a row does not grow within the numeric domain.

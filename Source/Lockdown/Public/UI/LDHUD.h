@@ -81,8 +81,8 @@ struct FLDHUDActionSlot
     UPROPERTY() TObjectPtr<USizeBox> Box;
     UPROPERTY() TObjectPtr<ULDCommandButton> Button;
     UPROPERTY() TObjectPtr<UBorder> Frame;
-    // The bound entry's icon (LDUIIcons) on a rounded square in the entry kind's colour; without the texture the square
-    // shows the name's first character instead.
+    // The bound entry's icon (LDUIIcons) filling the square face (no rounding) on one constant ink backing in every state;
+    // without the texture the square shows the name's first character instead.
     UPROPERTY() TObjectPtr<UBorder> Icon;
     UPROPERTY() TObjectPtr<UImage> Picture;
     UPROPERTY() TObjectPtr<UTextBlock> Glyph;
@@ -94,8 +94,8 @@ struct FLDHUDActionSlot
     UPROPERTY() TObjectPtr<UImage> ElementPicture;
     UPROPERTY() TObjectPtr<UTextBlock> ElementGlyph;
     uint8 AppliedElement=255;
-    // A crafted skill's main build card as an emblem on the face's lower left corner (LDHUD::ComposedIcon): its picture, or
-    // its name's first character while the picture is pending.
+    // A crafted skill's main build card as an emblem on the face's lower left corner (LDHUD::ComposedIcon): its picture only;
+    // while the picture is not imported the corner stays empty (no bare character over the icon).
     UPROPERTY() TObjectPtr<UBorder> EmblemChip;
     UPROPERTY() TObjectPtr<UImage> EmblemPicture;
     UPROPERTY() TObjectPtr<UTextBlock> EmblemGlyph;
@@ -117,8 +117,8 @@ struct FLDHUDActionSlot
     float InstallmentFraction=0.f;
     // 脑子转得快 (LDHUD::FActionView::bQuickWitArc): cyan arcs crawl round the face while the cut waits for this slot.
     bool bQuickWitArc=false;
-    // P3-A 一区一职 (LDHUD::SlotFace): the centre's one figure (cooldown seconds), the seconds moved to the bottom edge under a
-    // control tag, and the bottom-right corner's state as last applied (LDHUD::ESlotCorner) and the badges' dim.
+    // P3-A 一区一职 (LDHUD::SlotFace, LDHUD::SlotFaceLayout): the centre's one figure (cooldown seconds), the seconds beside a
+    // control tag on the centre's compact row, and the bottom-right corner's state as last applied (LDHUD::ESlotCorner) and the badges' dim.
     UPROPERTY() TObjectPtr<UTextBlock> Countdown;
     UPROPERTY() TObjectPtr<UTextBlock> EdgeCountdown;
     UPROPERTY() TObjectPtr<UBorder> Flash;
@@ -150,8 +150,8 @@ struct FLDHUDActionSlot
     double GapShakeAt=-1;
     // P1-B 预输入上膛: the press of this slot the server holds in its pre-input queue (a gold run turning round the face).
     LDHUD::FSlotPrime Prime;
-    // P1-B 拒收有声快闪: the two characters of the last refusal (LDHUD::RefusalFlashLabel), over the face's top for
-    // LDHUD::RefusalFlashSeconds from RefusalFlashAt.
+    // P1-B 拒收有声快闪: the two characters of the last refusal (LDHUD::RefusalFlashLabel), on a red capsule above the slot
+    // (LDHUD::FSlotFaceLayout::Refusal, outside the face) for LDHUD::RefusalFlashSeconds from RefusalFlashAt.
     FString RefusalFlash;
     double RefusalFlashAt=-1;
 };
@@ -391,6 +391,8 @@ private:
     // trigger; the rule is its tooltip.
     UPROPERTY() TObjectPtr<UWidget> DailyBadge;
     UPROPERTY() TObjectPtr<UTextBlock> DailyBadgeGlyph;
+    // The hotspot's imported icon (T_icon_dm_*, LDUIIcons::DailyIcon) before its name; collapsed while the texture is missing.
+    UPROPERTY() TObjectPtr<UImage> DailyBadgeIcon;
     UPROPERTY() TObjectPtr<UTextBlock> DailyBadgeClock;
     ELDDailyModifier ShownDailyBadge=ELDDailyModifier::None;
     FString ShownDailyBadgeTip;
@@ -410,6 +412,9 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> DailyVoteClock;
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> DailyVoteCards;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyVoteGlyphs;
+    // Each card's hotspot icon (LDUIIcons::DailyIcon); its one-character glyph chip shows only while the texture is missing.
+    UPROPERTY() TArray<TObjectPtr<UImage>> DailyVoteIcons;
+    UPROPERTY() TArray<TObjectPtr<UWidget>> DailyVoteGlyphChips;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyVoteNames;
     UPROPERTY() TArray<TObjectPtr<UWidget>> DailyVoteKeys;
     UPROPERTY() TArray<TObjectPtr<URichTextBlock>> DailyVoteRules;
@@ -512,6 +517,14 @@ private:
     TArray<LDHUD::FEventLine> LiveAlerts;
     // The own roster name: a feed row naming the player writes it in orange.
     FString FeedSelfName;
+    // 事件播报: the public contest event callout under the top bar (LDHUD::FEventCallouts), its words with the compass word and
+    // metres from the own feet (LDHUD::CalloutText) and its kind, painted by PaintMoments; the painted box (absolute) keeps the
+    // world labels and edge marks off it (WorldLabelReservedAreas).
+    LDHUD::FEventCallouts EventCallouts;
+    FString CalloutWords;
+    LDHUD::EPublicEvent CalloutKind=LDHUD::EPublicEvent::None;
+    mutable FBox2D CalloutPainted=FBox2D(ForceInit);
+    mutable uint64 CalloutPaintedFrame=0;
     void PaintFeed(const LDUIPaint::FContext& P) const;
     // #328 §4.4: the hold-Tab tactical scoreboard (seat plate, crown, last-seen level, final spray bar, K/D/A, Q/W/E icons, final mod),
     // painted from ScoreBoard by PaintScoreboard.
@@ -550,13 +563,17 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> DeathCountdown;
     // The ring beside the countdown: the share of the wait still to run (<0: unknown, no sweep).
     float DeathRingFraction=-1.f;
-    // The recap of the death shown: a heading and one icon chain per attacker.
+    // The recap of the death shown: the tally heading, the 控制来源 block, the timeline and the attacker list.
     UPROPERTY() TObjectPtr<UTextBlock> DeathRecapHeading;
     UPROPERTY() TObjectPtr<UWidget> DeathRecapContainer;
     UPROPERTY() TObjectPtr<ULDCommandButton> DeathWorkshopButton;
-    // One icon chain per recap row (LDRecapChain), rebuilt only when its row changes.
-    UPROPERTY() TArray<TObjectPtr<UHorizontalBox>> DeathRecapRows;
-    TArray<LDHUD::FRecapChain> DeathRecapShown;
+    // The attacker list and the control sources (LDRecapChain), painted from DeathAttackersShown and DeathTimelineShown at a
+    // fixed readable size; each box takes the height of its rows at the current text scale (DeathAttackersH, DeathControlH).
+    UPROPERTY() TObjectPtr<USizeBox> DeathAttackersBox;
+    TArray<LDHUD::FDeathAttackerRow> DeathAttackersShown;
+    float DeathAttackersH=-1.f;
+    UPROPERTY() TObjectPtr<USizeBox> DeathControlBox;
+    float DeathControlH=-1.f;
     // ST-03 (mock C1): the health-line timeline of the recap window, painted from DeathTimelineShown.
     UPROPERTY() TObjectPtr<UWidget> DeathTimelineChart;
     LDHUD::FDeathTimelineView DeathTimelineShown;

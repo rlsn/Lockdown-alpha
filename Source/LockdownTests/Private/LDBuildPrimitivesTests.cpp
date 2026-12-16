@@ -9966,6 +9966,10 @@ bool FLDCombatWallPinTest::RunTest(const FString&)
         1000, Error))) { return false; }
     const FLDCombatRoot* Held = Body.Knockbacks.FindByPredicate([&PushId](const FLDCombatRoot& Row) { return Row.EffectId == PushId; });
     bGood &= TestTrue(TEXT("The pin holds the push window to now + 0.25 s"), Held && Held->ExpiresAtMs == 1250 && Body.PinnedUntilMs == 1250);
+    // The death recap's control log keeps the pin's held time as a knockback from the pusher (ST-03 被控).
+    const FLDControlSample* PinLog = Body.ControlLog.FindByPredicate([](const FLDControlSample& Each) { return Each.Kind == uint8(ELDControlKind::Knockback); });
+    bGood &= TestTrue(TEXT("The pin's 0.25 s enters the control log, credited to the pusher"), Body.ControlLog.Num() == 1 && PinLog
+        && PinLog->AtMs == 1000 && PinLog->DurationMs == 250 && PinLog->Contender == Caster.Victim.EntityId);
     bGood &= TestTrue(TEXT("Its impact queues, without a stun"), Pending.Num() == 1 && Pending[0].BaseP2 == 6000 && Pending[0].StunDurationMs == 0
         && Pending[0].bAddedDamage && Pending[0].Target == Target);
     const int64 HpBefore = Body.Resources.HpP2;

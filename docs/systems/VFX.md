@@ -171,8 +171,13 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
   与他人技能区域（`ALDObservedProjectileProxy`，`!bOwn`）在外缘外 4 cm 加一圈 2 px（5 cm）危险红 #E8002E 暗焰裙边（`SkirtOutline` / `SkirtRed`）；
   画地为牢：区域盖住被区域暂停的交章读条（`bDeliverHeld` + `FLDCarrierPingView::bZoneHeld`）或被冻结的喷涂圈时，沿区域边缘立 40 cm 立面矮栅（`FenceTransforms`，柱 + 顶栏，区域本色）。
   观察协议没有公开“这是画地为牢区域”的标记，这是按公开暂停事实反推的过渡做法，同一处若叠着别的区域也会被画栅，正式做法需要观察协议公开区域标记；
-  ③ 增益 / 地形装置：终局加速带不画圆圈，改为薄荷青 #2DD4BF 切角导流跑道垫（`RunwayStrokes`：切角外框 + 两个 » 箭头，全部在拾取半径内），箭头方向只取公开数据
-  （`RunwayForward`：从喷涂圈出发、经这块垫绕路最少的交章门的方向，没有门时背离喷涂圈；不写死坐标，`L_Demo` 正北是世界 −Y）；FFA 回春见上条；
+  ③ 增益 / 地形装置：终局加速带不画圆圈、不再用引擎方块拼白模，改为一块雾港街道改装气压导流板 `SM_LD_SpeedPad`（`SourceData/VFX/Blender/slice_props.py` 生成，`LDSliceVfx::EMesh::SpeedPad`，
+  `ImportDemoArt.ps1 -Mode ImportVFX` 导入）：超低贴地切角暗铁甲板（边缘 3 cm 斜坡不绊脚）、铆钉侧翼与进气百叶为 Body（`M_Character` 暗铁 `RunwayIron`）；三组内嵌前掠流线双折光槽、两条边灯线与出风鳍片为 Trim，
+  用切片材质 `M_LDSlice` 读 `tex_slash_edge`：光槽 UV 落在白热芯（Core = 薄荷青 #2DD4BF），鳍片与边灯落在墨线带（Ink = 街道金 `RunwayGold`），两处 UV 都选在 V 翻转前后读值相同的行；
+  Trim 以 `RunwayBreath`（0.8 Hz，1–1.8 倍，本机降特效时减弱、关特效时不动）呼吸。导流板沿服务器落座时给出的路面前进方向与坡度摆放（`FLDShowdownView::BoostPadForwards`、`LDGroundRing::RunwayAlong` /
+  `RunwayPlateRotation`；没有时退回 `RunwayForward` 的「喷涂圈经此垫绕路最少的交章门」方向；不写死坐标，`L_Demo` 正北是世界 −Y），+X 即加速方向；板上再沿路面贴地吹一道低空 `DashWake` 气流（按本机特效强度，关特效时不放）。
+  导流板未导入时由一张贴花顶替（`MI_Vfx_Decal_Simple_Circle4` 父材质 `M_Vfx_Decal_Simple` + `T_Vfx_Mark_Arrow01` 双人字，青色箭头压在略大、向后错开的金色底纹上），两者都不碰撞、不影响导航与投影；
+  落座规则见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)。FFA 回春见上条；
   ④ 声呐脉冲环由界面层 `LDWorldLabels` 绘制（本批未改），目标是冷蓝白 #93C5FD、1.5 px 单线、扫过即散、不铺地，见[视野与界面手册](VISION_AND_UI.md)。全部未实机验证画面。- 前摇与释放层由 `LDSliceVfx::CastLayers` 合成，层数有上限；他人看到的前摇与本人完全相同，只减装饰层。
 - **素材包系统**作为一层播放：`ULDImpactFxSubsystem::PlayPack(LDSliceVfx::EPack, …)`，路径表 `LDSliceVfx::PackPath`；只改整体缩放、公开的 User 参数与按名字关闭发射器（`PackMutedEmitters`），
   缺失时记一次 `LD_PACK_FX missing` 并跳过。按路径加载的素材不会被引用带进打包：新增 `EPack` 时把它的目录加进 `Config/DefaultGame.ini` 的 `DirectoriesToAlwaysCook`。

@@ -100,7 +100,8 @@ bool FLDEconomyCampActivationTest::RunTest(const FString& Parameters)
         }
         bGood &= TestTrue(FString::Printf(TEXT("One lower slot: quadrant %d keeps its Low"), Quadrant), Low >= 1);
     }
-    // The hotspot share: the 13 camps nearest the hotspot (40% of 32, rounded) all stand.
+    // The hotspot share: 13 camps (40% of 32, rounded) nearest the hotspot stand, skipping a camp an active one crowds (the
+    // playtest 0.17.0 spread): every camp nearer the hotspot than the hot zone's edge stands unless an active camp crowds it.
     const int32 Hot = LDCampActivation::HotspotTarget(Rules, 32);
     bGood &= TestEqual(TEXT("40% of 32 rounds to 13"), Hot, 13);
     TArray<int32> ByHeat;
@@ -108,8 +109,21 @@ bool FLDEconomyCampActivationTest::RunTest(const FString& Parameters)
     ByHeat.Sort([&Camps, &Hotspot](int32 A, int32 B)
         { return FVector::DistSquared2D(Camps[A].PositionCm, Hotspot) < FVector::DistSquared2D(Camps[B].PositionCm, Hotspot); });
     bool bNearestStand = true;
-    for (int32 Rank = 0; Rank < Hot; ++Rank) { bNearestStand &= Plan.Active[ByHeat[Rank]]; }
-    bGood &= TestTrue(TEXT("The camps nearest the hotspot stand"), bNearestStand && Plan.HotspotCount == Hot && Plan.HotspotRadiusCm > 0.);
+    int32 InZone = 0;
+    for (const int32 Index : ByHeat)
+    {
+        const double Reach = FVector::Dist2D(Camps[Index].PositionCm, Hotspot);
+        if (Reach > Plan.HotspotRadiusCm) { break; }
+        InZone += Plan.Active[Index] ? 1 : 0;
+        bool bCrowded = false;
+        for (int32 Other = 0; Other < Camps.Num(); ++Other)
+        {
+            bCrowded |= Plan.Active[Other] && LDCampActivation::Crowds(Camps[Index].PositionCm, Camps[Other].PositionCm);
+        }
+        bNearestStand &= Reach == Plan.HotspotRadiusCm || Plan.Active[Index] || bCrowded;
+    }
+    bGood &= TestTrue(TEXT("The camps nearest the hotspot stand unless an active camp crowds them"),
+        bNearestStand && Plan.HotspotCount == Hot && Plan.HotspotRadiusCm > 0. && InZone >= Hot);
     // Deterministic: the same seed and segment give the same camps whatever order they arrive in; another segment differs.
     TArray<LDCampActivation::FCamp> Reversed = Camps;
     Algo::Reverse(Reversed);

@@ -81,14 +81,20 @@
   牌的分组是 `LDBuildRing::ECardGroup`（元素看卡型，其余看 `Form`）；背包的勾选只在本页，卖出与三换一经 `ULDComponentStorage::SellCards` / `TradeCards` 提交。
   属性页签（`LDHUD::StatSheet`）在生存组末尾另列「吸血」「反伤」两行，只在已装牌提供时出现，按运行时同一套规则合计：吸血分普攻（`lifesteal`）、各技能（`skill_lifesteal`，持有 `lifesteal_skills` 时再加普攻那份）与暴击（`crit_heal`），写成「35%（技能）· 15%（普攻）」；反伤写当前总值与「25% + 0.1%/抗性」（`thorns` 与 `iron_hedgehog`）。
   关闭时（野外）画属性点徽章（本人 `UnspentPoints` 上涨时从本人角色屏幕投影起飞入动效）；按住 `Details` 键（默认 `C`）时以开启瞬间的光标位置为锚点（边缘自动内收防出屏）展开五向加点快捷菜单，
-  扇区命中带中心死区与扇区间防误触缝隙（`RingStatAt`）。`ULDStatBar` 保存本次按住期间的正向草稿供菜单预览，松开按键将草稿并入已有加点队列；右键先退本次草稿的 1 点，没有草稿时走属性页同一套退点（休息规划窗或终局，跌破门槛再点一次确认）。输入被取消或匹配到新的局、生命或生死状态时清空草稿。`AllocationApplied` 用服务器回执驱动确认声和进度弧动画（弧到三档门槛为满，`LDBuildRingModel::FView::TierPoints` 三个刻度）；松开按键当帧立即释放命中，收束残影不阻塞世界点击。
+  扇区命中带中心死区与扇区间防误触缝隙（`RingStatAt`）。`ULDStatBar` 保存本次按住期间的正向草稿供菜单预览，松开按键将草稿并入已有加点队列；右键先退本次草稿的 1 点，没有草稿时走属性页同一套退点（休息规划窗或终局，跌破门槛再点一次确认）。
+  Shift 连点（仅输入，不改页面布局与画面）：加点环与属性页（五维与里程碑）的左键加点、右键或滚轮下退点 / 撤回草稿都按 `LDStatSteps::ModifierStep` 一次最多 5 点，
+  不超过可用点、已分配点或本次草稿点；走同一条 `AllocatePoints` / `Respec` 指令（每属性带点数），不加新协议。输入被取消或匹配到新的局、生命或生死状态时清空草稿。`AllocationApplied` 用服务器回执驱动确认声和进度弧动画（弧到三档门槛为满，`LDBuildRingModel::FView::TierPoints` 三个刻度）；松开按键当帧立即释放命中，收束残影不阻塞世界点击。
 - **通知三层**（App Spec §7）：①屏幕中央是 `ULDHUD::PaintMoments`：阶段标题卡、本人 K.O.（`PendingKillSeats` 排队，标题卡打断的 K.O. 之后重播）与胜者时刻，同时只出一个。
   ②个人通道在操作条整列（`BandStackBox`）上方，`ULDHUD::PushNotice` 是唯一入口：构筑页、背包、加点与面板的回执和拒绝原因，升级、野外奖励、里程碑与游斗/接盘/掏兜、反应助攻和首局引导；
   本人当前局、当前生命的技能拒绝由 `CombatReceiptSlotNotice` 解释，按实际绑定在个人通道显示。快施未选中目标走本地提示；主动取消不显示。保留槽位闪红、槽顶两字快闪（P1-B）及 `FLDAudioCueTracker::ObserveCombatRefusal` 的闷阻音限频（120 ms）；新连锁只静默记进本机连锁图鉴；
   最多四行，新行在最下，满了按 `LDHUD::LaneEvictIndex` 让位（保留级：普通与牌行 0、得到 1、里程碑 2、拒绝 3、首局引导 4；最低一级最旧的先走，最低一级高于新行时新行不出），同一行重复计数（×N）并挪到最新一行；构筑页四处 `Notify` 经 `PushBuildNotice`，「没有提交」行（`LDHUD::NoticeIsRefusal`）按拒绝色调、停留 4 秒；引线色按语义（橙=得到可用的、金=里程碑、红=拒绝，首局引导是键帽）。
   ③右上事件流 `LDHUD::FEventFeed` 只收公开事件：本人击杀不进本机事件流，反应助攻只经 `AssistPrompts` 交给②；事件流已用本人口吻说出的野外奖励（`LDHUD::FieldRewardInFeed`：外卖、老板、挂牌、喷漆小旗、擂台）不再进②；本人的那一行等本人回执到了再补上实际属性点。
+  公开争夺事件（F1 双旗开喷、F2 铁笼擂台开打、冷区肥柜刷新、F3 急件黑箱出现、空投外卖落地、画饼老板出场、新热搜、中野 / 大野挂牌）的行带 `FEventLine::bPublicEvent`、事件种类、短标题与公开地点（`EventSites`），不按 Tab 也留在事件流里（`LDHUD::ShowsInLiveFeed`）。
+  **事件播报**：每条公开争夺事件另在上中栏下方弹出一枚 2.8 秒的播报胶囊（`LDHUD::FEventCallouts`，按行序号排队逐条播，最多 4 条候播，新一局清空）：构筑页同款半透明烟玻璃（`LDAstra::GlassPanel`），左侧事件色字块（与世界标牌同字同色），右侧「短标题 · 方位 距离」（`LDHUD::CalloutText`，如「空投外卖落地 · 东北 42m」）；方位按 L_Demo 正北为世界 `-Y` 从本人脚下到最近的公开地点取八方位（`LDHUD::CompassWord`），距离为整米（`LDHUD::CompactMetres`），每次重建按本人当前位置重算；Boss 身体在迷雾下、本人上热搜没有可指的地点，只写标题。
+  胶囊站在整个顶栏（终局 36 px 脊线与目标卡，`LDHUD::TopStack`）和上中已显示的块（擂台自身行、投票条）之下，不压比分条、脊线和目标卡；首局引导在操作条上方的②个人通道，不相撞；阵亡卡、阶段标题卡与胜者时刻期间不画。画出的框进 `WorldLabelReservedAreas`，头顶标签与边缘标记让开。提示音沿用 `FLDAudioCueTracker` 的公开事件音（开旗 / 开擂 / 开箱、外卖落地、老板出场、上热搜、挂牌），冷区肥柜刷新复用挂牌公布音 `CampMarked`，不新增音频。
   角色头顶只画伤害数字与命中词，升级只剩脚下光圈（`ULDWorldFeedback` 不画横幅）。胜者时刻期间三层与阵亡画面让位（`ULDHUD::WinnerMomentActive` 读 `ALDPlayerController::ActiveWinnerMoment`）。
-- **屏幕边缘标记**（旗/擂、委、喷、交、章）：箭头与标签由 `LDHUD::EdgeMarkPlace` 摆放，压到 HUD 区块（`WorldLabelReservedAreas`）时整体挪到最近的空位，箭头仍朝目标；串台对方头像牌同样避开。
+- **屏幕边缘标记**（旗/擂、柜、箱/卸、外、饼/贩、委、喷、交、章）：每个进行中的公开争夺目标离屏都有一枚——F1 两面小旗、F2 擂台与冷区肥柜、F3 黑箱与亮绿灯的卸货口、空投、终局目标；画饼老板与二手贩子只在其身体已在本人视野里（观察帧）时才标，迷雾下的从不标；委托只标最近一处。标签写秒数（m:ss）与整米距离（`LDHUD::CompactMetres`，如「42m」）。
+  一帧内的边缘标记先收集，再按屏幕中心的角度把相互重叠的箭头推开至少 12°（`LDWorldLabels::SpreadEdgeAngles`，保序、簇绕自身均值均匀排开、本来分开的不动，太多时均分一圈），再由 `LDHUD::EdgeMarkPlace` 摆放，压到 HUD 区块（`WorldLabelReservedAreas`）或本帧站点标牌时整体挪到最近的空位，箭头仍朝目标；串台对方头像牌同样避开。
 - **界面分区与共存**：各层只占自己的区，不靠叠放顺序互相盖住，纯规则在 `LDHUDModel.h`。
   上中第一行是终局转播脊线（P3-A：36 px 单行斜切条，只写当前一个行动目标、持章者席位牌（赛点金色呼吸）、章寿或本人喷漆与离栈桥距离、倒计时和热点小钟，右端空位再给每位已交成至少 1 枚徽章的选手画一枚席位色小 ◆（Phase 4 A2，`FTurfBarView::PointMarkSeats`，只读公开章数，正持章的赛点者呼吸；不加高度），不按 Tab 也看得出谁在赛点，不再常驻规则长句与席位行；交章读条是脊线底部细条），
   选中或观察目标的 46 px 紧凑卡紧贴其下（`LDHUD::TopStack`，两者合计不超过 88 px，`LDHUDStyle::TopStackMaxH`）。卡上保留固定位置的保底血盾条，右侧只画公开事实（SC-06）：
@@ -108,13 +114,13 @@
 - **首局引导**：完成状态存本机；首次看到结算后记为完成，设置的「界面」页可重置（[持久化实现](../../Source/Lockdown/Private/UI/LDFirstMatchGuide.cpp)）。
   未完成时每局各说一次，主线三幕（P3-D，`LDFirstMatchGuide::BeatsOf` 读公开时间线、`NextAct` 按每局掩码各给一次，个人通道空出来才出）：①R0 构筑步且热点投票已结束时 `PickCardLine`「[B] 挑牌装 Q 槽」（Q 为服务器 0 号槽当前所在的键，构筑页已开时不写键）；②F1、活着、脱战（`LDHUD::LaneInCombat`）、构筑页没开且有属性点没加时 `PointsLine`「按住 [C] 秒加点凑门槛」；③终局已开始、地盘仍是 `NotOpen` 且没有章在外时 `FinalTurfLine`「终局杀人不算分！中心喷满拿章 → 送栈桥交够 N 枚封王」（N 读 `FLDShowdownView::WinScore`，前导字标为地盘「喷」）。另有首次阵亡可选复活点。键位取当前绑定（`ALDPlayerController::BindingLabel`、`ULDControlSettings::SlotsLabel`）。首次看到一种元素反应时，在原反应名上写出两种元素，不另开教程；打完首局后仍只显示反应名。
   `FStageHints` 还在小旗首次开放、终局地盘首次可喷、首次有人持章可交时各提示一次。阶段提示只在本次开放或本枚徽章仍有效时让战斗、预警和阻断说明先显示，不进脱战补发队列；通知保留级为 1，不挤掉拒绝、里程碑和按键引导。
-  三幕野外（Phase 2B）：公开目标是数组 `FLDPublicMatchView::Objectives`（每行带 `Slot`），HUD 圈、世界标牌、小地图、音效与事件流逐行读；屏幕边缘箭头只指离本人最近的一行（`LDFieldPacing::NearestLive`）。
+  三幕野外（Phase 2B）：公开目标是数组 `FLDPublicMatchView::Objectives`（每行带 `Slot`），HUD 圈、世界标牌、小地图、音效与事件流逐行读；每一行离屏都有自己的边缘箭头（F1 两面小旗各一枚，F3 黑箱与卸货口各一枚），重叠时按角度推开。
   阶段标题卡与提示读 `LDTerms::GuideFlags`（两面小旗同开）、`GuideArena`（擂台战意与保底）、`GuideEscort` / `GuideEscortIntercept`（押运与拦截）；冷区肥柜、黑箱出现 / 超时 / 被扛起 / 掉落 / 送达进事件流。
   急件黑箱用黑黄警示色（`LDBroadcastStyle::HazardYellow`）与「箱」字标，卸货口用绿灯色（`DockGreen`）与「卸」字标，绝不用终局金章的金色与「章」；黑箱的公开位置与终局徽章同一套声呐脉冲（`FLDCarrierLocator::Sonar`）。
   声呐脉冲（Phase 2F）：公开视图的 `FLDEmblemView::Ping` / `FLDObjectiveView::Ping`（`FLDCarrierPingView`：上次与下次脉冲时刻、`bLive` 读条或过热实时显形、`bOverheated`、`bZoneHeld` 画地为牢暂停）。
   `LDHUD::SonarLook` 给出标记下倒数到下一次脉冲的细环（P3-C：冷蓝白 `#93C5FD` 1.5 px 单线 `LDHUDStyle::SonarBlue` / `SonarLineWidth`，无地面填充；实时显形时为整圈红环）与「声呐 N.N 秒 / 实时显形 / 过热 · 实时暴露」字样，世界标牌、终局条与小地图共用；持章者本人在未实时显形时自己脚下也画同一条 3.5 秒走表细环（`LDHUD::OwnSonarRing`，Review1-B）；
   `LDHUD::FSonarEchoes`（`ULDHUD::GetSonarEchoes`）把每个旧脉冲点留成按一个脉冲周期渐隐的脚印（世界里同为冷蓝白 1.5 px 单线；世界脚印只在终局画，小地图终局与 F3 都画）；终局条在拦截时写下一次脉冲，本人过热时改写过热提示并各推一次个人提示。
-  加速带（`FLDShowdownView::BoostPadsCm`，地图没放 `final_boost_*` 时为路线推导出的点）在世界里挂「速 / 加速带」标牌，地面按 P3-C 画成 `#2DD4BF` 青绿导流跑道垫：沿坡向的双人字「»»」箭头而不是圆圈（`ULDHUD::SyncBoostRings`，复用 `ALDShowdownRingMarker` 的跑道语法），小地图画双人字箭头。
+  加速带（`FLDShowdownView::BoostPadsCm`，地图没放 `final_boost_*` 时为路线推导并落座到路面的点，路面前进方向在 `BoostPadForwards`）在世界里挂「速 / 加速带」标牌，地面按 P3-C 铺一块沿路面与坡度摆放的雾港气压导流板 `SM_LD_SpeedPad`：青色双折光槽「»»」指向交章方向、金色鳍片呼吸发光，而不是圆圈（`ULDHUD::SyncBoostRings`，`ALDShowdownRingMarker` 的跑道语法，见[特效手册](VFX.md)），小地图画双人字箭头。
   Review1-B 世界反馈：F3 黑箱被扛着时地面不画箱体（`ALDAirdropMarker::EscortCrateShown`，仅掉地时立着）；街口 15 s 预告烟柱除小地图外，纯客户端 `ALDGameState::SyncHotspotSmoke` 在 `[SmokeFromT, SmokeUntilT)`（`LDCapture::HotspotSmokeLive`）于热点坐标复用 `LDGroundRing::Glow` 画琥珀色环与升腾粒子（`ALDHotspotSmokeMarker`，半径取热区半径），环上再叠三层现有 `ReturnState` 上升烟丝（地面到 +420 cm，约 5 m 高），不看小地图也能在街口望见。冻结的 6 个页面未改。
   休整弹簧假人（只属于本人）：本人技能命中时在其原位画 `TURF.DeliveryRadiusCm` 虚线圈（复用终局圈标记），出圈变绿实线并播 `UIGain`「叮」与「叮！推出交章圈」，没出圈提示推出距离；数据走所有者视图 `FLDOwnerPacingView::RestDummy`，视野事实带 `bRestDummy`（视野协议 47）。
   世界目标、终局条和地图共用 `LDTerms` 字标（旗、擂、喷、章、交、箱、卸）。小地图悬停先看阻断反馈、再看当前目标，同级取最近、同距取最后画的；不改变点击与预警。交章拦截与恢复继续由 `FTurfDefense` 按本人位置及公开读条判定。
@@ -151,11 +157,15 @@
 - **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配方名，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
   图标由 `LDHUD::ComposedIcon` 组合（配方或投送底图 + 主构筑牌徽记 + 元素角标）。
   对手只看到你的投送方式与元素（`FLDObservedActivesView::Elements`），看不到构筑牌；只有死亡回放的致命一行（`FLDDeathRecapView::FatalCards`，只发给死者）写出完整组合。
-- **承伤时间线的数据**：服务器在提交命中处（`ALDCombatDirector::RecapHitCommitted`）记下每次命中的护盾吸收与命中后的生命、护盾，在 `CommitControl` 记下别人落到身上的硬控与击退（`RecapControlCommitted`，翻滚掉的击退不算）；死亡锁定时 `LDDamageRecap::Timeline` 取同一 15 秒窗口，随 `FLDDeathRecapView::Hits/Controls/MaxHealthP2` 只经 `ClientDeathRecap` 发给死者。
+- **承伤时间线的数据**：服务器在提交命中处（`ALDCombatDirector::RecapHitCommitted`）记下每次命中的护盾吸收与命中后的生命、护盾，在 `CommitControl` 记下别人落到身上的硬控与击退（`RecapControlCommitted`，翻滚掉的击退不算），普通钉墙（`PinOnWall`，不是 Stun）把推击窗口多压住的 `COMBAT.PinSec` 也记成推人者的一段击退；死亡锁定时 `LDDamageRecap::Timeline` 取同一 15 秒窗口，随 `FLDDeathRecapView::Hits/Controls/MaxHealthP2` 只经 `ClientDeathRecap` 发给死者。
   上限：命中 48 个（同一攻击者同一来源 250 毫秒内并成一根，仍超出就按攻击者并、再把合并窗口翻倍，数值总和不变），控制 12 个；一次死亡约 4 KB。施控者既没在窗口里打过死者、也不是助攻者时不写名字。
 - **诚实血盾死因账本**（P1-E）：`LDDamageRecap::Summarize` 给死因的每一行带上账目——`FLDDamageLine::HealthLostP2` 是这些命中真实扣掉的生命（致命一击的溢出不算），`ShieldBrokenP2` 是它们从护盾池里打掉的量（减免前）；别处的伤害清单（本局合计、构筑统计、结算席位）这两项为 −1（不知道）。同一次死亡各行的扣血之和就是死者窗口开始时的生命（窗口里没回血时），绝不会因溢出超过它。
   这两项只随 `FLDDeathRecapView` 经 `ClientDeathRecap` 发给死者本人（`ValidateLines` 拒收负值或扣血大于伤害的行），日志 `LD_DEATH_RECAP` 记 `health_lost_p2` / `shield_broken_p2`。
-  阵亡页的攻击者行（`LDHUD::DeathRecap` → `LDRecapChain::Fill`，沿用原有图标链风格）在该攻击者合计后嵌一条 72×8 px（20 px 图标时，随字号缩放）的双轨微条：上轨青色破盾、下轨红色实扣生命，两轨同一刻度（死者生命上限，窗口里打掉的更多时取更多）；时间线最后一刀的攻击者在微条旁加亮红「◆致命」菱标；标题在护盾吸收后加「实扣生命 N」；有账目的行，标题「承受」、攻击者合计与来源数值都按 `HealthLostP2 + ShieldBrokenP2` 汇总（不含致命溢出），与微条对账。旧格式（无账目）的行照旧显示、不画微条。
+- **阵亡页死因面板**（战斗死亡回顾，只给死者，只写死者正当知道的东西，SC-06）：栏宽 580 px（`HudDeathWidth`，加内边距约 628 px，从小地图右侧起，1280×720 等比缩放、125% 字号时整栏仍在下方操作条之上）。
+  顶部是击杀者与致命技能（死因行），其下一行清楚的合计：有账目时「近15秒：实扣血 X · 破盾 Y · 被控总计 Z.Z秒」（`LDHUD::DeathRecap` 的标题：X 为 `HealthLostP2` 之和，不含致命溢出；Y 为 `ShieldBrokenP2` 之和；Z 为至少受一个控制的时间，重叠只算一次）；旧格式（无账目）照旧写「承受 / 护盾吸收 / 被控」。
+  「控制来源」块（`LDHUD::FDeathTimelineView::Sources`，`LDRecapChain::PaintControlSources`）：按各自被控秒数从多到少最多 4 个来源（`DeathControlSourcesMax`），每行席位色圆点、名字（选手读公开名单名、野怪读审定显示名，服务器没给名字的写「不明来源」）、控制种类小签（眩晕 / 击退 / 定身……，按 `ELDControlKind` 顺序）、秒数条与「X.X秒」（同一来源重叠只算一次）；没有被控时写一行短提示。
+  15 秒图（`LDRecapChain::PaintTimeline`，150 px 高）：去掉原先密集的竖格线，只留 -15秒 / -10秒 / -5秒 / 阵亡 四个刻度（`FDeathTimelineView::Axis`）与 100% / 50% 两条参考线；生命（亮绿到红，随剩余生命变色）与护盾（青）都画成阶梯面积，重击在线上标攻击者色菱形、上方写「-N」（会与前一个数字相碰的就不写）；图上方是一条按来源着色、合并后的控制带（`Band`：每段时间归最晚开始的那个控制，同来源相邻段并成一段，不写字）。
+  攻击者列表（`FDamageListView::Attackers`，`LDRecapChain::PaintAttackers`）固定 16 px 字号、不再整体缩放到看不清：每个攻击者一行，席位色圆点、名字（过长以「…」截断）、红（实扣血）青（破盾）两色占比条（全部行加起来是整个窗口）、「数值 · 占比」、最多 3 个招式 / 反应小签（玻璃半透明胶囊），行尾「◆」致命与击杀 / 助攻；攻击者多于行数时最后一行合并「其他 N 个攻击者」，致命技能的构筑组合是最后一行（同名牌写「×N」）。
 - **折算角标**（P1-E）：千斤重锤与先出手同装（`CARDS.MalletHandsShare` 25%）、同名牌第 2 张起（`CARDS.DuplicateCopyShare` 65%，配方要求的张数整张算）时，公式文字里挂高对比琥珀角标 `LDHUD::FoldBadge`：「【折算 ×25% → 折算后终值】」「【折算 ×65% → 合计 ×1.65】」，`FormulaRuns` 把它读成一段 `ECardInk::Fold`。局内技能悬停弹窗（非冻结页）的 Alt 算式坞按 `LDHUDStyle::DetailPopupW - FormulaDockInset` 断行（`LDHUD::WrapFormulaLine`：先在项与项之间断；仍放不下的中文长句再软断，全角冒号或顿号后优先，其次两个汉字之间，最后空格处，从不拆属性项、不让标点打头，Phase 4 A3），算式行用富文本 `fold` 样式，名字行右上角另挂琥珀「折算 ×65%」小牌（`FLiveSkillTooltip::FoldCorner`，叠在名字行上，不占位）。
   构筑页（冻结页）只在已有文字里加角标：卡牌悬停的叠加行与千斤重锤 / 先出手的公式行（`ULDWorkshop` 的 `CardInk` 给 `Fold` 琥珀色）、理论伤害拆解的千斤重锤与先出手明细（纯文字），装牌预览的改动行开头（`FCraftSlotPreview::Changes`），拿牌前的装牌预览行末另画同色小牌（`FCraftSlotPreview::Fold`，字号与配色沿用已有小牌）；不移动元素、不改配色。
 - **结算页**（`ULDResultReport`）：按 `1920×1080` 布局等比缩放；胜负与名次只读冻结的 `FLDResultView`。
@@ -195,16 +205,20 @@
   左键或数字键拿这张牌时落到路标槽（`LDBuildRing::FInputs::Pin`，`FOption/FCard::bPinned`，经 `ULDChoicesPanel::PickCardOn`），推荐槽此刻装不下（未开槽、投送不合、满格）时照常走默认位置，且不出这句提示。
 - **后街练功场顶部三开关（P4-C）**：练功场（`ALDVFXTestGameMode`）屏幕顶部居中一条与测试面板同款深色玻璃的开关条（`ULDDevTestPanel::BuildStrip`，构筑页、加点环或 Ctrl+回车 抽屉打开时隐藏，冻结页零像素）：①「无限连招 / L8 实战校验 / L16 实战校验」每人自己切，实战校验关掉无限技能、用真实冷却与 100 劲条，并把等级精确设到该级：往上走奖励经验路径升到该级门槛；往下（Phase 4R，如 L16 → L8）先从开局重建（1 级、零经验、加点全部退回、卡牌清空、Q/W/E 回默认投放、冷却就绪、满血），再走同一条奖励经验路径升到该级门槛，等级、经验、点数与派生属性都与直接练到该级一致；②「木桩 / 野怪反击 / 模拟持章冲圈 AI」、③「一键复原街区 / 好友斗牛 PK」只有房主能点，状态经 `ALDPracticeRoomState` 同步给全员。默认野怪反击、斗牛关（真人之间互不伤害）；斗牛开时真人可互伤，倒地 1.5 秒后原地满状态起身。模拟持章冲圈 AI（Phase 4R）：服务器以最后一个假人席位为跑者（已注册的 AI 参赛者），从它的出生点起，在街面上确定性地挑一个相距 30–35 米、导航可走通的点，画出与决赛交章门同款、半径为 `TURF.DeliveryRadiusCm` 的交章圈；每轮在起点放一枚章（拾取半径 `TURF.PickupRadiusCm` 的虚线圈），跑者走去拾起、跑进圈、读 `TURF.DeliverSec`，拾取、读条、出圈断读与真人站圈压读都沿用决赛的 `FLDTurfRush` 规则。读条中断、掉章与终局 D0 规则完全一致：普通伤害、减速、定身都不清读条、不掉章；未被盾在人在抗住的真眩晕清零读条（章仍在跑者手里，站在圈里就重新读）；力道三档「掏兜」满层把章打落在原地（本轮结束）；跑者被击杀：章消失；章寿命（`TURF.EmblemLifeSec`）用完：本轮作废。每种结局后等假人复活等待（3 秒）在起点自动开下一轮。真人可以追、打断、击杀跑者；切回其他陪练即拆掉交章圈、章与跑者角色（跑者走回自己的席位）。普通房间与开发房间拒绝全部练功指令（`LDDevTest::IsPracticeRoomOnly`）。抽屉保留加点、装技能 / 卡牌与打击感调参。
 - **本体配方提示（P4-A 本体配方）**：本体牌悬停时，补充行按技能配方提示的说法写本体配方：本体牌已凑成就写「配方：」加配方名，还差一张就写「还差一张凑成 X」（`LDHUD::BodyRecipeLine`，读 `LDSkillCraft::MatchBodyRecipe` / `BodyRecipeMissing`）；技能行的「再加一张」提示从不算本体配方。
-- **热点投票**：屏幕上方一条（标题、段名、倒计时、进度条、三张卡：字形、名字、数字高亮的规则、投票人的席位色块与票数），不压暗、不挡构筑；
+- **热点投票**：屏幕上方一条（标题、段名、倒计时、进度条、三张卡：热点图标、名字、数字高亮的规则、投票人的席位色块与票数），不压暗、不挡构筑；
+  热点图标是 15 张导入贴图 `T_icon_dm_*`（`SourceData/UI/Icons/icon_dm_*.png`，`LDUIIcons::DailyIcon` = `icon_` + `LDPacing::DailyId`，热点没有内容显示行，这是唯一映射），投票卡、开票结果条、比分条热点徽章（图标在全名前）与阶段标题卡的热点条都画它；贴图缺失时才回退到单字字形（投票卡的字形块、结果条与标题卡的金色字块），并记一次 `LD_UI_ICON_MISSING`。
   自己没投前 1/2/3（拿选项键）用来投票；在本人票面同步、拒绝或关票之前吞掉重复输入。可直接去构筑；投完回到构筑页，截止前从计时旁的入口点开改票。
-- **战况**：平时只保留预警、离开/断连及与本人相关的非击杀提示；战况展开时读取完整的近期公开事件。榜单逐行使用构筑的半透明玻璃材质，未见技能不补图标。
+- **战况**：平时只保留预警、离开/断连、与本人相关的非击杀提示和公开争夺事件（`LDHUD::ShowsInLiveFeed`）；战况展开时读取完整的近期公开事件。榜单逐行使用构筑的半透明玻璃材质，未见技能不补图标。
 - **战斗 HUD**（PO 2026-12-12，操作条方案 C「原地加粗」，其余按战斗界面报告的推荐）：
   - 操作条版式不变：生命条 348×20，自己绿色（低血红），刻度按间距自适应（`LDHUDStyle::HealthTicks`：每 100 起，间距不到 6 px 升到 250 / 500 / 1000 / 2500，
     粗刻度每 1000、档位到 1000 后每 5000，头顶条共用）；同宽 9 px 橙色劲条画出每个已装技能的劲耗门槛线。
   - 84×84 技能槽一区一职（P3-A，`LDHUD::SlotFace`）：右下角始终是有效劲耗（劲不够时灰字，不用危险正红）；左上元素角与左下主构筑牌徽记不垫黑底；右上只写多段充能的剩余段数；
-    中心只放一件事，严格按「具体受控红签（定身 / 沉默 / 缴械……）> 冷却秒数 > 未开格的 R1 / R2」，受控与冷却同时存在时秒数移到底边。
+    中心只放一件事，严格按「具体受控红签（定身 / 沉默 / 缴械……）> 冷却秒数 > 未开格的 R1 / R2」，受控与冷却同时存在时秒数写在红签右侧、同一行（`LDHUD::SlotControlFontPx` 15 px）。
+    槽面分区固定、互不重叠（`LDHUD::SlotFaceLayout`，80 px 槽面：元素角、充能角、主牌徽记各 22 px，劲耗角宽到放下「差NN」，中间一条 30 px 中心带放冷却秒数
+    `LDHUD::SlotCooldownFontPx` 26 px），任意状态组合都不叠字（测试 `Lockdown.Rules.HUDSlotFaceZones`）。技能主图直角铺满方格，垫一块始终不变的墨色底（`LDBroadcast::Ink`），
+    各状态同一张图，只用冷却扇形、边框与适度压暗（受控 0.7、不可用 0.55）表示状态；主牌徽记没有导入贴图时左下角留空，不再在主图上压一个裸汉字。
     劲不够时整格按 `LDHUDStyle::SlotShortDim`（0.42）压暗，格内不再有横向回劲进度线和居中的「差N」黑底块；只有劲不够硬按被服务器拒绝时，格子抖动 0.5 s（`LDHUD::SlotRefusalShakeSeconds`），
-    其间右下角闪「差N」，顶部「缺劲」拒收快闪与预输入金边照旧。
+    其间右下角闪「差N」，槽上方「缺劲」拒收胶囊与预输入金边照旧。
   - 状态行在操作条上方：32 px 图标，暗色扇形表示已用时间，上方写剩余秒数，右下角标写层数；顺序为控制、有害、有益、永久被动，一行 9 个，多了往上换行。
   - 连体婴（PO 2026-12-12）：被拴的两人都带公开状态「连体中」（`ELDDemoStatusId::Tethered`，有害色，到绳子解开的秒数），出现在状态行、头顶血条和目标卡；
     悬停写「和 某某 拴在一起」，本人状态行在该图标所在行末尾另写对方名字。绳子本身由 `ALDWorldViewRelay::PresentTetherRopes` 按公开的
@@ -238,7 +252,8 @@
     离圈边不足 `HudRimWarnCm` 35 cm 时线变琥珀，面向本人的 60° 圈边弧段高频琥珀脉动；仍扛着却踏出圈的那一帧连线崩断（两截各自缩回并淡出 0.35 s，`FRimTetherWatch`），
     交章完成、掉章或阵亡不崩断。声音见[音频与手感](AUDIO_AND_FEEL.md)。
   - 操作条技能格（P1-B，画在冷却遮罩层上，不改操作条版式）：按键进了服务器预输入队列时边框呼吸金光、两段金色光带绕边旋转（`LDHUD::FSlotPrime`，
-    收到同一请求的后续回执或 `PrimedSeconds` 后收起）；服务端拒收时槽顶红底白字快闪 `RefusalFlashSeconds`（0.6 s）两字原因（`LDHUD::RefusalFlashLabel`：冷却 / 被控 / 缺劲，
+    收到同一请求的后续回执或 `PrimedSeconds` 后收起）；服务端拒收时在槽的正上方、槽外弹出一枚红底白字小胶囊（`LDHUD::FSlotFaceLayout::Refusal`，52×18 px，离槽外沿 3 px，
+    不压元素角、充能角与冷却秒数；个人通道相应多让出这一截高度），快闪 `RefusalFlashSeconds`（0.6 s）两字原因（`LDHUD::RefusalFlashLabel`：冷却 / 被控 / 缺劲，
     其他拒绝取最贴近的两字，取消与协议类拒绝不闪），闷阻音见[音频与手感](AUDIO_AND_FEEL.md)。
   - 战斗中（5 秒内有过战斗事件）个人通道只放拒绝、里程碑、按键反馈与卡牌触发，得到类和首局提示等脱战后合成一行；事件流里自己的名字写橙色。
   - 普攻射程圈平时不画，有营地怪或选手进入射程 1.2 倍以内时淡入，攻击移动待命时照常。小地图 280 px，自己白圈加大箭头，对手是带描边的席位色圆点。

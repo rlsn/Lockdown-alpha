@@ -518,6 +518,31 @@ namespace LDHUD
         // 0: basic, 1: active skill, 2: dash, 3: card, 4: reaction/other.
         uint8 Kind=0;
     };
+    // The death panel's attacker list (combat death recap, readable at a fixed type size): one row per attacker in the recap's
+    // order, the rest summed into one 其他 N 个攻击者 row, then the fatal cast's composition. Amount is what its hits really
+    // removed (health lost plus shield broken, the fatal overkill excluded, as the tally), Share its part of the window's total;
+    // HealthShare and ShieldShare are that total's two lanes as shares of the whole window (all rows add up to one), so one
+    // bar per row reads both how much and through which pool. Moves are its largest DeathAttackerMovesMax moves (the reaction
+    // it set off, else the ground or burn, else the skill, card or basic). Tag is 击杀 or 助攻; bFatal marks the last hit's
+    // attacker. A composition row (bComposition) names the fatal skill and lists its build cards (copies as ×N) as Moves.
+    inline constexpr int32 DeathAttackerMovesMax=3;
+    struct FDeathAttackerRow
+    {
+        FString Name;
+        int32 Seat=INDEX_NONE;
+        bool bCamp=false;
+        FString Amount;
+        FString Share;
+        float HealthShare=0.f;
+        float ShieldShare=0.f;
+        TArray<FString> Moves;
+        FString Tag;
+        bool bFatal=false;
+        bool bComposition=false;
+        bool operator==(const FDeathAttackerRow& Other) const
+        {return Name==Other.Name&&Seat==Other.Seat&&bCamp==Other.bCamp&&Amount==Other.Amount&&Share==Other.Share&&HealthShare==Other.HealthShare
+            &&ShieldShare==Other.ShieldShare&&Moves==Other.Moves&&Tag==Other.Tag&&bFatal==Other.bFatal&&bComposition==Other.bComposition;}
+    };
     struct FDamageListView
     {
         // False: no statistic was delivered for this death or this result; the caller says so instead of showing zeros.
@@ -526,6 +551,8 @@ namespace LDHUD
         TArray<FString> Rows;
         // The death recap only: Rows[i] as an icon chain (same order and content).
         TArray<FRecapChain> Chains;
+        // The death recap only: Rows[i] as the death panel's attacker list row (same order).
+        TArray<FDeathAttackerRow> Attackers;
         // The result damage breakdown: per-source icon, amount and share bar.
         TArray<FDamageShareRow> Shares;
     };
@@ -544,27 +571,50 @@ namespace LDHUD
     // consumed nothing on this body: Source → Reaction). The setter node is 你 for the dead player's own state, the
     // setter's name (未列名参赛者 when unlisted) for another contender's, and absent when unnamed or the attacker itself.
     LOCKDOWN_API void ReactionChainNodes(const FLDDemoContentDefinitions* Content,const FLDDamageLine& Line,const FGuid& Self,const FString& SetterName,TArray<FRecapNode>& Out);
-    // The heading reads 近 N 秒　承受 X, then 　护盾吸收 Y and 　被控 Z 秒 when the timeline has any (Z: overlapping controls once).
-    // P1-E: when the server sent the ledger (every line HasLedger), the heading adds 　实扣生命 H after 护盾吸收 (H: the
-    // health really lost, the sum of HealthLostP2, which is the dead life's health before the window when nothing healed),
-    // every attacker row gets its Ledger bar right after its total and the attacker of the last timeline hit its Fatal
-    // diamond (the row text says 破盾 S 扣血 H and 【致命】 there). Without a ledger the rows read as before.
+    // The heading is the death panel's tally. P1-E: when the server sent the ledger (every line HasLedger) it reads
+    // 近N秒：实扣血 H · 破盾 S · 被控总计 Z.Z秒 (H: the health really lost, the sum of HealthLostP2, which is the dead life's
+    // health before the window when nothing healed, the fatal overkill excluded; S: the shield broken, the sum of
+    // ShieldBrokenP2; Z: the time under at least one control, overlapping controls once), every attacker row gets its Ledger
+    // bar right after its total and the attacker of the last timeline hit its Fatal diamond (the row text says 破盾 S 扣血 H
+    // and 【致命】 there). Without a ledger the heading reads 近 N 秒　承受 X, then 　护盾吸收 Y and 　被控 Z 秒 when the
+    // timeline has any, and the rows read as before.
     LOCKDOWN_API FDamageListView DeathRecap(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby,const FLDDemoContentDefinitions* Content);
     // ST-03 (mock C1) timeline chart of the same recap. X runs 0 (the window's start) to 1 (the fatal hit); Health and Shield
     // are shares of the chart height (the max health, or more when health and shield stood above it). Each step holds from
     // its X until the next step. A tick is one (merged) hit in its attacker's seat colour (camp: grey, otherwise unnamed:
-    // white); heavy hits (a tenth of the scale, or the largest) carry -amount. A span is one received control under the axis.
+    // white); heavy hits (a tenth of the scale, or the largest) carry -amount. A span is one received control with its name
+    // and seconds. Axis holds only the -15秒, -10秒, -5秒 and 阵亡 marks (those inside the window).
+    // The merged control band over the chart (Band, no labels) is one row without overlaps: each piece of the window under
+    // control takes the source of the latest control begun there, and touching pieces of one source join.
+    // Sources (控制来源) are the controls per source, largest first (ties keep their first appearance), at most
+    // DeathControlSourcesMax: a contender by its public roster name (未列名参赛者 when unlisted) and seat, a camp member by its
+    // approved display name, a control the server did not name for the victim (SC-06: an applier he never met in the window
+    // and no assister) as 不明来源. Kinds are its control names in ELDControlKind order; Ms its controlled time with its own
+    // overlaps once (Seconds: "1.5秒"); Share that time against the largest source's.
     struct FDeathTimelineStep{float X=0.f;float Health=0.f;float Shield=0.f;};
     struct FDeathTimelineTick{float X=0.f;int32 Seat=INDEX_NONE;bool bCamp=false;bool bHeavy=false;FString Label;};
     struct FDeathTimelineSpan{float X=0.f;float Width=0.f;int32 Seat=INDEX_NONE;bool bCamp=false;FString Label;};
     struct FDeathTimelineMark{float X=0.f;FString Label;};
+    inline constexpr int32 DeathControlSourcesMax=4;
+    struct FDeathControlSource
+    {
+        FString Name;
+        int32 Seat=INDEX_NONE;
+        bool bCamp=false;
+        TArray<FString> Kinds;
+        int64 Ms=0;
+        FString Seconds;
+        float Share=0.f;
+    };
     struct FDeathTimelineView
     {
         bool bAvailable=false;
         TArray<FDeathTimelineStep> Steps;
         TArray<FDeathTimelineTick> Ticks;
         TArray<FDeathTimelineSpan> Spans;
+        TArray<FDeathTimelineSpan> Band;
         TArray<FDeathTimelineMark> Axis;
+        TArray<FDeathControlSource> Sources;
         int64 TakenP2=0;
         int64 ShieldP2=0;
         int64 ControlledMs=0;
@@ -590,12 +640,12 @@ namespace LDHUD
         TArray<FDeathSourceRow> Rows;
     };
     LOCKDOWN_API FDeathSourcesView DeathSources(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby,const FLDDemoContentDefinitions* Content);
-    // Rows of control spans the chart draws under its axis; later spans share the last row.
-    inline constexpr int32 DeathTimelineLanes=2;
     // 定身, 眩晕, 缴械, 嘲讽, 击退, 沉默 (ELDControlKind); empty for a slow or an unknown kind.
     LOCKDOWN_API FString RecapControlName(uint8 Kind);
-    // Available only for the recap of exactly the dead life shown, with at least one hit or control.
-    LOCKDOWN_API FDeathTimelineView DeathTimeline(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby);
+    // Available only for the recap of exactly the dead life shown, with at least one hit or control. Content names camp
+    // control sources (without it they read their definition id).
+    LOCKDOWN_API FDeathTimelineView DeathTimeline(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby,
+        const FLDDemoContentDefinitions* Content=nullptr);
     // The result page's own damage: available only for the summary of exactly the result shown. One row per source.
     LOCKDOWN_API FDamageListView DamageSummary(const FLDDamageSummaryView& Summary,const FLDResultView& Result,const FLDDemoContentDefinitions* Content);
     // Any seat's damage of the shown result (FLDDamageSummaryView::Seats, the sender's largest sources plus their summed
@@ -864,7 +914,7 @@ namespace LDHUD
     // P3-A 一区一职 (the 84 px slot keeps its size): each zone of a slot face does one job. The centre shows exactly one thing,
     // by strict priority: the specific control tag (LockBadge: 定身 / 沉默 / 缴械 ..., never a generic lock picture), else the
     // cooldown seconds, else the rest that opens an unopened slot (UnopenedRest: R1 / R2); a cooldown under a control tag
-    // moves its seconds to the bottom edge (EdgeSeconds). The bottom-right corner always carries the effective momentum cost,
+    // shows its seconds beside the tag on the centre's one compact row (EdgeSeconds). The bottom-right corner always carries the effective momentum cost,
     // grey while the bar is short of it (never the danger red), and only while a refused press of a short slot shakes
     // (GapShakeAge in [0, SlotRefusalShakeSeconds); below zero: no shake) the missing momentum ("差N") instead. A slot short of
     // momentum dims as a whole (bDimmed, LDHUDStyle::SlotShortDim); no gap plate or refill line is drawn in the slot.
@@ -881,6 +931,27 @@ namespace LDHUD
     };
     constexpr double SlotRefusalShakeSeconds=.5;
     LOCKDOWN_API FSlotFace SlotFace(const FActionView& View,const FString& UnopenedRest,double GapShakeAge);
+    // The slot face's fixed zones, in local px of its FaceSide square inside the Rule wide frame (the 84 px slot: an 80 px
+    // face): the element badge top-left, the ready charges top-right, the main card's emblem bottom-left, the cost flush in
+    // the bottom-right corner (wide enough for 差NN) and the centre band between the rows for the one centre item (a cooldown
+    // at SlotCooldownFontPx, a control tag and its seconds on one row at SlotControlFontPx, an unopened rest). No two zones
+    // overlap, so no state combination can stack them. Refusal is the refusal flash's red capsule (RefusalFlashLabel),
+    // centred SlotRefusalCapsuleGap above the slot's outer edge: outside the face, over none of its zones.
+    struct FSlotFaceLayout
+    {
+        FBox2D Element=FBox2D(ForceInit);
+        FBox2D Charge=FBox2D(ForceInit);
+        FBox2D Centre=FBox2D(ForceInit);
+        FBox2D Emblem=FBox2D(ForceInit);
+        FBox2D Cost=FBox2D(ForceInit);
+        FBox2D Refusal=FBox2D(ForceInit);
+    };
+    inline constexpr float SlotCooldownFontPx=26.f;
+    inline constexpr float SlotControlFontPx=15.f;
+    inline constexpr float SlotRefusalCapsuleW=52.f;
+    inline constexpr float SlotRefusalCapsuleH=18.f;
+    inline constexpr float SlotRefusalCapsuleGap=3.f;
+    LOCKDOWN_API FSlotFaceLayout SlotFaceLayout(float FaceSide,float Rule);
     // The hover description of a slot, laid out like the growth panel's popups: the name, "<kind> [<key>] · <state>", then
     // the active's card sentence with the owner's current numbers, the targeting and the cost (the dash: its reach).
     struct FActionDetailView
@@ -1958,7 +2029,7 @@ namespace LDHUD
     // status that blocks the slot's gates (ControlMask, ELDCombatControlBlock bits; 0: cast for Q/W/E, displacement for the
     // dash) when Statuses carries one ("沉默中，无法使用").
     LOCKDOWN_API FString CombatReceiptSlotNotice(const FLDCombatActionReceipt& Receipt,TConstArrayView<FLDCombatStatusView> Statuses={},uint8 ControlMask=0);
-    // P1-B 拒收有声快闪: the two characters flashed RefusalFlashSeconds over the top of a slot whose press the server refused
+    // P1-B 拒收有声快闪: the two characters flashed RefusalFlashSeconds on a red capsule above a slot whose press the server refused
     // (冷却 / 被控 / 缺劲, and the nearest two for the other final refusals); empty when it flashes nothing (a cancel, a
     // non-refusal, a protocol or service refusal, which the lane line explains).
     constexpr double RefusalFlashSeconds=.6;
@@ -2039,11 +2110,21 @@ namespace LDHUD
         double LocalSeconds=0;
         FString LowCampName,HighCampName,EliteCampName,BossName;
     };
+    // The room-public contest events a feed line can announce (VISION_AND_UI 事件播报): F1's flags, the F2 arena and its
+    // cold-zone locker, the F3 black box, a landed drop, the Boss appearing, a newly named hot-search contender, a camp marker.
+    enum class EPublicEvent : uint8 { None, Flags, Arena, Escort, Airdrop, ColdLocker, Boss, Leader, CampMark };
     struct FEventLine
     {
         FString Text;
         bool bSelf=false;   // the line is about the player (said with 你), so the feed can highlight it
         double At=0;        // local presentation time it was first shown
+        uint64 Serial=0;    // the feed's own count of the lines it told (client-local, never reset), so each is seen once
+        // A public contest event: shown in the live feed without Tab (ShowsInLiveFeed) and called out once under the top bar
+        // (FEventCallouts) by its short title and, when the place is public, the nearest of its sites (CalloutText).
+        bool bPublicEvent=false;
+        EPublicEvent PublicEvent=EPublicEvent::None;
+        FString CalloutTitle;
+        TArray<FVector> EventSites;
         uint64 AirdropClaimSerial=0;  // a drop claim line: relabelled while shown, as the owner view may arrive later
         // The own mid-field win (mini_flag / arena and its serial): its points are added once the own receipt is seen.
         FName RewardEvent;
@@ -2107,6 +2188,7 @@ namespace LDHUD
         TArray<FEventLine> EmblemHistory;
         TArray<FString> Prompts;
         uint64 ReactionAssistSerial=0;
+        uint64 LineSerial=0;
         uint32 Generation=0;
         bool bPrimed=false;
         uint64 KillSerial=0;
@@ -2138,6 +2220,36 @@ namespace LDHUD
         TSet<FGuid> MatchPointWas;
         // 台风: the gust whose warning (its trigger time) was last told.
         int64 TyphoonToldAtMs=0;
+    };
+    // The live feed without Tab (the hold-Tab board shows every recent line): warnings, seat departures, the non-kill lines
+    // about the player and every public contest event (FEventLine::bPublicEvent).
+    LOCKDOWN_API bool ShowsInLiveFeed(const FEventLine& Line);
+    // L_Demo's compass (north is world -Y, east +X, south +Y): the eight-way word (北 东北 东 东南 南 西南 西 西北) for To seen
+    // from From on the ground plane; empty when To lies within MinCm.
+    LOCKDOWN_API FString CompassWord(const FVector& From,const FVector& To,double MinCm=100.);
+    // A distance in whole metres, compact ("42m"), for the event callout and the off-screen edge marks.
+    LOCKDOWN_API FString CompactMetres(double Cm);
+    // The event callout's words: the line's callout title (its text without one), then for the site nearest OwnFeet its compass
+    // word and compact metres (「空投外卖落地 · 东北 42m」); the title alone without a public site or the own feet.
+    LOCKDOWN_API FString CalloutText(const FEventLine& Line,const FVector* OwnFeet);
+    // The event callouts under the top bar (VISION_AND_UI 事件播报): every public event line the feed tells (by its Serial) is
+    // queued and shown one at a time for ShowSeconds of local presentation time, the next starting when it ends; beyond
+    // MaxQueued waiting lines the oldest waiting one leaves. A new match starts empty. Local presentation only.
+    class LOCKDOWN_API FEventCallouts
+    {
+    public:
+        static constexpr double ShowSeconds=2.8;
+        static constexpr int32 MaxQueued=4;
+        void Observe(TConstArrayView<FEventLine> Lines,uint32 Match,double Now);
+        // The callout shown since StartedAt (null when none).
+        const FEventLine* Current() const {return Queue.IsEmpty()?nullptr:&Queue[0];}
+        double StartedAt() const {return Started;}
+        bool IsBusy() const {return !Queue.IsEmpty();}
+    private:
+        TArray<FEventLine> Queue;
+        uint32 Generation=0;
+        uint64 SeenSerial=0;
+        double Started=-1.;
     };
 
     // ---- On-air broadcast chrome (APP_SPEC §7) ----

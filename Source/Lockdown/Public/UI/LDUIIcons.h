@@ -3,6 +3,7 @@
 
 class UImage;
 class UTexture2D;
+enum class ELDDailyModifier : uint8;
 
 // Skill, attribute, build card, final mod and status icons. The PNGs in SourceData\UI\Icons are listed with their
 // SHA-256 in SourceData\UI\ui_icons.json and imported by Scripts\ImportDemoArt.ps1 -Mode ImportUI (LDDemoUIImageImport) into
@@ -22,6 +23,9 @@ namespace LDUIIcons
     LOCKDOWN_API FString PackageFor(const FString& IconId);
     // The element corner badge icon id (ELDCombatElement / ELDDemoElement 1..5: fire, water, electric, ice, rot; "" otherwise).
     LOCKDOWN_API FString ElementIcon(uint8 Element);
+    // A hotspot's icon id: "icon_" and its stable id (LDPacing::DailyId, e.g. icon_dm_airdrop), one per library hotspot; ""
+    // for None or a retired number. Hotspots have no content display row, so this is their only icon mapping.
+    LOCKDOWN_API FString DailyIcon(ELDDailyModifier Modifier);
     // The imported texture of IconId; null (logged once per id) when the id is malformed or the texture is not imported.
     LOCKDOWN_API UTexture2D* Find(const FString& IconId);
     // Whether IconId belongs to a category whose art is still pending (none once all crafted skill icons are imported).

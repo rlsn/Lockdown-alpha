@@ -37,8 +37,8 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         TEXT("bCold")},
         TEXT("A public locker carries its place, closing time and whether and since when it is held, never who holds it"));
     ExpectStruct(FLDShowdownView::StaticStruct(),{TEXT("bStarted"),TEXT("StartedAtMs"),TEXT("EndsAtMs"),
-        TEXT("SprayMs"),TEXT("SprayFloorsMs"),TEXT("DeliverMs"),TEXT("EmblemLifeMs"),TEXT("WinScore"),TEXT("BoostPadsCm"),TEXT("BoostRadiusCm")},
-        TEXT("The public showdown exposes clocks, the winning score and the 加速带 pads, never hidden contenders or builds"));
+        TEXT("SprayMs"),TEXT("SprayFloorsMs"),TEXT("DeliverMs"),TEXT("EmblemLifeMs"),TEXT("WinScore"),TEXT("BoostPadsCm"),TEXT("BoostPadForwards"),TEXT("BoostRadiusCm")},
+        TEXT("The public showdown exposes clocks, the winning score and the 加速带 pads and their road directions, never hidden contenders or builds"));
     ExpectStruct(FLDSprayView::StaticStruct(),{TEXT("Contender"),TEXT("Presentation"),TEXT("bRunning"),TEXT("SinceMs"),TEXT("KeptMs")},
         TEXT("A public spray carries its contender, tint key and progress clock, never builds, HP or a body position"));
     ExpectStruct(FLDDeliveryGateView::StaticStruct(),{TEXT("CentreCm"),TEXT("RadiusCm")},TEXT("A delivery gate is only a place"));

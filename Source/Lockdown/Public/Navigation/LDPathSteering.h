@@ -57,7 +57,8 @@ namespace LDPathSteering
     // moves out of the creation to its first exit (CreationExits, the body's radius and WaypointToleranceCm past the face) on
     // walkable ground clear of static geometry and of every creation, so the walk ends beside the wall instead of pressing
     // against it; Path.Last() then changes, and a caller arriving at its own goal takes the new end. True when the path
-    // changed. Called every steering step.
+    // changed. Called every steering step. Corners stand CreationClearanceCm out, else a body's radius farther; the detour
+    // rejoins the route at Path[Index], else (that leg blocked by static geometry) at one of the next two points.
     LOCKDOWN_API bool RouteAroundCreations(TArray<FVector>& Path, int32 Index, const ACharacter& Body);
     // How far outside a creation's collision the inserted corners stand.
     constexpr double CreationClearanceCm=30.;

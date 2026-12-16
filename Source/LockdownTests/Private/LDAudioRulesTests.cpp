@@ -434,6 +434,11 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     Public.Lockers={Locker};AudioSample(Tracker,Frame);
     Public.Lockers[0].bChanneling=true;TestTrue(TEXT("Holding a locker has no cue"),Silent());
     Public.Lockers.Empty();TestTrue(TEXT("A held locker that is gone was opened"),Is({ELDAudioCue::LockerOpen}));
+    // Phase 2B 冷区肥柜: the F2 cold-zone locker coming out sounds the camp marker's reveal sting once.
+    FLDLockerView Cold;Cold.AnchorId=TEXT("locker_cold");Cold.bCold=true;Public.Lockers={Cold};
+    TestTrue(TEXT("The cold-zone locker appearing sounds"),Is({ELDAudioCue::CampMarked}));
+    TestTrue(TEXT("The cold-zone locker standing is silent"),Silent());
+    Public.Lockers.Empty();TestTrue(TEXT("An unheld cold-zone locker leaving is silent"),Silent());
     Public.Leader.Leader=Other;TestTrue(TEXT("Another contender named on hot search"),Is({ELDAudioCue::HotSearchNew}));
     TestTrue(TEXT("The same leader refreshed is silent"),Silent());
     Public.Leader.Leader=Self;TestTrue(TEXT("The own naming on hot search has its own cue"),Is({ELDAudioCue::HotSearchSelf}));

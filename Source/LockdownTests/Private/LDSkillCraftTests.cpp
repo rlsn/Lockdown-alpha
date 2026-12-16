@@ -2174,4 +2174,147 @@ bool FLDSkillCraftBodyRecipeTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// 连珠炮 against 再来一遍 and 天女散花: a hard install gate both ways (Legal, CheckInstall's Exclusive), and the default target of a
+// pick (DefaultCardTarget) skips the skill holding the other card. Playtest 0.17.0: two 再来一遍 on craft_q_self still took 连珠炮.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftBarrageExclusionTest, "Lockdown.Rules.SkillCraft.BarrageExclusion",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftBarrageExclusionTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    FString Error;
+    const FName RapidId(TEXT("build_rapid_fire")), EncoreId(TEXT("card_encore")), FanId(TEXT("build_fan_shot"));
+    const FName SelfQ(TEXT("craft_q_self")), FlightQ(TEXT("craft_q_directional")), FlightW(TEXT("craft_w_directional"));
+    const FLDDemoCardDefinition *Rapid = nullptr, *Encore = nullptr, *Fan = nullptr;
+    const FLDDemoAbilityDefinition *SelfHost = nullptr, *FlightHost = nullptr;
+    if (!TestTrue(TEXT("The approved catalog holds 连珠炮, 再来一遍, 天女散花 and the Q blanks"),
+        Content->FindCardByName(RapidId, Rapid, Error) && Content->FindCardByName(EncoreId, Encore, Error)
+        && Content->FindCardByName(FanId, Fan, Error) && Content->FindAbilityByName(SelfQ, SelfHost, Error)
+        && Content->FindAbilityByName(FlightQ, FlightHost, Error) && Rapid && Encore && Fan && SelfHost && FlightHost))
+    { return false; }
+    bool bGood = true;
+    bGood &= TestTrue(TEXT("连珠炮 excludes 再来一遍 and 天女散花 both ways"), LDSkillCraft::Excludes(*Rapid, *Encore)
+        && LDSkillCraft::Excludes(*Encore, *Rapid) && LDSkillCraft::Excludes(*Rapid, *Fan) && LDSkillCraft::Excludes(*Fan, *Rapid));
+    bGood &= TestTrue(TEXT("Copies and a repeat beside a fan exclude nothing"), !LDSkillCraft::Excludes(*Rapid, *Rapid)
+        && !LDSkillCraft::Excludes(*Encore, *Encore) && !LDSkillCraft::Excludes(*Encore, *Fan));
+    const auto LegalOn = [](const FLDDemoAbilityDefinition& Host, TArray<const FLDDemoCardDefinition*> Cards, int32& Offending)
+    { return LDSkillCraft::Legal(Host.Target.Mode, Host.Values, Cards, Offending); };
+    int32 Offending = INDEX_NONE;
+    bGood &= TestTrue(TEXT("Alone each card is legal"), LegalOn(*SelfHost, {Rapid}, Offending) && LegalOn(*SelfHost, {Encore, Encore}, Offending)
+        && LegalOn(*FlightHost, {Fan}, Offending) && LegalOn(*FlightHost, {Encore, Fan}, Offending));
+    bGood &= TestTrue(TEXT("连珠炮 after two 再来一遍 offends"), !LegalOn(*SelfHost, {Encore, Encore, Rapid}, Offending) && Offending == 2);
+    bGood &= TestTrue(TEXT("再来一遍 after 连珠炮 offends"), !LegalOn(*SelfHost, {Rapid, Encore}, Offending) && Offending == 1);
+    bGood &= TestTrue(TEXT("连珠炮 after 天女散花 offends"), !LegalOn(*FlightHost, {Fan, Rapid}, Offending) && Offending == 1);
+    bGood &= TestTrue(TEXT("天女散花 after 连珠炮 offends"), !LegalOn(*FlightHost, {Rapid, Fan}, Offending) && Offending == 1);
+
+    FLDGrowthBuild Build = LDProgression::StartBuild(Definitions);
+    Build.Actives = {{SelfQ, 0}};
+    const auto Own = [](FLDGrowthBuild& Into, FName Id, FName Place)
+    {
+        FLDCardInstance& Card = Into.Cards.AddDefaulted_GetRef();
+        Card.Serial = Into.NextCardSerial++;
+        Card.Id = Id;
+        if (!Place.IsNone()) { Card.Target.Kind = ELDCardTargetKind::Skill; Card.Target.Active = Place; }
+        return Card.Serial;
+    };
+    const auto On = [](FName Active)
+    {
+        FLDCardTarget Target;
+        Target.Kind = ELDCardTargetKind::Skill;
+        Target.Active = Active;
+        return Target;
+    };
+    FLDGrowthBuild Encored = Build;
+    Own(Encored, EncoreId, SelfQ);
+    Own(Encored, EncoreId, SelfQ);
+    const uint16 Stored = Own(Encored, RapidId, NAME_None);
+    const LDProgression::FInstallCheck Barred = LDProgression::CheckInstall(Definitions, Encored, RapidId, On(SelfQ), Stored);
+    bGood &= TestTrue(TEXT("The server refuses 连珠炮 on a skill holding 再来一遍, naming it"),
+        Barred.Fit == LDProgression::EInstallFit::Exclusive && Barred.Reason == ELDGrowthReason::InvalidTarget && Barred.ExclusiveWith == EncoreId);
+    FLDGrowthBuild Refused;
+    const LDProgression::FBuildContext Rest{LDProgression::EMatchStage::Rest, ELDLifePhase::Alive};
+    bGood &= TestEqual(TEXT("The authoritative install refuses it too"), int32(LDProgression::ApplyInstallCard(Definitions, Encored, Stored,
+        On(SelfQ), Rest, Refused)), int32(Barred.Reason));
+    const FString Shown = LDHUD::InstallFitReason(Barred, Definitions, 2, LDProgression::CardCapacity(Definitions.Parameters, Encored.Level));
+    bGood &= TestTrue(TEXT("The workshop reason names the card it excludes: ") + Shown, Shown.Contains(TEXT("再来一遍")));
+    FLDGrowthBuild Barraged = Build;
+    Own(Barraged, RapidId, SelfQ);
+    const LDProgression::FInstallCheck Back = LDProgression::CheckInstall(Definitions, Barraged, EncoreId, On(SelfQ));
+    bGood &= TestTrue(TEXT("The server refuses 再来一遍 on a skill holding 连珠炮"),
+        Back.Fit == LDProgression::EInstallFit::Exclusive && Back.ExclusiveWith == RapidId);
+    FLDGrowthBuild Fanned = Build;
+    Fanned.Actives = {{FlightQ, 0}};
+    Own(Fanned, FanId, FlightQ);
+    bGood &= TestEqual(TEXT("The server refuses 连珠炮 on a skill holding 天女散花"),
+        int32(LDProgression::CheckInstall(Definitions, Fanned, RapidId, On(FlightQ)).Fit), int32(LDProgression::EInstallFit::Exclusive));
+    bGood &= TestEqual(TEXT("A second 连珠炮 still fits"),
+        int32(LDProgression::CheckInstall(Definitions, Barraged, RapidId, On(SelfQ)).Fit), int32(LDProgression::EInstallFit::Fits));
+
+    // The pick's default place skips the excluding skill, and with none left the card has no place (it stays in the library).
+    FLDCardTarget Default;
+    bGood &= TestFalse(TEXT("No default place when the only skill holds 再来一遍"),
+        LDProgression::DefaultCardTarget(Definitions, Encored, RapidId, Default));
+    FLDGrowthBuild TwoSkills = Encored;
+    TwoSkills.Actives = {{SelfQ, 0}, {FlightW, 1}};
+    bGood &= TestTrue(TEXT("The default place of 连珠炮 is the skill without 再来一遍"),
+        LDProgression::DefaultCardTarget(Definitions, TwoSkills, RapidId, Default) && Default.Active == FlightW);
+    FLDGrowthBuild BarragedTwo = Barraged;
+    BarragedTwo.Actives = {{SelfQ, 0}, {FlightW, 1}};
+    bGood &= TestTrue(TEXT("The default place of 再来一遍 is the skill without 连珠炮"),
+        LDProgression::DefaultCardTarget(Definitions, BarragedTwo, EncoreId, Default) && Default.Active == FlightW);
+
+    // Two 地雷 complete recipe_minefield on a throw, whose row fans it: the same gate both ways, by the card it meets.
+    const FName GroundQ(TEXT("craft_q_ground")), MineId(TEXT("build_mine"));
+    const FLDDemoCardDefinition* Mine = nullptr;
+    if (!TestTrue(TEXT("The approved catalog holds 地雷"), Content->FindCardByName(MineId, Mine, Error) && Mine)) { return false; }
+    const FLDDemoCardDefinition* FannedWith = nullptr;
+    bGood &= TestTrue(TEXT("连珠炮 after two 地雷 on a throw offends, meeting 地雷"),
+        LDSkillCraft::RecipeBarrageConflict(Definitions.Recipes, ELDDemoTargetMode::GroundPoint, {Mine, Mine, Rapid}, {}, FannedWith) == 2
+        && FannedWith == Mine);
+    bGood &= TestTrue(TEXT("The second 地雷 after 连珠炮 offends, meeting 连珠炮"),
+        LDSkillCraft::RecipeBarrageConflict(Definitions.Recipes, ELDDemoTargetMode::GroundPoint, {Mine, Rapid, Mine}, {}, FannedWith) == 2
+        && FannedWith == Rapid);
+    bGood &= TestTrue(TEXT("One 地雷, or two on a flight (no minefield there), leave 连珠炮 alone"),
+        LDSkillCraft::RecipeBarrageConflict(Definitions.Recipes, ELDDemoTargetMode::GroundPoint, {Mine, Rapid}, {}, FannedWith) == INDEX_NONE
+        && LDSkillCraft::RecipeBarrageConflict(Definitions.Recipes, ELDDemoTargetMode::DirectionProjectile, {Mine, Mine, Rapid}, {}, FannedWith)
+            == INDEX_NONE);
+    FLDGrowthBuild Mined = Build;
+    Mined.Actives = {{GroundQ, 0}};
+    Own(Mined, MineId, GroundQ);
+    Own(Mined, MineId, GroundQ);
+    const LDProgression::FInstallCheck OnField = LDProgression::CheckInstall(Definitions, Mined, RapidId, On(GroundQ));
+    bGood &= TestTrue(TEXT("The server refuses 连珠炮 on a minefield, naming 地雷"),
+        OnField.Fit == LDProgression::EInstallFit::Exclusive && OnField.ExclusiveWith == MineId);
+    FLDGrowthBuild OneMine = Build;
+    OneMine.Actives = {{GroundQ, 0}};
+    Own(OneMine, MineId, GroundQ);
+    bGood &= TestEqual(TEXT("连珠炮 beside one 地雷 fits"),
+        int32(LDProgression::CheckInstall(Definitions, OneMine, RapidId, On(GroundQ)).Fit), int32(LDProgression::EInstallFit::Fits));
+    Own(OneMine, RapidId, GroundQ);
+    const LDProgression::FInstallCheck Completing = LDProgression::CheckInstall(Definitions, OneMine, MineId, On(GroundQ));
+    bGood &= TestTrue(TEXT("The server refuses the 地雷 completing the minefield beside 连珠炮, naming it"),
+        Completing.Fit == LDProgression::EInstallFit::Exclusive && Completing.ExclusiveWith == RapidId);
+    FLDGrowthBuild MinedTwo = Mined;
+    MinedTwo.Actives = {{GroundQ, 0}, {FlightW, 1}};
+    bGood &= TestTrue(TEXT("The default place of 连珠炮 skips the minefield"),
+        LDProgression::DefaultCardTarget(Definitions, MinedTwo, RapidId, Default) && Default.Active == FlightW);
+    // A flight holds two 地雷 and 连珠炮 legally; changing it to a throw completes the minefield, so 连珠炮 (the newer) goes back.
+    FLDGrowthBuild Flying = Build;
+    Flying.Actives = {{FlightQ, 0}};
+    Own(Flying, MineId, FlightQ);
+    Own(Flying, MineId, FlightQ);
+    const uint16 Barrage = Own(Flying, RapidId, FlightQ);
+    FLDGrowthBuild Thrown;
+    FName Replaced;
+    TArray<uint16> Reclaimed;
+    bGood &= TestEqual(TEXT("The delivery change applies"), int32(LDProgression::ApplySetDelivery(Definitions, Flying, 0, GroundQ, Rest,
+        Thrown, Replaced, Reclaimed)), int32(ELDGrowthReason::None));
+    bGood &= TestTrue(TEXT("连珠炮 goes back to the library, the 地雷 move to the throw"), Reclaimed == TArray<uint16>{Barrage}
+        && Thrown.FindCard(Barrage) && !Thrown.FindCard(Barrage)->IsInstalled()
+        && Algo::CountIf(Thrown.Cards, [&GroundQ](const FLDCardInstance& Card) { return Card.Target.Active == GroundQ; }) == 2);
+    return bGood;
+}
+
 #endif

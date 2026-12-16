@@ -623,4 +623,32 @@ bool FLDWorldLabelsCrowdLodTest::RunTest(const FString& Parameters)
     }
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsEdgeSpreadTest,"Lockdown.Rules.WorldLabels.EdgeMarkSpread",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDWorldLabelsEdgeSpreadTest::RunTest(const FString& Parameters)
+{
+    // Every public contest target off screen has its edge mark: arrows towards nearby goals spread round the screen's middle.
+    const float Gap=LDWorldLabels::EdgeMarkMinGapRad;
+    const auto Apart=[](float A,float B){const float D=FMath::Abs(FMath::Fmod(A-B+3.f*UE_PI,2.f*UE_PI)-UE_PI);return D;};
+    const TArray<float> Lone=LDWorldLabels::SpreadEdgeAngles(TArray<float>{.4f});
+    TestTrue(TEXT("A lone mark keeps its angle"),Lone.Num()==1&&FMath::IsNearlyEqual(Lone[0],.4f,1e-5f));
+    const TArray<float> Clear=LDWorldLabels::SpreadEdgeAngles(TArray<float>{-1.f,.5f,2.f});
+    TestTrue(TEXT("Marks already apart do not move"),FMath::IsNearlyEqual(Clear[0],-1.f,1e-5f)&&FMath::IsNearlyEqual(Clear[1],.5f,1e-5f)&&FMath::IsNearlyEqual(Clear[2],2.f,1e-5f));
+    // Three stacked arrows (F1's two flags and the cold locker behind them) and a fourth clear of them.
+    const TArray<float> Stack=LDWorldLabels::SpreadEdgeAngles(TArray<float>{.1f,0.f,.05f,1.5f});
+    TestTrue(TEXT("Stacked arrows stand at least the gap apart"),Apart(Stack[0],Stack[2])>=Gap-1e-4f&&Apart(Stack[2],Stack[1])>=Gap-1e-4f);
+    TestTrue(TEXT("Their order round the screen is kept"),Stack[1]<Stack[2]&&Stack[2]<Stack[0]);
+    TestTrue(TEXT("They spread round their own mean"),FMath::IsNearlyEqual((Stack[0]+Stack[1]+Stack[2])/3.f,.05f,1e-4f));
+    TestTrue(TEXT("A mark clear of the cluster stays put"),FMath::IsNearlyEqual(Stack[3],1.5f,1e-5f));
+    // Across the back of the circle (+PI / -PI) they still spread, and every angle stays within (-PI, PI].
+    const TArray<float> Back=LDWorldLabels::SpreadEdgeAngles(TArray<float>{UE_PI-.02f,-UE_PI+.02f});
+    TestTrue(TEXT("Arrows meeting behind the screen's middle spread too"),Apart(Back[0],Back[1])>=Gap-1e-4f);
+    TestTrue(TEXT("Spread angles stay within one turn"),Back[0]>-UE_PI&&Back[0]<=UE_PI&&Back[1]>-UE_PI&&Back[1]<=UE_PI);
+    // More marks than fit: an even share of the turn.
+    TArray<float> Many;for(int32 Index=0;Index<40;++Index){Many.Add(.001f*Index);}
+    const TArray<float> Crowd=LDWorldLabels::SpreadEdgeAngles(Many);
+    float Closest=UE_PI;
+    for(int32 A=0;A<Crowd.Num();++A){for(int32 B=A+1;B<Crowd.Num();++B){Closest=FMath::Min(Closest,Apart(Crowd[A],Crowd[B]));}}
+    TestTrue(TEXT("Too many marks share the turn evenly"),Closest>=2.f*UE_PI/40.f-1e-3f);
+    return true;
+}
 #endif

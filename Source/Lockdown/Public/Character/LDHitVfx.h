@@ -43,8 +43,9 @@ namespace LDSliceVfx
         WaterFlow, WaterDrop, WaterWet, SoftPuff, FireTongue, FireChar, IceShard, IceFrost, RotMurk, RotBubble, Count
     };
     // The combo's three slash ribbons, then the props a skill's observed proxy is drawn with (a thrown takeout, a dropped
-    // slipper, a school bag, a brick, a paper flyer, a metre of barrier tape). A prop has two material slots, body and trim.
-    enum class EMesh : uint8 { Slash1, Slash2, Slash3, PropTakeout, PropSlipper, PropBag, PropBrick, PropFlyer, PropTape, Count };
+    // slipper, a school bag, a brick, a paper flyer, a metre of barrier tape), then the final's boost pad plate (the runway
+    // marker, ALDShowdownRingMarker). A prop has two material slots, body and trim.
+    enum class EMesh : uint8 { Slash1, Slash2, Slash3, PropTakeout, PropSlipper, PropBag, PropBrick, PropFlyer, PropTape, SpeedPad, Count };
     inline constexpr int32 SlashMeshCount = 3;
     // The manifest id ("fb_hit_basic", "SM_LD_SlashCombo1") and the package (Folder/T_fb_hit_basic, Folder/SM_LD_SlashCombo1).
     LOCKDOWN_API const TCHAR* TexId(ETex Tex);

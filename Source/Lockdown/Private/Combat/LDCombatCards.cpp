@@ -3363,6 +3363,17 @@ bool ALDCombatDirector::PinOnWall(FLDBodyCombatState& Body, const ALDCharacter& 
         Body.PinnedUntilMs=FMath::Max(Body.PinnedUntilMs,UntilMs);
         ++Body.StateRevision;
         MarkViewChanged(Body.Victim.EntityId);
+        // The death recap's control log (ST-03) keeps the held time too: a knockback from the pusher for the pin's PinMs. It
+        // only records what the victim lived through; the pin stays outside the control chain and budget.
+        FLDControlApplication Held;
+        Held.Kind=ELDControlKind::Knockback;
+        Held.EffectId=Impact.EffectId;
+        Held.SourceEntity=Impact.Holder.Victim.EntityId;
+        Held.SourceBody=Impact.Holder;
+        Held.CreditOwner=Impact.CreditOwner;
+        Held.DurationMs=Outcome.PinMs;
+        Held.Source=Impact.PushSource;
+        RecapControlCommitted(Body,Held,Outcome.PinMs,NowMs);
     }
     if (ALDGameMode* GameMode=Core())
     {

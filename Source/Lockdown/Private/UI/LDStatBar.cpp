@@ -59,6 +59,12 @@ int32 StatSum(const TArray<int32>& Counts){int32 Total=0;for(const int32 Count:C
 int32 StatAbsSum(const TArray<int32>& Counts){int32 Total=0;for(const int32 Count:Counts){Total+=FMath::Abs(Count);}return Total;}
 }
 
+int32 LDStatSteps::ModifierStep(bool bShift,int64 Limit)
+{
+    if(Limit<=0){return 0;}
+    return bShift?int32(FMath::Min<int64>(Limit,ShiftBurst)):1;
+}
+
 TSharedRef<SWidget> ULDStatBar::RebuildWidget()
 {
     // The HUD keeps the bar collapsed (the build page draws allocation): only a default-visible bar becomes hit-through.
@@ -303,7 +309,7 @@ int32 ULDStatBar::ResolveAllocateStep(int32 Index,int32 Points,int64 Free) const
     }
     if(Mods.IsShiftDown())
     {
-        return int32(FMath::Min<int64>(Free,5));
+        return LDStatSteps::ModifierStep(true,Free);
     }
     return 1;
 }
@@ -314,8 +320,7 @@ int32 ULDStatBar::ResolveRefundStep(int32 Index) const
     const int32 Current=EffectivePoints(Index);
     if(Current<=0){return 1;}
     const FModifierKeysState Mods=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetModifierKeys():FModifierKeysState();
-    if(Mods.IsShiftDown()){return FMath::Min(Current,5);}
-    return 1;
+    return LDStatSteps::ModifierStep(Mods.IsShiftDown(),Current);
 }
 
 void ULDStatBar::TellRefusal(const FString& Text) const
@@ -358,10 +363,12 @@ bool ULDStatBar::AddAllocation(int32 Index,int32 RequestedCount,bool bStage)
     Refresh();
     return true;
 }
-bool ULDStatBar::UndoStagedAllocation(int32 Index)
+bool ULDStatBar::UndoStagedAllocation(int32 Index,int32 RequestedCount)
 {
-    if(!Usable()||StagedPoints(Index)<=0){return false;}
-    --Draft[Index];
+    const int32 Staged=StagedPoints(Index);
+    if(!Usable()||Staged<=0){return false;}
+    const FModifierKeysState Mods=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetModifierKeys():FModifierKeysState();
+    Draft[Index]-=RequestedCount>0?FMath::Min(RequestedCount,Staged):LDStatSteps::ModifierStep(Mods.IsShiftDown(),Staged);
     return true;
 }
 void ULDStatBar::FinishAllocationDraft(bool bCommit)

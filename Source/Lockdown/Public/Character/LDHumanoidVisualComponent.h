@@ -214,6 +214,8 @@ private:
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Paints;
     // The resolved catalog entry; valid while the game instance's art catalog lives.
     const FLDArtCharacter* Art = nullptr;
+    // The identity tint Art was last applied in (ApplyLook skips re-applying the same look in the same tint).
+    FLinearColor AppliedIdentity = FLinearColor::Transparent;
     // Eased toward the action timeline, so an ending cue settles instead of snapping to rest.
     LDBodyMotion::FChannels Shown;
     LDBodyMotion::EAction Action = LDBodyMotion::EAction::None;

@@ -94,6 +94,13 @@
   范围项在锁定技能上作用于它留在目标脚下的区域、墙与陷阱，射程项与 `delivery_amp` 的弹速在自身技能上让施法者自己的冲刺、后撤与空降更远、更快（`HostShape`、`StretchSelfMoves`；
   更远时速度不变）；只靠这类附带项生效的牌，装在还没有这些东西的锁定或自身技能上会被拒绝，提示缺“区域”或“自身位移”（`Missing`），拿走墙、冲刺或后撤后它也卸回背包。
   卸下或换卡面后缺条款或放不出的牌卸回背包：先退缺条款的那张，再从最后跟过去的起退到放得出。
+- **连珠炮与再来一遍 / 天女散花互斥**（硬门禁，`LDSkillCraft::Excludes`）：同一技能上已有 `auto_recast`（再来一遍）或 `projectile_fan`（天女散花）的牌就装不上
+  `rapid_fire`（连珠炮），反过来已有连珠炮也装不上这两张；同名第 2 张、再来一遍与天女散花同装仍合法。`exclusive` 键与此合成一条 `LDSkillCraft::Conflicts`，`LDSkillCraft::Legal` 把后装的那张判为违规，
+  `CheckInstall` 报 `Exclusive` 并写明冲突的牌（`ExclusiveWith`，构筑页原样显示「已装「再来一遍」…」），所以服务器安装、HUD 可用性、AI 与牌候选同一判定。
+  选牌的默认落点（`DefaultCardTarget`）跳过已装牌与它 `Conflicts` 的技能；没有可放的技能时牌进背包。
+  配方加的扇形同样互斥（`LDSkillCraft::RecipeBarrageConflict`）：技能上的牌配成带 `projectile_fan` 行且该投送生效的配方（如投掷上两张地雷的 `recipe_minefield`）时，
+  装不上连珠炮；已有连珠炮时，补齐这种配方的那张也装不上（`Exclusive`，`ExclusiveWith` 为另一方的牌）。换卡面或卸牌后才凑成这一对时，
+  先退这一对里后装的那张（`ProgressionReclaimDependents`），`ValidateBuild` 也不接受这一对；默认落点同样跳过。
 - **投送的含义**：区域、书包与墙、陷阱、连线桩、`creation_burst` 在投掷落点、自身脚下、锁定目标脚下或弹道停处；封条在投掷落点、锁定目标脚下（都可拖动定方向）或沿方向瞄准拉出；
   拉向中心的拉近在投掷或自身以冲击或区域中心为中心，锁定以目标脚下，方向以弹道命中的身体；`reshape` 的射程也加投掷技能。
   空降跳到投掷落点，或落在锁定目标靠施法者一侧贴身处；天女散花在方向上分出三发弹道，在投掷上落三处（瞄准处与绕施法者左右各转扇形角一半，
@@ -143,7 +150,7 @@
     第 2 发起在发射时刻读施法者最新瞄准（Review1-A，`AimBarrageShot`）：连射窗口内玩家客户端约每 50 ms 同步准星方向与地面点
     （`ALDPlayerController::ServerBarrageAim`，只认当前生命、发起这次连射的直接请求、窗口未结束，服务器每 30 ms 至多收一次，`SubmitBarrageAim`），
     AI 每帧按自己视野里目标的最新位置与观测速度算预判点同步（`ALDOpponentController::SteerBarrage`）；没同步过时沿按键瞄准。
-    投掷沿施法者→（最新）落点方向每隔一个爆炸半径铺一处，锁定与自身为原地脉冲；锁定目标超出射程 × `break_ratio` 断连。同技能装了再来一遍或天女散花时不生效（运行时互斥，不写 `exclusive`，否则会挡住同名第 2 张）。
+    投掷沿施法者→（最新）落点方向每隔一个爆炸半径铺一处，锁定与自身为原地脉冲；锁定目标超出射程 × `break_ratio` 断连。与再来一遍、天女散花在安装时互斥（`LDSkillCraft::Excludes`，见上文；不写 `exclusive`，否则会挡住同名第 2 张），编译时同技能带这两者也不出连射。
   - 手感火热（`sweet_spot`）：只对一次释放的第一个命中目标判几何甜区，命中即必暴（现有暴击倍率）：方向飞行 ≥ 射程 × `flight_ratio`；投掷距落点中心 ≤ 半径 × `inner_ratio`；
     自身在半径 × `outer_ratio` 到半径之间；锁定打背身（施法者在目标朝向的背后半面）。
   - 碰瓷 / 打回去：架招除反制技能外，也接住敌方选手非派生的第三拳与冲刺：第三拳免伤、清零对方连段并减速 `CARDS.StanceCounterSlow` `CARDS.StanceCounterSlowSec`；
@@ -254,6 +261,7 @@
   受一次冲击伤害 `COMBAT.PinImpact` 30 + 推人者 AD × `COMBAT.PinImpactADRatio` 0.3（沿用拿你当球踢 `push_crash` 现有的撞击数值，方案未给伤害；
   与牌自带的撞击伤害相加）、按材质爆火花与闷响，并把这次推的击退窗口再延长 `COMBAT.PinSec` 0.25 s（`FLDBodyCombatState::PinnedUntilMs`）。
   钉墙不是 Stun：不经 `CommitControl`，不进硬控递减与预算，不触发喷漆中断，也不清零交章读条（D0）。拉、自己的位移不钉墙；无来源的推只钉不伤。
+  被压住的这 0.25 s 仍记进死者的承伤时间线（`FLDBodyCombatState::ControlLog`，经 `RecapControlCommitted` 记成推人者的一段击退），死因面板的「被控总计」与「控制来源」都算它。
   只有带升级来源的推（`FLDCombatHit::KnockbackWallStunMs`，`UpgradeWallPin`）把钉墙换成真眩晕：拿你当球踢（`push_crash` 的 `wall_stun` 0.6 s，
   同 op 的鱼叉配方同样升级）、王牌·E（0.65 s，`SKILL.AceWallStunSec`），以及重做版千斤重锤（第三拳的推动带 `wall_stun` 0.6 s，`FLDCombatHit::UpgradeWallPin`）；自动强化实验的撞墙眩晕也走这个升级。
   剩余推距不足 80 cm 的撞墙什么都不发生（包括拿你当球踢，原先任何撞墙都眩晕）。

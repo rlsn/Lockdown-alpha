@@ -108,7 +108,6 @@ constexpr float CalloutRuleWrap=232.f;
 // The stat ring's keys, told once on its hover detail (ULDWorkshop::Click, EHit::Stat; ULDStatBar::Allocate's modifiers).
 const TCHAR* const RingKeysLine=TEXT("Shift +5 · Ctrl 补到下一档 · 右键退 1 属性点");
 const TCHAR* const RingKeysFieldLine=TEXT("Shift +5 · Ctrl 补到下一档 · 休整或终局可退点");
-constexpr int32 RingBurst=5;           // a Shift click on a wedge
 constexpr double RingOpenTime=.115;    // cursor-outward bloom
 constexpr double RingCloseTime=.082;   // inward collapse on key release
 constexpr double RingConfirmTime=.22;  // server-confirmed point pop & arc shimmer
@@ -686,7 +685,7 @@ int32 ULDWorkshop::RingAllocateStep(int32 Stat) const
         const int32 Needed=Next>Total?Next-Total:1;
         return int32(FMath::Min<int64>(Ring.Unspent,Needed));
     }
-    if(Mods.IsShiftDown()){return int32(FMath::Min<int64>(Ring.Unspent,RingBurst));}
+    if(Mods.IsShiftDown()){return LDStatSteps::ModifierStep(true,Ring.Unspent);}
     return 1;
 }
 float ULDWorkshop::OpenAmount() const
@@ -2569,7 +2568,11 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
                     [&Replacing](const LDHUD::FCardDrop& Each){return Each.Replacing==Replacing;});
             if(Row&&!bReplaces&&Row->Fit!=LDHUD::ECraftFit::Fits&&Row->Fit!=LDHUD::ECraftFit::Empty)
             {
-                Tell(Row->Fit==LDHUD::ECraftFit::Full||Row->Fit==LDHUD::ECraftFit::Exclusive?Row->Reason+TEXT(" · 放到一张已装的牌上替换它"):Row->Reason);
+                // A craft-rule conflict (连珠炮 against 再来一遍 …) may stand on several installed copies: replacing one can
+                // leave it, so the hint asks to take the conflicting card off instead.
+                const bool bConflict=Row->Fit==LDHUD::ECraftFit::Exclusive&&Row->Reason.StartsWith(TEXT("与「"));
+                Tell(bConflict?Row->Reason+TEXT(" · 先卸下冲突的牌")
+                    :Row->Fit==LDHUD::ECraftFit::Full||Row->Fit==LDHUD::ECraftFit::Exclusive?Row->Reason+TEXT(" · 放到一张已装的牌上替换它"):Row->Reason);
                 return;
             }
         }

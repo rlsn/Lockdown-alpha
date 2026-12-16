@@ -97,6 +97,34 @@ bool FLDGroundGrammarTest::RunTest(const FString& Parameters)
     }
     TArray<FTransform> Runway;
     bGood &= TestTrue(TEXT("Its strokes lay as flat segments"), LDGroundRing::RunwayTransforms(150., Forward, Runway) && Runway.Num() == Strokes.Num());
+    // The seated road forward the public match carries wins over the turf-to-gate guess; the plate and its decal lie along it.
+    FLDShowdownView Final;
+    Final.BoostPadsCm = {Pad};
+    Final.BoostPadForwards = {FVector(-3., 0., -1.).GetSafeNormal()};
+    const FVector Along = LDGroundRing::RunwayAlong(Pad, Final, Turf, Gates);
+    bGood &= TestTrue(TEXT("The pad takes its seated forward, slope and all"), Along.Equals(Final.BoostPadForwards[0], 1e-6));
+    bGood &= TestTrue(TEXT("Without one it falls back to the turf-to-gate guess"),
+        LDGroundRing::RunwayAlong(Mirror, Final, Turf, Gates).Equals(FVector(LDGroundRing::RunwayForward(Mirror, Turf, Gates), 0.), 1e-6));
+    const FRotationMatrix Plate(LDGroundRing::RunwayPlateRotation(Along));
+    bGood &= TestTrue(TEXT("The plate's +X runs along the road and its +Z is the road's normal"),
+        Plate.GetUnitAxis(EAxis::X).Equals(Along, 1e-4) && FMath::IsNearlyZero(FVector::DotProduct(Plate.GetUnitAxis(EAxis::Z), Along), 1e-4)
+        && Plate.GetUnitAxis(EAxis::Z).Z > .9 && FMath::IsNearlyZero(Plate.GetUnitAxis(EAxis::Y).Z, 1e-4));
+    const FRotationMatrix Decal(LDGroundRing::RunwayDecalRotation(Along));
+    bGood &= TestTrue(TEXT("The decal projects into the road and its chevrons (its -Y) point along it"),
+        Decal.GetUnitAxis(EAxis::X).Equals(-Plate.GetUnitAxis(EAxis::Z), 1e-4) && Decal.GetUnitAxis(EAxis::Y).Equals(-Along, 1e-4));
+    bGood &= TestTrue(TEXT("A 150 cm pad keeps the plate's plan size and never its height"),
+        LDGroundRing::RunwayPlateScale(150.).Equals(FVector::OneVector) && LDGroundRing::RunwayPlateScale(75.).Equals(FVector(.5, .5, 1.)));
+    float Low = 10.f, High = 0.f;
+    for (int32 Step = 0; Step < 40; ++Step)
+    {
+        const float Breath = LDGroundRing::RunwayBreath(Step * .05, 1.f);
+        Low = FMath::Min(Low, Breath);
+        High = FMath::Max(High, Breath);
+        bGood &= TestTrue(TEXT("Reduced effects breathe calmer; no effects hold steady"), LDGroundRing::RunwayBreath(Step * .05, .45f) <= Breath + 1e-6f
+            && FMath::IsNearlyEqual(LDGroundRing::RunwayBreath(Step * .05, 0.f), 1.f));
+    }
+    bGood &= TestTrue(FString::Printf(TEXT("The trim breathes between 1 and its peak (%.2f..%.2f)"), Low, High),
+        Low >= 1.f - 1e-4f && High <= LDGroundRing::RunwayBreathPeak + 1e-4f && High - Low > .5f);
     bGood &= TestTrue(TEXT("The HUD's ring keys pick the grammar"),
         LDGroundRing::GrammarOfKey(0xB0000000u | 1u) == LDGroundRing::EGrammar::Runway
         && LDGroundRing::GrammarOfKey(0xD0000000u | 7u) == LDGroundRing::EGrammar::Plain

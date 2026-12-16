@@ -92,15 +92,21 @@ def automation_filter(selected):
         return SUITE
     left_out = REQUIRED_TESTS - selected
     terms = set()
+    head = len(SUITE) + 1
     for name in selected:
-        parts = name.split(".")
+        # The shortest prefix of the path that no left-out test shares ('^' + prefix), or the whole name ('^name$') when
+        # every shorter prefix also starts a left-out test. A dotted name group is just one such prefix.
         term = f"^{name}$"
-        for depth in range(3, len(parts)):
-            group = ".".join(parts[:depth]) + "."
-            if not any(other.startswith(group) for other in left_out):
-                term = "^" + group
+        for end in range(head + 1, len(name) + 1):
+            prefix = name[:end]
+            if not any(other.startswith(prefix) for other in left_out):
+                term = "^" + prefix
                 break
         terms.add(term)
+    # A term already covered by a shorter selected prefix adds nothing.
+    prefixes = sorted(term[1:] for term in terms if not term.endswith("$"))
+    terms = {term for term in terms
+             if not any(term[1:].rstrip("$") != prefix and term[1:].rstrip("$").startswith(prefix) for prefix in prefixes)}
     result = "+".join(sorted(terms))
     if len(result) > MAX_FILTER_CHARS:
         raise ValueError(f"The test filter needs {len(result)} characters, more than the {MAX_FILTER_CHARS} allowed")

@@ -15,6 +15,16 @@ class FLDDemoContentSnapshot;
 struct FLDDemoContentDefinitions;
 struct FLDCombatOwnerView;
 
+namespace LDStatSteps
+{
+    // A Shift click on a stat's add or take-back (the stat bar's "+", the build page's stat cells, the point ring) moves up to
+    // ShiftBurst points in one go through the same AllocatePoints / Respec commands.
+    inline constexpr int32 ShiftBurst=5;
+    // The points one press moves: 0 when Limit (the free, allocated or staged points it may move) is none, else one, or with
+    // Shift up to ShiftBurst and never past Limit.
+    LOCKDOWN_API int32 ModifierStep(bool bShift,int64 Limit);
+}
+
 // The own point-bought stats in the HUD band's identity block: one icon per stat in the stats' design order, its allocated
 // points on the corner. Hovering a stat raises a "+" right above its icon while points are unspent; a click on it commits one
 // point at once (no staging, no confirm). Clicks that come while an allocation is on its way, or while another build request
@@ -39,7 +49,9 @@ public:
     // rapid bursts within 120ms. False with a toast when refused locally (no data, closed stage, no unspent point left).
     bool Allocate(int32 Index,int32 RequestedCount=0);
     bool StageAllocation(int32 Index,int32 RequestedCount=0);
-    bool UndoStagedAllocation(int32 Index);
+    // Takes staged points of the stat at Index back out of the draft: RequestedCount, else one (Shift: up to 5), never past
+    // the staged ones. False when none is staged.
+    bool UndoStagedAllocation(int32 Index,int32 RequestedCount=0);
     void FinishAllocationDraft(bool bCommit);
     int32 StagedPoints(int32 Index) const {return Draft.IsValidIndex(Index)?Draft[Index]:0;}
     int32 StagedTotal() const;

@@ -12,10 +12,21 @@ enum class ELDDemoCampTier : uint8;
 // at least QuadrantUpper camps standing as Upper or Elite (else Ancient, else the quadrant's strongest) and QuadrantLower
 // standing as Low or Mid (Review1-C: one Low and one Mid first when the quadrant has a Low camp; else the quadrant's
 // weakest); then at least MinHigh camps standing as High; then the
-// HotspotShareBp share of ActiveCount camps nearest the hotspots; then a seeded draw of the rest. Dormant camps never stand,
+// HotspotShareBp share of ActiveCount camps nearest the hotspots; then the rest. Dormant camps never stand,
 // show no icon and are never drawn for markers or commissions.
+// Spatial spread (playtest 0.17.0): no step stands a camp another active camp crowds (Crowds) while one it would not crowd
+// is left for that step; the hotspot share skips crowded camps and takes the nearest regardless only when too few remain.
+// The floor camps and the rest are drawn by seeded farthest-point sampling: a camp leaving every open quadrant floor a
+// spaced camp, then one in an empty district (the camps' plan extent cut 4 x 4), then the farthest from the active camps
+// with a seeded jitter. A final repair swaps a camp of each crowded pair left for an unpicked camp no other active camp crowds
+// whenever that keeps every floor, quadrant coverage and the hotspot share's spread rule that held (same tier, same quadrant,
+// nearest first); a crowded pair stays only when no such swap exists.
 namespace LDCampActivation
 {
+    // Two active camps closer than MinActiveGapCm in plan, on one floor (anchors less than SameFloorCm apart in height),
+    // crowd each other.
+    constexpr double MinActiveGapCm = 900.;
+    constexpr double SameFloorCm = 300.;
     struct FCamp
     {
         FName CampId;
@@ -45,6 +56,8 @@ namespace LDCampActivation
     };
 
     LOCKDOWN_API FRules RulesOf(const FLDDemoContentParameters& Parameters);
+    // Whether camps at A and B crowd each other (MinActiveGapCm, SameFloorCm).
+    LOCKDOWN_API bool Crowds(const FVector& A, const FVector& B);
     // The number of active camps the hotspot share asks for: ActiveCount x HotspotShareBp, rounded to the nearest camp.
     LOCKDOWN_API int32 HotspotTarget(const FRules& Rules, int32 ActiveCount);
     // Upper or Elite: the 准大野/大野 a quadrant keeps; Low or Mid: its 中低野.

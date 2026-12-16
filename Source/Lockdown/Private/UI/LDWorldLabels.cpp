@@ -536,6 +536,66 @@ float LDWorldLabels::RingFraction(FRingSpan& Span,int64 ExpiresAtMs,int64 NowMs)
     return Span.SpanMs>0?FMath::Clamp(float(double(Remaining)/double(Span.SpanMs)),0.f,1.f):0.f;
 }
 
+TArray<float> LDWorldLabels::SpreadEdgeAngles(TConstArrayView<float> Angles,float MinGap)
+{
+    const auto Wrap=[](double Angle)
+    {
+        Angle=FMath::Fmod(Angle,UE_DOUBLE_TWO_PI);
+        if(Angle<=-UE_DOUBLE_PI){Angle+=UE_DOUBLE_TWO_PI;}else if(Angle>UE_DOUBLE_PI){Angle-=UE_DOUBLE_TWO_PI;}
+        return float(Angle);
+    };
+    const int32 Count=Angles.Num();
+    TArray<float> Spread;Spread.Reserve(Count);
+    for(const float Angle:Angles){Spread.Add(Wrap(Angle));}
+    if(Count<2||!(MinGap>0.f)){return Spread;}
+    const double Gap=FMath::Min(double(MinGap),UE_DOUBLE_TWO_PI/double(Count));
+    // Round the circle in order, read as one run from the widest empty arc on.
+    TArray<int32> Order;Order.Reserve(Count);
+    for(int32 Index=0;Index<Count;++Index){Order.Add(Index);}
+    Order.Sort([&Spread](int32 A,int32 B){return Spread[A]<Spread[B]||(Spread[A]==Spread[B]&&A<B);});
+    int32 Cut=0;double Widest=-1.;
+    for(int32 Step=0;Step<Count;++Step)
+    {
+        const double From=Spread[Order[Step]],To=Step+1<Count?double(Spread[Order[Step+1]]):double(Spread[Order[0]])+UE_DOUBLE_TWO_PI;
+        if(To-From>Widest){Widest=To-From;Cut=(Step+1)%Count;}
+    }
+    TArray<double> Run;Run.SetNumZeroed(Count);
+    for(int32 Step=0;Step<Count;++Step)
+    {
+        double Angle=Spread[Order[(Cut+Step)%Count]];
+        if(Step>0){while(Angle<Run[Step-1]){Angle+=UE_DOUBLE_TWO_PI;}}
+        Run[Step]=Angle;
+    }
+    // Clusters of neighbours closer than Gap merge and stand Gap apart round their mean, until no two clusters overlap.
+    TArray<int32> Firsts,Members;TArray<double> Sums;
+    for(int32 Step=0;Step<Count;++Step){Firsts.Add(Step);Members.Add(1);Sums.Add(Run[Step]);}
+    const auto ClusterStart=[&](int32 Cluster){return Sums[Cluster]/Members[Cluster]-(Members[Cluster]-1)*.5*Gap;};
+    for(bool bMerged=true;bMerged;)
+    {
+        bMerged=false;
+        for(int32 Cluster=0;Cluster+1<Firsts.Num();++Cluster)
+        {
+            if(ClusterStart(Cluster)+Members[Cluster]*Gap<=ClusterStart(Cluster+1)+1e-9){continue;}
+            Members[Cluster]+=Members[Cluster+1];Sums[Cluster]+=Sums[Cluster+1];
+            Firsts.RemoveAt(Cluster+1);Members.RemoveAt(Cluster+1);Sums.RemoveAt(Cluster+1);
+            bMerged=true;break;
+        }
+    }
+    for(int32 Cluster=0;Cluster<Firsts.Num();++Cluster)
+    {
+        for(int32 Member=0;Member<Members[Cluster];++Member){Run[Firsts[Cluster]+Member]=ClusterStart(Cluster)+Member*Gap;}
+    }
+    // The run's two ends meeting across the cut: then all of them stand Gap apart round the mean of the whole run.
+    if(Run[Count-1]-Run[0]>UE_DOUBLE_TWO_PI-Gap+1e-9)
+    {
+        double Sum=0.;for(const double Each:Sums){Sum+=Each;}
+        const double First=Sum/Count-(Count-1)*.5*Gap;
+        for(int32 Step=0;Step<Count;++Step){Run[Step]=First+Step*Gap;}
+    }
+    for(int32 Step=0;Step<Count;++Step){Spread[Order[(Cut+Step)%Count]]=Wrap(Run[Step]);}
+    return Spread;
+}
+
 bool ULDWorldLabels::DrawnBarEnd(const FGuid& Handle,FVector2f& OutAt) const
 {
     if(const FVector2f* Found=BarEnds.Find(Handle)){OutAt=*Found;return true;}
@@ -2277,13 +2337,28 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const float Side=FMath::RoundToFloat(32.f*TextScale);
             // Progress < 0: no bar; Progress > 1: the running bar.
             // A goal off screen: an arrow on the screen's edge towards it, with its glyph block, the seconds it has left and how
-            // far it is from the own body (the final's flag and the mid-field objective only).
+            // far it is from the own body in compact metres: every active public contest target (F1's both flags, the F2 arena
+            // and its cold-zone locker, the F3 box and its dock, the airdrop, the Boss and peddler in the own sight), the final's
+            // goals and the nearest own commission camp.
             const FVector OwnAt=IsValid(OwnBody)?OwnBody->PresentedLocation():(PC->GetPawn()?PC->GetPawn()->GetActorLocation():FVector::ZeroVector);
             TArray<FBox2D> EdgeAvoid;
             for(const FSlateRect& Area:HudReserved){EdgeAvoid.Emplace(FVector2D(Area.Left,Area.Top),FVector2D(Area.Right,Area.Bottom));}
             // A site has one edge mark per pass: a plate falling back to its mark and the caller's own off-screen branch
             // would otherwise draw it twice.
             TArray<TPair<FVector,FString>> EdgeDrawn;
+            // Every off-screen mark of the pass is gathered first (EdgeMark) and drawn at its end (DrawEdgeMark), each arrow's
+            // angle spread off its neighbours (LDWorldLabels::SpreadEdgeAngles), so marks towards nearby goals never stack.
+            struct FEdgePending
+            {
+                FVector SiteCm=FVector::ZeroVector;
+                FString Glyph;
+                FLinearColor Ink=FLinearColor::White;
+                int64 LeftMs=0;
+                TOptional<FLinearColor> GlyphFill;
+                TOptional<FLinearColor> Rim;
+                FVector2f To=FVector2f::ZeroVector;
+            };
+            TArray<FEdgePending> EdgePending;
             const auto EdgeMark=[&](const FVector& SiteCm,const TCHAR* Glyph,const FLinearColor& Ink,int64 LeftMs,const FLinearColor* GlyphFill=nullptr,const FLinearColor* Rim=nullptr)
             {
                 if(EdgeDrawn.ContainsByPredicate([&](const TPair<FVector,FString>& Each){return Each.Value==Glyph&&Each.Key.Equals(SiteCm,1.);})){return;}
@@ -2293,15 +2368,25 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 FVector2f To(float(Screen.X)*ToLocalX-Size.X*.5f,float(Screen.Y)*ToLocalY-Size.Y*.5f);
                 if(!bFront){To=-To;}
                 if(To.IsNearlyZero()){return;}
-                const FString Far=FString::Printf(TEXT("%.0f 米"),FVector::Dist2D(OwnAt,SiteCm)/100.);
+                FEdgePending& Queued=EdgePending.AddDefaulted_GetRef();
+                Queued.SiteCm=SiteCm;Queued.Glyph=Glyph;Queued.Ink=Ink;Queued.LeftMs=LeftMs;Queued.To=To;
+                if(GlyphFill){Queued.GlyphFill=*GlyphFill;}
+                if(Rim){Queued.Rim=*Rim;}
+            };
+            const auto DrawEdgeMark=[&](const FVector& SiteCm,const TCHAR* Glyph,const FLinearColor& Ink,int64 LeftMs,const FLinearColor* GlyphFill,const FLinearColor* Rim,
+                const FVector2f& To)
+            {
+                // Compact metres ("42m"), so a row of marks stays short.
+                const FString Far=LDHUD::CompactMetres(FVector::Dist2D(OwnAt,SiteCm));
                 // m:ss, so the time never reads as a second distance next to the metres.
                 const FString Seconds=LeftMs>0?LDHUD::Clock(LeftMs):FString();
                 const FVector2f FarExt=LDRingPaint::MeasureKept(Far,FigureFont),SecExt=LDRingPaint::MeasureKept(Seconds,FigureFont),GlyphExt=LDRingPaint::MeasureKept(Glyph,GlyphFont);
                 const float Side=FMath::RoundToFloat(32.f*TextScale);
                 const float W=Side+10.f+(Seconds.IsEmpty()?0.f:SecExt.X+12.f)+FarExt.X+12.f;
                 // The chip sits inward of the arrow, both moved off the HUD chrome (LDHUD::EdgeMarkPlace).
-                // Only the movable arrow yields to already placed nameplates, not the anchored site itself.
+                // Only the movable arrow yields to already placed nameplates and this pass's site plates, not the anchored site itself.
                 TArray<FBox2D> Avoid=EdgeAvoid;
+                Avoid.Append(SitePlates);
                 for(const FSlateRect& NameRect:Placed)
                 {Avoid.Emplace(FVector2D(NameRect.Left,NameRect.Top),FVector2D(NameRect.Right,NameRect.Bottom));}
                 const LDHUD::FEdgeMarkPlace Place=LDHUD::EdgeMarkPlace(FVector2D(To),FVector2D(Size),FVector2D(W,Side),Avoid,46.f,30.f);
@@ -2406,15 +2491,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const FLinearColor OwnZoneInk=OwnSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(OwnSeat)):LDBroadcast::Orange;
             const uint8 ZoneMask=Own.Pacing.ZoneContestMask;
             const bool bOwnCombat=OwnCombatView.Generation==Own.Match&&OwnCombatView.Life==Own.Life;
-            // Phase 2B: every objective row of the segment (F1's two flags, the arena, the F3 escort's dock and box); only the
-            // live row nearest the own feet draws its off-screen edge mark, so the HUD points at the nearest flag.
-            const FLDObjectiveView* NearestGoal=LDFieldPacing::NearestLive(Match.Objectives,OwnAt);
+            // Phase 2B: every objective row of the segment (F1's two flags, the arena, the F3 escort's dock and box); every live
+            // row off screen draws its edge mark (F1's both flags, the F3 box and its green-lit dock), spread apart at the end.
             for(const FLDObjectiveView& Goal:Match.Objectives)
             {
                 if(Goal.Phase!=ELDObjectivePhase::Announced&&Goal.Phase!=ELDObjectivePhase::Open){continue;}
                 const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag,bOpen=Goal.Phase==ELDObjectivePhase::Open;
                 const bool bEscort=Goal.Kind==ELDObjectiveKind::Escort;
-                const bool bNearest=&Goal==NearestGoal;
                 if(bEscort)
                 {
                     // F3: the green-lit dock (its read as the progress) and the black-and-yellow box where it lies or its
@@ -2435,10 +2518,10 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                         if(BoxSonar.bShown&&!BoxSonar.Tag.IsEmpty()){BoxName+=TEXT(" · ")+BoxSonar.Tag;}
                         Plate(Goal.BoxCm,LDTerms::EscortGlyph,*BoxName,LDBroadcast::HazardYellow,FMath::Max<int64>(0,Goal.BoxExpireAtMs-NowMs),-1.f,
                             CarrierSeat>=0?LDBroadcast::SeatInk(uint8(CarrierSeat)):LDBroadcast::White);
-                        if(bNearest&&!OnScreen(Goal.BoxCm)){EdgeMark(Goal.BoxCm,LDTerms::EscortGlyph,LDBroadcast::HazardYellow,FMath::Max<int64>(0,Goal.BoxExpireAtMs-NowMs));}
+                        if(!OnScreen(Goal.BoxCm)){EdgeMark(Goal.BoxCm,LDTerms::EscortGlyph,LDBroadcast::HazardYellow,FMath::Max<int64>(0,Goal.BoxExpireAtMs-NowMs));}
                         if(!SitePlates.IsEmpty()){EdgeAvoid.Add(SitePlates.Last());}
                     }
-                    else if(bNearest&&!OnScreen(Goal.CentreCm)){EdgeMark(Goal.CentreCm,LDTerms::DockGlyph,DockInk,Goal.OpensAtT-T);}
+                    if(!OnScreen(Goal.CentreCm)){EdgeMark(Goal.CentreCm,LDTerms::DockGlyph,DockInk,(bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T);}
                     continue;
                 }
                 const int32 Seat=Goal.Sprayer.IsValid()?LDHUD::SeatOf(Public->DemoLobby,Goal.Sprayer):INDEX_NONE;
@@ -2456,7 +2539,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 Plate(Goal.CentreCm,Glyph,*Name,GoalInk,
                     (bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T,Spray,Goal.bContested?LDBroadcast::LiveRed:Seat>=0?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::White,
                     Hold,bFlag&&(ZoneMask&FLDOwnerPacingView::ZoneObjectiveBitOf(Goal.Slot))!=0?&OwnZoneInk:nullptr);
-                if(bNearest&&!OnScreen(Goal.CentreCm)){EdgeMark(Goal.CentreCm,Glyph,GoalInk,(bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T);}
+                if(!OnScreen(Goal.CentreCm)){EdgeMark(Goal.CentreCm,Glyph,GoalInk,(bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T);}
                 if(!SitePlates.IsEmpty()){EdgeAvoid.Add(SitePlates.Last());}
             }
             const FLDAirdropView& Drop=Match.Airdrop;
@@ -2466,6 +2549,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const FString Name=LDHUD::AirdropPlateName(Drop,Params,bLanded&&Params&&OwnInside(Drop.PositionCm,RationalCm(Params->AirdropPickupRadiusCm)));
                 const FLinearColor Ink=bLanded?LDBroadcast::Gold:LDBroadcast::White;
                 Plate(Drop.PositionCm,TEXT("外"),*Name,Ink,(bLanded?Drop.ExpireAtMs:Drop.LandAtMs)-T,-1.f,Ink);
+                if(!OnScreen(Drop.PositionCm)){EdgeMark(Drop.PositionCm,TEXT("外"),Ink,(bLanded?Drop.ExpireAtMs:Drop.LandAtMs)-T);}
             }
             const int32 OwnLocker=LDHUD::OwnOpeningLocker(Match.Lockers,Own.Pacing.bLockerOpening,OwnAt);
             for(int32 Index=0;Index<Match.Lockers.Num();++Index)
@@ -2476,12 +2560,32 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 // Without content the channel's length is unknown: the bar only runs.
                 const float Progress=Site.Progress>=0.f?Site.Progress:Locker.bChanneling?2.f:-1.f;
                 Plate(Locker.PositionCm,TEXT("柜"),*Site.Name,LDBroadcast::Orange,Locker.ClosesAtT-T,Progress,LDBroadcast::Orange);
+                // The F2 cold-zone locker is a public contest target: off screen it gets its edge mark (stocked lockers do not).
+                if(Locker.bCold&&!OnScreen(Locker.PositionCm)){EdgeMark(Locker.PositionCm,TEXT("柜"),LDBroadcast::Orange,Locker.ClosesAtT-T);}
             }
             // FL-06: a revealed camp marker gets a plate over its camp (no seconds: the segment's clock already shows them).
             for(const FLDFieldMarkerView& Marker:Match.Markers)
             {
                 const FString Name=LDHUD::MarkerPlateName(Marker,Params);
                 if(!Name.IsEmpty()){Plate(Marker.PositionCm,TEXT("牌"),*Name,LDHUD::MarkerColor(),0,-1.f,LDHUD::MarkerColor());}
+            }
+            // The Boss and the peddler point off screen only while their bodies are already this screen's to see (the
+            // observed frame: in its own sight); a fogged body is never marked.
+            if(Frame)
+            {
+                for(const FLDObservedUnitView& Seen:Frame->Units)
+                {
+                    if(Seen.Kind!=ELDObservedUnitKind::CampMember){continue;}
+                    const FLDDemoMonsterDefinition* Row=Content&&!Seen.bPeddler?Content->Monsters.FindByPredicate([&Seen](const FLDDemoMonsterDefinition& Each)
+                        {return Each.NativeId==Seen.CreatureId;}):nullptr;
+                    const bool bBossBody=Row&&Row->Tier==ELDDemoCampTier::Boss&&Match.Boss.Phase==ELDBossPhase::Alive;
+                    if(!bBossBody&&!Seen.bPeddler){continue;}
+                    FVector SeenAt(Seen.FeetCm);
+                    if(!Relay->ReadPresentedLocation(Seen.Handle,Seen.ObservationEpoch,SeenAt)){SeenAt=FVector(Seen.FeetCm);}
+                    if(OnScreen(SeenAt)){continue;}
+                    if(bBossBody){EdgeMark(SeenAt,TEXT("饼"),WorldBossNameInk,0);}
+                    else{EdgeMark(SeenAt,TEXT("贩"),LDBroadcast::DockGreen,0);}
+                }
             }
             // D3 personal commission (owner view only): a teal 委 plate over each camp still to clear, and the nearest one off
             // screen gets the edge arrow.
@@ -2623,6 +2727,18 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                                 Sonar.Tag,FigureFont,ESlateDrawEffect::None,Sonar.bLive||Sonar.bOverheated?LDBroadcast::LiveRed:LDBroadcast::Gold);
                         }
                     }
+                }
+            }
+            // Every gathered edge mark, its arrow's angle spread off its neighbours round the screen's middle.
+            {
+                TArray<float> Angles;Angles.Reserve(EdgePending.Num());
+                for(const FEdgePending& Each:EdgePending){Angles.Add(FMath::Atan2(Each.To.Y,Each.To.X));}
+                const TArray<float> Spread=LDWorldLabels::SpreadEdgeAngles(Angles);
+                for(int32 Index=0;Index<EdgePending.Num();++Index)
+                {
+                    const FEdgePending& Each=EdgePending[Index];
+                    const FVector2f Toward=FVector2f(FMath::Cos(Spread[Index]),FMath::Sin(Spread[Index]))*Each.To.Size();
+                    DrawEdgeMark(Each.SiteCm,*Each.Glyph,Each.Ink,Each.LeftMs,Each.GlyphFill.GetPtrOrNull(),Each.Rim.GetPtrOrNull(),Toward);
                 }
             }
         }

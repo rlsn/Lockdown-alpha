@@ -21,6 +21,7 @@
 #include "AI/LDOpponentPolicy.h"
 #include "Combat/LDSkillCraft.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDStatBar.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Framework/LDGameMode.h"
@@ -3496,6 +3497,22 @@ bool FLDGrowthRestOffersTest::RunTest(const FString& Parameters)
         && Sources.Contains(ELDCardOfferSource::Rest) && Sources.Contains(ELDCardOfferSource::RestMechanism)
         && After.Revision > Before.Revision && Development->FindProgression(B)->CardOffersEarned == Before.CardOffersEarned + RestOffers);
     return true;
+}
+
+// Playtest 0.17.0: 20+ single-point refunds. A Shift press on a stat's add or take-back moves up to five points, never past
+// what it may move (the free points to add, the allocated ones to refund, the staged ones to undo); a plain press moves one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDStatShiftStepTest, "Lockdown.Rules.Growth.StatShiftStep",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDStatShiftStepTest::RunTest(const FString& Parameters)
+{
+    bool bGood = true;
+    bGood &= TestEqual(TEXT("A plain press moves one point"), LDStatSteps::ModifierStep(false, 12), 1);
+    bGood &= TestEqual(TEXT("Shift moves five"), LDStatSteps::ModifierStep(true, 12), 5);
+    bGood &= TestEqual(TEXT("Shift never moves past the points it may move"), LDStatSteps::ModifierStep(true, 3), 3);
+    bGood &= TestEqual(TEXT("Exactly five is five"), LDStatSteps::ModifierStep(true, LDStatSteps::ShiftBurst), LDStatSteps::ShiftBurst);
+    bGood &= TestTrue(TEXT("Nothing to move moves nothing"), LDStatSteps::ModifierStep(true, 0) == 0 && LDStatSteps::ModifierStep(false, 0) == 0
+        && LDStatSteps::ModifierStep(true, -2) == 0);
+    return bGood;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

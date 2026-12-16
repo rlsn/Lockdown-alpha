@@ -25,8 +25,10 @@ import math
 import re
 from pathlib import Path
 
+import DemoContent
+
 ADAPTER_ID = "lockdown-demo"
-ADAPTER_VERSION = 25
+ADAPTER_VERSION = 26
 # LDBuildEvaluation::MaxCases and MaxBuildSteps of the native driver (LDBuildEvaluationProbe.h); a larger plan is refused
 # before any run.
 NATIVE_MAX_CASES = 500
@@ -69,6 +71,12 @@ FORM_PLACE = {"dash": "dash", "body": "body", "skill": None, "build": None}
 # The payload ops that give a crafted skill its displace term (LDEffectOps Clauses C(Displace)): a build card that requires
 # "displace" (补一脚) needs one of them on its host, from its delivery or a card installed on it before.
 DISPLACE_OPS = frozenset({"knockback", "pull", "bag"})
+# LDSkillCraft::Excludes: 连珠炮 (rapid_fire) never shares a skill with a repeat (再来一遍, auto_recast) or a fan (天女散花,
+# projectile_fan), both ways; copies of one card and a repeat beside a fan stay legal.
+BARRAGE_OPS = frozenset({"rapid_fire"})
+REPEAT_OPS = frozenset({"auto_recast", "projectile_fan"})
+# The crafted deliveries (LDSkillCraftDetail::IsCasterDelivery); a registry row without Deliveries delivers on all four.
+CASTER_DELIVERIES = ("GroundPoint", "DirectionProjectile", "Unit", "Self")
 # Planned build steps: their capability decision, the authority kind (ELDBuildCommandKind) and their fields. Card steps are
 # logged as LD_CARD, the others as LD_BUILD.
 STEPS = {
@@ -162,16 +170,65 @@ def level_for(progression, xp):
     return sum(1 for threshold in cumulative_xp(progression) if threshold <= xp)
 
 
+def _ratio_bp(effect, key):
+    value = effect.get(key)
+    return int(value.get("bp", 0)) if isinstance(value, dict) else 0
+
+
+def _delivers(registry, mode, op):
+    """LDSkillCraft::Delivers: a payload op the delivery Mode hands to what it reaches (its registry row's Deliveries)."""
+    row = registry.get(op, {})
+    return "Payload" in row.get("Flags", ()) and mode in row.get("Deliveries", CASTER_DELIVERIES)
+
+
+def _effect_acts(registry, mode, effect):
+    """LDSkillCraft::EffectActs with any host shape (ELDSkillHost::Any), as LDSkillCraft::Fits asks it."""
+    op = effect["op"]
+    if op in ("craft_cost", "skill_element"):
+        return False
+    if op == "reshape":
+        return (_ratio_bp(effect, "area") > 10000 or _ratio_bp(effect, "range") > 0 or _ratio_bp(effect, "control") > 0
+                or (_ratio_bp(effect, "far_ratio") > 0 and mode != "Self"))
+    if op == "delivery_amp":
+        return effect.get("delivery") in ("any", mode)
+    return "Payload" not in registry.get(op, {}).get("Flags", ()) or _delivers(registry, mode, op)
+
+
+def card_fits(registry, card, mode):
+    """LDSkillCraft::Fits (rule A): a build card fits a delivery that delivers every payload it carries and that one of its
+    effects acts on."""
+    effects = card.get("effects", [])
+    if card.get("form") != "build" or any(not _delivers(registry, mode, effect["op"]) for effect in effects
+                                          if "Payload" in registry.get(effect["op"], {}).get("Flags", ())):
+        return False
+    return any(_effect_acts(registry, mode, effect) for effect in effects)
+
+
+def _card_costs(card):
+    """The bound costs LDSkillCraft::Castable adds per copy: craft_cost momentum (p2) and health (bp), and K12's health per
+    momentum (hp_cost, bp)."""
+    momentum = bound_hp = hp_cost = 0
+    for effect in card.get("effects", []):
+        if effect["op"] == "craft_cost":
+            momentum += int(effect.get("momentum", {}).get("p2", 0))
+            bound_hp += _ratio_bp(effect, "hp")
+        elif effect["op"] == "hp_cost":
+            hp_cost += _ratio_bp(effect, "ratio")
+    return {"momentum_cost_p2": momentum, "bound_hp_bp": bound_hp, "hp_cost_bp": hp_cost}
+
+
 def describe(project_root):
     manifest_path, content_path, world_path = _content_paths(project_root)
     content = json.loads(content_path.read_text(encoding="utf-8"))
     world = json.loads(world_path.read_text(encoding="utf-8"))
+    registry = DemoContent.effect_op_rows(Path(project_root))
     mechanics = {}
     for ability in content["abilities"]:
         mechanics[ability["id"]] = {"status": "Supported", "kind": "delivery",
                                     "slot": ability["id"].split("_")[1].upper(),
                                     "target_mode": ability["target"]["mode"],
                                     "effect_ops": sorted({effect["op"] for effect in ability.get("effects", [])}),
+                                    "momentum_cost_p2": int(ability.get("momentum_cost", {}).get("p2", 0)),
                                     "evidence": CATALOG_EVIDENCE}
     for stat in content["stats"]:
         mechanics[stat["id"]] = {"status": "Supported", "kind": "stat", "evidence": CATALOG_EVIDENCE}
@@ -181,6 +238,9 @@ def describe(project_root):
             "choose_element": list(card.get("choose_element", [])),
             "requires": list(card.get("requires", [])),
             "effect_ops": [effect["op"] for effect in card.get("effects", [])],
+            "fits": [mode for mode in CASTER_DELIVERIES if card_fits(registry, card, mode)],
+            "exclusive": card.get("exclusive"),
+            **_card_costs(card),
             "evidence": CATALOG_EVIDENCE}
     places = sorted(anchor["id"] for anchor in world["anchors"] if anchor["kind"] in PUBLIC_PLACE_KINDS)
     progression = content["progression"]
@@ -197,7 +257,9 @@ def describe(project_root):
         "decisions": {
             "set_delivery": {"description": "build step deliver: a crafted delivery row of that slot replaces the slot's "
                                             "delivery (the production delivery is placed in every empty unlocked slot first); "
-                                            "its build cards that the new delivery cannot carry go back to the library"},
+                                            "its build cards move to the new delivery, those it cannot carry go back to the "
+                                            "library, then the moved ones left without a term, then the newest moved ones "
+                                            "until the skill is castable (ApplySetDelivery)"},
             "empower_host": {"description": "auto-empower only: the side's host (Basic, Q, W, E or D) submitted through the "
                                             "authority's host command when the match starts, instead of the AI's own pick or "
                                             "the scenario-wide empower_host"},
@@ -211,7 +273,9 @@ def describe(project_root):
                                                "keep_points_unspent"},
             "install_card": {"description": "build step install: a stored copy of a level card onto its place (a crafted "
                                             "skill an earlier deliver step placed, the innate D or the body; Y25 with its "
-                                            "element), within the workshop capacity of the supply's level"},
+                                            "element), within the workshop capacity of the supply's level; a build card on a "
+                                            "delivery that carries it, never beside a card it excludes and within a full "
+                                            "momentum bar"},
             "uninstall_card": {"description": "build step uninstall: an installed copy back to the library (any window)"},
             "respec_points": {"description": "build step respec, rest window only: every allocated point back"},
         },
@@ -234,6 +298,7 @@ def describe(project_root):
                                "card_capacity_base": int(content["parameters"]["CARDS.CapacityBase"]),
                                "card_levels_per_slot": int(content["parameters"]["CARDS.LevelsPerSlot"]),
                                "card_offer_every_levels": int(content["parameters"]["CARDS.OfferEveryLevels"]),
+                               "momentum_max_p2": int(content["parameters"]["MOMENTUM.Max"]["p2"]),
                                "opening_points": int(content["parameters"]["GROWTH.OpeningPoints"]),
                                "points_per_level": int(content["parameters"]["GROWTH.PointsPerLevel"]),
                                "stat_design_order": [stat["id"] for stat in
@@ -407,6 +472,121 @@ def _side_build(plan, role):
     return [_build_step(step, f"plan.{role}.build[{index}]") for index, step in enumerate(steps)]
 
 
+def card_excludes(rows, a, b):
+    """LDSkillCraft::Excludes: whether cards a and b never share a skill (连珠炮 against 再来一遍 and 天女散花)."""
+    ops_a, ops_b = (set(rows.get(card, {}).get("effect_ops", ())) for card in (a, b))
+    return bool((ops_a & BARRAGE_OPS and ops_b & REPEAT_OPS) or (ops_b & BARRAGE_OPS and ops_a & REPEAT_OPS))
+
+
+class _Workshop:
+    """A planned side's cards and Q/W/E deliveries as the server holds them (LDProgression). One copy per level card, in the
+    preset's receipt (serial) order, each stored or on its place; an install takes the first stored copy and an uninstall the
+    first installed one (LDEvaluationPolicy FindCard). A crafted skill's legality is what the adapter models of
+    LDSkillCraft: Fits, the displace term, exclusive keys, Excludes and Castable (not the composer's flight bounds nor the
+    other host terms)."""
+
+    def __init__(self, caps, level_cards):
+        self.rows = caps["mechanics"]
+        self.max_p2 = caps["scenarios"]["duel_site"]["parameters"]["momentum_max_p2"]
+        self.copies = [{"card": card, "place": None, "element": None} for card in level_cards]
+        self.placed = {}
+
+    def installed(self):
+        return [copy for copy in self.copies if copy["place"]]
+
+    def stored(self, card):
+        return sum(1 for copy in self.copies if copy["card"] == card and not copy["place"])
+
+    def on(self, skill):
+        return [copy for copy in self.copies if copy["place"] == skill]
+
+    def host_ops(self, skill, cards):
+        ops = set(self.rows.get(skill, {}).get("effect_ops", ()))
+        for card in cards:
+            ops.update(self.rows.get(card, {}).get("effect_ops", ()))
+        return ops
+
+    def offending(self, skill, cards):
+        """LDSkillCraft::Legal: the index of the newest card that misses the displace term (Provided over the blank and every
+        card, its own too), repeats an earlier card's exclusive key or excludes an earlier card; None when legal."""
+        ops = self.host_ops(skill, cards)
+        out = None
+        keys = set()
+        for index, card in enumerate(cards):
+            row = self.rows.get(card, {})
+            missing = "displace" in row.get("requires", ()) and not ops & DISPLACE_OPS
+            repeated = bool(row.get("exclusive")) and row["exclusive"] in keys
+            keys.add(row.get("exclusive"))
+            if missing or repeated or any(card_excludes(self.rows, earlier, card) for earlier in cards[:index]):
+                out = index
+        return out
+
+    def castable(self, skill, cards):
+        """LDSkillCraft::Castable: the blank's and every copy's momentum within a full bar (K12: the health it pays below the
+        whole max HP), the bound health of every copy below the caster's whole health."""
+        cost = self.rows.get(skill, {}).get("momentum_cost_p2", 0)
+        bound = hp_cost = 0
+        for card in cards:
+            row = self.rows.get(card, {})
+            cost += row.get("momentum_cost_p2", 0)
+            bound += row.get("bound_hp_bp", 0)
+            hp_cost += row.get("hp_cost_bp", 0)
+            if bound >= 10000:
+                return False
+        return hp_cost * cost // 100 < 10000 if hp_cost > 0 else cost <= self.max_p2
+
+    def _legal(self, skill):
+        cards = [copy["card"] for copy in self.on(skill)]
+        return self.castable(skill, cards) and self.offending(skill, cards) is None
+
+    def _reclaim_dependents(self, skill):
+        """ProgressionReclaimDependents: the newest offending card goes back to the library until the skill is legal."""
+        while True:
+            copies = self.on(skill)
+            index = self.offending(skill, [copy["card"] for copy in copies])
+            if index is None:
+                return
+            copies[index]["place"] = copies[index]["element"] = None
+
+    def install(self, card, place, element=None):
+        copy = next((copy for copy in self.copies if copy["card"] == card and not copy["place"]), None)
+        if copy:
+            copy["place"], copy["element"] = place, element
+        return copy
+
+    def uninstall(self, card):
+        """ApplyUninstallCard: the cards that needed a term only it gave go back with it."""
+        copy = next((copy for copy in self.copies if copy["card"] == card and copy["place"]), None)
+        if copy:
+            left = copy["place"]
+            copy["place"] = copy["element"] = None
+            if left not in CARD_PLACES:
+                self._reclaim_dependents(left)
+        return copy
+
+    def deliver(self, slot, delivery):
+        """ApplySetDelivery: the slot's cards the new delivery can carry move to it (CardTargetReason: a build card it Fits),
+        the others go back to the library; then the moved cards left missing a term, the newest first
+        (ProgressionReclaimDependents); then, until the skill is castable and legal (ProgressionCraftedCastable), the newest
+        moved build card, then the newest other moved card."""
+        old = self.placed.get(slot)
+        self.placed[slot] = delivery
+        if not old:
+            return
+        mode = self.rows.get(delivery, {}).get("target_mode")
+        for copy in self.on(old):
+            row = self.rows.get(copy["card"], {})
+            if row.get("form") == "build" and mode not in row.get("fits", ()):
+                copy["place"] = copy["element"] = None
+            else:
+                copy["place"] = delivery
+        self._reclaim_dependents(delivery)
+        moved = sorted(self.on(delivery), key=lambda copy: self.rows.get(copy["card"], {}).get("form") == "build")
+        while moved and not self._legal(delivery):
+            last = moved.pop()
+            last["place"] = last["element"] = None
+
+
 def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
     """What a planned build needs, and what duel_site provably cannot give it. Cards come only from the plan's level cards,
     received with the supply at the start of the opening rest; a skill a card names is one an earlier deliver step placed.
@@ -419,14 +599,8 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
     earned = params["opening_points"] + params["points_per_level"] * (level - 1)
     capacity = card_capacity(params, level)
     unlocked = params["open_slots"]
-    # The deliveries the plan placed by each step, by slot.
-    placed = {}
-    received = {}
-    for card in level_cards:
-        received[card] = received.get(card, 0) + 1
-    installed = {}
-    # The build cards each crafted skill holds, in install order.
-    hosted = {}
+    # The plan's cards and deliveries as the server holds them after each step.
+    workshop = _Workshop(caps, level_cards)
     allocated = 0
     field = False
     mechanics, decisions, problems = set(), set(), []
@@ -461,40 +635,43 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
             problem("deliveries change only in a rest (FieldBuild); duel_site's only rest is the opening one")
             continue
         if kind == "install":
-            if installed.get(card, 0) >= received.get(card, 0):
-                problem(f"no stored copy of {card}: the level cards give {received.get(card, 0)}")
-            if sum(installed.values()) >= capacity:
+            if workshop.stored(card) == 0:
+                problem(f"no stored copy of {card}: the level cards give {level_cards.count(card)}")
+            if len(workshop.installed()) >= capacity:
                 problem(f"the workshop of level {level} holds {capacity} cards")
             place = FORM_PLACE.get(row.get("form"))
+            held_here = not place and target not in CARD_PLACES and rows.get(target, {}).get("kind") == "delivery" \
+                and target in workshop.placed.values()
             if place and target != place:
                 problem(f"a {row.get('form')} card goes on the {place}")
             elif not place and (target in CARD_PLACES or rows.get(target, {}).get("kind") != "delivery"):
                 problem(f"a build card names a crafted skill, not {target}")
-            elif not place and target not in placed.values():
+            elif not place and target not in workshop.placed.values():
                 problem(f"cannot prove {target} is held here: place it with an earlier deliver step")
             choices_of = row.get("choose_element", [])
             if bool(choices_of) != ("element" in step):
                 problem(f"{card} {'chooses one of ' + str(choices_of) if choices_of else 'takes no element'}")
             elif "element" in step and step["element"] not in choices_of:
                 problem(f"{card} chooses one of {choices_of}")
-            if not place and "displace" in row.get("requires", ()):
-                ops = set(rows.get(target, {}).get("effect_ops", ()))
-                for held in hosted.get(target, ()):
-                    ops.update(rows.get(held, {}).get("effect_ops", ()))
-                if not ops & DISPLACE_OPS:
-                    problem(f"{card} requires a host that displaces: install a push or pull card on {target} before it")
-            if not place:
-                hosted.setdefault(target, []).append(card)
-            installed[card] = installed.get(card, 0) + 1
+            if held_here and row.get("form") == "build" and rows[target]["target_mode"] not in row.get("fits", ()):
+                problem(f"the {rows[target]['target_mode']} delivery of {target} cannot carry {card} (LDSkillCraft::Fits)")
+            with_card = [copy["card"] for copy in workshop.on(target)] + [card] if not place else []
+            if not place and "displace" in row.get("requires", ()) and not workshop.host_ops(target, with_card) & DISPLACE_OPS:
+                problem(f"{card} requires a host that displaces: install a push or pull card on {target} before it")
+            excluded = next((held for held in with_card[:-1] if card_excludes(rows, held, card)), None)
+            if excluded:
+                problem(f"{card} and {excluded} never share a skill (LDSkillCraft::Excludes: 连珠炮 against 再来一遍 and "
+                        f"天女散花): {target} holds {excluded}")
+            same_key = next((held for held in with_card[:-1] if row.get("exclusive")
+                             and rows.get(held, {}).get("exclusive") == row["exclusive"]), None)
+            if same_key:
+                problem(f"{card} shares its exclusive key {row['exclusive']} with {same_key} on {target}")
+            if held_here and not workshop.castable(target, with_card):
+                problem(f"{card} on {target} costs past a full momentum bar (LDSkillCraft::Castable)")
+            workshop.install(card, place or target, step.get("element"))
         elif kind == "uninstall":
-            if not installed.get(card):
+            if not workshop.uninstall(card):
                 problem(f"no copy of {card} is installed by an earlier step")
-            else:
-                installed[card] -= 1
-                for cards in hosted.values():
-                    if card in cards:
-                        cards.remove(card)
-                        break
         elif kind == "allocate_points":
             wrong = [stat for stat in step["points"] if rows[stat]["kind"] != "stat"]
             if wrong:
@@ -513,10 +690,10 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
                 problem(f"{step['delivery']} is not a crafted delivery of slot {step['slot']}")
             elif slot_index >= unlocked:
                 problem(f"slot {step['slot']} is not unlocked: the opening rest opens only Q")
-            elif placed.get(step["slot"]) == step["delivery"]:
+            elif workshop.placed.get(step["slot"]) == step["delivery"]:
                 problem(f"slot {step['slot']} already holds {step['delivery']}")
             else:
-                placed[step["slot"]] = step["delivery"]
+                workshop.deliver(step["slot"], step["delivery"])
     if keep_unspent and not steps:
         problems.append(f"IllegalDecision: plan.{role}.keep_points_unspent needs a planned build; without one the production "
                         "rule allocates every point")
@@ -755,23 +932,24 @@ def expected_build(step, caps):
             "points": ",".join(str(step["points"].get(stat, 0)) for stat in order) if kind == "allocate_points" else "-"}
 
 
-def planned_cards(steps):
-    """The installed copies a plan ends with, as (card, target kind, target id, element) with their count."""
-    out = {}
+def planned_cards(steps, caps, level_cards):
+    """The installed copies a plan ends with, as (card, target kind, target id, element) with their count: its card and
+    deliver steps replayed as the server applies them (_Workshop: a delivery change moves or reclaims the slot's cards)."""
+    workshop = _Workshop(caps, level_cards)
     for step in steps:
-        if step["step"] not in CARD_STEPS:
-            continue
         if step["step"] == "install":
-            target = step["target"]
-            key = (step["card"], CARD_PLACES.get(target, "Skill"), "" if target in CARD_PLACES else target,
-                   ELEMENTS.get(step.get("element"), "None"))
-            out[key] = out.get(key, 0) + 1
-        else:
-            for key in sorted(out):
-                if key[0] == step["card"] and out[key] > 0:
-                    out[key] -= 1
-                    break
-    return {key: count for key, count in out.items() if count}
+            workshop.install(step["card"], step["target"], step.get("element"))
+        elif step["step"] == "uninstall":
+            workshop.uninstall(step["card"])
+        elif step["step"] == "deliver":
+            workshop.deliver(step["slot"], step["delivery"])
+    out = {}
+    for copy in workshop.installed():
+        target = copy["place"]
+        key = (copy["card"], CARD_PLACES.get(target, "Skill"), "" if target in CARD_PLACES else target,
+               ELEMENTS.get(copy["element"], "None"))
+        out[key] = out.get(key, 0) + 1
+    return out
 
 
 def build_problems(events, ids, plan, contenders, t_out, caps):
@@ -828,7 +1006,7 @@ def build_problems(events, ids, plan, contenders, t_out, caps):
             if card["installed"]:
                 key = (card["id"], card["target_kind"], card["target_id"], card["element"])
                 terminal[key] = terminal.get(key, 0) + 1
-        planned = planned_cards(steps)
+        planned = planned_cards(steps, caps, _level_cards(plan, role))
         if terminal != planned:
             problems.append(f"PlanNotReached: the {role} ends with installed cards {sorted(terminal.items())}, planned "
                             f"{sorted(planned.items())}")

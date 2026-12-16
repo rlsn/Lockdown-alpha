@@ -160,6 +160,7 @@ void ALDGameMode::BeginChase(const TArray<FLDTurfGate>& Gates)
 {
     Chase = FLDChaseFinal();
     Showdown.BoostPadsCm.Reset();
+    Showdown.BoostPadForwards.Reset();
     Showdown.BoostRadiusCm = 0.f;
     const ULDMapRegistry* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     const FLDDemoWorldGeometry* Geometry = Registry ? Registry->GetGeometry() : nullptr;
@@ -248,16 +249,31 @@ void ALDGameMode::BeginChase(const TArray<FLDTurfGate>& Gates)
     const bool bDerived = LDFieldEscort::PlanBoostPads(AuthoredCm, Chase.Routes, RadiusCm,
         [this](const FVector& Aim, FVector& Out) { return ChaseFoot(Aim, Out); }, PadsCm, CaptureCircle.RadiusCm + RadiusCm, GateClearCm,
         LDGameModeChaseDetail::Cm(P.Chase.BoostTwinDetourCm), &Kinds);
+    // P3-C: each pad seated on its road over the field navigation (the route grid): a derived pad slides a little along its
+    // route to where its runway fits centred on walkable ground, every pad takes its road's forward along the slope.
+    if (!bGridRead && !Chase.Routes.IsEmpty())
+    {
+        bGridRead = true;
+        ReadFieldRouteGrid(Turf, Grid);
+    }
+    TArray<LDFieldEscort::FPadSeat> Seats;
+    LDFieldEscort::SeatBoostPads(PadsCm, bDerived ? TConstArrayView<uint8>(Kinds) : TConstArrayView<uint8>(), Chase.Routes, RadiusCm,
+        [&Grid](const FVector2D& At, double NearZ, double ToleranceCm, double& OutZ) { return Grid.HeightAt(At, NearZ, ToleranceCm, OutZ); },
+        bDerived, CaptureCircle.RadiusCm + RadiusCm, GateClearCm, Seats);
     if (bDerived)
     {
         for (int32 Index = 0; Index < PadsCm.Num(); ++Index)
         {
-            Chase.Pads.Add({FName(*FString::Printf(TEXT("derived_boost_%d"), Index)), PadsCm[Index]});
+            Chase.Pads.Add({FName(*FString::Printf(TEXT("derived_boost_%d"), Index)), Seats.IsValidIndex(Index) ? Seats[Index].CentreCm : PadsCm[Index]});
         }
     }
     else { Chase.Pads = MoveTemp(Authored); }
     Chase.PadRadiusCm = Chase.Pads.IsEmpty() ? 0. : RadiusCm;
-    for (const FLDChaseFinal::FPad& Pad : Chase.Pads) { Showdown.BoostPadsCm.Add(Pad.CentreCm); }
+    for (int32 Index = 0; Index < Chase.Pads.Num(); ++Index)
+    {
+        Showdown.BoostPadsCm.Add(Chase.Pads[Index].CentreCm);
+        Showdown.BoostPadForwards.Add(Seats.IsValidIndex(Index) ? Seats[Index].Forward : FVector::ForwardVector);
+    }
     Showdown.BoostRadiusCm = float(Chase.PadRadiusCm);
     for (int32 Index = 0; Index < Chase.Pads.Num(); ++Index)
     {
@@ -267,10 +283,12 @@ void ALDGameMode::BeginChase(const TArray<FLDTurfGate>& Gates)
         if (Routes && Routes->HasSide() && !LDFieldEscort::ForkAlongCm(Routes->Side, Routes->Main, RadiusCm, ForkCm)) { ForkCm = -1.; }
         const auto Off = [&Pad](const TArray<FVector>& Route) { return Route.IsEmpty() ? -1. : LDFieldEscort::DistanceToPolylineCm(Pad.CentreCm, Route); };
         const TCHAR* Kind = !bDerived ? TEXT("authored") : Kinds.IsValidIndex(Index) && Kinds[Index] == 1 ? TEXT("straight") : TEXT("entry");
-        UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_BOOST_PAD id=%s source=%s kind=%s pos=%s main_off_cm=%.0f side_off_cm=%.0f side_along_cm=%.0f side_cm=%.0f fork_along_cm=%.0f"),
+        const LDFieldEscort::FPadSeat Seat = Seats.IsValidIndex(Index) ? Seats[Index] : LDFieldEscort::FPadSeat();
+        UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_BOOST_PAD id=%s source=%s kind=%s pos=%s main_off_cm=%.0f side_off_cm=%.0f side_along_cm=%.0f side_cm=%.0f fork_along_cm=%.0f fwd=%.3f,%.3f,%.3f normal=%.3f,%.3f,%.3f seat_shift_cm=%.0f seat_fits=%d"),
             *Pad.Id.ToString(), bDerived ? TEXT("derived") : TEXT("authored"), Kind, *LDLog::Cm(Pad.CentreCm), Routes ? Off(Routes->Main) : -1.,
             Routes ? Off(Routes->Side) : -1., Routes && Routes->HasSide() ? LDFieldEscort::ProjectAlongCm(Routes->Side, Pad.CentreCm) : -1.,
-            Routes ? Routes->SideCm : -1., ForkCm);
+            Routes ? Routes->SideCm : -1., ForkCm, Seat.Forward.X, Seat.Forward.Y, Seat.Forward.Z, Seat.Normal.X, Seat.Normal.Y, Seat.Normal.Z,
+            Seat.ShiftCm, Seat.bFits ? 1 : 0);
     }
     UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_BOOST_PADS count=%d radius_cm=%.0f state=%s source=%s"), Chase.Pads.Num(), Chase.PadRadiusCm,
         Chase.Pads.IsEmpty() ? TEXT("off") : TEXT("on"), bDerived ? TEXT("derived") : TEXT("authored"));

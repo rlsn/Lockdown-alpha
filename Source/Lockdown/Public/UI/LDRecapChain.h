@@ -2,13 +2,21 @@
 #include "CoreMinimal.h"
 #include "UI/LDHUDModel.h"
 
-class UHorizontalBox;
-class UWidgetTree;
+namespace LDUIPaint { struct FContext; }
 
-// Draws one death recap row (LDHUD::FDamageListView::Chains) as an icon chain into Row, replacing its children: icon
-// nodes are IconSize squares (the imported icon, or the node's glyph on a plain square), text nodes are FontSize chips,
-// an Arrow link draws "→" and a Gap link a wider space. Every node carries its full name as hover text. Display only.
+// The combat death recap panel's painted blocks (display only), at a fixed readable type size that never shrinks to fit:
+// the attacker list (LDHUD::FDamageListView::Attackers: seat dot, name, the health/shield bar of its share, amount and
+// share, its kill tag, then its largest moves as smoky tags), the 控制来源 block (LDHUD::FDeathTimelineView::Sources: seat
+// dot, name, control kind tags, a seconds bar and X.X秒, or a short hint when nothing controlled the player) and the 15 s
+// timeline (only the -15/-10/-5 s and 阵亡 marks and the 100%/50% reference lines; the health area green to red and the
+// shield cyan as steps, the heavy hits marked, the merged per-source control band above, labels that never overlap).
+// Sizes are 1080p px; Scale is the HUD text scale (the list and the block grow with it, the chart keeps its size).
 namespace LDRecapChain
 {
-    LOCKDOWN_API void Fill(UWidgetTree* Tree, UHorizontalBox* Row, const LDHUD::FRecapChain& Chain, float IconSize, int32 FontSize);
+    inline constexpr float TimelineH=150.f;
+    LOCKDOWN_API float AttackersHeight(int32 Rows, float Scale);
+    LOCKDOWN_API float ControlSourcesHeight(int32 Rows, float Scale);
+    LOCKDOWN_API void PaintAttackers(const LDUIPaint::FContext& P, TConstArrayView<LDHUD::FDeathAttackerRow> Rows, float Scale);
+    LOCKDOWN_API void PaintControlSources(const LDUIPaint::FContext& P, TConstArrayView<LDHUD::FDeathControlSource> Sources, float Scale);
+    LOCKDOWN_API void PaintTimeline(const LDUIPaint::FContext& P, const LDHUD::FDeathTimelineView& View);
 }

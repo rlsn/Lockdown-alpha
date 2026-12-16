@@ -2397,8 +2397,9 @@ TArray<const FLDOpponentUnit*> CampMembers(const FContext& C, const FLDOpponentP
 double PointXP(const FContext& C);
 
 // bBehind (Review1-C): the Low and Mid reserve drop to AI.BehindCampReserveHPRatio (SelectCamp's fallback for a body far
-// below the median level when no camp is feasible under the ordinary reserves).
-const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bBehind)
+// below the median level when no camp is feasible under the ordinary reserves). RouteTo (playtest 0.17.0): only a camp whose
+// leash circle the straight walk to RouteTo crosses, rated by the walk it adds to that trip instead of the walk to it.
+const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bBehind, const FVector* RouteTo = nullptr)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_SelectCamp);
     if (OutRate) { *OutRate = 0; }
@@ -2421,6 +2422,7 @@ const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bB
         bool bOk = false;
         int64 ClearMs = 0;
         int64 RewardXP = 0;
+        double LeashCm = 0;
     };
     TMap<FString, FCampValue> Feasible;
     // The species estimates of one tier: every species of that tier, from the same input, stage, correction and reserve,
@@ -2456,10 +2458,13 @@ const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bB
         }
         return 0.;
     };
-    // XP-equivalent per ms of the walk there plus the estimated clear; a zero speed ranks by the clear alone.
-    const auto Rate = [&C, MoveSpeed, &MarkXP, &CommissionXP](const FLDOpponentPOI& POI, const FCampValue& Value)
+    // XP-equivalent per ms of the walk there plus the estimated clear; a zero speed ranks by the clear alone. On a trip to
+    // RouteTo the walk is the detour: there, then on to RouteTo, less the straight walk.
+    const auto Rate = [&C, MoveSpeed, &MarkXP, &CommissionXP, RouteTo](const FLDOpponentPOI& POI, const FCampValue& Value)
     {
-        const double WalkMs = MoveSpeed > 0 ? C.Distance(POI.FootCm) / MoveSpeed * 1000. : 0.;
+        const double WalkCm = RouteTo ? FMath::Max(0., C.Distance(POI.FootCm) + FVector::Dist2D(POI.FootCm, *RouteTo) - C.Distance(*RouteTo))
+            : C.Distance(POI.FootCm);
+        const double WalkMs = MoveSpeed > 0 ? WalkCm / MoveSpeed * 1000. : 0.;
         return (double(Value.RewardXP) + MarkXP(POI) + CommissionXP(POI)) / FMath::Max(1., WalkMs + double(Value.ClearMs));
     };
     const FLDOpponentPOI* Best = nullptr;
@@ -2510,12 +2515,16 @@ const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bB
                 int64 PerMember=0;
                 bOk &= LDCampGrowth::RewardXP(C.Catalog.Get().Parameters,*Monster,Stage,PerMember);
                 Value.RewardXP=PerMember*Monster->CountPerCamp;
+                Value.LeashCm=ToDouble(Monster->LeashRadiusCm);
             }
             Value.bOk=bOk;
             Feasible.Add(POI.MonsterId, Value);
         }
         const FCampValue& Value = Feasible.FindChecked(POI.MonsterId);
         if (!Value.bOk) { continue; }
+        if (RouteTo && FMath::PointDistToSegment(FVector(POI.FootCm.X, POI.FootCm.Y, 0.), FVector(Self.FootCm.X, Self.FootCm.Y, 0.),
+            FVector(RouteTo->X, RouteTo->Y, 0.)) > Value.LeashCm)
+        { continue; }
         const double PoiRate = Rate(POI, Value);
         bool bVisible = false;
         for (const auto* Member : CampMembers(C, POI)) { bVisible |= !Member->bReturning; }
@@ -2550,6 +2559,15 @@ const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
     if (const FLDOpponentPOI* Camp = SelectCampWith(C, OutRate, false)) { return Camp; }
     const int64 Gap = C.Catalog.Get().Parameters.CatchupXPMinLevelGap;
     return Gap > 0 && C.Self.LevelsBehind >= Gap ? SelectCampWith(C, OutRate, true) : nullptr;
+}
+
+// Playtest 0.17.0: the camp on the way to RouteTo (SelectCampWith's RouteTo: its leash circle on the straight walk, rated
+// by the walk it adds), with SelectCamp's fallback for a body far behind.
+const FLDOpponentPOI* WaysideCamp(const FContext& C, const FVector& RouteTo, double& OutRate)
+{
+    if (const FLDOpponentPOI* Camp = SelectCampWith(C, &OutRate, false, &RouteTo)) { return Camp; }
+    const int64 Gap = C.Catalog.Get().Parameters.CatchupXPMinLevelGap;
+    return Gap > 0 && C.Self.LevelsBehind >= Gap ? SelectCampWith(C, &OutRate, true, &RouteTo) : nullptr;
 }
 
 const FLDOpponentUnit* PickCampTarget(const FContext& C, const TArray<const FLDOpponentUnit*>& Members, bool& bAbandon)
@@ -2740,7 +2758,7 @@ void WatchOutput(const FContext& C)
     State.OutputWatchAtMs = C.Now;
 }
 
-enum class EErrand : uint8 { None, Engage, Airdrop, Objective, Dealer, Locker, Hunt, Orb, Escort };
+enum class EErrand : uint8 { None, Engage, Airdrop, Objective, Dealer, Locker, Hunt, Orb, Escort, Wayside };
 
 struct FErrand
 {
@@ -2937,6 +2955,23 @@ FErrand ChooseErrand(const FContext& C)
             Offer(EErrand::Hunt, Rate.GetValue(), Hunt, nullptr);
         }
     }
+    // Playtest 0.17.0 (the human out-farmed every AI several times over): in a quiet window (no objective act open, no rival
+    // worth a fight in reach) a body bound for an errand that is no fight (an airdrop not landed yet, an objective not open
+    // yet, the dealer, a locker) first clears a feasible camp whose leash circle its walk crosses, when that camp's XP per ms
+    // of the walk it adds plus its clear beats the errand's own rate (WaysideCamp). The errand still follows.
+    const bool bActOpen = Public.Objectives.ContainsByPredicate([](const FLDObjectiveView& Each) { return Each.Phase == ELDObjectivePhase::Open; });
+    const bool bQuietErrand = (Best.Kind == EErrand::Airdrop && !Public.bAirdropLanded)
+        || (Best.Kind == EErrand::Objective && Best.View && Best.View->Phase != ELDObjectivePhase::Open)
+        || Best.Kind == EErrand::Dealer || Best.Kind == EErrand::Locker;
+    if (bQuietErrand && !bActOpen && !Rival && (Best.POI || Best.Unit))
+    {
+        double WaysideRate = 0;
+        const FVector Toward = Best.POI ? Best.POI->FootCm : Best.Unit->FootCm;
+        if (const FLDOpponentPOI* Camp = WaysideCamp(C, Toward, WaysideRate); Camp && WaysideRate > Best.Rate)
+        {
+            return FErrand{EErrand::Wayside, WaysideRate, nullptr, Camp};
+        }
+    }
     return Best;
 }
 
@@ -3037,7 +3072,7 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
         && Self.CardOffer->Options.Contains(State.BreakoutCard);
     // Modular skill crafting: the Q/W/E skills are crafted. Every empty unlocked slot takes its best delivery, and once per
     // rest window or living field segment one slot may change to a delivery that carries clearly more of the owned build
-    // cards (SelectDelivery).
+    // cards or that suits the build's stat focus (SelectDelivery, DeliveryScore).
     if (LDProgression::CommandGate(ELDBuildCommandKind::SetDelivery, Context) == ELDGrowthReason::None)
     {
         // One change per window: each rest (1 + RestIndex) and each field segment (10 + FieldSegment).
@@ -4682,6 +4717,39 @@ bool HasCraftedDeliveries(const FLDDemoContentSnapshot& Catalog)
     return true;
 }
 
+// Playtest 0.17.0: the build's stat focus, the stat with strictly the most allocated points, and the delivery it asks for on
+// W or E: strength the targeted strike, physique or thick skin the burst round the body, brains the thrown area, agility the
+// long projectile. False without a single leading stat.
+bool StatFocusMode(const FLDOpponentSelf& Self, const FLDDemoContentDefinitions& Content, ELDDemoTargetMode& OutMode)
+{
+    const FLDDemoStatDefinition* Lead = nullptr;
+    int32 LeadPoints = 0;
+    bool bTied = false;
+    for (const FLDOpponentStatPoints& Row : Self.StatPoints)
+    {
+        if (Row.Points <= 0) { continue; }
+        const FLDDemoStatDefinition* Stat = Content.Stats.FindByPredicate([&Row](const FLDDemoStatDefinition& Each)
+            { return Each.Id.Equals(Row.StatId, ESearchCase::CaseSensitive); });
+        if (!Stat) { continue; }
+        if (Row.Points == LeadPoints) { bTied = true; }
+        else if (Row.Points > LeadPoints)
+        {
+            Lead = Stat;
+            LeadPoints = Row.Points;
+            bTied = false;
+        }
+    }
+    if (!Lead || bTied) { return false; }
+    switch (Lead->GetNativeId())
+    {
+    case ELDDemoStatId::StatStrength: OutMode = ELDDemoTargetMode::Unit; return true;
+    case ELDDemoStatId::StatPhysique: case ELDDemoStatId::StatThickSkin: OutMode = ELDDemoTargetMode::Self; return true;
+    case ELDDemoStatId::StatBrains: OutMode = ELDDemoTargetMode::GroundPoint; return true;
+    case ELDDemoStatId::StatAgility: OutMode = ELDDemoTargetMode::DirectionProjectile; return true;
+    default: return false;
+    }
+}
+
 double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, uint8 Slot, ELDDemoTargetMode Mode)
 {
     const FLDDemoContentDefinitions& Content = Catalog.Get();
@@ -4733,6 +4801,18 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
             { return Each.Id == Other.DefinitionId; });
         if (Row && Row->Target.Mode == Mode) { Score -= .25; }
     }
+    // The stat focus asks for its delivery on W or E, once in the pair: it weighs like one fitting card on the slot, so a
+    // held default gives way to it (past the swap margin) while the cards on a slot still decide.
+    ELDDemoTargetMode Focus = ELDDemoTargetMode::Self;
+    if ((Slot == 1 || Slot == 2) && StatFocusMode(Self, Content, Focus) && Focus == Mode
+        && !Self.Actives.ContainsByPredicate([&Content, Slot, Focus](const FLDOpponentActive& Other)
+        {
+            if (Other.Slot == Slot || (Other.Slot != 1 && Other.Slot != 2)) { return false; }
+            const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate([&Other](const FLDDemoAbilityDefinition& Each)
+                { return Each.Id == Other.DefinitionId; });
+            return Row && Row->Target.Mode == Focus;
+        }))
+    { Score += 2.; }
     return Score;
 }
 
@@ -5726,6 +5806,12 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         return Finish(EMode::Objective, EReason::TakeOrb);
     }
     FLDOpponentBodyIntent Intent;
+    // Playtest 0.17.0: the camp on the way to a quiet errand is the visit FarmBody walks to and clears (ChooseErrand).
+    if (const FLDOpponentPOI* Camp = Errand.Kind == EErrand::Wayside ? Errand.POI : nullptr; Camp && State.VisitPOI != Camp->Id)
+    {
+        EndVisit(State);
+        State.VisitPOI = Camp->Id;
+    }
     if (FarmBody(C, Intent))
     {
         Body(Intent);
