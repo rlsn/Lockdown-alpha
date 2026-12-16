@@ -94,6 +94,15 @@ public:
     // flags): 回春's jade ring and 补一脚's orange chase ring follow the body at its feet while their bit lasts.
     void SetCardAuras(uint8 CueFlags) { CardAuras = CueFlags & LDObservation::CardAuraMask; }
     uint8 GetCardAuras() const { return CardAuras; }
+    // P1-D 免控霸体: the body is in its hard-control immunity (LDObservation::HoldsControlImmunity of its cue flags; the own
+    // body's from its own flags): it wears the amber shell and hexagon anchor plate (LDHitVfx::ImmuneLookOf) and a knock-back
+    // shows no flinch clip or lean.
+    void SetControlImmune(bool bImmune) { bControlImmune = bImmune; }
+    bool IsControlImmune() const { return bControlImmune; }
+    // P1-D 迷雾消隐剪影: the owner of this shown body stops presenting it now (it left the local player's sight); a cold
+    // grey-blue silhouette of its current pose that belongs to no body slides along Velocity (its last presented velocity)
+    // and fades (LDHitVfx::FogSilhouetteOf). Nothing when the body cannot show an impact now.
+    void LeaveFogSilhouette(const FVector& Velocity) const;
     // The combo step (1..3) of the shown basic attack (FLDObservedUnitView::ActionComboStep; the own body's from its
     // projection): its slash shape and, on the third, the finisher's hit tier. 0 shows the first stage's shape.
     void SetComboStep(uint8 Step) { ComboStep = Step; }
@@ -183,6 +192,11 @@ private:
     static constexpr int32 CardAuraLooks = 2;
     uint8 CardAuras = 0;
     UPROPERTY() TObjectPtr<UNiagaraComponent> CardAuraEffects[CardAuraLooks];
+    // P1-D 免控霸体 (SetControlImmune): when the amber shell next pulses, and the hexagon plate at the feet (made on first use).
+    bool bControlImmune = false;
+    double ImmuneShellAt = -1;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ImmuneBase;
+    void UpdateImmuneStance(bool bShow, const FVector& Feet, float EffectScale);
     UPROPERTY() TObjectPtr<UNiagaraComponent> DashTrail;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ChargeEffect;
     double ChargeEffectOnset = -1.;

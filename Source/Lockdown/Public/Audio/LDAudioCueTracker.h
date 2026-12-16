@@ -44,7 +44,9 @@ public:
     // A timed field segment and the final field tick on each of their last whole seconds, the first with the ending warning.
     static constexpr int32 FieldCountdownTicks = 10;
     // FB-05: a server refusal of an own slot press sounds the reject cue at most this often, so a held key cannot spam it.
-    static constexpr double RejectRepeatSeconds = 0.5;
+    // P1-B (user-approved 120 ms): short enough that every deliberate re-press is heard, played as the muffled thud
+    // (LDAudioFeel::RefusalThud).
+    static constexpr double RejectRepeatSeconds = 0.12;
 
     void Observe(const FLDAudioFrame& Frame, TArray<ELDAudioCue>& Out);
     void ObserveCombatReceipt(const FLDCombatActionReceipt& Receipt, uint32 OwnMatch, uint32 OwnLife, TArray<ELDAudioCue>& Out);

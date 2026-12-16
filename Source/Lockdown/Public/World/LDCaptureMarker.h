@@ -18,8 +18,15 @@ namespace LDGroundRing
 {
     // Constructor-time: the ring component on the cooked engine cube with every gameplay influence off.
     LOCKDOWN_API UInstancedStaticMeshComponent* Create(AActor& Owner, FName Name);
-    // Lays the chords of a closed circle of RadiusCm around the owner's origin; false when it cannot be drawn.
+    // Lays the chords of a closed circle of RadiusCm around the owner's origin; false when it cannot be drawn. P1-C: the ring
+    // is laid inside the circle, its painted outer edge exactly RadiusCm (the approved boundary a body inside reads).
     LOCKDOWN_API bool Lay(UInstancedStaticMeshComponent* Ring, double RadiusCm);
+    // The chord instances Lay places for RadiusCm (engine-cube transforms round the origin); false (none) when it cannot be drawn.
+    LOCKDOWN_API bool ChordTransforms(double RadiusCm, TArray<FTransform>& Out);
+    // The farthest painted point of such chords from the origin in plan (cm).
+    LOCKDOWN_API double OuterEdgeCm(TConstArrayView<FTransform> Chords);
+    // The centre line of the band laid inside RadiusCm (its outer edge less half its width): where its glow sits.
+    LOCKDOWN_API double BandCentreCm(double RadiusCm);
     // Tints the ring with the generated character material; false with a reason when it is missing.
     LOCKDOWN_API bool Paint(AActor& Owner, UInstancedStaticMeshComponent& Ring, UMaterialInstanceDynamic*& OutPaint, FString& Error);
     LOCKDOWN_API bool IsPresentationOnly(const UPrimitiveComponent* Component);

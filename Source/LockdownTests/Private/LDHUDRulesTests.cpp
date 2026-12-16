@@ -1341,7 +1341,8 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             const FString TwoLine=Line(Two,TEXT("流血每层每跳 "));
             // Phase 2E 同名双卡: the second copy adds 65%.
             TestTrue(At+TEXT(": two copies add one and 65%: ")+TwoLine,TwoLine.StartsWith(FString(TEXT("流血每层每跳 "))+Whole(Total+Total/10000*6500+Total%10000*6500/10000)+TEXT(" = ")));
-            TestTrue(At+TEXT(": two copies say ×2 and the 65% share"),Two.Stack==TEXT("叠加 ×2 · 第2张起按 65%"));
+            TestTrue(At+TEXT(": two copies say ×2 and the 65% share as the amber 折算 badge with the copies' total"),
+                Two.Stack==TEXT("叠加 ×2 · 第2张起【折算 ×65% → 合计 ×1.65】"));
             const LDHUD::FCardFormula Off=LDHUD::CardFormula(&Content,Id,Stats,2,&SelfTarget);
             TestTrue(At+TEXT(": a 非攻击 place shows no bleed number"),Line(Off,TEXT("流血每层每跳")).IsEmpty());
             TestTrue(At+TEXT(": a 非攻击 place says the damage does not apply"),
@@ -1649,9 +1650,19 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const auto Chance=[&](){return FString::Join(LDHUD::CardFormula(&Content,TEXT("card_hands_first"),Hands,1).Lines,TEXT(" "));};
         TestTrue(TEXT("Extra hits read the uncapped rate and the next full step"),Chance().Contains(TEXT("几率是 10%"))&&Chance().Contains(TEXT("还差 0.1 次/秒")));
         Hands.bHeavyMalletInstalled=true;
-        TestTrue(TEXT("Mallet scales the actual chance"),Chance().Contains(TEXT("同装：2.5%")));
+        TestTrue(TEXT("Mallet scales the actual chance, behind the amber 折算 badge"),Chance().Contains(TEXT("同装：【折算 ×25% → 2.5%】")));
         Hands.AttackSpeedUncappedP2=19999;
-        TestTrue(TEXT("A partial step earns nothing"),Chance().Contains(TEXT("同装：0%"))&&Chance().Contains(TEXT("还差 0.0001 次/秒")));
+        TestTrue(TEXT("A partial step earns nothing"),Chance().Contains(TEXT("同装：【折算 ×25% → 0%】"))&&Chance().Contains(TEXT("还差 0.0001 次/秒")));
+        {
+            // P1-E: 千斤重锤 alone names the pairing share; with 先出手 on the body its conversion wears the amber 折算 badge
+            // with the folded per-percent share.
+            LDHUD::FCardStats Paired=L1;Paired.bHandsFirstInstalled=true;
+            const FString Alone=FString::Join(LDHUD::CardFormula(&Content,TEXT("card_heavy_mallet"),L1,1).Lines,TEXT(" "));
+            const FString Both=FString::Join(LDHUD::CardFormula(&Content,TEXT("card_heavy_mallet"),Paired,1).Lines,TEXT(" "));
+            TestTrue(TEXT("Alone, 千斤重锤 says the pairing share without a badge: ")+Alone,!Alone.Contains(TEXT("【折算"))&&Alone.Contains(TEXT("同装时按 25%")));
+            TestTrue(TEXT("Paired, 千斤重锤's conversion folds behind the badge: ")+Both,Both.Contains(TEXT("已和"))
+                &&Both.Contains(TEXT("【折算 ×25% → 每 1% +")));
+        }
         Says(TEXT("card_hang_on"),TEXT("15%"));
         Says(TEXT("build_contagion"),TEXT("2 跳"));
         Says(TEXT("build_refresh"),TEXT("85%"));
@@ -4781,6 +4792,13 @@ bool FLDHUDBasicBreakdownTest::RunTest(const FString& Parameters)
     const LDHUD::FBreakdownRow* OverMallet=Card(Overcap,TEXT("card_heavy_mallet"));
     TestTrue(TEXT("千斤重锤 converts the speed above the cap"),CappedMallet&&OverMallet&&OverMallet->AmountP2>CappedMallet->AmountP2);
     TestTrue(TEXT("The rate line still reads the capped speed"),Overcap.PerSecondDetail.Contains(TEXT("1.50")));
+    // P1-E: with 先出手 beside it, 千斤重锤's row says its conversion folds (the 折算 badge in its detail).
+    TestFalse(TEXT("Alone, the mallet row has no 折算 badge"),OverMallet&&OverMallet->Detail.Contains(TEXT("【折算")));
+    Install(TEXT("card_hands_first"));
+    const LDHUD::FDamageBreakdown Paired=LDHUD::BasicDamageBreakdown(Content,Build,Over);
+    const LDHUD::FBreakdownRow* PairedMallet=Card(Paired,TEXT("card_heavy_mallet"));
+    TestTrue(TEXT("Paired, the mallet row wears the 折算 badge"),PairedMallet
+        &&PairedMallet->Detail.EndsWith(LDHUD::FoldBadge(Content.Parameters.Cards.MalletHandsShareBp)));
     return true;
 }
 
@@ -4929,5 +4947,58 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
     const LDHUD::FLiveSkillTooltip Folded=LDHUD::EvaluateLiveSkillTooltip(Shown,In,Ctx,&Build,&Own,&Content,false);
     TestTrue(TEXT("Folded, the panel is empty and the footer offers it"),Folded.FormulaLines.IsEmpty()&&!Folded.FooterHint.IsEmpty()
         &&Folded.FinalPrimaryDamageP2==Tip.FinalPrimaryDamageP2);
+    // P1-E: a second copy of one card folds by CARDS.DuplicateCopyShare: the popup's corner chip says so (folded formulas too)
+    // and the card's head line wears the amber badge with the copies' total; one copy wears neither.
+    {
+        TestTrue(TEXT("One copy folds nothing"),Tip.FoldCorner.IsEmpty()&&!Tip.FormulaLines.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("【折算"));}));
+        FLDProgressionView Twice=Build;
+        FLDCardInstanceView Again=Charge;Again.Serial=2;Twice.Cards.Add(Again);
+        const LDHUD::FLiveSkillTooltip Doubled=LDHUD::EvaluateLiveSkillTooltip(Shown,In,Ctx,&Twice,&Own,&Content,true);
+        const LDHUD::FLiveSkillTooltip DoubledShut=LDHUD::EvaluateLiveSkillTooltip(Shown,In,Ctx,&Twice,&Own,&Content,false);
+        TestEqual(TEXT("A second copy puts the 折算 chip in the popup's corner"),Doubled.FoldCorner,FString(TEXT("折算 ×65%")));
+        TestEqual(TEXT("The chip shows without the formulas too"),DoubledShut.FoldCorner,Doubled.FoldCorner);
+        const FString Badge=LDHUD::CopyFoldBadge(2,0,Content.Parameters.Cards.DuplicateCopyShareBp);
+        const int32 HeadAt=Doubled.FormulaLines.IndexOfByPredicate([&Badge](const FString& Line){return Line.Contains(TEXT("」×2"))&&Line.EndsWith(Badge);});
+        TestTrue(TEXT("The doubled card's head line wears the badge with the copies' total"),!Badge.IsEmpty()&&HeadAt!=INDEX_NONE
+            &&Doubled.FormulaKinds[HeadAt]==LDHUD::EFormulaKind::Head);
+        if(HeadAt!=INDEX_NONE)
+        {
+            TestTrue(TEXT("Marked up, the badge takes the amber fold style inside the head line"),
+                LDHUD::FormulaMarkup(Doubled.FormulaLines[HeadAt],TEXT("head")).EndsWith(TEXT("<fold>")+Badge+TEXT("</>")));
+        }
+    }
+    return true;
+}
+
+// P1-E 折算角标: the badge text, its one amber run inside a formula line, and the copies' total (a recipe's own copies whole).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDFoldBadgeTest,"Lockdown.Rules.HUDFoldBadge",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDFoldBadgeTest::RunTest(const FString& Parameters)
+{
+    TestEqual(TEXT("The share alone"),LDHUD::FoldBadge(2500),FString(TEXT("【折算 ×25%】")));
+    TestEqual(TEXT("The share and the value it folds to"),LDHUD::FoldBadge(2500,TEXT("2.5%")),FString(TEXT("【折算 ×25% → 2.5%】")));
+    TestEqual(TEXT("Two copies: the second adds 65%"),LDHUD::CopyFoldBadge(2,0,6500),FString(TEXT("【折算 ×65% → 合计 ×1.65】")));
+    TestEqual(TEXT("Three copies: two fold"),LDHUD::CopyFoldBadge(3,0,6500),FString(TEXT("【折算 ×65% → 合计 ×2.3】")));
+    TestTrue(TEXT("One copy, or the copies a recipe asks for, fold nothing"),LDHUD::CopyFoldBadge(1,0,6500).IsEmpty()
+        &&LDHUD::CopyFoldBadge(2,2,6500).IsEmpty());
+    TestEqual(TEXT("Past the recipe's copies the rest fold"),LDHUD::CopyFoldBadge(3,2,6500),FString(TEXT("【折算 ×65% → 合计 ×2.65】")));
+    const FString Line=TEXT("当前和「千斤重锤」同装：【折算 ×25% → 2.5%】。单装时：10%。");
+    const TArray<LDHUD::FCardRun> Runs=LDHUD::FormulaRuns(Line);
+    const LDHUD::FCardRun* Fold=Runs.FindByPredicate([](const LDHUD::FCardRun& Run){return Run.Ink==LDHUD::ECardInk::Fold;});
+    TestTrue(TEXT("The badge is one amber term run, value included"),Fold&&Fold->bTerm&&Fold->Text==TEXT("【折算 ×25% → 2.5%】")
+        &&Runs.FilterByPredicate([](const LDHUD::FCardRun& Run){return Run.Ink==LDHUD::ECardInk::Fold;}).Num()==1);
+    FString Joined;
+    for(const LDHUD::FCardRun& Run:Runs){Joined+=Run.Text;}
+    TestEqual(TEXT("The runs keep the whole line"),Joined,Line);
+    TestEqualSensitive(TEXT("Marked up, the badge takes the fold style and the rest its kind's"),
+        LDHUD::FormulaMarkup(TEXT("叠加 ×2 · 【折算 ×65% → 合计 ×1.65】"),TEXT("card")),
+        FString(TEXT("<card>叠加 ×2 · </><fold>【折算 ×65% → 合计 ×1.65】</>")));
+    TestTrue(TEXT("An unclosed bracket stays plain text"),!LDHUD::FormulaRuns(TEXT("【折算 ×25%")).ContainsByPredicate(
+        [](const LDHUD::FCardRun& Run){return Run.Ink==LDHUD::ECardInk::Fold;}));
+    // The wrap never breaks inside the badge.
+    const auto Count=[](const FString& Piece){return float(Piece.Len());};
+    bool bWhole=false;
+    for(const FString& Piece:LDHUD::WrapFormulaLine(TEXT("  第三拳伤害 +1% · 已和先出手同装【折算 ×25% → 每 1% +0.5%】 · 最多 +60%"),24.f,Count))
+    {bWhole|=Piece.Contains(TEXT("【折算 ×25% → 每 1% +0.5%】"));}
+    TestTrue(TEXT("A wrapped line keeps the badge whole"),bWhole);
     return true;
 }

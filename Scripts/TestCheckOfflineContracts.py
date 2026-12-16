@@ -112,6 +112,18 @@ class OfflineContractTests(unittest.TestCase):
                 del gate.ALLOWED_REMOVED_TESTS["Lockdown.Rules.Keep"]
             self.assertEqual(gate.check_removed_tests(root, "no-such-base"), [])
 
+    def test_runtime_label_loads_fail(self):
+        loads = {
+            "Source/Lockdown/Private/A.cpp": 'const UPrimaryAssetLabel* Label = LoadObject<UPrimaryAssetLabel>(nullptr, Path);',
+            "Source/Lockdown/Private/B.cpp": "static const TSoftObjectPtr<UPrimaryAssetLabel> Binding(Path);",
+            "Source/Lockdown/Private/C.cpp": '#include "Engine/PrimaryAssetLabel.h"',
+        }
+        self.assertEqual(len(gate.check_runtime_labels(loads)), 3)
+        named = {"Source/Lockdown/Public/D.h": "// UPrimaryAssetLabel::UpdateAssetBundleData re-registers rules (PrimaryAssetLabel:x)",
+                 "Source/Lockdown/Private/E.cpp": 'RuntimeLabelLayers(TEXT("特效_玩家阵亡"), Layers);'}
+        self.assertEqual(gate.check_runtime_labels(named), [])
+        self.assertFalse(any(path.startswith(gate.RUNTIME_LABEL_EXEMPT) for path in gate.runtime_sources(gate.ROOT)))
+
     def test_repository_contracts_pass_fast(self):
         self.assertEqual(gate.run(gate.ROOT, "origin/main", skip_git=True), [])
 

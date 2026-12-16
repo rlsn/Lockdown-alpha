@@ -81,6 +81,8 @@ constexpr uint32 NearZoomFixtureSchema = 12;
     // Schema 25 predates the SFX and interface volumes.
     constexpr uint32 BuslessFixtureSchema = 25;
     constexpr uint32 AmbiencelessFixtureSchema = 27;
+    // Schema 29 predates the ground-overreach rule (P1-B).
+    constexpr uint32 OverreachlessFixtureSchema = 29;
 
     TArray<uint8> FixtureBytes(const ULDControlSettings& Values, uint32 Schema = ULDControlSettings::CurrentSchema, uint8 Edge = 1, bool Extra = false)
     {
@@ -115,6 +117,7 @@ constexpr uint32 NearZoomFixtureSchema = 12;
         }
         if (Schema > BuslessFixtureSchema) { float Sfx = Values.SfxVolume, Ui = Values.UiVolume; Payload << Sfx << Ui; }
         if (Schema > AmbiencelessFixtureSchema) { float Ambience = Values.AmbienceVolume; Payload << Ambience; }
+        if (Schema > OverreachlessFixtureSchema) { uint8 Overreach = uint8(Values.GroundOverreach); Payload << Overreach; }
         Payload << Count;
         for (const auto& Pair : Values.Bindings)
         {
@@ -2108,6 +2111,28 @@ bool FLDLocalSettingsSkillEMigrationTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("The refused rebind changes nothing"), TwinKeys.Settings->Key(TEXT("Pick1")) == PickBefore
             && TwinKeys.Settings->Key(TEXT("Stop")) == EKeys::Seven && TwinKeys.Settings->Valid());
     }
+
+    // P1-B: schema 29 predates the ground-overreach rule: it migrates with 智能分化 and keeps everything else; the current schema
+    // keeps a chosen rule, and a stored value outside the three is a corrupt file.
+    Values->ResetBindings();
+    Values->GroundOverreach = ELDGroundOverreach::ApproachAll;
+    Values->SfxVolume = .4f;
+    Write(FixtureBytes(*Values, OverreachlessFixtureSchema, 0));
+    const auto OverreachDefault = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    TestTrue(TEXT("Schema 29 migrates with the smart overreach rule and keeps the other preferences"),
+        OverreachDefault.Status == ELDLocalSettingsLoadStatus::Migrated && OverreachDefault.Settings
+        && OverreachDefault.Settings->GetGroundOverreach() == ELDGroundOverreach::Smart && OverreachDefault.Settings->SfxVolume == .4f
+        && OverreachDefault.Message.Contains(TEXT("智能分化")));
+    Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0));
+    const auto OverreachKept = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    TestTrue(TEXT("The current schema keeps the chosen overreach rule"),
+        OverreachKept.Status == ELDLocalSettingsLoadStatus::Loaded && OverreachKept.Settings
+        && OverreachKept.Settings->GetGroundOverreach() == ELDGroundOverreach::ApproachAll);
+    Values->GroundOverreach = ELDGroundOverreach::Count;
+    Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0));
+    TestTrue(TEXT("An unknown stored overreach rule is a corrupt file"),
+        ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
+    Values->GroundOverreach = ELDGroundOverreach::Smart;
     return true;
 }
 
@@ -2150,7 +2175,7 @@ bool FLDLocalSettingsCameraZoomTest::RunTest(const FString& Parameters)
     FLocalSettingsFixture Fixture(*this);
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     const auto* Character = GetDefault<ALDCharacter>();
-    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 29);
+    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 30);
     TestEqual(TEXT("A new player starts at the approved 2250 cm"), Applied->Zoom, 2250.f);
     TestEqual(TEXT("The native body uses the same default arm"), Character->CameraArm->TargetArmLength, Applied->Zoom);
     TestEqual(TEXT("The FOV remains 55 degrees"), Character->Camera->FieldOfView, 55.f);

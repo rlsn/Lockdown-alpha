@@ -49,6 +49,7 @@
 - 每个 AI 都放过技能卡面且经验有增长。
 
 `LogLD*: Warning: LD_*` 一类的游戏告警（如营地回位受阻 `LD_CAMP_RETURN_DEAD_END`、Boss 寻路被拒 `LD_BOSS_PATH_REJECTED`）按标识计数并列出，不判失败。
+引擎错误行照常判失败：历史上的 `LogAssetManager: Error: Duplicate Rule overrides found for asset PrimaryAssetLabel:特效_方向技能_飞行`（以及界面覆盖里的 `特效_玩家阵亡`）来自运行时反复同步加载标签资产（P1-E 已改为只读注册表里的层，见 [VFX](VFX.md)），由 `CheckOfflineContracts.py` 的运行时标签加载检查防止回归。
 等级、击杀数、胜者与任何平衡数值都不判；它只有 Host 一个进程，没有远端连接，不能代替真实拥有连接的满房检查（不带 `-BotMatch` 的原入口）。
 
 ### 数据导入测试组

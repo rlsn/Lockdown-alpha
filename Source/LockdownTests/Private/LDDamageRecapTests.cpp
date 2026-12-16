@@ -926,8 +926,8 @@ bool FLDDamageRecapTimelineViewTest::RunTest(const FString& Parameters)
     LDDamageRecap::Timeline(Log, Controls, TimelineDeath, TimelineWindow, TimelineVictim, Recap.Assisters, Recap.Hits, Recap.Controls);
 
     const LDHUD::FDamageListView List = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
-    TestEqual(TEXT("The heading reads taken, shield-absorbed and controlled time (overlaps once)"), List.Heading,
-        FString(TEXT("近 15 秒　承受 980　护盾吸收 120　被控 2.3 秒")));
+    TestEqual(TEXT("The heading reads taken, shield-absorbed, health really lost and controlled time (overlaps once)"), List.Heading,
+        FString(TEXT("近 15 秒　承受 980　护盾吸收 120　实扣生命 860　被控 2.3 秒")));
     TestTrue(TEXT("Attacker rows: the killer and the assister tagged, the camp rider last"), List.Rows.Num() == 3
         && List.Rows[0].StartsWith(TEXT("老王 682")) && List.Rows[0].EndsWith(TEXT("击杀"))
         && List.Rows[1].StartsWith(TEXT("阿强 238")) && List.Rows[1].EndsWith(LDTerms::Assist) && List.Rows[2].StartsWith(TEXT("monster_rider 60")));
@@ -966,6 +966,107 @@ bool FLDDamageRecapTimelineViewTest::RunTest(const FString& Parameters)
     const UFunction* Rpc = ALDPlayerController::StaticClass()->FindFunctionByName(TEXT("ClientDeathRecap"));
     TestTrue(TEXT("The recap, timeline included, is a reliable client RPC to the owning connection only"),
         Rpc && Rpc->HasAllFunctionFlags(FUNC_Net | FUNC_NetClient | FUNC_NetReliable) && !Rpc->HasAnyFunctionFlags(FUNC_NetMulticast));
+    return true;
+}
+
+// P1-E honest ledger: each attacker line carries the health its hits really took (the fatal overkill excluded) and the
+// shield they broke; over one death the health adds up to what the dead life had before the window, never to the overkill
+// total. Every attacker row draws its twin-lane bar on one scale, and the last hit's attacker gets the 致命 diamond.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDamageRecapLedgerTest, "Lockdown.Rules.DamageRecap.Ledger",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDamageRecapLedgerTest::RunTest(const FString& Parameters)
+{
+    const FLDCombatSourceRef Basic = Source(ELDCombatSourceKind::Basic);
+    const FLDCombatSourceRef Bolt = Source(ELDCombatSourceKind::Learned, TEXT("ability_bolt"));
+    constexpr int64 HealthBeforeP2 = 50000, ShieldBeforeP2 = 8000;
+    TArray<FLDDamageSample> Log;
+    // Helper's hit is resisted: 6000 of damage drain all 8000 of the shield. The camp bite takes 20000 of health. The killer's
+    // bolt lands 100000 on the last 30000: 70000 of it is overkill.
+    LDDamageRecap::Record(Log, Line(Helper, Basic, 6000), TimelineDeath - 10000, TimelineWindow, 6000, HealthBeforeP2, 0, 0, ShieldBeforeP2);
+    LDDamageRecap::Record(Log, Line(FGuid(), Basic, 20000, TEXT("monster_low")), TimelineDeath - 5000, TimelineWindow, 0, 30000, 0, 20000, 0);
+    LDDamageRecap::Record(Log, Line(Killer, Bolt, 100000), TimelineDeath, TimelineWindow, 0, 0, 0, 30000, 0);
+    FLDDeathRecapView Recap;
+    Recap.Match = 3;
+    Recap.Life = 2;
+    Recap.WindowMs = TimelineWindow;
+    Recap.Killer = Killer;
+    Recap.Assisters = {Helper};
+    Recap.MaxHealthP2 = HealthBeforeP2;
+    LDDamageRecap::Summarize(Log, TimelineDeath, TimelineWindow, Recap.Lines);
+    LDDamageRecap::Timeline(Log, {}, TimelineDeath, TimelineWindow, TimelineVictim, Recap.Assisters, Recap.Hits, Recap.Controls);
+    int64 DamageP2 = 0, HealthLostP2 = 0, ShieldBrokenP2 = 0;
+    bool bLedger = true;
+    for (const FLDDamageLine& Each : Recap.Lines)
+    {
+        DamageP2 += Each.DamageP2;
+        HealthLostP2 += Each.HealthLostP2;
+        ShieldBrokenP2 += Each.ShieldBrokenP2;
+        bLedger &= Each.HasLedger();
+    }
+    TestTrue(TEXT("Every summarized line carries its ledger"), bLedger && Recap.Lines.Num() == 3);
+    TestEqual(TEXT("The health lost adds up to the health the dead life had, overkill excluded"), HealthLostP2, HealthBeforeP2);
+    TestEqual(TEXT("The shield broken adds up to the whole pool, resistance not taken off"), ShieldBrokenP2, ShieldBeforeP2);
+    TestTrue(TEXT("The committed damage still counts the overkill"), DamageP2 == 126000 && Recap.Lines.Num() == 3
+        && Recap.Lines[0].Contender == Killer && Recap.Lines[0].DamageP2 == 100000 && Recap.Lines[0].HealthLostP2 == 30000);
+    FString Error;
+    TestTrue(TEXT("A ledgered recap is a valid list"), LDDamageRecap::ValidateLines(Recap.Lines, Error));
+    {
+        TArray<FLDDamageLine> Bad = Recap.Lines;
+        Bad[0].HealthLostP2 = Bad[0].DamageP2 + 1;
+        TestFalse(TEXT("More health lost than damage is refused"), LDDamageRecap::ValidateLines(Bad, Error));
+        Bad = Recap.Lines;
+        Bad[1].ShieldBrokenP2 = -2;
+        TestFalse(TEXT("A negative ledger other than unknown is refused"), LDDamageRecap::ValidateLines(Bad, Error));
+    }
+    {
+        // Samples without the pools' amounts (older callers) fall back to the mitigated split of the damage.
+        TArray<FLDDamageSample> Plain;
+        LDDamageRecap::Record(Plain, Line(Killer, Basic, 5000), TimelineDeath, TimelineWindow, 2000);
+        TArray<FLDDamageLine> Lines;
+        LDDamageRecap::Summarize(Plain, TimelineDeath, TimelineWindow, Lines);
+        TestTrue(TEXT("An unknown ledger reads the shield share and the rest as health"), Lines.Num() == 1
+            && Lines[0].ShieldBrokenP2 == 2000 && Lines[0].HealthLostP2 == 3000);
+    }
+
+    FLDLobbyView Lobby;
+    for (const TPair<FGuid, const TCHAR*>& Each : {TPair<FGuid, const TCHAR*>(TimelineVictim, TEXT("我")),
+        TPair<FGuid, const TCHAR*>(Killer, TEXT("老王")), TPair<FGuid, const TCHAR*>(Helper, TEXT("阿强"))})
+    {
+        FLDLobbyMember& Row = Lobby.Members.AddDefaulted_GetRef();
+        Row.ContenderId = Each.Key;
+        Row.Name = Each.Value;
+    }
+    FLDOwnerState Own;
+    Own.Match = 3;
+    Own.Life = 2;
+    Own.ContenderId = TimelineVictim;
+    Own.LifePhase = ELDLifePhase::Dead;
+    const LDHUD::FDamageListView View = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
+    TestEqual(TEXT("The heading adds the health really lost beside the overkill-inclusive total"), View.Heading,
+        FString(TEXT("近 15 秒　承受 1260　护盾吸收 60　实扣生命 500")));
+    TestTrue(TEXT("Each row reads what it broke and what it really took; the last hit is 致命"), View.Rows.Num() == 3
+        && View.Rows[0] == TEXT("老王 1000 · 破盾 0 扣血 300 · 【致命】 · ability_bolt 1000 · 击杀")
+        && View.Rows[1] == FString::Printf(TEXT("monster_low 200 · 破盾 0 扣血 200 · %s 200"), LDTerms::BasicAttack)
+        && View.Rows[2] == FString::Printf(TEXT("阿强 60 · 破盾 80 扣血 0 · %s 60 · %s"), LDTerms::BasicAttack, LDTerms::Assist));
+    using LDHUD::ERecapNode;
+    const auto Find = [](const LDHUD::FRecapChain& Chain, ERecapNode Kind) { return Chain.Nodes.FindByPredicate([Kind](const LDHUD::FRecapNode& Node) { return Node.Kind == Kind; }); };
+    TestTrue(TEXT("Every attacker row draws its bar right after its total"), View.Chains.Num() == 3
+        && View.Chains[0].Nodes.Num() == 7 && View.Chains[0].Nodes[2].Kind == ERecapNode::Ledger && View.Chains[0].Nodes[2].Link == LDHUD::ERecapLink::Gap
+        && View.Chains[1].Nodes[2].Kind == ERecapNode::Ledger && View.Chains[2].Nodes[2].Kind == ERecapNode::Ledger);
+    TestTrue(TEXT("The 致命 diamond sits beside the last hit's bar, on no other row"), View.Chains.Num() == 3
+        && View.Chains[0].Nodes[3].Kind == ERecapNode::Fatal && View.Chains[0].Nodes[3].Link == LDHUD::ERecapLink::None
+        && !Find(View.Chains[1], ERecapNode::Fatal) && !Find(View.Chains[2], ERecapNode::Fatal));
+    float HealthShares = 0.f;
+    for (const LDHUD::FRecapChain& Chain : View.Chains) { if (const LDHUD::FRecapNode* Bar = Find(Chain, ERecapNode::Ledger)) { HealthShares += Bar->HealthShare; } }
+    TestTrue(TEXT("Both lanes share one scale: the red lanes fill the life once, the cyan lane is the broken pool"), View.Chains.Num() == 3
+        && FMath::IsNearlyEqual(HealthShares, 1.f, 1e-4f) && FMath::IsNearlyEqual(View.Chains[0].Nodes[2].HealthShare, .6f, 1e-4f)
+        && FMath::IsNearlyEqual(View.Chains[0].Nodes[2].ShieldShare, 0.f) && FMath::IsNearlyEqual(View.Chains[2].Nodes[2].ShieldShare, .16f, 1e-4f)
+        && FMath::IsNearlyEqual(View.Chains[2].Nodes[2].HealthShare, 0.f));
+    FLDDeathRecapView Legacy = Recap;
+    for (FLDDamageLine& Each : Legacy.Lines) { Each.HealthLostP2 = Each.ShieldBrokenP2 = -1; }
+    const LDHUD::FDamageListView Old = LDHUD::DeathRecap(Legacy, Own, Lobby, nullptr);
+    TestTrue(TEXT("Without a ledger the rows keep their plain form and draw no bar"), Old.Chains.Num() == 3
+        && !Find(Old.Chains[0], ERecapNode::Ledger) && !Find(Old.Chains[0], ERecapNode::Fatal) && Old.Heading == TEXT("近 15 秒　承受 1260　护盾吸收 60"));
     return true;
 }
 }

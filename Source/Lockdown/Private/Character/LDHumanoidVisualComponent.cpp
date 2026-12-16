@@ -522,6 +522,8 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         GuardEffects[Index] = Impacts->ShowLoop(*Pivot, GuardEffects[Index], Guards[Index], Feet, Head, FLinearColor::White, .17f * HeightCm,
             Guard, 1.e4f, bOwnBody);
     }
+    // P1-D 免控霸体 over the guards: the amber shell and the hexagon anchor plate while the immunity lasts.
+    UpdateImmuneStance(bShow && bControlImmune, Feet, EffectScale);
     // Phase 2E card looks worn at the feet (回春's ring, 补一脚's chase ring): re-placed under the body every frame so they
     // follow it, gone the frame their cue bit clears (a broken mend's shards are their own body effect).
     static constexpr uint8 AuraBits[CardAuraLooks] = {LDObservation::MendAura, LDObservation::ChaseRing};
@@ -550,6 +552,67 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
             Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::LevelUp, Impacts->FloorUnder(Foot));
         }
     }
+}
+
+void ULDHumanoidVisualComponent::UpdateImmuneStance(bool bShow, const FVector& Feet, float EffectScale)
+{
+    UWorld* World = GetWorld();
+    ULDImpactFxSubsystem* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
+    const LDHitVfx::FImmuneLook Look = LDHitVfx::ImmuneLookOf(bOwnBody, EffectScale);
+    if (!bShow || !Impacts || !Look.bShow || !Mesh)
+    {
+        if (IsValid(ImmuneBase)) { ImmuneBase->SetHiddenInGame(true); }
+        ImmuneShellAt = -1;
+        return;
+    }
+    // The shell: a fresh amber rim every PulseSeconds, each lasting two pulses, so the edge never gaps.
+    if (ImmuneShellAt < 0 || Clock >= ImmuneShellAt)
+    {
+        Impacts->Ghost(*Mesh, Look.Shell, *this);
+        ImmuneShellAt = Clock + Look.PulseSeconds;
+    }
+    if (!IsValid(ImmuneBase))
+    {
+        UObject* Outer = GetOwner() ? static_cast<UObject*>(GetOwner()) : static_cast<UObject*>(this);
+        UMaterialInstanceDynamic* Paint = Impacts->MakeLayerPaint(*Outer, Look.BaseMask);
+        UStaticMesh* Plane = Impacts->LayerPlane();
+        if (!Paint || !Plane) { return; }
+        ImmuneBase = NewObject<UStaticMeshComponent>(Outer, NAME_None, RF_Transient);
+        ImmuneBase->SetStaticMesh(Plane);
+        ImmuneBase->SetMaterial(0, Paint);
+        ImmuneBase->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        ImmuneBase->SetGenerateOverlapEvents(false);
+        ImmuneBase->SetCanEverAffectNavigation(false);
+        ImmuneBase->SetCastShadow(false);
+        ImmuneBase->SetReceivesDecals(false);
+        ImmuneBase->SetTranslucentSortPriority(1);
+        LDHumanoidVisualDetail::KeepOutOfSceneLighting(*ImmuneBase);
+        ImmuneBase->bIsEditorOnly = IsEditorOnly();
+        ImmuneBase->SetUsingAbsoluteLocation(true);
+        ImmuneBase->SetUsingAbsoluteRotation(true);
+        ImmuneBase->SetUsingAbsoluteScale(true);
+        ImmuneBase->SetHiddenInGame(true);
+        ImmuneBase->SetupAttachment(Pivot);
+        ImmuneBase->RegisterComponent();
+    }
+    if (auto* Paint = Cast<UMaterialInstanceDynamic>(ImmuneBase->GetMaterial(0)))
+    {
+        Paint->SetVectorParameterValue(LDHitVfx::GlowParameter, Look.BaseGlow);
+        Paint->SetVectorParameterValue(LDHitVfx::InkParameter, Look.BaseInk);
+        Paint->SetScalarParameterValue(LDHitVfx::FadeParameter, Look.BaseFade);
+    }
+    // Laid flat on the floor under the feet every frame, so it stays with the body like the card rings.
+    ImmuneBase->SetWorldLocationAndRotation(Impacts->FloorUnder(Feet) + FVector(0, 0, 2.f), FRotator::ZeroRotator);
+    ImmuneBase->SetWorldScale3D(FVector(Look.BaseSizeCm / 100.f, Look.BaseSizeCm / 100.f, 1.f));
+    ImmuneBase->SetHiddenInGame(false);
+}
+
+void ULDHumanoidVisualComponent::LeaveFogSilhouette(const FVector& Velocity) const
+{
+    UWorld* World = GetWorld();
+    ULDImpactFxSubsystem* Impacts = World && FApp::CanEverRender() ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
+    if (!Impacts || !Mesh || !Art || !CanShowImpact()) { return; }
+    Impacts->FogSilhouette(*Mesh, LDHitVfx::FogSilhouetteOf(Impacts->LocalEffectScale()), LDHitVfx::FogSilhouetteDrift(Velocity));
 }
 
 void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
@@ -1396,7 +1459,8 @@ void ULDHumanoidVisualComponent::PlayClip(bool bFalling, float Speed)
     const EAction Showing = ShownAction();
     const float ImpactSeconds = Action == EAction::None ? RetractImpact : ActionImpactSeconds;
     const FLDArtAnimation* Acting = Showing == EAction::None ? nullptr : Art->Find(ClipOf(Showing));
-    const FLDArtAnimation* Knocked = bKnockback ? Art->Find(ELDArtAnim::Hit) : nullptr;
+    // P1-D 免控霸体: a body in its control immunity shows no flinch clip under a push.
+    const FLDArtAnimation* Knocked = bKnockback && !bControlImmune ? Art->Find(ELDArtAnim::Hit) : nullptr;
     const float ActionAge = ShownAge();
     const FLDArtAnimation* Waving = Art->Find(ELDArtAnim::Spawn);
     const bool bPosed = bFalling
@@ -1477,7 +1541,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
         const FVector LocalAcceleration = ActorRotation.UnrotateVector((Velocity - PreviousVelocity) / Delta);
         const FQuat VisualFacing = ActorRotation.Quaternion() * Art->MeshTransform.GetRotation()
             * FRotator(0, FRotator::NormalizeAxis(VisualYaw - TargetYaw), 0).Quaternion();
-        const FRotator PushLean = bKnockback && !bFalling
+        const FRotator PushLean = bKnockback && !bFalling && !bControlImmune
             ? LDBodyMotion::KnockbackLean(VisualFacing.Inverse().RotateVector(Velocity)) : FRotator::ZeroRotator;
         LeanPitch = FMath::FInterpTo(LeanPitch, FMath::Clamp(LocalAcceleration.X / 8000.f, -1.f, 1.f) * 8.f + PushLean.Pitch, Delta, 7.f);
         LeanRoll = FMath::FInterpTo(LeanRoll, FMath::Clamp(LocalAcceleration.Y / 8000.f, -1.f, 1.f) * 8.f + PushLean.Roll, Delta, 7.f);
@@ -1689,6 +1753,13 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 Impacts->Play(EventSystem, *this, Impacts->FloorUnder(Space.TransformPosition(Feet)), Chest,
                     ShownEvent == LDObservation::EventRebound ? FLinearColor(.45f, .95f, 1.f) : FLinearColor::White, .5f * HeightCm, .6f,
                     Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, false, bOwnBody), float(Clock - EventOnset));
+            }
+            // P1-D: a control or push turned away, or a hit nullified, bursts gold sparks off the chest while it is fresh.
+            if ((ShownEvent == LDObservation::EventResisted || ShownEvent == LDObservation::EventImmune)
+                && Feel.ImpactScale > 0.f && Feel.ImpactSeconds > 0.f && Clock - EventOnset < .2)
+            {
+                const LDHitVfx::FBurst Sparks = LDHitVfx::ImmuneSparksOf(EffectScale);
+                if (!Sparks.IsEmpty()) { Impacts->Kit(Chest, Sparks, this); }
             }
         }
         bPendingEvent = false;

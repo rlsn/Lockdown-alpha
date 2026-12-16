@@ -5,6 +5,7 @@
 #include "Scalability.h"
 #include "Character/LDCameraSettings.h"
 #include "Audio/LDAudioTypes.h"
+#include "Navigation/LDOrderTypes.h"
 #include "LDControlSettings.generated.h"
 
 class ULDControlSettings;
@@ -134,7 +135,7 @@ UENUM() enum class ELDMinimapOrientation : uint8 { Camera=0, Facing=1, North=2 }
 enum class ELDPreferenceGroup : uint8
 {
     Audio,      // MasterVolume, MusicVolume, SfxVolume, UiVolume, AmbienceVolume
-    Controls,   // Bindings, bQuickCast, bAutoAttackAfterCast
+    Controls,   // Bindings, bQuickCast, bAutoAttackAfterCast, GroundOverreach
     Camera,     // Zoom, bEdgePan, bStartFollowing, CameraPanCmPerSec
     Interface   // TextScale, MinimapOrientation, bShowNetworkDiagnostics, bShowFPS, combat effects and camera feedback
 };
@@ -143,7 +144,7 @@ class LOCKDOWN_API ULDControlSettings : public USaveGame
 {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentSchema = 29;
+    static constexpr int32 CurrentSchema = 30;
     static constexpr int32 MaxPlayerNameChars = 16;
     // Camera-only pan speed domain in cm/s, defined by the UI settings module (MOVEMENT_INPUT_AND_CAMERA local settings).
     static constexpr float MinCameraPanCmPerSec = 900;
@@ -177,6 +178,10 @@ public:
     // the owning client sends an ordinary attack order at the skill's unit target, or, for a ground/direction skill, at the
     // unit it was attacking before the cast while that unit is still visible. Client intent only; the server validates it.
     UPROPERTY(SaveGame) bool bAutoAttackAfterCast=true;
+    // P1-B 地面投掷超射程规则 (拍板项 1, the user's decision): what a ground skill clicked beyond its range does, sent with each
+    // ground cast order and read by its aim preview (LDOrderRules::GroundCastPlan). Smart, the default: a wall, mine, tape or
+    // stake walks into range and lands on the click, every other ground skill casts at once on the range's rim.
+    UPROPERTY(SaveGame) ELDGroundOverreach GroundOverreach=ELDGroundOverreach::Smart;
     UPROPERTY(SaveGame) bool bShowNetworkDiagnostics=false;
     UPROPERTY(SaveGame) bool bShowFPS=false;
     // Local presentation-only accessibility options; they never affect authority or replicated state.
@@ -201,6 +206,9 @@ public:
     ELDMinimapOrientation GetMinimapOrientation() const { return MinimapOrientation; }
     bool GetQuickCast() const { return bQuickCast; }
     bool GetAutoAttackAfterCast() const { return bAutoAttackAfterCast; }
+    ELDGroundOverreach GetGroundOverreach() const { return GroundOverreach; }
+    // Player-facing name of an overreach rule (智能分化 / 全部锁最大射程瞬发 / 全部走近精准投放); empty for any other value.
+    static FString GroundOverreachLabel(ELDGroundOverreach Value);
     // Player-facing name of an orientation (跟随镜头 / 跟随角色朝向 / 固定正北); empty for any other value.
     static FString MinimapOrientationLabel(ELDMinimapOrientation Value);
     void SetAppliedFollowing(bool Value);

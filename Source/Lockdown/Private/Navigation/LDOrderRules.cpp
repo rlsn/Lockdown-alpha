@@ -40,6 +40,41 @@ bool LDOrderRules::ShouldCoalesceClickMove(double NowSeconds, double LastSentSec
         && FVector::DistSquared2D(LastGroundCm, GroundCm) < FMath::Square(ClickMoveCoalesceCm);
 }
 
+bool LDOrderRules::AirborneOrderFresh(int64 HeldSinceMs, int64 NowMs)
+{ return NowMs >= HeldSinceMs && NowMs - HeldSinceMs <= KnockbackOrderFreshMs; }
+
+LDOrderRules::EAirborneOrder LDOrderRules::AirborneOrderStep(bool bAirborne, int64 HeldSinceMs, int64 NowMs)
+{ return bAirborne && AirborneOrderFresh(HeldSinceMs, NowMs) ? EAirborneOrder::Hold : EAirborneOrder::Retry; }
+
+bool LDOrderRules::GroundOverreachApproaches(ELDGroundOverreach Policy, bool bPrecisePlacement)
+{
+    switch (Policy)
+    {
+    case ELDGroundOverreach::ClampAll: return false;
+    case ELDGroundOverreach::ApproachAll: return true;
+    default: return bPrecisePlacement;
+    }
+}
+
+LDOrderRules::EGroundCast LDOrderRules::GroundCastPlan(const FVector& FootCm, const FVector& PointCm, double RangeCm,
+    ELDGroundOverreach Policy, bool bPrecisePlacement, FVector& OutPoint)
+{
+    OutPoint = PointCm;
+    const FVector Reach(PointCm.X - FootCm.X, PointCm.Y - FootCm.Y, 0.);
+    if (!(RangeCm > 0.) || Reach.SizeSquared2D() <= FMath::Square(RangeCm)) { return EGroundCast::InReach; }
+    if (GroundOverreachApproaches(Policy, bPrecisePlacement)) { return EGroundCast::Approach; }
+    const FVector Rim = Reach.GetSafeNormal2D() * RangeCm;
+    OutPoint = FVector(FootCm.X + Rim.X, FootCm.Y + Rim.Y, FootCm.Z);
+    return EGroundCast::ClampToRange;
+}
+
+bool LDOrderRules::ReadGroundOverreach(uint8 Wire, ELDGroundOverreach& Out)
+{
+    if (Wire >= uint8(ELDGroundOverreach::Count)) { Out = ELDGroundOverreach::Smart; return false; }
+    Out = ELDGroundOverreach(Wire);
+    return true;
+}
+
 bool LDOrderRules::IntersectElevationPlane(const FVector& RayOrigin, const FVector& RayDirection, double PlaneZ,
     const FVector& FallbackForward, const FVector& FallbackFeet, FVector& OutWorldPoint)
 {

@@ -324,6 +324,9 @@ struct FLDCombatActiveTerms
     // as covered ground (战术专精, Review1-A).
     int64 AreaBp=10000;
     int64 BandAreaBp=10000;
+    // build_wall 筑墙: the whole length its walls may grow to (LDCombatSourceRules::WallLengthCap of the composed terms,
+    // SKILL.WallLengthCap); every later area growth (ScaleReleaseArea, home_turf at release) holds them to it. Zero: no cap.
+    FLDDemoRational WallLengthCap;
     // stat_scale crit: the release's native hits crit at this chance (bp; FLDCombatHit::SkillCritChanceBp).
     int64 SkillCritChanceBp=0;
     // stat_scale flight_speed (rule B): what the release sends travelling goes this much faster (cm/s): its flight (already in
@@ -639,6 +642,9 @@ struct FLDBodyCombatState
     int64 LastAttackTargetAtMs=0;          // when the basic at LastAttackTarget started (CB-02: it pins a dash only while fresh)
     // Released action and last landed hit of this life for the visible action cue.
     FLDCombatCueFacts Cues;
+    // P1-D, server-only: the entity that caused Cues.LastEventCue (a resisted control's or a nullified hit's source; invalid
+    // when none or the world). Observation shows a resist only to observers who see that source too.
+    FGuid LastEventSource;
     // Source of the last released action (the visible Cast cue's ability once its windup released).
     FLDCombatSourceRef ReleasedSource;
     uint64 ResetThroughEpoch=0;
@@ -739,6 +745,8 @@ struct FLDBodyCombatState
     FName JuggleFrom, JuggleCard;
     int64 JuggleUntilMs=0, JuggleBonusBp=0, JuggleKnockMs=0;
     int64 JuggleLateBp=0, JuggleLateWindowMs=0;
+    // 滞空托举: how much longer the marked push was stretched (its extend), so an airborne follow-up keeps what it delayed.
+    int64 JuggleLiftMs=0;
     bool bJuggleLanded=false;
     double JuggleKnockCm=0;
     uint64 JuggleSerial=0;
@@ -989,6 +997,10 @@ struct FLDCombatHit
     bool bSilent=false;              // a zone's periodic slow refresh: no visible hit cue
     double KnockbackCm=0;
     int64 KnockbackMs=0;
+    // 补一脚 (Review1-D): the airborne follow-up's push takes over the marked push's slide; JuggleCarryLiftMs is the marked
+    // push's 滞空托举 stretch (ApplyKnockback).
+    bool bJuggleCarry=false;
+    int64 JuggleCarryLiftMs=0;
     bool bKnockbackFromAnchor=false; // pushed away from KnockbackAnchorCm instead of the source body's foot
     FVector KnockbackAnchorCm=FVector::ZeroVector;
     // M20: the knockback pulls toward its origin instead and stops KnockbackStopCm (centre to centre) short of it.
@@ -1200,8 +1212,9 @@ struct FLDCombatBag
 enum class ELDCombatGroundOrigin : uint8 { Impact, Trap };
 
 // An S19 trap is armed from its placement until ExpiresAtMs (placement + its life); a legal enemy inside InnerRadiusCm
-// triggers it (bTriggered) and it blows over RadiusCm at its own point FuseMs later (ReadyAtMs then); an untriggered trap
-// that reaches ExpiresAtMs ends without a blast.
+// triggers it (bTriggered) and it blows over RadiusCm at its own point FuseMs later (ReadyAtMs then), its package scaled by
+// OuterRatioBp (its damage_ratio); an untriggered trap that reaches ExpiresAtMs ends without a blast. A ground impact strikes
+// its whole RadiusCm alike (P1-C; its InnerRadiusCm only marks its landing preview).
 struct FLDCombatGroundEffect
 {
     FLDCombatHit Payload;
@@ -2306,6 +2319,14 @@ private:
     // The hulking presence growth of an area. AppliedAreaBp is the multiplier the release's own reshapes already put
     // into the radius: both add into one multiplier, neither compounds.
     double HulkingAreaScaleOf(const FLDBodyCombatState& Body, int64 AppliedAreaBp = 10000) const;
+    // P1-C 单一权威几何: the radii Terms hit with when Body releases them (LDCombatSourceRules::ReleaseGeometryOf with
+    // HulkingAreaScaleOf on the self area and 越杀越大 on every radius). The release, the owner's entry view, the landing
+    // preview and the public cast look all read this one.
+    FLDReleaseGeometry ReleaseGeometryOf(const FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms) const;
+    // The public look of Source released by Body with Record's build at NowMs (its composed terms, the build cards on it and
+    // the caster's threat terms; the radii from ReleaseGeometryOf). False without content or the source's terms.
+    bool PublicCastLook(const FLDBodyCombatState& Body, const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
+        int64 NowMs, FLDObservedCastView& Out) const;
     // The sum of Body's passive push resistances (bp): 大块头有威慑's knockback_cut per hp_step of bonus max HP.
     int64 PassivePushResistBp(const FLDBodyCombatState& Body) const;
     // The 加速带 boost itself (GrantChaseBoost after its permit): the timed move speed and the slow wards.
@@ -2648,8 +2669,9 @@ private:
     struct FLDCombatCreationCue { uint8 Cue=0; int64 AtMs=0; FVector FromCm=FVector::ZeroVector; };
     TMap<FGuid,FLDCombatCreationCue> CreationCues;
     void CueCreation(const FGuid& Key, uint8 Cue, const FVector& FromCm, int64 NowMs);
-    // A body event without a hit (LDObservation::EBodyEvent) on the body's public cue.
-    void CueBody(FLDBodyCombatState& Body, uint8 Event, int64 NowMs);
+    // A body event without a hit (LDObservation::EBodyEvent) on the body's public cue. Source: the entity whose control,
+    // push or hit it answers (server-only, LastEventSource; invalid for none).
+    void CueBody(FLDBodyCombatState& Body, uint8 Event, int64 NowMs, const FGuid& Source = FGuid());
     // A bag's or a trap's blast, shown for a moment at its point (a wall's along its line, HalfLine); a cue its record just
     // had (a chain bounce) carries on to it.
     void BurstCreation(const FGuid& CreationKey, const FLDCombatHit& Payload, const FVector& At, double RadiusCm, int64 NowMs,

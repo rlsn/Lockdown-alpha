@@ -131,6 +131,9 @@ private:
         bool bDetoured = false;
         // A chase ends beside the crowd that already holds its target's spot (LDPathSteering::BlockedAtHeldGoal).
         bool bChase = false;
+        // P1-A: a wall raised on the walk's end moved that end out beside the wall (LDPathSteering::RouteAroundCreations): the
+        // walk arrives at the moved end; Goal keeps the intent's goal, so the walk is not planned again for it.
+        bool bEndMoved = false;
     };
     struct FMemberRead
     {

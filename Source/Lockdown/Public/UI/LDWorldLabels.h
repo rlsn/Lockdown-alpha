@@ -149,6 +149,15 @@ namespace LDWorldLabels
     LOCKDOWN_API void AdvanceBarTrail(FBarTrailState& State,int64 CurrentHPP2,int64 MaxHPP2,int64 CurrentShieldP2,
         uint8 HitFlags,const FGuid& HitId,double NowSec);
 
+    // P1-D 免控霸体: the accent frame round a world health bar, in priority: Immune (a gilded frame with a gold halo, wider,
+    // while the body holds its control immunity, LDObservation::HoldsControlImmunity of its cue flags or the own flags),
+    // Boss (the Boss's tier frame), Target (a rival contender in focus or carrying the emblem); None otherwise.
+    enum class EBarFrame : uint8 { None, Immune, Boss, Target };
+    LOCKDOWN_API EBarFrame BarFrameOf(uint8 CueFlags,bool bBoss,bool bTargetFrame);
+    inline const FLinearColor ImmuneFrameInk=FLinearColor(1.f,.80f,.22f);
+    inline const FLinearColor ImmuneFrameGlow=FLinearColor(1.f,.72f,.12f,.55f);
+    constexpr float ImmuneFrameWidth=2.f;
+
     // A status ring's span: the view carries only a status's end instant, so the time left when an end is first seen is
     // the full ring and a later end (a refresh) restarts it; an earlier end keeps the span. Returns the remaining share
     // in [0,1]. Presentation only: a status first seen part-way starts full.

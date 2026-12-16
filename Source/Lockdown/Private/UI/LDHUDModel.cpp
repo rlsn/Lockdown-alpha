@@ -1067,6 +1067,53 @@ const TCHAR* LDHUD::FTurfDefense::Observe(const FLDPublicMatchView& Public,const
     return TEXT("");
 }
 
+namespace
+{
+    // The delivery circles the own carrier may read in now: every final gate while he carries an emblem, the open F3 dock
+    // while he carries the black box.
+    template<typename FVisit>
+    void HudOwnDeliveryCircles(const FLDPublicMatchView& Public,const FGuid& Self,FVisit&& Visit)
+    {
+        if(!Self.IsValid()){return;}
+        if(Public.Showdown.bStarted&&Public.Emblems.ContainsByPredicate([&Self](const FLDEmblemView& Emblem){return Emblem.Carrier==Self;}))
+        {
+            for(const FLDDeliveryGateView& Gate:Public.Gates){Visit(Gate.CentreCm,Gate.RadiusCm);}
+        }
+        for(const FLDObjectiveView& Goal:Public.Objectives)
+        {
+            if(Goal.Kind==ELDObjectiveKind::Escort&&Goal.Phase==ELDObjectivePhase::Open&&Goal.Carrier==Self){Visit(Goal.CentreCm,Goal.RadiusCm);}
+        }
+    }
+}
+
+LDHUD::FRimTether LDHUD::RimTether(const FLDPublicMatchView& Public,const FGuid& Self,const FVector& OwnFeet,double WarnCm)
+{
+    FRimTether Out;
+    HudOwnDeliveryCircles(Public,Self,[&](const FVector& Centre,float Radius)
+    {
+        const double Gap=FVector::Dist2D(OwnFeet,Centre);
+        // Inside (the authority's own test: within the radius); the one whose edge lies farthest wins an overlap.
+        if(Radius<=0.f||Gap>double(Radius)||(Out.bShown&&double(Radius)-Gap<=Out.ToEdgeCm)){return;}
+        Out.bShown=true;
+        Out.CentreCm=Centre;
+        Out.RadiusCm=Radius;
+        Out.ToEdgeCm=double(Radius)-Gap;
+        Out.FacingRad=Gap>KINDA_SMALL_NUMBER?FMath::Atan2(OwnFeet.Y-Centre.Y,OwnFeet.X-Centre.X):0.;
+    });
+    Out.bWarn=Out.bShown&&WarnCm>0.&&Out.ToEdgeCm<WarnCm;
+    return Out;
+}
+
+bool LDHUD::FRimTetherWatch::Observe(const FRimTether& Now,const FLDPublicMatchView& Public,const FGuid& Self,const FVector& OwnFeet)
+{
+    bool bStillCarrying=false;
+    HudOwnDeliveryCircles(Public,Self,[&bStillCarrying](const FVector&,float){bStillCarrying=true;});
+    const bool bSnapped=Last.bShown&&!Now.bShown&&bStillCarrying
+        &&FVector::DistSquared2D(OwnFeet,Last.CentreCm)>FMath::Square(double(Last.RadiusCm));
+    Last=Now;
+    return bSnapped;
+}
+
 const TCHAR* LDHUD::TurfGlyph(ETurfGoal Goal)
 {
     switch(Goal)
@@ -1521,17 +1568,33 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         return View;
     }
     // The lines arrive grouped by attacker; each run of one attacker is one row.
-    struct FAttacker{int32 First=0,Num=0;int64 TotalP2=0;};
+    struct FAttacker{int32 First=0,Num=0;int64 TotalP2=0,HealthP2=0,ShieldP2=0;};
     TArray<FAttacker> Attackers;
-    int64 AllP2=0;
+    int64 AllP2=0,AllHealthP2=0,AllShieldP2=0;
+    bool bLedger=true;
     for(int32 Index=0;Index<Recap.Lines.Num();++Index)
     {
         const FLDDamageLine& Line=Recap.Lines[Index];
         if(Attackers.IsEmpty()||!Recap.Lines[Attackers.Last().First].SameAttacker(Line)){Attackers.Add({Index,0,0});}
         FAttacker& Attacker=Attackers.Last();
         ++Attacker.Num;Attacker.TotalP2+=Line.DamageP2;AllP2+=Line.DamageP2;
+        bLedger&=Line.HasLedger();
+        Attacker.HealthP2+=FMath::Max<int64>(Line.HealthLostP2,0);Attacker.ShieldP2+=FMath::Max<int64>(Line.ShieldBrokenP2,0);
+        AllHealthP2+=FMath::Max<int64>(Line.HealthLostP2,0);AllShieldP2+=FMath::Max<int64>(Line.ShieldBrokenP2,0);
+    }
+    if(bLedger)
+    {
+        // P1-E: the honest health total sits beside the shield, so overkill never reads as health the player had.
+        const int32 At=Extra.Find(TEXT("　被控"));
+        const FString Lost=FString::Printf(TEXT("　实扣生命 %lld"),HudWholePoints(AllHealthP2,true));
+        if(At==INDEX_NONE){Extra+=Lost;}else{Extra.InsertAt(At,Lost);}
     }
     View.Heading=FString::Printf(TEXT("近 %s 秒　承受 %lld"),*Window,HudWholePoints(AllP2,true))+Extra;
+    // One scale for both lanes of every bar: the max health, or what the window drained when it was more.
+    const double LedgerScale=double(FMath::Max<int64>(FMath::Max3<int64>(Recap.MaxHealthP2,AllHealthP2,AllShieldP2),1));
+    const auto LedgerShare=[LedgerScale](int64 P2){return float(FMath::Clamp(double(P2)/LedgerScale,0.,1.));};
+    // The last hit's attacker: the newest timeline point (the fatal hit, or the group it closed).
+    const FLDRecapHit* LastHit=Recap.Hits.IsEmpty()?nullptr:&Recap.Hits.Last();
     // The fatal cast's composition takes the last row, inside the same bound.
     const bool bComposition=!Recap.FatalCards.IsEmpty()&&Recap.FatalSource.Kind!=ELDCombatSourceKind::None;
     const int32 RowsMax=DeathRecapAttackersMax-(bComposition?1:0);
@@ -1546,6 +1609,24 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         TArray<FRecapNode>& Nodes=View.Chains.AddDefaulted_GetRef().Nodes;
         Nodes.Add(HudRecapNode(ERecapNode::Attacker,ERecapLink::None,Name));
         Nodes.Add(HudRecapNode(ERecapNode::Amount,ERecapLink::None,FString::Printf(TEXT("%lld"),HudWholePoints(Attacker.TotalP2,true))));
+        if(bLedger)
+        {
+            const FString LedgerText=FString::Printf(TEXT("破盾 %lld 扣血 %lld"),HudWholePoints(Attacker.ShieldP2,true),HudWholePoints(Attacker.HealthP2,true));
+            Parts.Add(LedgerText);
+            FRecapNode LedgerNode=HudRecapNode(ERecapNode::Ledger,ERecapLink::Gap,FString(),FString(),LedgerText);
+            LedgerNode.Glyph.Reset();
+            LedgerNode.HealthShare=LedgerShare(Attacker.HealthP2);
+            LedgerNode.ShieldShare=LedgerShare(Attacker.ShieldP2);
+            Nodes.Add(MoveTemp(LedgerNode));
+            const bool bLast=LastHit&&LastHit->Contender==Head.Contender&&LastHit->MonsterId==Head.MonsterId;
+            if(bLast)
+            {
+                Parts.Add(TEXT("【致命】"));
+                FRecapNode FatalNode=HudRecapNode(ERecapNode::Fatal,ERecapLink::None,TEXT("致命"),FString(),TEXT("致命：最后一刀"));
+                FatalNode.Glyph.Reset();
+                Nodes.Add(MoveTemp(FatalNode));
+            }
+        }
         const int32 Sources=Attacker.Num>DeathRecapSourcesMax?DeathRecapSourcesMax-1:Attacker.Num;
         int64 RestP2=0;
         for(int32 Offset=0;Offset<Attacker.Num;++Offset)
@@ -3928,7 +4009,7 @@ FString LDHUD::DeliveryPlaceholderIcon(ELDDemoTargetMode Mode)
     }
 }
 FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId,
-    const FCardStats& Stats,TOptional<double> EffectiveFlightRangeCm)
+    const FCardStats& Stats,TOptional<double> EffectiveFlightRangeCm,const FLDCombatEntryView* Authority)
 {
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(&Content,DefinitionId);
     if(!Crafted||!Progression.bValid){return FLDObservedCastView();}
@@ -3946,7 +4027,35 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     // 二阶形态 (Phase 2E): the same read Combat publishes (LDSkillCraft::SkillEvolved) over the own cards on this skill.
     const bool bEvolved=LDSkillCraft::HasEvolvedPair(Cards,LDSkillCraft::MatchRecipe(Content.Recipes,Crafted->Target.Mode,Cards,
         InstalledBuildElements(Progression,DefinitionId,&Content)));
+    if(Authority&&Authority->DefinitionId==DefinitionId)
+    {
+        // P1-C: the radii the authority hits with, as its entry view carries them (the same every observer reads).
+        FLDReleaseGeometry Geometry;
+        const bool bSelf=Terms.Target.Mode==ELDDemoTargetMode::Self;
+        Geometry.SelfAreaCm=bSelf?double(Authority->AreaRadiusCm):0.;
+        Geometry.ImpactCm=bSelf?0.:double(Authority->AreaRadiusCm);
+        Geometry.ZoneCm=double(Authority->ZoneRadiusCm);
+        Geometry.FlightHalfWidthCm=double(Authority->ProjectileRadiusCm);
+        return LDCastLook::ComposeWithRadii(Terms.Target,Terms.Values,Geometry,Definitions,Threat,EffectiveFlightRangeCm,bTactical,Terms.bAce,bEvolved);
+    }
     return LDCastLook::Compose(Terms.Target,Terms.Values,10000,Definitions,Threat,EffectiveFlightRangeCm,bTactical,Terms.bAce,bEvolved);
+}
+LDHUD::FAimRadii LDHUD::AimRadiiOf(const FLDCombatEntryView& Entry)
+{
+    FAimRadii Out;
+    const ELDDemoTargetMode Mode=ELDDemoTargetMode(Entry.TargetMode);
+    if(Mode==ELDDemoTargetMode::Self){Out.SelfRingCm=FMath::Max(Entry.AreaRadiusCm,0.f);return Out;}
+    if(Mode==ELDDemoTargetMode::DirectionProjectile){Out.HalfWidthCm=FMath::Max(Entry.ProjectileRadiusCm,0.f);}
+    if(Mode==ELDDemoTargetMode::GroundPoint||Mode==ELDDemoTargetMode::DirectionProjectile||Mode==ELDDemoTargetMode::DirectionDash)
+    {
+        // Rings under 8 cm read as none; one within 2 cm of another is the same ring.
+        for(const float Ring:{Entry.AreaRadiusCm,Entry.ZoneRadiusCm})
+        {
+            if(Ring>8.f&&!Out.LandingRingsCm.ContainsByPredicate([Ring](float Held){return FMath::Abs(Held-Ring)<2.f;})){Out.LandingRingsCm.Add(Ring);}
+        }
+        Out.LandingRingsCm.Sort();
+    }
+    return Out;
 }
 namespace
 {
@@ -4529,13 +4638,15 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
         AddRow(EBreakdownKind::Multiplier,Card,RowName,FactorBp,Next-Running,Detail);
         Running=Next;
     };
+    // P1-E: 千斤重锤 and 先出手 together fold their conversions; both rows say so.
+    const FString PairFold=PairBp<10000?TEXT(" · ")+FoldBadge(PairBp):FString();
     if(MalletBp>0)
-    {Grow(Mallets[0]->Card,Name(Mallets[0]->Card),10000+MalletBp,FString::Printf(TEXT("攻速 %.2f 超过 %.2f"),Overcap,Rate(Mallets[0]->Effect.ExtraDistanceCm)));}
+    {Grow(Mallets[0]->Card,Name(Mallets[0]->Card),10000+MalletBp,FString::Printf(TEXT("攻速 %.2f 超过 %.2f"),Overcap,Rate(Mallets[0]->Effect.ExtraDistanceCm))+PairFold);}
     if(ChargeBp>0){Grow(With(ELDDemoEffectOp::IdleCharge)[0]->Card,Name(With(ELDDemoEffectOp::IdleCharge)[0]->Card),10000+ChargeBp,ChargeDetail);}
     if(Stats.CritChanceBp>0&&CritBp>10000)
     {Grow(NAME_None,TEXT("暴击"),CritBp,FString::Printf(TEXT("暴击时（暴击率 %s）"),*HudPercent(Stats.CritChanceBp)));}
     if(ExtraBp>0)
-    {AddRow(EBreakdownKind::CardDamage,Hands[0]->Card,Name(Hands[0]->Card),10000,Share(Running,ExtraBp),FString::Printf(TEXT("多打一下 %s 的期望"),*HudPercent(ExtraBp)));}
+    {AddRow(EBreakdownKind::CardDamage,Hands[0]->Card,Name(Hands[0]->Card),10000,Share(Running,ExtraBp),FString::Printf(TEXT("多打一下 %s 的期望"),*HudPercent(ExtraBp))+PairFold);}
     if(CardTerm>0){AddRow(EBreakdownKind::CardTerm,NAME_None,FString::Printf(TEXT("卡牌加成 · %d 张"),Distinct.Num()),10000,CardTerm,FString::Join(Split,TEXT("  ")));}
     if(Crush>0)
     {
@@ -5401,14 +5512,22 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         }
         case ELDDemoEffectOp::HeavyMallet:
+        {
             // Phase 2E: the excess reads the attack speed before its cap (LDCombatCards' heavy_mallet) and grows the third punch
             // only, at most max_ratio; a third punch pinned on a wall stuns wall_stun (no certain crit any more).
-            Out.Lines.Add(FString::Printf(TEXT("%s超过 %s后，每超出门槛 1%% 第三拳伤害和击退各 +%s，最多 +%s（按不封顶的攻速算）· 和%s同装时按 %s"),
+            // P1-E: installed with 先出手, the per-percent share folds by CARDS.MalletHandsShare (amber 折算 badge, folded value).
+            const FString Hands=ContentName(Content,TEXT("card_hands_first"));
+            const int64 PairBp=FMath::Clamp<int64>(Tuning.Cards.MalletHandsShareBp,0,10000);
+            const FString Pairing=Stats.bHandsFirstInstalled
+                ?FString::Printf(TEXT("已和%s同装%s"),*Hands,*FoldBadge(PairBp,FString::Printf(TEXT("每 1%% +%s"),*HudPercent(Term(PairBp,AllCopies(Effect.RatioBp))))))
+                :FString::Printf(TEXT("和%s同装时按 %s"),*Hands,*HudPercent(PairBp));
+            Out.Lines.Add(FString::Printf(TEXT("%s超过 %s后，每超出门槛 1%% 第三拳伤害和击退各 +%s，最多 +%s（按不封顶的攻速算）· %s"),
                 LDTerms::AttackSpeed,*AttacksPerSecond(Effect.ExtraDistanceCm),*HudPercent(AllCopies(Effect.RatioBp)),
-                *HudPercent(Effect.MultiplierBp),*ContentName(Content,TEXT("card_hands_first")),*HudPercent(Tuning.Cards.MalletHandsShareBp)));
+                *HudPercent(Effect.MultiplierBp),*Pairing));
             Out.Lines.Add(FString::Printf(TEXT("第三拳把人推到墙上钉住（推距还剩至少 %s）时，改为眩晕 %s · 推人要靠别的牌（例如%s）"),
                 *Meters(Tuning.Grammar.PinMinRemainingCm,1),*HudSeconds(Effect.ExtraDurationMs),*ContentName(Content,TEXT("card_third_shove"))));
             break;
+        }
         case ELDDemoEffectOp::SkateBlade:
             Scaled(Effect,TEXT("冰面滑行伤害"),FString::Printf(TEXT(" · 被击退的敌人在冰面上每滑 %s 结算一次 · 你站在冰面上时 %s"),
                 *Meters(Effect.DistanceCm,1),*StatList(Effect.Stats)));
@@ -5486,7 +5605,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                     return FString::Printf(TEXT("必定多打 %lld 拳%s"),Bp/10000,*More);
                 };
                 Out.Lines.Add(Stats.bHeavyMalletInstalled
-                    ?FString::Printf(TEXT("当前和「%s」同装：%s。单装时：%s。"),*Mallet,*Chance(Paired),*Chance(Alone))
+                    ?FString::Printf(TEXT("当前和「%s」同装：%s。单装时：%s。"),*Mallet,*FoldBadge(Tuning.Cards.MalletHandsShareBp,Chance(Paired)),*Chance(Alone))
                     :FString::Printf(TEXT("当前%s%s。和「%s」同装时：%s。"),Alone<10000?TEXT("多打一拳的几率是 "):TEXT(""),*Chance(Alone),*Mallet,*Chance(Paired)));
             }
             break;
@@ -5619,7 +5738,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
     if(Copies>1)
     {
         // Phase 2E 同名双卡: further copies add CARDS.DuplicateCopyShare of their numbers (a recipe's own copies stay whole).
-        Out.Stack=FString::Printf(TEXT("叠加 ×%d · 第2张起按 %s"),Copies,*HudPercent(Content->Parameters.Cards.DuplicateCopyShareBp));
+        // P1-E: the share wears the amber 折算 badge with the copies' total.
+        Out.Stack=FString::Printf(TEXT("叠加 ×%d · 第2张起%s"),Copies,*CopyFoldBadge(Copies,0,Content->Parameters.Cards.DuplicateCopyShareBp));
     }
     if(Stats.bShowScalingFormula)
     {
@@ -5722,6 +5842,18 @@ TArray<LDHUD::FCardRun> LDHUD::FormulaRuns(const FString& Text)
     TArray<FCardRun> Runs;
     for(int32 At=0;At<Text.Len();)
     {
+        // P1-E: a 折算 badge (FoldBadge) is one amber run, its value included.
+        if(Text.Mid(At,3)==TEXT("【折算"))
+        {
+            const int32 Close=Text.Find(TEXT("】"),ESearchCase::CaseSensitive,ESearchDir::FromStart,At);
+            if(Close!=INDEX_NONE)
+            {
+                FCardRun& Badge=Runs.AddDefaulted_GetRef();
+                Badge.Text=Text.Mid(At,Close+1-At);Badge.Ink=ECardInk::Fold;Badge.bTerm=true;
+                At=Close+1;
+                continue;
+            }
+        }
         const FStatWord* Hit=nullptr;
         int32 HitLen=0;
         for(const FStatWord& Each:StatWords)
@@ -5795,8 +5927,23 @@ const TCHAR* LDHUD::FormulaInkTag(ECardInk Ink)
     case ECardInk::MoveSpeed: return TEXT("ms");
     case ECardInk::Haste: return TEXT("ha");
     case ECardInk::Crit: return TEXT("cr");
+    case ECardInk::Fold: return TEXT("fold");
     default: return nullptr;
     }
+}
+FString LDHUD::FoldBadge(int64 ShareBp,const FString& FinalText)
+{
+    const FString Share=HudPercent(FMath::Clamp<int64>(ShareBp,0,10000));
+    return FinalText.IsEmpty()?FString::Printf(TEXT("【折算 ×%s】"),*Share):FString::Printf(TEXT("【折算 ×%s → %s】"),*Share,*FinalText);
+}
+FString LDHUD::CopyFoldBadge(int32 Copies,int32 RecipeCopies,int64 DuplicateShareBp)
+{
+    const int32 Whole=FMath::Clamp(RecipeCopies,1,FMath::Max(Copies,1));
+    const int32 Folded=Copies-Whole;
+    if(Folded<=0){return FString();}
+    const int64 ShareBp=FMath::Clamp<int64>(DuplicateShareBp,1,10000);
+    const int64 TotalBp=int64(Whole)*10000+int64(Folded)*ShareBp;
+    return FoldBadge(ShareBp,FString::Printf(TEXT("合计 ×%s"),*HudDecimal(double(TotalBp)/10000.)));
 }
 FString LDHUD::FormulaMarkup(const FString& Text,const TCHAR* PlainTag)
 {
@@ -6011,6 +6158,12 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         Row.After=FString::Printf(TEXT("装上后 %s · 冷却 %s · 前摇 %s"),
             Row.bHealthCost?TEXT("生命支付"):*(FString(LDTerms::Momentum)+TEXT(" ")+HudPoints(Row.CostP2)),
             *HudSeconds(Row.CooldownMs),*HudSeconds(Row.WindupMs));
+        // P1-E: a further copy of a card already on the skill adds only CARDS.DuplicateCopyShare (the copies the completed recipe
+        // asks for stay whole, as LDSkillCraft::CopyShareBp): its changes open with the 折算 badge.
+        int32 CopyIndex=0;
+        for(const FName Each:Held){CopyIndex+=Each==Id?1:0;}
+        const int64 CopyBp=LDSkillCraft::CopyShareBp(CopyIndex,LDSkillCraft::RecipeCopiesOf(NewRecipe,Id),Content->Parameters.Cards.DuplicateCopyShareBp);
+        if(CopyBp<10000&&!Row.Changes.IsEmpty()){Row.Changes.Insert(FoldBadge(CopyBp),0);}
     }
     return Out;
 }
@@ -7350,6 +7503,46 @@ FString LDHUD::CombatReceiptSlotNotice(const FLDCombatActionReceipt& Receipt,TCo
     }
     return CombatRejectText(Receipt.Reject);
 }
+FString LDHUD::RefusalFlashLabel(ELDCombatReject Reject)
+{
+    switch(Reject)
+    {
+    case ELDCombatReject::Cooldown: return TEXT("冷却");
+    case ELDCombatReject::ControlBlocked: return TEXT("被控");
+    case ELDCombatReject::MomentumShort: return TEXT("缺劲");
+    case ELDCombatReject::HealthShort: return TEXT("缺血");
+    case ELDCombatReject::Busy:
+    case ELDCombatReject::PreInputExpired: return TEXT("忙碌");
+    case ELDCombatReject::OutOfRange: return TEXT("太远");
+    case ELDCombatReject::Blocked: return TEXT("受阻");
+    case ELDCombatReject::InvalidDirection: return TEXT("方向");
+    case ELDCombatReject::TargetUnavailable:
+    case ELDCombatReject::TargetUnlockable: return TEXT("无靶");
+    case ELDCombatReject::LockMissOutOfRange:
+    case ELDCombatReject::LockMissBlocked:
+    case ELDCombatReject::LockMissBroken: return TEXT("打空");
+    case ELDCombatReject::SourceUnavailable:
+    case ELDCombatReject::StaleSource: return TEXT("空槽");
+    case ELDCombatReject::Dead: return TEXT("阵亡");
+    default: return FString();
+    }
+}
+bool LDHUD::StepSlotPrime(FSlotPrime& Prime,const FLDCombatActionReceipt& Receipt,double Now)
+{
+    if(Receipt.DirectSequence==0){return false;}
+    if(Receipt.Phase==ELDCombatPhase::Queued&&Receipt.bBuffered)
+    {
+        if(Prime.Sequence==Receipt.DirectSequence&&Prime.At>=0.){return false;}
+        Prime.Sequence=Receipt.DirectSequence;Prime.At=Now;
+        return true;
+    }
+    if(Receipt.Phase!=ELDCombatPhase::Queued&&Receipt.DirectSequence==Prime.Sequence){Prime.At=-1.;}
+    return false;
+}
+bool LDHUD::SlotPrimed(const FSlotPrime& Prime,double Now)
+{
+    return Prime.At>=0.&&Now>=Prime.At&&Now-Prime.At<PrimedSeconds;
+}
 FString LDHUD::CombatReceiptsNotice(const TArray<FLDCombatActionReceipt>& Arrived,uint32 Match,uint32 Life,uint64& ToldProtectionLifeRevision)
 {
     TArray<FString> Notices;
@@ -7780,17 +7973,31 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     }
     // Then each installed card's numbers (CardFormula) under its name, its costs marked as costs.
     if(!Result.FormulaLines.IsEmpty()||!HeldCards.IsEmpty()){Result.FooterHint=TEXT("按住 Alt：算式");}
+    // P1-E: a further copy of one card folds by CARDS.DuplicateCopyShare unless the completed recipe asks for it; the popup's
+    // corner says so with or without the formulas.
+    TArray<ELDDemoElement> HeldElements=CraftElements;
+    HeldElements.SetNum(CraftCards.Num());
+    const FLDDemoRecipeDefinition* HeldRecipe=LDSkillCraft::MatchRecipe(Content->Recipes,Ability->Target.Mode,CraftCards,HeldElements);
+    const auto CopiesOf=[&HeldCards](FName Card){int32 Count=0;for(const FName Other:HeldCards){Count+=Other==Card?1:0;}return Count;};
+    for(const FName HeldCard:HeldCards)
+    {
+        const int64 LastCopyBp=LDSkillCraft::CopyShareBp(CopiesOf(HeldCard)-1,LDSkillCraft::RecipeCopiesOf(HeldRecipe,HeldCard),
+            Content->Parameters.Cards.DuplicateCopyShareBp);
+        if(LastCopyBp<10000){Result.FoldCorner=FString::Printf(TEXT("折算 ×%s"),*HudPercent(LastCopyBp));break;}
+    }
     if(!bExpandFormula){Result.FormulaLines.Reset();Result.FormulaKinds.Reset();return Result;}
     TArray<FName> Shown;
     for(const FName HeldCard:HeldCards)
     {
         if(Shown.Contains(HeldCard)){continue;}
         Shown.Add(HeldCard);
-        int32 CardCopies=0;
-        for(const FName Other:HeldCards){CardCopies+=Other==HeldCard?1:0;}
+        const int32 CardCopies=CopiesOf(HeldCard);
         const FCardFormula CardNumbers=CardFormula(Content,HeldCard,CraftStats,CardCopies,bCraftQuiet?&Ability->Target:nullptr);
         const FString CardName=ContentName(Content,HeldCard.ToString());
-        Add(CardCopies>1?FString::Printf(TEXT("「%s」×%d"),*CardName,CardCopies):FString::Printf(TEXT("「%s」"),*CardName),EFormulaKind::Head);
+        const FString CopyFold=CardCopies>1
+            ?CopyFoldBadge(CardCopies,LDSkillCraft::RecipeCopiesOf(HeldRecipe,HeldCard),Content->Parameters.Cards.DuplicateCopyShareBp):FString();
+        Add(CardCopies>1?FString::Printf(TEXT("「%s」×%d%s"),*CardName,CardCopies,*(CopyFold.IsEmpty()?FString():TEXT(" ")+CopyFold))
+            :FString::Printf(TEXT("「%s」"),*CardName),EFormulaKind::Head);
         for(const FString& Row:CardNumbers.Lines){Add(TEXT("  ")+Row,EFormulaKind::Plain);}
         for(const FString& Row:CardNumbers.FlatCosts){Add(TEXT("  代价：")+Row,EFormulaKind::Cost);}
         for(const FString& Row:CardNumbers.Costs){Add(TEXT("  代价：")+Row,EFormulaKind::Cost);}

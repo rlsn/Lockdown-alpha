@@ -290,6 +290,12 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
                 Hit.KnockbackMs=FMath::Max<int64>(Hit.KnockbackMs,Body->JuggleKnockMs);
                 Hit.KnockbackSource=Hit.Source;
             }
+            // The airborne push takes over the marked push's slide instead of dropping what it had still to go.
+            if (bInFlight && !Hit.bKnockbackPull && Hit.KnockbackCm>0)
+            {
+                Hit.bJuggleCarry=true;
+                Hit.JuggleCarryLiftMs=Body->JuggleLiftMs;
+            }
             LedgerCardTriggered(*Source,Body->JuggleCard);
             Body->JuggleHolder.Invalidate();
             Body->JuggleUntilMs=0;
@@ -647,7 +653,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     }
     // ST-02: a hostile hit that respawn protection nullified shows "免疫" on the body instead of nothing.
     else if (bProtected && Hit.SourceEntity!=Body->Victim.EntityId && !Hit.bSilent && !Hit.bPeriodic)
-    { CueBody(*Body,LDObservation::EventImmune,NowMs); }
+    { CueBody(*Body,LDObservation::EventImmune,NowMs,Hit.SourceEntity); }
     // Camp retaliation consumes the committed hostile damage or control; misses and zero contact never aggro.
     if ((Damage.DamageP2>0 || bControlled) && Hit.Target.Victim.Kind==ELDVictimKind::CampMember)
     {

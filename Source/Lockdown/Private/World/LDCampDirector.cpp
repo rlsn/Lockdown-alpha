@@ -648,7 +648,14 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
         return false;
     }
     FMotion& Track = Motion.FindOrAdd(Ref.Victim.EntityId);
-    if (Track.bActive) { LDPathSteering::RouteAroundCreations(Track.Points, Track.Index, *Body); }
+    if (Track.bActive && !Track.Points.IsEmpty())
+    {
+        // P1-A: a wall raised on a walk's end (a member's home included) moves that end out beside the wall; the walk arrives
+        // there, and the home proof's arrival radius takes the member from there.
+        const FVector PlannedEnd = Track.Points.Last();
+        LDPathSteering::RouteAroundCreations(Track.Points, Track.Index, *Body);
+        if (!Track.bChase && !Track.Points.Last().Equals(PlannedEnd, .01)) { Track.bEndMoved = true; }
+    }
     FVector Input = Track.bActive ? LDPathSteering::Steering(Track.Points, Track.Index, *Body) : FVector::ZeroVector;
     // Bodies pass each other while walking (soft collision) and separate when they overlap, so a member walks its route
     // through camp mates instead of steering round them.
@@ -660,7 +667,8 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
     }
     else if (!Movement->AdvanceAuthorityMovement(Step, Ref, Input, Permit, Error)) { return false; }
     if (!Track.bActive) { return true; }
-    if (LDPathSteering::AtGoal(*Body, Track.Goal, CampGoalToleranceCm) || (Track.bChase && LDPathSteering::BlockedAtHeldGoal(*Body, Track.Goal)))
+    if (LDPathSteering::AtGoal(*Body, Track.Goal, CampGoalToleranceCm) || (Track.bChase && LDPathSteering::BlockedAtHeldGoal(*Body, Track.Goal))
+        || (Track.bEndMoved && !Track.Points.IsEmpty() && LDPathSteering::AtGoal(*Body, Track.Points.Last(), CampGoalToleranceCm)))
     {
         StopMotion(Ref.Victim.EntityId);
         return true;

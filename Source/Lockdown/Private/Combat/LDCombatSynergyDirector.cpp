@@ -59,8 +59,14 @@ double ALDCombatDirector::HulkingAreaScaleOf(const FLDBodyCombatState& Body, int
         }
     }
     // 越杀越大: each kill stack widens the areas by DAILY.GrowPerKill.
-    const double Grow = 1. + double(Body.DailyGrowPct) / 100.;
+    const double Grow = LDCombatSourceRules::KillGrowScale(Body.DailyGrowPct);
     return LDTactical::AreaScaleBeside(AppliedAreaBp, FMath::Min<int64>(BonusBp, 10000)) * Grow;
+}
+
+FLDReleaseGeometry ALDCombatDirector::ReleaseGeometryOf(const FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms) const
+{
+    return LDCombatSourceRules::ReleaseGeometryOf(Terms.Target, Terms.Values, HulkingAreaScaleOf(Body, Terms.AreaBp),
+        LDCombatSourceRules::KillGrowScale(Body.DailyGrowPct));
 }
 
 int64 ALDCombatDirector::PassivePushResistBp(const FLDBodyCombatState& Body) const

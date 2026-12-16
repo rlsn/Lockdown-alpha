@@ -33,7 +33,7 @@
         "STAT.CritChance.Base", "STAT.CritMultiplier", "STAT.CooldownHaste.Base", "STAT.CooldownHaste.Max", "SKILL.GrowthPerLevel",
         "SKILL.BlankDamageGrowthPerLevel",
         "SKILL.CooldownFloorSec", "SKILL.NonAttackCostRatio", "SKILL.NonAttackCooldownRatio", "SKILL.NonAttackGainRatio",
-        "SKILL.QMinReuseSec", "SKILL.WMinReuseSec", "SKILL.EMinReuseSec", "SKILL.AceShapeScale", "SKILL.AceWallStunSec",
+        "SKILL.QMinReuseSec", "SKILL.WMinReuseSec", "SKILL.EMinReuseSec", "SKILL.AceShapeScale", "SKILL.AceWallStunSec", "SKILL.WallLengthCap",
         "SKILL.BlankScalePhysiquePerPoint", "SKILL.BlankScaleThickSkinPerPoint", "SKILL.BlankScaleStrengthPerPoint", "SKILL.BlankScaleBrainsPerPoint", "SKILL.BlankScaleAgilityPerPoint",
         "SKILL.KineticSpeedStepRatio", "SKILL.KineticDamagePerStep", "SKILL.KineticPushPerStep", "SKILL.FlightDamageCap", "SKILL.KineticPushCap",
         "MOMENTUM.Max", "MOMENTUM.Start", "MOMENTUM.CombatPerSec", "MOMENTUM.BasicPerRefInterval", "MOMENTUM.BasicRefIntervalSec",
@@ -165,7 +165,7 @@
         "SKILL.CooldownFloorSec": {"$ref": "#/$defs/positive_sec"},
         "SKILL.NonAttackCostRatio": {"$ref": "#/$defs/probability"}, "SKILL.NonAttackCooldownRatio": {"$ref": "#/$defs/probability"}, "SKILL.NonAttackGainRatio": {"$ref": "#/$defs/probability"},
         "SKILL.QMinReuseSec": {"$ref": "#/$defs/positive_sec"}, "SKILL.WMinReuseSec": {"$ref": "#/$defs/positive_sec"}, "SKILL.EMinReuseSec": {"$ref": "#/$defs/positive_sec"},
-        "SKILL.AceShapeScale": {"$ref": "#/$defs/multiplier"}, "SKILL.AceWallStunSec": {"$ref": "#/$defs/sec"},
+        "SKILL.AceShapeScale": {"$ref": "#/$defs/multiplier"}, "SKILL.AceWallStunSec": {"$ref": "#/$defs/sec"}, "SKILL.WallLengthCap": {"$ref": "#/$defs/multiplier"},
         "SKILL.BlankScalePhysiquePerPoint": {"$ref": "#/$defs/points"}, "SKILL.BlankScaleThickSkinPerPoint": {"$ref": "#/$defs/points"}, "SKILL.BlankScaleStrengthPerPoint": {"$ref": "#/$defs/points"}, "SKILL.BlankScaleBrainsPerPoint": {"$ref": "#/$defs/points"}, "SKILL.BlankScaleAgilityPerPoint": {"$ref": "#/$defs/points"},
         "SKILL.KineticSpeedStepRatio": {"$ref": "#/$defs/probability"}, "SKILL.KineticDamagePerStep": {"$ref": "#/$defs/probability"}, "SKILL.KineticPushPerStep": {"$ref": "#/$defs/probability"}, "SKILL.FlightDamageCap": {"$ref": "#/$defs/probability"}, "SKILL.KineticPushCap": {"$ref": "#/$defs/probability"},
         "MOMENTUM.Max": {"$ref": "#/$defs/momentum"}, "MOMENTUM.Start": {"$ref": "#/$defs/momentum"},
@@ -755,8 +755,8 @@
           "properties": {"op": {"const": "zone_burn"}, "stacks": {"type": "integer", "minimum": 1, "maximum": 10}, "interval": {"$ref": "#/$defs/positive_sec"}}
         },
         {
-          "type": "object", "additionalProperties": false, "required": ["op", "radius", "inner_radius", "outer_ratio", "delay"],
-          "properties": {"op": {"const": "ground_impact"}, "radius": {"$ref": "#/$defs/cm"}, "inner_radius": {"$ref": "#/$defs/cm"}, "outer_ratio": {"$ref": "#/$defs/probability"}, "delay": {"$ref": "#/$defs/sec"}}
+          "type": "object", "additionalProperties": false, "required": ["op", "radius", "inner_radius", "delay"],
+          "properties": {"op": {"const": "ground_impact"}, "radius": {"$ref": "#/$defs/cm"}, "inner_radius": {"$ref": "#/$defs/cm"}, "delay": {"$ref": "#/$defs/sec"}}
         },
         {
           "type": "object", "additionalProperties": false, "required": ["op", "radius", "trigger_radius", "delay", "duration", "damage_ratio"],

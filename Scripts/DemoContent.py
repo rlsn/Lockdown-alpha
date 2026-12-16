@@ -644,9 +644,6 @@ def _validate_new_effect(effect, path):
     if effect["op"] == "contact_trap":
         require(0 < quantity(effect["damage_ratio"]) <= 1, "NumericDomain", path,
                 "a trap blast is a positive part of its skill payload")
-    if effect["op"] == "ground_impact":
-        require(0 < quantity(effect["outer_ratio"]) < 1, "NumericDomain", path,
-                "outer damage must be a positive fraction of central damage")
     # Issue #287 P4 (CONTENT_AND_BALANCE §4.4).
     if effect["op"] == "rot" and "ratio" in effect:
         require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", path, "a rot cut is strictly between zero and one")
@@ -1607,6 +1604,8 @@ def _validate_momentum(data):
         require(params[f"SKILL.{slot}MinReuseSec"]["ms"] >= params["SKILL.CooldownFloorSec"]["ms"], "NumericDomain",
                 f"SKILL.{slot}MinReuseSec", "a slot's shortest reuse cannot undercut the technical cooldown floor")
     require(p("SKILL.AceShapeScale") >= 1, "NumericDomain", "SKILL.AceShapeScale", "the ace's native empowerment only grows its shape")
+    require(1 <= p("SKILL.WallLengthCap") <= 10, "NumericDomain", "SKILL.WallLengthCap",
+            "a wall's area may grow its whole length up to this share of its composed length, never shorten it")
     require(0 < p("SKILL.NonAttackCooldownRatio") <= 1, "NumericDomain", "SKILL.NonAttackCooldownRatio",
             "战术专精 keeps a positive part of the cooldown")
     # The auto-empower experiment (EMPOWER.*): its price fits under its threshold, both fit the bar, and its shapes only grow.

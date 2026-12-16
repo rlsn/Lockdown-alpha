@@ -972,6 +972,76 @@ bool FLDDemoVisionHandlesTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// P1-D: a resisted control or a nullified hit (EventResisted / EventImmune) reaches only an observer that is its source or
+// sees its source as well; other events and sourceless ones follow the body's own sight.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionBodyEventSourceTest, "Lockdown.Rules.DemoVision.BodyEventSource",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoVisionBodyEventSourceTest::RunTest(const FString& Parameters)
+{
+    FString Error;
+    bool bReset = false;
+    TArray<FGuid> Removed;
+    TArray<FLDObservedUnitView> Units;
+    const FGuid Watcher = FGuid::NewGuid();
+    FLDObservedTarget Victim = Target(FVector(100, 0, 2)), Caster = Target(FVector(300, 0, 2));
+    Victim.Presented.EventCue = LDObservation::EventResisted;
+    Victim.Presented.EventCueAgePlusOneMs = 20;
+    Victim.EventSourceEntity = Caster.Body.Victim.EntityId;
+    FLDObserverLedger Ledger;
+    TestTrue(TEXT("Ledger alive"), Ledger.Begin(7, Error) && Ledger.Bind(ELDLifePhase::Alive, 1, bReset, Error));
+    TestTrue(TEXT("A resist whose source the observer does not see is left out"),
+        Ledger.Sample({&Victim}, Removed, Units, Error, Watcher) && Units.Num() == 1 && Units[0].EventCue == 0
+        && Units[0].EventCueAgePlusOneMs == 0);
+    const uint32 Revision = Units.Num() == 1 ? Units[0].StateRevision : 0;
+    TestTrue(TEXT("Leaving it out does not advance the state revision"),
+        Ledger.Sample({&Victim}, Removed, Units, Error, Watcher) && Units.Num() == 1 && Units[0].StateRevision == Revision);
+    TestTrue(TEXT("It shows while the observer sees both bodies"),
+        Ledger.Sample({&Victim, &Caster}, Removed, Units, Error, Watcher) && Units.Num() == 2
+        && UnitOf(Units, Victim).EventCue == LDObservation::EventResisted && UnitOf(Units, Victim).EventCueAgePlusOneMs == 20);
+    FLDObserverLedger Source;
+    TestTrue(TEXT("Source ledger alive"), Source.Begin(7, Error) && Source.Bind(ELDLifePhase::Alive, 1, bReset, Error));
+    TestTrue(TEXT("The observer that tried the control sees its own resist"),
+        Source.Sample({&Victim}, Removed, Units, Error, Caster.Body.Victim.EntityId) && Units.Num() == 1
+        && Units[0].EventCue == LDObservation::EventResisted);
+    const auto Shown = [&](uint8 Event, const FGuid& EventSource)
+    {
+        FLDObservedTarget Body = Target(FVector(500, 0, 2));
+        Body.Presented.EventCue = Event;
+        Body.Presented.EventCueAgePlusOneMs = 30;
+        Body.EventSourceEntity = EventSource;
+        FLDObserverLedger Fresh;
+        bool bFreshReset = false;
+        TArray<FGuid> FreshRemoved;
+        TArray<FLDObservedUnitView> FreshUnits;
+        FString FreshError;
+        return Fresh.Begin(7, FreshError) && Fresh.Bind(ELDLifePhase::Alive, 1, bFreshReset, FreshError)
+            && Fresh.Sample({&Body}, FreshRemoved, FreshUnits, FreshError, Watcher) && FreshUnits.Num() == 1
+            && FreshUnits[0].EventCue == Event;
+    };
+    TestFalse(TEXT("A nullified hit from a hidden source is left out too"), Shown(LDObservation::EventImmune, FGuid::NewGuid()));
+    TestTrue(TEXT("A resist without a source follows the body's sight"), Shown(LDObservation::EventResisted, FGuid()));
+    TestTrue(TEXT("A rebound follows the body's sight whatever its source"), Shown(LDObservation::EventRebound, FGuid::NewGuid()));
+    TestTrue(TEXT("A relocation follows the body's sight"), Shown(LDObservation::EventRelocated, FGuid()));
+    return true;
+}
+
+// P1-D 迷雾消隐剪影: only leaving sight leaves a silhouette; the receiver's clear reasons decide it, never a later position.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionFogSilhouetteTest, "Lockdown.Rules.DemoVision.FogSilhouette",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoVisionFogSilhouetteTest::RunTest(const FString& Parameters)
+{
+    using LDObservedPresentation::LeavesSilhouette;
+    TestTrue(TEXT("A concealment and a full frame without the unit leave a silhouette"),
+        LeavesSilhouette(ELDObservedClearReason::Conceal) && LeavesSilhouette(ELDObservedClearReason::FullSetRemoved));
+    for (const ELDObservedClearReason Reason : {ELDObservedClearReason::ObservedDeath, ELDObservedClearReason::Timeout,
+        ELDObservedClearReason::ObserverReset, ELDObservedClearReason::MatchReset, ELDObservedClearReason::Disconnected,
+        ELDObservedClearReason::MatchEnded, ELDObservedClearReason::ProtocolRejected})
+    {
+        TestFalse(FString::Printf(TEXT("Clear reason %d leaves no silhouette"), int32(Reason)), LeavesSilhouette(Reason));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionTerminationTest, "Lockdown.Rules.DemoVision.Termination",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDDemoVisionTerminationTest::RunTest(const FString& Parameters)

@@ -136,6 +136,9 @@ namespace LDObservation
     constexpr uint8 CueFlagsMask = CommitWindup | ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask;
     // The bits FLDWorldView::OwnProtoFlags may carry about the observer's own body.
     constexpr uint8 OwnFlagsMask = ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask;
+    // P1-D 免控霸体: a body whose new hard controls do not take hold now (the C-10 prototype's 急眼了 guard or the ST-01 budget
+    // immunity), from its cue flags or the observer's own flags. Presentation reads it; no new wire bit.
+    constexpr bool HoldsControlImmunity(uint8 CueFlags) { return (CueFlags & (ProtoAgencyGuard | ControlImmune)) != 0; }
     // The public elements of one skill or cast in a byte: its main element (ELDDemoElement 1..5, 0 = none) in bits 0..2 and
     // every other element it carries at bit 2 + element. Never the cards that bring them (LDCastLook::ElementsOf).
     inline uint8 MainElementOf(uint8 Packed) { return Packed & 7; }
@@ -499,6 +502,8 @@ struct FLDObservedPublicFacts
     // The last LDObservation::EBodyEvent within RecentHitWindowMs, and when.
     uint8 EventCue = 0;
     int64 EventCueAtMs = 0;
+    // P1-D: the entity that caused it (invalid for none); never published, it only scopes the event to observers who see it.
+    FGuid EventSourceEntity;
     int64 LastCleanseAtMs = -1;
 };
 

@@ -54,6 +54,12 @@ struct FLDDamageLine
     // from, and a burn tick. The death recap names these instead of a bare 'other source'.
     UPROPERTY() uint8 Ground = 0;
     UPROPERTY() bool bBurn = false;
+    // P1-E 诚实血盾账本, the owner's death recap only (LDDamageRecap::Summarize): the health these hits really took (overkill
+    // past zero excluded) and what they drained from the shield pool, in pool points. -1 everywhere else (match totals,
+    // build stats, result seats): not known there, and never derived from DamageP2.
+    UPROPERTY() int64 HealthLostP2 = -1;
+    UPROPERTY() int64 ShieldBrokenP2 = -1;
+    bool HasLedger() const { return HealthLostP2 >= 0 && ShieldBrokenP2 >= 0; }
     bool SameAttacker(const FLDDamageLine& Other) const { return Contender == Other.Contender && MonsterId == Other.MonsterId; }
     bool SameKey(const FLDDamageLine& Other) const
     {
@@ -207,6 +213,9 @@ struct FLDCombatActionReceipt
     UPROPERTY() int64 MissCooldownMs=INDEX_NONE;
     UPROPERTY() bool bProtectionRemoved=false;
     UPROPERTY() uint64 LifeRevision=0;
+    // P1-B 预输入上膛: a Queued receipt sent the moment the press (a Direct request or a cast order's Direct request) joined the
+    // pre-input queue (ALDCombatDirector::BufferPreInputIntent); its slot shows it chambered until it fires or is refused.
+    UPROPERTY() bool bBuffered=false;
 };
 
 // ---------------------------------------------------------------- aggressive intent and respawn protection
@@ -477,6 +486,18 @@ struct FLDCombatEntryView
     // the tape's length, 0 when it lays none. Its HUD preview and drag (ALDPlayerController::LineAimLengthCm).
     UPROPERTY() int32 WallLengthCm=0;
     UPROPERTY() int32 TapeLengthCm=0;
+    // P1-B 地面投掷超射程规则: a ground skill whose release places a standing creation the player sets on a spot (a wall, a
+    // mine, a tape, a stake: LDSkillCraft::PrecisePlacement of its composed effects). Under the Smart overreach rule it walks
+    // into range and lands on the clicked point; every other ground skill casts at once on its range's rim.
+    UPROPERTY() bool bPrecisePlacement=false;
+    // P1-C 单一权威几何: the radii (cm) this release would hit with now, as the authority lays them (ALDCombatDirector::
+    // ReleaseGeometryOf: the cards and reshapes, 大块头有威慑 on a self area, 越杀越大 on every radius). AreaRadiusCm: a self
+    // skill's area round the feet, any other skill's ground impact (a flight's landing impact), else its self area;
+    // ZoneRadiusCm: the widest zone it leaves; ProjectileRadiusCm: a directional flight's half width. 0 where it has none.
+    // The aim preview reads only these (LDHUD::AimRadiiOf).
+    UPROPERTY() float AreaRadiusCm=0.f;
+    UPROPERTY() float ZoneRadiusCm=0.f;
+    UPROPERTY() float ProjectileRadiusCm=0.f;
     UPROPERTY() int64 MomentumCostP2=0;
     // A learned Q/W/E as it would release now: the product of its card damage factors (K09/K12/K16/K17/K18 and an armed
     // K05; 10000 = none) and the cooldown its next release would issue after haste and cards (0 when unknown).

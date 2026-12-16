@@ -64,6 +64,8 @@ namespace
     constexpr uint32 AmbiencelessSchema = 27;
     // Schema 28 has the current layout; its key list predates the rebindable number keys (picks, quick picks, spawn choice).
     constexpr uint32 NumberKeylessSchema = 28;
+    // Schema 29 has the current layout and key list but predates the ground-overreach rule (it starts at 智能分化).
+    constexpr uint32 OverreachlessSchema = 29;
     constexpr float LegacyMinZoom = 1100.f;
     constexpr float LegacyMaxZoom = 1700.f;
     constexpr float NearZoomMax = 1900.f;
@@ -80,6 +82,9 @@ namespace
 
     bool IsSupportedOrientation(ELDMinimapOrientation Value)
     { return Value == ELDMinimapOrientation::Camera || Value == ELDMinimapOrientation::Facing || Value == ELDMinimapOrientation::North; }
+
+    bool IsSupportedOverreach(ELDGroundOverreach Value)
+    { return Value == ELDGroundOverreach::Smart || Value == ELDGroundOverreach::ClampAll || Value == ELDGroundOverreach::ApproachAll; }
 
     bool IsRegistered(FName Action)
     { return ULDControlSettings::Definitions().ContainsByPredicate([&](const FLDControlBinding& B) { return B.Action == Action; }); }
@@ -425,6 +430,8 @@ bool ULDControlSettings::ValidatePreferences(FString& Error) const
     }
     if (!IsSupportedOrientation(MinimapOrientation))
     { Error = TEXT("小地图朝向不是支持的选项（跟随镜头、跟随角色朝向或固定正北）。"); return false; }
+    if (!IsSupportedOverreach(GroundOverreach))
+    { Error = TEXT("地面技能超射程规则不是支持的选项（智能分化、全部锁最大射程瞬发或全部走近精准投放）。"); return false; }
     // An empty name is a valid unset name; only a chosen name must pass the local format check.
     FString NameError;
     if (!PlayerName.IsEmpty() && !ValidatePlayerName(PlayerName, NameError))
@@ -494,6 +501,7 @@ void ULDControlSettings::CopyPreferences(const ULDControlSettings& Other)
     MinimapOrientation = Other.MinimapOrientation;
     bQuickCast = Other.bQuickCast;
     bAutoAttackAfterCast = Other.bAutoAttackAfterCast;
+    GroundOverreach = Other.GroundOverreach;
     bShowNetworkDiagnostics = Other.bShowNetworkDiagnostics;
     bShowFPS = Other.bShowFPS;
     bReduceCombatEffects = Other.bReduceCombatEffects;
@@ -605,6 +613,18 @@ FString ULDControlSettings::MinimapOrientationLabel(ELDMinimapOrientation Value)
     return FString();
 }
 
+FString ULDControlSettings::GroundOverreachLabel(ELDGroundOverreach Value)
+{
+    switch (Value)
+    {
+    case ELDGroundOverreach::Smart: return TEXT("智能分化");
+    case ELDGroundOverreach::ClampAll: return TEXT("全部锁最大射程瞬发");
+    case ELDGroundOverreach::ApproachAll: return TEXT("全部走近精准投放");
+    default: break;
+    }
+    return FString();
+}
+
 void ULDControlSettings::SetAppliedFollowing(bool Value)
 {
     bStartFollowing = Value;
@@ -671,6 +691,7 @@ void ULDControlSettings::ResetPreferenceGroup(ELDPreferenceGroup Group)
     case ELDPreferenceGroup::Controls:
         bQuickCast = CurrentDefaults->bQuickCast;
         bAutoAttackAfterCast = CurrentDefaults->bAutoAttackAfterCast;
+        GroundOverreach = CurrentDefaults->GroundOverreach;
         ResetBindings();
         break;
     case ELDPreferenceGroup::Camera:
@@ -732,7 +753,8 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
             || SavedSchema == AutoAttacklessSchema || SavedSchema == SkillElessSchema || SavedSchema == MusiclessSchema
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
             || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
-            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema);
+            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema
+            || SavedSchema == OverreachlessSchema);
     if (Magic == LegacySaveGameMagic || (Magic == LocalSettingsMagic && SavedSchema != CurrentSchema && !RetiredRegistry && !Migrating))
     { return { ELDLocalSettingsLoadStatus::UnsupportedSchema, nullptr, nullptr, TEXT("不支持此本地设置格式。请在设置中使用恢复操作明确替换。") }; }
     if (Magic != LocalSettingsMagic || Checksum != FCrc::MemCrc32(Bytes.GetData() + 12, Bytes.Num() - 12))
@@ -746,6 +768,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     uint8 Network = 0, FPS = 0, AutoAttack = Settings->bAutoAttackAfterCast ? 1 : 0;
     uint8 ReduceEffects = Settings->bReduceCombatEffects ? 1 : 0, CameraShake = Settings->bCameraShake ? 1 : 0;
     uint8 Colorblind = Settings->bColorblindMode ? 1 : 0;
+    uint8 Overreach = uint8(Settings->GroundOverreach);
     int32 Count = 0;
     FString SavedName;
     if (RetiredRegistry) { Reader << RetiredSelector; }
@@ -765,9 +788,11 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     if (SavedSchema > ColorblindlessSchema) { Reader << Colorblind; }
     if (SavedSchema > BuslessSchema) { Reader << Settings->SfxVolume << Settings->UiVolume; }
     if (SavedSchema > AmbiencelessSchema) { Reader << Settings->AmbienceVolume; }
+    if (SavedSchema > OverreachlessSchema) { Reader << Overreach; }
     Reader << Count;
     if (Reader.IsError() || Edge > 1 || Follow > 1 || Quick > 1 || Network > 1 || FPS > 1 || AutoAttack > 1
-        || ReduceEffects > 1 || CameraShake > 1 || Colorblind > 1 || Count < 0 || Count > MaxBindingCount)
+        || ReduceEffects > 1 || CameraShake > 1 || Colorblind > 1 || Overreach >= uint8(ELDGroundOverreach::Count)
+        || Count < 0 || Count > MaxBindingCount)
     { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, TEXT("本地设置内容格式错误。文件未被替换。") }; }
     if (SavedName.Len() != FCString::Strlen(*SavedName))
     { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, TEXT("已保存的名称格式错误。文件未被替换。") }; }
@@ -780,6 +805,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     Settings->bReduceCombatEffects = ReduceEffects != 0;
     Settings->bCameraShake = CameraShake != 0;
     Settings->bColorblindMode = Colorblind != 0;
+    Settings->GroundOverreach = ELDGroundOverreach(Overreach);
     Settings->PlayerName = SavedName;
     // Kept as stored: an unsupported value is rejected by the preference validation below, like an out-of-range zoom.
     Settings->MinimapOrientation = static_cast<ELDMinimapOrientation>(Orientation);
@@ -918,10 +944,13 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         if (SavedSchema < CombatFeelSchema) { MigrationNotes += TEXT("降低战斗特效关闭、镜头震动开启。"); }
         if (SavedSchema <= BuslessSchema) { MigrationNotes += TEXT("音效与界面音量使用默认值 100%。"); }
         if (SavedSchema <= AmbiencelessSchema) { MigrationNotes += TEXT("环境音量使用默认值 100%。"); }
+        if (SavedSchema <= OverreachlessSchema)
+        { MigrationNotes += TEXT("地面技能超射程规则使用默认值“") + GroundOverreachLabel(Settings->GroundOverreach) + TEXT("”。"); }
         if (SavedSchema == AutoAttacklessSchema || SavedSchema == SkillElessSchema || SavedSchema == MusiclessSchema
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
             || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
-            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema)
+            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema
+            || SavedSchema == OverreachlessSchema)
         {
             const FString Preserved = SavedSchema >= WorkshoplessSchema
                 ? TEXT("已从旧版本设置迁移：全部偏好与按键已保留，下次保存时写入新格式。")
@@ -972,17 +1001,20 @@ FLDLocalSettingsSaveResult ULDControlSettings::SaveLocalSettings()
 
     // Deliberate field whitelist: UObject/SaveGame serialization would also write unrelated properties.
     // Current schema order: edge, follow, text scale, zoom, player name, master volume, camera pan speed, minimap orientation,
-    // quick cast, diagnostics, auto attack after cast, music volume, combat effects reduction, camera shake, bindings.
+    // quick cast, diagnostics, auto attack after cast, music volume, combat effects reduction, camera shake, colorblind mode,
+    // SFX, interface and ambience volumes, the ground-overreach rule (schema 30), bindings.
     FBufferArchive Payload;
     uint8 Edge = bEdgePan ? 1 : 0, Follow = bStartFollowing ? 1 : 0, SavedOrientation = uint8(MinimapOrientation), SavedQuick = bQuickCast ? 1 : 0;
     uint8 Network = bShowNetworkDiagnostics ? 1 : 0, FPS = bShowFPS ? 1 : 0, AutoAttack = bAutoAttackAfterCast ? 1 : 0;
     uint8 ReduceEffects = bReduceCombatEffects ? 1 : 0, CameraShake = bCameraShake ? 1 : 0, Colorblind = bColorblindMode ? 1 : 0;
+    uint8 SavedOverreach = uint8(GroundOverreach);
     float SavedTextScale = TextScale, SavedZoom = Zoom, SavedVolume = MasterVolume, SavedPanSpeed = CameraPanCmPerSec, SavedMusic = MusicVolume;
     float SavedSfx = SfxVolume, SavedUi = UiVolume, SavedAmbience = AmbienceVolume;
     FString SavedName = PlayerName;
     int32 Count = Definitions().Num();
     Payload << Edge << Follow << SavedTextScale << SavedZoom << SavedName << SavedVolume << SavedPanSpeed << SavedOrientation
-        << SavedQuick << Network << FPS << AutoAttack << SavedMusic << ReduceEffects << CameraShake << Colorblind << SavedSfx << SavedUi << SavedAmbience << Count;
+        << SavedQuick << Network << FPS << AutoAttack << SavedMusic << ReduceEffects << CameraShake << Colorblind << SavedSfx << SavedUi << SavedAmbience
+        << SavedOverreach << Count;
     for (const auto& Binding : Definitions())
     {
         FString Action = Binding.Action.ToString(), KeyName = Key(Binding.Action).GetFName().ToString();

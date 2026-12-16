@@ -263,7 +263,7 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
                 {
                     const auto Hover=Page->InfoOf({ULDWorkshop::EHit::Option,0,1});
                     TestTrue(NameAt+TEXT(": the installed mallet is reflected in the offer"),
-                        FString::Join(Hover.Formula,TEXT(" ")).Contains(TEXT("当前和「千斤重锤」同装：2.5%")));
+                        FString::Join(Hover.Formula,TEXT(" ")).Contains(TEXT("当前和「千斤重锤」同装：【折算 ×25% → 2.5%】")));
                 }
                 AddInfo(NameAt+TEXT(": ")+FString::Join(Lines,TEXT(" | ")));
             }
@@ -690,6 +690,17 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         const auto Second=PreviewMine();
         TestTrue(TEXT("The second mine previews the recipe actually chosen by the matcher"),
             Second.Slots.IsValidIndex(1)&&Second.Slots[1].RecipeChange==TEXT("配成 ")+LDHUD::ContentName(&Content,TEXT("recipe_minefield")));
+        // P1-E: the copies the recipe asks for stay whole (no 折算 badge); one more folds by CARDS.DuplicateCopyShare.
+        TestTrue(TEXT("The recipe's own second mine shows no 折算 badge"),Second.Slots.IsValidIndex(1)
+            &&!Second.Slots[1].Changes.ContainsByPredicate([](const FString& Change){return Change.StartsWith(TEXT("【折算"));}));
+        FLDCardInstanceView MineTwo=Mine;MineTwo.Serial=2;RecipeView.Cards.Add(MineTwo);
+        const auto Third=PreviewMine();
+        if(Third.Slots.IsValidIndex(1)&&Third.Slots[1].Fit==LDHUD::ECraftFit::Fits&&!Third.Slots[1].Changes.IsEmpty())
+        {
+            TestEqual(TEXT("A third mine past the recipe opens its changes with the 折算 badge"),Third.Slots[1].Changes[0],
+                LDHUD::FoldBadge(Content.Parameters.Cards.DuplicateCopyShareBp));
+        }
+        else{AddInfo(TEXT("A third mine changes nothing on this ground skill; its 折算 badge is not shown"));}
     }
     // FB-06: a price the points do not cover greys with its reason; the build-card offer says it cannot be taken back.
     {

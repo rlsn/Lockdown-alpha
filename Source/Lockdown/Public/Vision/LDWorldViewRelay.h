@@ -47,6 +47,8 @@ struct LOCKDOWN_API FLDObservedCatalog
     uint8 MaxLevel = 0;
     double RecoveryPackRadiusCm = 0.;
     TSet<uint8> Creatures;
+    // P1-B 空地吸附威胁优先级: the creatures of the 画饼老板 boss row (ELDDemoCampTier::Boss), ranked above other camp members.
+    TSet<uint8> BossCreatures;
     // #198: every approved ability is a Q/W/E active, a cast source or a slot a visible contender shows.
     TSet<uint8> Abilities;
     bool Build(const FLDDemoContentSnapshot& Content, FString& Error);
@@ -186,6 +188,9 @@ namespace LDObservedPresentation
     // room for the next spike long after the delay has come back down. A wide timeout costs no latency.
     constexpr double TimeoutShrinkPerSecond = .01;
     LOCKDOWN_API double TrackTimeout(double Applied, double Target, double DeltaSeconds);
+    // P1-D 迷雾消隐剪影: only a unit leaving sight (a concealment, or a full frame that no longer lists it) leaves its fog
+    // silhouette; a death falls, and a timeout, reset, disconnect, match end or refused frame removes the body with nothing.
+    LOCKDOWN_API bool LeavesSilhouette(ELDObservedClearReason Reason);
 }
 
 // Client-only fading of tall props that stand between the gameplay camera and a body the player must see (A4), or that
@@ -244,6 +249,9 @@ public:
     bool PresentImmediateHit(float AgeSeconds, ELDObservedHitLook HitLook, uint8 HitFlags, const FGuid& HitId, int64 HitAtMs);
     // An authorized observed death: leaves a client-only falling copy of this body before the proxy is removed.
     void PlayDeathFall() const;
+    // P1-D: leaving sight: leaves the body's fog silhouette (ULDHumanoidVisualComponent::LeaveFogSilhouette) sliding along its
+    // last presented velocity, before the proxy is removed in the same frame.
+    void LeaveSilhouette() const;
     bool TracePresentedModel(const FVector& Start, const FVector& End, double& OutFraction) const;
     bool PresentedPickVolume(FVector& OutFoot, FVector& OutTop, double& OutRadiusCm) const;
     const ULDHumanoidVisualComponent* PresentedBody() const { return Body.Get(); }
@@ -261,6 +269,8 @@ private:
     TArray<LDObservedPresentation::FPoint, TInlineAllocator<8>> Points;
     TArray<LDObservedPresentation::FFacts, TInlineAllocator<8>> Facts;
     double ShownAt = -1;
+    // The velocity of the pose Present last showed (the fog silhouette's slide).
+    FVector ShownVelocity = FVector::ZeroVector;
     uint16 Look = MAX_uint16;
     bool bPlaced = false;
 };

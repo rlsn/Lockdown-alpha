@@ -805,6 +805,13 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     const FLDDemoAbilityValues* Values=&Terms.Values;
     View.TargetMode=static_cast<uint8>(Target->Mode);
     View.MomentumCostP2=Values->MomentumCostP2;
+    View.bPrecisePlacement=Target->Mode==ELDDemoTargetMode::GroundPoint && LDSkillCraft::PrecisePlacement(Values->Effects);
+    // P1-C 单一权威几何: the radii this release would hit with now (its body's growth once it has one).
+    const FLDReleaseGeometry Geometry=Body ? ReleaseGeometryOf(*Body,Terms)
+        : LDCombatSourceRules::ReleaseGeometryOf(Terms.Target,Terms.Values,1.,1.);
+    View.AreaRadiusCm=float(Target->Mode==ELDDemoTargetMode::Self || Geometry.ImpactCm<=0. ? Geometry.SelfAreaCm : Geometry.ImpactCm);
+    View.ZoneRadiusCm=float(Geometry.ZoneCm);
+    View.ProjectileRadiusCm=float(Geometry.FlightHalfWidthCm);
     for (const FLDDemoEffectDefinition& Effect : Values->Effects)
     {
         const auto Cm=[](const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; };

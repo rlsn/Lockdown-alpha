@@ -85,6 +85,11 @@ Phase 2A 起 Q/W/E 的卡面行各有骨架（数值在 `content.json` 的 `craf
   （服务器 `LDCombatObservation`、本人 `LDHUD::OwnCastView`）用同一判定打 `Commit` / `CommitControl`，危险框只画带 `Commit` 的施法。
 - 区域按面积长（Review1-A）：`ScaleReleaseArea(Terms, RadiusBp, BandBp)` 按 `LDQuantity::AreaShapeOf` / `ForEachTargetArea` 分开径向尺寸（`AreaBp`）与条带宽度
   （弹道半径、线宽、胶带长度，`BandAreaBp`）；战术专精的 `FLDSkillPassiveTerms::SurfaceBp` 让径向乘 √(1 + 增益)、条带乘 1 + 增益，其余区域项两者同乘。
+- 筑墙总长上限（P1-C）：`CompileRelease` 在合成后记下 `FLDCombatActiveTerms::WallLengthCap`（`LDCombatSourceRules::WallLengthCap`，合成总长 × `SKILL.WallLengthCap`，有理数精确值），
+  `ScaleReleaseArea` 每次放大后调 `CapWallLength`，所以卡牌区域、王牌·E 与释放时的地头蛇都守同一上限。
+- 单一权威几何（P1-C）：释放的实际半径只由 `LDCombatSourceRules::ReleaseGeometryOf`（编译条款 + `SelfScale` / `GrowScale`）给出，
+  `ALDCombatDirector::ReleaseGeometryOf` 填入大块头有威慑与越杀越大；命中、落点预告、所有者视图与 `LDCastLook::ComposeWithRadii`（公开施法外观、`LDHUD::OwnCastView`）都读它。
+  `LDCastLook::Compose(…, AreaBp, …)` 仍保留给只有编译条款的调用方（构筑页、测试），按旧规则用 `AreaBp` 乘半径。
 - 白板五维线性共鸣：`CompileRelease` 在合成后把卡面自带伤害行的 `ap_ratio` 换成 `BlankScaleTermP2`（读 `FLDAttributeProjection::StatPoints`）。
 
 ## 构筑预览与弹速
@@ -96,5 +101,5 @@ Phase 2A 起 Q/W/E 的卡面行各有骨架（数值在 `content.json` 的 `craf
 战术专精不加弹速（只有卡牌与属性的弹速项计档）；低于白板不扣。飞行伤害与让子弹飞同一个乘区键相加，合计至多 `SKILL.FlightDamageCap`（`LDSkillCraft::FlightDamageBp`，`HitFactors`）。
 构筑页的伤害明细把两者列在同一乘区（让子弹飞一行、势大力沉一行），改牌对比列出“势大力沉 命中伤害”的变化。
 
-观察者只沿获准的轨迹样本显示弹道。Niagara 的 `User.ProjectileSpeedCmPerSec` 只决定特效内部运动；`ALDObservedProjectileProxy` 按粒子年龄反向偏移发射源，让核心跟随采样位置，不用特效参数决定命中时间。
+观察者只沿获准的轨迹样本显示弹道。Niagara 的 `User.ProjectileSpeedCmPerSec` 只决定特效内部运动，其值取玩法数据里 Q 方向白板的 `projectile_speed`（`ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec`，P1-E，不读特效或标签资产）；`ALDObservedProjectileProxy` 按粒子年龄反向偏移发射源，让核心跟随采样位置，不用特效参数决定命中时间。
 弹道的速度外观（`FLDObservedProjectileView::FlightVisual` 第 2–3 位，`LDSkillCraft::FlightTierOf`）按整段弹速比白板裸速分档：低于 `PRESENTATION.FlightHeavyBelowRatio` 重慢，`PRESENTATION.FlightFastRatio` 起破风，`PRESENTATION.FlightSupersonicRatio` 起超音速，其余标准；表现见 [VFX](VFX.md#5-表现绑定契约) 与[音频手册](AUDIO_AND_FEEL.md#2-事件同步契约)。

@@ -82,10 +82,6 @@
           },
           "op": "ground_impact",
           "opcode": 79,
-          "outer_ratio": {
-            "bp": 6000,
-            "unit": "ratio"
-          },
           "radius": {
             "denominator": 1,
             "numerator": 220,
@@ -328,10 +324,6 @@
           },
           "op": "ground_impact",
           "opcode": 79,
-          "outer_ratio": {
-            "bp": 6000,
-            "unit": "ratio"
-          },
           "radius": {
             "denominator": 1,
             "numerator": 220,
@@ -574,10 +566,6 @@
           },
           "op": "ground_impact",
           "opcode": 79,
-          "outer_ratio": {
-            "bp": 6000,
-            "unit": "ratio"
-          },
           "radius": {
             "denominator": 5,
             "numerator": 1232,
@@ -11816,6 +11804,10 @@
     "SKILL.WMinReuseSec": {
       "ms": 2400,
       "unit": "ms"
+    },
+    "SKILL.WallLengthCap": {
+      "bp": 13500,
+      "unit": "ratio"
     },
     "STAT.AD.Base": {
       "p2": 7000,

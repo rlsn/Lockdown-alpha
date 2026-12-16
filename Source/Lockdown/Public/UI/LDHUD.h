@@ -147,6 +147,12 @@ struct FLDHUDActionSlot
     double CancelledAt=-1;
     // A quick cast with no target near the pointer: the slot shakes.
     double ShakeAt=-1;
+    // P1-B 预输入上膛: the press of this slot the server holds in its pre-input queue (a gold run turning round the face).
+    LDHUD::FSlotPrime Prime;
+    // P1-B 拒收有声快闪: the two characters of the last refusal (LDHUD::RefusalFlashLabel), over the face's top for
+    // LDHUD::RefusalFlashSeconds from RefusalFlashAt.
+    FString RefusalFlash;
+    double RefusalFlashAt=-1;
 };
 
 UCLASS()
@@ -603,6 +609,14 @@ private:
     // The match and field segment whose hotspot was announced (DailyReveal), and the own turf spray's playing loop.
     uint64 DailyToldKey=0;
     TWeakObjectPtr<class UAudioComponent> SprayLoop;
+    // P1-C 圈界预警 (own body only): the delivery circle the own carrier stands in (the ground line from his feet to its
+    // centre, the edge arc facing him), its frames (the snap), the snapped line's last ends and when it snapped (<0 none),
+    // and the TurfSprayLoop take raised in pitch while he is within the warning of its edge.
+    LDHUD::FRimTether RimView;
+    LDHUD::FRimTetherWatch RimWatch;
+    FVector RimSnapFeet=FVector::ZeroVector,RimSnapCentre=FVector::ZeroVector;
+    double RimSnapAt=-1.;
+    TWeakObjectPtr<class UAudioComponent> RimLoop;
     float StageBeat=0.f,StagePreCover=0.f;
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).
     int32 StageWipeBeat=0;
@@ -667,6 +681,7 @@ private:
     UPROPERTY() TObjectPtr<USizeBox> BodySlot;
     UPROPERTY() TArray<FLDHUDActionSlot> ActionSlots;
     friend class FLDCombatRefusalFeedbackTest;
+    friend class FLDCombatPrimeAndRefusalFlashTest;
     void ShowSkillRefusal(const FLDCombatActionReceipt& Receipt,int32 Index,const FString& Key,
         TConstArrayView<FLDCombatStatusView> Statuses,double Now);
     // The hovered slot's full description (#328 §3 live skill tooltip + Alt/C expandable formula breakdown).
@@ -682,6 +697,9 @@ private:
     FSlateFontInfo FormulaFont;
     void BuildFormulaStyles(float TextScale);
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailFooter;
+    // P1-E: the amber 折算 chip over the popup's top right (FLiveSkillTooltip::FoldCorner); collapsed when nothing folds.
+    UPROPERTY() TObjectPtr<UBorder> ActionDetailFoldChip;
+    UPROPERTY() TObjectPtr<UTextBlock> ActionDetailFold;
     // The explanation's placed box (HUD local), invalid while none shows: the personal lane yields above it.
     FBox2D ExplainBox=FBox2D(ForceInit);
     // The TurfBar as last painted (absolute), so world labels keep off it; cleared whenever the bar is not shown.

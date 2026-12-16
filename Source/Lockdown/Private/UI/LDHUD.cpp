@@ -57,6 +57,7 @@
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Audio/LDAudioSubsystem.h"
+#include "Audio/LDAudioFeel.h"
 #include "Components/AudioComponent.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateNoResource.h"
@@ -313,6 +314,11 @@ constexpr float HudQuickWitArcHz=14.f;
 constexpr double HudQuickWitArcStepPx=7.;
 constexpr float HudQuickWitArcJitterPx=3.f;
 constexpr double HudQuickWitArcInsetPx=2.;
+// P1-B 预输入上膛's slot ring (LDHUD::FSlotPrime): the breathing gold edge's period, how many turns a second the two gold runs
+// make round the face, and the share of the rim each run covers.
+constexpr double HudPrimedBreathSeconds=.35;
+constexpr double HudPrimedTurnHz=1.6;
+constexpr double HudPrimedRunShare=.18;
 // The basic attack's range ring: shown within this share of the range of an attackable unit, fading over this long.
 constexpr double HudRangeRingReach=1.2;
 constexpr double HudRangeRingFade=.2;
@@ -323,6 +329,23 @@ constexpr double HudRangeRingFade=.2;
 const FLinearColor HudSweetTickInk(1.f,.82f,.26f,.95f);
 constexpr double HudSweetTickStepCm=60.;
 constexpr double HudSweetTickSpan=1.15;
+// P1-B 地面投掷超射程规则's previews: the amber of a landing the body walks to (a dashed ring and its dashed walk line), and the
+// dashes (and their gaps) of those lines and of a rim cast's rod toward the pointer, in world centimetres.
+const FLinearColor HudOverreachAmber(1.f,.72f,.18f,.95f);
+constexpr double HudOverreachDashCm=28.;
+constexpr double HudOverreachGapCm=18.;
+// P1-C 圈界预警 (own body only, presentation): the delivery circle's ground line from the own feet to its centre; within
+// HudRimWarnCm of its edge the HudRimArcDegrees of the edge facing him pulse amber at HudRimPulseHz and the TurfSprayLoop take
+// plays raised to HudRimWarnPitch; stepping out snaps the line (its pieces fall apart over HudRimSnapSeconds) with the
+// TurfPaused take lowered to HudRimSnapPitch.
+const FLinearColor HudRimLineInk(.55f,.92f,1.f,.6f);
+const FLinearColor HudRimWarnAmber(1.f,.66f,.12f,1.f);
+constexpr double HudRimWarnCm=35.;
+constexpr double HudRimArcDegrees=60.;
+constexpr double HudRimPulseHz=7.;
+constexpr double HudRimSnapSeconds=.35;
+constexpr float HudRimWarnPitch=1.45f;
+constexpr float HudRimSnapPitch=.62f;
 // The corner key plate.
 constexpr float HudCornerH=46.f;
 // The vote band (menus redesign 2026-12-12, after/Vote; 1080p px): its width and top, the cards' gap, width and rule
@@ -484,6 +507,50 @@ void HudPaintActionMask(const LDUIPaint::FContext& P,const FLDHUDActionSlot& Ent
             const auto Point=[](double Along,double Across){return FVector2D(Along-Across,Across);};
             P.Polygon(P.Layer,{Point(At-Band*.5,0.),Point(At+Band*.5,0.),Point(At+Band*.5+Size.Y,Size.Y),Point(At-Band*.5+Size.Y,Size.Y)},
                 LDUIPaint::FFill::Linear(90.f,{{0.f,Light.CopyWithNewOpacity(0.f)},{.5f,Light},{1.f,Light.CopyWithNewOpacity(0.f)}}));
+        }
+    }
+    if(LDHUD::SlotPrimed(Entry.Prime,UiNow))
+    {
+        // P1-B 预输入上膛: a breathing gold edge with two gold runs turning round the rim while the server holds the press.
+        const double In=1.5;
+        const FVector2D Lo(In,In),Hi(Size.X-In,Size.Y-In);
+        const double PrimeW=Hi.X-Lo.X,PrimeH=Hi.Y-Lo.Y,Around=2.*(PrimeW+PrimeH);
+        const auto Rim=[&Lo,&Hi,PrimeW,PrimeH,Around](double S)
+        {
+            S=FMath::Fmod(S,Around);if(S<0.){S+=Around;}
+            if(S<PrimeW){return FVector2D(Lo.X+S,Lo.Y);}
+            S-=PrimeW;if(S<PrimeH){return FVector2D(Hi.X,Lo.Y+S);}
+            S-=PrimeH;if(S<PrimeW){return FVector2D(Hi.X-S,Hi.Y);}
+            S-=PrimeW;return FVector2D(Lo.X,Hi.Y-S);
+        };
+        const FLinearColor PrimeEdge=LDBroadcast::Gold.CopyWithNewOpacity(.3f+.35f*LDTween::PingPong(UiNow-Entry.Prime.At,HudPrimedBreathSeconds));
+        const FVector2D Corners[4]={Lo,FVector2D(Hi.X,Lo.Y),Hi,FVector2D(Lo.X,Hi.Y)};
+        for(int32 Side=0;Side<4;++Side){P.Line(P.Layer+4,Corners[Side],Corners[(Side+1)%4],PrimeEdge,1.5f);}
+        const double Head=FMath::Fmod((UiNow-Entry.Prime.At)*HudPrimedTurnHz,1.)*Around;
+        const int32 Steps=FMath::Max(4,FMath::CeilToInt(float(Around*HudPrimedRunShare/3.)));
+        for(int32 Run=0;Run<2;++Run)
+        {
+            const double From=Head+Run*Around*.5;
+            for(int32 Step=0;Step<Steps;++Step)
+            {
+                const double A=From-Around*HudPrimedRunShare*double(Step)/Steps,B=From-Around*HudPrimedRunShare*double(Step+1)/Steps;
+                const float Tail=1.f-float(Step)/float(Steps);
+                P.Line(P.Layer+5,Rim(A),Rim(B),LDBroadcast::Gold.CopyWithNewOpacity(.95f*Tail),2.6f);
+            }
+        }
+    }
+    if(Entry.RefusalFlashAt>=0.&&!Entry.RefusalFlash.IsEmpty())
+    {
+        // P1-B 拒收有声快闪: the refusal's two characters on a live-red chip over the face's top, fading at the end.
+        const double Age=UiNow-Entry.RefusalFlashAt;
+        if(Age>=0.&&Age<LDHUD::RefusalFlashSeconds)
+        {
+            const double Hold=LDHUD::RefusalFlashSeconds*.7;
+            const float Fade=Age<Hold?1.f:float(1.-(Age-Hold)/(LDHUD::RefusalFlashSeconds-Hold));
+            const FBox2D Chip(FVector2D(2.,2.),FVector2D(FMath::Max(Size.X-2.,4.),24.));
+            LDBroadcastPaint::Block(P,P.Layer+6,Chip,LDBroadcast::LiveRed.CopyWithNewOpacity(.92f*Fade));
+            LDBroadcastPaint::Text(P,P.Layer+7,Entry.RefusalFlash,LDBroadcastPaint::LabelFont(17.f,true),Chip.GetCenter(),
+                LDBroadcast::White.CopyWithNewOpacity(Fade),FVector2D(.5,.5));
         }
     }
 }
@@ -1726,7 +1793,19 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             // The hovered slot's description (#328 §3 live skill tooltip + Alt/C expandable formula box).
             auto* DetailBox=WidgetTree->ConstructWidget<UVerticalBox>();
             auto FixedWrap=[&](int32 Size){UTextBlock* Line=Text(TEXT(""),Size);Line->SetAutoWrapText(false);Line->SetWrapTextAt(HudDetailWidth-28.f);return Line;};
-            ActionDetailName=FixedWrap(LDHUDStyle::TypeLabel);DetailBox->AddChildToVerticalBox(ActionDetailName);
+            ActionDetailName=FixedWrap(LDHUDStyle::TypeLabel);
+            {
+                // P1-E: the 折算 chip floats over the name row's right end; it takes no room, so nothing under it moves.
+                auto* NameRow=WidgetTree->ConstructWidget<UOverlay>();
+                NameRow->AddChildToOverlay(ActionDetailName);
+                ActionDetailFold=Text(TEXT(""),LDHUDStyle::TypeMicro);ActionDetailFold->SetColorAndOpacity(LDHUDStyle::FoldAmber);
+                ActionDetailFoldChip=WidgetTree->ConstructWidget<UBorder>();ActionDetailFoldChip->SetBrush(HudRound(0.f,LDHUDStyle::FoldAmber,1.f));
+                ActionDetailFoldChip->SetBrushColor(FLinearColor(0.f,0.f,0.f,.85f));ActionDetailFoldChip->SetPadding(FMargin(5,1));
+                ActionDetailFoldChip->SetContent(ActionDetailFold);ActionDetailFoldChip->SetVisibility(ESlateVisibility::Collapsed);
+                UOverlaySlot* FoldSlot=NameRow->AddChildToOverlay(ActionDetailFoldChip);
+                FoldSlot->SetHorizontalAlignment(HAlign_Right);FoldSlot->SetVerticalAlignment(VAlign_Top);
+                DetailBox->AddChildToVerticalBox(NameRow);
+            }
             ActionDetailSummary=FixedWrap(LDHUDStyle::TypeCaption);ActionDetailSummary->SetColorAndOpacity(LDBroadcast::Orange);DetailBox->AddChildToVerticalBox(ActionDetailSummary)->SetPadding(FMargin(0,2,0,0));
             ActionDetailBody=FixedWrap(LDHUDStyle::TypeBody);DetailBox->AddChildToVerticalBox(ActionDetailBody)->SetPadding(FMargin(0,8,0,0));
 
@@ -2586,6 +2665,43 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(bOwnFrozen){LDWidgets::PlayCue(this,ELDAudioCue::TurfPaused);}
         }
     }
+    {
+        // P1-C 圈界预警: the own carrier's delivery circle (a final gate, the F3 dock), from the public facts and his own feet.
+        const APawn* RimPawn=PC->GetPawn();
+        const bool bRimLive=bOwnMatch&&bClock&&RimPawn&&O.LifePhase==ELDLifePhase::Alive;
+        const ACharacter* RimBody=Cast<ACharacter>(RimPawn);
+        const FVector RimFeet=RimBody?RimBody->GetActorLocation()-FVector(0,0,RimBody->GetCapsuleComponent()->GetScaledCapsuleHalfHeight())
+            :(RimPawn?RimPawn->GetActorLocation():FVector::ZeroVector);
+        RimView=bRimLive?LDHUD::RimTether(Public,O.ContenderId,RimFeet,HudRimWarnCm):LDHUD::FRimTether();
+        const LDHUD::FRimTether WasShown=RimWatch.Last;
+        if(!bRimLive){RimWatch.Reset();}
+        else if(RimWatch.Observe(RimView,Public,O.ContenderId,RimFeet))
+        {
+            // Stepped out: the line snaps where it last ran and the pressure drops.
+            RimSnapAt=FPlatformTime::Seconds();
+            RimSnapFeet=RimFeet;
+            RimSnapCentre=WasShown.CentreCm;
+            UGameInstance* Instance=GetWorld()?GetWorld()->GetGameInstance():nullptr;
+            if(auto* Audio=Instance?Instance->GetSubsystem<ULDAudioSubsystem>():nullptr){Audio->Play(ELDAudioCue::TurfPaused,1.f,HudRimSnapPitch);}
+        }
+        if(RimSnapAt>=0.&&FPlatformTime::Seconds()-RimSnapAt>HudRimSnapSeconds){RimSnapAt=-1.;}
+        // Near the edge the spray can's hiss rises in pitch as the warning (its own take, beside the spray's).
+        UAudioComponent* RimHiss=RimLoop.Get();
+        if(RimView.bWarn&&!RimHiss)
+        {
+            UGameInstance* Instance=GetWorld()?GetWorld()->GetGameInstance():nullptr;
+            if(auto* Audio=Instance?Instance->GetSubsystem<ULDAudioSubsystem>():nullptr)
+            {
+                if(UAudioComponent* Started=Audio->Start(ELDAudioCue::TurfSprayLoop,false,FVector::ZeroVector)){Started->SetPitchMultiplier(HudRimWarnPitch);RimLoop=Started;}
+            }
+        }
+        else if(!RimView.bWarn&&RimHiss)
+        {
+            RimHiss->FadeOut(.08f,0.f);
+            RimLoop.Reset();
+        }
+        bReadModelLive|=RimView.bShown||RimSnapAt>=0.;
+    }
     bReadModelLive|=TurfBarView.bShown;
     const bool bPhaseLine=!TurfBarView.bShown&&!bChoicesRestOpen&&(Public.Phase!=ELDMatchPhase::Development||Public.Showdown.bStarted)&&Public.Phase!=ELDMatchPhase::Rest;
     HudSetShown(PhaseText,bPhaseLine,ESlateVisibility::HitTestInvisible);
@@ -3407,6 +3523,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 ShowSkillRefusal(Receipt,MatchedSlot,PC->BindingLabel(HudActionBindings[MatchedSlot]),
                     OwnCombat?MakeArrayView(OwnCombat->Statuses):TConstArrayView<FLDCombatStatusView>(),UiNow);
             }
+            // P1-B 预输入上膛: a press the server chambered turns its slot's gold run and clicks once, very lightly.
+            if(ActionSlots.IsValidIndex(MatchedSlot)&&LDHUD::StepSlotPrime(ActionSlots[MatchedSlot].Prime,Receipt,UiNow))
+            {LDAudioFeel::PreInputPrimed(*this);}
             if(Receipt.bProtectionRemoved&&ToldProtectionLifeRevision!=Receipt.LifeRevision)
             {
                 ToldProtectionLifeRevision=Receipt.LifeRevision;
@@ -3515,6 +3634,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const bool bRejected=Entry.RejectedAt>=0&&UiNow-Entry.RejectedAt<LDHUDStyle::NoticeSeconds;
         // The cooldown mask and its tenths, the ready flash and the red ring move with time.
         bReadModelLive|=bCooling||bRejected||Entry.FlashAt>=0||Entry.CancelledAt>=0;
+        // P1-B: a chambered press turns, and a refusal's two characters fade, with time alone.
+        bReadModelLive|=LDHUD::SlotPrimed(Entry.Prime,UiNow)
+            ||(Entry.RefusalFlashAt>=0.&&UiNow-Entry.RefusalFlashAt<LDHUD::RefusalFlashSeconds);
         Entry.bHasSource=Index<3&&Input.bHasSource;
         const int32 LookKey=((int32(Look)*4+int32(IconKind))*2+(bHover?1:0))*2+(bRejected?1:0);
         if(Entry.AppliedLook!=LookKey)
@@ -3735,6 +3857,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             HudSetText(ActionDetailName,DetailView.Name);HudSetText(ActionDetailSummary,Wrapped(DetailView.Summary,ActionDetailSummary,(HudDetailWidth*(AppliedScale>0.f?AppliedScale:1.f)-28.f)*.95f));HudSetShown(ActionDetailSummary,!DetailView.Summary.IsEmpty(),ESlateVisibility::HitTestInvisible);
             HudSetText(ActionDetailBody,Wrapped(DetailView.Body,ActionDetailBody,(HudDetailWidth*(AppliedScale>0.f?AppliedScale:1.f)-28.f)*.95f));HudSetShown(ActionDetailBody,!DetailView.Body.IsEmpty(),ESlateVisibility::HitTestInvisible);
             const bool bSkillPopup=DetailIndex!=INDEX_NONE&&bHasLiveSkillDetail;
+            {
+                const FString Fold=bSkillPopup?LiveSkillDetail.FoldCorner:FString();
+                HudSetText(ActionDetailFold,Fold);HudSetShown(ActionDetailFoldChip,!Fold.IsEmpty(),ESlateVisibility::HitTestInvisible);
+            }
             if(ActionDetailBody)
             {
                 const FLinearColor BodyTint=!bSkillPopup?LDBroadcast::White
@@ -4106,6 +4232,9 @@ void ULDHUD::ShowSkillRefusal(const FLDCombatActionReceipt& Receipt,int32 Index,
     const FString Reason=LDHUD::CombatReceiptSlotNotice(Receipt,Statuses,Action.ControlMask);
     if(Reason.IsEmpty()){return;}
     Action.RejectedAt=Now;
+    // P1-B 拒收有声快闪: two characters over the slot's top for LDHUD::RefusalFlashSeconds (the thud sounds from ObserveAudio).
+    Action.RefusalFlash=LDHUD::RefusalFlashLabel(Receipt.Reject);
+    Action.RefusalFlashAt=Action.RefusalFlash.IsEmpty()?-1.:Now;
     PushNotice(Reason,ENoticeTone::Reject,Key);
 }
 
@@ -4497,6 +4626,8 @@ void ULDHUD::NativeDestruct()
     RestDummyRing.Reset();
     if(UAudioComponent* Spraying=SprayLoop.Get()){Spraying->Stop();}
     SprayLoop.Reset();
+    if(UAudioComponent* RimHiss=RimLoop.Get()){RimHiss->Stop();}
+    RimLoop.Reset();
     for(TWeakObjectPtr<ALDShowdownRingMarker>& Gate:GateRings){if(ALDShowdownRingMarker* Ring=Gate.Get()){Ring->Destroy();}}
     GateRings.Reset();
     for(TWeakObjectPtr<ALDShowdownRingMarker>& Pad:BoostRings){if(ALDShowdownRingMarker* Ring=Pad.Get()){Ring->Destroy();}}
@@ -4518,6 +4649,7 @@ void ULDHUD::ObserveAudio(ALDPlayerController& PC,const ALDGameState& Public)
     Frame.OwnCombat=&PC.CombatView;Frame.OwnProgression=PC.ReadOwnProgression();
     Frame.bClock=PC.ReadDemoAuthorityTimeMs(Frame.NowMs);Frame.LocalSeconds=GetWorld()->GetRealTimeSeconds();
     TArray<ELDAudioCue> Cues;
+    TArray<ELDAudioCue> Refusals;
     AudioCues.Observe(Frame,Cues);
     // A receipt that arrived before this HUD existed is not replayed.
     if(!bAudioPrimed){bAudioPrimed=true;AudioCombatReceipt=PC.CombatReceipts.Serial();}
@@ -4529,11 +4661,12 @@ void ULDHUD::ObserveAudio(ALDPlayerController& PC,const ALDGameState& Public)
         for(const FLDCombatActionReceipt& Receipt:Arrived)
         {
             AudioCues.ObserveCombatReceipt(Receipt,O.Match,O.Life,Cues);
-            // FB-05: a refused slot press sounds as well as flashing (throttled).
-            AudioCues.ObserveCombatRefusal(Receipt,O.Match,O.Life,Frame.LocalSeconds,Cues);
+            // FB-05 / P1-B: a refused slot press sounds the muffled thud as well as flashing (throttled).
+            AudioCues.ObserveCombatRefusal(Receipt,O.Match,O.Life,Frame.LocalSeconds,Refusals);
         }
     }
     PlayAudioCues(Cues);
+    if(!Refusals.IsEmpty()){LDAudioFeel::RefusalThud(*this);}
 }
 void ULDHUD::PlayAudioCues(const TArray<ELDAudioCue>& Cues)
 {
@@ -5480,6 +5613,29 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     {
         return R.Denominator>0?double(R.Denominator?double(R.Numerator)/double(R.Denominator):0.):0.;
     };
+    // P1-B overreach previews: a world line drawn as dashes, and a ring drawn as every other arc.
+    auto DashedSegment=[&](const FVector& WorldA,const FVector& WorldB,const FLinearColor& Color,float Thickness)
+    {
+        const double TotalCm=FVector::Dist(WorldA,WorldB);
+        if(TotalCm<1.){return;}
+        const double Period=HudOverreachDashCm+HudOverreachGapCm;
+        for(double At=0.;At<TotalCm;At+=Period)
+        {
+            DrawWorldSegment(FMath::Lerp(WorldA,WorldB,At/TotalCm),FMath::Lerp(WorldA,WorldB,FMath::Min(At+HudOverreachDashCm,TotalCm)/TotalCm),
+                Color,Thickness);
+        }
+    };
+    auto DashedRing=[&](const FVector& Centre,float RadiusCm,const FLinearColor& Color,float Thickness)
+    {
+        if(!(RadiusCm>1.f)){return;}
+        const int32 Segs=FMath::Clamp(2*FMath::CeilToInt32(UE_DOUBLE_PI*double(RadiusCm)/(HudOverreachDashCm+HudOverreachGapCm)),12,64);
+        for(int32 Step=0;Step<Segs;Step+=2)
+        {
+            const double A0=UE_DOUBLE_TWO_PI*double(Step)/double(Segs),A1=UE_DOUBLE_TWO_PI*double(Step+1)/double(Segs);
+            DrawWorldSegment(Centre+FVector(FMath::Cos(A0)*RadiusCm,FMath::Sin(A0)*RadiusCm,4.f),
+                Centre+FVector(FMath::Cos(A1)*RadiusCm,FMath::Sin(A1)*RadiusCm,4.f),Color,Thickness);
+        }
+    };
     // APP_SPEC §2.1 hotspot warnings on the ground at the own feet (until the trigger, from LDHUD's read model).
     if(const auto* Body=Cast<ALDCharacter>(PC->GetPawn());Body&&Band->IsVisible()&&(DailyWarning.bTyphoon||DailyWarning.bSwap))
     {
@@ -5560,19 +5716,16 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     const auto* Self=Cast<ALDCharacter>(PC->GetPawn());
     const FLDOwnerState& Own=PC->OwnerState;
     const bool bOwnCombat=Self&&Own.Life!=0&&PC->CombatView.bHasBody&&PC->CombatView.Generation==Own.Match&&PC->CombatView.Life==Own.Life;
-    // 手感火热 (Phase 2E): a bound Q/W/E's sweet spot ticks at its composed reach and radius; empty without the card.
+    // 手感火热 (Phase 2E): a bound Q/W/E's sweet spot ticks at its reach and at the radius the authority hits with (P1-C, its
+    // entry view's AreaRadiusCm); empty without the card.
     const FLDProgressionView* SweetBuild=bOwnCombat&&DisplayContent?PC->ReadOwnProgression():nullptr;
     const auto SweetSpotOf=[&](const FLDCombatEntryView& Entry)
     {
         const FLDDemoEffectDefinition* Sweet=SweetBuild&&SweetBuild->bValid&&!Entry.DefinitionId.IsNone()
             ?LDHUD::SkillCardEffect(*SweetBuild,Entry.DefinitionId,&DisplayContent->Get(),ELDDemoEffectOp::SweetSpot):nullptr;
         if(!Sweet){return LDHUD::FSweetSpotTicks();}
-        const FLDDemoContentDefinitions& Defs=DisplayContent->Get();
-        const FLDObservedCastView Composed=LDHUD::OwnCastView(Defs,*SweetBuild,Entry.DefinitionId,
-            LDHUD::CardStatsOf(SweetBuild->Level,PC->CombatView.Attributes,&Defs.Parameters),
-            Entry.RangeCm>0?TOptional<double>(double(Entry.RangeCm)):TOptional<double>());
         const ELDDemoTargetMode Mode=ELDDemoTargetMode(Entry.TargetMode);
-        return LDHUD::SweetSpotTicks(Mode,*Sweet,double(Entry.RangeCm),double(Mode==ELDDemoTargetMode::Self?Composed.ReachCm:Composed.WidthCm));
+        return LDHUD::SweetSpotTicks(Mode,*Sweet,double(Entry.RangeCm),double(Entry.AreaRadiusCm));
     };
     if(bOwnCombat&&SweetBuild)
     {
@@ -5648,6 +5801,59 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             DrawWorldSegment(Tip,Tip-Dir*70.-Side*55.,Gold,5.f);
         }
     }
+    // P1-C 圈界预警 (own body only): a fine energy line on the ground from the own feet to the delivery circle's centre while
+    // he carries in it; within HudRimWarnCm of its edge it turns amber and the HudRimArcDegrees of the edge facing him pulse;
+    // stepping out snaps it, its two halves recoiling to their ends as they fade.
+    if(Self&&RimView.bShown)
+    {
+        const FVector Feet=Self->PresentedLocation()-FVector(0,0,Self->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()-4.f);
+        const FVector Centre(RimView.CentreCm.X,RimView.CentreCm.Y,RimView.CentreCm.Z+4.);
+        const float Pulse=RimView.bWarn?.55f+.45f*float(FMath::Abs(FMath::Sin(FPlatformTime::Seconds()*HudRimPulseHz*UE_DOUBLE_PI))):1.f;
+        DrawWorldSegment(Feet,Centre,RimView.bWarn?HudRimWarnAmber.CopyWithNewOpacity(.75f*Pulse):HudRimLineInk,RimView.bWarn?2.4f:1.6f);
+        if(RimView.bWarn)
+        {
+            const double Half=FMath::DegreesToRadians(HudRimArcDegrees*.5);
+            const double Radius=double(RimView.RadiusCm);
+            constexpr int32 ArcSteps=10;
+            for(int32 Step=0;Step<ArcSteps;++Step)
+            {
+                const double A0=RimView.FacingRad-Half+2.*Half*double(Step)/double(ArcSteps);
+                const double A1=RimView.FacingRad-Half+2.*Half*double(Step+1)/double(ArcSteps);
+                DrawWorldSegment(Centre+FVector(FMath::Cos(A0)*Radius,FMath::Sin(A0)*Radius,0.),Centre+FVector(FMath::Cos(A1)*Radius,FMath::Sin(A1)*Radius,0.),
+                    HudRimWarnAmber.CopyWithNewOpacity(Pulse),4.2f);
+            }
+        }
+    }
+    else if(Self&&RimSnapAt>=0.)
+    {
+        const double Age=FMath::Clamp((FPlatformTime::Seconds()-RimSnapAt)/HudRimSnapSeconds,0.,1.);
+        const FVector From(RimSnapFeet.X,RimSnapFeet.Y,RimSnapFeet.Z+4.);
+        const FVector To(RimSnapCentre.X,RimSnapCentre.Y,RimSnapCentre.Z+4.);
+        const FVector Mid=(From+To)*.5;
+        const double Keep=.85*(1.-Age);
+        const FLinearColor Ink=HudRimWarnAmber.CopyWithNewOpacity(float(1.-Age));
+        DrawWorldSegment(From,FMath::Lerp(From,Mid,Keep),Ink,2.f);
+        DrawWorldSegment(To,FMath::Lerp(To,Mid,Keep),Ink,2.f);
+    }
+    // P1-B: a ground skill's quick tap (no aim shown) flashes where it lands for LDOrderRules::TapImprintSeconds: the rim or the
+    // clicked point as its overreach rule plans it, amber and dashed when the body walks there first.
+    {
+        FVector TapAt;ELDCombatEntry TapEntry=ELDCombatEntry::None;bool bTapApproach=false;float TapShare=0.f;
+        if(Self&&PC->ReadTapImprint(TapAt,TapEntry,bTapApproach,TapShare))
+        {
+            float TapRadius=60.f;
+            const FLDCombatEntryView* TapSource=PC->CombatView.Entries.FindByPredicate([TapEntry](const FLDCombatEntryView& Candidate){return Candidate.Entry==TapEntry;});
+            // P1-C: the landing's true radius (its impact or zone as the authority lays it), never the ability rows.
+            if(TapSource){for(const float Ring:LDHUD::AimRadiiOf(*TapSource).LandingRingsCm){TapRadius=FMath::Max(TapRadius,Ring);}}
+            const float TapFade=1.f-TapShare;
+            const FVector TapCentre(TapAt.X,TapAt.Y,TapAt.Z);
+            if(bTapApproach){DashedRing(TapCentre,TapRadius,HudOverreachAmber.CopyWithNewOpacity(HudOverreachAmber.A*TapFade),3.f);}
+            else{RangeRing(TapCentre,TapRadius,FLinearColor(.36f,.84f,.98f,.9f*TapFade),3.f);}
+            const float Mark=FMath::Min(TapRadius*.25f,40.f);
+            DrawWorldSegment(TapCentre+FVector(-Mark,0.,4.),TapCentre+FVector(Mark,0.,4.),FLinearColor::White.CopyWithNewOpacity(.8f*TapFade),2.f);
+            DrawWorldSegment(TapCentre+FVector(0.,-Mark,4.),TapCentre+FVector(0.,Mark,4.),FLinearColor::White.CopyWithNewOpacity(.8f*TapFade),2.f);
+        }
+    }
     if(Self&&(bArmedEntry||PC->IsAttackMoveArmed()))
     {
         float RangeCm=0.f,ConeDegrees=0.f,HalfWidthCm=0.f;
@@ -5701,13 +5907,16 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                             if(SkillElem!=ELDDemoSkillElement::None){break;}
                         }
                     }
+                    // P1-C 单一权威几何: the flight's half width and the landing rings are the radii the authority hits with
+                    // (the entry view's, LDHUD::AimRadiiOf: cards, 战术专精, 大块头有威慑 and 越杀越大 in them).
+                    const LDHUD::FAimRadii Aim=LDHUD::AimRadiiOf(*Source);
                     if(TargetMode==ELDDemoTargetMode::DirectionCone)
                     {
                         ConeDegrees=float(RationalCm(TargetDef.AngleDegrees));
                     }
                     else if(TargetMode==ELDDemoTargetMode::DirectionProjectile)
                     {
-                        HalfWidthCm=float(RationalCm(TargetDef.ProjectileRadiusCm));
+                        HalfWidthCm=Aim.HalfWidthCm;
                         if(HalfWidthCm<=0.f){HalfWidthCm=36.f;}
                     }
                     else if(TargetMode==ELDDemoTargetMode::DirectionLine)
@@ -5719,27 +5928,7 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                     {
                         HalfWidthCm=float(Self->GetCapsuleComponent()->GetScaledCapsuleRadius());
                     }
-                    const TArray<FLDDemoEffectDefinition>& Effects=Ability->Values.Effects;
-                    auto PushRadius=[&EndpointRadiiCm](double R)
-                    {
-                        if(R>8.)
-                        {
-                            const float Rf=float(R);
-                            if(!EndpointRadiiCm.ContainsByPredicate([Rf](float Existing){return FMath::Abs(Existing-Rf)<2.f;}))
-                            {
-                                EndpointRadiiCm.Add(Rf);
-                            }
-                        }
-                    };
-                    for(const FLDDemoEffectDefinition& Ef:Effects)
-                    {
-                        const double DirectR=RationalCm(Ef.RadiusCm);
-                        if(DirectR>0.&&(bPoint||TargetMode==ELDDemoTargetMode::DirectionProjectile||TargetMode==ELDDemoTargetMode::DirectionDash))
-                        {
-                            PushRadius(DirectR);
-                        }
-                    }
-                    EndpointRadiiCm.Sort();
+                    EndpointRadiiCm.Append(Aim.LandingRingsCm);
                 }
             }
             if(bCorridor&&HalfWidthCm<=0.f){HalfWidthCm=32.f;}
@@ -5773,7 +5962,20 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
         {
             const FVector Dir=LDOrderRules::ResolveElevationAimDirection(AuthorityFeet,AimWorldPoint,Self->GetActorForwardVector());
             const double AimDist=FVector::Dist2D(AimWorldPoint,AuthorityFeet);
-            const double ReachCm=RangeCm>0.f?(bPoint?FMath::Min(double(RangeCm),AimDist):double(RangeCm)):AimDist;
+            // P1-B 地面投掷超射程规则: a ground skill aimed beyond its range previews what the server will do with it
+            // (LDOrderRules::GroundCastPlan with the Settings rule this order carries): cast now on the rim (the landing snaps
+            // to the rim, its 30° of the range ring heavier, a dashed rod out to the pointer) or walk in and land on the
+            // pointer (the landing follows the pointer as an amber dashed ring, a dashed walk line from the feet).
+            LDOrderRules::EGroundCast Overreach=LDOrderRules::EGroundCast::InReach;
+            if(bPoint&&bArmedEntry&&Source&&RangeCm>0.f)
+            {
+                FVector Planned;
+                Overreach=LDOrderRules::GroundCastPlan(AuthorityFeet,AimWorldPoint,double(RangeCm),
+                    PC->Controls?PC->Controls->GetGroundOverreach():ELDGroundOverreach::Smart,Source->bPrecisePlacement,Planned);
+            }
+            const bool bApproachAim=Overreach==LDOrderRules::EGroundCast::Approach;
+            const double ReachCm=bApproachAim?AimDist
+                :RangeCm>0.f?(bPoint?FMath::Min(double(RangeCm),AimDist):double(RangeCm)):AimDist;
             const FVector Start=Feet+FVector(0,0,4.f);
             const FVector End=Start+Dir*ReachCm;
             if(bCorridor&&HalfWidthCm>0.f&&ReachCm>20.)
@@ -5814,7 +6016,27 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                 const FLinearColor RingTint=bInnerSweetSpot
                     ?FLinearColor(FMath::Min(1.f,Preview.R+.18f),FMath::Min(1.f,Preview.G+.18f),FMath::Min(1.f,Preview.B+.12f),.95f)
                     :Preview;
-                RangeRing(End-FVector(0,0,4.f),EndpointRadiiCm[RIdx],RingTint,bInnerSweetSpot?2.4f:2.0f);
+                if(bApproachAim){DashedRing(End-FVector(0,0,4.f),EndpointRadiiCm[RIdx],HudOverreachAmber,bInnerSweetSpot?2.4f:2.0f);}
+                else{RangeRing(End-FVector(0,0,4.f),EndpointRadiiCm[RIdx],RingTint,bInnerSweetSpot?2.4f:2.0f);}
+            }
+            if(Overreach==LDOrderRules::EGroundCast::ClampToRange)
+            {
+                // The rim cast: the range ring's arc toward the aim drawn heavier, and a dashed rod from the landing to the pointer.
+                const double Heading=FMath::Atan2(Dir.Y,Dir.X);
+                const double HalfArc=FMath::DegreesToRadians(LDOrderRules::OverreachArcDegrees*.5);
+                for(int32 Step=0;Step<8;++Step)
+                {
+                    const double A0=Heading-HalfArc+2.*HalfArc*double(Step)/8.;
+                    const double A1=Heading-HalfArc+2.*HalfArc*double(Step+1)/8.;
+                    DrawWorldSegment(Start+FVector(FMath::Cos(A0)*RangeCm,FMath::Sin(A0)*RangeCm,0.),
+                        Start+FVector(FMath::Cos(A1)*RangeCm,FMath::Sin(A1)*RangeCm,0.),Preview,4.6f);
+                }
+                DashedSegment(End,FVector(AimWorldPoint.X,AimWorldPoint.Y,End.Z),Preview.CopyWithNewOpacity(Preview.A*.7f),1.8f);
+            }
+            else if(bApproachAim)
+            {
+                // The walk in: a dashed line from the feet to where the skill will land.
+                DashedSegment(Start,End,HudOverreachAmber,1.8f);
             }
             // 手感火热: the sweet spot's fine gold ticks on the measures the authority judges (LDHUD::SweetSpotTicks).
             if(bArmedEntry&&Source)
@@ -5859,13 +6081,18 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                 {
                     FVector Anchor;
                     const bool bPinned=PC->ReadLineAnchor(Anchor);
-                    // The release lands its pin within cast range as the server clamps it; the drag still runs from the pin.
+                    // The release lands its pin as the overreach rule plans it (LDOrderRules::GroundCastPlan): on the pin once the
+                    // body walked in, or on the range's rim toward it; the drag still runs from the pin.
                     FVector Centre=FVector(End.X,End.Y,AimWorldPoint.Z);
                     if(bPinned)
                     {
-                        const FVector Reach=FVector(Anchor.X-AuthorityFeet.X,Anchor.Y-AuthorityFeet.Y,0.)
-                            .GetClampedToMaxSize(RangeCm>0.f?double(RangeCm):TNumericLimits<double>::Max());
-                        Centre=FVector(AuthorityFeet.X+Reach.X,AuthorityFeet.Y+Reach.Y,Anchor.Z);
+                        FVector Planned=Anchor;
+                        if(Source&&RangeCm>0.f)
+                        {
+                            LDOrderRules::GroundCastPlan(AuthorityFeet,Anchor,double(RangeCm),
+                                PC->Controls?PC->Controls->GetGroundOverreach():ELDGroundOverreach::Smart,Source->bPrecisePlacement,Planned);
+                        }
+                        Centre=FVector(Planned.X,Planned.Y,Anchor.Z);
                     }
                     const FVector Drag(AimWorldPoint.X-(bPinned?Anchor.X:Centre.X),AimWorldPoint.Y-(bPinned?Anchor.Y:Centre.Y),0.);
                     const FVector Throw=FVector(Centre.X-AuthorityFeet.X,Centre.Y-AuthorityFeet.Y,0.).GetSafeNormal2D();
@@ -5921,7 +6148,7 @@ void ULDHUD::BuildFormulaStyles(float TextScale)
     for(const TPair<EInk,FLinearColor>& Each:TArray<TPair<EInk,FLinearColor>>{{EInk::AttackDamage,LDHUDStyle::StatAttackDamage},
         {EInk::AbilityPower,LDHUDStyle::StatAbilityPower},{EInk::Health,LDHUDStyle::StatHealth},{EInk::Resist,LDHUDStyle::StatResist},
         {EInk::AttackSpeed,LDHUDStyle::StatAttackSpeed},{EInk::MoveSpeed,LDHUDStyle::StatMoveSpeed},{EInk::Haste,LDHUDStyle::StatHaste},
-        {EInk::Crit,LDHUDStyle::StatCrit}})
+        {EInk::Crit,LDHUDStyle::StatCrit},{EInk::Fold,LDHUDStyle::FoldAmber}})
     {AddInk(LDHUD::FormulaInkTag(Each.Key),Each.Value);}
     // A line's kind: the section heads white, a card's own factor orange, release-time growth gold, the temporary part and
     // what it becomes once it ends cyan, costs red.

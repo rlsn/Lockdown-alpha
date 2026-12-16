@@ -11,7 +11,6 @@
 
 class ULDHumanoidVisualComponent;
 class ULDCombatVfxCatalog;
-class UPrimaryAssetLabel;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UMaterialInterface;
@@ -21,6 +20,7 @@ class UPoseableMeshComponent;
 class USkeletalMeshComponent;
 class UMaterialInstanceDynamic;
 class FLDDemoContentSnapshot;
+struct FLDDemoContentDefinitions;
 class UTexture2D;
 
 namespace LDImpactFx
@@ -73,6 +73,14 @@ public:
     float LocalEffectScale() const;
     // One afterimage of Source's current pose (LDHitVfx::FGhosts), cleared with Owner. Pooled up to MaxGhosts.
     void Ghost(const USkeletalMeshComponent& Source, const LDHitVfx::FGhosts& Ghosts, const ULDHumanoidVisualComponent& Owner);
+    // P1-D 迷雾消隐剪影: a copy of Source's current pose in Look (LDHitVfx::FogSilhouetteOf) that belongs to no body, so the
+    // body it came from may go at once: it slides Drift (cm/s) from where Source stands and is released when it has faded.
+    // Never a target: it is only a pooled ghost copy, outside every presented-unit lookup.
+    void FogSilhouette(const USkeletalMeshComponent& Source, const LDHitVfx::FGhosts& Look, const FVector& Drift);
+    // P1-D: a new paint of the hit layer material (LDHitVfx::LayerMaterial) showing Mask, owned by Outer, and the plane it
+    // lays on, for a mark a body wears flat at its feet; null until the layer assets have loaded.
+    UMaterialInstanceDynamic* MakeLayerPaint(UObject& Outer, LDHitVfx::EMask Mask);
+    UStaticMesh* LayerPlane();
     int32 LiveGhostCount() const { return LiveGhosts.Num(); }
     static constexpr int32 MaxGhosts = 24;
     // A looping zone (LDHitVfx::FZone) on Owner, centred Offset from it: created, updated, or removed when the zone shows nothing.
@@ -186,9 +194,22 @@ public:
     // Elements: a crafted flight's (FLDObservedProjectileView::Elements); its main element inks the designed look.
     UNiagaraComponent* ShowEffect(USceneComponent& Owner, UNiagaraComponent* Existing, ELDObservedProjectileLook Look,
         float RadiusCm, const FRotator& Heading, uint8 Elements = 0);
-    static UNiagaraSystem* GetSkillProjectileFlight();
+    // P1-E: the directional flight's Niagara system, resolved with the other body-event layers (EnsureLoaded); null until
+    // they resolved or where nothing renders. A label object is never loaded at runtime (RuntimeLabelLayers).
+    UNiagaraSystem* GetSkillProjectileFlight() const;
     UNiagaraSystem* GetChargeSystem() const;
-    static double GetSkillProjectileSpeedCmPerSec();
+    // The player death splat (特效_玩家阵亡's one layer, LDPlayerDeathFx), streamed with the world's effects.
+    UNiagaraSystem* GetPlayerDeathSystem() const;
+    // P1-E: the speed the flight's authored core runs at (User.ProjectileSpeedCmPerSec, the proxy's source offset): gameplay
+    // data, the approved native directional flight (NativeFlightSpeedCmPerSec), never a Niagara or label default.
+    double GetSkillProjectileSpeedCmPerSec() const;
+    // The approved projectile_speed (cm/s) of the Q directional blank (ELDDemoAbilityId::CraftQDirectional), the native flight
+    // every directional skill starts from; LDObservation::SkillFlightCoreSpeedCmPerSecond without that row.
+    static double NativeFlightSpeedCmPerSec(const FLDDemoContentDefinitions* Definitions);
+    // A body-event label's Explicit layers (PrimaryAssetLabel:LabelName) from the asset registry's bundle data, the label
+    // itself left out: loading a label object in a game process re-registers its rules on every load (UPrimaryDataAsset::
+    // PostLoad → UPrimaryAssetLabel::UpdateAssetBundleData → UAssetManager::SetPrimaryAssetRules, "Duplicate Rule overrides").
+    static void RuntimeLabelLayers(const TCHAR* LabelName, TArray<FSoftObjectPath>& Out);
     UNiagaraSystem* GetBurstSystem() const { EnsureLoaded(); return BurstSystem; }
     UNiagaraSystem* GetZoneSystem() const { EnsureLoaded(); return ZoneSystem; }
     void ClearFor(const ULDHumanoidVisualComponent& Source);
@@ -302,8 +323,14 @@ private:
         int32 Slot = INDEX_NONE;
         float Age = 0;
         LDHitVfx::FGhosts Look;
+        // A fog silhouette (FogSilhouette): no owner; it slides Drift from From instead of following any pose.
+        bool bFree = false;
+        FVector From = FVector::ZeroVector;
+        FVector Drift = FVector::ZeroVector;
     };
     void ReleaseGhost(int32 Index);
+    // A pooled copy of Source's current pose painted for Ghosts (shown), or INDEX_NONE when none can be shown.
+    int32 TakeGhostSlot(const USkeletalMeshComponent& Source, const LDHitVfx::FGhosts& Ghosts);
     bool LoadLayerAssets();
     // Slot kinds: a hit layer plane, a shield shell sphere, a slice quad, then one per slash mesh.
     enum ESlotKind : uint8 { SlotPlane, SlotShell, SlotQuad, SlotSlash };
@@ -311,7 +338,12 @@ private:
     void Configure(int32 Slot, uint8 Kind);
     void PlaceLayer(FLiveLayer& Live, float Brightness);
     UPROPERTY() TObjectPtr<ULDCombatVfxCatalog> Catalog;
-    UPROPERTY() TObjectPtr<UPrimaryAssetLabel> BodyEventLabels[int32(LDSliceVfx::EBodyEvent::Count)];
+    // Every body event's Niagara layers in label order, the event's run starting at BodyEventFirst[event] (the last entry
+    // closes the final run); resolved at warm-up from RuntimeLabelLayers and kept loaded.
+    UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> BodyEventSystems;
+    int32 BodyEventFirst[int32(LDSliceVfx::EBodyEvent::Count) + 1] = {};
+    TConstArrayView<TObjectPtr<UNiagaraSystem>> BodyEventLayers(int32 Event) const;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> PlayerDeathSystem;
     UPROPERTY() TObjectPtr<AActor> LayerHost;
     UPROPERTY() TObjectPtr<UStaticMesh> PlaneMesh;
     UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;

@@ -59,7 +59,7 @@ void ALDCombatDirector::CueCreation(const FGuid& Key, uint8 Cue, const FVector& 
     { if (NowMs-It.Value().AtMs>=LDObservation::RecentHitWindowMs) { It.RemoveCurrent(); } }
 }
 
-void ALDCombatDirector::CueBody(FLDBodyCombatState& Body, uint8 Event, int64 NowMs)
+void ALDCombatDirector::CueBody(FLDBodyCombatState& Body, uint8 Event, int64 NowMs, const FGuid& Source)
 {
     if (Event==0 || Event>LDObservation::MaxBodyEvent || Body.bPendingDeath) { return; }
     // One slot: a resist (or an immune nullification) in the same tick never hides a rebound or attachment, whose cue
@@ -68,6 +68,7 @@ void ALDCombatDirector::CueBody(FLDBodyCombatState& Body, uint8 Event, int64 Now
     if (!Strong(Event) && Body.Cues.LastEventCueAtMs==NowMs && Strong(Body.Cues.LastEventCue)) { return; }
     Body.Cues.LastEventCue=Event;
     Body.Cues.LastEventCueAtMs=NowMs;
+    Body.LastEventSource=Source;
     MarkViewChanged(Body.Victim.EntityId);
 }
 
@@ -126,6 +127,7 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
     InOut.CueFlags=0;
     InOut.EventCue=0;
     InOut.EventCueAtMs=0;
+    InOut.EventSourceEntity.Invalidate();
     InOut.LastCleanseAtMs=-1;
     const FLDBodyCombatState* State=StateFor(&Body);
     if (!State || State->bPendingDeath) { return true; }
@@ -203,31 +205,10 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
     {
         const bool bActingCast=State->Action.IsSet() && State->Action->Kind!=ELDCombatActionKind::Basic && State->Action->StartedAtMs==Cue.AtMs;
         const FLDCombatSourceRef& CastSource=bActingCast ? State->Action->Source : State->ReleasedSource;
-        const FLDDemoAbilityDefinition* CastAbility=nullptr;
-        FLDCombatActiveTerms CastTerms;
-        FString CastError;
+        FLDObservedCastView CastLook;
         // A released skill the build has since dropped has no terms left: its cue still shows, without a composed look.
-        if (CastContent->FindAbilityByName(CastSource.DefinitionId,CastAbility,CastError) && ActiveOf(*CastRecord,CastSource,CastAbility,CastTerms))
-        {
-            // Its threat tier weighs the release against the caster's own stats and level; every observer but the caster
-            // (who composes its own) reads the modules only from the authoritative release on.
-            const auto& Final=State->AttributeProjection.Final;
-            const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(CastContent->Get().Parameters,GrowthLevelOf(*State),
-                Final.ADP2,Final.APP2,Final.ResistP2);
-            TOptional<double> CastReach;
-            double LiveReach=0.;
-            if (CastTerms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && CastRangeCm(*State,CastTerms.Target,LiveReach,CastError))
-            { CastReach=LDCombatSourceRules::FlightRangeCm(CastTerms.Target.Mode,CastTerms.Values,LiveReach); }
-            // 战术专精: the release of a slot set to it is tinted for every observer (LDCastLook::Tactical).
-            const bool bTactical=CastSource.Kind==ELDCombatSourceKind::Learned
-                && CastRecord->Projection.NonAttackActives.Contains(CastSource.DefinitionId);
-            // 二阶形态 (Phase 2E): a skill holding a second copy of a card its recipe does not ask for steps its look up.
-            const bool bEvolved=CastSource.Kind==ELDCombatSourceKind::Learned
-                && LDSkillCraft::SkillEvolved(CastRecord->Projection,CastSource.DefinitionId,CastContent->Get(),CastTerms.Target.Mode);
-            InOut.ActionCast=LDCastLook::PublicAt(LDCastLook::Compose(CastTerms.Target,CastTerms.Values,10000,
-                BuildCardsOn(CastSource.DefinitionId),Threat,CastReach,bTactical,CastTerms.bAceEmpowered,bEvolved),NowMs,Cue.ImpactAtMs);
-        }
-        else { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_CAST_LOOK_UNAVAILABLE %s %s"),*CastSource.DefinitionId.ToString(),*CastError); }
+        if (PublicCastLook(*State,*CastRecord,CastSource,NowMs,CastLook)) { InOut.ActionCast=LDCastLook::PublicAt(CastLook,NowMs,Cue.ImpactAtMs); }
+        else { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_CAST_LOOK_UNAVAILABLE %s"),*CastSource.DefinitionId.ToString()); }
     }
     if (State->Cues.LastReaction!=0 && State->Cues.LastReactionAtMs>0 && NowMs>=State->Cues.LastReactionAtMs
         && NowMs-State->Cues.LastReactionAtMs<LDObservation::RecentReactionWindowMs)
@@ -244,7 +225,46 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
     {
         InOut.EventCue=State->Cues.LastEventCue;
         InOut.EventCueAtMs=State->Cues.LastEventCueAtMs;
+        InOut.EventSourceEntity=State->LastEventSource;
     }
+    return true;
+}
+
+bool ALDCombatDirector::PublicCastLook(const FLDBodyCombatState& Body, const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
+    int64 NowMs, FLDObservedCastView& Out) const
+{
+    const FLDDemoContentSnapshot* Content=Catalog();
+    const FLDDemoAbilityDefinition* Ability=nullptr;
+    FLDCombatActiveTerms Terms;
+    FString Error;
+    if (!Content || !Content->FindAbilityByName(Source.DefinitionId,Ability,Error) || !ActiveOf(Record,Source,Ability,Terms)) { return false; }
+    // The release's own reshapes as the owner's entry view prices them (an armed rune grows its terms there too).
+    ApplyArcaneRune(Body,Source,NowMs,Terms);
+    TArray<const FLDDemoCardDefinition*> Cards;
+    for (const FLDInstalledCardValue& Installed : Record.Build.Cards)
+    {
+        const FLDDemoCardDefinition* Card=nullptr;
+        FString CardError;
+        if (Installed.TargetKind==ELDCardTargetKind::Skill && Installed.Active==Source.DefinitionId
+            && Content->FindCardByName(Installed.CardId,Card,CardError) && Card->Form==ELDCardForm::Build) { Cards.Add(Card); }
+    }
+    // Its threat tier weighs the release against the caster's own stats and level; every observer but the caster (who
+    // composes its own) reads the modules only from the authoritative release on.
+    const auto& Final=Body.AttributeProjection.Final;
+    const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(Content->Get().Parameters,GrowthLevelOf(Body),
+        Final.ADP2,Final.APP2,Final.ResistP2);
+    TOptional<double> CastReach;
+    double LiveReach=0.;
+    if (Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && CastRangeCm(Body,Terms.Target,LiveReach,Error))
+    { CastReach=LDCombatSourceRules::FlightRangeCm(Terms.Target.Mode,Terms.Values,LiveReach); }
+    // 战术专精: the release of a slot set to it is tinted for every observer (LDCastLook::Tactical).
+    const bool bTactical=Source.Kind==ELDCombatSourceKind::Learned && Record.Projection.NonAttackActives.Contains(Source.DefinitionId);
+    // 二阶形态 (Phase 2E): a skill holding a second copy of a card its recipe does not ask for steps its look up.
+    const bool bEvolved=Source.Kind==ELDCombatSourceKind::Learned
+        && LDSkillCraft::SkillEvolved(Record.Projection,Source.DefinitionId,Content->Get(),Terms.Target.Mode);
+    // P1-C 单一权威几何: the true radii, the caster's 越杀越大 and 大块头有威慑 included (ReleaseGeometryOf).
+    Out=LDCastLook::ComposeWithRadii(Terms.Target,Terms.Values,ReleaseGeometryOf(Body,Terms),Cards,Threat,CastReach,bTactical,
+        Terms.bAceEmpowered,bEvolved);
     return true;
 }
 

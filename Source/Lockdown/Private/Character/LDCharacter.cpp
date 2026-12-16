@@ -227,6 +227,7 @@ void ALDCharacter::Tick(float Delta)
             && Read.Frame->ObserverLife==PC->OwnerState.Life) { OwnAuras=Read.Frame->OwnProtoFlags; }
     }
     Body->SetCardAuras(OwnAuras);
+    Body->SetControlImmune(LDObservation::HoldsControlImmunity(OwnAuras));
     if (const FLDProgressionView* Progression=PC->ReadOwnProgression(); Progression && Progression->bValid) { Body->SetLevel(Progression->Level); }
     Body->SetGrowPct(PC->CombatView.Life==PC->OwnerState.Life ? PC->CombatView.GrowPct : 0);
     // The shown cast's public look, composed from the own build the way Combat publishes it to observers (LDCastLook): the
@@ -244,7 +245,7 @@ void ALDCharacter::Tick(float Delta)
                 { return Each.DefinitionId==Facts.CastDefinitionId; });
             TOptional<double> FlightRangeCm;
             if (Entry && Entry->RangeCm>0) { FlightRangeCm=double(Entry->RangeCm); }
-            OwnCast=LDHUD::OwnCastView(Content->Get(),*Own,Facts.CastDefinitionId,LDHUD::CardStatsOf(Own->Level,View.Attributes,&Content->Get().Parameters),FlightRangeCm);
+            OwnCast=LDHUD::OwnCastView(Content->Get(),*Own,Facts.CastDefinitionId,LDHUD::CardStatsOf(Own->Level,View.Attributes,&Content->Get().Parameters),FlightRangeCm,Entry);
         }
     }
     Body->SetCast(OwnCast);

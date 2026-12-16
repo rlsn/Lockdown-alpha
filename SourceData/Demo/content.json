@@ -181,6 +181,10 @@
       "unit": "s",
       "value": 0.65
     },
+    "SKILL.WallLengthCap": {
+      "unit": "ratio",
+      "value": 1.35
+    },
     "SKILL.BlankScalePhysiquePerPoint": {
       "unit": "points",
       "value": 6
@@ -1708,10 +1712,6 @@
             "unit": "cm",
             "value": 220
           },
-          "outer_ratio": {
-            "unit": "ratio",
-            "value": 0.6
-          },
           "delay": {
             "unit": "s",
             "value": 0.35
@@ -1922,10 +1922,6 @@
             "unit": "cm",
             "value": 246.4
           },
-          "outer_ratio": {
-            "unit": "ratio",
-            "value": 0.6
-          },
           "delay": {
             "unit": "s",
             "value": 0.35
@@ -2135,10 +2131,6 @@
           "inner_radius": {
             "unit": "cm",
             "value": 220
-          },
-          "outer_ratio": {
-            "unit": "ratio",
-            "value": 0.6
           },
           "delay": {
             "unit": "s",

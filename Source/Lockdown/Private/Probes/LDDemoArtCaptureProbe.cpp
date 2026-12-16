@@ -1579,7 +1579,7 @@ namespace
                                 TEXT("The legacy flight meshes stay hidden"));
                         };
                         // A short unobstructed segment leaves the author's live debris behind when its range ends.
-                        const double Speed=ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec();
+                        const double Speed=FlightWorld->GetSubsystem<ULDImpactFxSubsystem>()->GetSkillProjectileSpeedCmPerSec();
                         constexpr float EndTime=.1f;
                         TArray<FSeqStep> Steps{{0.f, Place(A, ELDObservedProjectileLook::SkillProjectile, 0.f, 0.f, 60.)}};
                         Steps.Add({1.f/30.f, Fly(1.f/30.f,Speed)});

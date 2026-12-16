@@ -913,6 +913,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("SKILL.EMinReuseSec"), TEXT("ms"), TEXT("ms"), &P.Slots.EMinReuseMs, 1, MAX_int32},
         {TEXT("SKILL.AceShapeScale"), TEXT("ratio"), TEXT("bp"), &P.Slots.AceShapeScaleBp, 10000, 100000},
         {TEXT("SKILL.AceWallStunSec"), TEXT("ms"), TEXT("ms"), &P.Slots.AceWallStunMs, 0, MAX_int32},
+        {TEXT("SKILL.WallLengthCap"), TEXT("ratio"), TEXT("bp"), &P.Slots.WallLengthCapBp, 10000, 100000},
         {TEXT("SKILL.BlankScalePhysiquePerPoint"), TEXT("points"), TEXT("p2"), &P.Slots.PhysiquePerPointP2, 0, 1000000},
         {TEXT("SKILL.BlankScaleThickSkinPerPoint"), TEXT("points"), TEXT("p2"), &P.Slots.ThickSkinPerPointP2, 0, 1000000},
         {TEXT("SKILL.BlankScaleStrengthPerPoint"), TEXT("points"), TEXT("p2"), &P.Slots.StrengthPerPointP2, 0, 1000000},
@@ -1804,8 +1805,9 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("delay"), TEXT("ms"), TEXT("ms"), Out.DelayMs, bImpact ? 0 : 1)
             || !Check.Require(Numbers.LE(Numbers.Value(Out.DistanceCm), Numbers.Value(Out.RadiusCm)), Path,
                 TEXT("inner/trigger radius must fit the effect radius"))) { return false; }
-        if (bImpact ? !F.Fixed(TEXT("outer_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-                    : !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
+        // P1-C: an impact strikes its whole radius alike (its inner ring is only its landing's preview mark); a trap's blast
+        // is its damage_ratio of the skill payload.
+        if (!bImpact && !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
         if (!bImpact && !F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)) { return false; }
         break;
     }

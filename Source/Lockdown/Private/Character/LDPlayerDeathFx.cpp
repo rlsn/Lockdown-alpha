@@ -1,7 +1,7 @@
 #include "Character/LDPlayerDeathFx.h"
 #include "Audio/LDAudioFeel.h"
+#include "Character/LDImpactFx.h"
 #include "Core/LDLog.h"
-#include "Engine/PrimaryAssetLabel.h"
 #include "Engine/World.h"
 #include "Framework/LDPlayerController.h"
 #include "Misc/App.h"
@@ -23,13 +23,13 @@ void ALDPlayerDeathFx::Play(UWorld& World, FVector Floor, FVector Normal, FVecto
 {
     if (World.GetNetMode() == NM_DedicatedServer || World.bIsTearingDown || !FApp::CanEverRender()) { return; }
 
-    constexpr TCHAR LabelPath[] = TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/特效_玩家阵亡.特效_玩家阵亡");
-    const UPrimaryAssetLabel* Label = LoadObject<UPrimaryAssetLabel>(nullptr, LabelPath);
-    UNiagaraSystem* System = Label && Label->ExplicitAssets.Num() == 1
-        ? Cast<UNiagaraSystem>(Label->ExplicitAssets[0].LoadSynchronous()) : nullptr;
+    // P1-E: the system streams in with the world's effects (ULDImpactFxSubsystem); the label object is never loaded here,
+    // which re-registered its asset rules on every reload ("Duplicate Rule overrides found for asset PrimaryAssetLabel:特效_玩家阵亡").
+    const ULDImpactFxSubsystem* Effects = World.GetSubsystem<ULDImpactFxSubsystem>();
+    UNiagaraSystem* System = Effects ? Effects->GetPlayerDeathSystem() : nullptr;
     if (!System)
     {
-        UE_LOG(LogLDContent, Error, TEXT("Missing player death Niagara system in %s"), LabelPath);
+        UE_LOG(LogLDContent, Error, TEXT("Missing player death Niagara system in 特效_玩家阵亡"));
         return;
     }
 

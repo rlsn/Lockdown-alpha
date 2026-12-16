@@ -147,7 +147,11 @@ bool FLDObservedCatalog::Build(const FLDDemoContentSnapshot& Content, FString& E
         return false;
     }
     MaxLevel = uint8(Definitions.Progression.MaxLevel);
-    for (const FLDDemoMonsterDefinition& Monster : Definitions.Monsters) { Creatures.Add(Monster.NativeId); }
+    for (const FLDDemoMonsterDefinition& Monster : Definitions.Monsters)
+    {
+        Creatures.Add(Monster.NativeId);
+        if (Monster.Tier == ELDDemoCampTier::Boss) { BossCreatures.Add(Monster.NativeId); }
+    }
     for (const FLDDemoAbilityDefinition& Ability : Definitions.Abilities) { Abilities.Add(Ability.NativeId); }
     Error.Reset();
     return true;
@@ -459,6 +463,11 @@ double LDObservedPresentation::TrackTimeout(double Applied, double Target, doubl
     return Target >= Applied ? Target : FMath::Max(Target, Applied - FMath::Max(0.0, DeltaSeconds) * TimeoutShrinkPerSecond);
 }
 
+bool LDObservedPresentation::LeavesSilhouette(ELDObservedClearReason Reason)
+{
+    return Reason == ELDObservedClearReason::Conceal || Reason == ELDObservedClearReason::FullSetRemoved;
+}
+
 bool LDPropFade::Occludes(const FBox& Bounds, const FVector& Camera, const FVector& Target)
 {
     if (!Bounds.IsValid) { return false; }
@@ -553,6 +562,7 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
         Points.Reset();
         Facts.Reset();
         ShownAt = -1;
+        ShownVelocity = FVector::ZeroVector;
         Body->SetLevel(0);
         SetActorLocationAndRotation(Point.Location, FRotator(0, Point.Yaw, 0));
         bPlaced = true;
@@ -619,6 +629,7 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
         Body->SetComboStep(Reached.Cue == ELDObservedActionCue::Attack ? Reached.ActionComboStep : 0);
         Body->SetCommitTell((Reached.CueFlags & LDObservation::CommitWindup) != 0);
         Body->SetCardAuras(Reached.CueFlags);
+        Body->SetControlImmune(LDObservation::HoldsControlImmunity(Reached.CueFlags));
         if (Reached.RecentReactionAgePlusOneMs)
         {
             const double ReactionAge = double(Reached.RecentReactionAgePlusOneMs - 1) / 1000.0;
@@ -649,7 +660,8 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
         Points.RemoveAt(0, Pose.Reached - 1);
         Facts.RemoveAt(0, Pose.Reached - 1);
     }
-    Body->Animate(Pose.Velocity.GetClampedToMaxSize(1000.0), Delta);
+    ShownVelocity = Pose.Velocity.GetClampedToMaxSize(1000.0);
+    Body->Animate(ShownVelocity, Delta);
 }
 
 void ALDObservedEntityProxy::PlayDeathFall() const
@@ -658,6 +670,11 @@ void ALDObservedEntityProxy::PlayDeathFall() const
     {
         UE_LOG(LogLDWorld, Warning, TEXT("LD_OBSERVATION_DEATH_FALL_UNAVAILABLE The observed death is shown without a falling body."));
     }
+}
+
+void ALDObservedEntityProxy::LeaveSilhouette() const
+{
+    if (bPlaced && IsValid(Body) && !IsHidden()) { Body->LeaveFogSilhouette(ShownVelocity); }
 }
 
 bool ALDObservedEntityProxy::PresentImmediateHit(float AgeSeconds, ELDObservedHitLook HitLook, uint8 HitFlags,
@@ -965,7 +982,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
                 Particles->SetAutoActivate(false);
                 Particles->SetAsset(Flight);
                 Particles->SetVariableBool(TEXT("User.ExtendFlightCore"),(Effect.FlightVisual & LDObservation::ExtendedSkillFlight)!=0);
-                FlightCoreSpeedCmPerSec=ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec();
+                FlightCoreSpeedCmPerSec=Impacts->GetSkillProjectileSpeedCmPerSec();
                 Particles->SetVariableFloat(TEXT("User.ProjectileSpeedCmPerSec"),float(FlightCoreSpeedCmPerSec));
                 // The speed look fattens or thins the body across its local +Y heading only, so its core keeps its travel.
                 ShownFlightTier=LDObservation::FlightTierOf(Effect.FlightVisual);
@@ -1934,8 +1951,10 @@ void ALDWorldViewRelay::Present(const TArray<FLDObservedClear>& Cleared)
     {
         TObjectPtr<ALDObservedEntityProxy> Proxy;
         if (!Proxies.RemoveAndCopyValue(Clear.Handle, Proxy) || !IsValid(Proxy)) { continue; }
-        // Only an authorized observed death falls; leaving sight, timeouts and resets simply remove the body.
+        // Only an authorized observed death falls; leaving sight leaves a fog silhouette that belongs to no body (P1-D: the
+        // label, ring and pick volume go with the proxy this frame); timeouts and resets simply remove the body.
         if (Clear.Reason == ELDObservedClearReason::ObservedDeath) { Proxy->PlayDeathFall(); }
+        else if (LDObservedPresentation::LeavesSilhouette(Clear.Reason)) { Proxy->LeaveSilhouette(); }
         Proxy->Destroy();
     }
     SyncProxies();
@@ -2054,9 +2073,19 @@ bool ALDWorldViewRelay::PickPresentedUnit(const FVector& RayStart, const FVector
     }
     if (OutHandle.IsValid()) { return true; }
     if (bOwnModelFirst) { return false; }
-    // No model surface under the pointer: the nearest pick volume around it on screen, never through a sight blocker.
+    // No model surface under the pointer: the nearest pick volume around it on screen, never through a sight blocker; among
+    // volumes nearly as near, the most urgent public threat (P1-B, LDModelPicking::PickSnapCandidate).
     const double Reach = (End - RayStart).Size() * (Obstruction.bBlockingHit ? Obstruction.Time : 1.);
-    double Best = TNumericLimits<double>::Max();
+    TArray<FGuid, TInlineAllocator<4>> Carriers;
+    const ALDGameState* Public = GetWorld()->GetGameState<ALDGameState>();
+    if (Public && Public->PublicMatch.Generation == Read.Frame->MatchGeneration)
+    {
+        for (const FLDEmblemView& Emblem : Public->PublicMatch.Emblems) { if (Emblem.Carrier.IsValid()) { Carriers.Add(Emblem.Carrier); } }
+        for (const FLDObjectiveView& Goal : Public->PublicMatch.Objectives)
+        { if (Goal.Kind == ELDObjectiveKind::Escort && Goal.Carrier.IsValid()) { Carriers.Add(Goal.Carrier); } }
+    }
+    TArray<LDModelPicking::FSnapCandidate, TInlineAllocator<8>> Candidates;
+    TArray<uint32, TInlineAllocator<8>> Epochs;
     for (const FLDObservedUnitView& Unit : Read.Frame->Units)
     {
         const auto* Proxy = Proxies.Find(Unit.Handle);
@@ -2066,12 +2095,20 @@ bool ALDWorldViewRelay::PickPresentedUnit(const FVector& RayStart, const FVector
         if (!(*Proxy)->PresentedPickVolume(Foot, Top, Radius)
             || !LDModelPicking::NearVolume(RayStart, RayDirection, Reach, Foot, Top, Radius, AngleTolerance, Angle, Along))
         { continue; }
-        if (Angle < Best || (Angle == Best && OutHandle.IsValid() && Unit.Handle < OutHandle))
-        {
-            Best = Angle;
-            OutHandle = Unit.Handle;
-            OutEpoch = Unit.ObservationEpoch;
-        }
+        LDModelPicking::FSnapCandidate& Candidate = Candidates.AddDefaulted_GetRef();
+        Candidate.Angle = Angle;
+        Candidate.Handle = Unit.Handle;
+        Candidate.Threat = Unit.Kind == ELDObservedUnitKind::Contender
+            ? (Unit.ContenderId.IsValid() && Carriers.Contains(Unit.ContenderId) ? LDModelPicking::ESnapThreat::Carrier
+                : LDModelPicking::ESnapThreat::Contender)
+            : Catalog.BossCreatures.Contains(Unit.CreatureId) ? LDModelPicking::ESnapThreat::Boss : LDModelPicking::ESnapThreat::Camp;
+        Epochs.Add(Unit.ObservationEpoch);
+    }
+    const int32 Picked = LDModelPicking::PickSnapCandidate(Candidates);
+    if (Picked != INDEX_NONE)
+    {
+        OutHandle = Candidates[Picked].Handle;
+        OutEpoch = Epochs[Picked];
     }
     return OutHandle.IsValid();
 }

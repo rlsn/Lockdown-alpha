@@ -659,6 +659,8 @@ FString ULDSceneAuthoringLibrary::GameplayTraversalAudit(UWorld* World, int32 Pa
     FLDSightGeometry Sight;
     FRows CoastalFailures,CoastalSamples;
     int32 NegativeCells=0,CoastalPairs=0;
+    FRows RampAsymmetries;
+    int32 RampZones=0,RampCoastalZones=0,RampPairs=0,RampCoastalPairs=0,RampBlockedPairs=0;
     if(Sight.Build(*Registry->GetGeometry(),Registry->Revision(),Content->Get().Parameters.VisionRadiusCm,
         Content->Get().Parameters.VisionRange,Error,World))
     {
@@ -710,15 +712,119 @@ FString ULDSceneAuthoringLibrary::GameplayTraversalAudit(UWorld* World, int32 Pa
                     Bad->SetNumberField(TEXT("forward"),int32(Forward));Bad->SetNumberField(TEXT("backward"),int32(Backward));CoastalFailures.Add(MakeShared<FJsonValueObject>(Bad));}
             }
         }
+        // P1-D 坡道视线对称: every high-low walkable connection of the field (two neighbouring navigation polygons whose
+        // supports differ by at least half a terrain level, the registry's own LevelStepCm layering; coastal when the lower
+        // side is below-zero shore) is sampled densely along the line between them, on three parallel lines. Two samples a
+        // body walks straight between (continuous navigation, no view-blocking prop at eye height) must get the same sight
+        // result both ways from the gameplay trace, whose range follows both feet's SightGroundZ. Each mismatch is recorded with
+        // both SightGroundZ, both ranges and the result at one common range (which factors out the approved uphill / downhill
+        // range scaling), so a map seam and a code asymmetry can be told apart.
+        {
+            const double HalfLevel=.5*Registry->GetTerrain().StepCm;
+            constexpr double SampleStepCm=50.,ExtendCm=150.,LaneCm=60.;
+            constexpr int32 MaxZones=300;
+            const int32 PairSteps[]={2,4,6,8};
+            struct FRampZone{FVector Low,High;bool bCoastal=false;};
+            TArray<FRampZone> Zones;TSet<FIntVector> SeenZones;
+            const auto SupportZ=[&](const FVector& Point,double& OutZ)
+            {
+                int32 Tier=0;FHitResult Support;
+                return Registry->GetTerrain().GroundNear(Point+FVector(0,0,Move->MaxStepHeight),OutZ,Tier,true,&Support)
+                    &&FMath::Abs(OutZ-Point.Z)<=Move->MaxStepHeight;
+            };
+            for(const int32 Index:Queue)
+            {
+                double LowZ=0.;
+                if(!SupportZ(Nodes[Index].Point,LowZ)){continue;}
+                for(const int32 Other:Nodes[Index].Neighbours)
+                {
+                    double OtherZ=0.;
+                    if(!Field.Contains(Other)||!SupportZ(Nodes[Other].Point,OtherZ)||FMath::Abs(LowZ-OtherZ)<HalfLevel){continue;}
+                    const FVector Mid=(Nodes[Index].Point+Nodes[Other].Point)*.5;
+                    const FIntVector Key(FMath::RoundToInt(Mid.X/100.),FMath::RoundToInt(Mid.Y/100.),FMath::RoundToInt(Mid.Z/50.));
+                    if(SeenZones.Contains(Key)){continue;}SeenZones.Add(Key);
+                    const bool bIndexLow=LowZ<OtherZ;
+                    FRampZone& Zone=Zones.AddDefaulted_GetRef();
+                    Zone.Low=bIndexLow?Nodes[Index].Point:Nodes[Other].Point;Zone.High=bIndexLow?Nodes[Other].Point:Nodes[Index].Point;
+                    Zone.bCoastal=FMath::Min(LowZ,OtherZ)<0.;
+                }
+            }
+            // Every coastal connection, then the others spread evenly over the field's order, up to MaxZones.
+            TArray<int32> Chosen,Rest;
+            for(int32 Index=0;Index<Zones.Num();++Index){(Zones[Index].bCoastal?Chosen:Rest).Add(Index);}
+            const int32 CoastalZones=Chosen.Num();
+            const int32 Take=FMath::Min(FMath::Max(0,MaxZones-Chosen.Num()),Rest.Num());
+            for(int32 Pick=0;Pick<Take;++Pick){Chosen.Add(Rest[Pick*Rest.Num()/Take]);}
+            struct FRampSample{bool bValid=false;FVector Foot=FVector::ZeroVector,Surface=FVector::ZeroVector;};
+            for(const int32 ZoneIndex:Chosen)
+            {
+                const FRampZone& Zone=Zones[ZoneIndex];
+                const FVector Along=(Zone.High-Zone.Low).GetSafeNormal2D();
+                if(Along.IsNearlyZero()){continue;}
+                const FVector Across(-Along.Y,Along.X,0.);
+                const double Span=FVector::Dist2D(Zone.Low,Zone.High)+2.*ExtendCm;
+                for(const double Lane:{-LaneCm,0.,LaneCm})
+                {
+                    TArray<FRampSample> Samples;
+                    for(double At=0.;At<=Span+.01;At+=SampleStepCm)
+                    {
+                        FRampSample& Sample=Samples.AddDefaulted_GetRef();
+                        const FVector Probe=Zone.Low+Along*(At-ExtendCm)+Across*Lane;
+                        FHitResult Top;FLDLegalGround Ground;ELDWorldQueryFailure Failure;FNavLocation OnNav;
+                        if(!Registry->GetTerrain().TraceGround(FVector2D(Probe),Top)||Top.ImpactNormal.Z<Move->GetWalkableFloorZ()
+                            ||!Registry->QueryGround(Registry->Revision(),Top.ImpactPoint,Capsule,Surface,Ground,Failure,Error)
+                            ||LDSpawnPlacement::OverlapsStatic(*World,LDSpawnPlacement::StandingOrigin(Ground),Capsule)
+                            ||!Nav->ProjectPointToNavigation(Ground.SurfaceCm,OnNav,FVector(5,5,50))){continue;}
+                        const int32* Node=Indices.Find(OnNav.NodeRef);
+                        if(!Node||!Field.Contains(*Node)){continue;}
+                        Sample.bValid=true;
+                        Sample.Foot=LDSpawnPlacement::StandingOrigin(Ground)-FVector(0,0,Capsule.GetCapsuleHalfHeight());
+                        Sample.Surface=Ground.SurfaceCm;
+                    }
+                    for(int32 From=0;From<Samples.Num();++From)
+                    {
+                        for(const int32 Step:PairSteps)
+                        {
+                            const int32 To=From+Step;
+                            if(!Samples.IsValidIndex(To)||!Samples[From].bValid||!Samples[To].bValid){continue;}
+                            const FRampSample& A=Samples[From];const FRampSample& B=Samples[To];
+                            FVector NavHit;
+                            if(UNavigationSystemV1::NavigationRaycast(World,A.Surface,B.Surface,NavHit)
+                                ||World->LineTraceTestByChannel(A.Surface+FVector(0,0,Eye),B.Surface+FVector(0,0,Eye),ECC_GameTraceChannel2,ClearQuery)){continue;}
+                            ++RampPairs;RampCoastalPairs+=Zone.bCoastal;
+                            const ELDSightResult Forward=Sight.Trace(A.Foot,B.Foot),Backward=Sight.Trace(B.Foot,A.Foot);
+                            if(Forward==Backward){RampBlockedPairs+=Forward!=ELDSightResult::Visible;continue;}
+                            const double FromGround=Sight.GroundZ(A.Foot),ToGround=Sight.GroundZ(B.Foot);
+                            auto Bad=MakeShared<FJsonObject>();
+                            Bad->SetArrayField(TEXT("from"),Coordinates(A.Foot));Bad->SetArrayField(TEXT("to"),Coordinates(B.Foot));
+                            Bad->SetNumberField(TEXT("from_sight_ground_z"),FromGround);Bad->SetNumberField(TEXT("to_sight_ground_z"),ToGround);
+                            Bad->SetNumberField(TEXT("forward"),int32(Forward));Bad->SetNumberField(TEXT("backward"),int32(Backward));
+                            Bad->SetNumberField(TEXT("forward_range_cm"),Sight.RadiusForHeights(FromGround,ToGround));
+                            Bad->SetNumberField(TEXT("backward_range_cm"),Sight.RadiusForHeights(ToGround,FromGround));
+                            Bad->SetNumberField(TEXT("forward_common_range"),int32(Sight.Trace(A.Foot,B.Foot,Sight.Radius())));
+                            Bad->SetNumberField(TEXT("backward_common_range"),int32(Sight.Trace(B.Foot,A.Foot,Sight.Radius())));
+                            Bad->SetBoolField(TEXT("coastal"),Zone.bCoastal);
+                            Bad->SetArrayField(TEXT("zone_low"),Coordinates(Zone.Low));Bad->SetArrayField(TEXT("zone_high"),Coordinates(Zone.High));
+                            RampAsymmetries.Add(MakeShared<FJsonValueObject>(Bad));
+                        }
+                    }
+                }
+            }
+            RampZones=Chosen.Num();RampCoastalZones=CoastalZones;
+        }
     }
     else{Report->SetStringField(TEXT("coastal_error"),Error);}
     Report->SetArrayField(TEXT("coastal_sight_samples"),CoastalSamples);Report->SetArrayField(TEXT("coastal_sight_failures"),CoastalFailures);
     Report->SetNumberField(TEXT("negative_coastal_cells"),NegativeCells);Report->SetNumberField(TEXT("coastal_visible_pairs"),CoastalPairs);
+    Report->SetNumberField(TEXT("ramp_sight_zones"),RampZones);Report->SetNumberField(TEXT("ramp_sight_coastal_zones"),RampCoastalZones);
+    Report->SetNumberField(TEXT("ramp_sight_pairs"),RampPairs);Report->SetNumberField(TEXT("ramp_sight_coastal_pairs"),RampCoastalPairs);
+    Report->SetNumberField(TEXT("ramp_sight_blocked_pairs"),RampBlockedPairs);Report->SetArrayField(TEXT("ramp_sight_asymmetries"),RampAsymmetries);
     Error.Reset();Report->SetBoolField(TEXT("field_spawns_reachable"),Registry->ValidateFieldSpawnPaths(false,Error));Report->SetStringField(TEXT("field_spawns_error"),Error);
     Error.Reset();Report->SetBoolField(TEXT("final_spawns_reachable"),Registry->ValidateFieldSpawnPaths(true,Error));Report->SetStringField(TEXT("final_spawns_error"),Error);
     Report->SetBoolField(TEXT("ready"),true);
     Report->SetBoolField(TEXT("passed"),Passed==PathPairCount&&Airwalls.IsEmpty()&&BlockedNarrow.IsEmpty()&&Curbs.IsEmpty()&&MissingMeshes.IsEmpty()
         &&PocketErrors.IsEmpty()&&HiddenCollision.IsEmpty()&&Candidates.Num()>=2&&CoastalFailures.IsEmpty()&&NegativeCells>0&&CoastalPairs>0
+        &&RampAsymmetries.IsEmpty()&&RampPairs>0
         &&Report->GetBoolField(TEXT("field_spawns_reachable"))&&Report->GetBoolField(TEXT("final_spawns_reachable"))
         &&Report->GetBoolField(TEXT("final_routes_passed")));
     return Finish();

@@ -248,6 +248,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     TArray<FVector> GroundSpots;
     GroundFanSpots(SelfFoot, bSelf && !bLandingDelivery ? SelfFoot : Point, GroundFan, GroundSpots);
     if (!LandFanSpots(*Releaser, GroundSpots, nullptr, Error)) { return false; }
+    // P1-C: the impact lands with the radii its preview and its public look showed (越杀越大 included).
+    const FLDReleaseGeometry Geometry=ReleaseGeometryOf(Body, Terms);
     // Lays one ground effect of Shape (the throw's impact, or a trap) at each of Spots.
     const auto Lay=[&](const FLDDemoEffectDefinition& Shape, bool bAsTrap, TConstArrayView<FVector> Spots, int32 Allowed) -> bool
     {
@@ -262,12 +264,13 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
                 Ground.CentreCm=Action.Landing->CentreCm;
                 Ground.ObservedKey=Action.Landing->ObservedKey;
             }
-            // A trap keeps its own observed key (a crafted release may leave a zone under the same effect id), as does each
-            // fanned landing.
-            else if (bAsTrap || SpotIndex > 0) { Ground.ObservedKey=FGuid::NewGuid(); }
-            Ground.RadiusCm=Cm(Shape.RadiusCm);
-            Ground.InnerRadiusCm=Cm(Shape.DistanceCm);
-            Ground.OuterRatioBp=bAsTrap ? Shape.SecondaryRatioBp : Shape.RatioBp;
+            // Every other ground effect keeps its own observed key: a crafted release may leave a zone, a tape or a trap under
+            // the same effect id, and a 再来一遍 repeat lays its impact without the first release's previewed landing.
+            else { Ground.ObservedKey=FGuid::NewGuid(); }
+            // An impact strikes its whole radius alike; a trap's blast is its damage_ratio of the skill payload.
+            Ground.RadiusCm=bAsTrap ? Cm(Shape.RadiusCm) : Geometry.ImpactCm;
+            Ground.InnerRadiusCm=bAsTrap ? Cm(Shape.DistanceCm) : Geometry.ImpactInnerCm;
+            Ground.OuterRatioBp=bAsTrap ? Shape.SecondaryRatioBp : 10000;
             Ground.bTrap=bAsTrap;
             Ground.Origin=bAsTrap ? ELDCombatGroundOrigin::Trap : ELDCombatGroundOrigin::Impact;
             if (bAsTrap)
@@ -395,19 +398,13 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
             // 手感火热 (Phase 2E) reads where the body stood in the blast.
             Hit.AreaCentreCm=Fired.CentreCm;
             Hit.AreaRadiusCm=Fired.RadiusCm;
-            if (!Fired.bTrap && FVector::Dist2D(Fired.CentreCm, FootOf(*Target)) > Fired.InnerRadiusCm)
-            {
-                Hit.DeliveryScaleBp=Hit.DeliveryScaleBp/10000*Fired.OuterRatioBp+Hit.DeliveryScaleBp%10000*Fired.OuterRatioBp/10000;
-                Hit.RootDurationMs=0;
-            }
             // A blast pushes away from its own point; a centre pull (an anchored pull) gathers toward it.
             if (Hit.KnockbackCm > 0 && (!Hit.bKnockbackPull || Hit.bKnockbackFromAnchor))
             { Hit.bKnockbackFromAnchor=true; Hit.KnockbackAnchorCm=Fired.CentreCm; }
             PendingHits.Add(MoveTemp(Hit));
         }
         if (!HitBagsInCircle(Fired.CentreCm, Fired.RadiusCm, Fired.Payload, NowMs, Error, &Index)) { return false; }
-        LDPropHits::Circle(*GetWorld(), Fired.CentreCm, Fired.RadiusCm, Fired.Payload,
-            Fired.InnerRadiusCm, Fired.bTrap || Fired.OuterRatioBp>0);
+        LDPropHits::Circle(*GetWorld(), Fired.CentreCm, Fired.RadiusCm, Fired.Payload);
         if (Fired.bTrap)
         {
             BurstCreation(Fired.ObservedKey.IsValid() ? Fired.ObservedKey : Fired.Payload.EffectId, Fired.Payload, Fired.CentreCm,

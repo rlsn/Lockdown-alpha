@@ -371,6 +371,8 @@ void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 Ra
             Push=Reduce(Push.Numerator*Added.Denominator+Added.Numerator*Push.Denominator,Push.Denominator*Added.Denominator);
         }
     }
+    // build_wall 筑墙: a grown wall never runs past its cap (SKILL.WallLengthCap of its composed whole length).
+    CapWallLength(Terms.Values,Terms.WallLengthCap);
 }
 
 void LDCombatSourceRules::PierceFlightShape(const FLDDemoTargetDefinition& Flight, const FLDCombatActiveTerms& Terms,
@@ -379,6 +381,75 @@ void LDCombatSourceRules::PierceFlightShape(const FLDDemoTargetDefinition& Fligh
     using namespace LDCombatCardsDetail;
     OutSpeedCmPerSec=Cm(Flight.ProjectileSpeedCmPerSec)+FMath::Max(Terms.TravelSpeedBonusCmPerSec,0.);
     OutRadiusCm=Cm(Flight.ProjectileRadiusCm)*double(FMath::Max<int64>(Terms.BandAreaBp,1))/10000.;
+}
+
+double LDCombatSourceRules::KillGrowScale(int32 GrowPct)
+{
+    return 1.+double(FMath::Max(GrowPct,0))/100.;
+}
+
+double LDCombatSourceRules::GrownZoneCm(const FLDDemoEffectDefinition& Zone, double GrowScale)
+{
+    return LDCombatCardsDetail::Cm(Zone.RadiusCm)*GrowScale;
+}
+
+FLDReleaseGeometry LDCombatSourceRules::ReleaseGeometryOf(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values,
+    double SelfScale, double GrowScale)
+{
+    using namespace LDCombatCardsDetail;
+    FLDReleaseGeometry Out;
+    Out.SelfScale=SelfScale;
+    Out.GrowScale=GrowScale;
+    // The first self area and the first impact are the ones the release strikes with (FindEffect); every zone layer is laid.
+    const FLDDemoEffectDefinition* Self=Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp()==ELDDemoEffectOp::SelfArea; });
+    const FLDDemoEffectDefinition* Impact=Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp()==ELDDemoEffectOp::GroundImpact; });
+    if (Self) { Out.SelfAreaCm=Cm(Self->RadiusCm)*SelfScale; }
+    if (Impact)
+    {
+        Out.ImpactCm=Cm(Impact->RadiusCm)*GrowScale;
+        Out.ImpactInnerCm=Cm(Impact->DistanceCm)*GrowScale;
+    }
+    for (const FLDDemoEffectDefinition& Effect : Values.Effects)
+    {
+        if (Effect.GetOp()==ELDDemoEffectOp::Zone) { Out.ZoneCm=FMath::Max(Out.ZoneCm,GrownZoneCm(Effect,GrowScale)); }
+    }
+    if (Target.Mode==ELDDemoTargetMode::DirectionProjectile) { Out.FlightHalfWidthCm=Cm(Target.ProjectileRadiusCm)*GrowScale; }
+    return Out;
+}
+
+FLDDemoRational LDCombatSourceRules::WallLengthCap(const FLDDemoAbilityValues& Values, int64 CapBp)
+{
+    using namespace LDCombatCardsDetail;
+    FLDDemoRational Longest;
+    if (CapBp<=0) { return Longest; }
+    for (const FLDDemoEffectDefinition& Effect : Values.Effects)
+    {
+        const FLDDemoRational& Run=Effect.ExtraDistanceCm;
+        const FLDDemoRational& Body=Effect.DistanceCm;
+        if (Effect.GetOp()!=ELDDemoEffectOp::Bag || Run.Numerator<=0 || Run.Denominator<=0 || Body.Denominator<=0) { continue; }
+        // The whole length: its run and a body thickness at each end.
+        const FLDDemoRational Whole=Reduce(Run.Numerator*Body.Denominator+2*Body.Numerator*Run.Denominator,Run.Denominator*Body.Denominator);
+        if (Longest.Numerator<=0 || Whole.Numerator*Longest.Denominator>Longest.Numerator*Whole.Denominator) { Longest=Whole; }
+    }
+    return Longest.Numerator>0 ? ScaleRational(Longest,CapBp) : FLDDemoRational();
+}
+
+void LDCombatSourceRules::CapWallLength(FLDDemoAbilityValues& Values, const FLDDemoRational& Cap)
+{
+    using namespace LDCombatCardsDetail;
+    if (Cap.Numerator<=0 || Cap.Denominator<=0) { return; }
+    for (FLDDemoEffectDefinition& Effect : Values.Effects)
+    {
+        FLDDemoRational& Run=Effect.ExtraDistanceCm;
+        const FLDDemoRational& Body=Effect.DistanceCm;
+        if (Effect.GetOp()!=ELDDemoEffectOp::Bag || Run.Numerator<=0 || Run.Denominator<=0 || Body.Denominator<=0) { continue; }
+        const FLDDemoRational Whole=Reduce(Run.Numerator*Body.Denominator+2*Body.Numerator*Run.Denominator,Run.Denominator*Body.Denominator);
+        if (Whole.Numerator*Cap.Denominator<=Cap.Numerator*Whole.Denominator) { continue; }
+        const FLDDemoRational Held=Reduce(Cap.Numerator*Body.Denominator-2*Body.Numerator*Cap.Denominator,Cap.Denominator*Body.Denominator);
+        Run=Held.Numerator>0 ? Held : FLDDemoRational{1,1};
+    }
 }
 
 ELDCombatElement LDCombatSourceRules::ReleaseElement(const FLDDemoAbilityValues& Values)
@@ -459,6 +530,8 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         if (Host && !LDSkillCraft::Compose(Projection,Source.DefinitionId,*Content,Terms.Target.Mode,Values,Terms.WindupMs,Error))
         { return false; }
     }
+    // build_wall 筑墙: the composed wall's whole length is the base its cap holds every area growth below and at release to.
+    if (Content) { Terms.WallLengthCap=WallLengthCap(Values,Content->Get().Parameters.Slots.WallLengthCapBp); }
     const int32 Slot=Host ? LDProgression::CraftedSlot(*Host) : INDEX_NONE;
     const auto Has=[&Values](ELDDemoEffectOp Op)
     { return Values.Effects.ContainsByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==Op; }); };

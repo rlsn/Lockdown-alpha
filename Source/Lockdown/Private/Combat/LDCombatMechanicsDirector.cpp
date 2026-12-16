@@ -158,6 +158,20 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     }
     auto* Movement=Cast<ULDCharacterMovementComponent>(Target.GetCharacterMovement());
     if (!Movement) { Error=TEXT("Knockback requires the Demo character movement."); return false; }
+    // 补一脚 (Review1-D): what the marked push had still to go along this push's heading, and what it would have left now
+    // without its 滞空托举 stretch.
+    double CarryLeftCm=0, CarryUnliftedLeftCm=0;
+    FVector CarryHeading=FVector::ZeroVector;
+    bool bJuggleCarried=Hit.bJuggleCarry && !Hit.bKnockbackPull
+        && Movement->KnockbackLeftCm(double(FMath::Max<int64>(Hit.JuggleCarryLiftMs,0))/1000.,CarryLeftCm,CarryUnliftedLeftCm,
+            CarryHeading);
+    if (bJuggleCarried)
+    {
+        const double CarryAlong=FMath::Max(0.,FVector::DotProduct(CarryHeading,FVector(Direction.X,Direction.Y,0).GetSafeNormal()));
+        CarryLeftCm*=CarryAlong;
+        CarryUnliftedLeftCm*=CarryAlong;
+        bJuggleCarried=CarryLeftCm>0;
+    }
     // Crowd protection: another body's pushes and pulls diminish in a shared window and miss a steady body.
     FLDDisplacementChain Displacement=Body.Displacement;
     bool bPushShortened=false;
@@ -169,7 +183,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_STANCE t=%lld body=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
                 Body.ResistUntilMs);
             // ST-01: the stance's ignored push floats "抵抗" too.
-            CueBody(Body,LDObservation::EventResisted,NowMs);
+            CueBody(Body,LDObservation::EventResisted,NowMs,Hit.SourceEntity);
             return true;
         }
         const int64 KeepBp=LDCombatControl::DiminishDisplacement(Displacement,NowMs,NowMs+FMath::Max<int64>(Hit.KnockbackMs,0),
@@ -179,7 +193,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_STEADY t=%lld body=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
                 Displacement.SteadyUntilMs);
             // ST-01: a push the steady body ignored floats "抵抗" over it.
-            CueBody(Body,LDObservation::EventResisted,NowMs);
+            CueBody(Body,LDObservation::EventResisted,NowMs,Hit.SourceEntity);
             return true;
         }
         if (KeepBp<10000)
@@ -198,6 +212,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     // 补一脚 滞空托举 (Phase 2E): a push of a host the holder's juggle rides slides its card's extend longer (the same distance,
     // slower), so a follow-up has time to land; its knockback window grows with it.
     bool bJuggleLift=false;
+    int64 LiftMs=0;
     if (Hit.KnockbackSource.Kind==ELDCombatSourceKind::Learned && Hit.SourceEntity!=Body.Victim.EntityId && !Hit.bDerived
         && !Hit.bKnockbackPull && !(Hit.CastLedger && Hit.CastLedger->bAutoRecast))
     {
@@ -207,7 +222,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
             if (!CardsOn(Lifter->AttributeProjection,ELDDemoEffectOp::Juggle,Hit.KnockbackSource,Lifts,Error)) { return false; }
             int64 ExtendMs=0;
             for (const FLDPassiveEffectRef& Ref : Lifts) { ExtendMs=FMath::Max(ExtendMs,Ref.Effect.ExtraDurationMs); }
-            if (ExtendMs>0) { Hit.KnockbackMs+=ExtendMs; bJuggleLift=true; }
+            if (ExtendMs>0) { Hit.KnockbackMs+=ExtendMs; LiftMs=ExtendMs; bJuggleLift=true; }
         }
     }
     // The control itself (window, interruptions, order drop, spray, assists) commits through the single control path.
@@ -223,7 +238,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     if (!bApplied) { return true; }
     Body.Displacement=Displacement;
     // ST-01: a push cut short by the displacement chain floats "抵抗".
-    if (bPushShortened) { CueBody(Body,LDObservation::EventResisted,NowMs); }
+    if (bPushShortened) { CueBody(Body,LDObservation::EventResisted,NowMs,Hit.SourceEntity); }
     Body.DashContact.Reset();
     // B12: a knocked-back dash is cancelled, never completed.
     Body.VoluntaryDash.Reset();
@@ -246,7 +261,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         const int64 KeepBp=DisplacementKeepBp(Body,NowMs);
         const double FullCm=PushCm;
         if (KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
-        if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs); }
+        if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs,Hit.SourceEntity); }
         // 重装接盘 (Phase 2F): the wave's first push that moved the carrier spent its cut.
         else { SpendHeavyCarry(Body,FullCm,PushCm,NowMs); }
     }
@@ -255,6 +270,18 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         FLDGroundTerms Ground;
         if (!GroundTerms(Ground,Error)) { return false; }
         PushCm*=double(Ground.IceDisplacementScaleBp)/10000.;
+    }
+    // 空中换招再推一把: the follow-up's push starts from the slide still left and adds what its own push reaches beyond where
+    // the unstretched marked push would stop, so the pair goes max(the marked push's whole slide, the unstretched marked
+    // push so far + this push) and the 滞空托举 never shortens it.
+    if (bJuggleCarried && PushCm>0)
+    {
+        const double CarriedCm=CarryLeftCm+FMath::Max(0.,PushCm-CarryUnliftedLeftCm);
+        if (CarriedCm>PushCm)
+        {
+            PushMs=FMath::Max<int64>(1,int64(double(PushMs)*CarriedCm/PushCm));
+            PushCm=CarriedCm;
+        }
     }
     if (!Movement->StartDemoDash(Direction,PushCm,double(PushMs)/1000.,Error,true))
     { Error=TEXT("Knockback: ")+Error; return false; }
@@ -292,6 +319,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
                 Body.bJuggleLanded=false;
                 Body.JuggleKnockCm=InHit.KnockbackCm;
                 Body.JuggleKnockMs=InHit.KnockbackMs;
+                Body.JuggleLiftMs=LiftMs;
                 Body.JuggleSerial=Body.KnockbackSerial;
                 if (!LDMatchLifecycle::AddDurationMs(NowMs,PushMs,Body.JuggleUntilMs,Error)) { return false; }
                 // The orange chase ring under the lifted body (LDCardFx).
@@ -506,6 +534,8 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     if (!HostedOn(Body.AttributeProjection,ELDDemoEffectOp::DoubleStall,Source,Stalls,Error)) { return false; }
     const bool bStall=!Stalls.IsEmpty();
     const ALDCharacter* CasterActor=ActorOf(Body);
+    // P1-C: every zone layer grows by the caster's 越杀越大 as its preview and public look show (ReleaseGeometryOf).
+    const double ZoneGrowScale=ReleaseGeometryOf(Body,Terms).GrowScale;
     // Every ground layer is its own zone on the one centre: the delivery's own and each distinct zone card's (its radius,
     // pulses, life and payload; LDSkillCraft::AddCopy keeps them apart).
     for (const FLDDemoEffectDefinition& LayerRow : Values.Effects)
@@ -535,7 +565,7 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         const bool bDashZone=FindOp(Values,ELDDemoEffectOp::Dash) && Terms.Target.Mode!=ELDDemoTargetMode::GroundPoint;
         Zone.CentreCm=bDashZone || bSelfAreaZone
             ? OriginFoot : FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
-        Zone.RadiusCm=Cm(ZoneDef->RadiusCm);
+        Zone.RadiusCm=LDCombatSourceRules::GrownZoneCm(*ZoneDef,ZoneGrowScale);
         Zone.StartMs=Now;
         Zone.DelayMs=ZoneDef->DelayMs;
         Zone.IntervalMs=ZoneDef->IntervalMs;

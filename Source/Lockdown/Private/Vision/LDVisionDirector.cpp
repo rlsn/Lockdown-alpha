@@ -1117,8 +1117,15 @@ bool FLDObserverLedger::AllocateRevision(uint32& Out, FString& Error)
     return true;
 }
 
+bool LDObservation::HidesBodyEvent(uint8 Event, const FGuid& Source, const FGuid& Observer,
+    TConstArrayView<const FLDObservedTarget*> Visible)
+{
+    if ((Event != EventResisted && Event != EventImmune) || !Source.IsValid() || Source == Observer) { return false; }
+    return !Visible.ContainsByPredicate([&Source](const FLDObservedTarget* Other) { return Other && Other->Body.Victim.EntityId == Source; });
+}
+
 bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, TArray<FGuid>& Removed,
-    TArray<FLDObservedUnitView>& Units, FString& Error)
+    TArray<FLDObservedUnitView>& Units, FString& Error, const FGuid& ObserverEntity)
 {
     Removed.Reset();
     Units.Reset();
@@ -1138,6 +1145,10 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
         return false;
     }
     // Every check runs before any binding changes, so a provider gap or exhausted counter leaves no partial interval.
+    // Each target as this observer may see it (P1-D: a resist whose source it does not see is left out, before revisions
+    // compare, so it neither shows nor advances the state revision).
+    TArray<FLDObservedUnitView> Scoped;
+    Scoped.Reserve(Visible.Num());
     int32 Opening = 0;
     for (int32 Index = 0; Index < Visible.Num(); ++Index)
     {
@@ -1148,14 +1159,20 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
             Error = TEXT("Visible observation targets require unique complete body references.");
             return false;
         }
-        FLDObservedUnitView Probe = Target->Presented;
+        FLDObservedUnitView& Shown = Scoped.Add_GetRef(Target->Presented);
+        if (LDObservation::HidesBodyEvent(Shown.EventCue, Target->EventSourceEntity, ObserverEntity, Visible))
+        {
+            Shown.EventCue = 0;
+            Shown.EventCueAgePlusOneMs = 0;
+        }
+        FLDObservedUnitView Probe = Shown;
         Probe.Handle = FGuid(1, 1, 1, 1);
         Probe.ObservationEpoch = 1;
         Probe.StateRevision = 1;
         if (!LDObservation::ValidateUnit(Probe, Error)) { return false; }
         const FBinding* Existing = Bindings.FindByPredicate([Target](const FBinding& Binding) { return Binding.Body == Target->Body; });
         if (!Existing) { ++Opening; }
-        else if (Existing->StateRevision == MAX_uint32 && (!SameObservedPresentation(Existing->LastPresented, Target->Presented)
+        else if (Existing->StateRevision == MAX_uint32 && (!SameObservedPresentation(Existing->LastPresented, Shown)
             || Existing->LastVisibleCleanseMs != Existing->VisibleCleanse(*Target)))
         {
             Error = TEXT("Observed state revision exhausted.");
@@ -1175,8 +1192,10 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
         Bindings.RemoveAt(Index);
     }
     TArray<int32> Opened;
-    for (const FLDObservedTarget* Target : Visible)
+    for (int32 VisibleIndex = 0; VisibleIndex < Visible.Num(); ++VisibleIndex)
     {
+        const FLDObservedTarget* Target = Visible[VisibleIndex];
+        const FLDObservedUnitView& Shown = Scoped[VisibleIndex];
         const int32 Index = Bindings.IndexOfByPredicate([Target](const FBinding& Binding) { return Binding.Body == Target->Body; });
         if (Index == INDEX_NONE)
         {
@@ -1184,27 +1203,28 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
             Fresh.Body = Target->Body;
             Fresh.Handle = FGuid::NewGuid();
             Fresh.StateRevision = 1;
-            Fresh.LastPresented = Target->Presented;
+            Fresh.LastPresented = Shown;
             // An event already in progress on first sight belongs to the previous visibility interval.
             if (Target->Presented.RecentCleanseAgePlusOneMs > 1) { Fresh.CleanseBeforeSightMs = Target->CleanseAtMs; }
             Fresh.LastVisibleCleanseMs = Fresh.VisibleCleanse(*Target);
             Opened.Add(Bindings.Add(MoveTemp(Fresh)));
         }
-        else if (!SameObservedPresentation(Bindings[Index].LastPresented, Target->Presented)
+        else if (!SameObservedPresentation(Bindings[Index].LastPresented, Shown)
             || Bindings[Index].LastVisibleCleanseMs != Bindings[Index].VisibleCleanse(*Target))
         {
             ++Bindings[Index].StateRevision;
-            Bindings[Index].LastPresented = Target->Presented;
+            Bindings[Index].LastPresented = Shown;
             Bindings[Index].LastVisibleCleanseMs = Bindings[Index].VisibleCleanse(*Target);
         }
     }
     // Intervals opened together take epochs in random handle order, never in canonical body order.
     Opened.Sort([this](int32 A, int32 B) { return Bindings[A].Handle < Bindings[B].Handle; });
     for (const int32 Index : Opened) { Bindings[Index].Epoch = ++NextEpoch; }
-    for (const FLDObservedTarget* Target : Visible)
+    for (int32 VisibleIndex = 0; VisibleIndex < Visible.Num(); ++VisibleIndex)
     {
+        const FLDObservedTarget* Target = Visible[VisibleIndex];
         const FBinding* Binding = Bindings.FindByPredicate([Target](const FBinding& Candidate) { return Candidate.Body == Target->Body; });
-        FLDObservedUnitView Unit = Target->Presented;
+        FLDObservedUnitView Unit = Scoped[VisibleIndex];
         Unit.Handle = Binding->Handle;
         Unit.ObservationEpoch = Binding->Epoch;
         Unit.StateRevision = Binding->StateRevision;
@@ -1781,6 +1801,7 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             && NowMs - Facts.EventCueAtMs < LDObservation::RecentHitWindowMs;
         Unit.EventCue = bEvent ? Facts.EventCue : 0;
         Unit.EventCueAgePlusOneMs = bEvent ? uint16(NowMs - Facts.EventCueAtMs + 1) : 0;
+        Target.EventSourceEntity = bEvent ? Facts.EventSourceEntity : FGuid();
         Unit.RecentCleanseAgePlusOneMs = Facts.LastCleanseAtMs >= 0 ? uint16(NowMs - Facts.LastCleanseAtMs + 1) : 0;
         Target.CleanseAtMs = Facts.LastCleanseAtMs;
         Unit.ActionCueAgeMs = Facts.ActionCue == ELDObservedActionCue::None ? 0 : uint16(FMath::Min<int64>(NowMs - Facts.ActionCueAtMs, MAX_uint16));
@@ -1928,7 +1949,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     }
     TArray<FGuid> Removed;
     TArray<FLDObservedUnitView> Units;
-    if (!LD_TRACED(LDVisionObserverLedger, Observer.Ledger.Sample(Visible, Removed, Units, Error))) { return false; }
+    if (!LD_TRACED(LDVisionObserverLedger, Observer.Ledger.Sample(Visible, Removed, Units, Error, Observer.ContenderId))) { return false; }
     // #198 R15: a skill effect has its source's body permissions: hidden across isolation groups; a flight that left sight
     // or ended is concealed with the units.
     FGuid ObserverGroup;

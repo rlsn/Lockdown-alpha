@@ -114,7 +114,7 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
             const double FullCm=PushCm;
             PushCm*=double(KeepBp)/10000.;
             // ST-01: a stance that refuses the push floats "抵抗".
-            if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs); }
+            if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs,Push.SourceEntity); }
             // 重装接盘 (Phase 2F): the wave's first push that moved the carrier spent its cut.
             else { SpendHeavyCarry(Body,FullCm,PushCm,NowMs); }
         }

@@ -1,7 +1,8 @@
 """Offline contract gate: seconds-fast static checks run before any engine start.
 
 Economy and rotation ledger, the three acts' and the final's anchors and parameters, unit and heavy-move contracts in
-the source, and a guard against silently deleted regression tests. No engine, no network; under two seconds.
+the source, no runtime PrimaryAssetLabel load, and a guard against silently deleted regression tests. No engine, no
+network; under two seconds.
 """
 
 import argparse
@@ -20,6 +21,13 @@ GRAMMAR_SOURCES = {
     "heavy": "Source/Lockdown/Private/Character/LDCastLook.cpp",
 }
 TEST_ROOTS = ("Source/LockdownTests", "Scripts")
+# P1-E: runtime code never loads a PrimaryAssetLabel object. In a game process each reload re-registers the label's rules
+# (UPrimaryDataAsset::PostLoad -> UPrimaryAssetLabel::UpdateAssetBundleData -> UAssetManager::SetPrimaryAssetRules) and
+# logs "Duplicate Rule overrides found for asset PrimaryAssetLabel:...", which fails the telemetry gate. Labels are read
+# from the asset registry instead (ULDImpactFxSubsystem::RuntimeLabelLayers). Probes are capture tools, not the game.
+RUNTIME_SOURCE = "Source/Lockdown"
+RUNTIME_LABEL_EXEMPT = ("Source/Lockdown/Private/Probes/",)
+LABEL_LOAD = re.compile(r"\bUPrimaryAssetLabel\s*[*&>]|Engine/PrimaryAssetLabel\.h")
 
 # Upper bound of one full clear of every segment's active camps, from the world.json roster (see camp_pool_xp). A
 # regression ceiling about 15% over the approved 2026-12-16 ledger (22,860 XP): raising it needs an explicit, reviewed reason.
@@ -129,6 +137,24 @@ def check_grammar(content, sources):
     return errors
 
 
+def runtime_sources(root):
+    """Every runtime header and source outside RUNTIME_LABEL_EXEMPT, by repository-relative posix path."""
+    out = {}
+    for path in sorted((root / RUNTIME_SOURCE).rglob("*")):
+        if path.suffix not in (".cpp", ".h") or not path.is_file():
+            continue
+        rel = path.relative_to(root).as_posix()
+        if not rel.startswith(RUNTIME_LABEL_EXEMPT):
+            out[rel] = path.read_text(encoding="utf-8-sig", errors="replace")
+    return out
+
+
+def check_runtime_labels(sources):
+    return [f"{path}: runtime code must not load a PrimaryAssetLabel (it re-registers the label's rules on every reload); "
+            "read its layers with ULDImpactFxSubsystem::RuntimeLabelLayers"
+            for path, text in sorted(sources.items()) if LABEL_LOAD.search(text)]
+
+
 def removed_tests(diff_text):
     """Test names deleted by a unified diff and not added back anywhere in it."""
     removed, added = set(), set()
@@ -169,6 +195,7 @@ def run(root, base, skip_git=False):
     errors = [f"{path} is missing; the grammar contract cannot be read" for key, path in GRAMMAR_SOURCES.items()
               if not sources[key]]
     errors += check_economy(content, world) + check_objectives(content, world) + check_grammar(content, sources)
+    errors += check_runtime_labels(runtime_sources(root))
     if not skip_git:
         errors += check_removed_tests(root, base)
     return errors

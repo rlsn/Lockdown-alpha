@@ -85,8 +85,41 @@ enum class ELDDirectSequenceVerdict : uint8
     Expired     // at or below the high-water mark and no longer recorded: never judged again
 };
 
+// P1-C 单一权威几何: one release's radii (cm) as the authority hits with them. The owner's entry view
+// (FLDCombatEntryView::AreaRadiusCm, ZoneRadiusCm, ProjectileRadiusCm), every observer's public cast look (LDCastLook::Compose)
+// and the ground impact's landing preview carry these values; no reader recomputes them from the ability rows.
+struct FLDReleaseGeometry
+{
+    // The self area round the caster's feet (its first self_area), the ground impact (its first ground_impact) and that
+    // impact's inner ring, the widest zone the release leaves and a directional flight's half width; 0 where it has none.
+    double SelfAreaCm=0.;
+    double ImpactCm=0.;
+    double ImpactInnerCm=0.;
+    double ZoneCm=0.;
+    double FlightHalfWidthCm=0.;
+    // The caster's body growth in them: SelfScale on the self area (大块头有威慑 beside the cards' reshapes, and 越杀越大),
+    // GrowScale (越杀越大 alone) on every other radius (LDCombatSourceRules::GrownZoneCm for each zone layer).
+    double SelfScale=1.;
+    double GrowScale=1.;
+};
+
 namespace LDCombatSourceRules
 {
+    // 越杀越大: the radius multiplier of a body's kill growth in percent (DAILY.GrowPerKill per stack; 1 without stacks).
+    LOCKDOWN_API double KillGrowScale(int32 GrowPct);
+    // The geometry of a release from its compiled terms (Target and Values already carry the cards and reshapes) grown by
+    // its caster's body: SelfScale on the self area, GrowScale on the impact, its inner ring, the zones and the flight width.
+    LOCKDOWN_API FLDReleaseGeometry ReleaseGeometryOf(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values,
+        double SelfScale, double GrowScale);
+    // One zone layer's radius as the authority lays it: its compiled radius grown by 越杀越大 (FLDReleaseGeometry::GrowScale).
+    LOCKDOWN_API double GrownZoneCm(const FLDDemoEffectDefinition& Zone, double GrowScale);
+    // build_wall 筑墙 (SKILL.WallLengthCap): the whole length a wall of the composed Values may grow to under its area terms
+    // (its run plus a body thickness at each end, as ShapeBagBlocker stands it): CapBp of its composed whole length, exact;
+    // zero (Numerator 0) without a wall or a cap.
+    LOCKDOWN_API FLDDemoRational WallLengthCap(const FLDDemoAbilityValues& Values, int64 CapBp);
+    // Holds every wall of Values to Cap of whole length: past it its run shortens to Cap less its two end thicknesses (at
+    // least 1 cm, so it stays a wall); its thickness and blast keep their growth. Nothing with a zero Cap.
+    LOCKDOWN_API void CapWallLength(FLDDemoAbilityValues& Values, const FLDDemoRational& Cap);
     // The receipt window is consulted first, so a refusal recorded above the high-water mark (Navigation refused it
     // before Combat judged it) replays. A shift-queued step was checked unseen when it was queued and runs once from
     // the queue, so a newer sequence judged meanwhile does not expire it.

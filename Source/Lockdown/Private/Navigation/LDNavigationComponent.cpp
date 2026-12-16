@@ -7,6 +7,7 @@
 #include "Navigation/LDOrderRules.h"
 #include "Navigation/LDPathSteering.h"
 #include "Navigation/LDPointerFeedback.h"
+#include "Audio/LDAudioFeel.h"
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDGameState.h"
 #include "Framework/LDDemoEntry.h"
@@ -351,12 +352,10 @@ void ULDNavigationComponent::NavigateGround(const FVector& Surface, FName Surfac
     Request.SurfaceHint=SurfaceHint;
     Request.bQueue=bQueue;
     if (!SendOrder(Request,LDNavigationDetail::PendingText(Request.Kind))) { return; }
-    // The ground marker answers in the same frame: green at the projected reachable ground point, or a red cross where
-    // the local route already fails (the server's own refusal still follows as the notice).
-    bool bKnown=false;
-    FVector Projected=Surface;
-    const bool bReachable=ProbeGround(Surface,bKnown,&Projected) || !bKnown;
-    if (ALDPointerFeedback* Feedback=EnsurePointer()) { Feedback->ShowMove(bReachable && bKnown ? Projected : Surface,bReachable); }
+    // The ground marker answers in the same frame: green at the planned reachable ground point (an emerald clamp when the
+    // route clamps the click to the shore or a wall's foot), or a red cross where the local route already fails (the
+    // server's own refusal still follows as the notice).
+    ShowGroundMark(Surface,false);
 }
 
 void ULDNavigationComponent::AttackUnit(const FGuid& Observed, uint32 ObservationEpoch, bool bQueue)
@@ -396,6 +395,8 @@ void ULDNavigationComponent::CastAtPoint(const FLDCombatActionRequest& Cast, con
     Request.GroundCm=PointCm;
     Request.SurfaceHint=GroundSurfaceHint();
     Request.bQueue=bQueue;
+    // The local Settings rule for a ground skill clicked beyond its range rides with the order; the preview reads the same one.
+    if (const auto* PC=Controller(); PC && PC->Controls) { Request.GroundOverreach=uint8(PC->Controls->GetGroundOverreach()); }
     HoldMoveForCast(Cast);
     if (!SendOrder(Request,LDNavigationDetail::PendingText(Request.Kind),&Cast)) { HeldCastSequences.Remove(Cast.DirectSequence); return; }
     if (bHeldMove) { HeldCastOrder=Local; }
@@ -528,10 +529,53 @@ void ULDNavigationComponent::AttackMove(const FVector& Surface, FName SurfaceHin
     if (!SendOrder(Request,LDNavigationDetail::PendingText(Request.Kind)) || SurfaceHint.IsNone()) { return; }
     // The ground marker of a right-click move, in red, in the same frame; a point the local route check already refuses
     // is the same red cross.
+    ShowGroundMark(Surface,true);
+}
+
+void ULDNavigationComponent::ShowGroundMark(const FVector& ClickedCm, bool bAttack)
+{
+    DeferredMark={};
     bool bKnown=false;
-    FVector Projected=Surface;
-    const bool bReachable=ProbeGround(Surface,bKnown,&Projected) || !bKnown;
-    if (ALDPointerFeedback* Feedback=EnsurePointer()) { Feedback->ShowMove(bReachable && bKnown ? Projected : Surface,bReachable,true); }
+    FVector Projected=ClickedCm;
+    const bool bReachable=ProbeGround(ClickedCm,bKnown,&Projected);
+    if (!bKnown)
+    {
+        DeferredMark={Local,ClickedCm,bAttack};
+        return;
+    }
+    if (!bReachable)
+    {
+        if (ALDPointerFeedback* Feedback=EnsurePointer()) { Feedback->ShowMove(ClickedCm,false,bAttack); }
+        return;
+    }
+    ShowPlannedMark(ClickedCm,Projected,bAttack);
+}
+
+void ULDNavigationComponent::ShowPlannedMark(const FVector& ClickedCm, const FVector& PlannedCm, bool bAttack)
+{
+    ALDPointerFeedback* Feedback=EnsurePointer();
+    if (!Feedback) { return; }
+    if (FVector::DistSquared2D(ClickedCm,PlannedCm)<FMath::Square(ALDPointerFeedback::SnapMinCm))
+    {
+        Feedback->ShowMove(PlannedCm,true,bAttack);
+        return;
+    }
+    Feedback->ShowMoveSnap(ClickedCm,PlannedCm,bAttack);
+    LDAudioFeel::ShoreSnap(*this);
+}
+
+void ULDNavigationComponent::ShowReceiptMark(const FLDOrderReceipt& Receipt)
+{
+    if (DeferredMark.Identity.Order==0 || Receipt.Identity!=DeferredMark.Identity) { return; }
+    if (Receipt.Status==ELDOrderStatus::Queued) { return; }
+    const FDeferredMark Mark=DeferredMark;
+    DeferredMark={};
+    if ((Receipt.Status==ELDOrderStatus::Activated || Receipt.Status==ELDOrderStatus::Progress) && Receipt.bHasGoal)
+    { ShowPlannedMark(Mark.ClickedCm,FVector(Receipt.GoalCm),Mark.bAttack); }
+    else if (Receipt.Status==ELDOrderStatus::Rejected)
+    {
+        if (ALDPointerFeedback* Feedback=EnsurePointer()) { Feedback->ShowMove(Mark.ClickedCm,false,Mark.bAttack); }
+    }
 }
 
 // The previous accepted order keeps running (and is still predicted) until the server activates this one.
@@ -690,6 +734,7 @@ void ULDNavigationComponent::ResetLife()
     AutoAttackIdentity={};
     Points.Reset();
     QueuedMarks.Reset();
+    DeferredMark={};
     RefreshQueuedPath();
     bCameraInitialized=false;
     bFollowCamera=true;
@@ -802,6 +847,7 @@ void ULDNavigationComponent::ClientOrderReceipt_Implementation(const FLDOrderRec
         { PC->PostIntentNotice(LDNavigationDetail::NoticeText(Receipt)); }
     }
     RefreshLocalActive();
+    ShowReceiptMark(Receipt);
     StepCastFollowUp(Receipt);
 }
 
@@ -900,7 +946,12 @@ void ULDNavigationComponent::TickComponent(float Delta, ELevelTick TickType, FAc
     if (!bFollowing || !Body || PC->HasAuthority()) { return; }
     if (Body->GetCharacterMovement()->HasRootMotionSources()) { LastProgress=Now; return; }
     if (LDPathSteering::AtGoal(*Body,Destination,AcceptanceRadius)) { bFollowing=false; LDPathSteering::HaltLocomotion(Body); return; }
+    // P1-A: like the server, a ground walk whose end a wall now covers ends beside the wall.
+    const FVector PlannedEnd=Points.IsEmpty()?Destination:Points.Last();
     LDPathSteering::RouteAroundCreations(Points,PointIndex,*Body);
+    if (!Points.IsEmpty() && !Points.Last().Equals(PlannedEnd,.01)
+        && (FollowKind==ELDSpatialOrderKind::MoveGround || FollowKind==ELDSpatialOrderKind::AttackMove))
+    { Destination=Points.Last(); }
     FVector Input=LDPathSteering::Steering(Points,PointIndex,*Body);
     Body->AddMovementInput(Input,1.);
     Face(Input);

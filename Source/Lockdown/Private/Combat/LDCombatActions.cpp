@@ -757,8 +757,19 @@ void ALDCombatDirector::BufferPreInputIntent(const FGuid& Entity, FPendingCombat
     auto* Record=FindRecord(Entity);
     const auto* Mode=Core();
     if (!Record || !Mode) { return; }
+    // P1-B 预输入上膛: the owner hears and sees the press chambered at once (a Queued receipt marked bBuffered, never stored,
+    // so a cast order's Direct request is still unseen by Combat when it fires).
+    FLDCombatActionReceipt Primed;
+    Primed.Generation=Intent.Action.Generation;
+    Primed.Life=Intent.Action.Life;
+    Primed.DirectSequence=Intent.Action.DirectSequence;
+    Primed.Entry=Intent.Action.Entry;
+    Primed.Phase=ELDCombatPhase::Queued;
+    Primed.Reject=ELDCombatReject::None;
+    Primed.bBuffered=true;
     TOptional<FPendingCombatIntent> Evicted;
     LDCombatPreInput::EnqueueFIFO(Record->PreInputQueue,MoveTemp(Intent),Evicted);
+    SendReceipt(*Record,Primed);
     if (!Evicted.IsSet()) { return; }
     const FPendingCombatIntent& Dropped=Evicted.GetValue();
     if (Dropped.CastMode==ELDCombatPreInputMode::Direct)
@@ -1240,8 +1251,10 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
         if (!Landed.IsSet()) { return Refuse(ELDCombatReject::Blocked); }
         FLDCombatLandingPreview& Landing=Action.Landing.Emplace();
         Landing.CentreCm=*Landed;
-        Landing.RadiusCm=LDCA::ToDouble(LandingImpact->RadiusCm);
-        Landing.InnerRadiusCm=LDCA::ToDouble(LandingImpact->DistanceCm);
+        // P1-C: the landing every observer sees is the impact the release lays (ReleaseGeometryOf, 越杀越大 included).
+        const FLDReleaseGeometry ImpactGeometry=ReleaseGeometryOf(*Body,Terms);
+        Landing.RadiusCm=ImpactGeometry.ImpactCm;
+        Landing.InnerRadiusCm=ImpactGeometry.ImpactInnerCm;
         Landing.ObservedKey=FGuid::NewGuid();
         if (!LDMatchLifecycle::AddDurationMs(Action.ReleaseAtMs,LandingImpact->DelayMs,Landing.ImpactAtMs,Error)) { return false; }
     }
@@ -1991,8 +2004,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     TArray<FLDCombatBodyRef> AreaTargets;
     // The origin is the caster's foot at release, before any dash of the same action moves it.
-    // The reshapes and the hulking presence add into one multiplier of the self area.
-    const double EffectiveSelfAreaRadiusCm=AreaEffect ? LDCA::ToDouble(AreaEffect->RadiusCm)*HulkingAreaScaleOf(Body,Terms.AreaBp) : 0.;
+    // The reshapes and the hulking presence add into one multiplier of the self area (P1-C: ReleaseGeometryOf, the radius the
+    // owner's preview and every observer's look show).
+    const double EffectiveSelfAreaRadiusCm=AreaEffect ? ReleaseGeometryOf(Body,Terms).SelfAreaCm : 0.;
     if (bHostile && bAreaMode && AreaEffect
         && !CollectAreaTargets(FootOf(Actor),EffectiveSelfAreaRadiusCm,&Body,Body.Victim.EntityId,AreaTargets,Error))
     { return false; }
@@ -2934,7 +2948,7 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         Projectile.SpeedCmPerSec=LDCombatSourceRules::FlightSpeedCmPerSec(TargetDef,Terms.Values);
         if (!CastRangeCm(Body,TargetDef,Projectile.RangeCm,Error)) { return false; }
         Projectile.RangeCm=LDCombatSourceRules::FlightRangeCm(TargetDef.Mode,Terms.Values,Projectile.RangeCm);
-        Projectile.RadiusCm=LDCA::ToDouble(TargetDef.ProjectileRadiusCm);
+        Projectile.RadiusCm=ReleaseGeometryOf(Body,Terms).FlightHalfWidthCm;
         Projectile.AdvancedThroughMs=NowMs;
         Projectile.SlowBp=Template.SlowBp;
         Projectile.SlowDurationMs=Template.SlowDurationMs;
@@ -3071,7 +3085,7 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
     {
         const FLDDemoEffectDefinition* Around=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::SelfArea);
         // The same circle the release collected its targets in.
-        const double AroundRadius=Around ? LDCA::ToDouble(Around->RadiusCm)*HulkingAreaScaleOf(Body,Terms.AreaBp) : 0.;
+        const double AroundRadius=Around ? ReleaseGeometryOf(Body,Terms).SelfAreaCm : 0.;
         // 手感火热 (Phase 2E) reads where each body stood in the circle.
         for (const FLDCombatBodyRef& Target : AreaTargets)
         {

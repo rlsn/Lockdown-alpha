@@ -78,6 +78,26 @@ namespace LDAudioFeel
     LOCKDOWN_API void CreationCue(const UObject& Context, bool bOwn, uint8 Cue, const FVector& At);
     // A body event on a visible body (LDObservation::EBodyEvent).
     LOCKDOWN_API void BodyEvent(const UObject& Body, bool bOwnBody, uint8 Event, const FVector& At);
+    // P1-D 免控钝铁弹开: a hard control or push turned away (EventResisted) or a hostile hit nullified (EventImmune) on a body
+    // the local player sees: a heavy, solid blunt-iron clang off the body, two existing recordings re-pitched (the parry's ring
+    // lowered over the finisher's thud lowered). Another body's at OtherDangerGain of the own (a warning to stop spending
+    // controls on it). Cues None for any other event, which keeps its own sound in BodyEvent.
+    struct FBodyEventVoice
+    {
+        ELDAudioCue Ring = ELDAudioCue::None;
+        float RingPitch = 1.f;
+        float RingGain = 0.f;
+        ELDAudioCue Thud = ELDAudioCue::None;
+        float ThudPitch = 1.f;
+        float ThudGain = 0.f;
+    };
+    inline constexpr ELDAudioCue ImmuneClangRing = ELDAudioCue::SelfParry;
+    inline constexpr float ImmuneClangRingPitch = .72f;
+    inline constexpr float ImmuneClangRingGain = 1.f;
+    inline constexpr ELDAudioCue ImmuneClangThud = ELDAudioCue::HitFinisher;
+    inline constexpr float ImmuneClangThudPitch = .8f;
+    inline constexpr float ImmuneClangThudGain = .55f;
+    LOCKDOWN_API FBodyEventVoice BodyEventVoiceOf(uint8 Event);
     // The marks of a resolved hit on a visible body that sound with it (LDObservation::EHitFlags): a basic attack's blood
     // under its blow, a swap landing, a tape or line catching, and a critical hit unless the player struck it (bMine: the
     // attacker hears its own SelfDealtCrit).
@@ -138,4 +158,26 @@ namespace LDAudioFeel
     LOCKDOWN_API void WallPin(const UObject& Context, bool bOwnBody, uint8 Surface, const FVector& At);
     // A world moment the local player sees (a death burst, a breakable breaking), at its place.
     LOCKDOWN_API void WorldCue(const UObject& Context, ELDAudioCue Cue, const FVector& At, float Gain = OtherDangerGain);
+    // P1-A 界外磁吸贴边: an own ground click clamped to the reachable shore or wall foot: a soft damped rub, the command click
+    // lowered and quietened (an existing recording re-pitched), 2D for the owner only.
+    inline constexpr ELDAudioCue ShoreSnapCue = ELDAudioCue::UIClick;
+    inline constexpr float ShoreSnapPitch = .62f;
+    inline constexpr float ShoreSnapGain = .35f;
+    LOCKDOWN_API void ShoreSnap(const UObject& Context);
+    // P1-B 操控零盲区与有声反馈, 2D for the owner only, each an existing recording re-pitched: a right click cancelling a held
+    // Q/W/E press (a light quick tick, the command click raised and quietened); a press chambered in the pre-input queue (a very
+    // light racked click, the attack toggle raised and quietened); a server refusal of an own slot press (a muffled thud, the
+    // reject cue lowered), at most once per FLDAudioCueTracker::RejectRepeatSeconds.
+    inline constexpr ELDAudioCue AimCancelCue = ELDAudioCue::UIClick;
+    inline constexpr float AimCancelPitch = 1.3f;
+    inline constexpr float AimCancelGain = .45f;
+    inline constexpr ELDAudioCue PreInputPrimedCue = ELDAudioCue::UIToggleAttack;
+    inline constexpr float PreInputPrimedPitch = 1.25f;
+    inline constexpr float PreInputPrimedGain = .3f;
+    inline constexpr ELDAudioCue RefusalThudCue = ELDAudioCue::UIReject;
+    inline constexpr float RefusalThudPitch = .7f;
+    inline constexpr float RefusalThudGain = .7f;
+    LOCKDOWN_API void AimCancel(const UObject& Context);
+    LOCKDOWN_API void PreInputPrimed(const UObject& Context);
+    LOCKDOWN_API void RefusalThud(const UObject& Context);
 }

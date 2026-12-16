@@ -181,7 +181,7 @@ def effect(value):
         ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
         ("duration", "DurationMs"), ("delay", "DelayMs"), ("ratio", "RatioBp"), ("interval", "IntervalMs"),
         ("cooldown", "AmountMs"), ("momentum", "BaseP2"), ("slow", "SecondaryRatioBp"), ("slow_duration", "SecondaryDurationMs"),
-        ("burst_ratio", "SecondaryRatioBp"), ("outer_ratio", "RatioBp"), ("stun_duration", "SecondaryDurationMs"),
+        ("burst_ratio", "SecondaryRatioBp"), ("stun_duration", "SecondaryDurationMs"),
         ("chance", "RatioBp"), ("damage_ratio", "SecondaryRatioBp"), ("last_stun", "ExtraDurationMs"),
     ):
         if source in value:
@@ -672,7 +672,7 @@ def parameter_projection(parameters):
         ("CostRatio", "CostBp"), ("CooldownRatio", "CooldownBp"), ("GainRatio", "GainBp"))}
     result["Slots"] = {dest: scalar(parameters[source]) for source, dest in (
         ("SKILL.QMinReuseSec", "QMinReuseMs"), ("SKILL.WMinReuseSec", "WMinReuseMs"), ("SKILL.EMinReuseSec", "EMinReuseMs"),
-        ("SKILL.AceShapeScale", "AceShapeScaleBp"), ("SKILL.AceWallStunSec", "AceWallStunMs"),
+        ("SKILL.AceShapeScale", "AceShapeScaleBp"), ("SKILL.AceWallStunSec", "AceWallStunMs"), ("SKILL.WallLengthCap", "WallLengthCapBp"),
         ("SKILL.BlankScalePhysiquePerPoint", "PhysiquePerPointP2"), ("SKILL.BlankScaleThickSkinPerPoint", "ThickSkinPerPointP2"),
         ("SKILL.BlankScaleStrengthPerPoint", "StrengthPerPointP2"), ("SKILL.BlankScaleBrainsPerPoint", "BrainsPerPointP2"),
         ("SKILL.BlankScaleAgilityPerPoint", "AgilityPerPointP2"))}

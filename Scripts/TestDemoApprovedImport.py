@@ -161,7 +161,7 @@ def skill_damage(base, ratio):
 
 # Every delivery's effects in authored order and author units; "base" grows with the owner's level at runtime.
 CRAFT_EFFECTS = {
-    "ground": [("ground_impact", {"delay": r(".35"), "inner_radius": 220, "outer_ratio": r(".6"), "radius": 220}),
+    "ground": [("ground_impact", {"delay": r(".35"), "inner_radius": 220, "radius": 220}),
                skill_damage(81, ".9")],
     "directional": [skill_damage(100, "1")],
     "targeted": [skill_damage(75, ".75")],
@@ -311,6 +311,8 @@ class ApprovedDemoData(unittest.TestCase):
             # Phase 2A slot skeletons: each slot's shortest reuse, the ace's native empowerment and the blank's five-stat scale.
             ("SKILL.QMinReuseSec", "ms", "1.7"), ("SKILL.WMinReuseSec", "ms", "2.4"), ("SKILL.EMinReuseSec", "ms", "3.5"),
             ("SKILL.AceShapeScale", "ratio", "1.3"), ("SKILL.AceWallStunSec", "ms", ".65"),
+            # P1-C: a wall grows with its area to at most 1.35 x its composed whole length.
+            ("SKILL.WallLengthCap", "ratio", "1.35"),
             ("SKILL.BlankScalePhysiquePerPoint", "points", "6"), ("SKILL.BlankScaleThickSkinPerPoint", "points", "6"),
             ("SKILL.BlankScaleStrengthPerPoint", "points", "6"), ("SKILL.BlankScaleBrainsPerPoint", "points", "6"),
             ("SKILL.BlankScaleAgilityPerPoint", "points", "6"),
@@ -895,7 +897,6 @@ class ApprovedDemoData(unittest.TestCase):
         author, schema, ids = self.approved_projection_inputs()
         cases = (
             ("craft_q_ground", "ground_impact", "inner_radius", {"unit": "cm", "numerator": 221, "denominator": 1}, "InvalidGeometry"),
-            ("craft_q_ground", "ground_impact", "outer_ratio", {"unit": "ratio", "bp": 10000}, "NumericDomain"),
         )
         for identity, op, field, value, error in cases:
             projected = content.project_author(schema, author)

@@ -62,8 +62,11 @@ void ALDShowdownRingMarker::Show(double SafeRadiusCm, bool bPreview, double Prev
     // The root's own visibility does not propagate, so the preview keeps its own.
     Safe->SetVisibility(Relay(Safe, SafeRadiusCm, LaidSafeCm));
     Preview->SetVisibility(bPreview && Relay(Preview, PreviewRadiusCm, LaidPreviewCm));
-    SafeGlow = LDGroundRing::Glow(*Safe, SafeGlow, Safe->IsVisible(), uint8(LDSliceVfx::ESystem::RingDanger), GetActorLocation(), SafeRadiusCm, SafeColor());
-    PreviewGlow = LDGroundRing::Glow(*Safe, PreviewGlow, Preview->IsVisible(), uint8(LDSliceVfx::ESystem::RingNext), GetActorLocation(), PreviewRadiusCm, PreviewColor());
+    // P1-C: each glow sits on its band, laid inside its radius (LDGroundRing::BandCentreCm).
+    SafeGlow = LDGroundRing::Glow(*Safe, SafeGlow, Safe->IsVisible(), uint8(LDSliceVfx::ESystem::RingDanger), GetActorLocation(),
+        LDGroundRing::BandCentreCm(SafeRadiusCm), SafeColor());
+    PreviewGlow = LDGroundRing::Glow(*Safe, PreviewGlow, Preview->IsVisible(), uint8(LDSliceVfx::ESystem::RingNext), GetActorLocation(),
+        LDGroundRing::BandCentreCm(PreviewRadiusCm), PreviewColor());
 }
 
 void ALDShowdownRingMarker::ShowSafeTint(const FLinearColor& Tint)

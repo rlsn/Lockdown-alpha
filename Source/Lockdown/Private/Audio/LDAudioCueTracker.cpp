@@ -465,7 +465,8 @@ void FLDAudioCueTracker::ObserveCombatRefusal(const FLDCombatActionReceipt& Rece
         || Receipt.Entry == ELDCombatEntry::Dash || Receipt.Entry == ELDCombatEntry::Basic;
     if (!bSlot || Receipt.Phase != ELDCombatPhase::Rejected || Receipt.Origin != ELDCombatRequestOrigin::Direct
         || Receipt.Reject == ELDCombatReject::None || Receipt.Reject == ELDCombatReject::Cancelled) { return; }
-    if (LocalSeconds - LastRejectAt < RejectRepeatSeconds) { return; }
+    // Compared as an end time, not a difference, so a refusal exactly one window later is heard (10.12 - 10.0 < 0.12 in doubles).
+    if (LocalSeconds < LastRejectAt + RejectRepeatSeconds) { return; }
     LastRejectAt = LocalSeconds;
     LDAudio::AddUnique(Out, ELDAudioCue::UIReject);
 }

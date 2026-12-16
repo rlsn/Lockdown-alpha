@@ -481,6 +481,12 @@ bool FLDWorldLabelsStatusLanguageTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("免控 and 站稳 are two helping marks"),Cues.Num()==2&&Cues[0].Glyph==TEXT("免")&&Cues[1].Glyph==TEXT("稳")
         &&Cues[0].Tone==ETone::Helps&&Cues[1].Tone==ETone::Helps);
     TestTrue(TEXT("No cue flag, no mark"),LDWorldLabels::CueParts(0).IsEmpty());
+    // P1-D 免控霸体: the gilded frame wins over the Boss's and a target's while the immunity lasts.
+    using EFrame=LDWorldLabels::EBarFrame;
+    TestTrue(TEXT("急眼了 or 免控 gild the bar over any other frame"),LDWorldLabels::BarFrameOf(LDObservation::ProtoAgencyGuard,true,true)==EFrame::Immune
+        &&LDWorldLabels::BarFrameOf(LDObservation::ControlImmune,false,false)==EFrame::Immune);
+    TestTrue(TEXT("Without it the Boss, then a target, then nothing frames the bar"),LDWorldLabels::BarFrameOf(LDObservation::PushSteady,true,true)==EFrame::Boss
+        &&LDWorldLabels::BarFrameOf(0,false,true)==EFrame::Target&&LDWorldLabels::BarFrameOf(0,false,false)==EFrame::None);
     return true;
 }
 

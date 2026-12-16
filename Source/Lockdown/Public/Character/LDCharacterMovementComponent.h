@@ -179,9 +179,16 @@ public:
     // The dash root motion is running: its moves pass through other bodies (#97), static geometry still stops it.
     bool IsDashing() const;
     bool IsKnockbackMotion() const { return bKnockbackMotion; }
+    // P1-A: the latest root motion was a push and the body is still off its feet from it: the push still runs, or the body
+    // falls (a fall after a push, before the next dash, counts too).
+    bool IsKnockbackAirborne() const { return bKnockbackMotion && (IsDashing() || IsFalling()); }
     bool CanFinishKnockback() const { return bKnockbackMotion && bWatchKnockbackBlock && !bKnockbackCutShort && !ClampedBlock.IsSet(); }
     // The push still running: its planar velocity and the seconds it has left; false when no push is running.
     bool KnockbackLeft(FVector& OutVelocity, double& OutSeconds) const;
+    // The distance the running push has still to go, and what it would have left now had it not been stretched by
+    // StretchSeconds (the same distance over its duration less StretchSeconds, the same curve), and its planar heading; false
+    // when no push is running.
+    bool KnockbackLeftCm(double StretchSeconds, double& OutLeftCm, double& OutUnstretchedLeftCm, FVector& OutHeading) const;
     void StopDemoDash();
     // A skill branch's ghost window (S11 B): this body's own moves pass through other bodies for Seconds from now, the dash
     // included; static geometry still stops them.

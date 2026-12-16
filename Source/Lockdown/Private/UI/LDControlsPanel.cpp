@@ -130,6 +130,13 @@ namespace
     }
     FName OrientationButton(ELDMinimapOrientation Value)
     {return Value==ELDMinimapOrientation::Facing?FName(TEXT("MinimapFacing")):Value==ELDMinimapOrientation::North?FName(TEXT("MinimapNorth")):FName(TEXT("MinimapCamera"));}
+    // P1-B 地面投掷超射程规则: the three rules in Settings order, their automation names and their short segment captions.
+    struct FOverreachOption { ELDGroundOverreach Value; const TCHAR* Button; const TCHAR* Caption; };
+    constexpr FOverreachOption OverreachOptions[] = {
+        { ELDGroundOverreach::Smart, TEXT("GroundOverreachSmart"), TEXT("智能分化") },
+        { ELDGroundOverreach::ClampAll, TEXT("GroundOverreachClamp"), TEXT("全部锁射程瞬发") },
+        { ELDGroundOverreach::ApproachAll, TEXT("GroundOverreachApproach"), TEXT("全部走近投放") }
+    };
 
     // A text line at a 1080p pixel size (the kit's type), optionally under a stable name.
     UTextBlock* MakeText(UWidgetTree* Tree,const FString& Value,float Px,const FLinearColor& Color,LDUIFonts::ERole Role=LDUIFonts::ERole::Body,
@@ -580,6 +587,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
             // Auto attack after cast (on by default): a completed Q/W cast order continues with an ordinary attack order.
             AddRow(Tree,Content,TEXT("施法后自动攻击"),TEXT("对单位技能打其目标；地面/方向技能打施法前的目标"),
                 MakeSwitch(TEXT("ToggleAutoAttackAfterCast"),[this](){ChangePreference([](auto& S){S.bAutoAttackAfterCast=!S.bAutoAttackAfterCast;});}));
+            // P1-B 地面投掷超射程规则: what a ground skill clicked beyond its range does; the aim preview shows the same rule.
+            auto* Overreach=Tree->ConstructWidget<UHorizontalBox>();
+            for(const FOverreachOption& Option:OverreachOptions)
+            {
+                const ELDGroundOverreach Value=Option.Value;
+                AddSegment(Overreach,Option.Button,Option.Caption,[this,Value](){ChangePreference([Value](auto& S){S.GroundOverreach=Value;});});
+            }
+            AddRow(Tree,Content,TEXT("地面技能超射程"),TEXT("智能分化：墙、地雷、封条等走近放到点上，其余锁最大射程原地施放"),Overreach);
             AddSection(Tree,Content,TEXT("按键"));
             for(const FLDControlBinding& Binding:ULDControlSettings::Definitions())
             {
@@ -826,6 +841,8 @@ void ULDControlsPanel::PopulatePreferences()
     MarkChosen(TEXT("TextScale125"),Applied.TextScale>1);
     for(const ELDMinimapOrientation Option:Orientations)
     {MarkChosen(OrientationButton(Option),Option==Applied.GetMinimapOrientation());}
+    for(const FOverreachOption& Option:OverreachOptions)
+    {MarkChosen(Option.Button,Option.Value==Applied.GetGroundOverreach());}
     MarkChosen(TEXT("CombatEffectsFull"),!Applied.bReduceCombatEffects);
     MarkChosen(TEXT("CombatEffectsReduced"),Applied.bReduceCombatEffects);
 }
@@ -1004,7 +1021,8 @@ void ULDControlsPanel::AskReset()
         Scope=FString::Printf(TEXT("总音量 %d%%、音乐 %d%%、音效 %d%%、界面 %d%%、环境 %d%%。"),FMath::RoundToInt(100*Defaults->MasterVolume),FMath::RoundToInt(100*Defaults->MusicVolume),
             FMath::RoundToInt(100*Defaults->SfxVolume),FMath::RoundToInt(100*Defaults->UiVolume),FMath::RoundToInt(100*Defaults->AmbienceVolume));break;
     case ECategory::Controls:
-        Scope=FString::Printf(TEXT("全部按键恢复为默认键，快速施法 %s，施法后自动攻击 %s。"),OnOff(Defaults->bQuickCast),OnOff(Defaults->bAutoAttackAfterCast));break;
+        Scope=FString::Printf(TEXT("全部按键恢复为默认键，快速施法 %s，施法后自动攻击 %s，地面技能超射程 %s。"),OnOff(Defaults->bQuickCast),
+            OnOff(Defaults->bAutoAttackAfterCast),*ULDControlSettings::GroundOverreachLabel(Defaults->GroundOverreach));break;
     case ECategory::Camera:
         Scope=FString::Printf(TEXT("镜头距离 %.1f 米、边缘平移 %s、开局镜头跟随 %s、镜头平移速度 %.1f 米/秒。"),
             Defaults->Zoom/100.f,OnOff(Defaults->bEdgePan),OnOff(Defaults->bStartFollowing),Defaults->CameraPanCmPerSec/100.f);break;

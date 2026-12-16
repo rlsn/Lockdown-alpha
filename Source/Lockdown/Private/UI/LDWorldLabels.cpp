@@ -270,6 +270,11 @@ TArray<LDWorldLabels::FLabel::FStatusPart> LDWorldLabels::CueParts(uint8 CueFlag
     return Parts;
 }
 
+LDWorldLabels::EBarFrame LDWorldLabels::BarFrameOf(uint8 CueFlags,bool bBoss,bool bTargetFrame)
+{
+    return LDObservation::HoldsControlImmunity(CueFlags)?EBarFrame::Immune:bBoss?EBarFrame::Boss:bTargetFrame?EBarFrame::Target:EBarFrame::None;
+}
+
 bool LDWorldLabels::PressesHealth(bool bHolder,int64 OwnHpP2,int64 OwnMaxP2,const FLDObservedUnitView& Unit)
 {
     if(!bHolder||(Unit.AuthorizedFieldMask&LDObservation::Health)==0||Unit.Health.MaxP2<=0||OwnMaxP2<=0){return false;}
@@ -1378,10 +1383,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             LDWorldLabels::AdvanceBarTrail(OwnTrail,Combat.HPP2,Combat.MaxHPP2,Combat.ShieldP2,0,FGuid(),UiNow);
             const float TotalInnerH=ContenderBarHeight+(SelfBars.bMomentum?ContenderMomentumHeight+1.f:0.f);
             const float BarLeft=OwnX-ContenderBarWidth*.5f,BarTop=OwnBottom-TotalInnerH-1.5f;
-            // The own bar is green (colour blind: sky blue), low the live red (colour blind: gold); no name.
+            // The own bar is green (colour blind: sky blue), low the live red (colour blind: gold); no name. P1-D: gilded while the
+            // own body holds its control immunity.
+            const bool bOwnImmune=LDWorldLabels::BarFrameOf(Frame?Frame->OwnProtoFlags:0,false,false)==LDWorldLabels::EBarFrame::Immune;
             DrawSegmentedBar(BarLeft,BarTop,ContenderBarWidth,ContenderBarHeight,Combat.HPP2,Combat.MaxHPP2,Combat.ShieldP2,
                 LDHUDStyle::OwnHealthFill(PC->HUDUI&&PC->HUDUI->IsOwnHealthLow(),bColorblind),
-                OwnTrail,SelfBars.bMomentum,SelfBars.Momentum,nullptr);
+                OwnTrail,SelfBars.bMomentum,SelfBars.Momentum,bOwnImmune?&LDWorldLabels::ImmuneFrameInk:nullptr,false,
+                bOwnImmune?LDWorldLabels::ImmuneFrameWidth:1.f,bOwnImmune?LDWorldLabels::ImmuneFrameGlow:FLinearColor::Transparent);
 
             const ALDCharacter* OwnCharacter=Cast<ALDCharacter>(OwnBody);
             float ReachLeft=BarLeft-2.f,ReachRight=BarLeft+ContenderBarWidth+2.f;
@@ -1567,6 +1575,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         FString Carrier;
         // 吨位碾压: the own health share presses this unit (its holder only).
         bool bHammer=false;
+        // P1-D 免控霸体: the unit's public cue flags, for its bar's gilded frame (LDWorldLabels::BarFrameOf).
+        uint8 CueFlags=0;
     };
     TArray<FPending> Pending;
     {
@@ -1619,6 +1629,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 }
             }
             Entry.Label.StatusParts.Append(LDWorldLabels::CueParts(Unit.CueFlags));
+            Entry.CueFlags=Unit.CueFlags;
             // Each timed status's ring: Build adds one part per listed status first, in the same order.
             {
                 TMap<uint8,LDWorldLabels::FRingSpan>& Rings=UnitStatusRings.FindOrAdd(Unit.Handle);
@@ -1879,9 +1890,14 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 :(bColorblind?LDHUDStyle::EnemyHealthColorblind:LDHUDStyle::EnemyHealth);
             const bool bTargetFrame=Label.bContender&&!Label.bPeaceful&&(Entry.bFocused||!Entry.Carrier.IsEmpty());
             const FLinearColor TargetFrame=Entry.Carrier.IsEmpty()?FLinearColor::White:LDBroadcast::Gold;
+            const LDWorldLabels::EBarFrame FrameKind=LDWorldLabels::BarFrameOf(Entry.CueFlags,bBoss,bTargetFrame);
+            const bool bImmuneFrame=FrameKind==LDWorldLabels::EBarFrame::Immune;
+            const FLinearColor* AccentFrame=bImmuneFrame?&LDWorldLabels::ImmuneFrameInk:FrameKind==LDWorldLabels::EBarFrame::Boss?&TierAccent
+                :FrameKind==LDWorldLabels::EBarFrame::Target?&TargetFrame:nullptr;
             DrawSegmentedBar(BarLeft,BarTop,Dim.X,Dim.Y,Entry.CurrentHPP2,Entry.MaxHPP2,Entry.ShieldP2,
                 HPFill,Entry.TrailSnapshot,Entry.bHasMomentum,Entry.MomentumFrac,
-                bBoss?&TierAccent:bTargetFrame?&TargetFrame:nullptr,Entry.bEmpowerReady,1.f,FLinearColor::Transparent);
+                AccentFrame,Entry.bEmpowerReady,bImmuneFrame?LDWorldLabels::ImmuneFrameWidth:1.f,
+                bImmuneFrame?LDWorldLabels::ImmuneFrameGlow:FLinearColor::Transparent);
             float RightTag=BarLeft+Dim.X+8.f;
             if(!Entry.Carrier.IsEmpty())
             {

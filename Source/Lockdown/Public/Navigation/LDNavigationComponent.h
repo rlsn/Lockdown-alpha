@@ -192,6 +192,10 @@ private:
         FLDCombatActionRequest Cast;
         // A non-Shift cast: the steps queued before it (serials below this) are dropped once it is admitted; 0 drops none.
         uint64 QueueCut=0;
+        // P1-A knockback hold (LDOrderRules::AirborneOrderStep): the order arrived (or could not plan) under a push and waits
+        // for the landing, since AirborneSinceMs.
+        bool bAirborneHold=false;
+        int64 AirborneSinceMs=0;
     };
     struct FActiveOrder
     {
@@ -291,6 +295,20 @@ private:
     void ClearPointer();
     void TickHeldMove();
     ALDPointerFeedback* EnsurePointer();
+    // P1-A: the ground marker of a sent move or attack-move: at the local route check's planned end (a clamp to the reachable
+    // shore or wall foot shows as one, ALDPointerFeedback::ShowMoveSnap, with LDAudioFeel::ShoreSnap), or the red cross where
+    // that check already fails. Without a local answer (the body off its feet) no ring is guessed at the clicked point: the
+    // marker waits for the server's receipt of that order (ShowReceiptMark: its planned goal, or the cross on a refusal).
+    void ShowGroundMark(const FVector& ClickedCm, bool bAttack);
+    void ShowPlannedMark(const FVector& ClickedCm, const FVector& PlannedCm, bool bAttack);
+    void ShowReceiptMark(const FLDOrderReceipt& Receipt);
+    struct FDeferredMark
+    {
+        FLDMoveIdentity Identity;
+        FVector ClickedCm=FVector::ZeroVector;
+        bool bAttack=false;
+    };
+    FDeferredMark DeferredMark;
     TWeakObjectPtr<ALDPointerFeedback> Pointer;
     TOptional<FVector2D> DevPointer;
     TOptional<TPair<FVector, FVector>> DevAimRay;
@@ -383,8 +401,9 @@ private:
     void RefuseCast(const FLDCombatActionRequest& Cast, ELDCombatReject Reason);
     // Readiness of a cast order at receipt (non-Shift) and at activation: refuses (CastRefused, with the Combat reason sent)
     // a skill that could not be cast anyway or does not take Modes' aim; OutReachCm is the body's current reach minus
-    // CastMarginCm.
-    bool CastReady(ALDGameMode& Mode, const FLDCombatActionRequest& Cast, bool bUnit, double& OutReachCm, ELDOrderFailure& Failure);
+    // CastMarginCm. OutEntry, when given, receives the skill's current availability (its target mode, range and placement).
+    bool CastReady(ALDGameMode& Mode, const FLDCombatActionRequest& Cast, bool bUnit, double& OutReachCm, ELDOrderFailure& Failure,
+        FLDCombatEntryView* OutEntry=nullptr);
     // Judges the cast now (ALDCombatDirector::StartNavCast). A final outcome ends the order (bRetry false); otherwise
     // Reject says why it must close in (OutOfRange/Blocked) or wait (Busy).
     bool TryNavCast(ALDGameMode& Mode, const FLDCombatActionRequest& Request, const FLDGameplayWritePermit& Permit,

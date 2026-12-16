@@ -35,10 +35,16 @@ void ALDGameMode::SendDeathRecap(const FLDCommittedDeath& Fact)
     View.MaxHealthP2 = Fact.RecapMaxHealthP2;
     View.Hits = Fact.RecapHits;
     View.Controls = Fact.RecapControls;
-    int64 TotalP2 = 0;
-    for (const FLDDamageLine& Line : View.Lines) { TotalP2 += Line.DamageP2; }
-    UE_LOG(LogLDMatch, Display, TEXT("LD_DEATH_RECAP generation=%u contender=%s life=%u window_ms=%lld lines=%d damage_p2=%lld hits=%d controls=%d"),
-        View.Match, *LDLog::Id(Fact.Key.Victim.EntityId), View.Life, View.WindowMs, View.Lines.Num(), TotalP2, View.Hits.Num(), View.Controls.Num());
+    int64 TotalP2 = 0, HealthLostP2 = 0, ShieldBrokenP2 = 0;
+    for (const FLDDamageLine& Line : View.Lines)
+    {
+        TotalP2 += Line.DamageP2;
+        HealthLostP2 += FMath::Max<int64>(Line.HealthLostP2, 0);
+        ShieldBrokenP2 += FMath::Max<int64>(Line.ShieldBrokenP2, 0);
+    }
+    UE_LOG(LogLDMatch, Display, TEXT("LD_DEATH_RECAP generation=%u contender=%s life=%u window_ms=%lld lines=%d damage_p2=%lld hits=%d controls=%d health_lost_p2=%lld shield_broken_p2=%lld"),
+        View.Match, *LDLog::Id(Fact.Key.Victim.EntityId), View.Life, View.WindowMs, View.Lines.Num(), TotalP2, View.Hits.Num(), View.Controls.Num(),
+        HealthLostP2, ShieldBrokenP2);
     Controller->ClientDeathRecap(View);
 }
 

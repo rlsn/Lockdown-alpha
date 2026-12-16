@@ -290,6 +290,16 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
     return Out;
 }
 
+bool LDSkillCraft::PrecisePlacement(TConstArrayView<FLDDemoEffectDefinition> Effects)
+{
+    return Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+    {
+        const ELDDemoEffectOp Op=Effect.GetOp();
+        return Op==ELDDemoEffectOp::Bag || Op==ELDDemoEffectOp::ContactTrap || Op==ELDDemoEffectOp::Tape
+            || Op==ELDDemoEffectOp::LinkLine;
+    });
+}
+
 uint16 LDSkillCraft::Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
     TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack)
 {

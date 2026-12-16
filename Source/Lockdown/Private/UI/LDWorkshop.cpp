@@ -361,6 +361,8 @@ FLinearColor CardInk(LDHUD::ECardInk Ink)
     case LDHUD::ECardInk::MoveSpeed: return LDHUDStyle::StatMoveSpeed;
     case LDHUD::ECardInk::Haste: return LDHUDStyle::StatHaste;
     case LDHUD::ECardInk::Crit: return LDHUDStyle::StatCrit;
+    // P1-E: a 折算 badge inside the existing formula text (LDHUD::FoldBadge), high-contrast amber; no new widget.
+    case LDHUD::ECardInk::Fold: return LDHUDStyle::FoldAmber;
     default: return Glass::Ice;
     }
 }
@@ -2858,6 +2860,12 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             Stats.bHeavyMalletInstalled=View0.Cards.ContainsByPredicate([](const FLDCardInstanceView& Each)
                 {return Each.Target.Kind==ELDCardTargetKind::Body&&Each.DefinitionId==TEXT("card_heavy_mallet");});
+        }
+        // P1-E: 千斤重锤's hover folds its conversion (the amber 折算 badge in its formula text) while 先出手 is on the body too.
+        if(Definition==TEXT("card_heavy_mallet"))
+        {
+            Stats.bHandsFirstInstalled=View0.Cards.ContainsByPredicate([](const FLDCardInstanceView& Each)
+                {return Each.Target.Kind==ELDCardTargetKind::Body&&Each.DefinitionId==TEXT("card_hands_first");});
         }
         const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Stats,Copies,NonAttackOf(HostIndex),Mode,Shape);
         if(bLiveRate){Out.Formula=Formula.Lines;}

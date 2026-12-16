@@ -985,8 +985,19 @@ bool ULDNavigationComponent::ProcessAuthorityOrders(const FLDGameplayWritePermit
     // The shift queue's head starts once the body is free of the pending request, the current order and a queued action,
     // and no non-Shift Direct request still waits for Combat's verdict on the steps sent before it.
     if (AwaitedDirect.IsEmpty()) { AdvanceQueue(*Mode); }
-    if (PendingOrder && Mode->GetAuthorityNowMs()>=PendingOrder->NotBeforeMs
-        && (PendingOrder->bStop || Book.ActivationDue(Mode->GetAuthorityNowSeconds()))
+    // P1-A knockback hold: a held order waits while its body is off its feet from the push, then goes in the first pass after
+    // it stands again (or once stale), without the activation throttle.
+    bool bHeldAirborne=false;
+    if (PendingOrder && PendingOrder->bAirborneHold)
+    {
+        const auto* Holder=Controller();
+        const auto* HeldBody=Holder?Cast<ALDCharacter>(Holder->GetPawn()):nullptr;
+        const auto* HeldMove=HeldBody?Cast<ULDCharacterMovementComponent>(HeldBody->GetCharacterMovement()):nullptr;
+        bHeldAirborne=LDOrderRules::AirborneOrderStep(HeldMove && HeldMove->IsKnockbackAirborne(),PendingOrder->AirborneSinceMs,
+            Mode->GetAuthorityNowMs())==LDOrderRules::EAirborneOrder::Hold;
+    }
+    if (PendingOrder && !bHeldAirborne && Mode->GetAuthorityNowMs()>=PendingOrder->NotBeforeMs
+        && (PendingOrder->bStop || PendingOrder->bAirborneHold || Book.ActivationDue(Mode->GetAuthorityNowSeconds()))
         && !ActivatePending(*Mode,Permit,Error)) { return false; }
     if (!ActiveOrder) { return true; }
     auto* PC=Controller();
@@ -1108,6 +1119,28 @@ bool ULDNavigationComponent::ActivatePending(ALDGameMode& Mode, const FLDGamepla
         UE_LOG(LogLDNav,Display,TEXT("LD_NAV_STOP order=%u epoch=%u"),Next.Request.Identity.Order,Next.Request.Identity.Epoch);
         return true;
     }
+    if (!Next.bAirborneHold)
+    {
+        // P1-A knockback hold: an order arriving while a push carries the body is not admitted at all (admission would plan
+        // and steer from mid-push); it waits for the landing, which Advance detects, within KnockbackOrderFreshMs.
+        const auto* Pushed=PC?Cast<ALDCharacter>(PC->GetPawn()):nullptr;
+        const auto* PushedMove=Pushed?Cast<ULDCharacterMovementComponent>(Pushed->GetCharacterMovement()):nullptr;
+        if (PushedMove && PushedMove->IsKnockbackAirborne())
+        {
+            FPendingOrder Held;
+            Held.Request=Next.Request;
+            Held.Cast=Next.Cast;
+            Held.Match=Next.Match;
+            Held.Body=Next.Body;
+            Held.NotBeforeMs=Mode.GetAuthorityNowMs()+1;
+            Held.QueueCut=Next.QueueCut;
+            Held.bAirborneHold=true;
+            Held.AirborneSinceMs=Mode.GetAuthorityNowMs();
+            UE_LOG(LogLDNav,Display,TEXT("LD_NAV_KNOCKBACK_HOLD order=%u kind=%u"),Next.Request.Identity.Order,uint32(Next.Request.Kind));
+            PendingOrder=MoveTemp(Held);
+            return true;
+        }
+    }
     Book.ArmActivation(Mode.GetAuthorityNowSeconds(),OrderQueryIntervalSeconds);
     FActiveOrder Admitted;
     Admitted.Request=Next.Request;
@@ -1143,8 +1176,14 @@ bool ULDNavigationComponent::ActivatePending(ALDGameMode& Mode, const FLDGamepla
     {
         if (!Error.IsEmpty()) { return false; }
         const auto* Move=Cast<ULDCharacterMovementComponent>(PawnBody->GetCharacterMovement());
-        if ((Failure==ELDOrderFailure::InvalidGround || Failure==ELDOrderFailure::NoCompletePath)
-            && Move && Move->IsDashing() && !Move->IsKnockbackMotion())
+        const bool bPlanFailure=Failure==ELDOrderFailure::InvalidGround || Failure==ELDOrderFailure::NoCompletePath;
+        const bool bVoluntaryDash=Move && Move->IsDashing() && !Move->IsKnockbackMotion();
+        // P1-A knockback hold: under a push (its root motion, or the fall it left) the order waits for the landing instead of
+        // being refused, at most LDOrderRules::KnockbackOrderFreshMs from its first refusal; nothing steers the body meanwhile.
+        const int64 NowMs=Mode.GetAuthorityNowMs();
+        const int64 HeldSinceMs=Next.bAirborneHold?Next.AirborneSinceMs:NowMs;
+        const bool bAirborneHold=!bVoluntaryDash && Move && Move->IsKnockbackAirborne() && LDOrderRules::AirborneOrderFresh(HeldSinceMs,NowMs);
+        if (bPlanFailure && (bVoluntaryDash || bAirborneHold))
         {
             // Retain spatial orders (including out-of-range AttackUnit/CastUnit whose Plan() maps to NoCompletePath)
             // issued mid-dash while traversing a ramp/step/obstacle; retry normal admission once the dash lands.
@@ -1153,8 +1192,14 @@ bool ULDNavigationComponent::ActivatePending(ALDGameMode& Mode, const FLDGamepla
             Retained.Cast=Next.Cast;
             Retained.Match=Next.Match;
             Retained.Body=Next.Body;
-            Retained.NotBeforeMs=Mode.GetAuthorityNowMs()+1;
+            Retained.NotBeforeMs=NowMs+1;
             Retained.QueueCut=Next.QueueCut;
+            Retained.bAirborneHold=bAirborneHold;
+            Retained.AirborneSinceMs=bAirborneHold?HeldSinceMs:0;
+            if (bAirborneHold && !Next.bAirborneHold)
+            {
+                UE_LOG(LogLDNav,Display,TEXT("LD_NAV_KNOCKBACK_HOLD order=%u kind=%u"),Next.Request.Identity.Order,uint32(Next.Request.Kind));
+            }
             PendingOrder=MoveTemp(Retained);
             return true;
         }
@@ -1211,15 +1256,41 @@ bool ULDNavigationComponent::AdmitOrder(ALDGameMode& Mode, ALDCharacter& Body, c
     else if (Request.Kind==ELDSpatialOrderKind::CastPoint)
     {
         double ReachCm=0;
-        if (!CastReady(Mode,Order.Cast,false,ReachCm,Failure)) { return false; }
+        FLDCombatEntryView Entry;
+        if (!CastReady(Mode,Order.Cast,false,ReachCm,Failure,&Entry)) { return false; }
         Order.Surface=Request.SurfaceHint;
         Order.Destination=Request.GroundCm;
         Order.RangeCm=ReachCm;
         Order.Acceptance=float(ReachCm);
+        const FVector Foot=ALDCombatDirector::FootOf(Body);
+        // P1-B 地面投掷超射程规则: a ground skill clicked beyond its reach that the sender's rule does not walk in
+        // (LDOrderRules::GroundCastPlan, the preview's rule) casts now from where the body stands, on its range's rim toward
+        // the click; Combat lands it on the legal ground back along that cast (the shore or a wall's foot, LDGroundLanding).
+        ELDGroundOverreach Overreach=ELDGroundOverreach::Smart;
+        LDOrderRules::ReadGroundOverreach(Request.GroundOverreach,Overreach);
+        if (ELDDemoTargetMode(Entry.TargetMode)==ELDDemoTargetMode::GroundPoint
+            && FVector::DistSquared2D(Foot,Request.GroundCm)>FMath::Square(ReachCm)
+            && !LDOrderRules::GroundOverreachApproaches(Overreach,Entry.bPrecisePlacement))
+        {
+            const double RangeCm=FMath::Max(double(Entry.RangeCm),ReachCm);
+            FVector Rim=Request.GroundCm;
+            LDOrderRules::GroundCastPlan(Foot,Request.GroundCm,RangeCm,Overreach,Entry.bPrecisePlacement,Rim);
+            UE_LOG(LogLDNav,Display,TEXT("LD_NAV_CAST_POINT_RIM order=%u overreach=%u from=%s to=%s"),Request.Identity.Order,
+                uint32(Overreach),*LDLog::Cm(Request.GroundCm),*LDLog::Cm(Rim));
+            Order.Destination=Rim;
+            Order.RangeCm=RangeCm;
+            Order.Points.Reset();
+            Order.Goal=Foot;
+            Order.Acceptance=float(LDPathSteering::WaypointToleranceCm);
+            Order.PointIndex=0;
+            Order.BestProgress=0;
+            Order.bEngaged=true;
+            return true;
+        }
         // Already in reach: cast where the body stands (AdvanceCastPoint, this same pass). Otherwise walk toward the point
         // as a clicked ground goal: a point in a wall, on a roof or otherwise unreachable is approached through its nearest
         // reachable navmesh point, and Combat lands the skill on the legal ground back along the cast.
-        if (FVector::DistSquared2D(ALDCombatDirector::FootOf(Body),Request.GroundCm)>FMath::Square(ReachCm))
+        if (FVector::DistSquared2D(Foot,Request.GroundCm)>FMath::Square(ReachCm))
         {
             FVector Projected;
             if (!Plan(Request.GroundCm,Request.SurfaceHint,LDPathSteering::EGoal::Ground,Order.Points,Projected,WorldFailure,Detail))
@@ -1789,7 +1860,7 @@ bool ULDNavigationComponent::AdvanceCastPoint(ALDGameMode& Mode, ALDCharacter& B
 }
 
 bool ULDNavigationComponent::CastReady(ALDGameMode& Mode, const FLDCombatActionRequest& Cast, bool bUnit, double& OutReachCm,
-    ELDOrderFailure& Failure)
+    ELDOrderFailure& Failure, FLDCombatEntryView* OutEntry)
 {
     OutReachCm=0;
     // Readiness first (2026-11-06 decision): a skill that could not be cast anyway never starts a walk. The own windup
@@ -1819,6 +1890,7 @@ bool ULDNavigationComponent::CastReady(ALDGameMode& Mode, const FLDCombatActionR
         return false;
     }
     OutReachCm=FMath::Max(double(Entry.RangeCm)-CastMarginCm,1.);
+    if (OutEntry) { *OutEntry=Entry; }
     return true;
 }
 
@@ -1883,7 +1955,16 @@ FVector ULDNavigationComponent::AuthoritySteering(const ALDCharacter& Body)
     else if (Order.Request.Kind==ELDSpatialOrderKind::CastPoint
         && FVector::DistSquared2D(Foot,Order.Destination)<=FMath::Square(Order.RangeCm))
     { return FVector::ZeroVector; }
+    // P1-A: a wall raised on the walk's end since it was planned moves that end out beside the wall; the arrival follows it.
+    const FVector PlannedEnd=Order.Points.Last();
     LDPathSteering::RouteAroundCreations(Order.Points,Order.PointIndex,Body);
+    if ((Order.Request.Kind==ELDSpatialOrderKind::MoveGround || Order.Request.Kind==ELDSpatialOrderKind::AttackMove)
+        && !Order.Points.Last().Equals(PlannedEnd,.01))
+    {
+        UE_LOG(LogLDNav,Display,TEXT("LD_NAV_END_OUT_OF_CREATION order=%u from=%s to=%s"),Order.Request.Identity.Order,
+            *LDLog::Cm(PlannedEnd),*LDLog::Cm(Order.Points.Last()));
+        Order.Goal=Order.Points.Last();
+    }
     // Bodies pass each other while walking (soft collision), so the rest space needs no avoidance of other contenders.
     return LDPathSteering::Steering(Order.Points,Order.PointIndex,Body);
 }

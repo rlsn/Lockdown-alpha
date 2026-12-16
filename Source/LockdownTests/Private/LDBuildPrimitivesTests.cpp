@@ -432,6 +432,16 @@ struct FLDBuildPrimitivesAccess
     static FLDCombatEntryView EntryView(const ALDCombatDirector& Driver, const FLDCombatEntityRecord& Record,
         const FLDBodyCombatState* Body, ELDCombatEntry Entry, int64 NowMs)
     { return Driver.EntryView(Record, Body, Entry, NowMs); }
+    // P1-C 单一权威几何: the public cast look every observer reads, and a self release delivered onto its area's targets.
+    static bool PublicCastLook(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatEntityRecord& Record,
+        const FLDCombatSourceRef& Source, int64 NowMs, FLDObservedCastView& Out)
+    { return Driver.PublicCastLook(Body, Record, Source, NowMs, Out); }
+    static FLDReleaseGeometry ReleaseGeometry(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms)
+    { return Driver.ReleaseGeometryOf(Body, Terms); }
+    static bool DeliverArea(ALDCombatDirector& Driver, const ALDCharacter& Actor, const FLDBodyCombatState& Body,
+        const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action, const FLDCombatHit& Template, const FVector& Foot,
+        const TArray<FLDCombatBodyRef>& AreaTargets, int64 NowMs, FString& Error)
+    { return Driver.DeliverReleasePayload(Actor, Body, Terms, Action, Template, FLDCombatBodyRef(), Foot, Foot, AreaTargets, NowMs, Error); }
     // The registered sight of the approved geometry for an isolated world: the registry revision and the observation
     // owner's sight, as a match's world binding would give them.
     static bool GiveSight(ALDGameMode& Mode, UWorld& World, const FLDDemoWorldGeometry& Geometry, const FLDWorldRevision& Revision,
@@ -3912,6 +3922,8 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
     const FCard Juggle{TEXT("build_juggle"), ELDCardTargetKind::Skill, FName(Q)};
     enum class EFollow { None, React, SetUp, LastInstant, TooLate, Blocked };
     int64 PlainFollowP2 = 0, PlainGroundP2 = 0;
+    // Review1-D: how far the precast W baseline (one push, no 补一脚) carried the carrier.
+    double PlainPrecastPushCm = 0;
     // PinStunMs (Phase 2C, D0): at contact a wall pins the carrier (0) or, with an upgrade, stuns it that long; -1: no wall.
     const auto Trial = [&](const TCHAR* Label, TArray<FCard> Cards, double Offset, bool bShield, bool bScores,
         const TCHAR* Defence = nullptr, EFollow Follow = EFollow::None, int64 WalkMs = 0, int64 PinStunMs = -1)
@@ -3941,6 +3953,7 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         const bool bPrecast = Follow == EFollow::SetUp;
         F.Place(Caster, bPrecast ? 255. : 400. - Offset + .24 * WalkMs, 0.);
         F.Place(Target, -Offset, 0.);
+        const FVector StartFoot = F.Foot(Target);
         if (Follow == EFollow::Blocked)
         {
             Blocker = F.World->SpawnActor<ALDCharacter>();
@@ -4162,11 +4175,14 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
             Test.TestTrue(TEXT("The second skill lands"), FollowAt > HitAt && FollowDamage > 0);
             const bool bEarly = Follow == EFollow::SetUp;
             int64& Plain = bEarly ? PlainGroundP2 : PlainFollowP2;
-            if (!bJuggle) { Plain = FollowDamage; }
+            if (!bJuggle) { Plain = FollowDamage; if (bEarly) { PlainPrecastPushCm = FVector::Dist2D(F.Foot(Target), StartFoot); } }
             else
             {
                 const bool bLate = Follow == EFollow::React || Follow == EFollow::LastInstant;
                 if (Follow == EFollow::Blocked) { Test.TestTrue(TEXT("A body physically stops the first push"), Radius < 190.); }
+                // 空中换招再推一把 (Review1-D): the airborne push takes over the stretched slide, so 补一脚 never carries less.
+                if (bEarly) { Test.TestTrue(TEXT("A juggle host's whole push is no shorter than without 补一脚"), PlainPrecastPushCm > 0
+                    && FVector::Dist2D(F.Foot(Target), StartFoot) >= PlainPrecastPushCm - 1.); }
                 if (Follow == EFollow::LastInstant || Follow == EFollow::TooLate)
                 { Test.TestEqual(TEXT("Contact relative to natural stop"), FollowAt - HitAt - 200 - Lift, int64(bLate ? 750 : 800)); }
                 Test.TestTrue(TEXT("Only the airborne follow-up adds a second push"),
@@ -4211,11 +4227,11 @@ bool FLDBuildPrimitivesAccess::RunDeliveryCards(FAutomationTestBase& Test)
         && Trial(TEXT("Expired W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::TooLate)
         // Review1-A: a 200 cm push is below COMBAT.CommitDisplaceCm, so the heavy Q keeps its quick windup and a ground W pressed
         // before it still lands first to set up the juggle (a second push, 1.5x damage). Phase 2E 滞空托举 slides the host's push
-        // 0.25 s longer and the airborne follow-up restarts that slide, so by the read's end the pair has carried the carrier
-        // 189.5 cm: 30 cm off centre it now ends inside (219.5 cm) and the read completes (before 2E it was carried out).
+        // 0.25 s longer; the airborne follow-up takes over that slide (Review1-D) and the pair carries the carrier about 246 cm,
+        // as without the stretch: inside the 250 cm circle from the centre, carried out from 30 cm off centre.
         && Trial(TEXT("Precast W baseline"), {Heavy}, 0., false, true, nullptr, EFollow::SetUp)
         && Trial(TEXT("Precast W juggle"), {Heavy, Juggle}, 0., false, true, nullptr, EFollow::SetUp)
-        && Trial(TEXT("Precast W juggle off centre"), {Heavy, Juggle}, 30., false, true, nullptr, EFollow::SetUp);
+        && Trial(TEXT("Precast W juggle off centre"), {Heavy, Juggle}, 30., false, false, nullptr, EFollow::SetUp);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWaveRelayTest, "Lockdown.Rules.Combat.Cards.WaveRelay",
@@ -5007,10 +5023,54 @@ bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)
         }
         EnemyMove->StopDemoDash();
     }
-    return Test.TestTrue(TEXT("Out-of-range AttackUnit retained across mid-dash NoCompletePath and starts basic attack upon landing"),
+    const bool bAttackRetained = Test.TestTrue(TEXT("Out-of-range AttackUnit retained across mid-dash NoCompletePath and starts basic attack upon landing"),
         Nav.ActiveOrder.IsSet() && Nav.ActiveOrder->Request.Kind == ELDSpatialOrderKind::AttackUnit
         && FLDBuildPrimitivesAccess::Bodies(*Driver)[Body].Action.IsSet()
         && FLDBuildPrimitivesAccess::Bodies(*Driver)[Body].Action->Entry == ELDCombatEntry::Basic);
+
+    // 3) P1-A knockback hold: the same out-of-range AttackUnit sent while a push carries the body is held (not refused) while
+    // the push runs, never steering it, and is admitted in the first pass after the push ends (well inside the 350 ms window).
+    Nav.EndActive(ELDOrderStatus::Cancelled, ELDOrderFailure::Superseded, true);
+    for (int32 Tick = 0; Tick < 12; ++Tick)
+    {
+        if (!Test.TestTrue(TEXT("The previous attack winds down: ") + StepErr, StepAuthority(30))) { return false; }
+    }
+    Enemy->SetActorLocation(Body->GetActorLocation() + FVector(420., 0., 0.));
+    Mode->Lives[EnemyRef.Victim.EntityId].MotionLastFoot = Enemy->GetCharacterMovement()->GetActorFeetLocation();
+    FLDBuildPrimitivesAccess::Records(*Driver)[SelfRef.Victim.EntityId].NextAttackAtMs = Mode->GetAuthorityNowMs() + 180;
+    if (!Test.TestTrue(TEXT("A push starts on the body"), Move->StartDemoDash(FVector(1., 0., 0.), 260., .18, StepErr, true)
+            && Move->IsKnockbackAirborne()))
+    {
+        return false;
+    }
+    // Sent as the push starts. It waits for its activation turn like any order; when that turn comes under the push it is held
+    // (LD_NAV_KNOCKBACK_HOLD) rather than planned or refused. The push runs its 180 ms ease-out undisturbed (its root motion
+    // source leaves on the step after its time is spent), and the held order goes in the first pass after the landing.
+    FLDSpatialOrderRequest PushedReq = AttackReq;
+    PushedReq.Identity = {Mode->MatchContext.Generation, SelfRef.Victim.Life, 3, 0};
+    Test.TestEqual(TEXT("An AttackUnit sent mid-push queues cleanly"), Nav.SubmitOrder({Mode->MatchContext, SelfRef, PC}, PushedReq).Status,
+        ELDOrderStatus::Queued);
+    bool bHeld = false, bUntouched = true;
+    int32 PushSteps = 0;
+    for (; PushSteps < 12 && Move->IsDashing(); ++PushSteps)
+    {
+        if (!Test.TestTrue(TEXT("The push step runs: ") + StepErr, StepAuthority(30))) { return false; }
+        if (!Move->IsDashing()) { break; }
+        bUntouched &= !Nav.ActiveOrder.IsSet() && Nav.PendingOrder.IsSet() && Nav.PendingOrder->Request.Identity == PushedReq.Identity;
+        bHeld |= Move->IsKnockbackAirborne() && Nav.PendingOrder.IsSet() && Nav.PendingOrder->bAirborneHold;
+    }
+    Test.TestTrue(TEXT("Mid-push the order is never admitted nor refused, so no order steers the body"), bUntouched);
+    Test.TestTrue(TEXT("Its activation under the push holds it for the landing"), bHeld);
+    if (!Test.TestFalse(TEXT("The push ended"), Move->IsDashing())) { return false; }
+    for (int32 Tick = 0; Tick < 2 && !Nav.ActiveOrder.IsSet(); ++Tick)
+    {
+        if (!Test.TestTrue(TEXT("The landing step runs: ") + StepErr, StepAuthority(30))) { return false; }
+    }
+    return bAttackRetained
+        && Test.TestTrue(TEXT("The held AttackUnit is admitted after the push and starts its basic attack"),
+            Nav.ActiveOrder.IsSet() && Nav.ActiveOrder->Request.Identity == PushedReq.Identity && !Nav.PendingOrder.IsSet()
+            && FLDBuildPrimitivesAccess::Bodies(*Driver)[Body].Action.IsSet()
+            && FLDBuildPrimitivesAccess::Bodies(*Driver)[Body].Action->Entry == ELDCombatEntry::Basic);
 }
 
 // 乾坤大挪移 teleports both bodies outside their native motion: without a rebase the next native batch (which starts at the
@@ -7802,6 +7862,32 @@ bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
         bool bOut = LDPathSteering::RouteAroundCreations(Pressed, 1, F.Actor(Walker)) && Pressed.Num() > 2;
         for (int32 Index = 2; bOut && Index < Pressed.Num() - 1; ++Index) { bOut &= !Lone.Holds(Pressed[Index], Radius - 1.); }
         bGood &= TestTrue(TEXT("A body pressed against a wall chasing past it is routed round, its corners clear of it"), bOut);
+    }
+
+    // P1-A: a wall raised on a route's corner or end since it was planned. The covered corner is dropped (the walk goes round
+    // the wall to the next point instead); the covered end moves out beside the wall on the walker's side, clear of it, so
+    // the walk ends there instead of pressing against the wall for ever.
+    {
+        const FLDCreationFootprint& Lone = Blocker->Footprint();
+        const FVector Origin = Start - FVector(0, -400, 0);
+        const FVector Across(-Lone.Along.Y, Lone.Along.X, 0.);
+        const double WalkerRadius = F.Actor(Walker).GetCapsuleComponent()->GetScaledCapsuleRadius();
+        const FVector Near = Lone.Centre - Across * (Lone.HalfWidthCm + WalkerRadius + 200.);
+        F.Place(Walker, Near.X - Origin.X, Near.Y - Origin.Y);
+        const FVector WalkerFoot = F.Foot(Walker);
+        const FVector Inside(Lone.Centre.X, Lone.Centre.Y, WalkerFoot.Z);
+        TArray<FVector> Ending = {WalkerFoot, Inside};
+        const bool bMoved = LDPathSteering::RouteAroundCreations(Ending, 1, F.Actor(Walker));
+        bGood &= TestTrue(FString::Printf(TEXT("A walk ending inside a wall now ends beside it on the walker's side (%.1f cm from its middle)"),
+            FVector::Dist2D(Ending.Last(), Lone.Centre)),
+            bMoved && Ending.Num() == 2 && !Lone.Holds(Ending.Last(), WalkerRadius - 1.)
+            && FVector::DotProduct(Ending.Last() - Lone.Centre, Across) < 0.
+            && FVector::Dist2D(Ending.Last(), Lone.Centre) <= Lone.HalfWidthCm + WalkerRadius + LDPathSteering::WaypointToleranceCm + 1.);
+        const FVector Beyond = Inside + Across * (Lone.HalfWidthCm + WalkerRadius + 200.);
+        TArray<FVector> Through = {WalkerFoot, Inside, Beyond};
+        bool bRound = LDPathSteering::RouteAroundCreations(Through, 1, F.Actor(Walker)) && Through.Num() > 2 && Through.Last() == Beyond;
+        for (int32 Index = 1; bRound && Index < Through.Num(); ++Index) { bRound &= !Lone.Holds(Through[Index], WalkerRadius - 1.); }
+        bGood &= TestTrue(TEXT("A corner inside a wall is dropped and the walk goes round the wall to the next point"), bRound);
     }
 
     // On a slope each segment stands on the ground under it.
@@ -10919,6 +11005,53 @@ bool FLDSkillMineKeepsImpactTest::RunTest(const FString& Parameters)
     return Run.Failures.IsEmpty();
 }
 
+// 封条 on a throw released without a previewed landing (as a 再来一遍 repeat is): the impact and the tape share the release's
+// effect id, yet each is observed under its own key, so the frame is not refused as an authority fault.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillTapeImpactKeysTest, "Lockdown.Rules.Combat.Cards.TapeImpactKeys",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillTapeImpactKeysTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using namespace LDBuildPrimitivesTests::ReleaseMatrix;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoContentDefinitions& Defs = F.Catalog->Get();
+    FRun Run(F, Defs);
+    Run.Controller = F.World->SpawnActor<ALDPlayerController>();
+    Run.Level = uint8(FMath::Clamp(Defs.Progression.MaxLevel, 1, int32(MAX_uint8)));
+    const FLDDemoAbilityDefinition* Ground = nullptr;
+    FString Error;
+    const FLDDemoCardDefinition* Tape = Defs.Cards.FindByPredicate([](const FLDDemoCardDefinition& Row) { return Row.Id == TEXT("build_tape"); });
+    if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller) || !TestNotNull(TEXT("封条"), Tape)
+        || !TestTrue(TEXT("The ground delivery"), F.Catalog->FindAbility(TEXT("craft_q_ground"), Ground, Error) && Ground)) { return false; }
+    bool bBoth = false, bUnique = false, bSampled = false;
+    FString ObserveError;
+    Run.Release(*Ground, TArray<const FLDDemoCardDefinition*>{Tape}, TEXT("tape on a throw"), ELDCombatReject::None, [&](int32 Step)
+    {
+        if (Step != -1) { return; }
+        bBoth = FAccess::Ground(*F.Driver).ContainsByPredicate([](const FLDCombatGroundEffect& Held) { return !Held.bTrap; })
+            && !FAccess::Tapes(*F.Driver).IsEmpty();
+        TArray<FLDObservedProjectileFact> Facts;
+        if (!F.Driver->ReadObservedProjectiles(Facts, ObserveError)) { return; }
+        TSet<FGuid> Keys;
+        for (const FLDObservedProjectileFact& Fact : Facts) { Keys.Add(Fact.Key); }
+        bUnique = Keys.Num() == Facts.Num();
+        FLDObserverLedger Observer;
+        bool bReset = false;
+        TArray<FGuid> Removed;
+        TArray<FLDObservedProjectileView> Views;
+        TArray<const FLDObservedProjectileFact*> Visible;
+        for (const FLDObservedProjectileFact& Fact : Facts) { Visible.Add(&Fact); }
+        bSampled = Observer.Begin(1, ObserveError) && Observer.Bind(ELDLifePhase::Alive, 1, bReset, ObserveError)
+            && Observer.SampleProjectiles(Visible, Removed, Views, ObserveError);
+    });
+    for (const FString& Failure : Run.Failures) { AddError(Failure); }
+    TestTrue(TEXT("The throw leaves its impact and its tape"), bBoth);
+    TestTrue(TEXT("Each is observed under its own key"), bUnique);
+    TestTrue(TEXT("The observation frame is accepted: ") + ObserveError, bSampled);
+    return Run.Failures.IsEmpty();
+}
+
 // ---- The re-routing cards through the real release (docs/systems/COMBAT_AND_GROWTH.md#改道与派生结算): each card's own rule, and
 // combinations no preset build names (two linked creations per release that burst when they end, a fire zone riding its
 // victim, a pull card on a push skill flinging its victim, a blink back to the release's bag).
@@ -13115,5 +13248,212 @@ bool FLDCards2EGrowthStakeTest::RunTest(const FString&)
     if (!TestTrue(TEXT("The deaths decay: ") + Error, FAccess::DecayGrowth(*F.Driver, Holder.Victim.EntityId, 3000, Error)
         && FAccess::DecayGrowth(*F.Driver, Holder.Victim.EntityId, 4000, Error))) { return false; }
     bGood &= TestEqual(TEXT("Never below half the peak"), Grow.KillLayersC, int64(168));
+    return bGood;
+}
+
+// P1-C 单一权威几何: with 越杀越大 stacks and an area card on each skill, one release's radius reads the same (within 1 cm) in the
+// owner's aim preview (its entry view through LDHUD::AimRadiiOf), in every observer's danger frame (the public cast look and
+// its telegraph layer, the impact's landing preview) and in the authority's hit (the circle a self area strikes, the impact
+// and zone it lays, the flight it sends), and the kill growth is in all of them.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatReleaseGeometryTest, "Lockdown.Rules.Combat.ReleaseGeometry",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatReleaseGeometryTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Enemy = F.AddBody();
+    const TCHAR* SelfSkill = TEXT("craft_q_self");
+    const TCHAR* GroundSkill = TEXT("craft_w_ground");
+    const TCHAR* FlightSkill = TEXT("craft_e_directional");
+    if (!InstallCards(*this, F, Caster, 6, {{TEXT("build_bulk"), ELDCardTargetKind::Skill, FName(SelfSkill)},
+        {TEXT("build_bulk"), ELDCardTargetKind::Skill, FName(GroundSkill)}, {TEXT("build_no_loitering"), ELDCardTargetKind::Skill, FName(GroundSkill)},
+        {TEXT("build_bulk"), ELDCardTargetKind::Skill, FName(FlightSkill)}})) { return false; }
+    FLDBodyCombatState& Body = F.Body(Caster);
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Caster.Victim.EntityId);
+    Record.Projection = Body.AttributeProjection;
+    Record.Build.Actives.Reset();
+    Record.Build.Actives.Add({FName(SelfSkill), ELDCombatEntry::Q});
+    Record.Build.Actives.Add({FName(GroundSkill), ELDCombatEntry::W});
+    Record.Build.Actives.Add({FName(FlightSkill), ELDCombatEntry::E});
+    for (const TCHAR* Active : {SelfSkill, GroundSkill, FlightSkill}) { TrackOf(F, Caster, Active, 0); }
+    const int64 NowMs = 1000;
+    F.Now(NowMs);
+    FString Error;
+    // The compiled release the authority admits and releases (ActiveOf, as EntryView and ProcessDirect read it).
+    const auto TermsOf = [&](const TCHAR* Active, FLDCombatActiveTerms& Out)
+    {
+        const FLDDemoAbilityDefinition* Ability = nullptr;
+        return F.Catalog->FindAbility(Active, Ability, Error) && Ability
+            && FAccess::ActiveOf(*F.Driver, Record, SourceOf(ELDCombatSourceKind::Learned, Active), Ability, Out);
+    };
+    FLDCombatActiveTerms SelfTerms, GroundTerms, FlightTerms;
+    if (!TestTrue(TEXT("The three skills compile: ") + Error, TermsOf(SelfSkill, SelfTerms) && TermsOf(GroundSkill, GroundTerms)
+        && TermsOf(FlightSkill, FlightTerms))) { return false; }
+    bool bGood = TestTrue(TEXT("The area card grows each skill's areas"), SelfTerms.AreaBp > 10000 && GroundTerms.AreaBp > 10000
+        && FlightTerms.BandAreaBp > 10000);
+    const FLDReleaseGeometry Plain = FAccess::ReleaseGeometry(*F.Driver, Body, GroundTerms);
+    const FLDReleaseGeometry PlainFlight = FAccess::ReleaseGeometry(*F.Driver, Body, FlightTerms);
+    const FLDReleaseGeometry PlainSelf = FAccess::ReleaseGeometry(*F.Driver, Body, SelfTerms);
+    // 越杀越大: three kill stacks (DAILY.GrowPerKill 8% each).
+    Body.DailyGrowPct = 24;
+    const FLDReleaseGeometry Grown = FAccess::ReleaseGeometry(*F.Driver, Body, GroundTerms);
+    bGood &= TestTrue(TEXT("越杀越大 grows the impact, its zone and the flight width, and the self area"),
+        Plain.ImpactCm > 0. && Plain.ZoneCm > 0. && PlainFlight.FlightHalfWidthCm > 0. && PlainSelf.SelfAreaCm > 0.
+        && FMath::IsNearlyEqual(Grown.ImpactCm, Plain.ImpactCm * 1.24, 1e-6) && FMath::IsNearlyEqual(Grown.ZoneCm, Plain.ZoneCm * 1.24, 1e-6)
+        && FMath::IsNearlyEqual(FAccess::ReleaseGeometry(*F.Driver, Body, FlightTerms).FlightHalfWidthCm, PlainFlight.FlightHalfWidthCm * 1.24, 1e-6)
+        && FMath::IsNearlyEqual(FAccess::ReleaseGeometry(*F.Driver, Body, SelfTerms).SelfAreaCm, PlainSelf.SelfAreaCm * 1.24, 1e-6));
+    const auto Near = [](double A, double B) { return FMath::Abs(A - B) < 1.; };
+    const auto EntryOf = [&](ELDCombatEntry Entry) { return FAccess::EntryView(*F.Driver, Record, &Body, Entry, NowMs); };
+    const auto LookOf = [&](const TCHAR* Active, FLDObservedCastView& Out)
+    { return FAccess::PublicCastLook(*F.Driver, Body, Record, SourceOf(ELDCombatSourceKind::Learned, Active), NowMs, Out); };
+    const FVector Foot = F.Foot(Caster);
+
+    // 自身范围: the own ring, the telegraph every observer sees and the circle the release strikes.
+    {
+        const FLDCombatEntryView Entry = EntryOf(ELDCombatEntry::Q);
+        FLDObservedCastView Look;
+        FLDCombatHit Payload;
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Entry = ELDCombatEntry::Q;
+        Action.Source = SourceOf(ELDCombatSourceKind::Learned, SelfSkill);
+        Action.Direction = FVector::ForwardVector;
+        FAccess::PendingHits(*F.Driver).Reset();
+        if (!TestTrue(TEXT("The self release looks and strikes: ") + Error, LookOf(SelfSkill, Look)
+            && FAccess::BuildPayload(*F.Driver, Body, Action.Source, SelfTerms, Foot, Payload, Error)
+            && FAccess::DeliverArea(*F.Driver, F.Actor(Caster), Body, SelfTerms, Action, Payload, Foot, {Enemy}, NowMs, Error))) { return false; }
+        const FLDCombatHit* Struck = PendingOn(F, Enemy);
+        const TArray<LDSliceVfx::FCastLayer, TInlineAllocator<4>> Tell = LDSliceVfx::CastLayers(Look, LDSliceVfx::ECastPhase::Telegraph, false);
+        const double Preview = LDHUD::AimRadiiOf(Entry).SelfRingCm;
+        bGood &= TestTrue(FString::Printf(TEXT("自身范围: preview %.2f == danger %.2f (look %u) == hit %.2f"), Preview,
+            Tell.IsEmpty() ? -1. : double(Tell[0].Width), uint32(Look.ReachCm), Struck ? Struck->AreaRadiusCm : -1.),
+            Struck && !Tell.IsEmpty() && Near(Preview, Struck->AreaRadiusCm) && Near(Tell[0].Width, Struck->AreaRadiusCm)
+            && Near(Look.ReachCm, Struck->AreaRadiusCm) && Near(Struck->AreaRadiusCm, FAccess::ReleaseGeometry(*F.Driver, Body, SelfTerms).SelfAreaCm));
+    }
+    // 地面冲击 and 持续区域: the own landing rings, the public look and landing preview, the impact and the zone laid.
+    {
+        const FLDCombatEntryView Entry = EntryOf(ELDCombatEntry::W);
+        FLDObservedCastView Look;
+        FLDCombatHit Payload;
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Entry = ELDCombatEntry::W;
+        Action.Source = SourceOf(ELDCombatSourceKind::Learned, GroundSkill);
+        Action.TargetPoint = Foot + FVector(200., 0., 0.);
+        bool bHandled = false;
+        FAccess::Ground(*F.Driver).Reset();
+        FAccess::Zones(*F.Driver).Reset();
+        if (!TestTrue(TEXT("The ground release looks, lands and lays its zone: ") + Error, LookOf(GroundSkill, Look)
+            && FAccess::BuildPayload(*F.Driver, Body, Action.Source, GroundTerms, Foot, Payload, Error)
+            && FAccess::DeliverTerms(*F.Driver, Body, GroundTerms, Action, Payload, NowMs, bHandled, Error)
+            && FAccess::ReleaseTerms(*F.Driver, Body, Action.Source, GroundTerms, Foot, Action.TargetPoint, Error))) { return false; }
+        const TArray<FLDCombatGroundEffect>& Laid = FAccess::Ground(*F.Driver);
+        const TArray<FLDCombatZone>& Zones = FAccess::Zones(*F.Driver);
+        const LDHUD::FAimRadii Aim = LDHUD::AimRadiiOf(Entry);
+        const double Impact = Laid.IsEmpty() ? -1. : Laid.Last().RadiusCm;
+        const double Zone = Zones.IsEmpty() ? -1. : Zones.Last().RadiusCm;
+        const auto Rings = [&Aim, &Near](double Radius) { return Aim.LandingRingsCm.ContainsByPredicate([&](float Ring) { return Near(Ring, Radius); }); };
+        bGood &= TestTrue(FString::Printf(TEXT("地面冲击: preview ring == danger %u == landing %.2f == hit %.2f"), uint32(Look.WidthCm),
+            FAccess::ReleaseGeometry(*F.Driver, Body, GroundTerms).ImpactCm, Impact),
+            Impact > 0. && Rings(Impact) && Near(Entry.AreaRadiusCm, Impact) && Near(Look.WidthCm, Impact)
+            && Near(FAccess::ReleaseGeometry(*F.Driver, Body, GroundTerms).ImpactCm, Impact));
+        bGood &= TestTrue(FString::Printf(TEXT("持续区域: preview ring %.2f == zone laid %.2f"), Entry.ZoneRadiusCm, Zone),
+            Zone > 0. && Rings(Zone) && Near(Entry.ZoneRadiusCm, Zone));
+    }
+    // 方向弹道: the own corridor's half width, the public look and its telegraph band, the flight sent.
+    {
+        const FLDCombatEntryView Entry = EntryOf(ELDCombatEntry::E);
+        FLDObservedCastView Look;
+        FLDCombatHit Payload;
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Entry = ELDCombatEntry::E;
+        Action.Source = SourceOf(ELDCombatSourceKind::Learned, FlightSkill);
+        Action.Direction = FVector::ForwardVector;
+        FAccess::Projectiles(*F.Driver).Reset();
+        if (!TestTrue(TEXT("The flight looks and flies: ") + Error, LookOf(FlightSkill, Look)
+            && FAccess::BuildPayload(*F.Driver, Body, Action.Source, FlightTerms, Foot, Payload, Error)
+            && FAccess::DeliverPayload(*F.Driver, F.Actor(Caster), Body, FlightTerms, Action, Payload, FLDCombatBodyRef(), Foot, Foot, NowMs, Error)))
+        { return false; }
+        const TArray<FLDCombatProjectile>& Flights = FAccess::Projectiles(*F.Driver);
+        const TArray<LDSliceVfx::FCastLayer, TInlineAllocator<4>> Tell = LDSliceVfx::CastLayers(Look, LDSliceVfx::ECastPhase::Telegraph, false);
+        const double Width = Flights.IsEmpty() ? -1. : Flights.Last().RadiusCm;
+        const double Preview = LDHUD::AimRadiiOf(Entry).HalfWidthCm;
+        bGood &= TestTrue(FString::Printf(TEXT("方向弹道: preview %.2f == danger %.2f == flight %.2f"), Preview,
+            Tell.IsEmpty() ? -1. : double(Tell[0].Width), Width),
+            Width > 30. && !Tell.IsEmpty() && Tell[0].bAlong && Near(Preview, Width) && Near(Tell[0].Width, Width) && Near(Look.WidthCm, Width));
+    }
+    return bGood;
+}
+
+// build_wall 筑墙 (SKILL.WallLengthCap 1.35): a wall's whole length (its run and a body thickness at each end) grows with its area
+// to at most 1.35 x its composed length, its thickness and blast still growing; an ungrown wall and a short one keep theirs, and
+// the owner's entry view prices the capped wall.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatWallLengthCapTest, "Lockdown.Rules.Combat.WallLengthCap",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatWallLengthCapTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    const auto Cm = [](const FLDDemoRational& V) { return double(V.Numerator) / double(FMath::Max<int64>(V.Denominator, 1)); };
+    const auto WholeOf = [&Cm](const FLDDemoEffectDefinition& Bag) { return Cm(Bag.ExtraDistanceCm) + 2. * Cm(Bag.DistanceCm); };
+    FLDDemoAbilityValues Values;
+    FLDDemoEffectDefinition& Wall = Values.Effects.AddDefaulted_GetRef();
+    Wall.Opcode = uint16(ELDDemoEffectOp::Bag);
+    Wall.ExtraDistanceCm = {440, 1};
+    Wall.DistanceCm = {30, 1};
+    Wall.RadiusCm = {220, 1};
+    const FLDDemoRational Cap = LDCombatSourceRules::WallLengthCap(Values, 13500);
+    bool bGood = TestTrue(TEXT("The cap is 1.35 x the composed whole length (440 + 2 x 30)"), FMath::IsNearlyEqual(Cm(Cap), 675., 1e-9));
+    FLDCombatActiveTerms Terms;
+    Terms.Values = Values;
+    Terms.WallLengthCap = Cap;
+    LDCombatSourceRules::ScaleReleaseArea(Terms, 16000);
+    const FLDDemoEffectDefinition& Held = Terms.Values.Effects[0];
+    bGood &= TestTrue(TEXT("x1.6 area: the whole wall stops at the cap, its body and blast still grow"),
+        FMath::IsNearlyEqual(WholeOf(Held), 675., 1e-9) && FMath::IsNearlyEqual(Cm(Held.DistanceCm), 48., 1e-9)
+        && FMath::IsNearlyEqual(Cm(Held.RadiusCm), 352., 1e-9));
+    FLDCombatActiveTerms Short;
+    Short.Values = Values;
+    Short.WallLengthCap = Cap;
+    LDCombatSourceRules::ScaleReleaseArea(Short, 12000);
+    bGood &= TestTrue(TEXT("x1.2 area stays under the cap and grows whole"), FMath::IsNearlyEqual(WholeOf(Short.Values.Effects[0]), 600., 1e-9));
+    FLDCombatActiveTerms Free;
+    Free.Values = Values;
+    LDCombatSourceRules::ScaleReleaseArea(Free, 16000);
+    bGood &= TestTrue(TEXT("Terms without a cap grow as before"), FMath::IsNearlyEqual(WholeOf(Free.Values.Effects[0]), 800., 1e-9));
+
+    // The approved data: the 王牌·E ground wall with a 大块头 area card compiles past 1.35 and is held to it.
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    bGood &= TestEqual(TEXT("SKILL.WallLengthCap is 1.35"), F.Catalog->Get().Parameters.Slots.WallLengthCapBp, int64(13500));
+    const FLDCombatBodyRef Caster = F.AddBody();
+    const TCHAR* Host = TEXT("craft_e_ground");
+    if (!InstallCards(*this, F, Caster, 6, {{TEXT("build_wall"), ELDCardTargetKind::Skill, FName(Host)},
+        {TEXT("build_bulk"), ELDCardTargetKind::Skill, FName(Host)}})) { return false; }
+    FLDBodyCombatState& Body = F.Body(Caster);
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Caster.Victim.EntityId);
+    Record.Projection = Body.AttributeProjection;
+    Record.Build.Actives.Reset();
+    Record.Build.Actives.Add({FName(Host), ELDCombatEntry::E});
+    TrackOf(F, Caster, Host, 0);
+    FLDCombatActiveTerms Compiled;
+    FString Error;
+    const FLDDemoAbilityDefinition* Ability = nullptr;
+    if (!TestTrue(TEXT("The walled ace compiles: ") + Error, F.Catalog->FindAbility(Host, Ability, Error) && Ability
+        && FAccess::ActiveOf(*F.Driver, Record, SourceOf(ELDCombatSourceKind::Learned, Host), Ability, Compiled))) { return false; }
+    const FLDDemoEffectDefinition* Raised = FindEffect(Compiled.Values, ELDDemoEffectOp::Bag);
+    const double CapCm = Cm(Compiled.WallLengthCap);
+    bGood &= TestTrue(FString::Printf(TEXT("The compiled wall is held to its cap: whole %.2f cap %.2f area %lld"), Raised ? WholeOf(*Raised) : -1., CapCm,
+        Compiled.AreaBp), Raised && FMath::IsNearlyEqual(CapCm, 675., 1e-6) && Compiled.AreaBp * 500 > 675 * 10000
+        && FMath::IsNearlyEqual(WholeOf(*Raised), CapCm, 1e-6));
+    // home_turf at release grows it again: the cap still holds.
+    Compiled.Values.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::HomeTurf);
+    Compiled.Values.Effects.Last().RatioBp = 5000;
+    LDCombatSourceRules::ApplyHomeTurf(Compiled);
+    const FLDDemoEffectDefinition* Turf = FindEffect(Compiled.Values, ELDDemoEffectOp::Bag);
+    bGood &= TestTrue(TEXT("home_turf keeps the cap"), Turf && FMath::IsNearlyEqual(WholeOf(*Turf), CapCm, 1e-6));
+    const FLDCombatEntryView View = FAccess::EntryView(*F.Driver, Record, &Body, ELDCombatEntry::E, 1000);
+    bGood &= TestEqual(TEXT("The owner's entry view shows the capped whole length"), View.WallLengthCm, int32(FMath::RoundToDouble(CapCm)));
     return bGood;
 }

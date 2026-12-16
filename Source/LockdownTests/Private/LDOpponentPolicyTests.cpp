@@ -1011,19 +1011,42 @@ bool RunPickFights(FAutomationTestBase& Test)
     bGood &= Expect(Test, TEXT("A rival stronger on both health bars is stepped away from"), Decision, EMode::Disengage,
         EBody::MoveGround) && Test.TestTrue(TEXT("Avoid reason"), Decision.Reason == ELDOpponentReason::AvoidStronger);
     // Review1-C 围猎: the same pool at most AI.OpenWeakTargetHPRatio (70%) of its health, the trending leader, or a rival
-    // already fighting a third contender is no stronger rival to flee.
+    // already fighting a third contender is no stronger rival to flee. Review1-D: only for a body not itself at a
+    // disadvantage (a rival pool at most AI.ArenaOutmatchMaxHPRatio 1.6x of the own, own health at least AI.ResumeFarmHPRatio).
     {
-        auto Worn = Frame;
-        Worn.Units[0].HpP2 = Worn.Units[0].MaxHpP2.GetValue() * 6 / 10;
-        bGood &= Test.TestTrue(TEXT("A big pool at 60% of its health is not fled"), Worn.Units[0].HpP2.GetValue() > SelfHp
+        auto Soft = Frame;
+        Soft.Units[0].MaxHpP2 = Soft.Self.MaxHpP2 * 3 / 2;
+        Soft.Units[0].HpP2 = Soft.Units[0].MaxHpP2.GetValue() * 9 / 10;
+        bGood &= Test.TestTrue(TEXT("A rival 1.5x the pool and stronger on both bars is stepped away from"),
+            Decide(Soft).Reason == ELDOpponentReason::AvoidStronger);
+        auto Worn = Soft;
+        Worn.Units[0].HpP2 = Worn.Units[0].MaxHpP2.GetValue() * 69 / 100;
+        bGood &= Test.TestTrue(TEXT("A bigger pool at 69% of its health is not fled"), Worn.Units[0].HpP2.GetValue() > SelfHp
             && Decide(Worn).Reason != ELDOpponentReason::AvoidStronger);
-        auto Leader = Frame;
+        auto Leader = Soft;
         Leader.Public.Leader = Leader.Units[0].ContenderId;
         Leader.Public.LeaderLevel = 6;
         bGood &= Test.TestTrue(TEXT("The trending leader is not fled"), Decide(Leader).Reason != ELDOpponentReason::AvoidStronger);
-        auto Brawl = Frame;
+        auto Brawl = Soft;
         Brawl.Units.Add(Unit(3, ELDOpponentUnitKind::Contender, 400, 150));
         bGood &= Test.TestTrue(TEXT("A rival fighting a third contender is not fled"), Decide(Brawl).Reason != ELDOpponentReason::AvoidStronger);
+        // Review1-D regression: a weak body still flees them all (the brawl's third contender is weaker than the own body and
+        // would draw a healthy one into a fight of its own, so it is only checked under the resume line).
+        for (auto* Case : {&Worn, &Leader})
+        {
+            auto Outmatched = *Case;
+            Outmatched.Units[0].MaxHpP2 = Outmatched.Self.MaxHpP2 * 2;
+            Outmatched.Units[0].HpP2 = FMath::Max<int64>(Outmatched.Units[0].HpP2.GetValue(), SelfHp + 1);
+            bGood &= Test.TestTrue(TEXT("A rival above 1.6x the own pool is fled even when soft"),
+                Decide(Outmatched).Reason == ELDOpponentReason::AvoidStronger);
+        }
+        for (auto* Case : {&Worn, &Leader, &Brawl})
+        {
+            auto Hurt = *Case;
+            Hurt.Self.HpP2 = Hurt.Self.MaxHpP2 * (C.Get().Parameters.AI.ResumeFarmHPBp - 100) / 10000;
+            bGood &= Test.TestTrue(TEXT("Under the resume line a soft rival stronger on both bars is fled"),
+                Decide(Hurt).Reason == ELDOpponentReason::AvoidStronger);
+        }
     }
     Frame.Units[0].FootCm = FVector(1000, 0, 0);
     bGood &= Expect(Test, TEXT("A stronger rival beyond the acquisition radius does not divert farming"), Decide(Frame),
@@ -2045,6 +2068,27 @@ bool RunAirdrop(FAutomationTestBase& Test)
         FLDOpponentPolicyState Outside;
         bGood &= Expect(Test, TEXT("Outside the pickup radius the body walks in"),
             LDOpponentPolicy::Decide(Short, C, Outside), EMode::Airdrop, EBody::MoveGround, TEXT("airdrop_s"));
+    }
+    {
+        // Review1-D: a visible rival nearer to the drop with a pool above AI.ArenaOutmatchMaxHPRatio (1.6x) of the own takes
+        // it from this body (the arena's outmatch rule); an even rival there does not.
+        auto Even = Base;
+        Even.Public.AirdropPOI = TEXT("airdrop_s");
+        Even.Units = {Unit(2, ELDOpponentUnitKind::Contender, 0, -3000)};
+        Even.Units[0].MaxHpP2 = Even.Units[0].HpP2 = Even.Self.MaxHpP2;
+        FLDOpponentPolicyState EvenState;
+        bGood &= Test.TestTrue(TEXT("An even rival nearer to the drop does not turn the body away"),
+            LDOpponentPolicy::Decide(Even, C, EvenState).Reason == ELDOpponentReason::ContestAirdrop);
+        auto Outmatched = Even;
+        Outmatched.Units[0].MaxHpP2 = Outmatched.Units[0].HpP2 = Outmatched.Self.MaxHpP2 * 2;
+        FLDOpponentPolicyState OutmatchedState;
+        bGood &= Test.TestTrue(TEXT("A rival above 1.6x the own pool nearer to the drop turns the body away from it"),
+            LDOpponentPolicy::Decide(Outmatched, C, OutmatchedState).Reason != ELDOpponentReason::ContestAirdrop);
+        auto Hurt = Outmatched;
+        Hurt.Self.HpP2 = Hurt.Self.MaxHpP2 / 5;
+        FLDOpponentPolicyState HurtState;
+        bGood &= Test.TestTrue(TEXT("Nor does a hurt body take that drop to recover"),
+            LDOpponentPolicy::Decide(Hurt, C, HurtState).Reason != ELDOpponentReason::ContestAirdrop);
     }
 
     Frame = Base;

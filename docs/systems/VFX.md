@@ -25,6 +25,9 @@
 
 角色战斗事件的绑定放在 `/Game/Lockdown/Art/VFX/Niagara/Effects` 下的 `特效_角色升级`、`特效_净化`、`特效_过载`、`特效_破盾`、`特效_暴击`。每个资产的 Explicit Assets 列表直接引用原始 Niagara System，并将其纳入烘焙。升级从角色脚底播放，其余从目标胶囊中心播放。同一列表中的所有层在同一帧、同一位置启动。`特效_普攻受击` 在普攻扣除玩家生命时播放 `飞血1`，落点是躯干或头部网格在当前姿势下的一个随机顶点。普攻的特效显示在受击者身上。
 
+运行时（P1-E）从不加载这些标签资产本身：`ULDImpactFxSubsystem::RuntimeLabelLayers` 经 `UAssetManager::GetPrimaryAssetLoadList`（`Explicit` 包）从资产注册表读出各层路径，去掉标签自身后随世界的后台请求异步加载，预热时解析成 Niagara 系统并保持引用；`特效_玩家阵亡`（`ALDPlayerDeathFx`）同样由该子系统给出。原因：编辑器版 `-game` 进程每次（被 GC 回收后）重新加载 `UPrimaryAssetLabel`，`UPrimaryDataAsset::PostLoad → UPrimaryAssetLabel::UpdateAssetBundleData → UAssetManager::SetPrimaryAssetRules` 都会再登记一次规则，第二次起打出 `LogAssetManager: Error: Duplicate Rule overrides found for asset PrimaryAssetLabel:…`，让遥测与界面覆盖门禁误挂红灯。`CheckOfflineContracts.py` 拦截运行时源码再引入标签加载（`Probes/` 采集工具除外）。
+方向技能飞行核心的速度 `User.ProjectileSpeedCmPerSec` 不再读 Niagara 或标签里的默认值，而是玩法数据：Q 方向白板（`craft_q_directional`）的 `projectile_speed`（`ULDImpactFxSubsystem::NativeFlightSpeedCmPerSec`，当前 4000 cm/s），代理按它反向偏移发射源；`-LDFanSpeed` 改写资产参数的探针开关因此不再影响画面。
+
 火＋毒在角色身上触发沼气爆时，同时在目标脚下播放 `N_ExplosionGround_012`，在身体中央播放 `NS_AOE_PoisonCarousel2`。
 
 回归暴击和过载时，用开发编辑器打开 `/Game/测试关卡?listen` 并传入 `-game -RenderOffScreen -LDPracticeHitVfxProbe -LDPracticeHitVfxOutput="<工程目录>/Artifacts/PracticeHitVfx"`。该场景通过测试菜单使用的正式指令装配火雷 Q，攻击实际假人，并将命中回执、Niagara 实例的中心坐标、帧号和截图保存到指定目录。
@@ -128,6 +131,16 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
 - **钉墙火花与闷响**（Phase 2C，`ELDObservedBodyHitFx::WallPin*`，只发给看得见被钉身体的观察者 `ForEachBodyFxViewer`）：都播撞墙身体事件 `PlayerWallImpact`，
   再按材质叠一层现有素材（`LDSliceVfx::WallPinLookOf`）：水泥墙 `DustRing` ×0.3 灰尘，栏杆（挡人不挡视线的阻挡）`LightningHit` ×0.3 火花，筑墙 / 书包 `DustRing` ×0.22 碎屑。
   材质由被撞组件判定（`ULDCharacterMovementComponent::SurfaceOf`）。未实机验证。
+- **免控霸体与抵抗火花**（P1-D，`ULDHumanoidVisualComponent::UpdateImmuneStance`，挂在 `UpdateStates` 的 Guards 循环之后）：身体处于「急眼了」守护期或 ST-01 预算免控期
+  （公开 `CueFlags` 的 `ProtoAgencyGuard` / `ControlImmune`，本人读 `OwnProtoFlags`，`LDObservation::HoldsControlImmunity`）时，
+  每 0.25 s 叠一层持续 0.5 s 的琥珀金 `bShell` 边光壳（`LDHitVfx::ImmuneLookOf`，复用 `BodyGlowMaterial`，两层交叠不留空档），脚下贴地一块 130 cm 的六边形重锚底座
+  （复用命中图层材质 `M_LDHitLayer` 与 `hit_hex` 遮罩，`ULDImpactFxSubsystem::MakeLayerPaint` / `LayerPlane`，每帧放到 `FloorUnder` 脚下）；他人身上 ×0.75 亮度，特效强度为 0 时不画。
+  免控期内被推不播受击后仰片段、不加推力倾斜（`PlayClip` / `Animate`），位移本身照常显示。被抵抗的硬控 / 推动或被复活保护抵消的敌对命中（`EventResisted` / `EventImmune`）
+  在胸口爆一团无烟、下坠的金色火花（`LDHitVfx::ImmuneSparksOf`，复用 `Strike` 预设改色），声音见[音频与手感](AUDIO_AND_FEEL.md)；这两个事件只发给看得见来源的观察者，
+  见[视野与界面手册](VISION_AND_UI.md)。只复用现有材质、遮罩、壳与粒子，未实机验证画面。
+- **迷雾消隐剪影**（P1-D，`ULDImpactFxSubsystem::FogSilhouette`）：单位离开视野时复制它当前姿态成一具冷灰蓝 `bShell` 边光剪影（`LDHitVfx::FogSilhouetteOf`，无纹理，
+  减少特效只压暗不关），剪影不属于任何身体（`FLiveGhost::bFree`，代理销毁不清掉它），沿最后显示速度（`FogSilhouetteDrift`，上限 1000 cm/s）滑行 0.25 s 淡出后回到对象池。
+  规则见[视野与界面手册](VISION_AND_UI.md)。未实机验证画面。
 - **动作化构筑牌**（Phase 2E 第 2 部分，`ELDObservedBodyHitFx::Card*`，只发给看得见该身体的观察者）：全部复用现有系统重新着色、缩放和定时（`LDHitVfx::CardFxLookOf`，`LDPlayerController` 渲染）：
   碰瓷 / 打回去冷白环带 + 小电火花；铁头功脚下红色危险框 0.5 s；回春碎裂为绿色碎片；护身破盾淡白气浪 + 尘环；揍人续命粗红挥弧；
   一群人一起挨琥珀冲击环 + 重尘环；补一脚的追击被补上时环碎成橙色碎片（`CardJuggleBreak`）；手感火热金色暴击；连珠炮每发小枪口火花；吨位碾压脚下尘印；脑子转得快青色电弧。

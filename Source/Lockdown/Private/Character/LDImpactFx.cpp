@@ -19,7 +19,6 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "Engine/AssetManager.h"
-#include "Engine/PrimaryAssetLabel.h"
 #include "Framework/LDPlayerController.h"
 #include "UI/LDControlSettings.h"
 #include "GameFramework/Actor.h"
@@ -68,6 +67,14 @@ namespace LDImpactFxDetail
     {
         return FSoftObjectPath(FString::Printf(TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/%s.%s"), Name, Name));
     }
+    constexpr TCHAR PlayerDeathLabel[] = TEXT("特效_玩家阵亡");
+    // A label layer as loaded: already in memory from the world's background request, else loaded now (a Niagara system,
+    // never the label).
+    UNiagaraSystem* LayerSystem(const FSoftObjectPath& Layer)
+    {
+        UNiagaraSystem* System = Cast<UNiagaraSystem>(Layer.ResolveObject());
+        return System ? System : Cast<UNiagaraSystem>(Layer.TryLoad());
+    }
     // The generated systems' user parameters, named once rather than on every call.
     const FName UserStart(TEXT("User.Start")), UserEnd(TEXT("User.End")), UserTint(TEXT("User.Tint")), UserWidth(TEXT("User.Width")),
         UserIntensity(TEXT("User.Intensity")), UserDuration(TEXT("User.Duration")), UserFocus(TEXT("User.Focus"));
@@ -101,11 +108,15 @@ void ULDImpactFxSubsystem::OnWorldBeginPlay(UWorld& World)
         for (int32 Tex = 0; Tex < int32(LDSliceVfx::ETex::Count); ++Tex) { Paths.Add(ObjectOf(LDSliceVfx::TexturePackage(LDSliceVfx::ETex(Tex)))); }
         for (const TCHAR* Name : LDImpactFxDetail::BodyEventNames)
         {
-            TArray<FSoftObjectPath> Bundle;
-            UAssetManager::Get().GetPrimaryAssetLoadList(Bundle, FPrimaryAssetId(TEXT("PrimaryAssetLabel"), FName(Name)),
-                {FName(TEXT("Explicit"))}, false);
-            Paths.Append(Bundle);
-            Paths.AddUnique(LDImpactFxDetail::BodyEventLabelPath(Name));
+            // Only the labels' layers stream in; the label objects themselves stay unloaded (RuntimeLabelLayers).
+            TArray<FSoftObjectPath> LabelLayers;
+            RuntimeLabelLayers(Name, LabelLayers);
+            for (const FSoftObjectPath& Layer : LabelLayers) { Paths.AddUnique(Layer); }
+        }
+        {
+            TArray<FSoftObjectPath> DeathLayers;
+            RuntimeLabelLayers(LDImpactFxDetail::PlayerDeathLabel, DeathLayers);
+            for (const FSoftObjectPath& Layer : DeathLayers) { Paths.AddUnique(Layer); }
         }
         for (int32 Pack = 0; Pack < int32(LDSliceVfx::EPack::Count); ++Pack) { Paths.Add(FSoftObjectPath(LDSliceVfx::EditablePackPath(LDSliceVfx::EPack(Pack)))); }
         // The health pack's presentation (ALDRecoveryOrbMarker::PresentationClass), so the first pack in sight does not load it.
@@ -384,8 +395,32 @@ void ULDImpactFxSubsystem::ClearFor(const ULDHumanoidVisualComponent& Source)
 
 void ULDImpactFxSubsystem::Ghost(const USkeletalMeshComponent& Source, const LDHitVfx::FGhosts& Ghosts, const ULDHumanoidVisualComponent& Owner)
 {
+    if (!Owner.CanShowImpact()) { return; }
+    const int32 Slot = TakeGhostSlot(Source, Ghosts);
+    if (Slot == INDEX_NONE) { return; }
+    FLiveGhost& Added = LiveGhosts.AddDefaulted_GetRef();
+    Added.Owner = &Owner;
+    Added.Source = &Source;
+    Added.Slot = Slot;
+    Added.Look = Ghosts;
+}
+
+void ULDImpactFxSubsystem::FogSilhouette(const USkeletalMeshComponent& Source, const LDHitVfx::FGhosts& Look, const FVector& Drift)
+{
+    const int32 Slot = TakeGhostSlot(Source, Look);
+    if (Slot == INDEX_NONE) { return; }
+    FLiveGhost& Added = LiveGhosts.AddDefaulted_GetRef();
+    Added.Slot = Slot;
+    Added.Look = Look;
+    Added.bFree = true;
+    Added.From = Source.GetComponentLocation();
+    Added.Drift = Drift.ContainsNaN() ? FVector::ZeroVector : Drift;
+}
+
+int32 ULDImpactFxSubsystem::TakeGhostSlot(const USkeletalMeshComponent& Source, const LDHitVfx::FGhosts& Ghosts)
+{
     EnsureLoaded();
-    if (!FApp::CanEverRender() || !Ghosts.bShow || !Owner.CanShowImpact() || !Source.GetSkinnedAsset() || !LoadLayerAssets()) { return; }
+    if (!FApp::CanEverRender() || !Ghosts.bShow || !Source.GetSkinnedAsset() || !LoadLayerAssets()) { return INDEX_NONE; }
     if (LiveGhosts.Num() >= MaxGhosts) { ReleaseGhost(0); }
     int32 Slot = INDEX_NONE;
     if (!FreeGhosts.IsEmpty()) { Slot = FreeGhosts.Pop(EAllowShrinking::No); }
@@ -409,7 +444,7 @@ void ULDImpactFxSubsystem::Ghost(const USkeletalMeshComponent& Source, const LDH
     }
     UPoseableMeshComponent* Copy = GhostSlots[Slot];
     UMaterialInstanceDynamic* Paint = PaintOf(Slot, Ghosts.bShell);
-    if (!IsValid(Copy) || !Paint) { return; }
+    if (!IsValid(Copy) || !Paint) { return INDEX_NONE; }
     if (Copy->GetSkinnedAsset() != Source.GetSkinnedAsset()) { Copy->SetSkinnedAssetAndUpdate(Source.GetSkinnedAsset()); }
     for (int32 Index = 0; Index < Copy->GetNumMaterials(); ++Index) { Copy->SetMaterial(Index, Paint); }
     Copy->SetWorldTransform(Source.GetComponentTransform());
@@ -419,11 +454,22 @@ void ULDImpactFxSubsystem::Ghost(const USkeletalMeshComponent& Source, const LDH
     Paint->SetScalarParameterValue(LDHitVfx::FadeParameter, LDHitVfx::GhostFade(Ghosts, 0.f));
     Copy->SetHiddenInGame(false);
     Copy->SetComponentTickEnabled(true);
-    FLiveGhost& Added = LiveGhosts.AddDefaulted_GetRef();
-    Added.Owner = &Owner;
-    Added.Source = &Source;
-    Added.Slot = Slot;
-    Added.Look = Ghosts;
+    return Slot;
+}
+
+UMaterialInstanceDynamic* ULDImpactFxSubsystem::MakeLayerPaint(UObject& Outer, LDHitVfx::EMask Mask)
+{
+    EnsureLoaded();
+    if (!LoadLayerAssets() || !LayerMaterial || !Masks.IsValidIndex(int32(Mask)) || !Masks[int32(Mask)]) { return nullptr; }
+    UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(LayerMaterial, &Outer);
+    if (Paint) { Paint->SetTextureParameterValue(LDHitVfx::MaskParameter, Masks[int32(Mask)]); }
+    return Paint;
+}
+
+UStaticMesh* ULDImpactFxSubsystem::LayerPlane()
+{
+    EnsureLoaded();
+    return LoadLayerAssets() ? PlaneMesh.Get() : nullptr;
 }
 
 void ULDImpactFxSubsystem::ReleaseGhost(int32 Index)
@@ -795,12 +841,18 @@ void ULDImpactFxSubsystem::Tick(float DeltaTime)
         const ULDHumanoidVisualComponent* Owner = Ghost.Owner.Get();
         Ghost.Age += Step;
         const float Fade = LDHitVfx::GhostFade(Ghost.Look, Ghost.Age);
-        if (!Owner || !Owner->CanShowImpact() || Fade <= 0.f)
+        if ((!Ghost.bFree && (!Owner || !Owner->CanShowImpact())) || Fade <= 0.f)
         {
             ReleaseGhost(Index);
             continue;
         }
         if (UMaterialInstanceDynamic* Paint = PaintOf(Ghost.Slot, Ghost.Look.bShell)) { Paint->SetScalarParameterValue(LDHitVfx::FadeParameter, Fade); }
+        if (Ghost.bFree)
+        {
+            if (GhostSlots.IsValidIndex(Ghost.Slot) && IsValid(GhostSlots[Ghost.Slot]))
+            { GhostSlots[Ghost.Slot]->SetWorldLocation(Ghost.From + Ghost.Drift * double(Ghost.Age)); }
+            continue;
+        }
         const USkeletalMeshComponent* Body = Ghost.Look.bShell ? Ghost.Source.Get() : nullptr;
         if (Body && GhostSlots.IsValidIndex(Ghost.Slot) && IsValid(GhostSlots[Ghost.Slot]))
         {
@@ -970,20 +1022,34 @@ void ULDImpactFxSubsystem::WarmUp()
     if (Catalog) { Systems.Add(Catalog->SwingTrail.Get()); }
     // The shipped packs (a landing's dust) load and compile here too, not in the first landing's frame.
     for (int32 Pack = 0; Pack < int32(LDSliceVfx::EPack::Count); ++Pack) { Systems.Add(LoadPack(LDSliceVfx::EPack(Pack))); }
+    BodyEventSystems.Reset();
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(LDImpactFxDetail::BodyEventNames); ++Index)
     {
-        UPrimaryAssetLabel* Label = Cast<UPrimaryAssetLabel>(LDImpactFxDetail::BodyEventLabelPath(LDImpactFxDetail::BodyEventNames[Index]).TryLoad());
-        BodyEventLabels[Index] = Label;
-        if (!Label || Label->ExplicitAssets.IsEmpty())
+        BodyEventFirst[Index] = BodyEventSystems.Num();
+        TArray<FSoftObjectPath> LabelLayers;
+        RuntimeLabelLayers(LDImpactFxDetail::BodyEventNames[Index], LabelLayers);
+        if (LabelLayers.IsEmpty())
         {
             UE_LOG(LogLDContent, Error, TEXT("Empty combat effect binding: %s"), LDImpactFxDetail::BodyEventNames[Index]);
             continue;
         }
-        for (const TSoftObjectPtr<UObject>& Layer : Label->ExplicitAssets)
+        for (const FSoftObjectPath& Layer : LabelLayers)
         {
-            if (UNiagaraSystem* System = Cast<UNiagaraSystem>(Layer.LoadSynchronous())) { Systems.AddUnique(System); }
+            if (UNiagaraSystem* System = LDImpactFxDetail::LayerSystem(Layer))
+            {
+                BodyEventSystems.Add(System);
+                Systems.AddUnique(System);
+            }
             else { UE_LOG(LogLDContent, Error, TEXT("Invalid combat effect layer: %s"), *Layer.ToString()); }
         }
+    }
+    BodyEventFirst[UE_ARRAY_COUNT(LDImpactFxDetail::BodyEventNames)] = BodyEventSystems.Num();
+    // The death splat's one layer, for LDPlayerDeathFx (no label object is loaded for it either).
+    {
+        TArray<FSoftObjectPath> DeathLayers;
+        RuntimeLabelLayers(LDImpactFxDetail::PlayerDeathLabel, DeathLayers);
+        PlayerDeathSystem = DeathLayers.Num() == 1 ? LDImpactFxDetail::LayerSystem(DeathLayers[0]) : nullptr;
+        if (!PlayerDeathSystem) { UE_LOG(LogLDContent, Error, TEXT("Empty combat effect binding: %s"), LDImpactFxDetail::PlayerDeathLabel); }
     }
     for (UNiagaraSystem* System : Systems)
     {
@@ -1744,29 +1810,64 @@ UNiagaraSystem* ULDImpactFxSubsystem::LoadPack(LDSliceVfx::EPack Pack)
     return PackSystems[Index];
 }
 
+void ULDImpactFxSubsystem::RuntimeLabelLayers(const TCHAR* LabelName, TArray<FSoftObjectPath>& Out)
+{
+    Out.Reset();
+    if (!LabelName || !UAssetManager::IsInitialized()) { return; }
+    UAssetManager::Get().GetPrimaryAssetLoadList(Out, FPrimaryAssetId(TEXT("PrimaryAssetLabel"), FName(LabelName)),
+        {FName(TEXT("Explicit"))}, false);
+    // The load list starts with the primary asset itself: the label stays out, only its layers are runtime assets.
+    const FName LabelPackage = LDImpactFxDetail::BodyEventLabelPath(LabelName).GetLongPackageFName();
+    Out.RemoveAll([LabelPackage](const FSoftObjectPath& Each) { return Each.IsNull() || Each.GetLongPackageFName() == LabelPackage; });
+}
+
+TConstArrayView<TObjectPtr<UNiagaraSystem>> ULDImpactFxSubsystem::BodyEventLayers(int32 Event) const
+{
+    if (Event < 0 || Event >= int32(LDSliceVfx::EBodyEvent::Count)) { return {}; }
+    const int32 First = FMath::Clamp(BodyEventFirst[Event], 0, BodyEventSystems.Num());
+    const int32 End = FMath::Clamp(BodyEventFirst[Event + 1], First, BodyEventSystems.Num());
+    return TConstArrayView<TObjectPtr<UNiagaraSystem>>(BodyEventSystems.GetData() + First, End - First);
+}
+
 UNiagaraSystem* ULDImpactFxSubsystem::GetChargeSystem() const
 {
     EnsureLoaded();
-    const UPrimaryAssetLabel* Label = BodyEventLabels[int32(LDSliceVfx::EBodyEvent::PlayerCharge)];
-    return Label && Label->ExplicitAssets.Num() == 1 ? Cast<UNiagaraSystem>(Label->ExplicitAssets[0].LoadSynchronous()) : nullptr;
+    const TConstArrayView<TObjectPtr<UNiagaraSystem>> Charge = BodyEventLayers(int32(LDSliceVfx::EBodyEvent::PlayerCharge));
+    return Charge.Num() == 1 ? Charge[0].Get() : nullptr;
 }
 
-UNiagaraSystem* ULDImpactFxSubsystem::GetSkillProjectileFlight()
+UNiagaraSystem* ULDImpactFxSubsystem::GetSkillProjectileFlight() const
 {
-    // The authority also reads the authored default when running without a renderer.
-    static const TSoftObjectPtr<UPrimaryAssetLabel> Binding(LDImpactFxDetail::BodyEventLabelPath(
-        LDImpactFxDetail::BodyEventNames[int32(LDSliceVfx::EBodyEvent::SkillProjectileFlight)]));
-    const UPrimaryAssetLabel* Label = Binding.LoadSynchronous();
-    return Label && Label->ExplicitAssets.Num() == 1 ? Cast<UNiagaraSystem>(Label->ExplicitAssets[0].LoadSynchronous()) : nullptr;
+    EnsureLoaded();
+    const TConstArrayView<TObjectPtr<UNiagaraSystem>> Flight = BodyEventLayers(int32(LDSliceVfx::EBodyEvent::SkillProjectileFlight));
+    return Flight.Num() == 1 ? Flight[0].Get() : nullptr;
 }
 
-double ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec()
+UNiagaraSystem* ULDImpactFxSubsystem::GetPlayerDeathSystem() const
 {
-    const UNiagaraSystem* System = GetSkillProjectileFlight();
-    constexpr float DefaultSpeed = LDObservation::SkillFlightCoreSpeedCmPerSecond;
-    static const FNiagaraVariable SpeedParameter(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.ProjectileSpeedCmPerSec"));
-    const float Speed = System ? System->GetExposedParameters().GetParameterValueOrDefault<float>(SpeedParameter, DefaultSpeed) : DefaultSpeed;
-    return FMath::IsFinite(Speed) && Speed > 0.f ? Speed : DefaultSpeed;
+    EnsureLoaded();
+    return PlayerDeathSystem;
+}
+
+double ULDImpactFxSubsystem::NativeFlightSpeedCmPerSec(const FLDDemoContentDefinitions* Definitions)
+{
+    if (Definitions)
+    {
+        for (const FLDDemoAbilityDefinition& Ability : Definitions->Abilities)
+        {
+            const FLDDemoRational& Speed = Ability.Target.ProjectileSpeedCmPerSec;
+            if (Ability.GetNativeId() == ELDDemoAbilityId::CraftQDirectional && Ability.Target.Mode == ELDDemoTargetMode::DirectionProjectile
+                && Speed.Numerator > 0 && Speed.Denominator > 0)
+            { return double(Speed.Numerator) / double(Speed.Denominator); }
+        }
+    }
+    return LDObservation::SkillFlightCoreSpeedCmPerSecond;
+}
+
+double ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec() const
+{
+    const_cast<ULDImpactFxSubsystem*>(this)->LoadContent();
+    return NativeFlightSpeedCmPerSec(Content ? &Content->Get() : nullptr);
 }
 
 void ULDImpactFxSubsystem::ApplyFogAndFreezeVisualSize(UNiagaraComponent& Effect)
@@ -1778,9 +1879,9 @@ void ULDImpactFxSubsystem::PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const
 {
     if (!FApp::CanEverRender() || !Body.CanShowImpact() || Chest.ContainsNaN()) { return; }
     EnsureLoaded();
-    const UPrimaryAssetLabel* Label = BodyEventLabels[int32(LDSliceVfx::EBodyEvent::FreezeOrb)];
-    if (!Label || Label->ExplicitAssets.Num() != 1 || LocalEffectScale() <= 0.f) { return; }
-    UNiagaraSystem* Orb = Cast<UNiagaraSystem>(Label->ExplicitAssets[0].LoadSynchronous());
+    const TConstArrayView<TObjectPtr<UNiagaraSystem>> OrbLayers = BodyEventLayers(int32(LDSliceVfx::EBodyEvent::FreezeOrb));
+    if (OrbLayers.Num() != 1 || LocalEffectScale() <= 0.f) { return; }
+    UNiagaraSystem* Orb = OrbLayers[0].Get();
     if (!Orb) { return; }
     MakeRoom();
     UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAttached(Orb, &Body, NAME_None, Chest, FRotator::ZeroRotator,
@@ -1795,12 +1896,12 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
     const ULDHumanoidVisualComponent* CastSource, float AgeSeconds, const FRotator& Rotation)
 {
     const int32 Index = int32(Event);
-    if (!FApp::CanEverRender() || At.ContainsNaN() || Index >= UE_ARRAY_COUNT(BodyEventLabels)) { return; }
+    if (!FApp::CanEverRender() || At.ContainsNaN() || Index < 0 || Index >= int32(LDSliceVfx::EBodyEvent::Count)) { return; }
     if (CastSource && (!CastSource->CanShowImpact() || !FMath::IsFinite(AgeSeconds) || AgeSeconds >= .2f)) { return; }
     EnsureLoaded();
-    const UPrimaryAssetLabel* Label = BodyEventLabels[Index];
+    const TConstArrayView<TObjectPtr<UNiagaraSystem>> EventLayers = BodyEventLayers(Index);
     const float Strength = FMath::Clamp(LocalEffectScale(), 0.f, 1.f);
-    if (!Label || Strength <= 0.f) { return; }
+    if (EventLayers.IsEmpty() || Strength <= 0.f) { return; }
     using EEvent = LDSliceVfx::EBodyEvent;
     const bool bMelt = Event == EEvent::MeltHail || Event == EEvent::MeltMeteor;
     if (bMelt && AgeSeconds >= LDSliceVfx::MeltDurationSeconds) { return; }
@@ -1809,9 +1910,9 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
         || Event == EEvent::MethaneFeet || Event == EEvent::MethaneBody;
     const float EventScale = Event == EEvent::PlayerDash ? .8f : 1.f;
     const FVector Scale(EventScale * (.6f + .4f * Strength));
-    for (const TSoftObjectPtr<UObject>& Layer : Label->ExplicitAssets)
+    for (const TObjectPtr<UNiagaraSystem>& Layer : EventLayers)
     {
-        if (UNiagaraSystem* System = Cast<UNiagaraSystem>(Layer.LoadSynchronous()))
+        if (UNiagaraSystem* System = Layer.Get())
         {
             const FName AssetName = System->GetFName();
             const bool bDragon = Event == EEvent::Shatter && (AssetName == TEXT("NS_IcebergDragon") || AssetName == TEXT("NS_IcebergDragon_Trial"));

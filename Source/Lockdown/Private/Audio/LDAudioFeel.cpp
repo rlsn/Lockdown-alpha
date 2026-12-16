@@ -227,8 +227,31 @@ void LDAudioFeel::BodyEvent(const UObject& BodyContext, bool bOwnBody, uint8 Eve
     // Turned back by a stance: the parry's ring for the own body, a plain blow for another.
     case LDObservation::EventRebound: Body(*Audio, bOwnBody ? ELDAudioCue::SelfParry : ELDAudioCue::HitBasic, bOwnBody, At); break;
     case LDObservation::EventAttached: Body(*Audio, ELDAudioCue::HitMagic, bOwnBody, At, .6f); break;
+    case LDObservation::EventResisted:
+    case LDObservation::EventImmune:
+    {
+        // Another body's clang at the danger level, not a plain blow's (Body scales others by OtherGain).
+        const FBodyEventVoice Voice = BodyEventVoiceOf(Event);
+        const float Level = bOwnBody ? 1.f : OtherDangerGain / OtherGain;
+        Body(*Audio, Voice.Ring, bOwnBody, At, Voice.RingGain * Level, Voice.RingPitch);
+        Body(*Audio, Voice.Thud, bOwnBody, At, Voice.ThudGain * Level, Voice.ThudPitch);
+        break;
+    }
     default: break;
     }
+}
+
+LDAudioFeel::FBodyEventVoice LDAudioFeel::BodyEventVoiceOf(uint8 Event)
+{
+    FBodyEventVoice Voice;
+    if (Event != LDObservation::EventResisted && Event != LDObservation::EventImmune) { return Voice; }
+    Voice.Ring = ImmuneClangRing;
+    Voice.RingPitch = ImmuneClangRingPitch;
+    Voice.RingGain = ImmuneClangRingGain;
+    Voice.Thud = ImmuneClangThud;
+    Voice.ThudPitch = ImmuneClangThudPitch;
+    Voice.ThudGain = ImmuneClangThudGain;
+    return Voice;
 }
 
 void LDAudioFeel::HitMarks(const UObject& BodyContext, bool bOwnBody, uint8 HitFlags, bool bMine, const FVector& At)
@@ -268,6 +291,26 @@ void LDAudioFeel::CreationEdge(const UObject& Context, bool bOwn, ELDObservedPro
 void LDAudioFeel::WorldCue(const UObject& Context, ELDAudioCue Cue, const FVector& At, float Gain)
 {
     if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->PlayAt(Cue, At, Gain); }
+}
+
+void LDAudioFeel::ShoreSnap(const UObject& Context)
+{
+    if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->Play(ShoreSnapCue, ShoreSnapGain, ShoreSnapPitch); }
+}
+
+void LDAudioFeel::AimCancel(const UObject& Context)
+{
+    if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->Play(AimCancelCue, AimCancelGain, AimCancelPitch); }
+}
+
+void LDAudioFeel::PreInputPrimed(const UObject& Context)
+{
+    if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->Play(PreInputPrimedCue, PreInputPrimedGain, PreInputPrimedPitch); }
+}
+
+void LDAudioFeel::RefusalThud(const UObject& Context)
+{
+    if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->Play(RefusalThudCue, RefusalThudGain, RefusalThudPitch); }
 }
 
 LDAudioFeel::FFlightTierVoice LDAudioFeel::FlightTierVoiceOf(uint8 Tier)

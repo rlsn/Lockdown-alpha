@@ -2,6 +2,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Core/LDTrace.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDCharacterMovementComponent.h"
 #include "Core/LDLog.h"
 #include "AI/LDOpponentFrame.h"
 #include "CollisionShape.h"
@@ -1364,6 +1365,11 @@ void ALDOpponentController::DispatchBody(ALDGameMode& Mode, const FReads& Reads,
     FLDMoveIdentity Identity;
     FLDSpatialOrderRequest Request;
     FString Error;
+    // P1-A: a body a push carries off its feet sends no walk (Navigation could not plan it mid-air); the next decision after
+    // the landing does.
+    const auto* OwnBody = Cast<ALDCharacter>(GetPawn());
+    const auto* OwnMove = OwnBody ? Cast<ULDCharacterMovementComponent>(OwnBody->GetCharacterMovement()) : nullptr;
+    if (OwnMove && OwnMove->IsKnockbackAirborne()) { return; }
     if (!LDOpponentRequests::NextMoveIdentity(LastIdentity, Generation, Life, false, Identity)
         || !LDOpponentRequests::BuildOrder(Intent, Frame.POIs, Identity, Request, Error))
     {

@@ -38,6 +38,7 @@
 2. **伤害**：一次命中只有一个伤害包（卡面与构筑牌的伤害在合成时已相加），按目标唯一的抗性（`ResistP2`，含破防）结算；暴击倍增整个包；吸血与命中触发按整次合计。
    护盾先按抗性减免前的伤害吸收，穿过护盾的部分再按抗性减免（`EvaluateDamage`，所有护盾同一规则）；报告的伤害（反伤、转盾、得劲、记账、助攻与日志读它）仍是减免后的整次伤害，护盾不改变它的大小。
    `DamageP2` 包含减免后的护盾份额 `ShieldMitigatedP2`、实扣生命 `HPLostP2` 与过量伤害 `OverkillP2`。复盘统计的护盾吸收是减免后的份额；重建盾条用实扣盾值 `ShieldAbsorbedP2`。
+   死因账本（P1-E）把 `HPLostP2` 与 `ShieldAbsorbedP2` 逐行汇总进 `FLDDamageLine::HealthLostP2` / `ShieldBrokenP2`（只在死者本人的死因里），致命溢出不进扣血（见[界面](VISION_AND_UI.md)）。
 3. **治疗**一律走 `HealBody`（受馊削减；溢出转盾与存粮在这里结算）。新护盾一律走 `GrantShieldTo`：「馊掉」（Phase 2C）让活着的馊把新得的护盾削
    `COMBAT.RotShieldCut` 50%（不低于治疗削减，`LDCombatElements::AfterRotShieldP2`；发酵的强馊取两者较大），已有的盾不变；治疗仍削 `COMBAT.RotHealCut`。
 4. **元素**：一次命中先挂灼烧层，再按湿、麻、冻、馊的固定顺序结算（`ApplyElements`），与装牌顺序无关。
@@ -57,6 +58,16 @@
 - **王牌·E 原生聚能**（`SKILL.AceShapeScale` ×1.30、`SKILL.AceWallStunSec` 0.65 s）：E 槽每次释放在 `CompileRelease` 末尾放大形状
   （`ScaleReleaseArea`：弹道与线宽、落点、自身与区域、造物半径；射程与击退距离不变），并把它的击退钉墙升级为真眩晕 0.65 s（见下「重推钉墙壁咚」）。
   0.65 s 是 Review1-A 用户拍板的统一值（取代方案 01 节 0.5 s 与 02 节 0.6–0.8 s 两种写法）；拿你当球踢（0.6 s）与重做版千斤重锤（0.6 s）用各自牌上的值。
+- **单一权威几何**（P1-C 拍板项 2，`LDCombatSourceRules::ReleaseGeometryOf`、`ALDCombatDirector::ReleaseGeometryOf`）：一次释放实际命中用的半径只算一次——
+  编译后条款（牌、配方、战术专精、王牌·E 已在其中）再乘施法者身体的成长：自身范围乘 `HulkingAreaScaleOf`（大块头有威慑与牌的区域加成相加、不连乘，再乘越杀越大），
+  地面冲击（及其内圈）、每层持续区域与方向弹道半宽乘越杀越大（`KillGrowScale`：每层 `DAILY.GrowPerKill` 8%，按「区域半径」份额线性乘半径，沿用该日规则原语义；体型放大照旧只作外观）。
+  服务器的自身圈、冲击落地、区域、弹道与 C-12 落点预告，本人所有者视图 `FLDCombatEntryView::AreaRadiusCm` / `ZoneRadiusCm` / `ProjectileRadiusCm`，
+  以及公开施法外观（`ALDCombatDirector::PublicCastLook` → `LDCastLook::ComposeWithRadii`：自身的 `ReachCm`、投掷与弹道的 `WidthCm`）都读这一结果，不再各自重算；
+  自动化 `Lockdown.Rules.Combat.ReleaseGeometry` 断言四种投送在带越杀越大层数与区域牌时预览 = 危险框 = 实际命中（< 1 cm）。
+  地面冲击整圈同伤：旧 `outer_ratio`（内外圈等大、从未生效）已从数据、导入与规则中删除，`inner_radius` 只剩落点预告的内圈标记。
+- **筑墙长度上限**（P1-C，`SKILL.WallLengthCap` 1.35）：墙的总长（墙身加两端各一个厚度，与阻挡体一致）随区域增长最多到合成时总长的 1.35 倍
+  （筑墙 500 cm → 675 cm；`LDCombatSourceRules::WallLengthCap` / `CapWallLength`，`ScaleReleaseArea` 与释放时的地头蛇都守这条线，超出只缩墙身，厚度与爆炸半径照常增长），
+  防止叠满区域封死整条街；所有者视图的 `WallLengthCm` 与构筑页预览读同一结果。
 - **重招亮牌承诺窗**（Phase 2C，`LDCastLook::HeavyMoveOf`、`LDCombatSourceRules::ApplyCommitWindow`，`COMBAT.Commit*`）：重招 = 任意王牌·E 释放、
   显式硬控 / 抓投（眩晕、落点中心眩晕、换位、拴绳），或推 / 拉至少 `COMBAT.CommitDisplaceCm` 320 cm（Review1-A：与表现层的
   `PRESENTATION.ThreatDisplaceCm` 150 cm 解耦，普通推人牌如重击 200 cm 在快手·Q / 战术·W 上恢复原前摇）。重招的前摇至少是其载体的承诺窗：
@@ -148,7 +159,8 @@
     但不低于历史峰值 × `CARDS.GrowthPeakKeep`（`GrowthStepC`、`GrowthAfterDeathC`、`DecayCardGrowth`）。
 - **混战保护**（只对他人施加的控制）：强制位移在共享窗口内递减并有站稳期；硬控在递减之后还受滚动预算约束（`LDCombatControl`）；
   被缩短或挡下的硬控与推动记身体事件 `EventResisted`（头上飘“抵抗”），免控期与站稳期作为公开 `CueFlags`（`ControlImmune`、`PushSteady`，
-  自己的走 `OwnProtoFlags`）显示“免控”“站稳”，各种身体都有。
+  自己的走 `OwnProtoFlags`）显示“免控”“站稳”，各种身体都有。`EventResisted` / `EventImmune` 记下服务器侧来源（`CueBody` 的 `Source`），
+  只发给就是来源或也看得见来源的观察者（P1-D，[视野与界面手册](VISION_AND_UI.md)）；身体上的琥珀霸体壳、金色火花与钝铁弹开音见[特效手册](VFX.md)与[音频与手感](AUDIO_AND_FEEL.md)。
   同一次释放对同一身体只结算一次眩晕与一次得劲。**被动抗推**（Phase 2C）：各被动来源相加（`PassivePushResistBp`，当前只有大块头有威慑：每 `hp_step`
   额外生命上限 +`knockback_cut`），推距保留 1 ÷（1 + 合计），最少保留 `COMBAT.PassivePushKeepFloor` 58%（`LDCombatSourceRules::PassivePushKeepBp`，
   修掉旧版压到 20% 的漏洞）；只有主动冷却技 `displace_resist`（扎马步）的窗口内，别人的推、拉、拖拽、换位与墙的推挤都推不动它（`DisplacementKeepBp` 为 0，`LD_COMBAT_PUSH_STANCE`）。
@@ -176,7 +188,7 @@
   目标在 `radius` 内层数不掉，离开超过 `duration` 清空；打别的目标从一层重来（范围普攻扫到的其他身体不算换目标）。`focus_attack_speed` 带 `radius` 时同样在半径内不掉层。
 - **顺手**（`element_handoff`）：宿主原生命中挂上的元素与火层（冰面等地面标记的元素在释放时）存下 `window`，本人下一次释放别的技能时加进它的载荷，用后即清。
 - **推拉、追打和元素接力**：`TurfRush.DeliveryCards` 和 `Combat.Cards.WaveRelay` 使用正式内容，分别覆盖原生位移、交章与两条元素反应链。
-  - 补一脚配对填写 `landing_ratio`、`window` 与 `extend`（Phase 2E：推动滑行时长加 `extend`，目标脚下亮橙色追击环）：未撞停、未被替换的推动自然结束后 `(0, 750 ms]`，原施法生命另一槽原生直击每份加 25%，不复制推动；空中每份加 50%，只追加一次推动。两者共享一次机会，持续伤害、反射、派生、免费重放不兑现。
+  - 补一脚配对填写 `landing_ratio`、`window` 与 `extend`（Phase 2E：推动滑行时长加 `extend`，目标脚下亮橙色追击环）：未撞停、未被替换的推动自然结束后 `(0, 750 ms]`，原施法生命另一槽原生直击每份加 25%，不复制推动；空中每份加 50%，只追加一次推动；这次空中再推接手被托举拉长的剩余滑行（Review1-D）：从剩余推距（沿再推方向的分量）出发，再加上自身推距超出“未托举时此刻应剩推距”的部分，即总推距 = max(第一推全程, 未托举时已走距离 + 再推推距)，托举绝不让二连总位移变短，也不短于无补一脚的单推。两者共享一次机会，持续伤害、反射、派生、免费重放不兑现。
   - 助跑的 `MoveSpeed` → `knockback_distance` 配对填写 `duration` 与 `distance`：起手有效移速 × 30% × 最近 1.5 秒主动步行净位移占 240 cm 的比例（最多 100%）。一次成功主动释放消费全身共用的历史。冲刺、推拉、传送不计，折返抵消，移除最后一份、跨生命或阶段清空。`flight_speed` 不变。
   - 一波接一波的 `reaction_element.relay` 开启时，第一份从母反应的原底色沿湿→冻→烫→馊→麻→湿查下一个合法元素；额外份数沿用随机池。被消耗的元素仍排除，同链只豁免一次，下一招仍等反应锁结束。
 - **挤开**（`bulk_shove`）：宿主须带把施法者送进人堆的位移（冲刺或空降，`ELDSkillHost::Ram`；后撤不算）；冲刺碰到的每个身体（每次冲刺各一次）与空降落地时贴身的身体被推开 `distance`（不算控制），
@@ -192,7 +204,7 @@
   身手按高于基础的攻速比例每 +100% 加 24，含等级攻速成长）。它是基础伤害的一部分（吃倍率、暴击与效果大小），在白板和牌的固定量各自成长后加入，不再乘等级成长；没有伤害行的技能不加（`LDCombatSourceRules::CardScaleTermP2`）。
 - **本体的属性追加**：本体上每张不同名的牌让每次命中的主普攻多结算一次追加伤害（`CARDS.BasicScale*`，各项相加成一次），按抗性减免，不暴击、不吃连击倍率、不被追加打击重复；只对参赛者生效。
 - **破防**：每层减去 max(`COMBAT.BreachPerStack`, `COMBAT.BreachResistRatio` × 目标抗性)（`LDCombatKeywords::BreachPerStackP2`）。
-- **大锤与先上手同装**：大锤的转换比例与追加打击比例都乘 `CARDS.MalletHandsShare`，不封顶。
+- **大锤与先上手同装**：大锤的转换比例与追加打击比例都乘 `CARDS.MalletHandsShare`，不封顶。两张同装时它们的公式行与伤害拆解挂琥珀「折算 ×25%」角标（P1-E，`LDHUD::FoldBadge`）；同名牌第 2 张起的叠加行同样挂「折算 ×65%」。
 - **扎手**：反伤固定比例每张相加，铁刺猬按抗性的部分多张只算一次（取最大的一份）；营地野怪持有时，整份反伤再乘 `CAMP.ThornsShare`（1/3，营地调整 v3），参赛者不受影响。
 - **野怪数值**（审计包第 16、17 项，营地调整 v2、v3 修订）：准中野及以上营地生命为原来的 3 倍（远古攻击 ×1.5 已在 v3 撤回，仍为 182）；小野生命 120，准中野攻击 20、中野攻击 35；击杀 XP：小野 16、准中野 60、中野 96、准大野 125、大野 360、远古 650（中野及以上原为原值 ×2；Review1-C 把准大野 150、大野 450、远古 810 下调到现值）；营地每成长阶段经验 +12%（Review1-C；Phase 2D 15%，原 25%）。落后中位等级 3 级起的选手另有纯 XP 的逆风追赶（见 [成长事务](GROWTH_TRANSACTIONS.md)）。Boss 生命与攻击不变，最后一击 800 XP + 2 属性点（Phase 2D）。
 

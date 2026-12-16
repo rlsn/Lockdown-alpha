@@ -4,6 +4,8 @@
 #include "Vision/LDViewTypes.h"
 #include "Development/LDDemoContentDefinitions.h"
 
+struct FLDReleaseGeometry;
+
 // The public look of one cast, layered like the crafted skill (docs/systems/VFX.md, AUDIO_AND_FEEL.md): its delivery picks
 // the cast motion and the carrier, its elements tint it (the main element colours, the others accent), its payload adds the
 // effect modules and its threat tier the weight of its warning and impact. Combat fills it from the composed release terms
@@ -110,6 +112,11 @@ namespace LDCastLook
     LOCKDOWN_API FLDObservedCastView Compose(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, int64 AreaBp,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm = {},
         bool bTactical = false, bool bAce = false, bool bEvolved = false);
+    // P1-C 单一权威几何: the same look with the release's true radii (the authority's FLDReleaseGeometry, its caster's growth
+    // in it): a self cast's ReachCm is its self area, a landing's WidthCm its impact and a flight's WidthCm its half width.
+    LOCKDOWN_API FLDObservedCastView ComposeWithRadii(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values,
+        const FLDReleaseGeometry& Geometry, TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat,
+        TOptional<double> EffectiveFlightRangeCm = {}, bool bTactical = false, bool bAce = false, bool bEvolved = false);
     // The look another observer may read at NowMs of a cast released at ReleaseAtMs: the modules wait for the release.
     inline FLDObservedCastView PublicAt(FLDObservedCastView Cast, int64 NowMs, int64 ReleaseAtMs)
     {

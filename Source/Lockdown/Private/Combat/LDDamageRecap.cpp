@@ -227,9 +227,21 @@ void LDDamageRecap::Summarize(const TArray<FLDDamageSample>& Log, int64 DeathAtM
     {
         if (Sample.Line.DamageP2<=0 || Sample.AtMs>DeathAtMs || DeathAtMs-Sample.AtMs>WindowMs) { continue; }
         const FLDDamageLine& Hit=Sample.Line;
-        if (FLDDamageLine* Row=Out.FindByPredicate([&Hit](const FLDDamageLine& Candidate) { return Candidate.SameKey(Hit); }))
-        { Row->DamageP2+=Hit.DamageP2; }
-        else { Out.Add(Hit); }
+        // P1-E ledger: what the hit really took from each pool (overkill is not health). An unknown amount falls back to
+        // the mitigated split of the committed damage, as the timeline does.
+        const int64 ShieldShareP2=FMath::Clamp<int64>(Sample.ShieldP2,0,Hit.DamageP2);
+        const int64 HealthP2=Sample.HealthLostP2>=0 ? Sample.HealthLostP2 : Hit.DamageP2-ShieldShareP2;
+        const int64 BrokenP2=Sample.ShieldDrainedP2>=0 ? Sample.ShieldDrainedP2 : ShieldShareP2;
+        FLDDamageLine* Row=Out.FindByPredicate([&Hit](const FLDDamageLine& Candidate) { return Candidate.SameKey(Hit); });
+        if (Row) { Row->DamageP2+=Hit.DamageP2; }
+        else
+        {
+            Row=&Out.Add_GetRef(Hit);
+            Row->HealthLostP2=0;
+            Row->ShieldBrokenP2=0;
+        }
+        Row->HealthLostP2+=HealthP2;
+        Row->ShieldBrokenP2+=BrokenP2;
         if (FLDDamageLine* Total=Attackers.FindByPredicate([&Hit](const FLDDamageLine& Candidate) { return Candidate.SameAttacker(Hit); }))
         { Total->DamageP2+=Hit.DamageP2; }
         else { Attackers.Add(Hit); }
@@ -312,6 +324,12 @@ bool LDDamageRecap::ValidateLines(const TArray<FLDDamageLine>& Lines, FString& E
         if (Line.DamageP2<=0)
         {
             Error=TEXT("A damage line has no positive amount.");
+            return false;
+        }
+        // The ledger is either unknown (-1) or a real share: health lost never exceeds the committed damage.
+        if (Line.HealthLostP2<-1 || Line.ShieldBrokenP2<-1 || Line.HealthLostP2>Line.DamageP2)
+        {
+            Error=TEXT("A damage line has a malformed health and shield ledger.");
             return false;
         }
         if (Line.Consumed>LDDamageRecapDetail::LastElement || Line.Reaction>LDDamageRecapDetail::LastReaction

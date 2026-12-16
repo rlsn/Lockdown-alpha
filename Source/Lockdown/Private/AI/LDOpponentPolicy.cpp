@@ -443,11 +443,20 @@ struct FContext
     }
 
     double Distance(const FVector& Point) const { return FVector::Dist2D(Self.FootCm, Point); }
-    // D26: the public point of the current airdrop when its walk is not suppressed by failure memory, or nullptr.
+    // D26: the public point of the current airdrop when its walk is not suppressed by failure memory, or nullptr. Review1-D:
+    // like the arena's outmatch rule, a visible rival nearer to the drop whose pool is above AI.ArenaOutmatchMaxHPRatio of the
+    // own takes it from a weak body, which keeps to its own errands instead of walking into that fight.
     const FLDOpponentPOI* AirdropTarget() const
     {
         const FLDOpponentPOI* Drop = Frame.Public.AirdropPOI.IsNone() ? nullptr : FindPOI(Frame.Public.AirdropPOI);
-        return Drop && Drop->Kind == ELDOpponentPOIKind::Airdrop && CanAttempt(PathKey(Drop->Id)) ? Drop : nullptr;
+        if (!Drop || Drop->Kind != ELDOpponentPOIKind::Airdrop || !CanAttempt(PathKey(Drop->Id))) { return nullptr; }
+        const double Own = Distance(Drop->FootCm);
+        for (const FLDOpponentUnit* Enemy : Enemies)
+        {
+            if (Enemy->MaxHpP2.IsSet() && FVector::Dist2D(Enemy->FootCm, Drop->FootCm) < Own
+                && double(Enemy->MaxHpP2.GetValue()) * 10000. > double(Self.MaxHpP2) * double(AI.ArenaOutmatchMaxHPBp)) { return nullptr; }
+        }
+        return Drop;
     }
     // B01 T04-03: the nearest camp-clear recovery orb in sight within the objective reach, for a body short of health or of
     // its resting momentum by AI.OrbDetourMissingRatio, when its walk is not suppressed; nullptr otherwise.
@@ -2301,10 +2310,14 @@ FLDOpponentBodyIntent DisengageBody(const FContext& C)
 
 // Review1-C 围猎: a rival worth opening on whatever the health bars say: the trending leader (上热搜), one already fighting a
 // third contender (another visible contender within the acquisition radius of it) or one at most AI.OpenWeakTargetHPRatio of
-// its health.
+// its health. Review1-D: only for a body not itself at a disadvantage (at least AI.ResumeFarmHPRatio of its own health, and the
+// rival's visible pool at most AI.ArenaOutmatchMaxHPRatio of its own, the arena's outmatch rule), so a weak body still avoids
+// a stronger rival.
 bool SoftTarget(const FContext& C, const FLDOpponentUnit& Unit)
 {
     if (Unit.Kind != ELDOpponentUnitKind::Contender) { return false; }
+    if (!RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, C.AI.ResumeFarmHPBp) || !Unit.MaxHpP2.IsSet()
+        || double(Unit.MaxHpP2.GetValue()) * 10000. > double(C.Self.MaxHpP2) * double(C.AI.ArenaOutmatchMaxHPBp)) { return false; }
     if (C.Frame.Public.Leader.IsValid() && Unit.ContenderId == C.Frame.Public.Leader) { return true; }
     if (Unit.HpP2.IsSet() && Unit.MaxHpP2.IsSet() && Unit.MaxHpP2.GetValue() > 0
         && !RatioAtLeast(Unit.HpP2.GetValue(), Unit.MaxHpP2.GetValue(), C.AI.OpenWeakTargetHPBp + 1)) { return true; }

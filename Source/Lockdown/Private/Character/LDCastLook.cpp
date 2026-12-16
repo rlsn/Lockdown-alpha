@@ -212,6 +212,27 @@ FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, c
     TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm,
     bool bTactical, bool bAce, bool bEvolved)
 {
+    // The composed radii x AreaBp (the widest of each kind); the flight keeps its authored half width.
+    const double Area = double(FMath::Max<int64>(AreaBp, 0)) / 10000.;
+    FLDReleaseGeometry Geometry;
+    for (const FLDDemoEffectDefinition& Effect : Values.Effects)
+    {
+        switch (Effect.GetOp())
+        {
+        case ELDDemoEffectOp::Zone: Geometry.ZoneCm = FMath::Max<double>(Geometry.ZoneCm, CastCm(Effect.RadiusCm) * Area); break;
+        case ELDDemoEffectOp::SelfArea: Geometry.SelfAreaCm = FMath::Max<double>(Geometry.SelfAreaCm, CastCm(Effect.RadiusCm) * Area); break;
+        case ELDDemoEffectOp::GroundImpact: Geometry.ImpactCm = FMath::Max<double>(Geometry.ImpactCm, CastCm(Effect.RadiusCm) * Area); break;
+        default: break;
+        }
+    }
+    Geometry.FlightHalfWidthCm = CastCm(Target.ProjectileRadiusCm);
+    return ComposeWithRadii(Target, Values, Geometry, Cards, Threat, EffectiveFlightRangeCm, bTactical, bAce, bEvolved);
+}
+
+FLDObservedCastView LDCastLook::ComposeWithRadii(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values,
+    const FLDReleaseGeometry& Geometry, TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat,
+    TOptional<double> EffectiveFlightRangeCm, bool bTactical, bool bAce, bool bEvolved)
+{
     FLDObservedCastView Out;
     Out.Delivery = uint8(Target.Mode) + 1;
     if (bTactical) { Out.Threat |= Tactical; }
@@ -219,9 +240,10 @@ FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, c
     if (const FHeavyMove Heavy = HeavyMoveOf(Values, Threat.CommitDisplaceCm, bAce); Heavy.bHeavy)
     { Out.Threat |= uint8(Commit | (Heavy.bControl ? CommitControl : 0)); }
     Out.Elements = ElementsOf(Cards);
-    const double Area = double(FMath::Max<int64>(AreaBp, 0)) / 10000.;
     bool bDamage = false, bHarm = false, bControl = false, bSwap = false;
-    double SelfRadius = 0, ImpactRadius = 0, ZoneRadius = 0, MoveCm = 0;
+    const double SelfRadius = FMath::Max(Geometry.SelfAreaCm, 0.), ImpactRadius = FMath::Max(Geometry.ImpactCm, 0.);
+    const double ZoneRadius = FMath::Max(Geometry.ZoneCm, 0.);
+    double MoveCm = 0;
     for (const FLDDemoEffectDefinition& Effect : Values.Effects)
     {
         const ELDDemoEffectOp Op = Effect.GetOp();
@@ -236,10 +258,8 @@ FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, c
         case ELDDemoEffectOp::Charge: Out.Threat |= ChargeWindup; break;
         case ELDDemoEffectOp::Stun: bControl = true; break;
         case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::ZoneSlow: case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap:
+        case ELDDemoEffectOp::Zone:
             bHarm = true; break;
-        case ELDDemoEffectOp::Zone: bHarm = true; ZoneRadius = FMath::Max<double>(ZoneRadius, CastCm(Effect.RadiusCm) * Area); break;
-        case ELDDemoEffectOp::SelfArea: SelfRadius = FMath::Max<double>(SelfRadius, CastCm(Effect.RadiusCm) * Area); break;
-        case ELDDemoEffectOp::GroundImpact: ImpactRadius = FMath::Max<double>(ImpactRadius, CastCm(Effect.RadiusCm) * Area); break;
         default: break;
         }
     }
@@ -249,7 +269,7 @@ FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, c
     case ELDDemoTargetMode::DirectionProjectile:
         Out.ReachCm = CastWire(EffectiveFlightRangeCm.IsSet() ? *EffectiveFlightRangeCm
             : LDCombatSourceRules::FlightRangeCm(Target.Mode, Values, CastCm(Target.RangeCm)));
-        Out.WidthCm = CastWire(CastCm(Target.ProjectileRadiusCm));
+        Out.WidthCm = CastWire(Geometry.FlightHalfWidthCm);
         break;
     case ELDDemoTargetMode::DirectionLine:
         Out.ReachCm = CastWire(CastCm(Target.RangeCm));

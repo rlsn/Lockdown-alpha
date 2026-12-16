@@ -703,4 +703,90 @@ bool FLDBodyMotionHitLayersTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// P1-D: the fog silhouette a unit leaving sight leaves, and the control-immunity stance's shell, plate and resist sparks.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBodyMotionFogAndImmuneLooksTest, "Lockdown.Rules.DemoBodyMotion.FogAndImmuneLooks",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDBodyMotionFogAndImmuneLooksTest::RunTest(const FString& Parameters)
+{
+    using namespace LDHitVfx;
+    const float NaN=std::numeric_limits<float>::quiet_NaN();
+    const FGhosts Fog=FogSilhouetteOf(1.f), DimFog=FogSilhouetteOf(.45f);
+    TestTrue(TEXT("The fog silhouette is a rim shell gone after its quarter second"), Fog.bShow && Fog.bShell
+        && FMath::IsNearlyEqual(Fog.Seconds,.25f) && GhostFade(Fog,0.f)>GhostFade(Fog,.2f) && GhostFade(Fog,.25f)==0.f);
+    TestTrue(TEXT("It is cold grey-blue, never hidden by reduced effects, only dimmer"), Fog.Glow.B>Fog.Glow.G && Fog.Glow.G>Fog.Glow.R
+        && DimFog.bShow && DimFog.Glow.B<Fog.Glow.B && FogSilhouetteOf(0.f).bShow);
+    TestTrue(TEXT("It slides along the last presented velocity, capped, and stands still for a broken one"),
+        FogSilhouetteDrift(FVector(300,0,0)).Equals(FVector(300,0,0))
+        && FMath::IsNearlyEqual(FogSilhouetteDrift(FVector(0,5000,0)).Size(),FogSilhouetteMaxSpeedCmPerSec)
+        && FogSilhouetteDrift(FVector(NaN,0,0)).IsZero());
+    const FImmuneLook Own=ImmuneLookOf(true,1.f), Other=ImmuneLookOf(false,1.f);
+    TestTrue(TEXT("The immunity stance wears an amber shell that never gaps and a hexagon plate"), Own.bShow && Own.Shell.bShow
+        && Own.Shell.bShell && Own.Shell.Seconds>Own.PulseSeconds && Own.PulseSeconds>0.f && Own.BaseMask==EMask::Hex && Own.BaseSizeCm>0.f
+        && Own.Shell.Glow.R>Own.Shell.Glow.G && Own.Shell.Glow.G>Own.Shell.Glow.B && Own.BaseFade>0.f);
+    TestTrue(TEXT("Another body's stance is dimmer; zero effect strength shows none"), Other.bShow && Other.Shell.Glow.R<Own.Shell.Glow.R
+        && Other.BaseFade<Own.BaseFade && !ImmuneLookOf(true,0.f).bShow && !ImmuneLookOf(true,NaN).bShow);
+    const FBurst Sparks=ImmuneSparksOf(1.f), FewSparks=ImmuneSparksOf(.45f);
+    TestTrue(TEXT("A resisted control bursts falling gold sparks without smoke; reduced effects thin them"), !Sparks.IsEmpty()
+        && Sparks.Smoke==0 && Sparks.Gravity.Z<0. && Sparks.SparkColour.R>=Sparks.SparkColour.G && Sparks.SparkColour.G>Sparks.SparkColour.B
+        && FewSparks.Sparks<Sparks.Sparks && FewSparks.Sparks>0 && ImmuneSparksOf(0.f).IsEmpty());
+    TestTrue(TEXT("急眼了 and the budget immunity hold control immunity; a steady stance or a commit tell does not"),
+        LDObservation::HoldsControlImmunity(LDObservation::ProtoAgencyGuard) && LDObservation::HoldsControlImmunity(LDObservation::ControlImmune)
+        && !LDObservation::HoldsControlImmunity(LDObservation::PushSteady|LDObservation::CommitWindup|LDObservation::CardAuraMask));
+    const LDAudioFeel::FBodyEventVoice Clang=LDAudioFeel::BodyEventVoiceOf(LDObservation::EventResisted);
+    TestTrue(TEXT("A resist and a nullified hit clang alike: the parry's ring and the finisher's thud, both lowered"),
+        Clang.Ring==ELDAudioCue::SelfParry && Clang.RingPitch<1.f && Clang.RingGain>0.f && Clang.Thud==ELDAudioCue::HitFinisher
+        && Clang.ThudPitch<1.f && Clang.ThudGain>0.f && Clang.ThudGain<Clang.RingGain
+        && LDAudioFeel::BodyEventVoiceOf(LDObservation::EventImmune).Ring==Clang.Ring);
+    TestTrue(TEXT("Every other body event keeps its own sound"), LDAudioFeel::BodyEventVoiceOf(LDObservation::EventRebound).Ring==ELDAudioCue::None
+        && LDAudioFeel::BodyEventVoiceOf(LDObservation::EventAttached).Thud==ELDAudioCue::None
+        && LDAudioFeel::BodyEventVoiceOf(LDObservation::EventRelocated).Ring==ELDAudioCue::None);
+    return true;
+}
+
+// P1-E: the directional flight's authored core runs at the approved native flight speed (gameplay data, never a Niagara or
+// label default), and a label's runtime layers come from the asset registry with the label itself left out (loading a label
+// object in a game process re-registers its rules: "Duplicate Rule overrides found for asset PrimaryAssetLabel:...").
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDImpactFxRuntimeLabelLayersTest, "Lockdown.Rules.DemoBodyMotion.RuntimeLabelLayers",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDImpactFxRuntimeLabelLayersTest::RunTest(const FString&)
+{
+    FLDDemoContentDefinitions Fixture;
+    FLDDemoAbilityDefinition& Blank = Fixture.Abilities.AddDefaulted_GetRef();
+    Blank.Id = TEXT("craft_q_directional");
+    Blank.NativeId = uint8(ELDDemoAbilityId::CraftQDirectional);
+    Blank.Target.Mode = ELDDemoTargetMode::DirectionProjectile;
+    Blank.Target.ProjectileSpeedCmPerSec = {9000, 2};
+    TestEqual(TEXT("The native flight speed is the Q directional blank's projectile speed"),
+        ULDImpactFxSubsystem::NativeFlightSpeedCmPerSec(&Fixture), 4500.);
+    FLDDemoContentDefinitions Other = Fixture;
+    Other.Abilities[0].NativeId = uint8(ELDDemoAbilityId::CraftWDirectional);
+    TestTrue(TEXT("Without that row (or without content) the observation contract's core speed stands in"),
+        ULDImpactFxSubsystem::NativeFlightSpeedCmPerSec(&Other) == LDObservation::SkillFlightCoreSpeedCmPerSecond
+        && ULDImpactFxSubsystem::NativeFlightSpeedCmPerSec(nullptr) == LDObservation::SkillFlightCoreSpeedCmPerSecond);
+    TSharedPtr<const FLDDemoContentSnapshot> Approved;
+    FString Error;
+    const FLDDemoAbilityDefinition* Approval = nullptr;
+    if (TestTrue(TEXT("The approved content and its Q directional blank are readable: ") + Error,
+        LDDemoEntry::LoadRuntimeContent(Approved, Error) && Approved && Approved->FindAbility(TEXT("craft_q_directional"), Approval, Error)
+        && Approval && Approval->Target.ProjectileSpeedCmPerSec.Denominator > 0))
+    {
+        const FLDDemoRational& Speed = Approval->Target.ProjectileSpeedCmPerSec;
+        TestEqual(TEXT("The game reads the approved projectile_speed as the native flight"),
+            ULDImpactFxSubsystem::NativeFlightSpeedCmPerSec(&Approved->Get()), double(Speed.Numerator) / double(Speed.Denominator));
+    }
+
+    TArray<FSoftObjectPath> LabelLayers;
+    ULDImpactFxSubsystem::RuntimeLabelLayers(TEXT("特效_方向技能_飞行"), LabelLayers);
+    TestTrue(TEXT("The flight label's one layer comes from the registry, the label left out"), LabelLayers.Num() == 1
+        && LabelLayers[0] == FSoftObjectPath(TEXT("/Game/Gunsmith_VFX_Pack/VFX/Perfect_Shot_VFX/NS_Perfect_Projectile1.NS_Perfect_Projectile1")));
+    ULDImpactFxSubsystem::RuntimeLabelLayers(TEXT("特效_玩家阵亡"), LabelLayers);
+    TestTrue(TEXT("The death splat label's one layer"), LabelLayers.Num() == 1
+        && LabelLayers[0] == FSoftObjectPath(TEXT("/Game/Gunsmith_VFX_Pack/VFX/Global_Gun_VFX/NS_Blood_Hit1.NS_Blood_Hit1")));
+    ULDImpactFxSubsystem::RuntimeLabelLayers(TEXT("特效_不存在的标签"), LabelLayers);
+    TestTrue(TEXT("An unknown label has no layers"), LabelLayers.IsEmpty());
+    return true;
+}
+
 #endif

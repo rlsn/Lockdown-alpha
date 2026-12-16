@@ -60,6 +60,31 @@ namespace LDOrderRules
     LOCKDOWN_API bool ShouldCoalesceClickMove(double NowSeconds, double LastSentSeconds, const FVector& LastGroundCm,
         const FVector& GroundCm, const FLDMoveIdentity& CurrentLocal, const FLDMoveIdentity& CachedMoveIdentity,
         int32 QueuedStepCount = 0);
+    // P1-A knockback hold: a spatial order its body cannot plan while a push carries it through the air (the knockback's root
+    // motion, or the fall it leaves the body in) is neither refused nor steered mid-air: it waits as the pending request,
+    // tried again in the first Actions phase after the body stands again, unless it waited longer than KnockbackOrderFreshMs
+    // since it first could not plan (an older intent is refused as before). A newer order replaces it (newest pending).
+    // Hold while still airborne and fresh; Retry once landed (or once stale, which refuses it on the planning failure).
+    constexpr int64 KnockbackOrderFreshMs = 350;
+    enum class EAirborneOrder : uint8 { Hold, Retry };
+    LOCKDOWN_API bool AirborneOrderFresh(int64 HeldSinceMs, int64 NowMs);
+    LOCKDOWN_API EAirborneOrder AirborneOrderStep(bool bAirborne, int64 HeldSinceMs, int64 NowMs);
+    // P1-B 地面投掷超射程规则 (拍板项 1): what a ground-point skill aimed at PointCm from FootCm does, the one rule the server's
+    // CastPoint admission and the owner's aim preview both follow. Within RangeCm (planar) it lands on the point (InReach).
+    // Beyond it, under ApproachAll, or under Smart for a precise placement (FLDCombatEntryView::bPrecisePlacement), the body
+    // walks into range and lands it on the point (Approach, OutPoint the point); otherwise it casts at once from where it
+    // stands on the range's rim toward the point (ClampToRange, OutPoint there, at the foot's height). A point already
+    // clamped to the castable ground (the shore or a wall's foot along the cast, LDGroundLanding) is what this rule sees.
+    enum class EGroundCast : uint8 { InReach, ClampToRange, Approach };
+    LOCKDOWN_API bool GroundOverreachApproaches(ELDGroundOverreach Policy, bool bPrecisePlacement);
+    LOCKDOWN_API EGroundCast GroundCastPlan(const FVector& FootCm, const FVector& PointCm, double RangeCm, ELDGroundOverreach Policy,
+        bool bPrecisePlacement, FVector& OutPoint);
+    // A received overreach byte: a known ELDGroundOverreach value (Out), or false for anything else.
+    LOCKDOWN_API bool ReadGroundOverreach(uint8 Wire, ELDGroundOverreach& Out);
+    // The hold preview of a rim cast (ClampToRange): the arc of the range ring drawn heavier, centred on the aim, this wide.
+    constexpr double OverreachArcDegrees = 30.;
+    // A quick tap's (under the hold preview time) landing mark flashes this long where the cast lands.
+    constexpr double TapImprintSeconds = .15;
     // #335 §1.2: intersects a pointer ray with horizontal plane Z = PlaneZ (ignoring walls/roofs) and resolves the
     // planar aim direction from CasterFeet; within AimDeadzoneCm (8 cm) of CasterFeet it falls back to CasterForward.
     constexpr double AimDeadzoneCm = 8.;

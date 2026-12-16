@@ -7,6 +7,7 @@ class ACharacter;
 class ANavigationData;
 class ULDMapRegistry;
 struct FCollisionShape;
+struct FLDCreationFootprint;
 
 // Shared path-following math for every server-steered body (contenders and camp members).
 // Navigation only supplies direction to the native CharacterMovement; it never integrates position.
@@ -51,11 +52,24 @@ namespace LDPathSteering
     // A placed bag or wall (ALDCombatBagBlocker; on a remote client the proxies its prediction collides with) is not in the
     // navmesh: when the walk from the body to Path[Index] runs into one, corners round its nearer end (or along a side, past
     // both ends) are inserted before Path[Index], each on walkable ground and clear of static geometry. A creation the body
-    // stands in or its waypoint lies at is never walked round. Called every steering step.
+    // stands in is never walked round (the body walks out of it). P1-A: a waypoint a creation covers (a wall raised on it
+    // after the route was planned) is no stop the body can reach: an intermediate corner is dropped, and the route's end
+    // moves out of the creation to its first exit (CreationExits, the body's radius and WaypointToleranceCm past the face) on
+    // walkable ground clear of static geometry and of every creation, so the walk ends beside the wall instead of pressing
+    // against it; Path.Last() then changes, and a caller arriving at its own goal takes the new end. True when the path
+    // changed. Called every steering step.
     LOCKDOWN_API bool RouteAroundCreations(TArray<FVector>& Path, int32 Index, const ACharacter& Body);
     // How far outside a creation's collision the inserted corners stand.
     constexpr double CreationClearanceCm=30.;
-    // Find a short collision-checked walk from a physically grounded body back onto registered terrain.
+    // P1-A: where a point inside a creation's plan (grown by a body's Radius) leaves it, ClearanceCm past each of its four
+    // faces straight out from the point: the nearest exit first, and of two as near (to the centimetre) the one nearer Foot.
+    // Plan positions only (Z is the caller's). A moved route end stands WaypointToleranceCm out, so the body arriving within
+    // that tolerance of it still never presses into the creation.
+    LOCKDOWN_API void CreationExits(const FLDCreationFootprint& Print, const FVector& Point, const FVector& Foot, double Radius,
+        double ClearanceCm, TArray<FVector2D>& Out);
+    // Find a short collision-checked walk from a physically grounded body back onto registered terrain. P1-A: a body the native
+    // movement left pressed a fraction of a centimetre into a wall or prop starts that walk with a capsule DetourContactSkinCm
+    // thinner, which slides out along a leg leading away from it; the rest of the walk takes the whole capsule.
     LOCKDOWN_API bool FindTerrainExit(const ULDMapRegistry& Registry, const ACharacter& Body, const FVector& Goal,
         FName Surface, FLDLegalGround& Exit);
     // Grounded, no root motion and within Acceptance of Goal (planar footpoint distance).
@@ -83,14 +97,27 @@ namespace LDPathSteering
     // registry path query explains any refusal.
     LOCKDOWN_API bool PlanStart(const ULDMapRegistry& Registry, const FLDLegalGround& BodyGround, const FCollisionShape& Capsule,
         FLDLegalGround& Out, ELDWorldQueryFailure& Failure, FString& Error);
+    // P1-A shore anchor (界外磁吸贴边): a navmesh ray (ANavigationData::Raycast) from NavFrom (a point on the navmesh) toward
+    // Toward's plan position, over the navmesh NavFrom stands on: Out is where it leaves that navmesh (a shore, a wall's foot,
+    // the world's edge), or the navmesh point under or over Toward when the ray gets there, at the height of the navmesh
+    // there. False without Recast data or when NavFrom is not on the navmesh.
+    LOCKDOWN_API bool ShoreAnchor(const ANavigationData& Data, const FVector& NavFrom, const FVector& Toward, FVector& Out);
+    // How much farther from a projected click the shore anchor may be than the nearest anchor and still go first (PlanRoute).
+    constexpr double ShoreAnchorSlackCm=150.;
     // How a route treats its goal: a clicked ground point, or a body's foot treated like a body.
     enum class EGoal : uint8 { Ground, Body };
     // Complete route from a body's validated ground to Goal on SurfaceId. The start always goes through PlanStart. A body
     // goal goes through PlanStart too. A ground goal is planned exactly as clicked when that is a legal reachable stand;
-    // otherwise (a wall, a box top, too close to an obstacle, or a disconnected spot) it is projected at the body's floor
-    // height toward the nearest reachable navmesh point. A partial path limits candidates to the start's connected
-    // navmesh; candidates must pass legal-ground and complete-route validation. Stale/missing world, surface or capsule
-    // errors never project, and projection is refused only when no legal reachable candidate exists. OutGoal is the planned end.
+    // otherwise (a wall, a box top, too close to an obstacle, a disconnected spot, the sea) it is projected onto the reachable
+    // navmesh through two anchors (P1-A): the nearest anchor (the navmesh point nearest the click on its own layer) and the
+    // shore anchor (ShoreAnchor from the body toward the click). A click with no navmesh on its own layer (the sea, ground
+    // far below a pier) takes the shore anchor; otherwise the shore anchor goes first unless the nearest one is more than
+    // ShoreAnchorSlackCm nearer the click, so a building clicked in its middle is approached on the body's side while a prop
+    // clicked past a hole in the navmesh is still reached. A partial path limits the nearest anchor's candidates to the
+    // start's connected navmesh; candidates must pass legal-ground and complete-route validation. The owning client's
+    // prediction and click marker plan through this same function, so both sides clamp alike. Stale/missing world, surface
+    // or capsule errors never project, and projection is refused only when no legal reachable candidate exists. OutGoal is
+    // the planned end.
     LOCKDOWN_API bool PlanRoute(const ULDMapRegistry& Registry, const FLDLegalGround& BodyGround, const FVector& Goal,
         FName SurfaceId, EGoal GoalKind, const FCollisionShape& Capsule, FLDCompletePath& OutPath, FLDLegalGround& OutGoal,
         ELDWorldQueryFailure& Failure, FString& Error);

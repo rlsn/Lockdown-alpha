@@ -1,5 +1,6 @@
 #include "Framework/LDPlayerController.h"
 #include "Audio/LDAudioSubsystem.h"
+#include "Audio/LDAudioFeel.h"
 #include "Core/LDLog.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDGameState.h"
@@ -300,18 +301,13 @@ void ALDPlayerController::V05Pressed(FName Action)
     }
     else if (Action==TEXT("Navigate"))
     {
-        // A right click cancels only >= 0.18s previewed QuickCast holds (and any unheld manual aim / AttackMove), keeping any
-        // newer < 0.18s tap alive and restoring ArmedEntry from remaining holds.
+        // P1-B (user-approved): a right click while a Q/W/E key is held cancels that press whatever its age (a < 0.18s tap
+        // included), so its release casts nothing; the slot flashes and a light cancel tick sounds (LDAudioFeel::AimCancel).
+        // Without a held key it cancels any unheld manual aim or AttackMove.
         if (RootUI && RootUI->PointerOverUI()) { return; }
         if (HasAnyQuickCastHold())
         {
-            if (CancelPreviewedQuickCastHolds())
-            {
-                if (auto* GI=GetGameInstance())
-                {
-                    if (auto* Audio=GI->GetSubsystem<ULDAudioSubsystem>()) { Audio->Play(ELDAudioCue::UIReject); }
-                }
-            }
+            if (CancelQuickCastHolds()) { LDAudioFeel::AimCancel(*this); }
         }
         else
         {

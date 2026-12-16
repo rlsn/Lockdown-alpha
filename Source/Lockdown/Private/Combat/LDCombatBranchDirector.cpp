@@ -204,7 +204,7 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
             if (NowMs<Target.Displacement.SteadyUntilMs || DisplacementKeepBp(Target,NowMs)<=0)
             {
                 // ST-01: the refused swap floats "抵抗" over its victim.
-                CueBody(Target,LDObservation::EventResisted,NowMs);
+                CueBody(Target,LDObservation::EventResisted,NowMs,Source.Victim.EntityId);
                 if (FLDCombatEntityRecord* Record=Hit.Source.Kind==ELDCombatSourceKind::Learned ? FindRecord(Source.Victim.EntityId) : nullptr)
                 {
                     FLDCombatTrack* Track=Record->Tracks.FindByPredicate([&Hit](const FLDCombatTrack& Row)

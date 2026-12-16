@@ -812,6 +812,28 @@ bool ULDCharacterMovementComponent::KnockbackLeft(FVector& OutVelocity, double& 
     return !OutVelocity.IsNearlyZero();
 }
 
+bool ULDCharacterMovementComponent::KnockbackLeftCm(double StretchSeconds, double& OutLeftCm, double& OutUnstretchedLeftCm,
+    FVector& OutHeading) const
+{
+    OutLeftCm=OutUnstretchedLeftCm=0;
+    OutHeading=FVector::ZeroVector;
+    if (!bKnockbackMotion || !IsDashing()) { return false; }
+    const TSharedPtr<FRootMotionSource> Source=const_cast<ULDCharacterMovementComponent*>(this)->GetRootMotionSource(
+        LDCharacterMovementDetail::DashSourceName);
+    const auto* Push=Source.IsValid() ? static_cast<const FLDRootMotionSource_EaseOutDash*>(Source.Get()) : nullptr;
+    if (!Push) { return false; }
+    const double Total=double(Push->GetDuration());
+    if (!(Total>0)) { return false; }
+    const double Time=double(Push->GetTime());
+    const FVector Planar(Push->Force.X,Push->Force.Y,0);
+    const double DistanceCm=Planar.Size()*Total;
+    OutHeading=Planar.GetSafeNormal();
+    OutLeftCm=DistanceCm*(1.-Push->Progress(Time/Total));
+    const double Base=Total-FMath::Max(StretchSeconds,0.);
+    OutUnstretchedLeftCm=Base>0 ? DistanceCm*(1.-Push->Progress(Time/Base)) : 0.;
+    return true;
+}
+
 void ULDCharacterMovementComponent::StopDemoDash()
 {
     bKnockbackCutShort=true;

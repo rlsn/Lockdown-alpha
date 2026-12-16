@@ -7,7 +7,7 @@
 
 | 要找 | 在 `content.json` 的哪里 |
 | --- | --- |
-| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、按槽最短复用间隔 `SKILL.<Q|W|E>MinReuseSec`、王牌·E 原生聚能 `SKILL.Ace*`、白板五维共鸣每点 `SKILL.BlankScale*PerPoint`、战术专精的劲耗 / 冷却比例与统一增益、势大力沉的弹速档与飞行伤害 / 击退上限）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`COMMISSION.*`（个人委托）、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`（含 Phase 2C 的重招承诺窗 `COMBAT.Commit*`（含重推门槛 `COMBAT.CommitDisplaceCm`）、钉墙 `COMBAT.Pin*`、被动抗推下限 `COMBAT.PassivePushKeepFloor`、馊削盾 `COMBAT.RotShieldCut`）、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*`（含方向弹道的速度外观分档 `PRESENTATION.Flight*`、重招危险框 `PRESENTATION.ThreatFar*` / `ThreatFrameLiftCm`） |
+| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、按槽最短复用间隔 `SKILL.<Q|W|E>MinReuseSec`、王牌·E 原生聚能 `SKILL.Ace*`、白板五维共鸣每点 `SKILL.BlankScale*PerPoint`、筑墙总长上限 `SKILL.WallLengthCap`、战术专精的劲耗 / 冷却比例与统一增益、势大力沉的弹速档与飞行伤害 / 击退上限）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`COMMISSION.*`（个人委托）、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`（含 Phase 2C 的重招承诺窗 `COMBAT.Commit*`（含重推门槛 `COMBAT.CommitDisplaceCm`）、钉墙 `COMBAT.Pin*`、被动抗推下限 `COMBAT.PassivePushKeepFloor`、馊削盾 `COMBAT.RotShieldCut`）、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*`（含方向弹道的速度外观分档 `PRESENTATION.Flight*`、重招危险框 `PRESENTATION.ThreatFar*` / `ThreatFrameLiftCm`） |
 | 公式与跨域政策的选择 | `formulas`、`policies`（下节解释） |
 | 角色、白板卡面、五维 | `character`、`abilities`（12 行 `craft_<q|w|e>_<卡面>`；方向白板裸弹速 4,000 cm/s，弹速牌都在它上面合成；Phase 2A 三槽骨架：Q 冷却 4.0 s / 劲耗 20 / 前摇 −15%，W 5.5 s / 25 / 射程与作用半径 +12%，E 8.0 s / 35，锁定与自身卡面按同比例保留溢价）、`stats` |
 | 被动牌与构筑牌 | `cards`（`form: body` 被动牌，`form: build` 构筑牌；`vocab`、`requires`、`exclusive`、`craft_cost`、`effects`） |
@@ -78,6 +78,16 @@
   「区域面积 +45%」按面积计（Review1-A）：圆形 / 径向尺寸（区域与落点半径及内圈、扇形射程、陷阱触发圈、造物的身体与墙长）乘 √1.45 ≈ 1.2042
   （`LDSkillCraft::RadiusDeltaBp`，按 bp 取整，面积 ×1.4501）；只有一边随区域变的条带（弹道 / 直线的宽度、胶带长度）乘 1.45，覆盖面积同样 +45%。
 - 白板五维共鸣 `SKILL.BlankScale<维>PerPoint` 五维都取 6（= 脑力每点技能强度）：方案未给每维权重，按「各维已投点数占比加权、总系数等于原技能强度系数」实现，待 PO 确认。
+
+## 2026-12-16 Phase 1 P1-C 单一权威几何与筑墙上限（拍板项 2，用户已批准）
+
+- 越杀越大（`DAILY.GrowPerKill` 0.08/层、`DAILY.GrowMaxStacks` 10，数值不变）统一作用于自身范围、地面冲击（及内圈）、每层持续区域与方向弹道半宽，
+  按该日规则原语义「区域半径」份额线性乘半径（不是面积加成，不开方）；预览、危险框与命中同读 `ReleaseGeometryOf`，详见[战斗与成长](../systems/COMBAT_AND_GROWTH.md)。
+- 筑墙总长上限 `SKILL.WallLengthCap` 1.35：墙身加两端厚度的总长随区域最多长到合成时的 1.35 倍（`build_wall` 440 + 2 × 30 = 500 cm → 675 cm），超出只缩墙身。
+  方案原文「不超过基础宽度 1.35×」按墙的总长度（与阻挡体、所有者视图 `WallLengthCm` 同一口径）实现。
+- 地面冲击的 `outer_ratio`（0.6，三个投掷卡面的内外圈都是 220 / 246.4 cm，外圈减伤在正式对局从未生效）已从数据、schema、导入与规则删除；整圈同伤。
+  唯一行为差异：默认关闭的自动聚能实验（`EMPOWER.Enabled` 0 / `-LDEmpower`）只放大冲击外半径，此前多出的外环按 60% 结算，现在同伤。
+  `inner_radius` 保留，仅作落点预告的内圈标记（观察协议要求非零）。
 
 ## 2026-12-16 Phase 2C 战斗语法底座（总方案已批准）
 

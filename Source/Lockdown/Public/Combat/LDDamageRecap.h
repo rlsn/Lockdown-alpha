@@ -168,7 +168,9 @@ namespace LDDamageRecap
     LOCKDOWN_API bool ValidateTimeline(const FLDDeathRecapView& Recap, FString& Error);
 
     // The samples at most WindowMs before DeathAtMs (inclusive, as LDAssist::SelectAssisters), summed per attacker, source
-    // and rule chain (setter, consumed element, reaction).
+    // and rule chain (setter, consumed element, reaction). Each line also carries its ledger (P1-E): HealthLostP2, the health
+    // its hits really took (overkill excluded), and ShieldBrokenP2, what they drained from the shield pool; summed over the
+    // lines of one death they are the health and shield the dead life lost in the window.
     // Attackers come by their total, largest first; within one attacker its lines come largest first; ties keep a fixed
     // order (contender id, monster id, source kind, source id, reaction, consumed element, setter).
     LOCKDOWN_API void Summarize(const TArray<FLDDamageSample>& Log, int64 DeathAtMs, int64 WindowMs, TArray<FLDDamageLine>& Out);
@@ -186,7 +188,7 @@ namespace LDDamageRecap
 
     // Receiver-side shape check: bounded, every amount positive, a known element and reaction, a consumed
     // element only on reaction damage (an Overload splash names none), a setter only with a consumed element, no repeated
-    // attacker-source-chain key.
+    // attacker-source-chain key, a ledger that is unknown (-1) or non-negative with no more health lost than damage.
     LOCKDOWN_API bool ValidateLines(const TArray<FLDDamageLine>& Lines, FString& Error);
 
     // Receiver-side shape check of a reaction assist prompt: a match and life, a known element and reaction (the trigger is

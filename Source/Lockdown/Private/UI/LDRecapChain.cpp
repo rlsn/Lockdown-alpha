@@ -9,6 +9,8 @@
 #include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDUIIcons.h"
 #include "UI/LDWidgets.h"
@@ -57,6 +59,40 @@ UWidget* IconSquare(UWidgetTree* Tree, const LDHUD::FRecapNode& Node, float Size
     ImageSlot->SetHorizontalAlignment(HAlign_Fill);
     ImageSlot->SetVerticalAlignment(VAlign_Fill);
     return Box;
+}
+
+// P1-E twin-lane ledger: 72×8 at a 20 px icon (it scales with the row), the cyan broken shield on top of the red health
+// really lost, each a left-aligned fill over a dark track.
+UWidget* RecapLedgerBar(UWidgetTree* Tree, const LDHUD::FRecapNode& Node, float IconSize)
+{
+    const float LedgerWidth = FMath::RoundToFloat(IconSize * 3.6f);
+    const float LedgerLanePx = FMath::Max(2.f, FMath::RoundToFloat(IconSize * .2f));
+    auto* LedgerBox = Tree->ConstructWidget<USizeBox>();
+    LedgerBox->SetWidthOverride(LedgerWidth);
+    LedgerBox->SetHeightOverride(LedgerLanePx * 2.f);
+    auto* LedgerLanes = Tree->ConstructWidget<UVerticalBox>();
+    LedgerBox->SetContent(LedgerLanes);
+    const float Shares[2] = {Node.ShieldShare, Node.HealthShare};
+    const FLinearColor Inks[2] = {LDHUDStyle::Shield, LDHUDStyle::DamageTaken};
+    for (int32 LaneIndex = 0; LaneIndex < 2; ++LaneIndex)
+    {
+        auto* LaneTrack = Tree->ConstructWidget<UBorder>();
+        LaneTrack->SetBrushColor(LDHUDStyle::BarTrack);
+        LaneTrack->SetPadding(FMargin(0.f));
+        LaneTrack->SetHorizontalAlignment(HAlign_Left);
+        LaneTrack->SetVerticalAlignment(VAlign_Fill);
+        auto* LaneFill = Tree->ConstructWidget<USizeBox>();
+        LaneFill->SetWidthOverride(LedgerWidth * FMath::Clamp(Shares[LaneIndex], 0.f, 1.f));
+        LaneFill->SetHeightOverride(LedgerLanePx);
+        auto* LanePaint = Tree->ConstructWidget<UBorder>();
+        LanePaint->SetBrushColor(Inks[LaneIndex]);
+        LanePaint->SetPadding(FMargin(0.f));
+        LaneFill->SetContent(LanePaint);
+        LaneTrack->SetContent(LaneFill);
+        UVerticalBoxSlot* LaneSlot = LedgerLanes->AddChildToVerticalBox(LaneTrack);
+        LaneSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    }
+    return LedgerBox;
 }
 }
 
@@ -111,6 +147,13 @@ void LDRecapChain::Fill(UWidgetTree* Tree, UHorizontalBox* Row, const LDHUD::FRe
             break;
         case LDHUD::ERecapNode::Tag:
             Widget = ChainText(Tree, Node.Text, FontSize, LDHUDStyle::UIAction, LDUIFonts::ERole::Strong);
+            break;
+        case LDHUD::ERecapNode::Ledger:
+            Widget = RecapLedgerBar(Tree, Node, IconSize);
+            break;
+        case LDHUD::ERecapNode::Fatal:
+            // A bright red diamond with its word, right beside the bar.
+            Widget = ChainText(Tree, FString(TEXT("◆")) + Node.Text, FontSize, LDHUDStyle::RecapFatal, LDUIFonts::ERole::Strong);
             break;
         default:
             Widget = ChainText(Tree, Node.Text, FontSize, LDHUDStyle::TextSecondary, LDUIFonts::ERole::Body);

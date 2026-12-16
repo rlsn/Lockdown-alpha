@@ -13,7 +13,8 @@ namespace LDDemoEntry
     inline constexpr TCHAR VFXTestWorldId[] = TEXT("vfx_test");
     LOCKDOWN_API UClass* ExpectedGameMode(const UWorld* World);
     inline constexpr TCHAR WorldDefinition[] = TEXT("/Game/Lockdown/Generated/Data/DA_DemoWorld");
-    inline constexpr uint32 WireProtocol = 49;
+    // 50: P1-E FLDDamageLine::HealthLostP2 / ShieldBrokenP2 (owner death recap ledger) with the other Phase 1 wire structs.
+    inline constexpr uint32 WireProtocol = 50;
 
     // Whether World is the Demo match world (PIE prefix ignored). Game thread only: the answer of the last asked world is
     // kept, so per-step and per-frame callers do not build the package name again.

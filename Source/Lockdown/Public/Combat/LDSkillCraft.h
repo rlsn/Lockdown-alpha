@@ -128,6 +128,11 @@ namespace LDSkillCraft
     // every installed card's).
     LOCKDOWN_API uint16 Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects);
 
+    // P1-B 地面投掷超射程规则: a skill whose release sets a standing creation on the spot the player picks, a crossing to close or
+    // a corner to mine (its effects place a bag or wall, a contact trap, a tape or a link_line stake). A bombardment, an impact
+    // and a lasting zone are not: they cast at their range's rim when clicked beyond it (LDOrderRules::GroundCastPlan).
+    LOCKDOWN_API bool PrecisePlacement(TConstArrayView<FLDDemoEffectDefinition> Effects);
+
     // The host terms a skill of Blank (Mode) with these cards on it provides: Clauses over the blank's and every card's
     // effects, without Damage on a 非攻击 slot.
     LOCKDOWN_API uint16 Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,

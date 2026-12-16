@@ -73,6 +73,9 @@ struct FLDObservedTarget
     FVector FootCm = FVector::ZeroVector;
     FLDObservedUnitView Presented; // authorized fields; Handle/Epoch/StateRevision are observer-local
     int64 CleanseAtMs = -1; // authority only, used to scope the event to a visibility interval
+    // Authority only (P1-D): who caused Presented's EventCue; a resisted control or nullified hit (EventResisted / EventImmune)
+    // with a valid source reaches only an observer that is that source or sees it (FLDObserverLedger::Sample).
+    FGuid EventSourceEntity;
 };
 
 // Runtime sight uses native scene collision; data/import fixtures can build the approved polygon model.
@@ -289,6 +292,11 @@ namespace LDObservation
         const TArray<const FLDObservedProjectileFact*>& Visible,
         TFunctionRef<ELDObservedFlightAccess(const FLDObservedProjectileFact&)> Access,
         TSet<const FLDObservedProjectileFact*>& Out, FString& Error);
+    // P1-D: whether an observer must not see a body's Event: a resisted control or nullified hit (EventResisted / EventImmune)
+    // whose Source is valid, is not Observer and is not one of the bodies the observer sees now (Visible). Every other event,
+    // and one without a source, follows the body's own sight.
+    LOCKDOWN_API bool HidesBodyEvent(uint8 Event, const FGuid& Source, const FGuid& Observer,
+        TConstArrayView<const FLDObservedTarget*> Visible);
 }
 
 // Per-observer authorization bookkeeping. It owns opaque handles, epochs, revisions, ObservedDeath
@@ -301,7 +309,7 @@ public:
     bool Bind(ELDLifePhase InPhase, uint32 InLife, bool& bReset, FString& Error);
     bool AllocateRevision(uint32& Out, FString& Error);
     bool Sample(const TArray<const FLDObservedTarget*>& Visible, TArray<FGuid>& Removed,
-        TArray<FLDObservedUnitView>& Units, FString& Error);
+        TArray<FLDObservedUnitView>& Units, FString& Error, const FGuid& ObserverEntity = FGuid());
     // Visible effects: a fresh opaque handle per visibility interval, keyed by the server-only effect key.
     // Removed lists handles of effects that left sight or ended; output order is observer-local.
     FGuid ProjectileHandle(const FGuid& Flight) const;

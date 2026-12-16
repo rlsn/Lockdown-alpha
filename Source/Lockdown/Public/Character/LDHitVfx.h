@@ -490,6 +490,40 @@ namespace LDHitVfx
     };
     LOCKDOWN_API FGhosts GhostsOf(const FLinearColor& Tint, float EffectScale);
     LOCKDOWN_API float GhostFade(const FGhosts& Ghosts, float AgeSeconds);
+    // P1-D 迷雾消隐剪影: a unit leaving sight (LDObservedPresentation::LeavesSilhouette) leaves an untextured cold grey-blue rim
+    // shell of its last pose (bShell) that belongs to no body: it is never picked, hovered, labelled or targeted, slides along
+    // the last presented velocity (FogSilhouetteDrift, never a newer position) and is gone after FogSilhouetteSeconds. Reduced
+    // effects only dim it: where the unit slipped away is information, not decoration.
+    constexpr float FogSilhouetteSeconds = .25f;
+    inline const FLinearColor FogSilhouetteGlow = FLinearColor(.36f, .46f, .58f);
+    LOCKDOWN_API FGhosts FogSilhouetteOf(float EffectScale);
+    // The slide: the last presented velocity, at most FogSilhouetteMaxSpeedCmPerSec (a dash shows its direction, not a jump);
+    // zero for a non-finite velocity.
+    constexpr double FogSilhouetteMaxSpeedCmPerSec = 1000.;
+    LOCKDOWN_API FVector FogSilhouetteDrift(const FVector& LastVelocity);
+
+    // P1-D 免控霸体 (「急眼了」 and the ST-01 control immunity, LDObservation::HoldsControlImmunity): a body in it wears a
+    // hard-edged amber rim shell (Shell, re-laid every PulseSeconds so two always overlap) and a hexagon anchor plate flat at its
+    // feet (the hit layer material with the Hex mask, BaseSizeCm wide, BaseGlow / BaseInk at BaseFade). Existing material, mask
+    // and shell only, re-tinted and re-sized; another body's at ImmuneOtherDim. bShow false when the effect strength is zero.
+    inline const FLinearColor ImmuneAmber = FLinearColor(1.f, .62f, .08f);
+    constexpr float ImmuneOtherDim = .75f;
+    struct FImmuneLook
+    {
+        bool bShow = false;
+        FGhosts Shell;
+        float PulseSeconds = 0.f;
+        EMask BaseMask = EMask::Hex;
+        float BaseSizeCm = 0.f;
+        FLinearColor BaseGlow = FLinearColor::Black;
+        FLinearColor BaseInk = FLinearColor::Black;
+        float BaseFade = 0.f;
+    };
+    LOCKDOWN_API FImmuneLook ImmuneLookOf(bool bOwnBody, float EffectScale);
+    // A hard control or push turned away (EventResisted) or a hostile hit nullified (EventImmune) on a visible body: a burst of
+    // fast, falling gold sparks off the chest (the Strike preset re-tinted, no smoke). Empty when the effect strength is zero.
+    inline const FLinearColor ImmuneSparkGold = FLinearColor(1.f, .8f, .25f);
+    LOCKDOWN_API FBurst ImmuneSparksOf(float EffectScale);
 
     // An element reaction on a body other than conduct (LDSliceVfx::Conduct) (ELDCombatElement 1..6, the element that set
     // it off; spec 12 floats its name in the same colour): a cross flash and a ground ring in that colour plus the

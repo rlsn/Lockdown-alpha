@@ -41,7 +41,7 @@ def content_fixture():
         ("SKILL.NonAttackCostRatio", "ratio", 0.5), ("SKILL.NonAttackCooldownRatio", "ratio", 0.7),
         ("SKILL.NonAttackGainRatio", "ratio", 0.45),
         ("SKILL.QMinReuseSec", "s", 1.7), ("SKILL.WMinReuseSec", "s", 2.4), ("SKILL.EMinReuseSec", "s", 3.5),
-        ("SKILL.AceShapeScale", "ratio", 1.3), ("SKILL.AceWallStunSec", "s", 0.5),
+        ("SKILL.AceShapeScale", "ratio", 1.3), ("SKILL.AceWallStunSec", "s", 0.5), ("SKILL.WallLengthCap", "ratio", 1.35),
         ("SKILL.BlankScalePhysiquePerPoint", "points", 6), ("SKILL.BlankScaleThickSkinPerPoint", "points", 6),
         ("SKILL.BlankScaleStrengthPerPoint", "points", 6), ("SKILL.BlankScaleBrainsPerPoint", "points", 6),
         ("SKILL.BlankScaleAgilityPerPoint", "points", 6),
@@ -316,7 +316,7 @@ def content_fixture():
               "max_hp_ratio": q("ratio", 0)}
     deliveries = {
         "ground": ("area", {"mode": "GroundPoint", "range": q("cm", 400)},
-                   [{"op": "ground_impact", "radius": q("cm", 150), "inner_radius": q("cm", 80), "outer_ratio": q("ratio", 0.5),
+                   [{"op": "ground_impact", "radius": q("cm", 150), "inner_radius": q("cm", 80),
                      "delay": q("s", 0.25)}, damage]),
         "directional": ("projectile", {"mode": "DirectionProjectile", "range": q("cm", 350), "projectile_radius": q("cm", 15),
                                        "projectile_speed": q("cm/s", 900)}, [damage]),

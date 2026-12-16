@@ -311,4 +311,36 @@ bool FLDPresentedModelPickingTest::RunTest(const FString& Parameters)
     }
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSnapThreatPriorityTest, "Lockdown.Rules.DemoControlFeel.SnapThreatPriority",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// P1-B 空地吸附威胁优先级: among snap candidates nearly as near as the nearest (within 15 degrees of its angle), an enemy
+// carrier beats an enemy contender, who beats the boss, who beats any other camp member; a farther one never jumps the queue.
+bool FLDSnapThreatPriorityTest::RunTest(const FString& Parameters)
+{
+    using namespace LDModelPicking;
+    const auto Rad = [](double Degrees) { return FMath::DegreesToRadians(Degrees); };
+    const auto Candidate = [](double Angle, ESnapThreat Threat)
+    {
+        FSnapCandidate Row;
+        Row.Angle = Angle;
+        Row.Threat = Threat;
+        Row.Handle = FGuid::NewGuid();
+        return Row;
+    };
+    TestEqual(TEXT("No candidates, no pick"), PickSnapCandidate(TConstArrayView<FSnapCandidate>()), int32(INDEX_NONE));
+    const TArray<FSnapCandidate> Crowd = {Candidate(Rad(1.), ESnapThreat::Camp), Candidate(Rad(4.), ESnapThreat::Boss),
+        Candidate(Rad(6.), ESnapThreat::Contender), Candidate(Rad(9.), ESnapThreat::Carrier)};
+    TestEqual(TEXT("A carrier within the window wins over a nearer contender, boss and camp member"), PickSnapCandidate(Crowd), 3);
+    const TArray<FSnapCandidate> NoCarrier = {Crowd[0], Crowd[1], Crowd[2]};
+    TestEqual(TEXT("Then a contender over the boss"), PickSnapCandidate(NoCarrier), 2);
+    const TArray<FSnapCandidate> BossAndCamp = {Crowd[0], Crowd[1]};
+    TestEqual(TEXT("Then the boss over a camp member"), PickSnapCandidate(BossAndCamp), 1);
+    const TArray<FSnapCandidate> FarCarrier = {Candidate(Rad(1.), ESnapThreat::Camp), Candidate(Rad(16.5), ESnapThreat::Carrier)};
+    TestEqual(TEXT("A carrier 15 degrees or more past the nearest does not jump the queue"), PickSnapCandidate(FarCarrier), 0);
+    const TArray<FSnapCandidate> TwoContenders = {Candidate(Rad(5.), ESnapThreat::Contender), Candidate(Rad(2.), ESnapThreat::Contender)};
+    TestEqual(TEXT("Of equal threats the nearer wins"), PickSnapCandidate(TwoContenders), 1);
+    return true;
+}
 #endif

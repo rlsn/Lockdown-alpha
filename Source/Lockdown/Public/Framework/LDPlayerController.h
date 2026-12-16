@@ -213,6 +213,10 @@ public:
     // True when an armed entry or AttackMove should show its world aim preview and CastAim cursor: suppressed during a
     // < 0.18s keyboard QuickCast tap, and shown once held >= 0.18s (or whenever armed via non-QuickCast / HUD click).
     bool ShouldShowArmedPreview() const;
+    // P1-B: a quick tap (released under QuickCastHoldPreviewSeconds) of a ground skill flashes where it lands for
+    // LDOrderRules::TapImprintSeconds: the planned point (LDOrderRules::GroundCastPlan: the click, or the range's rim) and whether
+    // the body walks there first; OutShare is how much of the flash has passed (0..1). False once it is over or without one.
+    bool ReadTapImprint(FVector& OutPointCm, ELDCombatEntry& OutEntry, bool& bOutApproach, float& OutShare) const;
     // The armed skill last cancelled without a cast (a right click, S, Back, a menu, a new life) and how many were: the
     // HUD flashes that slot once per cancel.
     uint32 GetArmedCancelSerial() const { return ArmedCancelSerial; }
@@ -419,13 +423,30 @@ private:
         double PressSec=0.;
     };
     FQuickCastSlotHold QuickCastHolds[3];
+    // The newest ground-point cast order sent (its Direct sequence, entry and aimed point), and a tap's landing flash.
+    struct FLastGroundCast
+    {
+        uint64 Sequence=0;
+        ELDCombatEntry Entry=ELDCombatEntry::None;
+        FVector PointCm=FVector::ZeroVector;
+    };
+    FLastGroundCast LastGroundCast;
+    struct FTapImprint
+    {
+        ELDCombatEntry Entry=ELDCombatEntry::None;
+        FVector PointCm=FVector::ZeroVector;
+        bool bApproach=false;
+        double AtSeconds=0.;
+    };
+    FTapImprint TapImprint;
+    void NoteTapImprint(ELDCombatEntry Entry, const FVector& PointCm);
     static int32 QuickCastSlotIndex(ELDCombatEntry Entry);
     bool IsQuickCastHolding(ELDCombatEntry Entry, double* OutPressSec=nullptr) const;
     bool HasAnyQuickCastHold() const;
     bool HasPreviewedQuickCastHold() const;
-    // Right-click during mixed overlaps cancels only >= 0.18s previewed holds (and any unheld manual aim), keeping newer
-    // < 0.18s taps alive and restoring ArmedEntry from remaining holds; true if any QuickCast hold was cancelled.
-    bool CancelPreviewedQuickCastHolds();
+    // A right click while any Q/W/E key is held (P1-B, user-approved: however briefly) cancels every held QuickCast press and
+    // any unheld manual aim, so no held key fires on its release; true if any QuickCast hold was cancelled.
+    bool CancelQuickCastHolds();
     void ClearQuickCastHold(ELDCombatEntry Entry);
     void ClearAllQuickCastHolds();
     void SyncArmedEntryFromQuickCastHolds();

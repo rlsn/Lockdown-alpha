@@ -6,6 +6,7 @@
 #include "Combat/LDCombatControlRules.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatPreInput.h"
+#include "Combat/LDSkillCraft.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
@@ -52,6 +53,98 @@ bool FLDControlFeelHeldMoveTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A non-finite clock or point repeats nothing"),
         ShouldRepeatHeldMove(NaN, 10.0, Sent, Far) || ShouldRepeatHeldMove(20.0, NaN, Sent, Far)
         || ShouldRepeatHeldMove(20.0, 10.0, Sent, FVector(NaN, 0, 0)));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDControlFeelKnockbackOrderHoldTest, "Lockdown.Rules.DemoControlFeel.KnockbackOrderHold",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// P1-A: a spatial order a push left unplannable waits mid-air, then is tried in the first pass after the landing; an intent
+// older than the fresh window is refused instead of executed late.
+bool FLDControlFeelKnockbackOrderHoldTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOrderRules;
+    const int64 Since = 10000;
+    TestTrue(TEXT("Still off its feet within the window: the order waits, never steering the body"),
+        AirborneOrderStep(true, Since, Since) == EAirborneOrder::Hold
+        && AirborneOrderStep(true, Since, Since + KnockbackOrderFreshMs) == EAirborneOrder::Hold);
+    TestTrue(TEXT("Landed: the newest held order is tried in that same pass"), AirborneOrderStep(false, Since, Since + 1) == EAirborneOrder::Retry);
+    TestTrue(TEXT("Still in the air past the window: it is tried (and refused) instead of waiting on"),
+        AirborneOrderStep(true, Since, Since + KnockbackOrderFreshMs + 1) == EAirborneOrder::Retry);
+    TestTrue(TEXT("Only an order at most the window old is fresh"), AirborneOrderFresh(Since, Since + KnockbackOrderFreshMs)
+        && !AirborneOrderFresh(Since, Since + KnockbackOrderFreshMs + 1) && !AirborneOrderFresh(Since, Since - 1));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDControlFeelGroundOverreachTest, "Lockdown.Rules.DemoControlFeel.GroundOverreach",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// P1-B 地面投掷超射程规则 (拍板项 1): the one rule the server's CastPoint admission and the owner's aim preview share, the
+// precise-placement judgement by effect op, and the overreach byte the order carries.
+bool FLDControlFeelGroundOverreachTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOrderRules;
+    const FVector Foot(100., 200., 50.);
+    const double Range = 650.;
+    const FVector Near = Foot + FVector(300., 400., 30.);   // 500 cm away
+    const FVector Far = Foot + FVector(600., 800., -20.);   // 1000 cm away
+    FVector Out;
+    TestTrue(TEXT("Within range every rule lands on the clicked point"),
+        GroundCastPlan(Foot, Near, Range, ELDGroundOverreach::Smart, false, Out) == EGroundCast::InReach && Out.Equals(Near)
+        && GroundCastPlan(Foot, Near, Range, ELDGroundOverreach::ClampAll, true, Out) == EGroundCast::InReach && Out.Equals(Near)
+        && GroundCastPlan(Foot, Near, Range, ELDGroundOverreach::ApproachAll, false, Out) == EGroundCast::InReach && Out.Equals(Near));
+    TestTrue(TEXT("Smart: a bombardment beyond range casts at once on the rim toward the click"),
+        GroundCastPlan(Foot, Far, Range, ELDGroundOverreach::Smart, false, Out) == EGroundCast::ClampToRange
+        && FMath::IsNearlyEqual(FVector::Dist2D(Foot, Out), Range, 1e-6)
+        && FVector(Out - Foot).GetSafeNormal2D().Equals(FVector(Far - Foot).GetSafeNormal2D(), 1e-9)
+        && FMath::IsNearlyEqual(Out.Z, Foot.Z));
+    TestTrue(TEXT("Smart: a wall, mine, tape or stake beyond range walks in and keeps the clicked point"),
+        GroundCastPlan(Foot, Far, Range, ELDGroundOverreach::Smart, true, Out) == EGroundCast::Approach && Out.Equals(Far));
+    TestTrue(TEXT("ClampAll casts even a precise placement on the rim"),
+        GroundCastPlan(Foot, Far, Range, ELDGroundOverreach::ClampAll, true, Out) == EGroundCast::ClampToRange
+        && FMath::IsNearlyEqual(FVector::Dist2D(Foot, Out), Range, 1e-6));
+    TestTrue(TEXT("ApproachAll walks every ground skill in"),
+        GroundCastPlan(Foot, Far, Range, ELDGroundOverreach::ApproachAll, false, Out) == EGroundCast::Approach && Out.Equals(Far));
+    TestTrue(TEXT("The walk-in rule follows the setting and the placement alone"),
+        !GroundOverreachApproaches(ELDGroundOverreach::Smart, false) && GroundOverreachApproaches(ELDGroundOverreach::Smart, true)
+        && !GroundOverreachApproaches(ELDGroundOverreach::ClampAll, true) && GroundOverreachApproaches(ELDGroundOverreach::ApproachAll, false));
+
+    ELDGroundOverreach Read = ELDGroundOverreach::ClampAll;
+    TestTrue(TEXT("Every known overreach byte reads back"), ReadGroundOverreach(0, Read) && Read == ELDGroundOverreach::Smart
+        && ReadGroundOverreach(2, Read) && Read == ELDGroundOverreach::ApproachAll);
+    TestTrue(TEXT("An unknown overreach byte is refused and read as Smart"),
+        !ReadGroundOverreach(uint8(ELDGroundOverreach::Count), Read) && Read == ELDGroundOverreach::Smart && !ReadGroundOverreach(200, Read));
+    FLDSpatialOrderRequest Cast;
+    Cast.Identity.Order = 1;
+    Cast.Kind = ELDSpatialOrderKind::CastPoint;
+    Cast.GroundOverreach = uint8(ELDGroundOverreach::ApproachAll);
+    TestTrue(TEXT("A ground cast order carries a known overreach rule"), Cast.HasValidShape());
+    Cast.GroundOverreach = uint8(ELDGroundOverreach::Count);
+    TestFalse(TEXT("A ground cast order with an unknown overreach rule is malformed"), Cast.HasValidShape());
+    FLDSpatialOrderRequest Move;
+    Move.Identity.Order = 1;
+    Move.Kind = ELDSpatialOrderKind::MoveGround;
+    Move.GroundOverreach = uint8(ELDGroundOverreach::ClampAll);
+    TestFalse(TEXT("Only a ground cast order may carry an overreach rule"), Move.HasValidShape());
+    FLDSpatialOrderRequest Other = Cast;
+    Other.GroundOverreach = uint8(ELDGroundOverreach::ClampAll);
+    Cast.GroundOverreach = uint8(ELDGroundOverreach::Smart);
+    TestFalse(TEXT("A replayed order with another overreach rule is not the same terms"), Other.SameTerms(Cast));
+
+    const auto Effects = [](std::initializer_list<ELDDemoEffectOp> Ops)
+    {
+        TArray<FLDDemoEffectDefinition> Rows;
+        for (const ELDDemoEffectOp Op : Ops) { Rows.AddDefaulted_GetRef().Opcode = uint16(Op); }
+        return Rows;
+    };
+    TestTrue(TEXT("A wall, a mine, a tape and a link stake are precise placements"),
+        LDSkillCraft::PrecisePlacement(Effects({ELDDemoEffectOp::GroundImpact, ELDDemoEffectOp::Damage, ELDDemoEffectOp::Bag}))
+        && LDSkillCraft::PrecisePlacement(Effects({ELDDemoEffectOp::ContactTrap}))
+        && LDSkillCraft::PrecisePlacement(Effects({ELDDemoEffectOp::Tape}))
+        && LDSkillCraft::PrecisePlacement(Effects({ELDDemoEffectOp::LinkLine})));
+    TestFalse(TEXT("An impact, a lasting zone or a ground mark casts at the rim"),
+        LDSkillCraft::PrecisePlacement(Effects({ELDDemoEffectOp::GroundImpact, ELDDemoEffectOp::Damage, ELDDemoEffectOp::Zone,
+            ELDDemoEffectOp::ZoneDamage, ELDDemoEffectOp::ZoneSlow, ELDDemoEffectOp::GroundMark, ELDDemoEffectOp::Knockback})));
     return true;
 }
 
@@ -675,7 +768,9 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         PC->CancelArmedCombat();
         const uint32 CancelBase = PC->GetArmedCancelSerial();
 
-        // (b) < 0.18s tap + mid-tap right-click does NOT cancel the QuickCast, hides preview during tap, and fires on release.
+        // (b) P1-B (user-approved 2026-12-16, PHASE1_DIRECTIVE P1-B 1 "根治 <0.18s 右键假取消"): a right click while the key is still
+        // held cancels the press however short the hold (here 60 ms, under the 0.18s preview): the release then sends nothing.
+        // The old rule kept a < 0.18s tap alive through the right click and cast it on release; this assertion replaces it.
         PC->QuickCastTestClockSec = 10.00;
         PC->PressSkill(ELDCombatEntry::Q);
         TestTrue(TEXT("PressSkill arms QuickCast hold while suppressing < 0.18s preview"),
@@ -683,10 +778,16 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
             && !PC->ShouldShowArmedPreview());
         PC->QuickCastTestClockSec = 10.06; // 60ms < 180ms
         PC->V05Pressed(TEXT("Navigate"));
-        TestTrue(TEXT("Mid-tap (< 0.18s) right-click kiting keeps QuickCast alive without cancelling"),
-            PC->IsQuickCastHolding(ELDCombatEntry::Q) && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::Q
-            && PC->GetArmedCancelSerial() == CancelBase);
+        TestTrue(TEXT("A right click during a < 0.18s hold cancels it at once and flashes its slot"),
+            !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed) && PC->GetArmedCancelSerial() == CancelBase + 1
+            && PC->GetArmedCancelEntry() == ELDCombatEntry::Q);
         PC->QuickCastTestClockSec = 10.09; // 90ms < 180ms
+        PC->ReleaseSkill(ELDCombatEntry::Q);
+        TestEqual(TEXT("Releasing the cancelled < 0.18s hold sends nothing"), PC->NextDirectSequence, uint64(0));
+        // A < 0.18s tap with no right click still fires on its release.
+        PC->QuickCastTestClockSec = 10.20;
+        PC->PressSkill(ELDCombatEntry::Q);
+        PC->QuickCastTestClockSec = 10.26; // 60ms < 180ms
         PC->ReleaseSkill(ELDCombatEntry::Q);
         TestTrue(TEXT("Releasing < 0.18s tap fires the skill request immediately"),
             !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed) && PC->NextDirectSequence == 1);
@@ -698,7 +799,7 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Holding >= 0.18s reveals the world aim indicator"), PC->ShouldShowArmedPreview());
         PC->V05Pressed(TEXT("Navigate"));
         TestTrue(TEXT("Right-click during >= 0.18s hold explicitly cancels QuickCast and increments ArmedCancelSerial"),
-            !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed) && PC->GetArmedCancelSerial() == CancelBase + 1);
+            !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed) && PC->GetArmedCancelSerial() == CancelBase + 2);
         PC->QuickCastTestClockSec = 20.30;
         PC->ReleaseSkill(ELDCombatEntry::Q);
         TestEqual(TEXT("Releasing key after >= 0.18s right-click cancel sends nothing"), PC->NextDirectSequence, uint64(1));
@@ -764,21 +865,26 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Self skill clears stale unheld ArmedEntry instead of leaving it armed"),
             PC->NextDirectSequence == 7 && !PC->ReadArmedCombatEntry(Armed));
 
-        // (e) Mixed-duration overlap: hold Q 230ms (>= 180ms), press W, right-click 30ms later -> cancels Q only, keeps W tap alive!
+        // (e) P1-B (user-approved, as (b)): mixed-duration overlap: hold Q 230ms (>= 180ms), press W, right-click 30ms later ->
+        // cancels both held presses (the W tap included, which the old rule kept alive); neither release fires.
         PC->QuickCastTestClockSec = 50.00;
         PC->PressSkill(ELDCombatEntry::Q);
         PC->QuickCastTestClockSec = 50.23; // Q held 230ms >= 180ms
         PC->PressSkill(ELDCombatEntry::W);
         PC->QuickCastTestClockSec = 50.26; // Q at 260ms (>= 180ms), W at 30ms (< 180ms)
         PC->V05Pressed(TEXT("Navigate"));
-        TestTrue(TEXT("Mixed-duration right-click cancels >= 0.18s Q hold while preserving < 0.18s W tap"),
-            !PC->IsQuickCastHolding(ELDCombatEntry::Q) && PC->IsQuickCastHolding(ELDCombatEntry::W)
-            && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::W && !PC->ShouldShowArmedPreview());
+        TestTrue(TEXT("Mixed-duration right-click cancels the >= 0.18s Q hold and the < 0.18s W tap alike"),
+            !PC->IsQuickCastHolding(ELDCombatEntry::Q) && !PC->IsQuickCastHolding(ELDCombatEntry::W)
+            && !PC->ReadArmedCombatEntry(Armed) && !PC->ShouldShowArmedPreview());
         PC->QuickCastTestClockSec = 50.29;
         PC->ReleaseSkill(ELDCombatEntry::Q);
-        TestEqual(TEXT("Releasing cancelled Q sends nothing"), PC->NextDirectSequence, uint64(7));
         PC->ReleaseSkill(ELDCombatEntry::W);
-        TestTrue(TEXT("Releasing preserved W tap fires W"),
+        TestEqual(TEXT("Releasing the cancelled Q and W sends nothing"), PC->NextDirectSequence, uint64(7));
+        PC->QuickCastTestClockSec = 50.40;
+        PC->PressSkill(ELDCombatEntry::W);
+        PC->QuickCastTestClockSec = 50.45;
+        PC->ReleaseSkill(ELDCombatEntry::W);
+        TestTrue(TEXT("A fresh W tap after the cancel fires W"),
             PC->NextDirectSequence == 8 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
 
         // (f) Unresolvable elevation aim (e.g. pointer off-viewport) on release sends Missing through confirmation path,

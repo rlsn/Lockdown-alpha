@@ -103,6 +103,10 @@ namespace LDHUDStyle
     inline const FLinearColor DamageTaken(1.f,.36f,.30f);
     // A critical hit's number and word (LDBroadcast::Gold).
     inline const FLinearColor DamageCritical=FLinearColor(FColor(0xFF,0xD2,0x3D));
+    // P1-E: the death recap's 【致命】 diamond beside the last hit's ledger bar.
+    inline const FLinearColor RecapFatal=FLinearColor(FColor(0xFF,0x2A,0x3A));
+    // P1-E: the high-contrast amber of a 折算 badge (LDHUD::FoldBadge) in a formula line and the skill popup's corner chip.
+    inline const FLinearColor FoldAmber=FLinearColor(FColor(0xFF,0xB3,0x1A));
     inline const FLinearColor Heal(.45f,.95f,.50f);
     inline const FLinearColor ShieldGain(.45f,.90f,1.f);
     inline const FLinearColor ExperienceGain(.80f,.66f,1.f);

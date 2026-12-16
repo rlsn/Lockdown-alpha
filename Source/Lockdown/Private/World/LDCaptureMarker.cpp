@@ -8,12 +8,58 @@
 
 namespace
 {
-    // Presentation-only ring dimensions; they do not change the approved capture radius or any rule.
+    // Presentation-only ring dimensions; they do not change the approved capture radius or any rule. The ring is laid inside
+    // its radius (P1-C): its painted outer edge is the approved circle itself.
     constexpr int32 LDCaptureMarkerSegments = 48;
     constexpr double LDCaptureMarkerWidthCm = 24.;
     constexpr double LDCaptureMarkerHeightCm = 2.;
     constexpr double LDCaptureMarkerLiftCm = .3;
     constexpr double LDCaptureMarkerJointOverlap = 1.04;
+    // The engine cube's half extent (cm) the chords scale from.
+    constexpr double LDCaptureMarkerCubeHalfCm = 50.;
+}
+
+bool LDGroundRing::ChordTransforms(double RadiusCm, TArray<FTransform>& Out)
+{
+    Out.Reset();
+    if (!FMath::IsFinite(RadiusCm) || RadiusCm <= LDCaptureMarkerWidthCm) { return false; }
+    // Each chord's outer face ends on the approved circle (its joints overlap slightly so the line reads as closed), so no
+    // painted point lies outside RadiusCm and the band runs inward from it (its centre line about RadiusCm - width / 2).
+    const double Step = UE_DOUBLE_TWO_PI / LDCaptureMarkerSegments;
+    const double HalfLength = RadiusCm * FMath::Sin(Step * .5) * LDCaptureMarkerJointOverlap;
+    const double Outer = FMath::Sqrt(FMath::Max(0., RadiusCm * RadiusCm - HalfLength * HalfLength));
+    const double Mid = Outer - LDCaptureMarkerWidthCm * .5;
+    const FVector Scale(HalfLength * 2. / (2. * LDCaptureMarkerCubeHalfCm), LDCaptureMarkerWidthCm / (2. * LDCaptureMarkerCubeHalfCm),
+        LDCaptureMarkerHeightCm / (2. * LDCaptureMarkerCubeHalfCm));
+    Out.Reserve(LDCaptureMarkerSegments);
+    for (int32 Index = 0; Index < LDCaptureMarkerSegments; ++Index)
+    {
+        const double Angle = Step * (Index + .5);
+        const FVector Local(FMath::Cos(Angle) * Mid, FMath::Sin(Angle) * Mid, LDCaptureMarkerLiftCm + LDCaptureMarkerHeightCm * .5);
+        Out.Add(FTransform(FRotator(0., FMath::RadiansToDegrees(Angle) + 90., 0.), Local, Scale));
+    }
+    return true;
+}
+
+double LDGroundRing::OuterEdgeCm(TConstArrayView<FTransform> Chords)
+{
+    double Farthest = 0.;
+    for (const FTransform& Chord : Chords)
+    {
+        for (const double X : {-LDCaptureMarkerCubeHalfCm, LDCaptureMarkerCubeHalfCm})
+        {
+            for (const double Y : {-LDCaptureMarkerCubeHalfCm, LDCaptureMarkerCubeHalfCm})
+            {
+                Farthest = FMath::Max(Farthest, FVector(Chord.TransformPosition(FVector(X, Y, 0.))).Size2D());
+            }
+        }
+    }
+    return Farthest;
+}
+
+double LDGroundRing::BandCentreCm(double RadiusCm)
+{
+    return FMath::Max(0., RadiusCm - LDCaptureMarkerWidthCm * .5);
 }
 
 UInstancedStaticMeshComponent* LDGroundRing::Create(AActor& Owner, FName Name)
@@ -33,19 +79,10 @@ UInstancedStaticMeshComponent* LDGroundRing::Create(AActor& Owner, FName Name)
 
 bool LDGroundRing::Lay(UInstancedStaticMeshComponent* Ring, double RadiusCm)
 {
-    if (!Ring || !Ring->GetStaticMesh() || !FMath::IsFinite(RadiusCm) || RadiusCm <= LDCaptureMarkerWidthCm) { return false; }
+    TArray<FTransform> Chords;
+    if (!Ring || !Ring->GetStaticMesh() || !ChordTransforms(RadiusCm, Chords)) { return false; }
     Ring->ClearInstances();
-    // Chords whose ends lie on the approved circle; each joint overlaps slightly so the line reads as closed.
-    const double Step = UE_DOUBLE_TWO_PI / LDCaptureMarkerSegments;
-    const double Chord = 2. * RadiusCm * FMath::Sin(Step * .5);
-    const double Mid = RadiusCm * FMath::Cos(Step * .5);
-    for (int32 Index = 0; Index < LDCaptureMarkerSegments; ++Index)
-    {
-        const double Angle = Step * (Index + .5);
-        const FVector Local(FMath::Cos(Angle) * Mid, FMath::Sin(Angle) * Mid, LDCaptureMarkerLiftCm + LDCaptureMarkerHeightCm * .5);
-        const FVector Scale(Chord * LDCaptureMarkerJointOverlap / 100., LDCaptureMarkerWidthCm / 100., LDCaptureMarkerHeightCm / 100.);
-        Ring->AddInstance(FTransform(FRotator(0., FMath::RadiansToDegrees(Angle) + 90., 0.), Local, Scale));
-    }
+    for (const FTransform& Chord : Chords) { Ring->AddInstance(Chord); }
     return true;
 }
 
@@ -83,8 +120,8 @@ UNiagaraComponent* LDGroundRing::Glow(USceneComponent& Owner, UNiagaraComponent*
 
 void ALDCaptureMarker::ShowBand()
 {
-    // A circle not yet open keeps a quiet band; an open one glows in its state's ink.
-    if (Ring) { Band = LDGroundRing::Glow(*Ring, Band, Generation != 0, uint8(LDSliceVfx::ESystem::RingBand), Center, Radius, ColorFor(Shown), Shown == ELDCircleState::NotOpen ? 1.f : 2.2f); }
+    // A circle not yet open keeps a quiet band; an open one glows in its state's ink, on the band laid inside the radius.
+    if (Ring) { Band = LDGroundRing::Glow(*Ring, Band, Generation != 0, uint8(LDSliceVfx::ESystem::RingBand), Center, LDGroundRing::BandCentreCm(Radius), ColorFor(Shown), Shown == ELDCircleState::NotOpen ? 1.f : 2.2f); }
 }
 
 ALDCaptureMarker::ALDCaptureMarker()

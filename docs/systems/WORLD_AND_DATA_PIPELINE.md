@@ -28,6 +28,12 @@
 
 `LDSceneAuthoringLibrary::GameplayTraversalAudit` 在编辑器中读取实际碰撞、原生导航和角色胶囊，检查出入口、通道宽度、碰撞外扩和合法脚点路径。保存地图的回归入口是 `Lockdown.Rules.StaticScene.MapTraversal`。单出口区域计入诊断。窄通道以实际角色胶囊跨过导航连接处的结果为准。营地成员须具备原生地面支撑和落点净空，通往营地中心与旗杆的路径及失败坐标由营地审计单独记录。旗杆与出生点的路径仍是开局必要条件。
 
+坡道视线双向对称（P1-D）：审计从野外导航图找出所有高低连接（相邻两块导航多边形的支撑高度差不小于半个地形层 `LevelStepCm / 2`，不写坐标；较低一侧低于零的海岸算海岸坡道，如栈桥与海滩坡道），
+全部海岸连接加其余均匀抽样共 300 处，沿两块多边形中心连线及其左右 60 cm 三条线每 50 cm 取一个合法脚点（实际支撑、胶囊净空、落在野外导航上），
+相隔 100–400 cm、可直线走通（导航射线不断）且视线高处没有挡视线道具的两点，用玩法视线（射程按两端 SightGroundZ）A 看 B 与 B 看 A 的结果必须一致。
+不一致的点对记进 `Native.json` 的 `ramp_sight_asymmetries`（两端坐标与 SightGroundZ、两向射程、两向结果，以及统一射程下的两向结果，用来区分地图接缝与代码不对称），
+`Lockdown.Rules.StaticScene.MapTraversal` 要求它为空，并要求实际采到点对（`ramp_sight_pairs`）与海岸点对（`ramp_sight_coastal_pairs`）。发现不对称时报告位置，不擅自改地图。
+
 公共休息室、野外与终局战场共用唯一地面与连接：
 - **休息室定位点**（不进入野外随机出生池）：`rest_spawn_0..7`、`rest_service_1..3`（休息室布局与可达路径参考，服务本身均在工坊台内提交）。
 - **终局定位点**（摆在野外街道上）：入场口 `final_spawn_0..7`（每个座位一个，只管进场）、阵亡后自选的复活点 `final_respawn_0..4` 与交章点 `final_delivery_0`；终局地盘是主旗杆 `capture`；路线检查见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)。

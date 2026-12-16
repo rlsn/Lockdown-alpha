@@ -761,6 +761,9 @@ struct FLDDemoSlotParameters
     UPROPERTY() int64 StrengthPerPointP2 = 0;
     UPROPERTY() int64 BrainsPerPointP2 = 0;
     UPROPERTY() int64 AgilityPerPointP2 = 0;
+    // build_wall 筑墙 (SKILL.WallLengthCap): a wall's whole length grows with the skill's area to at most this share of its
+    // composed whole length (LDCombatSourceRules::WallLengthCap), so stacked area never seals a whole street.
+    UPROPERTY() int64 WallLengthCapBp = 0;
 
     // Slot 0..2 (Q, W, E); 0 for any other.
     int64 MinReuseMs(int32 Slot) const

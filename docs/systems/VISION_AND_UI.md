@@ -16,6 +16,11 @@
   休息期每帧在 `CoveragePrefillBudgetSeconds` 内按列序预采尚未缓存的列，结果与按需采样相同。
 - 移动与指令点击反馈、角色脚标、普攻前摇、投掷落点和下落预警、直线通道与预警、目标锁定提示由 Slate 世界提示层绘制。提示的位置、范围和时序读取现有客户端表现及授权帧，击中或落地结算仍由服务器决定。
 - 所有世界表现（回复球、造物、地面状态、飞行物）都经 `FLDWorldView` 裁剪后渲染，离开视野、拾取或到期立即移除。
+  **迷雾消隐剪影**（P1-D）：单位离开视野（隐藏通知，或新的整帧不再列出它，`LDObservedPresentation::LeavesSilhouette`）的那一帧，代理照旧移出 `Proxies` 并销毁，
+  血条、名牌、红圈、悬停与 64 px 吸附池（`PickPresentedUnit`，含 P1-B 的威胁优先级）和右键攻击都在同一帧找不到它；只在原地留一具不属于任何身体的冷灰蓝剪影
+  （`ULDHumanoidVisualComponent::LeaveFogSilhouette` → `ULDImpactFxSubsystem::FogSilhouette`，无纹理的 `bShell` 边光壳，见[特效手册](VFX.md)），
+  沿离开前最后一次显示的速度（上限 1000 cm/s）滑行 `LDHitVfx::FogSilhouetteSeconds` 0.25 s 后消失。滑行只外推离开前已授权的显示速度，不读离开后的任何位置；
+  阵亡照旧倒地，超时、重置、断线、结束与拒收的帧直接移除、不留剪影。剪影只是对象池里的姿态拷贝，任何选中、标签与目标查询都不读它。
   观察者自己的造物与飞行物（`ELDObservedFlightAccess::Own`）与自己的地面状态一样总可见；躺在地上的墙与封条看到中点或任一端即可见。
   造物/飞行物与地面状态代理移除时由 Relay 收回空闲池（隐藏、清掉特效与碰撞，复用时从新效果的首个样本开始），其余直接销毁。Relay 在世界关停时用 `IsShuttingDown()` 拦截迟到 RPC。
 - **锁定提示**：单位技能在前摇中锁定某人时，只有被锁定者本人的帧带 `IncomingLocks`，且施法者已在该帧 `Units` 中才下发；施法者不可见就不提示。
@@ -59,7 +64,7 @@
   扇区命中带中心死区与扇区间防误触缝隙（`RingStatAt`）。`ULDStatBar` 保存本次按住期间的正向草稿供菜单预览，松开按键将草稿并入已有加点队列；右键先退本次草稿的 1 点，没有草稿时走属性页同一套退点（休息规划窗或终局，跌破门槛再点一次确认）。输入被取消或匹配到新的局、生命或生死状态时清空草稿。`AllocationApplied` 用服务器回执驱动确认声和进度弧动画（弧到三档门槛为满，`LDBuildRingModel::FView::TierPoints` 三个刻度）；松开按键当帧立即释放命中，收束残影不阻塞世界点击。
 - **通知三层**（App Spec §7）：①屏幕中央是 `ULDHUD::PaintMoments`：阶段标题卡、本人 K.O.（`PendingKillSeats` 排队，标题卡打断的 K.O. 之后重播）与胜者时刻，同时只出一个。
   ②个人通道在操作条整列（`BandStackBox`）上方，`ULDHUD::PushNotice` 是唯一入口：构筑页、背包、加点与面板的回执和拒绝原因，升级、野外奖励、里程碑与游斗/接盘/掏兜、反应助攻和首局引导；
-  本人当前局、当前生命的技能拒绝由 `CombatReceiptSlotNotice` 解释，按实际绑定在个人通道显示。快施未选中目标走本地提示；主动取消不显示。保留槽位闪红及 `FLDAudioCueTracker::ObserveCombatRefusal` 的音效限频；新连锁只静默记进本机连锁图鉴；
+  本人当前局、当前生命的技能拒绝由 `CombatReceiptSlotNotice` 解释，按实际绑定在个人通道显示。快施未选中目标走本地提示；主动取消不显示。保留槽位闪红、槽顶两字快闪（P1-B）及 `FLDAudioCueTracker::ObserveCombatRefusal` 的闷阻音限频（120 ms）；新连锁只静默记进本机连锁图鉴；
   最多四行，新行在最下，满了按 `LDHUD::LaneEvictIndex` 让位（保留级：普通与牌行 0、得到 1、里程碑 2、拒绝 3、首局引导 4；最低一级最旧的先走，最低一级高于新行时新行不出），同一行重复计数（×N）并挪到最新一行；构筑页四处 `Notify` 经 `PushBuildNotice`，「没有提交」行（`LDHUD::NoticeIsRefusal`）按拒绝色调、停留 4 秒；引线色按语义（橙=得到可用的、金=里程碑、红=拒绝，首局引导是键帽）。
   ③右上事件流 `LDHUD::FEventFeed` 只收公开事件：本人击杀不进本机事件流，反应助攻只经 `AssistPrompts` 交给②；事件流已用本人口吻说出的野外奖励（`LDHUD::FieldRewardInFeed`：外卖、老板、挂牌、喷漆小旗、擂台）不再进②；本人的那一行等本人回执到了再补上实际属性点。
   角色头顶只画伤害数字与命中词，升级只剩脚下光圈（`ULDWorldFeedback` 不画横幅）。胜者时刻期间三层与阵亡画面让位（`ULDHUD::WinnerMomentActive` 读 `ALDPlayerController::ActiveWinnerMoment`）。
@@ -122,6 +127,11 @@
   对手只看到你的投送方式与元素（`FLDObservedActivesView::Elements`），看不到构筑牌；只有死亡回放的致命一行（`FLDDeathRecapView::FatalCards`，只发给死者）写出完整组合。
 - **承伤时间线的数据**：服务器在提交命中处（`ALDCombatDirector::RecapHitCommitted`）记下每次命中的护盾吸收与命中后的生命、护盾，在 `CommitControl` 记下别人落到身上的硬控与击退（`RecapControlCommitted`，翻滚掉的击退不算）；死亡锁定时 `LDDamageRecap::Timeline` 取同一 15 秒窗口，随 `FLDDeathRecapView::Hits/Controls/MaxHealthP2` 只经 `ClientDeathRecap` 发给死者。
   上限：命中 48 个（同一攻击者同一来源 250 毫秒内并成一根，仍超出就按攻击者并、再把合并窗口翻倍，数值总和不变），控制 12 个；一次死亡约 4 KB。施控者既没在窗口里打过死者、也不是助攻者时不写名字。
+- **诚实血盾死因账本**（P1-E）：`LDDamageRecap::Summarize` 给死因的每一行带上账目——`FLDDamageLine::HealthLostP2` 是这些命中真实扣掉的生命（致命一击的溢出不算），`ShieldBrokenP2` 是它们从护盾池里打掉的量（减免前）；别处的伤害清单（本局合计、构筑统计、结算席位）这两项为 −1（不知道）。同一次死亡各行的扣血之和就是死者窗口开始时的生命（窗口里没回血时），绝不会因溢出超过它。
+  这两项只随 `FLDDeathRecapView` 经 `ClientDeathRecap` 发给死者本人（`ValidateLines` 拒收负值或扣血大于伤害的行），日志 `LD_DEATH_RECAP` 记 `health_lost_p2` / `shield_broken_p2`。
+  阵亡页的攻击者行（`LDHUD::DeathRecap` → `LDRecapChain::Fill`，沿用原有图标链风格）在该攻击者合计后嵌一条 72×8 px（20 px 图标时，随字号缩放）的双轨微条：上轨青色破盾、下轨红色实扣生命，两轨同一刻度（死者生命上限，窗口里打掉的更多时取更多）；时间线最后一刀的攻击者在微条旁加亮红「◆致命」菱标；标题在护盾吸收后加「实扣生命 N」。旧格式（无账目）的行照旧显示、不画微条。
+- **折算角标**（P1-E）：千斤重锤与先出手同装（`CARDS.MalletHandsShare` 25%）、同名牌第 2 张起（`CARDS.DuplicateCopyShare` 65%，配方要求的张数整张算）时，公式文字里挂高对比琥珀角标 `LDHUD::FoldBadge`：「【折算 ×25% → 折算后终值】」「【折算 ×65% → 合计 ×1.65】」，`FormulaRuns` 把它读成一段 `ECardInk::Fold`。局内技能悬停弹窗（非冻结页）的算式行用富文本 `fold` 样式，名字行右上角另挂琥珀「折算 ×65%」小牌（`FLiveSkillTooltip::FoldCorner`，叠在名字行上，不占位）。
+  构筑页（冻结页）只在已有文字里加角标：卡牌悬停的叠加行与千斤重锤 / 先出手的公式行（`ULDWorkshop` 的 `CardInk` 给 `Fold` 琥珀色）、理论伤害拆解的千斤重锤与先出手明细（纯文字），装牌预览的改动行开头（`FCraftSlotPreview::Changes`）；不新增控件、不移动元素、不改配色。
 - **结算页**（`ULDResultReport`）：按 `1920×1080` 布局等比缩放；胜负与名次只读冻结的 `FLDResultView`。
   胜者时刻由 `ALDPlayerController::ActiveWinnerMoment` 判定，镜头推向冠军，画面下方显示胜者横幅，`Esc` 只跳过本机。
   随后直接显示积分榜、伤害与构筑对比。底部一条 UMG 动作：左边是离开 / 关闭房间、构筑蓝图与房主的「现在回房间」，
@@ -165,11 +175,30 @@
   - 飘字只给与自己有关的：受到的红、造成的暖白全尺寸、暴击金色；持续伤害按目标（自己受到的按来源）0.6 秒滚动合并成一个数，
     归属读拥有者本人的回执（`FLDCombatCueFacts::PeriodicDealtIds` / `PeriodicTakenSources`），别人互打不飘；反应名按目标合并成「名 ×N」；
     免疫 / 抵抗是血条旁的标签；命中字只留破盾、暴击、终结。
+    免疫 / 抵抗（`EventImmune` / `EventResisted`）带服务器侧来源（`FLDBodyCombatState::LastEventSource`，不上线）：有来源时只发给就是来源本人、或同一帧也看得见来源的观察者
+    （`LDObservation::HidesBodyEvent`，在 `FLDObserverLedger::Sample` 比较状态版本之前剔除，剔除不推进版本）；无来源的照旧随身体可见。被控者本人始终从自己的回执看到。
+  - 免控霸体的血条镀金框（P1-D，世界标签，不动冻结页面）：「急眼了」守护期或 ST-01 预算免控期内（公开 `CueFlags` 的 `ProtoAgencyGuard` / `ControlImmune`，
+    `LDObservation::HoldsControlImmunity`；本人读 `OwnProtoFlags`），头顶血条外框换成更宽的金框加金色光晕（`LDWorldLabels::BarFrameOf`，优先于 Boss 框与目标框，
+    `ImmuneFrameInk` / `ImmuneFrameGlow` / `ImmuneFrameWidth`）。身体上的琥珀外壳与脚下六边形底座见[特效手册](VFX.md)。
   - Phase 2E 构筑牌的本人提示（只读本人投影与本帧授权单位，不新增公开字段）：持「吨位碾压」时，头顶血条右侧给本人血量百分比高于其血量百分比的单位亮琥珀色「重锤」小标
     （`LDWorldLabels::PressesHealth`，与服务器同一条 `LDCombatSourceRules::HealthShareLeads`；只看授权血量，休整期不画）；「脑子转得快」命中后 3 s 优惠窗口内，
     另两个技能格沿边框绕两股青色电弧（`FLDCombatEntryView::QuickWitUntilMs` → `LDHUD::FActionView::bQuickWitArc`，画在冷却遮罩层上，不改操作条版式）；
     「手感火热」的瞄准预览加金色细刻线（`LDHUD::SweetSpotTicks`，与服务器 `InSweetSpot` 同一组比例）：方向弹道射程 65% 起每 60 cm 一道横刻线、地面投掷落点内圈 40% 金圈，
     自身范围技能不进入瞄准，改为在其前摇中或有单位进入外环 1.2 倍时脚下画 70% 与 100% 两道金圈；锁定技能不画，打到背身时只有命中时的金色暴击提示。
+  - 地面技能超射程预览（P1-B 拍板项 1，`ULDHUD::PaintWorldPreviews` 读 `LDOrderRules::GroundCastPlan` 与本机设置，与服务器订单同一规则）：锁射程时落点圈实心吸在
+    射程圆周、射程圈朝鼠标 30° 弧段加粗、落点到鼠标一根虚线杆；精准布置技走近时落点圈跟到圈外鼠标处，改为琥珀虚线圈（`HudOverreachAmber`）并画脚下到落点的步行虚线；
+    拖线墙与封条的按下点同样按此规则落点。快速施法秒按（没显示预览）松手后，落点闪 0.15 s 快印（走近时为琥珀虚线）。
+  - 瞄准圈只读服务器真值（P1-C 拍板项 2，`LDHUD::AimRadiiOf`）：落点圈（地面冲击，再加它留下的最大持续区域）、方向弹道的走廊半宽、快印半径与「手感火热」刻线
+    都取本人所有者视图的 `FLDCombatEntryView::AreaRadiusCm` / `ZoneRadiusCm` / `ProjectileRadiusCm`（服务器 `ReleaseGeometryOf`：牌、战术专精、大块头有威慑、越杀越大都已在内），
+    不再读静态技能行；本人身上的施法外观（`LDHUD::OwnCastView` 传入该技能的所有者视图）与别人看到的危险框（`ALDCombatDirector::PublicCastLook`）用同一组半径。
+  - 交章圈边界（P1-C）：地面圈（`LDGroundRing::Lay`，交章点、F3 卸货口、地盘等共用）24 cm 宽光环改为向内铺设，外沿严格等于下发的权威半径（`TURF.DeliveryRadiusCm` 250 时
+    中线约 238 cm，`ChordTransforms` / `OuterEdgeCm`，测试 `Lockdown.Rules.World.GroundRingInscribed`），发光粒子也落在光环中线（`BandCentreCm`）。
+    本人扛着徽章站在终局交章圈里、或扛着黑箱站在 F3 卸货口里时（`LDHUD::RimTether`，只读公开圈与本人脚下，只给本人画），地面画一根从脚下到圈心的细能量线；
+    离圈边不足 `HudRimWarnCm` 35 cm 时线变琥珀，面向本人的 60° 圈边弧段高频琥珀脉动；仍扛着却踏出圈的那一帧连线崩断（两截各自缩回并淡出 0.35 s，`FRimTetherWatch`），
+    交章完成、掉章或阵亡不崩断。声音见[音频与手感](AUDIO_AND_FEEL.md)。
+  - 操作条技能格（P1-B，画在冷却遮罩层上，不改操作条版式）：按键进了服务器预输入队列时边框呼吸金光、两段金色光带绕边旋转（`LDHUD::FSlotPrime`，
+    收到同一请求的后续回执或 `PrimedSeconds` 后收起）；服务端拒收时槽顶红底白字快闪 `RefusalFlashSeconds`（0.6 s）两字原因（`LDHUD::RefusalFlashLabel`：冷却 / 被控 / 缺劲，
+    其他拒绝取最贴近的两字，取消与协议类拒绝不闪），闷阻音见[音频与手感](AUDIO_AND_FEEL.md)。
   - 战斗中（5 秒内有过战斗事件）个人通道只放拒绝、里程碑、按键反馈与卡牌触发，得到类和首局提示等脱战后合成一行；事件流里自己的名字写橙色。
   - 普攻射程圈平时不画，有营地怪或选手进入射程 1.2 倍以内时淡入，攻击移动待命时照常。小地图 280 px，自己白圈加大箭头，对手是带描边的席位色圆点。
   - 比分条热点写全名；倒地席位写复活秒数，复活时刻是公开信息（`FLDPublicMatchView::Respawns`）。排行榜不透明底板加 40% 压暗，喷漆与徽章终局才画，

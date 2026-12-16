@@ -17,6 +17,8 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
+#include "NavigationSystem.h"
+#include "NavigationData.h"
 
 // A ground-point skill over the saved Demo world (native collision and navigation): open ground lands where aimed, a
 // block standing on the aim (its wall and its roof, which has standing room but no walk to it) lands short on legal
@@ -96,6 +98,54 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
         Canopy->SetActorLocation(Roof - FVector(0, 0, 18));
         TestFalse(TEXT("A lamp arm in the actual standing capsule still blocks that destination"),
             Registry->QueryGround(Registry->Revision(), StandingFoot, Capsule, Surface, UnderCanopy, Failure, Error));
+    }
+    {
+        // P1-A 界外磁吸贴边: the shore anchor follows the walk from the body toward the click to where it leaves the navmesh.
+        auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+        const ANavigationData* Data = Nav ? Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
+        if (!TestNotNull(TEXT("The saved Demo world has its navigation"), Data)) { return false; }
+        const double StepHeight = GetDefault<ALDCharacter>()->GetCharacterMovement()->MaxStepHeight;
+        FVector NavFrom = Caster;
+        LDPathSteering::VerticalNavPoint(*Data, Caster, StepHeight, NavFrom);
+        const FVector Far = Caster + Direction * 1.e5;
+        FVector Shore = FVector::ZeroVector, OnMesh = FVector::ZeroVector;
+        const bool bShore = LDPathSteering::ShoreAnchor(*Data, NavFrom, Far, Shore);
+        const FVector Run = FVector(Shore.X - Caster.X, Shore.Y - Caster.Y, 0.);
+        const double Lateral = FMath::Abs(Run.X * Direction.Y - Run.Y * Direction.X);
+        TestTrue(FString::Printf(TEXT("A click far past the world clamps along the walk toward it to where the navmesh ends (%.1f cm out, %.2f cm off the line)"),
+            Run.Size(), Lateral),
+            bShore && FVector::DotProduct(Run, Direction) > 0. && Run.Size() < 1.e5 - 1. && Lateral < 2.
+            && LDPathSteering::SameLayerNavPoint(*Data, Shore, 4., StepHeight, OnMesh));
+
+        // The sea under a pier: a registered floor far below the open ground the caster aims at has no navmesh of its own, so
+        // only the shore anchor answers, with the navmesh point over the click.
+        auto* SeaPart = SpawnBlock(FVector(Requested.X, Requested.Y, Caster.Z - 2500.), FVector(300, 300, 4));
+        AActor* Sea = SeaPart->GetOwner();
+        Sea->Tags.Add(TEXT("LDDemoTerrain"));
+        ON_SCOPE_EXIT
+        {
+            if (IsValid(Sea)) { Sea->Destroy(); }
+            FString Restore;
+            Registry->Rebuild(Restore);
+        };
+        if (!TestTrue(TEXT("The sea floor fixture binds: ") + Error, Registry->Rebuild(Error))
+            || !TestTrue(TEXT("The sea floor is registered terrain"), Registry->IsTerrainFloor(SeaPart))) { return false; }
+        const FVector SeaClick(Requested.X, Requested.Y, Caster.Z - 2500. + 4.);
+        TestFalse(TEXT("The sea floor has no navmesh on its own layer"),
+            LDPathSteering::SameLayerNavPoint(*Data, SeaClick, 500., StepHeight, OnMesh));
+        FLDLegalGround From, Clamped;
+        FLDCompletePath Route;
+        ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
+        if (!TestTrue(TEXT("The sea fixture's caster stands on legal ground: ") + Error,
+            Registry->QueryGround(Registry->Revision(), Caster, Capsule, Surface, From, Failure, Error))) { return false; }
+        const bool bPlanned = LDPathSteering::PlanRoute(*Registry, From, SeaClick, Surface, LDPathSteering::EGoal::Ground, Capsule,
+            Route, Clamped, Failure, Error);
+        const FVector Walked(Clamped.SurfaceCm.X - Caster.X, Clamped.SurfaceCm.Y - Caster.Y, 0.);
+        const double Along = FVector::DotProduct(Walked, Direction), Off = FMath::Abs(Walked.X * Direction.Y - Walked.Y * Direction.X);
+        TestTrue(FString::Printf(TEXT("A click on the sea under open ground walks toward it along the caster's line (%.1f cm along, %.1f cm off): %s"),
+            Along, Off, *Error),
+            bPlanned && Along > 0. && Along <= Aim + Capsule.GetCapsuleRadius() && Off < Capsule.GetCapsuleRadius()
+            && FMath::Abs(Clamped.SurfaceCm.Z - Caster.Z) < 100.);
     }
     {
         FLDLegalGround Start;
@@ -243,6 +293,38 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
         Move->SetMovementMode(MOVE_Falling);
         TestFalse(TEXT("An airborne body cannot use the walk-off recovery"),
             LDPathSteering::FindTerrainExit(*Registry, *Body, Caster, Surface, Exit));
+    }
+    {
+        // P1-A: a body the native movement left pressed a centimetre into a wall (its stance refused as Blocked) slides out
+        // of it with the contact-skin capsule instead of being locked where it stands.
+        FLDLegalGround Pavement;
+        ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
+        if (!TestTrue(TEXT("The pressed-body fixture starts on pavement"),
+            Registry->QueryGround(Registry->Revision(), Requested, Capsule, Surface, Pavement, Failure, Error))) { return false; }
+        const FVector Standing = Pavement.SurfaceCm + FVector(0, 0, Capsule.GetCapsuleHalfHeight() + 2.);
+        FActorSpawnParameters Spawn;
+        Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        auto* Body = World->SpawnActor<ALDCharacter>(Standing, FRotator::ZeroRotator, Spawn);
+        UBoxComponent* Wall = nullptr;
+        ON_SCOPE_EXIT { if (Body) { Body->Destroy(); } if (Wall) { Wall->GetOwner()->Destroy(); } };
+        if (!TestNotNull(TEXT("Body pressed against the wall"), Body)
+            || !TestTrue(TEXT("Approved capsule for the pressed-body fixture"), Body->ConfigureDemoMovement(*Content, Error))) { return false; }
+        auto* Move = Body->GetCharacterMovement();
+        Move->SetMovementMode(MOVE_Walking);
+        FHitResult Support;
+        FCollisionQueryParams Query = LDNativeGround::Query(*World);
+        Query.AddIgnoredActor(Body);
+        if (!TestTrue(TEXT("The pressed body stands on the pavement"), LDNativeGround::Sweep(*World, Support, Standing,
+            Standing - FVector(0, 0, 10), Capsule, Query) && Move->IsWalkable(Support))) { return false; }
+        Move->CurrentFloor.SetFromSweep(Support, Support.Distance, true);
+        // The wall's face stands 1 cm inside the body's radius, on its +Y side.
+        Wall = SpawnBlock(Standing + FVector(0, Capsule.GetCapsuleRadius() - 1. + 10., 0), FVector(120, 10, 120));
+        FLDLegalGround Exit;
+        TestFalse(TEXT("The pressed body's own stance is refused"),
+            Registry->QueryGround(Registry->Revision(), Body->GetNavAgentLocation(), Capsule, Surface, Exit, Failure, Error));
+        TestTrue(TEXT("A body pressed a centimetre into a wall walks off it with the thinner contact capsule"),
+            LDPathSteering::FindTerrainExit(*Registry, *Body, Requested + Direction * 100., Surface, Exit)
+            && Exit.SurfaceCm.Y < Pavement.SurfaceCm.Y - 1.);
     }
     // A 4 m block standing on the aim: its top is standing room the body cannot walk to, its sides are walls.
     auto* Box = SpawnBlock(Requested + FVector(0, 0, 200), FVector(90, 90, 200));

@@ -124,17 +124,14 @@ void ALDPlayerController::ClearQuickCastHold(ELDCombatEntry Entry)
     if (Index!=INDEX_NONE) { QuickCastHolds[Index]={}; }
 }
 
-bool ALDPlayerController::CancelPreviewedQuickCastHolds()
+bool ALDPlayerController::CancelQuickCastHolds()
 {
     static constexpr ELDCombatEntry SlotEntries[3]={ELDCombatEntry::Q,ELDCombatEntry::W,ELDCombatEntry::E};
-    const double NowSec=QuickCastClockSeconds();
     bool bCancelledQuickHold=false;
     for (int32 Index=0; Index<3; ++Index)
     {
-        if (!QuickCastHolds[Index].bHolding || (NowSec-QuickCastHolds[Index].PressSec)<QuickCastHoldPreviewSeconds)
-        {
-            continue;
-        }
+        // P1-B (user-approved): a hold of any length, a 0.02 s tap as much as a shown preview, is cancelled.
+        if (!QuickCastHolds[Index].bHolding) { continue; }
         const ELDCombatEntry Entry=SlotEntries[Index];
         QuickCastHolds[Index]={};
         LineAnchors[Index].Reset();
@@ -524,6 +521,7 @@ void ALDPlayerController::SendCombatAction(ELDCombatEntry Entry, const FLDCombat
             if (!NextCombatRequest(Entry,Aim,Request)) { return; }
             UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT point-cast-order match=%u life=%u sequence=%llu entry=%u queue=%d"),
                 Request.Generation,Request.Life,Request.DirectSequence,uint32(Entry),bQueue?1:0);
+            if (Mode==ELDDemoTargetMode::GroundPoint) { LastGroundCast={Request.DirectSequence,Entry,Point}; }
             Navigation->CastAtPoint(Request,Point,bQueue);
             return;
         }
@@ -674,7 +672,7 @@ void ALDPlayerController::PressSkill(ELDCombatEntry Entry)
     const bool bAimed=bHeld && LDPlayerOrdersDetail::IsArmedMode(Mode) && !LDCombatPreInput::FiresOnPress(Entry);
     const bool bQuick=Controls && Controls->GetQuickCast();
     // Keyboard QuickCast on an aimed skill: < 0.18s tap hides the preview and casts on release; >= 0.18s hold reveals the
-    // aim indicator and casts on release (right-click after >= 0.18s cancels without firing). Tracked per entry so
+    // aim indicator and casts on release (a right click while the key is held, however briefly, cancels without firing). Tracked per entry so
     // overlapping Q/W/E presses preserve every pending release-cast.
     const int32 HoldSlot=QuickCastSlotIndex(Entry);
     if (bQuick && bAimed && HoldSlot!=INDEX_NONE)
@@ -693,9 +691,44 @@ void ALDPlayerController::PressSkill(ELDCombatEntry Entry)
 
 void ALDPlayerController::ReleaseSkill(ELDCombatEntry Entry)
 {
-    if (!IsQuickCastHolding(Entry)) { return; }
+    double PressSec=0.;
+    if (!IsQuickCastHolding(Entry,&PressSec)) { return; }
+    const bool bTap=(QuickCastClockSeconds()-PressSec)<QuickCastHoldPreviewSeconds;
+    const uint64 SentBefore=NextDirectSequence;
     ClearQuickCastHold(Entry);
     ExecuteQuickCastAim(Entry);
+    // P1-B: a quick tap never showed its aim, so where its ground cast lands flashes once (LDOrderRules::TapImprintSeconds).
+    if (bTap && NextDirectSequence!=SentBefore && LastGroundCast.Sequence==NextDirectSequence && LastGroundCast.Entry==Entry)
+    { NoteTapImprint(Entry,LastGroundCast.PointCm); }
+}
+
+void ALDPlayerController::NoteTapImprint(ELDCombatEntry Entry, const FVector& PointCm)
+{
+    TapImprint={};
+    const bool bCurrentView=CombatView.Generation==OwnerState.Match && CombatView.Life==OwnerState.Life;
+    const FLDCombatEntryView* View=bCurrentView?LDPlayerOrdersDetail::FindEntry(CombatView,Entry):nullptr;
+    const auto* Body=Cast<ALDCharacter>(GetPawn());
+    if (!View || !Body || ELDDemoTargetMode(View->TargetMode)!=ELDDemoTargetMode::GroundPoint) { return; }
+    const FVector Foot=Body->GetActorLocation()-FVector(0,0,Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+    const ELDGroundOverreach Overreach=Controls?Controls->GetGroundOverreach():ELDGroundOverreach::Smart;
+    FVector Planned=PointCm;
+    TapImprint.bApproach=LDOrderRules::GroundCastPlan(Foot,PointCm,double(View->RangeCm),Overreach,View->bPrecisePlacement,Planned)
+        ==LDOrderRules::EGroundCast::Approach;
+    TapImprint.Entry=Entry;
+    TapImprint.PointCm=FVector(Planned.X,Planned.Y,PointCm.Z);
+    TapImprint.AtSeconds=FPlatformTime::Seconds();
+}
+
+bool ALDPlayerController::ReadTapImprint(FVector& OutPointCm, ELDCombatEntry& OutEntry, bool& bOutApproach, float& OutShare) const
+{
+    if (TapImprint.Entry==ELDCombatEntry::None) { return false; }
+    const double Age=FPlatformTime::Seconds()-TapImprint.AtSeconds;
+    if (Age<0. || Age>=LDOrderRules::TapImprintSeconds) { return false; }
+    OutPointCm=TapImprint.PointCm;
+    OutEntry=TapImprint.Entry;
+    bOutApproach=TapImprint.bApproach;
+    OutShare=float(Age/LDOrderRules::TapImprintSeconds);
+    return true;
 }
 
 void ALDPlayerController::SendCombatNow(ELDCombatEntry Entry, const FLDCombatTarget& Aim)

@@ -995,6 +995,53 @@ float LDHitVfx::GhostFade(const FGhosts& Ghosts, float AgeSeconds)
     return .88f * (1.f - AgeSeconds / Ghosts.Seconds);
 }
 
+LDHitVfx::FGhosts LDHitVfx::FogSilhouetteOf(float EffectScale)
+{
+    FGhosts G;
+    G.bShow = true;
+    G.bShell = true;
+    G.Seconds = FogSilhouetteSeconds;
+    G.Glow = FogSilhouetteGlow * (FMath::IsFinite(EffectScale) && EffectScale < 1.f ? .7f : 1.f);
+    return G;
+}
+
+FVector LDHitVfx::FogSilhouetteDrift(const FVector& LastVelocity)
+{
+    return LastVelocity.ContainsNaN() ? FVector::ZeroVector : LastVelocity.GetClampedToMaxSize(FogSilhouetteMaxSpeedCmPerSec);
+}
+
+LDHitVfx::FImmuneLook LDHitVfx::ImmuneLookOf(bool bOwnBody, float EffectScale)
+{
+    FImmuneLook Look;
+    if (!FMath::IsFinite(EffectScale) || EffectScale <= 0.f) { return Look; }
+    const float Dim = (bOwnBody ? 1.f : ImmuneOtherDim) * FMath::Clamp(EffectScale, .45f, 1.f);
+    Look.bShow = true;
+    Look.PulseSeconds = .25f;
+    Look.Shell.bShow = true;
+    Look.Shell.bShell = true;
+    Look.Shell.Seconds = .5f;
+    Look.Shell.Glow = LDHitVfxDetail::Hot(ImmuneAmber, 2.2f) * Dim;
+    Look.BaseMask = EMask::Hex;
+    Look.BaseSizeCm = 130.f;
+    Look.BaseGlow = LDHitVfxDetail::Hot(ImmuneAmber, 1.6f) * Dim;
+    Look.BaseInk = FLinearColor(.08f, .05f, .01f);
+    Look.BaseFade = .85f * Dim;
+    return Look;
+}
+
+LDHitVfx::FBurst LDHitVfx::ImmuneSparksOf(float EffectScale)
+{
+    FBurst B = BurstOf(EBurst::Strike, ImmuneSparkGold, EffectScale);
+    if (B.IsEmpty()) { return B; }
+    B.Sparks = FMath::Max(1, FMath::RoundToInt(24.f * FMath::Clamp(EffectScale, 0.f, 1.f)));
+    B.Smoke = 0;
+    B.Speed = 1.6f;
+    B.Life = .6f;
+    B.Drag = .9f;
+    B.Gravity = FVector(0, 0, -1600);
+    return B;
+}
+
 FLinearColor LDHitVfx::ElementTint(uint8 Element) { return LDSliceVfx::ElementInk(Element); }
 
 LDHitVfx::EBurst LDHitVfx::ElementBurst(uint8 Element)
