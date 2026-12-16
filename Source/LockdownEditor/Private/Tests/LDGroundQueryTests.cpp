@@ -7,6 +7,8 @@
 #include "World/LDCampDirector.h"
 #include "World/LDCampMember.h"
 #include "World/LDSpawnPlacement.h"
+#include "World/LDFieldEcology.h"
+#include "Core/LDLog.h"
 #include "AssetCompilingManager.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -645,6 +647,42 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
                     && (Camps->DevLastFallbackScale > 3. || Camps->DevLastFallbackScale == 0.));
                 Camps->DevBlockedFallbackRings = false;
                 Camps->DevBlockedStands.Reset();
+            }
+            // Phase 4R: a rest sandbag whose ground the body would slide off never faults the match: the packaged playtest's
+            // step edge by (1072, -6618, 1917) and a ground lifted off its support are refused, cleaned up and uncommitted.
+            {
+                LDFieldEcology::FGroundSampler Sampler;
+                FLDLegalGround Edge;
+                FString Why;
+                const bool bEdge = Sampler.Initialize(*Registry, *Camps->Content, Why)
+                    && Sampler.Resolve(FVector2D(1059.860, -6621.523), Edge, 0.);
+                Passed &= TestTrue(TEXT("The playtest's step edge resolves to legal ground: ") + Why, bEdge);
+                const FLDDemoMonsterDefinition* Low = Camps->Content->Get().Monsters.FindByPredicate(
+                    [](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::Low; });
+                if (bEdge && Low)
+                {
+                    // The fault's own shape, deterministically: the body cannot stand on its registered support.
+                    FLDLegalGround Unsupported = Edge;
+                    Unsupported.Floor = nullptr;
+                    for (const FLDLegalGround* Ground : {&Edge, &Unsupported})
+                    {
+                        ALDCampMemberCharacter* Probe = nullptr;
+                        bool bUnstable = false;
+                        FString ProbeError;
+                        const bool bStands = Camps->CreateBody(*Ground, *Low, TEXT("rest_dummy probe"), Probe, ProbeError, &bUnstable);
+                        if (IsValid(Probe)) { Probe->Destroy(); }
+                        if (Ground == &Edge && bStands) { AddInfo(TEXT("The sandbag settles on the step edge in the editor world: ") + LDLog::Cm(Ground->FootCm)); continue; }
+                        Passed &= TestFalse(TEXT("A ground without its registered support cannot hold the sandbag"), bStands);
+                        Passed &= TestTrue(TEXT("A failed sandbag stand is a placement refusal, not an allocation fault: ") + ProbeError, bUnstable);
+                        const int32 BodiesBefore = Camps->Bodies.Num();
+                        FLDCombatBodyRef Sandbag;
+                        bool bRefused = false;
+                        Passed &= TestTrue(TEXT("A rest sandbag that would slide off its ground never faults the match: ") + Error,
+                            Camps->SpawnRestDummy(FGuid::NewGuid(), *Ground, Permit, Sandbag, bRefused, Error));
+                        Passed &= TestTrue(TEXT("It is refused, cleaned up and never committed"), bRefused && !Sandbag.IsValid()
+                            && Camps->Bodies.Num() == BodiesBefore && Error.IsEmpty());
+                    }
+                }
             }
             // P3-F: the rest exit freezes every training member at its first step, retires all camps and stands the next
             // segment's groups over the following frames, and reports ready only on a frame after its last slice.

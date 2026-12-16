@@ -938,6 +938,8 @@ friend struct FLDChaseAccess;
         FLDRestDummyState Judge;
         bool bSkillHit = false;
         int64 RetryAtMs = 0;
+        // Grounds this rest refused because the sandbag would not settle there (Phase 4R); never picked again this rest.
+        TArray<FVector> RefusedCm;
     };
     TMap<FGuid, FRestDummyRow> RestDummies;
     bool AdvanceRestDummies(const FLDGameplayWritePermit& Permit, FString& Error);

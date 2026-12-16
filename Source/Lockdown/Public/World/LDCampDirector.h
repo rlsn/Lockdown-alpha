@@ -156,9 +156,10 @@ public:
     const FLDCombatBodyRef& GetPeddlerBody() const { return PeddlerBody; }
     // Phase 2B 弹簧假人 (RespawnsAndWorld, in a rest): Owner's own graffiti sandbag at Ground, the first Low-tier body that
     // never acts or moves on its own (Combat marks it Owner's: rest group, full health, Owner's effects only); springing it
-    // back home (a relocation, like a stranded member's); retiring it with the rest. False only on an authority fault.
+    // back home (a relocation, like a stranded member's); retiring it with the rest. False only on an authority fault: a
+    // sandbag that cannot settle on Ground (bOutRefused) is cleaned up uncommitted and the rest goes on (Phase 4R).
     bool SpawnRestDummy(const FGuid& Holder, const FLDLegalGround& Ground, const FLDGameplayWritePermit& Permit, FLDCombatBodyRef& Out,
-        FString& Error);
+        bool& bOutRefused, FString& Error);
     bool SpringRestDummy(const FLDCombatBodyRef& Body, const FLDLegalGround& Home, const FLDGameplayWritePermit& Permit, FString& Error);
     bool RetireRestDummy(const FLDCombatBodyRef& Body, const FLDGameplayWritePermit& Permit, FString& Error);
     bool IsRestDummy(const FLDCombatBodyRef& Body) const { return RestDummyBodies.Contains(Body); }
@@ -231,8 +232,10 @@ private:
     bool FindGround(const FVector& HomeCm, FName SurfaceId, const FString& Label, const TArray<FVector>& Reserved,
         FLDLegalGround& Out, bool& bBlocked, FString& Error, bool bFallback = false) const;
     // A hidden, tick-disabled monster body resting on Ground; the caller reveals it once the core committed its life.
+    // OutUnstable (optional): set when the native body does not settle on Ground's registered support (an edge it slides off);
+    // the call still returns false and the caller destroys the prepared body.
     bool CreateBody(const FLDLegalGround& Ground, const FLDDemoMonsterDefinition& Monster, const FString& Label,
-        ALDCampMemberCharacter*& Out, FString& Error);
+        ALDCampMemberCharacter*& Out, FString& Error, bool* OutUnstable = nullptr);
     bool SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bFallback = false);
     // Spawns up to Count more initial camps (MAX_int32: all that are left); a camp that appears during a rest is frozen.
     bool SpawnInitialBatch(int32 Count, const FLDGameplayWritePermit& Permit, FString& Error);

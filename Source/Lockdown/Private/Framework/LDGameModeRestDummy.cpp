@@ -48,20 +48,26 @@ bool ALDGameMode::PlaceRestDummy(const FGuid& Holder, const FVector& HolderFootC
     {
         if (Pair.Key != Holder && Pair.Value.Body.IsValid()) { Taken.Add(Pair.Value.Home.FootCm); }
     }
+    const FRestDummyRow* Own = RestDummies.Find(Holder);
+    const TArray<FVector> NoRefusals;
+    const TArray<FVector>& Refused = Own ? Own->RefusedCm : NoRefusals;
     TArray<FVector> Aims;
     LDRestDummy::CandidateAims(HolderFootCm, Nearest, MinCm, MaxCm, RingCm * .5, 12, Aims);
     LDFieldEcology::FGroundSampler Sampler;
     FString Why;
-    if (!Sampler.Initialize(*Registry, *DemoContent, Why)) { return false; }
-    // Open ground first (the ring's own clearance), then any legal ground off the aggro circles.
-    for (const double Clearance : {RingCm * .5, 0.})
+    FCollisionShape Capsule;
+    if (!Sampler.Initialize(*Registry, *DemoContent, Why) || !ULDMapRegistry::ContentCapsule(*DemoContent, Capsule, Why)) { return false; }
+    // Open ground first (the ring's own clearance), then any legal ground off the aggro circles that still keeps two body
+    // widths of flat ground around the foot (Phase 4R: never a ledge or step edge the sandbag would slide off).
+    for (const double Clearance : {RingCm * .5, 2. * Capsule.GetCapsuleRadius()})
     {
         for (const FVector& Aim : Aims)
         {
             FLDLegalGround Ground;
             if (!LDRestDummy::ClearOfAggro(Aim, RingCm, Circles)
                 || Taken.ContainsByPredicate([&](const FVector& Other) { return FVector::Dist2D(Other, Aim) < 2. * RingCm; })
-                || !Sampler.Resolve(FVector2D(Aim), Ground, Clearance)) { continue; }
+                || !Sampler.Resolve(FVector2D(Aim), Ground, Clearance)
+                || Refused.ContainsByPredicate([&](const FVector& Other) { return FVector::Dist2D(Other, Ground.FootCm) < 1.; })) { continue; }
             Out = MoveTemp(Ground);
             return true;
         }
@@ -95,7 +101,14 @@ bool ALDGameMode::AdvanceRestDummies(const FLDGameplayWritePermit& Permit, FStri
             Row.RetryAtMs = NowMs + 1000;
             FLDLegalGround Home;
             if (!PlaceRestDummy(Holder, HolderFoot, Home)) { continue; }
-            if (!Camps->SpawnRestDummy(Holder, Home, Permit, Row.Body, Error)) { return false; }
+            bool bRefused = false;
+            if (!Camps->SpawnRestDummy(Holder, Home, Permit, Row.Body, bRefused, Error)) { return false; }
+            if (bRefused)
+            {
+                // The sandbag would not settle there: that ground is skipped and the next candidate is tried a second later.
+                Row.RefusedCm.Add(Home.FootCm);
+                continue;
+            }
             Row.Home = Home;
             Row.Judge.Reset(Home.FootCm, RingCm);
             Row.bSkillHit = false;

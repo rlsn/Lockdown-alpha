@@ -1897,9 +1897,10 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
 }
 
 bool ALDCampDirector::CreateBody(const FLDLegalGround& Ground, const FLDDemoMonsterDefinition& Monster, const FString& Label,
-    ALDCampMemberCharacter*& Out, FString& Error)
+    ALDCampMemberCharacter*& Out, FString& Error, bool* OutUnstable)
 {
     Out = nullptr;
+    if (OutUnstable) { *OutUnstable = false; }
     FCollisionShape Capsule;
     if (!ULDMapRegistry::ContentCapsule(*Content, Capsule, Error)) { return false; }
     const FVector Origin = LDSpawnPlacement::StandingOrigin(Ground);
@@ -1935,6 +1936,7 @@ bool ALDCampDirector::CreateBody(const FLDLegalGround& Ground, const FLDDemoMons
             *GetPathNameSafe(Ground.Floor.Get()), *Body->GetActorLocation().ToString(), *Origin.ToString(),
             FVector::Dist2D(Body->GetActorLocation(),Origin),Body->GetActorLocation().Z-Origin.Z,
             Movement->CurrentFloor.GetDistanceToFloor(),Movement->CurrentFloor.HitResult.bStartPenetrating);
+        if (OutUnstable) { *OutUnstable = true; }
         return false;
     }
     Error.Reset();
@@ -2128,9 +2130,10 @@ bool ALDCampDirector::RetirePeddler(const FLDGameplayWritePermit& Permit, FStrin
 }
 
 bool ALDCampDirector::SpawnRestDummy(const FGuid& Holder, const FLDLegalGround& Ground, const FLDGameplayWritePermit& Permit,
-    FLDCombatBodyRef& Out, FString& Error)
+    FLDCombatBodyRef& Out, bool& bOutRefused, FString& Error)
 {
     Out = {};
+    bOutRefused = false;
     if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
     ALDGameMode* Mode = AuthorityMode();
     // The sandbag wears the first Low-tier species of the approved content, like the dealer; it never acts.
@@ -2144,7 +2147,17 @@ bool ALDCampDirector::SpawnRestDummy(const FGuid& Holder, const FLDLegalGround& 
     ALDCampMemberCharacter* Body = nullptr;
     bool bCommitted = false;
     ON_SCOPE_EXIT { if (!bCommitted && IsValid(Body)) { Body->Destroy(); } };
-    if (!CreateBody(Ground, *Monster, TEXT("rest_dummy"), Body, Error)) { return false; }
+    bool bUnstable = false;
+    if (!CreateBody(Ground, *Monster, TEXT("rest_dummy"), Body, Error, &bUnstable))
+    {
+        if (!bUnstable) { return false; }
+        // An optional sandbag that would slide off its ground (a ledge or step edge) is never a fault of the match: the
+        // prepared body goes (scope exit) and the owner's rest places it elsewhere on a later retry.
+        UE_LOG(LogLDWorld, Display, TEXT("LD_REST_DUMMY_REFUSED owner=%s at=%s %s"), *LDLog::Id(Holder), *LDLog::Cm(Ground.FootCm), *Error);
+        bOutRefused = true;
+        Error.Reset();
+        return true;
+    }
     const FGuid Entity = FGuid::NewGuid();
     FLDCampMemberSpawn Spawn{Entity, Body, FName(*Monster->Id), 0, ELDCampAffix::None, false};
     TArray<FLDCombatBodyRef> Refs;
