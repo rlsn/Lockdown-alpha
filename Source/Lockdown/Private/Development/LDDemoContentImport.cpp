@@ -2893,6 +2893,22 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
         {
             return false;
         }
+        // P3-D: a card's optional foot line and hover supplementary line, plain prose without placeholders.
+        const bool bCard = Out.Cards.ContainsByPredicate([&D](const FLDDemoCardDefinition& Each) { return Each.Id == D.Id; });
+        const auto Supplement = [&Fields, &C, &Path, bCard](const TCHAR* SupplementKey, FString& SupplementText, int32 SupplementMax)
+        {
+            const FString SupplementPath = Path + TEXT(".") + SupplementKey;
+            return !Fields.Has(SupplementKey)
+                || (C.Require(bCard, SupplementPath, TEXT("supplementary text belongs only to cards"))
+                    && Fields.Text(SupplementKey, SupplementText, 1, SupplementMax)
+                    && ValidateDisplayText(SupplementText, false, C, SupplementPath)
+                    && C.Require(!SupplementText.Contains(TEXT("[")) && !SupplementText.Contains(TEXT("]")), SupplementPath,
+                        TEXT("supplementary card text has no placeholders")));
+        };
+        if (!Supplement(TEXT("foot_text"), D.FootText, 32) || !Supplement(TEXT("detail_text"), D.DetailText, 160))
+        {
+            return false;
+        }
         return Fields.Done();
     };
     TArray<uint8> DisplayBytes;

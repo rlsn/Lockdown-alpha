@@ -21,8 +21,11 @@
 - **休息无 PvP**：休息生命共用 `RestIsolationGroup()`，`ALDCombatDirector::IsIsolated` 让它们互不伤害。`FreezeForRest(bTraining)` 在 R1–R3 沿整组退休与重生恢复全部营地，放进同组当训练假人；落点被占用的营地保留待重生并在训练步重试，
   （照常决策还手，`AdvanceRestTraining` 处理回家）；R0 与 Boss、二手贩子挂起（不受击、不行动，仍按迷雾可见）。
   休息组身体的生命不低于 `RestHPFloorP2`，因此没有死亡、奖励或掉落，命中也不记战斗事实、不长卡牌成长。
+  P3-F：R1–R3 入场时全部营地身体先冻结并清仇恨，之后按每帧耗时预算（`FLDCampTransitionSlices`）逐营地退役旧成员、冻结站起训练组，全部处理完的下一帧才统一放进休息组（统一屏障，之前不训练、不重试）。
 - **返场**：`PrepareFieldReturn` 以同一规则取休息生命的当前脚点，全部身体一起站立并带保护；任何一具放不下时时间线停在边界逐拍重试，
   超过 `REST.EntryReadyTimeoutSec` 为权威故障 `LD_REST_RETURN_UNREADY`。R3 返场走终局入场口。
+  P3-F：限时段返场的营地退役与站起也在入场保持里分帧进行（第一拍退休休息生命并冻结训练成员，之后先退役全部营地、再冻结站起本段营地），最后一片的下一帧才就绪；
+  因此每次返场比倒计时结束多停几帧（T 暂停、不损失，HUD 停在倒计时最后一秒），营地与参赛者都要等就绪后才站立、解冻。终局入场的 `ClearForFinal` 不分片。
 - **局中构筑闸门**：客户端与 AI 读同一[命令闸门](../../Source/Lockdown/Private/Development/LDProgressionRules.cpp#L432)；开放时机见[构筑命令](GROWTH_TRANSACTIONS.md#构筑命令)。
 - **技能格**：每次休息的 Transactions 阶段 `LockTimelineBuild` 调 `ALDDevelopmentDirector::OpenRestSlots(RestIndex)`，补到 `RestIndex + 1` 个槽并放入默认卡面（技能前摇中则下一拍），日志 `LD_REST_SLOT_OPEN`。
 

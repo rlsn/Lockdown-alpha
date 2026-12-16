@@ -1,4 +1,6 @@
 #include "UI/LDHUDModel.h"
+#include "UI/LDHUD.h"
+#include "UI/LDHUDStyle.h"
 #include "Combat/LDMomentum.h"
 #include "Development/LDCampGrowth.h"
 #include "UI/LDChoicesPanel.h"
@@ -11,6 +13,7 @@
 #include "UI/LDTerms.h"
 #include "UI/LDUIIcons.h"
 #include "UI/LDDevTestPanel.h"
+#include "UI/LDFirstMatchGuide.h"
 #include "Development/LDDevTestProtocol.h"
 #include "Development/LDProgressionRules.h"
 #include "Development/LDGrowthProtocol.h"
@@ -506,6 +509,52 @@ bool FLDHUDPacingViewTest::RunTest(const FString& Parameters)
         &&!LDTerms::GuideFinalDeath(TEXT("B"),true).Contains(TEXT("[B]"))&&!LDTerms::GuideRest(TEXT("B"),true,3).Contains(TEXT("[B]")));
     TestTrue(TEXT("The first rest explains the configured goal and uses the bound key on a closed workshop"),
         LDTerms::GuideRest(TEXT("G"),false,3).Contains(TEXT("3 枚徽章"))&&LDTerms::GuideRest(TEXT("G"),false,3).Contains(TEXT("[G]")));
+    // P3-D 首局三幕: each act once in its own beat, only while the lane is free, with the bound keys and the final's win score.
+    {
+        using EGuideAct=LDFirstMatchGuide::EAct;
+        LDFirstMatchGuide::FActState GuideState;GuideState.bLaneFree=true;GuideState.bAlive=true;
+        uint8 GuideTold=0;
+        TestTrue(TEXT("No act without its beat"),LDFirstMatchGuide::NextAct(GuideState,GuideTold)==EGuideAct::None&&GuideTold==0);
+        GuideState.bOpeningPlanning=true;GuideState.bLaneFree=false;
+        TestTrue(TEXT("An act waits for a free lane"),LDFirstMatchGuide::NextAct(GuideState,GuideTold)==EGuideAct::None);
+        GuideState.bLaneFree=true;
+        TestTrue(TEXT("Act 1 shows once after the R0 vote"),LDFirstMatchGuide::NextAct(GuideState,GuideTold)==EGuideAct::PickCard
+            &&LDFirstMatchGuide::NextAct(GuideState,GuideTold)==EGuideAct::None);
+        GuideState.bOpeningPlanning=false;GuideState.bFirstField=true;GuideState.UnspentPoints=2;GuideState.bInCombat=true;
+        TestTrue(TEXT("Act 2 never interrupts a fight"),LDFirstMatchGuide::NextAct(GuideState,GuideTold)==EGuideAct::None);
+        GuideState.bInCombat=false;GuideState.bPageOpen=true;
+        TestTrue(TEXT("Act 2 waits for the page to close"),LDFirstMatchGuide::NextAct(GuideState,GuideTold)==EGuideAct::None);
+        GuideState.bPageOpen=false;GuideState.UnspentPoints=0;
+        TestTrue(TEXT("Act 2 needs points to spend"),LDFirstMatchGuide::NextAct(GuideState,GuideTold)==EGuideAct::None);
+        GuideState.UnspentPoints=2;
+        TestTrue(TEXT("Act 2 shows once out of combat in F1 with points"),LDFirstMatchGuide::NextAct(GuideState,GuideTold)==EGuideAct::Points
+            &&LDFirstMatchGuide::NextAct(GuideState,GuideTold)==EGuideAct::None);
+        GuideState.bFirstField=false;GuideState.bFinalTurfLocked=true;GuideState.bAlive=false;
+        TestTrue(TEXT("Act 3 shows once in the final's opening lock"),LDFirstMatchGuide::NextAct(GuideState,GuideTold)==EGuideAct::FinalTurf
+            &&LDFirstMatchGuide::NextAct(GuideState,GuideTold)==EGuideAct::None);
+        TestEqual(TEXT("Act 1 names the bound build and slot keys"),LDFirstMatchGuide::PickCardLine(TEXT("G"),TEXT("A"),false),FString(TEXT("[G] 挑牌装 A 槽")));
+        TestEqual(TEXT("Act 1 asks for no key while the page is open"),LDFirstMatchGuide::PickCardLine(TEXT("G"),TEXT("A"),true),FString(TEXT("挑牌装 A 槽")));
+        TestEqual(TEXT("Act 2 names the bound stat key"),LDFirstMatchGuide::PointsLine(TEXT("V")),FString(TEXT("按住 [V] 秒加点凑门槛")));
+        TestEqual(TEXT("Act 3 states the final's win score"),LDFirstMatchGuide::FinalTurfLine(3),FString(TEXT("终局杀人不算分！中心喷满拿章 → 送栈桥交够 3 枚封王")));
+        FLDPublicMatchView GuideView;GuideView.Phase=ELDMatchPhase::Rest;GuideView.Timeline.Step=ELDRestStep::Build;GuideView.Timeline.RestIndex=0;
+        GuideView.Daily.Candidates.Add(ELDDailyModifier(1));GuideView.Daily.bVoteOpen=true;
+        LDFirstMatchGuide::FActState Beats;LDFirstMatchGuide::BeatsOf(GuideView,Beats);
+        TestFalse(TEXT("R0 is not act 1's beat while its vote is open"),Beats.bOpeningPlanning);
+        GuideView.Daily.bVoteOpen=false;LDFirstMatchGuide::BeatsOf(GuideView,Beats);
+        TestTrue(TEXT("R0's build step after its vote is act 1's beat"),Beats.bOpeningPlanning&&!Beats.bFirstField&&!Beats.bFinalTurfLocked);
+        GuideView.Timeline.RestIndex=1;LDFirstMatchGuide::BeatsOf(GuideView,Beats);
+        TestFalse(TEXT("A later rest is not act 1's beat"),Beats.bOpeningPlanning);
+        GuideView.Phase=ELDMatchPhase::Development;GuideView.Timeline.Step=ELDRestStep::None;GuideView.Timeline.FieldSegment=0;
+        LDFirstMatchGuide::BeatsOf(GuideView,Beats);
+        TestTrue(TEXT("F1 is act 2's beat"),Beats.bFirstField&&!Beats.bOpeningPlanning);
+        GuideView.Timeline.FieldSegment=1;LDFirstMatchGuide::BeatsOf(GuideView,Beats);
+        TestFalse(TEXT("F2 is not act 2's beat"),Beats.bFirstField);
+        GuideView.Phase=ELDMatchPhase::CaptureOpen;GuideView.Timeline.FieldSegment=3;GuideView.Showdown.bStarted=true;GuideView.CircleState=ELDCircleState::NotOpen;
+        LDFirstMatchGuide::BeatsOf(GuideView,Beats);
+        TestTrue(TEXT("The final's locked opening is act 3's beat"),Beats.bFinalTurfLocked&&!Beats.bFirstField);
+        GuideView.CircleState=ELDCircleState::Empty;LDFirstMatchGuide::BeatsOf(GuideView,Beats);
+        TestFalse(TEXT("An open turf is past act 3's beat"),Beats.bFinalTurfLocked);
+    }
     TestTrue(TEXT("Every refused choice says why in one line"),!LDHUD::SpawnChoiceText(ELDSpawnChoiceResult::NoChoice).IsEmpty()
         &&LDHUD::SpawnChoiceText(ELDSpawnChoiceResult::OutOfRange)!=LDHUD::SpawnChoiceText(ELDSpawnChoiceResult::NoChoice));
 
@@ -1715,8 +1764,9 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         FLDDemoContentDefinitions Rot=Content;
         Rot.Parameters.Elements.RotMs=3500;
         Rot.Parameters.Elements.RotHealCutBp=1750;
+        // P3-D: the ≤20-character face (content.json build_rot) with the same rot parameters.
         TestEqual(TEXT("The face follows the same rot parameters as the hover"),LDHUD::CardFace(TEXT("build_rot"),&Rot,L1).SentencePlain,
-            FString(TEXT("对手馊上3.5秒：掉血，回血少17.5%，新盾少50%。")));
+            FString(TEXT("馊3.5秒掉血，回血少17.5%，新盾少50%。")));
         Shows(TEXT("build_long_soak"),1,TEXT("反应照常触发"));
         Shows(TEXT("build_gift"),1,TEXT("被这一招直接打中的人最先粘上"));
     }
@@ -1846,6 +1896,28 @@ bool FLDHUDCardFacesTest::RunTest(const FString& Parameters)
         const LDHUD::FCardFaceView BlueprintCard=LDHUD::CardFace(FName(*Row.Id),&Content,Blueprint);
         TestTrue(Row.Id+TEXT(": the blueprint resolves every card placeholder"),
             BlueprintCard.bKnown&&!BlueprintCard.SentencePlain.Contains(TEXT("["))&&!BlueprintCard.SentencePlain.Contains(TEXT("]")));
+        // P3-D: the face carries its display row's foot and supplementary line verbatim (empty without them), and its level-1
+        // sentence keeps to the ≤20-character face (two lines at 100% text) and its foot to ≤9 characters (one line).
+        const FLDDemoDisplayDefinition* CardDisplay=Content.FindDisplay(Row.Id);
+        const LDHUD::FCardFaceView ShortFace=LDHUD::CardFace(FName(*Row.Id),&Content,L1);
+        TestTrue(Row.Id+TEXT(": the face carries the display row's foot and detail"),
+            CardDisplay&&ShortFace.Foot==CardDisplay->FootText&&ShortFace.Detail==CardDisplay->DetailText);
+        TestTrue(FString::Printf(TEXT("%s: the face sentence keeps to 20 characters (%d): %s"),*Row.Id,ShortFace.SentencePlain.Len(),*ShortFace.SentencePlain),
+            ShortFace.SentencePlain.Len()<=20);
+        TestTrue(FString::Printf(TEXT("%s: the foot keeps to 9 characters (%d): %s"),*Row.Id,ShortFace.Foot.Len(),*ShortFace.Foot),ShortFace.Foot.Len()<=9);
+    }
+    {
+        // P3-D: the element cards' repeated body tail is a short foot with its full sentence in the detail; an edge case lives
+        // in the detail; a plain card has neither.
+        const LDHUD::FCardFaceView Blaze=LDHUD::CardFace(TEXT("build_blaze"),&Content,L1);
+        TestTrue(TEXT("An element card's foot says what it does on the body, its detail the whole rule: ")+Blaze.Foot+TEXT(" | ")+Blaze.Detail,
+            Blaze.Foot.Contains(TEXT("本体"))&&Blaze.Foot.Contains(TEXT("第二拳"))&&Blaze.Detail.Contains(TEXT("可装技能"))
+            &&Blaze.Detail.Contains(TEXT("第二拳起"))&&!Blaze.SentencePlain.Contains(TEXT("本体")));
+        const LDHUD::FCardFaceView Encore=LDHUD::CardFace(TEXT("card_encore"),&Content,L1);
+        TestTrue(TEXT("A card's edge case moves to its detail: ")+Encore.Detail,
+            Encore.Foot.IsEmpty()&&Encore.Detail.Contains(TEXT("不回劲"))&&!Encore.SentencePlain.Contains(TEXT("不回劲")));
+        const LDHUD::FCardFaceView Breath=LDHUD::CardFace(TEXT("card_third_breath"),&Content,L1);
+        TestTrue(TEXT("A card without supplementary text shows none"),Breath.bKnown&&Breath.Foot.IsEmpty()&&Breath.Detail.IsEmpty());
     }
     TestTrue(TEXT("Every active, stat and card of the approved catalog has its face checked"),
         ActiveFaces==Content.Abilities.Num()&&StatFaces==Content.Stats.Num()&&CardFaces==Content.Cards.Num());
@@ -4395,6 +4467,120 @@ bool FLDHUDTriggerFeedbackTest::RunTest(const FString&)
     Input.SplitLeft=1;Input.SplitUntilMs=1500;
     const LDHUD::FActionView Split=LDHUD::Action(Input,Context);
     TestTrue(TEXT("An open segment reads ready with its count"),Split.CooldownRemainingMs==0&&Split.Charges==TEXT("1"));
+    return true;
+}
+
+// P3-A 一区一职: an 84 px slot's centre shows exactly one thing (control tag > cooldown seconds > unopened rest), the cost
+// corner always carries the effective cost (grey when short, never the gap), and the missing momentum shows only while a
+// refused short press shakes; no gap plate or refill line remains for a plain short slot.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDSlotFaceZonesTest,"Lockdown.Rules.HUDSlotFaceZones",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDSlotFaceZonesTest::RunTest(const FString& Parameters)
+{
+    using ECentre=LDHUD::ESlotCentre;
+    using ECorner=LDHUD::ESlotCorner;
+    LDHUD::FActionInput In;In.Slot=LDHUD::EActionSlot::Q;In.bProjected=true;In.bHasSource=true;In.Name=TEXT("肘击");In.MomentumCostP2=4500;
+    LDHUD::FActionContext Ctx;Ctx.KeyLabel=TEXT("Q");Ctx.bOwnContext=true;Ctx.bPlaying=true;Ctx.bAlive=true;Ctx.bClock=true;Ctx.NowMs=1000;
+    Ctx.bMomentumKnown=true;Ctx.MomentumP2=10000;
+    const LDHUD::FSlotFace Ready=LDHUD::SlotFace(LDHUD::Action(In,Ctx),FString(),-1.);
+    TestTrue(TEXT("A ready slot keeps its centre clear and its effective cost in the corner"),
+        Ready.Centre==ECentre::None&&Ready.CentreText.IsEmpty()&&Ready.Corner==ECorner::Cost&&Ready.CornerText==TEXT("45")&&!Ready.bDimmed);
+    LDHUD::FActionInput Cooling=In;Cooling.ReadyAtMs=4200;Cooling.CooldownMs=5000;
+    const LDHUD::FSlotFace Cool=LDHUD::SlotFace(LDHUD::Action(Cooling,Ctx),FString(),-1.);
+    TestTrue(TEXT("A cooling slot shows its seconds in the centre"),Cool.Centre==ECentre::Cooldown&&Cool.CentreText==TEXT("3.2")&&Cool.EdgeSeconds.IsEmpty());
+    LDHUD::FActionInput Rooted=Cooling;Rooted.bControlled=true;
+    FLDCombatStatusView Silence;Silence.StatusId=uint8(ELDDemoStatusId::Silence);Silence.ControlBlocks=uint8(ELDCombatControlBlock::Cast);
+    Rooted.ControlLabel=LDHUD::ControlStatusBadge({Silence},uint8(ELDCombatControlBlock::Cast));
+    const LDHUD::FSlotFace Held=LDHUD::SlotFace(LDHUD::Action(Rooted,Ctx),FString(TEXT("R1")),-1.);
+    TestTrue(TEXT("The specific control tag outranks the cooldown, whose seconds move to the bottom edge"),
+        Held.Centre==ECentre::Control&&Held.CentreText==TEXT("沉默")&&Held.EdgeSeconds==TEXT("3.2"));
+    // The order holds for any mix (a view built directly: an unopened rest under a cooldown).
+    LDHUD::FActionView Mixed;Mixed.CooldownRemainingMs=1000;Mixed.Countdown=TEXT("1.0");
+    TestTrue(TEXT("Cooldown seconds outrank an unopened rest"),LDHUD::SlotFace(Mixed,TEXT("R2"),-1.).Centre==ECentre::Cooldown);
+    LDHUD::FActionInput Empty=In;Empty.bHasSource=false;Empty.MomentumCostP2=0;
+    const LDHUD::FSlotFace Unopened=LDHUD::SlotFace(LDHUD::Action(Empty,Ctx),FString(TEXT("R1")),-1.);
+    TestTrue(TEXT("A slot not open yet names its rest in the centre"),Unopened.Centre==ECentre::Unopened&&Unopened.CentreText==TEXT("R1")
+        &&Unopened.Corner==ECorner::None);
+    // Short of momentum: the whole slot dims and the corner keeps the cost in grey; no "差N" in the plain state.
+    LDHUD::FActionContext Short=Ctx;Short.MomentumP2=1000;
+    const LDHUD::FActionView ShortView=LDHUD::Action(In,Short);
+    const LDHUD::FSlotFace Waiting=LDHUD::SlotFace(ShortView,FString(),-1.);
+    TestTrue(TEXT("A short slot dims as a whole with its grey cost and a clear centre"),Waiting.bDimmed&&Waiting.Corner==ECorner::CostShort
+        &&Waiting.CornerText==TEXT("45")&&Waiting.Centre==ECentre::None&&ShortView.Gap==TEXT("差35"));
+    TestTrue(TEXT("Nothing in the plain short state reads the gap"),!Waiting.CornerText.Contains(TEXT("差"))&&!Waiting.CentreText.Contains(TEXT("差")));
+    const LDHUD::FSlotFace Shaking=LDHUD::SlotFace(ShortView,FString(),.2);
+    TestTrue(TEXT("Only during the refused press's shake does the corner flash the gap"),Shaking.Corner==ECorner::Gap&&Shaking.CornerText==TEXT("差35")
+        &&Shaking.Centre==ECentre::None);
+    TestTrue(TEXT("Once the shake ends the corner reads the cost again"),
+        LDHUD::SlotFace(ShortView,FString(),LDHUD::SlotRefusalShakeSeconds).Corner==ECorner::CostShort);
+    TestTrue(TEXT("A shake of a slot that is not short never shows a gap"),LDHUD::SlotFace(LDHUD::Action(In,Ctx),FString(),.2).Corner==ECorner::Cost);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDSlotRefusalShakeTest,"Lockdown.Rules.HUDSlotRefusalShake",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDSlotRefusalShakeTest::RunTest(const FString& Parameters)
+{
+    // P3-A: a refused short press shakes its slot for the approved half second and opens the corner's gap flash; the Phase 1
+    // refusal flash still runs. Any other refusal opens no gap flash.
+    auto* HUD=NewObject<ULDHUD>();
+    HUD->ActionSlots.SetNum(4);
+    HUD->bLaneInCombat=true;
+    FLDCombatActionReceipt Refused;Refused.Generation=4;Refused.Life=1;Refused.Origin=ELDCombatRequestOrigin::Direct;
+    Refused.DirectSequence=71;Refused.Entry=ELDCombatEntry::Q;Refused.Phase=ELDCombatPhase::Rejected;Refused.Reject=ELDCombatReject::MomentumShort;
+    HUD->ShowSkillRefusal(Refused,0,TEXT("Q"),{},50.);
+    const FLDHUDActionSlot& Short=HUD->ActionSlots[0];
+    TestTrue(TEXT("A momentum refusal shakes the slot for SlotRefusalShakeSeconds and flashes its gap meanwhile"),
+        Short.ShakeAt==50.&&FMath::IsNearlyEqual(Short.ShakeSeconds,LDHUD::SlotRefusalShakeSeconds)&&Short.GapShakeAt==50.);
+    TestTrue(TEXT("The Phase 1 refusal flash still reads 缺劲"),Short.RefusalFlash==TEXT("缺劲")&&Short.RefusalFlashAt==50.);
+    Refused.DirectSequence=72;Refused.Entry=ELDCombatEntry::W;Refused.Reject=ELDCombatReject::Cooldown;
+    HUD->ShowSkillRefusal(Refused,1,TEXT("W"),{},51.);
+    TestTrue(TEXT("A cooldown refusal opens no gap flash"),HUD->ActionSlots[1].GapShakeAt<0.&&HUD->ActionSlots[1].ShakeAt<0.);
+    return true;
+}
+
+// P3-A 顶栏: the final's 36 px broadcast spine and the 46 px compact target card under it stay within 88 px together and
+// never overlap; without the spine the card takes the safe top. The card keeps only key public states, never a status wall.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDTopStackTest,"Lockdown.Rules.HUDTopStack",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDTopStackTest::RunTest(const FString& Parameters)
+{
+    const LDHUD::FTopStack Final=LDHUD::TopStack(true,22.f);
+    TestTrue(TEXT("Spine and card stand within 88 px of the safe top"),Final.SpineTop==22.f&&Final.CardBottom-Final.SpineTop<=88.f);
+    TestTrue(TEXT("The spine is 36 px and the card 46 px, the card under the spine"),
+        FMath::IsNearlyEqual(Final.SpineBottom-Final.SpineTop,36.f)&&FMath::IsNearlyEqual(Final.CardBottom-Final.CardTop,46.f)&&Final.CardTop>=Final.SpineBottom);
+    const LDHUD::FTopStack Field=LDHUD::TopStack(false,22.f);
+    TestTrue(TEXT("Without the spine the card takes the safe top"),Field.CardTop==22.f&&FMath::IsNearlyEqual(Field.CardBottom,68.f));
+    // Key states: hard controls first, then 架招 and the public short windows, at most the budget, one "+N" for the rest.
+    using FChip=LDHUD::FObservedCard::FStatusChip;
+    LDHUD::FObservedCard Card;
+    const auto Add=[&Card](ELDDemoStatusId Id,bool bPositive,bool bControl,const TCHAR* Tip)
+    {FChip& Chip=Card.StatusChips.AddDefaulted_GetRef();Chip.StatusId=uint8(Id);Chip.bPositive=bPositive;Chip.bControl=bControl;Chip.Tip=Tip;};
+    Add(ELDDemoStatusId::Burn,false,false,TEXT("烫"));
+    Add(ELDDemoStatusId::Wet,false,false,TEXT("湿"));
+    Add(ELDDemoStatusId::Shield,true,false,TEXT("盾"));
+    Add(ELDDemoStatusId::Braced,true,false,TEXT("架招"));
+    Add(ELDDemoStatusId::Slow,false,false,TEXT("减速"));
+    Add(ELDDemoStatusId::Stun,false,true,TEXT("眩晕"));
+    Card.CueFlags=LDObservation::ControlImmune;
+    const TArray<FChip> Keys=LDHUD::KeyStatusChips(Card,3);
+    if(TestEqual(TEXT("Three key states and one fold"),Keys.Num(),4))
+    {
+        TestTrue(TEXT("The hard control leads, then 架招, then 免控"),Keys[0].Tip==TEXT("眩晕")&&Keys[1].Tip==TEXT("架招")&&Keys[2].Tip==TEXT("免控"));
+        TestTrue(TEXT("Every other status folds into one +N square that names them all"),Keys[3].bFolded&&Keys[3].Glyph==TEXT("+4")
+            &&Keys[3].Tip.Contains(TEXT("烫"))&&Keys[3].Tip.Contains(TEXT("湿"))&&Keys[3].Tip.Contains(TEXT("盾"))&&Keys[3].Tip.Contains(TEXT("减速")));
+    }
+    LDHUD::FObservedCard Plain;
+    {FChip& Chip=Plain.StatusChips.AddDefaulted_GetRef();Chip.StatusId=uint8(ELDDemoStatusId::Burn);Chip.bPositive=false;Chip.Tip=TEXT("烫");}
+    const TArray<FChip> Folded=LDHUD::KeyStatusChips(Plain,3);
+    TestTrue(TEXT("A target without a key state shows only the +N square"),Folded.Num()==1&&Folded[0].bFolded&&Folded[0].Glyph==TEXT("+1"));
+    TestTrue(TEXT("No status, no square"),LDHUD::KeyStatusChips(LDHUD::FObservedCard(),3).IsEmpty());
+    // SC-06: the card's milestone pills read only the public top tiers; a camp has none.
+    FLDObservedUnitView Rival;Rival.Kind=ELDObservedUnitKind::Contender;Rival.AuthorizedFieldMask=LDObservation::Level|LDObservation::Health;
+    Rival.Level=9;Rival.MilestoneTopMask=1u;Rival.Health.MaxP2=10000;Rival.Health.CurrentP2=5000;Rival.ShieldBar=51;
+    const LDHUD::FObservedCard Seen=LDHUD::ObservedCard(Rival,TEXT("玩家甲"),nullptr,0.);
+    TestTrue(TEXT("A contender's held top tier is a gold pill by name"),Seen.TopMilestones.Num()==1
+        &&Seen.TopMilestones[0]==LDHUD::MilestoneName(ELDMilestoneStat(0),LDMilestones::TopTier));
+    TestTrue(TEXT("The fallback bar carries the public shield share"),FMath::IsNearlyEqual(Seen.Shield,.2f,.01f));
+    FLDObservedUnitView Camp=Rival;Camp.Kind=ELDObservedUnitKind::CampMember;
+    TestTrue(TEXT("A camp member has no milestone pills"),LDHUD::ObservedCard(Camp,FString(),nullptr,0.).TopMilestones.IsEmpty());
     return true;
 }
 #endif

@@ -405,6 +405,8 @@ def content_fixture():
     next(row for row in display if row["id"] == "craft_q_directional")["description_text"] += " [damage.amount]"
     next(row for row in display if row["id"] == "stat_brains")["description_text"] += " [per_point.APFlat] [per_point.MomentumRegenFlat]"
     next(row for row in display if row["id"] == "card_third_breath")["description_text"] += " [breach.basic_count]"
+    # P3-D: a card's optional foot and hover supplementary lines.
+    next(row for row in display if row["id"] == "card_encore").update(foot_text="TEST ONLY 合成底栏", detail_text="TEST ONLY 合成补充")
     return {
         "identity": {"schema_version": demo.SCHEMA_VERSION, "handler_revision": demo.HANDLER_REVISION,
                      "projection_revision": demo.PROJECTION_REVISION,

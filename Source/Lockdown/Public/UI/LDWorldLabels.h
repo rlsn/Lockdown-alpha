@@ -25,8 +25,10 @@ class FLDDemoContentSnapshot;
 // - A unit's cast in its windup reads as a bar under its bars with the cast's name (never a floating name); 免疫 / 抵抗
 //   is a pale tag right of the bar while recent (never a repeated float).
 // - Order in the row: control, hurts, helps, milestones. Outside the current target and the unit under the pointer a
-//   row shows at most UnfocusedStatusMax marks, the last one a grey "+N" for the rest; the own body and the focused unit
-//   show every mark.
+//   row shows at most UnfocusedStatusMax marks, the last one a grey "+N" for the rest (key states never fold, P3-B); the own
+//   body and the focused unit show every mark.
+// - Labels never stack upward without bound: a crowd folds its supporting bodies in place (CrowdLOD) and any overlap left is
+//   resolved by a small rigid nudge with a leader line (CrowdNudge).
 // - Map objectives are wide plates with a filled glyph block, high over their site: never a unit mark.
 namespace LDWorldLabels
 {
@@ -69,6 +71,9 @@ namespace LDWorldLabels
             // after the statuses; StatId names the stat.
             bool bMilestone=false;
             FName StatId;
+            // P3-B: a key consequence state (a hard control, 架招 Braced, 免控 / 站稳 / 急眼了): never folded into "+N" nor
+            // hidden on a crowd's folded bar (LDWorldLabels::CrowdStatusOrder).
+            bool bKey=false;
         };
         FString Name;          // empty when the public roster does not list the contender: never invented
         FString Status;        // public statuses as on the target card, without its prefix; empty when there are none
@@ -103,6 +108,36 @@ namespace LDWorldLabels
     // The parts a row paints, as indices in priority order (EStatusTone, ties in their own order): every one when Max <= 0
     // or they fit, else the first Max - 1 with OutHidden the number left out, which one more mark ("+N") stands for.
     LOCKDOWN_API TArray<int32> ShownStatusOrder(TConstArrayView<FLabel::FStatusPart> Parts,int32 Max,int32& OutHidden);
+
+    // P3-B CrowdLOD (PO 2026-12-16): no unbounded stacking of overhead labels; every bar stays rigidly on its own body.
+    // Sizes are in the label layer's local units (the 1080p reference the DPI scale keeps). When at least CrowdMinContenders
+    // contenders' anchors (the own body's among them) stand within CrowdRadiusPx of one another, each one outside the focus
+    // layer (the own body, the hovered or locked target, an emblem / bomb carrier, anyone in a heavy windup) folds in place
+    // to a FoldedBarWidth x FoldedBarHeight health/shield bar with its seat diamond on the left and a
+    // FoldedControlLineHeight white hard-control line on top (no name, no momentum bar, no secondary marks; key states stay).
+    // Hovering a folded body makes it the focus, so it expands in place at once. A label folded last frame keeps folding
+    // while its crowd stays within CrowdRadiusPx * CrowdExitScale (hysteresis).
+    constexpr float CrowdRadiusPx=160.f;
+    constexpr int32 CrowdMinContenders=3;
+    constexpr float CrowdExitScale=1.15f;
+    constexpr float FoldedBarWidth=96.f,FoldedBarHeight=8.f,FoldedControlLineHeight=3.f,FoldedDiamondSide=8.f;
+    struct FCrowdMember
+    {
+        FVector2f Anchor=FVector2f::ZeroVector;
+        bool bFocus=false;
+        bool bWasFolded=false;
+    };
+    // One flag per member: true where it folds.
+    LOCKDOWN_API TArray<bool> CrowdFold(TConstArrayView<FCrowdMember> Members,float RadiusPx=CrowdRadiusPx);
+    // A label that still overlaps placed ones resolves it only by a rigid offset of at most NudgeMaxXPx sideways and
+    // NudgeMaxYPx up or down (upward preferred), the offset that leaves the least overlap for the shortest move; a short
+    // leader line then runs back to the head. Held (the last frame's offset of this label, null for none) is kept while it
+    // is within NudgeHysteresisPx of the best choice, so a crowd never jitters. The result never leaves those bounds.
+    constexpr float NudgeMaxXPx=12.f,NudgeMaxYPx=14.f,NudgeHysteresisPx=4.f;
+    LOCKDOWN_API FVector2f CrowdNudge(const FSlateRect& Rect,TConstArrayView<FSlateRect> Placed,const FVector2f* Held);
+    // The marks a row paints (indices, priority order like ShownStatusOrder). Folded: its key states only (OutHidden 0).
+    // Otherwise every key state stays and the rest fill the budget (Max <= 0: no budget) with one "+N" for what is left.
+    LOCKDOWN_API TArray<int32> CrowdStatusOrder(TConstArrayView<FLabel::FStatusPart> Parts,int32 Max,bool bFolded,int32& OutHidden);
 
     struct FOwnBars
     {
@@ -232,4 +267,7 @@ private:
     // The pictures of the status icons in sight, kept alive while painted.
     UPROPERTY(Transient) mutable TMap<FString,TObjectPtr<UTexture2D>> StatusTextures;
     mutable TMap<FString,FSlateBrush> StatusBrushes;
+    // P3-B CrowdLOD hysteresis: the handles folded last paint and each label's last nudge (LDWorldLabels::CrowdNudge).
+    mutable TSet<FGuid> CrowdFolded;
+    mutable TMap<FGuid,FVector2f> CrowdNudges;
 };

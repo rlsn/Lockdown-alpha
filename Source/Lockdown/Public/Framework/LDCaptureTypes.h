@@ -444,10 +444,49 @@ struct FLDResultRow
     UPROPERTY() uint32 CompletedSprays = 0;
     // Turf Rush: emblems delivered.
     UPROPERTY() int32 TurfScore = 0;
+    // P3-E: the authority instant TurfScore was reached (the timeout tiebreak); 0 at zero emblems.
+    UPROPERTY() int64 TurfReachedAtMs = 0;
+    // P3-E: the seat's short style title at the result (LDCapture::StyleTitle: a completed recipe, else a top-tier
+    // milestone); empty without one.
+    UPROPERTY() FString StyleTitle;
     UPROPERTY() FLDResultBuild Build;
     UPROPERTY() FLDResultCombat Combat;
     // Opening and R1–R3 include the following field segment. The last entry is the final field.
     UPROPERTY() TArray<FLDResultGrowthPhase> Growth;
+};
+
+// P3-E: how an emblem left a carrier's hands (击落: he died; 掏兜: a pickpocket stack knocked it down; Left: he left the room)
+// and how its wave ended (Unfinished: the emblem was still out when the result locked).
+UENUM()
+enum class ELDResultWaveLoss : uint8 { None, Shot, Pickpocket, Left };
+UENUM()
+enum class ELDResultWaveOutcome : uint8 { Unfinished, Delivered, Expired };
+
+// P3-E: one final emblem wave as the authority recorded it, frozen once with the locked result (nothing of it is sent before).
+// Seats index FLDResultView::Rows (the locked roster order); INDEX_NONE is nobody.
+USTRUCT()
+struct FLDResultWaveSummary
+{
+    GENERATED_BODY()
+    // The wave's number in the final, from 1.
+    UPROPERTY() int32 Wave = 0;
+    // Who sprayed it out (INDEX_NONE: an emblem placed without a spray).
+    UPROPERTY() int8 SprayerSeat = INDEX_NONE;
+    // Pickups by a contender other than the carrier before him.
+    UPROPERTY() uint8 HandChanges = 0;
+    // The first and the last time it left a carrier's hands, and whose.
+    UPROPERTY() ELDResultWaveLoss FirstLoss = ELDResultWaveLoss::None;
+    UPROPERTY() int8 FirstLoserSeat = INDEX_NONE;
+    UPROPERTY() ELDResultWaveLoss LastLoss = ELDResultWaveLoss::None;
+    UPROPERTY() int8 LastLoserSeat = INDEX_NONE;
+    UPROPERTY() ELDResultWaveOutcome Outcome = ELDResultWaveOutcome::Unfinished;
+    // Delivered: the deliverer. Expired or Unfinished: the carrier at that instant (INDEX_NONE: it lay on the ground).
+    UPROPERTY() int8 OutcomeSeat = INDEX_NONE;
+    UPROPERTY() int64 MintedAtMs = 0;
+    // Delivered or Expired: the authority instant; Unfinished: 0.
+    UPROPERTY() int64 OutcomeAtMs = 0;
+    // Expired or Unfinished while its carrier read at a gate: the read time he still lacked; INDEX_NONE otherwise.
+    UPROPERTY() int32 ShortMs = INDEX_NONE;
 };
 
 // Frozen public result. Rows follow the locked start roster; statistics never choose the winner.
@@ -470,6 +509,8 @@ struct FLDResultView
     UPROPERTY() ELDResultDecider Decider = ELDResultDecider::None;
     UPROPERTY() int32 DecidingEmblem = 0;
     UPROPERTY() FVector WinnerAtCm = FVector::ZeroVector;
+    // P3-E: the final's latest emblem waves, oldest first, at most LDCapture::MaxResultWaves (the narrative strip).
+    UPROPERTY() TArray<FLDResultWaveSummary> Waves;
 };
 
 USTRUCT()
@@ -555,6 +596,13 @@ struct FLDCaptureEligibilityEvent
 namespace LDCapture
 {
     inline constexpr int32 MaxKillNotices = 8;
+    // P3-E: the narrative strip keeps the final's latest waves, and a style title fits a short tag beside the name.
+    inline constexpr int32 MaxResultWaves = 8;
+    inline constexpr int32 StyleTitleLengthMax = 8;
+    // P3-E: a seat's style title from its frozen build: the name of the first recipe its cards complete on a learned skill
+    // (Q, W, E order), else its first top-tier milestone (design stat order, allocated points plus one per installed card);
+    // empty without either. Both are public once the result is locked.
+    LOCKDOWN_API FString StyleTitle(const FLDResultBuild& Build, const FLDDemoContentDefinitions& Content);
     // Highest ELDKillCause wire value; causes are appended, so range checks compare against this.
     inline constexpr ELDKillCause LastKillCause = ELDKillCause::CampUpper;
     // The public cause of a death to a camp member of Tier, or to the Boss.

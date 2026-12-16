@@ -884,8 +884,14 @@ void ULDWorkshop::Rebuild()
     // The model is a pure function of these inputs: an unchanged sample keeps the last one. The library's own model follows
     // the view, the catalog and its unseen marks, so the marks stand in for it.
     const LDHUD::FStorageView* Library=Storage.IsValid()?&Storage->Model():nullptr;
+    // P3-F: the closed page's batches are not on screen, so their CraftPreview waits (FInputs::bSkipBatchPreview); the key
+    // holds it, so opening the page builds again with every preview. The live shield is compared apart (below).
+    In.bSkipBatchPreview=!IsOpen();
+    LDHUD::FCardStats KeyStats=ModelKey.Stats,InStats=In.Stats;
+    KeyStats.CurrentShieldP2.Reset();InStats.CurrentShieldP2.Reset();
     bool bSame=ModelKey.bBuilt&&ModelKey.Content==In.Content&&ModelKey.RestIndex==In.RestIndex&&ModelKey.bCanShop==In.bCanShop&&ModelKey.Unspent==In.Unspent
-        &&ModelKey.bOwnStorage==(Library==nullptr)&&ModelKey.Points==In.Points&&ModelKey.Stats==In.Stats&&ModelKey.Keys==In.Keys
+        &&ModelKey.bOwnStorage==(Library==nullptr)&&ModelKey.Points==In.Points&&KeyStats==InStats&&ModelKey.Keys==In.Keys
+        &&ModelKey.bSkipBatchPreview==In.bSkipBatchPreview
         &&ModelKey.DashKey==In.DashKey&&LDHUD::SameAttributes(ModelKey.Attributes,Latest.Attributes)&&LDHUD::SameProgression(ModelKey.View,View0);
     if(bSame&&Library)
     {
@@ -893,7 +899,10 @@ void ULDWorkshop::Rebuild()
         for(int32 Index=0;bSame&&Index<Library->Stored.Num();++Index)
         {bSame=Library->Stored[Index].Card==ModelKey.StoredCards[Index]&&Library->Stored[Index].bFresh==ModelKey.StoredFresh[Index];}
     }
-    if(bSame){return;}
+    // Only the live shield moved: the faces and formulas take it, but no option's fit can change (installing never reads the
+    // shield), so the batches keep the fits of the last build instead of running CraftPreview again.
+    const bool bShieldOnly=bSame&&ModelKey.Stats.CurrentShieldP2!=In.Stats.CurrentShieldP2;
+    if(bSame&&!bShieldOnly){return;}
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDWorkshop_BuildModel);
         StorageView=Library?*Library:LDHUD::CardStorage(View0,Latest.Content);
@@ -901,13 +910,29 @@ void ULDWorkshop::Rebuild()
         // keyed to the model serial, which moves only below) and kept for the new serial.
         bLastingMemo=false;
         In.Lasting=&LastingStats();
-        Ring=Build(In);
+        const bool bVisiblePreviews=!In.bSkipBatchPreview;
+        if(bShieldOnly){In.bSkipBatchPreview=true;}
+        FView Next=Build(In);
+        if(bShieldOnly&&bVisiblePreviews)
+        {
+            for(FBatch& Batch:Next.Batches)
+            {
+                const FBatch* Before=Ring.Batches.FindByPredicate([&Batch](const FBatch& Each){return Each.Offer==Batch.Offer;});
+                for(int32 Index=0;Before&&Index<Batch.Options.Num();++Index)
+                {
+                    if(!Before->Options.IsValidIndex(Index)||Before->Options[Index].Id!=Batch.Options[Index].Id){continue;}
+                    Batch.Options[Index].bFits=Before->Options[Index].bFits;Batch.Options[Index].Miss=Before->Options[Index].Miss;
+                }
+            }
+        }
+        Ring=MoveTemp(Next);
         ++ModelSerial;
         LastingMemoModel=ModelSerial;
         ModelKey.bBuilt=true;ModelKey.View=View0;ModelKey.Content=In.Content;ModelKey.Attributes=Latest.Attributes;ModelKey.Stats=In.Stats;
         ModelKey.Keys=In.Keys;ModelKey.DashKey=In.DashKey;ModelKey.Points=In.Points;ModelKey.Unspent=In.Unspent;ModelKey.RestIndex=In.RestIndex;
         ModelKey.bOwnStorage=Library==nullptr;
         ModelKey.bCanShop=In.bCanShop;
+        ModelKey.bSkipBatchPreview=!bVisiblePreviews;
         ModelKey.StoredCards.Reset();ModelKey.StoredFresh.Reset();
         if(Library){for(const LDHUD::FStoredView& Each:Library->Stored){ModelKey.StoredCards.Add(Each.Card);ModelKey.StoredFresh.Add(Each.bFresh);}}
     }
@@ -1620,6 +1645,8 @@ void ULDWorkshop::LayoutCard()
             :WrapRuns(LDHUD::FormulaRuns(Line),Small,TextW+18.f*U,FullLines,U).Num())*21.f*F;
     }
     if(!Info.Inert.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
+    if(!Info.Details.IsEmpty()){H+=4.f*U;}
+    for(const FString& Line:Info.Details){H+=LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Keywords.IsEmpty()){H+=4.f*U;}
     for(const FString& Line:Info.Keywords){H+=LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Hint.IsEmpty()){H+=8.f*U+LDRingPaint::Wrap(Info.Hint,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
@@ -2350,7 +2377,28 @@ TArray<FString> ULDWorkshop::ProbeOptionLines(int32 Batch,int32 Index) const
     }
     return Lines;
 }
+FString ULDWorkshop::ProbeOptionFoot(int32 Batch,int32 Index) const
+{
+    const FHit Hit{EHit::Option,Batch,Index};
+    const FBoxHit* Box=Layout.Boxes.FindByPredicate([&Hit](const FBoxHit& Each){return Each.Hit==Hit;});
+    const FOption* Option=OptionOf(Hit);
+    if(!Box||!Option||!IsExpanded(Batch)){return FString();}
+    bool bRefusal=false;
+    return OptionFoot(*Option,float(Box->Box.GetSize().X)-(OptionInsetLeft+OptionInsetRight)*Layout.U,bRefusal);
+}
 #endif
+FString ULDWorkshop::OptionFoot(const FOption& Option,float Width,bool& bRefusal) const
+{
+    bRefusal=!Option.bFits&&!Option.Miss.IsEmpty();
+    if(bRefusal){return OneLine(Option.Miss,Face(EFace::Bold,15.f,Layout.F),Width);}
+    const FSlateFontInfo Font=Face(EFace::Bold,14.f,Layout.F);
+    const FString Need=Option.bFits&&!Option.Needs.IsEmpty()?TEXT("需要 ")+Option.Needs:FString();
+    const FString Whole=Need.IsEmpty()?Option.Foot:Option.Foot.IsEmpty()?Need:Need+TEXT(" · ")+Option.Foot;
+    if(WidthOf(Whole,Font)<=Width){return Whole;}
+    // Only a build card's needs and its foot together can overflow: the needs (said nowhere else) keep the line, the foot
+    // stays in the hover's dim lines (FInfo::Details).
+    return OneLine(Need.IsEmpty()?Option.Foot:Need,Font,Width);
+}
 void ULDWorkshop::Click(const FHit& Hit,bool bRight)
 {
     ULDComponentStorage* Cards=Storage.Get();
@@ -2775,13 +2823,13 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         return Plain;
     };
     // BD-05: an element build card on the body keeps only its skill_element row (LDCombatCards' body filter); its other rows idle.
-    const auto BodyElementNote=[&](FName Definition,int32 HostIndex)
+    const auto BodyElementNote=[&](FName Definition,int32 HostIndex)->bool
     {
-        if(!Ring.Hosts.IsValidIndex(HostIndex)||Ring.Hosts[HostIndex].Form!=ELDCardForm::Body){return;}
+        if(!Ring.Hosts.IsValidIndex(HostIndex)||Ring.Hosts[HostIndex].Form!=ELDCardForm::Body){return false;}
         const FLDDemoCardDefinition* Rules=LDHUD::CardDefinitionOf(Content,Definition);
         if(!Rules||Rules->Form!=ELDCardForm::Build
             ||!Rules->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect){return Effect.GetOp()==ELDDemoEffectOp::SkillElement;}))
-        {return;}
+        {return false;}
         // The idle rows' formulas (damage, slow, the element's own layers ...) are dropped: only the element line stays.
         Out.Formula.RemoveAll([](const FString& Line){return !Line.StartsWith(TEXT("命中挂"));});
         Out.NowLines.Reset();
@@ -2794,6 +2842,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             Out.Formula.Add(TEXT("装在本体上，每套普攻从第二拳起才挂「馊」，不额外附带这张牌的技能直伤。"));
         }
         else{Out.Formula.Add(TEXT("装在本体上：只从普攻第二拳起挂上这个元素，牌上其余技能数值都不生效"));}
+        return true;
     };
     // The number block keeps only what the sentence does not say: a " · " part of a line with no formula whose every figure
     // the sentence already states is dropped (a line left empty goes, the 现在 lines' indices follow).
@@ -2873,7 +2922,11 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         DropStated(Card.SentencePlain);
         // BD-04: whom its growth or takedown counts; BD-05: an element card on the body.
         if(Content){Out.Formula.Append(LDWorkshop::CardTargetNotes(*Content,Definition));}
-        BodyElementNote(Definition,HostIndex);
+        const bool bBodyNote=BodyElementNote(Definition,HostIndex);
+        // P3-D: what the short face leaves out, dim under the numbers: its foot (unless the body note just said it) and its
+        // supplementary line.
+        if(!Card.Foot.IsEmpty()&&!bBodyNote){Out.Details.Add(Card.Foot);}
+        if(!Card.Detail.IsEmpty()){Out.Details.Add(Card.Detail);}
         // An installed card: its live count, its copies (BD-03: what the last one adds by the craft merge) and rule A.
         if(Placed)
         {
@@ -3749,16 +3802,13 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                     P.Stroke({FVector2D(X0,FootY),FVector2D(X1,FootY)},1.f*U,Glass::Ice.CopyWithNewOpacity(.22f));
                     const float Right=X1;
                     // Where it goes is the player's call (hovering lights the rows that take it); the foot says only what the
-                    // card needs of its skill, or, when no row takes it, why.
-                    if(Option.bFits&&!Option.Needs.IsEmpty())
+                    // card needs of its skill and its own foot line (P3-D), or, when no row takes it, why.
+                    bool bRefusal=false;
+                    const FString FootLine=OptionFoot(Option,Right-X0,bRefusal);
+                    if(!FootLine.IsEmpty())
                     {
-                        const FSlateFontInfo NeedFont=Face(EFace::Bold,14.f,F);
-                        P.Text(OneLine(TEXT("需要 ")+Option.Needs,NeedFont,Right-X0),FVector2D(X0,FY),NeedFont,Glass::Mist,FVector2D(0.,.5));
-                    }
-                    else if(!Option.bFits&&!Option.Miss.IsEmpty())
-                    {
-                        const FSlateFontInfo MissFont=Face(EFace::Bold,15.f,F);
-                        P.Text(OneLine(Option.Miss,MissFont,Right-X0),FVector2D(X0,FY),MissFont,Glass::Ember,FVector2D(0.,.5));
+                        const FSlateFontInfo FootFont=Face(EFace::Bold,bRefusal?15.f:14.f,F);
+                        P.Text(FootLine,FVector2D(X0,FY),FootFont,bRefusal?Glass::Ember:Glass::Mist,FVector2D(0.,.5));
                     }
                 }
                 else
@@ -4178,6 +4228,12 @@ void ULDWorkshop::PaintCard(FPainter& P) const
         Y+=4.f*U;
         for(const FString& Line:LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines))
         {P.Text(Line,FVector2D(X,Y),Small,Glass::Dim);Y+=21.f*F;}
+    }
+    // P3-D: the card's foot and supplementary line, dim like the rule above.
+    if(!Info.Details.IsEmpty()){Y+=4.f*U;}
+    for(const FString& Detail:Info.Details)
+    {
+        for(const FString& Line:LDRingPaint::Wrap(Detail,Small,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Small,Glass::Dim);Y+=21.f*F;}
     }
     // The keywords the card's sentence uses, each with its explanation.
     if(!Info.Keywords.IsEmpty()){Y+=4.f*U;}

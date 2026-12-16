@@ -17,6 +17,7 @@
 #include "Framework/LDMatchProviders.h"
 #include "Framework/LDVFXTestGameMode.h"
 #include "Misc/ScopeExit.h"
+#include "HAL/PlatformTime.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Navigation/LDPathSteering.h"
 #include "Navigation/LDBodyUnstuck.h"
@@ -135,38 +136,86 @@ bool ALDCampDirector::FreezeForRest(bool bTraining, const FLDGameplayWritePermit
     State.ForgetTargetsForRest(Mode->GetAuthorityNowSeconds());
     Returns.Reset();
     RestTrainees.Reset();
+    PendingTrainees.Reset();
+    RestEntry.End();
+    FieldExit.End();
     bRestTraining = bTraining;
-    if (bTraining)
-    {
-        // Phase 2D: the training camps are the coming segment's active camps, as the public plan already shows them.
-        ApplyCampPlan(Mode->GetTimeline().GetRestIndex());
-        for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
-        {
-            if (!RetireCampForReset(Camp, Permit, Error)) { return false; }
-            if (State.IsDormant(Camp)) { continue; }
-            bool bBlocked = false;
-            if (!StandResetGroup(Camp, Permit, bBlocked, Error, true)) { return false; }
-        }
-    }
-    int32 Frozen = 0, Training = 0;
-    // Every registered world body of this director: a training camp member joins the rest group, the rest freeze.
+    int32 Frozen = 0;
+    // Every registered world body of this director freezes first: no field member acts in the rest, and in a mid rest the
+    // training groups only start once all of them stand (P3-F, AdvanceRestEntry).
     for (const auto& Pair : Bodies)
     {
         FLDCombatBodyRef Ref;
         const ALDCampMemberCharacter* Body = Pair.Value.Get();
         if (!Body || !Mode->ReadBodyRef(*Body, Ref)) { continue; }
         StopMotion(Pair.Key);
-        if (RestTrainees.Contains(Pair.Key))
-        {
-            if (!Mode->Combat->SetRestIsolation(Ref, true, Permit, Error)) { return false; }
-            ++Training;
-            continue;
-        }
         if (!Mode->Combat->SetBodySuspended(Ref, true, Permit, Error)) { return false; }
         ++Frozen;
     }
     bRestFrozen = true;
-    UE_LOG(LogLDWorld, Display, TEXT("LD_WORLD_FROZEN bodies=%d training=%d field_t_ms=%lld"), Frozen, Training, Mode->GetFieldNowMs());
+    if (bTraining)
+    {
+        // Phase 2D: the training camps are the coming segment's active camps, as the public plan already shows them.
+        ApplyCampPlan(Mode->GetTimeline().GetRestIndex());
+        // P3-F: each camp retires its field members and stands its training group up suspended, in roster order, from the
+        // next frame on within the per-frame budget; this boundary already moved every contender.
+        RestEntry.Begin(State.NumCamps(), TransitionFrame());
+    }
+    UE_LOG(LogLDWorld, Display, TEXT("LD_WORLD_FROZEN bodies=%d training_camps=%d field_t_ms=%lld"), Frozen,
+        bTraining ? State.NumCamps() : 0, Mode->GetFieldNowMs());
+    Error.Reset();
+    return true;
+}
+
+uint64 ALDCampDirector::TransitionFrame() const
+{
+    return GFrameCounter + DevTransitionFrameOffset;
+}
+
+bool ALDCampDirector::AdvanceRestEntry(const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    ALDGameMode* Mode = AuthorityMode();
+    const uint64 Frame = TransitionFrame();
+    while (RestEntry.MayRun(Frame))
+    {
+        const double SliceStarted = FPlatformTime::Seconds();
+        const int32 Camp = RestEntry.NextUnit();
+        // The old field members leave without a death or reward; their aggro and hostile sources go with them.
+        if (!RetireCampForReset(Camp, Permit, Error)) { return false; }
+        if (!State.IsDormant(Camp))
+        {
+            bool bBlocked = false;
+            // Suspended: a blocked group stays pending and trains from its own later stand (AdvanceRestTraining).
+            if (!StandResetGroup(Camp, Permit, bBlocked, Error)) { return false; }
+            if (!bBlocked)
+            {
+                for (const FLDCampMemberState& Member : State.FindCamp(Camp)->Members)
+                {
+                    if (Member.bAlive) { PendingTrainees.Add(Member.Body); }
+                }
+            }
+        }
+        RestEntry.Ran(Frame, FPlatformTime::Seconds() - SliceStarted);
+    }
+    if (!RestEntry.MayRelease(Frame))
+    {
+        Error.Reset();
+        return true;
+    }
+    // The barrier: every training group joins the rest group in the same step.
+    int32 Training = 0;
+    for (const FLDCombatBodyRef& Trainee : PendingTrainees)
+    {
+        if (!State.FindLiving(Trainee)) { continue; }
+        if (!Mode->Combat->SetRestIsolation(Trainee, true, Permit, Error)
+            || !Mode->Combat->SetBodySuspended(Trainee, false, Permit, Error)) { return false; }
+        RestTrainees.Add(Trainee.Victim.EntityId);
+        ++Training;
+    }
+    UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_TRANSITION kind=rest_entry camps=%d training=%d frames=%d field_t_ms=%lld"),
+        RestEntry.NumUnits(), Training, RestEntry.FramesUsed(), Mode->GetFieldNowMs());
+    PendingTrainees.Reset();
+    RestEntry.End();
     Error.Reset();
     return true;
 }
@@ -184,16 +233,56 @@ bool ALDCampDirector::ResetForFieldSegment(uint8 SegmentIndex, const FLDGameplay
     }
     if (PreparedFieldSegment != SegmentIndex)
     {
+        // A rest entry still standing its training groups gives way: the exit retires every camp anyway.
+        RestEntry.End();
+        PendingTrainees.Reset();
         CampAffixes.Reset();
         BlockedRefresh.Reset();
-        // Training bodies remain in place until field entry, then all retire before the new groups stand.
+        // P3-F: nothing of the rest acts again. Training bodies remain in place until field entry, frozen from its first
+        // step; then all retire before the new groups stand, sliced by the per-frame budget while the entry holds.
         for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
         {
-            if (!RetireCampForReset(Camp, Permit, Error)) { return false; }
+            for (const FLDCampMemberState& Member : State.FindCamp(Camp)->Members)
+            {
+                if (!Member.bAlive) { continue; }
+                StopMotion(Member.EntityId);
+                if (!AuthorityMode()->Combat->SetBodySuspended(Member.Body, true, Permit, Error)) { return false; }
+            }
         }
-        // Phase 2D: only the segment's active camps stand up again; the dormant ones stay empty and unlisted.
-        ApplyCampPlan(SegmentIndex);
+        RestTrainees.Reset();
         PreparedFieldSegment = SegmentIndex;
+        bFieldExitReady = false;
+        FieldExit.Begin(2 * State.NumCamps(), TransitionFrame());
+        if (State.NumCamps() == 0) { ApplyCampPlan(SegmentIndex); }
+    }
+    const uint64 Frame = TransitionFrame();
+    while (FieldExit.MayRun(Frame))
+    {
+        const double SliceStarted = FPlatformTime::Seconds();
+        const int32 Unit = FieldExit.NextUnit();
+        if (Unit < State.NumCamps())
+        {
+            if (!RetireCampForReset(Unit, Permit, Error)) { return false; }
+        }
+        else
+        {
+            // Phase 2D: only the segment's active camps stand up again; the dormant ones stay empty and unlisted.
+            if (Unit == State.NumCamps()) { ApplyCampPlan(SegmentIndex); }
+            const int32 Camp = Unit - State.NumCamps();
+            if (State.FindCamp(Camp)->bRespawnPending && !State.IsDormant(Camp))
+            {
+                bool bBlocked = false;
+                // A blocked group stays pending; the retries below run once every slice did.
+                if (!StandResetGroup(Camp, Permit, bBlocked, Error)) { return false; }
+            }
+        }
+        FieldExit.Ran(Frame, FPlatformTime::Seconds() - SliceStarted);
+    }
+    // The contenders' joint field placement never shares a frame with the camp slices.
+    if (!FieldExit.MayRelease(Frame))
+    {
+        Error.Reset();
+        return true;
     }
     bReady = true;
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
@@ -202,6 +291,12 @@ bool ALDCampDirector::ResetForFieldSegment(uint8 SegmentIndex, const FLDGameplay
         bool bBlocked = false;
         if (!StandResetGroup(Camp, Permit, bBlocked, Error)) { return false; }
         if (bBlocked) { bReady = false; }
+    }
+    if (bReady && !bFieldExitReady)
+    {
+        bFieldExitReady = true;
+        UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_TRANSITION kind=rest_exit segment=%u units=%d frames=%d bodies=%d"),
+            uint32(SegmentIndex), FieldExit.NumUnits(), FieldExit.FramesUsed(), Bodies.Num());
     }
     Error.Reset();
     return true;
@@ -290,6 +385,9 @@ bool ALDCampDirector::ClearForFinal(const FLDGameplayWritePermit& Permit, FStrin
         return false;
     }
     if (!RetirePeddler(Permit, Error)) { return false; }
+    RestEntry.End();
+    FieldExit.End();
+    PendingTrainees.Reset();
     bRestFrozen = false;
     bRestTraining = false;
     bFinalCleared = true;
@@ -305,6 +403,10 @@ bool ALDCampDirector::ThawAfterRest(const FLDGameplayWritePermit& Permit, FStrin
     ALDGameMode* Mode = AuthorityMode();
     // The field never opens on a partial world: initial camps still missing stand up (frozen) before the thaw.
     if (!SpawnInitialBatch(MAX_int32, Permit, Error)) { return false; }
+    // A rest entry cut short (a dev skip) leaves its frozen groups to the ordinary thaw below.
+    RestEntry.End();
+    PendingTrainees.Reset();
+    FieldExit.End();
     bRestFrozen = false;
     bRestTraining = false;
     // Members keep their HP and stand where they were frozen; they forget targets and paths and choose again. One beyond
@@ -332,6 +434,21 @@ bool ALDCampDirector::ThawAfterRest(const FLDGameplayWritePermit& Permit, FStrin
 bool ALDCampDirector::AdvanceRestTraining(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
+    // P3-F: a held rest exit owns every camp until the thaw; a rest entry trains nobody before its barrier opens.
+    if (FieldExit.IsActive())
+    {
+        Error.Reset();
+        return true;
+    }
+    if (RestEntry.IsActive())
+    {
+        if (!AdvanceRestEntry(Permit, Error)) { return false; }
+        if (RestEntry.IsActive())
+        {
+            Error.Reset();
+            return true;
+        }
+    }
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
     {
         if (bRestTraining && State.FindCamp(Camp)->bRespawnPending && !State.IsDormant(Camp))
@@ -1784,6 +1901,10 @@ void ALDCampDirector::EndMatch()
     bRestTraining = false;
     InitialBatchFrame = MAX_uint64;
     PreparedFieldSegment = 0;
+    RestEntry.End();
+    FieldExit.End();
+    bFieldExitReady = false;
+    PendingTrainees.Reset();
     State.End();
     Content.Reset();
 }

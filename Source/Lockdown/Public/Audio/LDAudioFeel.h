@@ -180,4 +180,58 @@ namespace LDAudioFeel
     LOCKDOWN_API void AimCancel(const UObject& Context);
     LOCKDOWN_API void PreInputPrimed(const UObject& Context);
     LOCKDOWN_API void RefusalThud(const UObject& Context);
+
+    // P3-C 混战四级混音 (AUDIO_AND_FEEL §混音分级): every sound plays in one tier. Alarm (Tier 0) is what decides a life or the
+    // final: the own turf spray frozen (TurfPaused), a delivery read starting, held or broken, the sonar pulse (CarrierPing),
+    // the own body hard-controlled or its shield broken, an enemy heavy windup whose danger shape reaches the own body
+    // (LDCastLook::DangerNearCm) and the immune clang. It plays on its own voices, is never ducked or lowered, and ducks the
+    // Combat (Tier 2: others' swings, hits and skill releases) and Ambient (Tier 3: ground loops and states) noise by
+    // AlarmDuckDb for AlarmDuckSeconds; a further alarm inside the window only restarts its release (no deeper duck). Event
+    // (Tier 1: the own actions, interface and match events) is never ducked. While CrowdFighters or more bodies fight within
+    // CrowdRadiusCm of one another (each body's swing, hit or release in the last CrowdFightSeconds), others' basic attacks
+    // and the ground loops lose CrowdBasicDb / CrowdGroundDb (the own body's sounds never do). Provisional values (暂用).
+    enum class EMixTier : uint8 { Alarm, Event, Combat, Ambient };
+    inline constexpr float AlarmDuckDb = -4.f;
+    inline constexpr double AlarmDuckSeconds = .35;
+    inline constexpr double CrowdRadiusCm = 800.;
+    inline constexpr int32 CrowdFighters = 3;
+    inline constexpr double CrowdFightSeconds = 1.5;
+    inline constexpr float CrowdBasicDb = -3.f;
+    inline constexpr float CrowdGroundDb = -3.f;
+    LOCKDOWN_API float DbGain(float Db);
+    // The tier of a cue played 2D (the own body, the owner tracker, the interface) or at a place (another visible body or
+    // the world). A caller that knows better passes its tier (ULDAudioSubsystem::PlayTier).
+    LOCKDOWN_API EMixTier MixTierOf(ELDAudioCue Cue, bool bSpatial);
+    // A basic attack's noise (its swings, its plain and finisher hits, the blood under them): what a crowd lowers.
+    LOCKDOWN_API bool IsBasicNoise(ELDAudioCue Cue);
+    // The alarm's duck window: Trigger at an alarm (true when it starts a new duck, false when it only restarts the release of
+    // the one under way), GainAt the duck's gain on Combat and Ambient at Now (1 outside the window).
+    class LOCKDOWN_API FAlarmDuck
+    {
+    public:
+        bool Trigger(double NowSeconds);
+        bool IsDucking(double NowSeconds) const { return NowSeconds < Until; }
+        float GainAt(double NowSeconds) const { return IsDucking(NowSeconds) ? DbGain(AlarmDuckDb) : 1.f; }
+        double ReleaseAt() const { return Until; }
+    private:
+        double Until = -1.e9;
+    };
+    // The bodies fighting lately (a key per body, its place and when it last swung, hit or was hit).
+    class LOCKDOWN_API FCrowdMeter
+    {
+    public:
+        void Note(uint64 Fighter, const FVector& At, double NowSeconds);
+        bool IsCrowded(double NowSeconds) const;
+        bool HasFighters(double NowSeconds) const;
+    private:
+        struct FFighter
+        {
+            uint64 Key = 0;
+            FVector2D At = FVector2D::ZeroVector;
+            double Seen = 0.;
+        };
+        TArray<FFighter, TInlineAllocator<16>> Fighters;
+    };
+    // The mix's gain on one sound of Tier (bBasicNoise: a basic attack's noise; bGroundLoop: a ground state's loop).
+    LOCKDOWN_API float MixGain(EMixTier Tier, bool bBasicNoise, bool bGroundLoop, bool bDucked, bool bCrowded);
 }

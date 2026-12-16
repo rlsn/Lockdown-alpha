@@ -450,6 +450,12 @@ namespace LDHitVfx
         float Intensity = 0.f;
     };
     LOCKDOWN_API FCardAuraLook CardAuraLookOf(uint8 Flag);
+    // P3-C (FFA 回春): the look as the viewer sees it. 回春 on the own body is the caster's inward dashed jade ring (RingNext at
+    // MendOwnRingCm); on another body it is only a soft jade glow hugging the ankles (OwnMark's wash, MendOtherGlowCm across),
+    // never a ground ring another contender could read as a pad or a zone. Every other bit looks the same to everyone.
+    constexpr float MendOwnRingCm = 70.f;
+    constexpr float MendOtherGlowCm = 60.f;
+    LOCKDOWN_API FCardAuraLook CardAuraLookOf(uint8 Flag, bool bOwnBody);
     constexpr float CardAuraOtherDim = .75f;
 
     // A visible skill effect (ELDObservedProjectileLook): a ground zone's looping particles (NS_LDZone) sized to its

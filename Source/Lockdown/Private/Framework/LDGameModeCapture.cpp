@@ -631,6 +631,7 @@ bool ALDGameMode::TryCloseMatch(ELDMatchEndReason Reason, const FGuid& Winner, i
         Row.Assists = Record->Assists;
         Row.CompletedSprays = CaptureReducer.GetCompletedSprays(Id);
         Row.TurfScore = TurfRush.GetScore(Id);
+        if (const FLDTurfScore* Turf = TurfRush.GetScores().Find(Id); Turf && Turf->Score > 0) { Row.TurfReachedAtMs = Turf->ReachedAtMs; }
         if (!Progression->ReadFinalLevel(*this, Id, Row.FinalLevel, Error))
         {
             if (Error.IsEmpty()) { Error = TEXT("Progression refused a committed final level."); }
@@ -638,6 +639,15 @@ bool ALDGameMode::TryCloseMatch(ELDMatchEndReason Reason, const FGuid& Winner, i
         }
     }
     FillResultDecider(View);
+    // P3-E: the final's wave story, recorded on the authority only and frozen here with the result. The story never blocks
+    // the result: a summary the validator refuses is dropped, the result locks without it.
+    TurfRush.FreezeWaves(EndedAtMs, RosterOrder, LDCapture::MaxResultWaves, View.Waves);
+    if (!View.Waves.IsEmpty() && !LDCapture::ValidateResultView(View, Error, IsVFXTestMode()))
+    {
+        UE_LOG(LogLDMatch, Warning, TEXT("LD_RESULT_WAVES_DROPPED generation=%u waves=%d reason=%s"), MatchContext.Generation,
+            View.Waves.Num(), *LDLog::Quote(Error));
+        View.Waves.Reset();
+    }
     if (!LDCapture::ValidateResultView(View, Error, IsVFXTestMode())) { return false; }
     if (GateRevision == MAX_uint64)
     {
@@ -724,6 +734,8 @@ void ALDGameMode::PublishMatchOutcome()
                 continue;
             }
             Row.Build = MoveTemp(Build);
+            // P3-E: the short style title beside the name (a completed recipe or a top-tier milestone, public now).
+            if (DemoContent) { Row.StyleTitle = LDCapture::StyleTitle(Row.Build, DemoContent->Get()); }
         }
         // The gate is already closed: providers may only cancel and clean up.
         FLDMatchClosed Closed;

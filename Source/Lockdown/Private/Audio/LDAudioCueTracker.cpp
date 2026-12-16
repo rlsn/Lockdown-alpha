@@ -143,8 +143,8 @@ void FLDAudioCueTracker::ObserveFieldEvents(const FLDAudioFrame& Frame, const FL
             const FGuid& HolderWas = Objective.Kind == ELDObjectiveKind::Escort ? Was.Carrier : Was.Sprayer;
             if (Objective.bContested && !Was.bContested) { CaptureCue(Frame, ELDAudioCue::CaptureContested, Out); }
             else if (!Objective.bContested && Holder.IsValid() && Holder != HolderWas) { CaptureCue(Frame, ELDAudioCue::CaptureStarted, Out); }
-            // Phase 2F: the box carrier's sonar pulse sounds like the final's.
-            else if (Objective.Kind == ELDObjectiveKind::Escort && Holder.IsValid() && Holder == HolderWas && Was.Ping.PulseAtMs > 0
+            // Phase 2F: the box carrier's sonar pulse sounds like the final's (P3-C: apart from the contest chain, never swallowed).
+            if (Objective.Kind == ELDObjectiveKind::Escort && Holder.IsValid() && Holder == HolderWas && Was.Ping.PulseAtMs > 0
                 && Objective.Ping.PulseAtMs != Was.Ping.PulseAtMs && !Objective.Ping.bLive)
             {
                 LDAudio::AddUnique(Out, ELDAudioCue::CarrierPing);
@@ -226,8 +226,9 @@ void FLDAudioCueTracker::ObserveTurfRush(const FLDAudioFrame& Frame, const FLDPu
             if (bChannel && !bWasChannel) { LDAudio::AddUnique(Out, ELDAudioCue::DeliverStart); }
             else if (!bChannel && bWasChannel) { LDAudio::AddUnique(Out, ELDAudioCue::ReactionShatter); }
             else if (bChannel && Emblem.bDeliverHeld && !Was->bDeliverHeld) { LDAudio::AddUnique(Out, ELDAudioCue::GroundIceStart); }
-            // 声呐脉冲: the "滴—" of each pulse that publishes the carrier's place (a live marker has no pulse to tell).
-            else if (Emblem.Ping.PulseAtMs != Was->Ping.PulseAtMs && Was->Ping.PulseAtMs > 0 && !Emblem.Ping.bLive)
+            // 声呐脉冲: the "滴—" of each pulse that publishes the carrier's place (a live marker has no pulse to tell). P3-C: apart
+            // from the read's chain, so a pulse landing on the frame a read starts or breaks still sounds.
+            if (Emblem.Ping.PulseAtMs != Was->Ping.PulseAtMs && Was->Ping.PulseAtMs > 0 && !Emblem.Ping.bLive)
             {
                 LDAudio::AddUnique(Out, ELDAudioCue::CarrierPing);
             }

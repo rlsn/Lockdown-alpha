@@ -206,14 +206,16 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
         if (Spray <= uint32(FMath::Clamp<int64>(ShowdownRules.SprayPointCap, 0, MAX_uint32)))
         { PendingMintRewards.Add({Mint.Owner, Minted->Emblem, Spray}); }
     }
-    // A carrier who died or left since the last boundary drops it where he was last alive.
+    // A carrier who died or left since the last boundary drops it where he was last alive (P3-E: 击落 or left, for the
+    // result's wave story).
     TArray<FGuid> Fallen;
     for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
     {
         if (Emblem.IsCarried() && !Bodies.ContainsByPredicate([&](const FLDTurfBodySample& Row) { return Row.Contender == Emblem.Carrier; }))
         { Fallen.Add(Emblem.Carrier); }
     }
-    for (const FGuid& Id : Fallen) { TurfRush.Drop(Id, TurfLastFoot.FindRef(Id), AtMs, Events); }
+    for (const FGuid& Id : Fallen)
+    { TurfRush.Drop(Id, TurfLastFoot.FindRef(Id), AtMs, Events, IsMemberPresent(Id) ? ELDTurfLoss::Shot : ELDTurfLoss::Left); }
     // 掏兜: a full pickpocket stack knocks a living carrier's emblem down at his feet; he cannot take it back at once.
     const int64 RegrabMs = DemoContent ? DemoContent->Get().Parameters.Milestone.PickpocketRegrabMs : 0;
     for (const FLDEmblemKnock& Knock : PendingEmblemKnocks)

@@ -762,6 +762,7 @@ def expected_projection(compilation):
         "Display": [{
             "Id": row["id"], "Namespace": row["namespace"], "NameKey": row["name_key"], "NameText": row["name_text"],
             "DescriptionKey": row["description_key"], "DescriptionText": row["description_text"],
+            "FootText": row.get("foot_text", ""), "DetailText": row.get("detail_text", ""),
             "IconId": row["icon_id"], "PortraitIconId": row.get("portrait_icon_id", ""),
         } for row in data["display"]],
     }
@@ -1231,6 +1232,13 @@ def _export_cases(output, index, base, value_mutations, valid, written):
                 "card placeholder")
     bad_content("card_absent_effect", lambda d: display(d, "card_third_breath").update({"description_text": "[slow.duration]"}),
                 "card placeholder")
+    # P3-D: foot and hover supplementary lines are card-only plain prose.
+    bad_content("supplement_on_active", lambda d: display(d, "craft_q_directional").update({"foot_text": "\u8bf4\u660e"}),
+                "belongs only to cards")
+    bad_content("supplement_digit", lambda d: display(d, "card_encore").update({"detail_text": "\u7b2c2\u62f3"}), "contains digits")
+    bad_content("supplement_placeholder", lambda d: display(d, "card_encore").update({"detail_text": "\u6302[burn.duration]"}),
+                "no placeholders")
+    bad_content("long_supplement_foot", lambda d: display(d, "card_encore").update({"foot_text": "\u8bf4" * 33}), "string length")
     bad_content("unapproved_metadata", lambda d: d["identity"]["approval"].update({"status": "candidate"}), "approval metadata")
     bad_content("bad_policy", lambda d: d["policies"].update({"MissingSourceCooldown": "Disallowed"}), "unsupported constant")
     bad_content("bad_boolean_policy", lambda d: d["policies"].update({"CampGroupRetaliation": False}), "boolean policy")

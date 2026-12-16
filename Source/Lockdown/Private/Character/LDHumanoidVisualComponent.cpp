@@ -38,18 +38,30 @@
 
 namespace LDHumanoidVisualDetail
 {
-    // Phase 2C: whether another body's danger frame is beyond the dimming range of the local body (LDCastLook::DangerFrameOf),
-    // so its charge stays silent. Without content or a local body nothing is muted.
-    bool FarDangerMuted(const UActorComponent& Self, const FLDObservedCastView& Cast, const FVector& At)
+    // Phase 2C / P3-C: whether another body's danger frame is muted for the local body (LDCastLook::DangerFrameOf with the
+    // same probe as the world layer's frame: the signed clearance from the local body's capsule to the release's danger shape,
+    // 0 inside it), so its charge stays silent only when it cannot reach the local body. Without content or a local body
+    // nothing is muted. The C-12 lock is not read here (false): a lock the shape does not cover still dims.
+    bool FarDangerMuted(const ULDHumanoidVisualComponent& Body, const FLDObservedCastView& Look, const FVector& At)
     {
-        const UWorld* World = Self.GetWorld();
+        const UWorld* World = Body.GetWorld();
         const APlayerController* Local = World ? World->GetFirstPlayerController() : nullptr;
         const APawn* Observer = Local ? Local->GetPawn() : nullptr;
         TSharedPtr<const FLDDemoContentSnapshot> Content;
         FString Error;
         if (!Observer || !LDDemoEntry::LoadRuntimeContent(Content, Error) || !Content) { return false; }
-        return LDCastLook::DangerFrameOf(Cast, false, FVector::Dist2D(Observer->GetActorLocation(), At),
-            LDCastLook::DangerTermsOf(Content->Get().Parameters)).bMuted;
+        const UCapsuleComponent* Capsule = Observer->FindComponentByClass<UCapsuleComponent>();
+        const double BodyRadiusCm = Capsule ? double(Capsule->GetScaledCapsuleRadius()) : LDCastLook::LocalBodyRadiusCm;
+        const FVector ObserverFeet = Observer->GetActorLocation() - FVector(0., 0., Capsule ? double(Capsule->GetScaledCapsuleHalfHeight()) : 0.);
+        ULDHumanoidVisualComponent::FGroundWindup Tell;
+        const bool bTell = Body.ReadGroundWindup(Tell);
+        const FVector CasterFeet = bTell ? Tell.Feet : At;
+        const AActor* CasterActor = Body.GetOwner();
+        const FVector Forward = bTell ? Tell.Forward : CasterActor ? CasterActor->GetActorForwardVector() : FVector::ForwardVector;
+        LDCastLook::FDangerProbe Probe;
+        Probe.CasterCm = FVector::Dist2D(ObserverFeet, CasterFeet);
+        Probe.ClearanceCm = LDCastLook::DangerClearanceCm(LDCastLook::DangerShapeOf(Look, CasterFeet, Forward, nullptr, false), ObserverFeet, BodyRadiusCm);
+        return LDCastLook::DangerFrameOf(Look, false, Probe, LDCastLook::DangerTermsOf(Content->Get().Parameters)).bMuted;
     }
 
     // Status markers and effect shapes around the skeletal body. Part order is fixed; indices below are used by Layout,
@@ -530,7 +542,8 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
     const FVector AuraFloor = bShow && CardAuras != 0 ? Impacts->FloorUnder(Feet) + FVector(0, 0, 2.f) : Feet;
     for (int32 Index = 0; Index < CardAuraLooks; ++Index)
     {
-        const LDHitVfx::FCardAuraLook Look = LDHitVfx::CardAuraLookOf(AuraBits[Index]);
+        // P3-C (FFA 回春): only the own body wears the inward dashed ring; another body's mend is an ankle glow.
+        const LDHitVfx::FCardAuraLook Look = LDHitVfx::CardAuraLookOf(AuraBits[Index], bOwnBody);
         if (!bShow || (CardAuras & AuraBits[Index]) == 0 || Look.System == LDSliceVfx::ESystem::Count)
         {
             LDHumanoidVisualDetail::Rest(CardAuraEffects[Index]);
@@ -694,7 +707,7 @@ void ULDHumanoidVisualComponent::UpdateSound()
     {
         ChargeSoundOnset = ActionOnset;
         if (ChargeSound.IsValid()) { LDAudioFeel::CutCharge(ChargeSound.Get()); }
-        // Phase 2C: another body's danger frame far from the local body is muted (LDCastLook::DangerFrameOf).
+        // Phase 2C / P3-C: another body's danger frame is muted only when its danger shape stays clear of the local body.
         const bool bFarMuted = !bOwnBody && !bCampBody && LDHumanoidVisualDetail::FarDangerMuted(*this, ShownCast, At);
         ChargeSound = bAudible && !bFarMuted && ActionImpactSeconds >= LDAudioFeel::ChargeMinSeconds && Age < ActionImpactSeconds - .05f
             ? LDAudioFeel::Charge(*this, bOwnBody, At) : nullptr;

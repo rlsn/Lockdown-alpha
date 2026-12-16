@@ -35,6 +35,14 @@
 // not legal ground moves to the nearest legal offset, else to a planned field spawn. The field bodies are prepared jointly
 // and stand only together; while any is blocked the entry holds (T waits), each attempt under a newer spawn identity, until
 // REST.EntryReadyTimeoutSec ends it explicitly.
+//
+// P3-F: the R1-R3 camp transitions are time-sliced (ALDCampDirector, FLDCampTransitionSlices). At a mid rest entry every
+// camp body freezes and the training groups stand up frozen over the next frames, joining the rest group together once all
+// stand; the build window is not shortened (its clock started at the boundary). At a timed rest exit the camps retire and
+// stand inside the same held entry as the contenders: the first attempt retires the rest lives (as before) and the camp
+// slices then run over the next frames, so the entry holds a few frames past its boundary while T waits and the HUD shows
+// the return countdown's last second; no camp or contender stands or acts in the field before all are ready, and the field
+// segment keeps its full T. The final entry retires its camps in ClearForFinal, unsliced.
 
 bool ALDGameMode::InitializeTimeline(FString& Error)
 {

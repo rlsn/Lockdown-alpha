@@ -42,6 +42,27 @@ namespace LDImpactFx
     constexpr int32 MaxAreaDecorPerLook = 4;
     struct FDecorCandidate { uint8 Look = 0; bool bFlight = false; double DistanceSq = 0.; };
     LOCKDOWN_API TArray<bool> DecorShown(TConstArrayView<FDecorCandidate> Candidates);
+    // P3-F: a lasting ground state's interior (ULDImpactFxSubsystem::ShowGround's looping system) shares the MaxBursts pool
+    // and never stands outside it: at most MaxGroundDecor interiors show at once, the local player's own first, then nearest
+    // the view; a trimmed interior pauses hidden until there is room again. Its danger edge (the observed ground proxy's
+    // outline, skirt and rim jets) is drawn apart from this and always shows. A shown interior counts in the pool as a kept
+    // entry of kind EBudget::Count: the short effects make room around it and never evict it.
+    constexpr int32 MaxGroundDecor = 12;
+    struct FGroundDecorCandidate { bool bOwn = false; double DistanceSq = 0.; };
+    LOCKDOWN_API TArray<bool> GroundDecorShown(TConstArrayView<FGroundDecorCandidate> Candidates);
+    // P3-C 火海压脚踝: a lasting fire floor's jet (NS_Fire_Jet_Trial, authored FireJetAuthoredCm tall) is scaled to burn no higher
+    // than FireAnkleCm over the floor, so a contested circle's gold base under it stays readable; only a sparse few half-body
+    // jets (FireRimCm) stand on its edge, one per FireRimSpacingCm of rim (FireRimMin..FireRimMax), times the local effect
+    // strength (none at 0).
+    constexpr float FireJetAuthoredCm = 87.5f;
+    constexpr float FireAnkleCm = 25.f;
+    constexpr float FireRimCm = 50.f;
+    constexpr float FireRimSpacingCm = 320.f;
+    constexpr int32 FireRimMin = 2;
+    constexpr int32 FireRimMax = 6;
+    inline float FireAnkleScale() { return FireAnkleCm / FireJetAuthoredCm; }
+    inline float FireRimScale() { return FireRimCm / FireJetAuthoredCm; }
+    LOCKDOWN_API int32 FireRimFlames(float RimCm, float EffectScale);
 }
 
 // Local, observation-owned Niagara bursts. Hiding or removing the presented source immediately removes its effects.
@@ -176,6 +197,9 @@ public:
     // at its authoritative radius; Alpha <= 0 removes it. OwnerSeat: the own body's seat shows the decoration in full.
     void ShowGround(const AActor& Owner, uint8 Kind, const FVector& Centre, float RadiusCm, float Alpha, uint8 OwnerSeat,
         const FVector4& Layout = FVector4(0, 0, 0, 0));
+    // P3-C: one of a fire floor's sparse half-body rim jets (LDImpactFx::FireRimScale) on the floor under At, owned by the
+    // caller like ShowLoop; null (Existing removed) where it cannot show.
+    UNiagaraComponent* ShowFireRim(USceneComponent& Owner, UNiagaraComponent* Existing, const FVector& At);
     void FinishMiasma(const AActor& Owner);
     // The generated system of a ground state kind; ESystem::Count for a kind without one.
     static LDSliceVfx::ESystem GroundSystem(uint8 Kind);
@@ -246,16 +270,20 @@ private:
         float NextBite = 0;
         // A standing ground state's kind (ShowGround; 0 for every other effect) and what it last showed.
         uint8 Ground = 0;
+        // P3-F: a ground interior over LDImpactFx::MaxGroundDecor, paused and hidden (TrimGroundDecor).
+        bool bGroundTrimmed = false;
         FVector GroundCentre = FVector::ZeroVector;
         float GroundRadius = 0, GroundStrength = 0;
         FVector4 GroundLayout = FVector4(0, 0, 0, 0);
     };
-    // Keeps the short effects under LDImpactFx::MaxBursts: the oldest goes. Standing ground states are outside the cap
-    // (the observation protocol bounds them), so a full load of them never evicts one another.
+    // Keeps the short effects under LDImpactFx::MaxBursts: the oldest goes. Standing ground states are never evicted: their
+    // shown interiors count in the pool and the excess pauses hidden (TrimGroundDecor, P3-F).
     void MakeRoom();
     // Removes what Live's entries of Budget exceed its cap by (after a new one joined it).
     void EnforceBudget(LDImpactFx::EBudget Budget);
     TArray<LDImpactFx::FBudgetEntry> BudgetEntries(TArray<int32>& OutIndex) const;
+    // P3-F: pauses and hides the ground interiors LDImpactFx::GroundDecorShown leaves out, and shows those it keeps.
+    void TrimGroundDecor();
     struct FLiveLayer
     {
         TWeakObjectPtr<const ULDHumanoidVisualComponent> Source;

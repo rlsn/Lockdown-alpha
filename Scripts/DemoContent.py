@@ -186,6 +186,8 @@ DISPLAY_TEXT_FORBIDDEN = re.compile(
 DISPLAY_TEXT_EDGE = frozenset((" ", "\u3000"))
 # Numbers shown to players come from typed fields, never from description prose.
 DISPLAY_DESCRIPTION_DIGIT = re.compile("[0-9\uff10-\uff19]")
+# P3-D: a card's optional foot line and hover supplementary line.
+CARD_SUPPLEMENT_FIELDS = ("foot_text", "detail_text")
 
 
 class ContentError(ValueError):
@@ -1160,6 +1162,14 @@ def validate_definitions(data, ids):
             require("portrait_icon_id" not in row, "DisplayReference", identity, "portrait belongs only to character")
         for field in ("name_text", "description_text"):
             display_text(row[field], f"{identity}.{field}", field == "name_text")
+        # P3-D: a card's face sentence keeps to two lines; its foot line and the hover's supplementary line carry what the
+        # face leaves out. Both are plain prose (no digits, no placeholders) and only cards have them.
+        for field in CARD_SUPPLEMENT_FIELDS:
+            if field in row:
+                require(identity in cards, "DisplayReference", identity, f"{field} belongs only to cards")
+                display_text(row[field], f"{identity}.{field}", False)
+                require("[" not in row[field] and "]" not in row[field], "CardTemplate", f"{identity}.{field}",
+                        "supplementary card text has no placeholders")
         if identity in abilities:
             card_template(row["description_text"], abilities[identity]["effects"], f"{identity}.description_text")
         elif identity in cards:

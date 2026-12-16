@@ -46,7 +46,8 @@ namespace LDCastLook
     // The danger frame of a cast's windup (Phase 2C, docs/systems/VFX.md): only a heavy move (its Commit mark) draws thin
     // outlines and a scan line sweeping its inside with the windup, in two inks only (crimson for a hard control, burnt orange
     // otherwise: a 王牌·E without one), lifted LiftCm above the ground ink so it reads over element decals. Another body's frame
-    // beyond FarCm of the local body dims to FarDim and its charge is muted; the caster's own never dims.
+    // beyond FarCm of the local body dims to FarDim and its charge is muted unless its danger shape reaches the local body
+    // (DangerNearCm below); the caster's own never dims.
     struct FDangerTerms
     {
         double FarCm = 0.;
@@ -63,7 +64,49 @@ namespace LDCastLook
         double LiftCm = 0.;
         bool bMuted = false;
     };
-    // ObserverCm: the local body's distance to the caster (negative when unknown: no dimming).
+    // P3-C 重招豁免: another body's frame dims and mutes only when its caster is beyond FarCm of the local body AND the local
+    // hit body (its capsule) stands more than DangerNearCm clear of the release's actual danger shape (the signed distance, 0
+    // inside or touching it): a heavy move whose circle, cone, line, flight band or charge path covers the local body, or
+    // reaches within DangerNearCm of it, is never dimmed or muted however far its caster stands.
+    constexpr double DangerNearCm = 150.;
+    // The local hit body's radius when the caller has none (ALDCharacter's capsule).
+    constexpr double LocalBodyRadiusCm = 28.;
+    // The danger shape of a cast's windup on the ground plane, from the published release geometry (FLDObservedCastView:
+    // P1-C FLDReleaseGeometry's radii, its caster's growth in them): a self area round the feet (ReachCm), a flight's or line's
+    // band (ReachCm along the facing, WidthCm each side), a charge's path (the band at least the caster's body wide), a cone
+    // (ReachCm, ConeHalfAngleRad either side of the facing), a ground landing (WidthCm round Landing; anywhere within ReachCm
+    // while its landing is not public) and a locked target (only the locked observer, bLocksObserver: C-12's incoming lock).
+    struct FDangerShape
+    {
+        ELDDemoTargetMode Mode = ELDDemoTargetMode::Self;
+        FVector2D Origin = FVector2D::ZeroVector;
+        FVector2D Forward = FVector2D(1., 0.);
+        double ReachCm = 0.;
+        double WidthCm = 0.;
+        TOptional<FVector2D> Landing;
+        double ConeHalfAngleRad = UE_DOUBLE_HALF_PI;
+        bool bLocksObserver = false;
+    };
+    LOCKDOWN_API FDangerShape DangerShapeOf(const FLDObservedCastView& Cast, const FVector& CasterFeet, const FVector& Forward,
+        const FVector* LandingCm = nullptr, bool bLocksObserver = false);
+    // The signed distance (cm, never negative) from a body of BodyRadiusCm standing at BodyFeet to the shape: 0 inside or
+    // touching it, else the gap between the body's edge and the shape's. A locked target's shape is 0 for its locked observer and
+    // unbounded (TNumericLimits<double>::Max()) for every other one.
+    LOCKDOWN_API double DangerClearanceCm(const FDangerShape& Shape, const FVector& BodyFeet, double BodyRadiusCm);
+    // Without the shape's placement (only the caster's distance is known): the clearance to the widest place the release can
+    // reach (its envelope round the caster), so a release that may cover the local body is never dimmed. A locked target is
+    // judged by its caster's distance alone (the lock tells its own observer, C-12). Negative when CasterCm is unknown.
+    LOCKDOWN_API double DangerEnvelopeClearanceCm(const FLDObservedCastView& Cast, double CasterCm, double BodyRadiusCm);
+    // CasterCm: the local body's distance to the caster; ClearanceCm: its clearance to the danger shape (either negative when
+    // unknown: an unknown caster distance never dims, an unknown clearance leaves the caster's distance alone to decide).
+    struct FDangerProbe
+    {
+        double CasterCm = -1.;
+        double ClearanceCm = -1.;
+    };
+    LOCKDOWN_API FDangerFrame DangerFrameOf(const FLDObservedCastView& Cast, bool bOwn, const FDangerProbe& Probe, const FDangerTerms& Terms);
+    // ObserverCm: the local body's distance to the caster (negative when unknown: no dimming); the clearance is the release's
+    // envelope (DangerEnvelopeClearanceCm with LocalBodyRadiusCm).
     LOCKDOWN_API FDangerFrame DangerFrameOf(const FLDObservedCastView& Cast, bool bOwn, double ObserverCm, const FDangerTerms& Terms);
     LOCKDOWN_API FLinearColor CrimsonInk();
     LOCKDOWN_API FLinearColor BurntOrangeInk();

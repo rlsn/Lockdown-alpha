@@ -828,7 +828,7 @@ namespace LDHUD
         float InstallmentFraction=0.f;
         FString Countdown;        // CooldownText of the remainder; empty when not cooling
         FString Cost;             // the active's momentum cost rounded like the shown bar, number only, e.g. "30"; empty without one
-        FString Gap;              // momentum short: the missing momentum, e.g. "-12"; empty otherwise
+        FString Gap;              // momentum short: the missing momentum, e.g. "差12" (SlotFace shows it only in a refused press's shake); empty otherwise
         FString LockBadge;        // short slot badge when controlled or phase-locked (e.g. "定身", "沉默", "眩晕", "禁"); empty otherwise
         FString Charges;          // a charged skill's ready charges, e.g. "2"; empty for a single-charge skill; the split dash's open segments
         FString IconId;           // the icon texture id (LDUIIcons); empty without a source
@@ -856,6 +856,26 @@ namespace LDHUD
     // slot outranks arming; an armed entry outranks its remaining limits, then control, cooldown, momentum and server reasons.
     enum class EActionLook : uint8 { Ready, Armed, Cooling, MomentumShort, Controlled, Empty, Blocked };
     LOCKDOWN_API EActionLook ActionLook(const FActionView& View,bool bArmed);
+    // P3-A 一区一职 (the 84 px slot keeps its size): each zone of a slot face does one job. The centre shows exactly one thing,
+    // by strict priority: the specific control tag (LockBadge: 定身 / 沉默 / 缴械 ..., never a generic lock picture), else the
+    // cooldown seconds, else the rest that opens an unopened slot (UnopenedRest: R1 / R2); a cooldown under a control tag
+    // moves its seconds to the bottom edge (EdgeSeconds). The bottom-right corner always carries the effective momentum cost,
+    // grey while the bar is short of it (never the danger red), and only while a refused press of a short slot shakes
+    // (GapShakeAge in [0, SlotRefusalShakeSeconds); below zero: no shake) the missing momentum ("差N") instead. A slot short of
+    // momentum dims as a whole (bDimmed, LDHUDStyle::SlotShortDim); no gap plate or refill line is drawn in the slot.
+    enum class ESlotCentre : uint8 { None, Control, Cooldown, Unopened };
+    enum class ESlotCorner : uint8 { None, Cost, CostShort, Gap };
+    struct FSlotFace
+    {
+        ESlotCentre Centre=ESlotCentre::None;
+        FString CentreText;
+        FString EdgeSeconds;
+        ESlotCorner Corner=ESlotCorner::None;
+        FString CornerText;
+        bool bDimmed=false;
+    };
+    constexpr double SlotRefusalShakeSeconds=.5;
+    LOCKDOWN_API FSlotFace SlotFace(const FActionView& View,const FString& UnopenedRest,double GapShakeAge);
     // The hover description of a slot, laid out like the growth panel's popups: the name, "<kind> [<key>] · <state>", then
     // the active's card sentence with the owner's current numbers, the targeting and the cost (the dash: its reach).
     struct FActionDetailView
@@ -908,6 +928,12 @@ namespace LDHUD
         };
         bool bActives=false;
         FActiveChip Actives[3];
+        // P3-A compact card: the public shield as a share of the maximum health (LDObservation::ShieldBar, 0 without a known
+        // health), the public cue flags (免控 / 站稳, LDObservation::ECueFlags) and the contender's held milestone top tiers by
+        // name (MilestoneTopMask, public; the lower tiers never reach an observer).
+        float Shield=0.f;
+        uint8 CueFlags=0;
+        TArray<FString> TopMilestones;
     };
     // SC-07 whitelist only: name, level, HP, MP, public statuses and the Q/W/E actives.
     LOCKDOWN_API FObservedCard ObservedCard(const FLDObservedUnitView& Unit,const FString& ContenderName,const FLDDemoContentDefinitions* Content,double SampledAtServerSec);
@@ -915,6 +941,22 @@ namespace LDHUD
     // The target card's status row within MaxShown squares: harmful statuses (control among them) before helpful ones, each
     // group in its own order; past the budget the rest fold into one "+N" square whose tooltip names them all. None is lost.
     LOCKDOWN_API TArray<FObservedCard::FStatusChip> FoldStatusChips(TConstArrayView<FObservedCard::FStatusChip> Chips,int32 MaxShown);
+    // P3-A compact target card: only the key public states, no status wall. Hard controls first (never folded), then the
+    // protections that change what a hit does (架招 Braced, 复活保护) and the public short windows (免控, 站稳, 急眼了 from
+    // CueFlags); at most MaxShown of them (more only when hard controls alone exceed it), then one "+N" square for every
+    // other public status and any key state past the budget, its tooltip naming them all. None is lost.
+    LOCKDOWN_API TArray<FObservedCard::FStatusChip> KeyStatusChips(const FObservedCard& Card,int32 MaxShown);
+    // P3-A 顶栏: the top-centre stack in 1080p units. With the final's broadcast spine it stands at SafeTop, TopSpineH tall,
+    // and the target card TopRowGap under it; without, the card takes SafeTop. Spine and card never overlap and the whole
+    // stack stays within LDHUDStyle::TopStackMaxH.
+    struct FTopStack
+    {
+        float SpineTop=0.f;
+        float SpineBottom=0.f;
+        float CardTop=0.f;
+        float CardBottom=0.f;
+    };
+    LOCKDOWN_API FTopStack TopStack(bool bSpine,float SafeTop);
 
     // Screen zones (VISION_AND_UI.md 界面分区与共存): pure placement rules, in one screen space.
     // An explanation of Size for Source: above it, below it, right of it, left of it (each kept on screen inside Edge), the first
@@ -1160,6 +1202,10 @@ namespace LDHUD
         FString Sentence;
         FString SentencePlain;
         TArray<FString> Keywords;
+        // P3-D: the face's bottom foot line ("可装技能 · 装本体改为第二拳起挂烫") and the hover's dark supplementary line (the
+        // edge cases the two-line sentence leaves out), plain text from the display row; empty when the card has none.
+        FString Foot;
+        FString Detail;
         // The popup's category line: "普攻 · 触发 · +1 体格".
         FString KindLine;
         // The stat one installed copy adds a point to (drawn with LDRingPaint::StatGlyph).

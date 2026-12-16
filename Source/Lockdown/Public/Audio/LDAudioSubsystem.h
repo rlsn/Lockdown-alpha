@@ -2,6 +2,8 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Audio/LDAudioTypes.h"
+#include "Audio/LDAudioFeel.h"
+#include "Engine/TimerHandle.h"
 #include "UObject/ObjectKey.h"
 #include "LDAudioSubsystem.generated.h"
 
@@ -52,15 +54,25 @@ public:
     // its loop and fades in over LDAudio::AmbienceFadeSec, each one no longer listed fades out; those listed keep playing.
     void SetWeather(TConstArrayView<ELDAudioCue> Beds);
     // A 2D take of Cue. The multiplier is clamped to 0..2 and the pitch to 0.5..2; false for a non-finite value, a
-    // missing catalog or no audio device.
+    // missing catalog or no audio device. P3-C: every play goes through the mix (LDAudioFeel::MixTierOf of the cue, 2D or at
+    // a place, and LDAudioFeel::MixGain); an alarm plays on its own voices, never ducked, and ducks the combat and ambient noise.
     bool Play(ELDAudioCue Cue, float VolumeMultiplier = 1.f, float Pitch = 1.f);
     // A take of Cue at a world location with the body attenuation (only for bodies the local player sees).
     bool PlayAt(ELDAudioCue Cue, const FVector& Location, float VolumeMultiplier = 1.f, float Pitch = 1.f);
+    // A take of Cue in a tier its caller knows (an immune clang's alarm, the own blow's shield break), 2D or at Location.
+    bool PlayTier(LDAudioFeel::EMixTier Tier, ELDAudioCue Cue, bool bSpatial, const FVector& Location, float VolumeMultiplier = 1.f,
+        float Pitch = 1.f);
     // A skill voice's release (ELDSkillVoice), 2D (bSpatial false) or at Location; a voice without its own sound releases
     // with CastRelease.
     bool PlaySkillRelease(ELDSkillVoice Voice, bool bSpatial, const FVector& Location, float VolumeMultiplier = 1.f);
     // A cue that its caller may cut short (a cast charge): the playing component, or null when nothing plays.
     UAudioComponent* Start(ELDAudioCue Cue, bool bSpatial, const FVector& Location, float VolumeMultiplier = 1.f);
+    UAudioComponent* StartTier(LDAudioFeel::EMixTier Tier, ELDAudioCue Cue, bool bSpatial, const FVector& Location, float VolumeMultiplier = 1.f);
+    // A visible body (its presentation object) swinging, hitting, releasing or struck at At: the crowd the mix lowers others'
+    // basic attacks and the ground loops in (LDAudioFeel::FCrowdMeter).
+    void NoteFighter(const UObject& Body, const FVector& At);
+    // The mix's current gain on the ground loops (the alarm's duck and the crowd).
+    float GetGroundLoopGain() const { return GroundLoopGain; }
     bool HasOwnSkillRelease(ELDSkillVoice Voice) const;
     // A skill voice's hit at a visible body's location; false (nothing played) when the voice has no hit of its own.
     bool PlaySkillHit(ELDSkillVoice Voice, const FVector& Location, float VolumeMultiplier = 1.f);
@@ -122,11 +134,20 @@ private:
     UWorld* ReadyWorld(const FString& What);
     // A take index into Takes that differs from Last when there is a choice; INDEX_NONE for none.
     int32 PickTake(const TArray<int32>& Pool, int32& Last);
-    // Plays one take (logged first under -LDAudioEventLog); with Keep, a component the caller may stop is returned there.
+    // Plays one take (logged first under -LDAudioEventLog); with Keep, a component the caller may stop is returned there. An
+    // alarm (bAlarm) takes its own voices, apart from the same sound's other plays.
     bool Emit(const FString& What, int32 Take, bool bSpatial, const FVector& Location, float Volume, float Pitch, bool bInterface,
-        UAudioComponent** Keep = nullptr);
+        UAudioComponent** Keep = nullptr, bool bAlarm = false);
     // The sound's own voice limit (AUDIO_AND_FEEL §3): interface 2, element states and reactions 3, every other sound 4;
     // the oldest voice of the group stops, and a retrigger inside 25 ms is one sound.
     USoundConcurrency* ConcurrencyOf(const FString& What, bool bInterface);
     void StopMusic();
+    // P3-C mix: the gain a play of Cue in Tier takes now (an alarm triggers the duck and takes 1); RefreshMix re-applies the
+    // duck and the crowd to the ground loops and looks again while either lasts.
+    float MixVolume(LDAudioFeel::EMixTier Tier, ELDAudioCue Cue);
+    void RefreshMix();
+    LDAudioFeel::FAlarmDuck AlarmDuck;
+    LDAudioFeel::FCrowdMeter Crowd;
+    float GroundLoopGain = 1.f;
+    FTimerHandle MixTimer;
 };

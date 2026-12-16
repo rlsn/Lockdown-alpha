@@ -109,25 +109,23 @@ struct FLDHUDActionSlot
     UPROPERTY() TObjectPtr<UTextBlock> ControlBadge;
     // A skill is bound: only such a slot can be dragged onto another (#97).
     bool bHasSource=false;
-    // Over the icon: the cooldown mask (a clock sweep shrinking with the remainder, its leading edge lit; a full dim while
-    // momentum is short; a light sheen crossing the face when it comes back), its remaining time and the ready flash.
+    // Over the icon: the cooldown mask (a clock sweep shrinking with the remainder, its leading edge lit; a light sheen crossing
+    // the face when it comes back), its remaining time and the ready flash.
     UPROPERTY() TObjectPtr<ULDPaintLayer> Cooldown;
     float CooldownFraction=0.f;
     // 分期: the extra cooldown's share still to run, painted momentum orange at the head of the sweep.
     float InstallmentFraction=0.f;
     // 脑子转得快 (LDHUD::FActionView::bQuickWitArc): cyan arcs crawl round the face while the cut waits for this slot.
     bool bQuickWitArc=false;
-    bool bMomentumShort=false;
+    // P3-A 一区一职 (LDHUD::SlotFace): the centre's one figure (cooldown seconds), the seconds moved to the bottom edge under a
+    // control tag, and the bottom-right corner's state as last applied (LDHUD::ESlotCorner) and the badges' dim.
     UPROPERTY() TObjectPtr<UTextBlock> Countdown;
+    UPROPERTY() TObjectPtr<UTextBlock> EdgeCountdown;
     UPROPERTY() TObjectPtr<UBorder> Flash;
-    // The missing momentum ("差N") on its ink plate over a dimmed face.
-    UPROPERTY() TObjectPtr<UTextBlock> Gap;
-    UPROPERTY() TObjectPtr<UBorder> GapChip;
-    // Momentum short: the share of the cost the bar holds, drawn as a progress line across the face (combat HUD review C).
-    float MomentumNeed=0.f;
+    uint8 AppliedCorner=255;
+    float AppliedDim=1.f;
     // A Q/W/E slot not open yet: the rest that opens it (R1, R2) in small grey.
     UPROPERTY() TObjectPtr<UTextBlock> LockLabel;
-    bool bCostShort=false;
     // Local presentation only (real time): the applied look, the ready flash and the last rejected press of this slot.
     int32 AppliedLook=-1;
     FString AppliedIcon;
@@ -145,14 +143,44 @@ struct FLDHUDActionSlot
     uint8 ControlMask=0;
     // The armed aim of this slot was cancelled without a cast: one short red flash.
     double CancelledAt=-1;
-    // A quick cast with no target near the pointer: the slot shakes.
+    // A quick cast with no target near the pointer: the slot shakes for ShakeSeconds; a momentum refusal shakes it for
+    // LDHUD::SlotRefusalShakeSeconds and flashes the missing momentum in its cost corner meanwhile (GapShakeAt, P3-A).
     double ShakeAt=-1;
+    double ShakeSeconds=.35;
+    double GapShakeAt=-1;
     // P1-B 预输入上膛: the press of this slot the server holds in its pre-input queue (a gold run turning round the face).
     LDHUD::FSlotPrime Prime;
     // P1-B 拒收有声快闪: the two characters of the last refusal (LDHUD::RefusalFlashLabel), over the face's top for
     // LDHUD::RefusalFlashSeconds from RefusalFlashAt.
     FString RefusalFlash;
     double RefusalFlashAt=-1;
+};
+
+// P3-F 工坊动静缓存拆离: the card stats the build page (ULDWorkshop) is presented with. Everything static (level, attributes,
+// points, the scaling formula) passes through at once; the live current shield, which moves with every hit and decay, reaches
+// the page only while it is visible. While the pick page is closed (or veiled) the shield of its last refresh stays, so a
+// shield tick alone never changes the page's model key and never rebuilds the hidden batches' CraftPreview; on opening, the
+// page sees the live shield again whenever the shield moved since (ShownRevision behind LiveRevision) and refreshes once.
+struct FLDWorkshopStatsGate
+{
+    LDHUD::FCardStats Gate(const LDHUD::FCardStats& Live,bool bVisible)
+    {
+        if(!bSeen||Live.CurrentShieldP2!=LiveShield){LiveShield=Live.CurrentShieldP2;++LiveRevision;bSeen=true;}
+        if(bVisible||ShownRevision==0){ShownShield=LiveShield;ShownRevision=LiveRevision;}
+        LDHUD::FCardStats Out=Live;
+        Out.CurrentShieldP2=ShownShield;
+        return Out;
+    }
+    // Whether the shown shield lags the live one (a closed page that will refresh on opening).
+    bool IsStale() const { return ShownRevision!=LiveRevision; }
+    uint64 GetLiveRevision() const { return LiveRevision; }
+    uint64 GetShownRevision() const { return ShownRevision; }
+private:
+    TOptional<int64> LiveShield;
+    TOptional<int64> ShownShield;
+    uint64 LiveRevision=0;
+    uint64 ShownRevision=0;
+    bool bSeen=false;
 };
 
 UCLASS()
@@ -269,6 +297,7 @@ private:
         FLinearColor CreatureInk=FLinearColor::Gray;
         bool bHealth=false;
         float Health=0.f;
+        float Shield=0.f;
         FLinearColor HealthInk=FLinearColor::White;
         bool bMomentum=false;
         float Momentum=0.f;
@@ -276,8 +305,9 @@ private:
     // The white damage trail behind the target's bar, kept for one target.
     mutable FLDHudTrail TargetTrail;
     FGuid TargetTrailHandle;
-    // The target's public statuses as icon squares (a wrap row, no text line): each tile, its picture, its fallback glyph
-    // and its stack count, grown on demand and collapsed when unused.
+    // P3-A compact card: only the target's key public states (LDHUD::KeyStatusChips: hard controls, 架招, 免控 / 站稳) as icon
+    // squares, the rest in one "+N" square (no status wall): each tile, its picture, its fallback glyph and its stack count,
+    // grown on demand and collapsed when unused.
     UPROPERTY() TObjectPtr<class UWrapBox> TargetStatusRow;
     UPROPERTY() TArray<TObjectPtr<UWidget>> TargetStatusTiles;
     UPROPERTY() TArray<TObjectPtr<UBorder>> TargetStatusRims;
@@ -304,6 +334,11 @@ private:
     // Each tile's main element badge (FActiveChip::Element) on its upper left corner.
     UPROPERTY() TArray<TObjectPtr<UBorder>> TargetActiveElements;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> TargetActiveElementGlyphs;
+    // P3-A (SC-06 public only): the contender's held milestone top tiers as gold pills ("★盾在人在"), at most a couple and a
+    // "+N" pill whose tooltip names the rest.
+    UPROPERTY() TObjectPtr<UHorizontalBox> TargetMilestoneRow;
+    UPROPERTY() TArray<TObjectPtr<UBorder>> TargetMilestonePills;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> TargetMilestoneNames;
     UPROPERTY() TObjectPtr<UBorder> PhaseBanner;
     // The top-centre stack (the banner and the rest actions); the full workshop moves it to the top-right corner.
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> TopCentreSlot;
@@ -595,8 +630,10 @@ private:
     FDailyStrip StageHot;
     // The final's goal, centred at the top while the flag is open: the holder's seat (INDEX_NONE: nobody), the holder's
     // name, the flag's state line (the circle head) and its bar.
-    // The final field's top-centre bar (LDHUD::TurfBar), painted by PaintMoments.
+    // The final field's top-centre broadcast spine (LDHUD::TurfBar, P3-A: one 36 px line), painted by PaintMoments; the live
+    // hotspot's name and countdown to its next trigger at its right end (empty without one).
     LDHUD::FTurfBarView TurfBarView;
+    FString SpineHotClock;
     FString ChannelClock;
     uint64 ReadingEmblem=0;
     // Phase 2F: the sonar's footprints, and the own carry's overheat as last told (the notice on each change).
@@ -692,6 +729,7 @@ private:
     UPROPERTY() TArray<FLDHUDActionSlot> ActionSlots;
     friend class FLDCombatRefusalFeedbackTest;
     friend class FLDCombatPrimeAndRefusalFlashTest;
+    friend class FLDHUDSlotRefusalShakeTest;
     void ShowSkillRefusal(const FLDCombatActionReceipt& Receipt,int32 Index,const FString& Key,
         TConstArrayView<FLDCombatStatusView> Statuses,double Now);
     // The hovered slot's full description (#328 §3 live skill tooltip + Alt/C expandable formula breakdown).
@@ -772,8 +810,8 @@ private:
     void PresentPersonalLane(double UiNow,bool bShown);
     // 首局引导 (LDFirstMatchGuide): each hint once per match while the guide is active; the Results phase seen once per match.
     uint32 GuideMatch=0;
-    bool bGuideRestTold=false;
-    bool bGuidePointsTold=false;
+    // P3-D 首局三幕: the acts told this match (LDFirstMatchGuide::NextAct's mask).
+    uint8 GuideActsTold=0;
     bool bGuideDeathTold=false;
     FString DeathGuide;
     LDHUD::FStageHints StageHints;
@@ -843,6 +881,8 @@ private:
     float AppliedScale=0;
     // The last known owner level and stats for the growth panel's card numbers (#147).
     LDHUD::FCardStats ChoiceStats;
+    // P3-F: the build page's view of ChoiceStats (the live shield only while the page shows).
+    FLDWorkshopStatsGate WorkshopStatsGate;
     // Approved public definitions used only for display labels; loaded once per widget.
     TSharedPtr<const FLDDemoContentSnapshot> DisplayContent;
     bool bDisplayContentTried=false;

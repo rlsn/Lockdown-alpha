@@ -243,25 +243,23 @@ constexpr float HudBugBeatH=6.f;
 constexpr float HudBugPlateW=34.f;
 constexpr float HudBugPlateGap=6.f;
 constexpr float HudBugPlateH=32.f;
-// The target card: the plate, the name's cap, the bar and the Q/W/E and status tiles.
-constexpr float HudTargetPlateW=60.f;
-constexpr float HudTargetPlateH=52.f;
-constexpr float HudTargetNameMax=230.f;
+// The target card (P3-A compact, LDHUDStyle::TopCardH tall): the plate, the name's cap, the bar and the Q/W/E, milestone
+// and key-state tiles.
+constexpr float HudTargetPlateW=LDHUDStyle::TopCardH;
+constexpr float HudTargetPlateH=LDHUDStyle::TopCardH;
+constexpr float HudTargetNameMax=200.f;
 constexpr float HudTargetBarW=170.f;
-constexpr float HudTargetBarH=16.f;
-constexpr float HudTargetActiveSide=30.f;
-constexpr float HudTargetStatusSide=26.f;
-// The target card's status row shows at most this many squares; the rest fold into one "+N" square (LDHUD::FoldStatusChips).
-constexpr int32 HudTargetStatusMax=6;
-// The final's guidance strip (PaintMoments): its top as a share of the screen height and its fixed height. The target card
-// stands on the second row under it.
-constexpr float HudTurfBarTop=.06f;
-constexpr float HudTurfBarH=14.f+40.f+6.f+4.f+2.f+30.f+2.f+4.f+14.f;
-constexpr float HudRowGap=8.f;
+constexpr float HudTargetBarH=14.f;
+constexpr float HudTargetActiveSide=26.f;
+constexpr float HudTargetStatusSide=24.f;
+// The card's key states (LDHUD::KeyStatusChips) show at most this many squares before the "+N" square; milestone pills
+// likewise.
+constexpr int32 HudTargetKeyMax=3;
+constexpr int32 HudTargetMilestoneMax=2;
 // The explanation dock (VISION_AND_UI.md 界面分区与共存): right of the middle, under the feed's usual rows.
 constexpr float HudExplainDockTop=.30f;
-// The rest actions stand under the target card.
-constexpr float HudTopCentreY=HudSafeTop+HudTargetPlateH+14.f;
+// The rest actions stand under the target card's old 52 px row (unchanged by the P3-A compact card).
+constexpr float HudTopCentreY=HudSafeTop+52.f+14.f;
 // The hold-Tab board (1080p units; rows and header grow with the text size).
 constexpr float HudScoreWidth=1260.f;
 constexpr float HudScoreHeadH=78.f;
@@ -416,8 +414,8 @@ struct FHudLookStyle
 // The 2 px rule round the face names the state: white when it can act (its key band orange), orange while armed, live red
 // while controlled, grey while cooling or short of momentum, faint when blocked or empty.
 // The slot face's mask, painted under the countdown: while cooling, the remainder as a dark clock sweep from 12 o'clock with
-// its leading edge lit (the edge is what moves, so the eye reads "not yet"); momentum short, the whole face dims; when the
-// cooldown ends, a light sheen crosses the face once (the refresh) under the ready flash.
+// its leading edge lit (the edge is what moves, so the eye reads "not yet"); when the cooldown ends, a light sheen crosses
+// the face once (the refresh) under the ready flash. Momentum short dims the picture and badges instead (P3-A, SlotShortDim).
 void HudPaintActionMask(const LDUIPaint::FContext& P,const FLDHUDActionSlot& Entry,double UiNow)
 {
     const FVector2D Size(P.Geometry.GetLocalSize());
@@ -459,16 +457,6 @@ void HudPaintActionMask(const LDUIPaint::FContext& P,const FLDHUDActionSlot& Ent
             }
         }
         P.Line(P.Layer,C,Edge(From),LDBroadcast::White.CopyWithNewOpacity(.85f),2.f);
-    }
-    else if(Entry.bMomentumShort)
-    {
-        P.Polygon(P.Layer,{FVector2D::ZeroVector,FVector2D(Size.X,0.),Size,FVector2D(0.,Size.Y)},LDUIPaint::FFill::Solid(LDBroadcast::Ink.CopyWithNewOpacity(.3f)));
-        // How close the bar is to the cost: a 5 px line across the face above the cost badge, its held share in momentum orange.
-        const double LineTop=Size.Y-22.-5.;
-        P.Polygon(P.Layer+1,{FVector2D(0.,LineTop),FVector2D(Size.X,LineTop),FVector2D(Size.X,LineTop+5.),FVector2D(0.,LineTop+5.)},
-            LDUIPaint::FFill::Solid(FLinearColor(FColor(0x2A,0x2D,0x33))));
-        const double Held=Size.X*FMath::Clamp(Entry.MomentumNeed,0.f,1.f);
-        if(Held>.5){P.Polygon(P.Layer+2,{FVector2D(0.,LineTop),FVector2D(Held,LineTop),FVector2D(Held,LineTop+5.),FVector2D(0.,LineTop+5.)},LDUIPaint::FFill::Solid(LDHUDStyle::Momentum));}
     }
     if(Entry.bQuickWitArc)
     {
@@ -633,7 +621,7 @@ FLinearColor HudIconColor(EHudIconKind Kind,LDHUD::EActionLook Look)
     const FLinearColor Base=HudIconBase(Kind);
     switch(Look)
     {
-    case LDHUD::EActionLook::MomentumShort: return Base.Desaturate(1.f)*.5f;
+    case LDHUD::EActionLook::MomentumShort: return Base.Desaturate(1.f)*LDHUDStyle::SlotShortDim;
     case LDHUD::EActionLook::Controlled: return Base.Desaturate(.6f)*.6f;
     case LDHUD::EActionLook::Blocked: return Base.Desaturate(1.f)*.45f;
     default: return Base;
@@ -655,8 +643,8 @@ FLinearColor HudIconTint(EHudIconTint Tint)
 {
     switch(Tint)
     {
-    // Greyed (combat HUD review C): the mock's grayscale at .38.
-    case EHudIconTint::MomentumShort: return FLinearColor(.38f,.38f,.38f);
+    // Greyed (combat HUD review C) and dimmed as a whole (P3-A): the picture at LDHUDStyle::SlotShortDim.
+    case EHudIconTint::MomentumShort: return FLinearColor(LDHUDStyle::SlotShortDim,LDHUDStyle::SlotShortDim,LDHUDStyle::SlotShortDim);
     case EHudIconTint::Controlled: return FLinearColor(.55f,.55f,.55f);
     case EHudIconTint::Blocked: return FLinearColor(.4f,.4f,.4f);
     default: return FLinearColor::White;
@@ -817,9 +805,10 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             Box->SetContent(Content);return Box;
         };
 
-        // Top centre: the current authorized target only, as one lower third: seat plate, name, public level, the health
-        // figure over a segmented bar (public momentum under it), then its public statuses and Q/W/E as square tiles. It
-        // disappears with the observation (a 2.5 s lost-vision snapshot aside) and never greys into history.
+        // Top centre: the current authorized target only, as one compact lower third (P3-A, LDHUDStyle::TopCardH): seat plate,
+        // name, public level and the health figure over the fixed health/shield bar (public momentum under it), then its key
+        // public states, its public milestone top tiers and its Q/W/E as small tiles. It disappears with the observation (a
+        // 2.5 s lost-vision snapshot aside) and never greys into history.
         {
             auto* Head=WidgetTree->ConstructWidget<UHorizontalBox>();Head->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
             // The plate: a contender's seat ink and jersey number; a camp's tint block with its first character.
@@ -841,15 +830,18 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             TargetLevelText=Figure(TEXT(""),LDBroadcast::TypeBody,LDBroadcast::Grey);
             Line->AddChildToHorizontalBox(TargetLevelText)->SetPadding(FMargin(12,2,0,0));
             if(auto* LevelSlot=Cast<UHorizontalBoxSlot>(TargetLevelText->Slot)){LevelSlot->SetVerticalAlignment(VAlign_Center);}
-            TargetHealth=Figure(TEXT(""),LDBroadcast::TypeHeadline,LDBroadcast::LiveRed);
+            TargetHealth=Figure(TEXT(""),LDBroadcast::TypeTitle,LDBroadcast::LiveRed);
             Line->AddChildToHorizontalBox(TargetHealth)->SetPadding(FMargin(18,0,0,0));
             if(auto* HealthSlot=Cast<UHorizontalBoxSlot>(TargetHealth->Slot)){HealthSlot->SetVerticalAlignment(VAlign_Center);}
             UOverlay* Bars=Painted(nullptr,[this,Whole](const LDUIPaint::FContext& P)
             {
                 const FBox2D Box=Whole(P);
                 const double Now=FPlatformTime::Seconds();
+                // The fixed fallback health and shield bar (P3-A keeps it: an overhead bar may be cut by the screen edge).
                 LDBroadcastPaint::FBar HealthBar;HealthBar.Fraction=TargetPaint.bHealth?TargetPaint.Health:0.f;
                 HealthBar.Trail=TargetPaint.bHealth?TargetTrail.Advance(TargetPaint.Health,Now):-1.f;HealthBar.Fill=TargetPaint.HealthInk;
+                HealthBar.Shield=TargetPaint.bHealth?FMath::Clamp(TargetPaint.Shield,0.f,FMath::Max(0.f,1.f-TargetPaint.Health)):0.f;
+                HealthBar.ShieldInk=LDHUDStyle::Shield;
                 const float BarH=TargetPaint.bMomentum?Box.GetSize().Y*.62f:Box.GetSize().Y;
                 LDBroadcastPaint::Bar(P,P.Layer,FBox2D(Box.Min,FVector2D(Box.Max.X,Box.Min.Y+BarH)),HealthBar);
                 if(TargetPaint.bMomentum)
@@ -863,11 +855,27 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             if(auto* BarSlot=Cast<UHorizontalBoxSlot>(TargetBarSpot->Slot)){BarSlot->SetVerticalAlignment(VAlign_Center);}
             UOverlay* Slab=Slabbed(Line,[](){return LDBroadcast::Ink.CopyWithNewOpacity(.9f);},FMargin(22,0,18,0));
             Head->AddChildToHorizontalBox(Fixed(Slab,0.f,HudTargetPlateH))->SetPadding(FMargin(-6,0,0,0));
-            // Public statuses: square tiles, a green or red rule naming help or harm; stacks over 1 in the corner.
+            // Key public states only (LDHUD::KeyStatusChips): square tiles, a green or red rule naming help or harm; stacks
+            // over 1 in the corner; the rest in one "+N" square.
             TargetStatusRow=WidgetTree->ConstructWidget<UWrapBox>();TargetStatusRow->SetInnerSlotPadding(FVector2D(3,3));
             TargetStatusRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
             Head->AddChildToHorizontalBox(TargetStatusRow)->SetPadding(FMargin(8,0,0,0));
             if(auto* StatusSlot=Cast<UHorizontalBoxSlot>(TargetStatusRow->Slot)){StatusSlot->SetVerticalAlignment(VAlign_Center);}
+            // SC-06: the contender's public milestone top tiers as gold pills; never its build cards or cooldowns.
+            TargetMilestoneRow=WidgetTree->ConstructWidget<UHorizontalBox>();TargetMilestoneRow->SetVisibility(ESlateVisibility::Collapsed);
+            for(int32 Index=0;Index<=HudTargetMilestoneMax;++Index)
+            {
+                UTextBlock* PillName=Words(TEXT(""),LDBroadcast::TypeSmall,FLinearColor(FColor(0xFE,0xF3,0xC7)),true);
+                auto* Pill=WidgetTree->ConstructWidget<UBorder>();Pill->SetBrush(HudRound(0.f,LDBroadcast::Gold,1.f));
+                Pill->SetBrushColor(FLinearColor(FColor(0x78,0x35,0x0F)).CopyWithNewOpacity(.94f));
+                Pill->SetPadding(FMargin(5,1));Pill->SetHorizontalAlignment(HAlign_Center);Pill->SetVerticalAlignment(VAlign_Center);
+                Pill->SetContent(PillName);Pill->SetVisibility(ESlateVisibility::Collapsed);
+                auto* PillSlot=TargetMilestoneRow->AddChildToHorizontalBox(Pill);PillSlot->SetPadding(FMargin(Index?4.f:0.f,0,0,0));
+                PillSlot->SetVerticalAlignment(VAlign_Center);
+                TargetMilestonePills.Add(Pill);TargetMilestoneNames.Add(PillName);
+            }
+            Head->AddChildToHorizontalBox(TargetMilestoneRow)->SetPadding(FMargin(8,0,0,0));
+            if(auto* MilestoneSlot=Cast<UHorizontalBoxSlot>(TargetMilestoneRow->Slot)){MilestoneSlot->SetVerticalAlignment(VAlign_Center);}
             // A visible contender's Q/W/E as dark square tiles; no cooldown is ever drawn. The key and name are the tooltip.
             auto* Row=WidgetTree->ConstructWidget<UHorizontalBox>();Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
             for(int32 Index=0;Index<3;++Index)
@@ -1636,11 +1644,11 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             };
             UTextBlock* ChipText=nullptr;
             // The momentum cost on its own dark corner badge, flush in the bottom-right corner and above the masks (combat HUD
-            // review C): momentum orange, white on live red while the bar is short of it. It is layered in after the mask.
+            // review C): momentum orange, grey while the bar is short of it (P3-A: never the danger red); a refused short press
+            // flashes the missing momentum there. It is layered in after the mask.
             Entry.CostChip=Chip(ChipText,LDHUDStyle::Momentum,LDBroadcast::Ink.CopyWithNewOpacity(.9f),true);Entry.Cost=ChipText;
             UTextBlock* ControlText=nullptr;
             Entry.ControlChip=Chip(ControlText,LDBroadcast::White,LDBroadcast::LiveRed,false);Entry.ControlBadge=ControlText;
-            auto* ControlLayer=Face->AddChildToOverlay(Entry.ControlChip);ControlLayer->SetHorizontalAlignment(HAlign_Center);ControlLayer->SetVerticalAlignment(VAlign_Center);
             {
                 UTextBlock* ElementText=nullptr;
                 Entry.ElementChip=Chip(ElementText,LDBroadcast::Ink,FLinearColor::Transparent,false);Entry.ElementGlyph=ElementText;
@@ -1654,8 +1662,10 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 auto* ElementLayer=Face->AddChildToOverlay(Entry.ElementChip);ElementLayer->SetHorizontalAlignment(HAlign_Left);ElementLayer->SetVerticalAlignment(VAlign_Top);ElementLayer->SetPadding(FMargin(2,2,0,0));
             }
             {
+                // P3-A: the main card's emblem sits on the face with no black frame; its fallback character keeps a shadow.
                 UTextBlock* EmblemText=nullptr;
-                Entry.EmblemChip=Chip(EmblemText,LDBroadcast::White,LDBroadcast::Ink.CopyWithNewOpacity(.9f),false);Entry.EmblemGlyph=EmblemText;
+                Entry.EmblemChip=Chip(EmblemText,LDBroadcast::White,FLinearColor::Transparent,false);Entry.EmblemGlyph=EmblemText;
+                EmblemText->SetShadowOffset(FVector2D(1.,1.));EmblemText->SetShadowColorAndOpacity(LDHUDStyle::Rim);
                 Entry.EmblemChip->SetPadding(FMargin(1));
                 auto* EmblemFace=WidgetTree->ConstructWidget<UOverlay>();
                 Entry.EmblemPicture=WidgetTree->ConstructWidget<UImage>();Entry.EmblemPicture->SetDesiredSizeOverride(FVector2D(26,26));
@@ -1676,17 +1686,18 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             Entry.Countdown=Figure(TEXT(""),LDBroadcast::TypeTitle+8.f,LDBroadcast::White);Entry.Countdown->SetJustification(ETextJustify::Center);
             Entry.Countdown->SetVisibility(ESlateVisibility::Collapsed);
             auto* CountdownLayer=Face->AddChildToOverlay(Entry.Countdown);CountdownLayer->SetHorizontalAlignment(HAlign_Center);CountdownLayer->SetVerticalAlignment(VAlign_Center);
+            // P3-A: under a control tag the cooldown's seconds move to the bottom edge, between the emblem and the cost.
+            Entry.EdgeCountdown=Figure(TEXT(""),LDBroadcast::TypeSmall,LDBroadcast::White);Entry.EdgeCountdown->SetJustification(ETextJustify::Center);
+            Entry.EdgeCountdown->SetShadowOffset(FVector2D(1.,1.));Entry.EdgeCountdown->SetShadowColorAndOpacity(LDHUDStyle::Rim);
+            Entry.EdgeCountdown->SetVisibility(ESlateVisibility::Collapsed);
+            {auto* EdgeLayer=Face->AddChildToOverlay(Entry.EdgeCountdown);EdgeLayer->SetHorizontalAlignment(HAlign_Center);EdgeLayer->SetVerticalAlignment(VAlign_Bottom);EdgeLayer->SetPadding(FMargin(0,0,0,1));}
             {auto* CostLayer=Face->AddChildToOverlay(Entry.CostChip);CostLayer->SetHorizontalAlignment(HAlign_Right);CostLayer->SetVerticalAlignment(VAlign_Bottom);}
             // A slot not open yet: the rest that opens it in small grey, centred.
             Entry.LockLabel=Figure(TEXT(""),22.f,LDBroadcast::Grey);Entry.LockLabel->SetJustification(ETextJustify::Center);
             Entry.LockLabel->SetVisibility(ESlateVisibility::Collapsed);
             {auto* LockLayer=Face->AddChildToOverlay(Entry.LockLabel);LockLayer->SetHorizontalAlignment(HAlign_Center);LockLayer->SetVerticalAlignment(VAlign_Center);}
-            // The missing momentum ("差N") on its own ink plate above the short mask, readable over any icon.
-            Entry.Gap=Figure(TEXT(""),LDBroadcast::TypeLabel,LDBroadcast::Orange);Entry.Gap->SetJustification(ETextJustify::Center);
-            Entry.GapChip=WidgetTree->ConstructWidget<UBorder>();Entry.GapChip->SetBrush(FSlateColorBrush(FLinearColor::White));
-            Entry.GapChip->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.92f));Entry.GapChip->SetPadding(FMargin(6,0));Entry.GapChip->SetContent(Entry.Gap);
-            Entry.GapChip->SetVisibility(ESlateVisibility::Collapsed);
-            auto* GapLayer=Face->AddChildToOverlay(Entry.GapChip);GapLayer->SetHorizontalAlignment(HAlign_Center);GapLayer->SetVerticalAlignment(VAlign_Center);
+            // The control tag holds the centre over every other layer (LDHUD::SlotFace).
+            {auto* ControlLayer=Face->AddChildToOverlay(Entry.ControlChip);ControlLayer->SetHorizontalAlignment(HAlign_Center);ControlLayer->SetVerticalAlignment(VAlign_Center);}
             Entry.Frame=WidgetTree->ConstructWidget<UBorder>();Entry.Frame->SetPadding(FMargin(LDBroadcast::RuleWidth));
             Entry.Frame->SetHorizontalAlignment(HAlign_Fill);Entry.Frame->SetVerticalAlignment(VAlign_Fill);Entry.Frame->SetContent(Face);
             // The ready flash covers the whole face; neither layer takes input, the button under them does.
@@ -2510,7 +2521,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     if(bResults&&GuideFinishedMatch!=Public.Generation){GuideFinishedMatch=Public.Generation;LDFirstMatchGuide::MarkMatchFinished();}
     if(bOwnMatch&&GuideMatch!=O.Match)
     {
-        GuideMatch=O.Match;bGuideRestTold=bGuidePointsTold=bGuideDeathTold=false;StageHints={};DeathGuide.Reset();
+        GuideMatch=O.Match;GuideActsTold=0;bGuideDeathTold=false;StageHints={};DeathGuide.Reset();
         PersonalNotices.RemoveAll([](const FPersonalNotice& Item){return Item.Tone==ENoticeTone::Stage||Item.Tone==ENoticeTone::Guide;});
         CalmNotices.RemoveAll([](const FCalmNotice& Item){return Item.Tone==ENoticeTone::Guide;});
     }
@@ -2876,6 +2887,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const bool bTrigger=Active!=ELDDailyModifier::None&&bClock&&Daily.NextTriggerAtMs>NowMs&&Daily.NextTriggerAtMs<MAX_int64;
         HudSetText(DailyBadgeClock,bTrigger?LDHUD::Clock(Daily.NextTriggerAtMs-NowMs):FString());
         HudSetShown(DailyBadgeClock,bTrigger,ESlateVisibility::HitTestInvisible);
+        // P3-A: the final's broadcast spine repeats the live hotspot's small clock at its right end.
+        SpineHotClock=bTrigger?FString::Printf(TEXT("%s %s"),LDTerms::DailyName(Active),*LDHUD::Clock(Daily.NextTriggerAtMs-NowMs)):FString();
         // The warnings, from WarnAtMs until the trigger: the typhoon's wind (public); the own swap partner.
         DailyWarning=FDailyWarning();
         const bool bWarn=bTrigger&&Daily.WarnAtMs>0&&NowMs>=Daily.WarnAtMs;
@@ -3367,7 +3380,11 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         In.bShown=bOwnMatch&&Progression!=nullptr;
         In.Progression=Progression;In.Match=O.Match;In.Content=Content;In.Combat=OwnCombat;
         In.Snapshot=DisplayContent.Get();In.NowMs=bClock?NowMs:-1;
-        In.Stage=BuildStage;In.Stats=ChoiceStats;In.Keys=HudSlotKeys(*PC);
+        In.Stage=BuildStage;In.Keys=HudSlotKeys(*PC);
+        In.bVeiled=ScoreHold==LDHUD::EScoreboardHold::Board;
+        // P3-F: a closed or veiled pick page keeps the shield of its last refresh (FLDWorkshopStatsGate), so shield ticks never
+        // rebuild its invisible batches' CraftPreview; it refreshes on opening when the shield moved meanwhile.
+        In.Stats=WorkshopStatsGate.Gate(ChoiceStats,bWorkshopOpen&&In.bShown&&!In.bVeiled);
         In.DashKey=PC->BindingLabel(TEXT("Dash"));In.StatKey=PC->BindingLabel(TEXT("Details"));In.BuildKey=PC->BindingLabel(TEXT("Workshop"));
         In.Attributes=OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>();
         In.RestIndex=bRestPhase?int32(Public.Timeline.RestIndex):INDEX_NONE;
@@ -3389,7 +3406,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         {if(Other&&Other->IsVisible()){In.Avoid.Add(Other->GetCachedGeometry().GetLayoutBoundingRect());}}
         if(TurfBarView.bShown&&TurfBarAbsolute.bIsValid)
         {In.Avoid.Add(FSlateRect(TurfBarAbsolute.Min.X,TurfBarAbsolute.Min.Y,TurfBarAbsolute.Max.X,TurfBarAbsolute.Max.Y));}
-        In.bVeiled=ScoreHold==LDHUD::EScoreboardHold::Board;
         Workshop->Present(In,&GetCachedGeometry());
     }
     if(ChoicesPanel&&PC->RootUI&&bOwnMatch)
@@ -3473,10 +3489,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     if(TopCentreSlot)
     {
         // The rest actions stand under the banner at the top centre, between the build page's wings; in the final they move
-        // down with the target card, under the guidance strip.
+        // down with the target card, under the broadcast spine (LDHUD::TopStack).
         const FAnchors Anchor(.5f,0);const FVector2D Align(.5f,0);
-        const float Shift=TurfBarView.bShown
-            ?FMath::RoundToFloat(float(GetCachedGeometry().GetLocalSize().Y)*HudTurfBarTop+HudTurfBarH+HudRowGap)-HudSafeTop:0.f;
+        const float Shift=TurfBarView.bShown?LDHUD::TopStack(true,HudSafeTop).CardTop-HudSafeTop:0.f;
         const FVector2D Where(0,HudTopCentreY+Shift);
         if(!(TopCentreSlot->GetAnchors()==Anchor)){TopCentreSlot->SetAnchors(Anchor);}
         if(!TopCentreSlot->GetAlignment().Equals(Align)){TopCentreSlot->SetAlignment(Align);}
@@ -3623,7 +3638,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             Entry.CancelledAt=UiNow;
             if(bNoTarget)
             {
-                Entry.ShakeAt=UiNow;
+                Entry.ShakeAt=UiNow;Entry.ShakeSeconds=.35;
                 PushNotice(TEXT("没有目标：把鼠标移到目标身上，或先右键攻击它"),ENoticeTone::Reject,Context.KeyLabel);
             }
         }
@@ -3665,19 +3680,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 HudSetShown(Entry.Glyph,!bPicture,ESlateVisibility::HitTestInvisible);
             }
         }
-        HudSetText(Entry.Cost,View.Cost);HudSetShown(Entry.CostChip,!View.Cost.IsEmpty(),ESlateVisibility::HitTestInvisible);
-        {
-            // Short of momentum: the badge turns live red with a white figure.
-            const bool bShortCost=!bCooling&&(View.ExecutionBlocks&LDHUD::ActionMomentum)!=0;
-            if(Entry.bCostShort!=bShortCost)
-            {
-                Entry.bCostShort=bShortCost;
-                Entry.CostChip->SetBrushColor(bShortCost?LDBroadcast::LiveRed:LDBroadcast::Ink.CopyWithNewOpacity(.9f));
-                HudSetColor(Entry.Cost,bShortCost?LDBroadcast::White:LDHUDStyle::Momentum);
-            }
-            Entry.MomentumNeed=bShortCost&&Input.MomentumCostP2>0
-                ?float(FMath::Clamp(double(Context.MomentumP2)/double(Input.MomentumCostP2),0.,1.)):0.f;
-        }
         {
             // The element the bound active applies (a crafted skill's first installed one), in its element ink.
             const uint8 Element=Composed.Element;
@@ -3687,9 +3689,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 Entry.AppliedEmblem=Composed.EmblemIconId;
                 const bool bEmblem=!Composed.EmblemIconId.IsEmpty()&&LDUIIcons::Apply(Entry.EmblemPicture,Composed.EmblemIconId,0.f);
                 HudSetText(Entry.EmblemGlyph,bEmblem?FString():Composed.EmblemGlyph);
-                // The card icon's own outline (circle, plug square, shield) tells its type: no square behind a picture.
+                // The card icon's own outline (circle, plug square, shield) tells its type; P3-A: no black square behind it, the
+                // fallback character keeps its shadow.
                 Entry.EmblemChip->SetPadding(bEmblem?FMargin(0):FMargin(1));
-                Entry.EmblemChip->SetBrushColor(bEmblem?FLinearColor::Transparent:LDBroadcast::Ink.CopyWithNewOpacity(.9f));
+                Entry.EmblemChip->SetBrushColor(FLinearColor::Transparent);
             }
             const FLinearColor Inks[6]={LDBroadcast::White,LDBroadcast::Fire,LDBroadcast::Water,LDBroadcast::Shock,LDBroadcast::Chill,LDBroadcast::Rot};
             HudSetShown(Entry.ElementChip,Element>0&&Element<6,ESlateVisibility::HitTestInvisible);
@@ -3711,17 +3714,14 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 HudSetText(Entry.ElementGlyph,FString());
             }
         }
-        HudSetText(Entry.ControlBadge,View.LockBadge);HudSetShown(Entry.ControlChip,!View.LockBadge.IsEmpty(),ESlateVisibility::HitTestInvisible);
         HudSetText(Entry.ChargeCount,View.Charges);HudSetShown(Entry.ChargeChip,!View.Charges.IsEmpty(),ESlateVisibility::HitTestInvisible);
         // The ready charge count changes with time alone: keep the read model live while a charge is recovering.
         bReadModelLive|=!View.Charges.IsEmpty()&&Input.ReadyAtMs>NowMs;
-        HudSetText(Entry.Gap,View.Gap);HudSetShown(Entry.GapChip,!View.Gap.IsEmpty()&&!bCooling,ESlateVisibility::HitTestInvisible);
         Entry.CooldownFraction=bCooling?View.CooldownFraction:0.f;
         Entry.InstallmentFraction=bCooling?View.InstallmentFraction:0.f;
         Entry.bQuickWitArc=View.bQuickWitArc;
         // The arcs end with the window on the clock alone: keep the read model live while they show.
         bReadModelLive|=View.bQuickWitArc;
-        Entry.bMomentumShort=!bCooling&&(View.ExecutionBlocks&LDHUD::ActionMomentum)!=0;
         // A Q/W/E slot not open yet names the rest that opens it (R1 W, R2 E) where its countdown would be.
         FString LockedRest;
         {
@@ -3730,8 +3730,37 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(ServerSlot!=INDEX_NONE&&(View.ExecutionBlocks&LDHUD::ActionEmpty)&&Progression&&LDHUD::ActiveInSlot(*Progression,uint8(ServerSlot)).IsNone())
             {LockedRest=FString::Printf(TEXT("R%d"),ServerSlot);}
         }
-        HudSetText(Entry.Countdown,bCooling?View.Countdown:FString());HudSetShown(Entry.Countdown,bCooling,ESlateVisibility::HitTestInvisible);
-        HudSetText(Entry.LockLabel,bCooling?FString():LockedRest);HudSetShown(Entry.LockLabel,!bCooling&&!LockedRest.IsEmpty(),ESlateVisibility::HitTestInvisible);
+        {
+            // P3-A 一区一职 (LDHUD::SlotFace): the centre's one thing (control tag > cooldown seconds > unopened rest), the seconds
+            // moved to the bottom edge under a control tag, the cost corner (grey when short; the missing momentum only while a
+            // refused short press shakes) and the whole slot dimmed while short.
+            const double GapShakeAge=Entry.GapShakeAt>=0.?UiNow-Entry.GapShakeAt:-1.;
+            if(GapShakeAge>=LDHUD::SlotRefusalShakeSeconds){Entry.GapShakeAt=-1.;}
+            bReadModelLive|=Entry.GapShakeAt>=0.;
+            const LDHUD::FSlotFace FaceView=LDHUD::SlotFace(View,LockedRest,GapShakeAge);
+            const bool bCentreControl=FaceView.Centre==LDHUD::ESlotCentre::Control;
+            const bool bCentreCooldown=FaceView.Centre==LDHUD::ESlotCentre::Cooldown;
+            const bool bCentreRest=FaceView.Centre==LDHUD::ESlotCentre::Unopened;
+            HudSetText(Entry.ControlBadge,bCentreControl?FaceView.CentreText:FString());HudSetShown(Entry.ControlChip,bCentreControl,ESlateVisibility::HitTestInvisible);
+            HudSetText(Entry.Countdown,bCentreCooldown?FaceView.CentreText:FString());HudSetShown(Entry.Countdown,bCentreCooldown,ESlateVisibility::HitTestInvisible);
+            HudSetText(Entry.EdgeCountdown,FaceView.EdgeSeconds);HudSetShown(Entry.EdgeCountdown,!FaceView.EdgeSeconds.IsEmpty(),ESlateVisibility::HitTestInvisible);
+            HudSetText(Entry.LockLabel,bCentreRest?FaceView.CentreText:FString());HudSetShown(Entry.LockLabel,bCentreRest,ESlateVisibility::HitTestInvisible);
+            HudSetText(Entry.Cost,FaceView.CornerText);HudSetShown(Entry.CostChip,FaceView.Corner!=LDHUD::ESlotCorner::None,ESlateVisibility::HitTestInvisible);
+            if(Entry.AppliedCorner!=uint8(FaceView.Corner))
+            {
+                Entry.AppliedCorner=uint8(FaceView.Corner);
+                const bool bGapCorner=FaceView.Corner==LDHUD::ESlotCorner::Gap;
+                Entry.CostChip->SetBrushColor(bGapCorner?LDHUDStyle::Momentum:LDBroadcast::Ink.CopyWithNewOpacity(.9f));
+                HudSetColor(Entry.Cost,bGapCorner?LDBroadcast::Ink:FaceView.Corner==LDHUD::ESlotCorner::CostShort?LDHUDStyle::SlotCostShort:LDHUDStyle::Momentum);
+            }
+            const float FaceDim=FaceView.bDimmed?LDHUDStyle::SlotShortDim:1.f;
+            if(Entry.AppliedDim!=FaceDim)
+            {
+                Entry.AppliedDim=FaceDim;
+                for(UWidget* Badge:{static_cast<UWidget*>(Entry.ElementChip.Get()),static_cast<UWidget*>(Entry.EmblemChip.Get()),static_cast<UWidget*>(Entry.ChargeChip.Get())})
+                {if(Badge){Badge->SetRenderOpacity(FaceDim);}}
+            }
+        }
         // An empty slot fades as a whole; the ready flash pops the slot and fades out.
         const float Opacity=Look==LDHUD::EActionLook::Empty?.75f:1.f;
         if(Entry.AppliedOpacity!=Opacity){Entry.AppliedOpacity=Opacity;Entry.Box->SetRenderOpacity(Opacity);}
@@ -3766,10 +3795,11 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const float Pop=bFlash?1.f+(LDHUDStyle::ReadyPopScale-1.f)*LDTween::PingPong(FlashAge,LDHUDStyle::ReadyFlashSeconds):1.f;
         LDTween::SetScale(Entry.Box,Pop);
         {
-            // Three quick side-to-side swings over 0.35 s, easing out.
-            const double ShakeAge=Entry.ShakeAt>=0.?UiNow-Entry.ShakeAt:1.;
-            const float Shake=ShakeAge<.35?float(FMath::Sin(ShakeAge*UE_DOUBLE_PI*2./.1167)*6.*(1.-ShakeAge/.35)):0.f;
-            if(ShakeAge>=.35){Entry.ShakeAt=-1.;}else{bReadModelLive=true;}
+            // Quick side-to-side swings over ShakeSeconds (0.35 s for a missing target, 0.5 s for a refused short press), easing out.
+            const double ShakeSpan=FMath::Max(Entry.ShakeSeconds,.05);
+            const double ShakeAge=Entry.ShakeAt>=0.?UiNow-Entry.ShakeAt:ShakeSpan+1.;
+            const float Shake=ShakeAge<ShakeSpan?float(FMath::Sin(ShakeAge*UE_DOUBLE_PI*2./.1167)*6.*(1.-ShakeAge/ShakeSpan)):0.f;
+            if(ShakeAge>=ShakeSpan){Entry.ShakeAt=-1.;}else{bReadModelLive=true;}
             if(!FMath::IsNearlyEqual(float(Entry.Box->GetRenderTransform().Translation.X),Shake)){Entry.Box->SetRenderTranslation(FVector2D(Shake,0.f));}
         }
         Entry.Button->SetIsEnabled(View.bCanSubmitIntent);
@@ -4021,9 +4051,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     bReadModelLive|=bLostVisionGhost;
     if(TargetCardSlot)
     {
-        // The final's guidance strip keeps the first top-centre row; the card stands on the second, never over it.
-        const float Top=TurfBarView.bShown
-            ?FMath::RoundToFloat(float(GetCachedGeometry().GetLocalSize().Y)*HudTurfBarTop+HudTurfBarH+HudRowGap):HudSafeTop;
+        // The final's broadcast spine keeps the first top-centre row; the card stands under it, never over it (LDHUD::TopStack).
+        const float Top=LDHUD::TopStack(TurfBarView.bShown,HudSafeTop).CardTop;
         const FVector2D Where(0.f,Top);
         if(!TargetCardSlot->GetPosition().Equals(Where,.5f)){TargetCardSlot->SetPosition(Where);}
     }
@@ -4031,7 +4060,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         TargetCard->SetRenderOpacity(bLostVisionGhost?.55f:1.f);
         const LDHUD::FObservedCard& Card=LastTargetCard;
-        const TArray<LDHUD::FObservedCard::FStatusChip> Chips=LDHUD::FoldStatusChips(Card.StatusChips,HudTargetStatusMax);
+        const TArray<LDHUD::FObservedCard::FStatusChip> Chips=LDHUD::KeyStatusChips(Card,HudTargetKeyMax);
         // The name (with the lost-vision mark), the public level and the health figure; the plate, bar and momentum are
         // painted from TargetPaint.
         FString NameLine=Card.Name;
@@ -4050,7 +4079,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const bool bSelfTarget=bLastTargetContender&&LastTargetContenderId==O.ContenderId;
         TargetPaint.HealthInk=!bLastTargetContender?LDHUDStyle::CampHealth:bSelfTarget?LDHUDStyle::OwnHealthFill(false,bColorblind)
             :bColorblind?LDHUDStyle::EnemyHealthColorblind:LDBroadcast::LiveRed;
-        TargetPaint.bHealth=Card.Health.bKnown;TargetPaint.Health=Card.Health.Fraction;
+        TargetPaint.bHealth=Card.Health.bKnown;TargetPaint.Health=Card.Health.Fraction;TargetPaint.Shield=Card.Shield;
         HudSetText(TargetHealth,Card.Health.bKnown?Card.Health.Now:FString(TEXT("—")));
         HudSetColor(TargetHealth,TargetPaint.HealthInk);
         if(TargetHealth->GetToolTipText().ToString()!=Card.Health.Text){TargetHealth->SetToolTipText(FText::FromString(Card.Health.Text));}
@@ -4129,6 +4158,29 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             TargetStatusGlyphs[Index]->SetColorAndOpacity(FSlateColor(Edge));
             HudSetText(TargetStatusStacks[Index],Chip.Stacks>1?FString::FromInt(Chip.Stacks):FString());
         }
+        {
+            // SC-06: only the public milestone top tiers; past HudTargetMilestoneMax the last pill reads "+N" and names the rest.
+            const TArray<FString>& Tops=Card.TopMilestones;
+            const bool bFoldTops=Tops.Num()>HudTargetMilestoneMax;
+            const int32 PillsShown=bFoldTops?HudTargetMilestoneMax+1:Tops.Num();
+            HudSetShown(TargetMilestoneRow,bLastTargetContender&&PillsShown>0,ESlateVisibility::SelfHitTestInvisible);
+            for(int32 Index=0;Index<TargetMilestonePills.Num();++Index)
+            {
+                const bool bPill=bLastTargetContender&&Index<PillsShown;
+                HudSetShown(TargetMilestonePills[Index],bPill,ESlateVisibility::Visible);
+                if(!bPill){continue;}
+                const bool bFoldPill=bFoldTops&&Index==HudTargetMilestoneMax;
+                HudSetText(TargetMilestoneNames[Index],bFoldPill?FString::Printf(TEXT("+%d"),Tops.Num()-HudTargetMilestoneMax):TEXT("★")+Tops[Index]);
+                FString PillTip=FString(TEXT("三档里程碑 · "))+(bFoldPill?FString():Tops[Index]);
+                if(bFoldPill)
+                {
+                    PillTip=FString(TEXT("三档里程碑"));
+                    for(int32 Rest=HudTargetMilestoneMax;Rest<Tops.Num();++Rest){PillTip+=TEXT("\n")+Tops[Rest];}
+                }
+                if(!TargetMilestonePills[Index]->GetToolTipText().ToString().Equals(PillTip,ESearchCase::CaseSensitive))
+                {TargetMilestonePills[Index]->SetToolTipText(FText::FromString(PillTip));}
+            }
+        }
         HudSetShown(TargetActivesRow,Card.bActives,ESlateVisibility::SelfHitTestInvisible);
         for(int32 Index=0;Card.bActives&&Index<TargetActiveTiles.Num();++Index)
         {
@@ -4168,12 +4220,24 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const FString BuildLead=bPageUp?FString():BuildKey;
         const bool bGuideFree=!Public.Daily.bVoteOpen&&!PersonalNotices.ContainsByPredicate(
             [](const FPersonalNotice& Item){return Item.Tone==ENoticeTone::Guide;});
-        if(bGuideFree&&!bGuideRestTold&&bRestPlanning&&Public.Daily.Candidates.Num()>0&&Content)
-        {bGuideRestTold=true;PushNotice(LDTerms::GuideRest(BuildKey,bPageUp,Content->Parameters.TurfWinScore),ENoticeTone::Guide,BuildLead);}
-        else if(bGuideFree&&!bGuidePointsTold&&Progression&&Progression->UnspentPoints>0&&bAlive&&(!bRestPlanning||bGuideRestTold))
+        // P3-D 首局三幕 (LDFirstMatchGuide::NextAct): R0 after the vote, F1 out of combat with points, the final's opening lock.
+        LDFirstMatchGuide::FActState Act;
+        LDFirstMatchGuide::BeatsOf(Public,Act);
+        Act.bLaneFree=bGuideFree;Act.bPageOpen=bPageUp;Act.bAlive=bAlive;Act.bInCombat=bLaneInCombat;
+        Act.UnspentPoints=Progression?Progression->UnspentPoints:0;
+        switch(LDFirstMatchGuide::NextAct(Act,GuideActsTold))
+        {
+        case LDFirstMatchGuide::EAct::PickCard:
+            PushNotice(LDFirstMatchGuide::PickCardLine(BuildKey,HudSlotKeys(*PC).Of(0),bPageUp),ENoticeTone::Guide,BuildLead);break;
+        case LDFirstMatchGuide::EAct::Points:
         {
             const FString StatKey=PC->BindingLabel(TEXT("Details"));
-            bGuidePointsTold=true;PushNotice(LDTerms::GuidePoints(StatKey),ENoticeTone::Guide,StatKey);
+            PushNotice(LDFirstMatchGuide::PointsLine(StatKey),ENoticeTone::Guide,StatKey);break;
+        }
+        case LDFirstMatchGuide::EAct::FinalTurf:
+            PushNotice(LDFirstMatchGuide::FinalTurfLine(Public.Showdown.WinScore>0?Public.Showdown.WinScore
+                :(Content?int32(Content->Parameters.TurfWinScore):0)),ENoticeTone::Guide,LDTerms::TurfGlyph);break;
+        default: break;
         }
         const bool bCanGuideSpawn=bDeathWait&&!bPageUp&&bClock&&PC->Controls&&LDHUD::SpawnChoice(O,true,NowMs).bVisible;
         if(!bCanGuideSpawn&&!DeathGuide.IsEmpty())
@@ -4235,6 +4299,10 @@ void ULDHUD::ShowSkillRefusal(const FLDCombatActionReceipt& Receipt,int32 Index,
     // P1-B 拒收有声快闪: two characters over the slot's top for LDHUD::RefusalFlashSeconds (the thud sounds from ObserveAudio).
     Action.RefusalFlash=LDHUD::RefusalFlashLabel(Receipt.Reject);
     Action.RefusalFlashAt=Action.RefusalFlash.IsEmpty()?-1.:Now;
+    // P3-A: a refused short press shakes its slot for SlotRefusalShakeSeconds and meanwhile flashes the missing momentum in
+    // its cost corner (LDHUD::SlotFace); the slot never shows a gap otherwise.
+    if(Receipt.Reject==ELDCombatReject::MomentumShort)
+    {Action.ShakeAt=Now;Action.ShakeSeconds=LDHUD::SlotRefusalShakeSeconds;Action.GapShakeAt=Now;}
     PushNotice(Reason,ENoticeTone::Reject,Key);
 }
 
@@ -5345,6 +5413,8 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             const FVector2D NextSize=LDBroadcastPaint::Measure(StageNextTitle,Label);
             // Beside: right of the digit at its landing peak, so the slab stays put while the digit settles; under: below that peak.
             const FVector2D Peak=LDBroadcastPaint::Measure(StageCount,LDBroadcastPaint::FigureFont(150.f*1.35f))*.5;
+            // A tall death card pushes the digit low: when the slab under it would leave the screen it goes beside instead.
+            bBeside|=At.Y+FMath::Max(104.,Peak.Y+28.)+22.>double(Size.Y);
             const FVector2D Mid=bBeside
                 ?FVector2D(At.X+Peak.X+24.+NextSize.X*.5+22.,At.Y)
                 :FVector2D(At.X,At.Y+FMath::Max(104.,Peak.Y+28.));
@@ -5356,33 +5426,46 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             StageCountPainted=FBox2D(P.Geometry.LocalToAbsolute(Block.Min),P.Geometry.LocalToAbsolute(Block.Max));StageCountPaintedFrame=GFrameCounter;
         }
     }
-    // The final's guidance strip (LDHUD::TurfBar, App Spec §2.2): the one goal and its own facts on the first row, then every
-    // contender's avatar with his delivered emblems as pips over it and his spray as a mini bar under it.
+    // The final's broadcast spine (LDHUD::TurfBar, App Spec §2.2; P3-A: one LDHUDStyle::TopSpineH line, LDHUD::TopStack): the
+    // current single goal (with the carrier's plate when intercepting, gold-pulsing at match point), the emblem's life or the
+    // own spray and the distance to the gate, the countdown and the live hotspot's small clock. No rule sentence and no seat
+    // rows stay up there; the delivery runs as a thin bar along its foot.
     if(bCentre&&TurfBarView.bShown&&(!DeathBanner||!DeathBanner->IsVisible()))
     {
         const LDHUD::FTurfBarView& V=TurfBarView;
-        const float Pad=14.f,Gap=10.f,RowH=40.f,PlateW=36.f,PlateH=30.f,SeatGap=10.f,PipH=4.f,PipGap=2.f,MiniH=4.f,LifeW=160.f,SprayW=220.f,Icon=11.f;
+        const LDHUD::FTopStack Stack=LDHUD::TopStack(true,HudSafeTop);
+        const float SpineH=Stack.SpineBottom-Stack.SpineTop;
+        const float Pad=14.f,Gap=10.f,PlateW=30.f,PlateH=24.f,LifeW=120.f,SprayW=170.f,Icon=10.f;
         const float TypeScale=AppliedScale>0.f?AppliedScale:1.f;
-        const FSlateFontInfo HeadFont=LDBroadcastPaint::LabelFont(26.f,true,TypeScale),ClockFont=LDBroadcastPaint::FigureFont(26.f,TypeScale),DistFont=LDBroadcastPaint::LabelFont(18.f,false,TypeScale);
+        const FSlateFontInfo HeadFont=LDBroadcastPaint::LabelFont(20.f,true,TypeScale),ClockFont=LDBroadcastPaint::FigureFont(20.f,TypeScale);
+        const FSlateFontInfo DistFont=LDBroadcastPaint::LabelFont(16.f,false,TypeScale),HotFont=LDBroadcastPaint::LabelFont(15.f,false,TypeScale);
         const bool bSprayRow=V.Goal==LDHUD::ETurfGoal::Spray;
         const bool bLifeRow=V.LifeLeft>=0.f&&(V.Goal==LDHUD::ETurfGoal::Intercept||V.Goal==LDHUD::ETurfGoal::Deliver||V.Goal==LDHUD::ETurfGoal::Pickup);
         const bool bCarrierPlate=V.Goal==LDHUD::ETurfGoal::Intercept&&V.CarrierSeat!=INDEX_NONE;
+        const bool bMatchPointCarrier=bCarrierPlate&&V.MatchPointSeats.Contains(V.CarrierSeat);
         const FString Goal=ChannelClock.IsEmpty()?V.Head:V.Head+TEXT("   ")+ChannelClock;
         const float HeadW=float(LDBroadcastPaint::Measure(Goal,HeadFont).X);
         const float DistW=V.Distance.IsEmpty()?0.f:float(LDBroadcastPaint::Measure(V.Distance,DistFont).X);
         const float ClockW=V.Countdown.IsEmpty()?0.f:float(LDBroadcastPaint::Measure(V.Countdown,ClockFont).X);
-        const float FirstW=Icon*2.f+8.f+HeadW+(bCarrierPlate?Gap+PlateW:0.f)+(DistW>0.f?Gap+DistW:0.f)+(bSprayRow?Gap*1.5f+SprayW:0.f)
-            +(bLifeRow?Gap+LifeW:0.f)+(ClockW>0.f?Gap+ClockW:0.f);
-        const float SeatsW=V.Seats.IsEmpty()?0.f:float(V.Seats.Num())*(PlateW+SeatGap)-SeatGap;
-        const float W=Pad*2.f+FMath::Max(FirstW,SeatsW);
-        const float H=bSprayRow?HudTurfBarH:68.f;
-        const float X0=FMath::RoundToFloat(float(Size.X)*.5f-W*.5f),Y0=float(Size.Y)*HudTurfBarTop,Mid=Y0+Pad+RowH*.5f;
-        LDAstra::GlassPanel(P,P.Layer+6,{{X0,Y0},{X0+W,Y0+H}},0.f,1.1f);
-        TurfBarAbsolute=FBox2D(P.Geometry.LocalToAbsolute(FVector2D(X0,Y0)),P.Geometry.LocalToAbsolute(FVector2D(X0+W,Y0+H)));
+        const float HotW=SpineHotClock.IsEmpty()?0.f:float(LDBroadcastPaint::Measure(SpineHotClock,HotFont).X);
+        const float Lean=LDBroadcastPaint::Lean(SpineH);
+        const float W=Pad*2.f+Lean+Icon*2.f+8.f+HeadW+(bCarrierPlate?Gap+PlateW:0.f)+(DistW>0.f?Gap+DistW:0.f)+(bSprayRow?Gap*1.5f+SprayW+18.f:0.f)
+            +(bLifeRow?Gap+LifeW:0.f)+(ClockW>0.f?Gap+ClockW:0.f)+(HotW>0.f?Gap*2.f+HotW:0.f);
+        const float X0=FMath::RoundToFloat(float(Size.X)*.5f-W*.5f),Y0=Stack.SpineTop,Mid=Y0+SpineH*.5f;
+        // A bevelled slab: the broadcast lean, dark glass ink and a thin bronze rule round it.
+        const FBox2D Spine(FVector2D(X0,Y0),FVector2D(X0+W,Y0+SpineH));
+        LDBroadcastPaint::FillSlab(P,P.Layer+6,Spine,LDBroadcast::Ink.CopyWithNewOpacity(.92f));
+        {
+            TArray<FVector2D> Rim=LDBroadcastPaint::Slab(Spine);
+            if(!Rim.IsEmpty()){const FVector2D First=Rim[0];Rim.Add(First);}
+            P.Stroke(P.Layer+7,Rim,LDHUDStyle::TopSpineRule,1.f);
+        }
+        TurfBarAbsolute=FBox2D(P.Geometry.LocalToAbsolute(FVector2D(X0,Y0)),P.Geometry.LocalToAbsolute(FVector2D(X0+W,Y0+SpineH)));
         const float Pulse=.55f+.45f*float(FMath::Abs(FMath::Sin(FPlatformTime::Seconds()*4.)));
-        LDBroadcastPaint::Text(P,P.Layer+8,V.bGateFeedback?LDTerms::GateGlyph:LDHUD::TurfGlyph(V.Goal),LDBroadcastPaint::LabelFont(20.f,true),
-            FVector2D(X0+Pad+Icon,Mid),V.bOwnFrozen?LDBroadcast::LiveRed:LDBroadcast::Gold,FVector2D(.5,.5));
-        float X=X0+Pad+Icon*2.f+8.f;
+        float X=X0+Pad+Lean*.5f;
+        LDBroadcastPaint::Text(P,P.Layer+8,V.bGateFeedback?LDTerms::GateGlyph:LDHUD::TurfGlyph(V.Goal),LDBroadcastPaint::LabelFont(18.f,true),
+            FVector2D(X+Icon,Mid),V.bOwnFrozen?LDBroadcast::LiveRed:LDBroadcast::Gold,FVector2D(.5,.5));
+        X+=Icon*2.f+8.f;
         LDBroadcastPaint::Text(P,P.Layer+8,Goal,HeadFont,FVector2D(X,Mid),V.Goal==LDHUD::ETurfGoal::Wait?LDAstra::Muted:LDAstra::Linen,FVector2D(0.,.5));
         X+=HeadW;
         if(bCarrierPlate)
@@ -5390,7 +5473,9 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             X+=Gap;
             const FBox2D Plate(FVector2D(X,Mid-PlateH*.5f),FVector2D(X+PlateW,Mid+PlateH*.5f));
             LDBroadcastPaint::SeatPlate(P,P.Layer+7,Plate,V.CarrierSeat);
-            LDBroadcastPaint::Frame(P,P.Layer+8,FBox2D(Plate.Min-FVector2D(2.,2.),Plate.Max+FVector2D(2.,2.)),LDBroadcast::Gold,2.f);
+            // Match point: the carrier one delivery from the win glows gold.
+            LDBroadcastPaint::Frame(P,P.Layer+8,FBox2D(Plate.Min-FVector2D(2.,2.),Plate.Max+FVector2D(2.,2.)),
+                bMatchPointCarrier?LDBroadcast::Gold.CopyWithNewOpacity(Pulse):LDBroadcast::Gold,bMatchPointCarrier?3.f:2.f);
             X+=PlateW;
         }
         if(DistW>0.f)
@@ -5404,7 +5489,7 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             // The own spray in the own seat ink (grey while another's 画地 freezes it), the floors it cannot fall back below as
             // white ticks.
             X+=Gap*1.5f;
-            const FBox2D Track(FVector2D(X,Mid-5.f),FVector2D(X+SprayW,Mid+5.f));
+            const FBox2D Track(FVector2D(X,Mid-4.f),FVector2D(X+SprayW,Mid+4.f));
             LDBroadcastPaint::Block(P,P.Layer+7,Track,LDBroadcast::White.CopyWithNewOpacity(.16f));
             if(V.OwnProgress>0.f)
             {
@@ -5414,18 +5499,18 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             for(const float Floor:V.Floors)
             {
                 const float TickX=float(LDBroadcastPaint::BarX(Track,Floor));
-                LDBroadcastPaint::Rule(P,P.Layer+9,FVector2D(TickX,Track.Min.Y-4.f),FVector2D(TickX,Track.Max.Y+4.f),LDBroadcast::White,2.f);
+                LDBroadcastPaint::Rule(P,P.Layer+9,FVector2D(TickX,Track.Min.Y-3.f),FVector2D(TickX,Track.Max.Y+3.f),LDBroadcast::White,2.f);
             }
             // 盾在人在: a shield at the bar's end while a hard control cannot break it, cracked once the shield runs short.
             if(TurfChannelShield!=LDHUD::EChannelShield::None)
             {HudPaintChannelShield(P,P.Layer+9,FVector2D(Track.Max.X+9.f,Track.GetCenter().Y-6.f),TurfChannelShield==LDHUD::EChannelShield::Broken);}
-            X+=SprayW;
+            X+=SprayW+18.f;
         }
         if(bLifeRow)
         {
             // The emblem's life running out, red in its last quarter.
             X+=Gap;
-            const FBox2D Track(FVector2D(X,Mid-4.f),FVector2D(X+LifeW,Mid+4.f));
+            const FBox2D Track(FVector2D(X,Mid-3.f),FVector2D(X+LifeW,Mid+3.f));
             LDBroadcastPaint::Block(P,P.Layer+7,Track,LDBroadcast::White.CopyWithNewOpacity(.16f));
             LDBroadcastPaint::Block(P,P.Layer+8,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,V.LifeLeft),Track.Max.Y)),
                 V.LifeLeft<.25f?LDBroadcast::LiveRed:LDBroadcast::Gold);
@@ -5435,45 +5520,17 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
         {
             X+=Gap;
             LDBroadcastPaint::Text(P,P.Layer+8,V.Countdown,ClockFont,FVector2D(X,Mid),V.Goal==LDHUD::ETurfGoal::Wait?LDBroadcast::White:LDBroadcast::Gold,FVector2D(0.,.5));
+            X+=ClockW;
         }
-        // Every contender: WinScore pips (gold for each delivery), the avatar, the spray (grey while a zone freezes it).
-        const float PipTop=Y0+Pad+RowH+6.f,PlateTop=PipTop+PipH+PipGap,MiniTop=PlateTop+PlateH+PipGap;
-        const int32 Pips=FMath::Max(V.WinScore,1);
-        const float PipW=(PlateW-float(Pips-1)*PipGap)/float(Pips);
-        float SeatX=FMath::RoundToFloat(X0+(W-SeatsW)*.5f);
-        for(const LDHUD::FTurfSeatView& Each:V.Seats)
+        if(HotW>0.f)
         {
-            if(!bSprayRow){break;}
-            if(Each.Seat!=INDEX_NONE)
-            {
-                for(int32 Pip=0;Pip<Pips;++Pip)
-                {
-                    const float PipX=SeatX+float(Pip)*(PipW+PipGap);
-                    LDBroadcastPaint::Block(P,P.Layer+7,FBox2D(FVector2D(PipX,PipTop),FVector2D(PipX+PipW,PipTop+PipH)),Pip<Each.Score?LDBroadcast::Gold:LDBroadcast::Mute);
-                }
-                const FBox2D Plate(FVector2D(SeatX,PlateTop),FVector2D(SeatX+PlateW,PlateTop+PlateH));
-                LDBroadcastPaint::SeatPlate(P,P.Layer+7,Plate,Each.Seat);
-                // Match point: the carrier one delivery from the win glows gold; the carrier is ruled gold, the own seat orange.
-                if(Each.bMatchPoint){LDBroadcastPaint::Frame(P,P.Layer+9,FBox2D(Plate.Min-FVector2D(3.,3.),Plate.Max+FVector2D(3.,3.)),LDBroadcast::Gold.CopyWithNewOpacity(Pulse),3.f);}
-                else if(Each.bCarrier){LDBroadcastPaint::Frame(P,P.Layer+8,FBox2D(Plate.Min-FVector2D(2.,2.),Plate.Max+FVector2D(2.,2.)),LDBroadcast::Gold,2.f);}
-                else if(Each.bSelf){LDBroadcastPaint::Frame(P,P.Layer+8,FBox2D(Plate.Min-FVector2D(2.,2.),Plate.Max+FVector2D(2.,2.)),LDBroadcast::Orange,2.f);}
-                if(Each.Spray>=0.f)
-                {
-                    const FBox2D Mini(FVector2D(SeatX,MiniTop),FVector2D(SeatX+PlateW,MiniTop+MiniH));
-                    LDBroadcastPaint::Block(P,P.Layer+7,Mini,LDBroadcast::White.CopyWithNewOpacity(.16f));
-                    if(Each.Spray>0.f)
-                    {
-                        LDBroadcastPaint::Block(P,P.Layer+8,FBox2D(Mini.Min,FVector2D(LDBroadcastPaint::BarX(Mini,Each.Spray),Mini.Max.Y)),
-                            Each.bSprayRunning?LDBroadcast::SeatInk(uint8(Each.Seat)):LDBroadcast::Grey);
-                    }
-                }
-            }
-            SeatX+=PlateW+SeatGap;
+            X+=Gap*2.f;
+            LDBroadcastPaint::Text(P,P.Layer+8,SpineHotClock,HotFont,FVector2D(X,Mid),LDBroadcast::Grey,FVector2D(0.,.5));
         }
-        // Inside the gate: the delivery as a bar along the strip's foot.
+        // Inside the gate: the delivery as a thin bar along the spine's foot.
         if(V.Goal==LDHUD::ETurfGoal::Deliver&&V.OwnProgress>=0.f)
         {
-            const FBox2D Track(FVector2D(X0+18.f,Y0+H-5.f),FVector2D(X0+W-18.f,Y0+H-1.f));
+            const FBox2D Track(FVector2D(X0+Lean+12.f,Y0+SpineH-4.f),FVector2D(X0+W-12.f,Y0+SpineH-1.f));
             LDBroadcastPaint::Block(P,P.Layer+7,Track,LDBroadcast::White.CopyWithNewOpacity(.16f));
             LDBroadcastPaint::Block(P,P.Layer+8,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,V.OwnProgress),Track.Max.Y)),V.bOwnFrozen?LDAstra::Muted:LDAstra::Gold);
             if(TurfChannelShield!=LDHUD::EChannelShield::None)

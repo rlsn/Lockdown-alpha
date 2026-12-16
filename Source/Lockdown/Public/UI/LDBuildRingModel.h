@@ -116,6 +116,8 @@ namespace LDBuildRing
         FString Name;
         FString IconId;
         FString Text;
+        // P3-D: the card's own foot line (LDHUD::FCardFaceView::Foot), shown on the option's foot after what it needs.
+        FString Foot;
         ELDCardForm Form=ELDCardForm::Body;
         // The actual click suggestion. A suggested target can still fail CheckInstall and leave the card in the bag.
         int32 TargetHost=INDEX_NONE;
@@ -179,6 +181,8 @@ namespace LDBuildRing
         // The points that open milestone tiers 1-3 (GROWTH.MilestoneTier<n>Points).
         int32 TierPoints[3]={};
         int32 Fresh=0;
+        // P3-F: how many batch options this build ran LDHUD::CraftPreview for (0 while FInputs::bSkipBatchPreview).
+        int32 BatchPreviews=0;
     };
     struct FInputs
     {
@@ -197,6 +201,9 @@ namespace LDBuildRing
         // The rest's index (R0..R3) while in a rest, else INDEX_NONE.
         int32 RestIndex=INDEX_NONE;
         bool bCanShop=false;
+        // P3-F: the batches are not on screen (the pick page closed): a build card option skips its CraftPreview and reads
+        // its suggested fit (bFits, no Miss) until the page opens and builds again. Nothing reads an option's fit meanwhile.
+        bool bSkipBatchPreview=false;
     };
     LOCKDOWN_API FView Build(const FInputs& In);
     // The open skills' momentum costs added up, when they exceed the bar (MaxP2): "Q W E 劲耗合计 140 ＞ 劲条 100", then what

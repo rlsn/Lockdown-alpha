@@ -1,5 +1,7 @@
 #include "World/LDCaptureMarker.h"
 #include "Character/LDImpactFx.h"
+#include "Vision/LDViewTypes.h"
+#include "World/LDFieldPacing.h"
 #include "NiagaraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -17,26 +19,180 @@ namespace
     constexpr double LDCaptureMarkerJointOverlap = 1.04;
     // The engine cube's half extent (cm) the chords scale from.
     constexpr double LDCaptureMarkerCubeHalfCm = 50.;
+    // P3-C: the contested base's tracks are thin and low; the runway's strokes and the fence's posts and rail.
+    constexpr double LDCaptureMarkerBaseHeightCm = 1.;
+    constexpr double LDCaptureMarkerRunwayEdgeCm = 6.;
+    constexpr double LDCaptureMarkerRunwayChevronCm = 10.;
+    constexpr double LDCaptureMarkerRunwayLiftCm = 1.5;
+    constexpr double LDCaptureMarkerFencePostCm = 4.;
+    constexpr double LDCaptureMarkerFenceRailCm = 3.;
+    constexpr double LDCaptureMarkerFenceSpacingCm = 45.;
+
+    // Chords of a closed band of WidthCm inside RadiusCm (its painted outer edge RadiusCm), HeightCm tall, lifted LiftCm.
+    bool LDCaptureMarkerChords(double RadiusCm, double WidthCm, double HeightCm, double LiftCm, TArray<FTransform>& Out)
+    {
+        if (!FMath::IsFinite(RadiusCm) || RadiusCm <= WidthCm) { return false; }
+        // Each chord's outer face ends on the approved circle (its joints overlap slightly so the line reads as closed), so no
+        // painted point lies outside RadiusCm and the band runs inward from it (its centre line about RadiusCm - width / 2).
+        const double Step = UE_DOUBLE_TWO_PI / LDCaptureMarkerSegments;
+        const double HalfLength = RadiusCm * FMath::Sin(Step * .5) * LDCaptureMarkerJointOverlap;
+        const double Outer = FMath::Sqrt(FMath::Max(0., RadiusCm * RadiusCm - HalfLength * HalfLength));
+        const double Mid = Outer - WidthCm * .5;
+        const FVector Scale(HalfLength * 2. / (2. * LDCaptureMarkerCubeHalfCm), WidthCm / (2. * LDCaptureMarkerCubeHalfCm),
+            HeightCm / (2. * LDCaptureMarkerCubeHalfCm));
+        Out.Reserve(Out.Num() + LDCaptureMarkerSegments);
+        for (int32 Index = 0; Index < LDCaptureMarkerSegments; ++Index)
+        {
+            const double Angle = Step * (Index + .5);
+            const FVector Local(FMath::Cos(Angle) * Mid, FMath::Sin(Angle) * Mid, LiftCm + HeightCm * .5);
+            Out.Add(FTransform(FRotator(0., FMath::RadiansToDegrees(Angle) + 90., 0.), Local, Scale));
+        }
+        return true;
+    }
 }
 
 bool LDGroundRing::ChordTransforms(double RadiusCm, TArray<FTransform>& Out)
 {
     Out.Reset();
-    if (!FMath::IsFinite(RadiusCm) || RadiusCm <= LDCaptureMarkerWidthCm) { return false; }
-    // Each chord's outer face ends on the approved circle (its joints overlap slightly so the line reads as closed), so no
-    // painted point lies outside RadiusCm and the band runs inward from it (its centre line about RadiusCm - width / 2).
-    const double Step = UE_DOUBLE_TWO_PI / LDCaptureMarkerSegments;
-    const double HalfLength = RadiusCm * FMath::Sin(Step * .5) * LDCaptureMarkerJointOverlap;
-    const double Outer = FMath::Sqrt(FMath::Max(0., RadiusCm * RadiusCm - HalfLength * HalfLength));
-    const double Mid = Outer - LDCaptureMarkerWidthCm * .5;
-    const FVector Scale(HalfLength * 2. / (2. * LDCaptureMarkerCubeHalfCm), LDCaptureMarkerWidthCm / (2. * LDCaptureMarkerCubeHalfCm),
-        LDCaptureMarkerHeightCm / (2. * LDCaptureMarkerCubeHalfCm));
-    Out.Reserve(LDCaptureMarkerSegments);
-    for (int32 Index = 0; Index < LDCaptureMarkerSegments; ++Index)
+    return LDCaptureMarkerChords(RadiusCm, LDCaptureMarkerWidthCm, LDCaptureMarkerHeightCm, LDCaptureMarkerLiftCm, Out);
+}
+
+LDGroundRing::EGrammar LDGroundRing::GrammarOfKey(uint32 Key)
+{
+    const uint32 Class = Key & 0xF0000000u;
+    if (Class == 0xB0000000u && (Key & 0x0FFF0000u) == 0) { return EGrammar::Runway; }
+    if (Class == 0xD0000000u) { return EGrammar::Plain; }
+    return EGrammar::Contested;
+}
+
+FLinearColor LDGroundRing::ContestedGold() { return FLinearColor(FColor(0xFF, 0xD2, 0x3D)); }
+FLinearColor LDGroundRing::RunwayTeal() { return FLinearColor(FColor(0x2D, 0xD4, 0xBF)); }
+FLinearColor LDGroundRing::SkirtRed() { return FLinearColor(FColor(0xE8, 0x00, 0x2E)); }
+
+bool LDGroundRing::BaseTrackTransforms(double RadiusCm, TArray<FTransform>& Out)
+{
+    Out.Reset();
+    const double Inner = RadiusCm - BaseTrackWidthCm - BaseTrackGapCm;
+    return LDCaptureMarkerChords(RadiusCm, BaseTrackWidthCm, LDCaptureMarkerBaseHeightCm, BaseLiftCm, Out)
+        && LDCaptureMarkerChords(Inner, BaseTrackWidthCm, LDCaptureMarkerBaseHeightCm, BaseLiftCm, Out);
+}
+
+FTransform LDGroundRing::StrokeTransform(const FVector& A, const FVector& B, double WidthCm, double HeightCm, double LiftCm)
+{
+    const FVector Flat(B.X - A.X, B.Y - A.Y, 0.);
+    const double Length = FMath::Max(Flat.Size(), 1.);
+    const FVector Mid((A.X + B.X) * .5, (A.Y + B.Y) * .5, LiftCm + HeightCm * .5);
+    return FTransform(FRotator(0., FMath::RadiansToDegrees(FMath::Atan2(Flat.Y, Flat.X)), 0.), Mid,
+        FVector(Length / (2. * LDCaptureMarkerCubeHalfCm), WidthCm / (2. * LDCaptureMarkerCubeHalfCm), HeightCm / (2. * LDCaptureMarkerCubeHalfCm)));
+}
+
+FVector2D LDGroundRing::RunwayForward(const FVector& PadCm, const FVector& TurfCm, TConstArrayView<FVector> GatesCm)
+{
+    const FVector2D Pad(PadCm), Turf(TurfCm);
+    double Best = TNumericLimits<double>::Max();
+    TOptional<FVector2D> Goal;
+    for (const FVector& Gate : GatesCm)
     {
-        const double Angle = Step * (Index + .5);
-        const FVector Local(FMath::Cos(Angle) * Mid, FMath::Sin(Angle) * Mid, LDCaptureMarkerLiftCm + LDCaptureMarkerHeightCm * .5);
-        Out.Add(FTransform(FRotator(0., FMath::RadiansToDegrees(Angle) + 90., 0.), Local, Scale));
+        const FVector2D At(Gate);
+        if (FVector2D::Distance(Pad, At) <= 1.) { continue; }
+        const double Detour = FVector2D::Distance(Turf, Pad) + FVector2D::Distance(Pad, At) - FVector2D::Distance(Turf, At);
+        if (Detour < Best) { Best = Detour; Goal = At; }
+    }
+    FVector2D Along = Goal.IsSet() ? Goal.GetValue() - Pad : Pad - Turf;
+    if (Along.IsNearlyZero()) { Along = Pad - Turf; }
+    return Along.IsNearlyZero() ? FVector2D(1., 0.) : Along.GetSafeNormal();
+}
+
+bool LDGroundRing::RunwayStrokes(double RadiusCm, const FVector2D& Forward, TArray<TPair<FVector2D, FVector2D>>& Out)
+{
+    Out.Reset();
+    if (!FMath::IsFinite(RadiusCm) || RadiusCm <= 40. || Forward.ContainsNaN()) { return false; }
+    const FVector2D F = Forward.IsNearlyZero() ? FVector2D(1., 0.) : Forward.GetSafeNormal();
+    const FVector2D S(-F.Y, F.X);
+    const auto At = [&F, &S](double Along, double Side) { return F * Along + S * Side; };
+    // A cut-corner pad (half length H, half width W, corners cut C) inside the pickup circle.
+    const double H = .9 * RadiusCm, W = .55 * RadiusCm, C = .25 * RadiusCm;
+    const FVector2D Outline[] = {At(-H + C, -W), At(H - C, -W), At(H, -W + C), At(H, W - C), At(H - C, W), At(-H + C, W), At(-H, W - C), At(-H, -W + C)};
+    for (int32 Index = 0; Index < RunwayOutlineStrokes; ++Index) { Out.Emplace(Outline[Index], Outline[(Index + 1) % RunwayOutlineStrokes]); }
+    // Two chevrons (») ahead along the route: each arm runs from its back corner to the chevron's tip.
+    const double Depth = .5 * W, Spread = .6 * W;
+    for (const double Tip : {-.05 * H, .55 * H})
+    {
+        Out.Emplace(At(Tip - Depth, -Spread), At(Tip, 0.));
+        Out.Emplace(At(Tip - Depth, Spread), At(Tip, 0.));
+    }
+    return true;
+}
+
+bool LDGroundRing::RunwayTransforms(double RadiusCm, const FVector2D& Forward, TArray<FTransform>& Out)
+{
+    Out.Reset();
+    TArray<TPair<FVector2D, FVector2D>> Strokes;
+    if (!RunwayStrokes(RadiusCm, Forward, Strokes)) { return false; }
+    for (int32 Index = 0; Index < Strokes.Num(); ++Index)
+    {
+        const double Width = Index < RunwayOutlineStrokes ? LDCaptureMarkerRunwayEdgeCm : LDCaptureMarkerRunwayChevronCm;
+        Out.Add(StrokeTransform(FVector(Strokes[Index].Key, 0.), FVector(Strokes[Index].Value, 0.), Width, LDCaptureMarkerBaseHeightCm,
+            LDCaptureMarkerRunwayLiftCm));
+    }
+    return true;
+}
+
+bool LDGroundRing::IsEnemyField(uint8 OwnerSeat, uint8 OwnSeat)
+{
+    return OwnerSeat < LDObservation::MaxPresentations && OwnerSeat != OwnSeat;
+}
+
+void LDGroundRing::SkirtOutline(TConstArrayView<FVector> Outline, TArray<FVector>& Out)
+{
+    Out.Reset();
+    for (const FVector& Point : Outline)
+    {
+        const double Distance = FVector2D(Point).Size();
+        Out.Add(Distance > 1. ? Point + FVector(FVector2D(Point) / Distance * (SkirtGapCm + SkirtWidthCm), 0.) : Point);
+    }
+}
+
+bool LDGroundRing::HoldsRead(const FVector& ZoneCm, double ZoneRadiusCm, const FLDPublicMatchView& Public)
+{
+    if (!FMath::IsFinite(ZoneRadiusCm) || ZoneRadiusCm <= 0.) { return false; }
+    const auto Covers = [&ZoneCm, ZoneRadiusCm](const FVector& CentreCm, double RadiusCm)
+    { return FVector::Dist2D(ZoneCm, CentreCm) <= ZoneRadiusCm + FMath::Max(RadiusCm, 0.); };
+    for (const FLDEmblemView& Emblem : Public.Emblems)
+    {
+        if (!Emblem.Carrier.IsValid() || !Emblem.bDeliverHeld || !Emblem.Ping.bZoneHeld) { continue; }
+        for (const FLDDeliveryGateView& Gate : Public.Gates)
+        {
+            if (FVector::Dist2D(Gate.CentreCm, Emblem.PositionCm) <= Gate.RadiusCm + BaseTrackGapCm && Covers(Gate.CentreCm, Gate.RadiusCm)) { return true; }
+        }
+    }
+    for (const FLDObjectiveView& Objective : Public.Objectives)
+    {
+        if (Objective.Kind == ELDObjectiveKind::Escort && Objective.bDeliverHeld && Objective.Ping.bZoneHeld
+            && Covers(Objective.CentreCm, Objective.RadiusCm)) { return true; }
+    }
+    const bool bFrozen = Public.CircleState == ELDCircleState::Spraying
+        && Public.Sprays.ContainsByPredicate([](const FLDSprayView& Spray) { return !Spray.bRunning && Spray.KeptMs > 0; });
+    return bFrozen && Public.TurfRadiusCm > 0.f && Covers(Public.TurfCentreCm, Public.TurfRadiusCm);
+}
+
+bool LDGroundRing::FenceTransforms(double RadiusCm, TArray<FTransform>& Out)
+{
+    Out.Reset();
+    if (!FMath::IsFinite(RadiusCm) || RadiusCm <= 20.) { return false; }
+    const int32 Posts = FMath::Clamp(FMath::RoundToInt32(UE_DOUBLE_TWO_PI * RadiusCm / LDCaptureMarkerFenceSpacingCm), 8, 64);
+    const FVector PostScale(LDCaptureMarkerFencePostCm / (2. * LDCaptureMarkerCubeHalfCm), LDCaptureMarkerFencePostCm / (2. * LDCaptureMarkerCubeHalfCm),
+        FenceHeightCm / (2. * LDCaptureMarkerCubeHalfCm));
+    const auto Rim = [RadiusCm, Posts](int32 Index)
+    {
+        const double Angle = UE_DOUBLE_TWO_PI * Index / Posts;
+        return FVector(FMath::Cos(Angle) * RadiusCm, FMath::Sin(Angle) * RadiusCm, 0.);
+    };
+    for (int32 Index = 0; Index < Posts; ++Index)
+    {
+        Out.Add(FTransform(FRotator::ZeroRotator, Rim(Index) + FVector(0., 0., FenceHeightCm * .5), PostScale));
+        Out.Add(StrokeTransform(Rim(Index), Rim(Index + 1), LDCaptureMarkerFenceRailCm, LDCaptureMarkerFenceRailCm,
+            FenceHeightCm - LDCaptureMarkerFenceRailCm));
     }
     return true;
 }
@@ -131,6 +287,8 @@ ALDCaptureMarker::ALDCaptureMarker()
     SetCanBeDamaged(false);
     Ring = LDGroundRing::Create(*this, TEXT("Ring"));
     RootComponent = Ring;
+    Base = LDGroundRing::Create(*this, TEXT("Base"));
+    Base->SetupAttachment(Ring);
 }
 
 bool ALDCaptureMarker::Build(const FVector& CenterCm, double RadiusCm, uint32 InGeneration, FString& Error)
@@ -142,13 +300,23 @@ bool ALDCaptureMarker::Build(const FVector& CenterCm, double RadiusCm, uint32 In
         return false;
     }
     UMaterialInstanceDynamic* NewPaint = nullptr;
-    if (!LDGroundRing::Paint(*this, *Ring, NewPaint, Error)) { return false; }
+    UMaterialInstanceDynamic* NewBase = nullptr;
+    if (!LDGroundRing::Paint(*this, *Ring, NewPaint, Error) || (Base && !LDGroundRing::Paint(*this, *Base, NewBase, Error))) { return false; }
     Paint = NewPaint;
+    BasePaint = NewBase;
     Center = CenterCm;
     Radius = RadiusCm;
     Generation = InGeneration;
     SetActorLocationAndRotation(CenterCm, FRotator::ZeroRotator);
     LDGroundRing::Lay(Ring, RadiusCm);
+    // P3-C: the contested turf's static gold double track, over the state band and every ground ink (never swallowed by fire).
+    if (Base)
+    {
+        Base->ClearInstances();
+        TArray<FTransform> Tracks;
+        if (LDGroundRing::BaseTrackTransforms(RadiusCm, Tracks)) { for (const FTransform& Track : Tracks) { Base->AddInstance(Track); } }
+        if (BasePaint) { BasePaint->SetVectorParameterValue(TEXT("Tint"), LDGroundRing::ContestedGold()); }
+    }
     ShowState(ELDCircleState::NotOpen);
     Error.Reset();
     return true;
@@ -185,7 +353,12 @@ int32 ALDCaptureMarker::GetSegmentCount() const
     return Ring ? Ring->GetInstanceCount() : 0;
 }
 
+int32 ALDCaptureMarker::GetBaseSegmentCount() const
+{
+    return Base ? Base->GetInstanceCount() : 0;
+}
+
 bool ALDCaptureMarker::IsPresentationOnly() const
 {
-    return LDGroundRing::IsPresentationOnly(Ring);
+    return LDGroundRing::IsPresentationOnly(Ring) && LDGroundRing::IsPresentationOnly(Base);
 }

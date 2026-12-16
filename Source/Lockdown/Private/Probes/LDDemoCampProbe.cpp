@@ -976,7 +976,9 @@ public:
         {
             return Fail(TEXT("#C7"), TEXT("A cleared camp returned during the first field segment"));
         }
-        if (bLowCleared && !bLowRefreshed && Segment == 1)
+        // P3-F: the R1 exit retires and stands its camps over several frames behind the held entry (old and new generations
+        // side by side); the reset is judged once the second field runs.
+        if (bLowCleared && !bLowRefreshed && Segment == 1 && Mode.IsFieldRunning())
         {
             const bool bAllReset = [&]()
             {

@@ -45,6 +45,42 @@ public:
     static FString VerdictOf(const FLDResultView& Result,const FString& WinnerName,bool& bOutCrowned);
     // The design-space table rows the comparison picks from (probes press them through the real hit test).
     int32 ComparePlateCount() const {return PickRects.Num();}
+
+    // P3-E layout (design px, 1920 x 1080, never scrolls): the top bar ends at TopBarBottom; the 44 px final-wave strip sits
+    // under it; the table's heading, its rule and its rows run down to TableBottom; the two lower panels from LowerTop are
+    // unchanged. Eight seats get rows of exactly 51 px (56.75 before the strip).
+    static constexpr float TopBarBottom=104.f;
+    static constexpr float StripTop=122.f;
+    static constexpr float StripHeight=44.f;
+    static constexpr float HeadY=194.f;
+    static constexpr float RuleTop=218.f;
+    static constexpr float TableTop=222.f;
+    static constexpr float TableBottom=630.f;
+    static constexpr float LowerTop=640.f;
+    static float TableRowHeight(int32 Rows){return FMath::Min(76.f,(TableBottom-TableTop)/float(FMath::Max(1,Rows)));}
+    // P3-E: the final-wave strip of a result for the own seat SelfId, from its frozen waves. Each authoritative ending reads
+    // differently: Decisive (the winning delivery: every wave's hand-change chain, the winning one starred), TimeoutCount
+    // (time ran out: most emblems, the closing wave and what it still lacked), TimeoutTie (equal emblems: the exact earlier
+    // delivery, or the sprays), ZeroEmblems (nobody delivered: the sprays compared, each wave's end) and Factual (a host stop
+    // or no champion: one factual line, never a statistic of fights).
+    enum class EStripEnding : uint8 { None, Decisive, TimeoutCount, TimeoutTie, ZeroEmblems, Factual };
+    struct FWaveChip
+    {
+        FString Text;
+        int32 Wave=0;
+        // The winning delivery's wave (gold), and a wave whose emblem the own seat lost (outlined orange).
+        bool bDecisive=false;
+        bool bOwnLost=false;
+    };
+    struct FWaveStrip
+    {
+        EStripEnding Ending=EStripEnding::None;
+        FString Lead;
+        TArray<FWaveChip> Chips;
+    };
+    static FWaveStrip WaveStrip(const FLDResultView& Result,const FGuid& SelfId);
+    // The strip as the page holds it for its result (tests read it).
+    const FWaveStrip& ShownStrip() const {return Strip;}
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual int32 NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Culling,FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool bEnabled) const override;
@@ -74,6 +110,8 @@ private:
         TArray<FItem> HostCards[5];
         // Turf Rush: emblems delivered.
         int32 TurfScore=0;
+        // P3-E: the frozen style title beside the name (empty without one).
+        FString StyleTitle;
         TArray<int32> Points;
         // The seat's final attributes from the result (its frozen projection), for the hover cards' numbers.
         LDHUD::FCardStats Stats;
@@ -92,6 +130,7 @@ private:
     int32 Self=INDEX_NONE;
     FGuid CompareWith;
     FString Verdict,Duration;
+    FWaveStrip Strip;
     bool bCrowned=false;
     // The frozen result the page was built from (the winner moment reads it).
     FLDResultView ShownView;

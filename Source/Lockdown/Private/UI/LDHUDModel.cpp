@@ -1,4 +1,5 @@
 #include "UI/LDHUDModel.h"
+#include "UI/LDHUDStyle.h"
 #include "Core/LDLog.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIIcons.h"
@@ -2000,6 +2001,24 @@ LDHUD::EActionLook LDHUD::ActionLook(const FActionView& View,bool bArmed)
     if(Blocks&ActionServer){return EActionLook::Blocked;}
     return EActionLook::Ready;
 }
+LDHUD::FSlotFace LDHUD::SlotFace(const FActionView& View,const FString& UnopenedRest,double GapShakeAge)
+{
+    FSlotFace Face;
+    const bool bCooling=View.CooldownRemainingMs>0&&!View.Countdown.IsEmpty();
+    if(!View.LockBadge.IsEmpty())
+    {
+        Face.Centre=ESlotCentre::Control;Face.CentreText=View.LockBadge;
+        if(bCooling){Face.EdgeSeconds=View.Countdown;}
+    }
+    else if(bCooling){Face.Centre=ESlotCentre::Cooldown;Face.CentreText=View.Countdown;}
+    else if(!UnopenedRest.IsEmpty()){Face.Centre=ESlotCentre::Unopened;Face.CentreText=UnopenedRest;}
+    const bool bShort=!bCooling&&(View.ExecutionBlocks&ActionMomentum)!=0;
+    Face.bDimmed=bShort;
+    if(bShort&&!View.Gap.IsEmpty()&&GapShakeAge>=0.&&GapShakeAge<SlotRefusalShakeSeconds)
+    {Face.Corner=ESlotCorner::Gap;Face.CornerText=View.Gap;}
+    else if(!View.Cost.IsEmpty()){Face.Corner=bShort?ESlotCorner::CostShort:ESlotCorner::Cost;Face.CornerText=View.Cost;}
+    return Face;
+}
 
 LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const FString& ContenderName,const FLDDemoContentDefinitions* Content,double SampledAtServerSec)
 {
@@ -2012,6 +2031,15 @@ LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const F
     }
     else{Card.Title=CreatureName(Content,Unit.CreatureId);Card.Name=Card.Title;}
     Card.Health=ResourceP2(LDTerms::Health,Unit.Health.CurrentP2,Unit.Health.MaxP2,true);
+    if(Card.Health.bKnown){Card.Shield=float(Unit.ShieldBar)/float(LDObservation::ShieldBarFull);}
+    Card.CueFlags=Unit.CueFlags;
+    if(bContender)
+    {
+        for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
+        {
+            if((Unit.MilestoneTopMask&(1u<<Index))!=0){Card.TopMilestones.Add(MilestoneName(ELDMilestoneStat(Index),LDMilestones::TopTier));}
+        }
+    }
     Card.bMomentum=(Unit.AuthorizedFieldMask&LDObservation::Momentum)!=0;
     if(Card.bMomentum)
     {
@@ -2103,6 +2131,54 @@ TArray<LDHUD::FObservedCard::FStatusChip> LDHUD::FoldStatusChips(TConstArrayView
     }
     Shown.Add(MoveTemp(Fold));
     return Shown;
+}
+TArray<LDHUD::FObservedCard::FStatusChip> LDHUD::KeyStatusChips(const FObservedCard& Card,int32 MaxShown)
+{
+    using FChip=FObservedCard::FStatusChip;
+    TArray<FChip> Key,Rest;
+    int32 Controls=0;
+    for(const FChip& Chip:Card.StatusChips){if(Chip.bControl){Key.Add(Chip);++Controls;}}
+    for(const FChip& Chip:Card.StatusChips)
+    {
+        if(Chip.bControl){continue;}
+        const bool bProtection=Chip.StatusId==uint8(ELDDemoStatusId::Braced)||Chip.StatusId==uint8(ELDDemoStatusId::RespawnProtection);
+        (bProtection?Key:Rest).Add(Chip);
+    }
+    const auto Cue=[&Key,&Card](uint8 Flag,const TCHAR* Name,const TCHAR* Glyph)
+    {
+        if((Card.CueFlags&Flag)==0){return;}
+        FChip& Chip=Key.AddDefaulted_GetRef();
+        Chip.Glyph=Glyph;Chip.Tip=Name;Chip.bPositive=true;
+    };
+    Cue(LDObservation::ControlImmune,TEXT("免控"),TEXT("免"));
+    Cue(LDObservation::PushSteady,TEXT("站稳"),TEXT("稳"));
+    Cue(LDObservation::ProtoAgencyGuard,TEXT("急眼了"),TEXT("急"));
+    const int32 Kept=FMath::Min(Key.Num(),FMath::Max(FMath::Max(MaxShown,0),Controls));
+    TArray<FChip> Shown(Key.GetData(),Kept);
+    TArray<FChip> Folded(Key.GetData()+Kept,Key.Num()-Kept);
+    Folded.Append(Rest);
+    if(!Folded.IsEmpty())
+    {
+        FChip Fold;
+        Fold.bFolded=true;Fold.bPositive=true;
+        Fold.Glyph=FString::Printf(TEXT("+%d"),Folded.Num());
+        for(const FChip& Chip:Folded)
+        {
+            Fold.Tip+=(Fold.Tip.IsEmpty()?TEXT(""):TEXT("\n"))+Chip.Tip;
+            Fold.bPositive&=Chip.bPositive;
+        }
+        Shown.Add(MoveTemp(Fold));
+    }
+    return Shown;
+}
+LDHUD::FTopStack LDHUD::TopStack(bool bSpine,float SafeTop)
+{
+    FTopStack Stack;
+    Stack.SpineTop=SafeTop;
+    Stack.SpineBottom=bSpine?SafeTop+LDHUDStyle::TopSpineH:SafeTop;
+    Stack.CardTop=bSpine?Stack.SpineBottom+LDHUDStyle::TopRowGap:SafeTop;
+    Stack.CardBottom=Stack.CardTop+LDHUDStyle::TopCardH;
+    return Stack;
 }
 namespace
 {
@@ -3382,6 +3458,7 @@ LDHUD::FCardFaceView LDHUD::CardFace(FName DefinitionId,const FLDDemoContentDefi
     const FCardText Sentence=CardText(Display->DescriptionText,Values,Stats,Content->Parameters.SkillGrowthPerLevelBp);
     Card.Sentence=Sentence.Rich;Card.SentencePlain=Sentence.Plain;
     Card.Keywords=KeywordLines(Sentence.Keywords,&Content->Parameters);
+    Card.Foot=Display->FootText;Card.Detail=Display->DetailText;
     Card.bKnown=Sentence.bComplete;
     return Card;
 }

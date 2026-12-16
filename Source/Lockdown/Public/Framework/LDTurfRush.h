@@ -101,6 +101,34 @@ struct FLDTurfStanding
     uint32 Sprays = 0;
 };
 
+struct FLDResultWaveSummary;
+
+// P3-E: why a carried emblem left its carrier's hands (the values of ELDResultWaveLoss): Shot = he died (击落), Pickpocket =
+// 掏兜, Left = he left the room.
+enum class ELDTurfLoss : uint8 { None, Shot, Pickpocket, Left };
+enum class ELDTurfWaveEnd : uint8 { Unfinished, Delivered, Expired };
+
+// P3-E: one emblem's story, recorded on the authority as it happens and never published before the result locks.
+struct FLDTurfWave
+{
+    uint64 Serial = 0;
+    FGuid Sprayer;
+    int64 MintedAtMs = 0;
+    // The carrier it last had (kept while it lies on the ground), for the hand changes.
+    FGuid LastCarrier;
+    int32 HandChanges = 0;
+    ELDTurfLoss FirstLoss = ELDTurfLoss::None;
+    FGuid FirstLoser;
+    ELDTurfLoss LastLoss = ELDTurfLoss::None;
+    FGuid LastLoser;
+    ELDTurfWaveEnd End = ELDTurfWaveEnd::Unfinished;
+    // Delivered: the deliverer; Expired or (frozen) Unfinished: the carrier then, invalid on the ground.
+    FGuid Finisher;
+    int64 EndedAtMs = 0;
+    // The read its carrier still lacked at a gate when it expired (or when the result froze it); INDEX_NONE otherwise.
+    int64 ShortMs = INDEX_NONE;
+};
+
 namespace LDTurfRush
 {
     // The real-time cadence: the retired LiveMarker rule's marker (before Phase 2F's sonar pulse), and the live marker of a
@@ -244,8 +272,9 @@ public:
     // Phase 2B escort: an emblem nobody carries yet, lying at FootCm from AtMs and expiring LifeMs later (a Minted event
     // without a contender).
     void Place(const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out);
-    // Death or leaving the room: a carried emblem falls where the body was.
-    void Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out);
+    // Death or leaving the room: a carried emblem falls where the body was. Cause records why for the result's wave story
+    // (P3-E): Shot for a death, Left for leaving.
+    void Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out, ELDTurfLoss Cause = ELDTurfLoss::Shot);
     // 掏兜: a full pickpocket stack knocks a carried emblem down where the carrier stands; he cannot take it back before
     // AtMs + RegrabMs. True when he carried one.
     bool Knock(const FGuid& Contender, const FVector& FootCm, int64 AtMs, int64 RegrabMs, TArray<FLDTurfEvent>& Out);
@@ -267,13 +296,25 @@ public:
     // any other row needed before it fell behind him; 0 when he stands alone. -1 when Winner has no row.
     static int32 TimeoutDecidingCriterion(const TArray<FLDTurfStanding>& Rows, const FGuid& Winner);
 
+    // P3-E: every emblem's story so far, oldest first (bounded by MaxRecordedWaves, the oldest dropped).
+    const TArray<FLDTurfWave>& GetWaves() const { return Waves; }
+    static constexpr int32 MaxRecordedWaves = 64;
+    // The result's frozen copy at AtMs: the latest MaxWaves waves, an emblem still out marked with its carrier and, while he
+    // reads at a gate, the read he still lacks; contenders become their seat in Roster (the locked roster order).
+    void FreezeWaves(int64 AtMs, TConstArrayView<FGuid> Roster, int32 MaxWaves, TArray<FLDResultWaveSummary>& Out) const;
+
 private:
     FLDEmblem* FindCarriedMutable(const FGuid& Contender);
+    FLDTurfWave* FindWave(uint64 Serial);
+    void BeginWave(uint64 Serial, const FGuid& Sprayer, int64 AtMs);
+    // The read Contender still lacks at a gate at AtMs; INDEX_NONE without a channel.
+    int64 ReadLeftMs(const FGuid& Contender, int64 AtMs) const;
     FLDTurfRushParams Params;
     TArray<FLDTurfGate> Gates;
     TArray<FLDEmblem> Emblems;
     TMap<FGuid, FLDTurfScore> Scores;
     TMap<FGuid, FLDTurfDelivery> Deliveries;
+    TArray<FLDTurfWave> Waves;
     uint64 NextSerial = 0;
     bool bActive = false;
 };

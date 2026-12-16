@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "World/LDCaptureMarker.h"
 #include "LDShowdownRingMarker.generated.h"
 
 class UInstancedStaticMeshComponent;
@@ -9,7 +10,9 @@ class UMaterialInstanceDynamic;
 
 // Local presentation of one painted circle pair (LDGroundRing) around a public centre: the current circle and, while it is
 // previewed, the next one. The HUD owns one per Turf Rush delivery gate (ULDHUD::SyncGateRings) and one for a mid-field
-// objective's circle (the mini flag or the arena).
+// objective's circle (the mini flag or the arena). P3-C: its ground grammar (LDGroundRing::EGrammar) follows the key it is built
+// with (a contested gate or objective lays the warm-gold double track over its circle; a boost pad is a mint-teal runway with a
+// double chevron along its route instead of a circle) unless SetGrammar names another.
 // It is never replicated and has no collision, navigation, sight or height effect; the authority judges every circle from
 // the same approved parameters.
 UCLASS(NotPlaceable, Transient)
@@ -26,6 +29,14 @@ public:
     // Repaints the current circle's line (画地 on the mid-field objective reads in the viewer's own ink); the glow keeps
     // the tint the circle was built in.
     void ShowSafeTint(const FLinearColor& Tint);
+    void SetGrammar(LDGroundRing::EGrammar InGrammar) { Grammar = InGrammar; }
+    LDGroundRing::EGrammar GetGrammar() const { return Grammar; }
+    // A runway's forward direction (ground plane, unit): by default RunwayForward from the public match (the turf and the
+    // gates); SetRunwayForward fixes it.
+    void SetRunwayForward(const FVector2D& Forward);
+    const FVector2D& GetRunwayForward() const { return RunwayForward; }
+    bool IsBaseShown() const;
+    bool IsRunwayShown() const;
     static FLinearColor SafeColor();
     static FLinearColor PreviewColor();
     uint32 GetGeneration() const { return Generation; }
@@ -44,6 +55,18 @@ private:
     // The designed looks over the lines: the danger side of the safe ring, the broken line of the next one.
     UPROPERTY() TObjectPtr<class UNiagaraComponent> SafeGlow;
     UPROPERTY() TObjectPtr<class UNiagaraComponent> PreviewGlow;
+    // P3-C: the contested gold double track and the boost pad's runway.
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Base;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Runway;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BasePaint;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RunwayPaint;
+    LDGroundRing::EGrammar Grammar = LDGroundRing::EGrammar::Contested;
+    FVector2D RunwayForward = FVector2D::ZeroVector;
+    bool bRunwayForwardFixed = false;
+    double LaidBaseCm = 0;
+    double LaidRunwayCm = 0;
+    FVector2D LaidRunwayForward = FVector2D::ZeroVector;
+    void ShowRunway(double RadiusCm);
     FVector Centre = FVector::ZeroVector;
     FLinearColor SafeTint = FLinearColor::Transparent;
     // The tint Build painted the circle in: its glow's colour (ShowSafeTint repaints only the line).

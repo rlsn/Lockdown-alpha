@@ -75,6 +75,10 @@ namespace LDHUDStyle
     inline const FLinearColor CastRead=FLinearColor(FColor(0xE9,0xD5,0xFF));
     // A minimap camp diamond is its verdict ink this much darker, so the own marker and contenders stand above the camps.
     constexpr float MinimapCampShade=.72f;
+    // P3-C ground grammar ④: the carrier sonar's rings (the pulse countdown, the carrier's own clock and the fading echoes) are
+    // one cold blue-white single line that passes and fades, never a fill and never the objective gold.
+    inline const FLinearColor SonarBlue=FLinearColor(FColor(0x93,0xC5,0xFD));
+    constexpr float SonarLineWidth=1.5f;
 
     // Health bar tick marks, LoL-style (the overhead bars and the action bar): a thin tick every Step HP, a heavy one every
     // Heavy HP. Step starts at 100 and moves up through 250, 500, 1000 and 2500 while two ticks would sit closer than
@@ -113,6 +117,18 @@ namespace LDHUDStyle
     inline const FLinearColor Celebration(1.f,.86f,.36f);
 
     inline const FLinearColor SlotReadyFlash(1.f,.92f,.55f);
+    // P3-A 一区一职 (84 px slot): a slot short of momentum draws its picture, glyph square and corner badges at this share
+    // of their brightness (the momentum cost corner stays full, its figure grey); the cost corner's grey.
+    constexpr float SlotShortDim=.42f;
+    inline const FLinearColor SlotCostShort=FLinearColor(FColor(0x94,0xA3,0xB8));
+
+    // P3-A 顶栏 (1080p units): the final's single-line broadcast spine, the compact target card under it and the gap
+    // between; together never taller than TopStackMaxH (LDHUD::TopStack).
+    constexpr float TopSpineH=36.f;
+    constexpr float TopCardH=46.f;
+    constexpr float TopRowGap=6.f;
+    constexpr float TopStackMaxH=88.f;
+    inline const FLinearColor TopSpineRule=FLinearColor(FColor(0xB4,0x53,0x09));
 
     // Build interface palette (sRGB hex, converted to linear): the raised surface, the text, the action, legal, replace and
     // reject marks, and one colour per component type. Combat colours above stay separate.

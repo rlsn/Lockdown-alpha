@@ -605,6 +605,76 @@ bool FLDAudioCueWorldMomentsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// P3-C: the sonar pulse is told apart from the delivery read's chain (a read starting or breaking on a pulse's frame sounds
+// both, the start and the break stay one or the other), and the four-tier mix: an alarm plays undimmed and ducks the combat
+// and ambient noise -4 dB once (a second alarm only restarts the release), a crowd of three within 8 m lowers others' basic
+// attacks and the ground loops, never the own body's sounds.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDAudioMixTiersTest,"Lockdown.Rules.AudioMixTiers",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDAudioMixTiersTest::RunTest(const FString& Parameters)
+{
+    FLDAudioCueTracker Tracker;
+    const FGuid Self=FGuid::NewGuid();
+    FLDPublicMatchView Public;Public.Generation=9;Public.Phase=ELDMatchPhase::CaptureOpen;
+    Public.Timeline.Stage=ELDMatchStage::FinalField;Public.Timeline.FieldSegment=3;Public.Showdown.bStarted=true;Public.Showdown.WinScore=3;
+    Public.CircleState=ELDCircleState::Closed;
+    FLDEmblemView Emblem;Emblem.Serial=1;Emblem.Carrier=Self;Emblem.Ping.PulseAtMs=100000;Emblem.Ping.NextPulseAtMs=103500;Public.Emblems={Emblem};
+    FLDAudioFrame Frame;Frame.Public=&Public;Frame.Self=Self;Frame.bClock=true;Frame.NowMs=100000;Frame.LocalSeconds=1;
+    TestTrue(TEXT("The first sample of a match only primes"),AudioSample(Tracker,Frame).IsEmpty());
+    Public.Emblems[0].DeliverDueAtMs=106000;Public.Emblems[0].Ping.PulseAtMs=103500;Public.Emblems[0].Ping.NextPulseAtMs=107000;Frame.NowMs=103500;
+    TestTrue(TEXT("A read starting on a pulse's frame sounds the start and the ping"),
+        AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::DeliverStart,ELDAudioCue::CarrierPing}));
+    Public.Emblems[0].DeliverDueAtMs=0;Public.Emblems[0].Ping.PulseAtMs=107000;Public.Emblems[0].Ping.NextPulseAtMs=110500;Frame.NowMs=107000;
+    TestTrue(TEXT("A read breaking on a pulse's frame sounds the break and the ping, never the start"),
+        AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::ReactionShatter,ELDAudioCue::CarrierPing}));
+
+    // The tiers.
+    using LDAudioFeel::EMixTier;
+    TestTrue(TEXT("The final's and the own life's moments are alarms"),
+        LDAudioFeel::MixTierOf(ELDAudioCue::TurfPaused,false)==EMixTier::Alarm&&LDAudioFeel::MixTierOf(ELDAudioCue::DeliverStart,false)==EMixTier::Alarm
+        &&LDAudioFeel::MixTierOf(ELDAudioCue::CarrierPing,false)==EMixTier::Alarm&&LDAudioFeel::MixTierOf(ELDAudioCue::ReactionShatter,false)==EMixTier::Alarm
+        &&LDAudioFeel::MixTierOf(ELDAudioCue::SelfShieldBreak,false)==EMixTier::Alarm&&LDAudioFeel::MixTierOf(ELDAudioCue::ControlApplied,false)==EMixTier::Alarm);
+    TestTrue(TEXT("Another body's reaction, hit or ground loop is not"),
+        LDAudioFeel::MixTierOf(ELDAudioCue::ReactionShatter,true)==EMixTier::Event&&LDAudioFeel::MixTierOf(ELDAudioCue::HitBasic,true)==EMixTier::Combat
+        &&LDAudioFeel::MixTierOf(ELDAudioCue::GroundFire,true)==EMixTier::Ambient&&LDAudioFeel::MixTierOf(ELDAudioCue::HitBasic,false)==EMixTier::Event);
+
+    // The duck: once, never deeper, released AlarmDuckSeconds after the last alarm.
+    const float Duck=LDAudioFeel::DbGain(LDAudioFeel::AlarmDuckDb);
+    TestTrue(TEXT("-4 dB is about 0.63"),FMath::IsNearlyEqual(Duck,.631f,.001f));
+    LDAudioFeel::FAlarmDuck Alarm;
+    TestTrue(TEXT("Nothing is ducked before an alarm"),Alarm.GainAt(10.)==1.f);
+    TestTrue(TEXT("An alarm starts the duck"),Alarm.Trigger(10.)&&FMath::IsNearlyEqual(Alarm.GainAt(10.1),Duck));
+    TestFalse(TEXT("A second alarm inside the window starts no second duck"),Alarm.Trigger(10.2));
+    TestTrue(TEXT("Two alarms duck -4 dB, not -8"),FMath::IsNearlyEqual(Alarm.GainAt(10.3),Duck));
+    TestTrue(TEXT("The release waits 0.35 s after the last alarm"),Alarm.IsDucking(10.54)&&!Alarm.IsDucking(10.56)&&Alarm.GainAt(10.56)==1.f);
+    TestTrue(TEXT("An alarm after the release ducks again"),Alarm.Trigger(11.));
+    TestTrue(TEXT("An alarm and the own sounds are never ducked"),
+        LDAudioFeel::MixGain(EMixTier::Alarm,false,false,true,true)==1.f&&LDAudioFeel::MixGain(EMixTier::Event,true,false,true,true)==1.f);
+    TestTrue(TEXT("Combat and ambient noise take the duck"),
+        FMath::IsNearlyEqual(LDAudioFeel::MixGain(EMixTier::Combat,false,false,true,false),Duck)
+        &&FMath::IsNearlyEqual(LDAudioFeel::MixGain(EMixTier::Ambient,false,true,true,false),Duck));
+
+    // The crowd: three bodies fighting within 8 m of one another, lately.
+    LDAudioFeel::FCrowdMeter Crowd;
+    Crowd.Note(1,FVector(0.,0.,0.),20.);Crowd.Note(2,FVector(500.,0.,0.),20.1);
+    TestFalse(TEXT("Two fighters are no crowd"),Crowd.IsCrowded(20.2));
+    Crowd.Note(2,FVector(600.,0.,0.),20.2);
+    TestFalse(TEXT("The same body again is no third fighter"),Crowd.IsCrowded(20.2));
+    Crowd.Note(3,FVector(300.,700.,0.),20.3);
+    TestTrue(TEXT("A third within 8 m makes a crowd"),Crowd.IsCrowded(20.3));
+    TestFalse(TEXT("A crowd that stopped fighting is gone"),Crowd.IsCrowded(22.));
+    LDAudioFeel::FCrowdMeter Spread;
+    Spread.Note(1,FVector(0.,0.,0.),5.);Spread.Note(2,FVector(900.,0.,0.),5.);Spread.Note(3,FVector(1800.,0.,0.),5.);
+    TestFalse(TEXT("Three fights 9 m apart are no crowd"),Spread.IsCrowded(5.));
+    const float Basic=LDAudioFeel::DbGain(LDAudioFeel::CrowdBasicDb);
+    TestTrue(TEXT("In a crowd others' basic attacks and the ground loops are lowered"),
+        FMath::IsNearlyEqual(LDAudioFeel::MixGain(EMixTier::Combat,true,false,false,true),Basic)
+        &&FMath::IsNearlyEqual(LDAudioFeel::MixGain(EMixTier::Ambient,false,true,false,true),LDAudioFeel::DbGain(LDAudioFeel::CrowdGroundDb)));
+    TestTrue(TEXT("Not their skill hits, nor the own body's"),
+        LDAudioFeel::MixGain(EMixTier::Combat,false,false,false,true)==1.f&&LDAudioFeel::MixGain(EMixTier::Event,true,false,false,true)==1.f
+        &&LDAudioFeel::IsBasicNoise(ELDAudioCue::HitBasic)&&!LDAudioFeel::IsBasicNoise(ELDAudioCue::HitMagic));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDAudioCatalogTest,"Lockdown.Rules.AudioCatalog",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
 {

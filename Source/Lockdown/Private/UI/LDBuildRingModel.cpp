@@ -282,7 +282,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         {
             const LDHUD::FCardFaceView Face=LDHUD::CardFace(Id,Content,Lasting);
             FOption& Option=Batch.Options.AddDefaulted_GetRef();
-            Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Form=Face.Form;
+            Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Foot=Face.Foot;Option.Form=Face.Form;
             Option.TargetHost=RingTarget(*Content,Build,*Progression,Id,&Option.bSuggestedFits);
             // A full build installs nothing new: a click keeps the card in the bag (ULDChoicesPanel::PickCard), so the option
             // says so instead of naming a place.
@@ -294,6 +294,8 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
                 continue;
             }
             Option.Needs=LDHUD::CardNeeds(Content,Id);
+            if(In.bSkipBatchPreview){Option.bFits=Option.bSuggestedFits&&!Option.bToBag;continue;}
+            ++View.BatchPreviews;
             const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,*Progression,Content,Lasting,In.Keys);
             // Whether any row takes it; with none, the first open row's reason.
             if(Preview.Slots.ContainsByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit==LDHUD::ECraftFit::Fits;})){Option.bFits=true;continue;}

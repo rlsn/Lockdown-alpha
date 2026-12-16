@@ -1,4 +1,6 @@
 #include "Framework/LDCaptureTypes.h"
+#include "Character/LDHitVfx.h"
+#include "Vision/LDViewTypes.h"
 #include "UI/LDHUDModel.h"
 #include "World/LDCaptureMarker.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -40,6 +42,84 @@ bool FLDGroundRingInscribedTest::RunTest(const FString& Parameters)
     }
     TArray<FTransform> None;
     bGood &= TestFalse(TEXT("A radius within the band's width lays nothing"), LDGroundRing::ChordTransforms(20., None) || !None.IsEmpty());
+    return bGood;
+}
+
+// P3-C 四类地面语法: a contested circle's gold double track stays inside its approved edge and lifts over the ground inks; a
+// boost pad's runway points its chevrons the way the route runs on from it (towards its gate, from public data only, north
+// world -Y), all inside the pickup circle; 画地为牢's fence stands 35-45 cm; another contender's 回春 is an ankle glow, never a
+// ground ring, and only its caster sees the dashed ring; the HUD's ring keys pick their grammar.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGroundGrammarTest, "Lockdown.Rules.World.GroundGrammar",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDGroundGrammarTest::RunTest(const FString& Parameters)
+{
+    bool bGood = true;
+    // The contested base: two tracks, the outer one's edge on the circle, both lifted over the ink.
+    TArray<FTransform> Tracks;
+    bGood &= TestTrue(TEXT("A 250 cm circle lays its double track"), LDGroundRing::BaseTrackTransforms(250., Tracks) && !Tracks.IsEmpty());
+    bGood &= TestTrue(TEXT("The track's outer edge is the approved circle"), FMath::IsNearlyEqual(LDGroundRing::OuterEdgeCm(Tracks), 250., 1e-3));
+    bGood &= TestTrue(TEXT("It lifts over the ground ink"), Tracks.Num() > 0 && Tracks[0].GetLocation().Z > LDGroundRing::BaseLiftCm);
+    TArray<FTransform> Band;
+    LDGroundRing::ChordTransforms(250., Band);
+    bGood &= TestTrue(TEXT("Two tracks of the band's chord count"), Tracks.Num() == 2 * Band.Num());
+    const auto Ink = [](const FLinearColor& Color, const FColor& Expected)
+    {
+        const FColor Shown = Color.ToFColor(true);
+        return FMath::Abs(int32(Shown.R) - int32(Expected.R)) <= 1 && FMath::Abs(int32(Shown.G) - int32(Expected.G)) <= 1
+            && FMath::Abs(int32(Shown.B) - int32(Expected.B)) <= 1;
+    };
+    bGood &= TestTrue(TEXT("The gold is #FFD23D, the runway #2DD4BF, the skirt #E8002E"), Ink(LDGroundRing::ContestedGold(), FColor(0xFF, 0xD2, 0x3D))
+        && Ink(LDGroundRing::RunwayTeal(), FColor(0x2D, 0xD4, 0xBF)) && Ink(LDGroundRing::SkirtRed(), FColor(0xE8, 0x00, 0x2E)));
+
+    // The runway's direction from data: a pad on the north side route between the turf and the north gate points north.
+    const FVector Turf(1000., 2000., 0.), North(1200., -3000., 0.), East(6000., 2000., 0.), Pad(1600., -500., 0.);
+    const TArray<FVector> Gates = {East, North};
+    const FVector2D Forward = LDGroundRing::RunwayForward(Pad, Turf, Gates);
+    bGood &= TestTrue(TEXT("The pad leads to the gate it is the smallest detour to (north = world -Y)"),
+        FVector2D::DotProduct(Forward, (FVector2D(North) - FVector2D(Pad)).GetSafeNormal()) > .999 && Forward.Y < -.9);
+    const FVector Mirror(1600., 4500., 0.);
+    bGood &= TestTrue(TEXT("The same rule on a pad south of the turf points south: no direction is fixed"),
+        LDGroundRing::RunwayForward(Mirror, Turf, {FVector(1200., 7500., 0.)}).Y > .9);
+    bGood &= TestTrue(TEXT("Without a gate it runs on away from the turf"),
+        FVector2D::DotProduct(LDGroundRing::RunwayForward(Pad, Turf, {}), (FVector2D(Pad) - FVector2D(Turf)).GetSafeNormal()) > .999);
+    TArray<TPair<FVector2D, FVector2D>> Strokes;
+    bGood &= TestTrue(TEXT("A 150 cm pad lays its runway"), LDGroundRing::RunwayStrokes(150., Forward, Strokes)
+        && Strokes.Num() == LDGroundRing::RunwayOutlineStrokes + 4);
+    for (int32 Index = 0; Index < Strokes.Num(); ++Index)
+    {
+        bGood &= TestTrue(TEXT("Every stroke lies inside the pickup circle"), Strokes[Index].Key.Size() < 150. && Strokes[Index].Value.Size() < 150.);
+        if (Index >= LDGroundRing::RunwayOutlineStrokes)
+        {
+            bGood &= TestTrue(TEXT("Each chevron arm ends on its tip, ahead along the route"),
+                FVector2D::DotProduct(Strokes[Index].Value, Forward) > FVector2D::DotProduct(Strokes[Index].Key, Forward)
+                && FMath::IsNearlyZero(FVector2D::CrossProduct(Forward, Strokes[Index].Value), 1e-6));
+        }
+    }
+    TArray<FTransform> Runway;
+    bGood &= TestTrue(TEXT("Its strokes lay as flat segments"), LDGroundRing::RunwayTransforms(150., Forward, Runway) && Runway.Num() == Strokes.Num());
+    bGood &= TestTrue(TEXT("The HUD's ring keys pick the grammar"),
+        LDGroundRing::GrammarOfKey(0xB0000000u | 1u) == LDGroundRing::EGrammar::Runway
+        && LDGroundRing::GrammarOfKey(0xD0000000u | 7u) == LDGroundRing::EGrammar::Plain
+        && LDGroundRing::GrammarOfKey(MAX_uint32) == LDGroundRing::EGrammar::Contested
+        && LDGroundRing::GrammarOfKey(uint32(3) << 8 | 1u) == LDGroundRing::EGrammar::Contested);
+
+    // 画地为牢's low fence.
+    TArray<FTransform> Fence;
+    bGood &= TestTrue(TEXT("A zone's fence stands"), LDGroundRing::FenceTransforms(300., Fence) && !Fence.IsEmpty());
+    double Top = 0.;
+    for (const FTransform& Part : Fence) { Top = FMath::Max(Top, Part.GetLocation().Z + Part.GetScale3D().Z * 50.); }
+    bGood &= TestTrue(FString::Printf(TEXT("It is a low fence (%.1f cm)"), Top), Top >= 35. && Top <= 45.);
+
+    // FFA 回春: the caster's dashed ring; to everyone else an ankle glow, never a ground ring.
+    const LDHitVfx::FCardAuraLook Own = LDHitVfx::CardAuraLookOf(LDObservation::MendAura, true);
+    const LDHitVfx::FCardAuraLook Other = LDHitVfx::CardAuraLookOf(LDObservation::MendAura, false);
+    bGood &= TestTrue(TEXT("Its caster sees the dashed ring"), Own.System == LDSliceVfx::ESystem::RingNext && Own.Width > 0.f);
+    bGood &= TestTrue(TEXT("Another contender's 回春 is no ground ring for an observer"),
+        Other.System != LDSliceVfx::ESystem::RingBand && Other.System != LDSliceVfx::ESystem::RingNext
+        && Other.System != LDSliceVfx::ESystem::RingDanger && Other.System != LDSliceVfx::ESystem::Count
+        && Other.Width * 2.f <= LDHitVfx::MendOtherGlowCm + .01f && Other.Intensity < Own.Intensity);
+    bGood &= TestTrue(TEXT("Other worn looks are the same for everyone"),
+        LDHitVfx::CardAuraLookOf(LDObservation::ChaseRing, false).System == LDHitVfx::CardAuraLookOf(LDObservation::ChaseRing).System);
     return bGood;
 }
 

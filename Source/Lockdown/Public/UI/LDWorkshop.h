@@ -156,7 +156,12 @@ private:
     friend class FLDBuildPageLayoutTest;
 #if WITH_DEV_AUTOMATION_TESTS
     TArray<FString> ProbeOptionLines(int32 Batch,int32 Index) const;
+    // The open option's foot line as painted (OptionFoot at its laid-out width); empty when it shows none.
+    FString ProbeOptionFoot(int32 Batch,int32 Index) const;
 #endif
+    // An open option's foot line in Width: on a refused card its reason (bRefusal), else what it needs and its own foot (P3-D);
+    // when both do not fit one line, the needs keep it (the foot stays in the hover).
+    FString OptionFoot(const LDBuildRing::FOption& Option,float Width,bool& bRefusal) const;
     friend class FLDBuildPageIntentTest;
     friend class FLDHUDStatWheelTest;
     friend class FLDBuildPagePredictableTest;
@@ -443,6 +448,8 @@ private:
         int32 RestIndex=INDEX_NONE;
         bool bOwnStorage=false;
         bool bCanShop=false;
+        // P3-F: built for a closed page (the batches' CraftPreview skipped, FInputs::bSkipBatchPreview).
+        bool bSkipBatchPreview=false;
         TArray<FName> StoredCards;
         TBitArray<> StoredFresh;
     };
@@ -484,6 +491,9 @@ private:
         TArray<FString> Formula;
         // Rule A: the parts of the card that do nothing on this skill (LDHUD::FCardFormula::Inert), one dim line.
         FString Inert;
+        // P3-D: the card's foot (unless its body note already says it) and its supplementary line (LDHUD::FCardFaceView::Foot,
+        // Detail), dim like Inert: the rule facts its short face sentence leaves out.
+        TArray<FString> Details;
         // The card sentence's keywords, each "name：explanation" (LDHUD::KeywordLines without the markup), small and dim.
         TArray<FString> Keywords;
         // PV-04: the Formula lines that tell the current value under a permanent one (cyan, plain).

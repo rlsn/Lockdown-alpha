@@ -20,6 +20,57 @@ struct FLDCombatHostileContact;
 struct FLDCommittedDeath;
 struct FLDObservedPublicFacts;
 
+// P3-F: per-frame time slicing of one camp transition (the R1-R3 rest entry and the timed rest exits). Its work units run
+// in a fixed order; a frame runs at least one (progress never stalls) and then more while the frame's measured cost stays
+// inside FrameBudgetSeconds. Begin's own frame runs none (it already carries the phase boundary's contender work), and the
+// barrier opens only on a frame after the last unit, so the release never shares a frame with the transition's work: N
+// units finish within N frames after Begin and release on the frame after that.
+struct FLDCampTransitionSlices
+{
+    // An engineering frame budget, not a gameplay value.
+    static constexpr double FrameBudgetSeconds = .004;
+
+    void Begin(int32 InUnits, uint64 Frame)
+    {
+        *this = FLDCampTransitionSlices();
+        bActive = true;
+        Units = FMath::Max(0, InUnits);
+        LastFrame = Frame;
+        FrameSpentSeconds = FrameBudgetSeconds;
+    }
+    void End() { *this = FLDCampTransitionSlices(); }
+    bool IsActive() const { return bActive; }
+    bool IsDone() const { return bActive && Next >= Units; }
+    int32 NextUnit() const { return Next; }
+    int32 NumUnits() const { return Units; }
+    // Frames after Begin that ran at least one unit.
+    int32 FramesUsed() const { return Frames; }
+    bool MayRun(uint64 Frame) const
+    {
+        return bActive && Next < Units && (Frame != LastFrame || FrameSpentSeconds < FrameBudgetSeconds);
+    }
+    void Ran(uint64 Frame, double Seconds)
+    {
+        if (Frame != LastFrame)
+        {
+            LastFrame = Frame;
+            FrameSpentSeconds = 0;
+            ++Frames;
+        }
+        FrameSpentSeconds += FMath::Max(0., Seconds);
+        ++Next;
+    }
+    bool MayRelease(uint64 Frame) const { return IsDone() && Frame != LastFrame; }
+
+private:
+    int32 Units = 0;
+    int32 Next = 0;
+    int32 Frames = 0;
+    uint64 LastFrame = MAX_uint64;
+    double FrameSpentSeconds = 0;
+    bool bActive = false;
+};
+
 // Server-only owner of the five Demo camps: whole-group spawn and refresh, retaliation brains,
 // native-motion steering and home resets. It also owns the D26 (#79) 画饼老板 Boss, the one roaming monster body: it
 // appears once per match, patrols the public waypoints and attacks through the same Combat entries as a camp member. The Camps match provider spawns it during Starting and
@@ -65,15 +116,24 @@ public:
     // the camp members are not frozen but join the rest group: they can be hit and fight back, never below 1 HP and
     // without rewards; the Boss and the dealer stay frozen. The next field's reset stands every group anew (full, at
     // home). The opening rest freezes everything: its camps are still standing up and no field reset follows it.
+    // P3-F: the mid rest's camp work is time-sliced (FLDCampTransitionSlices): every body freezes at the entry, then each
+    // camp in roster order retires its field members and stands its training group up suspended; once every camp is through,
+    // all training groups join the rest group together (AdvanceRestTraining), so none trains before the others.
     bool FreezeForRest(bool bTraining, const FLDGameplayWritePermit& Permit, FString& Error);
     bool ThawAfterRest(const FLDGameplayWritePermit& Permit, FString& Error);
-    // RespawnsAndWorld in a rest: a training member that walked home resets there, as in the field.
+    // RespawnsAndWorld in a rest: the sliced rest entry, then a training member that walked home resets there, as in the
+    // field. Nothing trains while the rest entry or a rest exit is under way.
     bool AdvanceRestTraining(const FLDGameplayWritePermit& Permit, FString& Error);
+    // Whether a sliced rest entry still holds the training groups (frozen) behind its barrier.
+    bool IsRestEntryPending() const { return RestEntry.IsActive(); }
     // The final field runs on the field streets with none of the field's monsters (App Spec §2.2): at its entry
     // (RespawnsAndWorld) every camp body, the Boss and the dealer leave, and no camp stands again this match.
     bool ClearForFinal(const FLDGameplayWritePermit& Permit, FString& Error);
     // The field entry (RespawnsAndWorld): retires every camp body of the ending segment, then stands each group of
     // SegmentIndex up suspended. bReady stays false while a group is blocked; the entry holds until every group stands.
+    // P3-F: from a mid rest the work is time-sliced across the held entry (every training member freezes first, then all
+    // camps retire in roster order, then the segment's groups stand in roster order); bReady turns true on a frame after
+    // the last slice, and nothing thaws before ThawAfterRest.
     bool ResetForFieldSegment(uint8 SegmentIndex, const FLDGameplayWritePermit& Permit, bool& bReady, FString& Error);
     // Spec §11.3 second-hand dealer (RespawnsAndWorld): appears beside CampAnchor at OffsetCm in direction AngleRad, else on
     // the next clear spot of FLDPeddlerPlan::Spots (bBlocked: none is clear, try again later), and leaves unkilled.
@@ -237,4 +297,18 @@ private:
     void ApplyCampPlan(uint8 Segment);
     // Stands one pending group of the reset up suspended; bBlocked when its placement must wait.
     bool StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bTraining = false);
+    // P3-F: the slices of the rest entry that fit this frame, then (once all ran, on a later frame) the training release.
+    bool AdvanceRestEntry(const FLDGameplayWritePermit& Permit, FString& Error);
+    // The frame the transition budget counts (GFrameCounter; rules tests step it inside one authority phase).
+    uint64 TransitionFrame() const;
+    // P3-F: the rest entry's camps (one unit per camp: retire, then stand the training group suspended) and the rest exit's
+    // (NumCamps retirements, then NumCamps stands).
+    FLDCampTransitionSlices RestEntry;
+    FLDCampTransitionSlices FieldExit;
+    // The rest exit's barrier opened (logged once; the entry may still hold for a contender).
+    bool bFieldExitReady = false;
+    // The training groups the rest entry stood up, frozen until its barrier opens.
+    TArray<FLDCombatBodyRef> PendingTrainees;
+    // Rules tests step TransitionFrame inside one authority phase; always 0 in a match.
+    uint64 DevTransitionFrameOffset = 0;
 };

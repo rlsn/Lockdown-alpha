@@ -2,11 +2,15 @@
 #include "Audio/LDAudioSubsystem.h"
 #include "Character/LDHitFeel.h"
 #include "Character/LDCastLook.h"
+#include "Character/LDHumanoidVisualComponent.h"
 #include "Combat/LDCombatElements.h"
 #include "Vision/LDViewTypes.h"
 #include "Components/AudioComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
 
 namespace
 {
@@ -22,6 +26,22 @@ namespace
         if (bOwnBody) { Audio.Play(Cue, Volume, Pitch); }
         else { Audio.PlayAt(Cue, At, Volume * LDAudioFeel::OtherGain, Pitch); }
     }
+
+    // P3-C: an enemy heavy windup whose danger shape reaches the local hit body (LDCastLook::DangerNearCm): its charge is an alarm.
+    bool AudioFeelWindupThreatens(const UObject& BodyContext)
+    {
+        const ULDHumanoidVisualComponent* Caster = Cast<const ULDHumanoidVisualComponent>(&BodyContext);
+        ULDHumanoidVisualComponent::FGroundWindup Tell;
+        if (!Caster || !Caster->ReadGroundWindup(Tell) || !LDCastLook::Marks(Tell.Cast, LDCastLook::Commit)) { return false; }
+        const UWorld* World = Caster->GetWorld();
+        const APlayerController* Local = World ? World->GetFirstPlayerController() : nullptr;
+        const ACharacter* Self = Local ? Cast<ACharacter>(Local->GetPawn()) : nullptr;
+        const UCapsuleComponent* Capsule = Self ? Self->GetCapsuleComponent() : nullptr;
+        if (!Capsule) { return false; }
+        const FVector Feet = Self->GetActorLocation() - FVector(0, 0, Capsule->GetScaledCapsuleHalfHeight());
+        return LDCastLook::DangerClearanceCm(LDCastLook::DangerShapeOf(Tell.Cast, Tell.Feet, Tell.Forward), Feet,
+            Capsule->GetScaledCapsuleRadius()) <= LDCastLook::DangerNearCm;
+    }
 }
 
 float LDAudioFeel::SwingPreRollSeconds(float WindupSeconds)
@@ -33,6 +53,7 @@ void LDAudioFeel::Swing(const UObject& BodyContext, bool bOwnBody, uint8 ComboSt
 {
     if (ULDAudioSubsystem* Audio = AudioOf(BodyContext))
     {
+        Audio->NoteFighter(BodyContext, At);
         // Steps 1 and 2 alternate a little in pitch so a combo reads as two different blows, not one repeated sample.
         const bool bFinisher = ComboStep >= 3;
         Body(*Audio, bFinisher ? ELDAudioCue::SwingFinisher : ELDAudioCue::SwingLight, bOwnBody, At,
@@ -43,7 +64,13 @@ void LDAudioFeel::Swing(const UObject& BodyContext, bool bOwnBody, uint8 ComboSt
 UAudioComponent* LDAudioFeel::Charge(const UObject& BodyContext, bool bOwnBody, const FVector& At)
 {
     ULDAudioSubsystem* Audio = AudioOf(BodyContext);
-    return Audio ? Audio->Start(ELDAudioCue::CastCharge, !bOwnBody, At, bOwnBody ? 1.f : OtherDangerGain) : nullptr;
+    if (!Audio) { return nullptr; }
+    // P3-C: an enemy heavy windup that can hit the own body charges on the alarm's voices, never ducked.
+    if (!bOwnBody && AudioFeelWindupThreatens(BodyContext))
+    {
+        return Audio->StartTier(EMixTier::Alarm, ELDAudioCue::CastCharge, true, At, OtherDangerGain);
+    }
+    return Audio->Start(ELDAudioCue::CastCharge, !bOwnBody, At, bOwnBody ? 1.f : OtherDangerGain);
 }
 
 void LDAudioFeel::CutCharge(UAudioComponent* Charge)
@@ -100,6 +127,7 @@ void LDAudioFeel::Release(const UObject& BodyContext, bool bOwnBody, const FLDOb
 {
     ULDAudioSubsystem* Audio = AudioOf(BodyContext);
     if (!Audio) { return; }
+    Audio->NoteFighter(BodyContext, At);
     const FCastVoice Voice = VoiceOf(Cast);
     const float Gain = bOwnBody ? 1.f : OtherDangerGain;
     Audio->PlaySkillRelease(Voice.Delivery, !bOwnBody, At, Gain);
@@ -114,6 +142,8 @@ void LDAudioFeel::Impact(const UObject& BodyContext, ELDObservedHitLook Look, ui
 {
     ULDAudioSubsystem* Audio = AudioOf(BodyContext);
     if (!Audio) { return; }
+    // The struck body is fighting (the crowd meter, MixGain).
+    Audio->NoteFighter(BodyContext, At);
     // A plain hit of a cast plays the hit of its weight; outcome hits (parried, shield) keep their outcome sound, and an
     // element's hit keeps its family cue.
     const bool bOutcome = (HitFlags & (LDObservation::Parried | LDObservation::ShieldBroken | LDObservation::ShieldAbsorbed)) != 0;
@@ -175,7 +205,8 @@ void LDAudioFeel::Confirm(const UObject& Context, uint8 HitFlags, float Volume)
     switch (LDHitFeel::TierOf(HitFlags))
     {
     case LDHitFeel::ETier::Critical: Audio->Play(ELDAudioCue::SelfDealtCrit, Volume); break;
-    case LDHitFeel::ETier::ShieldBreak: Audio->Play(ELDAudioCue::SelfShieldBreak, Volume); break;
+    // The own blow breaking another's shield: an own action (Event), not the own shield's alarm.
+    case LDHitFeel::ETier::ShieldBreak: Audio->PlayTier(EMixTier::Event, ELDAudioCue::SelfShieldBreak, false, FVector::ZeroVector, Volume); break;
     default: Audio->Play(ELDAudioCue::SelfDealtAccent, Volume); break;
     }
 }
@@ -185,9 +216,9 @@ void LDAudioFeel::CreationBurst(const UObject& Context, bool bOwn, uint8 Element
     ULDAudioSubsystem* Audio = AudioOf(Context);
     if (!Audio) { return; }
     // A creation stands somewhere in the world, so even the own one sounds where it is. The blast is the low, long finisher;
-    // its element's hit names what went off.
+    // its element's hit names what went off. It is an event, never a crowd's basic noise.
     const float Gain = bOwn ? 1.f : OtherDangerGain;
-    Audio->PlayAt(ELDAudioCue::HitFinisher, At, Gain);
+    Audio->PlayTier(EMixTier::Event, ELDAudioCue::HitFinisher, true, At, Gain);
     const ELDAudioCue Layer = [Elements]
     {
         switch (static_cast<ELDCombatElement>(LDObservation::MainElementOf(Elements)))
@@ -230,11 +261,11 @@ void LDAudioFeel::BodyEvent(const UObject& BodyContext, bool bOwnBody, uint8 Eve
     case LDObservation::EventResisted:
     case LDObservation::EventImmune:
     {
-        // Another body's clang at the danger level, not a plain blow's (Body scales others by OtherGain).
+        // Another body's clang at the danger level, not a plain blow's. P3-C: the clang is an alarm (never ducked).
         const FBodyEventVoice Voice = BodyEventVoiceOf(Event);
-        const float Level = bOwnBody ? 1.f : OtherDangerGain / OtherGain;
-        Body(*Audio, Voice.Ring, bOwnBody, At, Voice.RingGain * Level, Voice.RingPitch);
-        Body(*Audio, Voice.Thud, bOwnBody, At, Voice.ThudGain * Level, Voice.ThudPitch);
+        const float Level = bOwnBody ? 1.f : OtherDangerGain;
+        Audio->PlayTier(EMixTier::Alarm, Voice.Ring, !bOwnBody, At, Voice.RingGain * Level, Voice.RingPitch);
+        Audio->PlayTier(EMixTier::Alarm, Voice.Thud, !bOwnBody, At, Voice.ThudGain * Level, Voice.ThudPitch);
         break;
     }
     default: break;
@@ -406,4 +437,99 @@ void LDAudioFeel::WallPin(const UObject& Context, bool bOwnBody, uint8 Surface, 
     if (!Audio) { return; }
     if (Voice.Thud != ELDAudioCue::None) { Body(*Audio, Voice.Thud, bOwnBody, At, 1.f, Voice.ThudPitch); }
     if (Voice.Accent != ELDAudioCue::None) { Body(*Audio, Voice.Accent, bOwnBody, At, .7f, Voice.AccentPitch); }
+}
+
+float LDAudioFeel::DbGain(float Db)
+{
+    return FMath::Pow(10.f, Db / 20.f);
+}
+
+LDAudioFeel::EMixTier LDAudioFeel::MixTierOf(ELDAudioCue Cue, bool bSpatial)
+{
+    using ECue = ELDAudioCue;
+    switch (Cue)
+    {
+    // The final's and the own life's moments, wherever they play.
+    case ECue::TurfPaused: case ECue::DeliverStart: case ECue::DeliverBreak: case ECue::CarrierPing: case ECue::MilestoneShieldBreak:
+        return EMixTier::Alarm;
+    // 2D they are the owner tracker's delivery hold and break or the own body's (its shield broken, a hard control on it);
+    // at a place they are another body's or the world's.
+    case ECue::GroundIceStart: return bSpatial ? EMixTier::Ambient : EMixTier::Alarm;
+    case ECue::ReactionShatter: case ECue::ControlApplied: return bSpatial ? EMixTier::Event : EMixTier::Alarm;
+    case ECue::SelfShieldBreak: return bSpatial ? EMixTier::Combat : EMixTier::Alarm;
+    // Lasting ground and body noise.
+    case ECue::GroundPuddle: case ECue::GroundIce: case ECue::GroundFire: case ECue::GroundMiasma: case ECue::GroundField:
+    case ECue::GroundPuddleStart: case ECue::GroundPuddleStop: case ECue::GroundIceStop: case ECue::GroundFireStart: case ECue::GroundFireStop:
+    case ECue::GroundMiasmaStart: case ECue::GroundMiasmaStop: case ECue::GroundFieldStart: case ECue::GroundFieldStop:
+    case ECue::StateBurn: case ECue::StateWet: case ECue::StateShock: case ECue::StateChill: case ECue::StateRot:
+    case ECue::FrostTick: case ECue::Footstep: case ECue::FieldBite:
+        return bSpatial ? EMixTier::Ambient : EMixTier::Event;
+    case ECue::ShieldLoop: return bSpatial ? EMixTier::Ambient : EMixTier::Event;
+    // Others' melee noise: swings, hits, the blood under them, guards, dashes, charges and releases.
+    case ECue::SwingLight: case ECue::SwingFinisher: case ECue::HitBasic: case ECue::HitFinisher: case ECue::HitElectric: case ECue::HitFire:
+    case ECue::HitWater: case ECue::HitMagic: case ECue::HitChill: case ECue::HitRot: case ECue::WoundSplat: case ECue::CritTaken:
+    case ECue::SelfParry: case ECue::SelfShieldHit: case ECue::DashOther: case ECue::SelfDash: case ECue::CastCharge: case ECue::CastRelease:
+    case ECue::FlightPass: case ECue::SwapArrive: case ECue::TapeCatch:
+        return bSpatial ? EMixTier::Combat : EMixTier::Event;
+    default: return EMixTier::Event;
+    }
+}
+
+bool LDAudioFeel::IsBasicNoise(ELDAudioCue Cue)
+{
+    return Cue == ELDAudioCue::SwingLight || Cue == ELDAudioCue::SwingFinisher || Cue == ELDAudioCue::HitBasic
+        || Cue == ELDAudioCue::HitFinisher || Cue == ELDAudioCue::WoundSplat;
+}
+
+bool LDAudioFeel::FAlarmDuck::Trigger(double NowSeconds)
+{
+    // One depth only: an alarm inside the window restarts its release (the debounce), it never ducks deeper.
+    const bool bNew = !IsDucking(NowSeconds);
+    Until = NowSeconds + AlarmDuckSeconds;
+    return bNew;
+}
+
+void LDAudioFeel::FCrowdMeter::Note(uint64 Fighter, const FVector& At, double NowSeconds)
+{
+    Fighters.RemoveAll([NowSeconds](const FFighter& Each) { return NowSeconds - Each.Seen > CrowdFightSeconds; });
+    if (FFighter* Known = Fighters.FindByPredicate([Fighter](const FFighter& Each) { return Each.Key == Fighter; }))
+    {
+        Known->At = FVector2D(At);
+        Known->Seen = NowSeconds;
+        return;
+    }
+    if (Fighters.Num() >= 16) { Fighters.RemoveAt(0); }
+    FFighter& Added = Fighters.AddDefaulted_GetRef();
+    Added.Key = Fighter;
+    Added.At = FVector2D(At);
+    Added.Seen = NowSeconds;
+}
+
+bool LDAudioFeel::FCrowdMeter::IsCrowded(double NowSeconds) const
+{
+    for (const FFighter& Each : Fighters)
+    {
+        if (NowSeconds - Each.Seen > CrowdFightSeconds) { continue; }
+        int32 Near = 0;
+        for (const FFighter& Other : Fighters)
+        {
+            Near += NowSeconds - Other.Seen <= CrowdFightSeconds && FVector2D::Distance(Each.At, Other.At) <= CrowdRadiusCm ? 1 : 0;
+        }
+        if (Near >= CrowdFighters) { return true; }
+    }
+    return false;
+}
+
+bool LDAudioFeel::FCrowdMeter::HasFighters(double NowSeconds) const
+{
+    return Fighters.ContainsByPredicate([NowSeconds](const FFighter& Each) { return NowSeconds - Each.Seen <= CrowdFightSeconds; });
+}
+
+float LDAudioFeel::MixGain(EMixTier Tier, bool bBasicNoise, bool bGroundLoop, bool bDucked, bool bCrowded)
+{
+    if (Tier == EMixTier::Alarm || Tier == EMixTier::Event) { return 1.f; }
+    float Gain = bDucked ? DbGain(AlarmDuckDb) : 1.f;
+    if (bCrowded && bBasicNoise && Tier == EMixTier::Combat) { Gain *= DbGain(CrowdBasicDb); }
+    if (bCrowded && bGroundLoop) { Gain *= DbGain(CrowdGroundDb); }
+    return Gain;
 }

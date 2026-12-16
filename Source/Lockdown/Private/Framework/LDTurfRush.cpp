@@ -1,4 +1,10 @@
 #include "Framework/LDTurfRush.h"
+#include "Framework/LDCaptureTypes.h"
+
+static_assert(uint8(ELDTurfLoss::Shot) == uint8(ELDResultWaveLoss::Shot) && uint8(ELDTurfLoss::Pickpocket) == uint8(ELDResultWaveLoss::Pickpocket)
+    && uint8(ELDTurfLoss::Left) == uint8(ELDResultWaveLoss::Left), "ELDTurfLoss mirrors ELDResultWaveLoss");
+static_assert(uint8(ELDTurfWaveEnd::Delivered) == uint8(ELDResultWaveOutcome::Delivered)
+    && uint8(ELDTurfWaveEnd::Expired) == uint8(ELDResultWaveOutcome::Expired), "ELDTurfWaveEnd mirrors ELDResultWaveOutcome");
 
 void LDTurfRush::RecordTrail(FCarrierTrail& Trail, int64 AtMs, const FVector& FootCm, int64 GhostMs)
 {
@@ -64,6 +70,7 @@ void FLDTurfRush::Mint(const FGuid& Owner, const FVector& FootCm, int64 AtMs, TA
     Row.Carrier = Owner;
     Row.ExpireAtMs = AtMs + Params.LifeMs;
     Out.Add({ELDTurfEventKind::Minted, Owner, Row.Serial, FootCm, AtMs});
+    BeginWave(Row.Serial, Owner, AtMs);
 }
 
 void FLDTurfRush::Place(const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out)
@@ -74,6 +81,69 @@ void FLDTurfRush::Place(const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>&
     Row.PositionCm = FootCm;
     Row.ExpireAtMs = AtMs + Params.LifeMs;
     Out.Add({ELDTurfEventKind::Minted, FGuid(), Row.Serial, FootCm, AtMs});
+    BeginWave(Row.Serial, FGuid(), AtMs);
+}
+
+void FLDTurfRush::BeginWave(uint64 Serial, const FGuid& Sprayer, int64 AtMs)
+{
+    if (Waves.Num() >= MaxRecordedWaves) { Waves.RemoveAt(0); }
+    FLDTurfWave& Wave = Waves.AddDefaulted_GetRef();
+    Wave.Serial = Serial;
+    Wave.Sprayer = Sprayer;
+    Wave.LastCarrier = Sprayer;
+    Wave.MintedAtMs = AtMs;
+}
+
+FLDTurfWave* FLDTurfRush::FindWave(uint64 Serial)
+{
+    return Waves.FindByPredicate([Serial](const FLDTurfWave& Wave) { return Wave.Serial == Serial; });
+}
+
+int64 FLDTurfRush::ReadLeftMs(const FGuid& Contender, int64 AtMs) const
+{
+    const FLDTurfDelivery* Channel = Deliveries.Find(Contender);
+    if (!Channel) { return INDEX_NONE; }
+    return Channel->bHeld ? FMath::Max<int64>(0, Params.DeliverMs - Channel->KeptMs) : FMath::Max<int64>(0, Channel->DueAtMs - AtMs);
+}
+
+void FLDTurfRush::FreezeWaves(int64 AtMs, TConstArrayView<FGuid> Roster, int32 MaxWaves, TArray<FLDResultWaveSummary>& Out) const
+{
+    Out.Reset();
+    const auto SeatOf = [&Roster](const FGuid& Id)
+    {
+        const int32 Seat = Id.IsValid() ? Roster.IndexOfByKey(Id) : INDEX_NONE;
+        return int8(Seat >= 0 && Seat <= MAX_int8 ? Seat : INDEX_NONE);
+    };
+    const int32 First = FMath::Max(0, Waves.Num() - FMath::Max(0, MaxWaves));
+    for (int32 Index = First; Index < Waves.Num(); ++Index)
+    {
+        const FLDTurfWave& Wave = Waves[Index];
+        FLDResultWaveSummary& Row = Out.AddDefaulted_GetRef();
+        Row.Wave = int32(FMath::Min<uint64>(Wave.Serial, uint64(MAX_int32)));
+        Row.SprayerSeat = SeatOf(Wave.Sprayer);
+        Row.HandChanges = uint8(FMath::Clamp(Wave.HandChanges, 0, int32(MAX_uint8)));
+        Row.FirstLoss = ELDResultWaveLoss(uint8(Wave.FirstLoss));
+        Row.FirstLoserSeat = Wave.FirstLoss == ELDTurfLoss::None ? int8(INDEX_NONE) : SeatOf(Wave.FirstLoser);
+        Row.LastLoss = ELDResultWaveLoss(uint8(Wave.LastLoss));
+        Row.LastLoserSeat = Wave.LastLoss == ELDTurfLoss::None ? int8(INDEX_NONE) : SeatOf(Wave.LastLoser);
+        Row.Outcome = ELDResultWaveOutcome(uint8(Wave.End));
+        Row.MintedAtMs = Wave.MintedAtMs;
+        int64 ShortMs = Wave.ShortMs;
+        if (Wave.End == ELDTurfWaveEnd::Unfinished)
+        {
+            // Still out: whoever carries it now, and what he still lacks if he reads at a gate.
+            const FLDEmblem* Emblem = Emblems.FindByPredicate([&Wave](const FLDEmblem& Each) { return Each.Serial == Wave.Serial; });
+            const FGuid Carrier = Emblem ? Emblem->Carrier : FGuid();
+            Row.OutcomeSeat = SeatOf(Carrier);
+            ShortMs = Carrier.IsValid() ? ReadLeftMs(Carrier, AtMs) : int64(INDEX_NONE);
+        }
+        else
+        {
+            Row.OutcomeSeat = SeatOf(Wave.Finisher);
+            Row.OutcomeAtMs = Wave.EndedAtMs;
+        }
+        Row.ShortMs = Wave.End == ELDTurfWaveEnd::Delivered || ShortMs < 0 ? int32(INDEX_NONE) : int32(FMath::Min<int64>(ShortMs, MAX_int32));
+    }
 }
 
 bool FLDCarrierLocator::Due(int64 LastAtMs, int64 AtMs, bool bChanged) const
@@ -274,7 +344,7 @@ bool FLDTurfRush::BurnLife(const FGuid& Contender, int64 ExtraMs, int64 AtMs)
     return true;
 }
 
-void FLDTurfRush::Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out)
+void FLDTurfRush::Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out, ELDTurfLoss Cause)
 {
     FLDEmblem* Row = FindCarriedMutable(Contender);
     Deliveries.Remove(Contender);
@@ -282,6 +352,16 @@ void FLDTurfRush::Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs
     Row->Carrier.Invalidate();
     Row->PositionCm = FootCm;
     Out.Add({ELDTurfEventKind::Dropped, Contender, Row->Serial, FootCm, AtMs});
+    if (FLDTurfWave* Wave = FindWave(Row->Serial); Wave && Cause != ELDTurfLoss::None)
+    {
+        if (Wave->FirstLoss == ELDTurfLoss::None)
+        {
+            Wave->FirstLoss = Cause;
+            Wave->FirstLoser = Contender;
+        }
+        Wave->LastLoss = Cause;
+        Wave->LastLoser = Contender;
+    }
 }
 
 bool FLDTurfRush::Knock(const FGuid& Contender, const FVector& FootCm, int64 AtMs, int64 RegrabMs, TArray<FLDTurfEvent>& Out)
@@ -289,7 +369,7 @@ bool FLDTurfRush::Knock(const FGuid& Contender, const FVector& FootCm, int64 AtM
     FLDEmblem* Row = FindCarriedMutable(Contender);
     if (!Row) { return false; }
     const uint64 Serial = Row->Serial;
-    Drop(Contender, FootCm, AtMs, Out);
+    Drop(Contender, FootCm, AtMs, Out, ELDTurfLoss::Pickpocket);
     for (FLDEmblem& Each : Emblems)
     {
         if (Each.Serial != Serial) { continue; }
@@ -332,6 +412,13 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
         const FLDEmblem& Row = Emblems[Index];
         if (Row.ExpireAtMs > AtMs) { continue; }
         Out.Add({ELDTurfEventKind::Expired, Row.Carrier, Row.Serial, Row.PositionCm, AtMs});
+        if (FLDTurfWave* Wave = FindWave(Row.Serial))
+        {
+            Wave->End = ELDTurfWaveEnd::Expired;
+            Wave->Finisher = Row.Carrier;
+            Wave->EndedAtMs = AtMs;
+            Wave->ShortMs = Row.IsCarried() ? ReadLeftMs(Row.Carrier, AtMs) : int64(INDEX_NONE);
+        }
         if (Row.IsCarried()) { Deliveries.Remove(Row.Carrier); }
         Emblems.RemoveAt(Index);
     }
@@ -358,6 +445,11 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
         if (!Best) { continue; }
         Row.Carrier = Best->Contender;
         Out.Add({ELDTurfEventKind::PickedUp, Best->Contender, Row.Serial, Row.PositionCm, AtMs});
+        if (FLDTurfWave* Wave = FindWave(Row.Serial))
+        {
+            if (Wave->LastCarrier.IsValid() && Wave->LastCarrier != Best->Contender) { ++Wave->HandChanges; }
+            Wave->LastCarrier = Best->Contender;
+        }
     }
     // Delivery channels: a carrier inside a gate starts one; staying through DueAt scores.
     for (const FLDTurfBodySample& Body : Bodies)
@@ -415,6 +507,13 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
         FLDTurfEvent& Delivered = Out.Add_GetRef({ELDTurfEventKind::Delivered, Body.Contender, Row->Serial, Body.FootCm, AtMs, Score.Score});
         Delivered.Gate = Gate->Id;
         const uint64 Serial = Row->Serial;
+        if (FLDTurfWave* Wave = FindWave(Serial))
+        {
+            Wave->End = ELDTurfWaveEnd::Delivered;
+            Wave->Finisher = Body.Contender;
+            Wave->EndedAtMs = AtMs;
+            Wave->ShortMs = INDEX_NONE;
+        }
         Emblems.RemoveAll([Serial](const FLDEmblem& Each) { return Each.Serial == Serial; });
         Deliveries.Remove(Body.Contender);
         if (Score.Score >= Params.WinScore) { Reached.Add(Body.Contender); }

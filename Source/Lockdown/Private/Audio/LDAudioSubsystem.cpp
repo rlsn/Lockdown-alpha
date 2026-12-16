@@ -16,6 +16,7 @@
 #include "Sound/SoundConcurrency.h"
 #include "Sound/SoundMix.h"
 #include "Sound/SoundWave.h"
+#include "TimerManager.h"
 #include "UObject/UObjectGlobals.h"
 
 namespace
@@ -215,7 +216,7 @@ int32 ULDAudioSubsystem::PickTake(const TArray<int32>& Pool, int32& Last)
 }
 
 bool ULDAudioSubsystem::Emit(const FString& What, int32 Take, bool bSpatial, const FVector& Location, float Volume,
-    float Pitch, bool bInterface, UAudioComponent** Keep)
+    float Pitch, bool bInterface, UAudioComponent** Keep, bool bAlarm)
 {
     if (Keep) { *Keep = nullptr; }
     if (!FMath::IsFinite(Volume) || !FMath::IsFinite(Pitch) || (bSpatial && Location.ContainsNaN()))
@@ -238,7 +239,7 @@ bool ULDAudioSubsystem::Emit(const FString& What, int32 Take, bool bSpatial, con
     }
     UWorld* World = ReadyWorld(What);
     if (!World) { return false; }
-    USoundConcurrency* Group = ConcurrencyOf(What, bInterface);
+    USoundConcurrency* Group = ConcurrencyOf(bAlarm ? TEXT("Alarm") + What : What, bInterface);
     if (Keep)
     {
         *Keep = bSpatial
@@ -268,20 +269,69 @@ USoundConcurrency* ULDAudioSubsystem::ConcurrencyOf(const FString& What, bool bI
 
 bool ULDAudioSubsystem::Play(ELDAudioCue Cue, float VolumeMultiplier, float Pitch)
 {
-    if (!LDAudio::IsPlayableCue(Cue) || !CueTakes.IsValidIndex(int32(Cue))) { ReadyWorld(LDAudio::CueId(Cue)); return false; }
-    const int32 Take = PickTake(CueTakes[int32(Cue)], LastCueTake[int32(Cue)]);
-    if (Take == INDEX_NONE) { return false; }
-    const bool bInterface = ULDAudioCatalog::BusOf(Cue) == ELDAudioBus::UI;
-    if (LDAudio::CuePitchJitters(Cue)) { Pitch *= 1.f + TakeRandom.FRandRange(-LDAudio::CuePitchJitter, LDAudio::CuePitchJitter); }
-    return Emit(LDAudio::CueId(Cue), Take, false, FVector::ZeroVector, VolumeMultiplier, Pitch, bInterface);
+    return PlayTier(LDAudioFeel::MixTierOf(Cue, false), Cue, false, FVector::ZeroVector, VolumeMultiplier, Pitch);
 }
 
 bool ULDAudioSubsystem::PlayAt(ELDAudioCue Cue, const FVector& Location, float VolumeMultiplier, float Pitch)
 {
+    return PlayTier(LDAudioFeel::MixTierOf(Cue, true), Cue, true, Location, VolumeMultiplier, Pitch);
+}
+
+bool ULDAudioSubsystem::PlayTier(LDAudioFeel::EMixTier Tier, ELDAudioCue Cue, bool bSpatial, const FVector& Location, float VolumeMultiplier,
+    float Pitch)
+{
     if (!LDAudio::IsPlayableCue(Cue) || !CueTakes.IsValidIndex(int32(Cue))) { ReadyWorld(LDAudio::CueId(Cue)); return false; }
     const int32 Take = PickTake(CueTakes[int32(Cue)], LastCueTake[int32(Cue)]);
     if (Take == INDEX_NONE) { return false; }
-    return Emit(LDAudio::CueId(Cue), Take, true, Location, VolumeMultiplier, Pitch, false);
+    const bool bInterface = !bSpatial && ULDAudioCatalog::BusOf(Cue) == ELDAudioBus::UI;
+    if (!bSpatial && LDAudio::CuePitchJitters(Cue)) { Pitch *= 1.f + TakeRandom.FRandRange(-LDAudio::CuePitchJitter, LDAudio::CuePitchJitter); }
+    return Emit(LDAudio::CueId(Cue), Take, bSpatial, Location, VolumeMultiplier * MixVolume(Tier, Cue), Pitch, bInterface, nullptr,
+        Tier == LDAudioFeel::EMixTier::Alarm);
+}
+
+float ULDAudioSubsystem::MixVolume(LDAudioFeel::EMixTier Tier, ELDAudioCue Cue)
+{
+    const double Now = FPlatformTime::Seconds();
+    if (Tier == LDAudioFeel::EMixTier::Alarm)
+    {
+        AlarmDuck.Trigger(Now);
+        RefreshMix();
+        return 1.f;
+    }
+    return LDAudioFeel::MixGain(Tier, LDAudioFeel::IsBasicNoise(Cue), false, AlarmDuck.IsDucking(Now), Crowd.IsCrowded(Now));
+}
+
+void ULDAudioSubsystem::RefreshMix()
+{
+    const double Now = FPlatformTime::Seconds();
+    const bool bDucked = AlarmDuck.IsDucking(Now);
+    const float Gain = LDAudioFeel::MixGain(LDAudioFeel::EMixTier::Ambient, false, true, bDucked, Crowd.IsCrowded(Now));
+    if (Gain != GroundLoopGain)
+    {
+        GroundLoopGain = Gain;
+        for (const TPair<TObjectKey<AActor>, TWeakObjectPtr<UAudioComponent>>& Loop : GroundLoops)
+        {
+            if (UAudioComponent* Playing = Loop.Value.Get()) { Playing->SetVolumeMultiplier(Gain); }
+        }
+    }
+    // While the duck or the crowd lasts, look again: at the duck's release, else every quarter second.
+    const UGameInstance* Instance = GetGameInstance();
+    UWorld* World = Instance ? Instance->GetWorld() : nullptr;
+    const bool bCrowded = Crowd.IsCrowded(Now);
+    if (World && (bDucked || bCrowded))
+    {
+        const float Delay = bDucked ? float(FMath::Max(AlarmDuck.ReleaseAt() - Now, .02)) : .25f;
+        World->GetTimerManager().SetTimer(MixTimer, FTimerDelegate::CreateUObject(this, &ULDAudioSubsystem::RefreshMix), Delay, false);
+    }
+}
+
+void ULDAudioSubsystem::NoteFighter(const UObject& Body, const FVector& At)
+{
+    if (At.ContainsNaN()) { return; }
+    const double Now = FPlatformTime::Seconds();
+    const bool bWas = Crowd.IsCrowded(Now);
+    Crowd.Note(uint64(UPTRINT(&Body)), At, Now);
+    if (Crowd.IsCrowded(Now) != bWas) { RefreshMix(); }
 }
 
 bool ULDAudioSubsystem::HasOwnSkillRelease(ELDSkillVoice Voice) const
@@ -298,7 +348,9 @@ bool ULDAudioSubsystem::PlaySkillRelease(ELDSkillVoice Voice, bool bSpatial, con
     }
     const int32 Key = int32(Voice);
     const int32 Take = PickTake(SkillTakes[Key], LastSkillTake[Key]);
-    return Emit(TEXT("Skill") + LDAudio::SkillVoiceId(Voice), Take, bSpatial, Location, VolumeMultiplier, 1.f, false);
+    const LDAudioFeel::EMixTier Tier = bSpatial ? LDAudioFeel::EMixTier::Combat : LDAudioFeel::EMixTier::Event;
+    return Emit(TEXT("Skill") + LDAudio::SkillVoiceId(Voice), Take, bSpatial, Location, VolumeMultiplier * MixVolume(Tier, ELDAudioCue::CastRelease),
+        1.f, false);
 }
 
 bool ULDAudioSubsystem::PlaySkillHit(ELDSkillVoice Voice, const FVector& Location, float VolumeMultiplier)
@@ -306,16 +358,29 @@ bool ULDAudioSubsystem::PlaySkillHit(ELDSkillVoice Voice, const FVector& Locatio
     const int32 Key = int32(Voice);
     if (Voice == ELDSkillVoice::None || !SkillHitTakes.IsValidIndex(Key) || SkillHitTakes[Key].IsEmpty()) { return false; }
     const int32 Take = PickTake(SkillHitTakes[Key], LastSkillHitTake[Key]);
-    Emit(TEXT("SkillHit") + LDAudio::SkillVoiceId(Voice), Take, true, Location, VolumeMultiplier, 1.f, false);
+    Emit(TEXT("SkillHit") + LDAudio::SkillVoiceId(Voice), Take, true, Location,
+        VolumeMultiplier * MixVolume(LDAudioFeel::EMixTier::Combat, ELDAudioCue::HitMagic), 1.f, false);
     return true;
 }
 
 UAudioComponent* ULDAudioSubsystem::Start(ELDAudioCue Cue, bool bSpatial, const FVector& Location, float VolumeMultiplier)
 {
+    return StartTier(LDAudioFeel::MixTierOf(Cue, bSpatial), Cue, bSpatial, Location, VolumeMultiplier);
+}
+
+UAudioComponent* ULDAudioSubsystem::StartTier(LDAudioFeel::EMixTier Tier, ELDAudioCue Cue, bool bSpatial, const FVector& Location,
+    float VolumeMultiplier)
+{
     if (!LDAudio::IsPlayableCue(Cue) || !CueTakes.IsValidIndex(int32(Cue))) { ReadyWorld(LDAudio::CueId(Cue)); return nullptr; }
     const int32 Take = PickTake(CueTakes[int32(Cue)], LastCueTake[int32(Cue)]);
     UAudioComponent* Playing = nullptr;
-    if (Take != INDEX_NONE) { Emit(LDAudio::CueId(Cue), Take, bSpatial, Location, VolumeMultiplier, 1.f, false, &Playing); }
+    if (Take != INDEX_NONE)
+    {
+        // A loop outlives the duck's window: it takes no duck at its start (the ground loops follow RefreshMix).
+        const float Mix = LDAudio::CueLoops(Cue) && Tier != LDAudioFeel::EMixTier::Alarm ? 1.f : MixVolume(Tier, Cue);
+        Emit(LDAudio::CueId(Cue), Take, bSpatial, Location, VolumeMultiplier * Mix, 1.f, false, &Playing,
+            Tier == LDAudioFeel::EMixTier::Alarm);
+    }
     return Playing;
 }
 
@@ -324,7 +389,12 @@ void ULDAudioSubsystem::StartGroundLoop(const AActor& Ground, uint8 Kind, const 
     StopGroundLoop(Ground);
     const ELDAudioCue Cue = LDAudio::GroundLoopCue(Kind);
     if (Cue == ELDAudioCue::None) { return; }
-    if (UAudioComponent* Playing = Start(Cue, true, Centre)) { GroundLoops.Add(&Ground, Playing); }
+    // The loop takes the mix's current ground gain (the alarm's duck, the crowd); RefreshMix keeps it up to date.
+    if (UAudioComponent* Playing = Start(Cue, true, Centre))
+    {
+        Playing->SetVolumeMultiplier(GroundLoopGain);
+        GroundLoops.Add(&Ground, Playing);
+    }
 }
 
 void ULDAudioSubsystem::StopGroundLoop(const AActor& Ground)

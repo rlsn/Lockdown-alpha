@@ -1208,3 +1208,12 @@ LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint8 Flag)
     }
     return Out;
 }
+
+LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint8 Flag, bool bOwnBody)
+{
+    if (Flag != LDObservation::MendAura) { return CardAuraLookOf(Flag); }
+    const FLinearColor Jade(.25f, .95f, .55f);
+    // The caster's own: the dashed ring drawing in round its feet. Another's: a faint ankle glow (radius half its width).
+    return bOwnBody ? FCardAuraLook{LDSliceVfx::ESystem::RingNext, Jade, MendOwnRingCm, 2.f}
+        : FCardAuraLook{LDSliceVfx::ESystem::OwnMark, Jade, MendOtherGlowCm * .5f, 1.1f};
+}

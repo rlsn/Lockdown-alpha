@@ -474,7 +474,46 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
         && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Actions, [](const auto&) { return true; }, Error)
         && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::RespawnsAndWorld, [&](const FLDGameplayWritePermit& Permit)
         {
+            const auto CombatOf = [&](const FLDCampMemberState& Member) -> const FLDBodyCombatState*
+            {
+                ALDCampMemberCharacter* Actor = Camps->Bodies.FindRef(Member.EntityId).Get();
+                return Actor ? Driver->Bodies.Find(Actor) : nullptr;
+            };
+            // P3-F: no camp member acts or trains while a transition's barrier is closed.
+            const auto AllFrozen = [&]()
+            {
+                bool bFrozen = Camps->RestTrainees.IsEmpty();
+                for (int32 Camp = 0; Camp < Camps->State.NumCamps(); ++Camp)
+                {
+                    for (const FLDCampMemberState& Member : Camps->State.FindCamp(Camp)->Members)
+                    {
+                        const FLDBodyCombatState* CombatState = Member.bAlive ? CombatOf(Member) : nullptr;
+                        bFrozen &= !Member.bAlive || (CombatState && CombatState->bSuspended && Member.HostileSources.IsEmpty());
+                    }
+                }
+                return bFrozen;
+            };
+            // The rest entry's camp slices run on the frames after its boundary; every training group joins the rest
+            // group only once all stand.
+            const auto FinishRestEntry = [&](const TCHAR* What)
+            {
+                bool bBarrier = TestTrue(FString(What) + TEXT(": the rest entry's boundary step trains no camp"),
+                    Camps->IsRestEntryPending() && AllFrozen());
+                const int32 Limit = Camps->State.NumCamps() + 2;
+                int32 Frames = 0;
+                while (Camps->IsRestEntryPending() && Frames < Limit)
+                {
+                    ++Camps->DevTransitionFrameOffset;
+                    ++Frames;
+                    if (!Camps->AdvanceRestTraining(Permit, Error)) { return false; }
+                    if (Camps->IsRestEntryPending()) { bBarrier &= AllFrozen(); }
+                }
+                bBarrier &= TestTrue(FString(What) + TEXT(": every camp stood frozen until the barrier"), bBarrier);
+                return TestTrue(FString::Printf(TEXT("%s: the sliced rest entry completes within camps + 1 frames (%d)"), What, Frames),
+                    !Camps->IsRestEntryPending() && Frames <= Camps->State.NumCamps() + 1) && bBarrier;
+            };
             if (!Camps->FreezeForRest(true, Permit, Error)) { return false; }
+            if (!FinishRestEntry(TEXT("First rest"))) { return false; }
             TArray<FLDCombatBodyRef> OldLives;
             for (int32 Camp = 0; Camp < FMath::Min(2, Camps->State.NumCamps()); ++Camp)
             {
@@ -493,6 +532,7 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
                 }
             }
             if (!Camps->FreezeForRest(true, Permit, Error)) { return false; }
+            if (!FinishRestEntry(TEXT("Second rest"))) { return false; }
             Passed &= TestFalse(TEXT("The fixture cleared camp members before the rest reset"), OldLives.IsEmpty());
             for (int32 Camp = 0; Camp < Camps->State.NumCamps(); ++Camp)
             {
@@ -509,6 +549,46 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
             }
             for (const FLDCombatBodyRef& Old : OldLives)
             { Passed &= TestNull(TEXT("The replaced life is no longer authoritative"), Camps->State.FindLiving(Old)); }
+            // P3-F: the rest exit freezes every training member at its first step, retires all camps and stands the next
+            // segment's groups over the following frames, and reports ready only on a frame after its last slice.
+            TArray<FLDCombatBodyRef> Trainees;
+            for (int32 Camp = 0; Camp < Camps->State.NumCamps(); ++Camp)
+            {
+                for (const FLDCampMemberState& Member : Camps->State.FindCamp(Camp)->Members)
+                {
+                    if (Member.bAlive) { Trainees.Add(Member.Body); }
+                }
+            }
+            bool bExitReady = false;
+            if (!Camps->ResetForFieldSegment(1, Permit, bExitReady, Error)) { return false; }
+            bool bExitBarrier = !bExitReady && AllFrozen();
+            int32 ExitFrames = 0;
+            while (!bExitReady && ExitFrames < 2 * Camps->State.NumCamps() + 2)
+            {
+                ++Camps->DevTransitionFrameOffset;
+                ++ExitFrames;
+                if (!Camps->ResetForFieldSegment(1, Permit, bExitReady, Error)) { return false; }
+                // A held exit trains nobody: the rest's training step leaves every camp to the exit.
+                if (!Camps->AdvanceRestTraining(Permit, Error)) { return false; }
+                bExitBarrier &= AllFrozen();
+            }
+            Passed &= TestTrue(TEXT("The held rest exit keeps every camp frozen, without trainees or hostile sources"), bExitBarrier);
+            Passed &= TestTrue(FString::Printf(TEXT("The sliced rest exit is ready within 2 x camps + 1 frames (%d)"), ExitFrames),
+                bExitReady && ExitFrames <= 2 * Camps->State.NumCamps() + 1);
+            for (const FLDCombatBodyRef& Old : Trainees)
+            { Passed &= TestNull(TEXT("A training life never reaches the field"), Camps->State.FindLiving(Old)); }
+            bool bStood = !Trainees.IsEmpty();
+            for (int32 Camp = 0; Camp < Camps->State.NumCamps(); ++Camp)
+            {
+                bStood &= !Camps->State.FindCamp(Camp)->bRespawnPending;
+                for (const FLDCampMemberState& Member : Camps->State.FindCamp(Camp)->Members)
+                {
+                    const FLDBodyCombatState* CombatState = Member.bAlive ? CombatOf(Member) : nullptr;
+                    bStood &= !Member.bAlive || (CombatState && CombatState->Resources.HpP2 == CombatState->Resources.MaxHpP2
+                        && CombatState->bSuspended && CombatState->IsolationGroup != ALDGameMode::RestIsolationGroup());
+                }
+            }
+            Passed &= TestTrue(TEXT("The next segment's groups stand full-health and frozen, outside the rest group, until the thaw"), bStood);
             return true;
         }, Error)
         && Mode->FinishAuthorityStep(*Driver, Error);

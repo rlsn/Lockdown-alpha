@@ -512,4 +512,66 @@ bool FLDWorldLabelsAdaptiveTicksTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("9697 HP draws 19 ticks at least 6 px apart, 9 of them heavy"),Ticks.Num()==19&&Major==9&&MinGap>=6.f);
     return true;
 }
+
+// P3-B CrowdLOD: no unbounded stacking. Three or more contenders within the crowd radius fold their supporting bodies in place
+// (the focus layer and the own body never fold, hysteresis keeps a fold a little longer); what overlap is left moves by a
+// rigid nudge of at most 12 px sideways and 14 px up or down, held while still near the best; key states are never folded.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsCrowdLodTest,"Lockdown.Rules.WorldLabels.CrowdLOD",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDWorldLabelsCrowdLodTest::RunTest(const FString& Parameters)
+{
+    using FMember=LDWorldLabels::FCrowdMember;
+    const auto Member=[](float X,float Y,bool bFocus,bool bWasFolded=false)
+    {FMember Each;Each.Anchor=FVector2f(X,Y);Each.bFocus=bFocus;Each.bWasFolded=bWasFolded;return Each;};
+    TestTrue(TEXT("Three within the radius: the supporting bodies fold, the own body never"),
+        LDWorldLabels::CrowdFold({Member(500.f,400.f,true),Member(560.f,410.f,false),Member(620.f,395.f,false)})==TArray<bool>({false,true,true}));
+    TestTrue(TEXT("A focused body (hover, lock, carrier, heavy windup) stays full in the crowd"),
+        LDWorldLabels::CrowdFold({Member(500.f,400.f,true),Member(560.f,410.f,true),Member(620.f,395.f,false)})==TArray<bool>({false,false,true}));
+    TestTrue(TEXT("Two bodies are no crowd"),LDWorldLabels::CrowdFold({Member(500.f,400.f,false),Member(560.f,400.f,false)})==TArray<bool>({false,false}));
+    TestTrue(TEXT("Bodies spread past the radius never fold"),
+        LDWorldLabels::CrowdFold({Member(0.f,0.f,false),Member(200.f,0.f,false),Member(400.f,0.f,false)})==TArray<bool>({false,false,false}));
+    // 170 px apart: past the radius but within its hysteresis reach.
+    TestTrue(TEXT("A loose crowd does not fold anew"),
+        LDWorldLabels::CrowdFold({Member(0.f,0.f,false),Member(170.f,0.f,false),Member(85.f,140.f,false)})==TArray<bool>({false,false,false}));
+    TestTrue(TEXT("A folded body keeps folding while its crowd stays within the hysteresis reach"),
+        LDWorldLabels::CrowdFold({Member(0.f,0.f,false,true),Member(170.f,0.f,false),Member(85.f,140.f,false)})==TArray<bool>({true,false,false}));
+
+    const FSlateRect Label(100.f,100.f,228.f,130.f);
+    TestTrue(TEXT("A free label stays on its body"),LDWorldLabels::CrowdNudge(Label,{},nullptr).IsNearlyZero());
+    const TArray<FSlateRect> Under{FSlateRect(100.f,124.f,228.f,160.f)};
+    const FVector2f Up=LDWorldLabels::CrowdNudge(Label,Under,nullptr);
+    TestTrue(TEXT("A small overlap clears with the shortest upward move"),Up.Equals(FVector2f(0.f,-6.f),.01f));
+    TArray<FSlateRect> Tower;
+    for(int32 Row=0;Row<5;++Row){Tower.Add(FSlateRect(90.f,60.f+10.f*Row,240.f,140.f+10.f*Row));}
+    const FVector2f Bounded=LDWorldLabels::CrowdNudge(Label,Tower,nullptr);
+    TestTrue(TEXT("A buried label never leaves the rigid bounds (no tower)"),
+        FMath::Abs(Bounded.X)<=12.f&&FMath::Abs(Bounded.Y)<=14.f);
+    const FVector2f Near(0.f,-8.f);
+    TestTrue(TEXT("A held offset near the best is kept (no jitter)"),LDWorldLabels::CrowdNudge(Label,Under,&Near).Equals(Near,.01f));
+    const FVector2f Far(30.f,-30.f);
+    const FVector2f Replaced=LDWorldLabels::CrowdNudge(Label,Under,&Far);
+    TestTrue(TEXT("A held offset far from the best yields to it, within bounds"),Replaced.Equals(Up,.01f));
+
+    // Key states (hard controls, 架招, 免控 / 站稳) stay on a folded bar and never fold into "+N".
+    FLDObservedUnitView Rival=WorldLabelRival();
+    for(const ELDDemoStatusId Id:{ELDDemoStatusId::Burn,ELDDemoStatusId::Wet,ELDDemoStatusId::Shield,ELDDemoStatusId::Slow,ELDDemoStatusId::Braced,ELDDemoStatusId::Stun})
+    {Rival.Statuses.Add(WorldLabelStatus(Id,11000));}
+    TArray<LDWorldLabels::FLabel::FStatusPart> Parts=LDWorldLabels::Build(Rival,TEXT("玩家甲"),nullptr,10.).StatusParts;
+    Parts.Append(LDWorldLabels::CueParts(LDObservation::ControlImmune|LDObservation::PushSteady));
+    int32 Keys=0;
+    for(const LDWorldLabels::FLabel::FStatusPart& Part:Parts){Keys+=Part.bKey?1:0;}
+    TestEqual(TEXT("Stun, 架招, 免控 and 站稳 are the key states"),Keys,4);
+    int32 Hidden=-1;
+    const TArray<int32> FoldedRow=LDWorldLabels::CrowdStatusOrder(Parts,LDWorldLabels::UnfocusedStatusMax,true,Hidden);
+    bool bOnlyKeys=true;
+    for(const int32 Index:FoldedRow){bOnlyKeys&=Parts[Index].bKey;}
+    TestTrue(TEXT("A folded bar keeps its key states only, control first"),FoldedRow.Num()==Keys&&Hidden==0&&bOnlyKeys
+        &&Parts[FoldedRow[0]].Tone==LDWorldLabels::EStatusTone::Control);
+    const TArray<int32> FullRow=LDWorldLabels::CrowdStatusOrder(Parts,LDWorldLabels::UnfocusedStatusMax,false,Hidden);
+    int32 KeptKeys=0;
+    for(const int32 Index:FullRow){KeptKeys+=Parts[Index].bKey?1:0;}
+    TestTrue(TEXT("An unfocused full row never folds a key state into +N"),KeptKeys==Keys&&Hidden==Parts.Num()-FullRow.Num()&&Hidden>0);
+    const TArray<int32> FocusRow=LDWorldLabels::CrowdStatusOrder(Parts,0,false,Hidden);
+    TestTrue(TEXT("The focus layer shows every mark"),FocusRow.Num()==Parts.Num()&&Hidden==0);
+    return true;
+}
 #endif

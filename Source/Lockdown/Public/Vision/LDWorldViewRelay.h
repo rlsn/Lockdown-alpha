@@ -294,6 +294,8 @@ public:
     void End(double LocalSeconds, bool bNaturalEnd = false);
     bool HasNaturalEnd() const { return bNaturalEnd; }
     bool FinishSkillFlightParticles();
+    // P3-F: the fading tail's particles finished (OnFlightParticlesFinished); the relay parks it back into its pool.
+    bool IsFlightFadeDone() const { return bFlightFadeDone; }
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     // The last authorized position and the one its path heads to next (equal for a still effect).
     bool LastPath(FVector& Last, FVector& Next) const;
@@ -334,6 +336,15 @@ private:
     FLinearColor TrimColor=FLinearColor::Black;
     // The outline and straps: one box instance per segment, in EffectTint.
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Shape;
+    // P3-C: another contender's zone wears the danger-red dark-flame skirt outside its outline (FFA, LDGroundRing::SkirtRed);
+    // a zone holding a contested read (画地为牢, LDGroundRing::HoldsRead) stands its low fence on its edge.
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Skirt;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Fence;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SkirtTint;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FenceTint;
+    bool bFenceShown=false;
+    float FenceRadius=-1.f;
+    void PresentFence();
     UPROPERTY() TObjectPtr<ULDFlightTrailComponent> Trail;
     // The look's particles (LDHitVfx::TrailOf / ZoneOf), rebuilt with the look.
     UPROPERTY() TObjectPtr<class UNiagaraComponent> Particles;
@@ -354,6 +365,15 @@ private:
     void ClearFlightWake();
     UFUNCTION()
     void OnFlightParticlesFinished(UNiagaraComponent* Component);
+    // P3-F 连珠炮: the skill flight's component is parked here when its flight leaves this proxy (a new effect, Park) and
+    // reused by the next skill flight of the same system, reset and re-parameterised, instead of a new component per shot;
+    // it leaves with the proxy (EndPlay). StashFlightParticles moves Particles there, stopped, hidden and unbound.
+    UPROPERTY() TObjectPtr<class UNiagaraComponent> SpareFlight;
+    void StashFlightParticles();
+    bool bFlightFadeDone = false;
+    // The most simulation steps one frame spends catching the flight up to its presentation age (a long frame advances the
+    // same time in coarser steps).
+    static constexpr int32 MaxFlightCatchUpSteps = 4;
     FRotator ShownHeading = FRotator::ZeroRotator;
     bool bNaturalEnd = false;
     void ApplyLook(const FLDObservedProjectileView& Effect);
@@ -405,6 +425,7 @@ public:
     // effect (ULDImpactFxSubsystem::ShowGround).
     static void Outline(const FLDObservedGroundState& Ground, TArray<FVector>& Out);
     int32 OutlineShown() const { return ShownOutline; }
+    int32 SkirtShown() const;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     const class UNiagaraComponent* GetParticles() const { return Particles; }
     // The relay's idle pool, as for ALDObservedProjectileProxy: Park hides and silences it; Wake shows it again.
@@ -422,6 +443,13 @@ private:
     void ShowParticles();
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Rim;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SeatTint;
+    // P3-C: another contender's field wears the danger-red dark-flame skirt outside its rim (FFA); a fire floor stands its
+    // sparse half-body rim jets (LDImpactFx::FireRimFlames) round its ankle-high interior.
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Skirt;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SkirtTint;
+    UPROPERTY() TArray<TObjectPtr<class UNiagaraComponent>> RimFlames;
+    void LaySkirt();
+    void ShowRimFlames();
     FLDObservedGroundState Shown;
     bool bShown=false;
     double ExpiresAtServerSec=0, LifeSeconds=1;

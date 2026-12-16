@@ -41,7 +41,8 @@ namespace LDImpactFxDetail
     constexpr TCHAR ChillBodyPath[] = TEXT("/Game/_IceTsunamiVFX/NS/NS_AttachIceChill.NS_AttachIceChill");
     constexpr TCHAR MiasmaCloudPath[] = TEXT("/Game/__AoeVFX/NS/NS_AOE_PoisonCarousel.NS_AOE_PoisonCarousel");
     constexpr TCHAR FireGroundJetPath[] = TEXT("/Game/Lockdown/Art/VFX/Niagara/Trials/NS_Fire_Jet_Trial.NS_Fire_Jet_Trial");
-    constexpr float FireGroundHeightCm = 87.5f;
+    // The jet's anchor over the floor at its authored size (half-body height): scaled with the jet (LDImpactFx::FireAnkleScale).
+    constexpr float FireGroundHeightCm = LDImpactFx::FireJetAuthoredCm;
     constexpr float MaxWaitSeconds = .5f;
     constexpr float FogAndFreezeVisualSize = .8f;
 
@@ -295,6 +296,13 @@ int32 LDImpactFx::PickEviction(TConstArrayView<FBudgetEntry> Live, EBudget Budge
     return INDEX_NONE;
 }
 
+int32 LDImpactFx::FireRimFlames(float RimCm, float EffectScale)
+{
+    if (!FMath::IsFinite(RimCm) || RimCm <= 0.f || !(EffectScale > 0.f)) { return 0; }
+    const int32 Full = FMath::Clamp(FMath::RoundToInt32(RimCm / FireRimSpacingCm), FireRimMin, FireRimMax);
+    return FMath::Clamp(FMath::RoundToInt32(float(Full) * FMath::Min(EffectScale, 1.f)), 0, Full);
+}
+
 TArray<bool> LDImpactFx::DecorShown(TConstArrayView<FDecorCandidate> Candidates)
 {
     TArray<int32> Order;
@@ -314,21 +322,75 @@ TArray<bool> LDImpactFx::DecorShown(TConstArrayView<FDecorCandidate> Candidates)
     return Out;
 }
 
+TArray<bool> LDImpactFx::GroundDecorShown(TConstArrayView<FGroundDecorCandidate> Candidates)
+{
+    TArray<int32> Order;
+    for (int32 Index = 0; Index < Candidates.Num(); ++Index) { Order.Add(Index); }
+    Order.StableSort([&Candidates](int32 A, int32 B)
+    {
+        if (Candidates[A].bOwn != Candidates[B].bOwn) { return Candidates[A].bOwn; }
+        return Candidates[A].DistanceSq < Candidates[B].DistanceSq;
+    });
+    TArray<bool> Out;
+    Out.Init(false, Candidates.Num());
+    for (int32 Rank = 0; Rank < Order.Num() && Rank < MaxGroundDecor; ++Rank) { Out[Order[Rank]] = true; }
+    return Out;
+}
+
 TArray<LDImpactFx::FBudgetEntry> ULDImpactFxSubsystem::BudgetEntries(TArray<int32>& OutIndex) const
 {
     TArray<LDImpactFx::FBudgetEntry> Entries;
     OutIndex.Reset();
     for (int32 Index = 0; Index < Live.Num(); ++Index)
     {
-        if (Live[Index].Ground != 0) { continue; }
+        if (Live[Index].Ground != 0)
+        {
+            // P3-F: a shown ground interior takes its place in the whole pool (MakeRoom) and is never evicted; the trimmed
+            // ones (TrimGroundDecor) cost nothing.
+            if (Live[Index].bGroundTrimmed) { continue; }
+            LDImpactFx::FBudgetEntry& Ground = Entries.AddDefaulted_GetRef();
+            Ground.Budget = LDImpactFx::EBudget::Count;
+            Ground.bOwn = Live[Index].bOwn;
+            Ground.bKept = true;
+            OutIndex.Add(Index);
+            continue;
+        }
         LDImpactFx::FBudgetEntry& Entry = Entries.AddDefaulted_GetRef();
         Entry.Budget = Live[Index].bTelegraph ? LDImpactFx::EBudget::Telegraph : Live[Index].Budget;
         Entry.bOwn = Live[Index].bOwn;
-        // A warning's danger layer stays however full the pool is (standing ground states are outside the cap anyway).
+        // A warning's danger layer stays however full the pool is.
         Entry.bKept = Live[Index].bFreezeOrb || (Live[Index].bTelegraph && !Live[Index].bDecor);
         OutIndex.Add(Index);
     }
     return Entries;
+}
+
+void ULDImpactFxSubsystem::TrimGroundDecor()
+{
+    TArray<int32> Grounds;
+    TArray<LDImpactFx::FGroundDecorCandidate> Candidates;
+    const APlayerController* Viewer = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    const APlayerCameraManager* Camera = Viewer ? Viewer->PlayerCameraManager.Get() : nullptr;
+    const FVector Eye = Camera ? Camera->GetCameraLocation() : FVector::ZeroVector;
+    for (int32 Index = 0; Index < Live.Num(); ++Index)
+    {
+        const FLive& Entry = Live[Index];
+        if (Entry.Ground == 0 || !Entry.Effect.IsValid()) { continue; }
+        Grounds.Add(Index);
+        Candidates.Add({Entry.bOwn, FVector::DistSquared2D(Entry.GroundCentre, Eye)});
+    }
+    if (Grounds.IsEmpty()) { return; }
+    const TArray<bool> Keep = LDImpactFx::GroundDecorShown(Candidates);
+    for (int32 Slot = 0; Slot < Grounds.Num(); ++Slot)
+    {
+        FLive& Ground = Live[Grounds[Slot]];
+        const bool bTrim = !Keep[Slot];
+        if (Ground.bGroundTrimmed == bTrim) { continue; }
+        Ground.bGroundTrimmed = bTrim;
+        UNiagaraComponent* Effect = Ground.Effect.Get();
+        Effect->SetPaused(bTrim);
+        Effect->SetVisibility(!bTrim);
+    }
 }
 
 void ULDImpactFxSubsystem::MakeRoom()
@@ -364,6 +426,12 @@ void ULDImpactFxSubsystem::Release(int32 Index)
 {
     if (UNiagaraComponent* Effect = Live[Index].Effect.Get())
     {
+        // A trimmed ground interior goes back to the pool unpaused and visible, as the next user expects it.
+        if (Live[Index].bGroundTrimmed)
+        {
+            Effect->SetPaused(false);
+            Effect->SetVisibility(true);
+        }
         Effect->DeactivateImmediate();
         if (Effect->PoolingMethod == ENCPoolMethod::ManualRelease) { Effect->ReleaseToPool(); }
         else { Effect->DestroyComponent(); }
@@ -753,6 +821,7 @@ void ULDImpactFxSubsystem::Tick(float DeltaTime)
     // Fields due to reach for the bodies in them; their hops are spawned after this pass, which they would reorder.
     TArray<TWeakObjectPtr<UNiagaraComponent>, TInlineAllocator<4>> Biting;
     TArray<FVector, TInlineAllocator<2>> FreezeFeet;
+    TrimGroundDecor();
     for (int32 Index = Live.Num() - 1; Index >= 0; --Index)
     {
         FLive& Burst = Live[Index];
@@ -798,7 +867,7 @@ void ULDImpactFxSubsystem::Tick(float DeltaTime)
         {
             Burst.Age += Step;
             if (Burst.StopAfter >= 0.f && Burst.Age + Burst.InitialAge >= Burst.StopAfter && Effect->IsActive()) { Effect->Deactivate(); }
-            if (IsField(Effect) && Burst.Age >= Burst.NextBite && Effect->IsActive())
+            if (IsField(Effect) && !Burst.bGroundTrimmed && Burst.Age >= Burst.NextBite && Effect->IsActive())
             {
                 // Others' fields reach less often (decoration).
                 const float Focus = Effect->GetOverrideParameters().GetParameterValue<float>(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Focus")));
@@ -1427,9 +1496,16 @@ LDSliceVfx::ESystem ULDImpactFxSubsystem::GroundSystem(uint8 Kind)
 
 void ULDImpactFxSubsystem::FinishMiasma(const AActor& Owner)
 {
-    for (FLive& Ground : Live)
+    for (int32 Index = 0; Index < Live.Num(); ++Index)
     {
+        FLive& Ground = Live[Index];
         if (Ground.Ground != uint8(ELDGroundStateKind::Miasma) || Ground.OwnerActor.Get() != &Owner) { continue; }
+        // A trimmed (paused, hidden) cloud has nothing on screen to finish.
+        if (Ground.bGroundTrimmed)
+        {
+            Release(Index);
+            return;
+        }
         // Keep the last observed particles at their world location while the proxy returns to its pool.
         Ground.Ground = 0;
         Ground.OwnerActor.Reset();
@@ -1459,22 +1535,33 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
         if (Found != INDEX_NONE) { Release(Found); }
         return;
     }
-    // The authored fire jet has its own emission and scale. Only its anchor and lifetime follow the ground.
+    // The local player's own state (its seat is the own body's), read once when its interior is laid.
+    const auto OwnSeat = [this, OwnerSeat]()
+    {
+        bool bOwnSeat = false;
+        for (TObjectIterator<ULDHumanoidVisualComponent> It; It && !bOwnSeat && OwnerSeat != MAX_uint8; ++It)
+        { bOwnSeat = It->GetWorld() == GetWorld() && It->IsOwnBody() && It->PaletteSlot() == OwnerSeat; }
+        return bOwnSeat;
+    };
+    // The authored fire jet has its own emission. Only its anchor and lifetime follow the ground; P3-C: it is scaled down to
+    // burn at the ankles (LDImpactFx::FireAnkleScale, its anchor with it), the sparse half-body rim jets are the proxy's.
     if (bFire)
     {
         if (Found == INDEX_NONE || !Live[Found].GroundCentre.Equals(Centre, 1.))
         {
             FVector Normal;
-            const FVector At = GroundUnder(Centre, Normal) + FVector(0, 0, LDImpactFxDetail::FireGroundHeightCm);
+            const float Ankle = LDImpactFx::FireAnkleScale();
+            const FVector At = GroundUnder(Centre, Normal) + FVector(0, 0, LDImpactFxDetail::FireGroundHeightCm * Ankle);
             if (Found == INDEX_NONE)
             {
                 MakeRoom();
                 UNiagaraComponent* Jet = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Asset, At,
-                    FRotator::ZeroRotator, FVector::OneVector, false, true, ENCPoolMethod::ManualRelease, false);
+                    FRotator::ZeroRotator, FVector(1., 1., Ankle), false, true, ENCPoolMethod::ManualRelease, false);
                 if (!Jet) { return; }
                 Track(Jet, nullptr, 0.f, &Owner);
                 Found = Live.Num() - 1;
                 Live[Found].Ground = Kind;
+                Live[Found].bOwn = OwnSeat();
             }
             else { Live[Found].Effect->SetWorldLocation(At); }
             Live[Found].GroundCentre = Centre;
@@ -1486,19 +1573,20 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
     if (Found == INDEX_NONE)
     {
         // A ground state lives until its owner says otherwise: the system's own life is far beyond any state's. The local
-        // player's own state (its seat is the own body's) shows its decoration in full; others' states thin it.
-        bool bOwn = false;
-        for (TObjectIterator<ULDHumanoidVisualComponent> It; It && !bOwn && OwnerSeat != MAX_uint8; ++It)
-        { bOwn = It->GetWorld() == GetWorld() && It->IsOwnBody() && It->PaletteSlot() == OwnerSeat; }
+        // player's own state shows its decoration in full; others' states thin it.
+        const bool bOwn = OwnSeat();
         const uint8 Element = Kind == uint8(ELDGroundStateKind::Field) ? uint8(ELDCombatElement::Shock)
             : Kind == uint8(ELDGroundStateKind::Puddle) ? uint8(ELDCombatElement::Water) : Kind == uint8(ELDGroundStateKind::Ice) ? uint8(ELDCombatElement::Chill)
             : Kind == uint8(ELDGroundStateKind::Fire) ? uint8(ELDCombatElement::Fire) : uint8(ELDCombatElement::Rot);
         FVector Normal;
         const FVector Floor = GroundUnder(Centre, Normal);
+        // P3-F: the interior joins the pool, so the short effects make room for it.
+        MakeRoom();
         UNiagaraComponent* Effect = SpawnConfigured(Asset, Floor, Floor, LDSliceVfx::ElementInk(Element), RadiusCm, Strength, 1.e4f, bOwn, Layout);
         if (!Effect) { return; }
         Track(Effect, nullptr, 0.f, &Owner);
         FLive& Laid = Live.Last();
+        Laid.bOwn = bOwn;
         Laid.GroundLayout = Layout;
         Laid.Ground = Kind;
         Laid.GroundCentre = Centre;
@@ -1524,6 +1612,35 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
     }
     if (Shown.GroundRadius != RadiusCm) { Effect->SetVariableFloat(LDImpactFxDetail::UserWidth, RadiusCm); Shown.GroundRadius = RadiusCm; }
     if (Shown.GroundStrength != Strength) { Effect->SetVariableFloat(LDImpactFxDetail::UserIntensity, Strength); Shown.GroundStrength = Strength; }
+}
+
+UNiagaraComponent* ULDImpactFxSubsystem::ShowFireRim(USceneComponent& Owner, UNiagaraComponent* Existing, const FVector& At)
+{
+    EnsureLoaded();
+    UNiagaraSystem* Jet = FApp::CanEverRender() ? FireGroundJet.Get() : nullptr;
+    if (IsValid(Existing) && (!Jet || Existing->GetAsset() != Jet || At.ContainsNaN()))
+    {
+        Existing->DestroyComponent();
+        Existing = nullptr;
+    }
+    if (!Jet || !Owner.GetOwner() || At.ContainsNaN()) { return nullptr; }
+    const float Scale = LDImpactFx::FireRimScale();
+    UNiagaraComponent* Effect = Existing;
+    if (!IsValid(Effect))
+    {
+        Effect = NewObject<UNiagaraComponent>(Owner.GetOwner(), NAME_None, RF_Transient);
+        if (!Effect) { return nullptr; }
+        Effect->SetAutoActivate(false);
+        Effect->SetAsset(Jet);
+        Effect->SetAbsolute(true, true, true);
+        Effect->SetupAttachment(&Owner);
+        Effect->RegisterComponent();
+        Effect->SetWorldScale3D(FVector(Scale));
+        Effect->Activate(true);
+    }
+    FVector Normal;
+    Effect->SetWorldLocation(GroundUnder(At, Normal) + FVector(0, 0, LDImpactFxDetail::FireGroundHeightCm * Scale));
+    return Effect;
 }
 
 void ULDImpactFxSubsystem::Bite(const UNiagaraComponent& Field)
@@ -1910,6 +2027,15 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
         || Event == EEvent::MethaneFeet || Event == EEvent::MethaneBody;
     const float EventScale = Event == EEvent::PlayerDash ? .8f : 1.f;
     const FVector Scale(EventScale * (.6f + .4f * Strength));
+    // P3-F: a shield break or a critical without a cast source is a short hit effect like any other: it joins the pool's
+    // hit budget (others' before the own body's when it must go) instead of standing outside the MaxBursts cap.
+    const bool bHitBudget = !CastSource && (Event == EEvent::ShieldBreak || Event == EEvent::Critical);
+    bool bOwnEvent = false;
+    if (bHitBudget)
+    {
+        for (TObjectIterator<ULDHumanoidVisualComponent> It; It && !bOwnEvent; ++It)
+        { bOwnEvent = It->GetWorld() == GetWorld() && It->IsOwnBody() && It->GetComponentLocation().Equals(At, 1.); }
+    }
     for (const TObjectPtr<UNiagaraSystem>& Layer : EventLayers)
     {
         if (UNiagaraSystem* System = Layer.Get())
@@ -1960,12 +2086,13 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
                 EmissionSeconds = AuthoredSeconds(TEXT("User.SustainTime"), 3.75f) + 1.25f;
             }
             // A timed component must not be recycled before its stop callback.
-            const ENCPoolMethod Pool = CastSource ? ENCPoolMethod::ManualRelease
+            const bool bTracked = CastSource || bHitBudget;
+            const ENCPoolMethod Pool = bTracked ? ENCPoolMethod::ManualRelease
                 : (EmissionSeconds > 0.f || bMelt) ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease;
-            if (CastSource) { MakeRoom(); }
+            if (bTracked) { MakeRoom(); }
             UNiagaraComponent* Effect = Anchor ? UNiagaraFunctionLibrary::SpawnSystemAttached(System, Anchor, NAME_None, At,
-                Rotation, Scale, EAttachLocation::KeepWorldPosition, !CastSource, Pool, true, false)
-                : UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, Rotation, Scale, !CastSource, true, Pool, false);
+                Rotation, Scale, EAttachLocation::KeepWorldPosition, !bTracked, Pool, true, false)
+                : UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, Rotation, Scale, !bTracked, true, Pool, false);
 #if WITH_DEV_AUTOMATION_TESTS
             if (Effect && bFogBurst && FParse::Param(FCommandLine::Get(), TEXT("LDDemoArtCapture")))
             {
@@ -2021,6 +2148,16 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
                 Effect->SetCustomPrimitiveDataVector4(0, FVector4(At, CriticalScale - 1.f));
                 Effect->SetBoundsScale(CriticalScale);
                 Effect->SetTranslucentSortPriority(MAX_int16);
+            }
+            if (Effect && bHitBudget)
+            {
+                // Unbound: it plays out where it struck; the pool's tick releases it when complete, or the budget earlier.
+                Track(Effect, nullptr, 0.f);
+                FLive& Added = Live.Last();
+                Added.Budget = LDImpactFx::EBudget::Hit;
+                Added.bOwn = bOwnEvent;
+                EnforceBudget(Added.Budget);
+                continue;
             }
             if (Effect && EmissionSeconds > 0.f)
             {

@@ -1,4 +1,5 @@
 #include "World/LDCampLifecycle.h"
+#include "World/LDCampDirector.h"
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentIds.h"
 #include "Framework/LDVFXTestGameMode.h"
@@ -855,6 +856,87 @@ bool FLDCampTestFieldRosterTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("It stands again as its next life of the same species"), State.SelectSpecies(0, 0, {0}, Draw, Error)
         && State.CommitSpawn(0, Spawned(State, 0), 13., Error) && State.FindCamp(0)->Members[0].Life == 2
         && State.FindCamp(0)->SelectedSpecies == TArray<FName>{Test.Camps[0].MonsterId} && !State.FindCamp(0)->bRespawnPending);
+    return bGood;
+}
+
+namespace LDCampLifecycleTests
+{
+// Drives one transition of Costs.Num() units (each costing its seconds) from frame Start with three authority steps per
+// frame; returns the frame its barrier opens (MAX_uint64 when it never does) and the frame each unit ran on.
+uint64 DriveTransition(const TArray<double>& Costs, uint64 Start, TArray<uint64>& RanOn, bool& bReleasedEarly)
+{
+    FLDCampTransitionSlices Slices;
+    Slices.Begin(Costs.Num(), Start);
+    RanOn.Reset();
+    bReleasedEarly = false;
+    for (uint64 Frame = Start; Frame <= Start + uint64(Costs.Num()) + 4; ++Frame)
+    {
+        for (int32 Step = 0; Step < 3; ++Step)
+        {
+            while (Slices.MayRun(Frame))
+            {
+                RanOn.Add(Frame);
+                Slices.Ran(Frame, Costs[Slices.NextUnit()]);
+            }
+            if (Slices.MayRelease(Frame))
+            {
+                bReleasedEarly = RanOn.Num() != Costs.Num() || !Slices.IsDone();
+                return Frame;
+            }
+        }
+    }
+    return MAX_uint64;
+}
+}
+
+// P3-F: a rest transition's camp work runs in roster order across frames within the per-frame budget, makes progress on
+// every frame after its start, and opens its barrier (the release of every group together) only on a frame after the last
+// unit: N units finish within N frames and release on the next.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCampTransitionSlicesTest, "Lockdown.Rules.DemoCamp.TransitionSlices",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCampTransitionSlicesTest::RunTest(const FString& Parameters)
+{
+    using namespace LDCampLifecycleTests;
+    constexpr uint64 Start = 100;
+    TArray<uint64> RanOn;
+    bool bEarly = false;
+    TArray<double> Heavy;
+    Heavy.Init(.010, 32);
+    uint64 Release = DriveTransition(Heavy, Start, RanOn, bEarly);
+    bool bOneEach = RanOn.Num() == Heavy.Num();
+    for (int32 Unit = 0; bOneEach && Unit < RanOn.Num(); ++Unit) { bOneEach = RanOn[Unit] == Start + 1 + Unit; }
+    bool bGood = TestTrue(TEXT("Units over the budget still progress one per frame, none on the boundary's own frame"), bOneEach);
+    bGood &= TestTrue(TEXT("The barrier opens on the frame after the last of N heavy units (N + 1 frames after the start)"),
+        !bEarly && Release == Start + Heavy.Num() + 1);
+
+    TArray<double> Light;
+    Light.Init(.0015, 64);
+    Release = DriveTransition(Light, Start, RanOn, bEarly);
+    bool bBudgeted = RanOn.Num() == Light.Num();
+    for (int32 Unit = 0; bBudgeted && Unit < RanOn.Num(); ++Unit) { bBudgeted = RanOn[Unit] == Start + 1 + Unit / 3; }
+    bGood &= TestTrue(TEXT("Light units share a frame until its measured cost reaches the budget, even across its steps"), bBudgeted);
+    bGood &= TestTrue(TEXT("Light units release well inside N frames"), !bEarly && Release == Start + 1 + (Light.Num() + 2) / 3);
+
+    TArray<double> Mixed;
+    for (int32 Unit = 0; Unit < 96; ++Unit) { Mixed.Add(Unit % 7 == 0 ? .020 : (Unit % 3 == 0 ? .003 : .0001)); }
+    Release = DriveTransition(Mixed, Start, RanOn, bEarly);
+    bool bOrdered = RanOn.Num() == Mixed.Num() && RanOn[0] > Start;
+    for (int32 Unit = 1; bOrdered && Unit < RanOn.Num(); ++Unit) { bOrdered = RanOn[Unit] >= RanOn[Unit - 1]; }
+    bGood &= TestTrue(TEXT("Every unit runs exactly once, in order"), bOrdered);
+    bGood &= TestTrue(TEXT("Nothing is released before every unit ran, and never on a frame that ran one"),
+        !bEarly && Release != MAX_uint64 && Release > RanOn.Last() && Release <= Start + Mixed.Num() + 1);
+
+    Release = DriveTransition({}, Start, RanOn, bEarly);
+    bGood &= TestTrue(TEXT("An empty transition still releases on the next frame, never on its own"),
+        RanOn.IsEmpty() && !bEarly && Release == Start + 1);
+
+    FLDCampTransitionSlices Slices;
+    bGood &= TestFalse(TEXT("No transition runs or releases before it begins"), Slices.IsActive() || Slices.MayRun(Start)
+        || Slices.MayRelease(Start));
+    Slices.Begin(2, Start);
+    Slices.End();
+    bGood &= TestFalse(TEXT("An ended transition neither runs nor releases"), Slices.IsActive() || Slices.MayRun(Start + 1)
+        || Slices.MayRelease(Start + 1));
     return bGood;
 }
 

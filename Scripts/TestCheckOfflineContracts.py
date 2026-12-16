@@ -112,6 +112,42 @@ class OfflineContractTests(unittest.TestCase):
                 del gate.ALLOWED_REMOVED_TESTS["Lockdown.Rules.Keep"]
             self.assertEqual(gate.check_removed_tests(root, "no-such-base"), [])
 
+    def test_card_faces_fit_two_lines(self):
+        faces = {
+            "parameters": {"COMBAT.RotSec": {"unit": "s", "value": 4}, "COMBAT.RotHealCut": {"unit": "ratio", "value": 0.25},
+                           "COMBAT.RotShieldCut": {"unit": "ratio", "value": 0.5}},
+            "cards": [{"id": "build_blaze", "effects": [{"op": "burn"}]}, {"id": "build_rot", "effects": [{"op": "rot"}]},
+                      {"id": "build_snare", "effects": [{"op": "stun", "duration": {"unit": "s", "value": 2}}]}],
+            "display": [
+                {"id": "build_blaze", "description_text": "命中挂烫，持续灼烧掉血。", "foot_text": "装本体第二拳挂烫"},
+                # Rendered "馊4秒掉血，回血少25%，新盾少50%。": 20 characters.
+                {"id": "build_rot", "description_text": "馊[rot.duration]秒掉血，回血少[rot.ratio]%，新盾少[rot.secondary_ratio]%。"},
+                {"id": "build_snare", "description_text": "命中眩晕[stun.duration]秒，打断他抬手的动作和冲刺。"},
+            ],
+        }
+        self.assertEqual(gate.card_face_chars(faces["display"][1]["description_text"], faces["cards"][1], faces["parameters"]), 20)
+        self.assertEqual(gate.card_face_chars("眩晕[stun.duration]秒", faces["cards"][2], faces["parameters"]), 4)
+        self.assertEqual(gate.check_card_faces(faces), [])
+        for field, text, needle in (
+            ("description_text", "命中时，挂灼烧并让对手在接下来的时间里持续掉血不停。", "over 20"),
+            ("description_text", "命中时，挂灼烧。装在本体上时，改为普攻第二拳起挂上这个元素。", "foot line"),
+            ("description_text", "命中挂烫，持续灼烧掉血，再点燃旁边那个人。", "over 20"),
+            ("foot_text", "可装技能 · 装本体改为第二拳起挂烫", "over 9"),
+            ("description_text", "命中挂烫，持续灼烧…", "ellipsis"),
+            ("detail_text", "边界情况...", "ellipsis"),
+        ):
+            with self.subTest(text=text):
+                broken = copy.deepcopy(faces)
+                broken["display"][0][field] = text
+                self.assertTrue(any(needle in error for error in gate.check_card_faces(broken)))
+        # An unreadable placeholder counts as four narrow figures, so a face cannot slip through by naming one.
+        unread = copy.deepcopy(faces)
+        unread["display"][2]["description_text"] = "命中眩晕[stun.ratio]秒，打断他抬手的动作和冲刺。"
+        self.assertTrue(any("over 20" in error for error in gate.check_card_faces(unread)))
+        missing = copy.deepcopy(faces)
+        missing["display"].pop()
+        self.assertTrue(any("no display row" in error for error in gate.check_card_faces(missing)))
+
     def test_runtime_label_loads_fail(self):
         loads = {
             "Source/Lockdown/Private/A.cpp": 'const UPrimaryAssetLabel* Label = LoadObject<UPrimaryAssetLabel>(nullptr, Path);',

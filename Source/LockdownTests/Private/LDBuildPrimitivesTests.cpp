@@ -10059,6 +10059,79 @@ bool FLDCombatHeavyMoveCommitTest::RunTest(const FString&)
     return bGood;
 }
 
+// P3-C 重招豁免: a far caster's frame dims and mutes only while the local hit body stands more than 150 cm clear of the release's
+// actual danger shape (the signed distance, 0 inside); the centre of a big landing far from its caster, 140 cm outside its
+// edge and a flight band over the body keep full alarm, 4 m outside dims as before.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCastLookDangerReachTest, "Lockdown.Rules.Combat.HeavyMoveDangerReach",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCastLookDangerReachTest::RunTest(const FString&)
+{
+    LDCastLook::FDangerTerms Terms;
+    Terms.FarCm = 400.;
+    Terms.FarDim = .4f;
+    Terms.LiftCm = 4.;
+    const auto Heavy = [](ELDDemoTargetMode Mode, uint16 Reach, uint16 Width)
+    {
+        FLDObservedCastView Cast;
+        Cast.Delivery = uint8(Mode) + 1;
+        Cast.Threat = uint8(LDCastLook::Commit | LDCastLook::CommitControl);
+        Cast.Tier = uint8(LDCastLook::ETier::Heavy);
+        Cast.ReachCm = Reach;
+        Cast.WidthCm = Width;
+        return Cast;
+    };
+    const FVector Caster(0., 0., 0.), Facing(1., 0., 0.), Landed(600., 0., 0.);
+    const double Body = LDCastLook::LocalBodyRadiusCm;
+    const FLDObservedCastView Landing = Heavy(ELDDemoTargetMode::GroundPoint, 900, 300);
+    const LDCastLook::FDangerShape Circle = LDCastLook::DangerShapeOf(Landing, Caster, Facing, &Landed);
+    const auto Frame = [&](const FLDObservedCastView& Cast, const LDCastLook::FDangerShape& Shape, const FVector& Feet)
+    {
+        LDCastLook::FDangerProbe Probe;
+        Probe.CasterCm = FVector::Dist2D(Feet, Caster);
+        Probe.ClearanceCm = LDCastLook::DangerClearanceCm(Shape, Feet, Body);
+        return LDCastLook::DangerFrameOf(Cast, false, Probe, Terms);
+    };
+    bool bGood = TestTrue(TEXT("The centre of a big circle is inside it (0)"),
+        FMath::IsNearlyZero(LDCastLook::DangerClearanceCm(Circle, Landed, Body)));
+    const LDCastLook::FDangerFrame Centre = Frame(Landing, Circle, Landed);
+    bGood &= TestTrue(TEXT("6 m from its caster, the circle's centre keeps the full-bright frame and its charge"),
+        Centre.bFrame && !Centre.bMuted && Centre.Opacity == 1.f);
+    const FVector Edge140 = Landed + FVector(300. + Body + 140., 0., 0.);
+    bGood &= TestTrue(TEXT("140 cm outside the edge is 140 cm clear"), FMath::IsNearlyEqual(LDCastLook::DangerClearanceCm(Circle, Edge140, Body), 140., 1e-6));
+    const LDCastLook::FDangerFrame Near = Frame(Landing, Circle, Edge140);
+    bGood &= TestTrue(TEXT("Within 150 cm of the edge the frame is never dimmed or muted"), !Near.bMuted && Near.Opacity == 1.f);
+    const LDCastLook::FDangerFrame Far = Frame(Landing, Circle, Landed + FVector(300. + Body + 400., 0., 0.));
+    bGood &= TestTrue(TEXT("4 m outside the edge with its caster far it dims and mutes as before"), Far.bMuted && FMath::IsNearlyEqual(Far.Opacity, .4f));
+    LDCastLook::FDangerProbe Own;
+    Own.CasterCm = 2000.;
+    Own.ClearanceCm = 2000.;
+    bGood &= TestFalse(TEXT("The own frame never dims"), LDCastLook::DangerFrameOf(Landing, true, Own, Terms).bMuted);
+
+    // A flight band over the body, however far down its path, keeps the alarm; beside the band it does not.
+    const FLDObservedCastView Flight = Heavy(ELDDemoTargetMode::DirectionProjectile, 1200, 40);
+    const LDCastLook::FDangerShape Path = LDCastLook::DangerShapeOf(Flight, Caster, Facing);
+    bGood &= TestTrue(TEXT("A flight path covering the body exempts it"), !Frame(Flight, Path, FVector(1000., 50., 0.)).bMuted);
+    bGood &= TestTrue(TEXT("6 m beside the path it dims"), Frame(Flight, Path, FVector(700., 600., 0.)).bMuted);
+    // Only the caster's distance known: the release's envelope decides, so a path that may cover the body never mutes.
+    bGood &= TestTrue(TEXT("Within a flight's envelope the caster's distance alone never mutes"),
+        !LDCastLook::DangerFrameOf(Flight, false, 1000., Terms).bMuted && LDCastLook::DangerFrameOf(Flight, false, 1700., Terms).bMuted);
+    // A charge path sweeps at least the body's width; a cone its sector.
+    const FLDObservedCastView Charge = Heavy(ELDDemoTargetMode::DirectionDash, 800, 0);
+    bGood &= TestTrue(TEXT("A charge path through the body covers it"),
+        FMath::IsNearlyZero(LDCastLook::DangerClearanceCm(LDCastLook::DangerShapeOf(Charge, Caster, Facing), FVector(500., 40., 0.), Body)));
+    const FLDObservedCastView Cone = Heavy(ELDDemoTargetMode::DirectionCone, 500, 0);
+    const LDCastLook::FDangerShape Sector = LDCastLook::DangerShapeOf(Cone, Caster, Facing);
+    bGood &= TestTrue(TEXT("Inside a cone is 0, behind it is clear"),
+        FMath::IsNearlyZero(LDCastLook::DangerClearanceCm(Sector, FVector(300., 100., 0.), Body))
+        && LDCastLook::DangerClearanceCm(Sector, FVector(-600., 0., 0.), Body) > 500.);
+    // A locked target reaches only its locked observer.
+    const FLDObservedCastView Lock = Heavy(ELDDemoTargetMode::Unit, 700, 0);
+    bGood &= TestTrue(TEXT("A lock covers only the body it locks"),
+        FMath::IsNearlyZero(LDCastLook::DangerClearanceCm(LDCastLook::DangerShapeOf(Lock, Caster, Facing, nullptr, true), FVector(650., 0., 0.), Body))
+        && LDCastLook::DangerClearanceCm(LDCastLook::DangerShapeOf(Lock, Caster, Facing), FVector(650., 0., 0.), Body) > LDCastLook::DangerNearCm);
+    return bGood;
+}
+
 // ---- The skill-combination release matrix: every crafted Q delivery with every build card the install rule lets it hold (one
 // copy and stacked to the workshop capacity), the pairs that share composed or released state, and a pairwise covering set
 // of the rest, each through the real ReleaseAbility in an open field with a legal target in reach.

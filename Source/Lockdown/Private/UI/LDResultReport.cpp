@@ -66,6 +66,182 @@ FString ULDResultReport::VerdictOf(const FLDResultView& Result,const FString& Wi
     }
 }
 
+namespace
+{
+// P3-E strip wording. A seat is named by its row ("你" for the own seat); the clock is the match's.
+FString StripSeatName(const FLDResultView& Result,int32 Seat,int32 SelfSeat)
+{
+    if(Seat!=INDEX_NONE&&Seat==SelfSeat){return TEXT("你");}
+    return Result.Rows.IsValidIndex(Seat)?Result.Rows[Seat].Name:FString(TEXT("无人"));
+}
+FString StripClock(const FLDResultView& Result,int64 AtMs)
+{
+    const int64 Seconds=FMath::Max<int64>(0,AtMs-Result.StartedAtMs)/1000;
+    return FString::Printf(TEXT("%02lld:%02lld"),Seconds/60,Seconds%60);
+}
+// Seconds to the hundredth with trailing zeros dropped: "12.35", "0.4", "3".
+FString StripSeconds(int64 Ms)
+{
+    FString Text=FString::Printf(TEXT("%.2f"),double(FMath::Max<int64>(0,Ms))/1000.);
+    while(Text.EndsWith(TEXT("0"))){Text.LeftChopInline(1);}
+    Text.RemoveFromEnd(TEXT("."));
+    return Text;
+}
+FString StripWaveMark(int32 Wave)
+{
+    return Wave>=1&&Wave<=20?FString::Chr(TCHAR(0x2460+Wave-1)):FString::Printf(TEXT("第%d波"),Wave);
+}
+const TCHAR* StripLossWords(ELDResultWaveLoss Loss)
+{
+    switch(Loss)
+    {
+    case ELDResultWaveLoss::Shot: return TEXT("被击落");
+    case ELDResultWaveLoss::Pickpocket: return TEXT("被掏兜");
+    case ELDResultWaveLoss::Left: return TEXT("离场掉章");
+    default: return TEXT("");
+    }
+}
+// One wave as a chip: who sprayed it, how it first left a carrier's hands, then how it ended.
+FString StripChipText(const FLDResultView& Result,const FLDResultWaveSummary& Wave,int32 SelfSeat,bool bDecisive)
+{
+    FString Text=StripWaveMark(Wave.Wave)+TEXT(" ");
+    const FString Sprayer=StripSeatName(Result,Wave.SprayerSeat,SelfSeat);
+    const bool bSolo=Wave.FirstLoss==ELDResultWaveLoss::None&&Wave.HandChanges==0;
+    if(Wave.Outcome==ELDResultWaveOutcome::Delivered&&bSolo&&Wave.SprayerSeat!=INDEX_NONE&&Wave.OutcomeSeat==Wave.SprayerSeat)
+    {
+        return Text+Sprayer+TEXT("独喷 ▸ ")+(bDecisive?TEXT("★绝杀 "):TEXT("交成 "))+StripClock(Result,Wave.OutcomeAtMs);
+    }
+    Text+=Wave.SprayerSeat==INDEX_NONE?FString(TEXT("章落地")):Sprayer+TEXT("喷成");
+    if(Wave.FirstLoss!=ELDResultWaveLoss::None)
+    {
+        const FString Loser=Wave.FirstLoserSeat==Wave.SprayerSeat?FString():StripSeatName(Result,Wave.FirstLoserSeat,SelfSeat);
+        Text+=TEXT(" ▸ ")+Loser+StripLossWords(Wave.FirstLoss);
+    }
+    if(Wave.HandChanges>1){Text+=FString::Printf(TEXT(" ▸ 易手 %d 次"),int32(Wave.HandChanges));}
+    switch(Wave.Outcome)
+    {
+    case ELDResultWaveOutcome::Delivered:
+    {
+        const TCHAR* How=Wave.SprayerSeat==INDEX_NONE?TEXT("拾章"):Wave.OutcomeSeat==Wave.SprayerSeat?TEXT("夺回"):TEXT("截胡");
+        Text+=FString(TEXT(" ▸ "))+(bDecisive?TEXT("★"):TEXT(""))+StripSeatName(Result,Wave.OutcomeSeat,SelfSeat)+How
+            +(bDecisive?TEXT("绝杀 "):TEXT("交成 "))+StripClock(Result,Wave.OutcomeAtMs);
+        break;
+    }
+    case ELDResultWaveOutcome::Expired:
+        Text+=TEXT(" ▸ 超时消散");
+        if(Wave.ShortMs>0){Text+=FString::Printf(TEXT("（差 %s 秒交成）"),*StripSeconds(Wave.ShortMs));}
+        break;
+    default:
+        Text+=TEXT(" ▸ 收场未完");
+        if(Wave.OutcomeSeat!=INDEX_NONE){Text+=TEXT(" · ")+StripSeatName(Result,Wave.OutcomeSeat,SelfSeat)+TEXT("持章");}
+        if(Wave.ShortMs>0){Text+=FString::Printf(TEXT("（差 %s 秒交成）"),*StripSeconds(Wave.ShortMs));}
+        break;
+    }
+    return Text;
+}
+}
+
+ULDResultReport::FWaveStrip ULDResultReport::WaveStrip(const FLDResultView& Result,const FGuid& SelfId)
+{
+    FWaveStrip Out;
+    if(Result.Rows.IsEmpty()||Result.Reason==ELDMatchEndReason::None){return Out;}
+    const auto SeatOfId=[&Result](const FGuid& Id)
+    {return Id.IsValid()?Result.Rows.IndexOfByPredicate([&Id](const FLDResultRow& Row){return Row.ContenderId==Id;}):int32(INDEX_NONE);};
+    const int32 SelfSeat=SeatOfId(SelfId),ChampionSeat=SeatOfId(Result.Winner);
+    int32 TopScore=0,Delivered=0;
+    for(const FLDResultRow& Row:Result.Rows){TopScore=FMath::Max(TopScore,Row.TurfScore);Delivered+=FMath::Max(0,Row.TurfScore);}
+    const FString Winner=StripSeatName(Result,ChampionSeat,SelfSeat);
+    if(Result.Reason==ELDMatchEndReason::ScoreReached&&ChampionSeat!=INDEX_NONE){Out.Ending=EStripEnding::Decisive;}
+    else if(Result.Reason==ELDMatchEndReason::ScoreTimeout&&ChampionSeat!=INDEX_NONE)
+    {
+        Out.Ending=Result.Decider==ELDResultDecider::EarlierScore||Result.Decider==ELDResultDecider::Sprays?EStripEnding::TimeoutTie:EStripEnding::TimeoutCount;
+    }
+    else if(Result.Reason==ELDMatchEndReason::NoChampion&&TopScore==0){Out.Ending=EStripEnding::ZeroEmblems;}
+    else{Out.Ending=EStripEnding::Factual;}
+
+    switch(Out.Ending)
+    {
+    case EStripEnding::Factual:
+        // One factual line: how the match stopped and what the waves came to.
+        if(Result.Reason==ELDMatchEndReason::HostEnded)
+        {
+            Out.Lead=Result.Waves.IsEmpty()?FString(TEXT("房主提前结束 · 终局还没出徽章"))
+                :FString::Printf(TEXT("房主提前结束 · 已出 %d 波徽章 · 交成 %d 枚"),Result.Waves.Last().Wave,Delivered);
+        }
+        else
+        {
+            const int32 Tied=Result.Rows.FilterByPredicate([TopScore](const FLDResultRow& Row){return Row.TurfScore==TopScore;}).Num();
+            Out.Lead=Tied>1?FString::Printf(TEXT("时间到 · 最高 %d 枚打平，先后与喷满也分不开 · 无人封王"),TopScore)
+                :FString(TEXT("场上没人留到收场 · 无人封王"));
+        }
+        return Out;
+    case EStripEnding::ZeroEmblems:
+    {
+        TArray<const FLDResultRow*> Sprayers;
+        for(const FLDResultRow& Row:Result.Rows){if(Row.CompletedSprays>0){Sprayers.Add(&Row);}}
+        Sprayers.StableSort([](const FLDResultRow& A,const FLDResultRow& B){return A.CompletedSprays>B.CompletedSprays;});
+        TArray<FString> Parts;
+        for(int32 Index=0;Index<Sprayers.Num()&&Index<3;++Index)
+        {
+            const int32 Seat=SeatOfId(Sprayers[Index]->ContenderId);
+            Parts.Add(FString::Printf(TEXT("%s %u"),*StripSeatName(Result,Seat,SelfSeat),Sprayers[Index]->CompletedSprays));
+        }
+        Out.Lead=Parts.IsEmpty()?FString(TEXT("无人交章 · 无人喷满")):TEXT("无人交章 · 喷满 ")+FString::Join(Parts,TEXT(" · "));
+        break;
+    }
+    case EStripEnding::TimeoutCount:
+        Out.Lead=FString::Printf(TEXT("时间到 · %s %d 枚最多"),*Winner,Result.Rows[ChampionSeat].TurfScore);
+        break;
+    case EStripEnding::TimeoutTie:
+    {
+        const FLDResultRow& Top=Result.Rows[ChampionSeat];
+        if(Result.Decider==ELDResultDecider::Sprays)
+        {
+            uint32 Next=0;
+            for(const FLDResultRow& Row:Result.Rows)
+            {if(&Row!=&Top&&Row.TurfScore==Top.TurfScore){Next=FMath::Max(Next,Row.CompletedSprays);}}
+            Out.Lead=FString::Printf(TEXT("同为 %d 枚、同刻交到 · %s 多喷满 %u 次"),Top.TurfScore,*Winner,Top.CompletedSprays-FMath::Min(Next,Top.CompletedSprays));
+        }
+        else
+        {
+            // The exact lead over the nearest rival on the same score.
+            int64 Lead=MAX_int64;
+            for(const FLDResultRow& Row:Result.Rows)
+            {
+                if(&Row!=&Top&&Row.TurfScore==Top.TurfScore&&Row.TurfReachedAtMs>Top.TurfReachedAtMs)
+                {Lead=FMath::Min(Lead,Row.TurfReachedAtMs-Top.TurfReachedAtMs);}
+            }
+            Out.Lead=Lead==MAX_int64||Top.TurfReachedAtMs<=0?FString::Printf(TEXT("同为 %d 枚 · %s 先交到"),Top.TurfScore,*Winner)
+                :FString::Printf(TEXT("同为 %d 枚 · %s 早 %s 秒交到"),Top.TurfScore,*Winner,*StripSeconds(Lead));
+        }
+        break;
+    }
+    default: break;
+    }
+    // The winning delivery: the champion's latest delivered wave.
+    int32 Decisive=INDEX_NONE;
+    if(Out.Ending==EStripEnding::Decisive)
+    {
+        for(int32 Index=Result.Waves.Num()-1;Index>=0&&Decisive==INDEX_NONE;--Index)
+        {
+            const FLDResultWaveSummary& Wave=Result.Waves[Index];
+            if(Wave.Outcome==ELDResultWaveOutcome::Delivered&&Wave.OutcomeSeat==ChampionSeat){Decisive=Index;}
+        }
+        if(Result.Waves.IsEmpty()){Out.Lead=FString::Printf(TEXT("%s 交成第 %d 枚封王"),*Winner,Result.DecidingEmblem);}
+    }
+    for(int32 Index=0;Index<Result.Waves.Num();++Index)
+    {
+        const FLDResultWaveSummary& Wave=Result.Waves[Index];
+        FWaveChip& Chip=Out.Chips.AddDefaulted_GetRef();
+        Chip.Wave=Wave.Wave;
+        Chip.bDecisive=Index==Decisive;
+        Chip.Text=StripChipText(Result,Wave,SelfSeat,Chip.bDecisive);
+        Chip.bOwnLost=SelfSeat!=INDEX_NONE&&(Wave.FirstLoserSeat==SelfSeat||Wave.LastLoserSeat==SelfSeat)
+            &&!(Wave.Outcome==ELDResultWaveOutcome::Delivered&&Wave.OutcomeSeat==SelfSeat);
+    }
+    return Out;
+}
+
 void ULDResultReport::SetMoment(float Age)
 {
     const bool bWas=MomentAge>=0.f;
@@ -171,6 +347,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
             Seat.HostCards[Host].Add(Icon(Card.DefinitionId,EItem::Card,Row.FinalLevel));
         }
         Seat.TurfScore=Row.TurfScore;
+        Seat.StyleTitle=Row.StyleTitle;
         Seat.Points=Row.Build.StatPoints;
         if(Seat.bWinner){WinnerSeat=Index;}
         if(Seat.bSelf){Self=Index;}
@@ -192,6 +369,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
     }
     const FSeat* Winner=WinnerSeat!=INDEX_NONE?&Seats[WinnerSeat]:nullptr;
     Verdict=VerdictOf(Result,Winner?Winner->Name:FString(),bCrowned);
+    Strip=WaveStrip(Result,SelfId);
     const int64 Seconds=FMath::Max<int64>(0,Result.DurationMs)/1000;
     Duration=FString::Printf(TEXT("本局 %lld:%02lld"),Seconds/60,Seconds%60);
     // Where each seat's damage came from (its top four sources): the own full summary for the own seat, the seats' list of
@@ -354,6 +532,50 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         Text(Layer+2,Standing,Label(30.f),At(Right,72.f),Own->bWinner?LDBroadcast::Gold:LDBroadcast::White,FVector2D(1.,.5));
     }
 
+    // ---- P3-E: the final-wave strip between the top bar and the table ---------------------------------------------------
+    {
+        const float Y0=StripTop,Y1=StripTop+StripHeight,Mid=Y0+StripHeight*.5f;
+        LDBroadcastPaint::Block(P,Layer+1,Box(64.f,Y0,1856.f,Y1),LDBroadcast::Panel);
+        const FBox2D Tag=Text(Layer+2,TEXT("终局波次"),Label(20.f),At(84.f,Mid),LDBroadcast::Grey);
+        float X=float((Tag.Max.X-Origin.X)/FMath::Max(S,.01f))+20.f;
+        const float Right=1840.f;
+        if(!Strip.Lead.IsEmpty())
+        {
+            const FBox2D Lead=Text(Layer+2,Strip.Lead,Label(20.f),At(X,Mid),LDBroadcast::White);
+            X=float((Lead.Max.X-Origin.X)/FMath::Max(S,.01f))+20.f;
+        }
+        // The latest waves that fit (the final ones matter most); a count of the earlier ones stands first.
+        const FSlateFontInfo ChipFont=Label(18.f,false);
+        const auto ChipW=[&ChipFont,S](const FString& Value){return float(LDBroadcastPaint::Measure(Value,ChipFont).X)/FMath::Max(S,.01f)+24.f;};
+        constexpr float ChipGap=10.f,ChipPad=6.f;
+        int32 FirstChip=Strip.Chips.Num();
+        float Need=0.f;
+        while(FirstChip>0)
+        {
+            const float Width=ChipW(Strip.Chips[FirstChip-1].Text)+ChipGap;
+            const float Earlier=FirstChip-1>0?ChipW(FString::Printf(TEXT("前 %d 波"),FirstChip-1))+ChipGap:0.f;
+            if(X+Need+Width+Earlier>Right){break;}
+            Need+=Width;--FirstChip;
+        }
+        if(FirstChip>0&&FirstChip<Strip.Chips.Num())
+        {
+            const FString Earlier=FString::Printf(TEXT("前 %d 波"),FirstChip);
+            Text(Layer+2,Earlier,ChipFont,At(X,Mid),LDBroadcast::Mute);
+            X+=ChipW(Earlier)+ChipGap;
+        }
+        for(int32 Index=FirstChip;Index<Strip.Chips.Num();++Index)
+        {
+            const FWaveChip& Chip=Strip.Chips[Index];
+            const float W=ChipW(Chip.Text);
+            const FBox2D ChipBox=Box(X,Y0+ChipPad,X+W,Y1-ChipPad);
+            LDBroadcastPaint::Block(P,Layer+2,ChipBox,Chip.bDecisive?LDBroadcast::Gold.CopyWithNewOpacity(.16f):LDBroadcast::Raised);
+            if(Chip.bOwnLost){LDBroadcastPaint::Frame(P,Layer+3,ChipBox,LDBroadcast::Orange,2.f*S);}
+            else if(Chip.bDecisive){LDBroadcastPaint::Frame(P,Layer+3,ChipBox,LDBroadcast::Gold,2.f*S);}
+            Text(Layer+4,Chip.Text,ChipFont,At(X+12.f,Mid),Chip.bDecisive?LDBroadcast::Gold:LDBroadcast::White);
+            X+=W+ChipGap;
+        }
+    }
+
     // ---- the standings: every seat in the match's own order ---------------------------------------------------------------
     PickRects.Reset();
     const FSeat* Other=SeatOf(CompareWith);
@@ -362,12 +584,12 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         // Right edges of the figure columns; the emblem diamonds end at the first.
         const float Cols[5]={1135.f,1282.f,1472.f,1632.f,1832.f};
         const TCHAR* const Heads[5]={TEXT("交付徽章"),TEXT("喷满次数"),TEXT("对选手伤害"),TEXT("承伤"),TEXT("击杀/阵亡/助攻")};
-        Text(Layer+2,TEXT("名次"),Label(19.f),At(88.f,152.f),LDBroadcast::Grey);
-        Text(Layer+2,TEXT("选手"),Label(19.f),At(252.f,152.f),LDBroadcast::Grey);
-        for(int32 Col=0;Col<5;++Col){Text(Layer+2,Heads[Col],Label(19.f),At(Cols[Col],152.f),LDBroadcast::Grey,FVector2D(1.,.5));}
-        LDBroadcastPaint::Block(P,Layer+1,Box(64.f,172.f,1856.f,174.f),Rule);
-        constexpr float Top=176.f,Bottom=630.f;
-        const float RowH=FMath::Min(76.f,(Bottom-Top)/float(FMath::Max(1,Order.Num())));
+        Text(Layer+2,TEXT("名次"),Label(19.f),At(88.f,HeadY),LDBroadcast::Grey);
+        Text(Layer+2,TEXT("选手"),Label(19.f),At(252.f,HeadY),LDBroadcast::Grey);
+        for(int32 Col=0;Col<5;++Col){Text(Layer+2,Heads[Col],Label(19.f),At(Cols[Col],HeadY),LDBroadcast::Grey,FVector2D(1.,.5));}
+        LDBroadcastPaint::Block(P,Layer+1,Box(64.f,RuleTop,1856.f,RuleTop+2.f),Rule);
+        constexpr float Top=TableTop;
+        const float RowH=TableRowHeight(Order.Num());
         const float RankPx=FMath::Min(44.f,RowH*.62f),NamePx=FMath::Min(30.f,RowH*.44f),ValuePx=FMath::Min(32.f,RowH*.46f);
         const float Avatar=FMath::Min(54.f,RowH-14.f),Diamond=FMath::Min(24.f,RowH*.34f);
         for(int32 Place=0;Place<Order.Num();++Place)
@@ -398,7 +620,13 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             Text(Layer+2,FString::FromInt(Places.IsValidIndex(Place)?Places[Place]:Place+1),Figure(RankPx),At(88.f,Mid),Seat.bWinner?LDBroadcast::Gold:LDBroadcast::Grey);
             LDBroadcastPaint::SeatPlate(P,Layer+2,Box(178.f,Mid-Avatar*.5f,178.f+Avatar*1.15f,Mid+Avatar*.5f),Seat.Seat);
             const FBox2D NameBox=Text(Layer+2,Seat.Name,Label(NamePx),At(252.f,Mid),LDBroadcast::SeatInk(uint8(Seat.Seat)));
-            const float AfterName=float((NameBox.Max.X-Origin.X)/FMath::Max(S,.01f))+12.f;
+            float AfterName=float((NameBox.Max.X-Origin.X)/FMath::Max(S,.01f))+12.f;
+            // P3-E: the seat's style title (a recipe or a top-tier milestone) right after the name.
+            if(!Seat.StyleTitle.IsEmpty())
+            {
+                const FBox2D Titled=Text(Layer+2,TEXT("· ")+Seat.StyleTitle,Label(FMath::Min(20.f,NamePx*.7f),false),At(AfterName,Mid+2.f),LDBroadcast::Grey);
+                AfterName=float((Titled.Max.X-Origin.X)/FMath::Max(S,.01f))+12.f;
+            }
             if(Seat.bSelf){Text(Layer+2,TEXT("你"),Label(FMath::Min(20.f,NamePx*.7f)),At(AfterName,Mid+2.f),LDBroadcast::Orange);}
             else if(Seat.bLeft){Text(Layer+2,TEXT("已离开"),Label(FMath::Min(20.f,NamePx*.7f),false),At(AfterName,Mid+2.f),LDBroadcast::Grey);}
             // One diamond per emblem that wins, gold for each delivered.
@@ -505,21 +733,28 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         // The seat's own final numbers when the result holds them; the coefficients otherwise.
         LDHUD::FCardStats Stats;Stats.Level=Item.Level;Stats.bShowScalingFormula=true;
         if(Seats.IsValidIndex(Item.Seat)&&Seats[Item.Seat].bStats){Stats=Seats[Item.Seat].Stats;}
-        FString Name,Meta,Body;
+        FString Name,Meta,Body,Supplement;
         if(Item.Kind==EItem::Card)
         {
             const LDHUD::FCardFaceView Face=LDHUD::CardFace(Item.Id,Catalog,Stats);
             Name=Face.Name;Meta=Face.KindLine;Body=Face.SentencePlain;
+            // P3-D: the card's foot line and hover detail follow its sentence (the display row's when the face has none).
+            const FLDDemoDisplayDefinition* CardDisplay=Catalog?Catalog->FindDisplay(Item.Id.ToString()):nullptr;
+            const FString Foot=!Face.Foot.IsEmpty()?Face.Foot:CardDisplay?CardDisplay->FootText:FString();
+            const FString Detail=!Face.Detail.IsEmpty()?Face.Detail:CardDisplay?CardDisplay->DetailText:FString();
+            Supplement=Foot.IsEmpty()||Detail.IsEmpty()?Foot+Detail:Foot+TEXT(" · ")+Detail;
         }
         else if(Item.Kind==EItem::Active)
         {
             const LDHUD::FActiveCardView Face=LDHUD::ActiveCard(Item.Id,Catalog,Stats);
             Name=Face.Name;Meta=Face.Cost.IsEmpty()?FString(TEXT("主动技能")):FString(TEXT("主动技能 · "))+Face.Cost;Body=Face.SentencePlain;
         }
-        const FSlateFontInfo BodyFont=Label(20.f,false);
+        const FSlateFontInfo BodyFont=Label(20.f,false),SupplementFont=Label(18.f,false);
         const float W=460.f;
         const TArray<FString> Lines=LDRingPaint::Wrap(Body,BodyFont,(W-32.f)*S,5);
-        const float H=24.f+34.f+26.f+Lines.Num()*28.f+14.f;
+        const TArray<FString> SupplementLines=Supplement.IsEmpty()?TArray<FString>():LDRingPaint::Wrap(Supplement,SupplementFont,(W-32.f)*S,4);
+        const float SupplementH=SupplementLines.IsEmpty()?0.f:6.f+SupplementLines.Num()*26.f;
+        const float H=24.f+34.f+26.f+Lines.Num()*28.f+SupplementH+14.f;
         float X0=float(Hit.Key.Max.X)+12.f,Y0=float(Hit.Key.Min.Y);
         if(X0+W>DesignW-16.f){X0=float(Hit.Key.Min.X)-12.f-W;}
         Y0=FMath::Clamp(Y0,16.f,DesignH-16.f-H);
@@ -528,6 +763,9 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         Text(Layer+11,Name,Label(26.f),At(X0+16.f,Y0+28.f),LDBroadcast::White);
         Text(Layer+11,Meta,Label(18.f,false),At(X0+16.f,Y0+58.f),LDBroadcast::Grey);
         for(int32 Line=0;Line<Lines.Num();++Line){Text(Layer+11,Lines[Line],BodyFont,At(X0+16.f,Y0+88.f+Line*28.f),LDBroadcast::White);}
+        const float SupplementY=Y0+88.f+Lines.Num()*28.f+6.f;
+        for(int32 Line=0;Line<SupplementLines.Num();++Line)
+        {Text(Layer+11,SupplementLines[Line],SupplementFont,At(X0+16.f,SupplementY+Line*26.f),LDBroadcast::Grey);}
         break;
     }
     return Layer+12;

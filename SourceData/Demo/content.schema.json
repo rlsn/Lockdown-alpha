@@ -601,6 +601,8 @@
           "name_text": {"type": "string", "minLength": 1, "maxLength": 32},
           "description_key": {"type": "string", "minLength": 1, "maxLength": 128},
           "description_text": {"type": "string", "minLength": 1, "maxLength": 320},
+          "foot_text": {"type": "string", "minLength": 1, "maxLength": 32},
+          "detail_text": {"type": "string", "minLength": 1, "maxLength": 160},
           "icon_id": {"$ref": "#/$defs/id"}, "portrait_icon_id": {"$ref": "#/$defs/id"}
         }
       }

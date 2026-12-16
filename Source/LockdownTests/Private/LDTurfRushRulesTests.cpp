@@ -1,4 +1,8 @@
 #include "Framework/LDTurfRush.h"
+#include "Framework/LDCaptureTypes.h"
+#include "Development/LDDemoContentDefinitions.h"
+#include "UI/LDResultReport.h"
+#include "UI/LDTerms.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -273,6 +277,314 @@ bool FLDTurfJudgementTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Timeout decided by completed sprays"), FLDTurfRush::TimeoutDecidingCriterion({{A, 1, 800, 1}, {C, 1, 800, 2}}, C), 2);
     TestEqual(TEXT("A lone scorer is decided by score"), FLDTurfRush::TimeoutDecidingCriterion({{A, 1, 800, 0}}, A), 0);
     TestEqual(TEXT("A winner without a row has no criterion"), FLDTurfRush::TimeoutDecidingCriterion({{A, 1, 800, 0}}, B), -1);
+    return true;
+}
+
+// P3-E: the authority records every wave's story (who sprayed it, how it changed hands, how it ended) and freezes it once with
+// the result; contenders become their roster seats.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfWaveRecordTest, "Lockdown.Rules.TurfRush.WaveRecord",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfWaveRecordTest::RunTest(const FString& Parameters)
+{
+    FLDTurfRush Rules = TurfRules(*this);
+    const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid(), C = FGuid::NewGuid();
+    TArray<FLDTurfEvent> Events;
+    TArray<FGuid> Reached;
+    FString Error;
+    const FVector Spot(5000, 0, 0), Gate(0, 0, 0);
+    // Wave 1: A sprays and is shot down; B picks it up and delivers it.
+    Rules.Mint(A, Spot, 1000, Events);
+    Rules.Drop(A, Spot, 2000, Events);
+    Rules.Step(2100, {TurfSample(B, Spot, 1)}, Events, Reached, Error);
+    Rules.Step(3000, {TurfSample(B, Gate, 1)}, Events, Reached, Error);
+    Rules.Step(4500, {TurfSample(B, Gate, 1)}, Events, Reached, Error);
+    const FLDTurfWave* Shot = Rules.GetWaves().IsValidIndex(0) ? &Rules.GetWaves()[0] : nullptr;
+    TestTrue(TEXT("A wave shot from its sprayer and delivered by another records one hand change by 击落"), Shot
+        && Shot->Sprayer == A && Shot->HandChanges == 1 && Shot->FirstLoss == ELDTurfLoss::Shot && Shot->FirstLoser == A
+        && Shot->LastLoss == ELDTurfLoss::Shot && Shot->End == ELDTurfWaveEnd::Delivered && Shot->Finisher == B
+        && Shot->EndedAtMs == 4500 && Shot->ShortMs == INDEX_NONE);
+    // Wave 2: 掏兜 knocks it off A, C picks it up and leaves the room, A takes it back and it expires 0.5 s short at the gate.
+    Rules.Mint(A, Spot, 10000, Events);
+    TestTrue(TEXT("The pickpocket knocks the carried emblem down"), Rules.Knock(A, Spot, 11000, 3000, Events));
+    Rules.Step(11100, {TurfSample(A, Spot, 0), TurfSample(C, Spot + FVector(50, 0, 0), 2)}, Events, Reached, Error);
+    TestTrue(TEXT("The pickpocketed carrier waits out his lock while another takes it"), Rules.IsCarrying(C) && !Rules.IsCarrying(A));
+    Rules.Drop(C, Spot, 12000, Events, ELDTurfLoss::Left);
+    Rules.Step(14100, {TurfSample(A, Spot, 0)}, Events, Reached, Error);
+    Rules.Step(69000, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
+    Rules.Step(70000, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
+    const FLDTurfWave* Knocked = Rules.GetWaves().IsValidIndex(1) ? &Rules.GetWaves()[1] : nullptr;
+    TestTrue(TEXT("掏兜 first, a leave last, two hand changes and an expiry that names what the read still lacked"), Knocked
+        && Knocked->Sprayer == A && Knocked->HandChanges == 2 && Knocked->FirstLoss == ELDTurfLoss::Pickpocket
+        && Knocked->FirstLoser == A && Knocked->LastLoss == ELDTurfLoss::Left && Knocked->LastLoser == C
+        && Knocked->End == ELDTurfWaveEnd::Expired && Knocked->Finisher == A && Knocked->EndedAtMs == 70000 && Knocked->ShortMs == 500);
+    // Wave 3: still out when the result freezes, B reading at the gate.
+    Rules.Mint(B, Spot, 71000, Events);
+    Rules.Step(72000, {TurfSample(B, Gate, 1)}, Events, Reached, Error);
+    const TArray<FGuid> Roster{A, B, C};
+    TArray<FLDResultWaveSummary> Frozen;
+    Rules.FreezeWaves(72600, Roster, LDCapture::MaxResultWaves, Frozen);
+    TestTrue(TEXT("The frozen waves keep their order and numbers"), Frozen.Num() == 3 && Frozen[0].Wave == 1 && Frozen[2].Wave == 3);
+    TestTrue(TEXT("A delivered wave names its seats and instant"), Frozen.Num() == 3 && Frozen[0].SprayerSeat == 0
+        && Frozen[0].FirstLoss == ELDResultWaveLoss::Shot && Frozen[0].FirstLoserSeat == 0 && Frozen[0].HandChanges == 1
+        && Frozen[0].Outcome == ELDResultWaveOutcome::Delivered && Frozen[0].OutcomeSeat == 1 && Frozen[0].OutcomeAtMs == 4500
+        && Frozen[0].ShortMs == INDEX_NONE && Frozen[0].MintedAtMs == 1000);
+    TestTrue(TEXT("An expired wave keeps its loss causes and the read it lacked"), Frozen.Num() == 3
+        && Frozen[1].FirstLoss == ELDResultWaveLoss::Pickpocket && Frozen[1].LastLoss == ELDResultWaveLoss::Left
+        && Frozen[1].LastLoserSeat == 2 && Frozen[1].Outcome == ELDResultWaveOutcome::Expired && Frozen[1].OutcomeSeat == 0
+        && Frozen[1].OutcomeAtMs == 70000 && Frozen[1].ShortMs == 500);
+    TestTrue(TEXT("An unfinished wave names its carrier and his remaining read, no instant"), Frozen.Num() == 3
+        && Frozen[2].Outcome == ELDResultWaveOutcome::Unfinished && Frozen[2].OutcomeSeat == 1 && Frozen[2].OutcomeAtMs == 0
+        && Frozen[2].ShortMs == 900 && Frozen[2].FirstLoss == ELDResultWaveLoss::None && Frozen[2].FirstLoserSeat == INDEX_NONE);
+    TArray<FLDResultWaveSummary> Latest;
+    Rules.FreezeWaves(72600, Roster, 2, Latest);
+    TestTrue(TEXT("A short strip keeps the latest waves"), Latest.Num() == 2 && Latest[0].Wave == 2 && Latest[1].Wave == 3);
+    TArray<FLDResultWaveSummary> Partial;
+    const TArray<FGuid> OnlyB{B};
+    Rules.FreezeWaves(72600, OnlyB, LDCapture::MaxResultWaves, Partial);
+    TestTrue(TEXT("A contender outside the roster is nobody's seat"), Partial.Num() == 3 && Partial[0].SprayerSeat == INDEX_NONE
+        && Partial[0].OutcomeSeat == 0);
+
+    // The frozen result validates its waves and turf standings.
+    FLDResultView View;
+    View.Generation = 1;
+    View.ResultId = FGuid::NewGuid();
+    View.ResultSerial = 1;
+    View.Reason = ELDMatchEndReason::HostEnded;
+    View.EndedAtMs = View.DurationMs = 72600;
+    for (int32 Seat = 0; Seat < Roster.Num(); ++Seat)
+    {
+        FLDResultRow& Row = View.Rows.AddDefaulted_GetRef();
+        Row.ContenderId = Roster[Seat];
+        Row.Name = FString::Printf(TEXT("Seat%d"), Seat);
+        Row.FinalLevel = 1;
+    }
+    View.Rows[1].TurfScore = 1;
+    View.Rows[1].TurfReachedAtMs = 4500;
+    View.Waves = Frozen;
+    TestTrue(TEXT("The frozen waves validate"), LDCapture::ValidateResultView(View, Error));
+    const auto Refused = [&](const TCHAR* What, TFunctionRef<void(FLDResultView&)> Break)
+    {
+        FLDResultView Bad = View;
+        Break(Bad);
+        FString Why;
+        TestFalse(What, LDCapture::ValidateResultView(Bad, Why));
+    };
+    Refused(TEXT("An unfinished wave has no instant"), [](FLDResultView& Bad) { Bad.Waves[2].OutcomeAtMs = 72000; });
+    Refused(TEXT("A delivered wave names its deliverer"), [](FLDResultView& Bad) { Bad.Waves[0].OutcomeSeat = INDEX_NONE; });
+    Refused(TEXT("A seat outside the rows"), [](FLDResultView& Bad) { Bad.Waves[1].LastLoserSeat = 3; });
+    Refused(TEXT("Waves run oldest first"), [](FLDResultView& Bad) { Bad.Waves.Swap(0, 1); });
+    Refused(TEXT("A loser without a loss"), [](FLDResultView& Bad) { Bad.Waves[2].FirstLoserSeat = 1; });
+    Refused(TEXT("A wave cannot end before its mint"), [](FLDResultView& Bad) { Bad.Waves[1].OutcomeAtMs = 500; });
+    Refused(TEXT("A wave cannot be minted before the match"), [](FLDResultView& Bad) { Bad.StartedAtMs = 2000; Bad.DurationMs = Bad.EndedAtMs - 2000; });
+    Refused(TEXT("At most MaxResultWaves waves"), [](FLDResultView& Bad)
+    {
+        Bad.Waves.Reset();
+        for (int32 Wave = 1; Wave <= LDCapture::MaxResultWaves + 1; ++Wave) { Bad.Waves.AddDefaulted_GetRef().Wave = Wave; }
+    });
+    Refused(TEXT("No reach instant without a score"), [](FLDResultView& Bad) { Bad.Rows[0].TurfReachedAtMs = 100; });
+    Refused(TEXT("A style title is a short tag"), [](FLDResultView& Bad) { Bad.Rows[0].StyleTitle = TEXT("一二三四五六七八九"); });
+    return true;
+}
+
+namespace
+{
+    FLDResultView WaveStripResult(const FGuid& Self, FGuid& OutA, FGuid& OutC)
+    {
+        FLDResultView View;
+        OutA = FGuid(0xE3, 0, 0, 1);
+        OutC = FGuid(0xE3, 0, 0, 3);
+        const FGuid Ids[3] = {OutA, Self, OutC};
+        const TCHAR* const Names[3] = {TEXT("阿强"), TEXT("小六"), TEXT("老王")};
+        for (int32 Seat = 0; Seat < 3; ++Seat)
+        {
+            FLDResultRow& Row = View.Rows.AddDefaulted_GetRef();
+            Row.ContenderId = Ids[Seat];
+            Row.Name = Names[Seat];
+            Row.Kills = 27;
+        }
+        View.EndedAtMs = View.DurationMs = 720000;
+        return View;
+    }
+
+    FLDResultWaveSummary WaveRow(int32 Wave, int8 Sprayer, ELDResultWaveOutcome Outcome, int8 OutcomeSeat, int64 AtMs)
+    {
+        FLDResultWaveSummary Row;
+        Row.Wave = Wave;
+        Row.SprayerSeat = Sprayer;
+        Row.Outcome = Outcome;
+        Row.OutcomeSeat = OutcomeSeat;
+        Row.OutcomeAtMs = AtMs;
+        Row.MintedAtMs = FMath::Max<int64>(0, AtMs - 30000);
+        return Row;
+    }
+}
+
+// P3-E: the result's 44 px final-wave strip reads each of the five authoritative endings in its own words, and the table
+// shrinks to 51 px rows to make room without touching the two lower panels.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfResultStripTest, "Lockdown.Rules.TurfRush.ResultStrip",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfResultStripTest::RunTest(const FString& Parameters)
+{
+    using EEnding = ULDResultReport::EStripEnding;
+    const FGuid Self(0xE3, 0, 0, 2);
+    FGuid A, C;
+    const FLDResultView Base = WaveStripResult(Self, A, C);
+
+    // (1) The winning delivery: the hand-change chain, the winning wave starred, the own lost emblem outlined.
+    {
+        FLDResultView View = Base;
+        View.Reason = ELDMatchEndReason::ScoreReached;
+        View.Winner = A;
+        View.Decider = ELDResultDecider::Delivery;
+        View.DecidingEmblem = 2;
+        View.Rows[0].TurfScore = 2;
+        View.Waves.Add(WaveRow(1, 0, ELDResultWaveOutcome::Delivered, 0, 582000));
+        FLDResultWaveSummary Snipe = WaveRow(2, 1, ELDResultWaveOutcome::Delivered, 0, 678000);
+        Snipe.FirstLoss = Snipe.LastLoss = ELDResultWaveLoss::Pickpocket;
+        Snipe.FirstLoserSeat = Snipe.LastLoserSeat = 1;
+        Snipe.HandChanges = 1;
+        View.Waves.Add(Snipe);
+        const ULDResultReport::FWaveStrip Strip = ULDResultReport::WaveStrip(View, Self);
+        TestTrue(TEXT("Decisive: every wave as a chip, no lead line"), Strip.Ending == EEnding::Decisive && Strip.Lead.IsEmpty()
+            && Strip.Chips.Num() == 2);
+        TestTrue(TEXT("Decisive: a solo wave reads as one spray and one delivery"), Strip.Chips.Num() == 2
+            && Strip.Chips[0].Text == TEXT("① 阿强独喷 ▸ 交成 09:42") && !Strip.Chips[0].bDecisive && !Strip.Chips[0].bOwnLost);
+        TestTrue(TEXT("Decisive: the own emblem pickpocketed and sniped is the starred, orange-outlined chip"), Strip.Chips.Num() == 2
+            && Strip.Chips[1].Text == TEXT("② 你喷成 ▸ 被掏兜 ▸ ★阿强截胡绝杀 11:18") && Strip.Chips[1].bDecisive && Strip.Chips[1].bOwnLost);
+    }
+    // (2) Time out on emblem count: the lead and the closing wave with the read it still lacked.
+    {
+        FLDResultView View = Base;
+        View.Reason = ELDMatchEndReason::ScoreTimeout;
+        View.Winner = A;
+        View.Decider = ELDResultDecider::Score;
+        View.Rows[0].TurfScore = 1;
+        View.Rows[0].TurfReachedAtMs = 400000;
+        View.Waves.Add(WaveRow(1, 0, ELDResultWaveOutcome::Delivered, 0, 400000));
+        FLDResultWaveSummary Closing = WaveRow(2, 2, ELDResultWaveOutcome::Unfinished, 2, 0);
+        Closing.MintedAtMs = 690000;
+        Closing.ShortMs = 1200;
+        View.Waves.Add(Closing);
+        const ULDResultReport::FWaveStrip Strip = ULDResultReport::WaveStrip(View, Self);
+        TestTrue(TEXT("Count timeout: most emblems leads"), Strip.Ending == EEnding::TimeoutCount && Strip.Lead == TEXT("时间到 · 阿强 1 枚最多"));
+        TestTrue(TEXT("Count timeout: the closing wave says how far its carrier was from delivering"), Strip.Chips.Num() == 2
+            && Strip.Chips[1].Text == TEXT("② 老王喷成 ▸ 收场未完 · 老王持章（差 1.2 秒交成）") && !Strip.Chips[1].bDecisive);
+    }
+    // (3) Time out on equal emblems: the exact earlier delivery, or the sprays at the same instant.
+    {
+        FLDResultView View = Base;
+        View.Reason = ELDMatchEndReason::ScoreTimeout;
+        View.Winner = C;
+        View.Decider = ELDResultDecider::EarlierScore;
+        View.Rows[0].TurfScore = View.Rows[2].TurfScore = 1;
+        View.Rows[0].TurfReachedAtMs = 300000;
+        View.Rows[2].TurfReachedAtMs = 287650;
+        TestTrue(TEXT("Tie: the champion's exact lead on the same score"),
+            ULDResultReport::WaveStrip(View, Self).Ending == EEnding::TimeoutTie
+            && ULDResultReport::WaveStrip(View, Self).Lead == TEXT("同为 1 枚 · 老王 早 12.35 秒交到"));
+        View.Decider = ELDResultDecider::Sprays;
+        View.Rows[0].TurfReachedAtMs = 287650;
+        View.Rows[0].CompletedSprays = 2;
+        View.Rows[2].CompletedSprays = 3;
+        TestEqual(TEXT("Tie at the same instant: the sprays decide"), ULDResultReport::WaveStrip(View, Self).Lead,
+            FString(TEXT("同为 1 枚、同刻交到 · 老王 多喷满 1 次")));
+    }
+    // (4) Nobody delivered: the sprays compared and each wave's end with its cause.
+    {
+        FLDResultView View = Base;
+        View.Reason = ELDMatchEndReason::NoChampion;
+        View.Rows[0].CompletedSprays = 2;
+        View.Rows[1].CompletedSprays = 3;
+        FLDResultWaveSummary Downed = WaveRow(1, 1, ELDResultWaveOutcome::Expired, INDEX_NONE, 300000);
+        Downed.FirstLoss = Downed.LastLoss = ELDResultWaveLoss::Shot;
+        Downed.FirstLoserSeat = Downed.LastLoserSeat = 1;
+        View.Waves.Add(Downed);
+        FLDResultWaveSummary Short = WaveRow(2, 0, ELDResultWaveOutcome::Expired, 0, 500000);
+        Short.ShortMs = 400;
+        View.Waves.Add(Short);
+        const ULDResultReport::FWaveStrip Strip = ULDResultReport::WaveStrip(View, Self);
+        TestTrue(TEXT("Zero emblems: the sprays compared, most first"), Strip.Ending == EEnding::ZeroEmblems
+            && Strip.Lead == TEXT("无人交章 · 喷满 你 3 · 阿强 2"));
+        TestTrue(TEXT("Zero emblems: each wave's cause of death"), Strip.Chips.Num() == 2
+            && Strip.Chips[0].Text == TEXT("① 你喷成 ▸ 被击落 ▸ 超时消散") && Strip.Chips[0].bOwnLost
+            && Strip.Chips[1].Text == TEXT("② 阿强喷成 ▸ 超时消散（差 0.4 秒交成）") && !Strip.Chips[1].bOwnLost);
+    }
+    // (5) A host stop or no champion: one factual line, never a fight statistic.
+    {
+        FLDResultView View = Base;
+        View.Reason = ELDMatchEndReason::HostEnded;
+        View.Waves.Add(WaveRow(1, 0, ELDResultWaveOutcome::Expired, INDEX_NONE, 300000));
+        View.Waves.Add(WaveRow(2, 2, ELDResultWaveOutcome::Unfinished, INDEX_NONE, 0));
+        ULDResultReport::FWaveStrip Strip = ULDResultReport::WaveStrip(View, Self);
+        TestTrue(TEXT("Host stop: a single factual line"), Strip.Ending == EEnding::Factual && Strip.Chips.IsEmpty()
+            && Strip.Lead == TEXT("房主提前结束 · 已出 2 波徽章 · 交成 0 枚") && !Strip.Lead.Contains(TEXT("击杀")));
+        View.Reason = ELDMatchEndReason::NoChampion;
+        View.Rows[0].TurfScore = View.Rows[2].TurfScore = 1;
+        Strip = ULDResultReport::WaveStrip(View, Self);
+        TestTrue(TEXT("A full tie: no champion, stated as a fact"), Strip.Ending == EEnding::Factual && Strip.Chips.IsEmpty()
+            && Strip.Lead == TEXT("时间到 · 最高 1 枚打平，先后与喷满也分不开 · 无人封王"));
+    }
+    // The page keeps 1920 x 1080 without scrolling: the strip fits between the top bar and the heading, eight rows of 51 px
+    // fill the table to where the two lower panels have always started.
+    TestEqual(TEXT("The strip is 44 px"), ULDResultReport::StripHeight, 44.f);
+    TestTrue(TEXT("The strip starts under the top bar and ends above the heading"), ULDResultReport::StripTop >= ULDResultReport::TopBarBottom
+        && ULDResultReport::StripTop + ULDResultReport::StripHeight + 10.f <= ULDResultReport::HeadY - 10.f);
+    TestTrue(TEXT("The heading rule sits above the first row"), ULDResultReport::HeadY < ULDResultReport::RuleTop
+        && ULDResultReport::RuleTop + 2.f <= ULDResultReport::TableTop);
+    TestEqual(TEXT("Eight seats get 51 px rows"), ULDResultReport::TableRowHeight(8), 51.f);
+    TestTrue(TEXT("Eight rows end exactly at the table's bottom, above the unchanged lower panels"),
+        FMath::IsNearlyEqual(ULDResultReport::TableTop + 8.f * ULDResultReport::TableRowHeight(8), ULDResultReport::TableBottom)
+        && ULDResultReport::TableBottom < ULDResultReport::LowerTop && ULDResultReport::LowerTop == 640.f);
+    TestEqual(TEXT("Few seats keep their 76 px cap"), ULDResultReport::TableRowHeight(2), 76.f);
+    return true;
+}
+
+// P3-E: a seat's style title at the result: a completed recipe first, else a top-tier milestone.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfStyleTitleTest, "Lockdown.Rules.TurfRush.StyleTitle",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfStyleTitleTest::RunTest(const FString& Parameters)
+{
+    FLDDemoContentDefinitions Content;
+    FLDDemoAbilityDefinition& Active = Content.Abilities.AddDefaulted_GetRef();
+    Active.Id = TEXT("craft_q_directional");
+    Active.Target.Mode = ELDDemoTargetMode::DirectionProjectile;
+    FLDDemoRecipeDefinition& Recipe = Content.Recipes.AddDefaulted_GetRef();
+    Recipe.Id = TEXT("recipe_style_test");
+    Recipe.bAnyDelivery = true;
+    Recipe.Cards = {FLDDemoRecipeCard(TEXT("build_gravity"), 1), FLDDemoRecipeCard(TEXT("build_wall"), 1)};
+    FLDDemoDisplayDefinition& Named = Content.Display.AddDefaulted_GetRef();
+    Named.Id = Recipe.Id;
+    Named.NameText = TEXT("黑洞");
+    const TCHAR* const StatIds[5] = {TEXT("stat_physique"), TEXT("stat_thick_skin"), TEXT("stat_strength"), TEXT("stat_brains"), TEXT("stat_agility")};
+    for (int32 Index = 0; Index < 5; ++Index)
+    {
+        FLDDemoStatDefinition& Stat = Content.Stats.AddDefaulted_GetRef();
+        Stat.Id = StatIds[Index];
+        Stat.NativeId = uint8(Index + 1);
+    }
+    Content.Parameters.Milestone.Tier1Points = 4;
+    Content.Parameters.Milestone.Tier2Points = 8;
+    Content.Parameters.Milestone.Tier3Points = 12;
+    FLDResultBuild Build;
+    Build.bAvailable = true;
+    FLDResultBuildActive& Slot = Build.Actives.AddDefaulted_GetRef();
+    Slot.DefinitionId = TEXT("craft_q_directional");
+    const TCHAR* const RecipeCards[] = {TEXT("build_gravity"), TEXT("build_wall")};
+    for (const TCHAR* Card : RecipeCards)
+    {
+        FLDResultBuildCard& Row = Build.Cards.AddDefaulted_GetRef();
+        Row.DefinitionId = Card;
+        Row.Target = ELDResultBuildTarget::Active;
+        Row.TargetId = Slot.DefinitionId;
+    }
+    Build.StatPoints = {0, 0, 12, 0, 0};
+    TestEqual(TEXT("A completed recipe names the seat"), LDCapture::StyleTitle(Build, Content), FString(TEXT("黑洞")));
+    Build.Cards.RemoveAt(Build.Cards.Num() - 1);
+    TestEqual(TEXT("Without a recipe, the top-tier milestone"), LDCapture::StyleTitle(Build, Content), FString(LDTerms::MilestoneName(2, 3)));
+    Build.StatPoints = {0, 0, 11, 0, 0};
+    TestTrue(TEXT("Neither: no title"), LDCapture::StyleTitle(Build, Content).IsEmpty());
+    FLDResultBuild Unknown;
+    TestTrue(TEXT("An unavailable build has no title"), LDCapture::StyleTitle(Unknown, Content).IsEmpty());
     return true;
 }
 #endif

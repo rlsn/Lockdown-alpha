@@ -788,6 +788,32 @@ class DemoContentImport(unittest.TestCase):
         texts = {row["id"]: row["description_text"] for row in json.loads(demo.compile_content(self.root).outputs[demo.CONTENT_OUTPUT])["display"]}
         self.assertIn("[per_point.HPRegenFlat]", texts["stat_physique"])
 
+    def test_card_foot_and_detail_lines_are_card_only_plain_prose(self):
+        # P3-D: the face's foot line and the hover's supplementary line.
+        def display(data, identity):
+            return next(row for row in data["display"] if row["id"] == identity)
+
+        for mutation, pattern in (
+            (lambda data: display(data, "craft_q_directional").update(foot_text="说明"), "DisplayReference"),
+            (lambda data: display(data, "stat_brains").update(detail_text="说明"), "DisplayReference"),
+            (lambda data: display(data, "card_live_wire").update(foot_text="装本体第2拳挂元素"), "DisplayText"),
+            (lambda data: display(data, "card_live_wire").update(detail_text="挂[burn.duration]秒"), "CardTemplate"),
+            (lambda data: display(data, "card_live_wire").update(detail_text=" 说明"), "DisplayText"),
+            (lambda data: display(data, "card_live_wire").update(foot_text="说" * 33), "StringLength"),
+            (lambda data: display(data, "card_live_wire").update(detail_text="说" * 161), "StringLength"),
+            (lambda data: display(data, "card_live_wire").update(foot_text=""), "StringLength"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(pattern=pattern):
+                self.assert_refused(mutation, pattern)
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(lambda data: display(data, "card_live_wire").update(foot_text="可装技能 · 装本体改为第二拳起挂烫",
+                                                                   detail_text="补充说明"))
+        rows = {row["id"]: row for row in json.loads(demo.compile_content(self.root).outputs[demo.CONTENT_OUTPUT])["display"]}
+        self.assertEqual((rows["card_live_wire"]["foot_text"], rows["card_live_wire"]["detail_text"]),
+                         ("可装技能 · 装本体改为第二拳起挂烫", "补充说明"))
+        self.assertNotIn("foot_text", rows["card_third_breath"])
+
     def test_display_rows_refuse_effect_cost_and_notes_lines(self):
         def display(data, identity):
             return next(row for row in data["display"] if row["id"] == identity)

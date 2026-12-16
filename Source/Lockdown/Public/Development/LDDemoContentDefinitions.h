@@ -1768,6 +1768,10 @@ struct FLDDemoDisplayDefinition
     UPROPERTY() FString DescriptionKey;
     // Active and stat descriptions are card templates (LDDemoCardText).
     UPROPERTY() FString DescriptionText;
+    // P3-D, cards only (empty otherwise): the face's bottom foot line ("可装技能 · 装本体改为第二拳起挂烫") and the hover
+    // popup's dark supplementary line with the edge cases the two-line face sentence leaves out. Plain text, no placeholders.
+    UPROPERTY() FString FootText;
+    UPROPERTY() FString DetailText;
     UPROPERTY() FString IconId;
     UPROPERTY() FString PortraitIconId;
 };

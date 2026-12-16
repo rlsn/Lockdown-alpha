@@ -267,6 +267,48 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
                 }
                 AddInfo(NameAt+TEXT(": ")+FString::Join(Lines,TEXT(" | ")));
             }
+            // P3-D: every card's short face (≤20 characters) shows whole on the frozen option, never "…": in two lines at 100%
+            // text, the third reserved line allowed at 125%; the foot line carries the card's whole foot (≤9 characters) at both
+            // sizes; the hover keeps the foot and the supplementary line; a card without them shows neither.
+            int32 ThirdLines=0;
+            for(const FLDDemoCardDefinition& CardRow:Content.Cards)
+            {
+                View.CardOffer.Options[1]=FName(*CardRow.Id);
+                View.CardOffer.Source=CardRow.Form==ELDCardForm::Build?ELDCardOfferSource::BuildCard:ELDCardOfferSource::LevelUp;
+                ++View.CardOffer.OfferRevision;++View.ProgressionRevision;
+                Frame(Case);
+                const FString CardAt=At+TEXT(" ")+CardRow.Id;
+                const TArray<FString> FaceLines=Page->ProbeOptionLines(0,1);
+                const LDHUD::FCardFaceView ShortFace=LDHUD::CardFace(FName(*CardRow.Id),&Content,Input.Stats);
+                const LDBuildRing::FOption* Offered=Page->OptionOf(ULDWorkshop::FHit{ULDWorkshop::EHit::Option,0,1});
+                const int32 MaxFaceLines=Case.Text>1.f?3:2;
+                if(!TestTrue(FString::Printf(TEXT("%s: the whole face sentence within %d lines: %s"),*CardAt,MaxFaceLines,*FString::Join(FaceLines,TEXT(" | "))),
+                    ShortFace.bKnown&&Offered&&Offered->Id==FName(*CardRow.Id)&&!FaceLines.IsEmpty()&&FaceLines.Num()<=MaxFaceLines
+                    &&FString::Join(FaceLines,TEXT(""))==Offered->Text)){continue;}
+                ThirdLines+=FaceLines.Num()>2?1:0;
+                const FString FootShown=Page->ProbeOptionFoot(0,1);
+                const bool bRefused=!Offered->bFits&&!Offered->Miss.IsEmpty();
+                if(ShortFace.Foot.IsEmpty()||bRefused)
+                {
+                    TestTrue(CardAt+TEXT(": the foot line keeps only what it needs or why it is refused: ")+FootShown,
+                        FootShown.IsEmpty()||FootShown.StartsWith(TEXT("需要 "))||bRefused);
+                }
+                else
+                {
+                    // A build card with needs leads with them; any foot shown is whole.
+                    TestTrue(CardAt+TEXT(": the foot line carries the card's whole foot: ")+FootShown,Offered->Needs.IsEmpty()
+                        ?FootShown==ShortFace.Foot
+                        :(FootShown==TEXT("需要 ")+Offered->Needs+TEXT(" · ")+ShortFace.Foot||FootShown.StartsWith(TEXT("需要 "))));
+                }
+                const ULDWorkshop::FInfo CardHover=Page->InfoOf(ULDWorkshop::FHit{ULDWorkshop::EHit::Option,0,1});
+                TArray<FString> Expected;
+                if(!ShortFace.Foot.IsEmpty()){Expected.Add(ShortFace.Foot);}
+                if(!ShortFace.Detail.IsEmpty()){Expected.Add(ShortFace.Detail);}
+                TestTrue(CardAt+TEXT(": the hover's dim lines are the foot and the detail: ")+FString::Join(CardHover.Details,TEXT(" | ")),CardHover.Details==Expected);
+                const TArray<FString> CardFaults=Page->LayoutProblems();
+                TestTrue(CardAt+TEXT(": the hover with its detail fits ")+FString::Join(CardFaults,TEXT("; ")),L.Card.bIsValid&&CardFaults.IsEmpty());
+            }
+            AddInfo(FString::Printf(TEXT("%s: %d of %d card faces take the option's third line"),*At,ThirdLines,Content.Cards.Num()));
             Input.Stats=SavedStats;View.Cards[2]=SavedBody;++View.BuildRevision;
             View.CardOffer=Saved;++View.ProgressionRevision;
             Frame(Case);
@@ -1105,5 +1147,67 @@ bool FLDBuildPageStatsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A click pins the row's sources"),Page->SheetPinned==AD&&Page->Focus()==ULDWorkshop::FHit{EHit::Sheet,INDEX_NONE,AD});
     Page->Click(ULDWorkshop::FHit{EHit::Sheet,INDEX_NONE,AD},false);
     TestEqual(TEXT("Another click lets it go"),Page->SheetPinned,int32(INDEX_NONE));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildPageClosedPreviewTest,"Lockdown.Rules.BuildPageClosedPreview",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDBuildPageClosedPreviewTest::RunTest(const FString& Parameters)
+{
+    // P3-F: the closed pick page runs no CraftPreview for its hidden batches; opening it builds every preview exactly as a page
+    // open from the start, and while open a live shield tick alone keeps the fits without previewing again.
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    FName Table;
+    if(!PageRegisterNames(*this,Content,Table)){return false;}
+    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("The fixture has a world"),World)){return false;}
+    ON_SCOPE_EXIT{World->DestroyWorld(false);};
+    FLDProgressionView View=PageFixtureView(Content);
+    ULDWorkshop::FInput Input;Input.Mode=ULDWorkshop::EMode::Closed;Input.bShown=true;Input.Progression=&View;Input.Match=1;Input.Content=&Content;
+    Input.Stage=LDProgression::EMatchStage::Rest;Input.RestIndex=1;Input.Snapshot=Catalog.Get();
+    Input.Stats.CurrentShieldP2=int64(12000);
+    const auto SameFits=[](const LDBuildRing::FView& A,const LDBuildRing::FView& B,bool bFaces)
+    {
+        if(A.Batches.Num()!=B.Batches.Num()){return false;}
+        for(int32 Batch=0;Batch<A.Batches.Num();++Batch)
+        {
+            const TArray<LDBuildRing::FOption>& Left=A.Batches[Batch].Options;
+            const TArray<LDBuildRing::FOption>& Right=B.Batches[Batch].Options;
+            if(A.Batches[Batch].Offer!=B.Batches[Batch].Offer||Left.Num()!=Right.Num()){return false;}
+            for(int32 Option=0;Option<Left.Num();++Option)
+            {
+                const LDBuildRing::FOption& L=Left[Option];
+                const LDBuildRing::FOption& R=Right[Option];
+                if(L.Id!=R.Id||L.bFits!=R.bFits||L.Miss!=R.Miss||L.Needs!=R.Needs||L.TargetHost!=R.TargetHost
+                    ||L.bSuggestedFits!=R.bSuggestedFits||L.bToBag!=R.bToBag){return false;}
+                if(bFaces&&(L.Text!=R.Text||L.Foot!=R.Foot)){return false;}
+            }
+        }
+        return true;
+    };
+    ULDWorkshop* Lazy=NewObject<ULDWorkshop>(World);Lazy->Initialize();
+    Lazy->Present(Input);
+    TestTrue(TEXT("The closed page builds its batches without one CraftPreview"),
+        Lazy->View().bValid&&!Lazy->View().Batches.IsEmpty()&&Lazy->View().BatchPreviews==0);
+    Input.Mode=ULDWorkshop::EMode::Open;
+    Lazy->Present(Input);
+    ULDWorkshop* Eager=NewObject<ULDWorkshop>(World);Eager->Initialize();
+    Eager->Present(Input);
+    TestTrue(FString::Printf(TEXT("Opening previews every build option once (%d, open from the start %d)"),Lazy->View().BatchPreviews,Eager->View().BatchPreviews),
+        Lazy->View().BatchPreviews>0&&Lazy->View().BatchPreviews==Eager->View().BatchPreviews);
+    TestTrue(TEXT("The opened page shows exactly what a page open from the start shows"),SameFits(Lazy->View(),Eager->View(),true));
+    Input.Stats.CurrentShieldP2=int64(3000);
+    Lazy->Present(Input);
+    TestTrue(TEXT("A shield tick alone on the open page keeps the fits without a CraftPreview"),
+        Lazy->View().BatchPreviews==0&&SameFits(Lazy->View(),Eager->View(),false));
+    Input.Mode=ULDWorkshop::EMode::Closed;
+    Lazy->Present(Input);
+    TestEqual(TEXT("Closing the page suspends the previews again"),Lazy->View().BatchPreviews,0);
+    Input.Mode=ULDWorkshop::EMode::Open;
+    Lazy->Present(Input);Eager->Present(Input);
+    TestTrue(TEXT("Opening again previews afresh and matches the page that stayed open"),
+        Lazy->View().BatchPreviews>0&&SameFits(Lazy->View(),Eager->View(),true));
     return true;
 }

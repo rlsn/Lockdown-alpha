@@ -71,9 +71,16 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     ExpectStruct(FLDResultView::StaticStruct(),{TEXT("Generation"),TEXT("ResultId"),TEXT("ResultSerial"),TEXT("Reason"),
         TEXT("Winner"),TEXT("StartedAtMs"),TEXT("EndedAtMs"),TEXT("DurationMs"),TEXT("Rows"),
         // The winner moment's public facts: what decided it, the winning emblem, where the champion stood at the end.
-        TEXT("Decider"),TEXT("DecidingEmblem"),TEXT("WinnerAtCm")},TEXT("The frozen result has no ledger or hidden state"));
+        TEXT("Decider"),TEXT("DecidingEmblem"),TEXT("WinnerAtCm"),
+        // P3-E: the final's emblem waves, frozen once with the locked result (nothing of them is sent during the match).
+        TEXT("Waves")},TEXT("The frozen result has no ledger or hidden state"));
+    ExpectStruct(FLDResultWaveSummary::StaticStruct(),{TEXT("Wave"),TEXT("SprayerSeat"),TEXT("HandChanges"),TEXT("FirstLoss"),
+        TEXT("FirstLoserSeat"),TEXT("LastLoss"),TEXT("LastLoserSeat"),TEXT("Outcome"),TEXT("OutcomeSeat"),TEXT("MintedAtMs"),
+        TEXT("OutcomeAtMs"),TEXT("ShortMs")},TEXT("A frozen wave names only seats, public loss causes and instants, never positions or builds"));
     ExpectStruct(FLDResultRow::StaticStruct(),{TEXT("ContenderId"),TEXT("Name"),TEXT("Kind"),TEXT("bLeft"),TEXT("Kills"),
-        TEXT("Deaths"),TEXT("Assists"),TEXT("FinalLevel"),TEXT("CompletedSprays"),TEXT("TurfScore"),TEXT("Build"),
+        TEXT("Deaths"),TEXT("Assists"),TEXT("FinalLevel"),TEXT("CompletedSprays"),TEXT("TurfScore"),
+        // P3-E: when the score was reached (the timeout tiebreak) and the style title read from the frozen Build below.
+        TEXT("TurfReachedAtMs"),TEXT("StyleTitle"),TEXT("Build"),
         TEXT("Combat"),TEXT("Growth")},
         TEXT("Result rows carry settled totals and frozen build, combat, and growth summaries"));
     ExpectStruct(FLDResultCombat::StaticStruct(),{TEXT("bAvailable"),TEXT("HitToPlayersP2"),

@@ -1,8 +1,8 @@
 """Offline contract gate: seconds-fast static checks run before any engine start.
 
 Economy and rotation ledger, the three acts' and the final's anchors and parameters, unit and heavy-move contracts in
-the source, no runtime PrimaryAssetLabel load, and a guard against silently deleted regression tests. No engine, no
-network; under two seconds.
+the source, no runtime PrimaryAssetLabel load, two-line card faces, and a guard against silently deleted regression
+tests. No engine, no network; under two seconds.
 """
 
 import argparse
@@ -36,6 +36,19 @@ CAMP_POOL_CEILING_XP = 34800
 
 # Regression tests removed on purpose: name -> reason. A deletion not listed here fails the gate.
 ALLOWED_REMOVED_TESTS = {}
+
+# P3-D card faces: two lines on the frozen pick/storage frames (166.7 px at 16 px: ten characters a line at 100% text), never
+# cut with an ellipsis. The counting rule: the face as the UI renders it (placeholders replaced by their level-1 numbers),
+# every character one, punctuation included (FString::Len). The 14 px foot line holds about nine characters at 125% text.
+CARD_FACE_MAX_CHARS = 20
+CARD_FOOT_MAX_CHARS = 9
+CARD_ELLIPSES = ("…", "...")
+# The five element build cards moved this tail off the face: a short foot line, the full sentence in the hover detail.
+ELEMENT_BODY_TAIL = "装在本体上时，改为普攻第二拳起挂上这个元素。"
+ELEMENT_CARDS = ("build_blaze", "build_frost", "build_soak", "build_spark", "build_rot")
+CARD_PLACEHOLDER = re.compile(r"\[([a-z_]+)\.([A-Za-z_]+)\]")
+# A placeholder whose number cannot be read offline counts as this many characters (four narrow figures, "17.5").
+UNRESOLVED_PLACEHOLDER_CHARS = 4
 
 AUTOMATION_TEST = re.compile(r'IMPLEMENT_\w*AUTOMATION_TEST\(\s*\w+\s*,\s*"([^"]+)"')
 TRIAL = re.compile(r'\bTrial\(\s*TEXT\("([^"]+)"\)')
@@ -156,6 +169,79 @@ def check_runtime_labels(sources):
             for path, text in sorted(sources.items()) if LABEL_LOAD.search(text)]
 
 
+def _figure(number):
+    return f"{number:.2f}".rstrip("0").rstrip(".")
+
+
+def _quantity_text(quantity, field):
+    """A level-1 number as the card face writes it: ratios in percent, seconds as seconds, lengths in metres."""
+    if not isinstance(quantity, dict) or not isinstance(quantity.get("value"), (int, float)):
+        return None
+    number = quantity["value"]
+    unit = quantity.get("unit")
+    if unit == "ratio":
+        number *= 100
+    elif unit == "cm" and field in ("radius", "distance", "threshold"):
+        number /= 100
+    return _figure(number)
+
+
+def card_placeholder_text(op, field, card, parameters):
+    """The rendered number of one [op.field] on a card face, or None when it cannot be read offline.
+
+    A basic rot inherits its duration and cuts from COMBAT.Rot* (LDDemoCardText::FaceValues)."""
+    effect = next((e for e in card.get("effects", []) if e.get("op") == op), None)
+    if effect is None:
+        return None
+    if field in effect:
+        return _quantity_text(effect[field], field)
+    if op == "rot":
+        try:
+            if field == "duration":
+                return _figure(param(parameters, "COMBAT.RotSec"))
+            if field == "ratio":
+                return _figure(param(parameters, "COMBAT.RotHealCut") * 100)
+            if field == "secondary_ratio":
+                return _figure(max(param(parameters, "COMBAT.RotShieldCut"), param(parameters, "COMBAT.RotHealCut")) * 100)
+        except KeyError:
+            return None
+    return None
+
+
+def card_face_chars(text, card, parameters):
+    """CARD_FACE_MAX_CHARS' count of a face sentence: the rendered text, one per character."""
+    def rendered(match):
+        figure = card_placeholder_text(match.group(1), match.group(2), card, parameters)
+        return figure if figure is not None else "0" * UNRESOLVED_PLACEHOLDER_CHARS
+    return len(CARD_PLACEHOLDER.sub(rendered, text))
+
+
+def check_card_faces(content):
+    """P3-D: every card's face fits two lines and its foot one, without an ellipsis; the element cards' body tail is off the face."""
+    errors = []
+    display = {row.get("id"): row for row in content.get("display", [])}
+    parameters = content.get("parameters", {})
+    for card in content.get("cards", []):
+        identity = card.get("id")
+        row = display.get(identity)
+        if row is None:
+            errors.append(f"card {identity} has no display row")
+            continue
+        face = row.get("description_text", "")
+        chars = card_face_chars(face, card, parameters)
+        if chars > CARD_FACE_MAX_CHARS:
+            errors.append(f"card {identity}: the face sentence is {chars} characters, over {CARD_FACE_MAX_CHARS}: {face}")
+        foot = row.get("foot_text", "")
+        if len(foot) > CARD_FOOT_MAX_CHARS:
+            errors.append(f"card {identity}: the foot line is {len(foot)} characters, over {CARD_FOOT_MAX_CHARS}: {foot}")
+        for field in ("description_text", "foot_text", "detail_text"):
+            if any(mark in row.get(field, "") for mark in CARD_ELLIPSES):
+                errors.append(f"card {identity}: {field} must not be cut with an ellipsis")
+        if identity in ELEMENT_CARDS and ("装在本体上" in face or ELEMENT_BODY_TAIL in face):
+            errors.append(f"card {identity}: the body-install tail belongs on the foot line and the hover detail, not the face")
+    return errors
+
+
 def removed_tests(diff_text):
     """Test names deleted by a unified diff and not added back anywhere in it."""
     removed, added = set(), set()
@@ -196,6 +282,7 @@ def run(root, base, skip_git=False):
     errors = [f"{path} is missing; the grammar contract cannot be read" for key, path in GRAMMAR_SOURCES.items()
               if not sources[key]]
     errors += check_economy(content, world) + check_objectives(content, world) + check_grammar(content, sources)
+    errors += check_card_faces(content)
     errors += check_runtime_labels(runtime_sources(root))
     if not skip_git:
         errors += check_removed_tests(root, base)

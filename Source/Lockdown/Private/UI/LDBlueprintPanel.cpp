@@ -429,6 +429,8 @@ void ULDBlueprintPanel::ShowVersion(int32 Index,const FLDDemoContentDefinitions*
         const LDHUD::FCardFaceView Card=LDHUD::CardFace(FName(*Recorded.Card),Local,CardStats);
         // The hover tip names the card's numbers and costs too (LDHUD::CardFormula), as the build page's hover card does.
         FString CardTip=Name+TEXT("\n安装位置：")+BlueprintPlace(Recorded,Local)+TEXT("\n")+Card.SentencePlain;
+        // P3-D: the face's foot and supplementary line, so no rule the short sentence leaves out is lost here.
+        for(const FString* Each:{&Card.Foot,&Card.Detail}){if(!Each->IsEmpty()){CardTip+=TEXT("\n")+*Each;}}
         const LDHUD::FCardFormula CardNumbers=LDHUD::CardFormula(Local,FName(*Recorded.Card),CardStats,1);
         for(const FString& Each:CardNumbers.Lines){CardTip+=TEXT("\n")+Each;}
         for(const FString& Each:CardNumbers.FlatCosts){CardTip+=TEXT("\n代价：")+Each;}
