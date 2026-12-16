@@ -5846,7 +5846,10 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             // P1-C: the landing's true radius (its impact or zone as the authority lays it), never the ability rows.
             if(TapSource){for(const float Ring:LDHUD::AimRadiiOf(*TapSource).LandingRingsCm){TapRadius=FMath::Max(TapRadius,Ring);}}
             const float TapFade=1.f-TapShare;
-            const FVector TapCentre(TapAt.X,TapAt.Y,TapAt.Z);
+            // On the standable ground the release lands it on (LDHUD::PreviewGroundLanding), not over a shore's water or off a ledge.
+            const FVector TapFeet=Self->GetActorLocation()-FVector(0,0,Self->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+            const double TapReach=bTapApproach||!TapSource||TapSource->RangeCm<=0?FVector::Dist2D(TapFeet,TapAt)+1.:double(TapSource->RangeCm);
+            const FVector TapCentre=LegalLandingOf(TapLanding,*Self,TapFeet,TapAt,TapReach);
             if(bTapApproach){DashedRing(TapCentre,TapRadius,HudOverreachAmber.CopyWithNewOpacity(HudOverreachAmber.A*TapFade),3.f);}
             else{RangeRing(TapCentre,TapRadius,FLinearColor(.36f,.84f,.98f,.9f*TapFade),3.f);}
             const float Mark=FMath::Min(TapRadius*.25f,40.f);
@@ -5978,6 +5981,16 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                 :RangeCm>0.f?(bPoint?FMath::Min(double(RangeCm),AimDist):double(RangeCm)):AimDist;
             const FVector Start=Feet+FVector(0,0,4.f);
             const FVector End=Start+Dir*ReachCm;
+            // P1-B legal ground: a ground cast's landing marks (its rings, the rim rod, the walk line, an unpinned wall) stand
+            // where the release lands it, the same LDGroundLanding the authority uses (back along the cast onto standable ground
+            // on a shore or a ledge), on that ground's height.
+            FVector Land=End;
+            if(bPoint)
+            {
+                const FVector Asked=AuthorityFeet+Dir*ReachCm;
+                const FVector Legal=LegalLandingOf(AimLanding,*Self,AuthorityFeet,Asked,bApproachAim?AimDist+1.:double(RangeCm));
+                Land=FVector::Dist2D(Legal,Asked)<1.?FVector(End.X,End.Y,Legal.Z+4.):Legal+FVector(0,0,4.);
+            }
             if(bCorridor&&HalfWidthCm>0.f&&ReachCm>20.)
             {
                 const FVector Right(-Dir.Y,Dir.X,0.);
@@ -6016,8 +6029,8 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                 const FLinearColor RingTint=bInnerSweetSpot
                     ?FLinearColor(FMath::Min(1.f,Preview.R+.18f),FMath::Min(1.f,Preview.G+.18f),FMath::Min(1.f,Preview.B+.12f),.95f)
                     :Preview;
-                if(bApproachAim){DashedRing(End-FVector(0,0,4.f),EndpointRadiiCm[RIdx],HudOverreachAmber,bInnerSweetSpot?2.4f:2.0f);}
-                else{RangeRing(End-FVector(0,0,4.f),EndpointRadiiCm[RIdx],RingTint,bInnerSweetSpot?2.4f:2.0f);}
+                if(bApproachAim){DashedRing(Land-FVector(0,0,4.f),EndpointRadiiCm[RIdx],HudOverreachAmber,bInnerSweetSpot?2.4f:2.0f);}
+                else{RangeRing(Land-FVector(0,0,4.f),EndpointRadiiCm[RIdx],RingTint,bInnerSweetSpot?2.4f:2.0f);}
             }
             if(Overreach==LDOrderRules::EGroundCast::ClampToRange)
             {
@@ -6031,12 +6044,12 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                     DrawWorldSegment(Start+FVector(FMath::Cos(A0)*RangeCm,FMath::Sin(A0)*RangeCm,0.),
                         Start+FVector(FMath::Cos(A1)*RangeCm,FMath::Sin(A1)*RangeCm,0.),Preview,4.6f);
                 }
-                DashedSegment(End,FVector(AimWorldPoint.X,AimWorldPoint.Y,End.Z),Preview.CopyWithNewOpacity(Preview.A*.7f),1.8f);
+                DashedSegment(Land,FVector(AimWorldPoint.X,AimWorldPoint.Y,Land.Z),Preview.CopyWithNewOpacity(Preview.A*.7f),1.8f);
             }
             else if(bApproachAim)
             {
                 // The walk in: a dashed line from the feet to where the skill will land.
-                DashedSegment(Start,End,HudOverreachAmber,1.8f);
+                DashedSegment(Start,Land,HudOverreachAmber,1.8f);
             }
             // 手感火热: the sweet spot's fine gold ticks on the measures the authority judges (LDHUD::SweetSpotTicks).
             if(bArmedEntry&&Source)
@@ -6054,7 +6067,7 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                     }
                     DrawWorldSegment(Start+Dir*Sweet.FlightFromCm,Start+Dir*Sweet.FlightToCm,HudSweetTickInk,1.2f);
                 }
-                if(bPoint){for(const double Ring:Sweet.RingsCm){RangeRing(End-FVector(0,0,4.f),float(Ring),HudSweetTickInk,1.4f);}}
+                if(bPoint){for(const double Ring:Sweet.RingsCm){RangeRing(Land-FVector(0,0,4.f),float(Ring),HudSweetTickInk,1.4f);}}
             }
             // A dragged ground skill (tape, wall): the line it lays, centred where the press pinned it (or the aim point),
             // along the drag; a short drag lays it square to the throw. A flight's tape runs along its aim from the feet. Both
@@ -6082,17 +6095,22 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                     FVector Anchor;
                     const bool bPinned=PC->ReadLineAnchor(Anchor);
                     // The release lands its pin as the overreach rule plans it (LDOrderRules::GroundCastPlan): on the pin once the
-                    // body walked in, or on the range's rim toward it; the drag still runs from the pin.
-                    FVector Centre=FVector(End.X,End.Y,AimWorldPoint.Z);
+                    // body walked in, or on the range's rim toward it, then on the legal ground there (LDHUD::PreviewGroundLanding);
+                    // the drag still runs from the pin.
+                    FVector Centre=FVector(Land.X,Land.Y,Land.Z-4.);
                     if(bPinned)
                     {
                         FVector Planned=Anchor;
+                        LDOrderRules::EGroundCast PinPlan=LDOrderRules::EGroundCast::InReach;
                         if(Source&&RangeCm>0.f)
                         {
-                            LDOrderRules::GroundCastPlan(AuthorityFeet,Anchor,double(RangeCm),
+                            PinPlan=LDOrderRules::GroundCastPlan(AuthorityFeet,Anchor,double(RangeCm),
                                 PC->Controls?PC->Controls->GetGroundOverreach():ELDGroundOverreach::Smart,Source->bPrecisePlacement,Planned);
                         }
-                        Centre=FVector(Planned.X,Planned.Y,Anchor.Z);
+                        const FVector PinAsked(Planned.X,Planned.Y,Anchor.Z);
+                        const FVector PinLegal=LegalLandingOf(LineLanding,*Self,AuthorityFeet,PinAsked,
+                            PinPlan==LDOrderRules::EGroundCast::Approach?FVector::Dist2D(AuthorityFeet,PinAsked)+1.:double(RangeCm));
+                        Centre=FVector::Dist2D(PinLegal,PinAsked)<1.?PinAsked:PinLegal;
                     }
                     const FVector Drag(AimWorldPoint.X-(bPinned?Anchor.X:Centre.X),AimWorldPoint.Y-(bPinned?Anchor.Y:Centre.Y),0.);
                     const FVector Throw=FVector(Centre.X-AuthorityFeet.X,Centre.Y-AuthorityFeet.Y,0.).GetSafeNormal2D();
@@ -6130,6 +6148,17 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             }
         }
     }
+}
+
+FVector ULDHUD::LegalLandingOf(FLandingMemo& Memo,const ALDCharacter& Self,const FVector& Foot,const FVector& Aim,double ReachCm) const
+{
+    constexpr double SameSquaredCm=4.;
+    if(Memo.ReachCm==ReachCm&&FVector::DistSquared(Memo.Foot,Foot)<SameSquaredCm&&FVector::DistSquared(Memo.Aim,Aim)<SameSquaredCm){return Memo.At;}
+    const UWorld* World=GetWorld();
+    const UCapsuleComponent* Capsule=Self.GetCapsuleComponent();
+    Memo.Foot=Foot;Memo.Aim=Aim;Memo.ReachCm=ReachCm;
+    Memo.At=World&&Capsule?LDHUD::PreviewGroundLanding(World->GetSubsystem<ULDMapRegistry>(),Foot,Aim,ReachCm,Capsule->GetCollisionShape()):Aim;
+    return Memo.At;
 }
 
 void ULDHUD::BuildFormulaStyles(float TextScale)

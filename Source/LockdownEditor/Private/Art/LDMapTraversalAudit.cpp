@@ -804,6 +804,16 @@ FString ULDSceneAuthoringLibrary::GameplayTraversalAudit(UWorld* World, int32 Pa
                             Bad->SetNumberField(TEXT("forward_common_range"),int32(Sight.Trace(A.Foot,B.Foot,Sight.Radius())));
                             Bad->SetNumberField(TEXT("backward_common_range"),int32(Sight.Trace(B.Foot,A.Foot,Sight.Radius())));
                             Bad->SetBoolField(TEXT("coastal"),Zone.bCoastal);
+                            // The runtime's own condition for mutual terrain sight; where it stopped, when it did.
+                            LDObservation::FWalkableBreak Break;
+                            const bool bWalkable=Sight.WalkableConnection(A.Foot,B.Foot,&Break);
+                            Bad->SetBoolField(TEXT("walkable_connection"),bWalkable);
+                            if(!bWalkable)
+                            {
+                                Bad->SetArrayField(TEXT("walkable_break"),Coordinates(FVector(Break.Point,Break.bSupported?Break.Z:Break.PreviousZ)));
+                                Bad->SetNumberField(TEXT("walkable_break_previous_z"),Break.PreviousZ);
+                                Bad->SetBoolField(TEXT("walkable_break_supported"),Break.bSupported);
+                            }
                             Bad->SetArrayField(TEXT("zone_low"),Coordinates(Zone.Low));Bad->SetArrayField(TEXT("zone_high"),Coordinates(Zone.High));
                             RampAsymmetries.Add(MakeShared<FJsonValueObject>(Bad));
                         }

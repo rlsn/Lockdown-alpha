@@ -86,7 +86,8 @@ Phase 2A 起 Q/W/E 的卡面行各有骨架（数值在 `content.json` 的 `craf
 - 区域按面积长（Review1-A）：`ScaleReleaseArea(Terms, RadiusBp, BandBp)` 按 `LDQuantity::AreaShapeOf` / `ForEachTargetArea` 分开径向尺寸（`AreaBp`）与条带宽度
   （弹道半径、线宽、胶带长度，`BandAreaBp`）；战术专精的 `FLDSkillPassiveTerms::SurfaceBp` 让径向乘 √(1 + 增益)、条带乘 1 + 增益，其余区域项两者同乘。
 - 筑墙总长上限（P1-C）：`CompileRelease` 在合成后记下 `FLDCombatActiveTerms::WallLengthCap`（`LDCombatSourceRules::WallLengthCap`，合成总长 × `SKILL.WallLengthCap`，有理数精确值），
-  `ScaleReleaseArea` 每次放大后调 `CapWallLength`，所以卡牌区域、王牌·E 与释放时的地头蛇都守同一上限。
+  `ScaleReleaseArea` 每次放大后调 `CapWallLength`，所以卡牌区域、王牌·E 与释放时的地头蛇都守同一上限；释放时的越杀越大由
+  `ALDCombatDirector::GrownBagOf`（`GrowScale` 乘厚度、爆炸半径与墙身，再按同一上限缩墙身）施加，`PlaceBag` 与所有者视图共用。
 - 单一权威几何（P1-C）：释放的实际半径只由 `LDCombatSourceRules::ReleaseGeometryOf`（编译条款 + `SelfScale` / `GrowScale`）给出，
   `ALDCombatDirector::ReleaseGeometryOf` 填入大块头有威慑与越杀越大；命中、落点预告、所有者视图与 `LDCastLook::ComposeWithRadii`（公开施法外观、`LDHUD::OwnCastView`）都读它。
   `LDCastLook::Compose(…, AreaBp, …)` 仍保留给只有编译条款的调用方（构筑页、测试），按旧规则用 `AreaBp` 乘半径。

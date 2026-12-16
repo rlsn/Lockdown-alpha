@@ -854,7 +854,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 360,
+        "reward_xp": 440,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1007,7 +1007,7 @@
           "p2": 2000,
           "unit": "points"
         },
-        "reward_xp": 96,
+        "reward_xp": 128,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1160,7 +1160,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 360,
+        "reward_xp": 440,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1313,7 +1313,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 360,
+        "reward_xp": 440,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1466,7 +1466,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 125,
+        "reward_xp": 155,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1619,7 +1619,7 @@
           "p2": 800,
           "unit": "points"
         },
-        "reward_xp": 16,
+        "reward_xp": 24,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1772,7 +1772,7 @@
           "p2": 1400,
           "unit": "points"
         },
-        "reward_xp": 60,
+        "reward_xp": 84,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1925,7 +1925,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 650,
+        "reward_xp": 780,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2078,7 +2078,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 125,
+        "reward_xp": 155,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2231,7 +2231,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 650,
+        "reward_xp": 780,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2384,7 +2384,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 125,
+        "reward_xp": 155,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2537,7 +2537,7 @@
           "p2": 2000,
           "unit": "points"
         },
-        "reward_xp": 96,
+        "reward_xp": 128,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2690,7 +2690,7 @@
           "p2": 2000,
           "unit": "points"
         },
-        "reward_xp": 96,
+        "reward_xp": 128,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2843,7 +2843,7 @@
           "p2": 800,
           "unit": "points"
         },
-        "reward_xp": 16,
+        "reward_xp": 24,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2996,7 +2996,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 650,
+        "reward_xp": 780,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -3149,7 +3149,7 @@
           "p2": 1400,
           "unit": "points"
         },
-        "reward_xp": 60,
+        "reward_xp": 84,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -3302,7 +3302,7 @@
           "p2": 800,
           "unit": "points"
         },
-        "reward_xp": 16,
+        "reward_xp": 24,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -3455,7 +3455,7 @@
           "p2": 1400,
           "unit": "points"
         },
-        "reward_xp": 60,
+        "reward_xp": 84,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -10189,9 +10189,9 @@
       "unit": "cm"
     },
     "AIRDROP.RewardPoints": 2,
-    "AIRDROP.RewardXP": 220,
-    "AIRDROP.RewardXPF2": 380,
-    "AIRDROP.RewardXPF3": 550,
+    "AIRDROP.RewardXP": 260,
+    "AIRDROP.RewardXPF2": 440,
+    "AIRDROP.RewardXPF3": 620,
     "BOSS.OrbDelaySec": {
       "ms": 1200,
       "unit": "ms"
@@ -11393,7 +11393,7 @@
       "numerator": 900,
       "unit": "cm"
     },
-    "OBJECTIVE.ArenaRewardXP": 400,
+    "OBJECTIVE.ArenaRewardXP": 550,
     "OBJECTIVE.ArenaSec": {
       "ms": 40000,
       "unit": "ms"
@@ -11431,7 +11431,7 @@
     "OBJECTIVE.EscortExpireOrbs": 2,
     "OBJECTIVE.EscortOrbs": 3,
     "OBJECTIVE.EscortPoints": 4,
-    "OBJECTIVE.EscortRewardXP": 550,
+    "OBJECTIVE.EscortRewardXP": 680,
     "OBJECTIVE.EscortRouteSeparationCm": {
       "denominator": 1,
       "numerator": 400,
@@ -11448,7 +11448,7 @@
       "numerator": 200,
       "unit": "cm"
     },
-    "OBJECTIVE.FlagRewardXP": 220,
+    "OBJECTIVE.FlagRewardXP": 300,
     "OBJECTIVE.FlagSpraySec": {
       "ms": 3000,
       "unit": "ms"
@@ -11557,7 +11557,7 @@
       "unit": "ms"
     },
     "REWARD.AssistXPRatio": {
-      "bp": 4500,
+      "bp": 3000,
       "unit": "ratio"
     },
     "REWARD.BossStatPoints": 2,
@@ -11566,18 +11566,18 @@
       "ms": 8000,
       "unit": "ms"
     },
-    "REWARD.BountyAssistXPPerPoint": 95,
+    "REWARD.BountyAssistXPPerPoint": 65,
     "REWARD.BountyCardOffer": 3,
     "REWARD.BountyMaxPoints": 5,
     "REWARD.BountyPoints": 3,
     "REWARD.BountyXP": 150,
     "REWARD.CatchupXPMinLevelGap": 3,
     "REWARD.CatchupXPRatioMax": {
-      "bp": 4500,
+      "bp": 7500,
       "unit": "ratio"
     },
     "REWARD.CatchupXPRatioPerLevel": {
-      "bp": 1500,
+      "bp": 2500,
       "unit": "ratio"
     },
     "REWARD.KillPointsPerSegment": 5,
@@ -11593,8 +11593,8 @@
       "bp": 1200,
       "unit": "ratio"
     },
-    "REWARD.PlayerXP.Base": 95,
-    "REWARD.PlayerXP.PerLevel": 28,
+    "REWARD.PlayerXP.Base": 65,
+    "REWARD.PlayerXP.PerLevel": 19,
     "RUNE.AncientDrop": {
       "bp": 3200,
       "unit": "ratio"

@@ -449,16 +449,16 @@
     },
     "OBJECTIVE.ArenaPoints": 3,
     "OBJECTIVE.ArenaEntrantsPerPoint": 2,
-    "OBJECTIVE.FlagRewardXP": 220,
+    "OBJECTIVE.FlagRewardXP": 300,
     "OBJECTIVE.FlagOrbs": 2,
-    "OBJECTIVE.ArenaRewardXP": 400,
+    "OBJECTIVE.ArenaRewardXP": 550,
     "OBJECTIVE.ArenaPointsMin": 5,
     "OBJECTIVE.ArenaPointsMax": 7,
     "OBJECTIVE.ArenaFloorPoints": 2,
     "OBJECTIVE.ArenaFloorDamage": {"unit": "hp", "value": 180},
     "OBJECTIVE.ArenaMinOpenSec": {"unit": "s", "value": 12},
     "OBJECTIVE.EscortPoints": 4,
-    "OBJECTIVE.EscortRewardXP": 550,
+    "OBJECTIVE.EscortRewardXP": 680,
     "OBJECTIVE.EscortOrbs": 3,
     "OBJECTIVE.EscortExpireOrbs": 2,
     "OBJECTIVE.ArenaCooldownHaste": {"unit": "ratio", "value": 0.2},
@@ -792,9 +792,9 @@
       "unit": "cm",
       "value": 150
     },
-    "AIRDROP.RewardXP": 220,
-    "AIRDROP.RewardXPF2": 380,
-    "AIRDROP.RewardXPF3": 550,
+    "AIRDROP.RewardXP": 260,
+    "AIRDROP.RewardXPF2": 440,
+    "AIRDROP.RewardXPF3": 620,
     "AIRDROP.RewardPoints": 2,
     "AIRDROP.HealMaxHPRatio": {
       "unit": "ratio",
@@ -1049,18 +1049,18 @@
     "EXPLORE.ColdLockerPoints": 2,
     "XP.BaseToNext": 110,
     "XP.IncreasePerLevel": 43,
-    "REWARD.PlayerXP.Base": 95,
-    "REWARD.PlayerXP.PerLevel": 28,
+    "REWARD.PlayerXP.Base": 65,
+    "REWARD.PlayerXP.PerLevel": 19,
     "REWARD.BountyXP": 150,
     "REWARD.BountyCardOffer": 3,
     "REWARD.BountyPoints": 3,
     "REWARD.BountyMaxPoints": 5,
     "REWARD.BountyAssistWindowSec": {"unit": "s", "value": 8},
     "REWARD.BountyAssistPoints": 2,
-    "REWARD.BountyAssistXPPerPoint": 95,
+    "REWARD.BountyAssistXPPerPoint": 65,
     "REWARD.CatchupXPMinLevelGap": 3,
-    "REWARD.CatchupXPRatioPerLevel": {"unit": "ratio", "value": 0.15},
-    "REWARD.CatchupXPRatioMax": {"unit": "ratio", "value": 0.45},
+    "REWARD.CatchupXPRatioPerLevel": {"unit": "ratio", "value": 0.25},
+    "REWARD.CatchupXPRatioMax": {"unit": "ratio", "value": 0.75},
     "REWARD.AssistPoints": 1,
     "REWARD.KillPointsPerSegment": 5,
     "REWARD.BossStatPoints": 2,
@@ -1070,7 +1070,7 @@
     },
     "REWARD.AssistXPRatio": {
       "unit": "ratio",
-      "value": 0.45
+      "value": 0.30
     },
     "REWARD.LevelGapXPStep": {
       "unit": "ratio",
@@ -5910,7 +5910,7 @@
           "unit": "s",
           "value": 3
         },
-        "reward_xp": 16,
+        "reward_xp": 24,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6046,7 +6046,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 96,
+        "reward_xp": 128,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6182,7 +6182,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 360,
+        "reward_xp": 440,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6318,7 +6318,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 16,
+        "reward_xp": 24,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6454,7 +6454,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 16,
+        "reward_xp": 24,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6590,7 +6590,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 96,
+        "reward_xp": 128,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6726,7 +6726,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 96,
+        "reward_xp": 128,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6862,7 +6862,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 360,
+        "reward_xp": 440,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6998,7 +6998,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 360,
+        "reward_xp": 440,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -7134,7 +7134,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 650,
+        "reward_xp": 780,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -7270,7 +7270,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 650,
+        "reward_xp": 780,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -7406,7 +7406,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 650,
+        "reward_xp": 780,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -7542,7 +7542,7 @@
           "unit": "s",
           "value": 3.5
         },
-        "reward_xp": 60,
+        "reward_xp": 84,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -7678,7 +7678,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 60,
+        "reward_xp": 84,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -7814,7 +7814,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 60,
+        "reward_xp": 84,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -7950,7 +7950,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 125,
+        "reward_xp": 155,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -8086,7 +8086,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 125,
+        "reward_xp": 155,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -8222,7 +8222,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 125,
+        "reward_xp": 155,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0

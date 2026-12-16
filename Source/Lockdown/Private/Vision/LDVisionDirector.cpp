@@ -407,6 +407,81 @@ double LDObservation::HeightRadiusScale(const FLDDemoVisionRangeParameters& Para
 
 namespace
 {
+// A riser or a face too steep to walk is resolved to pieces this short (a fraction of the body's 40 cm capsule).
+constexpr double SightWalkablePieceCm = 2.;
+
+// One WalkableProfile pass along the line, in order from its first foot.
+struct FSightWalkableProfile
+{
+    TFunctionRef<bool(const FVector2D& Point, double LowZ, double HighZ, double& OutZ)> GroundAt;
+    LDObservation::FWalkableBreak* OutBreak = nullptr;
+    double StepCm = 0, Rise = 0;
+    // Signed height of the steep pieces since the last walkable one: a riser, or a slope steeper than the body walks.
+    double SteepRun = 0;
+
+    bool Stop(const FVector2D& Point, double PreviousZ, double Z, bool bSupported) const
+    {
+        if (OutBreak) { OutBreak->Point = Point; OutBreak->PreviousZ = PreviousZ; OutBreak->Z = Z; OutBreak->bSupported = bSupported; }
+        return false;
+    }
+
+    // A piece is walkable ground when it rises no steeper than the body walks and by at most half a step, so a steep face
+    // straddling two such pieces stays under a step. Otherwise it is bisected down to SightWalkablePieceCm, where a steep
+    // piece adds to the run; the run may not exceed one step. After a steep run the following ground is also resolved
+    // until it turns walkable, so a face continuing into the next piece is counted whole.
+    bool Piece(const FVector2D& From, double FromZ, const FVector2D& To, double ToZ)
+    {
+        const double Length = FVector2D::Distance(From, To), Change = ToZ - FromZ;
+        const bool bGentle = FMath::Abs(Change) <= FMath::Min(Length * Rise, StepCm * .5) + UE_KINDA_SMALL_NUMBER;
+        if (bGentle && (SteepRun == 0. || Length <= SightWalkablePieceCm)) { SteepRun = 0; return true; }
+        if (Length <= SightWalkablePieceCm)
+        {
+            if (SteepRun * Change < 0.) { SteepRun = 0; }
+            SteepRun += Change;
+            return FMath::Abs(SteepRun) <= StepCm || Stop(To, FromZ, ToZ, true);
+        }
+        const FVector2D Middle = (From + To) * .5;
+        double MiddleZ = 0;
+        if (!GroundAt(Middle, FMath::Min(FromZ, ToZ) - StepCm, FMath::Max(FromZ, ToZ) + StepCm, MiddleZ))
+        { return Stop(Middle, FromZ, 0., false); }
+        return Piece(From, FromZ, Middle, MiddleZ) && Piece(Middle, MiddleZ, To, ToZ);
+    }
+};
+}
+
+bool LDObservation::WalkableProfile(const FVector& FromGround, const FVector& ToGround,
+    TFunctionRef<bool(const FVector2D& Point, double LowZ, double HighZ, double& OutZ)> GroundAt, FWalkableBreak* OutBreak)
+{
+    const auto& Walk = *GetDefault<ALDCharacter>()->GetCharacterMovement();
+    const double WalkableZ = FMath::Max(double(Walk.GetWalkableFloorZ()), .01);
+    // A step the body takes, with the floor-distance tolerance its movement also accepts.
+    FSightWalkableProfile Profile{GroundAt, OutBreak, Walk.MaxStepHeight + UCharacterMovementComponent::MAX_FLOOR_DIST,
+        FMath::Sqrt(FMath::Max(0., 1. - WalkableZ * WalkableZ)) / WalkableZ};
+    if (!(Walk.MaxStepHeight > 0.f)) { return Profile.Stop(FVector2D(FromGround), FromGround.Z, FromGround.Z, false); }
+    const FVector2D ProfileFrom(FromGround), ProfileTo(ToGround);
+    // At this spacing the steepest walkable slope rises at most MaxStepHeight between neighbouring samples; a sample may
+    // still stand a step above that (two risers of a short-treaded stair), which Piece then resolves.
+    const double ProfileLength = FVector2D::Distance(ProfileFrom, ProfileTo);
+    const int32 ProfileIntervals = FMath::Max(1, FMath::CeilToInt32(ProfileLength * Profile.Rise / Walk.MaxStepHeight));
+    const double ProfileReach = Profile.StepCm + ProfileLength / ProfileIntervals * Profile.Rise;
+    FVector2D PreviousPoint = ProfileFrom;
+    double PreviousProfileZ = FromGround.Z;
+    for (int32 ProfileIndex = 1; ProfileIndex <= ProfileIntervals; ++ProfileIndex)
+    {
+        const bool bLast = ProfileIndex == ProfileIntervals;
+        const FVector2D ProfilePoint = bLast ? ProfileTo : FMath::Lerp(ProfileFrom, ProfileTo, double(ProfileIndex) / ProfileIntervals);
+        double ProfileZ = ToGround.Z;
+        if (!bLast && !GroundAt(ProfilePoint, PreviousProfileZ - ProfileReach, PreviousProfileZ + ProfileReach, ProfileZ))
+        { return Profile.Stop(ProfilePoint, PreviousProfileZ, 0., false); }
+        if (!Profile.Piece(PreviousPoint, PreviousProfileZ, ProfilePoint, ProfileZ)) { return false; }
+        PreviousPoint = ProfilePoint;
+        PreviousProfileZ = ProfileZ;
+    }
+    return true;
+}
+
+namespace
+{
 bool SightClipPolygon(const FVector2D& From, const FVector2D& To, const TArray<FVector2D>& Polygon, double& Lo, double& Hi)
 {
     Lo = 0.; Hi = 1.;
@@ -477,7 +552,7 @@ void FLDSightGeometry::PrepareNativeScope(const FVector2D& From) const
     Diagnostics.ScopeSeconds+=FPlatformTime::Seconds()-Started;
 }
 
-bool FLDSightGeometry::SegmentBlocked(const FVector& Source, const FVector& Target,
+bool FLDSightGeometry::TerrainBlocked(const FVector& Source, const FVector& Target,
     const FHitResult& SourceSupport, const FHitResult& TargetSupport, double DistanceFractionSquared) const
 {
     const FVector2D From(Source), To(Target);
@@ -495,7 +570,6 @@ bool FLDSightGeometry::SegmentBlocked(const FVector& Source, const FVector& Targ
     CellRange(Low, High, X0, Y0, X1, Y1);
     if (const UWorld* Native = Scene.Get())
     {
-        PrepareNativeScope(From);
         const bool bDownhill=Target.Z<Source.Z-SightSurfaceOffsetCm;
         auto* SourcePart=SourceSupport.GetComponent();auto* TargetPart=TargetSupport.GetComponent();
         const auto ExtraPart=[&](UPrimitiveComponent* Part)
@@ -651,31 +725,7 @@ bool FLDSightGeometry::SegmentBlocked(const FVector& Source, const FVector& Targ
                 }
             }
         }
-        const auto NeedsIgnore = [&](UPrimitiveComponent* Part)
-        {
-            return Part && !NativeTerrainParts.Contains(FObjectKey(Part))
-                && Part->GetCollisionResponseToChannel(ECC_GameTraceChannel2)==ECR_Block
-                && !LDSceneTags::NoViewBlock(*Part) && !LDSceneTags::NoCollision(*Part);
-        };
-        const bool bIgnoreSource=NeedsIgnore(SourcePart),bIgnoreTarget=NeedsIgnore(TargetPart);
-        // Reuse the already-normalized ignore list. Adding duplicate terrain ids per cell re-sorts a large list.
-        if (!bIgnoreSource && !bIgnoreTarget)
-        { return Native->LineTraceTestByChannel(Eye,GroundEnd,ECC_GameTraceChannel2,LocalPropQuery); }
-        const TPair<FObjectKey,FObjectKey> Key(bIgnoreSource?FObjectKey(SourcePart):FObjectKey(),
-            bIgnoreTarget?FObjectKey(TargetPart):FObjectKey());
-        auto* Query=NativePropQueries.Find(Key);
-        if(!Query)
-        {
-            const double PreparationStarted=FPlatformTime::Seconds();++Diagnostics.PropBuilds;
-            // Bound geometry-filter memory; no visibility result or actor state is cached here.
-            if(NativePropQueries.Num()>=256){NativePropQueries.Reset();}
-            Query=&NativePropQueries.Add(Key,LocalPropQuery);
-            if(bIgnoreSource){Query->AddIgnoredComponent(SourcePart);}
-            if(bIgnoreTarget){Query->AddIgnoredComponent(TargetPart);}
-            Query->GetIgnoredComponents();
-            Diagnostics.PropBuildSeconds+=FPlatformTime::Seconds()-PreparationStarted;
-        }
-        return Native->LineTraceTestByChannel(Eye, GroundEnd, ECC_GameTraceChannel2, *Query);
+        return false;
     }
 
     double Departure=0;
@@ -721,6 +771,51 @@ bool FLDSightGeometry::SegmentBlocked(const FVector& Source, const FVector& Targ
                     ||Height(Hi)>FMath::Lerp(Eye.Z,GroundEnd.Z,Hi))){return true;}
             }
         }
+    } }
+    return false;
+}
+
+bool FLDSightGeometry::PropBlocked(const FVector& Source, const FVector& Target,
+    const FHitResult& SourceSupport, const FHitResult& TargetSupport) const
+{
+    const FVector2D From(Source), To(Target);
+    const FVector Eye = Source + FVector(0, 0, SampleHeightCm);
+    const FVector GroundEnd = Target + FVector(0, 0, SightSurfaceOffsetCm);
+    if (const UWorld* Native = Scene.Get())
+    {
+        auto* SourcePart=SourceSupport.GetComponent();auto* TargetPart=TargetSupport.GetComponent();
+        const auto NeedsIgnore = [&](UPrimitiveComponent* Part)
+        {
+            return Part && !NativeTerrainParts.Contains(FObjectKey(Part))
+                && Part->GetCollisionResponseToChannel(ECC_GameTraceChannel2)==ECR_Block
+                && !LDSceneTags::NoViewBlock(*Part) && !LDSceneTags::NoCollision(*Part);
+        };
+        const bool bIgnoreSource=NeedsIgnore(SourcePart),bIgnoreTarget=NeedsIgnore(TargetPart);
+        // Reuse the already-normalized ignore list. Adding duplicate terrain ids per cell re-sorts a large list.
+        if (!bIgnoreSource && !bIgnoreTarget)
+        { return Native->LineTraceTestByChannel(Eye,GroundEnd,ECC_GameTraceChannel2,LocalPropQuery); }
+        const TPair<FObjectKey,FObjectKey> Key(bIgnoreSource?FObjectKey(SourcePart):FObjectKey(),
+            bIgnoreTarget?FObjectKey(TargetPart):FObjectKey());
+        auto* Query=NativePropQueries.Find(Key);
+        if(!Query)
+        {
+            const double PreparationStarted=FPlatformTime::Seconds();++Diagnostics.PropBuilds;
+            // Bound geometry-filter memory; no visibility result or actor state is cached here.
+            if(NativePropQueries.Num()>=256){NativePropQueries.Reset();}
+            Query=&NativePropQueries.Add(Key,LocalPropQuery);
+            if(bIgnoreSource){Query->AddIgnoredComponent(SourcePart);}
+            if(bIgnoreTarget){Query->AddIgnoredComponent(TargetPart);}
+            Query->GetIgnoredComponents();
+            Diagnostics.PropBuildSeconds+=FPlatformTime::Seconds()-PreparationStarted;
+        }
+        return Native->LineTraceTestByChannel(Eye, GroundEnd, ECC_GameTraceChannel2, *Query);
+    }
+    const FVector2D Low(FMath::Min(From.X, To.X), FMath::Min(From.Y, To.Y));
+    const FVector2D High(FMath::Max(From.X, To.X), FMath::Max(From.Y, To.Y));
+    int32 X0, Y0, X1, Y1;
+    CellRange(Low, High, X0, Y0, X1, Y1);
+    for (int32 Y = Y0; Y <= Y1; ++Y) { for (int32 X = X0; X <= X1; ++X)
+    {
         for (const int32 I : CellPolygons[Y * GridWidth + X])
         {
             double Lo, Hi;
@@ -780,8 +875,45 @@ ELDSightResult FLDSightGeometry::TracePrepared(const FVector& From, const FVecto
     const double RangeSquared = FMath::Square(FixedRangeCm > 0. ? FixedRangeCm : RadiusForHeights(From.Z, To.Z));
     const double DistanceSquared = FVector::DistSquared2D(From, To);
     if (DistanceSquared > RangeSquared) { return ELDSightResult::OutOfRange; }
-    return SegmentBlocked(From, To, SourceSupport, TargetSupport, DistanceSquared / RangeSquared)
-        ? ELDSightResult::Blocked : ELDSightResult::Visible;
+    // Every reverse-line query stays on this segment, inside the forward source cell's envelope.
+    if (Scene.IsValid()) { PrepareNativeScope(FVector2D(From)); }
+    if (TerrainBlocked(From, To, SourceSupport, TargetSupport, DistanceSquared / RangeSquared))
+    {
+        // P1-D 坡道视线对称: across walkable ground (a ramp, a stair, a slope) terrain hides a line only when it hides it
+        // both ways. The reverse eye judges the same segment at its own range fraction, capped at its range edge; the
+        // cheaper reverse test runs first, so a mutually hidden line never samples the ground profile.
+        const double ReverseRangeSquared = FMath::Square(FixedRangeCm > 0. ? FixedRangeCm : RadiusForHeights(To.Z, From.Z));
+        if (TerrainBlocked(To, From, TargetSupport, SourceSupport, FMath::Min(1., DistanceSquared / ReverseRangeSquared))
+            || !WalkableGround(From, To)) { return ELDSightResult::Blocked; }
+    }
+    return PropBlocked(From, To, SourceSupport, TargetSupport) ? ELDSightResult::Blocked : ELDSightResult::Visible;
+}
+
+bool FLDSightGeometry::WalkableGround(const FVector& From, const FVector& To, LDObservation::FWalkableBreak* OutBreak) const
+{
+    const bool bNativeGround = Scene.IsValid();
+    return LDObservation::WalkableProfile(From, To,
+        [this, bNativeGround](const FVector2D& Point, double LowZ, double HighZ, double& OutZ)
+        {
+            if (!bNativeGround) { FVector Normal; Terrain.Ground(Point, OutZ, Normal); return true; }
+            // The topmost support within the band, so a deck or roof overhead never joins two floors. The sphere rests on
+            // the nearer edge of a seam or nosing a ray would fall through; past a real edge it still finds nothing.
+            const FVector Lift(0, 0, WalkableProbeRadiusCm);
+            FHitResult Floor;
+            if (!Terrain.SweepScene(FVector(Point, HighZ + SightSurfaceOffsetCm) + Lift, FVector(Point, LowZ - SightSurfaceOffsetCm) + Lift,
+                FCollisionShape::MakeSphere(float(WalkableProbeRadiusCm)), Floor) || Floor.bStartPenetrating) { return false; }
+            OutZ = Floor.ImpactPoint.Z;
+            return true;
+        }, OutBreak);
+}
+
+bool FLDSightGeometry::WalkableConnection(const FVector& SourceFootCm, const FVector& TargetFootCm,
+    LDObservation::FWalkableBreak* OutBreak) const
+{
+    if (!IsValid() || !InBounds(SourceFootCm) || !InBounds(TargetFootCm)) { return false; }
+    FVector From, To; FHitResult SourceSupport, TargetSupport;
+    ResolveFoot(SourceFootCm, From, SourceSupport); ResolveFoot(TargetFootCm, To, TargetSupport);
+    return WalkableGround(From, To, OutBreak);
 }
 
 ELDSightResult FLDSightGeometry::Trace(const FVector& SourceFootCm, const FVector& TargetFootCm, double FixedRangeCm) const

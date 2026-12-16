@@ -459,8 +459,8 @@ bool GrowthTestReadFixture(FAutomationTestBase& Test, TSharedPtr<const FLDDemoCo
         Curve.XPStart == 0 && Curve.XPThresholds == ApprovedThresholds);
     bApproved &= Test.TestTrue(TEXT("Fixture carries MaxLevel 16 and three active slots"),
         Curve.MaxLevel == 16 && Curve.ActiveSlots == 3);
-    bApproved &= Test.TestTrue(TEXT("Fixture carries REWARD.PlayerXP 95 + 28/level and the level-gap factor 12% per level in [0.4, 1.6]"),
-        Tuning.PlayerXPBase == 95 && Tuning.PlayerXPPerLevel == 28 && Tuning.LevelGapXPStepBp == 1200
+    bApproved &= Test.TestTrue(TEXT("Fixture carries REWARD.PlayerXP 65 + 19/level and the level-gap factor 12% per level in [0.4, 1.6]"),
+        Tuning.PlayerXPBase == 65 && Tuning.PlayerXPPerLevel == 19 && Tuning.LevelGapXPStepBp == 1200
         && Tuning.LevelGapXPMinBp == 4000 && Tuning.LevelGapXPMaxBp == 16000);
     bApproved &= Test.TestTrue(TEXT("Fixture carries 3 opening points, 3 per level, 1 per overflow step of 1500 / 3000 / 4500 XP past level 16 and a 4 s safe window"),
         Tuning.OpeningPoints == 3 && Tuning.PointsPerLevel == 3 && Tuning.MaxLevelPoints == 1 && Tuning.MaxLevelPointsXP == 1500
@@ -560,13 +560,13 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     LDProgression::FRewardAmounts Reward;
     bGood &= GrowthTestReason(Test, TEXT("A level 1 contender kill"),
         LDProgression::ContenderKillReward(Approved.Parameters, MaxLevel, 1, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Level 1 contender kill XP"), Reward.XP, int64(95));
+    bGood &= Test.TestEqual(TEXT("Level 1 contender kill XP"), Reward.XP, int64(65));
     bGood &= GrowthTestReason(Test, TEXT("A level 10 contender kill"),
         LDProgression::ContenderKillReward(Approved.Parameters, MaxLevel, 10, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Level 10 contender kill XP"), Reward.XP, int64(347));
+    bGood &= Test.TestEqual(TEXT("Level 10 contender kill XP"), Reward.XP, int64(236));
     bGood &= GrowthTestReason(Test, TEXT("A level 16 contender kill"),
         LDProgression::ContenderKillReward(Approved.Parameters, MaxLevel, 16, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Level 16 contender kill XP"), Reward.XP, int64(515));
+    bGood &= Test.TestEqual(TEXT("Level 16 contender kill XP"), Reward.XP, int64(350));
     // REWARD.LevelGapXP: 12% per level of gap, clamped to [0.4, 1.6], rounded down.
     int64 Scaled = 0;
     const auto Gap = [&](int64 Base, uint8 Killer, uint8 Victim, int64 Expected)
@@ -591,18 +591,18 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     }
     bGood &= GrowthTestReason(Test, TEXT("A monster_scavenger kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_scavenger")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_scavenger XP"), Reward.XP, int64(16));
+    bGood &= Test.TestEqual(TEXT("monster_scavenger XP"), Reward.XP, int64(24));
     bGood &= GrowthTestReason(Test, TEXT("A monster_guardian kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_guardian")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_guardian XP"), Reward.XP, int64(96));
+    bGood &= Test.TestEqual(TEXT("monster_guardian XP"), Reward.XP, int64(128));
     bGood &= GrowthTestReason(Test, TEXT("A monster_advisor kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_advisor")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_advisor XP"), Reward.XP, int64(360));
+    bGood &= Test.TestEqual(TEXT("monster_advisor XP"), Reward.XP, int64(440));
     // #97/#345 camp growth (Review1-C: 12%): +12% of the base XP per stage that life spawned with, floored.
     for (const auto& [Monster, Stage, XP] : TArray<TTuple<const TCHAR*, uint8, int64>>{
-        {TEXT("monster_scavenger"), 3, 21}, {TEXT("monster_guardian"), 5, 153},
-        {TEXT("monster_advisor"), 10, 792}, {TEXT("monster_scavenger"), 10, 35},
-        {TEXT("monster_director"), 0, 650}, {TEXT("monster_director"), 6, 1118}, {TEXT("monster_property"), 10, 1430}})
+        {TEXT("monster_scavenger"), 3, 32}, {TEXT("monster_guardian"), 5, 204},
+        {TEXT("monster_advisor"), 10, 968}, {TEXT("monster_scavenger"), 10, 52},
+        {TEXT("monster_director"), 0, 780}, {TEXT("monster_director"), 6, 1341}, {TEXT("monster_property"), 10, 1716}})
     {
         bGood &= GrowthTestReason(Test, FString::Printf(TEXT("A stage %u %s kill"), Stage, Monster),
             LDProgression::MonsterKillReward(*Catalog, FName(Monster), Stage, Reward), ELDGrowthReason::None);
@@ -2430,7 +2430,7 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
 
     // Review1-C: a bounty assister also takes REWARD.BountyAssistXPPerPoint for every point of the victim's bounty pool.
     World->Tick(LEVELTICK_TimeOnly, .025f);
-    TestTrue(TEXT("The approved bounty assist XP is 95 per pool point"), Tuning.BountyAssistXPPerPoint == 95);
+    TestTrue(TEXT("The approved bounty assist XP is 65 per pool point"), Tuning.BountyAssistXPPerPoint == 65);
     FLDCommittedDeath Hunted = ContenderDeath(13, {A1, A2});
     Hunted.BountyAssisters = {A1};
     Mode->BountyDeaths.Add(Hunted.Key);
@@ -2447,16 +2447,16 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
         && Development->FindBuild(A1)->AwardedPoints - A1PointsBeforeHunt >= Tuning.AssistPoints + Tuning.BountyAssistPoints);
 
     // Review1-C 温和逆风追赶: the median and the approved steps.
-    TestTrue(TEXT("The approved catch-up: from 3 levels behind, +15% per level, capped at +45%"),
-        Tuning.CatchupXPMinLevelGap == 3 && Tuning.CatchupXPRatioPerLevelBp == 1500 && Tuning.CatchupXPRatioMaxBp == 4500);
+    TestTrue(TEXT("The approved catch-up: from 3 levels behind, +25% per level, capped at +75%"),
+        Tuning.CatchupXPMinLevelGap == 3 && Tuning.CatchupXPRatioPerLevelBp == 2500 && Tuning.CatchupXPRatioMaxBp == 7500);
     const uint8 Levels[] = {1, 4, 5, 9};
     TestEqual(TEXT("An even field takes the mean of its middle two levels, floored (4.5 - 1 = 3)"),
         LDProgression::LevelsBehindMedian(1, Levels), 3);
     TestEqual(TEXT("At or above the median nothing is behind"), LDProgression::LevelsBehindMedian(5, Levels), 0);
-    TestTrue(TEXT("2 behind pays nothing; 3, 4 and 5 behind pay +15%, +30%, +45%; 8 behind stays at the cap"),
-        LDProgression::CatchupXPBp(Tuning, 2) == 0 && LDProgression::CatchupXPBp(Tuning, 3) == 1500
-        && LDProgression::CatchupXPBp(Tuning, 4) == 3000 && LDProgression::CatchupXPBp(Tuning, 5) == 4500
-        && LDProgression::CatchupXPBp(Tuning, 8) == 4500);
+    TestTrue(TEXT("2 behind pays nothing; 3, 4 and 5 behind pay +25%, +50%, +75%; 8 behind stays at the cap"),
+        LDProgression::CatchupXPBp(Tuning, 2) == 0 && LDProgression::CatchupXPBp(Tuning, 3) == 2500
+        && LDProgression::CatchupXPBp(Tuning, 4) == 5000 && LDProgression::CatchupXPBp(Tuning, 5) == 7500
+        && LDProgression::CatchupXPBp(Tuning, 8) == 7500);
     // The others race ahead on map events; the victim, far below the median, takes the catch-up on his own map event and
     // camp kill: XP only (no field points), and none on a contender kill share.
     const auto Field = [&](const FGuid& Recipient, uint64 Serial, int64 GrantXP, FLDRewardReceipt& Out)
@@ -2478,12 +2478,12 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
         && Field(A1, 2, 6000, Ahead) && Field(A2, 3, 6000, Ahead))) { return false; }
     const int32 Behind = Growth->LevelsBehindMedian(Victim);
     const int64 CatchupBp = LDProgression::CatchupXPBp(Tuning, Behind);
-    TestTrue(FString::Printf(TEXT("The level-1 victim stands %d levels below the median and earns the capped +45%%"), Behind),
-        Behind >= 5 && CatchupBp == 4500);
+    TestTrue(FString::Printf(TEXT("The level-1 victim stands %d levels below the median and earns the capped +75%%"), Behind),
+        Behind >= 5 && CatchupBp == 7500);
     FLDRewardReceipt Caught;
     if (!TestTrue(TEXT("The victim's own map event is granted"), Field(Victim, 4, 100, Caught))) { return false; }
-    TestTrue(FString::Printf(TEXT("100 XP pays %lld: +45%% catch-up XP and no field points"), Caught.XPDelta),
-        Caught.XPDelta == 145 && Caught.FieldPoints == 0 && XP(Victim) == 145);
+    TestTrue(FString::Printf(TEXT("100 XP pays %lld: +75%% catch-up XP and no field points"), Caught.XPDelta),
+        Caught.XPDelta == 175 && Caught.FieldPoints == 0 && XP(Victim) == 175);
     FLDCommittedDeath OwnCamp;
     OwnCamp.Key = {Mode->MatchContext.LedgerMatch, {ELDVictimKind::CampMember, FGuid::NewGuid(), 1}};
     OwnCamp.CreditOwner = Victim;

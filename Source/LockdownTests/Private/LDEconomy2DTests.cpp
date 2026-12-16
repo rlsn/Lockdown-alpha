@@ -178,9 +178,9 @@ bool FLDEconomyHeadlineRewardsTest::RunTest(const FString& Parameters)
         return LDProgression::DrawFieldReward(Content, Build, Kind, 7, Grant, Scale) == ELDGrowthReason::None
             && Grant.Result == ELDFieldRewardResult::Points ? Grant.Points : -1;
     };
-    bool bGood = TestTrue(TEXT("Headline XP: flag 220, arena 400, escort 550, airdrop 220/380/550, Boss 800"),
-        P.Objective.FlagRewardXP == 220 && P.Objective.ArenaRewardXP == 400 && P.Objective.EscortRewardXP == 550
-        && P.AirdropRewardXPFor(0) == 220 && P.AirdropRewardXPFor(1) == 380 && P.AirdropRewardXPFor(2) == 550
+    bool bGood = TestTrue(TEXT("Headline XP: flag 300, arena 550, escort 680, airdrop 260/440/620, Boss 800"),
+        P.Objective.FlagRewardXP == 300 && P.Objective.ArenaRewardXP == 550 && P.Objective.EscortRewardXP == 680
+        && P.AirdropRewardXPFor(0) == 260 && P.AirdropRewardXPFor(1) == 440 && P.AirdropRewardXPFor(2) == 620
         && Content.Monsters.Last().Id == Content.Boss.Id && Content.Monsters.Last().RewardXP == 800);
     bGood &= TestTrue(TEXT("Headline points: flag 2, escort 4, Boss 2, a point orb 1, the arena floor 2, commissions 2 / 1"),
         Points(ELDFieldRewardKind::MiniFlagOffer) == 2 && Points(ELDFieldRewardKind::Escort) == 4 && Points(ELDFieldRewardKind::BossKill) == 2

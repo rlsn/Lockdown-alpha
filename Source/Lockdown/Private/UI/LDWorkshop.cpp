@@ -3412,6 +3412,21 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
                 const float X=ChipX+4.f*U;
                 float End=float(Row.Max.X)-14.f*U;
                 const float Mid=float(Row.Min.Y)+46.f*U;
+                // P1-E: a further copy's 折算 badge (FCraftSlotPreview::Fold) takes the row's very end, in the fold amber.
+                const FString FoldText=Change->Fold();
+                if(!FoldText.IsEmpty())
+                {
+                    const FSlateFontInfo FoldFont=Face(EFace::Bold,14.f,F);
+                    const FLinearColor FoldInk=CardInk(LDHUD::ECardInk::Fold);
+                    const float FoldW=WidthOf(FoldText,FoldFont)+12.f*U;
+                    if(End-FoldW>X)
+                    {
+                        const FBox2D FoldChip(FVector2D(End-FoldW,Row.Min.Y+36.f*U),FVector2D(End,Row.Min.Y+56.f*U));
+                        Glass::Rim(P,FoldChip,U,1.f,FoldInk.CopyWithNewOpacity(.6f),10.f);
+                        P.Text(FoldText,FoldChip.GetCenter(),FoldFont,FoldInk,FVector2D(.5,.5));
+                        End-=FoldW+8.f*U;
+                    }
+                }
                 if(!Change->RecipeChange.IsEmpty())
                 {
                     const float Room=(End-X)*(bDragging||Change->Impact.IsEmpty()?1.f:.55f);

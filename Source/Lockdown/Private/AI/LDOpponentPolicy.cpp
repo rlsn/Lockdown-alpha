@@ -2851,7 +2851,14 @@ FErrand ChooseErrand(const FContext& C)
     }
     if (Close) { return FErrand{EErrand::Engage, TNumericLimits<double>::Max(), Close, nullptr}; }
     // Review1-C: a camp member nearly finished is not left for a rival out of reach.
-    if (Rival && !FinishingCamp(C)) { Offer(EErrand::Engage, RivalRate, nullptr, Rival); }
+    if (Rival && !FinishingCamp(C))
+    {
+        // 先手交战: a rival inside the acquisition radius worth opening on (a positive expectation) is a step from reach and
+        // would close on a body walking off to a camp, so the camp's rate is not what turning away earns: he goes before the
+        // farm. The arena and the loose box still weigh against him by rate, and every later errand still has to beat the farm.
+        if (Best.Kind == EErrand::None) { Best = FErrand{EErrand::Engage, FMath::Max(RivalRate, Best.Rate), Rival, nullptr}; }
+        else { Offer(EErrand::Engage, RivalRate, nullptr, Rival); }
+    }
     if (C.State.VisitEngagedAtMs != 0) { return Best; }
 
     if (const FLDOpponentPOI* Drop = C.AirdropTarget())
@@ -2864,8 +2871,13 @@ FErrand ChooseErrand(const FContext& C)
                 if (Land >= Public.FieldNowMs) { Time = FMath::Max(Time, double(Land - Public.FieldNowMs)); break; }
             }
         }
+        // Review1-E: the head prize also carries AIRDROP.MoveSpeedSec of AIRDROP.MoveSpeedRatio (a share of the base speed,
+        // additive to the own); the walking time it saves afterwards is valued at the farm rate, as FightRate values a respawn wait.
+        const double OwnSpeed = ToDouble(C.Self.Attributes.MoveSpeedCmPerSec);
+        const double SavedWalkMs = OwnSpeed > 0 ? double(P.AirdropMoveSpeedMs) * double(P.AirdropMoveSpeedBp) / 10000.
+            * ToDouble(P.MoveSpeedCmPerSec.Base) / OwnSpeed : 0.;
         Offer(EErrand::Airdrop, (double(P.AirdropRewardXPFor(LDCampGrowth::FieldSegment(P, Public.FieldNowMs)))
-            + double(P.AirdropRewardPoints) * Point) / FMath::Max(1., Time), Drop, nullptr);
+            + double(P.AirdropRewardPoints) * Point + SavedWalkMs * FarmRate) / FMath::Max(1., Time), Drop, nullptr);
     }
     if (Goal && View.Kind == ELDObjectiveKind::MiniFlag)
     {

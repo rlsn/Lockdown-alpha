@@ -60,7 +60,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDControlFeelKnockbackOrderHoldTest, "Lockdown
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 // P1-A: a spatial order a push left unplannable waits mid-air, then is tried in the first pass after the landing; an intent
-// older than the fresh window is refused instead of executed late.
+// older than the fresh window is dropped instead of executed late, even when the body lands on that same step.
 bool FLDControlFeelKnockbackOrderHoldTest::RunTest(const FString& Parameters)
 {
     using namespace LDOrderRules;
@@ -69,8 +69,12 @@ bool FLDControlFeelKnockbackOrderHoldTest::RunTest(const FString& Parameters)
         AirborneOrderStep(true, Since, Since) == EAirborneOrder::Hold
         && AirborneOrderStep(true, Since, Since + KnockbackOrderFreshMs) == EAirborneOrder::Hold);
     TestTrue(TEXT("Landed: the newest held order is tried in that same pass"), AirborneOrderStep(false, Since, Since + 1) == EAirborneOrder::Retry);
-    TestTrue(TEXT("Still in the air past the window: it is tried (and refused) instead of waiting on"),
-        AirborneOrderStep(true, Since, Since + KnockbackOrderFreshMs + 1) == EAirborneOrder::Retry);
+    TestTrue(TEXT("Still in the air past the window: it expires instead of waiting on"),
+        AirborneOrderStep(true, Since, Since + KnockbackOrderFreshMs + 1) == EAirborneOrder::Expired);
+    TestTrue(TEXT("Held 349 ms, landing on that step: admitted"), AirborneOrderStep(false, Since, Since + 349) == EAirborneOrder::Retry);
+    TestTrue(TEXT("Held 351 ms, landing on that step: expired, never admitted late"),
+        AirborneOrderStep(false, Since, Since + 351) == EAirborneOrder::Expired);
+    TestTrue(TEXT("A clock behind the hold is no fresh window"), AirborneOrderStep(false, Since, Since - 1) == EAirborneOrder::Expired);
     TestTrue(TEXT("Only an order at most the window old is fresh"), AirborneOrderFresh(Since, Since + KnockbackOrderFreshMs)
         && !AirborneOrderFresh(Since, Since + KnockbackOrderFreshMs + 1) && !AirborneOrderFresh(Since, Since - 1));
     return true;

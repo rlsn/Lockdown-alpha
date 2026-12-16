@@ -63,10 +63,11 @@ namespace LDOrderRules
     // P1-A knockback hold: a spatial order its body cannot plan while a push carries it through the air (the knockback's root
     // motion, or the fall it leaves the body in) is neither refused nor steered mid-air: it waits as the pending request,
     // tried again in the first Actions phase after the body stands again, unless it waited longer than KnockbackOrderFreshMs
-    // since it first could not plan (an older intent is refused as before). A newer order replaces it (newest pending).
-    // Hold while still airborne and fresh; Retry once landed (or once stale, which refuses it on the planning failure).
+    // since it first could not plan. A newer order replaces it (newest pending).
+    // The window is judged first: past it the held order Expired (dropped with a KnockedBack refusal, even on the very step
+    // the body lands, so an intent older than the window never runs late); within it Retry once landed, else Hold.
     constexpr int64 KnockbackOrderFreshMs = 350;
-    enum class EAirborneOrder : uint8 { Hold, Retry };
+    enum class EAirborneOrder : uint8 { Hold, Retry, Expired };
     LOCKDOWN_API bool AirborneOrderFresh(int64 HeldSinceMs, int64 NowMs);
     LOCKDOWN_API EAirborneOrder AirborneOrderStep(bool bAirborne, int64 HeldSinceMs, int64 NowMs);
     // P1-B 地面投掷超射程规则 (拍板项 1): what a ground-point skill aimed at PointCm from FootCm does, the one rule the server's

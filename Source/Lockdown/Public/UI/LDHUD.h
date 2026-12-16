@@ -616,6 +616,16 @@ private:
     LDHUD::FRimTetherWatch RimWatch;
     FVector RimSnapFeet=FVector::ZeroVector,RimSnapCentre=FVector::ZeroVector;
     double RimSnapAt=-1.;
+    // P1-B legal ground: the own ground-cast preview's last landings (LDHUD::PreviewGroundLanding), each kept while its foot,
+    // its aim and its reach hold within a couple of centimetres: the aim rings', an unpinned or pinned wall line's, and the
+    // quick tap's mark.
+    struct FLandingMemo
+    {
+        FVector Foot=FVector::ZeroVector,Aim=FVector::ZeroVector,At=FVector::ZeroVector;
+        double ReachCm=-1.;
+    };
+    mutable FLandingMemo AimLanding,LineLanding,TapLanding;
+    FVector LegalLandingOf(FLandingMemo& Memo,const class ALDCharacter& Self,const FVector& Foot,const FVector& Aim,double ReachCm) const;
     TWeakObjectPtr<class UAudioComponent> RimLoop;
     float StageBeat=0.f,StagePreCover=0.f;
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).

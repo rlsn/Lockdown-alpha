@@ -815,13 +815,14 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     for (const FLDDemoEffectDefinition& Effect : Values->Effects)
     {
         const auto Cm=[](const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; };
-        // A wall's blocker runs its length plus its half thickness at each end (ShapeBagBlocker).
+        // A wall's blocker runs its length plus its half thickness at each end (ShapeBagBlocker), grown by 越杀越大 and held to
+        // its cap as the release raises it (GrownBagOf).
         if (Effect.GetOp()==ELDDemoEffectOp::Tape)
         { View.TapeLengthCm=FMath::Max(View.TapeLengthCm,int32(FMath::RoundToDouble(Cm(Effect.DistanceCm)))); }
         else if (Effect.GetOp()==ELDDemoEffectOp::Bag && Effect.ExtraDistanceCm.Numerator>0)
         {
-            View.WallLengthCm=FMath::Max(View.WallLengthCm,
-                int32(FMath::RoundToDouble(Cm(Effect.ExtraDistanceCm)+Cm(Effect.DistanceCm)*2.)));
+            View.WallLengthCm=FMath::Max(View.WallLengthCm,int32(FMath::RoundToDouble(
+                GrownBagOf(Effect,Geometry.GrowScale,Terms.WallLengthCap).WholeLengthCm())));
         }
     }
     // The owner's card text reads what this release would do now: its damage factors and its hasted cooldown.

@@ -986,15 +986,26 @@ bool ULDNavigationComponent::ProcessAuthorityOrders(const FLDGameplayWritePermit
     // and no non-Shift Direct request still waits for Combat's verdict on the steps sent before it.
     if (AwaitedDirect.IsEmpty()) { AdvanceQueue(*Mode); }
     // P1-A knockback hold: a held order waits while its body is off its feet from the push, then goes in the first pass after
-    // it stands again (or once stale), without the activation throttle.
+    // it stands again, without the activation throttle. Its window is judged first: a held order past it is dropped with a
+    // KnockedBack refusal (a refused step, so a queue behind it moves on), even on the step its body lands.
     bool bHeldAirborne=false;
     if (PendingOrder && PendingOrder->bAirborneHold)
     {
         const auto* Holder=Controller();
         const auto* HeldBody=Holder?Cast<ALDCharacter>(Holder->GetPawn()):nullptr;
         const auto* HeldMove=HeldBody?Cast<ULDCharacterMovementComponent>(HeldBody->GetCharacterMovement()):nullptr;
-        bHeldAirborne=LDOrderRules::AirborneOrderStep(HeldMove && HeldMove->IsKnockbackAirborne(),PendingOrder->AirborneSinceMs,
-            Mode->GetAuthorityNowMs())==LDOrderRules::EAirborneOrder::Hold;
+        const LDOrderRules::EAirborneOrder HeldStep=LDOrderRules::AirborneOrderStep(HeldMove && HeldMove->IsKnockbackAirborne(),
+            PendingOrder->AirborneSinceMs,Mode->GetAuthorityNowMs());
+        if (HeldStep==LDOrderRules::EAirborneOrder::Expired)
+        {
+            const FPendingOrder LateHeld=MoveTemp(PendingOrder.GetValue());
+            PendingOrder.Reset();
+            UE_LOG(LogLDNav,Display,TEXT("LD_NAV_KNOCKBACK_HOLD_EXPIRED order=%u kind=%u"),LateHeld.Request.Identity.Order,
+                uint32(LateHeld.Request.Kind));
+            Reply(LateHeld.Request,ELDOrderStatus::Rejected,ELDOrderFailure::KnockedBack,true);
+            SettleStep(ELDOrderFailure::KnockedBack);
+        }
+        bHeldAirborne=HeldStep==LDOrderRules::EAirborneOrder::Hold;
     }
     if (PendingOrder && !bHeldAirborne && Mode->GetAuthorityNowMs()>=PendingOrder->NotBeforeMs
         && (PendingOrder->bStop || PendingOrder->bAirborneHold || Book.ActivationDue(Mode->GetAuthorityNowSeconds()))
@@ -1141,6 +1152,20 @@ bool ULDNavigationComponent::ActivatePending(ALDGameMode& Mode, const FLDGamepla
             return true;
         }
     }
+    else
+    {
+        // A held order goes in only within its window (Advance drops a late one first; this keeps admission to the same rule).
+        const auto* Landed=PC?Cast<ALDCharacter>(PC->GetPawn()):nullptr;
+        const auto* LandedMove=Landed?Cast<ULDCharacterMovementComponent>(Landed->GetCharacterMovement()):nullptr;
+        if (LDOrderRules::AirborneOrderStep(LandedMove && LandedMove->IsKnockbackAirborne(),Next.AirborneSinceMs,Mode.GetAuthorityNowMs())
+            ==LDOrderRules::EAirborneOrder::Expired)
+        {
+            UE_LOG(LogLDNav,Display,TEXT("LD_NAV_KNOCKBACK_HOLD_EXPIRED order=%u kind=%u"),Next.Request.Identity.Order,uint32(Next.Request.Kind));
+            Reply(Next.Request,ELDOrderStatus::Rejected,ELDOrderFailure::KnockedBack,true);
+            SettleStep(ELDOrderFailure::KnockedBack);
+            return true;
+        }
+    }
     Book.ArmActivation(Mode.GetAuthorityNowSeconds(),OrderQueryIntervalSeconds);
     FActiveOrder Admitted;
     Admitted.Request=Next.Request;
@@ -1182,7 +1207,8 @@ bool ULDNavigationComponent::ActivatePending(ALDGameMode& Mode, const FLDGamepla
         // being refused, at most LDOrderRules::KnockbackOrderFreshMs from its first refusal; nothing steers the body meanwhile.
         const int64 NowMs=Mode.GetAuthorityNowMs();
         const int64 HeldSinceMs=Next.bAirborneHold?Next.AirborneSinceMs:NowMs;
-        const bool bAirborneHold=!bVoluntaryDash && Move && Move->IsKnockbackAirborne() && LDOrderRules::AirborneOrderFresh(HeldSinceMs,NowMs);
+        const bool bAirborneHold=!bVoluntaryDash && Move && LDOrderRules::AirborneOrderStep(Move->IsKnockbackAirborne(),HeldSinceMs,NowMs)
+            ==LDOrderRules::EAirborneOrder::Hold;
         if (bPlanFailure && (bVoluntaryDash || bAirborneHold))
         {
             // Retain spatial orders (including out-of-range AttackUnit/CastUnit whose Plan() maps to NoCompletePath)

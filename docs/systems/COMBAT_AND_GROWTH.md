@@ -64,9 +64,12 @@
   服务器的自身圈、冲击落地、区域、弹道与 C-12 落点预告，本人所有者视图 `FLDCombatEntryView::AreaRadiusCm` / `ZoneRadiusCm` / `ProjectileRadiusCm`，
   以及公开施法外观（`ALDCombatDirector::PublicCastLook` → `LDCastLook::ComposeWithRadii`：自身的 `ReachCm`、投掷与弹道的 `WidthCm`）都读这一结果，不再各自重算；
   自动化 `Lockdown.Rules.Combat.ReleaseGeometry` 断言四种投送在带越杀越大层数与区域牌时预览 = 危险框 = 实际命中（< 1 cm）。
+  技能留下的造物同乘这份越杀越大（`FLDReleaseGeometry::GrowScale`）：地雷 `contact_trap` 的触发圈与爆炸半径（多雷并排间距随之放大，触发圈仍相切），
+  书包 / 墙的厚度、爆炸半径与墙身（`ALDCombatDirector::GrownBagOf`，`PlaceBag` 与所有者视图 `WallLengthCm` 共用），墙长放大后仍守下面的筑墙总长上限；
+  断言见 `Lockdown.Rules.Combat.ReleaseGeometry`（地雷）与 `Lockdown.Rules.Combat.WallLengthCap`（预览墙长 = 实际立起的墙）。
   地面冲击整圈同伤：旧 `outer_ratio`（内外圈等大、从未生效）已从数据、导入与规则中删除，`inner_radius` 只剩落点预告的内圈标记。
 - **筑墙长度上限**（P1-C，`SKILL.WallLengthCap` 1.35）：墙的总长（墙身加两端各一个厚度，与阻挡体一致）随区域增长最多到合成时总长的 1.35 倍
-  （筑墙 500 cm → 675 cm；`LDCombatSourceRules::WallLengthCap` / `CapWallLength`，`ScaleReleaseArea` 与释放时的地头蛇都守这条线，超出只缩墙身，厚度与爆炸半径照常增长），
+  （筑墙 500 cm → 675 cm；`LDCombatSourceRules::WallLengthCap` / `CapWallLength`，`ScaleReleaseArea`、释放时的地头蛇与越杀越大都守这条线，超出只缩墙身，厚度与爆炸半径照常增长），
   防止叠满区域封死整条街；所有者视图的 `WallLengthCm` 与构筑页预览读同一结果。
 - **重招亮牌承诺窗**（Phase 2C，`LDCastLook::HeavyMoveOf`、`LDCombatSourceRules::ApplyCommitWindow`，`COMBAT.Commit*`）：重招 = 任意王牌·E 释放、
   显式硬控 / 抓投（眩晕、落点中心眩晕、换位、拴绳），或推 / 拉至少 `COMBAT.CommitDisplaceCm` 320 cm（Review1-A：与表现层的
@@ -206,7 +209,7 @@
 - **破防**：每层减去 max(`COMBAT.BreachPerStack`, `COMBAT.BreachResistRatio` × 目标抗性)（`LDCombatKeywords::BreachPerStackP2`）。
 - **大锤与先上手同装**：大锤的转换比例与追加打击比例都乘 `CARDS.MalletHandsShare`，不封顶。两张同装时它们的公式行与伤害拆解挂琥珀「折算 ×25%」角标（P1-E，`LDHUD::FoldBadge`）；同名牌第 2 张起的叠加行同样挂「折算 ×65%」。
 - **扎手**：反伤固定比例每张相加，铁刺猬按抗性的部分多张只算一次（取最大的一份）；营地野怪持有时，整份反伤再乘 `CAMP.ThornsShare`（1/3，营地调整 v3），参赛者不受影响。
-- **野怪数值**（审计包第 16、17 项，营地调整 v2、v3 修订）：准中野及以上营地生命为原来的 3 倍（远古攻击 ×1.5 已在 v3 撤回，仍为 182）；小野生命 120，准中野攻击 20、中野攻击 35；击杀 XP：小野 16、准中野 60、中野 96、准大野 125、大野 360、远古 650（中野及以上原为原值 ×2；Review1-C 把准大野 150、大野 450、远古 810 下调到现值）；营地每成长阶段经验 +12%（Review1-C；Phase 2D 15%，原 25%）。落后中位等级 3 级起的选手另有纯 XP 的逆风追赶（见 [成长事务](GROWTH_TRANSACTIONS.md)）。Boss 生命与攻击不变，最后一击 800 XP + 2 属性点（Phase 2D）。
+- **野怪数值**（审计包第 16、17 项，营地调整 v2、v3 修订）：准中野及以上营地生命为原来的 3 倍（远古攻击 ×1.5 已在 v3 撤回，仍为 182）；小野生命 120，准中野攻击 20、中野攻击 35；击杀 XP：小野 24、准中野 84、中野 128、准大野 155、大野 440、远古 780（中野及以上原为原值 ×2；Review1-C 把准大野 150、大野 450、远古 810 下调到 125、360、650，收口包再把六档上调到现值）；营地每成长阶段经验 +12%（Review1-C；Phase 2D 15%，原 25%）。落后中位等级 3 级起的选手另有纯 XP 的逆风追赶（见 [成长事务](GROWTH_TRANSACTIONS.md)）。Boss 生命与攻击不变，最后一击 800 XP + 2 属性点（Phase 2D）。
 
 ## 自己的命中与自己的摆件
 

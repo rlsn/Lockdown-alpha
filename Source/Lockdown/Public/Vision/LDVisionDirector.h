@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Templates/Function.h"
 #include "GameFramework/Actor.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Navigation/LDNavigationComponent.h"
@@ -25,6 +26,23 @@ enum class ELDObservedResolve : uint8 { Resolved, TargetUnavailable, ObserverUna
 namespace LDObservation
 {
     LOCKDOWN_API double HeightRadiusScale(const FLDDemoVisionRangeParameters& Parameters, double SourceGroundZ, double TargetGroundZ);
+    // P1-D 坡道视线对称: two supporting points are joined by walkable ground when the ground under the straight line between
+    // them is walkable slope (no steeper than the body's walkable floor angle) and steps: every run of steeper ground
+    // (a riser, a sloped face) rises or drops by at most one step, MaxStepHeight plus the movement's floor-distance
+    // tolerance. A cliff, a platform lip or a wall top breaks it. Samples lie so densely that the steepest walkable
+    // slope rises at most MaxStepHeight between neighbours; steeper pieces are bisected down to 2 cm, so several short
+    // treads between two samples count as separate steps.
+    // GroundAt returns the support at Point within [LowZ, HighZ], false when there is none.
+    struct FWalkableBreak
+    {
+        // Where the profile stopped: the sample, the height before it and, when there was support, its height.
+        FVector2D Point = FVector2D::ZeroVector;
+        double PreviousZ = 0, Z = 0;
+        bool bSupported = false;
+    };
+    LOCKDOWN_API bool WalkableProfile(const FVector& FromGround, const FVector& ToGround,
+        TFunctionRef<bool(const FVector2D& Point, double LowZ, double HighZ, double& OutZ)> GroundAt,
+        FWalkableBreak* OutBreak = nullptr);
     // Keeps the schedule's phase across ordinary late frames; after a stall it skips the missed intervals instead
     // of replaying them, so a caller samples the current pose once.
     inline int64 NextSampleDue(int64 NowMs, int64 DueMs, int64 PeriodMs, bool bStarted)
@@ -85,6 +103,9 @@ struct FLDObservedTarget
 // the observer's virtual eye to the target ground. Downhill terrain exempts only the connected departure plane's
 // near-foot blind spot; subsequent terrain and ordinary props retain actual occlusion. No mesh identity or
 // quantized world-height tier grants sight.
+// Terrain occlusion is mutual between two feet joined by walkable ground (LDObservation::WalkableProfile: a ramp, a
+// stair or a walkable slope): a line terrain hides only one way is visible both ways, each within its own range. Across a
+// cliff or platform lip the high side keeps its one-way view; prop occlusion is never made mutual.
 class LOCKDOWN_API FLDSightGeometry
 {
 public:
@@ -111,6 +132,11 @@ public:
     const FBox2D& CoverageBounds() const { return CoverageWorldBounds; }
     bool InBounds(const FVector& FootCm) const;
     ELDSightResult Trace(const FVector& SourceFootCm, const FVector& TargetFootCm, double FixedRangeCm = 0.) const;
+    // Whether the two feet's supports are joined by walkable ground, the condition under which Trace makes terrain
+    // occlusion mutual (LDObservation::WalkableProfile). False for an invalid sight or a point off the ground; OutBreak
+    // then tells where the profile stopped (diagnostics only).
+    bool WalkableConnection(const FVector& SourceFootCm, const FVector& TargetFootCm,
+        LDObservation::FWalkableBreak* OutBreak = nullptr) const;
     // Skill reach (APP_SPEC §3 技能不看高低): heights never matter, only walls. The line keeps eye height over the walkable
     // ground it crosses (ground, ramps, platforms and cliffs are never walls); a view blocker standing anywhere on it blocks.
     // No sight radius: the skill's own range bounds it.
@@ -145,8 +171,16 @@ public:
     // #198 session D: marks every coverage cell whose centre lies within the disk (a spectator's arena permission).
     void AddDisk(const FVector& CentreCm, double DiskRadiusCm, TArray<uint8>& InOutBits) const;
 private:
-    bool SegmentBlocked(const FVector& From, const FVector& To,
+    // Terrain occlusion of Source's eye toward Target's ground, then prop occlusion of the same line; native terrain
+    // queries use the scope PrepareNativeScope prepared for the traced line's forward source.
+    bool TerrainBlocked(const FVector& From, const FVector& To,
         const FHitResult& SourceSupport, const FHitResult& TargetSupport, double DistanceFractionSquared) const;
+    bool PropBlocked(const FVector& From, const FVector& To,
+        const FHitResult& SourceSupport, const FHitResult& TargetSupport) const;
+    bool WalkableGround(const FVector& From, const FVector& To, LDObservation::FWalkableBreak* OutBreak = nullptr) const;
+    // Native walkable-ground samples sweep a sphere this wide down onto the support, so a seam between floor pieces or a
+    // stair nosing the body's foot rests across never reads as a drop.
+    static constexpr double WalkableProbeRadiusCm = 10.;
     ELDSightResult TracePrepared(const FVector& From, const FVector& To,
         const FHitResult& SourceSupport, const FHitResult& TargetSupport, double FixedRangeCm = 0.) const;
     void ResolveFoot(const FVector& Foot, FVector& Ground, FHitResult& Support) const;

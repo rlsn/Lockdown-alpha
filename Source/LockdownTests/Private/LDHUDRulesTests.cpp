@@ -5000,5 +5000,24 @@ bool FLDHUDFoldBadgeTest::RunTest(const FString& Parameters)
     for(const FString& Piece:LDHUD::WrapFormulaLine(TEXT("  第三拳伤害 +1% · 已和先出手同装【折算 ×25% → 每 1% +0.5%】 · 最多 +60%"),24.f,Count))
     {bWhole|=Piece.Contains(TEXT("【折算 ×25% → 每 1% +0.5%】"));}
     TestTrue(TEXT("A wrapped line keeps the badge whole"),bWhole);
+    // The build page's pre-pick row: a further copy's changes open with the badge, which the row draws at its end in the fold
+    // amber (FCraftSlotPreview::Fold); a card that adds whole, or a slot that refuses it, shows none.
+    {
+        const FString Badge=LDHUD::FoldBadge(6500);
+        LDHUD::FCraftSlotPreview Folded;
+        Folded.Key=TEXT("Q");
+        Folded.Fit=LDHUD::ECraftFit::Fits;
+        Folded.Changes={Badge,TEXT("伤害 45 → 75")};
+        TestEqual(TEXT("The pre-pick row's end shows the copy's 折算 badge"),Folded.Fold(),Badge);
+        TestTrue(TEXT("Its line still opens its changes with the badge"),Folded.Line().Contains(Badge+TEXT(" · 伤害 45 → 75")));
+        const TArray<LDHUD::FCardRun> RowRuns=LDHUD::FormulaRuns(Folded.Fold());
+        TestTrue(TEXT("The row's badge is one fold-amber run"),RowRuns.ContainsByPredicate([&Badge](const LDHUD::FCardRun& Run)
+            {return Run.Ink==LDHUD::ECardInk::Fold&&Run.Text==Badge;}));
+        LDHUD::FCraftSlotPreview Whole=Folded;
+        Whole.Changes={TEXT("伤害 45 → 75")};
+        LDHUD::FCraftSlotPreview Refused=Folded;
+        Refused.Fit=LDHUD::ECraftFit::Refused;
+        TestTrue(TEXT("A whole copy or a refusing slot draws no badge"),Whole.Fold().IsEmpty()&&Refused.Fold().IsEmpty());
+    }
     return true;
 }

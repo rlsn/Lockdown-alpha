@@ -62,10 +62,18 @@ bool FLDMapTraversalAuditTest::RunTest(const FString& Parameters)
     {
         if(++Listed>12){break;}
         const auto Row=Value->AsObject();const auto& From=Row->GetArrayField(TEXT("from"));const auto& To=Row->GetArrayField(TEXT("to"));
-        AddInfo(FString::Printf(TEXT("One-way ramp sight (%g, %g, %g) -> (%g, %g, %g): forward %d, backward %d; at one common range %d / %d. See MapTraversalAudit/Native.json."),
+        AddInfo(FString::Printf(TEXT("One-way ramp sight (%g, %g, %g) -> (%g, %g, %g): forward %d, backward %d; at one common range %d / %d; walkable connection %s. See MapTraversalAudit/Native.json."),
             From[0]->AsNumber(),From[1]->AsNumber(),From[2]->AsNumber(),To[0]->AsNumber(),To[1]->AsNumber(),To[2]->AsNumber(),
             int32(Row->GetNumberField(TEXT("forward"))),int32(Row->GetNumberField(TEXT("backward"))),
-            int32(Row->GetNumberField(TEXT("forward_common_range"))),int32(Row->GetNumberField(TEXT("backward_common_range")))));
+            int32(Row->GetNumberField(TEXT("forward_common_range"))),int32(Row->GetNumberField(TEXT("backward_common_range"))),
+            Row->GetBoolField(TEXT("walkable_connection"))?TEXT("yes"):TEXT("no")));
+        if(Row->HasField(TEXT("walkable_break")))
+        {
+            const auto& At=Row->GetArrayField(TEXT("walkable_break"));
+            AddInfo(FString::Printf(TEXT("  walkable profile stopped at (%g, %g, %g) from height %g (%s)."),
+                At[0]->AsNumber(),At[1]->AsNumber(),At[2]->AsNumber(),Row->GetNumberField(TEXT("walkable_break_previous_z")),
+                Row->GetBoolField(TEXT("walkable_break_supported"))?TEXT("a step too tall"):TEXT("no support within a step")));
+        }
     }
     TestTrue(TEXT("High-low walkable connections were sampled for two-way sight"),Report->GetNumberField(TEXT("ramp_sight_pairs"))>0);
     TestTrue(TEXT("Coastal high-low connections were sampled for two-way sight"),Report->GetNumberField(TEXT("ramp_sight_coastal_pairs"))>0);

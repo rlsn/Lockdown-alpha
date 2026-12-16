@@ -218,8 +218,8 @@ bool FLDFieldActsEscortDockTest::RunTest(const FString& Parameters)
     if (!Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
     const double Min = Cm(P.Objective.EscortDockMinCm), Max = Cm(P.Objective.EscortDockMaxCm), Sep = Cm(P.Objective.EscortRouteSeparationCm);
-    bool bGood = TestTrue(TEXT("Approved: a 55 s box, a dock 40-55 m walk away, routes 4 m apart, 2 orbs when it breaks"), P.Objective.EscortMs == 55000
-        && Min == 4000. && Max == 5500. && Sep == 400. && P.Objective.EscortPoints == 4 && P.Objective.EscortRewardXP == 550
+    bool bGood = TestTrue(TEXT("Approved: a 55 s box, a dock 40-55 m walk away, routes 4 m apart, 680 XP, 2 orbs when it breaks"),
+        P.Objective.EscortMs == 55000 && Min == 4000. && Max == 5500. && Sep == 400. && P.Objective.EscortPoints == 4 && P.Objective.EscortRewardXP == 680
         && P.Objective.EscortOrbs == 3 && P.Objective.EscortExpireOrbs == 2);
     const double PushMin = Cm(P.Objective.EscortDockPushMinCm), PushMax = Cm(P.Objective.EscortDockPushMaxCm);
     const double PushStep = Cm(P.Objective.EscortDockPushStepCm), Core = Cm(P.Objective.EscortDockCoreClearCm), Radius = Cm(P.TurfDeliveryRadiusCm);
@@ -285,6 +285,69 @@ bool FLDFieldActsEscortDockTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("Six detour aims, nearest first, either side of the midpoint"), Aims.Num() == 6
         && FMath::IsNearlyEqual(FVector::Dist2D(Aims[0], FVector(2500, 0, 0)), 2. * Sep, 1.)
         && FMath::IsNearlyEqual(FVector::Dist2D(Aims[5], FVector(2500, 0, 0)), 5. * Sep, 1.) && Aims[0].Y * Aims[1].Y < 0.);
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDFieldActsDockEvictsStockTest, "Lockdown.Rules.DemoRest.Acts.DockEvictsStock",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDFieldActsDockEvictsStockTest::RunTest(const FString& Parameters)
+{
+    using namespace LDFieldActsTesting;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!Approved(*this, Catalog)) { return false; }
+    const FLDDemoContentParameters& P = Catalog->Get().Parameters;
+    FLDLockerState State;
+    FString Error;
+    TArray<LDFieldPacing::FPoint> Points;
+    for (int32 Index = 0; Index < 6; ++Index) { Points.Add({FName(*FString::Printf(TEXT("locker_%d"), Index)), FVector(900. * Index, 0, 0)}); }
+    if (!TestTrue(TEXT("The lockers begin"), State.Begin(P, Points, 5, Error) && State.Lockers.Num() >= 2)) { AddError(Error); return false; }
+    const FLDLockerState::FLocker Stocked = State.Lockers[0];
+    const FName DockId = Stocked.Point.Id;
+    // The F3 window (announce to close) meets the stock: from just before it comes out to the middle of its stay.
+    const int64 FromT = Stocked.AppearT - 1000, ToT = Stocked.AppearT + (Stocked.LeaveT - Stocked.AppearT) / 2;
+    bool bGood = TestTrue(TEXT("The dock point is stocked during the F3 window"), State.StockedOverlaps(DockId, FromT, ToT));
+
+    // 方案 A (the telemetry case): the only in-band locker is stocked during F3. The dock screening keeps it, so it is drawn
+    // instead of the out-of-band fallback.
+    const auto DockOf = [](FName Id, double Path) { LDFieldEscort::FDock Out; Out.Id = Id; Out.PathCm = Path; Out.bClear = true; Out.bTwoRoutes = true; return Out; };
+    const double Min = Cm(P.Objective.EscortDockMinCm), Max = Cm(P.Objective.EscortDockMaxCm);
+    const TArray<LDFieldEscort::FDock> Docks = {DockOf(TEXT("locker_near"), Min - 400.), DockOf(DockId, (Min + Max) / 2.),
+        DockOf(TEXT("locker_far"), Max + 2700.)};
+    bool bFallback = true;
+    bGood &= TestTrue(TEXT("The stocked in-band locker is the dock, no fallback"),
+        LDFieldEscort::PickDock(Docks, Min, Max, 7, bFallback) == 1 && !bFallback);
+
+    // The dock evicts that stock; the other stocks, an opened one and the cold locker stay.
+    const LDFieldPacing::FPoint ColdAtDock = {DockId, Stocked.Point.PositionCm};
+    State.AddCold(ColdAtDock, ToT + 1000, ToT + 41000);
+    State.Lockers[1].bOpened = true;
+    const FName OpenedId = State.Lockers[1].Point.Id;
+    const int32 Before = State.Lockers.Num();
+    TArray<FLDLockerState::FLocker> Evicted;
+    bGood &= TestEqual(TEXT("The dock evicts its one stock"), State.EvictStockedFor(DockId, FromT, ToT, Evicted), 1);
+    bGood &= TestTrue(TEXT("The evicted stock is the dock's"), Evicted.Num() == 1 && Evicted[0].Point.Id == DockId
+        && Evicted[0].AppearT == Stocked.AppearT && Evicted[0].LeaveT == Stocked.LeaveT);
+    bGood &= TestEqual(TEXT("Only that stock left the state"), State.Lockers.Num(), Before - 1);
+    bGood &= TestFalse(TEXT("No stock stands at the dock in the F3 window"), State.StockedOverlaps(DockId, FromT, ToT));
+    bGood &= TestTrue(TEXT("The cold locker at the same point stays"),
+        State.Lockers.ContainsByPredicate([&DockId](const FLDLockerState::FLocker& Each) { return Each.bCold && Each.Point.Id == DockId; }));
+    TArray<FLDLockerState::FLocker> Again;
+    bGood &= TestEqual(TEXT("A second eviction finds nothing"), State.EvictStockedFor(DockId, FromT, ToT, Again), 0);
+    bGood &= TestEqual(TEXT("An opened stock is never evicted"), State.EvictStockedFor(OpenedId, MIN_int64 / 2, MAX_int64 / 2, Again), 0);
+
+    // Nothing restocks the dock during the window: a contender standing on it sees and opens no locker there.
+    const TArray<LDFieldPacing::FPresence> Standing = {At(1, Stocked.Point.PositionCm)};
+    TArray<TPair<int32, FGuid>> Opened;
+    TArray<FLDLockerView> Shown;
+    bool bChanged = false, bAtDock = false;
+    for (int64 T = FromT; T < ToT; T += 500)
+    {
+        State.Step(T, Standing, Opened, bChanged);
+        State.View(T, Shown);
+        bAtDock |= Shown.ContainsByPredicate([&DockId](const FLDLockerView& View) { return View.AnchorId == DockId; })
+            || Opened.ContainsByPredicate([&](const TPair<int32, FGuid>& Pair) { return State.Lockers[Pair.Key].Point.Id == DockId; });
+    }
+    bGood &= TestFalse(TEXT("No locker is out or opened at the dock in the F3 window"), bAtDock);
     return bGood;
 }
 

@@ -44,7 +44,10 @@ bool LDOrderRules::AirborneOrderFresh(int64 HeldSinceMs, int64 NowMs)
 { return NowMs >= HeldSinceMs && NowMs - HeldSinceMs <= KnockbackOrderFreshMs; }
 
 LDOrderRules::EAirborneOrder LDOrderRules::AirborneOrderStep(bool bAirborne, int64 HeldSinceMs, int64 NowMs)
-{ return bAirborne && AirborneOrderFresh(HeldSinceMs, NowMs) ? EAirborneOrder::Hold : EAirborneOrder::Retry; }
+{
+    if (!AirborneOrderFresh(HeldSinceMs, NowMs)) { return EAirborneOrder::Expired; }
+    return bAirborne ? EAirborneOrder::Hold : EAirborneOrder::Retry;
+}
 
 bool LDOrderRules::GroundOverreachApproaches(ELDGroundOverreach Policy, bool bPrecisePlacement)
 {

@@ -5066,11 +5066,44 @@ bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)
     {
         if (!Test.TestTrue(TEXT("The landing step runs: ") + StepErr, StepAuthority(30))) { return false; }
     }
-    return bAttackRetained
-        && Test.TestTrue(TEXT("The held AttackUnit is admitted after the push and starts its basic attack"),
-            Nav.ActiveOrder.IsSet() && Nav.ActiveOrder->Request.Identity == PushedReq.Identity && !Nav.PendingOrder.IsSet()
-            && FLDBuildPrimitivesAccess::Bodies(*Driver)[Body].Action.IsSet()
-            && FLDBuildPrimitivesAccess::Bodies(*Driver)[Body].Action->Entry == ELDCombatEntry::Basic);
+    const bool bHeldAdmitted = Test.TestTrue(TEXT("The held AttackUnit is admitted after the push and starts its basic attack"),
+        Nav.ActiveOrder.IsSet() && Nav.ActiveOrder->Request.Identity == PushedReq.Identity && !Nav.PendingOrder.IsSet()
+        && FLDBuildPrimitivesAccess::Bodies(*Driver)[Body].Action.IsSet()
+        && FLDBuildPrimitivesAccess::Bodies(*Driver)[Body].Action->Entry == ELDCombatEntry::Basic);
+
+    // 4) The window is judged before the landing: under a push longer than LDOrderRules::KnockbackOrderFreshMs the held order
+    // is dropped mid-air once it outlives the window, and is never admitted when the body stands again.
+    Nav.EndActive(ELDOrderStatus::Cancelled, ELDOrderFailure::Superseded, true);
+    for (int32 Tick = 0; Tick < 12; ++Tick)
+    {
+        if (!Test.TestTrue(TEXT("The held attack winds down: ") + StepErr, StepAuthority(30))) { return false; }
+    }
+    if (!Test.TestTrue(TEXT("A long push starts on the body"), Move->StartDemoDash(-FVector::ForwardVector, 300., .6, StepErr, true)
+            && Move->IsKnockbackAirborne()))
+    {
+        return false;
+    }
+    FLDSpatialOrderRequest LateReq = AttackReq;
+    LateReq.Identity = {Mode->MatchContext.Generation, SelfRef.Victim.Life, 4, 0};
+    Test.TestEqual(TEXT("An AttackUnit sent as the long push starts queues cleanly"),
+        Nav.SubmitOrder({Mode->MatchContext, SelfRef, PC}, LateReq).Status, ELDOrderStatus::Queued);
+    bool bLateHeld = false, bLateDropped = false, bLateAdmitted = false;
+    for (int32 Tick = 0; Tick < 30 && Move->IsDashing(); ++Tick)
+    {
+        if (!Test.TestTrue(TEXT("The long push step runs: ") + StepErr, StepAuthority(30))) { return false; }
+        bLateHeld |= Nav.PendingOrder.IsSet() && Nav.PendingOrder->bAirborneHold && Nav.PendingOrder->Request.Identity == LateReq.Identity;
+        bLateAdmitted |= Nav.ActiveOrder.IsSet() && Nav.ActiveOrder->Request.Identity == LateReq.Identity;
+        bLateDropped |= bLateHeld && Move->IsKnockbackAirborne() && !Nav.PendingOrder.IsSet() && !Nav.ActiveOrder.IsSet();
+    }
+    for (int32 Tick = 0; Tick < 3; ++Tick)
+    {
+        if (!Test.TestTrue(TEXT("The long push's landing step runs: ") + StepErr, StepAuthority(30))) { return false; }
+        bLateAdmitted |= Nav.ActiveOrder.IsSet() && Nav.ActiveOrder->Request.Identity == LateReq.Identity;
+    }
+    const bool bLateGuard = Test.TestTrue(TEXT("The order under the long push is held first"), bLateHeld)
+        && Test.TestTrue(TEXT("Past the window it is dropped while the body is still in the air"), bLateDropped)
+        && Test.TestFalse(TEXT("The expired order is never admitted after the landing"), bLateAdmitted);
+    return bAttackRetained && bHeldAdmitted && bLateGuard;
 }
 
 // 乾坤大挪移 teleports both bodies outside their native motion: without a rebase the next native batch (which starts at the
@@ -13361,6 +13394,32 @@ bool FLDCombatReleaseGeometryTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(FString::Printf(TEXT("持续区域: preview ring %.2f == zone laid %.2f"), Entry.ZoneRadiusCm, Zone),
             Zone > 0. && Rings(Zone) && Near(Entry.ZoneRadiusCm, Zone));
     }
+    // 地雷: a trap the ground release leaves grows its trigger and blast rings with the same kill growth as its impact.
+    {
+        FLDCombatActiveTerms TrapTerms = GroundTerms;
+        FLDDemoEffectDefinition& Mine = TrapTerms.Values.Effects.AddDefaulted_GetRef();
+        Mine.Opcode = uint16(ELDDemoEffectOp::ContactTrap);
+        Mine.RadiusCm = {180, 1};
+        Mine.DistanceCm = {100, 1};
+        Mine.DelayMs = 500;
+        Mine.DurationMs = 10000;
+        FLDCombatHit Payload;
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Entry = ELDCombatEntry::W;
+        Action.Source = SourceOf(ELDCombatSourceKind::Learned, GroundSkill);
+        Action.TargetPoint = Foot + FVector(200., 0., 0.);
+        bool bHandled = false;
+        FAccess::Ground(*F.Driver).Reset();
+        if (!TestTrue(TEXT("The ground release lays its mine: ") + Error,
+            FAccess::BuildPayload(*F.Driver, Body, Action.Source, TrapTerms, Foot, Payload, Error)
+            && FAccess::DeliverTerms(*F.Driver, Body, TrapTerms, Action, Payload, NowMs, bHandled, Error))) { return false; }
+        const FLDCombatGroundEffect* Laid = FAccess::Ground(*F.Driver).FindByPredicate([](const FLDCombatGroundEffect& Held) { return Held.bTrap; });
+        const double Grow = FAccess::ReleaseGeometry(*F.Driver, Body, TrapTerms).GrowScale;
+        bGood &= TestTrue(FString::Printf(TEXT("地雷: blast %.2f and trigger %.2f grow by the impact's x%.2f"), Laid ? Laid->RadiusCm : -1.,
+            Laid ? Laid->InnerRadiusCm : -1., Grow), Laid && FMath::IsNearlyEqual(Grow, 1.24, 1e-9)
+            && Near(Laid->RadiusCm, 180. * Grow) && Near(Laid->InnerRadiusCm, 100. * Grow));
+    }
     // 方向弹道: the own corridor's half width, the public look and its telegraph band, the flight sent.
     {
         const FLDCombatEntryView Entry = EntryOf(ELDCombatEntry::E);
@@ -13455,5 +13514,45 @@ bool FLDCombatWallLengthCapTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("home_turf keeps the cap"), Turf && FMath::IsNearlyEqual(WholeOf(*Turf), CapCm, 1e-6));
     const FLDCombatEntryView View = FAccess::EntryView(*F.Driver, Record, &Body, ELDCombatEntry::E, 1000);
     bGood &= TestEqual(TEXT("The owner's entry view shows the capped whole length"), View.WallLengthCm, int32(FMath::RoundToDouble(CapCm)));
+
+    // 越杀越大 (P1-C) grows a wall as it grows the impact (FLDReleaseGeometry::GrowScale): its body, blast and run, and the cap
+    // still holds its whole length.
+    const ALDCombatDirector::FGrownBag Grown = ALDCombatDirector::GrownBagOf(Wall, 1.24, Cap);
+    bGood &= TestTrue(FString::Printf(TEXT("x1.24 kill growth grows the whole wall under the cap: whole %.2f body %.2f blast %.2f"),
+        Grown.WholeLengthCm(), Grown.BodyCm, Grown.BlastCm), FMath::IsNearlyEqual(Grown.WholeLengthCm(), 620., 1e-9)
+        && FMath::IsNearlyEqual(Grown.BodyCm, 37.2, 1e-9) && FMath::IsNearlyEqual(Grown.BlastCm, 272.8, 1e-9));
+    const ALDCombatDirector::FGrownBag Capped = ALDCombatDirector::GrownBagOf(Wall, 1.5, Cap);
+    bGood &= TestTrue(TEXT("x1.5 kill growth stops the whole wall at the cap, its body and blast still grown"),
+        FMath::IsNearlyEqual(Capped.WholeLengthCm(), 675., 1e-9) && FMath::IsNearlyEqual(Capped.BodyCm, 45., 1e-9)
+        && FMath::IsNearlyEqual(Capped.BlastCm, 330., 1e-9));
+    const ALDCombatDirector::FGrownBag Plain = ALDCombatDirector::GrownBagOf(Wall, 1., FLDDemoRational());
+    bGood &= TestTrue(TEXT("Without growth or a cap a wall keeps its authored size"), FMath::IsNearlyEqual(Plain.WholeLengthCm(), 500., 1e-9)
+        && FMath::IsNearlyEqual(Plain.BlastCm, 220., 1e-9));
+    // The kill-grown ace wall: the owner's preview length is the wall the release raises.
+    Body.DailyGrowPct = 24;
+    FLDCombatActiveTerms GrownTerms;
+    if (!TestTrue(TEXT("The walled ace compiles again: ") + Error, FAccess::ActiveOf(*F.Driver, Record, SourceOf(ELDCombatSourceKind::Learned, Host),
+        Ability, GrownTerms))) { return false; }
+    const FLDCombatEntryView GrownView = FAccess::EntryView(*F.Driver, Record, &Body, ELDCombatEntry::E, 1000);
+    const FVector Foot = F.Foot(Caster);
+    FLDCombatHit Payload;
+    FLDCombatAction Action;
+    Action.Kind = ELDCombatActionKind::Ability;
+    Action.Entry = ELDCombatEntry::E;
+    Action.Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    Action.Direction = FVector::ForwardVector;
+    Action.TargetPoint = Foot + FVector(200., 0., 0.);
+    bool bHandled = false;
+    FAccess::ClearBags(*F.Driver);
+    if (!TestTrue(TEXT("The kill-grown ace raises its wall: ") + Error,
+        FAccess::BuildPayload(*F.Driver, Body, Action.Source, GrownTerms, Foot, Payload, Error)
+        && FAccess::DeliverTerms(*F.Driver, Body, GrownTerms, Action, Payload, 1000, bHandled, Error))) { return false; }
+    const TArray<FLDCombatBag>& Raised2 = FAccess::Bags(*F.Driver);
+    const FLDCombatBag* Built = Raised2.FindByPredicate([](const FLDCombatBag& Bag) { return Bag.HalfLengthCm > 0.; });
+    const FLDDemoEffectDefinition* GrownWall = FindEffect(GrownTerms.Values, ELDDemoEffectOp::Bag);
+    const double BuiltCm = Built ? 2. * (Built->HalfLengthCm + Built->BodyRadiusCm) : -1.;
+    bGood &= TestTrue(FString::Printf(TEXT("Preview length %d == raised wall %.2f, held to the cap %.2f, its body grown x1.24"),
+        GrownView.WallLengthCm, BuiltCm, CapCm), Built && GrownWall && GrownView.WallLengthCm == int32(FMath::RoundToDouble(BuiltCm))
+        && FMath::IsNearlyEqual(BuiltCm, CapCm, 1e-6) && FMath::IsNearlyEqual(Built->BodyRadiusCm, Cm(GrownWall->DistanceCm) * 1.24, 1e-6));
     return bGood;
 }

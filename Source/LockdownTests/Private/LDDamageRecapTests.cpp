@@ -1042,12 +1042,13 @@ bool FLDDamageRecapLedgerTest::RunTest(const FString& Parameters)
     Own.ContenderId = TimelineVictim;
     Own.LifePhase = ELDLifePhase::Dead;
     const LDHUD::FDamageListView View = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
-    TestEqual(TEXT("The heading adds the health really lost beside the overkill-inclusive total"), View.Heading,
-        FString(TEXT("近 15 秒　承受 1260　护盾吸收 60　实扣生命 500")));
-    TestTrue(TEXT("Each row reads what it broke and what it really took; the last hit is 致命"), View.Rows.Num() == 3
-        && View.Rows[0] == TEXT("老王 1000 · 破盾 0 扣血 300 · 【致命】 · ability_bolt 1000 · 击杀")
+    TestEqual(TEXT("The heading's total is what the hits really removed (health and shield, the fatal overkill excluded)"), View.Heading,
+        FString(TEXT("近 15 秒　承受 580　护盾吸收 60　实扣生命 500")));
+    TestEqual(TEXT("That total is exactly the bars' health and shield lanes"), HealthLostP2 + ShieldBrokenP2, int64(58000));
+    TestTrue(TEXT("Each row and source amount reads what it broke and really took; the last hit is 致命"), View.Rows.Num() == 3
+        && View.Rows[0] == TEXT("老王 300 · 破盾 0 扣血 300 · 【致命】 · ability_bolt 300 · 击杀")
         && View.Rows[1] == FString::Printf(TEXT("monster_low 200 · 破盾 0 扣血 200 · %s 200"), LDTerms::BasicAttack)
-        && View.Rows[2] == FString::Printf(TEXT("阿强 60 · 破盾 80 扣血 0 · %s 60 · %s"), LDTerms::BasicAttack, LDTerms::Assist));
+        && View.Rows[2] == FString::Printf(TEXT("阿强 80 · 破盾 80 扣血 0 · %s 80 · %s"), LDTerms::BasicAttack, LDTerms::Assist));
     using LDHUD::ERecapNode;
     const auto Find = [](const LDHUD::FRecapChain& Chain, ERecapNode Kind) { return Chain.Nodes.FindByPredicate([Kind](const LDHUD::FRecapNode& Node) { return Node.Kind == Kind; }); };
     TestTrue(TEXT("Every attacker row draws its bar right after its total"), View.Chains.Num() == 3

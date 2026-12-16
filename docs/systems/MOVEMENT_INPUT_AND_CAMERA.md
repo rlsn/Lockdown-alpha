@@ -40,7 +40,9 @@
     沿脚点→点击方向的岸边锚点同一条线）；走近的精准布置技照常走 `Plan()`，点到界外时先走到岸边锚点。
   - 预览：锁射程时实心落点圈磁吸在射程圆周切点、射程圈上朝鼠标的 `OverreachArcDegrees`（30°）弧段加粗、从落点到鼠标拉虚线杆；
     走近时落点圈跟到圈外鼠标处，改为琥珀虚线圈，并从脚下到落点画步行引导虚线；快速施法秒按（不足 0.18 s，没有显示预览）松手后，
-    落点闪 `TapImprintSeconds`（0.15 s）快印（`ALDPlayerController::ReadTapImprint`）。
+    落点闪 `TapImprintSeconds`（0.15 s）快印（`ALDPlayerController::ReadTapImprint`）。落点圈、圆周虚线杆、步行引导线、未钉住与钉住的墙线和快印
+    都画在服务器真正落下的位置：`LDHUD::PreviewGroundLanding` 复用同一个 `LDGroundLanding::Resolve`（施法者权威脚点、射程、胶囊），岸边或崖边
+    退回可站立地面并取那块地面的高度，不再悬在海面或半空（`ULDHUD::LegalLandingOf` 在脚点、瞄准点与射程都不变时复用上次结果）。
   走近时走不进施法距离（路径终点仍差一截，或根本没有通向它的路）时，
   走到能到的最近处（没有路就原地）朝瞄准点放出：地面落点由战斗收进技能最大距离，方向技能按自己的射程飞；冲刺途中没有路仍按旧规则等落地再判定。
   方向技能（弹道、直线、扇形）瞄准点超出施法距离时仍走过去，锁定单位的技能不变。
@@ -88,8 +90,9 @@
   标记等这条订单的服务器回执（激活时画在回执目标处，拒绝时画红叉）。
 - **击退腾空指令暂存**（P1-A，`LDOrderRules::AirborneOrderStep`）：推力根运动仍在走、或推后仍在下落（`ULDCharacterMovementComponent::IsKnockbackAirborne`）时
   下达、因无法规划被拒（`InvalidGround` / `NoCompletePath`）的空间订单，不拒绝、也不在空中转向或位移，作为待处理请求暂存；
-  落地后的第一个行动阶段不经激活节流立即重试最新一条（新单照常顶掉旧单），从第一次被拒起超过 `KnockbackOrderFreshMs`（350 ms，手感常量）仍在空中则按原失败拒绝。
-  日志 `LD_NAV_KNOCKBACK_HOLD`。AI 对手在同样状态下不发行走订单（`ALDOpponentController::DispatchBody`），落地后的决策再发。
+  落地后的第一个行动阶段不经激活节流立即重试最新一条（新单照常顶掉旧单）。时效先判：从第一次被拒起超过 `KnockbackOrderFreshMs`（350 ms，手感常量）即 `Expired`，
+  不论仍在空中还是恰好在这一步落地都丢弃并回执 `KnockedBack` 拒绝（按拒绝结算，后面的 Shift 步照常接上），绝不迟到执行；时限内落地才 `Retry` 入场，否则 `Hold`。
+  日志 `LD_NAV_KNOCKBACK_HOLD` / `LD_NAV_KNOCKBACK_HOLD_EXPIRED`。AI 对手在同样状态下不发行走订单（`ALDOpponentController::DispatchBody`），落地后的决策再发。
 - **起点贴墙微穿透**（P1-A，`FindTerrainExit`）：身体被原生移动压进墙或道具一点点、整胶囊抬起也仍重叠时，脱离的第一段扫掠改用薄 `DetourContactSkinCm` 的胶囊滑出，
   落点与之后各段仍用全胶囊；薄胶囊也重叠（真的陷在里面）时仍没有出口。
 - **脱困兜底**（2026-12-08 用户批准，`LDBodyUnstuck` / `ALDGameMode::AdvanceBodyUnstuck`，RespawnsAndWorld 阶段）：野外与决赛场地运行期间，

@@ -16,6 +16,8 @@
 // roster/content labels, never a canonical actor or another player's owner state.
 // Player-visible Chinese follows APP_SPEC 1.2; identifiers, enums and content keys keep their technical names.
 class FLDDemoContentSnapshot;
+class ULDMapRegistry;
+struct FCollisionShape;
 struct FLDAttributeProjection;
 struct FLDProjectedAttributes;
 struct FLDDemoContentDefinitions;
@@ -1508,6 +1510,12 @@ namespace LDHUD
         float SelfRingCm=0.f;
     };
     LOCKDOWN_API FAimRadii AimRadiiOf(const FLDCombatEntryView& Entry);
+    // P1-B legal ground: where the own preview of a ground-point cast draws its landing (the aim rings, the quick tap's mark, an
+    // unpinned wall's line): the same LDGroundLanding::Resolve the authority lands the release with, from CasterFoot within
+    // ReachCm with the caster's Capsule, so on a shore or a cliff's edge it marks the standable ground the cast lands on
+    // (bOutLanded true), not the air over the water. Requested unchanged without a registered ground or when nothing lands.
+    LOCKDOWN_API FVector PreviewGroundLanding(const ULDMapRegistry* Registry,const FVector& CasterFoot,const FVector& Requested,
+        double ReachCm,const FCollisionShape& Capsule,bool* bOutLanded=nullptr);
     // Card preview: what one build card (an offer's or a library copy) would do on each learned Q/W/E slot, before the player
     // tries. A slot that cannot take it says why: an empty slot, a fixed skill, then the server's install rule
     // (LDProgression::CheckInstall: a delivery that cannot carry its payload, the other target rules, host terms the card
@@ -1622,6 +1630,9 @@ namespace LDHUD
         bool bDefault=false;
         // "Q 投掷：伤害 45 → 75 · 前摇 +0.15s（装上后 劲 30 · 冷却 6s · 前摇 0.3s）", or "W 锁定：<reason>".
         LOCKDOWN_API FString Line() const;
+        // P1-E: the 折算 badge its changes open with (a further copy past the recipe's, FoldBadge), drawn at the end of the
+        // build page's pre-pick row in the fold amber (ECardInk::Fold); empty when the card adds whole.
+        LOCKDOWN_API FString Fold() const;
     };
     struct FCraftPreview
     {

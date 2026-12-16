@@ -2301,9 +2301,24 @@ private:
     bool AdvanceSkillContent(int64 NowMs, FString& Error);
     // N4 bags (LDCombatBagDirector.cpp).
     // bStake: a link_line stake (FLDCombatBag::bStake), kept apart from the skill's other bags. Along: the planar line a wall
-    // (a bag with length) lies along.
+    // (a bag with length) lies along. GrowScale and WallCap: its release's 越杀越大 and wall cap (GrownBagOf).
     bool PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
-        const FVector& Centre, int64 NowMs, FString& Error, bool bStake=false, const FVector& Along=FVector(1,0,0));
+        const FVector& Centre, int64 NowMs, FString& Error, bool bStake=false, const FVector& Along=FVector(1,0,0),
+        double GrowScale=1., const FLDDemoRational& WallCap=FLDDemoRational());
+public:
+    // P1-C 越杀越大 on a skill's bags and walls, as on its impact (FLDReleaseGeometry::GrowScale): Bag's body, blast and run
+    // grown by GrowScale; a wall past WallCap of whole length (SKILL.WallLengthCap, FLDCombatActiveTerms::WallLengthCap; zero:
+    // none) then has its run shortened to it as LDCombatSourceRules::CapWallLength does, its body and blast keeping their
+    // growth. The bag PlaceBag raises and the owner's entry view (FLDCombatEntryView::WallLengthCm) both read this one.
+    struct FGrownBag
+    {
+        double BodyCm=0.;
+        double BlastCm=0.;
+        double HalfLengthCm=0.;
+        double WholeLengthCm() const { return HalfLengthCm>0. ? 2.*(HalfLengthCm+BodyCm) : 0.; }
+    };
+    static FGrownBag GrownBagOf(const FLDDemoEffectDefinition& Bag, double GrowScale, const FLDDemoRational& WallCap);
+private:
     bool AdvanceBags(int64 NowMs, FString& Error);
     bool ExplodeBag(const FLDCombatBag& Bag, int64 NowMs, FString& Error);
     void RemoveBag(int32 Index);

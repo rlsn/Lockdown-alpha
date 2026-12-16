@@ -121,30 +121,31 @@ struct FReferenceSight
         }
         return Exit;
     }
-    ELDSightResult Trace(const FVector& Source,const FVector& Target)const
+    bool TerrainBlocked(const FVector2D& From,double A,const FVector& FromNormal,const FVector2D& To,double B,double DistanceFractionSquared)const
     {
-        const auto Valid=[this](const FVector& P)
-        {return !P.ContainsNaN()&&FMath::IsFinite(P.Z)&&P.X>=Min.X&&P.X<=Max.X&&P.Y>=Min.Y&&P.Y<=Max.Y;};
-        if(!Valid(Source)||!Valid(Target)){return ELDSightResult::InvalidPoint;}
-        double A,B;FVector SourceNormal,TargetNormal;Terrain.Ground(FVector2D(Source),A,SourceNormal);Terrain.Ground(FVector2D(Target),B,TargetNormal);
-        const double LocalRadius=Radius*LDObservation::HeightRadiusScale(Range,A,B);
-        const double DistanceFractionSquared=FVector::DistSquared2D(Source,Target)/FMath::Square(LocalRadius);
-        if(DistanceFractionSquared>1.){return ELDSightResult::OutOfRange;}
-        const FVector Eye(Source.X,Source.Y,A+EyeHeight),GroundEnd(Target.X,Target.Y,B+.1);
+        const FVector Eye(From,A+EyeHeight),GroundEnd(To,B+.1);
         // For uphill terrain the guard ray samples progressively lower from the eye as distance increases.
         const FVector TerrainEye=Eye-FVector(0,0,.5*FMath::Clamp(B-A,0.,EyeHeight)*DistanceFractionSquared);
-        const FVector TerrainEnd(Target.X,Target.Y,FMath::Max(A,B)+.1);
-        const double Exit=B<A?Departure(FVector(Source.X,Source.Y,A),FVector(Target.X,Target.Y,B),SourceNormal):1.;
+        const FVector TerrainEnd(To,FMath::Max(A,B)+.1);
+        const double Exit=B<A?Departure(FVector(From,A),FVector(To,B),FromNormal):1.;
         const FVector Start=FMath::Lerp(Eye,GroundEnd,FMath::Min(1.,Exit+.000001));
         if(B<A&&Exit<1.)
         {
             double Z;FVector N;Terrain.Ground(FVector2D(Start),Z,N);
-            if(Z>Start.Z){return ELDSightResult::Blocked;}
+            if(Z>Start.Z){return true;}
         }
         for(const auto& T:Triangles)
         {
-            if(Intersects(T.bTerrain?TerrainEye:Eye,T.bTerrain?TerrainEnd:GroundEnd,T)
-                ||(T.bTerrain&&B<A&&Exit<1.&&Intersects(Start,GroundEnd,T))){return ELDSightResult::Blocked;}
+            if(T.bTerrain&&(Intersects(TerrainEye,TerrainEnd,T)||(B<A&&Exit<1.&&Intersects(Start,GroundEnd,T)))){return true;}
+        }
+        return false;
+    }
+    bool PropBlocked(const FVector2D& From,double A,const FVector2D& To,double B)const
+    {
+        const FVector Eye(From,A+EyeHeight),GroundEnd(To,B+.1);
+        for(const auto& T:Triangles)
+        {
+            if(!T.bTerrain&&Intersects(Eye,GroundEnd,T)){return true;}
         }
         // Cylinder oracle intersects the ray's vertical slab, then finds its closest horizontal point.
         for(const auto& C:Blockers)
@@ -158,7 +159,7 @@ struct FReferenceSight
                     {if(FVector2D::CrossProduct(C.Polygon[(I+1)%C.Polygon.Num()]-C.Polygon[I],FVector2D(P)-C.Polygon[I])<0){return false;}}
                     return true;
                 };
-                if(Inside(Eye)||Inside(GroundEnd)){return ELDSightResult::Blocked;}
+                if(Inside(Eye)||Inside(GroundEnd)){return true;}
                 continue;
             }
             double Lo=0,Hi=1;
@@ -172,9 +173,33 @@ struct FReferenceSight
             if(Lo>Hi){continue;}
             const FVector2D P(Eye),Delta(D);
             const double T=Delta.SizeSquared()>0?FMath::Clamp(FVector2D::DotProduct(C.Centre-P,Delta)/Delta.SizeSquared(),Lo,Hi):Lo;
-            if(FVector2D::DistSquared(P+Delta*T,C.Centre)<=C.Radius*C.Radius){return ELDSightResult::Blocked;}
+            if(FVector2D::DistSquared(P+Delta*T,C.Centre)<=C.Radius*C.Radius){return true;}
         }
-        return ELDSightResult::Visible;
+        return false;
+    }
+    ELDSightResult Trace(const FVector& Source,const FVector& Target)const
+    {
+        const auto Valid=[this](const FVector& P)
+        {return !P.ContainsNaN()&&FMath::IsFinite(P.Z)&&P.X>=Min.X&&P.X<=Max.X&&P.Y>=Min.Y&&P.Y<=Max.Y;};
+        if(!Valid(Source)||!Valid(Target)){return ELDSightResult::InvalidPoint;}
+        double A,B;FVector SourceNormal,TargetNormal;Terrain.Ground(FVector2D(Source),A,SourceNormal);Terrain.Ground(FVector2D(Target),B,TargetNormal);
+        const double LocalRadius=Radius*LDObservation::HeightRadiusScale(Range,A,B);
+        const double DistanceSquared=FVector::DistSquared2D(Source,Target);
+        const double DistanceFractionSquared=DistanceSquared/FMath::Square(LocalRadius);
+        if(DistanceFractionSquared>1.){return ELDSightResult::OutOfRange;}
+        const FVector2D From(Source),To(Target);
+        if(TerrainBlocked(From,A,SourceNormal,To,B,DistanceFractionSquared))
+        {
+            // Walkable ground makes terrain occlusion mutual: the reverse eye at its own range fraction (capped at its
+            // edge) must also be hidden, or the ground profile between the feet must break (a cliff or platform lip).
+            const double ReverseFractionSquared=FMath::Min(1.,DistanceSquared/FMath::Square(Radius*LDObservation::HeightRadiusScale(Range,B,A)));
+            if(TerrainBlocked(To,B,TargetNormal,From,A,ReverseFractionSquared)
+                ||!LDObservation::WalkableProfile(FVector(From,A),FVector(To,B),
+                    [this](const FVector2D& ProfilePoint,double,double,double& ProfileGroundZ)
+                    {FVector ProfileNormal;Terrain.Ground(ProfilePoint,ProfileGroundZ,ProfileNormal);return true;}))
+            {return ELDSightResult::Blocked;}
+        }
+        return PropBlocked(From,A,To,B)?ELDSightResult::Blocked:ELDSightResult::Visible;
     }
     void Coverage(const FVector& Source,TArray<uint8>& Out)const
     {

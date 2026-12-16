@@ -41,19 +41,38 @@ bool ALDCombatDirector::BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Sourc
     return bBag == bSource && (!bBag || BagGroup == SourceGroup);
 }
 
+ALDCombatDirector::FGrownBag ALDCombatDirector::GrownBagOf(const FLDDemoEffectDefinition& Bag, double GrowScale,
+    const FLDDemoRational& WallCap)
+{
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
+    const double Grow = FMath::IsFinite(GrowScale) && GrowScale > 0. ? GrowScale : 1.;
+    FGrownBag Out;
+    Out.BodyCm = Cm(Bag.DistanceCm) * Grow;
+    Out.BlastCm = Cm(Bag.RadiusCm) * Grow;
+    double RunCm = Cm(Bag.ExtraDistanceCm) * Grow;
+    const double CapCm = Cm(WallCap);
+    if (RunCm > 0. && CapCm > 0. && RunCm + 2. * Out.BodyCm > CapCm)
+    {
+        const double HeldCm = CapCm - 2. * Out.BodyCm;
+        RunCm = HeldCm > 0. ? HeldCm : 1.;
+    }
+    Out.HalfLengthCm = RunCm * .5;
+    return Out;
+}
+
 bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
-    const FVector& Centre, int64 NowMs, FString& Error, bool bStake, const FVector& Along)
+    const FVector& Centre, int64 NowMs, FString& Error, bool bStake, const FVector& Along, double GrowScale, const FLDDemoRational& WallCap)
 {
     UWorld* World = GetWorld();
     if (!World) { Error = TEXT("A bag needs the authority world."); return false; }
-    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
     FLDCombatBag Bag;
     Bag.Payload = Payload;
     Bag.ObservedKey = FGuid::NewGuid();
     Bag.CentreCm = Centre;
-    Bag.BodyRadiusCm = Cm(Effect.DistanceCm);
-    Bag.BlastRadiusCm = Cm(Effect.RadiusCm);
-    Bag.HalfLengthCm = Cm(Effect.ExtraDistanceCm) * .5;
+    const FGrownBag Grown = GrownBagOf(Effect, GrowScale, WallCap);
+    Bag.BodyRadiusCm = Grown.BodyCm;
+    Bag.BlastRadiusCm = Grown.BlastCm;
+    Bag.HalfLengthCm = Grown.HalfLengthCm;
     Bag.Along = FVector(Along.X, Along.Y, 0.).GetSafeNormal();
     if (Bag.Along.IsNearlyZero()) { Bag.Along = FVector(1, 0, 0); }
     Bag.CreatedSerial = ++NextAreaSerial;

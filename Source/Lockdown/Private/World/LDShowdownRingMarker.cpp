@@ -29,7 +29,7 @@ bool ALDShowdownRingMarker::Build(const FVector& CentreCm, uint32 InGeneration, 
     SafePaint = NewSafe;
     PreviewPaint = NewPreview;
     SafePaint->SetVectorParameterValue(TEXT("Tint"), Tint);
-    SafeTint = Tint;
+    SafeTint = GlowTint = Tint;
     PreviewPaint->SetVectorParameterValue(TEXT("Tint"), PreviewColor());
     Centre = CentreCm;
     Generation = InGeneration;
@@ -62,9 +62,10 @@ void ALDShowdownRingMarker::Show(double SafeRadiusCm, bool bPreview, double Prev
     // The root's own visibility does not propagate, so the preview keeps its own.
     Safe->SetVisibility(Relay(Safe, SafeRadiusCm, LaidSafeCm));
     Preview->SetVisibility(bPreview && Relay(Preview, PreviewRadiusCm, LaidPreviewCm));
-    // P1-C: each glow sits on its band, laid inside its radius (LDGroundRing::BandCentreCm).
+    // P1-C: each glow sits on its band, laid inside its radius (LDGroundRing::BandCentreCm). The current circle's glow takes the
+    // tint this circle was built in (a boost pad's green, a gate's violet), never one fixed colour.
     SafeGlow = LDGroundRing::Glow(*Safe, SafeGlow, Safe->IsVisible(), uint8(LDSliceVfx::ESystem::RingDanger), GetActorLocation(),
-        LDGroundRing::BandCentreCm(SafeRadiusCm), SafeColor());
+        LDGroundRing::BandCentreCm(SafeRadiusCm), GlowTint);
     PreviewGlow = LDGroundRing::Glow(*Safe, PreviewGlow, Preview->IsVisible(), uint8(LDSliceVfx::ESystem::RingNext), GetActorLocation(),
         LDGroundRing::BandCentreCm(PreviewRadiusCm), PreviewColor());
 }

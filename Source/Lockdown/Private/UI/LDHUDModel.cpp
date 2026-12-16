@@ -24,6 +24,8 @@
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatKeywords.h"
 #include "Combat/LDMilestones.h"
+#include "Combat/LDGroundLanding.h"
+#include "Region/LDMapRegistry.h"
 #include "Internationalization/Regex.h"
 #include "Internationalization/StringTableCore.h"
 #include "Internationalization/StringTableRegistry.h"
@@ -1572,12 +1574,17 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
     TArray<FAttacker> Attackers;
     int64 AllP2=0,AllHealthP2=0,AllShieldP2=0;
     bool bLedger=true;
+    // P1-E: every amount the recap prints (承受, each attacker's and each source's) is what its hits really removed (health
+    // lost and shield broken, lethal overkill excluded), so the numbers add up to the bars; a line without the ledger keeps
+    // its raw damage.
+    const auto TakenP2=[](const FLDDamageLine& Line)
+    {return Line.HasLedger()?FMath::Max<int64>(Line.HealthLostP2,0)+FMath::Max<int64>(Line.ShieldBrokenP2,0):Line.DamageP2;};
     for(int32 Index=0;Index<Recap.Lines.Num();++Index)
     {
         const FLDDamageLine& Line=Recap.Lines[Index];
         if(Attackers.IsEmpty()||!Recap.Lines[Attackers.Last().First].SameAttacker(Line)){Attackers.Add({Index,0,0});}
         FAttacker& Attacker=Attackers.Last();
-        ++Attacker.Num;Attacker.TotalP2+=Line.DamageP2;AllP2+=Line.DamageP2;
+        ++Attacker.Num;Attacker.TotalP2+=TakenP2(Line);AllP2+=TakenP2(Line);
         bLedger&=Line.HasLedger();
         Attacker.HealthP2+=FMath::Max<int64>(Line.HealthLostP2,0);Attacker.ShieldP2+=FMath::Max<int64>(Line.ShieldBrokenP2,0);
         AllHealthP2+=FMath::Max<int64>(Line.HealthLostP2,0);AllShieldP2+=FMath::Max<int64>(Line.ShieldBrokenP2,0);
@@ -1635,13 +1642,13 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
             if(Offset<Sources)
             {
                 const FString SetterName=Line.Setter.IsValid()?RosterName(Lobby,Line.Setter):FString();
-                Parts.Add(HudDamageEntry(ReactionChainText(Content,Line,Own.ContenderId,SetterName),Line.DamageP2));
+                Parts.Add(HudDamageEntry(ReactionChainText(Content,Line,Own.ContenderId,SetterName),TakenP2(Line)));
                 const int32 Start=Nodes.Num();
                 ReactionChainNodes(Content,Line,Own.ContenderId,SetterName,Nodes);
                 Nodes[Start].Link=ERecapLink::Gap;
-                Nodes.Add(HudRecapNode(ERecapNode::Amount,ERecapLink::None,FString::Printf(TEXT("%lld"),HudWholePoints(Line.DamageP2,true))));
+                Nodes.Add(HudRecapNode(ERecapNode::Amount,ERecapLink::None,FString::Printf(TEXT("%lld"),HudWholePoints(TakenP2(Line),true))));
             }
-            else{RestP2+=Line.DamageP2;}
+            else{RestP2+=TakenP2(Line);}
         }
         if(RestP2>0)
         {
@@ -4057,6 +4064,19 @@ LDHUD::FAimRadii LDHUD::AimRadiiOf(const FLDCombatEntryView& Entry)
     }
     return Out;
 }
+FVector LDHUD::PreviewGroundLanding(const ULDMapRegistry* Registry,const FVector& CasterFoot,const FVector& Requested,double ReachCm,
+    const FCollisionShape& Capsule,bool* bOutLanded)
+{
+    if(bOutLanded){*bOutLanded=false;}
+    const auto* Geometry=Registry?Registry->GetGeometry():nullptr;
+    if(!Registry||!Registry->Enabled()||!Geometry||Geometry->Surfaces.IsEmpty()||!(ReachCm>0.)||!FMath::IsFinite(ReachCm)
+        ||CasterFoot.ContainsNaN()||Requested.ContainsNaN()){return Requested;}
+    TOptional<FVector> Landed;
+    FString Error;
+    if(!LDGroundLanding::Resolve(*Registry,CasterFoot,Requested,ReachCm,Capsule,Landed,Error)||!Landed.IsSet()){return Requested;}
+    if(bOutLanded){*bOutLanded=true;}
+    return Landed.GetValue();
+}
 namespace
 {
 FString HudBehavior(const LDHUD::FCraftNumbers& N,const FString& Head)
@@ -6070,6 +6090,11 @@ FString LDHUD::FCraftSlotPreview::Line() const
     const FString Head=Name.IsEmpty()?Key:Key+TEXT(" ")+Name;
     const FString What=Fit!=ECraftFit::Fits?Reason:bChooseElement?Impact:Changes.IsEmpty()?FString(LDTerms::WorkshopPreviewNoChange):FString::Join(Changes,TEXT(" · "));
     return Head+TEXT("：")+What+(Fit==ECraftFit::Fits&&!After.IsEmpty()?TEXT("（")+After+TEXT("）"):FString());
+}
+FString LDHUD::FCraftSlotPreview::Fold() const
+{
+    if(Fit!=ECraftFit::Fits||bChooseElement||Changes.IsEmpty()||!Changes[0].StartsWith(TEXT("【折算"))){return FString();}
+    return Changes[0];
 }
 TArray<FString> LDHUD::FCraftPreview::Lines() const
 {

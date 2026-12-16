@@ -22,9 +22,9 @@ CONTENT = {
     "progression": {"xp_thresholds": [0] * 15 + [9000]},
     "camps": {
         "monsters": [
-            {"id": "low", "tier": "Low", "count_per_camp": 3, "reward_xp": 16},
-            {"id": "mid", "tier": "Mid", "count_per_camp": 2, "reward_xp": 60},
-            {"id": "elite", "tier": "Elite", "count_per_camp": 1, "reward_xp": 360},
+            {"id": "low", "tier": "Low", "count_per_camp": 3, "reward_xp": 24},
+            {"id": "mid", "tier": "Mid", "count_per_camp": 2, "reward_xp": 84},
+            {"id": "elite", "tier": "Elite", "count_per_camp": 1, "reward_xp": 440},
         ],
         "placements": [{"anchor_id": "l01", "monster_id": "low"}, {"anchor_id": "m01", "monster_id": "mid"},
                        {"anchor_id": "e01", "monster_id": "elite"}],
@@ -43,8 +43,8 @@ class OfflineContractTests(unittest.TestCase):
         self.assertEqual(gate.check_grammar(CONTENT, SOURCES), [])
 
     def test_camp_pool_opens_elite_only_in_f3(self):
-        # F1 and F2 stand the elite camp in at the mid camp (120); F3 pays 360. Each segment grows by its last stage.
-        expected = (16 * 3 + 120 + 120) * (1 + 0.12 * 2) + (48 + 120 + 120) * (1 + 0.12 * 5) + (48 + 120 + 360) * (1 + 0.12 * 8)
+        # F1 and F2 stand the elite camp in at the mid camp (168); F3 pays 440. Each segment grows by its last stage.
+        expected = (24 * 3 + 168 + 168) * (1 + 0.12 * 2) + (72 + 168 + 168) * (1 + 0.12 * 5) + (72 + 168 + 440) * (1 + 0.12 * 8)
         self.assertEqual(gate.camp_pool_xp(CONTENT, WORLD), round(expected))
 
     def test_economy_regressions_fail(self):

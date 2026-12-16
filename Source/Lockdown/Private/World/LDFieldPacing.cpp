@@ -626,6 +626,15 @@ bool FLDLockerState::StockedOverlaps(FName Id, int64 FromT, int64 ToT) const
         { return !Locker.bCold && Locker.Point.Id == Id && Locker.AppearT < ToT && FromT < Locker.LeaveT; });
 }
 
+int32 FLDLockerState::EvictStockedFor(FName Id, int64 FromT, int64 ToT, TArray<FLocker>& OutEvicted)
+{
+    if (Id.IsNone() || ToT <= FromT) { return 0; }
+    const auto Meets = [&](const FLocker& Locker)
+        { return !Locker.bCold && !Locker.bOpened && Locker.Point.Id == Id && Locker.AppearT < ToT && FromT < Locker.LeaveT; };
+    for (const FLocker& Locker : Lockers) { if (Meets(Locker)) { OutEvicted.Add(Locker); } }
+    return Lockers.RemoveAll(Meets);
+}
+
 bool FLDLockerState::Begin(const FLDDemoContentParameters& Parameters, TConstArrayView<LDFieldPacing::FPoint> Points, uint64 Seed,
     FString& Error)
 {

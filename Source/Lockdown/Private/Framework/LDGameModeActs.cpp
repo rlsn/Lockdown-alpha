@@ -104,7 +104,8 @@ bool ALDGameMode::PlanObjectiveActs(const TArray<LDFieldPacing::FPoint>& Flags, 
         Out.FlagSlots.Num() == 2 ? *FString::Printf(TEXT("%s,%s"), *Flags[A].Id.ToString(), *Flags[B].Id.ToString()) : TEXT("seeded_single"),
         Out.FlagSlots.Num() == 2 ? PairCm.FindRef(A * 64 + B) : -1., Out.FlagSlots.Num() == 2 ? 0 : 1, *PairLog);
 
-    // F3: the dock among the locker_* points no stocked locker occupies during the escort's window.
+    // F3: the dock among the locker_* points. 方案 A: an ordinary stocked locker out during the escort's window no longer
+    // disqualifies its point; if that point becomes the dock, PlanColdLocker evicts the stock (FLDLockerState::EvictStockedFor).
     const double MinCm = Cm(P.Objective.EscortDockMinCm), MaxCm = Cm(P.Objective.EscortDockMaxCm);
     const double SeparationCm = Cm(P.Objective.EscortRouteSeparationCm), DockRadiusCm = Cm(P.TurfDeliveryRadiusCm);
     const int64 F3Open = LDPacing::FieldSegmentStartMs(P, 2) + P.Objective.StartMs;
@@ -114,17 +115,16 @@ bool ALDGameMode::PlanObjectiveActs(const TArray<LDFieldPacing::FPoint>& Flags, 
     TArray<FLDLegalGround> DockGround;
     TArray<double> DockPushCm;
     TArray<const TCHAR*> DockRoutes;
+    TArray<bool> DockStocked;
     LDFieldEscort::FRouteGrid Grid;
     bool bGridRead = false;
     for (const LDFieldPacing::FPoint& Point : LockerPoints)
     {
         FLDLegalGround Ground;
-        if (Lockers.StockedOverlaps(Point.Id, F3Open - P.Objective.AnnounceLeadMs, F3Open + P.Objective.EscortMs) || !GroundOf(Point.Id, Ground))
-        {
-            continue;
-        }
+        if (!GroundOf(Point.Id, Ground)) { continue; }
         LDFieldEscort::FDock& Dock = Docks.AddDefaulted_GetRef();
         DockGround.Add(Ground);
+        DockStocked.Add(Lockers.StockedOverlaps(Point.Id, F3Open - P.Objective.AnnounceLeadMs, F3Open + P.Objective.EscortMs));
         Dock.Id = Point.Id;
         Dock.CentreCm = Point.PositionCm;
         // Review1-B 卸货口外推: a locker against a wall moves its dock centre toward the open street, to a clear core.
@@ -192,9 +192,9 @@ bool ALDGameMode::PlanObjectiveActs(const TArray<LDFieldPacing::FPoint>& Flags, 
     for (int32 Index = 0; Index < Docks.Num(); ++Index)
     {
         const LDFieldEscort::FDock& Dock = Docks[Index];
-        UE_LOG(LogLDWorld, Display, TEXT("LD_ESCORT_DOCK_CANDIDATE id=%s path_cm=%.0f clear=%d push_cm=%.0f centre=%s two_routes=%d routes=%s qualified=%d"),
+        UE_LOG(LogLDWorld, Display, TEXT("LD_ESCORT_DOCK_CANDIDATE id=%s path_cm=%.0f clear=%d push_cm=%.0f centre=%s two_routes=%d routes=%s qualified=%d stocked=%d"),
             *Dock.Id.ToString(), Dock.PathCm, Dock.bClear ? 1 : 0, DockPushCm[Index], *LDLog::Cm(Dock.CentreCm), Dock.bTwoRoutes ? 1 : 0,
-            DockRoutes[Index], LDFieldEscort::Qualifies(Dock, MinCm, MaxCm) ? 1 : 0);
+            DockRoutes[Index], LDFieldEscort::Qualifies(Dock, MinCm, MaxCm) ? 1 : 0, DockStocked[Index] ? 1 : 0);
     }
     bool bFallback = false;
     const int32 Picked = LDFieldEscort::PickDock(Docks, MinCm, MaxCm, SeedOf(MatchContext.LedgerMatch, 0xE5C0), bFallback);
@@ -223,6 +223,21 @@ bool ALDGameMode::PlanColdLocker(FString& Error)
     {
         Error = TEXT("The cold-zone locker needs the approved content, the registered world and the planned objectives.");
         return false;
+    }
+    // 方案 A: the F3 dock (PlanObjectiveActs) evicts the ordinary stock its announce-to-close window would meet, before the
+    // field's first step, so no channel, public view or AI target ever saw it; nothing restocks it (one draw per match).
+    for (int32 Segment = 0; Segment < FLDTimelineParameters::TimedSegments; ++Segment)
+    {
+        if (Objective.SegmentKind(Segment) != ELDObjectiveKind::Escort) { continue; }
+        const int64 HoldFromT = Objective.SegmentOpensT(Segment) - Objective.AnnounceLeadMs;
+        const int64 HoldToT = Objective.SegmentClosesT(Segment);
+        TArray<FLDLockerState::FLocker> Evicted;
+        Lockers.EvictStockedFor(Objective.Plan.DockId, HoldFromT, HoldToT, Evicted);
+        for (const FLDLockerState::FLocker& Gone : Evicted)
+        {
+            UE_LOG(LogLDWorld, Display, TEXT("LD_LOCKER_EVICTED_FOR_DOCK id=%s appear_t_ms=%lld leave_t_ms=%lld dock_from_t_ms=%lld dock_to_t_ms=%lld"),
+                *Gone.Point.Id.ToString(), Gone.AppearT, Gone.LeaveT, HoldFromT, HoldToT);
+        }
     }
     int32 ArenaSegment = INDEX_NONE;
     for (int32 Segment = 0; Segment < FLDTimelineParameters::TimedSegments; ++Segment)

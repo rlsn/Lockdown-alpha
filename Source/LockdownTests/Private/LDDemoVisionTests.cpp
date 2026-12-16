@@ -1373,6 +1373,55 @@ bool FLDDemoVisionTieredSightTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// P1-D 坡道视线对称 (方案 A): feet joined by the ramp's walkable ground see each other both ways, each line still within
+// its own uphill or downhill range; across a cliff only the high side sees, and prop occlusion keeps its direction.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionRampMutualSightTest, "Lockdown.Rules.DemoVision.RampMutualSight",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoVisionRampMutualSightTest::RunTest(const FString& Parameters)
+{
+    FLDSightGeometry Sight, Screened;
+    FString Error;
+    FLDDemoWorldGeometry ScreenedGeometry = TieredGeometry();
+    // A sight-only screen bodies walk through, just past the ramp approach: its top (121 cm) is below the approach eye's
+    // line up to the plateau but above the plateau eye's line down to the approach.
+    FLDDemoWorldBlocker Screen;
+    Screen.Id = TEXT("screen_0");
+    Screen.SurfaceId = ScreenedGeometry.Surfaces[0].Id;
+    Screen.PolygonCm = {Ground(1550, -50), Ground(1570, -50), Ground(1570, 50), Ground(1550, 50)};
+    Screen.HeightCm = Whole(121);
+    Screen.BlocksMovement = false;
+    Screen.BlocksSight = true;
+    ScreenedGeometry.Blockers.Add(Screen);
+    if (!TestTrue(TEXT("Tiered geometry builds"), Sight.Build(TieredGeometry(), DemoRevision(), Whole(1400), LDVisionTestRange(), Error))
+        || !TestTrue(TEXT("Screened tiered geometry builds"),
+            Screened.Build(ScreenedGeometry, DemoRevision(), Whole(1400), LDVisionTestRange(), Error))) { return false; }
+    // The approach eye's line up the ramp grazes its crest, which the plateau eye looks straight down past.
+    const FVector Approach(1500, 0, 0), PastCrest(2100, 0, 150);
+    TestTrue(TEXT("The ramp joins its approach and the plateau with walkable ground"),
+        Sight.WalkableConnection(Approach, PastCrest) && Sight.WalkableConnection(PastCrest, Approach));
+    TestTrue(TEXT("The ramp's approach and the plateau past its crest see each other both ways"),
+        Sight.Trace(Approach, PastCrest) == ELDSightResult::Visible && Sight.Trace(PastCrest, Approach) == ELDSightResult::Visible);
+    // Downhill the plateau eye's line grazes the crest, which the eye on the ramp looks straight up past.
+    const FVector Plateau(2300, 0, 150), RampMiddle(1850, 0, 75);
+    TestTrue(TEXT("The plateau and the middle of its ramp see each other both ways"),
+        Sight.Trace(Plateau, RampMiddle) == ELDSightResult::Visible && Sight.Trace(RampMiddle, Plateau) == ELDSightResult::Visible);
+    TestTrue(TEXT("Mutual terrain sight never lends the shorter uphill line the downhill range"),
+        Sight.Trace(FVector(1000, 0, 0), PastCrest) == ELDSightResult::OutOfRange
+        && Sight.Trace(PastCrest, FVector(1000, 0, 0)) == ELDSightResult::Visible);
+    const FVector BelowCliff(1500, -300, 0), AboveCliff(2100, -300, 150);
+    TestFalse(TEXT("A cliff breaks the walkable connection"), Sight.WalkableConnection(BelowCliff, AboveCliff));
+    TestTrue(TEXT("Across a cliff only the high side sees"),
+        Sight.Trace(BelowCliff, AboveCliff) == ELDSightResult::Blocked && Sight.Trace(AboveCliff, BelowCliff) == ELDSightResult::Visible);
+    TestTrue(TEXT("Prop occlusion is never made mutual"),
+        Screened.Trace(Approach, PastCrest) == ELDSightResult::Visible && Screened.Trace(PastCrest, Approach) == ELDSightResult::Blocked);
+    TArray<uint8> Bits;
+    Sight.Coverage(Approach, Bits);
+    const int32 Cell = CoverageCellAt(Sight, PastCrest.X, PastCrest.Y);
+    TestTrue(TEXT("Coverage authorizes exactly what the mutual trace does"),
+        LDObservation::CoverageBit(Bits, Cell) == (Sight.Trace(Approach, FVector(Sight.CellCentre(Cell), 0)) == ELDSightResult::Visible));
+    return true;
+}
+
 // #97: a tree is an upright cylinder; its closed disc blocks sight like a polygon blocker's closed outline.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionTreeSightTest, "Lockdown.Rules.DemoVision.TreeSight",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

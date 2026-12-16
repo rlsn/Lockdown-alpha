@@ -14,6 +14,13 @@
   可破坏物在扫描中途碎掉或复原（`ULDBreakablePropSet::SightSerial`）时从头重扫。
   覆盖用的地形列（含桥下、屋顶下的各层支撑）在第一次被扫到时才采样并缓存到本局结束（`CacheCoverageGround`），开局不预采整张图；
   休息期每帧在 `CoveragePrefillBudgetSeconds` 内按列序预采尚未缓存的列，结果与按需采样相同。
+- **地形视线与高低差**（`FLDSightGeometry`）：视距按两脚支撑高差分上坡/下坡（`RadiusForHeights`），每个方向先各自判距离，超出即 `OutOfRange`。
+  地形遮挡从观察者眼睛到目标脚点判定；**坡道与楼梯双向可见**（P1-D 坡道视线对称，方案 A）：某方向被地形挡住而反方向没被地形挡住时，
+  若两脚之间直线下方的地面是连续可走的（`LDObservation::WalkableProfile`：地面只由不陡于可走坡度的坡面和台阶组成，
+  每段更陡的地面——踢面或陡坡——累计升降不超过一级台阶 `MaxStepHeight` 加贴地容差 `MAX_FLOOR_DIST`；按最陡可走坡度每段最多升一级台阶的间距采样，
+  过陡的段二分到 2 cm，所以踏步短于采样间距的楼梯逐级计算；原生场景用半径 10 cm 的小球向下扫取支撑，地块接缝和台阶前沿不会被单条射线漏掉），
+  这条线两个方向都按可见处理；悬崖、平台边沿、墙顶或陡于可走坡度的坡面断开连接，高处单向看低处的优势保留。
+  道具与阻挡物遮挡不做双向化，仍按各自方向的眼睛到脚点判定。覆盖位图与 `Trace` 走同一判定；只有正向被地形挡住时才追加反向判定与地面采样。
 - 移动与指令点击反馈、角色脚标、普攻前摇、投掷落点和下落预警、直线通道与预警、目标锁定提示由 Slate 世界提示层绘制。提示的位置、范围和时序读取现有客户端表现及授权帧，击中或落地结算仍由服务器决定。
 - 所有世界表现（回复球、造物、地面状态、飞行物）都经 `FLDWorldView` 裁剪后渲染，离开视野、拾取或到期立即移除。
   **迷雾消隐剪影**（P1-D）：单位离开视野（隐藏通知，或新的整帧不再列出它，`LDObservedPresentation::LeavesSilhouette`）的那一帧，代理照旧移出 `Proxies` 并销毁，
@@ -88,8 +95,8 @@
   声呐脉冲（Phase 2F）：公开视图的 `FLDEmblemView::Ping` / `FLDObjectiveView::Ping`（`FLDCarrierPingView`：上次与下次脉冲时刻、`bLive` 读条或过热实时显形、`bOverheated`、`bZoneHeld` 画地为牢暂停）。
   `LDHUD::SonarLook` 给出标记下倒数到下一次脉冲的细环（实时显形时为整圈红环）与「声呐 N.N 秒 / 实时显形 / 过热 · 实时暴露」字样，世界标牌、终局条与小地图共用；持章者本人在未实时显形时自己脚下也画同一条 3.5 秒走表细环（`LDHUD::OwnSonarRing`，Review1-B）；
   `LDHUD::FSonarEchoes`（`ULDHUD::GetSonarEchoes`）把每个旧脉冲点留成按一个脉冲周期渐隐的脚印（世界脚印只在终局画，小地图终局与 F3 都画）；终局条在拦截时写下一次脉冲，本人过热时改写过热提示并各推一次个人提示。
-  加速带（`FLDShowdownView::BoostPadsCm`，地图没放 `final_boost_*` 时为路线推导出的点）在世界里挂绿色「速 / 加速带」标牌并在地面画踩点半径的绿圈（`ULDHUD::SyncBoostRings`，复用 `ALDShowdownRingMarker`），小地图画双人字箭头。
-  Review1-B 世界反馈：F3 黑箱被扛着时地面不画箱体（`ALDAirdropMarker::EscortCrateShown`，仅掉地时立着）；街口 15 s 预告烟柱除小地图外，纯客户端 `ALDGameState::SyncHotspotSmoke` 在 `[SmokeFromT, SmokeUntilT)`（`LDCapture::HotspotSmokeLive`）于热点坐标复用 `LDGroundRing::Glow` 画琥珀色环与升腾粒子（`ALDHotspotSmokeMarker`，半径取热区半径）。冻结的 6 个页面未改。
+  加速带（`FLDShowdownView::BoostPadsCm`，地图没放 `final_boost_*` 时为路线推导出的点）在世界里挂绿色「速 / 加速带」标牌并在地面画踩点半径的绿圈（`ULDHUD::SyncBoostRings`，复用 `ALDShowdownRingMarker`；辉光读实例保存的 `GlowTint`，因此为纯绿），小地图画双人字箭头。
+  Review1-B 世界反馈：F3 黑箱被扛着时地面不画箱体（`ALDAirdropMarker::EscortCrateShown`，仅掉地时立着）；街口 15 s 预告烟柱除小地图外，纯客户端 `ALDGameState::SyncHotspotSmoke` 在 `[SmokeFromT, SmokeUntilT)`（`LDCapture::HotspotSmokeLive`）于热点坐标复用 `LDGroundRing::Glow` 画琥珀色环与升腾粒子（`ALDHotspotSmokeMarker`，半径取热区半径），环上再叠三层现有 `ReturnState` 上升烟丝（地面到 +420 cm，约 5 m 高），不看小地图也能在街口望见。冻结的 6 个页面未改。
   休整弹簧假人（只属于本人）：本人技能命中时在其原位画 `TURF.DeliveryRadiusCm` 虚线圈（复用终局圈标记），出圈变绿实线并播 `UIGain`「叮」与「叮！推出交章圈」，没出圈提示推出距离；数据走所有者视图 `FLDOwnerPacingView::RestDummy`，视野事实带 `bRestDummy`（视野协议 47）。
   世界目标、终局条和地图共用 `LDTerms` 字标（旗、擂、喷、章、交、箱、卸）。小地图悬停先看阻断反馈、再看当前目标，同级取最近、同距取最后画的；不改变点击与预警。交章拦截与恢复继续由 `FTurfDefense` 按本人位置及公开读条判定。
 - **席位身份**：HUD 各处的席位牌都经 `LDBroadcastPaint::SeatPlate` 画成席位色框里的头像（`LDUIBackgrounds::AvatarAsset`，
@@ -129,9 +136,9 @@
   上限：命中 48 个（同一攻击者同一来源 250 毫秒内并成一根，仍超出就按攻击者并、再把合并窗口翻倍，数值总和不变），控制 12 个；一次死亡约 4 KB。施控者既没在窗口里打过死者、也不是助攻者时不写名字。
 - **诚实血盾死因账本**（P1-E）：`LDDamageRecap::Summarize` 给死因的每一行带上账目——`FLDDamageLine::HealthLostP2` 是这些命中真实扣掉的生命（致命一击的溢出不算），`ShieldBrokenP2` 是它们从护盾池里打掉的量（减免前）；别处的伤害清单（本局合计、构筑统计、结算席位）这两项为 −1（不知道）。同一次死亡各行的扣血之和就是死者窗口开始时的生命（窗口里没回血时），绝不会因溢出超过它。
   这两项只随 `FLDDeathRecapView` 经 `ClientDeathRecap` 发给死者本人（`ValidateLines` 拒收负值或扣血大于伤害的行），日志 `LD_DEATH_RECAP` 记 `health_lost_p2` / `shield_broken_p2`。
-  阵亡页的攻击者行（`LDHUD::DeathRecap` → `LDRecapChain::Fill`，沿用原有图标链风格）在该攻击者合计后嵌一条 72×8 px（20 px 图标时，随字号缩放）的双轨微条：上轨青色破盾、下轨红色实扣生命，两轨同一刻度（死者生命上限，窗口里打掉的更多时取更多）；时间线最后一刀的攻击者在微条旁加亮红「◆致命」菱标；标题在护盾吸收后加「实扣生命 N」。旧格式（无账目）的行照旧显示、不画微条。
+  阵亡页的攻击者行（`LDHUD::DeathRecap` → `LDRecapChain::Fill`，沿用原有图标链风格）在该攻击者合计后嵌一条 72×8 px（20 px 图标时，随字号缩放）的双轨微条：上轨青色破盾、下轨红色实扣生命，两轨同一刻度（死者生命上限，窗口里打掉的更多时取更多）；时间线最后一刀的攻击者在微条旁加亮红「◆致命」菱标；标题在护盾吸收后加「实扣生命 N」；有账目的行，标题「承受」、攻击者合计与来源数值都按 `HealthLostP2 + ShieldBrokenP2` 汇总（不含致命溢出），与微条对账。旧格式（无账目）的行照旧显示、不画微条。
 - **折算角标**（P1-E）：千斤重锤与先出手同装（`CARDS.MalletHandsShare` 25%）、同名牌第 2 张起（`CARDS.DuplicateCopyShare` 65%，配方要求的张数整张算）时，公式文字里挂高对比琥珀角标 `LDHUD::FoldBadge`：「【折算 ×25% → 折算后终值】」「【折算 ×65% → 合计 ×1.65】」，`FormulaRuns` 把它读成一段 `ECardInk::Fold`。局内技能悬停弹窗（非冻结页）的算式行用富文本 `fold` 样式，名字行右上角另挂琥珀「折算 ×65%」小牌（`FLiveSkillTooltip::FoldCorner`，叠在名字行上，不占位）。
-  构筑页（冻结页）只在已有文字里加角标：卡牌悬停的叠加行与千斤重锤 / 先出手的公式行（`ULDWorkshop` 的 `CardInk` 给 `Fold` 琥珀色）、理论伤害拆解的千斤重锤与先出手明细（纯文字），装牌预览的改动行开头（`FCraftSlotPreview::Changes`）；不新增控件、不移动元素、不改配色。
+  构筑页（冻结页）只在已有文字里加角标：卡牌悬停的叠加行与千斤重锤 / 先出手的公式行（`ULDWorkshop` 的 `CardInk` 给 `Fold` 琥珀色）、理论伤害拆解的千斤重锤与先出手明细（纯文字），装牌预览的改动行开头（`FCraftSlotPreview::Changes`），拿牌前的装牌预览行末另画同色小牌（`FCraftSlotPreview::Fold`，字号与配色沿用已有小牌）；不移动元素、不改配色。
 - **结算页**（`ULDResultReport`）：按 `1920×1080` 布局等比缩放；胜负与名次只读冻结的 `FLDResultView`。
   胜者时刻由 `ALDPlayerController::ActiveWinnerMoment` 判定，镜头推向冠军，画面下方显示胜者横幅，`Esc` 只跳过本机。
   随后直接显示积分榜、伤害与构筑对比。底部一条 UMG 动作：左边是离开 / 关闭房间、构筑蓝图与房主的「现在回房间」，

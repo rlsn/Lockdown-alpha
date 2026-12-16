@@ -426,6 +426,10 @@ struct LOCKDOWN_API FLDLockerState
     void AddCold(const LDFieldPacing::FPoint& Point, int64 AppearT, int64 LeaveT);
     // Whether the stocked locker at Id is out at any instant of [FromT, ToT).
     bool StockedOverlaps(FName Id, int64 FromT, int64 ToT) const;
+    // F3 卸货口 (方案 A): the escort dock at Id holds [FromT, ToT). Every unopened ordinary stocked locker there that would be
+    // out at any instant of it is removed (appended to OutEvicted) and nothing restocks it; the cold locker stays. Called at
+    // the match start, before the first Step, so no channel, view or AI target has seen it. Returns how many were removed.
+    int32 EvictStockedFor(FName Id, int64 FromT, int64 ToT, TArray<FLocker>& OutEvicted);
     // One boundary of channels: a locker that is out and has no channel starts one for the inside contender with the smallest
     // id; the channel breaks when its opener leaves the disk, takes damage or is hard-controlled, or the locker leaves, and
     // opens the locker once it ran ChannelMs. Opened lists the lockers opened at NowT and their openers; bChanged when any

@@ -201,6 +201,10 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     // projectile_fan on a ground release: three landings (GroundFanSpots).
     const FLDDemoEffectDefinition* GroundFan=Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery
         ? Op(Values, ELDDemoEffectOp::ProjectileFan) : nullptr;
+    // P1-C: the impact and every creation land with the radii their preview and their public look showed (越杀越大 included):
+    // the impact's own, a trap's trigger and blast and a bag's or wall's size grow by the same GrowScale (a wall still held
+    // to its cap, GrownBagOf).
+    const FLDReleaseGeometry Geometry=ReleaseGeometryOf(Body, Terms);
     // N4: the bag stands at the target point.
     if (Bag)
     {
@@ -210,7 +214,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         // flight's bag steps past its impact so the impact still lands.
         FVector Along=Payload.CastLedger.IsValid() ? Payload.CastLedger->LineAlong : FVector::ZeroVector;
         const bool bDragged=!Along.IsNearlyZero();
-        if (Impact && bLandingDelivery) { Centre+=Aim*Cm(Impact->RadiusCm); }
+        if (Impact && bLandingDelivery) { Centre+=Aim*Geometry.ImpactCm; }
         if (!bDragged)
         {
             const FVector Throw=(Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery) || bLocked
@@ -229,7 +233,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         for (int32 SpotIndex=0; SpotIndex < Spots.Num(); ++SpotIndex)
         {
             // PlaceBag appends the new bag (after dropping the oldest at the cap) or fails.
-            if (!PlaceBag(Body, Payload, *Bag, Spots[SpotIndex], NowMs, Error, false, Along.RotateAngleAxis(Yaws[SpotIndex], FVector::UpVector)))
+            if (!PlaceBag(Body, Payload, *Bag, Spots[SpotIndex], NowMs, Error, false, Along.RotateAngleAxis(Yaws[SpotIndex], FVector::UpVector),
+                Geometry.GrowScale, Terms.WallLengthCap))
             { return false; }
             // wall_bounce: its slides turn off walls, and it turns the knocked bodies and flights that strike it.
             if (Bounce)
@@ -248,8 +253,6 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     TArray<FVector> GroundSpots;
     GroundFanSpots(SelfFoot, bSelf && !bLandingDelivery ? SelfFoot : Point, GroundFan, GroundSpots);
     if (!LandFanSpots(*Releaser, GroundSpots, nullptr, Error)) { return false; }
-    // P1-C: the impact lands with the radii its preview and its public look showed (越杀越大 included).
-    const FLDReleaseGeometry Geometry=ReleaseGeometryOf(Body, Terms);
     // Lays one ground effect of Shape (the throw's impact, or a trap) at each of Spots.
     const auto Lay=[&](const FLDDemoEffectDefinition& Shape, bool bAsTrap, TConstArrayView<FVector> Spots, int32 Allowed) -> bool
     {
@@ -267,9 +270,10 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             // Every other ground effect keeps its own observed key: a crafted release may leave a zone, a tape or a trap under
             // the same effect id, and a 再来一遍 repeat lays its impact without the first release's previewed landing.
             else { Ground.ObservedKey=FGuid::NewGuid(); }
-            // An impact strikes its whole radius alike; a trap's blast is its damage_ratio of the skill payload.
-            Ground.RadiusCm=bAsTrap ? Cm(Shape.RadiusCm) : Geometry.ImpactCm;
-            Ground.InnerRadiusCm=bAsTrap ? Cm(Shape.DistanceCm) : Geometry.ImpactInnerCm;
+            // An impact strikes its whole radius alike; a trap's blast is its damage_ratio of the skill payload. A trap's trigger
+            // and blast grow with 越杀越大 as the impact does.
+            Ground.RadiusCm=bAsTrap ? Cm(Shape.RadiusCm)*Geometry.GrowScale : Geometry.ImpactCm;
+            Ground.InnerRadiusCm=bAsTrap ? Cm(Shape.DistanceCm)*Geometry.GrowScale : Geometry.ImpactInnerCm;
             Ground.OuterRatioBp=bAsTrap ? Shape.SecondaryRatioBp : 10000;
             Ground.bTrap=bAsTrap;
             Ground.Origin=bAsTrap ? ELDCombatGroundOrigin::Trap : ELDCombatGroundOrigin::Impact;
@@ -315,7 +319,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         const FVector Throw=FVector(Point.X-SelfFoot.X, Point.Y-SelfFoot.Y, 0.).GetSafeNormal2D();
         const FVector Facing=Throw.IsNearlyZero() || bSelf ? Aim : Throw;
         const FVector Side(-Facing.Y, Facing.X, 0.);
-        const double Spacing=2.*Cm(Trap->DistanceCm);
+        const double Spacing=2.*Cm(Trap->DistanceCm)*Geometry.GrowScale;
         TArray<FVector> Laid;
         for (const FVector& Spot : GroundSpots)
         {
