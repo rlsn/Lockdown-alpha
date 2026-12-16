@@ -52,6 +52,50 @@ int32 LDFieldEscort::PickDock(TConstArrayView<FDock> Docks, double MinCm, double
     return Best;
 }
 
+bool LDFieldEscort::PushDockCentre(const FVector& LockerCm, double DockRadiusCm, double CoreClearCm, double PushMinCm, double PushMaxCm,
+    double PushStepCm, TFunctionRef<bool(const FVector2D&, double, FVector&)> Clear, FVector& OutCentreCm, double& OutPushCm)
+{
+    OutPushCm = 0.;
+    const FVector2D Locker(LockerCm);
+    FVector Foot;
+    if (Clear(Locker, DockRadiusCm, Foot))
+    {
+        OutCentreCm = Foot;
+        return true;
+    }
+    if (!(PushStepCm > 0.) || !(PushMinCm > 0.) || PushMaxCm < PushMinCm) { return false; }
+    // The open street: the sum of the probe directions that stand on ground at the dock's edge, minus those that do not.
+    constexpr int32 Directions = 16;
+    TArray<FVector2D> Dirs;
+    FVector2D Open = FVector2D::ZeroVector;
+    for (int32 Index = 0; Index < Directions; ++Index)
+    {
+        const double Angle = UE_DOUBLE_TWO_PI * double(Index) / double(Directions);
+        const FVector2D Dir(FMath::Cos(Angle), FMath::Sin(Angle));
+        Dirs.Add(Dir);
+        FVector Probe;
+        Open += Clear(Locker + Dir * DockRadiusCm, 0., Probe) ? Dir : -Dir;
+    }
+    const FVector2D Street = Open.GetSafeNormal();
+    TArray<int32> Order;
+    for (int32 Index = 0; Index < Directions; ++Index) { Order.Add(Index); }
+    if (!Street.IsNearlyZero())
+    {
+        Order.StableSort([&Dirs, &Street](int32 A, int32 B) { return FVector2D::DotProduct(Dirs[A], Street) > FVector2D::DotProduct(Dirs[B], Street) + 1e-9; });
+    }
+    for (double Push = PushMinCm; Push <= FMath::Min(PushMaxCm, DockRadiusCm) + UE_DOUBLE_KINDA_SMALL_NUMBER; Push += PushStepCm)
+    {
+        for (const int32 Index : Order)
+        {
+            if (!Clear(Locker + Dirs[Index] * Push, CoreClearCm, Foot)) { continue; }
+            OutCentreCm = Foot;
+            OutPushCm = Push;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool LDFieldEscort::RoutesSeparated(TConstArrayView<FVector> First, TConstArrayView<FVector> Second, double SeparationCm,
     double EndExemptCm)
 {
@@ -229,18 +273,67 @@ bool LDFieldEscort::DeriveBoostPad(const FRoutePair& Routes, double PadRadiusCm,
     return false;
 }
 
+bool LDFieldEscort::DeriveStraightPad(const FRoutePair& Routes, double PadRadiusCm, TFunctionRef<bool(const FVector&, FVector&)> Ground,
+    TConstArrayView<FVector> Kept, FVector& OutPadCm, double StartClearCm, double EndClearCm)
+{
+    double Fork = 0.;
+    if (!Routes.HasSide() || !Routes.HasMain() || !ForkAlongCm(Routes.Side, Routes.Main, PadRadiusCm, Fork)) { return false; }
+    const double Step = FMath::Max(PadRadiusCm / 4., 1.);
+    const double Total = Length2DCm(Routes.Side);
+    double Rejoin = Fork;
+    for (double Along = Fork; Along <= Total; Along += Step)
+    {
+        if (DistanceToPolylineCm(PointAlong(Routes.Side, Along), Routes.Main) > PadRadiusCm) { Rejoin = Along; }
+    }
+    const double Reach = 2. * PadRadiusCm;
+    const double Middle = (Fork + Rejoin) / 2., Span = (Rejoin - Fork) / 2. - Reach;
+    for (double Offset = 0.; Offset <= Span; Offset += Step)
+    {
+        for (const double Sign : {1., -1.})
+        {
+            if (Offset == 0. && Sign < 0.) { continue; }
+            const double Along = Middle + Sign * Offset;
+            const FVector Aim = PointAlong(Routes.Side, Along);
+            const FVector Before = PointAlong(Routes.Side, Along - Reach), After = PointAlong(Routes.Side, Along + Reach);
+            const bool bStraight = FVector::Dist2D(Before, After) >= 2. * Reach - PadRadiusCm / 4.
+                && FMath::PointDistToSegment(FVector(Aim.X, Aim.Y, 0.), FVector(Before.X, Before.Y, 0.), FVector(After.X, After.Y, 0.)) <= PadRadiusCm / 4.;
+            if (!bStraight || DistanceToPolylineCm(Aim, Routes.Main) <= PadRadiusCm || FVector::Dist2D(Aim, Routes.Side[0]) <= StartClearCm
+                || FVector::Dist2D(Aim, Routes.Side.Last()) <= EndClearCm
+                || Kept.ContainsByPredicate([&Aim, Reach](const FVector& Pad) { return FVector::Dist2D(Pad, Aim) <= Reach; })) { continue; }
+            FVector Foot;
+            if (!Ground(Aim, Foot) || FMath::Abs(Foot.Z - Aim.Z) > GroundToleranceCm || DistanceToPolylineCm(Foot, Routes.Main) <= PadRadiusCm)
+            {
+                continue;
+            }
+            OutPadCm = Foot;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool LDFieldEscort::PlanBoostPads(TConstArrayView<FVector> Authored, TConstArrayView<FRoutePair> Routes, double PadRadiusCm,
-    TFunctionRef<bool(const FVector&, FVector&)> Ground, TArray<FVector>& Out, double StartClearCm, double EndClearCm)
+    TFunctionRef<bool(const FVector&, FVector&)> Ground, TArray<FVector>& Out, double StartClearCm, double EndClearCm, double TwinDetourCm,
+    TArray<uint8>* OutKinds)
 {
     Out = TArray<FVector>(Authored.GetData(), Authored.Num());
+    if (OutKinds) { OutKinds->Reset(); }
     if (!Authored.IsEmpty() || !(PadRadiusCm > 0.)) { return false; }
+    const auto Keep = [&](const FVector& Pad, uint8 Kind)
+    {
+        if (Out.ContainsByPredicate([&Pad, PadRadiusCm](const FVector& Kept) { return FVector::Dist2D(Kept, Pad) <= 2. * PadRadiusCm; })) { return; }
+        Out.Add(Pad);
+        if (OutKinds) { OutKinds->Add(Kind); }
+    };
     for (const FRoutePair& Pair : Routes)
     {
         FVector Pad;
         if (!DeriveBoostPad(Pair, PadRadiusCm, Ground, Pad, StartClearCm, EndClearCm)) { continue; }
-        if (!Out.ContainsByPredicate([&Pad, PadRadiusCm](const FVector& Kept) { return FVector::Dist2D(Kept, Pad) <= 2. * PadRadiusCm; }))
+        Keep(Pad, 0);
+        if (TwinDetourCm > 0. && Pair.SideCm - Pair.MainCm > TwinDetourCm
+            && DeriveStraightPad(Pair, PadRadiusCm, Ground, Out, Pad, StartClearCm, EndClearCm))
         {
-            Out.Add(Pad);
+            Keep(Pad, 1);
         }
     }
     return true;
@@ -394,6 +487,125 @@ void LDFieldEscort::FRouteGrid::Routes(const FVector& A, const FVector& B, int32
     }
 }
 
+bool LDFieldEscort::FRouteGrid::ThroatSide(TConstArrayView<FVector> Main, double ThroatCm, double CorridorCm, double ExemptCm,
+    TArray<FVector>& OutSide, double& OutForkAlongCm) const
+{
+    OutSide.Reset();
+    OutForkAlongCm = 0.;
+    const double Total = Length2DCm(Main);
+    const double ThroatFrom = FMath::Max(0., Total - ThroatCm), ThroatTo = Total - ExemptCm;
+    FIntPoint ToCell;
+    int32 ToLayer = 0;
+    if (Main.Num() < 2 || !(ThroatCm > 0.) || !(CorridorCm > 0.) || !(ThroatTo > ThroatFrom) || !Snap(Main.Last(), ToCell, ToLayer)) { return false; }
+    const FVector2D A(Main[0]), B(Main.Last());
+    TSet<FIntPoint> Blocked;
+    const int32 Reach = FMath::CeilToInt32(CorridorCm / CellCm);
+    for (double Along = ThroatFrom; Along <= ThroatTo + UE_DOUBLE_KINDA_SMALL_NUMBER; Along += CellCm * .5)
+    {
+        const FVector2D At(PointAlong(Main, FMath::Min(Along, ThroatTo)));
+        const FIntPoint Home = CellOf(At);
+        for (int32 DX = -Reach; DX <= Reach; ++DX)
+        {
+            for (int32 DY = -Reach; DY <= Reach; ++DY)
+            {
+                const FIntPoint Near = Home + FIntPoint(DX, DY);
+                const FVector2D NearCm = Centre(Near);
+                if (FVector2D::Distance(NearCm, At) > CorridorCm || FVector2D::Distance(NearCm, A) <= ExemptCm || FVector2D::Distance(NearCm, B) <= ExemptCm)
+                {
+                    continue;
+                }
+                Blocked.Add(Near);
+            }
+        }
+    }
+    // Every cell's walk to the gate around the closed throat, and its next step there.
+    struct FOpen
+    {
+        double Cost;
+        FIntPoint Cell;
+        int32 Layer;
+        bool operator<(const FOpen& Other) const { return Cost < Other.Cost; }
+    };
+    const auto Key = [](const FIntPoint& Cell, int32 Layer) { return (int64(Cell.X) << 36) ^ (int64(uint32(Cell.Y)) << 4) ^ Layer; };
+    TMap<int64, double> Best;
+    TMap<int64, TPair<FIntPoint, int32>> Toward;
+    TArray<FOpen> Open;
+    Best.Add(Key(ToCell, ToLayer), 0.);
+    Open.HeapPush({0., ToCell, ToLayer});
+    static const FIntPoint Steps[8] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+    while (!Open.IsEmpty())
+    {
+        FOpen At;
+        Open.HeapPop(At, EAllowShrinking::No);
+        if (At.Cost > Best.FindRef(Key(At.Cell, At.Layer))) { continue; }
+        const double Z = Heights.FindChecked(At.Cell)[At.Layer];
+        for (const FIntPoint& Step : Steps)
+        {
+            const FIntPoint Next = At.Cell + Step;
+            const TArray<double>* Zs = Heights.Find(Next);
+            if (!Zs || Blocked.Contains(Next)) { continue; }
+            const bool bDiagonal = Step.X != 0 && Step.Y != 0;
+            if (bDiagonal && (!Heights.Contains(At.Cell + FIntPoint(Step.X, 0)) || !Heights.Contains(At.Cell + FIntPoint(0, Step.Y)))) { continue; }
+            const double Length = bDiagonal ? UE_SQRT_2 : 1.;
+            for (int32 Layer = 0; Layer < Zs->Num(); ++Layer)
+            {
+                if (FMath::Abs((*Zs)[Layer] - Z) > StepCm * Length) { continue; }
+                const double Cost = At.Cost + Length;
+                const int64 Id = Key(Next, Layer);
+                if (const double* Old = Best.Find(Id); Old && *Old <= Cost) { continue; }
+                Best.Add(Id, Cost);
+                Toward.Add(Id, TPair<FIntPoint, int32>(At.Cell, At.Layer));
+                Open.HeapPush({Cost, Next, Layer});
+            }
+        }
+    }
+    // 倒推: back from the throat along Main, the first point whose walk around the throat leaves Main there, never walking
+    // back along it (no cell of the walk within CorridorCm of Main lies more than two cells behind the point): the natural
+    // fork, as late as the streets allow.
+    double ForkAlong = -1.;
+    TPair<FIntPoint, int32> ForkCell;
+    const double BackCm = 2. * CellCm;
+    for (double Along = ThroatFrom; Along >= 0.; Along -= CellCm)
+    {
+        FIntPoint Cell;
+        int32 Layer = 0;
+        if (!Snap(PointAlong(Main, Along), Cell, Layer) || Blocked.Contains(Cell) || !Best.Contains(Key(Cell, Layer))) { continue; }
+        bool bBack = false;
+        TPair<FIntPoint, int32> Walk(Cell, Layer);
+        while (const TPair<FIntPoint, int32>* Next = Toward.Find(Key(Walk.Key, Walk.Value)))
+        {
+            Walk = *Next;
+            double Off = 0.;
+            const double OnMain = ProjectAlongCm(Main, FVector(Centre(Walk.Key), 0.), &Off);
+            if (Off <= CorridorCm && OnMain < Along - BackCm) { bBack = true; break; }
+        }
+        if (bBack) { continue; }
+        ForkAlong = Along;
+        ForkCell = TPair<FIntPoint, int32>(Cell, Layer);
+        break;
+    }
+    if (ForkAlong < 0.) { return false; }
+    double Walked = 0.;
+    OutSide.Add(Main[0]);
+    for (int32 Index = 0; Index + 1 < Main.Num(); ++Index)
+    {
+        Walked += FVector::Dist2D(Main[Index], Main[Index + 1]);
+        if (Walked >= ForkAlong) { break; }
+        OutSide.Add(Main[Index + 1]);
+    }
+    const FVector Fork = PointAlong(Main, ForkAlong);
+    if (!Fork.Equals(OutSide.Last(), 1.)) { OutSide.Add(Fork); }
+    TPair<FIntPoint, int32> Walk = ForkCell;
+    while (const TPair<FIntPoint, int32>* Next = Toward.Find(Key(Walk.Key, Walk.Value)))
+    {
+        Walk = *Next;
+        OutSide.Add(FVector(Centre(Walk.Key), Heights.FindChecked(Walk.Key)[Walk.Value]));
+    }
+    if (!Main.Last().Equals(OutSide.Last(), 1.)) { OutSide.Add(Main.Last()); }
+    OutForkAlongCm = ForkAlong;
+    return OutSide.Num() >= 2;
+}
+
 void LDFieldEscort::SimplifyPolyline(TArray<FVector>& Points, double ToleranceCm)
 {
     if (Points.Num() < 3) { return; }
@@ -454,7 +666,13 @@ bool FLDEscortState::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, T
     if (!Rush.Step(AtMs, Bodies, Out, Reached, Error)) { return false; }
     for (int32 Index = Before; Index < Out.Num(); ++Index)
     {
-        if (Out[Index].Kind == ELDTurfEventKind::Expired) { End = EEnd::Expired; }
+        if (Out[Index].Kind != ELDTurfEventKind::Expired) { continue; }
+        End = EEnd::Expired;
+        // Where the box is last: its carrier's feet, or where it lay.
+        const FGuid Carrier = Out[Index].Contender;
+        const FLDTurfBodySample* Held = Carrier.IsValid()
+            ? Bodies.FindByPredicate([&Carrier](const FLDTurfBodySample& Body) { return Body.Contender == Carrier; }) : nullptr;
+        LastBoxCm = Held ? Held->FootCm : Carrier.IsValid() ? LastFootOf(Carrier) : Out[Index].PositionCm;
     }
     if (!Reached.IsEmpty())
     {

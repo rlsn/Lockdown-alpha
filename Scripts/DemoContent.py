@@ -1257,7 +1257,9 @@ def validate_numbers(data):
                 "FIELD.SpawnPatrolMarginCm", "FIELD.MapRecoverySeparationCm", "FIELD.MapRecoverySightCm",
                 "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm",
                 "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm", "PRESENTATION.ThreatFarCm",
-                "PRESENTATION.ThreatFrameLiftCm", "COMBAT.PinMinRemainingCm", "COMBAT.CommitDisplaceCm"):
+                "PRESENTATION.ThreatFrameLiftCm", "COMBAT.PinMinRemainingCm", "COMBAT.CommitDisplaceCm",
+                "OBJECTIVE.EscortDockPushMinCm", "OBJECTIVE.EscortDockPushMaxCm", "OBJECTIVE.EscortDockPushStepCm",
+                "OBJECTIVE.EscortDockCoreClearCm", "CHASE.RouteThroatCm", "CHASE.BoostTwinDetourCm", "AI.RouteSwitchBacktrackCm"):
         require(p(key) > 0, "InvalidGeometry", key, "distance must be positive")
     require(0 < params["PRESENTATION.ThreatAreaDamageRatio"]["bp"] <= params["PRESENTATION.ThreatHeavyDamageRatio"]["bp"],
             "NumericDomain", "PRESENTATION.ThreatAreaDamageRatio", "the wide-area damage bar must be positive and not above the heavy one")
@@ -1570,6 +1572,8 @@ def _validate_pacing(data, timed_field):
     require(start + p("OBJECTIVE.EscortSec") <= segment, "InvalidTiming", "OBJECTIVE.EscortSec", "the escort ends inside its segment")
     require(p("OBJECTIVE.EscortDockMinCm") < p("OBJECTIVE.EscortDockMaxCm"), "InvalidGeometry", "OBJECTIVE.EscortDock",
             "the escort dock band is ordered")
+    require(p("OBJECTIVE.EscortDockPushMinCm") <= p("OBJECTIVE.EscortDockPushMaxCm"), "InvalidGeometry", "OBJECTIVE.EscortDockPush",
+            "the escort dock push range is ordered")
     require(p("REST.DummyMinCm") < p("REST.DummyMaxCm"), "InvalidGeometry", "REST.Dummy", "the rest dummy band is ordered")
     card_ids = {row["id"] for row in data["cards"]}
     hotspots = [row["hotspot"] for row in params["AI.HotspotCards"]]

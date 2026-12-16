@@ -53,6 +53,15 @@ ELDKillCause LDCapture::CampKillCause(ELDDemoCampTier Tier)
     }
 }
 
+bool LDCapture::HotspotSmokeLive(const FLDPublicMatchView& View, int64 ServerNowMs)
+{
+    const FLDCampActivationView& Rotation = View.CampActivation;
+    if (!Rotation.bPlanned || Rotation.Hotspots.IsEmpty() || !(Rotation.HotRadiusCm > 0.f) || View.Showdown.bStarted
+        || View.Timeline.Stage != ELDMatchStage::Field || Rotation.SmokeUntilT <= Rotation.SmokeFromT) { return false; }
+    const int64 FieldNow = LDMatchTimeline::FieldNowFromView(View.Timeline, ServerNowMs);
+    return FieldNow >= Rotation.SmokeFromT && FieldNow < Rotation.SmokeUntilT;
+}
+
 bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString& Error)
 {
     if (!View.Generation || !View.PublicRevision || !LDMatchLifecycle::IsKnownPhase(View.Phase)

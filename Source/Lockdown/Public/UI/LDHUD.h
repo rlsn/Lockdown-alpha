@@ -433,6 +433,8 @@ private:
     // Turf Rush: one painted ring per delivery gate.
     TArray<TWeakObjectPtr<class ALDShowdownRingMarker>> GateRings;
     TArray<TWeakObjectPtr<class ALDShowdownRingMarker>> ObjectiveRings;
+    // Review1-B 加速带: one green ground ring of the pad radius per final pad (FLDShowdownView::BoostPadsCm).
+    TArray<TWeakObjectPtr<class ALDShowdownRingMarker>> BoostRings;
     // Phase 2B 弹簧假人: the own sandbag's ring and the last push already told with its 叮.
     TWeakObjectPtr<class ALDShowdownRingMarker> RestDummyRing;
     uint32 RestDummyToldSerial=0;
@@ -440,6 +442,7 @@ private:
     uint32 RingFailedMatch=0;
     uint32 RingFailedKey=0;
     void SyncGateRings(const FLDPublicMatchView& Public,bool bOwnMatch);
+    void SyncBoostRings(const FLDPublicMatchView& Public,bool bOwnMatch);
     void SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch);
     // Keeps Ring built for (generation, key, centre) or destroys it; false when no ring can be shown.
     bool KeepRing(TWeakObjectPtr<class ALDShowdownRingMarker>& Ring,bool bShow,const FLDPublicMatchView& Public,uint32 Key,const FVector& Centre,const FLinearColor& Tint);

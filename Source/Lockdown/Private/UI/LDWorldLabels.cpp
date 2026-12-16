@@ -2284,7 +2284,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 {
                     EdgeMark(Turf.GoalCm,LDTerms::EmblemGlyph,LDBroadcast::Gold,0);
                 }
-                // Phase 2F 加速带: each final_boost_* pad the level placed (none: nothing drawn).
+                // Phase 2F 加速带: each pad of the final (a final_boost_* the level placed, or derived from the side route;
+                // none: nothing drawn), its green ground ring drawn by the HUD (ULDHUD::SyncBoostRings).
                 for(const FVector& Pad:Match.Showdown.BoostPadsCm)
                 {
                     Plate(Pad,LDTerms::BoostGlyph,LDTerms::BoostPad,LDBroadcast::DockGreen,0,-1.f,LDBroadcast::DockGreen);
@@ -2322,6 +2323,10 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                         if(Sonar.bLive){GroundRing(Emblem.PositionCm,110.,1.f,LDBroadcast::LiveRed,2.5f,1);}
                         else if(Sonar.Ring>=0.f){GroundRing(Emblem.PositionCm,110.,Sonar.Ring,LDBroadcast::Gold,1.5f,1);}
                     }
+                    // Review1-B: the carrier himself reads the same 3.5 s pulse clock as a thin ring at his own feet (none while
+                    // he shows live: then everyone sees him anyway).
+                    const float OwnRing=LDHUD::OwnSonarRing(Emblem.Ping,Emblem.Carrier.IsValid()&&Emblem.Carrier==Own.ContenderId,NowMs);
+                    if(OwnRing>=0.f){GroundRing(OwnFeetCm,110.,OwnRing,LDBroadcast::Gold,1.5f,1);}
                     if(Emblem.Carrier.IsValid()&&Emblem.Carrier==Own.ContenderId){continue;}
                     FVector2D Screen;
                     if(!Projector.Project(Emblem.PositionCm+FVector(0.,0.,Emblem.Carrier.IsValid()?300.:60.),Screen)){continue;}

@@ -86,6 +86,16 @@ void ALDAirdropMarker::MoveTo(const FVector& At)
     SetActorLocation(Center);
 }
 
+bool ALDAirdropMarker::EscortCrateShown(const FLDObjectiveView& Row)
+{
+    return Row.Kind == ELDObjectiveKind::Escort && Row.Phase == ELDObjectivePhase::Open && !Row.Carrier.IsValid();
+}
+
+void ALDAirdropMarker::ShowEscortCrate(bool bShow)
+{
+    if (Crate && Crate->IsVisible() != bShow) { Crate->SetVisibility(bShow); }
+}
+
 FLinearColor ALDAirdropMarker::EscortColor()
 {
     // Industrial hazard yellow (LDBroadcast::HazardYellow), apart from the final's gold emblem.

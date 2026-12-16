@@ -381,6 +381,8 @@ class ApprovedDemoData(unittest.TestCase):
             # Phase 2F 终局 AI (PO-approved master plan §06: the 30% low-health release; the rest are AI tuning pending PO review).
             ("AI.ReserveReleaseHPRatio", "ratio", "0.3"), ("AI.ReserveExecuteHPRatio", "ratio", "0.25"),
             ("AI.ChannelEtaMarginSec", "ms", "0.25"), ("AI.RouteBlockRadiusCm", "cm", "300"), ("AI.PulseTurnWindowSec", "ms", "1"),
+            # Review1-B: a body may still turn to the side route up to 800 cm past the fork.
+            ("AI.RouteSwitchBacktrackCm", "cm", "800"),
             ("AI.CarryStallGuardSec", "ms", "5"), ("AI.AmbushGateOffsetCm", "cm", "500"), ("AI.InterceptLeadCm", "cm", "600"),
             ("AI.DeadEmblemMarginSec", "ms", "1"),
             ("LIFE.ProtectionSec", "ms", "3"),
@@ -431,9 +433,13 @@ class ApprovedDemoData(unittest.TestCase):
             ("OBJECTIVE.ArenaFloorDamage", "hp", "1"), ("BOSS.OrbDelaySec", "ms", "1.2"), ("ORB.ScatterRadiusCm", "cm", "300"),
             ("FIELD.EventPointOverflowRatio", "ratio", ".5"), ("REWARD.BountyAssistWindowSec", "ms", "8"),
             # Phase 2B match loop: 擂台战意, the F3 escort and dock band, and the rest spring dummy.
-            ("OBJECTIVE.ArenaCooldownHaste", "ratio", ".2"), ("OBJECTIVE.EscortSec", "ms", "45"),
+            ("OBJECTIVE.ArenaCooldownHaste", "ratio", ".2"), ("OBJECTIVE.EscortSec", "ms", "55"),
             ("OBJECTIVE.EscortDockMinCm", "cm", "4000"), ("OBJECTIVE.EscortDockMaxCm", "cm", "5500"),
-            ("OBJECTIVE.EscortRouteSeparationCm", "cm", "400"), ("REST.DummyMinCm", "cm", "300"), ("REST.DummyMaxCm", "cm", "1200"),
+            ("OBJECTIVE.EscortRouteSeparationCm", "cm", "400"),
+            # Review1-B: a wall-hugging locker pushes its dock 80-200 cm (40 cm steps) out to a clear 140 cm core.
+            ("OBJECTIVE.EscortDockPushMinCm", "cm", "80"), ("OBJECTIVE.EscortDockPushMaxCm", "cm", "200"),
+            ("OBJECTIVE.EscortDockPushStepCm", "cm", "40"), ("OBJECTIVE.EscortDockCoreClearCm", "cm", "140"),
+            ("REST.DummyMinCm", "cm", "300"), ("REST.DummyMaxCm", "cm", "1200"),
             ("REST.DummyResetSec", "ms", "1.5"),
             ("REWARD.AssistWindowSec", "ms", "15"), ("REWARD.AssistXPRatio", "ratio", "0.3"), ("REWARD.LevelGapXPStep", "ratio", ".12"), ("REWARD.LevelGapXPMin", "ratio", ".4"), ("REWARD.LevelGapXPMax", "ratio", "1.6"), ("ELEMENT.KillDropChance", "ratio", "0.15"), ("GROWTH.BuildSafeWindowSec", "ms", "4"),
             ("AI.RetreatHPRatio", "ratio", ".25"), ("AI.ResumeFarmHPRatio", "ratio", ".45"),
@@ -467,7 +473,8 @@ class ApprovedDemoData(unittest.TestCase):
             # Phase 2F 终局猫鼠 (PO-approved master plan §06/§02): the 3.5 s sonar pulse (跑没影 keeps 6 s), the 400 cm side route,
             # the final_boost_* pad, the 8 s stall overheat, 画地为牢 holding a read 2.5 s with a 6 s cooldown, 重装接盘 35%.
             ("CHASE.SonarPulseSec", "ms", "3.5"), ("CHASE.SonarDelaySec", "ms", "0"), ("CHASE.RouteSeparationCm", "cm", "400"),
-            ("CHASE.BoostSec", "ms", "2.5"), ("CHASE.BoostCarrierSpeedRatio", "ratio", ".25"), ("CHASE.BoostChaserSpeedRatio", "ratio", ".1"),
+            ("CHASE.BoostSec", "ms", "2.5"), ("CHASE.BoostCarrierSec", "ms", "4"), ("CHASE.BoostCarrierSpeedRatio", "ratio", ".35"),
+            ("CHASE.RouteThroatCm", "cm", "3200"), ("CHASE.BoostTwinDetourCm", "cm", "3500"), ("CHASE.BoostChaserSpeedRatio", "ratio", ".1"),
             ("CHASE.OverheatStallSec", "ms", "8"), ("CHASE.OverheatProgressCm", "cm", "500"), ("CHASE.OverheatGateDistanceCm", "cm", "1200"),
             ("CHASE.OverheatLifeBurnScale", "ratio", "2"), ("MILESTONE.ZoneChannelHoldSec", "ms", "2.5"),
             ("MILESTONE.ZoneChannelCooldownSec", "ms", "6"), ("MILESTONE.HeavyCarryPushCutRatio", "ratio", ".35"),
@@ -561,7 +568,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("GROWTH.MaxLevelPointsXPStep", 1500), ("AI.MaxLevelPointXP", 750),
             ("OBJECTIVE.FlagRewardXP", 220), ("OBJECTIVE.FlagOrbs", 2), ("OBJECTIVE.ArenaRewardXP", 400), ("OBJECTIVE.ArenaPointsMin", 5),
             ("OBJECTIVE.ArenaPointsMax", 7), ("OBJECTIVE.ArenaFloorPoints", 2), ("OBJECTIVE.EscortPoints", 4), ("OBJECTIVE.EscortRewardXP", 550),
-            ("OBJECTIVE.EscortOrbs", 3), ("BOSS.Orbs", 4), ("BOSS.OrbPickLimit", 2), ("ORB.PointOrbPoints", 1), ("FIELD.EventPointSoftCap", 6),
+            ("OBJECTIVE.EscortOrbs", 3), ("OBJECTIVE.EscortExpireOrbs", 2), ("BOSS.Orbs", 4), ("BOSS.OrbPickLimit", 2), ("ORB.PointOrbPoints", 1), ("FIELD.EventPointSoftCap", 6),
             ("CAMP.ActivePerSegment", 32), ("CAMP.ActiveMinHigh", 4), ("CAMP.ActiveQuadrantUpper", 1), ("CAMP.ActiveQuadrantLower", 1),
             ("REWARD.BountyMaxPoints", 5), ("REWARD.BountyAssistPoints", 2), ("COMMISSION.ElitePoints", 2), ("COMMISSION.MidPoints", 1),
             # Issue #287 spec §10-§11 (P6) counts.

@@ -10106,6 +10106,11 @@
       "numerator": 300,
       "unit": "cm"
     },
+    "AI.RouteSwitchBacktrackCm": {
+      "denominator": 1,
+      "numerator": 800,
+      "unit": "cm"
+    },
     "AI.XPBonus": {
       "bp": 3800,
       "unit": "ratio"
@@ -10389,8 +10394,12 @@
     "CHAIN.MaxDepth": 16,
     "CHAIN.MaxEffectsPerStep": 256,
     "CHAIN.MinKeySteps": 3,
+    "CHASE.BoostCarrierSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
     "CHASE.BoostCarrierSpeedRatio": {
-      "bp": 2500,
+      "bp": 3500,
       "unit": "ratio"
     },
     "CHASE.BoostChaserSpeedRatio": {
@@ -10402,6 +10411,11 @@
       "unit": "ms"
     },
     "CHASE.BoostSlowWards": 1,
+    "CHASE.BoostTwinDetourCm": {
+      "denominator": 1,
+      "numerator": 3500,
+      "unit": "cm"
+    },
     "CHASE.OverheatGateDistanceCm": {
       "denominator": 1,
       "numerator": 1200,
@@ -10423,6 +10437,11 @@
     "CHASE.RouteSeparationCm": {
       "denominator": 1,
       "numerator": 400,
+      "unit": "cm"
+    },
+    "CHASE.RouteThroatCm": {
+      "denominator": 1,
+      "numerator": 3200,
       "unit": "cm"
     },
     "CHASE.SonarDelaySec": {
@@ -11367,6 +11386,11 @@
       "ms": 40000,
       "unit": "ms"
     },
+    "OBJECTIVE.EscortDockCoreClearCm": {
+      "denominator": 1,
+      "numerator": 140,
+      "unit": "cm"
+    },
     "OBJECTIVE.EscortDockMaxCm": {
       "denominator": 1,
       "numerator": 5500,
@@ -11377,6 +11401,22 @@
       "numerator": 4000,
       "unit": "cm"
     },
+    "OBJECTIVE.EscortDockPushMaxCm": {
+      "denominator": 1,
+      "numerator": 200,
+      "unit": "cm"
+    },
+    "OBJECTIVE.EscortDockPushMinCm": {
+      "denominator": 1,
+      "numerator": 80,
+      "unit": "cm"
+    },
+    "OBJECTIVE.EscortDockPushStepCm": {
+      "denominator": 1,
+      "numerator": 40,
+      "unit": "cm"
+    },
+    "OBJECTIVE.EscortExpireOrbs": 2,
     "OBJECTIVE.EscortOrbs": 3,
     "OBJECTIVE.EscortPoints": 4,
     "OBJECTIVE.EscortRewardXP": 550,
@@ -11386,7 +11426,7 @@
       "unit": "cm"
     },
     "OBJECTIVE.EscortSec": {
-      "ms": 45000,
+      "ms": 55000,
       "unit": "ms"
     },
     "OBJECTIVE.FlagOrbs": 2,

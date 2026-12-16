@@ -182,7 +182,7 @@ void FLDCarrierHeat::Track(const FGuid& InCarrier, uint64 InEmblem, int64 AtMs)
     LastAtMs = AtMs;
 }
 
-FLDCarrierHeat::EChange FLDCarrierHeat::Step(const FLDCarrierHeatParams& Params, int64 AtMs, double PathCm, bool bHardControlled)
+FLDCarrierHeat::EChange FLDCarrierHeat::Step(const FLDCarrierHeatParams& Params, int64 AtMs, double PathCm, bool bHardControlled, double SideLeftCm)
 {
     const int64 Dt = FMath::Max<int64>(0, AtMs - LastAtMs);
     LastAtMs = AtMs;
@@ -195,10 +195,20 @@ FLDCarrierHeat::EChange FLDCarrierHeat::Step(const FLDCarrierHeatParams& Params,
         if (PathCm <= Params.GateDistanceCm || BestCm < 0. || PathCm <= BestCm - Params.ProgressCm)
         {
             BestCm = BestCm < 0. ? PathCm : FMath::Min(BestCm, PathCm);
+            SideBestCm = SideLeftCm;
             StallMs = 0;
             bOverheated = false;
             return bWas ? EChange::Cooled : EChange::None;
         }
+        // On the side route's corridor: ProgressCm farther along it than his best there is progress too.
+        if (SideLeftCm >= 0. && SideBestCm >= 0. && SideLeftCm <= SideBestCm - Params.ProgressCm)
+        {
+            SideBestCm = SideLeftCm;
+            StallMs = 0;
+            bOverheated = false;
+            return bWas ? EChange::Cooled : EChange::None;
+        }
+        SideBestCm = SideLeftCm < 0. ? -1. : SideBestCm < 0. ? SideLeftCm : SideBestCm;
     }
     if (LastPathCm >= 0. && LastPathCm <= Params.GateDistanceCm) { return EChange::None; }
     if (!bHardControlled) { StallMs += Dt; }

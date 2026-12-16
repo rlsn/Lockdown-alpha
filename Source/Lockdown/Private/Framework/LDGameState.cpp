@@ -7,6 +7,9 @@
 #include "Region/LDMapRegistry.h"
 #include "World/LDAirdrop.h"
 #include "World/LDArenaFenceMarker.h"
+#include "World/LDHotspotSmokeMarker.h"
+#include "Framework/LDPlayerController.h"
+#include "TimerManager.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 
@@ -52,6 +55,39 @@ void ALDGameState::OnRep_PublicMatch()
     SyncAirdropMarker();
     SyncEscortMarker();
     SyncArenaFence();
+    SyncHotspotSmoke();
+}
+
+void ALDGameState::SyncHotspotSmoke()
+{
+    UWorld* World=GetWorld();
+    const FLDCampActivationView& Rotation=PublicMatch.CampActivation;
+    const bool bWatch=World&&ShowsWorldEvents()&&Rotation.bPlanned&&!Rotation.Hotspots.IsEmpty()&&!PublicMatch.Showdown.bStarted;
+    if (World)
+    {
+        FTimerManager& Timers=World->GetTimerManager();
+        if (bWatch&&!Timers.IsTimerActive(HotspotSmokeTimer)) { Timers.SetTimer(HotspotSmokeTimer,this,&ALDGameState::SyncHotspotSmoke,.25f,true); }
+        else if (!bWatch&&Timers.IsTimerActive(HotspotSmokeTimer)) { Timers.ClearTimer(HotspotSmokeTimer); }
+    }
+    int64 NowMs=PublicMatch.ServerNowMs;
+    if (const ALDPlayerController* PC=World?Cast<ALDPlayerController>(World->GetFirstPlayerController()):nullptr) { PC->ReadDemoAuthorityTimeMs(NowMs); }
+    const bool bShow=bWatch&&LDCapture::HotspotSmokeLive(PublicMatch,NowMs);
+    ALDHotspotSmokeMarker* Smoke=HotspotSmoke.Get();
+    if (!bShow)
+    {
+        if (Smoke) { Smoke->Destroy(); HotspotSmoke.Reset(); }
+        return;
+    }
+    if (!Smoke)
+    {
+        FActorSpawnParameters Spawn;
+        Spawn.ObjectFlags|=RF_Transient;
+        Smoke=World->SpawnActor<ALDHotspotSmokeMarker>(Spawn);
+        if (!Smoke) { return; }
+        HotspotSmoke=Smoke;
+    }
+    // Each hotspot centre stands on the ground it was planned on; the ring takes the segment's hot zone radius.
+    Smoke->Show(Rotation.Hotspots,double(Rotation.HotRadiusCm));
 }
 
 void ALDGameState::SyncArenaFence()
@@ -152,7 +188,7 @@ void ALDGameState::SyncEscortMarker()
         Marker=nullptr;
     }
     if (!bShow) { return; }
-    if (Marker) { Marker->MoveTo(Escort->BoxCm); return; }
+    if (Marker) { Marker->MoveTo(Escort->BoxCm); Marker->ShowEscortCrate(ALDAirdropMarker::EscortCrateShown(*Escort)); return; }
     if (EscortMarkerFailedGeneration==PublicMatch.Generation) { return; }
     FString Error;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
@@ -173,6 +209,7 @@ void ALDGameState::SyncEscortMarker()
         UE_LOG(LogLDMatch,Error,TEXT("LD_ESCORT_MARKER_UNAVAILABLE generation=%u %s"),PublicMatch.Generation,*Error);
         return;
     }
+    Marker->ShowEscortCrate(ALDAirdropMarker::EscortCrateShown(*Escort));
     EscortMarker=Marker;
 }
 

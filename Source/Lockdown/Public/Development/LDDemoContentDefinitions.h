@@ -133,6 +133,8 @@ struct FLDDemoAIParameters
     UPROPERTY() int32 RouteBlockCount = 0;
     UPROPERTY() int32 BridgeBrawlCount = 0;
     UPROPERTY() FLDDemoRational RouteBlockRadiusCm;
+    // A body on the main route may still turn to the side route while it is at most RouteSwitchBacktrackCm past the fork.
+    UPROPERTY() FLDDemoRational RouteSwitchBacktrackCm;
     UPROPERTY() int64 PulseTurnWindowMs = 0;
     UPROPERTY() int64 CarryStallGuardMs = 0;
     // A creation build lays its trap AmbushGateOffsetCm before the gate's edge on the carrier's route (or at the routes'
@@ -262,6 +264,8 @@ struct FLDDemoObjectiveParameters
     UPROPERTY() int32 EscortPoints = 0;
     UPROPERTY() int64 EscortRewardXP = 0;
     UPROPERTY() int32 EscortOrbs = 0;
+    // Review1-B: a box whose life runs out bursts EscortExpireOrbs point orbs where it lies last (no headline points or XP).
+    UPROPERTY() int32 EscortExpireOrbs = 0;
     // Phase 2B: 擂台战意, a cooldown started inside the open arena runs ArenaCooldownHasteBp faster (divided by 1 + haste);
     // the F3 escort's black box lives EscortMs from the capture point to a locker_* dock whose path is within
     // [EscortDockMinCm, EscortDockMaxCm] and which a second route reaches at least EscortRouteSeparationCm from the first.
@@ -270,6 +274,13 @@ struct FLDDemoObjectiveParameters
     UPROPERTY() FLDDemoRational EscortDockMinCm;
     UPROPERTY() FLDDemoRational EscortDockMaxCm;
     UPROPERTY() FLDDemoRational EscortRouteSeparationCm;
+    // A locker_* point too close to a wall for the dock's clear circle moves its dock centre out by EscortDockPushMinCm to
+    // EscortDockPushMaxCm in steps of EscortDockPushStepCm, toward the open street, to a centre whose EscortDockCoreClearCm
+    // circle is clear flat ground (the locker point stays inside the dock circle).
+    UPROPERTY() FLDDemoRational EscortDockPushMinCm;
+    UPROPERTY() FLDDemoRational EscortDockPushMaxCm;
+    UPROPERTY() FLDDemoRational EscortDockPushStepCm;
+    UPROPERTY() FLDDemoRational EscortDockCoreClearCm;
 
     // The approved base formula (ArenaPoints + one per full ArenaEntrantsPerPoint entrants) clamped to the headline range.
     int64 ArenaWinnerPoints(int32 Entrants) const
@@ -283,8 +294,10 @@ struct FLDDemoObjectiveParameters
 // Phase 2F carrier chase (CHASE.*), shared by the final's emblem and the F3 escort's black box: the carrier's place goes public
 // by a sonar pulse every SonarPulseMs, where he stood SonarDelayMs ago (MILESTONE.GhostDelaySec for 跑没影), and in real time
 // while he reads at a gate or overheats. The final's two routes from the turf to a gate run at least RouteSeparationCm apart.
-// A final_boost_* pad grants BoostMs of BoostCarrierSpeedBp move speed and BoostSlowWards ignored slows to a carrier, and
-// BoostChaserSpeedBp to anyone else. A carrier farther than OverheatGateDistanceCm of walk from the gate who, outside hard
+// A final_boost_* pad grants BoostCarrierMs of BoostCarrierSpeedBp move speed and BoostSlowWards ignored slows to a carrier,
+// and BoostMs of BoostChaserSpeedBp to anyone else. The side route leaves the main one before the main route's last
+// RouteThroatCm (its narrow throat); a side route longer than the main one by more than BoostTwinDetourCm gets a second
+// derived pad on its middle straight. A carrier farther than OverheatGateDistanceCm of walk from the gate who, outside hard
 // control, does not get OverheatProgressCm closer than his best for OverheatStallMs overheats: real-time exposure, his
 // emblem's life burning OverheatLifeBurnBp as fast, until he makes that progress.
 USTRUCT()
@@ -296,7 +309,10 @@ struct FLDDemoChaseParameters
     UPROPERTY() int64 SonarDelayMs = 0;
     UPROPERTY() FLDDemoRational RouteSeparationCm;
     UPROPERTY() int64 BoostMs = 0;
+    UPROPERTY() int64 BoostCarrierMs = 0;
     UPROPERTY() int64 BoostCarrierSpeedBp = 0;
+    UPROPERTY() FLDDemoRational RouteThroatCm;
+    UPROPERTY() FLDDemoRational BoostTwinDetourCm;
     UPROPERTY() int64 BoostChaserSpeedBp = 0;
     UPROPERTY() int32 BoostSlowWards = 0;
     UPROPERTY() int64 OverheatStallMs = 0;

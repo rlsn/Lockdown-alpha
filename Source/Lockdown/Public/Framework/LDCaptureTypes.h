@@ -559,6 +559,10 @@ namespace LDCapture
     inline constexpr ELDKillCause LastKillCause = ELDKillCause::CampUpper;
     // The public cause of a death to a camp member of Tier, or to the Boss.
     LOCKDOWN_API ELDKillCause CampKillCause(ELDDemoCampTier Tier);
+    // Review1-B 街口预告烟柱: whether the street-corner smoke over the segment's hotspots shows at ServerNowMs: a planned camp
+    // rotation with hotspots and a hot zone, a timed field segment running (not the final), and the field T inside
+    // [SmokeFromT, SmokeUntilT).
+    LOCKDOWN_API bool HotspotSmokeLive(const FLDPublicMatchView& View, int64 ServerNowMs);
     // A match has at most this many contenders, so the scoreboard at most this many rows.
     inline constexpr int32 MaxScoreRows = LDMatchLifecycle::MaxContenders;
     LOCKDOWN_API bool ValidatePublicMatchView(const FLDPublicMatchView& View, FString& Error);

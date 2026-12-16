@@ -562,6 +562,9 @@ struct FLDOpponentPolicyState
     // The carrier's own stall watch, mirroring the public overheat rule on its own walk to the gate: the best walk so far and
     // when it last improved by CHASE.OverheatProgressCm (or came within CHASE.OverheatGateDistanceCm); whether the guard is on.
     double CarryBestCm = -1;
+    // The best walk left along the side route since the body entered its corridor (negative: off it): getting
+    // CHASE.OverheatProgressCm farther along it is progress as well (Review1-B 切北坡).
+    double CarrySideBestCm = -1;
     int64 CarryProgressAtMs = 0;
     bool bStallGuard = false;
 };

@@ -2410,6 +2410,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     if(bResults&&!Overlay){RefreshResult(*PC,*GS);}
     // The rings are world presentation: they follow the match even while a menu covers the HUD.
     SyncGateRings(Public,bOwnMatch);
+    SyncBoostRings(Public,bOwnMatch);
     SyncObjectiveRing(Public,bOwnMatch);
     SyncRestDummyRing(Public,bOwnMatch?&O.Pacing.RestDummy:nullptr);
     {
@@ -4420,6 +4421,26 @@ void ULDHUD::SyncGateRings(const FLDPublicMatchView& Public,bool bOwnMatch)
         GateRings[Index]->Show(Gate.RadiusCm,false,0.);
     }
 }
+void ULDHUD::SyncBoostRings(const FLDPublicMatchView& Public,bool bOwnMatch)
+{
+    UWorld* World=GetWorld();
+    // Review1-B 加速带: the final's pads as green rings of the pad radius on the ground, while the gates are shown.
+    const bool bShow=bOwnMatch&&World&&!World->bIsTearingDown&&Public.Showdown.bStarted&&Public.Showdown.BoostRadiusCm>0.f
+        &&(Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen)
+        &&LDDemoEntry::IsWorldMap(World);
+    const int32 Count=bShow?Public.Showdown.BoostPadsCm.Num():0;
+    for(int32 Index=BoostRings.Num()-1;Index>=Count;--Index)
+    {
+        if(ALDShowdownRingMarker* Ring=BoostRings[Index].Get()){Ring->Destroy();}
+        BoostRings.RemoveAt(Index);
+    }
+    BoostRings.SetNum(Count);
+    for(int32 Index=0;Index<Count;++Index)
+    {
+        if(!KeepRing(BoostRings[Index],true,Public,0xB0000000u|uint32(Index),Public.Showdown.BoostPadsCm[Index],LDBroadcast::DockGreen)){continue;}
+        BoostRings[Index]->Show(Public.Showdown.BoostRadiusCm,false,0.);
+    }
+}
 void ULDHUD::SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch)
 {
     UWorld* World=GetWorld();
@@ -4478,6 +4499,8 @@ void ULDHUD::NativeDestruct()
     SprayLoop.Reset();
     for(TWeakObjectPtr<ALDShowdownRingMarker>& Gate:GateRings){if(ALDShowdownRingMarker* Ring=Gate.Get()){Ring->Destroy();}}
     GateRings.Reset();
+    for(TWeakObjectPtr<ALDShowdownRingMarker>& Pad:BoostRings){if(ALDShowdownRingMarker* Ring=Pad.Get()){Ring->Destroy();}}
+    BoostRings.Reset();
     for(TWeakObjectPtr<ALDShowdownRingMarker>& Weak:ObjectiveRings)
     {
         if(ALDShowdownRingMarker* Ring=Weak.Get()){Ring->Destroy();}

@@ -167,14 +167,14 @@
 - **单段事件软顶** `FIELD.EventPointSoftCap` 6、`EventPointOverflowRatio` 0.5：同一野外段同一人的事件点数超过 6 后超出部分折半向下取整。
 - **委托点数** `COMMISSION.ElitePoints` 2、`MidPoints` 1；先清先结。
 - **热搜赏金池**：`LEADER.SurvivalPointSec` 90 改为蓄池周期；`REWARD.BountyPoints` 3 为池下限、`BountyMaxPoints` 5、`BountyAssistWindowSec` 8、`BountyAssistPoints` 2（在普通助攻点之外）。
-- 待 PO 确认的解读：老板「+2 点」按未分配属性点；外卖 220/380/550 按野外段；外卖「满劲」按 `AIRDROP.Momentum` = `MOMENTUM.Max`；小旗与押运的球不限捡；离榜清池；街口烟柱目前只画在小地图，世界内的烟柱表现未做；
+- 待 PO 确认的解读：老板「+2 点」按未分配属性点；外卖 220/380/550 按野外段；外卖「满劲」按 `AIRDROP.Momentum` = `MOMENTUM.Max`；小旗与押运的球不限捡；离榜清池；街口烟柱在小地图与世界内（Review1-B：热点坐标上的琥珀色环与升腾粒子，半径取热区半径）都有；
   快递柜 / 肥柜数值未改（留给 2B）。以上均未实机验证。
 
 ### Phase 2B 三幕心流（2026-12-16）
 - **F1 双点小旗**：数值不变（`OBJECTIVE.FlagPoints` 2 + `FlagRewardXP` 220、`FlagOrbs` 2），两面各自结算。
 - **F2 擂台战意** `OBJECTIVE.ArenaCooldownHaste` 0.2：圈内学会技能冷却 ÷ 1.2（按急速解读「加快 20%」，即约 −16.7% 时长；技术下限与 `SKILL.*MinReuseSec` 兜底）。参与保底阈值仍为 `ArenaFloorDamage` 1 点圈内对圈内伤害（方案未给数，沿用 2D 占位）。
 - **冷区肥柜** `EXPLORE.ColdLockerRewardXP` 550、`ColdLockerPoints` 2（方案未给数，取外卖最高档 550 XP + 2 点；读条与停留沿用快递柜）。
-- **F3 违禁黑箱押运** `OBJECTIVE.EscortSec` 45、卸货口路长 `EscortDockMinCm` / `EscortDockMaxCm` 4000 / 5500、双路线间距 `EscortRouteSeparationCm` 400（占位）；读条、口子半径、拾取半径沿用 `TURF.DeliverSec` 2.5、`DeliveryRadiusCm` 250、`PickupRadiusCm` 150；奖励 4 点 + 550 XP + 3 颗球；超时无奖。
+- **F3 违禁黑箱押运** `OBJECTIVE.EscortSec` 55（Review1-B，原 45）、卸货口路长 `EscortDockMinCm` / `EscortDockMaxCm` 4000 / 5500、双路线间距 `EscortRouteSeparationCm` 400（占位）；读条、口子半径、拾取半径沿用 `TURF.DeliverSec` 2.5、`DeliveryRadiusCm` 250、`PickupRadiusCm` 150；奖励 4 点 + 550 XP + 3 颗球；超时碎裂不发头奖，只在箱子最后位置爆 `OBJECTIVE.EscortExpireOrbs` 2 颗球（Review1-B）。
 - **休整弹簧假人** `REST.DummyMinCm` / `DummyMaxCm` 300 / 1200、`DummyResetSec` 1.5；判圈半径用 `TURF.DeliveryRadiusCm` 250。
 - **AI 热点选牌** `AI.HotspotCards`：弹球机（击退 / 撞墙词条，重击、筑墙）、技能不要钱（治疗 / 护盾词条，回春、护盾）各 +3 分（权重为占位）。
 - 待 PO 确认：急速解读、保底阈值、肥柜数值与「防弹」只作外观（受伤与硬控照常打断）、双路线间距、权重 3、假人只在 R1–R3；以上均未实机验证。
@@ -183,8 +183,8 @@
 - **声呐脉冲**：`CHASE.SonarPulseSec` 3.5、普通持章 `CHASE.SonarDelaySec` 0、跑没影沿用 `MILESTONE.GhostDelaySec` 6；进交章圈读条或过热即实时显形，实时刷新沿用旧标记的 0.5 s 节奏（代码常量，非平衡数）。
   终局徽章与 F3 黑箱共用 `FLDCarrierLocator::Sonar`。
 - **双路线**：`CHASE.RouteSeparationCm` 400（与 F3 卸货口的 `OBJECTIVE.EscortRouteSeparationCm` 同值，各自一项）；两端豁免 = 间距 + 交章圈半径（同遍历审计）。
-- **加速带** `final_boost_*`：`CHASE.BoostSec` 2.5、持章 `BoostCarrierSpeedRatio` 0.25 并免疫 `BoostSlowWards` 1 次减速、追兵 `BoostChaserSpeedRatio` 0.1。
-  方案未给踩点半径与追兵时长，按 `TURF.PickupRadiusCm` 150 判踩上、追兵同为 2.5 s；每次踩上（进入）触发一次，站着不重复；移速加成与其他移速加成相加（基础移速 × (1+Σ)）。
+- **加速带** `final_boost_*`：持章 `CHASE.BoostCarrierSec` 4.0、`BoostCarrierSpeedRatio` 0.35（Review1-B，原 2.5 s +25%）并免疫 `BoostSlowWards` 1 次减速；追兵 `CHASE.BoostSec` 2.5、`BoostChaserSpeedRatio` 0.1 不变。
+  方案未给踩点半径与追兵时长，按 `TURF.PickupRadiusCm` 150 判踩上、追兵时长保持 2.5 s（复审只改持章者）；每次踩上（进入）触发一次，站着不重复；移速加成与其他移速加成相加（基础移速 × (1+Σ)）。
   免疫只挡他人施加的移速减速（`ELDControlKind::Slow`），攻速减速不算。待 PO 确认。
 - **8 秒不推进过热**：`CHASE.OverheatStallSec` 8、`OverheatProgressCm` 500、`OverheatGateDistanceCm` 1200、`OverheatLifeBurnScale` 2；掉章层数 `MILESTONE.PickpocketOverheatStacks` 1。
   路程用地图注册表完整步行路径（每 0.25 s 测一次），12 m 以内不计；硬控（定身、眩晕、缴械、嘲讽、沉默）与正被击退时暂停计时（不清零）；路程测不到时也只暂停。F3 黑箱以卸货口为目标同样适用。
@@ -193,6 +193,15 @@
   「波」在终局已有定义：一枚徽章从铸出到交付或过期即一波（`FLDTurfRush` 的徽章序号）；掉了再捡回同一枚仍是同一波。推与拉都算受推；只在推动真正生效（非扎马步、非稳定期）时用掉。
 - **加速带零地编**（2F-2）：地图没放 `final_boost_*` 时，每条有侧路的地盘 → 交章点路线在侧路离开主路处往侧路方向至少一个踩点半径（`TURF.PickupRadiusCm` 150）、且离主路超过一个半径、在地盘圈与交章圈外的第一个合法地面放一个（推导规则见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)）；放了任一 `final_boost_*` 就只用地编点。L_Demo 目前没放，加速带由推导生成。
 - 以上均未实机验证。
+
+### Review1-B 终局北坡双加速带、F3 押运限时与卸货口外推（2026-12-16，用户拍板）
+- **坐标系**：世界 -Y 为正北（`LDMinimap::NorthYawDeg`，小地图固定正北同此）；L_Demo 窄桥北侧 Y≈-750 一线的海岸就是北坡侧路（此前“往南绕”的说法是错的）。
+- **咽喉倒推法** `CHASE.RouteThroatCm` 3200：只封主路交章端豁免之前的最后 32 m 咽喉，侧路从咽喉往回找第一个不沿主路折返的分岔口（L_Demo 预期在窄桥东口）。
+- **双加速带** `CHASE.BoostTwinDetourCm` 3500：侧路比主路长 35 m 以上时，侧路入口（窄桥东口切北坡）之外再在侧路离开主路那段的中段直道（北坡海岸）推导第二块；持章踩上 4.0 s +35% 移速、免减速 1 次，追兵 +10% 不变。
+- **切北坡不误判过热**：侧路走廊（`CHASE.RouteSeparationCm` 400 内）里沿侧路剩余路程缩短 `CHASE.OverheatProgressCm` 500 即算推进（规则层与 AI 防过热直奔同一判定）。
+- **行进中遇堵切路** `AI.RouteSwitchBacktrackCm` 800：取代原「分岔口 + 300 cm」的起跑锁死；还没走过分岔口 8 m（窄桥不可逆段）且主路前方被堵就切北坡。
+- **F3**：`OBJECTIVE.EscortSec` 55；超时碎裂 `OBJECTIVE.EscortExpireOrbs` 2 颗属性回血球（不发 4 点与 550 XP）；卸货口外推 `EscortDockPushMinCm` / `EscortDockPushMaxCm` 80 / 200、步长 `EscortDockPushStepCm` 40（步长为执行者取值，方案未给）、街心净空 `EscortDockCoreClearCm` 140；绕点找不到第二条路线时用路线格网判定。
+- 推导与判定未改 L_Demo；实机结果见对应遥测报告。
 
 ### Phase 2F 终局 AI 参数（2026-12-16）
 - **打断底牌解禁**：`AI.ReserveReleaseHPRatio` 0.3（方案批准值：残血 <30%）、可斩杀目标 `AI.ReserveExecuteHPRatio` 0.25（方案未给数，按可见血量占比，占位）。

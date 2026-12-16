@@ -218,9 +218,32 @@ bool FLDFieldActsEscortDockTest::RunTest(const FString& Parameters)
     if (!Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
     const double Min = Cm(P.Objective.EscortDockMinCm), Max = Cm(P.Objective.EscortDockMaxCm), Sep = Cm(P.Objective.EscortRouteSeparationCm);
-    bool bGood = TestTrue(TEXT("Approved: a 45 s box, a dock 40-55 m walk away, routes 4 m apart"), P.Objective.EscortMs == 45000
+    bool bGood = TestTrue(TEXT("Approved: a 55 s box, a dock 40-55 m walk away, routes 4 m apart, 2 orbs when it breaks"), P.Objective.EscortMs == 55000
         && Min == 4000. && Max == 5500. && Sep == 400. && P.Objective.EscortPoints == 4 && P.Objective.EscortRewardXP == 550
-        && P.Objective.EscortOrbs == 3);
+        && P.Objective.EscortOrbs == 3 && P.Objective.EscortExpireOrbs == 2);
+    const double PushMin = Cm(P.Objective.EscortDockPushMinCm), PushMax = Cm(P.Objective.EscortDockPushMaxCm);
+    const double PushStep = Cm(P.Objective.EscortDockPushStepCm), Core = Cm(P.Objective.EscortDockCoreClearCm), Radius = Cm(P.TurfDeliveryRadiusCm);
+    bGood &= TestTrue(TEXT("Approved push: 80-200 cm in 40 cm steps to a clear 140 cm core"), PushMin == 80. && PushMax == 200. && PushStep == 40.
+        && Core == 140. && Radius == 250.);
+    // Review1-B 卸货口外推: a locker against a wall (a building north of y = 10, the street south of it) moves its dock into the
+    // street to the first clear core; the locker point stays inside the 250 cm dock circle.
+    const auto Street = [](double WallY)
+    {
+        return [WallY](const FVector2D& At, double ClearCm, FVector& Foot) { Foot = FVector(At, 500.); return At.Y + ClearCm <= WallY; };
+    };
+    FVector Centre;
+    double Push = -1.;
+    const FVector Locker(1000, -20, 500);
+    bGood &= TestTrue(FString::Printf(TEXT("A wall 30 cm behind the locker: pushed into the street (%.0f cm to %s)"), Push, *Centre.ToString()),
+        LDFieldEscort::PushDockCentre(Locker, Radius, Core, PushMin, PushMax, PushStep, Street(10.), Centre, Push)
+        && Push == 120. && FMath::IsNearlyEqual(Centre.X, 1000., 1.) && FMath::IsNearlyEqual(Centre.Y, -140., 1.)
+        && FVector::Dist2D(Centre, Locker) <= Radius);
+    bGood &= TestTrue(TEXT("A locker clear of the wall keeps its own centre"),
+        LDFieldEscort::PushDockCentre(FVector(1000, -400, 500), Radius, Core, PushMin, PushMax, PushStep, Street(10.), Centre, Push)
+        && Push == 0. && FMath::IsNearlyEqual(Centre.Y, -400., 1.));
+    const auto Alley = [](const FVector2D& At, double ClearCm, FVector& Foot) { Foot = FVector(At, 0.); return FMath::Abs(At.Y) + ClearCm <= 100.; };
+    bGood &= TestFalse(TEXT("An alley narrower than the core has no dock centre"),
+        LDFieldEscort::PushDockCentre(FVector(0, 0, 0), Radius, Core, PushMin, PushMax, PushStep, Alley, Centre, Push));
     using LDFieldEscort::FDock;
     const auto Dock = [](const TCHAR* Id, double Path, bool bClear, bool bTwo) { FDock Out; Out.Id = Id; Out.PathCm = Path; Out.bClear = bClear; Out.bTwoRoutes = bTwo; return Out; };
     bGood &= TestTrue(TEXT("A dock needs its walk in the band, clear ground and two routes"), LDFieldEscort::Qualifies(Dock(TEXT("a"), 4000., true, true), Min, Max)
@@ -290,11 +313,11 @@ bool FLDFieldActsEscortTest::RunTest(const FString& Parameters)
     const int64 Open = Objective.SegmentOpensT(2);
     Objective.Advance(Open);
     const FLDObjectiveView* Row = Objective.EscortView();
-    bGood &= TestTrue(TEXT("F3 opens one escort row: the dock, its read, the box at the capture point, 45 s"),
+    bGood &= TestTrue(TEXT("F3 opens one escort row: the dock, its read, the box at the capture point, 55 s"),
         Objective.SegmentKind(2) == ELDObjectiveKind::Escort && Objective.Views.Num() == 1 && Row && Row->IsLive()
         && Row->Phase == ELDObjectivePhase::Open && Row->AnchorId == Plan.DockId && Row->CentreCm.Equals(Plan.DockCm)
-        && Row->SprayNeedMs == 2500 && Row->BoxCm.Equals(FVector::ZeroVector) && Row->ClosesAtT == Open + 45000);
-    Objective.Advance(Open + 45000);
+        && Row->SprayNeedMs == 2500 && Row->BoxCm.Equals(FVector::ZeroVector) && Row->ClosesAtT == Open + 55000);
+    Objective.Advance(Open + 55000);
     bGood &= TestTrue(TEXT("The escort row is settled by its box, not expired by the flag clock"), Objective.EscortView()->Phase == ELDObjectivePhase::Open);
     FLDObjectiveState::FPlan NoDeliver = Plan;
     NoDeliver.DeliverMs = 0;
@@ -313,7 +336,7 @@ bool FLDFieldActsEscortTest::RunTest(const FString& Parameters)
     FLDEscortState Escort;
     TArray<FLDTurfEvent> Events;
     if (!TestTrue(TEXT("The box comes out at the capture point"), Escort.Open(Base, P.Objective.EscortMs, Gate, FVector::ZeroVector, 1000, Events, Error)
-        && Escort.IsRunning() && Escort.Box() && !Escort.Box()->IsCarried() && Escort.Box()->ExpireAtMs == 46000)) { return false; }
+        && Escort.IsRunning() && Escort.Box() && !Escort.Box()->IsCarried() && Escort.Box()->ExpireAtMs == 56000)) { return false; }
     Escort.Step(1100, {Body(1, FVector(50, 0, 0), 0), Body(2, FVector(2000, 0, 0), 1)}, NoFoot, Events, Error);
     bGood &= TestTrue(TEXT("The nearest contender within reach picks it up"), Escort.IsCarrying(Body(1, FVector::ZeroVector, 0).Contender));
     Escort.Step(5000, {Body(1, Dock, 0)}, NoFoot, Events, Error);
@@ -348,11 +371,14 @@ bool FLDFieldActsEscortTest::RunTest(const FString& Parameters)
     FLDEscortState Late;
     Late.Open(Base, P.Objective.EscortMs, Gate, FVector::ZeroVector, 1000, Events, Error);
     Late.Step(1100, {Body(1, FVector::ZeroVector, 0)}, NoFoot, Events, Error);
-    Late.Step(46000, {Body(1, Dock, 0)}, NoFoot, Events, Error);
+    Late.Step(55999, {Body(1, Away, 0)}, NoFoot, Events, Error);
+    bGood &= TestTrue(TEXT("At 54.9 s the box still runs"), Late.IsRunning());
+    Late.Step(56000, {Body(1, Away + FVector(50, 0, 0), 0)}, NoFoot, Events, Error);
     FLDObjectiveView LateView = *Objective.EscortView();
     Late.WriteView(LateView);
-    bGood &= TestTrue(TEXT("45 s without a delivery: the box is void, the row expired without a winner"),
+    bGood &= TestTrue(TEXT("55 s without a delivery: the box is void, the row expired without a winner"),
         Late.End == FLDEscortState::EEnd::Expired && LateView.Phase == ELDObjectivePhase::Expired && !LateView.Winner.IsValid());
+    bGood &= TestTrue(TEXT("It breaks where it is last: its carrier's feet (the 2 orbs burst there)"), Late.LastBoxCm.Equals(Away + FVector(50, 0, 0)));
     return bGood;
 }
 

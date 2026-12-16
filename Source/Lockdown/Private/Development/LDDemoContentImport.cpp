@@ -687,6 +687,7 @@ bool EconomyParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         FSmallField{TEXT("OBJECTIVE.FlagOrbs"), &O.FlagOrbs, 0, 16}, {TEXT("OBJECTIVE.ArenaPointsMin"), &O.ArenaPointsMin, 1, 64},
         {TEXT("OBJECTIVE.ArenaPointsMax"), &O.ArenaPointsMax, 1, 64}, {TEXT("OBJECTIVE.ArenaFloorPoints"), &O.ArenaFloorPoints, 0, 64},
         {TEXT("OBJECTIVE.EscortPoints"), &O.EscortPoints, 1, 64}, {TEXT("OBJECTIVE.EscortOrbs"), &O.EscortOrbs, 0, 16},
+        {TEXT("OBJECTIVE.EscortExpireOrbs"), &O.EscortExpireOrbs, 0, 16},
         {TEXT("BOSS.Orbs"), &E.BossOrbs, 0, 16}, {TEXT("BOSS.OrbPickLimit"), &E.BossOrbPickLimit, 1, 16},
         {TEXT("ORB.PointOrbPoints"), &E.PointOrbPoints, 1, 64},
         {TEXT("CAMP.ActivePerSegment"), &E.ActivePerSegment, 1, 256}, {TEXT("CAMP.ActiveMinHigh"), &E.ActiveMinHigh, 0, 256},
@@ -743,6 +744,8 @@ bool MatchLoopParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     }
     for (const auto& Field : {TPair<const TCHAR*, FLDDemoRational*>(TEXT("OBJECTIVE.EscortDockMinCm"), &O.EscortDockMinCm),
         {TEXT("OBJECTIVE.EscortDockMaxCm"), &O.EscortDockMaxCm}, {TEXT("OBJECTIVE.EscortRouteSeparationCm"), &O.EscortRouteSeparationCm},
+        {TEXT("OBJECTIVE.EscortDockPushMinCm"), &O.EscortDockPushMinCm}, {TEXT("OBJECTIVE.EscortDockPushMaxCm"), &O.EscortDockPushMaxCm},
+        {TEXT("OBJECTIVE.EscortDockPushStepCm"), &O.EscortDockPushStepCm}, {TEXT("OBJECTIVE.EscortDockCoreClearCm"), &O.EscortDockCoreClearCm},
         {TEXT("REST.DummyMinCm"), &X.RestDummyMinCm}, {TEXT("REST.DummyMaxCm"), &X.RestDummyMaxCm}})
     {
         if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Value, true)) { return false; }
@@ -778,6 +781,8 @@ bool MatchLoopParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     }
     return Check.Require(O.EscortDockMinCm.Numerator * O.EscortDockMaxCm.Denominator < O.EscortDockMaxCm.Numerator * O.EscortDockMinCm.Denominator,
             F.Path, TEXT("the escort dock band is ordered"))
+        && Check.Require(O.EscortDockPushMinCm.Numerator * O.EscortDockPushMaxCm.Denominator <= O.EscortDockPushMaxCm.Numerator * O.EscortDockPushMinCm.Denominator,
+            F.Path, TEXT("the escort dock push range is ordered"))
         && Check.Require(X.RestDummyMinCm.Numerator * X.RestDummyMaxCm.Denominator < X.RestDummyMaxCm.Numerator * X.RestDummyMinCm.Denominator,
             F.Path, TEXT("the rest dummy band is ordered"))
         && Check.Require(O.StartMs + O.EscortMs <= LDPacing::ShortestFieldSegmentMs(P), F.Path,
@@ -795,6 +800,7 @@ bool ChaseParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         FFixedField{TEXT("CHASE.SonarPulseSec"), TEXT("ms"), TEXT("ms"), &C.SonarPulseMs, 1, MAX_int32},
         {TEXT("CHASE.SonarDelaySec"), TEXT("ms"), TEXT("ms"), &C.SonarDelayMs, 0, MAX_int32},
         {TEXT("CHASE.BoostSec"), TEXT("ms"), TEXT("ms"), &C.BoostMs, 1, MAX_int32},
+        {TEXT("CHASE.BoostCarrierSec"), TEXT("ms"), TEXT("ms"), &C.BoostCarrierMs, 1, MAX_int32},
         {TEXT("CHASE.BoostCarrierSpeedRatio"), TEXT("ratio"), TEXT("bp"), &C.BoostCarrierSpeedBp, 0, 10000},
         {TEXT("CHASE.BoostChaserSpeedRatio"), TEXT("ratio"), TEXT("bp"), &C.BoostChaserSpeedBp, 0, 10000},
         {TEXT("CHASE.OverheatStallSec"), TEXT("ms"), TEXT("ms"), &C.OverheatStallMs, 1, MAX_int32},
@@ -806,7 +812,8 @@ bool ChaseParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         if (!F.Fixed(Field.Key, Field.Unit, Field.Storage, *Field.Out, Field.Min, Field.Max)) { return false; }
     }
     for (const auto& Field : {TPair<const TCHAR*, FLDDemoRational*>(TEXT("CHASE.RouteSeparationCm"), &C.RouteSeparationCm),
-        {TEXT("CHASE.OverheatProgressCm"), &C.OverheatProgressCm}, {TEXT("CHASE.OverheatGateDistanceCm"), &C.OverheatGateDistanceCm}})
+        {TEXT("CHASE.OverheatProgressCm"), &C.OverheatProgressCm}, {TEXT("CHASE.OverheatGateDistanceCm"), &C.OverheatGateDistanceCm},
+        {TEXT("CHASE.RouteThroatCm"), &C.RouteThroatCm}, {TEXT("CHASE.BoostTwinDetourCm"), &C.BoostTwinDetourCm}})
     {
         if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Value, true)) { return false; }
     }
@@ -837,6 +844,7 @@ bool FinalAIParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         if (!F.Fixed(Field.Key, Field.Unit, Field.Storage, *Field.Out, Field.Min, Field.Max)) { return false; }
     }
     for (const auto& Field : {TPair<const TCHAR*, FLDDemoRational*>(TEXT("AI.RouteBlockRadiusCm"), &A.RouteBlockRadiusCm),
+        {TEXT("AI.RouteSwitchBacktrackCm"), &A.RouteSwitchBacktrackCm},
         {TEXT("AI.AmbushGateOffsetCm"), &A.AmbushGateOffsetCm}, {TEXT("AI.InterceptLeadCm"), &A.InterceptLeadCm}})
     {
         if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Value, true)) { return false; }

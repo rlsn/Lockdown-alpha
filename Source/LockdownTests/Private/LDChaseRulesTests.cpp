@@ -3,6 +3,9 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Region/LDMapGeometry.h"
 #include "World/LDFieldEscort.h"
+#include "World/LDAirdropMarker.h"
+#include "Framework/LDCaptureTypes.h"
+#include "UI/LDHUDModel.h"
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
 
@@ -138,6 +141,30 @@ bool FLDChaseOverheatTest::RunTest(const FString&)
     // A new carry starts the watch over.
     Heat.Track(FGuid::NewGuid(), 1, 40000);
     bGood &= TestTrue(TEXT("A new carrier starts a fresh watch"), Heat.BestCm < 0. && Heat.StallMs == 0 && !Heat.bOverheated);
+    // Review1-B 切北坡: turning onto the side route lengthens his walk to the gate, but 5 m farther along the side route than
+    // his best there is progress; entering its corridor is no progress by itself, and off the corridor the clock runs on.
+    FLDCarrierHeat Slope;
+    Slope.Track(A, 2, 0);
+    Slope.Step(Params, 0, 3000., false, 9000.);
+    double Left = 9000.;
+    for (int64 AtMs = 2000; AtMs <= 30000; AtMs += 2000)
+    {
+        Left -= 500.;
+        Change = Slope.Step(Params, AtMs, 3000. + double(AtMs) / 20., false, Left);
+        if (Change == EChange::Overheated) { break; }
+    }
+    bGood &= TestTrue(TEXT("30 s up the north slope, 5 m along it every 2 s while the gate walk grows: never overheated"),
+        Change != EChange::Overheated && !Slope.bOverheated && Slope.StallMs == 0 && Slope.SideBestCm == Left);
+    bGood &= TestTrue(TEXT("4.9 m along the side route is not progress"), Slope.Step(Params, 32000, 4600., false, Left - 490.) == EChange::None
+        && Slope.StallMs == 2000);
+    for (int64 AtMs = 32100; AtMs <= 38000; AtMs += 100) { Change = Slope.Step(Params, AtMs, AtMs % 500 == 0 ? 4600. : -1., false, AtMs % 500 == 0 ? Left - 490. : -1.); }
+    bGood &= TestTrue(TEXT("Standing still on the side route still overheats after 8 s"), Change == EChange::Overheated || Slope.bOverheated);
+    bGood &= TestTrue(TEXT("5 m along the side route cools an overheated carrier"), Slope.Step(Params, 38100, 4700., false, Left - 500.) == EChange::Cooled
+        && !Slope.bOverheated && Slope.StallMs == 0);
+    Slope.Step(Params, 38200, 4700., false, -1.);
+    bGood &= TestTrue(TEXT("Leaving the side corridor forgets its best"), Slope.SideBestCm < 0.);
+    Slope.Step(Params, 40000, 4700., false, 2000.);
+    bGood &= TestTrue(TEXT("Entering the side corridor is no progress by itself"), Slope.SideBestCm == 2000. && Slope.StallMs == 1900);
     // 2x life: the authority burns as much again as the time that passed while overheated.
     FLDTurfRush Rush;
     FString Error;
@@ -257,8 +284,12 @@ bool FLDChaseBoostPadsTest::RunTest(const FString&)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     const FLDDemoContentParameters* P = LDChaseRulesTests::Approved(*this, Catalog);
     if (!P) { return false; }
-    bool bGood = TestTrue(TEXT("The approved pad: 2.5 s, carrier +25% and one slow ward, chaser +10%"), P->Chase.BoostMs == 2500
-        && P->Chase.BoostCarrierSpeedBp == 2500 && P->Chase.BoostChaserSpeedBp == 1000 && P->Chase.BoostSlowWards == 1);
+    const auto Cm = [](const FLDDemoRational& V) { return V.Denominator > 0 ? double(V.Numerator) / double(V.Denominator) : -1.; };
+    bool bGood = TestTrue(TEXT("The approved pad (Review1-B): the carrier 4.0 s +35% and one slow ward, the chaser 2.5 s +10%"),
+        P->Chase.BoostCarrierMs == 4000 && P->Chase.BoostCarrierSpeedBp == 3500 && P->Chase.BoostMs == 2500
+        && P->Chase.BoostChaserSpeedBp == 1000 && P->Chase.BoostSlowWards == 1);
+    bGood &= TestTrue(TEXT("The approved routes: a 32 m throat, a second pad past 35 m of detour, an 8 m point of no return"),
+        Cm(P->Chase.RouteThroatCm) == 3200. && Cm(P->Chase.BoostTwinDetourCm) == 3500. && Cm(P->AI.RouteSwitchBacktrackCm) == 800.);
     ELDDemoWorldAnchorKind Kind;
     bGood &= TestTrue(TEXT("final_boost_* is an optional, copyable layout point"), LDDemoWorld::OptionalKindOf(TEXT("final_boost_east"), Kind)
         && Kind == ELDDemoWorldAnchorKind::FinalBoost && FCString::Strcmp(LDDemoWorld::OptionalPrefix(Kind), TEXT("final_boost_")) == 0
@@ -296,10 +327,10 @@ bool FLDChaseDerivedBoostPadsTest::RunTest(const FString&)
     const double Radius = Pick.Denominator > 0 ? double(Pick.Numerator) / double(Pick.Denominator) : 0.;
     bool bGood = TestTrue(TEXT("The pad radius is the pickup radius"), Radius > 0.);
     // The main route runs east over a bridge; the side route shares it to x = 3000 (the bridge's east mouth), then turns north
-    // up the slope, runs east and comes back down to the gate.
+    // (world -Y, LDMinimap.h) up the slope, runs east along it and comes back down to the gate.
     LDFieldEscort::FRoutePair Routes;
     Routes.Main = {FVector(0, 0, 0), FVector(10000, 0, 0)};
-    Routes.Side = {FVector(0, 0, 0), FVector(3000, 0, 0), FVector(3000, 2000, 0), FVector(10000, 2000, 0), FVector(10000, 0, 0)};
+    Routes.Side = {FVector(0, 0, 0), FVector(3000, 0, 0), FVector(3000, -2000, 0), FVector(10000, -2000, 0), FVector(10000, 0, 0)};
     Routes.MainCm = LDFieldEscort::PolylineCm(Routes.Main);
     Routes.SideCm = LDFieldEscort::PolylineCm(Routes.Side);
     const auto Ground = [](const FVector& Aim, FVector& Out) { Out = Aim; return true; };
@@ -309,24 +340,24 @@ bool FLDChaseDerivedBoostPadsTest::RunTest(const FString&)
     TArray<FVector> Pads;
     bGood &= TestTrue(TEXT("Without an authored pad the pads are derived"), LDFieldEscort::PlanBoostPads({}, {Routes}, Radius, Ground, Pads));
     bGood &= TestTrue(FString::Printf(TEXT("One pad on the side route's entry (%s)"), Pads.IsEmpty() ? TEXT("-") : *Pads[0].ToString()),
-        Pads.Num() == 1 && FMath::IsNearlyEqual(Pads[0].X, 3000., 1.) && Pads[0].Y > Radius && Pads[0].Y <= Radius + Radius / 4. + 1.
+        Pads.Num() == 1 && FMath::IsNearlyEqual(Pads[0].X, 3000., 1.) && Pads[0].Y < -Radius && Pads[0].Y >= -(Radius + Radius / 4. + 1.)
         && LDFieldEscort::DistanceToPolylineCm(Pads[0], Routes.Side) < 1.
         && LDFieldEscort::ProjectAlongCm(Routes.Side, Pads[0]) >= Fork + Radius - 1.);
     // No walkable ground at the first spots: the next legal ground along the side route.
-    const auto Ledge = [Radius](const FVector& Aim, FVector& Out) { Out = Aim; return Aim.Y > 3. * Radius; };
+    const auto Ledge = [Radius](const FVector& Aim, FVector& Out) { Out = Aim; return Aim.Y < -3. * Radius; };
     FVector Pad;
     bGood &= TestTrue(TEXT("The pad goes to the first legal ground past the fork"), LDFieldEscort::DeriveBoostPad(Routes, Radius, Ledge, Pad)
-        && Pad.Y > 3. * Radius && Pad.Y <= 3. * Radius + Radius / 4. + 1.);
+        && Pad.Y < -3. * Radius && Pad.Y >= -(3. * Radius + Radius / 4. + 1.));
     // A side route that leaves the main one inside the turf: its pad waits outside the turf's circle.
     LDFieldEscort::FRoutePair Square;
     Square.Main = {FVector(0, 0, 0), FVector(10000, 0, 0)};
-    Square.Side = {FVector(0, 0, 0), FVector(0, 2000, 0), FVector(10000, 2000, 0), FVector(10000, 0, 0)};
+    Square.Side = {FVector(0, 0, 0), FVector(0, -2000, 0), FVector(10000, -2000, 0), FVector(10000, 0, 0)};
     Square.MainCm = LDFieldEscort::PolylineCm(Square.Main);
     Square.SideCm = LDFieldEscort::PolylineCm(Square.Side);
     bGood &= TestTrue(TEXT("Never inside the turf: the pad stands past its edge"), LDFieldEscort::DeriveBoostPad(Square, Radius, Ground, Pad, 600., 400.)
-        && FMath::IsNearlyZero(Pad.X, 1.) && Pad.Y > 600. && Pad.Y <= 600. + Radius / 4. + 1.);
+        && FMath::IsNearlyZero(Pad.X, 1.) && Pad.Y < -600. && Pad.Y >= -(600. + Radius / 4. + 1.));
     // An authored pad wins.
-    const TArray<FVector> Authored{FVector(5000, -800, 0)};
+    const TArray<FVector> Authored{FVector(5000, 800, 0)};
     bGood &= TestTrue(TEXT("An authored final_boost_* is kept as placed"), !LDFieldEscort::PlanBoostPads(Authored, {Routes}, Radius, Ground, Pads)
         && Pads.Num() == 1 && Pads[0].Equals(Authored[0]));
     // A single bridge: no side route, no pad.
@@ -336,12 +367,150 @@ bool FLDChaseDerivedBoostPadsTest::RunTest(const FString&)
     bGood &= TestTrue(TEXT("Without a side route no pad is placed"), LDFieldEscort::PlanBoostPads({}, {Bridge}, Radius, Ground, Pads) && Pads.IsEmpty());
     // Two gates whose side routes share the entry count it once.
     bGood &= TestTrue(TEXT("A shared entry is one pad"), LDFieldEscort::PlanBoostPads({}, {Routes, Routes}, Radius, Ground, Pads) && Pads.Num() == 1);
+    // Review1-B: a side route 40 m longer than the main one (more than CHASE.BoostTwinDetourCm) gets a second pad on the middle
+    // of its straight along the slope; 30 m longer keeps one pad.
+    const double Twin = P->Chase.BoostTwinDetourCm.Denominator > 0 ? double(P->Chase.BoostTwinDetourCm.Numerator) / double(P->Chase.BoostTwinDetourCm.Denominator) : 0.;
+    TArray<uint8> Kinds;
+    bGood &= TestTrue(FString::Printf(TEXT("A 40 m detour: the entry and the slope's middle straight (%s)"), Pads.Num() > 1 ? *Pads[1].ToString() : TEXT("-")),
+        LDFieldEscort::PlanBoostPads({}, {Routes}, Radius, Ground, Pads, 0., 0., Twin, &Kinds) && Pads.Num() == 2 && Kinds.Num() == 2
+        && Kinds[0] == 0 && Kinds[1] == 1 && FMath::IsNearlyEqual(Pads[0].X, 3000., 1.) && FMath::IsNearlyEqual(Pads[1].Y, -2000., 1.)
+        && FMath::Abs(Pads[1].X - 6500.) <= 2. * Radius);
+    LDFieldEscort::FRoutePair Short = Routes;
+    Short.Side = {FVector(0, 0, 0), FVector(3000, 0, 0), FVector(3000, -1500, 0), FVector(10000, -1500, 0), FVector(10000, 0, 0)};
+    Short.SideCm = LDFieldEscort::PolylineCm(Short.Side);
+    bGood &= TestTrue(TEXT("A 30 m detour (not over 35 m): one pad"), Short.SideCm - Short.MainCm <= Twin
+        && LDFieldEscort::PlanBoostPads({}, {Short}, Radius, Ground, Pads, 0., 0., Twin, &Kinds) && Pads.Num() == 1 && Kinds.Num() == 1);
+    // A slope that only zigzags has no straight to put the second pad on.
+    LDFieldEscort::FRoutePair Zigzag = Routes;
+    Zigzag.Side = {FVector(0, 0, 0), FVector(3000, 0, 0)};
+    for (int32 Step = 1; Step <= 35; ++Step) { Zigzag.Side.Add(FVector(3000. + Step * 200., Step % 2 ? -300. : 0., 0.)); }
+    Zigzag.Side.Add(FVector(10000, 0, 0));
+    Zigzag.SideCm = LDFieldEscort::PolylineCm(Zigzag.Side);
+    bGood &= TestTrue(TEXT("No straight, no second pad"), LDFieldEscort::PlanBoostPads({}, {Zigzag}, Radius, Ground, Pads, 0., 0., Twin) && Pads.Num() == 1);
     return bGood;
 }
 
-// The runtime port of the traversal audit's route grid: on two streets between two squares (a short north one, a long
-// south one) the first route takes the north street and the second, kept 400 cm off it past 650 cm of either end, the south
-// one; with the south street gone there is no second route. The cell staircase simplifies to the street's corners.
+// Review1-B 咽喉倒推法: a turf square, a 3 m main street west to a 2 m bridge and the gate square, and a north slope road that
+// leaves the main street before the bridge's east mouth and runs along the coast to the gate. Closing only the main route's
+// last 32 m (its narrow throat) the side route follows the main street to the slope's entry and forks there, never at the turf
+// (closing the whole corridor, the old extraction, forked it at once); its derived pads are the slope's entry and its straight.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChaseThroatRouteTest, "Lockdown.Rules.TurfRush.ChaseThroatRoute",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDChaseThroatRouteTest::RunTest(const FString&)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    const FLDDemoContentParameters* P = LDChaseRulesTests::Approved(*this, Catalog);
+    if (!P) { return false; }
+    const auto Cm = [](const FLDDemoRational& V) { return V.Denominator > 0 ? double(V.Numerator) / double(V.Denominator) : -1.; };
+    const double ThroatCm = Cm(P->Chase.RouteThroatCm), SeparationCm = Cm(P->Chase.RouteSeparationCm), Radius = Cm(P->TurfPickupRadiusCm);
+    const double ExemptCm = LDFieldEscort::EndExemptCm(SeparationCm, 250.);
+    const auto Rect = [](double X0, double Y0, double X1, double Y1)
+    { return TArray<FVector>{FVector(X0, Y0, 0), FVector(X1, Y0, 0), FVector(X1, Y1, 0), FVector(X0, Y1, 0)}; };
+    // West is negative X; north is negative Y (LDMinimap: world -Y is north).
+    // A long back street also leaves the turf north and meets the slope's top.
+    const TArray<TArray<FVector>> Streets = {Rect(-300, -300, 300, 300), Rect(-6000, -150, -300, 150), Rect(-9000, -100, -6000, 100),
+        Rect(-9600, -300, -9000, 300), Rect(-5800, -3500, -5400, -150), Rect(-9600, -2500, -5400, -2100), Rect(-9600, -2500, -9200, -300),
+        Rect(-200, -3500, 200, -300), Rect(-5800, -3500, 200, -3100)};
+    LDFieldEscort::FRouteGrid Grid;
+    for (const TArray<FVector>& Street : Streets) { Grid.Add(Street); }
+    const auto OnStreet = [&Streets](const FVector& Aim, FVector& Out)
+    {
+        Out = FVector(Aim.X, Aim.Y, 0.);
+        return Streets.ContainsByPredicate([&Aim](const TArray<FVector>& R) { return Aim.X >= R[0].X && Aim.X <= R[2].X && Aim.Y >= R[0].Y && Aim.Y <= R[2].Y; });
+    };
+    LDFieldEscort::FRoutePair Routes;
+    Routes.Main = {FVector(0, 0, 0), FVector(-9300, 0, 0)};
+    Routes.MainCm = LDFieldEscort::PolylineCm(Routes.Main);
+    double ForkCm = -1.;
+    bool bGood = TestTrue(TEXT("The throat side route exists"), Grid.ThroatSide(Routes.Main, ThroatCm, SeparationCm, ExemptCm, Routes.Side, ForkCm));
+    LDFieldEscort::SimplifyPolyline(Routes.Side, LDFieldEscort::FRouteGrid::CellCm * .5);
+    Routes.SideCm = LDFieldEscort::PolylineCm(Routes.Side);
+    bGood &= TestTrue(FString::Printf(TEXT("It forks at the slope's entry by the bridge's east mouth (%.0f cm along the main route)"), ForkCm),
+        ForkCm >= 5000. && ForkCm <= Routes.MainCm - ThroatCm + 1.);
+    double SideFork = -1.;
+    bGood &= TestTrue(TEXT("It shares the main street up to there"), LDFieldEscort::ForkAlongCm(Routes.Side, Routes.Main, Radius, SideFork)
+        && SideFork >= 5000. && LDFieldEscort::DistanceToPolylineCm(FVector(-3000, 0, 0), Routes.Side) < 100.);
+    bGood &= TestTrue(TEXT("It runs along the north coast, off the bridge"), LDFieldEscort::DistanceToPolylineCm(FVector(-7500, -2300, 0), Routes.Side) < 250.
+        && LDFieldEscort::DistanceToPolylineCm(FVector(-7500, 0, 0), Routes.Side) > SeparationCm);
+    TArray<TArray<FVector>> Whole;
+    Grid.Routes(Routes.Main[0], Routes.Main.Last(), 2, SeparationCm, ExemptCm, Whole);
+    double WholeFork = -1.;
+    bGood &= TestTrue(FString::Printf(TEXT("Closing the whole corridor forks at the turf instead (%.0f cm)"), WholeFork),
+        Whole.Num() == 2 && LDFieldEscort::ForkAlongCm(Whole[1], Routes.Main, Radius, WholeFork) && WholeFork < 1000.);
+    TArray<FVector> Pads;
+    TArray<uint8> Kinds;
+    bGood &= TestTrue(TEXT("The detour is over 35 m"), Routes.SideCm - Routes.MainCm > Cm(P->Chase.BoostTwinDetourCm));
+    bGood &= TestTrue(FString::Printf(TEXT("Two pads: the slope's entry and its coast straight (%s / %s)"), Pads.Num() > 0 ? *Pads[0].ToString() : TEXT("-"),
+            Pads.Num() > 1 ? *Pads[1].ToString() : TEXT("-")),
+        LDFieldEscort::PlanBoostPads({}, {Routes}, Radius, OnStreet, Pads, 300. + Radius, 550., Cm(P->Chase.BoostTwinDetourCm), &Kinds) && Pads.Num() == 2
+        && Pads[0].X <= -5300. && Pads[0].X >= -5900. && Pads[0].Y < -Radius && Pads[0].Y > -1000.
+        && Pads[1].Y <= -2100. && Pads[1].Y >= -2500. && Pads[1].X < -6500. && Pads[1].X > -8600.);
+    // Without the slope there is no side route around the throat.
+    LDFieldEscort::FRouteGrid Bridge;
+    for (int32 Index = 0; Index < 4; ++Index) { Bridge.Add(Streets[Index]); }
+    TArray<FVector> None;
+    bGood &= TestFalse(TEXT("A single bridge: no throat side route"), Bridge.ThroatSide(Routes.Main, ThroatCm, SeparationCm, ExemptCm, None, ForkCm));
+    return bGood;
+}
+
+// Review1-B world cues: the carrier's own 3.5 s ring at his feet (only his, never while live), the F3 box's crate only while it
+// lies on the ground, and the street-corner smoke only inside [SmokeFromT, SmokeUntilT) of a timed field segment.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChaseWorldCuesTest, "Lockdown.Rules.TurfRush.WorldCues",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDChaseWorldCuesTest::RunTest(const FString&)
+{
+    FLDCarrierPingView Ping;
+    Ping.PulseAtMs = 10000;
+    Ping.NextPulseAtMs = 13500;
+    bool bGood = TestTrue(TEXT("Right after a pulse his own ring is whole"), FMath::IsNearlyEqual(LDHUD::OwnSonarRing(Ping, true, 10000), 1.f));
+    bGood &= TestTrue(TEXT("Half way it is half"), FMath::IsNearlyEqual(LDHUD::OwnSonarRing(Ping, true, 11750), .5f, .01f));
+    bGood &= TestTrue(TEXT("Someone else gets no ring at his feet"), LDHUD::OwnSonarRing(Ping, false, 11750) < 0.f);
+    FLDCarrierPingView Live = Ping;
+    Live.bLive = true;
+    FLDCarrierPingView Hot = Ping;
+    Hot.bOverheated = true;
+    bGood &= TestTrue(TEXT("No own ring while he shows live or overheats"), LDHUD::OwnSonarRing(Live, true, 11750) < 0.f && LDHUD::OwnSonarRing(Hot, true, 11750) < 0.f);
+    bGood &= TestTrue(TEXT("No pulse yet, no ring"), LDHUD::OwnSonarRing(FLDCarrierPingView(), true, 11750) < 0.f);
+
+    FLDObjectiveView Box;
+    Box.Kind = ELDObjectiveKind::Escort;
+    Box.Phase = ELDObjectivePhase::Open;
+    bGood &= TestTrue(TEXT("The box on the ground stands as a crate"), ALDAirdropMarker::EscortCrateShown(Box));
+    Box.Carrier = FGuid::NewGuid();
+    bGood &= TestFalse(TEXT("Carried, the ground crate is hidden"), ALDAirdropMarker::EscortCrateShown(Box));
+    Box.Carrier.Invalidate();
+    Box.Phase = ELDObjectivePhase::Expired;
+    bGood &= TestFalse(TEXT("A broken box shows no crate"), ALDAirdropMarker::EscortCrateShown(Box));
+
+    FLDPublicMatchView Match;
+    Match.Timeline.Stage = ELDMatchStage::Field;
+    Match.Timeline.FieldStartedAtMs = 1000;
+    Match.Timeline.FieldBaseMs = 0;
+    Match.Timeline.FieldEndT = -1;
+    Match.CampActivation.bPlanned = true;
+    Match.CampActivation.Hotspots = {FVector(-3000, -750, 500)};
+    Match.CampActivation.HotRadiusCm = 2100.f;
+    Match.CampActivation.SmokeFromT = 85000;
+    Match.CampActivation.SmokeUntilT = 100000;
+    bGood &= TestFalse(TEXT("Before the 15 s lead no smoke"), LDCapture::HotspotSmokeLive(Match, 1000 + 84999));
+    bGood &= TestTrue(TEXT("From the lead the street corner smokes"), LDCapture::HotspotSmokeLive(Match, 1000 + 85000)
+        && LDCapture::HotspotSmokeLive(Match, 1000 + 99999));
+    bGood &= TestFalse(TEXT("At the hotspot's opening it stops"), LDCapture::HotspotSmokeLive(Match, 1000 + 100000));
+    FLDPublicMatchView Rest = Match;
+    Rest.Timeline.Stage = ELDMatchStage::Rest;
+    FLDPublicMatchView Final = Match;
+    Final.Showdown.bStarted = true;
+    FLDPublicMatchView NoSpot = Match;
+    NoSpot.CampActivation.Hotspots.Reset();
+    bGood &= TestFalse(TEXT("No smoke in a rest, in the final or without a hotspot"), LDCapture::HotspotSmokeLive(Rest, 1000 + 90000)
+        || LDCapture::HotspotSmokeLive(Final, 1000 + 90000) || LDCapture::HotspotSmokeLive(NoSpot, 1000 + 90000));
+    return bGood;
+}
+
+// The runtime port of the traversal audit's route grid: on two streets between two squares (a short south one at +Y, a long
+// north one at -Y: world -Y is north) the first route takes the south street and the second, kept 400 cm off it past 650 cm
+// of either end, the north one; with the north street gone there is no second route. The cell staircase simplifies to the
+// street's corners.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChaseRouteGridTest, "Lockdown.Rules.TurfRush.ChaseRouteGrid",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDChaseRouteGridTest::RunTest(const FString&)
@@ -349,13 +518,13 @@ bool FLDChaseRouteGridTest::RunTest(const FString&)
     const auto Rect = [](double X0, double Y0, double X1, double Y1)
     { return TArray<FVector>{FVector(X0, Y0, 0), FVector(X1, Y0, 0), FVector(X1, Y1, 0), FVector(X0, Y1, 0)}; };
     const FVector A(0, 0, 0), B(6000, 0, 0);
-    const auto Build = [&](bool bSouth)
+    const auto Build = [&](bool bNorth)
     {
         LDFieldEscort::FRouteGrid Grid;
         Grid.Add(Rect(-200, -1000, 200, 1000));
         Grid.Add(Rect(5800, -1000, 6200, 1000));
         Grid.Add(Rect(200, 200, 5800, 600));
-        if (bSouth) { Grid.Add(Rect(200, -1000, 5800, -600)); }
+        if (bNorth) { Grid.Add(Rect(200, -1000, 5800, -600)); }
         return Grid;
     };
     TArray<TArray<FVector>> Routes;
@@ -363,8 +532,8 @@ bool FLDChaseRouteGridTest::RunTest(const FString&)
     bool bGood = TestEqual(TEXT("Two streets, two routes"), Routes.Num(), 2);
     if (Routes.Num() == 2)
     {
-        bGood &= TestTrue(TEXT("The first route is the north street"), LDFieldEscort::DistanceToPolylineCm(FVector(3000, 400, 0), Routes[0]) < 300.);
-        bGood &= TestTrue(TEXT("The second route is the south street, 400 cm apart past the ends"),
+        bGood &= TestTrue(TEXT("The first route is the short south street"), LDFieldEscort::DistanceToPolylineCm(FVector(3000, 400, 0), Routes[0]) < 300.);
+        bGood &= TestTrue(TEXT("The second route is the north street, 400 cm apart past the ends"),
             LDFieldEscort::DistanceToPolylineCm(FVector(3000, -800, 0), Routes[1]) < 300.
             && LDFieldEscort::RoutesSeparated(Routes[0], Routes[1], 400., 650.));
         TArray<FVector> Simple = Routes[1];

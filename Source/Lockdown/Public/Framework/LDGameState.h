@@ -58,8 +58,14 @@ private:
     void SyncAirdropMarker();
     TWeakObjectPtr<ALDAirdropMarker> AirdropMarker;
     uint32 AirdropMarkerFailedGeneration = 0;
-    // Phase 2B F3: the black box's crate on its hazard-yellow ring (the airdrop crate, re-tinted), following the public box.
+    // Phase 2B F3: the black box's crate on its hazard-yellow ring (the airdrop crate, re-tinted), following the public box;
+    // the crate stands only while the box lies on the ground (Review1-B).
     void SyncEscortMarker();
+    // Review1-B 街口预告烟柱 (client presentation only): the amber smoke ring over each hotspot centre while
+    // LDCapture::HotspotSmokeLive holds; a looping local timer re-judges the window while a camp rotation is planned.
+    void SyncHotspotSmoke();
+    TWeakObjectPtr<class ALDHotspotSmokeMarker> HotspotSmoke;
+    FTimerHandle HotspotSmokeTimer;
     TWeakObjectPtr<ALDAirdropMarker> EscortMarker;
     uint32 EscortMarkerFailedGeneration = 0;
     FLDLobbyView LatestDemoLobby;

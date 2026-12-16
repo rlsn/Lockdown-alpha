@@ -692,6 +692,9 @@ namespace LDHUD
         FString Tag;
     };
     LOCKDOWN_API FSonarLook SonarLook(const FLDCarrierPingView& Ping,bool bCarried,bool bClock,int64 NowMs);
+    // Review1-B: the carrier's own countdown ring at his feet, 1 right after a pulse down to 0 at the next one; below zero
+    // (no ring) for anyone else, while he shows live (reading, overheated) or without a pulse clock.
+    LOCKDOWN_API float OwnSonarRing(const FLDCarrierPingView& Ping,bool bOwnCarrier,int64 NowMs);
     // The fading footprints the sonar leaves: each pulse's marker stays as an echo after the next pulse moved it, fading out
     // over one pulse period (its own NextPulseAtMs - PulseAtMs). Fed every frame with the public markers (Key: the emblem
     // serial, or the escort row); a key no longer carried forgets its pulses.

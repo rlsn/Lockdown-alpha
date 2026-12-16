@@ -170,7 +170,9 @@ struct LOCKDOWN_API FLDCarrierPing
 
 // Phase 2F 8 秒不推进过热 (CHASE.Overheat*): a carrier farther than GateDistanceCm of walk from the gate who, while not under
 // hard control, goes StallMs without getting ProgressCm closer than his best walk so far overheats; making that progress
-// (or reaching GateDistanceCm) cools him. Hard control pauses the stall clock without resetting it.
+// (or reaching GateDistanceCm) cools him. Hard control pauses the stall clock without resetting it. Review1-B 切北坡: on the
+// side route's corridor (the caller passes his walk left along it, SideLeftCm), getting ProgressCm farther along the side
+// route than his best there is progress as well (the side route's first steps lengthen the walk to the gate).
 struct FLDCarrierHeatParams
 {
     int64 StallMs = 0;
@@ -186,13 +188,16 @@ struct LOCKDOWN_API FLDCarrierHeat
     uint64 Emblem = 0;
     double BestCm = -1.;
     double LastPathCm = -1.;
+    // The best walk left along the side route since he entered its corridor (negative: off it).
+    double SideBestCm = -1.;
     int64 StallMs = 0;
     int64 LastAtMs = 0;
     bool bOverheated = false;
     // Restarts the watch for a new carry (another carrier or emblem); an unchanged carry keeps it.
     void Track(const FGuid& InCarrier, uint64 InEmblem, int64 AtMs);
-    // One boundary at AtMs: PathCm is this boundary's walk to the gate (negative: not sampled now, the time still counts).
-    EChange Step(const FLDCarrierHeatParams& Params, int64 AtMs, double PathCm, bool bHardControlled);
+    // One boundary at AtMs: PathCm is this boundary's walk to the gate (negative: not sampled now, the time still counts);
+    // SideLeftCm, sampled with it, his walk left along the side route while he is on its corridor (negative: off it).
+    EChange Step(const FLDCarrierHeatParams& Params, int64 AtMs, double PathCm, bool bHardControlled, double SideLeftCm = -1.);
 };
 
 // Phase 2F 画地为牢 终局联动 (MILESTONE.ZoneChannel*): a live zone of a brains top-tier holder covering the gate of a rival

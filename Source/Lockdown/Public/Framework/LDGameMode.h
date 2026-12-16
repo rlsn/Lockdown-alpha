@@ -788,6 +788,14 @@ friend struct FLDChaseAccess;
     bool ChaseFoot(const FVector& AimCm, FVector& OutFootCm) const;
     // The walk from a foot to a goal in cm (negative: no walk).
     double ChaseWalkCm(const FVector& FromCm, const FVector& ToCm) const;
+    // The field navigation linked to TurfCm as the traversal audit's route grid (false: no navigation there).
+    bool ReadFieldRouteGrid(const FVector& TurfCm, LDFieldEscort::FRouteGrid& Out) const;
+    // Review1-B 切北坡: a foot's distance to the nearest final side route (negative: none); its walk left along a side route
+    // whose corridor (CHASE.RouteSeparationCm) it stands in (negative: off every corridor); whether it is on a side route's
+    // own stretch (in its corridor and out of the main route's).
+    double ChaseSideOffCm(const FVector& FootCm) const;
+    double ChaseSideLeftCm(const FVector& FootCm) const;
+    bool ChaseOnSideRoute(const FVector& FootCm) const;
     // Showdown entry: the pads and the routes of the registered final (no pad is fine: 加速带 off).
     void BeginChase(const TArray<FLDTurfGate>& Gates);
     // Capture, before the rush steps: the 画地为牢 holds on the gates (FLDTurfBodySample::bZoneHeld) and the 加速带 pads.

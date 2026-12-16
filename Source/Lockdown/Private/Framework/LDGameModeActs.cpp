@@ -112,6 +112,10 @@ bool ALDGameMode::PlanObjectiveActs(const TArray<LDFieldPacing::FPoint>& Flags, 
     const bool bSampler = Sampler.Initialize(*Registry, *DemoContent, Why);
     TArray<LDFieldEscort::FDock> Docks;
     TArray<FLDLegalGround> DockGround;
+    TArray<double> DockPushCm;
+    TArray<const TCHAR*> DockRoutes;
+    LDFieldEscort::FRouteGrid Grid;
+    bool bGridRead = false;
     for (const LDFieldPacing::FPoint& Point : LockerPoints)
     {
         FLDLegalGround Ground;
@@ -123,13 +127,34 @@ bool ALDGameMode::PlanObjectiveActs(const TArray<LDFieldPacing::FPoint>& Flags, 
         DockGround.Add(Ground);
         Dock.Id = Point.Id;
         Dock.CentreCm = Point.PositionCm;
+        // Review1-B 卸货口外推: a locker against a wall moves its dock centre toward the open street, to a clear core.
+        FLDLegalGround DockFoot = Ground;
+        double PushCm = -1.;
+        FVector Centre;
+        const auto Clear = [&](const FVector2D& At, double RadiusCm, FVector& OutFoot)
+        {
+            FLDLegalGround Resolved;
+            if (!bSampler || !Sampler.Resolve(At, Resolved, RadiusCm)) { return false; }
+            if (RadiusCm > 0.) { DockFoot = Resolved; }
+            OutFoot = Resolved.FootCm;
+            return true;
+        };
+        Dock.bClear = LDFieldEscort::PushDockCentre(Point.PositionCm, DockRadiusCm, Cm(P.Objective.EscortDockCoreClearCm),
+            Cm(P.Objective.EscortDockPushMinCm), Cm(P.Objective.EscortDockPushMaxCm), Cm(P.Objective.EscortDockPushStepCm), Clear, Centre, PushCm);
+        if (Dock.bClear)
+        {
+            Dock.CentreCm = Centre;
+            DockGround.Last() = DockFoot;
+        }
+        else { DockFoot = Ground; }
+        DockPushCm.Add(Dock.bClear ? PushCm : -1.);
+        DockRoutes.Add(TEXT("none"));
         FLDCompletePath Main;
-        if (!Walk(CaptureGround, Ground, Main)) { continue; }
+        if (!Walk(CaptureGround, DockFoot, Main)) { continue; }
         Dock.PathCm = Main.LengthCm;
-        FLDLegalGround Clear;
-        Dock.bClear = bSampler && Sampler.Resolve(FVector2D(Point.PositionCm), Clear, DockRadiusCm);
         if (Dock.PathCm < MinCm || Dock.PathCm > MaxCm) { continue; }
         // A second route: the walk through a waypoint pushed off the first route's middle, apart from it between the ends.
+        const double ExemptCm = LDFieldEscort::EndExemptCm(SeparationCm, DockRadiusCm);
         TArray<FVector> Aims;
         LDFieldEscort::DetourAims(Main.Points, SeparationCm, Aims);
         for (const FVector& Aim : Aims)
@@ -140,20 +165,36 @@ bool ALDGameMode::PlanObjectiveActs(const TArray<LDFieldPacing::FPoint>& Flags, 
             FLDCompletePath First, Second;
             if (!Registry->ResolveWalkableGround(FVector2D(Aim), Foot)
                 || !Registry->QueryGround(Registry->Revision(), Foot, Capsule, CaptureGround.SurfaceId, Via, Failure, Ignored)
-                || !Walk(CaptureGround, Via, First) || !Walk(Via, Ground, Second)) { continue; }
+                || !Walk(CaptureGround, Via, First) || !Walk(Via, DockFoot, Second)) { continue; }
             TArray<FVector> Alternative = First.Points;
             Alternative.Append(Second.Points);
-            if (LDFieldEscort::RoutesSeparated(Main.Points, Alternative, SeparationCm, LDFieldEscort::EndExemptCm(SeparationCm, DockRadiusCm)))
+            if (LDFieldEscort::RoutesSeparated(Main.Points, Alternative, SeparationCm, ExemptCm))
             {
                 Dock.bTwoRoutes = true;
+                DockRoutes.Last() = TEXT("detour");
                 break;
             }
         }
+        // The detour waypoints missed: the traversal audit's route grid (two cell walks a corridor apart) judges it.
+        if (!Dock.bTwoRoutes)
+        {
+            if (!bGridRead)
+            {
+                bGridRead = true;
+                ReadFieldRouteGrid(CaptureGround.FootCm, Grid);
+            }
+            TArray<TArray<FVector>> Found;
+            Grid.Routes(CaptureGround.FootCm, DockFoot.FootCm, 2, SeparationCm, ExemptCm, Found);
+            Dock.bTwoRoutes = Found.Num() >= 2;
+            if (Dock.bTwoRoutes) { DockRoutes.Last() = TEXT("grid"); }
+        }
     }
-    for (const LDFieldEscort::FDock& Dock : Docks)
+    for (int32 Index = 0; Index < Docks.Num(); ++Index)
     {
-        UE_LOG(LogLDWorld, Display, TEXT("LD_ESCORT_DOCK_CANDIDATE id=%s path_cm=%.0f clear=%d two_routes=%d qualified=%d"),
-            *Dock.Id.ToString(), Dock.PathCm, Dock.bClear ? 1 : 0, Dock.bTwoRoutes ? 1 : 0, LDFieldEscort::Qualifies(Dock, MinCm, MaxCm) ? 1 : 0);
+        const LDFieldEscort::FDock& Dock = Docks[Index];
+        UE_LOG(LogLDWorld, Display, TEXT("LD_ESCORT_DOCK_CANDIDATE id=%s path_cm=%.0f clear=%d push_cm=%.0f centre=%s two_routes=%d routes=%s qualified=%d"),
+            *Dock.Id.ToString(), Dock.PathCm, Dock.bClear ? 1 : 0, DockPushCm[Index], *LDLog::Cm(Dock.CentreCm), Dock.bTwoRoutes ? 1 : 0,
+            DockRoutes[Index], LDFieldEscort::Qualifies(Dock, MinCm, MaxCm) ? 1 : 0);
     }
     bool bFallback = false;
     const int32 Picked = LDFieldEscort::PickDock(Docks, MinCm, MaxCm, SeedOf(MatchContext.LedgerMatch, 0xE5C0), bFallback);
@@ -316,7 +357,12 @@ bool ALDGameMode::StepEscort(const FLDGameplayWritePermit& Permit, int64 T, FStr
         }
         else
         {
-            UE_LOG(LogLDWorld, Display, TEXT("LD_ESCORT_EXPIRED dock=%s reward=none field_t_ms=%lld"), *Row->AnchorId.ToString(), T);
+            // Review1-B 超时保底: the box breaks where it is last and bursts OBJECTIVE.EscortExpireOrbs point orbs there (no
+            // headline points or XP).
+            const int32 Orbs = Escort.End == FLDEscortState::EEnd::Expired ? P.Objective.EscortExpireOrbs : 0;
+            UE_LOG(LogLDWorld, Display, TEXT("LD_ESCORT_EXPIRED dock=%s reward=%s orbs=%d box=%s field_t_ms=%lld"), *Row->AnchorId.ToString(),
+                Orbs > 0 ? TEXT("orbs") : TEXT("none"), Orbs, *LDLog::Cm(Escort.LastBoxCm), T);
+            BurstPointOrbs(TEXT("escort_expired"), Row->Serial, Escort.LastBoxCm, Orbs, 0);
         }
     }
     Error.Reset();

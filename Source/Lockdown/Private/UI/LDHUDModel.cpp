@@ -1250,6 +1250,12 @@ LDHUD::FSonarLook LDHUD::SonarLook(const FLDCarrierPingView& Ping,bool bCarried,
     }
     return Look;
 }
+float LDHUD::OwnSonarRing(const FLDCarrierPingView& Ping,bool bOwnCarrier,int64 NowMs)
+{
+    if(!bOwnCarrier){return -1.f;}
+    const FSonarLook Look=SonarLook(Ping,true,true,NowMs);
+    return Look.bShown&&!Look.bLive&&!Look.bOverheated?Look.Ring:-1.f;
+}
 void LDHUD::FSonarEchoes::Observe(uint64 Key,bool bCarried,const FVector& MarkerCm,const FLDCarrierPingView& Ping,int64 NowMs)
 {
     if(!bCarried||Ping.PulseAtMs<=0)

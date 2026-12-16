@@ -25,6 +25,10 @@ public:
     // MoveTo follows the box (or its carrier's public marker) as the public view moves it.
     bool BuildEscort(const FVector& BoxCm, double RadiusCm, uint32 InGeneration, uint64 InSerial, FString& Error);
     void MoveTo(const FVector& At);
+    // Review1-B: the black box's crate stands only while the box lies on the ground; while someone carries it the ring
+    // follows his public marker without a crate (his own model carries the box).
+    static bool EscortCrateShown(const FLDObjectiveView& Row);
+    void ShowEscortCrate(bool bShow);
     static FLinearColor EscortColor();
     // Mirrors the phase of the same drop: the crate appears on landing; a claimed drop shows nothing.
     void ShowPhase(ELDAirdropPhase Phase);

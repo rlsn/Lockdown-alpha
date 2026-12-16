@@ -5482,12 +5482,49 @@ bool FLDDemoOpponentFinalCarrierRouteTest::RunTest(const FString& Parameters)
     FLDOpponentPolicyState Boost;
     Decision = LDOpponentPolicy::Decide(Pad, *Catalog, Boost);
     bGood &= TestTrue(TEXT("The pad on the way is taken"), WalksToPoint(Decision, FVector(-3000, 3500, 0)));
+    // Review1-B: no lock at the start: already 6 m past the fork onto the bridge (within AI.RouteSwitchBacktrackCm 8 m) the
+    // blocked carrier still turns back to the side route; 10 m past it, on the bridge's point of no return, he walks on.
+    const FVector Along = (FVector(-9000, 0, 0) - FVector(-3000, 3000, 0)).GetSafeNormal();
+    auto Past = Window;
+    Past.Self.FootCm = FVector(-3000, 3000, 0) + Along * 600.;
+    Past.Public.Emblems[0].PositionCm = Past.Self.FootCm;
+    FLDOpponentPolicyState Turn;
+    Decision = LDOpponentPolicy::Decide(Past, *Catalog, Turn);
+    bGood &= TestTrue(TEXT("6 m past the fork, blocked: back to the side route"), FindNote(Decision, ELDOpponentFinalEvent::Detour) && Turn.CarryRoute == 1
+        && WalksToPoint(Decision, FVector(-3000, 6000, 0)));
+    auto Beyond = Window;
+    Beyond.Self.FootCm = FVector(-3000, 3000, 0) + Along * 1000.;
+    Beyond.Public.Emblems[0].PositionCm = Beyond.Self.FootCm;
+    FLDOpponentPolicyState Committed;
+    Decision = LDOpponentPolicy::Decide(Beyond, *Catalog, Committed);
+    bGood &= TestTrue(TEXT("10 m past the fork: no turning back"), !FindNote(Decision, ELDOpponentFinalEvent::Detour) && Committed.CarryRoute == 0
+        && WalksToPoint(Decision, Gate));
     // One rival is no block.
     auto One = Window;
     One.Units.SetNum(1);
     FLDOpponentPolicyState Single;
     Decision = LDOpponentPolicy::Decide(One, *Catalog, Single);
     bGood &= TestTrue(TEXT("One rival on the bridge: the main walk"), WalksToPoint(Decision, Gate));
+    // Review1-B 切北坡: up the side route his walk to the gate grows, but every 5 m along it is progress: no stall guard.
+    auto Slope = One;
+    Slope.Self.FootCm = FVector(-3000, 4000, 0);
+    Slope.GatePathCm = 8000.;
+    FLDOpponentPolicyState Climb;
+    LDOpponentPolicy::Decide(Slope, *Catalog, Climb);
+    Climb.CarryRoute = 1;
+    Slope.Public.NowMs = Now + AI.CarryStallGuardMs - 1000;
+    Slope.Self.FootCm = FVector(-3000, 4600, 0);
+    Slope.GatePathCm = 8300.;
+    LDOpponentPolicy::Decide(Slope, *Catalog, Climb);
+    Slope.Public.NowMs = Now + AI.CarryStallGuardMs + 500;
+    Slope.Self.FootCm = FVector(-3000, 4700, 0);
+    Slope.GatePathCm = 8400.;
+    Decision = LDOpponentPolicy::Decide(Slope, *Catalog, Climb);
+    bGood &= TestTrue(TEXT("Progress along the side route keeps the stall guard off"), !FindNote(Decision, ELDOpponentFinalEvent::StallGuard)
+        && !Climb.bStallGuard && Climb.CarryRoute == 1 && !WalksToPoint(Decision, Gate));
+    Slope.Public.NowMs = Now + 2 * AI.CarryStallGuardMs;
+    Decision = LDOpponentPolicy::Decide(Slope, *Catalog, Climb);
+    bGood &= TestTrue(TEXT("Standing on the side route still trips it"), FindNote(Decision, ELDOpponentFinalEvent::StallGuard) && WalksToPoint(Decision, Gate));
 
     // Stall guard: no 500 cm of progress for AI.CarryStallGuardSec while far from the gate: straight for the gate.
     auto Stall = One;

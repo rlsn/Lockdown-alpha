@@ -39,6 +39,13 @@ namespace LDFieldEscort
     LOCKDOWN_API void DetourAims(TConstArrayView<FVector> Route, double SeparationCm, TArray<FVector>& Out);
     // The end exemption RoutesSeparated applies near the capture point and the dock (every route leaves and enters there).
     inline double EndExemptCm(double SeparationCm, double DockRadiusCm) { return SeparationCm + DockRadiusCm; }
+    // Review1-B 卸货口外推: the dock centre of a locker_* point. Clear(centre, radius, foot) answers whether the circle of radius
+    // around centre is clear flat ground (and its foot). The locker point itself when its DockRadiusCm circle is clear;
+    // otherwise, from PushMinCm to PushMaxCm in steps of PushStepCm (never beyond DockRadiusCm, so the locker point stays inside
+    // the dock circle), the first centre whose CoreClearCm circle is clear, trying 16 directions with the open street first
+    // (the side whose probes at DockRadiusCm stand on ground). False when none is (OutPushCm: the push, 0 for the point itself).
+    LOCKDOWN_API bool PushDockCentre(const FVector& LockerCm, double DockRadiusCm, double CoreClearCm, double PushMinCm, double PushMaxCm,
+        double PushStepCm, TFunctionRef<bool(const FVector2D&, double, FVector&)> Clear, FVector& OutCentreCm, double& OutPushCm);
 
     // Phase 2F (shared with the F3 dock plan): the runtime port of the map traversal audit's two-route extraction
     // (LDMapTraversalAudit RouteGrid.Routes): the main route is the complete walk From -> To; the side route is the first
@@ -77,20 +84,35 @@ namespace LDFieldEscort
     // without a side route or without such a point.
     LOCKDOWN_API bool DeriveBoostPad(const FRoutePair& Routes, double PadRadiusCm, TFunctionRef<bool(const FVector&, FVector&)> Ground,
         FVector& OutPadCm, double StartClearCm = 0., double EndClearCm = 0.);
+    // Review1-B 北坡直道加速带: the side route's middle straight. Along the side route's stretch apart from the main route (from
+    // its fork to the last point farther than PadRadiusCm from the main route), the point nearest the stretch's middle where the
+    // side route runs straight (within PadRadiusCm / 4 of the chord two radii either way), farther than PadRadiusCm from the main
+    // route, the route's ends' clearances and two radii from every Kept pad, on ground Ground resolves.
+    LOCKDOWN_API bool DeriveStraightPad(const FRoutePair& Routes, double PadRadiusCm, TFunctionRef<bool(const FVector&, FVector&)> Ground,
+        TConstArrayView<FVector> Kept, FVector& OutPadCm, double StartClearCm = 0., double EndClearCm = 0.);
     constexpr double GroundToleranceCm = 100.;
     // The final's pads: the authored final_boost_* points when the level places any (they always win); otherwise one derived
-    // pad per route pair with a side route (DeriveBoostPad), a pad within two radii of one already kept counting once.
-    // True when the pads were derived.
+    // pad per route pair with a side route (DeriveBoostPad, the 窄桥东口切北坡 entry) and, when that side route is longer than
+    // the main one by more than TwinDetourCm (> 0), a second on its middle straight (DeriveStraightPad, 北坡海岸中段直道); a pad
+    // within two radii of one already kept counts once. OutKinds (optional): 0 entry, 1 straight per derived pad. True when
+    // the pads were derived.
     LOCKDOWN_API bool PlanBoostPads(TConstArrayView<FVector> Authored, TConstArrayView<FRoutePair> Routes, double PadRadiusCm,
-        TFunctionRef<bool(const FVector&, FVector&)> Ground, TArray<FVector>& Out, double StartClearCm = 0., double EndClearCm = 0.);
+        TFunctionRef<bool(const FVector&, FVector&)> Ground, TArray<FVector>& Out, double StartClearCm = 0., double EndClearCm = 0.,
+        double TwinDetourCm = -1., TArray<uint8>* OutKinds = nullptr);
 
     // The runtime port of the map traversal audit's route grid (LDMapTraversalAudit.cpp FRouteGrid, the check behind
     // Lockdown.Rules.StaticScene.MapTraversal): the field navigation rasterised into CellCm cells holding every walkable
     // height over their centres; neighbouring cells link when their heights differ by at most StepCm per cell. Routes finds
     // up to MaxRoutes shortest cell walks A -> B, each avoiding every cell within CorridorCm of the earlier ones except
     // within ExemptCm of either end (two routes never share a street), as cell centres at their walked heights.
-    // ExtractRoutes' detour waypoints miss a side route that only a second waypoint keeps off the main street; the final
-    // then takes its side route from here.
+    // ExtractRoutes' detour waypoints miss a side route that only a second waypoint keeps off the main street; the F3 dock
+    // plan then judges its two routes from here.
+    // ThroatSide (Review1-B 咽喉倒推法, the final's side route): only the main route's narrow throat is closed, the cells
+    // within CorridorCm of Main between [MainLen - ThroatCm, MainLen - ExemptCm] of its walked length (never within ExemptCm
+    // of either end). From the gate the walk to every cell around that throat is measured; going back from the throat along
+    // Main, the side route leaves it at the first point whose walk on to the gate never walks back along Main (the natural
+    // fork, at most MainLen - ThroatCm along Main), following Main up to the fork and the cells from there. False without
+    // such a walk.
     class LOCKDOWN_API FRouteGrid
     {
     public:
@@ -99,6 +121,8 @@ namespace LDFieldEscort
         void Add(TConstArrayView<FVector> Polygon);
         bool IsEmpty() const { return Heights.IsEmpty(); }
         void Routes(const FVector& A, const FVector& B, int32 MaxRoutes, double CorridorCm, double ExemptCm, TArray<TArray<FVector>>& Out) const;
+        bool ThroatSide(TConstArrayView<FVector> Main, double ThroatCm, double CorridorCm, double ExemptCm, TArray<FVector>& OutSide,
+            double& OutForkAlongCm) const;
 
     private:
         TMap<FIntPoint, TArray<double>> Heights;
@@ -135,7 +159,8 @@ struct LOCKDOWN_API FLDEscortState
     bool Open(const FLDTurfRushParams& Base, int64 LifeMs, const FLDTurfGate& Dock, const FVector& OriginCm, int64 AtMs,
         TArray<FLDTurfEvent>& Out, FString& Error);
     // One boundary: a carrier missing from Bodies drops the box where he was last (LastFootOf), then the rush steps. A
-    // delivery ends it Delivered (Winner set), the box's life running out ends it Expired; both only once.
+    // delivery ends it Delivered (Winner set), the box's life running out ends it Expired (LastBoxCm: where it is last, its
+    // carrier's feet while carried); both only once.
     bool Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TFunctionRef<FVector(const FGuid&)> LastFootOf,
         TArray<FLDTurfEvent>& Out, FString& Error);
     // The public marker of the box: where it lies, or its carrier's sonar ping by Locator, his live foot while he reads at the

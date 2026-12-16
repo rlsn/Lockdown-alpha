@@ -1587,6 +1587,7 @@ void SyncPrize(const FContext& C, uint64 Key)
     S.NotedMask = 0;
     S.CarryRoute = S.ChaseRoute = S.AmbushMask = 0;
     S.CarryBestCm = -1;
+    S.CarrySideBestCm = -1;
     S.CarryProgressAtMs = C.Now;
     S.bStallGuard = false;
 }
@@ -1717,20 +1718,38 @@ FVector RoutePoint(const FContext& C, TConstArrayView<FVector> Line, const FVect
 }
 
 // The carrier's walk to the gate: the stall guard first (no progress for AI.CarryStallGuardSec while farther than
-// CHASE.OverheatGateDistanceCm, or overheated already: straight for the gate), then the route: with AI.RouteBlockCount
-// visible rivals on the main route ahead, before its fork, the side route (turning in the AI.PulseTurnWindowSec right after a
-// sonar pulse, or at once when the fork comes before the next pulse), its 加速带 on the way.
+// CHASE.OverheatGateDistanceCm, or overheated already: straight for the gate; progress along the side route counts), then the
+// route: with AI.RouteBlockCount visible rivals on the main route ahead, anywhere before the narrow bridge's point of no return
+// (at most AI.RouteSwitchBacktrackCm past the fork), the side route (turning in the AI.PulseTurnWindowSec right after a sonar
+// pulse, or at once when the fork comes before the next pulse), its 加速带 on the way.
 FLDOpponentBodyIntent CarryWalk(const FContext& C, const FPrize& Prize)
 {
     const FLDDemoChaseParameters& Chase = C.Catalog.Get().Parameters.Chase;
     FLDOpponentPolicyState& S = C.State;
     const double PathCm = Prize.OwnGatePathCm.Get(C.Distance(Prize.GateCm));
     const double GateDistanceCm = ToDouble(Chase.OverheatGateDistanceCm);
-    if (PathCm <= GateDistanceCm || S.CarryBestCm < 0 || PathCm <= S.CarryBestCm - ToDouble(Chase.OverheatProgressCm))
+    const double ProgressCm = ToDouble(Chase.OverheatProgressCm);
+    // Review1-B 切北坡: on the side route's corridor, the walk left along it is progress as well (its first steps lengthen
+    // the walk to the gate), mirroring the public overheat rule (FLDCarrierHeat::Step).
+    double SideLeftCm = -1.;
+    if (Prize.Routes && Prize.Routes->Side.Num() >= 2)
+    {
+        double Off = 0.;
+        const double Along = LDFieldEscort::ProjectAlongCm(Prize.Routes->Side, C.Self.FootCm, &Off);
+        if (Off <= ToDouble(Chase.RouteSeparationCm)) { SideLeftCm = FMath::Max(0., LDFieldEscort::Length2DCm(Prize.Routes->Side) - Along); }
+    }
+    if (PathCm <= GateDistanceCm || S.CarryBestCm < 0 || PathCm <= S.CarryBestCm - ProgressCm)
     {
         S.CarryBestCm = S.CarryBestCm < 0 ? PathCm : FMath::Min(S.CarryBestCm, PathCm);
+        S.CarrySideBestCm = SideLeftCm;
         S.CarryProgressAtMs = C.Now;
     }
+    else if (SideLeftCm >= 0 && S.CarrySideBestCm >= 0 && SideLeftCm <= S.CarrySideBestCm - ProgressCm)
+    {
+        S.CarrySideBestCm = SideLeftCm;
+        S.CarryProgressAtMs = C.Now;
+    }
+    else { S.CarrySideBestCm = SideLeftCm < 0 ? -1. : S.CarrySideBestCm < 0 ? SideLeftCm : S.CarrySideBestCm; }
     const int64 StalledMs = C.Now - S.CarryProgressAtMs;
     if (Prize.Ping.bOverheated || (PathCm > GateDistanceCm && StalledMs >= C.AI.CarryStallGuardMs))
     {
@@ -1751,7 +1770,7 @@ FLDOpponentBodyIntent CarryWalk(const FContext& C, const FPrize& Prize)
     const double OwnMain = LDFieldEscort::ProjectAlongCm(Routes->Main, C.Self.FootCm);
     FVector Fork;
     double ForkMain = 0.;
-    if (S.CarryRoute == 0 && RouteFork(C, *Routes, Fork, ForkMain) && OwnMain <= ForkMain + ToDouble(C.AI.RouteBlockRadiusCm))
+    if (S.CarryRoute == 0 && RouteFork(C, *Routes, Fork, ForkMain) && OwnMain <= ForkMain + ToDouble(C.AI.RouteSwitchBacktrackCm))
     {
         const int32 Blockers = BodiesOnMain(C, *Routes, OwnMain, false);
         const bool bWindow = Prize.Ping.bLive || C.Now - Prize.Ping.PulseAtMs <= C.AI.PulseTurnWindowMs;
@@ -1774,7 +1793,7 @@ FLDOpponentBodyIntent CarryWalk(const FContext& C, const FPrize& Prize)
 }
 
 // Anyone else heading for the gate goes by the side route once AI.BridgeBrawlCount bodies brawl on the main route's own
-// stretch ahead (two bodies already block the 2 m bridge).
+// stretch ahead (two bodies already block the 2 m bridge), while at most AI.RouteSwitchBacktrackCm past the fork.
 FLDOpponentBodyIntent GateWalk(const FContext& C, const FPrize& Prize)
 {
     const FLDOpponentRoute* Routes = Prize.Routes;
@@ -1783,7 +1802,7 @@ FLDOpponentBodyIntent GateWalk(const FContext& C, const FPrize& Prize)
     const double OwnMain = LDFieldEscort::ProjectAlongCm(Routes->Main, C.Self.FootCm);
     FVector Fork;
     double ForkMain = 0.;
-    if (S.ChaseRoute == 0 && RouteFork(C, *Routes, Fork, ForkMain) && OwnMain <= ForkMain + ToDouble(C.AI.RouteBlockRadiusCm))
+    if (S.ChaseRoute == 0 && RouteFork(C, *Routes, Fork, ForkMain) && OwnMain <= ForkMain + ToDouble(C.AI.RouteSwitchBacktrackCm))
     {
         const int32 Brawl = BodiesOnMain(C, *Routes, OwnMain, true);
         if (Brawl >= C.AI.BridgeBrawlCount)
@@ -5191,6 +5210,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         // Phase 2F: a new life walks its own way to the gate and watches its own stall.
         State.CarryRoute = State.ChaseRoute = 0;
         State.CarryBestCm = -1;
+        State.CarrySideBestCm = -1;
         State.bStallGuard = false;
     }
     FLDOpponentDecision Out;

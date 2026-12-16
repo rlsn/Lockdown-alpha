@@ -12082,18 +12082,18 @@ bool FLDCombatFinalBoostTest::RunTest(const FString&)
     const double Base = Speed(Carrier);
     FString Error;
     bool bGood = TestTrue(TEXT("The carrier's pad lands: ") + Error,
-        FAccess::Boost(*F.Driver, F.Body(Carrier), F.Actor(Carrier), C.BoostCarrierSpeedBp, C.BoostMs, C.BoostSlowWards, 1000, Error));
+        FAccess::Boost(*F.Driver, F.Body(Carrier), F.Actor(Carrier), C.BoostCarrierSpeedBp, C.BoostCarrierMs, C.BoostSlowWards, 1000, Error));
     bGood &= TestTrue(TEXT("and the chaser's: ") + Error,
         FAccess::Boost(*F.Driver, F.Body(Chaser), F.Actor(Chaser), C.BoostChaserSpeedBp, C.BoostMs, 0, 1000, Error));
     // Move speed is base x (1 + every bonus ratio): the pad adds its ratio of the unit's base speed to whatever he runs.
     const FLDDemoRational& Unit = F.Catalog->Get().Parameters.MoveSpeedCmPerSec.Base;
     const double UnitCm = Unit.Denominator > 0 ? double(Unit.Numerator) / double(Unit.Denominator) : 0.;
-    bGood &= TestTrue(FString::Printf(TEXT("A carrier runs +25%%, a chaser +10%% of the base (base %.1f, was %.1f, carrier %.1f, chaser %.1f)"),
-        UnitCm, Base, Speed(Carrier), Speed(Chaser)), UnitCm > 0. && FMath::IsNearlyEqual(Speed(Carrier) - Base, UnitCm * .25, 1.)
+    bGood &= TestTrue(FString::Printf(TEXT("A carrier runs +35%%, a chaser +10%% of the base (base %.1f, was %.1f, carrier %.1f, chaser %.1f)"),
+        UnitCm, Base, Speed(Carrier), Speed(Chaser)), UnitCm > 0. && FMath::IsNearlyEqual(Speed(Carrier) - Base, UnitCm * .35, 1.)
         && FMath::IsNearlyEqual(Speed(Chaser) - Base, UnitCm * .1, 1.));
     const FLDCombatTimedBonus* Bonus = F.Body(Carrier).TimedBonuses.FindByPredicate([](const FLDCombatTimedBonus& Row)
         { return Row.SourceDefinition == FName(TEXT("final_boost")); });
-    bGood &= TestTrue(TEXT("for 2.5 s"), Bonus && Bonus->ExpiresAtMs == 1000 + C.BoostMs);
+    bGood &= TestTrue(TEXT("for 4.0 s (Review1-B)"), Bonus && C.BoostCarrierMs == 4000 && Bonus->ExpiresAtMs == 1000 + C.BoostCarrierMs);
     FLDControlApplication App;
     App.Kind = ELDControlKind::Slow;
     App.EffectId = FGuid::NewGuid();

@@ -522,15 +522,19 @@ def parameter_projection(parameters):
         "FlagRewardXP": o("FlagRewardXP"), "FlagOrbs": o("FlagOrbs"), "ArenaRewardXP": o("ArenaRewardXP"),
         "ArenaPointsMin": o("ArenaPointsMin"), "ArenaPointsMax": o("ArenaPointsMax"), "ArenaFloorPoints": o("ArenaFloorPoints"),
         "ArenaFloorDamageP2": scalar(o("ArenaFloorDamage")), "EscortPoints": o("EscortPoints"),
-        "EscortRewardXP": o("EscortRewardXP"), "EscortOrbs": o("EscortOrbs"),
+        "EscortRewardXP": o("EscortRewardXP"), "EscortOrbs": o("EscortOrbs"), "EscortExpireOrbs": o("EscortExpireOrbs"),
         "ArenaCooldownHasteBp": scalar(o("ArenaCooldownHaste")), "EscortMs": scalar(o("EscortSec")),
         "EscortDockMinCm": rational(o("EscortDockMinCm")), "EscortDockMaxCm": rational(o("EscortDockMaxCm")),
         "EscortRouteSeparationCm": rational(o("EscortRouteSeparationCm")),
+        "EscortDockPushMinCm": rational(o("EscortDockPushMinCm")), "EscortDockPushMaxCm": rational(o("EscortDockPushMaxCm")),
+        "EscortDockPushStepCm": rational(o("EscortDockPushStepCm")), "EscortDockCoreClearCm": rational(o("EscortDockCoreClearCm")),
     }
     c = lambda key: parameters["CHASE." + key]
     result["Chase"] = {
         "SonarPulseMs": scalar(c("SonarPulseSec")), "SonarDelayMs": scalar(c("SonarDelaySec")),
         "RouteSeparationCm": rational(c("RouteSeparationCm")), "BoostMs": scalar(c("BoostSec")),
+        "BoostCarrierMs": scalar(c("BoostCarrierSec")), "RouteThroatCm": rational(c("RouteThroatCm")),
+        "BoostTwinDetourCm": rational(c("BoostTwinDetourCm")),
         "BoostCarrierSpeedBp": scalar(c("BoostCarrierSpeedRatio")), "BoostChaserSpeedBp": scalar(c("BoostChaserSpeedRatio")),
         "BoostSlowWards": c("BoostSlowWards"), "OverheatStallMs": scalar(c("OverheatStallSec")),
         "OverheatProgressCm": rational(c("OverheatProgressCm")), "OverheatGateDistanceCm": rational(c("OverheatGateDistanceCm")),
@@ -617,7 +621,7 @@ def parameter_projection(parameters):
         result["AI"][dest] = scalar(parameters["AI." + source])
     result["AI"]["RouteBlockCount"] = parameters["AI.RouteBlockCount"]
     result["AI"]["BridgeBrawlCount"] = parameters["AI.BridgeBrawlCount"]
-    for key in ("RouteBlockRadiusCm", "AmbushGateOffsetCm", "InterceptLeadCm"):
+    for key in ("RouteBlockRadiusCm", "RouteSwitchBacktrackCm", "AmbushGateOffsetCm", "InterceptLeadCm"):
         result["AI"][key] = rational(parameters["AI." + key])
     result["Momentum"] = {
         "MaxP2": scalar(parameters["MOMENTUM.Max"]), "StartP2": scalar(parameters["MOMENTUM.Start"]),
