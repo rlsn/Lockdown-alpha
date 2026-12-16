@@ -196,13 +196,14 @@ bool FLDPracticeEmblemRunnerTest::RunTest(const FString& Parameters)
     const int64 Pause = 3000;
     const FGuid Runner(1, 2, 3, 4);
     const FVector Start(0., 0., 0.), Ring(3250., 0., 0.), Far(-2000., 0., 0.);
-    const auto Alive = [](const FVector& Foot, uint32 Life, bool bInterrupted)
+    const auto Alive = [](const FVector& Foot, uint32 Life, bool bStunned, bool bKnocked = false)
     {
         FLDPracticeRunnerSample Made;
         Made.bAlive = true;
         Made.Life = Life;
         Made.FootCm = Foot;
-        Made.bInterrupted = bInterrupted;
+        Made.bStunned = bStunned;
+        Made.bKnocked = bKnocked;
         return Made;
     };
     const FLDPracticeRunnerSample Dead;
@@ -228,14 +229,14 @@ bool FLDPracticeEmblemRunnerTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The ring takes the final's delivery radius"), Loop.GetRingRadiusCm(), RingRadius);
 
     // Round one: the badge at the start point, picked up inside the pickup radius, carried into the ring, delivered after
-    // DeliverMs of reading; a hit before the read does not end the round.
+    // DeliverMs of reading; a stun while running (no read yet) changes nothing.
     TestTrue(TEXT("The first round lays the badge at the start point"), StepLoop(0, Alive(Start, 1, false), NoRivals)
         && Is(ELDPracticeRunnerPhase::Pickup) && Loop.GetRounds() == 1 && Loop.IsBadgeOnGround() && Loop.GetBadge().Equals(Start)
         && Loop.Goal().Equals(Start));
     TestTrue(TEXT("The runner picks it up inside the pickup radius"), StepLoop(100, Alive(FVector(100., 0., 0.), 1, false), NoRivals)
         && Is(ELDPracticeRunnerPhase::Run) && !Loop.IsBadgeOnGround() && Loop.Goal().Equals(Ring) && Loop.GoalReachCm() == RingRadius);
-    TestTrue(TEXT("A hit while running keeps the round"), StepLoop(1000, Alive(FVector(1600., 0., 0.), 1, true), NoRivals)
-        && Is(ELDPracticeRunnerPhase::Run));
+    TestTrue(TEXT("A stun while running keeps the badge carried"), StepLoop(1000, Alive(FVector(1600., 0., 0.), 1, true), NoRivals)
+        && Is(ELDPracticeRunnerPhase::Run) && !Loop.IsBadgeOnGround());
     TestTrue(TEXT("In the ring he reads"), StepLoop(5000, Alive(Ring, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Read));
     TestTrue(TEXT("The read is not done before DeliverMs"), StepLoop(7400, Alive(Ring, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Read));
     TestTrue(TEXT("The read delivers at DeliverMs"), StepLoop(7500, Alive(Ring, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Reset)
@@ -245,45 +246,54 @@ bool FLDPracticeEmblemRunnerTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The next round starts at the start point after the pause"), StepLoop(10500, Alive(Ring, 1, false), NoRivals)
         && Is(ELDPracticeRunnerPhase::Pickup) && Loop.GetRounds() == 2 && Loop.GetBadge().Equals(Start));
 
-    // Round two: a hit on the reading runner interrupts the read; the badge drops where he stands and lies through the pause.
+    // Round two, the final's D0 rules: damage never breaks the read (no sample flag exists for it); an unheld stun on the
+    // reading runner clears the read, he keeps the badge and reads again from the start; a full 掏兜 stack knocks the badge
+    // down where he stands and it lies through the pause.
     const FVector Struck = Ring + FVector(50., 0., 0.);
     TestTrue(TEXT("Round two is carried"), StepLoop(10600, Alive(Start, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Run));
     TestTrue(TEXT("Round two reads"), StepLoop(15000, Alive(Ring, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Read));
-    TestTrue(TEXT("An interrupted read drops the badge where he stands"), StepLoop(15100, Alive(Struck, 1, true), NoRivals)
+    TestTrue(TEXT("An unheld stun clears the read but keeps the badge carried"), StepLoop(15100, Alive(Ring, 1, true), NoRivals)
+        && Is(ELDPracticeRunnerPhase::Read) && !Loop.IsBadgeOnGround() && Loop.GetFinished() == 1);
+    TestTrue(TEXT("The stunned read starts over: no delivery DeliverMs after its first start"),
+        StepLoop(17500, Alive(Ring, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Read) && Loop.GetDeliveries() == 1);
+    TestTrue(TEXT("A full 掏兜 stack knocks the badge down where he stands"), StepLoop(17550, Alive(Struck, 1, false, true), NoRivals)
         && Is(ELDPracticeRunnerPhase::Reset) && Loop.GetLastOutcome() == ELDPracticeRunnerOutcome::Interrupted
         && Loop.IsBadgeOnGround() && Loop.GetBadge().Equals(Struck) && Loop.GetDeliveries() == 1);
-    TestTrue(TEXT("The dropped badge lies through the pause"), StepLoop(18000, Alive(Struck, 1, false), NoRivals) && Loop.IsBadgeOnGround());
+    TestTrue(TEXT("The knocked badge lies through the pause"), StepLoop(20500, Alive(Struck, 1, false), NoRivals) && Loop.IsBadgeOnGround());
 
     // Round three: a human in the ring holds the read (the final's rule) past DeliverMs; leaving the ring breaks it; the
     // runner's death loses the badge.
-    TestTrue(TEXT("Round three starts"), StepLoop(18100, Alive(Start, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Pickup)
+    TestTrue(TEXT("Round three starts"), StepLoop(20600, Alive(Start, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Pickup)
         && Loop.GetRounds() == 3);
-    TestTrue(TEXT("Round three is carried"), StepLoop(18200, Alive(Start, 1, false), InRing) && Is(ELDPracticeRunnerPhase::Run));
-    TestTrue(TEXT("A human in the ring holds the read"), StepLoop(20000, Alive(Ring, 1, false), InRing) && Is(ELDPracticeRunnerPhase::Read)
+    TestTrue(TEXT("Round three is carried"), StepLoop(20700, Alive(Start, 1, false), InRing) && Is(ELDPracticeRunnerPhase::Run));
+    TestTrue(TEXT("A human in the ring holds the read"), StepLoop(22500, Alive(Ring, 1, false), InRing) && Is(ELDPracticeRunnerPhase::Read)
         && Loop.IsReadHeld());
-    TestTrue(TEXT("A held read does not deliver"), StepLoop(23000, Alive(Ring, 1, false), InRing) && Is(ELDPracticeRunnerPhase::Read)
+    TestTrue(TEXT("A held read does not deliver"), StepLoop(25500, Alive(Ring, 1, false), InRing) && Is(ELDPracticeRunnerPhase::Read)
         && Loop.GetDeliveries() == 1);
-    TestTrue(TEXT("Leaving the ring breaks the read"), StepLoop(23100, Alive(Ring + FVector(600., 0., 0.), 1, false), NoRivals)
+    TestTrue(TEXT("Leaving the ring breaks the read"), StepLoop(25600, Alive(Ring + FVector(600., 0., 0.), 1, false), NoRivals)
         && Is(ELDPracticeRunnerPhase::Run));
-    TestTrue(TEXT("A killed runner loses the badge"), StepLoop(23200, Dead, NoRivals) && Is(ELDPracticeRunnerPhase::Reset)
+    TestTrue(TEXT("A killed runner loses the badge"), StepLoop(25700, Dead, NoRivals) && Is(ELDPracticeRunnerPhase::Reset)
         && Loop.GetLastOutcome() == ELDPracticeRunnerOutcome::Killed && !Loop.IsBadgeOnGround());
-    TestTrue(TEXT("A dead runner waits for his next life"), StepLoop(26200, Dead, NoRivals) && Is(ELDPracticeRunnerPhase::Reset));
-    TestTrue(TEXT("His next life starts the next round"), StepLoop(26300, Alive(Start, 2, false), NoRivals)
+    TestTrue(TEXT("A dead runner waits for his next life"), StepLoop(28700, Dead, NoRivals) && Is(ELDPracticeRunnerPhase::Reset));
+    TestTrue(TEXT("His next life starts the next round"), StepLoop(28800, Alive(Start, 2, false), NoRivals)
         && Is(ELDPracticeRunnerPhase::Pickup) && Loop.GetRounds() == 4);
-    TestTrue(TEXT("Round four is carried"), StepLoop(26400, Alive(Start, 2, false), NoRivals) && Is(ELDPracticeRunnerPhase::Run));
-    TestTrue(TEXT("A new life seen without its death loses the badge too"), StepLoop(26500, Alive(Start, 3, false), NoRivals)
+    TestTrue(TEXT("Round four is carried"), StepLoop(28900, Alive(Start, 2, false), NoRivals) && Is(ELDPracticeRunnerPhase::Run));
+    TestTrue(TEXT("A new life seen without its death loses the badge too"), StepLoop(29000, Alive(Start, 3, false), NoRivals)
         && Loop.GetLastOutcome() == ELDPracticeRunnerOutcome::Killed && Loop.GetFinished() == 4);
 
     // Round five: a badge nobody picks up runs out of its life; round six: a human standing on the badge never takes it.
-    TestTrue(TEXT("Round five starts"), StepLoop(29500, Alive(Far, 3, false), NoRivals) && Is(ELDPracticeRunnerPhase::Pickup));
-    TestTrue(TEXT("An unpicked badge expires with its life"), StepLoop(29500 + RunnerTerms.LifeMs, Alive(Far, 3, false), NoRivals)
+    const int64 Five = 32000;
+    TestTrue(TEXT("Round five starts"), StepLoop(Five, Alive(Far, 3, false), NoRivals) && Is(ELDPracticeRunnerPhase::Pickup));
+    TestTrue(TEXT("A 掏兜 knock without the badge changes nothing"), StepLoop(Five + 50, Alive(Far, 3, false, true), NoRivals)
+        && Is(ELDPracticeRunnerPhase::Pickup) && Loop.IsBadgeOnGround());
+    TestTrue(TEXT("An unpicked badge expires with its life"), StepLoop(Five + RunnerTerms.LifeMs, Alive(Far, 3, false), NoRivals)
         && Is(ELDPracticeRunnerPhase::Reset) && Loop.GetLastOutcome() == ELDPracticeRunnerOutcome::Expired);
-    TestTrue(TEXT("Round six starts"), StepLoop(29500 + RunnerTerms.LifeMs + Pause, Alive(Far, 3, false), NoRivals)
+    TestTrue(TEXT("Round six starts"), StepLoop(Five + RunnerTerms.LifeMs + Pause, Alive(Far, 3, false), NoRivals)
         && Is(ELDPracticeRunnerPhase::Pickup) && Loop.GetRounds() == 6);
     Human.FootCm = Start;
     TArray<FLDTurfBodySample> OnBadge;
     OnBadge.Add(Human);
-    TestTrue(TEXT("A human on the badge never takes it"), StepLoop(29600 + RunnerTerms.LifeMs + Pause, Alive(Far, 3, false), OnBadge)
+    TestTrue(TEXT("A human on the badge never takes it"), StepLoop(Five + 100 + RunnerTerms.LifeMs + Pause, Alive(Far, 3, false), OnBadge)
         && Is(ELDPracticeRunnerPhase::Pickup) && Loop.IsBadgeOnGround());
     TestFalse(TEXT("The loop never steps back in time"), StepLoop(0, Alive(Far, 3, false), NoRivals));
 

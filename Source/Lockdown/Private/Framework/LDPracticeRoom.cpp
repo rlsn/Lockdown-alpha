@@ -182,13 +182,17 @@ bool FLDPracticeRunnerLoop::Step(int64 AtMs, const FLDPracticeRunnerSample& Samp
         EndRound(ELDPracticeRunnerOutcome::Killed, AtMs, false, Sample.FootCm);
         return true;
     }
-    if (Phase == ELDPracticeRunnerPhase::Read && Sample.bInterrupted)
+    // 掏兜: a full stack knocks the carried badge down where he stands (FLDTurfRush::Knock, the final's own drop).
+    if (Sample.bKnocked && Rush.IsCarrying(Runner))
     {
-        // The final's own break of the read first (FLDTurfRush::Interrupt), then the sandbox's drop where he stands.
-        Rush.Interrupt(Runner, AtMs, Events);
-        Rush.Drop(Runner, Sample.FootCm, AtMs, Events, ELDTurfLoss::Pickpocket);
+        Rush.Knock(Runner, Sample.FootCm, AtMs, 0, Events);
         EndRound(ELDPracticeRunnerOutcome::Interrupted, AtMs, true, Sample.FootCm);
         return true;
+    }
+    // D0: an unheld stun breaks the running read (FLDTurfRush::Interrupt); he keeps the badge and reads again from the start.
+    if (Phase == ELDPracticeRunnerPhase::Read && Sample.bStunned)
+    {
+        Rush.Interrupt(Runner, AtMs, Events);
     }
     TArray<FLDTurfBodySample> Bodies;
     FLDTurfBodySample& Own = Bodies.AddDefaulted_GetRef();

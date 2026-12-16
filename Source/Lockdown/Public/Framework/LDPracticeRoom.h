@@ -30,8 +30,8 @@ enum class ELDPracticeSparring : uint8 { Dummies = 0, MonstersFightBack = 1, Emb
 // runner carries it towards the ring; Read: he reads in the ring; Reset: the round ended and the next one waits its pause.
 UENUM()
 enum class ELDPracticeRunnerPhase : uint8 { Off = 0, Pickup = 1, Run = 2, Read = 3, Reset = 4 };
-// How the last finished round ended: delivered; the read interrupted (a hit or hard control on the reading runner: the badge
-// drops where he stood and lies there through the pause); the runner killed (the badge is gone); the badge's life ran out.
+// How the last finished round ended: delivered; the badge knocked down by a full 掏兜 stack (it lies where he stood through
+// the pause); the runner killed (the badge is gone); the badge's life ran out.
 UENUM()
 enum class ELDPracticeRunnerOutcome : uint8 { None = 0, Delivered = 1, Interrupted = 2, Killed = 3, Expired = 4 };
 
@@ -81,17 +81,21 @@ struct FLDPracticeRunnerSample
     bool bAlive = false;
     uint32 Life = 0;
     FVector FootCm = FVector::ZeroVector;
-    // A hit landed on him, or a hard control holds him, since the last boundary.
-    bool bInterrupted = false;
+    // The final's own D0 breaks since the last boundary (ALDCombatDirector::InterruptSpray / NotePickpocket, the same calls
+    // the final takes): a stun 盾在人在 did not hold clears a running read, the badge stays carried; a full 掏兜 stack knocks
+    // the badge down where he stands. Damage, slows and roots break nothing, as in the final.
+    bool bStunned = false;
+    bool bKnocked = false;
 };
 
 // 模拟持章冲圈 AI's sandbox loop (pure; ALDVFXTestGameMode drives it on the authority and walks the runner's body to Goal()).
 // Each round places one badge at the start point and runs the final's own FLDTurfRush on it: the runner picks it up inside
 // the pickup radius, carries it into the one delivery gate (the ring) and reads there for its DeliverMs; leaving the ring
-// breaks the read, and a rival standing in the ring holds it, both as in the final. The sandbox adds its own round ends: a
-// hit or hard control on the reading runner interrupts the read and the badge drops where he stands; a dead runner (or a new
-// life) loses it; a delivery or the badge's life running out ends the round too. After every end the next round places a
-// new badge at the start point once PauseMs passed and the runner is alive.
+// breaks the read, and a rival standing in the ring holds it, both as in the final. The final's D0 breaks apply as there: an
+// unheld stun clears the running read (he reads again from the start), a full 掏兜 stack knocks the badge down (the round
+// ends with it lying where he stood), and nothing else (damage, slows, roots) touches the read or the badge; a dead runner
+// (or a new life) loses it; a delivery or the badge's life running out ends the round too. After every end the next round
+// places a new badge at the start point once PauseMs passed and the runner is alive.
 class LOCKDOWN_API FLDPracticeRunnerLoop
 {
 public:

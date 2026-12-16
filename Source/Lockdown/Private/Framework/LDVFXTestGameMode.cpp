@@ -156,6 +156,18 @@ bool ALDVFXTestGameMode::IsolatesPracticeHit(const FGuid& Source, const FGuid& T
     return LDPracticeRoom::IsolatesHit(bDuel, IsPracticeHuman(Source), IsPracticeHuman(Target), Source == Target);
 }
 
+bool ALDVFXTestGameMode::IsSandboxCarrier(const FGuid& Contender) const
+{
+    const ELDPracticeRunnerPhase Phase = RunnerLoop.GetPhase();
+    return Contender.IsValid() && Contender == RunnerLoop.GetRunner()
+        && (Phase == ELDPracticeRunnerPhase::Run || Phase == ELDPracticeRunnerPhase::Read);
+}
+
+void ALDVFXTestGameMode::NoteSandboxStun(const FGuid& Contender)
+{
+    if (IsSandboxCarrier(Contender)) { bRunnerStunned = true; }
+}
+
 void ALDVFXTestGameMode::PublishRoomState()
 {
     if (!RoomState) { return; }
@@ -362,17 +374,12 @@ void ALDVFXTestGameMode::TickRunner()
     {
         Sample.Life = Body.Victim.Life;
         Sample.FootCm = Foot;
-        // A hit since the last step (its cue stamp moved in the same life), or a hard control the 盾在人在 tier does not hold.
-        bool bHit = false;
-        FLDCombatOwnerView View;
-        if (Combat->BuildOwnerView(Development->MakeCaller(Runner), View) && View.Life == Sample.Life)
-        {
-            bHit = RunnerHitLife == Sample.Life && View.Cues.LastHitAtMs != RunnerHitAtMs;
-            RunnerHitAtMs = View.Cues.LastHitAtMs;
-            RunnerHitLife = Sample.Life;
-        }
-        Sample.bInterrupted = bHit || (Combat->IsHardControlled(Runner, NowMs) && !Combat->HoldsChannelAgainstControl(Runner));
+        // The final's D0 breaks only: an unheld stun (NoteSandboxStun) and a full 掏兜 stack (NotePickpocket's knock).
+        Sample.bStunned = bRunnerStunned;
+        Sample.bKnocked = PendingEmblemKnocks.ContainsByPredicate([&Runner](const FLDEmblemKnock& Knock) { return Knock.Carrier == Runner; });
     }
+    bRunnerStunned = false;
+    PendingEmblemKnocks.RemoveAll([&Runner](const FLDEmblemKnock& Knock) { return Knock.Carrier == Runner; });
     TArray<FLDTurfBodySample> Rivals;
     for (int32 RosterSeat = 0; RosterSeat < RosterOrder.Num(); ++RosterSeat)
     {

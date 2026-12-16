@@ -862,6 +862,10 @@ friend struct FLDChaseAccess;
     void StepEscortHeat(int64 AtMs);
     // The overheat of a carrier of the final's emblem or the escort's box (掏兜 then knocks at one stack).
     bool IsCarrierOverheated(const FGuid& Contender) const;
+    // Phase 4R: a sandbox carrier outside the final (the practice field's 模拟持章冲圈 AI) takes the final's own D0 breaks:
+    // 掏兜 stacks count on him (ALDCombatDirector::NotePickpocket) and an unheld stun is reported (InterruptSpray).
+    virtual bool IsSandboxCarrier(const FGuid& Contender) const { return false; }
+    virtual void NoteSandboxStun(const FGuid& Contender) {}
     int64 NextChaseDueMs() const;
     // Phase 2B: plans F1's flag pair and F3's dock from the semantic layout and complete walks (InitializePacing), and the
     // F2 cold-zone locker from the camp plan (after PlanCampActivation).

@@ -331,6 +331,10 @@ private:
     uint64 RestEntryRetryFrame = MAX_uint64;
     // Rules tests: camps whose reset stand reports a blocked placement; always empty in a match.
     TSet<int32> DevBlockedStands;
+    // Rules tests: the rest entry's 2x and 3x fallback rings count as taken; always false in a match.
+    bool DevBlockedFallbackRings = false;
+    // The offset scale of the last fallback stand (FindGround with bFallback; 0 for the body-sharing last stage).
+    mutable double DevLastFallbackScale = 0.;
     // The living members of Camp join the rest entry's held training groups.
     void HoldTrainees(int32 Camp);
 };

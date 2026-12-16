@@ -332,6 +332,8 @@ bool ALDCombatDirector::InterruptSpray(const FLDBodyCombatState& Target, ELDCont
             *LDLog::P2(Target.Resources.ShieldP2));
         return true;
     }
+    // Phase 4R: the practice field's sandbox carrier takes the final's D0 stun break too (a stun only, never a pin).
+    if (Kind==ELDControlKind::Stun && Target.Victim.Kind==ELDVictimKind::Contender) { Mode->NoteSandboxStun(Target.Victim.EntityId); }
     // Rule fixtures without a spray zone, camp bodies and rest-space bodies (#198: a rest life or a training dummy)
     // carry no spray progress.
     if (Target.Victim.Kind!=ELDVictimKind::Contender || Target.IsolationGroup.IsValid()

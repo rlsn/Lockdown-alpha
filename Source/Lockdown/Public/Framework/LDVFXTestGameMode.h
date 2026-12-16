@@ -60,6 +60,9 @@ public:
     // 模拟持章冲圈 AI (authority): the loop of the current route (inactive outside the mode). Its runner is the field's last
     // dummy seat, a registered AI contender whose body walks through its own adapter's navigation entry.
     const FLDPracticeRunnerLoop& GetRunnerLoop() const { return RunnerLoop; }
+    // The runner carrying the badge is a sandbox carrier: the final's 掏兜 and unheld stun reach him.
+    virtual bool IsSandboxCarrier(const FGuid& Contender) const override;
+    virtual void NoteSandboxStun(const FGuid& Contender) override;
     // How often the authority steps the loop and steers the runner, and how long a refused or ended walk waits before it is
     // sent again (engineering cadences, not gameplay terms).
     static constexpr float RunnerStepSeconds = .1f;
@@ -86,9 +89,8 @@ private:
     FVector RunnerGoalCm = FVector::ZeroVector;
     bool bRunnerOrdered = false;
     int64 RunnerOrderAtMs = 0;
-    // The runner's last seen hit (FLDCombatCueFacts::LastHitAtMs) and its life, to tell a new hit between two steps.
-    int64 RunnerHitAtMs = 0;
-    uint32 RunnerHitLife = 0;
+    // An unheld stun landed on the runner since the last step (NoteSandboxStun).
+    bool bRunnerStunned = false;
     UPROPERTY() TObjectPtr<ALDPracticeRoomState> RoomState;
     ELDPracticeSparring Sparring = ELDPracticeSparring::MonstersFightBack;
     bool bDuel = false;

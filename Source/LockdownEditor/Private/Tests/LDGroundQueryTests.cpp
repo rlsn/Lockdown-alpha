@@ -625,6 +625,26 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
                 }
                 Passed &= TestTrue(TEXT("The fallback stand is not the ordinary home placement"), bOnFallbackRing);
                 Camps->DevBlockedStands.Reset();
+                // Phase 4R: with the ordinary placement and the 2x and 3x rings all taken the search goes on outwards, and
+                // the camp still stands before every group thaws together.
+                Camps->DevBlockedStands = {0};
+                Camps->DevBlockedFallbackRings = true;
+                Camps->DevLastFallbackScale = 0.;
+                if (!Camps->FreezeForRest(true, Permit, Error)) { return false; }
+                int32 OuterFrames = 0;
+                bool bOuterFrozen = true;
+                while (Camps->IsRestEntryPending() && OuterFrames < ExpireLimit)
+                {
+                    ++Camps->DevTransitionFrameOffset;
+                    ++OuterFrames;
+                    if (!Camps->AdvanceRestTraining(Permit, Error)) { return false; }
+                    if (Camps->IsRestEntryPending()) { bOuterFrozen &= AllFrozen(); }
+                }
+                Passed &= TestTrue(FString::Printf(TEXT("Ordinary and 2x/3x rings taken: the camp stands further out (scale %g) and every group trains together"),
+                    Camps->DevLastFallbackScale), !Camps->IsRestEntryPending() && bOuterFrozen && CampHasBody(0) && AllTraining()
+                    && (Camps->DevLastFallbackScale > 3. || Camps->DevLastFallbackScale == 0.));
+                Camps->DevBlockedFallbackRings = false;
+                Camps->DevBlockedStands.Reset();
             }
             // P3-F: the rest exit freezes every training member at its first step, retires all camps and stands the next
             // segment's groups over the following frames, and reports ready only on a frame after its last slice.

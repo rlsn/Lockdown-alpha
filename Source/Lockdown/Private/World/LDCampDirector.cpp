@@ -201,41 +201,32 @@ bool ALDCampDirector::AdvanceRestEntry(const FLDGameplayWritePermit& Permit, FSt
     // once per frame, while every other group stays frozen behind the barrier; its retired field members already left
     // without a death, reward or aggro.
     int32 Blocked = 0;
+    // Phase 4R: past the hold's bound every retry stands on the deterministic fallback search (FindGround's bFallback), so
+    // the blocked groups stand before the barrier opens.
+    const bool bHoldExpired = RestEntry.HoldExpired(Frame);
+    int32 Fallback = 0;
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
     {
         if (State.IsDormant(Camp) || !State.FindCamp(Camp)->bRespawnPending) { continue; }
         bool bBlocked = Frame == RestEntryRetryFrame;
         if (!bBlocked)
         {
-            if (!StandResetGroup(Camp, Permit, bBlocked, Error)) { return false; }
-            if (!bBlocked) { HoldTrainees(Camp); }
+            if (!StandResetGroup(Camp, Permit, bBlocked, Error, false, bHoldExpired)) { return false; }
+            if (!bBlocked) { HoldTrainees(Camp); Fallback += bHoldExpired ? 1 : 0; }
         }
         if (bBlocked) { ++Blocked; }
     }
     RestEntryRetryFrame = Frame;
-    const bool bHoldExpired = Blocked > 0 && RestEntry.HoldExpired(Frame);
-    if (Blocked > 0 && !bHoldExpired)
+    // Only an engineering safety valve (twice the bound, with the fallback's last body-sharing stage on legal ground failing
+    // every frame) ever releases the standing groups without a blocked one; it then trains from its own later stand.
+    const bool bValve = Blocked > 0 && RestEntry.HeldFrames(Frame) >= 2 * FLDCampTransitionSlices::MaxBarrierHoldFrames;
+    if (Blocked > 0 && !bValve)
     {
         Error.Reset();
         return true;
     }
     if (bHoldExpired)
     {
-        // Phase 4R: at the bound each still-blocked group stands once on its deterministic fallback ring (suspended, like
-        // every other training group), so all of them thaw together below.
-        int32 Fallback = 0;
-        for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
-        {
-            if (State.IsDormant(Camp) || !State.FindCamp(Camp)->bRespawnPending) { continue; }
-            bool bStillBlocked = false;
-            if (!StandResetGroup(Camp, Permit, bStillBlocked, Error, false, true)) { return false; }
-            if (bStillBlocked) { continue; }
-            HoldTrainees(Camp);
-            ++Fallback;
-            --Blocked;
-        }
-        // The last resort, only when even the fallback ring has no clear ground: the standing groups go together; a
-        // still-blocked group stays pending with no body and trains only from its own later stand (AdvanceRestTraining).
         if (Blocked > 0)
         {
             UE_LOG(LogLDWorld, Warning, TEXT("LD_CAMP_TRANSITION_HOLD_EXPIRED kind=rest_entry fallback=%d blocked=%d held_frames=%d"),
@@ -1725,18 +1716,28 @@ bool ALDCampDirector::FindGround(const FVector& HomeCm, FName SurfaceId, const F
     }
     const double Separation = 2. * Capsule.GetCapsuleRadius();
     TArray<FString> PlacementRefusals;
-    // The ordinary local placement offsets, or (bFallback) the same offsets pushed out to 2x then 3x, in that order: a
-    // deterministic wider ring, so a camp that stays blocked still stands somewhere fixed beside its home.
-    static constexpr double OrdinaryScales[] = {1.};
-    static constexpr double FallbackScales[] = {2., 3.};
-    const TArrayView<const double> Scales = bFallback ? TArrayView<const double>(FallbackScales) : TArrayView<const double>(OrdinaryScales);
-    for (const double Scale : Scales)
+    // The ordinary local placement offsets, or (bFallback) a deterministic search outwards: the same offsets (home spot
+    // excluded) pushed out to 2x, 3x, 4x, 6x and 8x, in that order, each with every check; then, last, the ordinary offsets
+    // (home spot included) on legal ground clear of static geometry and of this group's own reserved feet, sharing room with
+    // other bodies (bodies ignore pawn collision), so a rest entry's expired hold always stands the group.
+    struct FStage { double Scale; bool bShareBodies; };
+    static constexpr FStage OrdinaryStages[] = {{1., false}};
+    static constexpr FStage FallbackStages[] = {{2., false}, {3., false}, {4., false}, {6., false}, {8., false}, {1., true}};
+    const TArrayView<const FStage> Stages = bFallback ? TArrayView<const FStage>(FallbackStages) : TArrayView<const FStage>(OrdinaryStages);
+    for (const FStage& Stage : Stages)
     for (const FLDDemoWorldPoint& OffsetPoint : Geometry->SpawnOffsetsCm)
     {
         FVector Offset;
         if (!OffsetPoint.ToVector(Offset, Error)) { return false; }
-        // The home spot itself (a zero offset) is the ordinary placement's, never the fallback ring's.
-        if (bFallback && Offset.SizeSquared2D() < 1.) { continue; }
+        // The home spot itself (a zero offset) belongs to the ordinary placement and the last, body-sharing stage only.
+        if (bFallback && !Stage.bShareBodies && Offset.SizeSquared2D() < 1.) { continue; }
+        // Rules tests: the 2x and 3x rings count as taken (DevBlockedFallbackRings).
+        if (bFallback && DevBlockedFallbackRings && !Stage.bShareBodies && Stage.Scale <= 3.)
+        {
+            PlacementRefusals.Add(FString::Printf(TEXT("scale=%g rules test: ring held"), Stage.Scale));
+            continue;
+        }
+        const double Scale = Stage.Scale;
         const FVector Foot = HomeCm + FVector(Scale * Offset.X, Scale * Offset.Y, 0);
         FLDLegalGround Ground;
         ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
@@ -1758,7 +1759,7 @@ bool ALDCampDirector::FindGround(const FVector& HomeCm, FName SurfaceId, const F
             { return FVector::DistSquared2D(Other, Foot) < Separation * Separation; });
         bool bClear = !StaticBlocked && !ReservedBlocked;
         FString OccupantName;
-        for (TActorIterator<ALDCharacter> It(GetWorld()); bClear && It; ++It)
+        for (TActorIterator<ALDCharacter> It(GetWorld()); bClear && !Stage.bShareBodies && It; ++It)
         {
             FLDCombatBodyRef Occupant;
             bClear = It->IsActorBeingDestroyed() || !Mode->ReadBodyRef(**It, Occupant)
@@ -1767,6 +1768,7 @@ bool ALDCampDirector::FindGround(const FVector& HomeCm, FName SurfaceId, const F
         }
         if (bClear)
         {
+            if (bFallback) { DevLastFallbackScale = Stage.bShareBodies ? 0. : Scale; }
             Out = MoveTemp(Ground);
             Error.Reset();
             return true;
