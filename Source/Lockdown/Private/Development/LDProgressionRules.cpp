@@ -271,6 +271,23 @@ ELDGrowthReason LDProgression::LevelGapXP(const FLDDemoContentParameters& Parame
     return ELDGrowthReason::None;
 }
 
+int32 LDProgression::LevelsBehindMedian(uint8 Level, TConstArrayView<uint8> Levels)
+{
+    if (Levels.IsEmpty()) { return 0; }
+    TArray<uint8> Sorted(Levels.GetData(), Levels.Num());
+    Sorted.Sort();
+    const int32 TwiceMedian = int32(Sorted[(Sorted.Num() - 1) / 2]) + int32(Sorted[Sorted.Num() / 2]);
+    const int32 TwiceBehind = TwiceMedian - 2 * int32(Level);
+    return TwiceBehind > 0 ? TwiceBehind / 2 : 0;
+}
+
+int64 LDProgression::CatchupXPBp(const FLDDemoContentParameters& Parameters, int32 LevelsBehind)
+{
+    const int64 MinGap = Parameters.CatchupXPMinLevelGap;
+    if (MinGap <= 0 || LevelsBehind < MinGap || Parameters.CatchupXPRatioPerLevelBp <= 0) { return 0; }
+    return FMath::Min<int64>(Parameters.CatchupXPRatioMaxBp, (int64(LevelsBehind) - MinGap + 1) * Parameters.CatchupXPRatioPerLevelBp);
+}
+
 ELDGrowthReason LDProgression::MonsterKillReward(const FLDDemoContentSnapshot& Catalog, FName MonsterId, uint8 Stage,
     FRewardAmounts& Out)
 {

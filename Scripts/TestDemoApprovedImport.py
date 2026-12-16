@@ -337,7 +337,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("EMPOWER.ElementWaterSlow", "ratio", ".45"), ("EMPOWER.ElementWaterSlowSec", "ms", "1.5"),
             ("EMPOWER.ElementShockReactionRatio", "ratio", ".5"), ("EMPOWER.ElementRotDurationScale", "ratio", "2"),
             ("EMPOWER.ElementChillRootSec", "ms", ".6"),
-            ("AI.DodgeChance", "ratio", ".5"), ("AI.EnemyGroundPathCost", "ratio", "3"), ("AI.BreakoutChance", "ratio", "1"), ("AI.XPBonus", "ratio", ".38"),
+            ("AI.DodgeChance", "ratio", ".5"), ("AI.EnemyGroundPathCost", "ratio", "3"), ("AI.BreakoutChance", "ratio", "1"), ("AI.XPBonus", "ratio", ".22"),
             ("AI.CardSkipChance", "ratio", ".3"),
             ("CHAIN.EndSec", "ms", "3"), ("CARDS.IdleCarrySec", "ms", "5"), ("CARDS.FistSkillShare", "ratio", ".45"), ("CARDS.FistSkillCooldownSec", "ms", "3"),
             ("DAMAGE.FactorTechCap", "ratio", "1000"), ("AIRDROP.Momentum", "momentum", "80"),
@@ -383,6 +383,9 @@ class ApprovedDemoData(unittest.TestCase):
             ("AI.ChannelEtaMarginSec", "ms", "0.25"), ("AI.RouteBlockRadiusCm", "cm", "300"), ("AI.PulseTurnWindowSec", "ms", "1"),
             # Review1-B: a body may still turn to the side route up to 800 cm past the fork.
             ("AI.RouteSwitchBacktrackCm", "cm", "800"),
+            # Review1-C: the arena stay cap, the 1.6x outmatch pool, the 35% camp finish, the 5% catch-up reserve and the 70% opening.
+            ("AI.ArenaStayCapSec", "ms", "18"), ("AI.ArenaOutmatchMaxHPRatio", "ratio", "1.6"), ("AI.CampFinishHPRatio", "ratio", ".35"),
+            ("AI.BehindCampReserveHPRatio", "ratio", ".05"), ("AI.OpenWeakTargetHPRatio", "ratio", ".7"),
             ("AI.CarryStallGuardSec", "ms", "5"), ("AI.AmbushGateOffsetCm", "cm", "500"), ("AI.InterceptLeadCm", "cm", "600"),
             ("AI.DeadEmblemMarginSec", "ms", "1"),
             ("LIFE.ProtectionSec", "ms", "3"),
@@ -392,7 +395,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("CAMP.ResetArrivalRadiusCm", "cm", "100"),
             ("CAMP.ReturnDeadEndSec", "ms", "6"),
             ("CAMP.GrowthHPRatioPerStage", "ratio", ".3"), ("CAMP.GrowthAttackRatioPerStage", "ratio", ".16"),
-            ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".15"), ("CAMP.ThornsShare", "ratio", ".3333"), ("CAMP.ThreatRiskyHPLoss", "ratio", ".4"), ("CAMP.ThreatCannotHPLoss", "ratio", ".8"), ("UNIT.BodySeparationSpeedRatio", "ratio", ".5"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
+            ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".12"), ("CAMP.ThornsShare", "ratio", ".3333"), ("CAMP.ThreatRiskyHPLoss", "ratio", ".4"), ("CAMP.ThreatCannotHPLoss", "ratio", ".8"), ("UNIT.BodySeparationSpeedRatio", "ratio", ".5"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
             ("AIRDROP.ExpireSec", "ms", "30"), ("CAMPMARK.RevealSec", "ms", "11"), ("COMMISSION.MidRewardRatio", "ratio", ".6"),
             ("FIELD.SpawnSeparationCm", "cm", "2400"),
             ("FIELD.SpawnCaptureDistanceCm", "cm", "2000"),
@@ -430,8 +433,12 @@ class ApprovedDemoData(unittest.TestCase):
             ("LEADER.CircleMaxOffsetCm", "cm", "1000"),
             # Phase 2D economy: the camp rotation, the headline orbs, the event point soft cap and the bounty assist window.
             ("CAMP.ActiveHotspotShare", "ratio", ".4"), ("CAMP.HotspotSmokeLeadSec", "ms", "15"),
-            ("OBJECTIVE.ArenaFloorDamage", "hp", "1"), ("BOSS.OrbDelaySec", "ms", "1.2"), ("ORB.ScatterRadiusCm", "cm", "300"),
+            ("OBJECTIVE.ArenaFloorDamage", "hp", "180"),
+            # Review1-C: the arena keeps its door open 12 s before a last survivor settles it.
+            ("OBJECTIVE.ArenaMinOpenSec", "ms", "12"), ("BOSS.OrbDelaySec", "ms", "1.2"), ("ORB.ScatterRadiusCm", "cm", "300"),
             ("FIELD.EventPointOverflowRatio", "ratio", ".5"), ("REWARD.BountyAssistWindowSec", "ms", "8"),
+            # Review1-C 温和逆风追赶: +15% XP per level from 3 behind the median, capped at +45%.
+            ("REWARD.CatchupXPRatioPerLevel", "ratio", ".15"), ("REWARD.CatchupXPRatioMax", "ratio", ".45"),
             # Phase 2B match loop: 擂台战意, the F3 escort and dock band, and the rest spring dummy.
             ("OBJECTIVE.ArenaCooldownHaste", "ratio", ".2"), ("OBJECTIVE.EscortSec", "ms", "55"),
             ("OBJECTIVE.EscortDockMinCm", "cm", "4000"), ("OBJECTIVE.EscortDockMaxCm", "cm", "5500"),
@@ -441,7 +448,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("OBJECTIVE.EscortDockPushStepCm", "cm", "40"), ("OBJECTIVE.EscortDockCoreClearCm", "cm", "140"),
             ("REST.DummyMinCm", "cm", "300"), ("REST.DummyMaxCm", "cm", "1200"),
             ("REST.DummyResetSec", "ms", "1.5"),
-            ("REWARD.AssistWindowSec", "ms", "15"), ("REWARD.AssistXPRatio", "ratio", "0.3"), ("REWARD.LevelGapXPStep", "ratio", ".12"), ("REWARD.LevelGapXPMin", "ratio", ".4"), ("REWARD.LevelGapXPMax", "ratio", "1.6"), ("ELEMENT.KillDropChance", "ratio", "0.15"), ("GROWTH.BuildSafeWindowSec", "ms", "4"),
+            ("REWARD.AssistWindowSec", "ms", "15"), ("REWARD.AssistXPRatio", "ratio", "0.45"), ("REWARD.LevelGapXPStep", "ratio", ".12"), ("REWARD.LevelGapXPMin", "ratio", ".4"), ("REWARD.LevelGapXPMax", "ratio", "1.6"), ("ELEMENT.KillDropChance", "ratio", "0.15"), ("GROWTH.BuildSafeWindowSec", "ms", "4"),
             ("AI.RetreatHPRatio", "ratio", ".25"), ("AI.ResumeFarmHPRatio", "ratio", ".45"),
             ("AI.HighCampEntryHPRatio", "ratio", ".80"), ("AI.HighCampReserveHPRatio", "ratio", ".35"),
             ("AI.LowCampReserveHPRatio", "ratio", ".15"), ("AI.CaptureReactionBudgetSec", "ms", "2"),
@@ -549,7 +556,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("TURF.WinScore", 2), ("TURF.SprayPoints", 1), ("TURF.SprayPointCap", 3),
             ("EMPOWER.Enabled", 0), ("EMPOWER.SkillHitTargets", 3), ("EMPOWER.DashContactCap", 3), ("EMPOWER.ExtraCount", 2),
             ("EMPOWER.ElementFireBurnStacks", 3),
-            ("REWARD.PlayerXP.Base", 70), ("REWARD.PlayerXP.PerLevel", 20), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
+            ("REWARD.PlayerXP.Base", 95), ("REWARD.PlayerXP.PerLevel", 28), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
             ("REWARD.BountyPoints", 3), ("REWARD.AssistPoints", 1), ("REWARD.KillPointsPerSegment", 5), ("REWARD.BossStatPoints", 2),
             ("REST.BuildOffers", 1), ("REST.MechanismOffers", 1), ("CARDS.SellPoints", 1),
             ("CARDS.HitGrowthContenderProgress", 2), ("CARDS.HitGrowthMonsterProgress", 1),
@@ -557,7 +564,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("FIELD.SpawnPoolMin", 18), ("FIELD.MapRecoveryCount", 10),
             ("CAMP.ReturnDeadEndPlans", 3), ("CAMP.MidCards", 0), ("CAMP.UpperCards", 1), ("CAMP.HighCards", 1), ("CAMP.EliteCards", 2), ("CAMP.AncientCards", 2),
             ("CAMP.CardBaseLevel", 4), ("CAMP.CardLevelsPerStage", 1), ("CAMP.GrowthStagesPerSegment", 3), ("CAMP.GrowthMaxStage", 10), ("AIRDROP.RewardXP", 220), ("AIRDROP.RewardXPF2", 380), ("AIRDROP.RewardXPF3", 550), ("AIRDROP.RewardPoints", 2),
-            ("CAMP.UpperOpenSegment", 2), ("CAMP.EliteOpenSegment", 2), ("CAMP.AncientOpenSegment", 3),
+            ("CAMP.UpperOpenSegment", 2), ("CAMP.EliteOpenSegment", 3), ("CAMP.AncientOpenSegment", 3),
             ("CAMPMARK.HighPoints", 1), ("CAMPMARK.ElitePoints", 2), ("COMMISSION.FirstSegment", 2), ("COMMISSION.BaseXP", 225),
             ("LEADER.MinLevel", 5),
             ("COMBAT.BreachMaxStacks", 5), ("COMBAT.BurnMaxStacks", 5), ("COMBAT.OverloadBreachStacks", 2),
@@ -569,8 +576,10 @@ class ApprovedDemoData(unittest.TestCase):
             ("OBJECTIVE.FlagRewardXP", 220), ("OBJECTIVE.FlagOrbs", 2), ("OBJECTIVE.ArenaRewardXP", 400), ("OBJECTIVE.ArenaPointsMin", 5),
             ("OBJECTIVE.ArenaPointsMax", 7), ("OBJECTIVE.ArenaFloorPoints", 2), ("OBJECTIVE.EscortPoints", 4), ("OBJECTIVE.EscortRewardXP", 550),
             ("OBJECTIVE.EscortOrbs", 3), ("OBJECTIVE.EscortExpireOrbs", 2), ("BOSS.Orbs", 4), ("BOSS.OrbPickLimit", 2), ("ORB.PointOrbPoints", 1), ("FIELD.EventPointSoftCap", 6),
-            ("CAMP.ActivePerSegment", 32), ("CAMP.ActiveMinHigh", 4), ("CAMP.ActiveQuadrantUpper", 1), ("CAMP.ActiveQuadrantLower", 1),
+            ("CAMP.ActivePerSegment", 32), ("CAMP.ActiveMinHigh", 4), ("CAMP.ActiveQuadrantUpper", 1), ("CAMP.ActiveQuadrantLower", 2),
             ("REWARD.BountyMaxPoints", 5), ("REWARD.BountyAssistPoints", 2), ("COMMISSION.ElitePoints", 2), ("COMMISSION.MidPoints", 1),
+            # Review1-C: 95 XP per bounty pool point to each bounty assister (pending PO confirmation); catch-up from 3 levels behind.
+            ("REWARD.BountyAssistXPPerPoint", 95), ("REWARD.CatchupXPMinLevelGap", 3),
             # Issue #287 spec §10-§11 (P6) counts.
             ("LIFE.SpawnChoiceCount", 3), ("OBJECTIVE.FlagPoints", 2), ("OBJECTIVE.ArenaPoints", 3),
             ("OBJECTIVE.ArenaEntrantsPerPoint", 2),
@@ -584,7 +593,7 @@ class ApprovedDemoData(unittest.TestCase):
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
             ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
             ("CARDS.RerollsPerRest", 1), ("CARDS.RerollWeightFade", 2),
-            ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.RecipeScore", 2), ("AI.LeaderHuntMaxLevelGap", 2), ("AI.BreakoutCardScore", 5),
+            ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.RecipeScore", 2), ("AI.LeaderHuntMaxLevelGap", 5), ("AI.BreakoutCardScore", 5),
             # Spec §3.13, §6.5 and §13 (P5): offer skips, the rest shop (in stat points), chain ends and the AI's skip.
             ("CARDS.SkipPoints", 1), ("CARDS.OfferEveryLevels", 2), ("SHOP.CardSlots", 4), ("SHOP.VocabCardSlots", 2), ("SHOP.CardPrice", 3), ("SHOP.RefreshPrice", 0), ("SHOP.RefreshStep", 1), ("SHOP.SkillPointPrice", 3), ("SHOP.SkillPointMaxPerMatch", 2), ("CHAIN.MinKeySteps", 3),
         ):
@@ -964,9 +973,9 @@ class ApprovedDemoData(unittest.TestCase):
             ("monster_scavenger", "Low", 3, 120, 8, 14, ".80", 350, 150, 192, 900, 3000, 16, 1250),
             ("monster_rider", "Mid", 2, 630, 14, 20, ".70", 450, 160, 200, 975, 3500, 60, 1429),
             ("monster_guardian", "High", 2, 945, 20, 35, ".65", 500, 175, 208, 1050, 4000, 96, 1539),
-            ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 150, 1667),
-            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 450, 1667),
-            ("monster_director", "Ancient", 1, 6300, 40, 182, ".55", 500, 175, 208, 1050, 4000, 810, 1819),
+            ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 125, 1667),
+            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 360, 1667),
+            ("monster_director", "Ancient", 1, 6300, 40, 182, ".55", 500, 175, 208, 1050, 4000, 650, 1819),
         ):
             row = self.catalog.definition(identity)
             self.assertEqual((row["tier"], row["count_per_camp"], row["reward_xp"]), (tier, count, xp))

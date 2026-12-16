@@ -57,8 +57,8 @@ bool FLDEconomyCampActivationTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
     const LDCampActivation::FRules Rules = LDCampActivation::RulesOf(Catalog->Get().Parameters);
-    bool bGood = TestTrue(TEXT("Approved rotation: 32 active, 40% at the hotspot, 4 High, a big and a small camp per quadrant"),
-        Rules.ActiveCount == 32 && Rules.HotspotShareBp == 4000 && Rules.MinHigh == 4 && Rules.QuadrantUpper == 1 && Rules.QuadrantLower == 1);
+    bool bGood = TestTrue(TEXT("Approved rotation: 32 active, 40% at the hotspot, 4 High, a big and two small camps per quadrant"),
+        Rules.ActiveCount == 32 && Rules.HotspotShareBp == 4000 && Rules.MinHigh == 4 && Rules.QuadrantUpper == 1 && Rules.QuadrantLower == 2);
     const TArray<LDCampActivation::FCamp> Camps = MakeCamps();
     const FVector Hotspot(9000., 1200., 0.);
     const FVector Hotspots[] = {Hotspot};
@@ -70,14 +70,35 @@ bool FLDEconomyCampActivationTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("At least four High camps stand"), High >= 4);
     for (int32 Quadrant = 0; Quadrant < 4; ++Quadrant)
     {
-        int32 Upper = 0, Lower = 0;
+        int32 Upper = 0, Lower = 0, Low = 0, Mid = 0;
         for (int32 Index = 0; Index < Camps.Num(); ++Index)
         {
             if (!Plan.Active[Index] || LDFieldMarkers::Quadrant(Camps[Index].PositionCm, FVector::ZeroVector) != Quadrant) { continue; }
             Upper += LDCampActivation::IsUpper(Camps[Index].Tier) ? 1 : 0;
             Lower += LDCampActivation::IsLower(Camps[Index].Tier) ? 1 : 0;
+            Low += Camps[Index].Tier == ELDDemoCampTier::Low ? 1 : 0;
+            Mid += Camps[Index].Tier == ELDDemoCampTier::Mid ? 1 : 0;
         }
-        bGood &= TestTrue(FString::Printf(TEXT("Quadrant %d keeps a 准大野/大野 and a 中低野"), Quadrant), Upper >= 1 && Lower >= 1);
+        bGood &= TestTrue(FString::Printf(TEXT("Quadrant %d keeps a 准大野/大野, two 中低野 and among them a Low and a Mid"), Quadrant),
+            Upper >= 1 && Lower >= 2 && Low >= 1 && Mid >= 1);
+    }
+    // Review1-C: with a single lower floor slot the quadrant's Low comes first.
+    LDCampActivation::FRules One = Rules;
+    One.QuadrantLower = 1;
+    One.ActiveCount = 8;
+    One.HotspotShareBp = 0;
+    One.MinHigh = 0;
+    LDCampActivation::FPlan Sparse;
+    LDCampActivation::Plan(Camps, FVector::ZeroVector, {}, One, 0x1234ull, 1, Sparse);
+    for (int32 Quadrant = 0; Quadrant < 4; ++Quadrant)
+    {
+        int32 Low = 0;
+        for (int32 Index = 0; Index < Camps.Num(); ++Index)
+        {
+            Low += Sparse.Active[Index] && Camps[Index].Tier == ELDDemoCampTier::Low
+                && LDFieldMarkers::Quadrant(Camps[Index].PositionCm, FVector::ZeroVector) == Quadrant ? 1 : 0;
+        }
+        bGood &= TestTrue(FString::Printf(TEXT("One lower slot: quadrant %d keeps its Low"), Quadrant), Low >= 1);
     }
     // The hotspot share: the 13 camps nearest the hotspot (40% of 32, rounded) all stand.
     const int32 Hot = LDCampActivation::HotspotTarget(Rules, 32);
@@ -116,7 +137,7 @@ bool FLDEconomyGrowthCurveTest::RunTest(const FString& Parameters)
     const FLDDemoContentParameters& P = Content.Parameters;
     const int64 Top = Content.Progression.XPThresholds.Last();
     bool bGood = TestEqual(TEXT("L16 takes 9,000 XP"), Top, int64(9000));
-    bGood &= TestEqual(TEXT("Camp XP grows 15% per stage"), P.CampGrowthRewardXPPerStageBp, int64(1500));
+    bGood &= TestEqual(TEXT("Camp XP grows 12% per stage (Review1-C)"), P.CampGrowthRewardXPPerStageBp, int64(1200));
     // The overflow ladder: 1,500, then 3,000 more, then 4,500 more ...
     const TPair<int64, int64> Ladder[] = {{0, 0}, {1499, 0}, {1500, 1}, {4499, 1}, {4500, 2}, {8999, 2}, {9000, 3}, {15000, 4}};
     for (const TPair<int64, int64>& Row : Ladder)

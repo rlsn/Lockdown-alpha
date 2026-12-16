@@ -176,6 +176,9 @@ struct FLDOpponentSelf
     int64 OpeningPickAtMs = 0;
     // D3: the own personal commission (owner view only; Phase None when none was given).
     FLDCommissionView Commission;
+    // Review1-C: how many whole levels the own level stands below the median of the contenders in the match (the catch-up XP
+    // rule's gap, ALDGrowthDirector::LevelsBehindMedian).
+    int32 LevelsBehind = 0;
 };
 
 // Public match state shared with every participant; a sprayer never carries a position.

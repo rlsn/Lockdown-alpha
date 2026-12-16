@@ -416,18 +416,28 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
         if (bContenderVictim)
         {
             Share.BonusStatPoints = Content->Get().Parameters.AssistPoints;
-            // Phase 2D: an assist within the last REWARD.BountyAssistWindowSec of a trending contender's life shares the bounty.
+            // Phase 2D: an assist within the last REWARD.BountyAssistWindowSec of a trending contender's life shares the bounty;
+            // Review1-C: its XP too, REWARD.BountyAssistXPPerPoint per point of the victim's pool.
             if (bLeaderShutdown && Death.BountyAssisters.Contains(Assister))
             {
                 Share.BonusStatPoints += Content->Get().Parameters.BountyAssistPoints;
+                const int64 PoolXP = M->BountyPointsOf(Death.Key) * Content->Get().Parameters.BountyAssistXPPerPoint;
+                if (PoolXP < 0 || Share.Amounts.XP > MAX_int64 - PoolXP)
+                { return Finish(ELDRewardOutcome::PermanentlyRejected, ELDGrowthReason::ArithmeticOverflow); }
+                Share.Amounts.XP += PoolXP;
             }
         }
     }
+    if (!bContenderVictim)
+    {
+        Shares[0].bCatchup = true;
+    }
     if (bLeaderShutdown)
     {
-        UE_LOG(LogLDGrowth, Display, TEXT("LD_LEADER_SHUTDOWN killer=%s victim=%s bonus_xp=%lld bonus_points=%lld bounty_assists=%d assist_points=%lld"),
+        UE_LOG(LogLDGrowth, Display, TEXT("LD_LEADER_SHUTDOWN killer=%s victim=%s bonus_xp=%lld bonus_points=%lld bounty_assists=%d assist_points=%lld assist_xp=%lld"),
             *LDLog::Id(Recipient), *LDLog::Id(Death.Key.Victim.EntityId), Content->Get().Parameters.BountyXP,
-            M->BountyPointsOf(Death.Key), Death.BountyAssisters.Num(), Content->Get().Parameters.BountyAssistPoints);
+            M->BountyPointsOf(Death.Key), Death.BountyAssisters.Num(), Content->Get().Parameters.BountyAssistPoints,
+            M->BountyPointsOf(Death.Key) * Content->Get().Parameters.BountyAssistXPPerPoint);
     }
     ELDGrowthReason Reason = ELDGrowthReason::None;
     const TCHAR* VictimKind = bContenderVictim ? TEXT("contender")
@@ -510,6 +520,7 @@ ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FN
     Share.FieldPointScale = PointScale;
     Share.Event = Event;
     Share.Serial = Serial;
+    Share.bCatchup = true;
     const ELDRewardOutcome Outcome = CommitRewardShares(Shares, TEXT("map_event"), Permit, Receipt, Reason,
         FString::Printf(TEXT("event=%s serial=%llu"), *Event.ToString(), Serial));
     if (Outcome == ELDRewardOutcome::Granted)
@@ -543,17 +554,27 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
         return ELDRewardOutcome::PermanentlyRejected;
     }
     // AI.XPBonus: every gameplay XP part an opponent AI receives grows by this share (floored), before it is prepared and
-    // logged. Synthetic dev_fixture grants stay exact.
+    // logged. Synthetic dev_fixture grants stay exact. Review1-C 温和逆风追赶: a catch-up share (own camp kill or map event)
+    // of a contender far below the median level also grows by LDProgression::CatchupXPBp of its base XP; XP only, the
+    // share's points and offers stay as they are.
     TArray<FRewardShare> Shares = InShares;
-    if (Content && Content->Get().Parameters.AI.XPBonusBp > 0 && FCString::Strcmp(Cause, TEXT("dev_fixture")) != 0)
+    TArray<int64> CatchupXP;
+    CatchupXP.SetNumZeroed(Shares.Num());
+    if (Content && FCString::Strcmp(Cause, TEXT("dev_fixture")) != 0)
     {
         const int64 BonusBp = Content->Get().Parameters.AI.XPBonusBp;
-        for (FRewardShare& Share : Shares)
+        const auto Part = [](int64 XP, int64 Bp) { return XP / 10000 * Bp + XP % 10000 * Bp / 10000; };
+        for (int32 Index = 0; Index < Shares.Num(); ++Index)
         {
-            if (Share.Amounts.XP <= 0 || !M->IsOpponentAI(Share.Recipient)) { continue; }
-            const int64 Bonus = Share.Amounts.XP / 10000 * BonusBp + Share.Amounts.XP % 10000 * BonusBp / 10000;
-            if (Share.Amounts.XP > MAX_int64 - Bonus) { Reason = ELDGrowthReason::ArithmeticOverflow; return ELDRewardOutcome::PermanentlyRejected; }
-            Share.Amounts.XP += Bonus;
+            FRewardShare& Share = Shares[Index];
+            if (Share.Amounts.XP <= 0) { continue; }
+            const int64 Base = Share.Amounts.XP;
+            const int64 Bonus = BonusBp > 0 && M->IsOpponentAI(Share.Recipient) ? Part(Base, BonusBp) : 0;
+            const int64 CatchupBp = Share.bCatchup
+                ? LDProgression::CatchupXPBp(Content->Get().Parameters, LevelsBehindMedian(Share.Recipient)) : 0;
+            CatchupXP[Index] = CatchupBp > 0 ? Part(Base, CatchupBp) : 0;
+            if (Base > MAX_int64 - Bonus - CatchupXP[Index]) { Reason = ELDGrowthReason::ArithmeticOverflow; return ELDRewardOutcome::PermanentlyRejected; }
+            Share.Amounts.XP = Base + Bonus + CatchupXP[Index];
         }
     }
     // The final field pays only its spray reward (App Spec §2.2).
@@ -705,10 +726,11 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
         const uint8 Before = Index == 0 ? Receipt.LevelBefore : Receipt.Assists[Index - 1].LevelBefore;
         const uint8 After = Index == 0 ? Receipt.LevelAfter : Receipt.Assists[Index - 1].LevelAfter;
         const FLDProgressionState* Progression = M->Development->FindProgression(Share.Recipient);
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_REWARD t=%lld contender=%s cause=%s role=%s xp=%lld xp_after=%lld level=%u->%u %s source=%s"),
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_REWARD t=%lld contender=%s cause=%s role=%s xp=%lld xp_after=%lld level=%u->%u %s source=%s catchup_xp=%lld"),
             Permit.GetBoundary().AtMs, *LDLog::Id(Share.Recipient), Cause,
             Index == 0 ? (Shares.Num() > 1 || bDeath ? TEXT("killer") : TEXT("recipient")) : TEXT("assist"),
-            Share.Amounts.XP, Progression ? Progression->CumulativeXP : -1, uint32(Before), uint32(After), *LogDetail, Source);
+            Share.Amounts.XP, Progression ? Progression->CumulativeXP : -1, uint32(Before), uint32(After), *LogDetail, Source,
+            CatchupXP[Index]);
         if (After > Before)
         {
             int64 Unspent = 0;
@@ -900,6 +922,24 @@ bool ALDGrowthDirector::ReadFinalLevel(const FGuid& ContenderId, uint8& Level, F
     }
     Level = Build->Level;
     return true;
+}
+
+int32 ALDGrowthDirector::LevelsBehindMedian(const FGuid& ContenderId) const
+{
+    ALDGameMode* M = Mode();
+    const FLDGrowthBuild* Own = M && M->Development ? M->Development->FindBuild(ContenderId) : nullptr;
+    if (!Own) { return 0; }
+    TArray<uint8> Levels;
+    for (const FGuid& Contender : Roster)
+    {
+        const FLDGrowthBuild* Build = M->Development->FindBuild(Contender);
+        FLDContenderLifeRead Life;
+        FString LifeError;
+        // 在场: a contender who left the match no longer counts toward the median.
+        if (!Build || (M->ReadContenderLife(Match, Contender, Life, LifeError) && Life.Phase == ELDLifePhase::Left)) { continue; }
+        Levels.Add(Build->Level);
+    }
+    return LDProgression::LevelsBehindMedian(Own->Level, Levels);
 }
 
 bool ALDGrowthDirector::ReadResultBuild(const FGuid& ContenderId, FLDResultBuild& Out, FString& Error) const

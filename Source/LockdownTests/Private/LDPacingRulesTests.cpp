@@ -164,22 +164,29 @@ bool FLDPacingArenaTest::RunTest(const FString& Parameters)
     bGood &= TestFalse(TEXT("An unvisited arena stays available"), Single.SettleArena(Open, {At(2, Outside)}));
     bGood &= TestFalse(TEXT("A solo entrant waits even after repeated steps"), Single.SettleArena(Open + 1, {At(4, Inside)})
         || Single.SettleArena(Open + 2, {At(4, Inside), At(2, Outside)}));
-    bGood &= TestTrue(TEXT("If even the solo entrant is eliminated, empty rails open without paying"),
-        Single.SettleArena(Open + 3, {At(2, Outside)}) && Single.Views[0].Phase == ELDObjectivePhase::Expired);
+    // Review1-C: the door stays open OBJECTIVE.ArenaMinOpenSec (12 s) before a last survivor or an emptied cage settles it.
+    const int64 Door = Open + P.Objective.ArenaMinOpenMs;
+    bGood &= TestEqual(TEXT("Approved: a 12 s 收人 window"), P.Objective.ArenaMinOpenMs, int64(12000));
+    bGood &= TestTrue(TEXT("Inside the window the emptied cage still waits; at its end empty rails open without paying"),
+        !Single.SettleArena(Open + 3, {At(2, Outside)}) && Single.Views[0].IsOpenArena()
+        && Single.SettleArena(Door, {At(2, Outside)}) && Single.Views[0].Phase == ELDObjectivePhase::Expired);
     FLDObjectiveState Duel = State;
     bGood &= TestFalse(TEXT("Two present entrants fight on"), Duel.SettleArena(Open + 1, {At(1, Inside), At(4, Inside)}));
     FLDObjectiveState MutualKO = Duel, Deadline = Duel;
-    bGood &= TestTrue(TEXT("A last survivor wins immediately even without damage; an outside spectator cannot win"),
-        Duel.SettleArena(Open + 2, {At(4, Inside), At(2, Outside)}) && Duel.Views[0].Phase == ELDObjectivePhase::Won
-        && Duel.Views[0].Winner == At(4, Inside).Contender && !Duel.SettleArena(Open + 3, {At(4, Inside)}));
-    bGood &= TestTrue(TEXT("Both knocked out or left in one batch: nobody wins"), MutualKO.SettleArena(Open + 2, {At(2, Outside)})
+    bGood &= TestFalse(TEXT("4.6 s in, the last of two early entrants does not lock the door"),
+        Duel.SettleArena(Open + 4600, {At(4, Inside), At(2, Outside)}) || !Duel.Views[0].IsOpenArena());
+    bGood &= TestTrue(TEXT("Once the window closes a last survivor wins even without damage; an outside spectator cannot win"),
+        Duel.SettleArena(Door, {At(4, Inside), At(2, Outside)}) && Duel.Views[0].Phase == ELDObjectivePhase::Won
+        && Duel.Views[0].Winner == At(4, Inside).Contender && !Duel.SettleArena(Door + 1, {At(4, Inside)}));
+    bGood &= TestTrue(TEXT("Both knocked out or left in one batch: nobody wins"), MutualKO.SettleArena(Door, {At(2, Outside)})
         && MutualKO.Views[0].Phase == ELDObjectivePhase::Expired && !MutualKO.Views[0].Winner.IsValid());
+    bGood &= TestEqual(TEXT("The window's end is a pacing instant"), State.NextDueT(Open), Door);
     bGood &= TestTrue(TEXT("At the bell, no damage no award, even to the last entrant left"),
         Deadline.SettleArena(Deadline.Views[0].ClosesAtT, {At(4, Inside)}) && Deadline.Views[0].Phase == ELDObjectivePhase::Expired);
     FLDObjectiveState SameStep = State;
     SameStep.NoteArenaEntry(At(1, Inside).Contender, Inside);
     bGood &= TestTrue(TEXT("A new entrant killed before the world phase still participated"),
-        SameStep.SettleArena(Open + 1, {At(4, Inside)}) && SameStep.Views[0].Winner == At(4, Inside).Contender);
+        SameStep.SettleArena(Door, {At(4, Inside)}) && SameStep.Views[0].Winner == At(4, Inside).Contender);
     return bGood;
 }
 

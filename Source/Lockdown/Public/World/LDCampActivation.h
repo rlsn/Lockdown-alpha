@@ -10,7 +10,8 @@ enum class ELDDemoCampTier : uint8;
 // pure, seeded function of the semantic layout (camp anchors as they stand in the segment, the flagpole as the map centre,
 // the segment's hotspot centres): no coordinate is authored here. In order, it keeps per map quadrant (around the flagpole)
 // at least QuadrantUpper camps standing as Upper or Elite (else Ancient, else the quadrant's strongest) and QuadrantLower
-// standing as Low or Mid (else the quadrant's weakest); then at least MinHigh camps standing as High; then the
+// standing as Low or Mid (Review1-C: one Low and one Mid first when the quadrant has a Low camp; else the quadrant's
+// weakest); then at least MinHigh camps standing as High; then the
 // HotspotShareBp share of ActiveCount camps nearest the hotspots; then a seeded draw of the rest. Dormant camps never stand,
 // show no icon and are never drawn for markers or commissions.
 namespace LDCampActivation

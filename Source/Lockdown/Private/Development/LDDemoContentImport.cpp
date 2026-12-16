@@ -702,13 +702,16 @@ bool EconomyParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("OBJECTIVE.EscortRewardXP"), &O.EscortRewardXP, 0}, {TEXT("FIELD.EventPointSoftCap"), &E.EventPointSoftCap, 0},
         {TEXT("GROWTH.MaxLevelPointsXPStep"), &P.MaxLevelPointsXPStep, 0}, {TEXT("AI.MaxLevelPointXP"), &P.AI.MaxLevelPointXP, 1},
         {TEXT("AIRDROP.RewardXPF2"), &P.AirdropRewardXPF2, 1}, {TEXT("AIRDROP.RewardXPF3"), &P.AirdropRewardXPF3, 1},
-        {TEXT("REWARD.BountyMaxPoints"), &P.BountyMaxPoints, 0}, {TEXT("REWARD.BountyAssistPoints"), &P.BountyAssistPoints, 0}})
+        {TEXT("REWARD.BountyMaxPoints"), &P.BountyMaxPoints, 0}, {TEXT("REWARD.BountyAssistPoints"), &P.BountyAssistPoints, 0},
+        {TEXT("REWARD.BountyAssistXPPerPoint"), &P.BountyAssistXPPerPoint, 0}, {TEXT("REWARD.CatchupXPMinLevelGap"), &P.CatchupXPMinLevelGap, 1}})
     {
         if (!F.Int(Field.Key, *Field.Value, Field.Min, MAX_int32)) { return false; }
     }
     struct FFixedField { const TCHAR* Key; const TCHAR* Unit; const TCHAR* Storage; int64* Out; int64 Min; int64 Max; };
     for (const FFixedField& Field : {
         FFixedField{TEXT("OBJECTIVE.ArenaFloorDamage"), TEXT("hp"), TEXT("p2"), &O.ArenaFloorDamageP2, 1, MAX_int64},
+        {TEXT("REWARD.CatchupXPRatioPerLevel"), TEXT("ratio"), TEXT("bp"), &P.CatchupXPRatioPerLevelBp, 0, 10000},
+        {TEXT("REWARD.CatchupXPRatioMax"), TEXT("ratio"), TEXT("bp"), &P.CatchupXPRatioMaxBp, 0, 10000},
         {TEXT("BOSS.OrbDelaySec"), TEXT("ms"), TEXT("ms"), &E.BossOrbDelayMs, 0, MAX_int32},
         {TEXT("CAMP.HotspotSmokeLeadSec"), TEXT("ms"), TEXT("ms"), &E.HotspotSmokeLeadMs, 1, MAX_int32},
         {TEXT("CAMP.ActiveHotspotShare"), TEXT("ratio"), TEXT("bp"), &E.ActiveHotspotShareBp, 0, 10000},
@@ -720,6 +723,8 @@ bool EconomyParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     if (!F.Fraction(TEXT("ORB.ScatterRadiusCm"), TEXT("cm"), E.OrbScatterRadiusCm, true)) { return false; }
     return Check.Require(O.ArenaPointsMin <= O.ArenaPointsMax, F.Path, TEXT("the arena winner's point range is ordered"))
         && Check.Require(P.BountyPoints <= P.BountyMaxPoints, F.Path, TEXT("the bounty pool payout range is ordered"))
+        && Check.Require(P.CatchupXPRatioPerLevelBp <= P.CatchupXPRatioMaxBp, F.Path,
+            TEXT("the catch-up XP step fits its cap"))
         && Check.Require(P.BountyAssistWindowMs <= P.AssistWindowMs, F.Path,
             TEXT("a bounty assist is an assist: its window fits the assist window"))
         && Check.Require(E.BossOrbPickLimit <= FMath::Max(1, E.BossOrbs), F.Path, TEXT("the Boss orb pick limit fits its orbs"));
@@ -736,6 +741,7 @@ bool MatchLoopParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     FLDDemoExploreParameters& X = P.Explore;
     if (!F.Fixed(TEXT("OBJECTIVE.ArenaCooldownHaste"), TEXT("ratio"), TEXT("bp"), O.ArenaCooldownHasteBp, 0, 100000)
         || !F.Fixed(TEXT("OBJECTIVE.EscortSec"), TEXT("ms"), TEXT("ms"), O.EscortMs, 1, MAX_int32)
+        || !F.Fixed(TEXT("OBJECTIVE.ArenaMinOpenSec"), TEXT("ms"), TEXT("ms"), O.ArenaMinOpenMs, 0, MAX_int32)
         || !F.Fixed(TEXT("REST.DummyResetSec"), TEXT("ms"), TEXT("ms"), X.RestDummyResetMs, 1, MAX_int32)
         || !F.Int(TEXT("EXPLORE.ColdLockerRewardXP"), X.ColdLockerRewardXP, 0, MAX_int32)
         || !F.SmallInt(TEXT("EXPLORE.ColdLockerPoints"), X.ColdLockerPoints, 1, 64))
@@ -786,7 +792,8 @@ bool MatchLoopParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         && Check.Require(X.RestDummyMinCm.Numerator * X.RestDummyMaxCm.Denominator < X.RestDummyMaxCm.Numerator * X.RestDummyMinCm.Denominator,
             F.Path, TEXT("the rest dummy band is ordered"))
         && Check.Require(O.StartMs + O.EscortMs <= LDPacing::ShortestFieldSegmentMs(P), F.Path,
-            TEXT("the escort ends inside its segment"));
+            TEXT("the escort ends inside its segment"))
+        && Check.Require(O.ArenaMinOpenMs < O.ArenaMs, F.Path, TEXT("the arena's 收人 window ends before it closes"));
 }
 
 // Phase 2F carrier chase (CONTENT_AND_BALANCE): the sonar pulse, the final's side route, the final_boost_* pads, the stall
@@ -839,7 +846,12 @@ bool FinalAIParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("AI.ChannelEtaMarginSec"), TEXT("ms"), TEXT("ms"), &A.ChannelEtaMarginMs, 0, MAX_int32},
         {TEXT("AI.PulseTurnWindowSec"), TEXT("ms"), TEXT("ms"), &A.PulseTurnWindowMs, 1, MAX_int32},
         {TEXT("AI.CarryStallGuardSec"), TEXT("ms"), TEXT("ms"), &A.CarryStallGuardMs, 1, MAX_int32},
-        {TEXT("AI.DeadEmblemMarginSec"), TEXT("ms"), TEXT("ms"), &A.DeadEmblemMarginMs, 0, MAX_int32}})
+        {TEXT("AI.DeadEmblemMarginSec"), TEXT("ms"), TEXT("ms"), &A.DeadEmblemMarginMs, 0, MAX_int32},
+        {TEXT("AI.ArenaStayCapSec"), TEXT("ms"), TEXT("ms"), &A.ArenaStayCapMs, 1, MAX_int32},
+        {TEXT("AI.ArenaOutmatchMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &A.ArenaOutmatchMaxHPBp, 10000, 100000},
+        {TEXT("AI.CampFinishHPRatio"), TEXT("ratio"), TEXT("bp"), &A.CampFinishHPBp, 0, 10000},
+        {TEXT("AI.BehindCampReserveHPRatio"), TEXT("ratio"), TEXT("bp"), &A.BehindCampReserveHPBp, 0, 10000},
+        {TEXT("AI.OpenWeakTargetHPRatio"), TEXT("ratio"), TEXT("bp"), &A.OpenWeakTargetHPBp, 0, 10000}})
     {
         if (!F.Fixed(Field.Key, Field.Unit, Field.Storage, *Field.Out, Field.Min, Field.Max)) { return false; }
     }

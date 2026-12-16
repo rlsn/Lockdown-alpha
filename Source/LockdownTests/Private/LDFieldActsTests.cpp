@@ -142,14 +142,14 @@ bool FLDFieldActsArenaFervorTest::RunTest(const FString& Parameters)
         && FMath::Max(LDPacing::HasteCooldownMs(QReuse, Haste), QReuse) == QReuse);
 
     // 参与保底: every entrant besides the winner whose damage inside reached the approved floor.
-    bGood &= TestTrue(TEXT("Approved: 2 floor points for at least 1 HP dealt inside (Phase 2D placeholder)"),
-        P.Objective.ArenaFloorPoints == 2 && P.Objective.ArenaFloorDamageP2 == 100);
+    bGood &= TestTrue(TEXT("Approved: 2 floor points for at least 180 HP dealt inside (Review1-C)"),
+        P.Objective.ArenaFloorPoints == 2 && P.Objective.ArenaFloorDamageP2 == 18000);
     FLDObjectiveState State;
     const FGuid Winner = At(1, FVector::ZeroVector).Contender, Fought = At(2, FVector::ZeroVector).Contender,
         Grazed = At(3, FVector::ZeroVector).Contender, Idle = At(4, FVector::ZeroVector).Contender;
-    State.ArenaDamageP2.Add(Fought, 900);
-    State.ArenaDamageP2.Add(Winner, 5000);
-    State.ArenaDamageP2.Add(Grazed, 99);
+    State.ArenaDamageP2.Add(Fought, 18000);
+    State.ArenaDamageP2.Add(Winner, 50000);
+    State.ArenaDamageP2.Add(Grazed, 17999);
     State.ArenaDamageP2.Add(Idle, 0);
     TArray<FGuid> Earners;
     State.ArenaFloorEarners(Winner, P.Objective.ArenaFloorDamageP2, Earners);

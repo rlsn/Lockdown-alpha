@@ -866,7 +866,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 450,
+        "reward_xp": 360,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1172,7 +1172,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 450,
+        "reward_xp": 360,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1325,7 +1325,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 450,
+        "reward_xp": 360,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1478,7 +1478,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 150,
+        "reward_xp": 125,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1937,7 +1937,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 810,
+        "reward_xp": 650,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2090,7 +2090,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 150,
+        "reward_xp": 125,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2243,7 +2243,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 810,
+        "reward_xp": 650,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2396,7 +2396,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 150,
+        "reward_xp": 125,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -3008,7 +3008,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 810,
+        "reward_xp": 650,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -9965,12 +9965,28 @@
       "numerator": 500,
       "unit": "cm"
     },
+    "AI.ArenaOutmatchMaxHPRatio": {
+      "bp": 16000,
+      "unit": "ratio"
+    },
+    "AI.ArenaStayCapSec": {
+      "ms": 18000,
+      "unit": "ms"
+    },
+    "AI.BehindCampReserveHPRatio": {
+      "bp": 500,
+      "unit": "ratio"
+    },
     "AI.BreakoutCardScore": 5,
     "AI.BreakoutChance": {
       "bp": 10000,
       "unit": "ratio"
     },
     "AI.BridgeBrawlCount": 2,
+    "AI.CampFinishHPRatio": {
+      "bp": 3500,
+      "unit": "ratio"
+    },
     "AI.CaptureReactionBudgetSec": {
       "ms": 2000,
       "unit": "ms"
@@ -10051,7 +10067,7 @@
       "numerator": 600,
       "unit": "cm"
     },
-    "AI.LeaderHuntMaxLevelGap": 2,
+    "AI.LeaderHuntMaxLevelGap": 5,
     "AI.LowCampReserveHPRatio": {
       "bp": 1500,
       "unit": "ratio"
@@ -10065,6 +10081,10 @@
       "denominator": 1,
       "numerator": 2500,
       "unit": "cm"
+    },
+    "AI.OpenWeakTargetHPRatio": {
+      "bp": 7000,
+      "unit": "ratio"
     },
     "AI.OrbDetourMissingRatio": {
       "bp": 2000,
@@ -10112,7 +10132,7 @@
       "unit": "cm"
     },
     "AI.XPBonus": {
-      "bp": 3800,
+      "bp": 2200,
       "unit": "ratio"
     },
     "AIRDROP.AnnounceLeadSec": {
@@ -10196,7 +10216,7 @@
     },
     "CAMP.ActiveMinHigh": 4,
     "CAMP.ActivePerSegment": 32,
-    "CAMP.ActiveQuadrantLower": 1,
+    "CAMP.ActiveQuadrantLower": 2,
     "CAMP.ActiveQuadrantUpper": 1,
     "CAMP.AncientCards": 2,
     "CAMP.AncientOpenSegment": 3,
@@ -10224,7 +10244,7 @@
       "unit": "ms"
     },
     "CAMP.EliteCards": 2,
-    "CAMP.EliteOpenSegment": 2,
+    "CAMP.EliteOpenSegment": 3,
     "CAMP.GrowthAttackRatioPerStage": {
       "bp": 1600,
       "unit": "ratio"
@@ -10239,7 +10259,7 @@
       "unit": "points"
     },
     "CAMP.GrowthRewardXPRatioPerStage": {
-      "bp": 1500,
+      "bp": 1200,
       "unit": "ratio"
     },
     "CAMP.GrowthStagesPerSegment": 3,
@@ -11369,10 +11389,14 @@
     },
     "OBJECTIVE.ArenaEntrantsPerPoint": 2,
     "OBJECTIVE.ArenaFloorDamage": {
-      "p2": 100,
+      "p2": 18000,
       "unit": "hp"
     },
     "OBJECTIVE.ArenaFloorPoints": 2,
+    "OBJECTIVE.ArenaMinOpenSec": {
+      "ms": 12000,
+      "unit": "ms"
+    },
     "OBJECTIVE.ArenaPoints": 3,
     "OBJECTIVE.ArenaPointsMax": 7,
     "OBJECTIVE.ArenaPointsMin": 5,
@@ -11545,7 +11569,7 @@
       "unit": "ms"
     },
     "REWARD.AssistXPRatio": {
-      "bp": 3000,
+      "bp": 4500,
       "unit": "ratio"
     },
     "REWARD.BossStatPoints": 2,
@@ -11554,10 +11578,20 @@
       "ms": 8000,
       "unit": "ms"
     },
+    "REWARD.BountyAssistXPPerPoint": 95,
     "REWARD.BountyCardOffer": 3,
     "REWARD.BountyMaxPoints": 5,
     "REWARD.BountyPoints": 3,
     "REWARD.BountyXP": 150,
+    "REWARD.CatchupXPMinLevelGap": 3,
+    "REWARD.CatchupXPRatioMax": {
+      "bp": 4500,
+      "unit": "ratio"
+    },
+    "REWARD.CatchupXPRatioPerLevel": {
+      "bp": 1500,
+      "unit": "ratio"
+    },
     "REWARD.KillPointsPerSegment": 5,
     "REWARD.LevelGapXPMax": {
       "bp": 16000,
@@ -11571,8 +11605,8 @@
       "bp": 1200,
       "unit": "ratio"
     },
-    "REWARD.PlayerXP.Base": 70,
-    "REWARD.PlayerXP.PerLevel": 20,
+    "REWARD.PlayerXP.Base": 95,
+    "REWARD.PlayerXP.PerLevel": 28,
     "RUNE.AncientDrop": {
       "bp": 3200,
       "unit": "ratio"

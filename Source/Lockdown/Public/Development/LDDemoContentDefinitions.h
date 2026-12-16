@@ -143,6 +143,17 @@ struct FLDDemoAIParameters
     UPROPERTY() FLDDemoRational AmbushGateOffsetCm;
     UPROPERTY() FLDDemoRational InterceptLeadCm;
     UPROPERTY() int64 DeadEmblemMarginMs = 0;
+    // Review1-C (OPPONENT_AI.md): the arena's expected stay is capped at ArenaStayCapMs; outside the cage only a rival whose
+    // pool is above ArenaOutmatchMaxHPBp of the own (or the own health under ResumeFarmHPBp) turns the body away. A camp
+    // member under CampFinishHPBp of its health is finished before a rival seen at the sight's edge ends the visit. With no
+    // ordinary camp left, a body REWARD.CatchupXPMinLevelGap or more levels behind the median lowers its Low/Mid reserve to
+    // BehindCampReserveHPBp. The trending leader, a rival fighting a third contender or one at most OpenWeakTargetHPBp of its
+    // health is worth opening and never a stronger rival to flee.
+    UPROPERTY() int64 ArenaStayCapMs = 0;
+    UPROPERTY() int64 ArenaOutmatchMaxHPBp = 0;
+    UPROPERTY() int64 CampFinishHPBp = 0;
+    UPROPERTY() int64 BehindCampReserveHPBp = 0;
+    UPROPERTY() int64 OpenWeakTargetHPBp = 0;
 };
 
 // Build cards (spec §3.12): capacity CapacityBase + floor((level - 1) / LevelsPerSlot); every offer shows OfferSize cards
@@ -261,6 +272,8 @@ struct FLDDemoObjectiveParameters
     UPROPERTY() int32 ArenaPointsMax = 0;
     UPROPERTY() int32 ArenaFloorPoints = 0;
     UPROPERTY() int64 ArenaFloorDamageP2 = 0;
+    // Review1-C: the arena settles on its last survivor only once it has been open ArenaMinOpenMs (its 收人 window).
+    UPROPERTY() int64 ArenaMinOpenMs = 0;
     UPROPERTY() int32 EscortPoints = 0;
     UPROPERTY() int64 EscortRewardXP = 0;
     UPROPERTY() int32 EscortOrbs = 0;
@@ -1081,6 +1094,14 @@ struct FLDDemoContentParameters
     // gets BountyAssistPoints more and a full momentum bar.
     UPROPERTY() int64 BountyAssistWindowMs = 0;
     UPROPERTY() int64 BountyAssistPoints = 0;
+    // Review1-C: each bounty assister also takes BountyAssistXPPerPoint XP per point of the victim's bounty pool.
+    UPROPERTY() int64 BountyAssistXPPerPoint = 0;
+    // Review1-C 温和逆风追赶: a contender CatchupXPMinLevelGap or more levels below the median level of the contenders in the
+    // match takes CatchupXPRatioPerLevelBp more XP per level of that gap from CatchupXPMinLevelGap on (capped at
+    // CatchupXPRatioMaxBp) on his own camp kills and map events; XP only, never points or cards.
+    UPROPERTY() int64 CatchupXPMinLevelGap = 0;
+    UPROPERTY() int64 CatchupXPRatioPerLevelBp = 0;
+    UPROPERTY() int64 CatchupXPRatioMaxBp = 0;
     // REWARD.AssistPoints: stat points for each assister on a contender kill.
     UPROPERTY() int64 AssistPoints = 0;
     // REWARD.KillPointsPerSegment: per field segment, this many first contender kills pay one stat point each.

@@ -70,7 +70,7 @@ C++ 与 JSON 技术标识保持英文原名，不做全库重命名。
   圈里恰好一名存活、非保护、未被硬控的参赛者时只有他累积喷漆（盾在人在扛住硬控）；圈里有两人或以上（别人的画地区域罩住小旗也算一人）时暂停，原喷者仍在圈内则保留进度；
   喷者离圈或被硬控清零，新的独占者从 0 开始（接盘除外）。先喷满 `OBJECTIVE.FlagSpraySec` 者得 `OBJECTIVE.FlagPoints` 属性点与 `OBJECTIVE.FlagRewardXP` XP，旗边弹出 `OBJECTIVE.FlagOrbs` 颗属性回血球；窗口结束没人喷满则作废。与终局地盘“人人各喷各的”不同。
 - **擂台**（F2）：开段 `OBJECTIVE.StartSec` 开，最长 `OBJECTIVE.ArenaSec`；主旗杆半径 `OBJECTIVE.ArenaRadiusCm` 处亮起栏杆。开放期间可以随时进场，进场后步行、冲刺、位移都不能越栏离开。栏杆不挡远程攻击；只有双方都在圈内才记参赛者伤害。
-  先到一人不结算；至少两人参赛后只剩一人生还，立即开栏，最后生还者获胜。超时则看收圈时活着站在圈内的选手，记伤最高者获奖，平手比谁的最后一击更早；无人合格则作废。
+  先到一人不结算；至少两人参赛后只剩一人生还，立即开栏，最后生还者获胜——但开笼后 `OBJECTIVE.ArenaMinOpenSec` 内是收人期，这段时间里只剩一人或空笼都不结算，期满再按此规则判（Review1-C）。超时则看收圈时活着站在圈内的选手，记伤最高者获奖，平手比谁的最后一击更早；无人合格则作废。
   擂主得 `OBJECTIVE.ArenaPoints`（3）属性点，入场每满 `OBJECTIVE.ArenaEntrantsPerPoint`（2）人再加 1 点，结果夹在 `OBJECTIVE.ArenaPointsMin`–`ArenaPointsMax`（5–7）之间，另得 `OBJECTIVE.ArenaRewardXP` XP；
   其余在圈内对圈内对手打出过至少 `OBJECTIVE.ArenaFloorDamage` 伤害的参赛者各保底 `OBJECTIVE.ArenaFloorPoints` 属性点（事件 `arena_floor`）。
   **擂台战意**（Phase 2B）：擂台开放期间站在圈内的参赛者，学会的技能冷却按 `OBJECTIVE.ArenaCooldownHaste` 急速缩短（冷却 ÷ (1 + 急速)），各技能格最短复用 `SKILL.*MinReuseSec` 照常兜底。
@@ -96,7 +96,7 @@ C++ 与 JSON 技术标识保持英文原名，不做全库重命名。
   全额 = `COMMISSION.BaseXP` 按揭示时刻的营地成长阶段放大（与营地经验同规则），经野外奖励 XP 通道发放（事件 `camp_commission`）。委托只在自己的小地图（青色方框）与世界标牌（青色「委」）上显示。
 - **野外发牌只来自升级**（另有悬赏与元素掉落）：击杀参赛者、野怪最后一击、野外事件与个人委托不发牌，改给属性点。
 - **上热搜悬赏池**（Phase 2D）：上热搜者不再定时白拿属性点；在榜期间每存活 `LEADER.SurvivalPointSec` 头顶悬赏池 +1 点（头顶与公开视图显示）。
-  击杀者拿走 `REWARD.BountyXP` XP、悬赏池点数（夹在 `REWARD.BountyPoints`–`REWARD.BountyMaxPoints`）与一组悬赏牌；他阵亡前 `REWARD.BountyAssistWindowSec` 内的助攻者各 +`REWARD.BountyAssistPoints` 属性点并回满劲（在普通助攻点之外）。离榜即清池。
+  击杀者拿走 `REWARD.BountyXP` XP、悬赏池点数（夹在 `REWARD.BountyPoints`–`REWARD.BountyMaxPoints`）与一组悬赏牌；他阵亡前 `REWARD.BountyAssistWindowSec` 内的助攻者各 +`REWARD.BountyAssistPoints` 属性点并回满劲（在普通助攻点之外），另得 悬赏池点数 × `REWARD.BountyAssistXPPerPoint` XP（Review1-C）。离榜即清池。
 
 ### 2.2 终局抢章（`FinalField`）与胜负
 
@@ -167,7 +167,8 @@ C++ 与 JSON 技术标识保持英文原名，不做全库重命名。
 ## 4. 经验与成长
 
 - **属性点是唯一构筑货币**：开局、每次升级、满级后的溢出 XP，以及野外事件、热搜与击杀都给属性点；没有金币，商店直接花属性点。
-- **等级曲线**（Phase 2D）：累计 XP 阈值见 `progression.xp_thresholds`，L16 = 9,000 XP；野怪每成长阶段经验 +`CAMP.GrowthRewardXPRatioPerStage`（15%）。满级溢出改为阶梯：第 k 个溢出点比上一个多需 `GROWTH.MaxLevelPointsXP` + (k − 1) × `GROWTH.MaxLevelPointsXPStep` XP（1,500、3,000、4,500……），每级给 `GROWTH.MaxLevelPoints`（1）点。
+- **等级曲线**（Phase 2D）：累计 XP 阈值见 `progression.xp_thresholds`，L16 = 9,000 XP；野怪每成长阶段经验 +`CAMP.GrowthRewardXPRatioPerStage`（Review1-C：12%）。满级溢出改为阶梯：第 k 个溢出点比上一个多需 `GROWTH.MaxLevelPointsXP` + (k − 1) × `GROWTH.MaxLevelPointsXPStep` XP（1,500、3,000、4,500……），每级给 `GROWTH.MaxLevelPoints`（1）点。
+- **温和逆风追赶**（Review1-C）：等级低于当前在场参赛者中位等级（偶数人取中间两人平均）`REWARD.CatchupXPMinLevelGap` 级及以上的参赛者，自己亲手的野怪击杀（含老板与二手贩子）与地图事件 XP 另加 `REWARD.CatchupXPRatioPerLevel` × (落后级数 − 门槛 + 1)，封顶 `REWARD.CatchupXPRatioMax`；只放大 XP，不额外给属性点或牌，击杀与助攻参赛者的 XP 不追赶。
 - **属性里程碑**：五维每项的里程碑点数 = 已分配点 + 每张已装的牌（构筑牌与被动牌）所带的 1 点（见 4.4），达到 `GROWTH.MilestoneTier1/2/3Points`
   分别解锁一档 / 二档 / 三档，高档同时拥有低档；洗点、卸牌或换牌跌破门槛即刻失去该档，该档留下的状态（存粮或千层留下的不到期护盾、虚血、里程、掏兜层数）一并清除。
   一档帮战斗与刷野，二档改写构筑规则，三档管终局；占圈类三档同样作用于野外迷你旗与擂台。各档数值都在 `MILESTONE.*`。
@@ -223,8 +224,8 @@ R1–R3 的规划窗各开一轮，终局再开一轮。花属性点购买货架
 - **地形语义**：高台、可行走坡道、**高墙**（挡移动、弹道与视野）与**矮墙**（挡身体与普通冲刺，透视线、远程弹道与高抛）。挡住本人的建筑、树、岩石在本机淡化。
 - **营地**：六档（小野 < 准中野 < 中野 < 准大野 < 大野 < 远古），每段野外按成长阶段满编生成，每次从该档 3 种野怪中抽种；清空后本段保持为空。
   **饥饿猎场轮替**（Phase 2D）：每段只激活 `CAMP.ActivePerSegment` 座营地（`LDCampActivation::Plan`，对局种子确定），约 `CAMP.ActiveHotspotShare` 聚在当段热点（小旗 / 擂台）附近；
-  四象限各保底 `CAMP.ActiveQuadrantUpper` 座准大野/大野与 `CAMP.ActiveQuadrantLower` 座中低野，全图至少 `CAMP.ActiveMinHigh` 座中野。休眠营地不刷、不显示图标，挂牌、个人委托、小地图与侦察只读活跃池；小地图在热点画淡琥珀底纹，开段前 `CAMP.HotspotSmokeLeadSec` 在热点冒预告烟（目前只在小地图）。
-  准大野从第 `CAMP.UpperOpenSegment` 段、大野从第 `CAMP.EliteOpenSegment` 段、远古从第 `CAMP.AncientOpenSegment` 段野外起才刷（当前 F2、F2、F3）；
+  四象限各保底 `CAMP.ActiveQuadrantUpper` 座准大野/大野与 `CAMP.ActiveQuadrantLower` 座中低野（象限里有小野点位时先保 1 座小野、再保 1 座准中野），全图至少 `CAMP.ActiveMinHigh` 座中野。休眠营地不刷、不显示图标，挂牌、个人委托、小地图与侦察只读活跃池；小地图在热点画淡琥珀底纹，开段前 `CAMP.HotspotSmokeLeadSec` 在热点冒预告烟（目前只在小地图）。
+  准大野从第 `CAMP.UpperOpenSegment` 段、大野从第 `CAMP.EliteOpenSegment` 段、远古从第 `CAMP.AncientOpenSegment` 段野外起才刷（当前 F2、F3、F3，Review1-C 错峰解锁）；
   之前准大野点位按小野刷、大野和远古点位按准中野刷（该档抽种、数量、词条与奖励，`LDCampGrowth::StandInTier`），保持地图密度。点位成员点多于所放档位的数量时，多出的点空着。
   中野及以上营地有几率带词条（小野、准中野不带），并各从标了 `camp` 的身体卡里不重复随机预装 `CAMP.MidCards`/`HighCards`/`UpperCards`/`EliteCards`/`AncientCards` 张（元素卡随机一种元素），卡等级为 `CAMP.CardBaseLevel` 加每成长阶段 `CAMP.CardLevelsPerStage`；营地标签显示所带卡名。
   词条（`AFFIX.*`）：加班（攻速提高）、团建（每只成员的 XP ×`AFFIX.TeambuildXPScale`）、冰柜（攻击挂冻、脚下常驻冰面，清营 +`AFFIX.FridgePoints` 属性点）、

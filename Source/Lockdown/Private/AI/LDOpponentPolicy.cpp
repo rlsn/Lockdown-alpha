@@ -331,6 +331,8 @@ struct FContext
     // D26: the visible Boss and the band in which it acquires a contender (its aggro radius plus its reach).
     const FLDOpponentUnit* Boss = nullptr;
     double BossBandCm = 0;
+    // Review1-C: the Boss's own attack range (a Boss this near is upon the body).
+    double BossReachCm = 0;
     double AttackRangeCm = 0;
     double AcquireRadiusCm = 0;
     double VisionRadiusCm = 0;
@@ -364,6 +366,7 @@ struct FContext
         const FLDDemoMonsterDefinition* BossBody = Content.Monsters.FindByPredicate(
             [&Content](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::Boss && M.Id == Content.Boss.Id; });
         BossBandCm = BossBody ? ToDouble(Content.Boss.AggroRadiusCm) + ToDouble(BossBody->AttackRangeCm) : 0.;
+        BossReachCm = BossBody ? ToDouble(BossBody->AttackRangeCm) : 0.;
         AttackRangeCm = ToDouble(Self.Attributes.AttackRangeCm);
         VisionRadiusCm = ToDouble(Content.Parameters.VisionRadiusCm);
         if (Content.Formulas.AttackMoveAcquireRadius != ELDDemoFormula::MinVisionTwiceAttackRange
@@ -1204,14 +1207,17 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
 
 // The way out of Warning for a dash of ReachCm from Foot: the first candidate that leaves the outline within the reach (plus
 // a body's clearance) without passing a visible body on the way, the plain way out (sideways from a line or cone, outward
-// from a disc) first, then ever wider turns from it. Unset when none does.
-TOptional<FVector> DodgeWay(const FContext& C, const FLDOpponentWarning& Warning, const FVector& Away, double ReachCm)
+// from a disc) first, then ever wider turns from it; with KeepIn (Review1-C: a carrier reading in its dock) only a way whose
+// full dash ends inside that circle. Unset when none does.
+TOptional<FVector> DodgeWay(const FContext& C, const FLDOpponentWarning& Warning, const FVector& Away, double ReachCm,
+    const FLDObjectiveView* KeepIn = nullptr)
 {
     const FVector Foot(C.Self.FootCm.X, C.Self.FootCm.Y, 0);
     static constexpr double Turns[] = {0., 45., -45., 90., -90., 135., -135., 180.};
     for (const double Turn : Turns)
     {
         const FVector Way = Away.RotateAngleAxis(Turn, FVector::UpVector).GetSafeNormal2D();
+        if (KeepIn && FVector::Dist2D(Foot + Way * ReachCm, KeepIn->CentreCm) > double(KeepIn->RadiusCm)) { continue; }
         double ExitCm = -1;
         for (double Along = LDOpponentPolicy::GroundPathSampleCm; Along <= ReachCm; Along += LDOpponentPolicy::GroundPathSampleCm)
         {
@@ -1231,8 +1237,9 @@ TOptional<FVector> DodgeWay(const FContext& C, const FLDOpponentWarning& Warning
 }
 
 // Issue #287 spec §13: a visible enemy warning about to land on the own foot is dashed out of with the ready D, at
-// AI.DodgeChance (one stable roll per warning); without bRoll (DEV evaluation's WarningReactMs) every such warning is.
-TOptional<FLDOpponentBodyIntent> DodgeIntent(const FContext& C, bool bRoll = true)
+// AI.DodgeChance (one stable roll per warning); without bRoll (DEV evaluation's WarningReactMs) every such warning is. KeepIn
+// (Review1-C): only a dash that stays inside that circle, else no dodge.
+TOptional<FLDOpponentBodyIntent> DodgeIntent(const FContext& C, bool bRoll = true, const FLDObjectiveView* KeepIn = nullptr)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_DodgeIntent);
     const FLDOpponentSource* Dash = C.Self.Sources.FindByPredicate([](const FLDOpponentSource& S) { return S.Slot == ELDOpponentSourceSlot::Dash; });
@@ -1248,7 +1255,9 @@ TOptional<FLDOpponentBodyIntent> DodgeIntent(const FContext& C, bool bRoll = tru
         Body.Source = ELDOpponentSourceSlot::Dash;
         Body.TargetMode = ELDDemoTargetMode::DirectionDash;
         // B01: an outward dash into the rival standing at the edge stops on its body inside the outline.
-        Body.Direction = DodgeWay(C, Warning, Away, double(Dash->RangeCm)).Get(Away);
+        const TOptional<FVector> Way = DodgeWay(C, Warning, Away, double(Dash->RangeCm), KeepIn);
+        if (KeepIn && !Way.IsSet()) { continue; }
+        Body.Direction = Way.Get(Away);
         Body.Key.Category = ELDOpponentFailure::Activation;
         Body.Key.Slot = uint8(ELDOpponentSourceSlot::Dash);
         if (C.CanAttempt(Body.Key)) { return Body; }
@@ -2290,27 +2299,59 @@ FLDOpponentBodyIntent DisengageBody(const FContext& C)
     return MoveTo(C, *Retreat);
 }
 
+// Review1-C 围猎: a rival worth opening on whatever the health bars say: the trending leader (上热搜), one already fighting a
+// third contender (another visible contender within the acquisition radius of it) or one at most AI.OpenWeakTargetHPRatio of
+// its health.
+bool SoftTarget(const FContext& C, const FLDOpponentUnit& Unit)
+{
+    if (Unit.Kind != ELDOpponentUnitKind::Contender) { return false; }
+    if (C.Frame.Public.Leader.IsValid() && Unit.ContenderId == C.Frame.Public.Leader) { return true; }
+    if (Unit.HpP2.IsSet() && Unit.MaxHpP2.IsSet() && Unit.MaxHpP2.GetValue() > 0
+        && !RatioAtLeast(Unit.HpP2.GetValue(), Unit.MaxHpP2.GetValue(), C.AI.OpenWeakTargetHPBp + 1)) { return true; }
+    for (const FLDOpponentUnit* Other : C.Enemies)
+    {
+        if (Other != &Unit && !Other->bProtected && FVector::Dist2D(Other->FootCm, Unit.FootCm) <= C.AcquireRadiusCm) { return true; }
+    }
+    return false;
+}
+
 // A new fight is opened only from at least AI.ResumeFarmHPBp of the own HP and against a rival whose visible health does not
-// exceed the own; a rival whose health is not authorized is judged by the own health alone.
+// exceed the own (a SoftTarget needs only the own health); a rival whose health is not authorized is judged by the own health
+// alone.
 bool WorthOpening(const FContext& C, const FLDOpponentUnit& Unit)
 {
     if (!RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, C.AI.ResumeFarmHPBp)) { return false; }
-    return !Unit.HpP2.IsSet() || Unit.HpP2.GetValue() <= C.Self.HpP2;
+    return !Unit.HpP2.IsSet() || Unit.HpP2.GetValue() <= C.Self.HpP2 || SoftTarget(C, Unit);
 }
 
-// A visible rival inside the acquisition radius that is stronger on both visible health bars (more health now and a larger
-// pool, which grows with level); nullptr otherwise.
-const FLDOpponentUnit* StrongerRival(const FContext& C)
+// A visible rival inside ReachCm (the acquisition radius by default) that is stronger on both visible health bars (more
+// health now and a larger pool, which grows with level) and no SoftTarget; nullptr otherwise.
+const FLDOpponentUnit* StrongerRival(const FContext& C, double ReachCm = -1.)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_StrongerRival);
+    const double Reach = ReachCm < 0 ? C.AcquireRadiusCm : ReachCm;
     const FLDOpponentUnit* Best = nullptr;
     for (const auto* Unit : C.Enemies)
     {
         if (!Unit->HpP2.IsSet() || !Unit->MaxHpP2.IsSet() || Unit->HpP2.GetValue() <= C.Self.HpP2
-            || Unit->MaxHpP2.GetValue() <= C.Self.MaxHpP2 || C.Distance(Unit->FootCm) > C.AcquireRadiusCm) { continue; }
+            || Unit->MaxHpP2.GetValue() <= C.Self.MaxHpP2 || C.Distance(Unit->FootCm) > Reach || SoftTarget(C, *Unit)) { continue; }
         if (!Best || C.Distance(Unit->FootCm) < C.Distance(Best->FootCm)) { Best = Unit; }
     }
     return Best;
+}
+
+// Review1-C: the camp member the visit fights is visible below AI.CampFinishHPRatio of its health, so a rival seen at the
+// edge of sight does not end the visit (and send the member home to heal); only one in attack range does.
+bool FinishingCamp(const FContext& C)
+{
+    if (C.State.VisitEngagedAtMs == 0 || !C.State.TargetHandle.IsValid()) { return false; }
+    for (const FLDOpponentUnit& Unit : C.Frame.Units)
+    {
+        if (Unit.Handle != C.State.TargetHandle || Unit.Kind != ELDOpponentUnitKind::CampMember || Unit.bReturning) { continue; }
+        return Unit.HpP2.IsSet() && Unit.MaxHpP2.IsSet() && Unit.MaxHpP2.GetValue() > 0
+            && !RatioAtLeast(Unit.HpP2.GetValue(), Unit.MaxHpP2.GetValue(), C.AI.CampFinishHPBp);
+    }
+    return false;
 }
 
 // The current engage target while its engagement budget lasts; a spent budget suppresses it for this visibility interval.
@@ -2342,7 +2383,9 @@ TArray<const FLDOpponentUnit*> CampMembers(const FContext& C, const FLDOpponentP
 // OutRate (optional): the chosen camp's XP per ms of walk and clear; 0 when none is chosen.
 double PointXP(const FContext& C);
 
-const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
+// bBehind (Review1-C): the Low and Mid reserve drop to AI.BehindCampReserveHPRatio (SelectCamp's fallback for a body far
+// below the median level when no camp is feasible under the ordinary reserves).
+const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bBehind)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_SelectCamp);
     if (OutRate) { *OutRate = 0; }
@@ -2350,8 +2393,9 @@ const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
     // The opening pick is part of the starting build; growth means a level gained.
     const bool bGrowth = Self.Level > 1;
     const bool bHighEntry = bGrowth && RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.HighCampEntryHPBp);
-    // The Mid tier sits between: it also waits for growth, at half the High entry HP.
-    const bool bMidEntry = bGrowth && RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.HighCampEntryHPBp / 2);
+    // The Mid tier sits between, at half the High entry HP; Review1-C: its cost estimate alone (EstimateSpeciesCost) decides
+    // whether a body that has not levelled yet can take it.
+    const bool bMidEntry = RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.HighCampEntryHPBp / 2);
     FLDCampCostInput Input;
     Input.CurrentHpP2 = Self.HpP2;
     Input.MaxHpP2 = Self.MaxHpP2;
@@ -2438,8 +2482,11 @@ const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
                         if(Possible.Tier!=Monster->Tier){continue;}
                         const auto Estimate=LDOpponentPolicy::EstimateSpeciesCost(Input,Self,Possible,Stage,
                             LDOpponentPolicy::OutputCorrectionBp(C.State),C.Catalog);
-                        const int64 Reserve=Monster->Tier==ELDDemoCampTier::Low?C.AI.LowCampReserveHPBp
-                            :Monster->Tier==ELDDemoCampTier::Mid?(C.AI.LowCampReserveHPBp+C.AI.HighCampReserveHPBp)/2:C.AI.HighCampReserveHPBp;
+                        const int64 Low=bBehind?FMath::Min(C.AI.LowCampReserveHPBp,C.AI.BehindCampReserveHPBp):C.AI.LowCampReserveHPBp;
+                        const int64 Mid=bBehind?FMath::Min((C.AI.LowCampReserveHPBp+C.AI.HighCampReserveHPBp)/2,C.AI.BehindCampReserveHPBp)
+                            :(C.AI.LowCampReserveHPBp+C.AI.HighCampReserveHPBp)/2;
+                        const int64 Reserve=Monster->Tier==ELDDemoCampTier::Low?Low
+                            :Monster->Tier==ELDDemoCampTier::Mid?Mid:C.AI.HighCampReserveHPBp;
                         Cost.bOk &= Estimate.Status==ELDCampCostStatus::Ok && RatioAtLeast(Estimate.RemainingHpP2,Self.MaxHpP2,Reserve);
                         Cost.ClearMs=FMath::Max(Cost.ClearMs,Estimate.ClearMs);
                     }
@@ -2481,6 +2528,15 @@ const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
     }
     if (OutRate && Best) { *OutRate = BestRate; }
     return Best;
+}
+
+// The camp to farm (SelectCampWith); Review1-C: with no ordinary camp feasible, a body REWARD.CatchupXPMinLevelGap or more
+// levels below the median lowers its Low/Mid reserve to AI.BehindCampReserveHPRatio instead of standing idle.
+const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
+{
+    if (const FLDOpponentPOI* Camp = SelectCampWith(C, OutRate, false)) { return Camp; }
+    const int64 Gap = C.Catalog.Get().Parameters.CatchupXPMinLevelGap;
+    return Gap > 0 && C.Self.LevelsBehind >= Gap ? SelectCampWith(C, OutRate, true) : nullptr;
 }
 
 const FLDOpponentUnit* PickCampTarget(const FContext& C, const TArray<const FLDOpponentUnit*>& Members, bool& bAbandon)
@@ -2723,17 +2779,21 @@ FErrand ChooseErrand(const FContext& C)
         const double UntilClose = double(View.ClosesAtT - Public.FieldNowMs);
         const FLDOpponentUnit* RivalInside = nullptr;
         int32 Seen = 0;
-        bool bOutmatched = false;
+        // Review1-C: from outside the cage only the own health under AI.ResumeFarmHPRatio, or a rival inside whose pool is
+        // above AI.ArenaOutmatchMaxHPRatio of the own, turns the body away.
+        bool bOutmatched = !RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, C.AI.ResumeFarmHPBp);
         for (const auto* Enemy : C.Enemies)
         {
             if (!View.ContainsFoot(Enemy->FootCm)) { continue; }
             ++Seen;
             RivalInside = Enemy;
-            bOutmatched |= Enemy->HpP2.IsSet() && Enemy->HpP2.GetValue() > C.Self.HpP2;
+            bOutmatched |= Enemy->MaxHpP2.IsSet()
+                && double(Enemy->MaxHpP2.GetValue()) * 10000. > double(C.Self.MaxHpP2) * double(C.AI.ArenaOutmatchMaxHPBp);
         }
         if (!bOutmatched && Arrival < UntilClose)
         {
-            double Time = UntilClose;
+            // The expected stay in the cage is capped at AI.ArenaStayCapSec.
+            double Time = Arrival + FMath::Min(UntilClose - Arrival, double(C.AI.ArenaStayCapMs));
             if (Seen == 1 && !RivalInside->bProtected && RivalInside->HpP2.IsSet())
             {
                 if (const TOptional<double> Kill = KillMs(C, RivalInside->HpP2.GetValue(), C.Self.Attributes.ResistP2, C.AI.EngagementBudgetMs))
@@ -2742,8 +2802,10 @@ FErrand ChooseErrand(const FContext& C)
                 }
             }
             const int32 Entrants = FMath::Max(2, Seen + 1);
-            Best = FErrand{EErrand::Objective, (double(P.Objective.ArenaRewardXP) + P.Objective.ArenaWinnerPoints(Entrants) * Point)
-                / FMath::Max(1., Time), nullptr, Goal, GoalView};
+            // The winner's pay and the entrant's 参与保底 (OBJECTIVE.ArenaFloorPoints).
+            const double Value = double(P.Objective.ArenaRewardXP)
+                + double(P.Objective.ArenaWinnerPoints(Entrants) + P.Objective.ArenaFloorPoints) * Point;
+            Best = FErrand{EErrand::Objective, Value / FMath::Max(1., Time), nullptr, Goal, GoalView};
         }
     }
     const auto Offer = [&Best](EErrand Kind, double Rate, const FLDOpponentPOI* POI, const FLDOpponentUnit* Unit,
@@ -2775,7 +2837,8 @@ FErrand ChooseErrand(const FContext& C)
         }
     }
     if (Close) { return FErrand{EErrand::Engage, TNumericLimits<double>::Max(), Close, nullptr}; }
-    if (Rival) { Offer(EErrand::Engage, RivalRate, nullptr, Rival); }
+    // Review1-C: a camp member nearly finished is not left for a rival out of reach.
+    if (Rival && !FinishingCamp(C)) { Offer(EErrand::Engage, RivalRate, nullptr, Rival); }
     if (C.State.VisitEngagedAtMs != 0) { return Best; }
 
     if (const FLDOpponentPOI* Drop = C.AirdropTarget())
@@ -2816,11 +2879,23 @@ FErrand ChooseErrand(const FContext& C)
                 / FMath::Max(1., WalkMs(C, Dealer->FootCm, C.AttackRangeCm) + Kill.GetValue()), nullptr, Dealer);
         }
     }
-    // Phase 2B F2: the cold-zone locker against the arena (and the rest), by its own rate.
+    // Phase 2B F2: the cold-zone locker against the arena (and the rest), by its own rate. Review1-C: while the arena is the
+    // body's errand the locker is only the far end's choice (nearer than the cage), and each visible rival nearer to it than
+    // this body divides its rate (竞争折损).
     if (const FLDOpponentPOI* Cold = C.ColdLockerTarget())
     {
-        Offer(EErrand::Locker, (double(P.Explore.ColdLockerRewardXP) + double(P.Explore.ColdLockerPoints) * Point)
-            / FMath::Max(1., WalkMs(C, Cold->FootCm, C.LockerStandCm) + double(P.Explore.LockerChannelMs)), Cold, nullptr);
+        const bool bArenaBound = Best.Kind == EErrand::Objective && Best.View && Best.View->Kind == ELDObjectiveKind::Arena && Best.POI;
+        if (!bArenaBound || C.Distance(Cold->FootCm) < C.Distance(Best.POI->FootCm))
+        {
+            int32 Nearer = 0;
+            for (const FLDOpponentUnit* Enemy : C.Enemies)
+            {
+                Nearer += FVector::Dist2D(Enemy->FootCm, Cold->FootCm) < C.Distance(Cold->FootCm) ? 1 : 0;
+            }
+            Offer(EErrand::Locker, (double(P.Explore.ColdLockerRewardXP) + double(P.Explore.ColdLockerPoints) * Point)
+                / FMath::Max(1., WalkMs(C, Cold->FootCm, C.LockerStandCm) + double(P.Explore.LockerChannelMs)) / double(1 + Nearer),
+                Cold, nullptr);
+        }
     }
     if (const FLDOpponentPOI* Locker = C.LockerTarget())
     {
@@ -5311,15 +5386,20 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     };
     const FLDObjectiveView* ArenaRow = LDFieldPacing::FindArena(Frame.Public.Objectives, true);
     const bool bInArena = ArenaRow && ArenaRow->ContainsFoot(Self.FootCm);
-    // A telegraph about to land on the own foot comes first (issue #287 spec §13).
+    // Review1-C 押运优先: the black box this body carries, and whether it already stands in the dock reading.
+    const FLDObjectiveView* CarriedBox = C.OpenEscort();
+    if (CarriedBox && CarriedBox->Carrier != Self.ContenderId) { CarriedBox = nullptr; }
+    const bool bDockReading = CarriedBox && CarriedBox->ContainsFoot(Self.FootCm);
+    // A telegraph about to land on the own foot comes first (issue #287 spec §13); a carrier reading in the dock only dashes
+    // where it stays in the dock, and stays in an enemy ground rather than break the read.
     if (!bActionLive && Self.Phase == ELDLifePhase::Alive)
     {
-        if (const TOptional<FLDOpponentBodyIntent> Dodge = DodgeIntent(C))
+        if (const TOptional<FLDOpponentBodyIntent> Dodge = DodgeIntent(C, true, bDockReading ? CarriedBox : nullptr))
         {
             Body(Dodge.GetValue());
             return Finish(State.Mode, EReason::EngageTarget);
         }
-        if (const TOptional<FLDOpponentBodyIntent> Leave = LeaveGroundIntent(C))
+        if (const TOptional<FLDOpponentBodyIntent> Leave = bDockReading ? TOptional<FLDOpponentBodyIntent>() : LeaveGroundIntent(C))
         {
             Body(Leave.GetValue());
             return Finish(State.Mode, EReason::EngageTarget);
@@ -5354,8 +5434,8 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         }
         // 连体婴: a tied body cannot walk away from its partner (every step reels it back), so it never runs from the rope:
         // it fights the partner it is tied to, even while recovering, and only a partner it cannot see leaves it to its errand,
-        // which then drags the partner along.
-        if (Frame.Public.Daily == ELDDailyModifier::Tether)
+        // which then drags the partner along. Review1-C: the black box's carrier always drags the partner to the dock.
+        if (Frame.Public.Daily == ELDDailyModifier::Tether && !CarriedBox)
         {
             FGuid Partner;
             for (const FLDDailyTetherView& Tie : Frame.Public.Tethers)
@@ -5369,8 +5449,8 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
                 return Finish(EMode::Engage, EReason::EngageTarget);
             }
         }
-        // 悬赏: a healthy body goes for the bounty target once it is within reach.
-        if (Frame.Public.Daily == ELDDailyModifier::Bounty && Frame.Public.Bounty.IsValid() && !State.bRecovering)
+        // 悬赏: a healthy body goes for the bounty target once it is within reach (a box carrier keeps carrying).
+        if (Frame.Public.Daily == ELDDailyModifier::Bounty && Frame.Public.Bounty.IsValid() && !State.bRecovering && !CarriedBox)
         {
             for (const auto* Enemy : C.Enemies)
             {
@@ -5418,6 +5498,33 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         return Finish(EMode::Objective, EReason::ContestObjective);
     }
 
+    // Review1-C 押运优先 (F3 telemetry: carriers stopped for a tethered partner, an old target, a recovery retreat or an orb
+    // and never reached the dock): the own black box goes to the dock before recovery, the Boss, an old fight, a stronger
+    // rival or an orb; only a box that can no longer make it (EscortBody's 死章止损) leaves the body to the rest.
+    if (CarriedBox)
+    {
+        FLDOpponentBodyIntent Intent;
+        EReason Reason = EReason::ContestObjective;
+        if (EscortBody(C, *CarriedBox, Intent, Reason))
+        {
+            EndVisit(State, false);
+            State.PickupPOI = NAME_None;
+            State.bEscapingBoss = false;
+            Body(Intent);
+            return Finish(EMode::Objective, Reason);
+        }
+    }
+
+    // Review1-C: a body on its way to the arena is not stopped by a Boss outside the cage that is not upon it (out of the
+    // Boss's own attack range).
+    const FLDObjectiveView* ArenaTrip = nullptr;
+    if (!State.bRecovering && State.Mode == EMode::Objective)
+    {
+        const FLDObjectiveView* TripView = nullptr;
+        if (C.ObjectiveTarget(&TripView) && TripView && TripView->Kind == ELDObjectiveKind::Arena) { ArenaTrip = TripView; }
+    }
+    const bool bBossBypassed = C.Boss && ArenaTrip && !ArenaTrip->ContainsFoot(C.Boss->FootCm)
+        && C.Distance(C.Boss->FootCm) > C.BossReachCm;
     if (State.bRecovering && !C.Threats.IsEmpty())
     {
         Body(DisengageBody(C));
@@ -5427,8 +5534,8 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     // band it carries on, and a recovering body has already disengaged above. #160: an escape that has left the band
     // walks on to its place while the Boss stays in sight; turning back at the band's edge sent a new order on every
     // decision, flipping between the escape and the errand that led back toward the Boss.
-    const bool bInBossBand = C.Boss && C.Distance(C.Boss->FootCm) <= C.BossBandCm;
-    if (C.Boss && !State.bRecovering && C.BossFightReady())
+    const bool bInBossBand = C.Boss && C.Distance(C.Boss->FootCm) <= C.BossBandCm && !bBossBypassed;
+    if (C.Boss && !State.bRecovering && C.BossFightReady() && !bBossBypassed)
     {
         EndVisit(State, false);
         State.bEscapingBoss = false;
@@ -5462,8 +5569,9 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
             return Finish(EMode::Engage, EReason::EngageTarget);
         }
         // A rival it would not fight that is stronger on both health bars is stepped away from, also out of a camp
-        // fight: staying in its reach only feeds it a kill.
-        if (StrongerRival(C))
+        // fight: staying in its reach only feeds it a kill. Review1-C: a nearly finished camp member is left only for one
+        // already in attack range.
+        if (StrongerRival(C, FinishingCamp(C) ? C.AttackRangeCm : -1.))
         {
             EndVisit(State);
             Body(DisengageBody(C));

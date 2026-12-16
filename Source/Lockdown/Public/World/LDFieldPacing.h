@@ -292,6 +292,8 @@ struct LOCKDOWN_API FLDObjectiveState
     // Field progress T at which each timed segment starts (MATCH.FieldSegmentSec).
     TArray<int64> SegmentStartsMs;
     int64 StartMs = 0, AnnounceLeadMs = 0, FlagWindowMs = 0, FlagSprayMs = 0, ArenaMs = 0, EscortMs = 0;
+    // Review1-C: how long the open arena admits entrants before its last survivor may settle it (OBJECTIVE.ArenaMinOpenSec).
+    int64 ArenaMinOpenMs = 0;
     double FlagRadiusCm = 0, ArenaRadiusCm = 0;
     TArray<LDFieldPacing::FPoint> MiniFlags;
     FVector ArenaCentreCm = FVector::ZeroVector;

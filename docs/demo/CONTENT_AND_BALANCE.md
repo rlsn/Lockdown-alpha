@@ -155,12 +155,12 @@
 
 - **等级曲线**：`XP.BaseToNext` 110、`IncreasePerLevel` 43、`SteepExtraPerLevel` 49、`TailExtraPerLevel` 602，按原曲线形状整体放大到 L16 = 9,000 XP（原 7,365）。累计阈值 L1–L16：
   0、110、263、459、698、980、1,305、1,673、2,084、2,538、3,084、3,722、4,452、5,876、7,392、9,000。
-- **野怪阶段经验** `CAMP.GrowthRewardXPRatioPerStage` 0.25 → 0.15；个人委托奖励随之下调（F2 大野 326 / 中野 195，F3 427 / 256）。
+- **野怪阶段经验** `CAMP.GrowthRewardXPRatioPerStage` 0.25 → 0.15（Review1-C 再降到 0.12）；个人委托奖励随之下调（Phase 2D：F2 大野 326 / 中野 195，F3 427 / 256；Review1-C：F2 306 / 183，F3 387 / 232）。
 - **满级溢出阶梯**：`GROWTH.MaxLevelPoints` 1、`MaxLevelPointsXP` 1,500、`MaxLevelPointsXPStep` 1,500：第 k 个溢出点比上一个多需 1,500 × k XP（累计 1,500、4,500、9,000……）。
   AI 对满级后 1 属性点的估值改读独立参数 `AI.MaxLevelPointXP`（750），不随玩家阶梯变化（`LDOpponentPolicy::PointValueXP`）。
-- **饥饿猎场**：`CAMP.ActivePerSegment` 32、`ActiveHotspotShare` 0.4、`ActiveMinHigh` 4、`ActiveQuadrantUpper` / `ActiveQuadrantLower` 各 1、`HotspotSmokeLeadSec` 15。热点为当段小旗点或擂台旗杆；名册不足 32 座时全开。
+- **饥饿猎场**：`CAMP.ActivePerSegment` 32、`ActiveHotspotShare` 0.4、`ActiveMinHigh` 4、`ActiveQuadrantUpper` / `ActiveQuadrantLower` 各 1（Review1-C：`ActiveQuadrantLower` 2）、`HotspotSmokeLeadSec` 15。热点为当段小旗点或擂台旗杆；名册不足 32 座时全开。
 - **事件头奖**：小旗 `OBJECTIVE.FlagPoints` 2 + `FlagRewardXP` 220、弹 `FlagOrbs` 2 颗；擂台擂主沿用「3 + 每满 2 人 +1」再夹在 `ArenaPointsMin`–`ArenaPointsMax`（5–7）、`ArenaRewardXP` 400，
-  达标参与者（圈内对圈内对手至少 `ArenaFloorDamage` 1 点伤害，阈值为占位）保底 `ArenaFloorPoints` 2；黑箱押运 `EscortPoints` 4 + `EscortRewardXP` 550、`EscortOrbs` 3；
+  达标参与者（圈内对圈内对手至少 `ArenaFloorDamage` 点伤害；Phase 2D 占位 1，Review1-C 校准为 180）保底 `ArenaFloorPoints` 2；黑箱押运 `EscortPoints` 4 + `EscortRewardXP` 550、`EscortOrbs` 3；
   画饼老板 `reward_xp` 800 + `REWARD.BossStatPoints` 2 点（不再五维各加），`BOSS.OrbDelaySec` 1.2 s 后爆 `BOSS.Orbs` 4 颗，每人限捡 `BOSS.OrbPickLimit` 2；
   天降外卖 `AIRDROP.RewardXP` / `RewardXPF2` / `RewardXPF3` 220 / 380 / 550 + 2 点、`AIRDROP.Momentum` 80（满劲）、`MoveSpeedSec` 8。
   属性回血球 `ORB.PointOrbPoints` 1、散布半径 `ORB.ScatterRadiusCm` 300（占位）；回血量与寿命沿用清营回复球。
@@ -172,7 +172,7 @@
 
 ### Phase 2B 三幕心流（2026-12-16）
 - **F1 双点小旗**：数值不变（`OBJECTIVE.FlagPoints` 2 + `FlagRewardXP` 220、`FlagOrbs` 2），两面各自结算。
-- **F2 擂台战意** `OBJECTIVE.ArenaCooldownHaste` 0.2：圈内学会技能冷却 ÷ 1.2（按急速解读「加快 20%」，即约 −16.7% 时长；技术下限与 `SKILL.*MinReuseSec` 兜底）。参与保底阈值仍为 `ArenaFloorDamage` 1 点圈内对圈内伤害（方案未给数，沿用 2D 占位）。
+- **F2 擂台战意** `OBJECTIVE.ArenaCooldownHaste` 0.2：圈内学会技能冷却 ÷ 1.2（按急速解读「加快 20%」，即约 −16.7% 时长；技术下限与 `SKILL.*MinReuseSec` 兜底）。参与保底阈值 `ArenaFloorDamage`：2B 沿用 2D 占位 1 点，Review1-C 校准为 180 点圈内对圈内伤害。
 - **冷区肥柜** `EXPLORE.ColdLockerRewardXP` 550、`ColdLockerPoints` 2（方案未给数，取外卖最高档 550 XP + 2 点；读条与停留沿用快递柜）。
 - **F3 违禁黑箱押运** `OBJECTIVE.EscortSec` 55（Review1-B，原 45）、卸货口路长 `EscortDockMinCm` / `EscortDockMaxCm` 4000 / 5500、双路线间距 `EscortRouteSeparationCm` 400（占位）；读条、口子半径、拾取半径沿用 `TURF.DeliverSec` 2.5、`DeliveryRadiusCm` 250、`PickupRadiusCm` 150；奖励 4 点 + 550 XP + 3 颗球；超时碎裂不发头奖，只在箱子最后位置爆 `OBJECTIVE.EscortExpireOrbs` 2 颗球（Review1-B）。
 - **休整弹簧假人** `REST.DummyMinCm` / `DummyMaxCm` 300 / 1200、`DummyResetSec` 1.5；判圈半径用 `TURF.DeliveryRadiusCm` 250。
@@ -202,6 +202,20 @@
 - **行进中遇堵切路** `AI.RouteSwitchBacktrackCm` 800：取代原「分岔口 + 300 cm」的起跑锁死；还没走过分岔口 8 m（窄桥不可逆段）且主路前方被堵就切北坡。
 - **F3**：`OBJECTIVE.EscortSec` 55；超时碎裂 `OBJECTIVE.EscortExpireOrbs` 2 颗属性回血球（不发 4 点与 550 XP）；卸货口外推 `EscortDockPushMinCm` / `EscortDockPushMaxCm` 80 / 200、步长 `EscortDockPushStepCm` 40（步长为执行者取值，方案未给）、街心净空 `EscortDockCoreClearCm` 140；绕点找不到第二条路线时用路线格网判定。
 - 推导与判定未改 L_Demo；实机结果见对应遥测报告。
+
+### Review1-C 2D 经济调优包、逆风追赶、F2 擂台与断粮修复（2026-12-16，用户拍板）
+- **错峰解锁** `CAMP.EliteOpenSegment` 2 → 3：F2 只开准大野，大野点位在 F2 仍按准中野替身出战，F3 与远古同开；F2 因此没有大野挂牌，个人委托的大野路线在 F2 无营可派、按既有规则作废（只剩中野路线），F3 照常。
+- **四象限保底** `CAMP.ActiveQuadrantLower` 1 → 2：有小野点位的象限先保 1 座小野、再保 1 座准中野（`LDCampActivation::Plan`）。
+- **经验**：`CAMP.GrowthRewardXPRatioPerStage` 0.15 → 0.12；高阶野怪单只 `reward_xp` 准大野 150 → 125、大野 450 → 360、远古 810 → 650；`AI.XPBonus` 0.38 → 0.22；
+  击杀选手 `REWARD.PlayerXP.Base` 70 → 95、`PerLevel` 20 → 28；助攻 `REWARD.AssistXPRatio` 0.30 → 0.45。
+- **温和逆风追赶**：落后当前在场选手中位等级（偶数人取中间两人的平均，向下取整的级差）`REWARD.CatchupXPMinLevelGap` 3 级起，自己亲手的野怪击杀（含老板、二手商人）与地图事件 XP 另加
+  `REWARD.CatchupXPRatioPerLevel` 15% / 级（3 级 +15%、4 级 +30%），封顶 `REWARD.CatchupXPRatioMax` 45%；只放大 XP，不额外送属性点或卡牌（升级照常给的点与牌除外），击杀 / 助攻选手不追赶；
+  加成按基础 XP 计，与 `AI.XPBonus` 相加；`LD_REWARD` 行的 `catchup_xp=` 记加成量。属性回血球本身不带 XP，所以拾取它不触发追赶（指令原文「拾取事件属性 / 回血球」按地图事件 XP 解读，待 PO 确认）。
+- **悬赏助攻 XP** `REWARD.BountyAssistXPPerPoint` 95：悬赏助攻者（阵亡前 `BountyAssistWindowSec` 内）另得 赏金池点数 × 95 XP（每层 = `REWARD.PlayerXP.Base`，协调者取值，**待 PO 确认**）。
+- **F2 擂台**：`OBJECTIVE.ArenaMinOpenSec` 12（开笼后 12 s 内不因最后幸存者或空笼提前结算）、`OBJECTIVE.ArenaFloorDamage` 1 → 180。
+- **AI**：`AI.LeaderHuntMaxLevelGap` 2 → 5；`AI.ArenaStayCapSec` 18（擂台期望留圈上限）、`AI.ArenaOutmatchMaxHPRatio` 1.6（笼外只被血量上限高于自己 1.6 倍的圈内对手劝退）、
+  `AI.CampFinishHPRatio` 0.35、`AI.BehindCampReserveHPRatio` 0.05、`AI.OpenWeakTargetHPRatio` 0.7（规则见 [对手 AI](../systems/OPPONENT_AI.md)）。
+- 以上未实机验证（遥测结果见对应报告）。
 
 ### Phase 2F 终局 AI 参数（2026-12-16）
 - **打断底牌解禁**：`AI.ReserveReleaseHPRatio` 0.3（方案批准值：残血 <30%）、可斩杀目标 `AI.ReserveExecuteHPRatio` 0.25（方案未给数，按可见血量占比，占位）。

@@ -10,6 +10,7 @@
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDevelopmentDirector.h"
+#include "Development/LDGrowthDirector.h"
 #include "Engine/World.h"
 #include "Evaluation/LDEvaluationPolicy.h"
 #include "Framework/LDDemoEntry.h"
@@ -860,6 +861,8 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     // The opening rest R0 starts at the match start; the drawn plan waits OpeningPickAfterMs into it.
     Me.OpeningPickAtMs = Public.StartedAtMs + OpeningPickAfterMs;
     Me.Commission = Own.Pacing.Commission;
+    // Review1-C: the own place below the median level, the same the server's catch-up XP reads.
+    Me.LevelsBehind = Mode.Growth ? Mode.Growth->LevelsBehindMedian(Me.ContenderId) : 0;
     if (Own.LifePhase == ELDLifePhase::Dead) { return true; }
     if (Reads.Combat.Generation != Generation || Reads.Combat.Life != Own.Life
         || !LDOpponentFrame::ReadOwnCombat(Reads.Combat, NowMs, Me, Error))

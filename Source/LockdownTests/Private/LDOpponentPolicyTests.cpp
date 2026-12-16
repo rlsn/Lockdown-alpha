@@ -1006,9 +1006,25 @@ bool RunPickFights(FAutomationTestBase& Test)
     bool bGood = Expect(Test, TEXT("A rival with more health now but a smaller pool is neither fought nor fled"), Decide(Frame),
         EMode::Farm, EBody::MoveGround, TEXT("l1"));
     Frame.Units[0].MaxHpP2 = Frame.Self.MaxHpP2 * 2;
+    Frame.Units[0].HpP2 = Frame.Units[0].MaxHpP2.GetValue() * 9 / 10;
     auto Decision = Decide(Frame);
     bGood &= Expect(Test, TEXT("A rival stronger on both health bars is stepped away from"), Decision, EMode::Disengage,
         EBody::MoveGround) && Test.TestTrue(TEXT("Avoid reason"), Decision.Reason == ELDOpponentReason::AvoidStronger);
+    // Review1-C 围猎: the same pool at most AI.OpenWeakTargetHPRatio (70%) of its health, the trending leader, or a rival
+    // already fighting a third contender is no stronger rival to flee.
+    {
+        auto Worn = Frame;
+        Worn.Units[0].HpP2 = Worn.Units[0].MaxHpP2.GetValue() * 6 / 10;
+        bGood &= Test.TestTrue(TEXT("A big pool at 60% of its health is not fled"), Worn.Units[0].HpP2.GetValue() > SelfHp
+            && Decide(Worn).Reason != ELDOpponentReason::AvoidStronger);
+        auto Leader = Frame;
+        Leader.Public.Leader = Leader.Units[0].ContenderId;
+        Leader.Public.LeaderLevel = 6;
+        bGood &= Test.TestTrue(TEXT("The trending leader is not fled"), Decide(Leader).Reason != ELDOpponentReason::AvoidStronger);
+        auto Brawl = Frame;
+        Brawl.Units.Add(Unit(3, ELDOpponentUnitKind::Contender, 400, 150));
+        bGood &= Test.TestTrue(TEXT("A rival fighting a third contender is not fled"), Decide(Brawl).Reason != ELDOpponentReason::AvoidStronger);
+    }
     Frame.Units[0].FootCm = FVector(1000, 0, 0);
     bGood &= Expect(Test, TEXT("A stronger rival beyond the acquisition radius does not divert farming"), Decide(Frame),
         EMode::Farm, EBody::MoveGround, TEXT("l1"));
@@ -2500,18 +2516,70 @@ bool RunObjective(FAutomationTestBase& Test)
     FLDOpponentPolicyState Drop;
     bGood &= Test.TestTrue(TEXT("A drop about to land pays more per second than holding the arena"),
         LDOpponentPolicy::Decide(Frame, C, Drop).Reason == ELDOpponentReason::ContestAirdrop);
-    // L1 (a point is 110 / 3 XP): a first-field drop is 220 XP + 2 points (~293 XP) in 10 s. With no rivals visible, the
-    // arena is 400 XP + the two-entrant 3 + 1 points held to the Phase 2D floor of 5 (~583 XP): the break-even is ~19.9 s.
+    // Review1-C: the arena adds its 2-point 参与保底 and caps the expected stay at AI.ArenaStayCapSec (18 s). L1 (a point is
+    // 110 / 3 XP): 400 XP + the two-entrant 5 points and the 2 floor points (~657 XP) over the walk plus at most 18 s, against
+    // a first-field drop of 220 XP + 2 points (~293 XP) in 10 s (break-even ~22.4 s).
+    bGood &= Test.TestEqual(TEXT("The approved arena stay cap is 18 s"), C.Get().Parameters.AI.ArenaStayCapMs, int64(18000));
     Frame.Self.Level = 1;
     Frame.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 10000;
-    Frame.Public.Objectives[0].ClosesAtT = Frame.Public.FieldNowMs + 21000;
+    Frame.Public.Objectives[0].ClosesAtT = Frame.Public.FieldNowMs + 60000;
     FLDOpponentPolicyState Patient;
-    bGood &= Test.TestTrue(TEXT("The two-entrant estimate loses to the drop with 21 s left"),
-        LDOpponentPolicy::Decide(Frame, C, Patient).Reason == ELDOpponentReason::ContestAirdrop);
-    Frame.Public.Objectives[0].ClosesAtT = Frame.Public.FieldNowMs + 18500;
-    FLDOpponentPolicyState Urgent;
-    bGood &= Test.TestTrue(TEXT("The same prize wins with 18.5 s left"),
-        LDOpponentPolicy::Decide(Frame, C, Urgent).Reason == ELDOpponentReason::ContestObjective);
+    bGood &= Test.TestTrue(TEXT("With a minute left the capped stay beside the cage still beats the drop"),
+        LDOpponentPolicy::Decide(Frame, C, Patient).Reason == ELDOpponentReason::ContestObjective);
+    auto Remote = Frame;
+    Remote.Self.FootCm = FVector(0, -4000, 0);
+    Remote.POIs.Last().FootCm = FVector(0, -3600, 0);
+    FLDOpponentPolicyState Distant;
+    bGood &= Test.TestTrue(TEXT("A long walk to the cage loses to a drop landing beside the body"),
+        LDOpponentPolicy::Decide(Remote, C, Distant).Reason == ELDOpponentReason::ContestAirdrop);
+    // Outside the cage only a rival whose pool is above 1.6x the own turns the body away (the own health is above the line).
+    auto Watched = Frame;
+    Watched.Public.AirdropPOI = NAME_None;
+    Watched.Units = {Unit(2, ELDOpponentUnitKind::Contender, 0, 3200)};
+    Watched.Units[0].MaxHpP2 = Watched.Self.MaxHpP2 * 3 / 2;
+    Watched.Units[0].HpP2 = Watched.Units[0].MaxHpP2;
+    FLDOpponentPolicyState Bold;
+    bGood &= Test.TestTrue(TEXT("A rival inside with more health now and a 1.5x pool does not turn the body away"),
+        LDOpponentPolicy::Decide(Watched, C, Bold).Reason == ELDOpponentReason::ContestObjective);
+    Watched.Units[0].MaxHpP2 = Watched.Self.MaxHpP2 * 17 / 10;
+    Watched.Units[0].HpP2 = Watched.Units[0].MaxHpP2;
+    FLDOpponentPolicyState Wary;
+    bGood &= Test.TestTrue(TEXT("A 1.7x pool inside does"), LDOpponentPolicy::Decide(Watched, C, Wary).Reason != ELDOpponentReason::ContestObjective);
+    // The cold-zone locker is the far end's choice: a body bound for the cage keeps to it while the locker is farther.
+    auto Cold = Frame;
+    Cold.Public.AirdropPOI = NAME_None;
+    FLDOpponentPOI& Locker = Cold.POIs.Add_GetRef(POI(TEXT("locker_cold"), ELDOpponentPOIKind::Locker, 0, -1500));
+    Locker.bColdLocker = true;
+    FLDOpponentPolicyState Bound;
+    bGood &= Test.TestTrue(TEXT("A far cold locker does not pull a body bound for the cage"),
+        LDOpponentPolicy::Decide(Cold, C, Bound).Reason == ELDOpponentReason::ContestObjective);
+    Cold.Self.FootCm = FVector(0, 300, 0);
+    FLDOpponentPolicyState Corner;
+    bGood &= Test.TestTrue(TEXT("Nearer the locker than the cage, the body takes the locker"),
+        LDOpponentPolicy::Decide(Cold, C, Corner).Reason == ELDOpponentReason::OpenLocker);
+    Cold.Units = {Unit(2, ELDOpponentUnitKind::Contender, 0, -1400), Unit(3, ELDOpponentUnitKind::Contender, 100, -1450)};
+    for (FLDOpponentUnit& Each : Cold.Units) { Each.bProtected = true; }
+    FLDOpponentPolicyState Raced;
+    bGood &= Test.TestTrue(TEXT("Two rivals nearer the locker divide its rate: the body goes for the cage"),
+        LDOpponentPolicy::Decide(Cold, C, Raced).Reason == ELDOpponentReason::ContestObjective);
+    // A Boss outside the cage that is not upon the body (beyond its own attack range) does not stop the trip to the arena.
+    auto Trip = Frame;
+    Trip.Public.AirdropPOI = NAME_None;
+    FLDOpponentUnit Boss = Unit(7, ELDOpponentUnitKind::CampMember, 400, 1500, *C.Get().Boss.Id);
+    Boss.HpP2 = Boss.MaxHpP2 = 550000;
+    Trip.Units = {Boss};
+    const auto OnTheWay = [&](const FLDOpponentDecisionFrame& At)
+    {
+        FLDOpponentPolicyState Going;
+        Going.Generation = At.Generation;
+        Going.Life = At.Self.Life;
+        Going.Mode = EMode::Objective;
+        return LDOpponentPolicy::Decide(At, C, Going);
+    };
+    bGood &= Test.TestTrue(TEXT("A Boss in its band but out of reach does not stop a body bound for the cage"),
+        OnTheWay(Trip).Reason == ELDOpponentReason::ContestObjective);
+    Trip.Units[0].FootCm = FVector(150, 1500, 0);
+    bGood &= Test.TestTrue(TEXT("A Boss upon the body still does"), OnTheWay(Trip).Reason != ELDOpponentReason::ContestObjective);
     return bGood;
 }
 
@@ -5139,6 +5207,202 @@ bool FLDDemoOpponentFieldActsTest::RunTest(const FString& Parameters)
     FLDOpponentPolicyState After;
     const FLDOpponentDecision Void = LDOpponentPolicy::Decide(Frame, C, After);
     bGood &= TestTrue(TEXT("An expired box draws nobody"), Void.Reason != ELDOpponentReason::TakeEmblem && Void.Reason != ELDOpponentReason::CarryEmblem);
+    return bGood;
+}
+
+// Review1-C 押运优先 (Review1-B telemetry: no F3 box reached its dock in three matches; the carriers stopped to fight a tethered
+// partner, kept an old target, retreated on low health, detoured for recovery orbs and dashed out of the dock mid-read): the
+// own black box goes to the dock before all of those, and a carrier reading in the dock only dodges where it stays inside.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentEscortCarrierTest, "Lockdown.Rules.DemoOpponentPolicy.EscortCarrier",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentEscortCarrierTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    using EBody = ELDOpponentBodyKind;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    WithoutCamps(Base);
+    Base.Self.FootCm = FVector(500, -500, 0);
+    Base.Public.FieldNowMs = 520000;
+    FLDObjectiveView& Box = Base.Public.Objectives.AddDefaulted_GetRef();
+    Box.Serial = 3;
+    Box.Kind = ELDObjectiveKind::Escort;
+    Box.Phase = ELDObjectivePhase::Open;
+    Box.AnchorId = TEXT("locker_dock");
+    Box.CentreCm = FVector(-2500, -2500, 0);
+    Box.RadiusCm = 250.f;
+    Box.SprayNeedMs = C.Get().Parameters.TurfDeliverMs;
+    Box.OriginCm = FVector::ZeroVector;
+    Box.Carrier = Base.Self.ContenderId;
+    Box.BoxCm = Base.Self.FootCm;
+    Box.BoxExpireAtMs = Base.Public.NowMs + C.Get().Parameters.Objective.EscortMs;
+    Box.ClosesAtT = Base.Public.FieldNowMs + C.Get().Parameters.Objective.EscortMs;
+    const auto Carries = [&C](const FLDOpponentDecisionFrame& Frame, FLDOpponentPolicyState State = FLDOpponentPolicyState())
+    {
+        const FLDOpponentDecision Decision = LDOpponentPolicy::Decide(Frame, C, State);
+        return Decision.Reason == ELDOpponentReason::CarryEmblem && Decision.Body.Kind == ELDOpponentBodyKind::MoveGround;
+    };
+    bool bGood = TestTrue(TEXT("The plain carrier walks the box to the dock"), Carries(Base));
+
+    auto Tied = Base;
+    const FLDOpponentUnit Partner = Unit(2, ELDOpponentUnitKind::Contender, 800, -500);
+    Tied.Units = {Partner};
+    Tied.Public.Daily = ELDDailyModifier::Tether;
+    FLDDailyTetherView Rope;
+    Rope.A = Partner.ContenderId;
+    Rope.B = Tied.Self.ContenderId;
+    Rope.EndsAtMs = Tied.Public.NowMs + 8000;
+    Rope.LengthCm = 600.f;
+    Tied.Public.Tethers = {Rope};
+    bGood &= TestTrue(TEXT("Tied to a visible partner, the carrier drags it along to the dock instead of fighting it"), Carries(Tied));
+
+    auto Hurt = Base;
+    Hurt.Self.HpP2 = Hurt.Self.MaxHpP2 / 5;
+    Hurt.Units = {Unit(2, ELDOpponentUnitKind::Contender, 1600, -500)};
+    bGood &= TestTrue(TEXT("Below the retreat line with a rival in sight, the carrier still carries"), Carries(Hurt));
+
+    auto Old = Base;
+    Old.Units = {Unit(2, ELDOpponentUnitKind::Contender, 700, -500)};
+    Old.Units[0].HpP2 = 1;
+    FLDOpponentPolicyState Fighting;
+    Fighting.Generation = Old.Generation;
+    Fighting.Life = Old.Self.Life;
+    Fighting.TargetHandle = Old.Units[0].Handle;
+    Fighting.TargetEpoch = Old.Units[0].Epoch;
+    Fighting.TargetEngagedAtMs = Old.Public.NowMs - 100;
+    bGood &= TestTrue(TEXT("An old fight (even a nearly dead rival in reach) does not hold the carrier"), Carries(Old, Fighting));
+
+    auto Orb = Base;
+    Orb.Self.HpP2 = Orb.Self.MaxHpP2 * 6 / 10;
+    Orb.POIs.Add(POI(TEXT("orb_clear"), ELDOpponentPOIKind::RecoveryOrb, 700, -300));
+    bGood &= TestTrue(TEXT("A recovery orb beside the carrier does not pull it off the walk"), Carries(Orb));
+
+    // In the dock, reading: a telegraph on the foot with the dash ready is taken rather than dashed out of the dock.
+    auto Dock = Base;
+    Dock.Self.FootCm = Box.CentreCm;
+    Dock.Public.Objectives[0].BoxCm = Box.CentreCm;
+    Dock.Public.Objectives[0].DeliverDueAtMs = Dock.Public.NowMs + 1500;
+    FLDOpponentSource Dash;
+    Dash.Slot = ELDOpponentSourceSlot::Dash;
+    Dash.DefinitionId = TEXT("innate_dash");
+    Dash.bReady = true;
+    Dash.RangeCm = 450;
+    Dock.Self.Sources = {Dash};
+    FLDOpponentWarning Disc;
+    // A warning whose stable dodge roll (AI.DodgeChance) passes for this body, so the street check below shows a dodge.
+    for (uint32 Salt = 1; Salt < 256; ++Salt)
+    {
+        Disc.Handle = FGuid(0xF4, 0, 0, Salt);
+        if (int64(HashCombine(GetTypeHash(Disc.Handle), GetTypeHash(Dock.Self.ContenderId)) % 10000) < C.Get().Parameters.AI.DodgeChanceBp) { break; }
+    }
+    Disc.CentreCm = Box.CentreCm + FVector(-50, 0, 0);
+    Disc.RadiusCm = 200;
+    Disc.RemainingMs = 300;
+    Dock.Warnings = {Disc};
+    FLDOpponentPolicyState Reading;
+    const FLDOpponentDecision Stay = LDOpponentPolicy::Decide(Dock, C, Reading);
+    bGood &= TestTrue(FString::Printf(TEXT("A reading carrier does not dash out of its dock (body %u)"), uint8(Stay.Body.Kind)),
+        !(Stay.Body.Kind == EBody::Activate && Stay.Body.Source == ELDOpponentSourceSlot::Dash));
+    auto Street = Dock;
+    Street.Self.FootCm = FVector(500, -500, 0);
+    Street.Public.Objectives[0].BoxCm = Street.Self.FootCm;
+    Street.Public.Objectives[0].DeliverDueAtMs = 0;
+    Street.Warnings[0].CentreCm = Street.Self.FootCm + FVector(-50, 0, 0);
+    FLDOpponentPolicyState Walking;
+    const FLDOpponentDecision Dodge = LDOpponentPolicy::Decide(Street, C, Walking);
+    bGood &= TestTrue(TEXT("On the street the carrier still dodges"), Dodge.Body.Kind == EBody::Activate
+        && Dodge.Body.Source == ELDOpponentSourceSlot::Dash);
+    return bGood;
+}
+
+// Review1-C 断粮死锁 (OPPONENT_AI.md「营地」): the Mid tier waits for no level (its cost estimate decides); with no ordinary camp
+// feasible a body far below the median lowers its Low/Mid reserve to AI.BehindCampReserveHPRatio; a camp member under
+// AI.CampFinishHPRatio of its health is finished before a rival at the sight's edge sends the body away.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCampFloorTest, "Lockdown.Rules.DemoOpponentPolicy.CampFloor",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentCampFloorTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    using EMode = ELDOpponentMode;
+    using EBody = ELDOpponentBodyKind;
+    const FLDDemoAIParameters& AI = C.Get().Parameters.AI;
+    bool bGood = TestTrue(TEXT("Approved: a 5% catch-up reserve, the 35% camp finish and a hunt gap of 5 levels"),
+        AI.BehindCampReserveHPBp == 500 && AI.CampFinishHPBp == 3500 && AI.LeaderHuntMaxLevelGap == 5);
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame, FLDOpponentPolicyState State = FLDOpponentPolicyState())
+    { return LDOpponentPolicy::Decide(Frame, C, State); };
+
+    // A level-1 body strong enough for a Mid camp takes it: no level lock, only the estimate.
+    auto Mid = Base;
+    WithoutCamps(Mid);
+    Mid.POIs.Add(POI(TEXT("m1"), ELDOpponentPOIKind::Camp, 1500, 0, TEXT("monster_rider"), ELDDemoCampTier::Mid));
+    if (!ProjectLevel(*this, C, 10, Mid.Self.Attributes)) { return false; }
+    Mid.Self.HpP2 = Mid.Self.MaxHpP2 = Mid.Self.Attributes.MaxHPP2;
+    bGood &= Expect(*this, TEXT("A level-1 body that can clear the Mid camp goes for it"), Decide(Mid), EMode::Farm, EBody::MoveGround,
+        TEXT("m1"));
+
+    // The Low reserve: at 14% of the health left after the worst Low clear, the ordinary 15% reserve refuses every camp.
+    auto Low = Base;
+    Low.POIs.RemoveAll([](const FLDOpponentPOI& Place) { return Place.Kind == ELDOpponentPOIKind::Camp && Place.Tier != ELDDemoCampTier::Low; });
+    FLDCampCostInput Full;
+    Full.CurrentHpP2 = Full.MaxHpP2 = Low.Self.MaxHpP2;
+    Full.Attributes = Low.Self.Attributes;
+    Full.EngagementBudgetMs = AI.EngagementBudgetMs;
+    int64 Loss = 0;
+    for (const FLDDemoMonsterDefinition& Species : C.Get().Monsters)
+    {
+        if (Species.Tier != ELDDemoCampTier::Low) { continue; }
+        const FLDCampCostEstimate Cost = LDOpponentPolicy::EstimateSpeciesCost(Full, Low.Self, Species, 0, 10000, C);
+        Loss = FMath::Max(Loss, Cost.DamageTakenP2);
+    }
+    Low.Self.HpP2 = Loss + Low.Self.MaxHpP2 * 14 / 100;
+    bGood &= TestTrue(TEXT("The fixture body stands above the retreat line"), Loss > 0 && Low.Self.HpP2 < Low.Self.MaxHpP2
+        && Low.Self.HpP2 * 10000 >= Low.Self.MaxHpP2 * AI.RetreatHPBp);
+    bGood &= TestTrue(TEXT("Level with the field, no camp fits the ordinary reserve"), Decide(Low).Mode != EMode::Farm);
+    Low.Self.LevelsBehind = 2;
+    bGood &= TestTrue(TEXT("Two levels behind still is not enough"), Decide(Low).Mode != EMode::Farm);
+    Low.Self.LevelsBehind = 3;
+    bGood &= Expect(*this, TEXT("Three levels behind the median, the body farms a Low camp at the 5% reserve"), Decide(Low), EMode::Farm,
+        EBody::MoveGround);
+
+    // A nearly finished camp member is not left for a stronger rival at the sight's edge; one in attack range still is.
+    auto Finish = Base;
+    Finish.Self.FootCm = FVector(1900, 0, 0);
+    FLDOpponentUnit Member = Unit(5, ELDOpponentUnitKind::CampMember, 2000, 0, TEXT("monster_scavenger"));
+    Member.MaxHpP2 = 12000;
+    Member.HpP2 = 3600;
+    FLDOpponentUnit Rival = Unit(6, ELDOpponentUnitKind::Contender, 1900, 400);
+    Rival.MaxHpP2 = Finish.Self.MaxHpP2 * 2;
+    Rival.HpP2 = Rival.MaxHpP2.GetValue() * 9 / 10;
+    Finish.Units = {Member, Rival};
+    FLDOpponentPolicyState Visit;
+    Visit.Generation = Finish.Generation;
+    Visit.Life = Finish.Self.Life;
+    Visit.VisitPOI = TEXT("l1");
+    Visit.VisitEngagedAtMs = Finish.Public.NowMs - 1000;
+    Visit.TargetHandle = Member.Handle;
+    Visit.TargetEpoch = Member.Epoch;
+    Visit.TargetEngagedAtMs = Finish.Public.NowMs - 1000;
+    const FLDOpponentDecision Kept = Decide(Finish, Visit);
+    bGood &= TestTrue(FString::Printf(TEXT("At 30%% the member is finished first (mode %u reason %u body %u)"), uint8(Kept.Mode),
+        uint8(Kept.Reason), uint8(Kept.Body.Kind)), Kept.Mode == EMode::Farm && Kept.Reason == ELDOpponentReason::FarmCamp);
+    auto Healthy = Finish;
+    Healthy.Units[0].HpP2 = 9000;
+    bGood &= TestTrue(TEXT("At 75% the stronger rival is stepped away from as before"),
+        Decide(Healthy, Visit).Reason == ELDOpponentReason::AvoidStronger);
+    auto Upon = Finish;
+    Upon.Units[1].FootCm = FVector(1900, 150, 0);
+    bGood &= TestTrue(TEXT("A stronger rival already in attack range is stepped away from"),
+        Decide(Upon, Visit).Reason == ELDOpponentReason::AvoidStronger);
     return bGood;
 }
 

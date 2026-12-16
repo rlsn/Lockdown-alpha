@@ -111,6 +111,7 @@ bool FLDObjectiveState::Begin(const FLDDemoContentParameters& Parameters, TConst
     FlagWindowMs = O.FlagWindowMs;
     FlagSprayMs = O.FlagSprayMs;
     ArenaMs = O.ArenaMs;
+    ArenaMinOpenMs = FMath::Clamp<int64>(O.ArenaMinOpenMs, 0, O.ArenaMs);
     EscortMs = O.EscortMs;
     FlagRadiusCm = LDFieldPacingDetail::Cm(O.FlagRadiusCm);
     ArenaRadiusCm = LDFieldPacingDetail::Cm(O.ArenaRadiusCm);
@@ -185,7 +186,9 @@ int64 FLDObjectiveState::NextDueT(int64 NowT) const
     for (int32 Segment = 0; Segment < FLDTimelineParameters::TimedSegments; ++Segment)
     {
         const int64 Open = SegmentOpensT(Segment);
-        for (const int64 At : {Open - AnnounceLeadMs, Open, SegmentClosesT(Segment)})
+        // Review1-C: the end of the arena's 收人 window is when a last survivor may first settle it.
+        const int64 Door = SegmentKind(Segment) == ELDObjectiveKind::Arena && ArenaMinOpenMs > 0 ? Open + ArenaMinOpenMs : Open;
+        for (const int64 At : {Open - AnnounceLeadMs, Open, Door, SegmentClosesT(Segment)})
         {
             if (At > NowT) { return At; }
         }
@@ -494,6 +497,8 @@ bool FLDObjectiveState::SettleArena(int64 NowT, TConstArrayView<LDFieldPacing::F
             Survivor = Presence.Contender;
         }
         if (ArenaEntrants.IsEmpty() || Inside > 1 || (Inside == 1 && ArenaEntrants.Num() == 1)) { return false; }
+        // Review1-C: the door stays open OBJECTIVE.ArenaMinOpenSec (收人) before a last survivor (or an emptied cage) settles.
+        if (NowT < Arena->OpensAtT + ArenaMinOpenMs) { return false; }
         Arena->Winner = Survivor;
     }
     Arena->Phase = Arena->Winner.IsValid() ? ELDObjectivePhase::Won : ELDObjectivePhase::Expired;

@@ -211,6 +211,12 @@ namespace LDProgression
     // REWARD.LevelGapXP: BaseXP scaled by the clamped level-gap factor, rounded down.
     LOCKDOWN_API ELDGrowthReason LevelGapXP(const FLDDemoContentParameters& Parameters, int64 BaseXP, uint8 KillerLevel,
         uint8 VictimLevel, int64& Out);
+    // Review1-C 温和逆风追赶: how many whole levels Level stands below the median of Levels (the levels of the contenders in
+    // the match, Level's own among them; an even count takes the mean of the middle two); 0 at or above it.
+    LOCKDOWN_API int32 LevelsBehindMedian(uint8 Level, TConstArrayView<uint8> Levels);
+    // The catch-up XP share in bp for a contender LevelsBehind levels below the median: 0 under REWARD.CatchupXPMinLevelGap,
+    // else REWARD.CatchupXPRatioPerLevel for that gap and each level past it, capped at REWARD.CatchupXPRatioMax.
+    LOCKDOWN_API int64 CatchupXPBp(const FLDDemoContentParameters& Parameters, int32 LevelsBehind);
     // REWARD.PlayerXP at the frozen victim level.
     LOCKDOWN_API ELDGrowthReason ContenderKillReward(const FLDDemoContentParameters& Parameters, uint8 MaxLevel,
         uint8 VictimLevel, FRewardAmounts& Out);

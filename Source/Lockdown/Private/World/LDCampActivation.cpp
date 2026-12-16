@@ -120,6 +120,22 @@ void LDCampActivation::Plan(TConstArrayView<FCamp> Camps, const FVector& CentreC
                     // Before Upper/Elite opens the quadrant keeps its strongest camp instead (Ancient first).
                     return LDCampGrowth::TierRank(Camps[A].Tier) > LDCampGrowth::TierRank(Camps[B].Tier);
                 });
+            // Review1-C: a quadrant with a Low camp keeps one Low and then one Mid first, so a body far behind always finds a
+            // camp it can clear in reach; the rest of its lower floor is the weakest left.
+            if (Rules.QuadrantLower > 0 && Here.ContainsByPredicate([&Camps](int32 Index) { return Camps[Index].Tier == ELDDemoCampTier::Low; }))
+            {
+                int32 Floored = 0;
+                for (const int32 Index : Here) { Floored += Out.Active[Index] && IsLower(Camps[Index].Tier) ? 1 : 0; }
+                for (const ELDDemoCampTier Tier : {ELDDemoCampTier::Low, ELDDemoCampTier::Mid})
+                {
+                    if (Floored >= Rules.QuadrantLower) { break; }
+                    if (Here.ContainsByPredicate([&](int32 Index) { return Out.Active[Index] && Camps[Index].Tier == Tier; })) { continue; }
+                    for (const int32 Index : Here)
+                    {
+                        if (Camps[Index].Tier == Tier && Pick(Index)) { ++Floored; break; }
+                    }
+                }
+            }
             Floor(Rules.QuadrantLower, [](ELDDemoCampTier Tier) { return IsLower(Tier); },
                 [&Camps](int32 A, int32 B) { return LDCampGrowth::TierRank(Camps[A].Tier) < LDCampGrowth::TierRank(Camps[B].Tier); });
         }

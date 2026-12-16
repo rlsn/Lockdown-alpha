@@ -75,13 +75,13 @@ bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
     FString Error;
     if (!TestTrue(TEXT("Resolves"), LDFieldCommissions::Resolve(P, Schedule, State, Error) && State.IsActive())) { return false; }
 
-    // Rewards: 225 grown like a camp spawned at the F2 / F3 reveal (stages 3 and 6 at the Phase 2D 15% per stage).
+    // Rewards: 225 grown like a camp spawned at the F2 / F3 reveal (stages 3 and 6 at the Review1-C 12% per stage).
     bGood &= TestTrue(TEXT("No commission in F1 or the final field"), !State.Offers(1) && State.Offers(2) && State.Offers(3)
         && !State.Offers(4) && State.RewardXP(1, ELDCommissionRoute::Elite) == 0);
-    bGood &= TestEqual(TEXT("F2 Elite reward"), State.RewardXP(2, ELDCommissionRoute::Elite), int64(326));
-    bGood &= TestEqual(TEXT("F3 Elite reward"), State.RewardXP(3, ELDCommissionRoute::Elite), int64(427));
-    bGood &= TestEqual(TEXT("F2 Mid reward (60%, floored)"), State.RewardXP(2, ELDCommissionRoute::Mid), int64(195));
-    bGood &= TestEqual(TEXT("F3 Mid reward (60%, floored)"), State.RewardXP(3, ELDCommissionRoute::Mid), int64(256));
+    bGood &= TestEqual(TEXT("F2 Elite reward"), State.RewardXP(2, ELDCommissionRoute::Elite), int64(306));
+    bGood &= TestEqual(TEXT("F3 Elite reward"), State.RewardXP(3, ELDCommissionRoute::Elite), int64(387));
+    bGood &= TestEqual(TEXT("F2 Mid reward (60%, floored)"), State.RewardXP(2, ELDCommissionRoute::Mid), int64(183));
+    bGood &= TestEqual(TEXT("F3 Mid reward (60%, floored)"), State.RewardXP(3, ELDCommissionRoute::Mid), int64(232));
     TSet<uint64> Serials;
     for (uint8 Segment = 2; Segment <= 3; ++Segment)
     {
@@ -144,7 +144,7 @@ bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
     FLDCommissionView View;
     State.View(FGuid(1, 2, 3, 1), View);
     bGood &= TestTrue(TEXT("The owner's view lists its three camps"), View.IsOpen() && View.Camps.Num() == 3 && View.Segment == 2
-        && View.EliteRewardXP == 326 && View.MidRewardXP == 195 && View.EndsAtT == EndAt);
+        && View.EliteRewardXP == 306 && View.MidRewardXP == 183 && View.EndsAtT == EndAt);
     State.View(FGuid(9, 9, 9, 9), View);
     bGood &= TestTrue(TEXT("Nobody else's commission is visible"), View.Segment == 0 && View.Camps.IsEmpty());
 
@@ -159,7 +159,7 @@ bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
         E.OnClear(AElite, A, RevealAt + 1000, Out);
         const FLDCommissionEvent* Done = Last(Out, ELDCommissionEventKind::Complete);
         bGood &= TestTrue(TEXT("A clearing its Elite camp completes the Elite route with the full reward and its serial"),
-            Done && Done->Contender == A && Done->Route == ELDCommissionRoute::Elite && Done->RewardXP == 326 && Done->By == A
+            Done && Done->Contender == A && Done->Route == ELDCommissionRoute::Elite && Done->RewardXP == 306 && Done->By == A
             && Done->Serial == LDFieldCommissions::RewardSerial(2, A0.Seat) && E.Find(A)->Phase == ELDCommissionPhase::Completed);
         Out.Reset();
         E.OnClear(AMid0, A, RevealAt + 2000, Out);
@@ -181,8 +181,8 @@ bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
         Out.Reset();
         S.OnClear(AMid1, A, RevealAt + 2000, Out);
         const FLDCommissionEvent* MidDone = Last(Out, ELDCommissionEventKind::Complete);
-        bGood &= TestTrue(TEXT("A's first own High clear (either camp) completes the Mid route at 195 XP"), MidDone
-            && MidDone->Contender == A && MidDone->Route == ELDCommissionRoute::Mid && MidDone->RewardXP == 195
+        bGood &= TestTrue(TEXT("A's first own High clear (either camp) completes the Mid route at 183 XP"), MidDone
+            && MidDone->Contender == A && MidDone->Route == ELDCommissionRoute::Mid && MidDone->RewardXP == 183
             && MidDone->Serial == LDFieldCommissions::RewardSerial(2, A0.Seat) && S.Find(A)->Phase == ELDCommissionPhase::Completed);
         Out.Reset();
         S.OnClear(AMid0, A, RevealAt + 3000, Out);

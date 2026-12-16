@@ -54,6 +54,9 @@ public:
     bool ReadFinalLevel(const FGuid& ContenderId, uint8& Level, FString& Error) const;
     bool ReadResultBuild(const FGuid& ContenderId, FLDResultBuild& Build, FString& Error) const;
     bool ReadDevRequestCursor(const FGuid& ContenderId,uint64& Next,uint64& Pending,FString& Error) const;
+    // Review1-C 温和逆风追赶: how many whole levels this contender stands below the median level of the roster contenders
+    // still in the match (LDProgression::LevelsBehindMedian); 0 for an unknown contender.
+    int32 LevelsBehindMedian(const FGuid& ContenderId) const;
 #if WITH_DEV_AUTOMATION_TESTS
     // DEV growth fixture (LDDevGrowthFixture.h): queues an XP grant that the next Transactions phase commits through the
     // reward composite without a death fact. Returns a ticket for DevGrantStatus, or 0 with Error when the fixture,
@@ -97,6 +100,9 @@ private:
         int64 BonusStatPoints = 0;
         TArray<ELDCardOfferSource> ExtraOffers;
         int32 PvPKillSegment = INDEX_NONE;
+        // Review1-C 温和逆风追赶: the share is the recipient's own camp kill or map event, so a contender far below the median
+        // level takes the catch-up XP on it (LDProgression::CatchupXPBp).
+        bool bCatchup = false;
 #if WITH_DEV_AUTOMATION_TESTS
         TArray<FName> DevLevelCards;
 #endif

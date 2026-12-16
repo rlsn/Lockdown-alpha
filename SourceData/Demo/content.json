@@ -451,7 +451,8 @@
     "OBJECTIVE.ArenaPointsMin": 5,
     "OBJECTIVE.ArenaPointsMax": 7,
     "OBJECTIVE.ArenaFloorPoints": 2,
-    "OBJECTIVE.ArenaFloorDamage": {"unit": "hp", "value": 1},
+    "OBJECTIVE.ArenaFloorDamage": {"unit": "hp", "value": 180},
+    "OBJECTIVE.ArenaMinOpenSec": {"unit": "s", "value": 12},
     "OBJECTIVE.EscortPoints": 4,
     "OBJECTIVE.EscortRewardXP": 550,
     "OBJECTIVE.EscortOrbs": 3,
@@ -633,13 +634,13 @@
     "CAMP.GrowthStagesPerSegment": 3,
     "CAMP.GrowthMaxStage": 10,
     "CAMP.UpperOpenSegment": 2,
-    "CAMP.EliteOpenSegment": 2,
+    "CAMP.EliteOpenSegment": 3,
     "CAMP.AncientOpenSegment": 3,
     "CAMP.ActivePerSegment": 32,
     "CAMP.ActiveHotspotShare": {"unit": "ratio", "value": 0.4},
     "CAMP.ActiveMinHigh": 4,
     "CAMP.ActiveQuadrantUpper": 1,
-    "CAMP.ActiveQuadrantLower": 1,
+    "CAMP.ActiveQuadrantLower": 2,
     "CAMP.HotspotSmokeLeadSec": {"unit": "s", "value": 15},
     "CAMP.GrowthHPRatioPerStage": {
       "unit": "ratio",
@@ -655,7 +656,7 @@
     },
     "CAMP.GrowthRewardXPRatioPerStage": {
       "unit": "ratio",
-      "value": 0.15
+      "value": 0.12
     },
     "CAMP.ThornsShare": {
       "unit": "ratio",
@@ -1044,14 +1045,18 @@
     "EXPLORE.ColdLockerPoints": 2,
     "XP.BaseToNext": 110,
     "XP.IncreasePerLevel": 43,
-    "REWARD.PlayerXP.Base": 70,
-    "REWARD.PlayerXP.PerLevel": 20,
+    "REWARD.PlayerXP.Base": 95,
+    "REWARD.PlayerXP.PerLevel": 28,
     "REWARD.BountyXP": 150,
     "REWARD.BountyCardOffer": 3,
     "REWARD.BountyPoints": 3,
     "REWARD.BountyMaxPoints": 5,
     "REWARD.BountyAssistWindowSec": {"unit": "s", "value": 8},
     "REWARD.BountyAssistPoints": 2,
+    "REWARD.BountyAssistXPPerPoint": 95,
+    "REWARD.CatchupXPMinLevelGap": 3,
+    "REWARD.CatchupXPRatioPerLevel": {"unit": "ratio", "value": 0.15},
+    "REWARD.CatchupXPRatioMax": {"unit": "ratio", "value": 0.45},
     "REWARD.AssistPoints": 1,
     "REWARD.KillPointsPerSegment": 5,
     "REWARD.BossStatPoints": 2,
@@ -1061,7 +1066,7 @@
     },
     "REWARD.AssistXPRatio": {
       "unit": "ratio",
-      "value": 0.3
+      "value": 0.45
     },
     "REWARD.LevelGapXPStep": {
       "unit": "ratio",
@@ -1134,7 +1139,7 @@
     },
     "AI.CardVocabScore": 2,
     "AI.RecipeScore": 2,
-    "AI.LeaderHuntMaxLevelGap": 2,
+    "AI.LeaderHuntMaxLevelGap": 5,
     "AI.BreakoutChance": {
       "unit": "ratio",
       "value": 1
@@ -1142,7 +1147,7 @@
     "AI.BreakoutCardScore": 5,
     "AI.XPBonus": {
       "unit": "ratio",
-      "value": 0.38
+      "value": 0.22
     },
     "AI.MaxLevelPointXP": 750,
     "AI.CardSkipChance": {
@@ -1180,6 +1185,11 @@
       "value": 300
     },
     "AI.RouteSwitchBacktrackCm": {"unit": "cm", "value": 800},
+    "AI.ArenaStayCapSec": {"unit": "s", "value": 18},
+    "AI.ArenaOutmatchMaxHPRatio": {"unit": "ratio", "value": 1.6},
+    "AI.CampFinishHPRatio": {"unit": "ratio", "value": 0.35},
+    "AI.BehindCampReserveHPRatio": {"unit": "ratio", "value": 0.05},
+    "AI.OpenWeakTargetHPRatio": {"unit": "ratio", "value": 0.7},
     "AI.PulseTurnWindowSec": {
       "unit": "s",
       "value": 1
@@ -6180,7 +6190,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 450,
+        "reward_xp": 360,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6860,7 +6870,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 450,
+        "reward_xp": 360,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6996,7 +7006,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 450,
+        "reward_xp": 360,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -7132,7 +7142,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 810,
+        "reward_xp": 650,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -7268,7 +7278,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 810,
+        "reward_xp": 650,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -7404,7 +7414,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 810,
+        "reward_xp": 650,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -7948,7 +7958,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 150,
+        "reward_xp": 125,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -8084,7 +8094,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 150,
+        "reward_xp": 125,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -8220,7 +8230,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 150,
+        "reward_xp": 125,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0

@@ -459,8 +459,8 @@ bool GrowthTestReadFixture(FAutomationTestBase& Test, TSharedPtr<const FLDDemoCo
         Curve.XPStart == 0 && Curve.XPThresholds == ApprovedThresholds);
     bApproved &= Test.TestTrue(TEXT("Fixture carries MaxLevel 16 and three active slots"),
         Curve.MaxLevel == 16 && Curve.ActiveSlots == 3);
-    bApproved &= Test.TestTrue(TEXT("Fixture carries REWARD.PlayerXP 70 + 20/level and the level-gap factor 12% per level in [0.4, 1.6]"),
-        Tuning.PlayerXPBase == 70 && Tuning.PlayerXPPerLevel == 20 && Tuning.LevelGapXPStepBp == 1200
+    bApproved &= Test.TestTrue(TEXT("Fixture carries REWARD.PlayerXP 95 + 28/level and the level-gap factor 12% per level in [0.4, 1.6]"),
+        Tuning.PlayerXPBase == 95 && Tuning.PlayerXPPerLevel == 28 && Tuning.LevelGapXPStepBp == 1200
         && Tuning.LevelGapXPMinBp == 4000 && Tuning.LevelGapXPMaxBp == 16000);
     bApproved &= Test.TestTrue(TEXT("Fixture carries 3 opening points, 3 per level, 1 per overflow step of 1500 / 3000 / 4500 XP past level 16 and a 4 s safe window"),
         Tuning.OpeningPoints == 3 && Tuning.PointsPerLevel == 3 && Tuning.MaxLevelPoints == 1 && Tuning.MaxLevelPointsXP == 1500
@@ -560,13 +560,13 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     LDProgression::FRewardAmounts Reward;
     bGood &= GrowthTestReason(Test, TEXT("A level 1 contender kill"),
         LDProgression::ContenderKillReward(Approved.Parameters, MaxLevel, 1, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Level 1 contender kill XP"), Reward.XP, int64(70));
+    bGood &= Test.TestEqual(TEXT("Level 1 contender kill XP"), Reward.XP, int64(95));
     bGood &= GrowthTestReason(Test, TEXT("A level 10 contender kill"),
         LDProgression::ContenderKillReward(Approved.Parameters, MaxLevel, 10, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Level 10 contender kill XP"), Reward.XP, int64(250));
+    bGood &= Test.TestEqual(TEXT("Level 10 contender kill XP"), Reward.XP, int64(347));
     bGood &= GrowthTestReason(Test, TEXT("A level 16 contender kill"),
         LDProgression::ContenderKillReward(Approved.Parameters, MaxLevel, 16, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Level 16 contender kill XP"), Reward.XP, int64(370));
+    bGood &= Test.TestEqual(TEXT("Level 16 contender kill XP"), Reward.XP, int64(515));
     // REWARD.LevelGapXP: 12% per level of gap, clamped to [0.4, 1.6], rounded down.
     int64 Scaled = 0;
     const auto Gap = [&](int64 Base, uint8 Killer, uint8 Victim, int64 Expected)
@@ -597,12 +597,12 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     bGood &= Test.TestEqual(TEXT("monster_guardian XP"), Reward.XP, int64(96));
     bGood &= GrowthTestReason(Test, TEXT("A monster_advisor kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_advisor")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_advisor XP"), Reward.XP, int64(450));
-    // #97/#345 camp growth (Phase 2D: 15%): +15% of the base XP per stage that life spawned with, floored.
+    bGood &= Test.TestEqual(TEXT("monster_advisor XP"), Reward.XP, int64(360));
+    // #97/#345 camp growth (Review1-C: 12%): +12% of the base XP per stage that life spawned with, floored.
     for (const auto& [Monster, Stage, XP] : TArray<TTuple<const TCHAR*, uint8, int64>>{
-        {TEXT("monster_scavenger"), 3, 23}, {TEXT("monster_guardian"), 5, 168},
-        {TEXT("monster_advisor"), 10, 1125}, {TEXT("monster_scavenger"), 10, 40},
-        {TEXT("monster_director"), 0, 810}, {TEXT("monster_director"), 6, 1539}, {TEXT("monster_property"), 10, 2025}})
+        {TEXT("monster_scavenger"), 3, 21}, {TEXT("monster_guardian"), 5, 153},
+        {TEXT("monster_advisor"), 10, 792}, {TEXT("monster_scavenger"), 10, 35},
+        {TEXT("monster_director"), 0, 650}, {TEXT("monster_director"), 6, 1118}, {TEXT("monster_property"), 10, 1430}})
     {
         bGood &= GrowthTestReason(Test, FString::Printf(TEXT("A stage %u %s kill"), Stage, Monster),
             LDProgression::MonsterKillReward(*Catalog, FName(Monster), Stage, Reward), ELDGrowthReason::None);
@@ -2093,13 +2093,16 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
     Owed.RewardBasis.NoRewardReason = ELDNoRewardReason::None;
     Owed.OccurredAtMs = StepAtMs + 1;
     const int64 LeaverXPBeforeKill = XP(Leaver);
+    // Review1-C: the leaver's own camp kill carries his catch-up XP when he stands far below the median.
+    const int64 OwedXP = MonsterReward.XP + MonsterReward.XP
+        * LDProgression::CatchupXPBp(Catalog->Get().Parameters, Growth->LevelsBehindMedian(Leaver)) / 10000;
     FLDRewardReceipt Owing;
     if (!RunPhase(ELDCommitPhase::DeathsAndRewards,
         [&](const FLDGameplayWritePermit& Permit) { Owing = Growth->CommitDeathReward(Owed, Permit); return true; }))
     { return false; }
     TestTrue(TEXT("The locked camp kill is granted to the contender who left"),
-        Owing.Outcome == ELDRewardOutcome::Granted && Owing.Recipient == Leaver && Owing.XPDelta == MonsterReward.XP
-        && XP(Leaver) == LeaverXPBeforeKill + MonsterReward.XP);
+        Owing.Outcome == ELDRewardOutcome::Granted && Owing.Recipient == Leaver && Owing.XPDelta == OwedXP
+        && XP(Leaver) == LeaverXPBeforeKill + OwedXP);
     TestTrue(TEXT("The kill raised his level, and no Combat record was made for a body he no longer has"),
         Owing.LevelAfter > Owing.LevelBefore && Development->FindBuild(Leaver)->Level == Owing.LevelAfter
         && !Driver->Records.Contains(Leaver));
@@ -2108,8 +2111,8 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
         [&](const FLDGameplayWritePermit& Permit) { Retried = Growth->CommitDeathReward(Owed, Permit); return true; }))
     { return false; }
     TestTrue(TEXT("The retried fact answers with the original receipt and pays nothing again"),
-        Retried.Outcome == ELDRewardOutcome::Granted && Retried.XPDelta == MonsterReward.XP
-        && XP(Leaver) == LeaverXPBeforeKill + MonsterReward.XP);
+        Retried.Outcome == ELDRewardOutcome::Granted && Retried.XPDelta == OwedXP
+        && XP(Leaver) == LeaverXPBeforeKill + OwedXP);
 
     FLDDevTestCommand Research = Command(Gen, 1, 28, ELDDevTestOp::ApplyResearchBuild, 0);
     Research.ResearchBuild = LDResearch::Capture(*Development->FindBuild(Tester), *Development->FindProgression(Tester));
@@ -2425,6 +2428,78 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Kills three to five of a segment pay one stat point each and the sixth pays none"),
         PointSteps == TArray<int64>({1, 2, 3, 3}));
 
+    // Review1-C: a bounty assister also takes REWARD.BountyAssistXPPerPoint for every point of the victim's bounty pool.
+    World->Tick(LEVELTICK_TimeOnly, .025f);
+    TestTrue(TEXT("The approved bounty assist XP is 95 per pool point"), Tuning.BountyAssistXPPerPoint == 95);
+    FLDCommittedDeath Hunted = ContenderDeath(13, {A1, A2});
+    Hunted.BountyAssisters = {A1};
+    Mode->BountyDeaths.Add(Hunted.Key);
+    Mode->BountyPools.Add(Hunted.Key, 4);
+    const int64 HuntPool = Mode->BountyPointsOf(Hunted.Key);
+    const int64 A1BeforeHunt = XP(A1), A2BeforeHunt = XP(A2), A1PointsBeforeHunt = Development->FindBuild(A1)->AwardedPoints;
+    FLDRewardReceipt HuntReceipt;
+    if (!Settle(Hunted, HuntReceipt)) { return false; }
+    TestTrue(FString::Printf(TEXT("The bounty assister takes %lld XP more than the plain assister (pool %lld)"),
+        HuntPool * Tuning.BountyAssistXPPerPoint, HuntPool), HuntReceipt.Outcome == ELDRewardOutcome::Granted && HuntPool > 0
+        && HuntReceipt.Assists.Num() == 2
+        && HuntReceipt.Assists[0].XPDelta - HuntReceipt.Assists[1].XPDelta == HuntPool * Tuning.BountyAssistXPPerPoint
+        && XP(A1) - A1BeforeHunt == HuntReceipt.Assists[0].XPDelta && XP(A2) - A2BeforeHunt == HuntReceipt.Assists[1].XPDelta
+        && Development->FindBuild(A1)->AwardedPoints - A1PointsBeforeHunt >= Tuning.AssistPoints + Tuning.BountyAssistPoints);
+
+    // Review1-C 温和逆风追赶: the median and the approved steps.
+    TestTrue(TEXT("The approved catch-up: from 3 levels behind, +15% per level, capped at +45%"),
+        Tuning.CatchupXPMinLevelGap == 3 && Tuning.CatchupXPRatioPerLevelBp == 1500 && Tuning.CatchupXPRatioMaxBp == 4500);
+    const uint8 Levels[] = {1, 4, 5, 9};
+    TestEqual(TEXT("An even field takes the mean of its middle two levels, floored (4.5 - 1 = 3)"),
+        LDProgression::LevelsBehindMedian(1, Levels), 3);
+    TestEqual(TEXT("At or above the median nothing is behind"), LDProgression::LevelsBehindMedian(5, Levels), 0);
+    TestTrue(TEXT("2 behind pays nothing; 3, 4 and 5 behind pay +15%, +30%, +45%; 8 behind stays at the cap"),
+        LDProgression::CatchupXPBp(Tuning, 2) == 0 && LDProgression::CatchupXPBp(Tuning, 3) == 1500
+        && LDProgression::CatchupXPBp(Tuning, 4) == 3000 && LDProgression::CatchupXPBp(Tuning, 5) == 4500
+        && LDProgression::CatchupXPBp(Tuning, 8) == 4500);
+    // The others race ahead on map events; the victim, far below the median, takes the catch-up on his own map event and
+    // camp kill: XP only (no field points), and none on a contender kill share.
+    const auto Field = [&](const FGuid& Recipient, uint64 Serial, int64 GrantXP, FLDRewardReceipt& Out)
+    {
+        ELDRewardOutcome Outcome = ELDRewardOutcome::None;
+        ELDGrowthReason Why = ELDGrowthReason::None;
+        ++StepAtMs;
+        const bool bRan = Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, StepAtMs) == ELDCommitReject::None
+            && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [](const auto&) { return true; }, Error)
+            && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::DeathsAndRewards, [&](const FLDGameplayWritePermit& Permit)
+                { Outcome = Growth->CommitFieldReward(Recipient, TEXT("catchup_fixture"), Serial, GrantXP, ELDFieldRewardKind::None,
+                    Permit, Out, Why); return true; }, Error)
+            && Mode->FinishAuthorityStep(*Driver, Error);
+        if (!bRan) { AddError(Error); }
+        return bRan && Outcome == ELDRewardOutcome::Granted;
+    };
+    FLDRewardReceipt Ahead;
+    if (!TestTrue(TEXT("The killer and both assisters take a large map event"), Field(Killer, 1, 6000, Ahead)
+        && Field(A1, 2, 6000, Ahead) && Field(A2, 3, 6000, Ahead))) { return false; }
+    const int32 Behind = Growth->LevelsBehindMedian(Victim);
+    const int64 CatchupBp = LDProgression::CatchupXPBp(Tuning, Behind);
+    TestTrue(FString::Printf(TEXT("The level-1 victim stands %d levels below the median and earns the capped +45%%"), Behind),
+        Behind >= 5 && CatchupBp == 4500);
+    FLDRewardReceipt Caught;
+    if (!TestTrue(TEXT("The victim's own map event is granted"), Field(Victim, 4, 100, Caught))) { return false; }
+    TestTrue(FString::Printf(TEXT("100 XP pays %lld: +45%% catch-up XP and no field points"), Caught.XPDelta),
+        Caught.XPDelta == 145 && Caught.FieldPoints == 0 && XP(Victim) == 145);
+    FLDCommittedDeath OwnCamp;
+    OwnCamp.Key = {Mode->MatchContext.LedgerMatch, {ELDVictimKind::CampMember, FGuid::NewGuid(), 1}};
+    OwnCamp.CreditOwner = Victim;
+    OwnCamp.RewardBasis.RewardDefinitionId = FName(*Catalog->Get().Monsters[0].Id);
+    OwnCamp.RewardBasis.bCreditOwnerEligibleAtDeath = true;
+    OwnCamp.RewardBasis.NoRewardReason = ELDNoRewardReason::None;
+    LDProgression::FRewardAmounts CampBase;
+    GrowthTestReason(*this, TEXT("The camp reward derives"),
+        LDProgression::MonsterKillReward(*Catalog, OwnCamp.RewardBasis.RewardDefinitionId, 0, CampBase), ELDGrowthReason::None);
+    const int64 CampCatchupBp = LDProgression::CatchupXPBp(Tuning, Growth->LevelsBehindMedian(Victim));
+    FLDRewardReceipt CampReceipt;
+    if (!Settle(OwnCamp, CampReceipt)) { return false; }
+    TestTrue(FString::Printf(TEXT("The victim's own camp kill pays %lld = %lld + its catch-up"), CampReceipt.XPDelta, CampBase.XP),
+        CampReceipt.Outcome == ELDRewardOutcome::Granted && CampCatchupBp > 0
+        && CampReceipt.XPDelta == CampBase.XP + CampBase.XP * CampCatchupBp / 10000);
+
     FLDTimelineParameters TimelineParameters;
     TArray<FLDTimelineEvent> TimelineEvents;
     if (!TestTrue(TEXT("Create a timeline for the final field"),
@@ -2438,7 +2513,7 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     { AddError(Error); return false; }
 
     const int64 BeforeFinalDeath = TotalXP();
-    const FLDCommittedDeath FinalDeath = ContenderDeath(13, {A1, A2});
+    const FLDCommittedDeath FinalDeath = ContenderDeath(16, {A1, A2});
     FLDRewardReceipt FinalReceipt;
     if (!Settle(FinalDeath, FinalReceipt)) { return false; }
     TestTrue(TEXT("A final-field kill and its assists grant no growth"),

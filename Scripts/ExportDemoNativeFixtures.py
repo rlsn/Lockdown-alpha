@@ -313,7 +313,7 @@ def parameter_projection(parameters):
         ("LIFE.RespawnBaseSec", "RespawnBaseMs"), ("LIFE.RespawnPerLevelSec", "RespawnPerLevelMs"),
         ("LIFE.SpawnChoiceSec", "SpawnChoiceMs"),
         ("LIFE.ProtectionSec", "ProtectionMs"),
-        ("REGEN.OutOfCombatDelaySec", "OutOfCombatRegenDelayMs"), ("REWARD.AssistWindowSec", "AssistWindowMs"), ("REWARD.AssistXPRatio", "AssistXPRatioBp"), ("REWARD.LevelGapXPStep", "LevelGapXPStepBp"), ("REWARD.LevelGapXPMin", "LevelGapXPMinBp"), ("REWARD.LevelGapXPMax", "LevelGapXPMaxBp"), 
+        ("REGEN.OutOfCombatDelaySec", "OutOfCombatRegenDelayMs"), ("REWARD.AssistWindowSec", "AssistWindowMs"), ("REWARD.AssistXPRatio", "AssistXPRatioBp"), ("REWARD.CatchupXPRatioPerLevel", "CatchupXPRatioPerLevelBp"), ("REWARD.CatchupXPRatioMax", "CatchupXPRatioMaxBp"), ("REWARD.LevelGapXPStep", "LevelGapXPStepBp"), ("REWARD.LevelGapXPMin", "LevelGapXPMinBp"), ("REWARD.LevelGapXPMax", "LevelGapXPMaxBp"), 
         ("GROWTH.BuildSafeWindowSec", "BuildSafeWindowMs"),
         ("REGEN.OutOfCombatMaxHPRatioPerSec", "OutOfCombatMaxHPRegenBp"),
         ("DORM.OutOfCombatDelaySec", "DormRegenDelayMs"),
@@ -407,6 +407,7 @@ def parameter_projection(parameters):
         ("AIRDROP.RewardXPF2", "AirdropRewardXPF2"), ("AIRDROP.RewardXPF3", "AirdropRewardXPF3"),
         ("COMMISSION.ElitePoints", "CommissionElitePoints"), ("COMMISSION.MidPoints", "CommissionMidPoints"),
         ("REWARD.BountyMaxPoints", "BountyMaxPoints"), ("REWARD.BountyAssistPoints", "BountyAssistPoints"),
+        ("REWARD.BountyAssistXPPerPoint", "BountyAssistXPPerPoint"), ("REWARD.CatchupXPMinLevelGap", "CatchupXPMinLevelGap"),
         ("LIFE.SpawnChoiceCount", "SpawnChoiceCount"),
         ("CHAIN.MaxDepth", "ChainMaxDepth"), ("CHAIN.MaxEffectsPerStep", "ChainMaxEffectsPerStep"),
         ("CHAIN.MinKeySteps", "ChainMinKeySteps"),
@@ -521,7 +522,7 @@ def parameter_projection(parameters):
         "ArenaEntrantsPerPoint": o("ArenaEntrantsPerPoint"),
         "FlagRewardXP": o("FlagRewardXP"), "FlagOrbs": o("FlagOrbs"), "ArenaRewardXP": o("ArenaRewardXP"),
         "ArenaPointsMin": o("ArenaPointsMin"), "ArenaPointsMax": o("ArenaPointsMax"), "ArenaFloorPoints": o("ArenaFloorPoints"),
-        "ArenaFloorDamageP2": scalar(o("ArenaFloorDamage")), "EscortPoints": o("EscortPoints"),
+        "ArenaFloorDamageP2": scalar(o("ArenaFloorDamage")), "ArenaMinOpenMs": scalar(o("ArenaMinOpenSec")), "EscortPoints": o("EscortPoints"),
         "EscortRewardXP": o("EscortRewardXP"), "EscortOrbs": o("EscortOrbs"), "EscortExpireOrbs": o("EscortExpireOrbs"),
         "ArenaCooldownHasteBp": scalar(o("ArenaCooldownHaste")), "EscortMs": scalar(o("EscortSec")),
         "EscortDockMinCm": rational(o("EscortDockMinCm")), "EscortDockMaxCm": rational(o("EscortDockMaxCm")),
@@ -617,6 +618,9 @@ def parameter_projection(parameters):
         ("ReserveReleaseHPRatio", "ReserveReleaseHPBp"), ("ReserveExecuteHPRatio", "ReserveExecuteHPBp"),
         ("ChannelEtaMarginSec", "ChannelEtaMarginMs"), ("PulseTurnWindowSec", "PulseTurnWindowMs"),
         ("CarryStallGuardSec", "CarryStallGuardMs"), ("DeadEmblemMarginSec", "DeadEmblemMarginMs"),
+        ("ArenaStayCapSec", "ArenaStayCapMs"), ("ArenaOutmatchMaxHPRatio", "ArenaOutmatchMaxHPBp"),
+        ("CampFinishHPRatio", "CampFinishHPBp"), ("BehindCampReserveHPRatio", "BehindCampReserveHPBp"),
+        ("OpenWeakTargetHPRatio", "OpenWeakTargetHPBp"),
     ):
         result["AI"][dest] = scalar(parameters["AI." + source])
     result["AI"]["RouteBlockCount"] = parameters["AI.RouteBlockCount"]

@@ -1385,6 +1385,8 @@ def validate_numbers(data):
             "the arena winner's point range is ordered")
     require(params["REWARD.BountyPoints"] <= params["REWARD.BountyMaxPoints"], "NumericDomain", "REWARD.BountyMaxPoints",
             "the bounty pool payout range is ordered")
+    require(p("REWARD.CatchupXPRatioPerLevel") <= p("REWARD.CatchupXPRatioMax"), "NumericDomain", "REWARD.CatchupXPRatioMax",
+            "the catch-up XP step fits its cap")
     require(p("REWARD.BountyAssistWindowSec") <= p("REWARD.AssistWindowSec"), "InvalidTiming", "REWARD.BountyAssistWindowSec",
             "a bounty assist is an assist: its window fits the assist window")
     require(params["BOSS.OrbPickLimit"] <= max(1, params["BOSS.Orbs"]), "NumericDomain", "BOSS.OrbPickLimit",
@@ -1570,6 +1572,8 @@ def _validate_pacing(data, timed_field):
             "InvalidTiming", "EXPLORE.Locker", "every locker comes out and leaves inside the timed field")
     # Phase 2B match loop: the escort fits its segment, the dock and dummy bands are ordered, the hotspot rows name cards.
     require(start + p("OBJECTIVE.EscortSec") <= segment, "InvalidTiming", "OBJECTIVE.EscortSec", "the escort ends inside its segment")
+    require(p("OBJECTIVE.ArenaMinOpenSec") < p("OBJECTIVE.ArenaSec"), "InvalidTiming", "OBJECTIVE.ArenaMinOpenSec",
+            "the arena's 收人 window ends before it closes")
     require(p("OBJECTIVE.EscortDockMinCm") < p("OBJECTIVE.EscortDockMaxCm"), "InvalidGeometry", "OBJECTIVE.EscortDock",
             "the escort dock band is ordered")
     require(p("OBJECTIVE.EscortDockPushMinCm") <= p("OBJECTIVE.EscortDockPushMaxCm"), "InvalidGeometry", "OBJECTIVE.EscortDockPush",
