@@ -37,6 +37,23 @@ try {
         # P4-C: every role saw the strip and the room toggles replicate; Client2 ran its budget cycle to the real L8.
         if (!$r.practice_strip -or !$r.practice_toggles -or $r.practice_reset_serial -lt 1 -or
             ($role -eq 'Client2' -and $r.practice_budget_level -lt 8)) { throw "Practice strip toggles failed on $role. Evidence $output" }
+        # Phase 4R: Client2 went on to L16 and back down to exactly L8 (the level, its threshold XP and exactly L8's points,
+        # all unspent after the rebuild).
+        if ($role -eq 'Client2' -and ($r.practice_budget_peak_level -lt 16 -or $r.practice_budget_downgrade_level -ne 8 -or
+            !$r.practice_budget_downgrade_exact_xp -or $r.practice_budget_downgrade_points_expected -lt 0 -or
+            $r.practice_budget_downgrade_points -ne $r.practice_budget_downgrade_points_expected)) {
+            throw "Practice L16 -> L8 downgrade failed on $role. Evidence $output"
+        }
+        # Phase 4R 模拟持章冲圈 AI: every role painted the runner's ring at the approved delivery radius (TURF.DeliveryRadiusCm)
+        # around an AI seat's route and saw it torn down; the host watched the runner carry its badge away from its seat.
+        if ($null -eq $r.practice_runner_ring_cm -or $r.practice_runner_ring_data_cm -le 0 -or
+            $r.practice_runner_ring_cm -ne $r.practice_runner_ring_data_cm -or !$r.practice_runner_ai -or !$r.practice_runner_teardown) {
+            throw "Practice emblem runner ring failed on $role. Evidence $output"
+        }
+        if ($role -eq 'Host' -and (!$r.practice_runner_carried -or $null -eq $r.practice_runner_rounds -or
+            $null -eq $r.practice_runner_span_cm -or $r.practice_runner_moved_cm -lt 100)) {
+            throw "Practice emblem runner round failed on $role. Evidence $output"
+        }
         if ($role -eq 'Host' -and (@($r.monster_dummies).Count -ne 18 -or !$r.monster_engaged -or !$r.monster_attack_cue -or !$r.monster_respawned)) {
             throw "Monster dummy verification failed on $role. Evidence $output"
         }
@@ -63,7 +80,8 @@ try {
     }
     $errors = @(Get-LDDemoLogErrors -Harness $harness -Pattern 'Fatal error|Assertion failed|LD_DEMO_AUTHORITY_FAULT|LD_LOBBY_PROJECTION_REJECTED|LD_PUBLIC_MATCH_INVALID|LD_KILL_FEED_INVALID')
     if ($errors.Count) { throw "Practice run logged $($errors[0].Line). Evidence $output" }
-    Write-Host "Three owners, six dummies, eighteen monster dummies that fight back and respawn, isolated skill costs and cooldowns, the practice strip's three toggles (real L8 check, duel, block reset, sparring) and round-trip travel verified. Evidence $output"
+    $runner = $reports[0]
+    Write-Host "Three owners, six dummies, eighteen monster dummies that fight back and respawn, isolated skill costs and cooldowns, the practice strip's three toggles (real L8 check, L16 -> L8 rebuild, duel, block reset, sparring), the emblem runner (ring $($runner.practice_runner_ring_cm) cm, $($runner.practice_runner_rounds) round(s), last $($runner.practice_runner_outcome)) and round-trip travel verified. Evidence $output"
 }
 finally {
     Close-LDDemoHarness -Harness $harness

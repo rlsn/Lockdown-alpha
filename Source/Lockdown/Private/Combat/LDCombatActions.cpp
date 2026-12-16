@@ -3021,7 +3021,7 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         if (Action.Target.Kind==ELDCombatTargetKind::Prop)
         {
             if (auto* Prop=Action.Breakable.Get(); Prop && LDPropHits::CanDamage(Template))
-            { Prop->AcceptDamage(Template.EffectId); }
+            { Prop->AcceptDamage(Template.EffectId, Template.DemolishBp>0); }
             return true;
         }
         // A centre pull gathers on the locked target's feet (its zone stands there too).

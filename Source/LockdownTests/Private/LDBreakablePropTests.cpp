@@ -95,9 +95,15 @@ bool FLDBreakablePropReviewTest::RunTest(const FString& Parameters)
     TestNotNull(TEXT("The hydrant puddle asset stays in the project (no longer spawned by the break, P4-D)"), LoadObject<UNiagaraSystem>(nullptr,
         TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_消防栓_破坏水渍.NS_消防栓_破坏水渍")));
     Hydrant->WaterJet = NewObject<UNiagaraComponent>(Hydrant);
-    // P4-D: the 20 s fake stain is gone (a tactical hydrant lays the standard water ground) and the debris clears at 2.5 s.
-    Hydrant->UpdateDebris(2.7);
-    TestEqual(TEXT("Fragments remain during the fade after two and a half seconds"),Hydrant->Fragments.Num(),5);
+    // P4-D: the 20 s fake stain is gone (a tactical hydrant lays the standard water ground). Phase 4R: the debris lives 2.5 s
+    // in all, its 0.65 s fade included (the fade starts at 1.85 s).
+    Hydrant->UpdateDebris(1.8);
+    TestEqual(TEXT("Fragments stand before their fade starts at 1.85 seconds"),Hydrant->Fragments.Num(),5);
+    Hydrant->UpdateDebris(2.2);
+    TestEqual(TEXT("Fragments remain during the fade"),Hydrant->Fragments.Num(),5);
+    Hydrant->UpdateDebris(2.5);
+    TestTrue(TEXT("At two and a half seconds, the fade included, the fragments are released and the fountain still sprays"),
+        Hydrant->Fragments.IsEmpty() && Hydrant->WaterJet);
     Hydrant->UpdateDebris(3.2);
     TestTrue(TEXT("Fade completion releases the fragments, the fountain still sprays"),Hydrant->Fragments.IsEmpty() && Hydrant->WaterJet);
     Hydrant->UpdateDebris(4.9);
@@ -181,6 +187,29 @@ bool FLDBreakablePropTacticsTest::RunTest(const FString& Parameters)
     const double Railed = LDPropClearance::DeckWidthCm(*World, FVector(30000, 0, 0), 500.);
     TestTrue(FString::Printf(TEXT("A thin rail with a drop behind it is a deck edge (%.0f cm)"), Railed), Railed > 340. && Railed < 460.);
     TestEqual(TEXT("A street between thick walls is no bridge"), LDPropClearance::DeckWidthCm(*World, FVector(40000, 0, 0), 500.), -1.);
+    // Phase 4R boundary (limit 500 cm, below it is narrow): a support edge found between two 20 cm samples is bisected to 2 cm and
+    // kept at its supported end, then read off the deck's side face, so a 4.8 m or 4.9 m deck between two drops is narrow (never
+    // read 5 m wide) and a 5.0 m or 5.1 m one is not: a deck exactly 500 cm wide reads 500 cm, and the limit itself is clear.
+    // The foot stands off the deck's centre line so no sample lands on an edge.
+    struct FDeckCase { double WidthCm; bool bNarrow; };
+    const FDeckCase Decks[] = {{480., true}, {490., true}, {500., false}, {510., false}};
+    for (int32 Index = 0; Index < int32(UE_ARRAY_COUNT(Decks)); ++Index)
+    {
+        const FDeckCase& Case = Decks[Index];
+        const double X = 50000. + 10000. * Index;
+        Slab(FVector(X, 0, -10), FVector(1000, Case.WidthCm * .5, 10));
+        const double Read = LDPropClearance::DeckWidthCm(*World, FVector(X, 3, 0), 500.);
+        if (Case.bNarrow)
+        {
+            TestTrue(FString::Printf(TEXT("A %.0f cm deck between two drops is a narrow bridge, read %.1f cm (within %.0f cm, never wider)"),
+                Case.WidthCm, Read, 2. * LDPropClearance::EdgePrecisionCm),
+                Read > 0. && Read <= Case.WidthCm + .1 && Read >= Case.WidthCm - 2. * LDPropClearance::EdgePrecisionCm);
+        }
+        else
+        {
+            TestEqual(FString::Printf(TEXT("A %.0f cm deck between two drops is no narrow bridge"), Case.WidthCm), Read, -1.);
+        }
+    }
 
     // The objective distances come from the semantic anchors only.
     FLDDemoWorldGeometry Geometry;

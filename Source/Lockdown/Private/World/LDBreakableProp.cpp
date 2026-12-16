@@ -33,9 +33,11 @@
 
 namespace
 {
-// P4-D: debris clears 2.5 s after the break (then fades); the prop stands again only after its former 20 s, unchanged.
+// P4-D: debris lives 2.5 s after the break, its 0.65 s fade included (the fade starts at 1.85 s); the prop stands again only
+// after its former 20 s and the fade, unchanged.
 constexpr double DebrisSeconds = 2.5;
 constexpr double FadeSeconds = .65;
+constexpr double FadeStartSeconds = DebrisSeconds - FadeSeconds;
 constexpr double PropRestoreSeconds = 20. + FadeSeconds;
 constexpr double SpraySeconds = 5.;
 // P4-D presentation: the overload warning ring's crimson and the momentum orb's amber glow.
@@ -446,7 +448,7 @@ void ALDBreakableProp::Tick(float DeltaSeconds)
     const double Age = FMath::Max(0., Now - State.BrokenAt);
     if (RestoreIfReady(Age)) { return; }
     if (GetNetMode() == NM_DedicatedServer) { return; }
-    if (!bDebrisStarted && Age < DebrisSeconds + FadeSeconds && CanPresentBreak())
+    if (!bDebrisStarted && Age < DebrisSeconds && CanPresentBreak())
     {
         MakeDebris(Age);
         if (Age < .55) { StartBurst(); }
@@ -583,7 +585,9 @@ void ALDBreakableProp::UpdateDebris(double Age)
         WaterJet->DestroyComponent();
         WaterJet = nullptr;
     }
-    const float Fade = float(FMath::Clamp((Age - DebrisSeconds) / FadeSeconds, 0., 1.));
+    // The whole debris life ends at DebrisSeconds exactly (no rounding of the fade ratio keeps a piece a frame longer).
+    if (Age >= DebrisSeconds) { ClearFragments(); return; }
+    const float Fade = float(FMath::Clamp((Age - FadeStartSeconds) / FadeSeconds, 0., 1.));
     if (Fade >= 1.) { ClearFragments(); return; }
     if (!bSettled || Fade > 0.f)
     {
@@ -660,7 +664,27 @@ double LDPropClearance::DeckWidthCm(const UWorld& World, const FVector& FootCm, 
             FHitResult Support;
             if (!Under(At, LastZ, Step + 1., Support) || Support.ImpactNormal.Z < WalkableZ)
             {
-                OutCm = Along - SampleCm * .5;
+                // The support edge lies between the last supported sample and this one: bisect it to EdgePrecisionCm and keep
+                // the supported end (never past the real edge), then read the deck's side face just under its top inside that
+                // bracket for the exact edge when there is one.
+                double Held = Along - SampleCm, Lost = Along;
+                while (Lost - Held > EdgePrecisionCm)
+                {
+                    const double Mid = (Held + Lost) * .5;
+                    FHitResult Probe;
+                    if (Under(FVector2D(FootCm) + Heading * Mid, LastZ, Step + 1., Probe) && Probe.ImpactNormal.Z >= WalkableZ)
+                    { Held = Mid; }
+                    else { Lost = Mid; }
+                }
+                OutCm = Held;
+                FHitResult Face;
+                const double FaceZ = LastZ - 1.;
+                if (World.LineTraceSingleByObjectType(Face, FVector(FVector2D(FootCm) + Heading * (Lost + 1.), FaceZ),
+                    FVector(FVector2D(FootCm) + Heading * Held, FaceZ), StaticOnly, Query) && !Face.bStartPenetrating
+                    && Face.Distance > UE_KINDA_SMALL_NUMBER && FVector2D::DotProduct(FVector2D(Face.ImpactNormal), Heading) > .5)
+                {
+                    OutCm = FMath::Clamp(FVector2D::DotProduct(FVector2D(Face.ImpactPoint) - FVector2D(FootCm), Heading), Held, Lost);
+                }
                 FHitResult Drop;
                 return !Under(At, LastZ, DropCm, Drop);
             }
@@ -677,7 +701,8 @@ double LDPropClearance::DeckWidthCm(const UWorld& World, const FVector& FootCm, 
         const FVector2D Heading(FMath::Cos(Angle), FMath::Sin(Angle));
         double Ahead = 0., Behind = 0.;
         if (!Side(Heading, Ahead) || Ahead >= LimitCm || !Side(-Heading, Behind)) { continue; }
-        const double Width = Ahead + Behind;
+        // Read to a tenth of a centimetre, so a deck exactly at the limit is not narrow by a float residue.
+        const double Width = FMath::RoundToDouble((Ahead + Behind) * 10.) / 10.;
         if (Width < LimitCm && (Narrowest < 0. || Width < Narrowest)) { Narrowest = Width; }
     }
     return Narrowest;

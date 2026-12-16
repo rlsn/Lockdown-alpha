@@ -97,6 +97,13 @@ FString StripWaveMark(int32 Wave)
 {
     return Wave>=1&&Wave<=20?FString::Chr(TCHAR(0x2460+Wave-1)):FString::Printf(TEXT("第%d波"),Wave);
 }
+// Phase 4R: a name ending in a Latin letter or digit ("AI 对手 1") keeps a space before the verb that follows it, so the
+// number never runs into the word; a Chinese name ("阿强喷成") or a cut one ("…喷成") reads joined as before.
+FString StripNameVerb(const FString& Name,const TCHAR* Verb)
+{
+    const bool bSpaced=!Name.IsEmpty()&&FChar::IsAlnum(Name[Name.Len()-1])&&Name[Name.Len()-1]<128;
+    return Name+(bSpaced?TEXT(" "):TEXT(""))+Verb;
+}
 const TCHAR* StripLossWords(ELDResultWaveLoss Loss)
 {
     switch(Loss)
@@ -115,13 +122,13 @@ FString StripChipText(const FLDResultView& Result,const FLDResultWaveSummary& Wa
     const bool bSolo=Wave.FirstLoss==ELDResultWaveLoss::None&&Wave.HandChanges==0;
     if(Wave.Outcome==ELDResultWaveOutcome::Delivered&&bSolo&&Wave.SprayerSeat!=INDEX_NONE&&Wave.OutcomeSeat==Wave.SprayerSeat)
     {
-        return Text+Sprayer+TEXT("独喷 ▸ ")+(bDecisive?TEXT("★绝杀 "):TEXT("交成 "))+StripClock(Result,Wave.OutcomeAtMs);
+        return Text+StripNameVerb(Sprayer,TEXT("独喷 ▸ "))+(bDecisive?TEXT("★绝杀 "):TEXT("交成 "))+StripClock(Result,Wave.OutcomeAtMs);
     }
-    Text+=Wave.SprayerSeat==INDEX_NONE?FString(TEXT("章落地")):Sprayer+TEXT("喷成");
+    Text+=Wave.SprayerSeat==INDEX_NONE?FString(TEXT("章落地")):StripNameVerb(Sprayer,TEXT("喷成"));
     if(Wave.FirstLoss!=ELDResultWaveLoss::None)
     {
         const FString Loser=Wave.FirstLoserSeat==Wave.SprayerSeat?FString():StripSeatName(Result,Wave.FirstLoserSeat,SelfSeat,NameCap);
-        Text+=TEXT(" ▸ ")+Loser+StripLossWords(Wave.FirstLoss);
+        Text+=TEXT(" ▸ ")+StripNameVerb(Loser,StripLossWords(Wave.FirstLoss));
     }
     if(Wave.HandChanges>1){Text+=FString::Printf(TEXT(" ▸ 易手 %d 次"),int32(Wave.HandChanges));}
     switch(Wave.Outcome)
@@ -129,7 +136,7 @@ FString StripChipText(const FLDResultView& Result,const FLDResultWaveSummary& Wa
     case ELDResultWaveOutcome::Delivered:
     {
         const TCHAR* How=Wave.SprayerSeat==INDEX_NONE?TEXT("拾章"):Wave.OutcomeSeat==Wave.SprayerSeat?TEXT("夺回"):TEXT("截胡");
-        Text+=FString(TEXT(" ▸ "))+(bDecisive?TEXT("★"):TEXT(""))+StripSeatName(Result,Wave.OutcomeSeat,SelfSeat,NameCap)+How
+        Text+=FString(TEXT(" ▸ "))+(bDecisive?TEXT("★"):TEXT(""))+StripNameVerb(StripSeatName(Result,Wave.OutcomeSeat,SelfSeat,NameCap),How)
             +(bDecisive?TEXT("绝杀 "):TEXT("交成 "))+StripClock(Result,Wave.OutcomeAtMs);
         break;
     }
@@ -139,7 +146,7 @@ FString StripChipText(const FLDResultView& Result,const FLDResultWaveSummary& Wa
         break;
     default:
         Text+=TEXT(" ▸ 收场未完");
-        if(Wave.OutcomeSeat!=INDEX_NONE){Text+=TEXT(" · ")+StripSeatName(Result,Wave.OutcomeSeat,SelfSeat,NameCap)+TEXT("持章");}
+        if(Wave.OutcomeSeat!=INDEX_NONE){Text+=TEXT(" · ")+StripNameVerb(StripSeatName(Result,Wave.OutcomeSeat,SelfSeat,NameCap),TEXT("持章"));}
         if(Wave.ShortMs>0){Text+=FString::Printf(TEXT("（差 %s 秒交成）"),*StripSeconds(Wave.ShortMs));}
         break;
     }
@@ -190,7 +197,7 @@ ULDResultReport::FWaveStrip ULDResultReport::WaveStrip(const FLDResultView& Resu
         for(int32 Index=0;Index<Sprayers.Num()&&Index<3;++Index)
         {
             const int32 Seat=SeatOfId(Sprayers[Index]->ContenderId);
-            Parts.Add(FString::Printf(TEXT("%s %u"),*StripSeatName(Result,Seat,SelfSeat),Sprayers[Index]->CompletedSprays));
+            Parts.Add(FString::Printf(TEXT("%s ×%u"),*StripSeatName(Result,Seat,SelfSeat),Sprayers[Index]->CompletedSprays));
         }
         Out.Lead=Parts.IsEmpty()?FString(TEXT("无人交章 · 无人喷满")):TEXT("无人交章 · 喷满 ")+FString::Join(Parts,TEXT(" · "));
         break;

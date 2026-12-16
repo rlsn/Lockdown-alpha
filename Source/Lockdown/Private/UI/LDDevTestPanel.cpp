@@ -971,7 +971,7 @@ void ULDDevTestPanel::ExportTelemetry()
 int32 LDDevPanel::BudgetSegment(bool bUnlimited,int32 Level)
 {
     if(bUnlimited){return 0;}
-    // The highest real-check level the player has reached lights (levels never go down).
+    // The highest real-check level at or below the player's level lights (a real check sets exactly its level).
     for(int32 Index=int32(UE_ARRAY_COUNT(LDPracticeRoom::BudgetLevels))-1;Index>=0;--Index)
     {
         if(Level>=LDPracticeRoom::BudgetLevels[Index]){return Index+1;}
@@ -1043,7 +1043,7 @@ void ULDDevTestPanel::PresentStrip(const FLDProgressionView* P,const FLDCombatOw
         const bool bAvailable=LDPracticeRoom::IsSparringAvailable(Mode);
         LDWidgets::SetLook(Button,Room&&Room->Sparring==Mode?LDUIPaint::EButton::TagOn:LDUIPaint::EButton::Normal);
         if(Button->GetIsEnabled()!=(bHost&&bAvailable)){Button->SetIsEnabled(bHost&&bAvailable);}
-        if(!bAvailable){Button->SetToolTipText(FText::FromString(TEXT("需要栈桥路线与交章圈：这块练功场地图还没有")));}
+        if(!bAvailable){Button->SetToolTipText(FText::FromString(TEXT("这块练功场暂时开不了这个陪练")));}
         else if(!bHost){Button->SetToolTipText(FText::FromString(TEXT("陪练由房主切换")));}
     }
     for(ULDCommandButton* Button:{ResetButton.Get(),DuelButton.Get()})

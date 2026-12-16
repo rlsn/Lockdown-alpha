@@ -104,10 +104,11 @@ enum class ELDDevTestOp : uint8
     BringResearchAI = 46,
     // P4-C 后街练功场 (LDPracticeRoom.h), the practice field only: every other room refuses them at admission and at the commit,
     // a development room included (LDDevTest::IsPracticeRoomOnly).
-    // Amount 0 = 无限连招 (zero cooldown, no momentum price), 8 or 16 = 实战校验 at that level (real cooldowns and momentum; the
-    // reward path's XP raises the caller to it, never lowers it). The caller only.
+    // Amount 0 = 无限连招 (zero cooldown, no momentum price), 8 or 16 = 实战校验 at exactly that level (real cooldowns and
+    // momentum; the reward path's XP raises the caller to it, and a caller above it is first rebuilt from the match start).
+    // The caller only.
     SetPracticeBudget = 47,
-    // Room host: Amount = ELDPracticeSparring (0 木桩, 1 野怪反击, 2 模拟持章冲桥 AI).
+    // Room host: Amount = ELDPracticeSparring (0 木桩, 1 野怪反击, 2 模拟持章冲圈 AI).
     SetPracticeSparring = 48,
     // Room host, nothing named: 一键复原街区 (every breakable prop whole again, every human's cooldowns ready).
     ResetPracticeBlock = 49,

@@ -3,10 +3,12 @@
 #include "Framework/LDGameMode.h"
 #include "Framework/LDPracticeRoom.h"
 #include "Development/LDGrowthProtocol.h"
+#include "Navigation/LDOrderTypes.h"
 #include "LDVFXTestGameMode.generated.h"
 
 class APlayerStart;
 class ALDPracticeRoomState;
+struct FLDCombatBodyRef;
 
 UCLASS()
 class LOCKDOWN_API ALDVFXTestGameMode : public ALDGameMode
@@ -33,9 +35,10 @@ public:
     // A 好友斗牛 death stands again where the body fell after this wait, full (the approved P4-C design).
     static constexpr int64 DuelRespawnWaitMs = LDPracticeRoom::DuelRespawnWaitMs;
     // ① The caller's combat price: Amount 0 无限连招 (unlimited skills), 8 / 16 the real cooldowns and momentum bar (the level
-    // itself is raised by the growth reward path before this runs).
+    // itself is set first by the growth reward path, a rebuild from the match start when it goes down).
     ELDGrowthReason SetPracticeBudget(const FGuid& Contender, int64 Amount, const FLDGameplayWritePermit& Permit, FString& Detail);
-    // ② Room-wide sparring mode; an unavailable mode (LDPracticeRoom::IsSparringAvailable) is refused.
+    // ② Room-wide sparring mode; an unavailable mode (LDPracticeRoom::IsSparringAvailable) is refused. 模拟持章冲圈 AI lays its
+    // route first (refused, nothing changed, when the field has none); leaving it tears the route down.
     ELDGrowthReason SetPracticeSparring(int64 Mode, const FLDGameplayWritePermit& Permit, FString& Detail);
     // ③ 一键复原街区: every human's cooldown tracks ready (its unlimited setting kept) and LDPracticeRoom::OnBlockReset raised
     // for the breakable props; 好友斗牛 PK on or off.
@@ -54,9 +57,38 @@ public:
     // 好友斗牛: a dead human stands again where his body fell, after DuelRespawnWaitMs instead of OrdinaryMs.
     bool RespawnsInPlace(const FGuid& Id) const { return bDuel && IsPracticeHuman(Id); }
     int64 PracticeRespawnWaitMs(const FGuid& Id, int64 OrdinaryMs) const { return LDPracticeRoom::RespawnWaitMs(bDuel, IsPracticeHuman(Id), OrdinaryMs); }
+    // 模拟持章冲圈 AI (authority): the loop of the current route (inactive outside the mode). Its runner is the field's last
+    // dummy seat, a registered AI contender whose body walks through its own adapter's navigation entry.
+    const FLDPracticeRunnerLoop& GetRunnerLoop() const { return RunnerLoop; }
+    // How often the authority steps the loop and steers the runner, and how long a refused or ended walk waits before it is
+    // sent again (engineering cadences, not gameplay terms).
+    static constexpr float RunnerStepSeconds = .1f;
+    static constexpr int64 RunnerOrderRetryMs = 500;
 
 private:
     void PublishRoomState();
+    // 模拟持章冲圈 AI: lays the route (start point at the runner's own seat, the ring on the flat street) and starts the loop.
+    bool BeginRunner(FString& Detail);
+    // Ends the loop, sends the runner back to its seat and hides the ring and the badge.
+    void EndRunner();
+    void TickRunner();
+    bool PlanRunnerRoute(const FGuid& Runner, double RingRadiusCm, FVector& OutStart, FVector& OutRing, FName& OutSurface,
+        FString& Error) const;
+    // Walks the runner's living body to Goal through its controller's navigation (the same server entry the opponent AI uses);
+    // nothing is sent while a walk to that goal is under way or the body stands within ReachCm of it.
+    void SteerRunner(const FGuid& Runner, const FLDCombatBodyRef& Body, const FVector& FootCm, const FVector& Goal, double ReachCm,
+        int64 NowMs);
+    FLDPracticeRunnerLoop RunnerLoop;
+    FTimerHandle RunnerTimer;
+    FName RunnerSurface;
+    uint32 RunnerSerial = 0;
+    FLDMoveIdentity RunnerOrder;
+    FVector RunnerGoalCm = FVector::ZeroVector;
+    bool bRunnerOrdered = false;
+    int64 RunnerOrderAtMs = 0;
+    // The runner's last seen hit (FLDCombatCueFacts::LastHitAtMs) and its life, to tell a new hit between two steps.
+    int64 RunnerHitAtMs = 0;
+    uint32 RunnerHitLife = 0;
     UPROPERTY() TObjectPtr<ALDPracticeRoomState> RoomState;
     ELDPracticeSparring Sparring = ELDPracticeSparring::MonstersFightBack;
     bool bDuel = false;

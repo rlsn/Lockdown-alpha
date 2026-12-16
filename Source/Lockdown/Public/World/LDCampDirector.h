@@ -225,13 +225,15 @@ private:
         FMotion& Out, FString& Error) const;
     void StopMotion(const FGuid& EntityId);
     bool FindPlacement(const FLDCampSpec& Spec, int32 Slot, const TArray<FVector>& Reserved,
-        FLDLegalGround& Out, bool& bBlocked, FString& Error) const;
+        FLDLegalGround& Out, bool& bBlocked, FString& Error, bool bFallback = false) const;
+    // bFallback: the deterministic wider ring (FallbackOffsetScales times the local placement offsets, in order) a rest entry
+    // tries once its barrier hold expired with the ordinary offsets still blocked.
     bool FindGround(const FVector& HomeCm, FName SurfaceId, const FString& Label, const TArray<FVector>& Reserved,
-        FLDLegalGround& Out, bool& bBlocked, FString& Error) const;
+        FLDLegalGround& Out, bool& bBlocked, FString& Error, bool bFallback = false) const;
     // A hidden, tick-disabled monster body resting on Ground; the caller reveals it once the core committed its life.
     bool CreateBody(const FLDLegalGround& Ground, const FLDDemoMonsterDefinition& Monster, const FString& Label,
         ALDCampMemberCharacter*& Out, FString& Error);
-    bool SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error);
+    bool SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bFallback = false);
     // Spawns up to Count more initial camps (MAX_int32: all that are left); a camp that appears during a rest is frozen.
     bool SpawnInitialBatch(int32 Count, const FLDGameplayWritePermit& Permit, FString& Error);
     // D26 Boss: appearance (RespawnsAndWorld), one decision (Actions), the build reward for the last hit
@@ -307,8 +309,10 @@ private:
     bool RetireCampForReset(int32 Camp, const FLDGameplayWritePermit& Permit, FString& Error);
     // Phase 2D: the dormant mask of timed field segment Segment from the match's camp plan (every camp active without one).
     void ApplyCampPlan(uint8 Segment);
-    // Stands one pending group of the reset up suspended; bBlocked when its placement must wait.
-    bool StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bTraining = false);
+    // Stands one pending group of the reset up suspended; bBlocked when its placement must wait. bFallback: the rest entry's
+    // expired hold places it on the deterministic fallback ring (FindGround) instead, ignoring the rules test's hold.
+    bool StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bTraining = false,
+        bool bFallback = false);
     // P3-F: the slices of the rest entry that fit this frame, then (once all ran, on a later frame) the training release.
     bool AdvanceRestEntry(const FLDGameplayWritePermit& Permit, FString& Error);
     // The frame the transition budget counts (GFrameCounter; rules tests step it inside one authority phase).

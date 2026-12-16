@@ -446,7 +446,7 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
                     || Step.EndServerSeconds*1000. < Dash.StartMs || Step.StartServerSeconds*1000. > Dash.EndMs) { continue; }
                 double Fraction=1.;
                 if (auto* Prop=ALDBreakableProp::FirstOnSegment(*GetWorld(),Step.FromFootCm,Step.ToFootCm,SourceRadius,Fraction))
-                { Prop->AcceptDamage(Dash.EffectId); }
+                { Prop->AcceptDamage(Dash.EffectId, Dash.NativeHit->DemolishBp>0); }
             }
         }
         for (const auto& TargetFrame : ContactMotion)

@@ -8,9 +8,17 @@
 #include "TimerManager.h"
 #include "EngineUtils.h"
 #include "Framework/LDPracticeRoom.h"
+#include "Framework/LDShowdownSettings.h"
+#include "AI/LDOpponentRequests.h"
 #include "Combat/LDCombatDirector.h"
+#include "Core/LDLog.h"
 #include "Development/LDDevelopmentDirector.h"
 #include "Development/LDDemoContentCatalog.h"
+#include "Navigation/LDNavigationComponent.h"
+#include "Region/LDMapRegistry.h"
+#include "World/LDCampDirector.h"
+#include "World/LDCampLifecycle.h"
+#include "World/LDWorldQueryTypes.h"
 
 namespace
 {
@@ -151,10 +159,29 @@ bool ALDVFXTestGameMode::IsolatesPracticeHit(const FGuid& Source, const FGuid& T
 void ALDVFXTestGameMode::PublishRoomState()
 {
     if (!RoomState) { return; }
-    RoomState->Sparring = Sparring;
-    RoomState->bDuel = bDuel;
-    RoomState->ResetSerial = BlockResets;
-    RoomState->ForceNetUpdate();
+    ALDPracticeRoomState& Room = *RoomState;
+    bool bChanged = false;
+    const auto WriteField = [&bChanged](auto& Field, const auto& Value)
+    {
+        if (!(Field == Value)) { Field = Value; bChanged = true; }
+    };
+    const bool bRunner = RunnerLoop.IsActive();
+    WriteField(Room.Sparring, Sparring);
+    WriteField(Room.bDuel, bDuel);
+    WriteField(Room.ResetSerial, BlockResets);
+    WriteField(Room.RunnerSerial, RunnerSerial);
+    WriteField(Room.Runner, bRunner ? RunnerLoop.GetRunner() : FGuid());
+    WriteField(Room.RunnerPhase, RunnerLoop.GetPhase());
+    WriteField(Room.RunnerOutcome, RunnerLoop.GetLastOutcome());
+    WriteField(Room.RunnerRounds, RunnerLoop.GetRounds());
+    WriteField(Room.RunnerFinished, RunnerLoop.GetFinished());
+    WriteField(Room.RunnerDeliveries, RunnerLoop.GetDeliveries());
+    WriteField(Room.RingCentreCm, bRunner ? RunnerLoop.GetRing() : FVector::ZeroVector);
+    WriteField(Room.RingRadiusCm, bRunner ? float(RunnerLoop.GetRingRadiusCm()) : 0.f);
+    WriteField(Room.bBadgeShown, bRunner && RunnerLoop.IsBadgeOnGround());
+    WriteField(Room.BadgeCm, bRunner && RunnerLoop.IsBadgeOnGround() ? RunnerLoop.GetBadge() : FVector::ZeroVector);
+    WriteField(Room.BadgeRadiusCm, bRunner ? float(RunnerLoop.GetPickupRadiusCm()) : 0.f);
+    if (bChanged) { Room.ForceNetUpdate(); }
 }
 
 ELDGrowthReason ALDVFXTestGameMode::SetPracticeBudget(const FGuid& Contender, int64 Amount, const FLDGameplayWritePermit& Permit,
@@ -171,11 +198,8 @@ ELDGrowthReason ALDVFXTestGameMode::SetPracticeBudget(const FGuid& Contender, in
         Detail = TEXT("无限连招：零冷却、不花劲");
         return ELDGrowthReason::None;
     }
-    const FLDGrowthBuild* Build = Development->FindBuild(Contender);
     const int64 MaxMomentum = DemoContent->Get().Parameters.Momentum.MaxP2 / 100;
     Detail = FString::Printf(TEXT("%s：真实冷却与劲耗，劲条上限 %lld"), *LDPracticeRoom::BudgetLabel(Amount), MaxMomentum);
-    if (Build && int64(Build->Level) > Amount)
-    { Detail += FString::Printf(TEXT("；当前已是 Lv%u，等级只升不降"), uint32(Build->Level)); }
     return ELDGrowthReason::None;
 }
 
@@ -187,13 +211,240 @@ ELDGrowthReason ALDVFXTestGameMode::SetPracticeSparring(int64 Mode, const FLDGam
     const ELDPracticeSparring Next = ELDPracticeSparring(Mode);
     if (!LDPracticeRoom::IsSparringAvailable(Next))
     {
-        Detail = TEXT("模拟持章冲桥 AI 需要栈桥路线与交章圈：这块练功场地图还没有，陪练保持不变");
+        Detail = TEXT("这个陪练档位暂不可用，陪练保持不变");
         return ELDGrowthReason::InvalidTarget;
     }
+    // 模拟持章冲圈 AI lays its route before the mode changes; a field without one keeps the current sparring.
+    if (Next == ELDPracticeSparring::EmblemRunner && !RunnerLoop.IsActive() && !BeginRunner(Detail))
+    {
+        return ELDGrowthReason::InvalidTarget;
+    }
+    if (Next != ELDPracticeSparring::EmblemRunner && RunnerLoop.IsActive()) { EndRunner(); }
     Sparring = Next;
     PublishRoomState();
     Detail = FString(TEXT("陪练：")) + LDPracticeRoom::SparringLabel(Next);
     return ELDGrowthReason::None;
+}
+
+bool ALDVFXTestGameMode::PlanRunnerRoute(const FGuid& Runner, double RingRadiusCm, FVector& OutStart, FVector& OutRing,
+    FName& OutSurface, FString& Error) const
+{
+    const UWorld* World = GetWorld();
+    const ULDMapRegistry* Registry = World ? World->GetSubsystem<ULDMapRegistry>() : nullptr;
+    const APlayerStart* RunnerHome = SpawnFor(Runner);
+    const FLDMapBinding* Seat = Registry && RunnerHome ? Registry->Resolve(RunnerHome->PlayerStartTag, Registry->Generation) : nullptr;
+    FCollisionShape Capsule;
+    if (!Registry || !Registry->Enabled() || !Seat || !DemoContent || !ULDMapRegistry::ContentCapsule(*DemoContent, Capsule, Error))
+    {
+        if (Error.IsEmpty()) { Error = TEXT("The runner's seat or the registered practice field is unavailable."); }
+        return false;
+    }
+    ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
+    FLDLegalGround RunnerFrom;
+    if (!Registry->QueryGround(Registry->Revision(), Seat->Position, Capsule, Seat->Surface, RunnerFrom, Failure, Error)) { return false; }
+    // Nobody waiting at an authored seat or a monster dummy's home stands in the ring.
+    TArray<FVector2D> RingKeepouts;
+    for (const TWeakObjectPtr<APlayerStart>& Start : Starts)
+    {
+        const FLDMapBinding* Site = Start.IsValid() ? Registry->Resolve(Start->PlayerStartTag, Registry->Generation) : nullptr;
+        if (Site) { RingKeepouts.Add(FVector2D(Site->Position)); }
+    }
+    if (Camps)
+    {
+        if (const FLDCampRoster* Roster = Camps->GetState().GetRoster())
+        {
+            for (const FLDCampSpec& Camp : Roster->Camps) { RingKeepouts.Add(FVector2D(Camp.AnchorCm)); }
+        }
+    }
+    const double KeepoutCm = RingRadiusCm + Capsule.GetCapsuleRadius();
+    TArray<FVector> RingTries;
+    LDPracticeRoom::RunnerRingCandidates(RunnerFrom.FootCm, RingTries);
+    FString Refused;
+    // The clear ground first; a field too crowded for it still takes the first reachable ring of the band.
+    for (const bool bKeepout : {true, false})
+    {
+        for (const FVector& Try : RingTries)
+        {
+            const FVector2D TryPlan(Try);
+            if (bKeepout && RingKeepouts.ContainsByPredicate([&TryPlan, KeepoutCm](const FVector2D& Keep)
+                { return FVector2D::Distance(Keep, TryPlan) <= KeepoutCm; })) { continue; }
+            FVector RingSurfaceCm;
+            FLDLegalGround RingGround;
+            FLDCompletePath RingWalk;
+            if (!Registry->ResolveWalkableGround(TryPlan, RingSurfaceCm, nullptr, false)
+                || !Registry->QueryGround(Registry->Revision(), RingSurfaceCm, Capsule, Seat->Surface, RingGround, Failure, Refused)
+                || !LDPracticeRoom::IsRunnerSpan(RunnerFrom.FootCm, RingGround.FootCm)
+                || !Registry->QueryCompletePath(Registry->Revision(), RunnerFrom, RingGround, Capsule, RingWalk, Failure, Refused)
+                || RingWalk.LengthCm > LDPracticeRoom::RunnerRouteMaxCm) { continue; }
+            OutStart = RunnerFrom.FootCm;
+            OutRing = RingGround.FootCm;
+            OutSurface = RingGround.SurfaceId.IsNone() ? Seat->Surface : RingGround.SurfaceId;
+            Error.Reset();
+            return true;
+        }
+    }
+    Error = FString::Printf(TEXT("No reachable ring %.0f-%.0f cm from the runner's seat %s (last refusal: %s)."),
+        LDPracticeRoom::RunnerRouteMinCm, LDPracticeRoom::RunnerRouteMaxCm, *LDLog::Cm(RunnerFrom.FootCm), *Refused);
+    return false;
+}
+
+bool ALDVFXTestGameMode::BeginRunner(FString& Detail)
+{
+    FString Error;
+    FLDShowdownParameters FinalTerms;
+    if (LockedAISlots.IsEmpty() || !DemoContent || !FLDShowdownParameters::FromContent(DemoContent->Get().Parameters, FinalTerms, Error))
+    {
+        UE_LOG(LogLDMatch, Warning, TEXT("LD_PRACTICE_RUNNER_REFUSED %s"), Error.IsEmpty() ? TEXT("no dummy seat or content") : *Error);
+        Detail = TEXT("模拟持章冲圈 AI 缺少假人或决赛的交章规则，陪练保持不变");
+        return false;
+    }
+    // The last dummy seat runs: a registered AI contender whose adapter issues no decisions of its own in the practice field.
+    const FGuid Runner = LockedAISlots.Last();
+    FVector StartCm, RingCm;
+    FName Surface;
+    if (!PlanRunnerRoute(Runner, FinalTerms.DeliveryRadiusCm, StartCm, RingCm, Surface, Error))
+    {
+        UE_LOG(LogLDMatch, Warning, TEXT("LD_PRACTICE_RUNNER_REFUSED %s"), *Error);
+        Detail = TEXT("练功场街面上找不到能走通的起点与交章圈，陪练保持不变");
+        return false;
+    }
+    // The final's own pickup radius, read time and emblem life (TURF.*); the next round waits the dummies' respawn wait.
+    FLDTurfRushParams RushTerms;
+    RushTerms.WinScore = FinalTerms.WinScore;
+    RushTerms.DeliverMs = FinalTerms.DeliverMs;
+    RushTerms.LifeMs = FinalTerms.EmblemLifeMs;
+    RushTerms.PickupRadiusCm = FinalTerms.PickupRadiusCm;
+    if (!RunnerLoop.Begin(RushTerms, FinalTerms.DeliveryRadiusCm, Runner, StartCm, RingCm, DummyRespawnWaitMs, GetAuthorityNowMs(), Error))
+    {
+        UE_LOG(LogLDMatch, Warning, TEXT("LD_PRACTICE_RUNNER_REFUSED %s"), *Error);
+        Detail = TEXT("模拟持章冲圈 AI 的路线无效，陪练保持不变");
+        return false;
+    }
+    ++RunnerSerial;
+    RunnerSurface = Surface;
+    bRunnerOrdered = false;
+    GetWorldTimerManager().SetTimer(RunnerTimer, this, &ALDVFXTestGameMode::TickRunner, RunnerStepSeconds, true);
+    UE_LOG(LogLDMatch, Display, TEXT("LD_PRACTICE_RUNNER_BEGIN route=%u runner=%s start=%s ring=%s span_cm=%.0f ring_cm=%.0f read_ms=%lld pickup_cm=%.0f"),
+        RunnerSerial, *LDLog::Id(Runner), *LDLog::Cm(StartCm), *LDLog::Cm(RingCm), FVector::Dist2D(StartCm, RingCm),
+        FinalTerms.DeliveryRadiusCm, FinalTerms.DeliverMs, FinalTerms.PickupRadiusCm);
+    return true;
+}
+
+void ALDVFXTestGameMode::EndRunner()
+{
+    GetWorldTimerManager().ClearTimer(RunnerTimer);
+    const FGuid Runner = RunnerLoop.GetRunner();
+    const FVector SeatCm = RunnerLoop.GetStart();
+    const uint32 FinishedRounds = RunnerLoop.GetFinished();
+    RunnerLoop.End();
+    bRunnerOrdered = false;
+    // The role ends with the mode: the body walks back to its seat and stands as a dummy again.
+    FLDCombatBodyRef Body;
+    FVector Foot = FVector::ZeroVector;
+    if (Runner.IsValid() && IsGameplayWriteOpen(MatchContext) && ReadLivingBody(Runner, Body, Foot))
+    {
+        SteerRunner(Runner, Body, Foot, SeatCm, 0., GetAuthorityNowMs());
+    }
+    PublishRoomState();
+    UE_LOG(LogLDMatch, Display, TEXT("LD_PRACTICE_RUNNER_END route=%u runner=%s rounds=%u"), RunnerSerial, *LDLog::Id(Runner), FinishedRounds);
+}
+
+void ALDVFXTestGameMode::TickRunner()
+{
+    if (!RunnerLoop.IsActive() || !Combat || !Development || !IsGameplayWriteOpen(MatchContext)) { return; }
+    const int64 NowMs = GetAuthorityNowMs();
+    const FGuid Runner = RunnerLoop.GetRunner();
+    FLDPracticeRunnerSample Sample;
+    FLDCombatBodyRef Body;
+    FVector Foot = FVector::ZeroVector;
+    Sample.bAlive = ReadLivingBody(Runner, Body, Foot);
+    if (Sample.bAlive)
+    {
+        Sample.Life = Body.Victim.Life;
+        Sample.FootCm = Foot;
+        // A hit since the last step (its cue stamp moved in the same life), or a hard control the 盾在人在 tier does not hold.
+        bool bHit = false;
+        FLDCombatOwnerView View;
+        if (Combat->BuildOwnerView(Development->MakeCaller(Runner), View) && View.Life == Sample.Life)
+        {
+            bHit = RunnerHitLife == Sample.Life && View.Cues.LastHitAtMs != RunnerHitAtMs;
+            RunnerHitAtMs = View.Cues.LastHitAtMs;
+            RunnerHitLife = Sample.Life;
+        }
+        Sample.bInterrupted = bHit || (Combat->IsHardControlled(Runner, NowMs) && !Combat->HoldsChannelAgainstControl(Runner));
+    }
+    TArray<FLDTurfBodySample> Rivals;
+    for (int32 RosterSeat = 0; RosterSeat < RosterOrder.Num(); ++RosterSeat)
+    {
+        const FGuid& Id = RosterOrder[RosterSeat];
+        FLDCombatBodyRef HumanBody;
+        FVector HumanFoot = FVector::ZeroVector;
+        if (!IsPracticeHuman(Id) || !ReadLivingBody(Id, HumanBody, HumanFoot)) { continue; }
+        FLDTurfBodySample& Row = Rivals.AddDefaulted_GetRef();
+        Row.Contender = Id;
+        Row.Life = HumanBody.Victim.Life;
+        Row.FootCm = HumanFoot;
+        Row.bAlive = true;
+        Row.bProtected = IsContenderProtected(Id);
+        Row.Seat = RosterSeat + 1;
+    }
+    const ELDPracticeRunnerPhase Before = RunnerLoop.GetPhase();
+    FString Error;
+    if (!RunnerLoop.Step(NowMs, Sample, Rivals, Error))
+    {
+        UE_LOG(LogLDMatch, Warning, TEXT("LD_PRACTICE_RUNNER_FAULT route=%u %s"), RunnerSerial, *Error);
+        EndRunner();
+        Sparring = ELDPracticeSparring::MonstersFightBack;
+        PublishRoomState();
+        return;
+    }
+    if (RunnerLoop.GetPhase() != Before)
+    {
+        UE_LOG(LogLDMatch, Display, TEXT("LD_PRACTICE_RUNNER_PHASE route=%u round=%u phase=%u outcome=%u finished=%u delivered=%u foot=%s"),
+            RunnerSerial, RunnerLoop.GetRounds(), uint32(RunnerLoop.GetPhase()), uint32(RunnerLoop.GetLastOutcome()),
+            RunnerLoop.GetFinished(), RunnerLoop.GetDeliveries(), *LDLog::Cm(Sample.FootCm));
+    }
+    if (Sample.bAlive) { SteerRunner(Runner, Body, Foot, RunnerLoop.Goal(), RunnerLoop.GoalReachCm(), NowMs); }
+    PublishRoomState();
+}
+
+void ALDVFXTestGameMode::SteerRunner(const FGuid& Runner, const FLDCombatBodyRef& Body, const FVector& FootCm, const FVector& Goal,
+    double ReachCm, int64 NowMs)
+{
+    ALDPlayerController* Controller = FindContenderController(Runner);
+    if (!Controller || !Controller->Navigation) { return; }
+    FLDOrderCaller Caller;
+    Caller.Match = MatchContext;
+    Caller.Body = Body;
+    Caller.Controller = Controller;
+    const bool bThere = FVector::Dist2D(FootCm, Goal) <= ReachCm;
+    if (bRunnerOrdered && RunnerOrder.Match == MatchContext.Generation && RunnerOrder.Life == Body.Victim.Life
+        && RunnerGoalCm.Equals(Goal, 1.))
+    {
+        const FLDOrderReceipt Receipt = Controller->Navigation->QueryOrder(Caller, RunnerOrder);
+        const bool bUnderWay = Receipt.Status == ELDOrderStatus::Queued || Receipt.Status == ELDOrderStatus::Activated
+            || Receipt.Status == ELDOrderStatus::Progress;
+        // Under way, there, or a refused or interrupted walk (a stun, a push) not yet due again.
+        if (bUnderWay || bThere || NowMs < RunnerOrderAtMs + RunnerOrderRetryMs) { return; }
+    }
+    else if (bThere) { return; }
+    FLDMoveIdentity Next;
+    if (!LDOpponentRequests::NextMoveIdentity(RunnerOrder, MatchContext.Generation, Body.Victim.Life, false, Next)) { return; }
+    FLDSpatialOrderRequest Request;
+    Request.Identity = Next;
+    Request.Kind = ELDSpatialOrderKind::MoveGround;
+    Request.GroundCm = Goal;
+    Request.SurfaceHint = RunnerSurface;
+    RunnerOrder = Next;
+    RunnerGoalCm = Goal;
+    RunnerOrderAtMs = NowMs;
+    bRunnerOrdered = true;
+    const FLDOrderReceipt Receipt = Controller->Navigation->SubmitOrder(Caller, Request);
+    if (Receipt.Status == ELDOrderStatus::Rejected)
+    {
+        UE_LOG(LogLDMatch, Verbose, TEXT("LD_PRACTICE_RUNNER_WALK_REFUSED route=%u order=%u failure=%u goal=%s"), RunnerSerial,
+            Next.Order, uint32(Receipt.Failure), *LDLog::Cm(Goal));
+    }
 }
 
 ELDGrowthReason ALDVFXTestGameMode::ResetPracticeBlock(const FLDGameplayWritePermit& Permit, FString& Detail)

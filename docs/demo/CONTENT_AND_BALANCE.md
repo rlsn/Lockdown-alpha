@@ -224,7 +224,7 @@
 - **温和逆风追赶**：落后当前在场选手中位等级（偶数人取中间两人的平均，向下取整的级差）`REWARD.CatchupXPMinLevelGap` 3 级起，自己亲手的野怪击杀（含老板、二手商人）与地图事件 XP 另加
   `REWARD.CatchupXPRatioPerLevel` 15% / 级（3 级 +15%、4 级 +30%），封顶 `REWARD.CatchupXPRatioMax` 45%（Review1-E：25% / 级、封顶 75%）；只放大 XP，不额外送属性点或卡牌（升级照常给的点与牌除外），击杀 / 助攻选手不追赶；
   加成按基础 XP 计，与 `AI.XPBonus` 相加；`LD_REWARD` 行的 `catchup_xp=` 记加成量。属性回血球本身不带 XP，所以拾取它不触发追赶（指令原文「拾取事件属性 / 回血球」按地图事件 XP 解读，待 PO 确认）。
-- **悬赏助攻 XP** `REWARD.BountyAssistXPPerPoint` 95（Review1-E：65）：悬赏助攻者（阵亡前 `BountyAssistWindowSec` 内）另得 赏金池点数 × 95 XP（每层 = `REWARD.PlayerXP.Base`，协调者取值，**待 PO 确认**）。
+- **悬赏助攻 XP** `REWARD.BountyAssistXPPerPoint` 95（Review1-E：65）：悬赏助攻者（阵亡前 `BountyAssistWindowSec` 内）另得 赏金池点数 × 95 XP（每层 = `REWARD.PlayerXP.Base`，协调者取值；Phase 4R 用户批准 65 为定值）。
 - **F2 擂台**：`OBJECTIVE.ArenaMinOpenSec` 12（开笼后 12 s 内不因最后幸存者或空笼提前结算）、`OBJECTIVE.ArenaFloorDamage` 1 → 180。
 - **AI**：`AI.LeaderHuntMaxLevelGap` 2 → 5；`AI.ArenaStayCapSec` 18（擂台期望留圈上限）、`AI.ArenaOutmatchMaxHPRatio` 1.6（笼外只被血量上限高于自己 1.6 倍的圈内对手劝退）、
   `AI.CampFinishHPRatio` 0.35、`AI.BehindCampReserveHPRatio` 0.05、`AI.OpenWeakTargetHPRatio` 0.7（规则见 [对手 AI](../systems/OPPONENT_AI.md)）。
@@ -252,11 +252,11 @@
 
 ## 2026-12-17 Phase 4 A8 经济微调与 P4-A 五维牌池均衡（总方案已批准）
 - **A8 经验**：高三档野怪单只 `reward_xp` 准大野 155 → 140、大野 440 → 395、远古 780 → 700（小野 24、准中野 84、中野 128 不变）；击杀选手 `REWARD.PlayerXP.Base` 65 → 75、`PerLevel` 19 → 22。
-  离线营地池（`camp_pool_xp`）30,285 → 29,191 XP，回归上限 `CAMP_POOL_CEILING_XP` 34,800 → 33,600（仍约高 15%）。`REWARD.BountyAssistXPPerPoint` 仍为 65，不再等于 `PlayerXP.Base`（待 PO 确认是否同步到 75）。
+  离线营地池（`camp_pool_xp`）30,285 → 29,191 XP，回归上限 `CAMP_POOL_CEILING_XP` 34,800 → 33,600（仍约高 15%）。`REWARD.BountyAssistXPPerPoint` 仍为 65，不再等于 `PlayerXP.Base`（Phase 4R 用户批准保持 65）。
 - **五维归属**（115 个稳定 id 不变，只改 `stat`）：体格 12 → 19（馊掉、筑墙、推土机、蓄力、空降、双摊位、梭哈）、脸皮 14 → 19（浑身带刺、拴狗绳、地头蛇、夺劲、拆迁队），
   别站这儿原地升级为身手牌【沉肩闷撞】（区不变、炼狱照常点燃，另加 200 cm / 0.2 s 击退），合计脑力 31 : 身手 25 : 力道 21 : 脸皮 19 : 体格 19。
-  方案写的 29 : 25 : 21 : 19 : 19 合计 113，与 115 张不符；按方案列出的划归 + 沉肩闷撞归身手得到上面的 31（待 PO 确认是否再划走 2 张脑力牌）。
-- **脸皮护盾**：护身 `resist_ratio` 0.5、盾厚拳硬 0.3（各为 `ap_ratio` 的 2 倍），拴狗绳附一层 `resist_ratio` 0.6、2.5 s 的护盾，存着别浪费的保底盾另加 `resist_ratio` 0.5；**筑墙** `max_hp_ratio` 0.1（墙生命另加施法者最大生命的 10%）。数值为执行者取值，待 PO 审阅。
+  方案写的 29 : 25 : 21 : 19 : 19 合计 113，与 115 张不符；按方案列出的划归 + 沉肩闷撞归身手得到上面的 31（Phase 4R 用户批准 31 : 25 : 21 : 19 : 19）。
+- **脸皮护盾**：护身 `resist_ratio` 0.5、盾厚拳硬 0.3（各为 `ap_ratio` 的 2 倍），拴狗绳附一层 `resist_ratio` 0.6、2.5 s 的护盾，存着别浪费的保底盾另加 `resist_ratio` 0.5；**筑墙** `max_hp_ratio` 0.1（墙生命另加施法者最大生命的 10%）。Phase 4R 用户批准这组取值。
 - **休整机制包**：第 1 位的机制构筑牌另含自身位移（冲刺、跳跃、后撤）与战术架招 / 反弹（`LDProgression::IsMechanismBuild`）。机制池 20 → 28 张，脑力占比 60% → 32%（离线等权估算）；
   三抽零本家牌概率（等权、不计宿主与协同权重）：体格休整包 69.9% → 51.2%、机制包 74.7% → 54.7%，脸皮休整包 64.2% → 53.6%、机制包 59.4% → 49.4%。
 - **新配方 30 → 34**（效果全部用已有 op，数值取现有配方同量级，待 PO 审阅）：
@@ -269,9 +269,11 @@
 | 滚刀刺猬 `recipe_thorn_ball` | 浑身带刺 + 扎手 | 本体（`"delivery": "body"`） | 反伤再加 15%（`thorns`，扎手为 25%） |
 
   滚刀刺猬是第一个本体配方：两张都是本体牌，按本体槽位匹配（`LDSkillCraft::BodyRecipe`），效果作为多一张本体牌的行生效（`CollectCardEffects`）；
-  本体配方只加本体牌 op、不收费、不铺地面，任何技能投送都不匹配它。四个新配方的图标由两张构成牌的图标（第二张作角标）合成，尚待 `ImportDemoArt.ps1 -Mode ImportUI` 导入。
+  本体配方只加本体牌 op、不收费、不铺地面，任何技能投送都不匹配它（Phase 4R 用户批准滚刀刺猬按本体配方实现）。四个新配方的图标由两张构成牌的图标（第二张作角标）合成，已由 `ImportDemoArt.ps1 -Mode ImportUI` 导入。
 - **街头摆件 `PROP.*`**（P4-D，用户已批准）：撞碎保留推距 0.7、消防栓湿 2.5 m / 水地 4 s、过载引信 0.65 s / 3 m / 1 层灼烧、冰柜冰面 3 m / 4 s 与 20 劲球，
   净空：旗杆 9 m、交章圈 6 m、窄桥净宽 5 m。
+- **Phase 4R L_Demo 街具布置**（`LDPropLayout`，开局时由服务器确定性生成，不改 `.umap`）：`PROP.LayoutCount` 14 处、`PROP.LayoutKeepClearCm` 800（街具外沿离出生点、营地、快递柜等锚点的最小距离，执行者取值）、
+  `PROP.LayoutLaneClearCm` 600（街具正面保留的可走通道宽度）；碎渣总寿命 2.5 s（1.85 s 起淡出 0.65 s）。完好街具计入寻路绕行造物（`LDPathSteering`）。
 - 以上未实机验证。
 ## 平衡目标
 

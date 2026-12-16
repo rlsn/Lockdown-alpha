@@ -56,13 +56,17 @@ namespace LDPropClearance
 {
     // Engineering sampling terms, not gameplay values: chords through the foot in Directions headings over a half turn,
     // sampled every SampleCm; a chord side ends at a wall or where walkable support within a step stops, and is open (a deck
-    // edge) when nothing stands within DropCm below the deck there or EdgeProbeCm past a thin rail.
+    // edge) when nothing stands within DropCm below the deck there or EdgeProbeCm past a thin rail. A support edge found
+    // between two samples is bisected to EdgePrecisionCm and kept at its supported end (a deck never reads wider than it is),
+    // then read exactly off the deck's side face when one stands inside that bracket.
     constexpr int32 Directions = 12;
     constexpr double SampleCm = 20.;
+    constexpr double EdgePrecisionCm = 2.;
     constexpr double EdgeProbeCm = 120.;
     constexpr double DropCm = 150.;
     // The narrowest walkable chord through FootCm whose both ends open on a drop, when it is below LimitCm; else -1. Reads only
-    // native WorldStatic collision (props are WorldDynamic), so a street between walls or a wide quay is no bridge.
+    // native WorldStatic collision (props are WorldDynamic), so a street between walls or a wide quay is no bridge. The width
+    // is read to 0.1 cm: a deck exactly LimitCm wide is not narrow (the limit itself is clear).
     LOCKDOWN_API double DeckWidthCm(const UWorld& World, const FVector& FootCm, double LimitCm);
     // The gate at FootCm from the map's semantic anchors (ELDDemoWorldAnchorKind::Capture and FinalDelivery, never a fixed
     // coordinate) and Terms (PROP.CaptureClearCm, DeliveryClearCm, BridgeClearWidthCm).
@@ -70,7 +74,8 @@ namespace LDPropClearance
         const FLDDemoPropParameters& Terms);
 }
 
-// Map-authored, public scenery. It has no combat body, health rewards, or environmental damage.
+// Public street scenery, map-authored or laid out by the match world's authority (LDPropLayout). It has no combat body, health
+// rewards, or environmental damage.
 UCLASS(Blueprintable)
 class LOCKDOWN_API ALDBreakableProp : public AActor
 {

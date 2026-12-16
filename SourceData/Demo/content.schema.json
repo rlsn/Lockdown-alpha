@@ -144,7 +144,8 @@
        
         "GROUND.MaxPerOwner", "GROUND.MaxTotal",
         "PROP.PushThroughKeep", "PROP.HydrantWetRadiusCm", "PROP.HydrantPuddleSec", "PROP.OverloadFuseSec", "PROP.OverloadRadiusCm", "PROP.OverloadBurnStacks",
-        "PROP.CoolerIceRadiusCm", "PROP.CoolerIceSec", "PROP.CoolerOrbMomentum", "PROP.CaptureClearCm", "PROP.DeliveryClearCm", "PROP.BridgeClearWidthCm"
+        "PROP.CoolerIceRadiusCm", "PROP.CoolerIceSec", "PROP.CoolerOrbMomentum", "PROP.CaptureClearCm", "PROP.DeliveryClearCm", "PROP.BridgeClearWidthCm",
+        "PROP.LayoutCount", "PROP.LayoutKeepClearCm", "PROP.LayoutLaneClearCm"
       ],
       "properties": {
         "STAT.MaxHP.Base": {"$ref": "#/$defs/hp"}, "STAT.MaxHP.PerLevel": {"$ref": "#/$defs/hp"},
@@ -503,7 +504,10 @@
         "PROP.CoolerOrbMomentum": {"$ref": "#/$defs/momentum"},
         "PROP.CaptureClearCm": {"$ref": "#/$defs/cm"},
         "PROP.DeliveryClearCm": {"$ref": "#/$defs/cm"},
-        "PROP.BridgeClearWidthCm": {"$ref": "#/$defs/cm"}
+        "PROP.BridgeClearWidthCm": {"$ref": "#/$defs/cm"},
+        "PROP.LayoutCount": {"type": "integer", "minimum": 1, "maximum": 16},
+        "PROP.LayoutKeepClearCm": {"$ref": "#/$defs/cm"},
+        "PROP.LayoutLaneClearCm": {"$ref": "#/$defs/cm"}
       }
     },
     "formulas": {

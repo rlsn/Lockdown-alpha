@@ -29,6 +29,8 @@
 #include "UI/LDDevTestPanel.h"
 #include "UI/LDWorkshop.h"
 #include "Framework/LDPracticeRoom.h"
+#include "Development/LDProgressionRules.h"
+#include "World/LDShowdownRingMarker.h"
 #include "UI/LDUIRoot.h"
 #include "UnrealClient.h"
 #include "Framework/LDPlayerController.h"
@@ -617,6 +619,9 @@ struct FPracticeRoomProbe
     bool bSawDuelOn = false, bSawDuelOff = false, bSawReset = false, bSawStill = false, bSawFight = false;
     int32 BudgetStep = 0;
     double StripSince = 0.;
+    // Phase 4R 模拟持章冲圈 AI: the mode seen with its ring, the host's watch of a round, and the teardown seen.
+    bool bSawRunner = false, bSawRunnerOff = false, bRunnerWatched = false, bRunnerCarried = false;
+    double RunnerSince = 0., RunnerRingSince = 0., RunnerMovedCm = 0.;
 
     bool IsHost() const { return Role == TEXT("Host"); }
     bool IsCaster() const { return Role == TEXT("Client1"); }
@@ -808,9 +813,93 @@ struct FPracticeRoomProbe
         }
         return true;
     }
+    // Phase 4R (every role): this role's painted ring of 模拟持章冲圈 AI is the final's delivery radius (TURF.DeliveryRadiusCm)
+    // at the replicated centre and its runner one of the room's AI seats; the host also checks the route band and that the
+    // runner is a registered dummy seat. False only once End reported a failure.
+    bool CheckRunnerRing(ALDPlayerController& PC, const ALDPracticeRoomState& Room, const ALDShowdownRingMarker& Painted)
+    {
+        TSharedPtr<const FLDDemoContentSnapshot> Approved;
+        FString Refusal;
+        if (!LDDemoEntry::LoadRuntimeContent(Approved, Refusal) || !Approved)
+        { return End(false, Refusal.IsEmpty() ? FString(TEXT("No approved content for the emblem runner check.")) : Refusal); }
+        const FLDDemoRational& Radius = Approved->Get().Parameters.TurfDeliveryRadiusCm;
+        const double ApprovedCm = Radius.Denominator > 0 ? double(Radius.Numerator) / double(Radius.Denominator) : 0.;
+        const auto* GS = PC.GetWorld()->GetGameState<ALDGameState>();
+        const bool bAI = GS && GS->DemoLobby.Members.ContainsByPredicate([&Room](const FLDLobbyMember& M)
+            { return M.ContenderId == Room.Runner && M.Kind == ELDContenderKind::OpponentAI; });
+        Report->SetNumberField(TEXT("practice_runner_ring_cm"), Painted.GetSafeRadius());
+        Report->SetNumberField(TEXT("practice_runner_ring_data_cm"), ApprovedCm);
+        Report->SetBoolField(TEXT("practice_runner_ai"), bAI);
+        if (!(ApprovedCm > 0.) || !FMath::IsNearlyEqual(Painted.GetSafeRadius(), ApprovedCm, .5)
+            || !FMath::IsNearlyEqual(double(Room.RingRadiusCm), ApprovedCm, .5) || !Painted.GetCentre().Equals(Room.RingCentreCm, 1.) || !bAI)
+        {
+            return End(false, FString::Printf(TEXT("The emblem runner's ring is %.1f cm (approved %.1f cm) or its runner is no AI seat."),
+                Painted.GetSafeRadius(), ApprovedCm));
+        }
+        if (IsHost())
+        {
+            const auto* Mode = PC.GetWorld()->GetAuthGameMode<ALDVFXTestGameMode>();
+            const FVector RouteStart = Mode ? Mode->GetRunnerLoop().GetStart() : FVector::ZeroVector;
+            Report->SetNumberField(TEXT("practice_runner_span_cm"), FVector::Dist2D(RouteStart, Room.RingCentreCm));
+            if (!Mode || !Mode->IsDummy(Room.Runner) || !Mode->GetRunnerLoop().IsActive()
+                || !LDPracticeRoom::IsRunnerSpan(RouteStart, Room.RingCentreCm))
+            { return End(false, TEXT("The emblem runner is not a registered dummy seat, or its ring lies outside the route band.")); }
+        }
+        return true;
+    }
+    // Phase 4R (host): watches 模拟持章冲圈 AI for at most 30 s, until the runner carried its badge and a round finished
+    // (delivered, interrupted, killed or expired). False only once End reported a failure; bRunnerWatched when done.
+    bool WatchRunner(ALDPlayerController& PC, const ALDPracticeRoomState& Room, double Now)
+    {
+        if (RunnerSince == 0.) { RunnerSince = Now; }
+        const auto* Mode = PC.GetWorld()->GetAuthGameMode<ALDVFXTestGameMode>();
+        if (!Mode || !Mode->GetRunnerLoop().IsActive()) { return End(false, TEXT("The emblem runner's loop is not running.")); }
+        FLDCombatBodyRef RunnerBody;
+        FVector RunnerFoot = FVector::ZeroVector;
+        if (Mode->ReadLivingBody(Room.Runner, RunnerBody, RunnerFoot))
+        { RunnerMovedCm = FMath::Max(RunnerMovedCm, FVector::Dist2D(RunnerFoot, Mode->GetRunnerLoop().GetStart())); }
+        bRunnerCarried |= Room.RunnerPhase == ELDPracticeRunnerPhase::Run || Room.RunnerPhase == ELDPracticeRunnerPhase::Read
+            || Room.RunnerDeliveries > 0 || Room.RunnerOutcome == ELDPracticeRunnerOutcome::Interrupted;
+        if (!(bRunnerCarried && Room.RunnerFinished > 0) && Now - RunnerSince < 30.) { return true; }
+        const TCHAR* Outcome = Room.RunnerOutcome == ELDPracticeRunnerOutcome::Delivered ? TEXT("delivered")
+            : Room.RunnerOutcome == ELDPracticeRunnerOutcome::Interrupted ? TEXT("interrupted")
+            : Room.RunnerOutcome == ELDPracticeRunnerOutcome::Killed ? TEXT("killed")
+            : Room.RunnerOutcome == ELDPracticeRunnerOutcome::Expired ? TEXT("expired") : TEXT("none");
+        Report->SetBoolField(TEXT("practice_runner_carried"), bRunnerCarried);
+        Report->SetNumberField(TEXT("practice_runner_rounds"), Room.RunnerFinished);
+        Report->SetNumberField(TEXT("practice_runner_deliveries"), Room.RunnerDeliveries);
+        Report->SetNumberField(TEXT("practice_runner_moved_cm"), RunnerMovedCm);
+        Report->SetStringField(TEXT("practice_runner_outcome"), Outcome);
+        if (!bRunnerCarried) { return End(false, TEXT("The emblem runner never picked up its badge.")); }
+        bRunnerWatched = true;
+        return true;
+    }
+    // Phase 4R (Client2): after L16 -> L8 the contender stands at exactly L8: the level, its threshold XP and exactly the
+    // points L8 earns, all unspent (the rebuild refunded every allocation). False only once End reported a failure.
+    bool CheckDowngrade(const FLDProgressionView& Own)
+    {
+        TSharedPtr<const FLDDemoContentSnapshot> Approved;
+        FString Refusal;
+        if (!LDDemoEntry::LoadRuntimeContent(Approved, Refusal) || !Approved)
+        { return End(false, Refusal.IsEmpty() ? FString(TEXT("No approved content for the downgrade check.")) : Refusal); }
+        int64 Earned = 0;
+        const bool bEarned = LDProgression::EarnedPoints(Approved->Get(), Own.Level, Own.CumulativeXP, Earned) == ELDGrowthReason::None;
+        const bool bExactXP = Own.CumulativeXP == Own.LevelThresholdXP;
+        Report->SetNumberField(TEXT("practice_budget_downgrade_level"), Own.Level);
+        Report->SetBoolField(TEXT("practice_budget_downgrade_exact_xp"), bExactXP);
+        Report->SetNumberField(TEXT("practice_budget_downgrade_points"), double(Own.UnspentPoints));
+        Report->SetNumberField(TEXT("practice_budget_downgrade_points_expected"), bEarned ? double(Earned) : -1.);
+        if (Own.Level != LDPracticeRoom::BudgetLevels[0] || !bExactXP || !bEarned || Own.UnspentPoints != Earned || Own.ShopSpentPoints != 0)
+        {
+            return End(false, FString::Printf(TEXT("L16 -> L8 left level %u, %lld XP (threshold %lld), %lld unspent points (L8 earns %lld)."),
+                uint32(Own.Level), Own.CumulativeXP, Own.LevelThresholdXP, Own.UnspentPoints, Earned));
+        }
+        return true;
+    }
     // P4-C (every role): the strip shows its three toggles (the room ones for the host only); Client2 runs its 连招 cycle
-    // (L8 → 无限连招 → L8: the real level, then unlimited, then real cooldowns again); the host turns 好友斗牛 on and off, resets the
-    // block once and switches the sparring to 木桩 and back to 野怪反击, and every role sees each room state replicate.
+    // (L8 → 无限连招 → L8 → L16 → L8: the real level, then unlimited, then real cooldowns again, then up to L16 and, Phase 4R,
+    // back down to exactly L8); the host turns 好友斗牛 on and off, resets the block once and switches the sparring to 木桩, back
+    // to 野怪反击, to 模拟持章冲圈 AI (Phase 4R: a round watched) and back to 野怪反击, and every role sees each room state replicate.
     // False only once End reported a failure; bTogglesChecked when this role is done.
     bool CheckToggles(ALDPlayerController& PC, double Now)
     {
@@ -834,11 +923,12 @@ struct FPracticeRoomProbe
             {
                 if (!Button(Name)) { return End(false, FString::Printf(TEXT("The practice strip lacks %s."), Name)); }
             }
+            // Phase 4R: 模拟持章冲圈 AI is offered like the other room toggles, to the host only.
             if (Button(TEXT("PracticeReset"))->GetIsEnabled() != IsHost() || Button(TEXT("PracticeDuel"))->GetIsEnabled() != IsHost()
-                || Button(TEXT("PracticeSparring2"))->GetIsEnabled() || !Button(TEXT("PracticeBudget1"))->GetIsEnabled())
-            { return End(false, TEXT("The practice strip's room toggles are not host-only, or the emblem runner is offered.")); }
-            if (Room->Sparring != ELDPracticeSparring::MonstersFightBack || Room->bDuel)
-            { return End(false, TEXT("The practice room did not start with monsters fighting back and the duel off.")); }
+                || Button(TEXT("PracticeSparring2"))->GetIsEnabled() != IsHost() || !Button(TEXT("PracticeBudget1"))->GetIsEnabled())
+            { return End(false, TEXT("The practice strip's room toggles (the emblem runner included) are not host-only.")); }
+            if (Room->Sparring != ELDPracticeSparring::MonstersFightBack || Room->bDuel || Room->RunnerPhase != ELDPracticeRunnerPhase::Off)
+            { return End(false, TEXT("The practice room did not start with monsters fighting back, the duel off and no emblem runner.")); }
             bStripChecked = true;
             Report->SetBoolField(TEXT("practice_strip"), true);
             Mark(TEXT("Strip"));
@@ -852,6 +942,25 @@ struct FPracticeRoomProbe
         bSawFight |= bSawStill && Room->Sparring == ELDPracticeSparring::MonstersFightBack;
         if (bSawDuelOn) { Mark(TEXT("DuelOn")); }
         if (bSawStill) { Mark(TEXT("Still")); }
+        // Phase 4R: every role sees 模拟持章冲圈 AI with its ring painted locally, then its teardown (no ring, no badge).
+        const ALDShowdownRingMarker* RunnerRing = Room->GetRingMarker();
+        if (!bSawRunner && bSawFight && Room->Sparring == ELDPracticeSparring::EmblemRunner)
+        {
+            if (RunnerRingSince == 0.) { RunnerRingSince = Now; }
+            if (Room->Runner.IsValid() && RunnerRing && RunnerRing->GetGeneration() == Room->RunnerSerial)
+            {
+                if (!CheckRunnerRing(PC, *Room, *RunnerRing)) { return false; }
+                bSawRunner = true;
+                Mark(TEXT("Runner"));
+            }
+            else if (Now - RunnerRingSince > 20.) { return End(false, TEXT("The emblem runner's ring was never painted.")); }
+        }
+        if (bSawRunner && !bSawRunnerOff && Room->Sparring == ELDPracticeSparring::MonstersFightBack
+            && Room->RunnerPhase == ELDPracticeRunnerPhase::Off && !Room->bBadgeShown && !RunnerRing)
+        {
+            bSawRunnerOff = true;
+            Report->SetBoolField(TEXT("practice_runner_teardown"), true);
+        }
         if (IsHost())
         {
             if (!bSawDuelOn) { if (CanSend(Now)) { Button(TEXT("PracticeDuel"))->OnClicked.Broadcast(); } return true; }
@@ -861,20 +970,42 @@ struct FPracticeRoomProbe
             if (!bSawStill) { if (CanSend(Now)) { Button(TEXT("PracticeSparring0"))->OnClicked.Broadcast(); } return true; }
             if (!All(TEXT("Still"))) { return true; }
             if (!bSawFight) { if (CanSend(Now)) { Button(TEXT("PracticeSparring1"))->OnClicked.Broadcast(); } return true; }
+            if (!bSawRunner)
+            {
+                if (Room->Sparring != ELDPracticeSparring::EmblemRunner && CanSend(Now)) { Button(TEXT("PracticeSparring2"))->OnClicked.Broadcast(); }
+                return true;
+            }
+            if (!All(TEXT("Runner"))) { return true; }
+            if (!bRunnerWatched)
+            {
+                if (!WatchRunner(PC, *Room, Now)) { return false; }
+                if (!bRunnerWatched) { return true; }
+            }
+            if (!bSawRunnerOff)
+            {
+                if (Room->Sparring == ELDPracticeSparring::EmblemRunner && CanSend(Now)) { Button(TEXT("PracticeSparring1"))->OnClicked.Broadcast(); }
+                return true;
+            }
         }
         if (Role == TEXT("Client2") && !bBudgetChecked)
         {
             const FLDProgressionView* Own = PC.ReadOwnProgression();
             if (!Own) { return true; }
             const bool bUnlimited = PC.CombatView.bUnlimitedSkills;
-            const TCHAR* Next = BudgetStep == 1 ? TEXT("PracticeBudget0") : TEXT("PracticeBudget1");
-            const bool bDone = BudgetStep == 1 ? bUnlimited : !bUnlimited && Own->Level >= LDPracticeRoom::BudgetLevels[0];
+            const int64 CheckLevel = LDPracticeRoom::BudgetLevels[0], TopLevel = LDPracticeRoom::BudgetLevels[1];
+            const TCHAR* Next = BudgetStep == 1 ? TEXT("PracticeBudget0") : BudgetStep == 3 ? TEXT("PracticeBudget2") : TEXT("PracticeBudget1");
+            const bool bDone = BudgetStep == 1 ? bUnlimited
+                : BudgetStep == 3 ? !bUnlimited && Own->Level >= TopLevel
+                : BudgetStep == 4 ? !bUnlimited && Own->Level == CheckLevel
+                : !bUnlimited && Own->Level >= CheckLevel;
             if (!bDone) { if (CanSend(Now)) { Button(Next)->OnClicked.Broadcast(); } return true; }
             if (BudgetStep == 0) { Report->SetNumberField(TEXT("practice_budget_level"), Own->Level); }
-            if (++BudgetStep < 3) { return true; }
+            if (BudgetStep == 3) { Report->SetNumberField(TEXT("practice_budget_peak_level"), Own->Level); }
+            if (BudgetStep == 4 && !CheckDowngrade(*Own)) { return false; }
+            if (++BudgetStep < 5) { return true; }
             bBudgetChecked = true;
         }
-        if (!bSawDuelOff || !bSawReset || !bSawFight) { return true; }
+        if (!bSawDuelOff || !bSawReset || !bSawFight || !bSawRunnerOff) { return true; }
         Report->SetBoolField(TEXT("practice_toggles"), true);
         Report->SetNumberField(TEXT("practice_reset_serial"), Room->ResetSerial);
         bTogglesChecked = true;

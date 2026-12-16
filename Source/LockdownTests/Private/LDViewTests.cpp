@@ -225,6 +225,7 @@ bool FLDBenchViewAuthorizationTest::RunTest(const FString& Parameters)
     FLDObservedUnitTermination Death;Death.Handle=FGuid::NewGuid();Death.ObservationEpoch=1;Death.Generation=Followed.Generation;
     Death.TerminationSequence=1;Death.OccurredAtServerMs=4000;
     Followed.RecentTerminations.Add(Death);
+    Followed.WitnessedEmptyCamps={FName(TEXT("h08"))};
     FString Error;
     if(!TestTrue(TEXT("The followed fixture is a legal observer frame"),LDObservation::ValidateView(Followed,Error))){AddError(Error);return false;}
     const FLDObservedUnitView Focus=Contender(FVector(0,0,2),0);
@@ -243,6 +244,13 @@ bool FLDBenchViewAuthorizationTest::RunTest(const FString& Parameters)
         &&Bench.Footprint.SourceFeetCm==Followed.Footprint.SourceFeetCm);
     TestTrue(TEXT("What only the followed body may know never reaches the bench"),Bench.IncomingLocks.IsEmpty()&&Bench.OwnProtoFlags==0
         &&Bench.OwnRuneFlags==0&&Bench.Projectiles.Num()==1&&!Bench.Projectiles[0].bOwn);
+    TestTrue(TEXT("The followed observer's witnessed empty camps never reach an unlimited bench frame"),Bench.WitnessedEmptyCamps.IsEmpty());
+    FLDWorldView DeadFollowed=Frame();
+    DeadFollowed.Footprint=FLDObservedFootprint();
+    DeadFollowed.WitnessedEmptyCamps={FName(TEXT("h08"))};
+    FLDWorldView DeadBench;
+    TestTrue(TEXT("Nor a bench frame whose followed body is down"),
+        LDObservation::BenchView(DeadFollowed,nullptr,5,6,1000.,DeadBench,Error)&&DeadBench.WitnessedEmptyCamps.IsEmpty());
     FLDWorldView Limited;
     TestTrue(TEXT("A followed rune sight is cut to the normal radius around the focus"),
         LDObservation::BenchView(Followed,&Focus,5,2,1000.,Limited,Error)&&Limited.Units.Num()==2

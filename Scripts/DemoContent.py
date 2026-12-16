@@ -1393,7 +1393,7 @@ def validate_numbers(data):
             "the ground-state caps fit the observation bound of 40")
     # P4-D street props (the native PropParameters refuses the same).
     for key in ("PROP.HydrantWetRadiusCm", "PROP.OverloadRadiusCm", "PROP.CoolerIceRadiusCm", "PROP.CaptureClearCm",
-                "PROP.DeliveryClearCm", "PROP.BridgeClearWidthCm"):
+                "PROP.DeliveryClearCm", "PROP.BridgeClearWidthCm", "PROP.LayoutKeepClearCm", "PROP.LayoutLaneClearCm"):
         require(p(key) > 0, "InvalidGeometry", key, "street prop distances must be positive")
     require(0 < p("PROP.PushThroughKeep") <= 1, "NumericDomain", "PROP.PushThroughKeep",
             "a push through a fragile prop keeps a positive share of its distance, never more than all of it")

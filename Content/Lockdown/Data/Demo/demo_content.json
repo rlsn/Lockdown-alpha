@@ -11713,6 +11713,17 @@
       "numerator": 250,
       "unit": "cm"
     },
+    "PROP.LayoutCount": 14,
+    "PROP.LayoutKeepClearCm": {
+      "denominator": 1,
+      "numerator": 800,
+      "unit": "cm"
+    },
+    "PROP.LayoutLaneClearCm": {
+      "denominator": 1,
+      "numerator": 600,
+      "unit": "cm"
+    },
     "PROP.OverloadBurnStacks": 1,
     "PROP.OverloadFuseSec": {
       "ms": 650,

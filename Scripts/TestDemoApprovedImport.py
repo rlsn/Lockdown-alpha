@@ -559,6 +559,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("PROP.OverloadFuseSec", "ms", ".65"), ("PROP.OverloadRadiusCm", "cm", "300"), ("PROP.CoolerIceRadiusCm", "cm", "300"),
             ("PROP.CoolerIceSec", "ms", "4"), ("PROP.CoolerOrbMomentum", "momentum", "20"), ("PROP.CaptureClearCm", "cm", "900"),
             ("PROP.DeliveryClearCm", "cm", "600"), ("PROP.BridgeClearWidthCm", "cm", "500"),
+            ("PROP.LayoutKeepClearCm", "cm", "800"), ("PROP.LayoutLaneClearCm", "cm", "600"),
             ("CARDS.VocabWeight", "ratio", "1.2"),
             ("CARDS.OfferScoreWeight", "ratio", ".2"),
             ("SHOP.VocabWeight", "ratio", "1.8"),
@@ -581,7 +582,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("CAMPMARK.HighPoints", 1), ("CAMPMARK.ElitePoints", 2), ("COMMISSION.FirstSegment", 2), ("COMMISSION.BaseXP", 225),
             ("LEADER.MinLevel", 5),
             ("COMBAT.BreachMaxStacks", 5), ("COMBAT.BurnMaxStacks", 5), ("COMBAT.OverloadBreachStacks", 2),
-            ("COMBAT.ShockEveryNthHit", 3), ("COMBAT.MethaneBurnStacks", 2), ("COMBAT.CorrodeBreachStacks", 3), ("GROUND.FireBurnStacks", 1), ("GROUND.MaxPerOwner", 6), ("GROUND.MaxTotal", 40), ("PROP.OverloadBurnStacks", 1),
+            ("COMBAT.ShockEveryNthHit", 3), ("COMBAT.MethaneBurnStacks", 2), ("COMBAT.CorrodeBreachStacks", 3), ("GROUND.FireBurnStacks", 1), ("GROUND.MaxPerOwner", 6), ("GROUND.MaxTotal", 40), ("PROP.OverloadBurnStacks", 1), ("PROP.LayoutCount", 14),
             ("GROWTH.OpeningPoints", 3), ("GROWTH.PointsPerLevel", 3), ("GROWTH.MaxLevelPointsXP", 1500), ("GROWTH.MaxLevelPoints", 1),
             # Phase 2D: the overflow ladder (1,500 / 3,000 / 4,500 ...), the AI's own point value, the headline events, the
             # camp rotation, the bounty pool and the commission points.

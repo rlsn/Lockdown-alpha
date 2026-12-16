@@ -504,10 +504,16 @@ bool FLDTurfResultStripTest::RunTest(const FString& Parameters)
         View.Waves.Add(Short);
         const ULDResultReport::FWaveStrip Strip = ULDResultReport::WaveStrip(View, Self);
         TestTrue(TEXT("Zero emblems: the sprays compared, most first"), Strip.Ending == EEnding::ZeroEmblems
-            && Strip.Lead == TEXT("无人交章 · 喷满 你 3 · 阿强 2"));
+            && Strip.Lead == TEXT("无人交章 · 喷满 你 ×3 · 阿强 ×2"));
         TestTrue(TEXT("Zero emblems: each wave's cause of death"), Strip.Chips.Num() == 2
             && Strip.Chips[0].Text == TEXT("① 你喷成 ▸ 被击落 ▸ 超时消散") && Strip.Chips[0].bOwnLost
             && Strip.Chips[1].Text == TEXT("② 阿强喷成 ▸ 超时消散（差 0.4 秒交成）") && !Strip.Chips[1].bOwnLost);
+        // Phase 4R: a name ending in a digit never runs into its count or its verb.
+        View.Rows[0].Name = TEXT("AI 对手 1");
+        const ULDResultReport::FWaveStrip Ascii = ULDResultReport::WaveStrip(View, Self);
+        TestEqual(TEXT("Zero emblems: an AI name keeps its count apart"), Ascii.Lead, FString(TEXT("无人交章 · 喷满 你 ×3 · AI 对手 1 ×2")));
+        TestTrue(TEXT("An AI name keeps a space before its verb"), Ascii.Chips.Num() == 2
+            && Ascii.Chips[1].Text == TEXT("② AI 对手 1 喷成 ▸ 超时消散（差 0.4 秒交成）"));
     }
     // (5) A host stop or no champion: one factual line, never a fight statistic.
     {

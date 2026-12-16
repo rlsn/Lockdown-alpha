@@ -671,6 +671,12 @@ struct FLDDemoPropParameters
     UPROPERTY() FLDDemoRational CaptureClearCm;
     UPROPERTY() FLDDemoRational DeliveryClearCm;
     UPROPERTY() FLDDemoRational BridgeClearWidthCm;
+    // L_Demo's street layout (LDPropLayout): up to LayoutCount props planned once from the map's semantic anchors, field
+    // navigation and native collision, each against a wall or edge with a walkable lane of LayoutLaneClearCm in front of it
+    // and LayoutKeepClearCm from every anchor.
+    UPROPERTY() int64 LayoutCount = 0;
+    UPROPERTY() FLDDemoRational LayoutKeepClearCm;
+    UPROPERTY() FLDDemoRational LayoutLaneClearCm;
 };
 
 // SKILL.*

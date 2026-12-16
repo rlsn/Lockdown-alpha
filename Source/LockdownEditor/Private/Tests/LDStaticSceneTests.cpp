@@ -32,6 +32,9 @@
 #include "Subsystems/EditorActorSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
 #include "World/LDBreakableProp.h"
+#include "World/LDPropLayout.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "NavigationSystem.h"
 
 namespace
 {
@@ -593,7 +596,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDStaticScenePropClearance, "Lockdown.Rules.St
 // P4-D clearance gate on the saved Demo map: every tactical street prop (hydrant, vehicle or power box, soda cooler) within
 // PROP.CaptureClearCm of the capture flagpole, within PROP.DeliveryClearCm of a final_delivery_* gate, or on a narrow bridge
 // (walkable clear width below PROP.BridgeClearWidthCm between two drops) is pure debris, on the server too; the objective
-// distances are measured here from the semantic anchors alone (LEVEL_AUTHORING_CONTRACT: no fixed coordinates).
+// distances are measured here from the semantic anchors alone (LEVEL_AUTHORING_CONTRACT: no fixed coordinates). Phase 4R: the
+// props are L_Demo's runtime layout (LDPropLayout): 12 to 16 of them with a hydrant, a vehicle and a soda cooler, every one
+// clear of the objectives and of every anchor by PROP.LayoutKeepClearCm, on walkable ground at the navigation's edge, off any
+// narrow bridge by an independent chord reading, with a walkable PROP.LayoutLaneClearCm lane in front that no other prop blocks.
 bool FLDStaticScenePropClearance::RunTest(const FString& Parameters)
 {
     UWorld* World = UEditorLoadingAndSavingUtils::LoadMap(
@@ -626,6 +632,161 @@ bool FLDStaticScenePropClearance::RunTest(const FString& Parameters)
         for (const FVector& Point : Points) { Best = FMath::Min(Best, FVector::Dist2D(Point, Foot)); }
         return Best;
     };
+    // Phase 4R: L_Demo's street props are the runtime layout the match authority spawns (LDPropLayout, the same plan); it is
+    // checked here against the anchors, the navigation and the native collision independently of the planner's own tests.
+    TArray<FLDPropPlacement> Layout;
+    if (!TestTrue(TEXT("The street prop layout plans on the saved map: ") + Error, LDPropLayout::Plan(*World, Geometry, *Content, Layout, Error)))
+    { return false; }
+    TestTrue(FString::Printf(TEXT("The layout places 12 to 16 street props (%d)"), Layout.Num()), Layout.Num() >= 12 && Layout.Num() <= 16);
+    const auto Holds = [&Layout](ELDPropTactic Tactic)
+    { return Layout.ContainsByPredicate([Tactic](const FLDPropPlacement& Placement) { return Placement.Tactic == Tactic; }); };
+    TestTrue(TEXT("The layout holds a hydrant, a vehicle and a soda cooler"),
+        Holds(ELDPropTactic::Hydrant) && Holds(ELDPropTactic::Overload) && Holds(ELDPropTactic::Cooler));
+    const UCharacterMovementComponent* Walk = GetDefault<ALDCharacter>()->GetCharacterMovement();
+    FCollisionShape Capsule;
+    UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+    if (!TestNotNull(TEXT("Native walking terms"), Walk) || !TestNotNull(TEXT("The saved map's navigation"), Nav)
+        || !TestTrue(TEXT("Approved capsule: ") + Error, ULDMapRegistry::ContentCapsule(*Content, Capsule, Error))) { return false; }
+    const double Step = Walk->MaxStepHeight, WalkableZ = Walk->GetWalkableFloorZ(), Radius = Capsule.GetCapsuleRadius();
+    const double LaneCm = Cm(Terms.LayoutLaneClearCm), KeepCm = Cm(Terms.LayoutKeepClearCm), BridgeCm = Cm(Terms.BridgeClearWidthCm);
+    // What blocks a walking body: native WorldStatic collision against the Pawn channel.
+    const FCollisionQueryParams StaticQuery = LDNativeGround::Query(*World);
+    const auto Blocked = [&](const FVector& From, const FVector& To, FHitResult& Hit)
+    { return LDNativeGround::Trace(*World, Hit, From, To, StaticQuery); };
+    const auto Support = [&](const FVector2D& At, double FromZ, double ToZ, double& OutZ)
+    {
+        FHitResult Hit;
+        if (!Blocked(FVector(At, FromZ), FVector(At, ToZ), Hit) || Hit.ImpactNormal.Z < WalkableZ) { return false; }
+        OutZ = Hit.ImpactPoint.Z;
+        return true;
+    };
+    // An independent deck reading (not LDPropClearance::DeckWidthCm): eight chords through the foot, each side marched every
+    // 5 cm over walkable support until a wall at waist height or the support ends; a chord narrower than the clear width whose
+    // both ends drop away marks a narrow bridge or the corner of a raised platform, and the layout keeps clear of both.
+    const auto NarrowChord = [&](const FVector& Foot, double& OutWidth)
+    {
+        OutWidth = -1.;
+        for (int32 Heading = 0; Heading < 8; ++Heading)
+        {
+            const double Angle = UE_DOUBLE_PI * double(Heading) / 8.;
+            const FVector2D Way(FMath::Cos(Angle), FMath::Sin(Angle));
+            double Reach[2] = {0., 0.};
+            bool bDrop[2] = {false, false};
+            for (int32 Side = 0; Side < 2; ++Side)
+            {
+                const FVector2D Dir = Side == 0 ? Way : -Way;
+                double Along = 0., LastZ = Foot.Z;
+                while (Along <= BridgeCm)
+                {
+                    const FVector2D From = FVector2D(Foot) + Dir * Along, To = FVector2D(Foot) + Dir * (Along + 5.);
+                    FHitResult Wall;
+                    if (Blocked(FVector(From, LastZ + Step + 40.), FVector(To, LastZ + Step + 40.), Wall) && Wall.ImpactNormal.Z < WalkableZ)
+                    { break; }
+                    double Z = 0.;
+                    if (!Support(To, LastZ + Step, LastZ - Step - 1., Z))
+                    {
+                        FHitResult Below;
+                        bDrop[Side] = !Blocked(FVector(To, LastZ + Step), FVector(To, LastZ - 150.), Below);
+                        break;
+                    }
+                    Along += 5.;
+                    LastZ = Z;
+                }
+                Reach[Side] = Along;
+            }
+            const double Width = Reach[0] + Reach[1];
+            if (bDrop[0] && bDrop[1] && Width < BridgeCm && (OutWidth < 0. || Width < OutWidth)) { OutWidth = Width; }
+        }
+        return OutWidth >= 0.;
+    };
+    TArray<FVector> Anchors;
+    for (const FLDDemoWorldAnchor& Anchor : Geometry.Anchors)
+    {
+        FVector At;
+        if (Anchor.PositionCm.ToVector(At, Error)) { Anchors.Add(At); }
+    }
+    for (const FLDPropPlacement& Placement : Layout)
+    {
+        const FVector& Foot = Placement.FootCm;
+        const FString Label = FString::Printf(TEXT("Layout %s at %s"), *Placement.Asset, *Foot.ToString());
+        TestTrue(Label + TEXT(": outside the capture flagpole's clearance"), Nearest(Captures, Foot) >= Cm(Terms.CaptureClearCm));
+        TestTrue(Label + TEXT(": outside every final delivery gate's clearance"), Nearest(Gates, Foot) >= Cm(Terms.DeliveryClearCm));
+        TestFalse(Label + TEXT(": its footprint keeps PROP.LayoutKeepClearCm from every camp, locker, spawn, airdrop and objective anchor"),
+            Anchors.ContainsByPredicate([&](const FVector& At) { return FVector::Dist2D(At, Foot) - Placement.RadiusCm < KeepCm; }));
+        double Width = -1.;
+        const bool bNarrow = NarrowChord(Foot, Width);
+        TestFalse(FString::Printf(TEXT("%s: no narrow bridge or raised-deck corner under it (independent chord %.0f cm)"), *Label, Width), bNarrow);
+        bool bSupported = true;
+        for (const double AlongSign : {-1., 0., 1.})
+        {
+            for (const double DepthSign : {-1., 0., 1.})
+            {
+                const FVector2D At = FVector2D(Foot) + Placement.AlongWall * (AlongSign * (Placement.HalfLengthCm - 5.))
+                    + Placement.LaneDirection * (DepthSign * (Placement.HalfDepthCm - 5.));
+                double Z = 0.;
+                bSupported &= Support(At, Foot.Z + Step, Foot.Z - Step - 1., Z);
+            }
+        }
+        TestTrue(Label + TEXT(": walkable static ground under its whole footprint"), bSupported);
+        const FVector Entry = Foot + FVector(Placement.LaneDirection * (Placement.HalfDepthCm + Radius), 0.);
+        FNavLocation OnNav;
+        TestTrue(Label + TEXT(": its open side stands on the map's navigation"), Nav->ProjectPointToNavigation(Entry, OnNav,
+            FVector(Radius * .5, Radius * .5, 250.)) && FVector::Dist2D(OnNav.Location, Entry) <= Radius * .5);
+        // The lane in front of its whole length: walkable support that goes on within a step and no static geometry at waist
+        // height for PROP.LayoutLaneClearCm.
+        bool bLane = true;
+        for (const double Side : {-Placement.HalfLengthCm, 0., Placement.HalfLengthCm})
+        {
+            const FVector2D Start = FVector2D(Foot) + Placement.LaneDirection * Placement.HalfDepthCm + Placement.AlongWall * Side;
+            FHitResult Wall;
+            bLane &= !Blocked(FVector(Start, Foot.Z + Step + 40.), FVector(Start + Placement.LaneDirection * LaneCm, Foot.Z + Step + 40.), Wall);
+            double LastZ = Foot.Z;
+            for (double Ahead = 25.; Ahead <= LaneCm; Ahead += 25.)
+            {
+                double Z = 0.;
+                if (!Support(Start + Placement.LaneDirection * Ahead, LastZ + Step, LastZ - Step - 1., Z)) { bLane = false; break; }
+                LastZ = Z;
+            }
+        }
+        TestTrue(Label + TEXT(": a walkable lane of PROP.LayoutLaneClearCm in front of its whole length"), bLane);
+    }
+    // The props stand where planned, and none stands in another's lane or in the way of a body passing along its front.
+    TArray<ALDBreakableProp*> Spawned;
+    for (const FLDPropPlacement& Placement : Layout)
+    {
+        ALDBreakableProp* Prop = LDPropLayout::Spawn(*World, Placement);
+        Spawned.Add(Prop);
+        if (!TestNotNull(TEXT("The layout prop spawns: ") + Placement.Asset, Prop)) { continue; }
+        TestTrue(FString::Printf(TEXT("%s stands on its planned foot (%s)"), *Placement.Asset, *Prop->FootCm().ToString()),
+            Prop->FootCm().Equals(Placement.FootCm, 1.) && Prop->ActorHasTag(LDPropLayout::Tag()));
+    }
+    const FCollisionObjectQueryParams Dynamics(ECC_WorldDynamic);
+    const FCollisionQueryParams PropQuery(SCENE_QUERY_STAT(LDTestPropLane), false);
+    const auto MeetsProp = [](const TArray<FHitResult>& Hits) { return Hits.ContainsByPredicate([](const FHitResult& Hit) { return Cast<ALDBreakableProp>(Hit.GetActor()) != nullptr; }); };
+    for (int32 Index = 0; Index < Spawned.Num() && Index < Layout.Num(); ++Index)
+    {
+        if (!Spawned[Index]) { continue; }
+        const FLDPropPlacement& Placement = Layout[Index];
+        const FVector& Foot = Placement.FootCm;
+        TArray<FHitResult> Hits;
+        bool bClear = true;
+        for (const double Side : {-Placement.HalfLengthCm, 0., Placement.HalfLengthCm})
+        {
+            const FVector2D Start = FVector2D(Foot) + Placement.LaneDirection * (Placement.HalfDepthCm + 2.) + Placement.AlongWall * Side;
+            Hits.Reset();
+            World->LineTraceMultiByObjectType(Hits, FVector(Start, Foot.Z + Step + 40.), FVector(Start + Placement.LaneDirection * LaneCm,
+                Foot.Z + Step + 40.), Dynamics, PropQuery);
+            bClear &= !MeetsProp(Hits);
+        }
+        const double Off = Placement.HalfDepthCm + Radius + 10.;
+        const double Reach = Placement.HalfLengthCm + Radius + 50.;
+        const FVector2D Mid = FVector2D(Foot) + Placement.LaneDirection * Off;
+        const double CentreZ = Foot.Z + Step + 5. + Capsule.GetCapsuleHalfHeight();
+        Hits.Reset();
+        World->SweepMultiByObjectType(Hits, FVector(Mid - Placement.AlongWall * Reach, CentreZ), FVector(Mid + Placement.AlongWall * Reach, CentreZ),
+            FQuat::Identity, Dynamics, Capsule, PropQuery);
+        TestTrue(Placement.Asset + TEXT(": no prop stands in its lane, and a body passes along its front"), bClear && !MeetsProp(Hits));
+    }
     int32 Tactical = 0, Silenced = 0, Bridged = 0;
     for (TActorIterator<ALDBreakableProp> It(World); It; ++It)
     {
@@ -643,15 +804,14 @@ bool FLDStaticScenePropClearance::RunTest(const FString& Parameters)
         TestEqual(Label + TEXT(": the server's answer is the gate's"), It->IsTacticalHere(), !Gate.Degrades());
         TestTrue(Label + TEXT(": a narrow bridge is narrower than the clear width"),
             !Gate.bNarrowBridge || (Gate.DeckWidthCm > 0. && Gate.DeckWidthCm < Cm(Terms.BridgeClearWidthCm)));
+        // Phase 4R: every prop of the runtime layout keeps its tactic where it stands.
+        if (It->ActorHasTag(LDPropLayout::Tag())) { TestFalse(Label + TEXT(": a layout prop is clear of the gate"), Gate.Degrades()); }
         Silenced += Gate.Degrades() ? 1 : 0;
         Bridged += Gate.bNarrowBridge ? 1 : 0;
     }
-    AddInfo(FString::Printf(TEXT("Tactical street props %d, silenced %d (narrow bridge %d)"), Tactical, Silenced, Bridged));
-    // L_Demo places no breakable props yet (they exist as blueprints only): the gate is then proven by the synthetic cases of
-    // Lockdown.Rules.BreakableProps.TacticsAndClearance, and this test says so instead of claiming a map check it did not make.
-    if (Tactical == 0)
-    {
-        AddWarning(TEXT("The saved Demo map places no tactical street props; the clearance gate was checked by synthetic cases only."));
-    }
+    AddInfo(FString::Printf(TEXT("Layout street props %d, tactical %d, silenced %d (narrow bridge %d)"), Layout.Num(), Tactical, Silenced,
+        Bridged));
+    // The runtime layout stands in the map now, so the gate above was checked on real tactical props.
+    TestTrue(TEXT("The saved Demo map holds tactical street props once laid out"), Tactical > 0);
     return !HasAnyErrors();
 }

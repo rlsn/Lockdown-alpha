@@ -492,6 +492,8 @@ def parameter_projection(parameters):
         ("CoolerIceRadiusCm", "cm", "CoolerIceRadiusCm"), ("CoolerIceSec", "s", "CoolerIceMs"),
         ("CoolerOrbMomentum", "momentum", "CoolerOrbMomentumP2"), ("CaptureClearCm", "cm", "CaptureClearCm"),
         ("DeliveryClearCm", "cm", "DeliveryClearCm"), ("BridgeClearWidthCm", "cm", "BridgeClearWidthCm"),
+        ("LayoutCount", "int", "LayoutCount"), ("LayoutKeepClearCm", "cm", "LayoutKeepClearCm"),
+        ("LayoutLaneClearCm", "cm", "LayoutLaneClearCm"),
     ):
         value = parameters["PROP." + source]
         result["Props"][dest] = rational(value) if kind == "cm" else value if kind == "int" else scalar(value)

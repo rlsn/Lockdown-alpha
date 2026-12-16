@@ -221,10 +221,31 @@ bool ALDCampDirector::AdvanceRestEntry(const FLDGameplayWritePermit& Permit, FSt
     }
     if (bHoldExpired)
     {
-        // The bounded fallback: the standing groups go together; a still-blocked group stays pending with no body and
-        // trains only from its own later stand (AdvanceRestTraining), never before the others.
-        UE_LOG(LogLDWorld, Warning, TEXT("LD_CAMP_TRANSITION_HOLD_EXPIRED kind=rest_entry blocked=%d held_frames=%d"), Blocked,
-            RestEntry.HeldFrames(Frame));
+        // Phase 4R: at the bound each still-blocked group stands once on its deterministic fallback ring (suspended, like
+        // every other training group), so all of them thaw together below.
+        int32 Fallback = 0;
+        for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
+        {
+            if (State.IsDormant(Camp) || !State.FindCamp(Camp)->bRespawnPending) { continue; }
+            bool bStillBlocked = false;
+            if (!StandResetGroup(Camp, Permit, bStillBlocked, Error, false, true)) { return false; }
+            if (bStillBlocked) { continue; }
+            HoldTrainees(Camp);
+            ++Fallback;
+            --Blocked;
+        }
+        // The last resort, only when even the fallback ring has no clear ground: the standing groups go together; a
+        // still-blocked group stays pending with no body and trains only from its own later stand (AdvanceRestTraining).
+        if (Blocked > 0)
+        {
+            UE_LOG(LogLDWorld, Warning, TEXT("LD_CAMP_TRANSITION_HOLD_EXPIRED kind=rest_entry fallback=%d blocked=%d held_frames=%d"),
+                Fallback, Blocked, RestEntry.HeldFrames(Frame));
+        }
+        else
+        {
+            UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_TRANSITION_HOLD_EXPIRED kind=rest_entry fallback=%d blocked=0 held_frames=%d"),
+                Fallback, RestEntry.HeldFrames(Frame));
+        }
     }
     // The barrier: every training group joins the rest group in the same step.
     int32 Training = 0;
@@ -373,11 +394,12 @@ bool ALDCampDirector::RetireCampForReset(int32 Camp, const FLDGameplayWritePermi
     return true;
 }
 
-bool ALDCampDirector::StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bTraining)
+bool ALDCampDirector::StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bTraining,
+    bool bFallback)
 {
-    bBlocked = DevBlockedStands.Contains(Camp);
+    bBlocked = !bFallback && DevBlockedStands.Contains(Camp);
     if (bBlocked) { Error = TEXT("rules test: the camp's reset placement is held blocked"); }
-    else if (!SpawnGroup(Camp, Permit, bBlocked, Error)) { return false; }
+    else if (!SpawnGroup(Camp, Permit, bBlocked, Error, bFallback)) { return false; }
     if (bBlocked)
     {
         if (!BlockedRefresh.Contains(Camp))
@@ -1682,14 +1704,14 @@ bool ALDCampDirector::LeaveBossIfDue(const FLDGameplayWritePermit& Permit, FStri
 }
 
 bool ALDCampDirector::FindPlacement(const FLDCampSpec& Spec, int32 Slot, const TArray<FVector>& Reserved,
-    FLDLegalGround& Out, bool& bBlocked, FString& Error) const
+    FLDLegalGround& Out, bool& bBlocked, FString& Error, bool bFallback) const
 {
     return FindGround(Spec.Members[Slot].HomeCm, Spec.SurfaceId, FString::Printf(TEXT("camp %s member %d"), *Spec.CampId.ToString(), Slot),
-        Reserved, Out, bBlocked, Error);
+        Reserved, Out, bBlocked, Error, bFallback);
 }
 
 bool ALDCampDirector::FindGround(const FVector& HomeCm, FName SurfaceId, const FString& Label, const TArray<FVector>& Reserved,
-    FLDLegalGround& Out, bool& bBlocked, FString& Error) const
+    FLDLegalGround& Out, bool& bBlocked, FString& Error, bool bFallback) const
 {
     bBlocked = false;
     ALDGameMode* Mode = AuthorityMode();
@@ -1703,11 +1725,19 @@ bool ALDCampDirector::FindGround(const FVector& HomeCm, FName SurfaceId, const F
     }
     const double Separation = 2. * Capsule.GetCapsuleRadius();
     TArray<FString> PlacementRefusals;
+    // The ordinary local placement offsets, or (bFallback) the same offsets pushed out to 2x then 3x, in that order: a
+    // deterministic wider ring, so a camp that stays blocked still stands somewhere fixed beside its home.
+    static constexpr double OrdinaryScales[] = {1.};
+    static constexpr double FallbackScales[] = {2., 3.};
+    const TArrayView<const double> Scales = bFallback ? TArrayView<const double>(FallbackScales) : TArrayView<const double>(OrdinaryScales);
+    for (const double Scale : Scales)
     for (const FLDDemoWorldPoint& OffsetPoint : Geometry->SpawnOffsetsCm)
     {
         FVector Offset;
         if (!OffsetPoint.ToVector(Offset, Error)) { return false; }
-        const FVector Foot = HomeCm + FVector(Offset.X, Offset.Y, 0);
+        // The home spot itself (a zero offset) is the ordinary placement's, never the fallback ring's.
+        if (bFallback && Offset.SizeSquared2D() < 1.) { continue; }
+        const FVector Foot = HomeCm + FVector(Scale * Offset.X, Scale * Offset.Y, 0);
         FLDLegalGround Ground;
         ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
         FString GroundError;
@@ -1751,7 +1781,7 @@ bool ALDCampDirector::FindGround(const FVector& HomeCm, FName SurfaceId, const F
     return true;
 }
 
-bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error)
+bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bFallback)
 {
     bBlocked = false;
     ALDGameMode* Mode = AuthorityMode();
@@ -1808,7 +1838,7 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
     for (int32 Slot = 0; Slot < SlotCount; ++Slot)
     {
         FLDLegalGround Ground;
-        if (!FindPlacement(Spec, Slot, Reserved, Ground, bBlocked, Error)) { return false; }
+        if (!FindPlacement(Spec, Slot, Reserved, Ground, bBlocked, Error, bFallback)) { return false; }
         if (bBlocked) { return true; }
         Reserved.Add(Ground.FootCm);
         Grounds.Add(MoveTemp(Ground));

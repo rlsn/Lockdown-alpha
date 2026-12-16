@@ -32,6 +32,7 @@
 #include "World/LDWorldQueryTypes.h"
 #include "World/LDSpawnPlacement.h"
 #include "World/LDArenaFenceMarker.h"
+#include "World/LDBreakableProp.h"
 #include "Vision/LDVisionDirector.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Components/CapsuleComponent.h"
@@ -137,6 +138,9 @@ struct FLDBuildPrimitivesAccess
     static bool Knockback(ALDCombatDirector& Driver, ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs,
         FString& Error)
     { bool bApplied = false; return Driver.ApplyKnockback(Target, Body, Hit, NowMs, bApplied, Error); }
+    // Phase 4R: a street vehicle's overload burst at FootCm (LDCombatEnvironment.cpp).
+    static bool BurstPropOverload(ALDCombatDirector& Driver, const FVector& FootCm, int64 NowMs, FString& Error)
+    { return Driver.BurstPropOverload(FootCm, NowMs, Error); }
     static bool ForcedPush(ALDCombatDirector& Driver, ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Push,
         const FVector& Way, int64 NowMs, FString& Error)
     { return Driver.ForcedPush(Target, Body, Push, Way, false, NowMs, Error); }
@@ -13649,3 +13653,101 @@ bool FLDCombatWallLengthCapTest::RunTest(const FString& Parameters)
         && FMath::IsNearlyEqual(BuiltCm, CapCm, 1e-6) && FMath::IsNearlyEqual(Built->BodyRadiusCm, Cm(GrownWall->DistanceCm) * 1.24, 1e-6));
     return bGood;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+// Phase 4R: a push that shatters a fragile street prop flies on exactly PROP.PushThroughKeep of the distance it had left, along
+// the same heading: the remainder is the push's own settled displacement, so an enemy's ice (like the displacement
+// resistance) never scales it a second time, and the continuation is watched for its next block like any push.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPropPushThroughContinuationTest, "Lockdown.Rules.Combat.Props.PushThroughContinuation",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPropPushThroughContinuationTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    UClass* ChairClass = LoadClass<ALDBreakableProp>(nullptr,
+        TEXT("/Game/Lockdown/Art/BreakableProps/Blueprints/BP_LD_Breakable_FoldingChair.BP_LD_Breakable_FoldingChair_C"));
+    if (!TestNotNull(TEXT("The fragile folding chair class"), ChairClass)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody();
+    F.Place(Holder, -300, 0);
+    F.Place(Target, 0, 0);
+    ALDBreakableProp* Chair = F.World->SpawnActor<ALDBreakableProp>(ChairClass, F.Foot(Target) + FVector(150, 0, 0), FRotator::ZeroRotator);
+    if (!TestNotNull(TEXT("The chair stands in the push's way"), Chair)
+        || !TestEqual(TEXT("The chair breaks in one hit"), Chair->HitsToBreak, 1)) { return false; }
+    // The pushed body stands on an enemy's ice: a second pass through the knockback would lengthen the remainder.
+    FLDBodyCombatState& Body = F.Body(Target);
+    Body.bOnEnemyIce = true;
+    TestTrue(TEXT("An enemy's ice lengthens another body's push"),
+        FLDGroundTerms::From(F.Catalog->Get().Parameters).IceDisplacementScaleBp > 10000);
+    F.Now(1200);
+    FLDCombatHit Push = FFixture::Hit(Holder, Target, 0);
+    Push.Source = Push.KnockbackSource = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_w_ground"));
+    Push.KnockbackCm = 600;
+    Push.KnockbackMs = 600;
+    FLDCombatKnockbackImpact Impact;
+    Impact.EffectId = Push.EffectId;
+    Impact.Holder = Holder;
+    Impact.CreditOwner = Push.CreditOwner;
+    Impact.Direction = FVector(1, 0, 0);
+    Impact.PushSource = Push.KnockbackSource;
+    Impact.bLibrary = true;
+    Impact.StartMs = 1000;
+    Impact.EndMs = 1600;
+    Impact.PushCm = 600;
+    Impact.Push = MakeShared<const FLDCombatHit>(Push);
+    const double RemainingCm = 300.;
+    bool bThrough = false;
+    FString Error;
+    if (!TestTrue(TEXT("The push meets the chair: ") + Error, F.Driver->PushIntoProp(Body, F.Actor(Target), Impact, Chair,
+        FVector(1, 0, 0), RemainingCm, 1200, bThrough, Error))) { return false; }
+    TestTrue(TEXT("The fragile chair shatters and the push flies on through it"), bThrough && Chair->IsBroken());
+    const double KeepCm = RemainingCm * double(F.Catalog->Get().Parameters.Props.PushThroughKeepBp) / 10000.;
+    const auto* Movement = Cast<ULDCharacterMovementComponent>(F.Actor(Target).GetCharacterMovement());
+    double LeftCm = 0., UnliftedCm = 0.;
+    FVector Heading = FVector::ZeroVector;
+    if (!TestTrue(TEXT("The continuation is a running push"), Movement && Movement->KnockbackLeftCm(0., LeftCm, UnliftedCm, Heading)))
+    { return false; }
+    TestTrue(FString::Printf(TEXT("It flies on PROP.PushThroughKeep of the %.0f cm left, %.1f cm, not re-scaled by the ice (%.1f cm)"),
+        RemainingCm, KeepCm, LeftCm), KeepCm > 10. && FMath::IsNearlyEqual(LeftCm, KeepCm, .5));
+    TestTrue(TEXT("Along the push's own heading"), Heading.GetSafeNormal2D().Equals(FVector(1, 0, 0), .01));
+    TestTrue(TEXT("The continuation holds its knockback window"), Body.Knockbacks.ContainsByPredicate(
+        [](const FLDCombatRoot& Row) { return Row.ExpiresAtMs > 1200; }));
+    TestTrue(TEXT("The continuation is watched for its next real block"), Body.PendingImpact.IsSet());
+    return !HasAnyErrors();
+}
+
+// Phase 4R: a street vehicle's overload burst settles the standard overload (its strike and armour break) on every body it
+// reaches, a wet one too: the wet does not take the burst's shock first (a conduct) and leave its fire nothing to overload.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPropOverloadOnWetTest, "Lockdown.Rules.Combat.Props.OverloadOnWet",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPropOverloadOnWetTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Wet = F.AddBody(), Dry = F.AddBody();
+    F.Place(Wet, 0, 0);
+    F.Place(Dry, 120, 0);
+    F.Now(1000);
+    FLDCombatElementMark& Mark = F.Body(Wet).ElementMark;
+    Mark.Kind = ELDCombatElement::Water;
+    Mark.ExpiresAtMs = 5000;
+    TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    Pending.Reset();
+    FString Error;
+    if (!TestTrue(TEXT("The overload bursts: ") + Error,
+        FAccess::BurstPropOverload(*F.Driver, F.Foot(Wet) + FVector(60, 0, 0), 1000, Error))) { return false; }
+    const int32 Breach = FLDElementTerms::From(F.Catalog->Get().Parameters).OverloadBreachStacks;
+    const auto Overloaded = [&Pending, Breach](const FLDCombatBodyRef& Ref)
+    {
+        return Pending.ContainsByPredicate([&Ref, Breach](const FLDCombatHit& Hit)
+        { return Hit.Target == Ref && Hit.ReactionKind == ELDCombatReaction::Overload && Hit.BreachStacks == Breach; });
+    };
+    TestTrue(TEXT("The overload breaks armour"), Breach > 0);
+    TestTrue(TEXT("A dry body takes the overload's strike and armour break"), Overloaded(Dry));
+    TestTrue(TEXT("A wet body takes the same overload"), Overloaded(Wet));
+    TestFalse(TEXT("The wet never conducts the burst's shock"), Pending.ContainsByPredicate(
+        [](const FLDCombatHit& Hit) { return Hit.ReactionKind == ELDCombatReaction::Conduct; }));
+    return !HasAnyErrors();
+}
+#endif

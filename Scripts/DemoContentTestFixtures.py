@@ -238,6 +238,7 @@ def content_fixture():
         ("PROP.OverloadFuseSec", "s", 0.5), ("PROP.OverloadRadiusCm", "cm", 250), ("PROP.CoolerIceRadiusCm", "cm", 250),
         ("PROP.CoolerIceSec", "s", 3), ("PROP.CoolerOrbMomentum", "momentum", 15), ("PROP.CaptureClearCm", "cm", 800),
         ("PROP.DeliveryClearCm", "cm", 500), ("PROP.BridgeClearWidthCm", "cm", 450),
+        ("PROP.LayoutKeepClearCm", "cm", 700), ("PROP.LayoutLaneClearCm", "cm", 550),
     ):
         parameters[key] = q(unit, value)
     parameters["AIRDROP.LandSec"] = [q("s", 30), q("s", 90), q("s", 150)]
@@ -262,7 +263,7 @@ def content_fixture():
         "COMMISSION.FirstSegment": 2, "COMMISSION.BaseXP": 200,
         "LEADER.MinLevel": 2,
         "COMBAT.BreachMaxStacks": 4, "COMBAT.BurnMaxStacks": 3, "COMBAT.OverloadBreachStacks": 3,
-        "COMBAT.ShockEveryNthHit": 2, "COMBAT.MethaneBurnStacks": 1, "COMBAT.CorrodeBreachStacks": 2, "GROUND.FireBurnStacks": 2, "GROUND.MaxPerOwner": 4, "GROUND.MaxTotal": 24, "PROP.OverloadBurnStacks": 2,
+        "COMBAT.ShockEveryNthHit": 2, "COMBAT.MethaneBurnStacks": 1, "COMBAT.CorrodeBreachStacks": 2, "GROUND.FireBurnStacks": 2, "GROUND.MaxPerOwner": 4, "GROUND.MaxTotal": 24, "PROP.OverloadBurnStacks": 2, "PROP.LayoutCount": 12,
         "GROWTH.OpeningPoints": 2, "GROWTH.PointsPerLevel": 4, "GROWTH.MaxLevelPointsXP": 250, "GROWTH.MaxLevelPoints": 1,
         "GROWTH.MaxLevelPointsXPStep": 250, "AI.MaxLevelPointXP": 250, "AIRDROP.RewardXPF2": 200, "AIRDROP.RewardXPF3": 250,
         "REWARD.BountyMaxPoints": 4, "REWARD.BountyAssistPoints": 2, "REWARD.BountyAssistXPPerPoint": 10, "REWARD.CatchupXPMinLevelGap": 3, "COMMISSION.ElitePoints": 2, "COMMISSION.MidPoints": 1,

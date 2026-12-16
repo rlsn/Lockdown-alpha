@@ -1,6 +1,7 @@
 #include "Combat/LDCombatDirector.h"
 #include "Core/LDLog.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDCharacterMovementComponent.h"
 #include "Framework/LDLifeAuthority.h"
 #include "Combat/LDCombatElements.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -92,12 +93,16 @@ bool ALDCombatDirector::BurstPropOverload(const FVector& FootCm, int64 NowMs, FS
     TArray<FLDCombatBodyRef> Reached;
     if (!CollectAreaTargets(FootCm,LDCombatPropDetail::PropCm(Terms.OverloadRadiusCm),nullptr,FGuid(),Reached,Error))
     { Error=TEXT("Prop overload: ")+Error; return false; }
-    // 麻 then 烫: on a body without an element the fire overloads the shock (the overload's breach), on a wet one the shock
-    // conducts first; every reaction is the standard one.
+    // 麻 then 烫, the overload's breach on every body it reaches: on a body without an element, an already shocked one or a
+    // burning one the shock and the fire react as the standard overload (its strike and armour break). A held wet, chill or
+    // rot would take the shock first (conduct, shatter, corrode) and leave the fire nothing to overload, so the blast's shock
+    // replaces that mark unreacted and the authoritative overload still settles.
     for (const FLDCombatBodyRef& Ref : Reached)
     {
-        if (FLDBodyCombatState* Body=FindBody(Ref))
+        if (FLDBodyCombatState* Body=FindBody(Ref); Body && !Body->bPendingDeath)
         {
+            const ELDCombatElement Held=ElementOfBody(*Body,NowMs);
+            if (Held!=ELDCombatElement::None && Held!=ELDCombatElement::Shock && Held!=ELDCombatElement::Fire) { ClearMark(*Body); }
             if (!ApplyPropElement(*Body,ELDCombatElement::Shock,0,NowMs,Error)) { return false; }
             if (!Body->bPendingDeath && !ApplyPropElement(*Body,ELDCombatElement::Fire,int32(Terms.OverloadBurnStacks),NowMs,Error)) { return false; }
         }
@@ -270,13 +275,18 @@ bool ALDCombatDirector::PushIntoProp(FLDBodyCombatState& Body, ALDCharacter& Act
         else { Prop->AcceptDamage(Impact.EffectId.IsValid() ? Impact.EffectId : FGuid::NewGuid()); }
         return SettleForced();
     }
-    // A fragile prop shatters, and the body flies on with PROP.PushThroughKeep of what the push had left, like a rebound.
+    // A fragile prop shatters, and the body flies on with PROP.PushThroughKeep of what the push had left, like a rebound. The
+    // remainder is this push's own settled displacement: it goes on along the same heading without passing the displacement
+    // resistance, the crowd chain or an enemy's ice a second time (they already shaped RemainingCm), and still stops at the next
+    // real block and lands on legal ground like any push.
     Prop->BreakByForce();
     bOutThrough=true;
     if (!SettleForced()) { return false; }
     const double KeepCm=FMath::Max(RemainingCm,0.)*double(Content->Get().Parameters.Props.PushThroughKeepBp)/10000.;
     const FVector Way=FVector(Direction.X,Direction.Y,0.).GetSafeNormal();
-    if (!Impact.Push || KeepCm<=10. || Way.IsNearlyZero()) { return true; }
+    if (!Impact.Push || KeepCm<=10. || Way.IsNearlyZero() || Body.bPendingDeath) { return true; }
+    auto* Movement=Cast<ULDCharacterMovementComponent>(Actor.GetCharacterMovement());
+    if (!Movement) { Error=TEXT("A push through a street prop requires the Demo character movement."); return false; }
     const FLDCombatHit& Push=*Impact.Push;
     const double LeftShare=FMath::Clamp(double(Impact.EndMs-NowMs)/double(FMath::Max<int64>(Impact.EndMs-Impact.StartMs,1)),0.,1.);
     FLDCombatHit Hand=Push;
@@ -289,6 +299,27 @@ bool ALDCombatDirector::PushIntoProp(FLDBodyCombatState& Body, ALDCharacter& Act
     Hand.bKnockbackPull=false;
     Hand.bKnockbackFromAnchor=true;
     Hand.KnockbackAnchorCm=FootOf(Actor)-Way*100.;
+    // The knockback window covers the continuation as the push's own did (a knockback window has no diminishing returns).
+    FLDControlApplication App;
+    App.Kind=ELDControlKind::Knockback;
+    App.EffectId=Hand.EffectId;
+    App.SourceEntity=Hand.SourceEntity;
+    App.SourceBody=Hand.SourceBody;
+    App.Source=Hand.KnockbackSource;
+    App.CreditOwner=Hand.CreditOwner;
+    App.DurationMs=Hand.KnockbackMs;
     bool bApplied=false;
-    return ApplyKnockback(Actor,Body,Hand,NowMs,bApplied,Error);
+    if (!CommitControl(Body,App,NowMs,bApplied,Error)) { return false; }
+    if (!bApplied) { return true; }
+    Body.DashContact.Reset();
+    Body.VoluntaryDash.Reset();
+    FString MoveError;
+    if (!Movement->StartDemoDash(Way,KeepCm,double(Hand.KnockbackMs)/1000.,MoveError,true))
+    {
+        UE_LOG(LogLDCombat,Warning,TEXT("LD_PROP_PUSH_THROUGH_REFUSED t=%lld body=%s error=%s"),NowMs,*LDLog::Id(Body.Victim.EntityId),*MoveError);
+        return true;
+    }
+    UE_LOG(LogLDCombat,Log,TEXT("LD_PROP_PUSH_THROUGH t=%lld body=%s left_cm=%.0f keep_cm=%.0f ms=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
+        RemainingCm,KeepCm,Hand.KnockbackMs);
+    return WatchKnockbackImpact(Actor,Body,Hand,Way,NowMs,Error);
 }

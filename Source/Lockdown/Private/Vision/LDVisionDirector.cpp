@@ -1274,6 +1274,9 @@ bool LDObservation::BenchView(const FLDWorldView& Followed, const FLDObservedUni
     Out.OwnProtoFlags = 0;
     Out.OwnRuneFlags = 0;
     for (FLDObservedProjectileView& Projectile : Out.Projectiles) { Projectile.bOwn = false; }
+    // The followed observer's empty-camp memory outlives its sight (it gathers over the segment, rune sight included): the
+    // bench never inherits it, whatever the radius limit or the followed body's state.
+    Out.WitnessedEmptyCamps.Reset();
     const bool bActive = Out.Footprint.SourceStatus == ELDObservationSource::ActiveBody;
     if (bActive && LimitRadiusCm > 0.)
     {
@@ -1284,7 +1287,6 @@ bool LDObservation::BenchView(const FLDWorldView& Followed, const FLDObservedUni
         Out.Projectiles.RemoveAll([&Far](const FLDObservedProjectileView& Projectile) { return Far(Projectile.PositionCm); });
         Out.GroundStates.RemoveAll([&Far](const FLDObservedGroundState& Ground) { return Far(Ground.CentreCm); });
         Out.RecoveryOrbs.RemoveAll([&Far](const FLDObservedRecoveryOrb& Orb) { return Far(Orb.PositionCm); });
-        Out.WitnessedEmptyCamps.Reset();
     }
     if (Focus)
     {

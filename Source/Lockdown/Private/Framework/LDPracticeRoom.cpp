@@ -1,8 +1,10 @@
 #include "Framework/LDPracticeRoom.h"
+#include "Core/LDLog.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
+#include "World/LDShowdownRingMarker.h"
 
 bool LDPracticeRoom::IsBudget(int64 Amount)
 {
@@ -12,16 +14,41 @@ bool LDPracticeRoom::IsBudget(int64 Amount)
 }
 
 bool LDPracticeRoom::BudgetGrantXP(const FLDDemoProgressionDefinition& Progression, int64 CurrentXP, uint8 CurrentLevel,
-    uint8 TargetLevel, int64& OutGrant)
+    uint8 TargetLevel, int64& OutGrant, bool& bOutRebuild)
 {
     OutGrant = 0;
+    bOutRebuild = false;
     // XPThresholds[i] is the cumulative XP of level i + 1 (level 1 at 0).
     if (TargetLevel < 1 || TargetLevel > Progression.MaxLevel || !Progression.XPThresholds.IsValidIndex(int32(TargetLevel) - 1)
         || CurrentXP < 0) { return false; }
-    if (CurrentLevel >= TargetLevel) { return true; }
+    if (CurrentLevel == TargetLevel) { return true; }
     const int64 Needed = Progression.XPThresholds[int32(TargetLevel) - 1];
-    OutGrant = FMath::Max<int64>(0, Needed - CurrentXP);
+    // Above the target the contender is rebuilt from the match start (zero XP), so the whole threshold is granted again.
+    bOutRebuild = CurrentLevel > TargetLevel;
+    OutGrant = FMath::Max<int64>(0, Needed - (bOutRebuild ? 0 : CurrentXP));
     return true;
+}
+
+void LDPracticeRoom::RunnerRingCandidates(const FVector& StartCm, TArray<FVector>& Out)
+{
+    Out.Reset();
+    constexpr int32 RingDirections = 16;
+    const double RingSpans[] = {(RunnerRouteMinCm + RunnerRouteMaxCm) / 2., RunnerRouteMinCm, RunnerRouteMaxCm};
+    for (const double RingSpan : RingSpans)
+    {
+        for (int32 Index = 0; Index < RingDirections; ++Index)
+        {
+            const double RingAngle = 2. * UE_DOUBLE_PI * double(Index) / double(RingDirections);
+            Out.Add(StartCm + FVector(FMath::Cos(RingAngle) * RingSpan, FMath::Sin(RingAngle) * RingSpan, 0.));
+        }
+    }
+}
+
+bool LDPracticeRoom::IsRunnerSpan(const FVector& StartCm, const FVector& RingCm)
+{
+    // A centimetre of slack for the ground projection of a candidate laid exactly on the band's edge.
+    const double RouteSpan = FVector::Dist2D(StartCm, RingCm);
+    return RouteSpan >= RunnerRouteMinCm - 1. && RouteSpan <= RunnerRouteMaxCm + 1.;
 }
 
 bool LDPracticeRoom::IsolatesHit(bool bDuel, bool bSourceHuman, bool bTargetHuman, bool bSameEntity)
@@ -41,9 +68,9 @@ bool LDPracticeRoom::MonstersStandStill(ELDPracticeSparring Mode)
 
 bool LDPracticeRoom::IsSparringAvailable(ELDPracticeSparring Mode)
 {
-    // The practice field is one flat support surface (ULDMapRegistry's test field): it has no bridge route and no delivery
-    // ring for an emblem runner, so that mode stays refused rather than run without its objective rules.
-    return Mode == ELDPracticeSparring::Dummies || Mode == ELDPracticeSparring::MonstersFightBack;
+    // Phase 4R: the emblem runner lays its own route and ring on the practice field's flat street (ALDVFXTestGameMode).
+    return Mode == ELDPracticeSparring::Dummies || Mode == ELDPracticeSparring::MonstersFightBack
+        || Mode == ELDPracticeSparring::EmblemRunner;
 }
 
 FString LDPracticeRoom::BudgetLabel(int64 Amount)
@@ -58,7 +85,7 @@ FString LDPracticeRoom::SparringLabel(ELDPracticeSparring Mode)
     {
     case ELDPracticeSparring::Dummies: return TEXT("木桩");
     case ELDPracticeSparring::MonstersFightBack: return TEXT("野怪反击");
-    case ELDPracticeSparring::EmblemRunner: return TEXT("模拟持章冲桥 AI");
+    case ELDPracticeSparring::EmblemRunner: return TEXT("模拟持章冲圈 AI");
     }
     return FString();
 }
@@ -69,11 +96,167 @@ LDPracticeRoom::FOnBlockReset& LDPracticeRoom::OnBlockReset()
     return Event;
 }
 
+bool FLDPracticeRunnerLoop::Begin(const FLDTurfRushParams& InRush, double RingRadiusCm, const FGuid& InRunner, const FVector& StartCm,
+    const FVector& RingCm, int64 InPauseMs, int64 AtMs, FString& Error)
+{
+    End();
+    FLDTurfGate RingGate;
+    RingGate.Id = TEXT("practice_ring");
+    RingGate.CentreCm = FVector2D(RingCm);
+    RingGate.RadiusCm = RingRadiusCm;
+    TArray<FLDTurfGate> Gates;
+    Gates.Add(RingGate);
+    FLDTurfRush RushCheck;
+    if (!InRunner.IsValid() || InPauseMs < 0 || AtMs < 0 || StartCm.ContainsNaN() || RingCm.ContainsNaN()
+        || !FMath::IsFinite(RingRadiusCm) || !RushCheck.Begin(InRush, Gates, Error))
+    {
+        if (Error.IsEmpty()) { Error = TEXT("The practice runner needs a runner, a pause, a start point and the final's terms."); }
+        return false;
+    }
+    // The badge's pickup disk never touches the ring: a pickup is never already a read.
+    if (FVector::Dist2D(StartCm, RingCm) <= RingRadiusCm + InRush.PickupRadiusCm)
+    {
+        Error = TEXT("The practice runner's ring overlaps its start point.");
+        return false;
+    }
+    Params = InRush;
+    Gate = RingGate;
+    Runner = InRunner;
+    Start = StartCm;
+    Ring = RingCm;
+    Badge = StartCm;
+    PauseMs = InPauseMs;
+    ResumeAtMs = AtMs;
+    LastAtMs = AtMs;
+    Phase = ELDPracticeRunnerPhase::Reset;
+    Error.Reset();
+    return true;
+}
+
+bool FLDPracticeRunnerLoop::StartRound(int64 AtMs, uint32 Life, FString& Error)
+{
+    TArray<FLDTurfGate> Gates;
+    Gates.Add(Gate);
+    if (!Rush.Begin(Params, Gates, Error)) { return false; }
+    TArray<FLDTurfEvent> Events;
+    Rush.Place(Start, AtMs, Events);
+    ++Rounds;
+    RoundLife = Life;
+    Phase = ELDPracticeRunnerPhase::Pickup;
+    Badge = Start;
+    bBadgeOnGround = true;
+    return true;
+}
+
+void FLDPracticeRunnerLoop::EndRound(ELDPracticeRunnerOutcome Outcome, int64 AtMs, bool bBadgeLies, const FVector& BadgeCm)
+{
+    Rush.Reset();
+    LastOutcome = Outcome;
+    ++Finished;
+    Phase = ELDPracticeRunnerPhase::Reset;
+    ResumeAtMs = AtMs + PauseMs;
+    RoundLife = 0;
+    bBadgeOnGround = bBadgeLies;
+    Badge = BadgeCm;
+}
+
+bool FLDPracticeRunnerLoop::Step(int64 AtMs, const FLDPracticeRunnerSample& Sample, TConstArrayView<FLDTurfBodySample> Rivals,
+    FString& Error)
+{
+    if (!IsActive()) { Error = TEXT("The practice runner loop is not running."); return false; }
+    if (AtMs < LastAtMs) { Error = TEXT("The practice runner loop cannot step back in time."); return false; }
+    LastAtMs = AtMs;
+    Error.Reset();
+    if (Phase == ELDPracticeRunnerPhase::Reset)
+    {
+        if (AtMs < ResumeAtMs) { return true; }
+        bBadgeOnGround = false;
+        Badge = Start;
+        return !Sample.bAlive || StartRound(AtMs, Sample.Life, Error);
+    }
+    TArray<FLDTurfEvent> Events;
+    // A death, or a new life seen without its death, loses the badge with the body.
+    if (!Sample.bAlive || Sample.Life != RoundLife)
+    {
+        Rush.Drop(Runner, Sample.FootCm, AtMs, Events, ELDTurfLoss::Shot);
+        EndRound(ELDPracticeRunnerOutcome::Killed, AtMs, false, Sample.FootCm);
+        return true;
+    }
+    if (Phase == ELDPracticeRunnerPhase::Read && Sample.bInterrupted)
+    {
+        // The final's own break of the read first (FLDTurfRush::Interrupt), then the sandbox's drop where he stands.
+        Rush.Interrupt(Runner, AtMs, Events);
+        Rush.Drop(Runner, Sample.FootCm, AtMs, Events, ELDTurfLoss::Pickpocket);
+        EndRound(ELDPracticeRunnerOutcome::Interrupted, AtMs, true, Sample.FootCm);
+        return true;
+    }
+    TArray<FLDTurfBodySample> Bodies;
+    FLDTurfBodySample& Own = Bodies.AddDefaulted_GetRef();
+    Own.Contender = Runner;
+    Own.Life = Sample.Life;
+    Own.FootCm = Sample.FootCm;
+    Own.bAlive = true;
+    // The humans join only while the badge is carried: they hold a read in the ring but never take the badge.
+    if (Rush.IsCarrying(Runner))
+    {
+        for (const FLDTurfBodySample& Rival : Rivals)
+        {
+            if (Rival.Contender != Runner) { Bodies.Add(Rival); }
+        }
+    }
+    TArray<FGuid> Reached;
+    if (!Rush.Step(AtMs, Bodies, Events, Reached, Error)) { return false; }
+    for (const FLDTurfEvent& Event : Events)
+    {
+        if (Event.Kind == ELDTurfEventKind::Delivered)
+        {
+            ++Deliveries;
+            EndRound(ELDPracticeRunnerOutcome::Delivered, AtMs, false, Event.PositionCm);
+            return true;
+        }
+        if (Event.Kind == ELDTurfEventKind::Expired)
+        {
+            EndRound(ELDPracticeRunnerOutcome::Expired, AtMs, false, Event.PositionCm);
+            return true;
+        }
+    }
+    const FLDEmblem* Carried = Rush.FindCarried(Runner);
+    Phase = Rush.GetDeliveries().Contains(Runner) ? ELDPracticeRunnerPhase::Read
+        : Carried ? ELDPracticeRunnerPhase::Run : ELDPracticeRunnerPhase::Pickup;
+    bBadgeOnGround = !Carried && Rush.HasEmblem();
+    Badge = Carried ? Sample.FootCm : Rush.HasEmblem() ? Rush.GetEmblems()[0].PositionCm : Start;
+    return true;
+}
+
+FVector FLDPracticeRunnerLoop::Goal() const
+{
+    switch (Phase)
+    {
+    case ELDPracticeRunnerPhase::Pickup: return Badge;
+    case ELDPracticeRunnerPhase::Run:
+    case ELDPracticeRunnerPhase::Read: return Ring;
+    default: return Start;
+    }
+}
+
+double FLDPracticeRunnerLoop::GoalReachCm() const
+{
+    return Phase == ELDPracticeRunnerPhase::Run || Phase == ELDPracticeRunnerPhase::Read ? Gate.RadiusCm : Params.PickupRadiusCm;
+}
+
+bool FLDPracticeRunnerLoop::IsReadHeld() const
+{
+    const FLDTurfDelivery* Channel = Rush.GetDeliveries().Find(Runner);
+    return Channel && Channel->bHeld;
+}
+
 ALDPracticeRoomState::ALDPracticeRoomState()
 {
     bReplicates = true;
     bAlwaysRelevant = true;
     SetNetUpdateFrequency(10.f);
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bStartWithTickEnabled = true;
 }
 
 void ALDPracticeRoomState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -82,6 +265,80 @@ void ALDPracticeRoomState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
     DOREPLIFETIME(ALDPracticeRoomState, Sparring);
     DOREPLIFETIME(ALDPracticeRoomState, bDuel);
     DOREPLIFETIME(ALDPracticeRoomState, ResetSerial);
+    DOREPLIFETIME(ALDPracticeRoomState, RunnerSerial);
+    DOREPLIFETIME(ALDPracticeRoomState, Runner);
+    DOREPLIFETIME(ALDPracticeRoomState, RunnerPhase);
+    DOREPLIFETIME(ALDPracticeRoomState, RunnerOutcome);
+    DOREPLIFETIME(ALDPracticeRoomState, RunnerRounds);
+    DOREPLIFETIME(ALDPracticeRoomState, RunnerFinished);
+    DOREPLIFETIME(ALDPracticeRoomState, RunnerDeliveries);
+    DOREPLIFETIME(ALDPracticeRoomState, RingCentreCm);
+    DOREPLIFETIME(ALDPracticeRoomState, RingRadiusCm);
+    DOREPLIFETIME(ALDPracticeRoomState, bBadgeShown);
+    DOREPLIFETIME(ALDPracticeRoomState, BadgeCm);
+    DOREPLIFETIME(ALDPracticeRoomState, BadgeRadiusCm);
+}
+
+void ALDPracticeRoomState::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    PaintRunner();
+}
+
+void ALDPracticeRoomState::EndPlay(const EEndPlayReason::Type Reason)
+{
+    for (TWeakObjectPtr<ALDShowdownRingMarker>* Weak : {&RingMarker, &BadgeMarker})
+    {
+        if (ALDShowdownRingMarker* Marker = Weak->Get()) { Marker->Destroy(); }
+        Weak->Reset();
+    }
+    Super::EndPlay(Reason);
+}
+
+void ALDPracticeRoomState::PaintRunner()
+{
+    UWorld* World = GetWorld();
+    const bool bPaint = World && !World->bIsTearingDown && GetNetMode() != NM_DedicatedServer && RunnerSerial != 0
+        && RunnerPhase != ELDPracticeRunnerPhase::Off;
+    // The ring takes the final's delivery-gate key and ink (its contested ground grammar); the badge the rest dummy's plain
+    // dashed circle at the pickup radius.
+    constexpr uint32 RingKey = MAX_uint32;
+    constexpr uint32 BadgeKey = 0xD0000000u | 1u;
+    const auto KeepMarker = [this, World](TWeakObjectPtr<ALDShowdownRingMarker>& Weak, bool bShow, const FVector& Centre, uint32 Key,
+        const FLinearColor& Tint, bool& bOutBuilt) -> ALDShowdownRingMarker*
+    {
+        bOutBuilt = false;
+        ALDShowdownRingMarker* Marker = Weak.Get();
+        if (Marker && (!bShow || Marker->GetGeneration() != RunnerSerial || Marker->GetKey() != Key || !Marker->GetCentre().Equals(Centre, 1.)))
+        {
+            Marker->Destroy();
+            Weak.Reset();
+            Marker = nullptr;
+        }
+        if (!bShow || Marker || PaintFailedSerial == RunnerSerial) { return Marker; }
+        FActorSpawnParameters MarkerSpawn;
+        MarkerSpawn.ObjectFlags |= RF_Transient;
+        Marker = World->SpawnActor<ALDShowdownRingMarker>(MarkerSpawn);
+        FString Error;
+        if (!Marker || !Marker->Build(Centre, RunnerSerial, Key, Tint, Error))
+        {
+            if (Marker) { Marker->Destroy(); }
+            PaintFailedSerial = RunnerSerial;
+            UE_LOG(LogLDUI, Error, TEXT("LD_PRACTICE_RUNNER_RING_UNAVAILABLE route=%u key=%u %s"), RunnerSerial, Key,
+                Error.IsEmpty() ? TEXT("The ring marker actor could not be spawned.") : *Error);
+            return nullptr;
+        }
+        Weak = Marker;
+        bOutBuilt = true;
+        return Marker;
+    };
+    bool bBuilt = false;
+    ALDShowdownRingMarker* RingShown = KeepMarker(RingMarker, bPaint && RingRadiusCm > 0.f, RingCentreCm, RingKey,
+        ALDShowdownRingMarker::SafeColor(), bBuilt);
+    if (RingShown && bBuilt) { RingShown->Show(RingRadiusCm, false, 0.); }
+    ALDShowdownRingMarker* BadgeShown = KeepMarker(BadgeMarker, bPaint && bBadgeShown && BadgeRadiusCm > 0.f, BadgeCm, BadgeKey,
+        ALDShowdownRingMarker::PreviewColor(), bBuilt);
+    if (BadgeShown && bBuilt) { BadgeShown->Show(0., true, BadgeRadiusCm); }
 }
 
 const ALDPracticeRoomState* ALDPracticeRoomState::Find(const UWorld* World)

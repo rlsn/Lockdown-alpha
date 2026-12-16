@@ -11,6 +11,7 @@
 #include "UI/LDHUDModel.h"
 #include "Probes/LDDemoEntryProbe.h"
 #include "Vision/LDVisionDirector.h"
+#include "World/LDPropLayout.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/NetDriver.h"
@@ -102,6 +103,8 @@ void ALDGameMode::StartPlay()
             MatchPhase=ELDMatchPhase::Faulted;
             UE_LOG(LogLDMatch,Error,TEXT("LD_DEMO_WORLD_ENTRY_REJECTED %s"),*EntryFailure);
         }
+        // Phase 4R: L_Demo's street props, laid out once from the saved map (never in the practice field).
+        else if (!IsVFXTestMode()) { LDPropLayout::SpawnForWorld(*GetWorld()); }
         PublishLobby();
         PublishPublicMatch();
 #if WITH_DEV_AUTOMATION_TESTS

@@ -583,20 +583,22 @@ bool PropParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     for (const auto& Field : {
         FCmField{TEXT("PROP.HydrantWetRadiusCm"), &R.HydrantWetRadiusCm}, {TEXT("PROP.OverloadRadiusCm"), &R.OverloadRadiusCm},
         {TEXT("PROP.CoolerIceRadiusCm"), &R.CoolerIceRadiusCm}, {TEXT("PROP.CaptureClearCm"), &R.CaptureClearCm},
-        {TEXT("PROP.DeliveryClearCm"), &R.DeliveryClearCm}, {TEXT("PROP.BridgeClearWidthCm"), &R.BridgeClearWidthCm}})
+        {TEXT("PROP.DeliveryClearCm"), &R.DeliveryClearCm}, {TEXT("PROP.BridgeClearWidthCm"), &R.BridgeClearWidthCm},
+        {TEXT("PROP.LayoutKeepClearCm"), &R.LayoutKeepClearCm}, {TEXT("PROP.LayoutLaneClearCm"), &R.LayoutLaneClearCm}})
     {
         if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Out, true))
         {
             return false;
         }
     }
-    if (!F.Int(TEXT("PROP.OverloadBurnStacks"), R.OverloadBurnStacks, 1))
+    if (!F.Int(TEXT("PROP.OverloadBurnStacks"), R.OverloadBurnStacks, 1) || !F.Int(TEXT("PROP.LayoutCount"), R.LayoutCount, 1, 16))
     {
         return false;
     }
     const auto Positive = [](const FLDDemoRational& Cm) { return Cm.Numerator > 0 && Cm.Denominator > 0; };
     return Check.Require(Positive(R.HydrantWetRadiusCm) && Positive(R.OverloadRadiusCm) && Positive(R.CoolerIceRadiusCm)
-            && Positive(R.CaptureClearCm) && Positive(R.DeliveryClearCm) && Positive(R.BridgeClearWidthCm), F.Path,
+            && Positive(R.CaptureClearCm) && Positive(R.DeliveryClearCm) && Positive(R.BridgeClearWidthCm)
+            && Positive(R.LayoutKeepClearCm) && Positive(R.LayoutLaneClearCm), F.Path,
             TEXT("street prop distances must be positive"))
         && Check.Require(R.OverloadBurnStacks <= 64, F.Path, TEXT("an overload burst lays a small number of fire layers"));
 }

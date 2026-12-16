@@ -1381,13 +1381,30 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
             if (!Practice) { Reason = ELDGrowthReason::NotAuthority; Detail = TEXT("后街练功场的开关只在练功场里有效。"); break; }
             if (Command.Amount != LDPracticeRoom::UnlimitedBudget)
             {
-                // 实战校验: the real level first, through the reward path (its points, card offers and projection).
+                // 实战校验: exactly the real level, through the reward path (its points, card offers and projection). Below the
+                // current level (Phase 4R) the contender is rebuilt first: the DEV reset composite puts him back at the match
+                // start (level 1, zero XP, no allocated points or cards, Q/W/E on their default deliveries, cooldowns ready, HP
+                // full), then the same grant raises him to the target's threshold.
                 const FLDGrowthBuild* Build = M->Development->FindBuild(ContenderId);
                 const FLDProgressionState* Progression = M->Development->FindProgression(ContenderId);
                 int64 Grant = 0;
+                bool bRebuild = false;
                 if (!Build || !Progression || !Content || !LDPracticeRoom::BudgetGrantXP(Content->Get().Progression,
-                    Progression->CumulativeXP, Build->Level, uint8(FMath::Clamp<int64>(Command.Amount, 0, MAX_uint8)), Grant))
+                    Progression->CumulativeXP, Build->Level, uint8(FMath::Clamp<int64>(Command.Amount, 0, MAX_uint8)), Grant, bRebuild))
                 { Reason = ELDGrowthReason::DataInvalid; Detail = TEXT("该等级不在本局的等级表里。"); break; }
+                if (bRebuild)
+                {
+#if WITH_DEV_AUTOMATION_TESTS
+                    if (!LDGrowthWire::IsBuildLifePhase(Life.Phase)) { Reason = ELDGrowthReason::LifePhaseChanged; break; }
+                    Reason = CommitDevReset(ContenderId, Permit, Detail);
+                    if (Reason != ELDGrowthReason::None) { break; }
+#else
+                    // The reset composite exists only in development builds; this build keeps the higher level.
+                    Reason = ELDGrowthReason::InvalidOption;
+                    Detail = TEXT("这个版本不能把练功等级降回去。");
+                    break;
+#endif
+                }
                 if (Grant > 0)
                 {
                     FLDRewardReceipt Reward;
@@ -1397,7 +1414,8 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
                         Error = TEXT("A practice level check lost the growth domain inside the Transactions phase.");
                         return false;
                     }
-                    // Nothing was installed; the command stays pending for the next Transactions phase.
+                    // Nothing was installed; the command stays pending for the next Transactions phase (a rebuild already
+                    // committed is not repeated: the contender then stands below the target and only the grant follows).
                     if (Outcome == ELDRewardOutcome::RetryableNotCommitted) { return true; }
                     if (Outcome != ELDRewardOutcome::Granted)
                     {
@@ -1405,6 +1423,12 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
                         break;
                     }
                 }
+                Reason = Practice->SetPracticeBudget(ContenderId, Command.Amount, Permit, Detail);
+                if (bRebuild && Reason == ELDGrowthReason::None)
+                {
+                    Detail += TEXT("；已从开局重建到该等级（加点退回，卡牌与技能回到开局）");
+                }
+                break;
             }
             Reason = Practice->SetPracticeBudget(ContenderId, Command.Amount, Permit, Detail);
             break;

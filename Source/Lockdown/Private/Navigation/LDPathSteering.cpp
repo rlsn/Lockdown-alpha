@@ -14,6 +14,7 @@
 #include "World/LDNativeGround.h"
 #include "World/LDSpawnPlacement.h"
 #include "Combat/LDCombatBagBlocker.h"
+#include "World/LDBreakableProp.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -155,6 +156,20 @@ namespace LDPathSteering
             {
                 FLDCreationFootprint Print;
                 if (It->CollidesLocally() && It->ReadFootprint(Print)) { Out.Add(Print); }
+            }
+            // Phase 4R: a whole street prop (L_Demo's runtime layout, LDPropLayout) blocks like a creation; its debris does not.
+            for (TActorIterator<ALDBreakableProp> It(&World); It; ++It)
+            {
+                if (It->IsBroken() || !It->bSolidWhenIntact || !It->GetActorEnableCollision()) { continue; }
+                const FBox Box = It->Bounds();
+                if (!Box.IsValid) { continue; }
+                const FVector Half = Box.GetExtent();
+                FLDCreationFootprint Print;
+                Print.Centre = It->FootCm();
+                Print.Along = Half.X >= Half.Y ? FVector2D(1, 0) : FVector2D(0, 1);
+                Print.HalfLengthCm = FMath::Max(Half.X, Half.Y);
+                Print.HalfWidthCm = FMath::Min(Half.X, Half.Y);
+                Out.Add(MoveTemp(Print));
             }
         }
     }

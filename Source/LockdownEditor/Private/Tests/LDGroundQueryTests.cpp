@@ -592,8 +592,8 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
                 Passed &= TestTrue(TEXT("Once the blocked camp's retry stands it, every training group thaws in the same step"),
                     !Camps->IsRestEntryPending() && CampHasBody(0) && AllTraining());
 
-                // The bounded fallback: a camp that stays blocked releases the standing groups together only after the
-                // hold, and then trains from its own later stand, never before the others.
+                // Phase 4R: a camp that stays blocked holds every group frozen for the full bound; then it stands once on
+                // its deterministic fallback ring and every training group joins the rest group in the same step.
                 Camps->DevBlockedStands = {0};
                 if (!Camps->FreezeForRest(true, Permit, Error)) { return false; }
                 const int32 ExpireLimit = Camps->State.NumCamps() + FLDCampTransitionSlices::MaxBarrierHoldFrames + 3;
@@ -609,19 +609,22 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
                 Passed &= TestTrue(FString::Printf(TEXT("A still-blocked camp holds the barrier for the full bound (%d frames)"), Frames),
                     !Camps->IsRestEntryPending() && bFrozenUntilExpiry
                     && Frames > FLDCampTransitionSlices::MaxBarrierHoldFrames);
-                bool bLateCampAbsent = Camps->State.FindCamp(0)->bRespawnPending && !CampHasBody(0);
-                for (int32 Camp = 1; Camp < Camps->State.NumCamps(); ++Camp)
+                Passed &= TestTrue(TEXT("At the bound the blocked camp stands on its fallback ring and every group trains together"),
+                    CampHasBody(0) && AllTraining());
+                bool bOnFallbackRing = true;
+                const FLDCampSpec& Spec0 = Camps->State.Lineup(0);
+                for (const FLDCampMemberState& Member : Camps->State.FindCamp(0)->Members)
                 {
-                    for (const FLDCampMemberState& Member : Camps->State.FindCamp(Camp)->Members)
-                    {
-                        bLateCampAbsent &= !Member.bAlive || Camps->RestTrainees.Contains(Member.EntityId);
-                    }
+                    const ALDCampMemberCharacter* Actor = Member.bAlive ? Camps->Bodies.FindRef(Member.EntityId).Get() : nullptr;
+                    if (!Actor) { continue; }
+                    const FVector Feet = Actor->GetActorLocation();
+                    // The fallback ring lies outside the camp's ordinary homes' closest local offset (a member on its own home
+                    // spot would mean the hold was ignored and the ordinary placement ran).
+                    bOnFallbackRing &= !Spec0.Members.ContainsByPredicate([&Feet](const FLDCampMemberSpec& Slot)
+                        { return FVector::DistSquared2D(Slot.HomeCm, Feet) < 1.; });
                 }
-                Passed &= TestTrue(TEXT("At the bound the standing groups train together; the blocked camp has no body, aggro or reward"),
-                    bLateCampAbsent);
+                Passed &= TestTrue(TEXT("The fallback stand is not the ordinary home placement"), bOnFallbackRing);
                 Camps->DevBlockedStands.Reset();
-                if (!Camps->AdvanceRestTraining(Permit, Error)) { return false; }
-                Passed &= TestTrue(TEXT("The late camp trains from its own later stand"), CampHasBody(0) && AllTraining());
             }
             // P3-F: the rest exit freezes every training member at its first step, retires all camps and stands the next
             // segment's groups over the following frames, and reports ready only on a frame after its last slice.

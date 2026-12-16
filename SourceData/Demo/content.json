@@ -1603,6 +1603,9 @@
     "PROP.CaptureClearCm": {"unit": "cm", "value": 900},
     "PROP.DeliveryClearCm": {"unit": "cm", "value": 600},
     "PROP.BridgeClearWidthCm": {"unit": "cm", "value": 500},
+    "PROP.LayoutCount": 14,
+    "PROP.LayoutKeepClearCm": {"unit": "cm", "value": 800},
+    "PROP.LayoutLaneClearCm": {"unit": "cm", "value": 600},
     "SHOWDOWN.SprayRatchetSec": [
       {
         "unit": "s",

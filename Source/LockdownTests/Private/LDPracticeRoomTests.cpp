@@ -4,6 +4,7 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDevTestProtocol.h"
 #include "Development/LDGrowthDirector.h"
+#include "Development/LDProgressionRules.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
@@ -80,26 +81,31 @@ bool FLDPracticeRoomRulesTest::RunTest(const FString& Parameters)
         }
     }
 
-    // ① 连招: the real check raises the level to its threshold through the reward path and never lowers it.
+    // ① 连招: the real check sets exactly the level: up through the reward path's grant to its threshold, down (Phase 4R) by a
+    // rebuild from the match start and the target's whole threshold granted again.
     FLDDemoProgressionDefinition Progression;
     Progression.MaxLevel = 16;
     for (int32 Level = 1; Level <= 16; ++Level) { Progression.XPThresholds.Add(int64(Level - 1) * 100); }
     int64 Grant = -1;
+    bool bRebuild = true;
     TestTrue(TEXT("L8 from level one grants the XP up to its threshold"),
-        LDPracticeRoom::BudgetGrantXP(Progression, 30, 1, 8, Grant) && Grant == 670);
-    TestTrue(TEXT("A player already past the level gains nothing"), LDPracticeRoom::BudgetGrantXP(Progression, 1600, 16, 8, Grant) && Grant == 0);
-    TestFalse(TEXT("A level past the table's top is refused"), LDPracticeRoom::BudgetGrantXP(Progression, 0, 1, 17, Grant));
+        LDPracticeRoom::BudgetGrantXP(Progression, 30, 1, 8, Grant, bRebuild) && Grant == 670 && !bRebuild);
+    TestTrue(TEXT("A player above the level is rebuilt and granted the whole threshold"),
+        LDPracticeRoom::BudgetGrantXP(Progression, 1600, 16, 8, Grant, bRebuild) && Grant == 700 && bRebuild);
+    TestTrue(TEXT("A player at the level changes nothing"),
+        LDPracticeRoom::BudgetGrantXP(Progression, 750, 8, 8, Grant, bRebuild) && Grant == 0 && !bRebuild);
+    TestFalse(TEXT("A level past the table's top is refused"), LDPracticeRoom::BudgetGrantXP(Progression, 0, 1, 17, Grant, bRebuild));
     TestEqual(TEXT("Unlimited lights the first segment"), LDDevPanel::BudgetSegment(true, 16), 0);
     TestEqual(TEXT("A real check at L8 lights L8"), LDDevPanel::BudgetSegment(false, 9), 1);
     TestEqual(TEXT("A real check at L16 lights L16"), LDDevPanel::BudgetSegment(false, 16), 2);
     TestEqual(TEXT("A real check below L8 lights nothing"), LDDevPanel::BudgetSegment(false, 3), int32(INDEX_NONE));
 
-    // ② 陪练: 木桩 stills the monster dummies; the default fights back; the emblem runner waits for its map content.
+    // ② 陪练: 木桩 stills the monster dummies; the default fights back; 模拟持章冲圈 AI lays its own route (Phase 4R).
     TestTrue(TEXT("木桩 stands the monsters still"), LDPracticeRoom::MonstersStandStill(ELDPracticeSparring::Dummies));
     TestFalse(TEXT("野怪反击 keeps the camp rules"), LDPracticeRoom::MonstersStandStill(ELDPracticeSparring::MonstersFightBack));
     TestTrue(TEXT("The two dummy modes are available"), LDPracticeRoom::IsSparringAvailable(ELDPracticeSparring::Dummies)
         && LDPracticeRoom::IsSparringAvailable(ELDPracticeSparring::MonstersFightBack));
-    TestFalse(TEXT("The emblem runner is refused on a field without bridge and ring"),
+    TestTrue(TEXT("The emblem runner is available in the practice field"),
         LDPracticeRoom::IsSparringAvailable(ELDPracticeSparring::EmblemRunner));
 
     // ③ 好友斗牛: off, a human never reaches another human (himself and every non-human stay reachable); on, nothing is
@@ -129,6 +135,172 @@ bool FLDPracticeRoomRulesTest::RunTest(const FString& Parameters)
     LDPracticeRoom::OnBlockReset().Broadcast(World);
     LDPracticeRoom::OnBlockReset().Remove(Listener);
     TestEqual(TEXT("A reset names its world"), Heard, 1);
+    return true;
+}
+
+// Phase 4R: L16 -> L8 rebuilds the contender to exactly L8. The growth director replays this plan: the reset composite puts
+// him at the match start (zero XP, level one, no allocated points), then the reward path grants the planned XP.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPracticeBudgetDowngradeTest, "Lockdown.Rules.PracticeRoom.BudgetDowngrade",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPracticeBudgetDowngradeTest::RunTest(const FString& Parameters)
+{
+    FLDDemoContentDefinitions Content;
+    Content.Progression.MaxLevel = 16;
+    Content.Progression.XPStart = 0;
+    for (int32 Level = 1; Level <= 16; ++Level) { Content.Progression.XPThresholds.Add(int64(Level - 1) * 150); }
+    Content.Parameters.OpeningPoints = 3;
+    Content.Parameters.PointsPerLevel = 2;
+    Content.Parameters.MaxLevelPoints = 1;
+    Content.Parameters.MaxLevelPointsXP = 1500;
+    Content.Parameters.MaxLevelPointsXPStep = 1500;
+    const FLDDemoProgressionDefinition& Table = Content.Progression;
+    int64 XP = 0;
+    uint8 Level = 1;
+    int64 Grant = 0;
+    bool bRebuild = false;
+    // L16 from the match start.
+    if (!TestTrue(TEXT("L16 is a grant from level one"), LDPracticeRoom::BudgetGrantXP(Table, XP, Level, 16, Grant, bRebuild) && !bRebuild))
+    { return false; }
+    XP += Grant;
+    TestTrue(TEXT("The grant reaches L16"), LDProgression::LevelForXP(Table, XP, Level) == ELDGrowthReason::None && Level == 16);
+    int64 PointsAtTop = 0;
+    TestTrue(TEXT("L16 earns its points"), LDProgression::EarnedPoints(Content, Level, XP, PointsAtTop) == ELDGrowthReason::None);
+    // L8 from L16: a rebuild, then the whole L8 threshold.
+    if (!TestTrue(TEXT("L8 from L16 rebuilds"), LDPracticeRoom::BudgetGrantXP(Table, XP, Level, 8, Grant, bRebuild) && bRebuild))
+    { return false; }
+    XP = Grant;
+    TestTrue(TEXT("The rebuilt contender stands at exactly L8"), LDProgression::LevelForXP(Table, XP, Level) == ELDGrowthReason::None
+        && Level == 8);
+    TestEqual(TEXT("His XP is exactly the L8 threshold"), XP, Table.XPThresholds[7]);
+    int64 L8Points = 0;
+    TestTrue(TEXT("L8 earns its points"), LDProgression::EarnedPoints(Content, Level, XP, L8Points) == ELDGrowthReason::None);
+    TestEqual(TEXT("His point budget is exactly L8's (opening points and seven levels)"), L8Points,
+        Content.Parameters.OpeningPoints + 7 * Content.Parameters.PointsPerLevel);
+    TestTrue(TEXT("L8's budget is below L16's"), L8Points < PointsAtTop);
+    TestTrue(TEXT("L8 again changes nothing"), LDPracticeRoom::BudgetGrantXP(Table, XP, Level, 8, Grant, bRebuild) && Grant == 0
+        && !bRebuild);
+    return true;
+}
+
+// Phase 4R 模拟持章冲圈 AI: the sandbox round on the final's own pickup and read rules, and its own round ends.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPracticeEmblemRunnerTest, "Lockdown.Rules.PracticeRoom.EmblemRunner",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPracticeEmblemRunnerTest::RunTest(const FString& Parameters)
+{
+    FLDTurfRushParams RunnerTerms;
+    RunnerTerms.WinScore = 2;
+    RunnerTerms.DeliverMs = 2500;
+    RunnerTerms.LifeMs = 75000;
+    RunnerTerms.PickupRadiusCm = 150.;
+    const double RingRadius = 250.;
+    const int64 Pause = 3000;
+    const FGuid Runner(1, 2, 3, 4);
+    const FVector Start(0., 0., 0.), Ring(3250., 0., 0.), Far(-2000., 0., 0.);
+    const auto Alive = [](const FVector& Foot, uint32 Life, bool bInterrupted)
+    {
+        FLDPracticeRunnerSample Made;
+        Made.bAlive = true;
+        Made.Life = Life;
+        Made.FootCm = Foot;
+        Made.bInterrupted = bInterrupted;
+        return Made;
+    };
+    const FLDPracticeRunnerSample Dead;
+    const TArray<FLDTurfBodySample> NoRivals;
+    FLDTurfBodySample Human;
+    Human.Contender = FGuid(5, 6, 7, 8);
+    Human.Life = 1;
+    Human.bAlive = true;
+    Human.FootCm = Ring;
+    TArray<FLDTurfBodySample> InRing;
+    InRing.Add(Human);
+    FLDPracticeRunnerLoop Loop;
+    FString Error;
+    const auto StepLoop = [&](int64 AtMs, const FLDPracticeRunnerSample& Runs, const TArray<FLDTurfBodySample>& Rivals)
+    { return Loop.Step(AtMs, Runs, Rivals, Error); };
+    const auto Is = [&Loop](ELDPracticeRunnerPhase Wanted) { return Loop.GetPhase() == Wanted; };
+
+    TestFalse(TEXT("A loop needs its runner"), Loop.Begin(RunnerTerms, RingRadius, FGuid(), Start, Ring, Pause, 0, Error));
+    TestFalse(TEXT("A ring overlapping the start point is refused"),
+        Loop.Begin(RunnerTerms, RingRadius, Runner, Start, FVector(300., 0., 0.), Pause, 0, Error));
+    if (!TestTrue(TEXT("The loop begins waiting for its first round"), Loop.Begin(RunnerTerms, RingRadius, Runner, Start, Ring, Pause, 0, Error)
+        && Is(ELDPracticeRunnerPhase::Reset))) { return false; }
+    TestEqual(TEXT("The ring takes the final's delivery radius"), Loop.GetRingRadiusCm(), RingRadius);
+
+    // Round one: the badge at the start point, picked up inside the pickup radius, carried into the ring, delivered after
+    // DeliverMs of reading; a hit before the read does not end the round.
+    TestTrue(TEXT("The first round lays the badge at the start point"), StepLoop(0, Alive(Start, 1, false), NoRivals)
+        && Is(ELDPracticeRunnerPhase::Pickup) && Loop.GetRounds() == 1 && Loop.IsBadgeOnGround() && Loop.GetBadge().Equals(Start)
+        && Loop.Goal().Equals(Start));
+    TestTrue(TEXT("The runner picks it up inside the pickup radius"), StepLoop(100, Alive(FVector(100., 0., 0.), 1, false), NoRivals)
+        && Is(ELDPracticeRunnerPhase::Run) && !Loop.IsBadgeOnGround() && Loop.Goal().Equals(Ring) && Loop.GoalReachCm() == RingRadius);
+    TestTrue(TEXT("A hit while running keeps the round"), StepLoop(1000, Alive(FVector(1600., 0., 0.), 1, true), NoRivals)
+        && Is(ELDPracticeRunnerPhase::Run));
+    TestTrue(TEXT("In the ring he reads"), StepLoop(5000, Alive(Ring, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Read));
+    TestTrue(TEXT("The read is not done before DeliverMs"), StepLoop(7400, Alive(Ring, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Read));
+    TestTrue(TEXT("The read delivers at DeliverMs"), StepLoop(7500, Alive(Ring, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Reset)
+        && Loop.GetLastOutcome() == ELDPracticeRunnerOutcome::Delivered && Loop.GetDeliveries() == 1 && Loop.GetFinished() == 1
+        && !Loop.IsBadgeOnGround() && Loop.Goal().Equals(Start));
+    TestTrue(TEXT("The next round waits its pause"), StepLoop(10400, Alive(Ring, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Reset));
+    TestTrue(TEXT("The next round starts at the start point after the pause"), StepLoop(10500, Alive(Ring, 1, false), NoRivals)
+        && Is(ELDPracticeRunnerPhase::Pickup) && Loop.GetRounds() == 2 && Loop.GetBadge().Equals(Start));
+
+    // Round two: a hit on the reading runner interrupts the read; the badge drops where he stands and lies through the pause.
+    const FVector Struck = Ring + FVector(50., 0., 0.);
+    TestTrue(TEXT("Round two is carried"), StepLoop(10600, Alive(Start, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Run));
+    TestTrue(TEXT("Round two reads"), StepLoop(15000, Alive(Ring, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Read));
+    TestTrue(TEXT("An interrupted read drops the badge where he stands"), StepLoop(15100, Alive(Struck, 1, true), NoRivals)
+        && Is(ELDPracticeRunnerPhase::Reset) && Loop.GetLastOutcome() == ELDPracticeRunnerOutcome::Interrupted
+        && Loop.IsBadgeOnGround() && Loop.GetBadge().Equals(Struck) && Loop.GetDeliveries() == 1);
+    TestTrue(TEXT("The dropped badge lies through the pause"), StepLoop(18000, Alive(Struck, 1, false), NoRivals) && Loop.IsBadgeOnGround());
+
+    // Round three: a human in the ring holds the read (the final's rule) past DeliverMs; leaving the ring breaks it; the
+    // runner's death loses the badge.
+    TestTrue(TEXT("Round three starts"), StepLoop(18100, Alive(Start, 1, false), NoRivals) && Is(ELDPracticeRunnerPhase::Pickup)
+        && Loop.GetRounds() == 3);
+    TestTrue(TEXT("Round three is carried"), StepLoop(18200, Alive(Start, 1, false), InRing) && Is(ELDPracticeRunnerPhase::Run));
+    TestTrue(TEXT("A human in the ring holds the read"), StepLoop(20000, Alive(Ring, 1, false), InRing) && Is(ELDPracticeRunnerPhase::Read)
+        && Loop.IsReadHeld());
+    TestTrue(TEXT("A held read does not deliver"), StepLoop(23000, Alive(Ring, 1, false), InRing) && Is(ELDPracticeRunnerPhase::Read)
+        && Loop.GetDeliveries() == 1);
+    TestTrue(TEXT("Leaving the ring breaks the read"), StepLoop(23100, Alive(Ring + FVector(600., 0., 0.), 1, false), NoRivals)
+        && Is(ELDPracticeRunnerPhase::Run));
+    TestTrue(TEXT("A killed runner loses the badge"), StepLoop(23200, Dead, NoRivals) && Is(ELDPracticeRunnerPhase::Reset)
+        && Loop.GetLastOutcome() == ELDPracticeRunnerOutcome::Killed && !Loop.IsBadgeOnGround());
+    TestTrue(TEXT("A dead runner waits for his next life"), StepLoop(26200, Dead, NoRivals) && Is(ELDPracticeRunnerPhase::Reset));
+    TestTrue(TEXT("His next life starts the next round"), StepLoop(26300, Alive(Start, 2, false), NoRivals)
+        && Is(ELDPracticeRunnerPhase::Pickup) && Loop.GetRounds() == 4);
+    TestTrue(TEXT("Round four is carried"), StepLoop(26400, Alive(Start, 2, false), NoRivals) && Is(ELDPracticeRunnerPhase::Run));
+    TestTrue(TEXT("A new life seen without its death loses the badge too"), StepLoop(26500, Alive(Start, 3, false), NoRivals)
+        && Loop.GetLastOutcome() == ELDPracticeRunnerOutcome::Killed && Loop.GetFinished() == 4);
+
+    // Round five: a badge nobody picks up runs out of its life; round six: a human standing on the badge never takes it.
+    TestTrue(TEXT("Round five starts"), StepLoop(29500, Alive(Far, 3, false), NoRivals) && Is(ELDPracticeRunnerPhase::Pickup));
+    TestTrue(TEXT("An unpicked badge expires with its life"), StepLoop(29500 + RunnerTerms.LifeMs, Alive(Far, 3, false), NoRivals)
+        && Is(ELDPracticeRunnerPhase::Reset) && Loop.GetLastOutcome() == ELDPracticeRunnerOutcome::Expired);
+    TestTrue(TEXT("Round six starts"), StepLoop(29500 + RunnerTerms.LifeMs + Pause, Alive(Far, 3, false), NoRivals)
+        && Is(ELDPracticeRunnerPhase::Pickup) && Loop.GetRounds() == 6);
+    Human.FootCm = Start;
+    TArray<FLDTurfBodySample> OnBadge;
+    OnBadge.Add(Human);
+    TestTrue(TEXT("A human on the badge never takes it"), StepLoop(29600 + RunnerTerms.LifeMs + Pause, Alive(Far, 3, false), OnBadge)
+        && Is(ELDPracticeRunnerPhase::Pickup) && Loop.IsBadgeOnGround());
+    TestFalse(TEXT("The loop never steps back in time"), StepLoop(0, Alive(Far, 3, false), NoRivals));
+
+    Loop.End();
+    TestTrue(TEXT("Ending the loop turns it off"), !Loop.IsActive() && Is(ELDPracticeRunnerPhase::Off) && Loop.GetRounds() == 0);
+    TestFalse(TEXT("An ended loop takes no step"), StepLoop(0, Alive(Start, 1, false), NoRivals));
+
+    // The route: every candidate ring stands 30-35 m from the start point, in a fixed order.
+    TArray<FVector> Candidates, Again;
+    LDPracticeRoom::RunnerRingCandidates(Start, Candidates);
+    LDPracticeRoom::RunnerRingCandidates(Start, Again);
+    TestTrue(TEXT("The route has candidates"), !Candidates.IsEmpty());
+    TestTrue(TEXT("Every candidate lies in the route band"), !Candidates.ContainsByPredicate([&Start](const FVector& Candidate)
+        { return !LDPracticeRoom::IsRunnerSpan(Start, Candidate); }));
+    TestTrue(TEXT("The candidates come in a fixed order"), Candidates == Again);
+    TestFalse(TEXT("A ring too near is outside the band"), LDPracticeRoom::IsRunnerSpan(Start, FVector(2900., 0., 0.)));
+    TestFalse(TEXT("A ring too far is outside the band"), LDPracticeRoom::IsRunnerSpan(Start, FVector(3600., 0., 0.)));
     return true;
 }
 #endif
