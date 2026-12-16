@@ -97,7 +97,42 @@ class LocalVerificationTests(unittest.TestCase):
         self.assertEqual([step["id"] for step in claude_plan["steps"]], ["docs", "TestHooksCfg.py"])
         self.assertEqual(claude_plan["deferred"], [])
         mixed = verify.make_plan(self.root, ["README.md", "Source/Game/Private/Combat.cpp"])
-        self.assertEqual([step["id"] for step in mixed["steps"]], ["docs", "editor"])
+        self.assertEqual([step["id"] for step in mixed["steps"]], ["docs", "CheckOfflineContracts", "editor"])
+
+    def test_offline_contracts_run_for_data_and_native_changes_only(self):
+        for change in ("Source/Game/Private/Combat.cpp", "SourceData/Demo/content.json"):
+            with self.subTest(change=change):
+                plan = verify.make_plan(self.root, [change], base="main")
+                step = next(step for step in plan["steps"] if step["id"] == "CheckOfflineContracts")
+                self.assertEqual(step["command"][-3:], ["Scripts/CheckOfflineContracts.py", "--base", "main"])
+                self.assertIs(step["cacheable"], False)
+        docs = verify.make_plan(self.root, ["docs/DEVELOPMENT.md"])
+        self.assertNotIn("CheckOfflineContracts", [step["id"] for step in docs["steps"]])
+
+    def test_executed_steps_are_marked_orchestrated(self):
+        seen = {}
+
+        class Process:
+            stdout = iter(())
+
+            def __init__(self, *args, **kwargs):
+                seen.update(kwargs.get("env") or {})
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def wait(self):
+                return 0
+
+            def poll(self):
+                return 0
+
+        with mock.patch.object(verify.subprocess, "Popen", Process):
+            verify.execute(self.root, ["tool"], self.root / "log.txt")
+        self.assertEqual(seen.get("LD_VERIFICATION_ORCHESTRATED"), "1")
 
     def test_agent_rule_formats_use_the_documentation_gate(self):
         for path in (".claude/rules/domain.md", ".cursor/rules/domain.mdc", ".cursorrules",

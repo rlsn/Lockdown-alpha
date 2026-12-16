@@ -32,6 +32,9 @@ param([string]$EngineRoot, [string]$PackageRoot, [ValidateRange(300,2400)][int]$
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'DemoEntry.ps1')
 Assert-LDDemoInputs
+# Seconds-fast offline contracts first: no engine starts on a ledger, objective or grammar regression.
+& python -B (Join-Path $PSScriptRoot 'CheckOfflineContracts.py')
+if ($LASTEXITCODE -ne 0) { throw 'CheckOfflineContracts.py failed; fix the offline contracts before starting any match.' }
 if ($BotMatch) {
     if ($UIOnly -or $NetEmulation -or $DevContentReload) { throw '-BotMatch is the accelerated telemetry run with a verdict; it does not combine with -UIOnly, -NetEmulation or -DevContentReload.' }
     $Telemetry = $true

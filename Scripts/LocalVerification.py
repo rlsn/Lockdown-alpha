@@ -198,6 +198,11 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
             modules = closure(graph.python, [f"Scripts/{name}.py"])
             inputs = list(modules | {p for m in modules for p in graph.reads.get(m, ())})
             add(name, "sync", [*python_command, f"Scripts/{name}.py", "--check"], inputs, data_changes)
+    if data_changes or native_changes:
+        # The deleted-test guard compares with the base, so this seconds-fast step never reuses a record.
+        add("CheckOfflineContracts", "contracts", [*python_command, "Scripts/CheckOfflineContracts.py", "--base", base],
+            ["Scripts/CheckOfflineContracts.py", "SourceData/Demo/content.json", "Content/Lockdown/Data/Demo/world.json"],
+            data_changes + native_changes, cacheable=False)
     if len(python) > MAX_PYTHON_MODULES:
         deferred.append(f"{len(python)} Python modules exceed local budget {MAX_PYTHON_MODULES}; use CI, not a local full suite.")
     else:
@@ -327,9 +332,11 @@ def cached_result(root, step):
 
 
 def execute(root, command, log):
+    # Steps run here are the single orchestrated verification: Common.ps1's heavy tool budget does not count them.
+    environment = {**os.environ, "LD_VERIFICATION_ORCHESTRATED": "1"}
     with log.open("w", encoding="utf-8") as evidence:
         with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              text=True, encoding="utf-8", errors="replace") as process:
+                              text=True, encoding="utf-8", errors="replace", env=environment) as process:
             try:
                 for line in process.stdout:
                     print(line, end="", flush=True)
