@@ -137,6 +137,8 @@ LDCastLook::FDangerShape LDCastLook::DangerShapeOf(const FLDObservedCastView& Ca
 
 double LDCastLook::DangerClearanceCm(const FDangerShape& Shape, const FVector& BodyFeet, double BodyRadiusCm)
 {
+    // P4 A6: a C-12 incoming lock on the local body is inside the danger whatever the delivery's shape or its caster's distance.
+    if (Shape.bLocksObserver) { return 0.; }
     const FVector2D Body(BodyFeet);
     const double Radius = FMath::Max(BodyRadiusCm, 0.);
     const auto Clear = [Radius](double GapCm) { return FMath::Max(0., GapCm - Radius); };
@@ -172,9 +174,15 @@ double LDCastLook::DangerClearanceCm(const FDangerShape& Shape, const FVector& B
     case ELDDemoTargetMode::GroundPoint:
         if (Shape.Landing.IsSet()) { return Clear(FVector2D::Distance(Body, Shape.Landing.GetValue()) - FMath::Max(Shape.WidthCm, 0.)); }
         return Clear(FVector2D::Distance(Body, Shape.Origin) - FMath::Max(Shape.ReachCm, 0.) - FMath::Max(Shape.WidthCm, 0.));
-    case ELDDemoTargetMode::Unit: return Shape.bLocksObserver ? 0. : TNumericLimits<double>::Max();
+    case ELDDemoTargetMode::Unit: return TNumericLimits<double>::Max();
     default: return Clear(FVector2D::Distance(Body, Shape.Origin) - FMath::Max(Shape.ReachCm, 0.));
     }
+}
+
+bool LDCastLook::LocksObserver(const FLDWorldView& Frame, const FGuid& CasterHandle)
+{
+    return CasterHandle.IsValid() && Frame.IncomingLocks.ContainsByPredicate(
+        [&CasterHandle](const FLDObservedIncomingLock& Lock) { return Lock.SourceHandle == CasterHandle; });
 }
 
 double LDCastLook::DangerEnvelopeClearanceCm(const FLDObservedCastView& Cast, double CasterCm, double BodyRadiusCm)

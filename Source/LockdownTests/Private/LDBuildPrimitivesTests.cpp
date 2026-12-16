@@ -6068,7 +6068,7 @@ bool FLDCardRulePaidHealthNonAttackTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// 别站这儿 and the zone cap: a caster keeps at most GROUND.MaxPerOwner zones standing (the oldest end first), and a
+// 沉肩闷撞 (was 别站这儿) and the zone cap: a caster keeps at most GROUND.MaxPerOwner zones standing (the oldest end first), and a
 // demolishing blast ends another owner's zones it reaches, never its own caster's.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryZoneCapTest, "Lockdown.Rules.Combat.Library.ZoneCap",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -10129,6 +10129,25 @@ bool FLDCastLookDangerReachTest::RunTest(const FString&)
     bGood &= TestTrue(TEXT("A lock covers only the body it locks"),
         FMath::IsNearlyZero(LDCastLook::DangerClearanceCm(LDCastLook::DangerShapeOf(Lock, Caster, Facing, nullptr, true), FVector(650., 0., 0.), Body))
         && LDCastLook::DangerClearanceCm(LDCastLook::DangerShapeOf(Lock, Caster, Facing), FVector(650., 0., 0.), Body) > LDCastLook::DangerNearCm);
+    // P4 A6: a C-12 lock on the local body counts as inside for every delivery, so a far locked heavy move is never muted,
+    // and the lock is read from the observer's frame by the caster's unit handle alone.
+    const FVector FarBehind(-900., 0., 0.);
+    LDCastLook::FDangerProbe Locked;
+    Locked.CasterCm = FVector::Dist2D(FarBehind, Caster);
+    Locked.ClearanceCm = LDCastLook::DangerClearanceCm(LDCastLook::DangerShapeOf(Cone, Caster, Facing, nullptr, true), FarBehind, Body);
+    bGood &= TestTrue(TEXT("A far heavy cone locked on the local body is inside and keeps its full alarm"),
+        FMath::IsNearlyZero(Locked.ClearanceCm) && !LDCastLook::DangerFrameOf(Cone, false, Locked, Terms).bMuted
+        && LDCastLook::DangerFrameOf(Cone, false, Locked, Terms).Opacity == 1.f);
+    bGood &= TestTrue(TEXT("The same cone without the lock dims and mutes 9 m behind its caster"),
+        Frame(Cone, Sector, FarBehind).bMuted);
+    FLDWorldView View;
+    const FGuid LockingCaster = FGuid::NewGuid(), OtherCaster = FGuid::NewGuid();
+    FLDObservedIncomingLock Incoming;
+    Incoming.SourceHandle = LockingCaster;
+    View.IncomingLocks.Add(Incoming);
+    bGood &= TestTrue(TEXT("Only the caster whose handle the frame's incoming locks name locks the observer"),
+        LDCastLook::LocksObserver(View, LockingCaster) && !LDCastLook::LocksObserver(View, OtherCaster)
+        && !LDCastLook::LocksObserver(View, FGuid()));
     return bGood;
 }
 
@@ -11322,7 +11341,8 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
             {
                 bStored = Holder.Branch.ShieldBranches.ContainsByPredicate([](const FLDCombatBranchState::FShieldBranch& Row) { return Row.Stored.IsValid(); });
                 bLanded = Run.HitsTarget();
-                const int64 Expected=Holder.Resources.MaxHpP2/20;
+                // Phase 4 P4-A: 5% of max HP plus half the caster's resistance (shield_store.resist_ratio 0.5).
+                const int64 Expected=Holder.Resources.MaxHpP2/20+Holder.AttributeProjection.Final.ResistP2/2;
                 bFallback=Holder.Resources.ShieldP2==Expected;
             }
             if (Step == 0)
@@ -11333,7 +11353,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         });
         bGood &= TestTrue(TEXT("shield_store: fallback shield holds the payload copy"), bStored);
         bGood &= TestTrue(TEXT("shield_store: original release still lands"), bLanded);
-        bGood &= TestTrue(TEXT("shield_store: no-shield fallback is five percent of max HP"), bFallback);
+        bGood &= TestTrue(TEXT("shield_store: no-shield fallback is five percent of max HP plus half the resistance"), bFallback);
         bGood &= TestTrue(TEXT("shield_store: breaking the fallback shield bursts its copy"), bBurst);
     }
     // A real compiled trap carries the designed share through its fuse and actual hit.
@@ -12541,7 +12561,7 @@ bool FLDSkillCraftNewRecipesTest::RunTest(const FString&)
     const FLDDemoContentDefinitions& Content = F.Catalog->Get();
     TSet<FName> Members;
     for (const FLDDemoRecipeDefinition& Recipe : Content.Recipes) { for (const FLDDemoRecipeCard& Row : Recipe.Cards) { Members.Add(Row.Card); } }
-    bool bGood = TestTrue(FString::Printf(TEXT("30 recipes over %d cards (34 or more)"), Members.Num()), Content.Recipes.Num() == 30 && Members.Num() >= 34);
+    bool bGood = TestTrue(FString::Printf(TEXT("34 recipes over %d cards (34 or more)"), Members.Num()), Content.Recipes.Num() == 34 && Members.Num() >= 34);
     struct FCase { const TCHAR* Recipe; const TCHAR* Host; const TCHAR* A; const TCHAR* B; ELDDemoEffectOp Op; bool bModifier; };
     const FCase Cases[] = {
         {TEXT("recipe_inferno"), TEXT("craft_w_ground"), TEXT("build_blaze"), TEXT("build_no_loitering"), ELDDemoEffectOp::ZoneBurn, false},

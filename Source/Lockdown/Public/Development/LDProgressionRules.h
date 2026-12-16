@@ -197,6 +197,10 @@ namespace LDProgression
 
     // Whether the body takes Id (CheckInstall without the capacity, which a replace frees).
     LOCKDOWN_API bool FitsBody(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id);
+    // A mechanism build card, the first slot of a rest's mechanism offer (RestMechanism): it displaces, creates, adds an
+    // element, gains for its caster or moves its caster (dash, leap, backstep), or it is a tactical guard or rebound
+    // (guard_rebound, reflect_stance, control_guard, push_rebound; Phase 4 P4-A).
+    LOCKDOWN_API bool IsMechanismBuild(const FLDDemoCardDefinition& Card);
 
     // Context is inside a rest build window, where the rest-only services and rebuilds are allowed.
     LOCKDOWN_API bool IsRestWindow(const FBuildContext& Context);

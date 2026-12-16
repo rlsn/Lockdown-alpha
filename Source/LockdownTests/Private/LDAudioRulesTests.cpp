@@ -672,6 +672,32 @@ bool FLDAudioMixTiersTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Not their skill hits, nor the own body's"),
         LDAudioFeel::MixGain(EMixTier::Combat,false,false,false,true)==1.f&&LDAudioFeel::MixGain(EMixTier::Event,true,false,false,true)==1.f
         &&LDAudioFeel::IsBasicNoise(ELDAudioCue::HitBasic)&&!LDAudioFeel::IsBasicNoise(ELDAudioCue::HitMagic));
+
+    // P4 A6: sounds already playing follow the duck at its start and its release, not only new plays and the ground loops.
+    LDAudioFeel::FLiveMix Live;
+    Live.Add(1,EMixTier::Combat,false,.9f,1.f);
+    Live.Add(2,EMixTier::Combat,true,.7f,1.f);
+    Live.Add(3,EMixTier::Ambient,false,.55f,1.f);
+    Live.Add(4,EMixTier::Alarm,false,1.f,1.f);
+    Live.Add(5,EMixTier::Event,false,1.f,1.f);
+    TestTrue(TEXT("Only combat and ambient sounds are live-mixed; an alarm and the own sounds never are"),
+        Live.Num()==3&&Live.GainOf(4)<0.f&&Live.GainOf(5)<0.f);
+    TArray<LDAudioFeel::FLiveMix::FRetune> Retuned;
+    Live.Retune(true,false,Retuned);
+    const auto VolumeOf=[&Retuned](uint64 Key){const auto* Found=Retuned.FindByPredicate([Key](const auto& Each){return Each.Key==Key;});return Found?Found->Volume:-1.f;};
+    TestTrue(TEXT("The duck's start re-gains every playing combat and ambient sound -4 dB from its own volume"),
+        Retuned.Num()==3&&FMath::IsNearlyEqual(VolumeOf(1),.9f*Duck)&&FMath::IsNearlyEqual(VolumeOf(2),.7f*Duck)&&FMath::IsNearlyEqual(VolumeOf(3),.55f*Duck));
+    Live.Retune(true,false,Retuned);
+    TestTrue(TEXT("A further alarm inside the window changes nothing (no deeper duck)"),Retuned.IsEmpty());
+    Live.Add(6,EMixTier::Combat,false,.8f,Duck);
+    Live.Retune(false,false,Retuned);
+    TestTrue(TEXT("The release restores every live sound, one started inside the duck too"),
+        Retuned.Num()==4&&FMath::IsNearlyEqual(VolumeOf(1),.9f)&&FMath::IsNearlyEqual(VolumeOf(3),.55f)&&FMath::IsNearlyEqual(VolumeOf(6),.8f));
+    Live.Retune(false,true,Retuned);
+    TestTrue(TEXT("A crowd lowers only a live basic attack's noise"),Retuned.Num()==1&&FMath::IsNearlyEqual(VolumeOf(2),.7f*Basic));
+    Live.Remove(2);
+    Live.Retune(true,true,Retuned);
+    TestTrue(TEXT("A sound that stopped leaves the live mix"),Live.Num()==3&&VolumeOf(2)<0.f&&Retuned.Num()==3);
     return true;
 }
 

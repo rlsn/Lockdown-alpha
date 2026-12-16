@@ -314,8 +314,25 @@ public:
         const FLDCombatBodyRef& Body, const FLDAggressiveIntent& Intent, const FLDGameplayWritePermit& Permit);
     // Current contender controller binding (human or registered opponent AI); never a camp member.
     ALDPlayerController* FindContenderController(const FGuid& ContenderId) const;
-    // Life-domain protection (immune to damage and control); Combat reads it at the hit point.
+    // Life-domain protection (immune to damage and control); Combat reads it at the hit point. A parked disconnected
+    // contender (IsContenderParked) is protected too.
     virtual bool IsContenderProtected(const FGuid& ContenderId) const override;
+    // ---- P4-B 断线 3 秒清算 + 脱战保护 (Framework/LDGameModeSession.cpp) ----
+    // A human whose connection dropped unexpectedly and who has not resumed (its parked controller holds the seat).
+    bool IsContenderDisconnected(const FGuid& ContenderId) const;
+    // Past its settlement window (LIFE.DisconnectSettleSec after the disconnect) the living body is parked: untargetable,
+    // undamageable, out of crowds and objectives, publicly 重连中, until the same process resumes it in place.
+    bool IsContenderParked(const FGuid& ContenderId) const;
+    // The authority ms at which a disconnected contender's park begins; 0 when none is pending.
+    int64 DisconnectParkAtMs(const FGuid& ContenderId) const { const int64* At = ParkAtMs.Find(ContenderId); return At ? *At : 0; }
+    // ---- P4-B 候补席 (Framework/LDGameModeSession.cpp) ----
+    // The one public focus a bench spectator follows: the final's emblem carrier, then the escort box's carrier, then the
+    // public trending leader (alive), then the Lobby Host. Invalid outside a match.
+    FGuid ReadBenchFocus() const;
+    // The connected bench spectators (bodiless late joiners), in arrival order.
+    void ReadBenchViewers(TArray<ALDPlayerController*>& Out) const;
+    bool IsBenchViewer(const ALDPlayerController* Controller) const;
+    int32 BenchCount() const { return Bench.Num(); }
     // Camps: registers members on first use and commits one whole group's new lives atomically
     // inside RespawnsAndWorld (no partial group). Bodies are prepared, hidden and unpossessed by camps.
     bool SpawnCampMembers(const TArray<FLDCampMemberSpawn>& Spawns, const FLDGameplayWritePermit& Permit,
@@ -379,6 +396,8 @@ private:
     friend class FLDCaptureSessionTest;
     friend class FLDDemoCoreTest;
     friend class FLDReconnectProtectionTest;
+    friend class FLDPartySessionTest;
+    friend class FLDPartyParkTest;
     friend class FLDControlFeelElevationAimAndClipTest;
     friend bool LDTestRunDashOrderRetention(class FAutomationTestBase&);
     friend class FLDDemoCoreProbe;
@@ -482,16 +501,53 @@ friend struct FLDChaseAccess;
     TMap<FGuid, FGuid> PreviousLobbyAI;
     // ---- the results page (App Spec §7, Framework/LDGameModeSession.cpp) ----
     // The present humans' 再来一局 votes on the locked result and the winner moment's end in server world seconds (0 when
-    // the match content gave none). The page has no automatic return: the room goes back once every present human votes,
-    // or when the Host returns it.
+    // the match content gave none). The room goes back once every present human votes, when the Host returns it, or (P4-B
+    // 柔性回房) when the automatic return that lit once half of them voted runs out.
     TSet<FGuid> RematchVotes;
     double WinnerMomentEndsAt = 0;
     FTimerHandle RematchVoteTimer;
+    // P4-B: the automatic return's end in server world seconds (0 while it does not count down), who asked 等我十秒 for
+    // this result, and the timer that fires at its end.
+    double RematchReturnAt = 0;
+    TSet<FGuid> RematchExtenders;
+    FTimerHandle RematchCountdownTimer;
     // Starts the winner moment of the result that just locked.
     void OpenRematch();
     void ClearRematch();
     // Every present, connected human voted 再来一局 (and there is at least one).
     bool RematchAgreed() const;
+    // P4-B: the present connected humans and how many of them voted.
+    void CountRematch(int32& OutHumans, int32& OutVotes) const;
+    // Lights, keeps or ends the automatic return from the current votes (before a lobby publication reads it).
+    void RefreshRematchCountdown();
+    // The automatic return is lit, still has its majority and its end is reached.
+    bool RematchCountdownDue() const;
+    void ScheduleRematchCountdown();
+    // P4-B 断线: the authority ms each disconnected contender's park begins (its settlement window's end).
+    TMap<FGuid, int64> ParkAtMs;
+    // The settlement window of a disconnect (LIFE.DisconnectSettleSec), from the match content.
+    int64 DisconnectSettleMs() const;
+    // A disconnect: the window starts now and the contender leaves the spray at once; a resume ends both.
+    void BeginDisconnectPark(const FGuid& ContenderId);
+    void EndDisconnectPark(const FGuid& ContenderId);
+    // Tells the spray reducer that a disconnected contender stopped (or a resumed one again) counts as inside the turf,
+    // at the receipt instant; its motion keeps the physical track either way.
+    void QueueCapturePresence(const FGuid& ContenderId, bool bInside);
+    // ---- P4-B 候补席: bodiless late joiners of a started match, seated at the next return to the room ----
+    struct FLDBenchRecord
+    {
+        FString Name;
+        uint64 Order = 0;
+    };
+    TMap<TWeakObjectPtr<ALDPlayerController>, FLDBenchRecord> Bench;
+    uint64 NextBenchOrder = 0;
+    // Humans holding a seat of this match: connected or disconnected, not left.
+    int32 SeatedHumans() const;
+    // Whether a late joiner can wait on the bench now; Code and Reason (Chinese) when it cannot.
+    bool CanAdmitBench(const TCHAR*& OutCode, FString& OutReason) const;
+    bool AdmitBenchMember(ALDPlayerController* Controller, FString& Reason);
+    // The room is back in the Lobby: every bench spectator takes a real seat, each retiring one AI slot when any is left.
+    void SeatBenchMembers();
     // The rest build step ends early once every connected human on the roster is ready (FL-09: a disconnected human holds
     // nobody); Humans counts them, false with none.
     bool RestReadyAgreed(int32& Humans) const;

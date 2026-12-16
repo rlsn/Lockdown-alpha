@@ -27,6 +27,14 @@ namespace LDDevPanel
     LOCKDOWN_API bool CaptureDraft(const FLDResearchBuild& Sample,FLDResearchBuild& Draft,FString& Error);
     // The authority's answer in one line: admission refusal, applied, or refused with its reason.
     LOCKDOWN_API FString ResultLine(const FLDDevTestResult& Result);
+    // P4-C 后街练功场 strip: the lit 连招 segment (0 无限连招, 1 L8, 2 L16; INDEX_NONE for a real check below L8) from the own
+    // projections: unlimited skills, else the level reached.
+    LOCKDOWN_API int32 BudgetSegment(bool bUnlimited,int32 Level);
+    // The strip shows in the practice field only, and hides while the build page or the stat ring is up (the six frozen pages
+    // keep every pixel) and while the drawer (Ctrl+Enter) is open.
+    LOCKDOWN_API bool StripShown(bool bPractice,bool bBuildPageUp,bool bDrawerOpen);
+    // The strip's top edge below the HUD's top-centre stack, in 1080p layout units.
+    inline constexpr float StripTop=150.f;
 }
 
 // Use the combo's native Slate text for its selected value and popup rows.
@@ -58,6 +66,8 @@ public:
     void RepeatLast();
     void ShowPage(int32 Index);
     const FString& FeedbackText() const {return Feedback;}
+    // P4-C: the pointer is over the shown practice strip (the HUD's IsUIAt keeps world clicks off it).
+    bool IsStripHit(FVector2D Absolute) const;
     virtual bool IsPanelOpen() const override {return bOpen;}
     virtual void OpenPanel() override;
     virtual bool ClosePanel() override;
@@ -67,6 +77,17 @@ protected:
     virtual UWidget* HitArea() const override;
     virtual void NativeTick(const FGeometry& Geometry, float Delta) override;
 private:
+    // P4-C 后街练功场: the always-on top strip of three toggles (the drawer below keeps the advanced practice controls).
+    UPROPERTY() TObjectPtr<UWidget> PracticeStrip;
+    UPROPERTY() TObjectPtr<UWidget> MainFrame;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> BudgetButtons;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> SparringButtons;
+    UPROPERTY() TObjectPtr<ULDCommandButton> ResetButton;
+    UPROPERTY() TObjectPtr<ULDCommandButton> DuelButton;
+    bool bStripShown=false;
+    UWidget* BuildStrip();
+    void PresentStrip(const FLDProgressionView* Progression,const FLDCombatOwnerView* Combat,bool bHost);
+    void ApplyVisibility();
     UPROPERTY() TObjectPtr<UBorder> MainPanel;
     UPROPERTY() TObjectPtr<UTextBlock> StatusText;
     UPROPERTY() TObjectPtr<UTextBlock> NoCooldownLabel;

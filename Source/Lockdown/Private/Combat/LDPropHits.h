@@ -14,14 +14,14 @@ inline bool CanDamage(const FLDCombatHit& Hit)
 }
 
 template <class FContains>
-void SweepArea(UWorld& World, const FVector& Origin, const FGuid& Beat, FContains Contains)
+void SweepArea(UWorld& World, const FVector& Origin, const FGuid& Beat, FContains Contains, bool bDemolish = false)
 {
     for (TActorIterator<ALDBreakableProp> It(&World); It; ++It)
     {
         if (It->IsBroken()) { continue; }
         const FVector Near = It->NearestSide(Origin);
         if (FMath::Abs(Near.Z-Origin.Z) <= 180. && Contains(Near) && It->HasClearAttack(Origin))
-        { It->AcceptDamage(Beat); }
+        { It->AcceptDamage(Beat, bDemolish); }
     }
 }
 
@@ -30,7 +30,7 @@ inline void Circle(UWorld& World, const FVector& Origin, double Radius, const FL
     if (!CanDamage(Hit) || Radius <= 0.) { return; }
     const double RadiusSquared = FMath::Square(bOuterDamages ? Radius : Inner);
     SweepArea(World, Origin, FGuid::NewGuid(), [&](const FVector& Near)
-    { return FVector::DistSquared2D(Origin, Near) <= RadiusSquared; });
+    { return FVector::DistSquared2D(Origin, Near) <= RadiusSquared; }, Hit.DemolishBp > 0);
 }
 
 // A wall's blast: everything within Radius of the line Origin +- HalfLine, each prop measured from and in clear sight of
@@ -48,7 +48,7 @@ inline void AlongLine(UWorld& World, const FVector& Origin, const FVector& HalfL
         const FVector OnLine = FMath::ClosestPointOnSegment(FVector(Prop.X, Prop.Y, 0.), Flat - Half, Flat + Half) + FVector(0, 0, Origin.Z);
         const FVector Near = It->NearestSide(OnLine);
         if (FMath::Abs(Near.Z - OnLine.Z) <= 180. && FVector::DistSquared2D(OnLine, Near) <= FMath::Square(Radius) && It->HasClearAttack(OnLine))
-        { It->AcceptDamage(Beat); }
+        { It->AcceptDamage(Beat, Hit.DemolishBp > 0); }
     }
 }
 
@@ -60,7 +60,7 @@ inline void Cone(UWorld& World, const FVector& Origin, const FVector& Direction,
         const FVector Delta(Near.X-Origin.X, Near.Y-Origin.Y, 0.);
         return Delta.SizeSquared() <= FMath::Square(Radius)
             && (Delta.IsNearlyZero() || FVector::DotProduct(Delta.GetSafeNormal(), Direction) >= CosAngle);
-    });
+    }, Hit.DemolishBp > 0);
 }
 
 inline void Line(UWorld& World, const FVector& Origin, const FVector& Direction, double Range, double HalfWidth, const FLDCombatHit& Hit)
@@ -71,6 +71,6 @@ inline void Line(UWorld& World, const FVector& Origin, const FVector& Direction,
         const FVector Offset(Near.X-Origin.X, Near.Y-Origin.Y, 0.);
         const double Ahead = FVector::DotProduct(Offset, Direction);
         return Ahead >= 0. && Ahead <= Range && FVector::CrossProduct(Direction, Offset).Size() <= HalfWidth;
-    });
+    }, Hit.DemolishBp > 0);
 }
 }

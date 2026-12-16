@@ -83,6 +83,8 @@ constexpr uint32 NearZoomFixtureSchema = 12;
     constexpr uint32 AmbiencelessFixtureSchema = 27;
     // Schema 29 predates the ground-overreach rule (P1-B).
     constexpr uint32 OverreachlessFixtureSchema = 29;
+    // Schema 30 predates the local build pin (P4-C).
+    constexpr uint32 PinlessFixtureSchema = 30;
 
     TArray<uint8> FixtureBytes(const ULDControlSettings& Values, uint32 Schema = ULDControlSettings::CurrentSchema, uint8 Edge = 1, bool Extra = false)
     {
@@ -118,6 +120,18 @@ constexpr uint32 NearZoomFixtureSchema = 12;
         if (Schema > BuslessFixtureSchema) { float Sfx = Values.SfxVolume, Ui = Values.UiVolume; Payload << Sfx << Ui; }
         if (Schema > AmbiencelessFixtureSchema) { float Ambience = Values.AmbienceVolume; Payload << Ambience; }
         if (Schema > OverreachlessFixtureSchema) { uint8 Overreach = uint8(Values.GroundOverreach); Payload << Overreach; }
+        if (Schema > PinlessFixtureSchema)
+        {
+            FString PinName = Values.BuildPin.Name, PinSource = Values.BuildPin.Source;
+            int32 PinCount = Values.BuildPin.Cards.Num();
+            Payload << PinName << PinSource << PinCount;
+            for (const FLDBuildPinCard& Pinned : Values.BuildPin.Cards)
+            {
+                FString CardId = Pinned.CardId.ToString();
+                uint8 PinSlot = Pinned.Slot;
+                Payload << CardId << PinSlot;
+            }
+        }
         Payload << Count;
         for (const auto& Pair : Values.Bindings)
         {
@@ -2136,6 +2150,65 @@ bool FLDLocalSettingsSkillEMigrationTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// P4-C Build Pin C1: schema 30 migrates with no pin; the current schema round-trips a pin through a verified save; a malformed
+// stored pin is a corrupt file; restoring defaults keeps the pin.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsBuildPinTest, "Lockdown.Rules.LocalSettingsBuildPin",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDLocalSettingsBuildPinTest::RunTest(const FString& Parameters)
+{
+    FLocalSettingsFixture Fixture(*this);
+    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit build pin fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    auto* Values = ULDControlSettings::CreateSessionSettings(FLDLocalSettingsStorage::Automation(FGuid::NewGuid()));
+    Values->SfxVolume = .3f;
+    Write(FixtureBytes(*Values, PinlessFixtureSchema, 0));
+    const auto Pinless = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    TestTrue(TEXT("Schema 30 migrates without a pin and keeps the other preferences"),
+        Pinless.Status == ELDLocalSettingsLoadStatus::Migrated && Pinless.Settings && !Pinless.Settings->GetBuildPin().IsSet()
+        && Pinless.Settings->SfxVolume == .3f && Pinless.Message.Contains(TEXT("构筑路标")));
+
+    FLDBuildPin Pin;
+    TestTrue(TEXT("A street template makes a pin from card ids alone"), LDBuildPin::FromTemplate(0, nullptr, Pin) && Pin.IsSet()
+        && Pin.Source == TEXT("template:stat_physique") && Pin.Find(TEXT("build_wall")) && Pin.Find(TEXT("build_wall"))->Slot == 1);
+    auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
+    FString Error;
+    TestTrue(TEXT("The pin applies to the running settings"), Applied->SetAppliedBuildPin(Pin, Error) && Applied->GetBuildPin() == Pin);
+    TestTrue(TEXT("The pinned settings save and verify"), Applied->SaveLocalSettings().IsSaved());
+    uint32 SavedSchema = 0;
+    TestTrue(TEXT("The saved file declares the current schema"),
+        FixtureFileSchema(Fixture.Storage.Filename(), SavedSchema) && SavedSchema == uint32(ULDControlSettings::CurrentSchema));
+    const auto Loaded = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    TestTrue(TEXT("The pin round-trips through the local file"),
+        Loaded.Status == ELDLocalSettingsLoadStatus::Loaded && Loaded.Settings && Loaded.Settings->GetBuildPin() == Pin);
+    if (Loaded.Settings)
+    {
+        Loaded.Settings->ResetLocalDefaults();
+        TestTrue(TEXT("Restoring every preference group keeps the pin"), Loaded.Settings->GetBuildPin() == Pin);
+        ULDControlSettings* Draft = Loaded.Settings->CreateDraft();
+        TestTrue(TEXT("A settings draft carries no pin, and applying it keeps the live pin"), !Draft->GetBuildPin().IsSet()
+            && Loaded.Settings->ApplyLocalSettings(*Draft, Error) && Loaded.Settings->GetBuildPin() == Pin);
+        TestTrue(TEXT("An empty pin clears it"), Loaded.Settings->SetAppliedBuildPin(FLDBuildPin(), Error) && !Loaded.Settings->GetBuildPin().IsSet());
+    }
+
+    FLDBuildPin Bad = Pin;
+    const FLDBuildPinCard Repeated = Bad.Cards[0];
+    Bad.Cards.Add(Repeated);
+    TestFalse(TEXT("A pin naming a card twice is refused"), Applied->SetAppliedBuildPin(Bad, Error));
+    Bad = Pin;
+    Bad.Cards[0].Slot = LDBuildPin::BodySlot + 1;
+    TestFalse(TEXT("A pin slot past the body is refused"), Applied->SetAppliedBuildPin(Bad, Error));
+    TestTrue(TEXT("A refused pin leaves the applied one"), Applied->GetBuildPin() == Pin);
+    Values->BuildPin = Bad;
+    Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0));
+    TestTrue(TEXT("A stored pin with an unknown slot is a corrupt file"),
+        ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
+    Values->BuildPin = Pin;
+    Values->BuildPin.Name.Reset();
+    Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0));
+    TestTrue(TEXT("A stored pin without its name is a corrupt file"),
+        ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalContextualKeysTest, "Lockdown.Rules.LocalContextualNumberKeys",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalContextualKeysTest::RunTest(const FString& Parameters)
@@ -2175,7 +2248,7 @@ bool FLDLocalSettingsCameraZoomTest::RunTest(const FString& Parameters)
     FLocalSettingsFixture Fixture(*this);
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     const auto* Character = GetDefault<ALDCharacter>();
-    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 30);
+    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 31);
     TestEqual(TEXT("A new player starts at the approved 2250 cm"), Applied->Zoom, 2250.f);
     TestEqual(TEXT("The native body uses the same default arm"), Character->CameraArm->TargetArmLength, Applied->Zoom);
     TestEqual(TEXT("The FOV remains 55 degrees"), Character->Camera->FieldOfView, 55.f);

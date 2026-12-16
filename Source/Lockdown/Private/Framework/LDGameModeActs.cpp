@@ -311,6 +311,8 @@ bool ALDGameMode::StepEscort(const FLDGameplayWritePermit& Permit, int64 T, FStr
         FVector Foot;
         if (!IsMemberPresent(Id) || !Life || RestLives.Contains(Id) || !ReadLivingBody(Id, Body, Foot)) { continue; }
         TurfLastFoot.Add(Id, Foot);
+        // P4-B: a disconnected carrier is no longer present for the box, which drops where he stood, as the final's emblem does.
+        if (IsContenderDisconnected(Id)) { continue; }
         FLDTurfBodySample& Sample = Bodies.AddDefaulted_GetRef();
         Sample.Contender = Id;
         Sample.Life = Body.Victim.Life;

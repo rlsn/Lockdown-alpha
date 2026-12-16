@@ -1760,6 +1760,11 @@ public:
     static constexpr int64 RestHPFloorP2=100;
     // Freezes or thaws a world body (camp member, Boss) for a rest; its HP stays as it is. RespawnsAndWorld permit.
     bool SetBodySuspended(const FLDCombatBodyRef& Body, bool bSuspended, const FLDGameplayWritePermit& Permit, FString& Error);
+    // P4-B 脱战保护 (Combat/LDCombatLife.cpp): every contender body follows the core's park (ALDGameMode::IsContenderParked).
+    // A parked body is suspended: out of every reach and target choice (IsIsolated), acting nothing, recovering nothing, still
+    // in sight; its unreleased action ends. Thawing it restarts the out-of-combat clock at the boundary (no free heal);
+    // cooldown tracks are absolute instants and keep running either way. RespawnsAndWorld permit.
+    bool SyncParkedContenders(const FLDGameplayWritePermit& Permit, FString& Error);
     // Phase 2B 弹簧假人: makes a fresh camp body Owner's rest sandbag: in the rest group, full health whatever it takes, and
     // reached only by Owner's effects (IsIsolated).
     bool MarkRestDummy(const FLDCombatBodyRef& Body, const FGuid& Holder, const FLDGameplayWritePermit& Permit, FString& Error);
@@ -1783,6 +1788,20 @@ public:
     // to HP, no resistance, shield, reduction, delay, reflection, trigger or reward; a lethal amount locks a normal
     // unowned death. Effects permit.
     bool ApplyEnvironmentDamage(const FLDCombatBodyRef& Body, int64 AmountP2, const FLDGameplayWritePermit& Permit, FString& Error);
+    // ---- P4-D street props (Combat/LDCombatEnvironment.cpp), Effects: every ALDBreakableProp break is settled here with standard
+    // elements and ground states only, ownerless (no credit, reward or momentum), never a hard control (a prop's water skips a
+    // body it would freeze) and never a stun: a tactical hydrant wets every body within PROP.HydrantWetRadiusCm and lays a
+    // standard water ground; a tactical vehicle or power box bursts shock and fire over PROP.OverloadRadiusCm (an overload's
+    // breach) PROP.OverloadFuseMs after a stray break, at once after a forced one (a push through it, demolition); a tactical
+    // soda cooler lays standard ice and pops one PROP.CoolerOrbMomentum momentum orb for the nearest field contender within the
+    // recovery orb's pickup radius. A prop inside the clearance gate (ALDBreakableProp::IsTacticalHere) is pure debris.
+    bool AdvanceProps(int64 NowMs, FString& Error);
+    int64 NextPropDueMs(int64 NowMs) const;
+    // P4-D push into a prop (the knockback watch's first real block, LDCombatCards.cpp): a fragile prop (HitsToBreak 1) shatters
+    // and the body flies on PROP.PushThroughKeep of the push's remaining distance (bOutThrough: the block is no wall); a sturdy
+    // one loses a hit (a forced break when it was its last) and the block stays a wall (pin, rebound, impact).
+    bool PushIntoProp(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, AActor* Blocker,
+        const FVector& Direction, double RemainingCm, int64 NowMs, bool& bOutThrough, FString& Error);
     // ---- P6 (Combat/LDCombatPacing.cpp) ----
     // Whether the body took a hit after SinceMs (a locker channel breaks on damage).
     bool TookDamageSince(const FLDCombatBodyRef& Body, int64 SinceMs) const;
@@ -1825,6 +1844,7 @@ private:
     friend class FLDGroundBossBodyTest;
     friend class FLDDemoCoreTest;
     friend class FLDReconnectProtectionTest;
+    friend class FLDPartyParkTest;
     friend class FLDControlFeelElevationAimAndClipTest;
     friend bool LDTestRunDashOrderRetention(class FAutomationTestBase&);
     friend class FLDCaptureCombatInterruptTest;
@@ -2658,6 +2678,21 @@ private:
     // FormDailyTethers' pairing at NowMs, without the permit (the rule fixture's entry).
     void PairDailyTethers(double ReachCm, double LengthCm, int64 DurationMs, int64 RetieMs, int64 NowMs);
     TArray<TPair<FGuid, int64>> PendingDailyBlasts;
+    // P4-D street props (LDCombatEnvironment.cpp): the break serial last settled per prop, the vehicle bursts waiting for their
+    // fuse, the cooler orbs on the ground (each of the match generation it fell in) and the ground states props laid (by
+    // CreatedSerial: their water never freezes a body).
+    struct FLDPropFuse { TWeakObjectPtr<class ALDBreakableProp> Prop; uint32 Serial=0; uint32 Match=0; FVector FootCm=FVector::ZeroVector; int64 DueMs=0; };
+    struct FLDPropOrb { TWeakObjectPtr<class ALDBreakableProp> Prop; uint32 Serial=0; uint32 Match=0; FVector FootCm=FVector::ZeroVector; int64 ExpiresAtMs=0; };
+    TMap<TWeakObjectPtr<class ALDBreakableProp>, uint32> PropSeen;
+    TArray<FLDPropFuse> PropFuses;
+    TArray<FLDPropOrb> PropOrbs;
+    TSet<uint64> PropGroundSerials;
+    bool SettlePropBreak(class ALDBreakableProp& Prop, bool bForced, int64 NowMs, FString& Error);
+    bool BurstPropOverload(const FVector& FootCm, int64 NowMs, FString& Error);
+    // One prop element on Body (ownerless); a water that would freeze the body (a hard control) is skipped.
+    bool ApplyPropElement(FLDBodyCombatState& Body, ELDCombatElement Kind, int32 FireStacks, int64 NowMs, FString& Error);
+    // Whether a ground state was laid by a street prop (its water never freezes a body).
+    bool IsPropGround(const FLDGroundState& Ground) const;
     // link_line: every body's foot at the previous step (a crossing is judged between the two).
     TMap<FGuid,FVector> LinkFeet;
     // Slingshot: a pulled body waiting for its fling (AdvanceRoutes).

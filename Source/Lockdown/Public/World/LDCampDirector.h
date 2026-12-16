@@ -61,6 +61,15 @@ struct FLDCampTransitionSlices
         ++Next;
     }
     bool MayRelease(uint64 Frame) const { return IsDone() && Frame != LastFrame; }
+    // P4 A5: a finished transition whose barrier still waits for a blocked group holds it at most this many frames past
+    // its first release frame (an engineering bound, not a gameplay value); then the standing groups go together.
+    static constexpr int32 MaxBarrierHoldFrames = 120;
+    // Frames the finished transition has waited past its first release frame (0 on that frame and before it).
+    int32 HeldFrames(uint64 Frame) const
+    {
+        return IsDone() && Frame > LastFrame ? int32(FMath::Min<uint64>(Frame - LastFrame - 1, uint64(MAX_int32))) : 0;
+    }
+    bool HoldExpired(uint64 Frame) const { return MayRelease(Frame) && HeldFrames(Frame) >= MaxBarrierHoldFrames; }
 
 private:
     int32 Units = 0;
@@ -118,7 +127,10 @@ public:
     // home). The opening rest freezes everything: its camps are still standing up and no field reset follows it.
     // P3-F: the mid rest's camp work is time-sliced (FLDCampTransitionSlices): every body freezes at the entry, then each
     // camp in roster order retires its field members and stands its training group up suspended; once every camp is through,
-    // all training groups join the rest group together (AdvanceRestTraining), so none trains before the others.
+    // all training groups join the rest group together (AdvanceRestTraining), so none trains before the others. P4 A5: a
+    // group whose stand is blocked holds that barrier (every group stays frozen) and retries once per frame; only after
+    // FLDCampTransitionSlices::MaxBarrierHoldFrames do the standing groups go together, and the late group then trains from
+    // its own later stand.
     bool FreezeForRest(bool bTraining, const FLDGameplayWritePermit& Permit, FString& Error);
     bool ThawAfterRest(const FLDGameplayWritePermit& Permit, FString& Error);
     // RespawnsAndWorld in a rest: the sliced rest entry, then a training member that walked home resets there, as in the
@@ -311,4 +323,10 @@ private:
     TArray<FLDCombatBodyRef> PendingTrainees;
     // Rules tests step TransitionFrame inside one authority phase; always 0 in a match.
     uint64 DevTransitionFrameOffset = 0;
+    // P4 A5: the frame the held rest entry last retried its blocked groups (once per frame, not per authority step).
+    uint64 RestEntryRetryFrame = MAX_uint64;
+    // Rules tests: camps whose reset stand reports a blocked placement; always empty in a match.
+    TSet<int32> DevBlockedStands;
+    // The living members of Camp join the rest entry's held training groups.
+    void HoldTrainees(int32 Camp);
 };

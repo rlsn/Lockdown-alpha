@@ -90,9 +90,13 @@ namespace LDCastLook
     LOCKDOWN_API FDangerShape DangerShapeOf(const FLDObservedCastView& Cast, const FVector& CasterFeet, const FVector& Forward,
         const FVector* LandingCm = nullptr, bool bLocksObserver = false);
     // The signed distance (cm, never negative) from a body of BodyRadiusCm standing at BodyFeet to the shape: 0 inside or
-    // touching it, else the gap between the body's edge and the shape's. A locked target's shape is 0 for its locked observer and
-    // unbounded (TNumericLimits<double>::Max()) for every other one.
+    // touching it, else the gap between the body's edge and the shape's. A locked target's shape is unbounded
+    // (TNumericLimits<double>::Max()) for every observer it does not lock; P4 A6: any shape built for its locked observer
+    // (bLocksObserver, a C-12 incoming lock on the local body) is 0 whatever its delivery, so a far locked heavy move never mutes.
     LOCKDOWN_API double DangerClearanceCm(const FDangerShape& Shape, const FVector& BodyFeet, double BodyRadiusCm);
+    // P4 A6: the one source of truth for bLocksObserver: the local observer's current frame lists a C-12 incoming lock from
+    // the caster's unit handle (FLDWorldView::IncomingLocks, FLDObservedIncomingLock::SourceHandle).
+    LOCKDOWN_API bool LocksObserver(const FLDWorldView& Frame, const FGuid& CasterHandle);
     // Without the shape's placement (only the caster's distance is known): the clearance to the widest place the release can
     // reach (its envelope round the caster), so a release that may cover the local body is never dimmed. A locked target is
     // judged by its caster's distance alone (the lock tells its own observer, C-12). Negative when CasterCm is unknown.

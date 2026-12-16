@@ -1256,6 +1256,49 @@ bool LDObservation::HidesBodyEvent(uint8 Event, const FGuid& Source, const FGuid
     return !Visible.ContainsByPredicate([&Source](const FLDObservedTarget* Other) { return Other && Other->Body.Victim.EntityId == Source; });
 }
 
+bool LDObservation::BenchView(const FLDWorldView& Followed, const FLDObservedUnitView* Focus, uint32 Generation, uint32 Revision,
+    double LimitRadiusCm, FLDWorldView& Out, FString& Error)
+{
+    if (Generation == 0 || Revision == 0 || !FMath::IsFinite(LimitRadiusCm))
+    {
+        Error = TEXT("A bench frame needs its own generation and revision.");
+        return false;
+    }
+    Out = Followed;
+    Out.Generation = Generation;
+    Out.Revision = Revision;
+    // Its recent deaths belong to the bench's interval now (the client orders them inside one generation).
+    for (FLDObservedUnitTermination& Termination : Out.RecentTerminations) { Termination.Generation = Generation; }
+    // What only the followed body itself may know: what locks it, its own guards, runes and the own-effect marks.
+    Out.IncomingLocks.Reset();
+    Out.OwnProtoFlags = 0;
+    Out.OwnRuneFlags = 0;
+    for (FLDObservedProjectileView& Projectile : Out.Projectiles) { Projectile.bOwn = false; }
+    const bool bActive = Out.Footprint.SourceStatus == ELDObservationSource::ActiveBody;
+    if (bActive && LimitRadiusCm > 0.)
+    {
+        const FVector2D Source(Out.Footprint.SourceFeetCm.X, Out.Footprint.SourceFeetCm.Y);
+        const double LimitSquared = FMath::Square(LimitRadiusCm);
+        const auto Far = [&Source, LimitSquared](const FVector& At) { return FVector2D::DistSquared(Source, FVector2D(At.X, At.Y)) > LimitSquared; };
+        Out.Units.RemoveAll([&Far](const FLDObservedUnitView& Unit) { return Far(Unit.FeetCm); });
+        Out.Projectiles.RemoveAll([&Far](const FLDObservedProjectileView& Projectile) { return Far(Projectile.PositionCm); });
+        Out.GroundStates.RemoveAll([&Far](const FLDObservedGroundState& Ground) { return Far(Ground.CentreCm); });
+        Out.RecoveryOrbs.RemoveAll([&Far](const FLDObservedRecoveryOrb& Orb) { return Far(Orb.PositionCm); });
+        Out.WitnessedEmptyCamps.Reset();
+    }
+    if (Focus)
+    {
+        if (!bActive || Focus->Kind != ELDObservedUnitKind::Contender
+            || Out.Units.ContainsByPredicate([Focus](const FLDObservedUnitView& Unit) { return Unit.Handle == Focus->Handle; }))
+        {
+            Error = TEXT("A bench frame shows its followed body only while that body lives, once.");
+            return false;
+        }
+        Out.Units.Add(*Focus);
+    }
+    return ValidateView(Out, Error);
+}
+
 bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, TArray<FGuid>& Removed,
     TArray<FLDObservedUnitView>& Units, FString& Error, const FGuid& ObserverEntity)
 {
@@ -1764,6 +1807,11 @@ void ALDVisionDirector::EndMatch()
         if (auto* Relay = Observer.Relay.Get(); Relay && bWorldAlive) { Relay->Destroy(); }
     }
     Observers.Reset();
+    for (FBenchViewer& Viewer : BenchViewers)
+    {
+        if (auto* Relay = Viewer.Relay.Get(); Relay && bWorldAlive) { Relay->Destroy(); }
+    }
+    BenchViewers.Reset();
     Content.Reset();
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDVision_SightRelease);
@@ -2388,6 +2436,126 @@ bool ALDVisionDirector::PublishAuthority(const FLDMatchContext& InMatch, FString
     for (FObserver& Observer : Observers)
     {
         if (!SampleObserver(Observer, Targets, Flights, Grounds, bPublish, Error)) { return false; }
+    }
+    // P4-B: the bench mirrors what its followed observers just published, nothing sampled for itself.
+    if (bPublish && !PublishBench(Targets, Error)) { return false; }
+    Error.Reset();
+    return true;
+}
+
+bool ALDVisionDirector::PublishBench(const TArray<FLDObservedTarget>& Targets, FString& Error)
+{
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionPublishBench);
+    auto* Core = AuthorityMode();
+    if (!Core) { Error = TEXT("The bench follows the core's room."); return false; }
+    TArray<ALDPlayerController*> Waiting;
+    Core->ReadBenchViewers(Waiting);
+    for (int32 Index = BenchViewers.Num() - 1; Index >= 0; --Index)
+    {
+        ALDPlayerController* Viewer = BenchViewers[Index].Controller.Get();
+        if (Viewer && Waiting.Contains(Viewer)) { continue; }
+        if (auto* Relay = BenchViewers[Index].Relay.Get()) { Relay->Destroy(); }
+        BenchViewers.RemoveAt(Index);
+    }
+    for (ALDPlayerController* Viewer : Waiting)
+    {
+        if (BenchViewers.ContainsByPredicate([Viewer](const FBenchViewer& Existing) { return Existing.Controller.Get() == Viewer; })) { continue; }
+        // A bench spectator is always a remote friend: only a real connection presents a frame.
+        if (!Viewer->GetNetConnection() && !Viewer->GetLocalPlayer()) { continue; }
+        FActorSpawnParameters Params;
+        Params.Owner = Viewer;
+        FBenchViewer& Added = BenchViewers.AddDefaulted_GetRef();
+        Added.Controller = Viewer;
+        Added.Relay = GetWorld()->SpawnActor<ALDWorldViewRelay>(ALDWorldViewRelay::StaticClass(), FTransform::Identity, Params);
+        if (!Added.Relay.IsValid())
+        {
+            Error = TEXT("The bench spectator's owner-only relay could not be created.");
+            return false;
+        }
+    }
+    const int64 NowMs = Core->GetAuthorityNowMs();
+    const FGuid Desired = Core->ReadBenchFocus();
+    for (FBenchViewer& Viewer : BenchViewers)
+    {
+        ALDPlayerController* Controller = Viewer.Controller.Get();
+        ALDWorldViewRelay* Relay = Viewer.Relay.Get();
+        if (!Controller || !Relay) { continue; }
+        const FObserver* Current = Viewer.Focus.IsValid()
+            ? Observers.FindByPredicate([&Viewer](const FObserver& Each) { return Each.ContenderId == Viewer.Focus; }) : nullptr;
+        if (LDMatchLifecycle::BenchFocusSwitch(Viewer.Focus.IsValid(), Current != nullptr, Desired == Viewer.Focus, Desired.IsValid(),
+            NowMs, Viewer.SwitchedAtMs))
+        {
+            Viewer.Focus = Desired;
+            Viewer.SwitchedAtMs = NowMs;
+            Viewer.FocusGeneration = 0;
+            Viewer.bSelfShown = false;
+            Controller->BenchFocus = Desired;
+            Controller->ForceNetUpdate();
+            Current = Observers.FindByPredicate([&Viewer](const FObserver& Each) { return Each.ContenderId == Viewer.Focus; });
+            UE_LOG(LogLDNet, Display, TEXT("LD_BENCH_FOCUS focus=%s at_ms=%lld"), *LDLog::Id(Desired), NowMs);
+        }
+        if (!Current || !Current->bHasLatest) { continue; }
+        const FLDWorldView& Followed = Current->Latest;
+        // A new focus or a new life of the focus is a new bench interval: the client clears and starts over.
+        if (Viewer.FocusGeneration != Followed.Generation || Viewer.Generation == 0)
+        {
+            if (Viewer.Generation == MAX_uint32) { Error = TEXT("Bench observation generation exhausted."); return false; }
+            ++Viewer.Generation;
+            Viewer.FocusGeneration = Followed.Generation;
+            Viewer.Revision = 0;
+            Viewer.bSelfShown = false;
+        }
+        // The followed body as anyone who sees it sees it, under a handle of this bench interval.
+        const FLDObservedTarget* Self = Followed.Footprint.SourceStatus == ELDObservationSource::ActiveBody
+            ? Targets.FindByPredicate([&Viewer, &Followed](const FLDObservedTarget& Each)
+                { return Each.Body.Victim.EntityId == Viewer.Focus && Each.Body.Victim.Life == Followed.ObserverLife; })
+            : nullptr;
+        FLDObservedUnitView Shown;
+        if (Self)
+        {
+            Shown = Self->Presented;
+            Shown.EventCue = 0;
+            Shown.EventCueAgePlusOneMs = 0;
+            if (!Viewer.SelfHandle.IsValid() || Viewer.SelfLife != Self->Body.Victim.Life || !Viewer.bSelfShown)
+            {
+                if (Viewer.SelfEpoch == MAX_uint32) { Error = TEXT("Bench observation epoch exhausted."); return false; }
+                Viewer.SelfHandle = FGuid::NewGuid();
+                Viewer.SelfLife = Self->Body.Victim.Life;
+                ++Viewer.SelfEpoch;
+                Viewer.SelfRevision = 1;
+                Viewer.SelfShown = Shown;
+                Viewer.bSelfShown = true;
+            }
+            else if (!SameObservedPresentation(Viewer.SelfShown, Shown))
+            {
+                if (Viewer.SelfRevision == MAX_uint32) { Error = TEXT("Bench observed state revision exhausted."); return false; }
+                ++Viewer.SelfRevision;
+                Viewer.SelfShown = Shown;
+            }
+            Shown.Handle = Viewer.SelfHandle;
+            Shown.ObservationEpoch = Viewer.SelfEpoch;
+            Shown.StateRevision = Viewer.SelfRevision;
+            if (Shown.RecentHitId.IsValid())
+            {
+                Shown.RecentHitId = LDObservation::ScopedHitId(Shown.Handle, Shown.RecentHitId);
+                if (!Shown.RecentHitId.IsValid()) { Error = TEXT("Could not scope a bench hit identity."); return false; }
+            }
+        }
+        // A followed rune sight is the focus's own power: the bench still sees only around the focus, never the whole map.
+        const bool bRuneSight = (Followed.OwnRuneFlags & LDObservation::RuneSightFlag) != 0;
+        const double Limit = bRuneSight ? Sight.Radius() : 0.;
+        if (Viewer.Revision == MAX_uint32) { Error = TEXT("Bench observation revision exhausted."); return false; }
+        FLDWorldView View;
+        if (!LDObservation::BenchView(Followed, Self ? &Shown : nullptr, Viewer.Generation, ++Viewer.Revision, Limit, View, Error))
+        { return false; }
+        // A followed opponent AI has no relay, so its sampled coverage is the codec's empty raster: the bench then draws the
+        // plain sight disk around the focus instead (display only; units, flights and orbs stay exactly the focus's).
+        if ((bRuneSight || !Current->Relay.IsValid()) && View.Footprint.SourceStatus == ELDObservationSource::ActiveBody)
+        {
+            View.Footprint.CurrentBits.Init(0, LDObservation::CoverageBytes);
+            Sight.AddDisk(View.Footprint.SourceFeetCm, Sight.Radius(), View.Footprint.CurrentBits);
+        }
+        Relay->ClientFullView(View);
     }
     Error.Reset();
     return true;

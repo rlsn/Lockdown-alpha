@@ -88,6 +88,10 @@ Phase 2A 起 Q/W/E 的卡面行各有骨架（数值在 `content.json` 的 `craf
 - 筑墙总长上限（P1-C）：`CompileRelease` 在合成后记下 `FLDCombatActiveTerms::WallLengthCap`（`LDCombatSourceRules::WallLengthCap`，合成总长 × `SKILL.WallLengthCap`，有理数精确值），
   `ScaleReleaseArea` 每次放大后调 `CapWallLength`，所以卡牌区域、王牌·E 与释放时的地头蛇都守同一上限；释放时的越杀越大由
   `ALDCombatDirector::GrownBagOf`（`GrowScale` 乘厚度、爆炸半径与墙身，再按同一上限缩墙身）施加，`PlaceBag` 与所有者视图共用。
+- 墙的生命（Phase 4 P4-A）：`bag.max_hp_ratio` 与生命一起合成（同名复制份额相加，`ApplyPassives` 的生命增益同乘），
+  `PlaceBag` 只经 `LDSkillCraft::BagLifeP2`（基础 + 每级 + 施法者最大生命份额，炸药包再乘 `hp_ratio`）定生命。
+- 本体配方（Phase 4 P4-A，`FLDDemoRecipeDefinition::bBody`，数据 `"delivery": "body"`）：`MatchRecipe` / `RecipeMissing` 从不匹配它；
+  `LDSkillCraft::BodyRecipe` 读本体槽位的牌，`CollectCardEffects` 把它的行（`RecipeRows`）作为多一张本体牌加入，配方要求的同名份数按整张算。
 - 单一权威几何（P1-C）：释放的实际半径只由 `LDCombatSourceRules::ReleaseGeometryOf`（编译条款 + `SelfScale` / `GrowScale`）给出，
   `ALDCombatDirector::ReleaseGeometryOf` 填入大块头有威慑与越杀越大；命中、落点预告、所有者视图与 `LDCastLook::ComposeWithRadii`（公开施法外观、`LDHUD::OwnCastView`）都读它。
   `LDCastLook::Compose(…, AreaBp, …)` 仍保留给只有编译条款的调用方（构筑页、测试），按旧规则用 `AreaBp` 乘半径。

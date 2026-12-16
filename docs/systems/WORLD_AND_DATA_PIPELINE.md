@@ -66,6 +66,14 @@
 营地转场分帧（P3-F）：开局的初始营地每帧至多 `ALDCampDirector::InitialGroupsPerFrame` 组；R1–R3 的休息入场与限时段返场的整组退役与站起按每帧耗时预算分片（`FLDCampTransitionSlices::FrameBudgetSeconds`，工程常量，不是玩法数值），按名册顺序执行：
 休息入场先冻结全部身体并清仇恨（`FreezeForRest`），之后每帧在预算内逐营地退役旧成员（无死亡、无奖励、清掉伤害来源）并把训练组冻结站起，全部营地处理完后的下一帧才一起放进休息组（`AdvanceRestTraining`，日志 `LD_CAMP_TRANSITION kind=rest_entry`）；
 返场在入场保持（T 暂停）里进行：第一拍退休休息生命并冻结全部训练成员，之后各帧先退役全部营地、再站起本段活跃营地（冻结），最后一片之后的下一帧才返回就绪，参赛者再整体站立，`ThawAfterRest` 统一解冻（`LD_CAMP_TRANSITION kind=rest_exit`）。
-每帧至少推进一片，所以 N 片在开始后 N 帧内完成、下一帧放开；屏障关着时没有营地行动、受击或训练，被占位挡住的营地照旧留待重试。终局入场的 `ClearForFinal` 不分片。
+每帧至少推进一片，所以 N 片在开始后 N 帧内完成、下一帧放开；屏障关着时没有营地行动、受击或训练。P4 A5：休息入场里站起被占位挡住的营地不放开屏障，也不唤醒其他营地；它在屏障处每帧至多重试一次，全部站起后所有训练组同一步一起放进休息组。若超过工程上限 `FLDCampTransitionSlices::MaxBarrierHoldFrames` 帧仍被挡，已站起的组一起放开（日志 `LD_CAMP_TRANSITION_HOLD_EXPIRED`），被挡营地没有身体、仇恨或奖励身份，之后由 `AdvanceRestTraining` 在它自己站起时再训练，只会晚、不会早。返场里被挡的营地照旧留待重试。终局入场的 `ClearForFinal` 不分片。
 
+街头战术摆件（P4-D，`ALDBreakableProp` + `ALDCombatDirector::AdvanceProps` / `PushIntoProp`，`Combat/LDCombatEnvironment.cpp`）：
+被击退的身体沿推动路径撞上未碎摆件（`ULDCharacterMovementComponent` 的击退阻挡观察把它当作首个真实阻挡）时，一击即碎（`HitsToBreak` 1）的摆件当场碎掉，身体带着剩余推距的 `PROP.PushThroughKeep`（70%）继续飞，不算撞墙；两击及以上的摆件按墙处理（壁咚、反弹、冲击照旧）并掉一格耐久，最后一格被推碎算强制破坏。
+三类真元素摆件全部在服务器经 `ALDCombatDirector` 结算，只用标准元素与标准地面状态、无主（无击杀、奖励、助攻或回劲），从不施加硬控或眩晕（摆件的水遇到会冻结的身体时跳过，`ApplyPropElement` / `IsPropGround`）：
+消防栓（`ELDPropTactic::Hydrant`）给 `PROP.HydrantWetRadiusCm` 内所有身体上真【湿】并铺标准水地（标准半径，持续 `PROP.HydrantPuddleSec`），不再有 20 s 假水渍；
+旧车 / 配电箱（`Overload`）被流弹或普攻打碎时摆件随碎裂同步公开 `PROP.OverloadFuseSec` 的红圈预警，到时在 `PROP.OverloadRadiusCm` 内依次上【麻】与 `PROP.OverloadBurnStacks` 层【烫】（标准超载反应即破甲），被强制击退砸穿最后一格或被拆迁队命中时零延迟瞬爆；
+汽水冷饮箱（`Cooler`，按完好网格 `SM_QD_Breakable_PlasticCooler` 识别）铺 `PROP.CoolerIceRadiusCm` / `PROP.CoolerIceSec` 的标准冰面，并在原地留一颗回劲球：最近的未满劲野外参赛者进入回血包拾取半径 `CAMP.ClearOrbRadiusCm` 即得 `PROP.CoolerOrbMomentum` 劲，球存续 `CAMP.ClearOrbSec`。回劲球由摆件自身复制呈现，不进 `FLDWorldView::RecoveryOrbs`，对手 AI 不追它。
+带 `demolish`（拆迁队）的命中打到战术摆件时无视耐久一击瞬爆（`AcceptDamage(..., bDemolish)`）。休息、终局入场或新一局开始时，未到点的超载与地上的回劲球作废。
+净空门禁（`LDPropClearance::Judge`，运行时与 `Lockdown.Rules.StaticScene.PropClearance` 共用）：摆件脚下离主旗杆 `capture` 平面距离不足 `PROP.CaptureClearCm`（900 cm）、离任一 `final_delivery_*` 交章口不足 `PROP.DeliveryClearCm`（600 cm），或站在两侧都是落差的窄桥面上（过脚下的最窄可走弦宽小于 `PROP.BridgeClearWidthCm` 500 cm，`LDPropClearance::DeckWidthCm` 只读原生 `WorldStatic` 碰撞；细栏杆后面是落差也算桥边，两侧是墙的街道或宽码头不算），一律静默为纯碎景（物理撞碎与壁咚照旧，无元素、地面与回劲球）。位置只读语义锚点，零硬编码坐标；结果按摆件缓存，日志 `LD_PROP_CLEARANCE`。碎渣 2.5 s 后淡出，摆件本身仍在原来的 20 s（加淡出）后复原。
 营地随身卡：`ALDCampDirector` 在抽词条后用营地物种随机流为每名成员抽卡（`LDCampGrowth::RollCards`），随生成请求交给 `PrepareCampMemberBody`，写入成员投影的 `InstalledCards`（`LDCampGrowth::CardTerms`）。只有效果全在 `LDCampGrowth::CampCardOp` 内的身体卡可标 `camp`：动量、连段、冲刺、技能、成长与里程碑操作依赖竞争者状态。营地成员不走 `Project`，所以卡的属性点与 `armor_to_hp` 不生效。卡名经 `FLDObservedUnitView::CampCards` 公开复制；对手 AI 的选营估算与词条一样不计随身卡。

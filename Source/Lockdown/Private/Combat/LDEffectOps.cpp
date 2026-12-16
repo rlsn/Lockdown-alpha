@@ -362,6 +362,8 @@ namespace LDEffectOpsDetail
         {.Op=Op::Bag, .Key=TEXT("hp_base"), .Unit=Hp, .Min=1, .Fixed=&D::BaseP2},
         {.Op=Op::Bag, .Key=TEXT("hp_per_level"), .Unit=Hp, .Fixed=&D::LimitP2},
         {.Op=Op::Bag, .Key=TEXT("hp_ratio"), .Unit=Probability, .bOptional=true, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
+        // Phase 4 筑墙: the wall's life adds this share of its caster's max HP (LDSkillCraft::BagLifeP2).
+        {.Op=Op::Bag, .Key=TEXT("max_hp_ratio"), .Unit=Probability, .bOptional=true, .Min=1, .Max=10000, .Fixed=&D::MaxHPRatioBp},
         {.Op=Op::Bag, .Key=TEXT("radius"), .Unit=Cm, .Rational=&D::RadiusCm},
         {.Op=Op::Bag, .Key=TEXT("size"), .Unit=Cm, .Rational=&D::DistanceCm},
         {.Op=Op::Bag, .Key=TEXT("length"), .Unit=Cm, .bOptional=true, .Rational=&D::ExtraDistanceCm},
@@ -545,6 +547,8 @@ namespace LDEffectOpsDetail
         {.Op=Op::ShieldStore, .Key=TEXT("expiry_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::SecondaryRatioBp},
         {.Op=Op::ShieldStore, .Key=TEXT("fallback_shield"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::MaxHPRatioBp},
         {.Op=Op::ShieldStore, .Key=TEXT("fallback_duration"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
+        // Phase 4 P4-A: the fallback shield's share of the caster's resistance (LDSkillCraft::ShieldStoreFallbackP2).
+        {.Op=Op::ShieldStore, .Key=TEXT("resist_ratio"), .Unit=Multiplier, .bOptional=true, .Fixed=&D::ResistRatioBp},
         // A creation of the skill that ends (blown, broken or run out) settles RatioBp of the payload on the Count nearest
         // enemies within RadiusCm.
         {.Op=Op::CreationBurst, .Key=TEXT("count"), .Unit=Count, .Min=1, .Max=6, .Int=&D::Count},

@@ -268,7 +268,10 @@ bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
             default: break;
             }
             const ELDCombatElement Element=LDCombatElements::GroundElement(Ground.Kind);
-            if (Element!=ELDCombatElement::None
+            // P4-D: a street prop's water never freezes a body (a hard control).
+            const bool bPropFreeze=IsPropGround(Ground)
+                && LDCombatElements::ReactionOf(ElementOfBody(*Body,NowMs),Element)==ELDCombatReaction::Freeze;
+            if (Element!=ELDCombatElement::None && !bPropFreeze
                 && !ApplyElement(*Body,Element,Ground.Owner,Element==ELDCombatElement::Fire ? Terms.FireBurnStacks : 0,FGuid::NewGuid(),
                     NowMs,Error)) { return false; }
         }

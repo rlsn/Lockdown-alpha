@@ -459,8 +459,8 @@ bool GrowthTestReadFixture(FAutomationTestBase& Test, TSharedPtr<const FLDDemoCo
         Curve.XPStart == 0 && Curve.XPThresholds == ApprovedThresholds);
     bApproved &= Test.TestTrue(TEXT("Fixture carries MaxLevel 16 and three active slots"),
         Curve.MaxLevel == 16 && Curve.ActiveSlots == 3);
-    bApproved &= Test.TestTrue(TEXT("Fixture carries REWARD.PlayerXP 65 + 19/level and the level-gap factor 12% per level in [0.4, 1.6]"),
-        Tuning.PlayerXPBase == 65 && Tuning.PlayerXPPerLevel == 19 && Tuning.LevelGapXPStepBp == 1200
+    bApproved &= Test.TestTrue(TEXT("Fixture carries REWARD.PlayerXP 75 + 22/level and the level-gap factor 12% per level in [0.4, 1.6]"),
+        Tuning.PlayerXPBase == 75 && Tuning.PlayerXPPerLevel == 22 && Tuning.LevelGapXPStepBp == 1200
         && Tuning.LevelGapXPMinBp == 4000 && Tuning.LevelGapXPMaxBp == 16000);
     bApproved &= Test.TestTrue(TEXT("Fixture carries 3 opening points, 3 per level, 1 per overflow step of 1500 / 3000 / 4500 XP past level 16 and a 4 s safe window"),
         Tuning.OpeningPoints == 3 && Tuning.PointsPerLevel == 3 && Tuning.MaxLevelPoints == 1 && Tuning.MaxLevelPointsXP == 1500
@@ -560,13 +560,13 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     LDProgression::FRewardAmounts Reward;
     bGood &= GrowthTestReason(Test, TEXT("A level 1 contender kill"),
         LDProgression::ContenderKillReward(Approved.Parameters, MaxLevel, 1, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Level 1 contender kill XP"), Reward.XP, int64(65));
+    bGood &= Test.TestEqual(TEXT("Level 1 contender kill XP"), Reward.XP, int64(75));
     bGood &= GrowthTestReason(Test, TEXT("A level 10 contender kill"),
         LDProgression::ContenderKillReward(Approved.Parameters, MaxLevel, 10, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Level 10 contender kill XP"), Reward.XP, int64(236));
+    bGood &= Test.TestEqual(TEXT("Level 10 contender kill XP"), Reward.XP, int64(273));
     bGood &= GrowthTestReason(Test, TEXT("A level 16 contender kill"),
         LDProgression::ContenderKillReward(Approved.Parameters, MaxLevel, 16, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Level 16 contender kill XP"), Reward.XP, int64(350));
+    bGood &= Test.TestEqual(TEXT("Level 16 contender kill XP"), Reward.XP, int64(405));
     // REWARD.LevelGapXP: 12% per level of gap, clamped to [0.4, 1.6], rounded down.
     int64 Scaled = 0;
     const auto Gap = [&](int64 Base, uint8 Killer, uint8 Victim, int64 Expected)
@@ -597,12 +597,12 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     bGood &= Test.TestEqual(TEXT("monster_guardian XP"), Reward.XP, int64(128));
     bGood &= GrowthTestReason(Test, TEXT("A monster_advisor kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_advisor")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_advisor XP"), Reward.XP, int64(440));
+    bGood &= Test.TestEqual(TEXT("monster_advisor XP"), Reward.XP, int64(395));
     // #97/#345 camp growth (Review1-C: 12%): +12% of the base XP per stage that life spawned with, floored.
     for (const auto& [Monster, Stage, XP] : TArray<TTuple<const TCHAR*, uint8, int64>>{
         {TEXT("monster_scavenger"), 3, 32}, {TEXT("monster_guardian"), 5, 204},
-        {TEXT("monster_advisor"), 10, 968}, {TEXT("monster_scavenger"), 10, 52},
-        {TEXT("monster_director"), 0, 780}, {TEXT("monster_director"), 6, 1341}, {TEXT("monster_property"), 10, 1716}})
+        {TEXT("monster_advisor"), 10, 869}, {TEXT("monster_scavenger"), 10, 52},
+        {TEXT("monster_director"), 0, 700}, {TEXT("monster_director"), 6, 1204}, {TEXT("monster_property"), 10, 1540}})
     {
         bGood &= GrowthTestReason(Test, FString::Printf(TEXT("A stage %u %s kill"), Stage, Monster),
             LDProgression::MonsterKillReward(*Catalog, FName(Monster), Stage, Reward), ELDGrowthReason::None);

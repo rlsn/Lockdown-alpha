@@ -1007,12 +1007,18 @@ def _validate_recipes(data):
                         identity, f"{entry['card']} does not offer the element {entry['element']}")
         require(sum(entry["copies"] for entry in row["cards"]) >= 2, "NumericDomain", identity,
                 "a recipe names a combination of at least two copies")
-        modes = set(CRAFT_MODES) if row["delivery"] == "any" else {row["delivery"]}
+        # Phase 4 P4-A: a body recipe (delivery "body") names body cards the body holds (LDSkillCraft::BodyRecipe).
+        body = row["delivery"] == "body"
+        modes = set(CRAFT_MODES) if row["delivery"] == "any" else set() if body else {row["delivery"]}
         for name in names:
+            if body:
+                require(name in cards and cards[name]["form"] == "body", "InvalidReference", identity,
+                        f"{name} is not a body card")
+                continue
             require(name in cards and cards[name]["form"] == "build", "InvalidReference", identity,
                     f"{name} is not a build card")
             modes &= build_card_deliveries(cards[name])
-        require(bool(modes), "InvalidReference", identity, "no delivery fits every card of the recipe")
+        require(body or bool(modes), "InvalidReference", identity, "no delivery fits every card of the recipe")
         signature = (row["delivery"], frozenset((entry["card"], entry.get("element"), entry["copies"]) for entry in row["cards"]))
         require(signature not in signatures, "DuplicateId", identity, "an earlier recipe has the same delivery and cards")
         signatures.add(signature)
@@ -1027,6 +1033,12 @@ def _validate_recipe_effects(row, cards, zone_interval):
     identity = row["id"]
     effects = row["effects"]
     ops = _effect_set(effects, identity)
+    if row["delivery"] == "body":
+        require(ops <= FORM_OPS["body"] - {"craft_cost", "hp_cost"}, "CardForm", identity,
+                "a body recipe adds body-card operations and costs nothing")
+        require("layer_card" not in row and "ground_element" not in row, "InvalidReference", identity,
+                "a body recipe joins no ground layer and leaves no ground")
+        return
     require(ops <= FORM_OPS["build"] - {"craft_cost"}, "CardForm", identity, "a recipe adds build-card operations and costs nothing")
     require(not ops & (BUILD_RIDER_OPS | {"pull"}), "MissingHandler", identity,
             "a recipe adds no rider that needs a hit or a push of its own")
@@ -1379,6 +1391,12 @@ def validate_numbers(data):
         require(p(tick) <= p(life), "InvalidTiming", tick, "a ticking element or ground state ticks inside its life")
     require(params["GROUND.MaxPerOwner"] <= params["GROUND.MaxTotal"] <= 40, "NumericDomain", "GROUND.MaxTotal",
             "the ground-state caps fit the observation bound of 40")
+    # P4-D street props (the native PropParameters refuses the same).
+    for key in ("PROP.HydrantWetRadiusCm", "PROP.OverloadRadiusCm", "PROP.CoolerIceRadiusCm", "PROP.CaptureClearCm",
+                "PROP.DeliveryClearCm", "PROP.BridgeClearWidthCm"):
+        require(p(key) > 0, "InvalidGeometry", key, "street prop distances must be positive")
+    require(0 < p("PROP.PushThroughKeep") <= 1, "NumericDomain", "PROP.PushThroughKeep",
+            "a push through a fragile prop keeps a positive share of its distance, never more than all of it")
     require(p("COMBAT.FogIntervalSec") <= p("COMBAT.FogSec"), "InvalidTiming", "COMBAT.FogIntervalSec",
             "fog pulses must fall inside the fog")
     require(params["COMBAT.OverloadBreachStacks"] <= params["COMBAT.BreachMaxStacks"], "NumericDomain",

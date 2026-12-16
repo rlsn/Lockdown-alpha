@@ -135,6 +135,70 @@ bool PageSitOnTier1(FLDProgressionView& View,const FLDDemoContentDefinitions& Co
 }
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildPinRingTargetTest,"Lockdown.Rules.BuildPinRingTarget",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDBuildPinRingTargetTest::RunTest(const FString& Parameters)
+{
+    // P4-C Build Pin C1: a pinned card's plain pick (DefaultCardTarget's host on the page) turns to its pinned row when that row
+    // takes it now, and nothing else on the page moves: the same rows, batches, options and library, every other target kept.
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    const FLDProgressionView View=PageFixtureView(Content);
+    const LDHUD::FStorageView Storage=LDHUD::CardStorage(View,&Content);
+    LDBuildRing::FInputs In;In.Progression=&View;In.Storage=&Storage;In.Content=&Content;
+    const LDBuildRing::FView Base=LDBuildRing::Build(In);
+    if(!TestTrue(TEXT("The unpinned page builds"),Base.bValid&&!Base.Batches.IsEmpty())){return false;}
+    int32 Redirected=0;
+    for(const LDBuildRing::FBatch& Batch:Base.Batches)
+    {
+        for(const LDBuildRing::FOption& Option:Batch.Options)
+        {
+            if(Option.Form!=ELDCardForm::Build||(Option.TargetHost!=1&&Option.TargetHost!=2)){continue;}
+            FLDBuildPin Pin;Pin.Name=TEXT("路标");Pin.Source=TEXT("template:test");
+            Pin.Cards.Add({Option.Id,uint8(Option.TargetHost==1?1:0)});
+            In.Pin=&Pin;
+            const LDBuildRing::FView Pinned=LDBuildRing::Build(In);
+            In.Pin=nullptr;
+            TestTrue(TEXT("A pin keeps the page's rows, batches and library"),Pinned.Hosts.Num()==Base.Hosts.Num()
+                &&Pinned.Batches.Num()==Base.Batches.Num()&&Pinned.Hand.Num()==Base.Hand.Num());
+            for(int32 B=0;B<Base.Batches.Num()&&B<Pinned.Batches.Num();++B)
+            {
+                for(int32 O=0;O<Base.Batches[B].Options.Num()&&O<Pinned.Batches[B].Options.Num();++O)
+                {
+                    const LDBuildRing::FOption& Before=Base.Batches[B].Options[O];
+                    const LDBuildRing::FOption& After=Pinned.Batches[B].Options[O];
+                    if(After.Id==Option.Id){continue;}
+                    TestTrue(TEXT("An unpinned option keeps its default place"),After.TargetHost==Before.TargetHost&&!After.bPinned);
+                }
+            }
+            const LDBuildRing::FOption* Shown=nullptr;
+            for(const LDBuildRing::FBatch& Each:Pinned.Batches)
+            {Shown=Each.Options.FindByPredicate([&Option](const LDBuildRing::FOption& Row){return Row.Id==Option.Id;});if(Shown){break;}}
+            if(!TestNotNull(TEXT("The pinned option stays on the page"),Shown)){continue;}
+            const int32 PinnedHost=Option.TargetHost==1?2:1;
+            if(Shown->bPinned)
+            {
+                ++Redirected;
+                TestTrue(TEXT("A pinned pick goes to the pinned row, which takes it"),Shown->TargetHost==PinnedHost&&Shown->bSuggestedFits);
+            }
+            else{TestEqual(TEXT("A pinned row that cannot take the card keeps the default place"),Shown->TargetHost,Option.TargetHost);}
+        }
+    }
+    TestTrue(TEXT("At least one pinned option moves to its pinned row"),Redirected>0);
+    // A pin on the E row, not open in this rest, never moves a card.
+    for(const LDBuildRing::FOption& Option:Base.Batches[0].Options)
+    {
+        FLDBuildPin Pin;Pin.Name=TEXT("路标");Pin.Source=TEXT("template:test");Pin.Cards.Add({Option.Id,2});
+        In.Pin=&Pin;
+        const LDBuildRing::FView Pinned=LDBuildRing::Build(In);
+        In.Pin=nullptr;
+        const LDBuildRing::FOption* Shown=Pinned.Batches.IsEmpty()?nullptr
+            :Pinned.Batches[0].Options.FindByPredicate([&Option](const LDBuildRing::FOption& Row){return Row.Id==Option.Id;});
+        TestTrue(TEXT("A pin on a closed row keeps the default place"),Shown&&!Shown->bPinned&&Shown->TargetHost==Option.TargetHost);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildPageLayoutTest,"Lockdown.Rules.BuildPageLayout",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
 {

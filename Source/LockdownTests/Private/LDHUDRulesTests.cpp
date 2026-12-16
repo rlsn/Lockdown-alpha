@@ -1,4 +1,5 @@
 #include "UI/LDHUDModel.h"
+#include "UI/LDBuildPin.h"
 #include "UI/LDHUD.h"
 #include "UI/LDHUDStyle.h"
 #include "Combat/LDMomentum.h"
@@ -705,6 +706,14 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A contender outside the turf shows no spray"),Spray.Seats[2].Spray<0.f&&!Spray.Seats[2].bSprayRunning);
     }
     TestTrue(TEXT("No emblem means no life countdown"),Spray.LifeLeft<0.f&&Spray.Countdown.IsEmpty()&&!Spray.bCarrying);
+    {
+        // Phase 4 A2: every contender with a delivered emblem gets the spine's seat-ink ◆, carrying or not, in roster order.
+        TestTrue(TEXT("One delivered emblem marks its seat on the spine without a carrier"),Spray.PointMarkSeats==TArray<int32>{1}&&Spray.MatchPointSeats.IsEmpty());
+        FLDPublicMatchView Marks=Public;Marks.Scores=Scores(1,0,2);
+        TestTrue(TEXT("Every scorer is marked, nobody at zero"),LDHUD::TurfBar(Marks,Self,SeatOf,true,4000).PointMarkSeats==(TArray<int32>{0,2}));
+        Marks.Scores=Scores(0,0,0);
+        TestTrue(TEXT("Nobody has delivered: no marks"),LDHUD::TurfBar(Marks,Self,SeatOf,true,4000).PointMarkSeats.IsEmpty());
+    }
     {
         const LDHUD::FTurfBarView Blind=LDHUD::TurfBar(Public,Self,SeatOf,false,4000);
         TestTrue(TEXT("Without the clock a running spray is not guessed; a frozen one is still known"),Blind.OwnProgress<0.f&&!Blind.bOwnChannel
@@ -3639,6 +3648,16 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     TestEqual(TEXT("Each copy's momentum adds"),Two.Numbers.MomentumCostP2,int64(2500));
     TestEqual(TEXT("Each copy's windup adds"),Two.Numbers.WindupMs,int64(600));
     TestTrue(TEXT("Copies stack into one entry with a count"),Two.Cards.Num()==1&&Two.Cards[0].EndsWith(TEXT(" ×2")));
+    {
+        // Phase 4 筑墙: the wall preview reads the server's own life (LDSkillCraft::BagLifeP2), its caster max-HP share in.
+        FLDDemoContentDefinitions Walled=Content;
+        FLDDemoEffectDefinition Wall=HudCraftEffect(ELDDemoEffectOp::Bag);Wall.DurationMs=6000;Wall.BaseP2=20000;Wall.LimitP2=2000;Wall.MaxHPRatioBp=1000;
+        Walled.Abilities[0].Values.Effects.Add(Wall);
+        LDHUD::FCardStats Caster=Stats;Caster.MaxHPP2=300000;
+        const LDHUD::FCraftDescription WallDescription=LDHUD::CraftDescription(Walled,Walled.Abilities[0],Caster,{});
+        TestEqual(TEXT("A level 3 wall of a 3000 HP caster: 200 + 2 x 20 + 300"),WallDescription.Numbers.BagHPP2,int64(54000));
+        TestEqual(TEXT("The preview is the server's wall life"),WallDescription.Numbers.BagHPP2,LDSkillCraft::BagLifeP2(Wall,Caster.Level,Caster.MaxHPP2));
+    }
     // A 战术专精 slot: no damage, the burn stays, the cost and the cooldown pay their shares, the ground area grows.
     FLDDemoContentDefinitions Quiet=Content;
     Quiet.Parameters.NonAttack.CostBp=6000;Quiet.Parameters.NonAttack.CooldownBp=7000;Quiet.Parameters.NonAttack.GainBp=3500;
@@ -3690,6 +3709,31 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     TestTrue(TEXT("One copy short names the recipe and the card"),Hint.Recipe==FName(TEXT("test_recipe_inferno"))&&Hint.Card==Fire);
     TestFalse(TEXT("A completed recipe is no hint"),LDHUD::RecipeOneAway(WithRecipe,Blank.Target.Mode,{Fire,Fire}).IsValid());
     TestFalse(TEXT("No shared card is no hint"),LDHUD::RecipeOneAway(WithRecipe,Blank.Target.Mode,{}).IsValid());
+    // P4-A body recipes: a body card's hover names the body recipe its body cards complete or are one copy short of, in the
+    // skill hint's words; a skill row never hints a body recipe.
+    {
+        FLDDemoContentDefinitions WithBody=Content;
+        const FName Wire(TEXT("test_card_live_wire")),Spiky(TEXT("test_card_spiky_hide")),Stranger(TEXT("test_card_stranger"));
+        FLDDemoRecipeDefinition& Thorn=WithBody.Recipes.AddDefaulted_GetRef();
+        Thorn.Id=TEXT("test_recipe_thorn_ball");Thorn.bBody=true;Thorn.Cards={FLDDemoRecipeCard(Wire,1),FLDDemoRecipeCard(Spiky,1)};
+        // The synthetic recipe has no display row: its name falls back to the stable id, which reports the missing text.
+        AddExpectedError(TEXT("LD_HUD_DISPLAY_TEXT_MISSING test_recipe_thorn_ball"),EAutomationExpectedErrorFlags::Contains,0);
+        TestEqual(TEXT("One body card short names the recipe"),LDHUD::BodyRecipeLine(WithBody,Wire,{Wire}),
+            FString(TEXT("还差一张凑成 test_recipe_thorn_ball")));
+        TestEqual(TEXT("A completed body recipe is named on its cards"),LDHUD::BodyRecipeLine(WithBody,Spiky,{Wire,Spiky}),
+            FString(TEXT("配方：test_recipe_thorn_ball")));
+        TestTrue(TEXT("A card outside the body recipe says nothing"),LDHUD::BodyRecipeLine(WithBody,Stranger,{Wire,Spiky}).IsEmpty());
+        TestTrue(TEXT("Two copies short says nothing"),LDHUD::BodyRecipeLine(WithBody,Wire,{}).IsEmpty());
+        TestFalse(TEXT("A skill row never hints a body recipe"),LDHUD::RecipeOneAway(WithBody,Blank.Target.Mode,{Wire}).IsValid());
+    }
+    // P4-C Build Pin C1: the pin's hover line shows only for a pinned card whose plain pick goes to the pinned slot.
+    {
+        FLDBuildPin Pin;Pin.Name=TEXT("体格 · 封街夜市");Pin.Source=TEXT("template:stat_physique");Pin.Cards.Add({Fire,1});
+        TestEqual(TEXT("A pinned pick carries the pin line"),LDHUD::PinHoverLine(&Pin,Fire,true),FString(TEXT("路标核心 · 左键直装推荐槽")));
+        TestTrue(TEXT("A pinned card whose slot cannot take it now says nothing"),LDHUD::PinHoverLine(&Pin,Fire,false).IsEmpty());
+        TestTrue(TEXT("An unpinned card or no pin says nothing"),LDHUD::PinHoverLine(&Pin,TEXT("test_card_stranger"),true).IsEmpty()
+            &&LDHUD::PinHoverLine(nullptr,Fire,true).IsEmpty());
+    }
     // A recipe the matcher would not name is never promised: the held cards complete an earlier row already, and the one
     // copy a later row of the same size lacks would still leave the earlier row named.
     FLDDemoContentDefinitions Shadowed=Content;
@@ -4450,15 +4494,29 @@ bool FLDHUDTriggerFeedbackTest::RunTest(const FString&)
     Told=0;
     Fresh=LDHUD::FreshCardTriggers(Cues,Told,3200,1500);
     TestTrue(TEXT("A late first view tells only what is still fresh"),Fresh.Num()==2&&Fresh[0].Serial==5&&Told==6);
-    // The arena's own line.
+    // The arena's own line: strictly while the F2 cage is open on the field (Phase 4 A1).
+    FLDPublicMatchView ArenaPublic;ArenaPublic.Phase=ELDMatchPhase::Development;ArenaPublic.Timeline.Stage=ELDMatchStage::Field;
+    ArenaPublic.Objectives.SetNum(1);ArenaPublic.Objectives[0].Serial=2;ArenaPublic.Objectives[0].Kind=ELDObjectiveKind::Arena;
+    ArenaPublic.Objectives[0].Phase=ELDObjectivePhase::Open;
     FLDOwnerPacingView Pacing;
-    TestTrue(TEXT("Outside the circle: no line"),LDHUD::ArenaLine(Pacing).IsEmpty());
+    TestTrue(TEXT("Outside the circle: no line"),LDHUD::ArenaLine(ArenaPublic,Pacing).IsEmpty());
     Pacing.bArenaInside=true;
-    TestEqual(TEXT("Alone inside nothing scores"),LDHUD::ArenaLine(Pacing),FString(TEXT("擂台：圈内无对手，不计分")));
+    TestEqual(TEXT("Alone inside nothing scores"),LDHUD::ArenaLine(ArenaPublic,Pacing),FString(TEXT("擂台：圈内无对手，不计分")));
     Pacing.bArenaRival=true;
-    TestEqual(TEXT("With a rival and no damage yet"),LDHUD::ArenaLine(Pacing),FString(TEXT("擂台：你 0 伤害 · 打圈内对手才计分")));
+    TestEqual(TEXT("With a rival and no damage yet"),LDHUD::ArenaLine(ArenaPublic,Pacing),FString(TEXT("擂台：你 0 伤害 · 打圈内对手才计分")));
     Pacing.ArenaDamageP2=12000;Pacing.ArenaRank=2;
-    TestEqual(TEXT("The own damage and place"),LDHUD::ArenaLine(Pacing),FString(TEXT("擂台：你 120 伤害 · 第 2 名")));
+    TestEqual(TEXT("The own damage and place"),LDHUD::ArenaLine(ArenaPublic,Pacing),FString(TEXT("擂台：你 120 伤害 · 第 2 名")));
+    {
+        // A stale owner row never draws the line once the cage has closed, in the final field or outside the field.
+        FLDPublicMatchView ArenaClosed=ArenaPublic;ArenaClosed.Objectives[0].Phase=ELDObjectivePhase::Won;
+        FLDPublicMatchView ArenaNone=ArenaPublic;ArenaNone.Objectives.Reset();
+        FLDPublicMatchView ArenaFinal=ArenaPublic;ArenaFinal.Timeline.Stage=ELDMatchStage::FinalField;
+        FLDPublicMatchView ArenaShowdown=ArenaPublic;ArenaShowdown.Showdown.bStarted=true;
+        FLDPublicMatchView ArenaRest=ArenaPublic;ArenaRest.Phase=ELDMatchPhase::Rest;
+        TestTrue(TEXT("No arena line once the cage is closed, absent, in the final field or outside the field"),
+            LDHUD::ArenaLine(ArenaClosed,Pacing).IsEmpty()&&LDHUD::ArenaLine(ArenaNone,Pacing).IsEmpty()&&LDHUD::ArenaLine(ArenaFinal,Pacing).IsEmpty()
+            &&LDHUD::ArenaLine(ArenaShowdown,Pacing).IsEmpty()&&LDHUD::ArenaLine(ArenaRest,Pacing).IsEmpty());
+    }
     // D05: an open second segment reads ready through the cooldown and counts the segments left.
     LDHUD::FActionInput Input;Input.Slot=LDHUD::EActionSlot::Dash;Input.bProjected=true;Input.bHasSource=true;
     Input.ReadyAtMs=6000;Input.CooldownMs=5000;
@@ -5153,6 +5211,72 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
                 LDHUD::FormulaMarkup(Doubled.FormulaLines[HeadAt],TEXT("head")).EndsWith(TEXT("<fold>")+Badge+TEXT("</>")));
         }
     }
+    return true;
+}
+
+// Phase 4 A3: the Alt formula dock breaks every line inside its width. A CJK sentence with few term breaks (吨位碾压's
+// "你的血量百分比高于目标时：…") takes a soft break after its colon or between two CJK characters, never inside an
+// attribute run; then every card's formula line of the approved content fits the dock at 1080p, measured with a
+// conservative glyph estimate (CJK and full-width 1 em, other characters 0.6 em, a space 0.3 em at LDHUDStyle::TypeTiny).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDFormulaDockFitTest,"Lockdown.Rules.HUDFormulaDockFit",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDFormulaDockFitTest::RunTest(const FString& Parameters)
+{
+    const auto Count=[](const FString& Piece){return float(Piece.Len());};
+    {
+        const TArray<FString> Cjk=LDHUD::WrapFormulaLine(TEXT("  你的血量百分比高于目标时：额外击退 1.5 米，并减速 30% · 2 秒"),16.f,Count);
+        bool bFits=true;
+        for(const FString& Piece:Cjk){bFits&=Piece.Len()<=16;}
+        TestTrue(FString::Printf(TEXT("A CJK sentence without term breaks still fits: %s"),*FString::Join(Cjk,TEXT(" | "))),bFits&&Cjk.Num()>=3);
+        TestTrue(TEXT("The soft breaks keep the whole text in order"),FString::Join(Cjk,TEXT("")).Replace(TEXT(" "),TEXT(""))
+            ==FString(TEXT("你的血量百分比高于目标时：额外击退1.5米，并减速30%·2秒")));
+        TestFalse(TEXT("No piece starts with closing punctuation"),Cjk.ContainsByPredicate([](const FString& Piece)
+            {const FString Lead=Piece.TrimStart();return Lead.StartsWith(TEXT("："))||Lead.StartsWith(TEXT("，"))||Lead.StartsWith(TEXT("%"));}));
+        const TArray<FString> Colon=LDHUD::WrapFormulaLine(TEXT("额外结算：目标身上每层灼烧追加一次伤害"),12.f,Count);
+        TestTrue(FString::Printf(TEXT("A full-width colon is the preferred soft break: %s"),*FString::Join(Colon,TEXT(" | "))),
+            Colon.Num()>=2&&Colon[0]==TEXT("额外结算："));
+        const TArray<FString> Term=LDHUD::WrapFormulaLine(TEXT("每层追加额外生命上限 (2364)"),8.f,Count);
+        TestTrue(TEXT("A soft break never cuts an attribute run"),Term.ContainsByPredicate([](const FString& Piece){return Piece.Contains(TEXT("额外生命上限 (2364)"));}));
+    }
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    FName FormulaTable;
+    if(!HudRegisterApprovedNames(*this,Content,FormulaTable)){return false;}
+    ON_SCOPE_EXIT{if(!FormulaTable.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(FormulaTable);}};
+    const float Em=float(LDHUDStyle::TypeTiny)*4.f/3.f;
+    const auto Glyphs=[Em](const FString& Piece)
+    {
+        float Width=0.f;
+        for(const TCHAR Each:Piece){Width+=Each==TEXT(' ')?.3f:Each<0x2000?.6f:1.f;}
+        return Width*Em;
+    };
+    const float DockW=LDHUDStyle::DetailPopupW-LDHUDStyle::FormulaDockInset;
+    LDHUD::FCardStats L1;L1.Level=1;L1.ADP2=10000;L1.APP2=10000;L1.MaxHPP2=100000;L1.BonusMaxHPP2=0;L1.ResistP2=0;
+    LDHUD::FCardStats L16=L1;L16.Level=16;L16.ADP2=40000;L16.APP2=40000;L16.MaxHPP2=400000;L16.BonusMaxHPP2=150000;L16.ResistP2=6000;
+    int32 Lines=0;
+    bool bHpLead=false;
+    for(const FLDDemoCardDefinition& Card:Content.Cards)
+    {
+        bHpLead|=Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect){return Effect.GetOp()==ELDDemoEffectOp::HpLead;});
+        for(const LDHUD::FCardStats& Stats:{L1,L16})
+        {
+            const LDHUD::FCardFormula Numbers=LDHUD::CardFormula(&Content,FName(*Card.Id),Stats,1);
+            TArray<FString> Dock;
+            for(const FString& Row:Numbers.Lines){Dock.Add(TEXT("  ")+Row);}
+            for(const FString& Row:Numbers.FlatCosts){Dock.Add(TEXT("  代价：")+Row);}
+            for(const FString& Row:Numbers.Costs){Dock.Add(TEXT("  代价：")+Row);}
+            for(const FString& Row:Dock)
+            {
+                ++Lines;
+                for(const FString& Piece:LDHUD::WrapFormulaLine(Row,DockW,Glyphs))
+                {
+                    if(Glyphs(Piece)>DockW)
+                    {AddError(FString::Printf(TEXT("%s: a formula piece runs past the %.0f px dock (%.0f px): %s"),*Card.Id,DockW,Glyphs(Piece),*Piece));}
+                }
+            }
+        }
+    }
+    TestTrue(TEXT("The approved content has formula lines and the 吨位碾压 lead card"),Lines>0&&bHpLead);
     return true;
 }
 

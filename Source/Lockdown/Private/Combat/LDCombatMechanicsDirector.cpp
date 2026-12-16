@@ -399,12 +399,15 @@ int64 ALDCombatDirector::NextMechanicsDueMs(int64 NowMs) const
     for (const FLDCombatFling& Fling : Flings) { Consider(Fling.AtMs); }
     for (const auto& Ground : GroundEffects) { Consider(Ground.ReadyAtMs); if (Ground.bTrap) { Consider(Ground.ExpiresAtMs); } }
     Consider(NextElementsDueMs(NowMs));
+    Consider(NextPropDueMs(NowMs));
     return Due;
 }
 
 bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
 {
     if (!FollowAttachedCreations(NowMs,Error)) { return false; }
+    // P4-D: street prop breaks, their bursts and orbs (LDCombatEnvironment.cpp), before this boundary's hits.
+    if (!AdvanceProps(NowMs,Error)) { Error=TEXT("Street props: ")+Error; return false; }
     // Ground zones: damage pulses, slow checks and burn checks.
     for (int32 Index=Zones.Num()-1; Index>=0; --Index)
     {

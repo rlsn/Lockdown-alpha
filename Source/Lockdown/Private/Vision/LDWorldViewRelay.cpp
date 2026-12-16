@@ -2603,14 +2603,56 @@ const TArray<uint8>* ALDWorldViewRelay::ReadGroundFog(uint64& OutSerial) const
     OutSerial = GroundFogSerial;
     if (!GroundFog || GroundFog->DisplayCoverage.IsEmpty()) { return nullptr; }
     const auto* Owning = Cast<ALDPlayerController>(GetOwner());
+    // P4-B: a bench spectator has no body; its fog is the followed focus's legal coverage from the current frame.
+    if (Owning && Owning->bBenchSpectator) { return &GroundFog->DisplayCoverage; }
     return Owning && Owning->OwnerState.LifePhase == ELDLifePhase::Alive
         && Owning->OwnerState.Match == GroundFog->Match && Owning->OwnerState.Life == GroundFog->Life
         && Owning->GetPawn() == GroundFog->Pawn.Get() ? &GroundFog->DisplayCoverage : nullptr;
 }
 
+void ALDWorldViewRelay::UpdateBenchFog()
+{
+    const auto Clear = [this]()
+    {
+        if (!GroundFog || GroundFog->DisplayCoverage.IsEmpty()) { return; }
+        GroundFog->DisplayCoverage.Reset();
+        ++GroundFogSerial;
+    };
+    UWorld* World = GetWorld();
+    const auto* Registry = World ? World->GetSubsystem<ULDMapRegistry>() : nullptr;
+    const auto Snapshot = ReadObservedFrame();
+    if (!Registry || !Registry->Enabled() || Snapshot.Status != ELDObservedViewStatus::Current || !Snapshot.Frame
+        || Snapshot.Frame->Footprint.SourceStatus != ELDObservationSource::ActiveBody
+        || Snapshot.Frame->Footprint.CurrentBits.Num() != LDObservation::CoverageBytes)
+    { Clear(); return; }
+    if (!GroundFog) { GroundFog = MakeShared<FLDLocalGroundFog>(); }
+    auto& Fog = *GroundFog;
+    // The coverage raster's bounds come from the same registered sight the frame was sampled against.
+    if (Fog.BuildRevision != Registry->Revision() || !Fog.Sight.IsValid())
+    {
+        Clear();
+        Fog.Sight = FLDSightGeometry();
+        Fog.BuildRevision = Registry->Revision();
+        TSharedPtr<const FLDDemoContentSnapshot> Content;
+        FString Error;
+        if (!LDDemoEntry::LoadRuntimeContent(Content, Error) || !Content)
+        { UE_LOG(LogLDWorld, Warning, TEXT("Bench ground fog: %s"), *Error); return; }
+        const auto& Parameters = Content->Get().Parameters;
+        if (!Fog.Sight.Build(*Registry->GetGeometry(), Fog.BuildRevision, Parameters.VisionRadiusCm, Parameters.VisionRange,
+            Error, World, &Registry->GetTerrain(), true))
+        { UE_LOG(LogLDWorld, Warning, TEXT("Bench ground fog: %s"), *Error); return; }
+    }
+    if (Fog.DisplayCoverage != Snapshot.Frame->Footprint.CurrentBits)
+    {
+        Fog.DisplayCoverage = Snapshot.Frame->Footprint.CurrentBits;
+        ++GroundFogSerial;
+    }
+}
+
 void ALDWorldViewRelay::UpdateGroundFog(const ALDPlayerController& Owning, double Now)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDLocalGroundFog);
+    if (Owning.bBenchSpectator) { UpdateBenchFog(); return; }
     UWorld* World = GetWorld();
     const auto* Registry = World->GetSubsystem<ULDMapRegistry>();
     const auto* Game = World->GetGameState<ALDGameState>();

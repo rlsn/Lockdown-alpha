@@ -30,9 +30,9 @@ RUNTIME_LABEL_EXEMPT = ("Source/Lockdown/Private/Probes/",)
 LABEL_LOAD = re.compile(r"\bUPrimaryAssetLabel\s*[*&>]|Engine/PrimaryAssetLabel\.h")
 
 # Upper bound of one full clear of every segment's active camps, from the world.json roster (see camp_pool_xp). A
-# regression ceiling about 15% over the approved 2026-12-16 reward-retune ledger (30,285 XP): raising it needs an explicit,
-# reviewed reason.
-CAMP_POOL_CEILING_XP = 34800
+# regression ceiling about 15% over the approved Phase 4 A8 economy-trim ledger (29,191 XP; Upper 140, Elite 395, Ancient
+# 700): raising it needs an explicit, reviewed reason.
+CAMP_POOL_CEILING_XP = 33600
 
 # Regression tests removed on purpose: name -> reason. A deletion not listed here fails the gate.
 ALLOWED_REMOVED_TESTS = {}

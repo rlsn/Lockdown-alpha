@@ -3,6 +3,7 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDGrowthProtocol.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDBuildPin.h"
 
 struct FLDCombatAttributeRowView;
 
@@ -54,6 +55,8 @@ namespace LDBuildRing
         // Where a plain click installs a stored card (LDProgression::DefaultCardTarget's host; INDEX_NONE: none takes it now).
         // Never drawn: a card relates to a skill only once installed.
         int32 TargetHost=INDEX_NONE;
+        // P4-C Build Pin C1: TargetHost is the local pin's slot for this card (LDBuildPin), which takes it now.
+        bool bPinned=false;
         bool bFresh=false;
     };
     // One row of the skill table: 本体, the Q/W/E slot of that server slot, or 冲刺 (no row: no card is a dash card).
@@ -122,6 +125,8 @@ namespace LDBuildRing
         // The actual click suggestion. A suggested target can still fail CheckInstall and leave the card in the bag.
         int32 TargetHost=INDEX_NONE;
         bool bSuggestedFits=false;
+        // P4-C Build Pin C1: TargetHost is the local pin's slot (LDBuildPin), which takes the card now; a plain pick goes there.
+        bool bPinned=false;
         // A build card: the host terms it requires ("飞出去的东西"); whether any row takes it, or, when none does, why
         // ("缺少飞出去的东西").
         FString Needs;
@@ -204,6 +209,9 @@ namespace LDBuildRing
         // P3-F: the batches are not on screen (the pick page closed): a build card option skips its CraftPreview and reads
         // its suggested fit (bFits, no Miss) until the page opens and builds again. Nothing reads an option's fit meanwhile.
         bool bSkipBatchPreview=false;
+        // P4-C Build Pin C1: the local pin (ULDControlSettings; null: none). A pinned card's TargetHost is its pinned Q/W/E row
+        // or the body when that place takes it now (LDProgression::CheckInstall), else the default place; nothing else moves.
+        const FLDBuildPin* Pin=nullptr;
     };
     LOCKDOWN_API FView Build(const FInputs& In);
     // The open skills' momentum costs added up, when they exceed the bar (MaxP2): "Q W E 劲耗合计 140 ＞ 劲条 100", then what

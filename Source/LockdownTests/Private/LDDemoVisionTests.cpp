@@ -438,7 +438,9 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     })));
     TestFalse(TEXT("A commit tell without a cue is refused"), Encodes(Mutated([](FLDWorldView& V)
     { V.Units[0].CueFlags = LDObservation::CommitWindup; })));
-    TestFalse(TEXT("Unknown cue flags are refused"), Encodes(Mutated([](FLDWorldView& V) { V.Units[0].CueFlags = 64; })));
+    TestFalse(TEXT("Unknown cue flags are refused"), Encodes(Mutated([](FLDWorldView& V) { V.Units[0].CueFlags = 128; })));
+    TestFalse(TEXT("Reconnecting is a contender-only flag"), Encodes(Mutated([](FLDWorldView& V)
+    { V.Units[1].CueFlags = LDObservation::Reconnecting; })));
     TestTrue(TEXT("Phase 2E card looks encode on a contender, the chase ring on a camp member and both as own flags"),
         Encodes(Mutated([](FLDWorldView& V)
     {

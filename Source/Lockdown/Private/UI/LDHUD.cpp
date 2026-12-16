@@ -260,6 +260,10 @@ constexpr int32 HudTargetMilestoneMax=2;
 constexpr float HudExplainDockTop=.30f;
 // The rest actions stand under the target card's old 52 px row (unchanged by the P3-A compact card).
 constexpr float HudTopCentreY=HudSafeTop+52.f+14.f;
+// P4-B 重连中: the small gold tag over a parked contender, lifted above its head (cm) and padded (px).
+constexpr float HudReconnectTagFont=17.f;
+constexpr double HudReconnectTagLiftCm=150.;
+constexpr double HudReconnectTagPadX=8.,HudReconnectTagPadY=3.;
 // The hold-Tab board (1080p units; rows and header grow with the text size).
 constexpr float HudScoreWidth=1260.f;
 constexpr float HudScoreHeadH=78.f;
@@ -296,7 +300,7 @@ constexpr float HudKeyBandH=18.f;
 constexpr float HudSlotTop=0.f;
 constexpr float HudSlotGap=6.f;
 constexpr float HudGroupGap=16.f;
-constexpr float HudDetailWidth=300.f;
+constexpr float HudDetailWidth=LDHUDStyle::DetailPopupW;
 // The bar's status row: icon side, gap, the seconds line above each icon and the icons per row before it wraps upward.
 constexpr float HudStatusSide=32.f;
 constexpr float HudStatusGap=7.f;
@@ -758,6 +762,16 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         NetSpikePanel->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.92f));
         NetSpikePanel->SetPadding(FMargin(10,4));
         NetSpikePanel->SetVisibility(ESlateVisibility::Collapsed);
+        // P4-B: the reconnect countdown and the bench line, gold on ink: a session state, not an error.
+        SessionNoticeText=LDWidgets::Text(WidgetTree,TEXT(""),LDHUDStyle::TypeCaption,TEXT("HUDSessionNotice"));
+        SessionNoticeText->SetAutoWrapText(false);
+        SessionNoticeText->SetJustification(ETextJustify::Right);
+        SessionNoticeText->SetColorAndOpacity(LDBroadcast::White);
+        SessionNoticePanel=Panel(SessionNoticeText,false);
+        SessionNoticePanel->SetBrush(HudRound(0.f,LDBroadcast::Gold,2.f));
+        SessionNoticePanel->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.92f));
+        SessionNoticePanel->SetPadding(FMargin(10,4));
+        SessionNoticePanel->SetVisibility(ESlateVisibility::Collapsed);
         auto Portraits=[&](float Size,int32 GlyphSize,UBorder*& OutFrame,UTextBlock*& OutGlyph,FName Name=NAME_None)
         {
             // The glyph sits on any of the eight identity tints, bright ones included; an outline keeps it readable on each.
@@ -1431,6 +1445,11 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             ResultActions->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
             RematchLine=Text(TEXT(""),LDHUDStyle::TypeTitle);RematchLine->SetColorAndOpacity(LDBroadcast::Grey);RematchLine->SetAutoWrapText(false);
             if(auto* LineSlot=ResultActions->AddChildToHorizontalBox(RematchLine)){LineSlot->SetVerticalAlignment(VAlign_Center);LineSlot->SetPadding(FMargin(0,0,28,0));}
+            // P4-B 等我十秒: one press per result asks the room to wait ten more seconds (the server's timer, shown by everyone).
+            RematchWaitButton=LDWidgets::Button(WidgetTree,TEXT("等我十秒"),[PC](){PC->ExtendRematch();},false,TEXT("ResultRematchWait"));
+            LDWidgets::SetLook(RematchWaitButton,LDUIPaint::EButton::Ghost);
+            RematchWaitButton->SetVisibility(ESlateVisibility::Collapsed);
+            if(auto* WaitSlot=ResultActions->AddChildToHorizontalBox(RematchWaitButton)){WaitSlot->SetVerticalAlignment(VAlign_Center);WaitSlot->SetPadding(FMargin(0,0,24,0));}
             // The vote toggles: a second press withdraws it (the receipt and the public room say which it is now).
             RematchButton=LDWidgets::Button(WidgetTree,TEXT("再来一局"),[PC]()
             {
@@ -1520,6 +1539,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         MatchLinks->AddChildToHorizontalBox(MenuButton);
         HudGlassButton(MenuButton);HudGlassButton(ScoreToggle);
         TopRight->AddChildToVerticalBox(MatchLinks)->SetHorizontalAlignment(HAlign_Right);
+        if(auto* NoticeSlot=TopRight->AddChildToVerticalBox(SessionNoticePanel)){NoticeSlot->SetHorizontalAlignment(HAlign_Right);NoticeSlot->SetPadding(FMargin(0,6,0,0));}
         auto* ArtSlot=TopRight->AddChildToVerticalBox(ArtPerformancePanel);
         ArtSlot->SetHorizontalAlignment(HAlign_Right);ArtSlot->SetPadding(FMargin(0,0,0,6));
         TopRight->AddChildToVerticalBox(EventFeedPanel)->SetHorizontalAlignment(HAlign_Right);
@@ -2008,6 +2028,7 @@ TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometr
     Add(ArenaLinePanel);
     Add(ArtPerformancePanel);
     Add(NetSpikePanel);
+    Add(SessionNoticePanel);
     Add(DiagnosticsPanel);
     if(TurfBarView.bShown&&TurfBarAbsolute.bIsValid)
     {
@@ -2034,6 +2055,8 @@ TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometr
 bool ULDHUD::IsUIAt(FVector2D P,bool bAllowMinimapHover) const
 {
     if(Minimap&&Minimap->IsDragging()){return true;}
+    // P4-C: the practice room's toggle strip takes its own clicks.
+    if(DevTestPanel&&DevTestPanel->IsStripHit(P)){return true;}
     if(MatchLinks&&MatchLinks->IsVisible()&&MatchLinks->GetCachedGeometry().IsUnderLocation(P)){return true;}
     if(Workshop&&Workshop->IsHit(P)){return true;}
     // The vote's cards and the death view's spawn rows take the pointer; the rest of either lets it through.
@@ -2256,6 +2279,7 @@ void ULDHUD::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
             HudSetShown(NetSpikePanel,false,ESlateVisibility::HitTestInvisible);
         }
     }
+    RefreshSessionNotice(*PC);
     const bool Network=PC->Controls && PC->Controls->bShowNetworkDiagnostics;
     const bool FPS=PC->Controls && PC->Controls->bShowFPS;
     HudSetShown(DiagnosticsPanel,Network||FPS,ESlateVisibility::HitTestInvisible);
@@ -2878,8 +2902,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(DailyBadge){DailyBadge->SetToolTipText(FText::FromString(BadgeTip));}
         }
         {
-            // The open arena's own line (owner-only figures) while the own foot stands in its circle; the build page covers it.
-            const FString Arena=bFieldPhase?LDHUD::ArenaLine(O.Pacing):FString();
+            // The open arena's own line (owner-only figures) while the own foot stands in its open F2 circle; never in the final
+            // field (Phase 4 A1); the build page covers it.
+            const FString Arena=LDHUD::ArenaLine(Public,O.Pacing);
             HudSetText(ArenaLineText,Arena);
             HudSetShown(ArenaLinePanel,!Arena.IsEmpty()&&!bWorkshopOpen,ESlateVisibility::HitTestInvisible);
         }
@@ -3914,7 +3939,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                     for(int32 Index=0;Index<LiveSkillDetail.FormulaLines.Num();++Index)
                     {
                         const TCHAR* Tag=LDHUD::FormulaKindTag(LiveSkillDetail.FormulaKinds.IsValidIndex(Index)?LiveSkillDetail.FormulaKinds[Index]:LDHUD::EFormulaKind::Plain);
-                        for(const FString& Piece:LDHUD::WrapFormulaLine(LiveSkillDetail.FormulaLines[Index],HudDetailWidth*PopupScale-52.f,Width))
+                        for(const FString& Piece:LDHUD::WrapFormulaLine(LiveSkillDetail.FormulaLines[Index],HudDetailWidth*PopupScale-LDHUDStyle::FormulaDockInset,Width))
                         {Marked.Add(LDHUD::FormulaMarkup(Piece,Tag));}
                     }
                     const FText Shown=FText::FromString(FString::Join(Marked,TEXT("\n")));
@@ -4988,13 +5013,25 @@ void ULDHUD::RefreshResult(ALDPlayerController& PC,const ALDGameState& Public)
         return;
     }
     if(ResultReport){ResultReport->SetMoment(-1.f);}
-    // 再来一局: the present humans' votes from the public room of this result; the page waits for them (no automatic return).
+    // 再来一局: the present humans' votes from the public room of this result. P4-B 柔性回房: once half of them voted, the
+    // server's automatic return counts down here for everyone; a player who has not voted may ask 等我十秒 once.
     const bool bRoomOfResult=Room.Generation==Result.Generation&&Room.Phase==ELDMatchPhase::Results;
     const int32 Votes=bRoomOfResult?Room.RematchVotes.Num():0;
     const bool bVoted=bRoomOfResult&&Room.RematchVotes.Contains(PC.OwnerState.ContenderId);
-    HudSetText(RematchLine,FString::Printf(TEXT("%d/%d 想再来"),Votes,bRoomOfResult?int32(Room.RematchHumans):0));
+    const double ReturnLeft=bRoomOfResult&&Room.RematchReturnAt>0.?Room.RematchReturnAt-Public.GetServerWorldTimeSeconds():-1.;
+    FString Line=FString::Printf(TEXT("%d/%d 想再来"),Votes,bRoomOfResult?int32(Room.RematchHumans):0);
+    if(ReturnLeft>=0.){Line+=FString::Printf(TEXT(" · %d 秒后回房间"),FMath::Max(0,FMath::CeilToInt(ReturnLeft)));}
+    HudSetText(RematchLine,Line);
     HudSetText(Cast<UTextBlock>(RematchButton->GetContent()),bVoted?TEXT("撤回再来"):TEXT("再来一局"));
     RematchButton->SetIsEnabled(bRoomOfResult);
+    if(RematchWaitButton)
+    {
+        const bool bCanWait=ReturnLeft>=0.&&!bVoted&&PC.OwnerState.ContenderId.IsValid()&&!PC.bBenchSpectator
+            &&!Room.RematchExtended.Contains(PC.OwnerState.ContenderId);
+        HudSetShown(RematchWaitButton,bCanWait,ESlateVisibility::Visible);
+    }
+    // The countdown line ticks every second while it runs.
+    bResultTicking|=ReturnLeft>=0.;
     AnimateResult();
 }
 void ULDHUD::AnimateResult()
@@ -5449,8 +5486,11 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
         const float ClockW=V.Countdown.IsEmpty()?0.f:float(LDBroadcastPaint::Measure(V.Countdown,ClockFont).X);
         const float HotW=SpineHotClock.IsEmpty()?0.f:float(LDBroadcastPaint::Measure(SpineHotClock,HotFont).X);
         const float Lean=LDBroadcastPaint::Lean(SpineH);
+        // Phase 4 A2: one compact seat-ink diamond per contender with a delivered emblem, at the spine's right end (same height).
+        const float MarkHalf=6.f,MarkStep=16.f;
+        const float MarksW=V.PointMarkSeats.IsEmpty()?0.f:float(V.PointMarkSeats.Num())*MarkStep-(MarkStep-MarkHalf*2.f);
         const float W=Pad*2.f+Lean+Icon*2.f+8.f+HeadW+(bCarrierPlate?Gap+PlateW:0.f)+(DistW>0.f?Gap+DistW:0.f)+(bSprayRow?Gap*1.5f+SprayW+18.f:0.f)
-            +(bLifeRow?Gap+LifeW:0.f)+(ClockW>0.f?Gap+ClockW:0.f)+(HotW>0.f?Gap*2.f+HotW:0.f);
+            +(bLifeRow?Gap+LifeW:0.f)+(ClockW>0.f?Gap+ClockW:0.f)+(HotW>0.f?Gap*2.f+HotW:0.f)+(MarksW>0.f?Gap*1.5f+MarksW:0.f);
         const float X0=FMath::RoundToFloat(float(Size.X)*.5f-W*.5f),Y0=Stack.SpineTop,Mid=Y0+SpineH*.5f;
         // A bevelled slab: the broadcast lean, dark glass ink and a thin bronze rule round it.
         const FBox2D Spine(FVector2D(X0,Y0),FVector2D(X0+W,Y0+SpineH));
@@ -5526,6 +5566,23 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
         {
             X+=Gap*2.f;
             LDBroadcastPaint::Text(P,P.Layer+8,SpineHotClock,HotFont,FVector2D(X,Mid),LDBroadcast::Grey,FVector2D(0.,.5));
+            X+=HotW;
+        }
+        if(MarksW>0.f)
+        {
+            // Match point at a glance: who already delivered (public turf scores), in seat ink; a carrier now on match point pulses.
+            X+=Gap*1.5f;
+            for(const int32 MarkSeat:V.PointMarkSeats)
+            {
+                const FVector2D C(X+MarkHalf,Mid);
+                const FLinearColor Ink=MarkSeat>=0?LDBroadcast::SeatInk(uint8(MarkSeat)):LDBroadcast::Grey;
+                const float MarkAlpha=V.MatchPointSeats.Contains(MarkSeat)?Pulse:1.f;
+                P.Polygon(P.Layer+8,{C+FVector2D(0.,-MarkHalf-1.f),C+FVector2D(MarkHalf+1.f,0.),C+FVector2D(0.,MarkHalf+1.f),C+FVector2D(-MarkHalf-1.f,0.)},
+                    LDUIPaint::FFill::Solid(LDBroadcast::Ink));
+                P.Polygon(P.Layer+9,{C+FVector2D(0.,-MarkHalf),C+FVector2D(MarkHalf,0.),C+FVector2D(0.,MarkHalf),C+FVector2D(-MarkHalf,0.)},
+                    LDUIPaint::FFill::Solid(Ink),MarkAlpha);
+                X+=MarkStep;
+            }
         }
         // Inside the gate: the delivery as a thin bar along the spine's foot.
         if(V.Goal==LDHUD::ETurfGoal::Deliver&&V.OwnProgress>=0.f)
@@ -5569,7 +5626,83 @@ int32 ULDHUD::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlateRec
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_NativePaint);
     const int32 Base=Super::NativePaint(A,G,C,E,L,S,Enabled);
-    return Base+1;
+    PaintReconnectTags(G,E,Base+1);
+    return Base+2;
+}
+
+void ULDHUD::RefreshSessionNotice(const ALDPlayerController& PC)
+{
+    if(!SessionNoticePanel||!SessionNoticeText){return;}
+    UWorld* World=GetWorld();
+    const ALDGameState* Public=World?World->GetGameState<ALDGameState>():nullptr;
+    if(!World||!Public){HudSetShown(SessionNoticePanel,false,ESlateVisibility::HitTestInvisible);return;}
+    const ELDMatchPhase Phase=Public->PublicMatch.Phase;
+    const bool bInMatch=Phase==ELDMatchPhase::Rest||Phase==ELDMatchPhase::Development||Phase==ELDMatchPhase::CaptureOpen;
+    TArray<FString> Lines;
+    // The signal hint: a remote client in a running match whose Host has gone quiet. It only reads the engine's own
+    // receive clock and timeout; the initial connect and map-change timeouts are never touched.
+    bool bSilent=false;
+    if(bInMatch&&World->GetNetMode()==NM_Client)
+    {
+        const UNetDriver* Driver=World->GetNetDriver();
+        const UNetConnection* Connection=Driver?Driver->ServerConnection.Get():nullptr;
+        int32 SecondsLeft=0;
+        const double Silence=Connection&&Connection->LastReceiveRealtime>0.?FPlatformTime::Seconds()-Connection->LastReceiveRealtime:0.;
+        if(Connection&&LDMatchLifecycle::SignalHint(Silence,double(Driver->ConnectionTimeout),SecondsLeft))
+        {
+            bSilent=true;
+            Lines.Add(FString::Printf(TEXT("信号中断 · 正在重连房主 · %d 秒后断开"),SecondsLeft));
+            if(!bSignalHintLogged)
+            {
+                bSignalHintLogged=true;
+                UE_LOG(LogLDMatch,Warning,TEXT("LD_SIGNAL_HINT silence_s=%.1f timeout_s=%.1f"),Silence,double(Driver->ConnectionTimeout));
+            }
+        }
+    }
+    if(!bSilent){bSignalHintLogged=false;}
+    // 候补席: whom the bench follows now (a public focus named by the public roster) and that the next match seats it.
+    if(PC.bBenchSpectator&&Public->DemoLobby.Phase!=ELDMatchPhase::Lobby)
+    {
+        const FLDLobbyMember* Focus=PC.BenchFocus.IsValid()?Public->DemoLobby.Members.FindByPredicate([&PC](const FLDLobbyMember& Member)
+            {return Member.ContenderId==PC.BenchFocus;}):nullptr;
+        Lines.Add(Focus?FString::Printf(TEXT("候补席 · 正在跟播 %s · 下一局自动入座"),*Focus->Name)
+            :FString(TEXT("候补席 · 等待跟播 · 下一局自动入座")));
+    }
+    HudSetText(SessionNoticeText,FString::Join(Lines,TEXT("\n")));
+    HudSetShown(SessionNoticePanel,!Lines.IsEmpty(),ESlateVisibility::HitTestInvisible);
+}
+
+void ULDHUD::PaintReconnectTags(const FGeometry& G,FSlateWindowElementList& E,int32 Layer) const
+{
+    const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+    const ALDWorldViewRelay* Relay=PC?PC->LocalView():nullptr;
+    if(bFrozenForTeardown||!Relay){return;}
+    const FLDObservedFrameRead Read=Relay->ReadObservedFrame();
+    if(!Read.Frame||Read.Status!=ELDObservedViewStatus::Current){return;}
+    const FVector2D LocalSize=G.GetLocalSize();
+    int32 ViewW=0,ViewH=0;PC->GetViewportSize(ViewW,ViewH);
+    if(LocalSize.X<=1.||LocalSize.Y<=1.||ViewW<=0||ViewH<=0){return;}
+    const FVector2D ViewScale=LocalSize/FVector2D(ViewW,ViewH);
+    const FLDWorldProjector Projector(PC);
+    const FSlateFontInfo Font=LDBroadcastPaint::LabelFont(HudReconnectTagFont,true);
+    const FString ReconnectText=TEXT("重连中");
+    for(const FLDObservedUnitView& Unit:Read.Frame->Units)
+    {
+        if(Unit.Kind!=ELDObservedUnitKind::Contender||(Unit.CueFlags&LDObservation::Reconnecting)==0){continue;}
+        FVector At;
+        FVector2D Screen;
+        if(!Relay->ReadPresentedLocation(Unit.Handle,Unit.ObservationEpoch,At)
+            ||!Projector.Project(At+FVector(0.,0.,HudReconnectTagLiftCm),Screen)){continue;}
+        const FVector2D Centre=Screen*ViewScale;
+        if(Centre.ContainsNaN()||Centre.X<0.||Centre.Y<0.||Centre.X>LocalSize.X||Centre.Y>LocalSize.Y){continue;}
+        const FVector2D TextSize=LDBroadcastPaint::Measure(ReconnectText,Font);
+        const FVector2D Half(TextSize.X*.5+HudReconnectTagPadX,TextSize.Y*.5+HudReconnectTagPadY);
+        static const FSlateColorBrush TagBrush(FLinearColor::White);
+        FSlateDrawElement::MakeBox(E,Layer,G.ToPaintGeometry(FVector2f(Half*2.),FSlateLayoutTransform(FVector2f(Centre-Half))),
+            &TagBrush,ESlateDrawEffect::None,LDBroadcast::Ink.CopyWithNewOpacity(.86f));
+        FSlateDrawElement::MakeText(E,Layer+1,G.ToPaintGeometry(FVector2f(TextSize),FSlateLayoutTransform(FVector2f(Centre-TextSize*.5))),ReconnectText,Font,
+            ESlateDrawEffect::None,LDBroadcast::Gold);
+    }
 }
 
 void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,int32 Layer) const

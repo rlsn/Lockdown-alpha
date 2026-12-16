@@ -854,7 +854,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 440,
+        "reward_xp": 395,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1160,7 +1160,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 440,
+        "reward_xp": 395,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1313,7 +1313,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 440,
+        "reward_xp": 395,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1466,7 +1466,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 155,
+        "reward_xp": 140,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1925,7 +1925,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 780,
+        "reward_xp": 700,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2078,7 +2078,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 155,
+        "reward_xp": 140,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2231,7 +2231,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 780,
+        "reward_xp": 700,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2384,7 +2384,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 155,
+        "reward_xp": 140,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2996,7 +2996,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 780,
+        "reward_xp": 700,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -4288,7 +4288,7 @@
       "form": "body",
       "id": "card_live_wire",
       "native_id": 280,
-      "stat": "stat_brains",
+      "stat": "stat_thick_skin",
       "type": "element",
       "vocab": [
         "element",
@@ -4858,6 +4858,10 @@
             "numerator": 440,
             "unit": "cm"
           },
+          "max_hp_ratio": {
+            "bp": 1000,
+            "unit": "ratio"
+          },
           "op": "bag",
           "opcode": 242,
           "radius": {
@@ -4883,7 +4887,7 @@
       "form": "build",
       "id": "build_wall",
       "native_id": 313,
-      "stat": "stat_brains",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "ground"
@@ -4905,7 +4909,11 @@
             "unit": "ms"
           },
           "op": "shield",
-          "opcode": 2
+          "opcode": 2,
+          "resist_ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
         },
         {
           "distance": {
@@ -5188,7 +5196,7 @@
       "form": "build",
       "id": "build_drain",
       "native_id": 321,
-      "stat": "stat_brains",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "momentum",
@@ -5323,7 +5331,7 @@
       "form": "build",
       "id": "build_rot",
       "native_id": 325,
-      "stat": "stat_brains",
+      "stat": "stat_physique",
       "type": "element",
       "vocab": [
         "element",
@@ -6230,7 +6238,7 @@
       "form": "build",
       "id": "build_turf",
       "native_id": 358,
-      "stat": "stat_brains",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "ground",
@@ -6350,7 +6358,7 @@
       "form": "build",
       "id": "build_bulldozer",
       "native_id": 361,
-      "stat": "stat_agility",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "area",
@@ -6454,7 +6462,7 @@
       "requires": [
         "zone"
       ],
-      "stat": "stat_brains",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "ground"
@@ -6504,7 +6512,7 @@
       "form": "build",
       "id": "build_all_in",
       "native_id": 367,
-      "stat": "stat_brains",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "momentum"
@@ -6781,6 +6789,26 @@
           "opcode": 312
         },
         {
+          "ap_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 0,
+            "unit": "hp"
+          },
+          "duration": {
+            "ms": 2500,
+            "unit": "ms"
+          },
+          "op": "shield",
+          "opcode": 2,
+          "resist_ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          }
+        },
+        {
           "cooldown": {
             "ms": 3500,
             "unit": "ms"
@@ -6793,11 +6821,12 @@
       "form": "build",
       "id": "build_leash",
       "native_id": 380,
-      "stat": "stat_brains",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "skill_hit",
-        "control"
+        "control",
+        "shield"
       ]
     },
     {
@@ -6900,7 +6929,7 @@
       "form": "build",
       "id": "build_demolish",
       "native_id": 386,
-      "stat": "stat_brains",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -6977,7 +7006,7 @@
       "form": "build",
       "id": "build_leap",
       "native_id": 388,
-      "stat": "stat_agility",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "dash",
@@ -7160,7 +7189,7 @@
       "form": "build",
       "id": "build_charge",
       "native_id": 394,
-      "stat": "stat_agility",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -7195,6 +7224,10 @@
             "unit": "cm"
           },
           "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "resist_ratio": {
             "bp": 5000,
             "unit": "ratio"
           }
@@ -7451,7 +7484,11 @@
             "unit": "ms"
           },
           "op": "shield",
-          "opcode": 2
+          "opcode": 2,
+          "resist_ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          }
         },
         {
           "op": "shield_damage",
@@ -7859,6 +7896,19 @@
           "opcode": 54
         },
         {
+          "distance": {
+            "denominator": 1,
+            "numerator": 200,
+            "unit": "cm"
+          },
+          "duration": {
+            "ms": 200,
+            "unit": "ms"
+          },
+          "op": "knockback",
+          "opcode": 40
+        },
+        {
           "cooldown": {
             "ms": 1500,
             "unit": "ms"
@@ -7870,11 +7920,12 @@
       "form": "build",
       "id": "build_no_loitering",
       "native_id": 418,
-      "stat": "stat_brains",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "area",
-        "ground"
+        "ground",
+        "knockback"
       ]
     },
     {
@@ -8280,7 +8331,7 @@
     {
       "description_key": "build_guard.description",
       "description_text": "得护盾；被选手打破就推开周围敌人。",
-      "detail_text": "护盾没被打破，就返还冷却。",
+      "detail_text": "护盾没被打破，就返还冷却；盾量还吃你的抗性。",
       "icon_id": "icon_build_guard",
       "id": "build_guard",
       "name_key": "build_guard.name",
@@ -8367,7 +8418,8 @@
     },
     {
       "description_key": "build_leash.description",
-      "description_text": "命中就和第一个打中的目标拴在一起。",
+      "description_text": "命中拴住第一个目标，你得一层护盾。",
+      "detail_text": "这层护盾按你的抗性给。",
       "icon_id": "icon_build_leash",
       "id": "build_leash",
       "name_key": "build_leash.name",
@@ -8432,11 +8484,11 @@
     },
     {
       "description_key": "build_no_loitering.description",
-      "description_text": "留下一片会伤人的区域。",
+      "description_text": "撞退目标，原地留一片伤人的区域。",
       "icon_id": "icon_build_no_loitering",
       "id": "build_no_loitering",
       "name_key": "build_no_loitering.name",
-      "name_text": "别站这儿",
+      "name_text": "沉肩闷撞",
       "namespace": "DemoContent"
     },
     {
@@ -8556,6 +8608,7 @@
     {
       "description_key": "build_shield_store.description",
       "description_text": "本招效果存进护盾；盾一破就在你身边炸开。",
+      "detail_text": "没盾可存时给的保底盾也吃你的抗性。",
       "icon_id": "icon_build_shield_store",
       "id": "build_shield_store",
       "name_key": "build_shield_store.name",
@@ -8565,6 +8618,7 @@
     {
       "description_key": "build_shield_strike.description",
       "description_text": "释放得护盾；命中按当前护盾加伤，盾不扣。",
+      "detail_text": "护盾的量还吃你的抗性。",
       "icon_id": "icon_build_shield_strike",
       "id": "build_shield_strike",
       "name_key": "build_shield_strike.name",
@@ -8720,6 +8774,7 @@
     {
       "description_key": "build_wall.description",
       "description_text": "立一堵墙；到时或被打破就炸开本招效果。",
+      "detail_text": "墙的生命另加你最大生命的一成。",
       "icon_id": "icon_build_wall",
       "id": "build_wall",
       "name_key": "build_wall.name",
@@ -9661,7 +9716,7 @@
     },
     {
       "description_key": "recipe_inferno.description",
-      "description_text": "别站这儿的区烧起来：待在里面每跳挂一层灼烧。",
+      "description_text": "沉肩闷撞的区烧起来：待在里面每跳挂一层灼烧。",
       "icon_id": "icon_recipe_inferno",
       "id": "recipe_inferno",
       "name_key": "recipe_inferno.name",
@@ -9714,6 +9769,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_night_market.description",
+      "description_text": "墙立着时，墙边一圈挤满人，走不快。",
+      "icon_id": "icon_recipe_night_market",
+      "id": "recipe_night_market",
+      "name_key": "recipe_night_market.name",
+      "name_text": "封街夜市",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_pickpocket.description",
       "description_text": "命中的敌人减速一段时间，拴着跑不掉。",
       "icon_id": "icon_recipe_pickpocket",
@@ -9729,6 +9793,24 @@
       "id": "recipe_pitfall",
       "name_key": "recipe_pitfall.name",
       "name_text": "陷坑",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_rotten_fist.description",
+      "description_text": "这一拳砸得人骨头发软，晕一下。",
+      "icon_id": "icon_recipe_rotten_fist",
+      "id": "recipe_rotten_fist",
+      "name_key": "recipe_rotten_fist.name",
+      "name_text": "腐骨重拳",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_shakedown.description",
+      "description_text": "拴住人以后一阵子，谁也推不动你。",
+      "icon_id": "icon_recipe_shakedown",
+      "id": "recipe_shakedown",
+      "name_key": "recipe_shakedown.name",
+      "name_text": "街头讹人",
       "namespace": "DemoContent"
     },
     {
@@ -9765,6 +9847,15 @@
       "id": "recipe_switcheroo",
       "name_key": "recipe_switcheroo.name",
       "name_text": "调包",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_thorn_ball.description",
+      "description_text": "挨直接打时，多反弹一截伤害。",
+      "icon_id": "icon_recipe_thorn_ball",
+      "id": "recipe_thorn_ball",
+      "name_key": "recipe_thorn_ball.name",
+      "name_text": "滚刀刺猬",
       "namespace": "DemoContent"
     },
     {
@@ -11261,6 +11352,10 @@
       "ms": 90000,
       "unit": "ms"
     },
+    "LIFE.DisconnectSettleSec": {
+      "ms": 3000,
+      "unit": "ms"
+    },
     "LIFE.ProtectionSec": {
       "ms": 3000,
       "unit": "ms"
@@ -11292,6 +11387,14 @@
         "unit": "ms"
       }
     ],
+    "MATCH.RematchCountdownSec": {
+      "ms": 15000,
+      "unit": "ms"
+    },
+    "MATCH.RematchExtendSec": {
+      "ms": 10000,
+      "unit": "ms"
+    },
     "MATCH.WinnerMomentSec": {
       "ms": 4000,
       "unit": "ms"
@@ -11573,6 +11676,57 @@
       "numerator": 357,
       "unit": "cm"
     },
+    "PROP.BridgeClearWidthCm": {
+      "denominator": 1,
+      "numerator": 500,
+      "unit": "cm"
+    },
+    "PROP.CaptureClearCm": {
+      "denominator": 1,
+      "numerator": 900,
+      "unit": "cm"
+    },
+    "PROP.CoolerIceRadiusCm": {
+      "denominator": 1,
+      "numerator": 300,
+      "unit": "cm"
+    },
+    "PROP.CoolerIceSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
+    "PROP.CoolerOrbMomentum": {
+      "p2": 2000,
+      "unit": "momentum"
+    },
+    "PROP.DeliveryClearCm": {
+      "denominator": 1,
+      "numerator": 600,
+      "unit": "cm"
+    },
+    "PROP.HydrantPuddleSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
+    "PROP.HydrantWetRadiusCm": {
+      "denominator": 1,
+      "numerator": 250,
+      "unit": "cm"
+    },
+    "PROP.OverloadBurnStacks": 1,
+    "PROP.OverloadFuseSec": {
+      "ms": 650,
+      "unit": "ms"
+    },
+    "PROP.OverloadRadiusCm": {
+      "denominator": 1,
+      "numerator": 300,
+      "unit": "cm"
+    },
+    "PROP.PushThroughKeep": {
+      "bp": 7000,
+      "unit": "ratio"
+    },
     "REGEN.OutOfCombatDelaySec": {
       "ms": 5000,
       "unit": "ms"
@@ -11655,8 +11809,8 @@
       "bp": 1200,
       "unit": "ratio"
     },
-    "REWARD.PlayerXP.Base": 65,
-    "REWARD.PlayerXP.PerLevel": 19,
+    "REWARD.PlayerXP.Base": 75,
+    "REWARD.PlayerXP.PerLevel": 22,
     "RUNE.AncientDrop": {
       "bp": 3200,
       "unit": "ratio"
@@ -13044,6 +13198,133 @@
         }
       ],
       "id": "recipe_bulwark"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_wall",
+          "copies": 1
+        },
+        {
+          "card": "build_shove_through",
+          "copies": 1
+        }
+      ],
+      "delivery": "GroundPoint",
+      "effects": [
+        {
+          "count": 12,
+          "delay": {
+            "ms": 0,
+            "unit": "ms"
+          },
+          "duration": {
+            "ms": 6000,
+            "unit": "ms"
+          },
+          "interval": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "op": "zone",
+          "opcode": 50,
+          "radius": {
+            "denominator": 1,
+            "numerator": 220,
+            "unit": "cm"
+          }
+        },
+        {
+          "duration": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "interval": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "op": "zone_slow",
+          "opcode": 52,
+          "ratio": {
+            "bp": 3500,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_night_market",
+      "layer_card": "build_wall"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_rot",
+          "copies": 1
+        },
+        {
+          "card": "build_tonnage",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "duration": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "op": "stun",
+          "opcode": 21
+        }
+      ],
+      "id": "recipe_rotten_fist"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_leash",
+          "copies": 1
+        },
+        {
+          "card": "build_guard",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "duration": {
+            "ms": 2500,
+            "unit": "ms"
+          },
+          "op": "displace_resist",
+          "opcode": 298
+        }
+      ],
+      "id": "recipe_shakedown"
+    },
+    {
+      "cards": [
+        {
+          "card": "card_live_wire",
+          "copies": 1
+        },
+        {
+          "card": "card_spiky_hide",
+          "copies": 1
+        }
+      ],
+      "delivery": "body",
+      "effects": [
+        {
+          "op": "thorns",
+          "opcode": 24,
+          "ratio": {
+            "bp": 1500,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_thorn_ball"
     }
   ],
   "stats": [

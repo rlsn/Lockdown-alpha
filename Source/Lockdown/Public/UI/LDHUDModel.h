@@ -21,6 +21,7 @@ struct FCollisionShape;
 struct FLDAttributeProjection;
 struct FLDProjectedAttributes;
 struct FLDDemoContentDefinitions;
+struct FLDBuildPin;
 struct FLDDeathRecapView;
 struct FLDTimelineView;
 struct FLDDamageSummaryView;
@@ -343,8 +344,9 @@ namespace LDHUD
     inline constexpr double DailyResultCentreSec=4.;
     LOCKDOWN_API EDailyResultPlace DailyResultPlace(bool bRest,bool bVoteOpen,ELDDailyModifier Result,double ShownForSec,bool bBuildOpen);
     // The open arena's own line under the top centre while the own foot stands in the circle: "擂台：你 120 伤害 · 第 1 名",
-    // alone "擂台：圈内无对手，不计分"; empty outside the circle or any open arena.
-    LOCKDOWN_API FString ArenaLine(const FLDOwnerPacingView& Pacing);
+    // alone "擂台：圈内无对手，不计分"; empty outside the circle, outside the field, in the final field and whenever the F2 cage
+    // arena is not open (Phase 4 A1).
+    LOCKDOWN_API FString ArenaLine(const FLDPublicMatchView& Public,const FLDOwnerPacingView& Pacing);
     // FL-06 field site plates (world labels): each names what it is and the attribute points it pays (from content), or
     // instead the one state the player cannot read off the world: the own protected foot in an open circle (保护中不算), a
     // contested mini flag (争抢中 · 暂停) or the own locker channel (你在开). Points come from content; none without it.
@@ -689,6 +691,9 @@ namespace LDHUD
         float GoalRadiusCm=0.f;
         // The seats one delivery from the win that carry the emblem now (their plates glow gold).
         TArray<int32> MatchPointSeats;
+        // Phase 4 A2: every contender with at least one delivered emblem (public turf scores), in roster order; the spine's
+        // right end draws a compact seat-ink ◆ for each so the match point reads without Tab.
+        TArray<int32> PointMarkSeats;
         // Phase 2F: the carried emblem's sonar pulse as the strip reads it (Intercept: the next pulse or the live exposure;
         // Deliver: the own exposure and overheat), and whether the own carry overheated.
         FString Sonar;
@@ -1471,6 +1476,15 @@ namespace LDHUD
     };
     LOCKDOWN_API FRecipeHint RecipeOneAway(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Delivery,TConstArrayView<FName> Cards,
         TConstArrayView<ELDDemoElement> Elements={});
+    // P4-A body recipes (FLDDemoRecipeDefinition::bBody) on a body card's hover, in the skill recipe hint's words: "配方：<名>"
+    // when the body cards Body (copies repeated, Elements as in LDSkillCraft::MatchBodyRecipe) complete a body recipe using Card,
+    // else "还差一张凑成 <名>" for a body recipe using Card that they are one copy short of (LDSkillCraft::BodyRecipeMissing);
+    // empty otherwise.
+    LOCKDOWN_API FString BodyRecipeLine(const FLDDemoContentDefinitions& Content,FName Card,TConstArrayView<FName> Body,
+        TConstArrayView<ELDDemoElement> Elements={});
+    // P4-C Build Pin C1: the hover line of a card the local pin names while a plain pick of it goes to the pinned slot
+    // (bPinnedPick: LDBuildRing::FOption/FCard::bPinned); empty otherwise. Local text only; nothing is sent.
+    LOCKDOWN_API FString PinHoverLine(const FLDBuildPin* Pin,FName Card,bool bPinnedPick);
     // bNonAttack: the slot is set to 非攻击 (CraftTerms); the target line says so and no damage line shows. Release: as in
     // CraftTerms (the numbers then are a release's now).
     LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
@@ -1650,7 +1664,9 @@ namespace LDHUD
     LOCKDOWN_API FString FormulaMarkup(const FString& Text,const TCHAR* PlainTag=nullptr);
     // A formula line broken to fit MaxWidth (Measure gives a piece's width): only in front of a " + ", " = ", " × ", " · " or
     // " → " or after a full-width comma, never inside an attribute run (FormulaRuns), so a figure like "(150)" never stands
-    // alone. Continuation lines keep the line's indent and two more spaces. A piece no break can shorten stays whole.
+    // alone. Continuation lines keep the line's indent and two more spaces. Phase 4 A3: a piece no term break can shorten
+    // takes a soft break (after a full-width colon or 、, else between two CJK characters, else at a space; never inside an
+    // attribute run or before closing punctuation); only a piece that is one unbreakable run stays whole.
     LOCKDOWN_API TArray<FString> WrapFormulaLine(const FString& Line,float MaxWidth,TFunctionRef<float(const FString&)> Measure);
     // What a skill popup formula line is, for its ink: the plain grey, a section head, a card's own factor, a release-time
     // growth, the temporary part and what it becomes once it ends, a cost.

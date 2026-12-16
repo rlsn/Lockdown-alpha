@@ -85,15 +85,12 @@ bool ALDGameMode::AdmitRoomMember(ALDPlayerController* Controller, FString& Reas
     Reason.Reset();
     if (!Controller || !IsDemoRoom() || !MatchContext.IsValid())
     {
-        Reason = TEXT("The Demo room has not completed entry validation.");
+        Reason = LDDemoEntry::MakeJoinRefusal(LDDemoEntry::JoinRefusal::RoomNotReady, TEXT("房间还没完成进入检查，请稍后再加入。"));
         return false;
     }
-    if (MatchPhase != ELDMatchPhase::Lobby)
-    {
-        Reason = LDDemoEntry::MakeJoinRefusal(LDDemoEntry::JoinRefusal::MatchAlreadyStarted,
-            TEXT("The match has already started. Mid-match joining and reconnecting are not supported."));
-        return false;
-    }
+    // P4-B 候补席: a started match takes a late friend onto the bench (bodiless, following one public focus) instead of
+    // turning it away; the next return to the room seats it.
+    if (MatchPhase != ELDMatchPhase::Lobby) { return AdmitBenchMember(Controller, Reason); }
     if (Contenders.Contains(Controller)) { return true; }
     if (bRoomTravelPending || (bPracticeRoomSelected && Contenders.Num() >= LDMatchLifecycle::VFXMaxPlayers))
     {
@@ -109,7 +106,7 @@ bool ALDGameMode::AdmitRoomMember(ALDPlayerController* Controller, FString& Reas
     }
     if (!bFromRoomTravel && !LobbyHost.IsValid() && !Controller->IsLocalController())
     {
-        Reason = TEXT("The Listen Host has not joined the room yet.");
+        Reason = LDDemoEntry::MakeJoinRefusal(LDDemoEntry::JoinRefusal::RoomNotReady, TEXT("房主还没进入房间，请稍后再加入。"));
         return false;
     }
     // InitNewPlayer applied the validated ?LDName= or the explicit default; a fixture without a name takes the
@@ -119,7 +116,7 @@ bool ALDGameMode::AdmitRoomMember(ALDPlayerController* Controller, FString& Reas
     else if (FString NameError; !ULDControlSettings::ValidatePlayerName(Name, NameError))
     {
         Reason = LDDemoEntry::MakeJoinRefusal(LDDemoEntry::JoinRefusal::InvalidName,
-            *(TEXT("the contender name is not a chosen Demo name: ") + NameError));
+            *(TEXT("名字不是在主菜单里选定的名字：") + NameError));
         return false;
     }
     if (!AdvanceRoster(Reason)) { return false; }
@@ -145,6 +142,205 @@ bool ALDGameMode::AdmitRoomMember(ALDPlayerController* Controller, FString& Reas
     Added.ReconnectTicket=FGuid::NewGuid();
     Controller->ClientReconnectTicket(Added.ReconnectTicket);
     return true;
+}
+
+int32 ALDGameMode::SeatedHumans() const
+{
+    int32 Humans = 0;
+    for (const auto& Pair : Contenders)
+    {
+        if (Pair.Value.Kind == ELDContenderKind::Human && !Pair.Value.bLeft) { ++Humans; }
+    }
+    return Humans;
+}
+
+bool ALDGameMode::CanAdmitBench(const TCHAR*& OutCode, FString& OutReason) const
+{
+    OutCode = LDDemoEntry::JoinRefusal::MatchAlreadyStarted;
+    OutReason.Reset();
+    if (IsVFXTestMode() || bPracticeRoomSelected || bRoomTravelPending)
+    {
+        OutReason = TEXT("大家正在测试场里，请等房主回到房间后再加入。");
+        return false;
+    }
+    const bool bAroundMatch = MatchPhase == ELDMatchPhase::Starting || MatchPhase == ELDMatchPhase::Rest
+        || MatchPhase == ELDMatchPhase::Development || MatchPhase == ELDMatchPhase::CaptureOpen || MatchPhase == ELDMatchPhase::Results;
+    if (!bAroundMatch)
+    {
+        OutReason = TEXT("房间正在切换对局，请稍后再加入。");
+        return false;
+    }
+    if (!LobbyHost.IsValid())
+    {
+        OutCode = LDDemoEntry::JoinRefusal::RoomNotReady;
+        OutReason = TEXT("房主已不在房间里。");
+        return false;
+    }
+    if (!LDMatchLifecycle::BenchHasRoom(SeatedHumans(), Bench.Num()))
+    {
+        OutCode = LDDemoEntry::JoinRefusal::RoomFull;
+        OutReason = FString::Printf(TEXT("房间的 %d 个位置已满（含候补席）。"), LDMatchLifecycle::MaxContenders);
+        return false;
+    }
+    return true;
+}
+
+bool ALDGameMode::AdmitBenchMember(ALDPlayerController* Controller, FString& Reason)
+{
+    Reason.Reset();
+    if (!Controller) { return false; }
+    if (Bench.Contains(Controller)) { return true; }
+    // A contender of this match (a parked seat being resumed) is never a bench spectator.
+    if (Contenders.Contains(Controller))
+    {
+        Reason = LDDemoEntry::MakeJoinRefusal(LDDemoEntry::JoinRefusal::MatchAlreadyStarted, TEXT("这个连接已经是本局参赛者。"));
+        return false;
+    }
+    const TCHAR* Code = nullptr;
+    FString Why;
+    if (!CanAdmitBench(Code, Why))
+    {
+        Reason = LDDemoEntry::MakeJoinRefusal(Code, *Why);
+        return false;
+    }
+    FString Name = Controller->PlayerState ? Controller->PlayerState->GetPlayerName() : FString();
+    if (Name.IsEmpty()) { Name = LDMatchLifecycle::DefaultContenderName; }
+    else if (FString NameError; !ULDControlSettings::ValidatePlayerName(Name, NameError))
+    {
+        Reason = LDDemoEntry::MakeJoinRefusal(LDDemoEntry::JoinRefusal::InvalidName,
+            *(TEXT("名字不是在主菜单里选定的名字：") + NameError));
+        return false;
+    }
+    FLDBenchRecord& Added = Bench.Add(Controller);
+    Added.Name = Name;
+    Added.Order = ++NextBenchOrder;
+    Controller->bBenchSpectator = true;
+    Controller->BenchFocus.Invalidate();
+    // The bench reads this match's public clock and results like a seat would; it never has a life or a build.
+    Controller->OwnerState = FLDOwnerState();
+    Controller->OwnerState.Match = MatchContext.Generation;
+    Controller->OwnerState.Revision = 1;
+    Controller->ForceNetUpdate();
+    UE_LOG(LogLDMatch, Display, TEXT("LD_DEMO_BENCH_ADMITTED name=%s generation=%u phase=%s bench=%d seated=%d"), *LDLog::Quote(Name),
+        MatchContext.Generation, *LDLog::EnumName(MatchPhase), Bench.Num(), SeatedHumans());
+    return true;
+}
+
+bool ALDGameMode::IsBenchViewer(const ALDPlayerController* Controller) const
+{
+    return Controller && Bench.Contains(TWeakObjectPtr<ALDPlayerController>(const_cast<ALDPlayerController*>(Controller)));
+}
+
+void ALDGameMode::ReadBenchViewers(TArray<ALDPlayerController*>& Out) const
+{
+    Out.Reset();
+    TArray<TPair<uint64, ALDPlayerController*>> Ordered;
+    for (const auto& Pair : Bench)
+    {
+        if (ALDPlayerController* Viewer = Pair.Key.Get()) { Ordered.Emplace(Pair.Value.Order, Viewer); }
+    }
+    Ordered.Sort([](const TPair<uint64, ALDPlayerController*>& A, const TPair<uint64, ALDPlayerController*>& B) { return A.Key < B.Key; });
+    for (const TPair<uint64, ALDPlayerController*>& Entry : Ordered) { Out.Add(Entry.Value); }
+}
+
+FGuid ALDGameMode::ReadBenchFocus() const
+{
+    if (!IsGameplayWriteOpen(MatchContext)) { return FGuid(); }
+    const auto Alive = [this](const FGuid& Id)
+    {
+        const FLDLifeRecord* Life = Id.IsValid() ? Lives.Find(Id) : nullptr;
+        return Life && Life->Kind == ELDVictimKind::Contender && Life->Phase == ELDLifePhase::Alive && IsMemberPresent(Id)
+            && !IsContenderParked(Id);
+    };
+    // Only foci the room already sees: the carriers are public on the turf bar and the box marker, the leader on 上热搜.
+    for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
+    {
+        if (Emblem.IsCarried() && Alive(Emblem.Carrier)) { return Emblem.Carrier; }
+    }
+    if (Escort.IsRunning())
+    {
+        for (const FLDEmblem& Box : Escort.Rush.GetEmblems())
+        {
+            if (Box.IsCarried() && Alive(Box.Carrier)) { return Box.Carrier; }
+        }
+    }
+    if (Alive(LeaderNotice.Leader)) { return LeaderNotice.Leader; }
+    const FLDContenderRecord* Host = LobbyHost.IsValid() ? Contenders.Find(LobbyHost) : nullptr;
+    return Host ? Host->Session : FGuid();
+}
+
+void ALDGameMode::SeatBenchMembers()
+{
+    if (MatchPhase != ELDMatchPhase::Lobby || Bench.IsEmpty()) { return; }
+    TArray<ALDPlayerController*> Waiting;
+    ReadBenchViewers(Waiting);
+    Bench.Reset();
+    for (ALDPlayerController* Viewer : Waiting)
+    {
+        Viewer->bBenchSpectator = false;
+        Viewer->BenchFocus.Invalidate();
+        Viewer->ForceNetUpdate();
+        // The late friend takes an AI opponent's place, so the room's line-up keeps its size.
+        if (!LobbyAISlots.IsEmpty())
+        {
+            FString Detail;
+            if (AdvanceRoster(Detail, false)) { PreviousLobbyAI.Remove(LobbyAISlots.Pop()); }
+            else { UE_LOG(LogLDMatch, Warning, TEXT("LD_DEMO_BENCH_AI_KEPT %s"), *Detail); }
+        }
+        FString Reason;
+        if (AdmitRoomMember(Viewer, Reason))
+        {
+            UE_LOG(LogLDMatch, Display, TEXT("LD_DEMO_BENCH_SEATED generation=%u ai=%d"), MatchContext.Generation, LobbyAISlots.Num());
+            continue;
+        }
+        UE_LOG(LogLDMatch, Warning, TEXT("LD_DEMO_BENCH_SEAT_REJECTED %s"), *Reason);
+        if (!GameSession || !GameSession->KickPlayer(Viewer, FText::FromString(Reason))) { Viewer->Destroy(); }
+    }
+}
+
+bool ALDGameMode::IsContenderDisconnected(const FGuid& ContenderId) const
+{
+    for (const auto& Pair : Contenders)
+    {
+        if (Pair.Value.Session == ContenderId) { return Pair.Value.Kind == ELDContenderKind::Human && Pair.Value.bDisconnected && !Pair.Value.bLeft; }
+    }
+    return false;
+}
+
+bool ALDGameMode::IsContenderParked(const FGuid& ContenderId) const
+{
+    const int64* At = ParkAtMs.Find(ContenderId);
+    const FLDLifeRecord* Life = At ? Lives.Find(ContenderId) : nullptr;
+    return Life && Life->Kind == ELDVictimKind::Contender && Life->Phase == ELDLifePhase::Alive && AuthorityNowMs >= *At;
+}
+
+int64 ALDGameMode::DisconnectSettleMs() const
+{
+    return DemoContent ? FMath::Max<int64>(0, DemoContent->Get().Parameters.DisconnectSettleMs) : 0;
+}
+
+void ALDGameMode::BeginDisconnectPark(const FGuid& ContenderId)
+{
+    if (!IsGameplayWriteOpen(MatchContext)) { return; }
+    // For the window the body stays a normal target (a pulled plug never escapes a losing fight); the carried emblem drops
+    // at the next boundary (StepTurfRush) and the spray stops counting at once.
+    int64 At = 0;
+    FString Error;
+    if (!LDMatchLifecycle::AddDurationMs(AuthorityNowMs, DisconnectSettleMs(), At, Error)) { At = MAX_int64; }
+    ParkAtMs.Add(ContenderId, At);
+    QueueCapturePresence(ContenderId, false);
+    UE_LOG(LogLDMatch, Display, TEXT("LD_MEMBER_PARK_PENDING contender=%s at_ms=%lld park_at_ms=%lld"), *LDLog::Id(ContenderId), AuthorityNowMs, At);
+}
+
+void ALDGameMode::EndDisconnectPark(const FGuid& ContenderId)
+{
+    const bool bWasParked = IsContenderParked(ContenderId);
+    if (!ParkAtMs.Remove(ContenderId)) { return; }
+    // Resumed in place: Combat thaws the body at the next RespawnsAndWorld boundary with nothing accrued (no heal, no
+    // momentum) while its cooldowns kept running; the spray counts the body where it physically stands again.
+    if (const FLDCaptureTrack* Track = CaptureTracks.Find(ContenderId)) { QueueCapturePresence(ContenderId, Track->bInside); }
+    UE_LOG(LogLDMatch, Display, TEXT("LD_MEMBER_PARK_ENDED contender=%s at_ms=%lld parked=%d"), *LDLog::Id(ContenderId), AuthorityNowMs,
+        bWasParked ? 1 : 0);
 }
 
 int32 ALDGameMode::GetNumPlayers()
@@ -248,6 +444,7 @@ bool ALDGameMode::ParkDisconnectedMember(ALDPlayerController& Controller,FString
     UGameplayStatics::FinishSpawningActor(Parked,FTransform::Identity);
     if(Pawn){Parked->Possess(Pawn);}
     if(Vision){Vision->UnregisterObserver(Id);}
+    BeginDisconnectPark(Id);
     SyncOwner(Parked);
     NotifySeatDeparture(*Parked, true);
     PublishLobby();
@@ -301,6 +498,7 @@ bool ALDGameMode::ResumeRoomMember(ALDPlayerController& Controller,const FGuid& 
     if(Pawn){Controller.Possess(Pawn);}
     if(FTimerHandle* Handle=PendingReconnects.Find(&Controller)){GetWorldTimerManager().ClearTimer(*Handle);}
     PendingReconnects.Remove(&Controller);
+    EndDisconnectPark(Id);
     if(Vision&&!Vision->RegisterObserver(Id,&Controller,Error))
     {FaultAuthority(Error);Previous->Destroy();return Reject(TEXT("无法恢复：本局观察通道未能重建。"));}
     Controller.ClientRestoreRequestCursors(MatchContext.Generation,BuildNext,BuildPending,DevNext,DevPending,
@@ -319,6 +517,13 @@ bool ALDGameMode::ResumeRoomMember(ALDPlayerController& Controller,const FGuid& 
 void ALDGameMode::LeaveRoomMember(ALDPlayerController& Controller)
 {
     const FLDContenderRecord* Record=Contenders.Find(&Controller);
+    // A bench spectator holds no seat: leaving only returns it to the frontend (Logout drops its bench place).
+    if(!Record&&IsBenchViewer(&Controller))
+    {
+        Controller.bExplicitRoomLeave=true;
+        Controller.ClientDemoRoomClosed(MatchContext.Generation,FString());
+        return;
+    }
     if(!Record||Record->Kind!=ELDContenderKind::Human)
     {Controller.ClientWasKicked(FText::FromString(TEXT("这个连接不是房间成员。")));return;}
     Controller.bExplicitRoomLeave=true;
@@ -411,8 +616,20 @@ FLDLobbyView ALDGameMode::ReadLobby() const
             if (Record.Kind != ELDContenderKind::Human || Record.bDisconnected || !IsMemberPresent(Record.Session)) { continue; }
             ++View.RematchHumans;
             if (RematchVotes.Contains(Record.Session)) { View.RematchVotes.Add(Record.Session); }
+            if (RematchExtenders.Contains(Record.Session)) { View.RematchExtended.Add(Record.Session); }
         }
         View.RematchVotes.Sort();
+        View.RematchExtended.Sort();
+        View.RematchReturnAt = RematchReturnAt;
+    }
+    if (MatchPhase != ELDMatchPhase::Lobby)
+    {
+        TArray<ALDPlayerController*> Waiting;
+        ReadBenchViewers(Waiting);
+        for (ALDPlayerController* Viewer : Waiting)
+        {
+            if (const FLDBenchRecord* Record = Bench.Find(Viewer)) { View.Bench.Add(Record->Name); }
+        }
     }
     if (const auto* Practice = Cast<ALDVFXTestGameMode>(this))
     {
@@ -428,6 +645,8 @@ FLDLobbyView ALDGameMode::ReadLobby() const
 
 void ALDGameMode::PublishLobby()
 {
+    // The automatic return follows the votes this publication carries.
+    RefreshRematchCountdown();
     if (LobbyPublicRevision == MAX_uint64)
     {
         MatchPhase = ELDMatchPhase::Faulted;
@@ -470,36 +689,91 @@ void ALDGameMode::OpenRematch()
 
 void ALDGameMode::ClearRematch()
 {
-    if (GetWorld()) { GetWorldTimerManager().ClearTimer(RematchVoteTimer); }
+    if (GetWorld())
+    {
+        GetWorldTimerManager().ClearTimer(RematchVoteTimer);
+        GetWorldTimerManager().ClearTimer(RematchCountdownTimer);
+    }
     RematchVotes.Reset();
+    RematchExtenders.Reset();
+    RematchReturnAt = 0;
     WinnerMomentEndsAt = 0;
 }
 
-bool ALDGameMode::RematchAgreed() const
+void ALDGameMode::CountRematch(int32& OutHumans, int32& OutVotes) const
 {
-    int32 Humans = 0;
+    OutHumans = OutVotes = 0;
     for (const auto& Pair : Contenders)
     {
         const FLDContenderRecord& Record = Pair.Value;
         if (Record.Kind != ELDContenderKind::Human || Record.bDisconnected || !IsMemberPresent(Record.Session)) { continue; }
-        if (!RematchVotes.Contains(Record.Session)) { return false; }
-        ++Humans;
+        ++OutHumans;
+        OutVotes += RematchVotes.Contains(Record.Session) ? 1 : 0;
     }
-    return Humans > 0;
+}
+
+bool ALDGameMode::RematchAgreed() const
+{
+    int32 Humans = 0, Votes = 0;
+    CountRematch(Humans, Votes);
+    return Humans > 0 && Votes == Humans;
+}
+
+void ALDGameMode::RefreshRematchCountdown()
+{
+    if (MatchPhase != ELDMatchPhase::Results || !GetWorld() || IsVFXTestMode()) { return; }
+    int32 Humans = 0, Votes = 0;
+    CountRematch(Humans, Votes);
+    const int64 CountdownMs = DemoContent ? DemoContent->Get().Parameters.RematchCountdownMs : 0;
+    if (!LDMatchLifecycle::RematchMajority(Votes, Humans) || CountdownMs <= 0)
+    {
+        // A withdrawn vote or a leaving voter ends the count; a later majority starts a new one (each 等我十秒 stays used).
+        if (RematchReturnAt > 0)
+        {
+            GetWorldTimerManager().ClearTimer(RematchCountdownTimer);
+            RematchReturnAt = 0;
+            UE_LOG(LogLDMatch, Display, TEXT("LD_REMATCH_COUNTDOWN_OFF generation=%u votes=%d humans=%d"), MatchContext.Generation, Votes, Humans);
+        }
+        return;
+    }
+    if (RematchReturnAt > 0) { return; }
+    // The count runs on the results page itself, after the winner moment.
+    RematchReturnAt = FMath::Max(GetWorld()->GetTimeSeconds(), WinnerMomentEndsAt) + double(CountdownMs) / 1000.;
+    ScheduleRematchCountdown();
+    UE_LOG(LogLDMatch, Display, TEXT("LD_REMATCH_COUNTDOWN_ON generation=%u votes=%d humans=%d return_at=%.3f"), MatchContext.Generation, Votes,
+        Humans, RematchReturnAt);
+}
+
+void ALDGameMode::ScheduleRematchCountdown()
+{
+    if (!GetWorld() || RematchReturnAt <= 0) { return; }
+    const float Delay = float(FMath::Max(.001, RematchReturnAt - GetWorld()->GetTimeSeconds()));
+    GetWorldTimerManager().SetTimer(RematchCountdownTimer,
+        FTimerDelegate::CreateUObject(this, &ALDGameMode::ReturnForRematch, ResultView.ResultId), Delay, false);
+}
+
+bool ALDGameMode::RematchCountdownDue() const
+{
+    int32 Humans = 0, Votes = 0;
+    CountRematch(Humans, Votes);
+    // A timer may fire a hair before its float deadline: the millisecond tolerance only absorbs that rounding.
+    return RematchReturnAt > 0 && GetWorld() && GetWorld()->GetTimeSeconds() + .001 >= RematchReturnAt
+        && LDMatchLifecycle::RematchMajority(Votes, Humans);
 }
 
 void ALDGameMode::ReturnForRematch(FGuid Result)
 {
     // An older result, a room already leaving, a closed room or a vote withdrawn since never acts.
     if (MatchPhase != ELDMatchPhase::Results || !Result.IsValid() || ResultView.ResultId != Result || bRoomTravelPending) { return; }
-    if (!RematchAgreed()) { return; }
+    const bool bAgreed = RematchAgreed();
+    if (!bAgreed && !RematchCountdownDue()) { return; }
     FString Error;
     if (!RetireMatch(false, Error))
     {
         FaultAuthority(Error);
         return;
     }
-    UE_LOG(LogLDMatch, Display, TEXT("LD_REMATCH_RETURN generation=%u cause=votes"), MatchContext.Generation);
+    UE_LOG(LogLDMatch, Display, TEXT("LD_REMATCH_RETURN generation=%u cause=%s"), MatchContext.Generation, bAgreed ? TEXT("votes") : TEXT("countdown"));
 }
 
 FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Controller, const FLDSessionRequest& Request)
@@ -539,7 +813,7 @@ FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Contro
             Receipt.Reason = ELDSessionReject::AuthorityFault;
         }
         else if (Request.Command != ELDSessionCommand::SetReady && Request.Command != ELDSessionCommand::VoteRematch
-            && LobbyHost != Controller) { Receipt.Reason = ELDSessionReject::NotHost; }
+            && Request.Command != ELDSessionCommand::ExtendRematch && LobbyHost != Controller) { Receipt.Reason = ELDSessionReject::NotHost; }
         else if (LobbyCommand && (MatchPhase != ELDMatchPhase::Lobby || IsVFXTestMode())) { Receipt.Reason = ELDSessionReject::WrongPhase; }
         else if (Request.Command == ELDSessionCommand::SetReady)
         {
@@ -669,6 +943,44 @@ FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Contro
                 Receipt.Outcome = ELDSessionOutcome::Committed;
                 Receipt.Reason = ELDSessionReject::None;
                 Receipt.Detail = Request.Ready ? TEXT("你想再来一局。") : TEXT("你撤回了再来一局。");
+            }
+        }
+        else if (Request.Command == ELDSessionCommand::ExtendRematch)
+        {
+            // P4-B 等我十秒: only while the automatic return counts down, only from someone who has not voted, once per result.
+            if (MatchPhase != ELDMatchPhase::Results || IsVFXTestMode()) { Receipt.Reason = ELDSessionReject::WrongPhase; }
+            else if (Request.ExpectedResult != ResultView.ResultId) { Receipt.Reason = ELDSessionReject::StaleMatch; }
+            else if (RematchReturnAt <= 0 || !GetWorld())
+            {
+                Receipt.Reason = ELDSessionReject::WrongPhase;
+                Receipt.Detail = TEXT("还没开始自动回房倒数，不用等。");
+            }
+            else if (RematchVotes.Contains(Record->Session))
+            {
+                Receipt.Reason = ELDSessionReject::InvalidRequest;
+                Receipt.Detail = TEXT("你已经想再来一局了，不用再等。");
+            }
+            else if (RematchExtenders.Contains(Record->Session))
+            {
+                Receipt.Reason = ELDSessionReject::InvalidRequest;
+                Receipt.Detail = TEXT("每局只能请大家等你一次。");
+            }
+            else if (!DemoContent || DemoContent->Get().Parameters.RematchExtendMs <= 0)
+            {
+                Receipt.Reason = ELDSessionReject::MissingDemoDefinition;
+                Receipt.Detail = TEXT("本局内容没有可用的等人时长。");
+            }
+            else
+            {
+                RematchExtenders.Add(Record->Session);
+                RematchReturnAt += double(DemoContent->Get().Parameters.RematchExtendMs) / 1000.;
+                ScheduleRematchCountdown();
+                Changed = true;
+                Receipt.Outcome = ELDSessionOutcome::Committed;
+                Receipt.Reason = ELDSessionReject::None;
+                Receipt.Detail = TEXT("已请大家等你十秒。");
+                UE_LOG(LogLDMatch, Display, TEXT("LD_REMATCH_COUNTDOWN_EXTENDED generation=%u contender=%s return_at=%.3f"),
+                    MatchContext.Generation, *LDLog::Id(Record->Session), RematchReturnAt);
             }
         }
         else { Receipt.Reason = ELDSessionReject::InvalidRequest; }

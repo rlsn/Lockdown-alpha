@@ -143,9 +143,23 @@ private:
     USoundConcurrency* ConcurrencyOf(const FString& What, bool bInterface);
     void StopMusic();
     // P3-C mix: the gain a play of Cue in Tier takes now (an alarm triggers the duck and takes 1); RefreshMix re-applies the
-    // duck and the crowd to the ground loops and looks again while either lasts.
+    // duck and the crowd to the ground loops and the live sounds (P4 A6) and looks again while either lasts.
     float MixVolume(LDAudioFeel::EMixTier Tier, ELDAudioCue Cue);
     void RefreshMix();
+    // P4 A6: a play of a take in Tier (the mix gain of MixCue, an alarm on its own voices); a duckable one keeps its component
+    // in the live mix (TrackLive), so RefreshMix re-gains it while it plays.
+    bool EmitMixed(const FString& What, int32 Take, bool bSpatial, const FVector& Location, float VolumeMultiplier, float Pitch,
+        bool bInterface, LDAudioFeel::EMixTier Tier, ELDAudioCue MixCue);
+    // StartTier's work; bLiveMix false for a ground loop, which keeps GroundLoopGain instead.
+    UAudioComponent* StartMixed(LDAudioFeel::EMixTier Tier, ELDAudioCue Cue, bool bSpatial, const FVector& Location, float VolumeMultiplier,
+        bool bLiveMix);
+    void TrackLive(UAudioComponent* Playing, LDAudioFeel::EMixTier Tier, bool bBasicNoise, float BaseVolume, float Gain);
+    // Forgets live sounds that stopped or destroyed themselves.
+    void PruneLive();
+    static constexpr int32 LiveSoundPrune = 48;
+    LDAudioFeel::FLiveMix LiveMix;
+    TMap<uint64, TWeakObjectPtr<UAudioComponent>> LiveSounds;
+    uint64 NextLiveKey = 0;
     LDAudioFeel::FAlarmDuck AlarmDuck;
     LDAudioFeel::FCrowdMeter Crowd;
     float GroundLoopGain = 1.f;

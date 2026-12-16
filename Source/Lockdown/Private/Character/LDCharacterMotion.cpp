@@ -5,6 +5,7 @@
 #include "Core/LDLog.h"
 #include "Engine/World.h"
 #include "Framework/LDDemoEntry.h"
+#include "World/LDBreakableProp.h"
 #include "World/LDFieldPacing.h"
 #include "HAL/IConsoleManager.h"
 
@@ -295,8 +296,11 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
         const UPrimitiveComponent* Blocking=Hit->GetComponent();
         AActor* Blocker=Hit->GetActor();
         const bool bBody=Cast<ALDCharacter>(Blocker)!=nullptr;
-        // A bag's blocker (a wall) stops a push as static geometry does.
-        const bool bStatic=(Blocking && Blocking->Mobility==EComponentMobility::Static) || Cast<ALDCombatBagBlocker>(Blocker)!=nullptr;
+        // A bag's blocker (a wall) stops a push as static geometry does; P4-D: so does an intact breakable prop on the push's
+        // path (ALDCombatDirector shatters a fragile one and the push flies on, or pins the body on a sturdy one).
+        const ALDBreakableProp* Prop=Cast<ALDBreakableProp>(Blocker);
+        const bool bStatic=(Blocking && Blocking->Mobility==EComponentMobility::Static) || Cast<ALDCombatBagBlocker>(Blocker)!=nullptr
+            || (Prop && !Prop->IsBroken());
         // Only a surface facing the push stops it; a grazing contact lets the native movement slide on.
         if (!Heading.IsNearlyZero() && (bBody || bStatic)
             && FVector::DotProduct(FVector(Hit->Normal.X,Hit->Normal.Y,0).GetSafeNormal(),Heading)<=-.1)

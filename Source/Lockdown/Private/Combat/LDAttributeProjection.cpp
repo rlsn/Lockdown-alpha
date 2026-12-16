@@ -743,6 +743,15 @@ private:
                 }
             }
         }
+        // A completed body recipe (P4-A) is one more body card: its operations join the index too.
+        if (const FLDDemoRecipeDefinition* BodyRow = LDSkillCraft::BodyRecipe(Out, Content))
+        {
+            for (const FLDDemoEffectDefinition& Effect : BodyRow->Effects)
+            {
+                if (Effect.Opcode < FLDAttributeProjection::CardOpWords * 64)
+                { Out.CardOps[Effect.Opcode / 64] |= uint64(1) << (Effect.Opcode % 64); }
+            }
+        }
         Out.bCardOpsIndexed = true;
         Out.NonAttackActives = Build.NonAttackActives;
         return true;

@@ -66,6 +66,8 @@ namespace
     constexpr uint32 NumberKeylessSchema = 28;
     // Schema 29 has the current layout and key list but predates the ground-overreach rule (it starts at 智能分化).
     constexpr uint32 OverreachlessSchema = 29;
+    // Schema 30 has the current layout and key list but predates the local build pin (P4-C; it starts empty).
+    constexpr uint32 PinlessSchema = 30;
     constexpr float LegacyMinZoom = 1100.f;
     constexpr float LegacyMaxZoom = 1700.f;
     constexpr float NearZoomMax = 1900.f;
@@ -436,6 +438,7 @@ bool ULDControlSettings::ValidatePreferences(FString& Error) const
     FString NameError;
     if (!PlayerName.IsEmpty() && !ValidatePlayerName(PlayerName, NameError))
     { Error = TEXT("名称无效：") + NameError; return false; }
+    if (!LDBuildPin::Validate(BuildPin, Error)) { return false; }
     Error.Empty();
     return true;
 }
@@ -507,6 +510,18 @@ void ULDControlSettings::CopyPreferences(const ULDControlSettings& Other)
     bReduceCombatEffects = Other.bReduceCombatEffects;
     bCameraShake = Other.bCameraShake;
     bColorblindMode = Other.bColorblindMode;
+    // The build pin is no preference: a settings draft never carries it, so applying a draft keeps the pin set meanwhile.
+}
+
+bool ULDControlSettings::SetAppliedBuildPin(const FLDBuildPin& Pin, FString& Error)
+{
+    if (Phase == ELDLocalSettingsPhase::EditingDraft)
+    { Error = TEXT("构筑路标未保存：只能修改当前生效的本地设置，不能修改草稿。"); return false; }
+    if (!LDBuildPin::Validate(Pin, Error)) { return false; }
+    BuildPin = Pin;
+    Phase = ELDLocalSettingsPhase::ConfirmedApplied;
+    Error.Empty();
+    return true;
 }
 
 ULDControlSettings* ULDControlSettings::CreateSessionSettings(const FLDLocalSettingsStorage& InStorage)
@@ -754,7 +769,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
             || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
             || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema
-            || SavedSchema == OverreachlessSchema);
+            || SavedSchema == OverreachlessSchema || SavedSchema == PinlessSchema);
     if (Magic == LegacySaveGameMagic || (Magic == LocalSettingsMagic && SavedSchema != CurrentSchema && !RetiredRegistry && !Migrating))
     { return { ELDLocalSettingsLoadStatus::UnsupportedSchema, nullptr, nullptr, TEXT("不支持此本地设置格式。请在设置中使用恢复操作明确替换。") }; }
     if (Magic != LocalSettingsMagic || Checksum != FCrc::MemCrc32(Bytes.GetData() + 12, Bytes.Num() - 12))
@@ -789,7 +804,26 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     if (SavedSchema > BuslessSchema) { Reader << Settings->SfxVolume << Settings->UiVolume; }
     if (SavedSchema > AmbiencelessSchema) { Reader << Settings->AmbienceVolume; }
     if (SavedSchema > OverreachlessSchema) { Reader << Overreach; }
+    // Schema 31: the local build pin (name, source, then each card id and its slot), between the preferences and the keys.
+    int32 PinCount = 0;
+    bool bPinShape = true;
+    if (SavedSchema > PinlessSchema)
+    {
+        Reader << Settings->BuildPin.Name << Settings->BuildPin.Source << PinCount;
+        bPinShape = !Reader.IsError() && PinCount >= 0 && PinCount <= LDBuildPin::MaxCards;
+        for (int32 Index = 0; bPinShape && Index < PinCount; ++Index)
+        {
+            FString CardId;
+            uint8 PinSlot = 0;
+            Reader << CardId << PinSlot;
+            bPinShape = !Reader.IsError() && !CardId.IsEmpty() && CardId.Len() <= LDBuildPin::MaxTextChars
+                && CardId.Len() == FCString::Strlen(*CardId);
+            if (bPinShape) { Settings->BuildPin.Cards.Add({FName(*CardId), PinSlot}); }
+        }
+    }
     Reader << Count;
+    if (!bPinShape)
+    { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, TEXT("已保存的构筑路标格式错误。文件未被替换。") }; }
     if (Reader.IsError() || Edge > 1 || Follow > 1 || Quick > 1 || Network > 1 || FPS > 1 || AutoAttack > 1
         || ReduceEffects > 1 || CameraShake > 1 || Colorblind > 1 || Overreach >= uint8(ELDGroundOverreach::Count)
         || Count < 0 || Count > MaxBindingCount)
@@ -946,11 +980,12 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         if (SavedSchema <= AmbiencelessSchema) { MigrationNotes += TEXT("环境音量使用默认值 100%。"); }
         if (SavedSchema <= OverreachlessSchema)
         { MigrationNotes += TEXT("地面技能超射程规则使用默认值“") + GroundOverreachLabel(Settings->GroundOverreach) + TEXT("”。"); }
+        if (SavedSchema <= PinlessSchema) { MigrationNotes += TEXT("构筑路标尚未设置。"); }
         if (SavedSchema == AutoAttacklessSchema || SavedSchema == SkillElessSchema || SavedSchema == MusiclessSchema
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
             || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
             || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema
-            || SavedSchema == OverreachlessSchema)
+            || SavedSchema == OverreachlessSchema || SavedSchema == PinlessSchema)
         {
             const FString Preserved = SavedSchema >= WorkshoplessSchema
                 ? TEXT("已从旧版本设置迁移：全部偏好与按键已保留，下次保存时写入新格式。")
@@ -1002,7 +1037,7 @@ FLDLocalSettingsSaveResult ULDControlSettings::SaveLocalSettings()
     // Deliberate field whitelist: UObject/SaveGame serialization would also write unrelated properties.
     // Current schema order: edge, follow, text scale, zoom, player name, master volume, camera pan speed, minimap orientation,
     // quick cast, diagnostics, auto attack after cast, music volume, combat effects reduction, camera shake, colorblind mode,
-    // SFX, interface and ambience volumes, the ground-overreach rule (schema 30), bindings.
+    // SFX, interface and ambience volumes, the ground-overreach rule (schema 30), the local build pin (schema 31), bindings.
     FBufferArchive Payload;
     uint8 Edge = bEdgePan ? 1 : 0, Follow = bStartFollowing ? 1 : 0, SavedOrientation = uint8(MinimapOrientation), SavedQuick = bQuickCast ? 1 : 0;
     uint8 Network = bShowNetworkDiagnostics ? 1 : 0, FPS = bShowFPS ? 1 : 0, AutoAttack = bAutoAttackAfterCast ? 1 : 0;
@@ -1014,7 +1049,17 @@ FLDLocalSettingsSaveResult ULDControlSettings::SaveLocalSettings()
     int32 Count = Definitions().Num();
     Payload << Edge << Follow << SavedTextScale << SavedZoom << SavedName << SavedVolume << SavedPanSpeed << SavedOrientation
         << SavedQuick << Network << FPS << AutoAttack << SavedMusic << ReduceEffects << CameraShake << Colorblind << SavedSfx << SavedUi << SavedAmbience
-        << SavedOverreach << Count;
+        << SavedOverreach;
+    FString SavedPinName = BuildPin.Name, SavedPinSource = BuildPin.Source;
+    int32 SavedPinCount = BuildPin.Cards.Num();
+    Payload << SavedPinName << SavedPinSource << SavedPinCount;
+    for (const FLDBuildPinCard& Pinned : BuildPin.Cards)
+    {
+        FString CardId = Pinned.CardId.ToString();
+        uint8 PinSlot = Pinned.Slot;
+        Payload << CardId << PinSlot;
+    }
+    Payload << Count;
     for (const auto& Binding : Definitions())
     {
         FString Action = Binding.Action.ToString(), KeyName = Key(Binding.Action).GetFName().ToString();

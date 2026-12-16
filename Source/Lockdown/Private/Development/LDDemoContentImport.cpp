@@ -558,6 +558,49 @@ bool ElementParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
             TEXT("element counts are small and the ground-state caps fit the observation bound"));
 }
 
+// P4-D street props (PROP.*): the push-through share, the three real-element props and the clearance gate (FLDDemoPropParameters).
+// Every key is required; a missing one fails the import here.
+bool PropParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
+{
+    FLDDemoPropParameters& R = P.Props;
+    struct FFixedField { const TCHAR* Key; const TCHAR* Unit; const TCHAR* Storage; int64* Out; int64 Min; int64 Max; };
+    const FFixedField Fixed[] =
+    {
+        {TEXT("PROP.PushThroughKeep"), TEXT("ratio"), TEXT("bp"), &R.PushThroughKeepBp, 1, 10000},
+        {TEXT("PROP.HydrantPuddleSec"), TEXT("ms"), TEXT("ms"), &R.HydrantPuddleMs, 1, MAX_int32},
+        {TEXT("PROP.OverloadFuseSec"), TEXT("ms"), TEXT("ms"), &R.OverloadFuseMs, 1, MAX_int32},
+        {TEXT("PROP.CoolerIceSec"), TEXT("ms"), TEXT("ms"), &R.CoolerIceMs, 1, MAX_int32},
+        {TEXT("PROP.CoolerOrbMomentum"), TEXT("momentum"), TEXT("p2"), &R.CoolerOrbMomentumP2, 1, MAX_int64},
+    };
+    for (const auto& Field : Fixed)
+    {
+        if (!F.Fixed(Field.Key, Field.Unit, Field.Storage, *Field.Out, Field.Min, Field.Max))
+        {
+            return false;
+        }
+    }
+    struct FCmField { const TCHAR* Key; FLDDemoRational* Out; };
+    for (const auto& Field : {
+        FCmField{TEXT("PROP.HydrantWetRadiusCm"), &R.HydrantWetRadiusCm}, {TEXT("PROP.OverloadRadiusCm"), &R.OverloadRadiusCm},
+        {TEXT("PROP.CoolerIceRadiusCm"), &R.CoolerIceRadiusCm}, {TEXT("PROP.CaptureClearCm"), &R.CaptureClearCm},
+        {TEXT("PROP.DeliveryClearCm"), &R.DeliveryClearCm}, {TEXT("PROP.BridgeClearWidthCm"), &R.BridgeClearWidthCm}})
+    {
+        if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Out, true))
+        {
+            return false;
+        }
+    }
+    if (!F.Int(TEXT("PROP.OverloadBurnStacks"), R.OverloadBurnStacks, 1))
+    {
+        return false;
+    }
+    const auto Positive = [](const FLDDemoRational& Cm) { return Cm.Numerator > 0 && Cm.Denominator > 0; };
+    return Check.Require(Positive(R.HydrantWetRadiusCm) && Positive(R.OverloadRadiusCm) && Positive(R.CoolerIceRadiusCm)
+            && Positive(R.CaptureClearCm) && Positive(R.DeliveryClearCm) && Positive(R.BridgeClearWidthCm), F.Path,
+            TEXT("street prop distances must be positive"))
+        && Check.Require(R.OverloadBurnStacks <= 64, F.Path, TEXT("an overload burst lays a small number of fire layers"));
+}
+
 // A fixed-length-bounded array of field instants ({"unit": "ms", "ms": n}), strictly positive.
 bool MsArray(FFields& F, const TCHAR* Key, int32 MaxCount, TArray<int64>& Out, FCheck& Check)
 {
@@ -878,7 +921,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         || !P2Bounds(F, TEXT("AP"), TEXT("points"), P.AP, false)
         || !P2Bounds(F, TEXT("Resist"), TEXT("points"), P.Resist)
         || !RateBounds(F, TEXT("HPRegen"), TEXT("hp/s"), P.HPRegen)
-        || !CoreParameters(F, P, Check) || !ElementParameters(F, P, Check))
+        || !CoreParameters(F, P, Check) || !ElementParameters(F, P, Check) || !PropParameters(F, P, Check))
     {
         return false;
     }
@@ -955,6 +998,9 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("REST.ReturnSec"), TEXT("ms"), TEXT("ms"), &P.RestReturnMs, 1, MAX_int64},
         {TEXT("REST.EntryReadyTimeoutSec"), TEXT("ms"), TEXT("ms"), &P.RestEntryReadyTimeoutMs, 1, MAX_int64},
         {TEXT("MATCH.WinnerMomentSec"), TEXT("ms"), TEXT("ms"), &P.WinnerMomentMs, 1, MAX_int32},
+        {TEXT("LIFE.DisconnectSettleSec"), TEXT("ms"), TEXT("ms"), &P.DisconnectSettleMs, 1, MAX_int32},
+        {TEXT("MATCH.RematchCountdownSec"), TEXT("ms"), TEXT("ms"), &P.RematchCountdownMs, 1, MAX_int32},
+        {TEXT("MATCH.RematchExtendSec"), TEXT("ms"), TEXT("ms"), &P.RematchExtendMs, 1, MAX_int32},
         {TEXT("LIFE.ProtectionSec"), TEXT("ms"), TEXT("ms"), &P.ProtectionMs, 0, MAX_int64},
         {TEXT("SHOWDOWN.KillHealMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.ShowdownKillHealMaxHPBp, 1, 10000},
         {TEXT("SHOWDOWN.KillMomentum"), TEXT("momentum"), TEXT("p2"), &P.ShowdownKillMomentumP2, 1, MAX_int64},
@@ -2387,7 +2433,8 @@ bool Cards(const FValue& Value, TArray<FLDDemoCardDefinition>& Out, FCheck& Chec
 }
 
 // Recipes (LDSkillCraft::MatchRecipe), in author order: each names its delivery (or any) and the build cards a skill must
-// hold, each at least its copies (a card with element choices may name the element its copies hold);
+// hold, each at least its copies (a card with element choices may name the element its copies hold); a body recipe
+// (delivery "body", Phase 4 P4-A, LDSkillCraft::BodyRecipe) names body cards the body must hold and adds body-card rows.
 // DemoContent._validate_recipes refuses the same rows.
 bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TArray<FLDDemoRecipeDefinition>& Out, FCheck& Check)
 {
@@ -2422,22 +2469,23 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
         {
             return false;
         }
+        Row.bBody = Delivery.Equals(TEXT("body"), ESearchCase::CaseSensitive);
         Row.bAnyDelivery = Delivery.Equals(TEXT("any"), ESearchCase::CaseSensitive);
         int32 Named = INDEX_NONE;
         for (int32 M = 0; M < UE_ARRAY_COUNT(ModeNames); ++M)
         {
             if (Delivery.Equals(ModeNames[M], ESearchCase::CaseSensitive)) { Named = M; }
         }
-        if (!Check.Require(Row.bAnyDelivery || Named != INDEX_NONE, Path + TEXT(".delivery"), TEXT("unknown crafted delivery")))
+        if (!Check.Require(Row.bBody || Row.bAnyDelivery || Named != INDEX_NONE, Path + TEXT(".delivery"), TEXT("unknown crafted delivery")))
         {
             return false;
         }
-        if (!Row.bAnyDelivery) { Row.Delivery = Modes[Named]; }
-        // The deliveries that fit every card of the row.
+        if (Named != INDEX_NONE) { Row.Delivery = Modes[Named]; }
+        // The deliveries that fit every card of the row (a body recipe has none: its cards sit on the body).
         TArray<ELDDemoTargetMode> Fitting;
         for (const ELDDemoTargetMode Mode : Modes)
         {
-            if (Row.bAnyDelivery || Mode == Row.Delivery) { Fitting.Add(Mode); }
+            if (!Row.bBody && (Row.bAnyDelivery || Mode == Row.Delivery)) { Fitting.Add(Mode); }
         }
         int32 Copies = 0;
         for (int32 E = 0; E < Entries->Num(); ++E)
@@ -2455,7 +2503,8 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
             }
             const FLDDemoCardDefinition* Definition = Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Item) { return Item.Id == Card; });
             const FName Name(*Card);
-            if (!Check.Require(Definition && Definition->Form == ELDCardForm::Build, Entry.Path, TEXT("a recipe names build cards"))
+            if (!Check.Require(Definition && Definition->Form == (Row.bBody ? ELDCardForm::Body : ELDCardForm::Build), Entry.Path,
+                    Row.bBody ? TEXT("a body recipe names body cards") : TEXT("a recipe names build cards"))
                 || !Check.Require(Element == ELDDemoElement::None || Definition->ChooseElements.Contains(Element), Entry.Path,
                     TEXT("a recipe names only an element its card offers"))
                 || !Check.Require(!Row.Cards.ContainsByPredicate([&Name, Element](const FLDDemoRecipeCard& Other)
@@ -2463,13 +2512,14 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
             {
                 return false;
             }
-            Fitting.RemoveAll([Definition](ELDDemoTargetMode Mode) { return !LDSkillCraft::Fits(Mode, *Definition); });
+            if (!Row.bBody) { Fitting.RemoveAll([Definition](ELDDemoTargetMode Mode) { return !LDSkillCraft::Fits(Mode, *Definition); }); }
             Row.Cards.Add({Name, Count, Element});
             Copies += Count;
         }
         const bool bSame = Out.ContainsByPredicate([&Row](const FLDDemoRecipeDefinition& Other)
         {
-            if (Other.bAnyDelivery != Row.bAnyDelivery || (!Row.bAnyDelivery && Other.Delivery != Row.Delivery)
+            if (Other.bBody != Row.bBody || Other.bAnyDelivery != Row.bAnyDelivery
+                || (!Row.bBody && !Row.bAnyDelivery && Other.Delivery != Row.Delivery)
                 || Other.Cards.Num() != Row.Cards.Num()) { return false; }
             for (const FLDDemoRecipeCard& Card : Row.Cards)
             {
@@ -2479,7 +2529,7 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
             return true;
         });
         if (!Check.Require(Copies >= 2, Path, TEXT("a recipe names a combination of at least two copies"))
-            || !Check.Require(!Fitting.IsEmpty(), Path, TEXT("no delivery fits every card of the recipe"))
+            || !Check.Require(Row.bBody || !Fitting.IsEmpty(), Path, TEXT("no delivery fits every card of the recipe"))
             || !Check.Require(!bSame, Path, TEXT("an earlier recipe has the same delivery and cards")))
         {
             return false;
@@ -2495,8 +2545,23 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
             return false;
         }
         FOpMask Mask;
-        if (!Effects(F.Take(TEXT("effects")), Row.Effects, true, Mask, Check, Path + TEXT(".effects"), true)) { return false; }
+        if (!Effects(F.Take(TEXT("effects")), Row.Effects, true, Mask, Check, Path + TEXT(".effects"), !Row.bBody)) { return false; }
         const auto HasOp = [&Mask](ELDDemoEffectOp Op) { return (Mask & OpBit(Op)).Any(); };
+        // A body recipe adds body-card rows, free of cost, and no ground: its rows act as one more body card (BodyRecipe).
+        if (Row.bBody)
+        {
+            if (!Check.Require(!HasOp(ELDDemoEffectOp::CraftCost) && !HasOp(ELDDemoEffectOp::HpCost)
+                    && !(Mask & ~FormOps[int32(ELDCardForm::Body)]).Any(), Path + TEXT(".effects"),
+                    TEXT("a body recipe adds body-card operations and costs nothing"))
+                || !Check.Require(LayerName.IsEmpty() && Row.GroundElement == ELDDemoElement::None, Path,
+                    TEXT("a body recipe joins no ground layer and leaves no ground")))
+            {
+                return false;
+            }
+            if (!F.Done()) { return false; }
+            Out.Add(MoveTemp(Row));
+            continue;
+        }
         const FOpMask ZonePayloads = OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow)
             | OpBit(ELDDemoEffectOp::ZoneBurn) | OpBit(ELDDemoEffectOp::ZoneWet);
         const FOpMask Riders = OpBit(ELDDemoEffectOp::MomentumGain) | OpBit(ELDDemoEffectOp::MomentumSteal)

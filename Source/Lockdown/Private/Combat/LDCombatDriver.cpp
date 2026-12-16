@@ -192,12 +192,13 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
                 // The test field: its dummies' respawns, then its monster dummies' initial batches and refreshes.
                 if (Mode->IsVFXTestMode())
                 {
-                    return Mode->RespawnDueContenders(Permit,Error) && Mode->Camps->SpawnPendingInitialCamps(Permit,Error)
-                        && Mode->Camps->AdvanceCamps(Permit,Error);
+                    return Mode->RespawnDueContenders(Permit,Error) && SyncParkedContenders(Permit,Error)
+                        && Mode->Camps->SpawnPendingInitialCamps(Permit,Error) && Mode->Camps->AdvanceCamps(Permit,Error);
                 }
                 // #198: the timeline first (rest entry/exit moves every contender), then field respawns; the world only
-                // advances while a field segment runs.
+                // advances while a field segment runs. P4-B: every new or current body then follows the disconnect park.
                 if (!LD_TRACED(LDWorld_Timeline,Mode->AdvanceTimeline(Permit,Error)) || !LD_TRACED(LDWorld_Respawns,Mode->RespawnDueContenders(Permit,Error))
+                    || !SyncParkedContenders(Permit,Error)
                     || !LD_TRACED(LDWorld_InitialCamps,Mode->Camps->SpawnPendingInitialCamps(Permit,Error))
                     || !Mode->AdvanceBodyUnstuck(Permit,Error)) { return false; }
                 // #406: in a rest only the training camps' home returns advance.

@@ -1928,4 +1928,250 @@ bool FLDSkillCraftCardStatScaleTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Phase 4 P4-A five-stat pool: the 115 ids re-homed to 31:25:21:19:19; the thick-skin shields grow with resistance; 筑墙's
+// wall life takes a share of its caster's max HP; 拴狗绳 gives its caster one layer of resistance shield; 沉肩闷撞 knocks back
+// from the zone 炼狱 still burns; the three new physique / thick-skin recipes resolve and add their rows.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftPhase4PoolTest, "Lockdown.Rules.SkillCraft.Phase4Pool",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftPhase4PoolTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const uint8 Level = 3;
+    FString Error;
+    const auto Projection = [&](FName Active, std::initializer_list<FName> Cards)
+    {
+        FLDAttributeProjection Out;
+        uint16 Serial = 1;
+        for (const FName Id : Cards)
+        {
+            FLDInstalledCardTerm& Term = Out.InstalledCards.AddDefaulted_GetRef();
+            Term.CardId = Id;
+            Term.Serial = Serial++;
+            Term.TargetKind = ELDCardTargetKind::Skill;
+            Term.Active = Active;
+            Term.Level = Level;
+        }
+        return Out;
+    };
+    const auto Compile = [&](FName Active, const FLDAttributeProjection& Build, FLDCombatActiveTerms& Terms)
+    {
+        const FLDDemoAbilityDefinition* Host = nullptr;
+        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
+        if (!Base) { return false; }
+        Terms = FLDCombatActiveTerms();
+        Terms.Target = Host->Target;
+        Terms.WindupMs = Host->WindupMs;
+        Terms.Values = *Base;
+        FLDCombatSourceRef Source;
+        Source.Kind = ELDCombatSourceKind::Learned;
+        Source.DefinitionId = Active;
+        return LDCombatSourceRules::CompileCardActive(Build, Source, Content.Get(), Terms, Error);
+    };
+    bool bGood = true;
+
+    // The five-stat split (each installed copy adds a point to its card's stat and milestones).
+    const auto Owned = [&Definitions](ELDDemoStatId Stat)
+    { return int32(Algo::CountIf(Definitions.Cards, [Stat](const FLDDemoCardDefinition& Card) { return Card.GetStat() == Stat; })); };
+    bGood &= TestTrue(TEXT("115 cards split 31 brains : 25 agility : 21 strength : 19 thick skin : 19 physique"),
+        Definitions.Cards.Num() == 115 && Owned(ELDDemoStatId::StatBrains) == 31 && Owned(ELDDemoStatId::StatAgility) == 25
+        && Owned(ELDDemoStatId::StatStrength) == 21 && Owned(ELDDemoStatId::StatThickSkin) == 19 && Owned(ELDDemoStatId::StatPhysique) == 19);
+    bGood &= TestEqual(TEXT("30 recipes plus 封街夜市, 腐骨重拳, 街头讹人 and the body recipe 滚刀刺猬"), Definitions.Recipes.Num(), 34);
+
+    const FName Ground(TEXT("craft_q_ground")), Targeted(TEXT("craft_q_targeted")), Self(TEXT("craft_q_self"));
+    const FName Guard(TEXT("build_guard")), Strike(TEXT("build_shield_strike")), Leash(TEXT("build_leash")), Wall(TEXT("build_wall"));
+    const FName Shove(TEXT("build_shove_through")), Leap(TEXT("build_leap")), Rot(TEXT("build_rot")), Tonnage(TEXT("build_tonnage"));
+    const FName Shoulder(TEXT("build_no_loitering")), Blaze(TEXT("build_blaze"));
+
+    // Thick-skin shields: a resistance share beside the AP share (twice it: a thick-skin point is 3 resistance, a brains one 6 AP).
+    FLDCombatActiveTerms Guarded, Struck, Leashed, Shakedown;
+    if (!TestTrue(TEXT("The shield skills compile"), Compile(Self, Projection(Self, {Guard}), Guarded)
+        && Compile(Targeted, Projection(Targeted, {Strike}), Struck) && Compile(Targeted, Projection(Targeted, {Leash}), Leashed)
+        && Compile(Targeted, Projection(Targeted, {Leash, Guard}), Shakedown))) { AddError(Error); return false; }
+    const FLDDemoEffectDefinition* GuardShield = Find(Guarded.Values, ELDDemoEffectOp::Shield);
+    bGood &= TestTrue(TEXT("护身's shield reads resistance at 50% beside its 25% AP"),
+        GuardShield && GuardShield->ResistRatioBp == 5000 && GuardShield->APRatioBp == 2500);
+    const FLDDemoEffectDefinition* StrikeShield = Find(Struck.Values, ELDDemoEffectOp::Shield);
+    bGood &= TestTrue(TEXT("盾厚拳硬's shield reads resistance at 30% beside its 15% AP"),
+        StrikeShield && StrikeShield->ResistRatioBp == 3000 && StrikeShield->APRatioBp == 1500);
+    // 拴狗绳: the tether, and one resistance shield for the caster as long as the tether holds.
+    const FLDDemoEffectDefinition* LeashShield = Find(Leashed.Values, ELDDemoEffectOp::Shield);
+    bGood &= TestTrue(TEXT("拴狗绳 tethers and shields its caster from resistance alone"), Find(Leashed.Values, ELDDemoEffectOp::Tether)
+        && LeashShield && LeashShield->ResistRatioBp == 6000 && LeashShield->BaseP2 == 0 && LeashShield->APRatioBp == 0
+        && LeashShield->DurationMs == 2500);
+    // 街头讹人: 拴狗绳 + 护身 stack into the one shield layer and stand firm.
+    const FLDDemoEffectDefinition* Layer = Find(Shakedown.Values, ELDDemoEffectOp::Shield);
+    bGood &= TestTrue(TEXT("拴狗绳 + 护身 hold one shield row with both resistance shares"), Layer && Layer->ResistRatioBp == 11000
+        && Layer->DurationMs == 3000 && int32(Algo::CountIf(Shakedown.Values.Effects, [](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::Shield; })) == 1);
+    const FLDAttributeProjection ShakedownBuild = Projection(Targeted, {Leash, Guard});
+    const FLDDemoRecipeDefinition* Extortion = LDSkillCraft::SkillRecipe(ShakedownBuild, Targeted, Definitions, ELDDemoTargetMode::Unit);
+    bGood &= TestTrue(TEXT("拴狗绳 + 护身 complete 街头讹人, which stands firm"), Extortion && Extortion->Id == TEXT("recipe_shakedown")
+        && Find(Shakedown.Values, ELDDemoEffectOp::DisplaceResist));
+
+    // 筑墙: the composed wall carries its max-HP share (a copy adds 65% of it), and its life reads it.
+    FLDCombatActiveTerms OneWall, TwoWalls;
+    if (!TestTrue(TEXT("The wall skills compile"), Compile(Ground, Projection(Ground, {Wall}), OneWall)
+        && Compile(Ground, Projection(Ground, {Wall, Wall}), TwoWalls))) { AddError(Error); return false; }
+    const FLDDemoEffectDefinition* Built = Find(OneWall.Values, ELDDemoEffectOp::Bag);
+    const FLDDemoEffectDefinition* Doubled = Find(TwoWalls.Values, ELDDemoEffectOp::Bag);
+    bGood &= TestTrue(TEXT("One wall takes 10% of its caster's max HP, two take 16.5%"),
+        Built && Built->MaxHPRatioBp == 1000 && Doubled && Doubled->MaxHPRatioBp == 1650);
+    FLDDemoEffectDefinition Life = Row(ELDDemoEffectOp::Bag);
+    Life.BaseP2 = 20000;
+    Life.LimitP2 = 2000;
+    bGood &= TestEqual(TEXT("A wall without a share keeps base + per level"), LDSkillCraft::BagLifeP2(Life, 5, 300000), int64(28000));
+    Life.MaxHPRatioBp = 1000;
+    bGood &= TestEqual(TEXT("A level 5 wall of a 3000 HP caster: 200 + 4 x 20 + 300"), LDSkillCraft::BagLifeP2(Life, 5, 300000), int64(58000));
+    bGood &= TestEqual(TEXT("Level 0 reads as level 1"), LDSkillCraft::BagLifeP2(Life, 0, 300000), int64(50000));
+    Life.RatioBp = 5000;
+    bGood &= TestEqual(TEXT("A dynamite bag keeps its share of the whole life"), LDSkillCraft::BagLifeP2(Life, 5, 300000), int64(29000));
+    // 存着别浪费: with no live shield to store into, the fallback shield reads max HP and resistance.
+    const FLDDemoCardDefinition* Store = nullptr;
+    const FLDDemoEffectDefinition* StoreRow = Content->FindCardByName(FName(TEXT("build_shield_store")), Store, Error) && Store
+        ? Store->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::ShieldStore; })
+        : nullptr;
+    bGood &= TestTrue(TEXT("存着别浪费's fallback: 5% of max HP + 50% of resistance"), StoreRow && StoreRow->MaxHPRatioBp == 500
+        && StoreRow->ResistRatioBp == 5000 && LDSkillCraft::ShieldStoreFallbackP2(*StoreRow, 300000, 7200) == 15000 + 3600);
+    FLDDemoEffectDefinition NoResist = StoreRow ? *StoreRow : Row(ELDDemoEffectOp::ShieldStore);
+    NoResist.ResistRatioBp = 0;
+    bGood &= TestEqual(TEXT("Without resist_ratio the fallback stays the max-HP share"),
+        LDSkillCraft::ShieldStoreFallbackP2(NoResist, 300000, 7200), NoResist.MaxHPRatioBp * 30);
+
+    // 封街夜市: a physique ground skill (筑墙 + 挤开, which a leap carries) raises a crowded slow ring round its wall.
+    const FLDAttributeProjection MarketBuild = Projection(Ground, {Wall, Shove, Leap});
+    FLDCombatActiveTerms Market;
+    if (!TestTrue(TEXT("The market skill compiles"), Compile(Ground, MarketBuild, Market))) { AddError(Error); return false; }
+    const FLDDemoRecipeDefinition* NightMarket = LDSkillCraft::SkillRecipe(MarketBuild, Ground, Definitions, ELDDemoTargetMode::GroundPoint);
+    bGood &= TestTrue(TEXT("筑墙 + 挤开 complete 封街夜市 with a slow ring"), NightMarket && NightMarket->Id == TEXT("recipe_night_market")
+        && Find(Market.Values, ELDDemoEffectOp::Zone) && Find(Market.Values, ELDDemoEffectOp::ZoneSlow));
+    TArray<const FLDDemoCardDefinition*> MarketCards;
+    for (const FName Id : {Wall, Shove, Leap})
+    {
+        const FLDDemoCardDefinition* Card = nullptr;
+        if (Content->FindCardByName(Id, Card, Error) && Card) { MarketCards.Add(Card); }
+    }
+    const FLDDemoAbilityDefinition* GroundBlank = nullptr;
+    int32 Offending = INDEX_NONE;
+    bGood &= TestTrue(TEXT("空降 carries 挤开's self move, so the market is a legal physique skill"), MarketCards.Num() == 3
+        && Content->FindAbilityByName(Ground, GroundBlank, Error) && GroundBlank
+        && LDSkillCraft::Legal(ELDDemoTargetMode::GroundPoint, GroundBlank->Values, MarketCards, Offending));
+
+    // 腐骨重拳: 馊掉 + 吨位碾压 on a locked skill stuns.
+    const FLDAttributeProjection FistBuild = Projection(Targeted, {Rot, Tonnage});
+    FLDCombatActiveTerms Fist;
+    if (!TestTrue(TEXT("The rotten fist compiles"), Compile(Targeted, FistBuild, Fist))) { AddError(Error); return false; }
+    const FLDDemoRecipeDefinition* RottenFist = LDSkillCraft::SkillRecipe(FistBuild, Targeted, Definitions, ELDDemoTargetMode::Unit);
+    bGood &= TestTrue(TEXT("馊掉 + 吨位碾压 complete 腐骨重拳, which stuns"), RottenFist && RottenFist->Id == TEXT("recipe_rotten_fist")
+        && Find(Fist.Values, ELDDemoEffectOp::Stun));
+
+    // 沉肩闷撞 (build_no_loitering, upgraded in place): it knocks back and keeps the zone 炼狱 sets alight.
+    FLDCombatActiveTerms Shouldered, Inferno;
+    const FLDAttributeProjection InfernoBuild = Projection(Ground, {Blaze, Shoulder});
+    if (!TestTrue(TEXT("The shoulder skills compile"), Compile(Ground, Projection(Ground, {Shoulder}), Shouldered)
+        && Compile(Ground, InfernoBuild, Inferno))) { AddError(Error); return false; }
+    const FLDDemoEffectDefinition* Push = Find(Shouldered.Values, ELDDemoEffectOp::Knockback);
+    bGood &= TestTrue(TEXT("沉肩闷撞 knocks 2 m back and still lays its hurting zone"), Push
+        && Push->DistanceCm.Numerator == 200 * Push->DistanceCm.Denominator && Find(Shouldered.Values, ELDDemoEffectOp::Zone)
+        && Find(Shouldered.Values, ELDDemoEffectOp::ZoneDamage));
+    const FLDDemoRecipeDefinition* Burning = LDSkillCraft::SkillRecipe(InfernoBuild, Ground, Definitions, ELDDemoTargetMode::GroundPoint);
+    bGood &= TestTrue(TEXT("炼狱 still burns 沉肩闷撞's zone"), Burning && Burning->Id == TEXT("recipe_inferno")
+        && Find(Inferno.Values, ELDDemoEffectOp::ZoneBurn));
+    return bGood;
+}
+
+// Phase 4 P4-A body recipes: 滚刀刺猬 (浑身带刺 + 扎手 on the body) matches only on the body and adds its thorns as one more
+// body card; no skill delivery matches a body row; every one of the 33 skill recipes still resolves from its own cards.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftBodyRecipeTest, "Lockdown.Rules.SkillCraft.BodyRecipe",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftBodyRecipeTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const FName Wire(TEXT("card_live_wire")), Spiky(TEXT("card_spiky_hide"));
+    const TArray<FName> Both{Wire, Spiky}, OnlySpiky{Spiky};
+    const TArray<ELDDemoElement> Fire{ELDDemoElement::Fire, ELDDemoElement::None};
+    const FLDDemoRecipeDefinition* Thorn = LDSkillCraft::MatchBodyRecipe(Definitions.Recipes, Both, Fire);
+    bool bGood = TestTrue(TEXT("浑身带刺 + 扎手 on the body complete 滚刀刺猬"), Thorn && Thorn->Id == TEXT("recipe_thorn_ball") && Thorn->bBody);
+    bGood &= TestEqual(TEXT("One body recipe in the catalog"), int32(Algo::CountIf(Definitions.Recipes,
+        [](const FLDDemoRecipeDefinition& Recipe) { return Recipe.bBody; })), 1);
+    bGood &= TestNull(TEXT("One of its cards completes nothing"), LDSkillCraft::MatchBodyRecipe(Definitions.Recipes, OnlySpiky));
+    bGood &= TestTrue(TEXT("It is one copy short with one of its cards"), Thorn
+        && LDSkillCraft::BodyRecipeMissing(*Thorn, OnlySpiky) == 1 && LDSkillCraft::BodyRecipeMissing(*Thorn, Both) == 0
+        && LDSkillCraft::RecipeMissing(*Thorn, ELDDemoTargetMode::Self, Both) == INDEX_NONE);
+    for (const ELDDemoTargetMode Mode : {ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile, ELDDemoTargetMode::Unit,
+        ELDDemoTargetMode::Self})
+    {
+        bGood &= TestNull(TEXT("No skill delivery matches a body recipe"), LDSkillCraft::MatchRecipe(Definitions.Recipes, Mode, Both, Fire));
+    }
+
+    // The body's two cards (the body recipe's rows grow with their level; thorns has no fixed amount, so its ratio stands).
+    const auto Body = [](std::initializer_list<FName> Cards, ELDCardTargetKind Kind)
+    {
+        FLDAttributeProjection Out;
+        uint16 Serial = 1;
+        for (const FName Id : Cards)
+        {
+            FLDInstalledCardTerm& Term = Out.InstalledCards.AddDefaulted_GetRef();
+            Term.CardId = Id;
+            Term.Serial = Serial++;
+            Term.TargetKind = Kind;
+            Term.Active = Kind == ELDCardTargetKind::Skill ? FName(TEXT("craft_q_self")) : NAME_None;
+            Term.Element = Id == TEXT("card_live_wire") ? ELDDemoElement::Fire : ELDDemoElement::None;
+            Term.Level = 5;
+        }
+        return Out;
+    };
+    const FLDAttributeProjection Held = Body({Wire, Spiky}, ELDCardTargetKind::Body);
+    const FLDDemoRecipeDefinition* Completed = LDSkillCraft::BodyRecipe(Held, Definitions);
+    bGood &= TestTrue(TEXT("The projection's body completes 滚刀刺猬"), Completed == Thorn);
+    FString Error;
+    TArray<FLDPassiveEffectRef> Thorns, Alone;
+    if (!TestTrue(TEXT("The thorn rows collect: ") + Error,
+        LDCombatSourceRules::CollectCardEffects(Held, ELDDemoEffectOp::Thorns, Content.Get(), Thorns, Error)
+        && LDCombatSourceRules::CollectCardEffects(Body({Spiky}, ELDCardTargetKind::Body), ELDDemoEffectOp::Thorns, Content.Get(),
+            Alone, Error))) { return false; }
+    const FLDPassiveEffectRef* Extra = Thorns.FindByPredicate([](const FLDPassiveEffectRef& Ref) { return Ref.Key == FName(TEXT("recipe_thorn_ball")); });
+    bGood &= TestTrue(TEXT("滚刀刺猬 adds 15% thorns as one more body card"), Extra && Extra->TargetKind == ELDCardTargetKind::Body
+        && Extra->Serial == 0 && Extra->Effect.RatioBp == 1500 && Thorns.Num() == Alone.Num() + 1);
+    bGood &= TestFalse(TEXT("扎手 alone completes nothing"), Alone.ContainsByPredicate([](const FLDPassiveEffectRef& Ref)
+        { return Ref.Key == FName(TEXT("recipe_thorn_ball")); }));
+
+    // The 33 skill recipes are untouched: each resolves from its own cards on a delivery it names that fits them all.
+    int32 Skill = 0;
+    for (const FLDDemoRecipeDefinition& Recipe : Definitions.Recipes)
+    {
+        if (Recipe.bBody) { continue; }
+        ++Skill;
+        TArray<FName> Cards;
+        TArray<ELDDemoElement> Elements;
+        TArray<const FLDDemoCardDefinition*> Rows;
+        for (const FLDDemoRecipeCard& Card : Recipe.Cards)
+        {
+            const FLDDemoCardDefinition* Row = nullptr;
+            if (!Content->FindCardByName(Card.Card, Row, Error) || !Row) { continue; }
+            for (int32 Copy = 0; Copy < Card.Copies; ++Copy) { Cards.Add(Card.Card); Elements.Add(Card.Element); }
+            Rows.Add(Row);
+        }
+        bool bResolved = false;
+        for (const ELDDemoTargetMode Mode : {ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile, ELDDemoTargetMode::Unit,
+            ELDDemoTargetMode::Self})
+        {
+            if ((!Recipe.bAnyDelivery && Recipe.Delivery != Mode)
+                || Rows.ContainsByPredicate([Mode](const FLDDemoCardDefinition* Row) { return !LDSkillCraft::Fits(Mode, *Row); })) { continue; }
+            bResolved = LDSkillCraft::MatchRecipe(Definitions.Recipes, Mode, Cards, Elements) == &Recipe;
+            break;
+        }
+        bGood &= TestTrue(FString::Printf(TEXT("%s still resolves from its own cards"), *Recipe.Id), bResolved);
+    }
+    bGood &= TestEqual(TEXT("33 skill recipes"), Skill, 33);
+    return bGood;
+}
+
 #endif

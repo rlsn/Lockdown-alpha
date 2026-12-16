@@ -452,8 +452,12 @@ private:
         bool bSkipBatchPreview=false;
         TArray<FName> StoredCards;
         TBitArray<> StoredFresh;
+        // P4-C Build Pin C1: the local pin the model was built with (LDBuildRing::FInputs::Pin).
+        FLDBuildPin Pin;
     };
     FModelKey ModelKey;
+    // P4-C Build Pin C1: the owner's local pin (ULDControlSettings::GetBuildPin), null while none is set.
+    const FLDBuildPin* LocalPin() const;
     uint32 ModelSerial=0;
     // What an installed growth or conversion card does right now, from the owner's own combat view: a corner count
     // (INDEX_NONE: none) and a line for the hover card. False for a card whose live numbers the client is not sent.

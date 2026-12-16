@@ -34,6 +34,9 @@ try {
         if ($ConcurrentVfx -and (!$r.mutual_basic_blood -or $r.concurrent_death_fx -ne 4 -or $r.concurrent_death_decals -ne 4)) {
             throw "Concurrent combat VFX verification failed on $role. Evidence $output"
         }
+        # P4-C: every role saw the strip and the room toggles replicate; Client2 ran its budget cycle to the real L8.
+        if (!$r.practice_strip -or !$r.practice_toggles -or $r.practice_reset_serial -lt 1 -or
+            ($role -eq 'Client2' -and $r.practice_budget_level -lt 8)) { throw "Practice strip toggles failed on $role. Evidence $output" }
         if ($role -eq 'Host' -and (@($r.monster_dummies).Count -ne 18 -or !$r.monster_engaged -or !$r.monster_attack_cue -or !$r.monster_respawned)) {
             throw "Monster dummy verification failed on $role. Evidence $output"
         }
@@ -60,7 +63,7 @@ try {
     }
     $errors = @(Get-LDDemoLogErrors -Harness $harness -Pattern 'Fatal error|Assertion failed|LD_DEMO_AUTHORITY_FAULT|LD_LOBBY_PROJECTION_REJECTED|LD_PUBLIC_MATCH_INVALID|LD_KILL_FEED_INVALID')
     if ($errors.Count) { throw "Practice run logged $($errors[0].Line). Evidence $output" }
-    Write-Host "Three owners, six dummies, eighteen monster dummies that fight back and respawn, isolated skill costs and cooldowns, and round-trip travel verified. Evidence $output"
+    Write-Host "Three owners, six dummies, eighteen monster dummies that fight back and respawn, isolated skill costs and cooldowns, the practice strip's three toggles (real L8 check, duel, block reset, sparring) and round-trip travel verified. Evidence $output"
 }
 finally {
     Close-LDDemoHarness -Harness $harness

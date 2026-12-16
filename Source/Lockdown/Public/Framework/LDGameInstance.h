@@ -7,6 +7,23 @@
 #include "Audio/LDAudioTypes.h"
 #include "LDGameInstance.generated.h"
 
+// P4-B 房间短口令: a purely local, reversible stand-in for the Host's IPv4:Port, so a streamed room page never shows it. The
+// code is the address mixed with a fixed key plus a checksum, in Crockford base32: FG-XXXX-XXXX for the default port 7777,
+// FG-XXXX-XXXX-XXXX for any other. No server ever sees or issues it.
+namespace LDRoomCode
+{
+    inline constexpr int32 DefaultPort = 7777;
+    // "a.b.c.d:port" with decimal octets and a port in 1..65535; false for a host name or IPv6.
+    LOCKDOWN_API bool ParseEndpoint(const FString& Endpoint, uint32& OutAddress, int32& OutPort);
+    LOCKDOWN_API bool Encode(const FString& Endpoint, FString& OutCode);
+    // Accepts either case, spaces or hyphens between groups and the look-alikes O/I/L; OutEndpoint is "a.b.c.d:port".
+    LOCKDOWN_API bool Decode(const FString& Code, FString& OutEndpoint, FString& OutError);
+    // Whether typed join text is meant as a code (starts with FG-, any case), not an address.
+    LOCKDOWN_API bool LooksLikeCode(const FString& Typed);
+    // The room page's shown address: ***.***.***.***:port.
+    LOCKDOWN_API FString MaskEndpoint(const FString& Endpoint);
+}
+
 UCLASS()
 class LOCKDOWN_API ULDGameInstance : public UGameInstance
 {

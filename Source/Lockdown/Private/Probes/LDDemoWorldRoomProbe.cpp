@@ -27,6 +27,8 @@
 #include "UI/LDChoicesPanel.h"
 #include "UI/LDHUD.h"
 #include "UI/LDDevTestPanel.h"
+#include "UI/LDWorkshop.h"
+#include "Framework/LDPracticeRoom.h"
 #include "UI/LDUIRoot.h"
 #include "UnrealClient.h"
 #include "Framework/LDPlayerController.h"
@@ -610,6 +612,11 @@ struct FPracticeRoomProbe
     double MonsterDeadline = 0., MonsterDeathAt = 0., MonsterArrivedAt = 0., NextMonsterOrder = 0.;
     bool bMonsterEngaged = false, bMonsterStruck = false, bMonsterAttackCue = false, bMonsterCastCue = false;
     bool bMonsterShotRequested = false, bMonstersChecked = false;
+    // P4-C: the 后街练功场 strip and its three toggles, driven through the strip's own buttons.
+    bool bTogglesChecked = false, bStripChecked = false, bBudgetChecked = false;
+    bool bSawDuelOn = false, bSawDuelOff = false, bSawReset = false, bSawStill = false, bSawFight = false;
+    int32 BudgetStep = 0;
+    double StripSince = 0.;
 
     bool IsHost() const { return Role == TEXT("Host"); }
     bool IsCaster() const { return Role == TEXT("Client1"); }
@@ -661,6 +668,14 @@ struct FPracticeRoomProbe
         Humans.Sort();
         const int32 Local = Humans.IndexOfByKey(PC.OwnerState.ContenderId);
         if (Humans.Num() != 3 || Local == INDEX_NONE) { return End(false, TEXT("Concurrent VFX requires three distinct owners.")); }
+        // P4-C: the humans hurt one another only with 好友斗牛 PK on.
+        const ALDPracticeRoomState* Room = ALDPracticeRoomState::Find(World);
+        if (!Room || !Room->bDuel)
+        {
+            ELDGrowthReason Refusal;
+            if (IsHost() && CanSend(Now)) { PC.SubmitDevTest(ELDDevTestOp::SetPracticeDuel, 1, Refusal); }
+            return true;
+        }
         const FString Site = File(TEXT("VfxSite"));
         if (IsHost() && !FPaths::FileExists(Site))
         {
@@ -791,6 +806,79 @@ struct FPracticeRoomProbe
                 Mark(TEXT("ConcurrentVfx"));
             }
         }
+        return true;
+    }
+    // P4-C (every role): the strip shows its three toggles (the room ones for the host only); Client2 runs its 连招 cycle
+    // (L8 → 无限连招 → L8: the real level, then unlimited, then real cooldowns again); the host turns 好友斗牛 on and off, resets the
+    // block once and switches the sparring to 木桩 and back to 野怪反击, and every role sees each room state replicate.
+    // False only once End reported a failure; bTogglesChecked when this role is done.
+    bool CheckToggles(ALDPlayerController& PC, double Now)
+    {
+        ULDDevTestPanel* Panel = PC.HUDUI ? PC.HUDUI->DevTestPanel.Get() : nullptr;
+        if (!Panel) { return End(false, TEXT("The practice field has no strip panel.")); }
+        const auto Button = [Panel](const TCHAR* Name) { return Cast<ULDCommandButton>(Panel->GetWidgetFromName(Name)); };
+        const ALDPracticeRoomState* Room = ALDPracticeRoomState::Find(PC.GetWorld());
+        if (!bStripChecked)
+        {
+            if (StripSince == 0.) { StripSince = Now; }
+            UWidget* Strip = Panel->GetWidgetFromName(TEXT("PracticeStrip"));
+            ULDWorkshop* Page = PC.HUDUI->Workshop.Get();
+            if (Page && Page->IsOpen() && CanSend(Now)) { PC.HUDUI->ToggleWorkshop(); }
+            if (!Strip || !Strip->IsVisible() || !Room)
+            {
+                if (Now - StripSince > 20.) { return End(false, TEXT("The practice strip never showed.")); }
+                return true;
+            }
+            for (const TCHAR* Name : {TEXT("PracticeBudget0"), TEXT("PracticeBudget1"), TEXT("PracticeBudget2"), TEXT("PracticeSparring0"),
+                TEXT("PracticeSparring1"), TEXT("PracticeSparring2"), TEXT("PracticeReset"), TEXT("PracticeDuel")})
+            {
+                if (!Button(Name)) { return End(false, FString::Printf(TEXT("The practice strip lacks %s."), Name)); }
+            }
+            if (Button(TEXT("PracticeReset"))->GetIsEnabled() != IsHost() || Button(TEXT("PracticeDuel"))->GetIsEnabled() != IsHost()
+                || Button(TEXT("PracticeSparring2"))->GetIsEnabled() || !Button(TEXT("PracticeBudget1"))->GetIsEnabled())
+            { return End(false, TEXT("The practice strip's room toggles are not host-only, or the emblem runner is offered.")); }
+            if (Room->Sparring != ELDPracticeSparring::MonstersFightBack || Room->bDuel)
+            { return End(false, TEXT("The practice room did not start with monsters fighting back and the duel off.")); }
+            bStripChecked = true;
+            Report->SetBoolField(TEXT("practice_strip"), true);
+            Mark(TEXT("Strip"));
+        }
+        if (!All(TEXT("Strip")) || !Room) { return true; }
+        // Every role watches the room state replicate in order.
+        bSawDuelOn |= Room->bDuel;
+        bSawDuelOff |= bSawDuelOn && !Room->bDuel;
+        bSawReset |= Room->ResetSerial > 0;
+        bSawStill |= Room->Sparring == ELDPracticeSparring::Dummies;
+        bSawFight |= bSawStill && Room->Sparring == ELDPracticeSparring::MonstersFightBack;
+        if (bSawDuelOn) { Mark(TEXT("DuelOn")); }
+        if (bSawStill) { Mark(TEXT("Still")); }
+        if (IsHost())
+        {
+            if (!bSawDuelOn) { if (CanSend(Now)) { Button(TEXT("PracticeDuel"))->OnClicked.Broadcast(); } return true; }
+            if (!All(TEXT("DuelOn"))) { return true; }
+            if (!bSawDuelOff) { if (CanSend(Now)) { Button(TEXT("PracticeDuel"))->OnClicked.Broadcast(); } return true; }
+            if (!bSawReset) { if (CanSend(Now)) { Button(TEXT("PracticeReset"))->OnClicked.Broadcast(); } return true; }
+            if (!bSawStill) { if (CanSend(Now)) { Button(TEXT("PracticeSparring0"))->OnClicked.Broadcast(); } return true; }
+            if (!All(TEXT("Still"))) { return true; }
+            if (!bSawFight) { if (CanSend(Now)) { Button(TEXT("PracticeSparring1"))->OnClicked.Broadcast(); } return true; }
+        }
+        if (Role == TEXT("Client2") && !bBudgetChecked)
+        {
+            const FLDProgressionView* Own = PC.ReadOwnProgression();
+            if (!Own) { return true; }
+            const bool bUnlimited = PC.CombatView.bUnlimitedSkills;
+            const TCHAR* Next = BudgetStep == 1 ? TEXT("PracticeBudget0") : TEXT("PracticeBudget1");
+            const bool bDone = BudgetStep == 1 ? bUnlimited : !bUnlimited && Own->Level >= LDPracticeRoom::BudgetLevels[0];
+            if (!bDone) { if (CanSend(Now)) { Button(Next)->OnClicked.Broadcast(); } return true; }
+            if (BudgetStep == 0) { Report->SetNumberField(TEXT("practice_budget_level"), Own->Level); }
+            if (++BudgetStep < 3) { return true; }
+            bBudgetChecked = true;
+        }
+        if (!bSawDuelOff || !bSawReset || !bSawFight) { return true; }
+        Report->SetBoolField(TEXT("practice_toggles"), true);
+        Report->SetNumberField(TEXT("practice_reset_serial"), Room->ResetSerial);
+        bTogglesChecked = true;
+        Mark(TEXT("Toggles"));
         return true;
     }
     bool CheckOrdinaryMenu(ALDPlayerController& PC, const FLDLobbyView& Lobby)
@@ -1131,6 +1219,12 @@ struct FPracticeRoomProbe
         }
         if (bFieldChecked) { Mark(TEXT("FieldChecked")); }
         if (!All(TEXT("FieldChecked"))) { return true; }
+        if (!bTogglesChecked)
+        {
+            if (!CheckToggles(*PC, Now)) { return false; }
+            if (!bTogglesChecked) { return true; }
+        }
+        if (!All(TEXT("Toggles"))) { return true; }
         if (FParse::Param(FCommandLine::Get(), TEXT("LDPracticeConcurrentVfx")))
         {
             if (!CheckConcurrentVfx(*PC, Lobby, Now)) { return false; }

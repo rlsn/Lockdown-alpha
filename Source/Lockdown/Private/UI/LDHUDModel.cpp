@@ -1,4 +1,5 @@
 #include "UI/LDHUDModel.h"
+#include "UI/LDBuildPin.h"
 #include "UI/LDHUDStyle.h"
 #include "Core/LDLog.h"
 #include "UI/LDTerms.h"
@@ -1191,6 +1192,7 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
         Seat.bSelf=Self.IsValid()&&Row.Contender==Self;
         Seat.bCarrier=Emblem&&Emblem->Carrier.IsValid()&&Emblem->Carrier==Row.Contender;
         Seat.bMatchPoint=Points.Contains(Row.Contender);
+        if(Row.Score>=1&&Seat.Seat!=INDEX_NONE){View.PointMarkSeats.Add(Seat.Seat);}
         if(Seat.bSelf){View.Score=Row.Score;}
         if(const FLDSprayView* Spray=Public.Sprays.FindByPredicate([&Row](const FLDSprayView& Each){return Each.Contender==Row.Contender;}))
         {
@@ -3783,8 +3785,9 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
         case ELDDemoEffectOp::ZoneBurn: Out.ZoneBurn=Effect.Count;break;
         case ELDDemoEffectOp::ZoneWet: Out.bZoneWet=true;break;
         case ELDDemoEffectOp::Bag:
-            // Its life at the owner's level: the base and the per-level part above level 1.
-            Out.BagMs=Effect.DurationMs;Out.BagHPP2=Effect.BaseP2+Effect.LimitP2*FMath::Max(0,int32(Stats.Level)-1);break;
+            // Its life at the owner's level and max HP, the server's own formula (LDSkillCraft::BagLifeP2: base, the per-level
+            // part above level 1, the 筑墙 share of the caster's max HP, a dynamite bag's ratio).
+            Out.BagMs=Effect.DurationMs;Out.BagHPP2=LDSkillCraft::BagLifeP2(Effect,int64(Stats.Level),Stats.MaxHPP2);break;
         case ELDDemoEffectOp::ContactTrap:
             Out.TrapMs=Effect.DurationMs;Out.TrapRadiusCm=HudCm(Effect.RadiusCm);
             Out.Other.AddUnique(LDHUD::EffectLine(Effect));
@@ -4202,6 +4205,8 @@ LDHUD::FRecipeHint LDHUD::RecipeOneAway(const FLDDemoContentDefinitions& Content
     int32 BestCopies=0;
     for(const FLDDemoRecipeDefinition& Recipe:Content.Recipes)
     {
+        // P4-A body recipes are never a skill's (BodyRecipeLine hints them on the body cards).
+        if(Recipe.bBody){continue;}
         if((!Recipe.bAnyDelivery&&Recipe.Delivery!=Delivery)||&Recipe==Now){continue;}
         int32 Missing=0,Shared=0,Copies=0;
         const FLDDemoRecipeCard* Short=nullptr;
@@ -4228,6 +4233,24 @@ LDHUD::FRecipeHint LDHUD::RecipeOneAway(const FLDDemoContentDefinitions& Content
         Hint.Recipe=FName(*Recipe.Id);Hint.Card=Short->Card;Hint.Element=Short->Element;
     }
     return Hint;
+}
+FString LDHUD::BodyRecipeLine(const FLDDemoContentDefinitions& Content,FName Card,TConstArrayView<FName> Body,TConstArrayView<ELDDemoElement> Elements)
+{
+    const auto Uses=[Card](const FLDDemoRecipeDefinition& Recipe)
+    {return Recipe.bBody&&Recipe.Cards.ContainsByPredicate([Card](const FLDDemoRecipeCard& Row){return Row.Card==Card;});};
+    if(Card.IsNone()){return FString();}
+    if(const FLDDemoRecipeDefinition* Now=LDSkillCraft::MatchBodyRecipe(Content.Recipes,Body,Elements);Now&&Uses(*Now))
+    {return TEXT("配方：")+ContentName(&Content,Now->Id);}
+    for(const FLDDemoRecipeDefinition& Recipe:Content.Recipes)
+    {
+        if(Uses(Recipe)&&LDSkillCraft::BodyRecipeMissing(Recipe,Body,Elements)==1)
+        {return TEXT("还差一张凑成 ")+ContentName(&Content,Recipe.Id);}
+    }
+    return FString();
+}
+FString LDHUD::PinHoverLine(const FLDBuildPin* Pin,FName Card,bool bPinnedPick)
+{
+    return Pin&&bPinnedPick&&Pin->Find(Card)?FString(TEXT("路标核心 · 左键直装推荐槽")):FString();
 }
 LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
     const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack,TConstArrayView<ELDDemoElement> Elements,
@@ -6097,6 +6120,21 @@ TArray<FString> LDHUD::WrapFormulaLine(const FString& Line,float MaxWidth,TFunct
         if(Index>0&&!InTerm[Index]&&Line[Index]==TCHAR(0xFF08)&&Line[Index-1]!=TEXT(' ')){Breaks.Add(Index);}
     }
     Breaks.Sort();
+    // Phase 4 A3: where no term break brings a piece inside the width (a CJK sentence with few " · " parts), the last resort is
+    // a soft break: after a full-width colon or 、 first, then between two CJK characters, then at a plain space; never
+    // inside an attribute run, never in front of closing punctuation or a unit sign, never after an opening one or an operator.
+    const auto IsWide=[](TCHAR C){return (C>=0x2E80&&C<=0x9FFF)||(C>=0xF900&&C<=0xFAFF)||(C>=0xFF00&&C<=0xFF60);};
+    const auto NoStart=[](TCHAR C){return FCString::Strchr(TEXT("，。、；：！？）》」』】%·)]"),C)!=nullptr;};
+    const auto SoftTier=[&Line,&InTerm,&IsWide,&NoStart](int32 Index)->int32
+    {
+        if(Index<=0||Index>=Line.Len()||InTerm[Index]){return INDEX_NONE;}
+        const TCHAR Before=Line[Index-1],After=Line[Index];
+        if(After==TEXT(' ')||NoStart(After)||FCString::Strchr(TEXT("（《「『【([+-×=→"),Before)){return INDEX_NONE;}
+        if(Before==TCHAR(0xFF1A)||Before==TCHAR(0x3001)){return 0;}
+        // Never strand one character in front of its punctuation ("…目标 / 时：").
+        if(IsWide(Before)&&IsWide(After)&&!(Index+1<Line.Len()&&NoStart(Line[Index+1]))){return 1;}
+        return Before==TEXT(' ')?2:INDEX_NONE;
+    };
     int32 Indent=0;
     while(Indent<Line.Len()&&Line[Indent]==TEXT(' ')){++Indent;}
     const FString Lead=FString::ChrN(Indent+2,TEXT(' '));
@@ -6120,7 +6158,22 @@ TArray<FString> LDHUD::WrapFormulaLine(const FString& Line,float MaxWidth,TFunct
                 if(Break>Start&&Break<Cut&&Measure(Prefix+Line.Mid(Start,Break-Start).TrimEnd())<=MaxWidth){Cut=Break;}
             }
         }
-        if(Cut==INDEX_NONE||Measure(Prefix+Line.Mid(Start))<=MaxWidth)
+        const bool bRestFits=Measure(Prefix+Line.Mid(Start))<=MaxWidth;
+        if(!bRestFits&&(Cut==INDEX_NONE||Measure(Prefix+Line.Mid(Start,Cut-Start).TrimEnd())>MaxWidth))
+        {
+            // The furthest soft break of the best tier whose piece fits, before the term break (or the line's end).
+            const int32 End=Cut==INDEX_NONE?Line.Len():Cut;
+            int32 Soft[3]={INDEX_NONE,INDEX_NONE,INDEX_NONE};
+            for(int32 Index=Start+1;Index<End;++Index)
+            {
+                const int32 Tier=SoftTier(Index);
+                if(Tier==INDEX_NONE||Line.Mid(Start,Index-Start).TrimStart().IsEmpty()){continue;}
+                if(Measure(Prefix+Line.Mid(Start,Index-Start).TrimEnd())>MaxWidth){break;}
+                Soft[Tier]=Index;
+            }
+            for(const int32 Each:Soft){if(Each!=INDEX_NONE){Cut=Each;break;}}
+        }
+        if(Cut==INDEX_NONE||bRestFits)
         {
             Out.Add(Prefix+Line.Mid(Start));
             break;
@@ -7773,9 +7826,12 @@ LDHUD::EDailyResultPlace LDHUD::DailyResultPlace(bool bRest,bool bVoteOpen,ELDDa
     if(!bRest||bVoteOpen||Result==ELDDailyModifier::None){return EDailyResultPlace::None;}
     return !bBuildOpen&&ShownForSec>=0.&&ShownForSec<DailyResultCentreSec?EDailyResultPlace::Centre:EDailyResultPlace::Badge;
 }
-FString LDHUD::ArenaLine(const FLDOwnerPacingView& Pacing)
+FString LDHUD::ArenaLine(const FLDPublicMatchView& Public,const FLDOwnerPacingView& Pacing)
 {
-    if(!Pacing.bArenaInside){return FString();}
+    // Phase 4 A1: strictly the F2 cage while it is open; the owner projection may still carry a stale row after its close.
+    const bool bField=Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen;
+    const bool bFinal=Public.Timeline.Stage==ELDMatchStage::FinalField||Public.Showdown.bStarted;
+    if(!bField||bFinal||!LDFieldPacing::FindArena(Public.Objectives,true)||!Pacing.bArenaInside){return FString();}
     if(!Pacing.bArenaRival){return TEXT("擂台：圈内无对手，不计分");}
     const FString Damage=FString::Printf(TEXT("擂台：你 %lld 伤害"),HudWholePoints(Pacing.ArenaDamageP2,false));
     return Pacing.ArenaRank>0?Damage+FString::Printf(TEXT(" · 第 %d 名"),int32(Pacing.ArenaRank)):Damage+TEXT(" · 打圈内对手才计分");

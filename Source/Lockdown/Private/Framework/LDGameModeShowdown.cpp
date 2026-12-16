@@ -179,6 +179,8 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
         FVector Foot;
         if (!IsMemberPresent(Id) || !Life || !ReadLivingBody(Id, Body, Foot)) { continue; }
         TurfLastFoot.Add(Id, Foot);
+        // P4-B: a disconnected carrier counts as gone at once (the emblem drops where he stands); he picks nothing up.
+        if (IsContenderDisconnected(Id)) { continue; }
         FLDTurfBodySample& Row = Bodies.AddDefaulted_GetRef();
         Row.Contender = Id;
         Row.Life = Body.Victim.Life;
@@ -215,7 +217,10 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
         { Fallen.Add(Emblem.Carrier); }
     }
     for (const FGuid& Id : Fallen)
-    { TurfRush.Drop(Id, TurfLastFoot.FindRef(Id), AtMs, Events, IsMemberPresent(Id) ? ELDTurfLoss::Shot : ELDTurfLoss::Left); }
+    {
+        TurfRush.Drop(Id, TurfLastFoot.FindRef(Id), AtMs, Events,
+            IsMemberPresent(Id) && !IsContenderDisconnected(Id) ? ELDTurfLoss::Shot : ELDTurfLoss::Left);
+    }
     // 掏兜: a full pickpocket stack knocks a living carrier's emblem down at his feet; he cannot take it back at once.
     const int64 RegrabMs = DemoContent ? DemoContent->Get().Parameters.Milestone.PickpocketRegrabMs : 0;
     for (const FLDEmblemKnock& Knock : PendingEmblemKnocks)

@@ -44,6 +44,28 @@ int32 RingTarget(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& 
     }
     return INDEX_NONE;
 }
+// P4-C Build Pin C1: the host the local pin gives Definition (its pinned Q/W/E row or the body) when that place takes it now
+// (CheckInstall with the default place's element), else INDEX_NONE. A dash pin keeps the default place.
+int32 RingPinned(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& Build,const FLDProgressionView& Progression,FName Definition,
+    const FLDBuildPin* Pin)
+{
+    const FLDBuildPinCard* Pinned=Pin?Pin->Find(Definition):nullptr;
+    if(!Pinned){return INDEX_NONE;}
+    FLDCardTarget Target;
+    if(Pinned->Slot==LDBuildPin::BodySlot){Target.Kind=ELDCardTargetKind::Body;}
+    else if(Pinned->Slot<LDBuildPin::DashSlot)
+    {
+        const uint8 PinnedSlot=Pinned->Slot;
+        const FLDActiveSlotView* Active=Progression.Actives.FindByPredicate([PinnedSlot](const FLDActiveSlotView& Each){return Each.Slot==PinnedSlot;});
+        if(!Active||Active->DefinitionId.IsNone()){return INDEX_NONE;}
+        Target.Kind=ELDCardTargetKind::Skill;Target.Active=Active->DefinitionId;
+    }
+    else{return INDEX_NONE;}
+    FLDCardTarget Default;
+    if(LDProgression::DefaultCardTarget(Content,Build,Definition,Default)){Target.Element=Default.Element;}
+    return LDProgression::CheckInstall(Content,Build,Definition,Target).Fit==LDProgression::EInstallFit::Fits
+        ?LDBuildPin::HostOfSlot(Pinned->Slot):INDEX_NONE;
+}
 LDBuildRing::FCard RingCard(const FLDDemoContentDefinitions* Content,const LDHUD::FCardStats& Stats,FName Key,const TArray<FName>& Keys,int32 Copies)
 {
     LDBuildRing::FCard Card;
@@ -237,6 +259,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         FCard Card=RingCard(Content,Lasting,Stored.Card,Stored.Keys,Stored.Copies);
         Card.bFresh=Stored.bFresh;
         Card.TargetHost=RingTarget(*Content,Build,*Progression,Card.Definition);
+        if(const int32 Pinned=RingPinned(*Content,Build,*Progression,Card.Definition,In.Pin);Pinned!=INDEX_NONE){Card.TargetHost=Pinned;Card.bPinned=true;}
         View.Hand.Add(MoveTemp(Card));
     }
     View.Hand.StableSort([](const FCard& A,const FCard& B){return A.Group<B.Group;});
@@ -284,6 +307,8 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             FOption& Option=Batch.Options.AddDefaulted_GetRef();
             Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Foot=Face.Foot;Option.Form=Face.Form;
             Option.TargetHost=RingTarget(*Content,Build,*Progression,Id,&Option.bSuggestedFits);
+            if(const int32 Pinned=RingPinned(*Content,Build,*Progression,Id,In.Pin);Pinned!=INDEX_NONE)
+            {Option.TargetHost=Pinned;Option.bSuggestedFits=true;Option.bPinned=true;}
             // A full build installs nothing new: a click keeps the card in the bag (ULDChoicesPanel::PickCard), so the option
             // says so instead of naming a place.
             Option.bToBag=View.Installed>=View.Capacity;

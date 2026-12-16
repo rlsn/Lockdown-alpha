@@ -6,6 +6,7 @@
 #include "Character/LDCameraSettings.h"
 #include "Audio/LDAudioTypes.h"
 #include "Navigation/LDOrderTypes.h"
+#include "UI/LDBuildPin.h"
 #include "LDControlSettings.generated.h"
 
 class ULDControlSettings;
@@ -144,7 +145,7 @@ class LOCKDOWN_API ULDControlSettings : public USaveGame
 {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentSchema = 30;
+    static constexpr int32 CurrentSchema = 31;
     static constexpr int32 MaxPlayerNameChars = 16;
     // Camera-only pan speed domain in cm/s, defined by the UI settings module (MOVEMENT_INPUT_AND_CAMERA local settings).
     static constexpr float MinCameraPanCmPerSec = 900;
@@ -188,6 +189,12 @@ public:
     UPROPERTY(SaveGame) bool bReduceCombatEffects=false;
     UPROPERTY(SaveGame) bool bCameraShake=true;
     UPROPERTY(SaveGame) bool bColorblindMode=false;
+    // P4-C Build Pin C1 (schema 31): the build pinned as the next match's 路标 on the blueprint page, local only (never sent
+    // to the server, never read by a draw). No preference group owns it: restoring defaults keeps it, like the player name.
+    FLDBuildPin BuildPin;
+    const FLDBuildPin& GetBuildPin() const { return BuildPin; }
+    // An empty pin clears it; an invalid one or a draft is refused with a reason.
+    bool SetAppliedBuildPin(const FLDBuildPin& Pin, FString& Error);
     // The single Demo action registry; every binding, label and saved file uses it.
     static const TArray<FLDControlBinding>& Definitions();
     static FLDLocalSettingsLoadResult LoadLocalSettings(const FLDLocalSettingsStorage& Storage);

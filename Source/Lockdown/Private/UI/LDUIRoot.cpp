@@ -652,7 +652,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         AddressBox->OnTextCommitted.AddDynamic(this,&ULDUIRoot::AddressTextCommitted);
         auto* AddressStack=WidgetTree->ConstructWidget<UOverlay>();
         AddressStack->AddChildToOverlay(AddressField)->SetHorizontalAlignment(HAlign_Fill);
-        JoinHint=DesignText(TEXT("粘贴房主发来的地址"),21.f,LDAstra::Muted,LDUIFonts::ERole::Body);
+        JoinHint=DesignText(TEXT("粘贴房主发来的口令或地址"),21.f,LDAstra::Muted,LDUIFonts::ERole::Body);
         auto* HintSlot=AddressStack->AddChildToOverlay(JoinHint);HintSlot->SetVerticalAlignment(VAlign_Center);HintSlot->SetPadding(FMargin(24,0,12,0));
         JoinFields->AddChildToVerticalBox(AddressStack)->SetPadding(FMargin(0,8,0,0));
         JoinButton=MakeButton(TEXT("加入房间"),TEXT("Join"),[this](){Join();});
@@ -1527,7 +1527,8 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
                 CachedRoomGeneration=Lobby.Generation;
                 CachedRoomPort=LivePort;
             }
-            SetLine(RoomAddressLabel,CachedRoomEndpoint);
+            // P4-B: the room page never shows the Host's IP (a streamed screen would leak it); 复制 gives the FG- code.
+            SetLine(RoomAddressLabel,LDRoomCode::MaskEndpoint(CachedRoomEndpoint));
         }
         else if(!CachedRoomEndpoint.IsEmpty())
         {
@@ -2240,18 +2241,26 @@ void ULDUIRoot::Join()
     if(!Draft->bJoinTab){Draft->bJoinTab=true;UpdateStartControls();}
     FString Name;
     if(!ApplyPlayerName(*PC,Name)){return;}
-    // The address is the Host's IP or name; a pasted host:port keeps its own port, otherwise the default one (the never
-    // shown port field holds it).
+    // The address is the Host's IP or name, or the room page's FG- code (decoded locally); a pasted host:port keeps its
+    // own port, otherwise the default one (the never shown port field holds it).
     const FString Typed=AddressBox->GetText().ToString().TrimStartAndEnd();
-    FString HostName=Typed;
+    Draft->Address=Typed;
+    const bool bCode=LDRoomCode::LooksLikeCode(Typed);
+    FString Decoded;
+    if(bCode)
+    {
+        FString CodeError;
+        if(!LDRoomCode::Decode(Typed,Decoded,CodeError)){Draft->Notice=CodeError;return;}
+    }
+    const FString JoinText=bCode?Decoded:Typed;
+    FString HostName=JoinText;
     int32 Port=0;
     FString SplitHost,SplitPort;
-    if(LDDemoEntry::SplitPastedEndpoint(Typed,SplitHost,SplitPort)&&ParsePort(SplitPort,Port)){HostName=SplitHost;}
-    Draft->Address=Typed;
-    if(HostName.IsEmpty()){Draft->Notice=TEXT("先填房主的 IP 或主机名。");return;}
+    if(LDDemoEntry::SplitPastedEndpoint(JoinText,SplitHost,SplitPort)&&ParsePort(SplitPort,Port)){HostName=SplitHost;}
+    if(HostName.IsEmpty()){Draft->Notice=TEXT("先填房主发来的口令（FG-…）或 IP。");return;}
     if(Port==0)
     {
-        if(HostName.Contains(TEXT(":"))){Draft->Notice=TEXT("房主地址格式不对：填 IP 或主机名。");return;}
+        if(HostName.Contains(TEXT(":"))){Draft->Notice=TEXT("房主地址格式不对：填 FG- 口令、IP 或主机名。");return;}
         if(!ParsePort(PortBox->GetText().ToString().TrimStartAndEnd(),Port)){Port=DefaultJoinPort();}
     }
     const FString Address=FString::Printf(TEXT("%s:%d"),*HostName,Port);
@@ -2268,8 +2277,8 @@ void ULDUIRoot::Join()
     Draft->SeenConnection.Reset();
     Draft->Attempt=ELDFrontendAttempt::Join;
     Draft->Endpoint=Address;
-    // The port stays out of sight here too.
-    Draft->Notice=FString::Printf(TEXT("正在连接 %s…"),*HostName);
+    // The port stays out of sight here too; a code's address stays out of sight altogether.
+    Draft->Notice=bCode?FString(TEXT("正在连接（房间口令）…")):FString::Printf(TEXT("正在连接 %s…"),*HostName);
     UpdateStartControls();
     CancelJoinButton->SetKeyboardFocus();
     PC->ClientTravel(Address+FString::Printf(TEXT("?LDWire=%u?LDProduct=%s?LDCatalog=%s?LDName=%s"),
@@ -2336,8 +2345,11 @@ FString ULDUIRoot::ResolveRoomEndpoint() const
 void ULDUIRoot::CopyRoomAddress()
 {
     if(CachedRoomEndpoint.IsEmpty()){CachedRoomEndpoint=ResolveRoomEndpoint();}
-    FPlatformApplicationMisc::ClipboardCopy(*CachedRoomEndpoint);
-    LobbyLine=FString::Printf(TEXT("已复制 %s"),*CachedRoomEndpoint);
+    // A purely local reversible code stands in for the address; the line under the links never shows either.
+    FString Code;
+    const bool bCode=LDRoomCode::Encode(CachedRoomEndpoint,Code);
+    FPlatformApplicationMisc::ClipboardCopy(bCode?*Code:*CachedRoomEndpoint);
+    LobbyLine=bCode?FString(TEXT("已复制房间口令：发给好友，粘贴到“加入房间”即可。")):FString(TEXT("已复制房间地址（本机地址无法生成口令）。"));
     LobbyLineAt=FPlatformTime::Seconds();
     bLobbyLineRefused=false;
     if(LobbyFeedback){LobbyFeedback->SetText(FText::FromString(LobbyLine));LobbyFeedback->SetColorAndOpacity(LDBroadcast::White);LobbyFeedback->SetVisibility(ESlateVisibility::SelfHitTestInvisible);}

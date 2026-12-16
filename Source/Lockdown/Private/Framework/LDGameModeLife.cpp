@@ -155,7 +155,7 @@ bool ALDGameMode::IsContenderProtected(const FGuid& ContenderId) const
 {
     const auto* Life = Lives.Find(ContenderId);
     return Life && Life->Kind == ELDVictimKind::Contender && Life->Phase == ELDLifePhase::Alive
-        && AuthorityNowMs < Life->ProtectedUntilMs;
+        && (AuthorityNowMs < Life->ProtectedUntilMs || IsContenderParked(ContenderId));
 }
 
 int64 ALDGameMode::NextLifeDueMs() const
@@ -168,6 +168,11 @@ int64 ALDGameMode::NextLifeDueMs() const
         const int64 At = Life.Phase == ELDLifePhase::Alive ? Life.ProtectedUntilMs
             : Life.Phase == ELDLifePhase::Dead ? Life.RespawnAtMs : 0;
         if (At > AuthorityNowMs) { Due = FMath::Min(Due, At); }
+    }
+    // P4-B: a disconnect's settlement window ends on its exact boundary.
+    for (const auto& Pair : ParkAtMs)
+    {
+        if (Pair.Value > AuthorityNowMs) { Due = FMath::Min(Due, Pair.Value); }
     }
     return Due;
 }
@@ -481,6 +486,7 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     const bool bTestDummy = TestMode && TestMode->IsDummy(Id);
     const int64 WaitMs = bTestDummy ? ALDVFXTestGameMode::DummyRespawnWaitMs : bRestLife ? 0 : bFinal
         ? ShowdownRules.RespawnMs
+        : TestMode ? TestMode->PracticeRespawnWaitMs(Id, FieldRespawnWaitMs(DeadBuild ? DeadBuild->Level : 1))
         : FieldRespawnWaitMs(DeadBuild ? DeadBuild->Level : 1);
     if (Life->Revision == MAX_uint64 || (!bRestLife && WaitMs <= 0)
         || !LDMatchLifecycle::AddDurationMs(AuthorityNowMs, WaitMs, RespawnAt, Error))
@@ -738,7 +744,14 @@ bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife
         const FLDMapBinding* Site = Start ? Registry->Resolve(Start->PlayerStartTag, Registry->Generation) : nullptr;
         if (!Site) { Error = TEXT("The contender's VFX test spawn is unavailable."); return false; }
         SpawnRotation.Yaw = Start->GetActorRotation().Yaw;
-        if (!Registry->ReserveSpawnAt(Request, Site->Position, Site->Surface, Capsule, Permit, Out.Reservation, Error))
+        // P4-C 好友斗牛: a practice human stands again where his body fell (its start when that ground is taken).
+        bool bReserved = false;
+        if (TestMode->RespawnsInPlace(Contender) && !Life->MotionLastFoot.IsZero())
+        {
+            bReserved = Registry->ReserveSpawnAt(Request, Life->MotionLastFoot, Site->Surface, Capsule, Permit, Out.Reservation, Error);
+            if (!bReserved) { Error.Reset(); }
+        }
+        if (!bReserved && !Registry->ReserveSpawnAt(Request, Site->Position, Site->Surface, Capsule, Permit, Out.Reservation, Error))
         { return false; }
     }
     else if (Target.Kind == FLDPlacementTarget::EKind::Exact)

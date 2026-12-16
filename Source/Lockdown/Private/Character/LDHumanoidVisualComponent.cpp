@@ -33,6 +33,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "UI/LDControlSettings.h"
+#include "Vision/LDWorldViewRelay.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -41,7 +42,8 @@ namespace LDHumanoidVisualDetail
     // Phase 2C / P3-C: whether another body's danger frame is muted for the local body (LDCastLook::DangerFrameOf with the
     // same probe as the world layer's frame: the signed clearance from the local body's capsule to the release's danger shape,
     // 0 inside it), so its charge stays silent only when it cannot reach the local body. Without content or a local body
-    // nothing is muted. The C-12 lock is not read here (false): a lock the shape does not cover still dims.
+    // nothing is muted. P4 A6: the C-12 incoming lock on the local body (ULDHumanoidVisualComponent::LocksLocalObserver, the
+    // world layer's source) counts as inside, so a far heavy move locked on the local body is never muted.
     bool FarDangerMuted(const ULDHumanoidVisualComponent& Body, const FLDObservedCastView& Look, const FVector& At)
     {
         const UWorld* World = Body.GetWorld();
@@ -60,7 +62,8 @@ namespace LDHumanoidVisualDetail
         const FVector Forward = bTell ? Tell.Forward : CasterActor ? CasterActor->GetActorForwardVector() : FVector::ForwardVector;
         LDCastLook::FDangerProbe Probe;
         Probe.CasterCm = FVector::Dist2D(ObserverFeet, CasterFeet);
-        Probe.ClearanceCm = LDCastLook::DangerClearanceCm(LDCastLook::DangerShapeOf(Look, CasterFeet, Forward, nullptr, false), ObserverFeet, BodyRadiusCm);
+        Probe.ClearanceCm = LDCastLook::DangerClearanceCm(LDCastLook::DangerShapeOf(Look, CasterFeet, Forward, nullptr, Body.LocksLocalObserver()), ObserverFeet,
+            BodyRadiusCm);
         return LDCastLook::DangerFrameOf(Look, false, Probe, LDCastLook::DangerTermsOf(Content->Get().Parameters)).bMuted;
     }
 
@@ -328,6 +331,25 @@ bool ULDHumanoidVisualComponent::ReadGroundWindup(FGroundWindup& Out) const
     Out.ComboStep = bAttack ? FMath::Clamp<uint8>(ComboStep, 1, 3) : 0;
     Out.bCommit = bCast && bCommitTell;
     return true;
+}
+
+bool ULDHumanoidVisualComponent::LocksLocalObserver() const
+{
+    const UWorld* World = GetWorld();
+    const ALDPlayerController* PC = World ? Cast<ALDPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    if (!PC || (PC->GetPawn() && PC->GetPawn() == GetOwner())) { return false; }
+    // The world layer's frame read (LDWorldLabels): the living observer's current frame of its own match and life.
+    const FLDOwnerState& Own = PC->OwnerState;
+    const ALDWorldViewRelay* Relay = Own.LifePhase == ELDLifePhase::Alive ? PC->LocalView() : nullptr;
+    const FLDObservedFrameRead Read = Relay ? Relay->ReadObservedFrame() : FLDObservedFrameRead();
+    const FLDWorldView* Frame = Read.Frame && Read.Status == ELDObservedViewStatus::Current
+        && Read.Frame->MatchGeneration == Own.Match && Read.Frame->ObserverLife == Own.Life ? Read.Frame : nullptr;
+    if (!Frame || Frame->IncomingLocks.IsEmpty()) { return false; }
+    for (const FLDObservedUnitView& Unit : Frame->Units)
+    {
+        if (Relay->ReadPresentedBody(Unit.Handle, Unit.ObservationEpoch) == this) { return LDCastLook::LocksObserver(*Frame, Unit.Handle); }
+    }
+    return false;
 }
 
 void ULDHumanoidVisualComponent::UpdateCharge(float EffectScale)

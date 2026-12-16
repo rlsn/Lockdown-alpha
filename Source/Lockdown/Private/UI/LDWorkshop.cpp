@@ -868,6 +868,11 @@ void ULDWorkshop::ApplyVisibility()
     // would reuse the old centre and skip its own placement. The page's tab, page and selection stay.
     if(Latest.bVeiled){bRingLatched=false;RingOpenLinear=0.f;}
 }
+const FLDBuildPin* ULDWorkshop::LocalPin() const
+{
+    const ALDPlayerController* PC=GetOwningPlayer<ALDPlayerController>();
+    return PC&&PC->Controls&&PC->Controls->GetBuildPin().IsSet()?&PC->Controls->GetBuildPin():nullptr;
+}
 void ULDWorkshop::Rebuild()
 {
     FInputs In;
@@ -887,11 +892,13 @@ void ULDWorkshop::Rebuild()
     // P3-F: the closed page's batches are not on screen, so their CraftPreview waits (FInputs::bSkipBatchPreview); the key
     // holds it, so opening the page builds again with every preview. The live shield is compared apart (below).
     In.bSkipBatchPreview=!IsOpen();
+    In.Pin=LocalPin();
+    const FLDBuildPin ShownPin=In.Pin?*In.Pin:FLDBuildPin();
     LDHUD::FCardStats KeyStats=ModelKey.Stats,InStats=In.Stats;
     KeyStats.CurrentShieldP2.Reset();InStats.CurrentShieldP2.Reset();
     bool bSame=ModelKey.bBuilt&&ModelKey.Content==In.Content&&ModelKey.RestIndex==In.RestIndex&&ModelKey.bCanShop==In.bCanShop&&ModelKey.Unspent==In.Unspent
         &&ModelKey.bOwnStorage==(Library==nullptr)&&ModelKey.Points==In.Points&&KeyStats==InStats&&ModelKey.Keys==In.Keys
-        &&ModelKey.bSkipBatchPreview==In.bSkipBatchPreview
+        &&ModelKey.bSkipBatchPreview==In.bSkipBatchPreview&&ModelKey.Pin==ShownPin
         &&ModelKey.DashKey==In.DashKey&&LDHUD::SameAttributes(ModelKey.Attributes,Latest.Attributes)&&LDHUD::SameProgression(ModelKey.View,View0);
     if(bSame&&Library)
     {
@@ -933,6 +940,7 @@ void ULDWorkshop::Rebuild()
         ModelKey.bOwnStorage=Library==nullptr;
         ModelKey.bCanShop=In.bCanShop;
         ModelKey.bSkipBatchPreview=!bVisiblePreviews;
+        ModelKey.Pin=ShownPin;
         ModelKey.StoredCards.Reset();ModelKey.StoredFresh.Reset();
         if(Library){for(const LDHUD::FStoredView& Each:Library->Stored){ModelKey.StoredCards.Add(Each.Card);ModelKey.StoredFresh.Add(Each.bFresh);}}
     }
@@ -2491,6 +2499,11 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         if(!Batch||!Tray||!Batch->Options.IsValidIndex(Hit.Index)){return;}
         const FOption& Picked=Batch->Options[Hit.Index];
         if(!bRight&&Picked.TargetHost!=INDEX_NONE&&AskElement(Picked.TargetHost,Picked.Id,Batch->Offer,Hit.Index,NAME_None)){return;}
+        // P4-C Build Pin C1: a plain pick of a pinned card goes to its pinned row (the ring model checked that the row takes it).
+        if(!bRight&&Picked.bPinned&&Picked.TargetHost>=1&&Picked.TargetHost<=3)
+        {Tray->PickCardOn(Batch->Offer,Hit.Index,uint8(Picked.TargetHost-1));return;}
+        if(!bRight&&Picked.bPinned&&Picked.TargetHost==0&&SitsOnBodyIn(Latest.Content,Picked.Id))
+        {Tray->PickCardOn(Batch->Offer,Hit.Index,ULDChoicesPanel::BodySlot);return;}
         Tray->PickCard(Batch->Offer,Hit.Index,!bRight);
         return;
     }
@@ -2927,6 +2940,15 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         // supplementary line.
         if(!Card.Foot.IsEmpty()&&!bBodyNote){Out.Details.Add(Card.Foot);}
         if(!Card.Detail.IsEmpty()){Out.Details.Add(Card.Detail);}
+        // P4-A body recipes: a body card says the body recipe its body cards complete, or the one they are a copy short of.
+        if(Content&&Card.Form==ELDCardForm::Body)
+        {
+            TArray<FName> BodyCards;TArray<ELDDemoElement> BodyElements;
+            for(const FLDCardInstanceView& Each:View0.Cards)
+            {if(Each.Target.Kind==ELDCardTargetKind::Body){BodyCards.Add(Each.DefinitionId);BodyElements.Add(Each.Target.Element);}}
+            const FString RecipeLine=LDHUD::BodyRecipeLine(*Content,Definition,BodyCards,BodyElements);
+            if(!RecipeLine.IsEmpty()){Out.Details.Add(RecipeLine);}
+        }
         // An installed card: its live count, its copies (BD-03: what the last one adds by the craft merge) and rule A.
         if(Placed)
         {
@@ -2985,6 +3007,8 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         if(const FOption* Option=OptionOf(Hit))
         {
             CardInfo(Option->Id,INDEX_NONE,1,nullptr);
+            // P4-C Build Pin C1: the local pin's line, only while a plain pick goes to the pinned slot.
+            if(const FString PinLine=LDHUD::PinHoverLine(LocalPin(),Option->Id,Option->bPinned);!PinLine.IsEmpty()){Out.Details.Add(PinLine);}
             // A full build installs nothing new: the click puts it in the bag (FB-02), and the bag is where a replace starts.
             Out.Hint=PickHint(Hit);
             if(!Out.Hint.IsEmpty()){Out.Hint+=TEXT("\n");}
@@ -3003,6 +3027,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             const FCard& Card=Ring.Hand[Hit.Index];
             CardInfo(Card.Definition,INDEX_NONE,1,nullptr);
+            if(const FString PinLine=LDHUD::PinHoverLine(LocalPin(),Card.Definition,Card.bPinned);!PinLine.IsEmpty()){Out.Details.Add(PinLine);}
             const bool bFull=Ring.Capacity>0&&Ring.Installed>=Ring.Capacity;
             if(bFull){Out.Hint=TEXT("构筑满了：点击拿起，再点一张已装的牌替换它");}
         }

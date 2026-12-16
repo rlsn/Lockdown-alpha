@@ -44,7 +44,7 @@
 - **逆风追赶**（Review1-C，`ALDGrowthDirector::CommitRewardShares`）：带 `bCatchup` 的份额（非参赛者受害者的最后一击份额，与 `CommitFieldReward` 的地图事件份额）在准备前按 `LDProgression::CatchupXPBp(LevelsBehindMedian)` 放大基础 XP（向下取整），与 `AI.XPBonus` 相加；
   `ALDGrowthDirector::LevelsBehindMedian` 读名册里未离场参赛者的已提交等级取中位（`LDProgression::LevelsBehindMedian`）。只改 XP：份额的属性点、额外发牌与野外奖励部分不变，升级照常结算。对手 AI 的决策帧带同一数值（`FLDOpponentSelf::LevelsBehind`）。
 - **元素掉落**（`RollElementDrop`，种子 `ElementDropSeed`）：排一组 `ELDCardOfferSource::ElementCard` 三选一：第 1 张抽装得上的元素类构筑牌，其余抽任意装得上的构筑牌，不足少给；没有元素牌时整组抽任意构筑牌，再退到普通牌组。
-- **休息发牌**（`GrantRestOffers`，每次中途休息与重抽同时发放）：每位参赛者排 `REST.BuildOffers` 组 `Rest`（任意构筑牌）与 `REST.MechanismOffers` 组 `RestMechanism`（第 1 张抽产出位移、造物、元素或自身增益条款的构筑牌，其余抽任意构筑牌）三选一，不足少给，再退到任意构筑牌、普通牌组。
+- **休息发牌**（`GrantRestOffers`，每次中途休息与重抽同时发放）：每位参赛者排 `REST.BuildOffers` 组 `Rest`（任意构筑牌）与 `REST.MechanismOffers` 组 `RestMechanism`（第 1 张抽产出位移、造物、元素或自身增益条款、移动施法者自己（冲刺、跳跃、后撤）或战术架招 / 反弹（`guard_rebound`、`reflect_stance`、`control_guard`、`push_rebound`；Phase 4 P4-A，`LDProgression::IsMechanismBuild`）的构筑牌，其余抽任意构筑牌）三选一，不足少给，再退到任意构筑牌、普通牌组。
 - **抽牌**（`LDProgression::DrawCardOfferForSource`，种子 `CardOfferSeed(…, Ordinal, Rerolls)`）：一条种子流逐位无放回加权抽取，各位权重见 `CardOfferWeights`；重抽把该组的 `Rerolls` 加一并以新种子按同一规则重抽。
 - **野外事件奖励**（`PayFieldReward` / `CommitOwedFieldReward`）按 `(EventKind, Serial)` 幂等记账，都给属性点（悬赏击杀仍排一组牌）；暂态锁定时进入待付队列由权威步重试，终局冻结后停止。
   - Phase 2D 头奖（`ALDGameMode::PayEventHeadline`）：XP 与属性点同一事务，可选在事件点周围弹出属性回血球（`BurstPointOrbs`，`StandSpotNear` 找合法地面）。新增种类 `ArenaFloor`（擂台保底，事件 `arena_floor`，序号 `(擂台序号 << 8) | (座位 + 1)`）、`Escort`（黑箱押运，留给 2B 接入）、`PointOrb`（事件 `point_orb`，序号为球序号）、`CommissionElite` / `CommissionMid`（个人委托点数）。

@@ -43,7 +43,8 @@ bool ALDGameMode::RejudgeCapturePresence(const FGuid& Contender, const FLDCombat
     if (FLDCaptureTrack* Track = CaptureTracks.Find(Contender))
     {
         Fact.bInside = CaptureCircle.Contains(FootCm, Support);
-        if (Track->bInside != Fact.bInside && !CaptureReducer.Enqueue(Fact, Error)) { return false; }
+        // P4-B: a disconnected contender keeps its physical track but no longer counts on the turf.
+        if (Track->bInside != Fact.bInside && !IsContenderDisconnected(Contender) && !CaptureReducer.Enqueue(Fact, Error)) { return false; }
         Track->bInside = Fact.bInside;
         TurfRush.NoteFoot(Contender, FootCm);
         if (Escort.IsRunning()) { Escort.Rush.NoteFoot(Contender, FootCm); }
@@ -134,11 +135,14 @@ ELDCommitReject ALDGameMode::PublishCaptureMotion(const FLDGameplayWritePermit& 
     const int64 AtMs = Permit.GetBoundary().AtMs;
     const int64 FirstOpenMs = FMath::Max<int64>(CaptureReducer.GetClosedThroughMs() + 1, 0);
     FString Error;
+    // P4-B: a disconnected contender's crossings keep its physical track; the spray reducer already counts it outside.
+    const bool bQuiet = IsContenderDisconnected(Batch.Body.Victim.EntityId);
     // The turf's crossings of this batch, enqueued in order.
     const auto Publish = [&](const FLDCaptureCircle& Circle, FLDCaptureReducer& Reducer, bool& InOutInside)
     {
         TArray<FLDCaptureCrossing> Crossings;
         if (!LDCaptureCircle::Extract(Circle, Batch, InOutInside, Crossings, Error)) { return false; }
+        if (bQuiet) { return true; }
         for (const FLDCaptureCrossing& Crossing : Crossings)
         {
             FLDCaptureEvent Fact;
@@ -280,6 +284,21 @@ ELDCommitReject ALDGameMode::PublishCaptureEligibility(const FLDGameplayWritePer
     {
         FLDCaptureTrack& Track = CaptureTracks.FindOrAdd(Id);
         Track = {Event.Body, Fact.bInside, AuthorityStep.StepSerial, 0};
+        // P4-B: a disconnected contender's new life (a respawn, a phase move) starts outside the spray wherever it stands.
+        if (Fact.bInside && IsContenderDisconnected(Id))
+        {
+            FLDCaptureEvent Out;
+            Out.Kind = ELDCaptureEventKind::Presence;
+            Out.Body = Event.Body;
+            Out.Time = Event.Time;
+            Out.Phase = Phase;
+            Out.bInside = false;
+            if (!CaptureReducer.Enqueue(Out, Error))
+            {
+                UE_LOG(LogLDMatch, Warning, TEXT("LD_CAPTURE_FACT_REJECTED %s"), *Error);
+                return ELDCommitReject::InvalidRequest;
+            }
+        }
     }
     else if (bKill)
     {
@@ -385,6 +404,36 @@ void ALDGameMode::QueueLeaveFact(const FGuid& ContenderId)
         return;
     }
     CaptureTracks.Remove(ContenderId);
+}
+
+void ALDGameMode::QueueCapturePresence(const FGuid& ContenderId, bool bInside)
+{
+    if (!IsGameplayWriteOpen(MatchContext) || !CaptureReducer.IsActive()) { return; }
+    const FLDCaptureTrack* Track = CaptureTracks.Find(ContenderId);
+    // A dead or retired body has no presence to change; its next life starts its own (PublishCaptureEligibility).
+    if (!Track || !CaptureReducer.IsCommittedAliveBody(Track->Body)) { return; }
+    FLDCaptureEvent Fact;
+    Fact.Kind = ELDCaptureEventKind::Presence;
+    Fact.Phase = ELDCommitPhase::Session;
+    Fact.Body = Track->Body;
+    Fact.bInside = bInside;
+    // Like a leave, at its actual receipt instant after the last closed boundary.
+    const double WorldNow = GetWorld()->GetTimeSeconds();
+    double AtSeconds = WorldNow - AuthorityOriginWorldSeconds;
+    if (!FMath::IsFinite(AtSeconds) || AtSeconds < AuthorityNowSeconds) { AtSeconds = AuthorityNowSeconds; }
+    FString Error;
+    if (!FLDCaptureEventTime::FromSeconds(AtSeconds, Fact.Time, Error))
+    {
+        FaultAuthority(Error);
+        return;
+    }
+    Fact.Time.BucketMs = FMath::Max(Fact.Time.BucketMs, CaptureReducer.GetClosedThroughMs() + 1);
+    if (!EnqueueCaptureFact(Fact, nullptr, nullptr, Error))
+    {
+        FaultAuthority(TEXT("A disconnect could not reach the capture reducer: ") + Error);
+        return;
+    }
+    UE_LOG(LogLDMatch, Display, TEXT("LD_CAPTURE_PRESENCE_SESSION contender=%s inside=%d"), *LDLog::Id(ContenderId), bInside ? 1 : 0);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

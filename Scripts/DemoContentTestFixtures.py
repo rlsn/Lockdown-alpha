@@ -77,7 +77,7 @@ def content_fixture():
         ("TURF.DeliveryRadiusCm", "cm", 250), ("TURF.PickupRadiusCm", "cm", 150),
         ("TURF.MintShieldMaxHPRatio", "ratio", 0.25), ("TURF.MintShieldSec", "s", 2.5),
         ("REST.OpeningBuildSec", "s", 40), ("REST.BuildSec", "s", 20), ("REST.ReturnSec", "s", 4),
-        ("REST.EntryReadyTimeoutSec", "s", 20), ("MATCH.WinnerMomentSec", "s", 4),
+        ("REST.EntryReadyTimeoutSec", "s", 20), ("MATCH.WinnerMomentSec", "s", 4), ("MATCH.RematchCountdownSec", "s", 12), ("MATCH.RematchExtendSec", "s", 8),
         ("SHOWDOWN.KillHealMaxHPRatio", "ratio", 0.3), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", 0.25), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", 0.15), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", 357), ("PRESENTATION.ThreatDisplaceCm", "cm", 150), ("PRESENTATION.ThreatFarCm", "cm", 400), ("PRESENTATION.ThreatFarDim", "ratio", 0.4), ("PRESENTATION.ThreatFrameLiftCm", "cm", 4), ("PRESENTATION.FlightHeavyBelowRatio", "ratio", 0.8), ("PRESENTATION.FlightFastRatio", "ratio", 1.25), ("PRESENTATION.FlightSupersonicRatio", "ratio", 1.6), ("SHOWDOWN.KillMomentum", "momentum", 40),
         ("LIFE.RespawnBaseSec", "s", 5), ("LIFE.RespawnPerLevelSec", "s", 0.75), ("LIFE.SpawnChoiceSec", "s", 5),
         ("OBJECTIVE.StartSec", "s", 50), ("OBJECTIVE.AnnounceLeadSec", "s", 8), ("OBJECTIVE.FlagWindowSec", "s", 25),
@@ -95,7 +95,7 @@ def content_fixture():
         ("EXPLORE.LockerEarliestSec", "s", 20), ("EXPLORE.LockerLatestSec", "s", 200), ("EXPLORE.LockerStaySec", "s", 30),
         ("EXPLORE.PeddlerEarliestSec", "s", 60), ("EXPLORE.PeddlerLatestSec", "s", 180), ("EXPLORE.PeddlerOffsetCm", "cm", 500),
         ("EXPLORE.PeddlerHP", "hp", 1500), ("EXPLORE.PeddlerMoveSpeed", "cm/s", 250), ("EXPLORE.PeddlerStaySec", "s", 40),
-        ("LIFE.ProtectionSec", "s", 2),
+        ("LIFE.ProtectionSec", "s", 2), ("LIFE.DisconnectSettleSec", "s", 2),
         ("REGEN.OutOfCombatDelaySec", "s", 4), ("REGEN.OutOfCombatMaxHPRatioPerSec", "ratio", 0.02),
         ("DORM.RadiusCm", "cm", 300), ("DORM.OutOfCombatDelaySec", "s", 2), ("DORM.MaxHPRatioPerSec", "ratio", 0.08),
         ("CAMP.ResetArrivalRadiusCm", "cm", 50),
@@ -234,6 +234,10 @@ def content_fixture():
         ("GROUND.FieldSec", "s", 4.5),
         ("GROUND.FieldTickSec", "s", 1),
         ("GROUND.FieldRatio", "ratio", 0.25),
+        ("PROP.PushThroughKeep", "ratio", 0.6), ("PROP.HydrantWetRadiusCm", "cm", 200), ("PROP.HydrantPuddleSec", "s", 3),
+        ("PROP.OverloadFuseSec", "s", 0.5), ("PROP.OverloadRadiusCm", "cm", 250), ("PROP.CoolerIceRadiusCm", "cm", 250),
+        ("PROP.CoolerIceSec", "s", 3), ("PROP.CoolerOrbMomentum", "momentum", 15), ("PROP.CaptureClearCm", "cm", 800),
+        ("PROP.DeliveryClearCm", "cm", 500), ("PROP.BridgeClearWidthCm", "cm", 450),
     ):
         parameters[key] = q(unit, value)
     parameters["AIRDROP.LandSec"] = [q("s", 30), q("s", 90), q("s", 150)]
@@ -258,7 +262,7 @@ def content_fixture():
         "COMMISSION.FirstSegment": 2, "COMMISSION.BaseXP": 200,
         "LEADER.MinLevel": 2,
         "COMBAT.BreachMaxStacks": 4, "COMBAT.BurnMaxStacks": 3, "COMBAT.OverloadBreachStacks": 3,
-        "COMBAT.ShockEveryNthHit": 2, "COMBAT.MethaneBurnStacks": 1, "COMBAT.CorrodeBreachStacks": 2, "GROUND.FireBurnStacks": 2, "GROUND.MaxPerOwner": 4, "GROUND.MaxTotal": 24,
+        "COMBAT.ShockEveryNthHit": 2, "COMBAT.MethaneBurnStacks": 1, "COMBAT.CorrodeBreachStacks": 2, "GROUND.FireBurnStacks": 2, "GROUND.MaxPerOwner": 4, "GROUND.MaxTotal": 24, "PROP.OverloadBurnStacks": 2,
         "GROWTH.OpeningPoints": 2, "GROWTH.PointsPerLevel": 4, "GROWTH.MaxLevelPointsXP": 250, "GROWTH.MaxLevelPoints": 1,
         "GROWTH.MaxLevelPointsXPStep": 250, "AI.MaxLevelPointXP": 250, "AIRDROP.RewardXPF2": 200, "AIRDROP.RewardXPF3": 250,
         "REWARD.BountyMaxPoints": 4, "REWARD.BountyAssistPoints": 2, "REWARD.BountyAssistXPPerPoint": 10, "REWARD.CatchupXPMinLevelGap": 3, "COMMISSION.ElitePoints": 2, "COMMISSION.MidPoints": 1,

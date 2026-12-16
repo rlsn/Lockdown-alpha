@@ -539,6 +539,72 @@ bool FLDTurfResultStripTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Phase 4 A7: three 16-character names never push the closing wave off the 44 px strip: its names (and every chip's) are cut
+// to six characters and "…" so the last wave is always drawn; short names keep their full chips.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfResultStripLongNamesTest, "Lockdown.Rules.TurfRush.ResultStripLongNames",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfResultStripLongNamesTest::RunTest(const FString& Parameters)
+{
+    const FGuid Self(0xE3, 0, 0, 9);
+    FGuid A, C;
+    FLDResultView View = WaveStripResult(FGuid(0xE3, 0, 0, 2), A, C);
+    View.Rows[0].Name = TEXT("一二三四五六七八九十甲乙丙丁戊己");
+    View.Rows[1].Name = TEXT("子丑寅卯辰巳午未申酉戌亥东南西北");
+    View.Rows[2].Name = TEXT("金木水火土日月星辰风云雷电山川海");
+    View.Reason = ELDMatchEndReason::ScoreTimeout;
+    View.Winner = A;
+    View.Decider = ELDResultDecider::Score;
+    View.Rows[0].TurfScore = 1;
+    View.Rows[0].TurfReachedAtMs = 400000;
+    View.Waves.Add(WaveRow(1, 0, ELDResultWaveOutcome::Delivered, 0, 400000));
+    FLDResultWaveSummary Closing = WaveRow(2, 0, ELDResultWaveOutcome::Unfinished, 2, 0);
+    Closing.FirstLoss = Closing.LastLoss = ELDResultWaveLoss::Pickpocket;
+    Closing.FirstLoserSeat = 1;
+    Closing.LastLoserSeat = 1;
+    Closing.HandChanges = 2;
+    Closing.MintedAtMs = 690000;
+    Closing.ShortMs = 1200;
+    View.Waves.Add(Closing);
+    const ULDResultReport::FWaveStrip Strip = ULDResultReport::WaveStrip(View, Self);
+    if (!TestEqual(TEXT("Both waves are chips"), Strip.Chips.Num(), 2)) { return false; }
+    TestTrue(TEXT("The full chip keeps every name whole"), Strip.Chips[1].Text.Contains(View.Rows[0].Name)
+        && Strip.Chips[1].Text.Contains(View.Rows[1].Name) && Strip.Chips[1].Text.Contains(View.Rows[2].Name));
+    TestEqualSensitive(TEXT("The short chip cuts each name to six characters and an ellipsis"), Strip.Chips[1].ShortText,
+        FString(TEXT("② 一二三四五六…喷成 ▸ 子丑寅卯辰巳…被掏兜 ▸ 易手 2 次 ▸ 收场未完 · 金木水火土日…持章（差 1.2 秒交成）")));
+    TestTrue(TEXT("The lead keeps the champion's full name"), Strip.Lead.Contains(View.Rows[0].Name));
+
+    // The page's strip: chips in an 18 px face (CJK a full step, other characters half), the lead in a 20 px face after the tag.
+    const auto Glyphs = [](const FString& Value, float Px)
+    {
+        float Width = 0.f;
+        for (const TCHAR Each : Value) { Width += Each >= 0x2000 ? Px : Px * .5f; }
+        return Width;
+    };
+    const auto ChipW = [&Glyphs](const FString& Value) { return Glyphs(Value, 18.f) + 24.f; };
+    constexpr float Right = 1840.f, Gap = 10.f;
+    const float X = 184.f + Glyphs(Strip.Lead, 20.f) + 20.f;
+    TestTrue(TEXT("With the full names the closing wave would not fit"), X + ChipW(Strip.Chips[1].Text) + Gap > Right);
+    const ULDResultReport::FStripFit Fit = ULDResultReport::FitStrip(Strip, X, Right, Gap, ChipW);
+    TestTrue(TEXT("The closing wave is drawn, its names cut, the earlier wave counted"), Fit.bShort && Fit.First == 1);
+    TestTrue(TEXT("The cut closing wave and the count fit the strip"),
+        X + ChipW(FString(TEXT("前 1 波"))) + Gap + ChipW(Strip.Chips[1].ShortText) + Gap <= Right);
+
+    // Short names: nothing is cut and both waves stand.
+    FGuid ShortA, ShortC;
+    FLDResultView Plain = WaveStripResult(FGuid(0xE3, 0, 0, 2), ShortA, ShortC);
+    Plain.Reason = View.Reason;
+    Plain.Winner = ShortA;
+    Plain.Decider = View.Decider;
+    Plain.Rows[0].TurfScore = 1;
+    Plain.Rows[0].TurfReachedAtMs = 400000;
+    Plain.Waves = View.Waves;
+    const ULDResultReport::FWaveStrip PlainStrip = ULDResultReport::WaveStrip(Plain, Self);
+    const ULDResultReport::FStripFit PlainFit = ULDResultReport::FitStrip(PlainStrip, 184.f + Glyphs(PlainStrip.Lead, 20.f) + 20.f, Right, Gap, ChipW);
+    TestTrue(TEXT("Short names keep the full chips, every wave drawn"), !PlainFit.bShort && PlainFit.First == 0
+        && PlainStrip.Chips.Num() == 2 && PlainStrip.Chips[1].ShortText == PlainStrip.Chips[1].Text);
+    return true;
+}
+
 // P3-E: a seat's style title at the result: a completed recipe first, else a top-tier milestone.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfStyleTitleTest, "Lockdown.Rules.TurfRush.StyleTitle",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

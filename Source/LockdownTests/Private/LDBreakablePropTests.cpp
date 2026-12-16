@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Development/LDDemoContentDefinitions.h"
+#include "Region/LDMapGeometry.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 
@@ -64,7 +66,8 @@ bool FLDBreakablePropReviewTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Third hit breaks the vehicle"),Vehicle->IsBroken());
     TestFalse(TEXT("Debris has no collision"),Vehicle->Solid->IsQueryCollisionEnabled());
     TestFalse(TEXT("Damage cannot restart a broken prop's timer"), Vehicle->AcceptDamage(FGuid::NewGuid()));
-    TestFalse(TEXT("Twenty seconds retain debris through the fade"),Vehicle->RestoreIfReady(20.0));
+    // P4-D: the debris clears after 2.5 s, but a broken prop still stands again only after its twenty seconds and the fade.
+    TestFalse(TEXT("A broken prop stays down through twenty seconds and the fade"),Vehicle->RestoreIfReady(20.0));
 
     auto* Occupant=World->SpawnActor<AActor>();
     auto* Body=NewObject<UBoxComponent>(Occupant);
@@ -88,19 +91,125 @@ bool FLDBreakablePropReviewTest::RunTest(const FString& Parameters)
     Hydrant->MakeDebris(0.);
     TestNotNull(TEXT("The hydrant fountain is a project Niagara asset"), LoadObject<UNiagaraSystem>(nullptr,
         TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_消防栓_喷水柱.NS_消防栓_喷水柱")));
-    TestNotNull(TEXT("The hydrant puddle is a project Niagara asset"), LoadObject<UNiagaraSystem>(nullptr,
-        TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_消防栓_破坏水渍.NS_消防栓_破坏水渍")));
     // This fixture tests the authority clock and component lifetime without a Niagara simulation scene.
+    TestNotNull(TEXT("The hydrant puddle asset stays in the project (no longer spawned by the break, P4-D)"), LoadObject<UNiagaraSystem>(nullptr,
+        TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_消防栓_破坏水渍.NS_消防栓_破坏水渍")));
     Hydrant->WaterJet = NewObject<UNiagaraComponent>(Hydrant);
-    Hydrant->Puddle = NewObject<UNiagaraComponent>(Hydrant);
+    // P4-D: the 20 s fake stain is gone (a tactical hydrant lays the standard water ground) and the debris clears at 2.5 s.
+    Hydrant->UpdateDebris(2.7);
+    TestEqual(TEXT("Fragments remain during the fade after two and a half seconds"),Hydrant->Fragments.Num(),5);
+    Hydrant->UpdateDebris(3.2);
+    TestTrue(TEXT("Fade completion releases the fragments, the fountain still sprays"),Hydrant->Fragments.IsEmpty() && Hydrant->WaterJet);
     Hydrant->UpdateDebris(4.9);
     TestTrue(TEXT("Hydrant retains its fountain until five seconds"),Hydrant->WaterJet != nullptr);
     Hydrant->UpdateDebris(5.0);
-    TestTrue(TEXT("At five seconds only the water stain and shards remain"),!Hydrant->WaterJet && Hydrant->Puddle);
-    Hydrant->UpdateDebris(20.2);
-    TestEqual(TEXT("Fragments remain during the fade"),Hydrant->Fragments.Num(),5);
-    Hydrant->UpdateDebris(20.7);
-    TestTrue(TEXT("Fade completion releases the fragments and water stain"),Hydrant->Fragments.IsEmpty() && !Hydrant->Puddle);
+    TestTrue(TEXT("At five seconds the fountain ends"),!Hydrant->WaterJet);
+    return !HasAnyErrors();
+}
+
+// P4-D street props: the tactic of each prop kind (a soda cooler by its mesh), a forced break (a push through it,
+// demolition) is marked for the settlement and happens once, demolition of a prop whose clearance is unknown or inside the gate
+// only counts a hit (pure debris), and the clearance gate's deck width tells a narrow bridge (two drops, a thin rail too) from a
+// wide deck or a street between walls, and the objective distances from the semantic anchors.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBreakablePropTacticsTest, "Lockdown.Rules.BreakableProps.TacticsAndClearance",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDBreakablePropTacticsTest::RunTest(const FString& Parameters)
+{
+    const auto Load = [this](const TCHAR* Name) -> UClass*
+    {
+        const FString Asset = FString(TEXT("BP_LD_Breakable_")) + Name;
+        UClass* Class = LoadClass<ALDBreakableProp>(nullptr,
+            *FString::Printf(TEXT("/Game/Lockdown/Art/BreakableProps/Blueprints/%s.%s_C"), *Asset, *Asset));
+        TestNotNull(Asset, Class);
+        return Class;
+    };
+    UClass* HydrantClass = Load(TEXT("Hydrant"));
+    UClass* VanClass = Load(TEXT("Van_Rust"));
+    UClass* CoolerClass = Load(TEXT("PlasticCooler"));
+    UClass* ChairClass = Load(TEXT("FoldingChair"));
+    if (!HydrantClass || !VanClass || !CoolerClass || !ChairClass) { return false; }
+    TestTrue(TEXT("A hydrant waters, a vehicle overloads, a soda cooler ices, a chair is debris"),
+        HydrantClass->GetDefaultObject<ALDBreakableProp>()->Tactic() == ELDPropTactic::Hydrant
+        && VanClass->GetDefaultObject<ALDBreakableProp>()->Tactic() == ELDPropTactic::Overload
+        && CoolerClass->GetDefaultObject<ALDBreakableProp>()->Tactic() == ELDPropTactic::Cooler
+        && ChairClass->GetDefaultObject<ALDBreakableProp>()->Tactic() == ELDPropTactic::None);
+
+    const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    if (!TestNotNull(TEXT("Breakable physics world"),World)) { return false; }
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
+
+    ALDBreakableProp* Cooler = World->SpawnActor<ALDBreakableProp>(CoolerClass, FVector(0, 0, 0), FRotator::ZeroRotator);
+    TestTrue(TEXT("A forced break breaks a fragile prop at once"), Cooler->BreakByForce() && Cooler->IsBroken());
+    TestTrue(TEXT("The forced mark is read once by the settlement"), Cooler->TakeForcedBreak() && !Cooler->TakeForcedBreak());
+    TestFalse(TEXT("A broken prop cannot be forced again"), Cooler->BreakByForce());
+    ALDBreakableProp* Van = World->SpawnActor<ALDBreakableProp>(VanClass, FVector(3000, 0, 0), FRotator::ZeroRotator);
+    TestTrue(TEXT("Demolition of a prop without a known clearance counts one hit only"),
+        Van->AcceptDamage(FGuid::NewGuid(), true) && !Van->IsBroken() && Van->HitsRemaining() == 2 && !Van->IsTacticalHere());
+    Van->AcceptDamage(FGuid::NewGuid());
+    TestTrue(TEXT("An ordinary last hit is no forced break"), Van->AcceptDamage(FGuid::NewGuid()) && Van->IsBroken() && !Van->TakeForcedBreak());
+    TestTrue(TEXT("Pure debris arms no overload ring"), Van->State.OverloadAt < 0. && !Van->HasOrb());
+
+    // Native static boxes in the empty physics world (nothing under them is a drop).
+    const auto Slab = [World](const FVector& Centre, const FVector& HalfSize)
+    {
+        AActor* Owner = World->SpawnActor<AActor>();
+        auto* Box = NewObject<UBoxComponent>(Owner);
+        Owner->SetRootComponent(Box);
+        Box->InitBoxExtent(HalfSize);
+        Box->SetCollisionObjectType(ECC_WorldStatic);
+        Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+        Box->SetCollisionResponseToAllChannels(ECR_Block);
+        Box->RegisterComponent();
+        Box->SetWorldLocation(Centre);
+    };
+    // A 400 cm deck over a drop, a 700 cm one, a 400 cm deck with thin rails and a 400 cm street between thick walls.
+    Slab(FVector(10000, 0, -10), FVector(1000, 200, 10));
+    Slab(FVector(20000, 0, -10), FVector(1000, 350, 10));
+    Slab(FVector(30000, 0, -10), FVector(1000, 200, 10));
+    Slab(FVector(30000, 195, 50), FVector(1000, 5, 50));
+    Slab(FVector(30000, -195, 50), FVector(1000, 5, 50));
+    Slab(FVector(40000, 0, -10), FVector(1200, 1200, 10));
+    Slab(FVector(40000, 300, 150), FVector(1000, 100, 150));
+    Slab(FVector(40000, -300, 150), FVector(1000, 100, 150));
+    const double Narrow = LDPropClearance::DeckWidthCm(*World, FVector(10000, 0, 0), 500.);
+    TestTrue(FString::Printf(TEXT("A 400 cm deck between two drops is a narrow bridge (%.0f cm)"), Narrow), Narrow > 360. && Narrow < 460.);
+    TestEqual(TEXT("A 700 cm deck is no narrow bridge"), LDPropClearance::DeckWidthCm(*World, FVector(20000, 0, 0), 500.), -1.);
+    const double Railed = LDPropClearance::DeckWidthCm(*World, FVector(30000, 0, 0), 500.);
+    TestTrue(FString::Printf(TEXT("A thin rail with a drop behind it is a deck edge (%.0f cm)"), Railed), Railed > 340. && Railed < 460.);
+    TestEqual(TEXT("A street between thick walls is no bridge"), LDPropClearance::DeckWidthCm(*World, FVector(40000, 0, 0), 500.), -1.);
+
+    // The objective distances come from the semantic anchors only.
+    FLDDemoWorldGeometry Geometry;
+    const auto Anchor = [&Geometry](const TCHAR* Id, ELDDemoWorldAnchorKind Kind, int64 X)
+    {
+        FLDDemoWorldAnchor& Added = Geometry.Anchors.AddDefaulted_GetRef();
+        Added.Id = Id;
+        Added.Kind = Kind;
+        Added.PositionCm.X = {X, 1};
+        Added.PositionCm.Y = {0, 1};
+        Added.PositionCm.Z = {0, 1};
+    };
+    Anchor(TEXT("capture"), ELDDemoWorldAnchorKind::Capture, -60000);
+    Anchor(TEXT("final_delivery_0"), ELDDemoWorldAnchorKind::FinalDelivery, -50000);
+    FLDDemoPropParameters Terms;
+    Terms.CaptureClearCm = {900, 1};
+    Terms.DeliveryClearCm = {600, 1};
+    Terms.BridgeClearWidthCm = {500, 1};
+    const FLDPropClearance NearCapture = LDPropClearance::Judge(*World, Geometry, FVector(-60850, 0, 0), Terms);
+    const FLDPropClearance NearGate = LDPropClearance::Judge(*World, Geometry, FVector(-50550, 0, 0), Terms);
+    const FLDPropClearance Clear = LDPropClearance::Judge(*World, Geometry, FVector(-55000, 0, 0), Terms);
+    const FLDPropClearance OnBridge = LDPropClearance::Judge(*World, Geometry, FVector(10000, 0, 0), Terms);
+    TestTrue(TEXT("Within 900 cm of the capture flagpole a prop is pure debris"), NearCapture.bNearCapture && NearCapture.Degrades()
+        && FMath::IsNearlyEqual(NearCapture.CaptureCm, 850.));
+    TestTrue(TEXT("Within 600 cm of a final delivery gate a prop is pure debris"), NearGate.bNearDelivery && !NearGate.bNearCapture
+        && NearGate.Degrades());
+    TestFalse(TEXT("Clear of both objectives and off any bridge a prop keeps its tactic"), Clear.Degrades());
+    TestTrue(TEXT("On a narrow bridge a prop is pure debris"), OnBridge.bNarrowBridge && OnBridge.Degrades());
     return !HasAnyErrors();
 }
 #endif
+

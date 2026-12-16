@@ -449,7 +449,7 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
     { return FailObservation(Error, TEXT("An observed cast look needs its cast source and a known delivery, elements and tier.")); }
     const bool Contender = Unit.Kind == ELDObservedUnitKind::Contender;
     if ((Unit.CueFlags & ~CueFlagsMask) != 0 || ((Unit.CueFlags & CommitWindup) != 0 && Unit.ActionCue == ELDObservedActionCue::None)
-        || ((Unit.CueFlags & (ProtoAgencyGuard | MendAura)) != 0 && !Contender))
+        || ((Unit.CueFlags & (ProtoAgencyGuard | MendAura | Reconnecting)) != 0 && !Contender))
     { return FailObservation(Error, TEXT("A commit tell needs a cue, and a prototype guard or a mend ring a contender.")); }
     if (Unit.EventCue > MaxBodyEvent || Unit.EventCue == EventCleansed || (Unit.EventCue != 0) != (Unit.EventCueAgePlusOneMs != 0)
         || Unit.EventCueAgePlusOneMs > RecentHitWindowMs || Unit.RecentCleanseAgePlusOneMs > RecentHitWindowMs)

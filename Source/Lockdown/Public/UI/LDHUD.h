@@ -875,6 +875,17 @@ private:
     // return countdown); whether the result still moves with time (the winner moment, the countdown).
     UPROPERTY() TObjectPtr<ULDCommandButton> RematchButton;
     UPROPERTY() TObjectPtr<UTextBlock> RematchLine;
+    // P4-B 等我十秒: shown beside 再来一局 while the automatic return counts down, for a present human who has not voted
+    // and has not asked yet.
+    UPROPERTY() TObjectPtr<ULDCommandButton> RematchWaitButton;
+    // P4-B: the top-right session notice under the match links: the non-blocking reconnect countdown once the Host has been
+    // silent for LDMatchLifecycle::SignalHintAfterSeconds (the engine's own timeouts unchanged), and a bench spectator's line.
+    UPROPERTY() TObjectPtr<UBorder> SessionNoticePanel;
+    UPROPERTY() TObjectPtr<UTextBlock> SessionNoticeText;
+    bool bSignalHintLogged=false;
+    void RefreshSessionNotice(const class ALDPlayerController& PC);
+    // P4-B 重连中 over every presented contender parked for reconnect (LDObservation::Reconnecting).
+    void PaintReconnectTags(const FGeometry& Geometry,FSlateWindowElementList& Elements,int32 Layer) const;
     bool bResultTicking=false;
     // The local winner moment was showing at the last refresh: the page fades in from its end.
     bool bMomentShown=false;

@@ -52,12 +52,12 @@
         "UNIT.CollisionRadiusCm", "UNIT.BasicAttackRangeCm", "STAT.AttackRange.Min", "STAT.AttackRange.Max",
         "UNIT.BasicAttackWindupSec", "VISION.RadiusCm", "VISION.SightGraceSec", "CAPTURE.RadiusCm",
         "VISION.NeutralHeightCm", "VISION.FullHeightCm", "VISION.UphillRadiusScale", "VISION.DownhillRadiusScale",
-        "CAPTURE.SpraySec", "MATCH.FieldSegmentSec", "MATCH.WinnerMomentSec",
+        "CAPTURE.SpraySec", "MATCH.FieldSegmentSec", "MATCH.WinnerMomentSec", "MATCH.RematchCountdownSec", "MATCH.RematchExtendSec",
         "SHOWDOWN.UnlockDelaySec", "SHOWDOWN.DurationSec", "SHOWDOWN.SprayRatchetSec",
         "TURF.CooldownSec", "TURF.WinScore", "TURF.DeliverSec", "TURF.DeliveryRadiusCm", "TURF.EmblemLifeSec", "TURF.PickupRadiusCm",
         "TURF.RespawnSec", "TURF.SprayPoints", "TURF.SprayPointCap", "TURF.MintShieldMaxHPRatio", "TURF.MintShieldSec",
         "REST.OpeningBuildSec", "REST.BuildSec", "REST.ReturnSec", "REST.EntryReadyTimeoutSec", "REST.BuildOffers", "REST.MechanismOffers",
-        "LIFE.ProtectionSec",
+        "LIFE.ProtectionSec", "LIFE.DisconnectSettleSec",
         "SHOWDOWN.KillHealMaxHPRatio", "SHOWDOWN.KillMomentum",
         "PRESENTATION.ThreatHeavyDamageRatio", "PRESENTATION.ThreatAreaDamageRatio", "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm", "PRESENTATION.ThreatFarCm", "PRESENTATION.ThreatFarDim", "PRESENTATION.ThreatFrameLiftCm", "PRESENTATION.FlightHeavyBelowRatio", "PRESENTATION.FlightFastRatio", "PRESENTATION.FlightSupersonicRatio",
         "LIFE.RespawnBaseSec", "LIFE.RespawnPerLevelSec", "LIFE.SpawnChoiceCount", "LIFE.SpawnChoiceSec", "OBJECTIVE.StartSec",
@@ -142,7 +142,9 @@
         "GROUND.FireBurnStacks", "GROUND.MiasmaRadiusCm", "GROUND.MiasmaSec", "GROUND.MiasmaTickSec",
         "GROUND.FieldRadiusCm", "GROUND.FieldSec", "GROUND.FieldTickSec", "GROUND.FieldRatio",
        
-        "GROUND.MaxPerOwner", "GROUND.MaxTotal"
+        "GROUND.MaxPerOwner", "GROUND.MaxTotal",
+        "PROP.PushThroughKeep", "PROP.HydrantWetRadiusCm", "PROP.HydrantPuddleSec", "PROP.OverloadFuseSec", "PROP.OverloadRadiusCm", "PROP.OverloadBurnStacks",
+        "PROP.CoolerIceRadiusCm", "PROP.CoolerIceSec", "PROP.CoolerOrbMomentum", "PROP.CaptureClearCm", "PROP.DeliveryClearCm", "PROP.BridgeClearWidthCm"
       ],
       "properties": {
         "STAT.MaxHP.Base": {"$ref": "#/$defs/hp"}, "STAT.MaxHP.PerLevel": {"$ref": "#/$defs/hp"},
@@ -223,11 +225,12 @@
         "TURF.MintShieldMaxHPRatio": {"$ref": "#/$defs/probability"}, "TURF.MintShieldSec": {"$ref": "#/$defs/positive_sec"},
         "MATCH.FieldSegmentSec": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"$ref": "#/$defs/positive_sec"}},
         "MATCH.WinnerMomentSec": {"$ref": "#/$defs/positive_sec"},
+        "MATCH.RematchCountdownSec": {"$ref": "#/$defs/positive_sec"}, "MATCH.RematchExtendSec": {"$ref": "#/$defs/positive_sec"},
         "REST.OpeningBuildSec": {"$ref": "#/$defs/positive_sec"}, "REST.BuildSec": {"$ref": "#/$defs/positive_sec"},
         "REST.ReturnSec": {"$ref": "#/$defs/positive_sec"},
         "REST.EntryReadyTimeoutSec": {"$ref": "#/$defs/positive_sec"},
         "REST.BuildOffers": {"$ref": "#/$defs/positive_count"}, "REST.MechanismOffers": {"$ref": "#/$defs/positive_count"},
-        "LIFE.ProtectionSec": {"$ref": "#/$defs/sec"},
+        "LIFE.ProtectionSec": {"$ref": "#/$defs/sec"}, "LIFE.DisconnectSettleSec": {"$ref": "#/$defs/positive_sec"},
         "SHOWDOWN.KillHealMaxHPRatio": {"$ref": "#/$defs/probability"}, "SHOWDOWN.KillMomentum": {"$ref": "#/$defs/momentum"},
         "PRESENTATION.ThreatHeavyDamageRatio": {"$ref": "#/$defs/probability"}, "PRESENTATION.ThreatAreaDamageRatio": {"$ref": "#/$defs/probability"},
         "PRESENTATION.ThreatWideAreaRadiusCm": {"$ref": "#/$defs/cm"}, "PRESENTATION.ThreatDisplaceCm": {"$ref": "#/$defs/cm"}, "PRESENTATION.ThreatFarCm": {"$ref": "#/$defs/cm"}, "PRESENTATION.ThreatFarDim": {"$ref": "#/$defs/probability"}, "PRESENTATION.ThreatFrameLiftCm": {"$ref": "#/$defs/cm"}, "PRESENTATION.FlightHeavyBelowRatio": {"$ref": "#/$defs/probability"}, "PRESENTATION.FlightFastRatio": {"$ref": "#/$defs/multiplier"}, "PRESENTATION.FlightSupersonicRatio": {"$ref": "#/$defs/multiplier"}, "LIFE.RespawnBaseSec": {"$ref": "#/$defs/sec"},
@@ -488,7 +491,19 @@
        
        
         "GROUND.MaxPerOwner": {"$ref": "#/$defs/positive_count"},
-        "GROUND.MaxTotal": {"$ref": "#/$defs/positive_count"}
+        "GROUND.MaxTotal": {"$ref": "#/$defs/positive_count"},
+        "PROP.PushThroughKeep": {"$ref": "#/$defs/probability"},
+        "PROP.HydrantWetRadiusCm": {"$ref": "#/$defs/cm"},
+        "PROP.HydrantPuddleSec": {"$ref": "#/$defs/positive_sec"},
+        "PROP.OverloadFuseSec": {"$ref": "#/$defs/positive_sec"},
+        "PROP.OverloadRadiusCm": {"$ref": "#/$defs/cm"},
+        "PROP.OverloadBurnStacks": {"type": "integer", "minimum": 1, "maximum": 10},
+        "PROP.CoolerIceRadiusCm": {"$ref": "#/$defs/cm"},
+        "PROP.CoolerIceSec": {"$ref": "#/$defs/positive_sec"},
+        "PROP.CoolerOrbMomentum": {"$ref": "#/$defs/momentum"},
+        "PROP.CaptureClearCm": {"$ref": "#/$defs/cm"},
+        "PROP.DeliveryClearCm": {"$ref": "#/$defs/cm"},
+        "PROP.BridgeClearWidthCm": {"$ref": "#/$defs/cm"}
       }
     },
     "formulas": {
@@ -548,7 +563,7 @@
       }
     },
     "cards": {"type": "array", "minItems": 1, "maxItems": 160, "items": {"$ref": "#/$defs/card"}},
-    "recipes": {"type": "array", "minItems": 0, "maxItems": 64, "items": {"type": "object", "additionalProperties": false, "required": ["id", "delivery", "cards", "effects"], "properties": {"id": {"$ref": "#/$defs/id"}, "delivery": {"enum": ["any", "GroundPoint", "DirectionProjectile", "Unit", "Self"]}, "cards": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "additionalProperties": false, "required": ["card", "copies"], "properties": {"card": {"$ref": "#/$defs/id"}, "copies": {"type": "integer", "minimum": 1, "maximum": 6}, "element": {"$ref": "#/$defs/element"}}}}, "layer_card": {"$ref": "#/$defs/id"}, "ground_element": {"$ref": "#/$defs/element"}, "effects": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/effect"}}}}},
+    "recipes": {"type": "array", "minItems": 0, "maxItems": 64, "items": {"type": "object", "additionalProperties": false, "required": ["id", "delivery", "cards", "effects"], "properties": {"id": {"$ref": "#/$defs/id"}, "delivery": {"enum": ["any", "GroundPoint", "DirectionProjectile", "Unit", "Self", "body"]}, "cards": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "additionalProperties": false, "required": ["card", "copies"], "properties": {"card": {"$ref": "#/$defs/id"}, "copies": {"type": "integer", "minimum": 1, "maximum": 6}, "element": {"$ref": "#/$defs/element"}}}}, "layer_card": {"$ref": "#/$defs/id"}, "ground_element": {"$ref": "#/$defs/element"}, "effects": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/effect"}}}}},
     "camps": {
       "type": "object", "additionalProperties": false, "required": ["monsters", "placements"],
       "properties": {
@@ -769,7 +784,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "zone_wet"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "rot"}, "ratio": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "chill"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration", "count", "hp_base", "hp_per_level", "radius", "size"], "properties": {"op": {"const": "bag"}, "duration": {"$ref": "#/$defs/positive_sec"}, "count": {"type": "integer", "minimum": 1, "maximum": 2}, "hp_base": {"$ref": "#/$defs/hp"}, "hp_per_level": {"$ref": "#/$defs/hp"}, "hp_ratio": {"$ref": "#/$defs/probability"}, "radius": {"$ref": "#/$defs/cm"}, "size": {"$ref": "#/$defs/cm"}, "length": {"$ref": "#/$defs/cm"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "duration", "count", "hp_base", "hp_per_level", "radius", "size"], "properties": {"op": {"const": "bag"}, "duration": {"$ref": "#/$defs/positive_sec"}, "count": {"type": "integer", "minimum": 1, "maximum": 2}, "hp_base": {"$ref": "#/$defs/hp"}, "hp_per_level": {"$ref": "#/$defs/hp"}, "hp_ratio": {"$ref": "#/$defs/probability"}, "max_hp_ratio": {"$ref": "#/$defs/probability"}, "radius": {"$ref": "#/$defs/cm"}, "size": {"$ref": "#/$defs/cm"}, "length": {"$ref": "#/$defs/cm"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "width", "duration"], "properties": {"op": {"const": "dash_ice"}, "width": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "ground_relocate"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "double_stall"}}},
@@ -821,7 +836,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "base", "ticks", "interval"], "properties": {"op": {"const": "bleed"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ticks": {"type": "integer", "minimum": 1, "maximum": 16}, "interval": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "duration"], "properties": {"op": {"const": "control_guard"}, "ratio": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}, "count": {"type": "integer", "minimum": 1, "maximum": 8}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ap_ratio"], "properties": {"op": {"const": "impact_magic"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "expiry_ratio", "cap", "radius", "fallback_shield", "fallback_duration"], "properties": {"op": {"const": "shield_store"}, "ratio": {"$ref": "#/$defs/probability"}, "expiry_ratio": {"$ref": "#/$defs/probability"}, "cap": {"$ref": "#/$defs/multiplier"}, "radius": {"$ref": "#/$defs/cm"}, "fallback_shield": {"$ref": "#/$defs/probability"}, "fallback_duration": {"$ref": "#/$defs/positive_sec"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "expiry_ratio", "cap", "radius", "fallback_shield", "fallback_duration"], "properties": {"op": {"const": "shield_store"}, "ratio": {"$ref": "#/$defs/probability"}, "expiry_ratio": {"$ref": "#/$defs/probability"}, "cap": {"$ref": "#/$defs/multiplier"}, "radius": {"$ref": "#/$defs/cm"}, "fallback_shield": {"$ref": "#/$defs/probability"}, "fallback_duration": {"$ref": "#/$defs/positive_sec"}, "resist_ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "zone_attach"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "count", "ratio", "radius"], "properties": {"op": {"const": "creation_burst"}, "count": {"type": "integer", "minimum": 1, "maximum": 6}, "ratio": {"$ref": "#/$defs/probability"}, "radius": {"$ref": "#/$defs/cm"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "pulse_ratio", "count"], "properties": {"op": {"const": "share_yield"}, "ratio": {"$ref": "#/$defs/probability"}, "pulse_ratio": {"$ref": "#/$defs/probability"}, "count": {"type": "integer", "minimum": 1, "maximum": 8}}},

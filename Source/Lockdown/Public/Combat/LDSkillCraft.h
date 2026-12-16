@@ -206,6 +206,13 @@ namespace LDSkillCraft
     LOCKDOWN_API int64 ScaleStatP2(const FLDProjectedAttributes& Final, ELDSkillScaleStat Stat);
     // stat_scale's ratio terms (area, control): StatP2 points x RatioBp, at most +100% per copy.
     LOCKDOWN_API int64 ScaleDeltaBp(int64 StatP2, int64 RatioBp);
+    // A bag's (or wall's) life when its caster places it at Level (at least 1) with CasterMaxHpP2: hp_base + hp_per_level per
+    // level above the first + max_hp_ratio of the caster's max HP (Phase 4 筑墙), of which a dynamite bag keeps hp_ratio.
+    // Rounded down; never negative.
+    LOCKDOWN_API int64 BagLifeP2(const FLDDemoEffectDefinition& Bag, int64 Level, int64 CasterMaxHpP2);
+    // shield_store's fallback shield (no live shield to store into): fallback_shield of the caster's max HP + resist_ratio of its
+    // resistance (Phase 4 P4-A), each rounded down; never negative.
+    LOCKDOWN_API int64 ShieldStoreFallbackP2(const FLDDemoEffectDefinition& Store, int64 CasterMaxHpP2, int64 CasterResistP2);
 
     // The recipe naming a crafted skill: of the rows whose delivery is Delivery (or any) and whose every card is among
     // Installed at least its copies, the one asking the most copies in all, then a delivery-specific row over an any row,
@@ -226,6 +233,19 @@ namespace LDSkillCraft
     // promises a recipe the release does not run.
     LOCKDOWN_API const FLDDemoRecipeDefinition* SkillRecipe(const FLDAttributeProjection& Projection, FName Active,
         const FLDDemoContentDefinitions& Content, ELDDemoTargetMode Delivery, uint8* OutLevel = nullptr);
+
+    // Phase 4 P4-A body recipes (FLDDemoRecipeDefinition::bBody): of the body rows whose every card is among Installed (the
+    // body cards, copies repeated; Elements as in MatchRecipe) at least its copies, the one asking the most copies, then the
+    // earlier row. Skill deliveries never match a body row (MatchRecipe, RecipeMissing). Null without a match.
+    LOCKDOWN_API const FLDDemoRecipeDefinition* MatchBodyRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
+        TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements = {});
+    // How many copies the body cards Installed still lack of the body Recipe; INDEX_NONE for a skill recipe.
+    LOCKDOWN_API int32 BodyRecipeMissing(const FLDDemoRecipeDefinition& Recipe, TConstArrayView<FName> Installed,
+        TConstArrayView<ELDDemoElement> Elements = {});
+    // The body recipe the cards Projection installs on the body complete (MatchBodyRecipe by serial). OutLevel: their lowest
+    // level. Its rows (RecipeRows) act as one more body card's (LDCombatSourceRules::CollectCardEffects).
+    LOCKDOWN_API const FLDDemoRecipeDefinition* BodyRecipe(const FLDAttributeProjection& Projection,
+        const FLDDemoContentDefinitions& Content, uint8* OutLevel = nullptr);
 
     // Whether one recipe row does something on a skill of Delivery: a payload only where the delivery delivers it (a row it
     // cannot deliver stays inert, it never refuses a card); a modifier always.

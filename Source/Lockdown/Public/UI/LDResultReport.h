@@ -67,6 +67,9 @@ public:
     struct FWaveChip
     {
         FString Text;
+        // Phase 4 A7: the same words with every name cut to StripChipNameMax characters and "…" (Text itself when no name is
+        // longer), drawn once the full names would push the last wave off the strip (FitStrip).
+        FString ShortText;
         int32 Wave=0;
         // The winning delivery's wave (gold), and a wave whose emblem the own seat lost (outlined orange).
         bool bDecisive=false;
@@ -79,6 +82,16 @@ public:
         TArray<FWaveChip> Chips;
     };
     static FWaveStrip WaveStrip(const FLDResultView& Result,const FGuid& SelfId);
+    static constexpr int32 StripChipNameMax=6;
+    // Phase 4 A7: which chips the strip draws from X to Right (ChipW: a chip's or the "前 N 波" count's width with its padding,
+    // Gap: the space after each): the latest that fit after the count of the earlier ones, and the last wave (the deciding
+    // or closing one) always. Once the full names would not let the last one fit, every chip shows its ShortText.
+    struct FStripFit
+    {
+        int32 First=0;
+        bool bShort=false;
+    };
+    static FStripFit FitStrip(const FWaveStrip& InStrip,float X,float Right,float Gap,TFunctionRef<float(const FString&)> ChipW);
     // The strip as the page holds it for its result (tests read it).
     const FWaveStrip& ShownStrip() const {return Strip;}
 protected:

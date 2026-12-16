@@ -273,6 +273,8 @@ bool ReadObservedUnits(const FLDWorldView& View, uint32 MatchGeneration, const F
         Mapped.Epoch = Unit.ObservationEpoch;
         Mapped.FootCm = Unit.FeetCm;
         Mapped.bPeddler = Unit.bPeddler;
+        // P4-B 脱战保护: a parked reconnecting contender can be neither targeted nor hurt.
+        Mapped.bProtected |= (Unit.CueFlags & LDObservation::Reconnecting) != 0;
         if (Unit.AuthorizedFieldMask & LDObservation::Health)
         {
             Mapped.HpP2 = Unit.Health.CurrentP2;

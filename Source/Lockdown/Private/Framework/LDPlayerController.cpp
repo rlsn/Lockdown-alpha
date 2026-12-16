@@ -370,6 +370,8 @@ void ALDPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
     DOREPLIFETIME(ALDPlayerController,OwnerState);
     DOREPLIFETIME(ALDPlayerController,bDevPeaceful);
     DOREPLIFETIME(ALDPlayerController,bDevInvulnerable);
+    DOREPLIFETIME(ALDPlayerController,bBenchSpectator);
+    DOREPLIFETIME(ALDPlayerController,BenchFocus);
     DOREPLIFETIME_CONDITION(ALDPlayerController,CombatView,COND_OwnerOnly);
 }
 
@@ -620,6 +622,41 @@ void ALDPlayerController::ClearWinnerBody()
     for (TActorIterator<ALDObservedEntityProxy> It(GetWorld()); It; ++It) { It->SetActorHiddenInGame(false); }
 }
 
+bool ALDPlayerController::UpdateBenchCamera()
+{
+    const ALDWorldViewRelay* Relay=LocalView();
+    const FLDObservedFrameRead Read=Relay?Relay->ReadObservedFrame():FLDObservedFrameRead();
+    if (!Read.Frame || Read.Status==ELDObservedViewStatus::Unavailable
+        || Read.Frame->Footprint.SourceStatus!=ELDObservationSource::ActiveBody) { return false; }
+    const float ArmLength=Controls?Controls->Zoom:LDCamera::DefaultArmLength;
+    const float HalfHeight=GetDefault<ALDCharacter>()->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+    const FTransform Target=ALDCharacter::DefaultArmCameraPose(FVector(Read.Frame->Footprint.SourceFeetCm)+FVector(0,0,HalfHeight),ArmLength);
+    if (!IsValid(BenchCamera))
+    {
+        BenchCamera=GetWorld()->SpawnActor<ACameraActor>();
+        if (!BenchCamera)
+        {
+            UE_LOG(LogLDUI,Error,TEXT("LD_BENCH_CAMERA_CREATION_FAILED"));
+            return false;
+        }
+        BenchCamera->SetActorTransform(Target);
+        auto* Camera=BenchCamera->GetCameraComponent();
+        Camera->FieldOfView=LDCamera::FieldOfView;
+        Camera->PostProcessSettings.bOverride_MotionBlurAmount=true;
+        Camera->PostProcessSettings.MotionBlurAmount=0;
+        // Like the play camera: no level volume's lens fringe or grain (ALDCharacter's camera tick).
+        Camera->PostProcessSettings.bOverride_SceneFringeIntensity=true;Camera->PostProcessSettings.SceneFringeIntensity=0.f;
+        Camera->PostProcessSettings.bOverride_FilmGrainIntensity=true;Camera->PostProcessSettings.FilmGrainIntensity=0.f;
+    }
+    // Frames arrive at the publication rate: the view glides after the focus instead of stepping; a new focus jumps.
+    const float Delta=GetWorld()?GetWorld()->GetDeltaSeconds():0.f;
+    const FVector From=BenchCamera->GetActorLocation();
+    const bool bJump=FVector::Dist2D(From,Target.GetLocation())>ArmLength*2.f;
+    BenchCamera->SetActorLocationAndRotation(bJump?Target.GetLocation():FMath::VInterpTo(From,Target.GetLocation(),Delta,8.f),Target.GetRotation());
+    if (GetViewTarget()!=BenchCamera) { SetViewTarget(BenchCamera); }
+    return true;
+}
+
 void ALDPlayerController::UpdateLocalViewTarget()
 {
     if (IsValid(DevFreeCamera))
@@ -644,8 +681,11 @@ void ALDPlayerController::UpdateLocalViewTarget()
             WaitingCamera->Destroy();
             WaitingCamera=nullptr;
         }
+        if (IsValid(BenchCamera)) { BenchCamera->Destroy(); BenchCamera=nullptr; }
         return;
     }
+    if (bBenchSpectator && UpdateBenchCamera()) { return; }
+    if (!bBenchSpectator && IsValid(BenchCamera)) { BenchCamera->Destroy(); BenchCamera=nullptr; }
     // A missing replicated pawn does not mean the owner life receipt has caught up. Keep the last rendered pose
     // through this gap instead of exposing the controller's origin or a newly spawned pawn's default arm position.
     if (!IsValid(WaitingCamera))

@@ -532,6 +532,8 @@ private:
     // Marks this viewer's own living body with a local ring; hides it while dead or bodiless.
     void AttachFog();
     void UpdateGroundFog(const ALDPlayerController& Owning, double Now);
+    // P4-B: a bench spectator's fog is its followed focus's coverage in the current frame (no local scan: it has no body).
+    void UpdateBenchFog();
     void UploadFog();
     void BlendFog(float Delta);
     // Delayed authority time at which proxies and flights are posed.

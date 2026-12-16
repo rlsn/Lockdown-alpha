@@ -68,11 +68,17 @@ FString ULDResultReport::VerdictOf(const FLDResultView& Result,const FString& Wi
 
 namespace
 {
-// P3-E strip wording. A seat is named by its row ("你" for the own seat); the clock is the match's.
-FString StripSeatName(const FLDResultView& Result,int32 Seat,int32 SelfSeat)
+// P3-E strip wording. A seat is named by its row ("你" for the own seat); the clock is the match's. Phase 4 A7: NameCap > 0
+// cuts a longer name to NameCap characters and "…" (a surrogate pair stays whole).
+FString StripSeatName(const FLDResultView& Result,int32 Seat,int32 SelfSeat,int32 NameCap=0)
 {
     if(Seat!=INDEX_NONE&&Seat==SelfSeat){return TEXT("你");}
-    return Result.Rows.IsValidIndex(Seat)?Result.Rows[Seat].Name:FString(TEXT("无人"));
+    if(!Result.Rows.IsValidIndex(Seat)){return TEXT("无人");}
+    const FString& Name=Result.Rows[Seat].Name;
+    if(NameCap<=0||Name.Len()<=NameCap){return Name;}
+    FString Cut=Name.Left(NameCap);
+    if(StringConv::IsHighSurrogate(uint32(Cut[Cut.Len()-1]))){Cut.LeftChopInline(1);}
+    return Cut+TEXT("…");
 }
 FString StripClock(const FLDResultView& Result,int64 AtMs)
 {
@@ -102,10 +108,10 @@ const TCHAR* StripLossWords(ELDResultWaveLoss Loss)
     }
 }
 // One wave as a chip: who sprayed it, how it first left a carrier's hands, then how it ended.
-FString StripChipText(const FLDResultView& Result,const FLDResultWaveSummary& Wave,int32 SelfSeat,bool bDecisive)
+FString StripChipText(const FLDResultView& Result,const FLDResultWaveSummary& Wave,int32 SelfSeat,bool bDecisive,int32 NameCap=0)
 {
     FString Text=StripWaveMark(Wave.Wave)+TEXT(" ");
-    const FString Sprayer=StripSeatName(Result,Wave.SprayerSeat,SelfSeat);
+    const FString Sprayer=StripSeatName(Result,Wave.SprayerSeat,SelfSeat,NameCap);
     const bool bSolo=Wave.FirstLoss==ELDResultWaveLoss::None&&Wave.HandChanges==0;
     if(Wave.Outcome==ELDResultWaveOutcome::Delivered&&bSolo&&Wave.SprayerSeat!=INDEX_NONE&&Wave.OutcomeSeat==Wave.SprayerSeat)
     {
@@ -114,7 +120,7 @@ FString StripChipText(const FLDResultView& Result,const FLDResultWaveSummary& Wa
     Text+=Wave.SprayerSeat==INDEX_NONE?FString(TEXT("章落地")):Sprayer+TEXT("喷成");
     if(Wave.FirstLoss!=ELDResultWaveLoss::None)
     {
-        const FString Loser=Wave.FirstLoserSeat==Wave.SprayerSeat?FString():StripSeatName(Result,Wave.FirstLoserSeat,SelfSeat);
+        const FString Loser=Wave.FirstLoserSeat==Wave.SprayerSeat?FString():StripSeatName(Result,Wave.FirstLoserSeat,SelfSeat,NameCap);
         Text+=TEXT(" ▸ ")+Loser+StripLossWords(Wave.FirstLoss);
     }
     if(Wave.HandChanges>1){Text+=FString::Printf(TEXT(" ▸ 易手 %d 次"),int32(Wave.HandChanges));}
@@ -123,7 +129,7 @@ FString StripChipText(const FLDResultView& Result,const FLDResultWaveSummary& Wa
     case ELDResultWaveOutcome::Delivered:
     {
         const TCHAR* How=Wave.SprayerSeat==INDEX_NONE?TEXT("拾章"):Wave.OutcomeSeat==Wave.SprayerSeat?TEXT("夺回"):TEXT("截胡");
-        Text+=FString(TEXT(" ▸ "))+(bDecisive?TEXT("★"):TEXT(""))+StripSeatName(Result,Wave.OutcomeSeat,SelfSeat)+How
+        Text+=FString(TEXT(" ▸ "))+(bDecisive?TEXT("★"):TEXT(""))+StripSeatName(Result,Wave.OutcomeSeat,SelfSeat,NameCap)+How
             +(bDecisive?TEXT("绝杀 "):TEXT("交成 "))+StripClock(Result,Wave.OutcomeAtMs);
         break;
     }
@@ -133,7 +139,7 @@ FString StripChipText(const FLDResultView& Result,const FLDResultWaveSummary& Wa
         break;
     default:
         Text+=TEXT(" ▸ 收场未完");
-        if(Wave.OutcomeSeat!=INDEX_NONE){Text+=TEXT(" · ")+StripSeatName(Result,Wave.OutcomeSeat,SelfSeat)+TEXT("持章");}
+        if(Wave.OutcomeSeat!=INDEX_NONE){Text+=TEXT(" · ")+StripSeatName(Result,Wave.OutcomeSeat,SelfSeat,NameCap)+TEXT("持章");}
         if(Wave.ShortMs>0){Text+=FString::Printf(TEXT("（差 %s 秒交成）"),*StripSeconds(Wave.ShortMs));}
         break;
     }
@@ -236,8 +242,29 @@ ULDResultReport::FWaveStrip ULDResultReport::WaveStrip(const FLDResultView& Resu
         Chip.Wave=Wave.Wave;
         Chip.bDecisive=Index==Decisive;
         Chip.Text=StripChipText(Result,Wave,SelfSeat,Chip.bDecisive);
+        Chip.ShortText=StripChipText(Result,Wave,SelfSeat,Chip.bDecisive,StripChipNameMax);
         Chip.bOwnLost=SelfSeat!=INDEX_NONE&&(Wave.FirstLoserSeat==SelfSeat||Wave.LastLoserSeat==SelfSeat)
             &&!(Wave.Outcome==ELDResultWaveOutcome::Delivered&&Wave.OutcomeSeat==SelfSeat);
+    }
+    return Out;
+}
+
+ULDResultReport::FStripFit ULDResultReport::FitStrip(const FWaveStrip& InStrip,float X,float Right,float Gap,TFunctionRef<float(const FString&)> ChipW)
+{
+    FStripFit Out;
+    const int32 Count=InStrip.Chips.Num();
+    Out.First=Count;
+    if(Count==0){return Out;}
+    const auto Earlier=[&ChipW,Gap](int32 Before){return Before>0?ChipW(FString::Printf(TEXT("前 %d 波"),Before))+Gap:0.f;};
+    Out.bShort=X+ChipW(InStrip.Chips.Last().Text)+Gap+Earlier(Count-1)>Right;
+    float Need=0.f;
+    while(Out.First>0)
+    {
+        const FWaveChip& Chip=InStrip.Chips[Out.First-1];
+        const float Width=ChipW(Out.bShort?Chip.ShortText:Chip.Text)+Gap;
+        // The last wave always stands; the earlier ones only while they fit.
+        if(Out.First<Count&&X+Need+Width+Earlier(Out.First-1)>Right){break;}
+        Need+=Width;--Out.First;
     }
     return Out;
 }
@@ -544,19 +571,13 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             const FBox2D Lead=Text(Layer+2,Strip.Lead,Label(20.f),At(X,Mid),LDBroadcast::White);
             X=float((Lead.Max.X-Origin.X)/FMath::Max(S,.01f))+20.f;
         }
-        // The latest waves that fit (the final ones matter most); a count of the earlier ones stands first.
+        // The latest waves that fit (the final ones matter most); a count of the earlier ones stands first. The last wave is
+        // always drawn, its names cut when they would push it off (Phase 4 A7, FitStrip).
         const FSlateFontInfo ChipFont=Label(18.f,false);
         const auto ChipW=[&ChipFont,S](const FString& Value){return float(LDBroadcastPaint::Measure(Value,ChipFont).X)/FMath::Max(S,.01f)+24.f;};
         constexpr float ChipGap=10.f,ChipPad=6.f;
-        int32 FirstChip=Strip.Chips.Num();
-        float Need=0.f;
-        while(FirstChip>0)
-        {
-            const float Width=ChipW(Strip.Chips[FirstChip-1].Text)+ChipGap;
-            const float Earlier=FirstChip-1>0?ChipW(FString::Printf(TEXT("前 %d 波"),FirstChip-1))+ChipGap:0.f;
-            if(X+Need+Width+Earlier>Right){break;}
-            Need+=Width;--FirstChip;
-        }
+        const FStripFit ChipFit=FitStrip(Strip,X,Right,ChipGap,ChipW);
+        const int32 FirstChip=ChipFit.First;
         if(FirstChip>0&&FirstChip<Strip.Chips.Num())
         {
             const FString Earlier=FString::Printf(TEXT("前 %d 波"),FirstChip);
@@ -566,12 +587,13 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         for(int32 Index=FirstChip;Index<Strip.Chips.Num();++Index)
         {
             const FWaveChip& Chip=Strip.Chips[Index];
-            const float W=ChipW(Chip.Text);
+            const FString& ChipWords=ChipFit.bShort?Chip.ShortText:Chip.Text;
+            const float W=ChipW(ChipWords);
             const FBox2D ChipBox=Box(X,Y0+ChipPad,X+W,Y1-ChipPad);
             LDBroadcastPaint::Block(P,Layer+2,ChipBox,Chip.bDecisive?LDBroadcast::Gold.CopyWithNewOpacity(.16f):LDBroadcast::Raised);
             if(Chip.bOwnLost){LDBroadcastPaint::Frame(P,Layer+3,ChipBox,LDBroadcast::Orange,2.f*S);}
             else if(Chip.bDecisive){LDBroadcastPaint::Frame(P,Layer+3,ChipBox,LDBroadcast::Gold,2.f*S);}
-            Text(Layer+4,Chip.Text,ChipFont,At(X+12.f,Mid),Chip.bDecisive?LDBroadcast::Gold:LDBroadcast::White);
+            Text(Layer+4,ChipWords,ChipFont,At(X+12.f,Mid),Chip.bDecisive?LDBroadcast::Gold:LDBroadcast::White);
             X+=W+ChipGap;
         }
     }

@@ -1161,6 +1161,22 @@ bool LDProgression::FitsBody(const FLDDemoContentDefinitions& Content, const FLD
     return Fit == EInstallFit::Fits || Fit == EInstallFit::Full;
 }
 
+bool LDProgression::IsMechanismBuild(const FLDDemoCardDefinition& Card)
+{
+    // Phase 4 P4-A: the caster's own moves and the tactical guards and rebounds count too, so every stat holds some of the
+    // rest mechanism offer's first slot.
+    constexpr uint32 Mechanics = (1u << uint8(ELDSkillClause::Displace)) | (1u << uint8(ELDSkillClause::Creation))
+        | (1u << uint8(ELDSkillClause::Element)) | (1u << uint8(ELDSkillClause::SelfGain)) | (1u << uint8(ELDSkillClause::SelfMove));
+    if (Card.Form != ELDCardForm::Build) { return false; }
+    return (LDSkillCraft::Clauses(ELDDemoTargetMode::Self, Card.Effects) & Mechanics) != 0
+        || Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+        {
+            const ELDDemoEffectOp Op = Effect.GetOp();
+            return Op == ELDDemoEffectOp::GuardRebound || Op == ELDDemoEffectOp::ReflectStance
+                || Op == ELDDemoEffectOp::ControlGuard || Op == ELDDemoEffectOp::PushRebound;
+        });
+}
+
 int32 LDProgression::CardOfferSize(const FLDDemoContentParameters& Parameters, ELDCardOfferSource Source)
 {
     switch (Source)
@@ -1198,12 +1214,7 @@ bool ProgressionInPool(const FLDDemoCardDefinition& Card, EProgressionDrawPool P
     case EProgressionDrawPool::Any: return Card.Form == ELDCardForm::Body || Card.Form == ELDCardForm::Build;
     case EProgressionDrawPool::Build: return Card.Form == ELDCardForm::Build;
     case EProgressionDrawPool::ElementBuild: return Card.Form == ELDCardForm::Build && Card.Type == ELDCardType::Element;
-    case EProgressionDrawPool::MechanismBuild:
-    {
-        constexpr uint32 Mechanics = (1u << uint8(ELDSkillClause::Displace)) | (1u << uint8(ELDSkillClause::Creation))
-            | (1u << uint8(ELDSkillClause::Element)) | (1u << uint8(ELDSkillClause::SelfGain));
-        return Card.Form == ELDCardForm::Build && (LDSkillCraft::Clauses(ELDDemoTargetMode::Self, Card.Effects) & Mechanics) != 0;
-    }
+    case EProgressionDrawPool::MechanismBuild: return LDProgression::IsMechanismBuild(Card);
     }
     return false;
 }

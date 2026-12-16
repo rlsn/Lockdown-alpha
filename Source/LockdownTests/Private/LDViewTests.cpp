@@ -2,6 +2,8 @@
 #include "Misc/AutomationTest.h"
 #include "UObject/UnrealType.h"
 #include "Framework/LDGameMode.h"
+#include "Framework/LDPlayerController.h"
+#include "Vision/LDVisionDirector.h"
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDViewSchemaTest,"Lockdown.Rules.ViewPrivacySchema",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDViewSchemaTest::RunTest(const FString& Parameters)
@@ -122,11 +124,32 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         // Both room-wide practice switches are visible to every member.
         TEXT("PracticeSelected"),TEXT("bVFXDummyInfiniteHealth"),
         // The results page's room state: the winner moment's end, the automatic return and the 再来一局 votes.
-        TEXT("WinnerMomentEndsAt"),TEXT("RematchHumans"),TEXT("RematchVotes")};
+        TEXT("WinnerMomentEndsAt"),TEXT("RematchHumans"),TEXT("RematchVotes"),
+        // P4-B 柔性回房: when the room returns by itself and who asked 等我十秒 (roster identities); both drawn by every
+        // member's results page from the same server timer.
+        TEXT("RematchReturnAt"),TEXT("RematchExtended"),
+        // P4-B 候补席: only the chosen names of the bodiless late joiners, like roster names; never a body, build or position.
+        TEXT("Bench")};
     int32 LobbyCount=0;
     for(TFieldIterator<FProperty> It(FLDLobbyView::StaticStruct());It;++It)
     {++LobbyCount;TestTrue(TEXT("Demo Lobby contains only public room facts"),Lobby.Contains(It->GetFName()));TestNull(TEXT("Lobby cannot expose canonical objects"),CastField<FObjectPropertyBase>(*It));}
     TestEqual(TEXT("Demo Lobby schema complete"),LobbyCount,Lobby.Num());
+    {
+        const FArrayProperty* BenchNames=CastField<FArrayProperty>(FLDLobbyView::StaticStruct()->FindPropertyByName(TEXT("Bench")));
+        TestTrue(TEXT("The public bench is a list of names only"),BenchNames&&CastField<FStrProperty>(BenchNames->Inner)!=nullptr);
+    }
+    // P4-B 脱战保护: 重连中 is one public cue bit on a visible contender, never one of the observer's own flags.
+    TestTrue(TEXT("The Reconnecting cue is public and never own"),
+        (LDObservation::CueFlagsMask&LDObservation::Reconnecting)!=0&&(LDObservation::OwnFlagsMask&LDObservation::Reconnecting)==0);
+    // P4-B 候补席: a bench spectator's controller (owner-only like every controller property) learns only that it is on the
+    // bench and which public focus it follows; its frames come from the vision director's single followed observer.
+    {
+        const FBoolProperty* OnBench=CastField<FBoolProperty>(ALDPlayerController::StaticClass()->FindPropertyByName(TEXT("bBenchSpectator")));
+        const FStructProperty* Followed=CastField<FStructProperty>(ALDPlayerController::StaticClass()->FindPropertyByName(TEXT("BenchFocus")));
+        TestTrue(TEXT("The bench state replicates as one flag and one public focus identity"),
+            OnBench&&OnBench->HasAnyPropertyFlags(CPF_Net)&&Followed&&Followed->Struct==TBaseStructure<FGuid>::Get()
+            &&Followed->HasAnyPropertyFlags(CPF_Net));
+    }
     const TSet<FName> Member={TEXT("ContenderId"),TEXT("Name"),TEXT("Kind"),TEXT("Host"),TEXT("Ready"),TEXT("PreviousAIContender")};
     int32 MemberCount=0;
     for(TFieldIterator<FProperty> It(FLDLobbyMember::StaticStruct());It;++It)
@@ -142,6 +165,104 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         BuildCheck.StatPoints[1]=-1;
         TestFalse(TEXT("Result build rejects negative stat point counts"),LDCapture::ValidateResultBuild(BuildCheck,BuildError));
     }
+    return true;
+}
+
+namespace LDBenchViewTest
+{
+    FLDObservedUnitView Contender(const FVector& Feet,uint8 Seat)
+    {
+        FLDObservedUnitView Unit;
+        Unit.Handle=FGuid::NewGuid();
+        Unit.ObservationEpoch=1;
+        Unit.StateRevision=1;
+        Unit.AuthorizedFieldMask=LDObservation::ContenderFields;
+        Unit.Kind=ELDObservedUnitKind::Contender;
+        Unit.Presentation=Seat;
+        Unit.ContenderId=FGuid::NewGuid();
+        Unit.Level=1;
+        Unit.FeetCm=Feet;
+        Unit.Health.CurrentP2=500;
+        Unit.Health.MaxP2=1000;
+        return Unit;
+    }
+
+    FLDWorldView Frame()
+    {
+        FLDWorldView View;
+        View.Schema=LDObservation::Schema;
+        View.MatchGeneration=7;
+        View.ObserverLife=1;
+        View.Generation=3;
+        View.Revision=9;
+        View.WorldMapId=TEXT("l_demo");
+        View.WorldLayoutRevision=1;
+        View.WorldGeometryRevision=1;
+        View.SampledAtServerSec=12.5;
+        View.Footprint.SourceStatus=ELDObservationSource::ActiveBody;
+        View.Footprint.SourceFeetCm=FVector(0,0,2);
+        View.Footprint.RadiusCm=1400;
+        View.Footprint.CurrentBits.Init(0x0F,LDObservation::CoverageBytes);
+        return View;
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBenchViewAuthorizationTest,"Lockdown.Rules.BenchViewAuthorization",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDBenchViewAuthorizationTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBenchViewTest;
+    // P4-B 候补席: the bench mirrors exactly one followed observer's legal frame, never more.
+    FLDWorldView Followed=Frame();
+    const FLDObservedUnitView Near=Contender(FVector(500,0,2),1);
+    const FLDObservedUnitView Far=Contender(FVector(5000,0,2),2);
+    Followed.Units={Near,Far};
+    FLDObservedIncomingLock Lock;Lock.SourceHandle=Near.Handle;Lock.RemainingMs=400;Lock.Ability=1;
+    Followed.IncomingLocks.Add(Lock);
+    Followed.OwnProtoFlags=LDObservation::ControlImmune;
+    Followed.OwnRuneFlags=LDObservation::RuneSightFlag;
+    FLDObservedProjectileView Own;Own.Handle=FGuid::NewGuid();Own.Look=ELDObservedProjectileLook::Chalk;Own.bOwn=true;
+    Followed.Projectiles.Add(Own);
+    FLDObservedUnitTermination Death;Death.Handle=FGuid::NewGuid();Death.ObservationEpoch=1;Death.Generation=Followed.Generation;
+    Death.TerminationSequence=1;Death.OccurredAtServerMs=4000;
+    Followed.RecentTerminations.Add(Death);
+    FString Error;
+    if(!TestTrue(TEXT("The followed fixture is a legal observer frame"),LDObservation::ValidateView(Followed,Error))){AddError(Error);return false;}
+    const FLDObservedUnitView Focus=Contender(FVector(0,0,2),0);
+    FLDWorldView Bench;
+    if(!TestTrue(TEXT("A bench frame is built from its followed frame"),LDObservation::BenchView(Followed,&Focus,5,1,0.,Bench,Error)))
+    {AddError(Error);return false;}
+    TestTrue(TEXT("The bench frame runs under its own generation and revision"),Bench.Generation==5&&Bench.Revision==1
+        &&Bench.MatchGeneration==Followed.MatchGeneration&&Bench.RecentTerminations.Num()==1&&Bench.RecentTerminations[0].Generation==5);
+    bool bSubset=Bench.Units.Num()==3;
+    for(const FLDObservedUnitView& Unit:Bench.Units)
+    {
+        bSubset&=Unit.Handle==Focus.Handle||Followed.Units.ContainsByPredicate([&Unit](const FLDObservedUnitView& Seen){return Seen.Handle==Unit.Handle;});
+    }
+    TestTrue(TEXT("The bench sees exactly the followed observer's units plus the followed body itself"),bSubset);
+    TestTrue(TEXT("The followed coverage is the bench fog, never a wider one"),Bench.Footprint.CurrentBits==Followed.Footprint.CurrentBits
+        &&Bench.Footprint.SourceFeetCm==Followed.Footprint.SourceFeetCm);
+    TestTrue(TEXT("What only the followed body may know never reaches the bench"),Bench.IncomingLocks.IsEmpty()&&Bench.OwnProtoFlags==0
+        &&Bench.OwnRuneFlags==0&&Bench.Projectiles.Num()==1&&!Bench.Projectiles[0].bOwn);
+    FLDWorldView Limited;
+    TestTrue(TEXT("A followed rune sight is cut to the normal radius around the focus"),
+        LDObservation::BenchView(Followed,&Focus,5,2,1000.,Limited,Error)&&Limited.Units.Num()==2
+        &&!Limited.Units.ContainsByPredicate([&Far](const FLDObservedUnitView& Unit){return Unit.Handle==Far.Handle;}));
+    FLDWorldView Rejected;
+    TestFalse(TEXT("A bench frame needs its own generation"),LDObservation::BenchView(Followed,&Focus,0,1,0.,Rejected,Error));
+    TestFalse(TEXT("The followed body is shown once"),LDObservation::BenchView(Followed,&Near,5,3,0.,Rejected,Error));
+    FLDWorldView Dead=Frame();
+    Dead.Footprint=FLDObservedFootprint();
+    TestFalse(TEXT("A focus without a living body shows no body"),LDObservation::BenchView(Dead,&Focus,5,4,0.,Rejected,Error));
+    TestTrue(TEXT("A focus without a living body leaves an empty legal frame"),
+        LDObservation::BenchView(Dead,nullptr,5,4,0.,Rejected,Error)&&Rejected.Units.IsEmpty());
+    // The followed focus moves at most once per cooldown, at once when it has none or it is gone, never to nobody.
+    const int64 Cooldown=LDMatchLifecycle::BenchFocusCooldownMs;
+    TestTrue(TEXT("A bench without a focus follows the first public one at once"),LDMatchLifecycle::BenchFocusSwitch(false,false,false,true,0,0));
+    TestFalse(TEXT("A new carrier inside the cooldown does not pull the view"),LDMatchLifecycle::BenchFocusSwitch(true,true,false,true,1000+Cooldown-1,1000));
+    TestTrue(TEXT("A new carrier after the cooldown takes the view"),LDMatchLifecycle::BenchFocusSwitch(true,true,false,true,1000+Cooldown,1000));
+    TestTrue(TEXT("A followed focus that is gone is replaced at once"),LDMatchLifecycle::BenchFocusSwitch(true,false,false,true,1001,1000));
+    TestFalse(TEXT("The bench never switches to nobody or to the same focus"),
+        LDMatchLifecycle::BenchFocusSwitch(true,true,false,false,99999,0)||LDMatchLifecycle::BenchFocusSwitch(true,true,true,true,99999,0));
     return true;
 }
 #endif

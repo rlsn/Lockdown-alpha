@@ -138,6 +138,7 @@ bool ALDCampDirector::FreezeForRest(bool bTraining, const FLDGameplayWritePermit
     RestTrainees.Reset();
     PendingTrainees.Reset();
     RestEntry.End();
+    RestEntryRetryFrame = MAX_uint64;
     FieldExit.End();
     bRestTraining = bTraining;
     int32 Frozen = 0;
@@ -185,15 +186,9 @@ bool ALDCampDirector::AdvanceRestEntry(const FLDGameplayWritePermit& Permit, FSt
         if (!State.IsDormant(Camp))
         {
             bool bBlocked = false;
-            // Suspended: a blocked group stays pending and trains from its own later stand (AdvanceRestTraining).
+            // Suspended: a blocked group stays pending and holds the barrier below until it stands.
             if (!StandResetGroup(Camp, Permit, bBlocked, Error)) { return false; }
-            if (!bBlocked)
-            {
-                for (const FLDCampMemberState& Member : State.FindCamp(Camp)->Members)
-                {
-                    if (Member.bAlive) { PendingTrainees.Add(Member.Body); }
-                }
-            }
+            if (!bBlocked) { HoldTrainees(Camp); }
         }
         RestEntry.Ran(Frame, FPlatformTime::Seconds() - SliceStarted);
     }
@@ -201,6 +196,35 @@ bool ALDCampDirector::AdvanceRestEntry(const FLDGameplayWritePermit& Permit, FSt
     {
         Error.Reset();
         return true;
+    }
+    // P4 A5: the barrier opens only once every training group stands. A group blocked at its slice retries here, at most
+    // once per frame, while every other group stays frozen behind the barrier; its retired field members already left
+    // without a death, reward or aggro.
+    int32 Blocked = 0;
+    for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
+    {
+        if (State.IsDormant(Camp) || !State.FindCamp(Camp)->bRespawnPending) { continue; }
+        bool bBlocked = Frame == RestEntryRetryFrame;
+        if (!bBlocked)
+        {
+            if (!StandResetGroup(Camp, Permit, bBlocked, Error)) { return false; }
+            if (!bBlocked) { HoldTrainees(Camp); }
+        }
+        if (bBlocked) { ++Blocked; }
+    }
+    RestEntryRetryFrame = Frame;
+    const bool bHoldExpired = Blocked > 0 && RestEntry.HoldExpired(Frame);
+    if (Blocked > 0 && !bHoldExpired)
+    {
+        Error.Reset();
+        return true;
+    }
+    if (bHoldExpired)
+    {
+        // The bounded fallback: the standing groups go together; a still-blocked group stays pending with no body and
+        // trains only from its own later stand (AdvanceRestTraining), never before the others.
+        UE_LOG(LogLDWorld, Warning, TEXT("LD_CAMP_TRANSITION_HOLD_EXPIRED kind=rest_entry blocked=%d held_frames=%d"), Blocked,
+            RestEntry.HeldFrames(Frame));
     }
     // The barrier: every training group joins the rest group in the same step.
     int32 Training = 0;
@@ -212,12 +236,21 @@ bool ALDCampDirector::AdvanceRestEntry(const FLDGameplayWritePermit& Permit, FSt
         RestTrainees.Add(Trainee.Victim.EntityId);
         ++Training;
     }
-    UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_TRANSITION kind=rest_entry camps=%d training=%d frames=%d field_t_ms=%lld"),
-        RestEntry.NumUnits(), Training, RestEntry.FramesUsed(), Mode->GetFieldNowMs());
+    UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_TRANSITION kind=rest_entry camps=%d training=%d frames=%d field_t_ms=%lld held_frames=%d blocked=%d"),
+        RestEntry.NumUnits(), Training, RestEntry.FramesUsed(), Mode->GetFieldNowMs(), RestEntry.HeldFrames(Frame), Blocked);
     PendingTrainees.Reset();
     RestEntry.End();
+    RestEntryRetryFrame = MAX_uint64;
     Error.Reset();
     return true;
+}
+
+void ALDCampDirector::HoldTrainees(int32 Camp)
+{
+    for (const FLDCampMemberState& Member : State.FindCamp(Camp)->Members)
+    {
+        if (Member.bAlive) { PendingTrainees.Add(Member.Body); }
+    }
 }
 
 bool ALDCampDirector::ResetForFieldSegment(uint8 SegmentIndex, const FLDGameplayWritePermit& Permit,
@@ -342,8 +375,9 @@ bool ALDCampDirector::RetireCampForReset(int32 Camp, const FLDGameplayWritePermi
 
 bool ALDCampDirector::StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bTraining)
 {
-    bBlocked = false;
-    if (!SpawnGroup(Camp, Permit, bBlocked, Error)) { return false; }
+    bBlocked = DevBlockedStands.Contains(Camp);
+    if (bBlocked) { Error = TEXT("rules test: the camp's reset placement is held blocked"); }
+    else if (!SpawnGroup(Camp, Permit, bBlocked, Error)) { return false; }
     if (bBlocked)
     {
         if (!BlockedRefresh.Contains(Camp))
@@ -355,6 +389,7 @@ bool ALDCampDirector::StandResetGroup(int32 Camp, const FLDGameplayWritePermit& 
         Error.Reset();
         return true;
     }
+    BlockedRefresh.Remove(Camp);
     for (const FLDCampMemberState& Member : State.FindCamp(Camp)->Members)
     {
         if (!Member.bAlive) { continue; }
@@ -650,8 +685,11 @@ bool ALDCampDirector::BuildCandidates(const FLDCampMemberState& Member, const FM
         Error = TEXT("Camp perception needs the core, the vision owner and the registered world.");
         return false;
     }
+    // P4-C 陪练「木桩」: the practice room's camp members never pick a target.
+    const auto* Practice = Cast<ALDVFXTestGameMode>(Mode);
     for (const FLDCombatBodyRef& Source : Member.HostileSources)
     {
+        if (Practice && Practice->MonstersStandStill()) { break; }
 #if WITH_DEV_AUTOMATION_TESTS
         if (Mode->IsDevPeaceful(Source.Victim.EntityId)) { continue; }
 #endif

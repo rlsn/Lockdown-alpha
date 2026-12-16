@@ -50,7 +50,8 @@ namespace LDObservation
     // 45 adds the 二阶形态 cast mark (LDCastLook::Evolved) to a cast's Threat byte.
     // 46 adds the 回春 MendAura and 补一脚 ChaseRing cue flags (Phase 2E, also own).
     // 47 adds a camp unit's bRestDummy (Phase 2B 弹簧假人) after bPeddler.
-    constexpr uint32 Schema = 47;
+    // 48 adds the Reconnecting cue flag (P4-B 脱战保护: a disconnected contender parked untargetable after its settlement window).
+    constexpr uint32 Schema = 48;
     constexpr double SkillFlightHeightAboveFeetCm = 126.895144;
     constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
     constexpr double SkillFlightCoreLifetimeSeconds = .35;
@@ -131,9 +132,12 @@ namespace LDObservation
     // displacement chain (ST-01). Any body kind; also the observer's own OwnProtoFlags.
     // Phase 2E card looks worn on the body (LDCombatSourceRules::CardAuraFlags): MendAura while 回春's rest is pending (a
     // contender only), ChaseRing while 补一脚's chase mark is open (any body kind). Both also own.
-    enum ECueFlags : uint8 { CommitWindup = 1, ProtoAgencyGuard = 2, ControlImmune = 4, PushSteady = 8, MendAura = 16, ChaseRing = 32 };
+    // P4-B Reconnecting: a disconnected contender parked after its settlement window (untargetable, undamageable, out of
+    // every crowd and objective); the public overhead 重连中. A contender only, never own (the owner is the one offline).
+    enum ECueFlags : uint8 { CommitWindup = 1, ProtoAgencyGuard = 2, ControlImmune = 4, PushSteady = 8, MendAura = 16, ChaseRing = 32,
+        Reconnecting = 64 };
     constexpr uint8 CardAuraMask = MendAura | ChaseRing;
-    constexpr uint8 CueFlagsMask = CommitWindup | ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask;
+    constexpr uint8 CueFlagsMask = CommitWindup | ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask | Reconnecting;
     // The bits FLDWorldView::OwnProtoFlags may carry about the observer's own body.
     constexpr uint8 OwnFlagsMask = ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask;
     // P1-D 免控霸体: a body whose new hard controls do not take hold now (the C-10 prototype's 急眼了 guard or the ST-01 budget

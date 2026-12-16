@@ -192,6 +192,9 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
     };
     TArray<TPair<FCopyKey,int32>, TInlineAllocator<16>> CopiesSeen;
     TArray<TPair<FName,const FLDDemoRecipeDefinition*>, TInlineAllocator<4>> HostRecipes;
+    // Phase 4 P4-A: the body's completed body recipe, read once (its copies count whole like a skill recipe's).
+    bool bBodyRecipeRead=false;
+    const FLDDemoRecipeDefinition* HeldBodyRecipe=nullptr;
     const auto CopyBpOf=[&](const FLDInstalledCardTerm& Term)
     {
         const FCopyKey Key{Term.TargetKind,Term.TargetKind==ELDCardTargetKind::Skill ? Term.Active : NAME_None,Term.CardId};
@@ -212,6 +215,11 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
                 { Recipe=LDSkillCraft::SkillRecipe(Projection,Term.Active,Content->Get(),Host->Target.Mode); }
                 HostRecipes.Add({Term.Active,Recipe});
             }
+        }
+        else if (Term.TargetKind==ELDCardTargetKind::Body)
+        {
+            if (!bBodyRecipeRead) { HeldBodyRecipe=LDSkillCraft::BodyRecipe(Projection,Content->Get()); bBodyRecipeRead=true; }
+            Recipe=HeldBodyRecipe;
         }
         return LDSkillCraft::CopyShareBp(Index,LDSkillCraft::RecipeCopiesOf(Recipe,Term.CardId),Parameters.Cards.DuplicateCopyShareBp);
     };
@@ -285,6 +293,26 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
             Ref.TargetKind=ELDCardTargetKind::Skill;
             Ref.Active=Active;
             Ref.Effect=Row;
+        }
+    }
+    // Phase 4 P4-A: a completed body recipe's rows of Op, once, as one more body card (LDSkillCraft::BodyRecipe); Key and
+    // DefinitionId name the recipe, Serial 0.
+    uint8 BodyLevel=0;
+    if (const FLDDemoRecipeDefinition* Completed=LDSkillCraft::BodyRecipe(Projection,Definitions,&BodyLevel))
+    {
+        TArray<FLDDemoEffectDefinition> Rows;
+        if (LDSkillCraft::RecipeRows(*Completed,ELDDemoTargetMode::Self,Parameters.SkillGrowthPerLevelBp,BodyLevel,Rows))
+        {
+            for (const FLDDemoEffectDefinition& Row : Rows)
+            {
+                if (Row.GetOp()!=Op) { continue; }
+                FLDPassiveEffectRef& Ref=Out.AddDefaulted_GetRef();
+                Ref.Key=FName(*Completed->Id);
+                Ref.Source.Kind=ELDCombatSourceKind::Card;
+                Ref.Source.DefinitionId=Ref.Key;
+                Ref.TargetKind=ELDCardTargetKind::Body;
+                Ref.Effect=Row;
+            }
         }
     }
     return true;
@@ -3187,11 +3215,16 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
             // Rule 1: how far the body has flown in this push (earlier legs included).
             const double LeftShare=FMath::Clamp(double(Impact.EndMs-NowMs)/double(FMath::Max<int64>(Impact.EndMs-Impact.StartMs,1)),0.,1.);
             const double FlownCm=Impact.PriorFlownCm+Impact.PushCm*(1.-LeftShare);
+            // P4-D: a breakable prop on the push's path (LDCombatEnvironment.cpp): a fragile one shatters and the push flies on
+            // (no wall answers), a sturdy one loses a hit and stays the wall below.
+            bool bThroughProp=false;
+            if (Block.IsSet() && !Block->bBody && !PushIntoProp(Body,*Actor,Impact,Block->Blocker.Get(),Block->Direction,Block->RemainingCm,
+                NowMs,bThroughProp,Error)) { return false; }
             // projectile_return: the push is over (a wall rebound hands its flight on and returns at its own end).
-            if (bEnded && Movement && Impact.Push && Impact.Push->bKnockbackReturn
+            if (bEnded && Movement && Impact.Push && Impact.Push->bKnockbackReturn && !bThroughProp
                 && !(Block.IsSet() && !Block->bBody && Impact.Push->KnockbackRebounds>0)
                 && !ReturnPush(Body,*Actor,*Impact.Push,FlownCm,NowMs,Error)) { return false; }
-            if (Block.IsSet())
+            if (Block.IsSet() && !bThroughProp)
             {
                 const ALDCharacter* Blocker=Cast<ALDCharacter>(Block->Blocker.Get());
                 // push_crash: a body knocked into its pusher's own bag crashes as into a wall and sets the bag off.

@@ -129,6 +129,10 @@ namespace LDHUDStyle
     constexpr float TopRowGap=6.f;
     constexpr float TopStackMaxH=88.f;
     inline const FLinearColor TopSpineRule=FLinearColor(FColor(0xB4,0x53,0x09));
+    // The hover detail popup's width (1080p units, times TextScale) and the Alt formula dock's inset inside it: the dock's lines
+    // break at DetailPopupW x scale - FormulaDockInset (LDHUD::WrapFormulaLine), so no formula line runs past its right edge.
+    constexpr float DetailPopupW=300.f;
+    constexpr float FormulaDockInset=52.f;
 
     // Build interface palette (sRGB hex, converted to linear): the raised surface, the text, the action, legal, replace and
     // reject marks, and one colour per component type. Combat colours above stay separate.

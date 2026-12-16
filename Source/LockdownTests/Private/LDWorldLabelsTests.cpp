@@ -572,6 +572,55 @@ bool FLDWorldLabelsCrowdLodTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("An unfocused full row never folds a key state into +N"),KeptKeys==Keys&&Hidden==Parts.Num()-FullRow.Num()&&Hidden>0);
     const TArray<int32> FocusRow=LDWorldLabels::CrowdStatusOrder(Parts,0,false,Hidden);
     TestTrue(TEXT("The focus layer shows every mark"),FocusRow.Num()==Parts.Num()&&Hidden==0);
+
+    // Phase 4 A4 (a): every visible bar-carrying unit counts toward a crowd, contenders, camp monsters and the Boss alike, so
+    // two contenders and a monster pile fold too; a bar-less label or a public service plate never counts.
+    const LDWorldLabels::FLabel RivalLabel=LDWorldLabels::Build(WorldLabelRival(),TEXT("玩家甲"),nullptr,10.);
+    const LDWorldLabels::FLabel CampLabel=LDWorldLabels::Build(WorldLabelCampMember(ELDDemoMonsterId::MonsterScavenger),FString(),nullptr,10.);
+    const LDWorldLabels::FLabel BossLabel=LDWorldLabels::Build(WorldLabelCampMember(ELDDemoMonsterId::MonsterDean),FString(),nullptr,10.);
+    FLDObservedUnitView Barless=WorldLabelCampMember(ELDDemoMonsterId::MonsterScavenger);Barless.Health.MaxP2=0;Barless.Health.CurrentP2=0;
+    const LDWorldLabels::FLabel BarlessLabel=LDWorldLabels::Build(Barless,FString(),nullptr,10.);
+    TestTrue(TEXT("Contenders, camp monsters and the Boss all count toward a crowd"),LDWorldLabels::CountsInCrowd(RivalLabel,false)
+        &&LDWorldLabels::CountsInCrowd(CampLabel,false)&&LDWorldLabels::CountsInCrowd(BossLabel,false));
+    TestTrue(TEXT("A bar-less label and a public service plate never count"),!LDWorldLabels::CountsInCrowd(BarlessLabel,false)
+        &&!LDWorldLabels::CountsInCrowd(CampLabel,true));
+    {
+        // The own body (focus), one rival and two monsters within the radius: the non-focus rival and monsters fold.
+        TArray<FMember> Pile{Member(500.f,400.f,true)};
+        const TArray<TPair<const LDWorldLabels::FLabel*,float>> PileLabels{TPair<const LDWorldLabels::FLabel*,float>(&RivalLabel,560.f),
+            TPair<const LDWorldLabels::FLabel*,float>(&CampLabel,610.f),TPair<const LDWorldLabels::FLabel*,float>(&CampLabel,470.f),
+            TPair<const LDWorldLabels::FLabel*,float>(&BarlessLabel,530.f)};
+        for(const TPair<const LDWorldLabels::FLabel*,float>& Each:PileLabels)
+        {if(LDWorldLabels::CountsInCrowd(*Each.Key,false)){Pile.Add(Member(Each.Value,405.f,false));}}
+        TestTrue(TEXT("A rival and monsters crowding the own body fold, the bar-less one is no member"),
+            LDWorldLabels::CrowdFold(Pile)==TArray<bool>({false,true,true,true}));
+        TestTrue(TEXT("Two contenders and one monster are already a crowd"),
+            LDWorldLabels::CrowdFold({Member(500.f,400.f,true),Member(560.f,410.f,false),Member(620.f,395.f,false)})==TArray<bool>({false,true,true}));
+    }
+
+    // (b) HUD chrome never pushes a bar off its body: the chrome step stays inside the rigid bounds of the head anchor, a
+    // label buried in a HUD block fades in place instead of moving, and chrome plus crowd offsets clamp to the same bounds.
+    {
+        const FSlateRect Hud(0.f,0.f,400.f,120.f);
+        const auto Meets=[&Hud](const FSlateRect& Rect)
+        {
+            return [&Hud,Rect](const FVector2f& By)
+            {return Rect.Left+By.X<Hud.Right&&Rect.Right+By.X>Hud.Left&&Rect.Top+By.Y<Hud.Bottom&&Rect.Bottom+By.Y>Hud.Top;};
+        };
+        const FSlateRect Clear(100.f,200.f,228.f,240.f);
+        const LDWorldLabels::FChromeStep Free=LDWorldLabels::ChromeStep(Meets(Clear));
+        TestTrue(TEXT("A label clear of the HUD stays on its body, full ink"),Free.Offset.IsNearlyZero()&&!Free.bFade);
+        const FSlateRect Grazing(100.f,114.f,228.f,154.f);
+        const LDWorldLabels::FChromeStep Step=LDWorldLabels::ChromeStep(Meets(Grazing));
+        TestTrue(TEXT("A grazing label clears with the smallest rigid step down, inside the bounds"),!Step.bFade
+            &&Step.Offset.Equals(FVector2f(0.f,6.f),.01f)&&!Meets(Grazing)(Step.Offset));
+        const FSlateRect Buried(100.f,40.f,228.f,90.f);
+        const LDWorldLabels::FChromeStep Deep=LDWorldLabels::ChromeStep(Meets(Buried));
+        TestTrue(TEXT("A label buried in a HUD block never leaves its body: it fades in place"),Deep.bFade&&Deep.Offset.IsNearlyZero());
+        const FVector2f Whole=LDWorldLabels::RigidOffset(FVector2f(10.f,-12.f),FVector2f(8.f,-10.f));
+        TestTrue(TEXT("Chrome step and crowd nudge together never pass the rigid bounds"),Whole.Equals(FVector2f(12.f,-14.f),.01f)
+            &&LDWorldLabels::RigidOffset(FVector2f(0.f,6.f),FVector2f(-4.f,2.f)).Equals(FVector2f(-4.f,8.f),.01f));
+    }
     return true;
 }
 #endif

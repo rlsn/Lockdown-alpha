@@ -307,7 +307,8 @@ def parameter_projection(parameters):
         ("TURF.MintShieldMaxHPRatio", "TurfMintShieldMaxHPBp"),
         ("REST.OpeningBuildSec", "RestOpeningBuildMs"), ("REST.BuildSec", "RestBuildMs"),
         ("REST.ReturnSec", "RestReturnMs"), ("REST.EntryReadyTimeoutSec", "RestEntryReadyTimeoutMs"),
-        ("MATCH.WinnerMomentSec", "WinnerMomentMs"),
+        ("MATCH.WinnerMomentSec", "WinnerMomentMs"), ("LIFE.DisconnectSettleSec", "DisconnectSettleMs"),
+        ("MATCH.RematchCountdownSec", "RematchCountdownMs"), ("MATCH.RematchExtendSec", "RematchExtendMs"),
         ("SHOWDOWN.KillHealMaxHPRatio", "ShowdownKillHealMaxHPBp"), ("SHOWDOWN.KillMomentum", "ShowdownKillMomentumP2"),
         ("PRESENTATION.ThreatHeavyDamageRatio", "ThreatHeavyDamageBp"), ("PRESENTATION.ThreatAreaDamageRatio", "ThreatAreaDamageBp"),
         ("LIFE.RespawnBaseSec", "RespawnBaseMs"), ("LIFE.RespawnPerLevelSec", "RespawnPerLevelMs"),
@@ -482,6 +483,18 @@ def parameter_projection(parameters):
         group, field = dest.split(".")
         value = parameters[source]
         result[group][field] = rational(value) if kind == "cm" else value if kind == "int" else scalar(value)
+    # P4-D street props (FLDDemoPropParameters).
+    result["Props"] = {}
+    for source, kind, dest in (
+        ("PushThroughKeep", "ratio", "PushThroughKeepBp"), ("HydrantWetRadiusCm", "cm", "HydrantWetRadiusCm"),
+        ("HydrantPuddleSec", "s", "HydrantPuddleMs"), ("OverloadFuseSec", "s", "OverloadFuseMs"),
+        ("OverloadRadiusCm", "cm", "OverloadRadiusCm"), ("OverloadBurnStacks", "int", "OverloadBurnStacks"),
+        ("CoolerIceRadiusCm", "cm", "CoolerIceRadiusCm"), ("CoolerIceSec", "s", "CoolerIceMs"),
+        ("CoolerOrbMomentum", "momentum", "CoolerOrbMomentumP2"), ("CaptureClearCm", "cm", "CaptureClearCm"),
+        ("DeliveryClearCm", "cm", "DeliveryClearCm"), ("BridgeClearWidthCm", "cm", "BridgeClearWidthCm"),
+    ):
+        value = parameters["PROP." + source]
+        result["Props"][dest] = rational(value) if kind == "cm" else value if kind == "int" else scalar(value)
     m = lambda key: parameters["MILESTONE." + key]
     result["Milestone"] = {
         "Tier1Points": parameters["GROWTH.MilestoneTier1Points"], "Tier2Points": parameters["GROWTH.MilestoneTier2Points"],
@@ -744,7 +757,8 @@ def expected_projection(compilation):
         "Cards": [card(row, {stat["id"]: stat["native_id"] for stat in data["stats"]}) for row in data["cards"]],
         "Recipes": [{
             "Id": row["id"], "bAnyDelivery": row["delivery"] == "any",
-            "Delivery": 0 if row["delivery"] == "any" else TARGETS.index(row["delivery"]),
+            "Delivery": 0 if row["delivery"] in ("any", "body") else TARGETS.index(row["delivery"]),
+            "bBody": row["delivery"] == "body",
             "Cards": [{"Card": entry["card"], "Copies": entry["copies"],
                        "Element": ELEMENTS.index(entry["element"]) if "element" in entry else 0} for entry in row["cards"]],
             "Effects": [effect(value) for value in row["effects"]],

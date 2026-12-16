@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "UI/LDWidgets.h"
 #include "Development/LDBuildBlueprint.h"
+#include "UI/LDBuildPin.h"
 #include "LDBlueprintPanel.generated.h"
 class UBorder;
 class UScrollBox;
@@ -31,8 +32,20 @@ protected:
     virtual UWidget* FocusScope() const override;
     virtual UWidget* HitArea() const override;
 private:
-    // Match: this match's record is the one shown; List: none is chosen; Imported: a saved file is shown.
-    enum class EMode : uint8 { Match, List, Imported };
+    // Match: this match's record is the one shown; List: none is chosen; Imported: a saved file is shown; Template: one of the
+    // five built-in street templates (P4-C Build Pin C1).
+    enum class EMode : uint8 { Match, List, Imported, Template };
+    // P4-C Build Pin C1: the street template Index on the right, read-only.
+    void ShowTemplate(int32 Index);
+    // The pin the right side offers (a template's, this match's or a saved file's build; empty: none) and the current pin's line.
+    FLDBuildPin ShownPin;
+    int32 SelectedTemplate=INDEX_NONE;
+    void RefreshPin();
+    // 钉为下局路标 (or, when the shown build is already the pin, 取消下局路标): written to the local settings only.
+    void PinShown();
+    UPROPERTY() TObjectPtr<UVerticalBox> TemplateList;
+    UPROPERTY() TObjectPtr<UTextBlock> PinText;
+    UPROPERTY() TObjectPtr<ULDCommandButton> PinButton;
     void ShowMatch();
     // Reads the saved files again into the left column.
     void ShowList();

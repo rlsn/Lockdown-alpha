@@ -12,6 +12,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDBuildBlueprintComponent.h"
 #include "Framework/LDDemoEntry.h"
+#include "Framework/LDGameInstance.h"
 #include "Framework/LDPlayerController.h"
 #include "UI/LDControlSettings.h"
 #include "Misc/Paths.h"
@@ -222,6 +223,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
         ThisMatch->AddChildToVerticalBox(LDPopup::Section(Tree,TEXT("本局"),1.f))->SetPadding(FMargin(0,6,0,8));
         MatchTile=Tree->ConstructWidget<UVerticalBox>();ThisMatch->AddChildToVerticalBox(MatchTile);
         Matches->AddChildToVerticalBox(ThisMatch)->SetPadding(FMargin(0,0,0,18));
+        // P4-C Build Pin C1: the five built-in street templates, one per stat, and the current pin; any of them, this match's
+        // build or a saved file's can be pinned as the next match's 路标 (local settings only).
+        Matches->AddChildToVerticalBox(LDPopup::Section(Tree,TEXT("街头样板 · 下局路标"),1.f))->SetPadding(FMargin(0,0,0,8));
+        TemplateList=Tree->ConstructWidget<UVerticalBox>();
+        for(int32 Index=0;Index<LDBuildPin::StreetTemplates().Num();++Index)
+        {
+            FLDBuildPin Named;
+            const FString Caption=LDBuildPin::FromTemplate(Index,Definitions(),Named)?Named.Name:FString(LDBuildPin::StreetTemplates()[Index].Flavour);
+            ULDCommandButton* Row=BlueprintRow(Tree,Caption,[this,Index](){ShowTemplate(Index);},FName(*FString::Printf(TEXT("BlueprintTemplate%d"),Index)),
+                [this,Index](){return Mode==EMode::Template&&SelectedTemplate==Index;});
+            UTextBlock* RowCaption=LDPopup::CaptionOf(Row);RowCaption->SetAutoWrapText(false);RowCaption->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+            TemplateList->AddChildToVerticalBox(Row)->SetPadding(FMargin(0,0,0,6));
+        }
+        Matches->AddChildToVerticalBox(TemplateList);
+        PinText=LDPopup::Line(Tree,TEXT(""),16.f,LDPopup::Sub,1.f,LDUIFonts::ERole::Body,true);
+        Matches->AddChildToVerticalBox(PinText)->SetPadding(FMargin(0,4,0,14));
         PastSection=LDPopup::Section(Tree,TEXT("以前的对局"),1.f);
         Matches->AddChildToVerticalBox(PastSection)->SetPadding(FMargin(0,8,0,8));
         FileList=Tree->ConstructWidget<UVerticalBox>();
@@ -277,6 +294,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
         // The saved files are always listed on the left; 导入查看 reads the folder again (a file just dropped into Imports).
         ImportButton=LDPopup::Ghost(Tree,LDTerms::BlueprintImport,[this](){ShowList();},TEXT("BlueprintImport"),1.f);
         AddAction(ImportButton);
+        PinButton=LDPopup::Ghost(Tree,TEXT("钉为下局路标"),[this](){PinShown();},TEXT("BlueprintPin"),1.f);
+        AddAction(PinButton);
         // Opening the folder and the import view are development tools: a shipping build offers neither.
 #if UE_BUILD_SHIPPING
         OpenFolderButton->SetVisibility(ESlateVisibility::Collapsed);
@@ -314,6 +333,7 @@ void ULDBlueprintPanel::OpenPanel()
     BlueprintShow(ExportButton,false);
     ShowList();
     if(bListOnly){Mode=EMode::List;SelectedPath.Reset();ShowDetail(false);}else{ShowMatch();}
+    RefreshPin();
 }
 bool ULDBlueprintPanel::ClosePanel()
 {
@@ -341,7 +361,7 @@ void ULDBlueprintPanel::SetAction(const FString& Text)
 void ULDBlueprintPanel::ShowDetail(bool bShown)
 {
     BlueprintShow(DetailColumn,bShown);BlueprintShow(Placeholder,!bShown,ESlateVisibility::HitTestInvisible);
-    if(!bShown){TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();BlueprintText(BodyText,FString());}
+    if(!bShown){TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();BlueprintText(BodyText,FString());ShownPin.Reset();RefreshPin();}
 }
 void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDemoContentDefinitions* Local)
 {
@@ -441,7 +461,7 @@ void ULDBlueprintPanel::ShowVersion(int32 Index,const FLDDemoContentDefinitions*
 }
 void ULDBlueprintPanel::ShowMatch()
 {
-    Mode=EMode::Match;SelectedPath.Reset();
+    Mode=EMode::Match;SelectedPath.Reset();SelectedTemplate=INDEX_NONE;
     ShownState=MAX_uint8;
     RefreshMatch();
 }
@@ -487,6 +507,8 @@ void ULDBlueprintPanel::RefreshMatch()
     TArray<FString> Notices;
     LDBuildBlueprint::Notices(Record,Local,LocalProduct,Notices);
     ShowRecord(Record,Local);
+    if(!LDBuildPin::FromStructure(Record.FinalBuild,FString::Printf(TEXT("本局构筑 · Lv%u"),uint32(Record.FinalLevel)),TEXT("blueprint:match"),ShownPin)){ShownPin.Reset();}
+    RefreshPin();
     BlueprintText(NoticeText,FString::Join(Notices,TEXT("\n")));BlueprintShow(NoticeText,!Notices.IsEmpty(),ESlateVisibility::HitTestInvisible);
     Scroll->ScrollToStart();
 }
@@ -523,7 +545,7 @@ void ULDBlueprintPanel::ShowList()
 void ULDBlueprintPanel::ShowImported(const FString& Path)
 {
     if(!MainPanel){return;}
-    Mode=EMode::Imported;SelectedPath=Path;
+    Mode=EMode::Imported;SelectedPath=Path;SelectedTemplate=INDEX_NONE;ShownPin.Reset();
     ShowDetail(true);
     TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();
     BlueprintShow(BodyText,false);BlueprintShow(StructureList,false);BlueprintShow(PreviewText,false);BlueprintShow(HistoryButton,false);
@@ -543,7 +565,10 @@ void ULDBlueprintPanel::ShowImported(const FString& Path)
         const FLDDemoContentDefinitions* Local=Definitions();
         LDBuildBlueprint::Notices(Record,Local,LocalProduct,Notices);
         ShowRecord(Record,Local);
+        FString Clean=FPaths::GetCleanFilename(Path);Clean.RemoveFromEnd(TEXT(".ldbuild.json"));
+        if(!LDBuildPin::FromStructure(Record.FinalBuild,Clean,TEXT("blueprint:")+Clean,ShownPin)){ShownPin.Reset();}
     }
+    RefreshPin();
     BlueprintText(NoticeText,FString::Join(Notices,TEXT("\n")));BlueprintShow(NoticeText,!Notices.IsEmpty(),ESlateVisibility::HitTestInvisible);
     Scroll->ScrollToStart();
 }
@@ -561,4 +586,61 @@ void ULDBlueprintPanel::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     }
     const ALDPlayerController* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(PC&&PC->Controls){ApplyTextScale(PC->Controls->TextScale);}
+}
+void ULDBlueprintPanel::ShowTemplate(int32 Index)
+{
+    if(!MainPanel){return;}
+    const FLDDemoContentDefinitions* Local=Definitions();
+    FLDBuildPin Pin;
+    if(!LDBuildPin::FromTemplate(Index,Local,Pin)){return;}
+    Mode=EMode::Template;SelectedTemplate=Index;SelectedPath.Reset();
+    ShowDetail(true);
+    TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();
+    BlueprintShow(StructureList,false);BlueprintShow(PreviewText,false);BlueprintShow(HistoryButton,false);
+    BlueprintText(SourceText,Pin.Name);BlueprintShow(StatusText,true,ESlateVisibility::HitTestInvisible);
+    BlueprintText(StatusText,TEXT("街头样板 · 只读"));
+    // The template's cards by their suggested place, then what pinning it does (and does not do).
+    TArray<FString> Lines;
+    const TCHAR* const Places[]={TEXT("Q"),TEXT("W"),TEXT("E"),TEXT("冲刺（D）"),LDTerms::ColumnBody};
+    for(uint8 Place=0;Place<=LDBuildPin::BodySlot;++Place)
+    {
+        TArray<FString> Names;
+        for(const FLDBuildPinCard& Card:Pin.Cards){if(Card.Slot==Place){Names.Add(BlueprintName(Local,Card.CardId.ToString()));}}
+        if(!Names.IsEmpty()){Lines.Add(FString::Printf(TEXT("%s：%s"),Places[Place],*FString::Join(Names,TEXT(" · "))));}
+    }
+    Lines.Add(FString());
+    Lines.Add(TEXT("钉为下局路标后：下局悬停这些牌会多一行「路标核心 · 左键直装推荐槽」，左键或数字键拿牌时直接装到推荐槽（那个槽装不下时照常装到默认位置）。"));
+    Lines.Add(TEXT("路标只存在本机设置里：服务器不知道，发牌概率不变。"));
+    BlueprintText(BodyText,FString::Join(Lines,TEXT("\n")));BlueprintShow(BodyText,true,ESlateVisibility::HitTestInvisible);
+    BlueprintText(NoticeText,FString());BlueprintShow(NoticeText,false);
+    ShownPin=MoveTemp(Pin);
+    RefreshPin();
+    Scroll->ScrollToStart();
+}
+void ULDBlueprintPanel::RefreshPin()
+{
+    if(!MainPanel){return;}
+    const ALDPlayerController* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+    const ULDControlSettings* Settings=PC?PC->Controls.Get():nullptr;
+    const FLDBuildPin* Current=Settings&&Settings->GetBuildPin().IsSet()?&Settings->GetBuildPin():nullptr;
+    BlueprintText(PinText,Current?FString(TEXT("当前路标：")+Current->Name):FString(TEXT("还没有下局路标")));
+    BlueprintShow(PinButton,ShownPin.IsSet());
+    if(PinButton){BlueprintText(LDPopup::CaptionOf(PinButton),Current&&*Current==ShownPin?TEXT("取消下局路标"):TEXT("钉为下局路标"));}
+}
+void ULDBlueprintPanel::PinShown()
+{
+    const ALDPlayerController* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+    ULDControlSettings* Settings=PC?PC->Controls.Get():nullptr;
+    if(!Settings||!ShownPin.IsSet()){SetAction(TEXT("本机设置未就绪，没有钉上路标。"));return;}
+    const bool bClear=Settings->GetBuildPin()==ShownPin;
+    FString Error;
+    if(!Settings->SetAppliedBuildPin(bClear?FLDBuildPin():ShownPin,Error)){SetAction(TEXT("没有钉上路标：")+Error);return;}
+    FString Saved;
+    if(ULDGameInstance* Instance=Cast<ULDGameInstance>(GetGameInstance());Instance&&Instance->GetLocalControlSettings()==Settings)
+    {
+        const FLDLocalSettingsSaveResult Result=Instance->FlushLocalSettings();
+        if(!Result.IsSaved()&&Result.Status!=ELDLocalSettingsSaveStatus::NoChanges){Saved=TEXT("（本次运行已生效，保存失败：")+Result.Message+TEXT("）");}
+    }
+    SetAction((bClear?FString(TEXT("已取消下局路标。")):TEXT("已钉为下局路标：")+ShownPin.Name)+Saved);
+    RefreshPin();
 }

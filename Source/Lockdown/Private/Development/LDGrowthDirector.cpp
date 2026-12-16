@@ -317,8 +317,11 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
     }
 
     LDProgression::FRewardAmounts Amounts;
-    // App Spec §8: the test field's monster dummies are for watching; their deaths pay nothing.
-    if (!bContenderVictim && M->IsVFXTestMode())
+    // App Spec §8: the test field's monster dummies are for watching; their deaths pay nothing. P4-C: neither does a practice
+    // room human's 好友斗牛 death, so the L8 / L16 check keeps the level the strip set.
+    const auto* PracticeMode = Cast<ALDVFXTestGameMode>(M);
+    if ((!bContenderVictim && M->IsVFXTestMode())
+        || (bContenderVictim && PracticeMode && PracticeMode->IsPracticeHuman(Death.VictimContender)))
     {
         Receipt.Recipient = Recipient;
         Finish(ELDRewardOutcome::NoReward, ELDGrowthReason::PhaseClosed);
@@ -1122,13 +1125,18 @@ FLDDevTestResult ALDGrowthDirector::QueueDevTest(const FGuid& ContenderId, const
     const ALDGameMode* GameMode = Mode();
     if (GameMode && GameMode->IsVFXTestMode())
     {
-        if (!LDDevTest::IsPracticeOp(Command.Op))
+        if (!LDDevTest::IsPracticeOp(Command.Op) && !LDDevTest::IsPracticeRoomOnly(Command.Op))
         {
             return LDDevTest::Refused(Command, ELDGrowthReason::NotAuthority, TEXT("该命令不适用于特效测试场。"));
         }
     }
     else
     {
+        // P4-C: the 后街练功场 toggles never act outside the practice field, a development room included.
+        if (LDDevTest::IsPracticeRoomOnly(Command.Op))
+        {
+            return LDDevTest::Refused(Command, ELDGrowthReason::NotAuthority, TEXT("后街练功场的开关只在练功场里有效。"));
+        }
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
         FString Error;
         if (!LDDevGrowthFixture::Admit(GetWorld(), Error))
@@ -1365,6 +1373,52 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
             if (!LDGrowthWire::IsBuildLifePhase(Life.Phase)) { Reason = ELDGrowthReason::LifePhaseChanged; }
             else if (Command.Amount < 0) { Reason = M->Development->DevSpendPoints(ContenderId, -Command.Amount, Permit, Detail); }
             else { Reason = M->Development->GrantAwardPoints(ContenderId, Command.Amount, FGuid::NewGuid(), Permit); }
+            break;
+        // P4-C 后街练功场: refused again here outside the practice field (admission already refused them there).
+        case ELDDevTestOp::SetPracticeBudget:
+        {
+            ALDVFXTestGameMode* Practice = Cast<ALDVFXTestGameMode>(M);
+            if (!Practice) { Reason = ELDGrowthReason::NotAuthority; Detail = TEXT("后街练功场的开关只在练功场里有效。"); break; }
+            if (Command.Amount != LDPracticeRoom::UnlimitedBudget)
+            {
+                // 实战校验: the real level first, through the reward path (its points, card offers and projection).
+                const FLDGrowthBuild* Build = M->Development->FindBuild(ContenderId);
+                const FLDProgressionState* Progression = M->Development->FindProgression(ContenderId);
+                int64 Grant = 0;
+                if (!Build || !Progression || !Content || !LDPracticeRoom::BudgetGrantXP(Content->Get().Progression,
+                    Progression->CumulativeXP, Build->Level, uint8(FMath::Clamp<int64>(Command.Amount, 0, MAX_uint8)), Grant))
+                { Reason = ELDGrowthReason::DataInvalid; Detail = TEXT("该等级不在本局的等级表里。"); break; }
+                if (Grant > 0)
+                {
+                    FLDRewardReceipt Reward;
+                    const ELDRewardOutcome Outcome = CommitRewardParts(ContenderId, Grant, TEXT("practice_budget"), Permit, Reward, Reason);
+                    if (Reason == ELDGrowthReason::AuthorityFault)
+                    {
+                        Error = TEXT("A practice level check lost the growth domain inside the Transactions phase.");
+                        return false;
+                    }
+                    // Nothing was installed; the command stays pending for the next Transactions phase.
+                    if (Outcome == ELDRewardOutcome::RetryableNotCommitted) { return true; }
+                    if (Outcome != ELDRewardOutcome::Granted)
+                    {
+                        if (Reason == ELDGrowthReason::None) { Reason = ELDGrowthReason::DataInvalid; }
+                        break;
+                    }
+                }
+            }
+            Reason = Practice->SetPracticeBudget(ContenderId, Command.Amount, Permit, Detail);
+            break;
+        }
+        case ELDDevTestOp::SetPracticeSparring:
+        case ELDDevTestOp::ResetPracticeBlock:
+        case ELDDevTestOp::SetPracticeDuel:
+            if (ALDVFXTestGameMode* Practice = Cast<ALDVFXTestGameMode>(M))
+            {
+                Reason = Command.Op == ELDDevTestOp::SetPracticeSparring ? Practice->SetPracticeSparring(Command.Amount, Permit, Detail)
+                    : Command.Op == ELDDevTestOp::ResetPracticeBlock ? Practice->ResetPracticeBlock(Permit, Detail)
+                    : Practice->SetPracticeDuel(Command.Amount == 1, Permit, Detail);
+            }
+            else { Reason = ELDGrowthReason::NotAuthority; Detail = TEXT("后街练功场的开关只在练功场里有效。"); }
             break;
         case ELDDevTestOp::SetDummyInfiniteHealth:
             if (ALDVFXTestGameMode* TestMode = Cast<ALDVFXTestGameMode>(M))

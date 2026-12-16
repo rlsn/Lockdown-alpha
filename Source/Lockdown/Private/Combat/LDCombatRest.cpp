@@ -4,6 +4,7 @@
 #include "Combat/LDAttributeProjection.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDGameMode.h"
+#include "Framework/LDVFXTestGameMode.h"
 
 // Rest phases: the Combat side of the phase-boundary resource policy and of the combat-free rest on the city map. Field
 // bodies have no isolation group; rest lives share one group and never affect one another or the frozen world. A frozen
@@ -21,6 +22,9 @@ bool ALDCombatDirector::IsIsolated(const FGuid& SourceEntity, const FLDBodyComba
     if (const auto* Mode = Core(); Mode && Mode->IsDevPeaceful(Target.Victim.EntityId)
         && SourceEntity != Target.Victim.EntityId) { return true; }
 #endif
+    // P4-C 好友斗牛: outside a duel the practice room's humans never hurt one another.
+    if (const auto* Practice = Cast<ALDVFXTestGameMode>(Core()); Practice && Practice->IsolatesPracticeHit(SourceEntity, Target.Victim.EntityId))
+    { return true; }
     if (IsOutOfGroup(SourceEntity,Target)) { return true; }
     // Phase 2B 弹簧假人: a rest sandbag is its owner's alone.
     if (Target.RestDummyOwner.IsValid()) { return SourceEntity!=Target.RestDummyOwner; }

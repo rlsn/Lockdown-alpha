@@ -110,7 +110,8 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
 - **造物互动**：书包或陷阱引爆是一条短命的 `CreationBurst` 记录（带元素；墙的还带墙线方向与长度，代理沿墙线分几处播放同一爆炸）；自己的造物被挪动、弹回、粘附、被电链跳到时，记录带 `Cue` 与起点 `CueFromCm`；
   身体被架势弹回或被附着认领是单位的 `EventCue`；穿过胶带或连线吃到的命中带 `Threaded` 标志。表现全部复用现有系统与声音，映射在 `ALDObservedProjectileProxy::PlayCue`、
   `ULDHumanoidVisualComponent::SetBodyEvent` 与 `LDAudioFeel::CreationCue`。墙、书包与封条的记录带所属释放的元素，代理沿线在地面上循环播放身体元素状态的同一套系统（`LayElements`），这些循环与区域内部装饰一样计入 `LDImpactFx::DecorShown` 的预算。
-- **参赛者阵亡**：死亡提交时移除角色并向所有在局客户端广播一次地面位置、法线和飞溅方向。本地通过 `特效_玩家阵亡` 运行 `NS_Blood_Hit1`，每个死亡实例在自己的地面落点生成一枚深度遮挡的血迹。当前视野控制整套系统的渲染，视野外的系统继续按资产时序运行，视野抵达时显示仍存续的血迹。
+- **街头摆件**（P4-D，`ALDBreakableProp`，只随复制的公开 `FLDBreakableState` 与本地视野覆盖 `CanPresentBreak` 表现）：碎片飞散后 2.5 s 开始淡出（0.65 s），不再在地上躺 20 s；消防栓的喷水柱仍持续 5 s，原 20 s 假水渍 `NS_消防栓_破坏水渍` 不再生成（战术消防栓的水由标准水地面代理表现）。
+  战术旧车 / 配电箱被流弹打碎时，脚下用 `LDGroundRing::Glow` 的 `RingDanger` 画猩红预警圈（半径即超载范围），到点才播 `NS_汽车_破坏爆炸` 与爆炸声；碎裂瞬间只播电火花与烟尘，强制瞬爆时圈与爆炸同帧。战术冷饮箱的回劲球用 `RingNext` 琥珀光环标在拾取半径上，被拾取或过期即灭。冰面与水地都是标准地面状态的现有表现。未做实机截图验证。- **参赛者阵亡**：死亡提交时移除角色并向所有在局客户端广播一次地面位置、法线和飞溅方向。本地通过 `特效_玩家阵亡` 运行 `NS_Blood_Hit1`，每个死亡实例在自己的地面落点生成一枚深度遮挡的血迹。当前视野控制整套系统的渲染，视野外的系统继续按资产时序运行，视野抵达时显示仍存续的血迹。
 - **白板技能按公开组合分层表现**（`LDCastLook`）：服务器把投送、元素、威胁标记、威胁档与范围随施法提示公开（`FLDObservedCastView`），效果模块到释放时刻才公开（`LDCastLook::PublicAt`）；
   本人按自己的构筑合成同一份。表现只按它取，不按牌、配方或技能 id，没有按组合单独做的资产；大小取合成后的几何。
 - **战术专精的施法染色**（Phase 2A，`LDCastLook::Tactical`，`Threat` 字节第 4 位，观察协议 43）：槽设为战术专精的释放由服务器标记（`LDCombatObservation`，按 `NonAttackActives`），
@@ -132,6 +133,7 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
   透明度才乘 `PRESENTATION.ThreatFarDim` 0.4 并静音蓄力声（压暗系数为待 PO 确认的假设，方案未给数值）；P3-C：圆（自身范围、已公开落点的着陆圈）、直线 / 飞行带、冲锋路径（至少施法者身宽）、
   锥形与锁定目标（只对被 C-12 锁定的本人）都按 P1-C 已公开的单一权威几何（`FLDObservedCastView::ReachCm` / `WidthCm`）算距离（`LDCastLook::DangerShapeOf` / `DangerClearanceCm`），
   圈内或近边 150 cm 以内（含飞行 / 冲锋路径盖过本人）一律满亮红框 + 满蓄力警报，绝不压暗；只知道施法者距离时按释放能到达的最大包络保守豁免（`DangerEnvelopeClearanceCm`，着陆点未公开的落点按射程 + 落点半径）；
+  P4 A6：本人被这次释放 C-12 锁定（本帧 `FLDWorldView::IncomingLocks` 列出施法者句柄，`LDCastLook::LocksObserver`）时，任何投送形状的距离都按 0 计（`DangerShapeOf` 的 `bLocksObserver`），世界层红框、蓄力声与 Tier 0 警报共用这一来源，4 m 外也满亮、不静音；
   ③ 框整体比普通地面墨线再抬高 `PRESENTATION.ThreatFrameLiftCm` 4 cm，盖过元素地面贴花。框只随施法者可见时的施法外观出现（观察规则不变：看不见施法者的观察者收不到）。
   未做实机截图验证。
 - **钉墙火花与闷响**（Phase 2C，`ELDObservedBodyHitFx::WallPin*`，只发给看得见被钉身体的观察者 `ForEachBodyFxViewer`）：都播撞墙身体事件 `PlayerWallImpact`，

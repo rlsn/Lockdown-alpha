@@ -331,6 +331,13 @@ namespace LDObservation
     // and one without a source, follows the body's own sight.
     LOCKDOWN_API bool HidesBodyEvent(uint8 Event, const FGuid& Source, const FGuid& Observer,
         TConstArrayView<const FLDObservedTarget*> Visible);
+    // P4-B 候补席: a bench spectator's frame is exactly its one followed observer's latest legal frame (Followed), never more:
+    // the same units, flights, ground states, orbs and coverage, under the bench's own Generation and Revision. What only the
+    // followed body itself may know leaves it (incoming locks, own flags, runes, the own-effect marks), and the followed body
+    // joins as Focus (its public presentation, as any observer who sees it gets it; null without a living body). A positive
+    // LimitRadiusCm (a followed rune sight) keeps only what lies within that much of the followed foot. Out is validated.
+    LOCKDOWN_API bool BenchView(const FLDWorldView& Followed, const FLDObservedUnitView* Focus, uint32 Generation, uint32 Revision,
+        double LimitRadiusCm, FLDWorldView& Out, FString& Error);
 }
 
 // Per-observer authorization bookkeeping. It owns opaque handles, epochs, revisions, ObservedDeath
@@ -503,6 +510,28 @@ private:
     void NoteCoverageWire(FObserver& Observer);
     void ReportCoverageWire(const FObserver& Observer) const;
     TArray<FObserver> Observers;
+    // P4-B 候补席: one bodiless late joiner following one public focus (ALDGameMode::ReadBenchFocus) through that focus's
+    // own observer: no ledger, sight or authorization of its own. Its relay frames carry its own generation (a new focus or a
+    // new focus generation starts one) and revision; the focus body is shown under a bench-local handle.
+    struct FBenchViewer
+    {
+        TWeakObjectPtr<ALDPlayerController> Controller;
+        TWeakObjectPtr<ALDWorldViewRelay> Relay;
+        FGuid Focus;
+        int64 SwitchedAtMs = 0;
+        uint32 FocusGeneration = 0;
+        uint32 Generation = 0;
+        uint32 Revision = 0;
+        FGuid SelfHandle;
+        uint32 SelfEpoch = 0;
+        uint32 SelfLife = 0;
+        uint32 SelfRevision = 0;
+        FLDObservedUnitView SelfShown;
+        bool bSelfShown = false;
+    };
+    TArray<FBenchViewer> BenchViewers;
+    // Follows the core's bench (adds new spectators with their relay, drops gone ones) and sends each its followed frame.
+    bool PublishBench(const TArray<FLDObservedTarget>& Targets, FString& Error);
     FLDMatchContext ActiveMatch;
     FLDSightGeometry Sight;
     TSharedPtr<const FLDDemoContentSnapshot> Content;

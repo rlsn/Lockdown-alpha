@@ -2635,8 +2635,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         }
         else if (Store && Store->MaxHPRatioBp>0 && Store->DurationMs>0)
         {
-            const int64 Amount=Body.Resources.MaxHpP2/10000*Store->MaxHPRatioBp
-                +Body.Resources.MaxHpP2%10000*Store->MaxHPRatioBp/10000;
+            // Phase 4 P4-A: the fallback shield also reads the caster's resistance (shield_store.resist_ratio), as a thick-skin
+            // shield does (LDSkillCraft::ShieldStoreFallbackP2).
+            const int64 Amount=LDSkillCraft::ShieldStoreFallbackP2(*Store,Body.Resources.MaxHpP2,Final.ResistP2);
             if (!GrantShieldTo(Body,Amount,Store->DurationMs,EffectId,Body.Victim.EntityId,Now,Error,Source)) { return false; }
             StoreInShield(Body,EffectId,CastLedger);
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SHIELD_STORE_FALLBACK t=%lld src=%s amount=%s duration_ms=%lld"),

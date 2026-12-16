@@ -51,6 +51,12 @@ public:
     void ReturnDemoToLobby();
     // Any present human on the results page: vote 再来一局 on the locked result, or withdraw the vote.
     void VoteRematch(bool bVote);
+    // P4-B 等我十秒: a present human who has not voted asks once per result to extend the automatic return.
+    void ExtendRematch();
+    // P4-B 候补席 (server-set, owner-only like every controller property): this connection joined a started match and waits
+    // bodiless for the next one, following BenchFocus, the one public focus whose legal view its relay mirrors.
+    UPROPERTY(Replicated) bool bBenchSpectator=false;
+    UPROPERTY(Replicated) FGuid BenchFocus;
     // The locked result while its winner moment (App Spec §7) runs on this machine: the public room names the moment's
     // end in server world seconds, so every client ends it together; Esc skips only the local one. Null otherwise.
     const struct FLDResultView* ActiveWinnerMoment() const;
@@ -375,6 +381,10 @@ private:
     void ClearWinnerBody();
     // True while it holds the view.
     bool UpdateWinnerCamera(float DeltaSeconds);
+    // P4-B 候补席: the bodiless bench view follows the followed focus's foot from its relay frame; false without a current
+    // frame of a living focus (the waiting camera keeps the last pose).
+    UPROPERTY() TObjectPtr<ACameraActor> BenchCamera;
+    bool UpdateBenchCamera();
     UPROPERTY() TObjectPtr<ACameraActor> DevFreeCamera;
     TOptional<double> DevCameraGroundZ;
     uint32 DevCameraMatch = 0, DevCameraLife = 0;

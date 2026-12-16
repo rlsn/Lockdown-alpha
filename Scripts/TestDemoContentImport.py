@@ -1168,10 +1168,23 @@ class DemoContentImport(unittest.TestCase):
             ([{**good, "effects": [{"op": "zone_wet"}]}], "InvalidReference"),
             ([{**good, "effects": [{"op": "ground_mark"}]}], "CardElementChoice"),
             ([{**good, "ground_element": "chill"}], "CardElementChoice"),
+            # Phase 4 P4-A body recipes: body cards only, body-card rows only, no ground.
+            ([{"id": "recipe_body", "delivery": "body", "cards": [{"card": "build_blaze", "copies": 2}],
+               "effects": [{"op": "thorns", "ratio": {"unit": "ratio", "value": 0.1}}]}], "InvalidReference"),
+            ([{"id": "recipe_body", "delivery": "body", "cards": [{"card": "card_live_wire", "copies": 1},
+                                                                   {"card": "card_third_breath", "copies": 1}],
+               "effects": [{"op": "zone_attach"}]}], "CardForm"),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(code=code, rows=rows):
                 self.assert_refused(recipes(rows), code)
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        body = {"id": "recipe_body", "delivery": "body", "cards": [{"card": "card_live_wire", "copies": 1},
+                                                                    {"card": "card_third_breath", "copies": 1}],
+                "effects": [{"op": "thorns", "ratio": {"unit": "ratio", "value": 0.1}}]}
+        self.edit(recipes([good, body]))
+        imported = demo.compile_content(self.root).catalog.data["recipes"]
+        self.assertEqual([(row["id"], row["delivery"]) for row in imported], [("recipe_test", "Self"), ("recipe_body", "body")])
 
     def test_schema_keywords_revisions_and_quantity_storage_are_not_silent(self):
         original = (self.root / demo.SCHEMA_SOURCE).read_bytes()

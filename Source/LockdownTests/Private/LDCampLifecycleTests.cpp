@@ -937,6 +937,20 @@ bool FLDCampTransitionSlicesTest::RunTest(const FString& Parameters)
     Slices.End();
     bGood &= TestFalse(TEXT("An ended transition neither runs nor releases"), Slices.IsActive() || Slices.MayRun(Start + 1)
         || Slices.MayRelease(Start + 1));
+    // P4 A5: a barrier held for a blocked group counts its wait from the first release frame and expires only at the bound.
+    Slices.Begin(1, Start);
+    bGood &= TestFalse(TEXT("A transition with work left never counts a hold"), Slices.HoldExpired(Start + 500)
+        || Slices.HeldFrames(Start + 500) != 0);
+    Slices.Ran(Start + 1, 0);
+    const uint64 FirstRelease = Start + 2;
+    bGood &= TestTrue(TEXT("The hold starts at zero on the first release frame"), Slices.MayRelease(FirstRelease)
+        && Slices.HeldFrames(FirstRelease) == 0 && !Slices.HoldExpired(FirstRelease));
+    bGood &= TestFalse(TEXT("One frame short of the bound the barrier still holds"),
+        Slices.HoldExpired(FirstRelease + FLDCampTransitionSlices::MaxBarrierHoldFrames - 1));
+    bGood &= TestTrue(TEXT("At the bound the hold expires"),
+        Slices.HoldExpired(FirstRelease + FLDCampTransitionSlices::MaxBarrierHoldFrames)
+        && Slices.HeldFrames(FirstRelease + FLDCampTransitionSlices::MaxBarrierHoldFrames)
+            == FLDCampTransitionSlices::MaxBarrierHoldFrames);
     return bGood;
 }
 

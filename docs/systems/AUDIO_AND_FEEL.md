@@ -31,7 +31,7 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 | 前摇 / 出手 | `ULDHumanoidVisualComponent` 的 `ActionOnset` 与 `ActionImpactSeconds`（权威前摇） |
 | 命中标记 | 同一次命中的标志（`LDAudioFeel::HitMarks`）：普攻扣血的飞血、交换落位、胶带或连线、本人没打出的暴击；不受特效强度影响 |
 | 状态开始 | 增益（架势、强化普攻）、减益（减速、攻速降低、易伤）、缴械与沉默、嘲讽，和硬控同样一次一响；可见身体（含本人）升级随 `SetLevel` 上升响 `LevelUpOther`，本人另有升级提示 |
-| 造物与世界 | 造物出现或自然结束（`LDAudioFeel::CreationEdgeCue`：碎片、火场、书包、传单、他人的飞行物进入视野、投掷物落地）；破坏物开始爆开（`StartBurst`，按视野）；他人阵亡血爆在 0.5 s 内进入视野，本人没有活着的身体或就在血爆处时不响；电场每次咬人在第一个被咬的身体上响一下 |
+| 造物与世界 | 造物出现或自然结束（`LDAudioFeel::CreationEdgeCue`：碎片、火场、书包、传单、他人的飞行物进入视野、投掷物落地）；破坏物开始爆开（`StartBurst`，按视野；P4-D 战术旧车 / 配电箱的爆炸声推迟到超载爆开那一刻，碎裂时只响电火花）；他人阵亡血爆在 0.5 s 内进入视野，本人没有活着的身体或就在血爆处时不响；电场每次咬人在第一个被咬的身体上响一下 |
 | 王牌·E 开放仪式 | 本人 R2 开放 E 时播放降调的 `UIToggleAttack`（上膛声，`LDAudioFeel::AceBoltPitch`），之后第一次放 E 播放降调的 `PropBlast`（低频炮口音，`LDAudioFeel::AceMuzzlePitch`），时机由 `LDHitFeel::AdvanceAceRite` 决定。复用现有录音，只改音高；未实机试听 |
 | 二阶形态（Phase 2E） | `LDCastLook::Evolved` 的释放在技能出手声上叠一声升调的 `UIGain`（`LDAudioFeel::EvolvedAccentPitch` ×1.25，增益 0.45）；每局每个技能第一次以二阶释放时本人另播升调的 `LevelUp`（`LDAudioFeel::EvolveRite`，×1.18）。复用现有录音，只改音高；未实机试听 |
 | 弹道速度外观 | 方向技能弹道进入视野时按速度档（`LDAudioFeel::FlightTierVoiceOf`，档位见[技能架构](SKILL_ARCHITECTURE.md#构筑预览与弹速)）：破风是升调的 `FlightPass` 啸叫，超音速是更高的啸叫加降调的 `PropBlast` 音爆；标准与重慢不加声。复用现有录音，只改音高 |
@@ -79,7 +79,7 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
   与 Tier 3（地面循环、身上状态、脚步）压低 `AlarmDuckDb` −4 dB `AlarmDuckSeconds` 0.35 s：窗口内再来警报只把恢复时刻顺延（恢复去抖），不会压得更深（不叠加）；
   Tier 1（本人动作、界面、对局事件）不压。≥ `CrowdFighters` 3 人在 `CrowdRadiusCm` 8 m 内互相交战（各自最近 `CrowdFightSeconds` 1.5 s 内挥击、命中或出手，`LDAudioFeel::FCrowdMeter`，`ULDAudioSubsystem::NoteFighter`）时，
   他人的普攻声（挥击、普通与终结命中、血花，`IsBasicNoise`）降 `CrowdBasicDb` −3 dB，地面循环降 `CrowdGroundDb` −3 dB；本人声音从不降。一次性声音在播放时取增益，地面循环由 `RefreshMix` 随窗口与混战状态更新，
-  其他循环在开始时不取压低。未实机试听。
+  其他循环在开始时不取压低。P4 A6：Tier 2 / Tier 3 的播放与蓄力（不含警报、Tier 1 与地面循环）都保留播放组件进 `LDAudioFeel::FLiveMix`，压低开始、恢复与混战变化时 `RefreshMix` 按各自原音量 × 新增益改正在播放的声音（`FLiveMix::Retune`），窗口内再来警报不再改动；被 C-12 锁定在本人身上的敌方重招无论多远都算够得着本人（`ULDHumanoidVisualComponent::LocksLocalObserver` 读与世界层相同的 `IncomingLocks`），蓄力不静音并触发 Tier 0。未实机试听。
 - **技能声音按施法的公开组合分层**（`LDAudioFeel::VoiceOf`）：投送层 + 主元素层 + 一个模块层；模块到释放时刻才公开，所有人听到的层相同。不按牌或技能 id 做声音。
 - **背景音乐**：菜单与房间共用一首，休息与终局各一首；每个计时野外段从农场曲池选一首，所有客户端相同、同局不重复；每阶段只循环一首，结算不放。
   有预定结束时刻的阶段（野外段、休息的返场倒计时、终局）提前淡出，下阶段开始时上一首已静音；中途加入续播。曲目映射、选曲与时钟偏移见[实现](../../Source/Lockdown/Private/Audio/LDMusicSelection.cpp#L17)。

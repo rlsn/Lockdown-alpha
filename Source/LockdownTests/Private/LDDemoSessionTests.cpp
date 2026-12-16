@@ -15,6 +15,10 @@
 #include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
 #include "Probes/LDDemoEntryProbe.h"
+#include "Combat/LDCombatDirector.h"
+#include "Character/LDCharacter.h"
+#include "Development/LDDemoContentCatalog.h"
+#include "LDTestApprovedFixture.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoEntryTest, "Lockdown.Rules.DemoEntryContract", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -427,9 +431,11 @@ bool FLDDemoSessionTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("An invalid binding draws no plan"),
         Mode->DrawOpponentOpeningPlan({}, OpeningAfterMs, OpeningSeed, Error));
     TestEqual(TEXT("A refused plan consumes no random material"), Mode->SpawnRandom.GetCurrentSeed(), BeforeInvalid);
-    TestFalse(TEXT("Admission rechecks phase after PreLogin"), Mode->AdmitRoomMember(Fourth, Error));
-    TestTrue(TEXT("The final admission refusal of a started match carries its client-mapped code"),
-        LDDemoEntry::DescribeJoinRefusal(Error, Shown) && Shown.Contains(TEXT("（MatchAlreadyStarted）")));
+    // P4-B 候补席 (approved design change): a join that passed PreLogin before the start now waits on the bench, bodiless and
+    // seatless, instead of being refused with MatchAlreadyStarted.
+    TestTrue(TEXT("Admission after PreLogin seats a late join on the bench, never in the started match"),
+        Mode->AdmitRoomMember(Fourth, Error) && Mode->IsBenchViewer(Fourth) && Fourth->bBenchSpectator
+        && !Mode->Contenders.Contains(Fourth) && !Fourth->GetPawn());
     Request.Key.RequestSequence = 6;
     Request.Command = ELDSessionCommand::SetReady;
     TestTrue(TEXT("Late room mutation is rejected"), Mode->ProcessSessionCommand(Host, Request).Reason == ELDSessionReject::WrongPhase);
@@ -677,6 +683,301 @@ bool FLDDemoLobbyReadModelTest::RunTest(const FString& Parameters)
     Candidate.Members[0].Host = false;
     TestTrue(TEXT("Host loss may publish closing without inventing a replacement Host"),
         LDMatchLifecycle::AcceptLobbyView(Candidate, Latest, Error) == ELDLobbyProjectionResult::Accepted);
+    return true;
+}
+// ---- P4-B 8 人派对开黑硬化 ----
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPartySessionTest, "Lockdown.Rules.DemoPartySession", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPartySessionTest::RunTest(const FString& Parameters)
+{
+    // The signal hint and the results page's majority are pure rules shared by the HUD and the authority.
+    int32 Left = -1;
+    TestFalse(TEXT("The signal hint stays hidden below 3.5 s without Host packets"), LDMatchLifecycle::SignalHint(3.49, 30., Left));
+    TestTrue(TEXT("From 3.5 s of silence the hint counts down to the connection's own timeout"),
+        LDMatchLifecycle::SignalHint(3.5, 30., Left) && Left == 27);
+    TestTrue(TEXT("A timeout already due reads zero, never negative"), LDMatchLifecycle::SignalHint(45., 30., Left) && Left == 0);
+    TestTrue(TEXT("Half of the present humans light the automatic return"),
+        LDMatchLifecycle::RematchMajority(1, 2) && LDMatchLifecycle::RematchMajority(2, 4) && LDMatchLifecycle::RematchMajority(3, 4));
+    TestFalse(TEXT("Fewer than half, or nobody present, never light it"),
+        LDMatchLifecycle::RematchMajority(1, 3) || LDMatchLifecycle::RematchMajority(0, 0) || LDMatchLifecycle::RematchMajority(0, 2));
+    TestTrue(TEXT("The bench fits while seated humans and bench stay within the eight places"),
+        LDMatchLifecycle::BenchHasRoom(4, 3) && !LDMatchLifecycle::BenchHasRoom(4, 4) && !LDMatchLifecycle::BenchHasRoom(8, 0));
+    {
+        FLDSessionRequest Wait;
+        Wait.Key = {1, 1};
+        Wait.ExpectedRosterRevision = 1;
+        Wait.Command = ELDSessionCommand::ExtendRematch;
+        TestEqual(TEXT("ExtendRematch keeps its appended wire number"), uint8(ELDSessionCommand::ExtendRematch), uint8(8));
+        TestFalse(TEXT("A wait without its result is malformed"), Wait.HasValidShape());
+        Wait.ExpectedResult = FGuid::NewGuid();
+        TestTrue(TEXT("A wait names the locked result"), Wait.HasValidShape());
+        Wait.Ready = true;
+        TestFalse(TEXT("A wait carries no vote"), Wait.HasValidShape());
+    }
+
+    // 房间短口令: a deterministic local round trip of IPv4:Port with a checksum, no server involved.
+    FString Code, Endpoint, Why;
+    TestTrue(TEXT("The default port packs into FG-XXXX-XXXX"),
+        LDRoomCode::Encode(TEXT("192.168.1.23:7777"), Code) && Code == TEXT("FG-Q91H-819S"));
+    TestTrue(TEXT("The short code decodes back to the address and the default port"),
+        LDRoomCode::Decode(Code, Endpoint, Why) && Endpoint == TEXT("192.168.1.23:7777"));
+    TestTrue(TEXT("A code typed loosely (case, spaces, I for 1) still decodes"),
+        LDRoomCode::Decode(TEXT(" fg q91h 8i9s "), Endpoint, Why) && Endpoint == TEXT("192.168.1.23:7777"));
+    TestTrue(TEXT("Any other port takes the long FG-XXXX-XXXX-XXXX form"),
+        LDRoomCode::Encode(TEXT("10.0.0.5:7778"), Code) && Code == TEXT("FG-2HGR-CSDQ-DKAF")
+        && LDRoomCode::Decode(Code, Endpoint, Why) && Endpoint == TEXT("10.0.0.5:7778"));
+    for (const TCHAR* Address : {TEXT("255.255.255.255:65535"), TEXT("1.2.3.4:1"), TEXT("203.0.113.77:7777")})
+    {
+        FString Back;
+        TestTrue(TEXT("Every IPv4 endpoint round-trips exactly"),
+            LDRoomCode::Encode(Address, Code) && LDRoomCode::Decode(Code, Back, Why) && Back == Address);
+    }
+    for (const TCHAR* Address : {TEXT("localhost:7777"), TEXT("0.0.0.0:7777"), TEXT("1.2.3:7777"), TEXT("256.1.1.1:7777"),
+        TEXT("1.2.3.4:0"), TEXT("1.2.3.4:+80"), TEXT("1.2.3.4")})
+    {
+        TestFalse(TEXT("Only a real IPv4 endpoint becomes a code"), LDRoomCode::Encode(Address, Code));
+    }
+    TestTrue(TEXT("A wrong length is refused with a Chinese reason"), !LDRoomCode::Decode(TEXT("FG-Q91H-81"), Endpoint, Why)
+        && Why.Contains(TEXT("长度")) && Endpoint.IsEmpty());
+    TestTrue(TEXT("A character outside the code alphabet is refused"), !LDRoomCode::Decode(TEXT("FG-Q91H-819U"), Endpoint, Why)
+        && Why.Contains(TEXT("无效字符")));
+    TestTrue(TEXT("Text without the FG- prefix is no code"), !LDRoomCode::Decode(TEXT("XX-Q91H-819S"), Endpoint, Why) && !Why.IsEmpty());
+    {
+        const FString Alphabet = TEXT("0123456789ABCDEFGHJKMNPQRSTVWXYZ");
+        const FString Body = TEXT("Q91H819S");
+        int32 Tried = 0, Rejected = 0;
+        for (int32 Index = 0; Index < Body.Len(); ++Index)
+        {
+            for (const TCHAR Digit : Alphabet)
+            {
+                if (Digit == Body[Index]) { continue; }
+                FString Typo = Body;
+                Typo[Index] = Digit;
+                ++Tried;
+                if (!LDRoomCode::Decode(TEXT("FG-") + Typo, Endpoint, Why)) { ++Rejected; }
+            }
+        }
+        TestTrue(TEXT("The checksum turns away almost every single-character typo"), Tried == 248 && Rejected * 100 >= Tried * 95);
+    }
+    TestEqual(TEXT("The room page masks the address and keeps the port"), LDRoomCode::MaskEndpoint(TEXT("192.168.1.23:7777")),
+        FString(TEXT("***.***.***.***:7777")));
+    TestTrue(TEXT("The join box tells a code from an address"),
+        LDRoomCode::LooksLikeCode(TEXT(" fg-Q91H-819S")) && !LDRoomCode::LooksLikeCode(TEXT("192.168.1.23:7777")));
+
+    // A room with four humans and one AI plays a match; late friends wait on the bench.
+    LDMatchProviders::FScopedTestTable Providers({});
+    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    if (!TestNotNull(TEXT("Isolated party fixture world"), World)) { return false; }
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
+    auto* Instance = NewObject<ULDGameInstance>(GEngine);
+    World->SetGameInstance(Instance);
+    auto* Mode = World->SpawnActor<ALDGameMode>();
+    auto* Public = World->SpawnActor<ALDGameState>();
+    TArray<ALDPlayerController*> Seated, Late;
+    for (int32 Index = 0; Index < 4; ++Index) { Seated.Add(World->SpawnActor<ALDPlayerController>()); }
+    for (int32 Index = 0; Index < 5; ++Index) { Late.Add(World->SpawnActor<ALDPlayerController>()); }
+    if (!Mode || !Public || Seated.Contains(nullptr) || Late.Contains(nullptr)) { AddError(TEXT("Party fixture actors failed to spawn")); return false; }
+    Seated[0]->SetAsLocalPlayerController();
+    FString Error;
+    uint32 Generation = 0;
+    if (!TestTrue(TEXT("The room allocates its first match generation"), Instance->AllocateMatchGeneration(Generation, Error))) { return false; }
+    Mode->GameState = Public;
+    Mode->MatchContext = {Generation, FGuid::NewGuid()};
+    Mode->MatchPhase = ELDMatchPhase::Lobby;
+    Mode->RosterRevision = 1;
+    Mode->bDemoWorld = Mode->bEntryAccepted = true;
+    for (ALDPlayerController* Human : Seated)
+    {
+        if (!TestTrue(TEXT("A human takes a Lobby seat"), Mode->AdmitRoomMember(Human, Error))) { AddError(Error); return false; }
+    }
+    Mode->LobbyAISlots.Add(FGuid::NewGuid());
+    Mode->MatchPhase = ELDMatchPhase::Development;
+    for (int32 Index = 0; Index < 4; ++Index)
+    {
+        TestTrue(TEXT("A late friend of the running match waits on the bench"),
+            Mode->AdmitRoomMember(Late[Index], Error) && Mode->IsBenchViewer(Late[Index]) && Late[Index]->bBenchSpectator
+            && !Mode->Contenders.Contains(Late[Index]) && !Late[Index]->GetPawn());
+    }
+    FString Shown;
+    TestTrue(TEXT("Beyond eight seated humans and bench a join is refused as full, with a Chinese reason"),
+        !Mode->AdmitRoomMember(Late[4], Error) && LDDemoEntry::DescribeJoinRefusal(Error, Shown) && Shown.Contains(TEXT("（RoomFull）"))
+        && Error.Contains(TEXT("候补席")) && !Mode->IsBenchViewer(Late[4]));
+    TestEqual(TEXT("The public room names the bench, not its bodies"), Mode->ReadLobby().Bench.Num(), 4);
+    Mode->Bench.Remove(Late[2]);
+    Mode->Bench.Remove(Late[3]);
+    Mode->bPracticeRoomSelected = true;
+    TestTrue(TEXT("A practice room never takes a bench"),
+        !Mode->AdmitRoomMember(Late[4], Error) && LDDemoEntry::DescribeJoinRefusal(Error, Shown) && Shown.Contains(TEXT("（MatchAlreadyStarted）")));
+    Mode->bPracticeRoomSelected = false;
+
+    // The results page: half of the present humans light the server's automatic return; 等我十秒 extends it once.
+    if (!LDTestApprovedFixture::Read(*this, Mode->DemoContent)) { return false; }
+    const FLDDemoContentParameters& Approved = Mode->DemoContent->Get().Parameters;
+    TestTrue(TEXT("The automatic return and its extension are approved data"), Approved.RematchCountdownMs > 0 && Approved.RematchExtendMs > 0);
+    Mode->MatchPhase = ELDMatchPhase::Results;
+    Mode->ResultView.ResultId = FGuid::NewGuid();
+    Mode->PublishLobby();
+    uint64 Sequence = 0;
+    const auto Send = [&](ALDPlayerController* Who, ELDSessionCommand Command, bool bReady)
+    {
+        FLDSessionRequest Request;
+        Request.Key = {Mode->MatchContext.Generation, ++Sequence};
+        Request.Command = Command;
+        Request.ExpectedRosterRevision = Mode->RosterRevision;
+        Request.Ready = bReady;
+        Request.ExpectedResult = Mode->ResultView.ResultId;
+        return Mode->ProcessSessionCommand(Who, Request);
+    };
+    TestTrue(TEXT("One of four votes does not count down"),
+        Send(Seated[0], ELDSessionCommand::VoteRematch, true).Outcome == ELDSessionOutcome::Committed && Mode->RematchReturnAt == 0.
+        && Public->DemoLobby.RematchReturnAt == 0.);
+    const double CountdownSeconds = double(Approved.RematchCountdownMs) / 1000.;
+    TestTrue(TEXT("Two of four votes light the public automatic return"),
+        Send(Seated[1], ELDSessionCommand::VoteRematch, true).Outcome == ELDSessionOutcome::Committed
+        && FMath::IsNearlyEqual(Mode->RematchReturnAt, FMath::Max(World->GetTimeSeconds(), Mode->WinnerMomentEndsAt) + CountdownSeconds, 1e-6)
+        && Public->DemoLobby.RematchReturnAt == Mode->RematchReturnAt);
+    const double Lit = Mode->RematchReturnAt;
+    TestTrue(TEXT("A player who already wants another round has nothing to wait for"),
+        Send(Seated[1], ELDSessionCommand::ExtendRematch, false).Reason == ELDSessionReject::InvalidRequest && Mode->RematchReturnAt == Lit);
+    const FGuid Waiter = Mode->ContenderId(Seated[2]);
+    TestTrue(TEXT("A player who has not voted extends the return once, for everyone"),
+        Send(Seated[2], ELDSessionCommand::ExtendRematch, false).Outcome == ELDSessionOutcome::Committed
+        && FMath::IsNearlyEqual(Mode->RematchReturnAt, Lit + double(Approved.RematchExtendMs) / 1000., 1e-6)
+        && Public->DemoLobby.RematchExtended == TArray<FGuid>{Waiter});
+    const double Extended = Mode->RematchReturnAt;
+    TestTrue(TEXT("等我十秒 works once per result"),
+        Send(Seated[2], ELDSessionCommand::ExtendRematch, false).Reason == ELDSessionReject::InvalidRequest && Mode->RematchReturnAt == Extended);
+    TestTrue(TEXT("Losing the majority ends the count"),
+        Send(Seated[0], ELDSessionCommand::VoteRematch, false).Outcome == ELDSessionOutcome::Committed && Mode->RematchReturnAt == 0.
+        && Public->DemoLobby.RematchReturnAt == 0.);
+    TestTrue(TEXT("Without a count there is nothing to extend"),
+        Send(Seated[3], ELDSessionCommand::ExtendRematch, false).Reason == ELDSessionReject::WrongPhase);
+    TestTrue(TEXT("A new majority lights a fresh count; the used wait stays used"),
+        Send(Seated[0], ELDSessionCommand::VoteRematch, true).Outcome == ELDSessionOutcome::Committed && Mode->RematchReturnAt > 0.
+        && Public->DemoLobby.RematchExtended == TArray<FGuid>{Waiter});
+    Mode->ReturnForRematch(Mode->ResultView.ResultId);
+    TestTrue(TEXT("Before its end the count keeps the page open"), Mode->MatchPhase == ELDMatchPhase::Results);
+    // The server clock reaches the count's end.
+    World->TimeSeconds = Mode->RematchReturnAt;
+    const int32 AIBefore = Mode->LobbyAISlots.Num();
+    Mode->ReturnForRematch(Mode->ResultView.ResultId);
+    TestTrue(TEXT("At its end the room returns by itself without everyone's vote"), Mode->MatchPhase == ELDMatchPhase::Lobby);
+    TestTrue(TEXT("The bench takes real seats in the new room, the first one retiring the one AI slot"),
+        Mode->Bench.IsEmpty() && Mode->Contenders.Contains(Late[0]) && Mode->Contenders.Contains(Late[1])
+        && !Late[0]->bBenchSpectator && !Late[1]->bBenchSpectator && AIBefore == 1 && Mode->LobbyAISlots.IsEmpty()
+        && Mode->ReadLobby().Members.FilterByPredicate([](const FLDLobbyMember& Row) { return Row.Kind == ELDContenderKind::Human; }).Num() == 6
+        && Mode->ReadLobby().Bench.IsEmpty());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPartyParkTest, "Lockdown.Rules.DemoPartyPark", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPartyParkTest::RunTest(const FString& Parameters)
+{
+    LDMatchProviders::FScopedTestTable Providers({});
+    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    if (!TestNotNull(TEXT("Isolated park fixture world"), World)) { return false; }
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
+    auto* Mode = World->SpawnActor<ALDGameMode>();
+    auto* Public = World->SpawnActor<ALDGameState>();
+    auto* Driver = World->SpawnActor<ALDCombatDirector>();
+    auto* Parked = World->SpawnActor<ALDPlayerController>();
+    auto* Body = World->SpawnActor<ALDCharacter>();
+    if (!Mode || !Public || !Driver || !Parked || !Body) { AddError(TEXT("Park fixture actors failed to spawn")); return false; }
+    World->CopyGameState(Mode, Public);
+    Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
+    Mode->GameState = Public;
+    Mode->MatchContext = {1, FGuid::NewGuid()};
+    Mode->AuthorityBoundary.Match = Mode->MatchContext;
+    Mode->MatchPhase = ELDMatchPhase::Development;
+    Mode->Combat = Driver;
+    if (!LDTestApprovedFixture::Read(*this, Mode->DemoContent)) { return false; }
+    const int64 SettleMs = Mode->DemoContent->Get().Parameters.DisconnectSettleMs;
+    TestTrue(TEXT("The settlement window is approved data (LIFE.DisconnectSettleSec)"), SettleMs > 0);
+    const FLDCombatBodyRef Ref{{ELDVictimKind::Contender, FGuid::NewGuid(), 1}, FGuid::NewGuid()};
+    const FGuid Id = Ref.Victim.EntityId;
+    auto& Life = Mode->Lives.Add(Id);
+    Life.Phase = ELDLifePhase::Alive;
+    Life.Life = 1;
+    Life.Revision = 1;
+    Life.Body = Life.MotionBody = Ref;
+    Life.Actor = Body;
+    FLDBodyCombatState State;
+    State.Identity = Ref.BodyIdentity;
+    State.Victim = Ref.Victim;
+    State.Resources.HpP2 = 50000;
+    State.Resources.MaxHpP2 = 100000;
+    State.Resources.Revision = 1;
+    State.AttributeRevision = 1;
+    FLDObservedPublicFacts Facts;
+    Facts.Level = 1;
+    State.PublicFacts = Facts;
+    Driver->Bodies.Add(Body, MoveTemp(State));
+    FLDCombatEntityRecord Record;
+    Record.Kind = ELDVictimKind::Contender;
+    Record.Entity = Id;
+    FLDCombatTrack& Track = Record.Tracks.AddDefaulted_GetRef();
+    Track.IssuedCooldownId = FGuid::NewGuid();
+    Track.ReadyAtMs = 9000;
+    Driver->Records.Add(Id, MoveTemp(Record));
+    FLDContenderRecord Member;
+    Member.Session = Id;
+    Member.bDisconnected = true;
+    Mode->Contenders.Add(Parked, Member);
+    const FGuid Attacker = FGuid::NewGuid();
+    FString Error;
+    const auto Sync = [&]()
+    {
+        // The match start's permit is the only one an isolated fixture can mint without a native step.
+        Mode->MatchPhase = ELDMatchPhase::Starting;
+        const bool bSynced = Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::RespawnsAndWorld,
+            [&](const FLDGameplayWritePermit& Permit) { return Driver->SyncParkedContenders(Permit, Error); }, Error);
+        Mode->MatchPhase = ELDMatchPhase::Development;
+        if (!bSynced) { AddError(Error); }
+        return bSynced;
+    };
+    const auto Cues = [&]()
+    {
+        FLDObservedPublicFacts Read;
+        FString ReadError;
+        return Mode->ReadObservedPublicFacts(Mode->MatchContext, Ref, Read, ReadError) ? int32(Read.CueFlags) : -1;
+    };
+    const auto Protected = [&]()
+    {
+        TArray<LDAirdrop::FCandidate> Feet;
+        Driver->ReadLivingContenderFeet(Feet);
+        return Feet.Num() == 1 && Feet[0].bProtected;
+    };
+    FLDBodyCombatState& Registered = Driver->Bodies.FindChecked(Body);
+    Mode->AuthorityNowMs = 1000;
+    Mode->BeginDisconnectPark(Id);
+    TestEqual(TEXT("The disconnect's window ends exactly its approved length later"), Mode->DisconnectParkAtMs(Id), 1000 + SettleMs);
+    TestEqual(TEXT("The window's end is an exact authority boundary"), Mode->NextLifeDueMs(), 1000 + SettleMs);
+    Mode->AuthorityNowMs = 1000 + SettleMs - 1;
+    if (!Sync()) { return false; }
+    TestTrue(TEXT("Inside the window the disconnected body still takes damage: no pulled-plug escape"),
+        !Mode->IsContenderParked(Id) && !Mode->IsContenderProtected(Id) && !Registered.bSuspended && !Driver->IsIsolated(Attacker, Registered)
+        && !Protected() && Cues() >= 0 && (Cues() & LDObservation::Reconnecting) == 0);
+    Mode->AuthorityNowMs = 1000 + SettleMs;
+    if (!Sync()) { return false; }
+    TestTrue(TEXT("Past the window the body is parked: undamageable and untargetable"),
+        Mode->IsContenderParked(Id) && Mode->IsContenderProtected(Id) && Registered.bSuspended && Driver->IsIsolated(Attacker, Registered));
+    TestTrue(TEXT("A parked body stays in sight with its public 重连中, and camps and pickups pass it by"),
+        !Driver->IsHiddenFrom(Attacker, Ref) && Cues() >= 0 && (Cues() & LDObservation::Reconnecting) != 0 && Protected());
+    Mode->AuthorityNowMs = 1000 + SettleMs + 5000;
+    Mode->EndDisconnectPark(Id);
+    Mode->Contenders.FindChecked(Parked).bDisconnected = false;
+    if (!Sync()) { return false; }
+    TestTrue(TEXT("A resume restores the same body in place, with no heal and its out-of-combat clock restarted"),
+        !Mode->IsContenderParked(Id) && !Registered.bSuspended && Registered.Resources.HpP2 == 50000
+        && Registered.LastCombatAtMs == Mode->AuthorityNowMs && Mode->DisconnectParkAtMs(Id) == 0
+        && (Cues() & LDObservation::Reconnecting) == 0);
+    TestEqual(TEXT("Cooldowns are absolute instants: they kept running through the park"),
+        Driver->Records.FindChecked(Id).Tracks[0].ReadyAtMs, int64(9000));
     return true;
 }
 #endif

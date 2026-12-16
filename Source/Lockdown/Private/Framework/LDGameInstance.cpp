@@ -622,3 +622,160 @@ bool ULDGameInstance::TickLocalSettings(float Delta)
     if (LocalSettingsFlushAt > 0 && Now >= LocalSettingsFlushAt) { FlushLocalSettings(); }
     return true;
 }
+
+// ---- P4-B 房间短口令 (LDRoomCode) ----
+namespace LDRoomCodeDetail
+{
+    // Crockford base32: no I, L, O or U, so a code survives reading aloud and copying by hand.
+    const TCHAR RoomCodeAlphabet[] = TEXT("0123456789ABCDEFGHJKMNPQRSTVWXYZ");
+    constexpr uint64 RoomCodeMultiplier = 0x9E3779B97F4A7C15ull;
+    constexpr uint64 RoomCodeShortKey = 0x5A3C96E1F7ull;
+    constexpr uint64 RoomCodeLongKey = 0x0C3A5F96E1B7D24ull;
+    constexpr int32 RoomCodeShortDigits = 8, RoomCodeLongDigits = 12;
+
+    uint64 RoomCodeInverse()
+    {
+        // The multiplier is odd: Newton's iteration doubles the correct low bits each round (3 -> 96 > 64).
+        uint64 Inverse = RoomCodeMultiplier;
+        for (int32 Round = 0; Round < 6; ++Round) { Inverse *= 2ull - RoomCodeMultiplier * Inverse; }
+        return Inverse;
+    }
+
+    uint32 RoomCodeCheck(uint8 Tag, uint32 Address, int32 Port)
+    {
+        const uint8 Bytes[] = {Tag, uint8(Address >> 24), uint8(Address >> 16), uint8(Address >> 8), uint8(Address),
+            uint8(uint32(Port) >> 8), uint8(Port)};
+        uint32 Hash = 0x811C9DC5u;
+        for (const uint8 Byte : Bytes) { Hash ^= Byte; Hash *= 0x01000193u; }
+        return Hash;
+    }
+
+    uint64 RoomCodeMix(uint64 Value, uint64 Key, int32 Bits)
+    {
+        const uint64 Mask = (1ull << Bits) - 1;
+        uint64 Mixed = ((Value ^ Key) & Mask) * RoomCodeMultiplier & Mask;
+        return Mixed ^ (Mixed >> (Bits / 2));
+    }
+
+    uint64 RoomCodeUnmix(uint64 Value, uint64 Key, int32 Bits)
+    {
+        const uint64 Mask = (1ull << Bits) - 1;
+        // Half-width xorshift is its own inverse.
+        const uint64 Unshifted = Value ^ (Value >> (Bits / 2));
+        return ((Unshifted * RoomCodeInverse() & Mask) ^ Key) & Mask;
+    }
+}
+
+bool LDRoomCode::ParseEndpoint(const FString& Endpoint, uint32& OutAddress, int32& OutPort)
+{
+    OutAddress = 0;
+    OutPort = 0;
+    FString Host, PortText;
+    if (!Endpoint.TrimStartAndEnd().Split(TEXT(":"), &Host, &PortText, ESearchCase::CaseSensitive, ESearchDir::FromEnd)) { return false; }
+    const auto AllDigits = [](const FString& Text)
+    {
+        for (const TCHAR Digit : Text) { if (Digit < TEXT('0') || Digit > TEXT('9')) { return false; } }
+        return !Text.IsEmpty();
+    };
+    if (PortText.Len() > 5 || !AllDigits(PortText)) { return false; }
+    const int32 Port = FCString::Atoi(*PortText);
+    TArray<FString> Octets;
+    if (Port < 1 || Port > 65535 || Host.ParseIntoArray(Octets, TEXT("."), false) != 4) { return false; }
+    uint32 Address = 0;
+    for (const FString& Octet : Octets)
+    {
+        if (Octet.Len() > 3 || !AllDigits(Octet)) { return false; }
+        const int32 Value = FCString::Atoi(*Octet);
+        if (Value > 255) { return false; }
+        Address = (Address << 8) | uint32(Value);
+    }
+    OutAddress = Address;
+    OutPort = Port;
+    return true;
+}
+
+bool LDRoomCode::Encode(const FString& Endpoint, FString& OutCode)
+{
+    using namespace LDRoomCodeDetail;
+    OutCode.Reset();
+    uint32 Address = 0;
+    int32 Port = 0;
+    if (!ParseEndpoint(Endpoint, Address, Port) || Address == 0) { return false; }
+    const bool bShort = Port == DefaultPort;
+    const int32 Digits = bShort ? RoomCodeShortDigits : RoomCodeLongDigits;
+    const uint64 Payload = bShort ? (uint64(Address) << 8) | (RoomCodeCheck('S', Address, Port) & 0xFFu)
+        : (uint64(Address) << 28) | (uint64(Port) << 12) | (RoomCodeCheck('L', Address, Port) & 0xFFFu);
+    const uint64 Mixed = RoomCodeMix(Payload, bShort ? RoomCodeShortKey : RoomCodeLongKey, Digits * 5);
+    FString Body;
+    for (int32 Index = 0; Index < Digits; ++Index)
+    {
+        if (Index > 0 && Index % 4 == 0) { Body.AppendChar(TEXT('-')); }
+        Body.AppendChar(RoomCodeAlphabet[(Mixed >> (5 * (Digits - 1 - Index))) & 31]);
+    }
+    OutCode = TEXT("FG-") + Body;
+    return true;
+}
+
+bool LDRoomCode::LooksLikeCode(const FString& Typed)
+{
+    return Typed.TrimStartAndEnd().StartsWith(TEXT("FG-"), ESearchCase::IgnoreCase);
+}
+
+bool LDRoomCode::Decode(const FString& Code, FString& OutEndpoint, FString& OutError)
+{
+    using namespace LDRoomCodeDetail;
+    OutEndpoint.Reset();
+    OutError.Reset();
+    FString Compact = Code.TrimStartAndEnd().ToUpper();
+    Compact.ReplaceInline(TEXT(" "), TEXT(""));
+    Compact.ReplaceInline(TEXT("-"), TEXT(""));
+    if (!Compact.StartsWith(TEXT("FG")))
+    {
+        OutError = TEXT("房间口令要以 FG- 开头，例如 FG-XXXX-XXXX。");
+        return false;
+    }
+    Compact.RightChopInline(2);
+    if (Compact.Len() != RoomCodeShortDigits && Compact.Len() != RoomCodeLongDigits)
+    {
+        OutError = TEXT("房间口令长度不对：应为 FG-XXXX-XXXX 或 FG-XXXX-XXXX-XXXX。");
+        return false;
+    }
+    uint64 Mixed = 0;
+    for (TCHAR Digit : Compact)
+    {
+        // Read-aloud look-alikes: O is zero, I and L are one.
+        if (Digit == TEXT('O')) { Digit = TEXT('0'); }
+        else if (Digit == TEXT('I') || Digit == TEXT('L')) { Digit = TEXT('1'); }
+        int32 Value = INDEX_NONE;
+        for (int32 Index = 0; Index < 32; ++Index) { if (RoomCodeAlphabet[Index] == Digit) { Value = Index; break; } }
+        if (Value == INDEX_NONE)
+        {
+            OutError = FString::Printf(TEXT("房间口令里有无效字符“%c”，请对照房主发来的口令。"), Digit);
+            return false;
+        }
+        Mixed = (Mixed << 5) | uint64(Value);
+    }
+    const bool bShort = Compact.Len() == RoomCodeShortDigits;
+    const uint64 Payload = RoomCodeUnmix(Mixed, bShort ? RoomCodeShortKey : RoomCodeLongKey, Compact.Len() * 5);
+    const uint32 Address = uint32(bShort ? Payload >> 8 : Payload >> 28);
+    const int32 Port = bShort ? DefaultPort : int32((Payload >> 12) & 0xFFFFu);
+    const bool bChecked = bShort ? (Payload & 0xFFu) == (RoomCodeCheck('S', Address, Port) & 0xFFu)
+        : (Payload & 0xFFFu) == (RoomCodeCheck('L', Address, Port) & 0xFFFu);
+    if (!bChecked || Address == 0 || Port < 1)
+    {
+        OutError = TEXT("房间口令校验失败：可能抄错了一位，请让房主重新复制。");
+        return false;
+    }
+    OutEndpoint = FString::Printf(TEXT("%u.%u.%u.%u:%d"), Address >> 24, (Address >> 16) & 255u, (Address >> 8) & 255u, Address & 255u, Port);
+    return true;
+}
+
+FString LDRoomCode::MaskEndpoint(const FString& Endpoint)
+{
+    FString Host, PortText;
+    if (Endpoint.Split(TEXT(":"), &Host, &PortText, ESearchCase::CaseSensitive, ESearchDir::FromEnd) && !PortText.IsEmpty() && PortText.IsNumeric())
+    {
+        return TEXT("***.***.***.***:") + PortText;
+    }
+    return TEXT("***.***.***.***");
+}

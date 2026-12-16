@@ -2,6 +2,7 @@
 #include "LDPropHits.h"
 #include "Combat/LDCombatBagBlocker.h"
 #include "Combat/LDCombatElements.h"
+#include "Combat/LDSkillCraft.h"
 #include "Core/LDLog.h"
 #include "Character/LDCharacter.h"
 #include "Components/CapsuleComponent.h"
@@ -77,10 +78,10 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     if (Bag.Along.IsNearlyZero()) { Bag.Along = FVector(1, 0, 0); }
     Bag.CreatedSerial = ++NextAreaSerial;
     Bag.bStake = bStake;
-    // Life: base + per level above the first, at the caster's level now; a dynamite bag (B) keeps RatioBp of it.
+    // Life: base + per level above the first + a share of the caster's max HP (筑墙), at the caster's level now; a dynamite
+    // bag (B) keeps RatioBp of it (LDSkillCraft::BagLifeP2).
     const int64 Level = FMath::Max(GrowthLevelOf(Body), 1);
-    int64 HpP2 = Effect.BaseP2 + Effect.LimitP2 * (Level - 1);
-    if (Effect.RatioBp > 0) { HpP2 = HpP2 / 10000 * Effect.RatioBp + HpP2 % 10000 * Effect.RatioBp / 10000; }
+    int64 HpP2 = LDSkillCraft::BagLifeP2(Effect, Level, Body.Resources.MaxHpP2);
     {
         TArray<FLDPassiveEffectRef> Rogue;
         if (!CollectPassiveEffects(Body.AttributeProjection, ELDDemoEffectOp::RogueWorks, Rogue, Error)) { return false; }

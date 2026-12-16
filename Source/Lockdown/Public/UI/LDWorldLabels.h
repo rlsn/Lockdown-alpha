@@ -111,10 +111,11 @@ namespace LDWorldLabels
 
     // P3-B CrowdLOD (PO 2026-12-16): no unbounded stacking of overhead labels; every bar stays rigidly on its own body.
     // Sizes are in the label layer's local units (the 1080p reference the DPI scale keeps). When at least CrowdMinContenders
-    // contenders' anchors (the own body's among them) stand within CrowdRadiusPx of one another, each one outside the focus
-    // layer (the own body, the hovered or locked target, an emblem / bomb carrier, anyone in a heavy windup) folds in place
-    // to a FoldedBarWidth x FoldedBarHeight health/shield bar with its seat diamond on the left and a
-    // FoldedControlLineHeight white hard-control line on top (no name, no momentum bar, no secondary marks; key states stay).
+    // bar-carrying units' anchors (Phase 4 A4: contenders, camp monsters and the Boss alike, CountsInCrowd; the own body's
+    // among them) stand within CrowdRadiusPx of one another, each one outside the focus layer (the own body, the hovered or
+    // locked target, an emblem / bomb carrier, anyone in a heavy windup) folds in place to a FoldedBarWidth x
+    // FoldedBarHeight health/shield bar with (a contender's) seat diamond on the left and a FoldedControlLineHeight white
+    // hard-control line on top (no name, no momentum bar, no secondary marks; key states stay).
     // Hovering a folded body makes it the focus, so it expands in place at once. A label folded last frame keeps folding
     // while its crowd stays within CrowdRadiusPx * CrowdExitScale (hysteresis).
     constexpr float CrowdRadiusPx=160.f;
@@ -129,12 +130,28 @@ namespace LDWorldLabels
     };
     // One flag per member: true where it folds.
     LOCKDOWN_API TArray<bool> CrowdFold(TConstArrayView<FCrowdMember> Members,float RadiusPx=CrowdRadiusPx);
+    // Phase 4 A4: whether a label is a crowd member: every visible unit with a bar (contender, camp monster, Boss); a public
+    // service plate or a bar-less label never is.
+    LOCKDOWN_API bool CountsInCrowd(const FLabel& Label,bool bPublicService);
     // A label that still overlaps placed ones resolves it only by a rigid offset of at most NudgeMaxXPx sideways and
     // NudgeMaxYPx up or down (upward preferred), the offset that leaves the least overlap for the shortest move; a short
     // leader line then runs back to the head. Held (the last frame's offset of this label, null for none) is kept while it
     // is within NudgeHysteresisPx of the best choice, so a crowd never jitters. The result never leaves those bounds.
     constexpr float NudgeMaxXPx=12.f,NudgeMaxYPx=14.f,NudgeHysteresisPx=4.f;
     LOCKDOWN_API FVector2f CrowdNudge(const FSlateRect& Rect,TConstArrayView<FSlateRect> Placed,const FVector2f* Held);
+    // Phase 4 A4: HUD chrome never pushes a bar off its body. A focus-layer label that would meet a HUD reserved area (or the
+    // open build ring) tries only rigid offsets inside NudgeMaxXPx / NudgeMaxYPx of its head anchor (MeetsChrome(Offset)
+    // tells whether the label so moved still meets chrome), the cheapest clear one with upward preferred; when none clears
+    // it stays on its body and fades to ChromeFadeOpacity instead of moving further.
+    constexpr float ChromeFadeOpacity=.35f;
+    struct FChromeStep
+    {
+        FVector2f Offset=FVector2f::ZeroVector;
+        bool bFade=false;
+    };
+    LOCKDOWN_API FChromeStep ChromeStep(TFunctionRef<bool(const FVector2f&)> MeetsChrome);
+    // A label's whole rigid offset from its head anchor: the chrome step and the crowd nudge together, clamped to the bounds.
+    LOCKDOWN_API FVector2f RigidOffset(const FVector2f& Chrome,const FVector2f& Crowd);
     // The marks a row paints (indices, priority order like ShownStatusOrder). Folded: its key states only (OutHidden 0).
     // Otherwise every key state stays and the rest fill the budget (Max <= 0: no budget) with one "+N" for what is left.
     LOCKDOWN_API TArray<int32> CrowdStatusOrder(TConstArrayView<FLabel::FStatusPart> Parts,int32 Max,bool bFolded,int32& OutHidden);

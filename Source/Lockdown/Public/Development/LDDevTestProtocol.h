@@ -7,7 +7,7 @@
 #include "LDDevTestProtocol.generated.h"
 
 // An owning connection sends test commands to the authority. In the VFX test field every build admits only
-// IsPracticeOp commands. Opted-in development rooms also support the full developer command set.
+// IsPracticeOp and IsPracticeRoomOnly commands. Opted-in development rooms also support the full developer command set.
 // The server derives the contender and room host from the connection.
 //
 // Admission reuses the growth request stream (TLDGrowthRequestStream: monotonic RequestId, one pending request,
@@ -102,6 +102,17 @@ enum class ELDDevTestOp : uint8
     SetResearchAIPaused = 44,
     SetResearchSpeed = 45,
     BringResearchAI = 46,
+    // P4-C 后街练功场 (LDPracticeRoom.h), the practice field only: every other room refuses them at admission and at the commit,
+    // a development room included (LDDevTest::IsPracticeRoomOnly).
+    // Amount 0 = 无限连招 (zero cooldown, no momentum price), 8 or 16 = 实战校验 at that level (real cooldowns and momentum; the
+    // reward path's XP raises the caller to it, never lowers it). The caller only.
+    SetPracticeBudget = 47,
+    // Room host: Amount = ELDPracticeSparring (0 木桩, 1 野怪反击, 2 模拟持章冲桥 AI).
+    SetPracticeSparring = 48,
+    // Room host, nothing named: 一键复原街区 (every breakable prop whole again, every human's cooldowns ready).
+    ResetPracticeBlock = 49,
+    // Room host: Amount 1 好友斗牛 PK on (the humans may hurt one another, a death stands again in place), 0 off.
+    SetPracticeDuel = 50,
 };
 
 USTRUCT()
@@ -181,6 +192,8 @@ namespace LDDevTest
 {
     LOCKDOWN_API bool IsKnownOp(ELDDevTestOp Op);
     LOCKDOWN_API bool IsPracticeOp(ELDDevTestOp Op);
+    // P4-C: the 后街练功场 toggles, admitted in the practice field only (never in an ordinary or development room).
+    LOCKDOWN_API bool IsPracticeRoomOnly(ELDDevTestOp Op);
     // RefreshCamps, OpenCapture and SkipPreparation change the match; only the Listen Host may send them.
     LOCKDOWN_API bool IsMatchWide(ELDDevTestOp Op);
     LOCKDOWN_API bool IsResearchAI(const FLDLobbyView& Lobby, const FGuid& Target);

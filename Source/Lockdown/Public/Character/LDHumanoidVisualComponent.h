@@ -139,6 +139,10 @@ public:
         bool bCommit = false;
     };
     bool ReadGroundWindup(FGroundWindup& Out) const;
+    // P4 A6: whether this shown body's unit holds a C-12 incoming lock on the local player's living body now: the local
+    // relay's current frame (the same frame the world layer's ground ink reads) lists its handle (LDCastLook::LocksObserver).
+    // False for the own body, without a current frame, or when this body is not the frame's presented unit.
+    bool LocksLocalObserver() const;
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FLDPresentedModelPickingTest;

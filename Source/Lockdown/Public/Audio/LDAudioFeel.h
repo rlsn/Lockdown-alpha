@@ -234,4 +234,33 @@ namespace LDAudioFeel
     };
     // The mix's gain on one sound of Tier (bBasicNoise: a basic attack's noise; bGroundLoop: a ground state's loop).
     LOCKDOWN_API float MixGain(EMixTier Tier, bool bBasicNoise, bool bGroundLoop, bool bDucked, bool bCrowded);
+    // P4 A6: the duckable sounds playing now (Combat and Ambient plays and charges, never an alarm, an Event or a ground loop,
+    // which RefreshMix keeps on its own gain). Each keeps its caller's volume (Base) and the mix gain it plays at; when the
+    // alarm's duck starts or releases, or the crowd changes, Retune names the sounds whose gain changes with their new
+    // volume (Base x MixGain, clamped like a play), so a sound already playing follows the duck, not only new ones.
+    class LOCKDOWN_API FLiveMix
+    {
+    public:
+        static bool Tracks(EMixTier Tier) { return Tier == EMixTier::Combat || Tier == EMixTier::Ambient; }
+        void Add(uint64 Key, EMixTier Tier, bool bBasicNoise, float BaseVolume, float AppliedGain);
+        void Remove(uint64 Key);
+        struct FRetune
+        {
+            uint64 Key = 0;
+            float Volume = 1.f;
+        };
+        void Retune(bool bDucked, bool bCrowded, TArray<FRetune>& Out);
+        int32 Num() const { return Entries.Num(); }
+        float GainOf(uint64 Key) const;
+    private:
+        struct FEntry
+        {
+            uint64 Key = 0;
+            EMixTier Tier = EMixTier::Combat;
+            bool bBasicNoise = false;
+            float Base = 1.f;
+            float Gain = 1.f;
+        };
+        TArray<FEntry> Entries;
+    };
 }

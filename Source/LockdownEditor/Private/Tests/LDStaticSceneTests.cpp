@@ -31,6 +31,7 @@
 #include "Region/LDMapDefinition.h"
 #include "Subsystems/EditorActorSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
+#include "World/LDBreakableProp.h"
 
 namespace
 {
@@ -583,5 +584,74 @@ bool FLDNativeSightEdits::RunTest(const FString& Parameters)
     TestEqual(TEXT("Legacy derived collision is retired"), LDNativeGround::RetireLegacyCliffGuards(*World), 1);
     TestFalse(TEXT("Derived actor is destroyed rather than kept as a stale hidden fence"), RemovedGuard.IsValid());
     TestTrue(TEXT("Ordinary authored geometry remains"), IsValid(Floor) && IsValid(Obstacle));
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDStaticScenePropClearance, "Lockdown.Rules.StaticScene.PropClearance",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// P4-D clearance gate on the saved Demo map: every tactical street prop (hydrant, vehicle or power box, soda cooler) within
+// PROP.CaptureClearCm of the capture flagpole, within PROP.DeliveryClearCm of a final_delivery_* gate, or on a narrow bridge
+// (walkable clear width below PROP.BridgeClearWidthCm between two drops) is pure debris, on the server too; the objective
+// distances are measured here from the semantic anchors alone (LEVEL_AUTHORING_CONTRACT: no fixed coordinates).
+bool FLDStaticScenePropClearance::RunTest(const FString& Parameters)
+{
+    UWorld* World = UEditorLoadingAndSavingUtils::LoadMap(
+        FPackageName::LongPackageNameToFilename(LDDemoEntry::WorldMap, FPackageName::GetMapPackageExtension()));
+    ON_SCOPE_EXIT { UEditorLoadingAndSavingUtils::NewBlankMap(false); };
+    if (!TestNotNull(TEXT("Saved Demo world"), World)) { return false; }
+    FAssetCompilingManager::Get().FinishAllCompilation();
+    FString Error;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    auto* Registry = World->GetSubsystem<ULDMapRegistry>();
+    if (!TestTrue(TEXT("Runtime content: ") + Error, LDDemoEntry::LoadRuntimeContent(Content, Error))
+        || !Registry || !TestTrue(TEXT("Native ground binding: ") + Error, Registry->Rebuild(Error)) || !Registry->GetGeometry())
+    { return false; }
+    const FLDDemoWorldGeometry& Geometry = *Registry->GetGeometry();
+    const FLDDemoPropParameters& Terms = Content->Get().Parameters.Props;
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    TArray<FVector> Captures, Gates;
+    for (const FLDDemoWorldAnchor& Anchor : Geometry.Anchors)
+    {
+        FVector At;
+        if (!Anchor.PositionCm.ToVector(At, Error)) { continue; }
+        if (Anchor.Kind == ELDDemoWorldAnchorKind::Capture) { Captures.Add(At); }
+        if (Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery || Anchor.Id.StartsWith(TEXT("final_delivery_"))) { Gates.Add(At); }
+    }
+    if (!TestTrue(TEXT("The saved map holds the capture flagpole and a final delivery gate"), !Captures.IsEmpty() && !Gates.IsEmpty()))
+    { return false; }
+    const auto Nearest = [](TConstArrayView<FVector> Points, const FVector& Foot)
+    {
+        double Best = TNumericLimits<double>::Max();
+        for (const FVector& Point : Points) { Best = FMath::Min(Best, FVector::Dist2D(Point, Foot)); }
+        return Best;
+    };
+    int32 Tactical = 0, Silenced = 0, Bridged = 0;
+    for (TActorIterator<ALDBreakableProp> It(World); It; ++It)
+    {
+        if (It->Tactic() == ELDPropTactic::None) { continue; }
+        ++Tactical;
+        const FVector Foot = It->FootCm();
+        const FLDPropClearance Gate = LDPropClearance::Judge(*World, Geometry, Foot, Terms);
+        const double ToCapture = Nearest(Captures, Foot), ToGate = Nearest(Gates, Foot);
+        const bool bExpected = ToCapture < Cm(Terms.CaptureClearCm) || ToGate < Cm(Terms.DeliveryClearCm) || Gate.bNarrowBridge;
+        const FString Label = FString::Printf(TEXT("%s at %s (capture %.0f cm, gate %.0f cm, deck %.0f cm)"), *It->GetName(),
+            *Foot.ToString(), ToCapture, ToGate, Gate.DeckWidthCm);
+        TestTrue(Label + TEXT(": the gate reads the semantic anchors"), FMath::IsNearlyEqual(Gate.CaptureCm, ToCapture, 1.)
+            && FMath::IsNearlyEqual(Gate.DeliveryCm, ToGate, 1.));
+        TestEqual(Label + TEXT(": silenced exactly when near an objective or on a narrow bridge"), Gate.Degrades(), bExpected);
+        TestEqual(Label + TEXT(": the server's answer is the gate's"), It->IsTacticalHere(), !Gate.Degrades());
+        TestTrue(Label + TEXT(": a narrow bridge is narrower than the clear width"),
+            !Gate.bNarrowBridge || (Gate.DeckWidthCm > 0. && Gate.DeckWidthCm < Cm(Terms.BridgeClearWidthCm)));
+        Silenced += Gate.Degrades() ? 1 : 0;
+        Bridged += Gate.bNarrowBridge ? 1 : 0;
+    }
+    AddInfo(FString::Printf(TEXT("Tactical street props %d, silenced %d (narrow bridge %d)"), Tactical, Silenced, Bridged));
+    // L_Demo places no breakable props yet (they exist as blueprints only): the gate is then proven by the synthetic cases of
+    // Lockdown.Rules.BreakableProps.TacticsAndClearance, and this test says so instead of claiming a map check it did not make.
+    if (Tactical == 0)
+    {
+        AddWarning(TEXT("The saved Demo map places no tactical street props; the clearance gate was checked by synthetic cases only."));
+    }
     return !HasAnyErrors();
 }

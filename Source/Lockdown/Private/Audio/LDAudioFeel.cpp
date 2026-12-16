@@ -28,6 +28,7 @@ namespace
     }
 
     // P3-C: an enemy heavy windup whose danger shape reaches the local hit body (LDCastLook::DangerNearCm): its charge is an alarm.
+    // P4 A6: a heavy move whose C-12 incoming lock is on the local body (LocksLocalObserver) reaches it however far it stands.
     bool AudioFeelWindupThreatens(const UObject& BodyContext)
     {
         const ULDHumanoidVisualComponent* Caster = Cast<const ULDHumanoidVisualComponent>(&BodyContext);
@@ -39,7 +40,7 @@ namespace
         const UCapsuleComponent* Capsule = Self ? Self->GetCapsuleComponent() : nullptr;
         if (!Capsule) { return false; }
         const FVector Feet = Self->GetActorLocation() - FVector(0, 0, Capsule->GetScaledCapsuleHalfHeight());
-        return LDCastLook::DangerClearanceCm(LDCastLook::DangerShapeOf(Tell.Cast, Tell.Feet, Tell.Forward), Feet,
+        return LDCastLook::DangerClearanceCm(LDCastLook::DangerShapeOf(Tell.Cast, Tell.Feet, Tell.Forward, nullptr, Caster->LocksLocalObserver()), Feet,
             Capsule->GetScaledCapsuleRadius()) <= LDCastLook::DangerNearCm;
     }
 }
@@ -532,4 +533,39 @@ float LDAudioFeel::MixGain(EMixTier Tier, bool bBasicNoise, bool bGroundLoop, bo
     if (bCrowded && bBasicNoise && Tier == EMixTier::Combat) { Gain *= DbGain(CrowdBasicDb); }
     if (bCrowded && bGroundLoop) { Gain *= DbGain(CrowdGroundDb); }
     return Gain;
+}
+
+void LDAudioFeel::FLiveMix::Add(uint64 Key, EMixTier Tier, bool bBasicNoise, float BaseVolume, float AppliedGain)
+{
+    if (!Tracks(Tier)) { return; }
+    Remove(Key);
+    FEntry& Added = Entries.AddDefaulted_GetRef();
+    Added.Key = Key;
+    Added.Tier = Tier;
+    Added.bBasicNoise = bBasicNoise;
+    Added.Base = BaseVolume;
+    Added.Gain = AppliedGain;
+}
+
+void LDAudioFeel::FLiveMix::Remove(uint64 Key)
+{
+    Entries.RemoveAllSwap([Key](const FEntry& Each) { return Each.Key == Key; });
+}
+
+void LDAudioFeel::FLiveMix::Retune(bool bDucked, bool bCrowded, TArray<FRetune>& Out)
+{
+    Out.Reset();
+    for (FEntry& Each : Entries)
+    {
+        const float Gain = MixGain(Each.Tier, Each.bBasicNoise, false, bDucked, bCrowded);
+        if (FMath::IsNearlyEqual(Gain, Each.Gain)) { continue; }
+        Each.Gain = Gain;
+        Out.Add({Each.Key, FMath::Clamp(Each.Base * Gain, 0.f, 2.f)});
+    }
+}
+
+float LDAudioFeel::FLiveMix::GainOf(uint64 Key) const
+{
+    const FEntry* Found = Entries.FindByPredicate([Key](const FEntry& Each) { return Each.Key == Key; });
+    return Found ? Found->Gain : -1.f;
 }

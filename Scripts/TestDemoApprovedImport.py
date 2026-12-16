@@ -2,6 +2,7 @@
 
 Not a native or play-balance test, and nothing here pins the current map layout.
 """
+import collections
 from copy import deepcopy
 from decimal import Decimal
 from fractions import Fraction
@@ -148,7 +149,12 @@ RECIPE_NAMES = {
     "recipe_blood_bull": "放血枪",
     "recipe_fire_and_water": "火水两重天",
     "recipe_spring": "清泉",
-    "recipe_bulwark": "铁桶阵"}
+    "recipe_bulwark": "铁桶阵",
+    # Phase 4 P4-A: physique and thick-skin two-card recipes.
+    "recipe_night_market": "封街夜市",
+    "recipe_rotten_fist": "腐骨重拳",
+    "recipe_shakedown": "街头讹人",
+    "recipe_thorn_ball": "滚刀刺猬"}
 # Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s) before its slot's Phase 2A
 # skeleton scales it (test_all_crafted_delivery_values).
 CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 25, 5), "directional": ("DirectionProjectile", 800, r(".2"), 25, 5),
@@ -228,7 +234,7 @@ CARD_FRAMES = {
     "card_hands_first": ("手比脑快", "body", "convert"),
     "build_pass_it_on": ("顺手", "build", "trigger"),
     "build_juggle": ("补一脚", "build", "trigger"),
-    "build_no_loitering": ("别站这儿", "build", "modify"),
+    "build_no_loitering": ("沉肩闷撞", "build", "modify"),
     "build_shove_through": ("挤开", "build", "modify"),
     "build_blood_money": ("血本", "build", "convert"),
 }
@@ -360,7 +366,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("REST.ReturnSec", "ms", "3"),
             ("REST.EntryReadyTimeoutSec", "ms", "30"),
             # APP_SPEC §7: the winner moment before the results page.
-            ("MATCH.WinnerMomentSec", "ms", "4"),
+            ("MATCH.WinnerMomentSec", "ms", "4"), ("MATCH.RematchCountdownSec", "ms", "15"), ("MATCH.RematchExtendSec", "ms", "10"),
             # The rest PK (R1 and R2): sign-up inside the build step, then draw+betting, ready, fight, and settlement+payout.
             # Issue #287 spec §10-§11 (P6): the showdown kill reward, respawn, objectives, hotspots, affixes and hidden things.
             ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.25"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("PRESENTATION.ThreatFarCm", "cm", "400"), ("PRESENTATION.ThreatFarDim", "ratio", ".4"), ("PRESENTATION.ThreatFrameLiftCm", "cm", "4"), ("PRESENTATION.FlightHeavyBelowRatio", "ratio", ".8"), ("PRESENTATION.FlightFastRatio", "ratio", "1.25"), ("PRESENTATION.FlightSupersonicRatio", "ratio", "1.6"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
@@ -390,7 +396,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("AI.BehindCampReserveHPRatio", "ratio", ".05"), ("AI.OpenWeakTargetHPRatio", "ratio", ".7"),
             ("AI.CarryStallGuardSec", "ms", "5"), ("AI.AmbushGateOffsetCm", "cm", "500"), ("AI.InterceptLeadCm", "cm", "600"),
             ("AI.DeadEmblemMarginSec", "ms", "1"),
-            ("LIFE.ProtectionSec", "ms", "3"),
+            ("LIFE.ProtectionSec", "ms", "3"), ("LIFE.DisconnectSettleSec", "ms", "3"),
             ("REGEN.OutOfCombatDelaySec", "ms", "5"), ("REGEN.OutOfCombatMaxHPRatioPerSec", "ratio", ".015"),
             ("DORM.RadiusCm", "cm", "400"), ("DORM.OutOfCombatDelaySec", "ms", "3"),
             ("DORM.MaxHPRatioPerSec", "ratio", ".1"),
@@ -548,6 +554,11 @@ class ApprovedDemoData(unittest.TestCase):
             ("GROUND.FieldSec", "ms", "4"),
             ("GROUND.FieldTickSec", "ms", ".5"),
             ("GROUND.FieldRatio", "ratio", "0.15"),
+            # P4-D street props (approved).
+            ("PROP.PushThroughKeep", "ratio", "0.7"), ("PROP.HydrantWetRadiusCm", "cm", "250"), ("PROP.HydrantPuddleSec", "ms", "4"),
+            ("PROP.OverloadFuseSec", "ms", ".65"), ("PROP.OverloadRadiusCm", "cm", "300"), ("PROP.CoolerIceRadiusCm", "cm", "300"),
+            ("PROP.CoolerIceSec", "ms", "4"), ("PROP.CoolerOrbMomentum", "momentum", "20"), ("PROP.CaptureClearCm", "cm", "900"),
+            ("PROP.DeliveryClearCm", "cm", "600"), ("PROP.BridgeClearWidthCm", "cm", "500"),
             ("CARDS.VocabWeight", "ratio", "1.2"),
             ("CARDS.OfferScoreWeight", "ratio", ".2"),
             ("SHOP.VocabWeight", "ratio", "1.8"),
@@ -558,7 +569,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("TURF.WinScore", 2), ("TURF.SprayPoints", 1), ("TURF.SprayPointCap", 3),
             ("EMPOWER.Enabled", 0), ("EMPOWER.SkillHitTargets", 3), ("EMPOWER.DashContactCap", 3), ("EMPOWER.ExtraCount", 2),
             ("EMPOWER.ElementFireBurnStacks", 3),
-            ("REWARD.PlayerXP.Base", 65), ("REWARD.PlayerXP.PerLevel", 19), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
+            ("REWARD.PlayerXP.Base", 75), ("REWARD.PlayerXP.PerLevel", 22), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
             ("REWARD.BountyPoints", 3), ("REWARD.AssistPoints", 1), ("REWARD.KillPointsPerSegment", 5), ("REWARD.BossStatPoints", 2),
             ("REST.BuildOffers", 1), ("REST.MechanismOffers", 1), ("CARDS.SellPoints", 1),
             ("CARDS.HitGrowthContenderProgress", 2), ("CARDS.HitGrowthMonsterProgress", 1),
@@ -570,7 +581,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("CAMPMARK.HighPoints", 1), ("CAMPMARK.ElitePoints", 2), ("COMMISSION.FirstSegment", 2), ("COMMISSION.BaseXP", 225),
             ("LEADER.MinLevel", 5),
             ("COMBAT.BreachMaxStacks", 5), ("COMBAT.BurnMaxStacks", 5), ("COMBAT.OverloadBreachStacks", 2),
-            ("COMBAT.ShockEveryNthHit", 3), ("COMBAT.MethaneBurnStacks", 2), ("COMBAT.CorrodeBreachStacks", 3), ("GROUND.FireBurnStacks", 1), ("GROUND.MaxPerOwner", 6), ("GROUND.MaxTotal", 40),
+            ("COMBAT.ShockEveryNthHit", 3), ("COMBAT.MethaneBurnStacks", 2), ("COMBAT.CorrodeBreachStacks", 3), ("GROUND.FireBurnStacks", 1), ("GROUND.MaxPerOwner", 6), ("GROUND.MaxTotal", 40), ("PROP.OverloadBurnStacks", 1),
             ("GROWTH.OpeningPoints", 3), ("GROWTH.PointsPerLevel", 3), ("GROWTH.MaxLevelPointsXP", 1500), ("GROWTH.MaxLevelPoints", 1),
             # Phase 2D: the overflow ladder (1,500 / 3,000 / 4,500 ...), the AI's own point value, the headline events, the
             # camp rotation, the bounty pool and the commission points.
@@ -784,10 +795,18 @@ class ApprovedDemoData(unittest.TestCase):
         reworked = {"build_rapid_fire", "build_hot_hand", "build_flop", "build_hit_back", "build_iron_head", "build_refresh",
                     "build_tonnage", "build_mend", "card_punch_heal", "card_crowd_hit", "build_quick_brain", "build_juggle",
                     "card_kill_streak", "card_muscle_memory", "card_practice"}
-        for row in self.data["recipes"][20:]:
+        for row in self.data["recipes"][20:30]:
             with self.subTest(recipe=row["id"]):
                 self.assertEqual(len(row["cards"]), 2)
                 self.assertFalse(reworked & {entry["card"] for entry in row["cards"]})
+        # Phase 4 P4-A: the physique and thick-skin pairs the approved plan names (腐骨重拳 deliberately takes 吨位碾压).
+        self.assertEqual({row["id"]: tuple(entry["card"] for entry in row["cards"]) for row in self.data["recipes"][30:]},
+                         {"recipe_night_market": ("build_wall", "build_shove_through"),
+                          "recipe_rotten_fist": ("build_rot", "build_tonnage"),
+                          "recipe_shakedown": ("build_leash", "build_guard"),
+                          "recipe_thorn_ball": ("card_live_wire", "card_spiky_hide")})
+        # 滚刀刺猬 is the one body recipe (its two body cards sit on the body; LDSkillCraft::BodyRecipe).
+        self.assertEqual([row["id"] for row in self.data["recipes"] if row["delivery"] == "body"], ["recipe_thorn_ball"])
         self.assertGreaterEqual(len({entry["card"] for row in self.data["recipes"] for entry in row["cards"]}), 34)
         for identity, (_, form, kind) in BUILD_FRAMES.items():
             self.assertEqual((self.catalog.definition(identity)["form"], self.catalog.definition(identity)["type"]), (form, kind))
@@ -801,6 +820,20 @@ class ApprovedDemoData(unittest.TestCase):
                 self.assertTrue(1 <= len(row["vocab"]) <= 4 and set(row["vocab"]) <= set(content.CARD_VOCAB))
                 self.assertEqual("choose_element" in row, identity == "card_live_wire")
         self.assertEqual(len(CARD_FRAMES), 52)
+
+    def test_five_stat_card_split(self):
+        # Phase 4 P4-A: 115 stable ids re-homed to 31:25:21:19:19 (brains, agility, strength, thick skin, physique).
+        split = collections.Counter(row["stat"] for row in self.data["cards"])
+        self.assertEqual(split, {"stat_brains": 31, "stat_agility": 25, "stat_strength": 21, "stat_thick_skin": 19,
+                                 "stat_physique": 19})
+        homes = {row["id"]: row["stat"] for row in self.data["cards"]}
+        for identity in ("build_rot", "build_wall", "build_bulldozer", "build_charge", "build_leap", "build_double_stall",
+                         "build_all_in", "build_tonnage", "build_shove_through"):
+            self.assertEqual(homes[identity], "stat_physique", identity)
+        for identity in ("card_live_wire", "build_leash", "build_turf", "build_drain", "build_demolish", "build_guard",
+                         "build_shield_strike", "card_spiky_hide"):
+            self.assertEqual(homes[identity], "stat_thick_skin", identity)
+        self.assertEqual(homes["build_no_loitering"], "stat_agility")
 
     def test_retired_content_ids_stay_reserved_and_absent(self):
         ids = content.parse_json((content.ROOT / content.IDS_SOURCE).read_bytes(), "native IDs")
@@ -974,9 +1007,9 @@ class ApprovedDemoData(unittest.TestCase):
             ("monster_scavenger", "Low", 3, 120, 8, 14, ".80", 350, 150, 192, 900, 3000, 24, 1250),
             ("monster_rider", "Mid", 2, 630, 14, 20, ".70", 450, 160, 200, 975, 3500, 84, 1429),
             ("monster_guardian", "High", 2, 945, 20, 35, ".65", 500, 175, 208, 1050, 4000, 128, 1539),
-            ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 155, 1667),
-            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 440, 1667),
-            ("monster_director", "Ancient", 1, 6300, 40, 182, ".55", 500, 175, 208, 1050, 4000, 780, 1819),
+            ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 140, 1667),
+            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 395, 1667),
+            ("monster_director", "Ancient", 1, 6300, 40, 182, ".55", 500, 175, 208, 1050, 4000, 700, 1819),
         ):
             row = self.catalog.definition(identity)
             self.assertEqual((row["tier"], row["count_per_camp"], row["reward_xp"]), (tier, count, xp))

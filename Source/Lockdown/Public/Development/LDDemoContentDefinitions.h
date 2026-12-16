@@ -646,6 +646,33 @@ struct FLDDemoGroundParameters
     UPROPERTY() int64 MaxTotal = 0;
 };
 
+// P4-D street props (PROP.*, ALDBreakableProp settled by ALDCombatDirector, LDCombatEnvironment.cpp): a push stopped by a
+// fragile prop (one hit to break) shatters it and flies on PushThroughKeepBp of its remaining distance. The three real-element
+// props use only standard elements and ground states: a hydrant wets every body within HydrantWetRadiusCm and lays a standard
+// water ground for HydrantPuddleMs; a vehicle or power box broken by a stray hit warns OverloadFuseMs, then bursts shock and
+// OverloadBurnStacks fire layers (an overload) over OverloadRadiusCm (at once when a forced push breaks it); a soda cooler lays
+// standard ice of CoolerIceRadiusCm for CoolerIceMs and pops one CoolerOrbMomentumP2 momentum orb (the recovery orb's pickup
+// radius and life). Clearance gate: a prop within CaptureClearCm of the capture flagpole, within DeliveryClearCm of a
+// final_delivery_* gate, or on a deck whose walkable clear width between two drops is below BridgeClearWidthCm is pure debris.
+USTRUCT()
+struct FLDDemoPropParameters
+{
+    GENERATED_BODY()
+
+    UPROPERTY() int64 PushThroughKeepBp = 0;
+    UPROPERTY() FLDDemoRational HydrantWetRadiusCm;
+    UPROPERTY() int64 HydrantPuddleMs = 0;
+    UPROPERTY() int64 OverloadFuseMs = 0;
+    UPROPERTY() FLDDemoRational OverloadRadiusCm;
+    UPROPERTY() int64 OverloadBurnStacks = 0;
+    UPROPERTY() FLDDemoRational CoolerIceRadiusCm;
+    UPROPERTY() int64 CoolerIceMs = 0;
+    UPROPERTY() int64 CoolerOrbMomentumP2 = 0;
+    UPROPERTY() FLDDemoRational CaptureClearCm;
+    UPROPERTY() FLDDemoRational DeliveryClearCm;
+    UPROPERTY() FLDDemoRational BridgeClearWidthCm;
+};
+
 // SKILL.*
 USTRUCT()
 struct FLDDemoSkillRankParameters
@@ -896,6 +923,12 @@ struct FLDDemoContentParameters
     // App Spec §7: the winner moment every client sees before the results page. The page itself stays until every present
     // human votes 再来一局, the Host returns the room or the players leave.
     UPROPERTY() int64 WinnerMomentMs = 0;
+    // P4-B: an unexpected disconnect's settle window before the parked protection (LIFE.DisconnectSettleSec); the results
+    // page's auto return-to-room countdown once half the online humans voted (MATCH.RematchCountdownSec) and the one
+    // 等我十秒 extension a player who has not voted may press (MATCH.RematchExtendSec).
+    UPROPERTY() int64 DisconnectSettleMs = 0;
+    UPROPERTY() int64 RematchCountdownMs = 0;
+    UPROPERTY() int64 RematchExtendMs = 0;
     // SHOWDOWN.KillHealMaxHPRatio: a contender kill in the final field heals the killer this share of its maximum HP.
     UPROPERTY() int64 ShowdownKillHealMaxHPBp = 0;
     // SHOWDOWN.KillMomentum: and gives this much momentum.
@@ -1144,6 +1177,7 @@ struct FLDDemoContentParameters
     UPROPERTY() FLDDemoElementDropParameters ElementDrop;
     UPROPERTY() FLDDemoElementParameters Elements;
     UPROPERTY() FLDDemoGroundParameters Ground;
+    UPROPERTY() FLDDemoPropParameters Props;
     // Spec §3.7: the product of a hit's damage factors stops at DamageFactorTechCapBp (DAMAGE.FactorTechCap, a technical
     // guard logged as LD_DAMAGE_FACTOR_CAPPED). Spec §3.8: an effect chain stops deriving past ChainMaxDepth steps and one
     // authority step derives at most ChainMaxEffectsPerStep effects (the rest wait for the next step), logged LD_CHAIN_GUARD.
@@ -1638,6 +1672,9 @@ struct FLDDemoRecipeDefinition
     // Any crafted delivery, or only Delivery.
     UPROPERTY() bool bAnyDelivery = true;
     UPROPERTY() ELDDemoTargetMode Delivery = ELDDemoTargetMode::Self;
+    // Phase 4 P4-A body recipe (delivery "body"): its cards are body cards the body holds (LDSkillCraft::BodyRecipe), its rows
+    // act as one more body card's; no skill delivery matches it.
+    UPROPERTY() bool bBody = false;
     UPROPERTY() TArray<FLDDemoRecipeCard> Cards;
     // What the completed recipe adds to its skill, once (LDSkillCraft::RecipeRows): build-card rows, fixed amounts grown with
     // the level like a card's; never a cost.
