@@ -135,15 +135,17 @@ bool ULDAudioSubsystem::PushVolume(UWorld* World)
     const uint32 DeviceId = Device.GetDeviceID();
     const bool bNewDevice = !bMixPushed || PushedDevice != DeviceId;
     bool bChanged = bNewDevice;
-    for (int32 Bus = 0; Bus < LDAudio::BusCount; ++Bus) { bChanged |= AppliedVolumes[Bus] != BusVolumes[Bus]; }
+    const auto Wanted = [this](int32 Bus) { return BusVolumes[Bus] * (Bus == int32(ELDAudioBus::Ambience) ? AmbienceDuck : 1.f); };
+    for (int32 Bus = 0; Bus < LDAudio::BusCount; ++Bus) { bChanged |= AppliedVolumes[Bus] != Wanted(Bus); }
     if (bChanged)
     {
         // One override per class on the user mix: the master class and its children follow the master volume, and each
         // bus class alone is scaled again by its own volume, so a bus plays at master x bus.
         for (int32 Bus = 0; Bus < LDAudio::BusCount; ++Bus)
         {
-            Device->SetSoundMixClassOverride(Catalog->UserMix, BusClasses[Bus], BusVolumes[Bus], 1.f, 0.f, Bus == int32(ELDAudioBus::Master));
-            AppliedVolumes[Bus] = BusVolumes[Bus];
+            const float Fade = !bNewDevice && Bus == int32(ELDAudioBus::Ambience) && AppliedVolumes[Bus] != Wanted(Bus) ? AmbienceDuckFadeSec : 0.f;
+            Device->SetSoundMixClassOverride(Catalog->UserMix, BusClasses[Bus], Wanted(Bus), 1.f, Fade, Bus == int32(ELDAudioBus::Master));
+            AppliedVolumes[Bus] = Wanted(Bus);
         }
         UE_LOG(LogLDContent, Display, TEXT("LD_AUDIO_MIX_APPLIED device=%u master=%.2f music=%.2f sfx=%.2f ui=%.2f ambience=%.2f"), DeviceId,
             BusVolumes[0], BusVolumes[1], BusVolumes[2], BusVolumes[3], BusVolumes[4]);
@@ -167,6 +169,14 @@ void ULDAudioSubsystem::ApplyBusVolume(ELDAudioBus Bus, float Linear)
         return;
     }
     BusVolumes[Index] = FMath::Clamp(Linear, 0.f, 1.f);
+    if (UGameInstance* Instance = GetGameInstance()) { PushVolume(Instance->GetWorld()); }
+}
+
+void ULDAudioSubsystem::SetAmbienceDuck(float Share)
+{
+    const float Next = FMath::IsFinite(Share) ? FMath::Clamp(Share, 0.f, 1.f) : 1.f;
+    if (Next == AmbienceDuck) { return; }
+    AmbienceDuck = Next;
     if (UGameInstance* Instance = GetGameInstance()) { PushVolume(Instance->GetWorld()); }
 }
 

@@ -1755,6 +1755,24 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 ReachTop=FMath::Min(ReachTop,FMath::Min(BarTop-3.f,BarTop+TotalInnerH*.5f-LevelRadius-1.f));
                 ReachBottom=FMath::Max(ReachBottom,BarTop+TotalInnerH*.5f+LevelRadius);
             }
+            if(PC->HUDUI)
+            {
+                // The own skill's windup under the bars, as another body's cast reads; the dash cancelling it snaps it in two.
+                const LDHudNext::FDashCancelWatch& Windup=PC->HUDUI->OwnWindup();
+                const double ReadTop=BarTop+TotalInnerH+1.5f+CastReadGap;
+                const FBox2D ReadBar(FVector2D(BarLeft,ReadTop),FVector2D(BarLeft+ContenderBarWidth,ReadTop+CastReadHeight));
+                const float Wound=bHasServerMs?Windup.Windup(NowServerMs):-1.f;
+                const double SnapAge=Windup.At>=0.?UiNow-Windup.At:-1.;
+                if(Wound>=0.f)
+                {
+                    Box(1,FVector2f(BarLeft-1.5f,float(ReadTop)-1.5f),FVector2f(ContenderBarWidth+3.f,CastReadHeight+3.f),WorldOuterRim);
+                    Box(2,FVector2f(BarLeft,float(ReadTop)),FVector2f(ContenderBarWidth,CastReadHeight),LDHUDStyle::BarTrack);
+                    Box(3,FVector2f(BarLeft,float(ReadTop)),FVector2f(ContenderBarWidth*Wound,CastReadHeight),LDHUDStyle::CastRead);
+                    if(const float Edge=ContenderBarWidth*Wound;Edge>2.f){Box(5,FVector2f(BarLeft+Edge-2.f,float(ReadTop)-1.5f),FVector2f(2.5f,CastReadHeight+3.f),FLinearColor::White);}
+                    ReachBottom=FMath::Max(ReachBottom,float(ReadBar.Max.Y)+1.5f);
+                }
+                else if(SnapAge>=0.&&SnapAge<LDHudNext::CastSnapSeconds){LDHudNext::PaintCastSnap(Fx(),Base+3,ReadBar,SnapAge);}
+            }
             float BestCCFrac=0.f;FString BestCCName;
             for(const FLDCombatStatusView& St:Combat.Statuses)
             {

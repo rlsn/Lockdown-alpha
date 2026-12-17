@@ -681,6 +681,27 @@ for _name, _make, _seed in (
     SOUNDS[_name] = ((lambda make: lambda seed: finish(low(make(seed), 9000, 4)))(_make), _seed)
 
 
+# ---------------------------------------------------------------- the own kill and the own heart (combat HUD, 2026-12-18)
+
+def self_kill(seed):  # the own kill: a hard body hit under a bright rising fifth; played higher for each kill in a row
+    rng = np.random.default_rng(seed)
+    return mix(0.75, (0, body(rng, 1.0), 0.9), (0, click(rng, 0.006, 3000), 0.5),
+               (0.015, ring([587, 1174, 1761], 0.5, [0.16, 0.10, 0.05], [0.5, 0.28, 0.12]), 0.55),
+               (0.085, ring([880, 1760, 2640], 0.62, [0.22, 0.13, 0.06], [0.6, 0.32, 0.12]), 0.7),
+               (0.085, band(noise(rng, 0.25), 3000, 8000) * env_ad(int(0.25 * RATE), 0.003, 0.05), 0.12))
+
+
+def low_health_heart(seed):  # one double beat, the second 0.24 s after the first and softer (LDFx::Heartbeat)
+    rng = np.random.default_rng(seed)
+    beat = lambda weight: mix(0.3, (0, thud(88, 46, 0.26, 0.06), weight), (0.004, thud(150, 80, 0.12, 0.022), 0.4 * weight),
+                              (0, low(noise(rng, 0.1), 420) * env_ad(int(0.1 * RATE), 0.004, 0.02), 0.25 * weight))
+    return mix(0.62, (0, beat(1.0), 1.0), (0.24, beat(0.7), 1.0))
+
+
+SOUNDS["self_kill"] = ((lambda seed: finish(low(self_kill(seed), 9000, 4))), 5501)
+SOUNDS["low_health_heart"] = ((lambda seed: finish(low(low_health_heart(seed), 1200, 4), 0.04)), 5502)
+
+
 # Further takes of the #86 placeholders (the audio list's take count per trigger): take k is the same recipe at another
 # seed, resampled a little higher or lower so repeats do not read as one sample. Written as <name>_<k>.wav; take 1 keeps
 # its name.

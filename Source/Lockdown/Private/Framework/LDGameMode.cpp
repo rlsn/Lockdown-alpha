@@ -402,6 +402,7 @@ void ALDGameMode::SyncOwner(ALDPlayerController* PC)
                 State->Pacing.SpawnCandidateCm.Add(Binding ? Binding->Position : FVector::ZeroVector);
             }
             State->Pacing.SpawnChosen=int8(Choice->Chosen);
+            State->Pacing.SpawnSealedMask=Choice->SealedMask;
             State->Pacing.SpawnChoiceEndsAtMs=Choice->DeadlineMs;
         }
         // Growth: the owner's level, XP and offer in the same publication.

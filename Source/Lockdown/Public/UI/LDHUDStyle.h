@@ -121,6 +121,8 @@ namespace LDHUDStyle
     // of their brightness (the momentum cost corner stays full, its figure grey); the cost corner's grey.
     constexpr float SlotShortDim=.42f;
     inline const FLinearColor SlotCostShort=FLinearColor(FColor(0x94,0xA3,0xB8));
+    // The stroke through a sealed respawn's row.
+    inline const FLinearColor SpawnSealed=FLinearColor(FColor(0x6B,0x70,0x79));
 
     // P3-A 顶栏 (1080p units): the final's single-line broadcast spine, the compact target card under it and the gap
     // between; together never taller than TopStackMaxH (LDHUD::TopStack).

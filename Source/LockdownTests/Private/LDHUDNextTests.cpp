@@ -1,0 +1,194 @@
+#include "Misc/AutomationTest.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Audio/LDAudioCatalog.h"
+#include "Development/LDDemoContentDefinitions.h"
+#include "Framework/LDMatchLifecycleTypes.h"
+#include "Framework/LDPacingTypes.h"
+#include "UI/LDFxPaint.h"
+#include "UI/LDHUDModel.h"
+#include "UI/LDHUDNext.h"
+#include "UI/LDTerms.h"
+#include "Vision/LDViewTypes.h"
+#include "World/LDFieldPacing.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextKillTest,"Lockdown.Rules.HUDNext.Kills",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextKillTest::RunTest(const FString& Parameters)
+{
+    LDHudNext::FKillStreak Streak;
+    TestEqual(TEXT("The first kill is one"),Streak.Kill(1,1,100.),1);
+    TestEqual(TEXT("A second inside the window counts up"),Streak.Kill(1,1,100.+LDHudNext::FKillStreak::WindowSeconds),2);
+    TestEqual(TEXT("and a third"),Streak.Kill(1,1,113.),3);
+    TestEqual(TEXT("Past the window it starts over"),Streak.Kill(1,1,113.+LDHudNext::FKillStreak::WindowSeconds+.1),1);
+    TestEqual(TEXT("A new life starts over"),Streak.Kill(1,2,125.5),1);
+    TestEqual(TEXT("So does a new match"),Streak.Kill(2,2,126.),1);
+
+    TestEqual(TEXT("A single kill sounds at its own pitch"),LDHudNext::StreakPitch(1),1.f);
+    TestTrue(TEXT("Each kill in a row sounds higher"),LDHudNext::StreakPitch(2)>LDHudNext::StreakPitch(1)&&LDHudNext::StreakPitch(3)>LDHudNext::StreakPitch(2));
+    TestEqual(TEXT("at most an octave up"),LDHudNext::StreakPitch(20),2.f);
+
+    FLDDemoContentParameters P;
+    P.ShowdownKillHealMaxHPBp=0;P.ShowdownKillMomentumP2=0;P.ShowdownKillPoints=0;
+    TestTrue(TEXT("A kill that pays nothing says nothing"),LDHudNext::FinalKillPay(P).IsEmpty());
+    P.ShowdownKillHealMaxHPBp=3500;P.ShowdownKillMomentumP2=10000;P.ShowdownKillPoints=2;
+    const LDHudNext::FKillPay Pay=LDHudNext::FinalKillPay(P);
+    TestTrue(TEXT("The pay reads the content's own figures"),Pay.Heal==TEXT("35%")&&Pay.Momentum==TEXT("+100")&&Pay.Points==TEXT("+2"));
+    P.ShowdownKillHealMaxHPBp=1250;
+    TestEqual(TEXT("A half percent keeps its decimal"),LDHudNext::FinalKillPay(P).Heal,FString(TEXT("12.5%")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextControlTest,"Lockdown.Rules.HUDNext.Control",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextControlTest::RunTest(const FString& Parameters)
+{
+    const auto Held=[](ELDDemoStatusId Id,int64 ExpiresAtMs){FLDCombatStatusView View;View.StatusId=uint8(Id);View.ExpiresAtMs=ExpiresAtMs;return View;};
+    const TArray<FLDCombatStatusView> Many{Held(ELDDemoStatusId::Root,9000),Held(ELDDemoStatusId::Stun,2000),Held(ELDDemoStatusId::Silence,9500)};
+    TestEqual(TEXT("The hardest control wins over longer softer ones"),LDHudNext::StrongestControl(Many,1000).StatusId,uint8(ELDDemoStatusId::Stun));
+    TestEqual(TEXT("Once it ran out, the longest of equals"),LDHudNext::StrongestControl(Many,2000).StatusId,uint8(ELDDemoStatusId::Silence));
+    const TArray<FLDCombatStatusView> Soft{Held(ELDDemoStatusId::Shield,9000)};
+    TestFalse(TEXT("Anything else is no control"),LDHudNext::StrongestControl(Soft,1000).IsSet());
+
+    LDHudNext::FControlWatch Watch;
+    LDHudNext::FControl Stun;Stun.StatusId=uint8(ELDDemoStatusId::Stun);Stun.ExpiresAtMs=3000;
+    Watch.Observe(1,1,Stun,1000,10.);
+    TestTrue(TEXT("It lands with a full ring"),Watch.LandedAt==10.&&FMath::IsNearlyEqual(Watch.Left(1000),1.f)&&FMath::IsNearlyEqual(Watch.Left(2000),.5f));
+    Watch.Observe(1,1,Stun,2000,11.);
+    TestTrue(TEXT("The same control does not land again"),Watch.LandedAt==10.&&Watch.SpanMs==2000);
+    Watch.Observe(1,1,LDHudNext::FControl(),3000,12.);
+    TestTrue(TEXT("Its end is told once, with what it was"),!Watch.Now.IsSet()&&Watch.EndedAt==12.&&Watch.EndedId==uint8(ELDDemoStatusId::Stun));
+    Watch.Observe(1,1,LDHudNext::FControl(),3100,13.);
+    TestTrue(TEXT("and not again"),Watch.EndedAt==12.);
+    Watch.Observe(1,1,Stun,1000,14.);
+    Watch.Observe(1,2,LDHudNext::FControl(),3100,15.);
+    TestTrue(TEXT("A new life shatters nothing"),Watch.EndedAt<0.);
+
+    const FVector2D Size(1920.,1080.);
+    const FVector2D Centre=LDHudNext::ControlCentre(Size,795.f);
+    TestTrue(TEXT("The mark and its words end above the notices"),Centre.X==960.&&Centre.Y+LDHudNext::ControlDown<=795.01&&Centre.Y>Size.Y*.5);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextPlacesTest,"Lockdown.Rules.HUDNext.Places",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextPlacesTest::RunTest(const FString& Parameters)
+{
+    using LDHudNext::EEdge;
+    const FVector2D Size(1920.,1080.);
+    TestTrue(TEXT("A caster's side is the edge his direction leaves over"),LDHudNext::EdgeOf(FVector2D(-2000.,100.),Size)==EEdge::Left
+        &&LDHudNext::EdgeOf(FVector2D(2000.,-100.),Size)==EEdge::Right&&LDHudNext::EdgeOf(FVector2D(900.,-900.),Size)==EEdge::Top
+        &&LDHudNext::EdgeOf(FVector2D(100.,900.),Size)==EEdge::Bottom&&LDHudNext::EdgeOf(FVector2D::ZeroVector,Size)==EEdge::None);
+
+    TArray<LDHudNext::FFieldSite> Sites;
+    TestEqual(TEXT("No site, no goal"),LDHudNext::PickFieldSite(Sites,FVector::ZeroVector,NAME_None),int32(INDEX_NONE));
+    Sites.AddDefaulted(2);
+    Sites[0].Key=TEXT("a");Sites[0].AtCm=FVector(1000.,0.,0.);
+    Sites[1].Key=TEXT("b");Sites[1].AtCm=FVector(-900.,0.,500.);
+    TestEqual(TEXT("The nearest on the ground"),LDHudNext::PickFieldSite(Sites,FVector::ZeroVector,NAME_None),1);
+    TestEqual(TEXT("The one shown stays while the other is hardly nearer"),LDHudNext::PickFieldSite(Sites,FVector::ZeroVector,TEXT("a")),0);
+    TestEqual(TEXT("and yields once it clearly is"),LDHudNext::PickFieldSite(Sites,FVector(-200.,0.,0.),TEXT("a")),1);
+    TestEqual(TEXT("A goal that closed is forgotten"),LDHudNext::PickFieldSite(Sites,FVector(900.,0.,0.),TEXT("gone")),0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextDeliveryJumpTest,"Lockdown.Rules.HUDNext.DeliveryJump",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextDeliveryJumpTest::RunTest(const FString& Parameters)
+{
+    LDHudNext::FDeliveryJump Jump;
+    TestFalse(TEXT("The first read is no jump"),Jump.Observe(.5f,4000,800,10000,1.));
+    TestFalse(TEXT("Time passing is no jump"),Jump.Observe(.525f,4000,800,10100,1.1));
+    TestTrue(TEXT("A kill's advance is"),Jump.Observe(.75f,4000,800,10200,1.2));
+    TestTrue(TEXT("It marks the stretch it skipped"),Jump.At==1.2&&FMath::IsNearlyEqual(Jump.To,.75f)&&FMath::IsNearlyEqual(Jump.From,.55f,.001f));
+    TestFalse(TEXT("Without a delivery there is none"),Jump.Observe(-1.f,4000,800,10300,1.3));
+    TestFalse(TEXT("Taking a kept read up again is none"),Jump.Observe(.75f,4000,800,10400,1.4));
+    TestFalse(TEXT("No advance in the content, no jump"),Jump.Observe(1.f,4000,0,10500,1.5));
+    TestEqual(TEXT("The words carry the content's seconds"),LDTerms::DeliveryAdvance(800),FString(TEXT("+0.8 秒")));
+    TestEqual(TEXT("whole ones without a decimal"),LDTerms::DeliveryAdvance(2000),FString(TEXT("+2 秒")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextDashCancelTest,"Lockdown.Rules.HUDNext.DashCancel",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextDashCancelTest::RunTest(const FString& Parameters)
+{
+    FLDCombatOwnerView View;
+    View.Generation=1;View.Life=1;View.Revision=1;View.AsOfMs=1000;View.bHasBody=true;
+    View.Entries.SetNum(2);
+    View.Entries[0].Entry=ELDCombatEntry::W;View.Entries[1].Entry=ELDCombatEntry::Dash;
+    LDHudNext::FDashCancelWatch Watch;
+    TestFalse(TEXT("At rest nothing is cancelled"),Watch.Observe(View,1.));
+    const auto Wind=[&View]()
+    {
+        ++View.Revision;View.ActionEntry=ELDCombatEntry::W;View.ActionPhase=ELDCombatPhase::Accepted;++View.ActionToken;View.ActionReleaseAtMs=View.AsOfMs+600;
+    };
+    const auto Rest=[&View]()
+    {
+        ++View.Revision;View.ActionEntry=ELDCombatEntry::None;View.ActionPhase=ELDCombatPhase::Finished;View.ActionToken=0;View.ActionReleaseAtMs=0;
+    };
+    Wind();
+    TestFalse(TEXT("A windup starts"),Watch.Observe(View,1.1));
+    TestTrue(TEXT("and fills to its release"),FMath::IsNearlyEqual(Watch.Windup(1300),.5f)&&Watch.Windup(1600)<0.f);
+    // The dash: the windup gone before its release, the dash cooling, the skill on its short recast.
+    View.AsOfMs=1300;Rest();View.Entries[1].ReadyAtMs=9000;View.Entries[0].ReadyAtMs=2800;
+    TestTrue(TEXT("The dash cancelled it"),Watch.Observe(View,1.4));
+    TestTrue(TEXT("It keeps the skill, its recast and where the bar broke"),Watch.At==1.4&&Watch.Entry==ELDCombatEntry::W&&Watch.ReadyAtMs==2800
+        &&Watch.RecastMs==1500&&FMath::IsNearlyEqual(Watch.Share,.5f)&&Watch.Windup(1350)<0.f);
+    TestFalse(TEXT("The same view again tells nothing"),Watch.Observe(View,1.5));
+
+    View.AsOfMs=10000;Wind();Watch.Observe(View,2.);
+    View.AsOfMs=10700;Rest();View.Entries[0].ReadyAtMs=18000;
+    TestFalse(TEXT("A release is no cancel"),Watch.Observe(View,2.7));
+    View.AsOfMs=20000;Wind();Watch.Observe(View,3.);
+    View.AsOfMs=20200;Rest();
+    TestFalse(TEXT("An interruption without the dash is none"),Watch.Observe(View,3.2));
+    View.AsOfMs=30000;Wind();Watch.Observe(View,4.);
+    View.AsOfMs=30200;Rest();View.Life=2;View.Entries[1].ReadyAtMs=40000;
+    TestTrue(TEXT("A death is none either, and forgets the last one"),!Watch.Observe(View,4.2)&&Watch.At<0.);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextSealedSpawnTest,"Lockdown.Rules.HUDNext.SealedSpawn",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextSealedSpawnTest::RunTest(const FString& Parameters)
+{
+    FLDSpawnChoice Choice;
+    Choice.Candidates={TEXT("a"),TEXT("b"),TEXT("c")};
+    Choice.Chosen=1;
+    TestTrue(TEXT("Sealing another place keeps the pick"),Choice.Seal(1)&&Choice.Chosen==1&&Choice.Resolved()==FName(TEXT("b")));
+    TestFalse(TEXT("The same seal changes nothing"),Choice.Seal(1));
+    TestTrue(TEXT("A sealed pick moves to the first open place"),Choice.Seal(3)&&Choice.Chosen==2&&Choice.Resolved()==FName(TEXT("c")));
+    TestTrue(TEXT("Every place stays listed under its number"),Choice.Candidates.Num()==3&&Choice.IsSealed(0)&&Choice.IsSealed(1)&&Choice.IsOpen(2)&&!Choice.IsOpen(3));
+    Choice.Chosen=INDEX_NONE;
+    TestEqual(TEXT("Without a pick he stands up at the first open place"),Choice.Resolved(),FName(TEXT("c")));
+
+    FLDOwnerState Own;
+    Own.Match=4;Own.Life=2;Own.LifePhase=ELDLifePhase::Dead;Own.RespawnAtMs=9000;
+    Own.Pacing.SpawnLife=2;Own.Pacing.SpawnCandidates=Choice.Candidates;
+    Own.Pacing.SpawnCandidateCm.SetNumZeroed(3);
+    Own.Pacing.SpawnChoiceEndsAtMs=5000;Own.Pacing.SpawnSealedMask=1;
+    const LDHUD::FSpawnChoiceView Open=LDHUD::SpawnChoice(Own,true,1000);
+    TestTrue(TEXT("The death panel lists all three and names the sealed one"),Open.bVisible&&Open.Count==3&&Open.IsSealed(0)&&!Open.IsSealed(1));
+    const LDHUD::FSpawnChoiceView Settled=LDHUD::SpawnChoice(Own,true,6000);
+    TestTrue(TEXT("Unpicked, it settles on the first open place"),Settled.bLocked&&Settled.bDefaulted&&Settled.Locked==1);
+    TestEqual(TEXT("A refused sealed place says why"),LDHUD::SpawnChoiceText(ELDSpawnChoiceResult::Sealed),FString(LDTerms::SpawnSealed));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextLiveKillTest,"Lockdown.Rules.HUDNext.LiveKills",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextLiveKillTest::RunTest(const FString& Parameters)
+{
+    LDHUD::FEventLine Kill;
+    Kill.bKill=true;Kill.KillerSeat=2;Kill.VictimSeat=5;
+    TestTrue(TEXT("Another contender's kill shows without Tab"),LDHUD::IsKillRow(Kill)&&LDHUD::ShowsInLiveFeed(Kill));
+    Kill.KillerSeat=INDEX_NONE;
+    TestFalse(TEXT("A death no contender dealt stays on the board"),LDHUD::IsKillRow(Kill)||LDHUD::ShowsInLiveFeed(Kill));
+    TestTrue(TEXT("The row is shorter than any line"),LDHUD::LiveKillSeconds<LDHUD::FEventFeed::LineSeconds);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextHeartTest,"Lockdown.Rules.HUDNext.Heart",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextHeartTest::RunTest(const FString& Parameters)
+{
+    const int64 Beat=LDHudNext::HeartBeat(11.5+.01);
+    TestTrue(TEXT("A beat is told once over its period"),LDHudNext::HeartBeat(12.6)==Beat&&LDHudNext::HeartBeat(12.66)==Beat+1);
+    TestTrue(TEXT("and starts as the screen's edges are brightest"),LDFx::Heartbeat(11.5+.01)>.9f&&LDFx::Heartbeat(12.6)<.2f);
+    TestTrue(TEXT("The heart and the own kill are one-shots on the effects bus"),!LDAudio::CueLoops(ELDAudioCue::LowHealthHeart)&&!LDAudio::CueLoops(ELDAudioCue::SelfKill)
+        &&ULDAudioCatalog::BusOf(ELDAudioCue::LowHealthHeart)==ELDAudioBus::Sfx&&ULDAudioCatalog::BusOf(ELDAudioCue::SelfKill)==ELDAudioBus::Sfx);
+    return true;
+}
+#endif

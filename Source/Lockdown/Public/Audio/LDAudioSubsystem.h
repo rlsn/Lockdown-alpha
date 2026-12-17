@@ -35,6 +35,10 @@ public:
     // audio device of every new world. The effective gain of a bus is Master x its own.
     void ApplyBusVolume(ELDAudioBus Bus, float Linear);
     float GetBusVolume(ELDAudioBus Bus) const;
+    // Presentation only: holds the ambience bus at Share (0..1) of the player's volume, fading over AmbienceDuckFadeSec, while
+    // the own heart is heard; 1 releases it. GetBusVolume keeps the player's own value.
+    void SetAmbienceDuck(float Share);
+    static constexpr float AmbienceDuckFadeSec = .4f;
     // One short representative sound on Bus for the settings slider (Master and Sfx: a combo hit; UI: a click). Music and
     // ambience have none (they already play). False without a catalog or an audio device.
     bool PlayBusPreview(ELDAudioBus Bus);
@@ -119,6 +123,7 @@ private:
     float BusVolumes[LDAudio::BusCount] = { 1.f, .6f, 1.f, 1.f, 1.f };
     // Last volumes handed to the device's class overrides; -1 until the first push.
     float AppliedVolumes[LDAudio::BusCount] = { -1.f, -1.f, -1.f, -1.f, -1.f };
+    float AmbienceDuck = 1.f;
     bool bMixPushed = false;
     uint32 PushedDevice = 0;
     bool bReportedUnavailable = false;

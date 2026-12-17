@@ -26,7 +26,7 @@ enum class ELDCampAffix : uint8 { None = 0, Overtime = 1, Teambuild = 2, Fridge 
 
 // Owner-sent result of a spawn choice (ALDPlayerController::ServerChooseSpawn -> ClientChooseSpawn).
 UENUM()
-enum class ELDSpawnChoiceResult : uint8 { None = 0, Chosen = 1, NotContender = 2, StaleMatch = 3, StaleLife = 4, NoChoice = 5, OutOfRange = 6 };
+enum class ELDSpawnChoiceResult : uint8 { None = 0, Chosen = 1, NotContender = 2, StaleMatch = 3, StaleLife = 4, NoChoice = 5, OutOfRange = 6, Sealed = 7 };
 
 namespace LDPacing
 {

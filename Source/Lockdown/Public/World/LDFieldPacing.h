@@ -199,6 +199,9 @@ struct LOCKDOWN_API FLDOwnerPacingView
     UPROPERTY() TArray<FName> SpawnCandidates;
     UPROPERTY() TArray<FVector> SpawnCandidateCm;
     UPROPERTY() int8 SpawnChosen = INDEX_NONE;
+    // Final field (SHOWDOWN.RespawnGate*): bit n = SpawnCandidates[n] is sealed now (a threatened gate stands beside it). It
+    // stays listed under its number but cannot be chosen.
+    UPROPERTY() uint8 SpawnSealedMask = 0;
     UPROPERTY() int64 SpawnChoiceEndsAtMs = 0;
     // Arena, while it is open: whether the own foot stands in the circle, whether another living contender stands in it too
     // (alone nothing scores), the own damage dealt inside and its place among the living inside who dealt any, as the close
@@ -375,8 +378,30 @@ struct LOCKDOWN_API FLDSpawnChoice
     TArray<FName> Candidates;
     int32 Chosen = INDEX_NONE;
     int64 DeadlineMs = 0;
-    // The anchor the next life uses: the chosen one, else the first.
-    FName Resolved() const { return Candidates.IsValidIndex(Chosen) ? Candidates[Chosen] : Candidates.IsEmpty() ? NAME_None : Candidates[0]; }
+    // Bit n: Candidates[n] is sealed now (SHOWDOWN.RespawnGate*): listed, never used.
+    uint8 SealedMask = 0;
+    bool IsSealed(int32 Index) const { return Index >= 0 && Index < 8 && (SealedMask & (1u << Index)) != 0; }
+    bool IsOpen(int32 Index) const { return Candidates.IsValidIndex(Index) && !IsSealed(Index); }
+    // The first candidate that is not sealed; INDEX_NONE without one.
+    int32 FirstOpen() const
+    {
+        for (int32 Index = 0; Index < Candidates.Num(); ++Index) { if (!IsSealed(Index)) { return Index; } }
+        return INDEX_NONE;
+    }
+    // Takes a new seal: a pick that is sealed now moves to the first open candidate. True when the seal changed.
+    bool Seal(uint8 Mask)
+    {
+        if (Mask == SealedMask) { return false; }
+        SealedMask = Mask;
+        if (Candidates.IsValidIndex(Chosen) && IsSealed(Chosen)) { Chosen = FirstOpen(); }
+        return true;
+    }
+    // The anchor the next life uses: the chosen one, else the first open one.
+    FName Resolved() const
+    {
+        const int32 Open = FirstOpen();
+        return IsOpen(Chosen) ? Candidates[Chosen] : Candidates.IsEmpty() ? NAME_None : Candidates[FMath::Max(Open, 0)];
+    }
 };
 
 namespace LDFieldPacing

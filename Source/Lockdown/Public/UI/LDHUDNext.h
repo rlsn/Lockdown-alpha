@@ -1,0 +1,161 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "Combat/LDCombatTypes.h"
+#include "UI/LDUIPaint.h"
+
+class UTexture2D;
+struct FLDDemoContentParameters;
+
+// The combat HUD's second set of answers (ui-next-20): the own control's big mark, the incoming heavy cast at the screen's
+// edge, the kill streak, the field's one goal, the delivery's jump and a windup cancelled by the dash. The rules are pure and
+// tested apart from their painters; nothing here is predicted or fed back, and nothing reads more than the owner's own views.
+namespace LDHudNext
+{
+    // ---- Own kills in a row ----
+    // A kill within WindowSeconds of the last one of the same match and life counts up; display only, no reward follows it.
+    struct LOCKDOWN_API FKillStreak
+    {
+        static constexpr double WindowSeconds=12.;
+        int32 Count=0;
+        // The streak this kill makes (1 for the first).
+        int32 Kill(uint32 InMatch,uint32 InLife,double Now);
+    private:
+        uint32 Match=0,Life=0;
+        double LastAt=-1.;
+    };
+    // The kill cue's pitch: three semitones up per kill in a row, at most an octave.
+    LOCKDOWN_API float StreakPitch(int32 Count);
+    // What a final-field kill pays, each part empty when the content gives none ("35%", "+100", "+2").
+    struct FKillPay
+    {
+        FString Heal;
+        FString Momentum;
+        FString Points;
+        bool IsEmpty() const {return Heal.IsEmpty()&&Momentum.IsEmpty()&&Points.IsEmpty();}
+    };
+    LOCKDOWN_API FKillPay FinalKillPay(const FLDDemoContentParameters& Parameters);
+
+    // ---- The own hard control ----
+    struct FControl
+    {
+        uint8 StatusId=0;
+        int64 ExpiresAtMs=0;
+        bool IsSet() const {return StatusId!=0;}
+    };
+    // The one control worth the mark: the hardest kind held now (stun, taunt, knockback, silence or root, disarm), the longest
+    // of equals; unset without a timed hard control.
+    LOCKDOWN_API FControl StrongestControl(TConstArrayView<FLDCombatStatusView> Statuses,int64 NowMs);
+    // Follows it: when it landed, the whole time its ring runs over, and when it ended (the shatter).
+    struct LOCKDOWN_API FControlWatch
+    {
+        FControl Now;
+        int64 SpanMs=0;
+        double LandedAt=-1.;
+        uint8 EndedId=0;
+        double EndedAt=-1.;
+        void Observe(uint32 InMatch,uint32 InLife,const FControl& Next,int64 NowMs,double Seconds);
+        // The share of its time still to run.
+        float Left(int64 NowMs) const;
+    private:
+        uint32 Match=0,Life=0;
+    };
+    inline constexpr double ControlShatterSeconds=.36;
+    // The mark's reach round its centre: up to the disc's rim, down to the foot of its words.
+    inline constexpr float ControlUp=74.f,ControlDown=122.f;
+    // Where it stands: the lower centre (the screen's 66%), raised so that its words end above Floor (the top of the notices
+    // over the action bar).
+    LOCKDOWN_API FVector2D ControlCentre(const FVector2D& Size,float Floor);
+    LOCKDOWN_API void PaintControl(const LDUIPaint::FContext& P,int32 Layer,FVector2D Centre,UTexture2D* Picture,const FString& Glyph,
+        const FString& Name,float Left,double LeftSeconds,double Age,float TextScale);
+    LOCKDOWN_API void PaintControlShatter(const LDUIPaint::FContext& P,int32 Layer,FVector2D Centre,UTexture2D* Picture,double Age);
+
+    // ---- What comes from beyond the screen ----
+    enum class EEdge : uint8 { None, Left, Right, Top, Bottom };
+    // The edge a point beyond the screen lies past, along To (its direction from the screen's middle); None for no direction.
+    LOCKDOWN_API EEdge EdgeOf(const FVector2D& To,const FVector2D& Size);
+    // A red wedge at that edge: the glow along it, the caster (a seat's avatar, else its name's first character) and the
+    // cast's progress under it; Tip and Dir point out to the caster (LDHUD::EdgeMarkPlace).
+    struct FIncoming
+    {
+        EEdge Edge=EEdge::None;
+        FVector2D Tip=FVector2D::ZeroVector;
+        FVector2D Dir=FVector2D::ZeroVector;
+        FVector2D Centre=FVector2D::ZeroVector;
+        int32 Seat=INDEX_NONE;
+        FString Glyph;
+        float Progress=0.f;
+    };
+    inline const FVector2D IncomingChip(74.,80.);
+    LOCKDOWN_API void PaintIncoming(const LDUIPaint::FContext& P,int32 Layer,const FVector2D& Size,const FIncoming& Cast,double Now,double Age);
+    inline constexpr double EdgeHitSeconds=.52;
+    LOCKDOWN_API void PaintEdgeHit(const LDUIPaint::FContext& P,int32 Layer,const FVector2D& Size,EEdge Edge,double Age);
+
+    // ---- The field's one goal ----
+    struct FFieldSite
+    {
+        FName Key;
+        FVector AtCm=FVector::ZeroVector;
+        float RadiusCm=0.f;
+        FString Name;
+        FString Glyph;
+    };
+    // The nearest site to the own feet. The one shown before (Current) stays until another is clearly nearer (SwitchShare of
+    // its way), so a step back and forth never flips the line. INDEX_NONE without a site.
+    inline constexpr double SwitchShare=.85;
+    LOCKDOWN_API int32 PickFieldSite(TConstArrayView<FFieldSite> Sites,const FVector& FeetCm,FName Current);
+
+    // ---- The delivery's jump ----
+    // TURF.DeliverKillAdvanceSec: the own read gaining its advance at once. Fed the shown read (0..1; negative: none).
+    struct LOCKDOWN_API FDeliveryJump
+    {
+        double At=-1.;
+        float From=0.f,To=0.f;
+        // True in the sample the read jumped. Only a step of most of the advance beyond the time that passed counts.
+        bool Observe(float Progress,int64 TotalMs,int64 AdvanceMs,int64 NowMs,double Seconds);
+    private:
+        float Last=-1.f;
+        int64 LastMs=0;
+    };
+    inline constexpr double JumpGlowSeconds=.9,JumpWordsSeconds=1.3;
+
+    // ---- A windup cancelled by the dash ----
+    // Reads it off two consecutive own combat views: the own Q/W/E windup is gone before its release and the dash was spent.
+    struct LOCKDOWN_API FDashCancelWatch
+    {
+        double At=-1.;
+        ELDCombatEntry Entry=ELDCombatEntry::None;
+        // The cancelled skill's recast as the authority runs it: its end and its whole length (0: none runs).
+        int64 ReadyAtMs=0;
+        int64 RecastMs=0;
+        // The cancelled windup's share when it broke off.
+        float Share=0.f;
+        // True in the view that shows it.
+        bool Observe(const FLDCombatOwnerView& View,double Seconds);
+        // The running own skill windup's share at NowMs; negative without one or for one too short to read.
+        static constexpr int64 MinShownMs=200;
+        float Windup(int64 NowMs) const;
+    private:
+        struct FSeen
+        {
+            uint32 Generation=0,Life=0;
+            uint64 Revision=0,Token=0;
+            ELDCombatEntry Winding=ELDCombatEntry::None;
+            int64 StartedMs=0,ReleaseMs=0,SkillReadyMs=0,DashReadyMs=0;
+            uint8 SplitLeft=0;
+            bool bKnown=false;
+        } Last;
+    };
+    inline constexpr double CancelWordSeconds=1.,CancelFlashSeconds=.32,CastSnapSeconds=.42;
+    // A head cast bar broken in two: its halves redden, fall apart and turn as they fade.
+    LOCKDOWN_API void PaintCastSnap(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Bar,double Age);
+
+    // ---- Words that stand for a moment ----
+    // A capsule that pops in, holds and lifts away, its top-left at At: the refusal beside the pointer. Nothing after Seconds.
+    inline constexpr double CursorRefusalSeconds=.9;
+    LOCKDOWN_API void PaintCursorRefusal(const LDUIPaint::FContext& P,int32 Layer,FVector2D Pointer,const FString& Words,const FString& Figure,
+        double Age,float TextScale);
+
+    // ---- The heart ----
+    // Which beat of LDFx::Heartbeat runs at Now: a new number is the moment the double thump sounds.
+    LOCKDOWN_API int64 HeartBeat(double Now,double Period=1.15);
+}

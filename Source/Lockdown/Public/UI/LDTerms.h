@@ -46,6 +46,9 @@ inline constexpr TCHAR CampElite[]=TEXT("大野");
 // The Mid tier sits between 小野 and 中野, the Upper tier between 中野 and 大野.
 inline constexpr TCHAR CampMid[]=TEXT("准中野");
 inline constexpr TCHAR CampUpper[]=TEXT("准大野");
+inline constexpr TCHAR CampAncient[]=TEXT("远古野怪");
+// The field guide's glyph for a camp.
+inline constexpr TCHAR FieldCampGlyph[]=TEXT("野");
 
 // 地图事件（#79）
 inline constexpr TCHAR Dorm[]=TEXT("躺平角");
@@ -460,6 +463,15 @@ inline constexpr TCHAR SiteProtected[]=TEXT("保护中不算");
 inline constexpr TCHAR FlagContested[]=TEXT("争抢中 · 暂停");
 inline constexpr TCHAR LockerOwnOpening[]=TEXT("你在开");
 inline constexpr TCHAR SpawnChoice[]=TEXT("选复活点");
+// A final respawn beside a gate the emblem threatens (SHOWDOWN.RespawnGate*): listed, not to be chosen.
+inline constexpr TCHAR SpawnSealed[]=TEXT("有章逼近 · 已封");
+// Over the D slot as the dash cancels the own windup.
+inline constexpr TCHAR DashCancelled[]=TEXT("取消");
+// What a final-field kill pays, under the K.O. (the figures come from the content), and the delivery's jump it gives.
+inline constexpr TCHAR KillPayHeal[]=TEXT("回血");
+inline constexpr TCHAR KillPayPoints[]=TEXT("属性点");
+inline FString DeliveryAdvance(int64 Ms)
+{return Ms%1000==0?FString::Printf(TEXT("+%lld 秒"),Ms/1000):FString::Printf(TEXT("+%.1f 秒"),double(Ms)/1000.);}
 inline FString SpawnCandidate(int32 Index){return FString::Printf(TEXT("复活点 %d"),Index+1);}
 
 inline constexpr TCHAR Development[]=TEXT("野外发育");
@@ -618,6 +630,15 @@ inline constexpr FCardKeyword CardKeywords[]={
 inline constexpr const TCHAR* ReactionBriefs[]={TEXT(""),TEXT("立刻结算灼烧，起雾弄湿周围"),TEXT("高伤并减速，波及附近湿的目标"),
     TEXT("高伤并破防，波及周围敌人"),TEXT("造成双倍伤害，脚下留水洼"),TEXT("高伤并重新灼烧，波及周围"),TEXT(""),TEXT("造成伤害并短暂定身"),
     TEXT("造成伤害，挂上更久更痛的馊"),TEXT(""),TEXT("造成伤害，下次挨技能更痛"),TEXT("造成伤害，叠加多层持久破防"),TEXT(""),TEXT("造成伤害，大幅降低攻速")};
+// 死后镜头滑到击杀者最后的位置，圈上这块牌子。
+inline constexpr TCHAR KilledYou[]=TEXT("击倒你的人");
+// 按住放大的小地图：争夺点名字后面的倒数是等它开还是等它关。
+inline constexpr TCHAR MapOpensIn[]=TEXT("开");
+inline constexpr TCHAR MapClosesIn[]=TEXT("剩");
+// 主菜单的练功场入口，和场里左侧的五步清单（LDPracticeSteps）。
+inline constexpr TCHAR PracticeField[]=TEXT("练功场");
+inline constexpr TCHAR PracticeGate[]=TEXT("交章圈");
+inline constexpr const TCHAR* PracticeSteps[]={TEXT("放一次技能"),TEXT("装一张牌"),TEXT("凑成一个配方"),TEXT("喷满地盘"),TEXT("交一枚章")};
 // 规则速查「元素」表格的「效果」列：烫、湿、麻、冻、馊。
 inline constexpr const TCHAR* ElementBriefs[]={TEXT("持续灼烧，可叠层"),TEXT("降低移速"),TEXT("挨打时放电波及周围"),TEXT("降低攻速和移速"),TEXT("削弱治疗护盾并掉血")};
 }

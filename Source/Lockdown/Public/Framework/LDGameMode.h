@@ -666,8 +666,9 @@ friend struct FLDChaseAccess;
     void NoteTurfShove(const FGuid& Victim, const FGuid& Source, int64 UntilMs);
     TMap<FGuid, FLDTurfBodySample> TurfPrevBodies;
     int64 TurfPrevStepAtMs = -1;
-    // SHOWDOWN.RespawnGate*: narrows a dead contender's final respawn choice to the respawns clear of a gate under threat
-    // (LDTurfRush::GuardRespawns), keeping his pick when it stays offered; true when the offered respawns changed.
+    // SHOWDOWN.RespawnGate*: seals the respawns of a dead contender's final choice beside a gate under threat
+    // (LDTurfRush::GuardRespawns; FLDSpawnChoice::Seal): all five stay listed, his pick stays while it is open and else moves
+    // to the first open one; true when the seals changed.
     bool GuardFinalSpawnChoice(const FGuid& Contender);
     // 跑没影: each carried emblem's feet since its pickup, the source of its carrier's delayed public marker.
     LDTurfRush::FEmblemTrails CarrierTrails;

@@ -497,7 +497,8 @@ void ALDGameMode::OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtM
         Choice.Candidates.Reset();
         for (int32 Index = 0; Index < LDDemoWorld::FinalRespawns; ++Index) { Choice.Candidates.Add(FName(*LDDemoWorld::FinalRespawnId(Index))); }
         Choice.DeadlineMs = AtMs + ShowdownRules.RespawnMs;
-        // SHOWDOWN.RespawnGate*: never beside a gate an emblem threatens (re-judged every boundary until it stands up).
+        // SHOWDOWN.RespawnGate*: the ones beside a gate an emblem threatens are sealed (re-judged every boundary until it
+        // stands up); they stay listed, so every row keeps its number and its key.
         GuardFinalSpawnChoice(Contender);
     }
     else
@@ -543,22 +544,27 @@ bool ALDGameMode::GuardFinalSpawnChoice(const FGuid& Contender)
     for (int32 Index = 0; Index < LDDemoWorld::FinalRespawns; ++Index)
     {
         const FName Anchor(*LDDemoWorld::FinalRespawnId(Index));
-        const FLDMapBinding* Binding = Registry->Resolve(Anchor, Registry->Generation);
         RouteRespawns.Add(Anchor);
+        const FLDMapBinding* Binding = Registry->Resolve(Anchor, Registry->Generation);
         RespawnsCm.Add(Binding ? Binding->Position : FVector(MAX_flt));
     }
     TArray<int32> Kept;
     LDTurfRush::GuardRespawns(RespawnsCm, Threatened, RationalCm(P.ShowdownRespawnGateGuardCm),
         int32(FMath::Clamp<int64>(P.ShowdownRespawnGateKeepCount, 1, LDDemoWorld::FinalRespawns)), Kept);
-    TArray<FName> Offered;
-    for (const int32 Index : Kept) { Offered.Add(RouteRespawns[Index]); }
-    if (Offered == Choice->Candidates) { return false; }
-    // His pick stays when it is still offered; otherwise he stands up at the first offered respawn unless he picks again.
-    const FName Pick = Choice->Candidates.IsValidIndex(Choice->Chosen) ? Choice->Candidates[Choice->Chosen] : NAME_None;
-    Choice->Candidates = MoveTemp(Offered);
-    Choice->Chosen = Pick.IsNone() ? INDEX_NONE : Choice->Candidates.IndexOfByKey(Pick);
+    static_assert(LDPacing::MaxSpawnChoices <= 8, "The sealed mask holds one bit per spawn candidate.");
+    uint8 Sealed = 0;
+    for (int32 Index = 0; Index < RespawnsCm.Num(); ++Index) { if (!Kept.Contains(Index)) { Sealed |= uint8(1u << Index); } }
+    // A choice opened before the final takes the route's respawns. His pick stays while it is open; a sealed one moves to the
+    // first open respawn unless he picks again.
+    const bool bRouteTaken = Choice->Candidates != RouteRespawns;
+    if (bRouteTaken)
+    {
+        Choice->Candidates = MoveTemp(RouteRespawns);
+        Choice->Chosen = INDEX_NONE;
+    }
+    if (!Choice->Seal(Sealed) && !bRouteTaken) { return false; }
     FString Names;
-    for (const FName& Each : Choice->Candidates) { Names += (Names.IsEmpty() ? TEXT("") : TEXT(",")) + Each.ToString(); }
+    for (const int32 Index : Kept) { Names += (Names.IsEmpty() ? TEXT("") : TEXT(",")) + Choice->Candidates[Index].ToString(); }
     UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_RESPAWN_GUARD contender=%s life=%u threatened_gates=%d candidates=%s chosen=%s"),
         *LDLog::Id(Contender), Choice->Life, Threatened.Num(), *Names, *Choice->Resolved().ToString());
     return true;
@@ -569,12 +575,17 @@ ELDSpawnChoiceResult ALDGameMode::ChooseSpawnForAI(const FGuid& Contender)
     FLDSpawnChoice* Choice = SpawnChoices.Find(Contender);
     const ULDMapRegistry* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     if (!Choice || !Registry || Choice->Candidates.IsEmpty()) { return ELDSpawnChoiceResult::NoChoice; }
+    // Only the open candidates are judged (a sealed final respawn is listed, never used); OpenAt holds their numbers.
     TArray<FVector> Positions, Goals;
-    for (const FName& Id : Choice->Candidates)
+    TArray<int32> OpenAt;
+    for (int32 Index = 0; Index < Choice->Candidates.Num(); ++Index)
     {
-        const FLDMapBinding* Binding = Registry->Resolve(Id, Registry->Generation);
+        if (Choice->IsSealed(Index)) { continue; }
+        const FLDMapBinding* Binding = Registry->Resolve(Choice->Candidates[Index], Registry->Generation);
         Positions.Add(Binding ? Binding->Position : FVector(MAX_flt));
+        OpenAt.Add(Index);
     }
+    if (OpenAt.IsEmpty()) { return ELDSpawnChoiceResult::NoChoice; }
     // The nearest public goal: in the final a loose emblem or a carried one's public marker (so 跑没影 still delays it),
     // else the turf; on the field an announced or open objective, else the flagpole.
     if (Showdown.bStarted)
@@ -592,16 +603,16 @@ ELDSpawnChoiceResult ALDGameMode::ChooseSpawnForAI(const FGuid& Contender)
             const int64 AgeMs = Ping && !Ping->bLive ? FMath::Max<int64>(0, AuthorityNowMs - Ping->PulseAtMs) : 0;
             const int32 Pick = LDOpponentPolicy::InterceptRespawn(Positions, Chase.Routes[0].Main, *CarrierMarker, AgeMs, Cm(P.MoveSpeedCmPerSec.Base),
                 Cm(P.AI.InterceptLeadCm));
-            if (Choice->Candidates.IsValidIndex(Pick))
+            if (OpenAt.IsValidIndex(Pick))
             {
-                if (Choice->Chosen != Pick)
+                if (Choice->Chosen != OpenAt[Pick])
                 {
                     UE_LOG(LogLDAI, Display, TEXT("LD_AI_RESPAWN_INTERCEPT t=%lld contender=%s carrier=%s prize=%llu respawn=%s marker=%s marker_age_ms=%lld respawn_along_cm=%.0f marker_along_cm=%.0f"),
-                        AuthorityNowMs, *Contender.ToString(), *Carried->Carrier.ToString(), Carried->Serial, *Choice->Candidates[Pick].ToString(),
+                        AuthorityNowMs, *Contender.ToString(), *Carried->Carrier.ToString(), Carried->Serial, *Choice->Candidates[OpenAt[Pick]].ToString(),
                         *LDLog::Cm(*CarrierMarker), AgeMs, LDFieldEscort::ProjectAlongCm(Chase.Routes[0].Main, Positions[Pick]),
                         LDFieldEscort::ProjectAlongCm(Chase.Routes[0].Main, *CarrierMarker));
                 }
-                Choice->Chosen = Pick;
+                Choice->Chosen = OpenAt[Pick];
                 return ELDSpawnChoiceResult::Chosen;
             }
         }
@@ -622,7 +633,7 @@ ELDSpawnChoiceResult ALDGameMode::ChooseSpawnForAI(const FGuid& Contender)
     {
         if (const FLDMapBinding* Capture = Registry->Resolve(FName(*DemoContent->Get().World.CaptureId), Registry->Generation)) { Goals.Add(Capture->Position); }
     }
-    Choice->Chosen = FMath::Max(0, LDFieldPacing::NearestCandidate(Positions, Goals));
+    Choice->Chosen = OpenAt[FMath::Clamp(LDFieldPacing::NearestCandidate(Positions, Goals), 0, OpenAt.Num() - 1)];
     return ELDSpawnChoiceResult::Chosen;
 }
 
@@ -639,6 +650,7 @@ ELDSpawnChoiceResult ALDGameMode::SubmitSpawnChoice(ALDPlayerController& Control
     }
     if (Choice->Life != Life || Record->Life != Life) { return ELDSpawnChoiceResult::StaleLife; }
     if (!Choice->Candidates.IsValidIndex(Index)) { return ELDSpawnChoiceResult::OutOfRange; }
+    if (Choice->IsSealed(Index)) { return ELDSpawnChoiceResult::Sealed; }
     Choice->Chosen = Index;
     UE_LOG(LogLDMatch, Display, TEXT("LD_SPAWN_CHOICE contender=%s life=%u anchor=%s"), *LDLog::Id(Id), Life, *Choice->Candidates[Index].ToString());
     SyncOwner(&Controller);

@@ -2696,7 +2696,8 @@ bool FLDHUDEventCalloutTest::RunTest(const FString& Parameters)
     In.LocalSeconds=101;Feed.Observe(In);
     const TArray<LDHUD::FEventLine>& Lines=Feed.Lines();
     if(!TestEqual(TEXT("Six lines are told"),Lines.Num(),6)){return false;}
-    TestTrue(TEXT("A kill is no public contest event and stays off the live feed"),!Lines[0].bPublicEvent&&!LDHUD::ShowsInLiveFeed(Lines[0]));
+    TestTrue(TEXT("Another contender's kill is no public contest event; without Tab it shows as a picture row"),
+        !Lines[0].bPublicEvent&&LDHUD::IsKillRow(Lines[0])&&LDHUD::ShowsInLiveFeed(Lines[0]));
     const LDHUD::EPublicEvent Kinds[]={LDHUD::EPublicEvent::Airdrop,LDHUD::EPublicEvent::Boss,LDHUD::EPublicEvent::Leader,LDHUD::EPublicEvent::Flags,
         LDHUD::EPublicEvent::ColdLocker};
     for(int32 Index=1;Index<Lines.Num();++Index)
@@ -4786,8 +4787,10 @@ bool FLDHUDSlotFaceZonesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A shake of a slot that is not short never shows a gap"),LDHUD::SlotFace(LDHUD::Action(In,Ctx),FString(),.2).Corner==ECorner::Cost);
 
     // The face's fixed zones (combat HUD slot overlap fix): on the 84 px slot's 80 px face the element badge, the charges,
-    // the centre, the emblem and the cost never overlap, so no mix of states can stack them; the centre band is tall enough
-    // for the cooldown figure; the refusal capsule stands above the slot, outside the face and clear of every zone.
+    // the centre, the emblem and the cost never overlap, so no mix of states can stack them, but for one approved pair: the
+    // main card's emblem takes nearly half the face and lies under the centre band's item and the cooldown mask. The centre
+    // band is tall enough for the cooldown figure; the refusal capsule stands above the slot, outside the face and clear of
+    // every zone.
     constexpr float Rule=2.f,FaceSide=84.f-2.f*Rule;
     const LDHUD::FSlotFaceLayout Layout=LDHUD::SlotFaceLayout(FaceSide,Rule);
     const auto Overlaps=[](const FBox2D& A,const FBox2D& B){return A.Min.X<B.Max.X&&B.Min.X<A.Max.X&&A.Min.Y<B.Max.Y&&B.Min.Y<A.Max.Y;};
@@ -4801,7 +4804,8 @@ bool FLDHUDSlotFaceZonesTest::RunTest(const FString& Parameters)
         if(!(Box.Min.X>=0.&&Box.Min.Y>=0.&&Box.Max.X<=FaceSide&&Box.Max.Y<=FaceSide&&Box.Max.X>Box.Min.X&&Box.Max.Y>Box.Min.Y)){Outside+=Zones[A].Key;}
         for(int32 B=A+1;B<ZoneCount;++B)
         {
-            if(Overlaps(Box,Zones[B].Value)){Clashes+=FString::Printf(TEXT("%s/%s "),Zones[A].Key,Zones[B].Key);}
+            const bool bEmblemUnderCentre=Zones[A].Value==Layout.Centre&&Zones[B].Value==Layout.Emblem;
+            if(!bEmblemUnderCentre&&Overlaps(Box,Zones[B].Value)){Clashes+=FString::Printf(TEXT("%s/%s "),Zones[A].Key,Zones[B].Key);}
         }
     }
     TestTrue(TEXT("Every zone lies on the face with an area: ")+Outside,Outside.IsEmpty());
@@ -4809,7 +4813,9 @@ bool FLDHUDSlotFaceZonesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The centre band holds the cooldown figure and spans the face between the corner rows"),
         Layout.Centre.GetSize().Y>=LDHUD::SlotCooldownFontPx&&Layout.Centre.GetSize().Y>=LDHUD::SlotControlFontPx
         &&Layout.Centre.Min.Y>=Layout.Element.Max.Y&&Layout.Centre.Min.Y>=Layout.Charge.Max.Y
-        &&Layout.Centre.Max.Y<=Layout.Emblem.Min.Y&&Layout.Centre.Max.Y<=Layout.Cost.Min.Y);
+        &&Layout.Centre.Max.Y<=Layout.Cost.Min.Y);
+    TestTrue(TEXT("The main card's emblem stands in the bottom-left corner, at least 44% of the face a side"),
+        Layout.Emblem.Min.X<=.01&&Layout.Emblem.Max.Y>=FaceSide-.01&&Layout.Emblem.GetSize().X>=FaceSide*.44&&Layout.Emblem.GetSize().Y>=FaceSide*.44);
     const FBox2D Slot(FVector2D(-Rule,-Rule),FVector2D(FaceSide+Rule,FaceSide+Rule));
     TestTrue(TEXT("The refusal capsule stands above the slot's outer edge, centred over it"),
         Layout.Refusal.Max.Y<=Slot.Min.Y-LDHUD::SlotRefusalCapsuleGap+.01&&!Overlaps(Layout.Refusal,Slot)

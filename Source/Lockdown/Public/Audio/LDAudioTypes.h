@@ -261,6 +261,10 @@ enum class ELDAudioCue : uint8
     // appearing), and a chill damage-over-time tick on a visible body.
     ShieldLoop,
     FrostTick,
+    // The own kill, over the room's KillNotice: its pitch climbs with each kill in a row (LDHudNext::StreakPitch).
+    SelfKill,
+    // One double beat of the own heart while the own health is low, in step with the screen edges (LDFx::Heartbeat).
+    LowHealthHeart,
     Count UMETA(Hidden)
 };
 

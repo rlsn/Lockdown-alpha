@@ -404,6 +404,10 @@ namespace LDHUD
         bool bLocked=false;
         int32 Locked=INDEX_NONE;
         bool bDefaulted=false;
+        // Bit n: candidate n is sealed now (a threatened gate stands beside it, FLDOwnerPacingView::SpawnSealedMask): its row
+        // stays, grey and struck through, and cannot be chosen.
+        uint8 SealedMask=0;
+        bool IsSealed(int32 Index) const {return Index>=0&&Index<8&&(SealedMask&(1u<<Index))!=0;}
         // The panel's title: the open choice with its seconds and default, or the settled place.
         FString Title;
     };
@@ -715,6 +719,8 @@ namespace LDHUD
         bool bShown=false;
         ETurfGoal Goal=ETurfGoal::None;
         FString Head;
+        // The field guide's line (LDHudNext::PickFieldSite) leads with its site's own glyph; empty for the final's goals.
+        FString Glyph;
         int32 SelfSeat=INDEX_NONE;
         int32 Score=0;
         int32 WinScore=0;
@@ -934,10 +940,12 @@ namespace LDHUD
     constexpr double SlotRefusalShakeSeconds=.5;
     LOCKDOWN_API FSlotFace SlotFace(const FActionView& View,const FString& UnopenedRest,double GapShakeAge);
     // The slot face's fixed zones, in local px of its FaceSide square inside the Rule wide frame (the 84 px slot: an 80 px
-    // face): the element badge top-left, the ready charges top-right, the main card's emblem bottom-left, the cost flush in
-    // the bottom-right corner (wide enough for 差NN) and the centre band between the rows for the one centre item (a cooldown
-    // at SlotCooldownFontPx, a control tag and its seconds on one row at SlotControlFontPx, an unopened rest). No two zones
-    // overlap, so no state combination can stack them. Refusal is the refusal flash's red capsule (RefusalFlashLabel),
+    // face): the element badge top-left, the ready charges top-right, the main card's emblem flush in the bottom-left corner,
+    // half the face a side, the cost flush in the bottom-right one (wide enough for 差NN) and the centre band between the
+    // badge and cost rows for the one centre item (a cooldown at SlotCooldownFontPx, a control tag and its seconds on one row
+    // at SlotControlFontPx, an unopened rest). Only the centre band runs over another zone: the emblem is a picture on the
+    // face, under the cooldown mask, and the centre item stands over both. Refusal is the refusal flash's red capsule
+    // (RefusalFlashLabel),
     // centred SlotRefusalCapsuleGap above the slot's outer edge: outside the face, over none of its zones.
     struct FSlotFaceLayout
     {
@@ -1644,6 +1652,8 @@ namespace LDHUD
         FString EmblemIconId;
         FString EmblemGlyph;
         uint8 Element=0;
+        // A completed recipe gives the base icon.
+        bool bRecipe=false;
     };
     LOCKDOWN_API FComposedIcon ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // A delivery's stand-in picture while the crafted skills' own art is pending: an existing skill icon of that delivery
@@ -2262,8 +2272,12 @@ namespace LDHUD
         ELDDailyModifier OvertimeDaily=ELDDailyModifier::None;
     };
     // The live feed without Tab (the hold-Tab board shows every recent line): warnings, seat departures, the non-kill lines
-    // about the player and every public contest event (FEventLine::bPublicEvent).
+    // about the player, every public contest event (FEventLine::bPublicEvent) and another contender's kill (IsKillRow).
     LOCKDOWN_API bool ShowsInLiveFeed(const FEventLine& Line);
+    // A contender's kill as the live feed's picture row (killer, then victim), LiveKillSeconds long. The own kill never enters
+    // the feed (it is the centre K.O.), and a death no contender dealt stays on the board.
+    LOCKDOWN_API bool IsKillRow(const FEventLine& Line);
+    constexpr double LiveKillSeconds=2.5;
     // L_Demo's compass (north is world -Y, east +X, south +Y): the eight-way word (北 东北 东 东南 南 西南 西 西北) for To seen
     // from From on the ground plane; empty when To lies within MinCm.
     LOCKDOWN_API FString CompassWord(const FVector& From,const FVector& To,double MinCm=100.);

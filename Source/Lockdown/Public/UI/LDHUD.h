@@ -8,6 +8,8 @@
 #include "UI/LDWorldFeedback.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDHUDFx.h"
+#include "UI/LDHUDNext.h"
+#include "AI/LDCampThreat.h"
 #include "UI/LDTween.h"
 #include "UI/LDUIPaint.h"
 #include "Framework/LDPacingTypes.h"
@@ -102,6 +104,9 @@ struct FLDHUDActionSlot
     UPROPERTY() TObjectPtr<UImage> EmblemPicture;
     UPROPERTY() TObjectPtr<UTextBlock> EmblemGlyph;
     FString AppliedEmblem;
+    // The face's colour (ULDHUD::PaintSlotFace): the main element (0: the neutral ink), and a completed recipe's gold rim.
+    uint8 FaceElement=0;
+    bool bFaceRecipe=false;
     // A charged skill's ready charges, a figure in the face's top right corner.
     UPROPERTY() TObjectPtr<UBorder> ChargeChip;
     UPROPERTY() TObjectPtr<UTextBlock> ChargeCount;
@@ -115,6 +120,8 @@ struct FLDHUDActionSlot
     // the face when it comes back), its remaining time and the ready flash.
     UPROPERTY() TObjectPtr<ULDPaintLayer> Cooldown;
     float CooldownFraction=0.f;
+    // The cooldown left as last shown, for a refusal's figure beside the pointer.
+    int64 CooldownLeftMs=0;
     // 分期: the extra cooldown's share still to run, painted momentum orange at the head of the sweep.
     float InstallmentFraction=0.f;
     // 脑子转得快 (LDHUD::FActionView::bQuickWitArc): cyan arcs crawl round the face while the cut waits for this slot.
@@ -674,6 +681,14 @@ private:
     bool bOwnLowHealth=false;
     FLinearColor OwnLowHealthInk=FLinearColor::Transparent;
     int32 KillMomentVictimSeat=INDEX_NONE;
+    // What else the plate says: which own kill in a row it is (×2 and up beside it) and what a final-field kill paid.
+    struct FKillShow
+    {
+        int32 Streak=1;
+        LDHudNext::FKillPay Pay;
+    };
+    FKillShow KillMomentShow;
+    LDHudNext::FKillStreak KillStreak;
     // The names under the K.O.'s two plates (the own name, the victim's).
     FString KillMomentKillerName,KillMomentVictimName;
     double LevelFlipAt=-1.;
@@ -695,6 +710,26 @@ private:
     // The final field's top-centre broadcast spine (LDHUD::TurfBar, P3-A: one 36 px line), painted by PaintMoments; the live
     // hotspot's name and countdown to its next trigger at its right end (empty without one).
     LDHUD::FTurfBarView TurfBarView;
+    // The field's one goal on the same spine and ground arrow (RefreshFieldGuide): the nearest open contest point, else the
+    // nearest camp the own build beats. Shown only in a field segment with the field guide on.
+    LDHUD::FTurfBarView GuideBarView;
+    const LDHUD::FTurfBarView& SpineView() const {return TurfBarView.bShown?TurfBarView:GuideBarView;}
+    void RefreshFieldGuide(const class ALDPlayerController& PC,const struct FLDPublicMatchView& Public,bool bOwnMatch,bool bClock,int64 NowMs);
+    struct FFieldCamp
+    {
+        FName Id;
+        FVector AtCm=FVector::ZeroVector;
+        ELDDemoCampTier Tier=ELDDemoCampTier(0);
+    };
+    // The static camps of the loaded world and content, joined once per world revision.
+    TArray<FFieldCamp> FieldCamps;
+    FString FieldCampsKey;
+    FName FieldGoal;
+    uint32 FieldGoalMatch=0;
+    FLDCampThreatCache FieldThreat;
+    // The delivery's jump a kill gives (TURF.DeliverKillAdvanceSec).
+    LDHudNext::FDeliveryJump DeliveryJump;
+    FString DeliveryJumpText;
     // The own spray or delivery bar eases to its value; crossing one of its floors flashes it.
     mutable LDMotion::FRoll TurfRoll;
     mutable float TurfSeen=-1.f;
@@ -721,6 +756,31 @@ private:
     double SpawnLockedAt=-1.;
     mutable LDTween::FTrack SpawnRule;
     void PaintSpawnRule(const LDUIPaint::FContext& P) const;
+    // Final respawns a threatened gate sealed (LDHUD::FSpawnChoiceView::SealedMask), and when the newest seal fell.
+    uint8 SpawnSealed=0;
+    double SpawnSealedAt=-1.;
+    // ---- ui-next-20 (LDHudNext, painted from LDHUDNext.cpp) ----
+    // Every sample: the own control, a windup the dash cancelled, and the heart.
+    void ObserveNext(class ALDPlayerController& PC);
+    void SetHeart(bool bBeats);
+    // Under the moments: the edges the hits came over, the incoming heavy casts and the own control's mark; over them: the
+    // refusal beside the pointer.
+    void PaintNext(const LDUIPaint::FContext& P,const FVector2D& Size,double Now) const;
+    void PaintOffscreenThreats(const LDUIPaint::FContext& P,const FVector2D& Size,double Now) const;
+    // A slot's face under its icon (the main element's colour) and what lies over the slot (the recipe's gold rim, the
+    // cancelled windup's flash, word and recast ring).
+    void PaintSlotFace(const LDUIPaint::FContext& P,int32 Index) const;
+    void PaintSlotOver(const LDUIPaint::FContext& P,int32 Index,const FBox2D& Capsule) const;
+    LDHudNext::FControlWatch ControlWatch;
+    FString ControlName;
+    LDHudNext::FDashCancelWatch DashCancel;
+    // The refusal beside the pointer: the slot's own two characters and, on cooldown, the seconds left.
+    FString CursorRefusal,CursorRefusalFigure;
+    double CursorRefusalAt=-1.;
+    // When each off-screen caster's wedge came in.
+    mutable TMap<FGuid,double> IncomingSince;
+    int64 HeartBeatSeen=-1;
+    bool bHeartBeats=false;
     // The return countdown's whole span as first seen, its seconds last beaten, and the votes' places with when each landed.
     double RematchSpan=0.,RematchLeft=-1.;
     int32 RematchBeat=INDEX_NONE;
@@ -791,6 +851,8 @@ public:
     }
     // When the last own-kill moment began (local seconds), <0 before the first.
     double MomentKillAt() const {return KillMomentAt;}
+    // The own windup and its break by the dash, for the cast bar under the own overhead bars (ULDWorldLabels).
+    const LDHudNext::FDashCancelWatch& OwnWindup() const {return DashCancel;}
     // The own health is low right now (the world layer turns the own overhead bar to the same ink).
     bool IsOwnHealthLow() const {return bOwnLowHealth;}
     // When the last stage title card began (local seconds), <0 before the first; whether a stage countdown shows now.
@@ -936,6 +998,7 @@ private:
     TArray<int32> PendingKillSeats;
     // The victims' roster names, alongside PendingKillSeats.
     TArray<FString> PendingKillNames;
+    TArray<FKillShow> PendingKillShows;
     // FL-10: the own kills seen in the current field segment (key: match << 8 | segment).
     uint64 OwnKillSegmentKey=0;
     int64 OwnKillsInSegment=0;

@@ -962,7 +962,11 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
 }
 bool LDHUD::ShowsInLiveFeed(const FEventLine& Line)
 {
-    return Line.bWarning||Line.DepartureSeat!=INDEX_NONE||(Line.bSelf&&!Line.bKill)||Line.bPublicEvent;
+    return Line.bWarning||Line.DepartureSeat!=INDEX_NONE||(Line.bSelf&&!Line.bKill)||Line.bPublicEvent||IsKillRow(Line);
+}
+bool LDHUD::IsKillRow(const FEventLine& Line)
+{
+    return Line.bKill&&Line.KillerSeat!=INDEX_NONE&&Line.VictimSeat!=INDEX_NONE;
 }
 FString LDHUD::CompassWord(const FVector& From,const FVector& To,double MinCm)
 {
@@ -2249,12 +2253,14 @@ LDHUD::FSlotFace LDHUD::SlotFace(const FActionView& View,const FString& Unopened
 LDHUD::FSlotFaceLayout LDHUD::SlotFaceLayout(float FaceSide,float Rule)
 {
     // The corner badges' inset and side, the cost corner's reach (差NN at the small type) and the gap kept round the centre.
-    constexpr double SlotInsetPx=2.,SlotBadgePx=22.,SlotCostW=46.,SlotCostH=22.,SlotZoneGap=1.;
+    constexpr double SlotInsetPx=2.,SlotBadgePx=22.,SlotCostW=44.,SlotCostH=22.,SlotZoneGap=1.;
     const double Side=FaceSide;
     FSlotFaceLayout Layout;
     Layout.Element=FBox2D(FVector2D(SlotInsetPx,SlotInsetPx),FVector2D(SlotInsetPx+SlotBadgePx,SlotInsetPx+SlotBadgePx));
     Layout.Charge=FBox2D(FVector2D(Side-SlotInsetPx-SlotBadgePx,SlotInsetPx),FVector2D(Side-SlotInsetPx,SlotInsetPx+SlotBadgePx));
-    Layout.Emblem=FBox2D(FVector2D(SlotInsetPx,Side-SlotInsetPx-SlotBadgePx),FVector2D(SlotInsetPx+SlotBadgePx,Side-SlotInsetPx));
+    // Half the face a side, beside the cost (VISION_AND_UI: the main card is what tells two skills of one delivery apart).
+    const double EmblemSide=Side-SlotCostW;
+    Layout.Emblem=FBox2D(FVector2D(0.,Side-EmblemSide),FVector2D(EmblemSide,Side));
     Layout.Cost=FBox2D(FVector2D(Side-SlotCostW,Side-SlotCostH),FVector2D(Side,Side));
     Layout.Centre=FBox2D(FVector2D(SlotInsetPx,SlotInsetPx+SlotBadgePx+SlotZoneGap),
         FVector2D(Side-SlotInsetPx,FMath::Min(Side-SlotInsetPx-SlotBadgePx,Side-SlotCostH)-SlotZoneGap));
@@ -4358,7 +4364,7 @@ LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Conten
     {
         if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content->Recipes,Crafted->Target.Mode,Cards,
             InstalledBuildElements(*Progression,DefinitionId,Content)))
-        {Out.BaseIconId=ContentIconId(Content,Recipe->Id);}
+        {Out.BaseIconId=ContentIconId(Content,Recipe->Id);Out.bRecipe=true;}
     }
     TArray<const FLDDemoCardDefinition*> Definitions;
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(Content,Card));}
@@ -8563,11 +8569,14 @@ LDHUD::FSpawnChoiceView LDHUD::SpawnChoice(const FLDOwnerState& Own,bool bClock,
     if(Own.LifePhase!=ELDLifePhase::Dead||Pacing.SpawnCandidates.IsEmpty()||Pacing.SpawnLife!=Own.Life){return View;}
     View.Count=Pacing.SpawnCandidates.Num();
     View.Chosen=Pacing.SpawnChosen;
+    View.SealedMask=Pacing.SpawnSealedMask;
     if(bClock&&NowMs>Pacing.SpawnChoiceEndsAtMs)
     {
         View.bLocked=true;
-        View.bDefaulted=!Pacing.SpawnCandidates.IsValidIndex(Pacing.SpawnChosen);
+        View.bDefaulted=!Pacing.SpawnCandidates.IsValidIndex(Pacing.SpawnChosen)||View.IsSealed(Pacing.SpawnChosen);
         View.Locked=View.bDefaulted?0:Pacing.SpawnChosen;
+        // The server's default is the first candidate that is not sealed (FLDSpawnChoice::Resolved).
+        while(View.IsSealed(View.Locked)&&View.Locked+1<View.Count){++View.Locked;}
         // FL-08: a missed choice says the place was given, not picked.
         View.Title=View.bDefaulted?TEXT("没来得及选 · 复活点自动定了"):TEXT("复活点已定");
         return View;
@@ -8586,6 +8595,7 @@ FString LDHUD::SpawnChoiceText(ELDSpawnChoiceResult Result)
     case ELDSpawnChoiceResult::Chosen: return TEXT("复活点已选");
     case ELDSpawnChoiceResult::NoChoice: return TEXT("选择已结束");
     case ELDSpawnChoiceResult::OutOfRange: return TEXT("没有这个复活点");
+    case ELDSpawnChoiceResult::Sealed: return LDTerms::SpawnSealed;
     case ELDSpawnChoiceResult::StaleMatch: case ELDSpawnChoiceResult::StaleLife: return TEXT("这次复活已经过去");
     default: return TEXT("不能选择复活点");
     }
