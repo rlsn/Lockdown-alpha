@@ -1146,7 +1146,7 @@
     },
     "AI.CardVocabScore": 2,
     "AI.RecipeScore": 2,
-    "AI.RecipeCompleteScore": 4,
+    "AI.RecipeCompleteScore": 5,
     "AI.LeaderHuntMaxLevelGap": 5,
     "AI.BreakoutChance": {
       "unit": "ratio",

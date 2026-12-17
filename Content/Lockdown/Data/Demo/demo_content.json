@@ -10189,7 +10189,7 @@
       "ms": 1000,
       "unit": "ms"
     },
-    "AI.RecipeCompleteScore": 4,
+    "AI.RecipeCompleteScore": 5,
     "AI.RecipeScore": 2,
     "AI.ReserveExecuteHPRatio": {
       "bp": 2500,

@@ -6420,7 +6420,7 @@ bool FLDDemoOpponentRecipeCompleteTest::RunTest(const FString& Parameters)
     if (!ReadApprovedFixture(*this, Catalog)) { return false; }
     const FLDDemoContentSnapshot& C = *Catalog;
     const FLDDemoAIParameters& AI = C.Get().Parameters.AI;
-    bool bGood = TestTrue(TEXT("The approved recipe weights: AI.RecipeScore 2, AI.RecipeCompleteScore 4"), AI.RecipeScore == 2 && AI.RecipeCompleteScore == 4);
+    bool bGood = TestTrue(TEXT("The approved recipe weights: AI.RecipeScore 2, AI.RecipeCompleteScore 5"), AI.RecipeScore == 2 && AI.RecipeCompleteScore == 5);
     const FName GroundRow = LDProgression::CraftedRow(C.Get(), 0, ELDDemoTargetMode::GroundPoint);
     if (!TestFalse(TEXT("The Q has a crafted ground throw"), GroundRow.IsNone())) { return false; }
     const FString Host = GroundRow.ToString();
