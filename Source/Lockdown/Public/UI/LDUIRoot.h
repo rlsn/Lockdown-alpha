@@ -492,6 +492,7 @@ private:
     void CloseMenu();
     // The menu card drops in from above and leaves the same way, the rule reference with it when it closes.
     void PresentMenu(bool bShown);
+    void PlaceMenu();
     void OpenConfirm(ELDRootConfirm Kind);
     void CloseConfirm();
     bool CloseMainPanelsExcept(ELDUIMainPanel Keep);

@@ -5071,6 +5071,10 @@ void ULDHUD::RefreshScoreboard(const ALDGameState& Public,const FLDOwnerState& O
     const float Scale=AppliedScale>0.f?AppliedScale:1.f;
     const float Height=HudScoreHeadH*Scale+float(FMath::Max(1,ScoreBoard.Num()))*(HudScoreRowH*Scale+HudScoreGap);
     if(ScoreSpot&&!FMath::IsNearlyEqual(ScoreSpot->GetHeightOverride(),Height)){ScoreSpot->SetHeightOverride(Height);}
+    // A larger interface leaves less room: the board narrows so its last rows stay beside the minimap, never under it.
+    const float Room=float(GetCachedGeometry().GetLocalSize().X)-2.f*(HudMapSize+16.f);
+    const float BoardWidth=Room>0.f?FMath::Min(HudScoreWidth,Room):HudScoreWidth;
+    if(ScoreSpot&&!FMath::IsNearlyEqual(ScoreSpot->GetWidthOverride(),BoardWidth,.5f)){ScoreSpot->SetWidthOverride(BoardWidth);}
 }
 
 void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& Board) const

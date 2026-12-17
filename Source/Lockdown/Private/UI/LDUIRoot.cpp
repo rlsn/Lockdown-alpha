@@ -1655,6 +1655,7 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
     if(MenuDim)
     {
         // The world's light shade follows the menu card (every path that opens or closes it goes through PresentMenu).
+        if(bMenuOpen){PlaceMenu();}
         LDMotion::Present(MenuDim,LDMotion::IsShown(MenuPage),UIRootHow(LDMotion::EFrom::Nowhere,0.f,ESlateVisibility::HitTestInvisible,.14,.11));
     }
     if(!bMenuOpen){return;}
@@ -3186,10 +3187,27 @@ void ULDUIRoot::OpenMenu()
     if(!PC||!MenuPage){return;}
     if(!bMenuOpen){LDWidgets::PlayCue(this,ELDAudioCue::UIMenuOpen);}
     if(PauseColumn){PauseColumn->SetVisibility(bInLobby?ESlateVisibility::Collapsed:ESlateVisibility::SelfHitTestInvisible);}
-    if(auto* PageSlot=Cast<UCanvasPanelSlot>(MenuPage->Slot)){PageSlot->SetPosition({bInLobby?350.:120.,200.});}
     bMenuOpen=true;
+    PlaceMenu();
     PresentMenu(true);
     PC->SetMenuOpen(true);
+}
+
+void ULDUIRoot::PlaceMenu()
+{
+    auto* PageSlot=MenuPage?Cast<UCanvasPanelSlot>(MenuPage->Slot):nullptr;
+    if(!PageSlot){return;}
+    FVector2D Place(bInLobby?350.:120.,200.);
+    const double RoomY=GetCachedGeometry().GetLocalSize().Y;
+    if(!bInLobby&&RoomY>1.)
+    {
+        // In a match it keeps clear of the minimap (280 square in the lower left): higher up while that is enough, else beside it.
+        constexpr double MapSide=280.,Gap=12.,Highest=90.;
+        const double Fits=RoomY-MapSide-Gap-MenuPage->GetHeightOverride();
+        if(Fits<Place.Y){Place.Y=FMath::Max(Fits,Highest);}
+        if(Fits<Highest){Place.X=MapSide+Gap;}
+    }
+    if(!PageSlot->GetPosition().Equals(Place,.5)){PageSlot->SetPosition(Place);}
 }
 
 void ULDUIRoot::PresentMenu(bool bShown)
