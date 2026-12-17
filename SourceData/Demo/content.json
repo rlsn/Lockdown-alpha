@@ -1146,6 +1146,7 @@
     },
     "AI.CardVocabScore": 2,
     "AI.RecipeScore": 2,
+    "AI.RecipeCompleteScore": 4,
     "AI.LeaderHuntMaxLevelGap": 5,
     "AI.BreakoutChance": {
       "unit": "ratio",
@@ -3758,8 +3759,7 @@
             "value": 0.1
           }
         }
-      ],
-      "exclusive": "pay"
+      ]
     },
     {
       "id": "build_recoil",
@@ -4203,8 +4203,7 @@
             "value": 3.5
           }
         }
-      ],
-      "exclusive": "swap"
+      ]
     },
     {
       "id": "build_skewer",
@@ -4439,8 +4438,7 @@
             "value": 15
           }
         }
-      ],
-      "exclusive": "refresh"
+      ]
     },
     {
       "id": "build_long_soak",
@@ -4680,8 +4678,7 @@
       ],
       "requires": [
         "flies"
-      ],
-      "exclusive": "return"
+      ]
     },
     {
       "id": "build_bulldozer",
@@ -4854,8 +4851,7 @@
             "value": 2.5
           }
         }
-      ],
-      "exclusive": "pay"
+      ]
     },
     {
       "id": "card_fist_skill",
@@ -5118,8 +5114,7 @@
             "value": 3.5
           }
         }
-      ],
-      "exclusive": "tether"
+      ]
     },
     {
       "id": "build_fan_shot",
@@ -5214,8 +5209,7 @@
             "value": 6
           }
         }
-      ],
-      "exclusive": "demolish"
+      ]
     },
     {
       "id": "build_escort",
@@ -5283,8 +5277,7 @@
             "value": 1.5
           }
         }
-      ],
-      "exclusive": "leap"
+      ]
     },
     {
       "id": "build_vanish",
@@ -5450,8 +5443,7 @@
             "value": 1
           }
         }
-      ],
-      "exclusive": "charge"
+      ]
     },
     {
       "id": "build_shield_store",
@@ -5501,8 +5493,7 @@
             "value": 1.5
           }
         }
-      ],
-      "exclusive": "payload_route"
+      ]
     },
     {
       "id": "build_gift",
@@ -5527,8 +5518,7 @@
       ],
       "requires": [
         "creation"
-      ],
-      "exclusive": "gift"
+      ]
     },
     {
       "id": "build_unpack",
@@ -5596,8 +5586,7 @@
       ],
       "requires": [
         "self_gain"
-      ],
-      "exclusive": "self_yield"
+      ]
     },
     {
       "id": "build_gang",
@@ -5668,8 +5657,7 @@
       ],
       "requires": [
         "damage"
-      ],
-      "exclusive": "payload_route"
+      ]
     },
     {
       "id": "build_on_my_way",

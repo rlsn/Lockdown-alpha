@@ -288,8 +288,8 @@ namespace LDProgression
         TArray<uint16>& OutReclaimed);
     // SetNonAttack: Slot's toggle to bNonAttack (the same gate as SetDelivery). To 非攻击, the cards on the slot's skill that
     // require the damage term go back to the library, from the last one that followed (OutReclaimed); back to 攻击 nothing is
-    // reclaimed, and a skill whose cards would then cost more than a full bar is refused (InvalidOption). InvalidRequest for a
-    // slot outside 0..2, SlotLocked for a locked slot, InvalidOption when the slot already holds that toggle.
+    // reclaimed (a cost past the bar folds into cooldown, LDSkillCraft::FoldOverBar). InvalidRequest for a slot outside 0..2,
+    // SlotLocked for a locked slot, InvalidOption when the slot already holds that toggle.
     LOCKDOWN_API ELDGrowthReason ApplySetNonAttack(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         uint8 Slot, bool bNonAttack, const FBuildContext& Context, FLDGrowthBuild& Out, TArray<uint16>& OutReclaimed);
     // Whether the learned skill Active of Build sits in a 非攻击 slot.
@@ -329,14 +329,13 @@ namespace LDProgression
     // card Id on Target would be refused, in this order. Target: CardTargetReason refuses it (Delivery when it is a build card
     // whose crafted host's delivery cannot carry its payload, LDSkillCraft::Fits). On a crafted skill, with every card on it
     // plus this one: MissingTerms (MissingTerms: the ELDSkillClause bits the offending card requires that no card or the
-    // blank provides; Broken: a card already there that this one leaves without its terms, None when it is this card) or Exclusive
-    // (the card shares its exclusive key with ExclusiveWith, or LDSkillCraft::Excludes pairs it with ExclusiveWith: 连珠炮
-    // against 再来一遍 or 天女散花) when LDSkillCraft::Legal refuses the
-    // set; Uncastable when LDSkillCraft::Castable does (the composed momentum cost CostP2 past a full bar, or a health cost
-    // reaching the whole max HP); Overstacked when the composer cannot fold the set (LDSkillCraft::Composes: a flight
-    // factor multiplied past its bounds). Full past the shared capacity. Serial (an owned copy) leaves its place first, so a move or
-    // a re-target counts only once. Reason: what the server returns (None when it Fits).
-    enum class EInstallFit : uint8 { Fits, Target, Delivery, MissingTerms, Exclusive, Uncastable, Overstacked, Full };
+    // blank provides; Broken: a card already there that this one leaves without its terms, None when it is this card) when
+    // LDSkillCraft::Legal refuses the set. Full past the shared capacity. Product decision 2026-12: nothing else refuses a
+    // card whose prerequisites hold: copies of any card stack, any cards share a skill (no exclusive key or exclusion), a
+    // composed cost past the bar folds into cooldown (LDSkillCraft::FoldOverBar; CostP2 reports the cost before the fold), a
+    // health cost is held at LDSkillCraft::MaxCastHealthBp and a stacked term at its domain. Serial (an owned copy) leaves its
+    // place first, so a move or a re-target counts only once. Reason: what the server returns (None when it Fits).
+    enum class EInstallFit : uint8 { Fits, Target, Delivery, MissingTerms, Full };
     struct FInstallCheck
     {
         EInstallFit Fit = EInstallFit::Fits;
@@ -347,15 +346,15 @@ namespace LDProgression
         // The offending card is paid with the skill's momentum cost (梭哈) and the skill costs none (LDSkillCraft::CostsNothing).
         bool bNoCost = false;
         FName Broken;
-        FName ExclusiveWith;
-        // The composed momentum cost with the card on the skill (0 off a skill, or before the cost is reached).
+        // The composed momentum cost with the card on the skill, before the part past the bar folds into cooldown (0 off a
+        // skill, or before the cost is reached).
         int64 CostP2 = 0;
     };
     LOCKDOWN_API FInstallCheck CheckInstall(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         const FLDCardTarget& Target, uint16 Serial = 0);
     // The place a picked card goes when the picker names none: its form's only place, or for a skill card the learned skill it
     // suits best (shared vocabulary with the delivery counts double, with the build cards already there once; ties go to the
-    // skill holding fewer build cards, then Q/W/E order, never a skill where the card is Exclusive with one already there);
+    // skill holding fewer build cards, then Q/W/E order);
     // a Y25 card takes its first element. False when no legal place exists now (a skill card without a learned skill).
     LOCKDOWN_API bool DefaultCardTarget(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         FLDCardTarget& Out);

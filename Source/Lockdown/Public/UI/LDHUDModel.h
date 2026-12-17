@@ -1556,8 +1556,8 @@ namespace LDHUD
     LOCKDOWN_API FString BodyRecipeLine(const FLDDemoContentDefinitions& Content,FName Card,TConstArrayView<FName> Body,
         TConstArrayView<ELDDemoElement> Elements={});
     // A card's face tags, read from its rows: where it goes and its stat point ("技能 · 脑力+1"), at most two attributes that
-    // raise it ("↑技能强度"), and what it costs its skill or caster with the cards it excludes last ("劲+12", "前摇+0.3s",
-    // "互斥:连珠炮").
+    // raise it ("↑技能强度"), and what it costs its skill or caster ("劲+12", "前摇+0.3s"); no card is exclusive (product
+    // decision 2026-12).
     struct FCardQuickTags
     {
         FString PlaceBadge;
@@ -1665,12 +1665,11 @@ namespace LDHUD
     // Card preview: what one build card (an offer's or a library copy) would do on each learned Q/W/E slot, before the player
     // tries. A slot that cannot take it says why: an empty slot, a fixed skill, then the server's install rule
     // (LDProgression::CheckInstall: a delivery that cannot carry its payload, the other target rules, host terms the card
-    // requires and the skill lacks, an exclusive card already there, a cost past the bar, a full workshop). One that can lists
+    // requires and the skill lacks, a full workshop; Exclusive and Momentum are no longer produced). One that can lists
     // the changes ("伤害 45 → 75", "冷却 6s → 7s", "前摇 +0.15s") and the skill's cost once it is on.
     enum class ECraftFit : uint8 { Fits, Empty, Fixed, Delivery, Refused, Terms, Exclusive, Momentum, Full };
     LOCKDOWN_API FString CraftFitText(ECraftFit Fit);
-    // The slot fit of an install check, and its reason line: the missing terms ("缺少元素、位移"), the exclusive card held
-    // ("已装「血契」，同类只能装一张"), the cost past the bar ("装上后劲耗 120，超过劲条 100"), the capacity ("构筑满了 6/6").
+    // The slot fit of an install check, and its reason line: the missing terms ("缺少元素、位移"), the capacity ("构筑满了 6/6").
     LOCKDOWN_API ECraftFit CraftFitOf(const LDProgression::FInstallCheck& Check);
     LOCKDOWN_API FString InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,
         int32 Installed,int32 Capacity);
@@ -1825,11 +1824,13 @@ namespace LDHUD
         FString IconId;
         bool bCurrent=false;
         // Swapping to it: the installed build cards that move over and the ones that go back to the library (one definition
-        // id per copy), as ApplySetDelivery decides (LDSkillCraft::Fits on the new row; past the momentum bar the last
-        // movers go back first).
+        // id per copy), as ApplySetDelivery decides (LDSkillCraft::Fits on the new row, then the cards left missing a term;
+        // a cost past the momentum bar sends none back). OverBarMs: the extra cooldown the kept cards' cost past the bar
+        // becomes there (LDSkillCraft::OverBarMs, 0 at or below the bar).
         TArray<FName> Keep;
         TArray<FName> Back;
-        // "当前", "保留 2 张", "保留 1 张 · 退回 烈焰 ×2".
+        int64 OverBarMs=0;
+        // "当前", "保留 2 张", "保留 1 张 · 退回 烈焰 ×2", "保留 3 张 · 劲耗过条，冷却 +0.3 秒".
         LOCKDOWN_API FString Line(const FLDDemoContentDefinitions* Content) const;
     };
     struct FDeliveryPicker

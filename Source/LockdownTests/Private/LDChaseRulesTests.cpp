@@ -314,8 +314,8 @@ bool FLDChaseBoostPadsTest::RunTest(const FString&)
 }
 
 // 加速带零地编: without an authored final_boost_* the pad stands at the side route's entry, one pickup radius or more past
-// where it leaves the main route and off the main route's reach; authored pads always win; a route pair without a side route
-// places none.
+// where it leaves the main route and at least LDFieldEscort::PadMainClearCm off it (Review2: a fight on the main road never
+// treads on it); authored pads always win; a route pair without a side route places none.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChaseDerivedBoostPadsTest, "Lockdown.Rules.TurfRush.DerivedBoostPads",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDChaseDerivedBoostPadsTest::RunTest(const FString&)
@@ -339,23 +339,24 @@ bool FLDChaseDerivedBoostPadsTest::RunTest(const FString&)
         LDFieldEscort::ForkAlongCm(Routes.Side, Routes.Main, Radius, Fork) && FMath::IsNearlyEqual(Fork, 3000., Radius / 4. + 1.));
     TArray<FVector> Pads;
     bGood &= TestTrue(TEXT("Without an authored pad the pads are derived"), LDFieldEscort::PlanBoostPads({}, {Routes}, Radius, Ground, Pads));
-    bGood &= TestTrue(FString::Printf(TEXT("One pad on the side route's entry (%s)"), Pads.IsEmpty() ? TEXT("-") : *Pads[0].ToString()),
-        Pads.Num() == 1 && FMath::IsNearlyEqual(Pads[0].X, 3000., 1.) && Pads[0].Y < -Radius && Pads[0].Y >= -(Radius + Radius / 4. + 1.)
+    const double Clear = LDFieldEscort::PadMainClearCm;
+    bGood &= TestTrue(FString::Printf(TEXT("One pad on the side route's entry, the main-road clearance off it (%s)"), Pads.IsEmpty() ? TEXT("-") : *Pads[0].ToString()),
+        Pads.Num() == 1 && FMath::IsNearlyEqual(Pads[0].X, 3000., 1.) && Pads[0].Y <= -Clear && Pads[0].Y >= -(Clear + Radius / 4. + 1.)
         && LDFieldEscort::DistanceToPolylineCm(Pads[0], Routes.Side) < 1.
         && LDFieldEscort::ProjectAlongCm(Routes.Side, Pads[0]) >= Fork + Radius - 1.);
     // No walkable ground at the first spots: the next legal ground along the side route.
-    const auto Ledge = [Radius](const FVector& Aim, FVector& Out) { Out = Aim; return Aim.Y < -3. * Radius; };
+    const auto Ledge = [Radius, Clear](const FVector& Aim, FVector& Out) { Out = Aim; return Aim.Y < -(Clear + 2. * Radius); };
     FVector Pad;
     bGood &= TestTrue(TEXT("The pad goes to the first legal ground past the fork"), LDFieldEscort::DeriveBoostPad(Routes, Radius, Ledge, Pad)
-        && Pad.Y < -3. * Radius && Pad.Y >= -(3. * Radius + Radius / 4. + 1.));
+        && Pad.Y < -(Clear + 2. * Radius) && Pad.Y >= -(Clear + 2. * Radius + Radius / 4. + 1.));
     // A side route that leaves the main one inside the turf: its pad waits outside the turf's circle.
     LDFieldEscort::FRoutePair Square;
     Square.Main = {FVector(0, 0, 0), FVector(10000, 0, 0)};
     Square.Side = {FVector(0, 0, 0), FVector(0, -2000, 0), FVector(10000, -2000, 0), FVector(10000, 0, 0)};
     Square.MainCm = LDFieldEscort::PolylineCm(Square.Main);
     Square.SideCm = LDFieldEscort::PolylineCm(Square.Side);
-    bGood &= TestTrue(TEXT("Never inside the turf: the pad stands past its edge"), LDFieldEscort::DeriveBoostPad(Square, Radius, Ground, Pad, 600., 400.)
-        && FMath::IsNearlyZero(Pad.X, 1.) && Pad.Y < -600. && Pad.Y >= -(600. + Radius / 4. + 1.));
+    bGood &= TestTrue(TEXT("Never inside the turf: the pad stands past its edge"), LDFieldEscort::DeriveBoostPad(Square, Radius, Ground, Pad, 1000., 400.)
+        && FMath::IsNearlyZero(Pad.X, 1.) && Pad.Y < -1000. && Pad.Y >= -(1000. + Radius / 4. + 1.));
     // An authored pad wins.
     const TArray<FVector> Authored{FVector(5000, 800, 0)};
     bGood &= TestTrue(TEXT("An authored final_boost_* is kept as placed"), !LDFieldEscort::PlanBoostPads(Authored, {Routes}, Radius, Ground, Pads)
@@ -380,13 +381,15 @@ bool FLDChaseDerivedBoostPadsTest::RunTest(const FString&)
     Short.SideCm = LDFieldEscort::PolylineCm(Short.Side);
     bGood &= TestTrue(TEXT("A 30 m detour (not over 35 m): one pad"), Short.SideCm - Short.MainCm <= Twin
         && LDFieldEscort::PlanBoostPads({}, {Short}, Radius, Ground, Pads, 0., 0., Twin, &Kinds) && Pads.Num() == 1 && Kinds.Num() == 1);
-    // A slope that only zigzags has no straight to put the second pad on.
+    // A slope that only zigzags (beyond the main-road clearance, its way down to the gate inside the gate's clearance) has no
+    // straight to put the second pad on.
     LDFieldEscort::FRoutePair Zigzag = Routes;
-    Zigzag.Side = {FVector(0, 0, 0), FVector(3000, 0, 0)};
-    for (int32 Step = 1; Step <= 35; ++Step) { Zigzag.Side.Add(FVector(3000. + Step * 200., Step % 2 ? -300. : 0., 0.)); }
+    Zigzag.Side = {FVector(0, 0, 0), FVector(3000, 0, 0), FVector(3000, -1000, 0)};
+    for (int32 Step = 1; Step <= 35; ++Step) { Zigzag.Side.Add(FVector(3000. + Step * 200., Step % 2 ? -1300. : -1000., 0.)); }
     Zigzag.Side.Add(FVector(10000, 0, 0));
     Zigzag.SideCm = LDFieldEscort::PolylineCm(Zigzag.Side);
-    bGood &= TestTrue(TEXT("No straight, no second pad"), LDFieldEscort::PlanBoostPads({}, {Zigzag}, Radius, Ground, Pads, 0., 0., Twin) && Pads.Num() == 1);
+    bGood &= TestTrue(TEXT("No straight, no second pad"), Zigzag.SideCm - Zigzag.MainCm > Twin
+        && LDFieldEscort::PlanBoostPads({}, {Zigzag}, Radius, Ground, Pads, 0., 1500., Twin) && Pads.Num() == 1);
     return bGood;
 }
 
@@ -531,6 +534,102 @@ bool FLDChaseThroatRouteTest::RunTest(const FString&)
     for (int32 Index = 0; Index < 4; ++Index) { Bridge.Add(Streets[Index]); }
     TArray<FVector> None;
     bGood &= TestFalse(TEXT("A single bridge: no throat side route"), Bridge.ThroatSide(Routes.Main, ThroatCm, SeparationCm, ExemptCm, None, ForkCm));
+    return bGood;
+}
+
+// Review2 落位门槛: a derived pad stands well off the main road on a flat, smooth seat. The side street leaves the main street
+// (Z 500) north (world -Y), runs 6 m flat, drops 2 m down eight 25 cm treads (stairs on the field navigation) onto a flat lower
+// corridor (Z 300), turns west along the coast and climbs back to the gate. The entry pad slides past the treads onto the
+// corridor, the straight pad stays on the coast: both at least 750 cm off the main road, flat across (under 4.5°) and running
+// along their side route. A stair tilted across the way (L_Demo's derived_boost_0 sat on one at 31°) seats no pad.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChaseBoostPadSeatGatesTest, "Lockdown.Rules.TurfRush.BoostPadSeatGates",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDChaseBoostPadSeatGatesTest::RunTest(const FString&)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    const FLDDemoContentParameters* P = LDChaseRulesTests::Approved(*this, Catalog);
+    if (!P) { return false; }
+    const auto Cm = [](const FLDDemoRational& V) { return V.Denominator > 0 ? double(V.Numerator) / double(V.Denominator) : -1.; };
+    const double Radius = Cm(P->TurfPickupRadiusCm);
+    const double HalfLength = LDFieldEscort::PadHalfLengthOfRadius * Radius, HalfWidth = LDFieldEscort::PadHalfWidthOfRadius * Radius;
+    const auto Rect = [](double X0, double Y0, double X1, double Y1, double Z)
+    { return TArray<FVector>{FVector(X0, Y0, Z), FVector(X1, Y0, Z), FVector(X1, Y1, Z), FVector(X0, Y1, Z)}; };
+    LDFieldEscort::FRouteGrid Slope;
+    Slope.Add(Rect(-10300, 1300, 300, 1700, 500));
+    Slope.Add(Rect(-5500, 700, -5100, 1300, 500));
+    for (int32 Tread = 0; Tread < 8; ++Tread) { Slope.Add(Rect(-5500, 700 - 50 * (Tread + 1), -5100, 700 - 50 * Tread, 500 - 25 * (Tread + 1))); }
+    Slope.Add(Rect(-5500, -1500, -5100, 300, 300));
+    Slope.Add(Rect(-10300, -1500, -5500, -1100, 300));
+    Slope.Add({FVector(-10300, -1100, 300), FVector(-9900, -1100, 300), FVector(-9900, 1300, 500), FVector(-10300, 1300, 500)});
+    const auto OnSlope = [&Slope](const FVector2D& At, double NearZ, double ToleranceCm, double& OutZ) { return Slope.HeightAt(At, NearZ, ToleranceCm, OutZ); };
+    const auto SlopeFoot = [&Slope](const FVector& Aim, FVector& Out)
+    {
+        double Z = 0.;
+        if (!Slope.HeightAt(FVector2D(Aim), Aim.Z, LDFieldEscort::GroundToleranceCm, Z)) { return false; }
+        Out = FVector(Aim.X, Aim.Y, Z);
+        return true;
+    };
+    LDFieldEscort::FRoutePair Routes;
+    Routes.Main = {FVector(0, 1500, 500), FVector(-10000, 1500, 500)};
+    Routes.Side = {FVector(0, 1500, 500), FVector(-5300, 1500, 500), FVector(-5300, 700, 500), FVector(-5300, 300, 300), FVector(-5300, -1300, 300),
+        FVector(-10100, -1300, 300), FVector(-10100, 1300, 500), FVector(-10000, 1500, 500)};
+    Routes.MainCm = LDFieldEscort::PolylineCm(Routes.Main);
+    Routes.SideCm = LDFieldEscort::PolylineCm(Routes.Side);
+    const double StartClear = 300. + Radius, EndClear = 250. + Radius;
+    TArray<FVector> Pads;
+    TArray<uint8> Kinds;
+    bool bGood = TestTrue(TEXT("Two derived pads: the slope's entry and its coast straight"), LDFieldEscort::PlanBoostPads({}, {Routes}, Radius, SlopeFoot, Pads,
+        StartClear, EndClear, Cm(P->Chase.BoostTwinDetourCm), &Kinds) && Pads.Num() == 2 && Kinds.Num() == 2 && Kinds[0] == 0 && Kinds[1] == 1);
+    TArray<LDFieldEscort::FPadSeat> Seats;
+    LDFieldEscort::SeatBoostPads(Pads, Kinds, {Routes}, Radius, OnSlope, true, StartClear, EndClear, Seats);
+    bGood &= TestTrue(TEXT("Both pads are seated"), Seats.Num() == 2 && Seats[0].bFits && Seats[1].bFits);
+    const double FlatCross = FMath::Tan(FMath::DegreesToRadians(4.5)), FlatNormal = FMath::Cos(FMath::DegreesToRadians(4.5));
+    const double AlongRoute = FMath::Cos(FMath::DegreesToRadians(12.));
+    for (int32 Index = 0; Index < Seats.Num(); ++Index)
+    {
+        const LDFieldEscort::FPadSeat& Seat = Seats[Index];
+        const FVector2D Forward = FVector2D(Seat.Forward).GetSafeNormal();
+        const double MainOff = LDFieldEscort::DistanceToPolylineCm(Seat.CentreCm, Routes.Main);
+        bGood &= TestTrue(FString::Printf(TEXT("Pad %d (%s) stands at least 750 cm off the main road (%.0f cm)"), Index, *Seat.CentreCm.ToString(), MainOff),
+            MainOff >= 750.);
+        double MaxCross = 1., MaxStep = 1000.;
+        const bool bOn = LDFieldEscort::FootprintOnGround(Seat.CentreCm, Forward, HalfLength, HalfWidth, OnSlope, nullptr, nullptr, &MaxCross, &MaxStep);
+        bGood &= TestTrue(FString::Printf(TEXT("Pad %d lies flat across its whole footprint (cross grade %.3f, step %.1f cm, normal %s)"), Index, MaxCross,
+                MaxStep, *Seat.Normal.ToString()),
+            bOn && MaxCross < FlatCross && MaxStep <= LDFieldEscort::PadSeatMaxStepCm && Seat.Normal.Z >= FlatNormal);
+        const double Along = LDFieldEscort::ProjectAlongCm(Routes.Side, Seat.CentreCm);
+        const FVector2D Tangent = (FVector2D(LDFieldEscort::PointAlong(Routes.Side, Along + HalfLength))
+            - FVector2D(LDFieldEscort::PointAlong(Routes.Side, Along - HalfLength))).GetSafeNormal();
+        bGood &= TestTrue(FString::Printf(TEXT("Pad %d runs along its side route (fwd %s)"), Index, *Seat.Forward.ToString()),
+            FVector2D::DotProduct(Forward, Tangent) >= AlongRoute);
+    }
+    if (Seats.Num() == 2)
+    {
+        bGood &= TestTrue(FString::Printf(TEXT("The entry pad slid past the treads onto the lower corridor, centred across it (%s)"), *Seats[0].CentreCm.ToString()),
+            Seats[0].CentreCm.Y + HalfLength < 350. && Seats[0].CentreCm.Y > -1100. && FMath::IsNearlyEqual(Seats[0].CentreCm.Z, 300., 1.)
+            && FMath::Abs(Seats[0].CentreCm.X + 5300.) <= 15.);
+        bGood &= TestTrue(FString::Printf(TEXT("The straight pad stays on the coast (%s)"), *Seats[1].CentreCm.ToString()),
+            FMath::IsNearlyEqual(Seats[1].CentreCm.Z, 300., 1.) && FMath::Abs(Seats[1].CentreCm.Y + 1300.) <= 15. && Seats[1].CentreCm.X < -6000.
+            && Seats[1].CentreCm.X > -9500.);
+    }
+    // The treads themselves: steep and stepped, never a seat.
+    double TreadGrade = 0., TreadStep = 0.;
+    const bool bTreads = LDFieldEscort::FootprintOnGround(FVector(-5300, 525, 412), FVector2D(0., -1.), HalfLength, HalfWidth, OnSlope, &TreadGrade, nullptr,
+        nullptr, &TreadStep);
+    bGood &= TestTrue(FString::Printf(TEXT("The treads fail the smooth seat (grade %.2f, step %.1f cm)"), TreadGrade, TreadStep),
+        bTreads && FMath::Abs(TreadGrade) > LDFieldEscort::PadSeatMaxGrade && TreadStep > LDFieldEscort::PadSeatMaxStepCm);
+    // A stair tilted 31° across the way the route runs (rising east while the route runs north).
+    LDFieldEscort::FRouteGrid Tilted;
+    Tilted.Add({FVector(-5500, -1000, 230), FVector(-5100, -1000, 470), FVector(-5100, 1000, 470), FVector(-5500, 1000, 230)});
+    const auto OnTilt = [&Tilted](const FVector2D& At, double NearZ, double ToleranceCm, double& OutZ) { return Tilted.HeightAt(At, NearZ, ToleranceCm, OutZ); };
+    double TiltCross = 0.;
+    const bool bTilt = LDFieldEscort::FootprintOnGround(FVector(-5300, 0, 350), FVector2D(0., -1.), HalfLength, HalfWidth, OnTilt, nullptr, nullptr, &TiltCross);
+    bGood &= TestTrue(FString::Printf(TEXT("A side-tilted stair fails the cross gate (cross grade %.2f)"), TiltCross),
+        bTilt && TiltCross > LDFieldEscort::PadSeatMaxCrossGrade);
+    LDFieldEscort::FPadSeat Tilt;
+    bGood &= TestFalse(TEXT("A route only over the side-tilted stair seats no derived pad"), LDFieldEscort::SeatBoostPad(
+        {FVector(-5300, 1000, 350), FVector(-5300, -1000, 350)}, {FVector(0, 5000, 0), FVector(1, 5000, 0)}, FVector(-5300, 0, 350), Radius, OnTilt,
+        LDFieldEscort::PadSeatSlideOfRadius * Radius, true, {}, 0., 0., Tilt) || Tilt.bFits);
     return bGood;
 }
 

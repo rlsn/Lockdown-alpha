@@ -51,6 +51,13 @@ namespace LDLobbyLine
     }
 }
 
+// The lobby's room address line (Host only). Masked (LDRoomCode::MaskEndpoint) unless bFull; full, it is the endpoint and,
+// when it has one, its room code (「192.168.1.23:7777 · FG-Q91H-819S」).
+namespace LDRoomAddress
+{
+    LOCKDOWN_API FString Shown(const FString& Endpoint, bool bFull);
+}
+
 // UE reloads the frontend map after a failed join or host, so the typed endpoint, the open page and the attempt
 // outcome must outlive the root widget. Held by the GameInstance for this process only; never written to disk.
 UCLASS()
@@ -59,7 +66,8 @@ class ULDStartPageDraft : public UGameInstanceSubsystem
     GENERATED_BODY()
 public:
     FString Address, Port, Endpoint, Notice, SeenConnection;
-    // The AI opponents the start page's 我开房 asks for (the lobby's range, 0..MaxOpponents).
+    // The AI opponents a room the start page's 创建房间 opens starts with (no start-page stepper; the Host changes them in
+    // the lobby, 0..MaxOpponents).
     int32 AICount = 3;
     ELDFrontendAttempt Attempt = ELDFrontendAttempt::None;
     // The attempt Notice reports, so the start page shows it on that card; None shows it under the page.
@@ -150,12 +158,6 @@ private:
     UPROPERTY() TObjectPtr<UEditableTextBox> AddressBox;
     // Never shown: the join port stays the default unless the typed address names one (host:port). Probes set it.
     UPROPERTY() TObjectPtr<UEditableTextBox> PortBox;
-    // The start page's AI stepper (− count +).
-    UPROPERTY() TObjectPtr<ULDCommandButton> StartAIFewer;
-    UPROPERTY() TObjectPtr<ULDCommandButton> StartAIMore;
-    UPROPERTY() TObjectPtr<UTextBlock> StartAIFigure;
-    UPROPERTY() TObjectPtr<UWidget> StartAIRow;
-    void StepStartAI(int32 Delta);
     UPROPERTY() TObjectPtr<ULDCommandButton> StartButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> HostButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> JoinButton;
@@ -189,6 +191,10 @@ private:
     double SeatCardAt[8]={};
     UPROPERTY() TObjectPtr<UHorizontalBox> RoomAddressRow;
     UPROPERTY() TObjectPtr<UTextBlock> RoomAddressLabel;
+    // The eye between the address and 复制: closed (slashed) shows the masked address, open shows the full IP:Port and the
+    // room code (LDRoomAddress::Shown). Masked again whenever the room is left or its address changes.
+    UPROPERTY() TObjectPtr<ULDCommandButton> ToggleShowAddressButton;
+    bool bShowFullRoomAddress = false;
     UPROPERTY() TObjectPtr<ULDCommandButton> CopyAddressButton;
     UPROPERTY() TObjectPtr<UCanvasPanel> LobbyStage;
     UPROPERTY() TObjectPtr<ULDCommandButton> AIFewerButton;

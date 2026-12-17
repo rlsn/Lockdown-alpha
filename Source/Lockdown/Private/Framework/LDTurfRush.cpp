@@ -340,7 +340,10 @@ bool FLDTurfRush::BurnLife(const FGuid& Contender, int64 ExtraMs, int64 AtMs)
 {
     FLDEmblem* Row = FindCarriedMutable(Contender);
     if (!Row) { return false; }
-    if (ExtraMs > 0) { Row->ExpireAtMs = FMath::Max(AtMs, Row->ExpireAtMs - ExtraMs); }
+    // 交章读条停表: Step already held the life still over a read that ran through to AtMs; overheat burns none of it.
+    const FLDTurfDelivery* Channel = Deliveries.Find(Contender);
+    const bool bReading = Channel && !Channel->bLeftGate && Channel->StartedAtMs < AtMs;
+    if (ExtraMs > 0 && !bReading) { Row->ExpireAtMs = FMath::Max(AtMs, Row->ExpireAtMs - ExtraMs); }
     return true;
 }
 
@@ -396,6 +399,16 @@ void FLDTurfRush::Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEv
     Event.Gate = Channel.Gate;
 }
 
+bool FLDTurfRush::ReadsOn(const FGuid& Contender, const TArray<FLDTurfBodySample>& Bodies) const
+{
+    const FLDTurfDelivery* Channel = Deliveries.Find(Contender);
+    const FLDTurfBodySample* Reader = Bodies.FindByPredicate([&Contender](const FLDTurfBodySample& Each) { return Each.Contender == Contender; });
+    if (!Channel || Channel->bLeftGate || !Reader || !Reader->bAlive) { return false; }
+    // The gate the delivery pass sees him in (the first containing his foot), as Step's channel rule does.
+    const FLDTurfGate* Inside = Gates.FindByPredicate([Reader](const FLDTurfGate& Each) { return Each.Contains(Reader->FootCm); });
+    return Inside && Inside->Id == Channel->Gate;
+}
+
 bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArray<FLDTurfEvent>& Out, TArray<FGuid>& Reached,
     FString& Error)
 {
@@ -404,6 +417,17 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
     {
         Error = TEXT("Turf Rush is not active.");
         return false;
+    }
+    // 交章读条停表: a carrier whose read ran through the time since the last boundary (held by a rival or not) kept his
+    // emblem's life still over it; a read that ends now (he left the gate, a stun broke it) lets the rest run on from here.
+    const int64 SinceMs = LastStepAtMs < 0 ? 0 : FMath::Max<int64>(0, AtMs - LastStepAtMs);
+    LastStepAtMs = AtMs;
+    FrozenMs = 0;
+    for (FLDEmblem& Row : Emblems)
+    {
+        if (SinceMs <= 0 || !Row.IsCarried() || !ReadsOn(Row.Carrier, Bodies)) { continue; }
+        Row.ExpireAtMs = Row.ExpireAtMs > MAX_int64 - SinceMs ? MAX_int64 : Row.ExpireAtMs + SinceMs;
+        FrozenMs = SinceMs;
     }
     // Expiries first: an emblem at the end of its life is gone, carried or not, before anyone picks it up or delivers it
     // at that instant.

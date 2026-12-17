@@ -1096,7 +1096,7 @@ class DemoContentImport(unittest.TestCase):
                          {"op": "low_hp_amp", "ratio": r(0.06)}]))
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
                          [1, 311, 318, 321, 322])
-        # A timed self buff may carry stats; host terms and an exclusive key on a build card.
+        # A timed self buff may carry stats; host terms on a build card.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
 
         def terms(change_row):
@@ -1104,7 +1104,7 @@ class DemoContentImport(unittest.TestCase):
                 build([{"op": "self_buff", "duration": sec(4), "stats": {"AttackSpeedBonusRatio": r(0.3)}}])(data)
                 change_row(next(row for row in data["cards"] if row["id"] == "build_blaze"))
             return change
-        self.edit(terms(lambda row: row.update(requires=["damage", "displace"], exclusive="pay")))
+        self.edit(terms(lambda row: row.update(requires=["damage", "displace"])))
         self.assertEqual(demo.compile_content(self.root).catalog.definition("build_blaze")["effects"][0]["opcode"], 177)
         for change_row, code in ((lambda row: row.update(requires=["damage", "damage"]), "InvalidReference"),
                                  (lambda row: row.update(requires=["tether"]), "UnknownEnum")):

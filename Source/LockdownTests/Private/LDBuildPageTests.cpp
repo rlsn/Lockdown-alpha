@@ -1085,32 +1085,6 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
                 &&Sent.Last().Kind==ELDBuildCommandKind::InstallCard&&Sent.Last().ReplacingSerial!=0);
             Answer();
         }
-        // Review A: an exclusive card replaces the one it excludes on a skill (when the catalog has such a pair Q carries).
-        const FName QActive=View.Actives[0].DefinitionId;
-        const FLDGrowthBuild Shape=LDProgression::BuildFromView(Content,PageFixtureView(Content));
-        bool bTested=false;
-        for(const FLDDemoCardDefinition& A:Content.Cards)
-        {
-            if(bTested||A.Form!=ELDCardForm::Build||A.ExclusiveKey.IsNone()){continue;}
-            const FLDDemoCardDefinition* B=Content.Cards.FindByPredicate([&A](const FLDDemoCardDefinition& Each)
-                {return &Each!=&A&&Each.Form==ELDCardForm::Build&&Each.ExclusiveKey==A.ExclusiveKey;});
-            FLDCardTarget OnQ;OnQ.Kind=ELDCardTargetKind::Skill;OnQ.Active=QActive;
-            OnQ.Element=A.ChooseElements.IsEmpty()?ELDDemoElement::None:A.ChooseElements[0];
-            if(!B||LDProgression::CheckInstall(Content,Shape,FName(*A.Id),OnQ).Reason!=ELDGrowthReason::None){continue;}
-            // B alone must fit Q too: then only A stands in its way.
-            FLDCardTarget BOnQ=OnQ;BOnQ.Element=B->ChooseElements.IsEmpty()?ELDDemoElement::None:B->ChooseElements[0];
-            if(LDProgression::CheckInstall(Content,Shape,FName(*B->Id),BOnQ).Reason!=ELDGrowthReason::None){continue;}
-            FLDProgressionView Exclusive=PageFixtureView(Content);
-            FLDCardInstanceView& Held=Exclusive.Cards.AddDefaulted_GetRef();Held.Serial=300;Held.DefinitionId=FName(*A.Id);
-            Held.Target.Kind=ELDCardTargetKind::Skill;Held.Target.Active=QActive;Held.Target.Element=OnQ.Element;
-            FLDCardInstanceView& Stored=Exclusive.Cards.AddDefaulted_GetRef();Stored.Serial=301;Stored.DefinitionId=FName(*B->Id);
-            const FName Key=LDHUD::CardKey(Stored.DefinitionId,Stored.Serial);
-            const TArray<LDHUD::FCardDrop> Replaces=LDHUD::ColumnReplaceDrops(Key,LDHUD::EStorageColumn::SlotQ,Exclusive,&Content);
-            bTested=true;
-            TestTrue(FString::Printf(TEXT("%s replaces the %s it excludes on Q"),*B->Id,*A.Id),Replaces.ContainsByPredicate([](const LDHUD::FCardDrop& Drop)
-                {return LDHUD::CardSerial(Drop.Replacing)==300;}));
-        }
-        if(!bTested){AddInfo(TEXT("No exclusive build-card pair fits Q in this catalog; the exclusive replace case was not exercised."));}
     }
     return true;
 }

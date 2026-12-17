@@ -393,15 +393,15 @@ bool FLDSkillCraftChargeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A charged knockback pushes further"), Push && ChargedKnock
         && FMath::IsNearlyEqual(Cm(ChargedKnock->DistanceCm), Cm(Push->DistanceCm) * Grow, 0.01));
 
-    // 限 1: a second copy on the same skill is refused (the charge key is exclusive).
+    // Product decision 2026-12: copies stack, a second charge on the same skill is legal.
     const FLDDemoAbilityDefinition* GroundHost = nullptr;
     if (Content->FindAbilityByName(Ground, GroundHost, Error) && GroundHost)
     {
         int32 Offending = INDEX_NONE;
         const FLDDemoAbilityValues* Base = Content->FindValues(*GroundHost, Level);
         TestTrue(TEXT("One charge is legal"), Base && LDSkillCraft::Legal(GroundHost->Target.Mode, *Base, {Card}, Offending));
-        TestTrue(TEXT("A second charge is refused"), Base && !LDSkillCraft::Legal(GroundHost->Target.Mode, *Base, {Card, Card}, Offending)
-            && Offending == 1);
+        TestTrue(TEXT("A second charge is legal too"), Base && LDSkillCraft::Legal(GroundHost->Target.Mode, *Base, {Card, Card}, Offending)
+            && Offending == INDEX_NONE);
     }
     return true;
 }
@@ -607,7 +607,12 @@ bool FLDSkillCraftLibraryMergeTest::RunTest(const FString& Parameters)
     OtherRhythm[0].Count = 3;
     OtherRhythm[2].IntervalMs = 1000;
     TestTrue(TEXT("One area composes"), LDSkillCraft::AddCopy(Ground, FireArea(), Odd, OddWindup, Error));
-    TestFalse(TEXT("An area of another rhythm is refused"), LDSkillCraft::AddCopy(Ground, OtherRhythm, Odd, OddWindup, Error));
+    // Product decision 2026-12: an area of another rhythm composes; the merged area beats at the faster interval.
+    TestTrue(TEXT("An area of another rhythm composes"), LDSkillCraft::AddCopy(Ground, OtherRhythm, Odd, OddWindup, Error));
+    const FLDDemoEffectDefinition* OddZone = Find(Odd, ELDDemoEffectOp::Zone);
+    const FLDDemoEffectDefinition* OddBurn = Find(Odd, ELDDemoEffectOp::ZoneBurn);
+    TestTrue(TEXT("and beats at the faster interval"), OddZone && OddBurn && OddZone->IntervalMs == FireArea()[0].IntervalMs
+        && OddZone->IntervalMs < 1000 && OddBurn->IntervalMs == 500);
 
     // Survival: shields and heals add, the shield keeps its longest life; a cleanse is present once.
     TArray<FLDDemoEffectDefinition> LongGuard = Guard();
@@ -771,8 +776,8 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// The install rule's castability answer: the compiled momentum cost of a crafted skill (blank + craft_cost) against the
-// bar, or the health an hp_cost skill pays.
+// The install rule's cost answer: the compiled momentum cost of a crafted skill (blank + craft_cost), what the release pays
+// of it from the bar (the rest folds into cooldown), the health cap of an hp_cost skill and the per-cast flight cap.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftCastableTest, "Lockdown.Rules.SkillCraft.Castable",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -804,20 +809,65 @@ bool FLDSkillCraftCastableTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Every build copy adds its craft cost"), LDSkillCraft::Castable(Blank, {&Build, &Build}, 10000, Cost) && Cost == 5000);
     const TArray<const FLDDemoCardDefinition*> Seven{&Build, &Build, &Build, &Build, &Build, &Build, &Build};
     TestTrue(TEXT("A cost equal to the bar is castable"), LDSkillCraft::Castable(Blank, Seven, 10000, Cost) && Cost == 10000);
-    TestFalse(TEXT("A cost over the bar is not castable"), LDSkillCraft::Castable(Blank, Seven, 9999, Cost));
-    TArray<const FLDDemoCardDefinition*> Paid = Seven;
-    Paid.Append({&Build, &Build, &Build, &Blood});
-    TestTrue(TEXT("A skill paid in health is castable over the bar while the health stays below max HP"),
-        LDSkillCraft::Castable(Blank, Paid, 10000, Cost) && Cost == 13000);
+    // Product decision 2026-12: past the bar the skill still installs; the release pays the bar and the rest is cooldown.
+    int64 Paid = 0;
+    TestTrue(TEXT("A cost over the bar is castable from a full bar"), LDSkillCraft::Castable(Blank, Seven, 9999, Cost, 10000, &Paid)
+        && Cost == 10000 && Paid == 9999);
+    TArray<const FLDDemoCardDefinition*> Bled = Seven;
+    Bled.Append({&Build, &Build, &Build, &Blood});
+    TestTrue(TEXT("A skill paid in health is castable over the bar"), LDSkillCraft::Castable(Blank, Bled, 10000, Cost) && Cost == 13000);
     FLDDemoAbilityValues Dear;
     Dear.MomentumCostP2 = 30000;
-    TestFalse(TEXT("A health cost of the whole max HP is not castable"), LDSkillCraft::Castable(Dear, {&Blood}, 100000, Cost));
+    TestTrue(TEXT("A health cost past the whole max HP still installs (the release holds it, CastHealthCostP2)"),
+        LDSkillCraft::Castable(Dear, {&Blood}, 100000, Cost));
     TestFalse(TEXT("A negative craft cost is refused"), LDSkillCraft::Castable(Blank, {&Refund}, 10000, Cost));
     TestFalse(TEXT("A missing card is refused"), LDSkillCraft::Castable(Blank, {nullptr}, 10000, Cost));
+
+    // The one over-bar formula: the part past the bar becomes cooldown at the 分期 rate (LDMilestones::InstallmentMs).
+    FLDDemoMilestoneParameters Milestone;
+    Milestone.InstallmentMsPerMomentum = 150;
+    TestEqual(TEXT("At the bar nothing folds"), LDSkillCraft::OverBarMs(10000, 10000, Milestone), int64(0));
+    TestEqual(TEXT("30 momentum past the bar is 4.5 s"), LDSkillCraft::OverBarMs(13000, 10000, Milestone), int64(4500));
+    FLDDemoAbilityValues Over;
+    Over.MomentumCostP2 = 13000;
+    Over.CooldownMs = 2000;
+    LDSkillCraft::FoldOverBar(Over, 10000, Milestone);
+    TestTrue(TEXT("The fold pays the bar and adds the excess as cooldown"), Over.MomentumCostP2 == 10000 && Over.CooldownMs == 6500);
+    FLDDemoAbilityValues Under;
+    Under.MomentumCostP2 = 9000;
+    Under.CooldownMs = 2000;
+    LDSkillCraft::FoldOverBar(Under, 10000, Milestone);
+    TestTrue(TEXT("Under the bar the fold changes nothing"), Under.MomentumCostP2 == 9000 && Under.CooldownMs == 2000);
+
+    // 血契: the health one release pays, held at 90% of max health (with the craft_cost health it binds).
+    TestEqual(TEXT("One copy pays 0.4% of max HP per momentum"), LDSkillCraft::CastHealthCostP2(100000, 40, 3000, 0), int64(12000));
+    TestEqual(TEXT("Stacked copies hold at 90% of max HP"), LDSkillCraft::CastHealthCostP2(100000, 400, 10000, 0),
+        int64(100000 * LDSkillCraft::MaxCastHealthBp / 10000));
+    TestEqual(TEXT("Bound health shares the 90%"), LDSkillCraft::CastHealthCostP2(100000, 400, 10000, 2000), int64(70000));
+    // Never refused for health: the cost is held to the health past one whole point the body has left.
+    TestEqual(TEXT("At 30% health the cast pays all but 1 HP"), LDSkillCraft::CastHealthCostP2(100000, 400, 10000, 0, 30000),
+        int64(30000 - LDSkillCraft::MinCastHealthLeftP2));
+    TestEqual(TEXT("A cost below what is left is paid whole"), LDSkillCraft::CastHealthCostP2(100000, 40, 3000, 0, 30000), int64(12000));
+    TestEqual(TEXT("At 1 HP it casts for free"), LDSkillCraft::CastHealthCostP2(100000, 40, 3000, 0, LDSkillCraft::MinCastHealthLeftP2),
+        int64(0));
+
+    // The anti-crash cap: repeats x barrage shots x fanned flights of one cast stay within MaxProjectilesPerCast.
+    TestEqual(TEXT("Repeats beside a 4-shot barrage keep (1 + repeats) x 4 within the cap"), LDSkillCraft::CastRepeats(20, 4),
+        LDSkillCraft::MaxProjectilesPerCast / 4 - 1);
+    TestEqual(TEXT("A plain repeat count stays"), LDSkillCraft::CastRepeats(2, 4), 2);
+    const int32 Cap = LDSkillCraft::CastFlightCap(2, 4);
+    TestTrue(TEXT("Each release of a 3 x 4 cast fans at most 4 flights"), Cap == LDSkillCraft::MaxProjectilesPerCast / 12
+        && 3 * 4 * Cap <= LDSkillCraft::MaxProjectilesPerCast);
+    FLDDemoAbilityValues Fanned;
+    FLDDemoEffectDefinition& Fan = Fanned.Effects.Add_GetRef(Row(ELDDemoEffectOp::ProjectileFan));
+    Fan.Count = 9;
+    LDSkillCraft::CapFan(Fanned, Cap);
+    TestEqual(TEXT("The fan narrows to the cap"), Fanned.Effects[0].Count, Cap);
     return true;
 }
 
-// A build card offer only draws cards that some crafted slot can still pay for once the card is added.
+// Product decision 2026-12: a cost past the bar folds into cooldown, so a build card stays on offer however many copies its
+// skill already holds (the offer reads CheckInstall, the capacity aside).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftOfferCastableTest, "Lockdown.Rules.SkillCraft.OfferCastable",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -840,17 +890,22 @@ bool FLDSkillCraftOfferCastableTest::RunTest(const FString& Parameters)
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
     Build.Actives = {{Ground, 0}};
     TestTrue(TEXT("With room on the bar the card can be offered"), LDProgression::HasValidSkillHost(Content, Build, Id));
-    // Install copies until one more would leave the skill unable to be released from a full bar.
-    for (int32 Copies = 0; Copies < 64 && LDProgression::HasValidSkillHost(Content, Build, Id); ++Copies)
+    // Copies until the skill costs well past a full bar.
+    int64 CostP2 = 0;
+    const FLDDemoAbilityDefinition* Host = Content.Abilities.FindByPredicate([Ground](const FLDDemoAbilityDefinition& Row) { return FName(*Row.Id) == Ground; });
+    TArray<const FLDDemoCardDefinition*> Held;
+    for (int32 Copies = 0; Copies < 64 && Host && CostP2 <= 2 * Content.Parameters.Momentum.MaxP2; ++Copies)
     {
         FLDCardInstance& Copy = Build.Cards.AddDefaulted_GetRef();
         Copy.Serial = uint16(Copies + 1);
         Copy.Id = Id;
         Copy.Target.Kind = ELDCardTargetKind::Skill;
         Copy.Target.Active = Ground;
+        Held.Add(Costly);
+        LDSkillCraft::Castable(Host->Values, Held, Content.Parameters.Momentum.MaxP2, CostP2);
     }
-    TestFalse(TEXT("When every fitting slot is too expensive for one more copy the card is not offered"),
-        LDProgression::HasValidSkillHost(Content, Build, Id));
+    TestTrue(TEXT("The stacked skill costs past the bar"), CostP2 > Content.Parameters.Momentum.MaxP2);
+    TestTrue(TEXT("and the card is still offered (a further copy folds into cooldown)"), LDProgression::HasValidSkillHost(Content, Build, Id));
     return true;
 }
 
@@ -1144,15 +1199,17 @@ bool FLDSkillCraftAtomsTest::RunTest(const FString& Parameters)
     int64 WholeWindup = 0;
     FLDDemoEffectDefinition Ruin = Bound;
     Ruin.RatioBp = 6000;
-    TestFalse(TEXT("Bound health never reaches the whole of it"), LDSkillCraft::AddCopy(Self, {Ruin}, Whole, WholeWindup, Error)
-        && LDSkillCraft::AddCopy(Self, {Ruin}, Whole, WholeWindup, Error));
+    const FLDDemoEffectDefinition* R = nullptr;
+    TestTrue(TEXT("Stacked bound health is held at 90% of max health instead of refusing the copy"),
+        LDSkillCraft::AddCopy(Self, {Top, Ruin}, Whole, WholeWindup, Error) && LDSkillCraft::AddCopy(Self, {Top, Ruin}, Whole, WholeWindup, Error)
+        && (R = Find(Whole, ELDDemoEffectOp::CraftCost)) != nullptr && R->RatioBp == LDSkillCraft::MaxCastHealthBp);
 
     const FLDDemoCardDefinition Pact = Card({Ruin});
     const TArray<const FLDDemoCardDefinition*> OnePact = {&Pact}, TwoPacts = {&Pact, &Pact};
     FLDDemoAbilityValues Blank;
     int64 BlankCost = 0;
     TestTrue(TEXT("One copy of bound health installs"), LDSkillCraft::Castable(Blank, OnePact, 10000, BlankCost));
-    TestFalse(TEXT("Bound health that reaches the whole of it never installs"), LDSkillCraft::Castable(Blank, TwoPacts, 10000, BlankCost));
+    TestTrue(TEXT("Two copies install too (the release holds the health)"), LDSkillCraft::Castable(Blank, TwoPacts, 10000, BlankCost));
 
     // hp_damage: 5% of 2000 max HP and 10% of 800 current HP; a monster takes at most the cap.
     TestEqual(TEXT("A contender takes both shares"), LDSkillCraft::PercentHealthP2(200000, 80000, 500, 1000, true, 5000), int64(18000));
@@ -1233,8 +1290,8 @@ bool FLDSkillCraftCrowdProtectionTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// Build card host terms: a card's requirements come from its blank or any card on the skill (itself included); an exclusive
-// key holds one card per skill.
+// Build card host terms: a card's requirements come from its blank or any card on the skill (itself included); copies and
+// cards of one kind stack (product decision 2026-12: no exclusive key).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRequiresTest, "Lockdown.Rules.SkillCraft.Requires",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1243,44 +1300,42 @@ bool FLDSkillCraftRequiresTest::RunTest(const FString& Parameters)
     using namespace LDSkillCraftTestDetail;
     const ELDDemoTargetMode Ground = ELDDemoTargetMode::GroundPoint;
     const auto Bit = [](ELDSkillClause Clause) { return uint16(1u << uint8(Clause)); };
-    const auto MakeCard = [](TArray<FLDDemoEffectDefinition> Effects, uint16 Requires, FName Key)
+    const auto MakeCard = [](TArray<FLDDemoEffectDefinition> Effects, uint16 Requires)
     {
         FLDDemoCardDefinition Out;
         Out.Form = ELDCardForm::Build;
         Out.Effects = MoveTemp(Effects);
         Out.RequiresMask = Requires;
-        Out.ExclusiveKey = Key;
         return Out;
     };
     const FLDDemoAbilityValues Face = Blank();
     TestEqual(TEXT("A blank provides damage"), LDSkillCraft::Clauses(Ground, Face.Effects), Bit(ELDSkillClause::Damage));
     TestTrue(TEXT("A flight provides the projectile term"),
         (LDSkillCraft::Clauses(ELDDemoTargetMode::DirectionProjectile, {}) & Bit(ELDSkillClause::Projectile)) != 0);
-    const FLDDemoCardDefinition Amp = MakeCard({Row(ELDDemoEffectOp::Wet)}, Bit(ELDSkillClause::Displace), NAME_None);
-    const FLDDemoCardDefinition Push = MakeCard(Heavy(), 0, NAME_None);
-    const FLDDemoCardDefinition Hybrid = MakeCard(Heavy(), Bit(ELDSkillClause::Displace), NAME_None);
-    const FLDDemoCardDefinition OnDamage = MakeCard({Row(ELDDemoEffectOp::Wet)}, Bit(ELDSkillClause::Damage), NAME_None);
+    const FLDDemoCardDefinition Amp = MakeCard({Row(ELDDemoEffectOp::Wet)}, Bit(ELDSkillClause::Displace));
+    const FLDDemoCardDefinition Push = MakeCard(Heavy(), 0);
+    const FLDDemoCardDefinition Hybrid = MakeCard(Heavy(), Bit(ELDSkillClause::Displace));
+    const FLDDemoCardDefinition OnDamage = MakeCard({Row(ELDDemoEffectOp::Wet)}, Bit(ELDSkillClause::Damage));
     int32 Offending = INDEX_NONE;
     TestFalse(TEXT("A modifier without its term is refused"), LDSkillCraft::Legal(Ground, Face, {&Amp}, Offending));
     TestEqual(TEXT("and named"), Offending, 0);
     TestTrue(TEXT("Another card provides the term"), LDSkillCraft::Legal(Ground, Face, {&Push, &Amp}, Offending));
     TestTrue(TEXT("A hybrid card provides its own term"), LDSkillCraft::Legal(Ground, Face, {&Hybrid}, Offending));
     TestTrue(TEXT("The blank's terms count"), LDSkillCraft::Legal(Ground, Face, {&OnDamage}, Offending));
-    const FLDDemoCardDefinition Pay = MakeCard(Frost(), 0, FName(TEXT("pay"))), Other = MakeCard(Blaze(), 0, FName(TEXT("pay")));
-    TestTrue(TEXT("One card of a key is legal"), LDSkillCraft::Legal(Ground, Face, {&Pay}, Offending));
-    TestFalse(TEXT("Two cards of a key are not"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Other}, Offending));
-    TestEqual(TEXT("the newer one is named"), Offending, 1);
-    TestFalse(TEXT("A card of its own key is one per skill"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Pay}, Offending));
+    const FLDDemoCardDefinition Pay = MakeCard(Frost(), 0), Other = MakeCard(Blaze(), 0);
+    TestTrue(TEXT("Two cards of one kind share a skill"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Other}, Offending));
+    TestTrue(TEXT("Copies of one card stack"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Pay, &Pay}, Offending)
+        && Offending == INDEX_NONE);
     // double_stall keeps one more of whatever the skill leaves on the field: a ground mark counts as well as a creation.
-    const FLDDemoCardDefinition Stall = MakeCard({Row(ELDDemoEffectOp::DoubleStall)}, Bit(ELDSkillClause::Zone), NAME_None);
-    const FLDDemoCardDefinition Mark = MakeCard({Row(ELDDemoEffectOp::GroundMark)}, 0, NAME_None);
-    const FLDDemoCardDefinition Sack = MakeCard({Row(ELDDemoEffectOp::Bag)}, 0, NAME_None);
+    const FLDDemoCardDefinition Stall = MakeCard({Row(ELDDemoEffectOp::DoubleStall)}, Bit(ELDSkillClause::Zone));
+    const FLDDemoCardDefinition Mark = MakeCard({Row(ELDDemoEffectOp::GroundMark)}, 0);
+    const FLDDemoCardDefinition Sack = MakeCard({Row(ELDDemoEffectOp::Bag)}, 0);
     TestFalse(TEXT("A field keeper needs something left on the field"), LDSkillCraft::Legal(Ground, Face, {&Stall}, Offending));
     TestTrue(TEXT("A ground mark is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Mark, &Stall}, Offending));
     TestTrue(TEXT("A creation is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Sack, &Stall}, Offending));
     // A leap is its caster's own move as a dash is (a shove rides it), and a ground mark gives the element term.
-    const FLDDemoCardDefinition Leap = MakeCard({Row(ELDDemoEffectOp::Leap)}, 0, NAME_None);
-    const FLDDemoCardDefinition Shove = MakeCard({Row(ELDDemoEffectOp::BulkShove)}, Bit(ELDSkillClause::SelfMove), NAME_None);
+    const FLDDemoCardDefinition Leap = MakeCard({Row(ELDDemoEffectOp::Leap)}, 0);
+    const FLDDemoCardDefinition Shove = MakeCard({Row(ELDDemoEffectOp::BulkShove)}, Bit(ELDSkillClause::SelfMove));
     TestFalse(TEXT("A shove needs its caster's own move"), LDSkillCraft::Legal(Ground, Face, {&Shove}, Offending));
     TestTrue(TEXT("A leap is its caster's own move"), LDSkillCraft::Legal(Ground, Face, {&Leap, &Shove}, Offending));
     TestTrue(TEXT("A ground mark gives the element term"), (LDSkillCraft::Clauses(Ground, Mark.Effects) & Bit(ELDSkillClause::Element)) != 0);
@@ -2174,12 +2229,13 @@ bool FLDSkillCraftBodyRecipeTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// 连珠炮 against 再来一遍 and 天女散花: a hard install gate both ways (Legal, CheckInstall's Exclusive), and the default target of a
-// pick (DefaultCardTarget) skips the skill holding the other card. Playtest 0.17.0: two 再来一遍 on craft_q_self still took 连珠炮.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftBarrageExclusionTest, "Lockdown.Rules.SkillCraft.BarrageExclusion",
+// Product decision 2026-12: 连珠炮 shares a skill with 再来一遍, 天女散花 and a fanning recipe (two 地雷), in any order: the
+// server, the workshop reason and the pick's default place take them, a delivery change keeps them, and the compile fires the
+// barrage beside them (every shot fans, 再来一遍 replays the whole barrage) within LDSkillCraft::MaxProjectilesPerCast.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftBarrageCombosTest, "Lockdown.Rules.SkillCraft.BarrageCombos",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FLDSkillCraftBarrageExclusionTest::RunTest(const FString& Parameters)
+bool FLDSkillCraftBarrageCombosTest::RunTest(const FString& Parameters)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
@@ -2195,19 +2251,14 @@ bool FLDSkillCraftBarrageExclusionTest::RunTest(const FString& Parameters)
         && Content->FindAbilityByName(FlightQ, FlightHost, Error) && Rapid && Encore && Fan && SelfHost && FlightHost))
     { return false; }
     bool bGood = true;
-    bGood &= TestTrue(TEXT("连珠炮 excludes 再来一遍 and 天女散花 both ways"), LDSkillCraft::Excludes(*Rapid, *Encore)
-        && LDSkillCraft::Excludes(*Encore, *Rapid) && LDSkillCraft::Excludes(*Rapid, *Fan) && LDSkillCraft::Excludes(*Fan, *Rapid));
-    bGood &= TestTrue(TEXT("Copies and a repeat beside a fan exclude nothing"), !LDSkillCraft::Excludes(*Rapid, *Rapid)
-        && !LDSkillCraft::Excludes(*Encore, *Encore) && !LDSkillCraft::Excludes(*Encore, *Fan));
-    const auto LegalOn = [](const FLDDemoAbilityDefinition& Host, TArray<const FLDDemoCardDefinition*> Cards, int32& Offending)
-    { return LDSkillCraft::Legal(Host.Target.Mode, Host.Values, Cards, Offending); };
-    int32 Offending = INDEX_NONE;
-    bGood &= TestTrue(TEXT("Alone each card is legal"), LegalOn(*SelfHost, {Rapid}, Offending) && LegalOn(*SelfHost, {Encore, Encore}, Offending)
-        && LegalOn(*FlightHost, {Fan}, Offending) && LegalOn(*FlightHost, {Encore, Fan}, Offending));
-    bGood &= TestTrue(TEXT("连珠炮 after two 再来一遍 offends"), !LegalOn(*SelfHost, {Encore, Encore, Rapid}, Offending) && Offending == 2);
-    bGood &= TestTrue(TEXT("再来一遍 after 连珠炮 offends"), !LegalOn(*SelfHost, {Rapid, Encore}, Offending) && Offending == 1);
-    bGood &= TestTrue(TEXT("连珠炮 after 天女散花 offends"), !LegalOn(*FlightHost, {Fan, Rapid}, Offending) && Offending == 1);
-    bGood &= TestTrue(TEXT("天女散花 after 连珠炮 offends"), !LegalOn(*FlightHost, {Rapid, Fan}, Offending) && Offending == 1);
+    const auto LegalOn = [](const FLDDemoAbilityDefinition& Host, TArray<const FLDDemoCardDefinition*> Cards)
+    {
+        int32 Offending = INDEX_NONE;
+        return LDSkillCraft::Legal(Host.Target.Mode, Host.Values, Cards, Offending) && Offending == INDEX_NONE;
+    };
+    bGood &= TestTrue(TEXT("连珠炮 beside 再来一遍 and 天女散花 is legal in any order"), LegalOn(*SelfHost, {Encore, Encore, Rapid})
+        && LegalOn(*SelfHost, {Rapid, Encore}) && LegalOn(*FlightHost, {Fan, Rapid}) && LegalOn(*FlightHost, {Rapid, Fan})
+        && LegalOn(*FlightHost, {Rapid, Encore, Fan}));
 
     FLDGrowthBuild Build = LDProgression::StartBuild(Definitions);
     Build.Actives = {{SelfQ, 0}};
@@ -2226,94 +2277,103 @@ bool FLDSkillCraftBarrageExclusionTest::RunTest(const FString& Parameters)
         Target.Active = Active;
         return Target;
     };
+    const auto Takes = [](const LDProgression::FInstallCheck& Check)
+    { return Check.Fit == LDProgression::EInstallFit::Fits && Check.Reason == ELDGrowthReason::None; };
     FLDGrowthBuild Encored = Build;
     Own(Encored, EncoreId, SelfQ);
     Own(Encored, EncoreId, SelfQ);
     const uint16 Stored = Own(Encored, RapidId, NAME_None);
-    const LDProgression::FInstallCheck Barred = LDProgression::CheckInstall(Definitions, Encored, RapidId, On(SelfQ), Stored);
-    bGood &= TestTrue(TEXT("The server refuses 连珠炮 on a skill holding 再来一遍, naming it"),
-        Barred.Fit == LDProgression::EInstallFit::Exclusive && Barred.Reason == ELDGrowthReason::InvalidTarget && Barred.ExclusiveWith == EncoreId);
-    FLDGrowthBuild Refused;
+    bGood &= TestTrue(TEXT("The server takes 连珠炮 on a skill holding two 再来一遍"),
+        Takes(LDProgression::CheckInstall(Definitions, Encored, RapidId, On(SelfQ), Stored)));
+    FLDGrowthBuild Installed;
     const LDProgression::FBuildContext Rest{LDProgression::EMatchStage::Rest, ELDLifePhase::Alive};
-    bGood &= TestEqual(TEXT("The authoritative install refuses it too"), int32(LDProgression::ApplyInstallCard(Definitions, Encored, Stored,
-        On(SelfQ), Rest, Refused)), int32(Barred.Reason));
-    const FString Shown = LDHUD::InstallFitReason(Barred, Definitions, 2, LDProgression::CardCapacity(Definitions.Parameters, Encored.Level));
-    bGood &= TestTrue(TEXT("The workshop reason names the card it excludes: ") + Shown, Shown.Contains(TEXT("再来一遍")));
+    bGood &= TestEqual(TEXT("The authoritative install takes it too"), int32(LDProgression::ApplyInstallCard(Definitions, Encored, Stored,
+        On(SelfQ), Rest, Installed)), int32(ELDGrowthReason::None));
     FLDGrowthBuild Barraged = Build;
     Own(Barraged, RapidId, SelfQ);
-    const LDProgression::FInstallCheck Back = LDProgression::CheckInstall(Definitions, Barraged, EncoreId, On(SelfQ));
-    bGood &= TestTrue(TEXT("The server refuses 再来一遍 on a skill holding 连珠炮"),
-        Back.Fit == LDProgression::EInstallFit::Exclusive && Back.ExclusiveWith == RapidId);
+    bGood &= TestTrue(TEXT("再来一遍 and a second 连珠炮 go on a skill holding 连珠炮"),
+        Takes(LDProgression::CheckInstall(Definitions, Barraged, EncoreId, On(SelfQ)))
+        && Takes(LDProgression::CheckInstall(Definitions, Barraged, RapidId, On(SelfQ))));
     FLDGrowthBuild Fanned = Build;
     Fanned.Actives = {{FlightQ, 0}};
     Own(Fanned, FanId, FlightQ);
-    bGood &= TestEqual(TEXT("The server refuses 连珠炮 on a skill holding 天女散花"),
-        int32(LDProgression::CheckInstall(Definitions, Fanned, RapidId, On(FlightQ)).Fit), int32(LDProgression::EInstallFit::Exclusive));
-    bGood &= TestEqual(TEXT("A second 连珠炮 still fits"),
-        int32(LDProgression::CheckInstall(Definitions, Barraged, RapidId, On(SelfQ)).Fit), int32(LDProgression::EInstallFit::Fits));
-
-    // The pick's default place skips the excluding skill, and with none left the card has no place (it stays in the library).
+    bGood &= TestTrue(TEXT("连珠炮 goes on a skill holding 天女散花"), Takes(LDProgression::CheckInstall(Definitions, Fanned, RapidId, On(FlightQ))));
     FLDCardTarget Default;
-    bGood &= TestFalse(TEXT("No default place when the only skill holds 再来一遍"),
-        LDProgression::DefaultCardTarget(Definitions, Encored, RapidId, Default));
-    FLDGrowthBuild TwoSkills = Encored;
-    TwoSkills.Actives = {{SelfQ, 0}, {FlightW, 1}};
-    bGood &= TestTrue(TEXT("The default place of 连珠炮 is the skill without 再来一遍"),
-        LDProgression::DefaultCardTarget(Definitions, TwoSkills, RapidId, Default) && Default.Active == FlightW);
-    FLDGrowthBuild BarragedTwo = Barraged;
-    BarragedTwo.Actives = {{SelfQ, 0}, {FlightW, 1}};
-    bGood &= TestTrue(TEXT("The default place of 再来一遍 is the skill without 连珠炮"),
-        LDProgression::DefaultCardTarget(Definitions, BarragedTwo, EncoreId, Default) && Default.Active == FlightW);
+    bGood &= TestTrue(TEXT("The default place of 连珠炮 may be the skill holding 再来一遍"),
+        LDProgression::DefaultCardTarget(Definitions, Encored, RapidId, Default) && Default.Active == SelfQ);
 
-    // Two 地雷 complete recipe_minefield on a throw, whose row fans it: the same gate both ways, by the card it meets.
+    // Two 地雷 complete recipe_minefield on a throw, whose row fans it: 连珠炮 goes on either way, and a delivery change onto
+    // the throw keeps it.
     const FName GroundQ(TEXT("craft_q_ground")), MineId(TEXT("build_mine"));
-    const FLDDemoCardDefinition* Mine = nullptr;
-    if (!TestTrue(TEXT("The approved catalog holds 地雷"), Content->FindCardByName(MineId, Mine, Error) && Mine)) { return false; }
-    const FLDDemoCardDefinition* FannedWith = nullptr;
-    bGood &= TestTrue(TEXT("连珠炮 after two 地雷 on a throw offends, meeting 地雷"),
-        LDSkillCraft::RecipeBarrageConflict(Definitions.Recipes, ELDDemoTargetMode::GroundPoint, {Mine, Mine, Rapid}, {}, FannedWith) == 2
-        && FannedWith == Mine);
-    bGood &= TestTrue(TEXT("The second 地雷 after 连珠炮 offends, meeting 连珠炮"),
-        LDSkillCraft::RecipeBarrageConflict(Definitions.Recipes, ELDDemoTargetMode::GroundPoint, {Mine, Rapid, Mine}, {}, FannedWith) == 2
-        && FannedWith == Rapid);
-    bGood &= TestTrue(TEXT("One 地雷, or two on a flight (no minefield there), leave 连珠炮 alone"),
-        LDSkillCraft::RecipeBarrageConflict(Definitions.Recipes, ELDDemoTargetMode::GroundPoint, {Mine, Rapid}, {}, FannedWith) == INDEX_NONE
-        && LDSkillCraft::RecipeBarrageConflict(Definitions.Recipes, ELDDemoTargetMode::DirectionProjectile, {Mine, Mine, Rapid}, {}, FannedWith)
-            == INDEX_NONE);
     FLDGrowthBuild Mined = Build;
     Mined.Actives = {{GroundQ, 0}};
     Own(Mined, MineId, GroundQ);
     Own(Mined, MineId, GroundQ);
-    const LDProgression::FInstallCheck OnField = LDProgression::CheckInstall(Definitions, Mined, RapidId, On(GroundQ));
-    bGood &= TestTrue(TEXT("The server refuses 连珠炮 on a minefield, naming 地雷"),
-        OnField.Fit == LDProgression::EInstallFit::Exclusive && OnField.ExclusiveWith == MineId);
+    bGood &= TestTrue(TEXT("连珠炮 goes on a minefield"), Takes(LDProgression::CheckInstall(Definitions, Mined, RapidId, On(GroundQ))));
     FLDGrowthBuild OneMine = Build;
     OneMine.Actives = {{GroundQ, 0}};
     Own(OneMine, MineId, GroundQ);
-    bGood &= TestEqual(TEXT("连珠炮 beside one 地雷 fits"),
-        int32(LDProgression::CheckInstall(Definitions, OneMine, RapidId, On(GroundQ)).Fit), int32(LDProgression::EInstallFit::Fits));
     Own(OneMine, RapidId, GroundQ);
-    const LDProgression::FInstallCheck Completing = LDProgression::CheckInstall(Definitions, OneMine, MineId, On(GroundQ));
-    bGood &= TestTrue(TEXT("The server refuses the 地雷 completing the minefield beside 连珠炮, naming it"),
-        Completing.Fit == LDProgression::EInstallFit::Exclusive && Completing.ExclusiveWith == RapidId);
-    FLDGrowthBuild MinedTwo = Mined;
-    MinedTwo.Actives = {{GroundQ, 0}, {FlightW, 1}};
-    bGood &= TestTrue(TEXT("The default place of 连珠炮 skips the minefield"),
-        LDProgression::DefaultCardTarget(Definitions, MinedTwo, RapidId, Default) && Default.Active == FlightW);
-    // A flight holds two 地雷 and 连珠炮 legally; changing it to a throw completes the minefield, so 连珠炮 (the newer) goes back.
+    bGood &= TestTrue(TEXT("The 地雷 completing the minefield goes on beside 连珠炮"),
+        Takes(LDProgression::CheckInstall(Definitions, OneMine, MineId, On(GroundQ))));
     FLDGrowthBuild Flying = Build;
     Flying.Actives = {{FlightQ, 0}};
     Own(Flying, MineId, FlightQ);
     Own(Flying, MineId, FlightQ);
-    const uint16 Barrage = Own(Flying, RapidId, FlightQ);
+    Own(Flying, RapidId, FlightQ);
     FLDGrowthBuild Thrown;
     FName Replaced;
     TArray<uint16> Reclaimed;
     bGood &= TestEqual(TEXT("The delivery change applies"), int32(LDProgression::ApplySetDelivery(Definitions, Flying, 0, GroundQ, Rest,
         Thrown, Replaced, Reclaimed)), int32(ELDGrowthReason::None));
-    bGood &= TestTrue(TEXT("连珠炮 goes back to the library, the 地雷 move to the throw"), Reclaimed == TArray<uint16>{Barrage}
-        && Thrown.FindCard(Barrage) && !Thrown.FindCard(Barrage)->IsInstalled()
-        && Algo::CountIf(Thrown.Cards, [&GroundQ](const FLDCardInstance& Card) { return Card.Target.Active == GroundQ; }) == 2);
+    bGood &= TestTrue(TEXT("连珠炮 and both 地雷 move to the throw"), Reclaimed.IsEmpty()
+        && Algo::CountIf(Thrown.Cards, [&GroundQ](const FLDCardInstance& Card) { return Card.Target.Active == GroundQ; }) == 3);
+
+    // The compile fires the barrage beside a repeat and a fan; however many copies stack, the cast stays within the cap.
+    const auto Compile = [&](FName Active, TArray<FName> Cards, FLDCombatActiveTerms& Terms)
+    {
+        const FLDDemoAbilityDefinition* Host = nullptr;
+        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, 1);
+        if (!Base) { return false; }
+        FLDAttributeProjection Projection;
+        uint16 Serial = 1;
+        for (const FName Id : Cards)
+        {
+            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
+            Term.CardId = Id;
+            Term.Serial = Serial++;
+            Term.TargetKind = ELDCardTargetKind::Skill;
+            Term.Active = Active;
+            Term.Level = 1;
+        }
+        Terms = FLDCombatActiveTerms();
+        Terms.Target = Host->Target;
+        Terms.WindupMs = Host->WindupMs;
+        Terms.Values = *Base;
+        FLDCombatSourceRef Source;
+        Source.Kind = ELDCombatSourceKind::Learned;
+        Source.DefinitionId = Active;
+        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
+    };
+    const auto FanOf = [](const FLDCombatActiveTerms& Terms)
+    {
+        const FLDDemoEffectDefinition* Row = Terms.Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+            { return Effect.GetOp() == ELDDemoEffectOp::ProjectileFan; });
+        return Row ? FMath::Max(Row->Count, 1) : 1;
+    };
+    const auto Spawned = [&FanOf](const FLDCombatActiveTerms& Terms)
+    { return (1 + Terms.AutoRecasts) * FMath::Max(Terms.BarrageShots, 1) * FanOf(Terms); };
+    FLDCombatActiveTerms Combo, Piled;
+    if (!TestTrue(TEXT("连珠炮 + 再来一遍 + 天女散花 compiles: ") + Error, Compile(FlightQ, {RapidId, EncoreId, FanId}, Combo))) { return false; }
+    bGood &= TestTrue(TEXT("It fires a barrage, repeats it and fans every shot"), Combo.BarrageShots > 1 && Combo.AutoRecasts == 1
+        && FanOf(Combo) > 1 && Spawned(Combo) <= LDSkillCraft::MaxProjectilesPerCast);
+    TArray<FName> Pile = {RapidId};
+    for (int32 Copy = 0; Copy < 6; ++Copy) { Pile.Add(EncoreId); Pile.Add(FanId); }
+    if (!TestTrue(TEXT("A pile of repeats and fans compiles: ") + Error, Compile(FlightQ, Pile, Piled))) { return false; }
+    bGood &= TestTrue(FString::Printf(TEXT("The pile stays within the cap (%d releases x %d flights)"),
+        (1 + Piled.AutoRecasts) * Piled.BarrageShots, FanOf(Piled)), Piled.BarrageShots > 1 && Piled.AutoRecasts >= 1
+        && Spawned(Piled) <= LDSkillCraft::MaxProjectilesPerCast);
     return bGood;
 }
 

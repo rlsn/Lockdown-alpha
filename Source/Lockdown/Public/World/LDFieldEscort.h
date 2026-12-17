@@ -78,15 +78,15 @@ namespace LDFieldEscort
     // strays that far (or either route is empty).
     LOCKDOWN_API bool ForkAlongCm(TConstArrayView<FVector> Side, TConstArrayView<FVector> Main, double OnCm, double& OutForkCm);
     // 加速带 without an authored final_boost_* (零地编): the side route's entry. From its fork the first point along the side
-    // route at least PadRadiusCm past the fork and farther than PadRadiusCm from the main route (a body walking the main route
-    // never steps on it), farther than StartClearCm from the route's start and EndClearCm from its end (outside the turf and
-    // the gate), whose walkable ground Ground resolves (within GroundToleranceCm of the route's height). False for a route pair
-    // without a side route or without such a point.
+    // route at least PadRadiusCm past the fork and at least PadMainClearCm (below; never less than PadRadiusCm) from the main
+    // route (a fight on the main road never treads on it), farther than StartClearCm from the route's start and EndClearCm from
+    // its end (outside the turf and the gate), whose walkable ground Ground resolves (within GroundToleranceCm of the route's
+    // height). False for a route pair without a side route or without such a point.
     LOCKDOWN_API bool DeriveBoostPad(const FRoutePair& Routes, double PadRadiusCm, TFunctionRef<bool(const FVector&, FVector&)> Ground,
         FVector& OutPadCm, double StartClearCm = 0., double EndClearCm = 0.);
     // Review1-B 北坡直道加速带: the side route's middle straight. Along the side route's stretch apart from the main route (from
     // its fork to the last point farther than PadRadiusCm from the main route), the point nearest the stretch's middle where the
-    // side route runs straight (within PadRadiusCm / 4 of the chord two radii either way), farther than PadRadiusCm from the main
+    // side route runs straight (within PadRadiusCm / 4 of the chord two radii either way), at least PadMainClearCm from the main
     // route, the route's ends' clearances and two radii from every Kept pad, on ground Ground resolves.
     LOCKDOWN_API bool DeriveStraightPad(const FRoutePair& Routes, double PadRadiusCm, TFunctionRef<bool(const FVector&, FVector&)> Ground,
         TConstArrayView<FVector> Kept, FVector& OutPadCm, double StartClearCm = 0., double EndClearCm = 0.);
@@ -115,15 +115,29 @@ namespace LDFieldEscort
     // within PadSeatStraightOfHalfWidth runway half widths and their widths within twice that.
     constexpr double PadSeatReachOfRadius = 4.;
     constexpr double PadSeatStraightOfHalfWidth = .5;
+    // Review2 落位门槛 (derived pads only; authored pads stay where the level put them). A derived pad's centre stands at least
+    // PadMainClearCm off the main route (inside the 750-900 cm band, so fights on the main road around the fork never tread on
+    // its 150 cm trigger), and its seat lies flat and smooth: at every station along the footprint its far edges differ by at
+    // most PadSeatMaxCrossGrade per centimetre across (0.08, atan 4.6°: never a side-tilted slope; L_Demo's derived_boost_0 sat
+    // across the north-slope stairs at 31°), its ends by at most PadSeatMaxGrade along (the field navigation draws stairs as
+    // ramps of 0.35 and steeper), and no step between neighbouring samples along a row strays more than PadSeatMaxStepCm from
+    // the row's even rise (stair treads, a kerb's overhang).
+    constexpr double PadMainClearCm = 800.;
+    constexpr double PadSeatMaxCrossGrade = .08;
+    constexpr double PadSeatMaxGrade = .25;
+    constexpr double PadSeatMaxStepCm = 12.;
     // The walkable ground (the field navigation, FRouteGrid::HeightAt) under a plan point: the height nearest NearZ within
     // ToleranceCm; false where there is none.
     using FWalkableHeight = TFunctionRef<bool(const FVector2D&, double, double, double&)>;
     // Whether the footprint HalfLengthCm along Forward (plan, unit) and HalfWidthCm across round CentreCm lies on one walkable
     // surface: from the centre, every sample (quarter lengths along, half widths across) stands on ground within
     // FRouteGrid::StepCm of the sample before it (never across a cliff, a wall or onto another layer). OutGrade / OutCrossGrade:
-    // the rise per centimetre along Forward and across it (to its left, (-Forward.Y, Forward.X)).
+    // the rise per centimetre along Forward and across it (to its left, (-Forward.Y, Forward.X)). OutMaxCrossGrade: the steepest
+    // rise across, edge to edge, at any of the stations along it (quarter lengths); OutMaxStepCm: the largest difference between
+    // a step from one sample to the next along any row and that row's even step (its rise end to end over its eight steps).
     LOCKDOWN_API bool FootprintOnGround(const FVector& CentreCm, const FVector2D& Forward, double HalfLengthCm, double HalfWidthCm,
-        FWalkableHeight Walkable, double* OutGrade = nullptr, double* OutCrossGrade = nullptr);
+        FWalkableHeight Walkable, double* OutGrade = nullptr, double* OutCrossGrade = nullptr, double* OutMaxCrossGrade = nullptr,
+        double* OutMaxStepCm = nullptr);
     // A pad seated on its road: its centre, its forward along the ground (unit, pitched with the slope, the way its route runs
     // to the gate), the ground's normal, how far it moved in plan and whether its whole footprint stands on walkable ground.
     struct FPadSeat
@@ -140,10 +154,12 @@ namespace LDFieldEscort
     // PadSeatStraightOfHalfWidth), then the one along which the footprint's centre line fits across the widest range (skewed
     // across a road it fits less), ties to the chord. With MaxSlideCm > 0 the pad slides along Line in quarter radii (forward
     // only, or both ways with bBothWays) to the first place where Line runs straight, the footprint is centred across its
-    // straight road and fits on walkable ground, every footprint sample stays farther than PadRadiusCm from Main, the centre
-    // clears the route's ends (StartClearCm, EndClearCm) and two radii from every other pad; a place on a straight road wins
-    // over an earlier one at a junction or a plaza edge (which keeps the route's line). MaxSlideCm 0 keeps the pad where it is
-    // (an authored pad) and only orients it. False (Out: the pad unmoved, forward along Line's chord) when no place fits.
+    // straight road and fits on walkable ground, every footprint sample stays farther than PadRadiusCm from Main and the centre
+    // at least PadMainClearCm, the seat lies flat and smooth (PadSeatMaxCrossGrade, PadSeatMaxGrade, PadSeatMaxStepCm), the
+    // centre clears the route's ends (StartClearCm, EndClearCm) and two radii from every other pad; a place on a straight road
+    // wins over an earlier one at a junction or a plaza edge (which keeps the route's line and runs along its tangent over the
+    // footprint). MaxSlideCm 0 keeps the pad where it is (an authored pad) and only orients it. False (Out: the pad unmoved,
+    // forward along Line's chord) when no place fits.
     LOCKDOWN_API bool SeatBoostPad(TConstArrayView<FVector> Line, TConstArrayView<FVector> Main, const FVector& PadCm, double PadRadiusCm,
         FWalkableHeight Walkable, double MaxSlideCm, bool bBothWays, TConstArrayView<FVector> OtherPads, double StartClearCm,
         double EndClearCm, FPadSeat& Out);

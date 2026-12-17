@@ -355,8 +355,10 @@ bool ALDGameMode::StepEscort(const FLDGameplayWritePermit& Permit, int64 T, FStr
             Escort.Ping.bLive ? TEXT("on") : TEXT("off"), *LDLog::Id(Escort.Ping.Carrier), Escort.Heat.bOverheated ? 1 : 0, AtMs);
     }
     Escort.WriteView(*Row);
+    // 交章读条停表: a dock read holds the box's life still, its public expiry moving on with every boundary.
     if (!Events.IsEmpty() || bPingChanged || !Row->BoxCm.Equals(Before.BoxCm) || Row->Carrier != Before.Carrier || Row->Phase != Before.Phase
-        || Row->DeliverDueAtMs != Before.DeliverDueAtMs || Row->bDeliverHeld != Before.bDeliverHeld || Row->Ping != Before.Ping)
+        || Row->DeliverDueAtMs != Before.DeliverDueAtMs || Row->bDeliverHeld != Before.bDeliverHeld || Row->Ping != Before.Ping
+        || Row->BoxExpireAtMs != Before.BoxExpireAtMs)
     {
         bPublicMatchDirty = true;
     }

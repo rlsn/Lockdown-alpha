@@ -13,7 +13,10 @@ class FLDCompileContent;
 // terms; the release, hit, element and area code then runs the result like any other active.
 //
 // The result never depends on the order the cards were installed or received in: every merge rule is commutative.
-// Copies of one card are separate cards, so a second copy adds its payload and its costs again.
+// Copies of one card are separate cards, so a second copy adds its payload and its costs again. Product decision 2026-12:
+// any combination that makes sense installs (no exclusive keys, no exclusions, no cost ceiling); only a missing
+// prerequisite (Fits, Missing) refuses a card. Combination extremes are runtime caps (FoldOverBar, MaxCastHealthBp,
+// MaxProjectilesPerCast), never install refusals.
 // The summed deltas (basis points over x1) the generic passive (delivery_amp) and a 战术专精 slot put into one learned release.
 // BuffBp: the self_buff stat amounts; HealthBp: the health of the creations it leaves (bags and walls, link stakes).
 // SurfaceBp (Review1-A): an area grown as covered ground (战术专精 区域面积): its radii grow by the root of 1 + SurfaceBp
@@ -138,17 +141,10 @@ namespace LDSkillCraft
     LOCKDOWN_API uint16 Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack=false);
 
-    // Whether A and B never share one skill: 连珠炮 (rapid_fire) excludes a repeat (再来一遍, auto_recast) and a fan (天女散花,
-    // projectile_fan) both ways. Copies of one card and a repeat beside a fan stay legal.
-    LOCKDOWN_API bool Excludes(const FLDDemoCardDefinition& A, const FLDDemoCardDefinition& B);
-    // Whether A and B may not sit on one skill together: they share an exclusive key or one Excludes the other. Legal,
-    // CheckInstall's Exclusive and the pick's default place (DefaultCardTarget) read this one rule.
-    LOCKDOWN_API bool Conflicts(const FLDDemoCardDefinition& A, const FLDDemoCardDefinition& B);
-
-    // Whether this card set is legal on a skill of Blank (Mode): no card misses a term (Missing), and no two cards share an
-    // exclusive key or exclude each other (Conflicts: the newer of the pair offends), and no card paid with the skill's cost
-    // sits on a skill that costs nothing (CostsNothing). OutCard: the newest (last) offending card's index in Cards,
-    // INDEX_NONE when legal.
+    // Whether this card set is legal on a skill of Blank (Mode): no card misses a term (Missing), and no card paid with the
+    // skill's cost sits on a skill that costs nothing (CostsNothing). Product decision 2026-12: copies of any card stack and
+    // any two cards may share a skill (no exclusive key, no exclusion: 连珠炮 sits beside 再来一遍 and any fan); only a
+    // missing prerequisite refuses. OutCard: the newest (last) offending card's index in Cards, INDEX_NONE when legal.
     LOCKDOWN_API bool Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard, bool bNonAttack=false);
 
@@ -171,20 +167,56 @@ namespace LDSkillCraft
     // The flat momentum the copy's craft_cost adds to its host (0 without one).
     LOCKDOWN_API int64 MomentumCostP2(const FLDDemoCardDefinition& Card);
 
-    // Whether a crafted skill with these cards on it can still be released from a full bar (the install rule's question).
-    // Cards: the definition of every card installed on that skill, copies repeated. OutCostP2 is the momentum cost
-    // LDCombatSourceRules::CompileCardActive compiles: the blank's own cost plus every build card's craft_cost momentum, its
-    // CostShareBp share on a 非攻击 slot (ApplyNonAttack; 10000 on an attack slot). A skill an hp_cost card pays in health
-    // is castable while that health stays below the caster's
-    // whole max HP; any other skill while its cost fits MaxMomentumP2. False on a negative or overflowing term, or when the
-    // craft_cost health the cards bind reaches the whole max HP.
+    // The composed momentum cost of a crafted skill with these cards on it (copies repeated): the blank's own cost plus every
+    // build card's craft_cost momentum, its CostShareBp share on a 非攻击 slot (ApplyNonAttack; 10000 on an attack slot).
+    // OutCostP2 is that cost before FoldOverBar; the release pays at most MaxMomentumP2 of it (OutPaidP2 when given) and the
+    // rest becomes cooldown (OverBarMs). A cost past the bar or a health cost never refuses an install (product decision
+    // 2026-12). False only on a malformed set (a null card, a negative or overflowing term).
     LOCKDOWN_API bool Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
-        int64 MaxMomentumP2, int64& OutCostP2, int64 CostShareBp=10000);
+        int64 MaxMomentumP2, int64& OutCostP2, int64 CostShareBp=10000, int64* OutPaidP2=nullptr);
 
-    // Whether the composer folds these build cards (copies repeated) onto the blank of Mode: the install rule refuses a set
-    // AddCopy refuses (a flight factor multiplied past its bounds, a merged term past its domain), so no installed skill
-    // fails to compile.
+    // Whether the composer folds these build cards (copies repeated) onto the blank of Mode: AddCopy refuses only a payload
+    // the delivery cannot deliver (Fits); a stacked term past its domain is held there (a flight factor at its smallest or
+    // largest legal value, a zone's beat at the fastest, bound health at MaxCastHealthBp) instead of refusing.
     LOCKDOWN_API bool Composes(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards);
+
+    // ---- Runtime caps on combination extremes (the server's release, the owner's read model and the AI read these) ----
+
+    // The anti-crash cap: one cast (its release, its 连珠炮 follow-up shots and every 再来一遍 replay of them) spawns at most
+    // this many flights or fanned ground landings. A pure safety bound at the spawning layer, never an install refusal.
+    constexpr int32 MaxProjectilesPerCast=48;
+    // The most health one release pays (血契's hp_cost and the craft_cost health it binds, together): 90% of max health. A
+    // 血契 release is never refused for health: its cost is further held to the health the body has past one whole point
+    // (MinCastHealthLeftP2), so it always casts and never kills.
+    constexpr int64 MaxCastHealthBp=9000;
+    constexpr int64 MinCastHealthLeftP2=100;
+    // The domain a composed flight shape factor (speed, radius, reach) is held to however many copies multiply: the authored
+    // bounds of one flight factor (x0.1 .. x10, LDEffectOps), so stacked slowing copies clamp instead of refusing.
+    constexpr int64 MinFlightFactorBp=1000;
+    constexpr int64 MaxFlightFactorBp=100000;
+
+    // The 再来一遍 repeats one cast fires: Repeats, at most as many as keep (1 + repeats) x barrage shots within
+    // MaxProjectilesPerCast releases.
+    LOCKDOWN_API int32 CastRepeats(int32 Repeats, int32 BarrageShots);
+    // The flights (or fanned landings) each release of a cast may spawn: MaxProjectilesPerCast shared by its releases
+    // ((1 + CastRepeats) x barrage shots), at least one.
+    LOCKDOWN_API int32 CastFlightCap(int32 Repeats, int32 BarrageShots);
+    // Clamps the projectile_fan row of Values to FlightCap flights (at least one).
+    LOCKDOWN_API void CapFan(FLDDemoAbilityValues& Values, int32 FlightCap);
+
+    // Over the bar: a crafted skill whose composed cost CostP2 passes MaxMomentumP2 is released from a full bar, and the part
+    // above it becomes extra cooldown at the 分期 rate (MILESTONE.InstallmentSecPerMomentum, LDMilestones::InstallmentMs).
+    // OverBarMs: that extra cooldown (0 at or below the bar).
+    LOCKDOWN_API int64 OverBarMs(int64 CostP2, int64 MaxMomentumP2, const FLDDemoMilestoneParameters& Milestone);
+    // Folds OverBar into Values: its momentum cost to at most the bar, its cooldown longer by OverBarMs. The one formula the
+    // compile (Compose), and so the authority's charge, the admission, the HUD quotes and the AI share.
+    LOCKDOWN_API void FoldOverBar(FLDDemoAbilityValues& Values, int64 MaxMomentumP2, const FLDDemoMilestoneParameters& Milestone);
+    // 血契 (K12): the health one release pays for its momentum cost, HPCostBpPerMomentum of MaxHpP2 per momentum point of
+    // CostP2, at most MaxCastHealthBp of MaxHpP2 less the craft_cost health OtherBp the same release binds, and at most
+    // AvailableHpP2 less MinCastHealthLeftP2 (AvailableHpP2: the body's health after the release's other health payments;
+    // negative: no such hold). The one formula the authority's charge and every quote read.
+    LOCKDOWN_API int64 CastHealthCostP2(int64 MaxHpP2, int64 HPCostBpPerMomentum, int64 CostP2, int64 OtherBp=0,
+        int64 AvailableHpP2=-1);
 
     // Adds one copy of a delivery_amp to the terms of a release of Mode when its delivery mask holds Mode (area, cast range,
     // flight speed, creation life). Copies and cards add their deltas, so the result is order-free. False for another op or
@@ -260,13 +292,6 @@ namespace LDSkillCraft
     // cannot deliver stays inert, it never refuses a card); a modifier always.
     LOCKDOWN_API bool RecipeRowActs(ELDDemoTargetMode Delivery, const FLDDemoEffectDefinition& Row);
 
-    // 连珠炮 against a fan its skill's recipe adds (two 地雷: recipe_minefield): when Cards (copies repeated, Elements as in
-    // MatchRecipe) on a skill of Delivery hold a rapid_fire card and complete a recipe whose projectile_fan row acts there
-    // (RecipeRowActs), the index in Cards of the newer of the pair (the last rapid_fire or recipe card), OutWith the card of
-    // the other side it meets; INDEX_NONE otherwise.
-    LOCKDOWN_API int32 RecipeBarrageConflict(TConstArrayView<FLDDemoRecipeDefinition> Recipes, ELDDemoTargetMode Delivery,
-        TConstArrayView<const FLDDemoCardDefinition*> Cards, TConstArrayView<ELDDemoElement> Elements,
-        const FLDDemoCardDefinition*& OutWith);
     // A completed recipe's rows on a skill of Delivery, once per skill however many copies its cards have: the authored rows
     // that act there (RecipeRowActs), fixed amounts grown for Level, a ground_mark leaving the recipe's ground element. False
     // when a row does not grow within the numeric domain.
@@ -308,8 +333,10 @@ namespace LDSkillCraft
     //   contact_trap         one mine per copy (Count), the longest life, the largest radii and fuse;
     //   bag/contact_trap     land beside the host's ground_impact, which stays: the creation carries the release's hit payload;
     //   craft_cost           momentum, cooldown and windup add into the host; its health and self slow fold into one
-    //                        craft_cost row of the host (health shares add, the strongest slow, slow durations add).
-    // False (with Error) when a payload operation cannot be delivered by Mode or an amount overflows.
+    //                        craft_cost row of the host (health shares add, held at MaxCastHealthBp, the strongest slow,
+    //                        slow durations add).
+    // False (with Error) when a payload operation cannot be delivered by Mode (or no effect of the copy acts there); a term
+    // past its numeric domain is held there instead (product decision 2026-12: stacking never refuses a deliverable copy).
     // Layer: the copy's card (its native id); the zone rows of different cards stay separate ground layers (each its own
     // radius, pulses and payload), copies of one card merge into one layer.
     LOCKDOWN_API bool AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects,
@@ -321,8 +348,8 @@ namespace LDSkillCraft
     // Folds every build card installed on Active (FLDAttributeProjection::InstalledCards) into the host's terms, then the
     // payload rows of the recipe they complete (SkillRecipe, RecipeRows; its zone rows on its layer card's ground layer; a
     // recipe row that does not merge leaves the skill as its cards made it), then ApplyNonAttack when Active is a 非攻击 slot
-    // (FLDAttributeProjection::NonAttackActives). The recipe's modifier rows reach their handlers through
-    // LDCombatSourceRules::CollectCardEffects.
+    // (FLDAttributeProjection::NonAttackActives), then FoldOverBar (a cost past MOMENTUM.Max becomes cooldown). The recipe's
+    // modifier rows reach their handlers through LDCombatSourceRules::CollectCardEffects.
     LOCKDOWN_API bool Compose(const FLDAttributeProjection& Projection, FName Active, const FLDCompileContent& Content,
         ELDDemoTargetMode Mode, FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error);
 }

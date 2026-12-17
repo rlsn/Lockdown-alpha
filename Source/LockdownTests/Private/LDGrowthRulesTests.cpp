@@ -20,6 +20,7 @@
 #include "Development/LDSkillGrowth.h"
 #include "AI/LDOpponentPolicy.h"
 #include "Combat/LDSkillCraft.h"
+#include "Combat/LDMilestones.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDStatBar.h"
 #include "Engine/Engine.h"
@@ -2676,7 +2677,7 @@ bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
 
     // A plain card fits: the preview lists the skill's cost once it is on, and the AI takes it.
     const FLDDemoCardDefinition* Plain = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row)
-        { return Fits(Row) && Row.ExclusiveKey.IsNone() && !Lacks(Row); });
+        { return Fits(Row) && !Lacks(Row); });
     if (TestNotNull(TEXT("A plain build card fits Q"), Plain))
     {
         LDProgression::FInstallCheck Check;
@@ -2693,7 +2694,7 @@ bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
     }
 
     // A card whose required host terms the skill lacks: refused with the missing terms, by the server, the HUD and the AI.
-    const FLDDemoCardDefinition* Needy = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row) { return Fits(Row) && Row.ExclusiveKey.IsNone() && Lacks(Row); });
+    const FLDDemoCardDefinition* Needy = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row) { return Fits(Row) && Lacks(Row); });
     if (TestNotNull(TEXT("A build card requires a term Q's blank lacks"), Needy))
     {
         LDProgression::FInstallCheck Check;
@@ -2710,35 +2711,31 @@ bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
         bGood &= TestFalse(TEXT("The AI does not put it on Q"), LDOpponentPolicy::BuildCardGain(Self, *Catalog, Needy->Id, AIHost, Gain));
     }
 
-    // Two cards of one exclusive key: the second is refused, naming the first.
-    const FLDDemoCardDefinition* First = nullptr;
-    const FLDDemoCardDefinition* Second = nullptr;
-    for (const FLDDemoCardDefinition& Row : Content.Cards)
-    {
-        if (!Fits(Row) || Row.ExclusiveKey.IsNone() || Lacks(Row)) { continue; }
-        const FLDDemoCardDefinition* Pair = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Other)
-            { return &Other != &Row && Fits(Other) && Other.ExclusiveKey == Row.ExclusiveKey && !Lacks(Other); });
-        if (Pair) { First = &Row; Second = Pair; break; }
-    }
-    if (TestTrue(TEXT("Two build cards share an exclusive key"), First && Second))
+    // Product decision 2026-12: cards that once shared a single-copy key stack (血契 beside 梭哈, a second copy of either): each
+    // installs on the server, and the HUD preview says it fits.
+    const auto CardOf = [&Content](const TCHAR* Id) { return Content.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); };
+    const FLDDemoCardDefinition* First = CardOf(TEXT("build_blood_pact"));
+    const FLDDemoCardDefinition* Second = CardOf(TEXT("build_all_in"));
+    if (TestTrue(TEXT("血契 and 梭哈 fit Q"), First && Second && Fits(*First) && Fits(*Second) && !Lacks(*First)))
     {
         LDProgression::FInstallCheck Check;
-        FLDGrowthBuild WithFirst, After;
-        bGood &= GrowthTestReason(*this, TEXT("The first installs"), Try(Start, FName(*First->Id), Check, WithFirst), ELDGrowthReason::None);
-        bGood &= GrowthTestReason(*this, TEXT("The second is refused"), Try(WithFirst, FName(*Second->Id), Check, After), ELDGrowthReason::InvalidTarget);
-        bGood &= TestTrue(TEXT("as exclusive with the first"), Check.Fit == LDProgression::EInstallFit::Exclusive && Check.ExclusiveWith == FName(*First->Id));
+        FLDGrowthBuild WithFirst, WithBoth, After;
+        bGood &= GrowthTestReason(*this, TEXT("血契 installs"), Try(Start, FName(*First->Id), Check, WithFirst), ELDGrowthReason::None);
         const LDHUD::FCraftPreview Preview = LDHUD::CraftPreview(FName(*Second->Id), View(WithFirst), &Content, LDHUD::FCardStats(), LDHUD::FSlotKeys());
         const LDHUD::FCraftSlotPreview* Row = QRow(Preview);
-        bGood &= TestTrue(TEXT("The preview names the card already there"), Row && Row->Fit == LDHUD::ECraftFit::Exclusive
-            && Row->Reason.Contains(LDHUD::ContentName(&Content, First->Id)));
+        bGood &= TestTrue(TEXT("The preview says 梭哈 fits beside it"), Row && Row->Fit == LDHUD::ECraftFit::Fits);
+        bGood &= GrowthTestReason(*this, TEXT("梭哈 installs beside it"), Try(WithFirst, FName(*Second->Id), Check, WithBoth), ELDGrowthReason::None);
+        bGood &= GrowthTestReason(*this, TEXT("and a second 血契 too"), Try(WithBoth, FName(*First->Id), Check, After), ELDGrowthReason::None);
+        bGood &= TestTrue(TEXT("each check fits"), Check.Fit == LDProgression::EInstallFit::Fits);
     }
 
     // A skill winding up refuses the change (BuildChangeTouchesWindup): the player is told so, not an unknown reason.
     bGood &= TestFalse(TEXT("SkillWindingUp has its own line"), LDHUD::GrowthReasonText(ELDGrowthReason::SkillWindingUp).StartsWith(TEXT("未知原因")));
 
-    // Copies of a momentum-cost card stack until the skill costs more than a full bar: that copy is refused as uncastable.
+    // Product decision 2026-12: copies of a momentum-cost card stack past a full bar: the copy still installs, and the part of
+    // the cost past the bar becomes cooldown (the one formula, LDSkillCraft::OverBarMs).
     const FLDDemoCardDefinition* Costly = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row)
-        { return Fits(Row) && Row.ExclusiveKey.IsNone() && !Lacks(Row) && LDSkillCraft::MomentumCostP2(Row) > 0; });
+        { return Fits(Row) && !Lacks(Row) && LDSkillCraft::MomentumCostP2(Row) > 0; });
     if (TestNotNull(TEXT("A build card costs momentum"), Costly))
     {
         FLDGrowthBuild Stack = Start;
@@ -2749,11 +2746,16 @@ bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
             LDProgression::ReceiveCard(Content, Stack, FName(*Costly->Id), 0, Serial);
             Check = LDProgression::CheckInstall(Content, Stack, FName(*Costly->Id), OnQ, Serial);
             if (Check.Fit != LDProgression::EInstallFit::Fits && Check.Fit != LDProgression::EInstallFit::Full) { break; }
-            // Past the capacity too: only the cost decides here.
+            // Past the capacity too: only the cost matters here.
             Stack.FindCard(Serial)->Target = OnQ;
+            if (Check.CostP2 > Content.Parameters.Momentum.MaxP2) { break; }
         }
-        bGood &= TestTrue(TEXT("A copy past the bar is uncastable"), Check.Fit == LDProgression::EInstallFit::Uncastable
-            && Check.CostP2 > Content.Parameters.Momentum.MaxP2 && Check.Reason == ELDGrowthReason::InvalidTarget);
+        bGood &= TestTrue(TEXT("A copy past the bar still installs"), (Check.Fit == LDProgression::EInstallFit::Fits
+            || Check.Fit == LDProgression::EInstallFit::Full) && Check.CostP2 > Content.Parameters.Momentum.MaxP2);
+        bGood &= TestTrue(TEXT("and its excess becomes cooldown"),
+            LDSkillCraft::OverBarMs(Check.CostP2, Content.Parameters.Momentum.MaxP2, Content.Parameters.Milestone)
+                == LDMilestones::InstallmentMs(Content.Parameters.Milestone, Check.CostP2 - Content.Parameters.Momentum.MaxP2)
+            && LDSkillCraft::OverBarMs(Check.CostP2, Content.Parameters.Momentum.MaxP2, Content.Parameters.Milestone) > 0);
     }
     {
         // An installed card moves to another skill in one commit; naming its own place again, or a move with a replacement, is refused.

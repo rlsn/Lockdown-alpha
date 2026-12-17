@@ -24,6 +24,7 @@
 - **选牌与装牌**：构筑牌按 `BuildCardGain`、被动牌按 `PassiveGain` 同一把尺比较，安装可行性只用玩家规则 `LDProgression::CheckInstall`；
   被动越多下一张越不值，容量自然留给构筑牌。`BuildCardGain` 另计与宿主共享的词汇和卡面倾向，宿主上已有两张以上构筑牌时每多一张递减，牌因此分散到各槽。
   Phase 2E：`BuildCardGain` 比较的是同一编译（`CompileCardActive`）前后的技能，同名第 2 张按 65% 自然体现为更小的增益；配成或差一张配成的配方（共 30 个，含 Phase 2E 新增 10 个）照常加 `AI.RecipeScore` 或一半。二阶形态只是外观，AI 不额外加权。
+  试玩 0.17.0 配方意识：与宿主上已装的牌一起配成配方的牌再加 `AI.RecipeCompleteScore`（4；配方的效果行本身已由编译并入技能、按新增词条计分，此项是在其上的额外偏好），选牌与商店（`SelectCard` / `SelectShopBuy`，同一把尺）因此强烈偏向补齐配方的牌；元素牌按每个可选元素分别评估装法（Q/W/E、再按牌面元素顺序），以能配成配方的元素装上（`FLDCardTarget::Element`）。
   Phase 2E 第 2 部分：动作化构筑牌（7 个新 op 与 `hit_refund`、`juggle`）在牌分上各加 1，连珠炮按补发份额折进技能输出估值；回春（分段治疗）在敌方选手位于普攻距离内时不放；
   铁头功宿主在察觉到来袭爆发（`IncomingBurst`）时出手；碰瓷 / 打回去沿用原有的架招时机（敌方选手进入普攻距离或来袭技能将落时起架），已覆盖第三拳与冲刺贴身。营地成员的揍人续命不再计吸血。
 - **闲置牌**（`IdleCards`：现在没有宿主、换卡面也装不上的背包里的牌）：够 `CardTradeCount` 张就三换一；不足时在休息窗卖出，阵亡等待中留着。
@@ -45,8 +46,13 @@
 - **机制牌的用法**（`PickActivation`）：反制（碰瓷、弹回架势、抗位移）在对手贴近或预警将落时放；脱身、净化、护盾、治疗在需要自保时放；拴绳拉住普攻够不着的对手；后坐在自保且对手贴近时打完即撤；拉拽或换位把圈内喷漆者带出地盘、把对手留在自己脚下的敌方地面里或换进己方地面；二段冲回在自保且对手贴近时再按一次（战斗视图在窗口内让冷却中的键保持可按，决策帧据此记 `bBlinkBack`）。
 - **连体婴**：被拴住时（公开的 `FLDDailyView::Tethers`）走不开对方，所以不逃：看得见搭档就打它，回血线以下也一样；看不见搭档时照常做差事，把对方拖着走（扛着 F3 黑箱时看得见也拖着走，Review1-C）。别人之间的绳不影响自己的选择。
 - **躲预警**：覆盖脚下且即将落地的可见预警，用就绪的 D 冲出轮廓；生产 AI 每个预警按 `AI.DodgeChance` 判一次，构筑评估改为看见后等满反应时间。`LD_AI_DODGE` 记录每次结果与拦下原因。
+  试玩 0.17.0 走出预警（`WalkOutIntent`）：D 冷却中（或没有 D）时，脚下的可见敌方预警（同一 `AI.DodgeChance` 判定）若按自身移速（受控剩余时间计入）能在落地前走出轮廓，就沿最短出路走出（先直出，再逐步转向，终点再多走一个碰撞半径；不进敌方地面；卸货口 / 交章圈里读条时终点须仍在圈内），走出途中保持该行走。
+- **走位**（试玩 0.17.0“站桩滚键盘”，`FootworkStep`）：与对手选手交战时，在两次动作之间（普攻已出手、前摇已过，下一次普攻至少还有一个决策间隔；本帧没有施法）不再原地站着：
+  远程构筑（攻击性 Q/W/E 伤害技能多数是方向弹道或地面投掷，`RangedMain`）在对手位于普攻距离内时斜向后撤（偏离正后方 `FootworkKiteTurnDeg` 45°）；其余情况绕对手小弧侧移（至多 `FootworkArcMaxDeg` 45°；近战保持普攻距离减 `CloseInMarginCm`，下次挥击无需再贴近），离开对手正对自己的直线。
+  步长为空档内能走的距离（不超过普攻距离）；左右由比赛世代、自身 id、对手句柄与本次普攻时刻确定性抽取，终点落在预警、敌方地面或走出当前所站的圈（终局地盘、交章圈、开放的目标圈）时改走另一侧；走位途中保持该行走。打营地不走位。
 - **弹道预判**（`AimAt`、`LDOpponentPolicy::LeadPoint`）：方向技能的弹道瞄向目标在弹道到达时的位置：目标脚下 + 观测速度 ×（前摇 + 按本技能编译弹速算的飞行时间，迭代两次，至多 `MaxLeadMs`）。
   前摇取编译后的值，已含重招承诺窗（Phase 2C，`ApplyCommitWindow`），AI 的施法节奏与构筑评估读同一前摇。
+  地面投掷（`GroundAim`，试玩 0.17.0）同样预判：落点 = 原规则的落点 + 观测速度 ×（前摇 + 地面冲击 / 区域的落地延迟，至多 `MaxLeadMs`），再夹到技能射程内；固定技能也按此预判。
   连珠炮（Review1-A，`ALDOpponentController::TrackBarrage` / `SteerBarrage`）：发出带连射的方向或投掷技能后，控制器在前摇到连射窗口结束（另加 250 ms 余量）之间，
   每 50 ms（在决策间隔之外，每帧检查）重读一次自己的视野，用目标的最新脚下位置与相邻两次所见的速度按同一 `LeadPoint`（弹速或落点延迟）算预判点，
   作为这次连射的实时瞄准提交给战斗域（`SubmitBarrageAim`，与玩家客户端的准星同步同一入口与校验）；目标出视野时保留上一次的瞄准。
@@ -66,8 +72,9 @@ Phase 2F 起终局与 F3 押运共用 `RivalCarrierBody` / `CarryWalk`（`LDOppo
 - **识别交章读条**（`IsHighValueChannel`）：可见对手扛着徽章 / 黑箱并站在交章圈 / 卸货口里，就是最高价值打断目标（旧 `IsSprayer` 只认喷漆，漏判交章）。`EngageBody` 对他设 `bChannel`：控制档只选能断读的牌（眩晕；或 `ForecastPush` 判定落点出圈 / 撞墙升级眩晕的推、拉、换位；自己站在圈外时的嘲讽），定身、减速不算。
 - **ETA 决策**：他读条时（公开实时显形），自己走到圈边的时间（有寻路长度用寻路，控制中加上剩余受控）+ `AI.ChannelEtaMarginSec` ≤ 读条剩余（被占圈暂停的读条视为无限）就冲：看得见就打（打断底牌立即出手），已在圈里就站着（人在圈里即暂停读条），否则冲刺朝交章点、走进圈；赶不上就放弃这次读条（看得见且在获取半径内仍顺手一试），回地盘等下一波。
 - **留扣打断底牌**：有对手持章 / 押箱时，`ArmReserve` 取自己的第一张眩晕牌（没有则第一张推 / 拉 / 换位牌，Q→W→E）留着，任何非断读用途（包括对行进中持章者）都不交；自己血量低于 `AI.ReserveReleaseHPRatio`（30%）或目标可见血量不高于 `AI.ReserveExecuteHPRatio` 时解禁。
-- **持章 AI**（`CarryWalk`）：自己镜像公开过热规则：离交章点超过 `CHASE.OverheatGateDistanceCm` 且 `AI.CarryStallGuardSec` 内没把路程推进 `CHASE.OverheatProgressCm`（或已过热）就直奔交章点（防 8 秒过热）；站在侧路走廊（离侧路不超过 `CHASE.RouteSeparationCm`）里时沿侧路剩余路程缩短 `CHASE.OverheatProgressCm` 也算推进（与规则层过热同一判定，切北坡不再 5 秒强行折返）。否则只要还没走过分岔点 `AI.RouteSwitchBacktrackCm`（窄桥不可逆段之前，取代原「分岔点 + `AI.RouteBlockRadiusCm`」的起跑锁死），主路前方有 `AI.RouteBlockCount` 名以上可见、未受保护的对手站在主路自有路段 `AI.RouteBlockRadiusCm` 内时切侧路：在声呐脉冲后的 `AI.PulseTurnWindowSec` 内转向，或下一次脉冲前就会走到分岔口时立即转向（“假冲桥头、脉冲刚闪完切坡”）；侧路沿路点逐段走，下一拐点前路上的加速带先踩。死章：走到圈边 + 完整读条 + `AI.DeadEmblemMarginSec` 超过徽章剩余寿命或终局剩余时间时放弃，回地盘中心（已在圈里读条则不放弃）。
-- **追兵与设伏**：先算他的死章（他沿路线剩余路程按基础移速 + 读条 + 余量超过剩余时间就放弃、回地盘）。构筑里有可在地面点放置的地雷、障碍（筑墙）、封条或减速区域（不是打断底牌）的 AI，到持章者必经的咽喉先设伏：他还没过主侧路分岔点就放分岔口，过了就放他所在路线的交章口（离圈边 `AI.AmbushGateOffsetCm`）；只在自己比他先到（含 `AI.ChannelEtaMarginSec`）时去，射程内就放，每个咽喉每枚徽章只放一次。他比自己离交章点近时去交章点伏击；主路自有路段（窄桥）上已有 `AI.BridgeBrawlCount` 人以上时改走侧路防挤桥。否则沿他的路线找自己能先到的第一个截击点（他的估计位置 + `AI.InterceptLeadCm` 起），找不到才追标记。
+- **持章 AI**（`CarryWalk`）：自己镜像公开过热规则：离交章点超过 `CHASE.OverheatGateDistanceCm` 且 `AI.CarryStallGuardSec` 内没把路程推进 `CHASE.OverheatProgressCm`（或已过热）就直奔交章点（防 8 秒过热）；站在侧路走廊（离侧路不超过 `CHASE.RouteSeparationCm`）里时沿侧路剩余路程缩短 `CHASE.OverheatProgressCm` 也算推进（与规则层过热同一判定，切北坡不再 5 秒强行折返）。否则只要还没走过分岔点 `AI.RouteSwitchBacktrackCm`（窄桥不可逆段之前，取代原「分岔点 + `AI.RouteBlockRadiusCm`」的起跑锁死），主路前方有 `AI.RouteBlockCount` 名以上可见、未受保护的对手站在主路自有路段 `AI.RouteBlockRadiusCm` 内时切侧路：在声呐脉冲后的 `AI.PulseTurnWindowSec` 内转向，或下一次脉冲前就会走到分岔口时立即转向（“假冲桥头、脉冲刚闪完切坡”）；侧路沿路点逐段走，下一拐点前路上的加速带先踩。死章（`PrizeDead`）：走到圈边 + `AI.DeadEmblemMarginSec` 超过徽章剩余寿命，或再加完整读条超过终局剩余时间时放弃，回地盘中心（已在圈里读条则不放弃）。持章者读条期间徽章 / 黑箱寿命暂停（规则层 `FLDTurfRush` 把 `ExpireAtMs` 随读条顺延），故寿命只需覆盖走到圈边，读条不必再装进寿命；F3 黑箱同理。
+- **追兵与设伏**：先算他的死章（他沿路线剩余路程按基础移速 + 余量超过徽章剩余寿命，或再加读条超过终局剩余时间就放弃、回地盘）。构筑里有可在地面点放置的地雷、障碍（筑墙）、封条或减速区域（不是打断底牌）的 AI，到持章者必经的咽喉先设伏：他还没过主侧路分岔点就放分岔口，过了就放他所在路线的交章口（离圈边 `AI.AmbushGateOffsetCm`）；只在自己比他先到（含 `AI.ChannelEtaMarginSec`）时去，射程内就放，每个咽喉每枚徽章只放一次。他比自己离交章点近时去交章点伏击；主路自有路段（窄桥）上已有 `AI.BridgeBrawlCount` 人以上时改走侧路防挤桥。否则沿他的路线找自己能先到的第一个截击点（他的估计位置 + `AI.InterceptLeadCm` 起），找不到才追标记。
+- **终点拦截**（试玩 0.17.0，`GateCutOff`）：持章者正奔向交章点（尚未读条）且不在自己普攻距离内时，若自己离交章圈边或某个加速带比离窄桥（主路自有路段：分岔点到交章口）更近，就不跟在他身后过桥：自己走到交章圈（或踩加速带后按追兵加速 `CHASE.BoostChaserSpeedRatio` × `CHASE.BoostSec` 再走到圈边，取较快者）+ `AI.ChannelEtaMarginSec` 早于他沿路线剩余路程（看得见用他的脚下，否则用估计位置，按基础移速）+ 一次完整读条时，直接去交章点（或加速带）截他，站进圈即暂停读条；理由记 `AmbushGate`。在桥上或身后的追兵照常追。
 - **预判复活点**（`ALDGameMode::ChooseSpawnForAI` → `LDOpponentPolicy::InterceptRespawn`）：AI 阵亡（阵亡时与实际站起时各选一次）而对手持章时，在 5 个公开终局复活点里取主路上位于“他的公开标记 + 标记年龄 × 基础移速 + `AI.InterceptLeadCm`”之后最近的一个；都在他身后就取最靠交章点的一个。徽章在地上或无人持章时仍按原规则取离公开目标最近的。
 
 ### 终局遥测
@@ -84,7 +91,7 @@ Phase 2F 起终局与 F3 押运共用 `RivalCarrierBody` / `CarryWalk`（`LDOppo
 | `LD_AI_AMBUSH` | 设伏放置 | `slot`、`choke=fork\|main_mouth\|side_mouth`、`at`、`carrier_eta_ms` |
 | `LD_AI_INTERCEPT kind=route` | 每枚徽章首次去他路线前方截击 | `route=main\|side`、`at`、`carrier_eta_ms` |
 | `LD_AI_RESPAWN_INTERCEPT` | 阵亡 AI 选了持章者前方的复活点（`LogLDAI`，由规则层写） | `respawn`、`marker`、`marker_age_ms`、`respawn_along_cm`、`marker_along_cm` |
-| `LD_AI_DEAD_EMBLEM` | 每枚徽章首次死章止损 | `role=carrier\|chaser`、`need_ms`、`left_ms` |
+| `LD_AI_DEAD_EMBLEM` | 每枚徽章首次死章止损 | `role=carrier\|chaser`、`need_ms`、`left_ms`（触发放弃的那条期限：寿命对走到圈边 + 余量，终局结束对再加读条） |
 | `LD_AI_STALL_GUARD` | 持章者开始防过热直奔 | `stalled_ms`、`overheated` |
 
 统计时与规则层的 `LD_OVERHEAT`、`LD_FINAL_BOOST`、`LD_TURF_*` 交章事件按 `t` 对齐即可得到断读成功率、绕路与加速带使用、设伏与交章结果；这些行只来自决策帧，不含隐藏信息。

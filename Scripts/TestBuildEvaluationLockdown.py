@@ -547,9 +547,9 @@ class PlanTest(AdapterCase):
                 problems = self.requirements({"level_cards": cards, "build": [*steps[:5], step, points]})["problems"]
                 self.assertTrue(any(expected in item and item.startswith("IllegalDecision") for item in problems), problems)
 
-    def test_a_delivery_change_past_the_bar_reclaims_the_newest_moved_build_card(self):
-        # craft_q_ground costs 20 and craft_q_targeted 24: 80 of cards fill the ground bar and overflow the targeted one, so
-        # the newest moved build card (by serial: the last level card, 泼水, though it went in first) goes back.
+    def test_a_delivery_change_past_the_bar_keeps_every_moved_card(self):
+        # craft_q_ground costs 20 and craft_q_targeted 24: 80 of cards fill the ground bar and overflow the targeted one.
+        # Product decision 2026-12: a cost past the bar folds into cooldown, so every moved card stays (泼水 included).
         cards = ["build_heavy"] * 6 + ["card_encore", "build_soak"]
         params = self.caps["scenarios"]["duel_site"]["parameters"]
         supply = lockdown.cumulative_xp({"xp_to_next": params["xp_to_next"]})[-1]
@@ -560,14 +560,17 @@ class PlanTest(AdapterCase):
                  {"step": "allocate_points", "at": "opening_rest", "points": {"stat_physique": earned}}]
         self.assertEqual(self.requirements({"level_cards": cards, "build": steps}, supply=supply)["problems"], [])
         self.assertEqual(lockdown.planned_cards(steps, self.caps, cards),
-                         {("build_heavy", "Skill", "craft_q_targeted", "None"): 6, ("card_encore", "Skill", "craft_q_targeted", "None"): 1})
-        again = [*steps[:-1], {**on_ground[0], "target": "craft_q_targeted"}, steps[-1]]
-        problems = self.requirements({"level_cards": cards, "build": again}, supply=supply)["problems"]
-        self.assertTrue(any("build_soak on craft_q_targeted costs past a full momentum bar" in item for item in problems), problems)
+                         {("build_heavy", "Skill", "craft_q_targeted", "None"): 6, ("card_encore", "Skill", "craft_q_targeted", "None"): 1,
+                          ("build_soak", "Skill", "craft_q_targeted", "None"): 1})
+        # A ninth card past the bar installs as well: nothing is refused for its cost.
+        more = ["build_heavy"] * 7 + ["card_encore", "build_soak"]
+        extra = [*steps[:-1], {"step": "install", "at": "opening_rest", "card": "build_heavy", "target": "craft_q_targeted"}, steps[-1]]
+        problems = self.requirements({"level_cards": more, "build": extra}, supply=supply)["problems"]
+        self.assertFalse(any("momentum bar" in item for item in problems), problems)
 
-    def test_rapid_fire_never_shares_a_skill_with_a_repeat_or_a_fan(self):
-        # Playtest 0.17.0: 连珠炮 went onto craft_q_self beside two 再来一遍. The native gate refuses it both ways
-        # (LDSkillCraft::Excludes), and so does the plan.
+    def test_rapid_fire_shares_a_skill_with_a_repeat_or_a_fan(self):
+        # Product decision 2026-12: 连珠炮 goes beside 再来一遍 and 天女散花 in either order, and copies of a card that once held
+        # a single-copy key (血契, 梭哈) stack; the plan raises no problem for them.
         build = WORKSHOP["build"]
         deliver, opening, points = build[0], build[1], build[6]
 
@@ -575,13 +578,13 @@ class PlanTest(AdapterCase):
             return {"step": "install", "at": "opening_rest", "card": card, "target": "craft_q_ground"}
 
         for first, second in (("card_encore", "build_rapid_fire"), ("build_rapid_fire", "card_encore"),
-                              ("build_fan_shot", "build_rapid_fire"), ("build_rapid_fire", "build_fan_shot")):
+                              ("build_fan_shot", "build_rapid_fire"), ("build_rapid_fire", "build_fan_shot"),
+                              ("build_blood_pact", "build_all_in"), ("build_blood_pact", "build_blood_pact")):
             with self.subTest(first=first, second=second):
                 cards = [first, second, "card_third_breath", "card_hang_on"]
-                problems = self.requirements({"level_cards": cards,
-                                              "build": [deliver, opening, install(first), install(second), points]})["problems"]
-                self.assertTrue(any(f"{second} and {first} never share a skill" in item and item.startswith("IllegalDecision")
-                                    for item in problems), problems)
+                self.assertEqual(self.requirements({"level_cards": cards,
+                                                    "build": [deliver, opening, install(first), install(second), points]})["problems"], [])
+        self.assertNotIn("exclusive", self.caps["mechanics"]["build_blood_pact"])
         cards = ["card_encore", "build_fan_shot", "card_encore", "card_hang_on"]
         self.assertEqual(self.requirements({"level_cards": cards, "build": [deliver, opening, install("card_encore"),
                                                                           install("build_fan_shot"), install("card_encore"),

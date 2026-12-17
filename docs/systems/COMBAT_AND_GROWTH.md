@@ -88,19 +88,30 @@
 
 - **卡面**：投掷 `GroundPoint` + `ground_impact`、方向 `DirectionProjectile`、锁定 `Unit`、自身 `Self` + `self_area`；自带一份按技能强度加成的伤害，不装牌也能放。
   槽一开放就放默认卡面（`DefaultDelivery`），所以三个槽永远有技能可放。
-- **唯一安装判定** `LDProgression::CheckInstall`：服务器安装、HUD 预览与拖放、AI、牌候选共用。顺序为目标 → 词条（`requires` / `exclusive`，`LDSkillCraft::Missing`）→ 能投送全部载荷且至少一项生效（`LDSkillCraft::Fits`）→
-  可释放（`Castable`：编译后劲耗不超过 `MOMENTUM.Max`，付生命的技能付出低于生命上限）→ 能合成（`Composes`）→ 容量。
+- **唯一安装判定** `LDProgression::CheckInstall`：服务器安装、HUD 预览与拖放、AI、牌候选共用。顺序为目标 → 能投送全部载荷且至少一项生效（`LDSkillCraft::Fits`，否则 `Delivery`）→
+  前置词条（`requires`、飞行载体、位移、摆件、区域、非攻击槽上的伤害、梭哈要的劲耗，`LDSkillCraft::Missing` / `Legal`，否则 `MissingTerms`）→ 容量（`Full`）。
+  **产品决定（2026-12）**：常识上能成立的组合一律放开，只有缺必要前置（例如要位移而技能没有位移）才不能挂。
+  同名牌不限张数（`exclusive` 键已从内容与导入移除）；连珠炮与再来一遍、天女散花、配方扇形（两张地雷的 `recipe_minefield`）任意顺序同装；
+  劲耗超过劲条、血契叠到生命上限、叠加过多都不再拒装，改由运行时上限兜底（见下）。`CheckInstall` 只报告合成后的劲耗（`CostP2`，折算前）。
   不会出现装上却不生效的牌：主效果生效就能装，这个技能用不上的附带项（`EffectActs`）不生效，悬停卡用暗色写出“在这个技能上不生效”。
   范围项在锁定技能上作用于它留在目标脚下的区域、墙与陷阱，射程项与 `delivery_amp` 的弹速在自身技能上让施法者自己的冲刺、后撤与空降更远、更快（`HostShape`、`StretchSelfMoves`；
   更远时速度不变）；只靠这类附带项生效的牌，装在还没有这些东西的锁定或自身技能上会被拒绝，提示缺“区域”或“自身位移”（`Missing`），拿走墙、冲刺或后撤后它也卸回背包。
-  卸下或换卡面后缺条款或放不出的牌卸回背包：先退缺条款的那张，再从最后跟过去的起退到放得出。
-- **连珠炮与再来一遍 / 天女散花互斥**（硬门禁，`LDSkillCraft::Excludes`）：同一技能上已有 `auto_recast`（再来一遍）或 `projectile_fan`（天女散花）的牌就装不上
-  `rapid_fire`（连珠炮），反过来已有连珠炮也装不上这两张；同名第 2 张、再来一遍与天女散花同装仍合法。`exclusive` 键与此合成一条 `LDSkillCraft::Conflicts`，`LDSkillCraft::Legal` 把后装的那张判为违规，
-  `CheckInstall` 报 `Exclusive` 并写明冲突的牌（`ExclusiveWith`，构筑页原样显示「已装「再来一遍」…」），所以服务器安装、HUD 可用性、AI 与牌候选同一判定。
-  选牌的默认落点（`DefaultCardTarget`）跳过已装牌与它 `Conflicts` 的技能；没有可放的技能时牌进背包。
-  配方加的扇形同样互斥（`LDSkillCraft::RecipeBarrageConflict`）：技能上的牌配成带 `projectile_fan` 行且该投送生效的配方（如投掷上两张地雷的 `recipe_minefield`）时，
-  装不上连珠炮；已有连珠炮时，补齐这种配方的那张也装不上（`Exclusive`，`ExclusiveWith` 为另一方的牌）。换卡面或卸牌后才凑成这一对时，
-  先退这一对里后装的那张（`ProgressionReclaimDependents`），`ValidateBuild` 也不接受这一对；默认落点同样跳过。
+  卸下前置牌或换卡面后，新卡面投送不了的牌与缺条款的牌卸回背包（先退投送不了的，再从最新的起退缺条款的，`ProgressionReclaimDependents`）；劲耗再高也不退牌。
+- **组合的运行时上限**（纯防崩，不是安装门禁）：
+  - **劲耗过条折冷却**：合成劲耗超过 `MOMENTUM.Max` 的技能从满劲条释放，超出部分按分期同一费率 `MILESTONE.InstallmentSecPerMomentum`
+    折成这次技能的额外冷却（`LDSkillCraft::FoldOverBar` / `OverBarMs`，在 `Compose` 末尾执行；受技能急速缩短）。读模型报价、HUD 可用性与服务器扣费读的都是这一份编译结果。
+    复用分期费率是待 PO 确认的假设（见 [内容与平衡](../demo/CONTENT_AND_BALANCE.md)）。
+  - **血契封顶**：每次释放付的生命（`hp_cost` 与 `craft_cost` 绑定的生命合计）不超过最大生命的 90%（`LDSkillCraft::MaxCastHealthBp`），
+    且不超过付完 `craft_cost` 后当前生命减 1 点（`MinCastHealthLeftP2`）：血契永不因缺血被拒，总能放出、至少留 1 点生命（1 点生命时免费放）。
+    服务器扣血与所有报价共用 `LDSkillCraft::CastHealthCostP2`；叠加的 `craft_cost` 绑定生命同样封顶 90%。
+  - **血契与梭哈各自结算**：血契用生命付技能劲耗，梭哈照样花光劲条并按花掉的劲÷劲耗放大（不低于 ×1，上限照旧）。
+  - **单次释放最多 48 个弹道或扇形落点**（`LDSkillCraft::MaxProjectilesPerCast`）：（1 + 再来一遍次数）× 连珠炮发数 × 每发扇形数不超过 48；
+    `CompileRelease` 先压再来一遍次数（`CastRepeats`），再收窄扇形（`CastFlightCap`、`CapFan`）。
+  - **合成夹值**：弹道形状系数（速度、半径、射程）连乘后夹在单张牌的合法域 ×0.1–×10，不同节拍的区域取更快的节拍，数值溢出时停在域端，都不拒合成（`AddCopy`）。
+- **连珠炮与再来一遍 / 天女散花同装**：连珠炮每一发都按天女散花（或配方扇形）分出扇形；再来一遍在延迟后把整串连射重放一遍
+  （`ScheduleBarrage`：第 n 次重放的后续发数与首轮同节奏，伤害为连射比例 × 再来一遍比例；同一串连射中途断连时，其后的重放发也一起取消）。
+- **同名叠加**：存盾、赊账、见者有份等改道牌各自进施法账本（`Routes` 按操作各取一行），存盾炸与记账同装时两者都生效；同名多份按各操作的合并规则叠加，
+  `charge`、`zone_attach`、`dual_damage` 第二张只再付代价、不再加效果。
 - **投送的含义**：区域、书包与墙、陷阱、连线桩、`creation_burst` 在投掷落点、自身脚下、锁定目标脚下或弹道停处；封条在投掷落点、锁定目标脚下（都可拖动定方向）或沿方向瞄准拉出；
   拉向中心的拉近在投掷或自身以冲击或区域中心为中心，锁定以目标脚下，方向以弹道命中的身体；`reshape` 的射程也加投掷技能。
   空降跳到投掷落点，或落在锁定目标靠施法者一侧贴身处；天女散花在方向上分出三发弹道，在投掷上落三处（瞄准处与绕施法者左右各转扇形角一半，
@@ -150,7 +161,7 @@
     第 2 发起在发射时刻读施法者最新瞄准（Review1-A，`AimBarrageShot`）：连射窗口内玩家客户端约每 50 ms 同步准星方向与地面点
     （`ALDPlayerController::ServerBarrageAim`，只认当前生命、发起这次连射的直接请求、窗口未结束，服务器每 30 ms 至多收一次，`SubmitBarrageAim`），
     AI 每帧按自己视野里目标的最新位置与观测速度算预判点同步（`ALDOpponentController::SteerBarrage`）；没同步过时沿按键瞄准。
-    投掷沿施法者→（最新）落点方向每隔一个爆炸半径铺一处，锁定与自身为原地脉冲；锁定目标超出射程 × `break_ratio` 断连。与再来一遍、天女散花在安装时互斥（`LDSkillCraft::Excludes`，见上文；不写 `exclusive`，否则会挡住同名第 2 张），编译时同技能带这两者也不出连射。
+    投掷沿施法者→（最新）落点方向每隔一个爆炸半径铺一处，锁定与自身为原地脉冲；锁定目标超出射程 × `break_ratio` 断连。可与再来一遍、天女散花同装（产品决定 2026-12，见上文）：每发都散射，再来一遍整串重放，单次释放不超过 48 个弹道或落点。
   - 手感火热（`sweet_spot`）：只对一次释放的第一个命中目标判几何甜区，命中即必暴（现有暴击倍率）：方向飞行 ≥ 射程 × `flight_ratio`；投掷距落点中心 ≤ 半径 × `inner_ratio`；
     自身在半径 × `outer_ratio` 到半径之间；锁定打背身（施法者在目标朝向的背后半面）。
   - 碰瓷 / 打回去：架招除反制技能外，也接住敌方选手非派生的第三拳与冲刺：第三拳免伤、清零对方连段并减速 `CARDS.StanceCounterSlow` `CARDS.StanceCounterSlowSec`；
@@ -305,7 +316,7 @@
   （`slide_on`、`push_crash`、`push_transfer`、`push_rebound`、撞击伤害、撞墙眩晕）。它是移动，不是控制。
 - **防递归**：派生命中 `bDerived` 不算原生直接命中，不再触发派生结算、命中附带效果、返还或得劲（封条、连线与摆件碎片打到人时的命中返还冷却除外，见上文“重放防护”）。同一次释放、同一种触发对同一个身体只结算一次（`TakeDerived`）。
 - **组合顺序**：
-  - 互斥键保证同类改道只有一个：`payload_route`（存盾、赊账）、`self_yield`（见者有份）。
+  - 改道牌不再互斥（产品决定 2026-12）：存盾与赊账同装时各自生效；同名多份合并成一行（`AddCopy`），所以 `self_yield`（见者有份）每次释放仍只有一行。
   - 自身收益改道先决定护盾、回复、增益什么时候给，并把它们记进账本。
   - 存盾不吞掉当场命中，而是在护盾中另存一份载荷：破盾时按 50%、到期时按 25% 结算，范围由卡牌决定。
     技能自己不给盾时，副本存进施法者当前还没存东西的护盾（任何来源）；没有可用护盾时，获得最大生命 10%、持续 3 秒的护盾来存放副本。

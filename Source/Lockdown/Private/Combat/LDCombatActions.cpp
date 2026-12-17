@@ -1834,19 +1834,20 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // A K06 repeat and an open D05 second segment cost nothing and issue no cooldown.
     const bool bSplitSegment=bInnate && Body.SplitOpenFor(Source,Now);
     const bool bRecast=Action.bAutoRecast || bSplitSegment;
-    // K12: the release pays health instead of momentum (refused while the body cannot pay it and live).
+    // K12: the release pays health instead of momentum. Product decision 2026-12: it is never refused for health; its cost is
+    // held at LDSkillCraft::MaxCastHealthBp of max health (with the craft_cost health below) and to the health past one whole
+    // point the body keeps after that craft_cost health (LDSkillCraft::CastHealthCostP2), so it always casts and never kills.
     const bool bHealthCost=!bInnate && !bRecast && Terms.HPCostBpPerMomentum>0;
-    const int64 HealthCostP2=bHealthCost ? Body.Resources.MaxHpP2/10000*Terms.HPCostBpPerMomentum*ValuesDef->MomentumCostP2/100
-        +Body.Resources.MaxHpP2%10000*Terms.HPCostBpPerMomentum/10000*ValuesDef->MomentumCostP2/100 : 0;
-    if (bHealthCost && Body.Resources.HpP2<=HealthCostP2) { Reject=ELDCombatReject::HealthShort; return true; }
-    // 分期: a holder short of the cost pays the whole bar; the shortfall becomes extra cooldown of this release.
-    const bool bInstallment=InstallmentApplies(Body,bInnate,bRecast || bHealthCost,ValuesDef->MomentumCostP2);
-    const int64 InstallmentMs=bInstallment ? LDMilestones::InstallmentMs(Content->Get().Parameters.Milestone,
-        ValuesDef->MomentumCostP2-Body.Resources.MomentumP2) : 0;
     // craft_cost: the health a build card binds to its release (never on a repeat or a recast), refused while the body
     // cannot pay it with the release's other health payments and live.
     const FLDDemoEffectDefinition* CraftBound=bInnate || bRecast ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::CraftCost);
     const int64 CraftHealthP2=CraftBound ? LDSkillCraft::ShareP2(Body.Resources.MaxHpP2,CraftBound->RatioBp) : 0;
+    const int64 HealthCostP2=bHealthCost ? LDSkillCraft::CastHealthCostP2(Body.Resources.MaxHpP2,Terms.HPCostBpPerMomentum,
+        ValuesDef->MomentumCostP2,CraftBound ? CraftBound->RatioBp : 0,FMath::Max<int64>(Body.Resources.HpP2-CraftHealthP2,0)) : 0;
+    // 分期: a holder short of the cost pays the whole bar; the shortfall becomes extra cooldown of this release.
+    const bool bInstallment=InstallmentApplies(Body,bInnate,bRecast || bHealthCost,ValuesDef->MomentumCostP2);
+    const int64 InstallmentMs=bInstallment ? LDMilestones::InstallmentMs(Content->Get().Parameters.Milestone,
+        ValuesDef->MomentumCostP2-Body.Resources.MomentumP2) : 0;
     if (CraftHealthP2>0 && Body.Resources.HpP2<=CraftHealthP2+HealthCostP2)
     { Reject=ELDCombatReject::HealthShort; return true; }
     // 技能不要钱: every Q/W/E release (not a repeat or recast) pays DAILY.FreeSkillHPCost of max health, refused while the
@@ -2055,9 +2056,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SetupMark,Source,ReleaseCards->Setups,Error)
         || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,ReleaseCards->Flights,Error)) { return false; }
     // Every fallible step is done: pay once and register the effects. all_in pays the whole bar and grows the package by the
-    // paid share of the cost (at most its cap).
-    const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bHealthCost || bInstallment ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
-    const int64 PaidP2=AllIn && Gate.MomentumCostP2>0
+    // paid share of the cost (at most its cap). Product decision 2026-12: beside 血契 the two settle independently: the cost
+    // is paid in health and all_in still spends the whole bar on its growth.
+    const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bInstallment ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
+    const int64 PaidP2=AllIn && (Gate.MomentumCostP2>0 || (bHealthCost && ValuesDef->MomentumCostP2>0))
         ? FMath::Max(Gate.MomentumCostP2,Body.Resources.MomentumP2)
         : Gate.MomentumCostP2;
     // all_in, charge, low_hp_amp and tally_double (LDCombatSourceRules::ReleaseGrowth, which the owner's skill popup reads too).

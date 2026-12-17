@@ -145,9 +145,11 @@ struct FSourceShape
     bool bRetreat = false;
     // A dash card turned backward (it dashes against the aim).
     bool bDashAway = false;
-    // Lead aim of a directional flight: the windup before it leaves the hand and its flight speed (cm/s).
+    // Lead aim of a directional flight: the windup before it leaves the hand and its flight speed (cm/s). A ground throw
+    // leads by its windup and the delay before its impact or zone lands (DelayMs).
     int64 WindupMs = 0;
     double FlightSpeedCmPerSec = 0;
+    int64 DelayMs = 0;
     // Phase 2F: the push and pull distances, the wall stun a push carries (拿你当球踢, 王牌·E, 千斤重锤: a pin becomes a true
     // stun) and a sealing tape (a creation that closes a way like a bag).
     double KnockbackCm = 0;
@@ -225,6 +227,18 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
     }
 }
 
+// A ground throw's landing delay: the longest delay of its ground impacts and zones (0 when they land at the release).
+int64 GroundDelayMs(const TArray<FLDDemoEffectDefinition>& Effects)
+{
+    int64 Out = 0;
+    for (const FLDDemoEffectDefinition& Effect : Effects)
+    {
+        const ELDDemoEffectOp Op = Effect.GetOp();
+        if (Op == ELDDemoEffectOp::GroundImpact || Op == ELDDemoEffectOp::Zone) { Out = FMath::Max<int64>(Out, Effect.DelayMs); }
+    }
+    return Out;
+}
+
 // The typed target and effects of the active bound to a source, read from its learned branch variant when it has one
 // (a branch may change the target, element and effects, e.g. S11 3B1 adds the dash's contact damage), and for a crafted
 // skill from its composed terms (EffectiveActive), so its build cards decide its control, area and element.
@@ -267,6 +281,11 @@ bool ResolveSource(const FLDOpponentSource& Source, const FLDOpponentSelf& Self,
             Out.WindupMs = Terms.WindupMs;
             Out.FlightSpeedCmPerSec = LDCombatSourceRules::FlightSpeedCmPerSec(Terms.Target, Terms.Values);
         }
+        else if (Out.Mode == ELDDemoTargetMode::GroundPoint)
+        {
+            Out.WindupMs = Terms.WindupMs;
+            Out.DelayMs = GroundDelayMs(Terms.Values.Effects);
+        }
         return true;
     }
     const FLDDemoAbilityDefinition* Ability = nullptr;
@@ -282,6 +301,11 @@ bool ResolveSource(const FLDOpponentSource& Source, const FLDOpponentSelf& Self,
             : LDCombatSourceRules::FlightRangeCm(Out.Mode, Ability->Values, ToDouble(Ability->Target.RangeCm));
         Out.WindupMs = Ability->WindupMs;
         Out.FlightSpeedCmPerSec = LDCombatSourceRules::FlightSpeedCmPerSec(Ability->Target, Ability->Values);
+    }
+    else if (Out.Mode == ELDDemoTargetMode::GroundPoint)
+    {
+        Out.WindupMs = Ability->WindupMs;
+        Out.DelayMs = GroundDelayMs(Ability->Values.Effects);
     }
     return true;
 }
@@ -652,6 +676,8 @@ void ForgetBody(FLDOpponentPolicyState& State)
     State.bEscapingBoss = false;
     State.bRecovering = false;
     State.PickupPOI = NAME_None;
+    State.StepUntilMs = 0;
+    State.bStepOut = false;
 }
 
 bool UnitBefore(const FContext& C, const FLDOpponentUnit& A, const FLDOpponentUnit& B)
@@ -806,26 +832,33 @@ TOptional<ELDOpponentSourceSlot> EmpowerHostSlot(const FLDOpponentSelf& Self)
     }
 }
 
-// The ground point a cast of Shape takes against Target, inside its range from the own foot:
+// The ground point a cast of Shape takes against Target, inside its range from the own foot. Like AimAt, a moving target is
+// led: its foot plus its sighted velocity times the throw's windup and landing delay (LeadPoint, no flight), the point
+// clamped to the range:
 //   a bag (obstacle) blocks a way instead of landing on a body: between the own body and the target while the AI protects
 //   itself (a chaser), otherwise just beyond the target on its way away from the AI (its escape line);
 //   a contact trap goes on the approach path, halfway between the two bodies;
 //   an area or impact lands on the mean foot of the target and the bodies of its kind within the area around it.
 FVector GroundAim(const FContext& C, const FSourceShape& Shape, const FLDOpponentUnit& Target, bool bProtect)
 {
-    // A fixed skill keeps its approved aim: centred on the target's public foot.
-    if (!Shape.bCrafted) { return Target.FootCm; }
     const FVector From = C.Self.FootCm;
-    const FVector Toward = (Target.FootCm - From).GetSafeNormal2D();
-    const double Gap = C.Distance(Target.FootCm);
+    const FVector Velocity = LDOpponentPolicy::SightedVelocity(C.State, Target);
+    const FVector Lead = Velocity.IsNearlyZero() ? FVector::ZeroVector
+        : LDOpponentPolicy::LeadPoint(From, Target.FootCm, Velocity, Shape.WindupMs + Shape.DelayMs, 0.) - Target.FootCm;
+    const FVector Foot = Target.FootCm + Lead;
     const auto Clamp = [&](const FVector& Point)
     {
         const FVector Offset = Point - From;
-        return Offset.Size2D() <= Shape.RangeCm || Toward.IsNearlyZero() ? Point : From + Toward * Shape.RangeCm;
+        const FVector Way = Offset.GetSafeNormal2D();
+        return Offset.Size2D() <= Shape.RangeCm || Way.IsNearlyZero() ? Point : From + Way * Shape.RangeCm;
     };
+    // A fixed skill keeps its approved aim: centred on the target's public foot (led).
+    if (!Shape.bCrafted) { return Clamp(Foot); }
+    const FVector Toward = (Foot - From).GetSafeNormal2D();
+    const double Gap = FVector::Dist2D(From, Foot);
     if (!Toward.IsNearlyZero() && Shape.bObstacle)
     {
-        return Clamp(bProtect ? From + Toward * (.5 * Gap) : Target.FootCm + Toward * FMath::Max(Shape.ZoneRadiusCm, 1.));
+        return Clamp(bProtect ? From + Toward * (.5 * Gap) : Foot + Toward * FMath::Max(Shape.ZoneRadiusCm, 1.));
     }
     if (!Toward.IsNearlyZero() && Shape.bTrap) { return Clamp(From + Toward * (.5 * Gap)); }
     FVector Sum = Target.FootCm;
@@ -839,7 +872,9 @@ FVector GroundAim(const FContext& C, const FSourceShape& Shape, const FLDOpponen
     }
     const FVector Mean = Sum / double(Count);
     // The mean only when the target itself is still inside the area there.
-    return FVector::Dist2D(Mean, Target.FootCm) <= Shape.ZoneRadiusCm && (Mean - From).Size2D() <= Shape.RangeCm ? Mean : Target.FootCm;
+    const FVector Centre = FVector::Dist2D(Mean, Target.FootCm) <= Shape.ZoneRadiusCm && (Mean - From).Size2D() <= Shape.RangeCm
+        ? Mean : Target.FootCm;
+    return Clamp(Centre + Lead);
 }
 
 // A visible enemy telegraph about to land on the own foot: a burst a shield answers.
@@ -1247,12 +1282,15 @@ TOptional<FVector> DodgeWay(const FContext& C, const FLDOpponentWarning& Warning
 
 // Issue #287 spec §13: a visible enemy warning about to land on the own foot is dashed out of with the ready D, at
 // AI.DodgeChance (one stable roll per warning); without bRoll (DEV evaluation's WarningReactMs) every such warning is. KeepIn
-// (Review1-C): only a dash that stays inside that circle, else no dodge.
+// (Review1-C): only a dash that stays inside that circle, else no dodge. With D cooling down (or none), the body walks out
+// of a warning on its foot instead (WalkOutIntent) when it can leave the outline before the warning lands.
+TOptional<FLDOpponentBodyIntent> WalkOutIntent(const FContext& C, bool bRoll, const FLDObjectiveView* KeepIn);
+
 TOptional<FLDOpponentBodyIntent> DodgeIntent(const FContext& C, bool bRoll = true, const FLDObjectiveView* KeepIn = nullptr)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_DodgeIntent);
     const FLDOpponentSource* Dash = C.Self.Sources.FindByPredicate([](const FLDOpponentSource& S) { return S.Slot == ELDOpponentSourceSlot::Dash; });
-    if (!Dash || !Dash->bReady) { return {}; }
+    if (!Dash || !Dash->bReady) { return WalkOutIntent(C, bRoll, KeepIn); }
     for (const FLDOpponentWarning& Warning : C.Frame.Warnings)
     {
         FVector Away;
@@ -1381,6 +1419,98 @@ void Note(const FContext& C, FLDOpponentFinalNote Row, bool bOnce = false)
     C.Notes.Add(Row);
 }
 
+// Combat footwork: a ranged build, whose attacking Q/W/E damage skills are mostly flights or ground throws
+// (DirectionProjectile, GroundPoint); a 非攻击 slot does not count.
+bool RangedMain(const FContext& C)
+{
+    int32 Ranged = 0, Other = 0;
+    for (const FLDOpponentSource& Source : C.Self.Sources)
+    {
+        if (Source.Slot == ELDOpponentSourceSlot::Dash) { continue; }
+        const FLDOpponentActive* Held = C.Self.Actives.FindByPredicate([&Source](const FLDOpponentActive& Active)
+            { return Active.Slot == uint8(Source.Slot); });
+        FSourceShape Shape;
+        if ((Held && Held->bNonAttack) || !ResolveSource(Source, C.Self, C.Catalog, Shape) || !Shape.bDamage) { continue; }
+        ++(Shape.Mode == ELDDemoTargetMode::DirectionProjectile || Shape.Mode == ELDDemoTargetMode::GroundPoint ? Ranged : Other);
+    }
+    return Ranged > Other;
+}
+
+// A footwork step may end at Point: no visible warning covers it, no enemy ground holds it, and it stays inside every circle
+// the body stands in now (the final turf, a delivery gate, an open objective such as the arena or the F3 dock).
+bool FootworkClear(const FContext& C, const FVector& Point)
+{
+    const FVector& Foot = C.Self.FootCm;
+    if (C.Frame.Warnings.ContainsByPredicate([&Point](const FLDOpponentWarning& Warning) { return LDOpponentPolicy::WarningCovers(Warning, Point); })
+        || InGround(C, Point, true)) { return false; }
+    const auto Leaves = [&Foot, &Point](const FVector& Centre, double Radius)
+    { return FVector::Dist2D(Foot, Centre) <= Radius && FVector::Dist2D(Point, Centre) > Radius; };
+    const FLDOpponentPublicMatch& Public = C.Frame.Public;
+    if (Public.TurfRadiusCm > 0 && Leaves(Public.TurfCentreCm, Public.TurfRadiusCm)) { return false; }
+    for (const FLDDeliveryGateView& Gate : Public.Gates) { if (Leaves(Gate.CentreCm, double(Gate.RadiusCm))) { return false; } }
+    for (const FLDObjectiveView& Row : Public.Objectives)
+    {
+        if (Row.Phase == ELDObjectivePhase::Open && Row.ContainsFoot(Foot) && !Row.ContainsFoot(Point)) { return false; }
+    }
+    return true;
+}
+
+// Review 0.17.0 走位 (the playtest's AIs stood still between their keys): in a gap between actions (nothing cast now, the own
+// basic swing landed, its windup past the swing start BasicReadyAtMs implies, and the next swing at least a decision away)
+// a body fighting a rival contender steps instead of standing. A ranged build (RangedMain) with the rival within basic reach
+// backs off diagonally, FootworkKiteTurnDeg off the straight retreat; any other circles the rival by an arc of at most
+// FootworkArcMaxDeg (a melee body at its basic reach less CloseInMarginCm, so the next swing needs no approach; a ranged one
+// at its distance), out of the line the rival faces it on. The step is the walk the gap allows (at most the basic reach).
+// The side is a stable draw of the match, the own id, the rival and the swing; the other side when the first ends on a
+// warning, an enemy ground or out of a circle the body stands in (FootworkClear). A step under way is kept.
+TOptional<FLDOpponentBodyIntent> FootworkStep(const FContext& C, const FLDOpponentUnit& Target)
+{
+    if (Target.Kind != ELDOpponentUnitKind::Contender || C.Rooted() || C.Self.bChanneling || !C.Capture) { return {}; }
+    const int64 GapMs = C.Self.BasicReadyAtMs - C.Now;
+    if (GapMs < FMath::Max<int64>(C.AI.DecisionIntervalMs, 1)) { return {}; }
+    const FLDDemoContentParameters& P = C.Catalog.Get().Parameters;
+    FLDBasicTimingInput Timing;
+    Timing.BaseAttackSpeed = P.AttackSpeed.Base;
+    Timing.CurrentAttackSpeed = C.Self.Attributes.AttackSpeed;
+    Timing.BaseWindupMs = P.BasicAttackWindupMs;
+    const auto Basic = LDTactical::EvaluateBasicTiming(Timing, C.Catalog);
+    if (!Basic.IsSuccess() || C.Now < C.Self.BasicReadyAtMs - Basic.Value->IntervalMs + Basic.Value->WindupMs) { return {}; }
+    const auto& Order = C.Frame.Order;
+    if (Order.IsLive() && Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI.IsNone() && !C.State.bStepOut
+        && C.State.StepUntilMs > C.Now) { return Hold(C); }
+    const double Speed = ToDouble(C.Self.Attributes.MoveSpeedCmPerSec);
+    const FVector Away = (C.Self.FootCm - Target.FootCm).GetSafeNormal2D();
+    if (!(Speed > 0) || Away.IsNearlyZero()) { return {}; }
+    const double Gap = C.Distance(Target.FootCm);
+    const double WalkCm = FMath::Min(Speed * double(GapMs) / 1000., C.AttackRangeCm);
+    const bool bRanged = RangedMain(C);
+    const bool bKite = bRanged && Gap <= C.AttackRangeCm;
+    const double BodyCm = 2. * ToDouble(P.CollisionRadiusCm);
+    const double Radius = FMath::Max(BodyCm, bRanged ? Gap : FMath::Min(Gap, C.AttackRangeCm - LDOpponentPolicy::CloseInMarginCm));
+    const double ArcDeg = FMath::Min(LDOpponentPolicy::FootworkArcMaxDeg, FMath::RadiansToDegrees(WalkCm / Radius));
+    const uint32 Draw = HashCombine(HashCombine(GetTypeHash(C.Frame.Generation), GetTypeHash(C.Self.ContenderId)),
+        HashCombine(GetTypeHash(Target.Handle), GetTypeHash(C.Self.BasicReadyAtMs)));
+    const double First = (Draw & 1u) ? 1. : -1.;
+    const FLDOpponentRetryKey Key = FContext::PathKey(TEXT("footwork"));
+    if (!C.CanWalk() || !C.CanAttempt(Key)) { return {}; }
+    for (const double Side : {First, -First})
+    {
+        FVector End = bKite ? C.Self.FootCm + Away.RotateAngleAxis(Side * LDOpponentPolicy::FootworkKiteTurnDeg, FVector::UpVector) * WalkCm
+            : Target.FootCm + Away.RotateAngleAxis(Side * ArcDeg, FVector::UpVector) * Radius;
+        End.Z = C.Self.FootCm.Z;
+        if (!FootworkClear(C, End)) { continue; }
+        FLDOpponentBodyIntent Step;
+        Step.Kind = EBody::MoveGround;
+        Step.Point = End;
+        Step.Surface = C.Capture->SurfaceId;
+        Step.Key = Key;
+        C.State.StepUntilMs = C.Self.BasicReadyAtMs;
+        C.State.bStepOut = false;
+        return Step;
+    }
+    return {};
+}
+
 FLDOpponentBodyIntent EngageBody(const FContext& C, const FLDOpponentUnit& Target, bool bAllowDamage = true)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_EngageBody);
@@ -1425,6 +1555,10 @@ FLDOpponentBodyIntent EngageBody(const FContext& C, const FLDOpponentUnit& Targe
             Step.Key = Key;
             return Step;
         }
+    }
+    if (bAllowDamage)
+    {
+        if (const TOptional<FLDOpponentBodyIntent> Step = FootworkStep(C, Target)) { return Step.GetValue(); }
     }
     return AttackBody(C, Target);
 }
@@ -1630,6 +1764,69 @@ double TravelMs(const FContext& C, double Cm)
 // A rival's walk is timed at the public base move speed (his build is hidden).
 double RivalSpeedCmPerSec(const FContext& C) { return ToDouble(C.Catalog.Get().Parameters.MoveSpeedCmPerSec.Base); }
 
+// Review 0.17.0 走出预警: with D cooling down (or none), a visible enemy warning on the own foot (its AI.DodgeChance roll passed
+// like the dash's; bRoll false skips it) is walked out of by the shortest way that leaves its outline (sampled every
+// GroundPathSampleCm, plus a body's collision radius) when that walk at the own speed (control still holding the body
+// counted) ends before the warning lands: the plain way out first (sideways from a line or cone, outward from a disc), then
+// ever wider turns from it, the first of the shortest winning. Never onto an enemy ground; with KeepIn only a way that ends
+// inside that circle. A walk out under way is kept.
+TOptional<FLDOpponentBodyIntent> WalkOutIntent(const FContext& C, bool bRoll, const FLDObjectiveView* KeepIn)
+{
+    if (C.Rooted() || C.Self.bChanneling || !C.Capture) { return {}; }
+    const double Speed = ToDouble(C.Self.Attributes.MoveSpeedCmPerSec);
+    if (!(Speed > 0)) { return {}; }
+    const auto& Order = C.Frame.Order;
+    const bool bStepping = Order.IsLive() && Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI.IsNone() && C.State.bStepOut
+        && C.State.StepUntilMs > C.Now;
+    const double ClearCm = ToDouble(C.Catalog.Get().Parameters.CollisionRadiusCm);
+    const FVector Foot(C.Self.FootCm.X, C.Self.FootCm.Y, 0);
+    // A final carrier standing in its gate (reading there) keeps to it, as KeepIn keeps a dock read.
+    const FLDDeliveryGateView* ReadGate = nullptr;
+    if (C.Frame.Public.Emblems.ContainsByPredicate([&C](const FLDEmblemView& Row) { return Row.Carrier == C.Self.ContenderId; }))
+    {
+        ReadGate = C.Frame.Public.Gates.FindByPredicate([&C](const FLDDeliveryGateView& Gate) { return C.Distance(Gate.CentreCm) <= Gate.RadiusCm; });
+    }
+    static constexpr double Turns[] = {0., 45., -45., 90., -90., 135., -135., 180.};
+    for (const FLDOpponentWarning& Warning : C.Frame.Warnings)
+    {
+        FVector Away;
+        if (Warning.RemainingMs <= 0 || !LDOpponentPolicy::WarningCovers(Warning, C.Self.FootCm, &Away)) { continue; }
+        const uint32 Roll = HashCombine(GetTypeHash(Warning.Handle), GetTypeHash(C.Self.ContenderId)) % 10000;
+        if (bRoll && int64(Roll) >= C.AI.DodgeChanceBp) { continue; }
+        if (bStepping) { return Hold(C); }
+        const double ReachCm = Speed * double(Warning.RemainingMs) / 1000.;
+        double BestCm = MAX_dbl;
+        FVector BestWay = FVector::ZeroVector;
+        for (const double Turn : Turns)
+        {
+            const FVector Way = Away.RotateAngleAxis(Turn, FVector::UpVector).GetSafeNormal2D();
+            double ExitCm = -1;
+            for (double Along = LDOpponentPolicy::GroundPathSampleCm; Along <= ReachCm; Along += LDOpponentPolicy::GroundPathSampleCm)
+            {
+                if (!LDOpponentPolicy::WarningCovers(Warning, Foot + Way * Along)) { ExitCm = Along; break; }
+            }
+            const double WalkCm = ExitCm + ClearCm;
+            if (ExitCm < 0 || WalkCm >= BestCm || TravelMs(C, WalkCm) > double(Warning.RemainingMs)) { continue; }
+            const FVector End = C.Self.FootCm + Way * WalkCm;
+            if ((KeepIn && FVector::Dist2D(End, KeepIn->CentreCm) > double(KeepIn->RadiusCm))
+                || (ReadGate && FVector::Dist2D(End, ReadGate->CentreCm) > double(ReadGate->RadiusCm)) || InGround(C, End, true)) { continue; }
+            BestCm = WalkCm;
+            BestWay = Way;
+        }
+        const FLDOpponentRetryKey Key = FContext::PathKey(TEXT("walk_out"));
+        if (BestWay.IsNearlyZero() || !C.CanWalk() || !C.CanAttempt(Key)) { continue; }
+        FLDOpponentBodyIntent Body;
+        Body.Kind = EBody::MoveGround;
+        Body.Point = C.Self.FootCm + BestWay * BestCm;
+        Body.Surface = C.Capture->SurfaceId;
+        Body.Key = Key;
+        C.State.StepUntilMs = C.Now + Warning.RemainingMs;
+        C.State.bStepOut = true;
+        return Body;
+    }
+    return {};
+}
+
 // The ms the prize still has: its life, and the final's end when it is known.
 int64 PrizeLeftMs(const FContext& C, const FPrize& Prize)
 {
@@ -1638,13 +1835,32 @@ int64 PrizeLeftMs(const FContext& C, const FPrize& Prize)
     return bFinal && C.Frame.Public.ShowdownEndsAtMs > 0 ? FMath::Min(Left, C.Frame.Public.ShowdownEndsAtMs - C.Now) : Left;
 }
 
-// 死章止损: the walk (WalkMs), the full read and AI.DeadEmblemMarginSec do not fit in what the prize has left.
+// 死章止损: the walk to the gate (WalkMs) and AI.DeadEmblemMarginSec do not fit in the prize's life, or the walk, the full read
+// and the margin do not fit before the final ends. The read need not fit in the life: a prize's life stands still while its
+// carrier reads at the gate (FLDTurfRush pushes ExpireAtMs on through the read). OutNeedMs / OutLeftMs: the deadline that
+// gives the prize up (the life when neither does).
 bool PrizeDead(const FContext& C, const FPrize& Prize, double WalkMs, int64& OutNeedMs, int64& OutLeftMs)
 {
-    OutLeftMs = PrizeLeftMs(C, Prize);
-    OutNeedMs = WalkMs >= double(MAX_int64 / 4) ? MAX_int64 / 4
-        : int64(WalkMs) + Prize.ReadMs + C.AI.DeadEmblemMarginMs;
-    return OutNeedMs > OutLeftMs;
+    const int64 LifeMs = Prize.ExpireAtMs - C.Now;
+    const bool bFinal = !((Prize.Key >> 62) & 1);
+    const int64 EndMs = bFinal && C.Frame.Public.ShowdownEndsAtMs > 0 ? C.Frame.Public.ShowdownEndsAtMs - C.Now : MAX_int64;
+    if (WalkMs >= double(MAX_int64 / 4))
+    {
+        OutNeedMs = MAX_int64 / 4;
+        OutLeftMs = FMath::Min(LifeMs, EndMs);
+        return true;
+    }
+    const int64 ReachMs = int64(WalkMs) + C.AI.DeadEmblemMarginMs;
+    const int64 DoneMs = ReachMs + Prize.ReadMs;
+    if (ReachMs <= LifeMs && DoneMs > EndMs)
+    {
+        OutNeedMs = DoneMs;
+        OutLeftMs = EndMs;
+        return true;
+    }
+    OutNeedMs = ReachMs;
+    OutLeftMs = LifeMs;
+    return ReachMs > LifeMs;
 }
 
 // The own 打断底牌 (Q, W, E order): the first skill that stuns, else the first that pushes (or, crafted, pulls or swaps).
@@ -1945,9 +2161,85 @@ bool InterceptBody(const FContext& C, const FPrize& Prize, FLDOpponentBodyIntent
     return false;
 }
 
+// The own distance to the final's bridge: the main route's own stretch, from the fork (the route's start without a side
+// route) to the gate mouth (AI.AmbushGateOffsetCm before the gate's edge), sampled every BridgeSampleCm.
+double BridgeDistanceCm(const FContext& C, const FLDOpponentRoute& Routes, double GateRadiusCm)
+{
+    constexpr double BridgeSampleCm = 50.;
+    FVector Fork;
+    double ForkMain = 0.;
+    const double From = RouteFork(C, Routes, Fork, ForkMain) ? ForkMain : 0.;
+    const double To = FMath::Max(From, LDFieldEscort::Length2DCm(Routes.Main) - GateRadiusCm - ToDouble(C.AI.AmbushGateOffsetCm));
+    double Best = MAX_dbl;
+    for (double Along = From; ; Along += BridgeSampleCm)
+    {
+        const double At = FMath::Min(Along, To);
+        Best = FMath::Min(Best, C.Distance(LDFieldEscort::PointAlong(Routes.Main, At)));
+        if (At >= To) { break; }
+    }
+    return Best;
+}
+
+// Review 0.17.0 终点拦截: a carrier running for the gate (not yet reading) out of the own basic reach is not trailed over the
+// bridge by a body nearer the gate's edge, or a 加速带 pad, than the bridge (BridgeDistanceCm). It cuts him off at the gate
+// when its walk there, or over a pad and on to the gate at the pad's chaser boost (CHASE.BoostSec of
+// CHASE.BoostChaserSpeedRatio), plus AI.ChannelEtaMarginSec ends before his walk to the gate and his read there (standing in
+// the gate holds the read, D0): his walk is the rest of his route from his seen foot (else his estimated place,
+// CarrierAlongCm) at the public base speed. The pad when that walk is no slower than the plain one (OutPadCm), else the gate.
+// 0 none, 1 the gate, 2 the pad (final routes only).
+int32 GateCutOff(const FContext& C, const FPrize& Prize, const FLDOpponentUnit* Seen, FVector& OutPadCm)
+{
+    if (!Prize.Routes || (Seen && C.Distance(Seen->FootCm) <= C.AttackRangeCm)) { return 0; }
+    const FLDOpponentRoute& Routes = *Prize.Routes;
+    const FLDDemoChaseParameters& Chase = C.Catalog.Get().Parameters.Chase;
+    const double BridgeCm = BridgeDistanceCm(C, Routes, Prize.GateRadiusCm);
+    bool bNearer = C.Distance(Prize.GateCm) - Prize.GateRadiusCm < BridgeCm;
+    for (const FVector& Pad : C.Frame.Public.BoostPadsCm) { bNearer |= C.Distance(Pad) < BridgeCm; }
+    if (!bNearer) { return 0; }
+    const double RivalSpeed = RivalSpeedCmPerSec(C);
+    const double Speed = ToDouble(C.Self.Attributes.MoveSpeedCmPerSec);
+    if (!(RivalSpeed > 0) || !(Speed > 0)) { return 0; }
+    double HisLeftCm = 0.;
+    if (Seen)
+    {
+        double MainOff = 0., SideOff = MAX_dbl;
+        const double MainAlong = LDFieldEscort::ProjectAlongCm(Routes.Main, Seen->FootCm, &MainOff);
+        const double SideAlong = Routes.Side.Num() >= 2 ? LDFieldEscort::ProjectAlongCm(Routes.Side, Seen->FootCm, &SideOff) : 0.;
+        HisLeftCm = SideOff < MainOff ? LDFieldEscort::Length2DCm(Routes.Side) - SideAlong : LDFieldEscort::Length2DCm(Routes.Main) - MainAlong;
+    }
+    else
+    {
+        const TArray<FVector>* Line = nullptr;
+        const double Est = CarrierAlongCm(C, Prize, Line);
+        HisLeftCm = LDFieldEscort::Length2DCm(*Line) - Est;
+    }
+    const double HisMs = FMath::Max(0., HisLeftCm - Prize.GateRadiusCm) / RivalSpeed * 1000. + double(FMath::Max<int64>(0, Prize.ReadMs));
+    const double MarginMs = double(C.AI.ChannelEtaMarginMs);
+    const double DirectMs = TravelMs(C, Prize.OwnGatePathCm.Get(C.Distance(Prize.GateCm)) - Prize.GateRadiusCm);
+    const double Fast = Speed * (1. + double(Chase.BoostChaserSpeedBp) / 10000.);
+    const double BoostCm = Fast * double(Chase.BoostMs) / 1000.;
+    double PadMs = MAX_dbl;
+    for (const FVector& Pad : C.Frame.Public.BoostPadsCm)
+    {
+        // A pad the body stands on has given its boost.
+        if (C.Distance(Pad) <= C.Frame.Public.BoostRadiusCm * .5) { continue; }
+        const double RestCm = FMath::Max(0., FVector::Dist2D(Pad, Prize.GateCm) - Prize.GateRadiusCm);
+        const double OnMs = RestCm <= BoostCm ? RestCm / Fast * 1000. : double(Chase.BoostMs) + (RestCm - BoostCm) / Speed * 1000.;
+        const double Ms = TravelMs(C, C.Distance(Pad)) + OnMs;
+        if (Ms < PadMs)
+        {
+            PadMs = Ms;
+            OutPadCm = Pad;
+        }
+    }
+    if (PadMs <= DirectMs && PadMs + MarginMs <= HisMs) { return 2; }
+    return DirectMs + MarginMs <= HisMs ? 1 : 0;
+}
+
 // A rival carries the prize. In order: his read at the gate (IsHighValueChannel) is rushed when the own walk into the gate
 // plus AI.ChannelEtaMarginSec beats what is left of it (a held read always), the 打断底牌 then spent on him; a read out of
-// reach is given up; a seen carrier is fought (the 打断底牌 kept); a prize that cannot reach the gate in time is given up
+// reach is given up; a seen carrier is fought (the 打断底牌 kept) unless the body, nearer the gate or a pad than the bridge, cuts him off at the gate
+// or over a pad (GateCutOff); a prize that cannot reach the gate in time is given up
 // (死章止损); a creation build lays its ambush (final routes only); a carrier nearer the gate is awaited there (by the side
 // route past a bridge brawl); otherwise he is intercepted ahead on his route, or cut off at his marker. StandCm: how deep in
 // the gate the body waits; GateRival: a rival standing at the gate to fight. False when the prize is given up.
@@ -1992,7 +2284,10 @@ bool RivalCarrierBody(const FContext& C, const FPrize& Prize, double StandCm, TF
         ForgetTarget(C.State);
         return false;
     }
-    if (Seen) { Out = EngageBody(C, *Seen); return true; }
+    // Review 0.17.0: nearer the gate or a pad than the bridge, a carrier out of reach is cut off there rather than trailed.
+    FVector PadCm = FVector::ZeroVector;
+    const int32 CutOff = GateCutOff(C, Prize, Seen, PadCm);
+    if (Seen && CutOff == 0) { Out = EngageBody(C, *Seen); return true; }
     ForgetTarget(C.State);
     // 死章止损 for him: his walk at the public base speed (along his route when the routes are known).
     const double Speed = RivalSpeedCmPerSec(C);
@@ -2014,9 +2309,15 @@ bool RivalCarrierBody(const FContext& C, const FPrize& Prize, double StandCm, TF
         return false;
     }
     if (Prize.Routes && AmbushBody(C, Prize, Out)) { OutReason = EReason::AmbushGate; return true; }
-    if (FVector::Dist2D(Prize.MarkerCm, Prize.GateCm) < OwnGateCm)
+    if (CutOff == 2)
     {
-        // He gets there first; his read is what can still be held (standing in) or broken.
+        OutReason = EReason::AmbushGate;
+        Out = WalkToTurfPoint(C, PadCm);
+        return true;
+    }
+    if (CutOff == 1 || FVector::Dist2D(Prize.MarkerCm, Prize.GateCm) < OwnGateCm)
+    {
+        // He gets there first, or the body cutting him off does; his read is what can still be held (standing in) or broken.
         OutReason = EReason::AmbushGate;
         if (C.Distance(Prize.GateCm) > StandCm) { Out = GateWalk(C, Prize); return true; }
         const FLDOpponentUnit* Rival = GateRival();
@@ -4504,12 +4805,24 @@ static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoConte
     TArray<const FLDOpponentActive*> Hosts;
     for (const FLDOpponentActive& Active : Self.Actives) { Hosts.Add(&Active); }
     Hosts.StableSort([](const FLDOpponentActive& A, const FLDOpponentActive& B) { return A.Slot < B.Slot; });
-    bool bFound = false;
-    for (const FLDOpponentActive* Active : Hosts)
+    // An element card is installed with one of its offered elements (LDProgression::CardTargetReason refuses none): each is
+    // a place of its own, so the element that completes a recipe on a host is found (Q/W/E, then the card's element order).
+    TArray<ELDDemoElement, TInlineAllocator<6>> ElementChoices;
+    if (Definition->ChooseElements.IsEmpty()) { ElementChoices.Add(ELDDemoElement::None); }
+    else { ElementChoices.Append(Definition->ChooseElements); }
+    TArray<TPair<const FLDOpponentActive*, ELDDemoElement>> Places;
+    for (const FLDOpponentActive* Each : Hosts)
     {
+        for (const ELDDemoElement Element : ElementChoices) { Places.Emplace(Each, Element); }
+    }
+    bool bFound = false;
+    for (const TPair<const FLDOpponentActive*, ELDDemoElement>& Place : Places)
+    {
+        const FLDOpponentActive* Active = Place.Key;
         FLDCardTarget Target;
         Target.Kind = ELDCardTargetKind::Skill;
         Target.Active = FName(*Active->DefinitionId);
+        Target.Element = Place.Value;
         // The player's install rule (LDProgression::CheckInstall); a full workshop still scores, a replace frees the place.
         const LDProgression::EInstallFit Fit = LDProgression::CheckInstall(Content, Build, FName(*Card), Target, IgnoreSerial).Fit;
         if (Fit != LDProgression::EInstallFit::Fits && Fit != LDProgression::EInstallFit::Full) { continue; }
@@ -4521,6 +4834,7 @@ static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoConte
         Copy.DefinitionId = Card;
         Copy.TargetKind = ELDCardTargetKind::Skill;
         Copy.TargetActive = Active->DefinitionId;
+        Copy.Element = Place.Value;
         if (!EffectiveActive(With, *Active, Catalog, After, Error)) { continue; }
         int32 Added = 0;
         bool bStronger = false;
@@ -4559,8 +4873,10 @@ static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoConte
         const double Synergy = .25 * double(FMath::Min(2, int32(FMath::CountBits64(uint64(HostVocab & Definition->VocabMask)))))
             + (bLeans ? .5 : 0.);
         const double Stack = .75 * double(FMath::Max(0, OnHost - 2));
-        // A recipe (LDSkillCraft::MatchRecipe) the card completes on this host scores AI.RecipeScore; one it leaves a single copy
-        // short of, half. The card is installed with its first offered element, as the AI installs it.
+        // A recipe (LDSkillCraft::MatchRecipe) the card completes on this host with the cards already installed there scores
+        // AI.RecipeScore plus AI.RecipeCompleteScore (a strong weight) on top of its rows, which the compile (EffectiveActive)
+        // already folds into After as riders; one it leaves a single copy short of, half of AI.RecipeScore. The card is
+        // installed with this place's element.
         double RecipeBonus = 0.;
         if (HostRow && !Content.Recipes.IsEmpty())
         {
@@ -4574,9 +4890,12 @@ static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoConte
             }
             const FLDDemoRecipeDefinition* Had = LDSkillCraft::MatchRecipe(Content.Recipes, HostRow->Target.Mode, Held, Elements);
             Held.Add(FName(*Card));
-            Elements.Add(Definition->ChooseElements.IsEmpty() ? ELDDemoElement::None : Definition->ChooseElements[0]);
+            Elements.Add(Place.Value);
             const FLDDemoRecipeDefinition* Has = LDSkillCraft::MatchRecipe(Content.Recipes, HostRow->Target.Mode, Held, Elements);
-            if (Has && Has != Had) { RecipeBonus = double(Content.Parameters.AI.RecipeScore); }
+            if (Has && Has != Had)
+            {
+                RecipeBonus = double(Content.Parameters.AI.RecipeScore) + double(Content.Parameters.AI.RecipeCompleteScore);
+            }
             else if (!Has)
             {
                 // Only when this copy moves the recipe one short: a surplus copy leaves the same card missing and earns nothing.

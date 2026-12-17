@@ -81,6 +81,9 @@ struct FLDMinimapStatic
     TArray<FArea> Areas;
     TArray<FRampChevron> RampChevrons;
     TArray<FSite> Sites;
+    // D26 (#79): the Boss's first public patrol point (lowest id), where it appears; unset without one.
+    TOptional<FVector2D> BossAppearCm;
+    FString BossAppearId;
     FBox2D Field=FBox2D(ForceInit);
     FBox2D Rest=FBox2D(ForceInit);
     struct FMapImage
@@ -470,6 +473,108 @@ bool LDMinimap::FitRegions(TConstArrayView<FBox2D> Anchors,TConstArrayView<FBox2
     return true;
 }
 
+FLinearColor LDMinimapPing::Color(ETint Tint)
+{
+    switch(Tint)
+    {
+    case ETint::Teal: return FLinearColor(.20f,.90f,.82f);
+    case ETint::Orange: return LDBroadcast::Orange;
+    case ETint::Red: return LDBroadcast::LiveRed;
+    default: return LDBroadcast::Gold;
+    }
+}
+
+LDMinimapPing::FWave LDMinimapPing::WaveAt(double Age)
+{
+    FWave Wave;
+    if(!(Age>=0.)||Age>=AlertSeconds){return Wave;}
+    Wave.bShown=true;
+    Wave.Index=FMath::Clamp(int32(Age/WaveSeconds),0,Waves-1);
+    const double Progress=FMath::Clamp((Age-double(Wave.Index)*WaveSeconds)/WaveSeconds,0.,1.);
+    Wave.Progress=float(Progress);
+    Wave.Radius=float(FMath::Lerp(double(OuterRadius),double(InnerRadius),Progress));
+    Wave.Width=float(FMath::Lerp(double(OuterWidth),double(InnerWidth),Progress));
+    Wave.Alpha=float(FMath::Min(1.,Progress*8.));
+    Wave.Flash=float(FMath::Clamp((Progress-.7)/.3,0.,1.));
+    Wave.bDot=FMath::Fmod(Age,BlinkSeconds*2.)<BlinkSeconds;
+    return Wave;
+}
+
+TArray<LDMinimapPing::FContestEvent> LDMinimapPing::PublicEvents(const FLDPublicMatchView& Match,const FVector* BossAppearCm)
+{
+    enum class EKind : uint8 { Objective=1, EscortBox, Airdrop, RainDrop, ColdLocker, Boss, Leader, Emblem };
+    const auto Tagged=[](EKind Kind,uint64 Id){return uint64(Kind)<<56|(Id&((uint64(1)<<56)-1));};
+    TArray<FContestEvent> Out;
+    const auto Add=[&Out](uint64 Key,uint32 State,const FVector& Cm,ETint Tint,bool bAlert)
+    {FContestEvent& Event=Out.AddDefaulted_GetRef();Event.Key=Key;Event.State=State;Event.Cm=Cm;Event.Tint=Tint;Event.bAlert=bAlert;};
+    for(const FLDObjectiveView& Goal:Match.Objectives)
+    {
+        if(Goal.Kind==ELDObjectiveKind::None){continue;}
+        const uint64 Id=uint64(Goal.Serial)<<8|uint64(Goal.Slot);
+        const bool bEscort=Goal.Kind==ELDObjectiveKind::Escort;
+        Add(Tagged(EKind::Objective,Id),uint32(Goal.Phase),Goal.CentreCm,bEscort?ETint::Teal:Goal.Kind==ELDObjectiveKind::Arena?ETint::Red:ETint::Gold,Goal.IsLive());
+        if(bEscort)
+        {
+            const bool bBox=Goal.Phase==ELDObjectivePhase::Open;
+            Add(Tagged(EKind::EscortBox,Id),bBox?1u:0u,Goal.BoxCm,ETint::Gold,bBox);
+        }
+    }
+    const TPair<EKind,const FLDAirdropView*> Drops[]={{EKind::Airdrop,&Match.Airdrop},{EKind::RainDrop,&Match.Daily.RainDrop}};
+    for(const TPair<EKind,const FLDAirdropView*>& Drop:Drops)
+    {
+        const FLDAirdropView& View=*Drop.Value;
+        if(View.Phase==ELDAirdropPhase::None){continue;}
+        Add(Tagged(Drop.Key,View.Serial),uint32(View.Phase),View.PositionCm,ETint::Orange,
+            View.Phase==ELDAirdropPhase::Announced||View.Phase==ELDAirdropPhase::Landed);
+    }
+    for(const FLDLockerView& Locker:Match.Lockers)
+    {
+        if(Locker.bCold){Add(Tagged(EKind::ColdLocker,GetTypeHash(Locker.AnchorId)),1u,Locker.PositionCm,ETint::Teal,true);}
+    }
+    // Its body stays under fog: the alert marks the public point it appears on, never where it walks.
+    Add(Tagged(EKind::Boss,0),uint32(Match.Boss.Phase),BossAppearCm?*BossAppearCm:FVector::ZeroVector,ETint::Red,
+        BossAppearCm&&Match.Boss.Phase==ELDBossPhase::Alive);
+    const TPair<FGuid,FVector> Trending[]={{Match.Leader.Leader,Match.Leader.CircleCentreCm},{Match.Leader.RunnerUp,Match.Leader.RunnerUpCentreCm}};
+    for(const TPair<FGuid,FVector>& Named:Trending)
+    {
+        if(Named.Key.IsValid()){Add(Tagged(EKind::Leader,GetTypeHash(Named.Key)),1u,Named.Value,ETint::Red,true);}
+    }
+    for(const FLDEmblemView& Emblem:Match.Emblems)
+    {
+        const bool bCarried=Emblem.Carrier.IsValid();
+        Add(Tagged(EKind::Emblem,Emblem.Serial),bCarried?2u:1u,Emblem.PositionCm,ETint::Gold,!bCarried);
+    }
+    return Out;
+}
+
+void LDMinimapPing::FQueue::Observe(uint32 Match,TConstArrayView<FContestEvent> Events,double Now)
+{
+    if(Match!=Generation){Reset();Generation=Match;}
+    TMap<uint64,uint32> Next;Next.Reserve(Events.Num());
+    for(const FContestEvent& Event:Events)
+    {
+        const uint32* Was=Seen.Find(Event.Key);
+        if(bPrimed&&Event.bAlert&&(!Was||*Was!=Event.State))
+        {
+            if(Active.Num()>=MaxPings){Active.RemoveAt(0);}
+            FPing& Ping=Active.AddDefaulted_GetRef();Ping.Cm=Event.Cm;Ping.Tint=Event.Tint;Ping.StartedAt=Now;
+        }
+        Next.Add(Event.Key,Event.State);
+    }
+    Seen=MoveTemp(Next);
+    bPrimed=true;
+}
+
+void LDMinimapPing::FQueue::Expire(double Now)
+{
+    Active.RemoveAll([Now](const FPing& Ping){return Now-Ping.StartedAt>=AlertSeconds;});
+}
+
+void LDMinimapPing::FQueue::Reset()
+{
+    Active.Reset();Seen.Reset();Generation=0;bPrimed=false;
+}
+
 namespace
 {
 // Layout uses the registered ground. The coverage overlay maps its padded square-cell bounds separately.
@@ -531,6 +636,7 @@ LDMinimap::ERegion MinimapRegionOf(ELDDemoWorldAnchorKind Kind)
 bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDDemoWorldGeometry& Geometry,const FLDDemoContentDefinitions& Approved,const FBox2D& Ground,FString& Error)
 {
     Cache.Areas.Reset();Cache.RampChevrons.Reset();Cache.Sites.Reset();Cache.Field=FBox2D(ForceInit);Cache.Rest=FBox2D(ForceInit);
+    Cache.BossAppearCm.Reset();Cache.BossAppearId.Reset();
     if (World && Geometry.MapId == LDDemoEntry::VFXTestWorldId
         && UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == LDDemoEntry::VFXTestMap)
     {
@@ -678,8 +784,12 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::Dorm){continue;}
         // D26 (#79): an airdrop point is drawn only while it holds the current public drop (see NativePaint).
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::Airdrop){continue;}
-        // D26 (#79): a public Boss patrol point, a small gold ring.
-        else if(Anchor.Kind==ELDDemoWorldAnchorKind::BossWaypoint){Site.Kind=FLDMinimapStatic::ESite::BossWaypoint;}
+        // D26 (#79): a public Boss patrol point, a small gold ring. The Boss appears on the first one (LDBoss.h).
+        else if(Anchor.Kind==ELDDemoWorldAnchorKind::BossWaypoint)
+        {
+            Site.Kind=FLDMinimapStatic::ESite::BossWaypoint;
+            if(!Cache.BossAppearCm.IsSet()||Anchor.Id<Cache.BossAppearId){Cache.BossAppearCm=Site.Cm;Cache.BossAppearId=Anchor.Id;}
+        }
         // P6 spec §11.3: lockers show only while out and mini flags only while live (public match view).
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::Locker||Anchor.Kind==ELDDemoWorldAnchorKind::MiniFlag){continue;}
         // #198: rest-space anchors are not field sites.
@@ -1121,6 +1231,19 @@ void ULDMinimap::NativeTick(const FGeometry& G,float D)
         MinimapUpdateCoverage(Cache,*PC);
     }
     else if(!Cache.bGroundLogged){Cache.bGroundLogged=true;UE_LOG(LogLDUI,Warning,TEXT("LD_MINIMAP_STATIC_UNAVAILABLE No single registered ground surface; only the background is drawn."));}
+    // Public contest events of the owner's own match start their converging alerts (LDMinimapPing).
+    {
+        const double PingNow=FPlatformTime::Seconds();
+        const ALDGameState* Public=World->GetGameState<ALDGameState>();
+        if(Public&&Public->PublicMatch.Generation!=0&&Public->PublicMatch.Generation==PC->OwnerState.Match)
+        {
+            const FVector BossAppear=Cache.BossAppearCm.IsSet()?FVector(Cache.BossAppearCm->X,Cache.BossAppearCm->Y,0.):FVector::ZeroVector;
+            EventPings.Observe(Public->PublicMatch.Generation,
+                LDMinimapPing::PublicEvents(Public->PublicMatch,Cache.BossAppearCm.IsSet()?&BossAppear:nullptr),PingNow);
+        }
+        else{EventPings.Reset();}
+        EventPings.Expire(PingNow);
+    }
     // Death alone keeps a drag; it ends when panning is invalid or the owner moved to another match or life.
     if(bDragging&&(PC->IsFrontend()||!bGround||PC->OwnerState.Match!=DragMatch||PC->OwnerState.Life!=DragLife)){bDragging=false;}
 }
@@ -1362,24 +1485,6 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         &&(Own.Pacing.ZoneContestMask&FLDOwnerPacingView::ZoneObjectiveBitOf(Objective.Slot))!=0;
                     if(Objective.Phase==ELDObjectivePhase::Announced){FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),MoveTemp(Ring),ESlateDrawEffect::None,Gold,2.f,4.f);}
                     else{Lines(5,Ring,bOwnZone?OwnZoneInk:Gold,2.f);}
-                    // When the act is announced and when it opens, the rings flash once: two pulses grow out of each.
-                    const uint16 FlashKey=uint16(Objective.Serial)<<8|uint16(Objective.Phase);
-                    const double Now=FPlatformTime::Seconds();
-                    if(Objective.Slot==0&&FlashKey!=ObjectiveFlashKey){ObjectiveFlashKey=FlashKey;ObjectiveFlashAt=Now;}
-                    const double FlashAge=Now-ObjectiveFlashAt;
-                    if(ObjectiveFlashAt>=0.&&FlashAge<1.6)
-                    {
-                        const FVector2f Centre=Spot(Objective.CentreCm);
-                        const float Base0=FMath::Max(6.f,float(double(Objective.RadiusCm)*View.Scale));
-                        for(const double Start:{0.,.6})
-                        {
-                            const float Alpha=float((FlashAge-Start)/1.);
-                            if(Alpha<0.f||Alpha>1.f){continue;}
-                            TArray<FVector2f> Pulse;const float R=Base0+Alpha*28.f;
-                            for(int32 Step=0;Step<=32;++Step){const float Angle=float(UE_DOUBLE_TWO_PI*Step/32.);Pulse.Add(Centre+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*R);}
-                            Lines(6,Pulse,Gold.CopyWithNewOpacity(.95f*(1.f-Alpha)),3.f*(1.f-Alpha)+1.f);
-                        }
-                    }
                     const bool bFlagObjective=Objective.Kind==ELDObjectiveKind::MiniFlag;
                     const bool bOpen=Objective.Phase==ELDObjectivePhase::Open;
                     int64 NowMs=0;
@@ -1685,6 +1790,25 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
         TArray<FVector2f> Rim={Spot(FVector(Region.Min.X,Region.Min.Y,0.)),Spot(FVector(Region.Max.X,Region.Min.Y,0.)),
             Spot(FVector(Region.Max.X,Region.Max.Y,0.)),Spot(FVector(Region.Min.X,Region.Max.Y,0.))};
         const FVector2f Closing=Rim[0];Rim.Add(Closing);Lines(13,Rim,FLinearColor(.42f,.55f,.62f,.9f),1.5f);
+        // 小地图事件提示 (LDMinimapPing): each running alert of a public contest event in the shown region, its ring closing on
+        // the point in the event's tint over a dark edge, a white core that flares as the ring closes, and a blinking dot.
+        {
+            const double PingNow=FPlatformTime::Seconds();
+            for(const LDMinimapPing::FPing& Ping:EventPings.Live())
+            {
+                if(!Region.IsInsideOrOn(FVector2D(Ping.Cm.X,Ping.Cm.Y))){continue;}
+                const LDMinimapPing::FWave Wave=LDMinimapPing::WaveAt(PingNow-Ping.StartedAt);
+                if(!Wave.bShown){continue;}
+                const FVector2f At=Spot(Ping.Cm);const FLinearColor PingInk=LDMinimapPing::Color(Ping.Tint);
+                TArray<FVector2f> PingRing;PingRing.Reserve(33);
+                for(int32 Step=0;Step<=32;++Step){const float Angle=float(UE_DOUBLE_TWO_PI*Step/32.);PingRing.Add(At+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*Wave.Radius);}
+                Lines(14,PingRing,Ink.CopyWithNewOpacity(.8f*Wave.Alpha),Wave.Width+2.f);
+                Lines(15,PingRing,PingInk.CopyWithNewOpacity(Wave.Alpha),Wave.Width);
+                Lines(16,PingRing,FLinearColor::White.CopyWithNewOpacity(Wave.Alpha*(.45f+.55f*Wave.Flash)),FMath::Max(1.f,Wave.Width*.35f));
+                if(Wave.Flash>0.f){Disc(16,At,LDMinimapPing::InnerRadius*2.f*(1.f+Wave.Flash),FLinearColor::White.CopyWithNewOpacity(.9f*Wave.Flash));}
+                if(Wave.bDot){Disc(17,At,8.f,Ink);Disc(18,At,5.f,PingInk);}
+            }
+        }
         // Spawn-choice candidate badges (14 px radius) sit above the region rim so edge spawn anchors are never clipped.
         if(const auto* Public=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
             Public&&Public->PublicMatch.Generation==Own.Match&&Own.LifePhase==ELDLifePhase::Dead&&Own.Pacing.SpawnLife==Own.Life)

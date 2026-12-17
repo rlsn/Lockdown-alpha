@@ -18,7 +18,7 @@ DEV 实验工具（不是产品模式）：在无画面 Listen Host（固定步�
 - **装牌前提先查**（Review1-A）：Adapter 在计划阶段按能力表核对每个 `install`：要求宿主能推人的构筑牌（`requires: displace`，如补一脚）必须装在
   卡面或之前装上的牌已带推 / 拉 / 书包的技能上，否则整臂判 `IllegalDecision`、不开跑（以前要跑完才逐局 `Invalid`）。补一脚对照臂因此带一张重击作推人宿主
   （`Scripts/BuildEvaluationManifests/p2-final-paired.json` 的 `juggle` 臂）。
-  同样先查：构筑牌要装在能投送它的卡面上（能力表 `fits`，即 `LDSkillCraft::Fits`，与原生编译 golden 逐对一致）、不与同技能已装的牌互斥
-  （`exclusive` 键与连珠炮对再来一遍 / 天女散花）、装上后劲耗不超过劲条。`deliver` 换卡面按原生 `ApplySetDelivery` 迁移附件（Adapter v26）：
-  新卡面能投送的牌跟过去，投送不了的回背包，再退缺推人条款的，最后从序号最新的构筑牌起退到放得出；之后的装牌按新宿主查推人能力，
-  终局应装牌也按同一迁移推算。Adapter 只模拟推人这一条款与劲耗，不模拟合成上限等其他原生条款。
+  同样先查：构筑牌要装在能投送它的卡面上（能力表 `fits`，即 `LDSkillCraft::Fits`，与原生编译 golden 逐对一致）、缺推人条款的不能装。
+  产品决定 2026-12 后不再查互斥与劲耗：同名牌不限张数，连珠炮可与再来一遍 / 天女散花同装，劲耗过条折冷却（Adapter v27）。
+  `deliver` 换卡面按原生 `ApplySetDelivery` 迁移附件：新卡面能投送的牌跟过去，投送不了的回背包，再退缺推人条款的；劲耗再高也不退牌。
+  之后的装牌按新宿主查推人能力，终局应装牌也按同一迁移推算。Adapter 只模拟推人这一条款，不模拟其他原生条款。

@@ -1228,6 +1228,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("GROWTH.MilestoneTier3Points"), &P.Milestone.Tier3Points, 1}, {TEXT("MILESTONE.PickpocketStacks"), &P.Milestone.PickpocketStacks, 2, 9},
         {TEXT("COMBAT.OverloadBreachStacks"), &P.OverloadBreachStacks, 1},
         {TEXT("AI.CardVocabScore"), &P.AI.CardVocabScore, 1}, {TEXT("AI.RecipeScore"), &P.AI.RecipeScore, 1},
+        {TEXT("AI.RecipeCompleteScore"), &P.AI.RecipeCompleteScore, 0},
         {TEXT("AI.BreakoutCardScore"), &P.AI.BreakoutCardScore, 1},
         {TEXT("AI.LeaderHuntMaxLevelGap"), &P.AI.LeaderHuntMaxLevelGap, 0}})
     {
@@ -2338,7 +2339,7 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
             Out.HostHitTypes |= uint8(1u << Index);
         }
     }
-    // Modular skill crafting: the host terms a build card requires and its exclusive key.
+    // Modular skill crafting: the host terms a build card requires.
     if (F.Has(TEXT("requires")))
     {
         static const TCHAR* const Clauses[] = {TEXT("damage"), TEXT("displace"), TEXT("hard_control"), TEXT("slow"), TEXT("element"),
@@ -2358,14 +2359,8 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
             Out.RequiresMask |= uint16(1u << Index);
         }
     }
-    if (F.Has(TEXT("exclusive")))
-    {
-        FString Key;
-        if (!String(F.Take(TEXT("exclusive")), Key, Check, Path + TEXT(".exclusive"), 1, 63)) { return false; }
-        Out.ExclusiveKey = FName(*Key);
-    }
-    if (!Check.Require(Out.Form == ELDCardForm::Build || (Out.RequiresMask == 0 && Out.ExclusiveKey.IsNone()), Path,
-        TEXT("only a build card requires host terms or excludes other cards"))) { return false; }
+    if (!Check.Require(Out.Form == ELDCardForm::Build || Out.RequiresMask == 0, Path,
+        TEXT("only a build card requires host terms"))) { return false; }
     if (!OptionalFlag(F, TEXT("host_control"), Out.bHostControl)) { return false; }
     if (!OptionalFlag(F, TEXT("camp"), Out.bCamp)) { return false; }
     if (!Check.Require(Out.Form == ELDCardForm::Skill || (Out.HostHitTypes == 0 && !Out.bHostControl), Path,

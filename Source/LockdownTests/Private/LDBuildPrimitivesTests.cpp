@@ -10283,7 +10283,7 @@ struct FRun
     // Body cards the caster holds beside the release's skill cards.
     TArray<const TCHAR*> BodyCards;
     TArray<FString> Failures;
-    // Install refusals the rules require (Exclusive, MissingTerms, Uncastable, Full), by reason.
+    // Install refusals the rules require (MissingTerms, Full), by reason.
     TMap<FString, int32> InstallRefusals;
 
     FRun(FFixture& InF, const FLDDemoContentDefinitions& InDefs) : F(InF), Defs(InDefs) {}
@@ -10324,9 +10324,6 @@ struct FRun
         case E::Target: return TEXT("Target");
         case E::Delivery: return TEXT("Delivery");
         case E::MissingTerms: return TEXT("MissingTerms");
-        case E::Exclusive: return TEXT("Exclusive");
-        case E::Uncastable: return TEXT("Uncastable");
-        case E::Overstacked: return TEXT("Overstacked");
         case E::Full: return TEXT("Full");
         default: return TEXT("?");
         }
@@ -10479,8 +10476,8 @@ struct FRun
     }
 
     // One real release of Cards on Blank from a full bar at full health. Expected None: it must release, pay its Castable
-    // cost, start its cooldown and leave an observable result, and the effects it starts must run without a fault. Otherwise
-    // the release must refuse with exactly Expected.
+    // cost (at most the bar: the rest folds into cooldown), start its cooldown and leave an observable result, and the effects
+    // it starts must run without a fault. Otherwise the release must refuse with exactly Expected.
     // Probe (optional) reads the world after the release (step -1) and after each effect step's advances, before its hits apply.
     void Release(const FLDDemoAbilityDefinition& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards, const FString& Kind,
         ELDCombatReject Expected = ELDCombatReject::None, TFunction<void(int32)> Probe = nullptr)
@@ -10556,24 +10553,29 @@ struct FRun
         ++Releases;
         if (!Error.IsEmpty()) { Fail(Label, TEXT("a released action reports an error: ") + Error); }
         if (Track.ReadyAtMs <= NowMs) { Fail(Label, TEXT("no cooldown started")); }
-        // The cost the install rule priced: momentum, or the health a hp_cost pays instead; all_in pays the whole bar.
+        // The cost the install rule priced, at most the bar (the rest is cooldown): momentum, or the health a hp_cost pays
+        // instead; all_in pays the whole bar (beside a hp_cost too: they settle independently).
         const FLDDemoAbilityValues* LevelValues = F.Catalog->FindValues(Blank, Level);
-        int64 CostP2 = 0;
-        if (!LevelValues || !LDSkillCraft::Castable(*LevelValues, Cards, BarP2, CostP2)) { Fail(Label, TEXT("the installed set is not castable")); }
+        int64 CostP2 = 0, BarCostP2 = 0;
+        if (!LevelValues || !LDSkillCraft::Castable(*LevelValues, Cards, BarP2, CostP2, 10000, &BarCostP2))
+        { Fail(Label, TEXT("the installed set is not castable")); }
         const int64 PaidP2 = BarP2 - Body.Resources.MomentumP2;
+        const bool bAllIn = HasOp(Cards, ELDDemoEffectOp::AllIn) && CostP2 > 0;
         if (HasOp(Cards, ELDDemoEffectOp::HpCost))
         {
-            // A heal of the same release can refill the health it paid.
-            if (PaidP2 != 0 || (CostP2 > 0 && Body.Resources.HpP2 >= HpBefore && !HasOp(Cards, ELDDemoEffectOp::Heal)))
-            { Fail(Label, FString::Printf(TEXT("a health-paid release took %lld momentum and %lld health"), PaidP2, HpBefore - Body.Resources.HpP2)); }
+            // A heal of the same release can refill the health it paid; the health is held at 90% of max HP.
+            const int64 HealthPaidP2 = HpBefore - Body.Resources.HpP2;
+            if (PaidP2 != (bAllIn ? BarP2 : 0) || (CostP2 > 0 && HealthPaidP2 <= 0 && !HasOp(Cards, ELDDemoEffectOp::Heal))
+                || Body.Resources.HpP2 < LDSkillCraft::MinCastHealthLeftP2)
+            { Fail(Label, FString::Printf(TEXT("a health-paid release took %lld momentum and %lld health"), PaidP2, HealthPaidP2)); }
         }
-        else if (HasOp(Cards, ELDDemoEffectOp::AllIn) && CostP2 > 0)
+        else if (bAllIn)
         {
             if (PaidP2 != BarP2) { Fail(Label, FString::Printf(TEXT("all_in paid %lld of a %lld bar"), PaidP2, BarP2)); }
         }
-        else if (PaidP2 != CostP2)
+        else if (PaidP2 != BarCostP2)
         {
-            Fail(Label, FString::Printf(TEXT("paid %lld momentum, the install rule priced %lld"), PaidP2, CostP2));
+            Fail(Label, FString::Printf(TEXT("paid %lld momentum, the install rule priced %lld (composed %lld)"), PaidP2, BarCostP2, CostP2));
         }
         bool bSeen = HitsTarget() || FAccess::Placed(*F.Driver) > 0 || Changed(CasterBefore, SelfOf(Caster)) || Displaced(Caster)
             || Displaced(Target);
@@ -10601,22 +10603,6 @@ struct FRun
         if (!bSeen) { Fail(Label, TEXT("the release has no observable result")); }
     }
 
-    // A set the install rule refused as Uncastable is forced onto the skill: the release must refuse it the same way (health
-    // for a hp_cost, momentum otherwise). A bound health of the whole body, or any set the composer refuses, never
-    // compiles, so it is not forced.
-    void ForceUncastable(const FLDDemoAbilityDefinition& Blank, const TArray<const FLDDemoCardDefinition*>& Cards, const FString& Kind)
-    {
-        int64 BoundBp = 0;
-        for (const FLDDemoCardDefinition* Card : Cards)
-        {
-            for (const FLDDemoEffectDefinition& Effect : Card->Effects)
-            { if (Effect.GetOp() == ELDDemoEffectOp::CraftCost) { BoundBp += Effect.RatioBp; } }
-        }
-        const FLDDemoAbilityValues* LevelValues = F.Catalog->FindValues(Blank, Level);
-        if (BoundBp >= 10000 || !LevelValues || !LDSkillCraft::Composes(Blank.Target.Mode, *LevelValues, Cards)) { return; }
-        Release(Blank, Cards, Kind + TEXT(" forced"),
-            HasOp(Cards, ELDDemoEffectOp::HpCost) ? ELDCombatReject::HealthShort : ELDCombatReject::MomentumShort);
-    }
 };
 }
 }
@@ -10667,13 +10653,6 @@ bool FLDSkillCraftReleaseMatrixTest::RunTest(const FString& Parameters)
                         Run.Fail(Card->Id + TEXT(" on ") + Blank->Id,
                             FString::Printf(TEXT("Fits allows it, the install rule refuses it (%s)"), FRun::FitName(Check.Fit)));
                     }
-                    if (Check.Fit == EFit::Uncastable)
-                    {
-                        TArray<const FLDDemoCardDefinition*> Forced = Copies;
-                        Forced.Add(Card);
-                        Run.ForceUncastable(*Blank, Forced, TEXT("stack"));
-                        if (Copies.IsEmpty()) { Run.Fail(Card->Id + TEXT(" on ") + Blank->Id, TEXT("Fits allows it, but one copy can never be cast")); }
-                    }
                     break;
                 }
                 Copies.Add(Card);
@@ -10697,7 +10676,6 @@ bool FLDSkillCraftReleaseMatrixTest::RunTest(const FString& Parameters)
             if (Second.Fit != EFit::Fits)
             {
                 Run.Refused(Second.Fit);
-                if (Second.Fit == EFit::Uncastable) { Run.ForceUncastable(*Blank, {Alone[I], Alone[J]}, TEXT("shared")); }
                 Impossible.Add(Key(I, J));
                 continue;
             }
@@ -13221,7 +13199,8 @@ bool FLDCards2ERapidFireTest::RunTest(const FString&)
     bGood &= TestTrue(TEXT("3 shots over 0.3 s at 40%, a 1.2x break"), Plain.BarrageShots == 3 && Plain.BarrageWindowMs == 300
         && Plain.BarrageScaleBp == 4000 && Plain.BarrageBreakBp == 12000);
     bGood &= TestEqual(TEXT("4 shots from 1.2 attacks per second"), Fast.BarrageShots, 4);
-    bGood &= TestTrue(TEXT("再来一遍 and 天女散花 exclude the barrage"), Encore.BarrageShots == 0 && Encore.AutoRecasts == 1 && Fan.BarrageShots == 0);
+    bGood &= TestTrue(TEXT("再来一遍 and 天女散花 keep the barrage (product decision 2026-12)"), Encore.BarrageShots == 3
+        && Encore.AutoRecasts == 1 && Fan.BarrageShots == 3);
     const FLDCombatBodyRef Holder = F.AddBody();
     F.Place(Holder, 0, 0);
     FLDCombatAction Action;
@@ -13229,6 +13208,15 @@ bool FLDCards2ERapidFireTest::RunTest(const FString&)
     Action.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
     Action.Direction = FVector(1, 0, 0);
     auto& Queued = FAccess::AutoRecasts(*F.Driver);
+    Queued.Reset();
+    // 再来一遍 replays the whole barrage: its repeat after the delay, then the repeat's own follow-ups on the same rhythm.
+    if (!TestTrue(TEXT("The repeated barrage queues: ") + Error, FAccess::ScheduleAutoRecasts(*F.Driver, F.Body(Holder), Action.Source, Encore,
+        Action, 1000, Error))) { return false; }
+    const int64 Delay = Encore.AutoRecastDelayMs;
+    const auto Due = [&Queued](int64 At, uint8 Shot)
+    { return Queued.ContainsByPredicate([At, Shot](const FLDCombatAutoRecast& Row) { return Row.DueMs == At && Row.Action.BarrageShot == Shot; }); };
+    bGood &= TestTrue(TEXT("Two follow-ups, the repeat and its two follow-ups"), Queued.Num() == 5 && Due(1150, 1) && Due(1300, 2)
+        && Due(1000 + Delay, 0) && Due(1000 + Delay + 150, 1) && Due(1000 + Delay + 300, 2));
     Queued.Reset();
     if (!TestTrue(TEXT("The barrage queues: ") + Error, FAccess::ScheduleAutoRecasts(*F.Driver, F.Body(Holder), Action.Source, Plain, Action, 1000, Error)))
     { return false; }

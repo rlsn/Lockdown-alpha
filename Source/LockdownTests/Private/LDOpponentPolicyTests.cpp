@@ -10,6 +10,7 @@
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatTypes.h"
+#include "Combat/LDTacticalRules.h"
 #include "Development/LDBreakoutPresets.h"
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -4024,7 +4025,7 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
 }
 
 // The AI takes a build card from an offer and installs it on a crafted slot it fits (duplicates included), never on a fixed
-// skill, and never one that would leave the slot costing more than a full bar.
+// skill; a cost past a full bar folds into cooldown (product decision 2026-12).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCraftedCardsTest, "Lockdown.Rules.DemoOpponentPolicy.CraftedCards",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -4077,23 +4078,24 @@ bool FLDDemoOpponentCraftedCardsTest::RunTest(const FString& Parameters)
     bGood &= TestFalse(TEXT("Without a crafted skill a build card has no place"), LDOpponentPolicy::CardTarget(Skillless, C, Card->Id, Target));
     bGood &= TestFalse(TEXT("so it stays stored"), LDOpponentPolicy::SelectCardInstall(Skillless, C, Serial, Target));
 
-    // A build card with a momentum cost stops at a full bar.
+    // Product decision 2026-12: a build card with a momentum cost is not held back at a full bar (the cost past it folds into
+    // cooldown): one copy past the bar still installs, and the slot the AI reads costs at most a full bar.
     const FLDDemoCardDefinition* Costly = FittingBuildCard(C, *Host, [](const FLDDemoCardDefinition& Row) { return LDSkillCraft::MomentumCostP2(Row) > 0; });
     const FLDDemoAbilityValues* Base = C.FindValues(*Host, 1);
     const int64 MaxP2 = C.Get().Parameters.Momentum.MaxP2;
     if (Costly && Base && Base->MomentumCostP2 <= MaxP2)
     {
         const int64 Each = LDSkillCraft::MomentumCostP2(*Costly);
-        const int64 Copies = (MaxP2 - Base->MomentumCostP2) / Each;
+        const int64 Copies = (MaxP2 - Base->MomentumCostP2) / Each + 1;
         FLDOpponentSelf Full;
         Full.Level = 1;
         Full.CardCapacity = int32(Copies) + 2;
         Full.Actives = {Active(*Host->Id, 1)};
         for (int64 Index = 0; Index < Copies; ++Index) { Full.Cards.Add(InstalledOn(uint16(Index + 1), Costly->Id, Host->Id)); }
-        Full.Cards.Add(Stored(uint16(Copies + 1), Costly->Id));
-        bGood &= TestFalse(FString::Printf(TEXT("After %lld copies of %s one more would cost beyond a full bar"), Copies, *Costly->Id),
-            LDOpponentPolicy::CardTarget(Full, C, Costly->Id, Target));
-        bGood &= TestFalse(TEXT("so the stored copy is not installed"), LDOpponentPolicy::SelectCardInstall(Full, C, Serial, Target));
+        FLDOpponentActiveTerms Past;
+        FString PastError;
+        bGood &= TestTrue(FString::Printf(TEXT("%lld copies of %s cost past the bar and the slot reads a full bar's cost"), Copies, *Costly->Id),
+            LDOpponentPolicy::EffectiveActive(Full, Full.Actives[0], C, Past, PastError) && Past.Values.MomentumCostP2 == MaxP2);
     }
     return bGood;
 }
@@ -5291,6 +5293,20 @@ bool FLDDemoOpponentEscortCarrierTest::RunTest(const FString& Parameters)
         return Decision.Reason == ELDOpponentReason::CarryEmblem && Decision.Body.Kind == ELDOpponentBodyKind::MoveGround;
     };
     bool bGood = TestTrue(TEXT("The plain carrier walks the box to the dock"), Carries(Base));
+    {
+        // The box's life stands still while its carrier reads in the dock (FLDTurfRush): only the walk (and
+        // AI.DeadEmblemMarginSec) has to fit in it, not the read.
+        const FLDDemoRational& Move = Base.Self.Attributes.MoveSpeedCmPerSec;
+        const double WalkMs = (FVector::Dist2D(Base.Self.FootCm, Box.CentreCm) - Box.RadiusCm)
+            / (double(Move.Numerator) / double(FMath::Max<int64>(Move.Denominator, 1))) * 1000.;
+        const int64 ReachMs = int64(WalkMs) + C.Get().Parameters.AI.DeadEmblemMarginMs;
+        auto Tight = Base;
+        Tight.Public.Objectives[0].BoxExpireAtMs = Tight.Public.NowMs + ReachMs + 500;
+        bGood &= TestTrue(TEXT("A box whose life covers the walk but not the read is still carried"),
+            Box.SprayNeedMs > 500 && Carries(Tight));
+        Tight.Public.Objectives[0].BoxExpireAtMs = Tight.Public.NowMs + ReachMs - 500;
+        bGood &= TestFalse(TEXT("One whose life ends before the dock is given up"), Carries(Tight));
+    }
 
     auto Tied = Base;
     const FLDOpponentUnit Partner = Unit(2, ELDOpponentUnitKind::Contender, 800, -500);
@@ -5860,8 +5876,9 @@ bool FLDDemoOpponentFinalCarrierRouteTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// 死章止损: an emblem that cannot be walked to the gate and read before it expires (or the final ends) is given up for the
-// turf, by its carrier and by the bodies chasing it; the F3 box likewise stops being an errand.
+// 死章止损: an emblem that cannot be walked to the gate before it expires (its life stands still through the read), or walked
+// there and read before the final ends, is given up for the turf, by its carrier and by the bodies chasing it; the F3 box
+// likewise stops being an errand.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFinalDeadEmblemTest, "Lockdown.Rules.DemoOpponentPolicy.FinalDeadEmblem",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -5903,6 +5920,26 @@ bool FLDDemoOpponentFinalDeadEmblemTest::RunTest(const FString& Parameters)
     Decision = Decide(Chaser);
     Dead = FindNote(Decision, ELDOpponentFinalEvent::DeadEmblem);
     bGood &= TestTrue(TEXT("A rival's dead emblem is not chased: the turf"), Decision.Reason == ELDOpponentReason::ContestCapture && Dead && Dead->Cause == 1);
+    // The emblem's life stands still while its carrier reads at the gate (FLDTurfRush): only the walk and
+    // AI.DeadEmblemMarginSec must fit in it; the final's end still needs the read too.
+    const FLDDeliveryGateView Gate = Base.Public.Gates[0];
+    const double Speed = Num(Base.Self.Attributes.MoveSpeedCmPerSec);
+    const int64 Margin = Catalog->Get().Parameters.AI.DeadEmblemMarginMs;
+    auto Close = Base;
+    Close.Self.FootCm = Gate.CentreCm + FVector(Gate.RadiusCm + Speed, 0, 0);
+    CarriedEmblem(Close, Close.Self.ContenderId, Close.Self.FootCm).ExpireAtMs = Now + 1000 + Margin + 500;
+    Decision = Decide(Close);
+    bGood &= TestTrue(FString::Printf(TEXT("1 s from the gate, life for the walk but not the %lld ms read: carried (reason %u)"),
+        Close.Public.DeliverMs, uint8(Decision.Reason)), Close.Public.DeliverMs > 500
+        && Decision.Reason == ELDOpponentReason::CarryEmblem && !FindNote(Decision, ELDOpponentFinalEvent::DeadEmblem));
+    auto CloseEnding = Close;
+    CloseEnding.Public.Emblems[0].ExpireAtMs = Now + 60000;
+    CloseEnding.Public.ShowdownEndsAtMs = Now + 1000 + Margin + 500;
+    Decision = Decide(CloseEnding);
+    Dead = FindNote(Decision, ELDOpponentFinalEvent::DeadEmblem);
+    bGood &= TestTrue(TEXT("The same walk with the final ending before the read is done: given up"),
+        Decision.Reason == ELDOpponentReason::ContestCapture && Dead && Dead->RemainMs == 1000 + Margin + 500
+        && FMath::Abs(Dead->EtaMs - (1000 + Margin + CloseEnding.Public.DeliverMs)) <= 2);
     return bGood;
 }
 
@@ -6160,6 +6197,334 @@ bool FLDDemoOpponentStatFocusDeliveryTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("A strength AI's rest sends SetDelivery to the targeted strike on W or E"),
         Decision.Build.Kind == ELDOpponentBuildKind::SetDelivery && (Decision.Build.Slot == 1 || Decision.Build.Slot == 2)
         && ModeOf(Decision.Build.Option) == ELDDemoTargetMode::Unit);
+    return bGood;
+}
+
+namespace LDOpponentPolicyTests
+{
+// The own basic swing timing at the frame's attack speed (the same EvaluateBasicTiming the policy reads).
+bool BasicTiming(FAutomationTestBase& Test, const FLDDemoContentSnapshot& Catalog, const FLDOpponentDecisionFrame& Frame,
+    int64& OutIntervalMs, int64& OutWindupMs)
+{
+    const FLDDemoContentParameters& P = Catalog.Get().Parameters;
+    FLDBasicTimingInput Timing;
+    Timing.BaseAttackSpeed = P.AttackSpeed.Base;
+    Timing.CurrentAttackSpeed = Frame.Self.Attributes.AttackSpeed;
+    Timing.BaseWindupMs = P.BasicAttackWindupMs;
+    const auto Basic = LDTactical::EvaluateBasicTiming(Timing, Catalog);
+    if (!Test.TestTrue(TEXT("The basic swing timing evaluates"), Basic.IsSuccess())) { return false; }
+    OutIntervalMs = Basic.Value->IntervalMs;
+    OutWindupMs = Basic.Value->WindupMs;
+    return true;
+}
+}
+
+// Review 0.17.0 走位 (the playtest's AIs stood still between their keys): between swings (the own swing landed, the next a
+// decision or more away) a melee body circles its rival on a short arc at its reach, off the line the rival faces it on; a
+// ranged build backs off diagonally from a rival inside its basic reach. The side is a stable draw (the same frame steps the
+// same way), the other side when the first ends in a telegraph; a step under way is kept; inside a swing it strikes.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCombatFootworkTest, "Lockdown.Rules.DemoOpponentPolicy.CombatFootwork",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentCombatFootworkTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    int64 IntervalMs = 0, WindupMs = 0;
+    if (!BasicTiming(*this, C, Base, IntervalMs, WindupMs)) { return false; }
+    const double Attack = Num(Base.Self.Attributes.AttackRangeCm);
+    const FVector Rival(Attack - 50., 0, 0);
+    Base.Units = {Unit(2, ELDOpponentUnitKind::Contender, Rival.X, Rival.Y)};
+    // The swing just landed: the next one is IntervalMs - WindupMs away.
+    Base.Self.BasicReadyAtMs = Base.Public.NowMs + IntervalMs - WindupMs;
+    bool bGood = TestTrue(TEXT("The gap between swings outlasts a decision"), IntervalMs - WindupMs >= C.Get().Parameters.AI.DecisionIntervalMs);
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame)
+    {
+        FLDOpponentPolicyState State;
+        return LDOpponentPolicy::Decide(Frame, C, State);
+    };
+
+    // Melee: a lateral arc at the reach, out of the straight line, never further than the arc allows.
+    const FLDOpponentDecision Arc = Decide(Base);
+    const FVector Back(-1, 0, 0);
+    const FVector ArcWay = (Arc.Body.Point - Rival).GetSafeNormal2D();
+    const double ArcDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(ArcWay, Back), -1., 1.)));
+    bGood &= TestTrue(FString::Printf(TEXT("Melee between swings: a side step round the rival (body %u, %.1f deg at %.0f cm)"),
+        uint8(Arc.Body.Kind), ArcDeg, FVector::Dist2D(Arc.Body.Point, Rival)), Arc.Body.Kind == EBody::MoveGround
+        && Arc.Mode == ELDOpponentMode::Engage && FMath::Abs(Arc.Body.Point.Y) > 1. && ArcDeg > 1. && ArcDeg <= LDOpponentPolicy::FootworkArcMaxDeg + 1.e-3
+        && FVector::Dist2D(Arc.Body.Point, Rival) <= Attack - LDOpponentPolicy::CloseInMarginCm + 1.);
+    const FLDOpponentDecision Again = Decide(Base);
+    bGood &= TestTrue(TEXT("Deterministic: the same frame steps the same way"), Again.Body.Kind == EBody::MoveGround
+        && Again.Body.Point.Equals(Arc.Body.Point, 1.e-6));
+    // A telegraph on that side: the other side.
+    auto Warned = Base;
+    FLDOpponentWarning Disc;
+    Disc.Handle = FGuid(0xF5, 0, 0, 1);
+    Disc.CentreCm = Arc.Body.Point;
+    Disc.RadiusCm = 40;
+    Disc.RemainingMs = 2000;
+    Warned.Warnings = {Disc};
+    const FLDOpponentDecision Other = Decide(Warned);
+    bGood &= TestTrue(TEXT("A telegraph on the first side: the step goes to the other side"), Other.Body.Kind == EBody::MoveGround
+        && Other.Body.Point.Y * Arc.Body.Point.Y < 0. && !LDOpponentPolicy::WarningCovers(Disc, Other.Body.Point));
+    // A step under way is kept.
+    FLDOpponentPolicyState Stepping;
+    LDOpponentPolicy::Decide(Base, C, Stepping);
+    auto Walking = Base;
+    Walking.Order.Kind = ELDOpponentOrderKind::MoveGround;
+    Walking.Order.Status = ELDOpponentOrderStatus::Active;
+    bGood &= TestTrue(TEXT("The step under way is kept, not re-sent"), LDOpponentPolicy::Decide(Walking, C, Stepping).Body.Kind == EBody::Keep);
+    // Inside a swing (its windup not past) or with the next swing due within a decision: the basic attack.
+    auto Winding = Base;
+    Winding.Self.BasicReadyAtMs = Base.Public.NowMs + IntervalMs - WindupMs / 2;
+    bGood &= TestTrue(TEXT("A swing still winding up is not walked out of"), Decide(Winding).Body.Kind == EBody::AttackUnit);
+    auto Due = Base;
+    Due.Self.BasicReadyAtMs = Base.Public.NowMs + C.Get().Parameters.AI.DecisionIntervalMs - 1;
+    bGood &= TestTrue(TEXT("The next swing due within a decision: strike"), Decide(Due).Body.Kind == EBody::AttackUnit);
+
+    // Ranged (a flight build, its skill cooling down): a diagonal step back from the rival inside its basic reach.
+    auto Ranged = Base;
+    const FName BoltRow = LDProgression::CraftedRow(C.Get(), 2, ELDDemoTargetMode::DirectionProjectile);
+    Ranged.Self.Actives = {Active(*BoltRow.ToString(), 2)};
+    FLDOpponentSource Bolt;
+    Bolt.Slot = ELDOpponentSourceSlot::E;
+    Bolt.DefinitionId = BoltRow.ToString();
+    Bolt.bReady = false;
+    Ranged.Self.Sources = {Bolt};
+    const FLDOpponentDecision Kite = Decide(Ranged);
+    const FVector KiteWay = (Kite.Body.Point - Ranged.Self.FootCm).GetSafeNormal2D();
+    bGood &= TestTrue(FString::Printf(TEXT("Ranged between swings: a diagonal kite away (body %u to %s)"), uint8(Kite.Body.Kind),
+        *Kite.Body.Point.ToString()), Kite.Body.Kind == EBody::MoveGround
+        && FVector::Dist2D(Kite.Body.Point, Rival) > FVector::Dist2D(Ranged.Self.FootCm, Rival)
+        && FMath::IsNearlyEqual(FVector::DotProduct(KiteWay, Back), FMath::Cos(FMath::DegreesToRadians(LDOpponentPolicy::FootworkKiteTurnDeg)), 1.e-3));
+    return bGood;
+}
+
+// Review 0.17.0 走出预警: with D cooling down, a telegraph on the own foot the body can walk out of before it lands is walked
+// out of by the shortest way (outward from a disc); one landing too soon is not; with D ready the dash still answers it; a
+// walk out under way is kept.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentWalkOutWarningTest, "Lockdown.Rules.DemoOpponentPolicy.WalkOutWarning",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentWalkOutWarningTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    FLDOpponentDecisionFrame Frame;
+    if (!BaseFrame(*this, *Catalog, Frame)) { return false; }
+    FLDOpponentSource Dash;
+    Dash.Slot = ELDOpponentSourceSlot::Dash;
+    Dash.DefinitionId = TEXT("innate_dash");
+    Dash.bReady = false;
+    Dash.RangeCm = 450;
+    Frame.Self.Sources = {Dash};
+    FLDOpponentWarning Disc;
+    Disc.Handle = FGuid(0xF6, 0, 0, 1);
+    Disc.CentreCm = FVector(-50, 0, 0);
+    Disc.RadiusCm = 200;
+    Disc.RemainingMs = 1500;
+    Frame.Warnings = {Disc};
+    const double Clear = Num(Catalog->Get().Parameters.CollisionRadiusCm);
+    FLDOpponentPolicyState State;
+    const TOptional<FLDOpponentBodyIntent> Out = LDOpponentPolicy::DodgeWarning(Frame, *Catalog, State);
+    bool bGood = TestTrue(FString::Printf(TEXT("D cooling down: walk straight out of the disc (to %s)"),
+        Out.IsSet() ? *Out->Point.ToString() : TEXT("none")), Out.IsSet() && Out->Kind == EBody::MoveGround && Out->Point.X > 0.
+        && FMath::Abs(Out->Point.Y) < 1. && !LDOpponentPolicy::WarningCovers(Disc, Out->Point)
+        && FVector::Dist2D(Out->Point, Disc.CentreCm) <= Disc.RadiusCm + LDOpponentPolicy::GroundPathSampleCm + Clear + 1.);
+    auto Walking = Frame;
+    Walking.Order.Kind = ELDOpponentOrderKind::MoveGround;
+    Walking.Order.Status = ELDOpponentOrderStatus::Active;
+    const TOptional<FLDOpponentBodyIntent> Kept = LDOpponentPolicy::DodgeWarning(Walking, *Catalog, State);
+    bGood &= TestTrue(TEXT("The walk out under way is kept"), Kept.IsSet() && Kept->Kind == EBody::Keep);
+    auto Soon = Frame;
+    Soon.Warnings[0].RemainingMs = 200;
+    FLDOpponentPolicyState Late;
+    bGood &= TestFalse(TEXT("Landing before the walk could leave it: no walk"), LDOpponentPolicy::DodgeWarning(Soon, *Catalog, Late).IsSet());
+    auto Ready = Frame;
+    Ready.Self.Sources[0].bReady = true;
+    Ready.Warnings[0].RemainingMs = 300;
+    FLDOpponentPolicyState Dashing;
+    const TOptional<FLDOpponentBodyIntent> Dodge = LDOpponentPolicy::DodgeWarning(Ready, *Catalog, Dashing);
+    bGood &= TestTrue(TEXT("With D ready the dash answers it"), Dodge.IsSet() && Dodge->Kind == EBody::Activate
+        && Dodge->Source == ELDOpponentSourceSlot::Dash);
+    return bGood;
+}
+
+// Review 0.17.0: a ground throw at a walking rival lands where he will be: his foot plus his sighted velocity times the
+// throw's windup and landing delay (no sighting: his foot), inside the throw's range.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentGroundLeadTest, "Lockdown.Rules.DemoOpponentPolicy.GroundLead",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentGroundLeadTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    const FName GroundRow = LDProgression::CraftedRow(C.Get(), 0, ELDDemoTargetMode::GroundPoint);
+    if (!TestFalse(TEXT("The Q has a crafted ground throw"), GroundRow.IsNone())) { return false; }
+    Base.Self.Actives = {Active(*GroundRow.ToString(), 0)};
+    FLDOpponentActiveTerms Terms;
+    FString Error;
+    if (!TestTrue(TEXT("Its skill compiles"), LDOpponentPolicy::EffectiveActive(Base.Self, Base.Self.Actives[0], C, Terms, Error))) { return false; }
+    int64 DelayMs = 0;
+    for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+    {
+        if (Effect.GetOp() == ELDDemoEffectOp::GroundImpact || Effect.GetOp() == ELDDemoEffectOp::Zone) { DelayMs = FMath::Max(DelayMs, Effect.DelayMs); }
+    }
+    const double Range = Num(Terms.Target.RangeCm);
+    FLDOpponentSource Throw;
+    Throw.Slot = ELDOpponentSourceSlot::Q;
+    Throw.DefinitionId = GroundRow.ToString();
+    Throw.bReady = true;
+    Throw.RangeCm = int32(Range);
+    Base.Self.Sources = {Throw};
+    const double Walk = Num(C.Get().Parameters.MoveSpeedCmPerSec.Base);
+    const double X = Num(Base.Self.Attributes.AttackRangeCm) - 10.;
+    FLDOpponentPolicyState Seen;
+    auto Frame = Base;
+    Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, X, 0)};
+    LDOpponentPolicy::Decide(Frame, C, Seen);
+    Frame.Public.NowMs += 250;
+    Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, X, Walk * .25)};
+    const FLDOpponentDecision Led = LDOpponentPolicy::Decide(Frame, C, Seen);
+    FLDOpponentPolicyState Fresh;
+    const FLDOpponentDecision Plain = LDOpponentPolicy::Decide(Frame, C, Fresh);
+    const double LeadMs = FMath::Min(double(Terms.WindupMs + DelayMs), double(LDOpponentPolicy::MaxLeadMs));
+    const FVector Expected = Frame.Units[0].FootCm + FVector(0, Walk * LeadMs / 1000., 0);
+    bool bGood = TestTrue(TEXT("Both throw at the ground"), Led.Body.Kind == EBody::Activate && Plain.Body.Kind == EBody::Activate
+        && Led.Body.TargetMode == ELDDemoTargetMode::GroundPoint && DelayMs > 0);
+    bGood &= TestTrue(TEXT("Unsighted, the throw lands on his foot"), FVector::Dist2D(Plain.Body.Point, Frame.Units[0].FootCm) < 1.);
+    bGood &= TestTrue(FString::Printf(TEXT("Sighted walking, it lands his windup + delay (%.0f ms) ahead (at %s, expected %s)"), LeadMs,
+        *Led.Body.Point.ToString(), *Expected.ToString()), FVector::Dist2D(Led.Body.Point, Expected) < 1.
+        && FVector::Dist2D(Led.Body.Point, Frame.Self.FootCm) <= Range + 1.e-3);
+    return bGood;
+}
+
+// Review 0.17.0 配方意识: a build card that completes a recipe with the cards installed on its host gains the recipe's compiled
+// rows as riders and AI.RecipeScore plus AI.RecipeCompleteScore on top, against the same card where the host's installed
+// element leaves the recipe incomplete; an element card is placed with the element that completes one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentRecipeCompleteTest, "Lockdown.Rules.DemoOpponentPolicy.RecipeComplete",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentRecipeCompleteTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const FLDDemoAIParameters& AI = C.Get().Parameters.AI;
+    bool bGood = TestTrue(TEXT("The approved recipe weights: AI.RecipeScore 2, AI.RecipeCompleteScore 4"), AI.RecipeScore == 2 && AI.RecipeCompleteScore == 4);
+    const FName GroundRow = LDProgression::CraftedRow(C.Get(), 0, ELDDemoTargetMode::GroundPoint);
+    if (!TestFalse(TEXT("The Q has a crafted ground throw"), GroundRow.IsNone())) { return false; }
+    const FString Host = GroundRow.ToString();
+    FLDOpponentSelf Self;
+    Self.Level = 1;
+    Self.CardCapacity = 6;
+    Self.Actives = {Active(*Host, 0)};
+    // 火墙 (build_wall + build_ice of fire) on a ground throw: the ice is installed, the wall offered.
+    const auto WallGain = [&](ELDDemoElement IceElement, double& OutScore)
+    {
+        FLDOpponentSelf With = Self;
+        FLDOpponentCard Ice = InstalledOn(1, TEXT("build_ice"), Host);
+        Ice.Element = IceElement;
+        With.Cards = {Ice};
+        FLDCardTarget Place;
+        return LDOpponentPolicy::BuildCardGain(With, C, TEXT("build_wall"), Place, OutScore) && Place.Active == GroundRow;
+    };
+    double Completes = 0., Short = 0.;
+    bGood &= TestTrue(TEXT("The wall scores on the ground throw over a fire ice and an electric one"),
+        WallGain(ELDDemoElement::Fire, Completes) && WallGain(ELDDemoElement::Electric, Short));
+    // The compiled skill (EffectiveActive, the combat compile) folds a completed recipe's rows in: with the fire ice the wall
+    // finishes 火墙 and the throw gains its zone and zone_burn; the electric ice's build has neither and differs in nothing else.
+    const auto Payload = [&](ELDDemoElement IceElement, TSet<ELDDemoEffectOp>& Out)
+    {
+        FLDOpponentSelf With = Self;
+        FLDOpponentCard Ice = InstalledOn(1, TEXT("build_ice"), Host);
+        Ice.Element = IceElement;
+        With.Cards = {Ice, InstalledOn(2, TEXT("build_wall"), Host)};
+        FLDOpponentActiveTerms Terms;
+        FString Error;
+        if (!LDOpponentPolicy::EffectiveActive(With, With.Actives[0], C, Terms, Error)) { return false; }
+        for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+        {
+            if (LDSkillCraft::IsPayloadOp(Effect.GetOp())) { Out.Add(Effect.GetOp()); }
+        }
+        return true;
+    };
+    TSet<ELDDemoEffectOp> FireOps, ElectricOps;
+    bGood &= TestTrue(TEXT("Both builds compile"), Payload(ELDDemoElement::Fire, FireOps) && Payload(ELDDemoElement::Electric, ElectricOps));
+    const TSet<ELDDemoEffectOp> Gained = FireOps.Difference(ElectricOps);
+    bGood &= TestTrue(TEXT("Only 火墙's rows set the two skills apart: zone and zone_burn"), ElectricOps.Difference(FireOps).IsEmpty()
+        && Gained.Num() == 2 && Gained.Contains(ELDDemoEffectOp::Zone) && Gained.Contains(ELDDemoEffectOp::ZoneBurn));
+    // BuildCardGain's composition: those rows are riders of the compiled gain (a zone is a whole mechanic, two riders;
+    // zone_burn one) at AI.CardVocabScore each, and the completion adds AI.RecipeScore + AI.RecipeCompleteScore where the
+    // electric build, one fire ice short of 火墙 (and one water ice short of 护城河), earns half AI.RecipeScore.
+    const double Expected = 3. * double(AI.CardVocabScore) + double(AI.RecipeScore) + double(AI.RecipeCompleteScore) - .5 * double(AI.RecipeScore);
+    const double Lift = Completes - Short;
+    bGood &= TestTrue(FString::Printf(TEXT("Completing the recipe lifts the wall by %.2f (expected %.2f)"), Lift, Expected),
+        FMath::IsNearlyEqual(Lift, Expected, 1.e-6));
+    // The ice offered with the wall installed goes on with an element that completes a recipe (fire: 火墙, water: 护城河).
+    FLDOpponentSelf Walled = Self;
+    Walled.Cards = {InstalledOn(1, TEXT("build_wall"), Host)};
+    FLDCardTarget IcePlace;
+    double IceScore = 0.;
+    bGood &= TestTrue(FString::Printf(TEXT("The ice takes a completing element (element %u, score %.2f)"), uint8(IcePlace.Element), IceScore),
+        LDOpponentPolicy::BuildCardGain(Walled, C, TEXT("build_ice"), IcePlace, IceScore) && IcePlace.Active == GroundRow
+        && (IcePlace.Element == ELDDemoElement::Fire || IcePlace.Element == ELDDemoElement::Water)
+        && IceScore >= double(AI.RecipeScore + AI.RecipeCompleteScore) - 2. * double(AI.CardVocabScore));
+    return bGood;
+}
+
+// Review 0.17.0 终点拦截: a rival carrier running for the gate out of the own reach is not trailed over the bridge by a body
+// nearer the gate (or a 加速带) than the bridge: it cuts him off at the gate, or over the pad when that gets there sooner; a
+// body on the bridge behind him still chases.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFinalGateCutOffTest, "Lockdown.Rules.DemoOpponentPolicy.FinalGateCutOff",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentFinalGateCutOffTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, *Catalog, Base)) { return false; }
+    ChaseFrame(Base);
+    const FVector Gate = Base.Public.Gates[0].CentreCm;
+    // He runs the bridge (the main route's own stretch), seen 40 m from the body.
+    const FVector Bridge(-5000, 2000, 0);
+    CarriedEmblem(Base, FGuid(0xE0, 0, 0, 3), Bridge);
+    Base.Units = {Unit(3, ELDOpponentUnitKind::Contender, Bridge.X, Bridge.Y)};
+    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input)
+    {
+        FLDOpponentPolicyState State;
+        return LDOpponentPolicy::Decide(Input, *Catalog, State);
+    };
+    auto Near = Base;
+    Near.Self.FootCm = FVector(-9000, 1200, 0);
+    FLDOpponentDecision Decision = Decide(Near);
+    bool bGood = TestTrue(FString::Printf(TEXT("Nearer the gate than the bridge: cut him off at the gate (body %u to %s, reason %u)"),
+        uint8(Decision.Body.Kind), *Decision.Body.Point.ToString(), uint8(Decision.Reason)),
+        WalksToPoint(Decision, Gate) && Decision.Reason == ELDOpponentReason::AmbushGate);
+    auto Pad = Base;
+    Pad.Self.FootCm = FVector(-9000, 2400, 0);
+    const FVector PadCm(-9000, 2200, 0);
+    Pad.Public.BoostPadsCm = {PadCm};
+    Pad.Public.BoostRadiusCm = 150.;
+    Decision = Decide(Pad);
+    bGood &= TestTrue(FString::Printf(TEXT("A pad on the way to the gate gets there sooner: over the pad (to %s)"), *Decision.Body.Point.ToString()),
+        WalksToPoint(Decision, PadCm) && Decision.Reason == ELDOpponentReason::AmbushGate);
+    auto Behind = Base;
+    Behind.Self.FootCm = FVector(-4000, 2500, 0);
+    Decision = Decide(Behind);
+    bGood &= TestTrue(FString::Printf(TEXT("On the bridge behind him: the chase (body %u)"), uint8(Decision.Body.Kind)),
+        Decision.Body.Kind == ELDOpponentBodyKind::AttackUnit && Decision.Body.Handle == Base.Units[0].Handle
+        && Decision.Reason == ELDOpponentReason::ChaseCarrier);
     return bGood;
 }
 

@@ -5448,13 +5448,23 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
                 Below=FMath::Max(Below,P.Geometry.AbsoluteToLocal(Card.LocalToAbsolute(FVector2D(Card.GetLocalSize()))).Y+90.);
             }
             const FVector2D At(Size.X*.5,FMath::Max(Size.Y*.21,Below));
-            const FSlateFontInfo Figure=LDBroadcastPaint::FigureFont(150.f*(1.f+.35f*Hit));
-            LDBroadcastPaint::Text(P,P.Layer+6,StageCount,Figure,At+FVector2D(5.,5.),LDBroadcast::Ink,FVector2D(.5,.5));
-            LDBroadcastPaint::Text(P,P.Layer+7,StageCount,Figure,At,StageCount==TEXT("1")||StageCount==TEXT("2")||StageCount==TEXT("3")?LDBroadcast::Orange:LDBroadcast::White,FVector2D(.5,.5));
+            // One rasterized size; the landing swell is a render transform about the digit's centre, so the beat never adds
+            // glyph sizes to the font atlas (a full atlas flushes the font cache and invalidates every widget).
+            const FSlateFontInfo Figure=LDBroadcastPaint::FigureFont(150.f);
+            const FVector2D FigureSize=LDBroadcastPaint::Measure(StageCount,Figure);
+            const FSlateRenderTransform Swell(1.f+.35f*Hit);
+            auto Digit=[&](int32 Layer,const FVector2D& Centre,const FLinearColor& Ink)
+            {
+                const FVector2D TopLeft(FMath::RoundToDouble(Centre.X-FigureSize.X*.5),FMath::RoundToDouble(Centre.Y-FigureSize.Y*.5));
+                FSlateDrawElement::MakeText(P.Elements,Layer,P.Geometry.ToPaintGeometry(FVector2f(FigureSize),FSlateLayoutTransform(FVector2f(TopLeft)),Swell,
+                    FVector2f(.5f,.5f)),StageCount,Figure,ESlateDrawEffect::None,P.Fade(Ink));
+            };
+            Digit(P.Layer+6,At+FVector2D(5.,5.),LDBroadcast::Ink);
+            Digit(P.Layer+7,At,StageCount==TEXT("1")||StageCount==TEXT("2")||StageCount==TEXT("3")?LDBroadcast::Orange:LDBroadcast::White);
             const FSlateFontInfo Label=LDBroadcastPaint::LabelFont(26.f,true);
             const FVector2D NextSize=LDBroadcastPaint::Measure(StageNextTitle,Label);
             // Beside: right of the digit at its landing peak, so the slab stays put while the digit settles; under: below that peak.
-            const FVector2D Peak=LDBroadcastPaint::Measure(StageCount,LDBroadcastPaint::FigureFont(150.f*1.35f))*.5;
+            const FVector2D Peak=FigureSize*(1.35*.5);
             // A tall death card pushes the digit low: when the slab under it would leave the screen it goes beside instead.
             bBeside|=At.Y+FMath::Max(104.,Peak.Y+28.)+22.>double(Size.Y);
             const FVector2D Mid=bBeside

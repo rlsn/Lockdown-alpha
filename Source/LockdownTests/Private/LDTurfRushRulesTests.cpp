@@ -184,8 +184,9 @@ bool FLDTurfKnockTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// The emblem's life runs while carried too: at its expiry it vanishes from the carrier's hands, and a delivery channel due
-// after it never lands.
+// The emblem's life runs while carried too: at its expiry it vanishes from the carrier's hands, even as he steps into a gate at
+// that instant (the expiry comes first, no read starts). Only a read already running holds the life still (交章读条停表): a
+// channel due after the old expiry lands.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfExpiryTest, "Lockdown.Rules.TurfRush.CarriedExpiry",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDTurfExpiryTest::RunTest(const FString& Parameters)
@@ -195,21 +196,125 @@ bool FLDTurfExpiryTest::RunTest(const FString& Parameters)
     TArray<FLDTurfEvent> Events;
     TArray<FGuid> Reached;
     FString Error;
-    Rules.Mint(A, FVector(0, 0, 0), 0, Events);
-    Rules.Step(59000, {TurfSample(A, FVector(0, 0, 0), 0)}, Events, Reached, Error);
-    TestTrue(TEXT("The channel would land after the expiry"), Rules.GetDeliveries().Contains(A) && Rules.GetDeliveries()[A].DueAtMs == 60500);
+    const FVector Street(2000, 0, 0);
+    Rules.Mint(A, Street, 0, Events);
+    Rules.Step(59000, {TurfSample(A, Street, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("Carried outside a gate the life runs"), Rules.GetDeliveries().IsEmpty() && Rules.GetEmblems()[0].ExpireAtMs == 60000);
     Events.Reset();
     TestTrue(TEXT("Step"), Rules.Step(60000, {TurfSample(A, FVector(0, 0, 0), 0)}, Events, Reached, Error));
-    TestTrue(TEXT("The carried emblem expires and takes the channel with it"), !Rules.HasEmblem() && !Rules.IsCarrying(A)
-        && Rules.GetDeliveries().IsEmpty() && Rules.GetScore(A) == 0);
+    TestTrue(TEXT("The carried emblem expires as he steps into the gate: no read starts"), !Rules.HasEmblem() && !Rules.IsCarrying(A)
+        && Rules.GetDeliveries().IsEmpty() && Rules.GetScore(A) == 0 && !Events.ContainsByPredicate([](const FLDTurfEvent& Event)
+        { return Event.Kind == ELDTurfEventKind::DeliveryStarted; }));
     TestTrue(TEXT("The expiry is announced for its carrier"), Events.ContainsByPredicate([&A](const FLDTurfEvent& Event)
         { return Event.Kind == ELDTurfEventKind::Expired && Event.Contender == A; }));
     Rules.Mint(A, FVector::ZeroVector, 61000, Events);
     Rules.Step(119500, {TurfSample(A, FVector::ZeroVector, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("The channel would land after the old expiry"), Rules.GetDeliveries().FindRef(A).DueAtMs == 121000
+        && Rules.GetEmblems()[0].ExpireAtMs == 121000);
     Events.Reset();
     Rules.Step(121000, {TurfSample(A, FVector::ZeroVector, 0)}, Events, Reached, Error);
-    TestTrue(TEXT("Expiry wins at the exact delivery deadline"), Events.Num() == 1
-        && Events[0].Kind == ELDTurfEventKind::Expired && Rules.GetScore(A) == 0 && !Rules.HasEmblem());
+    TestTrue(TEXT("A read running at the expiry instant held the life still: it lands at its deadline"), Events.Num() == 1
+        && Events[0].Kind == ELDTurfEventKind::Delivered && Rules.GetScore(A) == 1 && !Rules.HasEmblem());
+    return true;
+}
+
+// 交章读条停表 (APP_SPEC §2.2): while the carrier reads at a gate, held by a rival or not, his emblem's life stands still (each
+// boundary moves its expiry on by the time since the last, so the public countdown holds); once the read ends the rest runs
+// on. Overheat burns nothing during the read.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfReadFreezesLifeTest, "Lockdown.Rules.TurfRush.ReadFreezesLife",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfReadFreezesLifeTest::RunTest(const FString& Parameters)
+{
+    const auto Begin = [this]()
+    {
+        FLDTurfRush Rules;
+        FString Why;
+        FLDTurfRushParams Params;
+        Params.WinScore = 2;
+        Params.DeliverMs = 2500;
+        Params.LifeMs = 60000;
+        Params.PickupRadiusCm = 150;
+        TestTrue(TEXT("Turf Rush begins with a 2.5 s read"), Rules.Begin(Params, {{TEXT("delivery_0"), FVector2D(0, 0), 250}}, Why));
+        return Rules;
+    };
+    const auto Expired = [](const TArray<FLDTurfEvent>& Events)
+    { return Events.ContainsByPredicate([](const FLDTurfEvent& Event) { return Event.Kind == ELDTurfEventKind::Expired; }); };
+    const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
+    const FVector Street(2000, 0, 0), Gate(0, 0, 0), Out(400, 0, 0);
+    TArray<FLDTurfEvent> Events;
+    TArray<FGuid> Reached;
+    FString Error;
+
+    // 0.5 s of life left as he enters the gate, a 2.5 s read: it lands, the countdown holding at 0.5 s all the way.
+    FLDTurfRush Rules = Begin();
+    Rules.Mint(A, Street, 0, Events);
+    Rules.Step(59000, {TurfSample(A, Street, 0)}, Events, Reached, Error);
+    Rules.Step(59500, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("The read starts with 0.5 s of life left"), Rules.GetDeliveries().FindRef(A).DueAtMs == 62000
+        && Rules.GetEmblems()[0].ExpireAtMs == 60000);
+    Events.Reset();
+    bool bSteady = true, bUnburnt = true;
+    for (int64 AtMs = 59600; AtMs < 62000; AtMs += 100)
+    {
+        Rules.Step(AtMs, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
+        bSteady &= Rules.HasEmblem() && Rules.GetEmblems()[0].ExpireAtMs - AtMs == 500 && Rules.GetFrozenMs() == 100;
+        // Overheated at the gate: the burn after the boundary takes nothing of a life the read holds still.
+        bUnburnt &= Rules.BurnLife(A, 1000, AtMs) && Rules.HasEmblem() && Rules.GetEmblems()[0].ExpireAtMs - AtMs == 500;
+    }
+    TestTrue(TEXT("Through the read the life left holds at 0.5 s"), bSteady);
+    TestTrue(TEXT("Overheat burns nothing during the read"), bUnburnt);
+    Rules.Step(62000, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("0.5 s left + a 2.5 s read: delivered, never expired"), Rules.GetScore(A) == 1 && !Rules.HasEmblem() && !Expired(Events)
+        && Rules.GetWaves().Last().End == ELDTurfWaveEnd::Delivered);
+
+    // Leaving the gate mid-read: the rest of the life runs on from where it stood, and runs out.
+    FLDTurfRush Gone = Begin();
+    Gone.Mint(A, Street, 0, Events);
+    Gone.Step(59000, {TurfSample(A, Street, 0)}, Events, Reached, Error);
+    Gone.Step(59500, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
+    Gone.Step(60500, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("A second into the read 0.5 s is still left"), Gone.GetEmblems()[0].ExpireAtMs == 61000);
+    Events.Reset();
+    Gone.Step(60600, {TurfSample(A, Out, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("Out of the gate the read breaks and the life runs again: 0.4 s left"), !Gone.GetDeliveries().Contains(A)
+        && Gone.GetEmblems()[0].ExpireAtMs == 61000 && Gone.GetFrozenMs() == 0 && Events.ContainsByPredicate([](const FLDTurfEvent& Event)
+        { return Event.Kind == ELDTurfEventKind::DeliveryBroken; }));
+    Gone.Step(60999, {TurfSample(A, Out, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("Still carried a millisecond before"), Gone.IsCarrying(A) && !Expired(Events));
+    Gone.Step(61000, {TurfSample(A, Out, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("It expires when the rest runs out"), !Gone.HasEmblem() && Expired(Events) && Gone.GetScore(A) == 0
+        && Gone.GetWaves().Last().End == ELDTurfWaveEnd::Expired);
+    // A stun break between boundaries: that time runs, and the read he starts again holds the life still once more.
+    FLDTurfRush Stunned = Begin();
+    Stunned.Mint(A, Street, 0, Events);
+    Stunned.Step(59000, {TurfSample(A, Street, 0)}, Events, Reached, Error);
+    Stunned.Step(59500, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
+    Stunned.Interrupt(A, 59550, Events);
+    Stunned.Step(59600, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("Broken by a stun, the time up to the next boundary runs (0.4 s left) and a new read starts"),
+        Stunned.GetEmblems()[0].ExpireAtMs == 60000 && Stunned.GetDeliveries().FindRef(A).StartedAtMs == 59600);
+    Stunned.Step(60600, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("The new read holds the 0.4 s still"), Stunned.GetEmblems()[0].ExpireAtMs - 60600 == 400);
+
+    // Held by a rival in the gate: no expiry however long he stands there; once clear the read resumes and lands.
+    FLDTurfRush Held = Begin();
+    Held.Mint(A, Street, 0, Events);
+    Held.Step(59000, {TurfSample(A, Street, 0)}, Events, Reached, Error);
+    Held.Step(59500, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
+    Events.Reset();
+    Held.Step(59600, {TurfSample(A, Gate, 0), TurfSample(B, FVector(100, 0, 0), 1)}, Events, Reached, Error);
+    TestTrue(TEXT("The rival holds the read"), Held.GetDeliveries().FindRef(A).bHeld && Held.GetDeliveries().FindRef(A).KeptMs == 100);
+    bool bHeldSteady = true;
+    for (int64 AtMs = 60600; AtMs <= 89600; AtMs += 1000)
+    {
+        Held.Step(AtMs, {TurfSample(A, Gate, 0), TurfSample(B, FVector(100, 0, 0), 1)}, Events, Reached, Error);
+        bHeldSteady &= Held.IsCarrying(A) && Held.GetEmblems()[0].ExpireAtMs - AtMs == 500;
+    }
+    TestTrue(TEXT("Held for 30 s, the emblem never expires and keeps its 0.5 s"), bHeldSteady && !Expired(Events));
+    Held.Step(90000, {TurfSample(A, Gate, 0), TurfSample(B, Out, 1)}, Events, Reached, Error);
+    TestTrue(TEXT("Once clear the read resumes from its kept 0.1 s"), Held.GetDeliveries().FindRef(A).DueAtMs == 92400);
+    Held.Step(92400, {TurfSample(A, Gate, 0), TurfSample(B, Out, 1)}, Events, Reached, Error);
+    TestTrue(TEXT("The held read lands"), Held.GetScore(A) == 1 && !Held.HasEmblem() && !Expired(Events));
     return true;
 }
 
@@ -303,7 +408,8 @@ bool FLDTurfWaveRecordTest::RunTest(const FString& Parameters)
         && Shot->Sprayer == A && Shot->HandChanges == 1 && Shot->FirstLoss == ELDTurfLoss::Shot && Shot->FirstLoser == A
         && Shot->LastLoss == ELDTurfLoss::Shot && Shot->End == ELDTurfWaveEnd::Delivered && Shot->Finisher == B
         && Shot->EndedAtMs == 4500 && Shot->ShortMs == INDEX_NONE);
-    // Wave 2: 掏兜 knocks it off A, C picks it up and leaves the room, A takes it back and it expires 0.5 s short at the gate.
+    // Wave 2: 掏兜 knocks it off A, C picks it up and leaves the room, A takes it back and, reading at the gate, steps out of it
+    // at the instant it expires 0.5 s short of the read (a read still running would have held its life still).
     Rules.Mint(A, Spot, 10000, Events);
     TestTrue(TEXT("The pickpocket knocks the carried emblem down"), Rules.Knock(A, Spot, 11000, 3000, Events));
     Rules.Step(11100, {TurfSample(A, Spot, 0), TurfSample(C, Spot + FVector(50, 0, 0), 2)}, Events, Reached, Error);
@@ -311,7 +417,7 @@ bool FLDTurfWaveRecordTest::RunTest(const FString& Parameters)
     Rules.Drop(C, Spot, 12000, Events, ELDTurfLoss::Left);
     Rules.Step(14100, {TurfSample(A, Spot, 0)}, Events, Reached, Error);
     Rules.Step(69000, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
-    Rules.Step(70000, {TurfSample(A, Gate, 0)}, Events, Reached, Error);
+    Rules.Step(70000, {TurfSample(A, Gate + FVector(300, 0, 0), 0)}, Events, Reached, Error);
     const FLDTurfWave* Knocked = Rules.GetWaves().IsValidIndex(1) ? &Rules.GetWaves()[1] : nullptr;
     TestTrue(TEXT("掏兜 first, a leave last, two hand changes and an expiry that names what the read still lacked"), Knocked
         && Knocked->Sprayer == A && Knocked->HandChanges == 2 && Knocked->FirstLoss == ELDTurfLoss::Pickpocket

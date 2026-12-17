@@ -43,7 +43,9 @@ struct FLDTurfBodySample
     bool bZoneHeld = false;
 };
 
-// One emblem: carried (Carrier valid) or lying on the ground; it vanishes at ExpireAtMs, fixed at its mint.
+// One emblem: carried (Carrier valid) or lying on the ground; it vanishes at ExpireAtMs, LifeMs from its mint. 交章读条停表:
+// while its carrier reads at a gate (his channel runs, held or not) its life stands still: each boundary moves ExpireAtMs
+// on by the time since the last, and once the read ends the remaining life runs on.
 struct FLDEmblem
 {
     uint64 Serial = 0;
@@ -283,12 +285,16 @@ public:
     // A landed, unprotected stun breaks the current read, not ownership of the emblem.
     void Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out);
     // Phase 2F overheat: the carried emblem of Contender loses ExtraMs more of its life (its expiry moves earlier, never
-    // before AtMs). True when he carries one.
+    // before AtMs). True when he carries one. Called after the boundary's Step: a read that ran through to AtMs (a channel
+    // started before AtMs that Step kept) burns nothing, its life stood still over that time.
     bool BurnLife(const FGuid& Contender, int64 ExtraMs, int64 AtMs);
-    // One boundary: expiries, pickups (nearest, then lowest seat), then delivery channels (held while another living,
-    // unprotected contender stands in the gate, or while a rival's 画地为牢 zone holds it: FLDTurfBodySample::bZoneHeld).
-    // The contender who reached the winning score at this instant lands in Reached.
+    // One boundary: the lives of emblems whose carriers read through the time since the last boundary stand still (their
+    // channel still runs, he never left its gate and stands in it now), then expiries, pickups (nearest, then lowest seat),
+    // then delivery channels (held while another living, unprotected contender stands in the gate, or while a rival's 画地为牢
+    // zone holds it: FLDTurfBodySample::bZoneHeld). The contender who reached the winning score at this instant lands in Reached.
     bool Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArray<FLDTurfEvent>& Out, TArray<FGuid>& Reached, FString& Error);
+    // How long the last Step held carried emblems' lives still (0: none); their public expiry moved on by as much.
+    int64 GetFrozenMs() const { return FrozenMs; }
 
     // Timeout: score, earlier ReachedAt, completed sprays; a tie or nobody above zero has no winner.
     static FGuid ResolveTimeout(const TArray<FLDTurfStanding>& Rows);
@@ -309,6 +315,8 @@ private:
     void BeginWave(uint64 Serial, const FGuid& Sprayer, int64 AtMs);
     // The read Contender still lacks at a gate at AtMs; INDEX_NONE without a channel.
     int64 ReadLeftMs(const FGuid& Contender, int64 AtMs) const;
+    // Whether Contender's channel still runs at this boundary: he never left its gate and his living body stands in it.
+    bool ReadsOn(const FGuid& Contender, const TArray<FLDTurfBodySample>& Bodies) const;
     FLDTurfRushParams Params;
     TArray<FLDTurfGate> Gates;
     TArray<FLDEmblem> Emblems;
@@ -316,5 +324,8 @@ private:
     TMap<FGuid, FLDTurfDelivery> Deliveries;
     TArray<FLDTurfWave> Waves;
     uint64 NextSerial = 0;
+    // The last boundary Step ran at (negative: none yet) and how long it held carried lives still.
+    int64 LastStepAtMs = -1;
+    int64 FrozenMs = 0;
     bool bActive = false;
 };

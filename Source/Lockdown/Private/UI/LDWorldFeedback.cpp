@@ -603,11 +603,12 @@ float WorldFeedbackEaseOut(float Progress)
     const float Rest=1.f-FMath::Clamp(Progress,0.f,1.f);
     return 1.f-Rest*Rest*Rest;
 }
-// Pop-in scale in tenths, so a growing line rasterizes only a few glyph sizes.
+// Pop-in scale. It is drawn as a render transform over the line's one rasterized size, so a smooth pop adds no glyph sizes
+// to the font atlas.
 float WorldFeedbackPop(double Age,double Seconds,float From)
 {
     if(Age<0.||Age>=Seconds){return 1.f;}
-    return FMath::RoundToFloat(FMath::Lerp(From*10.f,10.f,float(Age/Seconds)))/10.f;
+    return FMath::Lerp(From,1.f,float(Age/Seconds));
 }
 // The interface's bold figures at the local text scale. The outline fades with the line: Slate draws a text
 // outline in its own colour, not the tint's opacity.
@@ -888,12 +889,15 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
     const float TextScale=PC->Controls?PC->Controls->TextScale:1.f;
     const TSharedRef<FSlateFontMeasure> FontMeasure=Renderer->GetFontMeasureService();
     // One line whose bottom edge rests on Anchor.Y; AlignX 0, .5 or 1 puts Anchor.X at its left edge, centre or right
-    // edge, and Scale grows the line from that point. Returns the unscaled extent.
+    // edge, and Scale grows the line from that point. Returns the unscaled extent. Scale is a render transform: Slate
+    // rasterizes text at its layout scale only, so a pop never adds glyph sizes to the font atlas (a full atlas flushes the
+    // font cache and invalidates every widget).
     auto Draw=[&](int32 Layer,const FString& Line,const FSlateFontInfo& Font,const FLinearColor& Ink,const FVector2f& Anchor,float AlignX,float Scale)
     {
         const FVector2f Extent=FontMeasure->Measure(Line,Font);
-        const FVector2f Corner(Anchor.X-Extent.X*Scale*AlignX,Anchor.Y-Extent.Y*Scale);
-        FSlateDrawElement::MakeText(E,Base+Layer,G.ToPaintGeometry(Extent,FSlateLayoutTransform(Scale,Corner)),Line,Font,ESlateDrawEffect::None,Ink);
+        const FVector2f Corner(Anchor.X-Extent.X*AlignX,Anchor.Y-Extent.Y);
+        FSlateDrawElement::MakeText(E,Base+Layer,G.ToPaintGeometry(Extent,FSlateLayoutTransform(Corner),FSlateRenderTransform(Scale),FVector2f(AlignX,1.f)),
+            Line,Font,ESlateDrawEffect::None,Ink);
         return Extent;
     };
     // UI-18: a float that would sit on the HUD chrome (the reserved areas the world labels and edge marks avoid) steps

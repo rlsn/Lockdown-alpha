@@ -592,10 +592,11 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         Terms.AutoRecastDelayMs=FMath::Max(Terms.AutoRecastDelayMs,Ref.Effect.DelayMs);
         Terms.AutoRecastScaleBp=FMath::Max(Terms.AutoRecastScaleBp,Ref.Effect.MultiplierBp);
     }
-    // Phase 2E 连珠炮: the host's release fires a barrage, never beside a repeat (再来一遍) or a fan (天女散花): they exclude each
-    // other, so a skill carrying either keeps it and fires no barrage. Copies add no shots; Review1-A: a further copy adds its
-    // follow-up share at the copy share (LDEffectOps::ScaleCopy, 40% + 65% x 40%), never past a whole shot.
-    if (Source.Kind==ELDCombatSourceKind::Learned && Terms.AutoRecasts==0 && !Has(ELDDemoEffectOp::ProjectileFan))
+    // Phase 2E 连珠炮: the host's release fires a barrage. Product decision 2026-12: it shares its skill with a repeat (再来一遍,
+    // which replays the whole barrage, ScheduleBarrage) and a fan (天女散花 or a fanning recipe: every shot fans). Copies add no
+    // shots; Review1-A: a further copy adds its follow-up share at the copy share (LDEffectOps::ScaleCopy, 40% + 65% x 40%),
+    // never past a whole shot.
+    if (Source.Kind==ELDCombatSourceKind::Learned)
     {
         TArray<FLDPassiveEffectRef> Barrages;
         if (!CollectCardEffects(Projection,ELDDemoEffectOp::RapidFire,Content,Barrages,Error)) { return false; }
@@ -612,6 +613,15 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
             Terms.BarrageScaleBp=FMath::Min<int64>(Terms.BarrageScaleBp,10000);
             Terms.BarrageBreakBp=Fire.MultiplierBp;
         }
+    }
+    // The anti-crash cap (LDSkillCraft::MaxProjectilesPerCast): the cast's releases (its first, its barrage's follow-ups and
+    // their repeats) times the flights or landings each fans stay within the cap; repeats go first, then the fan narrows.
+    if (Source.Kind==ELDCombatSourceKind::Learned)
+    {
+        Terms.BarrageShots=FMath::Min(Terms.BarrageShots,LDSkillCraft::MaxProjectilesPerCast);
+        const int32 Shots=FMath::Max(Terms.BarrageShots,1);
+        Terms.AutoRecasts=LDSkillCraft::CastRepeats(Terms.AutoRecasts,Shots);
+        LDSkillCraft::CapFan(Values,LDSkillCraft::CastFlightCap(Terms.AutoRecasts,Shots));
     }
     // D05: the dash splits into two segments (copies add a segment each). The innate D's segments run the card's distance
     // (ScaleInnateDash); a learned skill's dash takes it here, and the cards below grow it as they grow the skill's dash.
@@ -925,11 +935,12 @@ LDCombatSourceRules::FLDReleaseGrowth LDCombatSourceRules::ReleaseGrowth(const F
     {
         return Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==Op; });
     };
-    // all_in pays the whole bar and grows the package by the paid share of the cost (at most its cap).
+    // all_in pays the whole bar and grows the package by the paid share of the cost (at most its cap, never below x1: beside
+    // 血契 the cost is paid in health and the bar it spends may be short of it).
     if (const FLDDemoEffectDefinition* AllIn=Input.bAllIn ? Find(ELDDemoEffectOp::AllIn) : nullptr; AllIn && Values.MomentumCostP2>0)
     {
-        Out.AllInBp=FMath::Min(AllIn->MultiplierBp, Input.PaidP2<=MAX_int64/10000
-            ? Input.PaidP2*10000/Values.MomentumCostP2 : AllIn->MultiplierBp);
+        Out.AllInBp=FMath::Max<int64>(10000,FMath::Min(AllIn->MultiplierBp, Input.PaidP2<=MAX_int64/10000
+            ? Input.PaidP2*10000/Values.MomentumCostP2 : AllIn->MultiplierBp));
     }
     // charge: the charged release grows RatioBp.
     if (const FLDDemoEffectDefinition* Charge=Input.bCharge ? Find(ELDDemoEffectOp::Charge) : nullptr)

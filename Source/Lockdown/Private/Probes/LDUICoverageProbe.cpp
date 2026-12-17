@@ -331,8 +331,8 @@ public:
                 if(Once(Now,3,1.8)){Click(PC.RootUI,TEXT("HostTab"));if(ULDCommandButton* Host=FindButton(PC.RootUI,TEXT("Host"))){Host->SetKeyboardFocus();}}
                 if(Index==0&&Once(Now,5,2.2))
                 {
-                    auto* Step=FindButton(PC.RootUI,TEXT("StartAIMore"));
-                    Check(Step&&LDSlateProbeInput::SendWheel(Step,1.f)&&LDSlateProbeInput::SendWheel(Step,-1.f),TEXT("AI stepper handles both wheel directions"));
+                    Check(!FindButton(PC.RootUI,TEXT("StartAIFewer"))&&!FindButton(PC.RootUI,TEXT("StartAIMore")),
+                        TEXT("The host page has no AI stepper: 创建房间 opens the room with the default AI count"));
                 }
                 return Settled(Now,2.8);
             }});
@@ -612,6 +612,17 @@ public:
                 if(Once(Now,0)){PC.SetDemoAICount(6);}
                 return Guests(PC)==1&&GuestReady(PC)&&Settled(Now,2.5);
             },90.});
+        // The Host's room address eye: open shows the full IP:Port and the room code, closed again the masked address.
+        Pages.Add({TEXT("Lobby_AddressShown"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){Check(Click(PC.RootUI,TEXT("ToggleShowAddress")),TEXT("The Host's room address eye opens"));}
+                return Settled(Now,.6);
+            },10.});
+        Pages.Add({TEXT("Lobby_AddressHidden"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){Check(Click(PC.RootUI,TEXT("ToggleShowAddress")),TEXT("The Host's room address eye closes"));}
+                return Settled(Now,.6);
+            },10.});
         Pages.Add({TEXT("Lobby_Rules"),[this](ALDPlayerController& PC,double Now)
             {if(Once(Now,0)){Click(PC.RootUI,TEXT("LobbyRules"));}return PC.RootUI&&PC.RootUI->IsRulesOpen()&&Settled(Now,.6);},10.});
         Pages.Add({TEXT("Lobby_Close"),[this](ALDPlayerController& PC,double Now)

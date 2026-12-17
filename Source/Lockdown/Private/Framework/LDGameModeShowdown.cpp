@@ -242,7 +242,8 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
     {
         if (Event.Kind == ELDTurfEventKind::Delivered) { TurfLastDelivery.Add(Event.Contender, Event.Score); }
     }
-    bOutChanged = !Events.IsEmpty();
+    // 交章读条停表: a read held the emblem's life still, so its public expiry moved on with this boundary.
+    bOutChanged = !Events.IsEmpty() || TurfRush.GetFrozenMs() > 0;
     // The wave ends once its emblem is gone (delivered or expired): the closed turf reopens a cooldown later.
     if (CaptureReducer.GetState() == ELDCircleState::Closed && CaptureReducer.GetReopenAtMs() == 0 && !TurfRush.HasEmblem())
     {

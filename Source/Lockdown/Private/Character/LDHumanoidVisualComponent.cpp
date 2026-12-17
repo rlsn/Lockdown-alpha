@@ -588,7 +588,9 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         const bool bOn = bShow && StateStacks[Index] > 0;
         if (!bOn)
         {
-            LDHumanoidVisualDetail::Rest(StateEffects[Index]);
+            // A worn burn or rot parks its original system for reuse rather than ending it (ULDImpactFxSubsystem::RestLoop).
+            if (Impacts) { Impacts->RestLoop(StateEffects[Index]); }
+            else { LDHumanoidVisualDetail::Rest(StateEffects[Index]); }
             continue;
         }
         // Stacks raise the strength (others' bodies a little dimmer); the radius follows the body's height.
@@ -596,7 +598,7 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         // Both effects sample the posed triangles of their skeletal mesh parent.
         const bool bSamplesMesh = Systems[Index] == LDSliceVfx::ESystem::ChillState || Systems[Index] == LDSliceVfx::ESystem::BurnState;
         USceneComponent* Anchor = bSamplesMesh ? static_cast<USceneComponent*>(Mesh.Get()) : Pivot.Get();
-        if (!Anchor) { LDHumanoidVisualDetail::Rest(StateEffects[Index]); continue; }
+        if (!Anchor) { Impacts->RestLoop(StateEffects[Index]); continue; }
         StateEffects[Index] = Impacts->ShowLoop(*Anchor, StateEffects[Index], Systems[Index], Feet, Head,
             LDSliceVfx::ElementInk(uint8(Index == 0 ? ELDCombatElement::Fire : Index == 1 ? ELDCombatElement::Water : Index == 2 ? ELDCombatElement::Shock
                 : Index == 3 ? ELDCombatElement::Chill : ELDCombatElement::Rot)), .17f * HeightCm, Strength, 1.e4f, bOwnBody, true);
@@ -1857,48 +1859,52 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
             if (Feel.ImpactScale > 0.f && Feel.ImpactSeconds > 0.f)
             {
                 const FVector Chest = Space.TransformPosition(FVector(0, 0, -HalfHeight + .6f * HeightCm));
+                // Instant reaction bursts go through the reaction budget (PlayReactionEvent): a flood merges, the own lead.
+                const bool bReactionPriority = bOwnBody || (OwnStrikeAt >= 0 && Clock - OwnStrikeAt < .6);
+                const auto Burst = [&](LDSliceVfx::EBodyEvent Part, const FVector& Where, float PartAge = 0.f)
+                { return Impacts->PlayReactionEvent(ShownReaction, Part, Where, bReactionPriority, PartAge); };
                 if (ShownReaction == uint8(ELDCombatReaction::Conduct))
                 {
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Conduct, Space.TransformPosition(Feet));
+                    Burst(LDSliceVfx::EBodyEvent::Conduct, Space.TransformPosition(Feet));
                 }
                 else if (ShownReaction == uint8(ELDCombatReaction::Overload))
                 {
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Overload, GetComponentLocation());
+                    Burst(LDSliceVfx::EBodyEvent::Overload, GetComponentLocation());
                 }
                 else if (ShownReaction == uint8(ELDCombatReaction::Melt))
                 {
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::MeltHail, Space.TransformPosition(Feet),
-                        nullptr, nullptr, ObservedMeltAge);
-                    PendingMeltOnsets.Add(Clock - ObservedMeltAge);
+                    // The meteor follows only a hail that showed.
+                    if (Burst(LDSliceVfx::EBodyEvent::MeltHail, Space.TransformPosition(Feet), ObservedMeltAge))
+                    { PendingMeltOnsets.Add(Clock - ObservedMeltAge); }
                 }
                 else if (ShownReaction == uint8(ELDCombatReaction::Fog))
                 {
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::FogFeet, Space.TransformPosition(Feet));
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::FogTorso, Chest);
+                    Burst(LDSliceVfx::EBodyEvent::FogFeet, Space.TransformPosition(Feet));
+                    Burst(LDSliceVfx::EBodyEvent::FogTorso, Chest);
                 }
                 else if (ShownReaction == uint8(ELDCombatReaction::Ferment))
                 {
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Ferment, Space.TransformPosition(Feet));
+                    Burst(LDSliceVfx::EBodyEvent::Ferment, Space.TransformPosition(Feet));
                 }
                 else if (ShownReaction == uint8(ELDCombatReaction::Frostbite))
                 {
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Frostbite, Space.TransformPosition(Feet));
+                    Burst(LDSliceVfx::EBodyEvent::Frostbite, Space.TransformPosition(Feet));
                 }
                 else if (ShownReaction == uint8(ELDCombatReaction::Shatter))
                 {
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Shatter, Space.TransformPosition(Feet));
+                    Burst(LDSliceVfx::EBodyEvent::Shatter, Space.TransformPosition(Feet));
                 }
                 else if (ShownReaction == uint8(ELDCombatReaction::Corrode))
                 {
                     const FVector BodyCenter = Space.TransformPosition(Feet + FVector(0, 0, .5f * HeightCm));
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::CorrodeFeet, Space.TransformPosition(Feet));
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::CorrodeBody, BodyCenter);
+                    Burst(LDSliceVfx::EBodyEvent::CorrodeFeet, Space.TransformPosition(Feet));
+                    Burst(LDSliceVfx::EBodyEvent::CorrodeBody, BodyCenter);
                 }
                 else if (ShownReaction == uint8(ELDCombatReaction::Methane))
                 {
                     const FVector BodyCenter = Space.TransformPosition(Feet + FVector(0, 0, .5f * HeightCm));
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::MethaneFeet, Space.TransformPosition(Feet));
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::MethaneBody, BodyCenter);
+                    Burst(LDSliceVfx::EBodyEvent::MethaneFeet, Space.TransformPosition(Feet));
+                    Burst(LDSliceVfx::EBodyEvent::MethaneBody, BodyCenter);
                 }
                 else if (ShownReaction == uint8(ELDCombatReaction::Freeze))
                 {

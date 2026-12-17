@@ -514,10 +514,8 @@ void PaintTags(FPainter& P,const LDHUD::FCardQuickTags& Tags,float X0,float X1,f
             return;
         }
     };
-    const auto Excludes=[](const FString& Tag){return Tag.StartsWith(TEXT("互斥"))||Tag.StartsWith(TEXT("限"));};
-    for(const FString& Tag:Tags.CostTags){if(!Excludes(Tag)){Put(Tag,true);}}
+    for(const FString& Tag:Tags.CostTags){Put(Tag,true);}
     for(const FString& Tag:Tags.ScaleTags){Put(Tag,false);}
-    for(const FString& Tag:Tags.CostTags){if(Excludes(Tag)){Put(Tag,true);}}
 }
 // The small painted marks: a fold triangle (open points down), a check and a cross.
 void PaintFold(FPainter& P,FVector2D Centre,float Size,bool bOpen,const FLinearColor& Color)
@@ -2627,11 +2625,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
                     [&Replacing](const LDHUD::FCardDrop& Each){return Each.Replacing==Replacing;});
             if(Row&&!bReplaces&&Row->Fit!=LDHUD::ECraftFit::Fits&&Row->Fit!=LDHUD::ECraftFit::Empty)
             {
-                // A craft-rule conflict (连珠炮 against 再来一遍 …) may stand on several installed copies: replacing one can
-                // leave it, so the hint asks to take the conflicting card off instead.
-                const bool bConflict=Row->Fit==LDHUD::ECraftFit::Exclusive&&Row->Reason.StartsWith(TEXT("与「"));
-                Tell(bConflict?Row->Reason+TEXT(" · 先卸下冲突的牌")
-                    :Row->Fit==LDHUD::ECraftFit::Full||Row->Fit==LDHUD::ECraftFit::Exclusive?Row->Reason+TEXT(" · 放到一张已装的牌上替换它"):Row->Reason);
+                Tell(Row->Fit==LDHUD::ECraftFit::Full?Row->Reason+TEXT(" · 放到一张已装的牌上替换它"):Row->Reason);
                 return;
             }
         }
@@ -3008,13 +3002,6 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         for(const FString& Each:Formula.FlatCosts){Flat.Add(Each.Replace(TEXT("劲耗"),LDTerms::Momentum));}
         if(!Flat.IsEmpty()){Out.Costs.Add(FString::Join(Flat,TEXT(" · ")));}
         Out.Costs.Append(Formula.Costs);
-        // The cards it may not share a skill with, unless its numbers name them already.
-        if(const TArray<FString> Tags=LDHUD::CardQuickTags(Content,Definition).CostTags;!Tags.IsEmpty()
-            &&!Out.Formula.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("互斥"));}))
-        {
-            if(Tags.Last().StartsWith(TEXT("互斥"))){Out.Costs.Add(Tags.Last().Replace(TEXT(":"),TEXT("：")).Replace(TEXT("/"),TEXT("、")));}
-            else if(Tags.Last()==TEXT("限1张")){Out.Costs.Add(TEXT("同一个技能限装 1 张"));}
-        }
         // A cost clause of the sentence (windup, cooldown, 劲) is said once: by the cost line when the card has one, else it
         // moves from the gains to the costs. A part naming a cost that goes down is a gain.
         const auto IsCostClause=[](const FString& Gain)
@@ -3090,7 +3077,6 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
                 const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Latest.Stats,LDHUD::InstalledBuildCards(View0,Host.Active,Content),
                     Host.bNonAttack,LDHUD::InstalledBuildElements(View0,Host.Active,Content));
                 Out.Name=Craft.Name;Out.Kind=Host.Key;Out.Body=FString::Join(Craft.Lines,TEXT("\n"));
-                if(!Host.bCastable){Out.Costs.Add(FString::Printf(TEXT("劲耗超过劲条 %s，放不出来"),*Points(Content->Parameters.Momentum.MaxP2)));}
                 if(const FString Budget=LDBuildRing::MomentumBudgetHint(Ring,Content->Parameters.Momentum.MaxP2);!Budget.IsEmpty()){Out.Costs.Add(Budget);}
             }
         }

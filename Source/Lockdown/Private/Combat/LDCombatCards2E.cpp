@@ -459,6 +459,11 @@ bool ALDCombatDirector::ScheduleBarrage(FLDBodyCombatState& Body, const FLDComba
         { SpacingCm=LDCombatCards2EDetail::CmOf(Impact->RadiusCm); }
     }
     const FGuid Barrage=FGuid::NewGuid();
+    // Product decision 2026-12: 再来一遍 replays the whole barrage. Each repeat (ScheduleAutoRecasts, AutoRecastDelayMs apart)
+    // is followed by its own follow-up shots on the same rhythm, at the barrage's share of the repeat's share. The cast's
+    // releases stay within LDSkillCraft::MaxProjectilesPerCast (CompileRelease capped the repeats and the fan).
+    const int32 Passes=1+FMath::Max(Terms.AutoRecasts,0);
+    const int64 RepeatDelayMs=FMath::Max<int64>(Terms.AutoRecastDelayMs,0);
     // Review1-A: the barrage's live aim opens with it (its caster syncs where it aims until the last shot, SubmitBarrageAim).
     FLDBodyCombatState::FBarrageAim& Live=Body.BarrageAim;
     Live=FLDBodyCombatState::FBarrageAim();
@@ -466,8 +471,9 @@ bool ALDCombatDirector::ScheduleBarrage(FLDBodyCombatState& Body, const FLDComba
     Live.DirectSequence=Action.Key.Origin==ELDCombatRequestOrigin::Direct ? Action.Key.DirectSequence : 0;
     Live.bGround=Terms.Target.Mode==ELDDemoTargetMode::GroundPoint;
     Live.SpacingCm=SpacingCm;
-    if (!LDMatchLifecycle::AddDurationMs(NowMs,StepMs*Follow,Live.UntilMs,Error)) { return false; }
+    if (!LDMatchLifecycle::AddDurationMs(NowMs,RepeatDelayMs*(Passes-1)+StepMs*Follow,Live.UntilMs,Error)) { return false; }
     MarkViewChanged(Body.Victim.EntityId);
+    for (int32 Pass=0; Pass<Passes; ++Pass)
     for (int32 Shot=1; Shot<=Follow; ++Shot)
     {
         FLDCombatAutoRecast& Repeat=AutoRecasts.AddDefaulted_GetRef();
@@ -477,14 +483,15 @@ bool ALDCombatDirector::ScheduleBarrage(FLDBodyCombatState& Body, const FLDComba
         Repeat.Action.bAutoRecast=true;
         Repeat.Action.bEmpowered=false;
         Repeat.Action.EmpowerProcessor=ELDEmpowerProcessor::None;
-        Repeat.Action.AutoRecastScaleBp=Terms.BarrageScaleBp;
+        Repeat.Action.AutoRecastScaleBp=Pass==0 ? Terms.BarrageScaleBp
+            : FMath::Max<int64>(1,Terms.BarrageScaleBp/10000*Terms.AutoRecastScaleBp+Terms.BarrageScaleBp%10000*Terms.AutoRecastScaleBp/10000);
         Repeat.Action.ChainId=CurrentChain;
         Repeat.Action.BarrageId=Barrage;
         Repeat.Action.BarrageShot=uint8(FMath::Min(Shot,255));
         Repeat.Action.BarrageBreakBp=Terms.BarrageBreakBp;
         if (SpacingCm>0.) { Repeat.Action.TargetPoint=Action.TargetPoint+Along*SpacingCm*double(Shot); }
         Repeat.Card=FName(TEXT("build_rapid_fire"));
-        if (!LDMatchLifecycle::AddDurationMs(NowMs,StepMs*Shot,Repeat.DueMs,Error)) { return false; }
+        if (!LDMatchLifecycle::AddDurationMs(NowMs,RepeatDelayMs*Pass+StepMs*Shot,Repeat.DueMs,Error)) { return false; }
     }
     return true;
 }

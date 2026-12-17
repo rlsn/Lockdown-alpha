@@ -5,6 +5,7 @@
 #include "AI/LDCampThreat.h"
 #include "LDMinimap.generated.h"
 struct FLDMinimapStatic;
+struct FLDPublicMatchView;
 
 // Minimap placement. Every orientation is a rotation plus one uniform scale of the true top view, never a reflection: UE
 // axes are left-handed, so seen from above the right-hand side of a ground direction is its yaw +90°. A view draws its
@@ -80,6 +81,77 @@ namespace LDMinimap
         TArray<FBox2D>& Out,FString& Error);
 }
 
+// War3-style converging alert (VISION_AND_UI 小地图事件提示): when a public contest event is revealed or changes state, its
+// map point gets AlertSeconds of Waves rings, each WaveSeconds long, shrinking from OuterRadius to InnerRadius (frame units)
+// while thickening from OuterWidth to InnerWidth, a white core flash as each ring closes and a blinking centre dot. SC-06:
+// only events of the public match view ping; nothing owner-only or fogged. Local presentation only.
+namespace LDMinimapPing
+{
+    constexpr double WaveSeconds=.8;
+    constexpr int32 Waves=3;
+    constexpr double AlertSeconds=WaveSeconds*Waves;
+    constexpr float OuterRadius=42.f,InnerRadius=6.f;
+    constexpr float OuterWidth=1.5f,InnerWidth=5.f;
+    // The centre dot is lit for BlinkSeconds, then dark for as long.
+    constexpr double BlinkSeconds=.2;
+    // Beyond MaxPings running alerts the oldest leaves early.
+    constexpr int32 MaxPings=6;
+    enum class ETint : uint8 { Gold, Teal, Orange, Red };
+    LOCKDOWN_API FLinearColor Color(ETint Tint);
+    // One instant of an alert: the running wave (0..Waves-1), its progress (0..1), ring radius and width, opacity, the white
+    // core flash (0..1, rising as the ring closes) and whether the centre dot is lit. Not shown before 0 or from AlertSeconds.
+    struct FWave
+    {
+        bool bShown=false;
+        int32 Index=0;
+        float Progress=0.f;
+        float Radius=0.f;
+        float Width=0.f;
+        float Alpha=0.f;
+        float Flash=0.f;
+        bool bDot=false;
+    };
+    LOCKDOWN_API FWave WaveAt(double Age);
+    // A public contest event as one observation reads it: its identity, its state, its public map point and tint, and whether
+    // this state alerts (bAlert). Unplaced events (no public point) never alert.
+    struct FContestEvent
+    {
+        uint64 Key=0;
+        uint32 State=0;
+        FVector Cm=FVector::ZeroVector;
+        ETint Tint=ETint::Gold;
+        bool bAlert=false;
+    };
+    // F1's flags (gold), F2's cage (red) and F3's dock (teal) announced and open; F3's black box appearing (gold); the
+    // airdrop and the 天降横财 drop announced and landed (orange); the cold-zone locker coming out (teal); the Boss appearing
+    // on its first public patrol point BossAppearCm (red; unplaced when null); a newly named hot-search contender at his
+    // public fuzzy centre (red); the final's emblem minted or dropped (gold).
+    LOCKDOWN_API TArray<FContestEvent> PublicEvents(const FLDPublicMatchView& Match,const FVector* BossAppearCm);
+    struct FPing
+    {
+        FVector Cm=FVector::ZeroVector;
+        ETint Tint=ETint::Gold;
+        double StartedAt=0.;
+    };
+    // The alerts running now. Each observation of a match compares its events with the last: an alerting event that is new
+    // or changed state starts a ping at Now. The first observation of a match (or after Reset) only records, so a screen
+    // that joins mid-match never replays what already happened.
+    class LOCKDOWN_API FQueue
+    {
+    public:
+        void Observe(uint32 Match,TConstArrayView<FContestEvent> Events,double Now);
+        // Drops every alert AlertSeconds old.
+        void Expire(double Now);
+        void Reset();
+        const TArray<FPing>& Live() const {return Active;}
+    private:
+        TArray<FPing> Active;
+        TMap<uint64,uint32> Seen;
+        uint32 Generation=0;
+        bool bPrimed=false;
+    };
+}
+
 UCLASS()
 class LOCKDOWN_API ULDMinimap : public UUserWidget
 {
@@ -115,10 +187,9 @@ private:
     FVector2D FrameSize=FVector2D::ZeroVector;
     // Public terrain raster and owner-local current coverage texture. Units are read from the authorized frame at paint.
     mutable TSharedPtr<FLDMinimapStatic> StaticMap;
-    // The mid-field objective's last seen serial and phase, and when it last turned announced or open: its ring flashes once.
     // The own verdict of each camp tier at the standing stage (the camp diamonds' colour).
     mutable FLDCampThreatCache CampThreat;
-    mutable uint16 ObjectiveFlashKey=0;
-    mutable double ObjectiveFlashAt=-1.;
+    // The converging alerts of public contest events (LDMinimapPing), observed each tick from the public match view.
+    LDMinimapPing::FQueue EventPings;
     FVector2D Fraction(const FGeometry& Geometry,const FPointerEvent& Event) const;
 };

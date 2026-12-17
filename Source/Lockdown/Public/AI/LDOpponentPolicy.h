@@ -570,6 +570,10 @@ struct FLDOpponentPolicyState
     double CarrySideBestCm = -1;
     int64 CarryProgressAtMs = 0;
     bool bStallGuard = false;
+    // Combat footwork (OPPONENT_AI.md「走位」): the ground step this body walks between its actions (a kite, a strafe arc, or with
+    // bStepOut a walk out of a telegraph) is kept while its walk is live and until StepUntilMs.
+    int64 StepUntilMs = 0;
+    bool bStepOut = false;
 };
 
 enum class ELDCampCostStatus : uint8 { Ok, NotFeasible, EstimateUnavailable };
@@ -685,13 +689,15 @@ namespace LDOpponentPolicy
     LOCKDOWN_API bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active,
         const FLDDemoContentSnapshot& Catalog, FLDOpponentActiveTerms& Out, FString& Error);
     // What one more copy of build card Card adds to the best learned crafted skill it may go on: the hosts are those the
-    // player's install rule accepts (LDProgression::CheckInstall: a legal target, the host terms the card requires, no
-    // exclusive clash, castable after the install), a full workshop included. OutScore is AI.CardVocabScore x (the payload operations the card
+    // player's install rule accepts (LDProgression::CheckInstall: a legal target, the delivery that carries it and the host
+    // terms the card requires; copies stack and a cost past the bar folds into cooldown), a full workshop included. OutScore is AI.CardVocabScore x (the payload operations the card
     // brings that the host lacks, an area, bag, trap, shield or heal counting two, plus one when it strengthens one the host already has) less AI.CardVocabScore x its bound
     // cost's share (added momentum over MOMENTUM.Max, added cooldown and windup over the host's composed cooldown); plus
     // AI.CardVocabScore x its synergy with the host (a quarter per vocabulary key it shares with the host's row and cards, at
     // most two, and a half when it leans to the host's delivery, CardLean) less three quarters per build card already on
-    // the host past two, so a build spreads over its slots instead of piling on one. The highest score wins, Q/W/E order on
+    // the host past two, so a build spreads over its slots instead of piling on one; plus AI.RecipeScore + AI.RecipeCompleteScore
+    // when it completes a recipe with the cards installed on the host (half AI.RecipeScore when it leaves one a copy short). An
+    // element card is placed once per offered element (OutHost.Element). The highest score wins, Q/W/E then element order on
     // ties. IgnoreSerial (an installed copy) is taken off the own build first, so an
     // installed build card scores like a stored one. False for a card that is no build card or has no such host.
     LOCKDOWN_API bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
@@ -927,6 +933,11 @@ namespace LDOpponentPolicy
     constexpr double PotatoKeepAwayCm = 900.;
     // A dodge clears the outline by this much, and passes no visible body's foot closer than this (two capsules).
     constexpr double DodgeClearanceCm = 90.;
+    // Combat footwork (OPPONENT_AI.md「走位」): between actions a ranged build backs off from a rival within its basic reach this
+    // many degrees off the straight retreat (diagonally), and any other body circles its rival by an arc of at most
+    // FootworkArcMaxDeg degrees.
+    constexpr double FootworkKiteTurnDeg = 45.;
+    constexpr double FootworkArcMaxDeg = 45.;
     // True when FootCm stands in Warning's public outline (a disc, a line of half-width RadiusCm, or a cone of LengthCm);
     // OutAway is the unit way out (sideways from a line or cone, outward from a disc).
     LOCKDOWN_API bool WarningCovers(const FLDOpponentWarning& Warning, const FVector& FootCm, FVector* OutAway = nullptr);
@@ -957,7 +968,8 @@ namespace LDOpponentPolicy
     LOCKDOWN_API FLDOpponentBodyIntent WalkTo(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,
         FLDOpponentPolicyState& State, FName POI);
     // The production warning dodge (Decide's first body step) without its AI.DodgeChance roll: every frame warning due
-    // within its window on the own foot is dashed out of with the ready D. Unset when none applies.
+    // within its window on the own foot is dashed out of with the ready D; with D cooling down, a warning the body can walk
+    // out of before it lands is walked out of. Unset when none applies.
     LOCKDOWN_API TOptional<FLDOpponentBodyIntent> DodgeWarning(const FLDOpponentDecisionFrame& Frame,
         const FLDDemoContentSnapshot& Catalog, FLDOpponentPolicyState& State);
 #endif

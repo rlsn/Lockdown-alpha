@@ -260,7 +260,6 @@ def card(row, stat_ids):
         "HostHitTypes": sum(1 << HIT_TYPES.index(kind) for kind in row.get("host_hit_types", [])),
         "bHostControl": bool(row.get("host_control", False)), "bCamp": bool(row.get("camp", False)),
         "RequiresMask": sum(1 << demo.SKILL_CLAUSES.index(key) for key in row.get("requires", [])),
-        "ExclusiveKey": row.get("exclusive", "None"),
         "Effects": [effect(value) for value in row["effects"]],
     }
 
@@ -616,6 +615,7 @@ def parameter_projection(parameters):
     result["AI"]["RetryMaxAttempts"] = parameters["AI.RetryPolicy.MaxAttempts"]
     result["AI"]["CardVocabScore"] = parameters["AI.CardVocabScore"]
     result["AI"]["RecipeScore"] = parameters["AI.RecipeScore"]
+    result["AI"]["RecipeCompleteScore"] = parameters["AI.RecipeCompleteScore"]
     result["AI"]["LeaderHuntMaxLevelGap"] = parameters["AI.LeaderHuntMaxLevelGap"]
     result["AI"]["BreakoutChanceBp"] = scalar(parameters["AI.BreakoutChance"])
     result["AI"]["BreakoutCardScore"] = parameters["AI.BreakoutCardScore"]

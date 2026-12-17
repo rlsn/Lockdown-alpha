@@ -179,7 +179,8 @@ struct FPlayerWornFxProbe
         UNiagaraComponent* Active = nullptr;
         for (auto* Fx : Components)
         {
-            if (!Fx->IsActive() || !Fx->GetAsset() || Fx->GetAsset()->GetPackage()->GetName() != Test.Asset) { continue; }
+            // A parked worn system (paused and hidden for reuse, ULDImpactFxSubsystem::RestLoop) is not worn.
+            if (!Fx->IsActive() || Fx->IsPaused() || !Fx->IsVisible() || !Fx->GetAsset() || Fx->GetAsset()->GetPackage()->GetName() != Test.Asset) { continue; }
             if (Active) { return Finish(false, FString(TEXT("Duplicate worn system ")) + Test.Asset); }
             Active = Fx;
         }

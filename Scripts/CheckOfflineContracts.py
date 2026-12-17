@@ -35,7 +35,15 @@ LABEL_LOAD = re.compile(r"\bUPrimaryAssetLabel\s*[*&>]|Engine/PrimaryAssetLabel\
 CAMP_POOL_CEILING_XP = 33600
 
 # Regression tests removed on purpose: name -> reason. A deletion not listed here fails the gate.
-ALLOWED_REMOVED_TESTS = {}
+ALLOWED_REMOVED_TESTS = {
+    "Lockdown.Rules.SkillCraft.BarrageExclusion": "product decision 2026-12 lifts the 连珠炮 exclusions; "
+                                                  "Lockdown.Rules.SkillCraft.BarrageCombos asserts the combinations install and cap",
+    "test_a_delivery_change_past_the_bar_reclaims_the_newest_moved_build_card":
+        "product decision 2026-12: a cost past the bar folds into cooldown; "
+        "test_a_delivery_change_past_the_bar_keeps_every_moved_card asserts the cards stay",
+    "test_rapid_fire_never_shares_a_skill_with_a_repeat_or_a_fan":
+        "product decision 2026-12 lifts the 连珠炮 exclusions; test_rapid_fire_shares_a_skill_with_a_repeat_or_a_fan replaces it",
+}
 
 # P3-D card faces: two lines on the frozen pick/storage frames (166.7 px at 16 px: ten characters a line at 100% text), never
 # cut with an ellipsis. The counting rule: the face as the UI renders it (placeholders replaced by their level-1 numbers),

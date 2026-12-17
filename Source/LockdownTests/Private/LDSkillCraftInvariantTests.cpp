@@ -459,7 +459,7 @@ bool FLDSkillCraftInvariantCostFloorTest::RunTest(const FString& Parameters)
 }
 
 // (e) As many copies as the top-level workshop holds, at the top level, still compose inside the nonnegative int64 domains
-// with exact (unwrapped) bound costs.
+// with exact (unwrapped) bound costs; a momentum cost past the bar is a full bar plus its excess as cooldown.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftInvariantDomainsTest, "Lockdown.Rules.SkillCraft.InvariantDomains",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -493,8 +493,18 @@ bool FLDSkillCraftInvariantDomainsTest::RunTest(const FString& Parameters)
             if (!TestTrue(Label + TEXT(" composes ") + Error, Compose(*Content, *Blank, Copies, Level, Composed, Error))) { bGood = false; continue; }
             bGood &= TestTrue(Label + TEXT(": every amount stays in its nonnegative domain"), InDomain(Composed));
             const FCardSums Cost = CraftCosts(*Card);
-            bGood &= TestEqual(Label + TEXT(": the bound momentum is exact"), Composed.Values.MomentumCostP2, Base->MomentumCostP2 + Capacity * Cost.MomentumP2);
-            bGood &= TestEqual(Label + TEXT(": the bound cooldown is exact"), Composed.Values.CooldownMs, Base->CooldownMs + Capacity * Cost.CooldownMs);
+            // Product decision 2026-12: a composed cost past MOMENTUM.Max is paid as a full bar, and every whole momentum point
+            // past it (and each part of one) adds MILESTONE.InstallmentSecPerMomentum of cooldown, rounded up to the millisecond.
+            const int64 BarP2 = Definitions.Parameters.Momentum.MaxP2;
+            const int64 MsPerPoint = Definitions.Parameters.Milestone.InstallmentMsPerMomentum;
+            const int64 Uncapped = Base->MomentumCostP2 + Capacity * Cost.MomentumP2;
+            const int64 ExcessP2 = FMath::Max<int64>(Uncapped - BarP2, 0);
+            const int64 PartMs = ExcessP2 % 100 * MsPerPoint;
+            const int64 OverMs = ExcessP2 / 100 * MsPerPoint + PartMs / 100 + (PartMs % 100 != 0 ? 1 : 0);
+            bGood &= TestEqual(Label + TEXT(": the bound momentum is exact, at most a full bar"), Composed.Values.MomentumCostP2,
+                FMath::Min(Uncapped, BarP2));
+            bGood &= TestEqual(Label + TEXT(": the bound cooldown is exact, with the cost past the bar as cooldown"), Composed.Values.CooldownMs,
+                Base->CooldownMs + Capacity * Cost.CooldownMs + OverMs);
             bGood &= TestEqual(Label + TEXT(": the bound windup is exact"), Composed.WindupMs, Blank->WindupMs + Capacity * Cost.WindupMs);
         }
     }

@@ -10,7 +10,7 @@
 | 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、按槽最短复用间隔 `SKILL.<Q|W|E>MinReuseSec`、王牌·E 原生聚能 `SKILL.Ace*`、白板五维共鸣每点 `SKILL.BlankScale*PerPoint`、筑墙总长上限 `SKILL.WallLengthCap`、战术专精的劲耗 / 冷却比例与统一增益、势大力沉的弹速档与飞行伤害 / 击退上限）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`COMMISSION.*`（个人委托）、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`（含 Phase 2C 的重招承诺窗 `COMBAT.Commit*`（含重推门槛 `COMBAT.CommitDisplaceCm`）、钉墙 `COMBAT.Pin*`、被动抗推下限 `COMBAT.PassivePushKeepFloor`、馊削盾 `COMBAT.RotShieldCut`）、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*`（含方向弹道的速度外观分档 `PRESENTATION.Flight*`、重招危险框 `PRESENTATION.ThreatFar*` / `ThreatFrameLiftCm`） |
 | 公式与跨域政策的选择 | `formulas`、`policies`（下节解释） |
 | 角色、白板卡面、五维 | `character`、`abilities`（12 行 `craft_<q|w|e>_<卡面>`；方向白板裸弹速 4,000 cm/s，弹速牌都在它上面合成；Phase 2A 三槽骨架：Q 冷却 4.0 s / 劲耗 20 / 前摇 −15%，W 5.5 s / 25 / 射程与作用半径 +12%，E 8.0 s / 35，锁定与自身卡面按同比例保留溢价）、`stats` |
-| 被动牌与构筑牌 | `cards`（`form: body` 被动牌，`form: build` 构筑牌；`vocab`、`requires`、`exclusive`、`craft_cost`、`effects`） |
+| 被动牌与构筑牌 | `cards`（`form: body` 被动牌，`form: build` 构筑牌；`vocab`、`requires`、`craft_cost`、`effects`） |
 | 配方名 | `recipes`；名称与图标在同 id 的 `display` 行 |
 | 营地、野怪、Boss | `camps`、`boss` |
 | XP 阈值、槽数 | `progression` |
@@ -51,7 +51,11 @@
 - **牌面文字**（P3-D）：牌正面 `description_text` 按渲染后的字数（每个占位按 1 级面值替换，读不出的按 4 个字算，标点各算一字）不超过 20 字，
   不用「…」；五张元素构筑牌（烈焰、寒霜、泼水、电弧、馊掉）正面不再带「装在本体上时…」，底栏 `foot_text` 不超过 9 字（「装本体第二拳挂烫」），完整原句「可装技能；装在本体上时，改为普攻第二拳起挂上这个元素。」写进 `detail_text`；
   其余边界写进 `detail_text`。三处合起来必须覆盖旧描述的每条规则；`foot_text` 与 `detail_text` 只能出现在牌行，不写数字与占位符。离线门禁 `CheckOfflineContracts.py` 的 `check_card_faces` 守正面 20 字、底栏 9 字、省略号与元素尾巴。
-- **没有稀有度**：每张牌强度预算相同，抽取只看兼容性（[发牌位策略](../APP_SPEC.md#44-构筑牌)），不看强弱；同名份数叠加不设上限（第 2 张起按 `CARDS.DuplicateCopyShare` 计，配方要求的张数除外），按时间或命中攒层的效果用 `max_stacks` 限每份的层数。语义上不能叠的牌用 `exclusive` 限 1。
+- **没有稀有度**：每张牌强度预算相同，抽取只看兼容性（[发牌位策略](../APP_SPEC.md#44-构筑牌)），不看强弱；同名份数叠加不设上限（第 2 张起按 `CARDS.DuplicateCopyShare` 计，配方要求的张数除外），按时间或命中攒层的效果用 `max_stacks` 限每份的层数。不再有限 1 的牌（产品决定 2026-12：`exclusive` 键已移除，只有缺必要前置才不能装）。
+- **组合上限（待 PO 确认）**：劲耗超过 `MOMENTUM.Max` 的技能仍可装、从满劲条释放，超出部分折成额外冷却，费率暂复用分期的
+  `MILESTONE.InstallmentSecPerMomentum`（当前 0.15 秒 / 劲，即超出 30 劲多 4.5 秒冷却）——这是沿用现有参数的假设，未新增内容参数，**需 PO 确认费率**；
+  血契每次付的生命封顶最大生命 90%（代码常量 `LDSkillCraft::MaxCastHealthBp`），且至少留 1 点生命、从不拒放；单次释放最多 48 个弹道或扇形落点（`LDSkillCraft::MaxProjectilesPerCast`，纯防崩）。
+  梭哈与血契同装时梭哈的放大不低于 ×1（血契付了劲耗，梭哈花掉的劲条可能不足一份劲耗）。
 - **上限只有三种**：成长、攻速、偷速、伤害增长与每击收益这类“胡牌”乐趣不设低上限，只受 `STAT.*.Max`、`DAMAGE.FactorTechCap`、释放倍率 ×10 的求值域这类技术边界约束；
   新加限制只在三种情况下：①保住对手的操作（减速不能减到动不了），②一张低投入的牌让一整个流派在数学上必输，③帧率与递归（造物数量、同源区域叠加）。
   每击效果宁可把单张牌的数值定小，也不加每秒上限。
@@ -204,7 +208,7 @@
 - **画地为牢终局联动**：`MILESTONE.ZoneChannelHoldSec` 2.5（同一区域对同一持章者每波累计上限）、`ZoneChannelCooldownSec` 6（从生效起算，同一波内每名持有者）。只用于终局交章，F3 黑箱不受影响（方案只写终局）。待 PO 确认。
 - **重装接盘终局联动**：`MILESTONE.HeavyCarryPushCutRatio` 0.35，折成被动抗推一项 cut/(1−cut)≈0.538 并入 1/(1+Σ)，`COMBAT.PassivePushKeepFloor` 0.58 下限照常。
   「波」在终局已有定义：一枚徽章从铸出到交付或过期即一波（`FLDTurfRush` 的徽章序号）；掉了再捡回同一枚仍是同一波。推与拉都算受推；只在推动真正生效（非扎马步、非稳定期）时用掉。
-- **加速带零地编**（2F-2）：地图没放 `final_boost_*` 时，每条有侧路的地盘 → 交章点路线在侧路离开主路处往侧路方向至少一个踩点半径（`TURF.PickupRadiusCm` 150）、且离主路超过一个半径、在地盘圈与交章圈外的第一个合法地面放一个（推导规则见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)）；放了任一 `final_boost_*` 就只用地编点。L_Demo 目前没放，加速带由推导生成。
+- **加速带零地编**（2F-2）：地图没放 `final_boost_*` 时，每条有侧路的地盘 → 交章点路线在侧路离开主路处往侧路方向至少一个踩点半径（`TURF.PickupRadiusCm` 150）、且离主路至少 800 cm（`LDFieldEscort::PadMainClearCm`，Review2）、在地盘圈与交章圈外的第一个合法地面放一个，落座时只停在横坡、纵坡与台阶都平整的踩面上（推导规则见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)）；放了任一 `final_boost_*` 就只用地编点。L_Demo 目前没放，加速带由推导生成。
 - 以上均未实机验证。
 
 ### Review1-B 终局北坡双加速带、F3 押运限时与卸货口外推（2026-12-16，用户拍板）

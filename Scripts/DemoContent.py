@@ -811,8 +811,8 @@ def _validate_cards(data):
         ops = _effect_set(row["effects"], identity)
         require(ops <= FORM_OPS[row["form"]], "CardForm", identity,
                 f"a {row['form']} card cannot carry {sorted(ops - FORM_OPS[row['form']])}")
-        require(row["form"] == "build" or ("requires" not in row and "exclusive" not in row), "CardForm", identity,
-                "only a build card requires host terms or excludes other cards")
+        require(row["form"] == "build" or "requires" not in row, "CardForm", identity,
+                "only a build card requires host terms")
         if "requires" in row:
             require(len(set(row["requires"])) == len(row["requires"]), "InvalidReference", identity, "a required term is named once")
         require(row["form"] == "skill" or ("host_hit_types" not in row and "host_control" not in row), "CardForm", identity,

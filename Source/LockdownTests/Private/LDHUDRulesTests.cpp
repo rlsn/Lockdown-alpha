@@ -1389,10 +1389,10 @@ bool FLDHUDCardClarityTest::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("Most cards fold an equation"),Folded>Content.Cards.Num()/3);
     const auto Tags=[&Content](const TCHAR* Card){return LDHUD::CardQuickTags(&Content,FName(Card));};
-    TestTrue(TEXT("连珠炮 grows with attack speed and excludes the repeat and the fan"),Tags(TEXT("build_rapid_fire")).ScaleTags.Contains(FString(TEXT("↑攻速+发数")))
-        &&Tags(TEXT("build_rapid_fire")).CostTags.Last().StartsWith(TEXT("互斥:")));
+    TestTrue(TEXT("连珠炮 grows with attack speed and names no exclusion"),Tags(TEXT("build_rapid_fire")).ScaleTags.Contains(FString(TEXT("↑攻速+发数")))
+        &&!Tags(TEXT("build_rapid_fire")).CostTags.ContainsByPredicate([](const FString& Tag){return Tag.StartsWith(TEXT("互斥"));}));
     TestTrue(TEXT("血契 pays with health"),Tags(TEXT("build_blood_pact")).CostTags.Contains(FString(TEXT("生命代付"))));
-    TestTrue(TEXT("蓄力 is one per skill"),Tags(TEXT("build_charge")).CostTags.Last()==TEXT("限1张"));
+    TestTrue(TEXT("蓄力 is not limited to one copy"),!Tags(TEXT("build_charge")).CostTags.Contains(FString(TEXT("限1张"))));
     TestTrue(TEXT("剜肉 reads the target's health, not its owner's"),!Tags(TEXT("build_gouge")).ScaleTags.Contains(FString(TEXT("↑"))+LDTerms::MaxHealth()));
     // The recipes: the one with its other card in hand comes first and says so; a card of a body recipe has its line too.
     {
@@ -1760,8 +1760,9 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         // Phase 2E: 连珠炮 no longer adds damage by attack speed; attack speed buys its barrage a fourth shot instead.
         TestNull(TEXT("No card scales damage by attack speed any more"),ScaleCard);
         const FString Barrage=FString::Join(HudFullFormula(&Content,FName(TEXT("build_rapid_fire")),L1,1).Lines,TEXT(" | "));
-        TestTrue(TEXT("连珠炮 names its shots, the attack-speed step and its exclusion: ")+Barrage,
-            Barrage.Contains(TEXT("一共 3 发"))&&Barrage.Contains(TEXT("72 次/分钟"))&&Barrage.Contains(TEXT("4 发"))&&Barrage.Contains(TEXT("互斥")));
+        TestTrue(TEXT("连珠炮 names its shots, the attack-speed step and how it combines: ")+Barrage,
+            Barrage.Contains(TEXT("一共 3 发"))&&Barrage.Contains(TEXT("72 次/分钟"))&&Barrage.Contains(TEXT("4 发"))
+            &&Barrage.Contains(TEXT("可与再来一遍、天女散花同装"))&&!Barrage.Contains(TEXT("互斥")));
     }
     // Rule A: a build card's term its host has no use for is named as inert there (泼水's larger area on a locked skill that leaves
     // nothing under its target; 站远点照样抽你's reach and speed on a self skill whose caster does not move).
@@ -4384,6 +4385,7 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
     // Q's four crafted rows, a hit card that every delivery carries and a demolition card a locked release cannot carry.
     FLDDemoContentDefinitions Content;
     Content.Parameters.Momentum.MaxP2=10000;
+    Content.Parameters.Milestone.InstallmentMsPerMomentum=150;
     const struct {const TCHAR* Id;ELDDemoAbilityId Native;ELDDemoTargetMode Mode;int64 CostP2;} Rows[]={
         {TEXT("craft_q_ground"),ELDDemoAbilityId::CraftQGround,ELDDemoTargetMode::GroundPoint,1500},
         {TEXT("craft_q_directional"),ELDDemoAbilityId::CraftQDirectional,ELDDemoTargetMode::DirectionProjectile,9200},
@@ -4428,10 +4430,13 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
         TestTrue(TEXT("Self carries the demolition too"),Picker.Options[3].Keep.Num()==3&&Picker.Options[3].Back.IsEmpty());
         TestTrue(TEXT("Targeted cannot carry the demolition"),Picker.Options[2].Keep.Num()==2&&Picker.Options[2].Back.Num()==1
             &&Picker.Options[2].Back[0]==FName(TEXT("test_build_wreck")));
-        // 9200 + 500 + 500 passes the 10000 bar: the last mover goes back first.
+        // 9200 + 500 + 500 passes the 10000 bar: product decision 2026-12, every card stays (as ApplySetDelivery keeps it) and
+        // the 2 momentum past the bar show as 2 x 0.15 s = 0.3 s of extra cooldown.
         const LDHUD::FDeliveryOption& Directional=Picker.Options[1];
-        TestTrue(TEXT("Past the momentum bar the last mover goes back"),Directional.Keep.Num()==2&&Directional.Back.Num()==1
-            &&Directional.Back[0]==FName(TEXT("test_build_fire")));
+        TestTrue(TEXT("Past the momentum bar every card is kept"),Directional.Keep.Num()==3&&Directional.Back.IsEmpty());
+        TestEqual(TEXT("and the cost past the bar shows as extra cooldown"),Directional.OverBarMs,int64(300));
+        TestTrue(TEXT("on the option's line: ")+Directional.Line(&Content),Directional.Line(&Content).Contains(TEXT("冷却 +0.3")));
+        TestEqual(TEXT("Under the bar no extra cooldown shows"),Picker.Options[3].OverBarMs,int64(0));
     }
     // Before R2 the empty E is locked: it shows the rest that opens it.
     const LDHUD::FDeliveryPicker Locked=LDHUD::DeliveryPicker(View,&Content,2,Keys);

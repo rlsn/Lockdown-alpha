@@ -105,6 +105,9 @@ struct FLDDemoAIParameters
     // A build card that completes a recipe on its host scores this more; one that leaves the host one copy short of a recipe
     // it belongs to, half of it (AI.RecipeScore; LDOpponentPolicy::BuildCardGain).
     UPROPERTY() int64 RecipeScore = 0;
+    // A build card that completes a recipe with the cards already installed on its host scores this on top of RecipeScore
+    // (AI.RecipeCompleteScore), beyond the recipe rows the compiled skill already counts, so the pick and the shop weigh it strongly.
+    UPROPERTY() int64 RecipeCompleteScore = 0;
     // An AI walks toward the trending leader only while the leader's public level is at most this far above its own.
     UPROPERTY() int64 LeaderHuntMaxLevelGap = 0;
     UPROPERTY() int64 BreakoutChanceBp = 0;
@@ -1639,9 +1642,8 @@ struct FLDDemoCardDefinition
     UPROPERTY() uint8 HostHitTypes = 0;
     UPROPERTY() bool bHostControl = false;
     // A build card's host terms (one bit per ELDSkillClause) that its skill must provide (its blank or any installed card,
-    // itself included), and the key no second card on that skill may share (a card with a key of its own is one per skill).
+    // itself included). No key limits a card to one copy or bars it beside another (product decision 2026-12).
     UPROPERTY() uint16 RequiresMask = 0;
-    UPROPERTY() FName ExclusiveKey;
     // A body card a camp spawn may carry (camp; Development/LDCampGrowth.h RollCards).
     UPROPERTY() bool bCamp = false;
     // Fixed amounts use the holder's generic skill growth.

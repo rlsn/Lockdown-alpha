@@ -575,7 +575,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
     }
 
     // The start content (approved start candidate A): in the menu's place in the left column, no dialog. The name, the
-    // large 我开房 slab with its AI stepper, then 加入别人的房 with the Host's IP and 加入, and 返回. Each action's progress
+    // large 我开房 slab, then 加入别人的房 with the Host's IP and 加入, and 返回. Each action's progress
     // ring, notice and 详情 sit under it. The port is never asked for: hosting binds the configured listen port and joining
     // uses the default one unless the typed address names its own (host:port).
     int32 ListenPort=0;
@@ -617,29 +617,12 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         Start->AddChildToVerticalBox(MakeTextBox(FString::Printf(TEXT("最多 %d 个字"),ULDControlSettings::MaxPlayerNameChars),TEXT("PlayerName"),NameBox))
             ->SetPadding(FMargin(0,8,0,0));
         if(PC.Controls){NameBox->SetText(FText::FromString(PC.Controls->PlayerName));}
-        // 我开房: the large slab, then the AI opponents the new room starts with (the lobby's range; the Host still changes
-        // it in the lobby).
+        // 我开房: the large slab. The new room starts with the default AI opponents (ULDStartPageDraft::AICount); the Host
+        // changes them in the lobby.
         HostFields=WidgetTree->ConstructWidget<UVerticalBox>();Start->AddChildToVerticalBox(HostFields);
         JoinFields=WidgetTree->ConstructWidget<UVerticalBox>();Start->AddChildToVerticalBox(JoinFields);
         HostButton=MakeButton(TEXT("创建房间"),TEXT("Host"),[this](){Host();});
         FrontAction(HostButton,true,DesignPx(27),FMargin(30,18));
-        {
-            auto* Stepper=WidgetTree->ConstructWidget<UHorizontalBox>();
-            StartAIRow=Stepper;
-            Stepper->SetVisibility(ESlateVisibility::Visible);
-            Stepper->AddChildToHorizontalBox(LDPopup::Line(WidgetTree,TEXT("AI 对手"),20.f,LDPopup::Soft,Scale))->SetVerticalAlignment(VAlign_Center);
-            StartAIFewer=MakeButton(TEXT("−"),TEXT("StartAIFewer"),[this](){StepStartAI(-1);});
-            FrontAction(StartAIFewer,false,DesignPx(28),FMargin(24,14));
-            UHorizontalBoxSlot* FewerSlot=Stepper->AddChildToHorizontalBox(StartAIFewer);FewerSlot->SetVerticalAlignment(VAlign_Center);FewerSlot->SetPadding(FMargin(14,0,0,0));
-            StartAIFigure=LDPopup::Line(WidgetTree,FString(),28.f,LDPopup::TextInk,Scale,LDUIFonts::ERole::Figure);
-            StartAIFigure->SetJustification(ETextJustify::Center);
-            auto* FigureWidth=WidgetTree->ConstructWidget<USizeBox>();FigureWidth->SetMinDesiredWidth(90.f);FigureWidth->SetContent(StartAIFigure);
-            UHorizontalBoxSlot* FigureSlot=Stepper->AddChildToHorizontalBox(FigureWidth);FigureSlot->SetVerticalAlignment(VAlign_Center);FigureSlot->SetPadding(FMargin(6,0,6,0));
-            StartAIMore=MakeButton(TEXT("+"),TEXT("StartAIMore"),[this](){StepStartAI(1);});
-            FrontAction(StartAIMore,false,DesignPx(28),FMargin(24,14));
-            Stepper->AddChildToHorizontalBox(StartAIMore)->SetVerticalAlignment(VAlign_Center);
-            HostFields->AddChildToVerticalBox(Stepper)->SetPadding(FMargin(0,28,0,0));
-        }
         HostFields->AddChildToVerticalBox(HostButton)->SetPadding(FMargin(0,36,0,0));
         HostStatus=WidgetTree->ConstructWidget<UVerticalBox>();
         HostFields->AddChildToVerticalBox(HostStatus)->SetPadding(FMargin(0,10,0,0));
@@ -796,11 +779,71 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
             if(auto* Caption=Cast<UTextBlock>(Button->GetContent())){Caption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Strong,DesignPx(24.f)));Caption->SetColorAndOpacity(Ink);}
             UHorizontalBoxSlot* LinkSlot=Top->AddChildToHorizontalBox(Button);LinkSlot->SetVerticalAlignment(VAlign_Center);LinkSlot->SetPadding(FMargin(Gap,0,0,0));
         };
-        // The room address with its copy action (Host only; RefreshLobby collapses it for a guest).
+        // The room address with its show/hide eye and its copy action (Host only; RefreshLobby collapses it for a guest).
         RoomAddressRow=WidgetTree->ConstructWidget<UHorizontalBox>();
         RoomAddressLabel=DesignText(FString(),24.f,LDBroadcast::Grey,LDUIFonts::ERole::Figure);
         RoomAddressRow->AddChildToHorizontalBox(RoomAddressLabel)->SetVerticalAlignment(VAlign_Center);
         UHorizontalBoxSlot* AddressSlot=Top->AddChildToHorizontalBox(RoomAddressRow);AddressSlot->SetVerticalAlignment(VAlign_Center);
+        ToggleShowAddressButton=MakeButton(FString(),TEXT("ToggleShowAddress"),[this]()
+        {
+            bShowFullRoomAddress=!bShowFullRoomAddress;
+            if(!CachedRoomEndpoint.IsEmpty()){SetLine(RoomAddressLabel,LDRoomAddress::Shown(CachedRoomEndpoint,bShowFullRoomAddress));}
+        },15);
+        {
+            LDWidgets::SetLook(ToggleShowAddressButton,LDUIPaint::EButton::Ghost);
+            FButtonStyle Style=ToggleShowAddressButton->GetStyle();Style.NormalPadding=Style.PressedPadding=FMargin(4,8);ToggleShowAddressButton->SetStyle(Style);
+            ToggleShowAddressButton->SetToolTipText(FText::FromString(TEXT("显示完整地址与口令")));
+            if(UWidget* Unused=ToggleShowAddressButton->GetContent()){Unused->RemoveFromParent();}
+            // A drawn eye: closed and slashed in grey while the address is masked, open with its iris in orange while shown.
+            TWeakObjectPtr<ULDUIRoot> WeakRoot(this);
+            TWeakObjectPtr<ULDCommandButton> WeakEye(ToggleShowAddressButton);
+            auto* EyeCell=WidgetTree->ConstructWidget<USizeBox>();EyeCell->SetWidthOverride(40.f);EyeCell->SetHeightOverride(30.f);
+            EyeCell->SetContent(PaintLayer(WidgetTree,[WeakRoot,WeakEye](const LDUIPaint::FContext& Paint)
+            {
+                const ULDUIRoot* Root=WeakRoot.Get();const ULDCommandButton* Eye=WeakEye.Get();
+                if(!Root||!Eye){return;}
+                const bool bOpen=Root->bShowFullRoomAddress;
+                const bool bHot=Eye->IsHovered()&&Eye->GetIsEnabled();
+                const FBox2D Box=BoxOf(Paint);
+                const FVector2D Centre=Box.GetCenter();
+                const double HalfWidth=FMath::Max(4.,FMath::Min(Box.GetSize().X*.5-3.,16.));
+                const double HalfHeight=HalfWidth*.55;
+                const FLinearColor EyeInk=bOpen?LDBroadcast::Orange:bHot?LDBroadcast::White:LDBroadcast::Grey;
+                if(bOpen){Paint.Fill(Paint.Layer,Box,LDBroadcast::Orange.CopyWithNewOpacity(.16f),6.f);}
+                if(bHot){Paint.Edge(Paint.Layer,LDUIPaint::EShape::Rounded,Box,6.f,LDBroadcast::White.CopyWithNewOpacity(.55f),1.f);}
+                TArray<FVector2D> Upper,Lower;
+                for(int32 Step=0;Step<=16;++Step)
+                {
+                    const double Across=-1.+2.*Step/16.;
+                    const double Lift=HalfHeight*(1.-Across*Across);
+                    Upper.Add(Centre+FVector2D(Across*HalfWidth,-Lift));
+                    Lower.Add(Centre+FVector2D(Across*HalfWidth,Lift));
+                }
+                Paint.Stroke(Paint.Layer+1,Lower,EyeInk,2.f);
+                if(bOpen)
+                {
+                    Paint.Stroke(Paint.Layer+1,Upper,EyeInk,2.f);
+                    const double Iris=HalfHeight*.8;
+                    Paint.Arc(Paint.Layer+1,Centre,float(Iris),1.f,EyeInk,2.f);
+                    const double Pupil=HalfHeight*.38;
+                    Paint.Fill(Paint.Layer+2,FBox2D(Centre-FVector2D(Pupil),Centre+FVector2D(Pupil)),LDBroadcast::White,float(Pupil));
+                }
+                else
+                {
+                    // Closed: the upper lid lies flat on the lower one, lashes hang below, and a slash crosses the eye.
+                    Paint.Line(Paint.Layer+1,Centre-FVector2D(HalfWidth,0.),Centre+FVector2D(HalfWidth,0.),EyeInk,2.f);
+                    for(const double Across:{-.55,0.,.55})
+                    {
+                        const FVector2D Root0=Centre+FVector2D(Across*HalfWidth,HalfHeight*(1.-Across*Across));
+                        Paint.Line(Paint.Layer+1,Root0,Root0+FVector2D(Across*3.,4.),EyeInk,1.5f);
+                    }
+                    Paint.Line(Paint.Layer+2,Centre+FVector2D(-HalfWidth*.8,-HalfHeight*1.5),Centre+FVector2D(HalfWidth*.8,HalfHeight*1.5),EyeInk,2.5f);
+                }
+            }));
+            ToggleShowAddressButton->SetContent(EyeCell);
+            UHorizontalBoxSlot* EyeSlot=RoomAddressRow->AddChildToHorizontalBox(ToggleShowAddressButton);
+            EyeSlot->SetVerticalAlignment(VAlign_Center);EyeSlot->SetPadding(FMargin(12,0,0,0));
+        }
         CopyAddressButton=MakeButton(TEXT("复制"),TEXT("CopyRoomAddress"),[this](){CopyRoomAddress();},15);
         {
             LDWidgets::SetLook(CopyAddressButton,LDUIPaint::EButton::Ghost);
@@ -1426,7 +1469,7 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
     }
     RefreshBumper(PC,Public,Match);
     LobbyPage->SetVisibility(bInLobby&&!bSettings&&!bMenuOpen&&!IsBumperShown()?ESlateVisibility::Visible:ESlateVisibility::Collapsed);
-    if(!bInLobby){CachedRoomEndpoint.Reset();CachedRoomGeneration=0;CachedRoomPort=-1;}
+    if(!bInLobby){CachedRoomEndpoint.Reset();CachedRoomGeneration=0;CachedRoomPort=-1;bShowFullRoomAddress=false;}
     if(bInLobby){RefreshLobby(PC,*Public);}
     if(MenuDim)
     {
@@ -1526,13 +1569,20 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
                 CachedRoomEndpoint=ResolveRoomEndpoint();
                 CachedRoomGeneration=Lobby.Generation;
                 CachedRoomPort=LivePort;
+                bShowFullRoomAddress=false;
             }
-            // P4-B: the room page never shows the Host's IP (a streamed screen would leak it); 复制 gives the FG- code.
-            SetLine(RoomAddressLabel,LDRoomCode::MaskEndpoint(CachedRoomEndpoint));
+            // P4-B: the room page masks the Host's IP by default (a streamed screen would leak it); the eye shows the full
+            // address and its code on demand, and 复制 gives the FG- code.
+            SetLine(RoomAddressLabel,LDRoomAddress::Shown(CachedRoomEndpoint,bShowFullRoomAddress));
+            if(ToggleShowAddressButton)
+            {
+                const FString EyeTip=bShowFullRoomAddress?FString(TEXT("隐藏完整地址")):FString(TEXT("显示完整地址与口令"));
+                if(!ToggleShowAddressButton->GetToolTipText().ToString().Equals(EyeTip,ESearchCase::CaseSensitive)){ToggleShowAddressButton->SetToolTipText(FText::FromString(EyeTip));}
+            }
         }
-        else if(!CachedRoomEndpoint.IsEmpty())
+        else if(!CachedRoomEndpoint.IsEmpty()||bShowFullRoomAddress)
         {
-            CachedRoomEndpoint.Reset();CachedRoomGeneration=0;CachedRoomPort=-1;
+            CachedRoomEndpoint.Reset();CachedRoomGeneration=0;CachedRoomPort=-1;bShowFullRoomAddress=false;
         }
     }
     // AI opponents: the Host's counters, a guest's figure; the test field takes real players only, so the row goes away.
@@ -2127,37 +2177,23 @@ void ULDUIRoot::UpdateStartControls()
     StartBackButton->SetVisibility(bStartPage&&!bBusy?ESlateVisibility::Visible:ESlateVisibility::Collapsed);
     // The typed values stay readable while connecting but cannot change under the attempt.
     for(UEditableTextBox* Box:{NameBox.Get(),AddressBox.Get(),PortBox.Get()}){Box->SetIsReadOnly(bBusy);}
-    // The AI stepper: the lobby's legal range, frozen under an attempt.
-    const int32 AI=Draft?FMath::Clamp(Draft->AICount,0,int32(LDMatchLifecycle::MaxOpponents)):3;
-    SetLine(StartAIFigure,FString::FromInt(AI));
-    if(StartAIFewer){StartAIFewer->SetIsEnabled(!bBusy&&AI>0);}
-    if(StartAIMore){StartAIMore->SetIsEnabled(!bBusy&&AI<LDMatchLifecycle::MaxOpponents);}
 }
 
 FReply ULDUIRoot::NativeOnMouseWheel(const FGeometry& Geometry,const FPointerEvent& Event)
 {
     if(Confirm==ELDRootConfirm::None&&!bMenuOpen&&!bSettingsWasOpen&&Event.GetWheelDelta()!=0.f)
     {
-        const bool bStart=bStartPage&&HostFields&&HostFields->IsVisible()&&!bFrontendHidden;
         const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
-        UWidget* Row=bStart?StartAIRow.Get():bInLobby&&PC&&PC->OwnerState.bLobbyHost?AIRow.Get():nullptr;
+        UWidget* Row=bInLobby&&PC&&PC->OwnerState.bLobbyHost?AIRow.Get():nullptr;
         if(Row&&Row->IsVisible()&&Row->GetCachedGeometry().IsUnderLocation(Event.GetScreenSpacePosition()))
         {
             const bool bUp=Event.GetWheelDelta()>0.f;
-            ULDCommandButton* Button=bStart?(bUp?StartAIMore.Get():StartAIFewer.Get()):(bUp?AIMoreButton.Get():AIFewerButton.Get());
+            ULDCommandButton* Button=bUp?AIMoreButton.Get():AIFewerButton.Get();
             if(Button&&Button->GetIsEnabled()&&Button->IsVisible()){Button->OnClicked.Broadcast();}
             return FReply::Handled();
         }
     }
     return Super::NativeOnMouseWheel(Geometry,Event);
-}
-
-void ULDUIRoot::StepStartAI(int32 Delta)
-{
-    ULDStartPageDraft* Draft=StartDraft();
-    if(!Draft||Draft->Attempt!=ELDFrontendAttempt::None){return;}
-    Draft->AICount=FMath::Clamp(Draft->AICount+Delta,0,int32(LDMatchLifecycle::MaxOpponents));
-    UpdateStartControls();
 }
 
 void ULDUIRoot::RestoreFrontendPage(ALDPlayerController& PC)
@@ -2342,10 +2378,17 @@ FString ULDUIRoot::ResolveRoomEndpoint() const
     return FString::Printf(TEXT("%s:%d"),*ChosenIP,Port);
 }
 
+FString LDRoomAddress::Shown(const FString& Endpoint,bool bFull)
+{
+    if(!bFull){return LDRoomCode::MaskEndpoint(Endpoint);}
+    FString Code;
+    return LDRoomCode::Encode(Endpoint,Code)?Endpoint+TEXT(" · ")+Code:Endpoint;
+}
+
 void ULDUIRoot::CopyRoomAddress()
 {
     if(CachedRoomEndpoint.IsEmpty()){CachedRoomEndpoint=ResolveRoomEndpoint();}
-    // A purely local reversible code stands in for the address; the line under the links never shows either.
+    // A purely local reversible code stands in for the address; the answer line under the links never shows either.
     FString Code;
     const bool bCode=LDRoomCode::Encode(CachedRoomEndpoint,Code);
     FPlatformApplicationMisc::ClipboardCopy(bCode?*Code:*CachedRoomEndpoint);
@@ -2887,6 +2930,7 @@ FReply ULDUIRoot::NativeOnPreviewKeyDown(const FGeometry& Geometry,const FKeyEve
 void ULDUIRoot::LeaveRoom()
 {
     CloseConfirm();
+    bShowFullRoomAddress=false;
     if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());PC&&!PC->IsFrontend()&&PC->OwnerState.Match)
     {PC->LeaveDemoRoom();}
     else{UGameplayStatics::OpenLevel(this,LDDemoEntry::FrontendMap);}

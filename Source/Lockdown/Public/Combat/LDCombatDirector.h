@@ -134,7 +134,7 @@ struct FLDCombatCastLedger
     TArray<FLDDemoEffectDefinition> Routes;
     const FLDDemoEffectDefinition* Route(ELDDemoEffectOp Op) const
     { return Routes.FindByPredicate([Op](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==Op; }); }
-    // A self-yield route defers the release's shield, heal and self buff (one at most: their exclusive key).
+    // A self-yield route defers the release's shield, heal and self buff (one row at most: copies merge in LDSkillCraft::AddCopy).
     const FLDDemoEffectDefinition* SelfYieldRoute() const
     {
         return Routes.FindByPredicate([](const FLDDemoEffectDefinition& Row)
@@ -308,7 +308,9 @@ struct FLDCombatActiveTerms
     TOptional<FLDDemoEffectDefinition> PullTerms;
     // K12: the release pays HPCostBpPerMomentum of max HP per momentum of its cost instead of momentum (copies add).
     int64 HPCostBpPerMomentum=0;
-    // K06: AutoRecasts repeats of this release, each AutoRecastDelayMs after the previous, at AutoRecastScaleBp.
+    // K06: AutoRecasts repeats of this release, each AutoRecastDelayMs after the previous, at AutoRecastScaleBp; each repeat
+    // replays the whole barrage below (ScheduleBarrage). CompileRelease holds (1 + repeats) x shots x fanned flights within
+    // LDSkillCraft::MaxProjectilesPerCast.
     int32 AutoRecasts=0;
     int64 AutoRecastDelayMs=0, AutoRecastScaleBp=0;
     // Phase 2E 连珠炮 (rapid_fire): BarrageShots shots in all over BarrageWindowMs, the ones after the first derived at

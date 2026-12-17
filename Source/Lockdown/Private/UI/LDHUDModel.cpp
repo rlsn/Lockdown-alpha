@@ -4235,9 +4235,8 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
     if(!LDCombatSourceRules::CompileCardActive(Projection,Source,FLDCompileContent(Content),Terms,Out.Error)){return Out;}
     if(Release)
     {
-        // The authority's release-time growth on these terms (a release paid in health never goes all in).
-        LDCombatSourceRules::FLDReleaseGrowthInput At=*Release;
-        At.bAllIn&=Terms.HPCostBpPerMomentum<=0;
+        // The authority's release-time growth on these terms (beside 血契, 梭哈 still spends the bar: they settle independently).
+        const LDCombatSourceRules::FLDReleaseGrowthInput At=*Release;
         const LDCombatSourceRules::FLDReleaseGrowth Growth=LDCombatSourceRules::ReleaseGrowth(Terms.Values,At);
         Out.bPackageClamped=LDCombatSourceRules::ApplyReleaseGrowth(Terms,Growth);
         Out.AllInBp=Growth.AllInBp;Out.ChargeBp=Growth.ChargeBp;Out.AmpBp=Growth.AmpBp();
@@ -5087,9 +5086,6 @@ LDHUD::ECraftFit LDHUD::CraftFitOf(const LDProgression::FInstallCheck& Check)
     case LDProgression::EInstallFit::Fits: return ECraftFit::Fits;
     case LDProgression::EInstallFit::Delivery: return ECraftFit::Delivery;
     case LDProgression::EInstallFit::MissingTerms: return ECraftFit::Terms;
-    case LDProgression::EInstallFit::Exclusive: return ECraftFit::Exclusive;
-    case LDProgression::EInstallFit::Uncastable: return ECraftFit::Momentum;
-    case LDProgression::EInstallFit::Overstacked: return ECraftFit::Refused;
     case LDProgression::EInstallFit::Full: return ECraftFit::Full;
     default: return ECraftFit::Refused;
     }
@@ -5885,7 +5881,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::RapidFire:
             Out.Lines.Add(FString::Printf(TEXT("连射：一共 %d 发（攻速达到 %s 时 %d 发），%s内打完；第 2 发起每发 %s 伤害、不带击退"),Effect.Count,
                 *AttacksPerSecond(Effect.StepRate),Effect.BasicCount,*HudSeconds(Effect.DurationMs),*HudPercent(Effect.RatioBp)));
-            Out.Lines.Add(FString::Printf(TEXT("方向：随瞄准连射 · 投掷：沿投掷线地毯连炸 · 锁定/自身：高频脉冲，目标超出 %s 射程就断 · 与再来一遍、天女散花互斥"),
+            Out.Lines.Add(FString::Printf(TEXT("方向：随瞄准连射 · 投掷：沿投掷线地毯连炸 · 锁定/自身：高频脉冲，目标超出 %s 射程就断 · 可与再来一遍、天女散花同装：每发都散射，再来一遍整串重放"),
                 *Times(Effect.MultiplierBp)));
             break;
         case ELDDemoEffectOp::SweetSpot:
@@ -6283,7 +6279,7 @@ LDHUD::FCardQuickTags LDHUD::CardQuickTags(const FLDDemoContentDefinitions* Cont
         Read(Effect.ResistRatioBp>0||(!bDamage&&Effect.ArmorRatioBp>0),LDTerms::Resist);
     }
     for(int32 Index=0;Index<FMath::Min(Reads.Num(),2);++Index){Out.ScaleTags.Add(TEXT("↑")+Reads[Index]);}
-    // What it costs, then the cards it may not share a skill with.
+    // What it costs (product decision 2026-12: no card is limited to one copy or barred beside another).
     for(const FLDDemoEffectDefinition& Cost:Definition->Effects)
     {
         if(Cost.GetOp()==ELDDemoEffectOp::HpCost){Out.CostTags.Add(TEXT("生命代付"));}
@@ -6294,16 +6290,6 @@ LDHUD::FCardQuickTags LDHUD::CardQuickTags(const FLDDemoContentDefinitions* Cont
         if(Cost.RatioBp>0){Out.CostTags.Add(TEXT("耗血")+HudPercent(Cost.RatioBp));}
         if(Cost.SecondaryRatioBp>0){Out.CostTags.Add(TEXT("自身减速"));}
         if(Cost.MultiplierBp>0){Out.CostTags.Add(TEXT("自身易伤"));}
-    }
-    if(bBuild)
-    {
-        TArray<FString> Rivals;
-        for(const FLDDemoCardDefinition& Other:Content->Cards)
-        {
-            if(Other.Id!=Definition->Id&&Other.Form==ELDCardForm::Build&&LDSkillCraft::Conflicts(*Definition,Other)){Rivals.Add(ContentName(Content,Other.Id));}
-        }
-        if(!Rivals.IsEmpty()){Out.CostTags.Add(TEXT("互斥:")+FString::Join(Rivals,TEXT("/")));}
-        else if(!Definition->ExclusiveKey.IsNone()){Out.CostTags.Add(TEXT("限1张"));}
     }
     return Out;
 }
@@ -6364,7 +6350,7 @@ TArray<FString> LDHUD::CardSynergyLines(const FLDDemoContentDefinitions& Content
         TArray<FString> Held,Others;
         for(const FLDDemoCardDefinition& Other:Content.Cards)
         {
-            if(Other.Id==Definition->Id||Other.Form!=ELDCardForm::Build||LDSkillCraft::Conflicts(*Definition,Other)
+            if(Other.Id==Definition->Id||Other.Form!=ELDCardForm::Build
                 ||(uint32(LDSkillCraft::Clauses(ELDDemoTargetMode::Self,Other.Effects))&Wanted)==0){continue;}
             const FString Name=ContentName(&Content,Other.Id);
             if(Owned(FName(*Other.Id))>0){Held.Add(Name+TEXT("（已有）"));}
@@ -6687,23 +6673,6 @@ FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const 
         // Another card on the skill that the new one leaves without its terms (a support card takes the damage away).
         return Check.Broken.IsNone()?Lacks:FString::Printf(TEXT("%s（%s）"),*Lacks,*ContentName(&Content,Check.Broken.ToString()));
     }
-    case LDProgression::EInstallFit::Exclusive:
-    {
-        // Two cards sharing an exclusive key are the same kind; a pair the craft rules exclude (连珠炮 against 再来一遍,
-        // 天女散花 or a fanning recipe) only conflicts.
-        const FLDDemoCardDefinition* With=CardDefinitionOf(&Content,Check.ExclusiveWith);
-        const FString WithName=ContentName(&Content,Check.ExclusiveWith.ToString());
-        if(With&&With->ExclusiveKey.IsNone()){return FString::Printf(TEXT("与「%s」冲突，同一技能只能装其一"),*WithName);}
-        return FString::Printf(TEXT("已装「%s」，同类只能装一张"),*WithName);
-    }
-    case LDProgression::EInstallFit::Uncastable:
-        if(Check.CostP2>Content.Parameters.Momentum.MaxP2)
-        {
-            return FString::Printf(TEXT("装上后%s耗 %s，超过%s条 %s"),LDTerms::Momentum,*HudPoints(Check.CostP2),LDTerms::Momentum,
-                *HudPoints(Content.Parameters.Momentum.MaxP2));
-        }
-        return TEXT("装上后耗血达到生命上限，放不出来");
-    case LDProgression::EInstallFit::Overstacked: return TEXT("叠加过多，装上后技能无法合成");
     case LDProgression::EInstallFit::Full: return FString::Printf(TEXT("构筑满了 %d/%d"),Installed,Capacity);
     default: break;
     }
@@ -6911,6 +6880,7 @@ FString LDHUD::FDeliveryOption::Line(const FLDDemoContentDefinitions* Content) c
 {
     if(bCurrent){return TEXT("当前");}
     FString Out=FString::Printf(TEXT("保留 %d 张"),Keep.Num());
+    if(OverBarMs>0){Out+=FString::Printf(TEXT(" · %s耗过条，冷却 +%s"),LDTerms::Momentum,*HudSeconds(OverBarMs));}
     if(Back.IsEmpty()){return Out;}
     // Copies of one card stack into one name.
     TArray<FString> Names;TArray<FName> Seen;
@@ -6953,11 +6923,10 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
         Option.Mode=Mode;Option.Row=Row;Option.Name=DeliveryName(Mode);Option.IconId=ContentIconId(Content,Row.ToString());
         Option.bCurrent=Row==Current;
         if(Option.bCurrent){Option.Keep=Installed;continue;}
-        int64 CostP2=Ability->Values.MomentumCostP2;
         for(const FName Card:Installed)
         {
             const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
-            if(Definition&&LDSkillCraft::Fits(Mode,*Definition)){Option.Keep.Add(Card);CostP2+=LDSkillCraft::MomentumCostP2(*Definition);}
+            if(Definition&&LDSkillCraft::Fits(Mode,*Definition)){Option.Keep.Add(Card);}
             else{Option.Back.Add(Card);}
         }
         // A kept card that misses a term there goes back next, the offender first (the server's ProgressionReclaimDependents).
@@ -6966,19 +6935,13 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
             TArray<const FLDDemoCardDefinition*> Kept;
             for(const FName Card:Option.Keep){Kept.Add(CardDefinitionOf(Content,Card));}
             int32 Offending=INDEX_NONE;
-            if(LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack))
-            {
-                // Then 连珠炮 against a fan its recipe adds there (the server's ProgressionReclaimDependents): the newer goes back.
-                const FLDDemoCardDefinition* FannedWith=nullptr;
-                Offending=LDSkillCraft::RecipeBarrageConflict(Content->Recipes,Mode,Kept,{},FannedWith);
-            }
+            LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack);
             if(!Option.Keep.IsValidIndex(Offending)){break;}
-            if(Kept[Offending]){CostP2-=LDSkillCraft::MomentumCostP2(*Kept[Offending]);}
             Option.Back.Add(Option.Keep[Offending]);
             Option.Keep.RemoveAt(Offending);
         }
-        // Then, as the server's cost pass does (ApplySetDelivery), the last movers go back first until the skill is both under
-        // the momentum bar and legal (a card whose term the one sent back provided goes back too).
+        // Then, as the server's fallback pass does (ApplySetDelivery), the last movers go back first until the skill is legal
+        // (a cost past the bar never sends a card back: it folds into cooldown, LDSkillCraft::FoldOverBar).
         const auto KeptLegal=[&]()
         {
             TArray<const FLDDemoCardDefinition*> Kept;
@@ -6986,11 +6949,18 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
             int32 Offending=INDEX_NONE;
             return LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack);
         };
-        while(!Option.Keep.IsEmpty()&&(CostP2>Content->Parameters.Momentum.MaxP2||!KeptLegal()))
+        while(!Option.Keep.IsEmpty()&&!KeptLegal())
         {
-            const FName Last=Option.Keep.Pop();
-            if(const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Last)){CostP2-=LDSkillCraft::MomentumCostP2(*Definition);}
-            Option.Back.Insert(Last,0);
+            Option.Back.Insert(Option.Keep.Pop(),0);
+        }
+        // The kept cards' cost past the bar, as the compile folds it (LDSkillCraft::FoldOverBar's one formula).
+        TArray<const FLDDemoCardDefinition*> KeptCards;
+        for(const FName Card:Option.Keep){if(const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card)){KeptCards.Add(Definition);}}
+        int64 KeptCostP2=0;
+        if(LDSkillCraft::Castable(Ability->Values,KeptCards,Content->Parameters.Momentum.MaxP2,KeptCostP2,
+            bNonAttack?Content->Parameters.NonAttack.CostBp:10000))
+        {
+            Option.OverBarMs=LDSkillCraft::OverBarMs(KeptCostP2,Content->Parameters.Momentum.MaxP2,Content->Parameters.Milestone);
         }
     }
     return Out;
