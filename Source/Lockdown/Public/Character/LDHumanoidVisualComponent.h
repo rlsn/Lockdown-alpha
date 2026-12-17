@@ -8,6 +8,7 @@
 #include "LDHumanoidVisualComponent.generated.h"
 
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UMeshComponent;
 class UNiagaraComponent;
 class USkeletalMeshComponent;
@@ -103,6 +104,9 @@ public:
     // grey-blue silhouette of its current pose that belongs to no body slides along Velocity (its last presented velocity)
     // and fades (LDHitVfx::FogSilhouetteOf). Nothing when the body cannot show an impact now.
     void LeaveFogSilhouette(const FVector& Velocity) const;
+    // Draws Outline (a LDHitVfx::OutlineMaterial instance) over every mesh of the shown body; null takes it off. Called each
+    // frame while it shows, so a part the look gained since wears it too. Nothing else uses the meshes' overlay.
+    void WearOutline(UMaterialInterface* Outline) const;
     // The combo step (1..3) of the shown basic attack (FLDObservedUnitView::ActionComboStep; the own body's from its
     // projection): its slash shape and, on the third, the finisher's hit tier. 0 shows the first stage's shape.
     void SetComboStep(uint8 Step) { ComboStep = Step; }

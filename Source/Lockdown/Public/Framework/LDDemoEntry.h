@@ -15,7 +15,9 @@ namespace LDDemoEntry
     inline constexpr TCHAR WorldDefinition[] = TEXT("/Game/Lockdown/Generated/Data/DA_DemoWorld");
     // 50: P1-E FLDDamageLine::HealthLostP2 / ShieldBrokenP2 (owner death recap ledger) with the other Phase 1 wire structs.
     // 51: P3-E FLDResultRow::TurfReachedAtMs / StyleTitle and FLDResultView::Waves (the final-wave narrative strip).
-    inline constexpr uint32 WireProtocol = 51;
+    // 52: the practice field's turf and delivery ring (ALDPracticeRoomState::Course and their places), the sealed final respawns
+    //     (FLDOwnerPacingView::SpawnSealedMask) and the seats' damage by skill slot (FLDSeatDamageView).
+    inline constexpr uint32 WireProtocol = 52;
 
     // Whether World is the Demo match world (PIE prefix ignored). Game thread only: the answer of the last asked world is
     // kept, so per-step and per-frame callers do not build the package name again.

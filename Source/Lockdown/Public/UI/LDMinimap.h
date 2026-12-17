@@ -154,6 +154,25 @@ namespace LDMinimapPing
     };
 }
 
+// The words of the enlarged map: one label per contest with its public countdown.
+namespace LDMinimapLabels
+{
+    struct FContest
+    {
+        FVector Cm=FVector::ZeroVector;
+        // "擂台 · 开", and the time left to that as m:ss (empty where the match names none).
+        FString Name;
+        FString Clock;
+    };
+    // The mid-field objectives announced or open, the airdrop and the hotspot's drop, the lockers and, in the final, the turf
+    // while it waits to open: exactly what FLDPublicMatchView tells everyone. NowMs is the authority clock.
+    LOCKDOWN_API TArray<FContest> Contests(const FLDPublicMatchView& Match,int64 NowMs);
+    // Whole seconds, rounded up, so it never reads 0:00 while time is left.
+    LOCKDOWN_API FString Clock(int64 LeftMs);
+    // Moves Box down, then up, until it clears Taken, kept inside Frame; the box itself when nothing clears it.
+    LOCKDOWN_API FBox2D Settle(const FBox2D& Box,TConstArrayView<FBox2D> Taken,const FVector2D& Frame);
+}
+
 UCLASS()
 class LOCKDOWN_API ULDMinimap : public UUserWidget
 {
@@ -164,6 +183,12 @@ public:
     // Fraction is of the widget area and goes through the same view as the painted map, then the ground clamp.
     bool Gesture(FVector2D Fraction,bool Move);
     bool IsDragging() const {return bDragging;}
+    // The enlarged map (ULDBigMap): sharper artwork, place names and contest countdowns. Set before it is first shown.
+    void SetEnlarged(){bEnlarged=true;}
+    // Builds the region's artwork ahead of the first showing, so holding the key never waits for it.
+    void Prepare();
+    // Ends a running drag (the map is about to hide).
+    void EndGesture(){bDragging=false;}
     void FreezeForWorldTeardown();
     virtual void NativeTick(const FGeometry& Geometry,float Delta) override;
     virtual void NativeDestruct() override;
@@ -183,6 +208,12 @@ private:
     TOptional<FVector2D> HoverAt;
     bool bDragging=false;
     bool bFrozenForTeardown=false;
+    bool bEnlarged=false;
+    // The level's named places (ALDLayoutPoint::PlaceName), read once for the enlarged map.
+    TArray<TPair<FVector,FString>> Places;
+    bool bPlacesRead=false;
+    void PaintLabels(FSlateWindowElementList& Elements,const FGeometry& Geometry,int32 Layer,const FBox2D& Region,
+        TFunctionRef<FVector2f(const FVector&)> Spot) const;
     // Owner match/life at drag start: a new life ends the drag so its camera is not overridden by an old gesture.
     uint32 DragMatch=0,DragLife=0;
     // Local size of the last tick or pointer event; a gesture's view is built for it.

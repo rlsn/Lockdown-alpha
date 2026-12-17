@@ -87,6 +87,8 @@ constexpr uint32 NearZoomFixtureSchema = 12;
     constexpr uint32 PinlessFixtureSchema = 30;
     // Schema 31 predates the interface size.
     constexpr uint32 ScalelessFixtureSchema = 31;
+    // Schema 32 predates the 野外指引 switch and the big-map key.
+    constexpr uint32 GuidelessFixtureSchema = 32;
 
     TArray<uint8> FixtureBytes(const ULDControlSettings& Values, uint32 Schema = ULDControlSettings::CurrentSchema, uint8 Edge = 1, bool Extra = false)
     {
@@ -123,6 +125,7 @@ constexpr uint32 NearZoomFixtureSchema = 12;
         if (Schema > AmbiencelessFixtureSchema) { float Ambience = Values.AmbienceVolume; Payload << Ambience; }
         if (Schema > OverreachlessFixtureSchema) { uint8 Overreach = uint8(Values.GroundOverreach); Payload << Overreach; }
         if (Schema > ScalelessFixtureSchema) { float Scale = Values.InterfaceScale; Payload << Scale; }
+        if (Schema > GuidelessFixtureSchema) { uint8 Guide = Values.bFieldGuide ? 1 : 0; Payload << Guide; }
         if (Schema > PinlessFixtureSchema)
         {
             FString PinName = Values.BuildPin.Name, PinSource = Values.BuildPin.Source;
@@ -1161,7 +1164,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalControlRegistryTest, "Lockdown.Rules.Lo
 bool FLDLocalControlRegistryTest::RunTest(const FString& Parameters)
 {
     const TCHAR* const Expected[] = { TEXT("Select"), TEXT("Navigate"), TEXT("AttackMove"), TEXT("Skill1"), TEXT("Skill2"),
-        TEXT("SkillE"), TEXT("Dash"), TEXT("Stop"), TEXT("Details"), TEXT("Workshop"), TEXT("Scoreboard"), TEXT("Mark"), TEXT("PanUp"), TEXT("PanDown"), TEXT("PanLeft"),
+        TEXT("SkillE"), TEXT("Dash"), TEXT("Stop"), TEXT("Details"), TEXT("Workshop"), TEXT("Scoreboard"), TEXT("BigMap"), TEXT("Mark"), TEXT("PanUp"), TEXT("PanDown"), TEXT("PanLeft"),
         TEXT("PanRight"), TEXT("Recenter"), TEXT("Follow"), TEXT("Zoom"), TEXT("Back"), TEXT("Pick1"), TEXT("Pick2"), TEXT("Pick3"),
         TEXT("QuickPick1"), TEXT("QuickPick2"), TEXT("QuickPick3"), TEXT("Spawn1"), TEXT("Spawn2"), TEXT("Spawn3"), TEXT("Spawn4"), TEXT("Spawn5") };
     const auto& Registry = ULDControlSettings::Definitions();
@@ -2292,7 +2295,7 @@ bool FLDLocalSettingsCameraZoomTest::RunTest(const FString& Parameters)
     FLocalSettingsFixture Fixture(*this);
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     const auto* Character = GetDefault<ALDCharacter>();
-    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 32);
+    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 33);
     TestEqual(TEXT("A new player starts at the approved 2250 cm"), Applied->Zoom, 2250.f);
     TestEqual(TEXT("The native body uses the same default arm"), Character->CameraArm->TargetArmLength, Applied->Zoom);
     TestEqual(TEXT("The FOV remains 55 degrees"), Character->Camera->FieldOfView, 55.f);

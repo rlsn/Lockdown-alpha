@@ -138,14 +138,14 @@ enum class ELDPreferenceGroup : uint8
     Audio,      // MasterVolume, MusicVolume, SfxVolume, UiVolume, AmbienceVolume
     Controls,   // Bindings, bQuickCast, bAutoAttackAfterCast, GroundOverreach
     Camera,     // Zoom, bEdgePan, bStartFollowing, CameraPanCmPerSec
-    Interface   // TextScale, InterfaceScale, MinimapOrientation, bShowNetworkDiagnostics, bShowFPS, combat effects and camera feedback
+    Interface   // TextScale, InterfaceScale, MinimapOrientation, bShowNetworkDiagnostics, bShowFPS, combat effects and camera feedback, bFieldGuide
 };
 UCLASS()
 class LOCKDOWN_API ULDControlSettings : public USaveGame
 {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentSchema = 32;
+    static constexpr int32 CurrentSchema = 33;
     static constexpr int32 MaxPlayerNameChars = 16;
     // Camera-only pan speed domain in cm/s, defined by the UI settings module (MOVEMENT_INPUT_AND_CAMERA local settings).
     static constexpr float MinCameraPanCmPerSec = 900;
@@ -193,6 +193,8 @@ public:
     UPROPERTY(SaveGame) bool bReduceCombatEffects=false;
     UPROPERTY(SaveGame) bool bCameraShake=true;
     UPROPERTY(SaveGame) bool bColorblindMode=false;
+    // 野外指引 (schema 33): the field's one goal line and the arrow at the own feet. On by default; presentation only.
+    UPROPERTY(SaveGame) bool bFieldGuide=true;
     // P4-C Build Pin C1 (schema 31): the build pinned as the next match's 路标 on the blueprint page, local only (never sent
     // to the server, never read by a draw). No preference group owns it: restoring defaults keeps it, like the player name.
     FLDBuildPin BuildPin;
@@ -216,6 +218,7 @@ public:
     bool SetAppliedMinimapOrientation(ELDMinimapOrientation Value, FString& Error);
     ELDMinimapOrientation GetMinimapOrientation() const { return MinimapOrientation; }
     bool GetQuickCast() const { return bQuickCast; }
+    bool FieldGuideShown() const { return bFieldGuide; }
     bool GetAutoAttackAfterCast() const { return bAutoAttackAfterCast; }
     ELDGroundOverreach GetGroundOverreach() const { return GroundOverreach; }
     // Player-facing name of an overreach rule (智能分化 / 全部锁最大射程瞬发 / 全部走近精准投放); empty for any other value.

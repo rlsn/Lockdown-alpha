@@ -44,6 +44,20 @@ void LDPracticeRoom::RunnerRingCandidates(const FVector& StartCm, TArray<FVector
     }
 }
 
+void LDPracticeRoom::CourseRingCandidates(const FVector& SeatCm, TArray<FVector>& Out)
+{
+    Out.Reset();
+    constexpr int32 RingDirections = 16;
+    for (const double RingSpan : {1300., 1000., 1600., 2000., 2500.})
+    {
+        for (int32 Index = 0; Index < RingDirections; ++Index)
+        {
+            const double RingAngle = 2. * UE_DOUBLE_PI * double(Index) / double(RingDirections);
+            Out.Add(SeatCm + FVector(FMath::Cos(RingAngle) * RingSpan, FMath::Sin(RingAngle) * RingSpan, 0.));
+        }
+    }
+}
+
 bool LDPracticeRoom::IsRunnerSpan(const FVector& StartCm, const FVector& RingCm)
 {
     // A centimetre of slack for the ground projection of a candidate laid exactly on the band's edge.
@@ -254,6 +268,79 @@ bool FLDPracticeRunnerLoop::IsReadHeld() const
     return Channel && Channel->bHeld;
 }
 
+bool FLDPracticeCourse::Begin(const FTerms& InTerms, const FVector& InTurfCm, const FVector& InDeliveryCm, int64 AtMs, FString& Error)
+{
+    int64 Previous = 0;
+    bool bFloors = true;
+    for (const int64 Floor : InTerms.SprayFloorsMs)
+    {
+        bFloors &= Floor > Previous && Floor < InTerms.SprayMs;
+        Previous = Floor;
+    }
+    if (InTerms.SprayMs <= 0 || InTerms.DeliverMs <= 0 || !bFloors || !(InTerms.TurfRadiusCm > 0.) || !(InTerms.DeliveryRadiusCm > 0.)
+        || InTurfCm.ContainsNaN() || InDeliveryCm.ContainsNaN()
+        || FVector::Dist2D(InTurfCm, InDeliveryCm) <= InTerms.TurfRadiusCm + InTerms.DeliveryRadiusCm)
+    {
+        Error = TEXT("Invalid practice course terms or touching rings.");
+        return false;
+    }
+    Terms = InTerms;
+    Turf = InTurfCm;
+    Delivery = InDeliveryCm;
+    LastAtMs = AtMs;
+    Rows.Reset();
+    Runs.Reset();
+    Error.Reset();
+    return true;
+}
+
+void FLDPracticeCourse::Step(int64 AtMs, TConstArrayView<FLDPracticeCourseSample> Samples)
+{
+    if (!IsActive()) { return; }
+    const int64 Passed = FMath::Max<int64>(0, AtMs - LastAtMs);
+    LastAtMs = FMath::Max(LastAtMs, AtMs);
+    for (const FLDPracticeCourseSample& Sample : Samples)
+    {
+        if (!Sample.Contender.IsValid()) { continue; }
+        int32 Index = Rows.IndexOfByPredicate([&Sample](const FLDPracticeCourseRow& Each) { return Each.Contender == Sample.Contender; });
+        if (Index == INDEX_NONE)
+        {
+            Index = Rows.AddDefaulted();
+            Rows[Index].Contender = Sample.Contender;
+            Runs.AddDefaulted_GetRef().Life = Sample.Life;
+        }
+        FLDPracticeCourseRow& Row = Rows[Index];
+        FRun& Run = Runs[Index];
+        const bool bNewLife = Sample.bAlive && Sample.Life != Run.Life;
+        if (bNewLife) { Run.Life = Sample.Life; }
+        if ((!Sample.bAlive || bNewLife) && Row.bHoldsBadge)
+        {
+            // The badge does not survive its carrier.
+            Row.bHoldsBadge = false;
+            Run = FRun();
+            Run.Life = Sample.Life;
+        }
+        const bool bInside = Sample.bAlive && FVector::Dist2D(Sample.FootCm, Row.bHoldsBadge ? Delivery : Turf)
+            <= (Row.bHoldsBadge ? Terms.DeliveryRadiusCm : Terms.TurfRadiusCm);
+        if (bInside && Run.bInside && !bNewLife) { Run.ProgressMs += Passed; }
+        if (!Row.bHoldsBadge)
+        {
+            for (const int64 Floor : Terms.SprayFloorsMs) { if (Run.ProgressMs >= Floor) { Run.FloorMs = FMath::Max(Run.FloorMs, Floor); } }
+            if (!bInside || bNewLife) { Run.ProgressMs = Run.FloorMs; }
+        }
+        Run.bInside = bInside;
+        const int64 Need = Row.bHoldsBadge ? Terms.DeliverMs : Terms.SprayMs;
+        if (Run.ProgressMs >= Need)
+        {
+            if (Row.bHoldsBadge) { ++Row.Deliveries; } else { ++Row.Sprays; }
+            Row.bHoldsBadge = !Row.bHoldsBadge;
+            Run = FRun();
+            Run.Life = Sample.Life;
+        }
+        Row.ProgressBp = int32(FMath::Clamp<int64>(Run.ProgressMs * 10000 / (Row.bHoldsBadge ? Terms.DeliverMs : Terms.SprayMs), 0, 10000));
+    }
+}
+
 ALDPracticeRoomState::ALDPracticeRoomState()
 {
     bReplicates = true;
@@ -281,17 +368,58 @@ void ALDPracticeRoomState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
     DOREPLIFETIME(ALDPracticeRoomState, bBadgeShown);
     DOREPLIFETIME(ALDPracticeRoomState, BadgeCm);
     DOREPLIFETIME(ALDPracticeRoomState, BadgeRadiusCm);
+    DOREPLIFETIME(ALDPracticeRoomState, TurfCentreCm);
+    DOREPLIFETIME(ALDPracticeRoomState, TurfRadiusCm);
+    DOREPLIFETIME(ALDPracticeRoomState, DeliveryCentreCm);
+    DOREPLIFETIME(ALDPracticeRoomState, DeliveryRadiusCm);
+    DOREPLIFETIME(ALDPracticeRoomState, Course);
 }
 
 void ALDPracticeRoomState::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     PaintRunner();
+    PaintCourse();
+}
+
+const FLDPracticeCourseRow* ALDPracticeRoomState::FindCourse(const FGuid& Contender) const
+{
+    return Contender.IsValid() ? Course.FindByPredicate([&Contender](const FLDPracticeCourseRow& Each) { return Each.Contender == Contender; })
+        : nullptr;
+}
+
+void ALDPracticeRoomState::PaintCourse()
+{
+    UWorld* World = GetWorld();
+    if (!World || World->bIsTearingDown || GetNetMode() == NM_DedicatedServer || bCoursePaintFailed
+        || TurfRadiusCm <= 0.f || DeliveryRadiusCm <= 0.f) { return; }
+    // Laid once for the field's life, in the contested ground grammar of the final's turf and gates.
+    const auto Lay = [this, World](TWeakObjectPtr<ALDShowdownRingMarker>& Weak, const FVector& Centre, float Radius, uint32 Key,
+        const FLinearColor& Tint)
+    {
+        if (Weak.IsValid() || bCoursePaintFailed) { return; }
+        FActorSpawnParameters MarkerSpawn;
+        MarkerSpawn.ObjectFlags |= RF_Transient;
+        ALDShowdownRingMarker* Marker = World->SpawnActor<ALDShowdownRingMarker>(MarkerSpawn);
+        FString Error;
+        if (!Marker || !Marker->Build(Centre, 1, Key, Tint, Error))
+        {
+            if (Marker) { Marker->Destroy(); }
+            bCoursePaintFailed = true;
+            UE_LOG(LogLDUI, Error, TEXT("LD_PRACTICE_COURSE_RING_UNAVAILABLE key=%u %s"), Key,
+                Error.IsEmpty() ? TEXT("The ring marker actor could not be spawned.") : *Error);
+            return;
+        }
+        Marker->Show(Radius, false, 0.);
+        Weak = Marker;
+    };
+    Lay(TurfMarker, TurfCentreCm, TurfRadiusCm, MAX_uint32 - 1u, ALDShowdownRingMarker::PreviewColor());
+    Lay(DeliveryMarker, DeliveryCentreCm, DeliveryRadiusCm, MAX_uint32 - 2u, ALDShowdownRingMarker::SafeColor());
 }
 
 void ALDPracticeRoomState::EndPlay(const EEndPlayReason::Type Reason)
 {
-    for (TWeakObjectPtr<ALDShowdownRingMarker>* Weak : {&RingMarker, &BadgeMarker})
+    for (TWeakObjectPtr<ALDShowdownRingMarker>* Weak : {&RingMarker, &BadgeMarker, &TurfMarker, &DeliveryMarker})
     {
         if (ALDShowdownRingMarker* Marker = Weak->Get()) { Marker->Destroy(); }
         Weak->Reset();

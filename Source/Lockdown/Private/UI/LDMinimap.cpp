@@ -18,6 +18,8 @@
 #include "Framework/LDGameState.h"
 #include "Framework/LDShowdownSettings.h"
 #include "World/LDCaptureMarker.h"
+#include "World/LDLayoutPoint.h"
+#include "EngineUtils.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -949,12 +951,11 @@ const FLDMinimapStatic::FMapImage* MinimapFindImage(const FLDMinimapStatic& Cach
     });
 }
 
-void MinimapUpdateImage(FLDMinimapStatic& Cache, UWorld* World, const FBox2D& Region)
+void MinimapUpdateImage(FLDMinimapStatic& Cache, UWorld* World, const FBox2D& Region, double LongSide)
 {
     if (!FApp::CanEverRender() || !MinimapStaticCurrent(Cache, World) || MinimapFindImage(Cache, Region)) { return; }
     TRACE_CPUPROFILER_EVENT_SCOPE(LDMinimap_CaptureArtwork);
     const FVector2D Span = Region.GetSize();
-    constexpr double LongSide = 512.;
     const double Scale = LongSide / FMath::Max(Span.X, Span.Y);
     const int32 Width = FMath::Max(1, FMath::RoundToInt32(Span.X * Scale));
     const int32 Height = FMath::Max(1, FMath::RoundToInt32(Span.Y * Scale));
@@ -1017,6 +1018,8 @@ void MinimapUpdateImage(FLDMinimapStatic& Cache, UWorld* World, const FBox2D& Re
     Image.Brush.SetResourceObject(Image.Texture.Get());
     Image.Brush.DrawAs = ESlateBrushDrawType::Image;
 }
+
+double MinimapArtworkSide(bool bEnlarged) { return bEnlarged ? 1536. : 512.; }
 
 // Paint only consumes the texture built in tick for this exact world and layout.
 bool MinimapStaticReady(FLDMinimapStatic& Cache,const UWorld* World,const LDMinimapRaster::FStaticKey& Key)
@@ -1220,6 +1223,121 @@ FReply ULDMinimap::NativeOnMouseMove(const FGeometry& G,const FPointerEvent& E)
 FReply ULDMinimap::NativeOnMouseButtonUp(const FGeometry& G,const FPointerEvent& E)
 {if(E.GetEffectingButton()==EKeys::LeftMouseButton){bDragging=false;return FReply::Handled().ReleaseMouseCapture();}return FReply::Handled();}
 void ULDMinimap::NativeOnMouseCaptureLost(const FCaptureLostEvent& E){bDragging=false;Super::NativeOnMouseCaptureLost(E);}
+void ULDMinimap::Prepare()
+{
+    UWorld* World=GetWorld();
+    const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+    if(bFrozenForTeardown||!World||World->bIsTearingDown||!PC){return;}
+    if(!bPlacesRead)
+    {
+        bPlacesRead=true;
+        for(TActorIterator<ALDLayoutPoint> It(World);It;++It)
+        {if(!It->PlaceName.IsEmpty()){Places.Emplace(It->GetActorLocation(),It->PlaceName);}}
+    }
+    FLDMinimapStatic& Cache=MinimapCache(StaticMap);FBox2D Ground(ForceInit);
+    if(!MinimapGroundBounds(World,Ground)){return;}
+    MinimapResolveRevision(Cache,World,Ground);
+    MinimapUpdateImage(Cache,World,MinimapRegion(*PC,Cache,World,Ground),MinimapArtworkSide(bEnlarged));
+}
+FString LDMinimapLabels::Clock(int64 LeftMs)
+{
+    const int64 Seconds=FMath::Max<int64>(0,(LeftMs+999)/1000);
+    return FString::Printf(TEXT("%lld:%02lld"),Seconds/60,Seconds%60);
+}
+TArray<LDMinimapLabels::FContest> LDMinimapLabels::Contests(const FLDPublicMatchView& Match,int64 NowMs)
+{
+    TArray<FContest> Out;
+    const auto Add=[&Out](const FVector& Cm,const TCHAR* Name,const TCHAR* Wait,int64 LeftMs)
+    {
+        FContest& Each=Out.AddDefaulted_GetRef();
+        Each.Cm=Cm;Each.Name=FString(Name);
+        if(LeftMs>0){Each.Name+=TEXT(" · ");Each.Name+=Wait;Each.Clock=Clock(LeftMs);}
+    };
+    // Field times run on the field clock T, which rests between segments; the final's turf on the authority clock.
+    const int64 FieldNow=LDMatchTimeline::FieldNowFromView(Match.Timeline,NowMs);
+    for(const FLDObjectiveView& Goal:Match.Objectives)
+    {
+        if(!Goal.IsLive()){continue;}
+        const bool bOpen=Goal.Phase==ELDObjectivePhase::Open;
+        const TCHAR* Name=Goal.Kind==ELDObjectiveKind::MiniFlag?LDTerms::MiniFlag:Goal.Kind==ELDObjectiveKind::Escort?LDTerms::EscortDock
+            :Goal.Kind==ELDObjectiveKind::Arena?LDTerms::Arena:nullptr;
+        if(Name){Add(Goal.CentreCm,Name,bOpen?LDTerms::MapClosesIn:LDTerms::MapOpensIn,(bOpen?Goal.ClosesAtT:Goal.OpensAtT)-FieldNow);}
+    }
+    for(const FLDAirdropView* Drop:{&Match.Airdrop,&Match.Daily.RainDrop})
+    {
+        if(Drop->Phase==ELDAirdropPhase::Announced){Add(Drop->PositionCm,LDTerms::Airdrop,LDTerms::MapOpensIn,Drop->LandAtMs-FieldNow);}
+        else if(Drop->Phase==ELDAirdropPhase::Landed){Add(Drop->PositionCm,LDTerms::Airdrop,LDTerms::MapClosesIn,Drop->ExpireAtMs-FieldNow);}
+    }
+    for(const FLDLockerView& Locker:Match.Lockers)
+    {Add(Locker.PositionCm,Locker.bCold?LDTerms::ColdLocker:LDTerms::Locker,LDTerms::MapClosesIn,Locker.ClosesAtT-FieldNow);}
+    if(Match.Showdown.bStarted&&Match.TurfRadiusCm>0.f)
+    {
+        // Not scheduled (0, or the far end of the clock): the turf keeps its name without a time.
+        const int64 At=Match.CircleState==ELDCircleState::NotOpen?Match.OpenAtMs:Match.ReopenAtMs;
+        Add(Match.TurfCentreCm,LDTerms::CapturePoint,LDTerms::MapOpensIn,At<MAX_int64/2?At-NowMs:0);
+    }
+    return Out;
+}
+FBox2D LDMinimapLabels::Settle(const FBox2D& Box,TConstArrayView<FBox2D> Taken,const FVector2D& Frame)
+{
+    const FVector2D Size=Box.GetSize();
+    const auto Kept=[&](double Y)
+    {
+        const FVector2D At(FMath::Clamp(Box.Min.X,0.,FMath::Max(0.,Frame.X-Size.X)),FMath::Clamp(Y,0.,FMath::Max(0.,Frame.Y-Size.Y)));
+        return FBox2D(At,At+Size);
+    };
+    const auto Clear=[&Taken](const FBox2D& Try){return !Taken.ContainsByPredicate([&Try](const FBox2D& Each){return Each.Intersect(Try);});};
+    const double Row=Size.Y+2.;
+    for(int32 Step=0;Step<=4;++Step)
+    {
+        for(const double Way:{1.,-1.})
+        {
+            const FBox2D Try=Kept(Box.Min.Y+Way*Step*Row);
+            if(Clear(Try)){return Try;}
+        }
+    }
+    return Kept(Box.Min.Y);
+}
+void ULDMinimap::PaintLabels(FSlateWindowElementList& E,const FGeometry& G,int32 L,const FBox2D& Region,TFunctionRef<FVector2f(const FVector&)> Spot) const
+{
+    const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+    const ALDGameState* Public=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
+    const FSlateBrush* White=FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
+    const FVector2D Frame(G.GetLocalSize());
+    const FSlateFontInfo NameFont=LDUIFonts::Font(LDUIFonts::ERole::Strong,9),ClockFont=LDUIFonts::Font(LDUIFonts::ERole::Figure,11);
+    TArray<FBox2D> Taken;
+    const auto Plate=[&](const FVector& Cm,float Below,const FString& Name,const FString& Clock,const FLinearColor& Edge)
+    {
+        if(!Region.IsInsideOrOn(FVector2D(Cm))){return;}
+        const FVector2f At=Spot(Cm);
+        const FVector2f Words=LDRingPaint::MeasureKept(Name,NameFont);
+        const FVector2f Figures=Clock.IsEmpty()?FVector2f::ZeroVector:LDRingPaint::MeasureKept(Clock,ClockFont);
+        constexpr float Bar=2.f,PadX=5.f,PadY=2.f,Gap=4.f;
+        const FVector2D Size(Bar+PadX*2.f+Words.X+(Clock.IsEmpty()?0.f:Gap+Figures.X),FMath::Max(Words.Y,Figures.Y)+PadY*2.f);
+        const FVector2D Min(At.X-Size.X*.5,At.Y+Below);
+        const FBox2D Box=LDMinimapLabels::Settle(FBox2D(Min,Min+Size),Taken,Frame);
+        Taken.Add(Box);
+        const auto Fill=[&](int32 Layer,const FVector2D& From,const FVector2D& Extent,const FLinearColor& Tint)
+        {FSlateDrawElement::MakeBox(E,L+Layer,G.ToPaintGeometry(FVector2f(Extent),FSlateLayoutTransform(FVector2f(From))),White,ESlateDrawEffect::None,Tint);};
+        Fill(0,Box.Min,Size,LDBroadcast::Ink.CopyWithNewOpacity(.86f));
+        Fill(1,Box.Min,FVector2D(Bar,Size.Y),Edge);
+        const auto Write=[&](const FString& Text,const FSlateFontInfo& Font,const FVector2f& Extent,float X,const FLinearColor& Tint)
+        {
+            const FVector2f From(float(Box.Min.X)+X,float(Box.GetCenter().Y)-Extent.Y*.5f);
+            FSlateDrawElement::MakeText(E,L+1,G.ToPaintGeometry(Extent,FSlateLayoutTransform(From)),Text,Font,ESlateDrawEffect::None,Tint);
+        };
+        Write(Name,NameFont,Words,Bar+PadX,LDBroadcast::White);
+        if(!Clock.IsEmpty()){Write(Clock,ClockFont,Figures,Bar+PadX+Words.X+Gap,LDBroadcast::Gold);}
+    };
+    // What can be fought over is placed first, so a place name moves out of its way and never the other way round.
+    int64 NowMs=0;
+    if(PC&&Public&&Public->PublicMatch.Generation==PC->OwnerState.Match&&PC->ReadDemoAuthorityTimeMs(NowMs))
+    {
+        for(const LDMinimapLabels::FContest& Each:LDMinimapLabels::Contests(Public->PublicMatch,NowMs))
+        {Plate(Each.Cm,12.f,Each.Name,Each.Clock,LDInk::MarkElectrified);}
+    }
+    for(const TPair<FVector,FString>& Each:Places){Plate(Each.Key,-8.f,Each.Value,FString(),LDBroadcast::White);}
+}
 void ULDMinimap::NativeTick(const FGeometry& G,float D)
 {
     Super::NativeTick(G,D);FrameSize=G.GetLocalSize();
@@ -1236,7 +1354,7 @@ void ULDMinimap::NativeTick(const FGeometry& G,float D)
         const LDMinimap::FView View=MinimapLiveView(*PC,Region,FrameSize);
         if(View.IsValid())
         {
-            MinimapUpdateImage(Cache, World, Region);
+            MinimapUpdateImage(Cache, World, Region, MinimapArtworkSide(bEnlarged));
             MinimapUpdateStatic(Cache,World,{Region,FrameSize,View.Scale,G.GetAccumulatedLayoutTransform().GetScale(),Cache.World});
         }
         MinimapUpdateCoverage(Cache,*PC);
@@ -1719,6 +1837,31 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 }
             }
         }
+        // A contender that left the view: where it was last seen, in its seat's ink, fading over LDSight::GhostSeconds while a
+        // ring closes on the spot. Only what this player's own frames showed (ULDNavigationComponent::SightMemory).
+        if(Frame&&PC->Navigation&&PC->Navigation->SightMemory().GetMatch()==Own.Match&&PC->Navigation->SightMemory().GetLife()==Own.Life)
+        {
+            const double GhostNow=FPlatformTime::Seconds();
+            const ALDGameState* GhostState=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
+            TArray<LDSight::FSeen> Ghosts;
+            PC->Navigation->SightMemory().Ghosts(GhostNow,Ghosts);
+            for(const LDSight::FSeen& Ghost:Ghosts)
+            {
+                const float Alpha=LDSight::GhostAlpha(GhostNow-Ghost.SeenAt);
+                const int32 Seat=GhostState?LDHUD::SeatOf(GhostState->DemoLobby,Ghost.Contender):INDEX_NONE;
+                const FLinearColor SeatTint=(Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Grey).CopyWithNewOpacity(Alpha);
+                const FVector2f At=Spot(Ghost.AtCm);
+                const auto Round=[&At](float Radius)
+                {
+                    TArray<FVector2f> Ring;
+                    for(int32 Step=0;Step<=24;++Step){const float Angle=float(UE_DOUBLE_TWO_PI*Step/24.);Ring.Add(At+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*Radius);}
+                    return Ring;
+                };
+                Disc(7,At,16.f,Ink.CopyWithNewOpacity(.55f*Alpha));
+                FSlateDrawElement::MakeDashedLines(E,Base+8,G.ToPaintGeometry(),Round(8.f),ESlateDrawEffect::None,SeatTint,2.5f,4.f);
+                Lines(8,Round(16.f*FMath::Lerp(.3f,1.f,Alpha)),SeatTint,1.5f);
+            }
+        }
         if(Frame)
         {
             TRACE_CPUPROFILER_EVENT_SCOPE(LDMinimap_Units);
@@ -1805,7 +1948,9 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
         // the point in the event's tint over a dark edge, a white core that flares as the ring closes, and a blinking dot.
         {
             const double PingNow=FPlatformTime::Seconds();
-            for(const LDMinimapPing::FPing& Ping:EventPings.Live())
+            // The enlarged map hears nothing while it is hidden, so it shows the HUD map's alerts.
+            const ULDMinimap* Heard=bEnlarged&&PC&&PC->HUDUI&&PC->HUDUI->Minimap?PC->HUDUI->Minimap.Get():this;
+            for(const LDMinimapPing::FPing& Ping:Heard->EventPings.Live())
             {
                 if(!Region.IsInsideOrOn(FVector2D(Ping.Cm.X,Ping.Cm.Y))){continue;}
                 const LDMinimapPing::FWave Wave=LDMinimapPing::WaveAt(PingNow-Ping.StartedAt);
@@ -1820,6 +1965,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 if(Wave.bDot){Disc(17,At,8.f,Ink);Disc(18,At,5.f,PingInk);}
             }
         }
+        if(bEnlarged){PaintLabels(E,G,Base+19,Region,Spot);}
         // Spawn-choice candidate badges (14 px radius) sit above the region rim so edge spawn anchors are never clipped.
         if(const auto* Public=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
             Public&&Public->PublicMatch.Generation==Own.Match&&Own.LifePhase==ELDLifePhase::Dead&&Own.Pacing.SpawnLife==Own.Life)
@@ -1871,6 +2017,15 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         Disc(14,At,Diameter+3.f,Ink);
                         Disc(15,At,Diameter,Gold);
                     }
+                    else if(Choice.IsSealed(Index))
+                    {
+                        // An emblem stands beside it: grey and struck through, no pulse.
+                        Disc(14,At,Diameter+2.f,Ink);
+                        Disc(15,At,Diameter,LDHUDStyle::SpawnSealed);
+                        Disc(16,At,Diameter-4.f,DarkFill.CopyWithNewOpacity(.96f));
+                        const float Strike=float(LDMinimap::SpawnBadgeRadius)*.8f;
+                        Lines(18,{At+FVector2f(-Strike,Strike),At+FVector2f(Strike,-Strike)},LDHUDStyle::SpawnSealed,2.f);
+                    }
                     else
                     {
                         const float PulseRim=Diameter+1.f*Breath;
@@ -1881,14 +2036,14 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     Named(At,float(LDMinimap::SpawnBadgeRadius),LDTerms::SpawnCandidate(Index),3);
                     const FString Label=FString::FromInt(Index+1);
                     const FVector2f Extent=FontMeasure.IsValid()?FontMeasure->Measure(Label,BadgeFont):FVector2f(9.f,16.f);
-                    const FLinearColor TextInk=bChosen?LDInk::KeyInk:FLinearColor::White;
+                    const FLinearColor TextInk=bChosen?LDInk::KeyInk:Choice.IsSealed(Index)?LDHUDStyle::SpawnSealed:FLinearColor::White;
                     FSlateDrawElement::MakeText(E,Base+17,G.ToPaintGeometry(Extent,FSlateLayoutTransform(At-Extent*.5f)),
                         Label,BadgeFont,ESlateDrawEffect::None,TextInk);
                 }
             }
             else if(!Own.Pacing.SpawnCandidateCm.IsEmpty())
             {
-                const int32 Locked=Own.Pacing.SpawnCandidateCm.IsValidIndex(Own.Pacing.SpawnChosen)?Own.Pacing.SpawnChosen:0;
+                const int32 Locked=Own.Pacing.SpawnCandidateCm.IsValidIndex(Choice.Locked)?Choice.Locked:0;
                 const FVector2f At=Spot(Own.Pacing.SpawnCandidateCm[Locked]);
                 // The locked point keeps a gold pulse until the player stands on it.
                 const float Pulse=float(FMath::Fmod(FPlatformTime::Seconds()*1.25,1.));

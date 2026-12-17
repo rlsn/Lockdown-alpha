@@ -7,6 +7,7 @@
 #include "Types/SlateEnums.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIFonts.h"
+#include "UI/LDPracticeSteps.h"
 #include "LDUIRoot.generated.h"
 
 class UBorder;
@@ -20,6 +21,7 @@ class UVerticalBox;
 class ULDCommandButton;
 class ULDPanel;
 class ULDWorldLabels;
+class ULDBigMap;
 class ULDWorldFeedback;
 class ALDPlayerController;
 class ALDGameState;
@@ -193,6 +195,8 @@ public:
     // it is not rendered. Called from the owning controller's tick, which runs before the frame's viewport draw, so the
     // world is back in the very frame the lobby picture goes away (no black frame entering the match).
     void SyncWorldRendering();
+    // The enlarged map stops reading the world that is about to go (ULDGameInstance::ReturnAfterFailure).
+    void FreezeForWorldTeardown();
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual void NativeTick(const FGeometry& Geometry, float Delta) override;
@@ -205,6 +209,15 @@ private:
     UPROPERTY() TObjectPtr<ULDWorldLabels> WorldLabels;
     // Floating numbers, own rewards and level-up/kill confirmations over the bodies; above the names, shown like them.
     UPROPERTY() TObjectPtr<ULDWorldFeedback> WorldFeedback;
+    // The death glide's mark and the practice rings' names (LDWorldMoments), in the same bottom layer and shown like the labels.
+    UPROPERTY() TObjectPtr<UWidget> WorldMoments;
+    // 按住放大小地图, in the viewport over the HUD (made with the first played frame).
+    UPROPERTY() TObjectPtr<ULDBigMap> BigMap;
+    void TickBigMap(ALDPlayerController& PC,bool bPlaying);
+    // 练功场's five steps at the left, over the world and under the HUD, away while the build page, the stat ring or a panel is up.
+    UPROPERTY() TObjectPtr<UWidget> PracticeCard;
+    LDPracticeSteps::FTracker PracticeSteps;
+    void TickPracticeSteps(const ALDPlayerController& PC,bool bShown);
     // Title and room entry share the left edge, not the match workshop's layout.
     UPROPERTY() TObjectPtr<USizeBox> FrontendPage;
     UPROPERTY() TObjectPtr<UVerticalBox> MainMenu;
@@ -442,6 +455,8 @@ private:
     UFUNCTION() void StartMatch();
     UFUNCTION() void Host();
     UFUNCTION() void Join();
+    // 练功场: straight from the main menu into this computer's own practice field, no room page between.
+    void EnterPracticeField();
     UFUNCTION() void Resume();
     UFUNCTION() void Leave();
     UFUNCTION() void Exit();

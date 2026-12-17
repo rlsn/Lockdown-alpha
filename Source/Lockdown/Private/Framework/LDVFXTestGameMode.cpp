@@ -132,6 +132,117 @@ void ALDVFXTestGameMode::TryStartTest()
     }
     UE_LOG(LogLDMatch, Display, TEXT("LD_VFX_TEST_FIELD_READY dummies=%d generation=%u humans=%d"), LockedAISlots.Num(),
         MatchContext.Generation, RosterOrder.Num() - LockedAISlots.Num());
+    BeginCourse();
+}
+
+void ALDVFXTestGameMode::BeginCourse()
+{
+    FString Error;
+    FLDShowdownParameters FinalTerms;
+    FVector TurfCm, DeliveryCm;
+    FLDPracticeCourse::FTerms CourseTerms;
+    bool bLaid = DemoContent && FLDShowdownParameters::FromContent(DemoContent->Get().Parameters, FinalTerms, Error);
+    if (bLaid)
+    {
+        const FLDDemoRational& Radius = DemoContent->Get().Parameters.CaptureRadiusCm;
+        CourseTerms.SprayMs = FinalTerms.SprayMs;
+        CourseTerms.SprayFloorsMs = FinalTerms.SprayFloorsMs;
+        CourseTerms.DeliverMs = FinalTerms.DeliverMs;
+        CourseTerms.TurfRadiusCm = Radius.Denominator > 0 ? double(Radius.Numerator) / double(Radius.Denominator) : 0.;
+        CourseTerms.DeliveryRadiusCm = FinalTerms.DeliveryRadiusCm;
+        bLaid = PlanCourse(CourseTerms.TurfRadiusCm, CourseTerms.DeliveryRadiusCm, TurfCm, DeliveryCm, Error)
+            && Course.Begin(CourseTerms, TurfCm, DeliveryCm, GetAuthorityNowMs(), Error);
+    }
+    if (!bLaid)
+    {
+        UE_LOG(LogLDMatch, Warning, TEXT("LD_PRACTICE_COURSE_REFUSED %s"), *Error);
+        return;
+    }
+    GetWorldTimerManager().SetTimer(CourseTimer, this, &ALDVFXTestGameMode::TickCourse, RunnerStepSeconds, true);
+    PublishRoomState();
+    UE_LOG(LogLDMatch, Display, TEXT("LD_PRACTICE_COURSE_LAID turf=%s delivery=%s"), *LDLog::Cm(TurfCm), *LDLog::Cm(DeliveryCm));
+}
+
+void ALDVFXTestGameMode::TickCourse()
+{
+    if (!Course.IsActive() || !IsGameplayWriteOpen(MatchContext)) { return; }
+    TArray<FLDPracticeCourseSample> Samples;
+    for (const FGuid& Id : RosterOrder)
+    {
+        if (!IsPracticeHuman(Id)) { continue; }
+        FLDPracticeCourseSample& Sample = Samples.AddDefaulted_GetRef();
+        Sample.Contender = Id;
+        FLDCombatBodyRef Body;
+        Sample.bAlive = ReadLivingBody(Id, Body, Sample.FootCm);
+        if (Sample.bAlive) { Sample.Life = Body.Victim.Life; }
+    }
+    Course.Step(GetAuthorityNowMs(), Samples);
+    PublishRoomState();
+}
+
+bool ALDVFXTestGameMode::PlanCourse(double TurfRadiusCm, double DeliveryRadiusCm, FVector& OutTurf, FVector& OutDelivery,
+    FString& Error) const
+{
+    const UWorld* World = GetWorld();
+    const ULDMapRegistry* Registry = World ? World->GetSubsystem<ULDMapRegistry>() : nullptr;
+    const APlayerStart* Home = Starts.IsEmpty() ? nullptr : Starts[0].Get();
+    const FLDMapBinding* Seat = Registry && Home ? Registry->Resolve(Home->PlayerStartTag, Registry->Generation) : nullptr;
+    FCollisionShape Capsule;
+    if (!Registry || !Registry->Enabled() || !Seat || !DemoContent || !ULDMapRegistry::ContentCapsule(*DemoContent, Capsule, Error))
+    {
+        if (Error.IsEmpty()) { Error = TEXT("The first seat or the registered practice field is unavailable."); }
+        return false;
+    }
+    ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
+    FLDLegalGround From;
+    if (!Registry->QueryGround(Registry->Revision(), Seat->Position, Capsule, Seat->Surface, From, Failure, Error)) { return false; }
+    // Nobody stands on the rings at the start, and no monster dummy lives in one.
+    TArray<FVector2D> Keepouts;
+    for (const TWeakObjectPtr<APlayerStart>& Start : Starts)
+    {
+        const FLDMapBinding* Site = Start.IsValid() ? Registry->Resolve(Start->PlayerStartTag, Registry->Generation) : nullptr;
+        if (Site) { Keepouts.Add(FVector2D(Site->Position)); }
+    }
+    if (const FLDCampRoster* Roster = Camps ? Camps->GetState().GetRoster() : nullptr)
+    {
+        for (const FLDCampSpec& Camp : Roster->Camps) { Keepouts.Add(FVector2D(Camp.AnchorCm)); }
+    }
+    TArray<FVector> Tries;
+    LDPracticeRoom::CourseRingCandidates(From.FootCm, Tries);
+    FString Refused;
+    const auto Find = [&](double RadiusCm, const FVector* Apart, double ApartCm, bool bKeepout, FVector& Out)
+    {
+        const double ClearCm = RadiusCm + Capsule.GetCapsuleRadius();
+        for (const FVector& Try : Tries)
+        {
+            const FVector2D Plan(Try);
+            if ((Apart && FVector2D::Distance(FVector2D(*Apart), Plan) < ApartCm)
+                || FVector2D::Distance(FVector2D(From.FootCm), Plan) <= ClearCm
+                || (bKeepout && Keepouts.ContainsByPredicate([&Plan, ClearCm](const FVector2D& Keep)
+                    { return FVector2D::Distance(Keep, Plan) <= ClearCm; }))) { continue; }
+            FVector SurfaceCm;
+            FLDLegalGround Ground;
+            FLDCompletePath Walk;
+            if (!Registry->ResolveWalkableGround(Plan, SurfaceCm, nullptr, false)
+                || !Registry->QueryGround(Registry->Revision(), SurfaceCm, Capsule, Seat->Surface, Ground, Failure, Refused)
+                || !Registry->QueryCompletePath(Registry->Revision(), From, Ground, Capsule, Walk, Failure, Refused)) { continue; }
+            Out = Ground.FootCm;
+            return true;
+        }
+        return false;
+    };
+    // Clear ground first; a field too crowded for it still takes the first reachable pair.
+    for (const bool bKeepout : {true, false})
+    {
+        if (Find(TurfRadiusCm, nullptr, 0., bKeepout, OutTurf)
+            && Find(DeliveryRadiusCm, &OutTurf, TurfRadiusCm + DeliveryRadiusCm + LDPracticeRoom::CourseRingGapCm, bKeepout, OutDelivery))
+        {
+            Error.Reset();
+            return true;
+        }
+    }
+    Error = FString::Printf(TEXT("No reachable pair of rings around the first seat %s (last refusal: %s)."), *LDLog::Cm(From.FootCm), *Refused);
+    return false;
 }
 
 bool ALDVFXTestGameMode::IsDummy(const FGuid& Id) const
@@ -193,6 +304,11 @@ void ALDVFXTestGameMode::PublishRoomState()
     WriteField(Room.bBadgeShown, bRunner && RunnerLoop.IsBadgeOnGround());
     WriteField(Room.BadgeCm, bRunner && RunnerLoop.IsBadgeOnGround() ? RunnerLoop.GetBadge() : FVector::ZeroVector);
     WriteField(Room.BadgeRadiusCm, bRunner ? float(RunnerLoop.GetPickupRadiusCm()) : 0.f);
+    WriteField(Room.TurfCentreCm, Course.GetTurf());
+    WriteField(Room.TurfRadiusCm, float(Course.GetTerms().TurfRadiusCm));
+    WriteField(Room.DeliveryCentreCm, Course.GetDelivery());
+    WriteField(Room.DeliveryRadiusCm, float(Course.GetTerms().DeliveryRadiusCm));
+    WriteField(Room.Course, Course.GetRows());
     if (bChanged) { Room.ForceNetUpdate(); }
 }
 
@@ -267,6 +383,11 @@ bool ALDVFXTestGameMode::PlanRunnerRoute(const FGuid& Runner, double RingRadiusC
         {
             for (const FLDCampSpec& Camp : Roster->Camps) { RingKeepouts.Add(FVector2D(Camp.AnchorCm)); }
         }
+    }
+    if (Course.IsActive())
+    {
+        RingKeepouts.Add(FVector2D(Course.GetTurf()));
+        RingKeepouts.Add(FVector2D(Course.GetDelivery()));
     }
     const double KeepoutCm = RingRadiusCm + Capsule.GetCapsuleRadius();
     TArray<FVector> RingTries;

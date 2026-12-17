@@ -316,6 +316,12 @@ namespace LDHitVfx
     constexpr const TCHAR* ShellMaterial = TEXT("/Game/Lockdown/Art/VFX/Hit/M_LDHitShell");
     // Translucent fresnel ghost for skeletal afterimages: emissive = Glow x (rim + 0.3), opacity = Fade x (0.25 + 0.75 rim).
     constexpr const TCHAR* GhostMaterial = TEXT("/Game/Lockdown/Art/VFX/Hit/M_LDHitGhost");
+    // The hovered or locked enemy's outline (LDBodyOutline), an overlay on the body's own meshes: the mesh pushed out along its
+    // normals by OutlineCm, whose far side is the line (opacity Fade) and whose near side tints the body (opacity Fill), both in
+    // Glow. Translucent and depth tested, so a wall still hides it.
+    constexpr const TCHAR* OutlineMaterial = TEXT("/Game/Lockdown/Art/VFX/Hit/M_LDBodyOutline");
+    constexpr const TCHAR* FillParameter = TEXT("Fill");
+    constexpr const TCHAR* OutlineWidthParameter = TEXT("OutlineCm");
     constexpr const TCHAR* MaskParameter = TEXT("Mask");
     constexpr const TCHAR* InkParameter = TEXT("Ink");
     constexpr const TCHAR* GlowParameter = TEXT("Glow");

@@ -18,7 +18,8 @@ namespace LDHitFeel
         float BreakStopSeconds = 0;
         float KickCm = 0;
         float KickSeconds = 0;
-        float KillKickScale = 0;
+        // An own kill pushes the picture in by this share instead of kicking (LDCameraMotion::KillArmFactor).
+        float KillPushShare = 0;
         float SparkScale = 0;
         float CritSparkScale = 0;
         float ImpactScale = 0;
@@ -39,7 +40,7 @@ namespace LDHitFeel
     };
     LOCKDOWN_API FTuning Read();
 
-    enum class EUnit : uint8 { Ms, Cm, Scale, Count, Speed, Switch };
+    enum class EUnit : uint8 { Ms, Cm, Scale, Count, Speed, Percent, Switch };
     // One tunable as the effects tab lists it, in FTuning order: its section, its starting value, its step and the upper
     // end of its range (the lower end is 0).
     struct FField
@@ -67,7 +68,7 @@ namespace LDHitFeel
     LOCKDOWN_API bool TakeFreshReceipt(int64& SeenAtMs, int64 ReceiptAtMs, int64 NowMs);
 
     // The weight of one receipt by its flags (LDObservation::EHitFlags plus LDCombatCues::DealtLethal), heaviest first:
-    // a kill holds longest and kicks hardest, then a critical hit, then a broken shield, then an ordinary hit.
+    // a kill holds longest and pushes the camera in, then a critical hit, then a broken shield, then an ordinary hit.
     enum class ETier : uint8 { Normal, ShieldBreak, Critical, Kill };
     LOCKDOWN_API ETier TierOf(uint8 HitFlags);
     struct FConfirm
@@ -75,11 +76,13 @@ namespace LDHitFeel
         float StopSeconds = 0;
         float SparkScale = 0;
         float KickCm = 0;
+        // The camera's push-in share; only a kill has one, and it takes the place of the kick.
+        float PushShare = 0;
         ETier Tier = ETier::Normal;
     };
     LOCKDOWN_API FConfirm ConfirmOf(const FTuning& Tuning, uint8 HitFlags);
     // A receipt whose blow came from a supersonic skill flight (FLDCombatCueFacts::bLastDealtSupersonic): at least a critical
-    // hit's hold and spark, and twice the base camera kick (12 cm at the starting values).
+    // hit's hold and spark, and twice the base camera kick (12 cm at the starting values); a kill keeps its push-in alone.
     LOCKDOWN_API FConfirm ConfirmOf(const FTuning& Tuning, uint8 HitFlags, bool bSupersonic);
     // The onomatopoeia of one receipt: "啪！", a shield's "铛！", "破盾！", "暴击！" and a kill's "终结！".
     LOCKDOWN_API FString Word(uint8 HitFlags);

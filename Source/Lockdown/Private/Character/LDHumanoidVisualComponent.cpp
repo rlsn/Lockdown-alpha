@@ -750,6 +750,17 @@ void ULDHumanoidVisualComponent::LeaveFogSilhouette(const FVector& Velocity) con
     Impacts->FogSilhouette(*Mesh, LDHitVfx::FogSilhouetteOf(Impacts->LocalEffectScale()), LDHitVfx::FogSilhouetteDrift(Velocity));
 }
 
+void ULDHumanoidVisualComponent::WearOutline(UMaterialInterface* Outline) const
+{
+    const auto Wear = [Outline](UMeshComponent* Part)
+    {
+        if (Part && Part->GetOverlayMaterial() != Outline) { Part->SetOverlayMaterial(Outline); }
+    };
+    Wear(Mesh.Get());
+    Wear(StandIn.Get());
+    for (UMeshComponent* Part : Worn) { Wear(Part); }
+}
+
 void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
 {
     // Once per cast, when its timeline reaches the release: the skill's own burst at the casting hand (an aura or a

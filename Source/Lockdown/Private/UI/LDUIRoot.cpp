@@ -13,6 +13,11 @@
 #include "UI/LDControlSettings.h"
 #include "UI/LDControlsPanel.h"
 #include "UI/LDFxPaint.h"
+#include "UI/LDBigMap.h"
+#include "UI/LDWorldMoments.h"
+#include "UI/LDWorkshop.h"
+#include "Framework/LDPracticeRoom.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "UI/LDHUDFx.h"
 #include "UI/LDMotion.h"
 #include "UI/LDChainCodex.h"
@@ -480,6 +485,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         Bar->AddChildToHorizontalBox(Button)->SetPadding(FMargin(0,0,14,0));
     };
     Link(FrontLinks,MakeButton(LDTerms::HowTo,TEXT("HowTo"),[this](){OpenHowTo();}));
+    Link(FrontLinks,MakeButton(LDTerms::PracticeField,TEXT("PracticeField"),[this](){EnterPracticeField();}));
     Link(FrontLinks,MakeButton(LDTerms::ChainCodex,TEXT("ChainCodex"),[this](){OpenCodex();}));
     Link(FrontLinks,MakeButton(LDTerms::BuildBlueprint,TEXT("MenuBuildBlueprint"),[this]()
     {
@@ -824,6 +830,23 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         WorldFeedback->SetLabelLayer(WorldLabels);
     }
     else{UE_LOG(LogLDUI,Error,TEXT("LD_WORLD_FEEDBACK_CREATION_FAILED Floating numbers, rewards and level-up and kill confirmations are unavailable in this world."));}
+    WorldMoments=PaintLayer(WidgetTree,[this](const LDUIPaint::FContext& Paint)
+    {
+        if(const auto* Viewer=Cast<ALDPlayerController>(GetOwningPlayer()))
+        {LDWorldMoments::PaintPractice(Paint,*Viewer);LDWorldMoments::PaintKiller(Paint,*Viewer);}
+    });
+    {
+        UCanvasPanelSlot* MomentSlot=Canvas.AddChildToCanvas(WorldMoments);
+        MomentSlot->SetAnchors(FAnchors(0,0,1,1));MomentSlot->SetOffsets(FMargin(0));MomentSlot->SetZOrder(-1);
+        WorldMoments->SetVisibility(ESlateVisibility::Collapsed);
+    }
+    if(ALDVFXTestGameMode::IsTestWorld(GetWorld()))
+    {
+        PracticeCard=PaintLayer(WidgetTree,[this](const LDUIPaint::FContext& Paint){LDPracticeSteps::Paint(Paint,PracticeSteps,FPlatformTime::Seconds());});
+        UCanvasPanelSlot* CardSlot=Canvas.AddChildToCanvas(PracticeCard);
+        CardSlot->SetAnchors(FAnchors(0,0));CardSlot->SetPosition(FVector2D(24.,150.));CardSlot->SetSize(LDPracticeSteps::CardSize);CardSlot->SetZOrder(-1);
+        PracticeCard->SetVisibility(ESlateVisibility::Collapsed);
+    }
     // The lobby (approved candidate C, the group photo): the room's players stand together over the dimmed key art, the own
     // body in the middle and the largest, the others fanning out smaller toward the edges; each wears a leaning name plate.
     // A top bar carries the title and the room's links, one bottom bar the rules, the Host's settings, the ready count and
@@ -1480,6 +1503,11 @@ void ULDUIRoot::SyncWorldRendering()
     bWorldRenderingOff=bCovered;
 }
 
+void ULDUIRoot::FreezeForWorldTeardown()
+{
+    if(BigMap){BigMap->FreezeForWorldTeardown();}
+}
+
 void ULDUIRoot::NativeDestruct()
 {
     if(bWorldRenderingOff)
@@ -1487,6 +1515,7 @@ void ULDUIRoot::NativeDestruct()
         if(UGameViewportClient* Viewport=GetWorld()?GetWorld()->GetGameViewport():nullptr){Viewport->bDisableWorldRendering=false;}
         bWorldRenderingOff=false;
     }
+    if(BigMap){BigMap->RemoveFromParent();BigMap=nullptr;}
     Super::NativeDestruct();
 }
 
@@ -1625,7 +1654,8 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
     // Closing Settings hands keyboard focus back to the root's own full page, as it was before Settings opened.
     if(bSettingsWasOpen&&!bSettings&&(bInLobby||bMenuOpen)){PC.SetMenuOpen(true);}
     bSettingsWasOpen=bSettings;
-    if(WorldLabels||WorldFeedback)
+    TickBigMap(PC,bPlaying&&PC.OwnerState.Match==Match->Generation&&!bSettings&&!bMenuOpen&&!IsBumperShown());
+    if(WorldLabels||WorldFeedback||WorldMoments)
     {
         // Same condition that shows the in-match HUD (ULDHUD::RefreshReadModel): this owner's running match, no Settings over
         // it; the in-match menu card leaves them up (LDHUD::MenuCover). Both world layers themselves draw only the owner's
@@ -1634,6 +1664,8 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
         const ESlateVisibility Labels=bLabels?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed;
         if(WorldLabels&&WorldLabels->GetVisibility()!=Labels){WorldLabels->SetVisibility(Labels);}
         if(WorldFeedback&&WorldFeedback->GetVisibility()!=Labels){WorldFeedback->SetVisibility(Labels);}
+        if(WorldMoments&&WorldMoments->GetVisibility()!=Labels){WorldMoments->SetVisibility(Labels);}
+        if(PracticeCard){TickPracticeSteps(PC,bLabels);}
     }
     RefreshBumper(PC,Public,Match);
     // Started from the lobby, its page and picture stay under the closing slabs, without input, until those cover them.
@@ -1679,6 +1711,35 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
         const FSlateColor Ink(bOpen?LDPopup::Accent:Button->IsHovered()||Button->HasKeyboardFocus()?LDPopup::TextInk:LDPopup::GhostInk);
         if(Words->GetColorAndOpacity()!=Ink){Words->SetColorAndOpacity(Ink);}
     }
+}
+
+void ULDUIRoot::TickBigMap(ALDPlayerController& PC,bool bPlaying)
+{
+    if(!BigMap)
+    {
+        if(!bPlaying||!PC.HUDUI){return;}
+        BigMap=CreateWidget<ULDBigMap>(&PC);
+        // Over the HUD (30) and under Settings (35).
+        BigMap->AddToViewport(32);
+    }
+    // Held like the scoreboard; a page or the stat ring that owns the screen keeps it, and so does text being typed.
+    const FKey Key=PC.BindingKey(TEXT("BigMap"));
+    const ULDWorkshop* Page=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+    const bool bCovered=OpenMainPanel()!=nullptr||(Page&&(Page->IsOpen()||Page->IsOpening()||Page->IsRingActive()));
+    BigMap->Step(bPlaying&&!bCovered&&!PC.IsWorldInputCaptured()&&Key.IsValid()&&PC.IsInputKeyDown(Key),float(FApp::GetDeltaTime()));
+}
+
+void ULDUIRoot::TickPracticeSteps(const ALDPlayerController& PC,bool bShown)
+{
+    const ALDPracticeRoomState* Room=ALDPracticeRoomState::Find(GetWorld());
+    const FLDProgressionView* Progression=PC.ReadOwnProgression();
+    if(PracticeSteps.Next()!=INDEX_NONE&&PracticeSteps.Observe(LDPracticeSteps::Read(&PC.CombatView,Progression,ResultDefinitions(),
+        Room?Room->FindCourse(PC.OwnerState.ContenderId):nullptr),FPlatformTime::Seconds()))
+    {LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);}
+    const ULDWorkshop* Page=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+    const bool bCovered=OpenMainPanel()!=nullptr||(Page&&(Page->IsOpen()||Page->IsOpening()||Page->IsRingActive()));
+    const ESlateVisibility Wanted=bShown&&!bCovered?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed;
+    if(PracticeCard->GetVisibility()!=Wanted){PracticeCard->SetVisibility(Wanted);}
 }
 
 void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& Public)
@@ -2851,6 +2912,37 @@ void ULDUIRoot::Host()
     UGameplayStatics::OpenLevel(this,LDDemoEntry::WorldMap,true,FString::Printf(TEXT("listen?LDName=%s?LDOpponents=%d"),*Name,Opponents));
 }
 
+void ULDUIRoot::EnterPracticeField()
+{
+    auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+    auto* Instance=GetGameInstance<ULDGameInstance>();
+    ULDStartPageDraft* Draft=StartDraft();
+    if(!PC||!Instance||!Draft||Draft->Attempt!=ELDFrontendAttempt::None||!NameBox){return;}
+    // Asked from the home page: what stops it is said there, under the menu.
+    Draft->NoticeFor=ELDFrontendAttempt::None;
+    FString Name;
+    if(!ApplyPlayerName(*PC,Name)){return;}
+    Draft->Address=AddressBox->GetText().ToString().TrimStartAndEnd();
+    if(!bListenPortValid){Draft->Notice=TEXT("本机端口没配好，进不了练功场（[URL] Port）。检查游戏配置里的端口后重启游戏。");return;}
+    FString Error;
+    if(!LDDemoEntry::VerifyRuntimeFiles(Error)||!LDDemoEntry::VerifyWorldPackages(Error))
+    {
+        Instance->ConnectionMessage=Error;
+        Draft->SeenConnection=Error;
+        Draft->Notice=TEXT("进不了练功场：")+Error;
+        return;
+    }
+    Instance->ConnectionMessage.Reset();
+    Draft->SeenConnection.Reset();
+    Draft->Attempt=ELDFrontendAttempt::Host;
+    Draft->Endpoint.Reset();
+    Draft->Notice=TEXT("正在进练功场…");
+    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+    UpdateStartControls();
+    // The field starts its own match once its one player is in (ALDVFXTestGameMode::TryStartTest).
+    UGameplayStatics::OpenLevel(this,LDDemoEntry::VFXTestMap,true,FString::Printf(TEXT("listen?LDName=%s"),*Name));
+}
+
 void ULDUIRoot::Join()
 {
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
@@ -3476,6 +3568,8 @@ bool ULDUIRoot::PointerOverUI(bool bAllowMinimapHover) const
     if(!FSlateApplication::IsInitialized()){return false;}
     if(Confirm!=ELDRootConfirm::None){return true;}
     const FVector2D Pointer=FSlateApplication::Get().GetCursorPos();
+    // A hover over the enlarged map reaches the world like one over the minimap.
+    if(!bAllowMinimapHover&&BigMap&&BigMap->IsHit(Pointer)){return true;}
     // A lobby the match's slabs still close over (TickWorld) no longer holds the pointer, nor does a page on its way out.
     const UWidget* Surfaces[]={FrontendPage.Get(),bInLobby?LobbyPage.Get():nullptr,MenuPage.Get()};
     for(const UWidget* Surface:Surfaces)

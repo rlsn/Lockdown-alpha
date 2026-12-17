@@ -47,6 +47,10 @@ namespace LDPracticeRoom
     // level or its threshold is missing.
     LOCKDOWN_API bool BudgetGrantXP(const FLDDemoProgressionDefinition& Progression, int64 CurrentXP, uint8 CurrentLevel,
         uint8 TargetLevel, int64& OutGrant, bool& bOutRebuild);
+    // The practice rings: how far from the first player's seat the authority tries their centres (a 16-point compass at each
+    // distance, in this order), and the free ground between their edges.
+    LOCKDOWN_API void CourseRingCandidates(const FVector& SeatCm, TArray<FVector>& Out);
+    inline constexpr double CourseRingGapCm = 400.;
     // 模拟持章冲圈 AI's route: the start point and the ring centre stand between these straight-line distances apart (the
     // approved 30-35 m) and the walk between them is no longer than the upper one.
     inline constexpr double RunnerRouteMinCm = 3000.;
@@ -152,6 +156,76 @@ private:
     ELDPracticeRunnerOutcome LastOutcome = ELDPracticeRunnerOutcome::None;
 };
 
+// 练功场的地盘与交章圈: one player's way through the two practice rings, public like the final's own spray and emblem.
+USTRUCT()
+struct LOCKDOWN_API FLDPracticeCourseRow
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid Contender;
+    // He sprayed the turf full and still has to hand the badge in; ProgressBp is then the delivery read, else the spray.
+    UPROPERTY() bool bHoldsBadge = false;
+    UPROPERTY() int32 ProgressBp = 0;
+    // Turfs sprayed full and badges handed in since the field began.
+    UPROPERTY() uint32 Sprays = 0;
+    UPROPERTY() uint32 Deliveries = 0;
+    bool operator==(const FLDPracticeCourseRow& Other) const
+    {
+        return Contender == Other.Contender && bHoldsBadge == Other.bHoldsBadge && ProgressBp == Other.ProgressBp
+            && Sprays == Other.Sprays && Deliveries == Other.Deliveries;
+    }
+};
+
+struct FLDPracticeCourseSample
+{
+    FGuid Contender;
+    bool bAlive = false;
+    uint32 Life = 0;
+    FVector FootCm = FVector::ZeroVector;
+};
+
+// The practice turf and its delivery ring (pure; ALDVFXTestGameMode drives it on the authority). Every player sprays for
+// himself, on the final's own terms (CAPTURE.SpraySec, its floors, TURF.DeliverSec and both radii): standing on the turf
+// fills the spray, leaving or dying drops it to the last floor reached, a full one is a badge in hand; standing in the
+// delivery ring reads it in, leaving keeps the read as in the final, dying loses the badge. Nobody else holds either ring, and
+// the badge has no running life, so the two steps can be learned without a clock.
+class LOCKDOWN_API FLDPracticeCourse
+{
+public:
+    struct FTerms
+    {
+        int64 SprayMs = 0;
+        TArray<int64> SprayFloorsMs;
+        int64 DeliverMs = 0;
+        double TurfRadiusCm = 0.;
+        double DeliveryRadiusCm = 0.;
+    };
+    // False with Error on invalid terms or rings that touch.
+    bool Begin(const FTerms& InTerms, const FVector& InTurfCm, const FVector& InDeliveryCm, int64 AtMs, FString& Error);
+    bool IsActive() const { return Terms.SprayMs > 0; }
+    // One boundary at AtMs (an earlier one counts no time).
+    void Step(int64 AtMs, TConstArrayView<FLDPracticeCourseSample> Samples);
+    const TArray<FLDPracticeCourseRow>& GetRows() const { return Rows; }
+    const FVector& GetTurf() const { return Turf; }
+    const FVector& GetDelivery() const { return Delivery; }
+    const FTerms& GetTerms() const { return Terms; }
+private:
+    struct FRun
+    {
+        uint32 Life = 0;
+        int64 ProgressMs = 0;
+        int64 FloorMs = 0;
+        // He stood in the ring he needs at the last boundary, so the time since counts.
+        bool bInside = false;
+    };
+    FTerms Terms;
+    FVector Turf = FVector::ZeroVector;
+    FVector Delivery = FVector::ZeroVector;
+    int64 LastAtMs = 0;
+    TArray<FLDPracticeCourseRow> Rows;
+    // One per row.
+    TArray<FRun> Runs;
+};
+
 // The practice field's public room toggles, replicated to every member so each strip shows the same state. Spawned by
 // ALDVFXTestGameMode at StartPlay and written only by it. Nothing private rides here (no build, point or cooldown, SC-06):
 // 模拟持章冲圈 AI's public objective (its ring, its badge and the round) is as public as the final's gates and emblem.
@@ -186,8 +260,19 @@ public:
     UPROPERTY(Replicated) bool bBadgeShown = false;
     UPROPERTY(Replicated) FVector BadgeCm = FVector::ZeroVector;
     UPROPERTY(Replicated) float BadgeRadiusCm = 0.f;
+    // The practice turf and delivery ring (FLDPracticeCourse); radii of 0 while the field has none.
+    UPROPERTY(Replicated) FVector TurfCentreCm = FVector::ZeroVector;
+    UPROPERTY(Replicated) float TurfRadiusCm = 0.f;
+    UPROPERTY(Replicated) FVector DeliveryCentreCm = FVector::ZeroVector;
+    UPROPERTY(Replicated) float DeliveryRadiusCm = 0.f;
+    UPROPERTY(Replicated) TArray<FLDPracticeCourseRow> Course;
+    const FLDPracticeCourseRow* FindCourse(const FGuid& Contender) const;
 private:
     void PaintRunner();
+    void PaintCourse();
+    TWeakObjectPtr<ALDShowdownRingMarker> TurfMarker;
+    TWeakObjectPtr<ALDShowdownRingMarker> DeliveryMarker;
+    bool bCoursePaintFailed = false;
     TWeakObjectPtr<ALDShowdownRingMarker> RingMarker;
     TWeakObjectPtr<ALDShowdownRingMarker> BadgeMarker;
     // A ring that failed to build is reported once per route, never retried every frame.

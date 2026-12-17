@@ -13,10 +13,14 @@
 #include "Framework/LDDemoEntry.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
+#include "Character/LDHitVfx.h"
+#include "Character/LDHumanoidVisualComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Components/CapsuleComponent.h"
 #include "Camera/CameraActor.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Region/LDMapRegistry.h"
@@ -28,6 +32,7 @@
 #include "UI/LDControlSettings.h"
 #include "Character/LDCameraSettings.h"
 #include "UI/LDHUD.h"
+#include "UI/LDHUDModel.h"
 #include "UI/LDMinimap.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Combat/LDCombatBagBlocker.h"
@@ -1197,6 +1202,7 @@ void ULDNavigationComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
     if (ALDPointerFeedback* Feedback=Pointer.Get()) { Feedback->Destroy(); }
     Pointer.Reset();
+    ClearOutlines();
     Super::EndPlay(Reason);
 }
 
@@ -1396,8 +1402,95 @@ void ULDNavigationComponent::TickHeldMove()
     bHeldResume=false;
 }
 
+LDCameraMotion::FGlide ULDNavigationComponent::DeathGlideNow() const
+{
+    LDCameraMotion::FGlide Rest;
+    Rest.bDone=true;
+    return Glide.IsRunning() ? LDCameraMotion::GlideAt(FPlatformTime::Seconds()-Glide.StartedAt) : Rest;
+}
+
+void ULDNavigationComponent::TakeOverGlide()
+{
+    if (!Glide.IsRunning()) { return; }
+    CameraCentre=FMath::Lerp(CameraCentre,Glide.AtCm,double(DeathGlideNow().Share));
+    Glide.Stop();
+}
+
+void ULDNavigationComponent::ObserveSight(const ALDPlayerController& PC)
+{
+    const FLDOwnerState& Own=PC.OwnerState;
+    const ALDWorldViewRelay* Relay=Own.LifePhase==ELDLifePhase::Alive ? PC.LocalView() : nullptr;
+    const FLDObservedFrameRead Read=Relay ? Relay->ReadObservedFrame() : FLDObservedFrameRead();
+    // Only a current frame of the own living body counts: a stale, late or dead view neither sees nor loses anyone.
+    if (!Read.Frame || Read.Status!=ELDObservedViewStatus::Current || Read.Frame->MatchGeneration!=Own.Match
+        || Read.Frame->ObserverLife!=Own.Life) { return; }
+    TArray<LDSight::FSample,TInlineAllocator<8>> Seen;
+    for (const FLDObservedUnitView& Unit : Read.Frame->Units)
+    {
+        if (Unit.Kind!=ELDObservedUnitKind::Contender || !Unit.ContenderId.IsValid() || Unit.ContenderId==Own.ContenderId) { continue; }
+        LDSight::FSample& Sample=Seen.AddDefaulted_GetRef();
+        Sample.Contender=Unit.ContenderId;
+        Sample.Handle=Unit.Handle;
+        if (!Relay->ReadPresentedLocation(Unit.Handle,Unit.ObservationEpoch,Sample.AtCm))
+        { Sample.AtCm=FVector(Unit.FeetCm)+FVector(0.,0.,GetDefault<ALDCharacter>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()); }
+    }
+    TArray<FGuid,TInlineAllocator<8>> Died;
+    for (const FLDObservedUnitTermination& Each : Read.Frame->RecentTerminations) { Died.Add(Each.Handle); }
+    Sight.Observe(Own.Match,Own.Life,FPlatformTime::Seconds(),Seen,Died);
+}
+
+void ULDNavigationComponent::UpdateDeliveryPull(const ALDPlayerController& PC,float Delta)
+{
+    const FLDOwnerState& Own=PC.OwnerState;
+    const ALDGameState* Public=GetWorld()->GetGameState<ALDGameState>();
+    bool bReading=false;
+    if (Public && Own.LifePhase==ELDLifePhase::Alive && Own.ContenderId.IsValid() && Public->PublicMatch.Generation==Own.Match)
+    {
+        // The final's gate and the dock run the same read; one a rival holds still runs, it only stands still.
+        bReading=Public->PublicMatch.Emblems.ContainsByPredicate([&Own](const FLDEmblemView& Emblem)
+            { return Emblem.Carrier==Own.ContenderId && (Emblem.DeliverDueAtMs>0 || Emblem.bDeliverHeld); })
+            || Public->PublicMatch.Objectives.ContainsByPredicate([&Own](const FLDObjectiveView& Goal)
+            { return Goal.Phase==ELDObjectivePhase::Open && Goal.Carrier==Own.ContenderId && (Goal.DeliverDueAtMs>0 || Goal.bDeliverHeld); });
+    }
+    DeliveryProgress=LDCameraMotion::AdvanceDelivery(DeliveryProgress,bReading,Delta);
+}
+
+void ULDNavigationComponent::UpdateDeathGlide(const ALDPlayerController& PC,bool bDeathView)
+{
+    const double Now=FPlatformTime::Seconds();
+    if (!bDeathView) { Glide.Stop(); DeathSeenAt=-1.; return; }
+    const FLDOwnerState& Own=PC.OwnerState;
+    if (DeathSeenAt<0.) { DeathSeenAt=Now; GlideZoom=PC.Controls ? PC.Controls->Zoom : 0.f; }
+    if (Glide.IsRunning())
+    {
+        // Zooming is camera input too; a finished glide has already brought the camera home.
+        if (PC.Controls && PC.Controls->Zoom!=GlideZoom) { TakeOverGlide(); }
+        else if (DeathGlideNow().bDone) { Glide.Stop(); }
+        return;
+    }
+    if (Glide.Answered(Own.Match,Own.Life)) { return; }
+    constexpr double RecapWaitSeconds=1.5,SeenWithinSeconds=1.;
+    const FLDDeathRecapView& Recap=PC.DeathRecap;
+    if (Recap.Match!=Own.Match || Recap.Life!=Own.Life)
+    {
+        // The recap names the killer on the owner's own channel; without it in time the camera stays.
+        if (Now-DeathSeenAt>RecapWaitSeconds) { Glide.Decline(Own.Match,Own.Life); }
+        return;
+    }
+    const LDSight::FSeen* Killer=Recap.Killer.IsValid() && Recap.Killer!=Own.ContenderId
+        ? Sight.VisibleAtEnd(Own.Match,Own.Life,Recap.Killer,DeathSeenAt,SeenWithinSeconds) : nullptr;
+    const ALDGameState* Public=GetWorld()->GetGameState<ALDGameState>();
+    // Not in view at the death: the camera does not move, so it gives no position away.
+    if (!Killer || !Public || !Glide.Begin(Own.Match,Own.Life,Killer->AtCm,LDHUD::SeatOf(Public->DemoLobby,Recap.Killer),
+        FMath::Max(DeathSeenAt,Now-LDCameraMotion::GlideWaitSeconds)))
+    { Glide.Decline(Own.Match,Own.Life); }
+}
+
 void ULDNavigationComponent::PanTo(const FVector& Point)
 {
+    TakeOverGlide();
+    // A camera the player placed himself this death is not taken away by a killer named later.
+    if (const ALDPlayerController* PC=Controller(); PC && PC->IsAwaitingRespawn()) { Glide.Decline(PC->OwnerState.Match,PC->OwnerState.Life); }
     CameraCentre = FVector(Point.X, Point.Y, bCameraCentreKnown ? CameraCentre.Z : Point.Z);
     bFollowCamera = false;
     bCameraInitialized = bCameraCentreKnown = true;
@@ -1406,6 +1499,9 @@ void ULDNavigationComponent::PanCamera(const FVector2D& Axis, float Delta)
 {
     if (!Axis.IsNearlyZero())
     {
+        TakeOverGlide();
+        if (const ALDPlayerController* Owner=Controller(); Owner && Owner->IsAwaitingRespawn())
+        { Glide.Decline(Owner->OwnerState.Match,Owner->OwnerState.Life); }
         // The applied local camera speed (cm/s, UI settings); before settings apply, the setting's own default.
         const ALDPlayerController* PC=Controller();
         const float Speed=PC&&PC->Controls?PC->Controls->GetCameraPanCmPerSec():GetDefault<ULDControlSettings>()->GetCameraPanCmPerSec();
@@ -1415,15 +1511,104 @@ void ULDNavigationComponent::PanCamera(const FVector2D& Axis, float Delta)
 }
 void ULDNavigationComponent::Recenter(bool Held) { bRecenterHeld=Held; }
 void ULDNavigationComponent::ToggleFollow() { bFollowCamera=!bFollowCamera; }
+void ULDNavigationComponent::ClearOutlines()
+{
+    for (const FOutlined& Each : Outlined)
+    {
+        if (const ULDHumanoidVisualComponent* Body=Each.Body.Get()) { Body->WearOutline(nullptr); }
+    }
+    Outlined.Reset();
+}
+
+void ULDNavigationComponent::UpdateOutlines(const ALDPlayerController& PC, float Delta)
+{
+    constexpr int32 MaxOutlined=3;
+    if (bOutlineRefused) { return; }
+    const ALDWorldViewRelay* Relay=PC.LocalView();
+    if (!Relay) { ClearOutlines(); return; }
+    FGuid HoverHandle,LockHandle;
+    uint32 HoverEpoch=0,LockEpoch=0;
+    // Nobody is targeted from the ground: the outlines fade with the own death.
+    const bool bAlive=PC.OwnerState.LifePhase==ELDLifePhase::Alive;
+    const bool bHover=bAlive && ReadHovered(HoverHandle,HoverEpoch), bLock=bAlive && ReadRecentAttackTarget(LockHandle,LockEpoch);
+    if (Outlined.IsEmpty() && !bHover && !bLock) { return; }
+    const auto Track=[this](const FGuid& Handle,uint32 Epoch)
+    {
+        if (Outlined.ContainsByPredicate([&Handle,Epoch](const FOutlined& Each) { return Each.Track.Handle==Handle && Each.Epoch==Epoch; })
+            || Outlined.Num()>=MaxOutlined) { return; }
+        FOutlined& Added=Outlined.AddDefaulted_GetRef();
+        Added.Track.Handle=Handle;
+        Added.Epoch=Epoch;
+    };
+    if (bLock) { Track(LockHandle,LockEpoch); }
+    if (bHover) { Track(HoverHandle,HoverEpoch); }
+    const double Now=FPlatformTime::Seconds();
+    int32 Width=0,Height=0;
+    PC.GetViewportSize(Width,Height);
+    FVector Eye;
+    FRotator Facing;
+    PC.GetPlayerViewPoint(Eye,Facing);
+    const double Fov=PC.PlayerCameraManager?double(PC.PlayerCameraManager->GetFOVAngle()):90.;
+    // Bodies that stop wearing one first: a proxy may already stand for another unit.
+    for (int32 Index=Outlined.Num()-1; Index>=0; --Index)
+    {
+        FOutlined& Each=Outlined[Index];
+        const ULDHumanoidVisualComponent* Body=Relay->ReadPresentedBody(Each.Track.Handle,Each.Epoch);
+        const ULDHumanoidVisualComponent* Worn=Each.Body.Get();
+        Each.Track.Step(bHover && Each.Track.Handle==HoverHandle && Each.Epoch==HoverEpoch,
+            bLock && Each.Track.Handle==LockHandle && Each.Epoch==LockEpoch,Now,Delta);
+        if (Worn && (Worn!=Body || !Each.Track.IsShown())) { Worn->WearOutline(nullptr); }
+        Each.Body=Body;
+        if (!Body || !Each.Track.IsShown()) { Outlined.RemoveAt(Index); }
+    }
+    for (FOutlined& Each : Outlined)
+    {
+        const ULDHumanoidVisualComponent* Body=Each.Body.Get();
+        if (!Body) { continue; }
+        if (Each.Paint==INDEX_NONE)
+        {
+            int32 Free=0;
+            while (Outlined.ContainsByPredicate([Free](const FOutlined& Other) { return Other.Paint==Free; })) { ++Free; }
+            if (!OutlinePaints.IsValidIndex(Free))
+            {
+                UMaterialInterface* Material=LoadObject<UMaterialInterface>(nullptr,LDHitVfx::OutlineMaterial,nullptr,LOAD_NoWarn|LOAD_Quiet);
+                if (!Material)
+                {
+                    bOutlineRefused=true;
+                    UE_LOG(LogLDNav, Error, TEXT("LD_BODY_OUTLINE_MATERIAL_MISSING %s; run ImportDemoArt.ps1 -Mode ImportVFX. Targets show no outline."),
+                        LDHitVfx::OutlineMaterial);
+                    ClearOutlines();
+                    return;
+                }
+                OutlinePaints.Add(UMaterialInstanceDynamic::Create(Material,this));
+                Free=OutlinePaints.Num()-1;
+            }
+            Each.Paint=Free;
+        }
+        UMaterialInstanceDynamic* Paint=OutlinePaints[Each.Paint];
+        const LDBodyOutline::FLook Look=LDBodyOutline::LookOf(Each.Track,Now);
+        Paint->SetVectorParameterValue(LDHitVfx::GlowParameter,Look.Glow);
+        Paint->SetScalarParameterValue(LDHitVfx::FadeParameter,Look.Line);
+        Paint->SetScalarParameterValue(LDHitVfx::FillParameter,Look.Fill);
+        Paint->SetScalarParameterValue(LDHitVfx::OutlineWidthParameter,
+            float(LDBodyOutline::WidthCm(FVector::Dist(Eye,Body->GetComponentLocation()),Fov,Width)));
+        Body->WearOutline(Paint);
+    }
+}
+
 void ULDNavigationComponent::UpdateLocalCamera(float Delta)
 {
     if (!Enabled() || !IsLocalOwner()) { return; }
     auto* PC=Controller();
     auto* Body=Cast<ALDCharacter>(PC->GetPawn());
+    ObserveSight(*PC);
+    UpdateDeliveryPull(*PC,Delta);
+    UpdateOutlines(*PC,Delta);
     // Dead in the running match, the owner's waiting camera keeps this same camera state over the static map:
     // it pans and zooms, never follows anyone and never moves a body (MOVEMENT_INPUT_AND_CAMERA camera).
     ACameraActor* DeathView=!Body && bCameraCentreKnown && PC->IsAwaitingRespawn()
         ? Cast<ACameraActor>(PC->GetViewTarget()) : nullptr;
+    UpdateDeathGlide(*PC,DeathView!=nullptr);
     if (!Body && !DeathView) { return; }
     if (Body && !bCameraInitialized) { CameraCentre=Body->GetActorLocation(); bCameraInitialized=bCameraCentreKnown=true; }
     if (PC->CanCameraCommand())
@@ -1481,5 +1666,6 @@ void ULDNavigationComponent::UpdateLocalCamera(float Delta)
     }
     // The applied zoom preference is the death camera's arm length; the next body starts from the same value.
     const float ArmLength=PC->Controls?PC->Controls->Zoom:GetDefault<ALDCharacter>()->CameraArm->TargetArmLength;
-    DeathView->SetActorTransform(ALDCharacter::DefaultArmCameraPose(CameraCentre,ArmLength));
+    const FVector Shown=Glide.IsRunning() ? FMath::Lerp(CameraCentre,Glide.AtCm,double(DeathGlideNow().Share)) : CameraCentre;
+    DeathView->SetActorTransform(ALDCharacter::DefaultArmCameraPose(Shown,ArmLength*DeliveryArm()));
 }

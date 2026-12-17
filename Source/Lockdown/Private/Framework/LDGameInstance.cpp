@@ -349,6 +349,7 @@ void ULDGameInstance::ReturnAfterFailure(UWorld* World, const FString& Error)
                 PC->ClearControls();
                 if (PC->ControlsUI && PC->ControlsUI->IsOpen()) { PC->ControlsUI->ForceClose(); }
                 if (PC->HUDUI) { PC->HUDUI->FreezeForWorldTeardown(); }
+                if (PC->RootUI) { PC->RootUI->FreezeForWorldTeardown(); }
                 if (ALDWorldViewRelay* Relay = PC->LocalView()) { Relay->FreezeForWorldTeardown(); }
             }
         }
@@ -405,6 +406,7 @@ ULDControlSettings* ULDGameInstance::GetLocalControlSettings()
             LocalControlSettings->bReduceCombatEffects = Loaded.RecoverablePreferences->bReduceCombatEffects;
             LocalControlSettings->bCameraShake = Loaded.RecoverablePreferences->bCameraShake;
             LocalControlSettings->bColorblindMode = Loaded.RecoverablePreferences->bColorblindMode;
+            LocalControlSettings->bFieldGuide = Loaded.RecoverablePreferences->bFieldGuide;
         }
         LocalControlSettings->RequireRecovery();
         LocalSettingsMessage += TEXT(" 当前按键只在本次运行有效，请到设置中确认恢复。");

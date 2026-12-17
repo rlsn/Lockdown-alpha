@@ -60,6 +60,7 @@ public:
     // 模拟持章冲圈 AI (authority): the loop of the current route (inactive outside the mode). Its runner is the field's last
     // dummy seat, a registered AI contender whose body walks through its own adapter's navigation entry.
     const FLDPracticeRunnerLoop& GetRunnerLoop() const { return RunnerLoop; }
+    const FLDPracticeCourse& GetCourse() const { return Course; }
     // The runner carrying the badge is a sandbox carrier: the final's 掏兜 and unheld stun reach him.
     virtual bool IsSandboxCarrier(const FGuid& Contender) const override;
     virtual void NoteSandboxStun(const FGuid& Contender) override;
@@ -75,6 +76,13 @@ private:
     // Ends the loop, sends the runner back to its seat and hides the ring and the badge.
     void EndRunner();
     void TickRunner();
+    // 练功场的地盘与交章圈: laid once when the field starts, near the first player's seat. A field without room for them keeps
+    // working without (LD_PRACTICE_COURSE_REFUSED).
+    void BeginCourse();
+    void TickCourse();
+    bool PlanCourse(double TurfRadiusCm, double DeliveryRadiusCm, FVector& OutTurf, FVector& OutDelivery, FString& Error) const;
+    FLDPracticeCourse Course;
+    FTimerHandle CourseTimer;
     bool PlanRunnerRoute(const FGuid& Runner, double RingRadiusCm, FVector& OutStart, FVector& OutRing, FName& OutSurface,
         FString& Error) const;
     // Walks the runner's living body to Goal through its controller's navigation (the same server entry the opponent AI uses);

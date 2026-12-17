@@ -708,6 +708,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
             AddRow(Tree,Content,TEXT("小地图朝向"),TEXT(""),Orientation);
             AddRow(Tree,Content,TEXT("色盲友好血条（红绿色弱）"),TEXT("己方蓝、敌方橙"),
                 MakeSwitch(TEXT("ToggleColorblind"),[this](){ChangePreference([](auto& S){S.bColorblindMode=!S.bColorblindMode;});}));
+            AddRow(Tree,Content,TEXT("野外指引"),TEXT("野外段显示目标行和脚下箭头"),
+                MakeSwitch(TEXT("ToggleFieldGuide"),[this](){ChangePreference([](auto& S){S.bFieldGuide=!S.bFieldGuide;});}));
             AddRow(Tree,Content,TEXT("首局引导"),TEXT(""),
                 SmallGhost(TEXT("重置首局引导"),TEXT("ResetFirstMatchGuide"),[this]()
                 {
@@ -887,6 +889,7 @@ void ULDControlsPanel::PopulatePreferences()
     if(ArtPerformanceRow){Show(ArtPerformanceRow,!UE_BUILD_SHIPPING&&PC->HUDUI&&!PC->HUDUI->IsFrozenForTeardown());}
     SetSwitch(TEXT("ToggleCameraShake"),Applied.bCameraShake);
     SetSwitch(TEXT("ToggleColorblind"),Applied.bColorblindMode);
+    SetSwitch(TEXT("ToggleFieldGuide"),Applied.FieldGuideShown());
     for(int32 Bus=0;Bus<int32(ELDAudioBus::Count);++Bus)
     {BusValues[Bus]->SetText(FText::FromString(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(100*Applied.BusVolume(ELDAudioBus(Bus))))));}
     ZoomValue->SetText(FText::FromString(FString::Printf(TEXT("%.1f 米"),Applied.Zoom/100.f)));
@@ -1099,8 +1102,8 @@ void ULDControlsPanel::AskReset()
         Scope=FString::Printf(TEXT("镜头距离 %.1f 米、边缘平移 %s、开局镜头跟随 %s、镜头平移速度 %.1f 米/秒。"),
             Defaults->Zoom/100.f,OnOff(Defaults->bEdgePan),OnOff(Defaults->bStartFollowing),Defaults->CameraPanCmPerSec/100.f);break;
     case ECategory::Interface:
-        Scope=FString::Printf(TEXT("战斗特效降低 %s、镜头震动 %s、色盲友好血条 %s、文字大小 %.0f%%、小地图朝向 %s、网络诊断 %s、FPS 显示 %s。"),
-            OnOff(Defaults->bReduceCombatEffects),OnOff(Defaults->bCameraShake),OnOff(Defaults->bColorblindMode),100*Defaults->TextScale,
+        Scope=FString::Printf(TEXT("战斗特效降低 %s、镜头震动 %s、色盲友好血条 %s、野外指引 %s、文字大小 %.0f%%、小地图朝向 %s、网络诊断 %s、FPS 显示 %s。"),
+            OnOff(Defaults->bReduceCombatEffects),OnOff(Defaults->bCameraShake),OnOff(Defaults->bColorblindMode),OnOff(Defaults->bFieldGuide),100*Defaults->TextScale,
             *ULDControlSettings::MinimapOrientationLabel(Defaults->MinimapOrientation),OnOff(Defaults->bShowNetworkDiagnostics),OnOff(Defaults->bShowFPS));break;
     case ECategory::Effects:
         Scope=TEXT("全部特效调参恢复试玩初值。");break;

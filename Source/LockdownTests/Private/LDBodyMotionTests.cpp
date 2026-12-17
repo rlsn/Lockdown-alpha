@@ -182,20 +182,21 @@ bool FLDBodyMotionTimelinesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A stale receipt still advances its watermark"), SeenReceipt==1400);
     LDHitFeel::FTuning Tuning;
     Tuning.StopSeconds=.06f;Tuning.CritStopSeconds=.1f;Tuning.KillStopSeconds=.16f;Tuning.BreakStopSeconds=.09f;
-    Tuning.KickCm=6.f;Tuning.KillKickScale=2.f;Tuning.SparkScale=1.4f;Tuning.CritSparkScale=2.2f;
+    Tuning.KickCm=6.f;Tuning.KillPushShare=.04f;Tuning.SparkScale=1.4f;Tuning.CritSparkScale=2.2f;
     const LDHitFeel::FConfirm Plain=LDHitFeel::ConfirmOf(Tuning,0), Crit=LDHitFeel::ConfirmOf(Tuning,LDObservation::Critical),
         Break=LDHitFeel::ConfirmOf(Tuning,LDObservation::ShieldBroken),
         Kill=LDHitFeel::ConfirmOf(Tuning,LDObservation::Critical|LDCombatCues::DealtLethal);
     TestTrue(TEXT("A critical hit holds, flares and kicks harder"),
         Plain.Tier==LDHitFeel::ETier::Normal && Plain.StopSeconds==.06f && Plain.KickCm==6.f
         && Crit.Tier==LDHitFeel::ETier::Critical && Crit.StopSeconds==.1f && Crit.SparkScale==2.2f && Crit.KickCm==9.f);
-    TestTrue(TEXT("A kill outweighs a critical hit and a broken shield sits between"),
-        Kill.Tier==LDHitFeel::ETier::Kill && Kill.StopSeconds==.16f && Kill.KickCm==12.f
+    TestTrue(TEXT("A kill outweighs a critical hit, pushes in instead of kicking, and a broken shield sits between"),
+        Kill.Tier==LDHitFeel::ETier::Kill && Kill.StopSeconds==.16f && Kill.KickCm==0.f && Kill.PushShare==.04f && Crit.PushShare==0.f
         && Break.Tier==LDHitFeel::ETier::ShieldBreak && Break.StopSeconds==.09f);
     // A supersonic skill flight's hit holds like a critical hit and kicks the camera twice the base (12 cm at 6 cm).
     const LDHitFeel::FConfirm Sonic=LDHitFeel::ConfirmOf(Tuning,0,true), SonicKill=LDHitFeel::ConfirmOf(Tuning,LDCombatCues::DealtLethal,true);
-    TestTrue(TEXT("A supersonic hit holds 100 ms and kicks 12 cm; a kill keeps its own longer hold"),
+    TestTrue(TEXT("A supersonic hit holds 100 ms and kicks 12 cm; a kill keeps its own longer hold and its push-in"),
         Sonic.StopSeconds==.1f && Sonic.SparkScale==2.2f && Sonic.KickCm==12.f && SonicKill.StopSeconds==.16f
+        && SonicKill.KickCm==0.f && SonicKill.PushShare==.04f
         && LDHitFeel::ConfirmOf(Tuning,0,false).KickCm==Plain.KickCm);
     // The 王牌·E unlock rite: a new match primes; the third slot opening plays once; the first E release after it kicks back
     // once; a Q release in between and a later E release do nothing.

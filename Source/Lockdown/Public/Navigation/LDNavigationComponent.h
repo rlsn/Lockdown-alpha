@@ -8,12 +8,17 @@
 #include "Navigation/LDPathSteering.h"
 #include "World/LDWorldQueryTypes.h"
 #include "Core/LDLog.h"
+#include "Character/LDCameraMotion.h"
+#include "Vision/LDSightMemory.h"
+#include "Character/LDBodyOutline.h"
 #include "LDNavigationComponent.generated.h"
 
 class ALDPlayerController;
 class ALDCharacter;
 class ALDGameMode;
 class ALDPointerFeedback;
+class ULDHumanoidVisualComponent;
+class UMaterialInstanceDynamic;
 class FLDDemoContentSnapshot;
 struct FLDAuthorityTargetSample;
 struct FLDWorldView;
@@ -82,6 +87,13 @@ public:
     // Called after movement/replay, immediately before the local camera is evaluated.
     void UpdateLocalCamera(float Delta);
     bool bFollowCamera=true,bEdgePan=true;
+    // The owner camera's arm length factor while the own delivery reads (LDCameraMotion::DeliveryFactor); 1 at rest.
+    float DeliveryArm() const {return LDCameraMotion::DeliveryFactor(DeliveryProgress);}
+    // What this player's own authorized frames last showed of the other contenders (the minimap's ghosts).
+    const LDSight::FMemory& SightMemory() const {return Sight;}
+    // The running glide to where the killer was last seen, and its state now; nothing is shown while it is not running.
+    const LDCameraMotion::FDeathGlide& DeathGlide() const {return Glide;}
+    LDCameraMotion::FGlide DeathGlideNow() const;
     bool IsFollowing() const {return bFollowing;}
     bool HasMoveOrder() const {return bLocalActive;}
     // Owning client: heartbeats sent so far by this controller (monotonic).
@@ -488,6 +500,32 @@ private:
     int32 PointIndex=0;
     FVector ActiveGoal=FVector::ZeroVector;
     FVector CameraCentre=FVector::ZeroVector;
+    // Local presentation around that centre (LDCameraMotion): the delivery's step back, the memory of what was seen and the
+    // glide after the own death. The glide only offsets the shown centre, so stopping or ending it leaves CameraCentre.
+    float DeliveryProgress=0.f;
+    LDSight::FMemory Sight;
+    // The outline of the enemy under the pointer and of the attack order's target (LDBodyOutline), at most three bodies while
+    // one of them still fades. A unit that left the view loses it at once.
+    struct FOutlined
+    {
+        LDBodyOutline::FTrack Track;
+        uint32 Epoch = 0;
+        TWeakObjectPtr<const ULDHumanoidVisualComponent> Body;
+        int32 Paint = INDEX_NONE;
+    };
+    TArray<FOutlined> Outlined;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> OutlinePaints;
+    bool bOutlineRefused = false;
+    void UpdateOutlines(const ALDPlayerController& PC, float Delta);
+    void ClearOutlines();
+    LDCameraMotion::FDeathGlide Glide;
+    double DeathSeenAt=-1.;
+    float GlideZoom=0.f;
+    void ObserveSight(const ALDPlayerController& PC);
+    void UpdateDeliveryPull(const ALDPlayerController& PC,float Delta);
+    void UpdateDeathGlide(const ALDPlayerController& PC,bool bDeathView);
+    // Player camera input ends the glide where the camera stands now.
+    void TakeOverGlide();
     float AcceptanceRadius=float(GoalAcceptanceCm),ActiveAcceptance=float(GoalAcceptanceCm);
     double LastHeartbeatSent=-1000,LastProgress=0,BestProgress=0,LocalSentAt=0;
     TWeakObjectPtr<ALDCharacter> LastPawn;
