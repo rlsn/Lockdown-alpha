@@ -6,6 +6,7 @@
 #include "Styling/CoreStyle.h"
 #include "UI/LDBroadcastPaint.h"
 #include "UI/LDBroadcastStyle.h"
+#include "UI/LDFxPaint.h"
 #include "UI/LDHUDStyle.h"
 
 namespace
@@ -301,6 +302,23 @@ void LDUIPaint::InnerHalo(FSlateWindowElementList& Elements,int32 Layer,const FG
     Mesh.Draw(Elements,Layer,PaintHandle(nullptr));
 }
 
+void LDUIPaint::Vignette(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,const FVector2D& Size,const FLinearColor& Color)
+{
+    if(Color.A<=0.f||Size.X<=0.||Size.Y<=0.){return;}
+    // Ellipses that pass the screen's corners at 1; the part beyond the edges falls outside the window.
+    constexpr float Steps[]={.56f,.70f,.82f,1.04f};
+    constexpr float Alphas[]={0.f,.14f,.42f,1.f};
+    const auto Oval=[&Size](float Step)
+    {
+        const FVector2D Half(Size.X*.72*Step,Size.Y*.66*Step);
+        return Ring(EShape::Circle,FBox2D(Size*.5-Half,Size*.5+Half),0.f);
+    };
+    FPaintMesh Mesh;Mesh.Transform=&Geometry.GetAccumulatedRenderTransform();
+    for(int32 Index=0;Index+1<int32(UE_ARRAY_COUNT(Steps));++Index)
+    {PaintBand(Mesh,Oval(Steps[Index]),Color.CopyWithNewOpacity(Color.A*Alphas[Index]),Oval(Steps[Index+1]),Color.CopyWithNewOpacity(Color.A*Alphas[Index+1]));}
+    Mesh.Draw(Elements,Layer,PaintHandle(nullptr));
+}
+
 void LDUIPaint::Picture(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,UTexture2D* Texture,const FLinearColor& Tint)
 {
     PicturePolygon(Elements,Layer,Geometry,Ring(Shape,Box,Radius),Box,Texture,Tint);
@@ -398,6 +416,16 @@ void LDUIPaint::Button(FSlateWindowElementList& Elements,int32 Layer,const FGeom
     const FBox2D Face=bDown?Box.ShiftBy(FVector2D(2.,2.)):Box;
     // Keyboard focus: a white ring just outside the face, so it never covers the face's own hover or press rule.
     if(State.bEnabled&&State.bFocused){Edge(Elements,Layer+1,Geometry,EShape::Rounded,Box.ExpandBy(4.),0.f,LDBroadcast::White.CopyWithNewOpacity(Opacity),2.f);}
+    // Pressed, the face leaves its own dark bed behind; hovered, one band of light crosses it.
+    if(bDown&&Look!=EButton::Key&&Look!=EButton::TagOn&&Look!=EButton::Ghost)
+    {Polygon(Elements,Layer,Geometry,InnerSlab(Box),FFill::Solid(LDBroadcast::Ink),Opacity*.8f);}
+    const auto Glint=[&](const FLinearColor& Ink)
+    {
+        if(!bHot||bDown){return;}
+        // InnerSlab keeps its lean inside the box; the painted band leans about its middle.
+        const double Half=LDBroadcastPaint::Lean(float(Face.GetSize().Y))*.5;
+        LDFx::Sheen(FContext(Elements,Layer+1,Geometry,Opacity),Layer+1,FBox2D(Face.Min+FVector2D(Half,0.),Face.Max-FVector2D(Half,0.)),State.HoverAge,Ink,.34,true);
+    };
     const auto Slab=[&](const FLinearColor& Fill,int32 At)
     {Polygon(Elements,At,Geometry,InnerSlab(Face),FFill::Solid(Fill),Opacity);};
     const auto Ruled=[&](const FLinearColor& Fill,const FLinearColor& Rule,float Width)
@@ -413,11 +441,13 @@ void LDUIPaint::Button(FSlateWindowElementList& Elements,int32 Layer,const FGeom
     {
         // On air: the one orange slab (what you can do now); hover lifts it to white, a press dips it to a deep orange.
         Slab(bDown?Accent*FLinearColor(.62f,.62f,.62f,1.f):bHot?LDBroadcast::White:Accent,Layer);
+        Glint(Accent.CopyWithNewOpacity(.75f));
         return;
     }
     case EButton::White:
     {
         Slab(bDown?LDBroadcast::Grey:bHot?LDBroadcast::Orange:LDBroadcast::White,Layer);
+        Glint(LDBroadcast::White.CopyWithNewOpacity(.6f));
         return;
     }
     case EButton::Key:
@@ -439,7 +469,7 @@ void LDUIPaint::Button(FSlateWindowElementList& Elements,int32 Layer,const FGeom
     default:
     {
         // The plain command: a panel slab; hovering draws the 2 px white rule, a press darkens it to ink inside an orange rule.
-        if(bHot&&!bDown){Ruled(LDBroadcast::Raised,LDBroadcast::White,LDBroadcast::RuleWidth);return;}
+        if(bHot&&!bDown){Ruled(LDBroadcast::Raised,LDBroadcast::White,LDBroadcast::RuleWidth);Glint(LDBroadcast::White.CopyWithNewOpacity(.28f));return;}
         if(bDown){Ruled(LDBroadcast::Ink,Accent,LDBroadcast::RuleWidth);return;}
         Slab(LDBroadcast::Panel,Layer);
         return;

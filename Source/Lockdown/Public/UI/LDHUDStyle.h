@@ -192,6 +192,10 @@ namespace LDHUDStyle
     constexpr double MotionHover=.08;
     constexpr double MotionSnap=.10;
     constexpr double MotionInstallLand=.16;
+    // A page, panel or card entering and leaving (LDMotion), and a short knock that answers an event.
+    constexpr double MotionEnter=.16;
+    constexpr double MotionLeave=.11;
+    constexpr double MotionPulse=.22;
     constexpr float HoverScale=1.04f;
     constexpr float PressScale=.97f;
     constexpr float ReadyPopScale=1.08f;

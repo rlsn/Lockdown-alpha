@@ -6,6 +6,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SLeafWidget.h"
+#include "UI/LDBroadcastStyle.h"
 
 namespace
 {
@@ -81,11 +82,12 @@ void CursorBand(FSlateWindowElementList& Elements,int32 Layer,const FSlateResour
 class SLDCursorArrow final : public SLeafWidget
 {
 public:
-    SLATE_BEGIN_ARGS(SLDCursorArrow):_Glow(FLinearColor::Transparent){}
+    SLATE_BEGIN_ARGS(SLDCursorArrow):_Glow(FLinearColor::Transparent),_Face(CursorFace){}
         // Transparent draws no glow.
         SLATE_ARGUMENT(FLinearColor,Glow)
+        SLATE_ARGUMENT(FLinearColor,Face)
     SLATE_END_ARGS()
-    void Construct(const FArguments& Args){Glow=Args._Glow;}
+    void Construct(const FArguments& Args){Glow=Args._Glow;Face=Args._Face;}
     virtual FVector2D ComputeDesiredSize(float) const override{return FVector2D(2.f*CursorHalf,2.f*CursorHalf);}
     virtual int32 OnPaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Culling,FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool bParentEnabled) const override
     {
@@ -101,7 +103,7 @@ public:
         {CursorBand(Elements,Layer,White,ToWindow,Corners,CursorEdgeWidth*Unit,(CursorEdgeWidth+CursorGlowWidth)*Unit,Glow.CopyWithNewOpacity(.9f),Glow.CopyWithNewOpacity(0.f));}
         // The face: two triangles of the notched outline (tip-bottom-notch and tip-notch-right).
         TArray<FSlateVertex> Verts;
-        for(const FVector2f& Corner:Corners){Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow,Corner,FVector2f(0.f,0.f),CursorFace.ToFColor(true)));}
+        for(const FVector2f& Corner:Corners){Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow,Corner,FVector2f(0.f,0.f),Face.ToFColor(true)));}
         const TArray<SlateIndex> Indices={0,1,2,0,2,3};
         FSlateDrawElement::MakeCustomVerts(Elements,Layer+1,White,Verts,Indices,nullptr,0,0);
         // The dark outline as a solid band, so its corners are as full as its sides. A mesh has no anti-aliasing of its own:
@@ -116,6 +118,7 @@ public:
     }
 private:
     FLinearColor Glow=FLinearColor::Transparent;
+    FLinearColor Face=CursorFace;
 };
 
 // #329 §4.3: 4-state semantic cursors (2: crimson war-sword #FF4757, 3: cyan-gold / crimson-gold crosshair #38BDF8, 4: grey-red blocked X).
@@ -215,6 +218,16 @@ void LDCursor::Install(UGameViewportClient& Viewport)
         {Viewport.SetHardwareCursor(Cursor,MenuArrow,HotSpot);}
 #endif
     }
+    // Over something that can be pressed the arrow takes the orange edge of what can act now; held down, its face fills.
+    Viewport.SetSoftwareCursorWidget(EMouseCursor::Hand,TSharedPtr<SWidget>(SNew(SLDCursorArrow).Glow(LDBroadcast::Orange)));
+    Viewport.SetSoftwareCursorWidget(EMouseCursor::GrabHandClosed,TSharedPtr<SWidget>(SNew(SLDCursorArrow).Glow(LDBroadcast::Orange).Face(LDBroadcast::Orange)));
+#if PLATFORM_WINDOWS
+    if(bHasMenuArrow)
+    {
+        Viewport.SetHardwareCursor(EMouseCursor::Hand,TEXT("Lockdown/Cursors/MenuArrowHot"),HotSpot);
+        Viewport.SetHardwareCursor(EMouseCursor::GrabHandClosed,TEXT("Lockdown/Cursors/MenuArrowDown"),HotSpot);
+    }
+#endif
     const FLinearColor SwordRed=FLinearColor::FromSRGBColor(FColor(0xFF,0x47,0x57));
     const FLinearColor SwordEdge=FLinearColor::FromSRGBColor(FColor(0xFF,0xD1,0x66));
     const FLinearColor CastCyan=FLinearColor::FromSRGBColor(FColor(0x38,0xBD,0xF8));

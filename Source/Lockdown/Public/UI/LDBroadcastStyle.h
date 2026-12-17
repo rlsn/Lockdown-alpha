@@ -3,7 +3,8 @@
 
 // Presentation design system of the "on air" direction: the match is framed as a street-ball broadcast. Black and white
 // carry everything; one ball orange marks "me" and "can act now"; live red marks danger only. Shapes are 12 degree
-// parallelogram bars and square blocks with 2 px white rules; no rounded corners, soft shadows or glow on HUD chrome.
+// parallelogram bars and square blocks with 2 px white rules; no rounded corners or soft shadows on HUD chrome. Light on it
+// (LDFxPaint: a bar's finish, a burst, a sheen) always answers a game event or state and is never decoration.
 // The build ring (ULDWorkshop) keeps its approved street-paint card materials and may use Gold for legendary, milestone and
 // selection highlights; every other interface uses these tokens. Combat colours that already have meaning in LDHUDStyle
 // (own/enemy health, shield, momentum) stay there.

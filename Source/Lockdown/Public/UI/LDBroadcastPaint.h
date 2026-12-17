@@ -55,6 +55,12 @@ namespace LDBroadcastPaint
         float Notch=-1.f;
         FLinearColor NotchInk=FLinearColor::White;
         bool bLean=true;
+        // Local seconds for the fill's finish (LDFx::Gloss); negative paints the plain fill.
+        double Time=-1.;
+        // A gain on its way: a pale run from the fill up to here (<0 = none).
+        float Lead=-1.f;
+        // Seconds since the last loss: the fill's end lights up where it was cut (<0 = none).
+        double CutAge=-1.;
     };
     LOCKDOWN_API void Bar(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,const FBar& Bar);
     // The fraction of Box's width at which Fraction of a leaning bar's fill ends (for anchoring marks on it).

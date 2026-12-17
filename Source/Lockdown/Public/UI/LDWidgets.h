@@ -100,6 +100,10 @@ protected:
     virtual UWidget* HitArea() const {return FocusScope();}
     void ScaleNewText(UTextBlock* Label) const;
     float AppliedTextScale=1.f;
+    // The focus outline glides from control to control: what it stands on, where it set off from and when.
+    mutable TWeakObjectPtr<const UWidget> RingOn;
+    mutable FBox2D RingFrom=FBox2D(ForceInit),RingLast=FBox2D(ForceInit);
+    mutable double RingAt=0.,RingSeenAt=-1.;
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& G,const FKeyEvent& E) override;
     virtual int32 NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlateRect& C,FSlateWindowElementList& E,int32 L,const FWidgetStyle& S,bool Enabled) const override;
 };
@@ -114,6 +118,8 @@ namespace LDWidgets
     LOCKDOWN_API ULDCommandButton* Button(UWidgetTree* Tree,const FString& Value,TFunction<void()> Callback,bool World=false,FName Name=NAME_None);
     // Native ScaleToFit normalizes measurement before scaling; never enlarge the content.
     LOCKDOWN_API UScaleBox* Fit(UWidgetTree* Tree,UWidget* Content);
+    // The interface's own tooltip card (the engine's plain box is never shown); empty text takes it away.
+    LOCKDOWN_API void SetTip(UWidget* Widget,const FString& Value);
     // Plays an interface cue through the game instance's audio subsystem (quietly nothing before it is ready).
     LOCKDOWN_API void PlayCue(const UObject* Context,ELDAudioCue Cue);
 }
