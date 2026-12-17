@@ -3,6 +3,7 @@
 #include "UI/LDHUDStyle.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIIcons.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDWidgets.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Framework/LDPlayerController.h"
@@ -33,11 +34,11 @@ constexpr double StatCoalesceSeconds=.12;
 constexpr double StatAwaitTimeout=5.;
 const FLinearColor StatFill(.02f,.03f,.05f,.9f);
 const FLinearColor StatEdge(1,1,1,.18f);
-const FLinearColor StatPlusFill(FColor(0xFF,0xC8,0x3D));
-const FLinearColor StatPlusHover(FColor(0xFF,0xD8,0x66));
-const FLinearColor StatPlusPress(FColor(0xE6,0xAE,0x2A));
+const FLinearColor StatPlusFill=LDInk::PromptGold;
+const FLinearColor StatPlusHover=LDInk::PromptGoldHot;
+const FLinearColor StatPlusPress=LDInk::PromptGoldDown;
 const FLinearColor StatPlusIdle(.16f,.17f,.19f);
-const FLinearColor StatPlusInk(FColor(0x1A,0x13,0x00));
+const FLinearColor StatPlusInk=LDInk::PromptGoldWords;
 
 FSlateRoundedBoxBrush StatRound(float Radius,const FLinearColor& Edge,float Width)
 {FSlateRoundedBoxBrush Brush(FLinearColor::White,Radius,Edge,Width);Brush.OutlineSettings.bUseBrushTransparency=true;return Brush;}
@@ -323,6 +324,13 @@ int32 ULDStatBar::ResolveRefundStep(int32 Index) const
     return LDStatSteps::ModifierStep(Mods.IsShiftDown(),Current);
 }
 
+void ULDStatBar::TellNoResult(const FString& Why) const
+{
+    if(!Notify){return;}
+    Notify(PendingPrefix()+Why);
+    LDWidgets::PlayCue(this,ELDAudioCue::UIReject);
+}
+
 void ULDStatBar::TellRefusal(const FString& Text) const
 {
     if(NotifyRefusal){NotifyRefusal(Text);}else if(Notify){Notify(Text);}
@@ -598,10 +606,10 @@ void ULDStatBar::HandleSubmit(const FLDSubmitResult& Result)
     case ELDAdmissionStatus::Final:
         if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);return;}
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(PendingPrefix()+TEXT("请求已结束。"));}
+        TellNoResult(TEXT("请求已结束。"));
         return;
     default:
-        if(Notify){Notify(PendingPrefix()+TEXT("无法识别服务器的答复。"));}
+        TellNoResult(TEXT("无法识别服务器的答复。"));
         return;
     }
 }
@@ -615,17 +623,17 @@ void ULDStatBar::HandleReceipt(const FLDBuildReceiptQueryResult& Result)
     case ELDReceiptLookup::Final:
         if(Result.bHasReceipt){ShowFinal(Result.Receipt);return;}
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(PendingPrefix()+TEXT("回执缺少结果。"));}
+        TellNoResult(TEXT("回执缺少结果。"));
         return;
     case ELDReceiptLookup::ReceiptExpired:
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(PendingPrefix()+TEXT("回执已过期。"));}
+        TellNoResult(TEXT("回执已过期。"));
         return;
     case ELDReceiptLookup::NotFound:
-        if(Notify){Notify(PendingPrefix()+TEXT("服务器没有找到这次请求。"));}
+        TellNoResult(TEXT("服务器没有找到这次请求。"));
         return;
     default:
-        if(Notify){Notify(PendingPrefix()+TEXT("回执查询无效。"));}
+        TellNoResult(TEXT("回执查询无效。"));
         return;
     }
 }

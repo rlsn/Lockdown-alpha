@@ -205,6 +205,8 @@ private:
         TArray<FBox2D> Batches;
         FBox2D PageBar=FBox2D(ForceInit);
         float BodyTop=0.f;
+        // 属性: the attributes' five-sided shape under the legend (empty: no room for it).
+        FBox2D Shape=FBox2D(ForceInit);
         // A block's card strip: up to two groups (element and build cards, or the body's passives), each its label's left
         // edge, copies and +N chip; the rule between them; the previewed card's place (empty: none).
         struct FStrip
@@ -561,6 +563,9 @@ private:
     struct FRowRolls{LDWorkshop::FFigureRoll Cost,Cooldown,Windup;};
     mutable TArray<FRowRolls> RowRolls;
     mutable TArray<LDWorkshop::FFigureRoll> SheetRolls;
+    // The shape's corners now and with the previewed points, each on its way to its value.
+    mutable LDTween::FFollow ShapeNow[5],ShapeNext[5];
+    void PaintStatShape(LDRingPaint::FPainter& P,const LDHUD::FStatSheet* Preview) const;
     mutable bool bSheetWaited=false;
     mutable double SheetAt=-1.;
     // The stat (design order) the pointed or held card gives a point of; INDEX_NONE: none.

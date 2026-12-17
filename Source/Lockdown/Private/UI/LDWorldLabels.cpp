@@ -1,4 +1,5 @@
 #include "UI/LDWorldLabels.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDWorkshop.h"
 #include "UI/LDWorldProject.h"
 #include "UI/LDTerms.h"
@@ -92,24 +93,24 @@ FVector2f WorldBarDimensions(const LDWorldLabels::FLabel& Label)
     return FVector2f(CampLowHighWidth,CampLowHighHeight);
 }
 
-const FLinearColor WorldOuterRim=FLinearColor(FColor(0x0A,0x0C,0x10)).CopyWithNewOpacity(.95f);
-const FLinearColor WorldMajorTickInk=FLinearColor(FColor(0x08,0x0A,0x0D));
+const FLinearColor WorldOuterRim=LDInk::OuterRim.CopyWithNewOpacity(.95f);
+const FLinearColor WorldMajorTickInk=LDInk::TickInk;
 // The bars take the colour roles of LDHUDStyle: the own bar green (live red when low), a rival's red whether or not it
 // is the current target (the target takes a white frame), a camp member's dark red. White is only the brief damage trail
 // behind a bar's real health.
-const FLinearColor WorldBossFrameInk=FLinearColor(FColor(0xD9,0x77,0x06));
+const FLinearColor WorldBossFrameInk=LDInk::BossFrame;
 // The Boss's name keeps its own red; camp names are white (their badge carries the own verdict).
 const FLinearColor WorldBossNameInk(1.f,.30f,.22f);
 // 免疫 / 抵抗 beside a bar: a pale blue chip with dark letters.
-const FLinearColor WorldBodyTagFill=FLinearColor(FColor(0xBF,0xE3,0xFF));
+const FLinearColor WorldBodyTagFill=LDInk::BodyTag;
 // 吨位碾压's 重锤 beside a bar the own health share presses (only the holder sees it): a heavy amber chip, dark letters.
-const FLinearColor WorldHammerTagFill=FLinearColor(FColor(0xF2,0xA6,0x3B));
+const FLinearColor WorldHammerTagFill=LDInk::HammerTag;
 const TCHAR* const WorldHammerTagWord=TEXT("重锤");
-const FLinearColor WorldHealFlashInk=FLinearColor(FColor(0x86,0xEF,0xAC));
+const FLinearColor WorldHealFlashInk=LDInk::HealFlash;
 // C-12: the own body is locked by a unit skill in its windup.
-const FLinearColor WorldIncomingLockInk=FLinearColor(1.f,.2f,.12f);
-const FLinearColor WorldCCBarFill=FLinearColor(FColor(0xF8,0xFA,0xFC));
-const FLinearColor WorldLevelBadgeFill=FLinearColor(FColor(0x16,0x18,0x1E));
+const FLinearColor WorldIncomingLockInk=LDInk::IncomingLock;
+const FLinearColor WorldCCBarFill=LDInk::CCBarWhite;
+const FLinearColor WorldLevelBadgeFill=LDInk::BadgeGround;
 
 bool WorldIsHardCC(uint8 StatusId,const TCHAR*& OutShortName)
 {
@@ -128,11 +129,11 @@ bool WorldIsElementDisc(uint8 StatusId,const TCHAR*& OutGlyph,FLinearColor& OutC
 {
     switch(static_cast<ELDDemoStatusId>(StatusId))
     {
-    case ELDDemoStatusId::Wet:         OutGlyph=TEXT("湿"); OutColor=FLinearColor(FColor(0x38,0xBD,0xF8)); return true;
-    case ELDDemoStatusId::Electrified: OutGlyph=TEXT("电"); OutColor=FLinearColor(FColor(0xC0,0x84,0xFC)); return true;
-    case ELDDemoStatusId::Burn:        OutGlyph=TEXT("烫"); OutColor=FLinearColor(FColor(0xFB,0x92,0x3C)); return true;
-    case ELDDemoStatusId::Chilled:     OutGlyph=TEXT("寒"); OutColor=FLinearColor(FColor(0x67,0xE8,0xF9)); return true;
-    case ELDDemoStatusId::Rotten:      OutGlyph=TEXT("馊"); OutColor=FLinearColor(FColor(0x84,0xCC,0x16)); return true;
+    case ELDDemoStatusId::Wet:         OutGlyph=TEXT("湿"); OutColor=LDInk::ToneBlue; return true;
+    case ELDDemoStatusId::Electrified: OutGlyph=TEXT("电"); OutColor=LDInk::MarkElectrified; return true;
+    case ELDDemoStatusId::Burn:        OutGlyph=TEXT("烫"); OutColor=LDInk::MarkBurn; return true;
+    case ELDDemoStatusId::Chilled:     OutGlyph=TEXT("寒"); OutColor=LDInk::MarkChilled; return true;
+    case ELDDemoStatusId::Rotten:      OutGlyph=TEXT("馊"); OutColor=LDInk::MarkRotten; return true;
     default: OutGlyph=nullptr; return false;
     }
 }
@@ -245,8 +246,8 @@ FLinearColor LDWorldLabels::ToneEdge(EStatusTone Tone,bool bColorblind)
     switch(Tone)
     {
     case EStatusTone::Control: return WorldCCBarFill;
-    case EStatusTone::Hurts: return bColorblind?FLinearColor(1.f,.52f,.10f):LDHUDStyle::StatusNegative;
-    case EStatusTone::Helps: return bColorblind?FLinearColor(.25f,.68f,1.f):LDHUDStyle::StatusPositive;
+    case EStatusTone::Hurts: return bColorblind?LDInk::HurtsColorblind:LDHUDStyle::StatusNegative;
+    case EStatusTone::Helps: return bColorblind?LDInk::HelpsColorblind:LDHUDStyle::StatusPositive;
     case EStatusTone::Milestone: return LDBroadcast::Gold;
     default: return LDBroadcast::Grey;
     }
@@ -942,7 +943,7 @@ namespace
             // This is a targeted strike. A short chevron shows the windup's direction without advertising an area hit.
             const FVector Feet = Tell.Feet + FVector(0, 0, 3);
             const float Opacity = .58f + .37f * Tell.Progress;
-            const FLinearColor Color = (bOwn ? FLinearColor(1.f, .79f, .47f) : FLinearColor(1.f, .39f, .26f)).CopyWithNewOpacity(Opacity);
+            const FLinearColor Color = (bOwn ? LDInk::GroundOwn : LDInk::GroundEnemy).CopyWithNewOpacity(Opacity);
             const FVector Side(-Tell.Forward.Y, Tell.Forward.X, 0.);
             const FVector Root = Feet + Tell.Forward * 65.;
             const FVector Arrow[] = {Root - Side * 27., Root + Tell.Forward * 28., Root + Side * 27.};
@@ -1011,7 +1012,7 @@ namespace
         }
         if (Tell.bCommit && !bHeavy)
         {
-            Ink.Arc(Feet, 150., 0., UE_DOUBLE_PI, FLinearColor(1.f, .38f, .04f, Opacity), 2.6f, !bOwn);
+            Ink.Arc(Feet, 150., 0., UE_DOUBLE_PI, LDInk::GroundArc.CopyWithNewOpacity(Opacity), 2.6f, !bOwn);
         }
     }
 
@@ -1025,7 +1026,7 @@ namespace
         Color.A = Remaining > 0. ? .92f : .80f;
         if (Remaining > 0.)
         {
-            Color = FMath::Lerp(Color, FLinearColor(1.f, .84f, .62f, .98f), float(.18 + .46 * (1. - TimeLeft)));
+            Color = FMath::Lerp(Color, LDInk::GroundFlash, float(.18 + .46 * (1. - TimeLeft)));
         }
         const bool bClipToSight = !Effect.bOwn;
         const float Thickness = Remaining > 0. ? 2.3f : 1.75f;
@@ -1100,7 +1101,7 @@ namespace
             FVector Floor;
             if (LDCreationGround::GroundNear(*OwnBody->GetWorld(), Feet, Floor)) { Feet.Z = Floor.Z; }
             const FLinearColor Roster = ULDHumanoidVisualComponent::ContenderTint(OwnBody->PresentationKey);
-            const FLinearColor Tint = FMath::Lerp(Roster, FLinearColor(.68f, .76f, .88f), .28f).CopyWithNewOpacity(.91f);
+            const FLinearColor Tint = FMath::Lerp(Roster, LDInk::RosterWash, .28f).CopyWithNewOpacity(.91f);
             Ink.Ring({Feet + FVector(0, 0, 2), 62., Tint, 2.f, true});
         }
         if (const ALDPointerFeedback* Pointer = PC.Navigation ? PC.Navigation->PointerFeedback() : nullptr)
@@ -1310,13 +1311,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         {
             if(Tick.bMajor)
             {
-                Box(5,FVector2f(X0+Tick.X-1.5f,BarTop),FVector2f(.5f,BarH),FLinearColor(1.f,1.f,1.f,.22f));
+                Box(5,FVector2f(X0+Tick.X-1.5f,BarTop),FVector2f(.5f,BarH),LDInk::Light(.22f));
                 Box(5,FVector2f(X0+Tick.X-1.f,BarTop),FVector2f(2.f,BarH),WorldMajorTickInk);
-                Box(5,FVector2f(X0+Tick.X+1.f,BarTop),FVector2f(.5f,BarH),FLinearColor(1.f,1.f,1.f,.22f));
+                Box(5,FVector2f(X0+Tick.X+1.f,BarTop),FVector2f(.5f,BarH),LDInk::Light(.22f));
             }
             else
             {
-                Box(5,FVector2f(X0+Tick.X-.5f,BarTop),FVector2f(1.f,BarH*.5f),FLinearColor(0.f,0.f,0.f,.55f));
+                Box(5,FVector2f(X0+Tick.X-.5f,BarTop),FVector2f(1.f,BarH*.5f),LDInk::Shade(.55f));
             }
         }
         LDFx::Cut(Fx(),Base+6,BarBox,HPFrac,UiNow-Trail.LastDamagedAtSec);
@@ -1423,7 +1424,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         {
             const float Rim=Tone==ETone::Control?2.f:1.f;
             Box(1,At-FVector2f(Rim,Rim),FVector2f(Side+2.f*Rim,Side+2.f*Rim),Edge);
-            Box(2,At,FVector2f(Side,Side),FLinearColor(.02f,.03f,.05f,.92f));
+            Box(2,At,FVector2f(Side,Side),LDInk::WorldChip);
             if(!StatId.IsNone())
             {
                 LDRingPaint::FPainter Painter(E,*Pen,Base+3);
@@ -1447,7 +1448,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         }
         if(Remaining>=0.f&&bElement)
         {
-            Box(4,FVector2f(At.X,At.Y+Side-2.f),FVector2f(Side,2.f),FLinearColor(0.f,0.f,0.f,.7f));
+            Box(4,FVector2f(At.X,At.Y+Side-2.f),FVector2f(Side,2.f),LDInk::Shade(.7f));
             if(Remaining>0.f){Box(5,FVector2f(At.X,At.Y+Side-2.f),FVector2f(Side*FMath::Clamp(Remaining,0.f,1.f),2.f),ElementInk);}
         }
         else if(Remaining>=0.f&&Remaining<1.f)
@@ -1469,7 +1470,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const float Corner=UE_PI*.25f+UE_HALF_PI*FMath::FloorToFloat((From+.001f)/UE_HALF_PI);
                 if(Corner>From&&Corner<To){Wedge.Add(FVector2D(EdgeAt(Corner)));}
                 Wedge.Add(FVector2D(EdgeAt(To)));
-                LDUIPaint::Polygon(E,Base+4,*Pen,Wedge,LDUIPaint::FFill::Solid(Faded(FLinearColor(.024f,.031f,.043f,.78f))));
+                LDUIPaint::Polygon(E,Base+4,*Pen,Wedge,LDUIPaint::FFill::Solid(Faded(LDInk::StackGround)));
             }
         }
     };
@@ -1539,7 +1540,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const float X=float(Screen.X)*ToLocalX;
             float Bottom=float(Screen.Y)*ToLocalY;
             if (Culled(X,Bottom)) { continue; }
-            ChipLine(TEXT("陷阱"),WorldLabelFont(TEXT("Bold"),LDHUDStyle::TypeSmall,TextScale),FLinearColor(.02f,.03f,.05f,.92f),FLinearColor(1.f,.72f,.28f),X,Bottom);
+            ChipLine(TEXT("陷阱"),WorldLabelFont(TEXT("Bold"),LDHUDStyle::TypeSmall,TextScale),LDInk::WorldChip,LDInk::TrapWords,X,Bottom);
         }
     }
     TArray<FSlateRect> Placed;
@@ -1550,9 +1551,9 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     const bool bHasServerMs=PC->ReadDemoAuthorityTimeMs(NowServerMs);
     const double FrameServerSec=Frame?Frame->SampledAtServerSec:(bHasServerMs?double(NowServerMs)/1000.:0.);
 
-    const FLinearColor OwnSilhouetteTint=FLinearColor(FColor(0x7D,0xD3,0xFC));
-    const FLinearColor EnemySilhouetteTint=FLinearColor(FColor(0xF8,0x71,0x71));
-    const FLinearColor HoverHighlightTint=FLinearColor(FColor(0xFF,0x4D,0x4F)).CopyWithNewOpacity(.92f);
+    const FLinearColor OwnSilhouetteTint=LDInk::MakeupSky;
+    const FLinearColor EnemySilhouetteTint=LDInk::EnemySilhouette;
+    const FLinearColor HoverHighlightTint=LDInk::HoverRed.CopyWithNewOpacity(.92f);
     const bool bHasCamera=PC->PlayerCameraManager!=nullptr;
     const FVector CamLocation=bHasCamera?PC->PlayerCameraManager->GetCameraLocation():FVector::ZeroVector;
     const FVector CamRight=bHasCamera?FRotationMatrix(PC->PlayerCameraManager->GetCameraRotation()).GetScaledAxis(EAxis::Y):FVector(1.,0.,0.);
@@ -1735,6 +1736,21 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const FLDProgressionView* OwnProgression=PC->ReadOwnProgression();
                 const uint8 OwnLevel=OwnProgression&&OwnProgression->bValid?OwnProgression->Level:0;
                 const float PlateLeft=DrawLevelBadge(BarLeft,BarTop,TotalInnerH,Seat,OwnLevel);
+                // A level just gained: two orange rings leave the badge.
+                const double LevelNow=FPlatformTime::Seconds();
+                if(OwnLevelMatch!=Own.Match){OwnLevelMatch=Own.Match;OwnLevelSeen=0;OwnLevelAt=-1.;}
+                if(OwnLevel>0)
+                {
+                    if(OwnLevelSeen>0&&OwnLevel>OwnLevelSeen){OwnLevelAt=LevelNow;}
+                    OwnLevelSeen=OwnLevel;
+                }
+                if(OwnLevelAt>=0.&&LevelNow-OwnLevelAt<.8)
+                {
+                    const FVector2D Heart(PlateLeft+LevelRadius*.866f,BarTop+TotalInnerH*.5f);
+                    const FBox2D Badge(Heart-FVector2D(LevelRadius),Heart+FVector2D(LevelRadius));
+                    const LDUIPaint::FContext Rings(E,Base+6,G);
+                    for(const double Late:{0.,.16}){LDFx::Burst(Rings,Base+6,Badge,LDBroadcast::Orange,LevelNow-OwnLevelAt-Late,2.8f,.56,4.f,true);}
+                }
                 ReachLeft=FMath::Min(ReachLeft,PlateLeft);
                 ReachTop=FMath::Min(ReachTop,FMath::Min(BarTop-3.f,BarTop+TotalInnerH*.5f-LevelRadius-1.f));
                 ReachBottom=FMath::Max(ReachBottom,BarTop+TotalInnerH*.5f+LevelRadius);
@@ -1833,7 +1849,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             {
                 const float NoticeHalf=LDRingPaint::MeasureKept(OwnNotice,StatusFont).X*.5f+4.f;
                 float NoticeBottom=ReachTop-WorldRowGap;
-                ChipLine(OwnNotice,StatusFont,FLinearColor(.02f,.03f,.05f,.92f),LDHUDStyle::TextSecondary,OwnX,NoticeBottom);
+                ChipLine(OwnNotice,StatusFont,LDInk::WorldChip,LDHUDStyle::TextSecondary,OwnX,NoticeBottom);
                 ReachTop=NoticeBottom;ReachLeft=FMath::Min(ReachLeft,OwnX-NoticeHalf);ReachRight=FMath::Max(ReachRight,OwnX+NoticeHalf);
             }
             PaintLeaving(OwnMarkTrack,OwnAnchor);
@@ -1847,7 +1863,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         {
             const float NoticeHalf=LDRingPaint::MeasureKept(OwnNotice,StatusFont).X*.5f+4.f;
             float NoticeTop=OwnBottom;
-            ChipLine(OwnNotice,StatusFont,FLinearColor(.02f,.03f,.05f,.92f),LDHUDStyle::TextSecondary,OwnX,NoticeTop);
+            ChipLine(OwnNotice,StatusFont,LDInk::WorldChip,LDHUDStyle::TextSecondary,OwnX,NoticeTop);
             Placed.Add(FSlateRect(OwnX-NoticeHalf,NoticeTop,OwnX+NoticeHalf,OwnBottom));
         }
     }
@@ -2359,7 +2375,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const FVector2f LeadFrom(CentreX,Bottom<=Settled?Bottom+1.5f:Bottom-Entry.Row);
             const FVector2f LeadTo(Entry.CentreX,Settled);
             FSlateDrawElement::MakeLines(E,Base+1,G.ToPaintGeometry(),{LeadFrom,LeadTo},ESlateDrawEffect::None,Faded(WorldOuterRim),true,3.f);
-            FSlateDrawElement::MakeLines(E,Base+2,G.ToPaintGeometry(),{LeadFrom,LeadTo},ESlateDrawEffect::None,Faded(FLinearColor(.86f,.89f,.93f,.85f)),true,1.f);
+            FSlateDrawElement::MakeLines(E,Base+2,G.ToPaintGeometry(),{LeadFrom,LeadTo},ESlateDrawEffect::None,Faded(LDInk::LeadLine),true,1.f);
         }
         if(Label.bHealth&&Entry.bFolded)
         {
@@ -2465,7 +2481,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 if(const float Filled=Dim.X*Entry.CastFrac;Filled>2.f)
                 {
                     // The fill's leading edge is lit.
-                    LDFx::Band(Fx(),Base+4,FBox2D(FVector2D(BarLeft,ReadTop),FVector2D(BarLeft+Filled,ReadTop+CastReadHeight)),1.f,16.f,FLinearColor(1,1,1,.9f),false);
+                    LDFx::Band(Fx(),Base+4,FBox2D(FVector2D(BarLeft,ReadTop),FVector2D(BarLeft+Filled,ReadTop+CastReadHeight)),1.f,16.f,LDInk::Light(.9f),false);
                     Box(5,FVector2f(BarLeft+Filled-2.f,ReadTop-1.5f),FVector2f(2.5f,CastReadHeight+3.f),FLinearColor::White);
                 }
                 const FVector2f NameExt=LDRingPaint::MeasureKept(Entry.CastName,CastFont);
@@ -2671,10 +2687,10 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 EdgeAvoid.Emplace(FVector2D(At)-FVector2D(3.5,3.5),FVector2D(At)+FVector2D(W+3.5f,Side+3.5f));
                 if(Rim){Box(1,At-FVector2f(3.5f,3.5f),FVector2f(W+7.f,Side+7.f),*Rim);}
                 Box(1,At-FVector2f(1.5f,1.5f),FVector2f(W+3.f,Side+3.f),WorldOuterRim);
-                Box(2,At,FVector2f(W,Side),FLinearColor(.02f,.035f,.055f,.92f));
+                Box(2,At,FVector2f(W,Side),LDInk::WorldChipCool);
                 Box(3,At,FVector2f(Side,Side),GlyphFill?*GlyphFill:Ink);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(GlyphExt,FSlateLayoutTransform(At+FVector2f((Side-GlyphExt.X)*.5f,(Side-GlyphExt.Y)*.5f))),Glyph,GlyphFont,
-                    ESlateDrawEffect::None,FLinearColor(FColor(0x0A,0x0C,0x10)));
+                    ESlateDrawEffect::None,LDInk::OuterRim);
                 float TX=At.X+Side+10.f;
                 if(!Seconds.IsEmpty())
                 {
@@ -2714,10 +2730,10 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 if(Glow.A>0.f){LDUIPaint::Halo(E,Base,G,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(At)-FVector2D(3.5,3.5),FVector2D(At)+FVector2D(W+3.5f,Side+3.5f)),1.f,Glow,12.f);}
                 if(ZoneRim){Box(1,At-FVector2f(3.5f,3.5f),FVector2f(W+7.f,Side+7.f),*ZoneRim);}
                 Box(1,At-FVector2f(1.5f,1.5f),FVector2f(W+3.f,Side+3.f),WorldOuterRim);
-                Box(2,At,FVector2f(W,Side),FLinearColor(.02f,.035f,.055f,.92f));
+                Box(2,At,FVector2f(W,Side),LDInk::WorldChipCool);
                 Box(3,At,FVector2f(Side,Side),GlyphFill?*GlyphFill:Ink);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(GlyphExt,FSlateLayoutTransform(At+FVector2f((Side-GlyphExt.X)*.5f,(Side-GlyphExt.Y)*.5f))),Glyph,GlyphFont,
-                    ESlateDrawEffect::None,FLinearColor(FColor(0x0A,0x0C,0x10)));
+                    ESlateDrawEffect::None,LDInk::OuterRim);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(NameExt,FSlateLayoutTransform(At+FVector2f(Side+10.f,(Side-NameExt.Y)*.5f))),Name,NameFont,
                     ESlateDrawEffect::None,FLinearColor::White);
                 if(!Seconds.IsEmpty())

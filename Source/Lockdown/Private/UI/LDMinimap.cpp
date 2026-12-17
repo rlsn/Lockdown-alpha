@@ -11,6 +11,7 @@
 #include "Core/LDLog.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDTerms.h"
+#include "UI/LDUIInks.h"
 #include "Framework/LDPlayerController.h"
 #include "Character/LDCharacter.h"
 #include "Framework/LDDemoEntry.h"
@@ -477,7 +478,7 @@ FLinearColor LDMinimapPing::Color(ETint Tint)
 {
     switch(Tint)
     {
-    case ETint::Teal: return FLinearColor(.20f,.90f,.82f);
+    case ETint::Teal: return LDInk::MapTeal;
     case ETint::Orange: return LDBroadcast::Orange;
     case ETint::Red: return LDBroadcast::LiveRed;
     default: return LDBroadcast::Gold;
@@ -848,12 +849,12 @@ public:
 };
 void MinimapLayoutStatic(const FLDMinimapStatic& Cache,const FVector2D& Origin,double Scale,SLDMinimapRaster& Raster)
 {
-    const FLinearColor LowBlockerFill=FLinearColor(FColor(0x31,0x48,0x52)).CopyWithNewOpacity(.50f);
+    const FLinearColor LowBlockerFill=LDInk::MapLowBlocker.CopyWithNewOpacity(.50f);
     // On air: walls are white court lines over the darkened street; low walls a softer grey line.
     const FLinearColor LowBlockerRim=LDBroadcast::Grey.CopyWithNewOpacity(.85f);
-    const FLinearColor FullBlockerRim=FLinearColor(FColor(0xF2,0xF2,0xF2)).CopyWithNewOpacity(.9f);
-    const FLinearColor RampFill=FLinearColor(FColor(0x7D,0x6E,0x49)).CopyWithNewOpacity(.32f);
-    const FLinearColor RampChevronInk=FLinearColor(FColor(0xE2,0xC9,0x86)).CopyWithNewOpacity(.92f);
+    const FLinearColor FullBlockerRim=LDInk::MapBlockerRim.CopyWithNewOpacity(.9f);
+    const FLinearColor RampFill=LDInk::MapRamp.CopyWithNewOpacity(.32f);
+    const FLinearColor RampChevronInk=LDInk::MapRampChevron.CopyWithNewOpacity(.92f);
     auto EmitFill=[&Raster](const TArray<FVector2f>& Points,const FLinearColor& Fill)
     {
         MinimapScanRuns(Points,[&Raster,&Fill](float X,float Y,float Width)
@@ -887,8 +888,8 @@ void MinimapLayoutStatic(const FLDMinimapStatic& Cache,const FVector2D& Origin,d
             continue;
         }
         const bool bCaptureZone=Area.Style==FLDMinimapStatic::EArea::CaptureZone;
-        const FLinearColor Fill=bCaptureZone?FLinearColor(1.f,.84f,.30f,.16f):FLinearColor(.25f,.62f,1.f,.18f);
-        const FLinearColor Rim=bCaptureZone?FLinearColor(1.f,.84f,.34f,.95f):FLinearColor(.45f,.75f,1.f,.95f);
+        const FLinearColor Fill=bCaptureZone?LDInk::MapCaptureFill:LDInk::MapZoneFill;
+        const FLinearColor Rim=bCaptureZone?LDInk::MapCaptureRim:LDInk::MapZoneRim;
         EmitFill(Points,Fill);
         const FVector2f First=Points[0];Points.Add(First);Raster.Outlines.Add({MoveTemp(Points),Rim,false});
     }
@@ -1308,7 +1309,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
         {
             // The real street colours, darkened under the white wall lines so the markers carry the colour.
             FSlateDrawElement::MakeBox(E, Base+2, Plane.ToPaintGeometry(RegionSize, FSlateLayoutTransform(RegionAt)),
-                &Image->Brush, ESlateDrawEffect::IgnoreTextureAlpha, FLinearColor(.34f, .34f, .36f));
+                &Image->Brush, ESlateDrawEffect::IgnoreTextureAlpha, LDInk::MapImageTint);
         }
         const FLDOwnerState& Own=PC->OwnerState;const bool bAlive=Own.LifePhase==ELDLifePhase::Alive;
         const ALDWorldViewRelay* Relay=bAlive?PC->LocalView():nullptr;const FLDObservedFrameRead Read=Relay?Relay->ReadObservedFrame():FLDObservedFrameRead();
@@ -1350,7 +1351,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             if(Rotation&&Rotation->HotRadiusCm>0.f)
             {
                 const float Diameter=FMath::Max(24.f,float(2.*double(Rotation->HotRadiusCm)*View.Scale));
-                for(const FVector& Hot:Rotation->Hotspots){Disc(4,Spot(Hot),Diameter,FLinearColor(1.f,.70f,.25f,.14f));}
+                for(const FVector& Hot:Rotation->Hotspots){Disc(4,Spot(Hot),Diameter,LDInk::MapHotspot);}
                 int64 SmokeNowMs=SitesPublic->PublicMatch.ServerNowMs;PC->ReadDemoAuthorityTimeMs(SmokeNowMs);
                 const int64 FieldNow=LDMatchTimeline::FieldNowFromView(SitesPublic->PublicMatch.Timeline,SmokeNowMs);
                 if(SitesPublic->PublicMatch.Timeline.Stage==ELDMatchStage::Field&&FieldNow>=Rotation->SmokeFromT&&FieldNow<Rotation->SmokeUntilT)
@@ -1365,7 +1366,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                             for(int32 Puff=0;Puff<3;++Puff)
                             {
                                 const float Lift=FMath::Fmod(Rise+Puff/3.f,1.f);
-                                Disc(5,Foot-FVector2f(0.f,14.f*Lift),5.f+4.f*Lift,FLinearColor(.72f,.72f,.70f,.75f*(1.f-Lift)));
+                                Disc(5,Foot-FVector2f(0.f,14.f*Lift),5.f+4.f*Lift,LDInk::MapFootfall.CopyWithNewOpacity(.75f*(1.f-Lift)));
                             }
                         }
                     }
@@ -1413,23 +1414,23 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         : Site.Kind == FLDMinimapStatic::ESite::EliteCamp ? 11.f : 14.f;
                     TArray<FVector2f> Outline{At+FVector2f(0.f,-Radius), At+FVector2f(Radius,0.f),
                         At+FVector2f(0.f,Radius), At+FVector2f(-Radius,0.f), At+FVector2f(0.f,-Radius)};
-                    Lines(6, Outline, FLinearColor(.22f,.24f,.25f), 1.5f);
+                    Lines(6, Outline, LDInk::MapOutline, 1.5f);
                     continue;
                 }
                 switch(Site.Kind)
                 {
-                case FLDMinimapStatic::ESite::Capture:Box(5,At+FVector2f(-.75f,-9.f),FVector2f(1.5f,9.5f),FLinearColor(.94f,.94f,.90f));Box(6,At+FVector2f(.75f,-9.f),FVector2f(6.f,4.f),FLinearColor(.92f,.20f,.16f));break;
+                case FLDMinimapStatic::ESite::Capture:Box(5,At+FVector2f(-.75f,-9.f),FVector2f(1.5f,9.5f),LDInk::MapFlagPole);Box(6,At+FVector2f(.75f,-9.f),FVector2f(6.f,4.f),LDInk::MapRed);break;
                 // Camps grow with their tier and wear the own verdict's colour, the same as their level badges.
                 case FLDMinimapStatic::ESite::LowCamp:Diamond(5,At,6.5f,Ink);Diamond(6,At,4.5f,CampInk);break;
                 case FLDMinimapStatic::ESite::MidCamp:Diamond(5,At,8.75f,Ink);Diamond(6,At,6.5f,CampInk);break;
                 case FLDMinimapStatic::ESite::HighCamp:Diamond(5,At,11.f,Ink);Diamond(6,At,8.5f,CampInk);Diamond(7,At,3.f,Ink);break;
                 case FLDMinimapStatic::ESite::UpperCamp:Diamond(5,At,12.5f,Ink);Diamond(6,At,9.75f,CampInk);Diamond(7,At,3.75f,Ink);break;
-                case FLDMinimapStatic::ESite::EliteCamp:Diamond(5,At,14.f,Ink);Diamond(6,At,11.f,CampInk);Diamond(7,At,4.5f,FLinearColor(1.f,.93f,.76f));break;
+                case FLDMinimapStatic::ESite::EliteCamp:Diamond(5,At,14.f,Ink);Diamond(6,At,11.f,CampInk);Diamond(7,At,4.5f,LDInk::MapEliteCore);break;
                 case FLDMinimapStatic::ESite::AncientCamp:Diamond(5,At,17.f,Ink);Diamond(6,At,14.f,CampInk);Diamond(7,At,8.f,Ink);Diamond(8,At,4.f,CampInk);break;
                 // Dorm: a small bed, a white pillow on a blue frame.
-                case FLDMinimapStatic::ESite::Dorm:Box(5,At-FVector2f(6.f,4.f),FVector2f(12.f,8.f),Ink);Box(6,At-FVector2f(5.f,3.f),FVector2f(10.f,6.f),FLinearColor(.25f,.62f,1.f));Box(7,At-FVector2f(5.f,3.f),FVector2f(3.f,6.f),FLinearColor(.95f,.96f,.98f));break;
+                case FLDMinimapStatic::ESite::Dorm:Box(5,At-FVector2f(6.f,4.f),FVector2f(12.f,8.f),Ink);Box(6,At-FVector2f(5.f,3.f),FVector2f(10.f,6.f),LDInk::MapDorm);Box(7,At-FVector2f(5.f,3.f),FVector2f(3.f,6.f),LDInk::MapPaper);break;
                 // Boss patrol point: a gold dot on an ink disc.
-                case FLDMinimapStatic::ESite::BossWaypoint:Disc(5,At,8.f,Ink);Disc(6,At,5.f,FLinearColor(.95f,.72f,.12f));break;
+                case FLDMinimapStatic::ESite::BossWaypoint:Disc(5,At,8.f,Ink);Disc(6,At,5.f,LDInk::MapBossPoint);break;
                 }
                 // 摸底 (owner-only camp layer): the camp's remaining HP under its diamond, an orange dot while someone fights it.
                 if(const FLDScoutCampView* Scout=Site.CampId.IsNone()?nullptr:Own.Pacing.ScoutCamps.FindByPredicate(
@@ -1437,8 +1438,8 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 {
                     const float W=16.f,Frac=float(Scout->HealthPercent)/100.f;
                     Box(8,At+FVector2f(-W*.5f-1.f,10.f),FVector2f(W+2.f,4.f),Ink);
-                    Box(9,At+FVector2f(-W*.5f,11.f),FVector2f(W*Frac,2.f),FMath::Lerp(FLinearColor(.92f,.20f,.16f),FLinearColor(.30f,.86f,.42f),Frac));
-                    if(Scout->bFighting){Disc(9,At+FVector2f(W*.5f+4.f,12.f),2.5f,FLinearColor(1.f,.48f,.18f));}
+                    Box(9,At+FVector2f(-W*.5f,11.f),FVector2f(W*Frac,2.f),FMath::Lerp(LDInk::MapRed,LDInk::MapGreen,Frac));
+                    if(Scout->bFighting){Disc(9,At+FVector2f(W*.5f+4.f,12.f),2.5f,LDInk::MapFighting);}
                     Named(At,SiteRadius,FString::Printf(TEXT("%s · 剩 %d%%%s"),*SiteName,int32(Scout->HealthPercent),Scout->bFighting?TEXT(" · 有人在打"):TEXT("")));
                 }
                 else{Named(At,SiteRadius,SiteName);}
@@ -1459,7 +1460,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     if(!One.Key.IsValid()){continue;}
                     TArray<FVector2f> Ring;
                     for(int32 Step=0;Step<=40;++Step){const double Angle=UE_DOUBLE_TWO_PI*Step/40.;Ring.Add(Spot(One.Value+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*Cache.LeaderRadiusCm));}
-                    FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),MoveTemp(Ring),ESlateDrawEffect::None,FLinearColor(1.f,.32f,.28f,.95f),2.f,5.f);
+                    FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),MoveTemp(Ring),ESlateDrawEffect::None,LDInk::MapAlarm,2.f,5.f);
                 }
             }
             // 天降横财: the hotspot's own drops draw like the field airdrop.
@@ -1469,7 +1470,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 const FLDAirdropView& Each=*Shown;
                 const FVector2f At=Spot(Each.PositionCm);const FLinearColor Orange=ALDAirdropMarker::Color();
                 Box(5,At-FVector2f(7.f,7.f),FVector2f(14.f,14.f),Ink);Box(6,At-FVector2f(6.f,6.f),FVector2f(12.f,12.f),Orange);
-                if(Each.Phase==ELDAirdropPhase::Landed){Box(7,At-FVector2f(4.f,4.f),FVector2f(8.f,8.f),FLinearColor(.55f,.36f,.16f));Box(7,At-FVector2f(4.f,.75f),FVector2f(8.f,1.5f),Ink);}
+                if(Each.Phase==ELDAirdropPhase::Landed){Box(7,At-FVector2f(4.f,4.f),FVector2f(8.f,8.f),LDInk::MapCrate);Box(7,At-FVector2f(4.f,.75f),FVector2f(8.f,1.5f),Ink);}
                 else{Box(7,At-FVector2f(4.f,4.f),FVector2f(8.f,8.f),Ink);}
                 Named(At,9.f,Each.Phase==ELDAirdropPhase::Landed?FString(LDTerms::AirdropLanded):FString(LDTerms::Airdrop)+TEXT(" · 快到了"));
             }
@@ -1486,7 +1487,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     TArray<FVector2f> Ring;
                     for(int32 Step=0;Step<=32;++Step){const double Angle=UE_DOUBLE_TWO_PI*Step/32.;Ring.Add(Spot(Objective.CentreCm+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*double(Objective.RadiusCm)));}
                     // The escort's dock lights green; the box is hazard yellow, never the final's gold emblem.
-                    const FLinearColor Gold=bEscort?LDBroadcast::DockGreen.CopyWithNewOpacity(.95f):FLinearColor(1.f,.80f,.20f,.95f);
+                    const FLinearColor Gold=bEscort?LDBroadcast::DockGreen.CopyWithNewOpacity(.95f):LDInk::MapGoldSoft;
                     // 画地: the own zone contests this open mini flag: its edge reads in the own seat ink.
                     const bool bOwnZone=Objective.Kind==ELDObjectiveKind::MiniFlag
                         &&(Own.Pacing.ZoneContestMask&FLDOwnerPacingView::ZoneObjectiveBitOf(Objective.Slot))!=0;
@@ -1579,7 +1580,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     const TCHAR* GateNote=Defense.Observe(Match,Own,bTurfClock&&Defender?&Feet:nullptr,TurfNowMs);
                     for(const FLDDeliveryGateView& Gate:Match.Gates)
                     {
-                        FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),Circle(Gate.CentreCm,Gate.RadiusCm,24),ESlateDrawEffect::None,FLinearColor(.95f,.95f,.95f,.95f),2.f,4.f);
+                        FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),Circle(Gate.CentreCm,Gate.RadiusCm,24),ESlateDrawEffect::None,LDInk::MapGate,2.f,4.f);
                         const bool bOwnGoal=Guide.Goal==LDHUD::ETurfGoal::Deliver;
                         if(bOwnGoal||*GateNote)
                         {
@@ -1647,8 +1648,8 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 {
                     const FVector2f At=Spot(Locker.PositionCm);
                     Box(5,At-FVector2f(6.f,6.f),FVector2f(12.f,12.f),Ink);
-                    Box(6,At-FVector2f(5.f,5.f),FVector2f(10.f,10.f),FLinearColor(.86f,.56f,.24f));
-                    if(Locker.bChanneling){Box(7,At-FVector2f(5.f,5.f),FVector2f(10.f,3.f),FLinearColor(.98f,.92f,.78f));}
+                    Box(6,At-FVector2f(5.f,5.f),FVector2f(10.f,10.f),LDInk::MapLocker);
+                    if(Locker.bChanneling){Box(7,At-FVector2f(5.f,5.f),FVector2f(10.f,3.f),LDInk::MapLockerOpen);}
                     Named(At,8.f,FString(LDTerms::Locker)+(Locker.bChanneling?TEXT(" · 有人在开"):TEXT("")));
                 }
                 // #198 outer §5: an open camp marker, a marker-violet ring around its camp diamond.
@@ -1684,7 +1685,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     {
                         const FVector2f At=Spot(Mark.PositionCm);
                         const int32 Seat=LDHUD::SeatOf(Public->DemoLobby,Mark.Contender);
-                        Disc(7,At,13.f,bBomb?FLinearColor(1.f,.30f,.10f):FLinearColor(1.f,.80f,.20f));
+                        Disc(7,At,13.f,bBomb?LDInk::MapBomb:LDInk::MapGold);
                         Disc(8,At,9.f,Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Grey);
                         const FString Who=Mark.Contender==Own.ContenderId?FString(TEXT("你")):LDHUD::ObservedContenderName(Public->DemoLobby,Mark.Contender);
                         Named(At,7.f,FString(LDTerms::DailyGlyph(Daily.Active))+TEXT(" ")+Who);
@@ -1756,9 +1757,9 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 }
                 // P6 spec §11.3: the second-hand dealer, a green diamond with a pale core.
                 else if(Unit.Kind==ELDObservedUnitKind::CampMember&&Unit.bPeddler)
-                {Diamond(8,At,12.f,Ink);Diamond(9,At,9.f,FLinearColor(.32f,.82f,.36f));Diamond(10,At,3.5f,FLinearColor(.95f,.96f,.98f));Named(At,7.f,LDTerms::Peddler);}
+                {Diamond(8,At,12.f,Ink);Diamond(9,At,9.f,LDInk::MapPeddler);Diamond(10,At,3.5f,LDInk::MapPaper);Named(At,7.f,LDTerms::Peddler);}
                 else if(Unit.Kind==ELDObservedUnitKind::CampMember)
-                {for(const FLDMinimapStatic::FRun& Run:Cache.MemberShadow){Box(8,At+Run.Position,Run.Extent,Ink);}for(const FLDMinimapStatic::FRun& Run:Cache.MemberBody){Box(9,At+Run.Position,Run.Extent,FLinearColor(.98f,.84f,.30f));}}
+                {for(const FLDMinimapStatic::FRun& Run:Cache.MemberShadow){Box(8,At+Run.Position,Run.Extent,Ink);}for(const FLDMinimapStatic::FRun& Run:Cache.MemberBody){Box(9,At+Run.Position,Run.Extent,LDInk::MapMember);}}
             }
         }
         if(const APawn* Body=bAlive?PC->GetPawn():nullptr)
@@ -1790,7 +1791,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 &&LDMinimap::IntersectCameraPlane(Origin,Direction,PlaneZ,Hit))
             {Footprint.Add(Spot(FVector(FMath::Clamp(Hit.X,Region.Min.X,Region.Max.X),FMath::Clamp(Hit.Y,Region.Min.Y,Region.Max.Y),0.)));}
         }
-        if(Footprint.Num()==4){const FVector2f First=Footprint[0];Footprint.Add(First);Lines(11,Footprint,FLinearColor(1.f,1.f,1.f,.8f),1.5f);}
+        if(Footprint.Num()==4){const FVector2f First=Footprint[0];Footprint.Add(First);Lines(11,Footprint,LDInk::Light(.8f),1.5f);}
         E.PopClip();
         // #97: the map is the shown region itself, turned with the view (a diamond in 跟随镜头) and drawn whole; its rim is
         // the minimap's edge and the frame beyond it stays see-through.
@@ -1827,9 +1828,9 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 const double UiSec=FPlatformTime::Seconds();
                 const float Breath=float(.5+.5*FMath::Sin(UiSec*6.));
                 const float HaloPhase=float(FMath::Fmod(UiSec*1.25,1.));
-                const FLinearColor Gold(FColor(0xFA,0xCC,0x15));
-                const FLinearColor Emerald(FColor(0x10,0xB9,0x81));
-                const FLinearColor DarkFill(FColor(0x0F,0x17,0x2A));
+                const FLinearColor Gold=LDInk::AimGold;
+                const FLinearColor Emerald=LDInk::MapEmerald;
+                const FLinearColor DarkFill=LDInk::MapNight;
                 const FSlateFontInfo BadgeFont=LDUIFonts::Font(LDUIFonts::ERole::Number,10);
                 FSlateRenderer* Renderer=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetRenderer():nullptr;
                 const TSharedPtr<FSlateFontMeasure> FontMeasure=Renderer?TSharedPtr<FSlateFontMeasure>(Renderer->GetFontMeasureService()):nullptr;
@@ -1877,7 +1878,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     Named(At,float(LDMinimap::SpawnBadgeRadius),LDTerms::SpawnCandidate(Index),3);
                     const FString Label=FString::FromInt(Index+1);
                     const FVector2f Extent=FontMeasure.IsValid()?FontMeasure->Measure(Label,BadgeFont):FVector2f(9.f,16.f);
-                    const FLinearColor TextInk=bChosen?FLinearColor(.01f,.015f,.02f,1.f):FLinearColor::White;
+                    const FLinearColor TextInk=bChosen?LDInk::KeyInk:FLinearColor::White;
                     FSlateDrawElement::MakeText(E,Base+17,G.ToPaintGeometry(Extent,FSlateLayoutTransform(At-Extent*.5f)),
                         Label,BadgeFont,ESlateDrawEffect::None,TextInk);
                 }
@@ -1892,7 +1893,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 for(int32 Step=0;Step<=24;++Step)
                 {const float Angle=float(UE_DOUBLE_TWO_PI*Step/24.);Locking.Add(At+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*(6.f+9.f*Pulse));}
                 Lines(14,Locking,LDBroadcast::Gold.CopyWithNewOpacity(1.f-Pulse),2.f);
-                Disc(14,At,11.f,Ink);Disc(15,At,8.f,FLinearColor(FColor(0xFA,0xCC,0x15)));
+                Disc(14,At,11.f,Ink);Disc(15,At,8.f,LDInk::AimGold);
                 Named(At,6.f,LDTerms::SpawnCandidate(Locked),3);
             }
         }

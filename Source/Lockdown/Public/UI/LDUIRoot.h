@@ -303,7 +303,6 @@ private:
     // The last counts shown (INDEX_NONE before the first) and when the ready count moved, everyone was ready, the start became
     // possible and the own ready button changed sides.
     int32 SeenGuestsReady = INDEX_NONE;
-    int32 SeenAICount = INDEX_NONE;
     bool bSeenAllReady = false;
     double MeterTickAt = -1.;
     double AllReadyAt = -1.;

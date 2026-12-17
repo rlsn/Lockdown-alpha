@@ -3,7 +3,10 @@
 #include "UI/LDMotion.h"
 #include "UI/LDUIPaint.h"
 
+class UOverlay;
+class UTextBlock;
 class UTexture2D;
+class UWidgetTree;
 
 // The combat HUD's answers to the own facts: which change of the read model just happened and when, and the small painted
 // pieces that answer it. Presentation only, in local real seconds; nothing here is predicted, guessed or fed back.
@@ -69,6 +72,30 @@ namespace LDHudFx
         FLinearColor Rim=FLinearColor::White;
     };
     inline constexpr double StatusLeaveSeconds=.16;
+
+    // A short figure (a count, a score) that rolls over when it changes: the old one leaves as the new one comes in, upwards
+    // for more and downwards for less. The first one seen stands at once.
+    struct LOCKDOWN_API FRollingText
+    {
+        FString Text,Was;
+        double At=-1.;
+        bool bUp=true;
+        // NotBefore holds a change back until its place is on screen.
+        void Show(const FString& Next,double Now,double NotBefore=-1.);
+        // 0 the old one stands, 1 the new one does.
+        float Turn(double Now) const;
+    };
+    inline constexpr double RollOverSeconds=.3;
+    LOCKDOWN_API void PaintRolling(const LDUIPaint::FContext& P,int32 Layer,const FRollingText& Figure,const FSlateFontInfo& Font,FVector2D At,
+        const FLinearColor& Ink,FVector2D Align,double Now);
+    // A text block whose changes roll over: the block keeps its words, size and ink, the face over it draws them.
+    LOCKDOWN_API UOverlay* RollingFace(UWidgetTree* Tree,UTextBlock* Text);
+
+    // Which way on the screen a blow came from, as Arc reads a start angle: 0 at the top, clockwise, in degrees.
+    LOCKDOWN_API float BearingOf(FVector2D Body,FVector2D From);
+    // The own body's hit arc: full at once, gone after HitArcSeconds.
+    inline constexpr double HitArcSeconds=.7;
+    LOCKDOWN_API void PaintHitArc(const LDUIPaint::FContext& P,int32 Layer,FVector2D Body,float Bearing,double Age);
 
     // 0, past 1 and back to 1: something landing in its place.
     LOCKDOWN_API float Arrive(double Age,double Duration=.22);

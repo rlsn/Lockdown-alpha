@@ -2,6 +2,7 @@
 #include "UI/LDTween.h"
 #include "LDAstraStyle.h"
 #include "UI/LDBroadcastPaint.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDWidgets.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -124,7 +125,7 @@ ULDCommandButton* LDPopup::KeyButton(UWidgetTree* Tree,const FString& Caption,TF
     Min->SetContent(Painted(Tree,Label,FMargin(9.f,3.f),[Weak](const LDUIPaint::FContext& P)
     {
         const FLook Look=LookOf(Weak);
-        if(Look.bHot||Look.bDown){P.Fill(P.Layer,Whole(P),FLinearColor(1,1,1,.08f),4.f);}
+        if(Look.bHot||Look.bDown){P.Fill(P.Layer,Whole(P),LDInk::Light(.08f),4.f);}
         P.Frame(P.Layer+1,LDUIPaint::EShape::Rounded,Whole(P),Look.bHot||Look.bFocus?Soft:Faint,1.5f,4.f);
     }));
     Button->SetContent(Min);
@@ -144,7 +145,7 @@ ULDCommandButton* LDPopup::Slab(UWidgetTree* Tree,const FString& Caption,TFuncti
         const FBox2D Box=Whole(P).ShiftBy(Look.bDown?FVector2D(2.,2.):FVector2D::ZeroVector);
         // Keyboard focus is the white rim around the slab; hover lightens it; a disabled slab is grey.
         if(Look.bFocus){LDBroadcastPaint::FillSlab(P,P.Layer,LDUIPaint::Grow(Box,3.f),FLinearColor::White);}
-        const FLinearColor Ink=Look.bOff?Faint:bDanger?(Look.bHot?FLinearColor(FColor(0xF0,0x4A,0x55)):Danger):(Look.bHot?SlabFillHot:SlabFill);
+        const FLinearColor Ink=Look.bOff?Faint:bDanger?(Look.bHot?LDInk::DangerHot:Danger):(Look.bHot?SlabFillHot:SlabFill);
         LDBroadcastPaint::FillSlab(P,P.Layer+1,Box,Ink);
     }));
     FillContent(Button);
@@ -161,7 +162,7 @@ ULDCommandButton* LDPopup::Ghost(UWidgetTree* Tree,const FString& Caption,TFunct
     {
         const FLook Look=LookOf(Weak);
         const FBox2D Box=Whole(P).ShiftBy(Look.bDown?FVector2D(2.,2.):FVector2D::ZeroVector);
-        if(Look.bHot||Look.bDown){LDBroadcastPaint::FillSlab(P,P.Layer,Box,FLinearColor(1,1,1,Look.bDown?.04f:.08f));}
+        if(Look.bHot||Look.bDown){LDBroadcastPaint::FillSlab(P,P.Layer,Box,LDInk::Light(Look.bDown?.04f:.08f));}
         StrokeSlab(P,P.Layer+1,Box,Look.bOff?Hole:Look.bHot||Look.bFocus?Soft:GhostEdge,Look.bFocus?2.f:1.5f);
     }));
     FillContent(Button);
@@ -218,7 +219,7 @@ ULDCommandButton* LDPopup::RailTab(UWidgetTree* Tree,const FString& Caption,TFun
     Label->SetJustification(ETextJustify::Left);
     const bool bOpen=IsOpen&&IsOpen();
     Label->SetFont(bOpen?TitleFont(Px,Scale):BodyFont(Px,Scale));
-    Label->SetColorAndOpacity(FSlateColor(bOpen?SlabInk:FLinearColor(FColor(0xC2,0xC7,0xD3))));
+    Label->SetColorAndOpacity(FSlateColor(bOpen?SlabInk:LDInk::TabGrey));
     TWeakObjectPtr<ULDCommandButton> Weak(Button);
     const TSharedRef<LDTween::FFollow> Opened=MakeShared<LDTween::FFollow>();
     Button->SetContent(Painted(Tree,Label,Pad,[Weak,IsOpen,Opened](const LDUIPaint::FContext& P)
@@ -228,7 +229,7 @@ ULDCommandButton* LDPopup::RailTab(UWidgetTree* Tree,const FString& Caption,TFun
         // The block draws across from the left as the tab opens and leaves the same way.
         const float Across=Opened->To(bShown?1.f:0.f,FPlatformTime::Seconds(),.16);
         if(Across>.001f){const FBox2D Box=Whole(P);LDBroadcastPaint::Block(P,P.Layer,FBox2D(Box.Min,FVector2D(FMath::Lerp(Box.Min.X,Box.Max.X,double(Across)),Box.Max.Y)),SlabFill.CopyWithNewOpacity(bShown?1.f:Across));}
-        else if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),FLinearColor(1,1,1,.06f));}
+        else if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),LDInk::Light(.06f));}
         if(Look.bFocus){LDBroadcastPaint::Frame(P,P.Layer+1,Whole(P),bShown?FLinearColor::White:Soft,2.f);}
     }));
     FillContent(Button);
@@ -239,7 +240,7 @@ void LDPopup::RefreshRailTab(ULDCommandButton* Tab,bool bOpen,float Px,float Sca
 {
     UTextBlock* Label=CaptionOf(Tab);
     if(!Label){return;}
-    const FSlateColor Ink(bOpen?SlabInk:FLinearColor(FColor(0xC2,0xC7,0xD3)));
+    const FSlateColor Ink(bOpen?SlabInk:LDInk::TabGrey);
     if(Label->GetColorAndOpacity()!=Ink){Label->SetColorAndOpacity(Ink);}
     const FSlateFontInfo Font=bOpen?TitleFont(Px,Scale):BodyFont(Px,Scale);
     const FSlateFontInfo& Now=Label->GetFont();
@@ -260,7 +261,7 @@ void LDPopup::PaintSlider(const LDUIPaint::FContext& P,int32 Layer,const FBox2D&
 
 void LDPopup::PaintFace(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,bool bDanger,float Alpha)
 {
-    P.Halo(Layer,LDUIPaint::EShape::Rounded,Box,0.f,FLinearColor(0,0,0,.45f*Alpha),40.f,FVector2D(0.,18.));
+    P.Halo(Layer,LDUIPaint::EShape::Rounded,Box,0.f,LDInk::Shade(.45f*Alpha),40.f,FVector2D(0.,18.));
     LDBroadcastPaint::Block(P,Layer+1,Box,Face.CopyWithNewOpacity(Face.A*Alpha));
     LDBroadcastPaint::Block(P,Layer+2,FBox2D(Box.Min,FVector2D(Box.Max.X,Box.Min.Y+TopLine)),(bDanger?Danger:SlabFill).CopyWithNewOpacity(Alpha));
 }

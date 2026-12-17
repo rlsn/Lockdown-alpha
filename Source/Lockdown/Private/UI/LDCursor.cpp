@@ -7,6 +7,7 @@
 #include "Styling/CoreStyle.h"
 #include "Widgets/SLeafWidget.h"
 #include "UI/LDBroadcastStyle.h"
+#include "UI/LDUIInks.h"
 
 namespace
 {
@@ -228,11 +229,11 @@ void LDCursor::Install(UGameViewportClient& Viewport)
         Viewport.SetHardwareCursor(EMouseCursor::GrabHandClosed,TEXT("Lockdown/Cursors/MenuArrowDown"),HotSpot);
     }
 #endif
-    const FLinearColor SwordRed=FLinearColor::FromSRGBColor(FColor(0xFF,0x47,0x57));
-    const FLinearColor SwordEdge=FLinearColor::FromSRGBColor(FColor(0xFF,0xD1,0x66));
-    const FLinearColor CastCyan=FLinearColor::FromSRGBColor(FColor(0x38,0xBD,0xF8));
-    const FLinearColor AimGold=FLinearColor::FromSRGBColor(FColor(0xFA,0xCC,0x15));
-    const FLinearColor BlockedRed=FLinearColor::FromSRGBColor(FColor(0x94,0x4B,0x52));
+    const FLinearColor SwordRed=LDInk::CursorSword;
+    const FLinearColor SwordEdge=LDInk::CursorEdge;
+    const FLinearColor CastCyan=LDInk::ToneBlue;
+    const FLinearColor AimGold=LDInk::AimGold;
+    const FLinearColor BlockedRed=LDInk::CursorBlocked;
     Viewport.SetSoftwareCursorWidget(EnemySword,TSharedPtr<SWidget>(SNew(SLDCursorSemantic).Kind(ELDCursorSemantic::Sword).Primary(SwordRed).Accent(SwordEdge)));
     Viewport.SetSoftwareCursorWidget(CastAim,TSharedPtr<SWidget>(SNew(SLDCursorSemantic).Kind(ELDCursorSemantic::Crosshair).Primary(CastCyan).Accent(AimGold)));
     Viewport.SetSoftwareCursorWidget(AttackAim,TSharedPtr<SWidget>(SNew(SLDCursorSemantic).Kind(ELDCursorSemantic::Crosshair).Primary(SwordRed).Accent(AimGold)));

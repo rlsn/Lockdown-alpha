@@ -91,6 +91,8 @@ public:
     // Refusals (nothing was sent or the server turned it down); unbound, they go through Notify.
     TFunction<void(const FString&)> NotifyRefusal;
     void TellRefusal(const FString& Text) const;
+    // A request that ended without an answer: its line, with the refusal's cue.
+    void TellNoResult(const FString& Why) const;
     TFunction<void(const FLDBuildReceipt&)> AllocationApplied;
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;

@@ -4,6 +4,7 @@
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDTween.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDUIPaint.h"
 
 namespace
@@ -16,8 +17,8 @@ constexpr float RecapNamePx=16.f;
 constexpr float RecapTagPx=13.f;
 constexpr float RecapTitlePx=14.f;
 // The health area runs bright green (full) to red (empty).
-const FLinearColor RecapHealthHigh(FColor(0x52,0xF0,0x7A));
-const FLinearColor RecapHealthLow(FColor(0xFF,0x3B,0x3B));
+const FLinearColor RecapHealthHigh=LDInk::RecapHigh;
+const FLinearColor RecapHealthLow=LDInk::RecapLow;
 
 FLinearColor RecapSourceInk(int32 Seat,bool bCamp)
 {
@@ -197,11 +198,11 @@ void LDRecapChain::PaintTimeline(const LDUIPaint::FContext& P,const LDHUD::FDeat
     }
     LDBroadcastPaint::Text(P,Layer,TEXT("控制"),MarginFont,FVector2D(Left-4.,BandH*.5),LDBroadcast::Grey,FVector2D(1.,.5));
     // The plot and its 100% / 50% reference lines.
-    LDBroadcastPaint::Block(P,Layer,FBox2D(FVector2D(Left,Top),FVector2D(Right,Bottom)),FLinearColor(1,1,1,.04f));
+    LDBroadcastPaint::Block(P,Layer,FBox2D(FVector2D(Left,Top),FVector2D(Right,Bottom)),LDInk::Light(.04f));
     for(const float Level:{1.f,.5f})
     {
         const double Y=Bottom-Height*double(Level);
-        LDBroadcastPaint::Rule(P,Layer+1,FVector2D(Left,Y),FVector2D(Right,Y),FLinearColor(1,1,1,.16f),1.f);
+        LDBroadcastPaint::Rule(P,Layer+1,FVector2D(Left,Y),FVector2D(Right,Y),LDInk::Light(.16f),1.f);
         LDBroadcastPaint::Text(P,Layer+1,Level>=1.f?FString(TEXT("100%")):FString(TEXT("50%")),MarginFont,FVector2D(Left-4.,Y),LDBroadcast::Grey,FVector2D(1.,.5));
     }
     // Health (green to red with what is left) and shield (cyan) as steps: each holds its pools until the next hit.
@@ -261,12 +262,12 @@ void LDRecapChain::PaintTimeline(const LDUIPaint::FContext& P,const LDHUD::FDeat
         LDBroadcastPaint::Text(Mark,Layer+6,Tick.Label,HitFont,FVector2D(LabelX,LabelBottom),Ink,FVector2D(0.,1.));
     }
     // The axis: -15秒, -10秒, -5秒 and 阵亡 (live red) only.
-    LDBroadcastPaint::Rule(P,Layer+5,FVector2D(Left,Bottom),FVector2D(Right,Bottom),FLinearColor(1,1,1,.3f),2.f);
+    LDBroadcastPaint::Rule(P,Layer+5,FVector2D(Left,Bottom),FVector2D(Right,Bottom),LDInk::Light(.3f),2.f);
     const FSlateFontInfo AxisFont=LDBroadcastPaint::FigureFont(13.f);
     for(const LDHUD::FDeathTimelineMark& Mark:View.Axis)
     {
         const double X=At(Mark.X);
-        LDBroadcastPaint::Rule(P,Layer+5,FVector2D(X,Bottom),FVector2D(X,Bottom+4.),FLinearColor(1,1,1,.4f),1.5f);
+        LDBroadcastPaint::Rule(P,Layer+5,FVector2D(X,Bottom),FVector2D(X,Bottom+4.),LDInk::Light(.4f),1.5f);
         const double Align=Mark.X<=0.f?0.:Mark.X>=1.f?1.:.5;
         LDBroadcastPaint::Text(P,Layer+5,Mark.Label,AxisFont,FVector2D(X,Size.Y),Mark.X>=1.f?LDBroadcast::LiveRed:LDBroadcast::Grey,FVector2D(Align,1.));
     }

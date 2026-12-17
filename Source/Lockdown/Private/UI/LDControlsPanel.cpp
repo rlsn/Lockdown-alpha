@@ -9,6 +9,7 @@
 #include "UI/LDPopup.h"
 #include "UI/LDTween.h"
 #include "UI/LDHUDStyle.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDWidgets.h"
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDGameInstance.h"
@@ -46,7 +47,7 @@ namespace
 
     // Local presentation of the settings page only (the popup kit's tokens, LDPopup); no rule or value lives here. Orange is
     // only the open tab, the chosen option, a switch that is on, the capturing key and an available primary action.
-    const FLinearColor NoteInk=FLinearColor(FColor(0x7F,0x86,0x96));
+    const FLinearColor NoteInk=LDInk::NoteGrey;
     const FLinearColor ChangedInk=LDPopup::Accent;
     const FLinearColor ProblemInk=LDHUDStyle::TextWarning;
     // 1080p sizes of the mock (menus redesign, Settings): type in px, then the rail, the page's side padding, the row and the
@@ -233,7 +234,7 @@ namespace
                 if(Look.bFocus){StrokeSlab(P,P.Layer+1,Box,FLinearColor::White,2.f);}
                 return;
             }
-            if(Look.bHot||Look.bDown){LDBroadcastPaint::FillSlab(P,P.Layer,Box,FLinearColor(1,1,1,Look.bDown?.04f:.08f));}
+            if(Look.bHot||Look.bDown){LDBroadcastPaint::FillSlab(P,P.Layer,Box,LDInk::Light(Look.bDown?.04f:.08f));}
             StrokeSlab(P,P.Layer+1,Box,Look.bOff?LDPopup::Hole:Look.bHot||Look.bFocus?LDPopup::Soft:LDPopup::GhostEdge,Look.bFocus?2.f:1.5f);
         }));
         return Button;
@@ -280,7 +281,7 @@ namespace
         Box->SetContent(Painted(Tree,Words,FMargin(0.f,0.f,0.f,3.f),[Weak](const LDUIPaint::FContext& P)
         {
             const FLook Look=LookOf(Weak);
-            if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),FLinearColor(1,1,1,Look.bDown?.04f:.08f));}
+            if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),LDInk::Light(Look.bDown?.04f:.08f));}
             LDBroadcastPaint::Frame(P,P.Layer+1,Whole(P),Look.bFocus?FLinearColor::White:Look.bOff?LDPopup::Hole:Look.bHot?LDPopup::Soft:LDPopup::GhostEdge,Look.bFocus?2.f:1.5f);
         },true));
         Button->SetContent(Box);
@@ -315,7 +316,7 @@ namespace
         {
             const FLook Look=LookOf(Weak);
             if(IsCapturing&&IsCapturing()){P.Fill(P.Layer,Whole(P),LDPopup::SlabFill,4.f);}
-            else if(Look.bHot||Look.bDown){P.Fill(P.Layer,Whole(P),FLinearColor(1,1,1,.08f),4.f);}
+            else if(Look.bHot||Look.bDown){P.Fill(P.Layer,Whole(P),LDInk::Light(.08f),4.f);}
             P.Frame(P.Layer+1,LDUIPaint::EShape::Rounded,Whole(P),Look.bFocus?FLinearColor::White:Look.bOff?LDPopup::Hole:Look.bHot?LDPopup::Soft:LDPopup::Faint,
                 Look.bFocus?2.f:1.5f,4.f);
         },true));
@@ -331,7 +332,7 @@ namespace
         return Painted(Tree,Limit,FMargin(14.f,6.f),[Weak](const LDUIPaint::FContext& P)
         {
             const FLook Look=LookOf(Weak);
-            if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),FLinearColor(1,1,1,.06f));}
+            if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),LDInk::Light(.06f));}
             LDBroadcastPaint::Frame(P,P.Layer+1,Whole(P),Look.bFocus?FLinearColor::White:Look.bHot?LDPopup::Soft:LDPopup::GhostEdge,Look.bFocus?2.f:1.f);
         });
     }

@@ -558,6 +558,8 @@ private:
         int32 Rank=INDEX_NONE;
         int32 Moved=0;
         double MovedAt=-1.;
+        // Kills, deaths, assists and the final's emblems, each rolling over when it changed.
+        LDHudFx::FRollingText Figures[4];
     };
     mutable TMap<int32,FScoreRowMotion> ScoreRows;
     void PaintScoreboard(const LDUIPaint::FContext& P) const;

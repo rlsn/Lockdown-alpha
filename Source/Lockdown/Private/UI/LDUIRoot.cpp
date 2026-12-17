@@ -13,6 +13,7 @@
 #include "UI/LDControlSettings.h"
 #include "UI/LDControlsPanel.h"
 #include "UI/LDFxPaint.h"
+#include "UI/LDHUDFx.h"
 #include "UI/LDMotion.h"
 #include "UI/LDChainCodex.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -30,6 +31,7 @@
 #include "UI/LDResultBuild.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIBackgrounds.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDWidgets.h"
 #include "UI/LDWorldFeedback.h"
 #include "UI/LDWorldLabels.h"
@@ -298,7 +300,7 @@ namespace
             const bool bDown=!bOff&&Weak->IsPressed();
             const FBox2D Box=BoxOf(Paint).ShiftBy(bDown?FVector2D(2.,2.):FVector2D::ZeroVector);
             if(Weak->HasKeyboardFocus()){LDBroadcastPaint::FillSlab(Paint,Paint.Layer,LDUIPaint::Grow(Box,3.f),LDBroadcast::White);}
-            const FLinearColor Ink=bOff?LDPopup::Faint:IsDanger()?(bHot?FLinearColor(FColor(0xF0,0x4A,0x55)):LDPopup::Danger)
+            const FLinearColor Ink=bOff?LDPopup::Faint:IsDanger()?(bHot?LDInk::DangerHot:LDPopup::Danger)
                 :(bHot?LDPopup::SlabFillHot:LDPopup::SlabFill);
             LDBroadcastPaint::FillSlab(Paint,Paint.Layer+1,Box,Ink);
         };
@@ -830,7 +832,7 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
     if(LobbyBackground)
     {
         LobbyBackground->SetVisibility(ESlateVisibility::Collapsed);
-        if(UScaleBox* Fill=Cast<UScaleBox>(LobbyBackground)){if(UImage* Picture=Cast<UImage>(Fill->GetContent())){Picture->SetColorAndOpacity(FLinearColor(.36f,.35f,.36f));}}
+        if(UScaleBox* Fill=Cast<UScaleBox>(LobbyBackground)){if(UImage* Picture=Cast<UImage>(Fill->GetContent())){Picture->SetColorAndOpacity(LDInk::LobbyPictureTint);}}
     }
     LobbyPage=WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("LobbyPage"));
     {UCanvasPanelSlot* PageSlot=Canvas.AddChildToCanvas(LobbyPage);PageSlot->SetAnchors(FAnchors(0,0,1,1));PageSlot->SetOffsets(FMargin(0));}
@@ -1016,8 +1018,9 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
             AIFewerButton=Fewer.Key;AIMoreButton=More.Key;
             AIControl->AddChildToHorizontalBox(Fewer.Value)->SetPadding(FMargin(14,0,0,0));
             AIFigure=DesignText(FString(),36.f,LDBroadcast::White,LDUIFonts::ERole::Figure);AIFigure->SetJustification(ETextJustify::Center);
-            auto* FigureBox=WidgetTree->ConstructWidget<USizeBox>();FigureBox->SetMinDesiredWidth(60.f);FigureBox->SetContent(AIFigure);
-            if(auto* FigureSlot=Cast<USizeBoxSlot>(AIFigure->Slot)){FigureSlot->SetHorizontalAlignment(HAlign_Center);FigureSlot->SetVerticalAlignment(VAlign_Center);}
+            auto* FigureBox=WidgetTree->ConstructWidget<USizeBox>();FigureBox->SetMinDesiredWidth(60.f);
+            UOverlay* FigureFace=LDHudFx::RollingFace(WidgetTree,AIFigure);FigureBox->SetContent(FigureFace);
+            if(auto* FigureSlot=Cast<USizeBoxSlot>(FigureFace->Slot)){FigureSlot->SetHorizontalAlignment(HAlign_Center);FigureSlot->SetVerticalAlignment(VAlign_Center);}
             AIControl->AddChildToHorizontalBox(FigureBox)->SetVerticalAlignment(VAlign_Center);
             AIControl->AddChildToHorizontalBox(More.Value);
             UHorizontalBoxSlot* AISlot=Bar->AddChildToHorizontalBox(AIControl);AISlot->SetVerticalAlignment(VAlign_Center);AISlot->SetPadding(FMargin(36,0,0,0));
@@ -1127,7 +1130,7 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
     // plain rows (APP_SPEC 7); the rule reference opens as a second panel to the menu's right.
     {
         auto* Dim=WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(),TEXT("MenuDim"));
-        Dim->SetBrushColor(FLinearColor(0.f,0.f,0.f,.35f));
+        Dim->SetBrushColor(LDInk::Shade(.35f));
         UCanvasPanelSlot* DimSlot=Canvas.AddChildToCanvas(Dim);
         DimSlot->SetAnchors(FAnchors(0,0,1,1));DimSlot->SetOffsets(FMargin(0));DimSlot->SetZOrder(3);
         Dim->SetVisibility(ESlateVisibility::Collapsed);
@@ -1769,14 +1772,6 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
         if(UWidget* Cell=Step->GetParent()?Step->GetParent()->GetParent():nullptr){Cell->SetVisibility(bHost?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);}
     }
     SetLine(AIFigure,bCurrent?FString::FromInt(int32(Lobby.AICount)):FString());
-    // The figure rolls over in the direction it moved.
-    const int32 AINow=bCurrent?int32(Lobby.AICount):INDEX_NONE;
-    if(AINow!=SeenAICount)
-    {
-        if(SeenAICount!=INDEX_NONE&&AINow!=INDEX_NONE)
-        {LDMotion::Enter(AIFigure,UIRootHow(AINow>SeenAICount?LDMotion::EFrom::Below:LDMotion::EFrom::Above,22.f,ESlateVisibility::HitTestInvisible,.14));}
-        SeenAICount=AINow;
-    }
     // 特效测试: the Host's switch; a guest sees the row only while it is on.
     if(PracticeRow){PracticeRow->SetVisibility(bCurrent&&(bHost||Lobby.PracticeSelected)?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);}
     const bool bPracticeFits=Lobby.PracticeSelected||Lobby.Members.Num()-Lobby.AICount<=LDMatchLifecycle::VFXMaxPlayers;
@@ -2106,7 +2101,7 @@ void ULDUIRoot::ResetLobbyStage()
     LobbySeats.Reset();
     for(FLDLobbyPlace& Ghost:LobbyGhosts){Ghost=FLDLobbyPlace();}
     LobbySeatsGeneration=0;
-    SeenGuestsReady=INDEX_NONE;SeenAICount=INDEX_NONE;bSeenAllReady=false;
+    SeenGuestsReady=INDEX_NONE;bSeenAllReady=false;
     MeterTickAt=-1.;AllReadyAt=-1.;ReadySwapAt=-1.;
 }
 
@@ -2189,7 +2184,7 @@ void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self,bool 
         const bool bStays=Lobby.Members.ContainsByPredicate([&Place](const FLDLobbyMember& Member){return Member.ContenderId==Place.Member;});
         if(Place.LeftAt<0.&&!bStays){Place.LeftAt=Now;}
     }
-    const FLinearColor Dash=FLinearColor(FColor(0x3A,0x3E,0x47));
+    const FLinearColor Dash=LDInk::DashRule;
     bool bGhostShown[2]={false,false};
     int32 Newcomers=0;
     for(int32 Index=0;Index<Line.Num();++Index)

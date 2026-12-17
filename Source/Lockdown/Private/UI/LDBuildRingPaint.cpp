@@ -5,6 +5,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
 #include "UI/LDHUDStyle.h"
+#include "UI/LDUIInks.h"
 
 namespace
 {
@@ -381,11 +382,11 @@ void AppendCubic(TArray<FVector2D>& Out,FVector2D P0,FVector2D P1,FVector2D P2,F
 
 FLinearColor LDRingPaint::StatInk(FName StatId,const FLinearColor& Fallback)
 {
-    if(StatId==TEXT("stat_brains")){return FLinearColor(FColor(0xB0,0x7C,0xFF));}
-    if(StatId==TEXT("stat_strength")){return FLinearColor(FColor(0xF2,0x5F,0x4C));}
+    if(StatId==TEXT("stat_brains")){return LDInk::Brains;}
+    if(StatId==TEXT("stat_strength")){return LDInk::Strength;}
     if(StatId==TEXT("stat_physique")){return LDHUDStyle::StatHealth;}
-    if(StatId==TEXT("stat_thick_skin")){return FLinearColor(FColor(0x94,0xA3,0xB8));}
-    if(StatId==TEXT("stat_agility")){return FLinearColor(FColor(0x2D,0xD4,0xBF));}
+    if(StatId==TEXT("stat_thick_skin")){return LDInk::ThickSkin;}
+    if(StatId==TEXT("stat_agility")){return LDInk::Agility;}
     return Fallback;
 }
 

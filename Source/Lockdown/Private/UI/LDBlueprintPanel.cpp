@@ -16,6 +16,7 @@
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDPlayerController.h"
 #include "UI/LDControlSettings.h"
+#include "UI/LDUIInks.h"
 #include "Misc/Paths.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -180,7 +181,7 @@ ULDCommandButton* BlueprintRow(UWidgetTree* Tree,const FString& Value,TFunction<
         const bool bFocus=Weak.IsValid()&&Weak->HasKeyboardFocus();
         const bool bSelected=IsSelected&&IsSelected();
         const FBox2D Box=BlueprintWhole(P);
-        LDBroadcastPaint::Block(P,P.Layer,Box,bSelected||bHot?FLinearColor(FColor(0x1A,0x1D,0x26)):LDPopup::Tile);
+        LDBroadcastPaint::Block(P,P.Layer,Box,bSelected||bHot?LDInk::TileHot:LDPopup::Tile);
         if(bSelected){LDBroadcastPaint::Block(P,P.Layer+1,FBox2D(Box.Min,FVector2D(Box.Min.X+4.,Box.Max.Y)),LDPopup::SlabFill);}
         if(bFocus){LDBroadcastPaint::Frame(P,P.Layer+2,Box,FLinearColor::White,2.f);}
     }));

@@ -2219,7 +2219,12 @@ void ALDWorldViewRelay::ClientPresentedHit_Implementation(const FLDObservedHitRe
     ALDObservedEntityProxy* Proxy = Found ? Found->Get() : nullptr;
     if (IsValid(Proxy) && Proxy->ObservedHandle == Hit.Handle && Proxy->ObservedEpoch == Hit.ObservationEpoch)
     {
-        if (Hit.bIncoming) { Proxy->AttackerMarkUntil = FMath::Max(Proxy->AttackerMarkUntil, Arrival + LDObservedPresentation::AttackerMarkSeconds - Age); }
+        if (Hit.bIncoming)
+        {
+            Proxy->AttackerMarkUntil = FMath::Max(Proxy->AttackerMarkUntil, Arrival + LDObservedPresentation::AttackerMarkSeconds - Age);
+            IncomingBlows.RemoveAll([&Hit, Arrival](const FIncomingBlow& Each) { return Each.Handle == Hit.Handle || Arrival - Each.AtSeconds > LDObservedPresentation::AttackerMarkSeconds; });
+            IncomingBlows.Add({Hit.Handle, Arrival - Age, Proxy->GetActorLocation()});
+        }
         else if (Proxy->PresentImmediateHit(Age, Hit.HitLook, Hit.HitFlags, Hit.HitId, Hit.OccurredAtMs)) { ++AcceptedImmediateHits; }
     }
 }

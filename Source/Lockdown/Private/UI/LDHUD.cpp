@@ -5,6 +5,7 @@
 #include "Combat/LDCombatSourceRules.h"
 #include "Core/LDLog.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDWorldProject.h"
 #include "UI/LDWorldLabels.h"
 #include "UI/LDResultReport.h"
@@ -316,11 +317,11 @@ constexpr float HudStatusGap=7.f;
 constexpr float HudStatusSecH=18.f;
 constexpr int32 HudStatusPerRow=int32((HudHealthW+HudStatusGap)/(HudStatusSide+HudStatusGap));
 // Momentum-short slot ink (the mock's #7a3d12 frame and key band, #ffd0a8 key).
-const FLinearColor HudShortEdge(FColor(0x7A,0x3D,0x12));
-const FLinearColor HudShortKey(FColor(0xFF,0xD0,0xA8));
+const FLinearColor HudShortEdge=LDInk::ShortEdge;
+const FLinearColor HudShortKey=LDInk::ShortKey;
 // 脑子转得快's arcs round a slot face (LDHUD::FActionView::bQuickWitArc): their cyan, how often they are struck anew, the
 // step between kinks along the rim, how far a kink strays from it and how far inside the face's edge they run (px).
-const FLinearColor HudQuickWitArcInk(FColor(0x4C,0xF2,0xFF));
+const FLinearColor HudQuickWitArcInk=LDInk::QuickWit;
 constexpr float HudQuickWitArcHz=14.f;
 constexpr double HudQuickWitArcStepPx=7.;
 constexpr float HudQuickWitArcJitterPx=3.f;
@@ -370,7 +371,7 @@ constexpr float HudVoteGap=12.f;
 constexpr float HudVoteCardW=float(int32((HudVoteWidth-2.f*HudVoteGap)/3.f))-10.f;
 constexpr float HudVoteRuleH=64.f;
 constexpr float HudVoterSide=18.f;
-const FLinearColor HudVoteGlyphFill(FColor(0xFF,0x78,0x45));
+const FLinearColor HudVoteGlyphFill=LDInk::VoteChip;
 // The personal commission strip on the minimap's top edge: its height.
 constexpr float HudCommissionH=30.f;
 // The death panel's column (combat death recap): wide enough for the attacker list at its fixed readable size; with the
@@ -381,12 +382,12 @@ constexpr float HudDeathRing=44.f;
 // ST-03 timeline chart: the control band, the heavy hits' amounts, the line area and the axis marks (LDRecapChain).
 constexpr float HudDeathChartH=LDRecapChain::TimelineH;
 constexpr float HudDeathCentreY=-74.f;
-const FLinearColor HudPromptFill(FColor(0xFF,0xC8,0x3D));
-const FLinearColor HudGlassEmber(FColor(0xFF,0x7A,0x2E));
-const FLinearColor HudGlassMist(FColor(0xB4,0xBF,0xC9));
+const FLinearColor HudPromptFill=LDInk::PromptGold;
+const FLinearColor HudGlassEmber=LDInk::GlassEmber;
+const FLinearColor HudGlassMist=LDInk::GlassMist;
 void HudGlassButton(ULDCommandButton* Button,bool bSelected=false)
 {
-    const FLinearColor Clear=FLinearColor(FColor(7,11,16)).CopyWithNewOpacity(.5f);
+    const FLinearColor Clear=LDInk::GlassDeep.CopyWithNewOpacity(.5f);
     FButtonStyle Style=Button->GetStyle();
     Style.Normal=FSlateRoundedBoxBrush(bSelected?HudGlassEmber.CopyWithNewOpacity(.16f):Clear,7.f,
         bSelected?HudGlassEmber:FLinearColor::White.CopyWithNewOpacity(.20f),bSelected?1.6f:1.f);
@@ -605,11 +606,11 @@ void HudPaintStatusTile(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& B
     const FLinearColor& Rim,float Left,int32 Stacks,const FString& Seconds,float Scale)
 {
     const float Side=float(Box.GetSize().X);
-    LDBroadcastPaint::Block(P,Layer,Box,FLinearColor(FColor(0x12,0x14,0x1A)));
+    LDBroadcastPaint::Block(P,Layer,Box,LDInk::ChipGround);
     const FBox2D Inner(Box.Min+FVector2D(2.,2.),Box.Max-FVector2D(2.,2.));
     if(Picture){LDUIPaint::Picture(P.Elements,Layer+1,P.Geometry,LDUIPaint::EShape::Rounded,Inner,0.f,Picture,FLinearColor::White.CopyWithNewOpacity(P.Opacity));}
     else{LDBroadcastPaint::Text(P,Layer+1,Glyph,LDBroadcastPaint::LabelFont(Side*.5f,true),Box.GetCenter(),Rim,FVector2D(.5,.5));}
-    if(Left>=0.f){HudPaintWedge(P,Layer+2,Inner,360.f*(1.f-FMath::Clamp(Left,0.f,1.f)),FLinearColor(FColor(0x06,0x08,0x0B)).CopyWithNewOpacity(.78f));}
+    if(Left>=0.f){HudPaintWedge(P,Layer+2,Inner,360.f*(1.f-FMath::Clamp(Left,0.f,1.f)),LDInk::CooldownShade.CopyWithNewOpacity(.78f));}
     LDBroadcastPaint::Frame(P,Layer+3,Box,Rim,2.f);
     const FLinearColor Outline=LDHUDStyle::Rim;
     const auto Outlined=[&P,Layer,&Outline](const FString& Words,const FSlateFontInfo& Font,FVector2D At,FVector2D Align)
@@ -659,8 +660,8 @@ FLinearColor HudIconTint(EHudIconTint Tint)
     {
     // Dimmed as a whole (P3-A): the picture at LDHUDStyle::SlotShortDim.
     case EHudIconTint::MomentumShort: return FLinearColor(LDHUDStyle::SlotShortDim,LDHUDStyle::SlotShortDim,LDHUDStyle::SlotShortDim);
-    case EHudIconTint::Controlled: return FLinearColor(.7f,.7f,.7f);
-    case EHudIconTint::Blocked: return FLinearColor(.55f,.55f,.55f);
+    case EHudIconTint::Controlled: return LDInk::IconControlled;
+    case EHudIconTint::Blocked: return LDInk::IconBlocked;
     default: return FLinearColor::White;
     }
 }
@@ -913,9 +914,9 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             TargetMilestoneRow=WidgetTree->ConstructWidget<UHorizontalBox>();TargetMilestoneRow->SetVisibility(ESlateVisibility::Collapsed);
             for(int32 Index=0;Index<=HudTargetMilestoneMax;++Index)
             {
-                UTextBlock* PillName=Words(TEXT(""),LDBroadcast::TypeSmall,FLinearColor(FColor(0xFE,0xF3,0xC7)),true);
+                UTextBlock* PillName=Words(TEXT(""),LDBroadcast::TypeSmall,LDInk::PillCream,true);
                 auto* Pill=WidgetTree->ConstructWidget<UBorder>();Pill->SetBrush(HudRound(0.f,LDBroadcast::Gold,1.f));
-                Pill->SetBrushColor(FLinearColor(FColor(0x78,0x35,0x0F)).CopyWithNewOpacity(.94f));
+                Pill->SetBrushColor(LDInk::PillBrown.CopyWithNewOpacity(.94f));
                 Pill->SetPadding(FMargin(5,1));Pill->SetHorizontalAlignment(HAlign_Center);Pill->SetVerticalAlignment(VAlign_Center);
                 Pill->SetContent(PillName);Pill->SetVisibility(ESlateVisibility::Collapsed);
                 auto* PillSlot=TargetMilestoneRow->AddChildToHorizontalBox(Pill);PillSlot->SetPadding(FMargin(Index?4.f:0.f,0,0,0));
@@ -1166,7 +1167,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                     LDBroadcastPaint::Text(P,P.Layer+1,LDTerms::DailyName(S.Modifier),LDBroadcastPaint::LabelFont(34.f,true),FVector2D(Left,Box.Min.Y+30.),LDBroadcast::White);
                     const FSlateFontInfo LineFont=LDBroadcastPaint::LabelFont(19.f,false);
                     double Y=Box.Min.Y+74.;
-                    for(const FString& Line:HudWrap(S.Line,LineFont,TextW,2)){LDBroadcastPaint::Text(P,P.Layer+1,Line,LineFont,FVector2D(Left,Y),FLinearColor(FColor(0xD7,0xDB,0xE0)));Y+=24.;}
+                    for(const FString& Line:HudWrap(S.Line,LineFont,TextW,2)){LDBroadcastPaint::Text(P,P.Layer+1,Line,LineFont,FVector2D(Left,Y),LDInk::RuleGrey);Y+=24.;}
                 }),StripW,StripH);
                 DailyResultStrip->SetVisibility(ESlateVisibility::Collapsed);
                 auto* StripSlot=TopCentre->AddChildToVerticalBox(DailyResultStrip);StripSlot->SetHorizontalAlignment(HAlign_Center);StripSlot->SetPadding(FMargin(0,10,0,0));
@@ -1189,7 +1190,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             // The vote band (menus redesign 2026-12-12, after/Vote; 1080p px): no shade. The head (title, the segment it
             // decides, the countdown), the time bar, then the three candidate cards across, each the ballot's button. Only
             // the cards take the pointer. It shows only while the build page is closed.
-            const auto Shadowed=[](UTextBlock* Label){Label->SetShadowOffset(FVector2D(0.,2.));Label->SetShadowColorAndOpacity(FLinearColor(0.f,0.f,0.f,.85f));return Label;};
+            const auto Shadowed=[](UTextBlock* Label){Label->SetShadowOffset(FVector2D(0.,2.));Label->SetShadowColorAndOpacity(LDInk::Shade(.85f));return Label;};
             auto* VoteColumn=WidgetTree->ConstructWidget<UVerticalBox>();VoteColumn->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
             auto* VoteHead=WidgetTree->ConstructWidget<UHorizontalBox>();VoteHead->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
             VoteHead->AddChildToHorizontalBox(Shadowed(LDPopup::Line(WidgetTree,TEXT("下一段，玩哪种？"),26.f,LDAstra::Linen,1.f,LDUIFonts::ERole::Title)))
@@ -1278,7 +1279,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 }),0.f,HudVoterSide));
                 VotersSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));VotersSlot->SetVerticalAlignment(VAlign_Center);
                 UTextBlock* CountText=LDPopup::Line(WidgetTree,TEXT("0"),22.f,LDPopup::Sub,1.f,LDUIFonts::ERole::Figure);
-                CardFoot->AddChildToHorizontalBox(CountText)->SetVerticalAlignment(VAlign_Center);
+                CardFoot->AddChildToHorizontalBox(LDHudFx::RollingFace(WidgetTree,CountText))->SetVerticalAlignment(VAlign_Center);
                 CardColumn->AddChildToVerticalBox(CardFoot);
                 // The face, its top line (lit for the leader and the own ballot) and a lighter face under the pointer.
                 UOverlay* CardFace=Painted(CardColumn,[this,Weak,Index,Whole](const LDUIPaint::FContext& P)
@@ -1524,7 +1525,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         {
             // The world under the open board is shaded 40% (combat HUD review §7, as the in-match menu does).
             ScoreShade=WidgetTree->ConstructWidget<UBorder>();ScoreShade->SetBrush(FSlateColorBrush(FLinearColor::White));
-            ScoreShade->SetBrushColor(FLinearColor(0.f,0.f,0.f,.4f));ScoreShade->SetPadding(FMargin(0));
+            ScoreShade->SetBrushColor(LDInk::Shade(.4f));ScoreShade->SetPadding(FMargin(0));
             // Held and short-lived, so the one page in play that may blur the world behind it.
             ScoreShade->SetContent(Painted(nullptr,[](const LDUIPaint::FContext& P){LDFx::Blur(P,P.Layer,FVector2D(P.Geometry.GetLocalSize()),9.f);}));
             if(auto* ShadeFill=Cast<UBorderSlot>(ScoreShade->GetContentSlot())){ShadeFill->SetHorizontalAlignment(HAlign_Fill);ShadeFill->SetVerticalAlignment(VAlign_Fill);}
@@ -1679,7 +1680,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 if(StripPaint.bHealth)
                 {
                     const FBox2D Filled(Area.Min,FVector2D(LDBroadcastPaint::BarX(Area,StripPaint.Health+StripPaint.Shield),Area.Max.Y));
-                    LDFx::Sheen(P,P.Layer+5,Filled,Since(OwnFx.HealAt),FLinearColor(1.f,1.f,1.f,.85f),.45,true);
+                    LDFx::Sheen(P,P.Layer+5,Filled,Since(OwnFx.HealAt),LDInk::Light(.85f),.45,true);
                     LDFx::Sheen(P,P.Layer+5,Area,Since(OwnFx.ShieldAt),LDHUDStyle::Shield.CopyWithNewOpacity(.95f),.4,true);
                     // The shield gives way: the bar's frame flares in its cyan and splinters leave where it ended.
                     LDFx::Burst(P,P.Layer+5,Area,LDHUDStyle::Shield,Since(OwnFx.BreakAt),1.08f,.34,3.f);
@@ -1710,7 +1711,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 const FBox2D Area=Whole(P);
                 LDBroadcastPaint::Bar(P,P.Layer,Area,Bar);
                 if(StripPaint.bMomentum&&OwnFx.GainAt>=0.)
-                {LDFx::Sheen(P,P.Layer+5,FBox2D(Area.Min,FVector2D(LDBroadcastPaint::BarX(Area,StripPaint.Momentum),Area.Max.Y)),Now-OwnFx.GainAt,FLinearColor(1.f,1.f,1.f,.8f),.32,true);}
+                {LDFx::Sheen(P,P.Layer+5,FBox2D(Area.Min,FVector2D(LDBroadcastPaint::BarX(Area,StripPaint.Momentum),Area.Max.Y)),Now-OwnFx.GainAt,LDInk::Light(.8f),.32,true);}
             }),HudHealthW,HudMomentumBarH);
             HealthCol->AddChildToVerticalBox(MomentumBarSpot)->SetPadding(FMargin(0,4,0,0));
             StripRow->AddChildToHorizontalBox(Fixed(HealthCol,HudHealthW,0.f))->SetPadding(FMargin(HudColGap,0,0,0));
@@ -1950,7 +1951,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 NameRow->AddChildToOverlay(ActionDetailName);
                 ActionDetailFold=Text(TEXT(""),LDHUDStyle::TypeMicro);ActionDetailFold->SetColorAndOpacity(LDHUDStyle::FoldAmber);
                 ActionDetailFoldChip=WidgetTree->ConstructWidget<UBorder>();ActionDetailFoldChip->SetBrush(HudRound(0.f,LDHUDStyle::FoldAmber,1.f));
-                ActionDetailFoldChip->SetBrushColor(FLinearColor(0.f,0.f,0.f,.85f));ActionDetailFoldChip->SetPadding(FMargin(5,1));
+                ActionDetailFoldChip->SetBrushColor(LDInk::Shade(.85f));ActionDetailFoldChip->SetPadding(FMargin(5,1));
                 ActionDetailFoldChip->SetContent(ActionDetailFold);ActionDetailFoldChip->SetVisibility(ESlateVisibility::Collapsed);
                 UOverlaySlot* FoldSlot=NameRow->AddChildToOverlay(ActionDetailFoldChip);
                 FoldSlot->SetHorizontalAlignment(HAlign_Right);FoldSlot->SetVerticalAlignment(VAlign_Top);
@@ -1968,7 +1969,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 ActionFormulaText->SetAutoWrapText(false);ActionFormulaText->SetWrapTextAt(0.f);
             }
             ActionFormulaPanel=WidgetTree->ConstructWidget<UBorder>();
-            ActionFormulaPanel->SetBrush(HudRound(0.f,FLinearColor(1.f,1.f,1.f,.14f),1.f));
+            ActionFormulaPanel->SetBrush(HudRound(0.f,LDInk::Light(.14f),1.f));
             ActionFormulaPanel->SetBrushColor(LDBroadcast::Panel.CopyWithNewOpacity(.96f));
             ActionFormulaPanel->SetPadding(FMargin(10,8));
             ActionFormulaPanel->SetContent(ActionFormulaText);
@@ -2989,7 +2990,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(DailyVoteSeen[Index]!=Candidate.VoterSeats.Num())
             {
                 if(DailyVoteSeen[Index]!=INDEX_NONE&&DailyVoteSeen[Index]<Candidate.VoterSeats.Num())
-                {LDMotion::Pop(DailyVoteCounts[Index],1.7f,.26);LDWidgets::PlayCue(this,ELDAudioCue::UIPickup);}
+                {LDMotion::Pop(DailyVoteCounts[Index]->GetParent(),1.7f,.26);LDWidgets::PlayCue(this,ELDAudioCue::UIPickup);}
                 DailyVoteSeen[Index]=Candidate.VoterSeats.Num();
             }
             HudSetColor(DailyVoteCounts[Index],Candidate.bLead?LDPopup::Accent:LDPopup::Sub);
@@ -4120,9 +4121,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(ActionDetailBody)
             {
                 const FLinearColor BodyTint=!bSkillPopup?LDBroadcast::White
-                    :LiveSkillDetail.PrimaryTone==1?FLinearColor(FColor(0xFF,0x9F,0x43))
-                    :LiveSkillDetail.PrimaryTone==2?FLinearColor(FColor(0x38,0xBD,0xF8))
-                    :LiveSkillDetail.PrimaryTone==4?FLinearColor(FColor(0x4A,0xDE,0x80)):LDBroadcast::White;
+                    :LiveSkillDetail.PrimaryTone==1?LDInk::ToneOrange
+                    :LiveSkillDetail.PrimaryTone==2?LDInk::ToneBlue
+                    :LiveSkillDetail.PrimaryTone==4?LDInk::ToneGreen:LDBroadcast::White;
                 ActionDetailBody->SetColorAndOpacity(BodyTint);
             }
             if(ActionFormulaPanel&&ActionFormulaText)
@@ -4211,6 +4212,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         ScoreSightingsMatch=O.Match;
         ScoreSightings.Reset();
+        ScoreRows.Reset();
     }
     if(Frame.Frame&&Frame.Status==ELDObservedViewStatus::Current&&Frame.Frame->MatchGeneration==O.Match)
     {
@@ -4344,7 +4346,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                     const FBox2D TileBox(FVector2D::ZeroVector,FVector2D(P.Geometry.GetLocalSize()));
                     const FBox2D TileInner(TileBox.Min+FVector2D(LDBroadcast::RuleWidth,LDBroadcast::RuleWidth),TileBox.Max-FVector2D(LDBroadcast::RuleWidth,LDBroadcast::RuleWidth));
                     if(TargetStatusLeft[TileIndex]>=0.f)
-                    {HudPaintWedge(P,P.Layer,TileInner,360.f*(1.f-FMath::Clamp(TargetStatusLeft[TileIndex],0.f,1.f)),FLinearColor(FColor(0x06,0x08,0x0B)).CopyWithNewOpacity(.78f));}
+                    {HudPaintWedge(P,P.Layer,TileInner,360.f*(1.f-FMath::Clamp(TargetStatusLeft[TileIndex],0.f,1.f)),LDInk::CooldownShade.CopyWithNewOpacity(.78f));}
                     if(TargetStatusSecs.IsValidIndex(TileIndex)&&!TargetStatusSecs[TileIndex].IsEmpty())
                     {
                         const FSlateFontInfo TileSecFont=LDBroadcastPaint::FigureFont(15.f,AppliedScale>0.f?AppliedScale:1.f);
@@ -4387,8 +4389,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             const LDHUD::FObservedCard::FStatusChip& Chip=Chips[Index];
             if(!TargetStatusTiles[Index]->GetToolTipText().ToString().Equals(Chip.Tip,ESearchCase::CaseSensitive))
             {LDWidgets::SetTip(TargetStatusTiles[Index],Chip.Tip);}
-            const FLinearColor Edge=Chip.bPositive?(bColorblind?FLinearColor(.25f,.68f,1.f):LDHUDStyle::StatusPositive)
-                :(bColorblind?FLinearColor(1.f,.52f,.10f):LDHUDStyle::StatusNegative);
+            const FLinearColor Edge=Chip.bPositive?(bColorblind?LDInk::HelpsColorblind:LDHUDStyle::StatusPositive)
+                :(bColorblind?LDInk::HurtsColorblind:LDHUDStyle::StatusNegative);
             if(TargetStatusRims[Index]->Background.OutlineSettings.Color!=FSlateColor(Edge))
             {TargetStatusRims[Index]->SetBrush(HudRound(0.f,Edge,LDBroadcast::RuleWidth));TargetStatusRims[Index]->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.9f));}
             const bool bPicture=!Chip.bFolded&&LDUIIcons::Apply(TargetStatusIcons[Index],Chip.IconId,0.f);
@@ -5055,7 +5057,7 @@ void ULDHUD::RefreshScoreboard(const ALDGameState& Public,const FLDOwnerState& O
     if(WorkshopGround){HudSetShown(WorkshopGround,!bHeld,ESlateVisibility::HitTestInvisible);}
     HudPresent(ScorePanel,bHeld,ESlateVisibility::HitTestInvisible,LDMotion::EFrom::Above,20.f,.14);
     HudPresent(ScoreShade,bHeld,ESlateVisibility::HitTestInvisible,LDMotion::EFrom::Nowhere,0.f,.15);
-    if(bHeld&&!bScoreboardSounded){LDWidgets::PlayCue(this,ELDAudioCue::UIScoreboard);ScoreOpenAt=FPlatformTime::Seconds();ScoreRows.Reset();}
+    if(bHeld&&!bScoreboardSounded){LDWidgets::PlayCue(this,ELDAudioCue::UIScoreboard);ScoreOpenAt=FPlatformTime::Seconds();}
     bScoreboardSounded=bHeld;
     if(!bHeld){return;}
     int64 NowMs=0;
@@ -5106,7 +5108,8 @@ void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& Board) const
         return;
     }
     // One row; its context carries the row's own entrance (from the left, in rank order).
-    const auto PaintRow=[&](const LDUIPaint::FContext& P,int32 Row,float Place,int32 Moved,double MovedAge)
+    const double Settled=ScoreOpenAt>=0.?ScoreOpenAt+.3:Now;
+    const auto PaintRow=[&](const LDUIPaint::FContext& P,int32 Row,float Place,int32 Moved,double MovedAge,FScoreRowMotion& Motion)
     {
         const LDHUD::FTacticalScoreRow& R=ScoreBoard[Row];
         const float Top=HeadH+Place*(RowH+HudScoreGap);
@@ -5144,8 +5147,12 @@ void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& Board) const
         const float CountX[]={XKills,XDeaths,XAssists};
         for(int32 Index=0;Index<3;++Index)
         {
-            LDBroadcastPaint::Text(P,P.Layer+2,FString::Printf(TEXT("%llu"),Counts[Index]),Fig,FVector2D(At(CountX[Index]),Mid),
-                Counts[Index]>0?LDBroadcast::White:HudGlassMist,FVector2D(.5,.5));
+            // A count that moved since the board was last looked at rolls over, lit while it does.
+            LDHudFx::FRollingText& Count=Motion.Figures[Index];
+            Count.Show(FString::Printf(TEXT("%llu"),Counts[Index]),Now,Settled);
+            const float Lit=Count.At<0.?0.f:1.f-LDTween::Progress(Now-Count.At,1.2,LDTween::ECurve::EaseIn);
+            LDHudFx::PaintRolling(P,P.Layer+2,Count,Fig,FVector2D(At(CountX[Index]),Mid),
+                FMath::Lerp(Counts[Index]>0?LDBroadcast::White:HudGlassMist,LDBroadcast::Orange,Lit),FVector2D(.5,.5),Now);
         }
         // Actives seen in public: the icon on a square, an unknown one a blank dim square.
         const float Icon=RowH-16.f*Scale;
@@ -5153,13 +5160,13 @@ void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& Board) const
         {
             const FBox2D Cell(FVector2D(At(XActives)+float(Index)*(Icon+6.f),Mid-Icon*.5f),FVector2D(At(XActives)+float(Index)*(Icon+6.f)+Icon,Mid+Icon*.5f));
             UTexture2D* Texture=R.ActiveIcons[Index].IsEmpty()?nullptr:LDUIIcons::Find(R.ActiveIcons[Index]);
-            P.Shape(P.Layer+2,LDUIPaint::EShape::Rounded,Cell,5.f,LDUIPaint::FFill::Solid(FLinearColor(0,0,0,.4f)));
+            P.Shape(P.Layer+2,LDUIPaint::EShape::Rounded,Cell,5.f,LDUIPaint::FFill::Solid(LDInk::Shade(.4f)));
             P.Frame(P.Layer+2,LDUIPaint::EShape::Rounded,Cell,HudGlassMist.CopyWithNewOpacity(.35f),1.f,5.f);
             if(Texture){LDUIPaint::Picture(P.Elements,P.Layer+3,P.Geometry,LDUIPaint::EShape::Rounded,Cell,5.f,Texture,FLinearColor::White.CopyWithNewOpacity(P.Opacity));continue;}
             const bool bKnown=!R.ActiveNames[Index].IsEmpty();
             LDBroadcastPaint::Text(P,P.Layer+3,bKnown?R.ActiveNames[Index].Left(1):FString(TEXT("—")),Small,Cell.GetCenter(),bKnown?LDBroadcast::White:HudGlassMist,FVector2D(.5,.5));
         }
-        if(Moved!=0&&MovedAge<3.)
+        if(Moved!=0&&MovedAge>=0.&&MovedAge<3.)
         {
             // A row that just changed place says which way: orange up, grey down.
             const float Way=Moved>0?-1.f:1.f,Seen=1.f-LDTween::Progress(MovedAge-2.6,.4,LDTween::ECurve::EaseIn);
@@ -5173,21 +5180,22 @@ void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& Board) const
         const float FinalRoom=Width-At(XFinal)-16.f;
         const FVector2D FinalSize=LDBroadcastPaint::Measure(Final,FinalFont);
         if(FinalSize.X>FinalRoom&&FinalSize.X>0.){FinalFont.Size=FMath::Max(8.f,FMath::FloorToFloat(float(FinalFont.Size)*FinalRoom/float(FinalSize.X)));}
-        LDBroadcastPaint::Text(P,P.Layer+2,Final,FinalFont,FVector2D(At(XFinal),Mid),R.ScoreText.IsEmpty()?LDBroadcast::Mute:LDBroadcast::Gold,FVector2D(0.,.5));
+        Motion.Figures[3].Show(Final,Now,Settled);
+        LDHudFx::PaintRolling(P,P.Layer+2,Motion.Figures[3],FinalFont,FVector2D(At(XFinal),Mid),R.ScoreText.IsEmpty()?LDBroadcast::Mute:LDBroadcast::Gold,FVector2D(0.,.5),Now);
     };
     const double OpenAge=ScoreOpenAt>=0.?Now-ScoreOpenAt:1.;
     for(int32 Row=0;Row<ScoreBoard.Num();++Row)
     {
-        // A change of rank while the board is open glides the row to its new place.
+        // A change of rank since the board was last looked at glides the row to its new place once the rows stand.
         FScoreRowMotion& Motion=ScoreRows.FindOrAdd(int32(ScoreBoard[Row].Presentation));
         if(Motion.Rank==INDEX_NONE){Motion.Place.From=Motion.Place.To=float(Row);}
-        else if(Motion.Rank!=Row){Motion.Moved=Motion.Rank-Row;Motion.MovedAt=Now;Motion.Place.Retarget(float(Row),Now,.34,LDTween::ECurve::EaseOut);}
+        else if(Motion.Rank!=Row){Motion.Moved=Motion.Rank-Row;Motion.MovedAt=FMath::Max(Now,Settled);Motion.Place.Retarget(float(Row),Motion.MovedAt,.34,LDTween::ECurve::EaseOut);}
         Motion.Rank=Row;
         const float In=LDTween::Progress(OpenAge-.06-double(Row)*.022,.18,LDTween::ECurve::EaseOut);
         if(In<=0.f){continue;}
         const FGeometry Shifted=Board.Geometry.MakeChild(FVector2f(Board.Geometry.GetLocalSize()),FSlateLayoutTransform(FVector2f(-46.f*(1.f-In),0.f)));
         PaintRow(LDUIPaint::FContext(Board.Elements,Board.Layer,Shifted,Board.Opacity*In),Row,Motion.Place.Value(Now,.34,LDTween::ECurve::EaseOut),
-            Motion.Moved,Motion.MovedAt>=0.?Now-Motion.MovedAt:99.);
+            Motion.Moved,Motion.MovedAt>=0.?Now-Motion.MovedAt:99.,Motion);
     }
 }
 #if WITH_DEV_AUTOMATION_TESTS
@@ -5689,6 +5697,32 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
     // A heart's double beat rather than an even breath, so it reads as the body and not as a lamp.
     if(bShown&&bOwnLowHealth)
     {LDFx::Vignette(P,P.Layer,Size,OwnLowHealthInk.CopyWithNewOpacity(.34f+.34f*LDFx::Heartbeat(Now)));}
+    // The blows of visible attackers: a red arc round the own body on the side each came from.
+    if(bShown)
+    {
+        const auto* Controller=Cast<ALDPlayerController>(GetOwningPlayer());
+        const ALDWorldViewRelay* Relay=Controller?Controller->LocalView():nullptr;
+        const ALDCharacter* Own=Controller?Cast<ALDCharacter>(Controller->GetPawn()):nullptr;
+        const bool bAny=Relay&&Relay->ReadIncomingBlows().ContainsByPredicate([Now](const auto& Blow){return Now-Blow.AtSeconds<LDHudFx::HitArcSeconds;});
+        int32 ViewW=0,ViewH=0;if(Controller&&bAny){Controller->GetViewportSize(ViewW,ViewH);}
+        if(bAny&&Own&&ViewW>0&&ViewH>0)
+        {
+            const FLDWorldProjector Projector(Controller);
+            const FVector Body=Own->PresentedLocation();
+            const FVector2D Fit=Size/FVector2D(ViewW,ViewH);
+            FVector2D Centre,Toward;
+            if(Projector.Project(Body,Centre))
+            {
+                for(const auto& Blow:Relay->ReadIncomingBlows())
+                {
+                    // A step from the body rather than the striker's own place, which may stand behind the camera.
+                    const FVector Way=(Blow.FromCm-Body).GetSafeNormal2D();
+                    if(Way.IsNearlyZero()||!Projector.Project(Body+Way*100.,Toward)){continue;}
+                    LDHudFx::PaintHitArc(P,P.Layer+1,Centre*Fit,LDHudFx::BearingOf(Centre*Fit,Toward*Fit),Now-Blow.AtSeconds);
+                }
+            }
+        }
+    }
     // Back on the feet: one ring leaves the own body as the band slides back in.
     if(bShown&&OwnFx.RespawnAt>=0.&&Now-OwnFx.RespawnAt<.6)
     {
@@ -5772,7 +5806,7 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
         if(const FBox2D Bar=BoxOn(P,LevelBar);Bar.bIsValid)
         {
             const FVector2D From(Size.X*.5+110.,Size.Y*.185+30.),To=Bar.GetCenter();
-            const FLinearColor Light(FColor(0xCC,0xA8,0xFF));
+            const FLinearColor Light=LDInk::LevelLight;
             for(int32 Index=0;Index<6;++Index)
             {
                 const double Age=KillAge-.4-Index*.07;
@@ -5881,7 +5915,7 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
                     X+=Tile+Gap;
                     LDBroadcastPaint::Text(P,P.Layer+10,Name,NameFont,FVector2D(X,Mid),LDBroadcast::White,FVector2D(0.,.5));
                     X+=NameW+Gap;
-                    LDBroadcastPaint::Text(P,P.Layer+10,StageHot.Line,LineFont,FVector2D(X,Mid),FLinearColor(FColor(0xD7,0xDB,0xE0)),FVector2D(0.,.5));
+                    LDBroadcastPaint::Text(P,P.Layer+10,StageHot.Line,LineFont,FVector2D(X,Mid),LDInk::RuleGrey,FVector2D(0.,.5));
                     X+=LineW+24.;
                     HudVoterRow(P,P.Layer+10,StageHot.Seats,X,Mid,Side,SeatGap);
                 }
@@ -6158,7 +6192,7 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
         const FVector2D Half(70.,FMath::Max(2.,32.*Open));
         const FBox2D Card(Centre-Half-FVector2D(14.,0.),Centre+Half-FVector2D(14.,0.));
         LDBroadcastPaint::FillSlab(P,P.Layer+6,Card,LDBroadcast::Orange);
-        LDFx::Sheen(P,P.Layer+7,Card,FlipAge-.14,FLinearColor(1.f,1.f,1.f,.75f),.4,true);
+        LDFx::Sheen(P,P.Layer+7,Card,FlipAge-.14,LDInk::Light(.75f),.4,true);
         LDFx::Burst(P,P.Layer+5,FBox2D(Centre-FVector2D(84.,32.),Centre+FVector2D(56.,32.)),LDBroadcast::Orange,FlipAge-.06,1.5f,.46,4.f);
         if(const FBox2D Bar=BoxOn(P,LevelBar);Bar.bIsValid){LDFx::Burst(P,P.Layer+5,LDUIPaint::Grow(Bar,2.f),LDBroadcast::White,FlipAge,1.35f,.5,3.f);}
         if(Open>.6f)
@@ -6526,7 +6560,7 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
         }
         const double Ramp=RangeRingChangedAt<0.?1.:FMath::Clamp((RingNow-RangeRingChangedAt)/HudRangeRingFade,0.,1.);
         const float Alpha=float(bRangeRingNear?Ramp:1.-Ramp);
-        if(Alpha>.01f){RangeRing(Feet,PC->CombatView.AttackRangeCm,FLinearColor(1.f,1.f,1.f,.22f*Alpha),1.2f);}
+        if(Alpha>.01f){RangeRing(Feet,PC->CombatView.AttackRangeCm,LDInk::Light(.22f*Alpha),1.2f);}
     }
     else{bRangeRingNear=false;RangeRingChangedAt=-1.;}
     // The final's one goal (LDHUD::TurfBar): a translucent gold arrow on the ground at the own feet points to it (the turf,
@@ -6596,7 +6630,7 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             const double TapReach=bTapApproach||!TapSource||TapSource->RangeCm<=0?FVector::Dist2D(TapFeet,TapAt)+1.:double(TapSource->RangeCm);
             const FVector TapCentre=LegalLandingOf(TapLanding,*Self,TapFeet,TapAt,TapReach);
             if(bTapApproach){DashedRing(TapCentre,TapRadius,HudOverreachAmber.CopyWithNewOpacity(HudOverreachAmber.A*TapFade),3.f);}
-            else{RangeRing(TapCentre,TapRadius,FLinearColor(.36f,.84f,.98f,.9f*TapFade),3.f);}
+            else{RangeRing(TapCentre,TapRadius,LDInk::AimPlain.CopyWithNewOpacity(.9f*TapFade),3.f);}
             const float Mark=FMath::Min(TapRadius*.25f,40.f);
             DrawWorldSegment(TapCentre+FVector(-Mark,0.,4.),TapCentre+FVector(Mark,0.,4.),FLinearColor::White.CopyWithNewOpacity(.8f*TapFade),2.f);
             DrawWorldSegment(TapCentre+FVector(0.,-Mark,4.),TapCentre+FVector(0.,Mark,4.),FLinearColor::White.CopyWithNewOpacity(.8f*TapFade),2.f);
@@ -6684,15 +6718,15 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
         else{RangeCm=PC->CombatView.AttackRangeCm;bUnitTarget=true;}
         const FVector AuthorityFeet=Self->GetActorLocation()-FVector(0,0,Self->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
         const FVector Feet=Self->PresentedLocation()-FVector(0,0,Self->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-        FLinearColor Preview=.9f*FLinearColor(.36f,.84f,.98f,1.f);
+        FLinearColor Preview=.9f*LDInk::AimPlain;
         switch(SkillElem)
         {
-        case ELDDemoSkillElement::Rot:   Preview=FLinearColor(122.f/255.f,217.f/255.f,58.f/255.f,.82f); break;
-        case ELDDemoSkillElement::Fire:  Preview=FLinearColor(1.f,.45f,.16f,.85f); break;
-        case ELDDemoSkillElement::Water: Preview=FLinearColor(.24f,.68f,1.f,.85f); break;
-        case ELDDemoSkillElement::Shock: Preview=FLinearColor(1.f,.88f,.24f,.88f); break;
-        case ELDDemoSkillElement::Chill: Preview=FLinearColor(.52f,.88f,1.f,.85f); break;
-        default: Preview=bArmedEntry?FLinearColor(.36f,.84f,.98f,.85f):FLinearColor(1.f,.85f,.45f,.9f); break;
+        case ELDDemoSkillElement::Rot:   Preview=LDInk::AimRot; break;
+        case ELDDemoSkillElement::Fire:  Preview=LDInk::AimFire; break;
+        case ELDDemoSkillElement::Water: Preview=LDInk::AimWater; break;
+        case ELDDemoSkillElement::Shock: Preview=LDInk::AimShock; break;
+        case ELDDemoSkillElement::Chill: Preview=LDInk::AimChill; break;
+        default: Preview=bArmedEntry?LDInk::AimPlainSoft:LDInk::AimDefault; break;
         }
         if(bUnitTarget&&RangeCm>0)
         {
@@ -6701,7 +6735,7 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             if(PC->ObservedUnderPointer(Handle,Epoch)&&Relay&&Relay->ReadUnit(Handle,Epoch,Hovered))
             {
                 const bool bInRange=FVector::Dist2D(AuthorityFeet,FVector(Hovered.FeetCm))<=RangeCm;
-                Preview=bInRange?FLinearColor(.35f,1.f,.45f,.95f):FLinearColor(1.f,.35f,.3f,.95f);
+                Preview=bInRange?LDInk::AimInRange:LDInk::AimOutOfRange;
             }
         }
         if(RangeCm>0){RangeRing(Feet,RangeCm,Preview.CopyWithNewOpacity(.55f),1.5f);}
@@ -6913,7 +6947,7 @@ void ULDHUD::BuildFormulaStyles(float TextScale)
     FSlateFontInfo Font=FormulaFont;
     Font.Size=FMath::Max(1.f,FMath::RoundToFloat(float(LDHUDStyle::TypeTiny)*TextScale));
     FormulaFont=Font;
-    Plain.SetFont(Font);Plain.SetColorAndOpacity(FSlateColor(FLinearColor(.86f,.91f,.96f)));
+    Plain.SetFont(Font);Plain.SetColorAndOpacity(FSlateColor(LDInk::PlainWords));
     ActionFormulaStyles=NewObject<UDataTable>(this);ActionFormulaStyles->RowStruct=FRichTextStyleRow::StaticStruct();
     const auto AddInk=[this,&Plain](const TCHAR* Tag,const FLinearColor& Ink)
     {FRichTextStyleRow Row;Row.TextStyle=Plain;if(Tag){Row.TextStyle.SetColorAndOpacity(FSlateColor(Ink));}ActionFormulaStyles->AddRow(FName(Tag?Tag:TEXT("Default")),Row);};

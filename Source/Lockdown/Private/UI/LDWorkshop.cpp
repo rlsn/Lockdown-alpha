@@ -23,6 +23,7 @@
 #include "UI/LDTerms.h"
 #include "UI/LDUIFonts.h"
 #include "UI/LDUIIcons.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDWidgets.h"
 #include "UI/LDWorldFeedback.h"
 #include "UI/LDWorkshopModel.h"
@@ -92,6 +93,9 @@ constexpr float SheetStrip=30.f;
 constexpr float SheetHead=22.f;
 constexpr float SheetRow=44.f;
 constexpr float SheetLegend=34.f;
+// The attributes' shape under the legend, and the smallest row it may squeeze the rows to.
+constexpr float SheetShape=132.f;
+constexpr float SheetRowLeast=34.f;
 constexpr float SheetCardWidth=420.f;
 constexpr int32 FullLines=12;          // detail and hover text wrap in full (no ellipsis) up to this many lines
 constexpr float GroupHead=24.f;        // a library group's heading
@@ -245,12 +249,12 @@ float PulseSince(double Now,double At,double Duration)
 // ember only where the player acts.
 namespace Glass
 {
-const FLinearColor Deep=FLinearColor(FColor(0x07,0x0B,0x10));
-const FLinearColor Lift=FLinearColor(FColor(0x26,0x31,0x3C));
-const FLinearColor Ice=FLinearColor(FColor(0xF4,0xF7,0xFA));
-const FLinearColor Mist=FLinearColor(FColor(0xB4,0xBF,0xC9));
-const FLinearColor Dim=FLinearColor(FColor(0x7C,0x89,0x95));
-const FLinearColor Ember=FLinearColor(FColor(0xFF,0x7A,0x2E));
+const FLinearColor Deep=LDInk::GlassDeep;
+const FLinearColor Lift=LDInk::GlassLift;
+const FLinearColor Ice=LDInk::GlassIce;
+const FLinearColor Mist=LDInk::GlassMist;
+const FLinearColor Dim=LDInk::GlassDim;
+const FLinearColor Ember=LDInk::GlassEmber;
 // A panel: rounded, lit from its top edge, with a hairline rim that firms up and whitens as Lit rises (hover, selection).
 void Panel(FPainter& P,const FBox2D& Box,float U,float Lit=0.f,float Radius=8.f,float Alpha=1.f)
 {
@@ -368,11 +372,11 @@ FLinearColor CardInk(LDHUD::ECardInk Ink)
     case LDHUD::ECardInk::Shock: return LDBroadcast::Shock;
     case LDHUD::ECardInk::Chill: return LDBroadcast::Chill;
     case LDHUD::ECardInk::Rot: return LDBroadcast::Rot;
-    case LDHUD::ECardInk::Damage: return FLinearColor(FColor(0xFF,0x5C,0x7A));
-    case LDHUD::ECardInk::Control: return FLinearColor(FColor(0xB4,0x8C,0xFF));
-    case LDHUD::ECardInk::Guard: return FLinearColor(FColor(0x6B,0xE3,0x8A));
-    case LDHUD::ECardInk::Move: return FLinearColor(FColor(0x48,0xE0,0xE0));
-    case LDHUD::ECardInk::Stat: return FLinearColor(FColor(0xFF,0xB8,0x70));
+    case LDHUD::ECardInk::Damage: return LDInk::CardDamage;
+    case LDHUD::ECardInk::Control: return LDInk::CardControl;
+    case LDHUD::ECardInk::Guard: return LDInk::CardGuard;
+    case LDHUD::ECardInk::Move: return LDInk::CardMove;
+    case LDHUD::ECardInk::Stat: return LDInk::CardStat;
     // A formula line's attributes (LDHUD::FormulaRuns), each in its own colour.
     case LDHUD::ECardInk::AttackDamage: return LDHUDStyle::StatAttackDamage;
     case LDHUD::ECardInk::AbilityPower: return LDHUDStyle::StatAbilityPower;
@@ -388,16 +392,16 @@ FLinearColor CardInk(LDHUD::ECardInk Ink)
     }
 }
 // The 属性 tab's source colours (the approved mock): 基础 grey, 等级 white, 加点 orange, 牌 blue, the DEV layer violet, 临时 cyan.
-const FLinearColor SheetCyan=FLinearColor(FColor(0x45,0xE0,0xF2));
+const FLinearColor SheetCyan=LDInk::SourceNow;
 FLinearColor SheetInk(LDHUD::EStatSource Source)
 {
     switch(Source)
     {
-    case LDHUD::EStatSource::Base: return FLinearColor(FColor(0x6B,0x71,0x7B));
-    case LDHUD::EStatSource::Level: return FLinearColor(FColor(0xD9,0xDD,0xE3));
+    case LDHUD::EStatSource::Base: return LDInk::SourceBase;
+    case LDHUD::EStatSource::Level: return LDInk::SourceLevel;
     case LDHUD::EStatSource::Points: return LDBroadcast::Orange;
-    case LDHUD::EStatSource::Cards: return FLinearColor(FColor(0x4A,0x8C,0xFF));
-    case LDHUD::EStatSource::Dev: return FLinearColor(FColor(0xB4,0x8C,0xFF));
+    case LDHUD::EStatSource::Cards: return LDInk::SourceCards;
+    case LDHUD::EStatSource::Dev: return LDInk::CardControl;
     default: return SheetCyan;
     }
 }
@@ -506,7 +510,7 @@ void PaintTag(FPainter& P,const FString& Text,float X,float Y,const FLinearColor
     P.Fill(RoundRect(Box,3.f*U),Ink.CopyWithNewOpacity(.16f));
     P.Text(Text,Box.GetCenter(),Font,Ink,FVector2D(.5,.5));
 }
-const FLinearColor ScaleTagInk=FLinearColor(FColor(0x5F,0xE0,0xB0)),CostTagInk=FLinearColor(FColor(0xFF,0x86,0x86));
+const FLinearColor ScaleTagInk=LDInk::ScaleTag,CostTagInk=LDInk::CostTag;
 // A face's tags in Rows rows ending at Bottom: what raises the card from the left, what it costs from the right. Its costs come
 // first when the room runs out, its exclusions last; the hover holds what did not fit.
 void PaintTags(FPainter& P,const LDHUD::FCardQuickTags& Tags,float X0,float X1,float Bottom,int32 Rows,float U,float F)
@@ -1212,7 +1216,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     LayoutModel=ModelSerial;
     // The row preview reads the last frame's parts (the row under a dragged card).
     const FRowPreview RowPreview=PreviewOf();
-    L.Boxes.Reset();L.Rows.Reset();L.Batches.Reset();
+    L.Boxes.Reset();L.Rows.Reset();L.Batches.Reset();L.Shape=FBox2D(ForceInit);
     L.Card=FBox2D(ForceInit);L.Left=FBox2D(ForceInit);L.Right=FBox2D(ForceInit);L.PageBar=FBox2D(ForceInit);L.Strips.Reset();
     L.Breakdown=FBox2D(ForceInit);
     L.Chip=FBox2D(ForceInit);L.RingInner=0.f;L.RingOuter=0.f;L.RingCallout=FBox2D(ForceInit);L.Groups.Reset();
@@ -1627,7 +1631,8 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             int32 Heads=0;
             for(int32 Index=0;Index<Model.Rows.Num();++Index){Heads+=Index==0||Model.Rows[Index].Group!=Model.Rows[Index-1].Group?1:0;}
             const float Room=Floor-SheetLegend*U-Y-Heads*SheetHead*U;
-            const float RowH=Model.Rows.IsEmpty()?0.f:FMath::Max(1.f,FMath::Min(SheetRow*U,Room/Model.Rows.Num()));
+            const bool bShape=!Model.Rows.IsEmpty()&&Ring.Stats.Num()==UE_ARRAY_COUNT(ShapeNow)&&(Room-SheetShape*U)/Model.Rows.Num()>=SheetRowLeast*U;
+            const float RowH=Model.Rows.IsEmpty()?0.f:FMath::Max(1.f,FMath::Min(SheetRow*U,(Room-(bShape?SheetShape*U:0.f))/Model.Rows.Num()));
             for(int32 Index=0;Index<Model.Rows.Num();++Index)
             {
                 if(Index==0||Model.Rows[Index].Group!=Model.Rows[Index-1].Group){Y+=SheetHead*U;}
@@ -1635,6 +1640,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                 Y+=RowH;
             }
             Y+=SheetLegend*U;
+            if(bShape){L.Shape=BoxAt(FVector2D(RX,Y),FVector2D(RW,SheetShape*U));Y+=SheetShape*U;}
         }
         if(Tab!=ETab::Offers&&TabPages.Num()>1)
         {
@@ -2393,7 +2399,7 @@ FReply ULDWorkshop::NativeOnMouseButtonDown(const FGeometry& Geometry,const FPoi
     if(Hit.IsNone())
     {
         // A click on the world puts a selected card back; the click itself still reaches the world.
-        if(!Selected.IsNone()){Selected=NAME_None;}
+        if(!Selected.IsNone()){Selected=NAME_None;LDWidgets::PlayCue(this,ELDAudioCue::UITab);}
         return FReply::Unhandled();
     }
     if(Event.GetEffectingButton()!=EKeys::LeftMouseButton&&!bRight){return FReply::Unhandled();}
@@ -2662,7 +2668,11 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     }
     case EHit::Hand:
         if(!Ring.Hand.IsValidIndex(Hit.Index)){return;}
-        if(bRight){Selected=NAME_None;return;}
+        if(bRight)
+        {
+            if(!Selected.IsNone()){Selected=NAME_None;LDWidgets::PlayCue(this,ELDAudioCue::UITab);}
+            return;
+        }
         // A click installs it on its suggested place; with none, it stays selected for a row. On a full build nothing new
         // installs: the card stays selected, so a click on an installed card replaces that card.
         if(const FCard& Card=Ring.Hand[Hit.Index];Card.TargetHost!=INDEX_NONE&&Cards&&Ring.Capacity>0&&Ring.Installed>=Ring.Capacity)
@@ -3708,15 +3718,15 @@ void ULDWorkshop::PaintBreakdown(FPainter& P) const
     P.Text(LDHUD::DamageText(Open->TotalP2),FVector2D(X1,Y),Face(EFace::Figure,30.f,F),Glass::Ice,FVector2D(1.,.5));
     Y+=BreakdownTitle*.5f*U;
     // One fixed colour per source: the skill neutral, the card term blue, 全押 orange, every other card its own.
-    static const FLinearColor Palette[]={FLinearColor(FColor(0xA7,0x8B,0xFA)),FLinearColor(FColor(0x2D,0xD4,0xBF)),
+    static const FLinearColor Palette[]={LDInk::MakeupViolet,LDInk::Agility,
         LDHUDStyle::StatResist,LDHUDStyle::StatAttackSpeed,LDHUDStyle::StatHealth,
-        FLinearColor(FColor(0x7D,0xD3,0xFC))};
+        LDInk::MakeupSky};
     TArray<FLinearColor> Inks;
     int32 Next=0;
     for(const LDHUD::FBreakdownRow& Row:Open->Rows)
     {
-        Inks.Add(Row.Kind==LDHUD::EBreakdownKind::Skill?FLinearColor(FColor(0xCB,0xD2,0xD9))
-            :Row.Kind==LDHUD::EBreakdownKind::CardTerm?FLinearColor(FColor(0x4A,0x9B,0xF0))
+        Inks.Add(Row.Kind==LDHUD::EBreakdownKind::Skill?LDInk::MakeupSkill
+            :Row.Kind==LDHUD::EBreakdownKind::CardTerm?LDInk::MakeupCard
             :Row.Kind==LDHUD::EBreakdownKind::Range?Glass::Dim
             :Row.Card==FName(TEXT("build_all_in"))?Glass::Ember:Palette[Next++%UE_ARRAY_COUNT(Palette)]);
     }
@@ -3804,7 +3814,7 @@ void ULDWorkshop::PaintInstalled(FPainter& P) const
         if(Card.Copies>1)
         {
             const FVector2D At(Box.Max.X+2.f*U,Box.Max.Y+3.f*U);
-            P.Text(FString::Printf(TEXT("×%d"),Card.Copies),At+FVector2D(0.,1.f*U),Face(EFace::Figure,15.f,F),FLinearColor(0.f,0.f,0.f,.7f),FVector2D(1.,1.));
+            P.Text(FString::Printf(TEXT("×%d"),Card.Copies),At+FVector2D(0.,1.f*U),Face(EFace::Figure,15.f,F),LDInk::Shade(.7f),FVector2D(1.,1.));
             P.Text(FString::Printf(TEXT("×%d"),Card.Copies),At,Face(EFace::Figure,15.f,F),Glass::Ice,FVector2D(1.,1.));
         }
         P.Opacity=Saved;
@@ -4184,7 +4194,7 @@ void ULDWorkshop::PaintShop(FPainter& P) const
         {
             const bool bOld=Flip<.5f&&OldShelf.IsValidIndex(Each.Hit.Index);
             const float Open=FMath::Max(.02f,FMath::Abs(1.f-2.f*FMath::Max(0.f,Flip)));
-            PaintMoved(P,Each.Box.GetCenter(),FWidgetTransform(FVector2D::ZeroVector,FVector2D(1.,Open),FVector2D::ZeroVector,0.f),
+            PaintMoved(P,Each.Box.GetCenter(),FWidgetTransform(FVector2D::ZeroVector,FVector2D(Open,1.),FVector2D::ZeroVector,0.f),
                 [&](FPainter& Q){PaintShopItem(Q,Each.Box,bOld?OldShelf[Each.Hit.Index]:Item,false);});
             continue;
         }
@@ -4312,7 +4322,7 @@ void ULDWorkshop::PaintSheet(FPainter& P) const
         }
         if(PlateTop>=0.f)
         {
-            Glass::Panel(P,FBox2D(FVector2D(RX-8.f*U,PlateTop-SheetHead*U-6.f*U),FVector2D(RX+RW+8.f*U,PlateBottom+SheetLegend*U+4.f*U)),U,0.f,8.f);
+            Glass::Panel(P,FBox2D(FVector2D(RX-8.f*U,PlateTop-SheetHead*U-6.f*U),FVector2D(RX+RW+8.f*U,PlateBottom+(SheetLegend+(L.Shape.bIsValid?SheetShape:0.f)+4.f)*U)),U,0.f,8.f);
         }
     }
     for(const FBoxHit& Each:L.Boxes)
@@ -4343,7 +4353,7 @@ void ULDWorkshop::PaintSheet(FPainter& P) const
         // The bar: the sources in order, the temporary share striped (shown only while 现在 and only when it adds).
         const bool bNow=!bPermanentOnly&&Row.bTemporary;
         const FBox2D Bar(FVector2D(RX+140.f*U,MidY-6.f*U),FVector2D(RX+360.f*U,MidY+6.f*U));
-        P.Fill(RectOf(Bar),FLinearColor(FColor(0x2A,0x2D,0x34)));
+        P.Fill(RectOf(Bar),LDInk::BarWell);
         const auto Drawn=[bNow](int32 Index,double Value){return Value>0.&&(Index!=int32(LDHUD::EStatSource::Temporary)||bNow);};
         double Total=0.;
         for(int32 Index=0;Index<int32(LDHUD::EStatSource::Count);++Index){if(Drawn(Index,Row.Segments[Index])){Total+=Row.Segments[Index];}}
@@ -4354,7 +4364,7 @@ void ULDWorkshop::PaintSheet(FPainter& P) const
             const float W=float(Bar.GetSize().X*Row.Segments[Index]/Total);
             const FBox2D Part(FVector2D(X,Bar.Min.Y),FVector2D(X+W,Bar.Max.Y));
             P.Fill(RectOf(Part),SheetInk(LDHUD::EStatSource(Index)));
-            if(Index==int32(LDHUD::EStatSource::Temporary)){Stripes(P,Part,8.f*U,2.5f*U,FLinearColor(FColor(0x1D,0x6A,0x73)));}
+            if(Index==int32(LDHUD::EStatSource::Temporary)){Stripes(P,Part,8.f*U,2.5f*U,LDInk::SourceNowStripe);}
             if(X>float(Bar.Min.X)){P.Fill(RectOf(FBox2D(FVector2D(X,Bar.Min.Y),FVector2D(X+2.f*U,Bar.Max.Y))),Glass::Deep);}
             X+=W;
         }
@@ -4388,11 +4398,74 @@ void ULDWorkshop::PaintSheet(FPainter& P) const
         {
             const FBox2D Swatch=BoxAt(FVector2D(X,Y-6.f*U),FVector2D(12.f,12.f)*U);
             P.Fill(RectOf(Swatch),SheetInk(Legend[Index]));
-            if(Legend[Index]==LDHUD::EStatSource::Temporary){Stripes(P,Swatch,5.f*U,1.5f*U,FLinearColor(FColor(0x1D,0x6A,0x73)));}
+            if(Legend[Index]==LDHUD::EStatSource::Temporary){Stripes(P,Swatch,5.f*U,1.5f*U,LDInk::SourceNowStripe);}
             X+=18.f*U+float(P.Text(Names[Index],FVector2D(X+18.f*U,Y),Small,Glass::Mist,FVector2D(0.,.5)).X)+16.f*U;
         }
     }
+    PaintStatShape(P,Preview);
     P.Opacity=Saved;
+}
+
+void ULDWorkshop::PaintStatShape(FPainter& P,const LDHUD::FStatSheet* Preview) const
+{
+    // The five attributes as one shape: how far each corner reaches is its points (the cards' included) against the highest.
+    // A previewed point stretches an ember outline from the shape that stands.
+    constexpr int32 Count=UE_ARRAY_COUNT(ShapeNow);
+    if(!Layout.Shape.bIsValid||Ring.Stats.Num()!=Count){return;}
+    const float U=Layout.U,F=Layout.F;
+    const double Now=UiNow();
+    int32 Have[Count],Next[Count],Most=FMath::Max(3,Ring.TierPoints[0]);
+    for(int32 Stat=0;Stat<Count;++Stat)
+    {
+        Have[Stat]=Ring.Stats[Stat].Points+Ring.Stats[Stat].CardPoints;
+        Next[Stat]=Have[Stat]+(Preview&&PreviewSheetStat==Stat?PreviewSheetStep:0);
+        Most=FMath::Max3(Most,Have[Stat],Next[Stat]);
+    }
+    const float Words=20.f*U,Radius=(float(Layout.Shape.GetSize().Y)-2.f*Words-6.f*U)/1.81f;
+    const FVector2D Centre(Layout.Shape.GetCenter().X,Layout.Shape.Min.Y+Words+Radius);
+    const auto Corner=[&Centre](int32 Stat,float Reach)
+    {
+        const double Angle=UE_DOUBLE_TWO_PI*Stat/Count;
+        return Centre+FVector2D(FMath::Sin(Angle),-FMath::Cos(Angle))*double(Reach);
+    };
+    const auto Ring5=[&Corner](float Reach){TArray<FVector2D> Points;for(int32 Stat=0;Stat<Count;++Stat){Points.Add(Corner(Stat,Reach));}return Points;};
+    P.Fill(Ring5(Radius),LDInk::Light(.04f));
+    for(const float Part:{1.f,.66f,.33f}){P.Stroke(Ring5(Radius*Part),1.f*U,Glass::Ice.CopyWithNewOpacity(Part>=1.f?.30f:.12f),true);}
+    TArray<FVector2D> Stands,Reaches;
+    bool bStretched=false;
+    for(int32 Stat=0;Stat<Count;++Stat)
+    {
+        P.Stroke({Centre,Corner(Stat,Radius)},1.f*U,Glass::Ice.CopyWithNewOpacity(.12f));
+        // A small heart remains with no points at all, so the shape never vanishes.
+        const auto Reach=[Most,Radius](int32 Points){return Radius*(.08f+.92f*float(Points)/float(Most));};
+        const float A=ShapeNow[Stat].To(Reach(Have[Stat]),Now,.32),B=ShapeNext[Stat].To(Reach(Next[Stat]),Now,.32);
+        Stands.Add(Corner(Stat,A));Reaches.Add(Corner(Stat,B));
+        bStretched|=FMath::Abs(B-A)>.5f*U;
+    }
+    // Triangles from the middle: the shape itself need not be convex.
+    for(int32 Stat=0;Stat<Count;++Stat)
+    {
+        const int32 After=(Stat+1)%Count;
+        if(bStretched){P.Fill({Centre,Reaches[Stat],Reaches[After]},Glass::Ember.CopyWithNewOpacity(.22f));}
+        P.Fill({Centre,Stands[Stat],Stands[After]},SheetCyan.CopyWithNewOpacity(.26f));
+    }
+    if(bStretched){P.Stroke(Reaches,2.f*U,Glass::Ember,true);}
+    P.Stroke(Stands,2.f*U,SheetCyan,true);
+    const FSlateFontInfo NameFont=Face(EFace::Bold,14.f,F),PointFont=Face(EFace::Figure,18.f,F);
+    for(int32 Stat=0;Stat<Count;++Stat)
+    {
+        const FLinearColor Ink=LDRingPaint::StatInk(Ring.Stats[Stat].Id,Glass::Ice);
+        const bool bMoves=Next[Stat]!=Have[Stat];
+        const FString Points=bMoves?FString::Printf(TEXT("%d → %d"),Have[Stat],Next[Stat]):FString::FromInt(Have[Stat]);
+        const float NameW=float(LDRingPaint::Measure(Ring.Stats[Stat].Name,NameFont).X),PointW=float(LDRingPaint::Measure(Points,PointFont).X),Gap=6.f*U;
+        // The top corner's words stand over it, the side ones beside it, the lower ones under it and outwards.
+        const FVector2D Tip=Corner(Stat,Radius+8.f*U);
+        const float W=NameW+Gap+PointW;
+        const float X=Stat==0?float(Tip.X)-W*.5f:Stat<=2?float(Tip.X):float(Tip.X)-W;
+        const float Y=Stat==0?float(Tip.Y)-4.f*U:Stat==2||Stat==3?float(Tip.Y)+2.f*U:float(Tip.Y);
+        P.Text(Ring.Stats[Stat].Name,FVector2D(X,Y),NameFont,Ink,FVector2D(0.,.5));
+        P.Text(Points,FVector2D(X+NameW+Gap,Y),PointFont,bMoves?Glass::Ember:Glass::Ice,FVector2D(0.,.5));
+    }
 }
 
 void ULDWorkshop::PaintCard(FPainter& P) const
@@ -4645,12 +4718,12 @@ void ULDWorkshop::PaintRing(FPainter& P) const
     // Smoked glass lit from above: a cool deep tone that lifts toward the light, a warm accent only where the player acts.
     const FLinearColor& GlassDeep=Glass::Deep;
     const FLinearColor& GlassLift=Glass::Lift;
-    const FLinearColor Shade=FLinearColor(FColor(0x02,0x04,0x07));
+    const FLinearColor Shade=LDInk::GlassShade;
     const FLinearColor& Ice=Glass::Ice;
     const FLinearColor& Mist=Glass::Mist;
     const FLinearColor& Dim=Glass::Dim;
     const FLinearColor& Ember=Glass::Ember;
-    const FLinearColor Flare=FLinearColor(FColor(0xFF,0xB0,0x6A));
+    const FLinearColor Flare=LDInk::GlassFlare;
     const FLinearColor Gold=LDBroadcast::Gold;
     // How much a point faces the light (straight up): 1 at the top of the ring, 0 at the bottom.
     const auto LightAt=[&C](FVector2D At)
@@ -4661,7 +4734,7 @@ void ULDWorkshop::PaintRing(FPainter& P) const
     // Text and glyphs carry a soft drop shadow so the glass can stay light over bright ground.
     const auto Lit=[&P,U](const FString& Text,FVector2D At,const FSlateFontInfo& Font,const FLinearColor& Ink,FVector2D Align)
     {
-        P.Text(Text,At+FVector2D(0.,1.3f*U),Font,FLinearColor(0.f,0.f,0.f,.62f*Ink.A),Align);
+        P.Text(Text,At+FVector2D(0.,1.3f*U),Font,LDInk::Shade(.62f*Ink.A),Align);
         return P.Text(Text,At,Font,Ink,Align);
     };
 
@@ -4880,7 +4953,7 @@ void ULDWorkshop::PaintRing(FPainter& P) const
                 TextX=Left+GlyphSize+Gap;
                 DraftX=TextX+SubmittedWidth;
             }
-            LDRingPaint::StatGlyph(P,Each.Id,Stat,GlyphAt+FVector2D(0.,1.3f*U),GlyphSize,FLinearColor(0.f,0.f,0.f,.55f));
+            LDRingPaint::StatGlyph(P,Each.Id,Stat,GlyphAt+FVector2D(0.,1.3f*U),GlyphSize,LDInk::Shade(.55f));
             LDRingPaint::StatGlyph(P,Each.Id,Stat,GlyphAt,GlyphSize,GlyphInk);
 
             const FLinearColor PtsInk=bTopTier?Gold:bQuiet?LDRingPaint::Mix(Dim,Ice,H*.8f):Ice;
@@ -5119,7 +5192,7 @@ void ULDWorkshop::PaintRaised(FPainter& P,const FBox2D& Box,const FHit& Hit,floa
         if(Hit==Lifted.Hit)
         {
             const LDUIPaint::FContext Fx=FxOver(Q);
-            LDFx::Sheen(Fx,Fx.Layer,Grow(Box,-2.f*U),UiNow()-Lifted.At,FLinearColor(1.f,1.f,1.f,.32f),.4,true);
+            LDFx::Sheen(Fx,Fx.Layer,Grow(Box,-2.f*U),UiNow()-Lifted.At,LDInk::Light(.32f),.4,true);
         }
     });
 }

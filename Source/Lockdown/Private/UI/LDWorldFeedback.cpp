@@ -1,5 +1,6 @@
 #include "UI/LDWorldFeedback.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDWorldLabels.h"
 #include "UI/LDWorldProject.h"
 #include "UI/LDBroadcastStyle.h"
@@ -580,18 +581,18 @@ FWorldFeedbackLook WorldFeedbackLookOf(LDWorldFeedback::EKind Kind)
     case LDWorldFeedback::EKind::DamageTaken: return {LDHUDStyle::DamageTaken,LDHUDStyle::TypeTitle};
     // The own dealt damage is full size, like the damage taken (other units' damage never floats).
     case LDWorldFeedback::EKind::UnitDamage: return {LDHUDStyle::DamageDealt,LDHUDStyle::TypeTitle};
-    case LDWorldFeedback::EKind::RecoveryPack: return {FLinearColor(.25f, 1.f, .45f), LDHUDStyle::TypeTitle};
+    case LDWorldFeedback::EKind::RecoveryPack: return {LDInk::FloatRecovery, LDHUDStyle::TypeTitle};
     case LDWorldFeedback::EKind::Heal: case LDWorldFeedback::EKind::UnitHeal: return {LDHUDStyle::Heal,LDHUDStyle::TypeLabel};
     case LDWorldFeedback::EKind::ShieldGain: return {LDHUDStyle::ShieldGain,LDHUDStyle::TypeLabel};
     case LDWorldFeedback::EKind::ShieldAbsorbed: return {LDHUDStyle::Shield,LDHUDStyle::TypeLabel};
     case LDWorldFeedback::EKind::Experience: return {LDHUDStyle::ExperienceGain,LDHUDStyle::TypeBody};
-    case LDWorldFeedback::EKind::UnitCast: return {FLinearColor(.85f,.55f,1.f),LDHUDStyle::TypeTitle};
-    case LDWorldFeedback::EKind::UnitReaction: return {FLinearColor(1.f,.85f,.35f),LDHUDStyle::TypeTitle};
-    case LDWorldFeedback::EKind::ChainEnd: return {FLinearColor(1.f,.6f,.2f),LDHUDStyle::TypeTitle};
-    case LDWorldFeedback::EKind::Resisted: case LDWorldFeedback::EKind::Immune: return {FLinearColor(.75f,.9f,1.f),LDHUDStyle::TypeLabel};
+    case LDWorldFeedback::EKind::UnitCast: return {LDInk::FloatCast,LDHUDStyle::TypeTitle};
+    case LDWorldFeedback::EKind::UnitReaction: return {LDInk::FloatReaction,LDHUDStyle::TypeTitle};
+    case LDWorldFeedback::EKind::ChainEnd: return {LDInk::FloatChainEnd,LDHUDStyle::TypeTitle};
+    case LDWorldFeedback::EKind::Resisted: case LDWorldFeedback::EKind::Immune: return {LDInk::FloatResist,LDHUDStyle::TypeLabel};
     case LDWorldFeedback::EKind::Absorbed: return {LDHUDStyle::Shield,LDHUDStyle::TypeLabel};
     case LDWorldFeedback::EKind::Missed: case LDWorldFeedback::EKind::DashStopped: case LDWorldFeedback::EKind::Relocated:
-        return {FLinearColor(.8f,.8f,.8f),LDHUDStyle::TypeLabel};
+        return {LDInk::FloatPlain,LDHUDStyle::TypeLabel};
     default: return {LDHUDStyle::Celebration,LDHUDStyle::TypeBanner};
     }
 }
@@ -599,8 +600,8 @@ FWorldFeedbackLook WorldFeedbackLookOf(LDWorldFeedback::EKind Kind)
 // cue: the pair alone cannot tell which side came last).
 FLinearColor WorldFeedbackReactionInk(uint8 Element)
 {
-    static const FLinearColor Inks[]={FLinearColor::White,FLinearColor(1.f,.45f,.12f),FLinearColor(.3f,.65f,1.f),FLinearColor(.75f,.45f,1.f),
-        FLinearColor(.45f,.95f,1.f),FLinearColor(.55f,.9f,.25f),FLinearColor(.85f,.9f,.95f)};
+    static const FLinearColor Inks[]={FLinearColor::White,LDInk::FloatFire,LDInk::FloatWater,LDInk::FloatShock,
+        LDInk::FloatChill,LDInk::FloatRot,LDInk::FloatPhysical};
     return Element<UE_ARRAY_COUNT(Inks)?Inks[Element]:FLinearColor::White;
 }
 bool WorldFeedbackIsReward(LDWorldFeedback::EKind Kind){return Kind==LDWorldFeedback::EKind::Experience;}
@@ -1032,7 +1033,7 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
             const bool bCritical=(Floater.Event.HitFlags&LDObservation::Critical)!=0;
             const bool bHeavy=bCritical||(Floater.Event.HitFlags&LDCombatCues::DealtLethal)!=0;
             // A critical hit gold, else warm white.
-            FLinearColor WordInk=bCritical?LDHUDStyle::DamageCritical:FLinearColor(1.f,.93f,.72f);
+            FLinearColor WordInk=bCritical?LDHUDStyle::DamageCritical:LDInk::FloatDamage;
             WordInk.A*=WordAlpha;
             const FSlateFontInfo WordFont=WorldFeedbackFont(bHeavy?LDHUDStyle::TypeBanner:LDHUDStyle::TypeTitle,TextScale,3,WordAlpha);
             FVector2f WordAnchor(WordAt.X,WordAt.Y-WorldFeedbackWordRise*TextScale*WorldFeedbackEaseOut(WordProgress));

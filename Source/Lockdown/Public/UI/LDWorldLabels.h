@@ -343,6 +343,10 @@ private:
     mutable FLDCampThreatCache CampThreat;
     mutable LDWorldLabels::FBarTrailState OwnTrail;
     mutable uint32 OwnTrailMatch=0,OwnTrailLife=0;
+    // The own level the badge last showed and when it last rose in this match (local seconds).
+    mutable uint32 OwnLevelMatch=0;
+    mutable uint8 OwnLevelSeen=0;
+    mutable double OwnLevelAt=-1.;
     mutable TMap<FGuid,LDWorldLabels::FBarTrailState> UnitTrails;
     mutable LDWorldLabels::FOcclusionSample OwnOcclusion;
     mutable TMap<FGuid,LDWorldLabels::FOcclusionSample> UnitOcclusions;

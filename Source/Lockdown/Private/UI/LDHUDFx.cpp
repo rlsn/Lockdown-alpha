@@ -1,5 +1,12 @@
 #include "UI/LDHUDFx.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/TextBlock.h"
+#include "UI/LDBroadcastPaint.h"
+#include "UI/LDBroadcastStyle.h"
 #include "UI/LDTween.h"
+#include "UI/LDWidgets.h"
 
 LDHudFx::FOwnAnswer LDHudFx::FOwnWatch::Observe(const FOwnSample& Now,double Seconds)
 {
@@ -38,6 +45,75 @@ FString LDHudFx::FFigure::Advance(double Now)
     if(FMath::Abs(Shown-Value)<1.){Roll.Shown=Value;}
     bRested=!Roll.IsMoving(Value);
     return !bRested?FString::Printf(TEXT("%lld"),(long long)FMath::CeilToDouble(Shown)):Exact;
+}
+void LDHudFx::FRollingText::Show(const FString& Next,double Now,double NotBefore)
+{
+    if(Next.Equals(Text,ESearchCase::CaseSensitive)){return;}
+    if(Text.IsEmpty()||Next.IsEmpty()){Text=Next;Was.Reset();At=-1.;return;}
+    bUp=FCString::Atod(*Next)>=FCString::Atod(*Text);
+    Was=Text;Text=Next;At=FMath::Max(Now,NotBefore);
+}
+float LDHudFx::FRollingText::Turn(double Now) const
+{
+    return At<0.||Was.IsEmpty()?1.f:LDTween::Progress(Now-At,RollOverSeconds,LDTween::ECurve::EaseOut);
+}
+void LDHudFx::PaintRolling(const LDUIPaint::FContext& P,int32 Layer,const FRollingText& Figure,const FSlateFontInfo& Font,FVector2D At,
+    const FLinearColor& Ink,FVector2D Align,double Now)
+{
+    const float Turn=Figure.Turn(Now);
+    if(Turn>=1.f){LDBroadcastPaint::Text(P,Layer,Figure.Text,Font,At,Ink,Align);return;}
+    const double Way=Figure.bUp?1.:-1.,Step=FMath::Max(12.,LDBroadcastPaint::Measure(Figure.Text,Font).Y*.8);
+    LDBroadcastPaint::Text(P.WithOpacity(FMath::Square(1.f-Turn)),Layer,Figure.Was,Font,At-FVector2D(0.,Way*Step*double(Turn)),Ink,Align);
+    LDBroadcastPaint::Text(P.WithOpacity(Turn),Layer,Figure.Text,Font,At+FVector2D(0.,Way*Step*double(1.f-Turn)),Ink,Align);
+}
+UOverlay* LDHudFx::RollingFace(UWidgetTree* Tree,UTextBlock* Text)
+{
+    auto* Face=Tree->ConstructWidget<UOverlay>();Face->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    // The block still gives the size and is what is read and set; only its drawing moves to the layer over it.
+    Text->SetRenderOpacity(0.f);
+    Face->AddChildToOverlay(Text);
+    auto* Layer=Tree->ConstructWidget<ULDPaintLayer>();Layer->SetVisibility(ESlateVisibility::HitTestInvisible);
+    Layer->Painter=[Weak=TWeakObjectPtr<UTextBlock>(Text),Figure=MakeShared<FRollingText>()](const LDUIPaint::FContext& P)
+    {
+        const UTextBlock* Block=Weak.Get();
+        if(!Block){return;}
+        const double Now=FPlatformTime::Seconds();
+        Figure->Show(Block->GetText().ToString(),Now);
+        PaintRolling(P,P.Layer,*Figure,Block->GetFont(),FVector2D(P.Geometry.GetLocalSize())*.5,Block->GetColorAndOpacity().GetSpecifiedColor(),FVector2D(.5,.5),Now);
+    };
+    if(auto* Over=Face->AddChildToOverlay(Layer)){Over->SetHorizontalAlignment(HAlign_Fill);Over->SetVerticalAlignment(VAlign_Fill);}
+    return Face;
+}
+float LDHudFx::BearingOf(FVector2D Body,FVector2D From)
+{
+    const FVector2D Way=From-Body;
+    if(Way.IsNearlyZero()){return 0.f;}
+    const float Degrees=float(FMath::RadiansToDegrees(FMath::Atan2(Way.X,-Way.Y)));
+    return Degrees<0.f?Degrees+360.f:Degrees;
+}
+void LDHudFx::PaintHitArc(const LDUIPaint::FContext& P,int32 Layer,FVector2D Body,float Bearing,double Age)
+{
+    if(Age<0.||Age>=HitArcSeconds){return;}
+    // It lands tight on the body and drifts a little towards the one who struck as it fades.
+    const float Out=LDTween::Progress(Age,HitArcSeconds,LDTween::ECurve::EaseOut),Left=1.f-LDTween::Progress(Age-.25,HitArcSeconds-.25,LDTween::ECurve::EaseIn);
+    const auto Run=[&](float Radius,float Half)
+    {
+        TArray<FVector2D> Points;
+        for(int32 Step=0;Step<=14;++Step)
+        {
+            const double Angle=FMath::DegreesToRadians(double(Bearing)+double(Half)*(double(Step)/7.-1.));
+            Points.Add(Body+FVector2D(FMath::Sin(Angle),-FMath::Cos(Angle))*double(Radius));
+        }
+        return Points;
+    };
+    const float Radius=FMath::Lerp(84.f,98.f,Out);
+    P.Stroke(Layer,Run(Radius,32.f),LDBroadcast::Ink.CopyWithNewOpacity(.6f*Left),13.f);
+    P.Stroke(Layer+1,Run(Radius,30.f),LDBroadcast::LiveRed.CopyWithNewOpacity(Left),8.f);
+    P.Stroke(Layer+2,Run(Radius,14.f),LDBroadcast::White.CopyWithNewOpacity(.9f*Left*(1.f-Out)),4.f);
+    // A short barb at its middle points at the striker.
+    const double Angle=FMath::DegreesToRadians(double(Bearing));
+    const FVector2D Way(FMath::Sin(Angle),-FMath::Cos(Angle)),Side(-Way.Y,Way.X),Root=Body+Way*double(Radius+6.f);
+    P.Polygon(Layer+1,{Root+Way*16.,Root-Side*11.,Root+Side*11.},LDUIPaint::FFill::Solid(LDBroadcast::LiveRed.CopyWithNewOpacity(Left)));
 }
 float LDHudFx::Arrive(double Age,double Duration)
 {

@@ -4,6 +4,7 @@
 #include "Core/LDLog.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIIcons.h"
+#include "UI/LDUIInks.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDCastLook.h"
 #include "Development/LDDemoContentDefinitions.h"
@@ -562,11 +563,11 @@ LDHUD::FCircleView LDHUD::Circle(const FLDPublicMatchView& Public,bool bClock,in
 }
 FLinearColor LDHUD::MarkerColor()
 {
-    return FLinearColor(.74f,.48f,1.f);
+    return LDInk::MapViolet;
 }
 FLinearColor LDHUD::CommissionColor()
 {
-    return FLinearColor(.20f,.90f,.82f);
+    return LDInk::MapTeal;
 }
 FString LDHUD::BossDownLine(const FLDBossView& Boss,const FGuid& Self,const FString& KillerName,const FString& BossName,
     const FLDDemoContentDefinitions* Content)

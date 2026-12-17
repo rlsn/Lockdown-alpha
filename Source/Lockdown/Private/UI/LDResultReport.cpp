@@ -13,6 +13,7 @@
 #include "UI/LDTween.h"
 #include "UI/LDUIBackgrounds.h"
 #include "UI/LDUIIcons.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDUIPaint.h"
 #include "UI/LDWidgets.h"
 
@@ -550,7 +551,11 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         const float NameIn=FMath::Clamp((MomentAge-LandAt)/.08f,0.f,1.f);
         const float ReasonIn=FMath::InterpEaseOut(0.f,1.f,FMath::Clamp((MomentAge-LandAt-LandSeconds)/.2f,0.f,1.f),2.f);
         const LDUIPaint::FContext Band=P.WithOpacity(In);
-        const float Y0=700.f,Y1=Y0+(MomentName.IsEmpty()?150.f:250.f);
+        // Everyone but the champion, in the order they finished.
+        TArray<int32> Rest;
+        for(int32 Place=0;Place<Order.Num();++Place){if(Order[Place]!=WinnerSeat){Rest.Add(Place);}}
+        const bool bRest=WinnerSeat!=INDEX_NONE&&!Rest.IsEmpty()&&!MomentName.IsEmpty();
+        const float Y0=700.f,Y1=Y0+(MomentName.IsEmpty()?150.f:bRest?330.f:250.f);
         LDBroadcastPaint::Block(Band,Layer+1,Box(0.f,Y0,DesignW,Y1),LDBroadcast::Ink.CopyWithNewOpacity(.86f));
         LDBroadcastPaint::Block(Band,Layer+2,Box(0.f,Y0,DesignW,Y0+6.f),MomentName.IsEmpty()?LDBroadcast::White:LDBroadcast::Gold);
         if(MomentName.IsEmpty())
@@ -582,6 +587,32 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         Pen=&P;
         if(!MomentReason.IsEmpty())
         {Text(Layer+3,MomentReason,Label(36.f,false),At(DesignW*.5f,Y0+190.f),LDBroadcast::White.CopyWithNewOpacity(ReasonIn),FVector2D(.5,.5));}
+        if(bRest)
+        {
+            // The other places line up under the champion one after another: the place, the seat plate and the name.
+            const float Cell=FMath::Min(330.f,(DesignW-2.f*72.f)/Rest.Num()),PlateSide=52.f,NameX=46.f+PlateSide*1.15f+10.f;
+            const float Left=DesignW*.5f-Cell*Rest.Num()*.5f,Mid=Y0+274.f;
+            for(int32 Index=0;Index<Rest.Num();++Index)
+            {
+                const double Age=double(MomentAge)-(LandAt+LandSeconds+.12)-.08*Index;
+                const float Came=LDTween::Progress(Age,.2,LDTween::ECurve::EaseOut);
+                if(Came<=0.f){continue;}
+                const FSeat& Seat=Seats[Order[Rest[Index]]];
+                const FGeometry Dropped=Geometry.MakeChild(FVector2f(Size),FSlateLayoutTransform(FVector2f(0.f,-30.f*S*(1.f-Came))));
+                const LDUIPaint::FContext One(Elements,Layer,Came<1.f?Dropped:Geometry,Alpha*Came);
+                Pen=&One;
+                const float CellX=Left+Cell*Index;
+                Text(Layer+3,FString::FromInt(Places.IsValidIndex(Rest[Index])?Places[Rest[Index]]:Rest[Index]+1),Figure(34.f),At(CellX+38.f,Mid),LDBroadcast::Grey,FVector2D(1.,.5));
+                const FBox2D Plate=Box(CellX+46.f,Mid-PlateSide*.5f,CellX+46.f+PlateSide*1.15f,Mid+PlateSide*.5f);
+                LDBroadcastPaint::SeatPlate(One,Layer+3,Plate,Seat.Seat);
+                LDFx::Burst(One,Layer+7,Plate,LDBroadcast::SeatInk(uint8(Seat.Seat)),Age-.12,1.3f,.34,3.f*S);
+                const float Room=Cell-NameX-14.f,Full=float(LDBroadcastPaint::Measure(Seat.Name,Label(26.f)).X)/FMath::Max(S,.01f);
+                Text(Layer+3,Seat.Name,Label(Full>Room&&Full>0.f?FMath::Max(15.f,26.f*Room/Full):26.f),At(CellX+NameX,Mid),
+                    Seat.bSelf?LDBroadcast::Orange:LDBroadcast::White);
+                if(Seat.bSelf){LDBroadcastPaint::Block(One,Layer+3,Box(CellX+46.f,Mid+PlateSide*.5f+5.f,CellX+Cell-14.f,Mid+PlateSide*.5f+9.f),LDBroadcast::Orange);}
+            }
+            Pen=&P;
+        }
         // Over the plate's own layers.
         LDFx::Sheen(P,Layer+7,Box(0.f,Y0,DesignW,Y1),MomentAge-LandAt-LandSeconds,LDBroadcast::Gold.CopyWithNewOpacity(.6f),.6,true);
         return Layer+7;
@@ -653,7 +684,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     // ---- the standings: every seat in the match's own order ---------------------------------------------------------------
     const FSeat* Other=SeatOf(CompareWith);
     {
-        const FLinearColor Rule=FLinearColor(FColor(0x3A,0x3E,0x47)),Hair=LDBroadcast::Raised;
+        const FLinearColor Rule=LDInk::DashRule,Hair=LDBroadcast::Raised;
         // Right edges of the figure columns; the emblem diamonds end at the first.
         const float Cols[5]={1135.f,1282.f,1472.f,1632.f,1832.f};
         const TCHAR* const Heads[5]={TEXT("交付徽章"),TEXT("喷满次数"),TEXT("对选手伤害"),TEXT("承伤"),TEXT("击杀/阵亡/助攻")};
@@ -724,7 +755,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
                 const float CX=Cols[0]-Diamond*.75f-(Marks-1-Mark)*Diamond*1.4f;
                 const FVector2D C=At(CX,Mid);const float R=Diamond*.75f*S;
                 RowPen.Polygon(Layer+2,{C+FVector2D(0.,-R),C+FVector2D(R,0.),C+FVector2D(0.,R),C+FVector2D(-R,0.)},
-                    LDUIPaint::FFill::Solid(Mark<Seat.TurfScore?LDBroadcast::Gold:FLinearColor(FColor(0x2B,0x2F,0x37))));
+                    LDUIPaint::FFill::Solid(Mark<Seat.TurfScore?LDBroadcast::Gold:LDInk::MarkWell));
             }
             if(Seat.TurfScore>Marks){Text(Layer+2,FString::Printf(TEXT("×%d"),Seat.TurfScore),Figure(ValuePx*.7f),At(Cols[0]-Marks*Diamond*1.4f-8.f,Mid),LDBroadcast::Gold,FVector2D(1.,.5));}
             const FString Figures[4]={FString::Printf(TEXT("%lld"),Rolled(Seat.Sprays)),Seat.bCombat?Whole(Seat.Damage*double(Counted)):FString(TEXT("—")),

@@ -505,6 +505,15 @@ public:
     // current frame lists this handle and epoch and its proxy is placed, so callers never label a hidden or stale unit.
     bool ReadPresentedLocation(const FGuid& Handle, uint32 ObservationEpoch, FVector& OutWorld, bool* bRecentAttacker = nullptr) const;
     const ULDHumanoidVisualComponent* ReadPresentedBody(const FGuid& Handle, uint32 ObservationEpoch) const;
+    // The blows this body just took from units it sees, one per unit (its latest): when, in local seconds, and where that
+    // unit stood. A blow out of the dark never gets here (ALDVisionDirector::SendVisibleHit), so nothing hidden is told.
+    struct FIncomingBlow
+    {
+        FGuid Handle;
+        double AtSeconds = 0.;
+        FVector FromCm = FVector::ZeroVector;
+    };
+    TConstArrayView<FIncomingBlow> ReadIncomingBlows() const { return IncomingBlows; }
     bool ReadGroundIndicator(const FGuid& Handle, FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color) const;
     // The unit whose shown model the ray hits first; failing any surface hit, the unit whose pick volume (model height,
     // root ring footprint) passes closest to the ray within AngleTolerance radians. Sight blockers stop both.
@@ -528,6 +537,7 @@ private:
     bool IsShuttingDown() const;
     uint32 Timeouts = 0;
     uint32 AcceptedImmediateHits = 0;
+    TArray<FIncomingBlow> IncomingBlows;
     void Present(const TArray<FLDObservedClear>& Cleared);
     void Refuse(const FString& Error);
     bool EnsureCatalog(FString& Error);
