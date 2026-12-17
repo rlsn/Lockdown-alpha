@@ -374,6 +374,8 @@ public:
                     Moment.Setup=[this,FormedHost,Ms](ALDPlayerController&,ULDWorkshop& Page)
                     {
                         Page.PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+                        // The body's breakdown closes first, so the skills show their cards.
+                        if(Ms==220){Page.ProbeClick(EHit::Row,0,INDEX_NONE);}
                         const int32 Host=FormedHost(Page);
                         if(Check(Host!=INDEX_NONE,TEXT("The sample build completes a recipe"))){Page.PinRecipe(Host,Ms>0?Ms/1000.:-1.);}
                     };

@@ -650,8 +650,14 @@ void PaintMoved(FPainter& P,FVector2D Pivot,const FWidgetTransform& By,TFunction
 }
 // The gold of a completed recipe: its edge, name and link, and the pale heart of the link.
 const FLinearColor RecipeGold=LDInk::RecipeGold,RecipePale=LDInk::RecipePale;
-// The text face of a recipe's name and sentence: leaned, whatever the face.
-FSlateFontInfo Italic(FSlateFontInfo Font){Font.SkewAmount=LDHUDStyle::TitleSkew;return Font;}
+// A recipe's words, leaned about their own line: the drawing is sheared, because the imported CJK faces ignore a font's skew.
+FVector2D PaintItalic(FPainter& P,const FString& Text,FVector2D At,const FSlateFontInfo& Font,const FLinearColor& Ink,FVector2D Align=FVector2D::ZeroVector)
+{
+    const FVector2D Size=LDRingPaint::Measure(Text,Font);
+    PaintMoved(P,At+Size*(FVector2D(.5,.5)-Align),FWidgetTransform(FVector2D::ZeroVector,FVector2D(1.,1.),FVector2D(-12.,0.),0.f),
+        [&](FPainter& Q){Q.Text(Text,At,Font,Ink,Align);});
+    return Size;
+}
 // A recipe on a hover: its name leads unless the title already says it.
 FString RecipeWords(const LDRecipeView::FFormed& Formed,const FString& Title)
 {return Formed.Name.IsEmpty()||Formed.Name==Title?Formed.Effect:Formed.Name+TEXT("：")+Formed.Effect;}
@@ -1847,7 +1853,7 @@ void ULDWorkshop::LayoutCard()
     {
     const float TextW=W-50.f*U;
     float H=14.f*U+36.f*F;
-    for(const LDRecipeView::FFormed& Each:Info.Recipes){H+=LDRingPaint::Wrap(RecipeWords(Each,Info.Name),Italic(Face(EFace::Bold,17.f,F)),TextW+14.f*U,FullLines).Num()*24.f*F;}
+    for(const LDRecipeView::FFormed& Each:Info.Recipes){H+=LDRingPaint::Wrap(RecipeWords(Each,Info.Name),Face(EFace::Bold,17.f,F),TextW+14.f*U,FullLines).Num()*24.f*F;}
     if(!Info.Recipes.IsEmpty()){H+=8.f*U;}
     if(!Info.Elements.IsEmpty()){H+=22.f*F+Info.Elements.Num()*ElementLine*FMath::Max(U,F);}
     for(const FString& Line:Info.Gains){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
@@ -3740,13 +3746,14 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
             // A recipe's name is in gold italics; while it is new the old name leaves upwards and it rises into its place.
             const bool bRecipeName=!Host.Recipes.IsEmpty()&&bTurned;
             const FString& ShownName=bRecipeName||!Run||Run->OldName.IsEmpty()?Host.Name:Run->OldName;
-            FSlateFontInfo NameFont=FitFace(ShownName,EFace::Heavy,20.f,14.f,F,Available);
-            if(bRecipeName){NameFont=Italic(NameFont);}
+            const FSlateFontInfo NameFont=FitFace(ShownName,EFace::Heavy,20.f,14.f,F,Available);
             float NameShift=0.f,NameIn=1.f;
             if(Run&&!bTurned){const float Out1=LDTween::Progress(RunAge-TurnDelay,TurnHalf,LDTween::ECurve::EaseIn);NameShift=-8.f*Out1;NameIn=1.f-Out1;}
             else if(Run){NameIn=LDTween::Progress(RunAge-TurnDelay-TurnHalf,.36,LDTween::ECurve::EaseOut);NameShift=8.f*(1.f-NameIn);}
-            const float NameW=float(P.Text(OneLine(ShownName,NameFont,Available),FVector2D(NX,Row.Min.Y+(20.f+NameShift)*U),NameFont,
-                (bRecipeName?RecipeGold:Glass::Ice).CopyWithNewOpacity(NameIn),FVector2D(0.,.5)).X);
+            const FVector2D NameAt(NX,Row.Min.Y+(20.f+NameShift)*U);
+            const FString NameLine=OneLine(ShownName,NameFont,Available);
+            const float NameW=float((bRecipeName?PaintItalic(P,NameLine,NameAt,NameFont,RecipeGold.CopyWithNewOpacity(NameIn),FVector2D(0.,.5))
+                :P.Text(NameLine,NameAt,NameFont,Glass::Ice.CopyWithNewOpacity(NameIn),FVector2D(0.,.5))).X);
             if(Host.bFresh)
             {
                 const FSlateFontInfo Font=Face(EFace::Heavy,15.f,F);
@@ -4701,8 +4708,8 @@ void ULDWorkshop::PaintCard(FPainter& P) const
     // What its recipes do, in gold italics: the surprise, spelled out.
     for(const LDRecipeView::FFormed& Each:Info.Recipes)
     {
-        const FSlateFontInfo Gold=Italic(Face(EFace::Bold,17.f,F));
-        for(const FString& Line:LDRingPaint::Wrap(RecipeWords(Each,Info.Name),Gold,TextW+14.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Gold,RecipeGold);Y+=24.f*F;}
+        const FSlateFontInfo Gold=Face(EFace::Bold,17.f,F);
+        for(const FString& Line:LDRingPaint::Wrap(RecipeWords(Each,Info.Name),Gold,TextW+14.f*U,FullLines)){PaintItalic(P,Line,FVector2D(X,Y),Gold,RecipeGold);Y+=24.f*F;}
     }
     if(!Info.Recipes.IsEmpty()){Y+=8.f*U;}
     if(!Info.Elements.IsEmpty())
@@ -4818,7 +4825,7 @@ void ULDWorkshop::PaintCard(FPainter& P) const
         // What the recipe frees it of, struck out.
         const float W=float(P.Text(Info.Waived,FVector2D(X+18.f*U,Y),Body,Glass::Dim).X);
         P.Stroke({FVector2D(X+16.f*U,Y+13.f*F),FVector2D(X+20.f*U+W,Y+13.f*F)},1.5f*U,Glass::Mist);
-        P.Text(TEXT("已免"),FVector2D(X+28.f*U+W,Y),Italic(Face(EFace::Bold,17.f,F)),RecipeGold);
+        PaintItalic(P,TEXT("已免"),FVector2D(X+28.f*U+W,Y),Face(EFace::Bold,17.f,F),RecipeGold);
         Y+=25.f*F;
     }
     // The cost line(s) in red after the numbers, then what the card does on each skill and what it goes with.
@@ -5750,9 +5757,9 @@ void ULDWorkshop::PaintRecipes(FPainter& P) const
         const FSlateFontInfo StateFont=Face(EFace::Bold,15.f,F);
         P.Text(State,FVector2D(Right,Box.Min.Y+13.f*U),StateFont,Ink,FVector2D(1.,.5));
         const float X=float(Icon.Max.X)+12.f*U,Mid=float(Box.Min.Y)+17.f*U;
-        FSlateFontInfo NameFont=Face(EFace::Heavy,20.f,F);
-        if(bFormed){NameFont=Italic(NameFont);}
-        const float NameW=float(P.Text(Entry.Name,FVector2D(X,Mid),NameFont,bFormed?RecipeGold:bNear?Glass::Ice:Glass::Mist,FVector2D(0.,.5)).X);
+        const FSlateFontInfo NameFont=Face(EFace::Heavy,20.f,F);
+        const float NameW=float((bFormed?PaintItalic(P,Entry.Name,FVector2D(X,Mid),NameFont,RecipeGold,FVector2D(0.,.5))
+            :P.Text(Entry.Name,FVector2D(X,Mid),NameFont,bNear?Glass::Ice:Glass::Mist,FVector2D(0.,.5))).X);
         if(!Entry.Place.IsEmpty()){P.Text(Entry.Place,FVector2D(X+NameW+8.f*U,Mid+1.f*U),Face(EFace::Regular,14.f,F),Glass::Dim,FVector2D(0.,.5));}
         const FSlateFontInfo EffectFont=Face(EFace::Regular,14.f,F);
         const TArray<FString> Lines=LDRingPaint::Wrap(Entry.Effect,EffectFont,CardsX-12.f*U-X,2);
