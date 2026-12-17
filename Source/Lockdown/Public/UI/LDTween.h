@@ -58,6 +58,17 @@ namespace LDTween
         }
         bool IsMoving(double Now,double Duration) const {return StartedAt>=0.&&Now-StartedAt<Duration;}
     };
+    // A painter's own state on its way to the current one (a switch's knob, a tab's block): the first value is taken at once.
+    struct FFollow
+    {
+        FTrack Track;bool bKnown=false;
+        float To(float Target,double Now,double Duration,ECurve Curve=ECurve::EaseOut)
+        {
+            if(!bKnown){bKnown=true;Track.From=Track.To=Target;}
+            Track.Retarget(Target,Now,Duration,Curve);
+            return Track.Value(Now,Duration,Curve);
+        }
+    };
 
     // Applied only on change, so a steady state costs no layout or paint invalidation.
     inline void SetScale(UWidget* W,float Scale)

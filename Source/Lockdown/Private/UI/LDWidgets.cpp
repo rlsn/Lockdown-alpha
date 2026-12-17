@@ -3,6 +3,7 @@
 #include "Widgets/SLeafWidget.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Input/SButton.h"
+#include "Components/Border.h"
 #include "Components/ButtonSlot.h"
 #include "Framework/LDPlayerController.h"
 #include "UI/LDBroadcastStyle.h"
@@ -238,7 +239,6 @@ void ULDCommandButton::RepeatReleased(){StopTicker(RepeatTicker);if(!IsHovered()
 #include "Components/EditableTextBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/Slider.h"
-#include "Components/Border.h"
 #include "Layout/Clipping.h"
 #include "Rendering/DrawElements.h"
 UWidget* ULDPanel::FocusScope() const{return WidgetTree?WidgetTree->RootWidget:nullptr;}

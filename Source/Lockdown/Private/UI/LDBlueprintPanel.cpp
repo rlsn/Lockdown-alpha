@@ -1,6 +1,7 @@
 #include "UI/LDBlueprintPanel.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDBroadcastPaint.h"
+#include "UI/LDMotion.h"
 #include "UI/LDPopup.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDTerms.h"
@@ -309,7 +310,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
         auto* FitBox=Tree->ConstructWidget<UScaleBox>();FitBox->SetStretch(EStretch::ScaleToFit);FitBox->SetStretchDirection(EStretchDirection::DownOnly);
         FitBox->SetContent(Dialog.Root);
         UBorder* Shade=LDPopup::ShadeLayer(Tree);Shade->SetPadding(FMargin(24));Shade->SetVisibility(ESlateVisibility::SelfHitTestInvisible);Shade->SetContent(FitBox);
-        WidgetTree->RootWidget=Shade;
+        WidgetTree->RootWidget=Shade;DialogFace=Dialog.Root;
         SetVisibility(bOpen?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
     }
     return Super::RebuildWidget();
@@ -322,7 +323,15 @@ void ULDBlueprintPanel::OpenPanel()
     {
         if(PC->HUDUI->ChoicesPanel){PC->HUDUI->ChoicesPanel->ClosePanel();}
     }
-    bOpen=true;SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    if(!bOpen)
+    {
+        LDMotion::FPresence Dim;Dim.From=LDMotion::EFrom::Nowhere;Dim.In=.12;
+        LDMotion::Present(this,true,Dim);
+        LDMotion::FPresence Grow;Grow.From=LDMotion::EFrom::Small;Grow.Shown=ESlateVisibility::Visible;
+        LDMotion::Enter(DialogFace,Grow);
+        LDWidgets::PlayCue(this,ELDAudioCue::UIMenuOpen);
+    }
+    bOpen=true;
     SetAction(FString());
     // On the main menu there is no match record: the page is the read-only list of saved files.
     const auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer());
@@ -337,7 +346,11 @@ void ULDBlueprintPanel::OpenPanel()
 }
 bool ULDBlueprintPanel::ClosePanel()
 {
-    bOpen=false;SetVisibility(ESlateVisibility::Collapsed);return true;
+    if(bOpen){LDWidgets::PlayCue(this,ELDAudioCue::UIWorkshopClose);}
+    bOpen=false;
+    LDMotion::FPresence Dim;Dim.From=LDMotion::EFrom::Nowhere;
+    LDMotion::Present(this,false,Dim);
+    return true;
 }
 ULDBuildBlueprintComponent* ULDBlueprintPanel::Channel() const
 {
@@ -367,6 +380,8 @@ void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDem
 {
     DisplayRecord=Record;
     ShowVersion(INDEX_NONE,Local);
+    LDMotion::FPresence How;How.From=LDMotion::EFrom::Right;How.Travel=40.f;How.Shown=DetailColumn->GetVisibility();
+    LDMotion::Enter(DetailColumn,How);
 }
 void ULDBlueprintPanel::ShowVersion(int32 Index,const FLDDemoContentDefinitions* Local)
 {
@@ -529,7 +544,7 @@ void ULDBlueprintPanel::ShowList()
         {Filename=Filename.Left(14)+TEXT("…")+Filename.Right(4);}
         ULDCommandButton* Row=BlueprintRow(WidgetTree,Filename,[this,Path](){ShowImported(Path);},NAME_None,
             [this,Path](){return Mode==EMode::Imported&&SelectedPath==Path;});
-        Row->SetToolTipText(FText::FromString(LDBuildBlueprintStore::DisplayPath(Path)));
+        LDWidgets::SetTip(Row,LDBuildBlueprintStore::DisplayPath(Path));
         UTextBlock* Caption=LDPopup::CaptionOf(Row);
         Caption->SetAutoWrapText(false);Caption->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
         ScaleNewText(Caption);

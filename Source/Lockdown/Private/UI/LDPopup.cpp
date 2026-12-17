@@ -1,4 +1,5 @@
 #include "UI/LDPopup.h"
+#include "UI/LDTween.h"
 #include "LDAstraStyle.h"
 #include "UI/LDBroadcastPaint.h"
 #include "UI/LDWidgets.h"
@@ -219,11 +220,14 @@ ULDCommandButton* LDPopup::RailTab(UWidgetTree* Tree,const FString& Caption,TFun
     Label->SetFont(bOpen?TitleFont(Px,Scale):BodyFont(Px,Scale));
     Label->SetColorAndOpacity(FSlateColor(bOpen?SlabInk:FLinearColor(FColor(0xC2,0xC7,0xD3))));
     TWeakObjectPtr<ULDCommandButton> Weak(Button);
-    Button->SetContent(Painted(Tree,Label,Pad,[Weak,IsOpen](const LDUIPaint::FContext& P)
+    const TSharedRef<LDTween::FFollow> Opened=MakeShared<LDTween::FFollow>();
+    Button->SetContent(Painted(Tree,Label,Pad,[Weak,IsOpen,Opened](const LDUIPaint::FContext& P)
     {
         const FLook Look=LookOf(Weak);
         const bool bShown=IsOpen&&IsOpen();
-        if(bShown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),SlabFill);}
+        // The block draws across from the left as the tab opens and leaves the same way.
+        const float Across=Opened->To(bShown?1.f:0.f,FPlatformTime::Seconds(),.16);
+        if(Across>.001f){const FBox2D Box=Whole(P);LDBroadcastPaint::Block(P,P.Layer,FBox2D(Box.Min,FVector2D(FMath::Lerp(Box.Min.X,Box.Max.X,double(Across)),Box.Max.Y)),SlabFill.CopyWithNewOpacity(bShown?1.f:Across));}
         else if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),FLinearColor(1,1,1,.06f));}
         if(Look.bFocus){LDBroadcastPaint::Frame(P,P.Layer+1,Whole(P),bShown?FLinearColor::White:Soft,2.f);}
     }));

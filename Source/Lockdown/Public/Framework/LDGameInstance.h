@@ -108,6 +108,7 @@ private:
     void ApplyControlPreferences();
     // Pushes the applied master volume to the audio subsystem, which is absent on a game instance that never ran Init.
     void ApplyAudioPreferences();
+    void ApplyInterfaceScale();
 
     FLDDisplaySettingsResult DisplayResult;
     bool bDisplaySettingsDirty = false;

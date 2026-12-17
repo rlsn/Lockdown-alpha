@@ -133,6 +133,9 @@ private:
     bool bDisplayMessageProblem = false;
     // Mouse and controller captures are tracked apart: grabbing the handle with the mouse ends a controller capture first.
     bool bVolumeMouseCapture=false;
+    // The last 5% mark a dragged slider ticked at.
+    int32 VolumeTick=INDEX_NONE;
+    UPROPERTY() TObjectPtr<UWidget> DialogFace;
     bool bVolumeControllerCapture=false;
     // USlider::SetValue broadcasts OnValueChanged; syncing the slider from the applied value must not apply it again.
     bool bSyncingVolume=false;

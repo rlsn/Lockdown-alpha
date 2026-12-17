@@ -7,6 +7,7 @@
 #include "Framework/LDGameMode.h"
 #include "Framework/LDGameEngine.h"
 #include "Engine/Engine.h"
+#include "Engine/UserInterfaceSettings.h"
 #include "GameFramework/WorldSettings.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
@@ -387,6 +388,7 @@ ULDControlSettings* ULDGameInstance::GetLocalControlSettings()
             LocalControlSettings->bEdgePan = Loaded.RecoverablePreferences->bEdgePan;
             LocalControlSettings->bStartFollowing = Loaded.RecoverablePreferences->bStartFollowing;
             LocalControlSettings->TextScale = Loaded.RecoverablePreferences->TextScale;
+            LocalControlSettings->InterfaceScale = Loaded.RecoverablePreferences->InterfaceScale;
             LocalControlSettings->Zoom = Loaded.RecoverablePreferences->Zoom;
             LocalControlSettings->PlayerName = Loaded.RecoverablePreferences->PlayerName;
             LocalControlSettings->MasterVolume = Loaded.RecoverablePreferences->MasterVolume;
@@ -409,6 +411,7 @@ ULDControlSettings* ULDGameInstance::GetLocalControlSettings()
         UE_LOG(LogLDMatch, Warning, TEXT("%s"), *LocalSettingsMessage);
     }
     ApplyAudioPreferences();
+    ApplyInterfaceScale();
     return LocalControlSettings;
 }
 
@@ -435,6 +438,13 @@ void ULDGameInstance::ApplyControlPreferences()
     }
 }
 
+void ULDGameInstance::ApplyInterfaceScale()
+{
+    // The engine multiplies every viewport's screen-size scale by this one value each frame; it is never written to a config.
+    if (auto* Interface = GetMutableDefault<UUserInterfaceSettings>())
+    { Interface->ApplicationScale = LocalControlSettings ? LocalControlSettings->InterfaceScale : 1.f; }
+}
+
 void ULDGameInstance::ApplyAudioPreferences()
 {
     if (auto* AudioOutput = GetSubsystem<ULDAudioSubsystem>())
@@ -458,6 +468,7 @@ FLDLocalSettingsSaveResult ULDGameInstance::ApplyLocalSettings(const ULDControlS
     }
     ApplyControlPreferences();
     ApplyAudioPreferences();
+    ApplyInterfaceScale();
     return FlushLocalSettings();
 }
 

@@ -60,6 +60,7 @@ private:
     ULDBuildBlueprintComponent* Channel() const;
     const FLDDemoContentDefinitions* Definitions();
     UPROPERTY() TObjectPtr<UWidget> MainPanel;
+    UPROPERTY() TObjectPtr<UWidget> DialogFace;
     UPROPERTY() TObjectPtr<UWidget> MatchSection;
     UPROPERTY() TObjectPtr<UVerticalBox> MatchTile;
     UPROPERTY() TObjectPtr<UWidget> PastSection;

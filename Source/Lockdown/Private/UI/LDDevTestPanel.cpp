@@ -256,7 +256,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         if(Presets.IsValidIndex(I)){Send(ELDDevTestOp::ApplyBreakoutPreset,0,FName(Presets[I].Id));}
         else{ShowFeedback(TEXT("先选择质变样板。"));}
     },TEXT("ResearchApplyBreakout"));
-    ApplyBreakout->SetToolTipText(FText::FromString(TEXT("用所选质变样板替换本人构筑；原子草稿仍在构筑页。")));
+    LDWidgets::SetTip(ApplyBreakout,TEXT("用所选质变样板替换本人构筑；原子草稿仍在构筑页。"));
     FullControls.Add(ApplyBreakout);
     auto* Research=WidgetTree->ConstructWidget<UVerticalBox>();ResearchBody=Research;Root->AddChildToVerticalBox(Research);
     auto* Nav=Row(Research);
@@ -463,7 +463,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Button(Line,TEXT("记录 A"),[this](){Sample(false,2);},TEXT("ResearchTrialA"));
         Button(Line,TEXT("记录 B"),[this](){Sample(false,3);},TEXT("ResearchTrialB"));
         TelemetryDetails=Text(TEXT("等待权威样本"),14);TelemetryDetails->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
-        TelemetryDetails->SetToolTipText(FText::FromString(TEXT("复用正式 Combat ledger：不计休息训练与隔离组。DPS 按真实模拟时间，包含所选区间内的等待；切换构筑不会清除已释放效果。")));
+        LDWidgets::SetTip(TelemetryDetails,TEXT("复用正式 Combat ledger：不计休息训练与隔离组。DPS 按真实模拟时间，包含所选区间内的等待；切换构筑不会清除已释放效果。"));
         L->AddChildToVerticalBox(TelemetryDetails);
         Heading(R,TEXT("伤害来源 · 本次测量区间"));
         SourceDetails=Text(TEXT("尚无伤害"),15,true);R->AddChildToVerticalBox(SourceDetails);
@@ -479,7 +479,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Button(Line,TEXT("帧耗时"),[this](){if(auto* PC=GetOwningPlayer()){PC->ConsoleCommand(TEXT("stat unit"));}});
         Line=Row(R);auto* Network=Picker();
         for(const TCHAR* T:{TEXT("正常网络"),TEXT("延迟 100ms"),TEXT("200ms ＋ 丢包 5%")}){Network->AddOption(T);}
-        Network->SetToolTipText(FText::FromString(TEXT("只设置本进程；房主网络驱动的模拟可能影响所有相连客户端。")));
+        LDWidgets::SetTip(Network,TEXT("只设置本进程；房主网络驱动的模拟可能影响所有相连客户端。"));
         Network->SetSelectedIndex(0);Line->AddChildToHorizontalBox(Network);
         Button(Line,TEXT("应用到本机"),[this,Network]()
         {
@@ -752,7 +752,7 @@ void ULDDevTestPanel::RefreshDraft()
             ?TEXT(" → ")+LDHUD::ContentName(Catalog,Card.Target.Active.ToString()):FString();
         const FString Label=FString::Printf(TEXT("%d · %s · %s%s · %s"),Index+1,*LDHUD::ContentName(Catalog,Card.DefinitionId.ToString()),
             *Target,*Pick,Elements[uint8(Card.Target.Element)]);
-        SetText(DraftCardLabels[I],Label);DraftCardLabels[I]->SetToolTipText(FText::FromString(Label+TEXT("\n")+Card.DefinitionId.ToString()));
+        SetText(DraftCardLabels[I],Label);LDWidgets::SetTip(DraftCardLabels[I],Label+TEXT("\n")+Card.DefinitionId.ToString());
     }
     SetText(CardPageLabel,FString::Printf(TEXT(" %d / %d · %d 张 "),CardPage+1,FMath::Max(1,FMath::DivideAndRoundUp(Draft.Cards.Num(),ResearchCardsPerPage)),Draft.Cards.Num()));
     FLDGrowthBuild Preview;FString Error;const auto Reason=LDResearch::Compile(*Catalog,Draft,1,Preview,Error);
@@ -1043,12 +1043,12 @@ void ULDDevTestPanel::PresentStrip(const FLDProgressionView* P,const FLDCombatOw
         const bool bAvailable=LDPracticeRoom::IsSparringAvailable(Mode);
         LDWidgets::SetLook(Button,Room&&Room->Sparring==Mode?LDUIPaint::EButton::TagOn:LDUIPaint::EButton::Normal);
         if(Button->GetIsEnabled()!=(bHost&&bAvailable)){Button->SetIsEnabled(bHost&&bAvailable);}
-        if(!bAvailable){Button->SetToolTipText(FText::FromString(TEXT("这块练功场暂时开不了这个陪练")));}
-        else if(!bHost){Button->SetToolTipText(FText::FromString(TEXT("陪练由房主切换")));}
+        if(!bAvailable){LDWidgets::SetTip(Button,TEXT("这块练功场暂时开不了这个陪练"));}
+        else if(!bHost){LDWidgets::SetTip(Button,TEXT("陪练由房主切换"));}
     }
     for(ULDCommandButton* Button:{ResetButton.Get(),DuelButton.Get()})
     {
-        if(Button&&Button->GetIsEnabled()!=bHost){Button->SetIsEnabled(bHost);if(!bHost){Button->SetToolTipText(FText::FromString(TEXT("由房主操作")));}}
+        if(Button&&Button->GetIsEnabled()!=bHost){Button->SetIsEnabled(bHost);if(!bHost){LDWidgets::SetTip(Button,TEXT("由房主操作"));}}
     }
     if(DuelButton)
     {

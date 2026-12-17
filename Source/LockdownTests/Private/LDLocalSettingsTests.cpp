@@ -85,6 +85,8 @@ constexpr uint32 NearZoomFixtureSchema = 12;
     constexpr uint32 OverreachlessFixtureSchema = 29;
     // Schema 30 predates the local build pin (P4-C).
     constexpr uint32 PinlessFixtureSchema = 30;
+    // Schema 31 predates the interface size.
+    constexpr uint32 ScalelessFixtureSchema = 31;
 
     TArray<uint8> FixtureBytes(const ULDControlSettings& Values, uint32 Schema = ULDControlSettings::CurrentSchema, uint8 Edge = 1, bool Extra = false)
     {
@@ -120,6 +122,7 @@ constexpr uint32 NearZoomFixtureSchema = 12;
         if (Schema > BuslessFixtureSchema) { float Sfx = Values.SfxVolume, Ui = Values.UiVolume; Payload << Sfx << Ui; }
         if (Schema > AmbiencelessFixtureSchema) { float Ambience = Values.AmbienceVolume; Payload << Ambience; }
         if (Schema > OverreachlessFixtureSchema) { uint8 Overreach = uint8(Values.GroundOverreach); Payload << Overreach; }
+        if (Schema > ScalelessFixtureSchema) { float Scale = Values.InterfaceScale; Payload << Scale; }
         if (Schema > PinlessFixtureSchema)
         {
             FString PinName = Values.BuildPin.Name, PinSource = Values.BuildPin.Source;
@@ -2209,6 +2212,47 @@ bool FLDLocalSettingsBuildPinTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// The interface size: schema 31 migrates at 100 %; the current schema round-trips it; a size out of range is refused before
+// it is applied and is a corrupt file when stored; restoring the interface page's defaults restores it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsInterfaceScaleTest, "Lockdown.Rules.LocalSettingsInterfaceScale",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDLocalSettingsInterfaceScaleTest::RunTest(const FString& Parameters)
+{
+    FLocalSettingsFixture Fixture(*this);
+    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit interface size fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    auto* Values = ULDControlSettings::CreateSessionSettings(FLDLocalSettingsStorage::Automation(FGuid::NewGuid()));
+    Values->SfxVolume = .3f;
+    Values->InterfaceScale = .9f;
+    Write(FixtureBytes(*Values, ScalelessFixtureSchema, 0));
+    const auto Scaleless = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    TestTrue(TEXT("Schema 31 migrates at 100 % and keeps the other preferences"),
+        Scaleless.Status == ELDLocalSettingsLoadStatus::Migrated && Scaleless.Settings && Scaleless.Settings->InterfaceScale == 1.f
+        && Scaleless.Settings->SfxVolume == .3f && Scaleless.Message.Contains(TEXT("界面大小")));
+
+    auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
+    FString Error;
+    auto* Draft = Applied->CreateDraft();
+    Draft->InterfaceScale = .8f;
+    TestTrue(TEXT("The smallest size applies"), Applied->ApplyLocalSettings(*Draft, Error) && Applied->InterfaceScale == .8f);
+    TestTrue(TEXT("The size saves and verifies"), Applied->SaveLocalSettings().IsSaved());
+    const auto Loaded = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    TestTrue(TEXT("The size round-trips through the local file"),
+        Loaded.Status == ELDLocalSettingsLoadStatus::Loaded && Loaded.Settings && Loaded.Settings->InterfaceScale == .8f);
+    for (const float Bad : { .5f, 1.5f, std::numeric_limits<float>::quiet_NaN() })
+    {
+        Draft->InterfaceScale = Bad;
+        TestFalse(TEXT("A size out of range is refused"), Applied->ApplyLocalSettings(*Draft, Error));
+    }
+    TestEqual(TEXT("A refused size leaves the applied one"), Applied->InterfaceScale, .8f);
+    Applied->ResetPreferenceGroup(ELDPreferenceGroup::Interface);
+    TestEqual(TEXT("The interface page's defaults restore 100 %"), Applied->InterfaceScale, 1.f);
+    Values->InterfaceScale = 3.f;
+    Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0));
+    TestTrue(TEXT("A stored size out of range is a corrupt file"),
+        ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalContextualKeysTest, "Lockdown.Rules.LocalContextualNumberKeys",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalContextualKeysTest::RunTest(const FString& Parameters)
@@ -2248,7 +2292,7 @@ bool FLDLocalSettingsCameraZoomTest::RunTest(const FString& Parameters)
     FLocalSettingsFixture Fixture(*this);
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     const auto* Character = GetDefault<ALDCharacter>();
-    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 31);
+    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 32);
     TestEqual(TEXT("A new player starts at the approved 2250 cm"), Applied->Zoom, 2250.f);
     TestEqual(TEXT("The native body uses the same default arm"), Character->CameraArm->TargetArmLength, Applied->Zoom);
     TestEqual(TEXT("The FOV remains 55 degrees"), Character->Camera->FieldOfView, 55.f);

@@ -138,23 +138,27 @@ enum class ELDPreferenceGroup : uint8
     Audio,      // MasterVolume, MusicVolume, SfxVolume, UiVolume, AmbienceVolume
     Controls,   // Bindings, bQuickCast, bAutoAttackAfterCast, GroundOverreach
     Camera,     // Zoom, bEdgePan, bStartFollowing, CameraPanCmPerSec
-    Interface   // TextScale, MinimapOrientation, bShowNetworkDiagnostics, bShowFPS, combat effects and camera feedback
+    Interface   // TextScale, InterfaceScale, MinimapOrientation, bShowNetworkDiagnostics, bShowFPS, combat effects and camera feedback
 };
 UCLASS()
 class LOCKDOWN_API ULDControlSettings : public USaveGame
 {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentSchema = 31;
+    static constexpr int32 CurrentSchema = 32;
     static constexpr int32 MaxPlayerNameChars = 16;
     // Camera-only pan speed domain in cm/s, defined by the UI settings module (MOVEMENT_INPUT_AND_CAMERA local settings).
     static constexpr float MinCameraPanCmPerSec = 900;
     static constexpr float MaxCameraPanCmPerSec = 3600;
+    static constexpr float MinInterfaceScale = .8f;
+    static constexpr float MaxInterfaceScale = 1.1f;
     UPROPERTY(SaveGame) int32 Schema=CurrentSchema;
     UPROPERTY(SaveGame) TMap<FName,FKey> Bindings;
     UPROPERTY(SaveGame) bool bEdgePan=true;
     UPROPERTY(SaveGame) bool bStartFollowing=true;
     UPROPERTY(SaveGame) float TextScale=1;
+    // The whole interface's size on top of the screen-size scale (schema 32); text size stays its own preference.
+    UPROPERTY(SaveGame) float InterfaceScale=1;
     UPROPERTY(SaveGame) float Zoom=LDCamera::DefaultArmLength;
     // Empty means the player has not chosen a name yet; no default name is ever invented.
     UPROPERTY(SaveGame) FString PlayerName;
