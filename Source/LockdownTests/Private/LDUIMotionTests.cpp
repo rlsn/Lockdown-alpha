@@ -185,4 +185,37 @@ bool FLDUIMotionBuildFiguresTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("And the last one is reached"),Roll.Shown(TEXT("80"),2.5),FString(TEXT("80")));
     return true;
 }
+
+// A short figure rolls over towards where it went; the first one stands at once and a change can wait for its place.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDUIMotionRollingTextTest,"Lockdown.Rules.UIMotion.RollingText",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDUIMotionRollingTextTest::RunTest(const FString& Parameters)
+{
+    LDHudFx::FRollingText Figure;
+    Figure.Show(TEXT("3"),10.);
+    TestEqual(TEXT("The first figure stands"),Figure.Turn(10.),1.f);
+    Figure.Show(TEXT("3"),11.);
+    TestTrue(TEXT("The same figure never rolls"),Figure.At<0.);
+    Figure.Show(TEXT("10"),12.,12.5);
+    TestTrue(TEXT("More rolls upwards, by value"),Figure.bUp&&Figure.Was==TEXT("3"));
+    TestEqual(TEXT("It waits until its place stands"),Figure.Turn(12.4),0.f);
+    TestEqual(TEXT("And ends whole"),Figure.Turn(12.5+LDHudFx::RollOverSeconds),1.f);
+    Figure.Show(TEXT("9"),20.);
+    TestFalse(TEXT("Less rolls downwards"),Figure.bUp);
+    Figure.Show(FString(),21.);
+    Figure.Show(TEXT("2"),22.);
+    TestEqual(TEXT("Out of nothing it stands at once"),Figure.Turn(22.),1.f);
+    return true;
+}
+
+// The hit arc opens towards the striker: clockwise degrees from the top of the screen.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDUIMotionBearingTest,"Lockdown.Rules.UIMotion.Bearing",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDUIMotionBearingTest::RunTest(const FString& Parameters)
+{
+    const FVector2D Body(400.,300.);
+    TestEqual(TEXT("Above"),LDHudFx::BearingOf(Body,Body+FVector2D(0.,-50.)),0.f,.01f);
+    TestEqual(TEXT("Right"),LDHudFx::BearingOf(Body,Body+FVector2D(50.,0.)),90.f,.01f);
+    TestEqual(TEXT("Below"),LDHudFx::BearingOf(Body,Body+FVector2D(0.,50.)),180.f,.01f);
+    TestEqual(TEXT("Left"),LDHudFx::BearingOf(Body,Body+FVector2D(-50.,0.)),270.f,.01f);
+    return true;
+}
 #endif

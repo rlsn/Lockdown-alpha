@@ -54,6 +54,7 @@
 #include "World/LDCampDirector.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Engine/UserInterfaceSettings.h"
 
 namespace LDDemoTests
 {
@@ -75,7 +76,7 @@ public:
     double PageAt=0.,Due=0.;
     int32 Page=0,Combo=0,Step=0;
     int32 Width=0,Height=0;
-    bool bCapturing=false,bFrontend=false,bClient=false,bAllSizes=false;
+    bool bCapturing=false,bFrontend=false,bClient=false,bAllSizes=false,bWide=false;
     TArray<FString> Missed;
     TWeakObjectPtr<UNiagaraComponent> ArtTestSmoke;
     bool bResearchSampleReceived=false,bResearchHostDenied=false;
@@ -105,8 +106,9 @@ public:
         int32 Only=-1;
     };
     TArray<FPage> Pages;
-    struct FCombo {int32 W,H;float Text;const TCHAR* Tag;};
-    const FCombo Combos[4]={{1920,1080,1.f,TEXT("1080_100")},{1920,1080,1.25f,TEXT("1080_125")},{1280,720,1.f,TEXT("720_100")},{1280,720,1.25f,TEXT("720_125")}};
+    struct FCombo {int32 W,H;float Text;const TCHAR* Tag;float Interface=1.f;};
+    const FCombo Combos[6]={{1920,1080,1.f,TEXT("1080_100")},{1920,1080,1.25f,TEXT("1080_125")},{1280,720,1.f,TEXT("720_100")},{1280,720,1.25f,TEXT("720_125")},
+        {2560,1080,1.f,TEXT("wide_100")},{1920,1080,1.f,TEXT("1080_ui110"),1.1f}};
 
     void Check(bool bPassed,const FString& Name,const FString& Detail=FString())
     {
@@ -1685,17 +1687,20 @@ public:
             if(!IsWanted(Current.Name)){Step=0;Combo=0;++Page;return true;}
             Step=2;Combo=0;
         }
-        // Every page at 1920x1080 and 100 % text; -LDUICoverageAllSizes adds 1280x720 and 125 % text.
+        // Every page at 1920x1080 and 100 % text; -LDUICoverageAllSizes adds 1280x720 and 125 % text;
+        // -LDUICoverageWide adds a 21:9 window and the interface at 110 % instead.
         const bool bMoment=Current.Name==TEXT("Match_ResultsMoment");
-        const int32 Count=Current.bAllSizes&&Current.Only<0&&bAllSizes?(bMoment?2:4):1;
+        const bool bSizes=Current.bAllSizes&&Current.Only<0;
+        const int32 Count=bSizes&&bWide?(bMoment?2:3):bSizes&&bAllSizes?(bMoment?2:4):1;
         if(Combo>=Count){Step=0;Combo=0;++Page;return true;}
-        const FCombo& Next=Combos[Current.Only>=0?Current.Only:Combo];
+        const FCombo& Next=Combos[Current.Only>=0?Current.Only:bWide&&Combo>0?Combo+3:Combo];
         if(Step==2)
         {
             if(Current.Only<0)
             {
                 Resize(*PC,Next.W,Next.H);
                 if(PC->Controls){PC->Controls->TextScale=Next.Text;}
+                if(bWide){if(auto* Interface=GetMutableDefault<UUserInterfaceSettings>()){Interface->ApplicationScale=Next.Interface;}}
             }
             Due=FMath::Max(Due,Now+.6);Step=3;return true;
         }
@@ -1725,6 +1730,7 @@ void StartUICoverageProbe(ALDPlayerController& PC)
     // states only.
     FSlateApplication::Get().SetAllowTooltips(false);
     Probe->bClient=bClient;
+    Probe->bWide=FParse::Param(FCommandLine::Get(),TEXT("LDUICoverageWide"));
     Probe->bAllSizes=FParse::Param(FCommandLine::Get(),TEXT("LDUICoverageAllSizes"));
     FString Names;
     if(FParse::Value(FCommandLine::Get(),TEXT("LDUICoveragePages="),Names,false)){Names.ParseIntoArray(Probe->Wanted,TEXT(","));}

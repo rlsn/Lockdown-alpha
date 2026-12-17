@@ -60,6 +60,9 @@
   绘制件在 `LDFxPaint.h`（扫光、爆环、切口、心跳压边、飞行光点、占位块），只用顶点色，不需要材质资产；`LDFx::Blur` 只给按住才出现的战况板。
   战斗 HUD 的触发时刻由 `LDHudFx::FOwnWatch` 比对本人读模型得出：新一条命的第一份样本只记不播，缓慢回复不算回血，自然到期的护盾不碎。
   悬停说明一律走 `LDWidgets::SetTip`，不用引擎默认提示框。
+  短数字变化（Tab 战况的击杀 / 阵亡 / 助攻 / 交章、热点票数、房间 AI 数）用 `LDHudFx::FRollingText` 上下滚动；战况板记住上次看到的数与名次，再次打开时滚到新值、行滑到新位。
+  可见敌人打中本人时，本人脚边按来向亮一道红弧（`LDHudFx::PaintHitArc`，读 `ALDWorldViewRelay::ReadIncomingBlows`，只来自服务器对可见攻击者下发的受击回执，看不见的人打来不显示方向）。
+  颜色只写在 `LDBroadcastStyle.h`、`LDHUDStyle.h` 与 `LDUIInks.h`（`LDInk`），页面与绘制代码只引用名字。
 - **界面大小与安全区**：`ULDControlSettings::InterfaceScale`（本地设置格式 32，旧档按 100% 迁移）写进 `UUserInterfaceSettings::ApplicationScale`。
   超宽屏的左右留白由 `ULDHUD::ApplySafeInset` 加在贴边部件的画布位置上，不缩 HUD 根部件（满屏绘制仍铺到边）。
 - **阵亡褪色**：`ALDPlayerController::UpdateDownedView` 只改当前视角相机的 `ColorSaturation`，换相机或复活后还原。
@@ -87,6 +90,7 @@
   动效只移动绘制、不移动命中框：两翼打开时从各自边缘滑入、关闭时滑回（滑回期间部件不接收指针），页签内容短促滑入淡入；
   确认后的变化由 `TrackChanges` 比对上次模型得出（技能数字、构筑数、点数、新出现或多了一份的牌），预览与确认分开画。
   牌的分组是 `LDBuildRing::ECardGroup`（元素看卡型，其余看 `Form`）；背包的勾选只在本页，卖出与三换一经 `ULDComponentStorage::SellCards` / `TradeCards` 提交。
+  属性页签图例下画五维形状（`PaintStatShape`，含牌给的点；预览加点时向外拉出橙色轮廓；放不下时不画，行高不低于 34）。
   属性页签（`LDHUD::StatSheet`）在生存组末尾另列「吸血」「反伤」两行，只在已装牌提供时出现，按运行时同一套规则合计：吸血分普攻（`lifesteal`）、各技能（`skill_lifesteal`，持有 `lifesteal_skills` 时再加普攻那份）与暴击（`crit_heal`），写成「35%（技能）· 15%（普攻）」；反伤写当前总值与「25% + 0.1%/抗性」（`thorns` 与 `iron_hedgehog`）。
   关闭时（野外）画属性点徽章（本人 `UnspentPoints` 上涨时从本人角色屏幕投影起飞入动效）；按住 `Details` 键（默认 `C`）时以开启瞬间的光标位置为锚点（边缘自动内收防出屏）展开五向加点快捷菜单，
   扇区命中带中心死区与扇区间防误触缝隙（`RingStatAt`）。`ULDStatBar` 保存本次按住期间的正向草稿供菜单预览，松开按键将草稿并入已有加点队列；右键先退本次草稿的 1 点，没有草稿时走属性页同一套退点（休息规划窗或终局，跌破门槛再点一次确认）。
