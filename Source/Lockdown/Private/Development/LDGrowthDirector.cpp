@@ -517,7 +517,8 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
 }
 
 ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FName Event, uint64 Serial, int64 XP,
-    ELDFieldRewardKind Kind, const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason, int32 PointScale)
+    ELDFieldRewardKind Kind, const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason, int32 PointScale,
+    int32 FieldSegment)
 {
     Reason = ELDGrowthReason::None;
     const bool bKnownKind = uint8(Kind) <= uint8(ELDFieldRewardKind::Last);
@@ -540,6 +541,7 @@ ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FN
     Share.Amounts.XP = XP;
     Share.FieldKind = Kind;
     Share.FieldPointScale = PointScale;
+    Share.FieldSegment = FieldSegment;
     Share.Event = Event;
     Share.Serial = Serial;
     Share.bCatchup = true;
@@ -638,7 +640,7 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
                 ? M->Development->PrepareDeathShare(Share.Recipient, Share.Amounts.XP, Share.BonusStatPoints,
                     Share.ExtraOffers, Share.PvPKillSegment)
                 : M->Development->PrepareFieldReward(Share.Recipient, Share.Amounts.XP, Share.FieldKind, Share.Event, Share.Serial,
-                    Share.FieldPointScale);
+                    Share.FieldPointScale, Share.FieldSegment);
         if (!Growth.IsSuccess())
         {
             Reason = Growth.Reason;

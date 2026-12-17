@@ -2007,6 +2007,23 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
     if (!ClaimEvent(Leaver, TEXT("arena"), 2, EventXP)) { return false; }
     TestTrue(TEXT("Replaying that arena for another recipient cannot pay it twice"),
         EventReason == ELDGrowthReason::FieldRewardDuplicate && GrowthBuild().AwardedPoints == BeforeArena + 5);
+    {
+        // Phase 2D soft cap: a reward owed across a boundary counts against the segment it was earned in, not the one its
+        // retry settles in (LDGameMode::FLDOwedFieldReward::FieldSegment).
+        const int32 OwedSegmentNow = int32(Mode->Timeline.GetFieldSegment());
+        const int32 OwedSegmentEarned = OwedSegmentNow == 0 ? 1 : 0;
+        const auto& OwedTally = Development->FindProgression(Tester)->EventPointsInSegment;
+        const int64 OwedNowBefore = OwedTally[OwedSegmentNow], OwedEarnedBefore = OwedTally[OwedSegmentEarned];
+        if (!RunPhase(ELDCommitPhase::Transactions, [&](const FLDGameplayWritePermit& Permit)
+        {
+            EventOutcome = Growth->CommitFieldReward(Tester, TEXT("arena"), 3, 0, ELDFieldRewardKind::ArenaOffer,
+                Permit, EventReceipt, EventReason, 5, OwedSegmentEarned);
+            return true;
+        })) { return false; }
+        const auto& OwedAfter = Development->FindProgression(Tester)->EventPointsInSegment;
+        TestTrue(TEXT("An owed field reward's points count in the segment it was earned in, not the current one"),
+            EventOutcome == ELDRewardOutcome::Granted && OwedAfter[OwedSegmentEarned] == OwedEarnedBefore + 5 && OwedAfter[OwedSegmentNow] == OwedNowBefore);
+    }
     const int64 EventXPBefore = XP(Tester);
     uint8 EventLevel = 0;
     if (!TestTrue(TEXT("The level after the event XP is defined by the approved curve"),

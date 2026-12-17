@@ -114,7 +114,7 @@ public:
     // from private per-event random material (LDProgression::DrawFieldReward / ApplyFieldGrant) and recorded in the field
     // reward history; the build and progression revisions advance once. Kind None is PrepareExperience.
     FLDPrepareGrowthResult PrepareFieldReward(const FGuid& ContenderId, int64 GrantXP, ELDFieldRewardKind Kind, FName Event,
-        uint64 Serial, int32 PointScale = 1) const;
+        uint64 Serial, int32 PointScale = 1, int32 FieldSegment = LDProgression::FieldSegmentNow) const;
     FLDPrepareGrowthResult PrepareDeathShare(const FGuid& ContenderId, int64 GrantXP, int64 BonusStatPoints,
         const TArray<ELDCardOfferSource>& ExtraOffers, int32 PvPKillSegment) const;
     // No-fail: installs the prepared build/progression and draws the queue head when one is due.

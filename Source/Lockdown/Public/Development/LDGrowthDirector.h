@@ -38,9 +38,11 @@ public:
     // part Kind (ELDFieldRewardKind; None pays XP only, which must then be positive), prepared together and installed once.
     // Event + Serial is its business identity: the match pays each event once, so any second claim is refused
     // (FieldRewardDuplicate). The build part draws from private per-event random material. Needs the Transactions or
-    // DeathsAndRewards permit, where growth applies.
+    // DeathsAndRewards permit, where growth applies. FieldSegment: the soft cap's segment (LDProgression::FieldSegmentNow:
+    // the current one).
     ELDRewardOutcome CommitFieldReward(const FGuid& Recipient, FName Event, uint64 Serial, int64 XP, ELDFieldRewardKind Kind,
-        const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason, int32 PointScale = 1);
+        const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason, int32 PointScale = 1,
+        int32 FieldSegment = LDProgression::FieldSegmentNow);
     // Transactions: build commands (and DEV test commands) in server arrival order. Single rejections are receipts; false only
     // on a fault.
     bool ProcessTransactions(const FLDGameplayWritePermit& Permit, FString& Error);
@@ -95,6 +97,7 @@ private:
         LDProgression::FRewardAmounts Amounts;
         ELDFieldRewardKind FieldKind = ELDFieldRewardKind::None;
         int32 FieldPointScale = 1;
+        int32 FieldSegment = LDProgression::FieldSegmentNow;
         FName Event;
         uint64 Serial = 0;
         int64 BonusStatPoints = 0;

@@ -217,7 +217,8 @@ bool ALDGameMode::PayFieldReward(const FGuid& Recipient, FName Event, uint64 Ser
         Error = TEXT("A map event reward needs the current DeathsAndRewards or Transactions permit, the growth domain and its identity.");
         return false;
     }
-    return CommitOwedFieldReward({Recipient, Event, Serial, XP, Kind, PointScale}, Permit, Error);
+    const int32 Segment = Timeline.GetStage() == ELDMatchStage::Field ? int32(Timeline.GetFieldSegment()) : LDProgression::NoFieldSegment;
+    return CommitOwedFieldReward({Recipient, Event, Serial, XP, Kind, PointScale, Segment}, Permit, Error);
 }
 
 bool ALDGameMode::CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const FLDGameplayWritePermit& Permit, FString& Error)
@@ -225,7 +226,7 @@ bool ALDGameMode::CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const 
     FLDRewardReceipt Receipt;
     ELDGrowthReason Reason = ELDGrowthReason::None;
     const ELDRewardOutcome Outcome = Growth->CommitFieldReward(Reward.Recipient, Reward.Event, Reward.Serial, Reward.XP, Reward.Kind,
-        Permit, Receipt, Reason, Reward.PointScale);
+        Permit, Receipt, Reason, Reward.PointScale, Reward.FieldSegment);
     if (Outcome == ELDRewardOutcome::RetryableNotCommitted)
     {
         // Nothing was installed; the reward stays owed to the same recipient.

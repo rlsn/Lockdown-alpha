@@ -241,6 +241,11 @@ namespace LDProgression
     // more event points in a segment where it already received Before raw ones; past Cap the running total pays OverBp of
     // itself, rounded down over the total.
     LOCKDOWN_API int64 CapEventPoints(int64 Before, int64 Raw, int64 Cap, int64 OverBp);
+    // The soft cap's segment of a field reward: a timed field segment (0..), NoFieldSegment (no segment: paid uncapped), or
+    // FieldSegmentNow (the segment the timeline is in when the reward is prepared). A reward owed across boundaries carries
+    // the segment it was earned in, so its retry counts against that segment's ledger.
+    inline constexpr int32 NoFieldSegment = INDEX_NONE;
+    inline constexpr int32 FieldSegmentNow = -2;
     // Earned (with the awarded points) minus allocated and minus what the shop took; AuthorityFault when they exceed what was
     // earned.
     LOCKDOWN_API ELDGrowthReason UnspentPoints(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int64 XP,

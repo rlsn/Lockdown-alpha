@@ -732,6 +732,8 @@ friend struct FLDChaseAccess;
         int64 XP = 0;
         ELDFieldRewardKind Kind = ELDFieldRewardKind::None;
         int32 PointScale = 1;
+        // The soft cap's segment, fixed when the reward is earned (LDProgression::NoFieldSegment outside a timed segment).
+        int32 FieldSegment = LDProgression::NoFieldSegment;
     };
     TArray<FLDOwedFieldReward> OwedFieldRewards;
     bool CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const FLDGameplayWritePermit& Permit, FString& Error);
