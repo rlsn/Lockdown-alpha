@@ -257,20 +257,20 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     const auto Count=[Page](ULDWorkshop::EHit Kind){int32 N=0;for(const auto& Each:Page->Layout.Boxes){N+=Each.Hit.Kind==Kind&&(!Each.bBoard||Page->IsOpen());}return N;};
     for(const FCase& Case:{FCase{FVector2D(1920,1080),1.f},FCase{FVector2D(1920,1080),1.25f},FCase{FVector2D(1280,720),1.f},FCase{FVector2D(1280,720),1.25f}})
     // The build always on the left (the stats, a block per skill); one tab of the right workspace at a time.
-    for(const ULDWorkshop::ETab Shown:{ULDWorkshop::ETab::Offers,ULDWorkshop::ETab::Library,ULDWorkshop::ETab::Shop,ULDWorkshop::ETab::Stats})
+    for(const ULDWorkshop::ETab Shown:{ULDWorkshop::ETab::Offers,ULDWorkshop::ETab::Library,ULDWorkshop::ETab::Shop,ULDWorkshop::ETab::Stats,ULDWorkshop::ETab::Recipes})
     {
         Page->ShowTab(Shown);
         Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
         Frame(Case);
         const TCHAR* Name=Shown==ULDWorkshop::ETab::Offers?TEXT("offers"):Shown==ULDWorkshop::ETab::Library?TEXT("library")
-            :Shown==ULDWorkshop::ETab::Shop?TEXT("shop"):TEXT("stats");
+            :Shown==ULDWorkshop::ETab::Shop?TEXT("shop"):Shown==ULDWorkshop::ETab::Stats?TEXT("stats"):TEXT("recipes");
         const FString At=FString::Printf(TEXT("%s %.0fx%.0f text %.2f"),Name,Case.Pixels.X,Case.Pixels.Y,Case.Text);
         const TArray<FString> Problems=Page->LayoutProblems();
         TestTrue(At+TEXT(": the layout has no faults ")+FString::Join(Problems,TEXT("; ")),Problems.IsEmpty());
         const auto& L=Page->Layout;
         TestTrue(At+TEXT(": the build has the Q, W, E and 本体 blocks"),L.Rows.Num()>=4&&L.Rows[0].bIsValid&&L.Rows[1].bIsValid&&L.Rows[2].bIsValid&&L.Rows[3].bIsValid);
         TestEqual(At+TEXT(": the five stats"),Count(ULDWorkshop::EHit::Stat),Page->View().Stats.Num());
-        TestEqual(At+TEXT(": the four tabs"),Count(ULDWorkshop::EHit::Tab),4);
+        TestEqual(At+TEXT(": the five tabs"),Count(ULDWorkshop::EHit::Tab),5);
         TestEqual(At+TEXT(": element help is available without leaving the build"),Count(ULDWorkshop::EHit::Rules),2);
         for(int32 Reference=0;Reference<2;++Reference)
         {
@@ -392,6 +392,17 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
             Frame(Case);
         }
         else if(Shown==ULDWorkshop::ETab::Library){TestEqual(At+TEXT(": every library card shows"),Count(ULDWorkshop::EHit::Hand),Page->View().Hand.Num());}
+        else if(Shown==ULDWorkshop::ETab::Recipes)
+        {
+            // Every recipe has a line, over pages; a click marks one and a second click lets it go.
+            const int32 Lines=Count(ULDWorkshop::EHit::Recipe);
+            TestTrue(At+TEXT(": recipes show and the rest page"),Lines>0&&(Lines==Page->View().Recipes.Num()||Count(ULDWorkshop::EHit::Page)==2));
+            Page->PinHover(ULDWorkshop::EHit::Recipe,INDEX_NONE,0);
+            Frame(Case);
+            const TArray<FString> Told=Page->LayoutProblems();
+            TestTrue(At+TEXT(": a recipe's hover fits without faults ")+FString::Join(Told,TEXT("; ")),Told.IsEmpty()&&L.Card.bIsValid);
+            Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
+        }
         else if(Shown==ULDWorkshop::ETab::Stats)
         {
             // PV-03: every attribute row and the 现在 / 只看永久 switch; a row's sources open beside the wing without faults.

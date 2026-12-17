@@ -42,6 +42,9 @@ namespace LDInk
     inline const FLinearColor LeadLine=FLinearColor(.86f,.89f,.93f,.85f);
     inline const FLinearColor CCBarWhite=FLinearColor(FColor(0xF8,0xFA,0xFC));
 
+    // A completed recipe on the build page: its gold, and the pale heart of the lightning between its cards.
+    inline const FLinearColor RecipeGold=FLinearColor(FColor(0xF2,0xC1,0x4E));
+    inline const FLinearColor RecipePale=FLinearColor(FColor(0xFF,0xE7,0xA3));
     // Gold buttons and calls to act.
     inline const FLinearColor PromptGold=FLinearColor(FColor(0xFF,0xC8,0x3D));
     inline const FLinearColor PromptGoldHot=FLinearColor(FColor(0xFF,0xD8,0x66));

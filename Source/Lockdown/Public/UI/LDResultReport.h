@@ -3,6 +3,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Framework/LDCaptureTypes.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDResultAwards.h"
 #include "LDResultReport.generated.h"
 
 struct FLDDemoContentDefinitions;
@@ -35,7 +36,7 @@ public:
     bool SourcesOf(const FGuid& Contender,TArray<FString>& OutNames,TArray<FString>& OutPercents,TArray<float>* OutWidths=nullptr) const;
     // Fades the page in from the result's arrival (seconds since): the rows line up by place and their figures count up, all
     // at rest within RevealSeconds; <0 shows it whole.
-    void SetAge(float Age){Reveal=Age;}
+    void SetAge(float Age){if(Age>=0.f&&Reveal<0.f){RevealedAt=FPlatformTime::Seconds()-Age;StampsHeard=0;}Reveal=Age;}
     static constexpr float RevealSeconds=.48f;
     // How far (0..1) the row at Place has come in and how far the figures have counted, Age seconds into the reveal (<0: 1).
     static float RowIn(float Age,int32 Place);
@@ -102,6 +103,7 @@ public:
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual int32 NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Culling,FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool bEnabled) const override;
+    virtual void NativeTick(const FGeometry& Geometry,float DeltaSeconds) override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry,const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseMove(const FGeometry& Geometry,const FPointerEvent& Event) override;
     virtual void NativeOnMouseLeave(const FPointerEvent& Event) override;
@@ -159,6 +161,10 @@ private:
     // The points that open milestone tiers 1-3.
     int32 TierPoints[3]={};
     float Reveal=-1.f;
+    // When the page last started to reveal (<0: it never did, and the gold stamps stand): the stamps land after the figures.
+    double RevealedAt=-1.;
+    int32 StampsHeard=0;
+    TArray<LDResultAwards::FAward> Awards() const;
     // What the model was built from.
     FGuid ShownResult;uint64 ShownSerial=0;FGuid ShownSelf;uint64 ShownSummary=0;const void* ShownContent=nullptr;
     // The table's rows as painted (design space), for the click.

@@ -6,6 +6,7 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "Engine/Texture2D.h"
 #include "Framework/LDMatchTimeline.h"
+#include "Slate/WidgetTransform.h"
 #include "UI/LDBroadcastPaint.h"
 #include "UI/LDBuildRingPaint.h"
 #include "UI/LDBroadcastStyle.h"
@@ -433,6 +434,26 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
     Invalidate(EInvalidateWidgetReason::Paint);
 }
 
+TArray<LDResultAwards::FAward> ULDResultReport::Awards() const
+{
+    TArray<LDResultAwards::FFigures> Rows;
+    for(const int32 Index:Order){const FSeat& Seat=Seats[Index];Rows.Add({Seat.Damage,Seat.Taken,Seat.Kills,Seat.Assists,Seat.bCombat});}
+    return LDResultAwards::Of(Rows);
+}
+void ULDResultReport::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
+{
+    Super::NativeTick(Geometry,DeltaSeconds);
+    // Each stamp sounds as it lands.
+    if(RevealedAt<0.||MomentAge>=0.f||!IsVisible()){return;}
+    const int32 Count=Awards().Num();
+    if(StampsHeard>=Count){return;}
+    if(FPlatformTime::Seconds()-RevealedAt>=LDResultAwards::LandsAt(StampsHeard)+LDResultAwards::StampSeconds*.4)
+    {
+        ++StampsHeard;
+        LDWidgets::PlayCue(this,ELDAudioCue::UIInstall);
+    }
+}
+
 void ULDResultReport::Compare(const FGuid& Contender)
 {
     if(CompareWith==Contender||!SeatOf(Contender)||(Self!=INDEX_NONE&&Seats[Self].Id==Contender)){return;}
@@ -698,6 +719,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         const float Avatar=FMath::Min(54.f,RowH-14.f),Diamond=FMath::Min(24.f,RowH*.34f);
         const float Counted=CountIn(Reveal);
         const auto Rolled=[Counted](int64 Value){return Counted>=1.f?Value:FMath::FloorToInt64(double(Value)*double(Counted));};
+        const TArray<LDResultAwards::FAward> Stamps=Awards();
         for(int32 Place=0;Place<Order.Num();++Place)
         {
             const FSeat& Seat=Seats[Order[Place]];
@@ -761,7 +783,39 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             const FString Figures[4]={FString::Printf(TEXT("%lld"),Rolled(Seat.Sprays)),Seat.bCombat?Whole(Seat.Damage*double(Counted)):FString(TEXT("—")),
                 Seat.bCombat?Whole(Seat.Taken*double(Counted)):FString(TEXT("—")),
                 FString::Printf(TEXT("%lld/%lld/%lld"),Rolled(Seat.Kills),Rolled(Seat.Deaths),Rolled(Seat.Assists))};
-            for(int32 Col=0;Col<4;++Col){Text(Layer+2,Figures[Col],Figure(ValuePx),At(Cols[Col+1],Mid),LDBroadcast::White,FVector2D(1.,.5));}
+            FBox2D FigureBoxes[4];
+            for(int32 Col=0;Col<4;++Col){FigureBoxes[Col]=Text(Layer+2,Figures[Col],Figure(ValuePx),At(Cols[Col+1],Mid),LDBroadcast::White,FVector2D(1.,.5));}
+            // The gold stamps of the columns this seat leads, beside the figure each is about; two on one figure share its height.
+            const bool bBothTakedowns=Stamps.ContainsByPredicate([Place](const LDResultAwards::FAward& Each){return Each.Row==Place&&Each.Kind==LDResultAwards::EKind::Kills;})
+                &&Stamps.ContainsByPredicate([Place](const LDResultAwards::FAward& Each){return Each.Row==Place&&Each.Kind==LDResultAwards::EKind::Assists;});
+            for(int32 Index=0;Index<Stamps.Num();++Index)
+            {
+                const LDResultAwards::FAward& Award=Stamps[Index];
+                const double Age=RevealedAt<0.?10.:PaintNow-RevealedAt-LDResultAwards::LandsAt(Index);
+                if(Award.Row!=Place||Age<0.){continue;}
+                const bool bKill=Award.Kind==LDResultAwards::EKind::Kills,bAssist=Award.Kind==LDResultAwards::EKind::Assists;
+                const int32 Col=bKill||bAssist?3:Award.Kind==LDResultAwards::EKind::Taken?2:1;
+                const float Right=float((FigureBoxes[Col].Min.X-Origin.X)/FMath::Max(S,.01f))-8.f;
+                const float Left=FMath::Max(Cols[Col]+8.f,Right-88.f);
+                if(Right-Left<40.f){continue;}
+                const float Half=bBothTakedowns&&(bKill||bAssist)?FMath::Min(11.f,RowH*.22f):FMath::Min(14.f,RowH*.3f);
+                const float CY=bBothTakedowns&&bKill?Mid-Half-1.f:bBothTakedowns&&bAssist?Mid+Half+1.f:Mid;
+                // It comes down large and turned, passes its size and stands slightly askew.
+                const float Down=LDTween::Progress(Age,LDResultAwards::StampSeconds,LDTween::ECurve::Back);
+                const FVector2D Heart=At((Left+Right)*.5f,CY);
+                const FGeometry StampGeometry=Geometry.MakeChild(FVector2f(Size),FSlateLayoutTransform(),
+                    FWidgetTransform(FVector2D::ZeroVector,FVector2D(FMath::Lerp(2.6f,1.f,Down),FMath::Lerp(2.6f,1.f,Down)),FVector2D::ZeroVector,
+                        FMath::Lerp(-14.f,-4.f,Down)).ToSlateRenderTransform(),
+                    FVector2f(float(Heart.X/FMath::Max(1.,Size.X)),float(Heart.Y/FMath::Max(1.,Size.Y))));
+                const LDUIPaint::FContext StampPen(Elements,Layer,StampGeometry,Alpha*FMath::Clamp(float(Age/.1),0.f,1.f));
+                const FBox2D StampBox=Box(Left,CY-Half,Right,CY+Half);
+                LDBroadcastPaint::FillSlab(StampPen,Layer+4,StampBox,LDBroadcast::Gold);
+                const FString Words=LDResultAwards::Word(Award.Kind);
+                const float Full=float(LDBroadcastPaint::Measure(Words,Label(17.f)).X)/FMath::Max(S,.01f);
+                LDBroadcastPaint::Text(StampPen,Layer+5,Words,Label(FMath::Min3(17.f,Half*1.5f,17.f*(Right-Left-14.f)/FMath::Max(1.f,Full))),StampBox.GetCenter(),LDBroadcast::Ink,FVector2D(.5,.5));
+                LDFx::Burst(P,Layer+6,StampBox,LDBroadcast::Gold,Age-LDResultAwards::StampSeconds*.5,1.5f,.46,3.f*S);
+                LDFx::Sheen(P,Layer+1,Row,Age-LDResultAwards::StampSeconds*.5,LDBroadcast::Gold.CopyWithNewOpacity(.35f),.5);
+            }
             Pen=&P;
         }
     }

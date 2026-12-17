@@ -229,7 +229,6 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             Host.bNonAttack=LDHUD::IsNonAttack(*Progression,Host.Active);
             const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Lasting,Held,Host.bNonAttack,HeldElements);
             Host.Behavior=LDHUD::CraftBehavior(*Content,*Crafted,Lasting,Held,Host.bNonAttack,HeldElements);
-            if(const FLDDemoRecipeDefinition* Matched=LDSkillCraft::MatchRecipe(Content->Recipes,Host.Mode,Held,HeldElements)){Host.Recipe=Matched->Id;}
             if(const LDHUD::FRecipeHint Hint=LDHUD::RecipeOneAway(*Content,Host.Mode,Held,HeldElements);Hint.IsValid())
             {
                 FString Card=LDHUD::ContentName(Content,Hint.Card.ToString());
@@ -257,9 +256,21 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
                 Host.bNonAttack?Content->Parameters.NonAttack.CostBp:10000,nullptr,Waived);
         }
         if(!Column){continue;}
-        for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add(RingCard(Content,Lasting,Entry.Card,Entry.Keys,Entry.Copies));}
+        for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add_GetRef(RingCard(Content,Lasting,Entry.Card,Entry.Keys,Entry.Copies)).Element=Entry.Note;}
         // A skill row lists its element cards first; the page draws a rule before the other build cards.
         Host.Cards.StableSort([](const FCard& A,const FCard& B){return A.Group==ECardGroup::Element&&B.Group!=ECardGroup::Element;});
+        // The recipes these faces complete, and which copies they free of their craft cost.
+        TArray<LDRecipeView::FFace> Faces;
+        for(const FCard& Card:Host.Cards){Faces.Add({Card.Definition,Card.Element});}
+        if(Host.Column==LDHUD::EStorageColumn::Body){Host.Recipes=LDRecipeView::OnBody(*Content,*Progression,Faces);}
+        else if(LDHUD::CraftedAbility(Content,Host.Active))
+        {
+            const TArray<FName> Held=LDHUD::InstalledBuildCards(*Progression,Host.Active,Content);
+            const TArray<ELDDemoElement> Elements=LDHUD::InstalledBuildElements(*Progression,Host.Active,Content);
+            Host.Recipes=LDRecipeView::OnSkill(*Content,Host.Mode,Held,Elements,Faces);
+            const TArray<int32> Waived=LDRecipeView::Waived(*Content,Host.Mode,Held,Elements,Faces);
+            for(int32 Face=0;Face<Waived.Num();++Face){Host.Cards[Face].Waived=Waived[Face];}
+        }
     }
     // The library: every stored definition once, by group, the storage's order within each.
     for(const LDHUD::FStoredView& Stored:Storage.Stored)
@@ -456,6 +467,17 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         Point.Note=FString::Printf(TEXT("限购 %d"),FMath::Max(0,Shop.SkillPointsMax-Shop.SkillPointsBought));
         Point.bFinal=true;
         Point.bAffordable=Point.bSold||In.Unspent>=Point.Price;
+    }
+    {
+        TArray<TArray<FName>> FormedOn;
+        for(const FHost& Host:View.Hosts)
+        {
+            TArray<FName>& Ids=FormedOn.AddDefaulted_GetRef();
+            for(const LDRecipeView::FFormed& Formed:Host.Recipes){Ids.Add(Formed.Id);}
+        }
+        TSet<FName> OnSale;
+        for(const FShopItem& Item:View.Shop){if(!Item.bSold&&!Item.Id.IsNone()){OnSale.Add(Item.Id);}}
+        View.Recipes=LDRecipeView::Book(*Content,*Progression,FormedOn,OnSale);
     }
     return View;
 }

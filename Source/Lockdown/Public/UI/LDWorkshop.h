@@ -46,7 +46,7 @@ class LOCKDOWN_API ULDWorkshop : public UUserWidget
 public:
     enum class EMode : uint8 { Closed, Open };
     // The right wing's tabs: the banked batches, the library, the shop and the attribute sheet (PV-03 属性).
-    enum class ETab : uint8 { Offers, Library, Shop, Stats };
+    enum class ETab : uint8 { Offers, Library, Shop, Stats, Recipes };
     struct FInput
     {
         EMode Mode=EMode::Closed;
@@ -117,14 +117,17 @@ public:
     // Index of a Tab is its ETab; of a More (+N) its strip group; of a Page the step (-1, +1). Toggle: the 攻击/非攻击 node
     // of an open delivery tree. Deliveries: a Q/W/E row's skill icon (opens its tree). Choice: a node of the open tree (Host
     // its row, Index the option). Sheet: a row of the 属性 tab (Index its row); SheetMode: its 现在 (0) / 只看永久 (1) switch.
+    // Recipe: a line of the 配方 tab (Index in the view's Recipes); a click marks the cards it asks for wherever they are.
     enum class EHit : uint8 { None, Batch, Option, Reroll, Stash, Tab, Hand, Row, Deliveries, Installed, Stat, Respec, Shop,
-        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice, Rules, Sheet, SheetMode, Skip, Pair };
+        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice, Rules, Sheet, SheetMode, Skip, Pair, Recipe };
     bool CancelInteraction();
     // Back: closes the open tree (nothing is sent). False when none was open.
     bool CloseTree();
     // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, show a
     // tab and fold a batch open or shut.
     void PinHover(EHit Kind,int32 Host,int32 Index);
+    // Probes: hold Host's recipe moment at Age seconds (<0 releases it).
+    void PinRecipe(int32 Host,double Age);
     // Probes: hold the stat ring open as if the ring key were held (false releases it); LocalOrigin >= 0 pins its local anchor.
     void PinRing(bool bHeld,FVector2D LocalOrigin=FVector2D(-1.,-1.)){bPinnedRing=bHeld;PinnedRingOrigin=bHeld?LocalOrigin:FVector2D(-1.,-1.);}
     // The stat ring is up (its key held, or pinned): the camera wheel leaves the view alone while it is.
@@ -285,8 +288,10 @@ private:
     // card face first appeared (or gained a copy), installed or stored.
     struct FHostNumbers{int64 CostP2=0;int64 CooldownMs=0;int64 WindupMs=0;};
     TArray<FHostNumbers> LastNumbers;
-    // Each host's recipe as last built: a different named recipe forming sounds UIRecipe.
-    TArray<FString> LastRecipes;
+    // Each host's recipes, icon and name as last built: a recipe it did not have starts the moment below, which turns the old
+    // look over to the new one.
+    struct FHostLook{TArray<FName> Recipes;FString IconId;FString Name;};
+    TArray<FHostLook> LastLooks;
     TArray<double> NumbersAt;
     TMap<FName,int32> KnownCopies;
     TMap<FName,double> BornAt;
@@ -527,16 +532,28 @@ private:
         double At=0.;
     };
     TArray<FGhost> Ghosts;
-    // A recipe just completed on Host: light runs along its cards, then its seal stamps down with the cue.
+    // A recipe just completed on Host (描金翻面): a gold line draws round its row, the icon turns over to the recipe's, the
+    // name changes to gold italics and the link between its cards lights. All of it stays inside the row.
     struct FRecipeRun
     {
         int32 Host=INDEX_NONE;
         double At=0.;
-        bool bStamped=false;
+        FString OldIcon,OldName;
+        bool bCued=false;
+        // Probes: held at this age instead of running (<0: it runs).
+        double Held=-1.;
     };
     TArray<FRecipeRun> RecipeRuns;
-    // The recipe's shown cards in order and the skill's icon at the end; empty while the row is not laid out.
-    TArray<FBox2D> RecipePath(int32 Host) const;
+    const FRecipeRun* RecipeRunOf(int32 Host) const;
+    // Seconds into Host's recipe moment; past its end when none runs.
+    double RecipeAge(int32 Host) const;
+    // The row's gold edge (drawn once round while the recipe is new) and the lightning between each recipe's shown cards.
+    void PaintRecipeEdge(LDRingPaint::FPainter& P,int32 Host) const;
+    void PaintRecipeLinks(LDRingPaint::FPainter& P) const;
+    void PaintRecipes(LDRingPaint::FPainter& P) const;
+    // The recipe picked on the 配方 tab: its cards are marked in the library, the shop, the offers and the rows.
+    FName MarkedRecipe;
+    bool IsMarked(FName Card) const;
     // Compares the build shown until now with the new one (the layout still describes the old one) and starts the above.
     void TrackMoves(const LDBuildRing::FView& Before);
     // The model the layout was computed for.
@@ -613,6 +630,12 @@ private:
     {
         FString Name,Kind,Body;
         TArray<FString> Gains,Costs;
+        // The recipes this row completes, or this installed card is part of: name and sentence, in gold italics under the title.
+        TArray<LDRecipeView::FFormed> Recipes;
+        // Craft costs a completed recipe frees the card of, struck through before 已免.
+        FString Waived;
+        // The element help: a line per element instead of prose.
+        TArray<LDRecipeView::FElementRow> Elements;
         // A stat hover's before → after values (PV-02); ember.
         TArray<FString> Changes;
         TArray<FString> Formula;

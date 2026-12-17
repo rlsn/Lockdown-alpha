@@ -356,6 +356,36 @@ public:
                         Page.PinHover(At==INDEX_NONE?EHit::None:EHit::Hand,INDEX_NONE,At);
                     };
                 }
+                // The first row that completes a recipe: its moment held at three ages, at rest, and what its hovers say.
+                const auto FormedHost=[](const ULDWorkshop& Page)
+                {return Page.View().Hosts.IndexOfByPredicate([](const LDBuildRing::FHost& Each){return Each.Column!=LDHUD::EStorageColumn::Body&&!Each.Recipes.IsEmpty();});};
+                for(const int32 Ms:{220,480,800,0})
+                {
+                    FShot& Moment=Plan.AddDefaulted_GetRef();
+                    Moment.Name=Ms>0?FString::Printf(TEXT("Recipe_Moment_%d_1920x1080.png"),Ms):FString(TEXT("Recipe_Rest_1920x1080.png"));
+                    Moment.Setup=[this,FormedHost,Ms](ALDPlayerController&,ULDWorkshop& Page)
+                    {
+                        Page.PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+                        const int32 Host=FormedHost(Page);
+                        if(Check(Host!=INDEX_NONE,TEXT("The sample build completes a recipe"))){Page.PinRecipe(Host,Ms>0?Ms/1000.:-1.);}
+                    };
+                }
+                FShot& RowHover=Plan.AddDefaulted_GetRef();RowHover.Name=TEXT("Recipe_HoverSkill_1920x1080.png");
+                RowHover.Setup=[FormedHost](ALDPlayerController&,ULDWorkshop& Page){Page.PinHover(EHit::Row,FormedHost(Page),INDEX_NONE);};
+                FShot& CardHover=Plan.AddDefaulted_GetRef();CardHover.Name=TEXT("Recipe_HoverCard_1920x1080.png");
+                CardHover.Setup=[FormedHost](ALDPlayerController&,ULDWorkshop& Page)
+                {
+                    const int32 Host=FormedHost(Page);
+                    const bool bAny=Page.View().Hosts.IsValidIndex(Host)&&!Page.View().Hosts[Host].Recipes[0].Cards.IsEmpty();
+                    Page.PinHover(bAny?EHit::Installed:EHit::None,Host,bAny?Page.View().Hosts[Host].Recipes[0].Cards[0]:INDEX_NONE);
+                };
+                for(const float Text:{1.f,1.25f})
+                {
+                    FShot& Book=Plan.AddDefaulted_GetRef();Book.Name=FString::Printf(TEXT("Recipe_Book_1920x1080_%d.png"),FMath::RoundToInt(Text*100.f));Book.Text=Text;
+                    Book.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.ShowTab(ULDWorkshop::ETab::Recipes);Page.PinHover(EHit::Recipe,INDEX_NONE,1);};
+                }
+                FShot& Elements=Plan.AddDefaulted_GetRef();Elements.Name=TEXT("Recipe_Elements_1920x1080.png");
+                Elements.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.PinHover(EHit::Rules,INDEX_NONE,0);};
             }
             return true;
         case 13:

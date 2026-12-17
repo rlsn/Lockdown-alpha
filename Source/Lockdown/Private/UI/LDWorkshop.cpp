@@ -74,18 +74,25 @@ constexpr float OptionLineH=21.f;      // a sentence line on an open option, sca
 constexpr int32 OptionLines=3;
 constexpr float OptionInsetLeft=16.f,OptionInsetRight=12.f;
 constexpr float OptionTextPx=16.f;
-constexpr float OptionHead=42.f,OptionFootH=34.f;
+// An open option leads with its picture on a band of its stat's colour; the name, place and sentence stand under it.
+constexpr float OptionPicture=76.f,OptionPictureSide=66.f;
+constexpr float OptionHead=OptionPicture+42.f,OptionFootH=34.f;
 constexpr float TagH=18.f,TagPitch=20.f;   // a face tag and a row of them
 constexpr float SmallestPx=15.f;           // no text on the page goes under 15 design px
-// An open option: its header (42), the sentence's three lines (they grow with the text), a row of tags (20) and the foot (34),
+// An open option: its picture (76), its header (42), the sentence's three lines (they grow with the text), a row of tags (20) and the foot (34),
 // so 125% text never runs the sentence into the tags.
-float OptionHeight(float U,float F){return 96.f*U+OptionLines*OptionLineH*F;}
+float OptionHeight(float U,float F){return (OptionPicture+96.f)*U+OptionLines*OptionLineH*F;}
 float OpenBatchHeight(float U,float F){return (BatchHead+6.f)*U+OptionHeight(U,F);}
 constexpr float FoldedBatch=50.f;
 constexpr float BatchGap=10.f;
 constexpr float PageBar=30.f;
 constexpr float LibraryGap=7.f;
 constexpr float ShopRow=58.f;
+// The 配方 tab: a recipe's line, the card squares at its right and the element help's table line.
+constexpr float RecipeRow=78.f;
+constexpr float RecipeGap=6.f;
+constexpr float RecipeCard=42.f;
+constexpr float ElementLine=46.f;
 constexpr float ShopGap=6.f;
 constexpr float HoverWidth=290.f;
 // The 属性 tab (the approved mock A): the temporary strip, a group's heading, a row at most, the legend; its popover's width.
@@ -138,13 +145,19 @@ constexpr double FlightTime=.32;       // a card's picture to its new place, the
 constexpr double LandTime=.42;
 constexpr int32 MostFlights=8;
 constexpr double GhostTime=.2;         // the options of a batch that left
-constexpr double StampTime=.16;        // 已买 and a recipe's seal coming down
+constexpr double StampTime=.16;        // 已买 coming down
 constexpr double FlipTime=.2;          // one shelf item turning over, and the next one's delay
 constexpr double FlipStagger=.045;
 constexpr double ShakeTime=.3;
-constexpr double RunStep=.11;          // a completed recipe's light from one card to the next
-constexpr double SealHold=.6;
-constexpr double SealFade=.35;
+// A recipe completing, inside its row: the gold line round the row, the icon turning over (half and half) and its name with it,
+// then the link between its cards. A new bolt shape every LinkBeat.
+constexpr double TraceTime=.68;
+constexpr double TurnDelay=.16;
+constexpr double TurnHalf=.15;
+constexpr double TurnBack=.28;
+constexpr double LinkDelay=.43;
+constexpr double RecipeTime=1.6;
+constexpr double LinkBeat=.07;
 constexpr double SentMemory=2.;
 constexpr double ChipDimTime=.2;
 constexpr double ChipWakeTime=.3;
@@ -563,7 +576,7 @@ bool SitsOnBodyIn(const FLDDemoContentDefinitions* Content,FName Definition)
 }
 // The painted line icons of the page's buttons (no text): reroll, stash, the batches' stack, the library's tray, the stats'
 // pentagon, the shop's bag, the respec's turn and pentagon. Size is the icon's height in local units.
-enum class EIcon : uint8 { Reroll, Stash, Stack, Tray, Radar, Bag, Reset };
+enum class EIcon : uint8 { Reroll, Stash, Stack, Tray, Radar, Bag, Reset, Recipe };
 float IconWidth(EIcon Icon){return Icon==EIcon::Tray?1.1f:Icon==EIcon::Bag?.9f:1.f;}
 void PaintIcon(FPainter& P,EIcon Icon,FVector2D Min,float Size,const FLinearColor& Color)
 {
@@ -596,6 +609,12 @@ void PaintIcon(FPainter& P,EIcon Icon,FVector2D Min,float Size,const FLinearColo
         P.Fill({At(11,7),At(15.5f,10.3f),At(13.8f,15.5f),At(8.2f,15.5f),At(6.5f,10.3f)},Color);
         break;
     }
+    case EIcon::Recipe:
+        // Two cards joined by a spark.
+        P.Stroke({At(1,9),At(8,9),At(8,18),At(1,18)},W,Color,true);
+        P.Stroke({At(12,9),At(19,9),At(19,18),At(12,18)},W,Color,true);
+        P.Stroke({At(4.5f,6),At(8,2),At(11,5.5f),At(15.5f,2.5f)},W,Color);
+        break;
     case EIcon::Bag:
         P.Stroke({At(3,7),At(17,7),At(16,20),At(4,20)},W,Color,true);
         P.Stroke(Circle(At(10,6),3.f*S,-90.f,90.f),W,Color);
@@ -629,11 +648,34 @@ void PaintMoved(FPainter& P,FVector2D Pivot,const FWidgetTransform& By,TFunction
     Moved.Flush();
     P.Layer=Moved.Layer;
 }
+// The gold of a completed recipe: its edge, name and link, and the pale heart of the link.
+const FLinearColor RecipeGold=LDInk::RecipeGold,RecipePale=LDInk::RecipePale;
+// The text face of a recipe's name and sentence: leaned, whatever the face.
+FSlateFontInfo Italic(FSlateFontInfo Font){Font.SkewAmount=LDHUDStyle::TitleSkew;return Font;}
+// A recipe on a hover: its name leads unless the title already says it.
+FString RecipeWords(const LDRecipeView::FFormed& Formed,const FString& Title)
+{return Formed.Name.IsEmpty()||Formed.Name==Title?Formed.Effect:Formed.Name+TEXT("：")+Formed.Effect;}
+// The first Share (0..1) of a path, by length.
+TArray<FVector2D> PathTo(const TArray<FVector2D>& Path,float Share)
+{
+    if(Share>=1.f||Path.Num()<2){return Path;}
+    double Whole=0.;
+    for(int32 Index=0;Index+1<Path.Num();++Index){Whole+=FVector2D::Distance(Path[Index],Path[Index+1]);}
+    double Left=Whole*FMath::Max(0.f,Share);
+    TArray<FVector2D> Out{Path[0]};
+    for(int32 Index=0;Index+1<Path.Num();++Index)
+    {
+        const double Step=FVector2D::Distance(Path[Index],Path[Index+1]);
+        if(Step>=Left){Out.Add(FMath::Lerp(Path[Index],Path[Index+1],Step>0.?Left/Step:0.));break;}
+        Out.Add(Path[Index+1]);Left-=Step;
+    }
+    return Out;
+}
 FWidgetTransform ScaledBy(float Scale,float Degrees=0.f){return FWidgetTransform(FVector2D::ZeroVector,FVector2D(Scale,Scale),FVector2D::ZeroVector,Degrees);}
 // A card's picture inside its part: an option (open or folded), a library cell and a shelf item.
 FBox2D OptionTile(const FBox2D& Box,bool bOpen,float U)
 {
-    return bOpen?BoxAt(Box.Min+FVector2D(OptionInsetLeft,5.f)*U,FVector2D(32.f,32.f)*U):BoxAt(Box.Min+FVector2D(2.f,2.f)*U,FVector2D(36.f,36.f)*U);
+    return bOpen?BoxAt(FVector2D(Box.GetCenter().X-OptionPictureSide*.5f*U,Box.Min.Y+5.f*U),FVector2D(OptionPictureSide,OptionPictureSide)*U):BoxAt(Box.Min+FVector2D(2.f,2.f)*U,FVector2D(36.f,36.f)*U);
 }
 FBox2D LibraryTile(const FBox2D& Box,float U)
 {
@@ -877,7 +919,7 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     if(Input.Match!=FlyMatch)
     {
         FlyMatch=Input.Match;Flies.Reset();
-        Flights.Reset();Ghosts.Reset();RecipeRuns.Reset();SoldAt.Reset();OldShelf.Reset();ShelfAt=-1.;Sent=FSent();
+        Flights.Reset();Ghosts.Reset();RecipeRuns.Reset();MarkedRecipe=NAME_None;SoldAt.Reset();OldShelf.Reset();ShelfAt=-1.;Sent=FSent();
     }
     else if(LastEarned>=0&&Earned>LastEarned&&Input.bShown&&Input.Mode==EMode::Closed)
     {
@@ -1145,26 +1187,29 @@ void ULDWorkshop::TrackChanges()
     TrackMatch=Latest.Match;
     LastNumbers.SetNum(Ring.Hosts.Num());
     NumbersAt.SetNum(Ring.Hosts.Num());
-    LastRecipes.SetNum(Ring.Hosts.Num());
+    LastLooks.SetNum(Ring.Hosts.Num());
     bool bAny=false;
     bool bRecipe=false;
     for(int32 Index=0;Index<Ring.Hosts.Num();++Index)
     {
         const FHost& Host=Ring.Hosts[Index];
-        // A skill forming a different named recipe than it had (not one losing its recipe).
-        if(!bSeed&&!Host.Recipe.IsEmpty()&&Host.Recipe!=LastRecipes[Index])
+        // A row completing a recipe it did not have, its second as much as its first (not one losing a recipe).
+        FHostLook& Look=LastLooks[Index];
+        const bool bFormed=Host.Recipes.ContainsByPredicate([&Look](const LDRecipeView::FFormed& Each){return !Look.Recipes.Contains(Each.Id);});
+        if(!bSeed&&bFormed)
         {
-            // On the open page the light runs first, once the card that completes it has landed, and the cue comes with the seal.
+            // On the open page it starts once the card that completes it has landed, and the cue comes as the icon turns.
             if(IsOpen()&&!Latest.bVeiled)
             {
                 const bool bArriving=Flights.ContainsByPredicate([Index](const FFlight& Each){return Each.Host==Index;});
                 RecipeRuns.RemoveAll([Index](const FRecipeRun& Each){return Each.Host==Index;});
                 FRecipeRun& Run=RecipeRuns.AddDefaulted_GetRef();
-                Run.Host=Index;Run.At=Now+(bArriving?FlightTime:0.);
+                Run.Host=Index;Run.At=Now+(bArriving?FlightTime:0.);Run.OldIcon=Look.IconId;Run.OldName=Look.Name;
             }
             else{bRecipe=true;}
         }
-        LastRecipes[Index]=Host.Recipe;
+        Look.Recipes.Reset();Look.IconId=Host.IconId;Look.Name=Host.Name;
+        for(const LDRecipeView::FFormed& Each:Host.Recipes){Look.Recipes.Add(Each.Id);}
         FHostNumbers& Last=LastNumbers[Index];
         if(bSeed){NumbersAt[Index]=-1.;}
         else if(Last.CostP2!=Host.CostP2||Last.CooldownMs!=Host.CooldownMs||Last.WindupMs!=Host.WindupMs){NumbersAt[Index]=Now;bAny=true;}
@@ -1450,7 +1495,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     {
         // The batches tab shows only while a batch waits (an empty one would only bounce to the next).
         TArray<int32> Tabs;
-        for(int32 Index=0;Index<=int32(ETab::Stats);++Index){if(Index!=int32(ETab::Offers)||!Ring.Batches.IsEmpty()){Tabs.Add(Index);}}
+        for(int32 Index=0;Index<=int32(ETab::Recipes);++Index){if(Index!=int32(ETab::Offers)||!Ring.Batches.IsEmpty()){Tabs.Add(Index);}}
         const float TW=(RW-(Tabs.Num()-1)*TabGap*U)/Tabs.Num();
         for(int32 Place=0;Place<Tabs.Num();++Place){Add(EHit::Tab,INDEX_NONE,Tabs[Place],BoxAt(FVector2D(RX+Place*(TW+TabGap*U),HeadTop*U),FVector2D(TW,TabHeight*U)));}
         float Y=BodyTop*U;
@@ -1642,6 +1687,24 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             Y+=SheetLegend*U;
             if(bShape){L.Shape=BoxAt(FVector2D(RX,Y),FVector2D(RW,SheetShape*U));Y+=SheetShape*U;}
         }
+        else if(Tab==ETab::Recipes)
+        {
+            // One recipe to a line; what does not fit pages.
+            TabPages.Reset();TabPages.Add(0);
+            const float Step=(RecipeRow+RecipeGap)*U;
+            if(Y+Ring.Recipes.Num()*Step-RecipeGap*U>Floor)
+            {
+                const int32 PerPage=FMath::Max(1,FMath::FloorToInt((Floor-(PageBar+4.f)*U-Y+RecipeGap*U)/Step));
+                for(int32 First=PerPage;First<Ring.Recipes.Num();First+=PerPage){TabPages.Add(First);}
+            }
+            TabPage=FMath::Clamp(TabPage,0,TabPages.Num()-1);
+            const int32 From=TabPages[TabPage],To=TabPages.IsValidIndex(TabPage+1)?TabPages[TabPage+1]:Ring.Recipes.Num();
+            for(int32 Index=From;Index<To;++Index)
+            {
+                Add(EHit::Recipe,INDEX_NONE,Index,BoxAt(FVector2D(RX,Y),FVector2D(RW,RecipeRow*U)));
+                Y+=Step;
+            }
+        }
         if(Tab!=ETab::Offers&&TabPages.Num()>1)
         {
             const float PY=Floor-PageBar*U;
@@ -1784,7 +1847,11 @@ void ULDWorkshop::LayoutCard()
     {
     const float TextW=W-50.f*U;
     float H=14.f*U+36.f*F;
+    for(const LDRecipeView::FFormed& Each:Info.Recipes){H+=LDRingPaint::Wrap(RecipeWords(Each,Info.Name),Italic(Face(EFace::Bold,17.f,F)),TextW+14.f*U,FullLines).Num()*24.f*F;}
+    if(!Info.Recipes.IsEmpty()){H+=8.f*U;}
+    if(!Info.Elements.IsEmpty()){H+=22.f*F+Info.Elements.Num()*ElementLine*FMath::Max(U,F);}
     for(const FString& Line:Info.Gains){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
+    if(!Info.Waived.IsEmpty()){H+=25.f*F;}
     if(!Info.Costs.IsEmpty()){H+=4.f*U;}
     for(const FString& Line:Info.Costs){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
     if(!Info.Body.IsEmpty()){H+=LDRingPaint::Wrap(Info.Body,Body,TextW+18.f*U,FullLines).Num()*25.f*F;}
@@ -1816,7 +1883,7 @@ void ULDWorkshop::LayoutCard()
     const float Floor=(L.Band.bIsValid?float(L.Band.Min.Y):float(L.Size.Y))-8.f*U;
     const float Room=Floor-8.f*U;
     const float Corridor=L.Left.bIsValid&&L.Right.bIsValid?float(L.Right.Min.X-L.Left.Max.X)-20.f*U:float(L.Size.X)-16.f*U;
-    float W=(Shown0.Kind==EHit::Rules?500.f:Shown0.Kind==EHit::Sheet?SheetCardWidth:HoverWidth)*U;
+    float W=(Shown0.Kind==EHit::Rules?560.f:Shown0.Kind==EHit::Sheet?SheetCardWidth:HoverWidth)*U;
     if(Shown0.Kind==EHit::Option)
     {
         const float Header=WidthOf(Info.Name,Face(EFace::Heavy,22.f,F))+WidthOf(Info.Kind,Face(EFace::Bold,16.f,F))+42.f*U;
@@ -2599,12 +2666,20 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         }
         return;
     case EHit::Tab:
-        if(Hit.Index>=0&&Hit.Index<=int32(ETab::Stats)){SetTab(ETab(Hit.Index),true);LDWidgets::PlayCue(this,ELDAudioCue::UITab);}
+        if(Hit.Index>=0&&Hit.Index<=int32(ETab::Recipes)){SetTab(ETab(Hit.Index),true);LDWidgets::PlayCue(this,ELDAudioCue::UITab);}
         return;
     case EHit::Sheet:
         // A click keeps the row's sources open (again: closes them).
         SheetPinned=SheetPinned==Hit.Index?INDEX_NONE:Hit.Index;
         LayoutCard();LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+        return;
+    case EHit::Recipe:
+        // Marks the recipe's cards wherever they are; again, or another recipe: lets them go.
+        if(!bRight&&Ring.Recipes.IsValidIndex(Hit.Index))
+        {
+            MarkedRecipe=MarkedRecipe==Ring.Recipes[Hit.Index].Id?FName():Ring.Recipes[Hit.Index].Id;
+            LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+        }
         return;
     case EHit::SheetMode:
         bPermanentOnly=Hit.Index==1;
@@ -3109,6 +3184,23 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         // costs its caster.
         TArray<FString> Flat;
         for(const FString& Each:Formula.FlatCosts){Flat.Add(Each.Replace(TEXT("劲耗"),LDTerms::Momentum));}
+        const bool bStatesCost=!Flat.IsEmpty();
+        if(Placed&&Placed->Waived>0)
+        {
+            // The copies a completed recipe frees pay no momentum or windup; their cooldown stays (LDSkillCraft::WaiveCraftCost).
+            const auto CostsOf=[&](int32 Of,bool bStays)
+            {
+                TArray<FString> Rows;
+                if(Of<=0){return Rows;}
+                for(const FString& Each:LDHUD::CardFormula(Content,Definition,Stats,Of,NonAttackOf(HostIndex),Mode,Shape,false).FlatCosts)
+                {if(Each.StartsWith(LDTerms::WorkshopCooldown)==bStays){Rows.Add(Each.Replace(TEXT("劲耗"),LDTerms::Momentum));}}
+                return Rows;
+            };
+            const int32 Freed=FMath::Min(Copies,Placed->Waived);
+            Out.Waived=FString::Join(CostsOf(Freed,false),TEXT(" · "));
+            Flat=CostsOf(Copies-Freed,false);
+            Flat.Append(CostsOf(Copies,true));
+        }
         if(!Flat.IsEmpty()){Out.Costs.Add(FString::Join(Flat,TEXT(" · ")));}
         Out.Costs.Append(Formula.Costs);
         // A cost clause of the sentence (windup, cooldown, 劲) is said once: by the cost line when the card has one, else it
@@ -3128,7 +3220,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             {
                 Bit.TrimStartAndEndInline();
                 if(!IsCostClause(Bit)){Stay.Add(Bit);}
-                else if(Flat.IsEmpty()){Out.Costs.Add(Bit);}
+                else if(!bStatesCost){Out.Costs.Add(Bit);}
             }
             if(Stay.Num()==Bits.Num()){Kept.Add(Gain);}
             else if(!Stay.IsEmpty()){Kept.Add(FString::Join(Stay,TEXT("，")));}
@@ -3142,6 +3234,13 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         const LDHUD::ERulesTab RulesTab=Hit.Index==0?LDHUD::ERulesTab::Elements:LDHUD::ERulesTab::Reactions;
         Out.Name=LDHUD::RulesTabName(RulesTab);
         Out.Formula=LDHUD::RulesPage(RulesTab,Content);
+        if(Hit.Index==0&&Content&&!ShowsFormula())
+        {
+            // The five elements as a table, then what R is; Alt spells every rule out.
+            Out.Elements=LDRecipeView::ElementTable(*Content);
+            Out.Formula.RemoveAll([](const FString& Line){return !Line.StartsWith(TEXT("R = "));});
+            Out.bFolded=true;
+        }
         if(Hit.Index==1){Out.Hint=TEXT("点击试配两种元素");}
         break;
     }
@@ -3175,17 +3274,45 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             const FCard& Card=Ring.Hosts[Hit.Host].Cards[Hit.Index];
             CardInfo(Card.Definition,Hit.Host,Card.Copies,&Card);
+            for(const LDRecipeView::FFormed& Formed:Ring.Hosts[Hit.Host].Recipes){if(Formed.Cards.Contains(Hit.Index)){Out.Recipes.Add(Formed);}}
+            // Its recipe is said in gold above; the list below keeps what it could still become.
+            Out.Synergy.RemoveAll([&Out](const FString& Line){return Out.Recipes.ContainsByPredicate([&Line](const LDRecipeView::FFormed& Each){return Line.Contains(Each.Name);});});
+        }
+        break;
+    case EHit::Recipe:
+        if(Ring.Recipes.IsValidIndex(Hit.Index)&&Content)
+        {
+            const LDRecipeView::FEntry& Entry=Ring.Recipes[Hit.Index];
+            Out.Name=Entry.Name;Out.Kind=Entry.Place;
+            LDRecipeView::FFormed& Told=Out.Recipes.AddDefaulted_GetRef();
+            Told.Id=Entry.Id;Told.Effect=Entry.Effect;
+            TArray<FString> Names;
+            for(const LDRecipeView::FNeed& Need:Entry.Cards)
+            {Names.Add(Need.Name+(Need.Element==ELDDemoElement::None?FString():TEXT("（")+LDHUD::ElementName(Need.Element)+TEXT("）")));}
+            Out.Body=FString::Join(Names,TEXT(" + "));
+            if(const FLDDemoRecipeDefinition* Recipe=Content->Recipes.FindByPredicate([&Entry](const FLDDemoRecipeDefinition& Each){return FName(*Each.Id)==Entry.Id;}))
+            {
+                const ELDDemoTargetMode On=Entry.Host>=1&&Entry.Host<=3?Ring.Hosts[Entry.Host].Mode:Recipe->Delivery;
+                TArray<FString> Numbers=LDHUD::RecipeLines(*Content,*Recipe,Lasting,On);
+                if(!Numbers.IsEmpty()){Numbers.RemoveAt(0);}
+                Out.Formula=MoveTemp(Numbers);
+            }
         }
         break;
     case EHit::Row:
         if(Ring.Hosts.IsValidIndex(Hit.Host))
         {
             const FHost& Host=Ring.Hosts[Hit.Host];
+            if(Hit.Host==0&&!Host.Recipes.IsEmpty()){Out.Name=Host.Recipes[0].Name;Out.Kind=TEXT("本体");Out.Recipes=Host.Recipes;}
             if(const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Host.Active))
             {
                 const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Latest.Stats,LDHUD::InstalledBuildCards(View0,Host.Active,Content),
                     Host.bNonAttack,LDHUD::InstalledBuildElements(View0,Host.Active,Content));
-                Out.Name=Craft.Name;Out.Kind=Host.Key;Out.Body=FString::Join(Craft.Lines,TEXT("\n"));
+                // Each completed recipe's sentence is said in gold above the numbers, so its line leaves the body.
+                TArray<FString> Plain=Craft.Lines;
+                Plain.RemoveAll([](const FString& Line){return Line.StartsWith(TEXT("配方 · "));});
+                Out.Recipes=Host.Recipes;
+                Out.Name=Craft.Name;Out.Kind=Host.Key;Out.Body=FString::Join(Plain,TEXT("\n"));
                 if(const FString Budget=LDBuildRing::MomentumBudgetHint(Ring,Content->Parameters.Momentum.MaxP2);!Budget.IsEmpty()){Out.Costs.Add(Budget);}
             }
         }
@@ -3386,6 +3513,16 @@ float PaintNumbers(FPainter& P,const FHost& Host,const LDHUD::FCraftSlotPreview*
     if(bAll||Cost!=CostTo){Pair(Host.bHealthCost?TEXT("消耗"):TEXT("劲"),Cost,CostTo,LDBroadcast::Gold,CostRoll);}
     return X+14.f*U;
 }
+// The smoked glass a whole wing stands on, so its words never sit on the world; Above reaches over the parts above its head.
+void PaintWing(FPainter& P,const FBox2D& Wing,float U,float Above=0.f)
+{
+    if(!Wing.bIsValid){return;}
+    const FBox2D Slab(Wing.Min-FVector2D(14.f,12.f+Above)*U,Wing.Max+FVector2D(14.f,10.f)*U);
+    TArray<FVector2D> Under=RoundRect(Slab,12.f*U);Under.Pop();
+    P.Fill(Under,Glass::Deep.CopyWithNewOpacity(.72f));
+    Glass::Rim(P,Slab,U,1.f,Glass::Ice.CopyWithNewOpacity(.1f),12.f);
+    P.Stroke({FVector2D(Slab.Min.X+12.f*U,Slab.Min.Y+1.f*U),FVector2D(Slab.Max.X-12.f*U,Slab.Min.Y+1.f*U)},1.f*U,Glass::Ice.CopyWithNewOpacity(.24f));
+}
 // A key cap: the key in ink on ice (a locked one dim), rounded.
 void PaintKeyCap(FPainter& P,const FBox2D& Box,const FString& Key,bool bBody,bool bLocked,float U,float F)
 {
@@ -3559,7 +3696,40 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
         {
             // The summary: icon, name (新 when this rest opened it), delivery; the numbers on the right.
             const FBox2D Icon=BoxAt(FVector2D(X0,Row.Min.Y+8.f*U),FVector2D(44.f,44.f)*U);
-            PaintSkillIcon(P,Icon,Host.IconId,Host.Name,U);
+            const FRecipeRun* Run=RecipeRunOf(HostIndex);
+            const double RunAge=RecipeAge(HostIndex);
+            const bool bTurned=RunAge>=TurnDelay+TurnHalf;
+            {
+                // The icon turns on its upright axis, the old face to the edge and the recipe's back.
+                const bool bTurns=Run&&!Run->OldIcon.IsEmpty()&&Run->OldIcon!=Host.IconId;
+                float Wide=1.f;
+                if(bTurns&&!bTurned){Wide=FMath::Cos(LDTween::Progress(RunAge-TurnDelay,TurnHalf,LDTween::ECurve::EaseIn)*UE_HALF_PI);}
+                else if(bTurns){Wide=FMath::Sin(LDTween::Progress(RunAge-TurnDelay-TurnHalf,TurnBack,LDTween::ECurve::EaseOut)*UE_HALF_PI);}
+                const FString& Shown1=bTurns&&!bTurned?Run->OldIcon:Host.IconId;
+                if(Wide<.999f)
+                {
+                    PaintMoved(P,Icon.GetCenter(),FWidgetTransform(FVector2D::ZeroVector,FVector2D(FMath::Max(.02f,Wide),1.),FVector2D::ZeroVector,0.f),
+                        [&](FPainter& Q){PaintSkillIcon(Q,Icon,Shown1,Host.Name,U);});
+                }
+                else{PaintSkillIcon(P,Icon,Shown1,Host.Name,U);}
+                if(!Host.Recipes.IsEmpty()&&bTurned)
+                {
+                    Glass::Rim(P,Icon,U,1.5f,RecipeGold.CopyWithNewOpacity(.9f),6.f);
+                    if(Run)
+                    {
+                        const LDUIPaint::FContext Fx=FxOver(P);
+                        LDFx::Sheen(Fx,Fx.Layer,Icon,RunAge-TurnDelay-TurnHalf-.12,RecipePale.CopyWithNewOpacity(.8f),.42,true);
+                    }
+                    // A skill that completes more than one wears the others small on its corner.
+                    for(int32 Extra=1;Extra<Host.Recipes.Num()&&Extra<3;++Extra)
+                    {
+                        const FBox2D Small=BoxAt(FVector2D(Icon.Min.X-5.f*U,Icon.Max.Y-(16.f*Extra+1.f)*U),FVector2D(18.f,18.f)*U);
+                        P.Fill(RectOf(Grow(Small,1.f*U)),LDBroadcast::Ink);
+                        if(UTexture2D* Mark=LDUIIcons::Find(Host.Recipes[Extra].IconId)){P.Image(Mark,Small);}
+                        Glass::Rim(P,Small,U,1.f,RecipeGold,3.f);
+                    }
+                }
+            }
             const float Pulse=NumbersAt.IsValidIndex(HostIndex)?PulseSince(Now,NumbersAt[HostIndex],PulseTime):0.f;
             const LDHUD::FCraftSlotPreview* Change=bHot?Preview.Slot:nullptr;
             if(RowRolls.Num()!=Ring.Hosts.Num()){RowRolls.SetNum(Ring.Hosts.Num());}
@@ -3567,9 +3737,16 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
             const float NumbersLeft=PaintNumbers(P,Host,Change,Pulse,Row.Max.X-14.f*U,Row.Min.Y+20.f*U,U,F,UiNow(),Rolls.Cost,Rolls.Cooldown,Rolls.Windup);
             const float NX=float(Icon.Max.X)+12.f*U;
             const float Available=FMath::Max(0.f,NumbersLeft-NX-(Host.bFresh?40.f:16.f)*U);
-            const FSlateFontInfo NameFont=FitFace(Host.Name,EFace::Heavy,20.f,14.f,F,Available);
-            const float NameW=float(P.Text(OneLine(Host.Name,NameFont,Available),
-                FVector2D(NX,Row.Min.Y+20.f*U),NameFont,Glass::Ice,FVector2D(0.,.5)).X);
+            // A recipe's name is in gold italics; while it is new the old name leaves upwards and it rises into its place.
+            const bool bRecipeName=!Host.Recipes.IsEmpty()&&bTurned;
+            const FString& ShownName=bRecipeName||!Run||Run->OldName.IsEmpty()?Host.Name:Run->OldName;
+            FSlateFontInfo NameFont=FitFace(ShownName,EFace::Heavy,20.f,14.f,F,Available);
+            if(bRecipeName){NameFont=Italic(NameFont);}
+            float NameShift=0.f,NameIn=1.f;
+            if(Run&&!bTurned){const float Out1=LDTween::Progress(RunAge-TurnDelay,TurnHalf,LDTween::ECurve::EaseIn);NameShift=-8.f*Out1;NameIn=1.f-Out1;}
+            else if(Run){NameIn=LDTween::Progress(RunAge-TurnDelay-TurnHalf,.36,LDTween::ECurve::EaseOut);NameShift=8.f*(1.f-NameIn);}
+            const float NameW=float(P.Text(OneLine(ShownName,NameFont,Available),FVector2D(NX,Row.Min.Y+(20.f+NameShift)*U),NameFont,
+                (bRecipeName?RecipeGold:Glass::Ice).CopyWithNewOpacity(NameIn),FVector2D(0.,.5)).X);
             if(Host.bFresh)
             {
                 const FSlateFontInfo Font=Face(EFace::Heavy,15.f,F);
@@ -3648,17 +3825,19 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
                 }
                 if(!Change->RecipeChange.IsEmpty())
                 {
-                    const float Room=(End-X)*(bDragging||Change->Impact.IsEmpty()?1.f:.55f);
+                    // The recipe and what it saves are said whole; the numbers' change takes what is left.
+                    const float Room=End-X;
                     const auto Font=FitFace(Change->RecipeChange,EFace::Bold,14.f,12.f,F,Room);
                     End-=float(P.Text(OneLine(Change->RecipeChange,Font,Room),FVector2D(End,Mid),Font,LDBroadcast::Gold,FVector2D(1.,.5)).X)+12.f*U;
                 }
-                if(!Change->Impact.IsEmpty()&&End>X&&(!bDragging||Change->RecipeChange.IsEmpty()))
+                if(!Change->Impact.IsEmpty()&&End-X>60.f*U&&(!bDragging||Change->RecipeChange.IsEmpty()))
                 {
                     const auto Font=FitFace(Change->Impact,EFace::Bold,15.f,12.f,F,End-X);
                     P.Text(OneLine(Change->Impact,Font,End-X),FVector2D(X,Mid),Font,Glass::Ember,FVector2D(0.,.5));
                 }
             }
         }
+        PaintRecipeEdge(P,HostIndex);
         // The strip's labels, the rule between its groups and the +N chips (the tiles paint later, over the panels).
         const FLayout::FStrip* Strip=L.Strips.IsValidIndex(HostIndex)?&L.Strips[HostIndex]:nullptr;
         bool bAnyGroup=false;
@@ -3853,18 +4032,39 @@ void ULDWorkshop::PaintTabs(FPainter& P) const
         if(bActive){To=Each.Box;}
         const FLinearColor Ink=bActive||bHot?Glass::Ice:Glass::Mist;
         const float Y=float(Each.Box.GetCenter().Y)-2.f*U;
-        float X=float(Each.Box.Min.X)+10.f*U;
+        const TCHAR* Word=Which==ETab::Offers?TEXT("待领取"):Which==ETab::Library?TEXT("背包"):Which==ETab::Shop?TEXT("商店")
+            :Which==ETab::Stats?TEXT("属性"):TEXT("配方");
+        // A tab too narrow for its picture, word and count keeps the word and count.
+        const FString Count=Which==ETab::Offers&&!Ring.Batches.IsEmpty()?FString::FromInt(Ring.Batches.Num())
+            :Which==ETab::Library&&!Ring.Hand.IsEmpty()?FString::FromInt(Ring.Hand.Num()):FString();
+        const float Words=WidthOf(Word,Face(EFace::Bold,17.f,F))+(Count.IsEmpty()?0.f:8.f*U+WidthOf(Count,Face(EFace::Figure,20.f,F)));
+        const bool bPictured=Words+46.f*U<=float(Each.Box.GetSize().X);
+        float X=float(Each.Box.Min.X)+(bPictured?8.f:4.f)*U;
+        if(bPictured)
         {
-            const EIcon Icon=Which==ETab::Offers?EIcon::Stack:Which==ETab::Library?EIcon::Tray:Which==ETab::Shop?EIcon::Bag:EIcon::Radar;
+            const EIcon Icon=Which==ETab::Offers?EIcon::Stack:Which==ETab::Library?EIcon::Tray:Which==ETab::Shop?EIcon::Bag:Which==ETab::Stats?EIcon::Radar:EIcon::Recipe;
             PaintIcon(P,Icon,FVector2D(X,Y-10.f*U),20.f*U,Ink);
             X+=20.f*U*IconWidth(Icon)+8.f*U;
         }
-        const TCHAR* Word=Which==ETab::Offers?TEXT("待领取"):Which==ETab::Library?TEXT("背包"):Which==ETab::Shop?TEXT("商店"):TEXT("属性");
         X+=float(P.Text(Word,FVector2D(X,Y),Face(EFace::Bold,17.f,F),Ink,FVector2D(0.,.5)).X)+8.f*U;
         // The count that matters: batches waiting (ember: something to take), cards held.
-        if(Which==ETab::Offers&&!Ring.Batches.IsEmpty()){P.Text(FString::FromInt(Ring.Batches.Num()),FVector2D(X,Y),Face(EFace::Figure,20.f,F),Glass::Ember,FVector2D(0.,.5));}
-        else if(Which==ETab::Library&&!Ring.Hand.IsEmpty()){P.Text(FString::FromInt(Ring.Hand.Num()),FVector2D(X,Y),Face(EFace::Figure,20.f,F),Glass::Mist,FVector2D(0.,.5));}
+        if(Which==ETab::Offers&&!Count.IsEmpty()){P.Text(Count,FVector2D(X,Y),Face(EFace::Figure,20.f,F),Glass::Ember,FVector2D(0.,.5));}
+        else if(Which==ETab::Library&&!Count.IsEmpty()){P.Text(Count,FVector2D(X,Y),Face(EFace::Figure,20.f,F),Glass::Mist,FVector2D(0.,.5));}
         P.Stroke({FVector2D(Each.Box.Min.X,Each.Box.Max.Y-1.f*U),FVector2D(Each.Box.Max.X,Each.Box.Max.Y-1.f*U)},1.f*U,Glass::Ice.CopyWithNewOpacity(bHot&&!bActive?.4f:.12f));
+    }
+    // A picked recipe's cards wait behind these tabs: a gold point on each.
+    if(!MarkedRecipe.IsNone())
+    {
+        for(const FBoxHit& Each:L.Boxes)
+        {
+            if(Each.Hit.Kind!=EHit::Tab||ETab(Each.Hit.Index)==Tab){continue;}
+            const ETab Which=ETab(Each.Hit.Index);
+            const bool bHolds=Which==ETab::Library?Ring.Hand.ContainsByPredicate([this](const FCard& Card){return IsMarked(Card.Definition);})
+                :Which==ETab::Shop?Ring.Shop.ContainsByPredicate([this](const FShopItem& Item){return !Item.bSold&&IsMarked(Item.Id);})
+                :Which==ETab::Offers&&Ring.Batches.ContainsByPredicate([this](const FBatch& Batch)
+                    {return Batch.Options.ContainsByPredicate([this](const FOption& Option){return IsMarked(Option.Id);});});
+            if(bHolds){P.Fill(LDRingPaint::Arc(FVector2D(Each.Box.Max.X-7.f*U,Each.Box.Min.Y+7.f*U),4.f*U,0.f,345.f,23),RecipeGold);}
+        }
     }
     // The active tab's thick ice line glides from the last tab.
     if(To.bIsValid)
@@ -3958,22 +4158,26 @@ void ULDWorkshop::PaintOption(FPainter& P,const FBox2D& Box,const FOption& Optio
     const float U=Layout.U,F=Layout.F;
     if(bOpen)
     {
-        // An open batch: the left rule; the icon, the name over its place and stat point; the card's
+        // An open batch: the left rule; the picture on its stat's colour, the name over its place and stat point; the card's
         // one sentence in bold, its elements and effects in their inks; what raises it and what it costs; the foot
         // with how it meets the build.
         Glass::Panel(P,Box,U,bHot?1.f:0.f,8.f);
         const FString OptionStat=LDHUD::CardStatId(Latest.Content,Option.Id);
         const FLinearColor StatInk=LDRingPaint::StatInk(FName(*OptionStat),Glass::Ice);
+        {
+            const float Top=float(Box.Min.Y)+1.f*U,Foot=float(Box.Min.Y)+OptionPicture*U;
+            P.FillShaded(RectOf(FBox2D(FVector2D(Box.Min.X+1.f*U,Top),FVector2D(Box.Max.X-1.f*U,Foot))),[&](FVector2D At)
+            {return StatInk.CopyWithNewOpacity(FMath::Lerp(.04f,bHot?.42f:.3f,FMath::Clamp((float(At.Y)-Top)/FMath::Max(1.f,Foot-Top),0.f,1.f)));});
+        }
         P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Min.Y+8.f*U),FVector2D(Box.Min.X+4.f*U,Box.Max.Y-8.f*U))),StatInk);
         const float X0=float(Box.Min.X)+OptionInsetLeft*U,X1=float(Box.Max.X)-OptionInsetRight*U,Y0=float(Box.Min.Y);
-        const float Side=32.f*U;
         PaintTile(P,OptionTile(Box,true,U),Option.IconId,Option.Name,Option.Form,Option.Id,ETile::Plain);
-        const float NameX=X0+Side+8.f*U,Least=FMath::Max(12.f,SmallestPx*U/F);
+        const float NameX=X0,Least=FMath::Max(12.f,SmallestPx*U/F);
         // The header is a fixed height, so larger text grows its two rows only as far as they stay apart.
         const FSlateFontInfo NameFont=FitFace(Option.Name,EFace::Heavy,FMath::Min(18.f,19.f*U/F),FMath::Min(Least,15.f*U/F),F,X1-NameX);
-        P.Text(OneLine(Option.Name,NameFont,X1-NameX),FVector2D(NameX,Y0+12.f*U),NameFont,Glass::Ice,FVector2D(0.,.5));
+        P.Text(OneLine(Option.Name,NameFont,X1-NameX),FVector2D(NameX,Y0+(OptionPicture+12.f)*U),NameFont,Glass::Ice,FVector2D(0.,.5));
         const FSlateFontInfo PlaceFont=Face(EFace::Bold,SmallestPx*U/F,F);
-        P.Text(OneLine(Option.Tags.PlaceBadge,PlaceFont,X1-NameX),FVector2D(NameX,Y0+32.f*U),PlaceFont,StatInk,FVector2D(0.,.5));
+        P.Text(OneLine(Option.Tags.PlaceBadge,PlaceFont,X1-NameX),FVector2D(NameX,Y0+(OptionPicture+32.f)*U),PlaceFont,StatInk,FVector2D(0.,.5));
         const FSlateFontInfo TextFont=Face(EFace::Bold,OptionTextPx,F);
         PaintCardSentence(P,Option.Text,FVector2D(X0,Y0+OptionHead*U),TextFont,X1-X0,OptionLines,OptionLineH*F,U);
         const float FootY=float(Box.Max.Y)-OptionFootH*U;
@@ -3985,12 +4189,14 @@ void ULDWorkshop::PaintOption(FPainter& P,const FBox2D& Box,const FOption& Optio
             const FSlateFontInfo FootFont=FitFace(Foot,EFace::Bold,SmallestPx,Least,F,X1-X0);
             P.Text(Foot,FVector2D(X0,FootY+17.f*U),FootFont,RadarInk(Option.Radar.Kind),FVector2D(0.,.5));
         }
+        if(IsMarked(Option.Id)){Glass::Rim(P,Box,U,2.f,RecipeGold,8.f);}
     }
     else
     {
         // A folded batch: a small tile and the name.
         if(bHot){Glass::Rim(P,Box,U,1.5f,Glass::Ice.CopyWithNewOpacity(.9f),6.f);}
         PaintTile(P,OptionTile(Box,false,U),Option.IconId,Option.Name,Option.Form,Option.Id,bHot?ETile::Hot:ETile::Plain);
+        if(IsMarked(Option.Id)){Glass::Rim(P,Box,U,2.f,RecipeGold,6.f);}
         const float NameW=float(Box.Max.X)-4.f*U-(float(Box.Min.X)+44.f*U);
         const FSlateFontInfo NameFont=FitFace(Option.Name,EFace::Bold,15.f,12.f,F,NameW);
         P.Text(OneLine(Option.Name,NameFont,NameW),FVector2D(Box.Min.X+44.f*U,Box.GetCenter().Y),NameFont,Glass::Ice,FVector2D(0.,.5));
@@ -4048,6 +4254,7 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
         PaintRaised(P,Box,Each.Hit,LiftBy,true,[&](FPainter& Q)
         {
             Glass::Panel(Q,Box,U,bHeld?1.f:bHot?.55f:0.f,7.f);
+            if(IsMarked(Card.Definition)){Glass::Rim(Q,Box,U,2.f,RecipeGold,7.f);}
             if(Born){if(const float Pulse=PulseSince(Now,*Born,PulseTime);Pulse>0.f){Glass::Rim(Q,Box,U,1.5f,Glass::Ember.CopyWithNewOpacity(Pulse),7.f);}}
             const bool bNamed=float(Box.GetSize().Y)>=80.f*U;
             const FBox2D Tile=LibraryTile(Box,U);
@@ -4213,6 +4420,7 @@ void ULDWorkshop::PaintShopItem(FPainter& P,const FBox2D& Box,const FShopItem& I
     if(Item.bSold){P.Opacity*=Stamp?FMath::Lerp(1.f,.35f,EaseSince(Now,*Stamp+StampTime,.35)):.35f;}
     else if(!Item.bAffordable){P.Opacity*=.55f;}
     Glass::Panel(P,Box,U,bHot?1.f:0.f,7.f);
+    if(!Item.bSold&&IsMarked(Item.Id)){Glass::Rim(P,Box,U,2.f,RecipeGold,7.f);}
     const FBox2D Tile=ShelfTile(Box,U);
     if(Item.Slot==FLDBuildCommand::ShopSkillPointSlot)
     {
@@ -4482,12 +4690,44 @@ void ULDWorkshop::PaintCard(FPainter& P) const
         P.Fill(Under,Glass::Deep.CopyWithNewOpacity(.55f));
     }
     Glass::Panel(P,Card,U,0.f,10.f);
+    if(!Info.Recipes.IsEmpty()){Glass::Rim(P,Card,U,1.25f,RecipeGold.CopyWithNewOpacity(.75f),10.f);}
     const float X=Card.Min.X+16.f*U,TextW=float(Card.GetSize().X)-50.f*U;
     float Y=Card.Min.Y+14.f*U;
     {
         const float NameW=float(P.Text(OneLine(Info.Name,Face(EFace::Heavy,22.f,F),TextW),FVector2D(X,Y),Face(EFace::Heavy,22.f,F),Glass::Ice).X);
         if(!Info.Kind.IsEmpty()){P.Text(Info.Kind,FVector2D(X+NameW+10.f*U,Y+5.f*F),Face(EFace::Bold,16.f,F),Glass::Mist);}
         Y+=36.f*F;
+    }
+    // What its recipes do, in gold italics: the surprise, spelled out.
+    for(const LDRecipeView::FFormed& Each:Info.Recipes)
+    {
+        const FSlateFontInfo Gold=Italic(Face(EFace::Bold,17.f,F));
+        for(const FString& Line:LDRingPaint::Wrap(RecipeWords(Each,Info.Name),Gold,TextW+14.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Gold,RecipeGold);Y+=24.f*F;}
+    }
+    if(!Info.Recipes.IsEmpty()){Y+=8.f*U;}
+    if(!Info.Elements.IsEmpty())
+    {
+        // Element, effect, value, how long: a line each.
+        const FSlateFontInfo Head=Face(EFace::Regular,13.f,F),Words=Face(EFace::Regular,14.f,F),Value=Face(EFace::Figure,18.f,F);
+        const float EffectX=X+74.f*U,Right=float(Card.Max.X)-16.f*U,ValueX=X+(float(Card.GetSize().X)-32.f*U)*.56f,LineH=ElementLine*FMath::Max(U,F);
+        P.Text(TEXT("效果"),FVector2D(EffectX,Y),Head,Glass::Dim);P.Text(TEXT("数值"),FVector2D(ValueX,Y),Head,Glass::Dim);
+        P.Text(TEXT("持续"),FVector2D(Right,Y),Head,Glass::Dim,FVector2D(1.,0.));
+        Y+=22.f*F;
+        for(int32 Index=0;Index<Info.Elements.Num();++Index)
+        {
+            const LDRecipeView::FElementRow& Row=Info.Elements[Index];
+            const FBox2D Line(FVector2D(Card.Min.X+8.f*U,Y),FVector2D(Card.Max.X-8.f*U,Y+LineH));
+            if(Index%2==0){P.Fill(RectOf(Line),Glass::Ice.CopyWithNewOpacity(.05f));}
+            const float Mid=float(Line.GetCenter().Y);
+            if(UTexture2D* Mark=LDUIIcons::Find(LDUIIcons::ElementIcon(uint8(Row.Element)))){P.Image(Mark,BoxAt(FVector2D(X-2.f*U,Mid-17.f*U),FVector2D(34.f,34.f)*U));}
+            P.Text(Row.Name,FVector2D(X+40.f*U,Mid),Face(EFace::Heavy,20.f,F),ElementInk(Row.Element),FVector2D(0.,.5));
+            const TArray<FString> Effect=LDRingPaint::Wrap(Row.Effect,Words,ValueX-8.f*U-EffectX,2);
+            for(int32 Word=0;Word<Effect.Num();++Word){P.Text(Effect[Word],FVector2D(EffectX,Mid+(Word-(Effect.Num()-1)*.5f)*18.f*F),Words,Glass::Ice,FVector2D(0.,.5));}
+            const float DurationW=WidthOf(Row.Duration,Value);
+            P.Text(Row.Duration,FVector2D(Right,Mid),Value,Glass::Ice,FVector2D(1.,.5));
+            P.Text(Row.Value,FVector2D(ValueX,Mid),FitFace(Row.Value,EFace::Figure,18.f,12.f,F,Right-DurationW-8.f*U-ValueX),LDBroadcast::Gold,FVector2D(0.,.5));
+            Y+=LineH;
+        }
     }
     const FSlateFontInfo Body=Face(EFace::Regular,18.f,F);
     for(const FString& Gain:Info.Gains)
@@ -4572,6 +4812,14 @@ void ULDWorkshop::PaintCard(FPainter& P) const
     for(const FString& Detail:Info.Details)
     {
         for(const FString& Line:LDRingPaint::Wrap(Detail,Small,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Small,Glass::Dim);Y+=21.f*F;}
+    }
+    if(!Info.Waived.IsEmpty())
+    {
+        // What the recipe frees it of, struck out.
+        const float W=float(P.Text(Info.Waived,FVector2D(X+18.f*U,Y),Body,Glass::Dim).X);
+        P.Stroke({FVector2D(X+16.f*U,Y+13.f*F),FVector2D(X+20.f*U+W,Y+13.f*F)},1.5f*U,Glass::Mist);
+        P.Text(TEXT("已免"),FVector2D(X+28.f*U+W,Y),Italic(Face(EFace::Bold,17.f,F)),RecipeGold);
+        Y+=25.f*F;
     }
     // The cost line(s) in red after the numbers, then what the card does on each skill and what it goes with.
     if(!Info.Costs.IsEmpty()){Y+=4.f*U;}
@@ -5316,22 +5564,6 @@ void ULDWorkshop::TrackMoves(const FView& Before)
     for(int32 Host=0;Host<Ring.Hosts.Num();++Host){for(const FCard& Card:Ring.Hosts[Host].Cards){Fly(Card,Host);}}
     for(const FCard& Card:Ring.Hand){Fly(Card,INDEX_NONE);}
 }
-TArray<FBox2D> ULDWorkshop::RecipePath(int32 Host) const
-{
-    TArray<FBox2D> Out;
-    if(!IsOpen()||!Ring.Hosts.IsValidIndex(Host)||!Latest.Content||!Layout.Rows.IsValidIndex(Host)||!Layout.Rows[Host].bIsValid){return Out;}
-    const FString& Id=Ring.Hosts[Host].Recipe;
-    const FLDDemoRecipeDefinition* Recipe=Id.IsEmpty()?nullptr:Latest.Content->Recipes.FindByPredicate([&Id](const FLDDemoRecipeDefinition& Each){return Each.Id==Id;});
-    if(!Recipe){return Out;}
-    for(const FBoxHit& Each:Layout.Boxes)
-    {
-        if(Each.Hit.Kind!=EHit::Installed||Each.Hit.Host!=Host||!Ring.Hosts[Host].Cards.IsValidIndex(Each.Hit.Index)){continue;}
-        const FName Definition=Ring.Hosts[Host].Cards[Each.Hit.Index].Definition;
-        if(Recipe->Cards.ContainsByPredicate([Definition](const FLDDemoRecipeCard& Card){return Card.Card==Definition;})){Out.Add(Each.Box);}
-    }
-    Out.Add(BoxAt(Layout.Rows[Host].Min+FVector2D(ContentX,8.f)*Layout.U,FVector2D(44.f,44.f)*Layout.U));
-    return Out;
-}
 void ULDWorkshop::TickMoves()
 {
     const double Now=UiNow();
@@ -5350,12 +5582,12 @@ void ULDWorkshop::TickMoves()
     if(ShelfAt>=0.&&Now-ShelfAt>=FlipTime+FlipStagger*Ring.Shop.Num()){ShelfAt=-1.;OldShelf.Reset();}
     for(FRecipeRun& Each:RecipeRuns)
     {
-        if(Each.bStamped||(IsOpen()&&Now<Each.At+RunStep*FMath::Max(0,RecipePath(Each.Host).Num()-1)+StampTime)){continue;}
-        Each.bStamped=true;
+        if(Each.bCued||(IsOpen()&&Now<Each.At+TurnDelay)){continue;}
+        Each.bCued=true;
         LDWidgets::PlayCue(this,ELDAudioCue::UIRecipe);
     }
     RecipeRuns.RemoveAll([this,Now](const FRecipeRun& Each)
-    {return Each.bStamped&&(!IsOpen()||Now>=Each.At+RunStep*FMath::Max(0,RecipePath(Each.Host).Num()-1)+StampTime+SealHold+SealFade);});
+    {return Each.bCued&&Each.Held<0.&&(!IsOpen()||Now>=Each.At+RecipeTime);});
 }
 float ULDWorkshop::PriceShake(int32 ShopSlot) const
 {return ShakeAt>=0.&&ShakeSlot==ShopSlot?LDMotion::ShakeOffset(UiNow()-ShakeAt,ShakeTime,7.f*Layout.U):0.f;}
@@ -5444,44 +5676,171 @@ void ULDWorkshop::PaintMoves(FPainter& P) const
         const float Scale=float(FMath::Lerp(1.,To.GetSize().X/FMath::Max(1.,Each.From.GetSize().X),double(T)))*(1.f+.22f*FMath::Sin(T*UE_PI));
         PaintMoved(P,At,ScaledBy(Scale),[&](FPainter& Q){PaintTile(Q,Picture,Each.IconId,Each.Name,Each.Form,Each.Definition,ETile::Hot);});
     }
-    for(const FRecipeRun& Each:RecipeRuns)
+}
+const ULDWorkshop::FRecipeRun* ULDWorkshop::RecipeRunOf(int32 Host) const
+{return RecipeRuns.FindByPredicate([Host](const FRecipeRun& Each){return Each.Host==Host;});}
+double ULDWorkshop::RecipeAge(int32 Host) const
+{
+    const FRecipeRun* Run=RecipeRunOf(Host);
+    return !Run?RecipeTime:Run->Held>=0.?Run->Held:UiNow()-Run->At;
+}
+void ULDWorkshop::PinRecipe(int32 Host,double Age)
+{
+    RecipeRuns.RemoveAll([Host](const FRecipeRun& Each){return Each.Host==Host;});
+    if(Age<0.||!Ring.Hosts.IsValidIndex(Host)){return;}
+    FRecipeRun& Run=RecipeRuns.AddDefaulted_GetRef();
+    Run.Host=Host;Run.At=UiNow()-Age;Run.Held=Age;Run.bCued=true;
+    Run.OldIcon=LDHUD::DeliveryPlaceholderIcon(Ring.Hosts[Host].Mode);Run.OldName=LDHUD::DeliveryName(Ring.Hosts[Host].Mode);
+}
+bool ULDWorkshop::IsMarked(FName Card) const
+{
+    if(MarkedRecipe.IsNone()){return false;}
+    const LDRecipeView::FEntry* Entry=Ring.Recipes.FindByPredicate([this](const LDRecipeView::FEntry& Each){return Each.Id==MarkedRecipe;});
+    return Entry&&Entry->Cards.ContainsByPredicate([Card](const LDRecipeView::FNeed& Need){return Need.Card==Card;});
+}
+void ULDWorkshop::PaintRecipes(FPainter& P) const
+{
+    const float U=Layout.U,F=Layout.F;
+    for(const FBoxHit& Each:Layout.Boxes)
     {
-        const double Age=Now-Each.At;
-        const TArray<FBox2D> Path=RecipePath(Each.Host);
-        if(Age<0.||Path.IsEmpty()){continue;}
-        const double Sealed=Age-RunStep*(Path.Num()-1);
-        // The light from card to card: the line behind it stays until the seal is down, each card rings as it passes.
-        const float LineAlpha=1.f-FMath::Clamp(float((Sealed-StampTime)/SealFade),0.f,1.f);
-        for(int32 Index=0;Index+1<Path.Num()&&Age>=Index*RunStep;++Index)
-        {
-            const float T=FMath::Clamp(float((Age-Index*RunStep)/RunStep),0.f,1.f);
-            const FVector2D A=Path[Index].GetCenter(),B=Path[Index+1].GetCenter(),Head=FMath::Lerp(A,B,double(T));
-            if(LineAlpha>0.f&&T>0.f){P.Stroke({A,Head},3.f*U,LDBroadcast::White.CopyWithNewOpacity(.9f*LineAlpha));}
-            const LDUIPaint::FContext Fx=FxOver(P,3);
-            LDFx::Burst(Fx,Fx.Layer,Path[Index],LDBroadcast::Gold,Age-Index*RunStep,1.5f,LandTime,2.5f*U);
-            if(T<1.f){LDFx::Orb(Fx,Fx.Layer+1,Head,LDBroadcast::White,5.f*U);}
-        }
-        if(Sealed<0.){continue;}
-        // The seal: a gold disc with a star on the skill's icon.
-        const FVector2D At=Path.Last().GetCenter();
-        const float Down=LDTween::Progress(Sealed,StampTime,LDTween::ECurve::EaseIn);
+        if(Each.Hit.Kind!=EHit::Recipe||!Ring.Recipes.IsValidIndex(Each.Hit.Index)){continue;}
+        const LDRecipeView::FEntry& Entry=Ring.Recipes[Each.Hit.Index];
+        const FBox2D& Box=Each.Box;
+        const bool bFormed=Entry.Host!=INDEX_NONE,bNear=!bFormed&&Entry.Missing<=1,bPicked=Entry.Id==MarkedRecipe;
+        const FLinearColor Ink=bFormed?RecipeGold:bNear?Glass::Ember:Glass::Dim;
+        Glass::Panel(P,Box,U,Focus()==Each.Hit?.6f:0.f,6.f);
+        if(bFormed){P.Fill(RectOf(Grow(Box,-1.f*U)),RecipeGold.CopyWithNewOpacity(.08f));}
+        P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Min.Y+6.f*U),FVector2D(Box.Min.X+4.f*U,Box.Max.Y-6.f*U))),Ink);
+        if(bPicked){Glass::Rim(P,Box,U,2.f,RecipeGold,6.f);}
+        const FBox2D Icon=BoxAt(Box.Min+FVector2D(14.f,10.f)*U,FVector2D(58.f,58.f)*U);
         const float Saved=P.Opacity;
-        P.Opacity*=FMath::Min(1.f,.35f+Down)*(1.f-FMath::Clamp(float((Sealed-StampTime-SealHold)/SealFade),0.f,1.f));
-        PaintMoved(P,At,ScaledBy(FMath::Lerp(2.f,1.f,Down),-24.f*(1.f-Down)),[&](FPainter& Q)
-        {
-            const auto Disc=[&At](float Radius)
-            {
-                TArray<FVector2D> Edge;
-                for(int32 Point=0;Point<32;++Point){const double Turn=UE_DOUBLE_TWO_PI*Point/32.;Edge.Add(At+FVector2D(FMath::Cos(Turn),FMath::Sin(Turn))*double(Radius));}
-                return Edge;
-            };
-            Q.Fill(Disc(19.f*U),LDBroadcast::Ink);
-            Q.Fill(Disc(16.5f*U),LDBroadcast::Gold);
-            Q.Text(TEXT("★"),At,Face(EFace::Heavy,18.f,F),LDBroadcast::Ink,FVector2D(.5,.5));
-        });
+        if(!bFormed&&!bNear){P.Opacity*=.5f;}
+        PaintSkillIcon(P,Icon,Entry.IconId,Entry.Name,U);
         P.Opacity=Saved;
+        if(bFormed){Glass::Rim(P,Icon,U,1.5f,RecipeGold,6.f);}
+        // The cards it asks for, the missing ones in dashed squares, right-aligned under the state.
+        const float CardStep=(RecipeCard+6.f)*U,Right=float(Box.Max.X)-12.f*U;
+        const float CardsX=Right-Entry.Cards.Num()*CardStep+6.f*U;
+        for(int32 Index=0;Index<Entry.Cards.Num();++Index)
+        {
+            const LDRecipeView::FNeed& Need=Entry.Cards[Index];
+            const FBox2D Square=BoxAt(FVector2D(CardsX+Index*CardStep,Box.Max.Y-(RecipeCard+8.f)*U),FVector2D(RecipeCard,RecipeCard)*U);
+            UTexture2D* Picture=LDUIIcons::IsPendingArt(Need.IconId)?nullptr:LDUIIcons::Find(Need.IconId);
+            if(!Need.bHeld){P.Opacity=Saved*.4f;}
+            if(Picture){P.Image(Picture,Need.bHeld?Square:Grow(Square,-4.f*U));}
+            else{P.Text(Need.Name.Left(1),Square.GetCenter(),Face(EFace::Heavy,20.f,F),Glass::Ice,FVector2D(.5,.5));}
+            P.Opacity=Saved;
+            if(!Need.bHeld){P.Dashed(RectOf(Square),1.5f*U,5.f*U,4.f*U,bNear?Glass::Ember:Glass::Dim,true);}
+            // A card that must hold one element wears it; one on the shelf says so.
+            if(Need.Element!=ELDDemoElement::None)
+            {
+                if(UTexture2D* Mark=LDUIIcons::Find(LDUIIcons::ElementIcon(uint8(Need.Element)))){P.Image(Mark,BoxAt(Square.Max-FVector2D(17.f,17.f)*U,FVector2D(18.f,18.f)*U));}
+            }
+            if(Need.bOnSale)
+            {
+                const FSlateFontInfo Font=Face(EFace::Bold,12.f,F);
+                const FBox2D Chip=BoxAt(FVector2D(Square.GetCenter().X-(WidthOf(TEXT("在售"),Font)+8.f*U)*.5f,Square.Min.Y-7.f*U),FVector2D(WidthOf(TEXT("在售"),Font)+8.f*U,16.f*U));
+                P.Fill(RectOf(Chip),Glass::Ember);
+                P.Text(TEXT("在售"),Chip.GetCenter(),Font,LDBroadcast::Ink,FVector2D(.5,.5));
+            }
+        }
+        // The state on the first line's right end, then the name and the sentence on two lines.
+        const FString HostKey=Ring.Hosts.IsValidIndex(Entry.Host)?(Entry.Host==0?FString(TEXT("本体")):Ring.Hosts[Entry.Host].Key):FString();
+        const FString State=bFormed?TEXT("已成 · ")+HostKey:Entry.Missing==0?FString(TEXT("牌齐了")):FString::Printf(TEXT("差 %d 张"),Entry.Missing);
+        const FSlateFontInfo StateFont=Face(EFace::Bold,15.f,F);
+        P.Text(State,FVector2D(Right,Box.Min.Y+13.f*U),StateFont,Ink,FVector2D(1.,.5));
+        const float X=float(Icon.Max.X)+12.f*U,Mid=float(Box.Min.Y)+17.f*U;
+        FSlateFontInfo NameFont=Face(EFace::Heavy,20.f,F);
+        if(bFormed){NameFont=Italic(NameFont);}
+        const float NameW=float(P.Text(Entry.Name,FVector2D(X,Mid),NameFont,bFormed?RecipeGold:bNear?Glass::Ice:Glass::Mist,FVector2D(0.,.5)).X);
+        if(!Entry.Place.IsEmpty()){P.Text(Entry.Place,FVector2D(X+NameW+8.f*U,Mid+1.f*U),Face(EFace::Regular,14.f,F),Glass::Dim,FVector2D(0.,.5));}
+        const FSlateFontInfo EffectFont=Face(EFace::Regular,14.f,F);
+        const TArray<FString> Lines=LDRingPaint::Wrap(Entry.Effect,EffectFont,CardsX-12.f*U-X,2);
+        for(int32 Line=0;Line<Lines.Num();++Line){P.Text(Lines[Line],FVector2D(X,Box.Min.Y+(34.f+Line*19.f)*U),EffectFont,Glass::Mist);}
+    }
+}
+void ULDWorkshop::PaintRecipeEdge(FPainter& P,int32 Host) const
+{
+    if(!Ring.Hosts.IsValidIndex(Host)||Ring.Hosts[Host].Recipes.IsEmpty()||!Layout.Rows.IsValidIndex(Host)||!Layout.Rows[Host].bIsValid){return;}
+    const float U=Layout.U;
+    const double Age=RecipeAge(Host);
+    if(Age<0.){return;}
+    const float Drawn=FMath::SmoothStep(0.f,1.f,float(Age/TraceTime));
+    const TArray<FVector2D> Edge=PathTo(RoundRect(Layout.Rows[Host],8.f*U),Drawn);
+    // Bright while it draws, then it settles to the quiet edge a recipe keeps.
+    const float Bright=1.f-LDTween::Progress(Age-TraceTime,RecipeTime-TraceTime,LDTween::ECurve::EaseOut);
+    if(Bright>0.f){P.Stroke(Edge,6.f*U,RecipeGold.CopyWithNewOpacity(.22f*Bright));}
+    P.Stroke(Edge,FMath::Lerp(1.25f,2.f,Bright)*U,RecipeGold.CopyWithNewOpacity(FMath::Lerp(.5f,1.f,Bright)));
+    if(Drawn>0.f&&Drawn<1.f&&!Edge.IsEmpty())
+    {
         const LDUIPaint::FContext Fx=FxOver(P);
-        LDFx::Burst(Fx,Fx.Layer,Path.Last(),LDBroadcast::Gold,Sealed-StampTime,1.9f,LandTime,4.f*U);
+        LDFx::Orb(Fx,Fx.Layer,Edge.Last(),RecipeGold,3.f*U);
+    }
+}
+void ULDWorkshop::PaintRecipeLinks(FPainter& P) const
+{
+    const float U=Layout.U;
+    const double Now=UiNow();
+    const bool bHolding=bDragging||!Selected.IsNone();
+    for(int32 Host=0;Host<Ring.Hosts.Num();++Host)
+    {
+        const double Lit=RecipeRunOf(Host)?RecipeAge(Host)-LinkDelay:RecipeTime;
+        if(Lit<0.){continue;}
+        for(int32 Formed=0;Formed<Ring.Hosts[Host].Recipes.Num();++Formed)
+        {
+            TArray<FBox2D> Tiles;
+            for(const FBoxHit& Each:Layout.Boxes)
+            {
+                if(Each.Hit.Kind==EHit::Installed&&Each.Hit.Host==Host&&Ring.Hosts[Host].Recipes[Formed].Cards.Contains(Each.Hit.Index)){Tiles.Add(Each.Box);}
+            }
+            if(Tiles.IsEmpty()){continue;}
+            Tiles.Sort([](const FBox2D& A,const FBox2D& B){return A.Min.X<B.Min.X;});
+            // A new shape every 70 ms; it flares as it lights and for a fifth of a second now and then, and idles thin between.
+            const int64 Beat=int64(Now/LinkBeat)+Host*7+Formed*13;
+            const bool bHot=Lit<.5||Beat%24<3;
+            FRandomStream Shape(int32(Beat&0x7fffffff)*31+Host*131+Formed*17);
+            const float Alpha=(bHolding?.35f:1.f)*(bHot?1.f:.62f+.3f*Shape.FRand());
+            const auto Bolt=[&](const TArray<FVector2D>& Path)
+            {
+                P.Stroke(Path,(bHot?8.f:5.f)*U,RecipeGold.CopyWithNewOpacity((bHot?.32f:.2f)*Alpha));
+                P.Stroke(Path,(bHot?2.8f:1.8f)*U,RecipePale.CopyWithNewOpacity(Alpha));
+                P.Stroke(Path,1.f*U,LDBroadcast::White.CopyWithNewOpacity(Alpha));
+            };
+            for(const FBox2D& Tile:Tiles)
+            {
+                Glass::Rim(P,Grow(Tile,1.5f*U),U,1.5f,RecipeGold.CopyWithNewOpacity(.85f*(bHolding?.35f:1.f)),4.f);
+                // A spark that crawls round the tile's edge.
+                const TArray<FVector2D> Round=RoundRect(Grow(Tile,2.f*U),5.f*U);
+                const int32 From=Shape.RandRange(0,Round.Num()-1),Count=bHot?9:6;
+                TArray<FVector2D> Crawl;
+                for(int32 Point=0;Point<Count;++Point)
+                {Crawl.Add(Round[(From+Point)%Round.Num()]+FVector2D(Shape.FRandRange(-2.f,2.f),Shape.FRandRange(-2.f,2.f))*U);}
+                P.Stroke(Crawl,(bHot?2.f:1.4f)*U,RecipePale.CopyWithNewOpacity(Alpha));
+            }
+            // From the top of one card to the next, arching over the gap and any card between.
+            for(int32 Index=0;Index+1<Tiles.Num();++Index)
+            {
+                const FVector2D A(Tiles[Index].GetCenter().X,Tiles[Index].Min.Y+3.f*U),B(Tiles[Index+1].GetCenter().X,Tiles[Index+1].Min.Y+3.f*U);
+                const int32 Steps=FMath::Clamp(int32((B.X-A.X)/(7.f*U)),6,16);
+                TArray<FVector2D> Path;
+                for(int32 Point=0;Point<=Steps;++Point)
+                {
+                    const float T=float(Point)/Steps,Swell=FMath::Sin(T*UE_PI);
+                    Path.Add(FMath::Lerp(A,B,double(T))+FVector2D(0.,(-7.f*Swell+Shape.FRandRange(-1.f,1.f)*(bHot?4.5f:2.8f)*Swell)*U));
+                }
+                Bolt(Path);
+                // A short branch that jumps off it.
+                if(bHot||Shape.FRand()<.3f)
+                {
+                    const FVector2D Root=Path[Shape.RandRange(1,Steps-1)];
+                    const float Side=Shape.FRand()<.5f?-1.f:1.f;
+                    P.Stroke({Root,Root+FVector2D(4.f*Side,-4.f)*U,Root+FVector2D(6.f*Side,-(bHot?11.f:7.f))*U},1.2f*U,RecipePale.CopyWithNewOpacity(Alpha));
+                }
+                const LDUIPaint::FContext Fx=FxOver(P);
+                LDFx::Orb(Fx,Fx.Layer,A,RecipeGold,(bHot?3.4f:2.2f)*U);
+                LDFx::Orb(Fx,Fx.Layer,B,RecipeGold,(bHot?3.4f:2.2f)*U);
+            }
+        }
     }
 }
 
@@ -5540,13 +5899,13 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
         {
             FPainter P(Elements,LeftWing,Next);
             P.Opacity=Open;
-            PaintLeft(P);PaintBreakdown(P);PaintStats(P);PaintInstalled(P);
+            PaintWing(P,Layout.Left,U);PaintLeft(P);PaintBreakdown(P);PaintStats(P);PaintInstalled(P);PaintRecipeLinks(P);
             P.Flush();Next=P.Layer;
         }
         {
             FPainter P(Elements,RightWing,Next);
             P.Opacity=Open;
-            PaintTabs(P);
+            PaintWing(P,Layout.Right,U,34.f);PaintTabs(P);
             P.Flush();Next=P.Layer;
         }
         {
@@ -5558,6 +5917,7 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
             case ETab::Library: PaintLibrary(P);break;
             case ETab::Shop: PaintShop(P);break;
             case ETab::Stats: PaintSheet(P);break;
+            case ETab::Recipes: PaintRecipes(P);break;
             }
             PaintPageBar(P);
             P.Flush();Next=P.Layer;

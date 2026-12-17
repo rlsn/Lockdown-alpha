@@ -3,6 +3,7 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDGrowthProtocol.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDRecipeView.h"
 #include "UI/LDBuildPin.h"
 
 struct FLDCombatAttributeRowView;
@@ -58,6 +59,10 @@ namespace LDBuildRing
         // P4-C Build Pin C1: TargetHost is the local pin's slot for this card (LDBuildPin), which takes it now.
         bool bPinned=false;
         bool bFresh=false;
+        // The element its copies were installed with ("火"), empty when none was chosen.
+        FString Element;
+        // Copies on this row that pay no craft cost because a completed recipe asks for them.
+        int32 Waived=0;
     };
     // One row of the skill table: 本体, the Q/W/E slot of that server slot, or 冲刺 (no row: no card is a dash card).
     struct FHost
@@ -92,8 +97,8 @@ namespace LDBuildRing
         // "再 1 张 引力 → 「黑洞」"; each empty when there is none.
         FString Behavior;
         FString RecipeHint;
-        // The named recipe the installed cards form now (LDSkillCraft::MatchRecipe), empty when none.
-        FString Recipe;
+        // The named recipes the installed cards complete now, the one asking the most copies first.
+        TArray<LDRecipeView::FFormed> Recipes;
     };
     struct FStat
     {
@@ -192,6 +197,8 @@ namespace LDBuildRing
         bool bShop=false;
         bool bShopOpen=false;
         TArray<FShopItem> Shop;
+        // Every named recipe, the completed first, then by the copies missing (LDRecipeView::Book).
+        TArray<LDRecipeView::FEntry> Recipes;
         int32 RefreshPrice=0;
         int32 Level=0;
         int32 Installed=0;
