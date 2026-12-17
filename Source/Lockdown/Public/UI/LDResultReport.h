@@ -33,8 +33,13 @@ public:
     // The damage sources the page lists for a seat (tests read them): names and percents, largest first; false when the
     // seat has no statistic.
     bool SourcesOf(const FGuid& Contender,TArray<FString>& OutNames,TArray<FString>& OutPercents,TArray<float>* OutWidths=nullptr) const;
-    // Fades the page in from the result's arrival (seconds since); <0 shows it whole.
+    // Fades the page in from the result's arrival (seconds since): the rows line up by place and their figures count up, all
+    // at rest within RevealSeconds; <0 shows it whole.
     void SetAge(float Age){Reveal=Age;}
+    static constexpr float RevealSeconds=.48f;
+    // How far (0..1) the row at Place has come in and how far the figures have counted, Age seconds into the reveal (<0: 1).
+    static float RowIn(float Age,int32 Place);
+    static float CountIn(float Age);
     // The winner moment's banner instead of the page, Age seconds into it (<0: the page).
     void SetMoment(float Age);
     bool IsShowingMoment() const {return MomentAge>=0.f;}
@@ -161,6 +166,12 @@ private:
     // The tiles as painted (design space) and the one under the pointer (its hover card is painted over the page).
     mutable TArray<TPair<FBox2D,FItem>> ItemRects;
     FVector2D Pointer=FVector2D(-1.,-1.);
+    // The row under the pointer and the seat the comparison showed before this one, each with when it changed (local
+    // seconds): the new pick is the comparison at once, only its drawing crosses over.
+    FGuid HoverRow;
+    double HoverRowAt=-10.;
+    FGuid ComparedBefore;
+    double ComparedAt=-10.;
     const FLDDemoContentDefinitions* Catalog=nullptr;
     mutable FVector2D Origin=FVector2D::ZeroVector;
     mutable float Scale=1.f;

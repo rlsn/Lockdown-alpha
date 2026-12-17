@@ -9,9 +9,12 @@
 #include "UI/LDBroadcastPaint.h"
 #include "UI/LDBuildRingPaint.h"
 #include "UI/LDBroadcastStyle.h"
+#include "UI/LDFxPaint.h"
+#include "UI/LDTween.h"
 #include "UI/LDUIBackgrounds.h"
 #include "UI/LDUIIcons.h"
 #include "UI/LDUIPaint.h"
+#include "UI/LDWidgets.h"
 
 namespace
 {
@@ -431,9 +434,21 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
 
 void ULDResultReport::Compare(const FGuid& Contender)
 {
-    if(!SeatOf(Contender)||(Self!=INDEX_NONE&&Seats[Self].Id==Contender)){return;}
+    if(CompareWith==Contender||!SeatOf(Contender)||(Self!=INDEX_NONE&&Seats[Self].Id==Contender)){return;}
+    ComparedBefore=CompareWith;ComparedAt=FPlatformTime::Seconds();
     CompareWith=Contender;
     Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+float ULDResultReport::RowIn(float Age,int32 Place)
+{
+    // Eight rows 35 ms apart; the last one settles inside RevealSeconds.
+    return Age<0.f?1.f:LDTween::Progress(Age-.04f-.035f*float(FMath::Clamp(Place,0,7)),.18,LDTween::ECurve::EaseOut);
+}
+
+float ULDResultReport::CountIn(float Age)
+{
+    return Age<0.f?1.f:LDTween::Progress(Age,RevealSeconds,LDTween::ECurve::EaseOut);
 }
 
 bool ULDResultReport::SourcesOf(const FGuid& Contender,TArray<FString>& OutNames,TArray<FString>& OutPercents,TArray<float>* OutWidths) const
@@ -453,7 +468,13 @@ bool ULDResultReport::SourcesOf(const FGuid& Contender,TArray<FString>& OutNames
 FReply ULDResultReport::NativeOnMouseButtonDown(const FGeometry& Geometry,const FPointerEvent& Event)
 {
     const FVector2D At=(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())-Origin)/FMath::Max(Scale,.01f);
-    for(const TPair<FBox2D,FGuid>& Pick:PickRects){if(Pick.Key.IsInside(At)){Compare(Pick.Value);return FReply::Handled();}}
+    for(const TPair<FBox2D,FGuid>& Pick:PickRects)
+    {
+        if(!Pick.Key.IsInside(At)){continue;}
+        if(Pick.Value!=CompareWith){LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);}
+        Compare(Pick.Value);
+        return FReply::Handled();
+    }
     return Super::NativeOnMouseButtonDown(Geometry,Event);
 }
 
@@ -461,11 +482,19 @@ FReply ULDResultReport::NativeOnMouseMove(const FGeometry& Geometry,const FPoint
 {
     const FVector2D At=(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())-Origin)/FMath::Max(Scale,.01f);
     if(!At.Equals(Pointer,.5)){Pointer=At;Invalidate(EInvalidateWidgetReason::Paint);}
+    const TPair<FBox2D,FGuid>* Over=PickRects.FindByPredicate([&At](const TPair<FBox2D,FGuid>& Pick){return Pick.Key.IsInside(At);});
+    if(const FGuid Row=Over?Over->Value:FGuid();Row!=HoverRow)
+    {
+        HoverRow=Row;HoverRowAt=FPlatformTime::Seconds();
+        SetCursor(Over?EMouseCursor::Hand:EMouseCursor::Default);
+        if(Over){LDWidgets::PlayCue(this,ELDAudioCue::UIHover);}
+    }
     return Super::NativeOnMouseMove(Geometry,Event);
 }
 void ULDResultReport::NativeOnMouseLeave(const FPointerEvent& Event)
 {
     Pointer=FVector2D(-1.,-1.);Invalidate(EInvalidateWidgetReason::Paint);
+    if(HoverRow.IsValid()){HoverRow.Invalidate();SetCursor(EMouseCursor::Default);}
     Super::NativeOnMouseLeave(Event);
 }
 
@@ -479,29 +508,33 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     const float S=Scale;
     const float Alpha=Reveal<0.f?1.f:FMath::Clamp(Reveal/.25f,0.f,1.f);
     const LDUIPaint::FContext P(Elements,Layer,Geometry,Alpha);
+    const double PaintNow=FPlatformTime::Seconds();
+    // What the helpers below paint with: the page, or a row or column in motion.
+    const LDUIPaint::FContext* Pen=&P;
     // Design space to local.
     const auto At=[this](float X,float Y){return Origin+FVector2D(X,Y)*Scale;};
     const auto Box=[&At](float X0,float Y0,float X1,float Y1){return FBox2D(At(X0,Y0),At(X1,Y1));};
     const auto Label=[S](float Px,bool bHeavy=true){return LDBroadcastPaint::LabelFont(Px,bHeavy,S);};
     const auto Figure=[S](float Px){return LDBroadcastPaint::FigureFont(Px,S);};
-    const auto Text=[&P](int32 L,const FString& Value,const FSlateFontInfo& Font,FVector2D Where,const FLinearColor& Ink,FVector2D Align=FVector2D(0.,.5))
-    {return LDBroadcastPaint::Text(P,L,Value,Font,Where,Ink,Align);};
-    const auto Picture=[&P,this](int32 L,const FString& Key,const FBox2D& Where,float Opacity=1.f)
+    const auto Text=[&Pen](int32 L,const FString& Value,const FSlateFontInfo& Font,FVector2D Where,const FLinearColor& Ink,FVector2D Align=FVector2D(0.,.5))
+    {return LDBroadcastPaint::Text(*Pen,L,Value,Font,Where,Ink,Align);};
+    const auto Picture=[&Pen,this](int32 L,const FString& Key,const FBox2D& Where,float Opacity=1.f)
     {
         const TSharedPtr<FSlateBrush>* Found=Brushes.Find(Key);
-        if(!Found||!Found->IsValid()){LDBroadcastPaint::Block(P,L,Where,LDBroadcast::Raised);return;}
-        FSlateDrawElement::MakeBox(P.Elements,L,P.Geometry.ToPaintGeometry(FVector2f(Where.GetSize()),FSlateLayoutTransform(FVector2f(Where.Min))),Found->Get(),
-            ESlateDrawEffect::None,FLinearColor::White.CopyWithNewOpacity(P.Opacity*Opacity));
+        if(!Found||!Found->IsValid()){LDBroadcastPaint::Block(*Pen,L,Where,LDBroadcast::Raised);return;}
+        FSlateDrawElement::MakeBox(Pen->Elements,L,Pen->Geometry.ToPaintGeometry(FVector2f(Where.GetSize()),FSlateLayoutTransform(FVector2f(Where.Min))),Found->Get(),
+            ESlateDrawEffect::None,FLinearColor::White.CopyWithNewOpacity(Pen->Opacity*Opacity));
     };
     ItemRects.Reset();
+    PickRects.Reset();
     const auto Tile=[&](int32 L,const FItem& Item,float X,float Y,float Side)
     {
         const FBox2D Where=Box(X,Y,X+Side,Y+Side);
         const FBox2D Design(FVector2D(X,Y),FVector2D(X+Side,Y+Side));
         const bool bHot=Design.IsInside(Pointer);
-        LDBroadcastPaint::Block(P,L,Where,LDBroadcast::Panel);
+        LDBroadcastPaint::Block(*Pen,L,Where,LDBroadcast::Panel);
         Picture(L+1,Item.IconId,Where);
-        LDBroadcastPaint::Frame(P,L+2,Where,bHot?LDBroadcast::White:LDBroadcast::White.CopyWithNewOpacity(.28f),(bHot?3.f:2.f)*S);
+        LDBroadcastPaint::Frame(*Pen,L+2,Where,bHot?LDBroadcast::White:LDBroadcast::White.CopyWithNewOpacity(.28f),(bHot?3.f:2.f)*S);
         if(Item.Kind!=EItem::None){ItemRects.Add(TPair<FBox2D,FItem>(Design,Item));}
     };
     const FSeat* Own=Self!=INDEX_NONE?&Seats[Self]:nullptr;
@@ -509,9 +542,13 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     // ---- the winner moment: only its banner over the world, before the page ---------------------------------------------
     if(MomentAge>=0.f)
     {
-        // The band slides in over 0.3 s; the name lands a beat later.
+        // The band comes in over 0.3 s; the champion's plate and name land on it a beat later in one blow, and once they
+        // stand a band of gold crosses them.
         const float In=FMath::InterpEaseOut(0.f,1.f,FMath::Clamp(MomentAge/.3f,0.f,1.f),2.f);
-        const float NameIn=FMath::InterpEaseOut(0.f,1.f,FMath::Clamp((MomentAge-.15f)/.3f,0.f,1.f),2.f);
+        constexpr float LandAt=.15f,LandSeconds=.18f;
+        const float Landed=LDTween::Progress(MomentAge-LandAt,LandSeconds,LDTween::ECurve::EaseOut);
+        const float NameIn=FMath::Clamp((MomentAge-LandAt)/.08f,0.f,1.f);
+        const float ReasonIn=FMath::InterpEaseOut(0.f,1.f,FMath::Clamp((MomentAge-LandAt-LandSeconds)/.2f,0.f,1.f),2.f);
         const LDUIPaint::FContext Band=P.WithOpacity(In);
         const float Y0=700.f,Y1=Y0+(MomentName.IsEmpty()?150.f:250.f);
         LDBroadcastPaint::Block(Band,Layer+1,Box(0.f,Y0,DesignW,Y1),LDBroadcast::Ink.CopyWithNewOpacity(.86f));
@@ -532,14 +569,22 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         const FSlateFontInfo NameFont=Label(NamePx);
         const float NameW=float(LDBroadcastPaint::Measure(MomentName,NameFont).X)/FMath::Max(S,.01f);
         float X=DesignW*.5f-(PlateW+TitleW+Gap+NameW)*.5f;
-        const LDUIPaint::FContext Lifted=P.WithOpacity(NameIn);
+        // Scaled as a whole about the line's middle, so the text keeps its one rasterised size.
+        const FVector2D Middle=At(DesignW*.5f,Y0+78.f);
+        const FGeometry LandGeometry=Geometry.MakeChild(FVector2f(Size),FSlateLayoutTransform(),FSlateRenderTransform(FMath::Lerp(1.35f,1.f,Landed)),
+            FVector2f(float(Middle.X/FMath::Max(1.,Size.X)),float(Middle.Y/FMath::Max(1.,Size.Y))));
+        const LDUIPaint::FContext Lifted(Elements,Layer,Landed<1.f?LandGeometry:Geometry,Alpha*NameIn);
+        Pen=&Lifted;
         if(Champion){LDBroadcastPaint::SeatPlate(Lifted,Layer+3,Box(X,Y0+30.f,X+PlateH*1.15f,Y0+30.f+PlateH),Champion->Seat);X+=PlateW;}
-        Text(Layer+3,MomentTitle,TitleFont,At(X,Y0+82.f),LDBroadcast::Gold.CopyWithNewOpacity(NameIn));
+        Text(Layer+3,MomentTitle,TitleFont,At(X,Y0+82.f),LDBroadcast::Gold);
         X+=TitleW+Gap;
-        Text(Layer+3,MomentName,NameFont,At(X,Y0+76.f),(Champion?LDBroadcast::SeatInk(uint8(Champion->Seat)):LDBroadcast::White).CopyWithNewOpacity(NameIn));
+        Text(Layer+3,MomentName,NameFont,At(X,Y0+76.f),Champion?LDBroadcast::SeatInk(uint8(Champion->Seat)):LDBroadcast::White);
+        Pen=&P;
         if(!MomentReason.IsEmpty())
-        {Text(Layer+3,MomentReason,Label(36.f,false),At(DesignW*.5f,Y0+190.f),LDBroadcast::White.CopyWithNewOpacity(NameIn),FVector2D(.5,.5));}
-        return Layer+4;
+        {Text(Layer+3,MomentReason,Label(36.f,false),At(DesignW*.5f,Y0+190.f),LDBroadcast::White.CopyWithNewOpacity(ReasonIn),FVector2D(.5,.5));}
+        // Over the plate's own layers.
+        LDFx::Sheen(P,Layer+7,Box(0.f,Y0,DesignW,Y1),MomentAge-LandAt-LandSeconds,LDBroadcast::Gold.CopyWithNewOpacity(.6f),.6,true);
+        return Layer+7;
     }
 
     // ---- header: FINAL, the verdict (the gold 淫人王), the own standing and the match's length --------------------------
@@ -606,10 +651,9 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     }
 
     // ---- the standings: every seat in the match's own order ---------------------------------------------------------------
-    PickRects.Reset();
     const FSeat* Other=SeatOf(CompareWith);
     {
-        const FLinearColor Rule=FLinearColor(FColor(0x3A,0x3E,0x47)),Hair=FLinearColor(FColor(0x22,0x25,0x2C));
+        const FLinearColor Rule=FLinearColor(FColor(0x3A,0x3E,0x47)),Hair=LDBroadcast::Raised;
         // Right edges of the figure columns; the emblem diamonds end at the first.
         const float Cols[5]={1135.f,1282.f,1472.f,1632.f,1832.f};
         const TCHAR* const Heads[5]={TEXT("交付徽章"),TEXT("喷满次数"),TEXT("对选手伤害"),TEXT("承伤"),TEXT("击杀/阵亡/助攻")};
@@ -621,6 +665,8 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         const float RowH=TableRowHeight(Order.Num());
         const float RankPx=FMath::Min(44.f,RowH*.62f),NamePx=FMath::Min(30.f,RowH*.44f),ValuePx=FMath::Min(32.f,RowH*.46f);
         const float Avatar=FMath::Min(54.f,RowH-14.f),Diamond=FMath::Min(24.f,RowH*.34f);
+        const float Counted=CountIn(Reveal);
+        const auto Rolled=[Counted](int64 Value){return Counted>=1.f?Value:FMath::FloorToInt64(double(Value)*double(Counted));};
         for(int32 Place=0;Place<Order.Num();++Place)
         {
             const FSeat& Seat=Seats[Order[Place]];
@@ -628,26 +674,39 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             const FBox2D Design(FVector2D(64.f,Y0),FVector2D(1856.f,Y1));
             const FBox2D Row=Box(64.f,Y0,1856.f,Y1);
             const bool bPicked=Other&&Seat.Id==Other->Id;
+            // The rows come in from the left by place; only their drawing moves, the pick rects stand from the start.
+            const float CameIn=RowIn(Reveal,Place);
+            const FGeometry RowGeometry=Geometry.MakeChild(FVector2f(Size),FSlateLayoutTransform(FVector2f(-70.f*S*(1.f-CameIn),0.f)));
+            const LDUIPaint::FContext RowPen(Elements,Layer,CameIn<1.f?RowGeometry:Geometry,Alpha*CameIn);
+            Pen=&RowPen;
             if(Seat.bWinner)
             {
-                P.Shape(Layer+1,LDUIPaint::EShape::Rounded,Row,0.f,LDUIPaint::FFill::Linear(90.f,{{0.f,LDBroadcast::Gold.CopyWithNewOpacity(.22f)},
+                if(Reveal>=0.f){LDFx::Sheen(RowPen,Layer+1,Row,Reveal-.12f,LDBroadcast::Gold.CopyWithNewOpacity(.6f),RevealSeconds-.12f);}
+                RowPen.Shape(Layer+1,LDUIPaint::EShape::Rounded,Row,0.f,LDUIPaint::FFill::Linear(90.f,{{0.f,LDBroadcast::Gold.CopyWithNewOpacity(.22f)},
                     {.7f,LDBroadcast::Gold.CopyWithNewOpacity(0.f)},{1.f,LDBroadcast::Gold.CopyWithNewOpacity(0.f)}}));
             }
             if(Seat.bSelf)
             {
-                LDBroadcastPaint::Block(P,Layer+1,Row,LDBroadcast::Orange.CopyWithNewOpacity(.08f));
-                LDBroadcastPaint::Frame(P,Layer+3,Row,LDBroadcast::Orange,3.f*S);
+                LDBroadcastPaint::Block(RowPen,Layer+1,Row,LDBroadcast::Orange.CopyWithNewOpacity(.08f));
+                // The own frame draws itself round the row.
+                if(Counted<1.f){LDFx::FrameProgress(RowPen,Layer+3,Row,Counted,LDBroadcast::Orange,3.f*S);}
+                else{LDBroadcastPaint::Frame(RowPen,Layer+3,Row,LDBroadcast::Orange,3.f*S);}
             }
             else
             {
-                // Any other row picks the comparison; the picked one keeps a white edge, the one under the pointer lifts.
-                if(Design.IsInside(Pointer)){LDBroadcastPaint::Block(P,Layer+1,Row,LDBroadcast::White.CopyWithNewOpacity(.05f));}
-                if(bPicked){LDBroadcastPaint::Block(P,Layer+3,Box(64.f,Y0,70.f,Y1),LDBroadcast::White);}
+                // Any other row picks the comparison; the picked one keeps a white edge, the one under the pointer is
+                // ruled in bold white from the left.
+                if(Seat.Id==HoverRow)
+                {
+                    const float Ruled=LDTween::Progress(PaintNow-HoverRowAt,.14,LDTween::ECurve::EaseOut);
+                    LDBroadcastPaint::Block(RowPen,Layer+3,Box(64.f,Y1-4.f,64.f+1792.f*Ruled,Y1),LDBroadcast::White);
+                }
+                if(bPicked){LDBroadcastPaint::Block(RowPen,Layer+3,Box(64.f,Y0,70.f,Y1),LDBroadcast::White);}
                 PickRects.Add({Design,Seat.Id});
             }
-            LDBroadcastPaint::Block(P,Layer+1,Box(64.f,Y1-1.f,1856.f,Y1),Hair);
+            LDBroadcastPaint::Block(RowPen,Layer+1,Box(64.f,Y1-1.f,1856.f,Y1),Hair);
             Text(Layer+2,FString::FromInt(Places.IsValidIndex(Place)?Places[Place]:Place+1),Figure(RankPx),At(88.f,Mid),Seat.bWinner?LDBroadcast::Gold:LDBroadcast::Grey);
-            LDBroadcastPaint::SeatPlate(P,Layer+2,Box(178.f,Mid-Avatar*.5f,178.f+Avatar*1.15f,Mid+Avatar*.5f),Seat.Seat);
+            LDBroadcastPaint::SeatPlate(RowPen,Layer+2,Box(178.f,Mid-Avatar*.5f,178.f+Avatar*1.15f,Mid+Avatar*.5f),Seat.Seat);
             const FBox2D NameBox=Text(Layer+2,Seat.Name,Label(NamePx),At(252.f,Mid),LDBroadcast::SeatInk(uint8(Seat.Seat)));
             float AfterName=float((NameBox.Max.X-Origin.X)/FMath::Max(S,.01f))+12.f;
             // P3-E: the seat's style title (a recipe or a top-tier milestone) right after the name.
@@ -664,15 +723,27 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             {
                 const float CX=Cols[0]-Diamond*.75f-(Marks-1-Mark)*Diamond*1.4f;
                 const FVector2D C=At(CX,Mid);const float R=Diamond*.75f*S;
-                P.Polygon(Layer+2,{C+FVector2D(0.,-R),C+FVector2D(R,0.),C+FVector2D(0.,R),C+FVector2D(-R,0.)},
+                RowPen.Polygon(Layer+2,{C+FVector2D(0.,-R),C+FVector2D(R,0.),C+FVector2D(0.,R),C+FVector2D(-R,0.)},
                     LDUIPaint::FFill::Solid(Mark<Seat.TurfScore?LDBroadcast::Gold:FLinearColor(FColor(0x2B,0x2F,0x37))));
             }
             if(Seat.TurfScore>Marks){Text(Layer+2,FString::Printf(TEXT("×%d"),Seat.TurfScore),Figure(ValuePx*.7f),At(Cols[0]-Marks*Diamond*1.4f-8.f,Mid),LDBroadcast::Gold,FVector2D(1.,.5));}
-            const FString Figures[4]={FString::Printf(TEXT("%lld"),Seat.Sprays),Seat.bCombat?Whole(Seat.Damage):FString(TEXT("—")),
-                Seat.bCombat?Whole(Seat.Taken):FString(TEXT("—")),FString::Printf(TEXT("%lld/%lld/%lld"),Seat.Kills,Seat.Deaths,Seat.Assists)};
+            const FString Figures[4]={FString::Printf(TEXT("%lld"),Rolled(Seat.Sprays)),Seat.bCombat?Whole(Seat.Damage*double(Counted)):FString(TEXT("—")),
+                Seat.bCombat?Whole(Seat.Taken*double(Counted)):FString(TEXT("—")),
+                FString::Printf(TEXT("%lld/%lld/%lld"),Rolled(Seat.Kills),Rolled(Seat.Deaths),Rolled(Seat.Assists))};
             for(int32 Col=0;Col<4;++Col){Text(Layer+2,Figures[Col],Figure(ValuePx),At(Cols[Col+1],Mid),LDBroadcast::White,FVector2D(1.,.5));}
+            Pen=&P;
         }
     }
+
+    // A new pick crosses over within 200 ms: the last seat's column fades out, the new one's comes in, its bars growing.
+    const double CrossAge=PaintNow-ComparedAt;
+    constexpr double CrossOut=.06,CrossIn=.14,BarsIn=.32;
+    const FSeat* Before=CrossAge>=0.&&CrossAge<CrossOut?SeatOf(ComparedBefore):nullptr;
+    const FSeat* Facing=Before?Before:Other;
+    const float Crossed=Before?1.f-float(CrossAge/CrossOut):LDTween::Progress(CrossAge-CrossOut,CrossIn,LDTween::ECurve::EaseOut);
+    const FGeometry FacingGeometry=Geometry.MakeChild(FVector2f(Size),FSlateLayoutTransform(FVector2f(Before?0.f:14.f*S*(1.f-Crossed),0.f)));
+    const LDUIPaint::FContext FacingPen(Elements,Layer,Crossed<1.f?FacingGeometry:Geometry,Alpha*Crossed);
+    const float FacingBars=Before?1.f:FMath::Min(CountIn(Reveal),LDTween::Progress(CrossAge-CrossOut,BarsIn,LDTween::ECurve::EaseOut));
 
     // ---- lower left: where the own damage came from, beside the picked seat's ------------------------------------------
     {
@@ -699,17 +770,20 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
                 const FSource& Source=Seat->Sources[Index];
                 const float Y=736.f+Index*46.f;
                 if(Brushes.Contains(Source.IconId)){FItem Icon;Icon.IconId=Source.IconId;Tile(Layer+2,Icon,X,Y,34.f);}
-                else{LDBroadcastPaint::Block(P,Layer+2,Box(X,Y,X+34.f,Y+34.f),LDBroadcast::Raised);Text(Layer+3,Source.Glyph,Label(16.f),At(X+17.f,Y+17.f),LDBroadcast::White,FVector2D(.5,.5));}
+                else{LDBroadcastPaint::Block(*Pen,Layer+2,Box(X,Y,X+34.f,Y+34.f),LDBroadcast::Raised);Text(Layer+3,Source.Glyph,Label(16.f),At(X+17.f,Y+17.f),LDBroadcast::White,FVector2D(.5,.5));}
                 const FSlateFontInfo NameFont=Label(18.f,false);
                 Text(Layer+3,Fit(Source.Name,NameFont,SourceTrack),NameFont,At(X+44.f,Y+13.f),LDBroadcast::White);
-                LDBroadcastPaint::Block(P,Layer+2,Box(X+44.f,Y+28.f,X+44.f+SourceTrack,Y+32.f),LDBroadcast::Raised);
-                if(Source.Width>0.f){LDBroadcastPaint::Block(P,Layer+3,Box(X+44.f,Y+28.f,X+44.f+Source.Width,Y+32.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));}
+                LDBroadcastPaint::Block(*Pen,Layer+2,Box(X+44.f,Y+28.f,X+44.f+SourceTrack,Y+32.f),LDBroadcast::Raised);
+                const float BarW=Source.Width*(bSelfColumn?CountIn(Reveal):FacingBars);
+                if(BarW>0.f){LDBroadcastPaint::Block(*Pen,Layer+3,Box(X+44.f,Y+28.f,X+44.f+BarW,Y+32.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));}
                 Text(Layer+3,Source.Percent,Figure(22.f),At(X+W,Y+17.f),LDBroadcast::White,FVector2D(1.,.5));
             }
         };
         Column(90.f,Own,true);
         LDBroadcastPaint::Block(P,Layer+1,Box(353.f,700.f,355.f,912.f),LDBroadcast::White.CopyWithNewOpacity(.12f));
-        Column(368.f,Other,false);
+        Pen=&FacingPen;
+        Column(368.f,Facing,false);
+        Pen=&P;
     }
 
     // ---- lower right: the own build beside another seat's, and the stat points -------------------------------------------
@@ -724,7 +798,8 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             const float After=float((Named.Max.X-Origin.X)/FMath::Max(S,.01f))+10.f;
             if(Seat->bWinner){Text(Layer+2,TEXT("· 淫人王"),Label(22.f),At(After,680.f),LDBroadcast::Gold);}
         };
-        Head(ColA,Own,true);Head(ColB,Other,false);
+        Head(ColA,Own,true);
+        Pen=&FacingPen;Head(ColB,Facing,false);Pen=&P;
         const auto HostRow=[&](float X,const FSeat* Seat,int32 Host,float Y)
         {
             Text(Layer+2,HostKeys[Host],Host<4?Figure(28.f):Label(24.f),At(X,Y+20.f),LDBroadcast::Grey);
@@ -740,7 +815,8 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         for(int32 Host=0;Host<5;++Host)
         {
             const float Y=700.f+Host*43.f;
-            HostRow(ColA,Own,Host,Y);HostRow(ColB,Other,Host,Y);
+            HostRow(ColA,Own,Host,Y);
+            Pen=&FacingPen;HostRow(ColB,Facing,Host,Y);Pen=&P;
         }
         // The allocated stat points, the own in its seat ink beside the compared seat's.
         for(int32 Stat=0;Stat<StatNames.Num();++Stat)
@@ -748,9 +824,11 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             const float Y=708.f+Stat*38.f;
             Text(Layer+2,StatNames[Stat],Label(19.f,false),At(1560.f,Y),LDBroadcast::White);
             const int32 Mine=Own&&Own->Points.IsValidIndex(Stat)?Own->Points[Stat]:0;
-            const int32 Theirs=Other&&Other->Points.IsValidIndex(Stat)?Other->Points[Stat]:0;
+            const int32 Theirs=Facing&&Facing->Points.IsValidIndex(Stat)?Facing->Points[Stat]:0;
             if(Own){Text(Layer+2,FString::FromInt(Mine),Figure(24.f),At(1690.f,Y),LDBroadcast::SeatInk(uint8(Own->Seat)),FVector2D(1.,.5));}
-            if(Other){Text(Layer+2,FString::FromInt(Theirs),Figure(24.f),At(1800.f,Y),LDBroadcast::SeatInk(uint8(Other->Seat)),FVector2D(1.,.5));}
+            Pen=&FacingPen;
+            if(Facing){Text(Layer+2,FString::FromInt(Theirs),Figure(24.f),At(1800.f,Y),LDBroadcast::SeatInk(uint8(Facing->Seat)),FVector2D(1.,.5));}
+            Pen=&P;
         }
     }
     // The hover card of the tile under the pointer: the same text the match's cards show (name, kind, the rule), with the

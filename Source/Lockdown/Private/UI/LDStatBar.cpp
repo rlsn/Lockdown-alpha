@@ -326,6 +326,7 @@ int32 ULDStatBar::ResolveRefundStep(int32 Index) const
 void ULDStatBar::TellRefusal(const FString& Text) const
 {
     if(NotifyRefusal){NotifyRefusal(Text);}else if(Notify){Notify(Text);}
+    LDWidgets::PlayCue(this,ELDAudioCue::UIReject);
 }
 bool ULDStatBar::CanAllocate(int32 Index) const
 {
@@ -559,6 +560,7 @@ void ULDStatBar::ShowFinal(const FLDBuildReceipt& Receipt)
         if(AllocationApplied&&LDHUD::AppliedStatFeedback(Receipt,LatestMatch,LatestLife,Request,Cells.Num()))
         {AllocationApplied(Receipt);}
         // A single-stat refund names what came back (a respec's own line, FB-04).
+        if(Receipt.Kind==ELDBuildCommandKind::Respec&&Receipt.PointsRefunded>0){LDWidgets::PlayCue(this,LDHUD::BuildAppliedCue(Receipt.Kind));}
         if(Receipt.Kind==ELDBuildCommandKind::Respec&&Receipt.PointsRefunded>0&&Notify)
         {Notify(LDTerms::StatRefunded(Receipt.PointsRefunded,Receipt.UnspentPointsAfter));}
         // An allocation names each stat it raised and what is left, like the refund's line.

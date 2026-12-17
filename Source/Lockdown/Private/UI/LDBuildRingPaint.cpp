@@ -4,6 +4,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
+#include "UI/LDHUDStyle.h"
 
 namespace
 {
@@ -382,7 +383,7 @@ FLinearColor LDRingPaint::StatInk(FName StatId,const FLinearColor& Fallback)
 {
     if(StatId==TEXT("stat_brains")){return FLinearColor(FColor(0xB0,0x7C,0xFF));}
     if(StatId==TEXT("stat_strength")){return FLinearColor(FColor(0xF2,0x5F,0x4C));}
-    if(StatId==TEXT("stat_physique")){return FLinearColor(FColor(0x4A,0xDE,0x80));}
+    if(StatId==TEXT("stat_physique")){return LDHUDStyle::StatHealth;}
     if(StatId==TEXT("stat_thick_skin")){return FLinearColor(FColor(0x94,0xA3,0xB8));}
     if(StatId==TEXT("stat_agility")){return FLinearColor(FColor(0x2D,0xD4,0xBF));}
     return Fallback;

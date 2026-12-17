@@ -18,5 +18,8 @@ namespace LDRecapChain
     LOCKDOWN_API float ControlSourcesHeight(int32 Rows, float Scale);
     LOCKDOWN_API void PaintAttackers(const LDUIPaint::FContext& P, TConstArrayView<LDHUD::FDeathAttackerRow> Rows, float Scale);
     LOCKDOWN_API void PaintControlSources(const LDUIPaint::FContext& P, TConstArrayView<LDHUD::FDeathControlSource> Sources, float Scale);
-    LOCKDOWN_API void PaintTimeline(const LDUIPaint::FContext& P, const LDHUD::FDeathTimelineView& View);
+    // Reveal (0..1) draws the chart on: the health line runs left to right up to RevealSweep, each hit mark appearing as it
+    // passes, then the last (killing) hit lands. 1 is the whole chart at rest.
+    inline constexpr float RevealSweep=.8f;
+    LOCKDOWN_API void PaintTimeline(const LDUIPaint::FContext& P, const LDHUD::FDeathTimelineView& View, float Reveal=1.f);
 }

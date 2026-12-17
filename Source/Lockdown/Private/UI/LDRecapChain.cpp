@@ -3,6 +3,7 @@
 #include "UI/LDBroadcastPaint.h"
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDHUDStyle.h"
+#include "UI/LDTween.h"
 #include "UI/LDUIPaint.h"
 
 namespace
@@ -169,7 +170,7 @@ void LDRecapChain::PaintControlSources(const LDUIPaint::FContext& P,TConstArrayV
     }
 }
 
-void LDRecapChain::PaintTimeline(const LDUIPaint::FContext& P,const LDHUD::FDeathTimelineView& View)
+void LDRecapChain::PaintTimeline(const LDUIPaint::FContext& P,const LDHUD::FDeathTimelineView& View,float Reveal)
 {
     if(!View.bAvailable){return;}
     const FVector2D Size(P.Geometry.GetLocalSize());
@@ -180,13 +181,19 @@ void LDRecapChain::PaintTimeline(const LDUIPaint::FContext& P,const LDHUD::FDeat
     const double Right=Size.X-4.,LabelBottom=BandH+3.+LabelRowH,Top=LabelBottom+5.,Bottom=Size.Y-AxisH,Height=Bottom-Top;
     if(Right<=Left||Height<=0.){return;}
     const auto At=[Left,Right](float X){return Left+(Right-Left)*double(FMath::Clamp(X,0.f,1.f));};
+    // How far the line has run, and the killing hit's landing after it (0 before, 1 at rest).
+    const float Sweep=FMath::Clamp(Reveal/RevealSweep,0.f,1.f);
+    const float Landing=FMath::Clamp((Reveal-RevealSweep)/(1.f-RevealSweep),0.f,1.f);
+    const bool bRunning=Sweep<1.f;
+    const double Head=At(Sweep);
     const FSlateFontInfo MarginFont=LDBroadcastPaint::FigureFont(12.f);
     // The merged control band: one row, each piece in its source's colour, no words over it.
     LDBroadcastPaint::Block(P,Layer,FBox2D(FVector2D(Left,0.),FVector2D(Right,BandH)),LDHUDStyle::BarTrack);
     for(const LDHUD::FDeathTimelineSpan& Piece:View.Band)
     {
         const double X0=At(Piece.X),X1=FMath::Max(At(Piece.X+Piece.Width),X0+2.);
-        LDBroadcastPaint::Block(P,Layer+1,FBox2D(FVector2D(X0,0.),FVector2D(X1,BandH)),RecapSourceInk(Piece.Seat,Piece.bCamp));
+        if(bRunning&&X0>=Head){continue;}
+        LDBroadcastPaint::Block(P,Layer+1,FBox2D(FVector2D(X0,0.),FVector2D(bRunning?FMath::Min(X1,Head):X1,BandH)),RecapSourceInk(Piece.Seat,Piece.bCamp));
     }
     LDBroadcastPaint::Text(P,Layer,TEXT("控制"),MarginFont,FVector2D(Left-4.,BandH*.5),LDBroadcast::Grey,FVector2D(1.,.5));
     // The plot and its 100% / 50% reference lines.
@@ -202,7 +209,9 @@ void LDRecapChain::PaintTimeline(const LDUIPaint::FContext& P,const LDHUD::FDeat
     {
         const LDHUD::FDeathTimelineStep& Step=View.Steps[Index];
         const double Health=FMath::Clamp(double(Step.Health),0.,1.);
-        const double X0=At(Step.X),X1=View.Steps.IsValidIndex(Index+1)?At(View.Steps[Index+1].X):Right;
+        const double X0=At(Step.X),Until=View.Steps.IsValidIndex(Index+1)?At(View.Steps[Index+1].X):Right;
+        if(bRunning&&X0>=Head){break;}
+        const double X1=bRunning?FMath::Min(Until,Head):Until;
         const double HealthY=Bottom-Height*Health,ShieldY=FMath::Max(Top,HealthY-Height*FMath::Clamp(double(Step.Shield),0.,1.));
         const FLinearColor Life=FLinearColor::LerpUsingHSV(RecapHealthLow,RecapHealthHigh,float(Health));
         if(X1>X0)
@@ -221,6 +230,7 @@ void LDRecapChain::PaintTimeline(const LDUIPaint::FContext& P,const LDHUD::FDeat
             LDBroadcastPaint::Rule(P,Layer+4,FVector2D(X0,PrevY),FVector2D(X0,HealthY),Life,2.5f);
         }
     }
+    if(bRunning){LDBroadcastPaint::Rule(P,Layer+5,FVector2D(Head,Top),FVector2D(Head,Bottom),LDBroadcast::White.CopyWithNewOpacity(.6f),2.f);}
     // The heavy hits: a diamond in the attacker's colour on the line it left, a short tick at the plot's top and its amount
     // above, skipped when it would touch the previous amount.
     const FSlateFontInfo HitFont=LDBroadcastPaint::FigureFont(14.f);
@@ -230,18 +240,25 @@ void LDRecapChain::PaintTimeline(const LDUIPaint::FContext& P,const LDHUD::FDeat
         const LDHUD::FDeathTimelineTick& Tick=View.Ticks[Index];
         if(!Tick.bHeavy){continue;}
         const double X=At(Tick.X);
+        const bool bKilling=Index==View.Ticks.Num()-1;
+        if(bRunning&&X>Head){break;}
+        if(bKilling&&Landing<=0.f){break;}
         const FLinearColor Ink=RecapSourceInk(Tick.Seat,Tick.bCamp);
         const double CurveY=View.Steps.IsValidIndex(Index+1)?Bottom-Height*FMath::Clamp(double(View.Steps[Index+1].Health),0.,1.):Bottom;
         constexpr double Radius=5.;
-        P.Polygon(Layer+6,{FVector2D(X,CurveY-Radius),FVector2D(X+Radius,CurveY),FVector2D(X,CurveY+Radius),FVector2D(X-Radius,CurveY)},
+        // The killing hit lands from 1.6 times its size about its own point; its text keeps one rasterised size.
+        const float Grow=bKilling&&Landing<1.f?FMath::Lerp(1.6f,1.f,LDTween::Ease(LDTween::ECurve::EaseOut,Landing)):1.f;
+        const FGeometry Landed=P.Geometry.MakeChild(FVector2f(Size),FSlateLayoutTransform(),FSlateRenderTransform(Grow),FVector2f(float(X/Size.X),float(CurveY/Size.Y)));
+        const LDUIPaint::FContext Mark(P.Elements,P.Layer,Grow==1.f?P.Geometry:Landed,P.Opacity*(Grow==1.f?1.f:FMath::Min(1.f,Landing*3.f)));
+        Mark.Polygon(Layer+6,{FVector2D(X,CurveY-Radius),FVector2D(X+Radius,CurveY),FVector2D(X,CurveY+Radius),FVector2D(X-Radius,CurveY)},
             LDUIPaint::FFill::Solid(Ink));
-        LDBroadcastPaint::Rule(P,Layer+5,FVector2D(X,Top-3.),FVector2D(X,Top+5.),Ink,2.f);
+        LDBroadcastPaint::Rule(Mark,Layer+5,FVector2D(X,Top-3.),FVector2D(X,Top+5.),Ink,2.f);
         if(Tick.Label.IsEmpty()){continue;}
         const FVector2D LabelSize=LDBroadcastPaint::Measure(Tick.Label,HitFont);
         const double LabelX=FMath::Clamp(X-LabelSize.X*.5,Left,FMath::Max(Left,Right-LabelSize.X));
         if(LabelX<LabelEnd+4.){continue;}
         LabelEnd=LabelX+LabelSize.X;
-        LDBroadcastPaint::Text(P,Layer+6,Tick.Label,HitFont,FVector2D(LabelX,LabelBottom),Ink,FVector2D(0.,1.));
+        LDBroadcastPaint::Text(Mark,Layer+6,Tick.Label,HitFont,FVector2D(LabelX,LabelBottom),Ink,FVector2D(0.,1.));
     }
     // The axis: -15秒, -10秒, -5秒 and 阵亡 (live red) only.
     LDBroadcastPaint::Rule(P,Layer+5,FVector2D(Left,Bottom),FVector2D(Right,Bottom),FLinearColor(1,1,1,.3f),2.f);
