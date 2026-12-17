@@ -63,6 +63,53 @@ TArray<LDRecipeView::FFormed> LDRecipeView::OnBody(const FLDDemoContentDefinitio
     return Out;
 }
 
+TArray<LDRecipeView::FJoin> LDRecipeView::JoinSkill(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Delivery,TConstArrayView<FName> Cards,
+    TConstArrayView<ELDDemoElement> Elements,TConstArrayView<FFace> Faces,FName Card,TConstArrayView<ELDDemoElement> Choices)
+{
+    TArray<FJoin> Out;
+    const auto Names=[Card](const FLDDemoRecipeCard& Row){return Row.Card==Card;};
+    if(Cards.IsEmpty()||!Content.Recipes.ContainsByPredicate([&](const FLDDemoRecipeDefinition& Each){return !Each.bBody&&Each.Cards.ContainsByPredicate(Names);})){return Out;}
+    TArray<const FLDDemoRecipeDefinition*> Was;
+    LDSkillCraft::MatchRecipes(Content.Recipes,Delivery,Cards,Elements,Was);
+    TArray<FName> With(Cards.GetData(),Cards.Num());With.Add(Card);
+    TArray<ELDDemoElement> WithElements;
+    for(int32 Index=0;Index<Cards.Num();++Index){WithElements.Add(Elements.IsValidIndex(Index)?Elements[Index]:ELDDemoElement::None);}
+    WithElements.Add(ELDDemoElement::None);
+    TArray<ELDDemoElement> Tries(Choices.GetData(),Choices.Num());
+    if(Tries.IsEmpty()){Tries.Add(ELDDemoElement::None);}
+    for(const ELDDemoElement Choice:Tries)
+    {
+        WithElements.Last()=Choice;
+        TArray<const FLDDemoRecipeDefinition*> Then;
+        LDSkillCraft::MatchRecipes(Content.Recipes,Delivery,With,WithElements,Then);
+        for(const FLDDemoRecipeDefinition* Recipe:Then)
+        {
+            if(Was.Contains(Recipe)||Out.ContainsByPredicate([Recipe](const FJoin& Each){return Each.Recipe.Id==FName(*Recipe->Id);})){continue;}
+            FJoin& Join=Out.AddDefaulted_GetRef();
+            Join.Recipe=RecipeFormed(Content,*Recipe,Faces);
+            if(const FLDDemoRecipeCard* Row=Recipe->Cards.FindByPredicate(Names)){Join.Element=Row->Element;}
+        }
+    }
+    return Out;
+}
+
+TArray<LDRecipeView::FJoin> LDRecipeView::JoinBody(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,TConstArrayView<FFace> Faces,
+    FName Card)
+{
+    TArray<FName> Cards;
+    TArray<ELDDemoElement> Elements;
+    for(const FLDCardInstanceView& Owned:Progression.Cards)
+    {
+        if(Owned.Target.Kind==ELDCardTargetKind::Body){Cards.Add(Owned.DefinitionId);Elements.Add(Owned.Target.Element);}
+    }
+    const FLDDemoRecipeDefinition* Was=LDSkillCraft::MatchBodyRecipe(Content.Recipes,Cards,Elements);
+    Cards.Add(Card);Elements.Add(ELDDemoElement::None);
+    TArray<FJoin> Out;
+    const FLDDemoRecipeDefinition* Then=LDSkillCraft::MatchBodyRecipe(Content.Recipes,Cards,Elements);
+    if(Then&&Then!=Was){Out.AddDefaulted_GetRef().Recipe=RecipeFormed(Content,*Then,Faces);}
+    return Out;
+}
+
 TArray<int32> LDRecipeView::Waived(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Delivery,TConstArrayView<FName> Cards,
     TConstArrayView<ELDDemoElement> Elements,TConstArrayView<FFace> Faces)
 {

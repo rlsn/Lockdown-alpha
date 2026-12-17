@@ -34,6 +34,22 @@ namespace LDRecipeView
     LOCKDOWN_API TArray<int32> Waived(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Delivery,TConstArrayView<FName> Cards,
         TConstArrayView<ELDDemoElement> Elements,TConstArrayView<FFace> Faces);
 
+    // A recipe a card not on a row yet would complete there, with the cards the row holds. Recipe.Cards: the row's faces it
+    // joins. Host: the row (set by the caller). Element: what the card must choose for it (None: any).
+    struct FJoin
+    {
+        int32 Host=INDEX_NONE;
+        ELDDemoElement Element=ELDDemoElement::None;
+        FFormed Recipe;
+    };
+    // The recipes one more copy of Card completes on a Q/W/E skill of Delivery that its cards do not complete yet (arguments as
+    // in OnSkill). Choices: the elements the copy can still take (empty: none).
+    LOCKDOWN_API TArray<FJoin> JoinSkill(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Delivery,TConstArrayView<FName> Cards,
+        TConstArrayView<ELDDemoElement> Elements,TConstArrayView<FFace> Faces,FName Card,TConstArrayView<ELDDemoElement> Choices);
+    // The same for the body's cards.
+    LOCKDOWN_API TArray<FJoin> JoinBody(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,TConstArrayView<FFace> Faces,
+        FName Card);
+
     // One copy a recipe asks for.
     struct FNeed
     {

@@ -63,6 +63,8 @@ namespace LDBuildRing
         FString Element;
         // Copies on this row that pay no craft cost because a completed recipe asks for them.
         int32 Waived=0;
+        // The recipes it would complete on a row it is not on (empty while FInputs::bSkipBatchPreview).
+        TArray<LDRecipeView::FJoin> Joins;
     };
     // One row of the skill table: 本体, the Q/W/E slot of that server slot, or 冲刺 (no row: no card is a dash card).
     struct FHost
@@ -93,10 +95,8 @@ namespace LDBuildRing
         bool bNonAttack=false;
         TArray<FCard> Cards;
         ELDCardForm Form=ELDCardForm::Body;
-        // A crafted skill: what it does now (LDHUD::CraftBehavior) and the recipe one card away (LDHUD::RecipeOneAway), as
-        // "再 1 张 引力 → 「黑洞」"; each empty when there is none.
+        // A crafted skill: what it does now (LDHUD::CraftBehavior); empty when it does nothing more than its delivery.
         FString Behavior;
-        FString RecipeHint;
         // The named recipes the installed cards complete now, the one asking the most copies first.
         TArray<LDRecipeView::FFormed> Recipes;
     };
@@ -151,6 +151,8 @@ namespace LDBuildRing
         // Its place, what raises it and what it costs (LDHUD::CardQuickTags), and how it meets the build (FRadar).
         LDHUD::FCardQuickTags Tags;
         FRadar Radar;
+        // The recipes it completes with the installed cards, per row.
+        TArray<LDRecipeView::FJoin> Joins;
     };
     // One banked card batch (the head first, then the banked ones in queue order): its source (Lv6, 击杀 …), its kind (牌 or
     // 构筑牌) and its options. Each is taken, rerolled or stashed on its own.
@@ -178,6 +180,7 @@ namespace LDBuildRing
         bool bFinal=false;
         LDHUD::FCardQuickTags Tags;
         FRadar Radar;
+        TArray<LDRecipeView::FJoin> Joins;
     };
     struct FView
     {

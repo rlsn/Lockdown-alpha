@@ -304,6 +304,7 @@ public:
         case 10:
             if(RunPlan(*PC,Now)){return true;}
             // The room has one human: its menu pauses the match, closing it resumes (APP_SPEC §8).
+            if(ULDWorkshop* Page=Ring(*PC)){Page->PinDrag(INDEX_NONE,INDEX_NONE,INDEX_NONE);}
             Open(*PC,false);
             Stage=11;Step=0;Shot=0;Due=Now+.5;
             Plan.Reset();
@@ -324,10 +325,10 @@ public:
         case 12:
             // The R1 hotspot vote closes first, so its band never covers the hover shots.
             if(Now-At<9.){return true;}
-            // Three library cards for the hover shots (a build card, a growing body card, an element card), one DEV request
-            // at a time.
+            // Library cards for the hover shots (a build card, a growing body card, an element card) and two that complete a
+            // recipe with the sample build (血契 on W, 钩索 on E), one DEV request at a time.
             {
-                static const TCHAR* const HoverCards[]={TEXT("build_heavy"),TEXT("card_kill_streak"),TEXT("build_blaze")};
+                static const TCHAR* const HoverCards[]={TEXT("build_heavy"),TEXT("card_kill_streak"),TEXT("build_blaze"),TEXT("build_leech"),TEXT("build_snare")};
                 if(Step<UE_ARRAY_COUNT(HoverCards))
                 {
                     if(Now-At>=9.+Step*.8&&Dev(*PC,ELDDevTestOp::GrantCard,1,FName(HoverCards[Step]))){++Step;}
@@ -389,10 +390,28 @@ public:
                     const bool bAny=Page.View().Hosts.IsValidIndex(Host)&&!Page.View().Hosts[Host].Recipes[0].Cards.IsEmpty();
                     Page.PinHover(bAny?EHit::Installed:EHit::None,Host,bAny?Page.View().Hosts[Host].Recipes[0].Cards[0]:INDEX_NONE);
                 };
+                // The bag's card that completes a recipe: marked at rest, hovered, and dragged onto the skill it goes with.
+                const auto Joining=[](const ULDWorkshop& Page)
+                {return Page.View().Hand.IndexOfByPredicate([](const LDBuildRing::FCard& Each){return !Each.Joins.IsEmpty();});};
+                FShot& Marked=Plan.AddDefaulted_GetRef();Marked.Name=TEXT("Join_Bag_1920x1080.png");
+                Marked.Setup=[this,Joining](ALDPlayerController&,ULDWorkshop& Page)
+                {
+                    Page.ShowTab(ULDWorkshop::ETab::Library);Page.PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+                    Check(Joining(Page)!=INDEX_NONE,TEXT("A card in the bag completes a recipe with the sample build"));
+                };
+                FShot& Told=Plan.AddDefaulted_GetRef();Told.Name=TEXT("Join_Hover_1920x1080.png");
+                Told.Setup=[Joining](ALDPlayerController&,ULDWorkshop& Page){Page.PinHover(EHit::Hand,INDEX_NONE,Joining(Page));};
+                FShot& Dragged=Plan.AddDefaulted_GetRef();Dragged.Name=TEXT("Join_Drag_1920x1080.png");
+                Dragged.Setup=[Joining](ALDPlayerController&,ULDWorkshop& Page)
+                {
+                    Page.PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+                    const int32 At=Joining(Page);
+                    if(At!=INDEX_NONE){Page.PinDragHand(At,Page.View().Hand[At].Joins[0].Host);}
+                };
                 for(const float Text:{1.f,1.25f})
                 {
                     FShot& Book=Plan.AddDefaulted_GetRef();Book.Name=FString::Printf(TEXT("Recipe_Book_1920x1080_%d.png"),FMath::RoundToInt(Text*100.f));Book.Text=Text;
-                    Book.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.ShowTab(ULDWorkshop::ETab::Recipes);Page.PinHover(EHit::Recipe,INDEX_NONE,1);};
+                    Book.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.PinDragHand(INDEX_NONE,INDEX_NONE);Page.ShowTab(ULDWorkshop::ETab::Recipes);Page.PinHover(EHit::Recipe,INDEX_NONE,1);};
                 }
                 FShot& Elements=Plan.AddDefaulted_GetRef();Elements.Name=TEXT("Recipe_Elements_1920x1080.png");
                 Elements.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.PinHover(EHit::Rules,INDEX_NONE,0);};
@@ -473,6 +492,48 @@ public:
             for(int32 Index=0;Index<W.View().Batches.Num();++Index){W.ExpandBatch(Index,false);}
             for(int32 Index=0;Index<2&&Index<W.View().Hand.Num();++Index){W.ProbeClick(EHit::Mark,INDEX_NONE,Index);}
         };
+        // The partner of an offered card goes on Q, then that offer: marked and hovered, and dragged onto Q. The offers are
+        // dealt at random; with no such pair in them the last two shots show a plain offer.
+        FShot& Partner=Plan.AddDefaulted_GetRef();Partner.Name=TEXT("Join_OfferBefore_1920x1080.png");
+        Partner.Setup=[](ALDPlayerController& Owner,ULDWorkshop& W)
+        {
+            W.ShowTab(ULDWorkshop::ETab::Offers);
+            if(!W.View().Hosts.IsValidIndex(1)){return;}
+            const FString Delivery=LDHUD::DeliveryName(W.View().Hosts[1].Mode);
+            for(const LDBuildRing::FBatch& Batch:W.View().Batches)
+            {
+                for(const LDBuildRing::FOption& Option:Batch.Options)
+                {
+                    for(const LDRecipeView::FEntry& Recipe:W.View().Recipes)
+                    {
+                        if(Recipe.Cards.Num()!=2||(!Recipe.Place.IsEmpty()&&Recipe.Place!=Delivery)){continue;}
+                        const int32 Own=Recipe.Cards[0].Card==Option.Id?0:Recipe.Cards[1].Card==Option.Id?1:INDEX_NONE;
+                        if(Own==INDEX_NONE||Recipe.Cards[1-Own].Element!=ELDDemoElement::None){continue;}
+                        ELDGrowthReason Refused=ELDGrowthReason::None;
+                        Owner.SubmitDevTest(ELDDevTestOp::InstallCard,0,Refused,Recipe.Cards[1-Own].Card,0,0);
+                        return;
+                    }
+                }
+            }
+        };
+        for(const bool bDrag:{false,true})
+        {
+            FShot& Offer=Plan.AddDefaulted_GetRef();Offer.Name=bDrag?TEXT("Join_OfferDrag_1920x1080.png"):TEXT("Join_Offer_1920x1080.png");
+            Offer.Setup=[bDrag](ALDPlayerController&,ULDWorkshop& W)
+            {
+                for(int32 Batch=0;Batch<W.View().Batches.Num();++Batch)
+                {
+                    const auto& Options=W.View().Batches[Batch].Options;
+                    const int32 At=Options.IndexOfByPredicate([](const LDBuildRing::FOption& Each){return !Each.Joins.IsEmpty();});
+                    if(At==INDEX_NONE){continue;}
+                    const int32 Host=Options[At].Joins[0].Host;
+                    W.ExpandBatch(Batch,true);
+                    if(bDrag){W.PinDrag(Batch,At,Host);}
+                    else{W.PinHover(EHit::Option,Batch,At);}
+                    return;
+                }
+            };
+        }
     }
 };
 

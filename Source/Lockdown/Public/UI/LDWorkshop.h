@@ -145,6 +145,8 @@ public:
     void ExpandBatch(int32 ShownIndex,bool bOpen);
     // Probes: show the drag of an option onto a row as it would be mid-drag (ShownIndex INDEX_NONE releases it).
     void PinDrag(int32 ShownIndex,int32 Option,int32 OverHost);
+    // The same for a library card (an invalid Index releases it).
+    void PinDragHand(int32 Index,int32 OverHost);
     // Probes and tests: show the hover's equations as if Alt were held.
     void PinFormula(bool bHeld){bPinnedFormula=bHeld;}
     const LDBuildRing::FView& View() const {return Ring;}
@@ -400,6 +402,14 @@ private:
     bool bDragFromRow=false;
     FHit DraggedOption;
     int32 PinnedOver=INDEX_NONE;
+    // The row under the held card (a probe's pin first), INDEX_NONE over none.
+    int32 HeldOver() const;
+    // The recipes the held card (dragged or picked up), else the hovered offered, library or shelf card, would complete.
+    const TArray<LDRecipeView::FJoin>* ShownJoins(bool& bOutHeld) const;
+    // The row the held card completes a recipe on right now, and since when.
+    int32 JoinOver=INDEX_NONE;
+    double JoinOverAt=-1.;
+    void TrackJoin();
     void BeginDrag();
     void DropAt(const FHit& Target);
     // The rows a held card or option can go on (bit per host index), and the one it would go on by a click.
@@ -550,6 +560,11 @@ private:
     // The row's gold edge (drawn once round while the recipe is new) and the lightning between each recipe's shown cards.
     void PaintRecipeEdge(LDRingPaint::FPainter& P,int32 Host) const;
     void PaintRecipeLinks(LDRingPaint::FPainter& P) const;
+    // A card that completes a recipe with the installed ones: a light runs round its gold edge and the recipe's picture sits on
+    // Badge.
+    void PaintJoinMark(LDRingPaint::FPainter& P,const FBox2D& Box,const FBox2D& Badge,float Radius,const TArray<LDRecipeView::FJoin>& Joins) const;
+    // The installed cards it goes with light up; over the right row, lightning runs to them from the held card at From.
+    void PaintJoins(LDRingPaint::FPainter& P,FVector2D From) const;
     void PaintRecipes(LDRingPaint::FPainter& P) const;
     // The recipe picked on the 配方 tab: its cards are marked in the library, the shop, the offers and the rows.
     FName MarkedRecipe;

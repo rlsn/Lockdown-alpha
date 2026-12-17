@@ -34,6 +34,37 @@ bool FLDRecipeViewFormedTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDRecipeViewJoinTest,"Lockdown.Rules.RecipeView.Join",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDRecipeViewJoinTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    const auto Join=[&Content](const TArray<FName>& Held,FName Card,ELDDemoTargetMode Delivery,const TArray<ELDDemoElement>& Choices)
+    {
+        TArray<LDRecipeView::FFace> Faces;for(const FName Each:Held){Faces.Add({Each,FString()});}
+        return LDRecipeView::JoinSkill(Content,Delivery,Held,TArray<ELDDemoElement>(),Faces,Card,Choices);
+    };
+    const FName Hook(TEXT("build_hook")),Heavy(TEXT("build_heavy")),Guard(TEXT("build_guard"));
+    const TArray<ELDDemoElement> None;
+    const auto Armor=Join({Hook,Heavy},Guard,ELDDemoTargetMode::Unit,None);
+    TestTrue(TEXT("The card names the recipe and the installed card it goes with"),Armor.Num()==1&&Armor[0].Recipe.Id==TEXT("recipe_heavy_armor")
+        &&Armor[0].Recipe.Cards==TArray<int32>({1})&&!Armor[0].Recipe.Effect.IsEmpty());
+    TestEqual(TEXT("A second copy goes with the first"),Join({Heavy},Heavy,ELDDemoTargetMode::DirectionProjectile,None).Num(),1);
+    TestTrue(TEXT("Not on a delivery the recipe does not take"),Join({Heavy},Heavy,ELDDemoTargetMode::Unit,None).IsEmpty());
+    TestTrue(TEXT("Nothing installed: nothing to go with"),Join(TArray<FName>(),Guard,ELDDemoTargetMode::Unit,None).IsEmpty());
+    TestTrue(TEXT("A recipe already complete is no news"),Join({Heavy,Guard},Guard,ELDDemoTargetMode::Unit,None).IsEmpty());
+    const auto Hole=Join({FName(TEXT("build_gravity"))},TEXT("build_ice"),ELDDemoTargetMode::Unit,{ELDDemoElement::Fire,ELDDemoElement::Water});
+    TestTrue(TEXT("Each element says which recipe it makes"),Hole.Num()==2&&Hole[0].Recipe.Id==TEXT("recipe_black_hole")&&Hole[0].Element==ELDDemoElement::Fire
+        &&Hole[1].Recipe.Id==TEXT("recipe_whirlpool")&&Hole[1].Element==ELDDemoElement::Water);
+    FLDProgressionView View;View.bValid=true;
+    auto& Wire=View.Cards.AddDefaulted_GetRef();Wire.Serial=1;Wire.DefinitionId=TEXT("card_live_wire");Wire.Target.Kind=ELDCardTargetKind::Body;
+    const TArray<LDRecipeView::FFace> Body{{TEXT("card_live_wire"),FString()}};
+    const auto Ball=LDRecipeView::JoinBody(Content,View,Body,TEXT("card_spiky_hide"));
+    TestTrue(TEXT("The body's pair too"),Ball.Num()==1&&Ball[0].Recipe.Id==TEXT("recipe_thorn_ball")&&Ball[0].Recipe.Cards==TArray<int32>({0}));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDRecipeViewBookTest,"Lockdown.Rules.RecipeView.Book",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDRecipeViewBookTest::RunTest(const FString& Parameters)
 {
