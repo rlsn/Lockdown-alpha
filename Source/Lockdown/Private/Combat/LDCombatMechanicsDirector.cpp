@@ -400,6 +400,7 @@ int64 ALDCombatDirector::NextMechanicsDueMs(int64 NowMs) const
         Consider(Zone.EndMs);
     }
     for (const FLDCombatFling& Fling : Flings) { Consider(Fling.AtMs); }
+    for (const FLDCombatSecondBurst& Burst : SecondBursts) { Consider(Burst.AtMs); }
     for (const auto& Ground : GroundEffects) { Consider(Ground.ReadyAtMs); if (Ground.bTrap) { Consider(Ground.ExpiresAtMs); } }
     Consider(NextElementsDueMs(NowMs));
     Consider(NextPropDueMs(NowMs));

@@ -44,7 +44,8 @@ bool ALDCombatDirector::QueueDerived(const TSharedPtr<FLDCombatCastLedger>& Ledg
     Hit.HitId=FGuid::NewGuid();
     Hit.Target=Target;
     Hit.bDerived=true;
-    Hit.bCreationContact=Kind==ELDDemoEffectOp::Tape || Kind==ELDDemoEffectOp::LinkLine || Kind==ELDDemoEffectOp::CreationBurst;
+    Hit.bCreationContact=Kind==ELDDemoEffectOp::Tape || Kind==ELDDemoEffectOp::LinkLine || Kind==ELDDemoEffectOp::CreationBurst
+        || Kind==ELDDemoEffectOp::BurstAgain;
     Hit.ChainDepth=uint8(FMath::Min<int32>(int32(Hit.ChainDepth)+1,255));
     // A share stays a delivery share; a scale above the whole payload (a stored shield's burst) multiplies the package.
     if (ScaleBp<=10000) { Hit.DeliveryScaleBp=Share(Hit.DeliveryScaleBp,ScaleBp); }
@@ -286,14 +287,18 @@ bool ALDCombatDirector::CreationEnded(const FLDCombatHit& Payload, const FVector
     }
     Near.Sort([](const TPair<double,FLDCombatBodyRef>& A, const TPair<double,FLDCombatBodyRef>& B) { return A.Key<B.Key; });
     int32 Shards=0;
+    FLDCombatBodyRef Carrier;
     for (const TPair<double,FLDCombatBodyRef>& Row : Near)
     {
         if (Shards>=FMath::Max(Burst->Count,1)) { break; }
-        Shards+=QueueDerived(Ledger,ELDDemoEffectOp::CreationBurst,Row.Value,Burst->RatioBp,Centre) ? 1 : 0;
+        if (!QueueDerived(Ledger,ELDDemoEffectOp::CreationBurst,Row.Value,Burst->RatioBp,Centre)) { continue; }
+        ++Shards;
+        // burst_again jumps to the nearest struck body, another one than the creation rode when there is one.
+        if (!Carrier.Victim.EntityId.IsValid() || Carrier==Ledger->AttachTo) { Carrier=Row.Value; }
     }
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_CREATION_BURST owner=%s via=%s at=%s shards=%d"),*LDLog::Id(Payload.SourceEntity),
         *LDLog::Source(Payload.Source),*Centre.ToCompactString(),Shards);
-    return true;
+    return Shards==0 || QueueSecondBurst(Payload,Carrier,Error);
 }
 
 void ALDCombatDirector::WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs, int64 DamageP2)
@@ -352,6 +357,9 @@ void ALDCombatDirector::SettleTabs(const FLDCombatHit& Hit, FLDBodyCombatState& 
         Target.Tabs.RemoveAt(Index);
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TAB_SETTLE t=%lld src=%s victim=%s"),NowMs,*LDLog::Id(Hit.SourceEntity),
             *LDLog::Id(Target.Victim.EntityId));
+        FString HealError;
+        if (!HealSettledTab(Settle,HealError))
+        { UE_LOG(LogLDCombat,Error,TEXT("LD_COMBAT_TAB_HEAL_FAILED t=%lld error=%s"),NowMs,*HealError); }
         PendingHits.Add(MoveTemp(Settle));
     }
     ++Target.StateRevision;
@@ -418,6 +426,7 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
                 FLDCombatHit Settle=*Tab.Withheld;
                 Settle.HitId=FGuid::NewGuid();
                 Settle.Target={Target.Victim,Target.Identity};
+                if (!Target.bPendingDeath && !HealSettledTab(Settle,Error)) { return false; }
                 PendingHits.Add(MoveTemp(Settle));
             }
             Target.Tabs.RemoveAt(Index);
@@ -425,6 +434,7 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
         }
         if (bChanged) { ++Target.StateRevision; }
     }
+    if (!SettleSecondBursts(NowMs,Error)) { return false; }
     // Slingshot: a pulled body is flung on the way it was pulled (its caster's facing when the pull carried no heading).
     for (int32 Index=Flings.Num()-1; Index>=0; --Index)
     {

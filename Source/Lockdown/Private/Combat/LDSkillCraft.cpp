@@ -857,6 +857,16 @@ const FLDDemoRecipeDefinition* LDSkillCraft::MatchBodyRecipe(TConstArrayView<FLD
     return Best;
 }
 
+void LDSkillCraft::MatchBodyRecipes(TConstArrayView<FLDDemoRecipeDefinition> Recipes, TConstArrayView<FName> Installed,
+    TConstArrayView<ELDDemoElement> Elements, TArray<const FLDDemoRecipeDefinition*>& Out)
+{
+    Out.Reset();
+    for (const FLDDemoRecipeDefinition& Recipe : Recipes)
+    {
+        if (Recipe.bBody && BodyRecipeMissing(Recipe,Installed,Elements)==0) { Out.Add(&Recipe); }
+    }
+}
+
 int32 LDSkillCraft::BodyRecipeMissing(const FLDDemoRecipeDefinition& Recipe, TConstArrayView<FName> Installed,
     TConstArrayView<ELDDemoElement> Elements)
 {
@@ -869,10 +879,11 @@ int32 LDSkillCraft::BodyRecipeMissing(const FLDDemoRecipeDefinition& Recipe, TCo
     return Missing;
 }
 
-const FLDDemoRecipeDefinition* LDSkillCraft::BodyRecipe(const FLDAttributeProjection& Projection,
-    const FLDDemoContentDefinitions& Content, uint8* OutLevel)
+void LDSkillCraft::BodyRecipes(const FLDAttributeProjection& Projection, const FLDDemoContentDefinitions& Content,
+    TArray<const FLDDemoRecipeDefinition*>& Out, uint8* OutLevel)
 {
-    if (!Content.Recipes.ContainsByPredicate([](const FLDDemoRecipeDefinition& Recipe) { return Recipe.bBody; })) { return nullptr; }
+    Out.Reset();
+    if (!Content.Recipes.ContainsByPredicate([](const FLDDemoRecipeDefinition& Recipe) { return Recipe.bBody; })) { return; }
     TArray<FName, TInlineAllocator<16>> Ids;
     TArray<ELDDemoElement, TInlineAllocator<16>> Elements;
     uint8 Level=MAX_uint8;
@@ -883,10 +894,9 @@ const FLDDemoRecipeDefinition* LDSkillCraft::BodyRecipe(const FLDAttributeProjec
         Elements.Add(Term.Element);
         Level=FMath::Min(Level,Term.Level);
     }
-    if (Ids.Num()<2) { return nullptr; }
-    const FLDDemoRecipeDefinition* Recipe=MatchBodyRecipe(Content.Recipes,Ids,Elements);
-    if (Recipe && OutLevel) { *OutLevel=Level; }
-    return Recipe;
+    if (Ids.Num()<2) { return; }
+    MatchBodyRecipes(Content.Recipes,Ids,Elements,Out);
+    if (!Out.IsEmpty() && OutLevel) { *OutLevel=Level; }
 }
 
 bool LDSkillCraft::RecipeRowActs(ELDDemoTargetMode Delivery, const FLDDemoEffectDefinition& Row)
@@ -1385,6 +1395,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 break;
             case ELDDemoEffectOp::Leap: case ELDDemoEffectOp::Tether:
                 Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
+                if (Op==ELDDemoEffectOp::Tether) { Into.Count=FMath::Max(Into.Count,Effect.Count); }
                 break;
             case ELDDemoEffectOp::CreationBurst:
                 // Copies add their shards.
@@ -1395,6 +1406,8 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 // Copies add their share (the cap of a stored burst too).
                 bFits=AddInto(Into.RatioBp,Effect.RatioBp) && AddInto(Into.MultiplierBp,Effect.MultiplierBp)
                     && AddInto(Into.SecondaryRatioBp,Effect.SecondaryRatioBp);
+                // A tab stays open as long as its longest row.
+                if (Op==ELDDemoEffectOp::Tab) { Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs); }
                 if (bFits && Op==ELDDemoEffectOp::ShieldStore)
                 {
                     bFits=AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp) && AddInto(Into.ResistRatioBp,Effect.ResistRatioBp);

@@ -59,7 +59,9 @@ TArray<LDRecipeView::FFormed> LDRecipeView::OnBody(const FLDDemoContentDefinitio
         if(Owned.Target.Kind==ELDCardTargetKind::Body){Cards.Add(Owned.DefinitionId);Elements.Add(Owned.Target.Element);}
     }
     TArray<FFormed> Out;
-    if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchBodyRecipe(Content.Recipes,Cards,Elements)){Out.Add(RecipeFormed(Content,*Recipe,Faces));}
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    LDSkillCraft::MatchBodyRecipes(Content.Recipes,Cards,Elements,Completed);
+    for(const FLDDemoRecipeDefinition* Recipe:Completed){Out.Add(RecipeFormed(Content,*Recipe,Faces));}
     return Out;
 }
 
@@ -102,11 +104,15 @@ TArray<LDRecipeView::FJoin> LDRecipeView::JoinBody(const FLDDemoContentDefinitio
     {
         if(Owned.Target.Kind==ELDCardTargetKind::Body){Cards.Add(Owned.DefinitionId);Elements.Add(Owned.Target.Element);}
     }
-    const FLDDemoRecipeDefinition* Was=LDSkillCraft::MatchBodyRecipe(Content.Recipes,Cards,Elements);
+    TArray<const FLDDemoRecipeDefinition*> Was,Then;
+    LDSkillCraft::MatchBodyRecipes(Content.Recipes,Cards,Elements,Was);
     Cards.Add(Card);Elements.Add(ELDDemoElement::None);
     TArray<FJoin> Out;
-    const FLDDemoRecipeDefinition* Then=LDSkillCraft::MatchBodyRecipe(Content.Recipes,Cards,Elements);
-    if(Then&&Then!=Was){Out.AddDefaulted_GetRef().Recipe=RecipeFormed(Content,*Then,Faces);}
+    LDSkillCraft::MatchBodyRecipes(Content.Recipes,Cards,Elements,Then);
+    for(const FLDDemoRecipeDefinition* Recipe:Then)
+    {
+        if(!Was.Contains(Recipe)){Out.AddDefaulted_GetRef().Recipe=RecipeFormed(Content,*Recipe,Faces);}
+    }
     return Out;
 }
 

@@ -312,13 +312,16 @@ namespace LDSkillCraft
     // earlier row. Skill deliveries never match a body row (MatchRecipe, RecipeMissing). Null without a match.
     LOCKDOWN_API const FLDDemoRecipeDefinition* MatchBodyRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
         TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements = {});
+    // Every body row the cards Installed complete, in table order: independent body recipes all stand, like a skill's.
+    LOCKDOWN_API void MatchBodyRecipes(TConstArrayView<FLDDemoRecipeDefinition> Recipes, TConstArrayView<FName> Installed,
+        TConstArrayView<ELDDemoElement> Elements, TArray<const FLDDemoRecipeDefinition*>& Out);
     // How many copies the body cards Installed still lack of the body Recipe; INDEX_NONE for a skill recipe.
     LOCKDOWN_API int32 BodyRecipeMissing(const FLDDemoRecipeDefinition& Recipe, TConstArrayView<FName> Installed,
         TConstArrayView<ELDDemoElement> Elements = {});
-    // The body recipe the cards Projection installs on the body complete (MatchBodyRecipe by serial). OutLevel: their lowest
-    // level. Its rows (RecipeRows) act as one more body card's (LDCombatSourceRules::CollectCardEffects).
-    LOCKDOWN_API const FLDDemoRecipeDefinition* BodyRecipe(const FLDAttributeProjection& Projection,
-        const FLDDemoContentDefinitions& Content, uint8* OutLevel = nullptr);
+    // The body recipes the cards Projection installs on the body complete (MatchBodyRecipes by serial). OutLevel: their lowest
+    // level. Each one's rows (RecipeRows) act as one more body card's (LDCombatSourceRules::CollectCardEffects).
+    LOCKDOWN_API void BodyRecipes(const FLDAttributeProjection& Projection, const FLDDemoContentDefinitions& Content,
+        TArray<const FLDDemoRecipeDefinition*>& Out, uint8* OutLevel = nullptr);
 
     // Whether one recipe row does something on a skill of Delivery: a payload only where the delivery delivers it (a row it
     // cannot deliver stays inert, it never refuses a card); a modifier always.

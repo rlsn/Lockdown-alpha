@@ -71,6 +71,8 @@ struct FLDCombatCastLedger
     TArray<FLDCombatBodyRef> ControlStruck;
     // tether: the release already tied its first body.
     bool bTethered=false;
+    // The bodies it tied so far (tether count).
+    int32 Ties=0;
     // swap: the release already traded places (with a body or one of its owner's bags).
     bool bSwapped=false;
     int64 PaidMomentumP2=0;
@@ -562,6 +564,10 @@ struct FLDBodyCombatState
     // FlopStunMs on an attacker within FlopReachCm).
     int64 FlopUntilMs=0, FlopMomentumP2=0, FlopStunMs=0;
     double FlopReachCm=0;
+    // stance_burst: the row and host of the release whose stance stands until StanceBurstUntilMs; the first voided blow spends it.
+    TOptional<FLDPassiveEffectRef> StanceBurst;
+    FLDCombatSourceRef StanceBurstHost;
+    int64 StanceBurstUntilMs=0;
     // Phase 2E 回春 (heal first_ratio/window): the rest of the release's heal, granted at MendUntilMs unless a direct hit from
     // another contender lands first (BreakMend).
     int64 MendRestP2=0, MendUntilMs=0;
@@ -932,6 +938,8 @@ struct FLDCombatHit
     int32 KnockbackRebounds=0;
     // 弹球机: the push already took the hotspot's rebound and transfer terms (its later legs keep what is left of them).
     bool bPinball=false;
+    // body_rebound: the push already took its holder's rebound (its later legs keep what is left of it).
+    bool bBodyRebound=false;
     // projectile_pierce on a pushing skill: the knocked body passes through KnockbackPierce more bodies it runs into, each
     // settled by the release's payload at KnockbackPierceBp.
     int32 KnockbackPierce=0;
@@ -941,6 +949,7 @@ struct FLDCombatHit
     // tether: the first body the release strikes is tied to its caster (FLDCombatTether).
     int64 TetherMs=0;
     double TetherLengthCm=0, TetherBreakCm=0;
+    int32 TetherCount=1;
     // bleed: the damage (base + the caster's AD share, snapshotted) the struck body bleeds over BleedTicks.
     int64 BleedBaseP2=0, BleedADRatioBp=0, BleedIntervalMs=0;
     int32 BleedTicks=0;
@@ -1386,6 +1395,8 @@ struct FLDCombatTether
     // the caster (rule 2: settling on the bodies it runs into); the caster is not dragged.
     FGuid BagKey;
     int64 EndMs=0, NextPullMs=0;
+    // leash_haste: when the caster's next hit on the target cuts cooldowns again.
+    int64 NextHasteMs=0;
     double LengthCm=0, BreakCm=0;
     // 连体婴: the hotspot's tie holds for its whole time (no break length, control or knockback ends it; a death, the rest
     // space or a suspended body does). It is a continuous rope (ReelTether), never the pulsed drags of a card's tie. Once it
@@ -2499,6 +2510,28 @@ private:
         FName Card, int64 NowMs, FString& Error);
     void GuardReboundRefund(FLDBodyCombatState& Holder, const FLDDemoEffectDefinition& Rebound, const FLDCombatSourceRef& Host,
         FName Card, int64 NowMs);
+    // ---- Recipe-only effects (LDCombatRecipes.cpp).
+    // Returns RatioBp of the Host skill's remaining cooldown to Holder; the slot's shortest reuse still holds.
+    void RefundHostCooldown(FLDBodyCombatState& Holder, const FLDCombatSourceRef& Host, int64 RatioBp, FName Card, int64 NowMs,
+        const TCHAR* Reason);
+    // leash_haste: Source's direct hit on a body it has tied cuts its other skills.
+    bool OnLeashedHit(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
+    // catch_refund: a returned Flight ended At; its thrower standing there catches it (once per release).
+    bool CatchReturnedFlight(const FLDCombatProjectile& Flight, const FVector& At, int64 NowMs, FString& Error);
+    // tab_heal: a settling tab heals its holder for a share of its recorded damage.
+    bool HealSettledTab(const FLDCombatHit& Settle, FString& Error);
+    // juggle_refund: another skill landed the follow-up of From's juggle.
+    bool RefundJuggle(FLDBodyCombatState& Source, FName From, int64 NowMs, FString& Error);
+    // stance_burst: armed by the release that opened the stance, spent by the first blow it voids.
+    bool ArmStanceBurst(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs, FString& Error);
+    bool BurstStance(FLDBodyCombatState& Body, int64 NowMs, FString& Error);
+    // burst_again: a creation_burst sticks to Carrier and bursts around it later, once per release.
+    bool QueueSecondBurst(const FLDCombatHit& Payload, const FLDCombatBodyRef& Carrier, FString& Error);
+    bool SettleSecondBursts(int64 NowMs, FString& Error);
+    // body_rebound: Push (Holder's, on Victim) turns back off walls.
+    bool TakeBodyRebound(const FLDBodyCombatState& Holder, const FLDBodyCombatState& Victim, FLDCombatHit& Push, FString& Error) const;
+    // ice_dash: what an innate dash started now from Body's own ice cuts from its cooldown (0 elsewhere).
+    bool IceDashCutBp(const FLDBodyCombatState& Body, int64& OutBp, FString& Error) const;
     // 连珠炮: queues the follow-up shots of a release that compiled a barrage (ScheduleAutoRecasts) and opens its live aim.
     bool ScheduleBarrage(FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action, int64 NowMs,
         FString& Error);
@@ -2715,6 +2748,15 @@ private:
     // Slingshot: a pulled body waiting for its fling (AdvanceRoutes).
     struct FLDCombatFling { FLDCombatBodyRef Body; FLDCombatHit Push; int64 AtMs=0; };
     TArray<FLDCombatFling> Flings;
+    // burst_again: bodies carrying a second burst (SettleSecondBursts).
+    struct FLDCombatSecondBurst
+    {
+        FLDCombatBodyRef Carrier, Holder;
+        TSharedPtr<FLDCombatCastLedger> Ledger;
+        FLDPassiveEffectRef Row;
+        int64 AtMs=0;
+    };
+    TArray<FLDCombatSecondBurst> SecondBursts;
     TArray<FLDCombatLeap> Leaps;
     TArray<FLDCombatGroundEffect> GroundEffects;
     struct FLDCombatShardBurst

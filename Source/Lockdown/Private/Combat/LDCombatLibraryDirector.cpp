@@ -767,7 +767,7 @@ bool ALDCombatDirector::TryFlop(FLDBodyCombatState& Body, const FLDCombatHit& Hi
     if (Body.ReflectUntilMs>NowMs)
     {
         if (!TryStanceCounter(Body,Hit,NowMs,bVoided,Error)) { return false; }
-        if (bVoided) { return true; }
+        if (bVoided) { return BurstStance(Body,NowMs,Error); }
     }
     if (Body.FlopUntilMs<=NowMs) { return true; }
     const LDCombatSourceRules::EStanceAnswer Answer=LDCombatSourceRules::StanceAnswerOf(Hit);
@@ -781,7 +781,7 @@ bool ALDCombatDirector::TryFlop(FLDBodyCombatState& Body, const FLDCombatHit& Hi
     {
         bool bAnswered=false;
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_FLOP t=%lld body=%s by=%s punch=1"),NowMs,*LDLog::Id(Body.Victim.EntityId),*LDLog::Id(Hit.SourceEntity));
-        return TryStanceCounter(Body,Hit,NowMs,bAnswered,Error);
+        return TryStanceCounter(Body,Hit,NowMs,bAnswered,Error) && BurstStance(Body,NowMs,Error);
     }
     ShowCardFx(Body,ELDObservedBodyHitFx::CardParry);
     ALDCharacter* SelfActor=nullptr;
@@ -802,7 +802,7 @@ bool ALDCombatDirector::TryFlop(FLDBodyCombatState& Body, const FLDCombatHit& Hi
     }
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_FLOP t=%lld body=%s by=%s penalty=%d"),NowMs,*LDLog::Id(Body.Victim.EntityId),
         *LDLog::Id(Hit.SourceEntity),int32(bNear));
-    return true;
+    return BurstStance(Body,NowMs,Error);
 }
 
 bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, bool bBody,
@@ -944,8 +944,9 @@ bool ALDCombatDirector::ReturnPush(FLDBodyCombatState& Body, ALDCharacter& Actor
 
 bool ALDCombatDirector::StartTether(const FLDCombatHit& Hit, int64 NowMs)
 {
-    // One tether per caster: a new one replaces the old.
-    Tethers.RemoveAll([&Hit](const FLDCombatTether& Row) { return Row.Caster==Hit.SourceBody; });
+    // One release's ties per caster: a new release replaces the old ones; its own stand together up to Hit.TetherCount.
+    Tethers.RemoveAll([&Hit](const FLDCombatTether& Row)
+    { return Row.Caster==Hit.SourceBody && (Hit.TetherCount<=1 || Row.EffectId!=Hit.EffectId); });
     FLDCombatTether& Tie=Tethers.AddDefaulted_GetRef();
     Tie.EffectId=Hit.EffectId;
     Tie.Caster=Hit.SourceBody;

@@ -4534,8 +4534,12 @@ FString LDHUD::BodyRecipeLine(const FLDDemoContentDefinitions& Content,FName Car
     const auto Uses=[Card](const FLDDemoRecipeDefinition& Recipe)
     {return Recipe.bBody&&Recipe.Cards.ContainsByPredicate([Card](const FLDDemoRecipeCard& Row){return Row.Card==Card;});};
     if(Card.IsNone()){return FString();}
-    if(const FLDDemoRecipeDefinition* Now=LDSkillCraft::MatchBodyRecipe(Content.Recipes,Body,Elements);Now&&Uses(*Now))
-    {return TEXT("配方：")+ContentName(&Content,Now->Id);}
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    LDSkillCraft::MatchBodyRecipes(Content.Recipes,Body,Elements,Completed);
+    for(const FLDDemoRecipeDefinition* Now:Completed)
+    {
+        if(Uses(*Now)){return TEXT("配方：")+ContentName(&Content,Now->Id);}
+    }
     for(const FLDDemoRecipeDefinition& Recipe:Content.Recipes)
     {
         if(Uses(Recipe)&&LDSkillCraft::BodyRecipeMissing(Recipe,Body,Elements)==1)
@@ -5848,7 +5852,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(FString::Printf(TEXT("站在自己的造物里释放：击退、控制、范围和造物时长 +%s"),*HudPercent(N*Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::Tether:
-            Out.Lines.Add(FString::Printf(TEXT("拴住第一个命中的敌人 %s · 超过 %s 互相拉回 · 超过 %s 断开"),*HudSeconds(Effect.DurationMs),
+            Out.Lines.Add(FString::Printf(TEXT("拴住%s %s · 超过 %s 互相拉回 · 超过 %s 断开"),
+                *(Effect.Count>1?FString::Printf(TEXT("前 %d 个命中的敌人"),Effect.Count):FString(TEXT("第一个命中的敌人"))),*HudSeconds(Effect.DurationMs),
                 *Meters(Effect.DistanceCm,1),*Meters(Effect.RadiusCm,1)));
             break;
         case ELDDemoEffectOp::Tape:
@@ -5961,6 +5966,34 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::QuickWit:
             Out.Lines.Add(FString::Printf(TEXT("命中后 %s内，下一个其他技能的%s消耗 -%s（%s越高越多，到%s上限 -%s）"),*HudSeconds(Effect.DurationMs),
                 LDTerms::Momentum,*HudPercent(Effect.RatioBp),LDTerms::Haste,LDTerms::Haste,*HudPercent(Effect.SecondaryRatioBp)));
+            break;
+        // Recipe-only effects.
+        case ELDDemoEffectOp::LeashHaste:
+            Out.Lines.Add(FString::Printf(TEXT("拴住期间，你每次打中他，其他技能剩余%s -%s · 每 %s最多一次"),LDTerms::WorkshopCooldown,
+                *HudSeconds(Effect.AmountMs),*HudSeconds(Effect.IntervalMs)));
+            break;
+        case ELDDemoEffectOp::CatchRefund:
+            Out.Lines.Add(FString::Printf(TEXT("飞回来时落在你 %s内算接住：返还这个技能剩余%s的 %s · 每次释放一次"),*Meters(Effect.RadiusCm,1),
+                LDTerms::WorkshopCooldown,*HudPercent(Effect.RatioBp)));
+            break;
+        case ELDDemoEffectOp::TabHeal:
+            Out.Lines.Add(FString::Printf(TEXT("记的账兑现时，你回复账上伤害的 %s"),*HudPercent(Effect.RatioBp)));
+            break;
+        case ELDDemoEffectOp::JuggleRefund:
+            Out.Lines.Add(FString::Printf(TEXT("打飞他后换另一个技能追打命中：返还这个技能剩余%s的 %s"),LDTerms::WorkshopCooldown,*HudPercent(Effect.RatioBp)));
+            break;
+        case ELDDemoEffectOp::StanceBurst:
+            Out.Lines.Add(FString::Printf(TEXT("架招挡下第一下时：%s内的敌人被推开 %s"),*Meters(Effect.RadiusCm,1),*Meters(Effect.DistanceCm,1)));
+            break;
+        case ELDDemoEffectOp::BurstAgain:
+            Out.Lines.Add(FString::Printf(TEXT("炸开后跳到一个被炸到的敌人身上，%s后在他身边再炸：最多 %d 人 · 这招效果的 %s · 范围 %s"),*HudSeconds(Effect.DelayMs),
+                Effect.Count,*HudPercent(Effect.RatioBp),*Meters(Effect.RadiusCm,1)));
+            break;
+        case ELDDemoEffectOp::BodyRebound:
+            Out.Lines.Add(FString::Printf(TEXT("被你推开的敌人撞墙弹回：剩余距离的 %s · 最多 %d 次"),*HudPercent(Effect.RatioBp),Effect.Count));
+            break;
+        case ELDDemoEffectOp::IceDash:
+            Out.Lines.Add(FString::Printf(TEXT("站在自己的冰面上起冲刺：冲刺%s -%s"),LDTerms::WorkshopCooldown,*HudPercent(Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::DashSplit:
             Out.Lines.Add(FString::Printf(TEXT("冲刺分两段：每段 %s · 第二段要在 %s内按出"),*Meters(Effect.DistanceCm,1),*HudSeconds(Effect.DurationMs)));

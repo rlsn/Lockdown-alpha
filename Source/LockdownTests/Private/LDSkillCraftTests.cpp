@@ -2036,7 +2036,7 @@ bool FLDSkillCraftPhase4PoolTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("115 cards split 31 brains : 25 agility : 21 strength : 19 thick skin : 19 physique"),
         Definitions.Cards.Num() == 115 && Owned(ELDDemoStatId::StatBrains) == 31 && Owned(ELDDemoStatId::StatAgility) == 25
         && Owned(ELDDemoStatId::StatStrength) == 21 && Owned(ELDDemoStatId::StatThickSkin) == 19 && Owned(ELDDemoStatId::StatPhysique) == 19);
-    bGood &= TestEqual(TEXT("30 recipes plus 封街夜市, 腐骨重拳, 街头讹人 and the body recipe 滚刀刺猬"), Definitions.Recipes.Num(), 34);
+    bGood &= TestEqual(TEXT("The 34 recipes of Phase 4 plus the ten of 2026-12-18"), Definitions.Recipes.Num(), 44);
 
     const FName Ground(TEXT("craft_q_ground")), Targeted(TEXT("craft_q_targeted")), Self(TEXT("craft_q_self"));
     const FName Guard(TEXT("build_guard")), Strike(TEXT("build_shield_strike")), Leash(TEXT("build_leash")), Wall(TEXT("build_wall"));
@@ -2117,13 +2117,13 @@ bool FLDSkillCraftPhase4PoolTest::RunTest(const FString& Parameters)
         && Content->FindAbilityByName(Ground, GroundBlank, Error) && GroundBlank
         && LDSkillCraft::Legal(ELDDemoTargetMode::GroundPoint, GroundBlank->Values, MarketCards, Offending));
 
-    // 腐骨重拳: 馊掉 + 吨位碾压 on a locked skill stuns.
+    // 腐骨重拳: 馊掉 + 吨位碾压 on a locked skill breaches and jumps on (2026-12-18: no stun).
     const FLDAttributeProjection FistBuild = Projection(Targeted, {Rot, Tonnage});
     FLDCombatActiveTerms Fist;
     if (!TestTrue(TEXT("The rotten fist compiles"), Compile(Targeted, FistBuild, Fist))) { AddError(Error); return false; }
     const FLDDemoRecipeDefinition* RottenFist = LDSkillCraft::SkillRecipe(FistBuild, Targeted, Definitions, ELDDemoTargetMode::Unit);
-    bGood &= TestTrue(TEXT("馊掉 + 吨位碾压 complete 腐骨重拳, which stuns"), RottenFist && RottenFist->Id == TEXT("recipe_rotten_fist")
-        && Find(Fist.Values, ELDDemoEffectOp::Stun));
+    bGood &= TestTrue(TEXT("馊掉 + 吨位碾压 complete 腐骨重拳, which jumps on and stuns nobody"), RottenFist && RottenFist->Id == TEXT("recipe_rotten_fist")
+        && Find(Fist.Values, ELDDemoEffectOp::ChainBounce) && !Find(Fist.Values, ELDDemoEffectOp::Stun));
 
     // 沉肩闷撞 (build_no_loitering, upgraded in place): it knocks back and keeps the zone 炼狱 sets alight.
     FLDCombatActiveTerms Shouldered, Inferno;
@@ -2141,7 +2141,8 @@ bool FLDSkillCraftPhase4PoolTest::RunTest(const FString& Parameters)
 }
 
 // Phase 4 P4-A body recipes: 滚刀刺猬 (浑身带刺 + 扎手 on the body) matches only on the body and adds its thorns as one more
-// body card; no skill delivery matches a body row; every one of the 33 skill recipes still resolves from its own cards.
+// body card; no skill delivery matches a body row; several body recipes stand at once; every one of the 41 skill recipes
+// still resolves from its own cards.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftBodyRecipeTest, "Lockdown.Rules.SkillCraft.BodyRecipe",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -2155,8 +2156,8 @@ bool FLDSkillCraftBodyRecipeTest::RunTest(const FString& Parameters)
     const TArray<ELDDemoElement> Fire{ELDDemoElement::Fire, ELDDemoElement::None};
     const FLDDemoRecipeDefinition* Thorn = LDSkillCraft::MatchBodyRecipe(Definitions.Recipes, Both, Fire);
     bool bGood = TestTrue(TEXT("浑身带刺 + 扎手 on the body complete 滚刀刺猬"), Thorn && Thorn->Id == TEXT("recipe_thorn_ball") && Thorn->bBody);
-    bGood &= TestEqual(TEXT("One body recipe in the catalog"), int32(Algo::CountIf(Definitions.Recipes,
-        [](const FLDDemoRecipeDefinition& Recipe) { return Recipe.bBody; })), 1);
+    bGood &= TestEqual(TEXT("Three body recipes in the catalog"), int32(Algo::CountIf(Definitions.Recipes,
+        [](const FLDDemoRecipeDefinition& Recipe) { return Recipe.bBody; })), 3);
     bGood &= TestNull(TEXT("One of its cards completes nothing"), LDSkillCraft::MatchBodyRecipe(Definitions.Recipes, OnlySpiky));
     bGood &= TestTrue(TEXT("It is one copy short with one of its cards"), Thorn
         && LDSkillCraft::BodyRecipeMissing(*Thorn, OnlySpiky) == 1 && LDSkillCraft::BodyRecipeMissing(*Thorn, Both) == 0
@@ -2185,9 +2186,18 @@ bool FLDSkillCraftBodyRecipeTest::RunTest(const FString& Parameters)
         return Out;
     };
     const FLDAttributeProjection Held = Body({Wire, Spiky}, ELDCardTargetKind::Body);
-    const FLDDemoRecipeDefinition* Completed = LDSkillCraft::BodyRecipe(Held, Definitions);
-    bGood &= TestTrue(TEXT("The projection's body completes 滚刀刺猬"), Completed == Thorn);
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    LDSkillCraft::BodyRecipes(Held, Definitions, Completed);
+    bGood &= TestTrue(TEXT("The projection's body completes 滚刀刺猬 alone"), Completed.Num() == 1 && Completed[0] == Thorn);
     FString Error;
+    // A second pair on the same body stands beside it: both rebounds collect.
+    const FLDAttributeProjection TwoPairs = Body({Wire, Spiky, FName(TEXT("card_third_shove")), FName(TEXT("card_head_down"))}, ELDCardTargetKind::Body);
+    LDSkillCraft::BodyRecipes(TwoPairs, Definitions, Completed);
+    TArray<FLDPassiveEffectRef> Rebounds;
+    bGood &= TestTrue(TEXT("Two body pairs complete two body recipes, each with its own row: ") + Error, Completed.Num() == 2
+        && LDCombatSourceRules::CollectCardEffects(TwoPairs, ELDDemoEffectOp::BodyRebound, Content.Get(), Rebounds, Error) && Rebounds.Num() == 2
+        && Rebounds.ContainsByPredicate([](const FLDPassiveEffectRef& Ref) { return Ref.Key == FName(TEXT("recipe_thorn_ball")); })
+        && Rebounds.ContainsByPredicate([](const FLDPassiveEffectRef& Ref) { return Ref.Key == FName(TEXT("recipe_get_lost")); }));
     TArray<FLDPassiveEffectRef> Thorns, Alone;
     if (!TestTrue(TEXT("The thorn rows collect: ") + Error,
         LDCombatSourceRules::CollectCardEffects(Held, ELDDemoEffectOp::Thorns, Content.Get(), Thorns, Error)
@@ -2199,7 +2209,7 @@ bool FLDSkillCraftBodyRecipeTest::RunTest(const FString& Parameters)
     bGood &= TestFalse(TEXT("扎手 alone completes nothing"), Alone.ContainsByPredicate([](const FLDPassiveEffectRef& Ref)
         { return Ref.Key == FName(TEXT("recipe_thorn_ball")); }));
 
-    // The 33 skill recipes are untouched: each resolves from its own cards on a delivery it names that fits them all.
+    // The skill recipes: each resolves from its own cards on a delivery it names that fits them all.
     int32 Skill = 0;
     for (const FLDDemoRecipeDefinition& Recipe : Definitions.Recipes)
     {
@@ -2226,7 +2236,7 @@ bool FLDSkillCraftBodyRecipeTest::RunTest(const FString& Parameters)
         }
         bGood &= TestTrue(FString::Printf(TEXT("%s still resolves from its own cards"), *Recipe.Id), bResolved);
     }
-    bGood &= TestEqual(TEXT("33 skill recipes"), Skill, 33);
+    bGood &= TestEqual(TEXT("41 skill recipes"), Skill, 41);
     return bGood;
 }
 

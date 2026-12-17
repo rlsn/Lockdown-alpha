@@ -222,10 +222,17 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     {
         if (Hit.TetherMs>0 && (!Hit.CastLedger || !Hit.CastLedger->bTethered))
         {
-            if (Hit.CastLedger) { Hit.CastLedger->bTethered=true; }
-            StartTether(Hit,NowMs);
+            // A release that ties several bodies ties each once.
+            const bool bTied=Hit.TetherCount>1 && Tethers.ContainsByPredicate([&Hit](const FLDCombatTether& Row)
+            { return Row.Caster==Hit.SourceBody && Row.EffectId==Hit.EffectId && Row.Target==Hit.Target; });
+            if (!bTied)
+            {
+                if (Hit.CastLedger) { Hit.CastLedger->bTethered=++Hit.CastLedger->Ties>=Hit.TetherCount; }
+                StartTether(Hit,NowMs);
+            }
         }
     }
+    if (Source && !bProtected && !OnLeashedHit(*Source,Hit,NowMs,Error)) { return false; }
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
@@ -297,6 +304,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
                 Hit.JuggleCarryLiftMs=Body->JuggleLiftMs;
             }
             LedgerCardTriggered(*Source,Body->JuggleCard);
+            if (!RefundJuggle(*Source,Body->JuggleFrom,NowMs,Error)) { return false; }
             Body->JuggleHolder.Invalidate();
             Body->JuggleUntilMs=0;
             // The chase ring the follow-up waited for shatters (its worn ring goes with the mark).
@@ -1300,6 +1308,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
 #endif
         if (ClearFraction<1 || bReachesRange)
         {
+            if (ClearFraction>=1 && Projectile.bReturned && !CatchReturnedFlight(Projectile,Stop,NowMs,Error)) { return false; }
             Finished.Add(Index);
             continue;
         }

@@ -28,6 +28,8 @@
 // copy's trigger fires once.
 namespace LDCombatCardsDetail
 {
+    bool WiderCm(const FLDDemoRational& A, const FLDDemoRational& B)
+    { return double(A.Numerator)/double(FMath::Max<int64>(A.Denominator,1))>double(B.Numerator)/double(FMath::Max<int64>(B.Denominator,1)); }
     // floor(Value x Bp / 10000) for nonnegative inputs, without overflow for any P2 or ms value.
     int64 Share(int64 Value, int64 Bp)
     {
@@ -192,9 +194,9 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
     };
     TArray<TPair<FCopyKey,int32>, TInlineAllocator<16>> CopiesSeen;
     TArray<TPair<FName,TArray<const FLDDemoRecipeDefinition*>>, TInlineAllocator<4>> HostRecipes;
-    // Phase 4 P4-A: the body's completed body recipe, read once (its copies count whole like a skill recipe's).
+    // Phase 4 P4-A: the body's completed body recipes, read once (their copies count whole like a skill recipe's).
     bool bBodyRecipeRead=false;
-    const FLDDemoRecipeDefinition* HeldBodyRecipe=nullptr;
+    TArray<const FLDDemoRecipeDefinition*> HeldBodyRecipes;
     const auto CopyBpOf=[&](const FLDInstalledCardTerm& Term)
     {
         const FCopyKey Key{Term.TargetKind,Term.TargetKind==ELDCardTargetKind::Skill ? Term.Active : NAME_None,Term.CardId};
@@ -220,8 +222,8 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
         }
         else if (Term.TargetKind==ELDCardTargetKind::Body)
         {
-            if (!bBodyRecipeRead) { HeldBodyRecipe=LDSkillCraft::BodyRecipe(Projection,Content->Get()); bBodyRecipeRead=true; }
-            RecipeCopies=LDSkillCraft::RecipeCopiesOf(HeldBodyRecipe,Term.CardId);
+            if (!bBodyRecipeRead) { LDSkillCraft::BodyRecipes(Projection,Content->Get(),HeldBodyRecipes); bBodyRecipeRead=true; }
+            RecipeCopies=LDSkillCraft::RecipesCopiesOf(HeldBodyRecipes,Term.CardId);
         }
         return LDSkillCraft::CopyShareBp(Index,RecipeCopies,Parameters.Cards.DuplicateCopyShareBp);
     };
@@ -301,10 +303,12 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
             }
         }
     }
-    // Phase 4 P4-A: a completed body recipe's rows of Op, once, as one more body card (LDSkillCraft::BodyRecipe); Key and
+    // Phase 4 P4-A: each completed body recipe's rows of Op, once, as one more body card (LDSkillCraft::BodyRecipes); Key and
     // DefinitionId name the recipe, Serial 0.
     uint8 BodyLevel=0;
-    if (const FLDDemoRecipeDefinition* Completed=LDSkillCraft::BodyRecipe(Projection,Definitions,&BodyLevel))
+    TArray<const FLDDemoRecipeDefinition*> BodyCompleted;
+    LDSkillCraft::BodyRecipes(Projection,Definitions,BodyCompleted,&BodyLevel);
+    for (const FLDDemoRecipeDefinition* Completed : BodyCompleted)
     {
         TArray<FLDDemoEffectDefinition> Rows;
         if (LDSkillCraft::RecipeRows(*Completed,ELDDemoTargetMode::Self,Parameters.SkillGrowthPerLevelBp,BodyLevel,Rows))
@@ -1602,6 +1606,19 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         const ELDCombatElement TrailElement=Body.TrailElement==ELDCombatElement::None ? ELDCombatElement::Chill : Body.TrailElement;
         const ELDGroundStateKind TrailKind=LDCombatElements::GroundForElement(TrailElement);
         if (!Trails.IsEmpty() && !CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::DoubleStall,Stalls,Error)) { return false; }
+        // A completed recipe's row (no installed copy) widens and prolongs the card's own bands instead of laying one more.
+        for (const FLDPassiveEffectRef& Wider : TArray<FLDPassiveEffectRef>(Trails))
+        {
+            if (Wider.Serial!=0) { continue; }
+            for (FLDPassiveEffectRef& Trail : Trails)
+            {
+                if (Trail.Serial==0) { continue; }
+                if (LDCombatCardsDetail::WiderCm(Wider.Effect.RadiusCm,Trail.Effect.RadiusCm)) { Trail.Effect.RadiusCm=Wider.Effect.RadiusCm; }
+                Trail.Effect.DurationMs=FMath::Max(Trail.Effect.DurationMs,Wider.Effect.DurationMs);
+            }
+        }
+        if (Trails.ContainsByPredicate([](const FLDPassiveEffectRef& Row) { return Row.Serial!=0; }))
+        { Trails.RemoveAll([](const FLDPassiveEffectRef& Row) { return Row.Serial==0; }); }
         for (const FLDPassiveEffectRef& Trail : Trails)
         {
             const FVector Path=FVector(EndFoot.X-Dash.StartFootCm.X,EndFoot.Y-Dash.StartFootCm.Y,0);
@@ -2936,6 +2953,7 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     const FLDBodyCombatState* Holder=FindBody(Hit.SourceBody);
     const bool bHolder=Holder && !Holder->bPendingDeath && Hit.KnockbackSource.Kind!=ELDCombatSourceKind::None;
     if (!Movement || (!bHolder && !Hit.bPinball)) { return true; }
+    if (bHolder && !TakeBodyRebound(*Holder,Body,Hit,Error)) { return false; }
     // Y08 answers every knockback its holder causes.
     TArray<FLDPassiveEffectRef> Impacts;
     if (bHolder && !CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::KnockbackImpact,Impacts,Error)) { return false; }

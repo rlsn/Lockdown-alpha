@@ -401,13 +401,14 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         {
             if(Each.Target.Kind==ELDCardTargetKind::Body){Held.Add(Each.DefinitionId);Elements.Add(Each.Target.Element);}
         }
-        const FLDDemoRecipeDefinition* Was=LDSkillCraft::MatchBodyRecipe(Content->Recipes,Held,Elements);
+        TArray<const FLDDemoRecipeDefinition*> Was,Then;
+        LDSkillCraft::MatchBodyRecipes(Content->Recipes,Held,Elements,Was);
         TArray<FName> With=Held;With.Add(Id);
         Elements.Add(ELDDemoElement::None);
-        const FLDDemoRecipeDefinition* Now=LDSkillCraft::MatchBodyRecipe(Content->Recipes,With,Elements);
-        if(Now&&Now!=Was)
+        LDSkillCraft::MatchBodyRecipes(Content->Recipes,With,Elements,Then);
+        if(const auto* Now=Then.FindByPredicate([&Was](const FLDDemoRecipeDefinition* Each){return !Was.Contains(Each);}))
         {
-            const FString Name=TEXT("【")+LDHUD::ContentName(Content,Now->Id)+TEXT("】");
+            const FString Name=TEXT("【")+LDHUD::ContentName(Content,(*Now)->Id)+TEXT("】");
             Out.Kind=ERadar::Completes;
             Out.Lines={TEXT("★ 装本体配成")+Name,TEXT("★ 配成")+Name,TEXT("★ ")+Name};
             return Out;

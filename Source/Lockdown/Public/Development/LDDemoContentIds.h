@@ -112,5 +112,6 @@ enum class ELDDemoEffectOp : uint16
     ShieldStore=325, ZoneAttach=326, CreationBurst=327, ShareYield=329, LinkLine=331,
     Tab=332, BlinkBack=333, HomeTurf=334, ProjectileCarry=335, ShieldDamage=336,
     ChaseSteal=337, ElementHandoff=338, Juggle=339, BulkShove=340, HpPaidDamage=341,
-    RapidFire=342, SweetSpot=343, HeadOn=344, HpLead=345, GuardRebound=346, CrowdSurge=347, QuickWit=348
+    RapidFire=342, SweetSpot=343, HeadOn=344, HpLead=345, GuardRebound=346, CrowdSurge=347, QuickWit=348,
+    LeashHaste=349, CatchRefund=350, TabHeal=351, JuggleRefund=352, StanceBurst=353, BurstAgain=354, BodyRebound=355, IceDash=356
 };

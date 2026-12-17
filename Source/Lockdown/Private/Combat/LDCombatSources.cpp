@@ -743,6 +743,9 @@ bool ALDCombatDirector::AbilityCooldownMs(const FLDDemoContentSnapshot& Content,
     {
         if (Life && Life->HasDaily(ELDDailyModifier::Bumper))
         { Out=LDPacing::CutCooldownMs(Out,Params.Daily.BumperDashCooldownCutBp); }
+        int64 IceCutBp=0;
+        if (!IceDashCutBp(Body,IceCutBp,Error)) { return false; }
+        if (IceCutBp>0) { Out=LDPacing::CutCooldownMs(Out,IceCutBp); }
     }
     else
     {

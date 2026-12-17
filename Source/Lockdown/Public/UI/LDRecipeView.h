@@ -28,7 +28,7 @@ namespace LDRecipeView
     // the most copies first, as LDHUD::RecipeNames orders their names.
     LOCKDOWN_API TArray<FFormed> OnSkill(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Delivery,TConstArrayView<FName> Cards,
         TConstArrayView<ELDDemoElement> Elements,TConstArrayView<FFace> Faces);
-    // The recipe the body's cards complete (LDSkillCraft::MatchBodyRecipe), none or one.
+    // Every recipe the body's cards complete (LDSkillCraft::MatchBodyRecipes).
     LOCKDOWN_API TArray<FFormed> OnBody(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,TConstArrayView<FFace> Faces);
     // How many copies of each face pay no craft_cost because a completed recipe asks for them (LDSkillCraft::RecipeWaivers).
     LOCKDOWN_API TArray<int32> Waived(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Delivery,TConstArrayView<FName> Cards,

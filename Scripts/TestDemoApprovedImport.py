@@ -154,7 +154,18 @@ RECIPE_NAMES = {
     "recipe_night_market": "封街夜市",
     "recipe_rotten_fist": "腐骨重拳",
     "recipe_shakedown": "街头讹人",
-    "recipe_thorn_ball": "滚刀刺猬"}
+    "recipe_thorn_ball": "滚刀刺猬",
+    # 2026-12-18 expansion: ten more recipes (docs/demo/CONTENT_AND_BALANCE.md).
+    "recipe_ping_pong": "乒乓",
+    "recipe_strike": "全中",
+    "recipe_matryoshka": "套娃",
+    "recipe_mountain_cow": "隔山打牛阵",
+    "recipe_double_harpoon": "连环叉",
+    "recipe_debt_collector": "讨债",
+    "recipe_pursuit": "追身",
+    "recipe_fake_fall": "假摔",
+    "recipe_get_lost": "滚远点",
+    "recipe_ice_drift": "冰上漂"}
 # Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s) before its slot's Phase 2A
 # skeleton scales it (test_all_crafted_delivery_values).
 CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 25, 5), "directional": ("DirectionProjectile", 800, r(".2"), 25, 5),
@@ -806,13 +817,30 @@ class ApprovedDemoData(unittest.TestCase):
                 self.assertEqual(len(row["cards"]), 2)
                 self.assertFalse(reworked & {entry["card"] for entry in row["cards"]})
         # Phase 4 P4-A: the physique and thick-skin pairs the approved plan names (腐骨重拳 deliberately takes 吨位碾压).
-        self.assertEqual({row["id"]: tuple(entry["card"] for entry in row["cards"]) for row in self.data["recipes"][30:]},
+        self.assertEqual({row["id"]: tuple(entry["card"] for entry in row["cards"]) for row in self.data["recipes"][30:34]},
                          {"recipe_night_market": ("build_wall", "build_shove_through"),
                           "recipe_rotten_fist": ("build_rot", "build_tonnage"),
                           "recipe_shakedown": ("build_leash", "build_guard"),
                           "recipe_thorn_ball": ("card_live_wire", "card_spiky_hide")})
-        # 滚刀刺猬 is the one body recipe (its two body cards sit on the body; LDSkillCraft::BodyRecipe).
-        self.assertEqual([row["id"] for row in self.data["recipes"] if row["delivery"] == "body"], ["recipe_thorn_ball"])
+        # The 2026-12-18 expansion, with the delivery each one needs.
+        self.assertEqual({row["id"]: (row["delivery"], tuple(entry["card"] for entry in row["cards"])) for row in self.data["recipes"][34:]},
+                         {"recipe_ping_pong": ("DirectionProjectile", ("build_boomerang", "build_bouncy")),
+                          "recipe_strike": ("DirectionProjectile", ("build_bowling", "build_bulldozer")),
+                          "recipe_matryoshka": ("GroundPoint", ("build_gift", "build_unpack")),
+                          "recipe_mountain_cow": ("any", ("build_charge", "build_ap_push")),
+                          "recipe_double_harpoon": ("DirectionProjectile", ("build_hook", "build_heavy", "build_snare")),
+                          "recipe_debt_collector": ("Unit", ("build_tab", "build_desperado")),
+                          "recipe_pursuit": ("Unit", ("build_on_my_way", "build_juggle")),
+                          "recipe_fake_fall": ("Self", ("build_flop", "build_hit_back")),
+                          "recipe_get_lost": ("body", ("card_third_shove", "card_head_down")),
+                          "recipe_ice_drift": ("body", ("card_ice_trail", "card_skate_blade"))})
+        # The expansion adds no stun of its own: 连环叉 keeps 鱼叉's crash, 碎冰 and 腐骨重拳 lost theirs.
+        effects = {row["id"]: {effect["op"] for effect in row["effects"]} for row in self.data["recipes"]}
+        self.assertFalse([identity for identity in list(effects)[34:] if "stun" in effects[identity]])
+        self.assertFalse([identity for identity in ("recipe_shatter", "recipe_rotten_fist") if "stun" in effects[identity]])
+        # The body recipes (their two body cards sit on the body; LDSkillCraft::BodyRecipes).
+        self.assertEqual([row["id"] for row in self.data["recipes"] if row["delivery"] == "body"],
+                         ["recipe_thorn_ball", "recipe_get_lost", "recipe_ice_drift"])
         self.assertGreaterEqual(len({entry["card"] for row in self.data["recipes"] for entry in row["cards"]}), 34)
         for identity, (_, form, kind) in BUILD_FRAMES.items():
             self.assertEqual((self.catalog.definition(identity)["form"], self.catalog.definition(identity)["type"]), (form, kind))

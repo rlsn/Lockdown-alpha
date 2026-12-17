@@ -745,8 +745,10 @@ private:
                 }
             }
         }
-        // A completed body recipe (P4-A) is one more body card: its operations join the index too.
-        if (const FLDDemoRecipeDefinition* BodyRow = LDSkillCraft::BodyRecipe(Out, Content))
+        // Each completed body recipe (P4-A) is one more body card: its operations join the index too.
+        TArray<const FLDDemoRecipeDefinition*> BodyCompleted;
+        LDSkillCraft::BodyRecipes(Out, Content, BodyCompleted);
+        for (const FLDDemoRecipeDefinition* BodyRow : BodyCompleted)
         {
             for (const FLDDemoEffectDefinition& Effect : BodyRow->Effects)
             {

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "folder": "Icons",
-  "provenance": "Lockdown UI icon set: 134 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons. The eight archetype icons (sticky_fists, latch_on, hands_first, pass_it_on, juggle, no_loitering, shove_through, blood_money) are composites of an existing icon and a second one as a corner badge. The six own-window status icons (control_guarded, push_resist, flop_ready, lock_free, juggled, shattered) are existing status/card icons with the backdrop re-tinted to the status colour, some with a corner badge or a strike. The 连体婴 tied status icon (tethered) is the grapple recipe icon over a blurred harmful-status backdrop. The 铁桶阵 recipe icon (bulwark) is the iron wall recipe icon with the 反弹板 build icon as a corner badge. The four Phase 4 physique / thick-skin recipe icons (night_market, rotten_fist, shakedown, thorn_ball) are composites of an existing icon (筑墙, 吨位碾压, the 擒拿 recipe, 扎手) with a second one (挤开, 馊掉, 护身, 浑身带刺) as a corner badge. The fifteen hotspot icons (icon_dm_airdrop .. icon_dm_typhoon, one per library hotspot, named icon_ + the hotspot's stable id) are the 128x128 exports of the project's hotspot icon set (Fogport-Hotspots).",
+  "provenance": "Lockdown UI icon set: 134 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons. The eight archetype icons (sticky_fists, latch_on, hands_first, pass_it_on, juggle, no_loitering, shove_through, blood_money) are composites of an existing icon and a second one as a corner badge. The six own-window status icons (control_guarded, push_resist, flop_ready, lock_free, juggled, shattered) are existing status/card icons with the backdrop re-tinted to the status colour, some with a corner badge or a strike. The 连体婴 tied status icon (tethered) is the grapple recipe icon over a blurred harmful-status backdrop. The 铁桶阵 recipe icon (bulwark) is the iron wall recipe icon with the 反弹板 build icon as a corner badge. The four Phase 4 physique / thick-skin recipe icons (night_market, rotten_fist, shakedown, thorn_ball) are composites of an existing icon (筑墙, 吨位碾压, the 擒拿 recipe, 扎手) with a second one (挤开, 馊掉, 护身, 浑身带刺) as a corner badge. The ten recipe icons of the 2026-12-18 expansion (ping_pong, strike, matryoshka, mountain_cow, double_harpoon, debt_collector, pursuit, fake_fall, get_lost, ice_drift) are composites of two existing glyphs (double_harpoon: the harpoon recipe icon twice) recoloured to the recipe orange over a drawn burst. The fifteen hotspot icons (icon_dm_airdrop .. icon_dm_typhoon, one per library hotspot, named icon_ + the hotspot's stable id) are the 128x128 exports of the project's hotspot icon set (Fogport-Hotspots).",
   "icons": [
     {
       "id": "icon_build_shield_strike",
@@ -1608,6 +1608,66 @@
     {
       "id": "icon_recipe_thorn_ball",
       "sha256": "12eebfcc96c1e3714161d3be666b8270be20604b2491d80f6228ae353a679346",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_recipe_ping_pong",
+      "sha256": "ea62b10c92359ed3614ec9a6fa783359d5433463850b4b7d4d8d83e6cd0646ad",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_recipe_strike",
+      "sha256": "b2b8ddc1b49431a517f5c21949f2f4e76b2b92ff775f6b2b52da66832bf66cd8",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_recipe_matryoshka",
+      "sha256": "ed5d63d764d62d8bab5230a81f8f9868c0239304a8036eb3632c19a5ac7ba232",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_recipe_mountain_cow",
+      "sha256": "68d8bcd45fee4a4e9612d506c1fb32ece105184d5ed4bb573a15b2292089835d",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_recipe_double_harpoon",
+      "sha256": "22030e0eac36ca968edfc767b4e2211df390c78466b9184473784352d06d10cb",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_recipe_debt_collector",
+      "sha256": "6acc8a475ba641966941f7a5e7505e76e7684861ade3382a636fc0c2d6f06254",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_recipe_pursuit",
+      "sha256": "328bb34bf847232d6cf279332e5f8e659b49755fe9a6dd4b0c87c8993792ecfd",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_recipe_fake_fall",
+      "sha256": "6501e3e62736f3c1a79360d2335221251d46099d5d7269bbc5d57a3ef054d971",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_recipe_get_lost",
+      "sha256": "f8b50128ff1696dc51aed4ebdb8985d1380cabdd7fe56c54303adb1cf3657d63",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_recipe_ice_drift",
+      "sha256": "13b482c74be3442a1314757fead7d57330dc6a142a183dc19779ff6bd05f45b8",
       "width": 128,
       "height": 128
     },

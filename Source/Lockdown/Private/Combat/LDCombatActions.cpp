@@ -2646,7 +2646,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         }
     }
     if (CastLedger->SelfYieldRoute() && !GrantYieldShare(CastLedger,10000,Now,Error)) { return false; }
-    if (!ArmBranchRelease(Body,Source,Terms,CastLedger,Error)) { return false; }
+    if (!ArmBranchRelease(Body,Source,Terms,CastLedger,Error) || !ArmStanceBurst(Body,Source,Now,Error)) { return false; }
     if (EmpowerSerial>0 && !EmpowerAfterRelease(Body,Action.EmpowerProcessor,Source,EffectId,CastLedger,Now,Error)) { return false; }
     // shield_store: a release stores a copy into the caster's live shield unless that shield already holds one, or grants its
     // configured fallback.
@@ -2853,6 +2853,7 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     if (const FLDDemoEffectDefinition* Tie=LDCA::FindEffect(Values,ELDDemoEffectOp::Tether))
     {
         Template.TetherMs=Tie->DurationMs;
+        Template.TetherCount=FMath::Max(Tie->Count,1);
         Template.TetherLengthCm=LDCA::ToDouble(Tie->DistanceCm);
         Template.TetherBreakCm=LDCA::ToDouble(Tie->RadiusCm);
     }

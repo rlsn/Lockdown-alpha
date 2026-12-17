@@ -2780,6 +2780,7 @@ craft_e_self + build_guard x2
   effect (Opcode=2,BaseP2=25340,APRatioBp=5000,ResistRatioBp=10000,DurationMs=3000)
   effect (Opcode=298,DurationMs=4000)
   effect (Opcode=301,DurationMs=4000,RatioBp=5000,Count=2)
+  effect (Opcode=325,MaxHPRatioBp=500,DurationMs=3000,RatioBp=5000,RadiusCm=(Numerator=455),MultiplierBp=15000,SecondaryRatioBp=2500)
 craft_e_self + build_guard x1 non-attack
   target ()
   cost=1750 cooldown=7770 windup=450 package=10000 dash=10000 cd=10000 area=15654 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -7735,6 +7736,7 @@ craft_q_self + build_guard x2
   effect (Opcode=2,BaseP2=25340,APRatioBp=5000,ResistRatioBp=10000,DurationMs=3000)
   effect (Opcode=298,DurationMs=4000)
   effect (Opcode=301,DurationMs=4000,RatioBp=5000,Count=2)
+  effect (Opcode=325,MaxHPRatioBp=500,DurationMs=3000,RatioBp=5000,RadiusCm=(Numerator=350),MultiplierBp=15000,SecondaryRatioBp=2500)
 craft_q_self + build_guard x1 non-attack
   target ()
   cost=1000 cooldown=4410 windup=127 package=10000 dash=10000 cd=10000 area=12042 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -12690,6 +12692,7 @@ craft_w_self + build_guard x2
   effect (Opcode=2,BaseP2=25340,APRatioBp=5000,ResistRatioBp=10000,DurationMs=3000)
   effect (Opcode=298,DurationMs=4000)
   effect (Opcode=301,DurationMs=4000,RatioBp=5000,Count=2)
+  effect (Opcode=325,MaxHPRatioBp=500,DurationMs=3000,RatioBp=5000,RadiusCm=(Numerator=350),MultiplierBp=15000,SecondaryRatioBp=2500)
 craft_w_self + build_guard x1 non-attack
   target ()
   cost=1250 cooldown=5670 windup=150 package=10000 dash=10000 cd=10000 area=12042 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0

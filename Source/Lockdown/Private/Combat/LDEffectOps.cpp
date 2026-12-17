@@ -201,6 +201,15 @@ namespace LDEffectOpsDetail
         {.Op=Op::GuardRebound, .Name=TEXT("guard_rebound"), .Flags=CardOnly|BuildModifier},
         {.Op=Op::CrowdSurge, .Name=TEXT("crowd_surge"), .Flags=CardOnly|BuildModifier},
         {.Op=Op::QuickWit, .Name=TEXT("quick_wit"), .Flags=CardOnly|BuildModifier},
+        // Recipe-only effects (LDCombatRecipes.cpp).
+        {.Op=Op::LeashHaste, .Name=TEXT("leash_haste"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::CatchRefund, .Name=TEXT("catch_refund"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::TabHeal, .Name=TEXT("tab_heal"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::JuggleRefund, .Name=TEXT("juggle_refund"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::StanceBurst, .Name=TEXT("stance_burst"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::BurstAgain, .Name=TEXT("burst_again"), .Flags=CardOnly|BuildModifier},
+        {.Op=Op::BodyRebound, .Name=TEXT("body_rebound"), .Flags=CardOnly|Body},
+        {.Op=Op::IceDash, .Name=TEXT("ice_dash"), .Flags=CardOnly|Body},
     };
 #undef M
 #undef C
@@ -506,6 +515,8 @@ namespace LDEffectOpsDetail
         {.Op=Op::Tether, .Key=TEXT("duration"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
         {.Op=Op::Tether, .Key=TEXT("length"), .Unit=Cm, .Rational=&D::DistanceCm},
         {.Op=Op::Tether, .Key=TEXT("break"), .Unit=Cm, .Rational=&D::RadiusCm},
+        // The bodies one release ties (one without it).
+        {.Op=Op::Tether, .Key=TEXT("count"), .Unit=Count, .bOptional=true, .Min=1, .Max=4, .Int=&D::Count},
         // The flight leaves as Count flights over AngleDegrees (each extra copy adds BasicCount), each with the whole payload.
         {.Op=Op::ProjectileFan, .Key=TEXT("count"), .Unit=Count, .Min=2, .Max=9, .Int=&D::Count},
         {.Op=Op::ProjectileFan, .Key=TEXT("extra"), .Unit=Count, .Min=1, .Max=4, .Int=&D::BasicCount},
@@ -639,6 +650,30 @@ namespace LDEffectOpsDetail
         {.Op=Op::QuickWit, .Key=TEXT("window"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
         {.Op=Op::QuickWit, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
         {.Op=Op::QuickWit, .Key=TEXT("max_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::SecondaryRatioBp},
+        // While the host's tether holds, each direct hit of its caster on the tied body cuts the caster's other skills by
+        // AmountMs, at most once per IntervalMs.
+        {.Op=Op::LeashHaste, .Key=TEXT("cooldown"), .Unit=PositiveSec, .Min=1, .Fixed=&D::AmountMs},
+        {.Op=Op::LeashHaste, .Key=TEXT("interval"), .Unit=PositiveSec, .Min=1, .Fixed=&D::IntervalMs},
+        // A returned flight ending within RadiusCm of its thrower returns RatioBp of the host's remaining cooldown.
+        {.Op=Op::CatchRefund, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=9999, .Fixed=&D::RatioBp},
+        {.Op=Op::CatchRefund, .Key=TEXT("radius"), .Unit=Cm, .Rational=&D::RadiusCm},
+        // A settled tab of the host heals its holder for RatioBp of the tab's damage.
+        {.Op=Op::TabHeal, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
+        // Another skill landing the host's juggle follow-up returns RatioBp of the host's remaining cooldown.
+        {.Op=Op::JuggleRefund, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=9999, .Fixed=&D::RatioBp},
+        // The first blow the host's flop or reflect stance voids pushes every enemy within RadiusCm DistanceCm away.
+        {.Op=Op::StanceBurst, .Key=TEXT("distance"), .Unit=Cm, .Rational=&D::DistanceCm},
+        {.Op=Op::StanceBurst, .Key=TEXT("radius"), .Unit=Cm, .Rational=&D::RadiusCm},
+        // The host's creation_burst sticks to a struck body and bursts around it DelayMs later, on Count bodies at RatioBp.
+        {.Op=Op::BurstAgain, .Key=TEXT("delay"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DelayMs},
+        {.Op=Op::BurstAgain, .Key=TEXT("count"), .Unit=Count, .Min=1, .Max=6, .Int=&D::Count},
+        {.Op=Op::BurstAgain, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
+        {.Op=Op::BurstAgain, .Key=TEXT("radius"), .Unit=Cm, .Rational=&D::RadiusCm},
+        // Every push its holder causes turns back off a wall at RatioBp, Count times.
+        {.Op=Op::BodyRebound, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
+        {.Op=Op::BodyRebound, .Key=TEXT("count"), .Unit=Count, .Min=1, .Max=4, .Int=&D::Count},
+        // The innate dash started on the holder's own ice takes RatioBp off its cooldown.
+        {.Op=Op::IceDash, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=9999, .Fixed=&D::RatioBp},
     };
 }
 

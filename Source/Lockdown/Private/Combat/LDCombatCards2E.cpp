@@ -428,17 +428,7 @@ bool ALDCombatDirector::GuardReboundBurst(FLDBodyCombatState& Holder, const FLDD
 void ALDCombatDirector::GuardReboundRefund(FLDBodyCombatState& Holder, const FLDDemoEffectDefinition& Rebound, const FLDCombatSourceRef& Host,
     FName Card, int64 NowMs)
 {
-    FLDCombatEntityRecord* Record=FindRecord(Holder.Victim.EntityId);
-    FLDCombatTrack* Track=Record ? Record->Tracks.FindByPredicate([&Host](const FLDCombatTrack& Row)
-    { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Host.DefinitionId; }) : nullptr;
-    const int64 Refundable=Track ? Track->ReadyAtMs-NowMs-FMath::Max<int64>(Track->LastInstallmentMs,0) : 0;
-    if (!Track || Refundable<=0 || Rebound.RatioBp<=0 || Holder.bPendingDeath) { return; }
-    // The slot's shortest reuse still holds (CutReadyAt).
-    Track->CutReadyAt(NowMs,LDCombatCards2EDetail::ShareOf(Refundable,Rebound.RatioBp));
-    MarkViewChanged(Holder.Victim.EntityId);
-    LedgerCardTriggered(Holder,Card,Host.DefinitionId);
-    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_GUARD_LAPSE_REFUND t=%lld holder=%s host=%s ready=%lld"),NowMs,*LDLog::Id(Holder.Victim.EntityId),
-        *Host.DefinitionId.ToString(),Track->ReadyAtMs);
+    RefundHostCooldown(Holder,Host,Rebound.RatioBp,Card,NowMs,TEXT("GUARD_LAPSE"));
 }
 
 bool ALDCombatDirector::ScheduleBarrage(FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action,

@@ -343,6 +343,20 @@ struct FLDBuildPrimitivesAccess
         int64 NowMs)
     { Driver.RefundReleaseCooldown(Hit, Source, Target, NowMs); }
     static bool SettleMends(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.SettleMends(NowMs, Error); }
+    // Recipe-only effects (LDCombatRecipes.cpp).
+    static bool Catch(ALDCombatDirector& Driver, const FLDCombatProjectile& Flight, const FVector& At, int64 NowMs, FString& Error)
+    { return Driver.CatchReturnedFlight(Flight, At, NowMs, Error); }
+    static bool RefundJuggle(ALDCombatDirector& Driver, FLDBodyCombatState& Source, FName From, int64 NowMs, FString& Error)
+    { return Driver.RefundJuggle(Source, From, NowMs, Error); }
+    static bool HealTab(ALDCombatDirector& Driver, const FLDCombatHit& Settle, FString& Error) { return Driver.HealSettledTab(Settle, Error); }
+    static bool ArmStance(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs, FString& Error)
+    { return Driver.ArmStanceBurst(Body, Source, NowMs, Error); }
+    static bool SecondBurst(ALDCombatDirector& Driver, const FLDCombatHit& Payload, const FLDCombatBodyRef& Carrier, FString& Error)
+    { return Driver.QueueSecondBurst(Payload, Carrier, Error); }
+    static bool BodyRebound(const ALDCombatDirector& Driver, const FLDBodyCombatState& Holder, const FLDBodyCombatState& Victim,
+        FLDCombatHit& Push, FString& Error) { return Driver.TakeBodyRebound(Holder, Victim, Push, Error); }
+    static bool IceDashCut(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, int64& OutBp, FString& Error)
+    { return Driver.IceDashCutBp(Body, OutBp, Error); }
     static bool BindGuardRebound(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FGuid& EffectId, FString& Error)
     { return Driver.BindGuardRebound(Body, Source, EffectId, Error); }
@@ -12657,14 +12671,14 @@ bool FLDSkillCraftNewRecipesTest::RunTest(const FString&)
     const FLDDemoContentDefinitions& Content = F.Catalog->Get();
     TSet<FName> Members;
     for (const FLDDemoRecipeDefinition& Recipe : Content.Recipes) { for (const FLDDemoRecipeCard& Row : Recipe.Cards) { Members.Add(Row.Card); } }
-    bool bGood = TestTrue(FString::Printf(TEXT("34 recipes over %d cards (34 or more)"), Members.Num()), Content.Recipes.Num() == 34 && Members.Num() >= 34);
+    bool bGood = TestTrue(FString::Printf(TEXT("44 recipes over %d cards (34 or more)"), Members.Num()), Content.Recipes.Num() == 44 && Members.Num() >= 34);
     struct FCase { const TCHAR* Recipe; const TCHAR* Host; const TCHAR* A; const TCHAR* B; ELDDemoEffectOp Op; bool bModifier; };
     const FCase Cases[] = {
         {TEXT("recipe_inferno"), TEXT("craft_w_ground"), TEXT("build_blaze"), TEXT("build_no_loitering"), ELDDemoEffectOp::ZoneBurn, false},
         {TEXT("recipe_steam"), TEXT("craft_q_ground"), TEXT("build_wave"), TEXT("build_long_soak"), ELDDemoEffectOp::ZoneWet, false},
         {TEXT("recipe_meteor"), TEXT("craft_q_ground"), TEXT("build_leap"), TEXT("build_ice"), ELDDemoEffectOp::Knockback, false},
         {TEXT("recipe_switcheroo"), TEXT("craft_q_targeted"), TEXT("build_swap"), TEXT("build_vanish"), ELDDemoEffectOp::Stun, false},
-        {TEXT("recipe_pickpocket"), TEXT("craft_q_targeted"), TEXT("build_drain"), TEXT("build_leash"), ELDDemoEffectOp::Slow, false},
+        {TEXT("recipe_pickpocket"), TEXT("craft_q_targeted"), TEXT("build_drain"), TEXT("build_leash"), ELDDemoEffectOp::LeashHaste, true},
         {TEXT("recipe_live_skewer"), TEXT("craft_q_directional"), TEXT("build_skewer"), TEXT("build_contagion"), ELDDemoEffectOp::Electrify, false},
         {TEXT("recipe_blood_bull"), TEXT("craft_q_directional"), TEXT("build_blood_money"), TEXT("build_let_fly"), ELDDemoEffectOp::ProjectilePierce, false},
         {TEXT("recipe_fire_and_water"), TEXT("craft_q_directional"), TEXT("build_pass_it_on"), TEXT("build_louder_blast"), ELDDemoEffectOp::ReactionMomentum, true},
@@ -12952,6 +12966,211 @@ bool FLDCards2EMendTest::RunTest(const FString&)
     if (!TestTrue(TEXT("Mends settle: ") + Error, FAccess::SettleMends(*F.Driver, 3500, Error))) { return false; }
     bGood &= TestTrue(TEXT("The unbroken rest heals at the window's end"), F.Body(Calm).Resources.HpP2 == Waited + 6500 && F.Body(Calm).MendRestP2 == 0);
     bGood &= TestEqual(TEXT("The broken rest never comes"), Body.MendRestP2, int64(0));
+    return bGood;
+}
+
+// The recipe-only effects of the 2026-12-18 expansion (LDCombatRecipes.cpp), each on the real director.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDRecipeEffectsTest, "Lockdown.Rules.Combat.RecipeEffects",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDRecipeEffectsTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    const FName Host(CardHost);
+    bool bGood = true;
+    FString Error;
+    const auto SkillHit = [](const FLDCombatBodyRef& From, const FLDCombatBodyRef& To, const TCHAR* Active)
+    {
+        FLDCombatHit Hit = FFixture::Hit(From, To, 100);
+        Hit.Source = SourceOf(ELDCombatSourceKind::Learned, Active);
+        Hit.HitClass = ELDCombatHitClass::Ability;
+        Hit.bDirectAbilityDamage = true;
+        return Hit;
+    };
+    const auto LedgerOf = [](const FLDCombatBodyRef& Caster, const TCHAR* Active)
+    {
+        const TSharedPtr<FLDCombatCastLedger> Ledger = MakeShared<FLDCombatCastLedger>();
+        Ledger->Caster = Caster;
+        Ledger->Exit = SourceOf(ELDCombatSourceKind::Learned, Active);
+        return Ledger;
+    };
+
+    // 扒手 leash_haste: a hit on the tied body cuts the other skills 0.4 s, once per 0.4 s; the tying skill and an untied body do not count.
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Holder = F.AddBody(), Tied = F.AddBody(), Free = F.AddBody();
+        F.Place(Holder, 0, 0); F.Place(Tied, 150, 0); F.Place(Free, 0, 150);
+        if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_drain"), ELDCardTargetKind::Skill, Host}, {TEXT("build_leash"), ELDCardTargetKind::Skill, Host}})) { return false; }
+        F.Now(1000);
+        TrackOf(F, Holder, CardHost, 9000);
+        TrackOf(F, Holder, TEXT("craft_w_ground"), 9000);
+        FLDCombatTether& Tie = FAccess::Tethers(*F.Driver).AddDefaulted_GetRef();
+        Tie.EffectId = FGuid::NewGuid(); Tie.Caster = Holder; Tie.Target = Tied; Tie.CastLedger = LedgerOf(Holder, CardHost);
+        Tie.EndMs = 3500; Tie.NextPullMs = 3500; Tie.LengthCm = 450; Tie.BreakCm = 900;
+        const auto Punch = [&](const FLDCombatBodyRef& To)
+        {
+            FLDCombatHit Hit = FFixture::Hit(Holder, To, 100);
+            Hit.Source.Kind = ELDCombatSourceKind::Basic;
+            Hit.Source.DefinitionId = NAME_None;
+            Hit.HitClass = ELDCombatHitClass::BasicPrimary;
+            return F.Apply(Hit, Error);
+        };
+        const auto Other = [&]() { return FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId).Tracks.FindByPredicate(
+            [](const FLDCombatTrack& Row) { return Row.DefinitionId == TEXT("craft_w_ground"); })->ReadyAtMs; };
+        const auto Own = [&]() { return FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId).Tracks.FindByPredicate(
+            [&Host](const FLDCombatTrack& Row) { return Row.DefinitionId == Host; })->ReadyAtMs; };
+        if (!TestTrue(TEXT("leash_haste: the punches land: ") + Error, Punch(Free))) { return false; }
+        bGood &= TestEqual(TEXT("leash_haste: an untied body cuts nothing"), Other(), int64(9000));
+        if (!TestTrue(TEXT("leash_haste: the punch lands: ") + Error, Punch(Tied))) { return false; }
+        bGood &= TestTrue(TEXT("leash_haste: 0.4 s off the other skill, none off the leash's own"), Other() == 8600 && Own() == 9000);
+        if (!TestTrue(TEXT("leash_haste: the punch lands: ") + Error, Punch(Tied))) { return false; }
+        bGood &= TestEqual(TEXT("leash_haste: not again inside 0.4 s"), Other(), int64(8600));
+        F.Now(1400);
+        if (!TestTrue(TEXT("leash_haste: the punch lands: ") + Error, Punch(Tied))) { return false; }
+        bGood &= TestEqual(TEXT("leash_haste: again after it"), Other(), int64(8200));
+    }
+
+    // 乒乓 catch_refund and 追身 juggle_refund: half of the host's remaining cooldown, the catch once per release and only in reach.
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const TCHAR* Flight = TEXT("craft_q_directional");
+        const FLDCombatBodyRef Holder = F.AddBody(), Chaser = F.AddBody();
+        F.Place(Holder, 0, 0); F.Place(Chaser, 300, 0);
+        if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_boomerang"), ELDCardTargetKind::Skill, FName(Flight)}, {TEXT("build_bouncy"), ELDCardTargetKind::Skill, FName(Flight)}})
+            || !InstallCards(*this, F, Chaser, 6, {{TEXT("build_on_my_way"), ELDCardTargetKind::Skill, Host}, {TEXT("build_juggle"), ELDCardTargetKind::Skill, Host}})) { return false; }
+        F.Now(1000);
+        FLDCombatTrack& Track = TrackOf(F, Holder, Flight, 9000);
+        FLDCombatProjectile Back;
+        Back.SourceBody = Holder;
+        Back.bReturned = true;
+        Back.Payload.CastLedger = LedgerOf(Holder, Flight);
+        const FVector Foot = F.Foot(Holder);
+        if (!TestTrue(TEXT("catch_refund: a far landing resolves: ") + Error, FAccess::Catch(*F.Driver, Back, Foot + FVector(400, 0, 0), 1000, Error))) { return false; }
+        bGood &= TestEqual(TEXT("catch_refund: out of reach nothing is caught"), Track.ReadyAtMs, int64(9000));
+        if (!TestTrue(TEXT("catch_refund: the catch resolves: ") + Error, FAccess::Catch(*F.Driver, Back, Foot + FVector(100, 0, 0), 1000, Error))) { return false; }
+        bGood &= TestEqual(TEXT("catch_refund: the catch returns half"), Track.ReadyAtMs, int64(5000));
+        if (!TestTrue(TEXT("catch_refund: the second catch resolves: ") + Error, FAccess::Catch(*F.Driver, Back, Foot, 1000, Error))) { return false; }
+        bGood &= TestEqual(TEXT("catch_refund: once per release"), Track.ReadyAtMs, int64(5000));
+        FLDCombatTrack& Lifted = TrackOf(F, Chaser, CardHost, 5000);
+        if (!TestTrue(TEXT("juggle_refund resolves: ") + Error, FAccess::RefundJuggle(*F.Driver, F.Body(Chaser), Host, 1000, Error))) { return false; }
+        bGood &= TestEqual(TEXT("juggle_refund: the follow-up returns half"), Lifted.ReadyAtMs, int64(3000));
+    }
+
+    // 讨债 tab_heal: a settled tab heals half of its recorded damage.
+    {
+        FFixture F;
+        if (!F.Init(*this)) { return false; }
+        const FLDCombatBodyRef Holder = F.AddBody(), Debtor = F.AddBody();
+        if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_tab"), ELDCardTargetKind::Skill, Host}, {TEXT("build_desperado"), ELDCardTargetKind::Skill, Host}})) { return false; }
+        F.Now(1000);
+        FLDBodyCombatState& Body = F.Body(Holder);
+        Body.Resources.MaxHpP2 = 100000;
+        Body.Resources.HpP2 = 50000;
+        FLDCombatHit Settle = SkillHit(Holder, Debtor, CardHost);
+        Settle.RecordedDamageP2 = 8000;
+        if (!TestTrue(TEXT("tab_heal resolves: ") + Error, FAccess::HealTab(*F.Driver, Settle, Error))) { return false; }
+        bGood &= TestEqual(TEXT("tab_heal: half of the tab"), Body.Resources.HpP2, int64(54000));
+    }
+
+    // 假摔 stance_burst: the first voided blow pushes the bodies around off, the next one no more.
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const TCHAR* Self = TEXT("craft_q_self");
+        const FLDCombatBodyRef Holder = F.AddBody(), Attacker = F.AddBody(), Near = F.AddBody();
+        F.Place(Holder, 0, 0); F.Place(Attacker, 600, 0); F.Place(Near, 0, 200);
+        if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_flop"), ELDCardTargetKind::Skill, FName(Self)}, {TEXT("build_hit_back"), ELDCardTargetKind::Skill, FName(Self)}})) { return false; }
+        for (const FLDCombatBodyRef& Ref : {Holder, Attacker, Near})
+        { if (!TestTrue(TEXT("Movement configures: ") + Error, F.Actor(Ref).ConfigureDemoMovement(*F.Catalog, Error))) { return false; } }
+        F.Now(1000);
+        FLDBodyCombatState& Body = F.Body(Holder);
+        Body.FlopUntilMs = 2200;
+        if (!TestTrue(TEXT("stance_burst arms: ") + Error, FAccess::ArmStance(*F.Driver, Body, SourceOf(ELDCombatSourceKind::Learned, Self), 1000, Error))) { return false; }
+        bGood &= TestTrue(TEXT("stance_burst: armed for the stance's length"), Body.StanceBurst.IsSet() && Body.StanceBurstUntilMs == 2200);
+        const auto* Move = CastChecked<ULDCharacterMovementComponent>(F.Actor(Near).GetCharacterMovement());
+        bGood &= TestFalse(TEXT("stance_burst: the bystander stands still before"), Move->IsDashing());
+        const int64 Before = Body.Resources.HpP2;
+        if (!TestTrue(TEXT("stance_burst: the blow resolves: ") + Error, F.Apply(SkillHit(Attacker, Holder, CardHost), Error))) { return false; }
+        bGood &= TestTrue(TEXT("stance_burst: the voided blow pushes the bystander and is spent"), Body.Resources.HpP2 == Before && Move->IsDashing()
+            && !Body.StanceBurst.IsSet());
+    }
+
+    // 套娃 burst_again: the carrier takes the second burst 0.8 s later, once per release, and the authority wakes for it.
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const TCHAR* Ground = TEXT("craft_q_ground");
+        const FLDCombatBodyRef Holder = F.AddBody(), Carrier = F.AddBody(), Beside = F.AddBody(), Far = F.AddBody();
+        F.Place(Holder, -600, 0); F.Place(Carrier, 0, 0); F.Place(Beside, 200, 0); F.Place(Far, 600, 0);
+        if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_gift"), ELDCardTargetKind::Skill, FName(Ground)}, {TEXT("build_unpack"), ELDCardTargetKind::Skill, FName(Ground)}})) { return false; }
+        F.Now(1000);
+        FLDCombatHit Payload = SkillHit(Holder, Carrier, Ground);
+        const TSharedPtr<FLDCombatCastLedger> Ledger = LedgerOf(Holder, Ground);
+        Ledger->SourcePayload = MakeShared<const FLDCombatHit>(Payload);
+        Payload.CastLedger = Ledger;
+        if (!TestTrue(TEXT("burst_again queues: ") + Error, FAccess::SecondBurst(*F.Driver, Payload, Carrier, Error)
+            && FAccess::SecondBurst(*F.Driver, Payload, Beside, Error))) { return false; }
+        bGood &= TestEqual(TEXT("burst_again: the authority stops at it"), FAccess::NextDueMs(*F.Driver, 1000), int64(1800));
+        const auto Queued = [&](const FLDCombatBodyRef& To)
+        { return FAccess::PendingHits(*F.Driver).ContainsByPredicate([&To](const FLDCombatHit& Hit) { return Hit.bDerived && Hit.Target == To; }); };
+        F.Now(1799);
+        if (!TestTrue(TEXT("Routes advance: ") + Error, FAccess::AdvanceRoutes(*F.Driver, 1799, Error))) { return false; }
+        bGood &= TestFalse(TEXT("burst_again: not before its delay"), Queued(Carrier));
+        F.Now(1800);
+        if (!TestTrue(TEXT("Routes advance: ") + Error, FAccess::AdvanceRoutes(*F.Driver, 1800, Error))) { return false; }
+        bGood &= TestTrue(TEXT("burst_again: the carrier and the body beside it, not the far one"), Queued(Carrier) && Queued(Beside) && !Queued(Far));
+        bGood &= TestEqual(TEXT("burst_again: one burst per release"), FAccess::PendingHits(*F.Driver).Num(), 2);
+    }
+
+    // 连环叉 tether count: one release ties two bodies and no third; the next release replaces them; a plain tether ties one.
+    {
+        FFixture F;
+        if (!F.Init(*this)) { return false; }
+        const FLDCombatBodyRef Holder = F.AddBody(), A = F.AddBody(), B = F.AddBody(), C = F.AddBody();
+        F.Now(1000);
+        for (const int32 Count : {2, 1})
+        {
+            const TSharedPtr<FLDCombatCastLedger> Ledger = LedgerOf(Holder, CardHost);
+            const FGuid Effect = FGuid::NewGuid();
+            for (const FLDCombatBodyRef& To : {A, A, B, C})
+            {
+                FLDCombatHit Hit = SkillHit(Holder, To, CardHost);
+                Hit.EffectId = Effect;
+                Hit.CastLedger = Ledger;
+                Hit.TetherMs = 2500; Hit.TetherLengthCm = 450; Hit.TetherBreakCm = 900; Hit.TetherCount = Count;
+                if (!TestTrue(TEXT("tether count: the hit resolves: ") + Error, F.Apply(Hit, Error))) { return false; }
+            }
+            const TArray<FLDCombatTether>& Ties = FAccess::Tethers(*F.Driver);
+            bGood &= TestTrue(FString::Printf(TEXT("tether count: the release ties its first %d"), Count), Ties.Num() == Count && Ties[0].Target == A
+                && (Count < 2 || Ties[1].Target == B) && Ledger->bTethered);
+        }
+    }
+
+    // 滚远点 body_rebound: the holder's push takes 80% x 2 once; 冰上漂 ice_dash: 30% off on the holder's own ice only.
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody();
+        F.Place(Holder, 0, 0); F.Place(Target, 400, 0);
+        if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_third_shove"), ELDCardTargetKind::Body}, {TEXT("card_head_down"), ELDCardTargetKind::Body},
+            {TEXT("card_ice_trail"), ELDCardTargetKind::Body}, {TEXT("card_skate_blade"), ELDCardTargetKind::Body}})) { return false; }
+        F.Now(1000);
+        FLDCombatHit Push = FFixture::Hit(Holder, Target, 0);
+        if (!TestTrue(TEXT("body_rebound resolves: ") + Error, FAccess::BodyRebound(*F.Driver, F.Body(Holder), F.Body(Target), Push, Error))) { return false; }
+        bGood &= TestTrue(TEXT("body_rebound: 80%, twice"), Push.KnockbackReboundBp == 8000 && Push.KnockbackRebounds == 2 && Push.bBodyRebound);
+        Push.KnockbackRebounds = 0;
+        if (!TestTrue(TEXT("body_rebound resolves: ") + Error, FAccess::BodyRebound(*F.Driver, F.Body(Holder), F.Body(Target), Push, Error))) { return false; }
+        bGood &= TestEqual(TEXT("body_rebound: a later leg takes no more"), Push.KnockbackRebounds, 0);
+        const auto Cut = [&](int64& Out) { return FAccess::IceDashCut(*F.Driver, F.Body(Holder), Out, Error); };
+        int64 Bp = -1;
+        bGood &= TestTrue(TEXT("ice_dash: nothing off plain ground: ") + Error, Cut(Bp) && Bp == 0);
+        if (!TestTrue(TEXT("ice_dash: another's ice spawns: ") + Error, FAccess::SpawnGround(*F.Driver, ELDGroundStateKind::Ice, ApplierOf(F, Target), F.Foot(Holder), 1000, Error))) { return false; }
+        bGood &= TestTrue(TEXT("ice_dash: nothing on another's ice: ") + Error, Cut(Bp) && Bp == 0);
+        FAccess::GroundStates(*F.Driver).Reset();
+        if (!TestTrue(TEXT("ice_dash: own ice spawns: ") + Error, FAccess::SpawnGround(*F.Driver, ELDGroundStateKind::Ice, ApplierOf(F, Holder), F.Foot(Holder), 1000, Error))) { return false; }
+        bGood &= TestTrue(TEXT("ice_dash: 30% on one's own: ") + Error, Cut(Bp) && Bp == 3000);
+    }
     return bGood;
 }
 

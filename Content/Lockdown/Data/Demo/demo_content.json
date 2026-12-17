@@ -9588,12 +9588,39 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_debt_collector.description",
+      "description_text": "账记得更多、留得更久，你血越少记得越狠；兑现的时候，你按账上的数回血。",
+      "icon_id": "icon_recipe_debt_collector",
+      "id": "recipe_debt_collector",
+      "name_key": "recipe_debt_collector.name",
+      "name_text": "讨债",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_double_harpoon.description",
+      "description_text": "鱼叉穿过第一个人再叉第二个，两个人都被拴在你身上拖着走；叉中的人被破防，甩出去撞到墙或别人时两边都重伤眩晕。",
+      "icon_id": "icon_recipe_double_harpoon",
+      "id": "recipe_double_harpoon",
+      "name_key": "recipe_double_harpoon.name",
+      "name_text": "连环叉",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_event_horizon.description",
       "description_text": "引力区变成吞噬区：每跳挂两层灼烧并造成伤害，困在里面的人几乎走不动；区域结束时塌缩，附近更多敌人再挨一次这个技能的大半效果。",
       "icon_id": "icon_recipe_event_horizon",
       "id": "recipe_event_horizon",
       "name_key": "recipe_event_horizon.name",
       "name_text": "奇点",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_fake_fall.description",
+      "description_text": "架招的时间更长；挡下第一下的同时，把周围的人全都震开。",
+      "icon_id": "icon_recipe_fake_fall",
+      "id": "recipe_fake_fall",
+      "name_key": "recipe_fake_fall.name",
+      "name_text": "假摔",
       "namespace": "DemoContent"
     },
     {
@@ -9633,6 +9660,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_get_lost.description",
+      "description_text": "被你推出去的人撞墙会弹回来，最多弹两次。",
+      "icon_id": "icon_recipe_get_lost",
+      "id": "recipe_get_lost",
+      "name_key": "recipe_get_lost.name",
+      "name_text": "滚远点",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_grapple.description",
       "description_text": "命中后和他拴在一起更久，你走到哪他被拖到哪；被拽着撞上墙或别人时两边都受伤并眩晕。",
       "icon_id": "icon_recipe_grapple",
@@ -9669,6 +9705,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_ice_drift.description",
+      "description_text": "冲刺留下的地面更宽、留得更久；站在自己的冰面上起冲刺，冲刺更快转好。",
+      "icon_id": "icon_recipe_ice_drift",
+      "id": "recipe_ice_drift",
+      "name_key": "recipe_ice_drift.name",
+      "name_text": "冰上漂",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_inferno.description",
       "description_text": "沉肩闷撞的区烧成炼狱：待在里面每跳挂两层灼烧；命中再挂两层灼烧并破防。",
       "icon_id": "icon_recipe_inferno",
@@ -9679,7 +9724,7 @@
     },
     {
       "description_key": "recipe_iron_wall.description",
-      "description_text": "释放后很长一段时间谁也推不动你，挨到的控制减半。",
+      "description_text": "释放后很长一段时间谁也推不动你，挨到的控制减半；这个技能的效果还会存进护盾，盾被打破就在你身边炸开。",
       "icon_id": "icon_recipe_iron_wall",
       "id": "recipe_iron_wall",
       "name_key": "recipe_iron_wall.name",
@@ -9693,6 +9738,15 @@
       "id": "recipe_live_skewer",
       "name_key": "recipe_live_skewer.name",
       "name_text": "串串电",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_matryoshka.description",
+      "description_text": "粘在人身上的摆件炸开后，会跳到旁边另一个挨炸的人身上，过一会儿在他身边再炸一次。",
+      "icon_id": "icon_recipe_matryoshka",
+      "id": "recipe_matryoshka",
+      "name_key": "recipe_matryoshka.name",
+      "name_text": "套娃",
       "namespace": "DemoContent"
     },
     {
@@ -9723,6 +9777,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_mountain_cow.description",
+      "description_text": "被推的人停不住，再滑一大段；他撞到谁，谁也被推走。",
+      "icon_id": "icon_recipe_mountain_cow",
+      "id": "recipe_mountain_cow",
+      "name_key": "recipe_mountain_cow.name",
+      "name_text": "隔山打牛阵",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_night_market.description",
       "description_text": "墙立着时，墙边一大圈挤满人，走路慢一半；这个技能每多打到一个敌人，伤害就更高。",
       "icon_id": "icon_recipe_night_market",
@@ -9733,11 +9796,20 @@
     },
     {
       "description_key": "recipe_pickpocket.description",
-      "description_text": "命中的敌人减速更狠，拴着跑不掉；命中后你接下来的技能越连越省劲。",
+      "description_text": "拴住他的时候，你每打中他一下，其他技能都更快转好；命中后你接下来的技能更省劲。",
       "icon_id": "icon_recipe_pickpocket",
       "id": "recipe_pickpocket",
       "name_key": "recipe_pickpocket.name",
       "name_text": "扒手",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_ping_pong.description",
+      "description_text": "飞行物来回都能多穿三个人；飞回来时你站在它的落点上，就把它接住，这个技能很快又能用。",
+      "icon_id": "icon_recipe_ping_pong",
+      "id": "recipe_ping_pong",
+      "name_key": "recipe_ping_pong.name",
+      "name_text": "乒乓",
       "namespace": "DemoContent"
     },
     {
@@ -9750,8 +9822,17 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_pursuit.description",
+      "description_text": "打飞他，再按一次冲到他身边，换另一个技能追打；追打命中，这个技能的冷却返还一半。",
+      "icon_id": "icon_recipe_pursuit",
+      "id": "recipe_pursuit",
+      "name_key": "recipe_pursuit.name",
+      "name_text": "追身",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_rotten_fist.description",
-      "description_text": "这一拳砸得人骨头发软：晕好一会儿，并被重重破防。",
+      "description_text": "这一拳重重破防；锁定和方向技能还会跳到附近的敌人身上，把腐也带过去。",
       "icon_id": "icon_recipe_rotten_fist",
       "id": "recipe_rotten_fist",
       "name_key": "recipe_rotten_fist.name",
@@ -9769,7 +9850,7 @@
     },
     {
       "description_key": "recipe_shatter.description",
-      "description_text": "触发反应时爆得更狠、波及更远；命中的人被冻晕一下。",
+      "description_text": "触发反应时爆得更狠、波及更远；命中处结一片冰面，站在上面的人停不住，一推就滑出去老远。",
       "icon_id": "icon_recipe_shatter",
       "id": "recipe_shatter",
       "name_key": "recipe_shatter.name",
@@ -9778,7 +9859,7 @@
     },
     {
       "description_key": "recipe_spring.description",
-      "description_text": "释放时解掉你身上的控制和减速，并回一大口血。",
+      "description_text": "释放时解掉你身上的控制和减速，并回一大口血；回满还有剩的，变成护盾。",
       "icon_id": "icon_recipe_spring",
       "id": "recipe_spring",
       "name_key": "recipe_spring.name",
@@ -9795,6 +9876,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_strike.description",
+      "description_text": "被推的人撞到谁，谁就接着往前飞，一路传下去；这个技能每多打到一个选手，伤害和推力都更高。",
+      "icon_id": "icon_recipe_strike",
+      "id": "recipe_strike",
+      "name_key": "recipe_strike.name",
+      "name_text": "全中",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_switcheroo.description",
       "description_text": "命中的敌人被晃晕好一会儿，还被记上一笔：你的下一个技能打他更疼。",
       "icon_id": "icon_recipe_switcheroo",
@@ -9805,7 +9895,7 @@
     },
     {
       "description_key": "recipe_thorn_ball.description",
-      "description_text": "挨直接打时，多反弹一大截伤害，抗性越高反弹越多。",
+      "description_text": "挨直接打时多反弹一大截伤害，抗性越高反弹越多；被你推出去的人撞墙会弹回来。",
       "icon_id": "icon_recipe_thorn_ball",
       "id": "recipe_thorn_ball",
       "name_key": "recipe_thorn_ball.name",
@@ -12829,6 +12919,35 @@
             "bp": 5000,
             "unit": "ratio"
           }
+        },
+        {
+          "cap": {
+            "bp": 15000,
+            "unit": "ratio"
+          },
+          "expiry_ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          },
+          "fallback_duration": {
+            "ms": 3000,
+            "unit": "ms"
+          },
+          "fallback_shield": {
+            "bp": 500,
+            "unit": "ratio"
+          },
+          "op": "shield_store",
+          "opcode": 325,
+          "radius": {
+            "denominator": 1,
+            "numerator": 350,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
         }
       ],
       "id": "recipe_iron_wall"
@@ -12974,14 +13093,20 @@
           }
         },
         {
-          "duration": {
-            "ms": 600,
-            "unit": "ms"
+          "op": "ground_mark",
+          "opcode": 323
+        },
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 150,
+            "unit": "cm"
           },
-          "op": "stun",
-          "opcode": 21
+          "op": "slide_on",
+          "opcode": 304
         }
       ],
+      "ground_element": "chill",
       "id": "recipe_shatter"
     },
     {
@@ -13437,16 +13562,16 @@
       "delivery": "any",
       "effects": [
         {
-          "duration": {
-            "ms": 2500,
+          "cooldown": {
+            "ms": 400,
             "unit": "ms"
           },
-          "op": "slow",
-          "opcode": 12,
-          "ratio": {
-            "bp": 4000,
-            "unit": "ratio"
-          }
+          "interval": {
+            "ms": 400,
+            "unit": "ms"
+          },
+          "op": "leash_haste",
+          "opcode": 349
         },
         {
           "max_ratio": {
@@ -13619,6 +13744,18 @@
           },
           "op": "heal",
           "opcode": 280
+        },
+        {
+          "cap_ratio": {
+            "bp": 2000,
+            "unit": "ratio"
+          },
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "overheal_shield",
+          "opcode": 222
         }
       ],
       "id": "recipe_spring"
@@ -13758,17 +13895,27 @@
       "delivery": "any",
       "effects": [
         {
-          "duration": {
-            "ms": 1000,
-            "unit": "ms"
-          },
-          "op": "stun",
-          "opcode": 21
-        },
-        {
           "op": "breach",
           "opcode": 70,
           "stacks": 3
+        },
+        {
+          "count": 2,
+          "interval": {
+            "ms": 150,
+            "unit": "ms"
+          },
+          "op": "chain_bounce",
+          "opcode": 92,
+          "radius": {
+            "denominator": 1,
+            "numerator": 450,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          }
         }
       ],
       "id": "recipe_rotten_fist"
@@ -13837,9 +13984,400 @@
             "bp": 10,
             "unit": "ratio"
           }
+        },
+        {
+          "count": 1,
+          "op": "body_rebound",
+          "opcode": 355,
+          "ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          }
         }
       ],
       "id": "recipe_thorn_ball"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_boomerang",
+          "copies": 1
+        },
+        {
+          "card": "build_bouncy",
+          "copies": 1
+        }
+      ],
+      "delivery": "DirectionProjectile",
+      "effects": [
+        {
+          "count": 3,
+          "damage_ratio": {
+            "bp": 8000,
+            "unit": "ratio"
+          },
+          "op": "projectile_pierce",
+          "opcode": 153
+        },
+        {
+          "op": "catch_refund",
+          "opcode": 350,
+          "radius": {
+            "denominator": 1,
+            "numerator": 150,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_ping_pong"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_bowling",
+          "copies": 1
+        },
+        {
+          "card": "build_bulldozer",
+          "copies": 1
+        }
+      ],
+      "delivery": "DirectionProjectile",
+      "effects": [
+        {
+          "op": "push_transfer",
+          "opcode": 310,
+          "ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "max_ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          },
+          "op": "crowd_surge",
+          "opcode": 347,
+          "ratio": {
+            "bp": 1500,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_strike"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_gift",
+          "copies": 1
+        },
+        {
+          "card": "build_unpack",
+          "copies": 1
+        }
+      ],
+      "delivery": "GroundPoint",
+      "effects": [
+        {
+          "count": 3,
+          "delay": {
+            "ms": 800,
+            "unit": "ms"
+          },
+          "op": "burst_again",
+          "opcode": 354,
+          "radius": {
+            "denominator": 1,
+            "numerator": 350,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_matryoshka"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_charge",
+          "copies": 1
+        },
+        {
+          "card": "build_ap_push",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 250,
+            "unit": "cm"
+          },
+          "op": "slide_on",
+          "opcode": 304
+        },
+        {
+          "op": "push_transfer",
+          "opcode": 310,
+          "ratio": {
+            "bp": 7000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_mountain_cow"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_hook",
+          "copies": 1
+        },
+        {
+          "card": "build_heavy",
+          "copies": 1
+        },
+        {
+          "card": "build_snare",
+          "copies": 1
+        }
+      ],
+      "delivery": "DirectionProjectile",
+      "effects": [
+        {
+          "ad_ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 6000,
+            "unit": "points"
+          },
+          "body_stun": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "push_crash",
+          "opcode": 309,
+          "wall_stun": {
+            "ms": 1000,
+            "unit": "ms"
+          }
+        },
+        {
+          "op": "breach",
+          "opcode": 70,
+          "stacks": 2
+        },
+        {
+          "count": 1,
+          "damage_ratio": {
+            "bp": 8000,
+            "unit": "ratio"
+          },
+          "op": "projectile_pierce",
+          "opcode": 153
+        },
+        {
+          "break": {
+            "denominator": 1,
+            "numerator": 900,
+            "unit": "cm"
+          },
+          "count": 2,
+          "duration": {
+            "ms": 2500,
+            "unit": "ms"
+          },
+          "length": {
+            "denominator": 1,
+            "numerator": 450,
+            "unit": "cm"
+          },
+          "op": "tether",
+          "opcode": 312
+        }
+      ],
+      "id": "recipe_double_harpoon"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_tab",
+          "copies": 1
+        },
+        {
+          "card": "build_desperado",
+          "copies": 1
+        }
+      ],
+      "delivery": "Unit",
+      "effects": [
+        {
+          "duration": {
+            "ms": 6000,
+            "unit": "ms"
+          },
+          "op": "tab",
+          "opcode": 332,
+          "ratio": {
+            "bp": 2000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "op": "low_hp_amp",
+          "opcode": 322,
+          "ratio": {
+            "bp": 400,
+            "unit": "ratio"
+          }
+        },
+        {
+          "op": "tab_heal",
+          "opcode": 351,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_debt_collector"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_on_my_way",
+          "copies": 1
+        },
+        {
+          "card": "build_juggle",
+          "copies": 1
+        }
+      ],
+      "delivery": "Unit",
+      "effects": [
+        {
+          "op": "juggle_refund",
+          "opcode": 352,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_pursuit"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_flop",
+          "copies": 1
+        },
+        {
+          "card": "build_hit_back",
+          "copies": 1
+        }
+      ],
+      "delivery": "Self",
+      "effects": [
+        {
+          "duration": {
+            "ms": 600,
+            "unit": "ms"
+          },
+          "op": "reflect_stance",
+          "opcode": 296
+        },
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 250,
+            "unit": "cm"
+          },
+          "op": "stance_burst",
+          "opcode": 353,
+          "radius": {
+            "denominator": 1,
+            "numerator": 300,
+            "unit": "cm"
+          }
+        }
+      ],
+      "id": "recipe_fake_fall"
+    },
+    {
+      "cards": [
+        {
+          "card": "card_third_shove",
+          "copies": 1
+        },
+        {
+          "card": "card_head_down",
+          "copies": 1
+        }
+      ],
+      "delivery": "body",
+      "effects": [
+        {
+          "count": 2,
+          "op": "body_rebound",
+          "opcode": 355,
+          "ratio": {
+            "bp": 8000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_get_lost"
+    },
+    {
+      "cards": [
+        {
+          "card": "card_ice_trail",
+          "copies": 1
+        },
+        {
+          "card": "card_skate_blade",
+          "copies": 1
+        }
+      ],
+      "delivery": "body",
+      "effects": [
+        {
+          "duration": {
+            "ms": 8000,
+            "unit": "ms"
+          },
+          "op": "dash_ice",
+          "opcode": 238,
+          "width": {
+            "denominator": 1,
+            "numerator": 260,
+            "unit": "cm"
+          }
+        },
+        {
+          "op": "ice_dash",
+          "opcode": 356,
+          "ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_ice_drift"
     }
   ],
   "stats": [
