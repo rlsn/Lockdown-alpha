@@ -503,7 +503,7 @@ LDMinimapPing::FWave LDMinimapPing::WaveAt(double Age)
 
 TArray<LDMinimapPing::FContestEvent> LDMinimapPing::PublicEvents(const FLDPublicMatchView& Match,const FVector* BossAppearCm)
 {
-    enum class EKind : uint8 { Objective=1, EscortBox, Airdrop, RainDrop, ColdLocker, Boss, Leader, Emblem, Bounty, Potato };
+    enum class EKind : uint8 { Objective=1, EscortBox, Airdrop, RainDrop, ColdLocker, Boss, Leader, Emblem, Bounty, Potato, Overtime };
     const auto Tagged=[](EKind Kind,uint64 Id){return uint64(Kind)<<56|(Id&((uint64(1)<<56)-1));};
     TArray<FContestEvent> Out;
     const auto Add=[&Out](uint64 Key,uint32 State,const FVector& Cm,ETint Tint,bool bAlert)
@@ -545,13 +545,16 @@ TArray<LDMinimapPing::FContestEvent> LDMinimapPing::PublicEvents(const FLDPublic
         const bool bCarried=Emblem.Carrier.IsValid();
         Add(Tagged(EKind::Emblem,Emblem.Serial),bCarried?2u:1u,Emblem.PositionCm,ETint::Gold,!bCarried);
     }
-    const bool bBounty=Match.Daily.Active==ELDDailyModifier::Bounty;
-    if(bBounty||Match.Daily.Active==ELDDailyModifier::HotPotato)
+    const bool bBounty=Match.Daily.Has(ELDDailyModifier::Bounty);
+    if(bBounty||Match.Daily.Has(ELDDailyModifier::HotPotato))
     {
         const FGuid& Marked=bBounty?Match.Daily.Bounty:Match.Daily.PotatoHolder;
         const FLDDailyMarkView* Mark=Marked.IsValid()?Match.Daily.Marks.FindByPredicate([&Marked](const FLDDailyMarkView& Each){return Each.Contender==Marked;}):nullptr;
         if(Mark){Add(Tagged(bBounty?EKind::Bounty:EKind::Potato,bBounty?GetTypeHash(Marked):0u),1u,Mark->PositionCm,bBounty?ETint::Red:ETint::Orange,true);}
     }
+    // 终局狂潮: the final's second hotspot rules the whole map; its alert rings the public turf, the final's centre.
+    if(Match.Daily.SecondaryActive!=ELDDailyModifier::None&&Match.Showdown.bStarted)
+    {Add(Tagged(EKind::Overtime,0),uint32(Match.Daily.SecondaryActive),Match.TurfCentreCm,ETint::Red,true);}
     return Out;
 }
 
@@ -1678,9 +1681,9 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 // APP_SPEC §2.1 悬赏 and 烫手山芋: the bounty target's or the bomb holder's published position is public by the
                 // hotspot's rule (an explicit exception to fog): a seat-ink dot ringed in the hotspot's colour.
                 const FLDDailyView& Daily=Public->PublicMatch.Daily;
-                if(Daily.Active==ELDDailyModifier::Bounty||Daily.Active==ELDDailyModifier::HotPotato)
+                if(Daily.Has(ELDDailyModifier::Bounty)||Daily.Has(ELDDailyModifier::HotPotato))
                 {
-                    const bool bBomb=Daily.Active==ELDDailyModifier::HotPotato;
+                    const bool bBomb=Daily.Has(ELDDailyModifier::HotPotato);
                     for(const FLDDailyMarkView& Mark:Daily.Marks)
                     {
                         const FVector2f At=Spot(Mark.PositionCm);
@@ -1688,7 +1691,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         Disc(7,At,13.f,bBomb?LDInk::MapBomb:LDInk::MapGold);
                         Disc(8,At,9.f,Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Grey);
                         const FString Who=Mark.Contender==Own.ContenderId?FString(TEXT("你")):LDHUD::ObservedContenderName(Public->DemoLobby,Mark.Contender);
-                        Named(At,7.f,FString(LDTerms::DailyGlyph(Daily.Active))+TEXT(" ")+Who);
+                        Named(At,7.f,FString(LDTerms::DailyGlyph(bBomb?ELDDailyModifier::HotPotato:ELDDailyModifier::Bounty))+TEXT(" ")+Who);
                     }
                 }
                 if(const ULDHUD* Hud=PC->HUDUI.Get())

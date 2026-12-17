@@ -3,6 +3,7 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "UI/LDResultReport.h"
 #include "UI/LDTerms.h"
+#include "LDTestApprovedFixture.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -315,6 +316,117 @@ bool FLDTurfReadFreezesLifeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Once clear the read resumes from its kept 0.1 s"), Held.GetDeliveries().FindRef(A).DueAtMs == 92400);
     Held.Step(92400, {TurfSample(A, Gate, 0), TurfSample(B, Out, 1)}, Events, Reached, Error);
     TestTrue(TEXT("The held read lands"), Held.GetScore(A) == 1 && !Held.HasEmblem() && !Expired(Events));
+    return true;
+}
+
+// TURF.DeliverKillAdvanceSec: a reading carrier who kills a rival standing in his gate, or knocks one out of it, gains part of
+// his read at once: a held read keeps that much more (at most the whole read), a running one lands that much earlier, and a
+// whole read delivers at the next boundary once nobody holds the gate.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfDeliveryAdvanceTest, "Lockdown.Rules.TurfRush.DeliveryAdvance",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfDeliveryAdvanceTest::RunTest(const FString& Parameters)
+{
+    constexpr int64 AdvanceMs = 800;
+    FLDTurfRush Rules = TurfRules(*this);
+    const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
+    TArray<FLDTurfEvent> Events;
+    TArray<FGuid> Reached;
+    FString Error;
+    const FLDTurfBodySample Carrier = TurfSample(A, FVector::ZeroVector, 0);
+    const FLDTurfBodySample Blocker = TurfSample(B, FVector(100, 0, 0), 1);
+    const FLDTurfBodySample Outside = TurfSample(B, FVector(400, 0, 0), 1);
+    TestFalse(TEXT("Without a read nothing advances"), Rules.AdvanceDelivery(A, AdvanceMs, 0));
+
+    // Held: the kill of the blocker in the gate adds 0.8 s to the kept read.
+    Rules.Mint(A, FVector::ZeroVector, 1000, Events);
+    Rules.Step(2000, {Carrier}, Events, Reached, Error);
+    Rules.Step(2100, {Carrier, Blocker}, Events, Reached, Error);
+    TestTrue(TEXT("The blocker holds the read at its kept 0.1 s"), Rules.GetDeliveries().FindRef(A).bHeld
+        && Rules.GetDeliveries().FindRef(A).KeptMs == 100);
+    TestTrue(TEXT("Killing the blocker adds 0.8 s to the held read"), Rules.AdvanceDelivery(A, AdvanceMs, 2200)
+        && Rules.GetDeliveries().FindRef(A).bHeld && Rules.GetDeliveries().FindRef(A).KeptMs == 900
+        && Rules.GetDeliveries().FindRef(A).DueAtMs == 0);
+    Rules.Step(2200, {Carrier}, Events, Reached, Error);
+    TestTrue(TEXT("With the blocker gone the read resumes from 0.9 s"), !Rules.GetDeliveries().FindRef(A).bHeld
+        && Rules.GetDeliveries().FindRef(A).DueAtMs == 2800 && Rules.GetScore(A) == 0);
+    Rules.Step(2300, {Carrier, Blocker}, Events, Reached, Error);
+    TestTrue(TEXT("Another blocker holds it at 1.0 s; an advance fills it to the whole read, never past it"),
+        Rules.GetDeliveries().FindRef(A).KeptMs == 1000 && Rules.AdvanceDelivery(A, AdvanceMs, 2400)
+        && Rules.GetDeliveries().FindRef(A).KeptMs == 1500);
+    Rules.Step(2400, {Carrier, Blocker}, Events, Reached, Error);
+    TestTrue(TEXT("A whole read still waits while a blocker stands in the gate"), Rules.GetScore(A) == 0 && Rules.IsCarrying(A));
+    Events.Reset();
+    Rules.Step(2500, {Carrier, Outside}, Events, Reached, Error);
+    TestTrue(TEXT("Once the gate is clear the whole read delivers at once"), Rules.GetScore(A) == 1 && !Rules.HasEmblem()
+        && Events.ContainsByPredicate([](const FLDTurfEvent& Event) { return Event.Kind == ELDTurfEventKind::Delivered; }));
+
+    // Running: knocking a rival out of the gate lands the read 0.8 s earlier.
+    Rules.Mint(A, FVector::ZeroVector, 10000, Events);
+    Rules.Step(10000, {Carrier}, Events, Reached, Error);
+    TestTrue(TEXT("The knockout lands the running read 0.8 s earlier"), Rules.AdvanceDelivery(A, AdvanceMs, 10100)
+        && !Rules.GetDeliveries().FindRef(A).bHeld && Rules.GetDeliveries().FindRef(A).DueAtMs == 10700);
+    Rules.Step(10700, {Carrier, Outside}, Events, Reached, Error);
+    TestTrue(TEXT("It delivers at its earlier deadline"), Rules.GetScore(A) == 2 && Reached.Num() == 1 && Reached[0] == A);
+    Rules.Mint(A, FVector::ZeroVector, 20000, Events);
+    Rules.Step(20000, {Carrier}, Events, Reached, Error);
+    TestTrue(TEXT("An advance past the whole read lands it now, never earlier"), Rules.AdvanceDelivery(A, AdvanceMs, 21000)
+        && Rules.GetDeliveries().FindRef(A).DueAtMs == 21000);
+    Rules.Step(21000, {Carrier, Outside}, Events, Reached, Error);
+    TestTrue(TEXT("With nobody in the gate it delivers at that boundary"), Rules.GetScore(A) == 3 && !Rules.HasEmblem());
+
+    Rules.Mint(A, FVector::ZeroVector, 30000, Events);
+    Rules.Step(30000, {Carrier}, Events, Reached, Error);
+    Rules.NoteFoot(A, FVector(400, 0, 0));
+    TestFalse(TEXT("A read whose carrier left the gate does not advance"), Rules.AdvanceDelivery(A, AdvanceMs, 30100));
+    return true;
+}
+
+// SHOWDOWN.RespawnGate*: while an emblem lies within the threat distance of a gate, or a carrier reads at it, the final
+// respawns horizontally nearer the gate than the guard distance are not offered; at least the keep count, the farthest, always
+// are.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfRespawnGateGuardTest, "Lockdown.Rules.TurfRush.RespawnGateGuard",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfRespawnGateGuardTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentParameters& P = Catalog->Get().Parameters;
+    const auto GateCm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    const double ThreatCm = GateCm(P.ShowdownRespawnGateThreatCm), GuardCm = GateCm(P.ShowdownRespawnGateGuardCm);
+    const int32 KeepCount = int32(P.ShowdownRespawnGateKeepCount);
+    if (!TestTrue(TEXT("The approved threat reaches past the guard, which keeps at least two respawns"),
+        ThreatCm > GuardCm && GuardCm > 0 && KeepCount >= 2 && KeepCount < 5)) { return false; }
+    const TArray<FLDTurfGate> Gates = {{TEXT("final_delivery_0"), FVector2D(0, 0), 250}};
+    // The route runs from the turf in the north (world -Y) down to the gate; the last two respawns stand inside the guard,
+    // the fourth high above the street (only the horizontal distance counts).
+    const TArray<FVector> Respawns = {FVector(0, -(ThreatCm + 2000), 0), FVector(0, -(GuardCm + 2400), 0),
+        FVector(300, -(GuardCm + 100), 0), FVector(0, -GuardCm * .68, 2 * GuardCm), FVector(0, -GuardCm * .43, 0)};
+    const auto Offered = [&](const TArray<FVector>& EmblemsCm, const TArray<FName>& Reading)
+    {
+        TArray<FVector2D> Threatened;
+        LDTurfRush::ThreatenedGates(Gates, EmblemsCm, Reading, ThreatCm, Threatened);
+        TArray<int32> Kept;
+        LDTurfRush::GuardRespawns(Respawns, Threatened, GuardCm, KeepCount, Kept);
+        return Kept;
+    };
+    const TArray<int32> Everyone = {0, 1, 2, 3, 4}, Clear = {0, 1, 2};
+    TestTrue(TEXT("No emblem: every respawn is offered"), Offered({}, {}) == Everyone);
+    TestTrue(TEXT("An emblem just inside the threat distance drops the respawns inside the guard"),
+        Offered({FVector(0, -(ThreatCm - 100), 0)}, {}) == Clear);
+    TestTrue(TEXT("An emblem just beyond the threat distance guards nothing"), Offered({FVector(0, -(ThreatCm + 100), 0)}, {}) == Everyone);
+    TestTrue(TEXT("A carrier reading at the gate guards it wherever the emblem is reported"),
+        Offered({FVector(0, -(ThreatCm + 100), 0)}, {FName(TEXT("final_delivery_0"))}) == Clear);
+    TestTrue(TEXT("Another gate's read guards nothing here"), Offered({}, {FName(TEXT("final_delivery_9"))}) == Everyone);
+
+    // Only one respawn clear of the guard: the keep count's farthest stay offered, in route order.
+    const TArray<FVector> Crowded = {FVector(0, -(GuardCm + 500), 0), FVector(0, -GuardCm * .9, 0), FVector(0, -GuardCm * .5, 0),
+        FVector(0, -GuardCm * .3, 0), FVector(0, -GuardCm * .8, 0)};
+    const TArray<FVector2D> GateUnderThreat = {FVector2D(0, 0)};
+    TArray<int32> Kept;
+    LDTurfRush::GuardRespawns(Crowded, GateUnderThreat, GuardCm, KeepCount, Kept);
+    TestTrue(TEXT("Too few clear: the farthest keep-count respawns stay"), Kept.Num() == KeepCount && Kept[0] == 0 && Kept[1] == 1);
+    LDTurfRush::GuardRespawns(Crowded, GateUnderThreat, GuardCm, 3, Kept);
+    TestTrue(TEXT("A larger keep count adds the next farthest, listed in route order"), Kept == TArray<int32>({0, 1, 4}));
     return true;
 }
 

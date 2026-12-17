@@ -203,7 +203,9 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
                     || !Mode->AdvanceBodyUnstuck(Permit,Error)) { return false; }
                 // #406: in a rest only the training camps' home returns advance.
                 if (Mode->IsRestPhase(Mode->GetMatchContext())) { return Mode->Camps->AdvanceRestTraining(Permit,Error); }
-                if (!Mode->IsFieldRunning() || Mode->IsShowdown()) { return true; }
+                if (!Mode->IsFieldRunning()) { return true; }
+                // 终局狂潮: the final's second hotspot joins with SHOWDOWN.OvertimeDailyRemainingSec left.
+                if (Mode->IsShowdown()) { return Mode->AdvanceOvertimeDaily(Permit,Error); }
                 return Mode->Camps->AdvanceCamps(Permit,Error)
                     && Mode->AdvanceAirdrop(Permit,Error) && Mode->AdvanceFieldMarkers(Permit,Error)
                     && Mode->AdvanceLeaderNotice(Permit,Error) && Mode->AdvanceFieldPacing(Permit,Error);

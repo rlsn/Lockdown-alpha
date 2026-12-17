@@ -103,6 +103,9 @@ private:
         // Review1-C 温和逆风追赶: the share is the recipient's own camp kill or map event, so a contender far below the median
         // level takes the catch-up XP on it (LDProgression::CatchupXPBp).
         bool bCatchup = false;
+        // SHOWDOWN.KillPoints: the killer's attribute points for a contender kill in the final field, the one death share the
+        // final pays (App Spec §2.2).
+        bool bShowdownKill = false;
 #if WITH_DEV_AUTOMATION_TESTS
         TArray<FName> DevLevelCards;
 #endif

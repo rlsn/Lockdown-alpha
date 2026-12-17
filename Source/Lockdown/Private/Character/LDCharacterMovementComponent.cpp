@@ -82,10 +82,21 @@ double LDDashCurve::BlendedProgress(double NormalizedTime, double StartRatio)
     return T*T*(3.-2.*T)+3.*K*T*(1.-T)*(1.-T);
 }
 
+double LDDashCurve::ReleaseFraction(double DistanceCm, double DurationSeconds, double MoveSpeedCmPerSec)
+{
+    if (!FMath::IsFinite(DistanceCm) || !FMath::IsFinite(DurationSeconds) || !FMath::IsFinite(MoveSpeedCmPerSec)
+        || DistanceCm<=0 || DurationSeconds<=0 || MoveSpeedCmPerSec<=0) { return 1.; }
+    // EaseOutCubic's speed is 3 (1 - t)^2 times the mean (DistanceCm / DurationSeconds); it falls to the walking speed at t.
+    const double Share=MoveSpeedCmPerSec*DurationSeconds/(3.*DistanceCm);
+    if (Share>=1.) { return 1.; }
+    return FMath::Clamp(1.-FMath::Sqrt(Share),MinReleaseFraction,1.);
+}
+
 bool FLDRootMotionSource_EaseOutDash::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
     if (!FRootMotionSource_ConstantForce::NetSerialize(Ar,Map,bOutSuccess)) { return false; }
     Ar << StartSpeedRatio;
+    Ar << EndFraction;
     bOutSuccess=bOutSuccess && !Ar.IsError();
     return true;
 }
@@ -625,8 +636,10 @@ bool ULDCharacterMovementComponent::LandedDashDistance(const ULDMapRegistry& Reg
 }
 
 bool ULDCharacterMovementComponent::FindDashBlock(const ULDMapRegistry& Registry, const FVector& FromFoot, const FVector& To,
-    const FCollisionShape& Capsule, FHitResult& OutHit, bool bLedgeSides)
+    const FCollisionShape& Capsule, FHitResult& OutHit, bool bLedgeSides, bool* bOutLedge, FVector* OutFoot)
 {
+    if (bOutLedge) { *bOutLedge=false; }
+    if (OutFoot) { *OutFoot=FromFoot; }
     const auto* Walk=GetDefault<ALDCharacter>()->GetCharacterMovement();
     const double Step=Walk->MaxStepHeight, Half=Capsule.GetCapsuleHalfHeight(), Radius=Capsule.GetCapsuleRadius();
     const double WalkableZ=Walk->GetWalkableFloorZ();
@@ -636,19 +649,28 @@ bool ULDCharacterMovementComponent::FindDashBlock(const ULDMapRegistry& Registry
     const auto& Scene=Registry.GetTerrain();
     const int32 Steps=FMath::Max(1,FMath::CeilToInt(FVector::Dist2D(FromFoot,To)/LDGroundLanding::StepCm));
     FVector Previous=FromFoot;
+    const auto Ledge=[&](const FVector& Point, const FVector& At)
+    {
+        OutHit=FHitResult(Previous+Lift,Point+Lift);
+        OutHit.bBlockingHit=true;
+        OutHit.ImpactPoint=OutHit.Location=At;
+        if (bOutLedge) { *bOutLedge=true; }
+        if (OutFoot) { *OutFoot=Previous; }
+    };
     for (int32 Index=1; Index<=Steps; ++Index)
     {
         FVector Point(FMath::Lerp(FVector2D(FromFoot),FVector2D(To),double(Index)/Steps),Previous.Z);
         if (Scene.SweepScene(Previous+Lift,Point+Lift,Upper,OutHit) && OutHit.bBlockingHit && OutHit.ImpactNormal.Z<WalkableZ)
-        { return true; }
+        {
+            if (OutFoot) { *OutFoot=FVector(OutHit.Location.X,OutHit.Location.Y,Previous.Z); }
+            return true;
+        }
         // The support the walk stands on next: within a step up, and no more than a step down (a deeper drop is a ledge).
         FHitResult Support;
         if (!Scene.TraceScene(Point+FVector(0,0,Step),Point-FVector(0,0,Step+1.),Support) || Support.bStartPenetrating
             || Support.ImpactNormal.Z<WalkableZ)
         {
-            OutHit=FHitResult(Previous+Lift,Point+Lift);
-            OutHit.bBlockingHit=true;
-            OutHit.ImpactPoint=OutHit.Location=Point;
+            Ledge(Point,Point);
             OutHit.ImpactNormal=OutHit.Normal=FVector(Previous.X-Point.X,Previous.Y-Point.Y,0).GetSafeNormal();
             return true;
         }
@@ -662,9 +684,7 @@ bool ULDCharacterMovementComponent::FindDashBlock(const ULDMapRegistry& Registry
                 FHitResult Edge;
                 if (!Scene.TraceScene(Beside+FVector(0,0,Step),Beside-FVector(0,0,Step+1.),Edge))
                 {
-                    OutHit=FHitResult(Previous+Lift,Point+Lift);
-                    OutHit.bBlockingHit=true;
-                    OutHit.ImpactPoint=OutHit.Location=Beside;
+                    Ledge(Point,Beside);
                     return true;
                 }
             }
@@ -674,34 +694,130 @@ bool ULDCharacterMovementComponent::FindDashBlock(const ULDMapRegistry& Registry
     return false;
 }
 
+namespace LDCharacterMovementDetail
+{
+    // The budget along the aim a voluntary dash keeps when a wall stopped its straight landing short (PlanDashLanding): from
+    // where the walking capsule meets that wall, the rest of the budget slides the body along the face by its tangential share
+    // (the native SlideAlongSurface), as far as that slide stays clear of drops and other faces and ends on legal ground with a
+    // walking route back. OutCm is 0 when no face stopped the landing (a ledge, a drop, the sea or ground off the walk did: the
+    // landing stands), the contact itself when the slide has no room. False only on a query error.
+    bool DashSlideBudgetCm(const ULDMapRegistry& Registry, const FVector& Foot, const FVector& Aim, double DistanceCm,
+        double LandedCm, const FCollisionShape& Capsule, double& OutCm, FString& Error)
+    {
+        OutCm=0;
+        FHitResult Wall;
+        bool bLedge=false;
+        FVector ContactFoot=Foot;
+        if (!ULDCharacterMovementComponent::FindDashBlock(Registry,Foot,Foot+Aim*DistanceCm,Capsule,Wall,false,&bLedge,&ContactFoot)
+            || bLedge || Wall.bStartPenetrating) { return true; }
+        const double ContactCm=FVector::Dist2D(Foot,ContactFoot);
+        // The landing lies past this face (round it), or something before the face stopped it: the landing stands.
+        if (ContactCm+LDGroundLanding::StepCm<LandedCm || ContactCm>LandedCm+LDGroundLanding::StepCm+5.) { return true; }
+        OutCm=FMath::Min(DistanceCm,ContactCm);
+        const FVector Normal=FVector(Wall.ImpactNormal.X,Wall.ImpactNormal.Y,0).GetSafeNormal();
+        const double Into=FVector::DotProduct(Aim,Normal);
+        const FVector Tangent=Aim-Normal*Into;
+        const double Share=Tangent.Size();
+        // Head-on: there is nothing to slide along.
+        if (Normal.IsNearlyZero() || Into>=0. || Share<.05) { return true; }
+        const FVector Slide=Tangent/Share;
+        // The sweeps along the face start a hair off it.
+        const FVector From=ContactFoot+Normal*2.;
+        double SlideCm=(DistanceCm-ContactCm)*Share;
+        FHitResult Stop;
+        FVector StopFoot=From;
+        if (ULDCharacterMovementComponent::FindDashBlock(Registry,From,From+Slide*SlideCm,Capsule,Stop,true,nullptr,&StopFoot))
+        { SlideCm=FMath::Max(0.,FVector::Dist2D(From,StopFoot)-1.); }
+        for (const double Part : {1.,.75,.5,.25})
+        {
+            const double Cm=SlideCm*Part;
+            if (Cm<LDGroundLanding::StepCm*.5) { break; }
+            const FVector End=From+Slide*Cm;
+            TOptional<FVector> Landing;
+            if (!LDGroundLanding::Resolve(Registry,Foot,End,FVector::Dist2D(Foot,End)+1.,Capsule,Landing,Error)) { return false; }
+            if (Landing && FVector::Dist2D(*Landing,End)<=1.)
+            {
+                OutCm=FMath::Min(DistanceCm,ContactCm+Cm/Share);
+                break;
+            }
+        }
+        Error.Reset();
+        return true;
+    }
+}
+
 bool ULDCharacterMovementComponent::PlanDashLanding(const ULDMapRegistry& Registry, const FVector& Foot, const FVector& Direction,
     double DistanceCm, const FCollisionShape& Capsule, FVector& OutEnd, FString& Error)
 {
     OutEnd=FVector::ZeroVector;
     double LandedCm=0;
     if (!LandedDashDistance(Registry,Foot,Direction,DistanceCm,Capsule,LandedCm,Error)) { return false; }
-    if (LandedCm<1.) { return true; }
     const FVector Aim=FVector(Direction.X,Direction.Y,0).GetSafeNormal();
+    // D 丝滑档: a wall the straight landing stopped short of (a thick container, a building) keeps the dash's budget for the
+    // native walk to slide along it; only ground the walk cannot stand on (a ledge, a drop, the sea) shortens it.
+    if (LandedCm<DistanceCm-1.)
+    {
+        double SlideBudgetCm=0;
+        if (!LDCharacterMovementDetail::DashSlideBudgetCm(Registry,Foot,Aim,DistanceCm,LandedCm,Capsule,SlideBudgetCm,Error))
+        { return false; }
+        LandedCm=FMath::Max(LandedCm,SlideBudgetCm);
+    }
+    if (LandedCm<1.) { return true; }
     OutEnd=Aim*LandedCm;
     FHitResult Block;
-    if (!FindDashBlock(Registry,Foot,Foot+OutEnd,Capsule,Block)) { return true; }
-    // Only a corner the capsule grazes turns the dash: a wall its centre line meets too (head-on or oblique) keeps the aim,
-    // and the dash slides along it. The centre line follows the ground and steps over the same low things as the capsule.
-    FHitResult CentreBlock;
-    const FCollisionShape CentreLine=FCollisionShape::MakeCapsule(1.f,Capsule.GetCapsuleHalfHeight());
-    if (Block.bStartPenetrating || FindDashBlock(Registry,Foot,Foot+OutEnd,CentreLine,CentreBlock)) { return true; }
-    // Turn away from the side the contact lies on.
+    if (!FindDashBlock(Registry,Foot,Foot+OutEnd,Capsule,Block) || Block.bStartPenetrating) { return true; }
+    // Only what the dash grazes turns it (the centre line follows the ground and steps over the same low things as the
+    // capsule): the capsule meets it while the centre line passes clear (the dash turns away from the contact), or the centre
+    // line meets it within DashEdgeRadii capsule radii of its side edge (a pillar's or a box's corner: the dash turns toward
+    // that edge, past it). A wall the centre line meets farther from any edge, head-on or oblique, keeps the aim, and the dash
+    // slides along it.
+    const FVector Left(-Aim.Y,Aim.X,0);
     const FVector Contact=Block.ImpactPoint-Foot;
-    const double Side=FVector::DotProduct(Contact,FVector(-Aim.Y,Aim.X,0));
-    const double Along=FVector::DotProduct(Contact,Aim);
-    if (FMath::Abs(Side)<1. || Along<=0.) { return true; }
+    const double ContactSide=FVector::DotProduct(Contact,Left);
     const double Radius=Capsule.GetCapsuleRadius();
+    const FCollisionShape CentreLine=FCollisionShape::MakeCapsule(1.f,Capsule.GetCapsuleHalfHeight());
+    FHitResult CentreBlock;
+    bool bCentreLedge=false;
+    double Along=FVector::DotProduct(Contact,Aim), EdgeCm=0.;
+    int32 Turn=0;
+    if (!FindDashBlock(Registry,Foot,Foot+OutEnd,CentreLine,CentreBlock,false,&bCentreLedge))
+    {
+        if (FMath::Abs(ContactSide)<1.) { return true; }
+        Turn=ContactSide>0. ? -1 : 1;
+    }
+    else
+    {
+        if (bCentreLedge || CentreBlock.bStartPenetrating || !CentreBlock.GetComponent()) { return true; }
+        Along=FVector::DotProduct(CentreBlock.ImpactPoint-Foot,Aim);
+        // The nearer side edge: the smallest shift of the centre line, either way, that no longer meets the same obstacle (a
+        // tie turns away from where the capsule met it).
+        const int32 FirstWay=ContactSide>0. ? -1 : 1;
+        constexpr int32 EdgeSteps=5;
+        for (int32 Index=1; Index<=EdgeSteps && Turn==0; ++Index)
+        {
+            const double Offset=DashEdgeRadii*Radius*Index/EdgeSteps;
+            for (const int32 Way : {FirstWay,-FirstWay})
+            {
+                const FVector Shift=Left*(Way*Offset);
+                FHitResult Beside;
+                if (!FindDashBlock(Registry,Foot+Shift,Foot+Shift+OutEnd,CentreLine,Beside)
+                    || Beside.GetComponent()!=CentreBlock.GetComponent())
+                {
+                    Turn=Way;
+                    EdgeCm=Offset;
+                    break;
+                }
+            }
+        }
+        if (Turn==0) { return true; }
+    }
+    if (Along<=0.) { return true; }
     constexpr int32 Clearances=5;
     for (int32 Index=1; Index<=Clearances; ++Index)
     {
-        const double Degrees=FMath::RadiansToDegrees(FMath::Atan2(Radius*Index/Clearances,Along));
+        const double Degrees=FMath::RadiansToDegrees(FMath::Atan2(EdgeCm+Radius*Index/Clearances,Along));
         if (Degrees>DashSlipDegrees) { break; }
-        const FVector End=Aim.RotateAngleAxis(Side>0?-Degrees:Degrees,FVector::UpVector)*LandedCm;
+        const FVector End=Aim.RotateAngleAxis(Turn*Degrees,FVector::UpVector)*LandedCm;
         FHitResult Unused;
         if (FindDashBlock(Registry,Foot,Foot+End,Capsule,Unused,true)) { continue; }
         TOptional<FVector> Landing;
@@ -727,21 +843,26 @@ bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction
     }
     // Displacement is native root motion integrated by the issued authority steps; never a teleport.
     // Dashes and pushes alike settle to rest along a cubic, the same distance in the same time; Force stays the mean velocity
-    // (DistanceCm / DurationSeconds). A dash, and a push on a body at rest, start at EaseOutCubic's start speed (3 x the mean).
+    // (DistanceCm / the source's duration). A dash, and a push on a body at rest, start at EaseOutCubic's start speed (3 x the mean).
     // A push that lands while a dash or push still moves the body starts at the body's speed along the new push instead (a
     // reversal, a rebound, keeps its speed), never above that start speed: the push blends from the motion it replaces.
+    // D 丝滑档: a voluntary dash ends once its speed falls to the body's walking speed (its slow tail would only hold the body
+    // and its orders below a walk); the curve up to there covers the whole distance, then the walk takes over.
     const TSharedRef<FLDRootMotionSource_EaseOutDash> Curve=MakeShared<FLDRootMotionSource_EaseOutDash>();
     if (bKnockbackMotion && IsDashing())
     {
         const double Along=FVector::DotProduct(FVector(Velocity.X,Velocity.Y,0),Planar.GetSafeNormal());
         Curve->StartSpeedRatio=float(FMath::Clamp(FMath::Abs(Along)/(3.*Speed),0.,1.));
     }
+    const double EndFraction=bKnockbackMotion ? 1. : LDDashCurve::ReleaseFraction(DistanceCm,DurationSeconds,GetMaxSpeed());
+    Curve->EndFraction=float(EndFraction);
+    const double SourceSeconds=DurationSeconds*double(Curve->EndFraction);
     TSharedPtr<FRootMotionSource_ConstantForce> Source=StaticCastSharedRef<FRootMotionSource_ConstantForce>(Curve);
     Source->InstanceName=LDCharacterMovementDetail::DashSourceName;
     Source->AccumulateMode=ERootMotionAccumulateMode::Override;
     Source->Priority=5;
-    Source->Force=Planar.GetSafeNormal()*Speed;
-    Source->Duration=float(DurationSeconds);
+    Source->Force=Planar.GetSafeNormal()*(DistanceCm/SourceSeconds);
+    Source->Duration=float(SourceSeconds);
     Source->StrengthOverTime=nullptr;
     Source->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
     Source->FinishVelocityParams.Mode=ERootMotionFinishVelocityMode::SetVelocity;
@@ -793,6 +914,13 @@ TOptional<ULDCharacterMovementComponent::FKnockbackBlock> ULDCharacterMovementCo
 bool ULDCharacterMovementComponent::IsDashing() const
 {
     return const_cast<ULDCharacterMovementComponent*>(this)->GetRootMotionSource(LDCharacterMovementDetail::DashSourceName).IsValid();
+}
+
+double ULDCharacterMovementComponent::DashSecondsLeft() const
+{
+    const TSharedPtr<FRootMotionSource> Source=const_cast<ULDCharacterMovementComponent*>(this)->GetRootMotionSource(
+        LDCharacterMovementDetail::DashSourceName);
+    return Source.IsValid() ? FMath::Max(0.,double(Source->GetDuration())-double(Source->GetTime())) : 0.;
 }
 
 bool ULDCharacterMovementComponent::KnockbackLeft(FVector& OutVelocity, double& OutSeconds) const
@@ -858,10 +986,19 @@ bool ULDCharacterMovementComponent::CanStartDash(const FVector& Direction, doubl
     FHitResult Hit;
     if (!GetWorld()->SweepSingleByChannel(Hit,Start,Start+Heading*ProbeCm,UpdatedComponent->GetComponentQuat(),
         UpdatedPrimitive->GetCollisionObjectType(),UpdatedPrimitive->GetCollisionShape(),Query,Response)) { return true; }
-    // Walkable support and any wall met at an angle let the native movement slide along it; only a surface facing the
-    // dash nearly head-on (within DashHeadOnDegrees) blocks it.
-    return IsWalkable(Hit) || FVector::DotProduct(FVector(Hit.Normal.X,Hit.Normal.Y,0).GetSafeNormal(),Heading)
-        >-FMath::Cos(FMath::DegreesToRadians(DashHeadOnDegrees));
+    // Walkable support and any wall met more than DashHeadOnDegrees off head-on let the native movement slide along it.
+    const FVector Normal=FVector(Hit.Normal.X,Hit.Normal.Y,0).GetSafeNormal();
+    const double Facing=-FVector::DotProduct(Normal,Heading);
+    if (IsWalkable(Hit) || Normal.IsNearlyZero() || Facing<FMath::Cos(FMath::DegreesToRadians(DashHeadOnDegrees))) { return true; }
+    // Nearly head-on: the dash still slides when its tangential share along the face has room that way (half the probe);
+    // straight in, or into a dead end, it is refused.
+    const FVector Tangent=Heading+Normal*Facing;
+    if (Tangent.Size()<FMath::Sin(FMath::DegreesToRadians(1.))) { return false; }
+    const FVector From=Hit.Location+Normal*2.;
+    FHitResult Slide;
+    return !GetWorld()->SweepSingleByChannel(Slide,From,From+Tangent.GetSafeNormal()*ProbeCm,UpdatedComponent->GetComponentQuat(),
+        UpdatedPrimitive->GetCollisionObjectType(),UpdatedPrimitive->GetCollisionShape(),Query,Response)
+        || (!Slide.bStartPenetrating && double(Slide.Time)*ProbeCm>=ProbeCm*.5);
 }
 
 FNetworkPredictionData_Client* ULDCharacterMovementComponent::GetPredictionData_Client() const

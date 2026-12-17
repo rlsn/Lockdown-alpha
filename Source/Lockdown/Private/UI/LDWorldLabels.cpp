@@ -2106,11 +2106,11 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 }
                 // 烫手山芋 and 悬赏: the bomb (with its fuse) and the bounty read over their carrier like the emblem.
                 const FLDDailyView& Daily=Public->PublicMatch.Daily;
-                if(Daily.Active==ELDDailyModifier::HotPotato&&Daily.PotatoHolder.IsValid()&&Daily.PotatoHolder==Unit.ContenderId)
+                if(Daily.Has(ELDDailyModifier::HotPotato)&&Daily.PotatoHolder.IsValid()&&Daily.PotatoHolder==Unit.ContenderId)
                 {
                     Entry.Carrier=bLabelClock&&Daily.PotatoExplodeAtMs>0?TEXT("烫 ")+LDHUD::Clock(Daily.PotatoExplodeAtMs-LabelNowMs):FString(TEXT("烫"));
                 }
-                else if(Daily.Active==ELDDailyModifier::Bounty&&Daily.Bounty.IsValid()&&Daily.Bounty==Unit.ContenderId){Entry.Carrier=TEXT("赏");}
+                else if(Daily.Has(ELDDailyModifier::Bounty)&&Daily.Bounty.IsValid()&&Daily.Bounty==Unit.ContenderId){Entry.Carrier=TEXT("赏");}
                 // Phase 2D 上热搜赏金池: the trending contender carries its saved bounty pool over its head (its killer takes
                 // it, at least REWARD.BountyPoints and at most BountyMaxPoints).
                 else if(const FLDLeaderView& Notice=Public->PublicMatch.Leader;

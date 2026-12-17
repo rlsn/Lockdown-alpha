@@ -207,10 +207,18 @@ public:
     int64 NextLeaderDueMs() const;
     const FLDLeaderState& GetLeaderNotice() const { return LeaderNotice; }
     // ---- P6 field pacing (Framework/LDGameModePacing.cpp; World/LDFieldPacing.h) ----
-    // APP_SPEC §2.1: the hotspot ruling the running field segment (None in a rest or before a vote decided it).
-    virtual bool HasDaily(ELDDailyModifier Modifier) const override { return Modifier != ELDDailyModifier::None && ActiveDaily() == Modifier; }
+    // APP_SPEC §2.1: the hotspot ruling the running field segment (None in a rest or before a vote decided it), or the final's
+    // second hotspot 终局狂潮 (SecondaryDaily) once it joined.
+    virtual bool HasDaily(ELDDailyModifier Modifier) const override { return LDPacing::DailyHas(ActiveDaily(), SecondaryDaily(), Modifier); }
     virtual int64 ArenaCooldownHasteBp(const FGuid& Contender) const override;
     ELDDailyModifier ActiveDaily() const;
+    // 终局狂潮 (SHOWDOWN.OvertimeDailyRemainingSec): the final's second hotspot, None before it joined or outside the final.
+    // It is always one the final may offer, so the timed-field hotspot machinery (typhoon, swap, bounty, potato, rain,
+    // tether), which reads ActiveDaily alone, never needs it.
+    ELDDailyModifier SecondaryDaily() const;
+    // RespawnsAndWorld, only in the final field: picks the second hotspot once the final has
+    // SHOWDOWN.OvertimeDailyRemainingSec left. False only on an authority fault.
+    bool AdvanceOvertimeDaily(const FLDGameplayWritePermit& Permit, FString& Error);
     // The hotspot each segment was voted (None until decided); index 3 is the final.
     const TArray<ELDDailyModifier>& GetSegmentDaily() const { return SegmentDaily; }
     ELDDailyVoteResult SubmitDailyVote(ALDPlayerController& Controller, uint32 Generation, uint8 Segment, uint8 Choice);
@@ -646,6 +654,21 @@ friend struct FLDChaseAccess;
     // 掏兜: carriers a full pickpocket stack (from Source) knocked down at an instant, settled by the next StepTurfRush.
     struct FLDEmblemKnock { FGuid Carrier; int64 AtMs = 0; FGuid Source; };
     TArray<FLDEmblemKnock> PendingEmblemKnocks;
+    // TURF.DeliverKillAdvanceSec: a reading carrier's kill of a contender standing in his gate (bKill), or his push or pull
+    // that moved one out of it, advances his read at the next StepTurfRush.
+    struct FLDDeliveryAdvance { FGuid Carrier; FGuid Victim; bool bKill = false; };
+    TArray<FLDDeliveryAdvance> PendingDeliveryAdvances;
+    void NoteDeliveryKill(const FGuid& Killer, const FGuid& Victim, const FVector& VictimFootCm);
+    // The last push or pull each contender took (Source: its credited contender) and the end of its window; the bodies
+    // StepTurfRush sampled at its last boundary and that boundary's instant (negative: none yet).
+    struct FLDTurfShove { FGuid Source; int64 UntilMs = 0; };
+    TMap<FGuid, FLDTurfShove> TurfShoves;
+    void NoteTurfShove(const FGuid& Victim, const FGuid& Source, int64 UntilMs);
+    TMap<FGuid, FLDTurfBodySample> TurfPrevBodies;
+    int64 TurfPrevStepAtMs = -1;
+    // SHOWDOWN.RespawnGate*: narrows a dead contender's final respawn choice to the respawns clear of a gate under threat
+    // (LDTurfRush::GuardRespawns), keeping his pick when it stays offered; true when the offered respawns changed.
+    bool GuardFinalSpawnChoice(const FGuid& Contender);
     // 跑没影: each carried emblem's feet since its pickup, the source of its carrier's delayed public marker.
     LDTurfRush::FEmblemTrails CarrierTrails;
     // The winner moment's delivery: each contender's latest delivered emblem number.
@@ -794,6 +817,9 @@ friend struct FLDChaseAccess;
     int64 DailyFiredT = -1;
     int64 DailyWarnedT = -1;
     bool bDailyArmed = false;
+    // 终局狂潮: the final's second hotspot (None until it joined) and the authority instant it joined.
+    ELDDailyModifier OvertimeDaily = ELDDailyModifier::None;
+    int64 OvertimeDailyAtMs = 0;
     // Human contenders still in the match, and how many of them hold a ballot in the open vote.
     void CountDailyVoters(int32& Humans, int32& Voted) const;
     // The timed segment the field T belongs to and its bounds; false in the final field or outside the timed field.

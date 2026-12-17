@@ -537,6 +537,11 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
         }
         bPublicMatchDirty = true;
     }
+    // TURF.DeliverKillAdvanceSec: a carrier reading at a gate who kills a contender standing in it advances his read.
+    if (bFinal && Died.KillCause == ELDKillCause::Contender && Died.CreditContender.IsValid())
+    {
+        NoteDeliveryKill(Died.CreditContender, Id, Life->MotionLastFoot);
+    }
     // Orders and unreleased actions die with the life; released independent effects keep running.
     if (Controller) { Controller->Navigation->EndLifeOrders(); }
     Combat->RemoveRegisteredBody(Life->Body);
@@ -1108,6 +1113,11 @@ bool ALDGameMode::RespawnDueContenders(const FLDGameplayWritePermit& Permit, FSt
         // App Spec §2.2: a final AI re-aims at the emblem's current public marker when it actually stands up.
         if (Showdown.bStarted)
         {
+            // SHOWDOWN.RespawnGate*: the respawns offered now, judged at the instant it stands up.
+            if (GuardFinalSpawnChoice(Id))
+            {
+                if (ALDPlayerController* GuardedPC = FindContenderController(Id)) { SyncOwner(GuardedPC); }
+            }
             for (const auto& Pair : Contenders)
             {
                 if (Pair.Value.State.ContenderId == Id && Pair.Value.Kind != ELDContenderKind::Human) { ChooseSpawnForAI(Id); }

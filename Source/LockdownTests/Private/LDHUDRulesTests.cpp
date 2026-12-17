@@ -2743,6 +2743,24 @@ bool FLDHUDEventCalloutTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The shown one stays through a burst"),Callouts.Current()&&Callouts.Current()->Serial==100);
     Callouts.Observe(Burst,3,200.+Step);
     TestTrue(TEXT("The oldest waiting ones left: the next shown is the oldest kept"),Callouts.Current()&&Callouts.Current()->Serial==103);
+    // 终局狂潮: the final's second hotspot joining is one public event without a place, called out by its line, told once.
+    Public.Daily.Active=ELDDailyModifier::Ice;Public.Daily.SecondaryActive=ELDDailyModifier::Pinball;Public.Daily.SecondaryAtMs=20000;
+    In.LocalSeconds=103;Feed.Observe(In);
+    const auto CountOvertime=[&Feed]()
+    {
+        int32 Count=0;
+        for(const LDHUD::FEventLine& Each:Feed.Lines()){Count+=Each.PublicEvent==LDHUD::EPublicEvent::Overtime?1:0;}
+        return Count;
+    };
+    const LDHUD::FEventLine* Overtime=Feed.Lines().FindByPredicate([](const LDHUD::FEventLine& Each){return Each.PublicEvent==LDHUD::EPublicEvent::Overtime;});
+    TestTrue(TEXT("The second hotspot joining is a public event with no place"),
+        Overtime&&Overtime->bPublicEvent&&Overtime->EventSites.IsEmpty()&&LDHUD::ShowsInLiveFeed(*Overtime));
+    TestEqualSensitive(TEXT("It is called out by its line"),Overtime?LDHUD::CalloutText(*Overtime,&Origin):FString(),
+        FString(TEXT("终局狂潮 · 追加热点：【弹球机】")));
+    TestTrue(TEXT("Both hotspots rule in the public view"),Public.Daily.Has(ELDDailyModifier::Ice)&&Public.Daily.Has(ELDDailyModifier::Pinball)
+        &&!Public.Daily.Has(ELDDailyModifier::Bumper));
+    In.LocalSeconds=103.5;Feed.Observe(In);
+    TestEqual(TEXT("It is told once"),CountOvertime(),1);
     Callouts.Observe(Lines,4,300.);
     TestFalse(TEXT("A new match starts with no callout"),Callouts.IsBusy());
     return true;
@@ -3915,15 +3933,23 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
         TestTrue(TEXT("An unpinned card or no pin says nothing"),LDHUD::PinHoverLine(&Pin,TEXT("test_card_stranger"),true).IsEmpty()
             &&LDHUD::PinHoverLine(nullptr,Fire,true).IsEmpty());
     }
-    // A recipe the matcher would not name is never promised: the held cards complete an earlier row already, and the one
-    // copy a later row of the same size lacks would still leave the earlier row named.
+    // 配方 1C: every recipe a skill completes acts, so a later row of the same size that the one missing copy completes beside an
+    // earlier completed row is hinted; the hint only names a row the matcher would complete (MatchRecipes).
     FLDDemoContentDefinitions Shadowed=Content;
     const FName Other(TEXT("test_build_other")),Third(TEXT("test_build_third"));
     FLDDemoRecipeDefinition& Earlier=Shadowed.Recipes.AddDefaulted_GetRef();
     Earlier.Id=TEXT("test_recipe_earlier");Earlier.Cards={FLDDemoRecipeCard(Other,2),FLDDemoRecipeCard(Fire,1)};
     FLDDemoRecipeDefinition& Later=Shadowed.Recipes.AddDefaulted_GetRef();
     Later.Id=TEXT("test_recipe_later");Later.Cards={FLDDemoRecipeCard(Third,2),FLDDemoRecipeCard(Fire,1)};
-    TestFalse(TEXT("A shadowed recipe is no hint"),LDHUD::RecipeOneAway(Shadowed,Blank.Target.Mode,{Other,Other,Fire,Third}).IsValid());
+    const LDHUD::FRecipeHint Beside=LDHUD::RecipeOneAway(Shadowed,Blank.Target.Mode,{Other,Other,Fire,Third});
+    TestTrue(TEXT("A recipe completing beside an earlier one is hinted"),Beside.Recipe==FName(TEXT("test_recipe_later"))&&Beside.Card==Third);
+    // A row a wider row (completed by the same copy) contains gives way to it: the wider row is the hint.
+    FLDDemoContentDefinitions Nested=Content;
+    FLDDemoRecipeDefinition& Narrow=Nested.Recipes.AddDefaulted_GetRef();
+    Narrow.Id=TEXT("test_recipe_narrow");Narrow.Cards={FLDDemoRecipeCard(Other,1),FLDDemoRecipeCard(Third,1)};
+    FLDDemoRecipeDefinition& Wide=Nested.Recipes.AddDefaulted_GetRef();
+    Wide.Id=TEXT("test_recipe_wide");Wide.Cards={FLDDemoRecipeCard(Other,1),FLDDemoRecipeCard(Fire,1),FLDDemoRecipeCard(Third,1)};
+    TestEqual(TEXT("The wider recipe is the hint"),LDHUD::RecipeOneAway(Nested,Blank.Target.Mode,{Other,Fire}).Recipe,FName(TEXT("test_recipe_wide")));
     return true;
 }
 
@@ -4012,9 +4038,11 @@ bool FLDHUDRulesReferenceTest::RunTest(const FString&)
             ||(Line(LDTerms::CommissionTitle).Contains(FString::Printf(TEXT("%lld 起"),RulesParams.CommissionBaseXP))
                 &&Line(LDTerms::CommissionTitle).Contains(FString::Printf(TEXT("%lld%%"),RulesParams.CommissionMidRewardBp/100))));
         const FString FinalText=FString::Join(LDHUD::RulesPage(LDHUD::ERulesTab::Final,&Snapshot->Get()),TEXT("\n"));
-        TestTrue(TEXT("The final page says only sprays pay points, per contender, and what a kill gives instead"),
+        TestTrue(TEXT("The final page says sprays and kills pay points, per contender, and what else a kill gives"),
             FinalText.Contains(FString::Printf(TEXT("每人前 %lld 次喷满各 +%lld 属性点"),RulesParams.TurfSprayPointCap,RulesParams.TurfSprayPoints))
-            &&FinalText.Contains(TEXT("击杀者立即回复 25% 最大生命和 50 劲")));
+            &&RulesParams.ShowdownKillHealMaxHPBp%100==0&&RulesParams.ShowdownKillMomentumP2%100==0&&RulesParams.ShowdownKillPoints>0
+            &&FinalText.Contains(FString::Printf(TEXT("击杀者 +%lld 属性点，并立即回复 %lld%% 最大生命和 %lld 劲"),RulesParams.ShowdownKillPoints,
+                RulesParams.ShowdownKillHealMaxHPBp/100,RulesParams.ShowdownKillMomentumP2/100)));
     }
     TestTrue(TEXT("The menu opens on the current phase's tab"),LDHUD::RulesTabFor(ELDMatchPhase::Rest,false)==LDHUD::ERulesTab::Build
         &&LDHUD::RulesTabFor(ELDMatchPhase::Development,false)==LDHUD::ERulesTab::Field

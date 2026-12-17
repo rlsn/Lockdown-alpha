@@ -80,6 +80,10 @@ bool ALDGameMode::InitializeCaptureMatch(FString& Error)
     TurfLastDelivery.Reset();
     TurfMarkerCm.Reset();
     PendingEmblemKnocks.Reset();
+    PendingDeliveryAdvances.Reset();
+    TurfShoves.Reset();
+    TurfPrevBodies.Reset();
+    TurfPrevStepAtMs = -1;
     PendingMintRewards.Reset();
     CarrierTrails.Reset();
     Chase = {};

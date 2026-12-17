@@ -263,9 +263,8 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
     // PO 2026-12-11 (supersedes #97's "bodies block each other" for walking): no body hard-blocks another's own movement.
     // Walking, falling and dashing sweeps ignore other bodies (overlapping ones are pushed apart, BodySeparation); the
     // capsule ignores them for this body's own movement step (PerformMovement: its floor and step-up sweeps too). A dash's
-    // path slow still hits the bodies it crosses.
-    // Issue #329 §4.1: innate dashes without card_pass_through clamp their root-motion distance to 135cm before an engaged
-    // enemy in the 220cm +-30deg forward cone (LDCombatPreInput::ClampInnateDashDistance), while keeping sweep pass-through.
+    // path slow still hits the bodies it crosses. The innate D dash runs its whole way however close an enemy stands (D 丝滑档;
+    // the old #329 §4.1 stop short of an engaged enemy is gone); an overlap where it ends is pushed apart.
     // #198 F: a forced push (knockback) is still blocked by bodies; C02 reads its first real block.
     const bool bPushing=IsDashing()&&bKnockbackMotion;
     const bool bThroughBodies=Sweep&&UpdatedPrimitive&&!bPushing&&UpdatedPrimitive->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block;

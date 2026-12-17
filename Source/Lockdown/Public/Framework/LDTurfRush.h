@@ -157,6 +157,16 @@ namespace LDTurfRush
     // now. No pad (a level without final_boost_*) never boosts anyone.
     LOCKDOWN_API void StepPads(TConstArrayView<FVector> Pads, double RadiusCm, TConstArrayView<TPair<FGuid, FVector>> Feet,
         TMap<FGuid, int32>& InOutOnPad, TArray<TPair<FGuid, int32>>& Entered);
+    // SHOWDOWN.RespawnGate*: the centres of the gates under threat: a gate an emblem lies within ThreatCm of (horizontal;
+    // EmblemsCm: each emblem's public place, a carried one at its public marker, SC-06), or one a carrier reads at
+    // (ReadingGates, public through the emblem's delivery fields).
+    LOCKDOWN_API void ThreatenedGates(TConstArrayView<FLDTurfGate> Gates, TConstArrayView<FVector> EmblemsCm,
+        TConstArrayView<FName> ReadingGates, double ThreatCm, TArray<FVector2D>& Out);
+    // The final respawns (Respawns, in route order) offered while the Threatened gates are under threat: each at least GuardCm
+    // (horizontal) from every threatened gate or, when fewer than KeepCount are, the KeepCount farthest from their nearest
+    // threatened gate (ties keep the route order). Out: the kept indices in route order; no threatened gate keeps them all.
+    LOCKDOWN_API void GuardRespawns(TConstArrayView<FVector> Respawns, TConstArrayView<FVector2D> Threatened, double GuardCm,
+        int32 KeepCount, TArray<int32>& Out);
 }
 
 // How the public reads a carrier's place, shared by the final's emblem and the F3 escort's black box so the rule changes in
@@ -284,6 +294,10 @@ public:
     void NoteFoot(const FGuid& Contender, const FVector& FootCm);
     // A landed, unprotected stun breaks the current read, not ownership of the emblem.
     void Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out);
+    // TURF.DeliverKillAdvanceSec: the read of Contender at a gate (held or running, still in its gate) gains AdvanceMs at once:
+    // a held read keeps that much more (at most the whole read), a running one lands that much earlier (never before AtMs).
+    // The next Step delivers a whole read once no rival holds the gate. False without such a read.
+    bool AdvanceDelivery(const FGuid& Contender, int64 AdvanceMs, int64 AtMs);
     // Phase 2F overheat: the carried emblem of Contender loses ExtraMs more of its life (its expiry moves earlier, never
     // before AtMs). True when he carries one. Called after the boundary's Step: a read that ran through to AtMs (a channel
     // started before AtMs that Step kept) burns nothing, its life stood still over that time.

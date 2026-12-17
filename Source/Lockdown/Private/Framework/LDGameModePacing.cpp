@@ -90,6 +90,8 @@ void ALDGameMode::ResetPacing()
     PotatoSegment = -1;
     PotatoSerial = 0;
     bDailyArmed = false;
+    OvertimeDaily = ELDDailyModifier::None;
+    OvertimeDailyAtMs = 0;
     Objective = FLDObjectiveState();
     Escort.Reset();
     PacingLockerPoints.Reset();
@@ -495,6 +497,8 @@ void ALDGameMode::OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtM
         Choice.Candidates.Reset();
         for (int32 Index = 0; Index < LDDemoWorld::FinalRespawns; ++Index) { Choice.Candidates.Add(FName(*LDDemoWorld::FinalRespawnId(Index))); }
         Choice.DeadlineMs = AtMs + ShowdownRules.RespawnMs;
+        // SHOWDOWN.RespawnGate*: never beside a gate an emblem threatens (re-judged every boundary until it stands up).
+        GuardFinalSpawnChoice(Contender);
     }
     else
     {
@@ -511,6 +515,53 @@ void ALDGameMode::OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtM
     UE_LOG(LogLDMatch, Display, TEXT("LD_SPAWN_CHOICE_OPEN contender=%s life=%u candidates=%s,%s"), *LDLog::Id(Contender), Life,
         Choice.Candidates.IsValidIndex(0) ? *Choice.Candidates[0].ToString() : TEXT("-"),
         Choice.Candidates.IsValidIndex(1) ? *Choice.Candidates[1].ToString() : TEXT("-"));
+}
+
+bool ALDGameMode::GuardFinalSpawnChoice(const FGuid& Contender)
+{
+    FLDSpawnChoice* Choice = SpawnChoices.Find(Contender);
+    const FLDLifeRecord* Record = Lives.Find(Contender);
+    const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
+    if (!Choice || !Record || Record->Phase != ELDLifePhase::Dead || Choice->Life != Record->Life || !Showdown.bStarted
+        || !TurfRush.IsActive() || !DemoContent || !Registry) { return false; }
+    const FLDDemoContentParameters& P = DemoContent->Get().Parameters;
+    const auto RationalCm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    // SC-06: only what every player sees: each emblem's public place (a carried one at its public sonar marker, exactly as
+    // FLDEmblemView::PositionCm publishes it) and the gates a carrier reads at (public: FLDEmblemView's delivery fields).
+    TArray<FVector> EmblemsCm;
+    for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
+    {
+        const FVector* Marker = Emblem.IsCarried() ? TurfMarkerCm.Find(Emblem.Serial) : nullptr;
+        EmblemsCm.Add(Marker ? *Marker : Emblem.PositionCm);
+    }
+    TArray<FName> ReadingGates;
+    for (const auto& Pair : TurfRush.GetDeliveries()) { ReadingGates.Add(Pair.Value.Gate); }
+    TArray<FVector2D> Threatened;
+    LDTurfRush::ThreatenedGates(TurfRush.GetGates(), EmblemsCm, ReadingGates, RationalCm(P.ShowdownRespawnGateThreatCm), Threatened);
+    TArray<FName> RouteRespawns;
+    TArray<FVector> RespawnsCm;
+    for (int32 Index = 0; Index < LDDemoWorld::FinalRespawns; ++Index)
+    {
+        const FName Anchor(*LDDemoWorld::FinalRespawnId(Index));
+        const FLDMapBinding* Binding = Registry->Resolve(Anchor, Registry->Generation);
+        RouteRespawns.Add(Anchor);
+        RespawnsCm.Add(Binding ? Binding->Position : FVector(MAX_flt));
+    }
+    TArray<int32> Kept;
+    LDTurfRush::GuardRespawns(RespawnsCm, Threatened, RationalCm(P.ShowdownRespawnGateGuardCm),
+        int32(FMath::Clamp<int64>(P.ShowdownRespawnGateKeepCount, 1, LDDemoWorld::FinalRespawns)), Kept);
+    TArray<FName> Offered;
+    for (const int32 Index : Kept) { Offered.Add(RouteRespawns[Index]); }
+    if (Offered == Choice->Candidates) { return false; }
+    // His pick stays when it is still offered; otherwise he stands up at the first offered respawn unless he picks again.
+    const FName Pick = Choice->Candidates.IsValidIndex(Choice->Chosen) ? Choice->Candidates[Choice->Chosen] : NAME_None;
+    Choice->Candidates = MoveTemp(Offered);
+    Choice->Chosen = Pick.IsNone() ? INDEX_NONE : Choice->Candidates.IndexOfByKey(Pick);
+    FString Names;
+    for (const FName& Each : Choice->Candidates) { Names += (Names.IsEmpty() ? TEXT("") : TEXT(",")) + Each.ToString(); }
+    UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_RESPAWN_GUARD contender=%s life=%u threatened_gates=%d candidates=%s chosen=%s"),
+        *LDLog::Id(Contender), Choice->Life, Threatened.Num(), *Names, *Choice->Resolved().ToString());
+    return true;
 }
 
 ELDSpawnChoiceResult ALDGameMode::ChooseSpawnForAI(const FGuid& Contender)
@@ -604,6 +655,35 @@ ELDDailyModifier ALDGameMode::ActiveDaily() const
     if (!Timeline.IsActive() || MatchPhase == ELDMatchPhase::Rest || !Timeline.IsFieldRunning()) { return ELDDailyModifier::None; }
     const int32 Segment = Timeline.GetFieldSegment();
     return SegmentDaily.IsValidIndex(Segment) ? SegmentDaily[Segment] : ELDDailyModifier::None;
+}
+
+ELDDailyModifier ALDGameMode::SecondaryDaily() const
+{
+    return Showdown.bStarted && IsShowdown() && MatchPhase != ELDMatchPhase::Rest ? OvertimeDaily : ELDDailyModifier::None;
+}
+
+bool ALDGameMode::AdvanceOvertimeDaily(const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    using namespace LDGameModePacingDetail;
+    if (ValidateWritePermit(Permit, ELDCommitPhase::RespawnsAndWorld) != ELDCommitReject::None)
+    {
+        Error = TEXT("The final's second hotspot joins only under the current RespawnsAndWorld permit.");
+        return false;
+    }
+    Error.Reset();
+    if (!bDailyArmed || !DemoContent || !Showdown.bStarted || !IsShowdown() || Timeline.IsCountdownPaused()) { return true; }
+    // The hotspots this match already played (the final's own included) are drawn last.
+    TArray<ELDDailyModifier> Played;
+    for (const ELDDailyModifier Each : SegmentDaily) { if (Each != ELDDailyModifier::None) { Played.Add(Each); } }
+    const int64 NowMs = Permit.GetBoundary().AtMs;
+    const ELDDailyModifier Primary = ActiveDaily();
+    if (!LDPacing::StepOvertimeDaily(NowMs, Showdown.EndsAtMs, DemoContent->Get().Parameters.ShowdownOvertimeDailyRemainingMs,
+        SeedOf(MatchContext.LedgerMatch, 0x0DA1), Primary, Played, OvertimeDaily)) { return true; }
+    OvertimeDailyAtMs = NowMs;
+    bPublicMatchDirty = true;
+    UE_LOG(LogLDMatch, Display, TEXT("LD_DAILY_OVERTIME generation=%u active=%s secondary=%s at_ms=%lld ends_at_ms=%lld"),
+        MatchContext.Generation, LDPacing::DailyId(Primary), LDPacing::DailyId(OvertimeDaily), NowMs, Showdown.EndsAtMs);
+    return true;
 }
 
 void ALDGameMode::CountDailyVoters(int32& Humans, int32& Voted) const
@@ -1058,6 +1138,8 @@ void ALDGameMode::BuildDailyView(FLDDailyView& Out) const
     Out.VoteClosesAtMs = DailyVote.bOpen ? DailyVote.ClosesAtMs : 0;
     Out.Result = DailyVote.Result;
     Out.Active = ActiveDaily();
+    Out.SecondaryActive = SecondaryDaily();
+    Out.SecondaryAtMs = Out.SecondaryActive != ELDDailyModifier::None ? OvertimeDailyAtMs : 0;
     Out.Wind = DailyWind;
     Out.SwapPairs = DailySwapPairs;
     Out.SwapAtCm = DailySwapAtCm;

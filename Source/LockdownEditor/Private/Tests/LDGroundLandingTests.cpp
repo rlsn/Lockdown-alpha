@@ -193,7 +193,9 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
     }
     {
         // A dash's corner turn (PlanDashLanding): a post the capsule only grazes, its centre line clear, turns the dash away
-        // from it; a wall met obliquely, which its centre line also meets, keeps the aim (the dash slides along it).
+        // from it; a pillar its centre line clips near the pillar's edge turns it past that edge; a long wall met obliquely, which
+        // its centre line meets far from any edge, keeps the aim (the dash slides along it), and so does a thick box met
+        // obliquely, whose landing no longer stops short at its face: the dash keeps the budget to slide along it.
         const FVector Foot = Caster;
         const FVector Left(-Direction.Y, Direction.X, 0.);
         const double Radius = Capsule.GetCapsuleRadius();
@@ -208,14 +210,46 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
                 Plan(End, DashCm) && FVector::DotProduct(End.GetSafeNormal2D(), Direction) < .99999 && FVector::DotProduct(End, Left) < 0.);
         }
         {
-            // 10 degrees off a 450 cm dash, crossing its centre line 250 cm out: a 12 degree turn would clear it, but this is no corner.
-            auto* Wall = SpawnBlock(Foot + Direction * 250. + FVector(0, 0, 120), FVector(10, 100, 120))->GetOwner();
-            Wall->SetActorRotation(FRotator(0, Direction.Rotation().Yaw - 80., 0));
+            // The centre line runs 5 cm inside the left pillar's right edge: within DashEdgeRadii radii of it, the dash turns
+            // right, past that edge, instead of stopping on the pillar.
+            auto* Pillar = SpawnBlock(Foot + Direction * 220. + Left * 5. + FVector(0, 0, 120), FVector(10, 10, 120))->GetOwner();
+            Pillar->SetActorRotation(FRotator(0, Direction.Rotation().Yaw, 0));
+            ON_SCOPE_EXIT { Pillar->Destroy(); };
+            FVector End;
+            TestTrue(TEXT("A pillar the centre line clips near its edge turns the dash past that edge: ") + Error,
+                Plan(End, DashCm) && FVector::DotProduct(End.GetSafeNormal2D(), Direction) < .99999 && FVector::DotProduct(End, Left) < 0.
+                && FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(End.GetSafeNormal2D(), Direction), -1., 1.)))
+                    <= ULDCharacterMovementComponent::DashSlipDegrees + .01);
+        }
+        {
+            // 30 degrees off a 450 cm dash, crossing its centre line 250 cm out and running 150 cm to either side: no edge.
+            auto* Wall = SpawnBlock(Foot + Direction * 250. + FVector(0, 0, 120), FVector(10, 150, 120))->GetOwner();
+            Wall->SetActorRotation(FRotator(0, Direction.Rotation().Yaw - 60., 0));
             ON_SCOPE_EXIT { Wall->Destroy(); };
             FVector End;
             const bool bPlanned = Plan(End, 450.);
-            TestTrue(TEXT("A wall the dash's centre line meets obliquely keeps the aim: ") + Error, bPlanned &&
+            TestTrue(TEXT("A long wall the dash's centre line meets obliquely keeps the aim: ") + Error, bPlanned &&
                 (End.IsNearlyZero() || FVector::DotProduct(End.GetSafeNormal2D(), Direction) > .99999));
+        }
+        {
+            // A thick box whose face crosses the centre line 150 cm out at 25 degrees to it: the straight landing ends before
+            // the face (the dash's end would lie inside the box), yet the dash keeps its aim and the budget to slide on past it.
+            const double FaceCm = 150., FaceDegrees = 25., Depth = 200.;
+            const FVector Face = Direction.RotateAngleAxis(FaceDegrees, FVector::UpVector);
+            FVector Inward(-Face.Y, Face.X, 0.);
+            if (FVector::DotProduct(Inward, Direction) < 0.) { Inward = -Inward; }
+            auto* Box = SpawnBlock(Foot + Direction * FaceCm + Inward * Depth + FVector(0, 0, 120), FVector(300, Depth, 120))->GetOwner();
+            Box->SetActorRotation(FRotator(0, Face.Rotation().Yaw, 0));
+            ON_SCOPE_EXIT { Box->Destroy(); };
+            TOptional<FVector> Straight;
+            if (!TestTrue(TEXT("The straight landing query: ") + Error,
+                LDGroundLanding::Resolve(*Registry, Foot, Foot + Direction * DashCm, DashCm, Capsule, Straight, Error))) { return false; }
+            const double StraightCm = Straight ? FVector::Dist2D(Foot, *Straight) : 0.;
+            FVector End;
+            const bool bPlanned = Plan(End, DashCm);
+            TestTrue(FString::Printf(TEXT("An oblique thick box does not stop the dash short: it keeps the aim past the face (%.0f cm, the straight landing %.0f): %s"),
+                End.Size2D(), StraightCm, *Error),
+                bPlanned && StraightCm < FaceCm && FVector::DotProduct(End.GetSafeNormal2D(), Direction) > .99999 && End.Size2D() > FaceCm);
         }
     }
     {

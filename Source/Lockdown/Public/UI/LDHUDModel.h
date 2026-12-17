@@ -1538,8 +1538,9 @@ namespace LDHUD
     // what rides on the hit, what the release leaves or gives the caster. Empty with no build card installed.
     LOCKDOWN_API FString CraftBehavior(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
         const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false,TConstArrayView<ELDDemoElement> Elements={});
-    // A recipe the skill is exactly one card copy short of (LDSkillCraft::MatchRecipe would name it with that copy), sharing at
-    // least one installed card: the recipe and the card (with the element its copy must hold). Invalid when none is.
+    // A recipe the skill is exactly one card copy short of (LDSkillCraft::MatchRecipes would complete it with that copy, beside
+    // the ones it completes already), sharing at least one installed card: the recipe and the card (with the element its copy
+    // must hold). Invalid when none is.
     struct FRecipeHint
     {
         FName Recipe;
@@ -1618,10 +1619,17 @@ namespace LDHUD
     // A crafted skill's shown name: its delivery's name and its main build card's ("投掷·烈焰"); the main card is the one with
     // the most copies installed, ties to the lowest card native id; no build card leaves the delivery's name. Cards are
     // definition ids, one per copy (InstalledBuildCards); an empty list (another contender's skill) names the delivery only.
-    // A named recipe the cards complete (LDSkillCraft::MatchRecipe, Elements: InstalledBuildElements) names it instead. The one
-    // place a crafted skill is named.
+    // A named recipe the cards complete (LDSkillCraft::MatchRecipes, Elements: InstalledBuildElements) names it instead, every
+    // one they complete joined by "·" (RecipeNames). The one place a crafted skill is named.
     LOCKDOWN_API FString CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
         TConstArrayView<FName> Cards,TConstArrayView<ELDDemoElement> Elements={});
+    // The names of completed recipes joined by "·", the one asking the most copies first (then table order).
+    LOCKDOWN_API FString RecipeNames(const FLDDemoContentDefinitions& Content,TConstArrayView<const FLDDemoRecipeDefinition*> Recipes);
+    // 成方免代价 (配方 1C): the momentum a crafted skill of Delivery with Cards (Elements as in CraftedName) no longer pays because
+    // its recipes waive their component copies' craft_cost (LDSkillCraft::CardWaivers): LDSkillCraft::Castable without the
+    // waiver less with it, at the 非攻击 share when bNonAttack. The number the hover's "成方免代价：省 X 劲" states.
+    LOCKDOWN_API int64 RecipeSavedMomentumP2(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
+        TConstArrayView<FName> Cards,TConstArrayView<ELDDemoElement> Elements={},bool bNonAttack=false);
     // Phase 2A: a Q/W/E slot's skeleton prefix (快手·Q, 战术·W, 王牌·E; slot 0..2, empty otherwise). The skill hover's delivery
     // line (FCraftDescription::Delivery) leads with it.
     LOCKDOWN_API FString SlotTitle(int32 Slot);
@@ -2140,8 +2148,9 @@ namespace LDHUD
         FString LowCampName,HighCampName,EliteCampName,BossName;
     };
     // The room-public contest events a feed line can announce (VISION_AND_UI 事件播报): F1's flags, the F2 arena and its
-    // cold-zone locker, the F3 black box, a landed drop, the Boss appearing, a newly named hot-search contender, a camp marker.
-    enum class EPublicEvent : uint8 { None, Flags, Arena, Escort, Airdrop, ColdLocker, Boss, Leader, CampMark };
+    // cold-zone locker, the F3 black box, a landed drop, the Boss appearing, a newly named hot-search contender, a camp marker,
+    // the final's second hotspot joining (终局狂潮).
+    enum class EPublicEvent : uint8 { None, Flags, Arena, Escort, Airdrop, ColdLocker, Boss, Leader, CampMark, Overtime };
     struct FEventLine
     {
         FString Text;
@@ -2193,7 +2202,7 @@ namespace LDHUD
     // event is a change between two observations of the same match: the first observation of a match only records the
     // state, so a screen that joins mid-match never replays what already happened. Told events: the flagpole opening, a
     // drop landing, being claimed and expiring, the Boss appearing, going down and leaving, camp markers being revealed,
-    // claimed and expiring, a new 上热搜 leader, the mini flag's and the arena's winner, each typhoon gust's warning (once, while it runs), and the final's emblem minted, picked up, dropped, delivered or expired and
+    // claimed and expiring, a new 上热搜 leader, the mini flag's and the arena's winner, each typhoon gust's warning (once, while it runs), the final's second hotspot joining (终局狂潮), and the final's emblem minted, picked up, dropped, delivered or expired and
     // each match point. An own reaction prompt of this match and the own current life is told
     // like a kill (but only as AssistPrompt, for the HUD's personal lane, never as a feed line), also on the first observation
     // of a match and when it was kept before the feed's first observation;
@@ -2249,6 +2258,8 @@ namespace LDHUD
         TSet<FGuid> MatchPointWas;
         // 台风: the gust whose warning (its trigger time) was last told.
         int64 TyphoonToldAtMs=0;
+        // 终局狂潮: the final's second hotspot as last observed.
+        ELDDailyModifier OvertimeDaily=ELDDailyModifier::None;
     };
     // The live feed without Tab (the hold-Tab board shows every recent line): warnings, seat departures, the non-kill lines
     // about the player and every public contest event (FEventLine::bPublicEvent).

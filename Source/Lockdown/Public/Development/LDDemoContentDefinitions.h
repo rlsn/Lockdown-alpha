@@ -942,6 +942,21 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 ShowdownKillHealMaxHPBp = 0;
     // SHOWDOWN.KillMomentum: and gives this much momentum.
     UPROPERTY() int64 ShowdownKillMomentumP2 = 0;
+    // SHOWDOWN.KillPoints: and pays the killer this many attribute points through the reward ledger.
+    UPROPERTY() int64 ShowdownKillPoints = 0;
+    // SHOWDOWN.OvertimeDailyRemainingSec: with this long left in the final field a second final hotspot joins the first.
+    UPROPERTY() int64 ShowdownOvertimeDailyRemainingMs = 0;
+    // SHOWDOWN.RespawnGate*: while an emblem lies within ThreatCm of a delivery gate (or is being delivered), final-field
+    // respawn candidates nearer than GuardCm to that gate are skipped, keeping at least KeepCount candidates.
+    UPROPERTY() FLDDemoRational ShowdownRespawnGateThreatCm;
+    UPROPERTY() FLDDemoRational ShowdownRespawnGateGuardCm;
+    UPROPERTY() int64 ShowdownRespawnGateKeepCount = 0;
+    // TURF.DeliverKillAdvanceSec: a carrier delivering who kills a contender inside the gate, or knocks one out of it,
+    // advances the delivery channel this much.
+    UPROPERTY() int64 TurfDeliverKillAdvanceMs = 0;
+    // COMBAT.DashCancelRecastSec: a skill or basic attack windup cancelled by the innate dash costs nothing and waits this
+    // short recast instead of its cooldown.
+    UPROPERTY() int64 DashCancelRecastMs = 0;
     // PRESENTATION.Threat*: a cast's threat tier (LDCastLook::Compose) is heavy at a damage share of the caster level's base
     // max HP of ThreatHeavyDamageBp, or ThreatAreaDamageBp over ground covering a circle of ThreatWideAreaRadiusCm, and when it
     // pushes or pulls at least ThreatDisplaceCm.
@@ -1669,8 +1684,9 @@ struct FLDDemoRecipeCard
     UPROPERTY() ELDDemoElement Element = ELDDemoElement::None;
 };
 
-// A recipe names a crafted skill that holds a signature combination of build cards (LDSkillCraft::MatchRecipe); its name
-// and icon are the display row of its id, its description the one sentence of what it adds.
+// A recipe names a crafted skill that holds a signature combination of build cards (LDSkillCraft::MatchRecipes: every recipe a
+// skill completes acts, a wider one superseding one it contains, and its component copies pay no craft_cost momentum, health
+// or windup); its name and icon are the display row of its id, its description the one sentence of what it adds.
 USTRUCT()
 struct FLDDemoRecipeDefinition
 {

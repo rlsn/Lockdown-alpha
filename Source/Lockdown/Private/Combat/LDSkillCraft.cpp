@@ -621,29 +621,18 @@ int64 LDSkillCraft::RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2)
 const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
     ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements)
 {
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    MatchRecipes(Recipes,Delivery,Installed,Elements,Completed);
     const FLDDemoRecipeDefinition* Best=nullptr;
     int32 BestCopies=0;
-    for (const FLDDemoRecipeDefinition& Recipe : Recipes)
+    for (const FLDDemoRecipeDefinition* Recipe : Completed)
     {
-        if (Recipe.bBody || (!Recipe.bAnyDelivery && Recipe.Delivery!=Delivery)) { continue; }
         int32 Copies=0;
-        bool bHeld=true;
-        for (const FLDDemoRecipeCard& Card : Recipe.Cards)
-        {
-            int32 Held=0;
-            for (int32 Index=0; Index<Installed.Num(); ++Index)
-            {
-                const ELDDemoElement Chosen=Elements.IsValidIndex(Index) ? Elements[Index] : ELDDemoElement::None;
-                Held+=Installed[Index]==Card.Card && (Card.Element==ELDDemoElement::None || Card.Element==Chosen) ? 1 : 0;
-            }
-            bHeld&=Held>=Card.Copies;
-            Copies+=Card.Copies;
-        }
-        if (!bHeld) { continue; }
+        for (const FLDDemoRecipeCard& Card : Recipe->Cards) { Copies+=Card.Copies; }
         // Strictly more specific only: an equal row later in the table never takes over.
-        if (!Best || Copies>BestCopies || (Copies==BestCopies && Best->bAnyDelivery && !Recipe.bAnyDelivery))
+        if (!Best || Copies>BestCopies || (Copies==BestCopies && Best->bAnyDelivery && !Recipe->bAnyDelivery))
         {
-            Best=&Recipe;
+            Best=Recipe;
             BestCopies=Copies;
         }
     }
@@ -688,6 +677,26 @@ const FLDDemoRecipeDefinition* LDSkillCraft::SkillRecipe(const FLDAttributeProje
     return Recipe;
 }
 
+void LDSkillCraft::SkillRecipes(const FLDAttributeProjection& Projection, FName Active, const FLDDemoContentDefinitions& Content,
+    ELDDemoTargetMode Delivery, TArray<const FLDDemoRecipeDefinition*>& Out, uint8* OutLevel)
+{
+    Out.Reset();
+    if (Content.Recipes.IsEmpty() || Active.IsNone()) { return; }
+    TArray<FName, TInlineAllocator<16>> Ids;
+    TArray<ELDDemoElement, TInlineAllocator<16>> Elements;
+    uint8 Level=MAX_uint8;
+    for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
+    {
+        if (Term.TargetKind!=ELDCardTargetKind::Skill || Term.Active!=Active) { continue; }
+        Ids.Add(Term.CardId);
+        Elements.Add(Term.Element);
+        Level=FMath::Min(Level,Term.Level);
+    }
+    if (Ids.Num()<2) { return; }
+    MatchRecipes(Content.Recipes,Delivery,Ids,Elements,Out);
+    if (!Out.IsEmpty() && OutLevel) { *OutLevel=Level; }
+}
+
 namespace LDSkillCraftDetail
 {
     // The copies of Card (holding its Element, when it names one) among Installed.
@@ -701,6 +710,94 @@ namespace LDSkillCraftDetail
         }
         return Held;
     }
+}
+
+bool LDSkillCraft::Supersedes(const FLDDemoRecipeDefinition& Wider, const FLDDemoRecipeDefinition& Narrower)
+{
+    if (&Wider==&Narrower || Wider.bBody || Narrower.bBody) { return false; }
+    int32 WiderCopies=0, NarrowerCopies=0;
+    for (const FLDDemoRecipeCard& Card : Wider.Cards) { WiderCopies+=Card.Copies; }
+    for (const FLDDemoRecipeCard& Card : Narrower.Cards)
+    {
+        NarrowerCopies+=Card.Copies;
+        // The copies Wider asks that also complete this entry (any element where it names none).
+        int32 Asked=0;
+        for (const FLDDemoRecipeCard& Other : Wider.Cards)
+        {
+            Asked+=Other.Card==Card.Card && (Card.Element==ELDDemoElement::None || Other.Element==Card.Element) ? Other.Copies : 0;
+        }
+        if (Asked<Card.Copies) { return false; }
+    }
+    return WiderCopies>NarrowerCopies || (WiderCopies==NarrowerCopies && Narrower.bAnyDelivery && !Wider.bAnyDelivery);
+}
+
+void LDSkillCraft::MatchRecipes(TConstArrayView<FLDDemoRecipeDefinition> Recipes, ELDDemoTargetMode Delivery,
+    TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements, TArray<const FLDDemoRecipeDefinition*>& Out)
+{
+    Out.Reset();
+    TArray<const FLDDemoRecipeDefinition*, TInlineAllocator<8>> Held;
+    for (const FLDDemoRecipeDefinition& Recipe : Recipes)
+    {
+        if (Recipe.bBody || (!Recipe.bAnyDelivery && Recipe.Delivery!=Delivery)) { continue; }
+        bool bHeld=true;
+        for (const FLDDemoRecipeCard& Card : Recipe.Cards) { bHeld&=LDSkillCraftDetail::HeldCopies(Card,Installed,Elements)>=Card.Copies; }
+        if (bHeld) { Held.Add(&Recipe); }
+    }
+    // A completed row another completed row strictly contains gives way to it; independent rows all stand.
+    for (const FLDDemoRecipeDefinition* Candidate : Held)
+    {
+        const bool bSuperseded=Held.ContainsByPredicate([Candidate](const FLDDemoRecipeDefinition* Other)
+            { return Supersedes(*Other,*Candidate); });
+        if (!bSuperseded) { Out.Add(Candidate); }
+    }
+}
+
+void LDSkillCraft::RecipeWaivers(TConstArrayView<const FLDDemoRecipeDefinition*> Completed, TConstArrayView<FName> Installed,
+    TConstArrayView<ELDDemoElement> Elements, TArray<bool>& Out)
+{
+    Out.Init(false,Installed.Num());
+    TArray<bool, TInlineAllocator<16>> Taken;
+    for (const FLDDemoRecipeDefinition* Recipe : Completed)
+    {
+        if (!Recipe) { continue; }
+        Taken.Init(false,Installed.Num());
+        // The entries naming an element take their copies first, so an entry naming none never takes the copy they need.
+        for (const bool bNamed : {true, false})
+        {
+            for (const FLDDemoRecipeCard& Card : Recipe->Cards)
+            {
+                if ((Card.Element!=ELDDemoElement::None)!=bNamed) { continue; }
+                int32 Left=Card.Copies;
+                for (int32 Index=0; Index<Installed.Num() && Left>0; ++Index)
+                {
+                    const ELDDemoElement Chosen=Elements.IsValidIndex(Index) ? Elements[Index] : ELDDemoElement::None;
+                    if (Taken[Index] || Installed[Index]!=Card.Card || (bNamed && Card.Element!=Chosen)) { continue; }
+                    Taken[Index]=true;
+                    Out[Index]=true;
+                    --Left;
+                }
+            }
+        }
+    }
+}
+
+void LDSkillCraft::CardWaivers(TConstArrayView<FLDDemoRecipeDefinition> Recipes, ELDDemoTargetMode Delivery,
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, TConstArrayView<ELDDemoElement> Elements, TArray<bool>& Out)
+{
+    TArray<FName, TInlineAllocator<16>> Ids;
+    for (const FLDDemoCardDefinition* Card : Cards) { Ids.Add(Card ? FName(*Card->Id) : NAME_None); }
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    if (Ids.Num()>=2) { MatchRecipes(Recipes,Delivery,Ids,Elements,Completed); }
+    RecipeWaivers(Completed,Ids,Elements,Out);
+}
+
+bool LDSkillCraft::WaiveCraftCost(FLDDemoEffectDefinition& Row)
+{
+    if (Row.GetOp()!=ELDDemoEffectOp::CraftCost) { return false; }
+    if (Row.BaseP2>0) { Row.BaseP2=0; }
+    if (Row.DelayMs>0) { Row.DelayMs=0; }
+    Row.RatioBp=0;
+    return true;
 }
 
 const FLDDemoRecipeDefinition* LDSkillCraft::MatchBodyRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
@@ -797,6 +894,13 @@ int32 LDSkillCraft::RecipeCopiesOf(const FLDDemoRecipeDefinition* Recipe, FName 
     return Copies;
 }
 
+int32 LDSkillCraft::RecipesCopiesOf(TConstArrayView<const FLDDemoRecipeDefinition*> Recipes, FName Card)
+{
+    int32 Copies=0;
+    for (const FLDDemoRecipeDefinition* Recipe : Recipes) { Copies=FMath::Max(Copies,RecipeCopiesOf(Recipe,Card)); }
+    return Copies;
+}
+
 int64 LDSkillCraft::CopyShareBp(int32 CopyIndex, int32 RecipeCopies, int64 DuplicateShareBp)
 {
     if (CopyIndex<=0 || CopyIndex<RecipeCopies) { return 10000; }
@@ -805,11 +909,18 @@ int64 LDSkillCraft::CopyShareBp(int32 CopyIndex, int32 RecipeCopies, int64 Dupli
 
 bool LDSkillCraft::HasEvolvedPair(TConstArrayView<FName> Cards, const FLDDemoRecipeDefinition* Recipe)
 {
+    TArray<const FLDDemoRecipeDefinition*, TInlineAllocator<1>> One;
+    if (Recipe) { One.Add(Recipe); }
+    return HasEvolvedPairOf(Cards,One);
+}
+
+bool LDSkillCraft::HasEvolvedPairOf(TConstArrayView<FName> Cards, TConstArrayView<const FLDDemoRecipeDefinition*> Recipes)
+{
     for (int32 Index=0; Index<Cards.Num(); ++Index)
     {
         int32 Copies=0;
         for (const FName Card : Cards) { Copies+=Card==Cards[Index] ? 1 : 0; }
-        if (Copies>=2 && Copies>RecipeCopiesOf(Recipe,Cards[Index])) { return true; }
+        if (Copies>=2 && Copies>RecipesCopiesOf(Recipes,Cards[Index])) { return true; }
     }
     return false;
 }
@@ -822,23 +933,31 @@ bool LDSkillCraft::SkillEvolved(const FLDAttributeProjection& Projection, FName 
     {
         if (Term.TargetKind==ELDCardTargetKind::Skill && Term.Active==Active) { Ids.Add(Term.CardId); }
     }
-    return Ids.Num()>=2 && HasEvolvedPair(Ids,SkillRecipe(Projection,Active,Content,Delivery));
+    if (Ids.Num()<2) { return false; }
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    SkillRecipes(Projection,Active,Content,Delivery,Completed);
+    return HasEvolvedPairOf(Ids,Completed);
 }
 
 bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
-    int64 MaxMomentumP2, int64& OutCostP2, int64 CostShareBp, int64* OutPaidP2)
+    int64 MaxMomentumP2, int64& OutCostP2, int64 CostShareBp, int64* OutPaidP2, TConstArrayView<bool> Waived)
 {
     using namespace LDSkillCraftDetail;
     OutCostP2=Blank.MomentumCostP2;
     if (OutCostP2<0) { return false; }
-    for (const FLDDemoCardDefinition* Card : Cards)
+    for (int32 Index=0; Index<Cards.Num(); ++Index)
     {
+        const FLDDemoCardDefinition* Card=Cards[Index];
         if (!Card) { return false; }
+        const bool bWaived=Waived.IsValidIndex(Index) && Waived[Index];
         for (const FLDDemoEffectDefinition& Effect : Card->Effects)
         {
-            // The momentum every build copy binds; its health and the K12 health cost never refuse (CastHealthCostP2 clamps).
-            if (Effect.GetOp()==ELDDemoEffectOp::CraftCost && Card->Form==ELDCardForm::Build && !AddInto(OutCostP2,Effect.BaseP2))
-            { return false; }
+            // The momentum every build copy binds (none for a recipe's component copy); its health and the K12 health cost
+            // never refuse (CastHealthCostP2 clamps).
+            if (Effect.GetOp()!=ELDDemoEffectOp::CraftCost || Card->Form!=ELDCardForm::Build) { continue; }
+            FLDDemoEffectDefinition Bound=Effect;
+            if (bWaived) { WaiveCraftCost(Bound); }
+            if (!AddInto(OutCostP2,Bound.BaseP2)) { return false; }
         }
     }
     // A 非攻击 slot pays its share of the bound cost (ApplyNonAttack).
@@ -1291,11 +1410,26 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
     const int64 PerLevelBp=Content.Get().Parameters.SkillGrowthPerLevelBp;
     // Phase 2E 同名双卡: a further copy no completed recipe asks for adds CARDS.DuplicateCopyShare of its numbers.
     uint8 RecipeLevel=0;
-    const FLDDemoRecipeDefinition* Recipe=SkillRecipe(Projection,Active,Content.Get(),Mode,&RecipeLevel);
+    TArray<const FLDDemoRecipeDefinition*> Recipes;
+    SkillRecipes(Projection,Active,Content.Get(),Mode,Recipes,&RecipeLevel);
+    // 成方免代价: the component copies of the completed recipes bind no craft_cost momentum, health or windup.
+    TArray<FName, TInlineAllocator<16>> SkillIds;
+    TArray<ELDDemoElement, TInlineAllocator<16>> SkillElements;
+    for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
+    {
+        if (Term.TargetKind!=ELDCardTargetKind::Skill || Term.Active!=Active) { continue; }
+        SkillIds.Add(Term.CardId);
+        SkillElements.Add(Term.Element);
+    }
+    TArray<bool> Waived;
+    RecipeWaivers(Recipes,SkillIds,SkillElements,Waived);
+    int32 SkillIndex=0;
     TMap<FName,int32, TInlineSetAllocator<16>> CopiesSeen;
     for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
     {
         if (Term.TargetKind!=ELDCardTargetKind::Skill || Term.Active!=Active) { continue; }
+        const bool bWaived=Waived.IsValidIndex(SkillIndex) && Waived[SkillIndex];
+        ++SkillIndex;
         const FLDDemoCardDefinition* Card=nullptr;
         FString LookupError;
         if (!Content.FindCardByName(Term.CardId,Card,LookupError) || !Card)
@@ -1304,7 +1438,7 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
             return false;
         }
         if (Card->Form!=ELDCardForm::Build) { continue; }
-        const int64 CopyBp=CopyShareBp(CopiesSeen.FindOrAdd(Term.CardId)++,RecipeCopiesOf(Recipe,Term.CardId),
+        const int64 CopyBp=CopyShareBp(CopiesSeen.FindOrAdd(Term.CardId)++,RecipesCopiesOf(Recipes,Term.CardId),
             Content.Get().Parameters.Cards.DuplicateCopyShareBp);
         // Fixed amounts grow with the holder's level like the host's own; ratios, times and costs do not.
         const int64 Factor=LDSkillGrowth::FactorBp(PerLevelBp,Term.Level);
@@ -1319,6 +1453,7 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
                 return false;
             }
             LDEffectOps::ScaleCopy(Each,CopyBp);
+            if (bWaived) { WaiveCraftCost(Each); }
             // ground_mark leaves the element this copy was installed with.
             if (Each.GetOp()==ELDDemoEffectOp::GroundMark) { Each.Element=Term.Element; }
         }
@@ -1328,9 +1463,10 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
             return false;
         }
     }
-    // The recipe the cards complete adds its payload rows once (its modifier rows reach their handlers through
-    // CollectCardEffects). Recipes are free and never refuse a card: rows that do not merge leave the skill as its cards made it.
-    if (Recipe)
+    // Every recipe the cards complete adds its payload rows once (its modifier rows reach their handlers through
+    // CollectCardEffects). Recipes are free and never refuse a card: rows that do not merge leave the skill as its cards and
+    // the other recipes made it.
+    for (const FLDDemoRecipeDefinition* Recipe : Recipes)
     {
         TArray<FLDDemoEffectDefinition> Rows;
         if (RecipeRows(*Recipe,Mode,PerLevelBp,RecipeLevel,Rows))

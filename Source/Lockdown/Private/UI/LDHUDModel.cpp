@@ -691,6 +691,12 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
         if(bPrimed)
         {
             if(Public.Phase!=Phase&&Public.Phase==ELDMatchPhase::CaptureOpen){Add(LDTerms::CaptureOpened,false);}
+            // 终局狂潮: the final's second hotspot joining is told once, called out without a place (it rules the whole map).
+            if(Public.Daily.SecondaryActive!=ELDDailyModifier::None&&Public.Daily.SecondaryActive!=OvertimeDaily)
+            {
+                const FString OvertimeLine=LDTerms::OvertimeDailyLine(Public.Daily.SecondaryActive);
+                TellEvent(OvertimeLine,false,EPublicEvent::Overtime,OvertimeLine,{});
+            }
             if(Public.Airdrop.Serial!=AirdropSerial||Public.Airdrop.Phase!=AirdropPhase)
             {
                 if(Public.Airdrop.Phase==ELDAirdropPhase::Landed)
@@ -894,6 +900,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             CommissionSegment=Own.Segment;CommissionPhase=Own.Phase;CommissionCamps=MoveTemp(Camps);CommissionMidDone=MidDone;CommissionVoid=Void;bCommissionEliteVoid=bEliteVoid;
         }
         bPrimed=true;Phase=Public.Phase;AirdropSerial=Public.Airdrop.Serial;AirdropPhase=Public.Airdrop.Phase;BossPhase=Public.Boss.Phase;
+        OvertimeDaily=Public.Daily.SecondaryActive;
         ObjectivePhases.Reset();EscortCarrier.Invalidate();
         for(const FLDObjectiveView& Goal:Public.Objectives)
         {
@@ -4295,11 +4302,12 @@ FString LDHUD::SlotTitle(int32 Slot)
 FString LDHUD::CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,TConstArrayView<FName> Cards,
     TConstArrayView<ELDDemoElement> Elements)
 {
-    // A named recipe (LDSkillCraft::MatchRecipe) names the whole combination.
+    // The named recipes (LDSkillCraft::MatchRecipes) name the whole combination, every one it completes.
     if(!Cards.IsEmpty())
     {
-        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content.Recipes,Delivery.Target.Mode,Cards,Elements))
-        {return ContentName(&Content,Recipe->Id);}
+        TArray<const FLDDemoRecipeDefinition*> Recipes;
+        LDSkillCraft::MatchRecipes(Content.Recipes,Delivery.Target.Mode,Cards,Elements,Recipes);
+        if(!Recipes.IsEmpty()){return RecipeNames(Content,Recipes);}
     }
     const FString Base=DeliveryName(Delivery.Target.Mode);
     const FString Head=Base.IsEmpty()?ContentName(&Content,Delivery.Id):Base;
@@ -4307,6 +4315,36 @@ FString LDHUD::CraftedName(const FLDDemoContentDefinitions& Content,const FLDDem
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
     const FLDDemoCardDefinition* Main=LDCastLook::MainCard(Definitions);
     return Main?Head+TEXT("·")+ContentName(&Content,Main->Id):Head;
+}
+FString LDHUD::RecipeNames(const FLDDemoContentDefinitions& Content,TConstArrayView<const FLDDemoRecipeDefinition*> Recipes)
+{
+    TArray<const FLDDemoRecipeDefinition*> Ordered;
+    for(const FLDDemoRecipeDefinition* Recipe:Recipes){if(Recipe){Ordered.Add(Recipe);}}
+    const auto CopiesOf=[](const FLDDemoRecipeDefinition& Recipe){int32 Copies=0;for(const FLDDemoRecipeCard& Row:Recipe.Cards){Copies+=Row.Copies;}return Copies;};
+    Ordered.StableSort([&CopiesOf](const FLDDemoRecipeDefinition& A,const FLDDemoRecipeDefinition& B){return CopiesOf(A)>CopiesOf(B);});
+    TArray<FString> Names;
+    for(const FLDDemoRecipeDefinition* Recipe:Ordered){Names.Add(ContentName(&Content,Recipe->Id));}
+    return FString::Join(Names,TEXT("·"));
+}
+int64 LDHUD::RecipeSavedMomentumP2(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,TConstArrayView<FName> Cards,
+    TConstArrayView<ELDDemoElement> Elements,bool bNonAttack)
+{
+    TArray<const FLDDemoCardDefinition*> Definitions;
+    TArray<ELDDemoElement> Held;
+    for(int32 Index=0;Index<Cards.Num();++Index)
+    {
+        const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Cards[Index]);
+        if(!Definition){return 0;}
+        Definitions.Add(Definition);
+        Held.Add(Elements.IsValidIndex(Index)?Elements[Index]:ELDDemoElement::None);
+    }
+    TArray<bool> Waived;
+    LDSkillCraft::CardWaivers(Content.Recipes,Delivery.Target.Mode,Definitions,Held,Waived);
+    const int64 ShareBp=bNonAttack?Content.Parameters.NonAttack.CostBp:10000;
+    int64 FullP2=0,PaidP2=0;
+    if(!LDSkillCraft::Castable(Delivery.Values,Definitions,Content.Parameters.Momentum.MaxP2,FullP2,ShareBp)
+        ||!LDSkillCraft::Castable(Delivery.Values,Definitions,Content.Parameters.Momentum.MaxP2,PaidP2,ShareBp,nullptr,Waived)){return 0;}
+    return FMath::Max<int64>(0,FullP2-PaidP2);
 }
 LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId)
 {
@@ -4358,8 +4396,9 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(Content.Parameters,Progression.Level,Stats.ADP2,Stats.APP2,
         Stats.ResistP2);
     // 二阶形态 (Phase 2E): the same read Combat publishes (LDSkillCraft::SkillEvolved) over the own cards on this skill.
-    const bool bEvolved=LDSkillCraft::HasEvolvedPair(Cards,LDSkillCraft::MatchRecipe(Content.Recipes,Crafted->Target.Mode,Cards,
-        InstalledBuildElements(Progression,DefinitionId,&Content)));
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    LDSkillCraft::MatchRecipes(Content.Recipes,Crafted->Target.Mode,Cards,InstalledBuildElements(Progression,DefinitionId,&Content),Completed);
+    const bool bEvolved=Cards.Num()>=2&&LDSkillCraft::HasEvolvedPairOf(Cards,Completed);
     if(Authority&&Authority->DefinitionId==DefinitionId)
     {
         // P1-C: the radii the authority hits with, as its entry view carries them (the same every observer reads).
@@ -4447,13 +4486,14 @@ LDHUD::FRecipeHint LDHUD::RecipeOneAway(const FLDDemoContentDefinitions& Content
 {
     FRecipeHint Hint;
     if(Cards.IsEmpty()){return Hint;}
-    const FLDDemoRecipeDefinition* Now=LDSkillCraft::MatchRecipe(Content.Recipes,Delivery,Cards,Elements);
+    TArray<const FLDDemoRecipeDefinition*> Now;
+    LDSkillCraft::MatchRecipes(Content.Recipes,Delivery,Cards,Elements,Now);
     int32 BestCopies=0;
     for(const FLDDemoRecipeDefinition& Recipe:Content.Recipes)
     {
         // P4-A body recipes are never a skill's (BodyRecipeLine hints them on the body cards).
         if(Recipe.bBody){continue;}
-        if((!Recipe.bAnyDelivery&&Recipe.Delivery!=Delivery)||&Recipe==Now){continue;}
+        if((!Recipe.bAnyDelivery&&Recipe.Delivery!=Delivery)||Now.Contains(&Recipe)){continue;}
         int32 Missing=0,Shared=0,Copies=0;
         const FLDDemoRecipeCard* Short=nullptr;
         for(const FLDDemoRecipeCard& Row:Recipe.Cards)
@@ -4469,12 +4509,15 @@ LDHUD::FRecipeHint LDHUD::RecipeOneAway(const FLDDemoContentDefinitions& Content
             Copies+=Row.Copies;
         }
         if(Missing!=1||Shared<1||!Short||Copies<=BestCopies){continue;}
-        // Promise only what the matcher would really name once that copy is added (an earlier, equally specific row wins ties).
+        // Promise only what the matcher would really complete once that copy is added (a row a wider completed row contains
+        // gives way to it).
         TArray<FName> With(Cards.GetData(),Cards.Num());With.Add(Short->Card);
         TArray<ELDDemoElement> WithElements;
         for(int32 Index=0;Index<Cards.Num();++Index){WithElements.Add(Elements.IsValidIndex(Index)?Elements[Index]:ELDDemoElement::None);}
         WithElements.Add(Short->Element);
-        if(LDSkillCraft::MatchRecipe(Content.Recipes,Delivery,With,WithElements)!=&Recipe){continue;}
+        TArray<const FLDDemoRecipeDefinition*> Then;
+        LDSkillCraft::MatchRecipes(Content.Recipes,Delivery,With,WithElements,Then);
+        if(!Then.Contains(&Recipe)){continue;}
         BestCopies=Copies;
         Hint.Recipe=FName(*Recipe.Id);Hint.Card=Short->Card;Hint.Element=Short->Element;
     }
@@ -4562,10 +4605,15 @@ LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions
     if(N.TrapMs>0){Made.Add(FString::Printf(TEXT("陷阱 %s · 半径 %s 米"),*HudSeconds(N.TrapMs),*HudMeters(N.TrapRadiusCm)));}
     if(!Made.IsEmpty()){Out.Lines.Add(FString::Join(Made,TEXT(" · ")));}
     Out.Lines.Add(FString::Printf(TEXT("%s %s · 冷却 %s · 前摇 %s"),LDTerms::Momentum,*HudPoints(N.MomentumCostP2),*HudSeconds(N.CooldownMs),*HudSeconds(N.WindupMs)));
-    // The recipe the cards complete: what it adds, every number of it (its payload is in the numbers above already).
-    if(const FLDDemoRecipeDefinition* Recipe=Cards.Num()<2?nullptr:LDSkillCraft::MatchRecipe(Content.Recipes,Delivery.Target.Mode,Cards,Elements))
+    // Every recipe the cards complete: what it adds, every number of it (its payload is in the numbers above already), then
+    // the craft costs its component copies no longer pay (成方免代价).
+    if(Cards.Num()>=2)
     {
-        Out.Lines.Append(RecipeLines(Content,*Recipe,Stats,Delivery.Target.Mode));
+        TArray<const FLDDemoRecipeDefinition*> Recipes;
+        LDSkillCraft::MatchRecipes(Content.Recipes,Delivery.Target.Mode,Cards,Elements,Recipes);
+        for(const FLDDemoRecipeDefinition* Recipe:Recipes){Out.Lines.Append(RecipeLines(Content,*Recipe,Stats,Delivery.Target.Mode));}
+        if(const int64 SavedP2=RecipeSavedMomentumP2(Content,Delivery,Cards,Elements,bNonAttack);SavedP2>0)
+        {Out.Lines.Add(FString::Printf(TEXT("成方免代价：省 %s %s"),*HudPoints(SavedP2),LDTerms::Momentum));}
     }
     // Copies of one card stack into one entry.
     TArray<FName> Seen;
@@ -6811,12 +6859,15 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         {
             Row.Impact=TEXT("装牌时选择元素");
             // The first of its elements that completes a recipe here.
-            const auto* Was=LDSkillCraft::MatchRecipe(Content->Recipes,Host->Target.Mode,Held,HeldElements);
+            TArray<const FLDDemoRecipeDefinition*> Was;
+            LDSkillCraft::MatchRecipes(Content->Recipes,Host->Target.Mode,Held,HeldElements,Was);
             for(const ELDDemoElement Each:Definition->ChooseElements)
             {
                 WithElements.Last()=Each;
-                const auto* Now=LDSkillCraft::MatchRecipe(Content->Recipes,Host->Target.Mode,With,WithElements);
-                if(Now&&Now!=Was){Row.RecipeName=ContentName(Content,Now->Id);Row.RecipeElement=Each;break;}
+                TArray<const FLDDemoRecipeDefinition*> Then,Formed;
+                LDSkillCraft::MatchRecipes(Content->Recipes,Host->Target.Mode,With,WithElements,Then);
+                for(const FLDDemoRecipeDefinition* Recipe:Then){if(!Was.Contains(Recipe)){Formed.Add(Recipe);}}
+                if(!Formed.IsEmpty()){Row.RecipeName=RecipeNames(*Content,Formed);Row.RecipeElement=Each;break;}
             }
             continue;
         }
@@ -6827,12 +6878,19 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         const FString From=HudBehavior(Before.Numbers,FString()),To=HudBehavior(After.Numbers,FString());
         if(!To.IsEmpty()&&To!=From)
         {Row.Impact=(From.IsEmpty()?DeliveryName(Mode):From)+TEXT(" → ")+To;}
-        const auto* OldRecipe=LDSkillCraft::MatchRecipe(Content->Recipes,Mode,Held,HeldElements);
-        const auto* NewRecipe=LDSkillCraft::MatchRecipe(Content->Recipes,Mode,With,WithElements);
-        if(NewRecipe&&OldRecipe!=NewRecipe)
+        TArray<const FLDDemoRecipeDefinition*> OldRecipes,NewRecipes,Formed,Lost;
+        LDSkillCraft::MatchRecipes(Content->Recipes,Mode,Held,HeldElements,OldRecipes);
+        LDSkillCraft::MatchRecipes(Content->Recipes,Mode,With,WithElements,NewRecipes);
+        for(const FLDDemoRecipeDefinition* Recipe:NewRecipes){if(!OldRecipes.Contains(Recipe)){Formed.Add(Recipe);}}
+        for(const FLDDemoRecipeDefinition* Recipe:OldRecipes){if(!NewRecipes.Contains(Recipe)){Lost.Add(Recipe);}}
+        if(!Formed.IsEmpty())
         {
-            Row.RecipeName=ContentName(Content,NewRecipe->Id);
-            Row.RecipeChange=(OldRecipe?ContentName(Content,OldRecipe->Id)+TEXT(" → "):FString(TEXT("配成 ")))+ContentName(Content,NewRecipe->Id);
+            Row.RecipeName=RecipeNames(*Content,Formed);
+            Row.RecipeChange=(Lost.IsEmpty()?FString(TEXT("配成 ")):RecipeNames(*Content,Lost)+TEXT(" → "))+Row.RecipeName;
+            // 成方免代价: the momentum the recipes this card forms stop charging (the composed After cost already drops by it).
+            const int64 SavedP2=RecipeSavedMomentumP2(*Content,*Host,With,WithElements,bNonAttack)
+                -RecipeSavedMomentumP2(*Content,*Host,Held,HeldElements,bNonAttack);
+            if(SavedP2>0){Row.RecipeChange+=FString::Printf(TEXT("（成方免代价：省 %s %s）"),*HudPoints(SavedP2),LDTerms::Momentum);}
         }
         else if(const FRecipeHint Next=RecipeOneAway(*Content,Mode,With,WithElements);Next.IsValid())
         {
@@ -6852,7 +6910,7 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         // asks for stay whole, as LDSkillCraft::CopyShareBp): its changes open with the 折算 badge.
         int32 CopyIndex=0;
         for(const FName Each:Held){CopyIndex+=Each==Id?1:0;}
-        const int64 CopyBp=LDSkillCraft::CopyShareBp(CopyIndex,LDSkillCraft::RecipeCopiesOf(NewRecipe,Id),Content->Parameters.Cards.DuplicateCopyShareBp);
+        const int64 CopyBp=LDSkillCraft::CopyShareBp(CopyIndex,LDSkillCraft::RecipesCopiesOf(NewRecipes,Id),Content->Parameters.Cards.DuplicateCopyShareBp);
         if(CopyBp<10000&&!Row.Changes.IsEmpty()){Row.Changes.Insert(FoldBadge(CopyBp),0);}
     }
     return Out;
@@ -6913,6 +6971,7 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
         return Out;
     }
     const TArray<FName> Installed=InstalledBuildCards(Progression,Current,Content);
+    const TArray<ELDDemoElement> InstalledElements=InstalledBuildElements(Progression,Current,Content);
     const FLDActiveSlotView* HeldSlot=Progression.Actives.FindByPredicate([Slot](const FLDActiveSlotView& Row){return Row.Slot==Slot;});
     const bool bNonAttack=HeldSlot&&HeldSlot->bNonAttack;
     for(const ELDDemoTargetMode Mode:{ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self})
@@ -6954,12 +7013,32 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
         {
             Option.Back.Insert(Option.Keep.Pop(),0);
         }
-        // The kept cards' cost past the bar, as the compile folds it (LDSkillCraft::FoldOverBar's one formula).
+        // The kept cards' cost past the bar, as the compile folds it (LDSkillCraft::FoldOverBar's one formula; the component
+        // copies of the recipes they complete there pay no craft_cost momentum, LDSkillCraft::CardWaivers). A kept copy holds
+        // the element of the next installed copy of its card.
         TArray<const FLDDemoCardDefinition*> KeptCards;
-        for(const FName Card:Option.Keep){if(const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card)){KeptCards.Add(Definition);}}
+        TArray<ELDDemoElement> KeptElements;
+        TArray<bool> Used;Used.Init(false,Installed.Num());
+        for(const FName Card:Option.Keep)
+        {
+            const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
+            if(!Definition){continue;}
+            KeptCards.Add(Definition);
+            ELDDemoElement Element=ELDDemoElement::None;
+            for(int32 Index=0;Index<Installed.Num();++Index)
+            {
+                if(Used[Index]||Installed[Index]!=Card){continue;}
+                Used[Index]=true;
+                Element=InstalledElements.IsValidIndex(Index)?InstalledElements[Index]:ELDDemoElement::None;
+                break;
+            }
+            KeptElements.Add(Element);
+        }
+        TArray<bool> Waived;
+        LDSkillCraft::CardWaivers(Content->Recipes,Mode,KeptCards,KeptElements,Waived);
         int64 KeptCostP2=0;
         if(LDSkillCraft::Castable(Ability->Values,KeptCards,Content->Parameters.Momentum.MaxP2,KeptCostP2,
-            bNonAttack?Content->Parameters.NonAttack.CostBp:10000))
+            bNonAttack?Content->Parameters.NonAttack.CostBp:10000,nullptr,Waived))
         {
             Option.OverBarMs=LDSkillCraft::OverBarMs(KeptCostP2,Content->Parameters.Momentum.MaxP2,Content->Parameters.Milestone);
         }
@@ -7317,11 +7396,25 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
                 *HudSeconds(Content->Parameters.TurfEmblemLifeMs),Content->Parameters.TurfWinScore);
         }
         Lines.Add(TEXT("拦住对手：进交章圈就能暂停对手的读条。你离开后，如果圈里没有别人，对手会接着读。想让他从头读，就把他推出圈，或让他眩晕。只击退、没出圈不算打断。「盾在人在」生效时，眩晕也打不断。"));
+        if(Content&&Content->Parameters.TurfDeliverKillAdvanceMs>0)
+        {
+            Lines.Add(FString::Printf(TEXT("击杀破局：读条中（含被暂停）亲手击倒圈里的对手，或把圈里的对手推出、拉出圈，读条每次推进 %s；读满时圈里没人就当场交章。"),
+                *HudSeconds(Content->Parameters.TurfDeliverKillAdvanceMs)));
+        }
         Lines.Add(TEXT("终局构筑：进入终局会另开一轮商店；无论活着还是在等复活，都可以随时换技能投送、调整构筑、洗点和买牌。"));
         // FL-10: rewards the final field no longer pays, and what a kill gives instead.
-        Lines.Add(Content?FString::Printf(TEXT("终局奖励：终局里只有喷满地盘给属性点；击杀和助攻都不再给%s，改为击杀者立即回复 %s 最大生命和 %s 劲。"),LDTerms::Experience,
-                *HudPercent(Content->Parameters.ShowdownKillHealMaxHPBp),*HudPoints(Content->Parameters.ShowdownKillMomentumP2))
-            :FString::Printf(TEXT("终局奖励：终局里只有喷满地盘给属性点；击杀和助攻都不再给%s。"),LDTerms::Experience));
+        if(Content&&Content->Parameters.ShowdownKillPoints>0)
+        {
+            Lines.Add(FString::Printf(TEXT("终局奖励：终局里只有喷满地盘和击杀给属性点；击杀和助攻都不再给%s，改为击杀者 +%lld 属性点，并立即回复 %s 最大生命和 %s 劲（助攻什么都不给）。"),
+                LDTerms::Experience,Content->Parameters.ShowdownKillPoints,
+                *HudPercent(Content->Parameters.ShowdownKillHealMaxHPBp),*HudPoints(Content->Parameters.ShowdownKillMomentumP2)));
+        }
+        else
+        {
+            Lines.Add(Content?FString::Printf(TEXT("终局奖励：终局里只有喷满地盘给属性点；击杀和助攻都不再给%s，改为击杀者立即回复 %s 最大生命和 %s 劲。"),LDTerms::Experience,
+                    *HudPercent(Content->Parameters.ShowdownKillHealMaxHPBp),*HudPoints(Content->Parameters.ShowdownKillMomentumP2))
+                :FString::Printf(TEXT("终局奖励：终局里只有喷满地盘给属性点；击杀和助攻都不再给%s。"),LDTerms::Experience));
+        }
         break;
     default: break;
     }
@@ -8677,11 +8770,12 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     // corner says so with or without the formulas.
     TArray<ELDDemoElement> HeldElements=CraftElements;
     HeldElements.SetNum(CraftCards.Num());
-    const FLDDemoRecipeDefinition* HeldRecipe=LDSkillCraft::MatchRecipe(Content->Recipes,Ability->Target.Mode,CraftCards,HeldElements);
+    TArray<const FLDDemoRecipeDefinition*> HeldRecipes;
+    LDSkillCraft::MatchRecipes(Content->Recipes,Ability->Target.Mode,CraftCards,HeldElements,HeldRecipes);
     const auto CopiesOf=[&HeldCards](FName Card){int32 Count=0;for(const FName Other:HeldCards){Count+=Other==Card?1:0;}return Count;};
     for(const FName HeldCard:HeldCards)
     {
-        const int64 LastCopyBp=LDSkillCraft::CopyShareBp(CopiesOf(HeldCard)-1,LDSkillCraft::RecipeCopiesOf(HeldRecipe,HeldCard),
+        const int64 LastCopyBp=LDSkillCraft::CopyShareBp(CopiesOf(HeldCard)-1,LDSkillCraft::RecipesCopiesOf(HeldRecipes,HeldCard),
             Content->Parameters.Cards.DuplicateCopyShareBp);
         if(LastCopyBp<10000){Result.FoldCorner=FString::Printf(TEXT("折算 ×%s"),*HudPercent(LastCopyBp));break;}
     }
@@ -8696,7 +8790,7 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
             bExpandFormula);
         const FString CardName=ContentName(Content,HeldCard.ToString());
         const FString CopyFold=CardCopies>1
-            ?CopyFoldBadge(CardCopies,LDSkillCraft::RecipeCopiesOf(HeldRecipe,HeldCard),Content->Parameters.Cards.DuplicateCopyShareBp):FString();
+            ?CopyFoldBadge(CardCopies,LDSkillCraft::RecipesCopiesOf(HeldRecipes,HeldCard),Content->Parameters.Cards.DuplicateCopyShareBp):FString();
         Add(CardCopies>1?FString::Printf(TEXT("「%s」×%d%s"),*CardName,CardCopies,*(CopyFold.IsEmpty()?FString():TEXT(" ")+CopyFold))
             :FString::Printf(TEXT("「%s」"),*CardName),EFormulaKind::Head);
         for(const FString& Row:CardNumbers.Lines){Add(TEXT("  ")+Row,EFormulaKind::Plain);}

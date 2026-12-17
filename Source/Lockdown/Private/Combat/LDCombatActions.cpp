@@ -203,6 +203,32 @@ void ALDCombatDirector::AbandonAction(FLDBodyCombatState& Body, ELDCombatReject 
     SendReceipt(*Record,Known->Receipt);
 }
 
+bool ALDCombatDirector::DashCancelsOwnWindup(const FLDBodyCombatState& Body, ELDCombatEntry Entry, int64 NowMs) const
+{
+    return Body.Victim.Kind==ELDVictimKind::Contender && !Body.bPendingDeath && Body.Action.IsSet()
+        && LDCombatPreInput::DashCancelsWindup(Entry,Body.Action->Kind==ELDCombatActionKind::Ability,Body.Action->Entry,
+            Body.Action->ReleaseAtMs,NowMs);
+}
+
+void ALDCombatDirector::CancelWindupForDash(FLDCombatEntityRecord& Record, FLDBodyCombatState& Body, int64 NowMs)
+{
+    if (!Body.Action.IsSet()) { return; }
+    const ELDCombatEntry Cancelled=Body.Action->Entry;
+    const ELDCombatActionKind WindupKind=Body.Action->Kind;
+    // Unreleased: nothing was paid; the receipt says it was cancelled.
+    AbandonAction(Body,ELDCombatReject::Cancelled);
+    if (WindupKind!=ELDCombatActionKind::Ability || Record.bUnlimitedSkills) { return; }
+    const FLDDemoContentSnapshot* Content=Catalog();
+    FLDCombatTrack* Track=TrackFor(Record,Cancelled);
+    if (!Content || !Track) { return; }
+    // COMBAT.DashCancelRecastSec instead of the skill's cooldown (a cooldown already running stays).
+    Track->ReadyAtMs=FMath::Max(Track->ReadyAtMs,NowMs+FMath::Max<int64>(Content->Get().Parameters.DashCancelRecastMs,0));
+    ++Body.StateRevision;
+    MarkViewChanged(Body.Victim.EntityId);
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_DASH_CANCEL t=%lld src=%s entry=%u recast_ms=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
+        uint32(Cancelled),Content->Get().Parameters.DashCancelRecastMs);
+}
+
 // Every queued Direct request (held behind an own windup included) ends with a terminal receipt, never silently.
 void ALDCombatDirector::ClosePending(ELDCombatReject Reason)
 {
@@ -694,6 +720,8 @@ bool ALDCombatDirector::ShouldBufferPreInput(const FGuid& Entity, ELDCombatEntry
     const int64 Now=Mode->GetAuthorityNowMs();
     if (Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability)
     {
+        // D 冲刺取消: an available D cancels the own skill windup now (ProcessDirect) instead of waiting behind it.
+        if (DashCancelsOwnWindup(*Body,Entry,Now) && EntryView(*Record,Body,Entry,Now).Unavailable==ELDCombatReject::None) { return false; }
         return LDCombatPreInput::ServerHolds(Entry,true,Body->Action->ReleaseAtMs,Now);
     }
     // Phase 2E: a press into the last moments of its cooldown or of a hard control waits and fires the moment it can.
@@ -1121,7 +1149,9 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     Gate.bControlBlocked=IsCastBlocked(*Body,Source.Kind);
     Gate.bDisplacementBlocked=IsActionBlocked(*Body,ELDCombatControlAction::Displacement);
     Gate.bCheckBusy=true;
-    Gate.bAbilityInProgress=Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability;
+    // D 冲刺取消: an available D pressed in the own unreleased skill windup is not busy; it cancels that windup below.
+    const bool bDashCancel=Record.Kind==ELDVictimKind::Contender && bInnateEntry && DashCancelsOwnWindup(*Body,Request.Entry,Now);
+    Gate.bAbilityInProgress=!bDashCancel && Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability;
     if (const ELDCombatReject Blocked=LDCombatSourceRules::ActiveGate(Gate,Content->Get().Policies); Blocked!=ELDCombatReject::None)
     {
         // blink_back: the skill's key pressed again while it cools down, inside its release's window, dashes the caster to
@@ -1260,8 +1290,10 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     }
     Action.Token=Record.NextToken++;
     Action.StartedAtMs=Now;
-    // A new ability interrupts an unreleased basic windup; FinishAction gives its committed cadence back.
-    if (Body->Action.IsSet()) { AbandonAction(*Body,ELDCombatReject::Cancelled); }
+    // A new ability interrupts an unreleased basic windup; FinishAction gives its committed cadence back. An innate D cancels
+    // the own unreleased skill windup (CancelWindupForDash: nothing paid, a short recast).
+    if (bDashCancel) { CancelWindupForDash(Record,*Body,Now); }
+    else if (Body->Action.IsSet()) { AbandonAction(*Body,ELDCombatReject::Cancelled); }
     Body->Action=Action;
     // charge: the windup is the charge; its caster moves SecondaryRatioBp slower until it releases. A stun or a knockback
     // in it abandons the action unpaid (CommitControl), which ends the slow too (FinishAction).
@@ -1428,6 +1460,17 @@ bool ALDCombatDirector::ReleaseBasic(ALDCharacter& Actor, FLDBodyCombatState& Bo
     const FLDCombatBodyRef TargetRef=Action.TargetBody;
     ALDCharacter* TargetActor=nullptr;
     const FLDBodyCombatState* TargetBody=TargetRef.IsValid() ? FindBody(TargetRef,&TargetActor) : nullptr;
+    // D 丝滑档: a swing at a body that dashed with its innate D after the swing started lost its lock and misses (the cadence it
+    // committed stays spent).
+    if (TargetBody && TargetBody->DashLockBrokenAtMs>0 && TargetBody->DashLockBrokenAtMs>=Action.StartedAtMs)
+    {
+        Outcome=ELDCombatReject::LockMissBroken;
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_BASIC_RELEASE token=%llu outcome=refused reason=%u"),Action.Token,uint32(Outcome));
+        if (Action.Key.Origin!=ELDCombatRequestOrigin::Direct) { LedgerActionRefused(Body.Victim.EntityId,Outcome); }
+        if (Body.Victim.Kind==ELDVictimKind::Contender) { Body.Cues.LastMissAtMs=Mode->GetAuthorityNowMs(); }
+        FinishAction(Body,Outcome,false);
+        return true;
+    }
     FLDBasicReleaseInput Gate;
     Gate.bAttackBlocked=IsActionBlocked(Body,ELDCombatControlAction::Basic);
     Gate.bTauntAllows=LDControl::TauntAllows(Body.Taunt,Mode->GetAuthorityNowMs(),true,TargetRef);
@@ -2359,50 +2402,31 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             double Distance=LDCA::ToDouble(bInnate ? Innate.DistanceCm : Effect.DistanceCm);
             // Spec §8.3: a dash from an enemy's ice goes GROUND.IceDisplacementScale as far.
             if (Body.bOnEnemyIce) { Distance*=double(Content->Get().Parameters.Ground.IceDisplacementScaleBp)/10000.; }
-            const double PlannedDistance=Distance;
-            // Auto-empower: an empowered move passes through the bodies it meets (no stop short of the pinned enemy); so does a
-            // dash whose cards answer meeting a body (穿人而过, 撞着就刷新, 闷头撞到底).
+            // Auto-empower: an empowered move passes through the bodies it meets; so does a dash whose cards answer meeting a
+            // body (穿人而过, 撞着就刷新, 闷头撞到底).
             const bool bEmpowerMove=EmpowerSerial>0 && Action.EmpowerProcessor==ELDEmpowerProcessor::Move;
-            if (bInnate && Phases.IsEmpty() && Resets.IsEmpty() && Rams.IsEmpty() && !bEmpowerMove)
+            // D 丝滑档: the innate D runs its whole planned way however close an enemy stands (its moves pass through bodies;
+            // an overlap where it ends is pushed apart), and breaks the locks enemies started on the caster (as 金蝉脱壳 does):
+            // their locked skills and basic swings still winding up at it miss.
+            if (bInnate)
             {
-                FVector EnemyCenterCm=FVector::ZeroVector;
-                bool bHasEnemy=false;
-                if (const auto* PC=Mode->FindContenderController(Body.Victim.EntityId); PC && PC->Navigation)
-                {
-                    bHasEnemy=PC->Navigation->ReadPinnedTargetFoot(EnemyCenterCm);
-                }
-                // CB-02: a basic target abandoned longer than the combat window no longer pins the dash.
-                if (!bHasEnemy && Body.LastAttackTarget.IsValid()
-                    && !LDCombatPreInput::AttackTargetStillEngaged(Body.LastAttackTargetAtMs,Now,Content->Get().Parameters.Momentum.IdleDelayMs))
-                { Body.LastAttackTarget=FLDCombatBodyRef(); }
-                if (!bHasEnemy && Body.LastAttackTarget.IsValid())
-                {
-                    ALDCharacter* TargetActor=nullptr;
-                    if (const auto* TargetState=FindBody(Body.LastAttackTarget,&TargetActor);
-                        TargetState && TargetActor && !TargetState->bPendingDeath)
-                    {
-                        EnemyCenterCm=FootOf(*TargetActor);
-                        bHasEnemy=true;
-                    }
-                }
-                if (bHasEnemy)
-                {
-                    Distance=LDCombatPreInput::ClampInnateDashDistance(Distance,ReleaseFoot,DeliveryAction.Direction,EnemyCenterCm,false);
-                }
+                Body.LockBrokenAtMs=Body.DashLockBrokenAtMs=Now;
+                ++Body.StateRevision;
             }
             const bool bClampedZeroStop=Distance<=0.;
-            // CB-02: the own body is told its dash stopped against the enemy right ahead (owner-only cue).
-            if (bClampedZeroStop && bInnate && PlannedDistance>0.) { Body.Cues.LastDashStoppedAtMs=Now; }
-            int64 DashDurationMs=bClampedZeroStop ? 1
-                : PlannedDistance>0. && Distance<PlannedDistance
-                    ? FMath::Max<int64>(1,FMath::RoundToInt64(double(Effect.DurationMs)*(Distance/PlannedDistance)))
-                    : Effect.DurationMs;
+            int64 DashDurationMs=bClampedZeroStop ? 1 : Effect.DurationMs;
             if (!bClampedZeroStop)
             {
                 const double Seconds=double(DashDurationMs)/1000.;
                 // A backward dash card turns the dash against the aim.
                 const FVector DashDirection=!bInnate && Effect.bReverse ? -DeliveryAction.Direction : DeliveryAction.Direction;
                 if (!Movement->StartDemoDash(DashDirection,Distance,Seconds,Error)) { return false; }
+                // D 丝滑档: the dash is over (orders, swings and the next press flow on) once its root motion released into
+                // the walk (ApplyDashRootMotion), not after its slow tail.
+                if (Movement->IsDashing())
+                {
+                    DashDurationMs=FMath::Clamp<int64>(FMath::CeilToInt64(Movement->DashSecondsLeft()*1000.-UE_KINDA_SMALL_NUMBER),1,DashDurationMs);
+                }
             }
             if (!LDMatchLifecycle::AddDurationMs(Now,DashDurationMs,Body.DashUntilMs,Error)) { return false; }
             Body.DashContact.Reset();

@@ -145,6 +145,21 @@ namespace LDSkillCraftInvariantDetail
         return Set.Cards.FilterByPredicate([&Blank](const FLDDemoCardDefinition* Card) { return LDSkillCraft::Fits(Blank.Target.Mode, *Card); });
     }
 
+    // 配方 1C 成方免代价: how many of Copies copies of Card on a skill of Mode are component copies of the recipes they complete
+    // (LDSkillCraft::MatchRecipes, RecipeWaivers): the composer charges their craft_cost no momentum and no windup.
+    int32 WaivedCopies(const FLDDemoContentDefinitions& Content, ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Card, int32 Copies)
+    {
+        TArray<FName> Ids;
+        Ids.Init(FName(*Card.Id), Copies);
+        TArray<const FLDDemoRecipeDefinition*> Completed;
+        LDSkillCraft::MatchRecipes(Content.Recipes, Mode, Ids, {}, Completed);
+        TArray<bool> Waived;
+        LDSkillCraft::RecipeWaivers(Completed, Ids, {}, Waived);
+        int32 Out = 0;
+        for (const bool bWaived : Waived) { Out += bWaived ? 1 : 0; }
+        return Out;
+    }
+
     // A payment card rewrites the bound cost instead of adding to it (梭哈 pays the whole bar), so the cost sums and floors
     // below leave it out.
     bool RewritesCost(const FLDDemoCardDefinition& Card)
@@ -291,7 +306,9 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                 // these copies complete asks for them (LDSkillCraft::CopyShareBp); counts, radii and costs stay whole.
                 TArray<FName> Ids;
                 Ids.Init(FName(*Card->Id), int32(N));
-                const int32 RecipeCopies = LDSkillCraft::RecipeCopiesOf(LDSkillCraft::MatchRecipe(Content->Get().Recipes, Blank->Target.Mode, Ids), FName(*Card->Id));
+                TArray<const FLDDemoRecipeDefinition*> Completed;
+                LDSkillCraft::MatchRecipes(Content->Get().Recipes, Blank->Target.Mode, Ids, {}, Completed);
+                const int32 RecipeCopies = LDSkillCraft::RecipesCopiesOf(Completed, FName(*Card->Id));
                 TArray<int64> Shares;
                 int64 ShareSumBp = 0;
                 for (int32 Copy = 0; Copy < int32(N); ++Copy)
@@ -309,9 +326,11 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                     }
                     return Sum;
                 };
-                bGood &= TestEqual(Label + TEXT(": momentum"), Composed.Values.MomentumCostP2, Base->MomentumCostP2 + N * Cost.MomentumP2);
+                // 配方 1C: the component copies of a completed recipe bind no craft_cost momentum or windup; their cooldown stays.
+                const int64 Paying = N - WaivedCopies(Content->Get(), Blank->Target.Mode, *Card, int32(N));
+                bGood &= TestEqual(Label + TEXT(": momentum"), Composed.Values.MomentumCostP2, Base->MomentumCostP2 + Paying * Cost.MomentumP2);
                 bGood &= TestEqual(Label + TEXT(": cooldown"), Composed.Values.CooldownMs, Base->CooldownMs + N * Cost.CooldownMs);
-                bGood &= TestEqual(Label + TEXT(": windup"), Composed.WindupMs, Blank->WindupMs + N * Cost.WindupMs);
+                bGood &= TestEqual(Label + TEXT(": windup"), Composed.WindupMs, Blank->WindupMs + Paying * Cost.WindupMs);
                 bGood &= TestTrue(Label + TEXT(": nothing falls below the blank"), Floors(Composed, *Base, Blank->WindupMs));
                 for (const FLDDemoEffectDefinition& Authored : Card->Effects)
                 {
@@ -497,7 +516,9 @@ bool FLDSkillCraftInvariantDomainsTest::RunTest(const FString& Parameters)
             // past it (and each part of one) adds MILESTONE.InstallmentSecPerMomentum of cooldown, rounded up to the millisecond.
             const int64 BarP2 = Definitions.Parameters.Momentum.MaxP2;
             const int64 MsPerPoint = Definitions.Parameters.Milestone.InstallmentMsPerMomentum;
-            const int64 Uncapped = Base->MomentumCostP2 + Capacity * Cost.MomentumP2;
+            // 配方 1C: the component copies of the recipes the copies complete pay no craft_cost momentum or windup.
+            const int64 Paying = Capacity - WaivedCopies(Definitions, Blank->Target.Mode, *Card, Capacity);
+            const int64 Uncapped = Base->MomentumCostP2 + Paying * Cost.MomentumP2;
             const int64 ExcessP2 = FMath::Max<int64>(Uncapped - BarP2, 0);
             const int64 PartMs = ExcessP2 % 100 * MsPerPoint;
             const int64 OverMs = ExcessP2 / 100 * MsPerPoint + PartMs / 100 + (PartMs % 100 != 0 ? 1 : 0);
@@ -505,7 +526,7 @@ bool FLDSkillCraftInvariantDomainsTest::RunTest(const FString& Parameters)
                 FMath::Min(Uncapped, BarP2));
             bGood &= TestEqual(Label + TEXT(": the bound cooldown is exact, with the cost past the bar as cooldown"), Composed.Values.CooldownMs,
                 Base->CooldownMs + Capacity * Cost.CooldownMs + OverMs);
-            bGood &= TestEqual(Label + TEXT(": the bound windup is exact"), Composed.WindupMs, Blank->WindupMs + Capacity * Cost.WindupMs);
+            bGood &= TestEqual(Label + TEXT(": the bound windup is exact"), Composed.WindupMs, Blank->WindupMs + Paying * Cost.WindupMs);
         }
     }
     return bGood;

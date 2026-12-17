@@ -152,8 +152,8 @@
 - **释放倍率的技术上限**：梭哈、蓄力、亡命之徒与揍一下记一笔的释放倍率相乘，到伤害求值域的 ×10 为止（`LDCombatActions` 释放时夹取，记 `LD_COMBAT_PACKAGE_CLAMP`），不让一次释放使权威步失败。
 - **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲不计入。
 - **白板技能只有 1 格充能**（`SkillCharges`），冷却中装牌不会多出一次释放。
-- **配方命名**：`LDSkillCraft::MatchRecipe` 取总份数最多的匹配行，同分时指定投送的行优先于 `any`，再按行序；导入器拒绝非构筑牌、少于 2 份、无投送能装下或与前一行重复的配方。
-- **配方效果**（PO 2026-12-09）：每个技能最多配成一个配方，配成后免费加一次它的效果行（`recipes[].effects`，约等于再装一张该槽的构筑牌，随等级成长），不占容量、不加劲耗和冷却；这种投送送不出的行不生效。效果只用已有的 op；当时需要新 op 的 9 个配方已删除，Phase 2E 用已有 op 重新设计并沿用这 9 个 id，另加铁桶阵，共 30 个（清单见 [CONTENT_AND_BALANCE](../demo/CONTENT_AND_BALANCE.md#2026-12-16-phase-2e-第-1-部分卡牌系统层总方案已批准)）。实现见 `docs/systems/SKILL_ARCHITECTURE.md#配方效果`；AI 选牌时配成配方加 `AI.RecipeScore`，差一份加一半。
+- **配方命名**：`LDSkillCraft::MatchRecipes`（配方 1C，PO 2026-12）取这个技能配成的每一个配方：每行要求的牌（带元素的只数该元素的份）都在就算配成，一份牌可同时计入多个配方；另一个已配成的配方严格包含它（每份都要求、总份数更多，或份数相同而它是 `any`、对方指定投送）时它让位（如引力×2+冰·火的奇点取代黑洞），互不包含的配方全部生效。名称把所有配成的配方名用「·」连起来（份数多的在前）；图标与席位称号取 `MatchRecipe`（总份数最多，同分指定投送优先，再按行序）。导入器拒绝非构筑牌、少于 2 份、无投送能装下或与前一行重复的配方。
+- **配方效果**（PO 2026-12-09，配方 1C 质变升级）：配成的每个配方免费加一次它的效果行（`recipes[].effects`，随等级成长），不占容量；效果是明显强于一张普通构筑牌的质变（数值只在 `content.json`）；这种投送送不出的行不生效。效果只用已有的 op。**成方免代价**：配成配方的组成牌（每个配方按它要求的份数取最先装上的那几份，带元素的条目先取）在这个技能上不付 `craft_cost` 的额外劲耗、绑定生命与额外前摇（冷却、自身减速与易伤照付；血契的 `hp_cost` 是换算不是代价，照付）；规则只在 `LDSkillCraft::WaiveCraftCost`，服务器扣费、HUD 劲耗角标、构筑页悬停预览与 `Scripts/BuildEvaluationLockdown.py` 的 `skill_costs` 共用，悬停写「成方免代价：省 X 劲」。实现见 `docs/systems/SKILL_ARCHITECTURE.md#配方效果`；AI 选牌时新配成配方加 `AI.RecipeScore`（另加 `AI.RecipeCompleteScore`），差一份加一半；配方牌不额外提高发牌权重（发牌保持纯随机）。
 - **动作化重做的 14 张牌**（Phase 2E 第 2 部分，总方案定稿表；数值与假设见 [CONTENT_AND_BALANCE](../demo/CONTENT_AND_BALANCE.md#2026-12-16-phase-2e-第-2-部分14-张牌动作化重做总方案已批准)）。
   新 op `rapid_fire`、`sweet_spot`、`head_on`、`hp_lead`、`guard_rebound`、`crowd_surge`、`quick_wit`（编号 342–348，只在构筑牌上）；规则纯函数在 `LDCombatSourceRules.h`，
   执行在 `LDCombatCards2E.cpp`（命中钩子 `ApplyActionCardTerms` 在 `ApplyHit` 结算前调用）。

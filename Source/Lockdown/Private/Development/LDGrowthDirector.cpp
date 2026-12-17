@@ -363,7 +363,25 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
 
     if (M->GetTimeline().GetStage() == ELDMatchStage::FinalField)
     {
-        // The final field gives no XP; a contender kill heals the killer and gives momentum instead.
+        // The final field gives no XP and no assist; a contender kill pays the killer SHOWDOWN.KillPoints attribute points
+        // (never the field's per-segment kill points: the share has no PvPKillSegment), then heals him and gives momentum.
+        const int64 ShowdownPoints = bContenderVictim ? Content->Get().Parameters.ShowdownKillPoints : 0;
+        if (ShowdownPoints > 0)
+        {
+            TArray<FRewardShare> FinalShares;
+            FRewardShare& KillShare = FinalShares.AddDefaulted_GetRef();
+            KillShare.Recipient = Recipient;
+            KillShare.BonusStatPoints = ShowdownPoints;
+            KillShare.bShowdownKill = true;
+            ELDGrowthReason FinalReason = ELDGrowthReason::None;
+            const ELDRewardOutcome FinalOutcome = CommitRewardShares(FinalShares, TEXT("death"), Permit, Receipt, FinalReason,
+                FString::Printf(TEXT("victim=%s victim_life=%u victim_kind=contender showdown_points=%lld"),
+                    *LDLog::Id(Death.Key.Victim.EntityId), Death.Key.Victim.Life, ShowdownPoints));
+            if (FinalOutcome != ELDRewardOutcome::Granted)
+            {
+                return Finish(FinalOutcome, FinalReason);
+            }
+        }
         if (bContenderVictim)
         {
             FLDContenderLifeRead KillerLife;
@@ -376,7 +394,8 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
             }
         }
         Receipt.Recipient = Recipient;
-        Finish(ELDRewardOutcome::NoReward, ELDGrowthReason::PhaseClosed);
+        if (ShowdownPoints > 0) { Finish(ELDRewardOutcome::Granted, ELDGrowthReason::None); }
+        else { Finish(ELDRewardOutcome::NoReward, ELDGrowthReason::PhaseClosed); }
         RecordReward(Receipt);
         return Receipt;
     }
@@ -580,9 +599,10 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
             Share.Amounts.XP = Base + Bonus + CatchupXP[Index];
         }
     }
-    // The final field pays only its spray reward (App Spec §2.2).
+    // The final field pays only its spray reward and the killer's SHOWDOWN.KillPoints (App Spec §2.2).
     if (M->GetTimeline().GetStage() == ELDMatchStage::FinalField
-        && !Shares.ContainsByPredicate([](const FRewardShare& Share) { return Share.FieldKind == ELDFieldRewardKind::FinalSpray; }))
+        && !Shares.ContainsByPredicate([](const FRewardShare& Share)
+            { return Share.FieldKind == ELDFieldRewardKind::FinalSpray || Share.bShowdownKill; }))
     {
         Reason = ELDGrowthReason::PhaseClosed;
         return ELDRewardOutcome::PermanentlyRejected;

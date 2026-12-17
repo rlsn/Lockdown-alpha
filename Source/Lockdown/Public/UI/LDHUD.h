@@ -408,6 +408,12 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> DailyBadgeClock;
     ELDDailyModifier ShownDailyBadge=ELDDailyModifier::None;
     FString ShownDailyBadgeTip;
+    // 终局狂潮 (SHOWDOWN.OvertimeDailyRemainingSec): the final's second hotspot as a second slab of the same make beside the
+    // first (icon, full name; the rule is its tooltip), shown while FLDDailyView::SecondaryActive rules.
+    UPROPERTY() TObjectPtr<UWidget> SecondaryDailyBadge;
+    UPROPERTY() TObjectPtr<UTextBlock> SecondaryDailyBadgeGlyph;
+    UPROPERTY() TObjectPtr<UImage> SecondaryDailyBadgeIcon;
+    ELDDailyModifier ShownSecondaryDailyBadge=ELDDailyModifier::None;
     // When the current closed vote's result (segment, modifier) was first shown centred, in real seconds (-1: not yet);
     // LDHUD::DailyResultPlace folds it into the badge after DailyResultCentreSec.
     double DailyResultSeenAtS=-1.;

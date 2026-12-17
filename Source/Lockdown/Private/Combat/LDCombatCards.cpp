@@ -191,7 +191,7 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
         bool operator==(const FCopyKey& Other) const { return Kind==Other.Kind && Active==Other.Active && Card==Other.Card; }
     };
     TArray<TPair<FCopyKey,int32>, TInlineAllocator<16>> CopiesSeen;
-    TArray<TPair<FName,const FLDDemoRecipeDefinition*>, TInlineAllocator<4>> HostRecipes;
+    TArray<TPair<FName,TArray<const FLDDemoRecipeDefinition*>>, TInlineAllocator<4>> HostRecipes;
     // Phase 4 P4-A: the body's completed body recipe, read once (its copies count whole like a skill recipe's).
     bool bBodyRecipeRead=false;
     const FLDDemoRecipeDefinition* HeldBodyRecipe=nullptr;
@@ -202,26 +202,28 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
         if (!Seen) { Seen=&CopiesSeen.Add_GetRef({Key,0}); }
         const int32 Index=Seen->Value++;
         if (Index==0) { return int64(10000); }
-        const FLDDemoRecipeDefinition* Recipe=nullptr;
+        int32 RecipeCopies=0;
         if (Term.TargetKind==ELDCardTargetKind::Skill)
         {
-            const auto* Known=HostRecipes.FindByPredicate([&Term](const TPair<FName,const FLDDemoRecipeDefinition*>& Row) { return Row.Key==Term.Active; });
-            if (Known) { Recipe=Known->Value; }
-            else
+            auto* Known=HostRecipes.FindByPredicate([&Term](const TPair<FName,TArray<const FLDDemoRecipeDefinition*>>& Row)
+                { return Row.Key==Term.Active; });
+            if (!Known)
             {
+                Known=&HostRecipes.AddDefaulted_GetRef();
+                Known->Key=Term.Active;
                 const FLDDemoAbilityDefinition* Host=nullptr;
                 FString HostError;
                 if (Content->FindAbilityByName(Term.Active,Host,HostError) && Host)
-                { Recipe=LDSkillCraft::SkillRecipe(Projection,Term.Active,Content->Get(),Host->Target.Mode); }
-                HostRecipes.Add({Term.Active,Recipe});
+                { LDSkillCraft::SkillRecipes(Projection,Term.Active,Content->Get(),Host->Target.Mode,Known->Value); }
             }
+            RecipeCopies=LDSkillCraft::RecipesCopiesOf(Known->Value,Term.CardId);
         }
         else if (Term.TargetKind==ELDCardTargetKind::Body)
         {
             if (!bBodyRecipeRead) { HeldBodyRecipe=LDSkillCraft::BodyRecipe(Projection,Content->Get()); bBodyRecipeRead=true; }
-            Recipe=HeldBodyRecipe;
+            RecipeCopies=LDSkillCraft::RecipeCopiesOf(HeldBodyRecipe,Term.CardId);
         }
-        return LDSkillCraft::CopyShareBp(Index,LDSkillCraft::RecipeCopiesOf(Recipe,Term.CardId),Parameters.Cards.DuplicateCopyShareBp);
+        return LDSkillCraft::CopyShareBp(Index,RecipeCopies,Parameters.Cards.DuplicateCopyShareBp);
     };
     for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
     {
@@ -259,9 +261,9 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
             LDEffectOps::ScaleCopy(Ref.Effect,CopyBp);
         }
     }
-    // A completed recipe's rows of Op, once per skill, as one more build card on it (LDSkillCraft::SkillRecipe and RecipeRows,
-    // the rows Compose folds); Key and DefinitionId name the recipe, Serial 0 (no installed copy). Its payload rows are in the
-    // composed values already (LDSkillCraft::Compose), so only its modifier rows come here.
+    // Every completed recipe's rows of Op, once per skill, as one more build card on it (LDSkillCraft::SkillRecipes and
+    // RecipeRows, the rows Compose folds); Key and DefinitionId name the recipe, Serial 0 (no installed copy). Their payload
+    // rows are in the composed values already (LDSkillCraft::Compose), so only their modifier rows come here.
     if (LDSkillCraft::IsPayloadOp(Op)) { return true; }
     const FLDDemoContentDefinitions& Definitions=Content->Get();
     const bool bRecipeOp=Definitions.Recipes.ContainsByPredicate([Op](const FLDDemoRecipeDefinition& Recipe)
@@ -280,19 +282,23 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
         FString LookupError;
         if (!Content->FindAbilityByName(Active,Host,LookupError) || !Host) { continue; }
         uint8 Level=0;
-        const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::SkillRecipe(Projection,Active,Definitions,Host->Target.Mode,&Level);
-        TArray<FLDDemoEffectDefinition> Rows;
-        if (!Recipe || !LDSkillCraft::RecipeRows(*Recipe,Host->Target.Mode,Parameters.SkillGrowthPerLevelBp,Level,Rows)) { continue; }
-        for (const FLDDemoEffectDefinition& Row : Rows)
+        TArray<const FLDDemoRecipeDefinition*> Completed;
+        LDSkillCraft::SkillRecipes(Projection,Active,Definitions,Host->Target.Mode,Completed,&Level);
+        for (const FLDDemoRecipeDefinition* Recipe : Completed)
         {
-            if (Row.GetOp()!=Op) { continue; }
-            FLDPassiveEffectRef& Ref=Out.AddDefaulted_GetRef();
-            Ref.Key=FName(*Recipe->Id);
-            Ref.Source.Kind=ELDCombatSourceKind::Card;
-            Ref.Source.DefinitionId=Ref.Key;
-            Ref.TargetKind=ELDCardTargetKind::Skill;
-            Ref.Active=Active;
-            Ref.Effect=Row;
+            TArray<FLDDemoEffectDefinition> Rows;
+            if (!LDSkillCraft::RecipeRows(*Recipe,Host->Target.Mode,Parameters.SkillGrowthPerLevelBp,Level,Rows)) { continue; }
+            for (const FLDDemoEffectDefinition& Row : Rows)
+            {
+                if (Row.GetOp()!=Op) { continue; }
+                FLDPassiveEffectRef& Ref=Out.AddDefaulted_GetRef();
+                Ref.Key=FName(*Recipe->Id);
+                Ref.Source.Kind=ELDCombatSourceKind::Card;
+                Ref.Source.DefinitionId=Ref.Key;
+                Ref.TargetKind=ELDCardTargetKind::Skill;
+                Ref.Active=Active;
+                Ref.Effect=Row;
+            }
         }
     }
     // Phase 4 P4-A: a completed body recipe's rows of Op, once, as one more body card (LDSkillCraft::BodyRecipe); Key and

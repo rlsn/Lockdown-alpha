@@ -200,6 +200,48 @@ void LDTurfRush::StepPads(TConstArrayView<FVector> Pads, double RadiusCm, TConst
     InOutOnPad = MoveTemp(OnPad);
 }
 
+void LDTurfRush::ThreatenedGates(TConstArrayView<FLDTurfGate> Gates, TConstArrayView<FVector> EmblemsCm,
+    TConstArrayView<FName> ReadingGates, double ThreatCm, TArray<FVector2D>& Out)
+{
+    Out.Reset();
+    for (const FLDTurfGate& Gate : Gates)
+    {
+        bool bThreat = ReadingGates.Contains(Gate.Id);
+        for (const FVector& Emblem : EmblemsCm)
+        {
+            bThreat |= FVector2D::DistSquared(FVector2D(Emblem), Gate.CentreCm) <= ThreatCm * ThreatCm;
+        }
+        if (bThreat) { Out.Add(Gate.CentreCm); }
+    }
+}
+
+void LDTurfRush::GuardRespawns(TConstArrayView<FVector> Respawns, TConstArrayView<FVector2D> Threatened, double GuardCm,
+    int32 KeepCount, TArray<int32>& Out)
+{
+    Out.Reset();
+    TArray<double> NearestCm;
+    NearestCm.Reserve(Respawns.Num());
+    for (const FVector& Respawn : Respawns)
+    {
+        double NearestGateCm = MAX_dbl;
+        for (const FVector2D& Gate : Threatened) { NearestGateCm = FMath::Min(NearestGateCm, FVector2D::Distance(FVector2D(Respawn), Gate)); }
+        NearestCm.Add(NearestGateCm);
+    }
+    for (int32 Index = 0; Index < Respawns.Num(); ++Index)
+    {
+        if (NearestCm[Index] >= GuardCm) { Out.Add(Index); }
+    }
+    const int32 KeepTotal = FMath::Clamp(KeepCount, 0, Respawns.Num());
+    if (Out.Num() >= KeepTotal) { return; }
+    // Too few stand clear: the farthest ones stay offered, in route order.
+    TArray<int32> FarthestFirst;
+    for (int32 Index = 0; Index < Respawns.Num(); ++Index) { FarthestFirst.Add(Index); }
+    FarthestFirst.StableSort([&NearestCm](int32 Left, int32 Right) { return NearestCm[Left] > NearestCm[Right]; });
+    FarthestFirst.SetNum(KeepTotal);
+    FarthestFirst.Sort();
+    Out = MoveTemp(FarthestFirst);
+}
+
 FVector LDTurfRush::FootAgo(const FCarrierTrail* Trail, int64 AtMs, int64 DelayMs, const FVector& LiveFootCm)
 {
     if (DelayMs <= 0 || !Trail || Trail->IsEmpty()) { return LiveFootCm; }
@@ -397,6 +439,15 @@ void FLDTurfRush::Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEv
     FLDTurfEvent& Event = Out.Add_GetRef({ELDTurfEventKind::DeliveryBroken, Contender, Row ? Row->Serial : 0,
         FVector::ZeroVector, AtMs});
     Event.Gate = Channel.Gate;
+}
+
+bool FLDTurfRush::AdvanceDelivery(const FGuid& Contender, int64 AdvanceMs, int64 AtMs)
+{
+    FLDTurfDelivery* Channel = Deliveries.Find(Contender);
+    if (!Channel || Channel->bLeftGate || AdvanceMs <= 0 || !FindCarried(Contender)) { return false; }
+    if (Channel->bHeld) { Channel->KeptMs = FMath::Min(Params.DeliverMs, Channel->KeptMs + AdvanceMs); }
+    else { Channel->DueAtMs = FMath::Max(AtMs, Channel->DueAtMs - AdvanceMs); }
+    return true;
 }
 
 bool FLDTurfRush::ReadsOn(const FGuid& Contender, const TArray<FLDTurfBodySample>& Bodies) const

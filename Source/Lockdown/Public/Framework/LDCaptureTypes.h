@@ -267,6 +267,12 @@ struct FLDDailyView
     // The vote's winner once closed.
     UPROPERTY() ELDDailyModifier Result = ELDDailyModifier::None;
     UPROPERTY() ELDDailyModifier Active = ELDDailyModifier::None;
+    // 终局狂潮 (SHOWDOWN.OvertimeDailyRemainingSec): the final's second hotspot, ruling beside Active once it joined (None
+    // before, and outside the final), and the authority instant it joined (0 when none).
+    UPROPERTY() ELDDailyModifier SecondaryActive = ELDDailyModifier::None;
+    UPROPERTY() int64 SecondaryAtMs = 0;
+    // Whether Modifier rules now, as Active or SecondaryActive (LDPacing::DailyHas, the authority's own rule).
+    bool Has(ELDDailyModifier Modifier) const { return LDPacing::DailyHas(Active, SecondaryActive, Modifier); }
     // Typhoon and swap: when the next trigger fires (authority ms, 0 when none is due this segment) and its warning starts.
     // 连体婴 has no trigger: its ties form whenever two contenders come close (Tethers).
     UPROPERTY() int64 NextTriggerAtMs = 0;

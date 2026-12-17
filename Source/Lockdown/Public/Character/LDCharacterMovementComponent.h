@@ -17,6 +17,12 @@ namespace LDDashCurve
     // speed (3 x the mean): StartRatio 1 is EaseOutCubic, 0 a smooth start from rest. StartRatio is clamped to [0, 1], where the
     // progress never runs backwards.
     LOCKDOWN_API double BlendedProgress(double NormalizedTime, double StartRatio);
+    // D 丝滑档: the share of a fresh voluntary dash (EaseOutCubic over DistanceCm in DurationSeconds) at which its speed has
+    // fallen to MoveSpeedCmPerSec. The dash ends there instead of crawling through its slow tail (it still covers its whole
+    // distance, FLDRootMotionSource_EaseOutDash::EndFraction), so the walk takes over at full speed. 1 when there is no walking
+    // speed or the dash never runs faster than walking; never below MinReleaseFraction, so only the tail is cut.
+    inline constexpr double MinReleaseFraction = .6;
+    LOCKDOWN_API double ReleaseFraction(double DistanceCm, double DurationSeconds, double MoveSpeedCmPerSec);
 }
 
 USTRUCT()
@@ -30,7 +36,14 @@ struct LOCKDOWN_API FLDRootMotionSource_EaseOutDash : public FRootMotionSource_C
     // The start speed as a share of the fresh ease-out start (LDDashCurve::BlendedProgress): 1 for a dash or a push from rest,
     // less for a push that lands on a body already moving slower along it.
     UPROPERTY() float StartSpeedRatio = 1.f;
-    double Progress(double NormalizedTime) const { return LDDashCurve::BlendedProgress(NormalizedTime, StartSpeedRatio); }
+    // The share of the curve the source runs (LDDashCurve::ReleaseFraction; 1 for a push): its duration is that share of the
+    // curve's, and the curve up to there is scaled to the whole distance.
+    UPROPERTY() float EndFraction = 1.f;
+    double Progress(double NormalizedTime) const
+    {
+        const double End = FMath::Clamp(double(EndFraction), LDDashCurve::MinReleaseFraction, 1.);
+        return LDDashCurve::BlendedProgress(NormalizedTime * End, StartSpeedRatio) / LDDashCurve::BlendedProgress(End, StartSpeedRatio);
+    }
 
     virtual FRootMotionSource* Clone() const override;
     virtual void PrepareRootMotion(
@@ -126,7 +139,7 @@ public:
     // bKnockback: a forced push, which other bodies block like static geometry (#198 F C02); a voluntary dash runs
     // through bodies.
     // Every displacement (dash, knockback, pull, camp lunge) ends on legal ground with a walking route back
-    // (LandedDashDistance; a voluntary dash where PlanDashLanding puts it); the speed stays, so a shortened one ends earlier. A push stops before the first obstacle on its
+    // (LandedDashDistance; a voluntary dash where PlanDashLanding puts it, sliding along a wall it meets); the speed stays, so a shortened one ends earlier. A push stops before the first obstacle on its
     // straight line; when static geometry facing it stopped it, that is the push's real block once its motion ends.
     bool StartDemoDash(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error, bool bKnockback=false);
     // How far a displacement from Foot along Direction may travel: up to the last ground LDGroundLanding accepts (legal
@@ -136,21 +149,27 @@ public:
     static bool LandedDashDistance(const class ULDMapRegistry& Registry, const FVector& Foot, const FVector& Direction,
         double DistanceCm, const FCollisionShape& Capsule, double& OutCm, FString& Error, bool bPush = false,
         TWeakObjectPtr<AActor>* OutWall = nullptr, FHitResult* OutWallContact = nullptr);
-    // Where a voluntary dash lands, as a planar offset from Foot: LandedDashDistance's landing along the aim. When a walking
-    // capsule along that line would meet static geometry its centre line (followed the same way) passes clear of (a corner the
-    // dash only grazes; a wall the centre line meets, head-on or oblique, is none), the dash
-    // turns away from the corner by at most DashSlipDegrees, just enough for its capsule to pass the corner by up to a capsule
-    // radius, keeping its length, provided that line is clear and lands on legal ground. Otherwise the aim stands and the
-    // dash slides along what it meets. Zero when nothing lands. False only on a query error.
-    static constexpr double DashSlipDegrees = 20.;
+    // Where a voluntary dash lands, as a planar offset from Foot: LandedDashDistance's landing along the aim. A wall (a thick
+    // container, a building) the straight landing stopped short of does not shorten it: the dash keeps the budget the native
+    // walk spends sliding along that wall (as far as the slide stays on legal ground with a walking route back); only ground
+    // the walk cannot stand on (a ledge, a drop, the sea) or a head-on wall shortens it. When a walking capsule along that line
+    // would meet static geometry it only grazes (its centre line passes clear of it, or meets it within DashEdgeRadii capsule
+    // radii of the obstacle's side edge: a pillar's or a box's corner), the dash turns past that edge by at most DashSlipDegrees,
+    // just enough for its capsule to clear it by up to a capsule radius, keeping its length, provided that line is clear and
+    // lands on legal ground. Otherwise (a wall met farther from any edge, head-on or oblique) the aim stands and the dash slides
+    // along what it meets. Zero when nothing lands. False only on a query error.
+    static constexpr double DashSlipDegrees = 40.;
+    static constexpr double DashEdgeRadii = 1.1;
     static bool PlanDashLanding(const class ULDMapRegistry& Registry, const FVector& Foot, const FVector& Direction,
         double DistanceCm, const FCollisionShape& Capsule, FVector& OutEnd, FString& Error);
     // The first static geometry a walking capsule meets on the straight way from the foot FromFoot to To (planar), following
     // the walkable support every LDGroundLanding::StepCm with the lower step height cut away (the walk steps over it): a face
     // too steep to walk on, or a drop deeper than a step (with bLedgeSides, also beside the line under either capsule side).
-    // False when the way is clear.
+    // False when the way is clear. bOutLedge tells a drop (no face was struck); OutFoot is where the walk stands when it is
+    // stopped (the capsule touching the face, or the last support before the drop).
     static bool FindDashBlock(const class ULDMapRegistry& Registry, const FVector& FromFoot, const FVector& To,
-        const FCollisionShape& Capsule, FHitResult& OutHit, bool bLedgeSides = false);
+        const FCollisionShape& Capsule, FHitResult& OutHit, bool bLedgeSides = false, bool* bOutLedge = nullptr,
+        FVector* OutFoot = nullptr);
     // #198 F C02: the first real block of the current push (a body, or registered static geometry facing the push; walkable
     // support and grazing slides are none). Watching starts with WatchKnockbackBlock and ends with the first fact.
     // Phase 2C pin: RemainingCm is the push distance still to go when the block stopped it (the planned distance its landing
@@ -172,12 +191,15 @@ public:
     // The native block, else (once the push's motion has ended) the static geometry its landing stopped short of.
     TOptional<FKnockbackBlock> TakeKnockbackBlock();
     void StopKnockbackWatch() { bWatchKnockbackBlock=false; KnockbackBlock.Reset(); ClampedBlock.Reset(); }
-    // Sweeps the current capsule along a planar direction against static geometry; false when immediately blocked by a
-    // surface facing the dash within DashHeadOnDegrees of head-on (a wall met at an angle is slid along).
-    static constexpr double DashHeadOnDegrees = 25.;
+    // Sweeps the current capsule along a planar direction against static geometry; false only when it is immediately blocked
+    // by a surface facing the dash within DashHeadOnDegrees of head-on whose slide has no room (the dash's tangential share
+    // along that face is nil, or that way is closed within half the probe: a dead end). Any other wall is slid along.
+    static constexpr double DashHeadOnDegrees = 8.;
     bool CanStartDash(const FVector& Direction, double ProbeCm) const;
     // The dash root motion is running: its moves pass through other bodies (#97), static geometry still stops it.
     bool IsDashing() const;
+    // The seconds the running dash or push root motion has left (0 when none runs).
+    double DashSecondsLeft() const;
     bool IsKnockbackMotion() const { return bKnockbackMotion; }
     // P1-A: the latest root motion was a push and the body is still off its feet from it: the push still runs, or the body
     // falls (a fall after a push, before the next dash, counts too).
@@ -236,9 +258,10 @@ protected:
     // bIgnoreBodies: the own movement step's soft body collision (PerformMovement) applied to the overlap test without
     // switching the capsule's pawn response.
     bool TryAdvanceStationaryMovement(float DeltaSeconds, bool bIgnoreBodies = false);
-    // The dash root motion itself (no authority or Demo-world gate): a planar override force covering DistanceCm in
-    // DurationSeconds along EaseOutCubic that stops against blocking geometry and ends with zero velocity. Only StartDemoDash and the
-    // isolated native probes call it.
+    // The dash root motion itself (no authority or Demo-world gate): a planar override force covering DistanceCm along
+    // EaseOutCubic in DurationSeconds that stops against blocking geometry and ends with zero velocity. A voluntary dash ends
+    // early, once its speed has fallen to the body's walking speed (LDDashCurve::ReleaseFraction), still covering DistanceCm.
+    // Only StartDemoDash and the isolated native probes call it.
     bool ApplyDashRootMotion(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error);
     virtual void HandleImpact(const FHitResult& Hit, float TimeSlice, const FVector& MoveDelta) override;
     virtual bool MoveUpdatedComponentImpl(const FVector& Delta, const FQuat& Rotation, bool Sweep,

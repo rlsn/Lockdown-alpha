@@ -216,6 +216,12 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
         return false;
     }
     if (!bApplied) { return true; }
+    // TURF.DeliverKillAdvanceSec: who last pushed or pulled a contender, for a reading carrier who moves a rival out of his gate.
+    if (App.Kind==ELDControlKind::Knockback && Victim.Victim.Kind==ELDVictimKind::Contender)
+    {
+        if (ALDGameMode* ShoveMode=Core())
+        { ShoveMode->NoteTurfShove(Victim.Victim.EntityId,App.CreditOwner.IsValid() ? App.CreditOwner : App.SourceEntity,ExpiresAtMs); }
+    }
     // ST-03: the owner's death recap shows each hard control and knockback that took its agency (a rolled push did not).
     if (!bRoll) { RecapControlCommitted(Victim,App,DurationMs,NowMs); }
     if (const int64 WeightBp=bAgency && !bRoll ? LDCombatControl::AgencyWeightBp(App.Kind,Proto.Agency) : 0; WeightBp>0)

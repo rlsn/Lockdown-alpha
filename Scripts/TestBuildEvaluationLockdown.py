@@ -279,6 +279,45 @@ class CapabilitiesTest(AdapterCase):
         self.assertTrue(native)
         self.assertEqual(mirrored, native)
 
+    def test_skill_costs_are_the_native_compile_golden(self):
+        # The native skill-compile golden lists every crafted blank with one and two copies of each build card it fits and the
+        # momentum the compile charges (LDSkillCraft::Compose: craft_cost momentum, the component copies of a completed recipe
+        # waived, paid up to a full bar): the adapter's skill_costs charges exactly that.
+        golden = (ROOT / "Source/LockdownTests/Golden/SkillCompile.txt").read_text(encoding="utf-8")
+        rows = re.findall(r"^(craft_\w+) \+ (\w+) x(\d)\n  target [^\n]*\n  cost=(\d+) ", golden, re.MULTILINE)
+        self.assertTrue(rows)
+        for blank, card, copies, cost in rows:
+            with self.subTest(blank=blank, card=card, copies=copies):
+                self.assertEqual(lockdown.skill_costs(self.content, blank, [card] * int(copies))["paid_momentum_p2"], int(cost))
+
+    def test_completed_recipes_waive_their_component_copies(self):
+        # 配方 1C: 吸血 x2 completes 吸血鬼, whose two copies pay no momentum; a third copy pays its own.
+        leech = self.caps["mechanics"]["build_leech"]["momentum_cost_p2"]
+        bare = lockdown.skill_costs(self.content, "craft_q_targeted", [])["momentum_cost_p2"]
+        costs = [lockdown.skill_costs(self.content, "craft_q_targeted", ["build_leech"] * copies) for copies in (1, 2, 3)]
+        self.assertGreater(leech, 0)
+        self.assertEqual([row["momentum_cost_p2"] for row in costs], [bare + leech, bare, bare + leech])
+        self.assertEqual((costs[1]["recipes"], costs[1]["waived"], costs[1]["waived_momentum_p2"]),
+                         (["recipe_vampire"], [True, True], 2 * leech))
+        # The bound health and the windup are waived too; 血契's hp_cost is no craft cost.
+        self.assertEqual([lockdown.skill_costs(self.content, "craft_q_targeted", ["build_pump"] * copies)["bound_hp_bp"]
+                          for copies in (1, 2)], [self.caps["mechanics"]["build_pump"]["bound_hp_bp"], 0])
+        pact = lockdown.skill_costs(self.content, "craft_q_targeted", ["build_blood_pact"])
+        letting = lockdown.skill_costs(self.content, "craft_q_targeted", ["build_blood_pact", "build_leech"])
+        self.assertEqual((letting["recipes"], letting["windup_ms"], letting["momentum_cost_p2"]), (["recipe_bloodletting"], 0, bare))
+        self.assertGreater(pact["windup_ms"], 0)
+        self.assertGreater(self.caps["mechanics"]["build_blood_pact"]["hp_cost_bp"], 0)
+        # Two independent recipes both complete (the one 引力 counts toward each); a wider one supersedes the one it contains.
+        both = lockdown.skill_costs(self.content, "craft_q_ground", ["build_gravity", "build_ice", "build_ice"], [None, "fire", "water"])
+        self.assertEqual((both["recipes"], both["waived"]), (["recipe_black_hole", "recipe_whirlpool"], [True, True, True]))
+        wide = lockdown.skill_costs(self.content, "craft_q_ground", ["build_gravity", "build_gravity", "build_ice"], [None, None, "fire"])
+        self.assertEqual(wide["recipes"], ["recipe_event_horizon"])
+        recipes = {row["id"]: row for row in self.content["recipes"]}
+        self.assertTrue(lockdown.recipe_supersedes(recipes["recipe_event_horizon"], recipes["recipe_black_hole"]))
+        self.assertFalse(lockdown.recipe_supersedes(recipes["recipe_black_hole"], recipes["recipe_event_horizon"]))
+        self.assertEqual(set(self.caps["recipes"]), set(recipes))
+        self.assertTrue(self.caps["recipes"]["recipe_vampire"]["waives_component_craft_cost"])
+
 
 class PlanTest(AdapterCase):
     def requirements(self, subject, supply=SUPPLY):

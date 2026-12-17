@@ -69,7 +69,7 @@
 - **构筑页**（`ULDWorkshop`，读模型 `LDBuildRing::Build`，绘制 `LDRingPaint`）：铺满 HUD 并叠在操作条上，只在指针下有部件或手里拿着牌时接收指针，其余位置点击穿透到世界。
   推荐位置是 `LDProgression::DefaultCardTarget`；预览与装不上的原因取 `LDHUD::CraftPreview` / `InstallFitReason`，与服务器同一条 `CheckInstall`。
   选牌页关闭或被遮挡时（P3-F），工坊不跟随实时护盾变化（`FLDWorkshopStatsGate` 留住上次刷新的护盾），开页时按修订号刷新一次；关页期间待领取批次的 `CraftPreview` 不重算（`LDBuildRing::FInputs::bSkipBatchPreview`，开页必重建），开着时只有护盾变化也只刷新牌面文字、沿用上次的装得上判断。
-  `ULDWorkshop::PreviewOf` 悬停候选时读 `TargetHost`，拖动时只取当前目标。技能块的虚位和比较行共用同一份预览，不改真实构筑；`CraftDescription` 的数值供行为、劲耗或生命支付、前摇与冷却对比，配方变化只在接收技能上显示（`MatchRecipe` / `RecipeOneAway`）。只入包、满容量、本体和不合法目标不预演技能。
+  `ULDWorkshop::PreviewOf` 悬停候选时读 `TargetHost`，拖动时只取当前目标。技能块的虚位和比较行共用同一份预览，不改真实构筑；`CraftDescription` 的数值供行为、劲耗或生命支付、前摇与冷却对比，配方变化只在接收技能上显示（`MatchRecipes` / `RecipeOneAway`，新配成的配方名连写，组成牌免掉劲耗时附「成方免代价：省 X 劲」）。只入包、满容量、本体和不合法目标不预演技能。
   暂存、折叠、分页与页签（`ShowTab`；自动切换只在 `Present` 里按上面的规则发生）只是本页显示，不发命令；领取、跳过与重抽经 `ULDChoicesPanel` 指名批次。
   空手点一个攻击技能的行，行在牌条下展开「理论最高伤害」（`LDHUD::SkillDamageBreakdown`，再点收起）：一条按来源上色的分段条，下面每个来源一行（技能本体、卡牌加成、各牌自带的伤害、各倍率牌按其所能到的最大值：全押按满劲、成长牌按当前层数，碎冰这种只看目标状态的只列倍率范围、不计入总数）；倍率行名字后写倍率（「全押 ×3.6」）、细节写条件，各牌自带伤害的行细节写该牌的伤害算式；总数与编译后的释放同一条算式，各行按累计和取整显示，显示的各行加起来正好等于显示的总数。
   「本体」行同样能点开，展开普攻的「理论最高伤害」（`LDHUD::BasicDamageBreakdown`，PO 2026-12-11）：总数是第三拳最大的一拳，依次是第一拳（攻击力 × 普攻系数 × 第一段）、第三拳多出的部分、剜肉（目标按满血、生命上限同自己）、拳上的倍率（千斤重锤超过门槛，只加第三拳且有上限；蓄势满层；暴击按暴击率，Phase 2E 起千斤重锤不再让第三拳必暴）、先出手多打一下的期望、随拳落下的部分（身体牌的卡牌加成、吨位碾压、咒刃回响、一层流血的 4 跳合计、火上浇油按这个攻速下身上的流血层数）；最后一行「每秒」是三段平均一拳（暴击按暴击率，不算蓄势和咒刃回响）乘当前攻速。破防、元素、横扫这些不改变一拳打在目标身上的抗性前数字，不列。本体展开时，Q/W/E 行只显示摘要、不显示牌条，整张表留在小地图上方。
@@ -121,6 +121,8 @@
   上一帧的偏移在不劣于最佳 4 px 内保持不变防抖（`LDWorldLabels::CrowdNudge`），血条始终压在自己身体上方，点击条下方即命中该身体。
   这些规则之外，实机检查用 `-LDUIAudit`：它读每帧真正画出的文字、图标与按钮，报告压字、文字压图标或按钮、被别的界面面板挡住、被裁和出屏（头顶标签与小地图也查重叠）（见 [开发手册](../DEVELOPMENT.md)）。
   休息里热点开票结果只在居中停一会儿（`LDHUD::DailyResultPlace`），之后或构筑打开时收进比分条的热点徽章，不再常驻上中。
+  终局狂潮（`SHOWDOWN.OvertimeDailyRemainingSec`）：服务器在终局剩余该时长时用 `LDPacing::StepOvertimeDaily` 抽出第二热点写进公开 `FLDDailyView::SecondaryActive`（只抽一次，`ALDGameMode::HasDaily` 与客户端 `FLDDailyView::Has` 共用 `LDPacing::DailyHas`，热点效果、头顶标记、小地图、AI 与天气音都按「主或副」读；标题卡、投票与周期触发钟只认投出的主热点）。
+  比分条主徽章右侧另一块同款徽章（同 30×30 图标框 + 全名，红边，悬停看规矩，加入时弹一下并放 `DailyReveal`）；事件流与上中播报条出「终局狂潮 · 追加热点：【名称】」（`LDHUD::EPublicEvent::Overtime`，无方位）；小地图在公开地盘中心打一圈红色收拢提示。
 - **阵亡画面**（`ULDHUD::DeathBanner`）：左侧展示死因、环形倒计时、承伤与受控时间线、来源链和复活点。选点列出当前绑定、地名及距视野中心的方向和米数。
   打开构筑后，选点移入两翼中缝，收起时间线和来源链，复用同一份 `LDHUD::SpawnChoice` 和 `SelectSpawnCandidate`，不另开倒计时。小地图用 `LDMinimap::SpawnBadgeCentres` 统一排布与命中，挪开的编号连回实际坐标。
 - **首局引导**：完成状态存本机；首次看到结算后记为完成，设置的「界面」页可重置（[持久化实现](../../Source/Lockdown/Private/UI/LDFirstMatchGuide.cpp)）。
@@ -167,7 +169,7 @@
   画地读 `FLDOwnerPacingView::ZoneContestMask`，由本机 `ALDGameState::ShowViewerZoneContests` 与 `ALDShowdownRingMarker::ShowSafeTint` 改圈线材质色（不动光效）；补刀从本人档位与 `MILESTONE.FinisherHPRatio` 在本地给野怪血条换色。
   个人委托（D3）只在本人 `FLDOwnerPacingView::Commission` 里（GameMode 在揭示、进度、被抢作废、完成、过期时刷新，只发给所属玩家）：小地图对每个未清未作废的委托营地画青色方框（大野再套一圈外框，区别于公开标记的紫环），世界标牌给它们挂青色「委」牌与段末倒计时，最近一处离屏的委托营地另有边缘箭头；揭示、中野进度、被抢作废与过期由 `FEventFeed` 比对本人委托视图写进②个人提示，完成由野外奖励提示（「委托完成：+N 流量」）写出，都不进公开事件流。
   野外站点标牌（`LDHUD::AirdropPlateName`、`ObjectivePlateName`、`LockerPlate`、`MarkerPlateName`）在名字后写该站点给的属性点（读内容数据），或改写成玩家看不出来的那一个状态：本人复活保护中站在不计自己的目标圈里写「保护中不算」；擂台进场即受围栏约束，即使有保护也写「只进不出」。小旗有两人争抢写「争抢中 · 暂停」，本人正在开的快递柜写「你在开」，冷区肥柜标牌写「冷区肥柜」与其属性点。快递柜的公开视图带 `ChannelSinceT`（不带身份），人人看到真实读条；谁在开只在开柜者自己的 `FLDOwnerPacingView::bLockerOpening` 里。公开挂牌的营地另挂紫色「牌」标牌，不写秒数。
-- **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配方名，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
+- **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配成的所有配方名用「·」连写，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
   图标由 `LDHUD::ComposedIcon` 组合（配方或投送底图 + 主构筑牌徽记 + 元素角标）。
   对手只看到你的投送方式与元素（`FLDObservedActivesView::Elements`），看不到构筑牌；只有死亡回放的致命一行（`FLDDeathRecapView::FatalCards`，只发给死者）写出完整组合。
 - **承伤时间线的数据**：服务器在提交命中处（`ALDCombatDirector::RecapHitCommitted`）记下每次命中的护盾吸收与命中后的生命、护盾，在 `CommitControl` 记下别人落到身上的硬控与击退（`RecapControlCommitted`，翻滚掉的击退不算），普通钉墙（`PinOnWall`，不是 Stun）把推击窗口多压住的 `COMBAT.PinSec` 也记成推人者的一段击退；死亡锁定时 `LDDamageRecap::Timeline` 取同一 15 秒窗口，随 `FLDDeathRecapView::Hits/Controls/MaxHealthP2` 只经 `ClientDeathRecap` 发给死者。

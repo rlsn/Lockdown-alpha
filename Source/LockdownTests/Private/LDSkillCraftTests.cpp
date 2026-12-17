@@ -2193,8 +2193,8 @@ bool FLDSkillCraftBodyRecipeTest::RunTest(const FString& Parameters)
         && LDCombatSourceRules::CollectCardEffects(Body({Spiky}, ELDCardTargetKind::Body), ELDDemoEffectOp::Thorns, Content.Get(),
             Alone, Error))) { return false; }
     const FLDPassiveEffectRef* Extra = Thorns.FindByPredicate([](const FLDPassiveEffectRef& Ref) { return Ref.Key == FName(TEXT("recipe_thorn_ball")); });
-    bGood &= TestTrue(TEXT("滚刀刺猬 adds 15% thorns as one more body card"), Extra && Extra->TargetKind == ELDCardTargetKind::Body
-        && Extra->Serial == 0 && Extra->Effect.RatioBp == 1500 && Thorns.Num() == Alone.Num() + 1);
+    bGood &= TestTrue(TEXT("滚刀刺猬 adds 30% thorns as one more body card"), Extra && Extra->TargetKind == ELDCardTargetKind::Body
+        && Extra->Serial == 0 && Extra->Effect.RatioBp == 3000 && Thorns.Num() == Alone.Num() + 1);
     bGood &= TestFalse(TEXT("扎手 alone completes nothing"), Alone.ContainsByPredicate([](const FLDPassiveEffectRef& Ref)
         { return Ref.Key == FName(TEXT("recipe_thorn_ball")); }));
 
@@ -2374,6 +2374,193 @@ bool FLDSkillCraftBarrageCombosTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(FString::Printf(TEXT("The pile stays within the cap (%d releases x %d flights)"),
         (1 + Piled.AutoRecasts) * Piled.BarrageShots, FanOf(Piled)), Piled.BarrageShots > 1 && Piled.AutoRecasts >= 1
         && Spawned(Piled) <= LDSkillCraft::MaxProjectilesPerCast);
+    return bGood;
+}
+
+namespace LDSkillCraftTestDetail
+{
+    // A level-1 crafted skill Active of the approved catalog with Cards (copies repeat; Elements in the same order) compiled the
+    // way the server compiles a release (LDCombatSourceRules::CompileCardActive).
+    bool CompileApproved(const TSharedPtr<const FLDDemoContentSnapshot>& Content, FName Active, TConstArrayView<FName> Cards,
+        TConstArrayView<ELDDemoElement> Elements, FLDCombatActiveTerms& Terms, FString& Error)
+    {
+        const FLDDemoAbilityDefinition* Host = nullptr;
+        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, 1);
+        if (!Base) { Error = TEXT("no level-1 values"); return false; }
+        FLDAttributeProjection Projection;
+        uint16 Serial = 1;
+        for (int32 Index = 0; Index < Cards.Num(); ++Index)
+        {
+            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
+            Term.CardId = Cards[Index];
+            Term.Serial = Serial++;
+            Term.TargetKind = ELDCardTargetKind::Skill;
+            Term.Active = Active;
+            Term.Element = Elements.IsValidIndex(Index) ? Elements[Index] : ELDDemoElement::None;
+            Term.Level = 1;
+        }
+        Terms = FLDCombatActiveTerms();
+        Terms.Target = Host->Target;
+        Terms.WindupMs = Host->WindupMs;
+        Terms.Values = *Base;
+        FLDCombatSourceRef Source;
+        Source.Kind = ELDCombatSourceKind::Learned;
+        Source.DefinitionId = Active;
+        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
+    }
+}
+
+// 配方 1C (PO 2026-12): every recipe a skill's cards complete acts (one card copy counts toward each); a wider completed recipe
+// supersedes one it contains; the compiled skill carries the rows of each and the HUD names them all.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRecipeStackingTest, "Lockdown.Rules.SkillCraft.RecipeStacking",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftRecipeStackingTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const auto RecipeOf = [&Definitions](const TCHAR* Id)
+    { return Definitions.Recipes.FindByPredicate([Id](const FLDDemoRecipeDefinition& Recipe) { return Recipe.Id == Id; }); };
+    const FLDDemoRecipeDefinition* BlackHole = RecipeOf(TEXT("recipe_black_hole"));
+    const FLDDemoRecipeDefinition* Whirlpool = RecipeOf(TEXT("recipe_whirlpool"));
+    const FLDDemoRecipeDefinition* Horizon = RecipeOf(TEXT("recipe_event_horizon"));
+    if (!TestTrue(TEXT("The catalog holds 黑洞, 漩涡 and 奇点"), BlackHole && Whirlpool && Horizon)) { return false; }
+    const FName Ground(TEXT("craft_q_ground")), Gravity(TEXT("build_gravity")), Ice(TEXT("build_ice"));
+    const ELDDemoTargetMode Mode = ELDDemoTargetMode::GroundPoint;
+
+    // Two independent recipes on one skill: 引力 + 冰(火) is 黑洞, 引力 + 冰(水) is 漩涡; the one 引力 counts toward both.
+    const TArray<FName> Both{Gravity, Ice, Ice};
+    const TArray<ELDDemoElement> BothElements{ELDDemoElement::None, ELDDemoElement::Fire, ELDDemoElement::Water};
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    LDSkillCraft::MatchRecipes(Definitions.Recipes, Mode, Both, BothElements, Completed);
+    bool bGood = TestTrue(TEXT("Both independent recipes complete"), Completed.Num() == 2 && Completed.Contains(BlackHole)
+        && Completed.Contains(Whirlpool));
+    bGood &= TestFalse(TEXT("Neither contains the other"), LDSkillCraft::Supersedes(*BlackHole, *Whirlpool)
+        || LDSkillCraft::Supersedes(*Whirlpool, *BlackHole));
+    TArray<bool> Waived;
+    LDSkillCraft::RecipeWaivers(Completed, Both, BothElements, Waived);
+    bGood &= TestTrue(TEXT("Every card of both recipes is a component copy"), Waived == TArray<bool>{true, true, true});
+
+    // A wider recipe supersedes the one it contains: 引力 x2 + 冰(火) completes 奇点 alone, not 黑洞 beside it.
+    const TArray<FName> Wide{Gravity, Gravity, Ice};
+    const TArray<ELDDemoElement> WideElements{ELDDemoElement::None, ELDDemoElement::None, ELDDemoElement::Fire};
+    LDSkillCraft::MatchRecipes(Definitions.Recipes, Mode, Wide, WideElements, Completed);
+    bGood &= TestTrue(TEXT("奇点 supersedes 黑洞"), Completed.Num() == 1 && Completed[0] == Horizon
+        && LDSkillCraft::Supersedes(*Horizon, *BlackHole) && !LDSkillCraft::Supersedes(*BlackHole, *Horizon));
+    bGood &= TestTrue(TEXT("The headline recipe is the widest"), LDSkillCraft::MatchRecipe(Definitions.Recipes, Mode, Wide, WideElements) == Horizon);
+
+    // The compiled skill carries both recipes' rows: 黑洞's burning, crushing ground and 漩涡's soaking on the one 引力 zone.
+    FLDCombatActiveTerms Terms;
+    FString Error;
+    if (!TestTrue(TEXT("Both recipes compile: ") + Error, CompileApproved(Content, Ground, Both, BothElements, Terms, Error))) { return false; }
+    bGood &= TestTrue(TEXT("黑洞's and 漩涡's ground rows are both on the skill"), Find(Terms.Values, ELDDemoEffectOp::ZoneBurn)
+        && Find(Terms.Values, ELDDemoEffectOp::ZoneDamage) && Find(Terms.Values, ELDDemoEffectOp::ZoneWet));
+    const FLDDemoAbilityDefinition* Host = nullptr;
+    if (!TestTrue(TEXT("The ground Q exists"), Content->FindAbilityByName(Ground, Host, Error) && Host)) { return false; }
+    bGood &= TestEqual(TEXT("The crafted name joins both recipe names"), LDHUD::CraftedName(Definitions, *Host, Both, BothElements),
+        LDHUD::ContentName(&Definitions, BlackHole->Id) + TEXT("·") + LDHUD::ContentName(&Definitions, Whirlpool->Id));
+    return bGood;
+}
+
+// 配方 1C 成方免代价 (PO 2026-12): the component copies of a completed recipe pay no craft_cost momentum, bound health or windup
+// on that skill (a further copy pays); 血契's hp_cost stays; the server's compile, the HUD preview and hover, the install check
+// and the hover's saving read the one rule (LDSkillCraft::WaiveCraftCost).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRecipeCostWaiverTest, "Lockdown.Rules.SkillCraft.RecipeCostWaiver",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftRecipeCostWaiverTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    // The rule on one row.
+    FLDDemoEffectDefinition Cost = Row(ELDDemoEffectOp::CraftCost);
+    Cost.BaseP2 = 600;
+    Cost.RatioBp = 400;
+    Cost.DelayMs = 150;
+    Cost.AmountMs = 1000;
+    Cost.SecondaryRatioBp = 3000;
+    Cost.SecondaryDurationMs = 3000;
+    Cost.MultiplierBp = 1500;
+    bool bGood = TestTrue(TEXT("A craft_cost row binds no momentum, health or windup once waived"), LDSkillCraft::WaiveCraftCost(Cost)
+        && Cost.BaseP2 == 0 && Cost.RatioBp == 0 && Cost.DelayMs == 0);
+    bGood &= TestTrue(TEXT("Its cooldown, self slow and vulnerability stay"), Cost.AmountMs == 1000 && Cost.SecondaryRatioBp == 3000
+        && Cost.SecondaryDurationMs == 3000 && Cost.MultiplierBp == 1500);
+    FLDDemoEffectDefinition PactCost = Row(ELDDemoEffectOp::HpCost);
+    PactCost.RatioBp = 30;
+    bGood &= TestTrue(TEXT("血契's hp_cost is no craft cost"), !LDSkillCraft::WaiveCraftCost(PactCost) && PactCost.RatioBp == 30);
+    // The component copies: an entry naming an element takes its copy first; a surplus copy pays.
+    FLDDemoRecipeDefinition Named;
+    const FName Y(TEXT("test_y"));
+    Named.Cards = {FLDDemoRecipeCard(Y, 1), FLDDemoRecipeCard(Y, 1, ELDDemoElement::Fire)};
+    const FLDDemoRecipeDefinition* NamedOnly[] = {&Named};
+    TArray<bool> Waived;
+    LDSkillCraft::RecipeWaivers(NamedOnly, {Y, Y, Y}, {ELDDemoElement::Water, ELDDemoElement::Fire, ELDDemoElement::None}, Waived);
+    bGood &= TestTrue(TEXT("The fire entry takes the fire copy, the other entry the first left, the third copy pays"),
+        Waived == TArray<bool>{true, true, false});
+
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const FName Targeted(TEXT("craft_q_targeted")), Leech(TEXT("build_leech")), Pump(TEXT("build_pump")), Pact(TEXT("build_blood_pact"));
+    const FLDDemoCardDefinition* LeechCard = nullptr;
+    const FLDDemoAbilityDefinition* Host = nullptr;
+    FString Error;
+    if (!TestTrue(TEXT("The catalog holds 吸血 and the targeted Q"), Content->FindCardByName(Leech, LeechCard, Error) && LeechCard
+        && Content->FindAbilityByName(Targeted, Host, Error) && Host)) { return false; }
+    const int64 Each = LDSkillCraft::MomentumCostP2(*LeechCard);
+    // 吸血 x2 completes 吸血鬼: both copies' momentum is waived; a third copy past the recipe pays its own.
+    FLDCombatActiveTerms Bare, One, Two, Three;
+    if (!TestTrue(TEXT("The leech skills compile: ") + Error, CompileApproved(Content, Targeted, {}, {}, Bare, Error)
+        && CompileApproved(Content, Targeted, {Leech}, {}, One, Error) && CompileApproved(Content, Targeted, {Leech, Leech}, {}, Two, Error)
+        && CompileApproved(Content, Targeted, {Leech, Leech, Leech}, {}, Three, Error))) { return false; }
+    bGood &= TestTrue(TEXT("One 吸血 pays its momentum"), Each > 0 && One.Values.MomentumCostP2 == Bare.Values.MomentumCostP2 + Each);
+    bGood &= TestEqual(TEXT("吸血鬼's two copies pay none"), Two.Values.MomentumCostP2, Bare.Values.MomentumCostP2);
+    bGood &= TestEqual(TEXT("A third copy past the recipe pays its own"), Three.Values.MomentumCostP2, Bare.Values.MomentumCostP2 + Each);
+    // 振奋 x2 completes 杀红眼: the health both copies bind is waived.
+    FLDCombatActiveTerms OnePump, TwoPumps;
+    if (!TestTrue(TEXT("The pump skills compile: ") + Error, CompileApproved(Content, Targeted, {Pump}, {}, OnePump, Error)
+        && CompileApproved(Content, Targeted, {Pump, Pump}, {}, TwoPumps, Error))) { return false; }
+    const auto BoundHealth = [](const FLDCombatActiveTerms& Terms)
+    {
+        const FLDDemoEffectDefinition* Bound = Find(Terms.Values, ELDDemoEffectOp::CraftCost);
+        return Bound ? Bound->RatioBp : int64(0);
+    };
+    bGood &= TestTrue(TEXT("杀红眼 waives the health 振奋 binds"), BoundHealth(OnePump) > 0 && BoundHealth(TwoPumps) == 0);
+    // 血契 + 吸血 complete 放血: the windup 血契 adds and 吸血's momentum are waived, 血契's health payment stays.
+    FLDCombatActiveTerms PactOnly, Bloodletting;
+    if (!TestTrue(TEXT("The pact skills compile: ") + Error, CompileApproved(Content, Targeted, {Pact}, {}, PactOnly, Error)
+        && CompileApproved(Content, Targeted, {Pact, Leech}, {}, Bloodletting, Error))) { return false; }
+    bGood &= TestTrue(TEXT("放血 keeps 血契's health payment"), PactOnly.HPCostBpPerMomentum > 0
+        && Bloodletting.HPCostBpPerMomentum == PactOnly.HPCostBpPerMomentum);
+    bGood &= TestTrue(TEXT("放血 pays no extra windup or momentum"), PactOnly.WindupMs > One.WindupMs && Bloodletting.WindupMs == One.WindupMs
+        && Bloodletting.Values.MomentumCostP2 == Bare.Values.MomentumCostP2);
+
+    // One formula: the HUD preview and hover charge what the server compiles, the install check quotes it, and the hover says
+    // how much the recipe saved.
+    const TArray<FName> Pair{Leech, Leech};
+    const LDHUD::FCraftTerms Preview = LDHUD::CraftTerms(Definitions, *Host, 1, Pair);
+    bGood &= TestTrue(TEXT("The HUD preview charges what the server compiles"), Preview.bValid
+        && Preview.Values.MomentumCostP2 == Two.Values.MomentumCostP2 && Preview.WindupMs == Two.WindupMs);
+    const LDHUD::FCraftDescription Hover = LDHUD::CraftDescription(Definitions, *Host, LDHUD::FCardStats(), Pair);
+    bGood &= TestTrue(TEXT("The hover's cost is the compiled one and states the saving"), Hover.bKnown
+        && Hover.Numbers.MomentumCostP2 == Two.Values.MomentumCostP2
+        && Hover.Lines.ContainsByPredicate([](const FString& Line) { return Line.StartsWith(TEXT("成方免代价：省 ")); }));
+    bGood &= TestEqual(TEXT("The saving is both copies' momentum"), LDHUD::RecipeSavedMomentumP2(Definitions, *Host, Pair), 2 * Each);
+    FLDGrowthBuild Build = LDProgression::StartBuild(Definitions);
+    Build.Actives = {{Targeted, 0}};
+    FLDCardInstance& Held = Build.Cards.AddDefaulted_GetRef();
+    Held.Serial = Build.NextCardSerial++;
+    Held.Id = Leech;
+    Held.Target.Kind = ELDCardTargetKind::Skill;
+    Held.Target.Active = Targeted;
+    FLDCardTarget OnQ;
+    OnQ.Kind = ELDCardTargetKind::Skill;
+    OnQ.Active = Targeted;
+    const LDProgression::FInstallCheck Check = LDProgression::CheckInstall(Definitions, Build, Leech, OnQ);
+    bGood &= TestTrue(TEXT("The install check quotes the compiled cost"), Check.Fit == LDProgression::EInstallFit::Fits
+        && Check.CostP2 == Two.Values.MomentumCostP2);
     return bGood;
 }
 

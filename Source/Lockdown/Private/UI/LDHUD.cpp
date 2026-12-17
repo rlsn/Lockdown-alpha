@@ -749,6 +749,7 @@ const TCHAR* HudEventGlyph(LDHUD::EPublicEvent Kind,FLinearColor& OutInk)
     case LDHUD::EPublicEvent::Boss: OutInk=LDAstra::Hot;return TEXT("饼");
     case LDHUD::EPublicEvent::Leader: OutInk=LDBroadcast::LiveRed;return TEXT("热");
     case LDHUD::EPublicEvent::CampMark: OutInk=LDHUD::MarkerColor();return TEXT("牌");
+    case LDHUD::EPublicEvent::Overtime: OutInk=LDBroadcast::LiveRed;return TEXT("狂");
     default: OutInk=LDBroadcast::White;return TEXT("!");
     }
 }
@@ -995,6 +996,25 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 if(UOverlaySlot* RowSlot=Cast<UOverlaySlot>(Row->Slot)){RowSlot->SetVerticalAlignment(VAlign_Center);RowSlot->SetHorizontalAlignment(HAlign_Center);}
                 DailyBadge=Fixed(Slab,0.f,HudBugRowH);DailyBadge->SetVisibility(ESlateVisibility::Collapsed);
                 Top->AddChildToHorizontalBox(DailyBadge)->SetPadding(FMargin(12,0,0,0));
+            }
+            {
+                // 终局狂潮: the final's second hotspot, a second slab of the same make right after the first (its icon in the
+                // same square 30 px box, then its full name; a live-red rim tells it joined late); the rule is the tooltip.
+                auto* Row=WidgetTree->ConstructWidget<UHorizontalBox>();Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+                SecondaryDailyBadgeIcon=WidgetTree->ConstructWidget<UImage>();SecondaryDailyBadgeIcon->SetVisibility(ESlateVisibility::Collapsed);
+                SecondaryDailyBadgeIcon->SetDesiredSizeOverride(FVector2D(30,30));
+                auto* IconAt=Row->AddChildToHorizontalBox(Fixed(SecondaryDailyBadgeIcon,30.f,30.f));IconAt->SetVerticalAlignment(VAlign_Center);IconAt->SetPadding(FMargin(0,0,8,0));
+                SecondaryDailyBadgeGlyph=Words(TEXT(""),22.f,LDAstra::Linen,true);
+                Row->AddChildToHorizontalBox(SecondaryDailyBadgeGlyph)->SetVerticalAlignment(VAlign_Center);
+                UOverlay* Slab=Painted(Row,[Whole](const LDUIPaint::FContext& P)
+                {
+                    const FBox2D Box=Whole(P);
+                    LDAstra::GlassPanel(P,P.Layer,Box);
+                    LDBroadcastPaint::Frame(P,P.Layer+1,Box,LDBroadcast::LiveRed,2.f);
+                },FMargin(14,0));
+                if(UOverlaySlot* RowSlot=Cast<UOverlaySlot>(Row->Slot)){RowSlot->SetVerticalAlignment(VAlign_Center);RowSlot->SetHorizontalAlignment(HAlign_Center);}
+                SecondaryDailyBadge=Fixed(Slab,0.f,HudBugRowH);SecondaryDailyBadge->SetVisibility(ESlateVisibility::Collapsed);
+                Top->AddChildToHorizontalBox(SecondaryDailyBadge)->SetPadding(FMargin(8,0,0,0));
             }
             {
                 // The build page over an open vote leaves only this: "投票 0:17" on a gold slab beside the clock.
@@ -2740,7 +2760,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             const uint64 SegmentKey=(uint64(O.Match)<<8)|uint64(uint8(Public.Timeline.FieldSegment));
             if(SegmentKey!=OwnKillSegmentKey){OwnKillSegmentKey=SegmentKey;OwnKillsInSegment=0;}
             const int64 PerSegment=Content?Content->Parameters.KillPointsPerSegment:0;
-            // The final field pays no kill points at all (LDGrowthDirector), so it never says the cap was reached.
+            // The final field pays no per-segment kill points (its kills pay SHOWDOWN.KillPoints, LDGrowthDirector), so it never
+            // says the cap was reached.
             const bool bFinalField=Public.Timeline.Stage==ELDMatchStage::FinalField||Public.Showdown.bStarted;
             if(++OwnKillsInSegment<=PerSegment&&!bFinalField)
             {
@@ -3062,6 +3083,27 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(UWidget* IconBox=DailyBadgeIcon->GetParent()){IconBox->SetVisibility(DailyBadgeIcon->GetVisibility()==ESlateVisibility::Collapsed
                 ?ESlateVisibility::Collapsed:ESlateVisibility::SelfHitTestInvisible);}
             if(DailyBadge){LDWidgets::SetTip(DailyBadge,BadgeTip);}
+        }
+        {
+            // 终局狂潮: the final's second hotspot on its own slab beside the first; it pops with the reveal cue as it joins
+            // (not when a screen that joins later first sees it).
+            const ELDDailyModifier SecondHot=bFieldPhase?Daily.SecondaryActive:ELDDailyModifier::None;
+            HudSetShown(SecondaryDailyBadge,SecondHot!=ELDDailyModifier::None,ESlateVisibility::Visible);
+            if(SecondHot!=ShownSecondaryDailyBadge)
+            {
+                const bool bJoined=SecondHot!=ELDDailyModifier::None&&bClock&&Daily.SecondaryAtMs>0&&NowMs-Daily.SecondaryAtMs<5000;
+                ShownSecondaryDailyBadge=SecondHot;
+                HudSetText(SecondaryDailyBadgeGlyph,LDTerms::DailyName(SecondHot));
+                LDUIIcons::Apply(SecondaryDailyBadgeIcon,LDUIIcons::DailyIcon(SecondHot),6.f);
+                if(UWidget* SecondIconBox=SecondaryDailyBadgeIcon?SecondaryDailyBadgeIcon->GetParent():nullptr)
+                {SecondIconBox->SetVisibility(SecondaryDailyBadgeIcon->GetVisibility()==ESlateVisibility::Collapsed?ESlateVisibility::Collapsed:ESlateVisibility::SelfHitTestInvisible);}
+                if(SecondaryDailyBadge)
+                {
+                    LDWidgets::SetTip(SecondaryDailyBadge,SecondHot==ELDDailyModifier::None?FString()
+                        :LDTerms::OvertimeDailyLine(SecondHot)+TEXT("\n")+Rule(SecondHot));
+                }
+                if(bJoined){LDMotion::Pop(SecondaryDailyBadge,1.3f,.28);LDWidgets::PlayCue(this,ELDAudioCue::DailyReveal);}
+            }
         }
         {
             // The open arena's own line (owner-only figures) while the own foot stands in its open F2 circle; never in the final

@@ -787,6 +787,7 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     // The own claim comes from the owner view; the public view never names the claimer.
     Reads.ClaimedAirdrop = Own.Growth.AirdropClaimedSerial;
     Frame.Public.Daily = Public.Daily.Active;
+    Frame.Public.DailySecondary = Public.Daily.SecondaryActive;
     Frame.Public.DailyVoted = Public.Daily.Result;
     Frame.Public.Bounty = Public.Daily.Bounty;
     Frame.Public.PotatoHolder = Public.Daily.PotatoHolder;

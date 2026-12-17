@@ -550,6 +550,9 @@ struct FLDBodyCombatState
     int32 GuardLeft=0;
     // lock_break: the locks other bodies started on this body before LockBrokenAtMs miss; no new lock until UnlockableUntilMs.
     int64 LockBrokenAtMs=0, UnlockableUntilMs=0;
+    // D 丝滑档: the start of this body's last innate D dash; it breaks the locks above, and the basic swings other bodies started
+    // at this body at or before it miss too.
+    int64 DashLockBrokenAtMs=0;
     // The bodies whose contact refreshed this body's dash, until when they cannot again (DashTargetRefreshMs).
     TMap<FGuid,int64> DashRefreshedBy;
     // takedown_reset on an assist: when each skill may be refreshed by an assist again (AssistRefreshMs).
@@ -1909,6 +1912,12 @@ private:
     const FLDBodyCombatState* FindEntityBody(const FGuid& Entity, ALDCharacter** OutActor=nullptr) const;
     bool ProcessDirect(FLDCombatEntityRecord& Record, const FLDCombatActionRequest& Request,
         const FLDGameplayWritePermit& Permit, FLDCombatActionReceipt& Receipt, FString& Error);
+    // D 冲刺取消 (LDCombatPreInput::DashCancelsWindup): Entry is the innate D pressed while this contender's own Q/W/E windup
+    // has not released yet.
+    bool DashCancelsOwnWindup(const FLDBodyCombatState& Body, ELDCombatEntry Entry, int64 NowMs) const;
+    // Ends that windup for the D now: unreleased, it pays no momentum; its skill waits COMBAT.DashCancelRecastSec instead of
+    // its cooldown (a cooldown already running past that stays). A basic windup is just interrupted.
+    void CancelWindupForDash(FLDCombatEntityRecord& Record, FLDBodyCombatState& Body, int64 NowMs);
     bool ReleaseDue(const FLDGameplayWritePermit& Permit, FString& Error);
     bool ReleaseBasic(ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatAction& Action,
         ELDCombatReject& Outcome, FString& Error);

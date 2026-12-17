@@ -205,6 +205,9 @@ struct FLDOpponentPublicMatch
     bool bAirdropLanded = false;
     // APP_SPEC §2.1: the running hotspot, the 悬赏 target and the 烫手山芋 holder (public by the hotspot's rule).
     ELDDailyModifier Daily = ELDDailyModifier::None;
+    // 终局狂潮: the final's second hotspot (FLDDailyView::SecondaryActive), ruling beside Daily.
+    ELDDailyModifier DailySecondary = ELDDailyModifier::None;
+    bool HasDaily(ELDDailyModifier Modifier) const { return LDPacing::DailyHas(Daily, DailySecondary, Modifier); }
     // The last vote's result (in a rest: the coming segment's hotspot), for Phase 2B's hotspot card weights.
     ELDDailyModifier DailyVoted = ELDDailyModifier::None;
     FGuid Bounty;

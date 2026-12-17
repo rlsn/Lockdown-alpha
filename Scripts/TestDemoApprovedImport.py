@@ -369,7 +369,11 @@ class ApprovedDemoData(unittest.TestCase):
             ("MATCH.WinnerMomentSec", "ms", "4"), ("MATCH.RematchCountdownSec", "ms", "15"), ("MATCH.RematchExtendSec", "ms", "10"),
             # The rest PK (R1 and R2): sign-up inside the build step, then draw+betting, ready, fight, and settlement+payout.
             # Issue #287 spec §10-§11 (P6): the showdown kill reward, respawn, objectives, hotspots, affixes and hidden things.
-            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.25"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("PRESENTATION.ThreatFarCm", "cm", "400"), ("PRESENTATION.ThreatFarDim", "ratio", ".4"), ("PRESENTATION.ThreatFrameLiftCm", "cm", "4"), ("PRESENTATION.FlightHeavyBelowRatio", "ratio", ".8"), ("PRESENTATION.FlightFastRatio", "ratio", "1.25"), ("PRESENTATION.FlightSupersonicRatio", "ratio", "1.6"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
+            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.35"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("PRESENTATION.ThreatFarCm", "cm", "400"), ("PRESENTATION.ThreatFarDim", "ratio", ".4"), ("PRESENTATION.ThreatFrameLiftCm", "cm", "4"), ("PRESENTATION.FlightHeavyBelowRatio", "ratio", ".8"), ("PRESENTATION.FlightFastRatio", "ratio", "1.25"), ("PRESENTATION.FlightSupersonicRatio", "ratio", "1.6"), ("SHOWDOWN.KillMomentum", "momentum", "100"),
+            # PO 「好玩 2 倍」: the final-field kill points, overtime second hotspot, gate respawn guard and delivery kill advance.
+            ("SHOWDOWN.OvertimeDailyRemainingSec", "ms", "90"), ("SHOWDOWN.RespawnGateThreatCm", "cm", "4500"),
+            ("SHOWDOWN.RespawnGateGuardCm", "cm", "1400"), ("TURF.DeliverKillAdvanceSec", "ms", ".8"),
+            ("COMBAT.DashCancelRecastSec", "ms", "1"),
             ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.8"), ("LIFE.SpawnChoiceSec", "ms", "6"),
             ("OBJECTIVE.StartSec", "ms", "100"), ("OBJECTIVE.AnnounceLeadSec", "ms", "10"), ("OBJECTIVE.FlagWindowSec", "ms", "30"),
             ("OBJECTIVE.FlagRadiusCm", "cm", "200"), ("OBJECTIVE.FlagSpraySec", "ms", "3"), ("OBJECTIVE.ArenaSec", "ms", "40"),
@@ -568,6 +572,7 @@ class ApprovedDemoData(unittest.TestCase):
         for key, value in (
             ("XP.BaseToNext", 110), ("XP.IncreasePerLevel", 43), ("XP.SteepFromLevel", 11), ("XP.SteepExtraPerLevel", 49), ("XP.TailFromLevel", 14), ("XP.TailExtraPerLevel", 602),
             ("TURF.WinScore", 2), ("TURF.SprayPoints", 1), ("TURF.SprayPointCap", 3),
+            ("SHOWDOWN.KillPoints", 2), ("SHOWDOWN.RespawnGateKeepCount", 2),
             ("EMPOWER.Enabled", 0), ("EMPOWER.SkillHitTargets", 3), ("EMPOWER.DashContactCap", 3), ("EMPOWER.ExtraCount", 2),
             ("EMPOWER.ElementFireBurnStacks", 3),
             ("REWARD.PlayerXP.Base", 75), ("REWARD.PlayerXP.PerLevel", 22), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
@@ -947,7 +952,7 @@ class ApprovedDemoData(unittest.TestCase):
         # D19/D20: the innate D dash belongs to the character.
         dash = self.data["character"]["dash"]
         self.assertNotIn("momentum_cost", dash)
-        self.assertEqual((dash["cooldown"]["ms"], amount(dash["distance"]), dash["duration"]["ms"]), (9000, 450, 180))
+        self.assertEqual((dash["cooldown"]["ms"], amount(dash["distance"]), dash["duration"]["ms"]), (6000, 450, 180))
 
     def test_retired_mechanics_refuse_on_actives(self):
         # #198 deletes the advanced-rank changes end to end: their operations and fields no longer exist.

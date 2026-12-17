@@ -546,6 +546,15 @@ bool FLDMinimapEventPingTest::RunTest(const FString& Parameters)
     Now=28.;Observe(&BossAt);
     TestTrue(TEXT("A dropped emblem pings where it fell"),Queue.Live().Num()==1&&Queue.Live()[0].Cm==FVector(610.,600.,0.));
     Drain();
+    // 终局狂潮: the final's second hotspot joining rings the public turf centre once.
+    Match.Showdown.bStarted=true;Match.TurfCentreCm=FVector(-300.,40.,0.);
+    Match.Daily.Active=ELDDailyModifier::Ice;Match.Daily.SecondaryActive=ELDDailyModifier::Pinball;
+    Now=28.5;Observe(&BossAt);
+    TestTrue(TEXT("The second final hotspot joining pings red at the turf centre"),Queue.Live().Num()==1
+        &&Queue.Live()[0].Tint==ETint::Red&&Queue.Live()[0].Cm==FVector(-300.,40.,0.));
+    Drain();
+    Now=28.7;Observe(&BossAt);
+    TestTrue(TEXT("It pings only once"),Queue.Live().IsEmpty());
     Match.Objectives.SetNum(MaxPings+2);
     for(int32 Slot=0;Slot<Match.Objectives.Num();++Slot)
     {

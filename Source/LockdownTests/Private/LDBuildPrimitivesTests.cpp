@@ -164,6 +164,11 @@ struct FLDBuildPrimitivesAccess
     { Driver.AppendKeywordStatuses(Body, NowMs, Out); }
     static void MarkBuildUnsafe(ALDCombatDirector& Driver, const FGuid& Entity, int64 NowMs) { Driver.MarkBuildUnsafe(Entity, NowMs); }
     static void AbandonAction(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ELDCombatReject Reason) { Driver.AbandonAction(Body, Reason); }
+    static void CancelWindupForDash(ALDCombatDirector& Driver, FLDCombatEntityRecord& Record, FLDBodyCombatState& Body, int64 NowMs)
+    { Driver.CancelWindupForDash(Record, Body, NowMs); }
+    static bool ReleaseBasic(ALDCombatDirector& Driver, ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatAction& Action,
+        ELDCombatReject& Outcome, FString& Error)
+    { return Driver.ReleaseBasic(Actor, Body, Action, Outcome, Error); }
     static FLDProtoSettings& Proto(ALDCombatDirector& Driver) { return Driver.Proto; }
     static void AdvanceAgency(ALDCombatDirector& Driver, int64 NowMs) { Driver.AdvanceAgency(NowMs); }
     static bool ActiveOf(const ALDCombatDirector& Driver, const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
@@ -10556,8 +10561,14 @@ struct FRun
         // The cost the install rule priced, at most the bar (the rest is cooldown): momentum, or the health a hp_cost pays
         // instead; all_in pays the whole bar (beside a hp_cost too: they settle independently).
         const FLDDemoAbilityValues* LevelValues = F.Catalog->FindValues(Blank, Level);
+        // 成方免代价: the component copies of the recipes the installed set completes pay no craft_cost momentum.
+        TArray<ELDDemoElement> CardElements;
+        for (const FLDDemoCardDefinition* Card : Cards)
+        { CardElements.Add(Card->ChooseElements.IsEmpty() ? ELDDemoElement::None : Card->ChooseElements[0]); }
+        TArray<bool> Waived;
+        LDSkillCraft::CardWaivers(Defs.Recipes, Blank.Target.Mode, Cards, CardElements, Waived);
         int64 CostP2 = 0, BarCostP2 = 0;
-        if (!LevelValues || !LDSkillCraft::Castable(*LevelValues, Cards, BarP2, CostP2, 10000, &BarCostP2))
+        if (!LevelValues || !LDSkillCraft::Castable(*LevelValues, Cards, BarP2, CostP2, 10000, &BarCostP2, Waived))
         { Fail(Label, TEXT("the installed set is not castable")); }
         const int64 PaidP2 = BarP2 - Body.Resources.MomentumP2;
         const bool bAllIn = HasOp(Cards, ELDDemoEffectOp::AllIn) && CostP2 > 0;
@@ -10946,8 +10957,8 @@ bool FLDSkillDashBodyCardsTest::RunTest(const FString& Parameters)
     });
     return bGood;
 }
-// The D dash stops short of the engaged enemy, except when a card answers its meeting a body: 穿人而过, 撞着就刷新 and
-// 闷头撞到底 run it on through.
+// D 丝滑档: the D dash runs its whole way at the engaged enemy, as with a card that answers meeting a body (穿人而过, 撞着就刷新,
+// 闷头撞到底), even hugging it, and it breaks the locks on its caster: the enemy's swing at it, started before, misses.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDashEngagedStopTest, "Lockdown.Rules.Combat.Cards.DashEngagedStop",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDDashEngagedStopTest::RunTest(const FString& Parameters)
@@ -10960,15 +10971,18 @@ bool FLDDashEngagedStopTest::RunTest(const FString& Parameters)
     FRun Run(F, Defs);
     Run.Controller = F.World->SpawnActor<ALDPlayerController>();
     if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller)) { return false; }
-    // The D dash toward the engaged target 1.5 m ahead, with Card on the body: how long the dash runs (ms).
+    // The D dash toward the engaged target 1.5 m ahead (HugCm: that close instead), with Card on the body: how long the dash
+    // runs (ms), and whether its root motion runs.
     int64 FieldCooldownMs = 0;
-    const auto Dash = [&](const TCHAR* Card, bool bRest = false) -> int64
+    bool bDashMoving = false;
+    const auto Dash = [&](const TCHAR* Card, bool bRest = false, double HugCm = 0.) -> int64
     {
         Run.NowMs += 20000;
         F.Now(Run.NowMs);
         FGuid Handle;
         uint32 Epoch = 0;
         if (!Run.Bodies(TEXT("dash"), Handle, Epoch)) { return -1; }
+        if (HugCm > 0.) { F.Place(Run.Target, HugCm, 0); }
         FLDAttributeBuildValues Values(1, {});
         if (Card)
         {
@@ -10990,6 +11004,10 @@ bool FLDDashEngagedStopTest::RunTest(const FString& Parameters)
         Track.DefinitionId = LDCombatSourceRules::InnateDashId();
         Body.LastAttackTarget = Run.Target;
         Body.LastAttackTargetAtMs = Run.NowMs;
+        // The target's swing at the caster, started before the dash.
+        FLDCombatAction Swing = BasicAt(Run.Caster, uint64(Run.NowMs) + 1);
+        Swing.StartedAtMs = Run.NowMs - 100;
+        Swing.ReleaseAtMs = Run.NowMs;
         FLDCombatAction Action;
         Action.Kind = ELDCombatActionKind::Ability;
         Action.Entry = ELDCombatEntry::Dash;
@@ -11011,16 +11029,32 @@ bool FLDDashEngagedStopTest::RunTest(const FString& Parameters)
         const FLDCombatEntryView View = FAccess::EntryView(*F.Driver, Record, &Body, ELDCombatEntry::Dash, Run.NowMs);
         TestEqual(TEXT("The dash preview matches the issued cooldown"), View.NextCooldownMs, Track.LastDurationMs);
         TestEqual(TEXT("The dash track uses its cooldown as the recovery time"), Track.ReadyAtMs, Run.NowMs + Track.LastDurationMs);
+        TestEqual(TEXT("The D breaks the locks on its caster at its start"), Body.LockBrokenAtMs, Run.NowMs);
         if (!Card && !bRest) { FieldCooldownMs = Track.LastDurationMs; }
         if (bRest) { TestEqual(TEXT("The rest dash recovers five times as fast"), Track.LastDurationMs, FieldCooldownMs / 5); }
         FAccess::FinishAction(*F.Driver, Body, ELDCombatReject::None, true);
+        // Its root motion runs (its moves pass through the bodies they meet), however close the target stood.
+        bDashMoving = CastChecked<ULDCharacterMovementComponent>(F.Actor(Run.Caster).GetCharacterMovement())->IsDashing();
+        ELDCombatReject Missed = ELDCombatReject::None;
+        FLDBodyCombatState& Swinger = F.Body(Run.Target);
+        Swinger.Action = Swing;
+        if (!FAccess::ReleaseBasic(*F.Driver, F.Actor(Run.Target), Swinger, Swing, Missed, Error))
+        { AddError(TEXT("The swing does not resolve: ") + Error); return -1; }
+        TestEqual(TEXT("The enemy swing at the dashing caster, started before the D, lost its lock and misses"), uint8(Missed),
+            uint8(ELDCombatReject::LockMissBroken));
         return Out;
     };
-    const int64 Plain = Dash(nullptr), Phase = Dash(TEXT("card_pass_through")), Reset = Dash(TEXT("card_bump_reset")),
-        Ram = Dash(TEXT("card_head_down"));
-    TestTrue(FString::Printf(TEXT("A plain D stops short of the engaged enemy (%lld ms against %lld)"), Plain, Phase), Plain >= 0 && Plain < Phase);
-    TestTrue(FString::Printf(TEXT("撞着就刷新 runs on through like 穿人而过 (%lld ms)"), Reset), Reset > Plain);
-    TestTrue(FString::Printf(TEXT("闷头撞到底 runs on through (%lld ms)"), Ram), Ram > Plain);
+    const int64 Plain = Dash(nullptr);
+    const bool bPlainMoving = bDashMoving;
+    const int64 Phase = Dash(TEXT("card_pass_through")), Reset = Dash(TEXT("card_bump_reset")), Ram = Dash(TEXT("card_head_down"));
+    TestTrue(FString::Printf(TEXT("A plain D runs its whole way through the engaged enemy, like 穿人而过 (%lld ms against %lld)"), Plain, Phase),
+        bPlainMoving && Plain > 1 && FMath::Abs(Plain - Phase) <= 2);
+    TestTrue(FString::Printf(TEXT("撞着就刷新 runs its whole way too (%lld ms against %lld)"), Reset, Plain), FMath::Abs(Reset - Plain) <= 2);
+    TestTrue(FString::Printf(TEXT("闷头撞到底 runs on through, past the plain dash by its own added way (%lld ms against %lld)"), Ram, Plain),
+        Ram > Plain);
+    const int64 Hug = Dash(nullptr, false, 85.);
+    TestTrue(FString::Printf(TEXT("Hugging the enemy, D still dashes its whole way instead of standing still (%lld ms against %lld)"), Hug, Plain),
+        bDashMoving && FMath::Abs(Hug - Plain) <= 2);
     TestTrue(TEXT("The dash still moves during rest"), Dash(nullptr, true) > 0);
     return true;
 }
@@ -12146,6 +12180,71 @@ bool FLDCombatPreInputTailsTest::RunTest(const FString&)
     return bGood;
 }
 
+// D 冲刺取消: a ready D pressed in the caster's own unreleased skill windup is no longer held behind it (its key reads ready);
+// it cancels the windup, which pays no momentum and waits COMBAT.DashCancelRecastSec instead of its cooldown.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatDashCancelsWindupTest, "Lockdown.Rules.Combat.DashCancelsWindup",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatDashCancelsWindupTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const int64 RecastMs = F.Catalog->Get().Parameters.DashCancelRecastMs;
+    bool bGood = TestEqual(TEXT("The recast is data: 1 s"), RecastMs, int64(1000));
+    const FLDCombatBodyRef Holder = F.AddBody();
+    F.Now(10000);
+    const TCHAR* const Named = TEXT("craft_q_directional");
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    Record.Build.Actives = {{FName(Named), ELDCombatEntry::Q}};
+    Record.Tracks.Reset();
+    FLDCombatTrack& Innate = Record.Tracks.AddDefaulted_GetRef();
+    Innate.Kind = ELDCombatSourceKind::Innate;
+    Innate.DefinitionId = LDCombatSourceRules::InnateDashId();
+    TrackOf(F, Holder, Named, 0).LastDurationMs = 8000;
+    const auto QReadyAt = [&]()
+    {
+        const FLDCombatTrack* Q = Record.Tracks.FindByPredicate([Named](const FLDCombatTrack& Row) { return Row.DefinitionId == FName(Named); });
+        return Q ? Q->ReadyAtMs : int64(-1);
+    };
+    FLDBodyCombatState& Body = F.Body(Holder);
+    Body.Resources.MomentumP2 = 5000;
+    FLDCombatAction Windup;
+    Windup.Kind = ELDCombatActionKind::Ability;
+    Windup.Key.Origin = ELDCombatRequestOrigin::Direct;
+    Windup.Entry = ELDCombatEntry::Q;
+    Windup.Source = SourceOf(ELDCombatSourceKind::Learned, Named);
+    Windup.StartedAtMs = 9900;
+    Windup.ReleaseAtMs = 10300;
+    Body.Action = Windup;
+    const FGuid Entity = Holder.Victim.EntityId;
+    bGood &= TestFalse(TEXT("A ready D in the own Q windup is not held behind it"), F.Driver->ShouldBufferPreInput(Entity, ELDCombatEntry::Dash));
+    bGood &= TestEqual(TEXT("and its key reads ready, not busy"),
+        uint8(FAccess::EntryView(*F.Driver, Record, &Body, ELDCombatEntry::Dash, 10000).Unavailable), uint8(ELDCombatReject::None));
+    bGood &= TestTrue(TEXT("Another key is still held behind the windup"), F.Driver->ShouldBufferPreInput(Entity, ELDCombatEntry::W));
+    Record.Tracks[0].ReadyAtMs = 15000;
+    bGood &= TestTrue(TEXT("A cooling D waits behind the windup as before"), F.Driver->ShouldBufferPreInput(Entity, ELDCombatEntry::Dash));
+    Record.Tracks[0].ReadyAtMs = 0;
+    FAccess::CancelWindupForDash(*F.Driver, Record, Body, 10000);
+    bGood &= TestTrue(FString::Printf(TEXT("The cancelled windup is gone, pays no momentum and its skill waits only the recast (ready at %lld)"),
+        QReadyAt()), !Body.Action.IsSet() && Body.Resources.MomentumP2 == 5000 && QReadyAt() == 10000 + RecastMs);
+    TrackOf(F, Holder, Named, 20000);
+    Body.Action = Windup;
+    FAccess::CancelWindupForDash(*F.Driver, Record, Body, 10000);
+    bGood &= TestTrue(TEXT("A cooldown already running past the recast stays"), !Body.Action.IsSet() && QReadyAt() == 20000);
+    Windup.ReleaseAtMs = 10000;
+    Body.Action = Windup;
+    bGood &= TestTrue(TEXT("A windup at its release moment is no longer cancelled"),
+        F.Driver->ShouldBufferPreInput(Entity, ELDCombatEntry::Dash)
+        && FAccess::EntryView(*F.Driver, Record, &Body, ELDCombatEntry::Dash, 10000).Unavailable == ELDCombatReject::Busy);
+    Body.Action = BasicAt(Holder, 7);
+    Body.Action->StartedAtMs = 9900;
+    Body.Action->ReleaseAtMs = 10300;
+    bGood &= TestFalse(TEXT("A basic windup never holds the D (the accepted D interrupts it)"),
+        F.Driver->ShouldBufferPreInput(Entity, ELDCombatEntry::Dash));
+    Body.Action.Reset();
+    return bGood;
+}
+
 // Phase 2E: an encore's repeat (再来一遍) replays no cast pose on its caster and flashes no skill slot; its name still reaches the
 // owner's lane and its flight still flies. A punch's free cast (拳到技能来) keeps its cast pose and its gold slot flash.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatEncoreQuietTest, "Lockdown.Rules.Combat.EncoreQuiet",
@@ -12559,7 +12658,7 @@ bool FLDSkillCraftNewRecipesTest::RunTest(const FString&)
         {TEXT("recipe_blood_bull"), TEXT("craft_q_directional"), TEXT("build_blood_money"), TEXT("build_let_fly"), ELDDemoEffectOp::ProjectilePierce, false},
         {TEXT("recipe_fire_and_water"), TEXT("craft_q_directional"), TEXT("build_pass_it_on"), TEXT("build_louder_blast"), ELDDemoEffectOp::ReactionMomentum, true},
         {TEXT("recipe_spring"), TEXT("craft_q_self"), TEXT("build_share"), TEXT("build_shield_strike"), ELDDemoEffectOp::DispelSlow, false},
-        {TEXT("recipe_bulwark"), TEXT("craft_q_self"), TEXT("build_escort"), TEXT("build_stance"), ELDDemoEffectOp::ReflectStance, false},
+        {TEXT("recipe_bulwark"), TEXT("craft_q_self"), TEXT("build_escort"), TEXT("build_stance"), ELDDemoEffectOp::Shield, false},
     };
     const TSet<FName> Reworked{FName(TEXT("build_rapid_fire")), FName(TEXT("build_hot_hand")), FName(TEXT("build_flop")), FName(TEXT("build_hit_back")),
         FName(TEXT("build_iron_head")), FName(TEXT("build_refresh")), FName(TEXT("build_tonnage")), FName(TEXT("build_mend")), FName(TEXT("build_guard")),

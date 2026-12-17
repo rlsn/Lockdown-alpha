@@ -2516,15 +2516,27 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
 
     const int64 BeforeFinalDeath = TotalXP();
     const FLDCommittedDeath FinalDeath = ContenderDeath(16, {A1, A2});
+    const int64 KillerPointsBeforeFinal = Development->FindBuild(Killer)->AwardedPoints;
+    const int64 A1PointsBeforeFinal = Development->FindBuild(A1)->AwardedPoints;
+    const int64 A2PointsBeforeFinal = Development->FindBuild(A2)->AwardedPoints;
+    uint8 KillsBeforeFinal[4];
+    FMemory::Memcpy(KillsBeforeFinal, Development->FindProgression(Killer)->PvPKillsInSegment, sizeof(KillsBeforeFinal));
+    if (!TestTrue(TEXT("The approved final kill pays attribute points"), Tuning.ShowdownKillPoints > 0)) { return false; }
     FLDRewardReceipt FinalReceipt;
     if (!Settle(FinalDeath, FinalReceipt)) { return false; }
-    TestTrue(TEXT("A final-field kill and its assists grant no growth"),
-        FinalReceipt.Outcome == ELDRewardOutcome::NoReward && FinalReceipt.Reason == ELDGrowthReason::PhaseClosed
-        && FinalReceipt.Recipient == Killer && TotalXP() == BeforeFinalDeath);
+    TestTrue(FString::Printf(TEXT("A final-field kill pays the killer %lld attribute points and no XP; its assists grant nothing"),
+        Tuning.ShowdownKillPoints),
+        FinalReceipt.Outcome == ELDRewardOutcome::Granted && FinalReceipt.Recipient == Killer && FinalReceipt.XPDelta == 0
+        && FinalReceipt.Assists.IsEmpty() && TotalXP() == BeforeFinalDeath
+        && Development->FindBuild(Killer)->AwardedPoints == KillerPointsBeforeFinal + Tuning.ShowdownKillPoints
+        && Development->FindBuild(A1)->AwardedPoints == A1PointsBeforeFinal
+        && Development->FindBuild(A2)->AwardedPoints == A2PointsBeforeFinal);
+    TestTrue(TEXT("The final kill never counts toward the field's per-segment kill points"),
+        FMemory::Memcmp(KillsBeforeFinal, Development->FindProgression(Killer)->PvPKillsInSegment, sizeof(KillsBeforeFinal)) == 0);
     if (!Settle(FinalDeath, Replay)) { return false; }
-    TestTrue(TEXT("A final-field death replay preserves its no-reward receipt"),
-        Replay.Outcome == ELDRewardOutcome::NoReward && Replay.Reason == ELDGrowthReason::PhaseClosed
-        && TotalXP() == BeforeFinalDeath);
+    TestTrue(TEXT("A final-field death replay returns its receipt and pays the points only once"),
+        Replay.Outcome == ELDRewardOutcome::Granted && Replay.Recipient == Killer && TotalXP() == BeforeFinalDeath
+        && Development->FindBuild(Killer)->AwardedPoints == KillerPointsBeforeFinal + Tuning.ShowdownKillPoints);
     ELDRewardOutcome FieldOutcome = ELDRewardOutcome::Granted;
     ELDGrowthReason FieldReason = ELDGrowthReason::None;
     FLDRewardReceipt FieldReceipt;

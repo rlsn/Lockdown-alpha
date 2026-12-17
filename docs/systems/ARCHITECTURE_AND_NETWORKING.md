@@ -35,6 +35,9 @@
 - 唯一地盘是 `CaptureReducer`（中心在主旗杆 `capture`）：圈内每人一条并行喷漆，最早到期者喷满（同刻按进圈顺序），产出一枚徽章后关圈清空全部喷漆；
   `StepTurfRush` 在徽章交付或到期后 `ScheduleReopen` 隔 `TURF.CooldownSec` 重开。地盘只产出徽章，从不裁决胜负。
 - 喷满护盾在产章的 Capture 阶段当场由 `GrantMintShield` 发放；`FinalSpray` 属性点排入 `PendingMintRewards`，由下一个 Transactions 阶段的 `SettleMintRewards` 发放；结清前不锁定结果（`HasPendingRewardRetries`），到时关局遇到未结的属性点或欠付奖励时，在同一时刻的结算边界（`RunSettlementStep` 的 DeathsAndRewards）结清后再关闭，仍欠付则该边界失败。
+- 终局击杀在 DeathsAndRewards 的 `CommitDeathReward` 里经同一奖励组合（`CommitRewardShares`，份额 `bShowdownKill`）只给击杀者 `SHOWDOWN.KillPoints` 属性点（不带 `PvPKillSegment`，助攻无份额），回执按死亡键去重；之后回复生命与劲。
+- 击杀破局（`TURF.DeliverKillAdvanceSec`）：`EndContenderLife` 的 `NoteDeliveryKill`（受害者最后脚点在读条者的交章圈内）与 `StepTurfRush` 的出圈判定（上一边界在圈内、本边界出圈，且最后一次击退 / 拉近记在读条者名下、窗口覆盖这段时间：`CommitControl` → `NoteTurfShove`）排入 `PendingDeliveryAdvances`，在本边界 `FLDTurfRush::Step` 之前由 `AdvanceDelivery` 推进，日志 `LD_TURF_DELIVER_ADVANCE`。
+- 交章点复活保护（`SHOWDOWN.RespawnGate*`）：`GuardFinalSpawnChoice` 只读公开事实（徽章的公开位置 `TurfMarkerCm` / 地上位置，与公开的交章读条，SC-06），用 `LDTurfRush::ThreatenedGates` / `GuardRespawns` 收窄终局复活候选，在开选、每个 `StepTurfRush` 与站起前各判一次，变化时同步本人并记 `LD_FINAL_RESPAWN_GUARD`。
 - `FLDTurfRush` 是纯规则：产出、到期、掉落、拾取、交付、分数与超时（`ResolveTimeout`）裁决只读目标数据。
   `StepTurfRush` 在 Capture 阶段推进并提出唯一胜者；`CloseShowdownIfDue` 以 `ScoreTimeout` 或 `NoChampion` 结束。
 - 公开状态全部经 `ALDGameState::PublicMatch` 复制。

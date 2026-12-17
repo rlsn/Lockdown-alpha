@@ -32,26 +32,22 @@ namespace LDCombatPreInput
     constexpr int64 HoldWindowMs = 450;
     constexpr double HoldSeconds = 0.45;
     constexpr int32 MaxBufferedSteps = 2;
-    constexpr double CloseDashConeCm = 220.0;
-    constexpr double CloseDashStopCm = 135.0;
-    constexpr double CloseDashCosHalfAngle = 0.8660254037844386; // cos(30 deg)
 
     // The server keeps a queued Q/W/E/D request while the caller's own ability windup releases within HoldWindowMs.
     LOCKDOWN_API bool ServerHolds(ELDCombatEntry Entry, bool bOwnAbilityWindup, int64 ReleaseAtMs, int64 NowMs);
     LOCKDOWN_API bool IsDirectEntry(ELDCombatEntry Entry);
     LOCKDOWN_API bool FiresOnPress(ELDCombatEntry Entry);
     LOCKDOWN_API bool IsWindingUp(const FLDCombatOwnerView& View, int64 NowMs);
+    // D 冲刺取消: the innate D pressed while the caster's own Q/W/E windup (WindingEntry, an ability action) has not released
+    // yet cancels that windup and dashes at once instead of waiting behind it; the cancelled skill pays nothing and waits
+    // COMBAT.DashCancelRecastSec (a basic windup is simply interrupted, as any accepted ability interrupts it).
+    LOCKDOWN_API bool DashCancelsWindup(ELDCombatEntry Pressed, bool bAbilityWindup, ELDCombatEntry WindingEntry, int64 ReleaseAtMs,
+        int64 NowMs);
     // Bounded 2-step FIFO buffer: a 3rd buffered intent evicts the oldest buffered intent and retains the newest 2 steps.
     LOCKDOWN_API void EnqueueFIFO(TArray<FPendingCombatIntent>& Queue, FPendingCombatIntent&& Intent,
         TOptional<FPendingCombatIntent>& OutEvicted);
     // Hard CC (stun/silence) clears buffered pre-inputs when it outlasts the remaining windup by more than HoldWindowMs.
     LOCKDOWN_API bool ShouldClearForHardControl(int64 ControlExpiresAtMs, int64 WindupReleaseAtMs);
-    // Clamps an innate dash without card_pass_through to stop at 135cm from an engaged/hovered enemy within a 220cm, +-30 deg cone.
-    LOCKDOWN_API double ClampInnateDashDistance(double PlannedDistanceCm, const FVector& StartFootCm,
-        const FVector& Direction, const FVector& EnemyCenterCm, bool bHasPassThroughCard);
-    // CB-02: the body's last basic target still pins its dash only while that swing started within the combat window
-    // (MOMENTUM.IdleDelayMs, the same "still fighting" span momentum uses); an abandoned target never zeroes a dash.
-    LOCKDOWN_API bool AttackTargetStillEngaged(int64 AttackedAtMs, int64 NowMs, int64 CombatWindowMs);
     // The buffered head waits only behind a walk into cast range that a flush started for an earlier buffered step and that
     // is still walking; otherwise the next step goes (and an accepted one replaces a walk) (CB-01).
     LOCKDOWN_API bool FlushWaitsForWalk(bool bHeadBehindWalk, bool bWalkInFlight);

@@ -387,6 +387,10 @@ inline const TCHAR* DailyGlyph(ELDDailyModifier Modifier)
 }
 // 热点投票（休息的配装窗口开头）。
 inline constexpr TCHAR DailyVoteTitle[]=TEXT("投下一段的热点");
+// 终局狂潮（SHOWDOWN.OvertimeDailyRemainingSec）：终局最后一段追加的第二个热点，播报与比分条第二块热点牌的抬头。
+inline constexpr TCHAR OvertimeDailyHead[]=TEXT("终局狂潮");
+inline FString OvertimeDailyLine(ELDDailyModifier Modifier)
+{return FString::Printf(TEXT("%s · 追加热点：【%s】"),OvertimeDailyHead,DailyName(Modifier));}
 // 配装页盖住投票时比分条旁的小签："投票 0:17"。
 inline constexpr TCHAR DailyVoteChip[]=TEXT("投票");
 inline const TCHAR* AffixName(ELDCampAffix Affix)

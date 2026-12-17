@@ -64,6 +64,18 @@ namespace LDPacing
     LOCKDOWN_API ELDDailyModifier TallyDailyVote(const TArray<ELDDailyModifier>& Candidates, const TArray<FDailyBallot>& Ballots,
         uint64 Seed);
 
+    // 终局狂潮 (APP_SPEC §2.1, SHOWDOWN.OvertimeDailyRemainingSec): whether Modifier rules now, as the voted hotspot (Active)
+    // or the final's second hotspot (Secondary). None never rules.
+    LOCKDOWN_API bool DailyHas(ELDDailyModifier Active, ELDDailyModifier Secondary, ELDDailyModifier Modifier);
+    // The final's second hotspot: one the final may offer (DailyAllowed for the final) other than Active, among those not in
+    // Used (the hotspots this match already played) while any is left, else among all of them; picked from Seed in hotspot
+    // number order. None only when no other final hotspot exists.
+    LOCKDOWN_API ELDDailyModifier PickOvertimeDaily(uint64 Seed, ELDDailyModifier Active, const TArray<ELDDailyModifier>& Used);
+    // Once the final has RemainingMs or less left before EndsAtMs (and has not ended at NowMs), an unset InOutSecondary takes
+    // PickOvertimeDaily, once per match. True only on the call that set it.
+    LOCKDOWN_API bool StepOvertimeDaily(int64 NowMs, int64 EndsAtMs, int64 RemainingMs, uint64 Seed, ELDDailyModifier Active,
+        const TArray<ELDDailyModifier>& Used, ELDDailyModifier& InOutSecondary);
+
     // Spec §10.4: a field respawn waits LIFE.RespawnBaseSec + LIFE.RespawnPerLevelSec x level.
     // MATCH.FieldSegmentSec: the field progress T at which timed segment Segment (0-based) starts and ends, the whole timed
     // field and its shortest segment; 0 when the lengths are missing, nonpositive or Segment is outside the timed field.

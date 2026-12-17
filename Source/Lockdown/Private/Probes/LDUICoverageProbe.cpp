@@ -546,7 +546,7 @@ public:
                 ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
                 if(Ring&&Ring->IsOpen()&&Once(Now,3,.5)){PC.HUDUI->ToggleWorkshop();}
                 // Past the spawn protection, with the hotspot running.
-                return View&&View->Daily.Active==ELDDailyModifier::Tether&&Now-HeldAt>=5.;
+                return View&&View->Daily.Has(ELDDailyModifier::Tether)&&Now-HeldAt>=5.;
             },90.,false});
         Pages.Add({TEXT("Match_TetherOwn"),[this](ALDPlayerController& PC,double Now)
             {

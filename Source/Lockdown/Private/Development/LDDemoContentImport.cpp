@@ -1006,6 +1006,9 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("LIFE.ProtectionSec"), TEXT("ms"), TEXT("ms"), &P.ProtectionMs, 0, MAX_int64},
         {TEXT("SHOWDOWN.KillHealMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.ShowdownKillHealMaxHPBp, 1, 10000},
         {TEXT("SHOWDOWN.KillMomentum"), TEXT("momentum"), TEXT("p2"), &P.ShowdownKillMomentumP2, 1, MAX_int64},
+        {TEXT("SHOWDOWN.OvertimeDailyRemainingSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownOvertimeDailyRemainingMs, 1, MAX_int32},
+        {TEXT("TURF.DeliverKillAdvanceSec"), TEXT("ms"), TEXT("ms"), &P.TurfDeliverKillAdvanceMs, 1, MAX_int32},
+        {TEXT("COMBAT.DashCancelRecastSec"), TEXT("ms"), TEXT("ms"), &P.DashCancelRecastMs, 1, MAX_int32},
         {TEXT("PRESENTATION.ThreatHeavyDamageRatio"), TEXT("ratio"), TEXT("bp"), &P.ThreatHeavyDamageBp, 1, 10000},
         {TEXT("PRESENTATION.ThreatAreaDamageRatio"), TEXT("ratio"), TEXT("bp"), &P.ThreatAreaDamageBp, 1, 10000},
         {TEXT("REGEN.OutOfCombatDelaySec"), TEXT("ms"), TEXT("ms"), &P.OutOfCombatRegenDelayMs, 1, MAX_int64},
@@ -1178,6 +1181,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("PRESENTATION.ThreatFarCm"), &P.Grammar.ThreatFarCm}, {TEXT("PRESENTATION.ThreatFrameLiftCm"), &P.Grammar.ThreatFrameLiftCm},
         {TEXT("COMBAT.PinMinRemainingCm"), &P.Grammar.PinMinRemainingCm}, {TEXT("COMBAT.CommitDisplaceCm"), &P.Grammar.CommitDisplaceCm},
         {TEXT("TURF.DeliveryRadiusCm"), &P.TurfDeliveryRadiusCm}, {TEXT("TURF.PickupRadiusCm"), &P.TurfPickupRadiusCm},
+        {TEXT("SHOWDOWN.RespawnGateThreatCm"), &P.ShowdownRespawnGateThreatCm}, {TEXT("SHOWDOWN.RespawnGateGuardCm"), &P.ShowdownRespawnGateGuardCm},
         {TEXT("MILESTONE.MileageDistanceCm"), &P.Milestone.MileageDistanceCm}})
     {
         if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Out, true))
@@ -1196,6 +1200,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("XP.TailFromLevel"), &P.XPTailFromLevel, 2}, {TEXT("XP.TailExtraPerLevel"), &P.XPTailExtraPerLevel, 0},
         {TEXT("TURF.WinScore"), &P.TurfWinScore, 1, 9},
         {TEXT("TURF.SprayPoints"), &P.TurfSprayPoints, 1, 9}, {TEXT("TURF.SprayPointCap"), &P.TurfSprayPointCap, 1, 9},
+        {TEXT("SHOWDOWN.KillPoints"), &P.ShowdownKillPoints, 0, MAX_int32}, {TEXT("SHOWDOWN.RespawnGateKeepCount"), &P.ShowdownRespawnGateKeepCount, 1, 64},
         {TEXT("REWARD.PlayerXP.Base"), &P.PlayerXPBase, 0}, {TEXT("REWARD.PlayerXP.PerLevel"), &P.PlayerXPPerLevel, 0}, {TEXT("REWARD.BountyXP"), &P.BountyXP, 0}, {TEXT("REWARD.BountyCardOffer"), &P.BountyCardOffer, 1},
         {TEXT("REWARD.BountyPoints"), &P.BountyPoints, 0}, {TEXT("REWARD.AssistPoints"), &P.AssistPoints, 0},
         // The per-segment kill counter is a uint8.

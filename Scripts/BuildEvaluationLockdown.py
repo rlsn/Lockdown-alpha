@@ -213,6 +213,105 @@ def _card_costs(card):
     return {"momentum_cost_p2": momentum, "bound_hp_bp": bound_hp, "hp_cost_bp": hp_cost}
 
 
+def _recipe_fits(recipe, mode):
+    return recipe["delivery"] == "any" or recipe["delivery"] == mode
+
+
+def _held_copies(entry, installed, elements):
+    return sum(1 for index, card in enumerate(installed)
+               if card == entry["card"] and (entry.get("element") is None
+                                             or (elements[index] if index < len(elements) else None) == entry["element"]))
+
+
+def recipe_supersedes(wider, narrower):
+    """LDSkillCraft::Supersedes: Wider asks at least every copy Narrower asks (a copy holding Narrower's element where it
+    names one) and strictly more copies in all, or as many on a named delivery where Narrower is any."""
+    if wider is narrower or "body" in (wider["delivery"], narrower["delivery"]):
+        return False
+    for entry in narrower["cards"]:
+        asked = sum(other["copies"] for other in wider["cards"] if other["card"] == entry["card"]
+                    and (entry.get("element") is None or other.get("element") == entry["element"]))
+        if asked < entry["copies"]:
+            return False
+    wider_copies = sum(entry["copies"] for entry in wider["cards"])
+    narrower_copies = sum(entry["copies"] for entry in narrower["cards"])
+    return wider_copies > narrower_copies or (wider_copies == narrower_copies and narrower["delivery"] == "any"
+                                              and wider["delivery"] != "any")
+
+
+def matched_recipes(recipes, mode, installed, elements=()):
+    """LDSkillCraft::MatchRecipes (配方 1C): every skill recipe of the delivery whose cards the installed copies hold (a copy
+    counts toward every recipe naming its card), less the ones a wider completed recipe contains, in table order."""
+    held = [recipe for recipe in recipes if recipe["delivery"] != "body" and _recipe_fits(recipe, mode)
+            and all(_held_copies(entry, installed, elements) >= entry["copies"] for entry in recipe["cards"])]
+    return [recipe for recipe in held if not any(recipe_supersedes(other, recipe) for other in held)]
+
+
+def recipe_waivers(completed, installed, elements=()):
+    """LDSkillCraft::RecipeWaivers: for each completed recipe the first copies of each of its cards it asks (the entries
+    naming an element first); one flag per installed copy, a copy two recipes ask waived once."""
+    waived = [False] * len(installed)
+    for recipe in completed:
+        taken = [False] * len(installed)
+        for named in (True, False):
+            for entry in recipe["cards"]:
+                if (entry.get("element") is not None) != named:
+                    continue
+                left = entry["copies"]
+                for index, card in enumerate(installed):
+                    if left <= 0:
+                        break
+                    chosen = elements[index] if index < len(elements) else None
+                    if taken[index] or card != entry["card"] or (named and entry["element"] != chosen):
+                        continue
+                    taken[index] = waived[index] = True
+                    left -= 1
+    return waived
+
+
+def waive_craft_cost(effect):
+    """LDSkillCraft::WaiveCraftCost: a component copy's craft_cost binds no momentum, health or windup (its cooldown, self
+    slow and vulnerability stay; hp_cost is no craft cost)."""
+    if effect["op"] != "craft_cost":
+        return effect
+    return {key: value for key, value in effect.items()
+            if not (key in ("hp", "windup") or (key == "momentum" and int(value.get("p2", 0)) > 0))}
+
+
+def skill_costs(content, ability_id, installed, elements=(), non_attack=False):
+    """The bound costs of a crafted skill with these build cards on it (copies repeated, ids), as the native compile charges
+    them (LDSkillCraft::Compose and Castable): the blank's momentum plus every copy's craft_cost momentum, the component copies
+    of the recipes they complete (matched_recipes) waived, at SKILL.NonAttackCostRatio on a 非攻击 slot (rounded up), paid up
+    to MOMENTUM.Max; the bound health (bp, held at 90% of max health) and the extra windup (ms) of the copies not waived.
+    waived_momentum_p2: what the waiver saved before the 非攻击 share."""
+    ability = next(row for row in content["abilities"] if row["id"] == ability_id)
+    cards = {row["id"]: row for row in content["cards"]}
+    completed = matched_recipes(content["recipes"], ability["target"]["mode"], installed, elements) if len(installed) >= 2 else []
+    waived = recipe_waivers(completed, installed, elements)
+    cost = int(ability.get("momentum_cost", {}).get("p2", 0))
+    bound_hp = windup = saved = 0
+    for index, card in enumerate(installed):
+        row = cards[card]
+        if row["form"] != "build":
+            continue
+        for effect in row["effects"]:
+            if effect["op"] != "craft_cost":
+                continue
+            paid = waive_craft_cost(effect) if waived[index] else effect
+            momentum = int(paid.get("momentum", {}).get("p2", 0))
+            saved += int(effect.get("momentum", {}).get("p2", 0)) - momentum
+            cost += momentum
+            bound_hp += _ratio_bp(paid, "hp")
+            windup += int(paid.get("windup", {}).get("ms", 0))
+    if non_attack:
+        share = int(content["parameters"]["SKILL.NonAttackCostRatio"]["bp"])
+        cost = cost // 10000 * share + (cost % 10000 * share + 9999) // 10000
+    bar = int(content["parameters"]["MOMENTUM.Max"]["p2"])
+    return {"recipes": [recipe["id"] for recipe in completed], "waived": waived, "momentum_cost_p2": cost,
+            "paid_momentum_p2": min(cost, bar) if bar > 0 else cost, "bound_hp_bp": min(bound_hp, 9000),
+            "windup_ms": windup, "waived_momentum_p2": saved}
+
+
 def describe(project_root):
     manifest_path, content_path, world_path = _content_paths(project_root)
     content = json.loads(content_path.read_text(encoding="utf-8"))
@@ -249,6 +348,13 @@ def describe(project_root):
                     "abilities": len(content["abilities"]), "stats": len(content["stats"]),
                     "cards": len(content["cards"])},
         "mechanics": mechanics,
+        # 配方 1C: every recipe a skill completes acts (a wider completed recipe supersedes one it contains) and its component
+        # copies pay no craft_cost momentum, health or windup (skill_costs, the native LDSkillCraft::Compose rule).
+        "recipes": {recipe["id"]: {"delivery": recipe["delivery"],
+                                   "cards": [[entry["card"], entry["copies"], entry.get("element")] for entry in recipe["cards"]],
+                                   "effect_ops": [effect["op"] for effect in recipe["effects"]],
+                                   "waives_component_craft_cost": recipe["delivery"] != "body"}
+                    for recipe in content["recipes"]},
         "decisions": {
             "set_delivery": {"description": "build step deliver: a crafted delivery row of that slot replaces the slot's "
                                             "delivery (the production delivery is placed in every empty unlocked slot first); "

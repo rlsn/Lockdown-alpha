@@ -309,6 +309,8 @@ def parameter_projection(parameters):
         ("MATCH.WinnerMomentSec", "WinnerMomentMs"), ("LIFE.DisconnectSettleSec", "DisconnectSettleMs"),
         ("MATCH.RematchCountdownSec", "RematchCountdownMs"), ("MATCH.RematchExtendSec", "RematchExtendMs"),
         ("SHOWDOWN.KillHealMaxHPRatio", "ShowdownKillHealMaxHPBp"), ("SHOWDOWN.KillMomentum", "ShowdownKillMomentumP2"),
+        ("SHOWDOWN.OvertimeDailyRemainingSec", "ShowdownOvertimeDailyRemainingMs"), ("TURF.DeliverKillAdvanceSec", "TurfDeliverKillAdvanceMs"),
+        ("COMBAT.DashCancelRecastSec", "DashCancelRecastMs"),
         ("PRESENTATION.ThreatHeavyDamageRatio", "ThreatHeavyDamageBp"), ("PRESENTATION.ThreatAreaDamageRatio", "ThreatAreaDamageBp"),
         ("LIFE.RespawnBaseSec", "RespawnBaseMs"), ("LIFE.RespawnPerLevelSec", "RespawnPerLevelMs"),
         ("LIFE.SpawnChoiceSec", "SpawnChoiceMs"),
@@ -382,6 +384,7 @@ def parameter_projection(parameters):
         ("AIRDROP.FieldSeparationCm", "AirdropFieldSeparationCm"),
         ("PRESENTATION.ThreatWideAreaRadiusCm", "ThreatWideAreaRadiusCm"), ("PRESENTATION.ThreatDisplaceCm", "ThreatDisplaceCm"),
         ("TURF.DeliveryRadiusCm", "TurfDeliveryRadiusCm"), ("TURF.PickupRadiusCm", "TurfPickupRadiusCm"),
+        ("SHOWDOWN.RespawnGateThreatCm", "ShowdownRespawnGateThreatCm"), ("SHOWDOWN.RespawnGateGuardCm", "ShowdownRespawnGateGuardCm"),
     ):
         result[dest] = rational(parameters[source])
     for source, dest in (
@@ -402,6 +405,7 @@ def parameter_projection(parameters):
         ("COMBAT.OverloadBreachStacks", "OverloadBreachStacks"),
         ("GROWTH.OpeningPoints", "OpeningPoints"), ("GROWTH.PointsPerLevel", "PointsPerLevel"),
         ("TURF.WinScore", "TurfWinScore"), ("TURF.SprayPoints", "TurfSprayPoints"), ("TURF.SprayPointCap", "TurfSprayPointCap"),
+        ("SHOWDOWN.KillPoints", "ShowdownKillPoints"), ("SHOWDOWN.RespawnGateKeepCount", "ShowdownRespawnGateKeepCount"),
         ("GROWTH.MaxLevelPointsXP", "MaxLevelPointsXP"), ("GROWTH.MaxLevelPoints", "MaxLevelPoints"),
         ("GROWTH.MaxLevelPointsXPStep", "MaxLevelPointsXPStep"),
         ("AIRDROP.RewardXPF2", "AirdropRewardXPF2"), ("AIRDROP.RewardXPF3", "AirdropRewardXPF3"),

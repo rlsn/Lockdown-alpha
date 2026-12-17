@@ -220,28 +220,23 @@ bool FLDControlFeelPreInputTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Hard CC outlasting the remaining windup by > 450ms clears the buffer"),
         !ShouldClearForHardControl(1650, 1200) && ShouldClearForHardControl(1651, 1200));
 
-    // Close-range innate dash clamp: stops at 135cm from an engaged enemy in a 220cm +-30deg forward cone unless card_pass_through is installed.
-    const double Clamped = ClampInnateDashDistance(450.0, FVector::ZeroVector, FVector(1, 0, 0), FVector(200, 0, 0), false);
-    TestTrue(TEXT("Dashing straight at an enemy 200cm ahead clamps 450cm dash to 65cm (stopping at 135cm)"),
-        FMath::IsNearlyEqual(Clamped, 65.0, 1e-4));
-    TestTrue(TEXT("Dashing at an enemy already at or inside 135cm clamps to 0cm in-place stop instead of pushing closer"),
-        FMath::IsNearlyEqual(ClampInnateDashDistance(450.0, FVector::ZeroVector, FVector(1, 0, 0), FVector(135, 0, 0), false), 0.0, 1e-6)
-        && FMath::IsNearlyEqual(ClampInnateDashDistance(450.0, FVector::ZeroVector, FVector(1, 0, 0), FVector(100, 0, 0), false), 0.0, 1e-6));
+    // D 丝滑档: the innate D no longer stops short of an engaged enemy (LDBuildPrimitivesTests DashEngagedStop); a dash that
+    // did not move at all (no legal ground ahead) still completes at its end.
     FLDCombatVoluntaryDash ClampedZeroDash;
     ClampedZeroDash.StartFootCm = FVector::ZeroVector;
     ClampedZeroDash.EndMs = 1001;
     ClampedZeroDash.bClampedStop = true;
     TestTrue(TEXT("A zero-displacement clamped stop dash still completes naturally at EndMs"),
         LDCombatControl::DashCompleted(ClampedZeroDash, 1001, FVector::ZeroVector));
-    TestTrue(TEXT("card_pass_through preserves the full 450cm dash through the enemy"),
-        FMath::IsNearlyEqual(ClampInnateDashDistance(450.0, FVector::ZeroVector, FVector(1, 0, 0), FVector(200, 0, 0), true), 450.0, 1e-4));
-    TestTrue(TEXT("Dashing away into open ground preserves the full 450cm dash"),
-        FMath::IsNearlyEqual(ClampInnateDashDistance(450.0, FVector::ZeroVector, FVector(-1, 0, 0), FVector(200, 0, 0), false), 450.0, 1e-4));
-    // CB-02: the last basic target pins the dash only while that swing is inside the combat window.
-    TestTrue(TEXT("A basic target attacked within the combat window still pins the dash"),
-        AttackTargetStillEngaged(1000, 6000, 5000) && AttackTargetStillEngaged(1000, 1000, 5000));
-    TestTrue(TEXT("A target abandoned past the combat window, or never attacked, no longer pins the dash"),
-        !AttackTargetStillEngaged(1000, 6001, 5000) && !AttackTargetStillEngaged(0, 10, 5000) && !AttackTargetStillEngaged(2000, 1000, 5000));
+    // D 冲刺取消: D pressed in the own unreleased Q/W/E windup cancels it and dashes now.
+    TestTrue(TEXT("D pressed while the own Q/W/E windup has not released cancels it"),
+        DashCancelsWindup(ELDCombatEntry::Dash, true, ELDCombatEntry::Q, 1200, 1000)
+        && DashCancelsWindup(ELDCombatEntry::Dash, true, ELDCombatEntry::E, 1001, 1000));
+    TestFalse(TEXT("Nothing cancels a released windup, a basic swing (interrupted anyway), the D itself, or for another key"),
+        DashCancelsWindup(ELDCombatEntry::Dash, true, ELDCombatEntry::W, 1200, 1200)
+        || DashCancelsWindup(ELDCombatEntry::Dash, false, ELDCombatEntry::Basic, 1200, 1000)
+        || DashCancelsWindup(ELDCombatEntry::Dash, true, ELDCombatEntry::Dash, 1200, 1000)
+        || DashCancelsWindup(ELDCombatEntry::Q, true, ELDCombatEntry::W, 1200, 1000));
     return true;
 }
 
@@ -726,6 +721,16 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("and a full start ratio is EaseOutCubic"), bFullIsEaseOut);
     TestNearlyEqual(TEXT("A start ratio sets the start speed (in mean speeds)"),
         LDDashCurve::BlendedProgress(1e-6, .3) / 1e-6, .9, 1e-3);
+    // D 丝滑档: a 450 cm / 0.18 s dash hands over to a 240 cm/s walk where its speed falls to it, at 82.1% of its time; a
+    // landing cut short (the same speed) hands over at the same share; without a walk, or a dash no faster than walking, it runs
+    // whole; a slow dash only loses its tail.
+    const double Release = LDDashCurve::ReleaseFraction(450., .18, 240.);
+    TestNearlyEqual(TEXT("The dash releases at 1 - sqrt(v T / 3 D)"), Release, 1. - FMath::Sqrt(240. * .18 / (3. * 450.)), 1e-9);
+    TestNearlyEqual(TEXT("where its EaseOutCubic speed is the walking speed"), 3. * 450. / .18 * FMath::Square(1. - Release), 240., 1e-6);
+    TestTrue(TEXT("The release share holds for a shortened landing and runs whole without a walk or a fast dash"),
+        FMath::IsNearlyEqual(LDDashCurve::ReleaseFraction(225., .09, 240.), Release, 1e-9)
+        && LDDashCurve::ReleaseFraction(450., .18, 0.) == 1. && LDDashCurve::ReleaseFraction(30., 1., 240.) == 1.
+        && LDDashCurve::ReleaseFraction(150., 1., 240.) == LDDashCurve::MinReleaseFraction);
 
     // UX-01 / INPUT-02 (#329 §3.1): Default bQuickCast == true + 0.18s tap/hold release-cast & right-click kiting vs cancel.
     {

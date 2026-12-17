@@ -243,10 +243,18 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             }
             Host.CostP2=Craft.Numbers.MomentumCostP2;Host.bHealthCost=Craft.Numbers.bHealthCost;Host.CooldownMs=Craft.Numbers.CooldownMs;Host.WindupMs=Craft.Numbers.WindupMs;
             TArray<const FLDDemoCardDefinition*> Cards;
-            for(const FName Card:Held){if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card)){Cards.Add(Definition);}}
+            TArray<ELDDemoElement> CardElements;
+            for(int32 HeldIndex=0;HeldIndex<Held.Num();++HeldIndex)
+            {
+                if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Held[HeldIndex]))
+                {Cards.Add(Definition);CardElements.Add(HeldElements.IsValidIndex(HeldIndex)?HeldElements[HeldIndex]:ELDDemoElement::None);}
+            }
+            // The component copies of the recipes the cards complete pay no craft_cost momentum (LDSkillCraft::CardWaivers).
+            TArray<bool> Waived;
+            LDSkillCraft::CardWaivers(Content->Recipes,Host.Mode,Cards,CardElements,Waived);
             int64 CostP2=0;
             Host.bCastable=LDSkillCraft::Castable(Crafted->Values,Cards,Content->Parameters.Momentum.MaxP2,CostP2,
-                Host.bNonAttack?Content->Parameters.NonAttack.CostBp:10000);
+                Host.bNonAttack?Content->Parameters.NonAttack.CostBp:10000,nullptr,Waived);
         }
         if(!Column){continue;}
         for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add(RingCard(Content,Lasting,Entry.Card,Entry.Keys,Entry.Copies));}

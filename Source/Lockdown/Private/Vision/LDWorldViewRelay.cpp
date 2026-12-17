@@ -2285,7 +2285,7 @@ void ALDWorldViewRelay::PresentTetherRopes(const ALDPlayerController& Owning)
     const ALDGameState* Public = World ? World->GetGameState<ALDGameState>() : nullptr;
     const FLDObservedFrameRead Read = Receiver.Read();
     const FLDWorldView* Frame = Read.Status == ELDObservedViewStatus::Current ? Read.Frame : nullptr;
-    if (Public && FApp::CanEverRender() && Public->PublicMatch.Daily.Active == ELDDailyModifier::Tether)
+    if (Public && FApp::CanEverRender() && Public->PublicMatch.Daily.Has(ELDDailyModifier::Tether))
     {
         const FGuid Own = Owning.OwnerState.ContenderId;
         const APawn* OwnBody = Owning.GetPawn();

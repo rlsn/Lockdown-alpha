@@ -1044,7 +1044,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             if (Source->MomentumCostP2 > C.Self.MomentumP2) { continue; }
             if (Tier != 0 && bHostKept && Slot == Host.GetValue()) { continue; }
             // 技能不要钱: a low body stops paying health for Q/W/E.
-            if (C.Frame.Public.Daily == ELDDailyModifier::FreeSkills && Slot != ELDOpponentSourceSlot::Dash
+            if (C.Frame.Public.HasDaily(ELDDailyModifier::FreeSkills) && Slot != ELDOpponentSourceSlot::Dash
                 && !RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, LDOpponentPolicy::FreeSkillStopHPBp)) { continue; }
             if ((Tier == 2 || Tier == 3) && AreaWaits.Contains(Slot)) { continue; }
             FLDOpponentRetryKey Key;
@@ -4873,10 +4873,10 @@ static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoConte
         const double Synergy = .25 * double(FMath::Min(2, int32(FMath::CountBits64(uint64(HostVocab & Definition->VocabMask)))))
             + (bLeans ? .5 : 0.);
         const double Stack = .75 * double(FMath::Max(0, OnHost - 2));
-        // A recipe (LDSkillCraft::MatchRecipe) the card completes on this host with the cards already installed there scores
-        // AI.RecipeScore plus AI.RecipeCompleteScore (a strong weight) on top of its rows, which the compile (EffectiveActive)
-        // already folds into After as riders; one it leaves a single copy short of, half of AI.RecipeScore. The card is
-        // installed with this place's element.
+        // A recipe (LDSkillCraft::MatchRecipes) the card newly completes on this host with the cards already installed there
+        // scores AI.RecipeScore plus AI.RecipeCompleteScore (a strong weight) on top of its rows, which the compile
+        // (EffectiveActive) already folds into After as riders, and the craft costs its component copies no longer pay; one it
+        // leaves a single copy short of, half of AI.RecipeScore. The card is installed with this place's element.
         double RecipeBonus = 0.;
         if (HostRow && !Content.Recipes.IsEmpty())
         {
@@ -4888,17 +4888,19 @@ static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoConte
                 Held.Add(FName(*Owned.DefinitionId));
                 Elements.Add(Owned.Element);
             }
-            const FLDDemoRecipeDefinition* Had = LDSkillCraft::MatchRecipe(Content.Recipes, HostRow->Target.Mode, Held, Elements);
+            TArray<const FLDDemoRecipeDefinition*> Had, Has;
+            LDSkillCraft::MatchRecipes(Content.Recipes, HostRow->Target.Mode, Held, Elements, Had);
             Held.Add(FName(*Card));
             Elements.Add(Place.Value);
-            const FLDDemoRecipeDefinition* Has = LDSkillCraft::MatchRecipe(Content.Recipes, HostRow->Target.Mode, Held, Elements);
-            if (Has && Has != Had)
+            LDSkillCraft::MatchRecipes(Content.Recipes, HostRow->Target.Mode, Held, Elements, Has);
+            const bool bCompletes = Has.ContainsByPredicate([&Had](const FLDDemoRecipeDefinition* Recipe) { return !Had.Contains(Recipe); });
+            if (bCompletes)
             {
                 RecipeBonus = double(Content.Parameters.AI.RecipeScore) + double(Content.Parameters.AI.RecipeCompleteScore);
             }
-            else if (!Has)
+            else
             {
-                // Only when this copy moves the recipe one short: a surplus copy leaves the same card missing and earns nothing.
+                // Only when this copy moves a recipe one short: a surplus copy leaves the same card missing and earns nothing.
                 TArray<FName> HeldBefore(Held.GetData(), Held.Num() - 1);
                 TArray<ELDDemoElement> ElementsBefore(Elements.GetData(), Elements.Num() - 1);
                 for (const FLDDemoRecipeDefinition& Recipe : Content.Recipes)
@@ -5835,7 +5837,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
             return Finish(EMode::Engage, EReason::EngageTarget);
         }
         // 烫手山芋: the holder punches the nearest rival in sight to pass the bomb; the others keep away from the holder.
-        if (Frame.Public.Daily == ELDDailyModifier::HotPotato && Frame.Public.PotatoHolder.IsValid())
+        if (Frame.Public.HasDaily(ELDDailyModifier::HotPotato) && Frame.Public.PotatoHolder.IsValid())
         {
             const bool bHolder = Frame.Public.PotatoHolder == Self.ContenderId;
             const FLDOpponentUnit* Nearest = nullptr;
@@ -5859,7 +5861,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         // 连体婴: a tied body cannot walk away from its partner (every step reels it back), so it never runs from the rope:
         // it fights the partner it is tied to, even while recovering, and only a partner it cannot see leaves it to its errand,
         // which then drags the partner along. Review1-C: the black box's carrier always drags the partner to the dock.
-        if (Frame.Public.Daily == ELDDailyModifier::Tether && !CarriedBox)
+        if (Frame.Public.HasDaily(ELDDailyModifier::Tether) && !CarriedBox)
         {
             FGuid Partner;
             for (const FLDDailyTetherView& Tie : Frame.Public.Tethers)
@@ -5874,7 +5876,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
             }
         }
         // 悬赏: a healthy body goes for the bounty target once it is within reach (a box carrier keeps carrying).
-        if (Frame.Public.Daily == ELDDailyModifier::Bounty && Frame.Public.Bounty.IsValid() && !State.bRecovering && !CarriedBox)
+        if (Frame.Public.HasDaily(ELDDailyModifier::Bounty) && Frame.Public.Bounty.IsValid() && !State.bRecovering && !CarriedBox)
         {
             for (const auto* Enemy : C.Enemies)
             {

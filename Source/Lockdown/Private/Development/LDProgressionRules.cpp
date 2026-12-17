@@ -956,14 +956,17 @@ LDProgression::FInstallCheck LDProgression::CheckInstall(const FLDDemoContentDef
     if (Host && Definition)
     {
         TArray<const FLDDemoCardDefinition*> Cards;
+        TArray<ELDDemoElement> Elements;
         for (const FLDCardInstance& Card : Trial.Cards)
         {
             if (Card.Target.Kind != ELDCardTargetKind::Skill || Card.Target.Active != Target.Active) { continue; }
             const FLDDemoCardDefinition* Held = ProgressionFindCard(Content, Card.Id);
             if (!Held) { return Refuse(EInstallFit::Target, ELDGrowthReason::DataInvalid); }
             Cards.Add(Held);
+            Elements.Add(Card.Target.Element);
         }
         Cards.Add(Definition);
+        Elements.Add(Target.Element);
         int32 Offending = INDEX_NONE;
         const bool bNonAttack = IsNonAttack(Trial, Target.Active);
         if (!LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, bNonAttack))
@@ -976,9 +979,12 @@ LDProgression::FInstallCheck LDProgression::CheckInstall(const FLDDemoContentDef
             return Refuse(EInstallFit::MissingTerms, ELDGrowthReason::InvalidTarget);
         }
         // Product decision 2026-12: no cost ceiling, exclusive key or exclusion refuses a card that fits. The composed cost is
-        // only reported (a part past the bar folds into cooldown, LDSkillCraft::FoldOverBar); a malformed set is data.
+        // only reported (a part past the bar folds into cooldown, LDSkillCraft::FoldOverBar; the component copies of the
+        // recipes the set completes pay no craft_cost momentum, LDSkillCraft::CardWaivers); a malformed set is data.
+        TArray<bool> Waived;
+        LDSkillCraft::CardWaivers(Content.Recipes, Host->Target.Mode, Cards, Elements, Waived);
         if (!LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, Out.CostP2,
-                bNonAttack ? Content.Parameters.NonAttack.CostBp : 10000)
+                bNonAttack ? Content.Parameters.NonAttack.CostBp : 10000, nullptr, Waived)
             || !LDSkillCraft::Composes(Host->Target.Mode, Host->Values, Cards))
         {
             return Refuse(EInstallFit::Target, ELDGrowthReason::DataInvalid);

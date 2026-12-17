@@ -5,6 +5,7 @@
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDProgressionRules.h"
+#include "Framework/LDCaptureTypes.h"
 #include "Framework/LDPacingTypes.h"
 #include "Misc/AutomationTest.h"
 #include "World/LDLeaderNotice.h"
@@ -524,6 +525,66 @@ bool FLDPacingDailyTest::RunTest(const FString& Parameters)
         bGood &= TestEqual(*FString::Printf(TEXT("Hotspot %d round-trips its id"), Id), LDPacing::DailyFromId(LDPacing::DailyId(Modifier)), Modifier);
     }
     bGood &= TestEqual(TEXT("An unknown id is none"), LDPacing::DailyFromId(TEXT("dm_unknown")), ELDDailyModifier::None);
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPacingOvertimeDailyTest, "Lockdown.Rules.DemoRest.OvertimeHotspot",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPacingOvertimeDailyTest::RunTest(const FString& Parameters)
+{
+    // 终局狂潮: with SHOWDOWN.OvertimeDailyRemainingSec left in the final a second final hotspot joins the voted one, once.
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDPacingRulesTesting::Approved(*this, Catalog)) { return false; }
+    const int64 RemainingMs = Catalog->Get().Parameters.ShowdownOvertimeDailyRemainingMs;
+    bool bGood = TestEqual(TEXT("Approved: the second hotspot joins with 90 s left"), RemainingMs, int64(90000));
+    const int64 EndsAtMs = 600000;
+    const ELDDailyModifier Voted = ELDDailyModifier::Pinball;
+    const TArray<ELDDailyModifier> Played = {ELDDailyModifier::Typhoon, ELDDailyModifier::Ice, ELDDailyModifier::Bounty, Voted};
+    ELDDailyModifier Joined = ELDDailyModifier::None;
+    bGood &= TestFalse(TEXT("Before the threshold no second hotspot joins"),
+        LDPacing::StepOvertimeDaily(EndsAtMs - RemainingMs - 1, EndsAtMs, RemainingMs, 5, Voted, Played, Joined));
+    bGood &= TestEqual(TEXT("and none is set"), Joined, ELDDailyModifier::None);
+    bGood &= TestTrue(TEXT("At the threshold the second hotspot joins"),
+        LDPacing::StepOvertimeDaily(EndsAtMs - RemainingMs, EndsAtMs, RemainingMs, 5, Voted, Played, Joined));
+    bGood &= TestTrue(TEXT("It is a final hotspot, not the voted one and not one played earlier"), Joined != ELDDailyModifier::None
+        && Joined != Voted && LDPacing::DailyAllowed(Joined, LDPacing::DailySegments - 1) && !Played.Contains(Joined));
+    bGood &= TestEqual(TEXT("It is the seed's pick"), Joined, LDPacing::PickOvertimeDaily(5, Voted, Played));
+    bGood &= TestTrue(TEXT("Both the voted and the second hotspot rule, nothing else"), LDPacing::DailyHas(Voted, Joined, Voted)
+        && LDPacing::DailyHas(Voted, Joined, Joined) && !LDPacing::DailyHas(Voted, Joined, ELDDailyModifier::Ice)
+        && !LDPacing::DailyHas(Voted, ELDDailyModifier::None, ELDDailyModifier::None));
+    const ELDDailyModifier Kept = Joined;
+    bGood &= TestFalse(TEXT("It is never picked again"), LDPacing::StepOvertimeDaily(EndsAtMs - 1000, EndsAtMs, RemainingMs, 99, Voted, Played, Joined));
+    bGood &= TestEqual(TEXT("and keeps its pick"), Joined, Kept);
+    ELDDailyModifier Late = ELDDailyModifier::None;
+    bGood &= TestFalse(TEXT("An ended final picks none"), LDPacing::StepOvertimeDaily(EndsAtMs, EndsAtMs, RemainingMs, 5, Voted, Played, Late));
+    bGood &= TestFalse(TEXT("No threshold, no second hotspot"), LDPacing::StepOvertimeDaily(EndsAtMs - 1, EndsAtMs, 0, 5, Voted, Played, Late));
+    // Over many seeds: fixed by the seed, only unplayed final hotspots, and each of them drawn.
+    TSet<ELDDailyModifier> Drawn;
+    bool bSame = true, bFresh = true;
+    for (uint64 Seed = 1; Seed <= 200; ++Seed)
+    {
+        const ELDDailyModifier Pick = LDPacing::PickOvertimeDaily(Seed, Voted, Played);
+        bSame &= Pick == LDPacing::PickOvertimeDaily(Seed, Voted, Played);
+        bFresh &= Pick != ELDDailyModifier::None && Pick != Voted && !Played.Contains(Pick) && LDPacing::DailyAllowed(Pick, LDPacing::DailySegments - 1);
+        Drawn.Add(Pick);
+    }
+    bGood &= TestTrue(TEXT("The pick is fixed by the seed"), bSame);
+    bGood &= TestTrue(TEXT("Unplayed final hotspots are preferred"), bFresh);
+    bGood &= TestEqual(TEXT("Every unplayed final hotspot can join"), Drawn.Num(), 5);
+    // Every final hotspot already played: any of them but the voted one, still fixed by the seed.
+    TArray<ELDDailyModifier> AllPlayed;
+    for (int32 Id = 1; Id <= LDPacing::DailyModifiers; ++Id)
+    {
+        if (LDPacing::DailyAllowed(ELDDailyModifier(Id), LDPacing::DailySegments - 1)) { AllPlayed.Add(ELDDailyModifier(Id)); }
+    }
+    const ELDDailyModifier Fallback = LDPacing::PickOvertimeDaily(7, Voted, AllPlayed);
+    bGood &= TestTrue(TEXT("With all played, another final hotspot from the seed"), Fallback != ELDDailyModifier::None && Fallback != Voted
+        && LDPacing::DailyAllowed(Fallback, LDPacing::DailySegments - 1) && Fallback == LDPacing::PickOvertimeDaily(7, Voted, AllPlayed));
+    // The public view reads the same rule.
+    FLDDailyView View;
+    View.Active = Voted;
+    View.SecondaryActive = Kept;
+    bGood &= TestTrue(TEXT("The public view rules both"), View.Has(Voted) && View.Has(Kept) && !View.Has(ELDDailyModifier::None));
     return bGood;
 }
 

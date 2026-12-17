@@ -38,6 +38,7 @@
 - **唯一致死结算**（`ALDGrowthDirector::CommitDeathReward`）：以 `DeathKey` 去重。
   - 野怪与 Boss：XP 全归最后一击，没有助攻分摊，不掉元素牌；Boss 另给 `REWARD.BossStatPoints` 未分配属性点（Phase 2D：`ELDFieldRewardKind::BossKill` 走 `Points`，不再是五维各加），倒地 `BOSS.OrbDelaySec` 后在落点周围爆属性回血球。
   - 参赛者击杀：同一事务内 Prepare 击杀者与窗口内全部助攻者。等级差系数由 `LDProgression::LevelGapXP` 计算；悬赏、每段击杀额外奖励与元素掉落在同一提交。助攻者不稀释击杀者。
+    终局击杀：不给 XP、助攻无份额，击杀者一份 `bShowdownKill` 份额带 `SHOWDOWN.KillPoints` 属性点（不带 `PvPKillSegment`，不计每段击杀点），提交后再回复生命与劲；`KillPoints` 为 0 时仍是 `NoReward / PhaseClosed` 回执。
     悬赏（Phase 2D 赏金池）：击杀者拿 `ALDGameMode::BountyPointsOf`（受害者头顶池点数夹在 `REWARD.BountyPoints`–`BountyMaxPoints`）；`FLDCommittedDeath::BountyAssisters`（阵亡前 `REWARD.BountyAssistWindowSec` 内的助攻者）各另加 `REWARD.BountyAssistPoints` 点并回满劲，另加 `BountyPointsOf` × `REWARD.BountyAssistXPPerPoint` XP（Review1-C，`LD_LEADER_SHUTDOWN` 的 `assist_xp=`）。
   - `LD_REWARD` 行带 `source=camp|event|pvp|other`（营地 / 地图事件、Boss 与二手贩子 / 参赛者击杀与助攻 / 其他），`victim_kind` 区分 `camp`、`boss`、`peddler`、`contender`；`SummarizePlaytestLog.py` 的 Growth 段按它汇总 XP 来源占比。
     行末 `catchup_xp=` 是这一份里的逆风追赶 XP（已含在 `xp=` 里），便于遥测拆分来源。

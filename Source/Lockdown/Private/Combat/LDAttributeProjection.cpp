@@ -723,18 +723,20 @@ private:
                 { Out.CardOps[Effect.Opcode / 64] |= uint64(1) << (Effect.Opcode % 64); }
             }
         }
-        // A completed recipe is one more build card on its skill (LDSkillCraft::SkillRecipe): its operations join the index.
+        // Every completed recipe is one more build card on its skill (LDSkillCraft::SkillRecipes): its operations join the index.
         TArray<FName, TInlineAllocator<4>> Skills;
         for (const FLDInstalledCardTerm& Term : Out.InstalledCards)
         {
             if (Term.TargetKind == ELDCardTargetKind::Skill && !Term.Active.IsNone()) { Skills.AddUnique(Term.Active); }
         }
+        TArray<const FLDDemoRecipeDefinition*> SkillCompleted;
         for (const FName Active : Skills)
         {
             const FLDDemoAbilityDefinition* Host = nullptr;
             FString LookupError;
             if (!Catalog.FindAbilityByName(Active, Host, LookupError) || !Host) { continue; }
-            if (const FLDDemoRecipeDefinition* Recipe = LDSkillCraft::SkillRecipe(Out, Active, Content, Host->Target.Mode))
+            LDSkillCraft::SkillRecipes(Out, Active, Content, Host->Target.Mode, SkillCompleted);
+            for (const FLDDemoRecipeDefinition* Recipe : SkillCompleted)
             {
                 for (const FLDDemoEffectDefinition& Effect : Recipe->Effects)
                 {

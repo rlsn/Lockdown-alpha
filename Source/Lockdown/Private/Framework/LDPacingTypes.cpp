@@ -110,6 +110,34 @@ ELDDailyModifier LDPacing::TallyDailyVote(const TArray<ELDDailyModifier>& Candid
     return Candidates[Decider->Choice];
 }
 
+bool LDPacing::DailyHas(ELDDailyModifier Active, ELDDailyModifier Secondary, ELDDailyModifier Modifier)
+{
+    return Modifier != ELDDailyModifier::None && (Active == Modifier || Secondary == Modifier);
+}
+
+ELDDailyModifier LDPacing::PickOvertimeDaily(uint64 Seed, ELDDailyModifier Active, const TArray<ELDDailyModifier>& Used)
+{
+    TArray<ELDDailyModifier> Fresh, Every;
+    for (int32 Index = 1; Index <= DailyModifiers; ++Index)
+    {
+        const ELDDailyModifier Candidate = ELDDailyModifier(Index);
+        if (Candidate == Active || !DailyAllowed(Candidate, DailySegments - 1)) { continue; }
+        Every.Add(Candidate);
+        if (!Used.Contains(Candidate)) { Fresh.Add(Candidate); }
+    }
+    const TArray<ELDDailyModifier>& Pool = Fresh.IsEmpty() ? Every : Fresh;
+    return Pool.IsEmpty() ? ELDDailyModifier::None : Pool[int32(LDAirdrop::Mix(Seed) % uint64(Pool.Num()))];
+}
+
+bool LDPacing::StepOvertimeDaily(int64 NowMs, int64 EndsAtMs, int64 RemainingMs, uint64 Seed, ELDDailyModifier Active,
+    const TArray<ELDDailyModifier>& Used, ELDDailyModifier& InOutSecondary)
+{
+    if (InOutSecondary != ELDDailyModifier::None || RemainingMs <= 0 || EndsAtMs <= 0 || NowMs >= EndsAtMs
+        || EndsAtMs - NowMs > RemainingMs) { return false; }
+    InOutSecondary = PickOvertimeDaily(Seed, Active, Used);
+    return InOutSecondary != ELDDailyModifier::None;
+}
+
 namespace LDPacingDetail
 {
 // The cumulative ends of the timed segments, or false when the lengths are not the approved three positive values.

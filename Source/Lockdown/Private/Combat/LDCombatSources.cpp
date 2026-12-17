@@ -953,7 +953,8 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     // blink_back: inside its release's window the cooling key stays pressable (ProcessDirect turns the press into the blink).
     if (View.Unavailable==ELDCombatReject::Cooldown && !Gate.bControlBlocked && !Gate.bDisplacementBlocked && HasBlinkBack(*Body,Source,NowMs))
     { View.Unavailable=ELDCombatReject::None; }
-    if (View.Unavailable==ELDCombatReject::None && Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability)
+    if (View.Unavailable==ELDCombatReject::None && Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability
+        && !DashCancelsOwnWindup(*Body,Entry,NowMs))
     { View.Unavailable=ELDCombatReject::Busy; }
     return View;
 }
