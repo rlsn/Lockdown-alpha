@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Combat/LDDamageRecap.h"
 #include "Framework/LDCaptureTypes.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDResultAwards.h"
@@ -13,8 +14,8 @@ class UTexture2D;
 
 // The match's result page (积分榜, approved candidate B): a header with FINAL, the verdict and the own standing; one standings
 // table of every seat in the match's own order (delivered emblems, then completed sprays; the champion's row gold, the own row
-// framed orange) with delivered emblems, completed sprays, damage to players, damage taken and K/D/A; under it where the own
-// damage came from beside the picked seat's (left) and the own build beside the picked seat's (right): the winner by
+// framed orange) with delivered emblems, completed sprays, damage to players, damage taken and K/D/A; under it the own damage
+// to players by Q / W / E slot beside the picked seat's (left, 终局技能输出) and the own build beside the picked seat's (right): the winner by
 // default, a click on any table row picks another. The footer strip is left to the HUD's actions (leaving, 构筑蓝图,
 // votes, 再来一局). Painted at one fixed 1920 x 1080 design layout scaled to the widget, so it never re-lays out and never
 // scrolls. Before the page, the winner moment (App Spec §7) paints only its banner over the world. Reads the frozen public
@@ -31,9 +32,28 @@ public:
     // The seat whose build and damage stand beside the own ones (a result row's contender); unknown ids are ignored.
     void Compare(const FGuid& Contender);
     const FGuid& Compared() const {return CompareWith;}
-    // The damage sources the page lists for a seat (tests read them): names and percents, largest first; false when the
-    // seat has no statistic.
+    // A seat's largest damage sources of the whole match as the page keeps them beside its slot damage (tests read them):
+    // names and percents, largest first; false when the seat has no statistic.
     bool SourcesOf(const FGuid& Contender,TArray<FString>& OutNames,TArray<FString>& OutPercents,TArray<float>* OutWidths=nullptr) const;
+    // 终局技能输出 (Q / W / E): one seat's effective damage to other contenders by slot, in the order Q, W, E and 普/他 (basic
+    // attacks, the dash, body cards and the rest; LDDamageRecap::SkillSlotOf). The final field's when any seat of the result
+    // dealt damage there, else the whole match's (bWholeMatch: the match ended before the final field or without a fight in
+    // it), so every column of one page reads the same span. Shares are of the seat's own total of that span.
+    struct FSkillDamage
+    {
+        bool bAvailable=false;
+        bool bWholeMatch=false;
+        int64 TotalP2=0;
+        int64 P2[LDDamageRecap::SkillSlots]={};
+        float Share[LDDamageRecap::SkillSlots]={};
+    };
+    static FSkillDamage SkillDamageOf(const FLDDamageSummaryView& Summary,const FLDResultView& Result,const FGuid& Contender);
+    // The panel's title and its honest subtitle for the span shown.
+    static void SkillDamageHeading(bool bWholeMatch,FString& OutTitle,FString& OutSubtitle);
+    // One slot row's figure and share: "4,280 · 52%", "12.4k · 61%", "0 · 0%".
+    static FString SkillDamageText(int64 P2,float Share);
+    // The slot damage the page holds for a seat (tests read it); false when the seat has no statistic.
+    bool SkillsOf(const FGuid& Contender,FSkillDamage& Out) const;
     // Fades the page in from the result's arrival (seconds since): the rows line up by place and their figures count up, all
     // at rest within RevealSeconds; <0 shows it whole.
     void SetAge(float Age){if(Age>=0.f&&Reveal<0.f){RevealedAt=FPlatformTime::Seconds()-Age;StampsHeard=0;}Reveal=Age;}
@@ -139,6 +159,10 @@ private:
         // Where the seat's damage came from (its largest sources); bSources false when no statistic arrived for it.
         bool bSources=false;
         TArray<FSource> Sources;
+        // 终局技能输出: the seat's slot damage, and each Q/W/E slot's skill as its build stood at the end: the composed icon
+        // (LDHUD::ComposedIcon: the base and the main build card's emblem) and the crafted or recipe name (LDHUD::CraftedName).
+        FSkillDamage Skills;
+        FString SlotIcon[3],SlotEmblem[3],SlotName[3];
     };
     TArray<FSeat> Seats;
     // Seat indices in the match's own order: the champion, then delivered emblems, then completed sprays (LDHUD::StandsBefore).
@@ -151,6 +175,8 @@ private:
     FGuid CompareWith;
     FString Verdict,Duration;
     FWaveStrip Strip;
+    // 终局技能输出 shows the whole match instead of the final field (FSkillDamage::bWholeMatch).
+    bool bSkillsWhole=false;
     bool bCrowned=false;
     // The frozen result the page was built from (the winner moment reads it).
     FLDResultView ShownView;

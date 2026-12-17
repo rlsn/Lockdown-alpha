@@ -831,7 +831,8 @@ struct FLDDemoFlightParameters
 
 // Phase 2C combat grammar (COMBAT.Commit*, COMBAT.Pin*, COMBAT.PassivePushKeepFloor, PRESENTATION.ThreatFar*/FrameLift):
 // a heavy move (LDCastLook::HeavyMoveOf: a 王牌·E release, a hard control or grab, or a push or pull of at least
-// CommitDisplaceCm, decoupled from the threat look's PRESENTATION.ThreatDisplaceCm) winds up at least its carrier's
+// CommitDisplaceCm, decoupled from the threat look's PRESENTATION.ThreatDisplaceCm; what a completed recipe adds never counts)
+// winds up at least its carrier's
 // commitment window (a flight or line CommitProjectileMs, a ground or self area CommitGroundMs, a locked target CommitLockMs);
 // a push stopped by a wall with at least PinMinRemainingCm of its distance left pins its body PinMs longer (not a Stun) and
 // hurts it PinImpactP2 + PinImpactADRatioBp x the pusher's AD; passive push resistance keeps 1 / (1 + sum) of a push, never
@@ -1570,6 +1571,10 @@ struct FLDDemoEffectDefinition
     // Composed only (never authored): the ground layer a zone row belongs to, the native id of the build card that laid it
     // (0 for the delivery's own). Each distinct zone card of a skill is its own zone (LDSkillCraft::AddCopy).
     uint16 Layer = 0;
+    // Composed only (never authored): the share (bp) of this row the skill's completed recipes added (LDSkillCraft::Compose):
+    // 10000 for a row a recipe laid, a recipe's part of the distance of a push or pull row it merged into, 0 otherwise.
+    // 配方豁免 (PO 2026-12): that share never makes the skill a heavy move (LDCastLook::HeavyMoveOf).
+    uint16 RecipeShareBp = 0;
 
     ELDDemoEffectOp GetOp() const { return static_cast<ELDDemoEffectOp>(Opcode); }
 

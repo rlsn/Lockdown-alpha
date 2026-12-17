@@ -35,7 +35,9 @@ namespace LDCastLook
     // Phase 2C 重招: a release with a commitment window (LDCombatSourceRules::ApplyCommitWindow). bControl: a hard control
     // (a stun or a centre stun it carries, a push or pull of at least CommitDisplaceCm, COMBAT.CommitDisplaceCm, a swap) or a
     // long grab (a tether); bAce: a 王牌·E release (its native empowerment) is heavy whatever it carries. The threshold is the
-    // gameplay one, not the threat look's PRESENTATION.ThreatDisplaceCm (Review1-A).
+    // gameplay one, not the threat look's PRESENTATION.ThreatDisplaceCm (Review1-A). 配方豁免 (PO 2026-12): only the delivery's
+    // own rows and the installed build cards decide it; a control or move a completed recipe added
+    // (FLDDemoEffectDefinition::RecipeShareBp) never does, so a recipe never slows a quick Q/W into its carrier's window.
     struct FHeavyMove
     {
         bool bHeavy = false;

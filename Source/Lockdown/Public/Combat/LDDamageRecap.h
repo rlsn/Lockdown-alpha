@@ -4,6 +4,8 @@
 #include "Combat/LDChainRules.h"
 #include "LDDamageRecap.generated.h"
 
+struct FLDDemoContentDefinitions;
+
 // Owner-only recap of one field death: what the dead life took from other bodies within WindowMs before the fatal hit
 // (REWARD.AssistWindowSec, the assist window), grouped by attacker and source and rule chain. Lines keep
 // LDDamageRecap::Summarize's order. Killer (a contender) or KillerMonsterId (a camp member) names who landed the fatal hit; Assisters are the contenders credited with the assist, as frozen in the death fact.
@@ -55,6 +57,11 @@ struct FLDSeatDamageView
     UPROPERTY() bool bAvailable = false;
     UPROPERTY() TArray<FLDDamageLine> Lines;
     UPROPERTY() int64 RestP2 = 0;
+    // 终局技能输出: the seat's effective damage to other contenders (health lost plus shield drained) by the slot it came from,
+    // LDDamageRecap::SkillSlots entries in the order Q, W, E, other (LDDamageRecap::SkillSlotOf): on the final field and over
+    // the whole match. Both empty when Combat had no record.
+    UPROPERTY() TArray<int64> SlotFinalP2;
+    UPROPERTY() TArray<int64> SlotMatchP2;
 };
 
 // Match totals of the damage credited to contenders, per source, frozen with the result. Lines is the owner's own full
@@ -128,6 +135,31 @@ namespace LDDamageRecap
     inline constexpr int32 SeatLines = 8;
     // One seat's view from its sorted match totals: the largest SeatLines lines, the rest summed into RestP2.
     LOCKDOWN_API FLDSeatDamageView SeatDamage(const FGuid& Contender, const TArray<FLDDamageLine>& SortedTotals);
+
+    // 终局技能输出 (Q / W / E): the slots the results page tells a contender's damage by, Q, W and E (0..2) and SlotOther.
+    inline constexpr int32 SlotOther = 3;
+    inline constexpr int32 SkillSlots = 4;
+    // One contender's effective damage to other contenders by slot, on the final field and over the whole match.
+    struct FSlotDamage
+    {
+        int64 FinalP2[SkillSlots] = {};
+        int64 MatchP2[SkillSlots] = {};
+    };
+    // The slot a committed source of a contender holding Build counts for. A learned skill: its Q/W/E entry in Build, else
+    // its crafted row's slot (LDCombatSourceRules::SlotOf), so a delivery swap or a skill replaced since keeps its slot. A
+    // card: the slot of the skills it sits on when every installed copy sits on skills of one slot (its proc, burn or element
+    // rides that skill). Reaction, burn and splash damage carry the source that set them off and count for its slot.
+    // Anything else (basic attacks, the dash, body and dash cards, no source) is SlotOther.
+    LOCKDOWN_API int32 SkillSlotOf(const FLDCombatSourceRef& Source, const FLDBuildProjectionInput& Build, const FLDDemoContentDefinitions& Content);
+    // Adds one committed hit to Into: only another contender's loss counts (health lost plus shield drained, overkill
+    // excluded), to the whole match and, while bFinalField, to the final field. Returns true when anything was added.
+    LOCKDOWN_API bool AddSlotDamage(FSlotDamage& Into, int32 Slot, bool bContenderVictim, bool bFinalField, int64 HealthLostP2,
+        int64 ShieldDrainedP2);
+    // Damage as Seat's SlotFinalP2 and SlotMatchP2.
+    LOCKDOWN_API void WriteSlotDamage(const FSlotDamage& Damage, FLDSeatDamageView& Seat);
+    // Receiver-side shape check of a seat's slot damage: none on a seat without a statistic, otherwise both lists empty or
+    // SkillSlots non-negative entries each, no slot's final field above its whole match.
+    LOCKDOWN_API bool ValidateSlotDamage(const FLDSeatDamageView& Seat, FString& Error);
     // The transport bound of a recap's fatal composition (FLDDeathRecapView::FatalCards).
     inline constexpr int32 MaxFatalCards = 16;
     // ST-03 timeline bounds. The chart is ~440 px for 15 s (~29 px per second): 48 ticks still average ~9 px apart, and

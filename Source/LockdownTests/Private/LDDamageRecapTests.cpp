@@ -1176,6 +1176,179 @@ bool FLDDamageRecapLedgerTest::RunTest(const FString& Parameters)
         && !Find(Old.Chains[0], ERecapNode::Ledger) && !Find(Old.Chains[0], ERecapNode::Fatal) && Old.Heading == TEXT("近 15 秒　承受 1260　护盾吸收 60"));
     return true;
 }
+
+// 终局技能输出: a contender's damage counts for the slot of the skill that dealt it. A delivery swap keeps the slot (the
+// crafted row's slot, never the delivery), a card on a skill counts for that skill's slot, and basic attacks, the dash, body
+// cards, a card split over two slots or one no longer installed count as 普/他. Only another contender's loss counts (health
+// lost plus shield drained), and the final field's bucket takes the final field's hits alone.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDamageRecapSkillSlotsTest, "Lockdown.Rules.DamageRecap.SkillSlots",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDamageRecapSkillSlotsTest::RunTest(const FString& Parameters)
+{
+    FLDDemoContentDefinitions Content;
+    const auto Ability = [&Content](const TCHAR* Id, ELDDemoAbilityId Native)
+    {
+        FLDDemoAbilityDefinition& Row = Content.Abilities.AddDefaulted_GetRef();
+        Row.Id = Id;
+        Row.NativeId = uint8(Native);
+    };
+    Ability(TEXT("craft_q_ground"), ELDDemoAbilityId::CraftQGround);
+    Ability(TEXT("craft_q_targeted"), ELDDemoAbilityId::CraftQTargeted);
+    Ability(TEXT("craft_w_self"), ELDDemoAbilityId::CraftWSelf);
+    Ability(TEXT("craft_e_directional"), ELDDemoAbilityId::CraftEDirectional);
+    const auto Learn = [](FLDBuildProjectionInput& Build, const TCHAR* Id, ELDCombatEntry Entry)
+    {
+        FLDLearnedActiveValue& Row = Build.Actives.AddDefaulted_GetRef();
+        Row.AbilityId = Id;
+        Row.Entry = Entry;
+    };
+    const auto Install = [](FLDBuildProjectionInput& Build, const TCHAR* Card, ELDCardTargetKind Kind, const TCHAR* On = nullptr)
+    {
+        FLDInstalledCardValue& Row = Build.Cards.AddDefaulted_GetRef();
+        Row.CardId = Card;
+        Row.Serial = uint16(Build.Cards.Num());
+        Row.TargetKind = Kind;
+        if (On) { Row.Active = On; }
+    };
+    FLDBuildProjectionInput Before;
+    Learn(Before, TEXT("craft_q_ground"), ELDCombatEntry::Q);
+    Learn(Before, TEXT("craft_w_self"), ELDCombatEntry::W);
+    Learn(Before, TEXT("craft_e_directional"), ELDCombatEntry::E);
+    Install(Before, TEXT("card_encore"), ELDCardTargetKind::Skill, TEXT("craft_q_ground"));
+    Install(Before, TEXT("card_hang_on"), ELDCardTargetKind::Body);
+    Install(Before, TEXT("card_split"), ELDCardTargetKind::Skill, TEXT("craft_w_self"));
+    Install(Before, TEXT("card_split"), ELDCardTargetKind::Skill, TEXT("craft_e_directional"));
+    const FLDCombatSourceRef QGround = Source(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+    const FLDCombatSourceRef QTargeted = Source(ELDCombatSourceKind::Learned, TEXT("craft_q_targeted"));
+    const FLDCombatSourceRef Encore = Source(ELDCombatSourceKind::Card, TEXT("card_encore"));
+    using LDDamageRecap::SkillSlotOf;
+    using LDDamageRecap::SlotOther;
+    TestTrue(TEXT("Each learned skill counts for its own entry"), SkillSlotOf(QGround, Before, Content) == 0
+        && SkillSlotOf(Source(ELDCombatSourceKind::Learned, TEXT("craft_w_self")), Before, Content) == 1
+        && SkillSlotOf(Source(ELDCombatSourceKind::Learned, TEXT("craft_e_directional")), Before, Content) == 2);
+    TestTrue(TEXT("A card on a skill counts for that skill's slot"), SkillSlotOf(Encore, Before, Content) == 0);
+    TestTrue(TEXT("Basic attacks, the dash, a body card, a card on two slots, an uninstalled card and an unknown skill are 普/他"),
+        SkillSlotOf(Source(ELDCombatSourceKind::Basic), Before, Content) == SlotOther
+        && SkillSlotOf(Source(ELDCombatSourceKind::Innate, TEXT("dash")), Before, Content) == SlotOther
+        && SkillSlotOf(Source(ELDCombatSourceKind::Card, TEXT("card_hang_on")), Before, Content) == SlotOther
+        && SkillSlotOf(Source(ELDCombatSourceKind::Card, TEXT("card_split")), Before, Content) == SlotOther
+        && SkillSlotOf(Source(ELDCombatSourceKind::Card, TEXT("card_gone")), Before, Content) == SlotOther
+        && SkillSlotOf(Source(ELDCombatSourceKind::Learned, TEXT("ability_bolt")), Before, Content) == SlotOther
+        && SkillSlotOf(FLDCombatSourceRef(), Before, Content) == SlotOther);
+    // The Q delivery is swapped mid-match and its card moves with it: the new delivery, the old one's lingering hits and the
+    // card all stay one Q.
+    FLDBuildProjectionInput After = Before;
+    After.Actives[0].AbilityId = TEXT("craft_q_targeted");
+    After.Cards[0].Active = TEXT("craft_q_targeted");
+    TestTrue(TEXT("A delivery swap keeps every Q hit on Q"), SkillSlotOf(QTargeted, After, Content) == 0
+        && SkillSlotOf(QGround, After, Content) == 0 && SkillSlotOf(Encore, After, Content) == 0);
+
+    LDDamageRecap::FSlotDamage Damage;
+    TestTrue(TEXT("A Q hit before the final field counts for the match"),
+        LDDamageRecap::AddSlotDamage(Damage, SkillSlotOf(QGround, Before, Content), true, false, 30000, 10000));
+    TestFalse(TEXT("A camp member's loss is no damage to players"), LDDamageRecap::AddSlotDamage(Damage, 0, false, true, 50000, 0));
+    TestFalse(TEXT("A hit that took nothing counts nothing"), LDDamageRecap::AddSlotDamage(Damage, 1, true, true, 0, 0));
+    LDDamageRecap::AddSlotDamage(Damage, SkillSlotOf(QTargeted, After, Content), true, true, 20000, 0);
+    LDDamageRecap::AddSlotDamage(Damage, SkillSlotOf(Encore, After, Content), true, true, 5000, 0);
+    LDDamageRecap::AddSlotDamage(Damage, 1, true, true, 12000, 3000);
+    LDDamageRecap::AddSlotDamage(Damage, SkillSlotOf(Source(ELDCombatSourceKind::Basic), After, Content), true, true, 8000, 0);
+    TestTrue(TEXT("The final field holds its own hits only, one Q row across the swap"), Damage.FinalP2[0] == 25000
+        && Damage.FinalP2[1] == 15000 && Damage.FinalP2[2] == 0 && Damage.FinalP2[SlotOther] == 8000);
+    TestTrue(TEXT("The match holds every hit on a contender, health lost plus shield drained"), Damage.MatchP2[0] == 65000
+        && Damage.MatchP2[1] == 15000 && Damage.MatchP2[2] == 0 && Damage.MatchP2[SlotOther] == 8000);
+
+    FLDSeatDamageView Seat;
+    Seat.Contender = Killer;
+    Seat.bAvailable = true;
+    LDDamageRecap::WriteSlotDamage(Damage, Seat);
+    FString Error;
+    TestTrue(TEXT("The seat carries both spans, Q to 普/他"), LDDamageRecap::ValidateSlotDamage(Seat, Error)
+        && Seat.SlotFinalP2.Num() == LDDamageRecap::SkillSlots && Seat.SlotMatchP2.Num() == LDDamageRecap::SkillSlots
+        && Seat.SlotFinalP2[0] == 25000 && Seat.SlotMatchP2[0] == 65000);
+    FLDSeatDamageView Bad = Seat;
+    Bad.SlotFinalP2[1] = Bad.SlotMatchP2[1] + 1;
+    TestFalse(TEXT("A final field above the match is refused"), LDDamageRecap::ValidateSlotDamage(Bad, Error));
+    Bad = Seat;
+    Bad.SlotMatchP2.SetNum(LDDamageRecap::SkillSlots - 1);
+    TestFalse(TEXT("A slot list of another length is refused"), LDDamageRecap::ValidateSlotDamage(Bad, Error));
+    Bad = Seat;
+    Bad.bAvailable = false;
+    TestFalse(TEXT("A seat without a statistic carries no slot damage"), LDDamageRecap::ValidateSlotDamage(Bad, Error));
+    return true;
+}
+
+// 终局技能输出 on the results page: every seat reads the final field's slot damage, Q / W / E / 普/他 always in place with its
+// figure and its share of the seat's own total; a page whose final field saw no damage reads the whole match and says so.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDamageRecapSkillSlotPageTest, "Lockdown.Rules.DamageRecap.SkillSlotPage",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDamageRecapSkillSlotPageTest::RunTest(const FString& Parameters)
+{
+    TestEqual(TEXT("Below ten thousand the figure is grouped by thousands"), ULDResultReport::SkillDamageText(428000, 428.f / 820.f),
+        FString(TEXT("4,280 · 52%")));
+    TestEqual(TEXT("From ten thousand it reads in thousands"), ULDResultReport::SkillDamageText(1240000, .61f), FString(TEXT("12.4k · 61%")));
+    TestEqual(TEXT("A slot that dealt nothing reads 0 · 0%"), ULDResultReport::SkillDamageText(0, 0.f), FString(TEXT("0 · 0%")));
+    TestEqual(TEXT("A small figure stays whole"), ULDResultReport::SkillDamageText(92000, 92.f / 820.f), FString(TEXT("920 · 11%")));
+
+    const FGuid Me(0xD7, 0, 0, 2), Rival(0xD7, 0, 0, 3);
+    FLDResultView Result;
+    Result.Generation = 4;
+    Result.ResultId = FGuid(0xD7, 0, 0, 1);
+    Result.Rows.AddDefaulted_GetRef().ContenderId = Me;
+    Result.Rows.AddDefaulted_GetRef().ContenderId = Rival;
+    const auto Seat = [](const FGuid& Id, const TArray<int64>& FinalP2, const TArray<int64>& MatchP2)
+    {
+        FLDSeatDamageView Out;
+        Out.Contender = Id;
+        Out.bAvailable = true;
+        Out.SlotFinalP2 = FinalP2;
+        Out.SlotMatchP2 = MatchP2;
+        return Out;
+    };
+    FLDDamageSummaryView Summary;
+    Summary.Match = 4;
+    Summary.ResultId = Result.ResultId;
+    Summary.Seats = {Seat(Me, {428000, 300000, 92000, 0}, {600000, 400000, 92000, 50000}), Seat(Rival, {0, 0, 0, 0}, {10000, 0, 0, 0})};
+    ULDResultReport::FSkillDamage Mine = ULDResultReport::SkillDamageOf(Summary, Result, Me);
+    TestTrue(TEXT("The final field's slots, each with its share of the seat's own total"), Mine.bAvailable && !Mine.bWholeMatch
+        && Mine.TotalP2 == 820000 && Mine.P2[0] == 428000 && Mine.P2[3] == 0
+        && ULDResultReport::SkillDamageText(Mine.P2[0], Mine.Share[0]) == TEXT("4,280 · 52%")
+        && ULDResultReport::SkillDamageText(Mine.P2[1], Mine.Share[1]) == TEXT("3,000 · 37%")
+        && ULDResultReport::SkillDamageText(Mine.P2[3], Mine.Share[3]) == TEXT("0 · 0%"));
+    const ULDResultReport::FSkillDamage Theirs = ULDResultReport::SkillDamageOf(Summary, Result, Rival);
+    TestTrue(TEXT("A seat without final damage still reads the final field, all at zero"), Theirs.bAvailable && !Theirs.bWholeMatch
+        && Theirs.TotalP2 == 0 && Theirs.P2[0] == 0 && Theirs.Share[0] == 0.f);
+    FString Title, Subtitle;
+    ULDResultReport::SkillDamageHeading(Mine.bWholeMatch, Title, Subtitle);
+    TestTrue(TEXT("The final field's panel says so"), Title == TEXT("终局技能输出 · Q / W / E") && Subtitle == TEXT("终局技能伤害"));
+    ULDResultReport* Page = NewObject<ULDResultReport>();
+    Page->Present(Result, Me, Summary, nullptr);
+    ULDResultReport::FSkillDamage Shown;
+    TestTrue(TEXT("The page holds the same slots for the own and the compared seat"), Page->SkillsOf(Me, Shown) && Shown.TotalP2 == 820000
+        && Page->Compared() == Rival && Page->SkillsOf(Rival, Shown) && Shown.TotalP2 == 0);
+
+    // Nobody dealt damage on the final field (it ended before, a host stop): the whole match, labelled honestly.
+    FLDDamageSummaryView Early = Summary;
+    Early.Seats = {Seat(Me, {0, 0, 0, 0}, {1240000, 0, 0, 0}), Seat(Rival, {0, 0, 0, 0}, {0, 0, 0, 0})};
+    Mine = ULDResultReport::SkillDamageOf(Early, Result, Me);
+    TestTrue(TEXT("Without final damage the page falls back to the whole match"), Mine.bAvailable && Mine.bWholeMatch
+        && ULDResultReport::SkillDamageText(Mine.P2[0], Mine.Share[0]) == TEXT("12.4k · 100%"));
+    TestTrue(TEXT("Every seat of that page reads the whole match"), ULDResultReport::SkillDamageOf(Early, Result, Rival).bWholeMatch);
+    ULDResultReport::SkillDamageHeading(Mine.bWholeMatch, Title, Subtitle);
+    TestTrue(TEXT("The fallback is named the whole match"), Title == TEXT("整局技能输出 · Q / W / E") && Subtitle == TEXT("整局技能伤害"));
+    FLDDamageSummaryView Quiet = Summary;
+    Quiet.Seats = {Seat(Me, {0, 0, 0, 0}, {0, 0, 0, 0})};
+    TestFalse(TEXT("A match without any damage to players keeps the final field's label"),
+        ULDResultReport::SkillDamageOf(Quiet, Result, Me).bWholeMatch);
+
+    FLDResultView Other = Result;
+    Other.ResultId = FGuid(0xD7, 0, 0, 9);
+    TestFalse(TEXT("Another result's summary is not available"), ULDResultReport::SkillDamageOf(Summary, Other, Me).bAvailable);
+    FLDDamageSummaryView Bare = Summary;
+    Bare.Seats[0].SlotFinalP2.Reset();
+    Bare.Seats[0].SlotMatchP2.Reset();
+    TestFalse(TEXT("A seat without slot damage is not available, never zeros"), ULDResultReport::SkillDamageOf(Bare, Result, Me).bAvailable);
+    return true;
+}
 }
 
 #endif

@@ -66,12 +66,16 @@ LDCastLook::FHeavyMove LDCastLook::HeavyMoveOf(const FLDDemoAbilityValues& Value
     FHeavyMove Out;
     for (const FLDDemoEffectDefinition& Effect : Values.Effects)
     {
+        // 配方豁免 (PO 2026-12): only the delivery's own rows and the installed cards' count; what a completed recipe added
+        // (FLDDemoEffectDefinition::RecipeShareBp) never makes a heavy move.
+        const int64 OwnBp = 10000 - FMath::Clamp<int64>(Effect.RecipeShareBp, 0, 10000);
+        if (OwnBp <= 0) { continue; }
         switch (Effect.GetOp())
         {
         case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Swap: case ELDDemoEffectOp::Tether: Out.bControl = true; break;
         case ELDDemoEffectOp::GroundImpact: Out.bControl |= Effect.ExtraDurationMs > 0; break;
         case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Pull:
-            Out.bControl |= CommitDisplaceCm > 0. && CastCm(Effect.DistanceCm) >= CommitDisplaceCm;
+            Out.bControl |= CommitDisplaceCm > 0. && double(CastCm(Effect.DistanceCm)) * (double(OwnBp) / 10000.) >= CommitDisplaceCm;
             break;
         default: break;
         }

@@ -1624,6 +1624,9 @@ public:
     // an entity without a contender record; a contender that dealt none has an empty list.
     bool ReadResultCombat(const FGuid& Contender,struct FLDResultCombat& Out) const;
     bool DamageTotalsOf(const FGuid& Contender, TArray<FLDDamageLine>& Out) const;
+    // 终局技能输出: Contender's effective damage to other contenders by Q/W/E slot (LDDamageRecap::SkillSlotOf), on the final field
+    // and over the match, written into Seat; false like DamageTotalsOf (Seat untouched).
+    bool SlotDamageOf(const FGuid& Contender, FLDSeatDamageView& Seat) const;
     // This match's trigger count of each of Contender's cards (training excluded), by card name; false like DamageTotalsOf.
     bool CardTriggersOf(const FGuid& Contender, TArray<FLDCardTriggerRow>& Out) const;
 
@@ -2809,6 +2812,8 @@ private:
     FLDBuildLedger BuildLedger;
     // Per contender: the match total of committed damage credited to it, one row per source.
     TMap<FGuid,TArray<FLDDamageLine>> DamageTotals;
+    // Per contender: its effective damage to other contenders by Q/W/E slot, on the final field and over the match.
+    TMap<FGuid,LDDamageRecap::FSlotDamage> SkillSlotTotals;
     struct FReportCounters
     {
         int64 HitToPlayersP2=0,ReactionToPlayersP2=0;

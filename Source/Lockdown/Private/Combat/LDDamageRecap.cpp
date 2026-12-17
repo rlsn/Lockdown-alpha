@@ -1,6 +1,7 @@
 #include "Combat/LDDamageRecap.h"
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatControlRules.h"
+#include "Combat/LDCombatSourceRules.h"
 
 namespace LDDamageRecapDetail
 {
@@ -309,6 +310,76 @@ FLDSeatDamageView LDDamageRecap::SeatDamage(const FGuid& Contender, const TArray
         else { Seat.RestP2+=FMath::Max<int64>(0,SortedTotals[Index].DamageP2); }
     }
     return Seat;
+}
+
+int32 LDDamageRecap::SkillSlotOf(const FLDCombatSourceRef& Source, const FLDBuildProjectionInput& Build, const FLDDemoContentDefinitions& Content)
+{
+    const auto SkillSlot=[&Build,&Content](FName Skill) -> int32
+    {
+        if (Skill.IsNone()) { return int32(INDEX_NONE); }
+        if (const FLDLearnedActiveValue* Held=Build.Actives.FindByPredicate([Skill](const FLDLearnedActiveValue& Each) { return Each.AbilityId==Skill; }))
+        {
+            switch (Held->Entry)
+            {
+            case ELDCombatEntry::Q: return 0;
+            case ELDCombatEntry::W: return 1;
+            case ELDCombatEntry::E: return 2;
+            default: break;
+            }
+        }
+        return LDCombatSourceRules::SlotOf(Content,Skill);
+    };
+    int32 Slot=INDEX_NONE;
+    if (Source.Kind==ELDCombatSourceKind::Learned) { Slot=SkillSlot(Source.DefinitionId); }
+    else if (Source.Kind==ELDCombatSourceKind::Card && !Source.DefinitionId.IsNone())
+    {
+        for (const FLDInstalledCardValue& Installed : Build.Cards)
+        {
+            if (Installed.CardId!=Source.DefinitionId) { continue; }
+            const int32 Hosted=Installed.TargetKind==ELDCardTargetKind::Skill ? SkillSlot(Installed.Active) : INDEX_NONE;
+            // A copy off the skills, or copies on two slots: the card's damage belongs to no one slot.
+            if (Hosted==INDEX_NONE || (Slot!=INDEX_NONE && Slot!=Hosted)) { return SlotOther; }
+            Slot=Hosted;
+        }
+    }
+    return Slot>=0 && Slot<SlotOther ? Slot : SlotOther;
+}
+
+bool LDDamageRecap::AddSlotDamage(FSlotDamage& Into, int32 Slot, bool bContenderVictim, bool bFinalField, int64 HealthLostP2,
+    int64 ShieldDrainedP2)
+{
+    const int64 AmountP2=FMath::Max<int64>(0,HealthLostP2)+FMath::Max<int64>(0,ShieldDrainedP2);
+    if (!bContenderVictim || AmountP2<=0) { return false; }
+    const int32 Index=Slot>=0 && Slot<SkillSlots ? Slot : SlotOther;
+    Into.MatchP2[Index]+=AmountP2;
+    if (bFinalField) { Into.FinalP2[Index]+=AmountP2; }
+    return true;
+}
+
+void LDDamageRecap::WriteSlotDamage(const FSlotDamage& Damage, FLDSeatDamageView& Seat)
+{
+    Seat.SlotFinalP2=TArray<int64>(Damage.FinalP2,SkillSlots);
+    Seat.SlotMatchP2=TArray<int64>(Damage.MatchP2,SkillSlots);
+}
+
+bool LDDamageRecap::ValidateSlotDamage(const FLDSeatDamageView& Seat, FString& Error)
+{
+    if (Seat.SlotFinalP2.IsEmpty() && Seat.SlotMatchP2.IsEmpty()) { return true; }
+    if (!Seat.bAvailable) { Error=TEXT("A seat without a statistic carries slot damage."); return false; }
+    if (Seat.SlotFinalP2.Num()!=SkillSlots || Seat.SlotMatchP2.Num()!=SkillSlots)
+    {
+        Error=FString::Printf(TEXT("A seat's slot damage has %d and %d entries, not %d."),Seat.SlotFinalP2.Num(),Seat.SlotMatchP2.Num(),SkillSlots);
+        return false;
+    }
+    for (int32 Slot=0; Slot<SkillSlots; ++Slot)
+    {
+        if (Seat.SlotFinalP2[Slot]<0 || Seat.SlotFinalP2[Slot]>Seat.SlotMatchP2[Slot])
+        {
+            Error=FString::Printf(TEXT("A seat's slot %d damage is negative or its final field exceeds its match."),Slot);
+            return false;
+        }
+    }
+    return true;
 }
 
 bool LDDamageRecap::ValidateLines(const TArray<FLDDamageLine>& Lines, FString& Error)

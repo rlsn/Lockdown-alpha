@@ -288,7 +288,7 @@ namespace LDCombatSourceRules
     LOCKDOWN_API int64 CommitWindowMs(const FLDDemoGrammarParameters& Grammar, ELDDemoTargetMode Mode);
     // A release's terms after the commitment rule: a heavy move (LDCastLook::HeavyMoveOf over its composed values at
     // COMBAT.CommitDisplaceCm, a 王牌·E release included) winds up at least its carrier's window; an ordinary push keeps its own
-    // windup. True when the windup grew.
+    // windup, and so does a quick skill whose only control a completed recipe added (配方豁免). True when the windup grew.
     LOCKDOWN_API bool ApplyCommitWindow(const FLDDemoContentParameters& Parameters, FLDCombatActiveTerms& Terms);
     LOCKDOWN_API ELDWallSurface WallSurfaceOf(bool bCreation, bool bBlocksSight);
 

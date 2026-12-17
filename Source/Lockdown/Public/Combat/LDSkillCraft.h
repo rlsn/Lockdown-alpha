@@ -385,7 +385,8 @@ namespace LDSkillCraft
     // copies of the recipes they complete without their craft_cost momentum, health and windup (RecipeWaivers,
     // WaiveCraftCost), then the payload rows of every recipe they complete (SkillRecipes, RecipeRows; each recipe's zone rows
     // on its layer card's ground layer; a recipe row that does not merge leaves the skill as its cards and the other recipes
-    // made it), then ApplyNonAttack when Active is a 非攻击 slot (FLDAttributeProjection::NonAttackActives), then FoldOverBar (a
+    // made it; what a recipe adds is marked in FLDDemoEffectDefinition::RecipeShareBp, 配方豁免: it never makes a heavy move),
+    // then ApplyNonAttack when Active is a 非攻击 slot (FLDAttributeProjection::NonAttackActives), then FoldOverBar (a
     // cost past MOMENTUM.Max becomes cooldown). The recipes' modifier rows reach their handlers through
     // LDCombatSourceRules::CollectCardEffects.
     LOCKDOWN_API bool Compose(const FLDAttributeProjection& Projection, FName Active, const FLDCompileContent& Content,
