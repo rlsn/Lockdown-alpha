@@ -55,6 +55,14 @@
   战斗色令牌在 `LDHUDStyle.h`，直播风格令牌在 `LDBroadcastStyle.h`。
 - **只读模型**：界面只读本人投影、公开状态与显示目录；读模型按 `LDHUD::FReadModelGate` 采样，输入不变就保留上一次页面模型，绘制层每帧只做投影与提交。
   世界到屏幕的投影在一次绘制里用 `FLDWorldProjector` 读一次视图矩阵。
+- **动效**：控件进出与敲击用 `LDMotion`（`Present` / `Enter` / `Stagger` / `Pop` / `Shake`），只动渲染变换与透明度。正在离场的控件 `IsVisible()` 仍为真，
+  逻辑一律问 `LDMotion::IsShown`；交给 `LDMotion` 的控件，透明度、位移与缩放归它管，常驻的半透明写在它的内容上。没画过的控件直接到位。
+  绘制件在 `LDFxPaint.h`（扫光、爆环、切口、心跳压边、飞行光点、占位块），只用顶点色，不需要材质资产；`LDFx::Blur` 只给按住才出现的战况板。
+  战斗 HUD 的触发时刻由 `LDHudFx::FOwnWatch` 比对本人读模型得出：新一条命的第一份样本只记不播，缓慢回复不算回血，自然到期的护盾不碎。
+  悬停说明一律走 `LDWidgets::SetTip`，不用引擎默认提示框。
+- **界面大小与安全区**：`ULDControlSettings::InterfaceScale`（本地设置格式 32，旧档按 100% 迁移）写进 `UUserInterfaceSettings::ApplicationScale`。
+  超宽屏的左右留白由 `ULDHUD::ApplySafeInset` 加在贴边部件的画布位置上，不缩 HUD 根部件（满屏绘制仍铺到边）。
+- **阵亡褪色**：`ALDPlayerController::UpdateDownedView` 只改当前视角相机的 `ColorSaturation`，换相机或复活后还原。
 - **构筑页**（`ULDWorkshop`，读模型 `LDBuildRing::Build`，绘制 `LDRingPaint`）：铺满 HUD 并叠在操作条上，只在指针下有部件或手里拿着牌时接收指针，其余位置点击穿透到世界。
   推荐位置是 `LDProgression::DefaultCardTarget`；预览与装不上的原因取 `LDHUD::CraftPreview` / `InstallFitReason`，与服务器同一条 `CheckInstall`。
   选牌页关闭或被遮挡时（P3-F），工坊不跟随实时护盾变化（`FLDWorkshopStatsGate` 留住上次刷新的护盾），开页时按修订号刷新一次；关页期间待领取批次的 `CraftPreview` 不重算（`LDBuildRing::FInputs::bSkipBatchPreview`，开页必重建），开着时只有护盾变化也只刷新牌面文字、沿用上次的装得上判断。
@@ -124,7 +132,7 @@
   Review1-B 世界反馈：F3 黑箱被扛着时地面不画箱体（`ALDAirdropMarker::EscortCrateShown`，仅掉地时立着），Phase 5A 起改背在扛箱者看得见的身体上（约 52 cm 小箱，迷雾外不画，见[特效手册](VFX.md)「目标道具」）；终局徽章落地时悬浮旋转发光、被持有时背在持章者身上，交章点与卸货口立闸机 / 收银台、迷你旗立旗、快递柜与冷区肥柜立柜体、擂台围一圈横幅围栏，都是纯表现，规则与世界标牌不变；街口 15 s 预告烟柱除小地图外，纯客户端 `ALDGameState::SyncHotspotSmoke` 在 `[SmokeFromT, SmokeUntilT)`（`LDCapture::HotspotSmokeLive`）于热点坐标复用 `LDGroundRing::Glow` 画琥珀色环与升腾粒子（`ALDHotspotSmokeMarker`，半径取热区半径），环上再叠三层现有 `ReturnState` 上升烟丝（地面到 +420 cm，约 5 m 高），不看小地图也能在街口望见。冻结的 6 个页面未改。
   休整弹簧假人（只属于本人）：本人技能命中时在其原位画 `TURF.DeliveryRadiusCm` 虚线圈（复用终局圈标记），出圈变绿实线并播 `UIGain`「叮」与「叮！推出交章圈」，没出圈提示推出距离；数据走所有者视图 `FLDOwnerPacingView::RestDummy`，视野事实带 `bRestDummy`（视野协议 47）。
   世界目标、终局条和地图共用 `LDTerms` 字标（旗、擂、喷、章、交、箱、卸）。小地图悬停先看阻断反馈、再看当前目标，同级取最近、同距取最后画的；不改变点击与预警。交章拦截与恢复继续由 `FTurfDefense` 按本人位置及公开读条判定。
-  小地图事件提示（`LDMinimapPing`，War3 式收拢提示）：公开对局视图里的公开争夺事件被揭示或变状态时（F1 双旗预告 / 开放、F2 擂台预告 / 开放、F3 卸货口预告 / 开放与黑箱出现、外卖与天降横财预告 / 落地、冷区肥柜刷新、画饼老板出场、新上热搜、终局徽章铸出 / 掉落），在该点画 2.4 s 提示：3 波 × 0.8 s，外圈从约 42 px 收向中心约 6 px、越收越粗，按事件色（金 / 青 / 橙 / 红）着色，外压深色描边、内叠高对比白芯，收拢时白芯闪亮，中心点闪烁；同时最多 6 个，超出先去最早。只读公开视图（SC-06）：画饼老板只在它出场的第一个公开巡逻点提示，不跟身体；本人私有与迷雾内的事一律不提示。每局第一次观察只记录不补放；取代原来目标圈预告 / 开放时向外扩的两道闪圈。
+  小地图事件提示（`LDMinimapPing`，War3 式收拢提示）：公开对局视图里的公开争夺事件被揭示或变状态时（F1 双旗预告 / 开放、F2 擂台预告 / 开放、F3 卸货口预告 / 开放与黑箱出现、外卖与天降横财预告 / 落地、冷区肥柜刷新、画饼老板出场、新上热搜、热点标出积分第一的人、热点发出炸弹、终局徽章铸出 / 掉落），在该点画 2.4 s 提示：3 波 × 0.8 s，外圈从约 42 px 收向中心约 6 px、越收越粗，按事件色（金 / 青 / 橙 / 红）着色，外压深色描边、内叠高对比白芯，收拢时白芯闪亮，中心点闪烁；同时最多 6 个，超出先去最早。只读公开视图（SC-06）：画饼老板只在它出场的第一个公开巡逻点提示，不跟身体；本人私有与迷雾内的事一律不提示。每局第一次观察只记录不补放；取代原来目标圈预告 / 开放时向外扩的两道闪圈。
 - **席位身份**：HUD 各处的席位牌都经 `LDBroadcastPaint::SeatPlate` 画成席位色框里的头像（`LDUIBackgrounds::AvatarAsset`，
   由 `Scripts/MakeLobbySeats.py --avatars` 从席位立绘裁出，经 `ImportDemoArt.ps1 -Mode ImportUI` 导入），右下角叠一枚席位色小签写席位号（头像相同也分得清，AI 席写「AI」）；小地图标记太小，只画席位色。小地图上悬停任一标记（地盘、营地及其剩余血量或已清空、巡逻点、外卖、小旗/擂台、快递柜、挂牌、委托、徽章、交章点、复活点、选手与自己）在它上方出一枚小名牌（`LDMinimap::HoveredMark` 取最近的那个）。
   头顶标签（`LDWorldLabels`）只给本帧 `FLDWorldView` 里的单位画：选手左侧是 `DrawLevelBadge` 的等级六边形，名字常驻并按血条块宽度截断，
