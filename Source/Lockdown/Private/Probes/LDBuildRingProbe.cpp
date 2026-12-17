@@ -333,7 +333,15 @@ public:
                     if(Now-At>=9.+Step*.8&&Dev(*PC,ELDDevTestOp::GrantCard,1,FName(HoverCards[Step]))){++Step;}
                     return true;
                 }
-                if(Now-At<9.+Step*.8+.8){return true;}
+                // 护身 beside the sample's 重击 on Q completes 重甲 for the recipe captures.
+                if(Step==UE_ARRAY_COUNT(HoverCards))
+                {
+                    if(Now-At<9.+Step*.8){return true;}
+                    ELDGrowthReason Refused=ELDGrowthReason::None;
+                    if(PC->SubmitDevTest(ELDDevTestOp::InstallCard,0,Refused,TEXT("build_guard"),0,0)!=0){++Step;}
+                    return true;
+                }
+                if(Now-At<9.+Step*.8+1.2){return true;}
             }
             Open(*PC,true);
             Stage=13;Step=0;Shot=0;Due=Now+1.;

@@ -44,7 +44,7 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 | 动作化构筑牌（Phase 2E） | 随 `ELDObservedBodyHitFx::Card*` 特效（`LDAudioFeel::CardFxVoiceOf`）：碰瓷 / 打回去 `SelfParry` 升调金属架势；铁头功、护身气浪、一群人一起挨降调 `HitFinisher`（越多人越低沉）；回春 `UIGain`、碎裂 `SelfShieldBreak`；揍人续命降调 `UIGain`；补一脚升调 `SwingLight`；手感火热 `SelfDealtCrit`；连珠炮 `HitElectric` 每发音高递升 ×0.12（机枪递升）；吨位碾压降调 `HitBasic`；再给我来一下 `UIClick`；脑子转得快高调 `HitElectric`。复用现有录音，只改音高与增益；未实机试听 |
 | 脚步 | 可见身体奔跑时按跑步片段的步频（片段长度 × 跑速 / 2 一步），冲刺、击退、定身与倒地不响 |
 | 命中 | 受击身体的已结算命中（`SetHitReaction` → `PendingImpacts`）；攻击者确认是本人回执 `LastDealtAtMs`。都由服务器结算，从不预测 |
-| 反应 / 击杀 | `SetReaction`；击杀只有公开击杀播报（`KillNotice`）：任何人被击杀，全场不分位置都响同一个声音，本人击杀与本人阵亡没有另外的声音 |
+| 反应 / 击杀 | `SetReaction`；击杀只有公开击杀播报（`KillNotice`）：任何人被击杀，全场不分位置都响同一个声音；本人击杀另有 `SelfKill`，连杀时每次升 3 个半音、最多一个八度；本人阵亡没有另外的声音。本人生命低于 30% 时播放与屏幕压边同拍的 `LowHealthHeart`，期间环境声压到 35% |
 | 冻 / 馊命中、他人冲刺、硬控、野怪 | 冻与馊命中取匹配施法的主元素（`LDAudioFeel::ImpactCue`）；他人冲刺在 `UpdateDash` 起步，本人冲刺仍由回执；定身、眩晕与野怪激怒、回家随公开状态开始，与元素状态同样一次一响；野怪倒地在 `PlayFall` |
 | 地面状态 | 新铺下的（`bFresh`）响开始声；离开视野时最后样本剩余不超过 `ExpiryWindowMs` 的算自然消散，响结束声；走出视野的不响 |
 | 治疗与护盾 | 世界反馈数字呈现时（`LDWorldFeedback::CueOf`）；他人治疗随延迟姿态在其位置空间化。他人护盾出现响 `ShieldGain`；可见身体身上有护盾时循环 `ShieldLoop`（本人 2D，他人跟随身体） |
