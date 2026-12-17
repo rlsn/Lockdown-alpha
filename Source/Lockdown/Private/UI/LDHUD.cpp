@@ -955,7 +955,8 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 // The hotspot's icon before its full name (collapsed while its texture is missing: the name alone then).
                 DailyBadgeIcon=WidgetTree->ConstructWidget<UImage>();DailyBadgeIcon->SetVisibility(ESlateVisibility::Collapsed);
                 DailyBadgeIcon->SetDesiredSizeOverride(FVector2D(30,30));
-                auto* BadgeIconAt=Row->AddChildToHorizontalBox(DailyBadgeIcon);BadgeIconAt->SetVerticalAlignment(VAlign_Center);BadgeIconAt->SetPadding(FMargin(0,0,8,0));
+                // A square 30 px box: the icon's 128 px brush never widens the slab row (it squashed to a 128 x 30 strip).
+                auto* BadgeIconAt=Row->AddChildToHorizontalBox(Fixed(DailyBadgeIcon,30.f,30.f));BadgeIconAt->SetVerticalAlignment(VAlign_Center);BadgeIconAt->SetPadding(FMargin(0,0,8,0));
                 DailyBadgeGlyph=Words(TEXT(""),22.f,LDAstra::Linen,true);
                 Row->AddChildToHorizontalBox(DailyBadgeGlyph)->SetVerticalAlignment(VAlign_Center);
                 DailyBadgeClock=Figure(TEXT(""),24.f,LDAstra::Gold);DailyBadgeClock->SetVisibility(ESlateVisibility::Collapsed);
@@ -2891,6 +2892,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             // need a hover nobody makes.
             HudSetText(DailyBadgeGlyph,LDTerms::DailyName(Badged));
             LDUIIcons::Apply(DailyBadgeIcon,LDUIIcons::DailyIcon(Badged),6.f);
+            // The square box follows its icon: no empty gap before the name while the texture is missing.
+            if(UWidget* IconBox=DailyBadgeIcon->GetParent()){IconBox->SetVisibility(DailyBadgeIcon->GetVisibility()==ESlateVisibility::Collapsed
+                ?ESlateVisibility::Collapsed:ESlateVisibility::SelfHitTestInvisible);}
             if(DailyBadge){DailyBadge->SetToolTipText(FText::FromString(BadgeTip));}
         }
         {

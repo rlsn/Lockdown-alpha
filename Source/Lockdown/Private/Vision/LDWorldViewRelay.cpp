@@ -22,6 +22,7 @@
 #include "Character/LDBodyPuppet.h"
 #include "Character/LDFlightTrailComponent.h"
 #include "Vision/LDTetherRope.h"
+#include "Vision/LDThrownProps.h"
 #include "Character/LDCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Framework/LDPlayerController.h"
@@ -536,6 +537,12 @@ ALDObservedEntityProxy::ALDObservedEntityProxy()
     RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
     Body = CreateDefaultSubobject<ULDHumanoidVisualComponent>(TEXT("ObservedBody"));
     Body->SetupAttachment(RootComponent);
+    RestDummy = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ObservedRestDummy"));
+    RestDummy->SetupAttachment(RootComponent);
+    RestDummy->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    RestDummy->SetGenerateOverlapEvents(false);
+    RestDummy->SetCanEverAffectNavigation(false);
+    RestDummy->SetVisibility(false);
     Blocker = CreateDefaultSubobject<UCapsuleComponent>(TEXT("BodyBlocker"));
     Blocker->SetupAttachment(RootComponent);
     Blocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -610,12 +617,16 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
     Body->SetCampBody(bCamp);
     // Contenders wear their stable roster-slot tint; camp NPCs have their own look and never a contender colour.
     const uint16 NextLook = bCamp ? uint16(0x100 | Unit.CreatureId) : uint16(Unit.Presentation);
-    if (Look != NextLook)
+    const bool bNewLook = Look != NextLook;
+    if (bNewLook)
     {
         Look = NextLook;
         if (bCamp) { Body->ApplyMonsterLook(Unit.CreatureId, Unit.LookVariant); }
         else { Body->ApplyPalette(Unit.Presentation); }
     }
+    // A new look rebuilds the body's parts, which the stand-in hides again.
+    const bool bDummy = bCamp && Unit.bRestDummy;
+    if (bNewLook || bDummy != bRestDummy) { ShowRestDummy(bDummy); }
     if (!bCamp) { Body->SetGrowPct((Unit.AuthorizedFieldMask & LDObservation::Level) ? Unit.GrowPct : 0); }
     // Body height comes from the art catalog's mesh transform (Combat's visual); the proxy never rescales it.
 }
@@ -660,9 +671,11 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
                 Points[Pose.Reached].At - EventAge);
         }
         if (Reached.RecentHitAgePlusOneMs)
-        { Body->SetHitReaction(LDObservedPresentation::HitAgeSeconds(Reached.RecentHitAgePlusOneMs,
-            AtServerSec-Points[Pose.Reached].At), Reached.HitLook, Reached.HitFlags, Reached.RecentHitId,
-            FMath::RoundToInt64(Points[Pose.Reached].At * 1000.0) - (Reached.RecentHitAgePlusOneMs - 1)); }
+        {
+            const float HitAge = LDObservedPresentation::HitAgeSeconds(Reached.RecentHitAgePlusOneMs, AtServerSec-Points[Pose.Reached].At);
+            if (Body->SetHitReaction(HitAge, Reached.HitLook, Reached.HitFlags, Reached.RecentHitId,
+                FMath::RoundToInt64(Points[Pose.Reached].At * 1000.0) - (Reached.RecentHitAgePlusOneMs - 1))) { NoteRestDummyHit(HitAge); }
+        }
         ShownAt = Points[Pose.Reached].At;
     }
     // One point before the reached one stays: SampleBody's velocity at the reached point reads the segment into it.
@@ -673,10 +686,70 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
     }
     ShownVelocity = Pose.Velocity.GetClampedToMaxSize(1000.0);
     Body->Animate(ShownVelocity, Delta);
+    PresentRestDummy();
+}
+
+namespace LDRestDummyDetail
+{
+    constexpr const TCHAR* PropId = TEXT("p5a_rest_dummy");
+    // A hit rocks the dummy on its base: RockDegrees at first, ringing at RockHz and dying away within RockSeconds.
+    constexpr double RockDegrees = 6., RockHz = 3.5, RockSeconds = .6;
+    float RockPitch(double AgeSeconds)
+    {
+        if (!(AgeSeconds >= 0.) || AgeSeconds >= RockSeconds) { return 0.f; }
+        const double Fade = 1. - AgeSeconds / RockSeconds;
+        return float(RockDegrees * Fade * Fade * FMath::Sin(2. * UE_DOUBLE_PI * RockHz * AgeSeconds));
+    }
+}
+
+void ALDObservedEntityProxy::ShowRestDummy(bool bDummy)
+{
+    bRestDummy = bDummy;
+    RestDummyHitAt = -1.;
+    const FLDArtResolved* Art = bDummy ? ULDArtSubsystem::Get(this) : nullptr;
+    const FLDArtProp* Prop = Art ? Art->FindProp(LDRestDummyDetail::PropId) : nullptr;
+    if (bDummy && (!Prop || !Prop->Mesh))
+    {
+        static bool bLogged = false;
+        if (!bLogged)
+        {
+            bLogged = true;
+            UE_LOG(LogLDContent, Display, TEXT("LD_REST_DUMMY_PROP_MISSING %s is not in the art catalog; rest dummies keep their camp body."),
+                LDRestDummyDetail::PropId);
+        }
+    }
+    if (!Prop || !Prop->Mesh)
+    {
+        Body->SetStandIn(nullptr);
+        RestDummy->SetVisibility(false);
+        RestDummy->SetStaticMesh(nullptr);
+        return;
+    }
+    RestDummy->SetStaticMesh(Prop->Mesh);
+    RestDummy->EmptyOverrideMaterials();
+    RestDummy->SetRelativeRotation(FRotator::ZeroRotator);
+    RestDummy->SetVisibility(true);
+    Body->SetStandIn(RestDummy);
+}
+
+void ALDObservedEntityProxy::NoteRestDummyHit(float AgeSeconds)
+{
+    if (const UWorld* World = GetWorld(); World && Body->HasStandIn()) { RestDummyHitAt = World->GetTimeSeconds() - AgeSeconds; }
+}
+
+void ALDObservedEntityProxy::PresentRestDummy()
+{
+    const UWorld* World = GetWorld();
+    if (RestDummyHitAt < 0. || !World || !Body->HasStandIn()) { return; }
+    const double Age = World->GetTimeSeconds() - RestDummyHitAt;
+    if (Age >= LDRestDummyDetail::RockSeconds) { RestDummyHitAt = -1.; }
+    RestDummy->SetRelativeRotation(FRotator(LDRestDummyDetail::RockPitch(Age), 0.f, 0.f));
 }
 
 void ALDObservedEntityProxy::PlayDeathFall() const
 {
+    // A rest dummy's falling copy would be its hidden camp body; the dummy just goes.
+    if (IsValid(Body) && Body->HasStandIn()) { return; }
     if (IsValid(Body) && Body->PaletteSlot() == MAX_uint8 && !ALDBodyPuppet::SpawnFall(*Body))
     {
         UE_LOG(LogLDWorld, Warning, TEXT("LD_OBSERVATION_DEATH_FALL_UNAVAILABLE The observed death is shown without a falling body."));
@@ -685,7 +758,8 @@ void ALDObservedEntityProxy::PlayDeathFall() const
 
 void ALDObservedEntityProxy::LeaveSilhouette() const
 {
-    if (bPlaced && IsValid(Body) && !IsHidden()) { Body->LeaveFogSilhouette(ShownVelocity); }
+    // The fog silhouette is the body's pose; a rest dummy's would be its hidden camp body.
+    if (bPlaced && IsValid(Body) && !IsHidden() && !Body->HasStandIn()) { Body->LeaveFogSilhouette(ShownVelocity); }
 }
 
 bool ALDObservedEntityProxy::PresentImmediateHit(float AgeSeconds, ELDObservedHitLook HitLook, uint8 HitFlags,
@@ -693,7 +767,7 @@ bool ALDObservedEntityProxy::PresentImmediateHit(float AgeSeconds, ELDObservedHi
 {
     if (bPlaced && IsValid(Body) && !IsHidden())
     {
-        Body->SetHitReaction(AgeSeconds, HitLook, HitFlags, HitId, HitAtMs);
+        if (Body->SetHitReaction(AgeSeconds, HitLook, HitFlags, HitId, HitAtMs)) { NoteRestDummyHit(AgeSeconds); }
         return true;
     }
     return false;
@@ -1001,6 +1075,27 @@ void ALDObservedGroundProxy::Present(double AtServerSec)
     for (int32 Index = 0; Index < Keep; ++Index) { Rim->AddInstance(SegmentTransform(RimPoints[Index], RimPoints[Index + 1], 5.)); }
 }
 
+namespace LDThrownPropDetail
+{
+    // The catalog's thrown prop for a flight (LDThrownProps::PropOf); null without one, which is logged once per prop and
+    // keeps the flight's plain look.
+    const FLDArtProp* Find(const UObject& Context, ELDObservedProjectileLook Look, uint8 Elements)
+    {
+        const TCHAR* Id = LDThrownProps::PropOf(Look, Elements);
+        if (!Id) { return nullptr; }
+        const FLDArtResolved* Art = ULDArtSubsystem::Get(&Context);
+        const FLDArtProp* Prop = Art ? Art->FindProp(Id) : nullptr;
+        if (Prop && Prop->Mesh) { return Prop; }
+        static TSet<FString> Logged;
+        if (!Logged.Contains(Id))
+        {
+            Logged.Add(Id);
+            UE_LOG(LogLDContent, Display, TEXT("LD_THROWN_PROP_MISSING %s is not in the art catalog; its flights keep their plain look."), Id);
+        }
+        return nullptr;
+    }
+}
+
 ALDObservedProjectileProxy::ALDObservedProjectileProxy()
 {
     bReplicates = false;
@@ -1162,6 +1257,15 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     if (Flyer) { Chalk->SetRelativeLocation(FVector(0,0,-3)); Chalk->SetRelativeRotation(FRotator(0,20,0)); }
     if (bCone) { Chalk->SetRelativeLocation(FVector(Effect.RadiusCm*.35,0,100)); }
     if (bArea) { Chalk->SetRelativeLocation(FVector(0,0,7)); }
+    // Phase 5A: a thrown flight whose catalog prop exists draws it in its own materials at its own size along the heading.
+    if (const FLDArtProp* Thrown=bFlight ? LDThrownPropDetail::Find(*this,Effect.Look,Effect.Elements) : nullptr)
+    {
+        Chalk->SetStaticMesh(Thrown->Mesh);
+        Chalk->EmptyOverrideMaterials();
+        Chalk->SetRelativeLocation(FVector::ZeroVector);
+        Chalk->SetRelativeRotation(FRotator::ZeroRotator);
+        Chalk->SetRelativeScale3D(FVector::OneVector);
+    }
     Shape->ClearInstances();
     Skirt->ClearInstances();
     const auto Piece=[&](const FVector& At,const FRotator& Turn,const FVector& Scale)

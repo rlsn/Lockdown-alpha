@@ -21,6 +21,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Framework/LDDemoEntry.h"
+#include "Framework/LDGameState.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -34,6 +35,7 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "UI/LDControlSettings.h"
 #include "Vision/LDWorldViewRelay.h"
+#include "World/LDObjectiveProps.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -286,14 +288,14 @@ void ULDHumanoidVisualComponent::OnVisibilityChanged()
 {
     Super::OnVisibilityChanged();
     if (!GetVisibleFlag()) { ClearImpacts(); }
-    if (!GetVisibleFlag()) { Basketball->SetHiddenInGame(true); }
+    if (!GetVisibleFlag()) { Basketball->SetHiddenInGame(true); HideCarried(); }
 }
 
 void ULDHumanoidVisualComponent::OnHiddenInGameChanged()
 {
     Super::OnHiddenInGameChanged();
     if (bHiddenInGame) { ClearImpacts(); }
-    if (bHiddenInGame) { Basketball->SetHiddenInGame(true); }
+    if (bHiddenInGame) { Basketball->SetHiddenInGame(true); HideCarried(); }
 }
 
 void ULDHumanoidVisualComponent::ClearImpacts()
@@ -350,6 +352,102 @@ bool ULDHumanoidVisualComponent::LocksLocalObserver() const
         if (Relay->ReadPresentedBody(Unit.Handle, Unit.ObservationEpoch) == this) { return LDCastLook::LocksObserver(*Frame, Unit.Handle); }
     }
     return false;
+}
+
+bool ULDHumanoidVisualComponent::IsCarriedShown() const
+{
+    return IsValid(CarriedProp) && !CarriedProp->bHiddenInGame && CarriedProp->GetStaticMesh() != nullptr;
+}
+
+void ULDHumanoidVisualComponent::HideCarried()
+{
+    if (IsValid(CarriedProp)) { CarriedProp->SetHiddenInGame(true); }
+}
+
+void ULDHumanoidVisualComponent::UpdateCarried()
+{
+    using LDObjectiveProps::ECarried;
+    ECarried Item = ECarried::None;
+    bool bOwn = false, bPresented = false;
+    const UWorld* World = GetWorld();
+    const ALDPlayerController* PC = World && Art && !bCampBody ? Cast<ALDPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    const ALDGameState* State = PC ? World->GetGameState<ALDGameState>() : nullptr;
+    const FLDPublicMatchView* Public = State ? &State->PublicMatch : nullptr;
+    // Nothing to wear unless someone carries a public objective now.
+    const bool bAnyCarried = Public && (Public->Emblems.ContainsByPredicate([](const FLDEmblemView& Emblem) { return Emblem.Carrier.IsValid(); })
+        || Public->Objectives.ContainsByPredicate([](const FLDObjectiveView& Goal) { return Goal.Kind == ELDObjectiveKind::Escort && Goal.Carrier.IsValid(); }));
+    if (bAnyCarried)
+    {
+        const FLDOwnerState& Own = PC->OwnerState;
+        FGuid Contender;
+        if (PC->GetPawn() && PC->GetPawn() == GetOwner())
+        {
+            bOwn = Own.Match != 0 && Own.Match == Public->Generation;
+            Contender = Own.ContenderId;
+        }
+        else if (Cast<ALDObservedEntityProxy>(GetOwner()))
+        {
+            // SC-06: only a body the relay presents now from the observer's current frame of this match (the frame the world layer
+            // reads); its contender's identity comes from that frame, never from a body the observer does not see.
+            const ALDWorldViewRelay* Relay = PC->LocalView();
+            const FLDObservedFrameRead Read = Relay ? Relay->ReadObservedFrame() : FLDObservedFrameRead();
+            const FLDWorldView* Frame = Read.Frame && Read.Status == ELDObservedViewStatus::Current && Read.Frame->MatchGeneration == Own.Match
+                && Read.Frame->ObserverLife == Own.Life && Read.Frame->MatchGeneration == Public->Generation ? Read.Frame : nullptr;
+            for (int32 Index = 0; Frame && Index < Frame->Units.Num(); ++Index)
+            {
+                const FLDObservedUnitView& Unit = Frame->Units[Index];
+                if (Unit.Kind != ELDObservedUnitKind::Contender || Relay->ReadPresentedBody(Unit.Handle, Unit.ObservationEpoch) != this) { continue; }
+                bPresented = true;
+                Contender = Unit.ContenderId;
+                break;
+            }
+        }
+        if (bOwn || bPresented) { Item = LDObjectiveProps::CarriedBy(*Public, Contender); }
+    }
+    const AActor* Owner = GetOwner();
+    const bool bShown = FallAt < 0 && Owner && !Owner->IsHidden() && IsVisible() && !bHiddenInGame && Mesh && Mesh->IsVisible() && !Mesh->bHiddenInGame;
+    if (!LDObjectiveProps::WearsCarried(Item, bOwn, bPresented, bShown))
+    {
+        HideCarried();
+        CarriedShown = uint8(ECarried::None);
+        return;
+    }
+    if (CarriedShown != uint8(Item) || CarriedMountedFor != Art || CarriedMountedHeight != Art->HeightCm)
+    {
+        CarriedShown = uint8(Item);
+        CarriedMountedFor = Art;
+        CarriedMountedHeight = Art->HeightCm;
+        const bool bEmblem = Item == ECarried::Emblem;
+        UStaticMesh* CarriedMesh = LDObjectiveProps::FindMesh(*this, bEmblem ? LDObjectiveProps::EmblemSpraycan : LDObjectiveProps::EscortCase,
+            bEmblem ? TEXT("the carried emblem (the carrier's public marker only)") : TEXT("the carried black box (the carrier's public marker only)"));
+        if (!CarriedMesh)
+        {
+            if (IsValid(CarriedProp)) { CarriedProp->SetStaticMesh(nullptr); }
+            HideCarried();
+            return;
+        }
+        if (!IsValid(CarriedProp))
+        {
+            UObject* Outer = Owner ? static_cast<UObject*>(const_cast<AActor*>(Owner)) : static_cast<UObject*>(this);
+            CarriedProp = NewObject<UStaticMeshComponent>(Outer, NAME_None, RF_Transient);
+            LDObjectiveProps::MakePresentationOnly(*CarriedProp);
+            LDHumanoidVisualDetail::KeepOutOfSceneLighting(*CarriedProp);
+            CarriedProp->bIsEditorOnly = IsEditorOnly();
+            CarriedProp->SetHiddenInGame(true);
+            CarriedProp->SetupAttachment(Mesh);
+            CarriedProp->RegisterComponent();
+        }
+        LDObjectiveProps::Dress(*CarriedProp, CarriedMesh);
+        // Mounted for the base body in the pivot space and carried by the body mesh, so it follows the shown facing, lean and
+        // growth (SetGrowPct scales the mesh about the feet).
+        const FTransform Mount = LDObjectiveProps::BackMount(Item, CarriedMesh->GetBoundingBox(), HalfHeight, Art->HeightCm);
+        CarriedProp->SetRelativeTransform(Mount.GetRelativeTransform(Art->MeshTransform));
+        LDObjectiveProps::SetGlow(*CarriedProp, FLinearColor::Black);
+    }
+    if (!IsValid(CarriedProp) || !CarriedProp->GetStaticMesh()) { return; }
+    // The carried emblem keeps a softer breath of its gold; the box shows its own paint.
+    if (Item == ECarried::Emblem) { LDObjectiveProps::SetGlow(*CarriedProp, LDObjectiveProps::EmblemGlow(Clock) * .45f); }
+    CarriedProp->SetHiddenInGame(false);
 }
 
 void ULDHumanoidVisualComponent::UpdateCharge(float EffectScale)
@@ -1496,7 +1594,51 @@ float ULDHumanoidVisualComponent::LieSeconds() const
 void ULDHumanoidVisualComponent::SetFlash(const FLinearColor& Emissive)
 {
     for (UMaterialInstanceDynamic* Paint : Paints) { Paint->SetVectorParameterValue(ULDArtCatalog::FlashParameter, Emissive); }
+    for (UMaterialInstanceDynamic* Paint : StandInPaints) { if (Paint) { Paint->SetVectorParameterValue(ULDArtCatalog::FlashParameter, Emissive); } }
 }
+
+// ---- Phase 5A rest dummy stand-in (ALDObservedEntityProxy); kept apart from the look and worn-part code ----
+void ULDHumanoidVisualComponent::SetStandIn(UStaticMeshComponent* InStandIn)
+{
+    if (!InStandIn && !StandIn) { return; }
+    const bool bDrawBody = InStandIn == nullptr;
+    TArray<UMeshComponent*, TInlineAllocator<8>> Drawn;
+    Drawn.Add(Mesh.Get());
+    Drawn.Add(Basketball.Get());
+    for (UMeshComponent* Part : Worn) { Drawn.Add(Part); }
+    for (UMeshComponent* Part : Drawn)
+    {
+        if (!Part) { continue; }
+        const int32 Saved = StandInShadows.IndexOfByPredicate([Part](const TPair<TWeakObjectPtr<UMeshComponent>, bool>& Row)
+            { return Row.Key.Get() == Part; });
+        if (bDrawBody)
+        {
+            if (Saved != INDEX_NONE) { Part->SetCastShadow(StandInShadows[Saved].Value); }
+        }
+        else if (Saved == INDEX_NONE)
+        {
+            StandInShadows.Emplace(Part, Part->CastShadow != 0);
+            Part->SetCastShadow(false);
+        }
+        // Rendering only: visibility and hidden flags stay, so picking, impacts and the ball's pose keep working.
+        Part->SetRenderInMainPass(bDrawBody);
+        Part->SetRenderInDepthPass(bDrawBody);
+    }
+    if (bDrawBody) { StandInShadows.Reset(); }
+    StandIn = InStandIn;
+    StandInPaints.Reset();
+    if (!StandIn) { return; }
+    StandIn->AttachToComponent(Pivot, FAttachmentTransformRules::KeepRelativeTransform);
+    StandIn->SetRelativeLocation(FVector(0, 0, -HalfHeight));
+    for (int32 Index = 0; Index < StandIn->GetNumMaterials(); ++Index)
+    {
+        UMaterialInstanceDynamic* Paint = StandIn->CreateDynamicMaterialInstance(Index);
+        if (!Paint) { continue; }
+        Paint->SetVectorParameterValue(ULDArtCatalog::FlashParameter, FLinearColor::Black);
+        StandInPaints.Add(Paint);
+    }
+}
+// ---- end Phase 5A rest dummy stand-in ----
 
 void ULDHumanoidVisualComponent::PlayClip(bool bFalling, float Speed)
 {
@@ -1562,7 +1704,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     using namespace LDHumanoidVisualDetail;
     Clock += FMath::Max(Delta, 0.f);
     PickingFrame = MAX_uint64;
-    if (!Art) { return; }
+    if (!Art) { HideCarried(); return; }
     const bool bFalling = FallAt >= 0;
     LDBodyMotion::FLife Life;
     if (bFalling) { Life = LDBodyMotion::Fall(float(Clock - FallAt), LieSeconds()); }
@@ -1630,6 +1772,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     UpdateRelease(EffectScale);
     UpdateDash(Velocity, bFalling, EffectScale);
     UpdateSound();
+    UpdateCarried();
 
     // The release spark follows the casting hand.
     const FTransform& Space = Pivot->GetComponentTransform();

@@ -273,6 +273,17 @@ private:
     FVector ShownVelocity = FVector::ZeroVector;
     uint16 Look = MAX_uint16;
     bool bPlaced = false;
+    // Phase 5A 休整弹簧假人: a rest dummy (FLDObservedUnitView::bRestDummy) draws the catalog's wooden dummy prop in place of
+    // its camp body (ULDHumanoidVisualComponent::SetStandIn), flashing with the body's hit flash and rocking on its base
+    // after a hit; without the prop the camp body shows as before. Presentation only: the authority body, its collision,
+    // the push-out ring and picking are unchanged.
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> RestDummy;
+    bool bRestDummy = false;
+    // World time of the last hit the dummy rocks from (negative for none).
+    double RestDummyHitAt = -1.;
+    void ShowRestDummy(bool bDummy);
+    void NoteRestDummyHit(float AgeSeconds);
+    void PresentRestDummy();
 };
 
 // Client-only presentation of one visible skill effect. Only a bag or a wall collides, and only on a remote client (its

@@ -16,7 +16,8 @@ class UStaticMeshComponent;
 // with (a contested gate or objective lays the warm-gold double track over its circle; a boost pad is no circle but the street's
 // air-pressure guide plate SM_LD_SpeedPad lying along its road and slope, its teal chevrons and gold fins breathing, with a low
 // DashWake air flow along it; a teal chevron decal over a gold under-stroke stands in while the plate is not imported) unless
-// SetGrammar names another.
+// SetGrammar names another. Phase 5A: a delivery gate, the open F3 dock and a mini flag also stand their catalog prop on the circle
+// (EFixture, LDObjectiveProps).
 // It is never replicated and has no collision, navigation, sight or height effect; the authority judges every circle from
 // the same approved parameters.
 UCLASS(NotPlaceable, Transient)
@@ -54,6 +55,13 @@ public:
     double GetSafeRadius() const { return SafeRadius; }
     bool IsPreviewShown() const;
     bool IsPresentationOnly() const;
+    // Phase 5A (LDObjectiveProps): the objective's standing prop on this circle, read from the public match by the circle's centre:
+    // a delivery gate's turnstile and the open F3 dock's counter on its edge facing the centre (the gate towards the turf, the dock
+    // towards the box's start), lit while a delivery read runs or is held; an F1 mini flag's banner inside its circle in the seat
+    // tint of whoever sprays it (neutral when nobody does). None for any other circle, or while its prop is not in the catalog.
+    enum class EFixture : uint8 { None, Gate, Dock, Flag };
+    EFixture GetFixture() const { return Fixture; }
+    bool IsFixtureShown() const;
 private:
     // Re-lays Ring at RadiusCm when it changed by at least a centimetre; false (ring hidden) when it cannot be drawn.
     static bool Relay(UInstancedStaticMeshComponent* Ring, double RadiusCm, double& InOutLaidCm);
@@ -92,6 +100,16 @@ private:
     void HideRunway();
     // Lays the plate when its mesh and paints are there; false (the decal stands in) otherwise.
     bool ShowPlate(double RadiusCm, bool bRelay, float EffectScale);
+    // Phase 5A: stands, lights and tints the fixture for the circle of RadiusCm (hidden for none).
+    void ShowFixture(double RadiusCm);
+    void HideFixture();
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Prop;
+    EFixture Fixture = EFixture::None;
+    FBox PropBounds = FBox(ForceInit);
+    double PropLaidCm = 0;
+    FVector PropToward = FVector::ZeroVector;
+    FLinearColor PropGlow = FLinearColor(-1.f, -1.f, -1.f, -1.f);
+    FLinearColor PropTint = FLinearColor(-1.f, -1.f, -1.f, -1.f);
     FVector Centre = FVector::ZeroVector;
     FLinearColor SafeTint = FLinearColor::Transparent;
     // The tint Build painted the circle in: its glow's colour (ShowSafeTint repaints only the line).

@@ -7,7 +7,9 @@
 #include "Region/LDMapRegistry.h"
 #include "World/LDAirdrop.h"
 #include "World/LDArenaFenceMarker.h"
+#include "World/LDEmblemMarker.h"
 #include "World/LDHotspotSmokeMarker.h"
+#include "World/LDLockerMarker.h"
 #include "Framework/LDPlayerController.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
@@ -56,6 +58,60 @@ void ALDGameState::OnRep_PublicMatch()
     SyncEscortMarker();
     SyncArenaFence();
     SyncHotspotSmoke();
+    SyncEmblemMarker();
+    SyncLockerMarker();
+}
+
+void ALDGameState::SyncEmblemMarker()
+{
+    UWorld* World=GetWorld();
+    const FLDEmblemView* Lying=PublicMatch.Emblems.FindByPredicate([](const FLDEmblemView& Emblem){return Emblem.Serial!=0&&!Emblem.Carrier.IsValid();});
+    const bool bShow=Lying&&World&&ShowsWorldEvents();
+    ALDEmblemMarker* Marker=EmblemMarker.Get();
+    if (Marker&&(!bShow||Marker->GetGeneration()!=PublicMatch.Generation||Marker->GetSerial()!=Lying->Serial))
+    {
+        Marker->Destroy();
+        EmblemMarker.Reset();
+        Marker=nullptr;
+    }
+    if (!bShow) { return; }
+    if (Marker) { Marker->MoveTo(Lying->PositionCm); return; }
+    // Without the catalog's emblem the world label's emblem stays the only look; tried once per match.
+    if (EmblemMarkerFailedGeneration==PublicMatch.Generation) { return; }
+    FString Error;
+    FActorSpawnParameters Spawn;
+    Spawn.ObjectFlags|=RF_Transient;
+    Marker=World->SpawnActor<ALDEmblemMarker>(Spawn);
+    if (!Marker||!Marker->Build(Lying->PositionCm,PublicMatch.Generation,Lying->Serial,Error))
+    {
+        if (Marker) { Marker->Destroy(); }
+        EmblemMarkerFailedGeneration=PublicMatch.Generation;
+        UE_LOG(LogLDMatch,Display,TEXT("LD_EMBLEM_PROP_UNAVAILABLE generation=%u %s"),PublicMatch.Generation,*Error);
+        return;
+    }
+    EmblemMarker=Marker;
+}
+
+void ALDGameState::SyncLockerMarker()
+{
+    UWorld* World=GetWorld();
+    ALDLockerMarker* Marker=LockerMarker.Get();
+    if (!World||!ShowsWorldEvents())
+    {
+        if (Marker) { Marker->Destroy(); LockerMarker.Reset(); }
+        return;
+    }
+    if (!Marker)
+    {
+        if (PublicMatch.Lockers.IsEmpty()) { return; }
+        FActorSpawnParameters Spawn;
+        Spawn.ObjectFlags|=RF_Transient;
+        Marker=World->SpawnActor<ALDLockerMarker>(Spawn);
+        if (!Marker) { return; }
+        LockerMarker=Marker;
+    }
+    const ALDCaptureMarker* Flagpole=CaptureMarker.Get();
+    Marker->Sync(PublicMatch,Flagpole?Flagpole->GetCenter():FVector::ZeroVector);
 }
 
 void ALDGameState::SyncHotspotSmoke()

@@ -12,6 +12,8 @@
 #include "Combat/LDCombatEvaluationTypes.h"
 #include "Development/LDDemoContentIds.h"
 #include "Vision/LDViewTypes.h"
+#include "Vision/LDThrownProps.h"
+#include "Vision/LDTetherRope.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -786,6 +788,109 @@ bool FLDImpactFxRuntimeLabelLayersTest::RunTest(const FString&)
         && LabelLayers[0] == FSoftObjectPath(TEXT("/Game/Gunsmith_VFX_Pack/VFX/Global_Gun_VFX/NS_Blood_Hit1.NS_Blood_Hit1")));
     ULDImpactFxSubsystem::RuntimeLabelLayers(TEXT("特效_不存在的标签"), LabelLayers);
     TestTrue(TEXT("An unknown label has no layers"), LabelLayers.IsEmpty());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDThrownPropLookTest, "Lockdown.Rules.DemoBodyMotion.ThrownProps",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDThrownPropLookTest::RunTest(const FString& Parameters)
+{
+    using ELook = ELDObservedProjectileLook;
+    const UEnum* Looks = StaticEnum<ELook>();
+    if (!TestNotNull(TEXT("The projectile look enum is reflected"), Looks)) { return true; }
+    // Phase 5A contract: the prop each thrown flight shows by its main element (ELDDemoElement 0..5).
+    const TCHAR* const ChalkByElement[] = {LDThrownProps::Chalk, LDThrownProps::Thermos, LDThrownProps::Boba, LDThrownProps::Stool,
+        LDThrownProps::Boba, LDThrownProps::Sock};
+    TSet<FString> Used;
+    int32 Checked = 0, Wrong = 0;
+    for (int32 Entry = 0; Entry < Looks->NumEnums() - 1; ++Entry)
+    {
+        const ELook Look = static_cast<ELook>(Looks->GetValueByIndex(Entry));
+        const bool bSock = Look == ELook::Sock || Look == ELook::SockReturn;
+        const bool bChalk = Look == ELook::Chalk || Look == ELook::ChalkReturn;
+        for (int32 Packed = 0; Packed <= MAX_uint8; ++Packed)
+        {
+            if (!LDObservation::IsElementsByte(uint8(Packed))) { continue; }
+            const TCHAR* Prop = LDThrownProps::PropOf(Look, uint8(Packed));
+            const TCHAR* Expected = bSock ? LDThrownProps::Sock : bChalk ? ChalkByElement[LDObservation::MainElementOf(uint8(Packed))] : nullptr;
+            ++Checked;
+            if ((Prop == nullptr) != (Expected == nullptr) || (Prop && FCString::Strcmp(Prop, Expected) != 0))
+            {
+                if (++Wrong <= 3) { AddError(FString::Printf(TEXT("Look %s with elements %d shows %s"), *Looks->GetNameStringByIndex(Entry), Packed, Prop ? Prop : TEXT("nothing"))); }
+            }
+            if (Prop) { Used.Add(Prop); }
+        }
+    }
+    TestTrue(TEXT("Every look with every legal element byte was checked"), Checked > 0 && Wrong == 0);
+    TestEqual(TEXT("Every contract thrown prop is shown by some flight"), Used.Num(), 5);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTetherTapeTilingTest, "Lockdown.Rules.DemoBodyMotion.TetherTapeTiling",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDTetherTapeTilingTest::RunTest(const FString& Parameters)
+{
+    constexpr double Piece = 100.;
+    // A piece's two ends in world space for a mesh whose length is centred at CentreX on its X axis.
+    const auto Ends = [Piece](const FTransform& Each, double CentreX, FVector& Start, FVector& Finish)
+    {
+        Start = Each.TransformPosition(FVector(CentreX - Piece * .5, 0, 0));
+        Finish = Each.TransformPosition(FVector(CentreX + Piece * .5, 0, 0));
+    };
+    int32 Cases = 0, Wrong = 0;
+    const auto Fail = [&](const FString& What) { if (++Wrong <= 3) { AddError(What); } };
+    for (double Apart = 60.; Apart <= 1500.; Apart += 35.)
+    {
+        for (const double Slack : {1., 1.25, 2.})
+        {
+            ++Cases;
+            const FVector A(120, -40, 75), B = A + FVector(Apart * .8, Apart * .6, 0);
+            const double Length = Apart * Slack;
+            const double Arc = LDTetherRope::ArcCm(A, B, Length);
+            const int32 Count = LDTetherRope::TapePieces(Arc, Piece);
+            LDTetherRope::FShape Centred, FromZero;
+            LDTetherRope::TapeLayout(A, B, Length, Piece, 0., Centred);
+            LDTetherRope::TapeLayout(A, B, Length, Piece, 50., FromZero);
+            const FString Case = FString::Printf(TEXT("apart %.0f cm, slack %.2f"), Apart, Slack);
+            if (Centred.Segments.Num() != Count || FromZero.Segments.Num() != Count || Count < 1)
+            { Fail(Case + TEXT(": the piece count is not the arc over the piece length")); continue; }
+            if (Count < LDTetherRope::MaxTapePieces && FMath::Abs(Count * Piece - Arc) > Piece * .5 + .01)
+            { Fail(Case + TEXT(": the pieces do not cover the arc within half a piece")); }
+            const bool bStraight = Slack == 1.;
+            FVector PreviousEnd = FVector::ZeroVector, PreviousWay = FVector::ZeroVector;
+            for (int32 Index = 0; Index < Count; ++Index)
+            {
+                const FTransform& Each = Centred.Segments[Index];
+                FVector Start, Finish, OtherStart, OtherFinish;
+                Ends(Each, 0., Start, Finish);
+                Ends(FromZero.Segments[Index], 50., OtherStart, OtherFinish);
+                if (!Each.GetScale3D().Equals(FVector::OneVector, 1.e-6)) { Fail(Case + TEXT(": a piece is stretched")); }
+                if (!Start.Equals(OtherStart, .01) || !Finish.Equals(OtherFinish, .01)) { Fail(Case + TEXT(": the pivot convention moves the tape")); }
+                // Straight, the pieces meet end to end; hanging, each overlaps the last at its bend and never opens a gap.
+                if (Index > 0 && (bStraight ? !Start.Equals(PreviousEnd, .01) : FVector::DotProduct(Start - PreviousEnd, PreviousWay) > .01))
+                { Fail(Case + TEXT(": consecutive pieces leave a gap")); }
+                if (Each.GetRotation().GetUpVector().Z <= 0. || FMath::Abs(Each.GetRotation().GetRightVector().Z) > 1.e-6)
+                { Fail(Case + TEXT(": a piece's face does not look up with its width level")); }
+                PreviousEnd = Finish;
+                PreviousWay = Each.GetRotation().GetForwardVector();
+            }
+            FVector First, Unused;
+            Ends(Centred.Segments[0], 0., First, Unused);
+            if (bStraight && Count < LDTetherRope::MaxTapePieces
+                && (FVector::Dist(First, A) > Piece * .25 + .01 || FVector::Dist(PreviousEnd, B) > Piece * .25 + .01))
+            { Fail(Case + TEXT(": the run is not centred within a quarter piece of each end")); }
+        }
+    }
+    TestTrue(TEXT("Tape pieces keep one print repeat per piece at every distance and slack"), Cases > 0 && Wrong == 0);
+    TestEqual(TEXT("A very long rope stops at the piece cap"), LDTetherRope::TapePieces(1.e6, Piece), LDTetherRope::MaxTapePieces);
+    TestEqual(TEXT("A short rope still shows one piece"), LDTetherRope::TapePieces(20., Piece), 1);
+    LDTetherRope::FShape None;
+    LDTetherRope::TapeLayout(FVector::ZeroVector, FVector(.5, 0, 0), 300., Piece, 0., None);
+    TestTrue(TEXT("Ends closer than a centimetre draw nothing"), None.Segments.IsEmpty());
+    LDTetherRope::TapeLayout(FVector::ZeroVector, FVector(300, 0, 0), 300., 0., 0., None);
+    TestTrue(TEXT("A tape without length draws nothing"), None.Segments.IsEmpty());
     return true;
 }
 

@@ -14,6 +14,8 @@
 
 正式关卡 `L_Demo` 在 UE 编辑器中直接编辑保存：普通静态网格体、装饰、材质和灯光保存即可 Play，碰撞、地面与视线直接读取当前关卡原生物理体。地图的美术就是作者自己的 Actor：美术目录 `DA_ArtCatalog` 的装饰索引只收带 `LDSceneVisual` 标签的可视网格体（`ImportDemoArt.ps1 -Mode Import` 从保存地图读取），当前地图没有这类网格体，索引为空。`Scripts\SyncDemoMap.ps1` 将保存地图中的 `LDSceneAnchor:<id>` 布局点投影进 `SourceData\World\demo_world.json`。
 
+美术目录的道具（`art_assets.json` 的 `props`，`FLDArtResolved::FindProp(id)` 查找）由 `ImportDemoArt.ps1 -Mode Import` 或只重导道具的 `-Mode ImportProps` 从 `SourceData\Art` 的 glTF 导入 `/Game/Lockdown/Art/Props/<id>/`，网格以 glTF 的米为单位、导入后即真实厘米尺寸。Phase 5A 的 15 个道具（`p5a_*`，空投 `dressing.airdrop_prop` 为 `p5a_airdrop_bag`）来自 Sketchfab CC BY 模型：原件原样在 `Content\ThirdParty\CCBY\SketchfabP5A\`，由无界面 Blender 脚本 `SourceData\ThirdParty\Blender\p5a_props.py` 确定性处理（去背景、去商标、减面、定尺寸与原点：地面道具底面中心在原点、正面朝 +X，投掷物中心在原点、长轴沿 +X；旗帜布面是可按队伍染色的独立材质槽 `BannerCloth`）后写到 `SourceData\Art\SketchfabP5A\`，修改记录见该包 `CREDITS.md`。同一脚本处理两个 NoAI 模型（篮球、警戒带）进本机素材库，导入 `/Game/ThirdParty/Fab/_Adapted/P5A/`，规则见[第三方素材](THIRD_PARTY_ASSETS.md)。改动脚本后重跑它，再更新 `art_assets.json` 里对应文件的哈希并重导道具。
+
 | 位置 | 角色 |
 | --- | --- |
 | `docs` | 人和 AI 阅读的产品与技术说明，不作为构建输入 |

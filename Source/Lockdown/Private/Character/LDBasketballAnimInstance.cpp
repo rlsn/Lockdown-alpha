@@ -1,4 +1,5 @@
 #include "Character/LDBasketballAnimInstance.h"
+#include "Art/LDLocalArt.h"
 #include "Character/LDActionMotion.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Animation/AnimInstanceProxy.h"
@@ -80,6 +81,21 @@ void ULDBasketballAnimInstance::DestroyAnimInstanceProxy(FAnimInstanceProxy* Pro
 void ULDBasketballAnimInstance::Bind(ULDBasketballMotionSet* InMotion,UStaticMeshComponent* InBall,const FVector& InMeshForward)
 {
     Motion=InMotion;Ball=InBall;MeshForward=InMeshForward;SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+    // Phase 5A: the local store's basketball, with its own materials, replaces the imported sphere at the calibrated radius
+    // (BallRadiusCm, 24 cm across). A checkout without it keeps the sphere and material the body bound.
+    if(Motion&&Ball)
+    {
+        if(UStaticMesh* Local=LDLocalArt::LoadMesh(LDLocalArt::BasketballMesh,TEXT("the basketball (imported sphere)")))
+        {
+            const float Radius=Local->GetBoundingBox().GetExtent().GetMax();
+            if(Radius>1.f)
+            {
+                Ball->SetStaticMesh(Local);
+                Ball->EmptyOverrideMaterials();
+                Ball->SetWorldScale3D(FVector(Motion->BallRadiusCm/Radius));
+            }
+        }
+    }
     if(Motion&&!Motion->Idle.IsEmpty()){BaseSequence=Motion->Idle[0].Animation;}
     if (Motion && !Motion->Run.IsEmpty())
     {

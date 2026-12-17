@@ -332,6 +332,50 @@ bool FLDArtCatalogAssetTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDArtPhase5APropsTest, "Lockdown.Rules.ArtPhase5AProps", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDArtPhase5APropsTest::RunTest(const FString& Parameters)
+{
+    const ULDArtCatalog* Catalog = ArtLoadCatalog(*this);
+    FLDArtResolved Art;
+    FString Error;
+    if (!Catalog || !TestTrue(TEXT("The Demo art catalog resolves"), Catalog->Resolve(Art, Error))) { return false; }
+    // The approved display size of each Phase 5A prop (SourceData/ThirdParty/Blender/p5a_props.py): one measured extent in cm
+    // (X, Y, Z or the largest), and whether it stands bottom-centred on its origin or is a projectile centred on it.
+    enum class EExtent : uint8 { X, Y, Z, Max };
+    struct FWant { const TCHAR* Id; EExtent Extent; double Cm; bool bGround; };
+    const FWant Wants[] = {
+        {TEXT("p5a_emblem_spraycan"), EExtent::Z, 48., true}, {TEXT("p5a_gate_turnstile"), EExtent::Z, 105.6, true},
+        {TEXT("p5a_airdrop_bag"), EExtent::Y, 80., true}, {TEXT("p5a_locker_smart"), EExtent::Z, 210., true},
+        {TEXT("p5a_cold_locker"), EExtent::Z, 155., true}, {TEXT("p5a_escort_case"), EExtent::Y, 88., true},
+        {TEXT("p5a_escort_dock"), EExtent::Z, 105., true}, {TEXT("p5a_miniflag_banner"), EExtent::Z, 250., true},
+        {TEXT("p5a_arena_fence"), EExtent::X, 240., true}, {TEXT("p5a_rest_dummy"), EExtent::Z, 175., true},
+        {TEXT("p5a_thrown_sock"), EExtent::X, 42., false}, {TEXT("p5a_thrown_thermos"), EExtent::Max, 48., false},
+        {TEXT("p5a_thrown_boba"), EExtent::Max, 36., false}, {TEXT("p5a_thrown_stool"), EExtent::Max, 50., false},
+        {TEXT("p5a_thrown_chalk"), EExtent::X, 30., false},
+    };
+    for (const FWant& Want : Wants)
+    {
+        const FLDArtProp* Prop = Art.FindProp(Want.Id);
+        if (!TestTrue(FString::Printf(TEXT("%s is a catalog prop with a mesh"), Want.Id), Prop && Prop->Mesh)) { continue; }
+        TestTrue(FString::Printf(TEXT("%s lives in its prop folder"), Want.Id),
+            Prop->Mesh->GetPathName().StartsWith(FString(ArtRoot) + TEXT("Props/") + Want.Id + TEXT("/")));
+        const FBox Box = Prop->Mesh->GetBoundingBox();
+        const FVector Size = Box.GetSize();
+        const double Have = Want.Extent == EExtent::X ? Size.X : Want.Extent == EExtent::Y ? Size.Y : Want.Extent == EExtent::Z ? Size.Z : Size.GetMax();
+        TestTrue(FString::Printf(TEXT("%s measures %.1f cm, approved %.1f cm"), Want.Id, Have, Want.Cm), FMath::Abs(Have - Want.Cm) <= .02 * Want.Cm);
+        const FVector Centre = Box.GetCenter();
+        TestTrue(FString::Printf(TEXT("%s is %s on its origin (box %s)"), Want.Id, Want.bGround ? TEXT("bottom-centred") : TEXT("centred"), *Box.ToString()),
+            FMath::Abs(Centre.X) < 1. && FMath::Abs(Centre.Y) < 1. && FMath::Abs(Want.bGround ? Box.Min.Z : Centre.Z) < 1.);
+    }
+    TestTrue(TEXT("The airdrop stands as the Phase 5A delivery bag"), Art.AirdropCrate && Art.AirdropCrate->Id == TEXT("p5a_airdrop_bag"));
+    const FLDArtProp* Fence = Art.FindProp(TEXT("p5a_arena_fence"));
+    TestTrue(TEXT("The arena fence segment is 115 cm tall"), Fence && Fence->Mesh && FMath::Abs(Fence->Mesh->GetBoundingBox().GetSize().Z - 115.) <= 2.3);
+    const FLDArtProp* Banner = Art.FindProp(TEXT("p5a_miniflag_banner"));
+    TestTrue(TEXT("The mini-flag banner has its tintable BannerCloth slot"), Banner && Banner->Mesh
+        && Banner->Mesh->GetStaticMaterials().ContainsByPredicate([](const FStaticMaterial& Slot) { return Slot.ImportedMaterialSlotName == TEXT("BannerCloth"); }));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDArtDecorationTest, "Lockdown.Rules.ArtDecorations", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDArtDecorationTest::RunTest(const FString& Parameters)
 {

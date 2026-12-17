@@ -68,6 +68,13 @@ private:
     FTimerHandle HotspotSmokeTimer;
     TWeakObjectPtr<ALDAirdropMarker> EscortMarker;
     uint32 EscortMarkerFailedGeneration = 0;
+    // Phase 5A (client presentation only): the final's emblem prop hovering where it lies (ALDEmblemMarker; a carried one is worn
+    // by its carrier's shown body), and the public lockers' smart / cold locker props (ALDLockerMarker).
+    void SyncEmblemMarker();
+    TWeakObjectPtr<class ALDEmblemMarker> EmblemMarker;
+    uint32 EmblemMarkerFailedGeneration = 0;
+    void SyncLockerMarker();
+    TWeakObjectPtr<class ALDLockerMarker> LockerMarker;
     FLDLobbyView LatestDemoLobby;
     FLDDemoClockView LatestDemoClock;
     FLDPublicMatchView LatestPublicMatch;

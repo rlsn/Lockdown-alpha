@@ -1,5 +1,6 @@
 #include "World/LDAirdropMarker.h"
 #include "World/LDCaptureMarker.h"
+#include "World/LDObjectiveProps.h"
 #include "Art/LDArtSubsystem.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -19,6 +20,7 @@ ALDAirdropMarker::ALDAirdropMarker()
 bool ALDAirdropMarker::Build(const FLDAirdropView& View, double RadiusCm, uint32 InGeneration, FString& Error)
 {
     // #97: the landed crate is the catalog's crate prop with its own art materials; without the catalog no crate is drawn.
+    // Phase 5A 天降外卖: the takeaway bag (LDObjectiveProps::AirdropBag) when the catalog has it, else that crate.
     const FLDArtResolved* Art = ULDArtSubsystem::Get(this);
     if (!InGeneration || !View.Serial || View.Phase == ELDAirdropPhase::None || View.PositionCm.ContainsNaN()
         || !Crate || !Art || !Art->AirdropCrate || !Art->AirdropCrate->Mesh || !LDGroundRing::Lay(Ring, RadiusCm))
@@ -30,10 +32,21 @@ bool ALDAirdropMarker::Build(const FLDAirdropView& View, double RadiusCm, uint32
     if (!LDGroundRing::Paint(*this, *Ring, NewRing, Error)) { return false; }
     RingPaint = NewRing;
     RingPaint->SetVectorParameterValue(TEXT("Tint"), Color());
-    Crate->SetStaticMesh(Art->AirdropCrate->Mesh);
+    UStaticMesh* Mesh = Art->AirdropCrate->Mesh;
+    FTransform Placement = Art->AirdropTransform;
+    // The catalog's airdrop prop already is the bag: its own footprint transform. Otherwise the bag stands on its footprint centre.
+    if (Art->AirdropCrate->Id != LDObjectiveProps::AirdropBag)
+    {
+        if (UStaticMesh* Bag = LDObjectiveProps::FindMesh(*this, LDObjectiveProps::AirdropBag, TEXT("the landed airdrop (crate)")))
+        {
+            Mesh = Bag;
+            Placement = LDObjectiveProps::OnFootprint(Bag->GetBoundingBox(), FTransform::Identity);
+        }
+    }
+    Crate->SetStaticMesh(Mesh);
     Crate->EmptyOverrideMaterials();
     Crate->ClearInstances();
-    Crate->AddInstance(Art->AirdropTransform);
+    Crate->AddInstance(Placement);
     Center = View.PositionCm;
     Radius = RadiusCm;
     Generation = InGeneration;
@@ -65,10 +78,18 @@ bool ALDAirdropMarker::BuildEscort(const FVector& BoxCm, double RadiusCm, uint32
     if (!LDGroundRing::Paint(*this, *Ring, NewRing, Error)) { return false; }
     RingPaint = NewRing;
     RingPaint->SetVectorParameterValue(TEXT("Tint"), EscortColor());
-    Crate->SetStaticMesh(Art->AirdropCrate->Mesh);
+    // Phase 5A: the black box is the catalog's escort case on its footprint centre; without it the airdrop crate stands in.
+    UStaticMesh* Mesh = Art->AirdropCrate->Mesh;
+    FTransform Placement = Art->AirdropTransform;
+    if (UStaticMesh* Case = LDObjectiveProps::FindMesh(*this, LDObjectiveProps::EscortCase, TEXT("the black box on the ground (airdrop crate)")))
+    {
+        Mesh = Case;
+        Placement = LDObjectiveProps::OnFootprint(Case->GetBoundingBox(), FTransform::Identity);
+    }
+    Crate->SetStaticMesh(Mesh);
     Crate->EmptyOverrideMaterials();
     Crate->ClearInstances();
-    Crate->AddInstance(Art->AirdropTransform);
+    Crate->AddInstance(Placement);
     Center = BoxCm;
     Radius = RadiusCm;
     Generation = InGeneration;

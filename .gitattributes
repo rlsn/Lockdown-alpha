@@ -20,6 +20,10 @@
 /SourceData/Animation/**/*.glb filter=lfs diff=lfs merge=lfs -text
 /SourceData/Art/**/*.bin filter=lfs diff=lfs merge=lfs -text
 /SourceData/Art/**/*.png filter=lfs diff=lfs merge=lfs -text
+# Art: the Phase 5A Sketchfab props' base-colour images (SourceData/ThirdParty/Blender/p5a_props.py) and the CC-BY
+# glTF originals they are made from.
+/SourceData/Art/SketchfabP5A/*.jpg filter=lfs diff=lfs merge=lfs -text
+/Content/ThirdParty/CCBY/**/*.glb filter=lfs diff=lfs merge=lfs -text
 # UI: full-screen background images supplied by the project owner.
 /SourceData/UI/*.png filter=lfs diff=lfs merge=lfs -text
 # UI: skill, passive, attribute, opening and status icons generated for this project (#85).

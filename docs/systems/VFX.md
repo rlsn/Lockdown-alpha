@@ -179,5 +179,29 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
   导流板未导入时由一张贴花顶替（`MI_Vfx_Decal_Simple_Circle4` 父材质 `M_Vfx_Decal_Simple` + `T_Vfx_Mark_Arrow01` 双人字，青色箭头压在略大、向后错开的金色底纹上），两者都不碰撞、不影响导航与投影；
   落座规则见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)。FFA 回春见上条；
   ④ 声呐脉冲环由界面层 `LDWorldLabels` 绘制（本批未改），目标是冷蓝白 #93C5FD、1.5 px 单线、扫过即散、不铺地，见[视野与界面手册](VISION_AND_UI.md)。全部未实机验证画面。- 前摇与释放层由 `LDSliceVfx::CastLayers` 合成，层数有上限；他人看到的前摇与本人完全相同，只减装饰层。
+- **目标道具**（Phase 5A，`LDObjectiveProps`，美术目录 `FLDArtResolved::FindProp` 的成品道具，按真实厘米 1:1、底面中心为原点；`OnFootprint` 兜底把不在底面中心的模型摆回足迹中心）：
+  全部纯表现——不碰撞、不重叠、不影响导航、不投影、不收贴花，只读公开视图摆放；某件道具不在目录里时保留它之前的外观，并按道具各记一次 `LD_OBJECTIVE_PROP_MISSING`（Display 级），规则与半径一概不变。
+  ① 终局徽章 `p5a_emblem_spraycan`：无人持有时由 `ALDEmblemMarker`（`ALDGameState::SyncEmblemMarker`）在公开落点上方悬浮 38 cm、上下浮动 7 cm、每秒转 55°，`Flash` 金色呼吸发光（`EmblemHover` / `EmblemGlow`）；
+  被持有时改由持章者的身体（`ULDHumanoidVisualComponent::IsCarriedShown`）背在身后（最长边 34 cm、斜挂 18°，金光减半），F3 黑箱 `p5a_escort_case` 同样背成约 52 cm 的小箱（`BackMount`：薄边贴背、离身体中线 15 cm、跟随身体朝向、前倾与体型）。
+  只有本机观察者已经看得见的身体才背：本人身体，或本机视野中继在当前观察帧里正呈现的选手代理（`LDObjectiveProps::WearsCarried`，SC-06）；迷雾外、未呈现、倒地木偶都不画，持有者是谁只读公开视图。
+  ② 交章点 `p5a_gate_turnstile` 与 F3 卸货口 `p5a_escort_dock`：`ALDShowdownRingMarker` 按圈心认出交章门或已开放的卸货口，在圈边朝圈心立一台（`EdgeFacingCentre`；交章门立在朝喷涂圈一侧，卸货口立在朝黑箱起点一侧，高度贴可走地面）；
+  读条进行中门体 `Flash` 快速鼓动（交章金、卸货口绿），被别人在圈里压住时慢闪危险红（`GateRead` / `DockRead` / `ReadGlow`）；终局只有一个交章门时才亮，因为读条不公开门号；开放的卸货口平时留一层淡绿灯。
+  ③ F1 迷你旗 `p5a_miniflag_banner` 立在旗圈中心，名字含 cloth / banner / tint 的材质槽染成当前独占喷涂者（没有则为胜者）的席位色，无人时为中性米白（`FlagTint`）；模型没有这类槽时改用该色的淡 `Flash`。
+  ④ 天降外卖：目录的空投道具已是 `p5a_airdrop_bag` 时直接用它的足迹变换，否则找到外卖袋就把它摆在落点足迹中心，都没有时仍是原木箱；F3 黑箱落地时为 `p5a_escort_case`，缺失时退回空投木箱。
+  ⑤ 快递柜：`ALDLockerMarker`（`ALDGameState::SyncLockerMarker`）在每个公开在场的快递柜位置立 `p5a_locker_smart`（正面朝旗杆），冷区肥柜为 `p5a_cold_locker`（缺失时用普通柜体加更亮的冰蓝灯代替，仍和普通柜分得清）；
+  未开时门灯常亮（普通柜橙、冷区柜冰蓝），有人在开时快速闪；在关闭时刻前离开公开视图的柜子判为已被打开（`LockerOpened`），留在原地压暗到一半、歪 7° 下沉 1.5 cm，直到本段野外结束；到点消失的直接撤掉。
+  ⑥ F2 擂台围栏 `p5a_arena_fence`：`ALDArenaFenceMarker` 用约 240 cm 一段的横幅围栏首尾相接围满批准半径（`FenceSegments`：每段是圆上相邻两点的弦，段数 `ceil(2πR/240)` 且不少于 6，段长不超过模型），接缝处留亮色小帽；
+  预告期是 26 cm 矮桩，开打时 0.6 s 升到满高；缺道具时仍是原来的 32 根立柱加两道横栏。全部未实机验证画面。
 - **素材包系统**作为一层播放：`ULDImpactFxSubsystem::PlayPack(LDSliceVfx::EPack, …)`，路径表 `LDSliceVfx::PackPath`；只改整体缩放、公开的 User 参数与按名字关闭发射器（`PackMutedEmitters`），
   缺失时记一次 `LD_PACK_FX missing` 并跳过。按路径加载的素材不会被引用带进打包：新增 `EPack` 时把它的目录加进 `Config/DefaultGame.ini` 的 `DirectoriesToAlwaysCook`。
+- **Phase 5A 道具外观**（纯表现，权威身体、碰撞、视野与投射物合法性 SC-06 不变；缺任何一件都记一次日志并保持原外观）：
+  ① 投掷物：`LDThrownProps::PropOf` 按外观与主元素选目录道具（`FLDArtResolved::FindProp`）——袜子（含回收）与腐蚀元素的粉笔投掷用 `p5a_thrown_sock`，火用 `p5a_thrown_thermos`，水 / 冰用 `p5a_thrown_boba`，
+  电用 `p5a_thrown_stool`，其余粉笔（含回收）用 `p5a_thrown_chalk`；道具以原点为中心、+X 朝飞行方向，按目录尺寸、自带材质画在 `ObservedChalk` 上，尾迹与爆点不变；
+  目录缺件时仍是原圆柱 / 外卖盒。观察协议对粉笔投掷没有公开“重型物理投掷”标记，凳子只由电元素触发；原圆柱不旋转，道具也只沿朝向、不自转。
+  ② 休整弹簧假人：观察单位带 `bRestDummy` 时，`ALDObservedEntityProxy` 把 `p5a_rest_dummy`（底部居中）挂在身体内枢轴的脚下（`ULDHumanoidVisualComponent::SetStandIn`），
+  原怪物身体、穿戴件与球只停止渲染，仍负责姿态、拾取、标记与命中特效；假人材质跟着身体受击闪光，受击后绕底座摆动 0.6 s（6°、3.5 Hz，待验收）；推出圈由界面层照旧绘制。
+  假人倒下不留怪物尸体、离开视野不留怪物剪影（元素状态的边光壳仍按隐藏身体的姿态生成，未处理）。
+  ③ 篮球与栓绳用本机 NoAI 素材（只按软路径与名称加载，见[第三方素材](THIRD_PARTY_ASSETS.md) §2，`LDLocalArt`）：`ULDBasketballAnimInstance::Bind` 在有 `SM_P5A_Basketball` 时换下导入时绑定的引擎球体，
+  去掉覆盖材质、按标定半径 `BallRadiusCm`（12 cm）缩放；连体婴栓绳在有 `SM_P5A_CautionTape` 时改画警戒带：每段严格取网格自身沿 X 的长度、不拉伸，段数为弧长除以段长取整
+  （`LDTetherRope::TapePieces`，1–32 段），整串居中，两端最多差四分之一段、落在髋部身体内；带面朝上、宽度水平。警戒带用自带材质，不再有麻绳的粗细与颜色绷紧提示，只保留垂度。
+  缺本机素材时分别保留球体与三股圆柱麻绳。全部未实机验证画面，外观由用户验收。

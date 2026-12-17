@@ -143,6 +143,18 @@ public:
     // relay's current frame (the same frame the world layer's ground ink reads) lists its handle (LDCastLook::LocksObserver).
     // False for the own body, without a current frame, or when this body is not the frame's presented unit.
     bool LocksLocalObserver() const;
+    // Phase 5A: the public objective this body's contender carries (the final's emblem, the F3 black box; LDObjectiveProps::
+    // CarriedBy) is worn on its back, only while the local observer sees this body: the own body, or one the local relay presents
+    // from its current frame (LDObjectiveProps::WearsCarried). Never on a fall puppet, an unpresented body or through fog.
+    bool IsCarriedShown() const;
+    // ---- Phase 5A rest dummy stand-in (ALDObservedEntityProxy); kept apart from the look and worn-part code ----
+    // Draws InStandIn (a static mesh the caller owns) in place of this body: the skeletal body, its worn parts and its ball
+    // stop rendering but keep posing, picking and anchoring every marker and effect; the stand-in hangs from the inner pivot
+    // at the feet (so it appears, lunges and sinks with the body) and its materials take the body's hit flash. Call it again
+    // after a new look; null draws the body again.
+    void SetStandIn(UStaticMeshComponent* InStandIn);
+    bool HasStandIn() const { return StandIn != nullptr; }
+    // ---- end Phase 5A rest dummy stand-in ----
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FLDPresentedModelPickingTest;
@@ -201,6 +213,14 @@ private:
     double ImmuneShellAt = -1;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ImmuneBase;
     void UpdateImmuneStance(bool bShow, const FVector& Feet, float EffectScale);
+    // Phase 5A (IsCarriedShown): the carried item's prop on Mesh (made on first use), what it shows (LDObjectiveProps::ECarried)
+    // and the body look it was mounted for.
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> CarriedProp;
+    uint8 CarriedShown = 0;
+    const FLDArtCharacter* CarriedMountedFor = nullptr;
+    float CarriedMountedHeight = 0.f;
+    void UpdateCarried();
+    void HideCarried();
     UPROPERTY() TObjectPtr<UNiagaraComponent> DashTrail;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ChargeEffect;
     double ChargeEffectOnset = -1.;
@@ -301,4 +321,10 @@ private:
     mutable TSharedPtr<const LDModelPicking::FSkinnedModel> PickingModel;
     mutable LDModelPicking::FSkinnedPose PickingPose;
     mutable uint64 PickingFrame = MAX_uint64;
+    // ---- Phase 5A rest dummy stand-in (SetStandIn) ----
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> StandIn;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> StandInPaints;
+    // The shadow setting of each part the stand-in stopped drawing, restored when the body draws again.
+    TArray<TPair<TWeakObjectPtr<UMeshComponent>, bool>> StandInShadows;
+    // ---- end Phase 5A rest dummy stand-in ----
 };

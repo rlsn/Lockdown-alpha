@@ -1,5 +1,7 @@
 #include "World/LDShowdownRingMarker.h"
 #include "World/LDCaptureMarker.h"
+#include "World/LDObjectiveProps.h"
+#include "Art/LDArtCatalog.h"
 #include "Character/LDHitVfx.h"
 #include "Character/LDImpactFx.h"
 #include "Core/LDLog.h"
@@ -7,6 +9,8 @@
 #include "Engine/World.h"
 #include "Framework/LDGameState.h"
 #include "NiagaraComponent.h"
+#include "Region/LDMapRegistry.h"
+#include "UI/LDBroadcastStyle.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -54,6 +58,11 @@ ALDShowdownRingMarker::ALDShowdownRingMarker()
     Plate->SetCastShadow(false);
     Plate->SetReceivesDecals(false);
     Plate->SetVisibility(false);
+    Prop = LDObjectiveProps::CreateFixture(*this, TEXT("Fixture"));
+    Prop->SetupAttachment(Safe);
+    Prop->SetUsingAbsoluteLocation(true);
+    Prop->SetUsingAbsoluteRotation(true);
+    Prop->SetUsingAbsoluteScale(true);
 }
 
 bool ALDShowdownRingMarker::Build(const FVector& CentreCm, uint32 InGeneration, uint32 InKey, const FLinearColor& Tint, FString& Error)
@@ -88,6 +97,7 @@ bool ALDShowdownRingMarker::Build(const FVector& CentreCm, uint32 InGeneration, 
     Preview->SetVisibility(false);
     if (Base) { Base->ClearInstances(); Base->SetVisibility(false); }
     HideRunway();
+    HideFixture();
     Error.Reset();
     return true;
 }
@@ -112,6 +122,7 @@ void ALDShowdownRingMarker::Show(double SafeRadiusCm, bool bPreview, double Prev
     SafeRadius = SafeRadiusCm;
     if (Grammar == LDGroundRing::EGrammar::Runway)
     {
+        HideFixture();
         ShowRunway(SafeRadiusCm);
         return;
     }
@@ -135,6 +146,127 @@ void ALDShowdownRingMarker::Show(double SafeRadiusCm, bool bPreview, double Prev
         for (const FTransform& Track : Tracks) { Base->AddInstance(Track); }
     }
     if (Base) { Base->SetVisibility(bBase && LaidBaseCm > 0); }
+    ShowFixture(Safe->IsVisible() ? SafeRadiusCm : Preview->IsVisible() ? PreviewRadiusCm : 0.);
+}
+
+void ALDShowdownRingMarker::HideFixture()
+{
+    if (Prop) { Prop->SetVisibility(false); }
+    Fixture = EFixture::None;
+    PropLaidCm = 0;
+    PropGlow = PropTint = FLinearColor(-1.f, -1.f, -1.f, -1.f);
+}
+
+void ALDShowdownRingMarker::ShowFixture(double RadiusCm)
+{
+    UWorld* World = GetWorld();
+    const ALDGameState* State = World ? World->GetGameState<ALDGameState>() : nullptr;
+    if (!Prop || !State || Grammar != LDGroundRing::EGrammar::Contested || !FMath::IsFinite(RadiusCm) || RadiusCm <= 0.
+        || State->PublicMatch.Generation != Generation)
+    {
+        HideFixture();
+        return;
+    }
+    const FLDPublicMatchView& Public = State->PublicMatch;
+    // The circle is a gate's (ULDHUD::SyncGateRings keys them from MAX_uint32 down) or an objective row's, told by its centre.
+    EFixture Want = EFixture::None;
+    const FLDObjectiveView* Goal = nullptr;
+    FVector Toward = Centre;
+    if (Key >= 0xFFFFFF00u)
+    {
+        if (Public.Gates.ContainsByPredicate([this](const FLDDeliveryGateView& Gate) { return FVector::Dist2D(Gate.CentreCm, Centre) <= 1.; }))
+        {
+            Want = EFixture::Gate;
+            Toward = Public.TurfCentreCm;
+        }
+    }
+    else if ((Goal = Public.Objectives.FindByPredicate([this](const FLDObjectiveView& Row)
+        { return Row.IsLive() && FVector::Dist2D(Row.CentreCm, Centre) <= 1.; })) != nullptr)
+    {
+        if (Goal->Kind == ELDObjectiveKind::MiniFlag) { Want = EFixture::Flag; }
+        else if (Goal->Kind == ELDObjectiveKind::Escort && Goal->Phase == ELDObjectivePhase::Open)
+        {
+            Want = EFixture::Dock;
+            Toward = Goal->OriginCm;
+        }
+    }
+    if (Want == EFixture::None)
+    {
+        HideFixture();
+        return;
+    }
+    if (Want != Fixture)
+    {
+        HideFixture();
+        const TCHAR* Id = Want == EFixture::Gate ? LDObjectiveProps::GateTurnstile : Want == EFixture::Dock ? LDObjectiveProps::EscortDock
+            : LDObjectiveProps::MiniflagBanner;
+        const TCHAR* Use = Want == EFixture::Gate ? TEXT("the delivery gate (its ring only)") : Want == EFixture::Dock ? TEXT("the F3 dock (its ring only)")
+            : TEXT("the mini flag (its ring only)");
+        Fixture = Want;
+        UStaticMesh* Mesh = LDObjectiveProps::FindMesh(*this, Id, Use);
+        if (!Mesh || !LDObjectiveProps::Dress(*Prop, Mesh))
+        {
+            Prop->SetStaticMesh(nullptr);
+            return;
+        }
+        PropBounds = Mesh->GetBoundingBox();
+    }
+    if (!Prop->GetStaticMesh()) { return; }
+    if (PropLaidCm <= 0. || FMath::Abs(RadiusCm - PropLaidCm) >= 1. || !PropToward.Equals(Toward, 1.))
+    {
+        // The gate and the dock stand on their circle's edge facing its centre; the flag stands in its middle.
+        FTransform Placement = Want == EFixture::Flag ? FTransform(Centre) : LDObjectiveProps::EdgeFacingCentre(Centre, RadiusCm, Toward);
+        const ULDMapRegistry* Registry = World->GetSubsystem<ULDMapRegistry>();
+        FVector Surface;
+        if (Registry && Registry->ResolveWalkableGround(FVector2D(Placement.GetTranslation()), Surface))
+        { Placement.SetTranslation(FVector(Placement.GetTranslation().X, Placement.GetTranslation().Y, Surface.Z)); }
+        Prop->SetWorldTransform(LDObjectiveProps::OnFootprint(PropBounds, Placement));
+        PropLaidCm = RadiusCm;
+        PropToward = Toward;
+    }
+    const double Seconds = World->GetTimeSeconds();
+    FLinearColor Glow = FLinearColor::Black;
+    if (Want == EFixture::Gate) { Glow = LDObjectiveProps::ReadGlow(LDObjectiveProps::GateRead(Public), Seconds, LDBroadcast::Gold); }
+    else if (Want == EFixture::Dock)
+    {
+        // The open dock keeps a faint green light; a running read swells it.
+        const LDObjectiveProps::ERead Read = LDObjectiveProps::DockRead(*Goal);
+        Glow = Read == LDObjectiveProps::ERead::Idle ? LDBroadcast::DockGreen * .3f : LDObjectiveProps::ReadGlow(Read, Seconds, LDBroadcast::DockGreen);
+    }
+    else
+    {
+        const FLinearColor Tint = LDObjectiveProps::FlagTint(*Goal, State->DemoLobby);
+        if (!Tint.Equals(PropTint, 1.e-3f))
+        {
+            PropTint = Tint;
+            // The cloth takes the faction colour; a banner without a named cloth slot glows faintly in it instead.
+            bool bCloth = false;
+            const TArray<FName> Slots = Prop->GetMaterialSlotNames();
+            for (int32 Index = 0; Index < Slots.Num(); ++Index)
+            {
+                if (!LDObjectiveProps::IsTintSlotName(Slots[Index].ToString())) { continue; }
+                if (auto* Paint = Cast<UMaterialInstanceDynamic>(Prop->GetMaterial(Prop->GetMaterialIndex(Slots[Index]))))
+                {
+                    Paint->SetVectorParameterValue(ULDArtCatalog::TintParameter, Tint);
+                    bCloth = true;
+                }
+            }
+            PropGlow = FLinearColor(-1.f, -1.f, -1.f, -1.f);
+            Glow = bCloth || Tint.Equals(LDObjectiveProps::FlagNeutral(), 1.e-3f) ? FLinearColor::Black : Tint * .3f;
+        }
+        else { Glow = PropGlow; }
+    }
+    if (!Glow.Equals(PropGlow, 1.e-3f))
+    {
+        PropGlow = Glow;
+        LDObjectiveProps::SetGlow(*Prop, Glow);
+    }
+    Prop->SetVisibility(true);
+}
+
+bool ALDShowdownRingMarker::IsFixtureShown() const
+{
+    return Prop && Prop->IsVisible() && Prop->GetStaticMesh() != nullptr;
 }
 
 void ALDShowdownRingMarker::SetRunwayForward(const FVector2D& Forward)
@@ -350,5 +482,5 @@ bool ALDShowdownRingMarker::IsPreviewShown() const
 bool ALDShowdownRingMarker::IsPresentationOnly() const
 {
     return LDGroundRing::IsPresentationOnly(Safe) && LDGroundRing::IsPresentationOnly(Preview) && LDGroundRing::IsPresentationOnly(Base)
-        && LDGroundRing::IsPresentationOnly(Plate);
+        && LDGroundRing::IsPresentationOnly(Plate) && LDGroundRing::IsPresentationOnly(Prop);
 }
