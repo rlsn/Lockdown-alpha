@@ -1,4 +1,5 @@
 #include "Combat/LDSkillCraft.h"
+#include "Character/LDCastLook.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -2561,6 +2562,78 @@ bool FLDSkillCraftRecipeCostWaiverTest::RunTest(const FString& Parameters)
     const LDProgression::FInstallCheck Check = LDProgression::CheckInstall(Definitions, Build, Leech, OnQ);
     bGood &= TestTrue(TEXT("The install check quotes the compiled cost"), Check.Fit == LDProgression::EInstallFit::Fits
         && Check.CostP2 == Two.Values.MomentumCostP2);
+    return bGood;
+}
+
+// 配方豁免 (PO 2026-12): only the delivery's own rows, the installed build cards and 王牌·E make a heavy move; a stun, push or
+// any control a completed recipe adds never raises a quick Q/W to its carrier's commitment window nor marks its look. The
+// server's windup, the Commit mark every observer reads and the build page preview share the one rule (LDCastLook::HeavyMoveOf
+// over the composed rows, FLDDemoEffectDefinition::RecipeShareBp).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRecipeHeavyExemptTest, "Lockdown.Rules.SkillCraft.RecipeHeavyExempt",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftRecipeHeavyExemptTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const LDCastLook::FThreatTerms Threat = LDCastLook::ThreatTermsOf(Definitions.Parameters, 1, 0, 0, 0);
+    const int64 GroundWindowMs = LDCombatSourceRules::CommitWindowMs(Definitions.Parameters.Grammar, ELDDemoTargetMode::GroundPoint);
+    const auto IsHeavy = [&Threat](const FLDCombatActiveTerms& Terms)
+    { return LDCastLook::HeavyMoveOf(Terms.Values, Threat.CommitDisplaceCm, Terms.bAceEmpowered).bHeavy; };
+    const auto Commits = [&Threat](const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, bool bAce)
+    { return LDCastLook::Marks(LDCastLook::Compose(Target, Values, 10000, {}, Threat, {}, false, bAce), LDCastLook::Commit); };
+    const FName QGround(TEXT("craft_q_ground")), WGround(TEXT("craft_w_ground")), EGround(TEXT("craft_e_ground"));
+    const FName Mine(TEXT("build_mine")), Snare(TEXT("build_snare")), Leap(TEXT("build_leap")), Ice(TEXT("build_ice")),
+        Shove(TEXT("build_heavy"));
+    FString Error;
+    bool bGood = TestTrue(TEXT("The ground window is the carrier's commitment"), GroundWindowMs > 0);
+
+    // 地雷 x2 completes 地雷阵, whose stun lands: on a quick Q or W it keeps the light windup (both mines are its component
+    // copies, so the blank's own), no Commit mark, and the preview and hover show the windup the server compiles.
+    for (const FName Quick : {QGround, WGround})
+    {
+        const FLDDemoAbilityDefinition* QuickHost = nullptr;
+        FLDCombatActiveTerms Minefield;
+        if (!TestTrue(Quick.ToString() + TEXT(" with two mines compiles: ") + Error, Content->FindAbilityByName(Quick, QuickHost, Error)
+            && QuickHost && CompileApproved(Content, Quick, {Mine, Mine}, {}, Minefield, Error))) { return false; }
+        const FLDDemoEffectDefinition* Stun = Find(Minefield.Values, ELDDemoEffectOp::Stun);
+        bGood &= TestTrue(Quick.ToString() + TEXT(": 地雷阵's stun lands"), Stun && Stun->DurationMs > 0);
+        bGood &= TestTrue(Quick.ToString() + TEXT(": the recipe's stun keeps the light windup"),
+            QuickHost->WindupMs < GroundWindowMs && Minefield.WindupMs == QuickHost->WindupMs);
+        bGood &= TestTrue(Quick.ToString() + TEXT(": no heavy move, no Commit mark"), !Minefield.bAceEmpowered && !IsHeavy(Minefield)
+            && !Commits(Minefield.Target, Minefield.Values, false));
+        const TArray<FName> Cards{Mine, Mine};
+        const LDHUD::FCraftTerms Preview = LDHUD::CraftTerms(Definitions, *QuickHost, 1, Cards);
+        bGood &= TestTrue(Quick.ToString() + TEXT(": the build page preview winds up as the server and marks no heavy move"),
+            Preview.bValid && Preview.WindupMs == Minefield.WindupMs && !Preview.bAce
+            && !Commits(Preview.Target, Preview.Values, Preview.bAce));
+        const LDHUD::FCraftDescription Hover = LDHUD::CraftDescription(Definitions, *QuickHost, LDHUD::FCardStats(), Cards);
+        bGood &= TestTrue(Quick.ToString() + TEXT(": the hover winds up as the server"), Hover.bKnown
+            && Hover.Numbers.WindupMs == Minefield.WindupMs);
+    }
+
+    // 陨石 lengthens a card's 200 cm push past COMBAT.CommitDisplaceCm and stuns: only the card's own part of the push counts, so
+    // the skill winds up as the card alone does.
+    FLDCombatActiveTerms Meteor, Pushed;
+    if (!TestTrue(TEXT("The meteor skills compile: ") + Error, CompileApproved(Content, QGround, {Leap, Ice, Shove}, {}, Meteor, Error)
+        && CompileApproved(Content, QGround, {Shove}, {}, Pushed, Error))) { return false; }
+    const FLDDemoEffectDefinition* Push = Find(Meteor.Values, ELDDemoEffectOp::Knockback);
+    const double PushCm = Push && Push->DistanceCm.Denominator > 0 ? double(Push->DistanceCm.Numerator) / double(Push->DistanceCm.Denominator) : 0.;
+    bGood &= TestTrue(TEXT("陨石's push carries the card's past the heavy threshold, and stuns"), PushCm >= Threat.CommitDisplaceCm
+        && Find(Meteor.Values, ELDDemoEffectOp::Stun) != nullptr);
+    bGood &= TestTrue(TEXT("Only the card's push counts: as light as the card alone"), !IsHeavy(Meteor) && !IsHeavy(Pushed)
+        && Meteor.WindupMs == Pushed.WindupMs && Meteor.WindupMs < GroundWindowMs && !Commits(Meteor.Target, Meteor.Values, false));
+
+    // An installed heavy card stays heavy beside the recipe (绊索's own stun), and so does any 王牌·E release.
+    FLDCombatActiveTerms Snared, Ace;
+    if (!TestTrue(TEXT("The heavy skills compile: ") + Error, CompileApproved(Content, QGround, {Mine, Mine, Snare}, {}, Snared, Error)
+        && CompileApproved(Content, EGround, {Mine, Mine}, {}, Ace, Error))) { return false; }
+    bGood &= TestTrue(TEXT("A card's own stun still commits the ground window"), IsHeavy(Snared) && Snared.WindupMs >= GroundWindowMs
+        && Commits(Snared.Target, Snared.Values, false));
+    bGood &= TestTrue(TEXT("王牌·E's 地雷阵 still commits the ground window"), Ace.bAceEmpowered && IsHeavy(Ace)
+        && Ace.WindupMs == GroundWindowMs && Commits(Ace.Target, Ace.Values, true));
     return bGood;
 }
 

@@ -190,8 +190,10 @@
   右边是票数（读 `FLDLobbyView::RematchVotes` / `RematchHumans`）和「再来一局」，再按一次撤回。P4-B 柔性回房：在线真人过半（含一半）投票后，服务器亮起
   `MATCH.RematchCountdownSec` 自动回房倒数（`FLDLobbyView::RematchReturnAt`，票数行写「N 秒后回房间」，全员同一服务器计时）；未投票的人可点一次「等我十秒」
   （`ELDSessionCommand::ExtendRematch`，顺延 `MATCH.RematchExtendSec`，每局每人一次，`RematchExtended`）；票数掉到一半以下倒数熄灭，全员投票仍立即回房。
-  左下伤害来源读 `FLDDamageSummaryView`：本人一列用本人完整清单，被选席位一列用 `Seats`（服务器在结果锁定后给每位真人发全部席位、每席最大 `LDDamageRecap::SeatLines` 个来源，其余合计）。
-  各列只画前四项，条长和百分比都以该席所有来源（含未列项与 `RestP2`）为分母，使用同宽的 0–100% 轨道。
+  左下「终局技能输出 · Q / W / E」读 `FLDDamageSummaryView::Seats`（服务器在结果锁定后给每位真人发全部席位，本人也在内）的 `SlotFinalP2` / `SlotMatchP2`：Combat 在 `RecapHitCommitted` 把每次记到选手名下、打在其他选手身上的实际损失（`HPLostP2` + `ShieldAbsorbedP2`，不含溢出）按 `LDDamageRecap::SkillSlotOf` 记进 Q、W、E、普/他四格，整局一份、`IsShowdown()`（最终野外）时再记一份终局；
+  技能按构筑里的 Q/W/E 入口、否则按交付行的槽（`LDCombatSourceRules::SlotOf`）归槽，所以换交付形态不拆行；卡牌按它装在哪个技能上归槽（分装两个槽、装在本体或 D、已卸下都算普/他），反应、灼烧与溅射沿用触发它的来源。
+  `ULDResultReport::SkillDamageOf` 对整页统一取跨度：任一席位终局有伤害就看终局，全场终局为 0 而整局大于 0 时改看整局（`SkillDamageHeading` 写「整局技能输出 / 整局技能伤害」）。每列固定四行：键帽、槽位技能的合成图标（`LDHUD::ComposedIcon`，可悬停看卡面）与名字（`LDHUD::CraftedName`），
+  同一行右侧是「数值 · 占比」（`SkillDamageText`：一万以下千分位如「4,280 · 52%」，以上写「12.4k · 61%」，名字按它让出的宽度截断加「…」），下方是以本列合计为分母的比例条，列头右侧写本列合计；数值、占比和条随结算页一起滚动增长（对比列随换人渐入），为 0 的行写「0 · 0%」并压暗。整局逐来源前八项仍保存在 `FLDSeatDamageView::Lines` 供 `SourcesOf` 读取。
 - **房间页**（`ULDUIRoot::RebuildRoster`）：合影站位。本人立绘居中最大，其余按席位序左右交替向外、逐级变小变暗；每人脚下一块斜切名牌（房主与已准备的真人用席位色，未准备与 AI 用深色，本人加橙框）；
   房主在两端另见最多两个「+ AI」虚线位。顶栏是标题、打码地址（`***.***.***.***:端口`）、眼睛开关（`ToggleShowAddress`：默认闭眼带斜杠、打码；点开睁眼高亮，显示完整 `IP:端口 · FG-` 口令，`LDRoomAddress::Shown`；离开或重开房间恢复打码）、「复制」（给 `FG-` 口令）与链接，底栏是规则、AI 加减、特效测试、准备人数与右下角的开始对局 / 准备。
 - **会话提示（P4-B）**：右上角链接下方一块金边小牌（`ULDHUD::RefreshSessionNotice`，不挡操作）：对局中远端客户端连续

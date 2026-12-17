@@ -23,6 +23,13 @@ constexpr float DesignW=1920.f,DesignH=1080.f;
 // The hosts in the order the comparison lists them, and their short keys.
 const TCHAR* const HostKeys[5]={TEXT("Q"),TEXT("W"),TEXT("E"),TEXT("D"),TEXT("体")};
 FString Whole(double Value){return Value>=10000.?FString::Printf(TEXT("%.1fk"),Value/1000.):FString::Printf(TEXT("%.0f"),Value);}
+// 终局技能输出's figure: whole points grouped by thousands below 10,000 ("4,280"), tenths of thousands from there ("12.4k").
+FString ResultSkillFigure(int64 P2)
+{
+    const int64 Points=FMath::Max<int64>(0,P2+50)/100;
+    if(Points>=10000){return FString::Printf(TEXT("%.1fk"),double(Points)/1000.);}
+    return Points>=1000?FString::Printf(TEXT("%lld,%03lld"),Points/1000,Points%1000):FString::Printf(TEXT("%lld"),Points);
+}
 const FLDResultRow* RowOf(const FLDResultView& Result,const FGuid& Id)
 {
     return Id.IsValid()?Result.Rows.FindByPredicate([&Id](const FLDResultRow& Row){return Row.ContenderId==Id;}):nullptr;
@@ -320,7 +327,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
     const bool bNewResult=Result.ResultId!=ShownResult||Result.ResultSerial!=ShownSerial;
     ShownResult=Result.ResultId;ShownSerial=Result.ResultSerial;ShownSelf=SelfId;ShownSummary=SummaryKey;ShownContent=Content;
     if(bNewResult){ShownView=Result;}
-    Seats.Reset();Order.Reset();Places.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;StatNames.Reset();
+    Seats.Reset();Order.Reset();Places.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;StatNames.Reset();bSkillsWhole=false;
     WinScore=Content?int32(Content->Parameters.TurfWinScore):0;
     const TArray<const FLDDemoStatDefinition*> Stats=Content?Content->StatsInDesignOrder():TArray<const FLDDemoStatDefinition*>();
     for(const FLDDemoStatDefinition* Stat:Stats){StatNames.Add(LDHUD::ContentName(Content,Stat->Id));}
@@ -422,6 +429,31 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
             Seat.Sources.Add({Share.IconId,Share.Glyph,Share.Name,Share.PercentText,SourceTrack*Share.Share});
             Brush(Share.IconId,FString());
         }
+        // 终局技能输出: the slot damage and each Q/W/E skill as the frozen build held it (its cards on that skill).
+        Seat.Skills=SkillDamageOf(Summary,Result,Seat.Id);
+        if(Seat.Skills.bAvailable){bSkillsWhole=Seat.Skills.bWholeMatch;}
+        const FLDResultBuild& Frozen=Result.Rows[Seat.Seat].Build;
+        FLDProgressionView Held;
+        Held.bValid=Frozen.bAvailable;
+        for(const FLDResultBuildCard& Card:Frozen.Cards)
+        {
+            if(Card.Target!=ELDResultBuildTarget::Active){continue;}
+            FLDCardInstanceView& On=Held.Cards.AddDefaulted_GetRef();
+            On.DefinitionId=Card.DefinitionId;
+            On.Target.Kind=ELDCardTargetKind::Skill;On.Target.Active=Card.TargetId;On.Target.Element=Card.Element;
+        }
+        for(const FLDResultBuildActive& Active:Frozen.Actives)
+        {
+            if(Active.Slot>=3||Active.DefinitionId.IsNone()){continue;}
+            const LDHUD::FComposedIcon Composed=LDHUD::ComposedIcon(Content,&Held,Active.DefinitionId);
+            Seat.SlotIcon[Active.Slot]=Composed.BaseIconId;Seat.SlotEmblem[Active.Slot]=Composed.EmblemIconId;
+            Brush(Composed.BaseIconId,FString());Brush(Composed.EmblemIconId,FString());
+            const FString ActiveId=Active.DefinitionId.ToString();
+            const FLDDemoAbilityDefinition* Delivery=LDHUD::CraftedAbility(Content,Active.DefinitionId);
+            Seat.SlotName[Active.Slot]=Delivery?LDHUD::CraftedName(*Content,*Delivery,LDHUD::InstalledBuildCards(Held,Active.DefinitionId,Content),
+                LDHUD::InstalledBuildElements(Held,Active.DefinitionId,Content)):LDHUD::ContentName(Content,ActiveId);
+            if(Seat.SlotName[Active.Slot].IsEmpty()){Seat.SlotName[Active.Slot]=ActiveId;}
+        }
     }
     // The comparison starts on the winner (on the own win: the next seat in the match's own order).
     if(bNewResult||!SeatOf(CompareWith)||(Self!=INDEX_NONE&&CompareWith==Seats[Self].Id))
@@ -464,6 +496,48 @@ bool ULDResultReport::SourcesOf(const FGuid& Contender,TArray<FString>& OutNames
         if(OutWidths){OutWidths->Add(Source.Width);}
     }
     return true;
+}
+
+ULDResultReport::FSkillDamage ULDResultReport::SkillDamageOf(const FLDDamageSummaryView& Summary,const FLDResultView& Result,const FGuid& Contender)
+{
+    FSkillDamage Out;
+    if(!Result.ResultId.IsValid()||Summary.ResultId!=Result.ResultId||Summary.Match!=Result.Generation||!Contender.IsValid()){return Out;}
+    const auto Held=[](const FLDSeatDamageView& Each)
+    {return Each.bAvailable&&Each.SlotFinalP2.Num()==LDDamageRecap::SkillSlots&&Each.SlotMatchP2.Num()==LDDamageRecap::SkillSlots;};
+    const FLDSeatDamageView* Seat=Summary.Seats.FindByPredicate([&Contender](const FLDSeatDamageView& Each){return Each.Contender==Contender;});
+    if(!Seat||!Held(*Seat)){return Out;}
+    // One span for the whole page: the final field once anyone dealt damage there.
+    int64 FinalP2=0,MatchP2=0;
+    for(const FLDSeatDamageView& Each:Summary.Seats)
+    {
+        if(!Held(Each)){continue;}
+        for(int32 Index=0;Index<LDDamageRecap::SkillSlots;++Index){FinalP2+=Each.SlotFinalP2[Index];MatchP2+=Each.SlotMatchP2[Index];}
+    }
+    Out.bAvailable=true;
+    Out.bWholeMatch=FinalP2<=0&&MatchP2>0;
+    const TArray<int64>& Span=Out.bWholeMatch?Seat->SlotMatchP2:Seat->SlotFinalP2;
+    for(int32 Index=0;Index<LDDamageRecap::SkillSlots;++Index){Out.P2[Index]=FMath::Max<int64>(0,Span[Index]);Out.TotalP2+=Out.P2[Index];}
+    for(int32 Index=0;Index<LDDamageRecap::SkillSlots;++Index)
+    {Out.Share[Index]=Out.TotalP2>0?float(FMath::Clamp(double(Out.P2[Index])/double(Out.TotalP2),0.,1.)):0.f;}
+    return Out;
+}
+
+void ULDResultReport::SkillDamageHeading(bool bWholeMatch,FString& OutTitle,FString& OutSubtitle)
+{
+    OutTitle=bWholeMatch?TEXT("整局技能输出 · Q / W / E"):TEXT("终局技能输出 · Q / W / E");
+    OutSubtitle=bWholeMatch?TEXT("整局技能伤害"):TEXT("终局技能伤害");
+}
+
+FString ULDResultReport::SkillDamageText(int64 P2,float Share)
+{
+    return FString::Printf(TEXT("%s · %.0f%%"),*ResultSkillFigure(P2),FMath::Clamp(Share,0.f,1.f)*100.f);
+}
+
+bool ULDResultReport::SkillsOf(const FGuid& Contender,FSkillDamage& Out) const
+{
+    const FSeat* Seat=SeatOf(Contender);
+    Out=Seat?Seat->Skills:FSkillDamage();
+    return Out.bAvailable;
 }
 
 FReply ULDResultReport::NativeOnMouseButtonDown(const FGeometry& Geometry,const FPointerEvent& Event)
@@ -776,11 +850,10 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     const LDUIPaint::FContext FacingPen(Elements,Layer,Crossed<1.f?FacingGeometry:Geometry,Alpha*Crossed);
     const float FacingBars=Before?1.f:FMath::Min(CountIn(Reveal),LDTween::Progress(CrossAge-CrossOut,BarsIn,LDTween::ECurve::EaseOut));
 
-    // ---- lower left: where the own damage came from, beside the picked seat's ------------------------------------------
+    // ---- lower left: 终局技能输出, the own damage to players by Q / W / E slot beside the picked seat's ---------------------
     {
         LDBroadcastPaint::Block(P,Layer+1,Box(64.f,640.f,624.f,922.f),LDBroadcast::Panel);
-        Text(Layer+2,TEXT("伤害来源前四项 · 占各自总伤害"),Label(26.f),At(90.f,676.f),LDBroadcast::White);
-        // A name that would run into the percent shrinks to what fits, ending in …
+        // A name that would run into what stands beside it shrinks to what fits, ending in …
         const auto Fit=[S](const FString& Value,const FSlateFontInfo& Font,float Room)
         {
             const auto Width=[&Font,S](const FString& Each){return float(LDBroadcastPaint::Measure(Each,Font).X)/FMath::Max(S,.01f);};
@@ -789,26 +862,62 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             while(Cut.Len()>1&&Width(Cut+TEXT("…"))>Room){Cut.LeftChopInline(1);}
             return Cut+TEXT("…");
         };
+        // The span is said plainly: the final field's, or the whole match's when nobody fought there.
+        FString SkillTitle,SkillSubtitle;
+        SkillDamageHeading(bSkillsWhole,SkillTitle,SkillSubtitle);
+        const FBox2D Titled=Text(Layer+2,SkillTitle,Label(26.f),At(90.f,676.f),LDBroadcast::White);
+        const float SubtitleRoom=598.f-(float((Titled.Max.X-Origin.X)/FMath::Max(S,.01f))+16.f);
+        const FSlateFontInfo SubtitleFont=Label(16.f,false);
+        if(SubtitleRoom>40.f){Text(Layer+2,Fit(SkillSubtitle,SubtitleFont,SubtitleRoom),SubtitleFont,At(598.f,678.f),LDBroadcast::Grey,FVector2D(1.,.5));}
+        const TCHAR* const SlotKeys[LDDamageRecap::SkillSlots]={TEXT("Q"),TEXT("W"),TEXT("E"),TEXT("普")};
+        // Fixed rows Q, W, E, 普/他: the keycap, the slot's skill (its composed icon and name), the figure and share counting
+        // up with the page (the picked seat's with its crossing), and a bar on the seat's own total. A slot that dealt nothing
+        // stays in its place, dimmed at 0 · 0%.
         const auto Column=[&](float X,const FSeat* Seat,bool bSelfColumn)
         {
-            constexpr float W=250.f;
-            if(!Seat){Text(Layer+2,TEXT("点上面任一行对比"),Label(18.f,false),At(X,712.f),LDBroadcast::Mute);return;}
-            Text(Layer+2,Fit(bSelfColumn?FString(TEXT("你")):Seat->Name,Label(20.f),W),Label(20.f),At(X,712.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));
-            if(!Seat->bSources){Text(Layer+2,TEXT("伤害统计不可用"),Label(18.f,false),At(X,758.f),LDBroadcast::Mute);return;}
-            if(Seat->Sources.IsEmpty()){Text(Layer+2,TEXT("本局没有造成伤害"),Label(18.f,false),At(X,758.f),LDBroadcast::Mute);return;}
-            for(int32 Index=0;Index<Seat->Sources.Num();++Index)
+            constexpr float W=250.f,TextX=66.f,Pitch=48.f,RowsTop=724.f;
+            if(!Seat){Text(Layer+2,TEXT("点上面任一行对比"),Label(18.f,false),At(X,708.f),LDBroadcast::Mute);return;}
+            const FSkillDamage& Skills=Seat->Skills;
+            const float Counted=bSelfColumn?CountIn(Reveal):FacingBars;
+            const auto Rolled=[Counted](int64 Value){return Counted>=1.f?Value:FMath::FloorToInt64(double(Value)*double(Counted));};
+            const FSlateFontInfo TotalFont=Figure(18.f);
+            const FString Total=Skills.bAvailable?ResultSkillFigure(Rolled(Skills.TotalP2)):FString();
+            const float TotalW=Total.IsEmpty()?0.f:float(LDBroadcastPaint::Measure(Total,TotalFont).X)/FMath::Max(S,.01f)+12.f;
+            Text(Layer+2,Fit(bSelfColumn?FString(TEXT("你")):Seat->Name,Label(20.f),W-TotalW),Label(20.f),At(X,708.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));
+            if(!Total.IsEmpty()){Text(Layer+2,Total,TotalFont,At(X+W,708.f),LDBroadcast::Grey,FVector2D(1.,.5));}
+            if(!Skills.bAvailable){Text(Layer+2,TEXT("伤害统计不可用"),Label(18.f,false),At(X,758.f),LDBroadcast::Mute);return;}
+            const LDUIPaint::FContext* ColumnPen=Pen;
+            for(int32 Key=0;Key<LDDamageRecap::SkillSlots;++Key)
             {
-                const FSource& Source=Seat->Sources[Index];
-                const float Y=736.f+Index*46.f;
-                if(Brushes.Contains(Source.IconId)){FItem Icon;Icon.IconId=Source.IconId;Tile(Layer+2,Icon,X,Y,34.f);}
-                else{LDBroadcastPaint::Block(*Pen,Layer+2,Box(X,Y,X+34.f,Y+34.f),LDBroadcast::Raised);Text(Layer+3,Source.Glyph,Label(16.f),At(X+17.f,Y+17.f),LDBroadcast::White,FVector2D(.5,.5));}
-                const FSlateFontInfo NameFont=Label(18.f,false);
-                Text(Layer+3,Fit(Source.Name,NameFont,SourceTrack),NameFont,At(X+44.f,Y+13.f),LDBroadcast::White);
-                LDBroadcastPaint::Block(*Pen,Layer+2,Box(X+44.f,Y+28.f,X+44.f+SourceTrack,Y+32.f),LDBroadcast::Raised);
-                const float BarW=Source.Width*(bSelfColumn?CountIn(Reveal):FacingBars);
-                if(BarW>0.f){LDBroadcastPaint::Block(*Pen,Layer+3,Box(X+44.f,Y+28.f,X+44.f+BarW,Y+32.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));}
-                Text(Layer+3,Source.Percent,Figure(22.f),At(X+W,Y+17.f),LDBroadcast::White,FVector2D(1.,.5));
+                const float Y=RowsTop+Key*Pitch;
+                const LDUIPaint::FContext RowPen=ColumnPen->WithOpacity(Skills.P2[Key]>0?1.f:.42f);
+                Pen=&RowPen;
+                const FBox2D Cap=Box(X,Y+6.f,X+26.f,Y+36.f);
+                LDBroadcastPaint::Block(RowPen,Layer+2,Cap,LDBroadcast::Raised);
+                LDBroadcastPaint::Frame(RowPen,Layer+3,Cap,LDBroadcast::White.CopyWithNewOpacity(.28f),1.5f*S);
+                Text(Layer+4,SlotKeys[Key],Key<3?Figure(20.f):Label(16.f),At(X+13.f,Y+21.f),LDBroadcast::White,FVector2D(.5,.5));
+                FString SkillName=TEXT("普攻 · 冲刺 · 其他");
+                if(Key<3)
+                {
+                    const FItem& Held=Seat->HostActive[Key];
+                    if(Held.Kind!=EItem::None&&!Seat->SlotIcon[Key].IsEmpty())
+                    {
+                        FItem Face=Held;Face.IconId=Seat->SlotIcon[Key];
+                        Tile(Layer+2,Face,X+30.f,Y+6.f,30.f);
+                        if(Brushes.FindRef(Seat->SlotEmblem[Key]).IsValid()){Picture(Layer+5,Seat->SlotEmblem[Key],Box(X+30.f,Y+22.f,X+44.f,Y+36.f));}
+                    }
+                    SkillName=!Seat->SlotName[Key].IsEmpty()?Seat->SlotName[Key]:Skills.P2[Key]>0?LDHUD::SlotTitle(Key):FString(TEXT("没装"));
+                }
+                // The name takes what the figure leaves; the room is the settled figure's, so counting never re-cuts it.
+                const FSlateFontInfo NameFont=Label(16.f,false),ValueFont=Figure(18.f);
+                const float ValueW=float(LDBroadcastPaint::Measure(SkillDamageText(Skills.P2[Key],Skills.Share[Key]),ValueFont).X)/FMath::Max(S,.01f);
+                Text(Layer+3,Fit(SkillName,NameFont,W-TextX-ValueW-10.f),NameFont,At(X+TextX,Y+15.f),LDBroadcast::Grey);
+                Text(Layer+3,SkillDamageText(Rolled(Skills.P2[Key]),Skills.Share[Key]*Counted),ValueFont,At(X+W,Y+15.f),LDBroadcast::White,FVector2D(1.,.5));
+                LDBroadcastPaint::Block(RowPen,Layer+2,Box(X+TextX,Y+31.f,X+W,Y+35.f),LDBroadcast::Raised);
+                const float BarW=(W-TextX)*Skills.Share[Key]*Counted;
+                if(BarW>0.f){LDBroadcastPaint::Block(RowPen,Layer+3,Box(X+TextX,Y+31.f,X+TextX+BarW,Y+35.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));}
             }
+            Pen=ColumnPen;
         };
         Column(90.f,Own,true);
         LDBroadcastPaint::Block(P,Layer+1,Box(353.f,700.f,355.f,912.f),LDBroadcast::White.CopyWithNewOpacity(.12f));

@@ -81,7 +81,8 @@ Phase 2A 起 Q/W/E 的卡面行各有骨架（数值在 `content.json` 的 `craf
 - 王牌·E 原生聚能：`CompileRelease` 末尾对 E 槽 `ScaleReleaseArea(SKILL.AceShapeScale)` 并把击退的钉墙升级眩晕抬到 `SKILL.AceWallStunSec`，
   `FLDCombatActiveTerms::bAceEmpowered` 标记；撞墙的结果只由 `LDCombatSourceRules::WallImpactOutcome` 决定（2C 钉墙 / 升级眩晕）。
 - 重招承诺窗（2C）：`CompileRelease` 最后调 `LDCombatSourceRules::ApplyCommitWindow`，重招（`LDCastLook::HeavyMoveOf`：王牌·E、显式硬控 / 抓投，
-  或推拉至少 `COMBAT.CommitDisplaceCm`，与表现层 `PRESENTATION.ThreatDisplaceCm` 分开）的 `WindupMs` 至少为载体的 `COMBAT.Commit*`；施法外观
+  或推拉至少 `COMBAT.CommitDisplaceCm`，与表现层 `PRESENTATION.ThreatDisplaceCm` 分开；配方豁免：`LDSkillCraft::Compose` 把已配成配方追加的部分记在
+  `FLDDemoEffectDefinition::RecipeShareBp`，判定只看白板与构筑牌）的 `WindupMs` 至少为载体的 `COMBAT.Commit*`；施法外观
   （服务器 `LDCombatObservation`、本人 `LDHUD::OwnCastView`）用同一判定打 `Commit` / `CommitControl`，危险框只画带 `Commit` 的施法。
 - 区域按面积长（Review1-A）：`ScaleReleaseArea(Terms, RadiusBp, BandBp)` 按 `LDQuantity::AreaShapeOf` / `ForEachTargetArea` 分开径向尺寸（`AreaBp`）与条带宽度
   （弹道半径、线宽、胶带长度，`BandAreaBp`）；战术专精的 `FLDSkillPassiveTerms::SurfaceBp` 让径向乘 √(1 + 增益)、条带乘 1 + 增益，其余区域项两者同乘。

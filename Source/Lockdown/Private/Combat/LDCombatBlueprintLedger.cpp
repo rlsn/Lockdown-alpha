@@ -179,6 +179,17 @@ void ALDCombatDirector::RecapHitCommitted(const FLDCombatHit& Hit, FLDBodyCombat
     const FLDCombatEntityRecord* Credited=Hit.CreditOwner.IsValid() && Hit.CreditOwner!=Victim.Victim.EntityId ? FindRecord(Hit.CreditOwner) : nullptr;
     const bool bContenderOwner=Credited && Credited->Kind==ELDVictimKind::Contender;
     if (bContenderOwner) { LDDamageRecap::AddTotal(DamageTotals.FindOrAdd(Hit.CreditOwner),Hit.Source,Damage.DamageP2); }
+    // 终局技能输出: what the hit really took from another contender, by the credited skill's slot and the stage it fell in.
+    if (bContenderOwner && Victim.Victim.Kind==ELDVictimKind::Contender)
+    {
+        const FLDDemoContentSnapshot* SlotCatalog=Catalog();
+        const ILDLifeAuthority* SlotMode=Authority();
+        if (SlotCatalog)
+        {
+            LDDamageRecap::AddSlotDamage(SkillSlotTotals.FindOrAdd(Hit.CreditOwner),LDDamageRecap::SkillSlotOf(Hit.Source,Credited->Build,SlotCatalog->Get()),
+                true,SlotMode && SlotMode->IsShowdown(),Damage.HPLostP2,Damage.ShieldAbsorbedP2);
+        }
+    }
     if (Victim.Victim.Kind!=ELDVictimKind::Contender || Victim.bPendingDeath) { return; }
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Content) { return; }
@@ -253,6 +264,15 @@ bool ALDCombatDirector::DamageTotalsOf(const FGuid& Contender, TArray<FLDDamageL
     if (!Record || Record->Kind!=ELDVictimKind::Contender) { return false; }
     if (const TArray<FLDDamageLine>* Totals=DamageTotals.Find(Contender)) { Out=*Totals; }
     LDDamageRecap::SortTotals(Out);
+    return true;
+}
+
+bool ALDCombatDirector::SlotDamageOf(const FGuid& Contender, FLDSeatDamageView& Seat) const
+{
+    const FLDCombatEntityRecord* Record=FindRecord(Contender);
+    if (!Record || Record->Kind!=ELDVictimKind::Contender) { return false; }
+    const LDDamageRecap::FSlotDamage* Found=SkillSlotTotals.Find(Contender);
+    LDDamageRecap::WriteSlotDamage(Found ? *Found : LDDamageRecap::FSlotDamage(),Seat);
     return true;
 }
 

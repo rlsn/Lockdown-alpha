@@ -83,6 +83,38 @@ namespace LDSkillCraftDetail
         return Mode==ELDDemoTargetMode::Self || Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile
             || Mode==ELDDemoTargetMode::GroundPoint;
     }
+
+    // 配方豁免 (PO 2026-12): marks what one completed recipe added to a skill (FLDDemoEffectDefinition::RecipeShareBp). Before:
+    // the skill's rows before the recipe merged in; After: the same rows after it (AddCopy keeps them in order and appends the
+    // rows it lays). A row the recipe laid is wholly the recipe's; a push or pull it lengthened keeps the cards' part of its
+    // distance (rounded toward the cards, so a card's own heavy push stays heavy); a centre stun it gave a ground impact is
+    // the recipe's. Another row it merged into keeps its own (its cards already carry that control).
+    void MarkRecipeShare(const FLDDemoAbilityValues& Before, FLDDemoAbilityValues& After)
+    {
+        const auto RowCm=[](const FLDDemoRational& Value)
+        { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; };
+        for (int32 Index=0; Index<After.Effects.Num(); ++Index)
+        {
+            FLDDemoEffectDefinition& Row=After.Effects[Index];
+            if (!Before.Effects.IsValidIndex(Index)) { Row.RecipeShareBp=10000; continue; }
+            const FLDDemoEffectDefinition& Was=Before.Effects[Index];
+            switch (Row.GetOp())
+            {
+            case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Pull:
+            {
+                const double FromCm=RowCm(Was.DistanceCm), ToCm=RowCm(Row.DistanceCm);
+                if (!(ToCm>FromCm) || !(ToCm>0.)) { break; }
+                const double CardsCm=FromCm*double(10000-FMath::Min<int32>(Was.RecipeShareBp,10000))/10000.;
+                Row.RecipeShareBp=uint16(FMath::Clamp<int64>(FMath::FloorToInt64((1.-CardsCm/ToCm)*10000.),0,10000));
+                break;
+            }
+            case ELDDemoEffectOp::GroundImpact:
+                if (Was.ExtraDurationMs<=0 && Row.ExtraDurationMs>0) { Row.RecipeShareBp=10000; }
+                break;
+            default: break;
+            }
+        }
+    }
 }
 
 void LDSkillCraft::ApplyNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDDemoAbilityValues& Values)
@@ -1477,6 +1509,8 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
             FString Unmerged;
             if (!Rows.IsEmpty() && AddCopy(Mode,Rows,Merged,MergedWindupMs,Unmerged,Recipe->LayerCard))
             {
+                // 配方豁免: what the recipe added never makes the skill a heavy move (LDCastLook::HeavyMoveOf).
+                LDSkillCraftDetail::MarkRecipeShare(Values,Merged);
                 Values=MoveTemp(Merged);
                 WindupMs=MergedWindupMs;
             }

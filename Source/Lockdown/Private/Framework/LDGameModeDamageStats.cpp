@@ -128,7 +128,11 @@ void ALDGameMode::PublishDamageSummaries()
     for (const FLDResultRow& Row : ResultView.Rows)
     {
         TArray<FLDDamageLine> Totals;
-        if (Combat->DamageTotalsOf(Row.ContenderId, Totals)) { Seats.Add(LDDamageRecap::SeatDamage(Row.ContenderId, Totals)); }
+        if (Combat->DamageTotalsOf(Row.ContenderId, Totals))
+        {
+            FLDSeatDamageView& Seat = Seats.Add_GetRef(LDDamageRecap::SeatDamage(Row.ContenderId, Totals));
+            Combat->SlotDamageOf(Row.ContenderId, Seat);
+        }
         else
         {
             FLDSeatDamageView& Missing = Seats.AddDefaulted_GetRef();

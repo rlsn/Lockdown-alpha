@@ -73,7 +73,9 @@
   防止叠满区域封死整条街；所有者视图的 `WallLengthCm` 与构筑页预览读同一结果。
 - **重招亮牌承诺窗**（Phase 2C，`LDCastLook::HeavyMoveOf`、`LDCombatSourceRules::ApplyCommitWindow`，`COMBAT.Commit*`）：重招 = 任意王牌·E 释放、
   显式硬控 / 抓投（眩晕、落点中心眩晕、换位、拴绳），或推 / 拉至少 `COMBAT.CommitDisplaceCm` 320 cm（Review1-A：与表现层的
-  `PRESENTATION.ThreatDisplaceCm` 150 cm 解耦，普通推人牌如重击 200 cm 在快手·Q / 战术·W 上恢复原前摇）。重招的前摇至少是其载体的承诺窗：
+  `PRESENTATION.ThreatDisplaceCm` 150 cm 解耦，普通推人牌如重击 200 cm 在快手·Q / 战术·W 上恢复原前摇）。只看投送白板自身的行与装上的构筑牌：
+  配方豁免（PO 2026-12）下，已配成配方追加的行（含合进牌行的那部分推拉距离，`FLDDemoEffectDefinition::RecipeShareBp`，由
+  `LDSkillCraft::Compose` 标记）从不让技能成为重招，地雷阵、陷坑、陨石等配方的眩晕不把快手·Q / 战术·W 抬到承诺窗。重招的前摇至少是其载体的承诺窗：
   弹道与直线 0.35 s、落点 / 扇形 / 自身 0.45 s、锁定单体 0.50 s；更长的前摇不变。`CompileRelease` 末尾统一应用，HUD、AI 与卡面前摇读同一结果。
   重招的施法外观带 `LDCastLook::Commit`（硬控另带 `CommitControl`），观察协议 44；只有重招画危险框（画法见 `docs/systems/VFX.md`）。
 `LDSkillGrowth::GrowDelivery` 在合成前仅对卡面自带的 `damage.base` 使用 `SKILL.BlankDamageGrowthPerLevel`，按一级基础值乘以 `1 + 每级增幅 × (等级 − 1)`，向下取整到 P2。系数不成长。快照、卡面与构筑预览共用这一步；构筑牌和配方另按 `SKILL.GrowthPerLevel` 成长，合成后照常应用修饰与非攻击规则。
