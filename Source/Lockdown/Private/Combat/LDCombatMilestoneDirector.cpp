@@ -5,6 +5,7 @@
 #include "Combat/LDControlRules.h"
 #include "Combat/LDMilestones.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDCharacterMovementComponent.h"
 #include "Core/LDLog.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDGameMode.h"
@@ -154,9 +155,11 @@ int64 ALDCombatDirector::HeavyCarryResistBp(const FLDBodyCombatState& Body) cons
     return LDMilestones::HeavyCarryResistBp(Content->Get().Parameters.Milestone.HeavyCarryPushCutBp);
 }
 
-void ALDCombatDirector::SpendHeavyCarry(FLDBodyCombatState& Body, double PushBeforeCm, double PushAfterCm, int64 NowMs)
+void ALDCombatDirector::SpendHeavyCarry(FLDBodyCombatState& Body, const ULDCharacterMovementComponent& Move, double PushBeforeCm,
+    double PushAfterCm, int64 NowMs)
 {
-    if (HeavyCarryResistBp(Body)<=0) { return; }
+    // StartDemoDash succeeds without a motion when blocking geometry leaves the push no ground to cover.
+    if (!Move.IsDashing() || HeavyCarryResistBp(Body)<=0) { return; }
     const ALDGameMode* Mode=Core();
     const FLDEmblem* Carried=Mode ? Mode->TurfRush.FindCarried(Body.Victim.EntityId) : nullptr;
     FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId);

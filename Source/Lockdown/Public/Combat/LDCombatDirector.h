@@ -41,6 +41,7 @@ struct FLDAirdropRewardFact
 enum class ELDMomentumBook : uint8 { Basic, Combat, Skill, Reaction, Other, Idle, Spent };
 
 class ALDCharacter;
+class ULDCharacterMovementComponent;
 class ALDGameMode;
 class ILDLifeAuthority;
 class ALDPlayerController;
@@ -1710,8 +1711,10 @@ public:
     // 重装接盘 (体格 39, Phase 2F): the passive resistance (bp, into 1 / (1 + sum)) the body's first push of the final's current
     // wave takes while he carries its emblem; 0 once spent in that wave, without the tier or without an emblem.
     int64 HeavyCarryResistBp(const FLDBodyCombatState& Body) const;
-    // Spends it on a push that moved the body (logged with the push before and after the cut).
-    void SpendHeavyCarry(FLDBodyCombatState& Body, double PushBeforeCm, double PushAfterCm, int64 NowMs);
+    // Spends it on a push that moved the body (logged with the push before and after the cut): called once the push's
+    // motion has been issued, and a push that left the body where it stood (a wall right behind it) keeps the cut.
+    void SpendHeavyCarry(FLDBodyCombatState& Body, const ULDCharacterMovementComponent& Move, double PushBeforeCm, double PushAfterCm,
+        int64 NowMs);
     void NoteZoneChannelHold(const FGuid& Holder);
     // 盾在人在: protects spray from interrupting controls and delivery from stuns, never from leaving the circle.
     bool HoldsChannelAgainstControl(const FGuid& Contender) const;

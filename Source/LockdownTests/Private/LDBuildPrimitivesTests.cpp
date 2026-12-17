@@ -135,6 +135,9 @@ struct FLDBuildPrimitivesAccess
         int64 NowMs, FString& Error)
     { return Driver.ApplyChaseBoost(Body, Actor, SpeedBp, DurationMs, Wards, NowMs, Error); }
     static uint32 HeavyCarries(ALDCombatDirector& Driver, const FGuid& Entity) { return Driver.Records.FindChecked(Entity).HeavyCarryCount; }
+    static void SpendHeavyCarry(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const ULDCharacterMovementComponent& Move, double FullCm,
+        double KeptCm, int64 NowMs)
+    { Driver.SpendHeavyCarry(Body, Move, FullCm, KeptCm, NowMs); }
     static bool Knockback(ALDCombatDirector& Driver, ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs,
         FString& Error)
     { bool bApplied = false; return Driver.ApplyKnockback(Target, Body, Hit, NowMs, bApplied, Error); }
@@ -12371,7 +12374,15 @@ bool FLDMilestoneHeavyCarryTest::RunTest(const FString&)
     FLDCombatHit Push = FFixture::Hit(Pusher, Holder, 0);
     Push.KnockbackCm = 300;
     Push.KnockbackMs = 300;
+    // A push a wall stopped dead issues no motion (StartDemoDash succeeds and the body stays): the cut is still there for
+    // the push that moves him.
+    const auto* HolderMove = Cast<ULDCharacterMovementComponent>(F.Actor(Holder).GetCharacterMovement());
+    if (!TestNotNull(TEXT("The carrier's movement"), HolderMove)) { return false; }
+    FAccess::SpendHeavyCarry(*F.Driver, Body, *HolderMove, 300., 195., 1000);
+    bGood &= TestTrue(TEXT("A push that left him standing keeps the wave's cut"), !HolderMove->IsDashing()
+        && FAccess::HeavyCarries(*F.Driver, Id) == 0 && FAccess::DisplacementKeep(*F.Driver, Body, 1000) == 6500);
     bGood &= TestTrue(TEXT("A push lands: ") + Error, FAccess::Knockback(*F.Driver, F.Actor(Holder), Body, Push, 1000, Error));
+    bGood &= TestTrue(TEXT("The push moved him"), HolderMove->IsDashing());
     bGood &= TestTrue(TEXT("It spent the wave's cut: the next push keeps it all"), FAccess::HeavyCarries(*F.Driver, Id) == 1
         && FAccess::DisplacementKeep(*F.Driver, Body, 1100) == 10000);
     // Dropping and taking the same emblem back is the same wave.

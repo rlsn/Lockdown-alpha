@@ -103,6 +103,8 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
         PushMs+=int64(double(PushMs)*Push.KnockbackSlideCm/Push.KnockbackCm);
         PushCm+=Push.KnockbackSlideCm;
     }
+    // 重装接盘 (Phase 2F): the push before and after the keep, when another body's push got through a stance.
+    double HeavyFullCm=-1., HeavyKeptCm=0.;
     if (Push.SourceEntity!=Body.Victim.EntityId)
     {
         bool bVoided=false;
@@ -115,8 +117,7 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
             PushCm*=double(KeepBp)/10000.;
             // ST-01: a stance that refuses the push floats "抵抗".
             if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs,Push.SourceEntity); }
-            // 重装接盘 (Phase 2F): the wave's first push that moved the carrier spent its cut.
-            else { SpendHeavyCarry(Body,FullCm,PushCm,NowMs); }
+            else { HeavyFullCm=FullCm; HeavyKeptCm=PushCm; }
         }
     }
     if (Body.bOnEnemyIce)
@@ -133,6 +134,8 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
         UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_FORCED_PUSH_REFUSED victim=%s error=%s"),*LDLog::Id(Body.Victim.EntityId),*MoveError);
         return true;
     }
+    // The wave's first push that moved the carrier spent its cut.
+    if (HeavyFullCm>=0.) { SpendHeavyCarry(Body,*Move,HeavyFullCm,HeavyKeptCm,NowMs); }
     // A juggle mark rode the motion this push replaces (ApplyKnockback): it ends with it.
     Body.JuggleHolder.Invalidate();
     Body.JuggleUntilMs=0;

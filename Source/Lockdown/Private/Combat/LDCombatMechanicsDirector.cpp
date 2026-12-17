@@ -256,14 +256,15 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         PushMs+=int64(double(Hit.KnockbackMs)*Hit.KnockbackSlideCm/Hit.KnockbackCm);
         PushCm+=Hit.KnockbackSlideCm;
     }
+    // 重装接盘 (Phase 2F): the push before and after the keep, when another body's push got through a stance.
+    double HeavyFullCm=-1., HeavyKeptCm=0.;
     if (Hit.SourceEntity!=Body.Victim.EntityId)
     {
         const int64 KeepBp=DisplacementKeepBp(Body,NowMs);
         const double FullCm=PushCm;
         if (KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
         if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs,Hit.SourceEntity); }
-        // 重装接盘 (Phase 2F): the wave's first push that moved the carrier spent its cut.
-        else { SpendHeavyCarry(Body,FullCm,PushCm,NowMs); }
+        else { HeavyFullCm=FullCm; HeavyKeptCm=PushCm; }
     }
     if (Body.bOnEnemyIce)
     {
@@ -285,6 +286,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     }
     if (!Movement->StartDemoDash(Direction,PushCm,double(PushMs)/1000.,Error,true))
     { Error=TEXT("Knockback: ")+Error; return false; }
+    // The wave's first push that moved the carrier spent its cut.
+    if (HeavyFullCm>=0.) { SpendHeavyCarry(Body,*Movement,HeavyFullCm,HeavyKeptCm,NowMs); }
     // The watch covers the whole motion (a slide_on tail too, as ForcedPush's does), so a wall struck late still answers it.
     FLDCombatHit Watched=Hit;
     Watched.KnockbackCm=PushCm;
