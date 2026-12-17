@@ -140,6 +140,17 @@ class OfflineContractTests(unittest.TestCase):
                 broken = copy.deepcopy(faces)
                 broken["display"][0][field] = text
                 self.assertTrue(any(needle in error for error in gate.check_card_faces(broken)))
+        # A placeholder whose content.json key has another name reads that key, and a CARDS share reads its parameter.
+        parameters = {"CARDS.FistSkillShare": {"unit": "ratio", "value": 0.45}}
+        aliased = [("reshape", "growth", {"area": {"unit": "ratio", "value": 1.25}}, "25"),
+                   ("last_stand", "ratio", {"threshold": {"unit": "ratio", "value": 0.15}}, "15"),
+                   ("spellblade_echo", "count", {"charges": 2}, "2"),
+                   ("hit_haste_other", "refund", {"cooldown": {"unit": "s", "value": 1}}, "1"),
+                   ("combo_cast", "ratio", {}, "45")]
+        for op, field, values, shown in aliased:
+            card = {"id": "card", "effects": [{"op": op, **values}]}
+            self.assertEqual(gate.card_placeholder_text(op, field, card, parameters), shown, op)
+        self.assertIsNone(gate.card_placeholder_text("hit_growth", "ratio", {"id": "card", "effects": [{"op": "hit_growth"}]}, {}))
         # An unreadable placeholder counts as four narrow figures, so a face cannot slip through by naming one.
         unread = copy.deepcopy(faces)
         unread["display"][2]["description_text"] = "命中眩晕[stun.ratio]秒，打断他抬手的动作和冲刺。"

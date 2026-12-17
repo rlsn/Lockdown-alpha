@@ -390,9 +390,12 @@ public:
             FShot& Rest=Plan.AddDefaulted_GetRef();Rest.Name=TEXT("Page_Rest_Batches_")+Suffix+TEXT(".png");Rest.Width=Case.X;Rest.Height=Case.Y;Rest.Text=Case.Z/100.f;
             Rest.Setup=[PreviewCandidate](ALDPlayerController&,ULDWorkshop& W){PreviewCandidate(W,false);};
         }
+        // The same option with Alt held: the equations spelled out.
+        FShot& Spelled=Plan.AddDefaulted_GetRef();Spelled.Name=TEXT("Hover_option_alt_1920x1080.png");
+        Spelled.Setup=[PreviewCandidate](ALDPlayerController&,ULDWorkshop& W){PreviewCandidate(W,false);W.PinFormula(true);};
         // The card installed on Q hovered: it keeps its skill's real numbers.
         FShot& Installed=Plan.AddDefaulted_GetRef();Installed.Name=TEXT("Hover_installed_q0_1920x1080.png");
-        Installed.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Offers);W.PinHover(EHit::Installed,1,0);};
+        Installed.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.PinFormula(false);W.ShowTab(ULDWorkshop::ETab::Offers);W.PinHover(EHit::Installed,1,0);};
         // Two batches open to compare, the last one's first option hovered.
         FShot& Two=Plan.AddDefaulted_GetRef();Two.Name=TEXT("Page_Rest_TwoOpen_1920x1080_100.png");
         Two.Setup=[](ALDPlayerController&,ULDWorkshop& W)

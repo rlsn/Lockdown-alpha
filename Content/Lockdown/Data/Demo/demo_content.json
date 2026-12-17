@@ -8075,7 +8075,6 @@
     {
       "description_key": "build_ball_kick.description",
       "description_text": "被击退的敌人撞上单位，两边都受伤眩晕。",
-      "detail_text": "狠狠撞上墙被钉住时，改为受到伤害并真眩晕。",
       "icon_id": "icon_build_ball_kick",
       "id": "build_ball_kick",
       "name_key": "build_ball_kick.name",
@@ -8085,7 +8084,6 @@
     {
       "description_key": "build_blaze.description",
       "description_text": "命中挂烫，持续灼烧掉血。",
-      "detail_text": "可装技能；装在本体上时，改为普攻第二拳起挂上这个元素。",
       "foot_text": "装本体第二拳挂烫",
       "icon_id": "icon_build_blaze",
       "id": "build_blaze",
@@ -8096,7 +8094,6 @@
     {
       "description_key": "build_bleed.description",
       "description_text": "普攻每中一下挂层流血，各层自己跳完。",
-      "detail_text": "攻速越快身上层数越多，攻击力越高每层越疼。",
       "icon_id": "icon_build_bleed",
       "id": "build_bleed",
       "name_key": "build_bleed.name",
@@ -8133,7 +8130,7 @@
     {
       "description_key": "build_boomerang.description",
       "description_text": "送出去的都会回来：飞行物、被推的人和你。",
-      "detail_text": "你自己冲出去、跳出去，也会回到起点。",
+      "detail_text": "你冲出去、跳出去也会回到起点",
       "icon_id": "icon_build_boomerang",
       "id": "build_boomerang",
       "name_key": "build_boomerang.name",
@@ -8143,7 +8140,7 @@
     {
       "description_key": "build_bouncy.description",
       "description_text": "飞行物和被击退的敌人撞墙就反弹。",
-      "detail_text": "撞上你立的墙也会被弹开。",
+      "detail_text": "撞上你立的墙也会弹开",
       "icon_id": "icon_build_bouncy",
       "id": "build_bouncy",
       "name_key": "build_bouncy.name",
@@ -8179,7 +8176,7 @@
     },
     {
       "description_key": "build_bulldozer.description",
-      "description_text": "飞行物变慢变大，推着路上的敌人和摆件走。",
+      "description_text": "弹道变宽变慢，一路推走沿途敌人与摆件。",
       "icon_id": "icon_build_bulldozer",
       "id": "build_bulldozer",
       "name_key": "build_bulldozer.name",
@@ -8189,7 +8186,6 @@
     {
       "description_key": "build_burn_guard.description",
       "description_text": "命中按实际伤害得护盾，伤害照打不扣。",
-      "detail_text": "持续伤害不转盾。",
       "icon_id": "icon_build_burn_guard",
       "id": "build_burn_guard",
       "name_key": "build_burn_guard.name",
@@ -8198,7 +8194,7 @@
     },
     {
       "description_key": "build_charge.description",
-      "description_text": "前摇变长，效果全面变大。",
+      "description_text": "蓄力加长前摇，伤害范围推距加[charge.ratio]%。",
       "icon_id": "icon_build_charge",
       "id": "build_charge",
       "name_key": "build_charge.name",
@@ -8253,7 +8249,7 @@
     {
       "description_key": "build_escort.description",
       "description_text": "释放时身后跟块板，弹回飞来的东西。",
-      "detail_text": "人能直接穿过这块板。",
+      "detail_text": "人能直接穿过这块板",
       "icon_id": "icon_build_escort",
       "id": "build_escort",
       "name_key": "build_escort.name",
@@ -8272,7 +8268,6 @@
     {
       "description_key": "build_flop.description",
       "description_text": "下次挨打免伤倒地，近处出手者眩晕。",
-      "detail_text": "挨打指下一次被技能、冲刺或选手第三拳打中；挡下第三拳时，还清掉他的连段并减速。",
       "icon_id": "icon_build_flop",
       "id": "build_flop",
       "name_key": "build_flop.name",
@@ -8282,7 +8277,6 @@
     {
       "description_key": "build_frost.description",
       "description_text": "命中挂冻并减速。",
-      "detail_text": "可装技能；装在本体上时，改为普攻第二拳起挂上这个元素。",
       "foot_text": "装本体第二拳挂冻",
       "icon_id": "icon_build_frost",
       "id": "build_frost",
@@ -8302,7 +8296,7 @@
     {
       "description_key": "build_gift.description",
       "description_text": "本招摆件粘到第一个碰它的单位身上。",
-      "detail_text": "第一个碰到它的是你，也会粘在你身上。",
+      "detail_text": "自己先碰到也会粘在自己身上",
       "icon_id": "icon_build_gift",
       "id": "build_gift",
       "name_key": "build_gift.name",
@@ -8321,7 +8315,7 @@
     {
       "description_key": "build_gravity.description",
       "description_text": "留引力区，把敌人吸向中心。",
-      "detail_text": "带击退时，吸到中心再甩过去。",
+      "detail_text": "配击退时，先吸到中心再甩飞",
       "icon_id": "icon_build_gravity",
       "id": "build_gravity",
       "name_key": "build_gravity.name",
@@ -8331,7 +8325,7 @@
     {
       "description_key": "build_guard.description",
       "description_text": "得护盾；被选手打破就推开周围敌人。",
-      "detail_text": "护盾没被打破，就返还冷却；盾量还吃你的抗性。",
+      "detail_text": "护盾自然到期未破时，返还冷却",
       "icon_id": "icon_build_guard",
       "id": "build_guard",
       "name_key": "build_guard.name",
@@ -8350,7 +8344,7 @@
     {
       "description_key": "build_hit_back.description",
       "description_text": "架招：弹回撞来的东西，挡第三拳和冲刺。",
-      "detail_text": "架招只持续片刻；挡下的是选手的第三拳和冲刺。",
+      "detail_text": "挡的是选手的第三拳和冲刺",
       "icon_id": "icon_build_hit_back",
       "id": "build_hit_back",
       "name_key": "build_hit_back.name",
@@ -8369,7 +8363,6 @@
     {
       "description_key": "build_hot_hand.description",
       "description_text": "打中甜区必暴：飞满、靶心、外环、背身。",
-      "detail_text": "只算第一个打中的人。甜区：飞满远端、投中靶心、外环刀锋、打背身。",
       "icon_id": "icon_build_hot_hand",
       "id": "build_hot_hand",
       "name_key": "build_hot_hand.name",
@@ -8379,7 +8372,7 @@
     {
       "description_key": "build_ice.description",
       "description_text": "一放就留元素地面，不用打中。",
-      "detail_text": "每个技能只保留它最新留下的那一块。",
+      "detail_text": "每个技能只留最新的那一块",
       "foot_text": "装上时选元素",
       "icon_id": "icon_build_ice",
       "id": "build_ice",
@@ -8390,7 +8383,6 @@
     {
       "description_key": "build_iron_head.description",
       "description_text": "得抗性护盾，按抗性加伤；硬顶抬手翻倍。",
-      "detail_text": "命中时按抗性加伤；顶住正在抬手或冲刺的人：加伤翻倍，并清掉他的连段。",
       "icon_id": "icon_build_iron_head",
       "id": "build_iron_head",
       "name_key": "build_iron_head.name",
@@ -8400,7 +8392,6 @@
     {
       "description_key": "build_juggle.description",
       "description_text": "打飞多滑一会儿，换招追打再推一把。",
-      "detail_text": "还没落地时追打，再推一把。",
       "icon_id": "icon_build_juggle",
       "id": "build_juggle",
       "name_key": "build_juggle.name",
@@ -8419,7 +8410,6 @@
     {
       "description_key": "build_leash.description",
       "description_text": "命中拴住第一个目标，你得一层护盾。",
-      "detail_text": "这层护盾按你的抗性给。",
       "icon_id": "icon_build_leash",
       "id": "build_leash",
       "name_key": "build_leash.name",
@@ -8428,7 +8418,7 @@
     },
     {
       "description_key": "build_leech.description",
-      "description_text": "命中打出额外伤害，并按伤害回一部分血。",
+      "description_text": "命中加[damage.amount]伤，按实伤回[skill_lifesteal.ratio]%血。",
       "icon_id": "icon_build_leech",
       "id": "build_leech",
       "name_key": "build_leech.name",
@@ -8465,7 +8455,7 @@
     {
       "description_key": "build_mend.description",
       "description_text": "解减速并先回血；气环散前没挨打回满。",
-      "detail_text": "先回的是一部分血；只算选手的直击，挨了就断。",
+      "detail_text": "期间被选手直击则打断后续回血",
       "icon_id": "icon_build_mend",
       "id": "build_mend",
       "name_key": "build_mend.name",
@@ -8475,7 +8465,7 @@
     {
       "description_key": "build_mine.description",
       "description_text": "埋一颗雷，敌人踩中就炸开本招效果。",
-      "detail_text": "同一技能放新雷时，旧雷当场炸。",
+      "detail_text": "再放新雷时，旧雷当场引爆",
       "icon_id": "icon_build_mine",
       "id": "build_mine",
       "name_key": "build_mine.name",
@@ -8511,7 +8501,7 @@
     },
     {
       "description_key": "build_pump.description",
-      "description_text": "释放时，你加点最多的属性猛涨一截。",
+      "description_text": "释放后[self_buff.duration]秒内，你加点最多的属性猛涨。",
       "icon_id": "icon_build_pump",
       "id": "build_pump",
       "name_key": "build_pump.name",
@@ -8529,8 +8519,7 @@
     },
     {
       "description_key": "build_rapid_fire.description",
-      "description_text": "连射几发，后几发打折、不推人。",
-      "detail_text": "攻速够快多射一发；与再来一遍、天女散花互斥。",
+      "description_text": "连射[rapid_fire.count]发，后续每发[rapid_fire.ratio]%效果、不推人。",
       "icon_id": "icon_build_rapid_fire",
       "id": "build_rapid_fire",
       "name_key": "build_rapid_fire.name",
@@ -8558,7 +8547,6 @@
     {
       "description_key": "build_refresh.description",
       "description_text": "命中返冷却；打脚下没“×”的选手返更多。",
-      "detail_text": "命中的选手脚下会画上你的“×”。",
       "icon_id": "icon_build_refresh",
       "id": "build_refresh",
       "name_key": "build_refresh.name",
@@ -8568,7 +8556,6 @@
     {
       "description_key": "build_rot.description",
       "description_text": "馊[rot.duration]秒掉血，回血少[rot.ratio]%，新盾少[rot.secondary_ratio]%。",
-      "detail_text": "可装技能；装在本体上时，改为普攻第二拳起挂上这个元素。",
       "foot_text": "装本体第二拳挂馊",
       "icon_id": "icon_build_rot",
       "id": "build_rot",
@@ -8578,7 +8565,7 @@
     },
     {
       "description_key": "build_run_hit.description",
-      "description_text": "移速越高飞行物越快；助跑几步推拉更远。",
+      "description_text": "移速越高弹速越快、越疼；助跑后推拉更远。",
       "icon_id": "icon_build_run_hit",
       "id": "build_run_hit",
       "name_key": "build_run_hit.name",
@@ -8588,7 +8575,7 @@
     {
       "description_key": "build_shake.description",
       "description_text": "释放解定身、减速和持续伤害。",
-      "detail_text": "随后一次硬控减半；元素和破防清不掉。",
+      "detail_text": "元素和破防清不掉",
       "icon_id": "icon_build_shake",
       "id": "build_shake",
       "name_key": "build_shake.name",
@@ -8598,7 +8585,6 @@
     {
       "description_key": "build_share.description",
       "description_text": "护盾回血增益放就给，多打中多给。",
-      "detail_text": "释放就先给一份；每多打中一个敌人再加一些，有上限。",
       "icon_id": "icon_build_share",
       "id": "build_share",
       "name_key": "build_share.name",
@@ -8608,7 +8594,6 @@
     {
       "description_key": "build_shield_store.description",
       "description_text": "本招效果存进护盾；盾一破就在你身边炸开。",
-      "detail_text": "没盾可存时给的保底盾也吃你的抗性。",
       "icon_id": "icon_build_shield_store",
       "id": "build_shield_store",
       "name_key": "build_shield_store.name",
@@ -8618,7 +8603,6 @@
     {
       "description_key": "build_shield_strike.description",
       "description_text": "释放得护盾；命中按当前护盾加伤，盾不扣。",
-      "detail_text": "护盾的量还吃你的抗性。",
       "icon_id": "icon_build_shield_strike",
       "id": "build_shield_strike",
       "name_key": "build_shield_strike.name",
@@ -8628,7 +8612,6 @@
     {
       "description_key": "build_shove_through.description",
       "description_text": "本招带你冲时撞人就挤开。",
-      "detail_text": "你比他血厚得越多，挤得越远。",
       "icon_id": "icon_build_shove_through",
       "id": "build_shove_through",
       "name_key": "build_shove_through.name",
@@ -8664,8 +8647,7 @@
     },
     {
       "description_key": "build_soak.description",
-      "description_text": "命中挂湿，范围变大。",
-      "detail_text": "可装技能；装在本体上时，改为普攻第二拳起挂上这个元素。",
+      "description_text": "命中挂湿，本招范围加[reshape.growth]%。",
       "foot_text": "装本体第二拳挂湿",
       "icon_id": "icon_build_soak",
       "id": "build_soak",
@@ -8676,7 +8658,6 @@
     {
       "description_key": "build_spark.description",
       "description_text": "命中挂麻，挨打就放电。",
-      "detail_text": "可装技能；装在本体上时，改为普攻第二拳起挂上这个元素。",
       "foot_text": "装本体第二拳挂麻",
       "icon_id": "icon_build_spark",
       "id": "build_spark",
@@ -8686,7 +8667,7 @@
     },
     {
       "description_key": "build_stance.description",
-      "description_text": "释放后扎稳：短时间推不动，受伤减少。",
+      "description_text": "释放后[displace_resist.duration]秒推不动，受伤减少[self_buff.ratio]%。",
       "icon_id": "icon_build_stance",
       "id": "build_stance",
       "name_key": "build_stance.name",
@@ -8705,7 +8686,6 @@
     {
       "description_key": "build_tab.description",
       "description_text": "命中另记一笔伤害，普攻或到期兑现。",
-      "detail_text": "记在他身上：你普攻打中他或到期时兑现；命中本身照常生效，记的是这次伤害的一部分。",
       "icon_id": "icon_build_tab",
       "id": "build_tab",
       "name_key": "build_tab.name",
@@ -8715,7 +8695,7 @@
     {
       "description_key": "build_tally.description",
       "description_text": "普攻每中记一笔，攒满下招伤害眩晕翻倍。",
-      "detail_text": "下招指下一次放的技能，哪个技能都行；打空也算用掉。",
+      "detail_text": "任意技能出手即消耗，打空也耗",
       "icon_id": "icon_build_tally",
       "id": "build_tally",
       "name_key": "build_tally.name",
@@ -8725,7 +8705,7 @@
     {
       "description_key": "build_tape.description",
       "description_text": "拉一条封条，敌人跨过就眩晕减速。",
-      "detail_text": "跨过的敌人还会吃到本招的命中。",
+      "detail_text": "跨过的敌人还会吃到本招的命中",
       "icon_id": "icon_build_tape",
       "id": "build_tape",
       "name_key": "build_tape.name",
@@ -8735,7 +8715,6 @@
     {
       "description_key": "build_tonnage.description",
       "description_text": "按生命上限加伤；比他血满再震退减速。",
-      "detail_text": "比的是双方的血量百分比，你更高时额外震退并减速。",
       "icon_id": "icon_build_tonnage",
       "id": "build_tonnage",
       "name_key": "build_tonnage.name",
@@ -8744,8 +8723,8 @@
     },
     {
       "description_key": "build_turf.description",
-      "description_text": "站自家地盘里放，范围击退控制变大。",
-      "detail_text": "不加伤害；自家地盘指你自己的摆件或区域。",
+      "description_text": "站自家地盘里放，范围击退控制加[home_turf.ratio]%。",
+      "detail_text": "地盘指你的摆件或区域；不加伤害",
       "icon_id": "icon_build_turf",
       "id": "build_turf",
       "name_key": "build_turf.name",
@@ -8754,8 +8733,8 @@
     },
     {
       "description_key": "build_unpack.description",
-      "description_text": "摆件消失时，附近敌人再挨一遍打折版。",
-      "detail_text": "只算本招留下的摆件；波及附近几个敌人。",
+      "description_text": "摆件消失时，附近敌人再吃[creation_burst.ratio]%本招效果。",
+      "detail_text": "只算本招留下的摆件",
       "icon_id": "icon_build_unpack",
       "id": "build_unpack",
       "name_key": "build_unpack.name",
@@ -8774,7 +8753,7 @@
     {
       "description_key": "build_wall.description",
       "description_text": "立一堵墙；到时或被打破就炸开本招效果。",
-      "detail_text": "墙的生命另加你最大生命的一成。",
+      "detail_text": "墙的生命另加你最大生命的一成",
       "icon_id": "icon_build_wall",
       "id": "build_wall",
       "name_key": "build_wall.name",
@@ -8829,7 +8808,7 @@
     {
       "description_key": "card_bump_reset.description",
       "description_text": "冲刺撞中玩家刷新冷却，撞野怪减半。",
-      "detail_text": "撞野怪和摆件只减一半冷却；技能带的冲刺也算，刷新的是这次冲刺的冷却。",
+      "detail_text": "技能带的冲刺也算，只刷新那次冲刺",
       "icon_id": "icon_card_bump_reset",
       "id": "card_bump_reset",
       "name_key": "card_bump_reset.name",
@@ -8847,7 +8826,7 @@
     },
     {
       "description_key": "card_combo_chain.description",
-      "description_text": "最近每放过一个别的技能，本招伤害更高。",
+      "description_text": "[recent_cast_amp.interval]秒内每放一个别的技能，伤害加[recent_cast_amp.ratio]%。",
       "icon_id": "icon_card_combo_chain",
       "id": "card_combo_chain",
       "name_key": "card_combo_chain.name",
@@ -8856,8 +8835,7 @@
     },
     {
       "description_key": "card_crowd_hit.description",
-      "description_text": "范围变大；打中选手越多，伤害击退越高。",
-      "detail_text": "按一次打中的选手数算。",
+      "description_text": "范围加[reshape.growth]%；多中一人伤害击退加[crowd_surge.ratio]%。",
       "icon_id": "icon_card_crowd_hit",
       "id": "card_crowd_hit",
       "name_key": "card_crowd_hit.name",
@@ -8875,8 +8853,7 @@
     },
     {
       "description_key": "card_eagle_stance.description",
-      "description_text": "站定片刻，普攻和施法够得更远。",
-      "detail_text": "挪步后还能短暂保留。",
+      "description_text": "站定[eagle_stance.delay]秒，普攻施法射程加[eagle_stance.distance]米。",
       "icon_id": "icon_card_eagle_stance",
       "id": "card_eagle_stance",
       "name_key": "card_eagle_stance.name",
@@ -8885,8 +8862,8 @@
     },
     {
       "description_key": "card_encore.description",
-      "description_text": "放完自动再放一次，效果打折。",
-      "detail_text": "补放的这一下不回劲，也不触发接着来。",
+      "description_text": "释放后过[auto_recast.delay]秒再放一次，效果[auto_recast.multiplier]%。",
+      "detail_text": "补放不回劲，也不触发接着来",
       "icon_id": "icon_card_encore",
       "id": "card_encore",
       "name_key": "card_encore.name",
@@ -8895,8 +8872,7 @@
     },
     {
       "description_key": "card_fist_skill.description",
-      "description_text": "第三拳命中，免费甩出这列技能的打折版。",
-      "detail_text": "不付劲、不进冷却；放完要歇一会儿才能再来。",
+      "description_text": "第三拳命中，免费放本列技能，效果[combo_cast.ratio]%。",
       "icon_id": "icon_card_fist_skill",
       "id": "card_fist_skill",
       "name_key": "card_fist_skill.name",
@@ -8905,8 +8881,7 @@
     },
     {
       "description_key": "card_fuel_the_fire.description",
-      "description_text": "普攻打中，目标身上的持续伤害多跳一截。",
-      "detail_text": "原本的照常跳。",
+      "description_text": "普攻命中，目标持续伤害多结算[fuel_the_fire.duration]秒。",
       "icon_id": "icon_card_fuel_the_fire",
       "id": "card_fuel_the_fire",
       "name_key": "card_fuel_the_fire.name",
@@ -8924,8 +8899,8 @@
     },
     {
       "description_key": "card_hang_on.description",
-      "description_text": "残血没死时，短时间几乎不掉血。",
-      "detail_text": "每条命一次；一下被打死不算。",
+      "description_text": "血低于[last_stand.ratio]%没死，[last_stand.duration]秒内几乎不掉血。",
+      "detail_text": "每条命限一次；单次满血秒杀无效",
       "icon_id": "icon_card_hang_on",
       "id": "card_hang_on",
       "name_key": "card_hang_on.name",
@@ -8944,7 +8919,7 @@
     {
       "description_key": "card_heated_up.description",
       "description_text": "连续普攻同一人，攻速逐层涨。",
-      "detail_text": "换目标才清空；他甩不开你，层数就不掉。",
+      "detail_text": "换目标清空；黏住不掉层",
       "icon_id": "icon_card_heated_up",
       "id": "card_heated_up",
       "name_key": "card_heated_up.name",
@@ -8954,7 +8929,6 @@
     {
       "description_key": "card_heavy_mallet.description",
       "description_text": "攻速溢出的部分，加到第三拳伤害和击退。",
-      "detail_text": "攻速越过一道线才算溢出，加成有上限；第三拳把人推到墙上钉住时，改为强眩晕。",
       "icon_id": "icon_card_heavy_mallet",
       "id": "card_heavy_mallet",
       "name_key": "card_heavy_mallet.name",
@@ -8973,7 +8947,7 @@
     {
       "description_key": "card_hulking_presence.description",
       "description_text": "生命上限越高，范围越大、第三拳越重。",
-      "detail_text": "也越难被击退：再难推，也至少被推出原距离的一半多；变大的是以你为中心的范围。",
+      "detail_text": "变大的是以你为中心的范围",
       "icon_id": "icon_card_hulking_presence",
       "id": "card_hulking_presence",
       "name_key": "card_hulking_presence.name",
@@ -8983,7 +8957,7 @@
     {
       "description_key": "card_ice_trail.description",
       "description_text": "冲刺留一路元素地面，跟你上个元素技能走。",
-      "detail_text": "还没放过元素技能时，留的是冰。",
+      "detail_text": "没放过元素技能时，留的是冰",
       "icon_id": "icon_card_ice_trail",
       "id": "card_ice_trail",
       "name_key": "card_ice_trail.name",
@@ -8993,7 +8967,6 @@
     {
       "description_key": "card_kill_streak.description",
       "description_text": "击杀玩家叠层成长，助攻算一半。",
-      "detail_text": "本局内永久保留，叠得更快；每次阵亡掉一部分层数。",
       "icon_id": "icon_card_kill_streak",
       "id": "card_kill_streak",
       "name_key": "card_kill_streak.name",
@@ -9012,7 +8985,7 @@
     },
     {
       "description_key": "card_long_arm.description",
-      "description_text": "普攻变成飞行物，射程更远。",
+      "description_text": "普攻变成飞行物，射程加[basic_projectile.distance]米。",
       "icon_id": "icon_card_long_arm",
       "id": "card_long_arm",
       "name_key": "card_long_arm.name",
@@ -9021,7 +8994,7 @@
     },
     {
       "description_key": "card_long_reach.description",
-      "description_text": "射程更远，飞行更快。",
+      "description_text": "射程加[reshape.ratio]%，弹速加[delivery_amp.multiplier]%。",
       "icon_id": "icon_card_long_reach",
       "id": "card_long_reach",
       "name_key": "card_long_reach.name",
@@ -9031,7 +9004,6 @@
     {
       "description_key": "card_move_turf.description",
       "description_text": "冲刺结束，把最新摆件挪到脚下。",
-      "detail_text": "只挪你最新放下、还没挪过的那件。",
       "icon_id": "icon_card_move_turf",
       "id": "card_move_turf",
       "name_key": "card_move_turf.name",
@@ -9040,8 +9012,7 @@
     },
     {
       "description_key": "card_muscle_memory.description",
-      "description_text": "普攻命中叠层永久成长；每次阵亡掉一部分。",
-      "detail_text": "本局内有效，叠得更快。",
+      "description_text": "普攻命中永久叠攻击攻速；阵亡掉[hit_growth.ratio]%层。",
       "icon_id": "icon_card_muscle_memory",
       "id": "card_muscle_memory",
       "name_key": "card_muscle_memory.name",
@@ -9050,7 +9021,7 @@
     },
     {
       "description_key": "card_next_up.description",
-      "description_text": "命中就缩短其他技能冷却。",
+      "description_text": "命中缩短其他技能[hit_haste_other.refund]秒冷却。",
       "icon_id": "icon_card_next_up",
       "id": "card_next_up",
       "name_key": "card_next_up.name",
@@ -9078,7 +9049,6 @@
     {
       "description_key": "card_practice.description",
       "description_text": "打中玩家叠层，本招伤害永久涨。",
-      "detail_text": "本局内有效，叠得更快；每次阵亡掉一部分层数。",
       "icon_id": "icon_card_practice",
       "id": "card_practice",
       "name_key": "card_practice.name",
@@ -9088,7 +9058,6 @@
     {
       "description_key": "card_punch_heal.description",
       "description_text": "第三拳命中按生命上限回血，打野怪减半。",
-      "detail_text": "前两拳不回血。",
       "icon_id": "icon_card_punch_heal",
       "id": "card_punch_heal",
       "name_key": "card_punch_heal.name",
@@ -9098,7 +9067,6 @@
     {
       "description_key": "card_setup_line.description",
       "description_text": "命中做标记，另一技能打中它加伤。",
-      "detail_text": "加伤后标记消耗掉。",
       "icon_id": "icon_card_setup_line",
       "id": "card_setup_line",
       "name_key": "card_setup_line.name",
@@ -9108,7 +9076,7 @@
     {
       "description_key": "card_skate_blade.description",
       "description_text": "站冰面加攻速移速；冰上滑行的敌人掉血。",
-      "detail_text": "每滑一段结算一次；被推着在冰上滑、或走在别人的冰上都算，不管是谁推的。",
+      "detail_text": "被推着滑、踩别人的冰也算",
       "icon_id": "icon_card_skate_blade",
       "id": "card_skate_blade",
       "name_key": "card_skate_blade.name",
@@ -9117,8 +9085,8 @@
     },
     {
       "description_key": "card_spellblade_echo.description",
-      "description_text": "放完技能，接下来几下普攻在目标身边炸圈。",
-      "detail_text": "炸圈带上刚放的那个技能的元素。",
+      "description_text": "放技能后，下[spellblade_echo.count]拳在目标身边炸元素圈。",
+      "detail_text": "炸圈带刚放的那个技能的元素",
       "icon_id": "icon_card_spellblade_echo",
       "id": "card_spellblade_echo",
       "name_key": "card_spellblade_echo.name",
@@ -9128,7 +9096,7 @@
     {
       "description_key": "card_spiky_hide.description",
       "description_text": "被直接打中反弹部分伤害，抗性越高越多。",
-      "detail_text": "只算敌人的直接命中；护盾挡下的也算。",
+      "detail_text": "只算直接命中；护盾挡下的也算",
       "icon_id": "icon_card_spiky_hide",
       "id": "card_spiky_hide",
       "name_key": "card_spiky_hide.name",
@@ -9138,7 +9106,6 @@
     {
       "description_key": "card_sticky_fists.description",
       "description_text": "连打同一人，每拳偷他移速、越打越破防。",
-      "detail_text": "他甩不开你，效果就不掉。",
       "icon_id": "icon_card_sticky_fists",
       "id": "card_sticky_fists",
       "name_key": "card_sticky_fists.name",
@@ -9148,7 +9115,7 @@
     {
       "description_key": "card_takedown.description",
       "description_text": "击杀玩家：全技能冷却刷新，劲回满。",
-      "detail_text": "助攻时刷新出过力的技能。",
+      "detail_text": "助攻仅刷新参与过击杀的技能",
       "icon_id": "icon_card_takedown",
       "id": "card_takedown",
       "name_key": "card_takedown.name",

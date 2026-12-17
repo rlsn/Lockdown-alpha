@@ -352,23 +352,37 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
                 ThirdLines+=FaceLines.Num()>2?1:0;
                 const FString FootShown=Page->ProbeOptionFoot(0,1);
                 const bool bRefused=!Offered->bFits&&!Offered->Miss.IsEmpty();
-                if(ShortFace.Foot.IsEmpty()||bRefused)
-                {
-                    TestTrue(CardAt+TEXT(": the foot line keeps only what it needs or why it is refused: ")+FootShown,
-                        FootShown.IsEmpty()||FootShown.StartsWith(TEXT("需要 "))||bRefused);
-                }
+                using ERadar=LDBuildRing::ERadar;
+                if(bRefused){TestTrue(CardAt+TEXT(": a refusal says why: ")+FootShown,Offered->Radar.Kind==ERadar::Refused&&FootShown.StartsWith(TEXT("× ")));}
                 else
                 {
-                    // A build card with needs leads with them; any foot shown is whole.
-                    TestTrue(CardAt+TEXT(": the foot line carries the card's whole foot: ")+FootShown,Offered->Needs.IsEmpty()
-                        ?FootShown==ShortFace.Foot
-                        :(FootShown==TEXT("需要 ")+Offered->Needs+TEXT(" · ")+ShortFace.Foot||FootShown.StartsWith(TEXT("需要 "))));
+                    // Whole, in one of its wordings; a build card always says where it goes, and the card's own foot leads unless a
+                    // recipe has more to say.
+                    TestTrue(CardAt+TEXT(": the foot line is whole: ")+FootShown,FootShown.IsEmpty()?Offered->Radar.Lines.IsEmpty():Offered->Radar.Lines.Contains(FootShown));
+                    TestTrue(CardAt+TEXT(": a build card that fits says how"),Offered->Form!=ELDCardForm::Build||!FootShown.IsEmpty());
+                    if(Offered->Radar.Kind==ERadar::Fits&&!ShortFace.Foot.IsEmpty())
+                    {TestTrue(CardAt+TEXT(": the foot line carries the card's own foot: ")+FootShown,FootShown.EndsWith(ShortFace.Foot));}
                 }
                 const ULDWorkshop::FInfo CardHover=Page->InfoOf(ULDWorkshop::FHit{ULDWorkshop::EHit::Option,0,1});
                 TArray<FString> Expected;
                 if(!ShortFace.Foot.IsEmpty()){Expected.Add(ShortFace.Foot);}
                 if(!ShortFace.Detail.IsEmpty()){Expected.Add(ShortFace.Detail);}
                 TestTrue(CardAt+TEXT(": the hover's dim lines are the foot and the detail: ")+FString::Join(CardHover.Details,TEXT(" | ")),CardHover.Details==Expected);
+                // Results by default, the equations with Alt; never a glossary or the fixed click tutorial.
+                TestFalse(CardAt+TEXT(": the hover shows no equation: ")+FString::Join(CardHover.Formula,TEXT(" | ")),
+                    CardHover.Formula.ContainsByPredicate([](const FString& Row){return Row.Contains(TEXT(" = "));}));
+                TestFalse(CardAt+TEXT(": the hover repeats no click tutorial"),CardHover.Hint.Contains(TEXT("点击装到")));
+                if(CardHover.bFolded)
+                {
+                    Page->PinFormula(true);
+                    const ULDWorkshop::FInfo Spelled=Page->InfoOf(ULDWorkshop::FHit{ULDWorkshop::EHit::Option,0,1});
+                    TestTrue(CardAt+TEXT(": Alt spells the numbers out"),!Spelled.bFolded&&(Spelled.Formula!=CardHover.Formula||Spelled.Costs!=CardHover.Costs));
+                    Frame(Case);
+                    const TArray<FString> SpelledFaults=Page->LayoutProblems();
+                    TestTrue(CardAt+TEXT(": the spelled-out hover fits ")+FString::Join(SpelledFaults,TEXT("; ")),SpelledFaults.IsEmpty());
+                    Page->PinFormula(false);
+                    Frame(Case);
+                }
                 const TArray<FString> CardFaults=Page->LayoutProblems();
                 TestTrue(CardAt+TEXT(": the hover with its detail fits ")+FString::Join(CardFaults,TEXT("; ")),L.Card.bIsValid&&CardFaults.IsEmpty());
             }
@@ -742,7 +756,7 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         Page->PinHover(EHit::Option,0,0);
         TestEqual(TEXT("A body card never predicts a skill change"),Page->PreviewOf().Host,int32(INDEX_NONE));
         Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
-        // The card sentence's keywords reach the hover, explained and without rich markup.
+        // The hover states each fact once: no glossary paragraph under the numbers, whose lines already carry the values.
         for(int32 Batch=0;Batch<Model.Batches.Num();++Batch)
         {
             for(int32 Option=0;Option<Model.Batches[Batch].Options.Num();++Option)
@@ -750,9 +764,11 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
                 const LDHUD::FCardFaceView Face=LDHUD::CardFace(Model.Batches[Batch].Options[Option].Id,&Content,LDHUD::FCardStats());
                 if(!Face.bKnown){continue;}
                 const ULDWorkshop::FInfo Info=Page->InfoOf(ULDWorkshop::FHit{EHit::Option,Batch,Option});
-                TestEqual(Face.Name+TEXT(": the hover explains each keyword of its sentence"),Info.Keywords.Num(),Face.Keywords.Num());
-                TestFalse(Face.Name+TEXT(": the keyword lines carry no markup"),
-                    Info.Keywords.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("<b>"))||Line.Contains(TEXT("</>"));}));
+                TArray<FString> Said=Info.Formula;Said.Append(Info.Details);Said.Append(Info.Synergy);Said.Append(Info.Places);
+                TestFalse(Face.Name+TEXT(": the hover copies no keyword explanation"),
+                    Said.ContainsByPredicate([&Face](const FString& Line){return Face.Keywords.Contains(Line)||Line.Contains(TEXT("<b>"));}));
+                TestTrue(Face.Name+TEXT(": a build card compares the skills it could join, a body card none"),
+                    Face.Form==ELDCardForm::Build?!Info.Places.IsEmpty():Info.Places.IsEmpty());
             }
         }
         // PV-02: the open page's stat hover reads before → after.
@@ -796,6 +812,27 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         const auto Second=PreviewMine();
         TestTrue(TEXT("The second mine previews the recipe actually chosen by the matcher"),
             Second.Slots.IsValidIndex(1)&&Second.Slots[1].RecipeChange==TEXT("配成 ")+LDHUD::ContentName(&Content,TEXT("recipe_minefield")));
+        // The offered face says the same: one mine names the copy that would finish a recipe, the second names the recipe.
+        {
+            const auto Offered=[&](const FLDProgressionView& Of)
+            {
+                FLDProgressionView Offer=Of;
+                Offer.bHasCardOffer=true;Offer.CardOffer.Options={FName(TEXT("build_mine"))};
+                Offer.CardOffer.Source=ELDCardOfferSource::BuildCard;
+                const LDHUD::FStorageView Bag=LDHUD::CardStorage(Offer,&Content);
+                LDBuildRing::FInputs In;In.Progression=&Offer;In.Storage=&Bag;In.Content=&Content;In.Stats=Input.Stats;In.Keys=Input.Keys;
+                const LDBuildRing::FView Built=LDBuildRing::Build(In);
+                return Built.Batches.IsEmpty()?LDBuildRing::FRadar():Built.Batches[0].Options[0].Radar;
+            };
+            FLDProgressionView NoMine=RecipeView;NoMine.Cards.Reset();
+            const LDBuildRing::FRadar Away=Offered(NoMine),Done=Offered(RecipeView);
+            TestTrue(TEXT("One card short, the foot names the missing card and the recipe: ")+FString::Join(Away.Lines,TEXT(" | ")),
+                Away.Kind==LDBuildRing::ERadar::OneAway&&!Away.Lines.IsEmpty()&&Away.Lines[0].StartsWith(TEXT("◆ 装["))&&Away.Lines[0].Contains(TEXT("再配「"))
+                &&Away.Lines[0].Contains(TEXT("」→【")));
+            TestTrue(TEXT("Completing it, the foot names the recipe: ")+FString::Join(Done.Lines,TEXT(" | ")),
+                Done.Kind==LDBuildRing::ERadar::Completes&&!Done.Lines.IsEmpty()
+                &&Done.Lines[0].Contains(TEXT("配成【")+LDHUD::ContentName(&Content,TEXT("recipe_minefield"))+TEXT("】")));
+        }
         // P1-E: the copies the recipe asks for stay whole (no 折算 badge); one more folds by CARDS.DuplicateCopyShare.
         TestTrue(TEXT("The recipe's own second mine shows no 折算 badge"),Second.Slots.IsValidIndex(1)
             &&!Second.Slots[1].Changes.ContainsByPredicate([](const FString& Change){return Change.StartsWith(TEXT("【折算"));}));

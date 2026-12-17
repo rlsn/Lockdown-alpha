@@ -135,6 +135,8 @@ public:
     void ExpandBatch(int32 ShownIndex,bool bOpen);
     // Probes: show the drag of an option onto a row as it would be mid-drag (ShownIndex INDEX_NONE releases it).
     void PinDrag(int32 ShownIndex,int32 Option,int32 OverHost);
+    // Probes and tests: show the hover's equations as if Alt were held.
+    void PinFormula(bool bHeld){bPinnedFormula=bHeld;}
     const LDBuildRing::FView& View() const {return Ring;}
     // The current layout's faults: empty when every part is inside the screen, the wings keep the centre clear, no row
     // overlaps another, nothing reaches the HUD band and the hover card covers neither the hovered part nor its row (probes
@@ -159,9 +161,6 @@ private:
     // The open option's foot line as painted (OptionFoot at its laid-out width); empty when it shows none.
     FString ProbeOptionFoot(int32 Batch,int32 Index) const;
 #endif
-    // An open option's foot line in Width: on a refused card its reason (bRefusal), else what it needs and its own foot (P3-D);
-    // when both do not fit one line, the needs keep it (the foot stays in the hover).
-    FString OptionFoot(const LDBuildRing::FOption& Option,float Width,bool& bRefusal) const;
     friend class FLDBuildPageIntentTest;
     friend class FLDHUDStatWheelTest;
     friend class FLDBuildPagePredictableTest;
@@ -422,6 +421,7 @@ private:
     mutable FName PreviewMemoCard;
     mutable uint32 PreviewMemoModel=0;
     mutable LDHUD::FCraftPreview PreviewMemo;
+    bool bPinnedFormula=false;
     // What a card's own +1 stat point does once it is on (LDHUD::StatHoverPreview of one point of its stat over the own build):
     // the before → after values, the tier it unlocks and the stats its skill's numbers scale with. False for a card naming no stat.
     bool CardPointPreview(FName Card,LDHUD::FStatHoverPreview& Out) const;
@@ -498,8 +498,13 @@ private:
         // P3-D: the card's foot (unless its body note already says it) and its supplementary line (LDHUD::FCardFaceView::Foot,
         // Detail), dim like Inert: the rule facts its short face sentence leaves out.
         TArray<FString> Details;
-        // The card sentence's keywords, each "name：explanation" (LDHUD::KeywordLines without the markup), small and dim.
-        TArray<FString> Keywords;
+        // Some of the numbers show only their result (LDHUD::FCardFormula::bFolded): one dim line says Alt spells them out.
+        bool bFolded=false;
+        // A build card not installed yet: what it changes on each Q/W/E skill, or why it does not go there
+        // (LDHUD::FCraftPreview::Lines).
+        TArray<FString> Places;
+        // The recipes and partners it goes with (LDHUD::CardSynergyLines), at the foot.
+        TArray<FString> Synergy;
         // PV-04: the Formula lines that tell the current value under a permanent one (cyan, plain).
         TArray<int32> NowLines;
         // PV-03: a 属性 row's waterfall and its rule (the card then shows these instead of the other parts), in its ink.
@@ -509,6 +514,10 @@ private:
         // What the pointer does with this part (click, drag, right click): one dim line at the foot of the hover card.
         FString Hint;
     };
+    // An offered card's foot line: the fullest wording of its FRadar that fits Width; the last is ellipsised.
+    FString RadarLine(const LDBuildRing::FRadar& Radar,float Width) const;
+    // Alt held (or pinned by a probe): the hover card spells its equations out.
+    bool ShowsFormula() const;
     FInfo InfoOf(const FHit& Hit) const;
     // The row preview while an option or a library card is hovered, held or dragged: its row and the install preview there.
     struct FRowPreview

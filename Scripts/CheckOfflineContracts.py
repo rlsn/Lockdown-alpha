@@ -169,6 +169,17 @@ def check_runtime_labels(sources):
             for path, text in sorted(sources.items()) if LABEL_LOAD.search(text)]
 
 
+# The content.json key behind a placeholder field whose name differs from it (LDEffectOps' field rows map the keys).
+PLACEHOLDER_KEYS = {
+    ("auto_recast", "multiplier"): "damage_ratio", ("hit_haste_other", "refund"): "cooldown",
+    ("last_stand", "ratio"): "threshold", ("spellblade_echo", "count"): "charges", ("self_buff", "ratio"): "cut",
+    ("reshape", "ratio"): "range", ("reshape", "growth"): "area", ("delivery_amp", "multiplier"): "speed_ratio",
+    ("fuel_the_fire", "duration"): "settle_duration",
+}
+# The placeholder fields a card inherits from a CARDS.* share (LDDemoCardText::FaceValues).
+PLACEHOLDER_PARAMETERS = {("combo_cast", "ratio"): "CARDS.FistSkillShare", ("hit_growth", "ratio"): "CARDS.GrowthDeathLoss"}
+
+
 def _figure(number):
     return f"{number:.2f}".rstrip("0").rstrip(".")
 
@@ -193,8 +204,17 @@ def card_placeholder_text(op, field, card, parameters):
     effect = next((e for e in card.get("effects", []) if e.get("op") == op), None)
     if effect is None:
         return None
-    if field in effect:
-        return _quantity_text(effect[field], field)
+    key = PLACEHOLDER_KEYS.get((op, field), field)
+    if key in effect:
+        if field == "growth":
+            return _figure((effect[key]["value"] - 1) * 100)
+        # A count is a bare number in the data.
+        return _figure(effect[key]) if isinstance(effect[key], int) else _quantity_text(effect[key], field)
+    if (op, field) in PLACEHOLDER_PARAMETERS:
+        try:
+            return _figure(param(parameters, PLACEHOLDER_PARAMETERS[op, field]) * 100)
+        except KeyError:
+            return None
     if op == "rot":
         try:
             if field == "duration":

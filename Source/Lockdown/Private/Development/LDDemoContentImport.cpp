@@ -3195,7 +3195,8 @@ bool LDDemoCardText::Parse(const FString& Template, TArray<FToken>& Out, FString
         {TEXT("secondary_duration"), EField::SecondaryDuration}, {TEXT("basic_count"), EField::BasicCount},
         {TEXT("refund"), EField::Refund}, {TEXT("burst"), EField::Burst}, {TEXT("limit"), EField::Limit},
         {TEXT("multiplier"), EField::Multiplier}, {TEXT("angle"), EField::Angle}, {TEXT("cost_ratio"), EField::CostRatio},
-        {TEXT("extra_duration"), EField::ExtraDuration}, {TEXT("step"), EField::Step}, {TEXT("threshold"), EField::Threshold}};
+        {TEXT("extra_duration"), EField::ExtraDuration}, {TEXT("step"), EField::Step}, {TEXT("threshold"), EField::Threshold},
+        {TEXT("growth"), EField::Growth}};
     int32 Index = 0;
     while (Index < Template.Len())
     {

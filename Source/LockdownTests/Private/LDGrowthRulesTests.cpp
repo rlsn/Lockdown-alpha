@@ -2685,8 +2685,8 @@ bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("and the check says it fits, with its composed cost"), Check.Fit == LDProgression::EInstallFit::Fits && Check.CostP2 > 0);
         const LDHUD::FCraftPreview Preview = LDHUD::CraftPreview(FName(*Plain->Id), View(Start), &Content, LDHUD::FCardStats(), LDHUD::FSlotKeys());
         const LDHUD::FCraftSlotPreview* Row = QRow(Preview);
-        bGood &= TestTrue(TEXT("The preview shows Q's cost after the install"), Row && Row->Fit == LDHUD::ECraftFit::Fits && !Row->After.IsEmpty()
-            && Row->Line().Contains(Row->After));
+        bGood &= TestTrue(TEXT("The preview knows Q's cost after the install; its line shows only what changes"), Row && Row->Fit == LDHUD::ECraftFit::Fits
+            && !Row->After.IsEmpty() && !Row->Line().Contains(Row->After) && !Row->Line().Contains(TEXT("装上后")));
         FLDCardTarget AIHost;
         double Gain = 0;
         bGood &= TestTrue(TEXT("The AI may put it on Q"), LDOpponentPolicy::BuildCardGain(Self, *Catalog, Plain->Id, AIHost, Gain) && AIHost.Active == Q->Id);

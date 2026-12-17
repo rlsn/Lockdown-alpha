@@ -137,9 +137,11 @@ namespace LDHUD
     LOCKDOWN_API FCardStats CardStatsOf(uint8 Level,const TArray<FLDCombatAttributeRowView>& Attributes,
         const FLDDemoContentParameters* Tuning=nullptr);
     // CARDS.SkillScale* (bBasic false: a card on a skill) or CARDS.BasicScale* (bBasic true: on the body) as a hover line
-    // with its current value and formula; empty when the card's stat adds nothing.
+    // with its current value and, with bExpandFormula, its formula; empty when the card's stat adds nothing.
     LOCKDOWN_API FString CardScaleLine(const FLDDemoContentParameters& Tuning,const FLDDemoCardDefinition& Card,const FCardStats& Stats,
-        bool bBasic);
+        bool bBasic,bool bExpandFormula=false);
+    // What raises a number, after it: " [↑最大生命·抗性]", each attribute once; empty for none.
+    LOCKDOWN_API FString ScaleTag(const TArray<FString>& Names);
     struct FCardText
     {
         FString Rich;
@@ -1553,6 +1555,19 @@ namespace LDHUD
     // empty otherwise.
     LOCKDOWN_API FString BodyRecipeLine(const FLDDemoContentDefinitions& Content,FName Card,TConstArrayView<FName> Body,
         TConstArrayView<ELDDemoElement> Elements={});
+    // A card's face tags, read from its rows: where it goes and its stat point ("技能 · 脑力+1"), at most two attributes that
+    // raise it ("↑技能强度"), and what it costs its skill or caster with the cards it excludes last ("劲+12", "前摇+0.3s",
+    // "互斥:连珠炮").
+    struct FCardQuickTags
+    {
+        FString PlaceBadge;
+        TArray<FString> ScaleTags;
+        TArray<FString> CostTags;
+    };
+    LOCKDOWN_API FCardQuickTags CardQuickTags(const FLDDemoContentDefinitions* Content,FName Card);
+    // What a card goes with, at the foot of its hover: at most two recipes it belongs to, the nearest first ("配方：地雷 +
+    // 引力（已有）=【陷坑】（限投掷）"), then one line of partners ("需要前置：重击 / 钩索 / 引力（提供位移）").
+    LOCKDOWN_API TArray<FString> CardSynergyLines(const FLDDemoContentDefinitions& Content,FName CardId,const FLDProgressionView& Progression);
     // P4-C Build Pin C1: the hover line of a card the local pin names while a plain pick of it goes to the pinned slot
     // (bPinnedPick: LDBuildRing::FOption/FCard::bPinned); empty otherwise. Local text only; nothing is sent.
     LOCKDOWN_API FString PinHoverLine(const FLDBuildPin* Pin,FName Card,bool bPinnedPick);
@@ -1667,10 +1682,16 @@ namespace LDHUD
     // its live cap; Copies (installed or after the install) add as the craft merge does. Stack: a line naming the copies
     // when there are more than one; empty otherwise. NonAttack: the delivery target of a 非攻击 place (null: an attack place);
     // its terms apply as in CraftTerms (damage zeroed with one line saying so, then the delivery's compensation).
+    // bExpandFormula (Alt held): the equations above; otherwise each reads as its result and the attributes that raise it
+    // ("流血每层每跳 29 [↑攻击力] · 分 4 跳，每 1s"). Folds (折算) show either way.
     struct FCardFormula
     {
         TArray<FString> Lines;
         FString Stack;
+        // One per line: the result it states ("185", "+24"), empty on a line that states none.
+        TArray<FString> Totals;
+        // Some line shows only its result; bExpandFormula shows the equation behind it.
+        bool bFolded=false;
         // Rule A: on a host of HostMode carrying HostShape (ELDSkillHost bits: a creation under a locked target, a self move),
         // the parts of a build card that do nothing there ("范围更大", "更快"), joined with 、 (empty: every part acts, or no host).
         FString Inert;
@@ -1682,10 +1703,12 @@ namespace LDHUD
         TArray<FString> Costs;
     };
     LOCKDOWN_API FCardFormula CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
-        const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF);
+        const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF,
+        bool bExpandFormula=false);
     // The same over a definition (a card, or the rows a recipe adds as one build card).
     LOCKDOWN_API FCardFormula CardFormula(const FLDDemoContentDefinitions* Content,const FLDDemoCardDefinition& Card,const FCardStats& Stats,
-        int32 Copies,const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF);
+        int32 Copies,const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF,
+        bool bExpandFormula=false);
     // A completed recipe's section of its skill's hover card: "配方 · 黑洞：<its sentence>", then every number of the rows it
     // adds (CardFormula), the rows a skill of HostMode cannot deliver last, each "在这个技能上不生效：…".
     LOCKDOWN_API TArray<FString> RecipeLines(const FLDDemoContentDefinitions& Content,const FLDDemoRecipeDefinition& Recipe,
@@ -1754,6 +1777,10 @@ namespace LDHUD
         FString Reason;
         TArray<FString> Changes;
         FString Impact,RecipeChange;
+        // The recipe the card completes here (with RecipeElement, the element a choosing card must take), else the recipe it
+        // leaves one card short and that card.
+        FString RecipeName,NextCard,NextRecipe;
+        ELDDemoElement RecipeElement=ELDDemoElement::None;
         int64 CostP2=0,CooldownMs=0,WindupMs=0;
         bool bHealthCost=false;
         bool bChooseElement=false;
@@ -1761,7 +1788,8 @@ namespace LDHUD
         FString After;
         // LDProgression::DefaultCardTarget's host: where a plain pick installs it.
         bool bDefault=false;
-        // "Q 投掷：伤害 45 → 75 · 前摇 +0.15s（装上后 劲 30 · 冷却 6s · 前摇 0.3s）", or "W 锁定：<reason>".
+        // "[Q 投掷] 伤害 +30 · 范围 +25%（劲 34→46） ★配成【陷坑】": what changes, the costs only when they do; or
+        // "[W 锁定] × <reason>".
         LOCKDOWN_API FString Line() const;
         // P1-E: the 折算 badge its changes open with (a further copy past the recipe's, FoldBadge), drawn at the end of the
         // build page's pre-pick row in the fold amber (ECardInk::Fold); empty when the card adds whole.
@@ -1774,7 +1802,7 @@ namespace LDHUD
         TArray<FCraftSlotPreview> Slots;
         // "构筑格 5/6 → 6/6", or "构筑格 6/6 已满".
         FString Capacity;
-        // A line for each slot that takes it, then one line per refusal reason naming its slots ("W E：只能装在白板技能上");
+        // A line for each slot that takes it, then one line per refusal reason naming its slots ("[W E] × 只能装在白板技能上");
         // empty slots and the capacity are left out.
         LOCKDOWN_API TArray<FString> Lines() const;
     };

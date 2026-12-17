@@ -1340,6 +1340,91 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
         Sent.Num()==4&&Only(Sent.Last(),ELDBuildCommandKind::AllocatePoints,0));
     return true;
 }
+// The hover card's formulas with every equation spelled out, as with Alt held.
+static LDHUD::FCardFormula HudFullFormula(const FLDDemoContentDefinitions* Content,FName Card,const LDHUD::FCardStats& Stats,int32 Copies,
+    const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF)
+{
+    return LDHUD::CardFormula(Content,Card,Stats,Copies,NonAttack,HostMode,HostShape,true);
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCardClarityTest,"Lockdown.Rules.HUDCardClarity",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDCardClarityTest::RunTest(const FString& Parameters)
+{
+    // A card reads in seconds: its hover gives results with what raises them (the equations wait for Alt), its face tags say
+    // where it goes, what raises it and what it costs, and its foot lines name the recipes and partners it goes with.
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    FName Table;
+    if(!HudRegisterApprovedNames(*this,Content,Table)){return false;}
+    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    LDHUD::FCardStats Stats;Stats.Level=8;Stats.ADP2=20000;Stats.APP2=30000;Stats.MaxHPP2=250000;Stats.BonusMaxHPP2=100000;Stats.ResistP2=6000;
+    Stats.AttackSpeedP2=12000;Stats.MoveSpeedP2=45000;Stats.CurrentShieldP2=20000;
+    int32 Folded=0;
+    for(const FLDDemoCardDefinition& Card:Content.Cards)
+    {
+        const FName Id(*Card.Id);
+        const LDHUD::FCardFormula Short=LDHUD::CardFormula(&Content,Id,Stats,1),Full=HudFullFormula(&Content,Id,Stats,1);
+        TestEqual(Card.Id+TEXT(": one total per line"),Short.Totals.Num(),Short.Lines.Num());
+        TestFalse(Card.Id+TEXT(": no equation without Alt: ")+FString::Join(Short.Lines,TEXT(" | "))+FString::Join(Short.Costs,TEXT(" | ")),
+            (FString::Join(Short.Lines,TEXT("|"))+FString::Join(Short.Costs,TEXT("|"))).Contains(TEXT(" = ")));
+        TestFalse(Card.Id+TEXT(": the whole equations fold nothing"),Full.bFolded);
+        TestTrue(Card.Id+TEXT(": a folded line has an equation behind it"),!Short.bFolded||Short.Lines!=Full.Lines||Short.Costs!=Full.Costs);
+        Folded+=Short.bFolded?1:0;
+        for(int32 Index=0;Index<Short.Lines.Num();++Index)
+        {
+            if(!Short.Totals[Index].IsEmpty()){TestTrue(Card.Id+TEXT(": the line states its total: ")+Short.Lines[Index],Short.Lines[Index].Contains(Short.Totals[Index]));}
+        }
+        const LDHUD::FCardQuickTags Tags=LDHUD::CardQuickTags(&Content,Id);
+        TestTrue(Card.Id+TEXT(": its place and stat point: ")+Tags.PlaceBadge,
+            Tags.PlaceBadge.StartsWith(Card.Form==ELDCardForm::Build?TEXT("技能 · "):TEXT("本体 · "))&&Tags.PlaceBadge.EndsWith(TEXT("+1")));
+        TestTrue(Card.Id+TEXT(": at most two raises"),Tags.ScaleTags.Num()<=2&&Algo::AllOf(Tags.ScaleTags,[](const FString& Tag){return Tag.StartsWith(TEXT("↑"));}));
+        const FString Costs=FString::Join(Tags.CostTags,TEXT(" "));
+        for(const FString& Each:Short.FlatCosts)
+        {
+            const FString Want=Each.Replace(TEXT("劲耗"),LDTerms::Momentum).Replace(TEXT(" "),TEXT(""));
+            TestTrue(Card.Id+TEXT(": the face names the cost ")+Want+TEXT(": ")+Costs,Tags.CostTags.Contains(Want));
+        }
+        const TArray<FString> Goes=LDHUD::CardSynergyLines(Content,Id,FLDProgressionView());
+        TestTrue(Card.Id+TEXT(": at most two recipes and one partner line"),Goes.Num()<=3);
+    }
+    TestTrue(TEXT("Most cards fold an equation"),Folded>Content.Cards.Num()/3);
+    const auto Tags=[&Content](const TCHAR* Card){return LDHUD::CardQuickTags(&Content,FName(Card));};
+    TestTrue(TEXT("连珠炮 grows with attack speed and excludes the repeat and the fan"),Tags(TEXT("build_rapid_fire")).ScaleTags.Contains(FString(TEXT("↑攻速+发数")))
+        &&Tags(TEXT("build_rapid_fire")).CostTags.Last().StartsWith(TEXT("互斥:")));
+    TestTrue(TEXT("血契 pays with health"),Tags(TEXT("build_blood_pact")).CostTags.Contains(FString(TEXT("生命代付"))));
+    TestTrue(TEXT("蓄力 is one per skill"),Tags(TEXT("build_charge")).CostTags.Last()==TEXT("限1张"));
+    TestTrue(TEXT("剜肉 reads the target's health, not its owner's"),!Tags(TEXT("build_gouge")).ScaleTags.Contains(FString(TEXT("↑"))+LDTerms::MaxHealth()));
+    // The recipes: the one with its other card in hand comes first and says so; a card of a body recipe has its line too.
+    {
+        FLDProgressionView Own;Own.bValid=true;
+        FLDCardInstanceView& Gravity=Own.Cards.AddDefaulted_GetRef();Gravity.Serial=1;Gravity.DefinitionId=TEXT("build_gravity");
+        const TArray<FString> Mine=LDHUD::CardSynergyLines(Content,TEXT("build_mine"),Own);
+        TestTrue(TEXT("地雷 with 引力 in hand leads with 陷坑: ")+FString::Join(Mine,TEXT(" | ")),!Mine.IsEmpty()&&Mine[0].StartsWith(TEXT("配方："))
+            &&Mine[0].Contains(TEXT("引力（已有）"))&&Mine[0].Contains(TEXT("【陷坑】")));
+        const TArray<FString> Hide=LDHUD::CardSynergyLines(Content,TEXT("card_spiky_hide"),Own);
+        TestTrue(TEXT("扎手 names its body recipe"),Hide.Num()==1&&Hide[0].Contains(TEXT("【滚刀刺猬】")));
+        const TArray<FString> Kick=LDHUD::CardSynergyLines(Content,TEXT("build_ball_kick"),Own);
+        TestTrue(TEXT("拿你当球踢 names cards that move the enemy: ")+FString::Join(Kick,TEXT(" | ")),
+            Kick.ContainsByPredicate([](const FString& Line){return Line.StartsWith(TEXT("需要前置："))&&Line.Contains(TEXT("引力（已有）"));}));
+        const TArray<FString> Strike=LDHUD::CardSynergyLines(Content,TEXT("build_shield_strike"),Own);
+        TestTrue(TEXT("盾厚拳硬 names shield partners: ")+FString::Join(Strike,TEXT(" | ")),
+            Strike.ContainsByPredicate([](const FString& Line){return Line.StartsWith(TEXT("护盾拍档："));}));
+    }
+    // A slot's comparison: only what changes, the cost only when it does, then the recipe.
+    {
+        LDHUD::FCraftSlotPreview Slot;Slot.Key=TEXT("Q");Slot.Name=TEXT("地雷");Slot.Fit=LDHUD::ECraftFit::Fits;
+        Slot.Changes={TEXT("伤害 45 → 185"),TEXT("范围 2 米 → 2.5 米"),TEXT("眩晕 0.5 秒 → 0.8 秒"),TEXT("劲耗 34 → 46")};Slot.RecipeName=TEXT("陷坑");
+        Slot.After=TEXT("装上后 劲 46");
+        TestEqual(TEXT("A fitting slot reads as deltas"),Slot.Line(),FString(TEXT("[Q 地雷] 伤害 +140 · 范围 +25% · 眩晕 +0.3 秒（劲 34→46） ★配成【陷坑】")));
+        Slot.Changes={TEXT("陷阱 0 秒 → 8 秒")};Slot.RecipeName.Reset();
+        TestEqual(TEXT("Something the skill did not have shows its whole figure"),Slot.Line(),FString(TEXT("[Q 地雷] 陷阱 8 秒")));
+        Slot.Changes.Reset();
+        TestEqual(TEXT("A slot with no number to show only fits"),Slot.Line(),FString(TEXT("[Q 地雷] ✓ 可装")));
+        Slot.Fit=LDHUD::ECraftFit::Terms;Slot.Reason=TEXT("缺少位移");
+        TestEqual(TEXT("A refusing slot says why"),Slot.Line(),FString(TEXT("[Q 地雷] × 缺少位移")));
+    }
+    return true;
+}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCardFormulaTest,"Lockdown.Rules.HUDCardFormula",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
 {
@@ -1390,26 +1475,26 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             const FLDDemoEffectDefinition Bleed=Grown(*BleedCard,Stats.Level,ELDDemoEffectOp::Bleed);
             const int64 Total=Bleed.BaseP2+Bleed.ADRatioBp;
             const FString At=FString::Printf(TEXT("%s L%d"),*BleedCard->Id,int32(Stats.Level));
-            const LDHUD::FCardFormula One=LDHUD::CardFormula(&Content,Id,Stats,1);
+            const LDHUD::FCardFormula One=HudFullFormula(&Content,Id,Stats,1);
             const FString OneLine=Line(One,TEXT("流血每层每跳 "));
             TestTrue(At+TEXT(": one copy ticks base + AD share: ")+OneLine,OneLine.StartsWith(FString(TEXT("流血每层每跳 "))+Whole(Total)+TEXT(" = ")));
             TestTrue(At+TEXT(": the line names the ticks"),OneLine.Contains(FString::Printf(TEXT("每层跳 %d 次"),Bleed.Count)));
             TestTrue(At+TEXT(": one copy has no stack line"),One.Stack.IsEmpty());
-            const LDHUD::FCardFormula Two=LDHUD::CardFormula(&Content,Id,Stats,2);
+            const LDHUD::FCardFormula Two=HudFullFormula(&Content,Id,Stats,2);
             const FString TwoLine=Line(Two,TEXT("流血每层每跳 "));
             // Phase 2E 同名双卡: the second copy adds 65%.
             TestTrue(At+TEXT(": two copies add one and 65%: ")+TwoLine,TwoLine.StartsWith(FString(TEXT("流血每层每跳 "))+Whole(Total+Total/10000*6500+Total%10000*6500/10000)+TEXT(" = ")));
             TestTrue(At+TEXT(": two copies say ×2 and the 65% share as the amber 折算 badge with the copies' total"),
                 Two.Stack==TEXT("叠加 ×2 · 第2张起【折算 ×65% → 合计 ×1.65】"));
-            const LDHUD::FCardFormula Off=LDHUD::CardFormula(&Content,Id,Stats,2,&SelfTarget);
+            const LDHUD::FCardFormula Off=HudFullFormula(&Content,Id,Stats,2,&SelfTarget);
             TestTrue(At+TEXT(": a 非攻击 place shows no bleed number"),Line(Off,TEXT("流血每层每跳")).IsEmpty());
             TestTrue(At+TEXT(": a 非攻击 place says the damage does not apply"),
                 Off.Lines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("伤害不生效"));})&&!Off.Stack.Contains(TEXT("生效中")));
         }
         if(Content.Parameters.SkillGrowthPerLevelBp>0&&Grown(*BleedCard,1,ELDDemoEffectOp::Bleed).BaseP2>0)
         {
-            TestNotEqual(TEXT("Level 10 grows the bleed per tick"),Line(LDHUD::CardFormula(&Content,Id,L1,1),TEXT("流血每层每跳 ")),
-                Line(LDHUD::CardFormula(&Content,Id,L10,1),TEXT("流血每层每跳 ")));
+            TestNotEqual(TEXT("Level 10 grows the bleed per tick"),Line(HudFullFormula(&Content,Id,L1,1),TEXT("流血每层每跳 ")),
+                Line(HudFullFormula(&Content,Id,L10,1),TEXT("流血每层每跳 ")));
         }
     }
     // Damage to shield: the cap is its share of max HP, doubled by a second copy.
@@ -1420,7 +1505,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const FLDDemoEffectDefinition Shield=Grown(*ShieldCard,1,ELDDemoEffectOp::OverhealShield);
         for(const int32 Copies:{1,2})
         {
-            const FString Text=Line(LDHUD::CardFormula(&Content,FName(*ShieldCard->Id),L1,Copies),TEXT("每次直接命中转盾 "));
+            const FString Text=Line(HudFullFormula(&Content,FName(*ShieldCard->Id),L1,Copies),TEXT("每次直接命中转盾 "));
             const int64 CapP2=10*int64(Copies)*Shield.SecondaryRatioBp;
             TestTrue(FString::Printf(TEXT("%d copies: the cap is the max-HP share: %s"),Copies,*Text),
                 Text.Contains(FString(TEXT("上限 "))+Whole(CapP2)+TEXT(" = "))&&Text.Contains(TEXT("(1000)")));
@@ -1430,20 +1515,20 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     const FName ShieldStrike(TEXT("build_shield_strike"));
     ShieldStats.CurrentShieldP2=20000;
     TestTrue(TEXT("Shield damage shows the current pre-mitigation amount"),
-        Line(LDHUD::CardFormula(&Content,ShieldStrike,ShieldStats,1),TEXT("当前减伤前额外伤害 ")).Contains(TEXT("50 = 护盾 200")));
+        Line(HudFullFormula(&Content,ShieldStrike,ShieldStats,1),TEXT("当前减伤前额外伤害 ")).Contains(TEXT("50 = 护盾 200")));
     ShieldStats.CurrentShieldP2=40000;
     TestTrue(TEXT("Changing the owner's shield changes the detail number"),
-        Line(LDHUD::CardFormula(&Content,ShieldStrike,ShieldStats,1),TEXT("当前减伤前额外伤害 ")).Contains(TEXT("100 = 护盾 400")));
+        Line(HudFullFormula(&Content,ShieldStrike,ShieldStats,1),TEXT("当前减伤前额外伤害 ")).Contains(TEXT("100 = 护盾 400")));
     TestTrue(TEXT("An unavailable shield shows a formula, not an invented live amount"),
-        Line(LDHUD::CardFormula(&Content,ShieldStrike,L1,1),TEXT("当前减伤前额外伤害 ")).IsEmpty());
+        Line(HudFullFormula(&Content,ShieldStrike,L1,1),TEXT("当前减伤前额外伤害 ")).IsEmpty());
     // A 战术专精 skill's gain reaches a shield card's number, as CraftTerms applies it.
     const FLDDemoCardDefinition* GuardCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::Shield&&(E.BaseP2>0||E.APRatioBp>0);},GuardCard);
     if(GuardCard&&Content.Parameters.NonAttack.GainBp>0)
     {
         const FName Id(*GuardCard->Id);
-        const FString Attack=Line(LDHUD::CardFormula(&Content,Id,L1,1),TEXT("护盾 "));
-        const FString Quiet=Line(LDHUD::CardFormula(&Content,Id,L1,1,&SelfTarget),TEXT("护盾 "));
+        const FString Attack=Line(HudFullFormula(&Content,Id,L1,1),TEXT("护盾 "));
+        const FString Quiet=Line(HudFullFormula(&Content,Id,L1,1,&SelfTarget),TEXT("护盾 "));
         TestTrue(TEXT("A 非攻击 Self place raises the shield number: ")+Attack+TEXT(" / ")+Quiet,!Quiet.IsEmpty()&&Quiet!=Attack);
     }
     // Burn: the layers a cast lays, added by copies.
@@ -1452,7 +1537,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     if(TestNotNull(TEXT("The catalog has a burn card"),BurnCard))
     {
         const FLDDemoEffectDefinition Burn=Grown(*BurnCard,1,ELDDemoEffectOp::Burn);
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*BurnCard->Id),L1,2),TEXT("灼烧每层每秒 "));
+        const FString Text=Line(HudFullFormula(&Content,FName(*BurnCard->Id),L1,2),TEXT("灼烧每层每秒 "));
         TestTrue(TEXT("Two burn copies lay twice the layers: ")+Text,Text.Contains(FString::Printf(TEXT("· %d 层"),2*Burn.Count)));
     }
     const FLDDemoCardDefinition* StoreCard=nullptr;
@@ -1460,7 +1545,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     if(TestNotNull(TEXT("The catalog has a shield-store card"),StoreCard))
     {
         const FLDDemoEffectDefinition Store=Grown(*StoreCard,1,ELDDemoEffectOp::ShieldStore);
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*StoreCard->Id),L1,1),TEXT("额外结算："));
+        const FString Text=Line(HudFullFormula(&Content,FName(*StoreCard->Id),L1,1),TEXT("额外结算："));
         const int64 FallbackP2=L1.MaxHPP2/10000*Store.MaxHPRatioBp+L1.MaxHPP2%10000*Store.MaxHPRatioBp/10000;
         TestTrue(TEXT("Shield-store detail shows its live fallback shield amount: ")+Text,
             Text.Contains(Whole(FallbackP2))&&Text.Contains(TEXT("最大生命"))&&Text.Contains(TEXT("破盾"))&&Text.Contains(TEXT("到期")));
@@ -1470,7 +1555,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     if(TestNotNull(TEXT("The catalog has a landmine card"),TrapCard))
     {
         const FLDDemoEffectDefinition Trap=Grown(*TrapCard,1,ELDDemoEffectOp::ContactTrap);
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*TrapCard->Id),L1,1),TEXT("地雷："));
+        const FString Text=Line(HudFullFormula(&Content,FName(*TrapCard->Id),L1,1),TEXT("地雷："));
         TestTrue(TEXT("Landmine detail exposes trigger, blast, and damage values: ")+Text,
             Text.Contains(TEXT("触发半径 1 米"))&&Text.Contains(TEXT("爆炸半径 1.8 米"))
                 &&Text.Contains(TEXT("60%"))&&Trap.SecondaryRatioBp==6000);
@@ -1480,7 +1565,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     if(TestNotNull(TEXT("The catalog has an all-in card"),AllInCard))
     {
         const FLDDemoEffectDefinition AllIn=Grown(*AllInCard,1,ELDDemoEffectOp::AllIn);
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*AllInCard->Id),L1,1),TEXT("载荷倍率"));
+        const FString Text=Line(HudFullFormula(&Content,FName(*AllInCard->Id),L1,1),TEXT("载荷倍率"));
         TestTrue(TEXT("All-in detail explains its live cost ratio and cap: ")+Text,
             Text.Contains(TEXT("实际付出劲"))&&Text.Contains(TEXT("当前技能劲耗"))
                 &&Text.Contains(TEXT("250%"))&&AllIn.MultiplierBp==25000);
@@ -1495,8 +1580,8 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     {
         const FLDDemoEffectDefinition Cost=Grown(*HpCostCard,1,ELDDemoEffectOp::HpCost);
         const FName Id(*HpCostCard->Id);
-        const FString One=Line(LDHUD::CardFormula(&Content,Id,L1,1),TEXT("技能成本每 1 劲"));
-        const FString Two=Line(LDHUD::CardFormula(&Content,Id,L1,2),TEXT("技能成本每 1 劲"));
+        const FString One=Line(HudFullFormula(&Content,Id,L1,1),TEXT("技能成本每 1 劲"));
+        const FString Two=Line(HudFullFormula(&Content,Id,L1,2),TEXT("技能成本每 1 劲"));
         TestTrue(TEXT("Health replaces the entire momentum cost: ")+One,
             One.Contains(TEXT("生命 3 = 0.3%")) && One.Contains(TEXT("不消耗劲")));
         TestTrue(TEXT("Paying with health turns all-in off: ")+One,One.Contains(TEXT("梭哈不生效")));
@@ -1516,18 +1601,18 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     };
     if(const FLDDemoCardDefinition* TabCard=CardWith(ELDDemoEffectOp::Tab))
     {
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*TabCard->Id),L1,1),TEXT("命中照常生效"));
+        const FString Text=Line(HudFullFormula(&Content,FName(*TabCard->Id),L1,1),TEXT("命中照常生效"));
         TestTrue(TEXT("The tab line: the hit lands, a share is paid on a basic hit or at expiry: ")+Text,
             Text.Contains(TEXT("普攻"))&&Text.Contains(TEXT("到期"))&&!Text.Contains(TEXT("只打伤害")));
     }
     if(const FLDDemoCardDefinition* FuelCard=CardWith(ELDDemoEffectOp::FuelTheFire))
     {
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*FuelCard->Id),L1,1),TEXT("普攻每拳让目标身上"));
+        const FString Text=Line(HudFullFormula(&Content,FName(*FuelCard->Id),L1,1),TEXT("普攻每拳让目标身上"));
         TestTrue(TEXT("Fuel adds a burst and keeps the ticks: ")+Text,Text.Contains(TEXT("额外跳"))&&Text.Contains(TEXT("照常"))&&!Text.Contains(TEXT("提前结算")));
     }
     if(const FLDDemoCardDefinition* MalletCard=CardWith(ELDDemoEffectOp::HeavyMallet))
     {
-        const LDHUD::FCardFormula Mallet=LDHUD::CardFormula(&Content,FName(*MalletCard->Id),L1,1);
+        const LDHUD::FCardFormula Mallet=HudFullFormula(&Content,FName(*MalletCard->Id),L1,1);
         const FString Text=Line(Mallet,TEXT("攻速超过"));
         TestTrue(TEXT("Heavy mallet names the third punch's damage and push and its cap: ")+Text,Text.Contains(TEXT("第三拳伤害和击退"))&&Text.Contains(TEXT("最多")));
         TestTrue(TEXT("Heavy mallet names its wall stun and no certain crit"),Mallet.Lines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("改为眩晕"))&&L.Contains(TEXT("0.6"));})
@@ -1535,17 +1620,17 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     }
     if(const FLDDemoCardDefinition* CrushCard=CardWith(ELDDemoEffectOp::TonnageCrush))
     {
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*CrushCard->Id),L1,1),TEXT("第三拳追加伤害"));
+        const FString Text=Line(HudFullFormula(&Content,FName(*CrushCard->Id),L1,1),TEXT("第三拳追加伤害"));
         TestTrue(TEXT("Tonnage crush names its self-area rider: ")+Text,Text.Contains(TEXT("以你为中心的范围技能")));
     }
     if(const FLDDemoCardDefinition* StandCard=CardWith(ELDDemoEffectOp::LastStand))
     {
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*StandCard->Id),L1,1),TEXT("生命低于"));
+        const FString Text=Line(HudFullFormula(&Content,FName(*StandCard->Id),L1,1),TEXT("生命低于"));
         TestTrue(TEXT("Last stand states the one-point cap: ")+Text,Text.Contains(TEXT("最多打掉 1 点")));
     }
     if(const FLDDemoCardDefinition* TurfCard=CardWith(ELDDemoEffectOp::GroundRelocate))
     {
-        TestFalse(TEXT("Move turf has a formula line"),Line(LDHUD::CardFormula(&Content,FName(*TurfCard->Id),L1,1),TEXT("冲刺结束时")).IsEmpty());
+        TestFalse(TEXT("Move turf has a formula line"),Line(HudFullFormula(&Content,FName(*TurfCard->Id),L1,1),TEXT("冲刺结束时")).IsEmpty());
     }
     // 破防 and 灼烧 explain themselves with the content's numbers.
     {
@@ -1558,8 +1643,8 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::HpDamage;},HpDamageCard);
     if(TestNotNull(TEXT("The catalog has a max/current-health damage card"),HpDamageCard))
     {
-        const LDHUD::FCardFormula One=LDHUD::CardFormula(&Content,FName(*HpDamageCard->Id),L1,1);
-        const LDHUD::FCardFormula Two=LDHUD::CardFormula(&Content,FName(*HpDamageCard->Id),L1,2);
+        const LDHUD::FCardFormula One=HudFullFormula(&Content,FName(*HpDamageCard->Id),L1,1);
+        const LDHUD::FCardFormula Two=HudFullFormula(&Content,FName(*HpDamageCard->Id),L1,2);
         TestTrue(TEXT("Health damage shows both target health terms and the non-contender cap"),
             Line(One,TEXT("每拳额外伤害 = ")).Contains(TEXT("目标最大生命 × 0.6% + 目标当前生命 × 0.6% · 非参赛单位上限 32")));
         TestTrue(TEXT("Health damage copies add both shares and the cap"),
@@ -1569,7 +1654,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::PushCrash;},CrashCard);
     if(TestNotNull(TEXT("The catalog has a push-crash damage card"),CrashCard))
     {
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*CrashCard->Id),L1,1),TEXT("撞击伤害 "));
+        const FString Text=Line(HudFullFormula(&Content,FName(*CrashCard->Id),L1,1),TEXT("撞击伤害 "));
         TestTrue(TEXT("Push-crash shows live damage and both stun durations: ")+Text,
             Text.Contains(TEXT("撞击伤害 60 = 30 + 30% 攻击力 (100)"))
                 &&Text.Contains(TEXT("撞人眩晕 0.6 秒"))&&Text.Contains(TEXT("钉墙升级为眩晕 0.6 秒（撞墙时剩余推距至少 0.8 米）")));
@@ -1578,7 +1663,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::ImpactMagic;},ImpactCard);
     if(TestNotNull(TEXT("The catalog has an AP collision-damage card"),ImpactCard))
     {
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*ImpactCard->Id),L1,1),TEXT("碰撞伤害 "));
+        const FString Text=Line(HudFullFormula(&Content,FName(*ImpactCard->Id),L1,1),TEXT("碰撞伤害 "));
         TestTrue(TEXT("AP collision damage is computed against current AP: ")+Text,
             Text.Contains(TEXT("碰撞伤害 40 = 40% 技能强度 (100)")));
     }
@@ -1586,8 +1671,8 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::ShieldSpend;},SpendCard);
     if(TestNotNull(TEXT("The catalog has a shield-spend card"),SpendCard))
     {
-        const FString One=Line(LDHUD::CardFormula(&Content,FName(*SpendCard->Id),L1,1),TEXT("命中追加伤害 = "));
-        const FString Two=Line(LDHUD::CardFormula(&Content,FName(*SpendCard->Id),L1,2),TEXT("命中追加伤害 = "));
+        const FString One=Line(HudFullFormula(&Content,FName(*SpendCard->Id),L1,1),TEXT("命中追加伤害 = "));
+        const FString Two=Line(HudFullFormula(&Content,FName(*SpendCard->Id),L1,2),TEXT("命中追加伤害 = "));
         TestTrue(TEXT("Shield spend explains that the damage consumes the current shield"),One.Contains(TEXT("当前护盾 × 100%"))
             &&One.Contains(TEXT("消耗等量护盾")));
         TestTrue(TEXT("Shield-spend copies cap at the available shield"),Two.Contains(TEXT("当前护盾 × 100%")));
@@ -1596,7 +1681,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::ProjectileFlightAmp;},FlightAmpCard);
     if(TestNotNull(TEXT("The catalog has a flight-distance damage card"),FlightAmpCard))
     {
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*FlightAmpCard->Id),L1,1),TEXT("飞行命中伤害："));
+        const FString Text=Line(HudFullFormula(&Content,FName(*FlightAmpCard->Id),L1,1),TEXT("飞行命中伤害："));
         TestTrue(TEXT("Flight damage shows its whole-distance step and cap: ")+Text,
             Text.Contains(TEXT("每完整飞行 1 米 +6%"))&&Text.Contains(TEXT("每份上限 60%")));
     }
@@ -1604,8 +1689,8 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::TallyDouble;},TallyCard);
     if(TestNotNull(TEXT("The catalog has a tally-double card"),TallyCard))
     {
-        const FString One=Line(LDHUD::CardFormula(&Content,FName(*TallyCard->Id),L1,1),TEXT("普攻累计打中"));
-        const FString Two=Line(LDHUD::CardFormula(&Content,FName(*TallyCard->Id),L1,2),TEXT("普攻累计打中"));
+        const FString One=Line(HudFullFormula(&Content,FName(*TallyCard->Id),L1,1),TEXT("普攻累计打中"));
+        const FString Two=Line(HudFullFormula(&Content,FName(*TallyCard->Id),L1,2),TEXT("普攻累计打中"));
         // The whole package and its stuns double (LDCombatSourceRules::FLDReleaseGrowth::AmpBp).
         TestTrue(TEXT("Tally shows the next-release condition"),One.Contains(TEXT("普攻累计打中 20 下后，下一次放的技能（哪个都行）载荷与眩晕时长 ×2 并清零")));
         TestTrue(TEXT("A second tally copy lowers its threshold"),Two.Contains(TEXT("普攻累计打中 19 下后，下一次放的技能（哪个都行）载荷与眩晕时长 ×2 并清零")));
@@ -1614,7 +1699,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::LowHpAmp;},LowHpCard);
     if(TestNotNull(TEXT("The catalog has a low-health scaling card"),LowHpCard))
     {
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*LowHpCard->Id),L1,2),TEXT("每损失完整"));
+        const FString Text=Line(HudFullFormula(&Content,FName(*LowHpCard->Id),L1,2),TEXT("每损失完整"));
         TestTrue(TEXT("Low-health scaling shows the per-ten-percent step and copy total: ")+Text,
             Text.Contains(TEXT("每损失完整 10% 生命，技能载荷与眩晕时长 +12%，最多 10 档")));
     }
@@ -1622,7 +1707,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::Charge;},ChargeCard);
     if(TestNotNull(TEXT("The catalog has a charge card"),ChargeCard))
     {
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*ChargeCard->Id),L1,1),TEXT("蓄力完成："));
+        const FString Text=Line(HudFullFormula(&Content,FName(*ChargeCard->Id),L1,1),TEXT("蓄力完成："));
         TestTrue(TEXT("Charge shows the loaded package, reach, and movement tradeoff: ")+Text,
             Text.Contains(TEXT("技能载荷倍率 = 100% + 80% = 180%"))&&Text.Contains(TEXT("范围、距离与击退 +80%"))
                 &&Text.Contains(TEXT("前摇期间移速 -40%")));
@@ -1633,13 +1718,13 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         &&(ELDSkillScaleTerm(E.ScaleTerm)==ELDSkillScaleTerm::FlightSpeed||ELDSkillScaleTerm(E.ScaleTerm)==ELDSkillScaleTerm::KnockbackDistance);},FlightScaleCard);
     if(TestNotNull(TEXT("The catalog has a move-speed flight or push scaling card"),FlightScaleCard))
     {
-        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(&Content,FName(*FlightScaleCard->Id),L1,1);
+        const LDHUD::FCardFormula Formula=HudFullFormula(&Content,FName(*FlightScaleCard->Id),L1,1);
         const FString Flight=FString::Join(Formula.Lines,TEXT(" "));
         TestTrue(TEXT("Flight speed is independent of the charged push: ")+Flight,
             Flight.Contains(TEXT("米/秒"))&&Flight.Contains(TEXT("站着不动，推拉距离不变"))&&Flight.Contains(TEXT("2.4 米")));
         LDHUD::FCardStats Moving=L1;
         Moving.MoveSpeedP2=31000;
-        const auto Charged=LDHUD::CardFormula(&Content,FName(*FlightScaleCard->Id),Moving,2);
+        const auto Charged=HudFullFormula(&Content,FName(*FlightScaleCard->Id),Moving,2);
         TestTrue(TEXT("Two copies at 3.1 m/s share the same run"),FString::Join(Charged.Lines,TEXT(" ")).Contains(TEXT("1.86 米")));
     }
     // A momentum refund card states the per-release cap; an on-hit trigger card states that only the skill's own hit counts.
@@ -1648,14 +1733,14 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     if(TestNotNull(TEXT("The catalog has a momentum refund card"),RefundCard))
     {
         TestFalse(TEXT("A refund card says its refunds stop at the momentum the release cost"),
-            Line(LDHUD::CardFormula(&Content,FName(*RefundCard->Id),L1,1),TEXT("一次释放回的劲合计不超过这次的耗劲")).IsEmpty());
+            Line(HudFullFormula(&Content,FName(*RefundCard->Id),L1,1),TEXT("一次释放回的劲合计不超过这次的耗劲")).IsEmpty());
     }
     const FLDDemoCardDefinition* HitTriggerCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::SetupMark||E.GetOp()==ELDDemoEffectOp::HitHasteOther;},HitTriggerCard);
     if(TestNotNull(TEXT("The catalog has an on-hit trigger card"),HitTriggerCard))
     {
         TestFalse(TEXT("An on-hit trigger card says extra hits do not trigger it"),
-            Line(LDHUD::CardFormula(&Content,FName(*HitTriggerCard->Id),L1,1),TEXT("只有技能本身的命中才触发")).IsEmpty());
+            Line(HudFullFormula(&Content,FName(*HitTriggerCard->Id),L1,1),TEXT("只有技能本身的命中才触发")).IsEmpty());
     }
     TestTrue(TEXT("The taunt keyword says camp monsters ignore it"),
         LDHUD::KeywordLines({FString(LDTerms::Taunt)},nullptr).ContainsByPredicate([](const FString& Each){return Each.Contains(TEXT("对野怪无效"));}));
@@ -1674,7 +1759,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             &&ELDSkillScaleStat(E.ScaleStat)==ELDSkillScaleStat::AttackSpeed;},ScaleCard);
         // Phase 2E: 连珠炮 no longer adds damage by attack speed; attack speed buys its barrage a fourth shot instead.
         TestNull(TEXT("No card scales damage by attack speed any more"),ScaleCard);
-        const FString Barrage=FString::Join(LDHUD::CardFormula(&Content,FName(TEXT("build_rapid_fire")),L1,1).Lines,TEXT(" | "));
+        const FString Barrage=FString::Join(HudFullFormula(&Content,FName(TEXT("build_rapid_fire")),L1,1).Lines,TEXT(" | "));
         TestTrue(TEXT("连珠炮 names its shots, the attack-speed step and its exclusion: ")+Barrage,
             Barrage.Contains(TEXT("一共 3 发"))&&Barrage.Contains(TEXT("72 次/分钟"))&&Barrage.Contains(TEXT("4 发"))&&Barrage.Contains(TEXT("互斥")));
     }
@@ -1683,21 +1768,21 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     const ELDDemoTargetMode Locked=ELDDemoTargetMode::Unit,Thrown=ELDDemoTargetMode::GroundPoint,Self=ELDDemoTargetMode::Self;
     const uint8 Bare=0,Area=uint8(ELDSkillHost::Area),Moves=uint8(ELDSkillHost::SelfMove);
     TestEqual(TEXT("泼水 on a bare locked skill: its larger area is inert"),
-        LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Locked,Bare).Inert,FString(TEXT("范围更大")));
+        HudFullFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Locked,Bare).Inert,FString(TEXT("范围更大")));
     TestTrue(TEXT("泼水 on a locked skill that leaves a wall: every part acts"),
-        LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Locked,Area).Inert.IsEmpty());
-    TestTrue(TEXT("泼水 on a thrown skill: every part acts"),LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Thrown,Bare).Inert.IsEmpty());
+        HudFullFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Locked,Area).Inert.IsEmpty());
+    TestTrue(TEXT("泼水 on a thrown skill: every part acts"),HudFullFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Thrown,Bare).Inert.IsEmpty());
     TestEqual(TEXT("站远点照样抽你 on a thrown skill: only its speed is inert"),
-        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Thrown,Bare).Inert,FString(TEXT("更快")));
+        HudFullFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Thrown,Bare).Inert,FString(TEXT("更快")));
     TestEqual(TEXT("站远点照样抽你 on a self skill without a move: both are inert"),
-        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Self,Bare).Inert,FString(TEXT("更远、更快")));
+        HudFullFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Self,Bare).Inert,FString(TEXT("更远、更快")));
     TestTrue(TEXT("站远点照样抽你 on a self skill that dashes: every part acts"),
-        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Self,Moves).Inert.IsEmpty());
+        HudFullFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Self,Moves).Inert.IsEmpty());
     // TX-00: the hover detail names the numbers the face leaves out (gates, thresholds, shares, counts).
     {
         const auto Says=[&](const TCHAR* Card,const TCHAR* Needle)
         {
-            const LDHUD::FCardFormula Numbers=LDHUD::CardFormula(&Content,FName(Card),L1,1);
+            const LDHUD::FCardFormula Numbers=HudFullFormula(&Content,FName(Card),L1,1);
             const bool bFound=Numbers.Lines.ContainsByPredicate([Needle](const FString& Row){return Row.Contains(Needle);});
             TestTrue(FString::Printf(TEXT("%s shows %s: %s"),Card,Needle,*FString::Join(Numbers.Lines,TEXT(" | "))),bFound);
         };
@@ -1705,7 +1790,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         Says(TEXT("card_hands_first"),TEXT("每秒 2 拳"));
         LDHUD::FCardStats Hands=L1;
         Hands.AttackSpeedP2=18000;Hands.AttackSpeedUncappedP2=23000;
-        const auto Chance=[&](){return FString::Join(LDHUD::CardFormula(&Content,TEXT("card_hands_first"),Hands,1).Lines,TEXT(" "));};
+        const auto Chance=[&](){return FString::Join(HudFullFormula(&Content,TEXT("card_hands_first"),Hands,1).Lines,TEXT(" "));};
         TestTrue(TEXT("Extra hits read the uncapped rate and the next full step"),Chance().Contains(TEXT("几率是 10%"))&&Chance().Contains(TEXT("还差 0.1 次/秒")));
         Hands.bHeavyMalletInstalled=true;
         TestTrue(TEXT("Mallet scales the actual chance, behind the amber 折算 badge"),Chance().Contains(TEXT("同装：【折算 ×25% → 2.5%】")));
@@ -1715,8 +1800,8 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             // P1-E: 千斤重锤 alone names the pairing share; with 先出手 on the body its conversion wears the amber 折算 badge
             // with the folded per-percent share.
             LDHUD::FCardStats Paired=L1;Paired.bHandsFirstInstalled=true;
-            const FString Alone=FString::Join(LDHUD::CardFormula(&Content,TEXT("card_heavy_mallet"),L1,1).Lines,TEXT(" "));
-            const FString Both=FString::Join(LDHUD::CardFormula(&Content,TEXT("card_heavy_mallet"),Paired,1).Lines,TEXT(" "));
+            const FString Alone=FString::Join(HudFullFormula(&Content,TEXT("card_heavy_mallet"),L1,1).Lines,TEXT(" "));
+            const FString Both=FString::Join(HudFullFormula(&Content,TEXT("card_heavy_mallet"),Paired,1).Lines,TEXT(" "));
             TestTrue(TEXT("Alone, 千斤重锤 says the pairing share without a badge: ")+Alone,!Alone.Contains(TEXT("【折算"))&&Alone.Contains(TEXT("同装时按 25%")));
             TestTrue(TEXT("Paired, 千斤重锤's conversion folds behind the badge: ")+Both,Both.Contains(TEXT("已和"))
                 &&Both.Contains(TEXT("【折算 ×25% → 每 1% +")));
@@ -1742,7 +1827,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     // The hover says what the runtime does: focus stacks held in range, a pull card's push turned pull, the field-less cards'
     // runtime limits (ALDCombatDirector's constants, the reaction lock).
     {
-        const auto All=[&](const TCHAR* Card,int32 Copies){return FString::Join(LDHUD::CardFormula(&Content,FName(Card),L1,Copies).Lines,TEXT(" | "));};
+        const auto All=[&](const TCHAR* Card,int32 Copies){return FString::Join(HudFullFormula(&Content,FName(Card),L1,Copies).Lines,TEXT(" | "));};
         const auto Shows=[&](const TCHAR* Card,int32 Copies,const FString& Needle)
         {
             const FString Text=All(Card,Copies);
@@ -1783,7 +1868,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     {
         const auto CostSays=[&](const TCHAR* Card,int32 Copies,const TCHAR* Needle)
         {
-            const LDHUD::FCardFormula Numbers=LDHUD::CardFormula(&Content,FName(Card),L1,Copies);
+            const LDHUD::FCardFormula Numbers=HudFullFormula(&Content,FName(Card),L1,Copies);
             const bool bFound=Numbers.Costs.ContainsByPredicate([Needle](const FString& Row){return Row.Contains(Needle);});
             TestTrue(FString::Printf(TEXT("%s ×%d costs %s: %s"),Card,Copies,Needle,*FString::Join(Numbers.Costs,TEXT(" | "))),bFound);
         };
@@ -1793,18 +1878,18 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         CostSays(TEXT("build_stance"),1,TEXT("移速 -30%，持续 3 秒"));
         CostSays(TEXT("build_desperado"),1,TEXT("3 秒内，自身受到别人的伤害 +15%"));
         // Review on #467: a self buff's numbers stack like the craft merge (a pure cut adds its window per copy).
-        const LDHUD::FCardFormula TwoStances=LDHUD::CardFormula(&Content,FName(TEXT("build_stance")),L1,2);
+        const LDHUD::FCardFormula TwoStances=HudFullFormula(&Content,FName(TEXT("build_stance")),L1,2);
         TestTrue(FString::Printf(TEXT("Two 扎马步 hold the cut twice as long: %s"),*FString::Join(TwoStances.Lines,TEXT(" | "))),
             TwoStances.Lines.ContainsByPredicate([](const FString& Row){return Row.Contains(TEXT("释放后 6 秒内"));}));
         TestTrue(TEXT("Copies of one ground last longer rather than leaving more grounds"),
-            FString::Join(LDHUD::CardFormula(&Content,FName(TEXT("build_ice")),L1,1).Lines,TEXT(" ")).Contains(TEXT("多持续一倍")));
+            FString::Join(HudFullFormula(&Content,FName(TEXT("build_ice")),L1,1).Lines,TEXT(" ")).Contains(TEXT("多持续一倍")));
         // Review on #467: a blueprint knows only the level, so its formula keeps coefficients without evaluated values.
         LDHUD::FCardStats Scaling=L1;Scaling.bShowScalingFormula=true;
-        const FString Coefficients=FString::Join(LDHUD::CardFormula(&Content,FName(TEXT("build_pump")),Scaling,1).Costs,TEXT(" | "));
+        const FString Coefficients=FString::Join(HudFullFormula(&Content,FName(TEXT("build_pump")),Scaling,1).Costs,TEXT(" | "));
         TestTrue(FString::Printf(TEXT("A blueprint cost keeps its share without a current value: %s"),*Coefficients),
             Coefficients.Contains(TEXT("4% × 最大生命"))&&!Coefficients.Contains(TEXT("(1000)"))&&!Coefficients.Contains(TEXT("生命 40")));
         TestTrue(TEXT("A plain cost stays a flat cost"),
-            LDHUD::CardFormula(&Content,FName(TEXT("build_heavy")),L1,1).FlatCosts.Contains(FString(TEXT("劲耗 +10"))));
+            HudFullFormula(&Content,FName(TEXT("build_heavy")),L1,1).FlatCosts.Contains(FString(TEXT("劲耗 +10"))));
     }
     // Formula runs: each attribute with its share and current value in its own ink.
     {
@@ -1916,12 +2001,11 @@ bool FLDHUDCardFacesTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("%s: the foot keeps to 9 characters (%d): %s"),*Row.Id,ShortFace.Foot.Len(),*ShortFace.Foot),ShortFace.Foot.Len()<=9);
     }
     {
-        // P3-D: the element cards' repeated body tail is a short foot with its full sentence in the detail; an edge case lives
-        // in the detail; a plain card has neither.
+        // P3-D: the element cards' repeated body tail is a short foot, said once; an edge case lives in the detail; a plain card
+        // has neither.
         const LDHUD::FCardFaceView Blaze=LDHUD::CardFace(TEXT("build_blaze"),&Content,L1);
-        TestTrue(TEXT("An element card's foot says what it does on the body, its detail the whole rule: ")+Blaze.Foot+TEXT(" | ")+Blaze.Detail,
-            Blaze.Foot.Contains(TEXT("本体"))&&Blaze.Foot.Contains(TEXT("第二拳"))&&Blaze.Detail.Contains(TEXT("可装技能"))
-            &&Blaze.Detail.Contains(TEXT("第二拳起"))&&!Blaze.SentencePlain.Contains(TEXT("本体")));
+        TestTrue(TEXT("An element card's foot alone says what it does on the body: ")+Blaze.Foot+TEXT(" | ")+Blaze.Detail,
+            Blaze.Foot.Contains(TEXT("本体"))&&Blaze.Foot.Contains(TEXT("第二拳"))&&Blaze.Detail.IsEmpty()&&!Blaze.SentencePlain.Contains(TEXT("本体")));
         const LDHUD::FCardFaceView Encore=LDHUD::CardFace(TEXT("card_encore"),&Content,L1);
         TestTrue(TEXT("A card's edge case moves to its detail: ")+Encore.Detail,
             Encore.Foot.IsEmpty()&&Encore.Detail.Contains(TEXT("不回劲"))&&!Encore.SentencePlain.Contains(TEXT("不回劲")));
@@ -3789,8 +3873,8 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     TestEqual(TEXT("Two preview lines"),Lines.Num(),2);
     if(Lines.Num()==2)
     {
-        TestEqual(TEXT("The fitting slot shows its change"),Lines[0],FString(TEXT("Q：伤害 45 → 75")));
-        TestEqual(TEXT("Refusals share their reason"),Lines[1],FString(TEXT("W E："))+LDHUD::CraftFitText(LDHUD::ECraftFit::Fixed));
+        TestEqual(TEXT("The fitting slot shows its change"),Lines[0],FString(TEXT("[Q] 伤害 +30")));
+        TestEqual(TEXT("Refusals share their reason"),Lines[1],FString(TEXT("[W E] × "))+LDHUD::CraftFitText(LDHUD::ECraftFit::Fixed));
     }
     // The behaviour chain: no card says nothing; the fire card names its delivery and its burn, without a number.
     TestTrue(TEXT("A bare blank has no behaviour line"),LDHUD::CraftBehavior(Content,Blank,Stats,{}).IsEmpty());
@@ -5013,7 +5097,7 @@ bool FLDHUDPermanentNumbersTest::RunTest(const FString& Parameters)
         const int64 Exact=LDHUD::DamagePackageP2(Hit,Stats,false,false);
         TestEqual(TEXT("Two half shares of 101.01 floor once to 101.01"),Exact,int64(10101));
         TestEqual(TEXT("Truncating each share would lose one P2"),2*Share,Exact-1);
-        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(&Content,FName(TEXT("test_exact_hit")),Stats,1);
+        const LDHUD::FCardFormula Formula=HudFullFormula(&Content,FName(TEXT("test_exact_hit")),Stats,1);
         TestTrue(TEXT("The damage line's total is the exact one"),Formula.Lines.Num()>=1
             &&Formula.Lines[0].StartsWith(FString(TEXT("伤害 "))+LDHUD::DamageText(Exact)+TEXT(" = ")));
     }
@@ -5389,7 +5473,7 @@ bool FLDHUDFormulaDockFitTest::RunTest(const FString& Parameters)
         bHpLead|=Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect){return Effect.GetOp()==ELDDemoEffectOp::HpLead;});
         for(const LDHUD::FCardStats& Stats:{L1,L16})
         {
-            const LDHUD::FCardFormula Numbers=LDHUD::CardFormula(&Content,FName(*Card.Id),Stats,1);
+            const LDHUD::FCardFormula Numbers=HudFullFormula(&Content,FName(*Card.Id),Stats,1);
             TArray<FString> Dock;
             for(const FString& Row:Numbers.Lines){Dock.Add(TEXT("  ")+Row);}
             for(const FString& Row:Numbers.FlatCosts){Dock.Add(TEXT("  代价：")+Row);}
@@ -5448,7 +5532,7 @@ bool FLDHUDFoldBadgeTest::RunTest(const FString& Parameters)
         Folded.Fit=LDHUD::ECraftFit::Fits;
         Folded.Changes={Badge,TEXT("伤害 45 → 75")};
         TestEqual(TEXT("The pre-pick row's end shows the copy's 折算 badge"),Folded.Fold(),Badge);
-        TestTrue(TEXT("Its line still opens its changes with the badge"),Folded.Line().Contains(Badge+TEXT(" · 伤害 45 → 75")));
+        TestTrue(TEXT("Its line still opens its changes with the badge"),Folded.Line().Contains(Badge+TEXT(" · 伤害 +30")));
         const TArray<LDHUD::FCardRun> RowRuns=LDHUD::FormulaRuns(Folded.Fold());
         TestTrue(TEXT("The row's badge is one fold-amber run"),RowRuns.ContainsByPredicate([&Badge](const LDHUD::FCardRun& Run)
             {return Run.Ink==LDHUD::ECardInk::Fold&&Run.Text==Badge;}));

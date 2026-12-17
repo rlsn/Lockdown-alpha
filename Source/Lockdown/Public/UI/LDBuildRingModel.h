@@ -113,6 +113,15 @@ namespace LDBuildRing
         FString Value;
         int32 Source=INDEX_NONE;
     };
+    // What the foot of an offered card says about the build it would join, most urgent first: no place takes it, it completes a
+    // recipe, it leaves one a card short, or where it goes.
+    enum class ERadar : uint8 { None, Refused, Completes, OneAway, Fits };
+    struct FRadar
+    {
+        ERadar Kind=ERadar::None;
+        // The same message from its fullest wording to its shortest; the face takes the first that fits its line.
+        TArray<FString> Lines;
+    };
     struct FOption
     {
         FName Id;
@@ -134,6 +143,9 @@ namespace LDBuildRing
         FString Miss;
         // A full build stores any new pick (FB-02).
         bool bToBag=false;
+        // Its place, what raises it and what it costs (LDHUD::CardQuickTags), and how it meets the build (FRadar).
+        LDHUD::FCardQuickTags Tags;
+        FRadar Radar;
     };
     // One banked card batch (the head first, then the banked ones in queue order): its source (Lv6, 击杀 …), its kind (牌 or
     // 构筑牌) and its options. Each is taken, rerolled or stashed on its own.
@@ -159,6 +171,8 @@ namespace LDBuildRing
         bool bAffordable=true;
         // Bought, it cannot be taken back (the build-card offer); a shelf card can, until the next build command.
         bool bFinal=false;
+        LDHUD::FCardQuickTags Tags;
+        FRadar Radar;
     };
     struct FView
     {

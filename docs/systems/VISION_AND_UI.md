@@ -66,14 +66,14 @@
   活动对局的选牌与装卸按命令分别读服务器闸门，不以整页只读阻挡；`FInput::bReadOnly` 只用于已关闭对局。生命切换与页面关闭释放本页鼠标捕获并清理手势，不取消已发出的权威请求。
   「元素」与「元素反应」悬停卡复用 `LDHUD::RulesPage`；点击后者可在原工作区选两种元素，用 `LDCombatElements::ReactionOf` 查表，不发送装牌命令。拖动中的返回键只取消本次拖放。换投送与攻防切换在操作前显示卸下的牌，仍由原档位损失判断决定是否确认。
   卡面短句不写死数字。「馊掉」用 `[rot.duration]` 和 `[rot.ratio]` 读取普通馊的持续时间和减疗、减新盾比例。
-  牌面双层文字（P3-D，[App Spec §7](../APP_SPEC.md#7-游戏界面与反馈)）：正面一句不超过 20 字、底栏不超过 9 字；展示行可选的 `foot_text` / `detail_text` 导入为 `FLDDemoDisplayDefinition::FootText` / `DetailText`，`LDHUD::CardFace` 原样带进 `FCardFaceView::Foot` / `Detail`（没有就是空）。候选卡（冻结页）不加控件、不挪位置：正面仍是原来的三行 16 px 句子区（`OptionLines`，166.7 px 宽：100% 字号约 10 字一行，20 字两行放完；125% 字号约 8 字一行，用到第三行，都不出「…」），底栏仍是原来那一行 14 px（`ULDWorkshop::OptionFoot`，约 11 字 / 9 字一行）：拒绝原因优先；否则「需要 …」后接牌底栏整句，两者合起来放不下时只留「需要 …」，底栏留在悬停里。悬停弹层在「在这个技能上不生效」之后用同一暗色小字（`FInfo::Details`）列出牌底栏（已装在本体上时由本体元素说明代替）与补充行；构筑蓝图的牌悬停同样附上两行。
+  牌面双层文字（P3-D，[App Spec §7](../APP_SPEC.md#7-游戏界面与反馈)）：正面一句不超过 20 字、底栏不超过 9 字；展示行可选的 `foot_text` / `detail_text` 导入为 `FLDDemoDisplayDefinition::FootText` / `DetailText`，`LDHUD::CardFace` 原样带进 `FCardFaceView::Foot` / `Detail`（没有就是空）。候选卡外框不变，内部从上到下：图标与牌名（选牌键写在悬停卡末行），牌名下是「技能 · 脑力+1」（放在哪、加哪项属性点）；主句在三行 16 px 句子区（`OptionLines`，100% 字号两行放完，125% 字号可用第三行，都不出「…」）；一排小签（`LDHUD::CardQuickTags`，由效果行推出，不写进 JSON）左边是放大它的属性（最多两项），右边是代价，互斥排最后，放不下的留在悬停里；底栏一行说它和现在构筑的关系（`LDBuildRing::FRadar`，`ULDWorkshop::RadarLine` 取放得下的最完整说法）：装不上的原因、装上就成的配方、还差一张的配方、能装的槽（五张元素牌写自己的底栏）。商店货架在牌名后排同样的小签，接近配方时加一条配方提示。悬停弹层在「在这个技能上不生效」之后用暗色小字（`FInfo::Details`）列出牌底栏（已装在本体上时由本体元素说明代替）与补充行；构筑蓝图的牌悬停同样附上两行。
   悬停说明区分「助跑」的静止与跑满、「补一脚」的空中与落地追击、「一波接一波」的首次接力与额外随机份数。「手比脑快」按未截断攻速列出距下一档的差值，区分单装与同装「千斤重锤」的实际几率。
   行下的树（`ULDWorkshop::FTree`，命中 `Choice`）只有一棵：技能行的技能图标（命中 `Deliveries`）展开 `LDHUD::DeliveryPicker` 的选项，点一枝经 `SetDelivery`；
   投送树的最后一枝是攻击/战术专精开关（命中 `Toggle`，`LDTerms::NonAttack`；原「非攻击」，只改文案不改布局），点一下经 `SetNonAttack` 切换，悬停说明取 `LDHUD::NonAttackToggle`
   （去掉直接伤害、劲耗与冷却比例、统一 +45% 的增益与会卸下的牌），技能行在战术专精时加「战术专精」标签，技能说明按 `CraftDescription` 的战术专精结果显示。
   技能说明与动作条悬停的投送行以槽前缀开头（`LDHUD::SlotTitle`：快手·Q / 战术·W / 王牌·E）；动作条悬停的伤害构成另列「五维共鸣（按已投点数）」一行。
   带 `choose_element` 的牌落到行上先展开元素树，点一枝才发 `PickCardOn` / `PickCard` 或 `ULDComponentStorage::DropOn`（带所选元素），点树外或返回键（`ULDHUD::CancelStorage`）只收起。
-  牌的悬停卡在收益与代价下写 `LDHUD::CardFormula` 的实时公式（按 `CardStatsOf` 的当前属性与等级成长；落在非攻击技能上时按 `ApplyNonAttack` 去掉伤害）和叠加行；
+  牌的悬停卡在收益下写 `LDHUD::CardFormula` 的当前结果和放大它的属性（「伤害 185 [↑技能强度]」），按住 `Alt` 才展开完整算式（`bExpandFormula`，`FCardFormula::Totals` 给「现在」行用）；「折算」角标两种状态都显示（按 `CardStatsOf` 的当前属性与等级成长；落在非攻击技能上时按 `ApplyNonAttack` 去掉伤害）。没装上的构筑牌再列出它在每个技能上的变化（`FCraftSlotPreview::Line`：只写变化量，劲、冷却、前摇变了才写），最后是所属配方与前置拍档（`LDHUD::CardSynergyLines`，技能牌和本体牌都有）；不再附词条解释，同名多份仍写叠加行；
   构筑牌落在某个技能上时，这个技能用不上的部分（如锁定技能没留下区域、墙或陷阱时的「范围更大」）用暗色写成「在这个技能上不生效：…」（`FCardFormula::Inert`）；拖到技能图标上的牌按落到该行处理；「+N」的悬停卡列出没放下的牌，点击按 `StripFrom` 翻页（只是本页显示）。
   布局由 `ComputeLayout` 按 1080 设计像素算出，`LayoutProblems()` 报告出屏、重叠与遮挡。面板材质与 `C` 菜单同一套烟色玻璃（`Glass::Panel` / `Pill`）。
   动效只移动绘制、不移动命中框：两翼打开时从各自边缘滑入、关闭时滑回（滑回期间部件不接收指针），页签内容短促滑入淡入；

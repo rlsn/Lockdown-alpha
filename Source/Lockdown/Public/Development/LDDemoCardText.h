@@ -18,6 +18,10 @@ namespace LDDemoCardText
         Values.Effects = Card.Effects;
         for (FLDDemoEffectDefinition& Effect : Values.Effects)
         {
+            // 拳里带招 and 熟能生巧 keep their shares in CARDS.*: [combo_cast.ratio] is the free cast's effect share,
+            // [hit_growth.ratio] the share of the layers a death takes.
+            if (Effect.GetOp() == ELDDemoEffectOp::ComboCast && Effect.RatioBp == 0) { Effect.RatioBp = Tuning.Cards.FistSkillShareBp; }
+            if (Effect.GetOp() == ELDDemoEffectOp::HitGrowth && Effect.RatioBp == 0) { Effect.RatioBp = Tuning.Cards.GrowthDeathLossBp; }
             if (Effect.GetOp() != ELDDemoEffectOp::Rot) { continue; }
             if (Effect.DurationMs == 0) { Effect.DurationMs = Tuning.Elements.RotMs; }
             if (Effect.RatioBp == 0) { Effect.RatioBp = Tuning.Elements.RotHealCutBp; }
@@ -44,7 +48,9 @@ namespace LDDemoCardText
         // A card's attack-speed step (StepRate) in attacks per second.
         Step,
         // A05's flight speed and A10's attack-speed threshold (ExtraDistanceCm) as a plain number.
-        Threshold
+        Threshold,
+        // What a whole multiplier (reshape's area, x1.25) adds, in percent: MultiplierBp less 100%.
+        Growth
     };
 
     struct FToken

@@ -72,8 +72,11 @@ constexpr float OptionLineH=21.f;      // a sentence line on an open option, sca
 constexpr int32 OptionLines=3;
 constexpr float OptionInsetLeft=16.f,OptionInsetRight=12.f;
 constexpr float OptionTextPx=16.f;
-// An open option: its header (58), the sentence's three lines (they grow with the text), the foot (34) and a little air, so
-// 125% text never runs the sentence into the foot.
+constexpr float OptionHead=42.f,OptionFootH=34.f;
+constexpr float TagH=18.f,TagPitch=20.f;   // a face tag and a row of them
+constexpr float SmallestPx=15.f;           // no text on the page goes under 15 design px
+// An open option: its header (42), the sentence's three lines (they grow with the text), a row of tags (20) and the foot (34),
+// so 125% text never runs the sentence into the tags.
 float OptionHeight(float U,float F){return 96.f*U+OptionLines*OptionLineH*F;}
 float OpenBatchHeight(float U,float F){return (BatchHead+6.f)*U+OptionHeight(U,F);}
 constexpr float FoldedBatch=50.f;
@@ -389,7 +392,7 @@ void Stripes(FPainter& P,const FBox2D& Box,float Step,float Width,const FLinearC
         if(B>A){P.Stroke({FVector2D(A,Y1-(A-K)),FVector2D(B,Y1-(B-K))},Width,Color);}
     }
 }
-// One line of a card sentence, run by run: a thing sits on a soft chip; a glossary keyword is underlined (hover explains it).
+// One line of a card sentence, run by run: a thing sits on a soft chip.
 void PaintCardLine(FPainter& P,const TArray<LDHUD::FCardRun>& Runs,FVector2D At,const FSlateFontInfo& Font,float U)
 {
     float X=float(At.X);
@@ -415,11 +418,6 @@ void PaintCardLine(FPainter& P,const TArray<LDHUD::FCardRun>& Runs,FVector2D At,
             }
         }
         else{P.Text(Run.Text,FVector2D(X,At.Y),Font,Ink);}
-        if(Run.bKeyword)
-        {
-            const float Y=float(At.Y+Size.Y)-1.f*U;
-            P.Stroke({FVector2D(X,Y),FVector2D(X+Size.X,Y)},1.5f*U,Ink.CopyWithNewOpacity(.55f));
-        }
         X+=float(Size.X)+(bThing?3.f*U:0.f);
     }
 }
@@ -469,6 +467,57 @@ void PaintCardSentence(FPainter& P,const FString& Text,FVector2D At,const FSlate
 {
     const TArray<TArray<LDHUD::FCardRun>> Lines=WrapRuns(LDHUD::CardRuns(Text),Font,Width,MaxLines,U);
     for(int32 Index=0;Index<Lines.Num();++Index){PaintCardLine(P,Lines[Index],At+FVector2D(0.,LineH*Index),Font,U);}
+}
+// The foot's ink: gold for a recipe completed, cyan for one a card short, the ember of a refusal, mist for where it goes.
+FLinearColor RadarInk(ERadar Kind)
+{
+    switch(Kind)
+    {
+    case ERadar::Refused: return Glass::Ember;
+    case ERadar::Completes: return LDBroadcast::Gold;
+    case ERadar::OneAway: return SheetCyan;
+    default: return Glass::Mist;
+    }
+}
+float TagWidth(const FString& Text,float U,float F){return WidthOf(Text,Face(EFace::Bold,SmallestPx*U/F,F))+8.f*U;}
+void PaintTag(FPainter& P,const FString& Text,float X,float Y,const FLinearColor& Ink,float U,float F)
+{
+    const FSlateFontInfo Font=Face(EFace::Bold,SmallestPx*U/F,F);
+    const FBox2D Box=BoxAt(FVector2D(X,Y),FVector2D(TagWidth(Text,U,F),TagH*U));
+    P.Fill(RoundRect(Box,3.f*U),Ink.CopyWithNewOpacity(.16f));
+    P.Text(Text,Box.GetCenter(),Font,Ink,FVector2D(.5,.5));
+}
+const FLinearColor ScaleTagInk=FLinearColor(FColor(0x5F,0xE0,0xB0)),CostTagInk=FLinearColor(FColor(0xFF,0x86,0x86));
+// A face's tags in Rows rows ending at Bottom: what raises the card from the left, what it costs from the right. Its costs come
+// first when the room runs out, its exclusions last; the hover holds what did not fit.
+void PaintTags(FPainter& P,const LDHUD::FCardQuickTags& Tags,float X0,float X1,float Bottom,int32 Rows,float U,float F)
+{
+    const float Gap=4.f*U;
+    // One row holds both when they fit.
+    float All=0.f;
+    for(const TArray<FString>* Each:{&Tags.ScaleTags,&Tags.CostTags}){for(const FString& Tag:*Each){All+=TagWidth(Tag,U,F)+Gap;}}
+    if(All-Gap<=X1-X0){Rows=1;}
+    struct FRow{float Left,Right;};
+    TArray<FRow> Free;Free.Init(FRow{X0,X1},Rows);
+    const auto Put=[&](const FString& Tag,bool bCost)
+    {
+        const float W=TagWidth(Tag,U,F);
+        // With two rows the raises take the upper one and the costs the lower; either borrows the other's room.
+        for(int32 Try=0;Try<Rows;++Try)
+        {
+            FRow& Row=Free[bCost?Try:Rows-1-Try];
+            if(Row.Right-Row.Left<W){continue;}
+            const float X=bCost?Row.Right-W:Row.Left;
+            PaintTag(P,Tag,X,Bottom-TagH*U-float(&Row-Free.GetData())*TagPitch*U,bCost?CostTagInk:ScaleTagInk,U,F);
+            if(bCost){Row.Right=X-Gap;}
+            else{Row.Left=X+W+Gap;}
+            return;
+        }
+    };
+    const auto Excludes=[](const FString& Tag){return Tag.StartsWith(TEXT("互斥"))||Tag.StartsWith(TEXT("限"));};
+    for(const FString& Tag:Tags.CostTags){if(!Excludes(Tag)){Put(Tag,true);}}
+    for(const FString& Tag:Tags.ScaleTags){Put(Tag,false);}
+    for(const FString& Tag:Tags.CostTags){if(Excludes(Tag)){Put(Tag,true);}}
 }
 // The small painted marks: a fold triangle (open points down), a check and a cross.
 void PaintFold(FPainter& P,FVector2D Centre,float Size,bool bOpen,const FLinearColor& Color)
@@ -928,7 +977,13 @@ void ULDWorkshop::Rebuild()
                 {
                     if(!Before->Options.IsValidIndex(Index)||Before->Options[Index].Id!=Batch.Options[Index].Id){continue;}
                     Batch.Options[Index].bFits=Before->Options[Index].bFits;Batch.Options[Index].Miss=Before->Options[Index].Miss;
+                    Batch.Options[Index].Radar=Before->Options[Index].Radar;
                 }
+            }
+            for(FShopItem& Item:Next.Shop)
+            {
+                const FShopItem* Before=Ring.Shop.FindByPredicate([&Item](const FShopItem& Each){return Each.Slot==Item.Slot&&Each.Id==Item.Id;});
+                if(Before){Item.Radar=Before->Radar;}
             }
         }
         Ring=MoveTemp(Next);
@@ -987,6 +1042,10 @@ FString ULDWorkshop::PickHint(const FHit& Hit) const
 {
     return IsOpen()&&!Latest.bVeiled&&!Latest.bReadOnly&&Tab==ETab::Offers&&Hit.Host==KeyBatch()&&Latest.PickHints.IsValidIndex(Hit.Index)
         ?Latest.PickHints[Hit.Index]:FString();
+}
+bool ULDWorkshop::ShowsFormula() const
+{
+    return bPinnedFormula||(FSlateApplication::IsInitialized()&&FSlateApplication::Get().GetModifierKeys().IsAltDown());
 }
 int32 ULDWorkshop::KeyBatch() const
 {
@@ -1654,8 +1713,12 @@ void ULDWorkshop::LayoutCard()
     if(!Info.Inert.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Details.IsEmpty()){H+=4.f*U;}
     for(const FString& Line:Info.Details){H+=LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
-    if(!Info.Keywords.IsEmpty()){H+=4.f*U;}
-    for(const FString& Line:Info.Keywords){H+=LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
+    if(Info.bFolded){H+=21.f*F;}
+    for(const TArray<FString>* Block:{&Info.Places,&Info.Synergy})
+    {
+        if(!Block->IsEmpty()){H+=10.f*U;}
+        for(const FString& Line:*Block){H+=WrapRuns(LDHUD::FormulaRuns(Line),Small,TextW+18.f*U,FullLines,U).Num()*21.f*F;}
+    }
     if(!Info.Hint.IsEmpty()){H+=8.f*U+LDRingPaint::Wrap(Info.Hint,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     // A 属性 row's waterfall: each step a line (a total with its rule above), then the rule.
     for(const LDHUD::FStatSheetStep& Step:Info.Steps){H+=Step.bTotal?30.f*F+4.f*U:26.f*F;}
@@ -2390,21 +2453,17 @@ FString ULDWorkshop::ProbeOptionFoot(int32 Batch,int32 Index) const
     const FBoxHit* Box=Layout.Boxes.FindByPredicate([&Hit](const FBoxHit& Each){return Each.Hit==Hit;});
     const FOption* Option=OptionOf(Hit);
     if(!Box||!Option||!IsExpanded(Batch)){return FString();}
-    bool bRefusal=false;
-    return OptionFoot(*Option,float(Box->Box.GetSize().X)-(OptionInsetLeft+OptionInsetRight)*Layout.U,bRefusal);
+    return RadarLine(Option->Radar,float(Box->Box.GetSize().X)-(OptionInsetLeft+OptionInsetRight)*Layout.U);
 }
 #endif
-FString ULDWorkshop::OptionFoot(const FOption& Option,float Width,bool& bRefusal) const
+FString ULDWorkshop::RadarLine(const FRadar& Radar,float Width) const
 {
-    bRefusal=!Option.bFits&&!Option.Miss.IsEmpty();
-    if(bRefusal){return OneLine(Option.Miss,Face(EFace::Bold,15.f,Layout.F),Width);}
-    const FSlateFontInfo Font=Face(EFace::Bold,14.f,Layout.F);
-    const FString Need=Option.bFits&&!Option.Needs.IsEmpty()?TEXT("需要 ")+Option.Needs:FString();
-    const FString Whole=Need.IsEmpty()?Option.Foot:Option.Foot.IsEmpty()?Need:Need+TEXT(" · ")+Option.Foot;
-    if(WidthOf(Whole,Font)<=Width){return Whole;}
-    // Only a build card's needs and its foot together can overflow: the needs (said nowhere else) keep the line, the foot
-    // stays in the hover's dim lines (FInfo::Details).
-    return OneLine(Need.IsEmpty()?Option.Foot:Need,Font,Width);
+    const float Least=FMath::Max(12.f,SmallestPx*Layout.U/Layout.F);
+    for(const FString& Line:Radar.Lines)
+    {
+        if(WidthOf(Line,FitFace(Line,EFace::Bold,SmallestPx,Least,Layout.F,Width))<=Width){return Line;}
+    }
+    return Radar.Lines.IsEmpty()?FString():OneLine(Radar.Lines.Last(),Face(EFace::Bold,Least,Layout.F),Width);
 }
 void ULDWorkshop::Click(const FHit& Hit,bool bRight)
 {
@@ -2803,6 +2862,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
     const auto WithNow=[&](const LDHUD::FCardFormula& Kept,const LDHUD::FCardFormula& Now)
     {
         Out.Formula=Kept.Lines;
+        Out.bFolded=Kept.bFolded;
         if(Lasting==Latest.Stats||Kept.Lines.Num()!=Now.Lines.Num()){return;}
         // "上头，4 秒后" for one source, "结束后" otherwise.
         FString Clause=TEXT("结束后");
@@ -2811,32 +2871,15 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const TArray<LDHUD::FTemporaryView> Bonuses=LDHUD::TemporaryViews(Content,*Latest.Combat,Latest.NowMs);
             if(Bonuses.Num()==1){Clause=FString::Printf(TEXT("%s，%lld 秒后"),*Bonuses[0].Name,FMath::Max<int64>(1,(Bonuses[0].LeftMs+999)/1000));}
         }
-        // A formula's total: the last word before " = ".
-        const auto TotalOf=[](const FString& Line)
-        {
-            FString Head;int32 Space=INDEX_NONE;
-            return Line.Split(TEXT(" = "),&Head,nullptr)&&Head.FindLastChar(TEXT(' '),Space)?Head.Mid(Space+1):FString();
-        };
         Out.Formula.Reset();
         for(int32 Index=0;Index<Kept.Lines.Num();++Index)
         {
             Out.Formula.Add(Kept.Lines[Index]);
-            const FString From=TotalOf(Kept.Lines[Index]),To=TotalOf(Now.Lines[Index]);
+            const FString &From=Kept.Totals[Index],&To=Now.Totals[Index];
             if(Kept.Lines[Index]==Now.Lines[Index]||From.IsEmpty()||To.IsEmpty()||From==To){continue;}
             Out.NowLines.Add(Out.Formula.Num());
             Out.Formula.Add(FString::Printf(TEXT("现在 %s（%s回 %s）"),*To,*Clause,*From));
         }
-    };
-    // The face's keyword lines as plain text (the hover paints no rich markup).
-    const auto PlainKeywords=[](const TArray<FString>& RichLines)
-    {
-        TArray<FString> Plain;
-        for(const FString& Rich:RichLines)
-        {
-            Plain.Add(Rich.Replace(TEXT("<b>"),TEXT("")).Replace(TEXT("</>"),TEXT("")).Replace(TEXT("&lt;"),TEXT("<"))
-                .Replace(TEXT("&gt;"),TEXT(">")).Replace(TEXT("&amp;"),TEXT("&")));
-        }
-        return Plain;
     };
     // BD-05: an element build card on the body keeps only its skill_element row (LDCombatCards' body filter); its other rows idle.
     const auto BodyElementNote=[&](FName Definition,int32 HostIndex)->bool
@@ -2850,14 +2893,9 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         Out.Formula.RemoveAll([](const FString& Line){return !Line.StartsWith(TEXT("命中挂"));});
         Out.NowLines.Reset();
         // On the body it is a body card for CARDS.BasicScale*: its stat adds the basic's extra hit, not a skill's damage.
-        const FString Scale=Latest.Content?LDHUD::CardScaleLine(Latest.Content->Parameters,*Rules,Lasting,true):FString();
+        const FString Scale=Latest.Content?LDHUD::CardScaleLine(Latest.Content->Parameters,*Rules,Lasting,true,ShowsFormula()):FString();
         if(!Scale.IsEmpty()){Out.Formula.Add(Scale);}
-        if(Definition==TEXT("build_rot"))
-        {
-            Out.Formula.Add(TEXT("已经套上的盾不会变薄。"));
-            Out.Formula.Add(TEXT("装在本体上，每套普攻从第二拳起才挂「馊」，不额外附带这张牌的技能直伤。"));
-        }
-        else{Out.Formula.Add(TEXT("装在本体上：只从普攻第二拳起挂上这个元素，牌上其余技能数值都不生效"));}
+        Out.Formula.Add(TEXT("装在本体上：普攻第二拳起挂上这个元素，技能数值不生效"));
         return true;
     };
     // The number block keeps only what the sentence does not say: a " · " part of a line with no formula whose every figure
@@ -2889,7 +2927,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
                 for(const FString& Segment:Segments)
                 {
                     const TArray<FString> Own=Figures(Segment);
-                    const bool bStated=!Own.IsEmpty()&&!Segment.Contains(TEXT("="))&&!Segment.Contains(TEXT("("))
+                    const bool bStated=!Own.IsEmpty()&&!Segment.Contains(TEXT("="))&&!Segment.Contains(TEXT("("))&&!Segment.Contains(TEXT("[↑"))
                         &&!Own.ContainsByPredicate([&Said](const FString& Figure){return !Said.Contains(Figure);});
                     if(!bStated){Stay.Add(Segment);}
                 }
@@ -2903,14 +2941,13 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
     };
     // A card's hover, the same wherever it is hovered (PO item 8): its name and type; its sentence's parts; one block of the
     // numbers the sentence does not state (formulas, caps, the live count, the copies, the parts its skill has no use for,
-    // the keywords); its cost line once; the recipes it belongs to. Host: the skill row an installed card sits on and
+    // and, for a card not installed yet, what it does on each skill); its cost line once; the recipes it belongs to. Host: the skill row an installed card sits on and
     // Copies its copies there; INDEX_NONE for a stored or offered card, which assumes no skill (item 7).
     const auto CardInfo=[&](FName Definition,int32 HostIndex,int32 Copies,const FCard* Placed)
     {
         const LDHUD::FCardFaceView Card=LDHUD::CardFace(Definition,Content,Lasting);
         if(!Card.bKnown){return;}
         Out.Name=Card.Name;
-        Out.Keywords=PlainKeywords(Card.Keywords);
         Out.Kind=Card.Form==ELDCardForm::Build?FString(TEXT("构筑牌")):FString(LDTerms::CardTypeName(uint8(Card.Type)));
         if(!Card.StatId.IsEmpty()){Out.Kind+=FString::Printf(TEXT(" · +1 %s"),*LDHUD::ContentName(Content,Card.StatId));}
         TArray<FString> Parts;
@@ -2932,9 +2969,9 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             Stats.bHandsFirstInstalled=View0.Cards.ContainsByPredicate([](const FLDCardInstanceView& Each)
                 {return Each.Target.Kind==ELDCardTargetKind::Body&&Each.DefinitionId==TEXT("card_hands_first");});
         }
-        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Stats,Copies,NonAttackOf(HostIndex),Mode,Shape);
-        if(bLiveRate){Out.Formula=Formula.Lines;}
-        else{WithNow(Formula,LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,NonAttackOf(HostIndex),Mode,Shape));}
+        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Stats,Copies,NonAttackOf(HostIndex),Mode,Shape,ShowsFormula());
+        if(bLiveRate){Out.Formula=Formula.Lines;Out.bFolded=Formula.bFolded;}
+        else{WithNow(Formula,LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,NonAttackOf(HostIndex),Mode,Shape,ShowsFormula()));}
         DropStated(Card.SentencePlain);
         // BD-04: whom its growth or takedown counts; BD-05: an element card on the body.
         if(Content){Out.Formula.Append(LDWorkshop::CardTargetNotes(*Content,Definition));}
@@ -2943,14 +2980,13 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         // supplementary line.
         if(!Card.Foot.IsEmpty()&&!bBodyNote){Out.Details.Add(Card.Foot);}
         if(!Card.Detail.IsEmpty()){Out.Details.Add(Card.Detail);}
-        // P4-A body recipes: a body card says the body recipe its body cards complete, or the one they are a copy short of.
-        if(Content&&Card.Form==ELDCardForm::Body)
+        if(Content){Out.Synergy=LDHUD::CardSynergyLines(*Content,Definition,View0);}
+        // Not installed yet: the build page's own preview of it on every skill (PreviewOn fills the memo).
+        if(!Placed&&Card.Form==ELDCardForm::Build&&HostIndex==INDEX_NONE&&!Latest.bReadOnly&&!bDragging&&Selected.IsNone()
+            &&!(Ring.Capacity>0&&Ring.Installed>=Ring.Capacity))
         {
-            TArray<FName> BodyCards;TArray<ELDDemoElement> BodyElements;
-            for(const FLDCardInstanceView& Each:View0.Cards)
-            {if(Each.Target.Kind==ELDCardTargetKind::Body){BodyCards.Add(Each.DefinitionId);BodyElements.Add(Each.Target.Element);}}
-            const FString RecipeLine=LDHUD::BodyRecipeLine(*Content,Definition,BodyCards,BodyElements);
-            if(!RecipeLine.IsEmpty()){Out.Details.Add(RecipeLine);}
+            PreviewOn(Definition,1);
+            if(PreviewMemoCard==Definition&&PreviewMemoModel==ModelSerial){Out.Places=PreviewMemo.Lines();}
         }
         // An installed card: its live count, its copies (BD-03: what the last one adds by the craft merge) and rule A.
         if(Placed)
@@ -2972,6 +3008,13 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         for(const FString& Each:Formula.FlatCosts){Flat.Add(Each.Replace(TEXT("劲耗"),LDTerms::Momentum));}
         if(!Flat.IsEmpty()){Out.Costs.Add(FString::Join(Flat,TEXT(" · ")));}
         Out.Costs.Append(Formula.Costs);
+        // The cards it may not share a skill with, unless its numbers name them already.
+        if(const TArray<FString> Tags=LDHUD::CardQuickTags(Content,Definition).CostTags;!Tags.IsEmpty()
+            &&!Out.Formula.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("互斥"));}))
+        {
+            if(Tags.Last().StartsWith(TEXT("互斥"))){Out.Costs.Add(Tags.Last().Replace(TEXT(":"),TEXT("：")).Replace(TEXT("/"),TEXT("、")));}
+            else if(Tags.Last()==TEXT("限1张")){Out.Costs.Add(TEXT("同一个技能限装 1 张"));}
+        }
         // A cost clause of the sentence (windup, cooldown, 劲) is said once: by the cost line when the card has one, else it
         // moves from the gains to the costs. A part naming a cost that goes down is a gain.
         const auto IsCostClause=[](const FString& Gain)
@@ -3013,16 +3056,12 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             // P4-C Build Pin C1: the local pin's line, only while a plain pick goes to the pinned slot.
             if(const FString PinLine=LDHUD::PinHoverLine(LocalPin(),Option->Id,Option->bPinned);!PinLine.IsEmpty()){Out.Details.Add(PinLine);}
             // A full build installs nothing new: the click puts it in the bag (FB-02), and the bag is where a replace starts.
-            Out.Hint=PickHint(Hit);
-            if(!Out.Hint.IsEmpty()){Out.Hint+=TEXT("\n");}
-            if(Option->bToBag){Out.Hint+=TEXT("构筑满了：点击收进背包 · 再在背包里点它、点一张已装的牌替换");}
-            else if(Option->TargetHost==INDEX_NONE){Out.Hint+=TEXT("没有推荐位置，点击或右键收进背包");}
-            else if(!Option->bSuggestedFits){Out.Hint+=Option->bFits?TEXT("点击收进背包 · 可拖到亮起的位置"):TEXT("当前装不上 · 点击收进背包");}
-            else if(Ring.Hosts.IsValidIndex(Option->TargetHost))
-            {
-                const FString Place=Option->TargetHost==0?FString(TEXT("本体")):Ring.Hosts[Option->TargetHost].Key;
-                Out.Hint+=FString::Printf(TEXT("点击装到%s · 拖动指定位置 · 右键仅入包"),*Place);
-            }
+            TArray<FString> Hints;
+            if(const FString Keys=PickHint(Hit);!Keys.IsEmpty()){Hints.Add(Keys);}
+            if(Option->bToBag){Hints.Add(TEXT("构筑满了：点击收进背包 · 再在背包里点它、点一张已装的牌替换"));}
+            else if(Option->TargetHost==INDEX_NONE){Hints.Add(TEXT("没有推荐位置，点击或右键收进背包"));}
+            else if(!Option->bSuggestedFits){Hints.Add(Option->bFits?TEXT("点击收进背包 · 可拖到亮起的位置"):TEXT("当前装不上 · 点击收进背包"));}
+            Out.Hint=FString::Join(Hints,TEXT("\n"));
         }
         break;
     case EHit::Hand:
@@ -3802,41 +3841,33 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                 const bool bHot=Shown0==Each.Hit||(bDragging&&DraggedOption==Each.Hit);
                 if(bOpen)
                 {
-                    // An open batch: the left rule; the icon, the name and the bound actions; the card's one
-                    // sentence in bold, its elements and effects in their inks; the foot with what it needs (or why nothing
-                    // takes it) and the cost it adds.
+                    // An open batch: the left rule; the icon, the name over its place and stat point; the card's
+                    // one sentence in bold, its elements and effects in their inks; what raises it and what it costs; the foot
+                    // with how it meets the build.
                     const FBox2D& Box=Each.Box;
                     Glass::Panel(P,Box,U,bHot?1.f:0.f,8.f);
                     const FString OptionStat=LDHUD::CardStatId(Latest.Content,Option.Id);
                     const FLinearColor StatInk=LDRingPaint::StatInk(FName(*OptionStat),Glass::Ice);
                     P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Min.Y+8.f*U),FVector2D(Box.Min.X+4.f*U,Box.Max.Y-8.f*U))),StatInk);
                     const float X0=float(Box.Min.X)+OptionInsetLeft*U,X1=float(Box.Max.X)-OptionInsetRight*U,Y0=float(Box.Min.Y);
-                    const FString Hint=PickHint(Each.Hit);
-                    const float NameY=Y0+(Hint.IsEmpty()?30.f:19.f)*U,Side=(Hint.IsEmpty()?40.f:32.f)*U;
-                    PaintTile(P,BoxAt(FVector2D(X0,NameY-Side*.5f),FVector2D(Side,Side)),Option.IconId,Option.Name,Option.Form,Option.Id,ETile::Plain);
-                    if(!Hint.IsEmpty())
-                    {
-                        // Never abbreviate a binding into a different key. Long chords are spelled out in the hover.
-                        const FSlateFontInfo Keys=Face(EFace::Bold,14.f,F);
-                        P.Text(WidthOf(Hint,Keys)<=X1-X0?Hint:FString(TEXT("悬停查看快捷键")),FVector2D(X0,Y0+46.f*U),Keys,Glass::Mist,FVector2D(0.,.5));
-                    }
-                    // The stat already shows on the tile's corner, its under-line and the left rule; the name keeps the width.
-                    const float NameX=X0+Side+10.f*U;
-                    const FSlateFontInfo NameFont=FitFace(Option.Name,EFace::Heavy,20.f,15.f,F,X1-NameX);
-                    P.Text(OneLine(Option.Name,NameFont,X1-NameX),FVector2D(NameX,NameY),NameFont,Glass::Ice,FVector2D(0.,.5));
-                    float Y=Y0+58.f*U;
-                    PaintCardSentence(P,Option.Text,FVector2D(X0,Y),Face(EFace::Bold,OptionTextPx,F),X1-X0,OptionLines,OptionLineH*F,U);
-                    const float FootY=float(Box.Max.Y)-34.f*U,FY=FootY+17.f*U;
+                    const float Side=32.f*U;
+                    PaintTile(P,BoxAt(FVector2D(X0,Y0+5.f*U),FVector2D(Side,Side)),Option.IconId,Option.Name,Option.Form,Option.Id,ETile::Plain);
+                    const float NameX=X0+Side+8.f*U,Least=FMath::Max(12.f,SmallestPx*U/F);
+                    // The header is a fixed height, so larger text grows its two rows only as far as they stay apart.
+                    const FSlateFontInfo NameFont=FitFace(Option.Name,EFace::Heavy,FMath::Min(18.f,19.f*U/F),FMath::Min(Least,15.f*U/F),F,X1-NameX);
+                    P.Text(OneLine(Option.Name,NameFont,X1-NameX),FVector2D(NameX,Y0+12.f*U),NameFont,Glass::Ice,FVector2D(0.,.5));
+                    const FSlateFontInfo PlaceFont=Face(EFace::Bold,SmallestPx*U/F,F);
+                    P.Text(OneLine(Option.Tags.PlaceBadge,PlaceFont,X1-NameX),FVector2D(NameX,Y0+32.f*U),PlaceFont,StatInk,FVector2D(0.,.5));
+                    const FSlateFontInfo TextFont=Face(EFace::Bold,OptionTextPx,F);
+                    PaintCardSentence(P,Option.Text,FVector2D(X0,Y0+OptionHead*U),TextFont,X1-X0,OptionLines,OptionLineH*F,U);
+                    const float FootY=float(Box.Max.Y)-OptionFootH*U;
+                    const int32 Lines=WrapRuns(LDHUD::CardRuns(Option.Text),TextFont,X1-X0,OptionLines,U).Num();
+                    PaintTags(P,Option.Tags,X0,X1,FootY-2.f*U,Lines<OptionLines?2:1,U,F);
                     P.Stroke({FVector2D(X0,FootY),FVector2D(X1,FootY)},1.f*U,Glass::Ice.CopyWithNewOpacity(.22f));
-                    const float Right=X1;
-                    // Where it goes is the player's call (hovering lights the rows that take it); the foot says only what the
-                    // card needs of its skill and its own foot line (P3-D), or, when no row takes it, why.
-                    bool bRefusal=false;
-                    const FString FootLine=OptionFoot(Option,Right-X0,bRefusal);
-                    if(!FootLine.IsEmpty())
+                    if(const FString Foot=RadarLine(Option.Radar,X1-X0);!Foot.IsEmpty())
                     {
-                        const FSlateFontInfo FootFont=Face(EFace::Bold,bRefusal?15.f:14.f,F);
-                        P.Text(FootLine,FVector2D(X0,FY),FootFont,bRefusal?Glass::Ember:Glass::Mist,FVector2D(0.,.5));
+                        const FSlateFontInfo FootFont=FitFace(Foot,EFace::Bold,SmallestPx,Least,F,X1-X0);
+                        P.Text(Foot,FVector2D(X0,FootY+17.f*U),FootFont,RadarInk(Option.Radar.Kind),FVector2D(0.,.5));
                     }
                 }
                 else
@@ -3859,6 +3890,13 @@ void ULDWorkshop::PaintPageBar(FPainter& P) const
     // The page bar of the shown tab: where this page stands, and the steps.
     const FLayout& L=Layout;
     const float U=L.U,F=L.F;
+    if(Tab==ETab::Offers&&!L.Batches.IsEmpty()&&!Latest.bReadOnly)
+    {
+        // How a card is taken, once for the whole page: beside the page buttons, else under the last batch when there is room.
+        const float Floor=(L.Band.bIsValid?float(L.Band.Min.Y):float(L.Size.Y))-8.f*U;
+        const float Y=L.PageBar.bIsValid?float(L.PageBar.GetCenter().Y):float(L.Batches.Last().Max.Y)+20.f*U;
+        if(Y+12.f*U<=Floor){P.Text(TEXT("左键直装 · 拖拽选槽 · 右键入包"),FVector2D(L.Right.Min.X,Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));}
+    }
     if(L.PageBar.bIsValid)
     {
         for(const FBoxHit& Each:L.Boxes)
@@ -4034,7 +4072,26 @@ void ULDWorkshop::PaintShop(FPainter& P) const
         const FString Price=Item.bSold?FString(TEXT("已买")):FString::Printf(TEXT("◆%d"),Item.Price);
         const FSlateFontInfo PriceFont=Face(EFace::Bold,17.f,F);
         const float TW=float(Each.Box.Max.X)-TX-WidthOf(Price,PriceFont)-24.f*U;
-        P.Text(OneLine(Item.Name,Face(EFace::Bold,17.f,F),TW),FVector2D(TX,Each.Box.Min.Y+7.f*U),Face(EFace::Bold,17.f,F),Glass::Ice);
+        const float NameW=float(P.Text(OneLine(Item.Name,Face(EFace::Bold,17.f,F),TW),FVector2D(TX,Each.Box.Min.Y+7.f*U),Face(EFace::Bold,17.f,F),Glass::Ice).X);
+        // After the name: its place and stat point, what it costs, what raises it; then the recipe it nears, as the room allows.
+        {
+            float X=float(TX)+NameW+10.f*U;
+            const float Right=float(TX)+TW,TagY=float(Each.Box.Min.Y)+9.f*U;
+            const auto Put=[&](const FString& Tag,const FLinearColor& Ink)
+            {
+                if(Tag.IsEmpty()||X+TagWidth(Tag,U,F)>Right){return false;}
+                PaintTag(P,Tag,X,TagY,Ink,U,F);
+                X+=TagWidth(Tag,U,F)+4.f*U;
+                return true;
+            };
+            Put(Item.Tags.PlaceBadge,LDRingPaint::StatInk(FName(*LDHUD::CardStatId(Latest.Content,Item.Id)),Glass::Ice));
+            for(const FString& Tag:Item.Tags.CostTags){Put(Tag,CostTagInk);}
+            for(const FString& Tag:Item.Tags.ScaleTags){Put(Tag,ScaleTagInk);}
+            if(Item.Radar.Kind==ERadar::Completes||Item.Radar.Kind==ERadar::OneAway)
+            {
+                for(const FString& Line:Item.Radar.Lines){if(Put(Line,RadarInk(Item.Radar.Kind))){break;}}
+            }
+        }
         P.Text(OneLine(Item.Note,Face(EFace::Regular,15.f,F),TW),FVector2D(TX,Each.Box.Min.Y+32.f*U),Face(EFace::Regular,15.f,F),Glass::Mist);
         P.Text(Price,FVector2D(Each.Box.Max.X-14.f*U,Each.Box.GetCenter().Y),PriceFont,Item.bSold?Glass::Dim:!Item.bAffordable?LDBroadcast::LiveRed:Glass::Ice,FVector2D(1.,.5));
         P.Opacity=ItemSaved;
@@ -4216,6 +4273,7 @@ void ULDWorkshop::PaintCard(FPainter& P) const
         for(const TArray<LDHUD::FCardRun>& Wrapped:WrapRuns(LDHUD::FormulaRuns(Info.Formula[Line]),Small,TextW+18.f*U,FullLines,U))
         {PaintCardLine(P,Wrapped,FVector2D(X,Y),Small,U);Y+=21.f*F;}
     }
+    if(Info.bFolded){P.Text(TEXT("按住 Alt 看公式"),FVector2D(Card.Max.X-16.f*U,Y),Small,Glass::Dim,FVector2D(1.,0.));Y+=21.f*F;}
     // PV-03: a 属性 row's waterfall, each source with its swatch, the totals under a rule (现在 in the attribute's ink).
     if(!Info.Steps.IsEmpty())
     {
@@ -4263,13 +4321,7 @@ void ULDWorkshop::PaintCard(FPainter& P) const
     {
         for(const FString& Line:LDRingPaint::Wrap(Detail,Small,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Small,Glass::Dim);Y+=21.f*F;}
     }
-    // The keywords the card's sentence uses, each with its explanation.
-    if(!Info.Keywords.IsEmpty()){Y+=4.f*U;}
-    for(const FString& Keyword:Info.Keywords)
-    {
-        for(const FString& Line:LDRingPaint::Wrap(Keyword,Small,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Small,Glass::Mist);Y+=21.f*F;}
-    }
-    // The cost line(s) in red after the numbers, then the recipes the card belongs to.
+    // The cost line(s) in red after the numbers, then what the card does on each skill and what it goes with.
     if(!Info.Costs.IsEmpty()){Y+=4.f*U;}
     for(const FString& Cost:Info.Costs)
     {
@@ -4280,6 +4332,30 @@ void ULDWorkshop::PaintCard(FPainter& P) const
             P.Text(Line,FVector2D(X+18.f*U,Y),Body,Glass::Mist);Y+=25.f*F;bFirst=false;
         }
     }
+    const auto Block=[&](const TArray<FString>& Lines)
+    {
+        if(Lines.IsEmpty()){return;}
+        Y+=4.f*U;
+        P.Stroke({FVector2D(X,Y),FVector2D(Card.Max.X-16.f*U,Y)},1.f*U,Glass::Ice.CopyWithNewOpacity(.18f));
+        Y+=6.f*U;
+        for(const FString& Each:Lines)
+        {
+            const bool bRefused=Each.Contains(TEXT("] × ")),bRecipe=Each.Contains(TEXT("★"));
+            for(const TArray<LDHUD::FCardRun>& Wrapped:WrapRuns(LDHUD::FormulaRuns(Each),Small,TextW+18.f*U,FullLines,U))
+            {
+                if(!bRefused&&!bRecipe){PaintCardLine(P,Wrapped,FVector2D(X,Y),Small,U);}
+                else
+                {
+                    FString Whole;
+                    for(const LDHUD::FCardRun& Run:Wrapped){Whole+=Run.Text;}
+                    P.Text(Whole,FVector2D(X,Y),Small,bRefused?Glass::Dim:LDBroadcast::Gold);
+                }
+                Y+=21.f*F;
+            }
+        }
+    };
+    Block(Info.Places);
+    Block(Info.Synergy);
     if(!Info.Hint.IsEmpty())
     {
         Y+=8.f*U;

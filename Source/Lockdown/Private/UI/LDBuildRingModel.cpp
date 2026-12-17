@@ -295,6 +295,85 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             else if(Attribute==uint8(ELDProjectedAttribute::AttackSpeed)){Derived.Value+=TEXT("/分");}
         }
     }
+    // How an offered build card meets the skills it could join (its own preview of each).
+    const auto BuildRadar=[](const FLDDemoCardDefinition* Card,const LDHUD::FCraftPreview& Preview,const FString& Needs,const FString& Foot)
+    {
+        FRadar Out;
+        const LDHUD::FCraftSlotPreview* Away=nullptr;
+        FString Places;
+        for(const LDHUD::FCraftSlotPreview& Each:Preview.Slots)
+        {
+            if(Each.Fit!=LDHUD::ECraftFit::Fits){continue;}
+            const FString Place=TEXT("[")+Each.Key+TEXT("]");
+            if(!Each.RecipeName.IsEmpty())
+            {
+                const FString Picks=Each.RecipeElement!=ELDDemoElement::None?TEXT("选")+LDHUD::ElementName(Each.RecipeElement):FString();
+                const FString Name=TEXT("【")+Each.RecipeName+TEXT("】");
+                Out.Kind=ERadar::Completes;
+                Out.Lines={TEXT("★ 装")+Place+Picks+TEXT("配成")+Name,TEXT("★ ")+Place+Picks+TEXT("配成")+Name,TEXT("★ ")+Place+Picks+Name};
+                return Out;
+            }
+            if(!Away&&!Each.NextRecipe.IsEmpty()){Away=&Each;}
+            Places+=Place;
+        }
+        if(Away)
+        {
+            const FString Place=TEXT("[")+Away->Key+TEXT("]");
+            Out.Kind=ERadar::OneAway;
+            Out.Lines={TEXT("◆ 装")+Place+TEXT("再配「")+Away->NextCard+TEXT("」→【")+Away->NextRecipe+TEXT("】"),
+                TEXT("◆ ")+Place+TEXT("差")+Away->NextCard+TEXT(" → ")+Away->NextRecipe,TEXT("◆ 差")+Away->NextCard+TEXT(" → ")+Away->NextRecipe,
+                TEXT("◆ 差")+Away->NextCard};
+            return Out;
+        }
+        if(Places.IsEmpty()){return Out;}
+        Out.Kind=ERadar::Fits;
+        // Every skill deals damage: meeting that need is no news.
+        const bool bNeeds=!Needs.IsEmpty()&&Card&&Card->RequiresMask!=uint16(1u<<uint8(ELDSkillClause::Damage));
+        if(!Foot.IsEmpty()){Out.Lines={TEXT("✓ 可装")+Places+TEXT(" · ")+Foot,Foot};}
+        else if(bNeeds){Out.Lines={TEXT("✓ ")+Places+TEXT("已有")+Needs,TEXT("✓ 可装")+Places};}
+        else{Out.Lines={TEXT("✓ 可装")+Places};}
+        return Out;
+    };
+    // The same for a body card: the body recipe it completes or leaves a card short of, else its own foot.
+    const auto BodyRadar=[Content,Progression](FName Id,const FString& Foot)
+    {
+        FRadar Out;
+        TArray<FName> Held;TArray<ELDDemoElement> Elements;
+        for(const FLDCardInstanceView& Each:Progression->Cards)
+        {
+            if(Each.Target.Kind==ELDCardTargetKind::Body){Held.Add(Each.DefinitionId);Elements.Add(Each.Target.Element);}
+        }
+        const FLDDemoRecipeDefinition* Was=LDSkillCraft::MatchBodyRecipe(Content->Recipes,Held,Elements);
+        TArray<FName> With=Held;With.Add(Id);
+        Elements.Add(ELDDemoElement::None);
+        const FLDDemoRecipeDefinition* Now=LDSkillCraft::MatchBodyRecipe(Content->Recipes,With,Elements);
+        if(Now&&Now!=Was)
+        {
+            const FString Name=TEXT("【")+LDHUD::ContentName(Content,Now->Id)+TEXT("】");
+            Out.Kind=ERadar::Completes;
+            Out.Lines={TEXT("★ 装本体配成")+Name,TEXT("★ 配成")+Name,TEXT("★ ")+Name};
+            return Out;
+        }
+        for(const FLDDemoRecipeDefinition& Recipe:Content->Recipes)
+        {
+            if(!Recipe.bBody||!Recipe.Cards.ContainsByPredicate([Id](const FLDDemoRecipeCard& Row){return Row.Card==Id;})
+                ||LDSkillCraft::BodyRecipeMissing(Recipe,With,Elements)!=1){continue;}
+            const FLDDemoRecipeCard* Short=Recipe.Cards.FindByPredicate([&With](const FLDDemoRecipeCard& Row)
+            {
+                int32 Count=0;
+                for(const FName Each:With){Count+=Each==Row.Card?1:0;}
+                return Count<Row.Copies;
+            });
+            if(!Short){continue;}
+            const FString Missing=LDHUD::ContentName(Content,Short->Card.ToString()),Name=LDHUD::ContentName(Content,Recipe.Id);
+            Out.Kind=ERadar::OneAway;
+            Out.Lines={TEXT("◆ 再配「")+Missing+TEXT("」→【")+Name+TEXT("】"),TEXT("◆ 差")+Missing+TEXT(" → ")+Name,TEXT("◆ 差")+Missing};
+            return Out;
+        }
+        if(!Foot.IsEmpty()){Out.Kind=ERadar::Fits;Out.Lines={Foot};}
+        return Out;
+    };
+    const auto Refuse=[](const FString& Reason){FRadar Out;Out.Kind=ERadar::Refused;Out.Lines={TEXT("× ")+Reason};return Out;};
     // The banked batches: the head, then the banked ones in queue order.
     const auto AddBatch=[&](const FLDCardOfferView& Offer)
     {
@@ -306,6 +385,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             const LDHUD::FCardFaceView Face=LDHUD::CardFace(Id,Content,Lasting);
             FOption& Option=Batch.Options.AddDefaulted_GetRef();
             Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Foot=Face.Foot;Option.Form=Face.Form;
+            Option.Tags=LDHUD::CardQuickTags(Content,Id);
             Option.TargetHost=RingTarget(*Content,Build,*Progression,Id,&Option.bSuggestedFits);
             if(const int32 Pinned=RingPinned(*Content,Build,*Progression,Id,In.Pin);Pinned!=INDEX_NONE)
             {Option.TargetHost=Pinned;Option.bSuggestedFits=true;Option.bPinned=true;}
@@ -316,6 +396,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             {
                 Option.bFits=Option.bSuggestedFits&&!Option.bToBag;
                 if(Option.bToBag){Option.Miss=LDTerms::WorkshopFullHint(View.Capacity);}
+                Option.Radar=Option.bToBag?Refuse(Option.Miss):BodyRadar(Id,Face.Foot);
                 continue;
             }
             Option.Needs=LDHUD::CardNeeds(Content,Id);
@@ -323,9 +404,14 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             ++View.BatchPreviews;
             const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,*Progression,Content,Lasting,In.Keys);
             // Whether any row takes it; with none, the first open row's reason.
-            if(Preview.Slots.ContainsByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit==LDHUD::ECraftFit::Fits;})){Option.bFits=true;continue;}
+            if(Preview.Slots.ContainsByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit==LDHUD::ECraftFit::Fits;}))
+            {
+                Option.bFits=true;
+                Option.Radar=BuildRadar(LDHUD::CardDefinitionOf(Content,Id),Preview,Option.Needs,Face.Foot);
+                continue;
+            }
             const LDHUD::FCraftSlotPreview* Refused=Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit!=LDHUD::ECraftFit::Empty;});
-            if(Refused){Option.Miss=Refused->Reason.IsEmpty()?LDHUD::CraftFitText(Refused->Fit):Refused->Reason;}
+            if(Refused){Option.Miss=Refused->Reason.IsEmpty()?LDHUD::CraftFitText(Refused->Fit):Refused->Reason;Option.Radar=Refuse(Option.Miss);}
         }
     };
     if(Progression->bHasCardOffer){AddBatch(Progression->CardOffer);}
@@ -348,6 +434,13 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             Item.IconId=Face.bKnown?Face.IconId:LDHUD::ContentIconId(Content,Row.DefinitionId.ToString());
             Item.Note=Face.SentencePlain;
             Item.bAffordable=Item.bSold||In.Unspent>=Item.Price;
+            if(!Face.bKnown){continue;}
+            Item.Tags=LDHUD::CardQuickTags(Content,Row.DefinitionId);
+            // The shelf shows only on the open page; a sold or full place has nothing to advise.
+            if(In.bSkipBatchPreview||Item.bSold||View.Installed>=View.Capacity){continue;}
+            if(Face.Form!=ELDCardForm::Build){Item.Radar=BodyRadar(Row.DefinitionId,Face.Foot);continue;}
+            Item.Radar=BuildRadar(LDHUD::CardDefinitionOf(Content,Row.DefinitionId),
+                LDHUD::CraftPreview(Row.DefinitionId,*Progression,Content,Lasting,In.Keys),LDHUD::CardNeeds(Content,Row.DefinitionId),Face.Foot);
         }
         FShopItem& Point=View.Shop.AddDefaulted_GetRef();
         Point.Slot=FLDBuildCommand::ShopSkillPointSlot;Point.Name=TEXT("构筑牌三选一");Point.Price=Shop.SkillPointPrice;

@@ -1195,7 +1195,7 @@ def validate_definitions(data, ids):
 
 CARD_FIELDS = frozenset(("amount", "duration", "ratio", "count", "radius", "distance", "interval", "delay",
                          "secondary_ratio", "secondary_duration", "basic_count", "refund", "burst", "limit",
-                         "multiplier", "angle", "cost_ratio", "extra_duration", "step", "threshold"))
+                         "multiplier", "angle", "cost_ratio", "extra_duration", "step", "threshold", "growth"))
 CARD_PLACEHOLDER = re.compile(r"\[([a-z_]+)\.([A-Za-z_]+)\]")
 # A stat card names one bonus of its single point: [per_point.<Stat>].
 PER_POINT = "per_point"
