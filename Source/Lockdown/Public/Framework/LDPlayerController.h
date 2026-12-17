@@ -381,6 +381,11 @@ private:
     void ClearWinnerBody();
     // True while it holds the view.
     bool UpdateWinnerCamera(float DeltaSeconds);
+    // While the own body is down in play the view loses part of its colour (never its light: the fight stays readable), and
+    // gets it back as the body stands again. It writes only the saturation of the camera being looked through.
+    void UpdateDownedView(float DeltaSeconds);
+    float DownedMix=0.f;
+    TWeakObjectPtr<class UCameraComponent> DownedCamera;
     // P4-B 候补席: the bodiless bench view follows the followed focus's foot from its relay frame; false without a current
     // frame of a living focus (the waiting camera keeps the last pose).
     UPROPERTY() TObjectPtr<ACameraActor> BenchCamera;

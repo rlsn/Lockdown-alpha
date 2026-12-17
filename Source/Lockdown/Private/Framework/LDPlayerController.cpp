@@ -492,10 +492,32 @@ void ALDPlayerController::PlayerTick(float Delta)
         UpdateV05Inputs(Delta);
     }
     SyncBarrageAim();
+    UpdateDownedView(Delta);
     UpdateMusic();
     if (!GetLocalPlayer() || IsFrontend()) { return; }
     TRACE_CPUPROFILER_EVENT_SCOPE(LDPlayerTick_PlaytestTrace);
     Trace().Tick(*this);
+}
+
+void ALDPlayerController::UpdateDownedView(float DeltaSeconds)
+{
+    if (!GetLocalPlayer()) { return; }
+    const ALDGameState* Public=GetWorld()->GetGameState<ALDGameState>();
+    const bool bDown=!IsFrontend() && Public && OwnerState.Match!=0 && Public->PublicMatch.Generation==OwnerState.Match
+        && Public->PublicMatch.Phase!=ELDMatchPhase::Results && OwnerState.LifePhase==ELDLifePhase::Dead;
+    DownedMix=FMath::FInterpConstantTo(DownedMix,bDown?1.f:0.f,DeltaSeconds,bDown?3.3f:2.f);
+    const AActor* View=GetViewTarget();
+    UCameraComponent* Camera=DownedMix>0.f && View ? View->FindComponentByClass<UCameraComponent>() : nullptr;
+    // A camera no longer looked through keeps no grey.
+    if (UCameraComponent* Last=DownedCamera.Get(); Last && Last!=Camera)
+    {
+        Last->PostProcessSettings.bOverride_ColorSaturation=false;
+        Last->PostProcessSettings.ColorSaturation=FVector4(1.,1.,1.,1.);
+    }
+    DownedCamera=Camera;
+    if (!Camera) { return; }
+    Camera->PostProcessSettings.bOverride_ColorSaturation=true;
+    Camera->PostProcessSettings.ColorSaturation=FVector4(1.,1.,1.,FMath::Lerp(1.,.45,double(DownedMix)));
 }
 
 void ALDPlayerController::UpdateMusic()

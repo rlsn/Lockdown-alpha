@@ -182,7 +182,7 @@ namespace LDWorldLabels
     LOCKDOWN_API void BuildHealthTicks(int64 MaxHPP2,int64 CurrentHPP2,int64 ShieldP2,float BarWidth,TArray<FBarTick>& OutTicks);
 
     // #328 §1.3-§1.4: per-unit local presentation state for 120ms white damage trail hold + 2.4x MaxHP/s smooth decay,
-    // 180ms heal flash, >=18% MaxHP / crit bar shake, and 240ms 6-shard shield shatter.
+    // the heal flash, the bar shake (heavier from 18% MaxHP or a crit), and 240ms 6-shard shield shatter.
     struct FBarTrailState
     {
         bool bPrimed=false;
@@ -197,7 +197,19 @@ namespace LDWorldLabels
         double LastShieldBreakAtSec=-10.;
         float ShieldBreakFraction=0.f;
         FGuid LastHitId;
+        // The last shake's reach: 4 for a heavy hit (its rim flashes white too), 3 for any other loss worth a shake.
+        float ShakePx=0.f;
+        double LastShieldHitAtSec=-10.;
+        double LastShieldGainAtSec=-10.;
+        // A shield that ran out without a hit: its run fades from here instead of breaking.
+        double LastShieldEndAtSec=-10.;
+        int64 ShieldEndP2=0;
     };
+    constexpr double BarShakeSeconds=.15,HealLeadSeconds=.35,ShieldFadeSeconds=.25;
+    // A loss of at least this share of the maximum shakes the bar, so damage-over-time ticks only light its cut edge.
+    constexpr int64 BarShakeMinPercent=3;
+    // A shield gone this soon after a hit on it or on the health was broken; otherwise it ran out.
+    constexpr double ShieldBreakWindowSeconds=.4;
     LOCKDOWN_API void AdvanceBarTrail(FBarTrailState& State,int64 CurrentHPP2,int64 MaxHPP2,int64 CurrentShieldP2,
         uint8 HitFlags,const FGuid& HitId,double NowSec);
 
@@ -221,6 +233,53 @@ namespace LDWorldLabels
     LOCKDOWN_API float RingFraction(FRingSpan& Span,int64 ExpiresAtMs,int64 NowMs);
     // How long a 免疫 / 抵抗 tag stays beside a bar after the newest such event (local presentation, seconds).
     constexpr double BodyTagSeconds=1.5;
+
+    // Whether a windup shown in the last frame was cut off: the next frame shows no cast although the release was still
+    // ahead. A released cast keeps its cue LDCombatCues::ReleaseHoldMs, so frames no further apart than that always tell the
+    // two apart; a wider gap tells nothing and answers false. Times are on the authority sample scale (seconds).
+    LOCKDOWN_API bool CastCutOff(bool bWasWindup,double ImpactAtSec,double LastSampledSec,bool bStillCast,double SampledSec);
+    constexpr double CastBreakSeconds=.26;
+
+    // The motion of one status mark over a body: it pops in when its status starts, knocks when its stacks rise, blinks over
+    // its last MarkBlinkSeconds and shrinks away where it last stood. A body first seen shows its marks at rest.
+    constexpr double MarkPopSeconds=.2,MarkKnockSeconds=.22,MarkLeaveSeconds=.16,MarkBlinkSeconds=2.;
+    struct FMarkMotion
+    {
+        // What the mark showed when it started, for painting it while it leaves.
+        FLabel::FStatusPart Part;
+        double BornAt=-10.;
+        double KnockAt=-10.;
+        uint8 Stacks=1;
+        // Where the last paint drew it, from its label's anchor; Side 0: it was not drawn (folded, or in a "+N").
+        FVector2f Offset=FVector2f::ZeroVector;
+        float Side=0.f;
+    };
+    struct FMarkKey
+    {
+        uint32 Key=0;
+        uint8 Stacks=1;
+        const FLabel::FStatusPart* Part=nullptr;
+    };
+    struct FMarkTrack
+    {
+        bool bPrimed=false;
+        TMap<uint32,FMarkMotion> Held;
+        TArray<TPair<FMarkMotion,double>> Leaving;
+    };
+    // A status by its id, anything without one (a cue window, a milestone) by its text.
+    LOCKDOWN_API uint32 MarkKeyOf(uint8 StatusId,const FString& Text);
+    // Keys: every mark the body holds now, drawn or not.
+    LOCKDOWN_API void AdvanceMarks(FMarkTrack& Track,TConstArrayView<FMarkKey> Keys,double NowSec);
+    LOCKDOWN_API float MarkScale(const FMarkMotion& Motion,double NowSec);
+    // The opacity of a mark with LeftSec to go and the share Remaining of its ring: blinking near its end, except for a
+    // status too short for that to say anything.
+    LOCKDOWN_API float MarkBlink(float Remaining,float LeftSec,double NowSec);
+
+    // A newly chosen target: four brackets close on its body over TargetCloseSeconds and are gone after TargetShowSeconds.
+    constexpr double TargetCloseSeconds=.22,TargetShowSeconds=.72;
+    constexpr float TargetGapFrom=46.f,TargetGapTo=4.f;
+    // How long the bar of a unit killed in sight takes to drop away.
+    constexpr double DeathDropSeconds=.3;
 
     struct FOcclusionSample
     {
@@ -294,4 +353,32 @@ private:
     // P3-B CrowdLOD hysteresis: the handles folded last paint and each label's last nudge (LDWorldLabels::CrowdNudge).
     mutable TSet<FGuid> CrowdFolded;
     mutable TMap<FGuid,FVector2f> CrowdNudges;
+    // The windup each unit in sight was last seen in, and when one was cut off (local seconds; LDWorldLabels::CastCutOff).
+    struct FCastWatch
+    {
+        bool bWindup=false;
+        double ImpactAtSec=0.;
+        double SampledSec=-1.;
+        float Frac=0.f;
+        FString Name;
+        double BrokenAt=-1.;
+    };
+    mutable TMap<FGuid,FCastWatch> UnitCasts;
+    mutable TMap<FGuid,LDWorldLabels::FMarkTrack> UnitMarks;
+    mutable LDWorldLabels::FMarkTrack OwnMarkTrack;
+    // The target (ReadInspected) the last paint saw and when it was chosen (local seconds).
+    mutable FGuid TargetShown;
+    mutable double TargetAt=-10.;
+    // Each unit's bar as the last paint drew it. Only a unit the authority reports killed in sight (RecentTerminations) leaves
+    // its bar behind for LDWorldLabels::DeathDropSeconds, standing where it died; one that left sight leaves nothing.
+    struct FShownBar
+    {
+        FVector AnchorCm=FVector::ZeroVector;
+        FVector2f Offset=FVector2f::ZeroVector;
+        FVector2f Extent=FVector2f::ZeroVector;
+        float Fraction=0.f;
+    };
+    mutable TMap<FGuid,FShownBar> ShownBars;
+    mutable TArray<TPair<FShownBar,double>> DyingBars;
+    void ForgetUnits() const;
 };

@@ -502,7 +502,7 @@ LDMinimapPing::FWave LDMinimapPing::WaveAt(double Age)
 
 TArray<LDMinimapPing::FContestEvent> LDMinimapPing::PublicEvents(const FLDPublicMatchView& Match,const FVector* BossAppearCm)
 {
-    enum class EKind : uint8 { Objective=1, EscortBox, Airdrop, RainDrop, ColdLocker, Boss, Leader, Emblem };
+    enum class EKind : uint8 { Objective=1, EscortBox, Airdrop, RainDrop, ColdLocker, Boss, Leader, Emblem, Bounty, Potato };
     const auto Tagged=[](EKind Kind,uint64 Id){return uint64(Kind)<<56|(Id&((uint64(1)<<56)-1));};
     TArray<FContestEvent> Out;
     const auto Add=[&Out](uint64 Key,uint32 State,const FVector& Cm,ETint Tint,bool bAlert)
@@ -543,6 +543,13 @@ TArray<LDMinimapPing::FContestEvent> LDMinimapPing::PublicEvents(const FLDPublic
     {
         const bool bCarried=Emblem.Carrier.IsValid();
         Add(Tagged(EKind::Emblem,Emblem.Serial),bCarried?2u:1u,Emblem.PositionCm,ETint::Gold,!bCarried);
+    }
+    const bool bBounty=Match.Daily.Active==ELDDailyModifier::Bounty;
+    if(bBounty||Match.Daily.Active==ELDDailyModifier::HotPotato)
+    {
+        const FGuid& Marked=bBounty?Match.Daily.Bounty:Match.Daily.PotatoHolder;
+        const FLDDailyMarkView* Mark=Marked.IsValid()?Match.Daily.Marks.FindByPredicate([&Marked](const FLDDailyMarkView& Each){return Each.Contender==Marked;}):nullptr;
+        if(Mark){Add(Tagged(bBounty?EKind::Bounty:EKind::Potato,bBounty?GetTypeHash(Marked):0u),1u,Mark->PositionCm,bBounty?ETint::Red:ETint::Orange,true);}
     }
     return Out;
 }
@@ -843,7 +850,7 @@ void MinimapLayoutStatic(const FLDMinimapStatic& Cache,const FVector2D& Origin,d
 {
     const FLinearColor LowBlockerFill=FLinearColor(FColor(0x31,0x48,0x52)).CopyWithNewOpacity(.50f);
     // On air: walls are white court lines over the darkened street; low walls a softer grey line.
-    const FLinearColor LowBlockerRim=FLinearColor(FColor(0x9A,0xA0,0xA8)).CopyWithNewOpacity(.85f);
+    const FLinearColor LowBlockerRim=LDBroadcast::Grey.CopyWithNewOpacity(.85f);
     const FLinearColor FullBlockerRim=FLinearColor(FColor(0xF2,0xF2,0xF2)).CopyWithNewOpacity(.9f);
     const FLinearColor RampFill=FLinearColor(FColor(0x7D,0x6E,0x49)).CopyWithNewOpacity(.32f);
     const FLinearColor RampChevronInk=FLinearColor(FColor(0xE2,0xC9,0x86)).CopyWithNewOpacity(.92f);
@@ -1789,7 +1796,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
         // the minimap's edge and the frame beyond it stays see-through.
         TArray<FVector2f> Rim={Spot(FVector(Region.Min.X,Region.Min.Y,0.)),Spot(FVector(Region.Max.X,Region.Min.Y,0.)),
             Spot(FVector(Region.Max.X,Region.Max.Y,0.)),Spot(FVector(Region.Min.X,Region.Max.Y,0.))};
-        const FVector2f Closing=Rim[0];Rim.Add(Closing);Lines(13,Rim,FLinearColor(.42f,.55f,.62f,.9f),1.5f);
+        const FVector2f Closing=Rim[0];Rim.Add(Closing);Lines(13,Rim,LDHUDStyle::PanelRim.CopyWithNewOpacity(.9f),1.5f);
         // 小地图事件提示 (LDMinimapPing): each running alert of a public contest event in the shown region, its ring closing on
         // the point in the event's tint over a dark edge, a white core that flares as the ring closes, and a blinking dot.
         {
@@ -1879,6 +1886,12 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             {
                 const int32 Locked=Own.Pacing.SpawnCandidateCm.IsValidIndex(Own.Pacing.SpawnChosen)?Own.Pacing.SpawnChosen:0;
                 const FVector2f At=Spot(Own.Pacing.SpawnCandidateCm[Locked]);
+                // The locked point keeps a gold pulse until the player stands on it.
+                const float Pulse=float(FMath::Fmod(FPlatformTime::Seconds()*1.25,1.));
+                TArray<FVector2f> Locking;Locking.Reserve(25);
+                for(int32 Step=0;Step<=24;++Step)
+                {const float Angle=float(UE_DOUBLE_TWO_PI*Step/24.);Locking.Add(At+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*(6.f+9.f*Pulse));}
+                Lines(14,Locking,LDBroadcast::Gold.CopyWithNewOpacity(1.f-Pulse),2.f);
                 Disc(14,At,11.f,Ink);Disc(15,At,8.f,FLinearColor(FColor(0xFA,0xCC,0x15)));
                 Named(At,6.f,LDTerms::SpawnCandidate(Locked),3);
             }

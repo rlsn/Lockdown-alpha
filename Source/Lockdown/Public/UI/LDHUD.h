@@ -7,6 +7,8 @@
 #include "Combat/LDDamageRecap.h"
 #include "UI/LDWorldFeedback.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDHUDFx.h"
+#include "UI/LDTween.h"
 #include "UI/LDUIPaint.h"
 #include "Framework/LDPacingTypes.h"
 #include "LDHUD.generated.h"
@@ -154,6 +156,13 @@ struct FLDHUDActionSlot
     // (LDHUD::FSlotFaceLayout::Refusal, outside the face) for LDHUD::RefusalFlashSeconds from RefusalFlashAt.
     FString RefusalFlash;
     double RefusalFlashAt=-1;
+    // The slot's light (LDHUD.cpp HudPaintSlotLight): when its cooldown began (a cast), when it came back and when the
+    // momentum bar last reached its cost again, in the bound skill's element ink (white without one).
+    double CastAt=-1;
+    double ReadyAt=-1;
+    double AffordAt=-1;
+    bool bShort=false;
+    FLinearColor FxInk=FLinearColor::White;
 };
 
 // P3-F 工坊动静缓存拆离: the card stats the build page (ULDWorkshop) is presented with. Everything static (level, attributes,
@@ -304,6 +313,9 @@ private:
     } TargetPaint;
     // The white damage trail behind the target's bar, kept for one target.
     mutable FLDHudTrail TargetTrail;
+    // When this target took the card, when its health last fell, and the health that was seen then.
+    double TargetAt=-1.,TargetHitAt=-1.;
+    float TargetSeenHealth=-1.f;
     FGuid TargetTrailHandle;
     // P3-A compact card: only the target's key public states (LDHUD::KeyStatusChips: hard controls, 架招, 免控 / 站稳) as icon
     // squares, the rest in one "+N" square (no status wall): each tile, its picture, its fallback glyph and its stack count,
@@ -538,6 +550,16 @@ private:
     bool bScoreFinal=false;
     UPROPERTY() TObjectPtr<USizeBox> ScoreSpot;
     TArray<LDHUD::FTacticalScoreRow> ScoreBoard;
+    // When the board opened, and each row's shown place by seat, so a change of rank glides.
+    double ScoreOpenAt=-1.;
+    struct FScoreRowMotion
+    {
+        LDTween::FTrack Place;
+        int32 Rank=INDEX_NONE;
+        int32 Moved=0;
+        double MovedAt=-1.;
+    };
+    mutable TMap<int32,FScoreRowMotion> ScoreRows;
     void PaintScoreboard(const LDUIPaint::FContext& P) const;
     TMap<FGuid,LDHUD::FTacticalSighting> ScoreSightings;
     uint32 ScoreSightingsMatch=0;
@@ -619,6 +641,19 @@ private:
         int32 Combo=0;
     } StripPaint;
     mutable FLDHudTrail StripTrail;
+    // The band's answers to the own facts (LDHudFx::FOwnWatch), and the figures and bars that roll to their values.
+    LDHudFx::FOwnWatch OwnFx;
+    LDHudFx::FFigure HealthFigure,MomentumCount,TargetFigure;
+    mutable LDMotion::FRoll HealthLead;
+    LDMotion::FRoll LevelRoll;
+    float LevelFraction=0.f;
+    // The level column steps back in a fight (0 calm .. 1 quiet); so does the build page's field chip.
+    UPROPERTY() TObjectPtr<UWidget> LevelColumn;
+    float QuietMix=0.f;
+    double FxTickAt=-1.;
+    void RollFigure(UTextBlock* Text,LDHudFx::FFigure& Figure,double Now);
+    // Every frame: the rolling figures, the band giving under a hit and sliding back at a respawn, the quiet corners.
+    void AnimateCombatFx(double Now,bool bReduced);
     void PaintStrip(const LDUIPaint::FContext& P) const;
     // On-air moments, painted over the whole screen and never hit-tested (local real time, from real own events only):
     // an own kill (LDWorldFeedback Kill) wipes a compact K.O. plate with the own and the victim's plates in under the score
@@ -636,6 +671,8 @@ private:
     double LevelFlipAt=-1.;
     int32 LevelFlipLevel=0;
     int64 LevelFlipPoints=0;
+    // When the own body last gained experience: a K.O.'s points fly to the level bar only when they were paid.
+    double ExperienceAt=-1.;
     // Stage change (field <-> rest, the final field): the stage last seen, when its title card began, and this frame's
     // countdown figure, beat (1 as a second lands, falling to 0), closing wipe (0..1) and the title of the stage ahead.
     static constexpr double StageCardSeconds=1.1;
@@ -650,6 +687,50 @@ private:
     // The final field's top-centre broadcast spine (LDHUD::TurfBar, P3-A: one 36 px line), painted by PaintMoments; the live
     // hotspot's name and countdown to its next trigger at its right end (empty without one).
     LDHUD::FTurfBarView TurfBarView;
+    // The own spray or delivery bar eases to its value; crossing one of its floors flashes it.
+    mutable LDMotion::FRoll TurfRoll;
+    mutable float TurfSeen=-1.f;
+    mutable double TurfFloorAt=-1.;
+    mutable uint8 TurfGoalSeen=255;
+    // The painted box (this layer's units) of a widget of the HUD; invalid while it has none.
+    FBox2D BoxOn(const LDUIPaint::FContext& P,const UWidget* Of) const;
+    // The folded vote result on its way from the centre to the badge, and when it landed there.
+    mutable FBox2D DailyStripPaintedBox=FBox2D(ForceInit);
+    ELDDailyModifier DailyFlyModifier=ELDDailyModifier::None;
+    double DailyFlyAt=-1.,DailyLandAt=-1.;
+    bool bDailyStripShown=false;
+    static constexpr double DailyFlySeconds=.42;
+    // The vote: when the band was dealt, each card's count as last shown and when each voter's square landed on its card.
+    TArray<int32> DailyVoteSeen;
+    mutable TMap<int32,TPair<int32,double>> DailyVoterLanded;
+    // The rest's ready answer: when it was accepted.
+    double RestReadyAt=-1.;
+    // The death panel: when its timeline began to draw, the seconds last beaten, and the rule gliding to the chosen spawn.
+    double DeathTimelineAt=-1.;
+    int32 DeathBeat=INDEX_NONE;
+    int32 SpawnMark=INDEX_NONE;
+    bool bSpawnLocked=false;
+    double SpawnLockedAt=-1.;
+    mutable LDTween::FTrack SpawnRule;
+    void PaintSpawnRule(const LDUIPaint::FContext& P) const;
+    // The return countdown's whole span as first seen, its seconds last beaten, and the votes' places with when each landed.
+    double RematchSpan=0.,RematchLeft=-1.;
+    int32 RematchBeat=INDEX_NONE;
+    int32 RematchRoom=0;
+    TArray<int32> RematchSeats;
+    mutable TMap<int32,double> RematchLanded;
+    // 首局引导: the control the shown hint is about; a white frame beats round it, no word added.
+    enum class EGuideFocus : uint8 { None, Build, Spawn, Turf };
+    EGuideFocus GuideFocus=EGuideFocus::None;
+    double GuideFocusAt=-1.;
+    void FocusGuide(EGuideFocus On);
+    // The lane's rows move between refreshes: each row's fade, rise and the glide to the place a new line pushed it to.
+    void AnimateLane(double UiNow);
+    // Wide screens: what hangs on the left and right edges keeps to the middle 16:9 (LDHUD.cpp HudSafeInset).
+    float SafeInset=0.f;
+    void ApplySafeInset();
+    UPROPERTY() TArray<TObjectPtr<UCanvasPanelSlot>> SideSlots;
+    TArray<float> SideRest;
     FString SpineHotClock;
     FString ChannelClock;
     uint64 ReadingEmblem=0;
@@ -735,6 +816,11 @@ private:
     // Each painted icon's absolute box and its BarStatusItems index (hover).
     mutable TArray<TPair<FSlateRect,int32>> BarStatusHits;
     void PaintBarStatus(const LDUIPaint::FContext& P) const;
+    // Each status icon's own motion by its key: it lands, knocks when its stacks rise, blinks at the end and shrinks away.
+    mutable TMap<FName,LDHudFx::FStatusTile> BarStatusMotion;
+    // The authority instant and the local second the row was last read at: its last two seconds run on between refreshes.
+    int64 BarStatusAsOfMs=0;
+    double BarStatusAsOf=0.;
     UPROPERTY() TObjectPtr<UTextBlock> HealthText;
     UPROPERTY() TObjectPtr<UTextBlock> HealthMaxText;
     UPROPERTY() TObjectPtr<UTextBlock> MomentumText;
@@ -799,6 +885,11 @@ private:
         // When it entered the lane (its rise) and when it was last told (its time runs from there).
         double BornAt=0.;
         double At=0.;
+        // Its place from the lane's foot as last shown, the glide from the old one (rows, +down) and when a repeat knocked it.
+        int32 Place=INDEX_NONE;
+        float From=0.f;
+        double MovedAt=-1.;
+        int32 Knocked=1;
     };
     static constexpr int32 PersonalLaneRows=4;
     TArray<FPersonalNotice> PersonalNotices;
@@ -892,6 +983,10 @@ private:
     // return countdown); whether the result still moves with time (the winner moment, the countdown).
     UPROPERTY() TObjectPtr<ULDCommandButton> RematchButton;
     UPROPERTY() TObjectPtr<UTextBlock> RematchLine;
+    // One plate per present human: a vote lights its seat, the rest stay blank.
+    UPROPERTY() TObjectPtr<USizeBox> RematchPlates;
+    // The results table's shape while its rows are still on their way.
+    UPROPERTY() TObjectPtr<UWidget> ResultSyncPage;
     // P4-B 等我十秒: shown beside 再来一局 while the automatic return counts down, for a present human who has not voted
     // and has not asked yet.
     UPROPERTY() TObjectPtr<ULDCommandButton> RematchWaitButton;

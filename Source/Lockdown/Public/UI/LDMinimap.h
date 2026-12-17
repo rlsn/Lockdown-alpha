@@ -125,7 +125,8 @@ namespace LDMinimapPing
     // F1's flags (gold), F2's cage (red) and F3's dock (teal) announced and open; F3's black box appearing (gold); the
     // airdrop and the 天降横财 drop announced and landed (orange); the cold-zone locker coming out (teal); the Boss appearing
     // on its first public patrol point BossAppearCm (red; unplaced when null); a newly named hot-search contender at his
-    // public fuzzy centre (red); the final's emblem minted or dropped (gold).
+    // public fuzzy centre (red); the final's emblem minted or dropped (gold); the hotspots' bounty named (red) and bomb handed
+    // out (orange), each at its published mark, never again when the mark only moves or the bomb changes hands.
     LOCKDOWN_API TArray<FContestEvent> PublicEvents(const FLDPublicMatchView& Match,const FVector* BossAppearCm);
     struct FPing
     {

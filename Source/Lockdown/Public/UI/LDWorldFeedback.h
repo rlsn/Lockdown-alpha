@@ -196,6 +196,22 @@ namespace LDWorldFeedback
     inline constexpr double UnitHoldMaxSeconds=.7;
     LOCKDOWN_API EUnitHold UnitHold(bool bPresented,bool bPresentationClock,double PresentationAtServerSec,double SampledAtServerSec,double HeldSeconds);
 
+    // A number's scale Age seconds after it was born and LifeProgress (0..1) through its life: it lands from BirthScale, then
+    // shrinks to LeaveScale as it fades.
+    constexpr float BirthScale=1.75f,LeaveScale=.9f;
+    constexpr double SettleSeconds=.14;
+    LOCKDOWN_API float NumberScale(double Age,float LifeProgress);
+    // The spark of an own confirmed hit on the unit it struck: a ring and a few short rays.
+    constexpr double SparkRingSeconds=.22,SparkRaySeconds=.19;
+    constexpr float SparkRingGrowth=2.6f;
+    constexpr int32 SparkRays=5;
+    struct FSpark
+    {
+        FGuid Handle;
+        uint32 Epoch=0;
+        double BornAt=0;
+    };
+
     // Shown records of the widget, stamped with local presentation time.
     struct FHeldNumber
     {
@@ -245,6 +261,7 @@ private:
     // Visible-unit numbers waiting for the presentation clock (UnitHold), in arrival order.
     TArray<LDWorldFeedback::FHeldNumber> Held;
     TArray<LDWorldFeedback::FFloater> Floaters;
+    TArray<LDWorldFeedback::FSpark> Sparks;
     TWeakObjectPtr<const class ULDWorldLabels> LabelLayer;
     // The level-up rings and streaks round the own feet; its words are the HUD's (ULDHUD personal lane), never a banner here.
     double LevelUpAt=-1;

@@ -31,6 +31,8 @@ static_assert(LDWorldFeedback::UnitHoldMaxSeconds>LDObservedPresentation::MaxDel
 #include "Framework/LDPlayerController.h"
 #include "Audio/LDAudioFeel.h"
 #include "Audio/LDAudioSubsystem.h"
+#include "UI/LDFxPaint.h"
+#include "UI/LDTween.h"
 #include "UI/LDWidgets.h"
 #include "Vision/LDViewTypes.h"
 #include "Vision/LDWorldViewRelay.h"
@@ -447,6 +449,12 @@ float LDWorldFeedback::DamageTierScale(int32 Tier)
     return Scales[FMath::Clamp(Tier,0,3)];
 }
 
+float LDWorldFeedback::NumberScale(double Age,float LifeProgress)
+{
+    if(Age<SettleSeconds){return FMath::Lerp(BirthScale,1.f,LDTween::Progress(Age,SettleSeconds,LDTween::ECurve::EaseOut));}
+    return FMath::Lerp(1.f,LeaveScale,FMath::Clamp((LifeProgress-.6f)/.4f,0.f,1.f));
+}
+
 FString LDWorldFeedback::Text(const FEvent& Event)
 {
     switch(Event.Kind)
@@ -628,6 +636,7 @@ void ULDWorldFeedback::ClearShown()
 {
     Held.Reset();
     Floaters.Reset();
+    Sparks.Reset();
     LevelUpAt=-1.;
 }
 
@@ -683,6 +692,9 @@ void ULDWorldFeedback::Present(const LDWorldFeedback::FEvent& Event,double Now)
         const bool bOwnTick=Tracker.PeriodicDealtOn(Event.Handle,Event.HitId);
         if(!bOwnTick&&!(Event.HitAtMs>0&&Tracker.DealtAt(Event.HitAtMs))){return;}
         bRolling=bOwnTick&&Event.Kind==EKind::UnitDamage;
+        // A blow of the own body sparks on the unit it struck; its damage-over-time ticks do not.
+        if(!bOwnTick&&!Sparks.ContainsByPredicate([&Event,Now](const LDWorldFeedback::FSpark& Shown){return Shown.Handle==Event.Handle&&Now-Shown.BornAt<.08;}))
+        {Sparks.Add(LDWorldFeedback::FSpark{Event.Handle,Event.Epoch,Now});}
     }
     else if(Event.bOwn&&Event.Kind==EKind::DamageTaken&&Event.PeriodicSource!=0){bRolling=true;}
     if(bRolling)
@@ -840,6 +852,7 @@ void ULDWorldFeedback::NativeTick(const FGeometry& Geometry,float Delta)
         return Now-(Shown.bRolling?Shown.LastAddAt:Shown.BornAt)>=LDHUDStyle::FloatSeconds
             ||(!Shown.Event.bOwn&&(!Frame||!Relay->ReadPresentedLocation(Shown.Event.Handle,Shown.Event.Epoch,Presented)));
     });
+    Sparks.RemoveAll([Now](const LDWorldFeedback::FSpark& Shown){return Now-Shown.BornAt>=LDWorldFeedback::SparkRingSeconds;});
     if(LevelUpAt>=0.&&Now-LevelUpAt>=WorldFeedbackEffectSeconds){LevelUpAt=-1.;}
 }
 
@@ -861,7 +874,7 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
             FSlateDrawElement::MakeBox(E,Base+1,G.ToPaintGeometry(),&EdgeBrush,ESlateDrawEffect::None,Edge);
         }
     }
-    if(Floaters.IsEmpty()&&LevelUpAt<0.){return Base;}
+    if(Floaters.IsEmpty()&&Sparks.IsEmpty()&&LevelUpAt<0.){return Base;}
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     const ALDGameState* Public=World?World->GetGameState<ALDGameState>():nullptr;
     FSlateRenderer* Renderer=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetRenderer():nullptr;
@@ -971,6 +984,35 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
                 FVector2f From,To;
                 if(Project(StreakFoot+FVector(0.,0.,Tail),From)&&Project(StreakFoot+FVector(0.,0.,Top),To)&&!From.Equals(To))
                 {FSlateDrawElement::MakeLines(E,Base+1,G.ToPaintGeometry(),TArray<FVector2f>{From,To},ESlateDrawEffect::None,StreakInk,true,WorldFeedbackEffectThickness);}
+            }
+        }
+    }
+
+    // The spark of each own blow stands at the struck unit's chest, under the numbers.
+    if(bUnits)
+    {
+        const float Strength=PC->Controls&&PC->Controls->bReduceCombatEffects?.45f:1.f;
+        const LDUIPaint::FContext SparkPaint(E,Base,G,Strength);
+        for(const LDWorldFeedback::FSpark& Spark:Sparks)
+        {
+            FVector Presented;FVector2f Struck;
+            if(!Relay->ReadPresentedLocation(Spark.Handle,Spark.Epoch,Presented)||!Project(Presented+FVector(0.,0.,WorldFeedbackUnitNumberCm),Struck)||!OnScreen(Struck)){continue;}
+            const double Since=Now-Spark.BornAt;
+            const FVector2D Middle(Struck);
+            constexpr double CoreRadius=11.;
+            LDFx::Burst(SparkPaint,Base+1,FBox2D(Middle-FVector2D(CoreRadius,CoreRadius),Middle+FVector2D(CoreRadius,CoreRadius)),LDHUDStyle::DamageDealt,
+                Since,LDWorldFeedback::SparkRingGrowth,LDWorldFeedback::SparkRingSeconds,3.f,true);
+            if(Since<0.||Since>=LDWorldFeedback::SparkRaySeconds){continue;}
+            const float Out=LDTween::Progress(Since,LDWorldFeedback::SparkRaySeconds,LDTween::ECurve::EaseOut);
+            const FLinearColor RayInk=LDHUDStyle::DamageDealt.CopyWithNewOpacity(1.f-Out*Out);
+            // Each unit's rays keep their own turn for the spark's life.
+            const double Turn=double(GetTypeHash(Spark.Handle)%72u)*UE_DOUBLE_TWO_PI/72.+Spark.BornAt;
+            for(int32 Ray=0;Ray<LDWorldFeedback::SparkRays;++Ray)
+            {
+                const double Angle=Turn+UE_DOUBLE_TWO_PI*double(Ray)/double(LDWorldFeedback::SparkRays);
+                const FVector2D Way(FMath::Cos(Angle),FMath::Sin(Angle));
+                const double Tip=double(FMath::Lerp(14.f,38.f,Out));
+                SparkPaint.Line(Base+1,Middle+Way*(Tip-double(FMath::Lerp(10.f,3.f,Out))),Middle+Way*Tip,RayInk,3.f);
             }
         }
     }
@@ -1099,7 +1141,11 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
             const float Shake=float(1.-Age/.35)*4.f*TextScale;
             Anchor.X+=Shake*FMath::Sin(float(Age)*90.f);Anchor.Y+=Shake*FMath::Cos(float(Age)*70.f);
         }
-        Draw(2,Floater.Text,Font,Ink,SteppedOffChrome(Floater,Font,Anchor,AlignX,1.3f),AlignX,WorldFeedbackPop(Now-Floater.PopAt,WorldFeedbackPopSeconds,1.3f));
+        // A reward line stands in a row of words: it keeps the small pop. A merged number pops small too, it only lands once.
+        const bool bBorn=!bReward&&Floater.PopAt==Floater.BornAt;
+        const float NumberPop=bReward?1.f:LDWorldFeedback::NumberScale(bBorn?Age:LDWorldFeedback::SettleSeconds,LifeProgress);
+        Draw(2,Floater.Text,Font,Ink,SteppedOffChrome(Floater,Font,Anchor,AlignX,1.3f),AlignX,
+            NumberPop*(bBorn?1.f:WorldFeedbackPop(Now-Floater.PopAt,WorldFeedbackPopSeconds,1.3f)));
     }
     // Text outlines draw one layer under their fill.
     return Base+6;
