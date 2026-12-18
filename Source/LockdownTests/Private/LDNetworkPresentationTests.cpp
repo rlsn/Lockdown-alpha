@@ -5,11 +5,9 @@
 #include "Camera/CameraTypes.h"
 #include "Camera/CameraActor.h"
 #include "Framework/LDPlayerController.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Navigation/LDOrderRules.h"
 #include "UI/LDHUDModel.h"
 #include <limits>
@@ -19,13 +17,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDFixedCameraTest,"Lockdown.Rules.DemoControlF
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDFixedCameraTest::RunTest(const FString& Parameters)
 {
-    UWorld::InitializationValues Values;
-    Values.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    FLDTestWorld Fixture(true,LDTestWorld::Bare().RequiresHitProxies(false).CreatePhysicsScene(true));UWorld* World=Fixture.World;
     if (!TestNotNull(TEXT("Camera fixture world"),World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     auto* Body=World->SpawnActor<ALDCharacter>();
     if (!TestNotNull(TEXT("Native camera body"),Body)) { return false; }
     const FVector Centre(1200,-700,90);

@@ -2876,7 +2876,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const bool bOwnProtected=LDHUD::OwnProtected(Own,true,NowMs);
             const auto OwnInside=[&](const FVector& CentreCm,double RadiusCm)
             {return bOwnProtected&&RadiusCm>0.&&FVector::DistSquared2D(CentreCm,OwnAt)<=RadiusCm*RadiusCm;};
-            const auto RationalCm=[](const FLDDemoRational& Value){return Value.ToDouble();};
+            const auto RationalCm=[](const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;};
             const int32 OwnSeat=LDHUD::SeatOf(Public->DemoLobby,Own.ContenderId);
             const FLinearColor OwnZoneInk=OwnSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(OwnSeat)):LDBroadcast::Orange;
             const uint8 ZoneMask=Own.Pacing.ZoneContestMask;

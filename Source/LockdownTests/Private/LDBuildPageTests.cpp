@@ -12,15 +12,13 @@
 #include "Components/OverlaySlot.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentDefinitions.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 #include "Input/HittestGrid.h"
 #include "Layout/ArrangedChildren.h"
 #include "Layout/WidgetPath.h"
 #include "Widgets/SWindow.h"
-#include "Internationalization/StringTableCore.h"
-#include "Internationalization/StringTableRegistry.h"
 #include "LDTestApprovedDisplay.h"
 #include "LDTestApprovedFixture.h"
 #include "Misc/AutomationTest.h"
@@ -28,33 +26,10 @@
 
 namespace
 {
-// The approved display names, registered for the faces when this editor session has none (like the HUD tests).
-bool PageRegisterNames(FAutomationTestBase& Test,const FLDDemoContentDefinitions& Content,FName& OutTable)
+// UWorld::CreateWorld's own default values for a game world.
+UWorld::InitializationValues PageGameWorld()
 {
-    OutTable=NAME_None;
-    TMap<FString,FString> Names;
-    if(!LDTestApprovedDisplay::Names(Test,Names)||Content.Display.IsEmpty()){return false;}
-    const FName Namespace(*Content.Display[0].Namespace);
-    if(FStringTableRegistry::Get().FindStringTable(Namespace).IsValid()){return true;}
-    OutTable=Namespace;
-    FStringTableRef Table=FStringTable::NewStringTable();Table->SetNamespace(OutTable.ToString());
-    for(const FLDDemoDisplayDefinition& Row:Content.Display)
-    {
-        const FString* Name=Names.Find(Row.Id);
-        if(!Name||Row.Namespace!=OutTable.ToString()){continue;}
-        const auto Put=[&](const FString& Key,const FString& Value)
-        {
-            if(Key.IsEmpty()){return;}
-#if WITH_EDITORONLY_DATA
-            Table->SetSourceString(FTextKey(*Key),Value,FString());
-#else
-            Table->SetSourceString(FTextKey(*Key),Value);
-#endif
-        };
-        Put(Row.NameKey,*Name);Put(Row.DescriptionKey,Row.DescriptionText);
-    }
-    FStringTableRegistry::Get().RegisterStringTable(OutTable,Table);
-    return true;
+    return UWorld::InitializationValues().ShouldSimulatePhysics(false).EnableTraceCollision(true).CreateNavigation(false).CreateAISystem(false);
 }
 // A level-8 own view over the approved catalog in a rest: Q and W crafted (their default deliveries), E not open yet, body
 // cards installed (one twice), a build card on Q, two cards in the library, four banked card batches (the head and three
@@ -209,13 +184,10 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!PageRegisterNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
     if(!FSlateApplication::IsInitialized()){AddError(TEXT("The page layout needs Slate."));return false;}
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    FLDTestWorld Fixture(false,PageGameWorld());UWorld* World=Fixture.World;
     if(!TestNotNull(TEXT("The layout fixture has a world"),World)){return false;}
-    ON_SCOPE_EXIT{World->DestroyWorld(false);};
     ULDWorkshop* Page=NewObject<ULDWorkshop>(World);Page->Initialize();
     UWidgetTree* Tree=NewObject<UWidgetTree>();
     auto* Root=Tree->ConstructWidget<UOverlay>();Tree->RootWidget=Root;
@@ -567,12 +539,9 @@ bool FLDBuildPageIntentTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!PageRegisterNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
+    FLDTestWorld Fixture(false,PageGameWorld());UWorld* World=Fixture.World;
     if(!TestNotNull(TEXT("The intent fixture has a world"),World)){return false;}
-    ON_SCOPE_EXIT{World->DestroyWorld(false);};
     ULDWorkshop* Page=NewObject<ULDWorkshop>(World);Page->Initialize();Page->TakeWidget();
     ULDComponentStorage* Storage=NewObject<ULDComponentStorage>(World);
     ULDChoicesPanel* Tray=NewObject<ULDChoicesPanel>(World);
@@ -699,12 +668,9 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!PageRegisterNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
+    FLDTestWorld Fixture(false,PageGameWorld());UWorld* World=Fixture.World;
     if(!TestNotNull(TEXT("The fixture has a world"),World)){return false;}
-    ON_SCOPE_EXIT{World->DestroyWorld(false);};
     ULDWorkshop* Page=NewObject<ULDWorkshop>(World);Page->Initialize();Page->TakeWidget();
     ULDComponentStorage* Storage=NewObject<ULDComponentStorage>(World);
     ULDChoicesPanel* Tray=NewObject<ULDChoicesPanel>(World);
@@ -1132,12 +1098,9 @@ bool FLDBuildPageStatsTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!PageRegisterNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
+    FLDTestWorld Fixture(false,PageGameWorld());UWorld* World=Fixture.World;
     if(!TestNotNull(TEXT("The stats fixture has a world"),World)){return false;}
-    ON_SCOPE_EXIT{World->DestroyWorld(false);};
     ULDWorkshop* Page=NewObject<ULDWorkshop>(World);Page->Initialize();Page->TakeWidget();
     FLDProgressionView View=PageFixtureView(Content);
     // The library's build card is one whose damage scales with 攻击力.
@@ -1244,12 +1207,9 @@ bool FLDBuildPageClosedPreviewTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!PageRegisterNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
+    FLDTestWorld Fixture(false,PageGameWorld());UWorld* World=Fixture.World;
     if(!TestNotNull(TEXT("The fixture has a world"),World)){return false;}
-    ON_SCOPE_EXIT{World->DestroyWorld(false);};
     FLDProgressionView View=PageFixtureView(Content);
     ULDWorkshop::FInput Input;Input.Mode=ULDWorkshop::EMode::Closed;Input.bShown=true;Input.Progression=&View;Input.Match=1;Input.Content=&Content;
     Input.Stage=LDProgression::EMatchStage::Rest;Input.RestIndex=1;Input.Snapshot=Catalog.Get();

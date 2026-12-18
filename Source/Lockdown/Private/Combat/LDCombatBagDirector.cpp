@@ -45,7 +45,7 @@ bool ALDCombatDirector::BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Sourc
 ALDCombatDirector::FGrownBag ALDCombatDirector::GrownBagOf(const FLDDemoEffectDefinition& Bag, double GrowScale,
     const FLDDemoRational& WallCap)
 {
-    const auto Cm = [](const FLDDemoRational& Value) { return Value.ToDouble(); };
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
     const double Grow = FMath::IsFinite(GrowScale) && GrowScale > 0. ? GrowScale : 1.;
     FGrownBag Out;
     Out.BodyCm = Cm(Bag.DistanceCm) * Grow;
@@ -447,7 +447,7 @@ bool ALDCombatDirector::KickOwnBag(FLDCombatBag& Bag, const FVector& KickerFoot,
     if (!Content) { Error = TEXT("A kick needs the content catalog."); return false; }
     const FLDDemoRational& Kick = Content->Get().Parameters.BagKickCm;
     // Rule B: the kick goes further with its release's push scale (stat_scale knockback) and slides on (slide_on).
-    const double Distance = (Kick.ToDouble())
+    const double Distance = (Kick.Denominator > 0 ? double(Kick.Numerator) / double(Kick.Denominator) : 0.)
         * double(FMath::Max<int64>(Bag.Payload.KickPushBp, 10000)) / 10000. + FMath::Max(Bag.Payload.KnockbackSlideCm, 0.);
     FVector Away(Bag.CentreCm.X - KickerFoot.X, Bag.CentreCm.Y - KickerFoot.Y, 0.);
     // A wall kicked from its side goes off square to its line, away from the kicker.

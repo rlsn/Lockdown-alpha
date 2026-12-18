@@ -633,7 +633,7 @@ FLinearColor LDHudNext::ChainStepInk(FName StepKey)
 }
 LDHudNext::FSelfMove LDHudNext::SelfMoveOf(TConstArrayView<FLDDemoEffectDefinition> Effects)
 {
-    const auto Cm=[](const FLDDemoRational& Value){return Value.ToDouble();};
+    const auto Cm=[](const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;};
     FSelfMove Out;
     for(const FLDDemoEffectDefinition& Effect:Effects)
     {

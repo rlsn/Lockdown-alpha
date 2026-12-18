@@ -328,7 +328,7 @@ bool ALDCombatDirector::AdvanceMilestones(int64 NowMs, FString& Error)
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Content) { return true; }
     const FLDDemoMilestoneParameters& P=Content->Get().Parameters.Milestone;
-    const double StepCm=FMath::Max(1.,P.MileageDistanceCm.ToDouble());
+    const double StepCm=FMath::Max(1.,P.MileageDistanceCm.Denominator>0 ? double(P.MileageDistanceCm.Numerator)/double(P.MileageDistanceCm.Denominator) : 0.);
     for (auto& Pair : Bodies)
     {
         ALDCharacter* Actor=Pair.Key.Get();

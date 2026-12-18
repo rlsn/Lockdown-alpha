@@ -33,9 +33,59 @@
 #include "Misc/ScopeExit.h"
 #include "UObject/Class.h"
 #include "LDTestApprovedFixture.h"
+#include "LDTestWorld.h"
 #include "UObject/UnrealType.h"
 #include "Vision/LDViewTypes.h"
 #include "Framework/LDPacingTypes.h"
+
+// An isolated authority match (context Generation) with the growth domain open for Roster; Leaver, when set, has left.
+// Outside the anonymous namespace: ALDGameMode and ALDGrowthDirector befriend it.
+struct FLDGrowthTestAuthority
+{
+    FLDTestWorld Fixture{true};
+    ALDGameMode* Mode = nullptr;
+    ALDCombatDirector* Driver = nullptr;
+    ALDGrowthDirector* Growth = nullptr;
+    ALDDevelopmentDirector* Development = nullptr;
+
+    bool Open(FAutomationTestBase& Test, const TCHAR* What, uint32 Generation, const TSharedPtr<const FLDDemoContentSnapshot>& Catalog,
+        const TArray<FGuid>& Roster, FString& Error, const FGuid& Leaver = FGuid())
+    {
+        UWorld* World = Fixture.World;
+        if (!Test.TestNotNull(What, World)) { return false; }
+        Mode = World->SpawnActor<ALDGameMode>();
+        ALDGameState* GameState = World->SpawnActor<ALDGameState>();
+        Driver = World->SpawnActor<ALDCombatDirector>();
+        Growth = World->SpawnActor<ALDGrowthDirector>();
+        Development = World->SpawnActor<ALDDevelopmentDirector>();
+        if (!Mode || !GameState || !Driver || !Growth || !Development) { Test.AddError(TEXT("Fixture actors failed to spawn")); return false; }
+        Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
+        Mode->GameState = GameState;
+        // The directors resolve the core through the world's authority game mode, exactly as in a hosted match.
+        World->CopyGameState(Mode, GameState);
+        Mode->MatchContext = {Generation, FGuid::NewGuid()};
+        Mode->MatchPhase = ELDMatchPhase::Development;
+        Mode->Combat = Driver;
+        Mode->Growth = Growth;
+        Mode->Development = Development;
+        Mode->DemoContent = Catalog;
+        Mode->AuthorityStep = {Mode->MatchContext, 1, 0, 0};
+        for (const FGuid& Id : Roster)
+        {
+            auto& Life = Mode->Lives.Add(Id);
+            Life.Kind = ELDVictimKind::Contender;
+            Life.Phase = Leaver.IsValid() && Id == Leaver ? ELDLifePhase::Left : ELDLifePhase::Unspawned;
+            Life.Life = 1;
+            Life.Revision = 2;
+        }
+        Growth->Match = Mode->MatchContext;
+        Growth->Roster = Roster;
+        Growth->Content = Catalog;
+        if (!Test.TestTrue(TEXT("Growth opens for the roster"), Development->BeginMatch(Mode->MatchContext, Roster, Catalog, Error)))
+        { Test.AddError(Error); return false; }
+        return true;
+    }
+};
 
 namespace
 {
@@ -716,15 +766,12 @@ bool GrowthTestRunDevFixture(FAutomationTestBase& Test)
         && !LDDevGrowthFixture::AdmitsLevelCards(true, true, false) && !LDDevGrowthFixture::AdmitsLevelCards(false, true, false)
         && LDDevGrowthFixture::AdmitsLevelCards(false, true, true) && LDDevGrowthFixture::AdmitsLevelCards(true, true, true));
     {
-        const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-            .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-        UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+        FLDTestWorld Fixture(true);
+        UWorld* World = Fixture.World;
         if (!Test.TestNotNull(TEXT("An isolated world for the fixture entries"), World))
         {
             return false;
         }
-        GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-        ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
         ALDDevelopmentDirector* Development = World->SpawnActor<ALDDevelopmentDirector>();
         ALDGrowthDirector* Growth = World->SpawnActor<ALDGrowthDirector>();
         if (!Test.TestNotNull(TEXT("A development director"), Development) || !Test.TestNotNull(TEXT("A growth director"), Growth))
@@ -1570,45 +1617,16 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
         ProjectWith({DevTerm(ELDDemoBonusStat::MaxHPFlat, Bounds.MaxHP.MaxP2)}), ELDAttributeProjectionError::OutOfBounds);
 
     // ---- Authority: isolated match with the growth domain ----
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
-    if (!TestNotNull(TEXT("Isolated DEV test world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
-    auto* Mode = World->SpawnActor<ALDGameMode>();
-    auto* Public = World->SpawnActor<ALDGameState>();
-    auto* Driver = World->SpawnActor<ALDCombatDirector>();
-    auto* Growth = World->SpawnActor<ALDGrowthDirector>();
-    auto* Development = World->SpawnActor<ALDDevelopmentDirector>();
-    if (!Mode || !Public || !Driver || !Growth || !Development) { AddError(TEXT("Fixture actors failed to spawn")); return false; }
-    Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
-    Mode->GameState = Public;
-    // The directors resolve the core through the world's authority game mode, exactly as in a hosted match.
-    World->CopyGameState(Mode, Public);
-    Mode->MatchContext = {4, FGuid::NewGuid()};
-    Mode->MatchPhase = ELDMatchPhase::Development;
-    Mode->Combat = Driver;
-    Mode->Growth = Growth;
-    Mode->Development = Development;
-    Mode->DemoContent = Catalog;
-    Mode->AuthorityStep = {Mode->MatchContext, 1, 0, 0};
     const FGuid Tester(0xD7, 0, 0, 0x10);
     const FGuid Leaver(0xD7, 0, 0, 0x20);
-    for (const FGuid& Id : {Tester, Leaver})
-    {
-        auto& Life = Mode->Lives.Add(Id);
-        Life.Kind = ELDVictimKind::Contender;
-        Life.Phase = Id == Leaver ? ELDLifePhase::Left : ELDLifePhase::Unspawned;
-        Life.Life = 1;
-        Life.Revision = 2;
-    }
     FString Error;
-    Growth->Match = Mode->MatchContext;
-    Growth->Roster = {Tester, Leaver};
-    Growth->Content = Catalog;
-    if (!TestTrue(TEXT("Growth opens for the roster"), Development->BeginMatch(Mode->MatchContext, Growth->Roster, Catalog, Error)))
-    { AddError(Error); return false; }
+    FLDGrowthTestAuthority Auth;
+    if (!Auth.Open(*this, TEXT("Isolated DEV test world"), 4, Catalog, {Tester, Leaver}, Error, Leaver)) { return false; }
+    UWorld* World = Auth.Fixture.World;
+    ALDGameMode* Mode = Auth.Mode;
+    ALDCombatDirector* Driver = Auth.Driver;
+    ALDGrowthDirector* Growth = Auth.Growth;
+    ALDDevelopmentDirector* Development = Auth.Development;
     // The tester's persistent combat record: one learned track still cooling down, another one already ready.
     FLDCombatEntityRecord& CombatRecord = Driver->Records.Add(Tester);
     CombatRecord.Kind = ELDVictimKind::Contender;
@@ -2219,45 +2237,17 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("An active without a Q/W/E entry is refused"), ALDCombatDirector::PublicActivesOf(Unbound, *Catalog, Public));
 
     // ---- Authority fixture ----
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
-    if (!TestNotNull(TEXT("Isolated assist world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
-    auto* Mode = World->SpawnActor<ALDGameMode>();
-    auto* GameState = World->SpawnActor<ALDGameState>();
-    auto* Driver = World->SpawnActor<ALDCombatDirector>();
-    auto* Growth = World->SpawnActor<ALDGrowthDirector>();
-    auto* Development = World->SpawnActor<ALDDevelopmentDirector>();
-    if (!Mode || !GameState || !Driver || !Growth || !Development) { AddError(TEXT("Fixture actors failed to spawn")); return false; }
-    Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
-    Mode->GameState = GameState;
-    World->CopyGameState(Mode, GameState);
-    Mode->MatchContext = {5, FGuid::NewGuid()};
-    Mode->MatchPhase = ELDMatchPhase::Development;
-    Mode->Combat = Driver;
-    Mode->Growth = Growth;
-    Mode->Development = Development;
-    Mode->DemoContent = Catalog;
-    Mode->AuthorityStep = {Mode->MatchContext, 1, 0, 0};
     // Sorted ids keep the expected assister order readable: A1 < A2.
     const FGuid Killer(0xA5, 0, 0, 0x10), A1(0xA5, 0, 0, 0x20), A2(0xA5, 0, 0, 0x30), Victim(0xA5, 0, 0, 0x40);
     const TArray<FGuid> Roster = {Killer, A1, A2, Victim};
-    for (const FGuid& Id : Roster)
-    {
-        auto& Life = Mode->Lives.Add(Id);
-        Life.Kind = ELDVictimKind::Contender;
-        Life.Phase = ELDLifePhase::Unspawned;
-        Life.Life = 1;
-        Life.Revision = 2;
-    }
     FString Error;
-    Growth->Match = Mode->MatchContext;
-    Growth->Roster = Roster;
-    Growth->Content = Catalog;
-    if (!TestTrue(TEXT("Growth opens for the roster"), Development->BeginMatch(Mode->MatchContext, Roster, Catalog, Error)))
-    { AddError(Error); return false; }
+    FLDGrowthTestAuthority Auth;
+    if (!Auth.Open(*this, TEXT("Isolated assist world"), 5, Catalog, Roster, Error)) { return false; }
+    UWorld* World = Auth.Fixture.World;
+    ALDGameMode* Mode = Auth.Mode;
+    ALDCombatDirector* Driver = Auth.Driver;
+    ALDGrowthDirector* Growth = Auth.Growth;
+    ALDDevelopmentDirector* Development = Auth.Development;
     for (const FGuid& Id : Roster)
     {
         FLDCombatEntityRecord& Record = Driver->Records.Add(Id);
@@ -3503,44 +3493,15 @@ bool FLDGrowthRestOffersTest::RunTest(const FString& Parameters)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!GrowthTestReadFixture(*this, Catalog)) { return false; }
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
-    if (!TestNotNull(TEXT("Isolated rest world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
-    auto* Mode = World->SpawnActor<ALDGameMode>();
-    auto* GameState = World->SpawnActor<ALDGameState>();
-    auto* Driver = World->SpawnActor<ALDCombatDirector>();
-    auto* Growth = World->SpawnActor<ALDGrowthDirector>();
-    auto* Development = World->SpawnActor<ALDDevelopmentDirector>();
-    if (!Mode || !GameState || !Driver || !Growth || !Development) { AddError(TEXT("Fixture actors failed to spawn")); return false; }
-    Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
-    Mode->GameState = GameState;
-    World->CopyGameState(Mode, GameState);
-    Mode->MatchContext = {6, FGuid::NewGuid()};
-    Mode->MatchPhase = ELDMatchPhase::Development;
-    Mode->Combat = Driver;
-    Mode->Growth = Growth;
-    Mode->Development = Development;
-    Mode->DemoContent = Catalog;
-    Mode->AuthorityStep = {Mode->MatchContext, 1, 0, 0};
     const FGuid A(0xB7, 0, 0, 0x10), B(0xB7, 0, 0, 0x20);
     const TArray<FGuid> Roster = {A, B};
-    for (const FGuid& Id : Roster)
-    {
-        auto& Life = Mode->Lives.Add(Id);
-        Life.Kind = ELDVictimKind::Contender;
-        Life.Phase = ELDLifePhase::Unspawned;
-        Life.Life = 1;
-        Life.Revision = 2;
-    }
     FString Error;
-    Growth->Match = Mode->MatchContext;
-    Growth->Roster = Roster;
-    Growth->Content = Catalog;
-    if (!TestTrue(TEXT("Growth opens for the roster"), Development->BeginMatch(Mode->MatchContext, Roster, Catalog, Error)))
-    { AddError(Error); return false; }
+    FLDGrowthTestAuthority Auth;
+    if (!Auth.Open(*this, TEXT("Isolated rest world"), 6, Catalog, Roster, Error)) { return false; }
+    UWorld* World = Auth.Fixture.World;
+    ALDGameMode* Mode = Auth.Mode;
+    ALDCombatDirector* Driver = Auth.Driver;
+    ALDDevelopmentDirector* Development = Auth.Development;
     World->Tick(LEVELTICK_TimeOnly, .025f);
     const FLDProgressionState Before = *Development->FindProgression(A);
     const bool Ran = Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, 1) == ELDCommitReject::None

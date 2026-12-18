@@ -3,6 +3,7 @@
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeSession.h"
 #include "Combat/LDCombatElements.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDHumanoidVisualComponent.h"
@@ -1513,13 +1514,7 @@ void LDDemoTests::StartWorldRoomProbe(ALDPlayerController& Controller)
         || UWorld::RemovePIEPrefix(Controller.GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap) { return; }
     auto Probe = MakeShared<FRoomProbe>();
     int32 Timeout = 120;
-    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoWorldRoom"), Probe->Output, Probe->Role, Timeout)
-        || !LDProbeReport::IsHostOrClient(Probe->Role) || Timeout < 30 || Timeout > 300)
-    {
-        UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_ROOM_PROBE Invalid isolated test arguments."));
-        FPlatformMisc::RequestExitWithStatus(false, 2);
-        return;
-    }
+    if (!LDProbeSession::ReadArguments(TEXT("LDDemoWorldRoom"), TEXT("LD_DEMO_ROOM_PROBE"), Probe->Output, Probe->Role, Timeout, 30, 300)) { return; }
     if (bPractice)
     {
         static bool bStarted = false;

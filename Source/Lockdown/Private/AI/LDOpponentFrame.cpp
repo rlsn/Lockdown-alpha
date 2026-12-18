@@ -209,7 +209,7 @@ void ReadCastWarnings(const FLDWorldView& View, const FGuid& OwnContender, const
             [&Unit](const FLDDemoAbilityDefinition& Row) { return Row.NativeId == Unit.ActionAbility; });
         if (!Ability) { continue; }
         const auto& Target = Ability->Target;
-        const auto Cm = [](const FLDDemoRational& Value) { return Value.ToDouble(); };
+        const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
         const double Reach = Cm(Target.RangeCm);
         if (!(Reach > 0)) { continue; }
         FLDOpponentWarning Warning;

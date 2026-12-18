@@ -16,7 +16,7 @@
 namespace LDCombatRouteDetail
 {
     int64 Share(int64 Value, int64 Bp) { return Value<=0 || Bp<=0 ? 0 : Value/10000*Bp+Value%10000*Bp/10000; }
-    double Cm(const FLDDemoRational& Value) { return Value.ToDouble(); }
+    double Cm(const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
     // blink_back: the dash to the creation and how far beside it the caster stops.
     constexpr int64 BlinkMs=150;
     constexpr double BlinkStandOffCm=90.;

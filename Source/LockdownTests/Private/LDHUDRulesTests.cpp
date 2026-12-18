@@ -42,8 +42,6 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
 #include "Development/LDSkillGrowth.h"
-#include "Internationalization/StringTableCore.h"
-#include "Internationalization/StringTableRegistry.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Algo/AllOf.h"
@@ -52,6 +50,7 @@
 #include "LDTestApprovedFixture.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDPacingTypes.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Engine/Texture2D.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
@@ -91,54 +90,6 @@ FLDDemoContentDefinitions HudFixtureContent()
     {FLDDemoDisplayDefinition Display;Display.Id=Id;Display.Namespace=HudFixtureTable.ToString();Display.NameKey=FString(Id)+TEXT(".name");Display.DescriptionKey=FString(Id)+TEXT(".description");Display.IconId=FString(TEXT("icon_"))+Id;Content.Display.Add(Display);}
     FLDDemoMonsterDefinition Monster;Monster.Id=TEXT("monster_guardian");Monster.NativeId=uint8(ELDDemoMonsterId::MonsterGuardian);Content.Monsters.Add(Monster);
     return Content;
-}
-bool HudRegisterFixtureTable(FAutomationTestBase& Test)
-{
-    if(!LDTestApprovedDisplay::Names(Test,HudFixtureNames)){return false;}
-    FStringTableRef Table=FStringTable::NewStringTable();Table->SetNamespace(HudFixtureTable.ToString());
-    for(const TCHAR* Id:HudFixtureIds)
-    {
-        const FString* Name=HudFixtureNames.Find(Id);
-        if(!Name){Test.AddError(FString::Printf(TEXT("The approved catalog has no display name for %s."),Id));return false;}
-        const FString Key=FString(Id)+TEXT(".name");
-        // Development game targets also compile these tests; only editor builds have the dev-notes overload.
-#if WITH_EDITORONLY_DATA
-        Table->SetSourceString(FTextKey(*Key),*Name,FString());
-#else
-        Table->SetSourceString(FTextKey(*Key),*Name);
-#endif
-    }
-    FStringTableRegistry::Get().RegisterStringTable(HudFixtureTable,Table);
-    return true;
-}
-// The game registers the approved display table at startup; when this editor session has not, the approved names are
-// registered for the rendered faces (OutTable stays None when the existing table is used and nothing must be unregistered).
-bool HudRegisterApprovedNames(FAutomationTestBase& Test,const FLDDemoContentDefinitions& Content,FName& OutTable)
-{
-    OutTable=NAME_None;
-    TMap<FString,FString> Names;
-    if(!LDTestApprovedDisplay::Names(Test,Names)||Content.Display.IsEmpty()){return false;}
-    const FName Namespace(*Content.Display[0].Namespace);
-    if(FStringTableRegistry::Get().FindStringTable(Namespace).IsValid()){return true;}
-    OutTable=Namespace;
-    FStringTableRef Table=FStringTable::NewStringTable();Table->SetNamespace(OutTable.ToString());
-    for(const FLDDemoDisplayDefinition& Row:Content.Display)
-    {
-        const FString* Name=Names.Find(Row.Id);
-        if(!Name||Row.Namespace!=OutTable.ToString()){continue;}
-        const auto Put=[&](const FString& Key,const FString& Value)
-        {
-            if(Key.IsEmpty()){return;}
-#if WITH_EDITORONLY_DATA
-            Table->SetSourceString(FTextKey(*Key),Value,FString());
-#else
-            Table->SetSourceString(FTextKey(*Key),Value);
-#endif
-        };
-        Put(Row.NameKey,*Name);Put(Row.DescriptionKey,Row.DescriptionText);
-    }
-    FStringTableRegistry::Get().RegisterStringTable(OutTable,Table);
-    return true;
 }
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDPaintOpacityTest,"Lockdown.Rules.HUDPaintOpacity",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -191,8 +142,7 @@ bool FLDHUDPaintOpacityTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDMaskTest,"Lockdown.Rules.HUDObservationBoundary",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDMaskTest::RunTest(const FString& Parameters)
 {
-    if(!HudRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(HudFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,HudFixtureTable,HudFixtureIds,HudFixtureNames)){return false;}
     const FLDDemoContentDefinitions Content=HudFixtureContent();
     FLDObservedUnitView Rival;Rival.Kind=ELDObservedUnitKind::Contender;Rival.AuthorizedFieldMask=LDObservation::ContenderFields;Rival.ContenderId=FGuid::NewGuid();Rival.Level=3;
     Rival.Health.CurrentP2=45001;Rival.Health.MaxP2=60000;Rival.MomentumBar=153;
@@ -1199,9 +1149,7 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!HudRegisterApprovedNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
     const FLDAttributeProjectionResult Base=LDAttributeProjection::Project(FLDAttributeBuildValues(1,{}),*Catalog);
     if(!TestTrue(TEXT("The bare level-1 build projects"),Base.IsSuccess())){return false;}
     LDHUD::FCardStats L1;L1.ADP2=Base.Value->Final.ADP2;L1.APP2=Base.Value->Final.APP2;L1.MaxHPP2=Base.Value->Final.MaxHPP2;L1.ResistP2=Base.Value->Final.ResistP2;
@@ -1354,9 +1302,7 @@ bool FLDHUDCardClarityTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!HudRegisterApprovedNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
     LDHUD::FCardStats Stats;Stats.Level=8;Stats.ADP2=20000;Stats.APP2=30000;Stats.MaxHPP2=250000;Stats.BonusMaxHPP2=100000;Stats.ResistP2=6000;
     Stats.AttackSpeedP2=12000;Stats.MoveSpeedP2=45000;Stats.CurrentShieldP2=20000;
     int32 Folded=0;
@@ -1919,9 +1865,7 @@ bool FLDHUDCardFacesTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!HudRegisterApprovedNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
     const FLDAttributeProjectionResult Base=LDAttributeProjection::Project(FLDAttributeBuildValues(1,{}),*Catalog);
     if(!TestTrue(TEXT("The bare level-1 build projects"),Base.IsSuccess())){return false;}
     LDHUD::FCardStats L1;L1.ADP2=Base.Value->Final.ADP2;L1.APP2=Base.Value->Final.APP2;L1.MaxHPP2=Base.Value->Final.MaxHPP2;L1.ResistP2=Base.Value->Final.ResistP2;
@@ -2080,8 +2024,7 @@ bool FLDHUDSelfIconsTest::RunTest(const FString& Parameters)
     TestEqualSensitive(TEXT("A Chinese name's icon is its first character"),LDHUD::IconGlyph(TEXT("眩晕")),FString(TEXT("眩")));
     TestEqualSensitive(TEXT("An empty name is never a blank square"),LDHUD::IconGlyph(TEXT("  ")),FString(TEXT("?")));
     // More temporary statuses and recoveries than one strip row: every one shows, control statuses first.
-    if(!HudRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(HudFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,HudFixtureTable,HudFixtureIds,HudFixtureNames)){return false;}
     const FLDDemoContentDefinitions Content=HudFixtureContent();
     FLDCombatOwnerView Combat;
     FLDCombatStatusView Root;Root.StatusId=uint8(ELDDemoStatusId::Root);Root.ExpiresAtMs=5000;Root.ControlBlocks=uint8(ELDCombatControlBlock::Move);
@@ -2120,8 +2063,7 @@ bool FLDHUDSelfIconsTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCombatOwnerViewTest,"Lockdown.Rules.HUDCombatOwnerView",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDCombatOwnerViewTest::RunTest(const FString& Parameters)
 {
-    if(!HudRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(HudFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,HudFixtureTable,HudFixtureIds,HudFixtureNames)){return false;}
     FLDDemoContentDefinitions Content=HudFixtureContent();
     FLDCombatOwnerView Combat;
     FLDCombatStatusView Root;Root.StatusId=uint8(ELDDemoStatusId::Root);Root.ExpiresAtMs=11201;Root.ControlBlocks=uint8(ELDCombatControlBlock::Move);
@@ -2659,8 +2601,8 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     TestEqualSensitive(TEXT("The receipt adds the own points once"),Feed.Lines().Last().Text,FString(TEXT("你 拿下擂台 · +2 属性点")));
     In.LocalSeconds=144;Feed.Observe(In);
     TestEqualSensitive(TEXT("The points are not added twice"),Feed.Lines().Last().Text,FString(TEXT("你 拿下擂台 · +2 属性点")));
-    TestTrue(TEXT("Mid-field wins stay out of the personal lane"),LDHUD::FieldRewardInFeed(TEXT("mini_flag"))&&LDHUD::FieldRewardInFeed(TEXT("arena"))
-        &&!LDHUD::FieldRewardInFeed(TEXT("locker")));
+    TestTrue(TEXT("Mid-field wins stay out of the personal lane"),LDFieldRewardEvent::InFeed(TEXT("mini_flag"))&&LDFieldRewardEvent::InFeed(TEXT("arena"))
+        &&!LDFieldRewardEvent::InFeed(TEXT("locker")));
     FLDPublicMatchView NoWinner=Public;NoWinner.Objectives[0].Serial=3;NoWinner.Objectives[0].Kind=ELDObjectiveKind::MiniFlag;NoWinner.Objectives[0].Phase=ELDObjectivePhase::Expired;
     NoWinner.Objectives[0].Winner.Invalidate();In.Public=&NoWinner;In.LocalSeconds=150;Feed.Observe(In);
     TestTrue(TEXT("A flag nobody sprayed is told as void (FL-06)"),Feed.Lines().Num()==1&&Feed.Lines()[0].Text==LDTerms::ObjectiveExpired(true));
@@ -2999,8 +2941,7 @@ bool FLDHUDFieldRewardNoticesTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDDevTestPanelTest,"Lockdown.Rules.HUDDevTestPanel",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
 {
-    if(!HudRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(HudFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,HudFixtureTable,HudFixtureIds,HudFixtureNames)){return false;}
     // Entries are exact: a malformed amount or value is refused locally and sends nothing.
     int64 Value=0;
     TestTrue(TEXT("A positive amount parses exactly"),LDDevTest::ParseAmount(TEXT(" 120 "),Value)&&Value==120);
@@ -3087,9 +3028,7 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     }
     TSharedPtr<const FLDDemoContentSnapshot> Snapshot;
     if(!LDTestApprovedFixture::Read(*this,Snapshot)){return false;}
-    FName ApprovedTable;
-    if(!HudRegisterApprovedNames(*this,Snapshot->Get(),ApprovedTable)){return false;}
-    ON_SCOPE_EXIT{if(!ApprovedTable.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(ApprovedTable);}};
+    LDTestApprovedDisplay::FScopedTable ApprovedTable;if(!ApprovedTable.RegisterApproved(*this,Snapshot->Get())){return false;}
     const FLDResearchBuild Original=LDResearch::Capture(LDProgression::StartBuild(Snapshot->Get()),FLDProgressionState());
     FLDResearchBuild Draft=Original,TooMany=Original;
     TooMany.Cards.SetNum(LDResearch::MaxCards+1);
@@ -3816,26 +3755,17 @@ FLDDemoContentDefinitions HudCraftContent()
     {FLDDemoDisplayDefinition Display;Display.Id=Id;Display.Namespace=HudCraftTable.ToString();Display.NameKey=FString(Id)+TEXT(".name");Display.IconId=FString(TEXT("icon_"))+Id;Content.Display.Add(Display);}
     return Content;
 }
-void HudRegisterCraftTable()
+void HudRegisterCraftTable(LDTestApprovedDisplay::FScopedTable& Table)
 {
-    FStringTableRef Table=FStringTable::NewStringTable();Table->SetNamespace(HudCraftTable.ToString());
-    for(const TCHAR* Id:HudCraftIds)
-    {
-        const FString Key=FString(Id)+TEXT(".name");
-#if WITH_EDITORONLY_DATA
-        Table->SetSourceString(FTextKey(*Key),FString(Id)+TEXT("_name"),FString());
-#else
-        Table->SetSourceString(FTextKey(*Key),FString(Id)+TEXT("_name"));
-#endif
-    }
-    FStringTableRegistry::Get().RegisterStringTable(HudCraftTable,Table);
+    Table.Begin(HudCraftTable);
+    for(const TCHAR* Id:HudCraftIds){Table.Put(FString(Id)+TEXT(".name"),FString(Id)+TEXT("_name"));}
+    Table.Register();
 }
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCraftDescriptionTest,"Lockdown.Rules.HUDCraftDescription",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
 {
-    HudRegisterCraftTable();
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(HudCraftTable);};
+    LDTestApprovedDisplay::FScopedTable CraftNames;HudRegisterCraftTable(CraftNames);
     const FLDDemoContentDefinitions Content=HudCraftContent();
     const FLDDemoAbilityDefinition& Blank=Content.Abilities[0];
     TestTrue(TEXT("A crafted blank is found by its flag"),LDHUD::CraftedAbility(&Content,FName(TEXT("test_craft_ground")))==&Blank);
@@ -4492,8 +4422,7 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCraftPayloadLinesTest,"Lockdown.Rules.HUDCraftPayloadLines",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDCraftPayloadLinesTest::RunTest(const FString&)
 {
-    HudRegisterCraftTable();
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(HudCraftTable);};
+    LDTestApprovedDisplay::FScopedTable CraftNames;HudRegisterCraftTable(CraftNames);
     // The ground blank with one card carrying a zone, a shield, a pull toward the centre and a momentum gain.
     FLDDemoContentDefinitions Content=HudCraftContent();
     FLDDemoEffectDefinition Area=HudCraftEffect(ELDDemoEffectOp::Zone);Area.RadiusCm.Numerator=200;Area.DurationMs=2000;Area.IntervalMs=500;Area.Count=4;
@@ -4965,9 +4894,7 @@ bool FLDHUDStatSheetTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!HudRegisterApprovedNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
     using A=ELDProjectedAttribute;
     using S=LDHUD::EStatSource;
     const FLDProgressionView View=SheetView(Content);
@@ -5161,9 +5088,7 @@ bool FLDHUDPermanentNumbersTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!HudRegisterApprovedNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
     const FName SkillId(TEXT("craft_q_targeted"));
     const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& Each){return Each.Id==TEXT("craft_q_targeted");});
     if(!TestNotNull(TEXT("The catalog has the targeted Q"),Ability)){return false;}
@@ -5349,9 +5274,7 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName FormulaTable;
-    if(!HudRegisterApprovedNames(*this,Content,FormulaTable)){return false;}
-    ON_SCOPE_EXIT{if(!FormulaTable.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(FormulaTable);}};
+    LDTestApprovedDisplay::FScopedTable FormulaTable;if(!FormulaTable.RegisterApproved(*this,Content)){return false;}
     const FName SkillId(TEXT("craft_q_targeted"));
     const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& Each){return Each.Id==TEXT("craft_q_targeted");});
     if(!TestNotNull(TEXT("The catalog has the targeted Q"),Ability)){return false;}
@@ -5510,9 +5433,7 @@ bool FLDHUDFormulaDockFitTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName FormulaTable;
-    if(!HudRegisterApprovedNames(*this,Content,FormulaTable)){return false;}
-    ON_SCOPE_EXIT{if(!FormulaTable.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(FormulaTable);}};
+    LDTestApprovedDisplay::FScopedTable FormulaTable;if(!FormulaTable.RegisterApproved(*this,Content)){return false;}
     const float Em=float(LDHUDStyle::TypeTiny)*4.f/3.f;
     const auto Glyphs=[Em](const FString& Piece)
     {

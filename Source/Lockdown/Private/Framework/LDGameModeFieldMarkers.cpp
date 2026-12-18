@@ -5,6 +5,7 @@
 #include "Development/LDGrowthDirector.h"
 #include "Development/LDGrowthProtocol.h"
 #include "Framework/LDPlayerController.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "World/LDCampDirector.h"
 
 // #198 outer §5 camp markers and map event reward payment. The reveal schedule, draws and claim identity are the pure
@@ -174,7 +175,7 @@ bool ALDGameMode::ConsumeCampClear(FName CampId, const FGuid& ClearOwner, int64 
             const int64 Points = bElite ? P.CommissionElitePoints : P.CommissionMidPoints;
             const ELDFieldRewardKind Kind = Points <= 0 ? ELDFieldRewardKind::None
                 : bElite ? ELDFieldRewardKind::CommissionElite : ELDFieldRewardKind::CommissionMid;
-            if (!PayFieldReward(E.Contender, LDFieldCommissions::RewardEvent(), E.Serial, E.RewardXP, Kind, Permit, Error))
+            if (!PayFieldReward(E.Contender, LDFieldRewardEvent::CampCommission, E.Serial, E.RewardXP, Kind, Permit, Error))
             {
                 return false;
             }

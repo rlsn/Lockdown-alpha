@@ -148,7 +148,7 @@ void ALDVFXTestGameMode::BeginCourse()
         CourseTerms.SprayMs = FinalTerms.SprayMs;
         CourseTerms.SprayFloorsMs = FinalTerms.SprayFloorsMs;
         CourseTerms.DeliverMs = FinalTerms.DeliverMs;
-        CourseTerms.TurfRadiusCm = Radius.ToDouble();
+        CourseTerms.TurfRadiusCm = Radius.Denominator > 0 ? double(Radius.Numerator) / double(Radius.Denominator) : 0.;
         CourseTerms.DeliveryRadiusCm = FinalTerms.DeliveryRadiusCm;
         bLaid = PlanCourse(CourseTerms.TurfRadiusCm, CourseTerms.DeliveryRadiusCm, TurfCm, DeliveryCm, Error)
             && Course.Begin(CourseTerms, TurfCm, DeliveryCm, GetAuthorityNowMs(), Error);

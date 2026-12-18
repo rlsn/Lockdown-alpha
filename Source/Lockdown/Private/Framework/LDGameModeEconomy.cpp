@@ -111,7 +111,7 @@ void ALDGameMode::BurstPointOrbsNow(const FPendingOrbBurst& Burst)
     if (!DemoContent || !IsFieldRunning() || IsShowdown()) { return; }
     const auto& P = DemoContent->Get().Parameters;
     const FLDDemoRational& Radius = P.Economy.OrbScatterRadiusCm;
-    const double ScatterCm = Radius.ToDouble();
+    const double ScatterCm = Radius.Denominator > 0 ? double(Radius.Numerator) / double(Radius.Denominator) : 0.;
     FLDPointOrbEvent& OrbEvent = PointOrbEvents.AddDefaulted_GetRef();
     OrbEvent.Event = Burst.Event;
     OrbEvent.Serial = Burst.Serial;

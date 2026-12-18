@@ -264,7 +264,8 @@ bool LDAirdrop::Resolve(const ULDMapRegistry& Registry, const FLDDemoContentSnap
     S.LandMs = P.AirdropLandMs;
     S.AnnounceLeadMs = P.AirdropAnnounceLeadMs;
     S.ExpireMs = P.AirdropExpireMs;
-    S.PickupRadiusCm = P.AirdropPickupRadiusCm.ToDouble();
+    S.PickupRadiusCm = P.AirdropPickupRadiusCm.Denominator > 0
+        ? double(P.AirdropPickupRadiusCm.Numerator) / double(P.AirdropPickupRadiusCm.Denominator) : 0.;
     for (const FLDDemoWorldAnchor& Anchor : Geometry->Anchors)
     {
         if (Anchor.Kind != ELDDemoWorldAnchorKind::Airdrop) { continue; }

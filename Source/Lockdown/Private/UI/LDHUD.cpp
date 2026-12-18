@@ -44,6 +44,7 @@
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDBuildBlueprintComponent.h"
 #include "Framework/LDGameState.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Framework/LDVFXTestGameMode.h"
 #include "Framework/LDDemoEntry.h"
 #include "World/LDShowdownRingMarker.h"
@@ -3780,7 +3781,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         // feed already tells this machine as its own claim (通知 ③), so they are not told twice.
         for(const FLDFieldRewardView& Reward:FieldRewardWatch.Observe(Progression,O.Match))
         {
-            if(LDHUD::FieldRewardInFeed(Reward.Event)){continue;}
+            if(LDFieldRewardEvent::InFeed(Reward.Event)){continue;}
             PushNotice(LDHUD::FieldRewardNotice(Reward,Content),ENoticeTone::Gain);
         }
     }
@@ -3919,8 +3920,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             uint8 SlotControlMask=HudActionControl[Index];
             if(Index<3&&Content&&!Input.DefinitionId.IsNone())
             {
-                if(const FLDDemoAbilityDefinition* Ability=Content->Abilities.FindByPredicate([&Input](const FLDDemoAbilityDefinition& Candidate)
-                    {return FName(*Candidate.Id)==Input.DefinitionId;}))
+                if(const FLDDemoAbilityDefinition* Ability=Content->FindAbility(Input.DefinitionId.ToString()))
                 {
                     if(Ability->Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Eff){return Eff.GetOp()==ELDDemoEffectOp::Dash;}))
                     {
@@ -6979,8 +6979,7 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             if(Source&&DisplayContent)
             {
                 const FLDDemoContentDefinitions& Content=DisplayContent->Get();
-                const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([Source](const auto& Row)
-                {return Row.Id==Source->DefinitionId.ToString();});
+                const FLDDemoAbilityDefinition* Ability=Content.FindAbility(Source->DefinitionId.ToString());
                 if(Ability)
                 {
                     const FLDDemoTargetDefinition& TargetDef=Ability->Target;
@@ -7003,8 +7002,7 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                         for(const FLDCardInstanceView& Inst:Own.Growth.Progression.Cards)
                         {
                             if(!Inst.IsInstalled()||Inst.Target.Kind!=ELDCardTargetKind::Skill||Inst.Target.Active!=Source->DefinitionId){continue;}
-                            const FLDDemoCardDefinition* ElementDef=Content.Cards.FindByPredicate([&Inst](const FLDDemoCardDefinition& C)
-                                {return FName(*C.Id)==Inst.DefinitionId;});
+                            const FLDDemoCardDefinition* ElementDef=Content.FindCard(Inst.DefinitionId.ToString());
                             if(!ElementDef){continue;}
                             for(const FLDDemoEffectDefinition& Ef:ElementDef->Effects)
                             {

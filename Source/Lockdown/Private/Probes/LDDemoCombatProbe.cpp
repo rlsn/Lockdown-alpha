@@ -4,6 +4,7 @@
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeSession.h"
 #include "Probes/LDScenarioWalk.h"
 #include "Vision/LDVisionDirector.h"
 #include "Character/LDHumanoidVisualComponent.h"
@@ -242,7 +243,7 @@ const FLDCombatStatusView* CombatProbeOwnStatus(const FLDCombatOwnerView& View, 
 }
 }
 
-class FLDDemoCombatProbe : public TSharedFromThis<FLDDemoCombatProbe>
+class FLDDemoCombatProbe : public TSharedFromThis<FLDDemoCombatProbe>, public LDProbeSession::FProbeFiles
 {
 public:
     enum class EStage : uint8
@@ -260,7 +261,7 @@ public:
 
     TWeakObjectPtr<ALDPlayerController> Controller;
     TWeakObjectPtr<UWorld> World;
-    FString Output, Role, Error, CatalogDigest;
+    FString Role, Error, CatalogDigest;
     double Deadline = 0, StageAt = 0, NextCommandAt = 0, NextReadyAt = 0, BlockedSince = 0;
     int32 FanRound = 0;
     bool bFanPlaced = false, bFanCast = false;
@@ -437,24 +438,16 @@ public:
         return Finish();
     }
 
-    bool Save(const TSharedRef<FJsonObject>& Value, const FString& Name) const
-    { return LDProbeReport::Publish(Value, FPaths::Combine(Output, Name)); }
-
     bool Mark(const FString& Name)
     {
         return LDProbeReport::PublishReady(FPaths::Combine(Output, Name))
             || Check(false, TEXT("Net"), TEXT("The isolated scenario could not persist its marker ") + Name);
     }
 
-    bool Exists(const FString& Name) const
-    {
-        return FPaths::FileExists(FPaths::Combine(Output, Name));
-    }
-
     bool Tick()
     {
         const double Now = FPlatformTime::Seconds();
-        if (Written) { return TickAfterReport(); }
+        if (Written) { return LDProbeSession::AwaitRelease(Output, IsHost()); }
         if (Now >= Deadline)
         {
             return Fail(TEXT("Net"), FString::Printf(TEXT("The scenario did not finish within its bounded deadline (stage %d)"), int32(Stage)));
@@ -688,111 +681,47 @@ public:
 
     bool TickJoin(const UWorld& InWorld, ALDPlayerController& PC, const FLDLobbyView& Lobby, const UNetDriver* Driver)
     {
-        if (!PC.IsLocalController() || !PC.GetLocalPlayer() || !Lobby.Generation) { return true; }
-        if (!bJoined)
-        {
-            if (!Mark(Role + TEXT("Joined.json")) || (IsHost() && !Mark(TEXT("HostReady.json")))) { return Finish(); }
-            bJoined = true;
-        }
-        if (IsHost())
-        {
-            if (!Exists(TEXT("Client1Joined.json")) || Lobby.Members.Num() != (ThreePlayers() ? 3 : 2) || !Driver || Driver->ClientConnections.Num() != (ThreePlayers() ? 2 : 1))
-            {
-                return true;
-            }
-            Check(InWorld.GetNetMode() == NM_ListenServer && PC.HasAuthority() && InWorld.GetAuthGameMode<ALDGameMode>() != nullptr,
-                TEXT("Net"), TEXT("A participating Listen Host with its own local player serves one real owning connection"));
-        }
-        else
-        {
-            Check(InWorld.GetNetMode() == NM_Client && !PC.HasAuthority() && PC.GetNetConnection() != nullptr, TEXT("Net"),
-                TEXT("Client1 plays through a real owning remote connection"));
-        }
-        if (!Passed) { return Finish(); }
-        SetStage(EStage::Lobby);
-        return true;
+        return LDProbeSession::TickJoin(*this, InWorld, PC, Lobby, true,
+            [&] { return Exists(TEXT("Client1Joined.json")) && Lobby.Members.Num() == (ThreePlayers() ? 3 : 2) && Driver
+                && Driver->ClientConnections.Num() == (ThreePlayers() ? 2 : 1); },
+            [&](bool bClaimHost, bool bClaimLinked) { Check(bClaimLinked && (!bClaimHost || InWorld.GetAuthGameMode<ALDGameMode>() != nullptr),
+                TEXT("Net"), bClaimHost ? TEXT("A participating Listen Host with its own local player serves one real owning connection")
+                : TEXT("Client1 plays through a real owning remote connection")); },
+            [this] { SetStage(EStage::Lobby); });
     }
 
     // The ordinary lobby through owning session RPCs: no AI seats, every human ready, the Host's normal Start.
     bool TickLobby(double Now, ALDPlayerController& PC, const FLDLobbyView& Lobby, ALDGameMode* Mode)
     {
-        if (Lobby.Phase == ELDMatchPhase::Development || Lobby.Phase == ELDMatchPhase::CaptureOpen)
-        {
-            if (IsHost())
-            {
-                Check(bStartIssued, TEXT("Start"), TEXT("Play opened from the Host's ordinary lobby Start request"));
-            }
-            SetStage(EStage::Spawned);
-            return Passed ? true : Finish();
-        }
         if (ThreePlayers() && Lobby.Phase == ELDMatchPhase::Rest && PC.OwnerState.bCanRestReady && !PC.OwnerState.bRestReady && Now >= NextReadyAt)
         {
             PC.SubmitRestReady(true);
             NextReadyAt = Now+1.;
         }
-        if (Lobby.Phase == ELDMatchPhase::Starting || Lobby.Phase == ELDMatchPhase::Rest) { return true; }
-        if (Lobby.Phase != ELDMatchPhase::Lobby)
-        {
-            return Fail(TEXT("Start"), TEXT("The room left the Lobby without opening play: ")
-                + StaticEnum<ELDMatchPhase>()->GetNameStringByValue(int64(Lobby.Phase)));
-        }
-        if (IsHost() && !bLobbyConfigured)
-        {
-            if (Lobby.AICount != 0)
+        return LDProbeSession::TickLobby(*this, Now, PC, Lobby, {TEXT("Start"), TEXT("The room left the Lobby without opening play: "),
+            TEXT("The ordinary lobby Start stays refused with every human ready: "), ThreePlayers() ? 3 : 2, true,
+            LDDemoCombatScenario::CombatProbeStepSeconds}, [this]
             {
-                if (Now >= NextCommandAt)
+                if (IsHost()) { Check(bStartIssued, TEXT("Start"), TEXT("Play opened from the Host's ordinary lobby Start request")); }
+                SetStage(EStage::Spawned);
+                return Passed ? true : Finish();
+            }, [this, &PC]() -> TOptional<bool>
+            {
+                // No hotspot in any segment: a voted fog, typhoon, swap, bumper or pinball would change the duelists' routes and
+                // fights under the asserted movement, combat, respawn and skills.
+                ALDGameMode* HostMode = PC.GetWorld() ? PC.GetWorld()->GetAuthGameMode<ALDGameMode>() : nullptr;
+                if (!HostMode) { return Fail(TEXT("Start"), TEXT("The Listen Host has no authority game mode to turn hotspots off")); }
+                HostMode->bDevDailyOff = true;
+                return {};
+            }, [this, &Lobby](bool bStartRequest)
+            {
+                if (!bPresetsStaged)
                 {
-                    PC.SetDemoAICount(0);
-                    NextCommandAt = Now + 1;
+                    for (const FLDLobbyMember& LobbyMember : Lobby.Members) { (LobbyMember.Host ? HostId : ClientId) = LobbyMember.ContenderId; }
+                    bPresetsStaged = true;
                 }
-                return true;
-            }
-            // No hotspot in any segment: a voted fog, typhoon, swap, bumper or pinball would change the duelists' routes and
-            // fights under the asserted movement, combat, respawn and skills.
-            ALDGameMode* Mode = PC.GetWorld() ? PC.GetWorld()->GetAuthGameMode<ALDGameMode>() : nullptr;
-            if (!Mode) { return Fail(TEXT("Start"), TEXT("The Listen Host has no authority game mode to turn hotspots off")); }
-            Mode->bDevDailyOff = true;
-            if (!Mark(TEXT("LobbyConfigured.json"))) { return Finish(); }
-            bLobbyConfigured = true;
-        }
-        if (!Exists(TEXT("LobbyConfigured.json"))) { return true; }
-        if (!PC.OwnerState.bReady && Now >= NextReadyAt)
-        {
-            PC.SetDemoReady(true);
-            NextReadyAt = Now + 1;
-        }
-        if (!IsHost()) { return true; }
-        const bool bAllReady = Lobby.Members.Num() == (ThreePlayers() ? 3 : 2) && !Lobby.Members.ContainsByPredicate([](const FLDLobbyMember& LobbyMember)
-        {
-            return LobbyMember.Kind != ELDContenderKind::Human || !LobbyMember.Ready;
-        });
-        if (!bAllReady)
-        {
-            BlockedSince = 0;
-            return true;
-        }
-        if (Lobby.CanStart)
-        {
-            BlockedSince = 0;
-            if (!bPresetsStaged)
-            {
-                for (const FLDLobbyMember& LobbyMember : Lobby.Members)
-                {
-                    (LobbyMember.Host ? HostId : ClientId) = LobbyMember.ContenderId;
-                }
-                bPresetsStaged = true;
-            }
-            if (Now >= NextCommandAt)
-            {
-                PC.StartDemoMatch();
-                bStartIssued = true;
-                NextCommandAt = Now + 2;
-            }
-            return true;
-        }
-        if (BlockedSince == 0) { BlockedSince = Now; }
-        if (Now - BlockedSince <= LDDemoCombatScenario::CombatProbeStepSeconds) { return true; }
-        return Fail(TEXT("Start"), TEXT("The ordinary lobby Start stays refused with every human ready: ") + Lobby.StartBlocker);
+                if (bStartRequest) { bStartIssued = true; }
+            });
     }
 
     bool TickSpawned(ALDPlayerController& PC, const ULDMapRegistry& Registry, const FLDLobbyView& Lobby)
@@ -3327,14 +3256,6 @@ public:
         return Finish();
     }
 
-    // After the reports each process exits on the runner's signal: the client on FinishClients, the Host on Finish.
-    bool TickAfterReport() const
-    {
-        if (!Exists(IsHost() ? TEXT("Finish") : TEXT("FinishClients"))) { return true; }
-        FPlatformMisc::RequestExitWithStatus(false, 0);
-        return false;
-    }
-
     bool Finish()
     {
         if (Written) { return true; }
@@ -3405,25 +3326,14 @@ public:
 
 void LDDemoTests::StartCombatProbe(ALDPlayerController& Controller)
 {
-    if (!FParse::Param(FCommandLine::Get(), TEXT("LDDemoCombatProbe")) || !Controller.IsLocalController()
-        || UWorld::RemovePIEPrefix(Controller.GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap)
-    {
-        return;
-    }
-    const TSharedRef<FLDDemoCombatProbe> Probe = MakeShared<FLDDemoCombatProbe>();
     int32 Timeout = 600;
-    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoCombat"), Probe->Output, Probe->Role, Timeout)
-        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1") && !(Probe->ThreePlayers() && Probe->Role == TEXT("Client2"))) || Timeout < 300 || Timeout > 1500)
-    {
-        UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_COMBAT_PROBE Invalid isolated test arguments."));
-        FPlatformMisc::RequestExitWithStatus(false, 2);
-        return;
-    }
-    Probe->Controller = &Controller;
+    const TSharedPtr<FLDDemoCombatProbe> Probe = LDProbeSession::Open<FLDDemoCombatProbe>(Controller, TEXT("LDDemoCombatProbe"),
+        TEXT("LDDemoCombat"), TEXT("LD_DEMO_COMBAT_PROBE"), Timeout, 300, 1500, [](const FString& Entered)
+        { return Entered == TEXT("Host") || Entered == TEXT("Client1") || (LDDemoCombatScenario::ThreePlayerFan() && Entered == TEXT("Client2")); });
+    if (!Probe) { return; }
     Probe->World = Controller.GetWorld();
     Probe->bCaptureOnly = FParse::Param(FCommandLine::Get(), TEXT("LDDemoCombatCaptureOnly"));
     FParse::Value(FCommandLine::Get(), TEXT("LDDemoCombatFeel="), Probe->CaptureFeel);
-    Probe->Deadline = FPlatformTime::Seconds() + Timeout;
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }), Probe->ThreePlayers() ? 0.f : .1f);
 }
 #endif

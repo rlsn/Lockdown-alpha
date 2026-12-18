@@ -25,18 +25,10 @@ int32 FLDDemoContentDefinitions::StatDesignIndex(const FString& StatId) const
         { return Stat->Id.Equals(StatId, ESearchCase::IgnoreCase); });
 }
 
-namespace
-{
-    template <typename RowType>
-    const RowType* FindContentRow(const TArray<RowType>& Rows, FStringView Id)
-    {
-        return Rows.FindByPredicate([Id](const RowType& Row) { return FStringView(Row.Id).Equals(Id, ESearchCase::IgnoreCase); });
-    }
-}
-
+template <typename RowType> static const RowType* FindContentRow(const TArray<RowType>& Rows, FStringView Id)
+{ return Rows.FindByPredicate([Id](const RowType& Row) { return FStringView(Row.Id).Equals(Id, ESearchCase::IgnoreCase); }); }
 const FLDDemoCardDefinition* FLDDemoContentDefinitions::FindCard(FStringView Id) const { return FindContentRow(Cards, Id); }
 const FLDDemoAbilityDefinition* FLDDemoContentDefinitions::FindAbility(FStringView Id) const { return FindContentRow(Abilities, Id); }
-const FLDDemoStatDefinition* FLDDemoContentDefinitions::FindStat(FStringView Id) const { return FindContentRow(Stats, Id); }
 
 const FLDDemoDisplayDefinition* FLDDemoContentDefinitions::FindDisplay(const FString& Id) const
 {
@@ -295,7 +287,7 @@ bool FLDCompileContent::FindAbilityByName(FName Id, const FLDDemoAbilityDefiniti
 {
     if (Snapshot) { return Snapshot->FindAbilityByName(Id, Out, Error); }
     const FString Name = Id.ToString();
-    Out = Definitions.FindAbility(Name);
+    Out = Definitions.Abilities.FindByPredicate([&Name](const FLDDemoAbilityDefinition& Row) { return Row.Id == Name; });
     Error = Out ? FString() : Name + TEXT(" is not an ability of the catalog");
     return Out != nullptr;
 }
@@ -304,7 +296,7 @@ bool FLDCompileContent::FindCardByName(FName Id, const FLDDemoCardDefinition*& O
 {
     if (Snapshot) { return Snapshot->FindCardByName(Id, Out, Error); }
     const FString Name = Id.ToString();
-    Out = Definitions.FindCard(Name);
+    Out = Definitions.Cards.FindByPredicate([&Name](const FLDDemoCardDefinition& Row) { return Row.Id == Name; });
     Error = Out ? FString() : Name + TEXT(" is not a card of the catalog");
     return Out != nullptr;
 }

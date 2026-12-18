@@ -5103,8 +5103,7 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
     // The host terms Slot would provide on Mode: its row and the cards on it that Mode carries (a stored card that needs
     // terms it would not provide stays stuck there too).
     const FName ModeRow = LDProgression::CraftedRow(Content, Slot, Mode);
-    const FLDDemoAbilityDefinition* ModeAbility = Content.Abilities.FindByPredicate([&ModeRow](const FLDDemoAbilityDefinition& Row)
-        { return FName(*Row.Id) == ModeRow; });
+    const FLDDemoAbilityDefinition* ModeAbility = Content.FindAbility(ModeRow.ToString());
     TArray<const FLDDemoCardDefinition*> Moving;
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
@@ -5137,8 +5136,7 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
     }
     // The slot's default delivery breaks ties; a delivery another slot already holds counts a little less (a varied kit).
     const FName Default = LDProgression::DefaultDelivery(Content, Slot);
-    const FLDDemoAbilityDefinition* DefaultRow = Content.Abilities.FindByPredicate([&Default](const FLDDemoAbilityDefinition& Row)
-        { return FName(*Row.Id) == Default; });
+    const FLDDemoAbilityDefinition* DefaultRow = Content.FindAbility(Default.ToString());
     if (DefaultRow && DefaultRow->Target.Mode == Mode) { Score += .5; }
     for (const FLDOpponentActive& Other : Self.Actives)
     {

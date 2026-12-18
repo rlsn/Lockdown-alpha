@@ -37,7 +37,7 @@ namespace LDCombatCardsDetail
         return Value/10000*Bp+Value%10000*Bp/10000;
     }
 
-    double Cm(const FLDDemoRational& Value) { return Value.ToDouble(); }
+    double Cm(const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
 
     FLDDemoRational Reduce(int64 Numerator, int64 Denominator)
     {
@@ -615,7 +615,7 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         {
             const FLDDemoEffectDefinition& Fire=Barrages[0].Effect;
             const FLDDemoRational& Speed=Projection.Final.AttackSpeed;
-            const double Rate=Speed.ToDouble();
+            const double Rate=Speed.Denominator>0 ? double(Speed.Numerator)/double(Speed.Denominator) : 0.;
             Terms.BarrageShots=BarrageShots(Fire.Count,Fire.BasicCount,Rate,Cm(Fire.StepRate));
             Terms.BarrageWindowMs=Fire.DurationMs;
             Terms.BarrageScaleBp=0;
@@ -1096,7 +1096,7 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
     {
         TArray<FLDPassiveEffectRef> Speeds;
         if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::SpeedFactor,Speeds,Error)) { return false; }
-        const auto Value=[](const FLDDemoRational& V) { return V.ToDouble(); };
+        const auto Value=[](const FLDDemoRational& V) { return V.Denominator>0 ? double(V.Numerator)/double(V.Denominator) : 0.; };
         const FLDProjectedAttributes& Final=Source->AttributeProjection.Final;
         const bool bPrimary=Hit.HitClass==ELDCombatHitClass::BasicPrimary && !Hit.bRider;
         TMap<FName,int64> SpeedBp;
@@ -1347,7 +1347,7 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
         double Uncapped=0;
         if (Row)
         {
-            const auto R=[](const FLDDemoRational& V) { return V.ToDouble(); };
+            const auto R=[](const FLDDemoRational& V) { return V.Denominator>0 ? double(V.Numerator)/double(V.Denominator) : 0.; };
             const double Flat=R(Row->Base)+R(Row->LevelGrowth.Flat)+R(Row->PermanentChoices.Flat)+R(Row->Cards.Flat)+R(Row->Dev.Flat)+R(Row->Temporary.Flat);
             const double Ratio=1.+R(Row->LevelGrowth.AdditiveRatio)+R(Row->PermanentChoices.AdditiveRatio)+R(Row->Cards.AdditiveRatio)
                 +R(Row->Dev.AdditiveRatio)+R(Row->Temporary.AdditiveRatio);

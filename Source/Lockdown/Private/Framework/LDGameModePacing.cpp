@@ -28,7 +28,7 @@ uint64 SeedOf(const FGuid& Match, uint64 Salt)
     return LDAirdrop::Mix((uint64(Match.A) << 32 | Match.B) ^ LDAirdrop::Mix((uint64(Match.C) << 32 | Match.D) + Salt));
 }
 
-double Cm(const FLDDemoRational& Value) { return Value.ToDouble(); }
+double Cm(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
 
 // One line per objective row's phase change, its end included. At the arena's close: how many contenders stood alive inside
 // and how many had scored damage inside, so a winnerless arena tells an empty circle from one nobody fought in.
@@ -516,7 +516,7 @@ bool ALDGameMode::GuardFinalSpawnChoice(const FGuid& Contender)
     if (!Choice || !Record || Record->Phase != ELDLifePhase::Dead || Choice->Life != Record->Life || !Showdown.bStarted
         || !TurfRush.IsActive() || !DemoContent || !Registry) { return false; }
     const FLDDemoContentParameters& P = DemoContent->Get().Parameters;
-    const auto RationalCm = [](const FLDDemoRational& Value) { return Value.ToDouble(); };
+    const auto RationalCm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
     // SC-06: only what every player sees: each emblem's public place (a carried one at its public sonar marker, exactly as
     // FLDEmblemView::PositionCm publishes it) and the gates a carrier reads at (public: FLDEmblemView's delivery fields).
     TArray<FVector> EmblemsCm;
@@ -589,7 +589,7 @@ ELDSpawnChoiceResult ALDGameMode::ChooseSpawnForAI(const FGuid& Contender)
         if (CarrierMarker && DemoContent && !Chase.Routes.IsEmpty() && Chase.Routes[0].HasMain())
         {
             const FLDDemoContentParameters& P = DemoContent->Get().Parameters;
-            const auto Cm = [](const FLDDemoRational& Value) { return Value.ToDouble(); };
+            const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
             const int64 AgeMs = Ping && !Ping->bLive ? FMath::Max<int64>(0, AuthorityNowMs - Ping->PulseAtMs) : 0;
             const int32 Pick = LDOpponentPolicy::InterceptRespawn(Positions, Chase.Routes[0].Main, *CarrierMarker, AgeMs, Cm(P.MoveSpeedCmPerSec.Base),
                 Cm(P.AI.InterceptLeadCm));

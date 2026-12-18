@@ -6,7 +6,7 @@
 namespace LDCombatElementsDetail
 {
     double Cm(const FLDDemoRational& Value)
-    { return Value.ToDouble(); }
+    { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
 
     int64 Share(int64 ValueP2, int64 Bp)
     {

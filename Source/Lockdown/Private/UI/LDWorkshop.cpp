@@ -3367,8 +3367,8 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             if(Hit.Host==0&&!Host.Recipes.IsEmpty()){Out.Name=Host.Recipes[0].Name;Out.Kind=TEXT("本体");Out.Recipes=Host.Recipes;}
             if(const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Host.Active))
             {
-                const LDHUD::FInstalledBuild Installed=LDHUD::InstalledBuild(View0,Host.Active,Content);
-                const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Latest.Stats,Installed.Cards,Host.bNonAttack,Installed.Elements);
+                const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Latest.Stats,LDHUD::InstalledBuildCards(View0,Host.Active,Content),
+                    Host.bNonAttack,LDHUD::InstalledBuildElements(View0,Host.Active,Content));
                 // Each completed recipe's sentence is said in gold above the numbers, so its line leaves the body.
                 TArray<FString> Plain=Craft.Lines;
                 Plain.RemoveAll([](const FString& Line){return Line.StartsWith(TEXT("配方 · "));});

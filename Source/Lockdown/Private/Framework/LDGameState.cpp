@@ -115,7 +115,7 @@ void ALDGameState::SyncLockerMarker()
         if (LDDemoEntry::LoadRuntimeContent(Content,Error)&&Content)
         {
             const FLDDemoRational& Reach=Content->Get().Parameters.Explore.LockerRadiusCm;
-            Marker->SetReachCm(Reach.ToDouble());
+            Marker->SetReachCm(Reach.Denominator>0?double(Reach.Numerator)/double(Reach.Denominator):0.);
         }
     }
     const ALDCaptureMarker* Flagpole=CaptureMarker.Get();
@@ -230,7 +230,7 @@ void ALDGameState::SyncDropMarker(const FLDAirdropView& Drop,TWeakObjectPtr<ALDA
     if (LDDemoEntry::LoadRuntimeContent(Content,Error)&&Content)
     {
         const FLDDemoRational& Approved=Content->Get().Parameters.AirdropPickupRadiusCm;
-        Radius=Approved.ToDouble();
+        Radius=Approved.Denominator>0?double(Approved.Numerator)/double(Approved.Denominator):0.;
     }
     FActorSpawnParameters Spawn;
     Spawn.ObjectFlags|=RF_Transient;
@@ -277,7 +277,7 @@ void ALDGameState::SyncEscortMarker()
     if (LDDemoEntry::LoadRuntimeContent(Content,Error)&&Content)
     {
         const FLDDemoRational& Approved=Content->Get().Parameters.TurfPickupRadiusCm;
-        Radius=Approved.ToDouble();
+        Radius=Approved.Denominator>0?double(Approved.Numerator)/double(Approved.Denominator):0.;
     }
     FActorSpawnParameters Spawn;
     Spawn.ObjectFlags|=RF_Transient;
@@ -320,7 +320,7 @@ void ALDGameState::SyncCaptureMarker()
         else if (LDDemoEntry::LoadRuntimeContent(Content,Error)&&Content)
         {
             const FLDDemoRational& Radius=Content->Get().Parameters.CaptureRadiusCm;
-            RadiusCm=Radius.ToDouble();
+            RadiusCm=Radius.Denominator>0?double(Radius.Numerator)/double(Radius.Denominator):0.;
             Capture=Registry->Resolve(FName(*Content->Get().World.CaptureId),Registry->Generation);
             if (!Capture) { Error=TEXT("The registered world has no capture anchor."); }
         }

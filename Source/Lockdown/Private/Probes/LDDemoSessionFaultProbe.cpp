@@ -3,6 +3,7 @@
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeSession.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDGameMode.h"
@@ -126,11 +127,11 @@ class FLDDemoSessionFaultProbe;
 // Every failed join reopens the frontend with a new controller; the one Join probe continues across them.
 TWeakPtr<FLDDemoSessionFaultProbe> JoinProbe;
 
-class FLDDemoSessionFaultProbe : public TSharedFromThis<FLDDemoSessionFaultProbe>
+class FLDDemoSessionFaultProbe : public TSharedFromThis<FLDDemoSessionFaultProbe>, public LDProbeSession::FProbeFiles
 {
 public:
     TWeakObjectPtr<ALDPlayerController> Controller;
-    FString Output, Role, Error;
+    FString Role, Error;
     ELDSessionFaultMode Mode = ELDSessionFaultMode::Leave;
     ELDSessionFaultStage Stage = ELDSessionFaultStage::Join;
     int32 ClosedPort = 0, HostPort = 0, Attempt = 0;
@@ -164,10 +165,6 @@ public:
     }
 
     FString Path(const FString& Name) const { return FPaths::Combine(Output, Name); }
-    bool Exists(const FString& Name) const { return FPaths::FileExists(Path(Name)); }
-
-    bool Save(const TSharedRef<FJsonObject>& Value, const FString& Name) const
-    { return LDProbeReport::Publish(Value, Path(Name)); }
 
     bool Mark(const FString& Name)
     {
@@ -366,12 +363,7 @@ bool FLDDemoSessionFaultProbe::Tick()
     ALDPlayerController* PC = Controller.Get();
     // A match instance that handed its role to the frontend retires with its world.
     if (HandedOff && !PC) { return false; }
-    if (Written)
-    {
-        if (Role != TEXT("Host") && Exists(TEXT("FinishClients"))) { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-        if (Role == TEXT("Host") && Exists(TEXT("Finish"))) { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-        return true;
-    }
+    if (Written) { return LDProbeSession::AwaitRelease(Output, Role == TEXT("Host")); }
     if (FPlatformTime::Seconds() >= Deadline)
     {
         Check(false, TEXT("The session fault stage completed within its bounded deadline"));

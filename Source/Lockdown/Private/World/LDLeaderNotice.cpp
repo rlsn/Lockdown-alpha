@@ -134,7 +134,7 @@ bool LDLeaderNotice::Resolve(const FLDDemoContentSnapshot& Content, int64 Starte
 {
     Out = {};
     const auto& P = Content.Get().Parameters;
-    auto Cm = [](const FLDDemoRational& Value) { return Value.ToDouble(); };
+    auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
     FLDLeaderRules& R = Out.Rules;
     R.StartedAtMs = StartedAtMs;
     R.RefreshMs = P.LeaderRefreshMs;

@@ -21,7 +21,7 @@ uint64 SeedOf(const FGuid& Match, uint64 Salt)
     return LDAirdrop::Mix((uint64(Match.A) << 32 | Match.B) ^ LDAirdrop::Mix((uint64(Match.C) << 32 | Match.D) + Salt));
 }
 
-double Cm(const FLDDemoRational& Value) { return Value.ToDouble(); }
+double Cm(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
 
 const TCHAR* EscortEventName(ELDTurfEventKind Kind)
 {

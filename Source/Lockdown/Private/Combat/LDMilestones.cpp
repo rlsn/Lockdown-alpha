@@ -91,7 +91,7 @@ FLDMilestoneTiers TiersOf(const FLDDemoMilestoneParameters& P, const FStatPoints
 bool AddCard(FStatPoints& Points, const FLDDemoContentDefinitions& Content, FName CardId)
 {
     const FString Id = CardId.ToString();
-    const FLDDemoCardDefinition* Card = Content.FindCard(Id);
+    const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; });
     ELDMilestoneStat Stat = ELDMilestoneStat::Count;
     if (!Card || !StatOf(Card->GetStat(), Stat)) { return false; }
     ++Points.Points[int32(Stat)];

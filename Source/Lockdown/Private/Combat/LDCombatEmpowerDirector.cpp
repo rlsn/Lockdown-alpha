@@ -14,7 +14,7 @@
 
 namespace LDCombatEmpowerDetail
 {
-    double Cm(const FLDDemoRational& Value) { return Value.ToDouble(); }
+    double Cm(const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
 
     ELDDemoSkillElement FromCardElement(ELDDemoElement Element)
     {

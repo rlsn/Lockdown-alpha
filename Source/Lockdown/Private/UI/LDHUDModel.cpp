@@ -7084,10 +7084,6 @@ FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoC
     if(Parts.IsEmpty()){return FString();}
     return FieldRewardEventName(Reward.Event)+TEXT("：")+FString::Join(Parts,TEXT("，"));
 }
-bool LDHUD::FieldRewardInFeed(FName Event)
-{
-    return LDFieldRewardEvent::InFeed(Event);
-}
 TArray<FLDFieldRewardView> LDHUD::NewFieldRewards(const FLDProgressionView& Progression,int32 Known)
 {
     TArray<FLDFieldRewardView> Out;

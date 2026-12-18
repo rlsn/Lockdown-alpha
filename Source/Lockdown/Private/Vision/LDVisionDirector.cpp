@@ -1719,6 +1719,8 @@ void FLDObserverLedger::RecentTerminations(TArray<FLDObservedUnitTermination>& O
 }
 namespace
 {
+ELDObservedResolve VisionRefuse(FString* Diagnostic, ELDObservedResolve Result, const FString& Detail)
+{ if (Diagnostic) { *Diagnostic = Detail; } return Result; }
 bool ObserverHasLiveBinding(const FLDObserverLedger& Ledger, const FLDContenderLifeRead& Life)
 {
     return Life.Phase == ELDLifePhase::Alive && Ledger.Phase() == ELDLifePhase::Alive && Ledger.ObserverLife() == Life.Life;
@@ -2623,37 +2625,22 @@ bool ALDVisionDirector::RecordObservedDeath(const FLDGameplayWritePermit& Permit
     return true;
 }
 
-ELDObservedResolve ALDVisionDirector::ResolveObservedBinding(const ALDPlayerController& RegisteredCaller, const FGuid& Handle,
-    uint32 ObservationEpoch, FObservedBinding& Out, FString& Detail) const
+ELDObservedResolve ALDVisionDirector::BindObserved(const ALDPlayerController& RegisteredCaller, const FGuid& Handle, uint32 ObservationEpoch,
+    const FObserver*& Observer, ALDGameMode*& Core, FVector& Foot, FLDCombatBodyRef& Target, ALDCharacter*& TargetBody, FString* Diagnostic) const
 {
-    const FObserver* Observer = FindObserver(RegisteredCaller);
-    ALDGameMode* Core = AuthorityMode();
-    if (!bActive || !Core || !Observer) { Detail = TEXT("The caller is not a registered observer."); return ELDObservedResolve::ObserverUnavailable; }
+    Observer = FindObserver(RegisteredCaller);
+    Core = AuthorityMode();
+    if (!bActive || !Core || !Observer) { return VisionRefuse(Diagnostic, ELDObservedResolve::ObserverUnavailable, TEXT("The caller is not a registered observer.")); }
     FLDContenderLifeRead Life;
-    FVector Foot;
-    if (!ReadObserver(*Observer, Life, Foot, Detail)) { return ELDObservedResolve::AuthorityFault; }
+    FString Error;
+    if (!ReadObserver(*Observer, Life, Foot, Error)) { return VisionRefuse(Diagnostic, ELDObservedResolve::AuthorityFault, Error); }
     if (!ObserverHasLiveBinding(Observer->Ledger, Life))
-    {
-        Detail = TEXT("The observer has no living body bound to its current observation generation.");
-        return ELDObservedResolve::ObserverUnavailable;
-    }
-    FLDCombatBodyRef Target;
+    { return VisionRefuse(Diagnostic, ELDObservedResolve::ObserverUnavailable, TEXT("The observer has no living body bound to its current observation generation.")); }
     if (!Observer->Ledger.FindBinding(Handle, ObservationEpoch, Target))
-    {
-        Detail = TEXT("No current observation interval matches this handle and epoch.");
-        return ELDObservedResolve::TargetUnavailable;
-    }
-    ALDCharacter* TargetBody = nullptr;
+    { return VisionRefuse(Diagnostic, ELDObservedResolve::TargetUnavailable, TEXT("No current observation interval matches this handle and epoch.")); }
+    TargetBody = nullptr;
     if (Core->ResolveBody(ActiveMatch, Target, TargetBody) != ELDCommitReject::None || !TargetBody)
-    {
-        Detail = TEXT("The observed life has no current registered body.");
-        return ELDObservedResolve::TargetUnavailable;
-    }
-    Out.Observer = Observer;
-    Out.Core = Core;
-    Out.Foot = Foot;
-    Out.Target = Target;
-    Out.TargetBody = TargetBody;
+    { return VisionRefuse(Diagnostic, ELDObservedResolve::TargetUnavailable, TEXT("The observed life has no current registered body.")); }
     return ELDObservedResolve::Resolved;
 }
 
@@ -2661,23 +2648,16 @@ ELDObservedResolve ALDVisionDirector::ResolveObservedUnit(const ALDPlayerControl
     uint32 ObservationEpoch, ELDObservationPurpose Purpose, FLDAuthorityTargetSample& Out, FString* Diagnostic) const
 {
     // Purpose never widens authorization: every purpose requires current sight; range rules stay with their owners.
-    auto Refuse = [Diagnostic](ELDObservedResolve Result, const FString& Detail)
-    {
-        if (Diagnostic) { *Diagnostic = Detail; }
-        return Result;
-    };
-    FObservedBinding Bound;
-    FString Why;
-    const ELDObservedResolve Binding = ResolveObservedBinding(RegisteredCaller, Handle, ObservationEpoch, Bound, Why);
-    if (Binding != ELDObservedResolve::Resolved) { return Refuse(Binding, Why); }
-    const FObserver* Observer = Bound.Observer;
-    ALDGameMode* Core = Bound.Core;
-    const FVector Foot = Bound.Foot;
-    const FLDCombatBodyRef Target = Bound.Target;
-    ALDCharacter* TargetBody = Bound.TargetBody;
+    const FObserver* Observer = nullptr;
+    ALDGameMode* Core = nullptr;
+    FVector Foot;
+    FLDCombatBodyRef Target;
+    ALDCharacter* TargetBody = nullptr;
+    if (const ELDObservedResolve Bound = BindObserved(RegisteredCaller, Handle, ObservationEpoch, Observer, Core, Foot, Target, TargetBody, Diagnostic);
+        Bound != ELDObservedResolve::Resolved) { return Bound; }
     const FVector TargetFoot = FootOf(*TargetBody);
     if (Core->Combat && Core->Combat->IsHiddenFrom(Observer->ContenderId, Target))
-    { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("The target is hidden from this observer.")); }
+    { return VisionRefuse(Diagnostic, ELDObservedResolve::TargetUnavailable, TEXT("The target is hidden from this observer.")); }
     ELDSightResult Sighted = CurrentObservation(Foot, *TargetBody);
     if ((Sighted == ELDSightResult::Blocked || Sighted == ELDSightResult::OutOfRange)
         && Core->Combat && Core->Combat->HasRuneSight(Observer->ContenderId))
@@ -2686,9 +2666,9 @@ ELDObservedResolve ALDVisionDirector::ResolveObservedUnit(const ALDPlayerControl
     }
     const ELDObservedResolve Outcome = LDObservation::ResolveFromSight(Sighted);
     if (Outcome == ELDObservedResolve::AuthorityFault)
-    { return Refuse(Outcome, FString::Printf(TEXT("Observation sight failed at this authority moment (%u)."), uint32(Sighted))); }
+    { return VisionRefuse(Diagnostic, Outcome, FString::Printf(TEXT("Observation sight failed at this authority moment (%u)."), uint32(Sighted))); }
     if (Outcome != ELDObservedResolve::Resolved && !InSightGrace(*Observer, Target, Foot, TargetFoot))
-    { return Refuse(Outcome, TEXT("The target is not visible at this authority moment.")); }
+    { return VisionRefuse(Diagnostic, Outcome, TEXT("The target is not visible at this authority moment.")); }
     Out.Target = Target;
     Out.FootCm = TargetFoot;
     Out.World = Sight.Revision();
@@ -2700,30 +2680,24 @@ ELDObservedResolve ALDVisionDirector::ResolveObservedUnit(const ALDPlayerControl
 ELDObservedResolve ALDVisionDirector::ResolvePresentedUnit(const ALDPlayerController& RegisteredCaller, const FGuid& Handle,
     uint32 ObservationEpoch, FLDAuthorityTargetSample& Out, FString* Diagnostic) const
 {
-    const auto Refuse = [Diagnostic](ELDObservedResolve Result, const FString& Detail)
-    {
-        if (Diagnostic) { *Diagnostic = Detail; }
-        return Result;
-    };
-    FObservedBinding Bound;
+    const FObserver* Observer = nullptr;
+    ALDGameMode* Core = nullptr;
+    FVector Foot;
+    FLDCombatBodyRef Target;
+    ALDCharacter* TargetBody = nullptr;
     FString Error;
-    const ELDObservedResolve Binding = ResolveObservedBinding(RegisteredCaller, Handle, ObservationEpoch, Bound, Error);
-    if (Binding != ELDObservedResolve::Resolved) { return Refuse(Binding, Error); }
-    const FObserver* Observer = Bound.Observer;
-    ALDGameMode* Core = Bound.Core;
-    const FVector Foot = Bound.Foot;
-    const FLDCombatBodyRef Target = Bound.Target;
-    ALDCharacter* TargetBody = Bound.TargetBody;
+    if (const ELDObservedResolve Bound = BindObserved(RegisteredCaller, Handle, ObservationEpoch, Observer, Core, Foot, Target, TargetBody, Diagnostic);
+        Bound != ELDObservedResolve::Resolved) { return Bound; }
     const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     if (!Registry || !Sight.IsValid() || Registry->Revision() != Sight.Revision())
-    { return Refuse(ELDObservedResolve::AuthorityFault, TEXT("The registered world changed under observation.")); }
+    { return VisionRefuse(Diagnostic, ELDObservedResolve::AuthorityFault, TEXT("The registered world changed under observation.")); }
     const FVector TargetFoot = FootOf(*TargetBody);
     const ELDObservedResolve Outcome = Core->Combat && Core->Combat->HasRuneSight(Observer->ContenderId)
         && !Core->Combat->IsHiddenFrom(Observer->ContenderId, Target)
         ? ELDObservedResolve::Resolved
         : PresentationSight(Core->Combat.Get(), Observer->ContenderId, Foot, Target, TargetFoot, Sight, Error);
     if (Outcome != ELDObservedResolve::Resolved)
-    { return Refuse(Outcome, Outcome == ELDObservedResolve::AuthorityFault ? Error : TEXT("The target is not currently presentable.")); }
+    { return VisionRefuse(Diagnostic, Outcome, Outcome == ELDObservedResolve::AuthorityFault ? Error : TEXT("The target is not currently presentable.")); }
     Out.Target = Target;
     Out.FootCm = TargetFoot;
     Out.World = Sight.Revision();

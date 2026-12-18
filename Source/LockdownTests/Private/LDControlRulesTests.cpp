@@ -17,8 +17,7 @@
 #include "Character/LDNativeMotionTypes.h"
 #include "Region/LDMapRegistry.h"
 #include "Components/BoxComponent.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/PackageName.h"
 
@@ -176,16 +175,12 @@ bool FLDCaptureCombatInterruptTest::RunTest(const FString& Parameters)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
     int32 Instance = 200;
     FString Map;
     do { Map = UWorld::ConvertToPIEPackageName(LDDemoEntry::WorldMap, Instance++); } while (FindPackage(nullptr, *Map));
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, FName(*FPackageName::GetShortName(Map)), CreatePackage(*Map),
-        true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true, LDTestWorld::Bare(), FName(*FPackageName::GetShortName(Map)), CreatePackage(*Map));
+    UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("Fixture world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     auto* Mode = World->SpawnActor<ALDGameMode>();
     auto* Public = World->SpawnActor<ALDGameState>();
     auto* Driver = World->SpawnActor<ALDCombatDirector>();
@@ -458,12 +453,8 @@ bool FLDPlaytestLogHitVampTest::RunTest(const FString& Parameters)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("Fixture world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     auto* Mode = World->SpawnActor<ALDGameMode>();
     auto* Driver = World->SpawnActor<ALDCombatDirector>();
     auto* SourceActor = World->SpawnActor<ALDCharacter>();

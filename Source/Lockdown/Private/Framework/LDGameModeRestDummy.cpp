@@ -13,7 +13,7 @@
 
 namespace LDGameModeRestDummyDetail
 {
-double Cm(const FLDDemoRational& Value) { return Value.ToDouble(); }
+double Cm(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
 }
 
 bool ALDGameMode::PlaceRestDummy(const FGuid& Holder, const FVector& HolderFootCm, FLDLegalGround& Out) const

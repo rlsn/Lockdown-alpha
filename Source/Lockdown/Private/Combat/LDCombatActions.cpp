@@ -35,7 +35,7 @@ namespace LDCA
     constexpr int64 MonsterBasicADRatioBp=10000;
 
     double ToDouble(const FLDDemoRational& Value)
-    { return Value.ToDouble(); }
+    { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
 
     bool IsContenderEntry(ELDCombatEntry Entry)
     {
@@ -1617,7 +1617,7 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
     if (!Flights.IsEmpty() && TargetActor)
     {
         const FLDDemoEffectDefinition& Flight=Flights[0].Effect;
-        const auto Cm=[](const FLDDemoRational& V) { return V.ToDouble(); };
+        const auto Cm=[](const FLDDemoRational& V) { return V.Denominator>0 ? double(V.Numerator)/double(V.Denominator) : 0.; };
         FLDCombatProjectile Projectile;
         Projectile.EffectId=Hit.EffectId;
         Projectile.FlightId=FGuid::NewGuid();
@@ -2920,12 +2920,10 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         if (const FLDDemoEffectDefinition* Pierce=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectilePierce))
         {
             const FLDDemoContentSnapshot* Content=Catalog();
-            const FLDDemoAbilityDefinition* LockedRow=Content ? Content->Get().Abilities.FindByPredicate([&Template](const FLDDemoAbilityDefinition& Row)
-                { return FName(*Row.Id)==Template.Source.DefinitionId; }) : nullptr;
+            const FLDDemoAbilityDefinition* LockedRow=Content ? Content->Get().FindAbility(Template.Source.DefinitionId.ToString()) : nullptr;
             const int32 Slot=LockedRow ? LDProgression::CraftedSlot(*LockedRow) : INDEX_NONE;
             const FName FlightRow=Slot!=INDEX_NONE ? LDProgression::CraftedRow(Content->Get(),uint8(Slot),ELDDemoTargetMode::DirectionProjectile) : NAME_None;
-            const FLDDemoAbilityDefinition* Flight=FlightRow.IsNone() ? nullptr : Content->Get().Abilities.FindByPredicate([&FlightRow](const FLDDemoAbilityDefinition& Row)
-                { return FName(*Row.Id)==FlightRow; });
+            const FLDDemoAbilityDefinition* Flight=FlightRow.IsNone() ? nullptr : Content->Get().FindAbility(FlightRow.ToString());
             if (!Flight) { Error=TEXT("A locked pierce found no directional flight of its slot."); return false; }
             const FVector Through=FVector(TargetFoot.X-ReleaseFoot.X,TargetFoot.Y-ReleaseFoot.Y,0.).GetSafeNormal2D();
             double Left=0.;
@@ -3069,7 +3067,7 @@ double ALDCombatDirector::BodySeparationCapCmPerSec() const
     if (!Content) { return 0.; }
     const auto& P=Content->Get().Parameters;
     const FLDDemoRational& Base=P.MoveSpeedCmPerSec.Base;
-    const double Speed=Base.ToDouble();
+    const double Speed=Base.Denominator>0 ? double(Base.Numerator)/double(Base.Denominator) : 0.;
     return FMath::Max(0.,Speed)*double(FMath::Clamp<int64>(P.BodySeparationSpeedBp,0,10000))/10000.;
 }
 

@@ -6,7 +6,7 @@
 
 namespace LDFieldPacingDetail
 {
-double Cm(const FLDDemoRational& Value) { return Value.ToDouble(); }
+double Cm(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
 bool Inside(const FVector& Centre, double Radius, const FVector& Foot) { return FVector::DistSquared2D(Centre, Foot) <= Radius * Radius; }
 }
 

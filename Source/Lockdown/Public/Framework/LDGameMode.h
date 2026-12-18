@@ -419,6 +419,7 @@ private:
     friend class FLDDemoAssistSettlementTest;
     friend class FLDDemoGrowthBuildCommandsTest;
     friend class FLDGrowthRestOffersTest;
+    friend struct FLDGrowthTestAuthority;
     friend struct FLDBuildPrimitivesAccess;
 friend struct FLDChaseAccess;
     friend class FLDRestPhaseTest;

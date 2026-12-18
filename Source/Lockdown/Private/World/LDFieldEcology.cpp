@@ -8,7 +8,7 @@
 
 double LDFieldEcology::Centimeters(const FLDDemoRational& Value)
 {
-    return Value.ToDouble();
+    return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.;
 }
 
 bool LDFieldEcology::ChooseFieldSpawns(TConstArrayView<FVector> Candidates, TConstArrayView<TOptional<FVector>> Previous,

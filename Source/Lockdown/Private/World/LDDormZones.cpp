@@ -35,7 +35,7 @@ bool LDDormZones::Resolve(const ULDMapRegistry& Registry, const FLDDemoContentSn
         return false;
     }
     const auto& Radius = Content.Get().Parameters.DormRadiusCm;
-    const double NativeRadius = Radius.ToDouble();
+    const double NativeRadius = Radius.Denominator > 0 ? double(Radius.Numerator) / double(Radius.Denominator) : 0.;
     if (!FMath::IsFinite(NativeRadius) || NativeRadius <= 0)
     {
         Error = TEXT("The approved dorm radius is invalid.");

@@ -3,6 +3,7 @@
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeSession.h"
 #include "Probes/LDSlateProbeInput.h"
 #include "UI/LDHUDStyle.h"
 #include "Blueprint/WidgetTree.h"
@@ -166,11 +167,11 @@ struct FLDOpponentProbeTrack
     FLDOpponentRequestTally Tally;
 };
 
-class FLDDemoOpponentProbe : public TSharedFromThis<FLDDemoOpponentProbe>
+class FLDDemoOpponentProbe : public TSharedFromThis<FLDDemoOpponentProbe>, public LDProbeSession::FProbeFiles
 {
 public:
     TWeakObjectPtr<ALDPlayerController> Controller;
-    FString Output, Role, Error;
+    FString Role, Error;
     double Deadline = 0, LastCommandAt = -100, ReturnedAt = 0;
     ELDOpponentProbeStage Stage = ELDOpponentProbeStage::Join;
     bool Passed = true, Written = false, StartSent = false, ReturnSent = false;
@@ -265,9 +266,6 @@ public:
         }
     }
 
-    bool Save(const TSharedRef<FJsonObject>& Value, const FString& Name) const
-    { return LDProbeReport::Publish(Value, FPaths::Combine(Output, Name)); }
-
     bool Mark(const FString& Name)
     {
         if (LDProbeReport::PublishReady(FPaths::Combine(Output, Name))) { return true; }
@@ -275,8 +273,6 @@ public:
         Passed = false;
         return false;
     }
-
-    bool AllMarkers(const TCHAR* Suffix) const { return LDProbeReport::AllPublished(Output, LDProbeReport::HostAndClients, Suffix); }
 
     // Session commands are idempotent per roster; a refused or raced one is sent again after a pause.
     bool Resend()
@@ -308,17 +304,10 @@ public:
         }
         Summary->SetBoolField(TEXT("ui_only"), bUIOnly);
         auto Report = MakeShared<FJsonObject>();
-        Report->SetBoolField(TEXT("passed"), Passed);
-        Report->SetStringField(TEXT("role"), Role);
-        Report->SetStringField(TEXT("detail"), Error);
         Report->SetStringField(TEXT("scope"), TEXT("DEV-only full room: participating Listen Host, two owning clients and three opponent AI through the normal lobby; the humans stay out of play. Not hidden-state non-interference, field whitelists, a leaving human or network faults."));
         Summary->SetArrayField(TEXT("not_exercised"), NotExercised);
         Report->SetObjectField(TEXT("summary"), Summary);
-        Report->SetArrayField(TEXT("checks"), Checks);
-        Written = Save(Report, Role + TEXT(".json"));
-        UE_LOG(LogLDTest, Display, TEXT("LD_DEMO_OPPONENT_PROBE role=%s passed=%d detail=%s"), *Role, Passed && Written, *Error);
-        if (!Passed || !Written) { FPlatformMisc::RequestExitWithStatus(false, 2); return false; }
-        return true;
+        return LDProbeSession::PublishRole(Report, Output, Role, Error, Passed, Checks, Written, TEXT("LD_DEMO_OPPONENT_PROBE"));
     }
 
     bool Tick();
@@ -1072,14 +1061,7 @@ bool FLDDemoOpponentProbe::Tick()
     // An interface-only run ends on the Host's report; the owning clients have none of their own and leave when told.
     if (bUIOnly && !Written && Role != TEXT("Host") && FPaths::FileExists(FPaths::Combine(Output, TEXT("FinishClients"))))
     { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-    if (Written)
-    {
-        if (Role != TEXT("Host") && FPaths::FileExists(FPaths::Combine(Output, TEXT("FinishClients"))))
-        { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-        if (Role == TEXT("Host") && FPaths::FileExists(FPaths::Combine(Output, TEXT("Finish"))))
-        { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-        return true;
-    }
+    if (Written) { return LDProbeSession::AwaitRelease(Output, Role == TEXT("Host")); }
     if (FPlatformTime::Seconds() >= Deadline)
     {
         Check(false, TEXT("Opponent scenario completed within its bounded deadline"));
@@ -1345,30 +1327,21 @@ bool FLDDemoOpponentProbeReturnHoldTest::RunTest(const FString& Parameters)
 
 void LDDemoTests::StartOpponentProbe(ALDPlayerController& Controller)
 {
-    if (!FParse::Param(FCommandLine::Get(), TEXT("LDDemoOpponentProbe")) || !Controller.IsLocalController()
-        || Cast<ALDOpponentController>(&Controller)
-        || UWorld::RemovePIEPrefix(Controller.GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap) { return; }
-    auto Probe = MakeShared<FLDDemoOpponentProbe>();
+    if (Cast<ALDOpponentController>(&Controller)) { return; }
     // A full match runs R0, three timed field segments and the rests R1..R3 before the flagpole opens in the final field:
     // each rest 25 + 5 s, fields 3 x 160 s, so the flagpole opens after at most 4 x 30 + 480 = 600 s; retain 600 s for the
     // lobby, the capture contest and the results.
     int32 Timeout = 1200;
-    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoOpponent"), Probe->Output, Probe->Role, Timeout)
-        || (!LDProbeReport::IsHostOrClient(Probe->Role) && Probe->Role != TEXT("Telemetry"))
-        || Timeout < 300 || Timeout > 2400)
-    {
-        UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_OPPONENT_PROBE Invalid isolated test arguments."));
-        FPlatformMisc::RequestExitWithStatus(false, 2);
-        return;
-    }
+    const TSharedPtr<FLDDemoOpponentProbe> Probe = LDProbeSession::Open<FLDDemoOpponentProbe>(Controller, TEXT("LDDemoOpponentProbe"),
+        TEXT("LDDemoOpponent"), TEXT("LD_DEMO_OPPONENT_PROBE"), Timeout, 300, 2400,
+        [](const FString& Entered) { return LDProbeReport::IsHostOrClient(Entered) || Entered == TEXT("Telemetry"); });
+    if (!Probe) { return; }
     if (Probe->Role == TEXT("Telemetry"))
     {
         StartOpponentTelemetry(Controller, Probe->Output, Timeout);
         return;
     }
-    Probe->Controller = &Controller;
     Probe->bUIOnly = FParse::Param(FCommandLine::Get(), TEXT("LDDemoOpponentUIOnly"));
-    Probe->Deadline = FPlatformTime::Seconds() + Timeout;
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }), .1f);
 }
 #endif

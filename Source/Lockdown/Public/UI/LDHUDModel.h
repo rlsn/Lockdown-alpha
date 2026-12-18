@@ -1905,10 +1905,6 @@ namespace LDHUD
     // and what its build part gave (a blueprint, a card offer or a held blueprint).
     LOCKDOWN_API FString FieldRewardEventName(FName Event);
     LOCKDOWN_API FString FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoContentDefinitions* Content);
-    // A field reward whose event the event feed already tells this machine as its own claim (the drop, the Boss, the camp
-    // markers, the mini flag and the arena): the HUD's personal lane leaves it to the feed, so one event reaches one notice
-    // layer (APP_SPEC §7).
-    LOCKDOWN_API bool FieldRewardInFeed(FName Event);
     // The field rewards listed past the first Known entries of the own view (the list only grows within a match).
     LOCKDOWN_API TArray<FLDFieldRewardView> NewFieldRewards(const FLDProgressionView& Progression,int32 Known);
     // Tells each field reward once: the first valid view of a match primes (a reconnect never replays old rewards), later

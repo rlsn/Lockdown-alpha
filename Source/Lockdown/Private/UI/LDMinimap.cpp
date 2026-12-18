@@ -767,9 +767,9 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
         if(Keep(Area)){Cache.Areas.Add(MoveTemp(Area));}
     }
     const FLDDemoRational& Radius=Approved.Parameters.CaptureRadiusCm;
-    const double RadiusCm=Radius.ToDouble();
+    const double RadiusCm=Radius.Denominator>0?double(Radius.Numerator)/double(Radius.Denominator):0.;
     const FLDDemoRational& LeaderRadius=Approved.Parameters.LeaderCircleRadiusCm;
-    Cache.LeaderRadiusCm=LeaderRadius.ToDouble();
+    Cache.LeaderRadiusCm=LeaderRadius.Denominator>0?double(LeaderRadius.Numerator)/double(LeaderRadius.Denominator):0.;
     for(const FLDDemoWorldAnchor& Anchor:Geometry.Anchors)
     {
         FLDMinimapStatic::FSite Site;if(!ToCm(Anchor.Id,Anchor.PositionCm,Site.Cm)){return false;}

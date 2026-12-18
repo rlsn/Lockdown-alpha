@@ -29,9 +29,8 @@ namespace LDFieldCommissions
         uint8 Seat = 0;
     };
 
-    // The growth business event of a commission reward; its serial is Segment * 16 + Seat (unique per contender and
+    // A commission reward (LDFieldRewardEvent::CampCommission) serial: Segment * 16 + Seat (unique per contender and
     // segment, never 0), because a field reward pays once per (event, serial) whoever receives it.
-    LOCKDOWN_API FName RewardEvent();
     LOCKDOWN_API uint64 RewardSerial(uint8 Segment, uint8 Seat);
     LOCKDOWN_API const TCHAR* RouteName(ELDCommissionRoute Route);
 }

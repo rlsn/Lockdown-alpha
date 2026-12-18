@@ -5,8 +5,7 @@
 #include "Development/LDDevTestProtocol.h"
 #include "Development/LDGrowthDirector.h"
 #include "Development/LDProgressionRules.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "UI/LDDevTestPanel.h"
@@ -62,12 +61,8 @@ bool FLDPracticeRoomRulesTest::RunTest(const FString& Parameters)
         && LDDevTest::ValidateShape(PracticeCommand(ELDDevTestOp::ResetPracticeBlock, 1)) == ELDGrowthReason::NumericDomain);
 
     // An ordinary room (no practice game mode) refuses every toggle at admission, before any request stream or growth domain.
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("The admission fixture has a world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     ALDGrowthDirector* Growth = World->SpawnActor<ALDGrowthDirector>();
     if (!TestNotNull(TEXT("The admission fixture has a growth director"), Growth)) { return false; }
     for (const ELDDevTestOp Op : Toggles)

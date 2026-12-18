@@ -1902,10 +1902,9 @@ struct LOCKDOWN_API FLDDemoContentDefinitions
     // The display row of a content id (the first one, ids compared without case), or null. The interface names things
     // through this table many times per build and per painted label; game thread only.
     const FLDDemoDisplayDefinition* FindDisplay(const FString& Id) const;
-    // The card, ability or stat row of a content id (ids compared without case, like FString ==), or null.
+    // The card or ability row of a content id (ids compared without case, like FString ==), or null.
     const FLDDemoCardDefinition* FindCard(FStringView Id) const;
     const FLDDemoAbilityDefinition* FindAbility(FStringView Id) const;
-    const FLDDemoStatDefinition* FindStat(FStringView Id) const;
 
 private:
     // Row of each display id, built on the first lookup of a table of DisplayIndexedRows rows. Not part of the content.

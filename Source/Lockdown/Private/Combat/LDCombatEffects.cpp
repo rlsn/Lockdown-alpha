@@ -935,7 +935,7 @@ double LDCombatSourceRules::FlightRangeCm(ELDDemoTargetMode Mode, const FLDDemoA
 bool LDCombatSourceRules::CastRangeCm(const FLDDemoContentSnapshot& Content, const FLDAttributeProjection& Projection,
     const FLDDemoTargetDefinition& Target, double& OutCm)
 {
-    const auto Cm=[](const FLDDemoRational& Value) { return Value.ToDouble(); };
+    const auto Cm=[](const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; };
     OutCm=Cm(Target.RangeCm);
     // A share of the extra basic-attack range above the catalog base, up to its cap.
     if (Target.AttackRangeRatioBp>0)
@@ -1553,7 +1553,8 @@ bool ALDCombatDirector::RefreshTemporary(FLDBodyCombatState& Body, ALDCharacter*
         }
         Body.BasicTiming=Timing.Value.GetValue();
     }
-    const double Speed=Body.AttributeProjection.Final.MoveSpeedCmPerSec.ToDouble();
+    const double Speed=Body.AttributeProjection.Final.MoveSpeedCmPerSec.Denominator>0
+        ? double(Body.AttributeProjection.Final.MoveSpeedCmPerSec.Numerator)/double(Body.AttributeProjection.Final.MoveSpeedCmPerSec.Denominator) : 0.;
     if (Actor && Actor->GetCharacterMovement() && FMath::IsFinite(Speed) && Speed>0 && Speed<=MAX_flt)
     { Actor->GetCharacterMovement()->MaxWalkSpeed=float(Speed); }
     MarkViewChanged(Body.Victim.EntityId);

@@ -32,8 +32,10 @@ namespace
         FLDLocalSettingsStorage Storage = FLDLocalSettingsStorage::Automation(Id);
         FString DisplayFile = Storage.Filename() + TEXT(".ini");
         FString QualityFile = Storage.Filename() + TEXT(".quality.ini");
+        // Message of the explicit fixture-write check.
+        const TCHAR* WriteWhat = nullptr;
 
-        explicit FLocalSettingsFixture(FAutomationTestBase& InTest) : Test(InTest)
+        explicit FLocalSettingsFixture(FAutomationTestBase& InTest, const TCHAR* InWriteWhat = TEXT("")) : Test(InTest), WriteWhat(InWriteWhat)
         {
             Test.TestTrue(TEXT("Create isolated fixture directory"),
                 IFileManager::Get().MakeDirectory(*FPaths::GetPath(Storage.Filename()), true));
@@ -47,6 +49,9 @@ namespace
                 if (Files.DirectoryExists(*Filename)) { Test.TestTrue(TEXT("Remove exact empty failure fixture"), Files.DeleteDirectory(*Filename, false, false)); }
             }
         }
+        bool Write(const TArray<uint8>& Bytes) { return Test.TestTrue(WriteWhat, FFileHelper::SaveArrayToFile(Bytes, *Storage.Filename())); }
+        // Writes Bytes as the settings file, then loads it back.
+        auto WriteLoad(const TArray<uint8>& Bytes) { Write(Bytes); return ULDControlSettings::LoadLocalSettings(Storage); }
     };
 
     // Schema 5 is the migratable layout without PlayerName, MasterVolume, CameraPanCmPerSec and MinimapOrientation, schema 6
@@ -340,52 +345,51 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsRejectionTest, "Lockdown.Rules.
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsRejectionTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit malformed-data fixture"));
     auto* Values = NewObject<ULDControlSettings>();
     Values->ResetBindings();
     Values->TextScale = 1.25f;
     Values->Zoom = 1600;
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit malformed-data fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
     auto ExpectRejected = [&](ELDLocalSettingsLoadStatus Expected)
     {
         const auto Result = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
         TestTrue(TEXT("Load reports the exact rejection family"), Result.Status == Expected);
         TestNull(TEXT("Rejected data is not returned as an applied settings object"), Result.Settings);
     };
-    Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema + 1));
+    Fixture.Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema + 1));
     ExpectRejected(ELDLocalSettingsLoadStatus::UnsupportedSchema);
-    Write(FixtureBytes(*Values, 3));
+    Fixture.Write(FixtureBytes(*Values, 3));
     ExpectRejected(ELDLocalSettingsLoadStatus::UnsupportedSchema);
-    Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 2));
+    Fixture.Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 2));
     ExpectRejected(ELDLocalSettingsLoadStatus::Corrupt);
-    Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 1, true));
+    Fixture.Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 1, true));
     ExpectRejected(ELDLocalSettingsLoadStatus::Corrupt);
     auto Corrupt = FixtureBytes(*Values);
     Corrupt.Last() ^= 1;
-    Write(Corrupt);
+    Fixture.Write(Corrupt);
     ExpectRejected(ELDLocalSettingsLoadStatus::Corrupt);
     TArray<uint8> Readback;
     TestTrue(TEXT("Corrupt load leaves the user's bytes untouched"),
         FFileHelper::LoadFileToArray(Readback, *Fixture.Storage.Filename()) && Readback == Corrupt);
     TArray<uint8> Oversized;
     Oversized.Init(0, 65537);
-    Write(Oversized);
+    Fixture.Write(Oversized);
     ExpectRejected(ELDLocalSettingsLoadStatus::Corrupt);
     for (float BadZoom : { 1299.f, 2401.f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN() })
     {
         Values->Zoom = BadZoom;
-        Write(FixtureBytes(*Values));
+        Fixture.Write(FixtureBytes(*Values));
         ExpectRejected(ELDLocalSettingsLoadStatus::Corrupt);
     }
     Values->Zoom = 1600;
     Values->TextScale = .99f;
-    Write(FixtureBytes(*Values));
+    Fixture.Write(FixtureBytes(*Values));
     ExpectRejected(ELDLocalSettingsLoadStatus::Corrupt);
     Values->TextScale = 1.25f;
     for (FKey InvalidKey : { EKeys::Gamepad_FaceButton_Bottom, EKeys::MouseScrollDown, EKeys::Escape, EKeys::W })
     {
         Values->Bindings[TEXT("Skill1")] = InvalidKey;
-        Write(FixtureBytes(*Values));
+        Fixture.Write(FixtureBytes(*Values));
         ExpectRejected(ELDLocalSettingsLoadStatus::Corrupt);
     }
     Values->ResetBindings();
@@ -407,8 +411,7 @@ bool FLDLocalSettingsRejectionTest::RunTest(const FString& Parameters)
     for (const TCHAR* BadName : { TEXT(" 王小明"), TEXT("王小明?"), TEXT("a\tb") })
     {
         Values->PlayerName = BadName;
-        Write(FixtureBytes(*Values));
-        const auto NameRejected = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+        const auto NameRejected = Fixture.WriteLoad(FixtureBytes(*Values));
         TestTrue(TEXT("A saved invalid name rejects the whole file explicitly, without recovery data"),
             NameRejected.Status == ELDLocalSettingsLoadStatus::Corrupt && !NameRejected.Settings && !NameRejected.RecoverablePreferences
             && NameRejected.Message.Contains(TEXT("名称")));
@@ -416,14 +419,13 @@ bool FLDLocalSettingsRejectionTest::RunTest(const FString& Parameters)
     FString NulName = TEXT("ab");
     NulName[1] = TCHAR(0);
     Values->PlayerName = NulName;
-    Write(FixtureBytes(*Values));
+    Fixture.Write(FixtureBytes(*Values));
     ExpectRejected(ELDLocalSettingsLoadStatus::Corrupt);
     Values->PlayerName = TEXT("王小明");
     Values->Bindings.Remove(TEXT("Stop"));
     Values->Bindings.Add(TEXT("Development"), EKeys::P);
     const auto UnknownBindings = FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0);
-    Write(UnknownBindings);
-    const auto Rejected = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Rejected = Fixture.WriteLoad(UnknownBindings);
     TestTrue(TEXT("Retired binding names have recovery data, never success"),
         Rejected.Status == ELDLocalSettingsLoadStatus::Corrupt && !Rejected.Settings && Rejected.RecoverablePreferences);
     TestTrue(TEXT("The rejection names the retired and missing actions"),
@@ -456,8 +458,7 @@ bool FLDLocalSettingsRejectionTest::RunTest(const FString& Parameters)
     // A schema-4 file from the retired multi-registry layout is incompatible: nothing is migrated, prefs use recovery.
     auto RetiredBindings = RetiredLayoutBindings();
     const auto RetiredFile = RetiredRegistryBytes(RetiredBindings, 1.25f, 1650, false);
-    Write(RetiredFile);
-    const auto Retired = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Retired = Fixture.WriteLoad(RetiredFile);
     TestTrue(TEXT("Retired registry schema is an explicit incompatibility, never Loaded"),
         Retired.Status == ELDLocalSettingsLoadStatus::UnsupportedSchema && !Retired.Settings);
     for (const TCHAR* Name : { TEXT("Attack"), TEXT("Development"), TEXT("Help"), TEXT("Inventory"), TEXT("Item3"),
@@ -481,13 +482,12 @@ bool FLDLocalSettingsRejectionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Replacement loads with kept preferences and Demo bindings"),
         Replaced.Status == ELDLocalSettingsLoadStatus::Loaded && Replaced.Settings && Replaced.Settings->Zoom == 1650
         && Replaced.Settings->Key(TEXT("Skill1")) == EKeys::Q && !Replaced.Settings->Bindings.Contains(TEXT("Sprint")));
-    Write(RetiredRegistryBytes(RetiredBindings, 1.25f, 9999, false));
-    const auto RetiredInvalid = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto RetiredInvalid = Fixture.WriteLoad(RetiredRegistryBytes(RetiredBindings, 1.25f, 9999, false));
     TestTrue(TEXT("Invalid preferences in a retired file are not offered for recovery"),
         RetiredInvalid.Status == ELDLocalSettingsLoadStatus::UnsupportedSchema && !RetiredInvalid.Settings && !RetiredInvalid.RecoverablePreferences);
     auto DamagedRetired = RetiredRegistryBytes(RetiredBindings, 1.25f, 1650, false);
     DamagedRetired.Last() ^= 1;
-    Write(DamagedRetired);
+    Fixture.Write(DamagedRetired);
     ExpectRejected(ELDLocalSettingsLoadStatus::Corrupt);
 
     // Schema 5 predates PlayerName: explicit migration keeps its valid bindings and preferences and leaves the name unset.
@@ -498,8 +498,7 @@ bool FLDLocalSettingsRejectionTest::RunTest(const FString& Parameters)
     Previous->Zoom = 1550;
     Previous->bStartFollowing = false;
     const auto PreviousFile = FixtureBytes(*Previous, NamelessFixtureSchema, 0);
-    Write(PreviousFile);
-    const auto Migrated = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Migrated = Fixture.WriteLoad(PreviousFile);
     TestTrue(TEXT("A schema 5 file is an explicit successful migration, never plain Loaded"),
         Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings && !Migrated.RecoverablePreferences);
     TestTrue(TEXT("Migration keeps every valid binding and preference"), Migrated.Settings && Migrated.Settings->Valid()
@@ -527,20 +526,18 @@ bool FLDLocalSettingsRejectionTest::RunTest(const FString& Parameters)
         Upgraded.Status == ELDLocalSettingsLoadStatus::Loaded && Upgraded.Settings && Upgraded.Settings->Key(TEXT("Skill1")) == EKeys::F6
         && Upgraded.Settings->Zoom == 1550 && !Upgraded.Settings->bStartFollowing && Upgraded.Settings->PlayerName.IsEmpty());
     Previous->Bindings.Add(TEXT("Development"), EKeys::F9);
-    Write(FixtureBytes(*Previous, NamelessFixtureSchema, 0));
-    const auto PreviousRejected = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto PreviousRejected = Fixture.WriteLoad(FixtureBytes(*Previous, NamelessFixtureSchema, 0));
     TestTrue(TEXT("A schema 5 file with a retired action keeps the existing rejection and recovery path"),
         PreviousRejected.Status == ELDLocalSettingsLoadStatus::Corrupt && !PreviousRejected.Settings && PreviousRejected.RecoverablePreferences
         && PreviousRejected.RecoverablePreferences->PlayerName.IsEmpty() && PreviousRejected.Message.Contains(TEXT("Development")));
     Previous->Bindings.Remove(TEXT("Development"));
     Previous->Zoom = 9999;
-    Write(FixtureBytes(*Previous, NamelessFixtureSchema, 0));
-    const auto PreviousInvalid = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto PreviousInvalid = Fixture.WriteLoad(FixtureBytes(*Previous, NamelessFixtureSchema, 0));
     TestTrue(TEXT("Invalid schema 5 preferences are rejected, never migrated or offered for recovery"),
         PreviousInvalid.Status == ELDLocalSettingsLoadStatus::Corrupt && !PreviousInvalid.Settings && !PreviousInvalid.RecoverablePreferences);
     auto DamagedPrevious = PreviousFile;
     DamagedPrevious.Last() ^= 1;
-    Write(DamagedPrevious);
+    Fixture.Write(DamagedPrevious);
     ExpectRejected(ELDLocalSettingsLoadStatus::Corrupt);
     return true;
 }
@@ -549,8 +546,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsMusicVolumeTest, "Lockdown.Rule
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsMusicVolumeTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit music fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit music fixture"));
     auto OnDisk = [&](const TArray<uint8>& Expected) { TArray<uint8> Actual; return FFileHelper::LoadFileToArray(Actual, *Fixture.Storage.Filename()) && Actual == Expected; };
     FString Error;
 
@@ -612,8 +608,7 @@ bool FLDLocalSettingsMusicVolumeTest::RunTest(const FString& Parameters)
     {
         Values->MusicVolume = Bad;
         const auto BadFile = FixtureBytes(*Values);
-        Write(BadFile);
-        const auto BadLoad = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+        const auto BadLoad = Fixture.WriteLoad(BadFile);
         TestTrue(TEXT("An invalid saved music volume makes the file Corrupt"),
             BadLoad.Status == ELDLocalSettingsLoadStatus::Corrupt && !BadLoad.Settings && !BadLoad.RecoverablePreferences
             && BadLoad.Message.Contains(TEXT("音乐音量")));
@@ -627,8 +622,7 @@ bool FLDLocalSettingsMusicVolumeTest::RunTest(const FString& Parameters)
     // Never written by the schema 19 layout.
     Values->MusicVolume = .1f;
     const auto MusiclessFile = FixtureBytes(*Values, MusiclessFixtureSchema, 0);
-    Write(MusiclessFile);
-    const auto Migrated = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Migrated = Fixture.WriteLoad(MusiclessFile);
     TestTrue(TEXT("A schema 19 file migrates with its master volume, bindings and auto attack kept and music at 60%"),
         Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings && Migrated.Settings->Valid()
         && Migrated.Settings->MusicVolume == .6f && Migrated.Settings->MasterVolume == .4f
@@ -648,8 +642,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsCombatFeedbackTest, "Lockdown.R
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsCombatFeedbackTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit combat feedback fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit combat feedback fixture"));
     auto OnDisk = [&](const TArray<uint8>& Expected) { TArray<uint8> Actual; return FFileHelper::LoadFileToArray(Actual, *Fixture.Storage.Filename()) && Actual == Expected; };
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     TestFalse(TEXT("Combat effects are full strength by default"), Applied->bReduceCombatEffects);
@@ -676,8 +669,7 @@ bool FLDLocalSettingsCombatFeedbackTest::RunTest(const FString& Parameters)
     Values->bReduceCombatEffects = true;
     Values->bCameraShake = false;
     const auto PreviousFile = FixtureBytes(*Values, CombatFeelLessFixtureSchema, 0);
-    Write(PreviousFile);
-    const auto Migrated = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Migrated = Fixture.WriteLoad(PreviousFile);
     TestTrue(TEXT("Schema 21 keeps music and the details binding, defaulting combat preferences"),
         Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings
         && Migrated.Settings->MusicVolume == .35f
@@ -692,8 +684,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsMasterVolumeTest, "Lockdown.Rul
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsMasterVolumeTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit volume fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit volume fixture"));
     auto OnDisk = [&](const TArray<uint8>& Expected) { TArray<uint8> Actual; return FFileHelper::LoadFileToArray(Actual, *Fixture.Storage.Filename()) && Actual == Expected; };
     uint32 SavedSchema = 0;
     FString Error;
@@ -740,8 +731,7 @@ bool FLDLocalSettingsMasterVolumeTest::RunTest(const FString& Parameters)
     {
         Values->MasterVolume = BadVolume;
         const auto BadVolumeFile = FixtureBytes(*Values);
-        Write(BadVolumeFile);
-        const auto BadVolumeLoad = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+        const auto BadVolumeLoad = Fixture.WriteLoad(BadVolumeFile);
         TestTrue(TEXT("An invalid saved volume makes the file Corrupt, without settings or recovery data"),
             BadVolumeLoad.Status == ELDLocalSettingsLoadStatus::Corrupt && !BadVolumeLoad.Settings && !BadVolumeLoad.RecoverablePreferences
             && BadVolumeLoad.Message.Contains(TEXT("主音量")));
@@ -754,8 +744,7 @@ bool FLDLocalSettingsMasterVolumeTest::RunTest(const FString& Parameters)
     // Never written by the schema 6 layout; the migration must not pick it up from anywhere.
     Values->MasterVolume = .2f;
     const auto VolumelessFile = FixtureBytes(*Values, VolumelessFixtureSchema, 0);
-    Write(VolumelessFile);
-    const auto Migrated = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Migrated = Fixture.WriteLoad(VolumelessFile);
     TestTrue(TEXT("A schema 6 file is an explicit successful migration, never plain Loaded"),
         Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings && !Migrated.RecoverablePreferences);
     TestTrue(TEXT("The migration keeps the name, bindings and camera preferences and uses the full default volume"), Migrated.Settings
@@ -776,8 +765,7 @@ bool FLDLocalSettingsMasterVolumeTest::RunTest(const FString& Parameters)
         && Upgraded.Settings->PlayerName.Equals(TEXT("王小明"), ESearchCase::CaseSensitive)
         && Upgraded.Settings->Key(TEXT("Skill1")) == EKeys::F6 && Upgraded.Settings->Zoom == 1550);
     Values->Bindings.Add(TEXT("Development"), EKeys::F9);
-    Write(FixtureBytes(*Values, VolumelessFixtureSchema, 0));
-    const auto VolumelessRejected = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto VolumelessRejected = Fixture.WriteLoad(FixtureBytes(*Values, VolumelessFixtureSchema, 0));
     TestTrue(TEXT("A schema 6 file with a retired action keeps the rejection and recovery path, with the default volume"),
         VolumelessRejected.Status == ELDLocalSettingsLoadStatus::Corrupt && !VolumelessRejected.Settings && VolumelessRejected.RecoverablePreferences
         && VolumelessRejected.RecoverablePreferences->MasterVolume == 1.f && VolumelessRejected.Message.Contains(TEXT("Development"))
@@ -785,14 +773,13 @@ bool FLDLocalSettingsMasterVolumeTest::RunTest(const FString& Parameters)
     Values->Bindings.Remove(TEXT("Development"));
     auto DamagedVolumeless = VolumelessFile;
     DamagedVolumeless.Last() ^= 1;
-    Write(DamagedVolumeless);
+    Fixture.Write(DamagedVolumeless);
     TestTrue(TEXT("A damaged schema 6 file is Corrupt"),
         ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
 
     // Schema 5 (no name, no volume) still migrates explicitly.
     const auto NamelessFile = FixtureBytes(*Values, NamelessFixtureSchema, 0);
-    Write(NamelessFile);
-    const auto Nameless = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Nameless = Fixture.WriteLoad(NamelessFile);
     TestTrue(TEXT("A schema 5 file still migrates with the default volume and an unset name"),
         Nameless.Status == ELDLocalSettingsLoadStatus::Migrated && Nameless.Settings && Nameless.Settings->MasterVolume == 1.f
         && Nameless.Settings->PlayerName.IsEmpty() && Nameless.Settings->Key(TEXT("Skill1")) == EKeys::F6 && Nameless.Settings->IsDirty());
@@ -831,7 +818,7 @@ bool FLDLocalSettingsMasterVolumeTest::RunTest(const FString& Parameters)
     Values->MasterVolume = .4f;
     Values->Bindings.Add(TEXT("Development"), EKeys::F9);
     const auto RejectedFile = FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0);
-    Write(RejectedFile);
+    Fixture.Write(RejectedFile);
     auto* RecoveryInstance = NewObject<ULDGameInstance>();
     auto* Recovered = RecoveryInstance->UseIsolatedLocalSettings(Fixture.Id);
     if (!TestNotNull(TEXT("The rejected fixture still supplies session settings"), Recovered)) { return false; }
@@ -849,8 +836,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsCameraPanSpeedTest, "Lockdown.R
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsCameraPanSpeedTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit camera pan fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit camera pan fixture"));
     auto OnDisk = [&](const TArray<uint8>& Expected) { TArray<uint8> Actual; return FFileHelper::LoadFileToArray(Actual, *Fixture.Storage.Filename()) && Actual == Expected; };
     // The coordinator's default; the domain belongs to the UI settings module, not to the content catalog.
     const float DefaultPan = 1800;
@@ -914,8 +900,7 @@ bool FLDLocalSettingsCameraPanSpeedTest::RunTest(const FString& Parameters)
     {
         Values->CameraPanCmPerSec = BadPan;
         const auto BadPanFile = FixtureBytes(*Values);
-        Write(BadPanFile);
-        const auto BadPanLoad = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+        const auto BadPanLoad = Fixture.WriteLoad(BadPanFile);
         TestTrue(TEXT("An invalid saved pan speed makes the file Corrupt, without settings or recovery data"),
             BadPanLoad.Status == ELDLocalSettingsLoadStatus::Corrupt && !BadPanLoad.Settings && !BadPanLoad.RecoverablePreferences
             && BadPanLoad.Message.Contains(TEXT("镜头平移速度")));
@@ -929,8 +914,7 @@ bool FLDLocalSettingsCameraPanSpeedTest::RunTest(const FString& Parameters)
     // Never written by the schema 7 layout; the migration must not pick it up from anywhere.
     Values->CameraPanCmPerSec = 3000;
     const auto PanlessFile = FixtureBytes(*Values, PanlessFixtureSchema, 0);
-    Write(PanlessFile);
-    const auto Migrated = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Migrated = Fixture.WriteLoad(PanlessFile);
     TestTrue(TEXT("A schema 7 file is an explicit successful migration, never plain Loaded"),
         Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings && !Migrated.RecoverablePreferences);
     TestTrue(TEXT("The migration keeps the name, volume, bindings and camera preferences and uses the default pan speed"), Migrated.Settings
@@ -952,8 +936,7 @@ bool FLDLocalSettingsCameraPanSpeedTest::RunTest(const FString& Parameters)
         && Upgraded.Settings->MasterVolume == .4f && Upgraded.Settings->PlayerName.Equals(TEXT("王小明"), ESearchCase::CaseSensitive)
         && Upgraded.Settings->Key(TEXT("Skill1")) == EKeys::F6 && Upgraded.Settings->Zoom == 1550);
     Values->Bindings.Add(TEXT("Development"), EKeys::F9);
-    Write(FixtureBytes(*Values, PanlessFixtureSchema, 0));
-    const auto PanlessRejected = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto PanlessRejected = Fixture.WriteLoad(FixtureBytes(*Values, PanlessFixtureSchema, 0));
     TestTrue(TEXT("A schema 7 file with a retired action keeps the rejection and recovery path, with the default pan speed"),
         PanlessRejected.Status == ELDLocalSettingsLoadStatus::Corrupt && !PanlessRejected.Settings && PanlessRejected.RecoverablePreferences
         && PanlessRejected.RecoverablePreferences->GetCameraPanCmPerSec() == DefaultPan
@@ -961,7 +944,7 @@ bool FLDLocalSettingsCameraPanSpeedTest::RunTest(const FString& Parameters)
     Values->Bindings.Remove(TEXT("Development"));
     auto DamagedPanless = PanlessFile;
     DamagedPanless.Last() ^= 1;
-    Write(DamagedPanless);
+    Fixture.Write(DamagedPanless);
     TestTrue(TEXT("A damaged schema 7 file is Corrupt"),
         ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
 
@@ -969,8 +952,7 @@ bool FLDLocalSettingsCameraPanSpeedTest::RunTest(const FString& Parameters)
     for (const uint32 Older : { NamelessFixtureSchema, VolumelessFixtureSchema })
     {
         const auto OlderFile = FixtureBytes(*Values, Older, 0);
-        Write(OlderFile);
-        const auto OlderLoad = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+        const auto OlderLoad = Fixture.WriteLoad(OlderFile);
         TestTrue(TEXT("An older schema still migrates with the default pan speed and the default volume"),
             OlderLoad.Status == ELDLocalSettingsLoadStatus::Migrated && OlderLoad.Settings && OlderLoad.Settings->GetCameraPanCmPerSec() == DefaultPan
             && OlderLoad.Settings->MasterVolume == 1.f && OlderLoad.Settings->Key(TEXT("Skill1")) == EKeys::F6 && OlderLoad.Settings->IsDirty());
@@ -983,7 +965,7 @@ bool FLDLocalSettingsCameraPanSpeedTest::RunTest(const FString& Parameters)
     Values->CameraPanCmPerSec = 2400;
     Values->Bindings.Add(TEXT("Development"), EKeys::F9);
     const auto RejectedFile = FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0);
-    Write(RejectedFile);
+    Fixture.Write(RejectedFile);
     auto* RecoveryInstance = NewObject<ULDGameInstance>();
     auto* Recovered = RecoveryInstance->UseIsolatedLocalSettings(Fixture.Id);
     if (!TestNotNull(TEXT("The rejected fixture still supplies session settings"), Recovered)) { return false; }
@@ -1010,8 +992,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsMinimapOrientationTest, "Lockdo
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsMinimapOrientationTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit minimap orientation fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit minimap orientation fixture"));
     auto OnDisk = [&](const TArray<uint8>& Expected) { TArray<uint8> Actual; return FFileHelper::LoadFileToArray(Actual, *Fixture.Storage.Filename()) && Actual == Expected; };
     const ELDMinimapOrientation Camera = ELDMinimapOrientation::Camera, Facing = ELDMinimapOrientation::Facing, North = ELDMinimapOrientation::North;
     uint32 SavedSchema = 0;
@@ -1067,8 +1048,7 @@ bool FLDLocalSettingsMinimapOrientationTest::RunTest(const FString& Parameters)
     {
         Values->MinimapOrientation = static_cast<ELDMinimapOrientation>(Invalid);
         const auto BadFile = FixtureBytes(*Values);
-        Write(BadFile);
-        const auto BadLoad = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+        const auto BadLoad = Fixture.WriteLoad(BadFile);
         TestTrue(TEXT("An invalid saved orientation makes the file Corrupt, without settings or recovery data"),
             BadLoad.Status == ELDLocalSettingsLoadStatus::Corrupt && !BadLoad.Settings && !BadLoad.RecoverablePreferences
             && BadLoad.Message.Contains(TEXT("小地图朝向")));
@@ -1083,8 +1063,7 @@ bool FLDLocalSettingsMinimapOrientationTest::RunTest(const FString& Parameters)
     // Never written by the schema 8 layout; the migration must not pick it up from anywhere.
     Values->MinimapOrientation = North;
     const auto OrientationlessFile = FixtureBytes(*Values, OrientationlessFixtureSchema, 0);
-    Write(OrientationlessFile);
-    const auto Migrated = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Migrated = Fixture.WriteLoad(OrientationlessFile);
     TestTrue(TEXT("A schema 8 file is an explicit successful migration, never plain Loaded"),
         Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings && !Migrated.RecoverablePreferences);
     TestTrue(TEXT("The migration keeps the name, volume, pan speed, bindings and camera preferences and uses Camera"), Migrated.Settings
@@ -1104,8 +1083,7 @@ bool FLDLocalSettingsMinimapOrientationTest::RunTest(const FString& Parameters)
         Upgraded.Status == ELDLocalSettingsLoadStatus::Loaded && Upgraded.Settings && Upgraded.Settings->GetMinimapOrientation() == Camera
         && Upgraded.Settings->GetCameraPanCmPerSec() == 2700.f && Upgraded.Settings->Key(TEXT("Skill1")) == EKeys::F6);
     Values->Bindings.Add(TEXT("Development"), EKeys::F9);
-    Write(FixtureBytes(*Values, OrientationlessFixtureSchema, 0));
-    const auto OrientationlessRejected = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto OrientationlessRejected = Fixture.WriteLoad(FixtureBytes(*Values, OrientationlessFixtureSchema, 0));
     TestTrue(TEXT("A schema 8 file with a retired action keeps the rejection and recovery path, with Camera"),
         OrientationlessRejected.Status == ELDLocalSettingsLoadStatus::Corrupt && !OrientationlessRejected.Settings
         && OrientationlessRejected.RecoverablePreferences && OrientationlessRejected.RecoverablePreferences->GetMinimapOrientation() == Camera
@@ -1114,7 +1092,7 @@ bool FLDLocalSettingsMinimapOrientationTest::RunTest(const FString& Parameters)
     Values->Bindings.Remove(TEXT("Development"));
     auto DamagedOrientationless = OrientationlessFile;
     DamagedOrientationless.Last() ^= 1;
-    Write(DamagedOrientationless);
+    Fixture.Write(DamagedOrientationless);
     TestTrue(TEXT("A damaged schema 8 file is Corrupt"),
         ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
 
@@ -1122,8 +1100,7 @@ bool FLDLocalSettingsMinimapOrientationTest::RunTest(const FString& Parameters)
     for (const uint32 Older : { NamelessFixtureSchema, VolumelessFixtureSchema, PanlessFixtureSchema })
     {
         const auto OlderFile = FixtureBytes(*Values, Older, 0);
-        Write(OlderFile);
-        const auto OlderLoad = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+        const auto OlderLoad = Fixture.WriteLoad(OlderFile);
         TestTrue(TEXT("An older schema still migrates with Camera and the default pan speed"),
             OlderLoad.Status == ELDLocalSettingsLoadStatus::Migrated && OlderLoad.Settings && OlderLoad.Settings->GetMinimapOrientation() == Camera
             && OlderLoad.Settings->GetCameraPanCmPerSec() == 1800.f && OlderLoad.Settings->Key(TEXT("Skill1")) == EKeys::F6 && OlderLoad.Settings->IsDirty());
@@ -1136,7 +1113,7 @@ bool FLDLocalSettingsMinimapOrientationTest::RunTest(const FString& Parameters)
     Values->MinimapOrientation = Facing;
     Values->Bindings.Add(TEXT("Development"), EKeys::F9);
     const auto RejectedFile = FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0);
-    Write(RejectedFile);
+    Fixture.Write(RejectedFile);
     auto* RecoveryInstance = NewObject<ULDGameInstance>();
     auto* Recovered = RecoveryInstance->UseIsolatedLocalSettings(Fixture.Id);
     if (!TestNotNull(TEXT("The rejected fixture still supplies session settings"), Recovered)) { return false; }
@@ -1614,8 +1591,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsQuickCastTest, "Lockdown.Rules.
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsQuickCastTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit quick cast fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit quick cast fixture"));
     FString Error;
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     TestTrue(TEXT("Quick cast is on by default and Follow defaults to Y"),
@@ -1645,8 +1621,7 @@ bool FLDLocalSettingsQuickCastTest::RunTest(const FString& Parameters)
         Schema24->PlayerName = TEXT("老玩家");
         Schema24->bQuickCast = bSavedQuick;
         const TArray<uint8> Schema24Bytes = FixtureBytes(*Schema24, 24, 0);
-        Write(Schema24Bytes);
-        const auto Migrated24 = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+        const auto Migrated24 = Fixture.WriteLoad(Schema24Bytes);
         TestTrue(TEXT("Schema 24 migrates to the current schema while preserving saved bQuickCast and saved Follow binding"),
             Migrated24.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated24.Settings
             && Migrated24.Settings->GetQuickCast() == bSavedQuick
@@ -1664,8 +1639,7 @@ bool FLDLocalSettingsQuickCastTest::RunTest(const FString& Parameters)
     Values->PlayerName = TEXT("王小明");
     Values->bQuickCast = true;
     Values->Zoom = 1400;
-    Write(FixtureBytes(*Values, QuickCastlessFixtureSchema, 0));
-    const auto Migrated = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Migrated = Fixture.WriteLoad(FixtureBytes(*Values, QuickCastlessFixtureSchema, 0));
     TestTrue(TEXT("A schema 9 file migrates explicitly with quick cast off and its other preferences kept"),
         Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings && !Migrated.Settings->GetQuickCast()
         && Migrated.Settings->PlayerName.Equals(TEXT("王小明"), ESearchCase::CaseSensitive) && Migrated.Message.Contains(TEXT("快速施法默认关闭")));
@@ -1681,7 +1655,7 @@ bool FLDLocalSettingsQuickCastTest::RunTest(const FString& Parameters)
         Bad[FlagAt] = 2;
         const uint32 Checksum = FCrc::MemCrc32(Bad.GetData() + 12, Bad.Num() - 12);
         FMemory::Memcpy(Bad.GetData() + 8, &Checksum, sizeof(Checksum));
-        Write(Bad);
+        Fixture.Write(Bad);
         TestTrue(TEXT("A malformed quick cast flag is corrupt"), ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
     }
     return true;
@@ -1692,8 +1666,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsAutoAttackAfterCastTest, "Lockd
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsAutoAttackAfterCastTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit auto attack fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit auto attack fixture"));
     FString Error;
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     TestTrue(TEXT("Auto attack after a cast is on by default"),
@@ -1714,8 +1687,7 @@ bool FLDLocalSettingsAutoAttackAfterCastTest::RunTest(const FString& Parameters)
     Values->bAutoAttackAfterCast = false;
     Values->Bindings.Remove(TEXT("SkillE"));
     const auto Before = FixtureBytes(*Values, AutoAttacklessFixtureSchema, 0);
-    Write(Before);
-    const auto Migrated = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Migrated = Fixture.WriteLoad(Before);
     TestTrue(TEXT("A schema 17 file migrates with the auto attack on and its other preferences kept"),
         Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings && Migrated.Settings->GetAutoAttackAfterCast()
         && Migrated.Settings->GetQuickCast() && Migrated.Settings->PlayerName.Equals(TEXT("王小明"), ESearchCase::CaseSensitive)
@@ -1736,7 +1708,7 @@ bool FLDLocalSettingsAutoAttackAfterCastTest::RunTest(const FString& Parameters)
         Bad[FlagAt] = 2;
         const uint32 Checksum = FCrc::MemCrc32(Bad.GetData() + 12, Bad.Num() - 12);
         FMemory::Memcpy(Bad.GetData() + 8, &Checksum, sizeof(Checksum));
-        Write(Bad);
+        Fixture.Write(Bad);
         TestTrue(TEXT("A malformed auto attack flag is corrupt"), ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
     }
 
@@ -1750,8 +1722,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsDashMigrationTest, "Lockdown.Ru
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsDashMigrationTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit dash fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit dash fixture"));
     auto* Values = NewObject<ULDControlSettings>();
     Values->ResetBindings();
     Values->PlayerName = TEXT("王小明");
@@ -1759,8 +1730,7 @@ bool FLDLocalSettingsDashMigrationTest::RunTest(const FString& Parameters)
     Values->Zoom = 1400;
     Values->Bindings.Remove(TEXT("Dash"));
     Values->Bindings.Add(TEXT("Skill1"), EKeys::F6);
-    Write(FixtureBytes(*Values, DashlessFixtureSchema, 0));
-    const auto Migrated = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Migrated = Fixture.WriteLoad(FixtureBytes(*Values, DashlessFixtureSchema, 0));
     TestTrue(TEXT("A schema 10 file keeps every preference and binding and takes the default D for the new dash"),
         Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings && Migrated.Settings->Valid()
         && Migrated.Settings->Key(TEXT("Dash")) == EKeys::D && Migrated.Settings->Key(TEXT("Skill1")) == EKeys::F6
@@ -1769,16 +1739,14 @@ bool FLDLocalSettingsDashMigrationTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The migrated values are dirty until the next verified save"),
         Migrated.Settings && Migrated.Settings->IsDirty() && !Migrated.Settings->NeedsRecovery());
 
-    Write(FixtureBytes(*Values, QuickCastlessFixtureSchema, 0));
-    const auto Older = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Older = Fixture.WriteLoad(FixtureBytes(*Values, QuickCastlessFixtureSchema, 0));
     TestTrue(TEXT("An older migrated layout also takes the default dash key"),
         Older.Status == ELDLocalSettingsLoadStatus::Migrated && Older.Settings && Older.Settings->Key(TEXT("Dash")) == EKeys::D
         && Older.Message.Contains(TEXT("快速施法默认关闭")) && Older.Message.Contains(FString(TEXT("“"))+LDTerms::Dash+TEXT("”键使用默认值")));
 
     // The player already put D on another action: the dash is never given a colliding key or another key silently.
     Values->Bindings.Add(TEXT("Skill1"), EKeys::D);
-    Write(FixtureBytes(*Values, DashlessFixtureSchema, 0));
-    const auto Taken = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Taken = Fixture.WriteLoad(FixtureBytes(*Values, DashlessFixtureSchema, 0));
     TestTrue(TEXT("A layout holding D elsewhere is refused with recovery, naming the missing dash"),
         Taken.Status == ELDLocalSettingsLoadStatus::Corrupt && !Taken.Settings && Taken.RecoverablePreferences
         && Taken.Message.Contains(TEXT("Dash")));
@@ -1789,8 +1757,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsScoreboardMigrationTest, "Lockd
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsScoreboardMigrationTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit scoreboard fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit scoreboard fixture"));
     auto* Values = NewObject<ULDControlSettings>();
     Values->ResetBindings();
     Values->PlayerName = TEXT("王小明");
@@ -1798,8 +1765,7 @@ bool FLDLocalSettingsScoreboardMigrationTest::RunTest(const FString& Parameters)
     Values->Zoom = 2100;
     Values->Bindings.Remove(TEXT("Scoreboard"));
     Values->Bindings.Add(TEXT("Skill1"), EKeys::F6);
-    Write(FixtureBytes(*Values, ScoreboardlessFixtureSchema, 0));
-    const auto Migrated = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Migrated = Fixture.WriteLoad(FixtureBytes(*Values, ScoreboardlessFixtureSchema, 0));
     TestTrue(TEXT("A schema 13 file keeps every preference, binding and its current-range zoom and takes Tab for the scoreboard"),
         Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings && Migrated.Settings->Valid()
         && Migrated.Settings->Key(TEXT("Scoreboard")) == EKeys::Tab && Migrated.Settings->Key(TEXT("Skill1")) == EKeys::F6
@@ -1811,8 +1777,7 @@ bool FLDLocalSettingsScoreboardMigrationTest::RunTest(const FString& Parameters)
 
     Values->Bindings.Remove(TEXT("Dash"));
     Values->Zoom = 1400;
-    Write(FixtureBytes(*Values, DashlessFixtureSchema, 0));
-    const auto Older = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Older = Fixture.WriteLoad(FixtureBytes(*Values, DashlessFixtureSchema, 0));
     TestTrue(TEXT("A layout older than the dash takes both new default keys"),
         Older.Status == ELDLocalSettingsLoadStatus::Migrated && Older.Settings && Older.Settings->Key(TEXT("Dash")) == EKeys::D
         && Older.Settings->Key(TEXT("Scoreboard")) == EKeys::Tab && Older.Message.Contains(FString(TEXT("“"))+LDTerms::Scoreboard+TEXT("”键使用默认值")));
@@ -1820,15 +1785,13 @@ bool FLDLocalSettingsScoreboardMigrationTest::RunTest(const FString& Parameters)
 
     // The player already put Tab on another action: the scoreboard is never given a colliding key.
     Values->Bindings.Add(TEXT("Skill1"), EKeys::Tab);
-    Write(FixtureBytes(*Values, ScoreboardlessFixtureSchema, 0));
-    const auto Taken = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Taken = Fixture.WriteLoad(FixtureBytes(*Values, ScoreboardlessFixtureSchema, 0));
     TestTrue(TEXT("A layout holding Tab elsewhere is refused with recovery, naming the missing scoreboard"),
         Taken.Status == ELDLocalSettingsLoadStatus::Corrupt && !Taken.Settings && Taken.RecoverablePreferences
         && Taken.Message.Contains(TEXT("Scoreboard")));
 
     Values->Bindings.Add(TEXT("Skill1"), EKeys::F6);
-    Write(FixtureBytes(*Values));
-    const auto Current = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Current = Fixture.WriteLoad(FixtureBytes(*Values));
     TestTrue(TEXT("The current schema never repairs a missing scoreboard binding"),
         Current.Status == ELDLocalSettingsLoadStatus::Corrupt && !Current.Settings && Current.RecoverablePreferences);
     return true;
@@ -1838,8 +1801,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsMarkMigrationTest, "Lockdown.Ru
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsMarkMigrationTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit mark fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit mark fixture"));
     auto* Values = NewObject<ULDControlSettings>();
     Values->ResetBindings();
     TestTrue(TEXT("The playtest mark defaults to F9"), Values->Key(TEXT("Mark")) == EKeys::F9);
@@ -1847,8 +1809,7 @@ bool FLDLocalSettingsMarkMigrationTest::RunTest(const FString& Parameters)
     Values->bShowFPS = true;
     Values->Bindings.Remove(TEXT("Mark"));
     Values->Bindings.Add(TEXT("Skill1"), EKeys::F6);
-    Write(FixtureBytes(*Values, MarklessFixtureSchema, 0));
-    const auto Migrated = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Migrated = Fixture.WriteLoad(FixtureBytes(*Values, MarklessFixtureSchema, 0));
     TestTrue(TEXT("A schema 15 file keeps every preference and binding and takes F9 for the mark"),
         Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings && Migrated.Settings->Valid()
         && Migrated.Settings->Key(TEXT("Mark")) == EKeys::F9 && Migrated.Settings->Key(TEXT("Skill1")) == EKeys::F6
@@ -1860,23 +1821,20 @@ bool FLDLocalSettingsMarkMigrationTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The saved file loads as the current schema with the mark key"),
         Saved.Status == ELDLocalSettingsLoadStatus::Loaded && Saved.Settings && Saved.Settings->Key(TEXT("Mark")) == EKeys::F9);
 
-    Write(FixtureBytes(*Values, DiagnosticslessFixtureSchema, 0));
-    const auto Older = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Older = Fixture.WriteLoad(FixtureBytes(*Values, DiagnosticslessFixtureSchema, 0));
     TestTrue(TEXT("A schema 14 file also takes the mark key next to its diagnostics defaults"),
         Older.Status == ELDLocalSettingsLoadStatus::Migrated && Older.Settings && Older.Settings->Key(TEXT("Mark")) == EKeys::F9
         && !Older.Settings->bShowFPS && Older.Message.Contains(TEXT("网络诊断")) && Older.Message.Contains(TEXT("“标记”键使用默认值")));
 
     // The player already put F9 on another action: the mark is never given a colliding key.
     Values->Bindings.Add(TEXT("Skill1"), EKeys::F9);
-    Write(FixtureBytes(*Values, MarklessFixtureSchema, 0));
-    const auto Taken = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Taken = Fixture.WriteLoad(FixtureBytes(*Values, MarklessFixtureSchema, 0));
     TestTrue(TEXT("A layout holding F9 elsewhere is refused with recovery, naming the missing mark"),
         Taken.Status == ELDLocalSettingsLoadStatus::Corrupt && !Taken.Settings && Taken.RecoverablePreferences
         && Taken.Message.Contains(TEXT("Mark")));
 
     Values->Bindings.Add(TEXT("Skill1"), EKeys::F6);
-    Write(FixtureBytes(*Values));
-    const auto Current = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Current = Fixture.WriteLoad(FixtureBytes(*Values));
     TestTrue(TEXT("The current schema never repairs a missing mark binding"),
         Current.Status == ELDLocalSettingsLoadStatus::Corrupt && !Current.Settings && Current.RecoverablePreferences);
     return true;
@@ -1886,8 +1844,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsItemKeysMigrationTest, "Lockdow
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsItemKeysMigrationTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit item-key fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit item-key fixture"));
     auto* Values = NewObject<ULDControlSettings>();
     Values->ResetBindings();
     TestFalse(TEXT("The registry has no equipment-active key"), Values->Bindings.Contains(TEXT("Item1")) || Values->Bindings.Contains(TEXT("Item2")));
@@ -1897,8 +1854,7 @@ bool FLDLocalSettingsItemKeysMigrationTest::RunTest(const FString& Parameters)
     Values->Bindings.Add(TEXT("Item1"), EKeys::One);
     Values->Bindings.Add(TEXT("Item2"), EKeys::Two);
     const auto Before = FixtureBytes(*Values, ItemKeysFixtureSchema, 0);
-    Write(Before);
-    const auto Migrated = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Migrated = Fixture.WriteLoad(Before);
     TestTrue(TEXT("A schema 16 file keeps every preference and current binding and drops exactly the 1/2 equipment keys"),
         Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings && Migrated.Settings->Valid()
         && !Migrated.Settings->Bindings.Contains(TEXT("Item1")) && !Migrated.Settings->Bindings.Contains(TEXT("Item2"))
@@ -1919,8 +1875,7 @@ bool FLDLocalSettingsItemKeysMigrationTest::RunTest(const FString& Parameters)
         && Saved.Settings->Key(TEXT("Skill1")) == EKeys::F6);
 
     // The current schema never accepts the retired keys: they are unknown actions there.
-    Write(FixtureBytes(*Values));
-    const auto Current = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Current = Fixture.WriteLoad(FixtureBytes(*Values));
     TestTrue(TEXT("The current schema refuses the retired equipment keys with recovery"),
         Current.Status == ELDLocalSettingsLoadStatus::Corrupt && !Current.Settings && Current.RecoverablePreferences
         && Current.Message.Contains(TEXT("Item1")));
@@ -2162,12 +2117,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsBuildPinTest, "Lockdown.Rules.L
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsBuildPinTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit build pin fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit build pin fixture"));
     auto* Values = ULDControlSettings::CreateSessionSettings(FLDLocalSettingsStorage::Automation(FGuid::NewGuid()));
     Values->SfxVolume = .3f;
-    Write(FixtureBytes(*Values, PinlessFixtureSchema, 0));
-    const auto Pinless = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Pinless = Fixture.WriteLoad(FixtureBytes(*Values, PinlessFixtureSchema, 0));
     TestTrue(TEXT("Schema 30 migrates without a pin and keeps the other preferences"),
         Pinless.Status == ELDLocalSettingsLoadStatus::Migrated && Pinless.Settings && !Pinless.Settings->GetBuildPin().IsSet()
         && Pinless.Settings->SfxVolume == .3f && Pinless.Message.Contains(TEXT("构筑路标")));
@@ -2204,12 +2157,12 @@ bool FLDLocalSettingsBuildPinTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A pin slot past the body is refused"), Applied->SetAppliedBuildPin(Bad, Error));
     TestTrue(TEXT("A refused pin leaves the applied one"), Applied->GetBuildPin() == Pin);
     Values->BuildPin = Bad;
-    Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0));
+    Fixture.Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0));
     TestTrue(TEXT("A stored pin with an unknown slot is a corrupt file"),
         ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
     Values->BuildPin = Pin;
     Values->BuildPin.Name.Reset();
-    Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0));
+    Fixture.Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0));
     TestTrue(TEXT("A stored pin without its name is a corrupt file"),
         ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
     return true;
@@ -2221,13 +2174,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsInterfaceScaleTest, "Lockdown.R
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsInterfaceScaleTest::RunTest(const FString& Parameters)
 {
-    FLocalSettingsFixture Fixture(*this);
-    auto Write = [&](const TArray<uint8>& Bytes) { return TestTrue(TEXT("Write explicit interface size fixture"), FFileHelper::SaveArrayToFile(Bytes, *Fixture.Storage.Filename())); };
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit interface size fixture"));
     auto* Values = ULDControlSettings::CreateSessionSettings(FLDLocalSettingsStorage::Automation(FGuid::NewGuid()));
     Values->SfxVolume = .3f;
     Values->InterfaceScale = .9f;
-    Write(FixtureBytes(*Values, ScalelessFixtureSchema, 0));
-    const auto Scaleless = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    const auto Scaleless = Fixture.WriteLoad(FixtureBytes(*Values, ScalelessFixtureSchema, 0));
     TestTrue(TEXT("Schema 31 migrates at 100 % and keeps the other preferences"),
         Scaleless.Status == ELDLocalSettingsLoadStatus::Migrated && Scaleless.Settings && Scaleless.Settings->InterfaceScale == 1.f
         && Scaleless.Settings->SfxVolume == .3f && Scaleless.Message.Contains(TEXT("界面大小")));
@@ -2250,7 +2201,7 @@ bool FLDLocalSettingsInterfaceScaleTest::RunTest(const FString& Parameters)
     Applied->ResetPreferenceGroup(ELDPreferenceGroup::Interface);
     TestEqual(TEXT("The interface page's defaults restore 100 %"), Applied->InterfaceScale, 1.f);
     Values->InterfaceScale = 3.f;
-    Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0));
+    Fixture.Write(FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0));
     TestTrue(TEXT("A stored size out of range is a corrupt file"),
         ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
     return true;

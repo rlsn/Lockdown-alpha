@@ -17,7 +17,7 @@
 namespace LDCombatCards2EDetail
 {
     int64 ShareOf(int64 Value, int64 Bp) { return Value<=0 || Bp<=0 ? 0 : Value/10000*Bp+Value%10000*Bp/10000; }
-    double CmOf(const FLDDemoRational& Value) { return Value.ToDouble(); }
+    double CmOf(const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
     FLDCombatSourceRef CardSource(FName Card)
     {
         FLDCombatSourceRef Out;

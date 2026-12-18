@@ -6,6 +6,7 @@
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeSession.h"
 #include "Framework/LDDemoEntry.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDGameMode.h"
@@ -185,15 +186,14 @@ bool ProxiesMatchFrame(const UWorld& World, const ALDWorldViewRelay& Relay, cons
     return true;
 }
 
-class FLDDemoVisionProbe : public TSharedFromThis<FLDDemoVisionProbe>
+class FLDDemoVisionProbe : public TSharedFromThis<FLDDemoVisionProbe>, public LDProbeSession::TRoleProbe<FLDDemoVisionProbe>
 {
 public:
     enum class EStall : uint8 { Waiting, Lossy, MovingWithoutFrames, Recovering, Done };
 
-    TWeakObjectPtr<ALDPlayerController> Controller;
-    TWeakObjectPtr<UWorld> World;
-    FString Output, Role, Error, CatalogDigest, PendingImage, SpawnViolation, SpawnVisibilityViolation;
-    double Deadline = 0, StageAt = 0, NextCommandAt = 0, NextReadyAt = 0, BlockedSince = 0, SightDeadline = 0, ImageAt = 0, DisconnectAt = 0;
+    static constexpr const TCHAR* ProbeSetupId = TEXT("#1");
+    FString SpawnViolation, SpawnVisibilityViolation;
+    double SightDeadline = 0, DisconnectAt = 0;
     double ReactionQueuedAt = 0, ReactionAt = 0;
     // Ice scenario (spec §8.3): the Host's queue, the walker's start and the server corrections around the walk.
     bool bIceReady = false, bIceQueued = false, bIceServerScaled = false, bIceWalking = false;
@@ -201,8 +201,8 @@ public:
     uint32 IceCorrectionBaseline = 0;
     double IceTopSpeed = 0;
     FVector IceGoal = FVector::ZeroVector;
-    int32 Stage = 0, WalkWaypoint = 0, SpawnFramesChecked = 0, SpawnVisibilityFramesChecked = 0, PreStallProxies = 0;
-    bool Passed = true, Written = false, bJoined = false, bLobbyConfigured = false, bStallAnnounced = false;
+    int32 WalkWaypoint = 0, SpawnFramesChecked = 0, SpawnVisibilityFramesChecked = 0, PreStallProxies = 0;
+    bool bStallAnnounced = false;
     bool bControlObserved = false, bControlViolated = false, bEmulating = false, DisconnectVerified = false;
     bool bReactionReady = false, bReactionQueued = false, bReactionLeaveRequested = false;
     uint64 ReactionBaseline = 0;
@@ -260,41 +260,12 @@ public:
     double ExplicitLeaveSentAt=0;
     TSet<FGuid> RemoteContenders;
     TArray<TWeakObjectPtr<APawn>> SpawnedPawns;
-    TArray<TSharedPtr<FJsonValue>> Checks, Images;
     FDelegateHandle SpawnHandle, PostTickHandle;
 #if DO_ENABLE_NET_TEST
     FPacketSimulationSettings SavedEmulation;
 #endif
 
     ~FLDDemoVisionProbe() { StopWatching(); }
-
-    bool Check(bool bValue, const TCHAR* Id, const FString& Name)
-    {
-        LDProbeReport::AddCheck(Checks, Name, bValue, Id);
-        Passed &= bValue;
-        if (!bValue && Error.IsEmpty()) { Error = FString(Id) + TEXT(" ") + Name; }
-        return bValue;
-    }
-
-    bool Fail(const TCHAR* Id, const FString& Why)
-    {
-        Check(false, Id, Why);
-        return Finish();
-    }
-
-    bool Save(const TSharedRef<FJsonObject>& Value, const FString& Name) const
-    { return LDProbeReport::Publish(Value, FPaths::Combine(Output, Name)); }
-
-    bool Mark(const FString& Name)
-    {
-        if (LDProbeReport::PublishReady(FPaths::Combine(Output, Name))) { return true; }
-        Check(false, TEXT("#1"), TEXT("The isolated scenario could not persist its marker ") + Name);
-        return false;
-    }
-
-    bool Exists(const FString& Name) const { return FPaths::FileExists(FPaths::Combine(Output, Name)); }
-
-    bool AllMarkers(const TCHAR* Suffix) const { return LDProbeReport::AllPublished(Output, LDProbeReport::HostAndClients, Suffix); }
 
     bool ReadReactionContender(const FString& Participant, FGuid& Contender, const TCHAR* Suffix = TEXT("ReactionReady.json")) const
     {
@@ -485,70 +456,17 @@ public:
         Check(bTimedOut, TEXT("#23"), TEXT("Every previously visible unit was cleared by this owner's timeout, not by a server concealment"));
     }
 
-    bool TickJoin(const UWorld& InWorld, ALDPlayerController& Owner, const FLDLobbyView& Lobby, const UNetDriver* Driver)
+    // The hotspot is fixed to one that touches neither sight nor bodies (elements pass on, and nobody holds one): a voted
+    // hide-and-seek hides still bodies and a typhoon, swap or tether moves the three contenders off their targets.
+    bool TickVisionLobby(double Now, ALDPlayerController& Owner, const FLDLobbyView& Lobby)
     {
-        if (!Owner.IsLocalController() || !Owner.GetLocalPlayer() || !Lobby.Generation) { return true; }
-        if (!bJoined)
+        return TickLobby(Now, Owner, Lobby, [this, &Owner]() -> TOptional<bool>
         {
-            if (!Mark(Role + TEXT("Joined.json")) || (Role == TEXT("Host") && !Mark(TEXT("HostReady.json")))) { return Finish(); }
-            bJoined = true;
-        }
-        if (Role == TEXT("Host"))
-        {
-            if (!AllMarkers(TEXT("Joined.json")) || Lobby.Members.Num() != 3 || !Driver || Driver->ClientConnections.Num() != 2) { return true; }
-            Check(InWorld.GetNetMode() == NM_ListenServer && Owner.HasAuthority(), TEXT("#1"),
-                TEXT("A participating Listen Host with its own local player serves two real owning connections and a three-human roster"));
-        }
-        else
-        {
-            Check(InWorld.GetNetMode() == NM_Client && !Owner.HasAuthority() && Owner.GetNetConnection() != nullptr, TEXT("#1"),
-                TEXT("This contender plays through a real owning remote connection"));
-        }
-        if (!Passed) { return Finish(); }
-        Stage = 1;
-        return true;
-    }
-
-    // The normal lobby path: no AI seats, every human ready, then the Host's ordinary Start request.
-    bool TickLobby(double Now, ALDPlayerController& Owner, const FLDLobbyView& Lobby)
-    {
-        if (Lobby.Phase == ELDMatchPhase::Development || Lobby.Phase == ELDMatchPhase::CaptureOpen) { Stage = 2; return true; }
-        if (Lobby.Phase == ELDMatchPhase::Starting || Lobby.Phase == ELDMatchPhase::Rest) { return true; }
-        if (Lobby.Phase != ELDMatchPhase::Lobby)
-        {
-            return Fail(TEXT("#1"), TEXT("The room left the lobby without opening play: ")
-                + StaticEnum<ELDMatchPhase>()->GetNameStringByValue(int64(Lobby.Phase)));
-        }
-        if (Role == TEXT("Host") && !bLobbyConfigured)
-        {
-            if (Lobby.AICount != 0)
-            {
-                if (Now >= NextCommandAt) { Owner.SetDemoAICount(0); NextCommandAt = Now + 1; }
-                return true;
-            }
-            // The hotspot is fixed to one that touches neither sight nor bodies (elements pass on, and nobody holds one): a voted
-            // hide-and-seek hides still bodies and a typhoon, swap or tether moves the three contenders off their targets.
             ALDGameMode* Mode = Owner.GetWorld() ? Owner.GetWorld()->GetAuthGameMode<ALDGameMode>() : nullptr;
             if (!Mode) { return Fail(TEXT("#1"), TEXT("The Listen Host has no authority game mode to fix the hotspot")); }
             Mode->DevDailyPreset = ELDDailyModifier::Contagion;
-            if (!Mark(TEXT("LobbyConfigured.json"))) { return Finish(); }
-            bLobbyConfigured = true;
-        }
-        if (!Exists(TEXT("LobbyConfigured.json"))) { return true; }
-        if (!Owner.OwnerState.bReady && Now >= NextReadyAt) { Owner.SetDemoReady(true); NextReadyAt = Now + 1; }
-        if (Role != TEXT("Host")) { return true; }
-        const bool bAllReady = Lobby.Members.Num() == 3
-            && !Lobby.Members.ContainsByPredicate([](const FLDLobbyMember& Member) { return !Member.Ready; });
-        if (!bAllReady) { BlockedSince = 0; return true; }
-        if (Lobby.CanStart)
-        {
-            BlockedSince = 0;
-            if (Now >= NextCommandAt) { Owner.StartDemoMatch(); NextCommandAt = Now + 2; }
-            return true;
-        }
-        if (BlockedSince == 0) { BlockedSince = Now; }
-        if (Now - BlockedSince <= 20) { return true; }
-        return Fail(TEXT("#1"), TEXT("The normal lobby Start stays refused with every human ready: ") + Lobby.StartBlocker);
+            return {};
+        });
     }
 
     bool TickBody(double Now, ALDPlayerController& Owner, const ULDMapRegistry& Registry, const FLDMapBinding& Capture)
@@ -1102,11 +1020,7 @@ public:
 
     bool TickReport()
     {
-        for (const TCHAR* Marker : {TEXT("HostControl.json"), TEXT("Client1Recovered.json"), TEXT("Client2Control.json")})
-        {
-            if (!Exists(Marker)) { return true; }
-        }
-        return Finish();
+        return Exists(TEXT("HostControl.json")) && Exists(TEXT("Client1Recovered.json")) && Exists(TEXT("Client2Control.json")) ? Finish() : true;
     }
 
     bool Finish()
@@ -1115,70 +1029,29 @@ public:
         EndFrameLoss();
         StopWatching();
         auto Report = MakeShared<FJsonObject>();
-        Report->SetBoolField(TEXT("passed"), Passed);
-        Report->SetStringField(TEXT("role"), Role);
-        Report->SetBoolField(TEXT("dev_probe"), true);
-        Report->SetBoolField(TEXT("normal_start"), true);
         Report->SetBoolField(TEXT("screenshots_requested"),!FParse::Param(FCommandLine::Get(),TEXT("LDDemoVisionNoScreenshots")));
         Report->SetStringField(TEXT("scope"), IceOnly()
             ? TEXT("DEV-only owned-connection ice scenario: three normal-start participants; the Host's body owns an ice field placed through the native ground path under Client1, which walks across it over its real owning connection. Checks the authoritative acceleration scale on the server, the same scale in the owning client's prediction, the slower start and the server corrections of that walk; not balance, other ground states or full-match acceptance.")
             : ReactionOnly()
             ? TEXT("DEV-only owned-connection reaction scenario: three normal-start participants, with fixture hits queued into the native Effects phase. Checks the setter's reaction and visible-hit RPCs and non-recipient isolation; not player input, hidden sight cases, combat balance or full-match acceptance.")
             : TEXT("DEV-only owned-connection observation scenario: a rendered, participating Listen Host and two owning clients started through the normal lobby. Carries checks #1, #9, #15, #23 and #28 of the retired view network probe plus Listen Host presentation (#15H). Not combat balance, death or termination, AI or full-match acceptance."));
-        Report->SetStringField(TEXT("catalog_sha256"), CatalogDigest);
-        Report->SetStringField(TEXT("detail"), Error);
-        Report->SetNumberField(TEXT("stage"), Stage);
         Report->SetNumberField(TEXT("validated_routes"), FixtureRoute);
         Report->SetNumberField(TEXT("max_route_seconds"), MaxRouteSeconds);
         Report->SetNumberField(TEXT("max_route_tick_seconds"), MaxRouteTickSeconds);
         Report->SetNumberField(TEXT("max_native_query_seconds"), MaxQuerySeconds);
         Report->SetNumberField(TEXT("native_fixture_queries"), NativeQueries);
-        Report->SetArrayField(TEXT("checks"), Checks);
-        Report->SetArrayField(TEXT("screenshots"), Images);
-        if (const ALDPlayerController* Owner = Controller.Get())
-        {
-            Report->SetNumberField(TEXT("generation"), Owner->OwnerState.Match);
-            Report->SetNumberField(TEXT("life"), Owner->OwnerState.Life);
-        }
-        Written = Save(Report, Role + TEXT(".json"));
-        UE_LOG(LogLDTest, Display, TEXT("LD_DEMO_VISION_PROBE role=%s passed=%d detail=%s"), *Role, Passed && Written, *Error);
-        if (!Passed || !Written) { FPlatformMisc::RequestExitWithStatus(false, 2); return false; }
-        return true;
+        return PublishReport(Report, TEXT("LD_DEMO_VISION_PROBE"));
     }
 
     // After the reports: owning clients leave on the runner's signal; the Host then checks #9 and waits to be released.
     bool TickAfterReport(double Now)
     {
+        // Every mode leaves through the formal room exit: ending the process is an unexpected disconnect, whose contender the
+        // authority keeps for reconnection (and so still presents).
         if (Role != TEXT("Host"))
         {
-            if (Exists(TEXT("FinishClients")))
-            {
-                // Every mode leaves through the formal room exit: ending the process is an unexpected disconnect, whose
-                // contender the authority keeps for reconnection (and so still presents).
-                if (!bReactionLeaveRequested)
-                {
-                    ALDPlayerController* Owner = Controller.Get();
-                    if (!Owner)
-                    {
-                        UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_VISION_LEAVE_FAILED no owning controller"));
-                        FPlatformMisc::RequestExitWithStatus(false, 2);
-                        return false;
-                    }
-                    Owner->LeaveDemoRoom();
-                    bReactionLeaveRequested = true;
-                    DisconnectAt = Now;
-                }
-                const UWorld* LeavingWorld = World.Get();
-                if (!Controller.IsValid() || !LeavingWorld || !LeavingWorld->GetNetDriver())
-                { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-                if (Now - DisconnectAt >= 20)
-                {
-                    UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_VISION_LEAVE_FAILED owning client did not leave the room"));
-                    FPlatformMisc::RequestExitWithStatus(false, 2);
-                    return false;
-                }
-            }
-            return true;
+            return !Exists(TEXT("FinishClients"))
+                || LDProbeSession::LeaveRoom(Controller, World, false, bReactionLeaveRequested, DisconnectAt, Now, TEXT("LD_DEMO_VISION"));
         }
         UWorld* Hosted = World.Get();
         const UNetDriver* Driver = Hosted ? Hosted->GetNetDriver() : nullptr;
@@ -1217,8 +1090,7 @@ public:
             }
             DisconnectVerified = true;
         }
-        if (Exists(TEXT("Finish"))) { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-        return true;
+        return LDProbeSession::AwaitRelease(Output, true);
     }
 
     bool Tick()
@@ -1242,18 +1114,13 @@ public:
         const FLDMapBinding* Goal = Registry->Resolve(TEXT("capture"), Registry->Generation);
         if (!Goal) { return Fail(TEXT("#1"), TEXT("The registered world has no public capture anchor")); }
         const UNetDriver* Driver = Current->GetNetDriver();
-        if (Stage >= 1)
-        {
-            const bool bConnected = Role == TEXT("Host")
-                ? Driver && Driver->ClientConnections.Num() == 2
-                : Driver && Driver->ServerConnection != nullptr;
-            if (!bConnected) { return Fail(TEXT("#9"), TEXT("An owning connection dropped before the scenario finished")); }
-        }
+        if (!StillLinked(Driver)) { return Fail(TEXT("#9"), TEXT("An owning connection dropped before the scenario finished")); }
         const FLDLobbyView& Lobby = Public->DemoLobby;
         switch (Stage)
         {
-        case 0: return TickJoin(*Current, *Owner, Lobby, Driver);
-        case 1: return TickLobby(Now, *Owner, Lobby);
+        case 0: return TickJoin(*Current, *Owner, Lobby, Driver,
+            TEXT("A participating Listen Host with its own local player serves two real owning connections and a three-human roster"));
+        case 1: return TickVisionLobby(Now, *Owner, Lobby);
         case 2: return TickBody(Now, *Owner, *Registry, *Goal);
         case 3: return TickArrive(Now, *Owner);
         case 4: return TickSight(Now, *Current, *Owner);
@@ -1274,20 +1141,11 @@ public:
 void LDDemoTests::StartVisionProbe(ALDPlayerController& Controller)
 {
     using LDDemoVisionScenario::FLDDemoVisionProbe;
-    if (!FParse::Param(FCommandLine::Get(), TEXT("LDDemoVisionProbe")) || !Controller.IsLocalController()
-        || UWorld::RemovePIEPrefix(Controller.GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap) { return; }
-    const TSharedRef<FLDDemoVisionProbe> Probe = MakeShared<FLDDemoVisionProbe>();
     int32 Timeout = 300;
-    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoVision"), Probe->Output, Probe->Role, Timeout)
-        || !LDProbeReport::IsHostOrClient(Probe->Role) || Timeout < 120 || Timeout > 600)
-    {
-        UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_VISION_PROBE Invalid isolated test arguments."));
-        FPlatformMisc::RequestExitWithStatus(false, 2);
-        return;
-    }
-    Probe->Controller = &Controller;
+    const TSharedPtr<FLDDemoVisionProbe> Probe = LDProbeSession::Open<FLDDemoVisionProbe>(Controller, TEXT("LDDemoVisionProbe"),
+        TEXT("LDDemoVision"), TEXT("LD_DEMO_VISION_PROBE"), Timeout, 120, 600);
+    if (!Probe) { return; }
     Probe->World = Controller.GetWorld();
-    Probe->Deadline = FPlatformTime::Seconds() + Timeout;
     if (Probe->Role == TEXT("Host")) { Probe->WatchSpawns(*Controller.GetWorld()); }
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe, Next = 0.0](float) mutable
     {

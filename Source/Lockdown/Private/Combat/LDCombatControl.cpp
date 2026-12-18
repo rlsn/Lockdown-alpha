@@ -14,7 +14,7 @@
 namespace LDCombatControlDetail
 {
     double Cm(const FLDDemoRational& Value)
-    { return Value.ToDouble(); }
+    { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
 
     // Observation of Target from SourceFoot under the same sight rule as the observation owner.
     bool Observes(const ALDGameMode& Mode, const UWorld& World, const FVector& SourceFoot, const ALDCharacter& Target,

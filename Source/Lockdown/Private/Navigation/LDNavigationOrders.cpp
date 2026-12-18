@@ -1475,12 +1475,8 @@ bool ULDNavigationComponent::StartOrderAttack(ALDGameMode& Mode, const FLDGamepl
     if (Order.AttackCycle==MAX_uint64)
     { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::SequenceExhausted,true); return false; }
     FLDCombatRequestKey Key;
-    Key.Origin=ELDCombatRequestOrigin::Nav;
-    Key.Generation=Order.Match.Generation;
-    Key.Entity=Caller.EntityId;
-    Key.Life=Order.Body.Victim.Life;
-    Key.Move=Order.Request.Identity;
-    Key.AttackCycle=++Order.AttackCycle;
+    Key.Origin=ELDCombatRequestOrigin::Nav; Key.Generation=Order.Match.Generation; Key.Entity=Caller.EntityId;
+    Key.Life=Order.Body.Victim.Life; Key.Move=Order.Request.Identity; Key.AttackCycle=++Order.AttackCycle;
     Out=Mode.Combat->StartNavAttack(Caller,Key,{},FGuid(),0,Permit,Prop,KickBag);
     return true;
 }
@@ -1688,7 +1684,7 @@ bool ULDNavigationComponent::AcquireTarget(ALDGameMode& Mode, ALDCharacter& Body
     if (!Loaded || !Mode.Combat->ReadCombatBody(Order.Body,Read))
     { Error=TEXT("Attack-move acquisition requires the approved content and the attacker's Combat body."); return false; }
     const auto& Vision=Loaded->Get().Parameters.VisionRadiusCm;
-    const double VisionCm=Vision.ToDouble();
+    const double VisionCm=Vision.Denominator>0?double(Vision.Numerator)/double(Vision.Denominator):0.;
     const double Radius=FMath::Min(VisionCm,2.*Read.AttackRangeCm);
     if (!(Radius>0) || !FMath::IsFinite(Radius))
     { Error=TEXT("Attack-move acquisition radius is not a positive approved distance."); return false; }

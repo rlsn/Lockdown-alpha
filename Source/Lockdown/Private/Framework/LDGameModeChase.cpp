@@ -20,7 +20,7 @@ namespace LDGameModeChaseDetail
 // clock itself runs on every boundary).
 constexpr int64 PathSampleMs = 250;
 
-double Cm(const FLDDemoRational& Value) { return Value.ToDouble(); }
+double Cm(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
 
 // The field navigation as the traversal audit's route grid: every navmesh polygon linked to the turf's (the audit floods
 // the same way from the capture point). False without navigation there.

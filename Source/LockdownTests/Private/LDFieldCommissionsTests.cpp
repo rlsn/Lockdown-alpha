@@ -2,6 +2,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDMatchTimeline.h"
 #include "Framework/LDPacingTypes.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
 
@@ -92,7 +93,7 @@ bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
     }
     bGood &= TestTrue(TEXT("Serials are unique per (segment, seat) and never 0"), Serials.Num() == 2 * LDFieldCommissions::MaxSeats
         && !Serials.Contains(0));
-    bGood &= TestEqual(TEXT("Reward event"), LDFieldCommissions::RewardEvent(), FName(TEXT("camp_commission")));
+    bGood &= TestEqual(TEXT("Reward event"), FName(LDFieldRewardEvent::CampCommission), FName(TEXT("camp_commission")));
 
     TSet<FName> Cleared;
     const auto IsCleared = [&Cleared](FName Camp) { return Cleared.Contains(Camp); };

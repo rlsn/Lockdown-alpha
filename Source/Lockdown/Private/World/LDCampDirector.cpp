@@ -39,7 +39,7 @@ namespace
 
     bool CampPositiveCm(const FLDDemoRational& Value, double& Out)
     {
-        Out = Value.ToDouble();
+        Out = Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0;
         return FMath::IsFinite(Out) && Out > 0;
     }
 

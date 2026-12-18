@@ -4,6 +4,7 @@
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeSession.h"
 #include "Character/LDCharacter.h"
 #include "Combat/LDAutoEmpower.h"
 #include "Combat/LDCombatDirector.h"
@@ -87,7 +88,7 @@ FString HudLevelText(const ALDPlayerController& PC)
 }
 }
 
-class FLDDemoGrowthLinkProbe : public TSharedFromThis<FLDDemoGrowthLinkProbe>
+class FLDDemoGrowthLinkProbe : public TSharedFromThis<FLDDemoGrowthLinkProbe>, public LDProbeSession::FProbeFiles
 {
 public:
     using EWait = LDDemoGrowthLink::EWait;
@@ -101,7 +102,7 @@ public:
     };
 
     TWeakObjectPtr<ALDPlayerController> Controller;
-    FString Output, Role, Error;
+    FString Role, Error;
     TArray<TSharedPtr<FJsonValue>> Checks;
     TSharedRef<FJsonObject> Facts = MakeShared<FJsonObject>();
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
@@ -163,15 +164,10 @@ public:
         return Finish();
     }
 
-    bool Save(const TSharedRef<FJsonObject>& Value, const FString& Name) const
-    { return LDProbeReport::Publish(Value, FPaths::Combine(Output, Name)); }
-
     bool Mark(const FString& Name, const TSharedRef<FJsonObject>& Value = MakeShared<FJsonObject>())
     {
         return Save(Value, Name) || Check(false, TEXT("The scenario could not persist its marker ") + Name);
     }
-
-    bool Exists(const FString& Name) const { return FPaths::FileExists(FPaths::Combine(Output, Name)); }
 
     static FString ViewText(const FLDProgressionView& View)
     {
@@ -306,7 +302,7 @@ public:
     bool Tick()
     {
         const double Now = FPlatformTime::Seconds();
-        if (Written) { return TickAfterReport(); }
+        if (Written) { return LDProbeSession::AwaitRelease(Output, IsHost()); }
         if (Now >= Deadline)
         {
             return Fail(FString::Printf(TEXT("The scenario did not finish within its bounded deadline (stage %d)"), int32(Stage)));
@@ -361,27 +357,12 @@ public:
 
     bool TickJoin(const UWorld& World, ALDPlayerController& PC, const FLDLobbyView& Lobby, const UNetDriver* Driver)
     {
-        if (!PC.IsLocalController() || !PC.GetLocalPlayer() || !Lobby.Generation) { return true; }
-        if (!bJoined)
-        {
-            if (!Mark(Role + TEXT("Joined.json"))) { return Finish(); }
-            bJoined = true;
-        }
-        if (IsHost())
-        {
-            if (!Exists(TEXT("Client1Joined.json")) || Lobby.Members.Num() != 2 || !Driver || Driver->ClientConnections.Num() != 1)
-            { return true; }
-            Check(World.GetNetMode() == NM_ListenServer && PC.HasAuthority() && LDDevGrowthFixture::IsSwitchPresent(),
-                TEXT("A participating Listen Host with the DEV growth fixture serves one real owning connection"));
-        }
-        else
-        {
-            Check(World.GetNetMode() == NM_Client && !PC.HasAuthority() && PC.GetNetConnection() != nullptr
-                && !LDDevGrowthFixture::IsSwitchPresent(), TEXT("Client1 plays through a real owning remote connection, without the fixture"));
-        }
-        if (!Passed) { return Finish(); }
-        SetStage(EStage::Lobby);
-        return true;
+        return LDProbeSession::TickJoin(*this, World, PC, Lobby, false,
+            [&] { return Exists(TEXT("Client1Joined.json")) && Lobby.Members.Num() == 2 && Driver && Driver->ClientConnections.Num() == 1; },
+            [this](bool bClaimHost, bool bClaimLinked) { Check(bClaimLinked && LDDevGrowthFixture::IsSwitchPresent() == bClaimHost, bClaimHost
+                ? TEXT("A participating Listen Host with the DEV growth fixture serves one real owning connection")
+                : TEXT("Client1 plays through a real owning remote connection, without the fixture")); },
+            [this] { SetStage(EStage::Lobby); });
     }
 
     // The ordinary lobby through owning session RPCs: no AI seats, both humans ready, the Host presses Start.
@@ -985,28 +966,16 @@ public:
         return Finish();
     }
 
-    // After the reports each process exits on the runner's signal: the client on FinishClients, the Host on Finish.
-    bool TickAfterReport() const
-    {
-        if (!Exists(IsHost() ? TEXT("Finish") : TEXT("FinishClients"))) { return true; }
-        FPlatformMisc::RequestExitWithStatus(false, 0);
-        return false;
-    }
-
     bool Finish()
     {
         if (Written) { return true; }
         Unbind();
         const TSharedRef<FJsonObject> Report = MakeShared<FJsonObject>();
-        Report->SetBoolField(TEXT("passed"), Passed);
-        Report->SetStringField(TEXT("role"), Role);
-        Report->SetStringField(TEXT("detail"), Error);
         Report->SetNumberField(TEXT("stage"), int32(Stage));
         Report->SetBoolField(TEXT("growth_fixture"), LDDevGrowthFixture::IsSwitchPresent());
         Report->SetStringField(TEXT("scope"), IsHost()
             ? TEXT("DEV-only short owned-connection growth scenario, Listen Host role: skips the opening rest and pauses the stage countdown with its own DEV commands, takes its own DEV XP grant and reads its rendered HUD level badge, teleports next to the client as the target of one real kill, and compares the authority's XP record of the client with what the client saw. Invariants only; no expected number is recomputed.")
             : TEXT("DEV-only short owned-connection growth scenario, owning client role: a DEV XP grant, a W delivery change and a point allocation through its own connection, each with its Applied receipt and the own view and combat projection following, then one real kill of the Host by its own attack order. Invariants only; no expected number is recomputed."));
-        Report->SetArrayField(TEXT("checks"), Checks);
         Report->SetObjectField(TEXT("facts"), Facts);
         if (const ALDPlayerController* PC = Controller.Get())
         {
@@ -1017,35 +986,17 @@ public:
                 Report->SetNumberField(TEXT("final_xp"), double(View->CumulativeXP));
             }
         }
-        Written = Save(Report, Role + TEXT(".json"));
-        UE_LOG(LogLDTest, Display, TEXT("LD_DEMO_GROWTH_LINK_PROBE role=%s passed=%d detail=%s"), *Role, Passed && Written, *Error);
-        if (!Passed || !Written)
-        {
-            FPlatformMisc::RequestExitWithStatus(false, 2);
-            return false;
-        }
-        return true;
+        return LDProbeSession::PublishRole(Report, Output, Role, Error, Passed, Checks, Written, TEXT("LD_DEMO_GROWTH_LINK_PROBE"));
     }
 };
 
 void LDDemoTests::StartGrowthLinkProbe(ALDPlayerController& Controller)
 {
-    if (!FParse::Param(FCommandLine::Get(), TEXT("LDDemoGrowthLinkProbe")) || !Controller.IsLocalController()
-        || UWorld::RemovePIEPrefix(Controller.GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap)
-    {
-        return;
-    }
-    const TSharedRef<FLDDemoGrowthLinkProbe> Probe = MakeShared<FLDDemoGrowthLinkProbe>();
     int32 Timeout = 240;
-    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoGrowthLink"), Probe->Output, Probe->Role, Timeout)
-        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1")) || Timeout < 60 || Timeout > 600)
-    {
-        UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_GROWTH_LINK_PROBE Invalid isolated test arguments."));
-        FPlatformMisc::RequestExitWithStatus(false, 2);
-        return;
-    }
-    Probe->Controller = &Controller;
-    Probe->Deadline = FPlatformTime::Seconds() + Timeout;
+    const TSharedPtr<FLDDemoGrowthLinkProbe> Probe = LDProbeSession::Open<FLDDemoGrowthLinkProbe>(Controller,
+        TEXT("LDDemoGrowthLinkProbe"), TEXT("LDDemoGrowthLink"), TEXT("LD_DEMO_GROWTH_LINK_PROBE"), Timeout, 60, 600,
+        [](const FString& Entered) { return Entered == TEXT("Host") || Entered == TEXT("Client1"); });
+    if (!Probe) { return; }
     Probe->StageAt = FPlatformTime::Seconds();
     Probe->Bind(Controller);
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }), .1f);

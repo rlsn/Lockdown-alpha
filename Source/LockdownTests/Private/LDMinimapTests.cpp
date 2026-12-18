@@ -5,8 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
-#include "Engine/World.h"
-#include "Misc/ScopeExit.h"
+#include "LDTestWorld.h"
 #include "Misc/AutomationTest.h"
 #include <limits>
 #if WITH_DEV_AUTOMATION_TESTS
@@ -321,11 +320,8 @@ bool FLDMinimapStaticInvalidationTest::RunTest(const FString& Parameters)
     }
     UStaticMesh* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
     if(!TestNotNull(TEXT("Basic Cube static mesh loads for live ramp test"),Cube)){return false;}
-    const auto WorldValues=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&WorldValues);
+    FLDTestWorld Fixture(false,LDTestWorld::Bare().CreatePhysicsScene(true));UWorld* World=Fixture.World;
     if(!TestNotNull(TEXT("Minimap scene ramp fixture world"),World)){return false;}
-    ON_SCOPE_EXIT{World->DestroyWorld(false);};
     auto SpawnTerrainSlab=[&](const FVector& Location,const FRotator& Rotation,const FVector& Scale)
     {
         auto* Actor=World->SpawnActor<AStaticMeshActor>();
