@@ -8,6 +8,9 @@
 #include "UI/LDUIIcons.h"
 #include "UI/LDHUD.h"
 #include "UI/LDChoicesPanel.h"
+#include "UI/LDFxPaint.h"
+#include "UI/LDTween.h"
+#include "Slate/WidgetTransform.h"
 #include "Core/LDLog.h"
 #include "Development/LDBuildBlueprintStore.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -264,6 +267,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
         StatusText=LDPopup::Line(Tree,TEXT(""),16.f,LDPopup::Sub,1.f,LDUIFonts::ERole::Body,true);Root->AddChildToVerticalBox(StatusText)->SetPadding(FMargin(0,6,0,0));
         NoticeText=LDPopup::Line(Tree,TEXT(""),16.f,LDHUDStyle::TextWarning,1.f,LDUIFonts::ERole::Body,true);Root->AddChildToVerticalBox(NoticeText)->SetPadding(FMargin(0,4,0,0));
         NoticeText->SetVisibility(ESlateVisibility::Collapsed);
+        // B5: the shown build drawn as five slot lanes of card faces linked by bolts, its name an italic gold stamp, and the
+        // 路标 seal dropping onto it when pinned.
+        {
+            auto* StripSize=Tree->ConstructWidget<USizeBox>();StripSize->SetHeightOverride(128.f);
+            auto* StripLayer=Tree->ConstructWidget<ULDPaintLayer>();
+            TWeakObjectPtr<ULDBlueprintPanel> WeakPanel(this);
+            StripLayer->Painter=[WeakPanel](const LDUIPaint::FContext& P){if(WeakPanel.IsValid()){WeakPanel->PaintStrip(P);}};
+            StripSize->SetContent(StripLayer);StripSize->SetVisibility(ESlateVisibility::Collapsed);
+            PinStrip=StripSize;
+            Root->AddChildToVerticalBox(StripSize)->SetPadding(FMargin(0,10,0,0));
+        }
         auto* Body=Tree->ConstructWidget<UVerticalBox>();
         StructureList=Tree->ConstructWidget<UVerticalBox>();Body->AddChildToVerticalBox(StructureList);
         PreviewText=LDPopup::Line(Tree,TEXT(""),16.f,LDPopup::Soft,1.f);
@@ -641,6 +655,7 @@ void ULDBlueprintPanel::RefreshPin()
     const FLDBuildPin* Current=Settings&&Settings->GetBuildPin().IsSet()?&Settings->GetBuildPin():nullptr;
     BlueprintText(PinText,Current?FString(TEXT("当前路标：")+Current->Name):FString(TEXT("还没有下局路标")));
     BlueprintShow(PinButton,ShownPin.IsSet());
+    BlueprintShow(PinStrip,ShownPin.IsSet(),ESlateVisibility::HitTestInvisible);
     if(PinButton){BlueprintText(LDPopup::CaptionOf(PinButton),Current&&*Current==ShownPin?TEXT("取消下局路标"):TEXT("钉为下局路标"));}
 }
 void ULDBlueprintPanel::PinShown()
@@ -658,5 +673,84 @@ void ULDBlueprintPanel::PinShown()
         if(!Result.IsSaved()&&Result.Status!=ELDLocalSettingsSaveStatus::NoChanges){Saved=TEXT("（本次运行已生效，保存失败：")+Result.Message+TEXT("）");}
     }
     SetAction((bClear?FString(TEXT("已取消下局路标。")):TEXT("已钉为下局路标：")+ShownPin.Name)+Saved);
+    if(!bClear){PinnedAt=FPlatformTime::Seconds();LDWidgets::PlayCue(this,ELDAudioCue::UIGain);}else{PinnedAt=-1.;}
     RefreshPin();
+}
+
+TArray<TArray<FName>> ULDBlueprintPanel::PinLanes(const FLDBuildPin& Pin)
+{
+    TArray<TArray<FName>> Lanes;Lanes.SetNum(LDBuildPin::BodySlot+1);
+    for(const FLDBuildPinCard& Card:Pin.Cards){if(Card.Slot<=LDBuildPin::BodySlot){Lanes[Card.Slot].Add(Card.CardId);}}
+    return Lanes;
+}
+
+float ULDBlueprintPanel::PinStampScale(double Age)
+{
+    if(Age<0.||Age>=StampStay){return 0.f;}
+    const float Landed=LDTween::Progress(Age,StampLand,LDTween::ECurve::EaseOut);
+    return FMath::Lerp(StampFrom,1.f,Landed);
+}
+
+void ULDBlueprintPanel::PaintStrip(const LDUIPaint::FContext& P)
+{
+    if(!ShownPin.IsSet()){return;}
+    const FLDDemoContentDefinitions* Local=Definitions();
+    const FVector2D Size(P.Geometry.GetLocalSize());
+    const TArray<TArray<FName>> Lanes=PinLanes(ShownPin);
+    const TCHAR* const Keys[]={TEXT("Q"),TEXT("W"),TEXT("E"),TEXT("D"),TEXT("体")};
+    const float LaneW=float(Size.X)/float(Lanes.Num());
+    constexpr float Face=40.f,Gap=10.f,Top=34.f;
+    for(int32 Lane=0;Lane<Lanes.Num();++Lane)
+    {
+        const float X0=LaneW*float(Lane)+4.f;
+        const FBox2D Cell(FVector2D(X0,Top-6.f),FVector2D(X0+LaneW-8.f,Size.Y-4.f));
+        LDBroadcastPaint::Block(P,P.Layer,Cell,LDPopup::Tile);
+        LDBroadcastPaint::Text(P,P.Layer+1,Keys[Lane],LDBroadcastPaint::LabelFont(16.f,true,1.f),FVector2D(X0+10.f,Top+8.f),LDBroadcast::White,FVector2D(0.,.5));
+        const TArray<FName>& Cards=Lanes[Lane];
+        if(Cards.IsEmpty()){LDBroadcastPaint::Text(P,P.Layer+1,TEXT("—"),LDBroadcastPaint::LabelFont(16.f,false,1.f),FVector2D(X0+LaneW*.5f,Top+48.f),LDBroadcast::Mute,FVector2D(.5,.5));continue;}
+        // At most three faces fit a lane; more read as +N.
+        const int32 Drawn=FMath::Min(Cards.Num(),3);
+        FVector2D Prev=FVector2D::ZeroVector;
+        for(int32 Index=0;Index<Drawn;++Index)
+        {
+            const FVector2D Min(X0+10.f+float(Index)*(Face+Gap),Top+26.f);
+            const FBox2D Card(Min,Min+FVector2D(Face,Face));
+            LDBroadcastPaint::Block(P,P.Layer+1,Card,LDBroadcast::Raised);
+            if(UTexture2D* Icon=LDUIIcons::Find(LDHUD::ContentIconId(Local,Cards[Index].ToString())))
+            {P.PicturePolygon(P.Layer+2,{Card.Min,FVector2D(Card.Max.X,Card.Min.Y),Card.Max,FVector2D(Card.Min.X,Card.Max.Y)},Card,Icon);}
+            LDBroadcastPaint::Frame(P,P.Layer+3,Card,LDBroadcast::Gold.CopyWithNewOpacity(.55f),1.5f);
+            // The bolt from the last face: a short zigzag in gold across the gap.
+            if(Index>0)
+            {
+                const FVector2D From(Prev.X,Card.GetCenter().Y),To(Card.Min.X,Card.GetCenter().Y);
+                const float Mid=float(From.X+To.X)*.5f;
+                P.Stroke(P.Layer+3,{From,FVector2D(Mid-1.f,From.Y-6.f),FVector2D(Mid+1.f,From.Y+6.f),To},LDBroadcast::Gold,2.f);
+            }
+            Prev=FVector2D(Card.Max.X,Card.Min.Y);
+        }
+        if(Cards.Num()>Drawn)
+        {LDBroadcastPaint::Text(P,P.Layer+1,FString::Printf(TEXT("+%d"),Cards.Num()-Drawn),LDBroadcastPaint::LabelFont(14.f,true,1.f),FVector2D(Cell.Max.X-8.f,Top+8.f),LDBroadcast::Grey,FVector2D(1.,.5));}
+    }
+    // The build's name, an italic gold stamp over the lanes' top right.
+    const FSlateFontInfo NameFont=LDBroadcastPaint::LabelFont(18.f,true,1.f);
+    const FGeometry Leaning=P.Geometry.MakeChild(FVector2f(Size),FSlateLayoutTransform(),
+        FWidgetTransform(FVector2D::ZeroVector,FVector2D(1.,1.),FVector2D(-12.,0.),0.f).ToSlateRenderTransform(),FVector2f(1.f,.1f));
+    const LDUIPaint::FContext Lean(P.Elements,P.Layer,Leaning,P.Opacity);
+    LDBroadcastPaint::Text(Lean,P.Layer+4,TEXT("★ ")+ShownPin.Name,NameFont,FVector2D(Size.X-6.,12.),LDBroadcast::Gold,FVector2D(1.,.5));
+    // 钉为下局路标: the seal drops onto the strip's right end (Arrive), sweeps once and fades.
+    const double Age=PinnedAt<0.?-1.:FPlatformTime::Seconds()-PinnedAt;
+    const float Stamp=PinStampScale(Age);
+    if(Stamp>0.f)
+    {
+        const float Fade=1.f-LDTween::Progress(Age-(StampStay-.4),.4,LDTween::ECurve::EaseOut);
+        const FVector2D Center(Size.X-70.,Size.Y*.6);
+        const FVector2D Half=FVector2D(58.,22.)*Stamp;
+        const FBox2D Seal(Center-Half,Center+Half);
+        const LDUIPaint::FContext Faded=P.WithOpacity(Fade);
+        LDBroadcastPaint::Block(Faded,P.Layer+5,Seal,LDBroadcast::Gold.CopyWithNewOpacity(.92f));
+        LDBroadcastPaint::Frame(Faded,P.Layer+6,Seal,LDBroadcast::Ink,2.f);
+        LDBroadcastPaint::Text(Faded,P.Layer+7,TEXT("已钉路标"),LDBroadcastPaint::LabelFont(20.f*Stamp,true,1.f),Center,LDBroadcast::Ink,FVector2D(.5,.5));
+        LDFx::Burst(Faded,P.Layer+5,Seal,LDBroadcast::Gold,Age-StampLand,1.3f);
+        LDFx::Sheen(Faded,P.Layer+7,Seal,Age-StampLand,LDBroadcast::White.CopyWithNewOpacity(.6f));
+    }
 }

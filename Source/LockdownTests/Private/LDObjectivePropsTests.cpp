@@ -169,4 +169,37 @@ bool FLDObjectivePropsReadsTest::RunTest(const FString&)
     bGood &= TestTrue(TEXT("An idle read glows nothing"), LDObjectiveProps::ReadGlow(ERead::Idle, 1., FLinearColor::White).Equals(FLinearColor::Black));
     return bGood;
 }
+// A1/A3: the gate's match-point breath and kill-push burst, and the carried item's jostle.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDObjectivePropsShowcaseTest, "Lockdown.Rules.ObjectiveProps.Showcase",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDObjectivePropsShowcaseTest::RunTest(const FString&)
+{
+    using LDObjectiveProps::ERead;
+    const auto Sum = [](const FLinearColor& C) { return C.R + C.G + C.B; };
+    TestTrue(TEXT("An idle gate without a match point stays dark"), LDObjectiveProps::GateGlow(ERead::Idle, 1., false, -1.).Equals(FLinearColor::Black));
+    TestTrue(TEXT("An idle gate at match point throbs"), Sum(LDObjectiveProps::GateGlow(ERead::Idle, 1., true, -1.)) > 0.f);
+    TestTrue(TEXT("A pushed read bursts brighter"), Sum(LDObjectiveProps::GateGlow(ERead::Running, 1., false, 0.)) > Sum(LDObjectiveProps::GateGlow(ERead::Running, 1., false, -1.)));
+    TestTrue(TEXT("and the burst is gone after its time"), LDObjectiveProps::GateGlow(ERead::Running, 1., false, LDObjectiveProps::GateBurstSeconds)
+        .Equals(LDObjectiveProps::GateGlow(ERead::Running, 1., false, -1.)));
+    TestTrue(TEXT("A due pulled forward by a kill is a push"), LDObjectiveProps::IsReadPushed(10000, 9200));
+    TestFalse(TEXT("Clock jitter is no push"), LDObjectiveProps::IsReadPushed(10000, 9900));
+    TestFalse(TEXT("A first sight is no push"), LDObjectiveProps::IsReadPushed(0, 9200));
+    TestFalse(TEXT("A later due is no push"), LDObjectiveProps::IsReadPushed(9200, 10000));
+
+    const LDObjectiveProps::FCarryJostle Still = LDObjectiveProps::CarryJostle(1.3, 0., false, -1.);
+    TestTrue(TEXT("A still carrier's item does not move"), Still.ZCm == 0. && Still.PitchDeg == 0. && Still.RollDeg == 0.);
+    double MaxZ = 0.;
+    for (int32 Step = 0; Step < 200; ++Step)
+    {
+        const double Z = LDObjectiveProps::CarryJostle(Step * .01, 600., false, -1.).ZCm;
+        TestTrue(TEXT("The stride bounce stays within its height"), Z >= 0. && Z <= LDObjectiveProps::CarryBounceCm + 1e-6);
+        MaxZ = FMath::Max(MaxZ, Z);
+    }
+    TestTrue(TEXT("A running carrier's item bounces"), MaxZ > 1.);
+    TestTrue(TEXT("A pickpocket jolt tilts it"), FMath::Abs(LDObjectiveProps::CarryJostle(1., 0., false, 0.).RollDeg) > 10.);
+    TestEqual(TEXT("and the jolt fades out"), LDObjectiveProps::CarryJostle(1., 0., false, LDObjectiveProps::CarryJoltSeconds).RollDeg, 0.);
+    const FLinearColor Hot = LDObjectiveProps::CarriedGlow(.0, true);
+    TestTrue(TEXT("An overheated emblem glows red"), Hot.R > Hot.G * 2.f && Hot.R > 0.f);
+    return true;
+}
 #endif

@@ -895,4 +895,20 @@ bool FLDTetherTapeTilingTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDashLeanEchoTest, "Lockdown.Rules.DemoBodyMotion.DashLeanEchoes",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDashLeanEchoTest::RunTest(const FString& Parameters)
+{
+    TestTrue(TEXT("A body at rest does not lean"), LDBodyMotion::DashLean(false, 9000.f).IsNearlyZero());
+    const FRotator Straight = LDBodyMotion::DashLean(true, 0.f), Hard = LDBodyMotion::DashLean(true, 1.e6f), Left = LDBodyMotion::DashLean(true, -2000.f);
+    TestTrue(TEXT("A dash leans forward into the run"), Straight.Pitch == LDBodyMotion::DashPitchDeg && Straight.Roll == 0.f);
+    TestTrue(TEXT("and banks at most its roll into a turn, to the turn's side"), Hard.Roll == LDBodyMotion::DashRollDeg && Left.Roll < 0.f && Left.Roll > -LDBodyMotion::DashRollDeg);
+    TestEqual(TEXT("No echo before the first beat"), LDBodyMotion::DashEchoesDue(.02f, 0), 0);
+    TestEqual(TEXT("The first echo at 35 ms"), LDBodyMotion::DashEchoesDue(.04f, 0), 1);
+    TestEqual(TEXT("Both by 95 ms"), LDBodyMotion::DashEchoesDue(.1f, 0), 2);
+    TestEqual(TEXT("An echo already left is not left again"), LDBodyMotion::DashEchoesDue(.1f, 1), 1);
+    TestEqual(TEXT("Never more than two"), LDBodyMotion::DashEchoesDue(5.f, 2), 0);
+    return true;
+}
+
 #endif

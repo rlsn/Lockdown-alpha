@@ -486,6 +486,7 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
             : Zone.bDamage ? ELDObservedProjectileLook::AreaMagic
             : ELDObservedProjectileLook::AreaPlain;
         Fact.RadiusCm=float(Zone.RadiusCm);
+        Fact.bRecipe=Zone.bRecipe && LDObservation::IsRecipeAreaLook(Fact.Look);
         Fact.WarningRemainingMs=FirstPulseAtMs>NowMs
             ? uint32(FMath::Min<int64>(FirstPulseAtMs-NowMs,MAX_uint32)) : 0;
     }

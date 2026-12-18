@@ -651,4 +651,24 @@ bool FLDWorldLabelsEdgeSpreadTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Too many marks share the turn evenly"),Closest>=2.f*UE_PI/40.f-1e-3f);
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsStreetLifeTest,"Lockdown.Rules.WorldLabels.StreetLife",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDWorldLabelsStreetLifeTest::RunTest(const FString& Parameters)
+{
+    // B3: the peddler greets once on the step in, and again only after the own body stepped well away.
+    bool bNear=false;
+    TestFalse(TEXT("Far off: no greeting"),LDWorldLabels::GreetPeddler(bNear,900.));
+    TestTrue(TEXT("Stepping in greets"),LDWorldLabels::GreetPeddler(bNear,LDWorldLabels::PeddlerGreetCm-1.)&&bNear);
+    TestFalse(TEXT("Staying near greets no more"),LDWorldLabels::GreetPeddler(bNear,100.));
+    TestFalse(TEXT("Lingering at the edge neither leaves nor greets"),LDWorldLabels::GreetPeddler(bNear,LDWorldLabels::PeddlerLeaveCm-1.)
+        ||LDWorldLabels::GreetPeddler(bNear,LDWorldLabels::PeddlerGreetCm-1.));
+    TestFalse(TEXT("Stepping away leaves"),LDWorldLabels::GreetPeddler(bNear,LDWorldLabels::PeddlerLeaveCm+1.)||bNear);
+    TestTrue(TEXT("and stepping back greets again"),LDWorldLabels::GreetPeddler(bNear,200.));
+    TestTrue(TEXT("The name pops, then rests"),LDWorldLabels::PeddlerGreetScale(.14)>1.2f&&LDWorldLabels::PeddlerGreetScale(1.)==1.f
+        &&LDWorldLabels::PeddlerGreetScale(-1.)==1.f);
+    // The Boss's ring swells and fades once a period.
+    const FVector2f Start=LDWorldLabels::BossPulse(0.),Late=LDWorldLabels::BossPulse(LDWorldLabels::BossPulseSeconds*.9);
+    TestTrue(TEXT("A pulse starts tight and bright"),Start.X==0.f&&Start.Y>Late.Y&&Late.X>.85f);
+    TestTrue(TEXT("and repeats"),LDWorldLabels::BossPulse(LDWorldLabels::BossPulseSeconds*1.5).Equals(LDWorldLabels::BossPulse(LDWorldLabels::BossPulseSeconds*.5),1e-4f));
+    return true;
+}
 #endif

@@ -4,8 +4,11 @@
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDTween.h"
+#include "UI/LDUIIcons.h"
 #include "UI/LDUIInks.h"
 #include "UI/LDUIPaint.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Slate/WidgetTransform.h"
 
 namespace
 {
@@ -128,6 +131,72 @@ void LDRecapChain::PaintAttackers(const LDUIPaint::FContext& P,TConstArrayView<L
         }
         Top+=RecapRowH*S;
     }
+    // B4: the hovered row's callout (its composition's recipe and cards, each card's picture before its name). A fatal row
+    // without one of its own shows the composition row's.
+    if(!FSlateApplication::IsInitialized()){return;}
+    const FVector2D Cursor=P.Geometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
+    if(Cursor.X<0.||Cursor.X>W){return;}
+    const int32 Hovered=AttackerRowAt(Cursor.Y,Rows.Num(),Scale);
+    const int32 Shown=CalloutRowOf(Rows,Hovered);
+    if(Shown==INDEX_NONE){return;}
+    const LDHUD::FDeathAttackerRow& Composed=Rows[Shown];
+    const FString Title=FString(TEXT("★ "))+(Composed.CalloutRecipe.IsEmpty()?FString(TEXT("未成配方 · "))+Composed.CalloutSkill:Composed.CalloutRecipe);
+    const FSlateFontInfo TitleFontB=LDBroadcastPaint::LabelFont(17.f,true,Scale);
+    const FSlateFontInfo CardFont=LDBroadcastPaint::LabelFont(RecapTagPx,false,Scale);
+    const FVector2D TitleSize=LDBroadcastPaint::Measure(Title,TitleFontB);
+    const double Icon=22.*S,Gap=4.*S,Spacing=12.*S;
+    double CardsW=0.;
+    for(int32 Index=0;Index<Composed.CalloutCards.Num();++Index)
+    {
+        UTexture2D* Picture=Composed.CalloutIcons.IsValidIndex(Index)&&!Composed.CalloutIcons[Index].IsEmpty()?LDUIIcons::Find(Composed.CalloutIcons[Index]):nullptr;
+        CardsW+=(Index>0?Spacing:0.)+(Picture?Icon+Gap:0.)+LDBroadcastPaint::Measure(Composed.CalloutCards[Index],CardFont).X;
+    }
+    const double CardsH=Composed.CalloutCards.IsEmpty()?0.:FMath::Max(Icon,LDBroadcastPaint::Measure(TEXT("牌"),CardFont).Y);
+    const double PadX=12.*S,PadY=6.*S,BoxW=FMath::Max(TitleSize.X,CardsW)+2.*PadX,BoxH=TitleSize.Y+CardsH+3.*PadY;
+    const double RowTop=(RecapTitleH+Hovered*RecapRowH)*S;
+    const FVector2D Min(FMath::Clamp(Cursor.X+14.*S,0.,FMath::Max(0.,W-BoxW)),FMath::Max(0.,RowTop-BoxH-4.*S));
+    const FBox2D Box(Min,Min+FVector2D(BoxW,BoxH));
+    const int32 Top2=Layer+20;
+    LDBroadcastPaint::FillSlab(P,Top2,Box,LDBroadcast::Ink.CopyWithNewOpacity(.92f));
+    LDBroadcastPaint::Frame(P,Top2+1,Box,LDBroadcast::Gold,2.f);
+    // The recipe name leans like the build's 配方 plates.
+    const FVector2D TitleAt=Min+FVector2D(PadX,PadY);
+    const FVector2f LocalSize(P.Geometry.GetLocalSize());
+    const FVector2f Pivot(float((TitleAt.X+TitleSize.X*.5)/FMath::Max(1.f,LocalSize.X)),float((TitleAt.Y+TitleSize.Y*.5)/FMath::Max(1.f,LocalSize.Y)));
+    const FGeometry Leaned=P.Geometry.MakeChild(LocalSize,FSlateLayoutTransform(),
+        FWidgetTransform(FVector2D::ZeroVector,FVector2D(1.,1.),FVector2D(-12.,0.),0.f).ToSlateRenderTransform(),Pivot);
+    const LDUIPaint::FContext Lean(P.Elements,P.Layer,Leaned,P.Opacity);
+    LDBroadcastPaint::Text(Lean,Top2+2,Title,TitleFontB,TitleAt,Composed.CalloutRecipe.IsEmpty()?LDHUDStyle::TextSecondary:LDBroadcast::Gold,FVector2D::ZeroVector);
+    double X=TitleAt.X;
+    const double MidY=TitleAt.Y+TitleSize.Y+PadY+CardsH*.5;
+    for(int32 Index=0;Index<Composed.CalloutCards.Num();++Index)
+    {
+        if(Index>0){X+=Spacing;}
+        if(UTexture2D* Picture=Composed.CalloutIcons.IsValidIndex(Index)&&!Composed.CalloutIcons[Index].IsEmpty()?LDUIIcons::Find(Composed.CalloutIcons[Index]):nullptr)
+        {
+            const FBox2D Frame(FVector2D(X,MidY-Icon*.5),FVector2D(X+Icon,MidY+Icon*.5));
+            P.PicturePolygon(Top2+2,{Frame.Min,FVector2D(Frame.Max.X,Frame.Min.Y),Frame.Max,FVector2D(Frame.Min.X,Frame.Max.Y)},Frame,Picture);
+            X+=Icon+Gap;
+        }
+        LDBroadcastPaint::Text(P,Top2+2,Composed.CalloutCards[Index],CardFont,FVector2D(X,MidY),LDHUDStyle::UIText,FVector2D(0.,.5));
+        X+=LDBroadcastPaint::Measure(Composed.CalloutCards[Index],CardFont).X;
+    }
+}
+
+int32 LDRecapChain::CalloutRowOf(TConstArrayView<LDHUD::FDeathAttackerRow> Rows,int32 Hovered)
+{
+    if(!Rows.IsValidIndex(Hovered)){return INDEX_NONE;}
+    if(Rows[Hovered].bCallout){return Hovered;}
+    if(!Rows[Hovered].bFatal){return INDEX_NONE;}
+    return Rows.IndexOfByPredicate([](const LDHUD::FDeathAttackerRow& Row){return Row.bComposition&&Row.bCallout;});
+}
+int32 LDRecapChain::AttackerRowAt(double Y,int32 Rows,float Scale)
+{
+    const double S=FMath::Max(Scale,.5f);
+    const double Local=Y/S-RecapTitleH;
+    if(Rows<=0||Local<0.){return INDEX_NONE;}
+    const int32 Row=FMath::FloorToInt32(Local/RecapRowH);
+    return Row<Rows?Row:INDEX_NONE;
 }
 
 void LDRecapChain::PaintControlSources(const LDUIPaint::FContext& P,TConstArrayView<LDHUD::FDeathControlSource> Sources,float Scale)

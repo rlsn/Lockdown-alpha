@@ -23,6 +23,8 @@
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameState.h"
 #include "Engine/Engine.h"
+#include "EngineUtils.h"
+#include "UI/LDHUD.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Framework/LDPlayerController.h"
@@ -330,6 +332,7 @@ bool ULDHumanoidVisualComponent::ReadGroundWindup(FGroundWindup& Out) const
     Out.Forward = GetOwner()->GetActorForwardVector().GetSafeNormal2D();
     Out.Cast = bCast ? ShownCast : FLDObservedCastView();
     Out.Progress = Age / ActionImpactSeconds;
+    Out.WindupSeconds = ActionImpactSeconds;
     Out.ComboStep = bAttack ? FMath::Clamp<uint8>(ComboStep, 1, 3) : 0;
     Out.bCommit = bCast && bCommitTell;
     return true;
@@ -364,11 +367,12 @@ void ULDHumanoidVisualComponent::HideCarried()
     if (IsValid(CarriedProp)) { CarriedProp->SetHiddenInGame(true); }
 }
 
-void ULDHumanoidVisualComponent::UpdateCarried()
+void ULDHumanoidVisualComponent::UpdateCarried(float Speed, float EffectScale)
 {
     using LDObjectiveProps::ECarried;
     ECarried Item = ECarried::None;
-    bool bOwn = false, bPresented = false;
+    bool bOwn = false, bPresented = false, bOverheated = false;
+    FGuid Contender;
     const UWorld* World = GetWorld();
     const ALDPlayerController* PC = World && Art && !bCampBody ? Cast<ALDPlayerController>(World->GetFirstPlayerController()) : nullptr;
     const ALDGameState* State = PC ? World->GetGameState<ALDGameState>() : nullptr;
@@ -379,7 +383,6 @@ void ULDHumanoidVisualComponent::UpdateCarried()
     if (bAnyCarried)
     {
         const FLDOwnerState& Own = PC->OwnerState;
-        FGuid Contender;
         if (PC->GetPawn() && PC->GetPawn() == GetOwner())
         {
             bOwn = Own.Match != 0 && Own.Match == Public->Generation;
@@ -402,7 +405,11 @@ void ULDHumanoidVisualComponent::UpdateCarried()
                 break;
             }
         }
-        if (bOwn || bPresented) { Item = LDObjectiveProps::CarriedBy(*Public, Contender); }
+        if (bOwn || bPresented)
+        {
+            Item = LDObjectiveProps::CarriedBy(*Public, Contender);
+            for (const FLDEmblemView& Emblem : Public->Emblems) { bOverheated |= Emblem.Carrier == Contender && Emblem.Ping.bOverheated; }
+        }
     }
     const AActor* Owner = GetOwner();
     const bool bShown = FallAt < 0 && Owner && !Owner->IsHidden() && IsVisible() && !bHiddenInGame && Mesh && Mesh->IsVisible() && !Mesh->bHiddenInGame;
@@ -441,12 +448,29 @@ void ULDHumanoidVisualComponent::UpdateCarried()
         // Mounted for the base body in the pivot space and carried by the body mesh, so it follows the shown facing, lean and
         // growth (SetGrowPct scales the mesh about the feet).
         const FTransform Mount = LDObjectiveProps::BackMount(Item, CarriedMesh->GetBoundingBox(), HalfHeight, Art->HeightCm);
-        CarriedProp->SetRelativeTransform(Mount.GetRelativeTransform(Art->MeshTransform));
+        CarriedBase = Mount.GetRelativeTransform(Art->MeshTransform);
+        CarriedProp->SetRelativeTransform(CarriedBase);
         LDObjectiveProps::SetGlow(*CarriedProp, FLinearColor::Black);
     }
     if (!IsValid(CarriedProp) || !CarriedProp->GetStaticMesh()) { return; }
-    // The carried emblem keeps a softer breath of its gold; the box shows its own paint.
-    if (Item == ECarried::Emblem) { LDObjectiveProps::SetGlow(*CarriedProp, LDObjectiveProps::EmblemGlow(Clock) * .45f); }
+    // A3: a pickpocket stack the local owner lands on this carrier tilts the back item once and spits gold paint.
+    const int32 Stacks = PC && PC->CombatView.PickpocketTarget == Contender && Contender.IsValid() ? PC->CombatView.PickpocketStacks : 0;
+    if (Stacks > CarriedPickStacks)
+    {
+        CarriedJoltAt = Clock;
+        ULDImpactFxSubsystem* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
+        const LDHitVfx::FBurst Sparks = LDHitVfx::ImmuneSparksOf(EffectScale);
+        if (Impacts && !Sparks.IsEmpty() && CanShowImpact()) { Impacts->Kit(CarriedProp->GetComponentLocation(), Sparks, this); }
+    }
+    CarriedPickStacks = Stacks;
+    // A3: the stride bounce, the overheat shiver and the jolt ride on the mounted transform (presentation only).
+    const LDObjectiveProps::FCarryJostle Jostle = LDObjectiveProps::CarryJostle(Clock, Speed, bOverheated, CarriedJoltAt >= 0. ? Clock - CarriedJoltAt : -1.);
+    FTransform Jostled = CarriedBase;
+    Jostled.AddToTranslation(FVector(0., 0., Jostle.ZCm));
+    Jostled.SetRotation(FQuat(FRotator(Jostle.PitchDeg, 0., Jostle.RollDeg)) * CarriedBase.GetRotation());
+    CarriedProp->SetRelativeTransform(Jostled);
+    // The carried emblem keeps a softer breath of its gold, red hot while it overheats; the box shows its own paint.
+    if (Item == ECarried::Emblem) { LDObjectiveProps::SetGlow(*CarriedProp, LDObjectiveProps::CarriedGlow(Clock, bOverheated)); }
     CarriedProp->SetHiddenInGame(false);
 }
 
@@ -884,10 +908,60 @@ void ULDHumanoidVisualComponent::UpdateDash(const FVector& Velocity, bool bFalli
     if (!bDashing)
     {
         bDashing = true;
+        DashLaunchAt = Clock;
+        DashLaunchPlatform = FPlatformTime::Seconds();
+        DashEchoes = 0;
+        bDashSparked = false;
+        bDashRung = false;
         // Another body's dash sounds at its launch; the own dash sounds from its receipt (SelfDash).
         if (!bOwnBody) { LDAudioFeel::BodyCue(*this, false, ELDAudioCue::DashOther, Floor); }
         // The launch kicks a low ring of dust off the floor where the body stood.
         Impacts->PlayPack(LDSliceVfx::EPack::DustRing, Floor - FVector(0, 0, 6.f), .35f);
+    }
+    // S2: two launch echoes in the seat or element colour, only while the body is on screen (no fluid cost).
+    const float LaunchAge = float(Clock - DashLaunchAt);
+    if (const int32 Due = LDBodyMotion::DashEchoesDue(LaunchAge, DashEchoes); Due > 0)
+    {
+        DashEchoes += Due;
+        if (Mesh->WasRecentlyRendered(.1f))
+        {
+            LDHitVfx::FGhosts Echo = Ghosts;
+            Echo.bShow = true;
+            Echo.Seconds = LDBodyMotion::DashEchoFadeSeconds;
+            Echo.Glow = (AppliedIdentity.A > 0.f ? AppliedIdentity : Tint) * 1.2f * FMath::Clamp(EffectScale, .45f, 1.f);
+            Impacts->Ghost(*Mesh, Echo, *this);
+        }
+    }
+    // S2: a D that cut the own windup short bursts a white wind ring off the floor besides the cast snap overhead (the
+    // cancel is read off the own combat view, which may arrive a frame either side of the launch).
+    if (bOwnBody && !bDashRung && LaunchAge < .35f)
+    {
+        const ALDPlayerController* Local = GEngine ? Cast<ALDPlayerController>(GEngine->GetFirstLocalPlayerController(World)) : nullptr;
+        const ULDHUD* Hud = Local ? Local->HUDUI.Get() : nullptr;
+        if (Hud && Hud->OwnWindup().At >= 0. && FPlatformTime::Seconds() - Hud->OwnWindup().At < .35)
+        {
+            bDashRung = true;
+            const LDHitVfx::FBurst Wind = LDHitVfx::BurstOf(LDHitVfx::EBurst::Gust, FLinearColor::White, EffectScale);
+            if (!Wind.IsEmpty()) { Impacts->Kit(Floor, Wind, this); }
+        }
+    }
+    // S2: the own dash slipping through another body bursts gold sparks once (the lock it broke).
+    if (bOwnBody && !bDashSparked && LaunchAge < .5f)
+    {
+        const FVector Here = GetComponentLocation();
+        for (TActorIterator<APawn> It(World); It; ++It)
+        {
+            const APawn* Other = *It;
+            if (!Other || Other == GetOwner() || Other->IsHidden()) { continue; }
+            if (FVector::DistSquared2D(Other->GetActorLocation(), Here) < FMath::Square(45.f)
+                && FMath::Abs(Other->GetActorLocation().Z - Here.Z) < HalfHeight)
+            {
+                bDashSparked = true;
+                const LDHitVfx::FBurst Sparks = LDHitVfx::ImmuneSparksOf(EffectScale);
+                if (!Sparks.IsEmpty()) { Impacts->Kit(Here, Sparks, this); }
+                break;
+            }
+        }
     }
 }
 
@@ -1757,8 +1831,12 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
             * FRotator(0, FRotator::NormalizeAxis(VisualYaw - TargetYaw), 0).Quaternion();
         const FRotator PushLean = bKnockback && !bFalling && !bControlImmune
             ? LDBodyMotion::KnockbackLean(VisualFacing.Inverse().RotateVector(Velocity)) : FRotator::ZeroRotator;
-        LeanPitch = FMath::FInterpTo(LeanPitch, FMath::Clamp(LocalAcceleration.X / 8000.f, -1.f, 1.f) * 8.f + PushLean.Pitch, Delta, 7.f);
-        LeanRoll = FMath::FInterpTo(LeanRoll, FMath::Clamp(LocalAcceleration.Y / 8000.f, -1.f, 1.f) * 8.f + PushLean.Roll, Delta, 7.f);
+        // S2: a dash leans into the run and banks into its turns (presentation only).
+        const FRotator DashLean = LDBodyMotion::DashLean(bDashing && !bFalling && !bKnockback, float(LocalAcceleration.Y));
+        LeanPitch = FMath::FInterpTo(LeanPitch, FMath::Clamp(LocalAcceleration.X / 8000.f, -1.f, 1.f) * 8.f + PushLean.Pitch + DashLean.Pitch,
+            Delta, bDashing ? 14.f : 7.f);
+        LeanRoll = FMath::FInterpTo(LeanRoll, FMath::Clamp(LocalAcceleration.Y / 8000.f, -1.f, 1.f) * 8.f + PushLean.Roll + DashLean.Roll,
+            Delta, bDashing ? 14.f : 7.f);
         PreviousVelocity = Velocity;
     }
     // The strike's shape from above (LDActionMotion): presentation only, on the mesh and pivot; the capsule, facing and
@@ -1772,8 +1850,11 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
 
     // The whole body: a lunge or knock-back, the appear scale and the final sink, all about the feet.
     const FVector Feet(0, 0, -HalfHeight);
-    Pivot->SetRelativeLocation(Feet * (1.f - Life.Scale) + FVector(Shown.Lunge * Shape.LungeScale, Shape.SideCm, -Life.Sink));
-    Pivot->SetRelativeScale3D(FVector(FMath::Max(Life.Scale, .01f)));
+    // S1: a slam's squash and stretch scales about the feet too, so the feet stay planted while the body crouches and springs.
+    const FVector BodyScale = FVector(Shape.ScaleXY, Shape.ScaleXY, Shape.ScaleZ) * FMath::Max(Life.Scale, .01f);
+    Pivot->SetRelativeLocation(FVector(0, 0, -HalfHeight * (1.f - float(BodyScale.Z)))
+        + FVector(Shown.Lunge * Shape.LungeScale, Shape.SideCm, Shape.ZCm - Life.Sink));
+    Pivot->SetRelativeScale3D(BodyScale);
 
     // A rooted body stands even while a correction still moves it.
     const bool bRooted = (Cue & Rooted) != 0;
@@ -1785,7 +1866,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     UpdateRelease(EffectScale);
     UpdateDash(Velocity, bFalling, EffectScale);
     UpdateSound();
-    UpdateCarried();
+    UpdateCarried(float(Velocity.Size2D()), EffectScale);
 
     // The release spark follows the casting hand.
     const FTransform& Space = Pivot->GetComponentTransform();

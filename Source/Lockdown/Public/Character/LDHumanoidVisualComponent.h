@@ -139,10 +139,15 @@ public:
         FVector Feet, Forward;
         FLDObservedCastView Cast;
         float Progress = 0.f;
+        // The whole windup to the impact (the closing caliper shows on one of LDHudNext::CaliperMinSeconds or more).
+        float WindupSeconds = 0.f;
         uint8 ComboStep = 0;
         bool bCommit = false;
     };
     bool ReadGroundWindup(FGroundWindup& Out) const;
+    // The platform time (FPlatformTime::Seconds) this body's latest dash launched at; -1 before any. The HUD's perfect dodge
+    // watch takes a new value as the own dash.
+    double DashLaunchedAt() const { return DashLaunchPlatform; }
     // P4 A6: whether this shown body's unit holds a C-12 incoming lock on the local player's living body now: the local
     // relay's current frame (the same frame the world layer's ground ink reads) lists its handle (LDCastLook::LocksObserver).
     // False for the own body, without a current frame, or when this body is not the frame's presented unit.
@@ -223,7 +228,11 @@ private:
     uint8 CarriedShown = 0;
     const FLDArtCharacter* CarriedMountedFor = nullptr;
     float CarriedMountedHeight = 0.f;
-    void UpdateCarried();
+    // A3: Speed is the body's ground speed for the stride bounce.
+    void UpdateCarried(float Speed, float EffectScale);
+    FTransform CarriedBase = FTransform::Identity;
+    double CarriedJoltAt = -1;
+    int32 CarriedPickStacks = 0;
     void HideCarried();
     UPROPERTY() TObjectPtr<UNiagaraComponent> DashTrail;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ChargeEffect;
@@ -290,6 +299,10 @@ private:
     FLDObservedCastView ShownCast;
     bool bDashing = false;
     double LastGhostAt = -1;
+    // S2: the current dash's launch, its launch echoes left so far and whether it already sparked through a body.
+    double DashLaunchAt = -1, DashLaunchPlatform = -1;
+    int32 DashEchoes = 0;
+    bool bDashSparked = false, bDashRung = false;
     double ReactionOnset = -1, ReactionAtServerSec = -1;
     uint8 ShownReaction = 0, PendingReactionElement = 0;
     TArray<double> PendingMeltOnsets;

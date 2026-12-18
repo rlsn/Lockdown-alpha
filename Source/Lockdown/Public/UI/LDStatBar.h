@@ -78,6 +78,8 @@ public:
     ULDCommandButton* PlusButton(int32 Index) const;
     // Probes and tests: the stat icon cell at Index (its box), or null.
     const UWidget* CellBox(int32 Index) const;
+    // A6: the icon cell of the stat whose milestone index (ELDMilestoneStat order) is MilestoneIndex, or null (also while never built).
+    UWidget* MilestoneCell(int32 MilestoneIndex) const;
     void PinHover(int32 Index){Wake();PinnedHover=Index;}
     int32 HoverIndex() const {return HoveredIndex;}
     TFunction<uint64(const FLDBuildCommand&,ELDGrowthReason&)> SubmitBuild;

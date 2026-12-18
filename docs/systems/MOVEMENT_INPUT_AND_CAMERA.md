@@ -9,7 +9,10 @@
 阻塞面板开启期间抑制世界点击与施法，已接受的服务器移动订单继续执行，关闭时不重放期间的输入。
 
 - 快速施法的轻点 / 按住按槽独立跟踪（`QuickCastHolds`）；按住 Q/W/E 未松手时点右键（P1-B，用户批准）取消所有按住的槽，不论按了多久
-  （不足 0.18 s 的轻点也取消，松手不再放技能；`CancelQuickCastHolds`），技能格红闪一次并播放 `LDAudioFeel::AimCancel`（`UIClick` 升调降音量），且不吞掉这次右键移动。
+  （不足 0.10 s 的轻点也取消，松手不再放技能；`CancelQuickCastHolds`），技能格红闪一次并播放 `LDAudioFeel::AimCancel`（`UIClick` 升调降音量），且不吞掉这次右键移动。
+- **长按显圈**（S0，用户批准）：战斗中 Q/W/E 按下一律不发射（含自施 `Self` 技能；`D` 仍按下即冲）。《说到就到》回闪窗口内的冷却键不论技能怎么瞄（自施、地面、方向、锁定）都按下即冲回，不进按住、不画预览、不先挂瞄准（`LDOrderRules::SkillPressStep` / `BlinkRecastReady`）。
+  按住满 `QuickCastHoldPreviewSeconds`（0.10 s）显示范围——自施技能在脚下画 `AreaRadiusCm` 作用圈、手感火热甜区刻度；位移读该技能装牌后的编译结果（`LDHUD::CraftTerms` → `LDHudNext::SelfMoveOf`），正向牌朝指针、反向牌与后坐力背离指针，画箭头与落点。
+  按住期间点左键立即按松手同款规则（单位吸附、自施朝指针）施放并结束按住，随后松键不再重发；直接松键施放；右键、`S`、`Esc` 取消并播放 `AimCancel`。
 - 锁定技能在指针 `QuickCastSnapPx` 内没有单位时，改用 `ULDNavigationComponent::ReadRecentAttackTarget`：本条命最近一次攻击指令的目标（右键攻击即记；攻击移动由订单回执 `FLDOrderReceipt::Target` 带回本观察者句柄），仍可见才用；S 与新生命清除。
   都没有时本地不发请求，日志记 `LD_COMBAT_INPUT quick-cast-no-target`，改打时记 `quick-cast-recent-target`。
 - **空地吸附威胁优先级**（P1-B，`LDModelPicking::PickSnapCandidate`）：指针下有模型表面时永远取它（不排优先级）；只在空地按角度吸附（`NearVolume`，
@@ -39,7 +42,7 @@
   - 先贴岸再钳射程：钳到圆周的点由战斗按 `LDGroundLanding::Resolve` 沿施法线退回最近的可施放地面（海面、墙里落到岸边或墙根，与 P1-A
     沿脚点→点击方向的岸边锚点同一条线）；走近的精准布置技照常走 `Plan()`，点到界外时先走到岸边锚点。
   - 预览：锁射程时实心落点圈磁吸在射程圆周切点、射程圈上朝鼠标的 `OverreachArcDegrees`（30°）弧段加粗、从落点到鼠标拉虚线杆；
-    走近时落点圈跟到圈外鼠标处，改为琥珀虚线圈，并从脚下到落点画步行引导虚线；快速施法秒按（不足 0.18 s，没有显示预览）松手后，
+    走近时落点圈跟到圈外鼠标处，改为琥珀虚线圈，并从脚下到落点画步行引导虚线；快速施法秒按（不足 0.10 s，没有显示预览）松手后，
     落点闪 `TapImprintSeconds`（0.15 s）快印（`ALDPlayerController::ReadTapImprint`）。落点圈、圆周虚线杆、步行引导线、未钉住与钉住的墙线和快印
     都画在服务器真正落下的位置：`LDHUD::PreviewGroundLanding` 复用同一个 `LDGroundLanding::Resolve`（施法者权威脚点、射程、胶囊），岸边或崖边
     退回可站立地面并取那块地面的高度，不再悬在海面或半空（`ULDHUD::LegalLandingOf` 在脚点、瞄准点与射程都不变时复用上次结果）。

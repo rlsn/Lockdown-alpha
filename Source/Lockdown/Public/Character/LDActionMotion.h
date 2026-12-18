@@ -42,8 +42,15 @@ namespace LDActionMotion
         float YawDeg = 0.f;
         float SideCm = 0.f;
         float LungeScale = 1.f;
+        // S1 heavy slam squash & stretch, presentation only on the body pivot (never the capsule): cm raised, and the
+        // body's scale about its feet across (XY) and up (Z).
+        float ZCm = 0.f;
+        float ScaleXY = 1.f;
+        float ScaleZ = 1.f;
     };
     constexpr float SettleSeconds = .25f;
+    // The slam's landing squash holds from the impact for this long before it settles back.
+    constexpr float SlamLandSeconds = .14f;
     LOCKDOWN_API FShape ShapeOf(EFamily Family, float AgeSeconds, float ImpactSeconds);
     // A delivery with a motion of its own (clips retargeted onto the hooper by Scripts/ImportSkillAnimations.py): a QN_ clip
     // (Quaternius CC0, tracked) or an MX_ clip (Mixamo, local-only: a build without it keeps the family motion), its start, the strike frame the release is

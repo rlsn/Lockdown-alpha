@@ -210,7 +210,7 @@ public:
     // Input half: the menu or Settings, a child confirmation or text edit, or keys still held since a menu, focus or
     // mapping change. It blocks new world commands only; accepted orders keep moving and sending heartbeats (MOVEMENT_INPUT_AND_CAMERA input ownership).
     bool IsWorldInputSuppressed() const;
-    static constexpr double QuickCastHoldPreviewSeconds = 0.18;
+    static constexpr double QuickCastHoldPreviewSeconds = 0.10;
     // Hotkeys and HUD icons share this entry. Self sends now; Unit/Direction arm and wait for a
     // left-click confirmation; right click or Back cancels the armed entry without a world command.
     // A resolved press aim uses the same confirmation path without requiring a mouse viewport (owning input probes).

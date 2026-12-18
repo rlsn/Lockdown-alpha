@@ -167,6 +167,13 @@ private:
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> OrbGlow;
     // The break serial whose overload blast already played here.
     uint32 BlastShownSerial = 0;
+    // B1 presentation: a hit that does not break the prop rocks a collisionless copy of its mesh for a moment (the prop's
+    // own static mesh and its collision never move).
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shaker;
+    uint8 SeenHits = 0;
+    double WobbleAt = -1.;
+    void NoteHits();
+    void EndWobble();
     bool bForcedBreak = false;
     FGuid LastStruckBy;
     FGuid BreakerId;

@@ -357,6 +357,17 @@ bool FLDActionMotionFamiliesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Jab and cross wind and snap in opposite directions"),JabRelease.YawDeg<0&&CrossRelease.YawDeg>0&&JabWind.YawDeg>0&&CrossWind.YawDeg<0
         &&FMath::Abs(CrossRelease.YawDeg)>FMath::Abs(JabRelease.YawDeg)&&CrossRelease.SideCm>0&&JabRelease.SideCm==0);
     TestTrue(TEXT("The finisher drives in hardest"),LDActionMotion::ShapeOf(EFamily::Finisher,.18f,.18f).LungeScale>CrossRelease.LungeScale);
+    // S1: the slam crouches squashed through its load, springs up stretched to the release, lands squashed and settles.
+    {
+        const float I=.4f;
+        const LDActionMotion::FShape Load=LDActionMotion::ShapeOf(EFamily::HeavySlam,.5f*I,I),Spring=LDActionMotion::ShapeOf(EFamily::HeavySlam,I,I),
+            Land=LDActionMotion::ShapeOf(EFamily::HeavySlam,I+.1f,I),Rest=LDActionMotion::ShapeOf(EFamily::HeavySlam,I+LDActionMotion::SettleSeconds+.01f,I);
+        TestTrue(TEXT("The slam loads low and squashed"),Load.ZCm<0.f&&Load.ScaleZ<1.f&&Load.ScaleXY>1.f);
+        TestTrue(TEXT("and is up and stretched at the release"),FMath::IsNearlyEqual(Spring.ZCm,16.f)&&Spring.ScaleZ>1.f&&Spring.ScaleXY<1.f);
+        TestTrue(TEXT("It lands squashed wide"),Land.ScaleXY>1.f&&Land.ScaleZ<1.f&&FMath::IsNearlyZero(Land.ZCm,1.f));
+        TestTrue(TEXT("and rests after its settle"),Rest.ZCm==0.f&&Rest.ScaleXY==1.f&&Rest.ScaleZ==1.f);
+        TestTrue(TEXT("Other families never squash"),LDActionMotion::ShapeOf(EFamily::Jab,.18f,.18f).ScaleZ==1.f);
+    }
     // An instant cast still shows its gesture: the release lands on the impact and the follow-through plays at FollowRate;
     // a basic's windup (warp under MaxWarp) keeps its own scale.
     {

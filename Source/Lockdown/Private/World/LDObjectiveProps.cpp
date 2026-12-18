@@ -237,6 +237,52 @@ FLinearColor LDObjectiveProps::ReadGlow(ERead Read, double Seconds, const FLinea
     }
 }
 
+FLinearColor LDObjectiveProps::GateGlow(ERead Read, double Seconds, bool bMatchPoint, double FlashAge)
+{
+    const double Time = bMatchPoint ? Seconds * MatchPointBreathScale : Seconds;
+    FLinearColor Glow = ReadGlow(Read, Time, LDBroadcast::Gold);
+    if (bMatchPoint && Read == ERead::Idle) { Glow = LDBroadcast::Gold * (.4f + .9f * Pulse(Time, 1.2)); }
+    if (FlashAge >= 0. && FlashAge < GateBurstSeconds)
+    {
+        Glow += LDBroadcast::Gold * (6.f * float(1. - FlashAge / GateBurstSeconds));
+    }
+    return Glow;
+}
+
+bool LDObjectiveProps::IsReadPushed(int64 SeenDueAtMs, int64 DueAtMs)
+{
+    return SeenDueAtMs > 0 && DueAtMs > 0 && SeenDueAtMs - DueAtMs > GateBurstLeadMs;
+}
+
+LDObjectiveProps::FCarryJostle LDObjectiveProps::CarryJostle(double Seconds, double SpeedCmPerSec, bool bOverheated, double JoltAge)
+{
+    FCarryJostle Out;
+    const double Run = FMath::Clamp(SpeedCmPerSec / CarryRunCmPerSec, 0., 1.);
+    if (Run > 0.)
+    {
+        // Two bounces a stride; the stride quickens with speed (about 2.6 strides a second at a full run).
+        const double Stride = UE_DOUBLE_TWO_PI * (1.6 + 1.0 * Run) * Seconds;
+        Out.ZCm = CarryBounceCm * Run * FMath::Abs(FMath::Sin(Stride));
+        Out.PitchDeg = 3. * Run * FMath::Sin(Stride * 2.);
+    }
+    if (bOverheated)
+    {
+        Out.RollDeg += 1.6 * FMath::Sin(UE_DOUBLE_TWO_PI * 17. * Seconds);
+        Out.ZCm += .6 * FMath::Sin(UE_DOUBLE_TWO_PI * 23. * Seconds);
+    }
+    if (JoltAge >= 0. && JoltAge < CarryJoltSeconds)
+    {
+        const double Fade = 1. - JoltAge / CarryJoltSeconds;
+        Out.RollDeg += 18. * Fade * FMath::Cos(UE_DOUBLE_TWO_PI * 3. * JoltAge);
+    }
+    return Out;
+}
+
+FLinearColor LDObjectiveProps::CarriedGlow(double Seconds, bool bOverheated)
+{
+    return bOverheated ? LDBroadcast::LiveRed * (1.4f + 1.6f * Pulse(Seconds, 9.)) : EmblemGlow(Seconds) * .45f;
+}
+
 bool LDObjectiveProps::LockerOpened(const FLDLockerView& LastSeen, int64 FieldNowT)
 {
     return FieldNowT < LastSeen.ClosesAtT;

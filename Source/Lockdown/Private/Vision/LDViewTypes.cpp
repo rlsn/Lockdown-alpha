@@ -301,6 +301,12 @@ bool SerializeObservedProjectile(FArchive& Ar, UPackageMap* Map, FLDObservedProj
     Ar << Projectile.Heading << Look << Projectile.RadiusCm << Projectile.InnerRadiusCm << Projectile.AngleDegrees << Projectile.LengthCm
         << Projectile.WarningRemainingMs << Projectile.Elements << Projectile.Cue;
     if (Look == uint8(ELDObservedProjectileLook::SkillProjectile)) { Ar.SerializeBits(&Projectile.FlightVisual, 4); }
+    if (LDObservation::IsRecipeAreaLook(static_cast<ELDObservedProjectileLook>(Look)))
+    {
+        uint8 Recipe = Projectile.bRecipe ? 1 : 0;
+        Ar.SerializeBits(&Recipe, 1);
+        if (Ar.IsLoading()) { Projectile.bRecipe = Recipe != 0; }
+    }
     bool bFrom = true;
     if (Projectile.Cue != 0)
     {
@@ -556,6 +562,8 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
     if ((Projectile.FlightVisual & ~FlightVisualMask) != 0
         || (Projectile.FlightVisual != 0 && Projectile.Look != ELDObservedProjectileLook::SkillProjectile))
     { return FailObservation(Error, TEXT("Flight presentation flags require a visible directional skill.")); }
+    if (Projectile.bRecipe && !IsRecipeAreaLook(Projectile.Look))
+    { return FailObservation(Error, TEXT("A recipe mark requires a skill area.")); }
     if (!IsFiniteObservedPoint(Projectile.PositionCm)) { return FailObservation(Error, TEXT("An observed projectile position is outside the finite world range.")); }
     // A road, line warning, wall or tape lies along its length; a wall's blast (CreationBurst) along its line.
     if (!FMath::IsFinite(Projectile.LengthCm) || Projectile.LengthCm<0

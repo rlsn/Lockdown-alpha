@@ -15,6 +15,10 @@ namespace LDCameraMotion
     LOCKDOWN_API float KillPush(float AgeSeconds);
     // The arm length factor of a push (Share .04 = the picture 4% larger at the peak); exactly 1 at rest.
     LOCKDOWN_API float KillArmFactor(float AgeSeconds, float Share);
+    // A2 定局: while the decisive seal slams down (SealSeconds) the winner camera pushes in by SealShare on the kill's swing
+    // and settles back; exactly 1 outside it.
+    inline constexpr float SealShare = .12f;
+    LOCKDOWN_API float SealArmFactor(float AgeSeconds, float SealSeconds);
 
     // A heavy hit on the own body: it broke the shield, or took at least a tenth of the maximum health (shield included),
     // the share the death chart marks as heavy.

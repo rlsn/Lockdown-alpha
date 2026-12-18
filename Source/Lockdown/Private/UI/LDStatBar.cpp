@@ -1,4 +1,5 @@
 #include "UI/LDStatBar.h"
+#include "Combat/LDMilestones.h"
 #include "Core/LDLog.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDTerms.h"
@@ -273,6 +274,16 @@ const UWidget* ULDStatBar::Hovered(LDHUD::FActionDetailView& Out) const
     Out.Body=FString::Join(Lines,TEXT("\n"));
     if(Queue.Available()>0&&!Gate.bCanAllocate){Out.Body+=TEXT("\n\n现在不能加点：")+Gate.AllocateBlocked;}
     return Cell.Box;
+}
+
+UWidget* ULDStatBar::MilestoneCell(int32 MilestoneIndex) const
+{
+    for(const FCell& Cell:Cells)
+    {
+        ELDMilestoneStat Stat=ELDMilestoneStat::Count;
+        if(LDMilestones::StatOf(Cell.StatId.ToString(),Stat)&&int32(Stat)==MilestoneIndex){return Cell.Box;}
+    }
+    return nullptr;
 }
 
 void ULDStatBar::TellNoResult(const FString& Why) const
