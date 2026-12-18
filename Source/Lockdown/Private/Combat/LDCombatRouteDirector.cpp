@@ -690,9 +690,47 @@ bool ALDCombatDirector::BlinkSpot(const FLDBodyCombatState& Body, const FGuid& E
             { return Row.EffectId==EffectId && Row.SourceEntity==Body.Victim.EntityId; })) { continue; }
         Consider(FootOf(*Knocked),Knocked->GetCapsuleComponent()->GetScaledCapsuleRadius()+BlinkStandOffCm);
     }
+    // Every live body the release pushed stays an anchor for the window, long after its slide ended.
+    if (const FLDBodyCombatState::FBlinkBack* Row=Body.BlinkBacks.FindByPredicate([&EffectId](const FLDBodyCombatState::FBlinkBack& Each)
+        { return Each.EffectId==EffectId; }))
+    {
+        for (const FLDCombatBodyRef& Ref : Row->Knocked)
+        {
+            ALDCharacter* Knocked=nullptr;
+            const FLDBodyCombatState* Pushed=FindBody(Ref,&Knocked);
+            if (!Pushed || !Knocked || Pushed->bPendingDeath || Pushed==&Body) { continue; }
+            Consider(FootOf(*Knocked),Knocked->GetCapsuleComponent()->GetScaledCapsuleRadius()+BlinkStandOffCm);
+        }
+    }
     if (!Spot.IsSet()) { return false; }
     OutSpot=Spot.GetValue();
     return true;
+}
+
+void ALDCombatDirector::NoteBlinkAnchor(const FGuid& SourceEntity, const FGuid& EffectId, int64 AtMs, const FLDBodyCombatState* Knocked)
+{
+    if (!SourceEntity.IsValid() || !EffectId.IsValid()) { return; }
+    for (auto& Pair : Bodies)
+    {
+        FLDBodyCombatState& Caster=Pair.Value;
+        if (Caster.bPendingDeath || Caster.Victim.EntityId!=SourceEntity) { continue; }
+        FLDBodyCombatState::FBlinkBack* Row=Caster.BlinkBacks.FindByPredicate([&EffectId](const FLDBodyCombatState::FBlinkBack& Each)
+        { return Each.EffectId==EffectId; });
+        if (!Row) { return; }
+        if (Knocked && Knocked!=&Caster && !Knocked->bPendingDeath)
+        {
+            const FLDCombatBodyRef Ref{Knocked->Victim,Knocked->Identity};
+            if (Ref.IsValid()) { Row->Knocked.AddUnique(Ref); }
+        }
+        const int64 Until=AtMs+Row->WindowMs;
+        if (Until>Row->UntilMs)
+        {
+            Row->UntilMs=Until;
+            ++Caster.StateRevision;
+            MarkViewChanged(Caster.Victim.EntityId);
+        }
+        return;
+    }
 }
 
 int64 ALDCombatDirector::BlinkUntilMs(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const

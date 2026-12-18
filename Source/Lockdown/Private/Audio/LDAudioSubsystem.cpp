@@ -71,7 +71,13 @@ void ULDAudioSubsystem::Initialize(FSubsystemCollectionBase& Collection)
             LastSkillTake.Init(INDEX_NONE, SkillTakes.Num());
             LastSkillHitTake.Init(INDEX_NONE, SkillHitTakes.Num());
             MusicSounds.Reset();
-            for (USoundWave* Sound : Resolved.Music) { MusicSounds.Add(Sound); }
+            // Every phase's track keeps its first chunk resident: a change of phase (rest, field, showdown, results, menu)
+            // otherwise loads it on the frame its music starts.
+            for (USoundWave* Sound : Resolved.Music)
+            {
+                MusicSounds.Add(Sound);
+                if (Sound) { Sound->RetainCompressedAudio(); }
+            }
             for (int32 Bus = 0; Bus < LDAudio::BusCount; ++Bus) { BusClasses[Bus] = Resolved.Buses[Bus]; }
         }
     }
@@ -103,6 +109,7 @@ void ULDAudioSubsystem::Deinitialize()
 {
     FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(WorldHandle);
     StopMusic();
+    for (USoundWave* Sound : MusicSounds) { if (Sound) { Sound->ReleaseCompressedAudio(); } }
     if (bMixPushed && Catalog)
     {
         if (FAudioDeviceManager* Manager = FAudioDeviceManager::Get())

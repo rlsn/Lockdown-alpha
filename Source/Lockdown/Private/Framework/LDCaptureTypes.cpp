@@ -65,6 +65,14 @@ bool LDCapture::HotspotSmokeLive(const FLDPublicMatchView& View, int64 ServerNow
     return FieldNow >= Rotation.SmokeFromT && FieldNow < Rotation.SmokeUntilT;
 }
 
+bool LDCapture::HotspotRingLive(const FLDPublicMatchView& View, int64 ServerNowMs)
+{
+    const FLDCampActivationView& Rotation = View.CampActivation;
+    if (!Rotation.bPlanned || Rotation.Hotspots.IsEmpty() || !(Rotation.HotRadiusCm > 0.f) || View.Showdown.bStarted
+        || View.Timeline.Stage != ELDMatchStage::Field || Rotation.SmokeUntilT <= Rotation.SmokeFromT) { return false; }
+    return LDMatchTimeline::FieldNowFromView(View.Timeline, ServerNowMs) >= Rotation.SmokeFromT;
+}
+
 bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString& Error)
 {
     if (!View.Generation || !View.PublicRevision || !LDMatchLifecycle::IsKnownPhase(View.Phase)

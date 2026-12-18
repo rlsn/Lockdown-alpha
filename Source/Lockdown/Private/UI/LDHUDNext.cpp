@@ -78,12 +78,13 @@ float LDHudNext::StreakPitch(int32 Count)
 {
     return float(FMath::Min(2.,FMath::Pow(2.,double(FMath::Max(Count,1)-1)*3./12.)));
 }
-LDHudNext::FKillPay LDHudNext::FinalKillPay(const FLDDemoContentParameters& Parameters)
+LDHudNext::FKillPay LDHudNext::FinalKillPay(const FLDDemoContentParameters& Parameters,bool bMaxLevel)
 {
     FKillPay Pay;
     if(Parameters.ShowdownKillHealMaxHPBp>0){Pay.Heal=NextFigure(Parameters.ShowdownKillHealMaxHPBp)+TEXT("%");}
     if(Parameters.ShowdownKillMomentumP2>0){Pay.Momentum=TEXT("+")+NextFigure(Parameters.ShowdownKillMomentumP2);}
-    if(Parameters.ShowdownKillPoints>0){Pay.Points=FString::Printf(TEXT("+%lld"),Parameters.ShowdownKillPoints);}
+    if(bMaxLevel){if(Parameters.ShowdownKillPoints>0){Pay.Points=FString::Printf(TEXT("+%lld"),Parameters.ShowdownKillPoints);}}
+    else{Pay.XP=TEXT("+");}
     return Pay;
 }
 
@@ -267,7 +268,7 @@ bool LDHudNext::FDashCancelWatch::Observe(const FLDCombatOwnerView& View,double 
     const FLDCombatEntryView* Dash=EntryOf(ELDCombatEntry::Dash);
     bool bCancelled=false;
     if(bSameLife&&View.bHasBody&&NextIsSkill(Was.Winding)&&View.ActionToken!=Was.Token&&View.AsOfMs<Was.ReleaseMs&&Dash
-        &&(Dash->ReadyAtMs>Was.DashReadyMs||Dash->SplitLeft!=Was.SplitLeft
+        &&(Dash->ReadyAtMs>Was.DashReadyMs
             ||(View.ActionEntry==ELDCombatEntry::Dash&&View.ActionPhase==ELDCombatPhase::Accepted)))
     {
         bCancelled=true;
@@ -277,7 +278,7 @@ bool LDHudNext::FDashCancelWatch::Observe(const FLDCombatOwnerView& View,double 
         Share=Was.ReleaseMs>Was.StartedMs?float(FMath::Clamp(double(View.AsOfMs-Was.StartedMs)/double(Was.ReleaseMs-Was.StartedMs),0.,1.)):1.f;
     }
     Last.Generation=View.Generation;Last.Life=View.Life;Last.Revision=View.Revision;Last.bKnown=true;
-    Last.DashReadyMs=Dash?Dash->ReadyAtMs:0;Last.SplitLeft=Dash?Dash->SplitLeft:uint8(0);
+    Last.DashReadyMs=Dash?Dash->ReadyAtMs:0;
     const bool bWinding=View.bHasBody&&NextIsSkill(View.ActionEntry)&&View.ActionPhase==ELDCombatPhase::Accepted&&View.ActionReleaseAtMs>View.AsOfMs;
     if(!bWinding){Last.Winding=ELDCombatEntry::None;Last.Token=View.ActionToken;Last.StartedMs=Last.ReleaseMs=0;}
     else if(Last.Winding!=View.ActionEntry||Last.Token!=View.ActionToken)

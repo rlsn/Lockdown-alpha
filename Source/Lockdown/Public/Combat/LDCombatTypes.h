@@ -511,14 +511,11 @@ struct FLDCombatEntryView
     UPROPERTY() int64 CooldownMs=0;                  // duration last issued on this track, for the UI ratio
     // 分期: the part of CooldownMs the last release added for its momentum shortfall (0 = none).
     UPROPERTY() int64 InstallmentMs=0;
-    // Skill charges (LDCombatSourceRules::SkillCharges); the ready ones follow from ReadyAtMs and CooldownMs at any instant
+    // Skill charges (LDCombatSourceRules::SkillCharges, and D05's dash charges on D or a dashing skill); the ready ones follow from ReadyAtMs and CooldownMs at any instant
     // (LDCombatSourceRules::ChargesReady).
     UPROPERTY() uint8 Charges=1;
     // blink_back: until this authority time the cooling key dashes back to the release's creation (free); 0 = no window.
     UPROPERTY() int64 BlinkUntilMs=0;
-    // D05 on the innate dash: the free later segments still open and until when (0 = none); D is ready for them meanwhile.
-    UPROPERTY() uint8 SplitLeft=0;
-    UPROPERTY() int64 SplitUntilMs=0;
     // 脑子转得快 (Phase 2E): until this authority time this learned skill's next release takes the quick-wit momentum cut
     // (another skill's hit armed it); 0 = none. The action bar's cyan arcs.
     UPROPERTY() int64 QuickWitUntilMs=0;

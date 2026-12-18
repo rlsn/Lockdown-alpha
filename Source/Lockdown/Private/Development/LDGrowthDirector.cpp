@@ -363,23 +363,50 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
 
     if (M->GetTimeline().GetStage() == ELDMatchStage::FinalField)
     {
-        // The final field gives no XP and no assist; a contender kill pays the killer SHOWDOWN.KillPoints attribute points
-        // (never the field's per-segment kill points: the share has no PvPKillSegment), then heals him and gives momentum.
-        const int64 ShowdownPoints = bContenderVictim ? Content->Get().Parameters.ShowdownKillPoints : 0;
-        if (ShowdownPoints > 0)
+        // The final field pays a contender kill to everyone who took part in it: the killer and every assister below the top
+        // level take their REWARD.AssistXPRatio XP share (with the catch-up XP), so they still level in the final; one at the
+        // top level takes attribute points instead, SHOWDOWN.KillPoints for the killer and REWARD.AssistPoints for an
+        // assister (never the field's per-segment kill points: the share has no PvPKillSegment). The killer then heals and
+        // gains momentum. A monster kill pays nothing here.
+        int64 ShowdownPoints = 0;
+        bool bPaid = false;
+        if (bContenderVictim)
         {
-            TArray<FRewardShare> FinalShares;
-            FRewardShare& KillShare = FinalShares.AddDefaulted_GetRef();
-            KillShare.Recipient = Recipient;
-            KillShare.BonusStatPoints = ShowdownPoints;
-            KillShare.bShowdownKill = true;
-            ELDGrowthReason FinalReason = ELDGrowthReason::None;
-            const ELDRewardOutcome FinalOutcome = CommitRewardShares(FinalShares, TEXT("death"), Permit, Receipt, FinalReason,
-                FString::Printf(TEXT("victim=%s victim_life=%u victim_kind=contender showdown_points=%lld"),
-                    *LDLog::Id(Death.Key.Victim.EntityId), Death.Key.Victim.Life, ShowdownPoints));
-            if (FinalOutcome != ELDRewardOutcome::Granted)
+            const auto& P = Content->Get().Parameters;
+            FLDAssistRewardShares FinalSplit;
+            if (!LDAssist::ContenderKillShares(Amounts.XP, Death.Assisters.Num(), P.AssistXPRatioBp, FinalSplit))
             {
-                return Finish(FinalOutcome, FinalReason);
+                return Finish(ELDRewardOutcome::PermanentlyRejected, ELDGrowthReason::ArithmeticOverflow);
+            }
+            const uint8 MaxLevel = uint8(Content->Get().Progression.MaxLevel);
+            TArray<FRewardShare> FinalShares;
+            const auto AddShare = [&](const FGuid& Who, int64 XP, int64 TopPoints)
+            {
+                const FLDGrowthBuild* Build = M->Development->FindBuild(Who);
+                FRewardShare& Share = FinalShares.AddDefaulted_GetRef();
+                Share.Recipient = Who;
+                Share.bShowdownKill = true;
+                if (Build && Build->Level >= MaxLevel) { Share.BonusStatPoints = FMath::Max<int64>(TopPoints, 0); }
+                else
+                {
+                    Share.Amounts.XP = FMath::Max<int64>(XP, 0);
+                    Share.bCatchup = true;
+                }
+                bPaid |= Share.BonusStatPoints > 0 || Share.Amounts.XP > 0;
+                return Share.BonusStatPoints;
+            };
+            ShowdownPoints = AddShare(Recipient, FinalSplit.KillerXP, P.ShowdownKillPoints);
+            for (const FGuid& Assister : Death.Assisters) { AddShare(Assister, FinalSplit.AssisterXP, P.AssistPoints); }
+            if (bPaid)
+            {
+                ELDGrowthReason FinalReason = ELDGrowthReason::None;
+                const ELDRewardOutcome FinalOutcome = CommitRewardShares(FinalShares, TEXT("death"), Permit, Receipt, FinalReason,
+                    FString::Printf(TEXT("victim=%s victim_life=%u victim_kind=contender showdown_points=%lld"),
+                        *LDLog::Id(Death.Key.Victim.EntityId), Death.Key.Victim.Life, ShowdownPoints));
+                if (FinalOutcome != ELDRewardOutcome::Granted)
+                {
+                    return Finish(FinalOutcome, FinalReason);
+                }
             }
         }
         if (bContenderVictim)
@@ -394,7 +421,7 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
             }
         }
         Receipt.Recipient = Recipient;
-        if (ShowdownPoints > 0) { Finish(ELDRewardOutcome::Granted, ELDGrowthReason::None); }
+        if (bPaid) { Finish(ELDRewardOutcome::Granted, ELDGrowthReason::None); }
         else { Finish(ELDRewardOutcome::NoReward, ELDGrowthReason::PhaseClosed); }
         RecordReward(Receipt);
         return Receipt;
@@ -557,6 +584,46 @@ ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FN
     return Outcome;
 }
 
+bool ALDGrowthDirector::GrantShowdownLevelFloor(const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    ALDGameMode* M = Mode();
+    if (!M || !M->Development || !Content)
+    {
+        Error = TEXT("The final level floor needs the growth domain.");
+        return false;
+    }
+    const FLDDemoProgressionDefinition& Progression = Content->Get().Progression;
+    int32 MaxContenderLevel = 1;
+    for (const FGuid& Id : Roster)
+    {
+        if (const FLDGrowthBuild* Build = M->Development->FindBuild(Id)) { MaxContenderLevel = FMath::Max<int32>(MaxContenderLevel, Build->Level); }
+    }
+    const int32 FloorLevel = LDProgression::ShowdownFloorLevel(Progression, MaxContenderLevel);
+    for (const FGuid& Id : Roster)
+    {
+        if (!M->IsOpponentAI(Id)) { continue; }
+        const FLDGrowthBuild* Build = M->Development->FindBuild(Id);
+        const FLDProgressionState* State = M->Development->FindProgression(Id);
+        if (!Build || !State) { continue; }
+        const int64 TopUp = LDProgression::FloorTopUpXP(Progression, FloorLevel, Build->Level, State->CumulativeXP);
+        if (TopUp <= 0) { continue; }
+        const uint8 LevelBefore = Build->Level;
+        TArray<FRewardShare> Shares;
+        FRewardShare& Share = Shares.AddDefaulted_GetRef();
+        Share.Recipient = Id;
+        Share.Amounts.XP = TopUp;
+        Share.bShowdownFloor = true;
+        FLDRewardReceipt Receipt;
+        ELDGrowthReason Reason = ELDGrowthReason::None;
+        const ELDRewardOutcome Outcome = CommitRewardShares(Shares, TEXT("showdown_floor"), Permit, Receipt, Reason,
+            FString::Printf(TEXT("floor_level=%d max_level=%d"), FloorLevel, MaxContenderLevel));
+        UE_LOG(LogLDGrowth, Display, TEXT("LD_SHOWDOWN_LEVEL_FLOOR t=%lld contender=%s level=%u->%u floor=%d max=%d xp=%lld outcome=%u reason=%s"),
+            Permit.GetBoundary().AtMs, *LDLog::Id(Id), uint32(LevelBefore), uint32(Receipt.LevelAfter), FloorLevel, MaxContenderLevel,
+            TopUp, uint32(Outcome), LDGrowthWire::ReasonName(Reason));
+    }
+    return true;
+}
+
 ELDRewardOutcome ALDGrowthDirector::CommitRewardParts(const FGuid& Recipient, int64 XP, const TCHAR* Cause,
     const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason, const FString& LogDetail)
 {
@@ -584,7 +651,7 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
     TArray<FRewardShare> Shares = InShares;
     TArray<int64> CatchupXP;
     CatchupXP.SetNumZeroed(Shares.Num());
-    if (Content && FCString::Strcmp(Cause, TEXT("dev_fixture")) != 0)
+    if (Content && FCString::Strcmp(Cause, TEXT("dev_fixture")) != 0 && FCString::Strcmp(Cause, TEXT("showdown_floor")) != 0)
     {
         const int64 BonusBp = Content->Get().Parameters.AI.XPBonusBp;
         const auto Part = [](int64 XP, int64 Bp) { return XP / 10000 * Bp + XP % 10000 * Bp / 10000; };
@@ -601,10 +668,10 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
             Share.Amounts.XP = Base + Bonus + CatchupXP[Index];
         }
     }
-    // The final field pays only its spray reward and the killer's SHOWDOWN.KillPoints (App Spec §2.2).
+    // The final field pays only its spray reward and its contender kills' shares (App Spec §2.2).
     if (M->GetTimeline().GetStage() == ELDMatchStage::FinalField
         && !Shares.ContainsByPredicate([](const FRewardShare& Share)
-            { return Share.FieldKind == ELDFieldRewardKind::FinalSpray || Share.bShowdownKill; }))
+            { return Share.FieldKind == ELDFieldRewardKind::FinalSpray || Share.bShowdownKill || Share.bShowdownFloor; }))
     {
         Reason = ELDGrowthReason::PhaseClosed;
         return ELDRewardOutcome::PermanentlyRejected;
@@ -788,6 +855,11 @@ bool ALDGrowthDirector::ProcessTransactions(const FLDGameplayWritePermit& Permit
     {
         Error = TEXT("Growth transactions require the current Transactions permit.");
         return false;
+    }
+    if (!bShowdownFloorDone && M->GetTimeline().GetStage() == ELDMatchStage::FinalField)
+    {
+        bShowdownFloorDone = true;
+        if (!GrantShowdownLevelFloor(Permit, Error)) { return false; }
     }
     // The ordinary slot grant installs the new sources in Combat after each first body exists.
     // The test field has no rest milestones, so make all catalog slots available here.

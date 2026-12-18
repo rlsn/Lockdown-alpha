@@ -334,7 +334,6 @@ namespace LDEffectOpsDetail
         {.Op=Op::SkillAdRider, .Key=TEXT("ad_ratio"), .Unit=Multiplier, .Min=1, .Fixed=&D::ADRatioBp},
         {.Op=Op::SkillGrowth, .Key=TEXT("ratio"), .Unit=Multiplier, .Min=1, .Fixed=&D::RatioBp},
         {.Op=Op::DashSplit, .Key=TEXT("distance"), .Unit=Cm, .Rational=&D::DistanceCm},
-        {.Op=Op::DashSplit, .Key=TEXT("duration"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
         {.Op=Op::LastStand, .Key=TEXT("threshold"), .Unit=Probability, .Min=1, .Max=9999, .Fixed=&D::RatioBp},
         {.Op=Op::LastStand, .Key=TEXT("duration"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
         {.Op=Op::ReactionMomentum, .Key=TEXT("momentum"), .Unit=Momentum, .Min=1, .Fixed=&D::LimitP2},

@@ -4,6 +4,8 @@
 #include "Region/LDMapGeometry.h"
 #include "World/LDFieldEscort.h"
 #include "World/LDAirdropMarker.h"
+#include "World/LDCampDecorMarker.h"
+#include "World/LDFieldPacing.h"
 #include "Framework/LDCaptureTypes.h"
 #include "UI/LDHUDModel.h"
 #include "Misc/AutomationTest.h"
@@ -684,6 +686,44 @@ bool FLDChaseWorldCuesTest::RunTest(const FString&)
     NoSpot.CampActivation.Hotspots.Reset();
     bGood &= TestFalse(TEXT("No smoke in a rest, in the final or without a hotspot"), LDCapture::HotspotSmokeLive(Rest, 1000 + 90000)
         || LDCapture::HotspotSmokeLive(Final, 1000 + 90000) || LDCapture::HotspotSmokeLive(NoSpot, 1000 + 90000));
+    // 3E: the ground band outlives the column and marks the open hot zone for the rest of the field segment.
+    bGood &= TestFalse(TEXT("No hot zone band before the lead"), LDCapture::HotspotRingLive(Match, 1000 + 84999));
+    bGood &= TestTrue(TEXT("The hot zone band stays after the hotspot opens"), LDCapture::HotspotRingLive(Match, 1000 + 85000)
+        && LDCapture::HotspotRingLive(Match, 1000 + 100000) && LDCapture::HotspotRingLive(Match, 1000 + 160000));
+    bGood &= TestFalse(TEXT("No hot zone band in a rest, in the final or without a hotspot"), LDCapture::HotspotRingLive(Rest, 1000 + 120000)
+        || LDCapture::HotspotRingLive(Final, 1000 + 120000) || LDCapture::HotspotRingLive(NoSpot, 1000 + 120000));
+
+    // 3C camp props: a seen Fridge member stands a cold locker beside its nearest camp, a camp seen empty up close dims it,
+    // a revealed bounty and an open commission camp raise tinted banners, a claimed bounty / done camp dims, a void one folds.
+    LDCampDecor::FAffixMemory Memory;
+    const TArray<TPair<FName, FVector>> Centres = {TPair<FName, FVector>(FName(TEXT("camp_a")), FVector(0, 0, 0)), TPair<FName, FVector>(FName(TEXT("camp_b")), FVector(5000, 0, 0))};
+    const TArray<TPair<FVector, ELDCampAffix>> SeenFridge = {TPair<FVector, ELDCampAffix>(FVector(4800, 100, 0), ELDCampAffix::Fridge), TPair<FVector, ELDCampAffix>(FVector(100, 0, 0), ELDCampAffix::Overtime)};
+    Memory.Observe(7, 1, Centres, SeenFridge, FVector(9000, 9000, 0));
+    bGood &= TestTrue(TEXT("Only the Fridge member's nearest camp is remembered"), Memory.Camps.Num() == 1
+        && Memory.Camps[0].CampId == FName(TEXT("camp_b")) && !Memory.Camps[0].bCleared);
+    Memory.Observe(7, 1, Centres, TConstArrayView<TPair<FVector, ELDCampAffix>>(), FVector(5200, 0, 0));
+    bGood &= TestTrue(TEXT("Seen empty from close by, the camp counts as cleared"), Memory.Camps.Num() == 1 && Memory.Camps[0].bCleared);
+    TArray<FLDFieldMarkerView> Bounties;
+    Bounties.AddDefaulted_GetRef().CampId = TEXT("camp_a");
+    Bounties[0].Phase = ELDFieldMarkerPhase::Revealed;
+    Bounties.AddDefaulted_GetRef().CampId = TEXT("camp_c");
+    Bounties[1].Phase = ELDFieldMarkerPhase::Expired;
+    FLDCommissionView Commission;
+    Commission.Phase = ELDCommissionPhase::Open;
+    Commission.Camps.AddDefaulted_GetRef().CampId = TEXT("camp_d");
+    Commission.Camps[0].bDone = true;
+    Commission.Camps.AddDefaulted_GetRef().CampId = TEXT("camp_e");
+    Commission.Camps[1].bVoid = true;
+    TArray<FLDCampDecorPiece> Pieces;
+    LDCampDecor::Collect(Memory.Camps, Bounties, &Commission, FLinearColor::Red, FLinearColor::Blue, Pieces);
+    bGood &= TestTrue(TEXT("Cold locker (dim), bounty banner (lit) and done commission banner (dim); no expired or void prop"),
+        Pieces.Num() == 3 && Pieces[0].Kind == ELDCampDecorKind::ColdLocker && Pieces[0].bDim
+        && Pieces[1].Kind == ELDCampDecorKind::Banner && !Pieces[1].bDim && Pieces[1].Tint.Equals(FLinearColor::Red)
+        && Pieces[2].Kind == ELDCampDecorKind::Banner && Pieces[2].bDim && Pieces[2].Tint.Equals(FLinearColor::Blue));
+    bGood &= TestTrue(TEXT("Each prop stands off its camp centre"), FVector::Dist2D(Pieces[0].AtCm, FVector(5000, 0, 0)) >= LDCampDecor::SideOffsetCm - 1.
+        && FVector::Dist2D(Pieces[1].AtCm, FVector::ZeroVector) >= LDCampDecor::SideOffsetCm - 1.);
+    Memory.Observe(7, 2, Centres, TConstArrayView<TPair<FVector, ELDCampAffix>>(), FVector(5200, 0, 0));
+    bGood &= TestTrue(TEXT("A new segment forgets the affixes"), Memory.Camps.IsEmpty());
     return bGood;
 }
 

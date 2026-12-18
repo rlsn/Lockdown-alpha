@@ -2472,6 +2472,18 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("An even field takes the mean of its middle two levels, floored (4.5 - 1 = 3)"),
         LDProgression::LevelsBehindMedian(1, Levels), 3);
     TestEqual(TEXT("At or above the median nothing is behind"), LDProgression::LevelsBehindMedian(5, Levels), 0);
+    {
+        // The final's AI level floor: the highest level - 2, the exact XP to its threshold, nothing at or above it.
+        const FLDDemoProgressionDefinition& Ladder = Catalog->Get().Progression;
+        TestTrue(TEXT("The floor sits two below the highest contender and never below level 1"),
+            LDProgression::ShowdownFloorLevel(Ladder, 12) == 10 && LDProgression::ShowdownFloorLevel(Ladder, 2) == 1
+            && LDProgression::ShowdownFloorLevel(Ladder, Ladder.MaxLevel) == Ladder.MaxLevel - 2);
+        const int64 Partial = Ladder.XPThresholds[6] + 5;
+        TestTrue(TEXT("A contender below the floor takes exactly the XP to the floor's threshold, one at it nothing"),
+            LDProgression::FloorTopUpXP(Ladder, 10, 7, Partial) == Ladder.XPThresholds[9] - Partial
+            && LDProgression::FloorTopUpXP(Ladder, 10, 10, Ladder.XPThresholds[9]) == 0
+            && LDProgression::FloorTopUpXP(Ladder, 10, 12, Ladder.XPThresholds[11]) == 0);
+    }
     TestTrue(TEXT("2 behind pays nothing; 3, 4 and 5 behind pay +25%, +50%, +75%; 8 behind stays at the cap"),
         LDProgression::CatchupXPBp(Tuning, 2) == 0 && LDProgression::CatchupXPBp(Tuning, 3) == 2500
         && LDProgression::CatchupXPBp(Tuning, 4) == 5000 && LDProgression::CatchupXPBp(Tuning, 5) == 7500
@@ -2518,6 +2530,10 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     TestTrue(FString::Printf(TEXT("The victim's own camp kill pays %lld = %lld + its catch-up"), CampReceipt.XPDelta, CampBase.XP),
         CampReceipt.Outcome == ELDRewardOutcome::Granted && CampCatchupBp > 0
         && CampReceipt.XPDelta == CampBase.XP + CampBase.XP * CampCatchupBp / 10000);
+    // The killer reaches the top level before the final, so its final kill pays points while the assisters still level.
+    const uint8 TopLevel = uint8(Catalog->Get().Progression.MaxLevel);
+    if (!TestTrue(TEXT("The killer reaches the top level on a map event"), Field(Killer, 5, 20000, Ahead)
+        && Development->FindBuild(Killer)->Level >= TopLevel)) { return false; }
 
     FLDTimelineParameters TimelineParameters;
     TArray<FLDTimelineEvent> TimelineEvents;
@@ -2531,7 +2547,11 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
         && Mode->Timeline.Advance(Mode->Timeline.NextDueMs(), true, true, TimelineEvents, Error)))
     { AddError(Error); return false; }
 
-    const int64 BeforeFinalDeath = TotalXP();
+    const int64 KillerXPBeforeFinal = XP(Killer);
+    const int64 A1XPBeforeFinal = XP(A1);
+    const int64 A2XPBeforeFinal = XP(A2);
+    const bool bA1Top = Development->FindBuild(A1)->Level >= TopLevel;
+    const bool bA2Top = Development->FindBuild(A2)->Level >= TopLevel;
     const FLDCommittedDeath FinalDeath = ContenderDeath(16, {A1, A2});
     const int64 KillerPointsBeforeFinal = Development->FindBuild(Killer)->AwardedPoints;
     const int64 A1PointsBeforeFinal = Development->FindBuild(A1)->AwardedPoints;
@@ -2541,13 +2561,23 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The approved final kill pays attribute points"), Tuning.ShowdownKillPoints > 0)) { return false; }
     FLDRewardReceipt FinalReceipt;
     if (!Settle(FinalDeath, FinalReceipt)) { return false; }
-    TestTrue(FString::Printf(TEXT("A final-field kill pays the killer %lld attribute points and no XP; its assists grant nothing"),
+    TestTrue(FString::Printf(TEXT("A final-field kill pays the top-level killer %lld attribute points and no XP"),
         Tuning.ShowdownKillPoints),
         FinalReceipt.Outcome == ELDRewardOutcome::Granted && FinalReceipt.Recipient == Killer && FinalReceipt.XPDelta == 0
-        && FinalReceipt.Assists.IsEmpty() && TotalXP() == BeforeFinalDeath
-        && Development->FindBuild(Killer)->AwardedPoints == KillerPointsBeforeFinal + Tuning.ShowdownKillPoints
-        && Development->FindBuild(A1)->AwardedPoints == A1PointsBeforeFinal
-        && Development->FindBuild(A2)->AwardedPoints == A2PointsBeforeFinal);
+        && XP(Killer) == KillerXPBeforeFinal
+        && Development->FindBuild(Killer)->AwardedPoints == KillerPointsBeforeFinal + Tuning.ShowdownKillPoints);
+    const auto AssistPaid = [&](const FGuid& Who, bool bTop, int64 XPBefore, int64 PointsBefore)
+    {
+        const FLDRewardShareReceipt* Part = FinalReceipt.Assists.FindByPredicate(
+            [&](const FLDRewardShareReceipt& Each) { return Each.Recipient == Who; });
+        return Part && (bTop ? Part->XPDelta == 0 && XP(Who) == XPBefore
+                && Development->FindBuild(Who)->AwardedPoints == PointsBefore + Tuning.AssistPoints
+            : Part->XPDelta > 0 && XP(Who) == XPBefore + Part->XPDelta);
+    };
+    TestTrue(TEXT("Each final-field assister takes its XP share below the top level, REWARD.AssistPoints at it"),
+        FinalReceipt.Assists.Num() == 2 && AssistPaid(A1, bA1Top, A1XPBeforeFinal, A1PointsBeforeFinal)
+        && AssistPaid(A2, bA2Top, A2XPBeforeFinal, A2PointsBeforeFinal));
+    const int64 BeforeFinalDeath = TotalXP();
     TestTrue(TEXT("The final kill never counts toward the field's per-segment kill points"),
         FMemory::Memcmp(KillsBeforeFinal, Development->FindProgression(Killer)->PvPKillsInSegment, sizeof(KillsBeforeFinal)) == 0);
     if (!Settle(FinalDeath, Replay)) { return false; }

@@ -3819,6 +3819,16 @@ bool FLDDemoOpponentBreakoutGoalTest::RunTest(const FString& Parameters)
     TArray<uint8> Counts;
     TestTrue(TEXT("The goal stat is the primary milestone stat"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error, BloodBull) && ById(C, Counts).FindRef(Skin) == 3);
+    {
+        const int32 Tier1 = int32(C.Get().Parameters.Milestone.Tier1Points);
+        FLDOpponentSelf Tank = Spender;
+        Tank.StatPoints = StatRows(C, {{Skin, Tier1}});
+        TestTrue(TEXT("A defensive goal funds the damage stat's first tier right after its own"),
+            LDOpponentPolicy::AllocatePoints(Tank, C, Counts, Error, BloodBull) && ById(C, Counts).FindRef(Strength) == 3);
+        Tank.StatPoints = StatRows(C, {{Skin, Tier1}, {Strength, 4}});
+        TestFalse(TEXT("Points toward the damage stat's first tier are never refunded"),
+            LDOpponentPolicy::WantsRespec(Tank, C, Error, BloodBull));
+    }
     Spender.StatPoints = StatRows(C, {{Skin, 6}});
     TestFalse(TEXT("Points in the goal stat are never refunded"), LDOpponentPolicy::WantsRespec(Spender, C, Error, BloodBull));
 

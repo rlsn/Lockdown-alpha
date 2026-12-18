@@ -25,15 +25,17 @@ namespace LDHudNext
     };
     // The kill cue's pitch: three semitones up per kill in a row, at most an octave.
     LOCKDOWN_API float StreakPitch(int32 Count);
-    // What a final-field kill pays, each part empty when the content gives none ("35%", "+100", "+2").
+    // What a final-field kill pays, each part empty when the content gives none ("35%", "+100", "+2"): below the top level
+    // the kill pays its XP share (XP "+"), at the top level SHOWDOWN.KillPoints attribute points instead (LDGrowthDirector).
     struct FKillPay
     {
         FString Heal;
         FString Momentum;
         FString Points;
-        bool IsEmpty() const {return Heal.IsEmpty()&&Momentum.IsEmpty()&&Points.IsEmpty();}
+        FString XP;
+        bool IsEmpty() const {return Heal.IsEmpty()&&Momentum.IsEmpty()&&Points.IsEmpty()&&XP.IsEmpty();}
     };
-    LOCKDOWN_API FKillPay FinalKillPay(const FLDDemoContentParameters& Parameters);
+    LOCKDOWN_API FKillPay FinalKillPay(const FLDDemoContentParameters& Parameters,bool bMaxLevel);
 
     // ---- The own hard control ----
     struct FControl
@@ -141,7 +143,6 @@ namespace LDHudNext
             uint64 Revision=0,Token=0;
             ELDCombatEntry Winding=ELDCombatEntry::None;
             int64 StartedMs=0,ReleaseMs=0,SkillReadyMs=0,DashReadyMs=0;
-            uint8 SplitLeft=0;
             bool bKnown=false;
         } Last;
     };

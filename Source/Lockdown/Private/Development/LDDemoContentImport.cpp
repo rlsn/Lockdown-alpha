@@ -1007,6 +1007,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("SHOWDOWN.KillHealMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.ShowdownKillHealMaxHPBp, 1, 10000},
         {TEXT("SHOWDOWN.KillMomentum"), TEXT("momentum"), TEXT("p2"), &P.ShowdownKillMomentumP2, 1, MAX_int64},
         {TEXT("SHOWDOWN.OvertimeDailyRemainingSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownOvertimeDailyRemainingMs, 1, MAX_int32},
+        {TEXT("SHOWDOWN.EmblemPickupFloorSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownEmblemPickupFloorMs, 1, MAX_int32},
         {TEXT("TURF.DeliverKillAdvanceSec"), TEXT("ms"), TEXT("ms"), &P.TurfDeliverKillAdvanceMs, 1, MAX_int32},
         {TEXT("COMBAT.DashCancelRecastSec"), TEXT("ms"), TEXT("ms"), &P.DashCancelRecastMs, 1, MAX_int32},
         {TEXT("PRESENTATION.ThreatHeavyDamageRatio"), TEXT("ratio"), TEXT("bp"), &P.ThreatHeavyDamageBp, 1, 10000},

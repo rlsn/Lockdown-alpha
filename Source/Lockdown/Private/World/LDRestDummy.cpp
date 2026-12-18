@@ -49,12 +49,15 @@ FLDRestDummyState::EStep FLDRestDummyState::Step(int64 NowMs, const FVector& Foo
         View.Phase = ELDRestDummyPhase::Ring;
         View.DistanceCm = 0.f;
         HitAtMs = NowMs;
+        bLifted = false;
         return EStep::Lit;
     case ELDRestDummyPhase::Ring:
     {
         // Still flying while its foot moved since the last sample (the push or a later hit); judged once it stops.
         const bool bMoved = PreviousAt > 0 && FVector::DistSquared2D(Previous, FootCm) > 1.;
-        if ((bMoved || NowMs <= HitAtMs) && NowMs < HitAtMs + SettleMs) { return EStep::None; }
+        bLifted |= bMoved;
+        const bool bAwaitingLift = !bLifted && NowMs < HitAtMs + LDRestDummy::LiftGraceMs;
+        if ((bMoved || bAwaitingLift || NowMs <= HitAtMs) && NowMs < HitAtMs + SettleMs) { return EStep::None; }
         double Distance = 0.;
         View.Phase = LDRestDummy::PushedOut(View.HomeCm, FootCm, RingCm, Distance) ? ELDRestDummyPhase::PushedOut : ELDRestDummyPhase::Short;
         View.DistanceCm = float(Distance);
@@ -79,5 +82,6 @@ void FLDRestDummyState::Reset(const FVector& HomeCm, double RingCm)
     View.ResetAtMs = 0;
     HitAtMs = 0;
     SampledAtMs = 0;
+    bLifted = false;
     LastFootCm = HomeCm;
 }

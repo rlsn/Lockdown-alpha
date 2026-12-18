@@ -216,6 +216,8 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
         return false;
     }
     if (!bApplied) { return true; }
+    // blink_back: a push of a blink release keeps the pushed body as its anchor for the whole window from this hit.
+    if (App.Kind==ELDControlKind::Knockback) { NoteBlinkAnchor(App.SourceEntity,App.EffectId,NowMs,&Victim); }
     // TURF.DeliverKillAdvanceSec: who last pushed or pulled a contender, for a reading carrier who moves a rival out of his gate.
     if (App.Kind==ELDControlKind::Knockback && Victim.Victim.Kind==ELDVictimKind::Contender)
     {

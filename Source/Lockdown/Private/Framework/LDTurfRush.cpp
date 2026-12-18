@@ -51,6 +51,12 @@ bool FLDTurfRush::Begin(const FLDTurfRushParams& InParams, const TArray<FLDTurfG
     return true;
 }
 
+bool FLDTurfGate::Keeps(const FVector& FootCm) const
+{
+    const double KeepCm = RadiusCm + LDTurfRush::GateKeepCm;
+    return FVector2D::DistSquared(FVector2D(FootCm), CentreCm) <= KeepCm * KeepCm;
+}
+
 const FLDEmblem* FLDTurfRush::FindCarried(const FGuid& Contender) const
 {
     return Contender.IsValid() ? Emblems.FindByPredicate([&Contender](const FLDEmblem& Row) { return Row.Carrier == Contender; }) : nullptr;
@@ -423,12 +429,12 @@ bool FLDTurfRush::Knock(const FGuid& Contender, const FVector& FootCm, int64 AtM
     return true;
 }
 
-void FLDTurfRush::NoteFoot(const FGuid& Contender, const FVector& FootCm)
+void FLDTurfRush::NoteFoot(const FGuid& Contender, const FVector& FootCm, uint64 PushSerial)
 {
     FLDTurfDelivery* Channel = Deliveries.Find(Contender);
     if (!Channel || Channel->bLeftGate) { return; }
     const FLDTurfGate* Gate = Gates.FindByPredicate([Channel](const FLDTurfGate& Each) { return Each.Id == Channel->Gate; });
-    Channel->bLeftGate = !Gate || !Gate->Contains(FootCm);
+    Channel->bLeftGate = !Gate || !Channel->KeepsOn(*Gate, FootCm, PushSerial);
 }
 
 void FLDTurfRush::Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out)
@@ -455,9 +461,9 @@ bool FLDTurfRush::ReadsOn(const FGuid& Contender, const TArray<FLDTurfBodySample
     const FLDTurfDelivery* Channel = Deliveries.Find(Contender);
     const FLDTurfBodySample* Reader = Bodies.FindByPredicate([&Contender](const FLDTurfBodySample& Each) { return Each.Contender == Contender; });
     if (!Channel || Channel->bLeftGate || !Reader || !Reader->bAlive) { return false; }
-    // The gate the delivery pass sees him in (the first containing his foot), as Step's channel rule does.
-    const FLDTurfGate* Inside = Gates.FindByPredicate([Reader](const FLDTurfGate& Each) { return Each.Contains(Reader->FootCm); });
-    return Inside && Inside->Id == Channel->Gate;
+    // His channel's gate still keeps his foot (its rim plus the keep tolerance), as Step's channel rule does.
+    const FLDTurfGate* Gate = Gates.FindByPredicate([Channel](const FLDTurfGate& Each) { return Each.Id == Channel->Gate; });
+    return Gate && Channel->KeepsOn(*Gate, Reader->FootCm, Reader->PushSerial);
 }
 
 bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArray<FLDTurfEvent>& Out, TArray<FGuid>& Reached,
@@ -519,6 +525,12 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
         }
         if (!Best) { continue; }
         Row.Carrier = Best->Contender;
+        // 换手保底: a new hand on a nearly spent emblem gets PickupFloorMs to run with it, once per contender per emblem.
+        if (Params.PickupFloorMs > 0 && Row.ExpireAtMs - AtMs < Params.PickupFloorMs && !Row.FloorTakenBy.Contains(Best->Contender))
+        {
+            Row.FloorTakenBy.Add(Best->Contender);
+            Row.ExpireAtMs = AtMs + Params.PickupFloorMs;
+        }
         Out.Add({ELDTurfEventKind::PickedUp, Best->Contender, Row.Serial, Row.PositionCm, AtMs});
         if (FLDTurfWave* Wave = FindWave(Row.Serial))
         {
@@ -531,8 +543,12 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
     {
         FLDEmblem* Row = FindCarriedMutable(Body.Contender);
         if (!Row) { continue; }
-        const FLDTurfGate* Gate = Body.bAlive ? Gates.FindByPredicate([&Body](const FLDTurfGate& Each) { return Each.Contains(Body.FootCm); }) : nullptr;
         FLDTurfDelivery* Channel = Deliveries.Find(Body.Contender);
+        // A running read stays with its gate while the foot is within the keep tolerance; a new one starts only inside.
+        const FLDTurfGate* Kept = Channel && Body.bAlive
+            ? Gates.FindByPredicate([Channel, &Body](const FLDTurfGate& Each) { return Each.Id == Channel->Gate && Channel->KeepsOn(Each, Body.FootCm, Body.PushSerial); }) : nullptr;
+        const FLDTurfGate* Gate = Kept ? Kept
+            : Body.bAlive ? Gates.FindByPredicate([&Body](const FLDTurfGate& Each) { return Each.Contains(Body.FootCm); }) : nullptr;
         if (Channel && (Channel->bLeftGate || !Gate || Gate->Id != Channel->Gate))
         {
             FLDTurfEvent& Broken = Out.Add_GetRef({ELDTurfEventKind::DeliveryBroken, Body.Contender, Row->Serial, Body.FootCm, AtMs});
@@ -549,6 +565,7 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
         if (!Channel)
         {
             Channel = &Deliveries.Add(Body.Contender, {Gate->Id, AtMs, AtMs + Params.DeliverMs});
+            Channel->PushSerial = Body.PushSerial;
             FLDTurfEvent& Started = Out.Add_GetRef({ELDTurfEventKind::DeliveryStarted, Body.Contender, Row->Serial, Body.FootCm, AtMs});
             Started.Gate = Gate->Id;
         }

@@ -10,6 +10,7 @@ class UMaterialInstanceDynamic;
 
 class UPrimitiveComponent;
 class UNiagaraComponent;
+class UStaticMeshComponent;
 class USceneComponent;
 
 // A flat painted ring of chords on the registered ground, shared by the capture and dorm boundaries. Presentation only:
@@ -150,7 +151,13 @@ public:
     int32 GetSegmentCount() const;
     // True while the ring is pure presentation: no collision, overlap or navigation influence.
     bool IsPresentationOnly() const;
+    // 3E: the street spray target standing on the circle's centre (the catalog's mini flag banner post with the emblem spray can
+    // at its foot), lit in the circle state's ink; pure presentation, never blocks a body or a shot. False without the props.
+    bool IsSprayTargetShown() const;
 private:
+    void ShowSprayTarget();
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> TargetPost;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> TargetCan;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Ring;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Paint;
     UPROPERTY() TObjectPtr<UNiagaraComponent> Band;

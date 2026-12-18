@@ -941,7 +941,19 @@ void ULDImpactFxSubsystem::Tick(float DeltaTime)
             Warming.Reset();
         }
     }
-    if (!WarmingFluid.IsEmpty() && GFrameCounter > WarmFluidFrame + 1)
+    // The fluid warm-ups run until their systems are ready and their GPU grids have ticked a few frames (the PSOs of a Grid3D
+    // pass compile on its first dispatches), at most FluidWarmMaxFrames.
+    const auto FluidReady = [this]()
+    {
+        for (const TWeakObjectPtr<UNiagaraComponent>& Effect : WarmingFluid)
+        {
+            const UNiagaraComponent* Warmed = Effect.Get();
+            if (Warmed && Warmed->GetAsset() && !Warmed->GetAsset()->IsReadyToRun()) { return false; }
+        }
+        return true;
+    };
+    if (!WarmingFluid.IsEmpty() && GFrameCounter > WarmFluidFrame + FluidWarmMinFrames
+        && (FluidReady() || GFrameCounter > WarmFluidFrame + FluidWarmMaxFrames))
     {
         for (const TWeakObjectPtr<UNiagaraComponent>& Effect : WarmingFluid) { if (UNiagaraComponent* Warmed = Effect.Get()) { Warmed->DestroyComponent(); } }
         WarmingFluid.Reset();
@@ -1259,7 +1271,7 @@ void ULDImpactFxSubsystem::WarmUp()
         Warming.Add(Effect);
         ++WarmedCount;
     }
-    // The worn fluid systems (Grid3D) warm for one frame only, out of sight like the rest: their shaders and PSOs are what a
+    // The worn fluid systems (Grid3D) warm for a few frames only, out of sight like the rest: their shaders and PSOs are what a
     // first burn or rot would otherwise wait for, and a longer warm-up would only run their grids for nothing.
     for (UNiagaraSystem* Fluid : {BurnBody.Get(), RotBodySmoke.Get()})
     {

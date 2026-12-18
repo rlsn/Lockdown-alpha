@@ -6,6 +6,8 @@
 #include "LDLockerMarker.generated.h"
 
 class UStaticMeshComponent;
+class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 struct FLDPublicMatchView;
 
 // Phase 5A 野外普通快递柜 and F2 冷区肥柜: the art catalog's smart locker (LDObjectiveProps::LockerSmart) standing on every public
@@ -25,6 +27,11 @@ public:
     void Sync(const FLDPublicMatchView& Public, const FVector& FaceTowardCm);
     int32 GetShownCount() const { return Bodies.Num(); }
     int32 GetOpenedCount() const;
+    // 3B: every unopened shown locker lays its opening reach (EXPLORE.LockerRadiusCm) as a ground ring in its door light;
+    // zero or less draws none. Takes effect at the next Sync.
+    void SetReachCm(double InReachCm) { ReachCm = InReachCm; Laid.Reset(); }
+    // Ground-ring chord instances laid now (field and cold together).
+    int32 GetReachChordCount() const;
     bool IsPresentationOnly() const;
     static FLinearColor FieldGlow();
     static FLinearColor ColdGlow();
@@ -43,10 +50,18 @@ private:
     bool Add(const FLDLockerView& Row, const FVector& FaceTowardCm);
     void ShowOpened(int32 Index, bool bOpened);
     void Clear();
+    void LayReach();
     UPROPERTY() TObjectPtr<USceneComponent> Origin;
     // One body per shown locker, parallel to Slots.
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Bodies;
     TArray<FSlot> Slots;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> FieldReach;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ColdReach;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FieldReachPaint;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ColdReachPaint;
+    double ReachCm = 0.;
+    // The (anchor, cold) rows the reach rings were last laid for, so an unchanged set lays nothing.
+    TArray<TPair<FName, bool>> Laid;
     uint32 Generation = 0;
     uint8 Segment = MAX_uint8;
 };

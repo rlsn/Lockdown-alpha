@@ -2127,10 +2127,7 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     // blink_back: inside the window the cooling key dashes back for free, so it reads ready.
     // Like the server, only while no charge is ready and the real cooldown runs; otherwise the press is a normal cast.
     const bool bBlink=bActive&&Context.bClock&&Input.BlinkUntilMs>Context.NowMs&&Input.ReadyAtMs>Context.NowMs&&ChargesReady<=0;
-    // D05: an open later segment of the split dash is free and ready; the face counts the segments left.
-    const bool bSplit=bActive&&Context.bClock&&Input.SplitLeft>0&&Input.SplitUntilMs>=Context.NowMs;
-    if(bSplit){View.Charges=FString::FromInt(Input.SplitLeft);}
-    if(bActive&&Input.ReadyAtMs>0&&!bBlink&&!bSplit)
+    if(bActive&&Input.ReadyAtMs>0&&!bBlink)
     {
         if(!Context.bClock){Block(ActionUnsynced,TEXT("冷却时间同步中"));}
         else if(Input.ReadyAtMs>Context.NowMs&&ChargesReady<=0)
@@ -5996,7 +5993,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(FString::Printf(TEXT("站在自己的冰面上起冲刺：冲刺%s -%s"),LDTerms::WorkshopCooldown,*HudPercent(Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::DashSplit:
-            Out.Lines.Add(FString::Printf(TEXT("冲刺分两段：每段 %s · 第二段要在 %s内按出"),*Meters(Effect.DistanceCm,1),*HudSeconds(Effect.DurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("冲刺充能 +1 层：每层独立回充，备用层不会过期 · 单次冲刺 %s"),*Meters(Effect.DistanceCm,1)));
             break;
         case ELDDemoEffectOp::DashRam:
             Scaled(Effect,TEXT("冲刺撞人伤害"),FString::Printf(TEXT(" · %s %s · 冲刺距离 +%s"),LDTerms::WorkshopKnockback,
@@ -7444,15 +7441,15 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
         // FL-10: rewards the final field no longer pays, and what a kill gives instead.
         if(Content&&Content->Parameters.ShowdownKillPoints>0)
         {
-            Lines.Add(FString::Printf(TEXT("终局奖励：终局里只有喷满地盘和击杀给属性点；击杀和助攻都不再给%s，改为击杀者 +%lld 属性点，并立即回复 %s 最大生命和 %s 劲（助攻什么都不给）。"),
-                LDTerms::Experience,Content->Parameters.ShowdownKillPoints,
+            Lines.Add(FString::Printf(TEXT("终局奖励：击杀和助攻照常按份额给%s，还能继续升级；已满级的击杀者改为 +%lld 属性点、已满级的助攻者 +%lld 属性点。击杀者并立即回复 %s 最大生命和 %s 劲。"),
+                LDTerms::Experience,Content->Parameters.ShowdownKillPoints,Content->Parameters.AssistPoints,
                 *HudPercent(Content->Parameters.ShowdownKillHealMaxHPBp),*HudPoints(Content->Parameters.ShowdownKillMomentumP2)));
         }
         else
         {
-            Lines.Add(Content?FString::Printf(TEXT("终局奖励：终局里只有喷满地盘给属性点；击杀和助攻都不再给%s，改为击杀者立即回复 %s 最大生命和 %s 劲。"),LDTerms::Experience,
+            Lines.Add(Content?FString::Printf(TEXT("终局奖励：击杀和助攻照常按份额给%s，还能继续升级；击杀者并立即回复 %s 最大生命和 %s 劲。"),LDTerms::Experience,
                     *HudPercent(Content->Parameters.ShowdownKillHealMaxHPBp),*HudPoints(Content->Parameters.ShowdownKillMomentumP2))
-                :FString::Printf(TEXT("终局奖励：终局里只有喷满地盘给属性点；击杀和助攻都不再给%s。"),LDTerms::Experience));
+                :FString::Printf(TEXT("终局奖励：击杀和助攻照常按份额给%s。"),LDTerms::Experience));
         }
         break;
     default: break;
@@ -8040,7 +8037,6 @@ LDHUD::FActionInput LDHUD::ActionInput(const FLDCombatEntryView& Entry,EActionSl
     Input.NextCooldownMs=Entry.NextCooldownMs;
     Input.MomentumCostP2=Entry.MomentumCostP2;
     Input.ReadyAtMs=Entry.ReadyAtMs;Input.CooldownMs=Entry.CooldownMs;Input.InstallmentMs=Entry.InstallmentMs;Input.Charges=Entry.Charges;Input.BlinkUntilMs=Entry.BlinkUntilMs;
-    Input.SplitLeft=Entry.SplitLeft;Input.SplitUntilMs=Entry.SplitUntilMs;
     Input.QuickWitUntilMs=Entry.QuickWitUntilMs;
     Input.ServerReject=Entry.Unavailable;
     Input.ServerBlock=CombatRejectText(Entry.Unavailable);

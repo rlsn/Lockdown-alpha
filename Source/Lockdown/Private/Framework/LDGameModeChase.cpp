@@ -305,7 +305,10 @@ bool ALDGameMode::StepChaseBeforeRush(const FLDGameplayWritePermit& Permit, int6
     if (Carried)
     {
         const FLDTurfBodySample* Body = Bodies.FindByPredicate([Carried](const FLDTurfBodySample& Row) { return Row.Contender == Carried->Carrier; });
-        const FLDTurfGate* Gate = Body ? TurfRush.GetGates().FindByPredicate([Body](const FLDTurfGate& Each) { return Each.Contains(Body->FootCm); }) : nullptr;
+        // A running read keeps its gate within the keep tolerance past the rim, as FLDTurfRush::Step does.
+        const FLDTurfDelivery* Read = TurfRush.GetDeliveries().Find(Carried->Carrier);
+        const FLDTurfGate* Gate = !Body ? nullptr : TurfRush.GetGates().FindByPredicate([Body, Read](const FLDTurfGate& Each)
+            { return Read && !Read->bLeftGate && Each.Id == Read->Gate ? Read->KeepsOn(Each, Body->FootCm, Body->PushSerial) : Each.Contains(Body->FootCm); });
         if (Gate)
         {
             Reader = Carried->Carrier;

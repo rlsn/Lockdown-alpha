@@ -320,10 +320,11 @@ struct FLDCombatActiveTerms
     // BarrageScaleBp without their push; a locked one breaks past BarrageBreakBp of its cast range (0 shots: none).
     int32 BarrageShots=0;
     int64 BarrageWindowMs=0, BarrageScaleBp=0, BarrageBreakBp=0;
-    // D05: the innate dash runs in SplitSegments segments of SplitDistanceCm, the next one within SplitWindowMs.
-    int32 SplitSegments=0;
-    FLDDemoRational SplitDistanceCm;
-    int64 SplitWindowMs=0;
+    // D05 两段冲刺 (product decision 2026-12, charges_300cm): every copy adds DashExtraCharges one dash charge to the dash (the
+    // innate D or a learned skill that dashes its caster), each recovering on its own and never expiring; one dash then runs
+    // DashChargeDistanceCm (grown by DashScaleBp like the dash it replaces).
+    int32 DashExtraCharges=0;
+    FLDDemoRational DashChargeDistanceCm;
     // K07: the multiplier the reshapes put into this release's areas (10000 without one): its radii. BandAreaBp: the one its
     // band widths took (a flight's or line's width, a tape's length; LDQuantity::ELDAreaShape), the same unless an area grew
     // as covered ground (战术专精, Review1-A).
@@ -607,7 +608,8 @@ struct FLDBodyCombatState
     TArray<FTab> Tabs;
     // blink_back: until UntilMs a press of Skill's key while it cools down dashes this body to the nearest creation or zone
     // that release left (TryBlinkBack).
-    struct FBlinkBack { FName Skill; FGuid EffectId; int64 UntilMs=0; };
+    // WindowMs is the route's window; Knocked keeps every live body the release pushed (an anchor until UntilMs, after its slide).
+    struct FBlinkBack { FName Skill; FGuid EffectId; int64 UntilMs=0; int64 WindowMs=0; TArray<FLDCombatBodyRef> Knocked; };
     TArray<FBlinkBack> BlinkBacks;
     // C-10 prototype (-LDProtoAgency only): the contender's agency meter of this life.
     FLDAgencyMeter Agency;
@@ -724,15 +726,6 @@ struct FLDBodyCombatState
     bool bLastStandUsed=false;
     int64 LastStandUntilMs=0;
     int64 IdleSinceMs=0;
-    int32 SplitDashLeft=0;
-    int64 SplitDashUntilMs=0;
-    // The learned skill whose dash opened the split (None: the innate D); the newest split dash replaces an older one.
-    FName SplitDashSkill;
-    bool SplitOpenFor(const FLDCombatSourceRef& Source, int64 NowMs) const
-    {
-        return SplitDashLeft>0 && NowMs<=SplitDashUntilMs && (Source.Kind==ELDCombatSourceKind::Innate ? SplitDashSkill.IsNone()
-            : Source.Kind==ELDCombatSourceKind::Learned && SplitDashSkill==Source.DefinitionId);
-    }
     // Issue #292 P5 cards: K05's next-skill bonus (its card and window), K18's recent releases (skill and
     // instant), Y24's open tally (marks and the last mark's instant) and K03's skill contributions on this contender life.
     FName ControlAmpCard;
@@ -1387,6 +1380,14 @@ struct FLDCombatLinkSegment
 
 // tether: Target is tied to Caster until EndMs: past LengthCm both are dragged back, the lighter further (their
 // displacement keep); it breaks past BreakCm, on the caster's hard control or on either death.
+namespace LDCombatTetherRules
+{
+    inline constexpr int64 GuardMs=250;
+    // Whether a card tie snaps this step: past its break length, or its caster controlled or knocked, once its guard is over.
+    inline bool Snaps(int64 NowMs, int64 GuardUntilMs, double ApartCm, double BreakCm, bool bCasterHeld)
+    { return NowMs>=GuardUntilMs && (ApartCm>BreakCm || bCasterHeld); }
+}
+
 struct FLDCombatTether
 {
     FGuid EffectId;
@@ -1398,6 +1399,9 @@ struct FLDCombatTether
     // leash_haste: when the caster's next hit on the target cuts cooldowns again.
     int64 NextHasteMs=0;
     double LengthCm=0, BreakCm=0;
+    // 顺手牵羊: until this ms a fresh card tie ignores its break length and the caster's control/knock-back (the cast's own
+    // lunge or the hit's shove used to snap it in the same step); a death or the end still lets go.
+    int64 GuardUntilMs=0;
     // 连体婴: the hotspot's tie holds for its whole time (no break length, control or knockback ends it; a death, the rest
     // space or a suspended body does). It is a continuous rope (ReelTether), never the pulsed drags of a card's tie. Once it
     // lets go the same two are not tied again for RetieMs.
@@ -2047,13 +2051,12 @@ private:
     bool TryBlinkBack(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source, int64 NowMs, bool& bBlinked,
         FString& Error);
     bool HasBlinkBack(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
-    // D05 on a learned skill's dash: Body's press of Source inside its open split window runs only the next dash segment along
-    // Heading (no cost, no cooldown, none of the skill's other effects); bDashed when it started.
-    bool TrySkillDashSegment(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
-        const FLDCombatActiveTerms& Terms, const FVector& Heading, int64 NowMs, bool& bDashed, FString& Error);
     // blink_back: the window's end while the release still left a bag, trap or zone to return to; 0 otherwise.
     int64 BlinkUntilMs(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
     bool BlinkSpot(const FLDBodyCombatState& Body, const FGuid& EffectId, const FVector& Foot, FVector& OutSpot, double& OutStandOff) const;
+    // blink_back: the release EffectId of SourceEntity left its anchor at AtMs (a bag, trap or zone landing, or a push on the live
+    // Knocked body); the window reopens for its full length from then, and a knocked body stays an anchor while it lives.
+    void NoteBlinkAnchor(const FGuid& SourceEntity, const FGuid& EffectId, int64 AtMs, const FLDBodyCombatState* Knocked=nullptr);
     // zone_attach: moves every attached zone under its rider before the zones settle this step.
     bool FollowAttachedCreations(int64 NowMs, FString& Error);
     void LinkSegments(TArray<FLDCombatLinkSegment>& Out) const;
@@ -2104,6 +2107,9 @@ private:
     // A crafted skill always holds one charge: its build cards (a bag's count) and passives never add charges, so an install
     // during the cooldown cannot open an extra release.
     bool SkillChargesOf(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoAbilityValues& Values, int32& Out,
+        FString& Error) const;
+    // The charges of Source's track as Terms compiled it: a Q/W/E's SkillChargesOf (the innate D's one) plus D05's dash charges.
+    bool ActiveChargesOf(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms, int32& Out,
         FString& Error) const;
     bool CollectPassiveEffects(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, TArray<FLDPassiveEffectRef>& Out,
         FString& Error) const;
@@ -2731,16 +2737,16 @@ private:
     // P4-D street props (LDCombatEnvironment.cpp): the break serial last settled per prop, the vehicle bursts waiting for their
     // fuse, the cooler orbs on the ground (each of the match generation it fell in) and the ground states props laid (by
     // CreatedSerial: their water never freezes a body).
-    struct FLDPropFuse { TWeakObjectPtr<class ALDBreakableProp> Prop; uint32 Serial=0; uint32 Match=0; FVector FootCm=FVector::ZeroVector; int64 DueMs=0; };
+    struct FLDPropFuse { TWeakObjectPtr<class ALDBreakableProp> Prop; uint32 Serial=0; uint32 Match=0; FVector FootCm=FVector::ZeroVector; int64 DueMs=0; FGuid Credit; };
     struct FLDPropOrb { TWeakObjectPtr<class ALDBreakableProp> Prop; uint32 Serial=0; uint32 Match=0; FVector FootCm=FVector::ZeroVector; int64 ExpiresAtMs=0; };
     TMap<TWeakObjectPtr<class ALDBreakableProp>, uint32> PropSeen;
     TArray<FLDPropFuse> PropFuses;
     TArray<FLDPropOrb> PropOrbs;
     TSet<uint64> PropGroundSerials;
     bool SettlePropBreak(class ALDBreakableProp& Prop, bool bForced, int64 NowMs, FString& Error);
-    bool BurstPropOverload(const FVector& FootCm, int64 NowMs, FString& Error);
+    bool BurstPropOverload(const FVector& FootCm, const FGuid& Credit, int64 NowMs, FString& Error);
     // One prop element on Body (ownerless); a water that would freeze the body (a hard control) is skipped.
-    bool ApplyPropElement(FLDBodyCombatState& Body, ELDCombatElement Kind, int32 FireStacks, int64 NowMs, FString& Error);
+    bool ApplyPropElement(FLDBodyCombatState& Body, ELDCombatElement Kind, int32 FireStacks, const FGuid& Credit, int64 NowMs, FString& Error);
     // Whether a ground state was laid by a street prop (its water never freezes a body).
     bool IsPropGround(const FLDGroundState& Ground) const;
     // link_line: every body's foot at the previous step (a crossing is judged between the two).

@@ -199,14 +199,15 @@ int32 ALDBreakableProp::HitsRemaining() const
     return IsBroken() ? 0 : FMath::Clamp(HitsToBreak, 1, 3) - State.Hits;
 }
 
-bool ALDBreakableProp::AcceptDamage(const FGuid& HitId, bool bDemolish)
+bool ALDBreakableProp::AcceptDamage(const FGuid& HitId, bool bDemolish, const FGuid& By)
 {
     if (!HasAuthority() || IsBroken() || !HitId.IsValid() || RecentHits.Contains(HitId)) { return false; }
+    if (By.IsValid()) { LastStruckBy = By; }
     // At most three accepted hits per life. Keep the last previous life's receipts too, for retried deliveries.
     if (RecentHits.Num() == 12) { RecentHits.RemoveAt(0); }
     RecentHits.Add(HitId);
     // P4-D: demolition blows a tactical prop at once, whatever is left of it.
-    if (bDemolish && Tactic() != ELDPropTactic::None && IsTacticalHere()) { return BreakByForce(); }
+    if (bDemolish && Tactic() != ELDPropTactic::None && IsTacticalHere()) { return BreakByForce(By); }
     ++State.Hits;
     if (HitsRemaining() <= 0) { Break(false); }
     ForceNetUpdate();
@@ -217,6 +218,8 @@ void ALDBreakableProp::Break(bool bForced)
 {
     State.Hits = uint8(FMath::Clamp(HitsToBreak, 1, 3));
     State.BrokenAt = ServerTime();
+    BreakerId = LastStruckBy;
+    LastStruckBy.Invalidate();
     State.OverloadAt = State.OverloadUntil = State.OrbUntil = -1.;
     ++State.Serial;
     bForcedBreak = bForced;
@@ -232,9 +235,10 @@ void ALDBreakableProp::Break(bool bForced)
     }
 }
 
-bool ALDBreakableProp::BreakByForce()
+bool ALDBreakableProp::BreakByForce(const FGuid& By)
 {
     if (!HasAuthority() || IsBroken()) { return false; }
+    if (By.IsValid()) { LastStruckBy = By; }
     Break(true);
     ForceNetUpdate();
     return true;

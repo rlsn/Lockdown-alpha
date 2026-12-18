@@ -2847,9 +2847,11 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 if(!OnScreen(Goal.CentreCm)){EdgeMark(Goal.CentreCm,Glyph,GoalInk,(bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T);}
                 if(!SitePlates.IsEmpty()){EdgeAvoid.Add(SitePlates.Last());}
             }
-            const FLDAirdropView& Drop=Match.Airdrop;
-            if(Drop.Phase==ELDAirdropPhase::Announced||Drop.Phase==ELDAirdropPhase::Landed)
+            // The field airdrop and the 外卖雨 daily's extra hotspot drop share the same plate and edge mark.
+            for(const FLDAirdropView* Shown:{&Match.Airdrop,&Match.Daily.RainDrop})
             {
+                const FLDAirdropView& Drop=*Shown;
+                if(Drop.Phase!=ELDAirdropPhase::Announced&&Drop.Phase!=ELDAirdropPhase::Landed){continue;}
                 const bool bLanded=Drop.Phase==ELDAirdropPhase::Landed;
                 const FString Name=LDHUD::AirdropPlateName(Drop,Params,bLanded&&Params&&OwnInside(Drop.PositionCm,RationalCm(Params->AirdropPickupRadiusCm)));
                 const FLinearColor Ink=bLanded?LDBroadcast::Gold:LDBroadcast::White;

@@ -947,6 +947,9 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 ShowdownKillPoints = 0;
     // SHOWDOWN.OvertimeDailyRemainingSec: with this long left in the final field a second final hotspot joins the first.
     UPROPERTY() int64 ShowdownOvertimeDailyRemainingMs = 0;
+    // SHOWDOWN.EmblemPickupFloorSec: a contender picking a dropped emblem up with less life left than this tops it up to this
+    // much, once per contender per emblem (FLDTurfRush).
+    UPROPERTY() int64 ShowdownEmblemPickupFloorMs = 0;
     // SHOWDOWN.RespawnGate*: while an emblem lies within ThreatCm of a delivery gate (or is being delivered), final-field
     // respawn candidates nearer than GuardCm to that gate are skipped, keeping at least KeepCount candidates.
     UPROPERTY() FLDDemoRational ShowdownRespawnGateThreatCm;

@@ -882,7 +882,9 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
             View.Unavailable=ELDCombatReject::AuthorityDataUnavailable;
             return View;
         }
-        View.RangeCm=int32(FMath::RoundToDouble(double(LDCombatSourcesDetail::DisplayCm(LDCombatSourcesDetail::RationalValue(Innate.DistanceCm)))*double(Terms.DashScaleBp)/10000.));
+        // D05: one dash of the charged D runs the card's distance (ScaleInnateDash).
+        const FLDDemoRational& RangeBase=Terms.DashExtraCharges>0 && Terms.DashChargeDistanceCm.Denominator>0 ? Terms.DashChargeDistanceCm : Innate.DistanceCm;
+        View.RangeCm=int32(FMath::RoundToDouble(double(LDCombatSourcesDetail::DisplayCm(LDCombatSourcesDetail::RationalValue(RangeBase)))*double(Terms.DashScaleBp)/10000.));
         View.MomentumCostP2=0;
         if (const auto* Content=Catalog(); Body && Content && !Record.bUnlimitedSkills)
         {
@@ -910,20 +912,11 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     FLDActiveGateInput Gate;
     Gate.NowMs=NowMs;
     Gate.ReadyAtMs=View.ReadyAtMs;
-    // D05: while a later segment of the split dash is open, its key (D or the skill's) is ready for it (free, keeping the
-    // cooldown).
-    const bool bSplitOpen=Body->SplitOpenFor(Source,NowMs);
-    if (bSplitOpen)
     {
-        View.SplitLeft=uint8(FMath::Clamp(Body->SplitDashLeft,1,255));
-        View.SplitUntilMs=Body->SplitDashUntilMs;
-        Gate.ReadyAtMs=NowMs;
-    }
-    if (Source.Kind!=ELDCombatSourceKind::Innate)
-    {
+        // D05's dash charges ride on the D track too; a Q/W/E reads its own charges (ActiveChargesOf).
         FString ChargeError;
         int32 Charges=1;
-        if (!SkillChargesOf(*Body,Source,*Values,Charges,ChargeError))
+        if (!ActiveChargesOf(*Body,Source,Terms,Charges,ChargeError))
         {
             View.Unavailable=ELDCombatReject::AuthorityDataUnavailable;
             return View;
@@ -938,7 +931,6 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     if (InstallmentApplies(*Body,Source.Kind==ELDCombatSourceKind::Innate,Terms.HPCostBpPerMomentum>0,
             Gate.MomentumCostP2))
     { Gate.MomentumCostP2=Gate.MomentumP2; }
-    if (bSplitOpen) { Gate.MomentumCostP2=0; }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*Values);
     Gate.Roots=&Body->Roots;
@@ -946,7 +938,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     Gate.bDisplacementBlocked=IsActionBlocked(*Body,ELDCombatControlAction::Displacement);
     View.Unavailable=LDCombatSourceRules::ActiveGate(Gate,Content->Get().Policies);
     // 技能不要钱: a Q/W/E the body cannot pay DAILY.FreeSkillHPCost for and live is refused (the AI and the key read it).
-    if (View.Unavailable==ELDCombatReject::None && Source.Kind!=ELDCombatSourceKind::Innate && !bSplitOpen)
+    if (View.Unavailable==ELDCombatReject::None && Source.Kind!=ELDCombatSourceKind::Innate)
     {
         const ILDLifeAuthority* DailyMode=Authority();
         if (DailyMode && DailyMode->HasDaily(ELDDailyModifier::FreeSkills)
@@ -970,6 +962,15 @@ bool ALDCombatDirector::SkillChargesOf(const FLDBodyCombatState& Body, const FLD
     TArray<FLDPassiveEffectRef> Stalls;
     if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Source, Stalls, Error)) { return false; }
     Out=LDCombatSourceRules::SkillCharges(Values, Stalls.Num(), bCrafted);
+    return true;
+}
+
+bool ALDCombatDirector::ActiveChargesOf(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
+    int32& Out, FString& Error) const
+{
+    Out=1;
+    if (Source.Kind!=ELDCombatSourceKind::Innate && !SkillChargesOf(Body,Source,Terms.Values,Out,Error)) { return false; }
+    Out=FMath::Max(Out,1)+FMath::Max(Terms.DashExtraCharges,0);
     return true;
 }
 

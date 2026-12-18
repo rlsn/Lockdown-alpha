@@ -68,6 +68,82 @@ bool FLDTurfDeliveryTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfDeliveryKeepTest, "Lockdown.Rules.TurfRush.DeliveryKeep",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfDeliveryKeepTest::RunTest(const FString& Parameters)
+{
+    // 交章防穿圈: a read starts only inside the gate, then holds while the foot slides up to GateKeepCm past the rim.
+    FLDTurfRush Rules = TurfRules(*this);
+    const FGuid A = FGuid::NewGuid();
+    TArray<FLDTurfEvent> Events;
+    TArray<FGuid> Reached;
+    FString Error;
+    const double Rim = 250.;
+    Rules.Mint(A, FVector(2000, 0, 0), 1000, Events);
+    Rules.Step(1100, {TurfSample(A, FVector(Rim + 10, 0, 0), 0)}, Events, Reached, Error);
+    TestTrue(TEXT("Just outside the rim no read starts"), Rules.GetDeliveries().IsEmpty());
+    Rules.Step(1200, {TurfSample(A, FVector(Rim - 10, 0, 0), 0)}, Events, Reached, Error);
+    TestTrue(TEXT("Inside the rim the read starts"), Rules.GetDeliveries().Contains(A));
+    Rules.NoteFoot(A, FVector(-(Rim + 1), 0, 0), 0);
+    Rules.Step(1500, {TurfSample(A, FVector(Rim + LDTurfRush::GateKeepCm - 1, 0, 0), 0)}, Events, Reached, Error);
+    TestTrue(TEXT("A slide 1 cm past the rim (the playtest's 306 ms overshoot) keeps the read"), Rules.GetDeliveries().Contains(A)
+        && Rules.GetDeliveries()[A].DueAtMs == 2700);
+    Rules.Step(2700, {TurfSample(A, FVector(Rim + 20, 0, 0), 0)}, Events, Reached, Error);
+    TestTrue(TEXT("Finishing within the keep tolerance delivers"), Rules.GetScore(A) == 1);
+    Rules.Mint(A, FVector::ZeroVector, 5000, Events);
+    Rules.Step(5000, {TurfSample(A, FVector::ZeroVector, 0)}, Events, Reached, Error);
+    Rules.Step(5200, {TurfSample(A, FVector(Rim + LDTurfRush::GateKeepCm + 1, 0, 0), 0)}, Events, Reached, Error);
+    TestFalse(TEXT("Beyond the keep tolerance the read breaks"), Rules.GetDeliveries().Contains(A));
+    // The tolerance forgives only his own momentum: a knockback or pull that lands during the read (PushSerial moves on)
+    // breaks it at the true rim.
+    Rules.Step(5300, {TurfSample(A, FVector::ZeroVector, 0)}, Events, Reached, Error);
+    FLDTurfBodySample Pushed = TurfSample(A, FVector(Rim + 1, 0, 0), 0);
+    Pushed.PushSerial = 1;
+    Rules.NoteFoot(A, Pushed.FootCm, Pushed.PushSerial);
+    Rules.Step(5400, {Pushed}, Events, Reached, Error);
+    TestFalse(TEXT("A push 1 cm past the rim breaks the read"), Rules.GetDeliveries().Contains(A));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfPickupFloorTest, "Lockdown.Rules.TurfRush.PickupFloor",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfPickupFloorTest::RunTest(const FString& Parameters)
+{
+    // SHOWDOWN.EmblemPickupFloorSec: a new hand on a nearly spent dropped emblem gets the floor, once per contender per emblem.
+    FLDTurfRush Rules;
+    FString Error;
+    FLDTurfRushParams Params;
+    Params.WinScore = 2;
+    Params.DeliverMs = 1500;
+    Params.LifeMs = 60000;
+    Params.PickupRadiusCm = 150;
+    Params.PickupFloorMs = 15000;
+    TestTrue(TEXT("Turf Rush begins"), Rules.Begin(Params, {{TEXT("delivery_0"), FVector2D(0, 0), 250}}, Error));
+    const FGuid A = FGuid::NewGuid();
+    const FGuid B = FGuid::NewGuid();
+    TArray<FLDTurfEvent> Events;
+    TArray<FGuid> Reached;
+    const FVector Far(5000, 0, 0);
+    Rules.Mint(A, Far, 0, Events);
+    Rules.Drop(A, Far, 55000, Events);
+    Rules.Step(55000, {TurfSample(B, Far, 1)}, Events, Reached, Error);
+    TestTrue(TEXT("Picking it up with 5 s left tops it up to 15 s"), Rules.IsCarrying(B) && Rules.GetEmblems()[0].ExpireAtMs == 70000);
+    Rules.Drop(B, Far, 60000, Events);
+    Rules.Step(60000, {TurfSample(A, Far, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("The first hand picking it back up gets his own floor"), Rules.IsCarrying(A) && Rules.GetEmblems()[0].ExpireAtMs == 75000);
+    Rules.Drop(A, Far, 66000, Events);
+    Rules.Step(66000, {TurfSample(B, Far, 1)}, Events, Reached, Error);
+    TestTrue(TEXT("Each contender takes it once per emblem: no endless trading"), Rules.IsCarrying(B) && Rules.GetEmblems()[0].ExpireAtMs == 75000);
+    Rules.Drop(B, Far, 70000, Events);
+    Rules.Step(70000, {TurfSample(A, Far, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("Nor for the other one"), Rules.IsCarrying(A) && Rules.GetEmblems()[0].ExpireAtMs == 75000);
+    Rules.Mint(B, Far + FVector(0, 3000, 0), 71000, Events);
+    Rules.Drop(B, Far + FVector(0, 3000, 0), 72000, Events);
+    Rules.Step(72000, {TurfSample(A, Far, 0), TurfSample(B, Far + FVector(0, 3000, 0), 1)}, Events, Reached, Error);
+    TestTrue(TEXT("Plenty of life left keeps the expiry as it was"), Rules.IsCarrying(B) && Rules.FindCarried(B)->ExpireAtMs == 131000);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfDeliveryHeldTest, "Lockdown.Rules.TurfRush.DeliveryHeld",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDTurfDeliveryHeldTest::RunTest(const FString& Parameters)
@@ -111,8 +187,8 @@ bool FLDTurfDeliveryHeldTest::RunTest(const FString& Parameters)
     Rules.Step(24500, {Carrier, Other}, Events, Reached, Error);
     TestTrue(TEXT("A rival arriving at the deadline holds the full read before scoring"),
         Reached.IsEmpty() && Rules.GetDeliveries().FindRef(A).KeptMs == 1500);
-    Rules.NoteFoot(A, FVector(251, 0, 0));
-    Rules.NoteFoot(A, FVector::ZeroVector);
+    Rules.NoteFoot(A, FVector(250 + LDTurfRush::GateKeepCm + 1, 0, 0), 0);
+    Rules.NoteFoot(A, FVector::ZeroVector, 0);
     Events.Reset();
     Rules.Step(24600, {Carrier, Other}, Events, Reached, Error);
     TestTrue(TEXT("Exit and return while held breaks once, restarts held, never resumes"),
@@ -376,7 +452,7 @@ bool FLDTurfDeliveryAdvanceTest::RunTest(const FString& Parameters)
 
     Rules.Mint(A, FVector::ZeroVector, 30000, Events);
     Rules.Step(30000, {Carrier}, Events, Reached, Error);
-    Rules.NoteFoot(A, FVector(400, 0, 0));
+    Rules.NoteFoot(A, FVector(400, 0, 0), 0);
     TestFalse(TEXT("A read whose carrier left the gate does not advance"), Rules.AdvanceDelivery(A, AdvanceMs, 30100));
     return true;
 }

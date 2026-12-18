@@ -413,8 +413,34 @@ namespace LDPathSteering
         const FVector Ahead = Foot + Forward * FMath::Min(Distance, Radius * 3.);
         FHitResult Blocker;
         if (!LDNativeGround::Sweep(*World, Blocker, Foot + Height, Ahead + Height, Shape, Query) || Move->IsWalkable(Blocker)) { return false; }
-        // The route resumes a few radii past the prop.
-        const double Advance = FMath::Min(Distance, Blocker.Distance + Radius * 4.);
+        // A prop-sized blocker's plan footprint, seen along the leg: how far it reaches to either side and ahead (a wall's or a
+        // building's bounds say nothing of where it stands in the way).
+        double SpanLeft = 0., SpanRight = 0., SpanAhead = Blocker.Distance;
+        FBox2D Inflated(ForceInit);
+        const UPrimitiveComponent* Part = Blocker.GetComponent();
+        if (Part && Part->Bounds.BoxExtent.X <= DetourPropExtentCm && Part->Bounds.BoxExtent.Y <= DetourPropExtentCm)
+        {
+            const FBox Box = Part->Bounds.GetBox();
+            Inflated = FBox2D(FVector2D(Box.Min), FVector2D(Box.Max)).ExpandBy(Radius);
+            for (const double X : {Box.Min.X, Box.Max.X})
+            for (const double Y : {Box.Min.Y, Box.Max.Y})
+            {
+                const FVector Corner = FVector(X, Y, Foot.Z) - Foot;
+                SpanLeft = FMath::Max(SpanLeft, FVector::DotProduct(Corner, Left));
+                SpanRight = FMath::Max(SpanRight, -FVector::DotProduct(Corner, Left));
+                SpanAhead = FMath::Max(SpanAhead, FVector::DotProduct(Corner, Forward));
+            }
+        }
+        // A planned corner inside the blocker's reach (a navmesh corner hugging a dynamic prop's edge) cannot be walked to:
+        // the walk goes on to the next one instead.
+        if (Inflated.bIsValid && Inflated.IsInside(FVector2D(Path[Index])) && Path.IsValidIndex(Index + 1))
+        {
+            Path.RemoveAt(Index);
+            TryBlockerDetour(Path, Index, Body);
+            return true;
+        }
+        // The route resumes a few radii past the prop, and past its far side when that is nearer than the waypoint.
+        const double Advance = FMath::Min(Distance, FMath::Max(Blocker.Distance + Radius * 4., SpanAhead + Radius * 2.));
         const FVector Rejoin = Foot + Forward * Advance;
         // The departure leg starts in contact and takes the thinner capsule; every later leg must fit the body's whole width
         // (keeping the same lift off the floor, which the floor traces below follow).
@@ -435,12 +461,16 @@ namespace LDPathSteering
 
         // Try short, swept paths on either side of the prop. The original route resumes beyond it. A body wedged between two
         // blockers first backs off them.
+        // The fixed widths step round a small prop; a long one (a vehicle met side-on) is passed beyond its own end.
+        const double PastLeft = (SpanLeft + Radius * 1.5) / Radius, PastRight = (SpanRight + Radius * 1.5) / Radius;
         for (const double Back : {.25, 2.})
-        for (const double Width : {1.5, 2.5, 3.5})
+        for (const double Width : {1.5, 2.5, 3.5, -1.})
         {
             for (const double Side : {-1., 1.})
             {
-                const FVector Offset = Left * (Side * Radius * Width);
+                const double Wide = Width > 0. ? Width : (Side > 0. ? PastLeft : PastRight);
+                if (Width < 0. && Wide <= 3.5) { continue; }
+                const FVector Offset = Left * (Side * Radius * Wide);
                 const FVector Entry = Foot + Offset - Forward * (Radius * Back);
                 const FVector Exit = Rejoin + Offset;
                 if (Clear(Foot, Entry, true) && Clear(Entry, Exit, false) && Clear(Exit, Rejoin, false))

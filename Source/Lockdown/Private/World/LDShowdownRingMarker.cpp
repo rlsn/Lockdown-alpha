@@ -184,7 +184,8 @@ void ALDShowdownRingMarker::ShowFixture(double RadiusCm)
         { return Row.IsLive() && FVector::Dist2D(Row.CentreCm, Centre) <= 1.; })) != nullptr)
     {
         if (Goal->Kind == ELDObjectiveKind::MiniFlag) { Want = EFixture::Flag; }
-        else if (Goal->Kind == ELDObjectiveKind::Escort && Goal->Phase == ELDObjectivePhase::Open)
+        // 3D: the announced dock already stands, dark on standby, so the 10 s notice has its fixture.
+        else if (Goal->Kind == ELDObjectiveKind::Escort && (Goal->Phase == ELDObjectivePhase::Open || Goal->Phase == ELDObjectivePhase::Announced))
         {
             Want = EFixture::Dock;
             Toward = Goal->OriginCm;
@@ -231,7 +232,8 @@ void ALDShowdownRingMarker::ShowFixture(double RadiusCm)
     {
         // The open dock keeps a faint green light; a running read swells it.
         const LDObjectiveProps::ERead Read = LDObjectiveProps::DockRead(*Goal);
-        Glow = Read == LDObjectiveProps::ERead::Idle ? LDBroadcast::DockGreen * .3f : LDObjectiveProps::ReadGlow(Read, Seconds, LDBroadcast::DockGreen);
+        Glow = Goal->Phase == ELDObjectivePhase::Announced ? LDBroadcast::DockGreen * DockStandbyGlow
+            : Read == LDObjectiveProps::ERead::Idle ? LDBroadcast::DockGreen * .3f : LDObjectiveProps::ReadGlow(Read, Seconds, LDBroadcast::DockGreen);
     }
     else
     {

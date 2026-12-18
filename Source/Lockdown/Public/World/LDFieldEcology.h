@@ -22,6 +22,17 @@ namespace LDFieldEcology
     LOCKDOWN_API bool NeedsRecovery(int64 HP, int64 MaxHP, int64 Momentum, int64 MaxMomentum);
     LOCKDOWN_API bool ResolveLockerPoints(const ULDMapRegistry& Registry, const FLDDemoContentSnapshot& Content,
         TArray<LDFieldPacing::FPoint>& Out, FString& Error);
+    // 3B: a locker_* bind whose ground has no complete route (a saved anchor projected onto a rooftop) moves to the nearest
+    // reachable flat street foot: these plan points round Anchor, ring by ring LockerRelocateStepCm apart out to
+    // LockerRelocateMaxCm, LockerRelocateDirections per ring (the first due east, then counter-clockwise), nearest first.
+    constexpr double LockerRelocateStepCm = 150.;
+    constexpr double LockerRelocateMaxCm = 2400.;
+    constexpr int32 LockerRelocateDirections = 16;
+    constexpr double LockerRelocateFlatCm = 60.;
+    constexpr double LockerRelocateSpacingCm = 500.;
+    // Candidates whose ground stands more than this over the capture hub's are rooftops, never tried.
+    constexpr double LockerRelocateRiseCm = 400.;
+    LOCKDOWN_API void LockerRelocationCandidates(const FVector2D& Anchor, TArray<FVector2D>& Out);
 
     // Uses the authored field's bounds and capture binding, native floor support and complete navigation.
     class LOCKDOWN_API FGroundSampler

@@ -388,7 +388,7 @@ bool FLDCaptureCombatInterruptTest::RunTest(const FString& Parameters)
                 Record.ToFootCm = Batch->EndFootCm = Foot;
             };
             if (Ref == RivalBody && bExcursion)
-            { Move(FVector(251, 0, 0), (Batch->Step.StartServerSeconds + Batch->Step.EndServerSeconds) * .5); }
+            { Move(FVector(250 + LDTurfRush::GateKeepCm + 1, 0, 0), (Batch->Step.StartServerSeconds + Batch->Step.EndServerSeconds) * .5); }
             Move(FVector(Ref == RivalBody ? 250 : bContested ? 0 : 500, 0, 0), Batch->Step.EndServerSeconds);
             if (Mode->CompleteNativeMotion(Mode->AuthorityStep, Ref, *Mode->ActiveWritePermit, Batch) != ELDCommitReject::None)
             { Error = TEXT("The gate motion batch was refused"); return false; }
@@ -438,7 +438,7 @@ bool FLDCaptureCombatInterruptTest::RunTest(const FString& Parameters)
     bExcursion = true;
     if (!Read(140)) { return false; }
     bExcursion = false;
-    TestEqual(TEXT("Leaving by one cm and returning in one motion batch restarts even through the shield"), Due(), int64(240));
+    TestEqual(TEXT("Leaving 1 cm past the keep tolerance and returning in one motion batch restarts even through the shield"), Due(), int64(240));
     Carrier.Resources.ShieldP2 = 0;
     Carrier.ControlBudget.ImmuneUntilMs = 160;
     if (!Read(150, [&]() { return Apply(ELDControlKind::Stun, false); })) { return false; }

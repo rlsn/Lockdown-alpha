@@ -240,7 +240,7 @@ bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
             && Ground.Owner.SourceBody.IsValid() && Ground.Owner.SourceBody.Victim.Kind==ELDVictimKind::Contender)
         {
             LDPropHits::SweepArea(*GetWorld(),Ground.CentreCm,FGuid::NewGuid(),[&Ground](const FVector& Near)
-            { return LDCombatElements::GroundContains(Ground,Near); });
+            { return LDCombatElements::GroundContains(Ground,Near); },false,Ground.Owner.CreditOwner);
         }
         for (const FLDCombatBodyRef& Ref : Inside)
         {

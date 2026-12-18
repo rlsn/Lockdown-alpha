@@ -59,6 +59,8 @@ public:
     // a delivery gate's turnstile and the open F3 dock's counter on its edge facing the centre (the gate towards the turf, the dock
     // towards the box's start), lit while a delivery read runs or is held; an F1 mini flag's banner inside its circle in the seat
     // tint of whoever sprays it (neutral when nobody does). None for any other circle, or while its prop is not in the catalog.
+    // 3D: an announced F3 dock already stands on standby, lit at DockStandbyGlow of the dock green.
+    static constexpr float DockStandbyGlow = .08f;
     enum class EFixture : uint8 { None, Gate, Dock, Flag };
     EFixture GetFixture() const { return Fixture; }
     bool IsFixtureShown() const;

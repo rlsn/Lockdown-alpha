@@ -4039,10 +4039,11 @@ bool FLDHUDRulesReferenceTest::RunTest(const FString&)
             ||(Line(LDTerms::CommissionTitle).Contains(FString::Printf(TEXT("%lld 起"),RulesParams.CommissionBaseXP))
                 &&Line(LDTerms::CommissionTitle).Contains(FString::Printf(TEXT("%lld%%"),RulesParams.CommissionMidRewardBp/100))));
         const FString FinalText=FString::Join(LDHUD::RulesPage(LDHUD::ERulesTab::Final,&Snapshot->Get()),TEXT("\n"));
-        TestTrue(TEXT("The final page says sprays and kills pay points, per contender, and what else a kill gives"),
+        TestTrue(TEXT("The final page says sprays pay points, kills pay XP below the top level and points at it, and what else a kill gives"),
             FinalText.Contains(FString::Printf(TEXT("每人前 %lld 次喷满各 +%lld 属性点"),RulesParams.TurfSprayPointCap,RulesParams.TurfSprayPoints))
             &&RulesParams.ShowdownKillHealMaxHPBp%100==0&&RulesParams.ShowdownKillMomentumP2%100==0&&RulesParams.ShowdownKillPoints>0
-            &&FinalText.Contains(FString::Printf(TEXT("击杀者 +%lld 属性点，并立即回复 %lld%% 最大生命和 %lld 劲"),RulesParams.ShowdownKillPoints,
+            &&FinalText.Contains(FString::Printf(TEXT("已满级的击杀者改为 +%lld 属性点、已满级的助攻者 +%lld 属性点"),RulesParams.ShowdownKillPoints,RulesParams.AssistPoints))
+            &&FinalText.Contains(FString::Printf(TEXT("击杀者并立即回复 %lld%% 最大生命和 %lld 劲"),
                 RulesParams.ShowdownKillHealMaxHPBp/100,RulesParams.ShowdownKillMomentumP2/100)));
     }
     TestTrue(TEXT("The menu opens on the current phase's tab"),LDHUD::RulesTabFor(ELDMatchPhase::Rest,false)==LDHUD::ERulesTab::Build
@@ -4731,14 +4732,16 @@ bool FLDHUDTriggerFeedbackTest::RunTest(const FString&)
             LDHUD::ArenaLine(ArenaClosed,Pacing).IsEmpty()&&LDHUD::ArenaLine(ArenaNone,Pacing).IsEmpty()&&LDHUD::ArenaLine(ArenaFinal,Pacing).IsEmpty()
             &&LDHUD::ArenaLine(ArenaShowdown,Pacing).IsEmpty()&&LDHUD::ArenaLine(ArenaRest,Pacing).IsEmpty());
     }
-    // D05: an open second segment reads ready through the cooldown and counts the segments left.
+    // D05: a charged dash reads ready while a spare charge is, counts the ready charges, and cools only once all are spent.
     LDHUD::FActionInput Input;Input.Slot=LDHUD::EActionSlot::Dash;Input.bProjected=true;Input.bHasSource=true;
-    Input.ReadyAtMs=6000;Input.CooldownMs=5000;
+    Input.ReadyAtMs=11000;Input.CooldownMs=5000;Input.Charges=2;
     LDHUD::FActionContext Context;Context.bOwnContext=true;Context.bPlaying=true;Context.bAlive=true;Context.bClock=true;Context.NowMs=1000;
-    TestTrue(TEXT("Without a segment the dash cools"),LDHUD::Action(Input,Context).CooldownRemainingMs>0);
-    Input.SplitLeft=1;Input.SplitUntilMs=1500;
-    const LDHUD::FActionView Split=LDHUD::Action(Input,Context);
-    TestTrue(TEXT("An open segment reads ready with its count"),Split.CooldownRemainingMs==0&&Split.Charges==TEXT("1"));
+    TestTrue(TEXT("Both charges spent, the dash cools toward the first one back"),LDHUD::Action(Input,Context).CooldownRemainingMs==5000);
+    Input.ReadyAtMs=6000;
+    const LDHUD::FActionView Spare=LDHUD::Action(Input,Context);
+    TestTrue(TEXT("A spare charge reads ready with its count"),Spare.CooldownRemainingMs==0&&Spare.Charges==TEXT("1"));
+    Context.NowMs=6000;
+    TestTrue(TEXT("Both back, the face counts two"),LDHUD::Action(Input,Context).Charges==TEXT("2"));
     return true;
 }
 

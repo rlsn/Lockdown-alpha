@@ -18,8 +18,9 @@ class LOCKDOWN_API ALDHotspotSmokeMarker : public AActor
     GENERATED_BODY()
 public:
     ALDHotspotSmokeMarker();
-    // One glow per hotspot centre at RadiusCm; an empty list clears them.
-    void Show(TConstArrayView<FVector> HotspotsCm, double RadiusCm);
+    // One glow per hotspot centre at RadiusCm; an empty list clears them. bColumn raises the warning column (the smoke lead only);
+    // 3E: without it the amber ground band alone marks the open hot zone.
+    void Show(TConstArrayView<FVector> HotspotsCm, double RadiusCm, bool bColumn = true);
     static FLinearColor Color();
     int32 GetShownCount() const;
     // The rising column's layers shown (three per hotspot where the process draws effects).

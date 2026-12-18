@@ -46,8 +46,9 @@ bool ALDGameMode::RejudgeCapturePresence(const FGuid& Contender, const FLDCombat
         // P4-B: a disconnected contender keeps its physical track but no longer counts on the turf.
         if (Track->bInside != Fact.bInside && !IsContenderDisconnected(Contender) && !CaptureReducer.Enqueue(Fact, Error)) { return false; }
         Track->bInside = Fact.bInside;
-        TurfRush.NoteFoot(Contender, FootCm);
-        if (Escort.IsRunning()) { Escort.Rush.NoteFoot(Contender, FootCm); }
+        const uint64 Pushes = Combat ? Combat->ReadKnockbackSerial(Body) : 0;
+        TurfRush.NoteFoot(Contender, FootCm, Pushes);
+        if (Escort.IsRunning()) { Escort.Rush.NoteFoot(Contender, FootCm, Pushes); }
     }
     Error.Reset();
     return true;
@@ -172,14 +173,15 @@ ELDCommitReject ALDGameMode::PublishCaptureMotion(const FLDGameplayWritePermit& 
     Track->bInside = Inside;
     Track->LastStep = Batch.Step.StepSerial;
     const FGuid& Id = Batch.Body.Victim.EntityId;
+    const uint64 Pushes = Combat ? Combat->ReadKnockbackSerial(Batch.Body) : 0;
     if (TurfRush.GetDeliveries().Contains(Id))
     {
         // The gate is a convex XY disk. A segment cannot leave it if both ends stay in, but a later segment can return.
-        for (const auto& Record : Batch.Records) { TurfRush.NoteFoot(Id, Record.ToFootCm); }
+        for (const auto& Record : Batch.Records) { TurfRush.NoteFoot(Id, Record.ToFootCm, Pushes); }
     }
     if (Escort.IsRunning() && Escort.Rush.GetDeliveries().Contains(Id))
     {
-        for (const auto& Record : Batch.Records) { Escort.Rush.NoteFoot(Id, Record.ToFootCm); }
+        for (const auto& Record : Batch.Records) { Escort.Rush.NoteFoot(Id, Record.ToFootCm, Pushes); }
     }
     return ELDCommitReject::None;
 }

@@ -633,16 +633,16 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         Terms.AutoRecasts=LDSkillCraft::CastRepeats(Terms.AutoRecasts,Shots);
         LDSkillCraft::CapFan(Values,LDSkillCraft::CastFlightCap(Terms.AutoRecasts,Shots));
     }
-    // D05: the dash splits into two segments (copies add a segment each). The innate D's segments run the card's distance
-    // (ScaleInnateDash); a learned skill's dash takes it here, and the cards below grow it as they grow the skill's dash.
+    // D05 两段冲刺: each copy adds a dash charge (the innate D's or a learned skill's dash; ActiveChargesOf) and one dash runs the
+    // card's distance (ScaleInnateDash for D; a learned skill's dash takes it here, and the cards below grow it as they grow
+    // the skill's dash).
     if ((Source.Kind==ELDCombatSourceKind::Innate || bSkillDash) && !Splits.IsEmpty())
     {
-        Terms.SplitSegments=1+Splits.Num();
-        Terms.SplitDistanceCm=Splits[0].Effect.DistanceCm;
-        Terms.SplitWindowMs=Splits[0].Effect.DurationMs;
+        Terms.DashExtraCharges=Splits.Num();
+        Terms.DashChargeDistanceCm=Splits[0].Effect.DistanceCm;
         for (FLDDemoEffectDefinition& Effect : Values.Effects)
         {
-            if (bSkillDash && Effect.GetOp()==ELDDemoEffectOp::Dash) { Effect.DistanceCm=Terms.SplitDistanceCm; }
+            if (bSkillDash && Effect.GetOp()==ELDDemoEffectOp::Dash) { Effect.DistanceCm=Terms.DashChargeDistanceCm; }
         }
     }
     // Issue #292 P5: K07 grows the host's areas, flight radius and line width; K10 its cast range; K11 its control times (still
@@ -1000,10 +1000,10 @@ void LDCombatSourceRules::ScaleInnateDash(FLDInnateDashTerms& Dash, const FLDCom
     Dash.DistanceCm.Numerator*=Terms.DashScaleBp;
     Dash.DistanceCm.Denominator*=10000;
     Dash.CooldownMs=Dash.CooldownMs/10000*Terms.CooldownScaleBp+Dash.CooldownMs%10000*Terms.CooldownScaleBp/10000;
-    // D05: each segment runs the card's distance, grown by the dash's distance multiplier too.
-    if (Terms.SplitSegments>1 && Terms.SplitDistanceCm.Denominator>0)
+    // D05: one dash runs the card's distance, grown by the dash's distance multiplier too.
+    if (Terms.DashExtraCharges>0 && Terms.DashChargeDistanceCm.Denominator>0)
     {
-        Dash.DistanceCm=Terms.SplitDistanceCm;
+        Dash.DistanceCm=Terms.DashChargeDistanceCm;
         Dash.DistanceCm.Numerator*=Terms.DashScaleBp;
         Dash.DistanceCm.Denominator*=10000;
     }
@@ -3222,12 +3222,6 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
             }
             else if (NowMs>Body.ChaseUntilMs && !EndChase(Body,NowMs,Error)) { return false; }
         }
-        // D05: the second segment's window closes.
-        if (Body.SplitDashLeft>0 && NowMs>Body.SplitDashUntilMs)
-        {
-            Body.SplitDashLeft=0;
-            MarkViewChanged(Body.Victim.EntityId);
-        }
         // Y08 (and a branch wall stun, the final bowling): the push's first real block answers once.
         if (Body.PendingImpact.IsSet())
         {
@@ -3430,7 +3424,6 @@ int64 ALDCombatDirector::NextCardsDueMs(int64 NowMs) const
         const FLDBodyCombatState& Body=Pair.Value;
         if (Body.bPendingDeath) { continue; }
         if (Body.PendingImpact.IsSet()) { Consider(Body.PendingImpact->EndMs); }
-        if (Body.SplitDashLeft>0) { Consider(Body.SplitDashUntilMs+1); }
         if (Body.FocusHits>0) { Consider(Body.FocusUntilMs+1); }
         if (Body.LastStandUntilMs>NowMs) { Consider(Body.LastStandUntilMs); }
         // Phase 2E 回春: the rest of a mend that waits out its window.

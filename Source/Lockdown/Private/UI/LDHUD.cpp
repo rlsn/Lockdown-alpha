@@ -2683,6 +2683,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     SyncGateRings(Public,bOwnMatch);
     SyncBoostRings(Public,bOwnMatch);
     SyncObjectiveRing(Public,bOwnMatch);
+    SyncCampDecor(*PC,Public,bOwnMatch);
     SyncRestDummyRing(Public,bOwnMatch?&O.Pacing.RestDummy:nullptr);
     {
         // 画地: the circles the own zone contests read in the own seat ink, on this machine only.
@@ -2772,7 +2773,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 PendingKillNames.Add(Newest?LDHUD::RosterName(Lobby,Newest->Victim):FString());
                 FKillShow& Show=PendingKillShows.AddDefaulted_GetRef();
                 Show.Streak=Streak;
-                if(Content&&(Public.Timeline.Stage==ELDMatchStage::FinalField||Public.Showdown.bStarted)){Show.Pay=LDHudNext::FinalKillPay(Content->Parameters);}
+                if(Content&&(Public.Timeline.Stage==ELDMatchStage::FinalField||Public.Showdown.bStarted)){
+                    const FLDProgressionView* Grown=PC->ReadOwnProgression();
+                    Show.Pay=LDHudNext::FinalKillPay(Content->Parameters,Grown&&Grown->bValid&&Grown->Level>=Grown->MaxLevel);
+                }
             }
             // FL-10: the segment's last point-paying kill says the rest pay only XP, once per segment. Counted from the own
             // kills this screen saw, so a rejoin may stay silent but never tells it early.
@@ -5057,6 +5061,64 @@ void ULDHUD::SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch)
         ObjectiveRings[Index]->Show(bOpen?Objective.RadiusCm:0.,!bOpen,Objective.RadiusCm);
     }
 }
+void ULDHUD::SyncCampDecor(ALDPlayerController& PC,const FLDPublicMatchView& Public,bool bOwnMatch)
+{
+    UWorld* World=GetWorld();
+    const bool bShow=bOwnMatch&&World&&!World->bIsTearingDown&&(Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen)
+        &&LDDemoEntry::IsWorldMap(World);
+    ALDCampDecorMarker* Decor=CampDecor.Get();
+    if(!bShow)
+    {
+        if(Decor){Decor->Destroy();}
+        CampDecor.Reset();
+        CampAffixSeen=LDCampDecor::FAffixMemory();
+        return;
+    }
+    const FLDOwnerState& O=PC.OwnerState;
+    // The affix reads only from members the own sight shows now; their camp is the nearest camp anchor.
+    TArray<TPair<FName,FVector>> Centres;
+    if(const ULDMapRegistry* Registry=World->GetSubsystem<ULDMapRegistry>())
+    {
+        if(const FLDDemoWorldGeometry* Geometry=Registry->Enabled()?Registry->GetGeometry():nullptr)
+        {
+            for(const FLDDemoWorldAnchor& Anchor:Geometry->Anchors)
+            {
+                if(Anchor.Kind!=ELDDemoWorldAnchorKind::Camp){continue;}
+                const FName Id(*Anchor.Id);
+                if(const FLDMapBinding* Binding=Registry->Resolve(Id,Registry->Generation)){Centres.Emplace(Id,Binding->Position);}
+            }
+        }
+    }
+    TArray<TPair<FVector,ELDCampAffix>> Seen;
+    const bool bAlive=O.LifePhase==ELDLifePhase::Alive;
+    if(const ALDWorldViewRelay* Relay=PC.LocalView())
+    {
+        const FLDObservedFrameRead Read=Relay->ReadObservedFrame();
+        if(const FLDWorldView* Frame=LDMinimapRaster::AuthorizedFrame(bAlive,O.Match,O.Life,Read))
+        {
+            for(const FLDObservedUnitView& Unit:Frame->Units)
+            {
+                if(Unit.Kind==ELDObservedUnitKind::CampMember&&LDCampDecor::HasProp(ELDCampAffix(Unit.CampAffix)))
+                {Seen.Emplace(FVector(Unit.FeetCm),ELDCampAffix(Unit.CampAffix));}
+            }
+        }
+    }
+    const APawn* Own=PC.GetPawn();
+    const FVector OwnAt=bAlive&&Own?Own->GetActorLocation():FVector(TNumericLimits<double>::Max());
+    CampAffixSeen.Observe(Public.Generation,uint8(Public.Timeline.FieldSegment),Centres,Seen,OwnAt);
+    TArray<FLDCampDecorPiece> Pieces;
+    LDCampDecor::Collect(CampAffixSeen.Camps,Public.Markers,&O.Pacing.Commission,LDHUD::MarkerColor(),LDHUD::CommissionColor(),Pieces);
+    if(!Decor)
+    {
+        if(Pieces.IsEmpty()){return;}
+        FActorSpawnParameters Spawn;
+        Spawn.ObjectFlags|=RF_Transient;
+        Decor=World->SpawnActor<ALDCampDecorMarker>(Spawn);
+        if(!Decor){return;}
+        CampDecor=Decor;
+    }
+    Decor->Sync(Pieces);
+}
 void ULDHUD::SyncRestDummyRing(const FLDPublicMatchView& Public,const FLDRestDummyView* Dummy)
 {
     // Phase 2B 弹簧假人: the delivery-gate ring around the own sandbag's home while a push is judged: dashed while it flies or
@@ -5086,6 +5148,8 @@ void ULDHUD::NativeDestruct()
     SetHeart(false);
     if(ALDShowdownRingMarker* Ring=RestDummyRing.Get()){Ring->Destroy();}
     RestDummyRing.Reset();
+    if(ALDCampDecorMarker* Decor=CampDecor.Get()){Decor->Destroy();}
+    CampDecor.Reset();
     if(UAudioComponent* Spraying=SprayLoop.Get()){Spraying->Stop();}
     SprayLoop.Reset();
     if(UAudioComponent* RimHiss=RimLoop.Get()){RimHiss->Stop();}
@@ -5950,6 +6014,7 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
                 if(!Pay.Heal.IsEmpty()){Parts.Add({LDTerms::KillPayHeal,Pay.Heal,LDBroadcast::DockGreen,true});}
                 if(!Pay.Momentum.IsEmpty()){Parts.Add({LDTerms::Momentum,Pay.Momentum,LDHUDStyle::Momentum,true});}
                 if(!Pay.Points.IsEmpty()){Parts.Add({LDTerms::KillPayPoints,Pay.Points,LDBroadcast::Gold,false});}
+                if(!Pay.XP.IsEmpty()){Parts.Add({LDTerms::Experience,Pay.XP,LDBroadcast::Gold,false});}
                 double Wide=double(Parts.Num()-1)*18.;
                 for(const FPart& Part:Parts){Wide+=LDBroadcastPaint::Measure(Part.Word,PayFont).X+6.+LDBroadcastPaint::Measure(Part.Figure,PayFigure).X;}
                 const double PayIn=double(LDTween::Progress(KillAge-.12,.18,LDTween::ECurve::EaseOut));

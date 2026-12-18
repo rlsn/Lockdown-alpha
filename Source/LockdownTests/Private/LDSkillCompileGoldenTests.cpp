@@ -78,7 +78,7 @@ namespace LDSkillCompileGoldenDetail
         // The multipliers the release still applies on its own; stage 4 folds them into the compile.
         Out += FString::Printf(TEXT(" package=%lld dash=%lld cd=%lld area=%lld crit=%lld speed=%.2f push=%lld split=%d/%s recast=%d/%lld\n"),
             Terms.PackageScaleBp, Terms.DashScaleBp, Terms.CooldownScaleBp, Terms.AreaBp, Terms.SkillCritChanceBp,
-            Terms.TravelSpeedBonusCmPerSec, Terms.TravelPushDeltaBp, Terms.SplitSegments, *Cm(Terms.SplitDistanceCm),
+            Terms.TravelSpeedBonusCmPerSec, Terms.TravelPushDeltaBp, Terms.DashExtraCharges, *Cm(Terms.DashChargeDistanceCm),
             Terms.AutoRecasts, Terms.AutoRecastScaleBp);
         for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { Out += TEXT("  effect ") + Fields(Effect) + TEXT("\n"); }
         if (Terms.PullTerms.IsSet()) { Out += TEXT("  pull ") + Fields(Terms.PullTerms.GetValue()) + TEXT("\n"); }

@@ -13,6 +13,7 @@
 #include "UI/LDTween.h"
 #include "UI/LDUIPaint.h"
 #include "Framework/LDPacingTypes.h"
+#include "World/LDCampDecorMarker.h"
 #include "LDHUD.generated.h"
 class UBorder;
 class UHorizontalBox;
@@ -515,6 +516,10 @@ private:
     void SyncGateRings(const FLDPublicMatchView& Public,bool bOwnMatch);
     void SyncBoostRings(const FLDPublicMatchView& Public,bool bOwnMatch);
     void SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch);
+    // 3C camp props: the affixed, bounty and commission camps' street props, on this machine only.
+    TWeakObjectPtr<class ALDCampDecorMarker> CampDecor;
+    LDCampDecor::FAffixMemory CampAffixSeen;
+    void SyncCampDecor(class ALDPlayerController& PC,const FLDPublicMatchView& Public,bool bOwnMatch);
     // Keeps Ring built for (generation, key, centre) or destroys it; false when no ring can be shown.
     bool KeepRing(TWeakObjectPtr<class ALDShowdownRingMarker>& Ring,bool bShow,const FLDPublicMatchView& Public,uint32 Key,const FVector& Centre,const FLinearColor& Tint);
 private:

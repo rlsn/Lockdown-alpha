@@ -28,12 +28,14 @@ bool FLDHUDNextKillTest::RunTest(const FString& Parameters)
 
     FLDDemoContentParameters P;
     P.ShowdownKillHealMaxHPBp=0;P.ShowdownKillMomentumP2=0;P.ShowdownKillPoints=0;
-    TestTrue(TEXT("A kill that pays nothing says nothing"),LDHudNext::FinalKillPay(P).IsEmpty());
+    TestTrue(TEXT("A kill that pays nothing says nothing"),LDHudNext::FinalKillPay(P,true).IsEmpty());
     P.ShowdownKillHealMaxHPBp=3500;P.ShowdownKillMomentumP2=10000;P.ShowdownKillPoints=2;
-    const LDHudNext::FKillPay Pay=LDHudNext::FinalKillPay(P);
-    TestTrue(TEXT("The pay reads the content's own figures"),Pay.Heal==TEXT("35%")&&Pay.Momentum==TEXT("+100")&&Pay.Points==TEXT("+2"));
+    const LDHudNext::FKillPay Pay=LDHudNext::FinalKillPay(P,true);
+    TestTrue(TEXT("The pay reads the content's own figures"),Pay.Heal==TEXT("35%")&&Pay.Momentum==TEXT("+100")&&Pay.Points==TEXT("+2")&&Pay.XP.IsEmpty());
+    const LDHudNext::FKillPay Growing=LDHudNext::FinalKillPay(P,false);
+    TestTrue(TEXT("Below the top level the kill pays XP, not attribute points"),Growing.Points.IsEmpty()&&!Growing.XP.IsEmpty()&&Growing.Heal==TEXT("35%"));
     P.ShowdownKillHealMaxHPBp=1250;
-    TestEqual(TEXT("A half percent keeps its decimal"),LDHudNext::FinalKillPay(P).Heal,FString(TEXT("12.5%")));
+    TestEqual(TEXT("A half percent keeps its decimal"),LDHudNext::FinalKillPay(P,true).Heal,FString(TEXT("12.5%")));
     return true;
 }
 

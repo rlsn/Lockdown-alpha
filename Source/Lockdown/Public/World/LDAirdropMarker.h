@@ -32,6 +32,8 @@ public:
     // observer sees it, ULDHumanoidVisualComponent).
     static bool EscortCrateShown(const FLDObjectiveView& Row);
     void ShowEscortCrate(bool bShow);
+    // 3D: while the F3 escort is only announced its box point (the objective's OriginCm) shows the ring and the dim beacon, no box.
+    void ShowEscortAnnounced(bool bAnnounced);
     static FLinearColor EscortColor();
     // Mirrors the phase of the same drop: the crate appears on landing; a claimed drop shows nothing.
     void ShowPhase(ELDAirdropPhase Phase);
@@ -42,8 +44,16 @@ public:
     const FVector& GetCenter() const { return Center; }
     double GetRadius() const { return Radius; }
     bool IsCrateVisible() const;
+    // 3D: the dim landing beacon standing while the drop is only announced (hidden on landing, for escorts and once claimed).
+    bool IsBeaconVisible() const;
     bool IsPresentationOnly() const;
+    static constexpr double BeaconWidthCm = 14.;
+    static constexpr double BeaconHeightCm = 900.;
+    static FTransform BeaconTransform();
 private:
+    bool LayBeacon(FString& Error, const FLinearColor& Ink);
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Beacon;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BeaconPaint;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Ring;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Crate;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RingPaint;

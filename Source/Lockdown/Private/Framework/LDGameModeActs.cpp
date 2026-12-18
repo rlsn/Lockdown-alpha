@@ -320,6 +320,7 @@ bool ALDGameMode::StepEscort(const FLDGameplayWritePermit& Permit, int64 T, FStr
         Sample.bAlive = true;
         Sample.bProtected = Life->ProtectedUntilMs > AtMs;
         Sample.Seat = Seat;
+        Sample.PushSerial = Combat ? Combat->ReadKnockbackSerial(Body) : 0;
     }
     // 掏兜: a full pickpocket stack knocks the box down at the carrier's feet, like the final's emblem.
     const int64 RegrabMs = P.Milestone.PickpocketRegrabMs;

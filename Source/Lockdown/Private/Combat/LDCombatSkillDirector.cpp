@@ -304,6 +304,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             }
             else if (!LDMatchLifecycle::AddDurationMs(NowMs, Shape.DelayMs, Ground.ReadyAtMs, Error)
                 || !LDMatchLifecycle::AddDurationMs(Ground.ReadyAtMs, Shape.DurationMs, Ground.ExpiresAtMs, Error)) { return false; }
+            NoteBlinkAnchor(Ground.Payload.SourceEntity,Ground.Payload.EffectId,Ground.ReadyAtMs);
             GroundEffects.Add(MoveTemp(Ground));
             bHandled=Target.Mode==ELDDemoTargetMode::GroundPoint;
         }
@@ -446,7 +447,7 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
                     || Step.EndServerSeconds*1000. < Dash.StartMs || Step.StartServerSeconds*1000. > Dash.EndMs) { continue; }
                 double Fraction=1.;
                 if (auto* Prop=ALDBreakableProp::FirstOnSegment(*GetWorld(),Step.FromFootCm,Step.ToFootCm,SourceRadius,Fraction))
-                { Prop->AcceptDamage(Dash.EffectId, Dash.NativeHit->DemolishBp>0); }
+                { Prop->AcceptDamage(Dash.EffectId, Dash.NativeHit->DemolishBp>0, Dash.NativeHit->CreditOwner); }
             }
         }
         for (const auto& TargetFrame : ContactMotion)
