@@ -784,6 +784,16 @@ private:
     double CursorRefusalAt=-1.;
     // When each off-screen caster's wedge came in.
     mutable TMap<FGuid,double> IncomingSince;
+    // S5: the newest own hit receipt's mark round the pointer, and the span each blink window was first seen with.
+    int64 HitmarkSeenMs=0;
+    uint8 HitmarkFlags=0;
+    double HitmarkAt=-1.;
+    int64 BlinkSeenUntilMs=0,BlinkSpanMs=0;
+    LDHudNext::FPointerArcs PointerArcs;
+    // S6: the own dash leaving a heavy release's shape just before it lands, and the dash launch last taken.
+    LDHudNext::FPerfectDodgeWatch PerfectDodge;
+    double PerfectDodgeLaunchSeen=-1.;
+    void ObservePerfectDodge(const class ALDPlayerController& PC,double Now);
     int64 HeartBeatSeen=-1;
     bool bHeartBeats=false;
     // The return countdown's whole span as first seen, its seconds last beaten, and the votes' places with when each landed.

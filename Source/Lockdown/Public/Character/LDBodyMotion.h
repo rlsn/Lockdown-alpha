@@ -42,6 +42,15 @@ namespace LDBodyMotion
     LOCKDOWN_API float ConfirmSpark(float ConfirmAgeSeconds);
     // Presentation-only tilt opposite the actual horizontal push, in the body's local space.
     LOCKDOWN_API FRotator KnockbackLean(const FVector& LocalVelocity);
+    // S2: a dashing body (an active D or a BlinkBack) leans DashPitchDeg into the run and banks up to DashRollDeg into a
+    // turn or a wall slide (LateralAccel in cm/s^2, positive to its right); presentation only. Zero when not dashing.
+    constexpr float DashPitchDeg = 18.f, DashRollDeg = 14.f;
+    LOCKDOWN_API FRotator DashLean(bool bDashing, float LateralAccel);
+    // S2: the two launch echoes of a dash, at DashEchoSeconds after the launch, each fading over DashEchoFadeSeconds. Given
+    // the age since the launch and how many were already left, how many are due now (0..2).
+    inline constexpr float DashEchoSeconds[2] = {.035f, .095f};
+    constexpr float DashEchoFadeSeconds = .18f;
+    LOCKDOWN_API int32 DashEchoesDue(float LaunchAgeSeconds, int32 AlreadyShown);
 
     // The clip time that shows an action AgeSeconds after it began: an attack or cast reaches its authored impact
     // frame at the authoritative release age; any other clip plays at its authored rate. Never negative.

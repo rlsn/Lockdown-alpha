@@ -732,7 +732,7 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         && LDDashCurve::ReleaseFraction(450., .18, 0.) == 1. && LDDashCurve::ReleaseFraction(30., 1., 240.) == 1.
         && LDDashCurve::ReleaseFraction(150., 1., 240.) == LDDashCurve::MinReleaseFraction);
 
-    // UX-01 / INPUT-02 (#329 §3.1): Default bQuickCast == true + 0.18s tap/hold release-cast & right-click kiting vs cancel.
+    // UX-01 / INPUT-02 (#329 §3.1): Default bQuickCast == true + 0.10s (S0, was 0.18s) tap/hold release-cast & right-click kiting vs cancel.
     {
         TestTrue(TEXT("bQuickCast defaults to true on fresh ULDControlSettings"), GetDefault<ULDControlSettings>()->bQuickCast);
         const auto WorldValues = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
@@ -848,7 +848,8 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Releasing W sends W and leaves nothing armed"),
             PC->NextDirectSequence == 3 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
 
-        // Overlapping PressSkill(Q) -> Dash -> Self E -> ReleaseSkill(Q) fires Dash (4), Self E (5), and still fires Q on release (6).
+        // S0 (user-approved 2026-12-18 "长按技能键不松开的时候展示范围"): a self key holds like an aimed one. Overlapping
+        // PressSkill(Q) -> Dash -> PressSkill(E) fires Dash (4) at once, holds E, then each release fires its own: Q (5), E (6).
         PC->QuickCastTestClockSec = 40.00;
         PC->PressSkill(ELDCombatEntry::Q);
         PC->QuickCastTestClockSec = 40.02;
@@ -858,20 +859,28 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
             && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::Q);
         PC->QuickCastTestClockSec = 40.04;
         PC->PressSkill(ELDCombatEntry::E);
-        TestTrue(TEXT("Self skill E fires immediately without clearing unreleased Q tap"),
-            PC->NextDirectSequence == 5 && PC->IsQuickCastHolding(ELDCombatEntry::Q)
-            && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::Q);
+        TestTrue(TEXT("Self skill E holds on its press without firing or clearing the unreleased Q tap"),
+            PC->NextDirectSequence == 4 && PC->IsQuickCastHolding(ELDCombatEntry::Q) && PC->IsQuickCastHolding(ELDCombatEntry::E)
+            && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::E);
         PC->QuickCastTestClockSec = 40.07;
         PC->ReleaseSkill(ELDCombatEntry::Q);
-        TestTrue(TEXT("Releasing Q after overlapping Dash and Self E still fires Q"),
+        TestTrue(TEXT("Releasing Q after overlapping Dash and held Self E fires Q and leaves E armed"),
+            PC->NextDirectSequence == 5 && PC->IsQuickCastHolding(ELDCombatEntry::E)
+            && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::E);
+        PC->QuickCastTestClockSec = 40.09;
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestTrue(TEXT("Releasing Self E fires it and leaves nothing armed"),
             PC->NextDirectSequence == 6 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
 
-        // Unheld manual aim (HUD click) followed by Self E clears the stale unheld aim cleanly.
+        // Unheld manual aim (HUD click) followed by a Self E tap clears the stale unheld aim cleanly.
         PC->ActivateCombatEntry(ELDCombatEntry::Q);
         TestTrue(TEXT("Manual HUD click arms Q without a QuickCast hold"),
             PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::Q && !PC->HasAnyQuickCastHold());
+        PC->QuickCastTestClockSec = 45.00;
         PC->PressSkill(ELDCombatEntry::E);
-        TestTrue(TEXT("Self skill clears stale unheld ArmedEntry instead of leaving it armed"),
+        PC->QuickCastTestClockSec = 45.04;
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestTrue(TEXT("A Self tap fires on release and clears the stale unheld ArmedEntry instead of leaving it armed"),
             PC->NextDirectSequence == 7 && !PC->ReadArmedCombatEntry(Armed));
 
         // (e) P1-B (user-approved, as (b)): mixed-duration overlap: hold Q 230ms (>= 180ms), press W, right-click 30ms later ->
@@ -911,7 +920,8 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         PC->CancelArmedCombat();
         PC->Navigation->DevSetAimRay(TPair<FVector, FVector>(FVector(0., -800., 1200.), FVector(0.3, 0.8, -0.5).GetSafeNormal()));
 
-        // (g) The bar never changes the input: a full-momentum self skill fires on its press, and its release sends nothing more.
+        // (g) The bar never changes the input; S0: a full-momentum self skill holds on its press (its area showing once held
+        // QuickCastHoldPreviewSeconds) and is sent once, on its release.
         PC->CombatView.MomentumP2 = 10000;
         PC->CombatView.Entries[2].MomentumCostP2 = 2500;
         PC->CombatView.Entries[2].ReadyAtMs = 0;
@@ -919,10 +929,48 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         const uint64 SeqBeforeSelf = PC->NextDirectSequence;
         PC->QuickCastTestClockSec = 90.00;
         PC->PressSkill(ELDCombatEntry::E);
-        TestEqual(TEXT("A full-momentum self skill is sent on its press"), PC->NextDirectSequence, SeqBeforeSelf + 1);
+        TestTrue(TEXT("A self skill's press sends nothing and hides its area under 0.10s"),
+            PC->NextDirectSequence == SeqBeforeSelf && PC->IsQuickCastHolding(ELDCombatEntry::E) && !PC->ShouldShowArmedPreview());
+        PC->QuickCastTestClockSec = 90.12;
+        TestTrue(TEXT("Held 0.10s the self skill shows its area"),
+            PC->ShouldShowArmedPreview() && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::E);
         PC->QuickCastTestClockSec = 90.50;
         PC->ReleaseSkill(ELDCombatEntry::E);
-        TestEqual(TEXT("Its release sends nothing more"), PC->NextDirectSequence, SeqBeforeSelf + 1);
+        TestTrue(TEXT("Its release sends it once and leaves nothing armed"),
+            PC->NextDirectSequence == SeqBeforeSelf + 1 && !PC->ReadArmedCombatEntry(Armed));
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestEqual(TEXT("A second release sends nothing more"), PC->NextDirectSequence, SeqBeforeSelf + 1);
+
+        // S0: a left click while a self key is held casts it at once; the key's later release sends nothing more.
+        PC->QuickCastTestClockSec = 91.00;
+        PC->PressSkill(ELDCombatEntry::E);
+        PC->QuickCastTestClockSec = 91.15;
+        PC->V05Pressed(TEXT("Select"));
+        TestTrue(TEXT("A left click during a self hold casts it at once and ends the hold"),
+            PC->NextDirectSequence == SeqBeforeSelf + 2 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
+        PC->QuickCastTestClockSec = 91.30;
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestEqual(TEXT("Releasing the key after the left-click cast sends nothing"), PC->NextDirectSequence, SeqBeforeSelf + 2);
+
+        // S0: a right click or S while a self key is held cancels it; its release casts nothing.
+        const uint32 SelfCancelBase = PC->GetArmedCancelSerial();
+        PC->QuickCastTestClockSec = 92.00;
+        PC->PressSkill(ELDCombatEntry::E);
+        PC->QuickCastTestClockSec = 92.20;
+        PC->V05Pressed(TEXT("Navigate"));
+        PC->QuickCastTestClockSec = 92.30;
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestTrue(TEXT("A right click cancels a held self skill and its release sends nothing"),
+            PC->NextDirectSequence == SeqBeforeSelf + 2 && PC->GetArmedCancelSerial() == SelfCancelBase + 1
+            && PC->GetArmedCancelEntry() == ELDCombatEntry::E && !PC->HasAnyQuickCastHold());
+        PC->QuickCastTestClockSec = 93.00;
+        PC->PressSkill(ELDCombatEntry::E);
+        PC->QuickCastTestClockSec = 93.20;
+        PC->V05Pressed(TEXT("Stop"));
+        PC->QuickCastTestClockSec = 93.30;
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestTrue(TEXT("S cancels a held self skill and its release sends nothing"),
+            PC->NextDirectSequence == SeqBeforeSelf + 2 && PC->GetArmedCancelSerial() == SelfCancelBase + 2 && !PC->HasAnyQuickCastHold());
 
         // (h) Overlapping dragged ground skills (a tape, a wall) keep their own pins: Q pinned at one point, W at another;
         // releasing W leaves Q armed on its own pin, and Q's release lays its line from there.

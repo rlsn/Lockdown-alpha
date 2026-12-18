@@ -467,6 +467,7 @@ inline constexpr TCHAR SpawnChoice[]=TEXT("选复活点");
 inline constexpr TCHAR SpawnSealed[]=TEXT("有章逼近 · 已封");
 // Over the D slot as the dash cancels the own windup.
 inline constexpr TCHAR DashCancelled[]=TEXT("取消");
+inline constexpr TCHAR PerfectDodge[]=TEXT("极限闪避！");
 // What a final-field kill pays, under the K.O. (the figures come from the content), and the delivery's jump it gives.
 inline constexpr TCHAR KillPayHeal[]=TEXT("回血");
 inline constexpr TCHAR KillPayPoints[]=TEXT("属性点");

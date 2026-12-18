@@ -6777,8 +6777,8 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     };
     if(bOwnCombat&&SweetBuild)
     {
-        // A self skill is never armed (it releases at once): its outer band shows round the feet while its windup runs or a
-        // visible unit stands within HudRangeRingReach of its rim.
+        // A self skill held on its key draws its whole area below (S0); otherwise its outer band shows round the feet while its
+        // windup runs or a visible unit stands within HudRangeRingReach of its rim.
         const FVector SelfFeet=Self->PresentedLocation()-FVector(0,0,Self->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
         for(const FLDCombatEntryView& Entry:PC->CombatView.Entries)
         {
@@ -6909,6 +6909,7 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     if(Self&&(bArmedEntry||PC->IsAttackMoveArmed()))
     {
         float RangeCm=0.f,ConeDegrees=0.f,HalfWidthCm=0.f;
+        double SelfDashCm=0.;
         bool bDirection=false,bUnitTarget=false,bPoint=false,bCorridor=false;
         ELDDemoSkillElement SkillElem=ELDDemoSkillElement::None;
         TArray<float,TInlineAllocator<4>> EndpointRadiiCm;
@@ -6934,6 +6935,10 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                 {
                     const FLDDemoTargetDefinition& TargetDef=Ability->Target;
                     SkillElem=Ability->Element;
+                    for(const FLDDemoEffectDefinition& Ef:Ability->Values.Effects)
+                    {
+                        if(Ef.GetOp()==ELDDemoEffectOp::Dash){SelfDashCm=FMath::Max(SelfDashCm,RationalCm(Ef.DistanceCm));}
+                    }
                     if(SkillElem==ELDDemoSkillElement::None)
                     {
                         for(const FLDCardInstanceView& Inst:Own.Growth.Progression.Cards)
@@ -7009,6 +7014,27 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             }
         }
         if(RangeCm>0){RangeRing(Feet,RangeCm,Preview.CopyWithNewOpacity(.55f),1.5f);}
+        // S0 长按显圈: a self skill held on its key shows the area it hits round the feet (the authority's AreaRadiusCm, its
+        // zone when wider), 手感火热's sweet ticks on it, and a dash it carries as an arrow to where it ends toward the pointer.
+        if(bArmedEntry&&Source&&ELDDemoTargetMode(Source->TargetMode)==ELDDemoTargetMode::Self)
+        {
+            const FVector Ground=Feet+FVector(0,0,4.f);
+            if(Source->AreaRadiusCm>0.f){RangeRing(Ground,Source->AreaRadiusCm,Preview,3.f);}
+            if(Source->ZoneRadiusCm>Source->AreaRadiusCm+1.f){DashedRing(Ground,Source->ZoneRadiusCm,Preview.CopyWithNewOpacity(Preview.A*.6f),1.8f);}
+            for(const double Ring:SweetSpotOf(*Source).RingsCm){RangeRing(Ground,float(Ring),HudSweetTickInk,1.4f);}
+            const double DashCm=SelfDashCm;
+            FVector Pointer=FVector::ZeroVector;
+            if(DashCm>0.&&PC->Navigation&&PC->Navigation->AimPoint(AuthorityFeet.Z,Pointer))
+            {
+                const FVector Dir=LDOrderRules::ResolveElevationAimDirection(AuthorityFeet,Pointer,Self->GetActorForwardVector());
+                const FVector Side(-Dir.Y,Dir.X,0.);
+                const FVector Tip=Ground+Dir*DashCm;
+                DrawWorldSegment(Ground,Tip,Preview,2.6f);
+                DrawWorldSegment(Tip,Tip-Dir*45.+Side*32.,Preview,2.6f);
+                DrawWorldSegment(Tip,Tip-Dir*45.-Side*32.,Preview,2.6f);
+                RangeRing(Tip,float(Self->GetCapsuleComponent()->GetScaledCapsuleRadius()),Preview.CopyWithNewOpacity(Preview.A*.8f),1.6f);
+            }
+        }
         FVector AimWorldPoint=FVector::ZeroVector;
         if(bDirection&&PC->Navigation&&PC->Navigation->AimPoint(AuthorityFeet.Z,AimWorldPoint))
         {

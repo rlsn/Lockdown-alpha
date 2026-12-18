@@ -1,6 +1,7 @@
 #include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Audio/LDAudioCatalog.h"
+#include "Combat/LDCombatCues.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Framework/LDPacingTypes.h"
@@ -191,6 +192,67 @@ bool FLDHUDNextHeartTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("and starts as the screen's edges are brightest"),LDFx::Heartbeat(11.5+.01)>.9f&&LDFx::Heartbeat(12.6)<.2f);
     TestTrue(TEXT("The heart and the own kill are one-shots on the effects bus"),!LDAudio::CueLoops(ELDAudioCue::LowHealthHeart)&&!LDAudio::CueLoops(ELDAudioCue::SelfKill)
         &&ULDAudioCatalog::BusOf(ELDAudioCue::LowHealthHeart)==ELDAudioBus::Sfx&&ULDAudioCatalog::BusOf(ELDAudioCue::SelfKill)==ELDAudioBus::Sfx);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextHitmarkTest,"Lockdown.Rules.HUDNext.Hitmark",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextHitmarkTest::RunTest(const FString& Parameters)
+{
+    using namespace LDHudNext;
+    const FHitmark Hit=HitmarkOf(0),Shield=HitmarkOf(LDObservation::ShieldBroken|LDObservation::ShieldAbsorbed),Crit=HitmarkOf(LDObservation::Critical|LDObservation::ShieldBroken),
+        Kill=HitmarkOf(LDCombatCues::DealtLethal|LDObservation::Critical);
+    TestTrue(TEXT("A plain receipt marks a hit for 90 ms"),Hit.Kind==EHitmark::Hit&&FMath::IsNearlyEqual(Hit.Seconds,.09));
+    TestTrue(TEXT("A broken shield marks cyan for 130 ms"),Shield.Kind==EHitmark::Shield&&FMath::IsNearlyEqual(Shield.Seconds,.13));
+    TestTrue(TEXT("A critical outranks the shield: two gold layers for 150 ms"),Crit.Kind==EHitmark::Critical&&Crit.Layers==2&&FMath::IsNearlyEqual(Crit.Seconds,.15));
+    TestTrue(TEXT("A kill outranks everything for 220 ms"),Kill.Kind==EHitmark::Kill&&FMath::IsNearlyEqual(Kill.Seconds,.22));
+    TestTrue(TEXT("Each mark is full at once and gone at its end"),HitmarkAlpha(Hit,0.)==1.f&&HitmarkAlpha(Hit,.09)==0.f&&HitmarkAlpha(Kill,.2)>0.f&&HitmarkAlpha(Kill,-.01)==0.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextPointerArcsTest,"Lockdown.Rules.HUDNext.PointerArcs",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextPointerArcsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDHudNext;
+    TestTrue(TEXT("One dash charge and no blink window draw nothing"),PointerArcsOf(0,1,4000,0,0,1000).IsEmpty());
+    const FPointerArcs Full=PointerArcsOf(500,2,4000,0,0,1000);
+    TestTrue(TEXT("Two ready charges light both pieces"),Full.DashCharges==2&&Full.DashReady==2&&Full.DashRefill==0.f);
+    const FPointerArcs Spent=PointerArcsOf(4000,2,4000,0,0,1000);
+    TestTrue(TEXT("One spent charge leaves the spare ready and the other filling"),Spent.DashReady==1&&FMath::IsNearlyEqual(Spent.DashRefill,.25f));
+    const FPointerArcs Blink=PointerArcsOf(0,1,0,2500,3000,1000);
+    TestTrue(TEXT("A blink window arcs the share it has left"),FMath::IsNearlyEqual(Blink.BlinkLeft,.5f)&&Blink.DashCharges==0);
+    TestTrue(TEXT("An ended window arcs nothing"),PointerArcsOf(0,1,0,900,3000,1000).BlinkLeft==0.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextPerfectDodgeTest,"Lockdown.Rules.HUDNext.PerfectDodge",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextPerfectDodgeTest::RunTest(const FString& Parameters)
+{
+    using namespace LDHudNext;
+    TestFalse(TEXT("A light move has no caliper"),CaliperOf(false,1.f,.5f).bShown);
+    TestFalse(TEXT("Nor a windup shorter than 250 ms"),CaliperOf(true,.2f,.5f).bShown);
+    const FCaliper Half=CaliperOf(true,.6f,.5f),End=CaliperOf(true,.6f,1.f);
+    TestTrue(TEXT("The caliper closes with the windup and flashes at its end"),Half.bShown&&Half.Share==.5f&&Half.Flash==0.f&&End.Share==1.f&&End.Flash==1.f);
+
+    const FGuid Key=FGuid::NewGuid();
+    FPerfectDodgeWatch Watch;
+    Watch.Tell(Key,10.,true,9.85);Watch.Dash(9.85);
+    TestFalse(TEXT("Nothing settles before the release"),Watch.Settle(9.85));
+    Watch.Tell(Key,10.,false,9.95);
+    TestFalse(TEXT("Out of the shape, still before the release"),Watch.Settle(9.95));
+    Watch.Tell(Key,10.,false,10.);
+    TestTrue(TEXT("A dash inside 180 ms that leaves the shape dodges at the release"),Watch.Settle(10.)&&Watch.At==10.);
+
+    FPerfectDodgeWatch Early;
+    Early.Tell(Key,10.,true,9.7);Early.Dash(9.7);Early.Settle(9.7);
+    Early.Tell(Key,10.,false,9.9);
+    TestFalse(TEXT("A dash earlier than 180 ms is a plain escape"),Early.Settle(10.1));
+    FPerfectDodgeWatch Caught;
+    Caught.Tell(Key,10.,true,9.9);Caught.Dash(9.9);Caught.Settle(9.9);
+    Caught.Tell(Key,10.,true,10.);
+    TestFalse(TEXT("A dash that stays in the shape is no dodge"),Caught.Settle(10.));
+    FPerfectDodgeWatch Outside;
+    Outside.Tell(Key,10.,false,9.9);Outside.Dash(9.9);
+    TestFalse(TEXT("A dash from outside the shape is no dodge"),Outside.Settle(10.));
     return true;
 }
 #endif

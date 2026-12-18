@@ -159,4 +159,69 @@ namespace LDHudNext
     // ---- The heart ----
     // Which beat of LDFx::Heartbeat runs at Now: a new number is the moment the double thump sounds.
     LOCKDOWN_API int64 HeartBeat(double Now,double Period=1.15);
+
+    // ---- S5: the pointer's hit confirmation and its two state arcs ----
+    // The own hit receipt (LDCombatCues: LastDealtFlags) as four 45-degree marks round the pointer: a plain hit warm white,
+    // a broken shield a cyan frame leaving outwards, a critical two gold layers, a kill crimson shards. Every receipt marks (flags 0 is a plain hit).
+    enum class EHitmark : uint8 { None, Hit, Shield, Critical, Kill };
+    struct FHitmark
+    {
+        EHitmark Kind=EHitmark::None;
+        FLinearColor Ink=FLinearColor::White;
+        double Seconds=0.;
+        int32 Layers=1;
+        bool IsSet() const {return Kind!=EHitmark::None&&Seconds>0.;}
+    };
+    LOCKDOWN_API FHitmark HitmarkOf(uint8 DealtFlags);
+    // Its opacity at Age: full at once, faded out at Seconds; 0 outside.
+    LOCKDOWN_API float HitmarkAlpha(const FHitmark& Mark,double Age);
+    LOCKDOWN_API void PaintHitmark(const LDUIPaint::FContext& P,int32 Layer,FVector2D Pointer,const FHitmark& Mark,double Age);
+    // The fine arcs PointerArcRadius round the pointer: on the left the dash's charges (ready ones lit, the next one
+    // filling), on the right the share left of a blink_back window.
+    inline constexpr float PointerArcRadius=22.f;
+    struct FPointerArcs
+    {
+        int32 DashCharges=0;
+        int32 DashReady=0;
+        float DashRefill=0.f;
+        float BlinkLeft=0.f;
+        bool IsEmpty() const {return DashCharges<=0&&BlinkLeft<=0.f;}
+    };
+    // The dash track (its ready time, charges and issued cooldown) and a blink window (its end and the span it was first
+    // seen with) at NowMs, with the same charge rule as the action bar (LDCombatSourceRules::ChargesReady).
+    LOCKDOWN_API FPointerArcs PointerArcsOf(int64 DashReadyAtMs,int32 Charges,int64 CooldownMs,int64 BlinkUntilMs,int64 BlinkSpanMs,int64 NowMs);
+    LOCKDOWN_API void PaintPointerArcs(const LDUIPaint::FContext& P,int32 Layer,FVector2D Pointer,const FPointerArcs& Arcs);
+
+    // ---- S6: the closing caliper of a heavy windup and the perfect dodge ----
+    // A danger frame whose windup lasts at least CaliperMinSeconds gets a bright line closing on its outer frame with the
+    // windup's share; it meets the frame at the release, and the frame flashes over the last tenth.
+    inline constexpr float CaliperMinSeconds=.25f;
+    struct FCaliper
+    {
+        bool bShown=false;
+        float Share=0.f;
+        float Flash=0.f;
+    };
+    LOCKDOWN_API FCaliper CaliperOf(bool bDangerFrame,float WindupSeconds,float Progress);
+    // Client-only: the own dash leaving a heavy release's shape within WindowSeconds before it lands. Each sample tells
+    // every danger tell (its key, the time its release lands, whether the own body stands in its shape), then the own dash
+    // launch if one started, then Settle: true once for a tell that ended with the dash armed and the body outside.
+    struct LOCKDOWN_API FPerfectDodgeWatch
+    {
+        static constexpr double WindowSeconds=.18;
+        double At=-1.;
+        void Tell(const FGuid& Key,double ReleaseAt,bool bInside,double Now);
+        void Dash(double Now);
+        bool Settle(double Now);
+        void Reset(){Tells.Reset();}
+    private:
+        struct FSeen
+        {
+            double ReleaseAt=0.,SeenAt=0.;
+            bool bInside=false,bArmed=false;
+        };
+        TMap<FGuid,FSeen> Tells;
+    };
+    inline constexpr double PerfectDodgeSeconds=.9;
+    LOCKDOWN_API void PaintPerfectDodge(const LDUIPaint::FContext& P,int32 Layer,FVector2D Above,double Age,float TextScale);
 }

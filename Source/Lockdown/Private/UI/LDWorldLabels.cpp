@@ -6,6 +6,7 @@
 #include "Core/LDLog.h"
 #include "UI/LDHUD.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDHUDNext.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDControlSettings.h"
 #include "Character/LDCharacter.h"
@@ -968,13 +969,27 @@ namespace
         const float Opacity = (.58f + .37f * Tell.Progress) * (bHeavy ? Danger.Opacity : 1.f);
         const double Scan = FMath::Clamp(double(Tell.Progress), 0., 1.);
         const FVector Side(-Tell.Forward.Y, Tell.Forward.X, 0.);
+        // S6: a windup long enough to read gets a bright caliper closing on the outer frame; they meet at the release.
+        const LDHudNext::FCaliper Caliper = LDHudNext::CaliperOf(bHeavy, Tell.WindupSeconds, Tell.Progress);
+        const auto CaliperInk = [&](const FLinearColor& Color)
+        { return FMath::Lerp(Color, FLinearColor::White, .45f + .55f * Caliper.Flash).CopyWithNewOpacity(FMath::Min(1.f, Opacity + .2f)); };
         for (const LDSliceVfx::FCastLayer& Layer : LDSliceVfx::CastLayers(Tell.Cast, LDSliceVfx::ECastPhase::Telegraph, bOwn))
         {
             const FLinearColor Color = (bHeavy ? Danger.Ink : LDSliceVfx::CastInkOf(Layer.Ink, Tell.Cast, LDSliceVfx::FLook())).CopyWithNewOpacity(Opacity);
             if (Layer.bAlong)
             {
                 const double Reach = Tell.Cast.ReachCm;
-                Ink.Corridor(Feet, Tell.Forward, Reach, Layer.Width, Color, bHeavy ? 1.7f : 2.f, !bOwn);
+                Ink.Corridor(Feet, Tell.Forward, Reach, Layer.Width, Caliper.Flash > 0.f ? CaliperInk(Color) : Color, bHeavy ? 1.7f + 1.3f * Caliper.Flash : 2.f, !bOwn);
+                if (Caliper.bShown && Reach > 1. && Layer.Width > 1.)
+                {
+                    // The caliper closes across the band: from the spine out to the band's sides.
+                    for (const double Way : {-1., 1.})
+                    {
+                        const FVector Off = Side * (Way * Layer.Width * Caliper.Share);
+                        const FVector Rail[] = {Feet + Off, Feet + Tell.Forward * Reach + Off};
+                        Ink.Path(Rail, CaliperInk(Color), 2.3f, !bOwn);
+                    }
+                }
                 if (bHeavy && Reach > 1.)
                 {
                     // The scan: faint hatches behind it, the bright line at the windup's progress.
@@ -998,7 +1013,11 @@ namespace
             }
             else
             {
-                Ink.Arc(Feet, Layer.Width, 0., UE_DOUBLE_PI, Color, 1.7f, !bOwn);
+                Ink.Arc(Feet, Layer.Width, 0., UE_DOUBLE_PI, Caliper.Flash > 0.f ? CaliperInk(Color) : Color, 1.7f + 1.3f * Caliper.Flash, !bOwn);
+                if (Caliper.bShown && Layer.Width > 1.)
+                {
+                    Ink.Arc(Feet, Layer.Width * Caliper.Share, 0., UE_DOUBLE_PI, CaliperInk(Color), 2.3f, !bOwn);
+                }
                 if (bHeavy && Layer.Width > 1.)
                 {
                     for (const double At : {.25, .5, .75})
