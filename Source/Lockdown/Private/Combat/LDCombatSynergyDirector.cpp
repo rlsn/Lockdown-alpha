@@ -15,7 +15,7 @@ namespace LDCombatSynergyDetail
 {
     double Cm(const FLDDemoRational& Value)
     {
-        return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.;
+        return Value.ToDouble();
     }
 
     int64 Share(int64 Value, int64 Bp)

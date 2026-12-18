@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "AI/LDOpponentPolicy.h"
 #include "Evaluation/LDEvaluationSeeds.h"
 #include "Core/LDLog.h"
@@ -27,7 +28,7 @@ uint64 SeedOf(const FGuid& Match, uint64 Salt)
     return LDAirdrop::Mix((uint64(Match.A) << 32 | Match.B) ^ LDAirdrop::Mix((uint64(Match.C) << 32 | Match.D) + Salt));
 }
 
-double Cm(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
+double Cm(const FLDDemoRational& Value) { return Value.ToDouble(); }
 
 // One line per objective row's phase change, its end included. At the arena's close: how many contenders stood alive inside
 // and how many had scored damage inside, so a winnerless arena tells an empty circle from one nobody fought in.
@@ -305,17 +306,6 @@ bool ALDGameMode::AdvanceFieldPacing(const FLDGameplayWritePermit& Permit, FStri
     return true;
 }
 
-bool ALDGameMode::PayPacingReward(const FGuid& Recipient, FName Event, uint64 Serial, ELDFieldRewardKind Offer,
-    const FLDGameplayWritePermit& Permit, FString& Error, int32 PointScale)
-{
-    if (!Development)
-    {
-        Error = TEXT("A field pacing reward needs the development domain.");
-        return false;
-    }
-    return PayFieldReward(Recipient, Event, Serial, 0, Offer, Permit, Error, PointScale);
-}
-
 bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     using namespace LDGameModePacingDetail;
@@ -354,7 +344,7 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
             const uint64 Serial = uint64(View.Serial) | uint64(View.Slot) << 8;
             UE_LOG(LogLDWorld, Display, TEXT("LD_EVENT_REWARD event=mini_flag serial=%llu slot=%u contender=%s xp=%lld points=%d orbs=%d field_t_ms=%lld"),
                 Serial, uint32(View.Slot), *LDLog::Id(View.Winner), P.Objective.FlagRewardXP, P.Objective.FlagPoints, P.Objective.FlagOrbs, T);
-            if (!PayEventHeadline(View.Winner, TEXT("mini_flag"), Serial, P.Objective.FlagRewardXP, ELDFieldRewardKind::MiniFlagOffer,
+            if (!PayEventHeadline(View.Winner, LDFieldRewardEvent::MiniFlag, Serial, P.Objective.FlagRewardXP, ELDFieldRewardKind::MiniFlagOffer,
                 View.CentreCm, P.Objective.FlagOrbs, 0, Permit, Error)) { return false; }
         }
     }
@@ -366,7 +356,7 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
         UE_LOG(LogLDWorld, Display, TEXT("LD_EVENT_REWARD event=arena serial=%u contender=%s xp=%lld points=%lld entrants=%d field_t_ms=%lld"),
             uint32(Arena->Serial), *LDLog::Id(Arena->Winner), P.Objective.ArenaRewardXP, P.Objective.ArenaWinnerPoints(ObjectiveRewardScale),
             ObjectiveRewardScale, T);
-        if (!PayFieldReward(Arena->Winner, TEXT("arena"), Arena->Serial, P.Objective.ArenaRewardXP, ELDFieldRewardKind::ArenaOffer,
+        if (!PayFieldReward(Arena->Winner, LDFieldRewardEvent::Arena, Arena->Serial, P.Objective.ArenaRewardXP, ELDFieldRewardKind::ArenaOffer,
             Permit, Error, ObjectiveRewardScale))
         { return false; }
         bObjectiveRewardOwed = false;
@@ -377,7 +367,7 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
         if (Seat == INDEX_NONE || !Arena) { continue; }
         UE_LOG(LogLDWorld, Display, TEXT("LD_EVENT_REWARD event=arena_floor serial=%u contender=%s xp=0 points=%d field_t_ms=%lld"),
             uint32(Arena->Serial), *LDLog::Id(Entrant), P.Objective.ArenaFloorPoints, T);
-        if (!PayFieldReward(Entrant, TEXT("arena_floor"), uint64(Arena->Serial) << 8 | uint64(Seat + 1), 0,
+        if (!PayFieldReward(Entrant, LDFieldRewardEvent::ArenaFloor, uint64(Arena->Serial) << 8 | uint64(Seat + 1), 0,
             ELDFieldRewardKind::ArenaFloor, Permit, Error)) { return false; }
     }
     ArenaFloorOwed.Reset();
@@ -397,13 +387,13 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
             // Phase 2B 冷区肥柜: the cold zone's high-value locker pays its XP and points (no card).
             UE_LOG(LogLDWorld, Display, TEXT("LD_LOCKER_OPEN locker=%s contender=%s prize=cold xp=%lld points=%d field_t_ms=%lld"),
                 *Locker.Point.Id.ToString(), *LDLog::Id(Open.Value), P.Explore.ColdLockerRewardXP, P.Explore.ColdLockerPoints, T);
-            if (!PayFieldReward(Open.Value, TEXT("cold_locker"), uint64(Open.Key) + 1, P.Explore.ColdLockerRewardXP,
+            if (!PayFieldReward(Open.Value, LDFieldRewardEvent::ColdLocker, uint64(Open.Key) + 1, P.Explore.ColdLockerRewardXP,
                 ELDFieldRewardKind::ColdLocker, Permit, Error)) { return false; }
             continue;
         }
         UE_LOG(LogLDWorld, Display, TEXT("LD_LOCKER_OPEN locker=%s contender=%s prize=points field_t_ms=%lld"), *Locker.Point.Id.ToString(),
             *LDLog::Id(Open.Value), T);
-        if (!PayPacingReward(Open.Value, TEXT("locker"), uint64(Open.Key) + 1, ELDFieldRewardKind::LockerOffer, Permit, Error))
+        if (!PayFieldReward(Open.Value, LDFieldRewardEvent::Locker, uint64(Open.Key) + 1, 0, ELDFieldRewardKind::LockerOffer, Permit, Error))
         { return false; }
     }
     Error.Reset();
@@ -526,7 +516,7 @@ bool ALDGameMode::GuardFinalSpawnChoice(const FGuid& Contender)
     if (!Choice || !Record || Record->Phase != ELDLifePhase::Dead || Choice->Life != Record->Life || !Showdown.bStarted
         || !TurfRush.IsActive() || !DemoContent || !Registry) { return false; }
     const FLDDemoContentParameters& P = DemoContent->Get().Parameters;
-    const auto RationalCm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    const auto RationalCm = [](const FLDDemoRational& Value) { return Value.ToDouble(); };
     // SC-06: only what every player sees: each emblem's public place (a carried one at its public sonar marker, exactly as
     // FLDEmblemView::PositionCm publishes it) and the gates a carrier reads at (public: FLDEmblemView's delivery fields).
     TArray<FVector> EmblemsCm;
@@ -599,7 +589,7 @@ ELDSpawnChoiceResult ALDGameMode::ChooseSpawnForAI(const FGuid& Contender)
         if (CarrierMarker && DemoContent && !Chase.Routes.IsEmpty() && Chase.Routes[0].HasMain())
         {
             const FLDDemoContentParameters& P = DemoContent->Get().Parameters;
-            const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+            const auto Cm = [](const FLDDemoRational& Value) { return Value.ToDouble(); };
             const int64 AgeMs = Ping && !Ping->bLive ? FMath::Max<int64>(0, AuthorityNowMs - Ping->PulseAtMs) : 0;
             const int32 Pick = LDOpponentPolicy::InterceptRespawn(Positions, Chase.Routes[0].Main, *CarrierMarker, AgeMs, Cm(P.MoveSpeedCmPerSec.Base),
                 Cm(P.AI.InterceptLeadCm));

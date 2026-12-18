@@ -1,4 +1,5 @@
 #include "World/LDFieldCommissions.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Framework/LDMatchTimeline.h"
@@ -50,7 +51,7 @@ namespace
 
 FName LDFieldCommissions::RewardEvent()
 {
-    return FName(TEXT("camp_commission"));
+    return FName(LDFieldRewardEvent::CampCommission);
 }
 
 uint64 LDFieldCommissions::RewardSerial(uint8 Segment, uint8 Seat)

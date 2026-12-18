@@ -45,7 +45,7 @@ bool ALDCombatDirector::BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Sourc
 ALDCombatDirector::FGrownBag ALDCombatDirector::GrownBagOf(const FLDDemoEffectDefinition& Bag, double GrowScale,
     const FLDDemoRational& WallCap)
 {
-    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.ToDouble(); };
     const double Grow = FMath::IsFinite(GrowScale) && GrowScale > 0. ? GrowScale : 1.;
     FGrownBag Out;
     Out.BodyCm = Cm(Bag.DistanceCm) * Grow;
@@ -294,42 +294,6 @@ bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, 
     return true;
 }
 
-bool ALDCombatDirector::HitBagsInCone(const FVector& Origin, const FVector& Direction, double RangeCm, double AngleDegrees,
-    const FLDCombatHit& Payload, int64 NowMs, FString& Error)
-{
-    const double CosHalf = FMath::Cos(FMath::DegreesToRadians(AngleDegrees * .5));
-    const FVector Facing = Direction.GetSafeNormal2D();
-    for (FLDCombatBag& Bag : Bags)
-    {
-        const bool bEnemy = BagIsEnemyOf(Bag, Payload.SourceEntity);
-        const bool bOwn = IsOwnCreationHit(Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId);
-        if (!bEnemy && !bOwn) { continue; }
-        // The cone reaches the bag where any point of its body line (sampled along a wall) lies in range and angle.
-        const auto Inside = [&](const FVector& Point)
-        {
-            const FVector Offset(Point.X - Origin.X, Point.Y - Origin.Y, 0);
-            return Offset.Size() <= RangeCm + Bag.BodyRadiusCm
-                && (Offset.IsNearlyZero() || FVector::DotProduct(Facing, Offset.GetSafeNormal()) >= CosHalf);
-        };
-        FVector Near = BagNearest(Bag, Origin);
-        bool bReached = Inside(Near);
-        const int32 Samples = Bag.HalfLengthCm > 0 ? FMath::CeilToInt32(Bag.HalfLengthCm * 2. / 40.) : 0;
-        for (int32 Sample = 0; !bReached && Sample <= Samples; ++Sample)
-        {
-            const FVector Point = Bag.CentreCm + Bag.Along * (-Bag.HalfLengthCm + Bag.HalfLengthCm * 2. * Sample / FMath::Max(Samples, 1));
-            if (Inside(Point)) { Near = Point; bReached = true; }
-        }
-        if (!bReached) { continue; }
-        bool bSees = false;
-        if (!AreaSees(Origin, Near, bSees, Error)) { return false; }
-        if (!bSees) { continue; }
-        if (bEnemy) { DamageBag(Bag, Payload, NowMs); continue; }
-        if (!OwnBagRiders(Bag, Payload, NowMs, Error)) { return false; }
-        TouchOwnBag(Bag, Payload, Origin, NowMs);
-    }
-    return true;
-}
-
 bool ALDCombatDirector::IsOwnCreationHit(const FLDCombatHit& Payload, const FGuid& CreationOwner, const FGuid& CreationEffect) const
 {
     // Another release of the same owner: the release that made the creation never reaches it.
@@ -483,7 +447,7 @@ bool ALDCombatDirector::KickOwnBag(FLDCombatBag& Bag, const FVector& KickerFoot,
     if (!Content) { Error = TEXT("A kick needs the content catalog."); return false; }
     const FLDDemoRational& Kick = Content->Get().Parameters.BagKickCm;
     // Rule B: the kick goes further with its release's push scale (stat_scale knockback) and slides on (slide_on).
-    const double Distance = (Kick.Denominator > 0 ? double(Kick.Numerator) / double(Kick.Denominator) : 0.)
+    const double Distance = (Kick.ToDouble())
         * double(FMath::Max<int64>(Bag.Payload.KickPushBp, 10000)) / 10000. + FMath::Max(Bag.Payload.KnockbackSlideCm, 0.);
     FVector Away(Bag.CentreCm.X - KickerFoot.X, Bag.CentreCm.Y - KickerFoot.Y, 0.);
     // A wall kicked from its side goes off square to its line, away from the kicker.

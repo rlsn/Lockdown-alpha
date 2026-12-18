@@ -1,4 +1,5 @@
 #include "Probes/LDDemoVisionProbe.h"
+#include "Probes/LDProbeObservation.h"
 #include "Probes/LDProbeReport.h"
 #include "Probes/LDScenarioWalk.h"
 #include "World/LDSpawnPlacement.h"
@@ -101,7 +102,6 @@ struct FLDDemoVisionIceAccess
 // Lockdown.Rules.DemoVision.*; this scenario does not repeat them. Named, not anonymous: unity builds merge files.
 namespace LDDemoVisionScenario
 {
-const TCHAR* const VisionRoles[] = {TEXT("Host"), TEXT("Client1"), TEXT("Client2")};
 // Each owner has a separate legal arrival disk near the public capture anchor.
 constexpr double ArrivalCm = 150.0;
 // One waypoint's bound, repeated orders included.
@@ -142,9 +142,7 @@ bool HasPresentation(const AActor& Actor, FString& Part)
 const FLDWorldView* CurrentFrame(const ALDPlayerController& Controller, const ALDWorldViewRelay*& Relay)
 {
     Relay = Controller.LocalView();
-    if (!Relay) { return nullptr; }
-    const FLDObservedFrameRead Read = Relay->ReadObservedFrame();
-    return Read.Status == ELDObservedViewStatus::Current ? Read.Frame : nullptr;
+    return LDProbeReport::CurrentObservedFrame(Relay);
 }
 
 int32 OtherContenders(const FLDWorldView& Frame, const FGuid& Self)
@@ -272,11 +270,7 @@ public:
 
     bool Check(bool bValue, const TCHAR* Id, const FString& Name)
     {
-        auto Row = MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("id"), Id);
-        Row->SetStringField(TEXT("name"), Name);
-        Row->SetBoolField(TEXT("passed"), bValue);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
+        LDProbeReport::AddCheck(Checks, Name, bValue, Id);
         Passed &= bValue;
         if (!bValue && Error.IsEmpty()) { Error = FString(Id) + TEXT(" ") + Name; }
         return bValue;
@@ -293,31 +287,20 @@ public:
 
     bool Mark(const FString& Name)
     {
-        auto Value = MakeShared<FJsonObject>();
-        Value->SetBoolField(TEXT("ready"), true);
-        if (Save(Value, Name)) { return true; }
+        if (LDProbeReport::PublishReady(FPaths::Combine(Output, Name))) { return true; }
         Check(false, TEXT("#1"), TEXT("The isolated scenario could not persist its marker ") + Name);
         return false;
     }
 
     bool Exists(const FString& Name) const { return FPaths::FileExists(FPaths::Combine(Output, Name)); }
 
-    bool AllMarkers(const TCHAR* Suffix) const
-    {
-        for (const TCHAR* Name : VisionRoles)
-        {
-            if (!Exists(FString(Name) + Suffix)) { return false; }
-        }
-        return true;
-    }
+    bool AllMarkers(const TCHAR* Suffix) const { return LDProbeReport::AllPublished(Output, LDProbeReport::HostAndClients, Suffix); }
 
     bool ReadReactionContender(const FString& Participant, FGuid& Contender, const TCHAR* Suffix = TEXT("ReactionReady.json")) const
     {
-        FString Json, Id;
-        TSharedPtr<FJsonObject> Value;
-        return FFileHelper::LoadFileToString(Json, *FPaths::Combine(Output, Participant + Suffix))
-            && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Value) && Value.IsValid()
-            && Value->TryGetStringField(TEXT("contender"), Id) && FGuid::Parse(Id, Contender) && Contender.IsValid();
+        FString Id;
+        const TSharedPtr<FJsonObject> Value = LDProbeReport::Load(FPaths::Combine(Output, Participant + Suffix));
+        return Value.IsValid() && Value->TryGetStringField(TEXT("contender"), Id) && FGuid::Parse(Id, Contender) && Contender.IsValid();
     }
 
     // Listen Host only: every body other than the Host's own must draw nothing by the end of its spawn frame,
@@ -1295,13 +1278,8 @@ void LDDemoTests::StartVisionProbe(ALDPlayerController& Controller)
         || UWorld::RemovePIEPrefix(Controller.GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap) { return; }
     const TSharedRef<FLDDemoVisionProbe> Probe = MakeShared<FLDDemoVisionProbe>();
     int32 Timeout = 300;
-    FParse::Value(FCommandLine::Get(), TEXT("LDDemoVisionTimeout="), Timeout);
-    if (!FParse::Value(FCommandLine::Get(), TEXT("LDDemoVisionOutput="), Probe->Output)
-        || !FParse::Value(FCommandLine::Get(), TEXT("LDDemoVisionRole="), Probe->Role)
-        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1") && Probe->Role != TEXT("Client2"))
-        || Timeout < 120 || Timeout > 600
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
+    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoVision"), Probe->Output, Probe->Role, Timeout)
+        || !LDProbeReport::IsHostOrClient(Probe->Role) || Timeout < 120 || Timeout > 600)
     {
         UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_VISION_PROBE Invalid isolated test arguments."));
         FPlatformMisc::RequestExitWithStatus(false, 2);

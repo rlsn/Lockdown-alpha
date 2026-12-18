@@ -46,7 +46,7 @@ const FLinearColor PropMomentumOrbTint(1.f, .72f, .18f);
 
 double PropRationalCm(const FLDDemoRational& Value)
 {
-    return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.;
+    return Value.ToDouble();
 }
 
 const TCHAR* const DustEffect = TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_破坏物_烟尘.NS_破坏物_烟尘");

@@ -6,26 +6,11 @@
 #include "Styling/CoreStyle.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDUIInks.h"
+#include "UI/LDUIPaint.h"
 
 namespace
 {
 FColor RingSrgb(const FLinearColor& Color){return Color.ToFColor(true);}
-FSlateResourceHandle RingHandle(UTexture2D* Texture)
-{
-    if(!FSlateApplication::IsInitialized()){return FSlateResourceHandle();}
-    FSlateRenderer* Renderer=FSlateApplication::Get().GetRenderer();
-    if(!Renderer){return FSlateResourceHandle();}
-    if(!Texture){return Renderer->GetResourceHandle(*FCoreStyle::Get().GetBrush(TEXT("GenericWhiteBox")));}
-    // One brush per texture for the life of the process: the handle refers to it.
-    static TMap<TWeakObjectPtr<UTexture2D>,TSharedPtr<FSlateBrush>> Brushes;
-    TSharedPtr<FSlateBrush>& Brush=Brushes.FindOrAdd(Texture);
-    if(!Brush.IsValid())
-    {
-        Brush=MakeShared<FSlateBrush>();Brush->SetResourceObject(Texture);Brush->DrawAs=ESlateBrushDrawType::Image;
-        Brush->ImageSize=FVector2D(Texture->GetSizeX(),Texture->GetSizeY());
-    }
-    return Renderer->GetResourceHandle(*Brush);
-}
 // A textured primitive's vertices and indices: one scratch pair that keeps its capacity (primitives are built and drawn
 // one after another on the game thread; MakeCustomVerts copies what it is given).
 TArray<FSlateVertex>& RingScratchVertices(){static TArray<FSlateVertex> Scratch;return Scratch;}
@@ -61,7 +46,7 @@ struct FRingMesh
         const int32 Layer=Painter.Next();
         if(!Texture){if(Painter.WaitingLayer==INDEX_NONE){Painter.WaitingLayer=Layer;}return;}
         if(Indices.IsEmpty()){return;}
-        FSlateDrawElement::MakeCustomVerts(Painter.Elements,Layer,RingHandle(Texture),Vertices,Indices,nullptr,0,0);
+        FSlateDrawElement::MakeCustomVerts(Painter.Elements,Layer,LDUIPaint::TextureHandle(Texture),Vertices,Indices,nullptr,0,0);
     }
 };
 FVector2D RingCentre(const TArray<FVector2D>& Points)
@@ -203,7 +188,7 @@ void LDRingPaint::FPainter::Flush()
 {
     if(WaitingLayer!=INDEX_NONE&&!WaitingIndices.IsEmpty())
     {
-        FSlateDrawElement::MakeCustomVerts(Elements,WaitingLayer,RingHandle(nullptr),Waiting,WaitingIndices,nullptr,0,0);
+        FSlateDrawElement::MakeCustomVerts(Elements,WaitingLayer,LDUIPaint::TextureHandle(nullptr),Waiting,WaitingIndices,nullptr,0,0);
         RingWaitingVertices=FMath::Max(RingWaitingVertices,Waiting.Num());RingWaitingIndices=FMath::Max(RingWaitingIndices,WaitingIndices.Num());
     }
     Waiting.Reset();WaitingIndices.Reset();WaitingLayer=INDEX_NONE;

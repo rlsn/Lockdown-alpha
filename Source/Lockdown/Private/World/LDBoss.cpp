@@ -145,7 +145,7 @@ bool LDBoss::Resolve(const FLDDemoContentSnapshot& Content, const FLDDemoWorldGe
     const FLDDemoContentDefinitions& D = Content.Get();
     const FLDDemoMonsterDefinition* Body = D.Monsters.FindByPredicate(
         [&D](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::Boss && M.Id == D.Boss.Id; });
-    auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    auto Cm = [](const FLDDemoRational& Value) { return Value.ToDouble(); };
     FLDBossState Candidate;
     FLDBossRules& R = Candidate.Rules;
     R.StartedAtMs = StartedAtMs;

@@ -270,22 +270,13 @@ public:
 
     bool Mark(const FString& Name)
     {
-        auto Value = MakeShared<FJsonObject>();
-        Value->SetBoolField(TEXT("ready"), true);
-        if (Save(Value, Name)) { return true; }
+        if (LDProbeReport::PublishReady(FPaths::Combine(Output, Name))) { return true; }
         Error = TEXT("Could not persist opponent probe marker: ") + Name;
         Passed = false;
         return false;
     }
 
-    bool AllMarkers(const TCHAR* Suffix) const
-    {
-        for (const TCHAR* Name : {TEXT("Host"), TEXT("Client1"), TEXT("Client2")})
-        {
-            if (!FPaths::FileExists(FPaths::Combine(Output, FString(Name) + Suffix))) { return false; }
-        }
-        return true;
-    }
+    bool AllMarkers(const TCHAR* Suffix) const { return LDProbeReport::AllPublished(Output, LDProbeReport::HostAndClients, Suffix); }
 
     // Session commands are idempotent per roster; a refused or raced one is sent again after a pause.
     bool Resend()
@@ -1362,14 +1353,9 @@ void LDDemoTests::StartOpponentProbe(ALDPlayerController& Controller)
     // each rest 25 + 5 s, fields 3 x 160 s, so the flagpole opens after at most 4 x 30 + 480 = 600 s; retain 600 s for the
     // lobby, the capture contest and the results.
     int32 Timeout = 1200;
-    FParse::Value(FCommandLine::Get(), TEXT("LDDemoOpponentTimeout="), Timeout);
-    if (!FParse::Value(FCommandLine::Get(), TEXT("LDDemoOpponentOutput="), Probe->Output)
-        || !FParse::Value(FCommandLine::Get(), TEXT("LDDemoOpponentRole="), Probe->Role)
-        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1") && Probe->Role != TEXT("Client2")
-            && Probe->Role != TEXT("Telemetry"))
-        || Timeout < 300 || Timeout > 2400
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
+    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoOpponent"), Probe->Output, Probe->Role, Timeout)
+        || (!LDProbeReport::IsHostOrClient(Probe->Role) && Probe->Role != TEXT("Telemetry"))
+        || Timeout < 300 || Timeout > 2400)
     {
         UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_OPPONENT_PROBE Invalid isolated test arguments."));
         FPlatformMisc::RequestExitWithStatus(false, 2);

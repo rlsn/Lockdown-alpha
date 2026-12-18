@@ -1413,6 +1413,14 @@ namespace LDHUD
     // The element each of InstalledBuildCards was installed with, in the same order (None for a card without a choice).
     LOCKDOWN_API TArray<ELDDemoElement> InstalledBuildElements(const FLDProgressionView& Progression,FName Active,
         const FLDDemoContentDefinitions* Content);
+    // InstalledBuildCards and InstalledBuildElements in one pass, with each copy's definition (never null).
+    struct FInstalledBuild
+    {
+        TArray<FName> Cards;
+        TArray<ELDDemoElement> Elements;
+        TArray<const FLDDemoCardDefinition*> Definitions;
+    };
+    LOCKDOWN_API FInstalledBuild InstalledBuild(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content);
     // Whether Active sits in a slot of the own view set to 非攻击.
     LOCKDOWN_API bool IsNonAttack(const FLDProgressionView& Progression,FName Active);
     // Phase 2E action cards on the own build: the first Op effect of a build card installed on Active (null without one),
@@ -1839,9 +1847,9 @@ namespace LDHUD
         FString IconId;
         bool bCurrent=false;
         // Swapping to it: the installed build cards that move over and the ones that go back to the library (one definition
-        // id per copy), as ApplySetDelivery decides (LDSkillCraft::Fits on the new row, then the cards left missing a term;
-        // a cost past the momentum bar sends none back). OverBarMs: the extra cooldown the kept cards' cost past the bar
-        // becomes there (LDSkillCraft::OverBarMs, 0 at or below the bar).
+        // id per copy, in serial order), as the server's LDProgression::SwapSlotDelivery decides (the cards the new row cannot
+        // carry, then the ones left missing a term; a cost past the momentum bar sends none back). OverBarMs: the extra
+        // cooldown the kept cards' cost past the bar becomes there (LDSkillCraft::OverBarMs, 0 at or below the bar).
         TArray<FName> Keep;
         TArray<FName> Back;
         int64 OverBarMs=0;

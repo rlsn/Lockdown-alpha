@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Core/LDLog.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDMilestones.h"
@@ -20,7 +21,7 @@ uint64 SeedOf(const FGuid& Match, uint64 Salt)
     return LDAirdrop::Mix((uint64(Match.A) << 32 | Match.B) ^ LDAirdrop::Mix((uint64(Match.C) << 32 | Match.D) + Salt));
 }
 
-double Cm(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
+double Cm(const FLDDemoRational& Value) { return Value.ToDouble(); }
 
 const TCHAR* EscortEventName(ELDTurfEventKind Kind)
 {
@@ -372,7 +373,7 @@ bool ALDGameMode::StepEscort(const FLDGameplayWritePermit& Permit, int64 T, FStr
             // Phase 2D headline (approved): the deliverer's points and XP, then the box's point orbs burst at the dock.
             UE_LOG(LogLDWorld, Display, TEXT("LD_EVENT_REWARD event=escort serial=%u contender=%s xp=%lld points=%d orbs=%d field_t_ms=%lld"),
                 uint32(Row->Serial), *LDLog::Id(Escort.Winner), P.Objective.EscortRewardXP, P.Objective.EscortPoints, P.Objective.EscortOrbs, T);
-            if (!PayEventHeadline(Escort.Winner, TEXT("escort"), Row->Serial, P.Objective.EscortRewardXP, ELDFieldRewardKind::Escort,
+            if (!PayEventHeadline(Escort.Winner, LDFieldRewardEvent::Escort, Row->Serial, P.Objective.EscortRewardXP, ELDFieldRewardKind::Escort,
                 Row->CentreCm, P.Objective.EscortOrbs, 0, Permit, Error)) { return false; }
         }
         else

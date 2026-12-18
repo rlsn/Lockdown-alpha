@@ -14,7 +14,7 @@
 namespace LDCombatElementsDirectorDetail
 {
     double Cm(const FLDDemoRational& Value)
-    { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
+    { return Value.ToDouble(); }
 
     FLDElementApplier ApplierOf(const FLDCombatHit& Hit)
     {

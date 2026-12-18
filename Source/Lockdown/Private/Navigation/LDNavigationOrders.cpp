@@ -1463,6 +1463,28 @@ bool ULDNavigationComponent::AdmitOrder(ALDGameMode& Mode, ALDCharacter& Body, c
     return true;
 }
 
+bool ULDNavigationComponent::StartOrderAttack(ALDGameMode& Mode, const FLDGameplayWritePermit& Permit, ALDBreakableProp* Prop,
+    const FGuid& KickBag, FLDCombatActionReceipt& Out)
+{
+    auto* PC=Controller();
+    auto& Order=ActiveOrder.GetValue();
+    FLDCombatCaller Caller;
+    FString Detail;
+    if (!PC || !Mode.Combat->ResolveControllerCaller(*PC,Caller,Detail) || Caller.EntityId!=Order.Body.Victim.EntityId)
+    { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NotOwner,true); return false; }
+    if (Order.AttackCycle==MAX_uint64)
+    { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::SequenceExhausted,true); return false; }
+    FLDCombatRequestKey Key;
+    Key.Origin=ELDCombatRequestOrigin::Nav;
+    Key.Generation=Order.Match.Generation;
+    Key.Entity=Caller.EntityId;
+    Key.Life=Order.Body.Victim.Life;
+    Key.Move=Order.Request.Identity;
+    Key.AttackCycle=++Order.AttackCycle;
+    Out=Mode.Combat->StartNavAttack(Caller,Key,{},FGuid(),0,Permit,Prop,KickBag);
+    return true;
+}
+
 bool ULDNavigationComponent::AdvanceActive(ALDGameMode& Mode, ALDCharacter& Body, const FLDGameplayWritePermit& Permit,
     FString& Error)
 {
@@ -1520,20 +1542,8 @@ bool ULDNavigationComponent::AdvanceActive(ALDGameMode& Mode, ALDCharacter& Body
             return true;
         }
         if (!Read.bBasicAttackReady) { return true; }
-        FLDCombatCaller Caller;
-        FString Detail;
-        if (!PC || !Mode.Combat->ResolveControllerCaller(*PC,Caller,Detail) || Caller.EntityId!=Order.Body.Victim.EntityId)
-        { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NotOwner,true); return true; }
-        if (Order.AttackCycle==MAX_uint64)
-        { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::SequenceExhausted,true); return true; }
-        FLDCombatRequestKey Key;
-        Key.Origin=ELDCombatRequestOrigin::Nav;
-        Key.Generation=Order.Match.Generation;
-        Key.Entity=Caller.EntityId;
-        Key.Life=Order.Body.Victim.Life;
-        Key.Move=Order.Request.Identity;
-        Key.AttackCycle=++Order.AttackCycle;
-        const FLDCombatActionReceipt Kick=Mode.Combat->StartNavAttack(Caller,Key,{},FGuid(),0,Permit,nullptr,Order.KickBag);
+        FLDCombatActionReceipt Kick;
+        if (!StartOrderAttack(Mode,Permit,nullptr,Order.KickBag,Kick)) { return true; }
         Order.bKicked=Kick.Phase==ELDCombatPhase::Accepted;
         if (Kick.Phase==ELDCombatPhase::Rejected && Kick.Reject==ELDCombatReject::Blocked)
         {
@@ -1566,20 +1576,8 @@ bool ULDNavigationComponent::AdvanceActive(ALDGameMode& Mode, ALDCharacter& Body
         { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::TargetUnavailable,true); return true; }
         if (Read.bBasicAttackReady)
         {
-            FLDCombatCaller Caller;
-            FString Detail;
-            if (!PC || !Mode.Combat->ResolveControllerCaller(*PC,Caller,Detail) || Caller.EntityId!=Order.Body.Victim.EntityId)
-            { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NotOwner,true); return true; }
-            if (Order.AttackCycle==MAX_uint64)
-            { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::SequenceExhausted,true); return true; }
-            FLDCombatRequestKey Key;
-            Key.Origin=ELDCombatRequestOrigin::Nav;
-            Key.Generation=Order.Match.Generation;
-            Key.Entity=Caller.EntityId;
-            Key.Life=Order.Body.Victim.Life;
-            Key.Move=Order.Request.Identity;
-            Key.AttackCycle=++Order.AttackCycle;
-            Mode.Combat->StartNavAttack(Caller,Key,{},FGuid(),0,Permit,Prop);
+            FLDCombatActionReceipt Swing;
+            StartOrderAttack(Mode,Permit,Prop,FGuid(),Swing);
         }
         return true;
     }
@@ -1690,7 +1688,7 @@ bool ULDNavigationComponent::AcquireTarget(ALDGameMode& Mode, ALDCharacter& Body
     if (!Loaded || !Mode.Combat->ReadCombatBody(Order.Body,Read))
     { Error=TEXT("Attack-move acquisition requires the approved content and the attacker's Combat body."); return false; }
     const auto& Vision=Loaded->Get().Parameters.VisionRadiusCm;
-    const double VisionCm=Vision.Denominator>0?double(Vision.Numerator)/double(Vision.Denominator):0.;
+    const double VisionCm=Vision.ToDouble();
     const double Radius=FMath::Min(VisionCm,2.*Read.AttackRangeCm);
     if (!(Radius>0) || !FMath::IsFinite(Radius))
     { Error=TEXT("Attack-move acquisition radius is not a positive approved distance."); return false; }

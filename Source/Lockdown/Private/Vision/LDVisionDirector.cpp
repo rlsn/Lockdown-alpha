@@ -2622,6 +2622,40 @@ bool ALDVisionDirector::RecordObservedDeath(const FLDGameplayWritePermit& Permit
     return true;
 }
 
+ELDObservedResolve ALDVisionDirector::ResolveObservedBinding(const ALDPlayerController& RegisteredCaller, const FGuid& Handle,
+    uint32 ObservationEpoch, FObservedBinding& Out, FString& Detail) const
+{
+    const FObserver* Observer = FindObserver(RegisteredCaller);
+    ALDGameMode* Core = AuthorityMode();
+    if (!bActive || !Core || !Observer) { Detail = TEXT("The caller is not a registered observer."); return ELDObservedResolve::ObserverUnavailable; }
+    FLDContenderLifeRead Life;
+    FVector Foot;
+    if (!ReadObserver(*Observer, Life, Foot, Detail)) { return ELDObservedResolve::AuthorityFault; }
+    if (!ObserverHasLiveBinding(Observer->Ledger, Life))
+    {
+        Detail = TEXT("The observer has no living body bound to its current observation generation.");
+        return ELDObservedResolve::ObserverUnavailable;
+    }
+    FLDCombatBodyRef Target;
+    if (!Observer->Ledger.FindBinding(Handle, ObservationEpoch, Target))
+    {
+        Detail = TEXT("No current observation interval matches this handle and epoch.");
+        return ELDObservedResolve::TargetUnavailable;
+    }
+    ALDCharacter* TargetBody = nullptr;
+    if (Core->ResolveBody(ActiveMatch, Target, TargetBody) != ELDCommitReject::None || !TargetBody)
+    {
+        Detail = TEXT("The observed life has no current registered body.");
+        return ELDObservedResolve::TargetUnavailable;
+    }
+    Out.Observer = Observer;
+    Out.Core = Core;
+    Out.Foot = Foot;
+    Out.Target = Target;
+    Out.TargetBody = TargetBody;
+    return ELDObservedResolve::Resolved;
+}
+
 ELDObservedResolve ALDVisionDirector::ResolveObservedUnit(const ALDPlayerController& RegisteredCaller, const FGuid& Handle,
     uint32 ObservationEpoch, ELDObservationPurpose Purpose, FLDAuthorityTargetSample& Out, FString* Diagnostic) const
 {
@@ -2631,21 +2665,15 @@ ELDObservedResolve ALDVisionDirector::ResolveObservedUnit(const ALDPlayerControl
         if (Diagnostic) { *Diagnostic = Detail; }
         return Result;
     };
-    const FObserver* Observer = FindObserver(RegisteredCaller);
-    auto* Core = AuthorityMode();
-    if (!bActive || !Core || !Observer) { return Refuse(ELDObservedResolve::ObserverUnavailable, TEXT("The caller is not a registered observer.")); }
-    FLDContenderLifeRead Life;
-    FVector Foot;
-    FString Error;
-    if (!ReadObserver(*Observer, Life, Foot, Error)) { return Refuse(ELDObservedResolve::AuthorityFault, Error); }
-    if (!ObserverHasLiveBinding(Observer->Ledger, Life))
-    { return Refuse(ELDObservedResolve::ObserverUnavailable, TEXT("The observer has no living body bound to its current observation generation.")); }
-    FLDCombatBodyRef Target;
-    if (!Observer->Ledger.FindBinding(Handle, ObservationEpoch, Target))
-    { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("No current observation interval matches this handle and epoch.")); }
-    ALDCharacter* TargetBody = nullptr;
-    if (Core->ResolveBody(ActiveMatch, Target, TargetBody) != ELDCommitReject::None || !TargetBody)
-    { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("The observed life has no current registered body.")); }
+    FObservedBinding Bound;
+    FString Why;
+    const ELDObservedResolve Binding = ResolveObservedBinding(RegisteredCaller, Handle, ObservationEpoch, Bound, Why);
+    if (Binding != ELDObservedResolve::Resolved) { return Refuse(Binding, Why); }
+    const FObserver* Observer = Bound.Observer;
+    ALDGameMode* Core = Bound.Core;
+    const FVector Foot = Bound.Foot;
+    const FLDCombatBodyRef Target = Bound.Target;
+    ALDCharacter* TargetBody = Bound.TargetBody;
     const FVector TargetFoot = FootOf(*TargetBody);
     if (Core->Combat && Core->Combat->IsHiddenFrom(Observer->ContenderId, Target))
     { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("The target is hidden from this observer.")); }
@@ -2676,21 +2704,15 @@ ELDObservedResolve ALDVisionDirector::ResolvePresentedUnit(const ALDPlayerContro
         if (Diagnostic) { *Diagnostic = Detail; }
         return Result;
     };
-    const FObserver* Observer = FindObserver(RegisteredCaller);
-    ALDGameMode* Core = AuthorityMode();
-    if (!bActive || !Core || !Observer) { return Refuse(ELDObservedResolve::ObserverUnavailable, TEXT("The caller is not a registered observer.")); }
-    FLDContenderLifeRead Life;
-    FVector Foot;
+    FObservedBinding Bound;
     FString Error;
-    if (!ReadObserver(*Observer, Life, Foot, Error)) { return Refuse(ELDObservedResolve::AuthorityFault, Error); }
-    if (!ObserverHasLiveBinding(Observer->Ledger, Life))
-    { return Refuse(ELDObservedResolve::ObserverUnavailable, TEXT("The observer has no living body bound to its current observation generation.")); }
-    FLDCombatBodyRef Target;
-    if (!Observer->Ledger.FindBinding(Handle, ObservationEpoch, Target))
-    { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("No current observation interval matches this handle and epoch.")); }
-    ALDCharacter* TargetBody = nullptr;
-    if (Core->ResolveBody(ActiveMatch, Target, TargetBody) != ELDCommitReject::None || !TargetBody)
-    { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("The observed life has no current registered body.")); }
+    const ELDObservedResolve Binding = ResolveObservedBinding(RegisteredCaller, Handle, ObservationEpoch, Bound, Error);
+    if (Binding != ELDObservedResolve::Resolved) { return Refuse(Binding, Error); }
+    const FObserver* Observer = Bound.Observer;
+    ALDGameMode* Core = Bound.Core;
+    const FVector Foot = Bound.Foot;
+    const FLDCombatBodyRef Target = Bound.Target;
+    ALDCharacter* TargetBody = Bound.TargetBody;
     const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     if (!Registry || !Sight.IsValid() || Registry->Revision() != Sight.Revision())
     { return Refuse(ELDObservedResolve::AuthorityFault, TEXT("The registered world changed under observation.")); }

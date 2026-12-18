@@ -20,9 +20,9 @@ bool ALDCampMemberCharacter::PrepareMonster(const FLDDemoContentSnapshot& Conten
     const FLDDemoRational& Speed = Monster.MoveSpeedCmPerSec;
     const FLDDemoRational& Radius = Monster.CollisionRadiusCm;
     const FLDDemoRational& Shared = Content.Get().Parameters.CollisionRadiusCm;
-    const double NativeSpeed = Speed.Denominator > 0 ? double(Speed.Numerator) / double(Speed.Denominator) : 0;
-    const double NativeRadius = Radius.Denominator > 0 ? double(Radius.Numerator) / double(Radius.Denominator) : 0;
-    const double SharedRadius = Shared.Denominator > 0 ? double(Shared.Numerator) / double(Shared.Denominator) : -1;
+    const double NativeSpeed = Speed.ToDouble();
+    const double NativeRadius = Radius.ToDouble();
+    const double SharedRadius = Shared.ToDouble(-1.);
     if (HasActorBegunPlay() || Monster.Id.IsEmpty() || !FMath::IsFinite(NativeSpeed) || NativeSpeed <= 0 || NativeSpeed > MAX_flt
         || !FMath::IsFinite(NativeRadius) || NativeRadius <= 0 || NativeRadius != SharedRadius)
     {

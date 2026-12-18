@@ -687,10 +687,8 @@ struct FPracticeRoomProbe
         }
         if (!Exists(Role + TEXT("-VfxPositioned")))
         {
-            FString Text;
-            TSharedPtr<FJsonObject> Note;
-            if (!FFileHelper::LoadFileToString(Text, *Site) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Note))
-            { return true; }
+            const TSharedPtr<FJsonObject> Note = LDProbeReport::Load(Site);
+            if (!Note) { return true; }
             FVector Centre;
             FString Foot;
             if (!Note->TryGetStringField(TEXT("foot"), Foot) || !Centre.InitFromString(Foot))
@@ -819,7 +817,7 @@ struct FPracticeRoomProbe
         if (!LDDemoEntry::LoadRuntimeContent(Approved, Refusal) || !Approved)
         { return End(false, Refusal.IsEmpty() ? FString(TEXT("No approved content for the emblem runner check.")) : Refusal); }
         const FLDDemoRational& Radius = Approved->Get().Parameters.TurfDeliveryRadiusCm;
-        const double ApprovedCm = Radius.Denominator > 0 ? double(Radius.Numerator) / double(Radius.Denominator) : 0.;
+        const double ApprovedCm = Radius.ToDouble();
         const auto* GS = PC.GetWorld()->GetGameState<ALDGameState>();
         const bool bAI = GS && GS->DemoLobby.Members.ContainsByPredicate([&Room](const FLDLobbyMember& M)
             { return M.ContenderId == Room.Runner && M.Kind == ELDContenderKind::OpponentAI; });
@@ -1400,10 +1398,7 @@ bool TickRoom(const TSharedRef<FRoomProbe>& Probe)
     bool Passed = !TimedOut;
     const auto Check = [&](bool Value, const TCHAR* Name)
     {
-        auto Row = MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("name"), Name);
-        Row->SetBoolField(TEXT("passed"), Value);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
+        LDProbeReport::AddCheck(Checks, Name, Value);
         Passed &= Value;
     };
     Check(!TimedOut, TEXT("Normal owned connection and world reached readiness before the deadline"));
@@ -1490,7 +1485,7 @@ void LDDemoTests::StartWorldRoomProbe(ALDPlayerController& Controller)
         if (!bWorn && !ALDVFXTestGameMode::IsTestWorld(Controller.GetWorld())) { return; }
         FString Output;
         if (!FParse::Value(FCommandLine::Get(), bWorn ? TEXT("LDPlayerWornVfxOutput=") : TEXT("LDPracticeHitVfxOutput="), Output)
-            || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Output), FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts")))
+            || !LDProbeReport::IsUnderArtifacts(Output)
             || !IFileManager::Get().MakeDirectory(*Output, true))
         {
             UE_LOG(LogLDTest, Error, TEXT("The player VFX probe requires a project Artifacts output directory."));
@@ -1518,13 +1513,8 @@ void LDDemoTests::StartWorldRoomProbe(ALDPlayerController& Controller)
         || UWorld::RemovePIEPrefix(Controller.GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap) { return; }
     auto Probe = MakeShared<FRoomProbe>();
     int32 Timeout = 120;
-    FParse::Value(FCommandLine::Get(), TEXT("LDDemoWorldRoomTimeout="), Timeout);
-    if (!FParse::Value(FCommandLine::Get(), TEXT("LDDemoWorldRoomOutput="), Probe->Output)
-        || !FParse::Value(FCommandLine::Get(), TEXT("LDDemoWorldRoomRole="), Probe->Role)
-        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1") && Probe->Role != TEXT("Client2"))
-        || Timeout < 30 || Timeout > 300
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
+    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoWorldRoom"), Probe->Output, Probe->Role, Timeout)
+        || !LDProbeReport::IsHostOrClient(Probe->Role) || Timeout < 30 || Timeout > 300)
     {
         UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_ROOM_PROBE Invalid isolated test arguments."));
         FPlatformMisc::RequestExitWithStatus(false, 2);

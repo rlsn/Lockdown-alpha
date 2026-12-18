@@ -16,7 +16,7 @@
 namespace LDCombatLifeDetail
 {
     double ToDouble(const FLDDemoRational& Value)
-    { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
+    { return Value.ToDouble(); }
 
     void ApplyMoveSpeed(ALDCharacter& Body, const FLDProjectedAttributes& Final)
     {

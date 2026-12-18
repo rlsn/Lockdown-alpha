@@ -1225,11 +1225,10 @@ void LDDemoTests::StartBuildEvaluation(ALDPlayerController& Controller)
     bStarted = true;
     auto Probe = MakeShared<FLDBuildEvaluationProbe>();
     FString InputPath, Json, Error;
-    const FString Artifacts = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"));
     if (!FParse::Value(FCommandLine::Get(), TEXT("LDBuildEvalInput="), InputPath)
         || !FParse::Value(FCommandLine::Get(), TEXT("LDBuildEvalOutput="), Probe->Output)
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output), Artifacts)
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(InputPath), Artifacts)
+        || !LDProbeReport::IsUnderArtifacts(Probe->Output)
+        || !LDProbeReport::IsUnderArtifacts(InputPath)
         || !FFileHelper::LoadFileToString(Json, *InputPath)
         || !LDBuildEvaluation::ParseInput(Json, Probe->Input, Error))
     {

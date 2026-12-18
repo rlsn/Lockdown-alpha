@@ -1,5 +1,6 @@
 #include "Probes/LDDemoCombatProbe.h"
 #include "Probes/LDProbeReport.h"
+#include "Probes/LDProbeObservation.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -208,21 +209,12 @@ uint8 CombatProbeSlotOf(FName Delivery)
 
 double CombatProbeRational(const FLDDemoRational& Value)
 {
-    return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : -1.0;
+    return Value.ToDouble(-1.);
 }
 
 FString CombatProbeGuid(const FGuid& Id)
 {
     return Id.ToString(EGuidFormats::DigitsWithHyphensLower);
-}
-
-// The viewer's current authorized observation frame, or null while it is unavailable or stale.
-const FLDWorldView* CombatProbeFrame(const ALDPlayerController& Viewer)
-{
-    const ALDWorldViewRelay* Relay = Viewer.LocalView();
-    if (!Relay) { return nullptr; }
-    const FLDObservedFrameRead FrameRead = Relay->ReadObservedFrame();
-    return FrameRead.Status == ELDObservedViewStatus::Current ? FrameRead.Frame : nullptr;
 }
 
 const FLDObservedUnitView* CombatProbeContender(const FLDWorldView& View, const FGuid& ContenderId)
@@ -423,12 +415,7 @@ public:
 
     bool Check(bool bValue, const TCHAR* Id, const FString& Name, const FString& Detail = FString())
     {
-        const TSharedRef<FJsonObject> CheckRow = MakeShared<FJsonObject>();
-        CheckRow->SetStringField(TEXT("id"), Id);
-        CheckRow->SetStringField(TEXT("name"), Name);
-        CheckRow->SetBoolField(TEXT("passed"), bValue);
-        CheckRow->SetStringField(TEXT("detail"), Detail);
-        Checks.Add(MakeShared<FJsonValueObject>(CheckRow));
+        LDProbeReport::AddCheck(Checks, Name, bValue, Id)->SetStringField(TEXT("detail"), Detail);
         if (!bValue && bCaptureOnly && !bFailing && FCString::Strcmp(Id, TEXT("Net")) != 0 && FCString::Strcmp(Id, TEXT("Skills")) != 0)
         {
             ++ToleratedFailures;
@@ -455,9 +442,8 @@ public:
 
     bool Mark(const FString& Name)
     {
-        const TSharedRef<FJsonObject> Value = MakeShared<FJsonObject>();
-        Value->SetBoolField(TEXT("ready"), true);
-        return Save(Value, Name) || Check(false, TEXT("Net"), TEXT("The isolated scenario could not persist its marker ") + Name);
+        return LDProbeReport::PublishReady(FPaths::Combine(Output, Name))
+            || Check(false, TEXT("Net"), TEXT("The isolated scenario could not persist its marker ") + Name);
     }
 
     bool Exists(const FString& Name) const
@@ -1455,7 +1441,7 @@ public:
             if (Now - StageAt <= LDDemoCombatScenario::CombatProbeKillSeconds) { return true; }
             return Fail(TEXT("AttackMove"), TEXT("The Host never reached its duel site"));
         }
-        const FLDWorldView* Frame = LDDemoCombatScenario::CombatProbeFrame(PC);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(PC);
         const FLDObservedUnitView* Host = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, HostId) : nullptr;
         if (!Host || Host->Health.MaxP2 <= 0)
         {
@@ -1481,7 +1467,7 @@ public:
             }
             bEngagedSeen |= Latest.Kind == ELDSpatialOrderKind::AttackMove && Latest.bEngaged;
         }
-        const FLDWorldView* Frame = LDDemoCombatScenario::CombatProbeFrame(PC);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(PC);
         const FLDObservedUnitView* Host = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, HostId) : nullptr;
         bHitSeen |= Host && Host->Health.CurrentP2 < HostHpAtOrder;
         if (bEngagedSeen && bHitSeen)
@@ -2138,7 +2124,7 @@ public:
             return Fail(TEXT("CastFollowUp"), TEXT("Client1 did not receive an activated automatic attack after its point cast"));
         }
 
-        const FLDWorldView* Frame = LDDemoCombatScenario::CombatProbeFrame(PC);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(PC);
         const FLDObservedUnitView* Target = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, HostId) : nullptr;
         const ELDCombatEntry Bolt = EntryOf(PC, LDDemoCombatScenario::CombatProbeSkillPlan(false).Last());
         const FLDCombatEntryView* Row = PC.CombatView.Entries.FindByPredicate([Bolt](const FLDCombatEntryView& Entry) { return Entry.Entry == Bolt; });
@@ -2320,7 +2306,7 @@ public:
     // The ordinary right-click intent on the observer handle in the Host's own frame.
     bool TickKill(double Now, ALDPlayerController& PC)
     {
-        const FLDWorldView* Frame = LDDemoCombatScenario::CombatProbeFrame(PC);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(PC);
         const FLDObservedUnitView* Victim = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, ClientId) : nullptr;
         if (!Victim)
         {
@@ -2562,7 +2548,7 @@ public:
 
     bool TickSnare(double Now, ALDPlayerController& PC, ALDGameMode& Mode)
     {
-        const FLDWorldView* Frame = LDDemoCombatScenario::CombatProbeFrame(PC);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(PC);
         const FLDObservedUnitView* Target = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, ClientId) : nullptr;
         const ELDCombatEntry Snare = EntryOf(PC, LDDemoCombatScenario::CombatProbeSnare());
         const FLDCombatEntryView* Row = PC.CombatView.Entries.FindByPredicate([Snare](const FLDCombatEntryView& Entry) { return Entry.Entry == Snare; });
@@ -2613,7 +2599,7 @@ public:
         {
             return Fail(TEXT("Skills"), FString::Printf(TEXT("The snare was refused (reject=%d)"), int32(Refused->Reject)));
         }
-        const FLDWorldView* Frame = LDDemoCombatScenario::CombatProbeFrame(PC);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(PC);
         const FLDObservedUnitView* Target = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, ClientId) : nullptr;
         const FLDObservedStatus* Slow = Target ? LDDemoCombatScenario::CombatProbeStatus(Target->Statuses, LDDemoCombatScenario::CombatProbeControl) : nullptr;
         const ALDCharacter* Other = ClientBody(Mode);
@@ -2694,7 +2680,7 @@ public:
             FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(AsShared(), &FLDDemoCombatProbe::SampleFlight), 0.f);
             return true;
         }
-        const FLDWorldView* Frame = LDDemoCombatScenario::CombatProbeFrame(PC);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(PC);
         const FLDObservedUnitView* Target = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, ClientId) : nullptr;
         const bool bShield = Target && LDDemoCombatScenario::CombatProbeStatus(Target->Statuses, ELDDemoStatusId::Shield);
         const bool bSlow = Target && LDDemoCombatScenario::CombatProbeStatus(Target->Statuses, LDDemoCombatScenario::CombatProbeControl);
@@ -2812,7 +2798,7 @@ public:
     bool ShowsClient(ELDDemoStatusId Status, bool bFree, FString& Facts) const
     {
         const ALDPlayerController* PC = Controller.Get();
-        const FLDWorldView* Frame = PC ? LDDemoCombatScenario::CombatProbeFrame(*PC) : nullptr;
+        const FLDWorldView* Frame = PC ? LDProbeReport::CurrentObservedFrame(*PC) : nullptr;
         const FLDObservedUnitView* Unit = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, ClientId) : nullptr;
         if (!Unit || !LDDemoCombatScenario::CombatProbeStatus(Unit->Statuses, Status)
             || (bFree && LDDemoCombatScenario::CombatProbeStatus(Unit->Statuses, LDDemoCombatScenario::CombatProbeControl)))
@@ -2857,7 +2843,7 @@ public:
         {
             return false;
         }
-        const FLDWorldView* Frame = LDDemoCombatScenario::CombatProbeFrame(*PC);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(*PC);
         const FLDObservedUnitView* Unit = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, ClientId) : nullptr;
         Facts = FString::Printf(TEXT("own_cue=%d own_cue_age_ms=%lld "), int32(Own.Cue), AgeMs)
             + (Unit ? SeenFacts(*Unit) : FString(TEXT("client1=unseen")));
@@ -2870,7 +2856,7 @@ public:
     {
         const ALDPlayerController* PC = Controller.Get();
         UWorld* Current = World.Get();
-        const FLDWorldView* Frame = PC ? LDDemoCombatScenario::CombatProbeFrame(*PC) : nullptr;
+        const FLDWorldView* Frame = PC ? LDProbeReport::CurrentObservedFrame(*PC) : nullptr;
         const FLDObservedUnitView* Unit = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, ClientId) : nullptr;
         if (!Current || !Unit) { return false; }
         for (TActorIterator<ALDObservedProjectileProxy> It(Current); It; ++It)
@@ -2972,7 +2958,7 @@ public:
     // A ground click must not become an attack: no observed unit is drawn near that pointer.
     static bool UnitNearScreen(const ALDPlayerController& PC, const FVector2D& Screen)
     {
-        const FLDWorldView* Frame = LDDemoCombatScenario::CombatProbeFrame(PC);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(PC);
         const double HalfHeight = GetDefault<ALDCharacter>()->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
         if (!Frame) { return false; }
         for (const FLDObservedUnitView& Unit : Frame->Units)
@@ -3270,7 +3256,7 @@ public:
     // projected base range (the #198 catalog has no range source yet, so the projection is the base).
     bool TickReach(double Now, ALDPlayerController& PC, ALDGameMode& Mode)
     {
-        const FLDWorldView* Frame = LDDemoCombatScenario::CombatProbeFrame(PC);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(PC);
         const FLDObservedUnitView* Target = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, ClientId) : nullptr;
         const ALDCharacter* Other = ClientBody(Mode);
         const FLDBodyCombatState* Victim = Other ? Mode.Combat->StateFor(Other) : nullptr;
@@ -3426,12 +3412,8 @@ void LDDemoTests::StartCombatProbe(ALDPlayerController& Controller)
     }
     const TSharedRef<FLDDemoCombatProbe> Probe = MakeShared<FLDDemoCombatProbe>();
     int32 Timeout = 600;
-    FParse::Value(FCommandLine::Get(), TEXT("LDDemoCombatTimeout="), Timeout);
-    if (!FParse::Value(FCommandLine::Get(), TEXT("LDDemoCombatOutput="), Probe->Output)
-        || !FParse::Value(FCommandLine::Get(), TEXT("LDDemoCombatRole="), Probe->Role)
-        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1") && !(Probe->ThreePlayers() && Probe->Role == TEXT("Client2"))) || Timeout < 300 || Timeout > 1500
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
+    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoCombat"), Probe->Output, Probe->Role, Timeout)
+        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1") && !(Probe->ThreePlayers() && Probe->Role == TEXT("Client2"))) || Timeout < 300 || Timeout > 1500)
     {
         UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_COMBAT_PROBE Invalid isolated test arguments."));
         FPlatformMisc::RequestExitWithStatus(false, 2);

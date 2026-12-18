@@ -92,7 +92,7 @@ namespace LDSkillCraftDetail
     void MarkRecipeShare(const FLDDemoAbilityValues& Before, FLDDemoAbilityValues& After)
     {
         const auto RowCm=[](const FLDDemoRational& Value)
-        { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; };
+        { return Value.ToDouble(); };
         for (int32 Index=0; Index<After.Effects.Num(); ++Index)
         {
             FLDDemoEffectDefinition& Row=After.Effects[Index];

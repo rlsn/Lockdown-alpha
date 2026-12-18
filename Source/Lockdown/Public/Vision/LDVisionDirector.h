@@ -496,6 +496,18 @@ private:
     FObserver* FindObserver(const ALDPlayerController& Caller);
     const FObserver* FindObserver(const ALDPlayerController& Caller) const;
     bool ReadObserver(const FObserver& Observer, FLDContenderLifeRead& Life, FVector& Foot, FString& Error) const;
+    // The observed resolves' shared start: a registered observer with a living body bound to its observation generation, the
+    // handle's current binding at ObservationEpoch and that life's registered body. Anything else: the refusal and its Detail.
+    struct FObservedBinding
+    {
+        const FObserver* Observer = nullptr;
+        ALDGameMode* Core = nullptr;
+        FVector Foot = FVector::ZeroVector;
+        FLDCombatBodyRef Target;
+        ALDCharacter* TargetBody = nullptr;
+    };
+    ELDObservedResolve ResolveObservedBinding(const ALDPlayerController& RegisteredCaller, const FGuid& Handle, uint32 ObservationEpoch,
+        FObservedBinding& Out, FString& Detail) const;
     // Authority-time observation of a registered body that also proves the registered world has not changed under
     // observation.
     ELDSightResult CurrentObservation(const FVector& SourceFootCm, const ALDCharacter& Target) const;

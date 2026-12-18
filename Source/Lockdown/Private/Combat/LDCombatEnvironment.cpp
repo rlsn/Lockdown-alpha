@@ -61,7 +61,7 @@ bool ALDCombatDirector::ReadBodyHealth(const FLDCombatBodyRef& Ref, int64& OutHp
 namespace LDCombatPropDetail
 {
     double PropCm(const FLDDemoRational& Value)
-    { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
+    { return Value.ToDouble(); }
 
     // A street prop's elements carry the level-1 snapshot of nobody's stats and no source entity (no ground quota, turf or
     // self-immunity of anyone); only their credit is the contender who broke it (ALDBreakableProp::Breaker), so a kill by its

@@ -17,7 +17,7 @@
 
 namespace LDCombatLibraryDetail
 {
-    double Cm(const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/Value.Denominator : 0.; }
+    double Cm(const FLDDemoRational& Value) { return Value.ToDouble(); }
 
     // reflect_stance: how far beyond the holder's capsule an incoming knocked body or sliding bag is turned (about one step's
     // travel of a fast push, so it turns before the capsules meet).

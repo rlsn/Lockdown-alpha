@@ -2409,8 +2409,6 @@ private:
     // HalfLine: a wall's blast reaches from its whole line (CollectAreaTargets).
     bool HitBagsInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error,
         int32* InOutUnvisitedGroundCount = nullptr, const FVector& HalfLine = FVector::ZeroVector);
-    bool HitBagsInCone(const FVector& Origin, const FVector& Direction, double RangeCm, double AngleDegrees,
-        const FLDCombatHit& Payload, int64 NowMs, FString& Error);
     // Whether the world lets an area at Anchor reach Point (false: blocked or out of sight range); a fault fails.
     bool AreaSees(const FVector& Anchor, const FVector& Point, bool& bSees, FString& Error) const;
     // The first live bag a flight of RadiusCm meets on From -> To (its fraction in OutFraction), or INDEX_NONE: an enemy bag,

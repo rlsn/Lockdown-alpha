@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Rendering/DrawElements.h"
+#include "Rendering/SlateResourceHandle.h"
 #include "UI/LDUIShapes.h"
 
 class UTexture2D;
@@ -58,6 +59,9 @@ namespace LDUIPaint
     // An inner glow: Color at the edge fading towards the inside over Reach.
     LOCKDOWN_API void InnerHalo(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,
         const FLinearColor& Color,float Reach);
+    // The renderer's handle for Texture's image (Slate's white box without one, nothing before Slate runs): one brush per
+    // texture for the life of the process, shared by every painter.
+    LOCKDOWN_API FSlateResourceHandle TextureHandle(UTexture2D* Texture);
     // Texture covering the shape (cropped to cover, like object-fit: cover), clipped to it.
     LOCKDOWN_API void Picture(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,
         UTexture2D* Texture,const FLinearColor& Tint=FLinearColor::White);

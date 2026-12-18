@@ -52,7 +52,7 @@ bool LDCaptureCircle::Resolve(const ULDMapRegistry& Registry, const FLDDemoConte
         return false;
     }
     const auto& Radius = Content.Get().Parameters.CaptureRadiusCm;
-    const double NativeRadius = Radius.Denominator > 0 ? double(Radius.Numerator) / double(Radius.Denominator) : 0.;
+    const double NativeRadius = Radius.ToDouble();
     if (!FMath::IsFinite(NativeRadius) || NativeRadius <= 0)
     {
         Error = TEXT("The approved capture radius is invalid.");

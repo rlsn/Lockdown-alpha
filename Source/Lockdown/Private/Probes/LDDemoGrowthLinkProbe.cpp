@@ -1,5 +1,6 @@
 #include "Probes/LDDemoGrowthLinkProbe.h"
 #include "Probes/LDProbeReport.h"
+#include "Probes/LDProbeObservation.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -63,11 +64,9 @@ enum class EWait : uint8 { Waiting, Ready, Failed };
 
 const FLDObservedUnitView* SeenContender(const ALDPlayerController& Viewer, const FGuid& ContenderId)
 {
-    const ALDWorldViewRelay* Relay = Viewer.LocalView();
-    if (!Relay) { return nullptr; }
-    const FLDObservedFrameRead Read = Relay->ReadObservedFrame();
-    if (Read.Status != ELDObservedViewStatus::Current || !Read.Frame) { return nullptr; }
-    return Read.Frame->Units.FindByPredicate([&ContenderId](const FLDObservedUnitView& Unit)
+    const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(Viewer);
+    if (!Frame) { return nullptr; }
+    return Frame->Units.FindByPredicate([&ContenderId](const FLDObservedUnitView& Unit)
         { return Unit.Kind == ELDObservedUnitKind::Contender && Unit.ContenderId == ContenderId; });
 }
 
@@ -152,11 +151,7 @@ public:
 
     bool Check(bool bValue, const FString& Name, const FString& Detail = FString())
     {
-        const TSharedRef<FJsonObject> Row = MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("name"), Name);
-        Row->SetBoolField(TEXT("passed"), bValue);
-        Row->SetStringField(TEXT("detail"), Detail);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
+        LDProbeReport::AddCheck(Checks, Name, bValue)->SetStringField(TEXT("detail"), Detail);
         Passed &= bValue;
         if (!bValue && Error.IsEmpty()) { Error = Name + (Detail.IsEmpty() ? FString() : TEXT(": ") + Detail); }
         return bValue;
@@ -616,12 +611,9 @@ public:
         ALDGameMode* Mode = World.GetAuthGameMode<ALDGameMode>();
         if (ClientXPAfterKill < 0 && Exists(TEXT("ClientKill.json")))
         {
-            FString Text;
-            TSharedPtr<FJsonObject> Marker;
             double Value = -1;
-            if (FFileHelper::LoadFileToString(Text, *FPaths::Combine(Output, TEXT("ClientKill.json")))
-                && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Marker) && Marker.IsValid()
-                && Marker->TryGetNumberField(TEXT("xp"), Value))
+            const TSharedPtr<FJsonObject> Marker = LDProbeReport::Load(FPaths::Combine(Output, TEXT("ClientKill.json")));
+            if (Marker.IsValid() && Marker->TryGetNumberField(TEXT("xp"), Value))
             { ClientXPAfterKill = int64(Value); }
         }
         const FLDProgressionView Record = Mode && Mode->Development ? Mode->Development->ReadProgression(ClientId) : FLDProgressionView();
@@ -634,10 +626,7 @@ public:
         {
             // Every empowered punch paid EMPOWER.Cost exactly once (no resent action paid again), and the owner saw them.
             double Seen = -1;
-            FString Text;
-            TSharedPtr<FJsonObject> Marker;
-            if (FFileHelper::LoadFileToString(Text, *FPaths::Combine(Output, TEXT("ClientKill.json")))
-                && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Marker) && Marker.IsValid())
+            if (const TSharedPtr<FJsonObject> Marker = LDProbeReport::Load(FPaths::Combine(Output, TEXT("ClientKill.json"))))
             { Marker->TryGetNumberField(TEXT("empowerments"), Seen); }
             int32 Count = 0;
             int64 SpentP2 = 0;
@@ -1048,12 +1037,8 @@ void LDDemoTests::StartGrowthLinkProbe(ALDPlayerController& Controller)
     }
     const TSharedRef<FLDDemoGrowthLinkProbe> Probe = MakeShared<FLDDemoGrowthLinkProbe>();
     int32 Timeout = 240;
-    FParse::Value(FCommandLine::Get(), TEXT("LDDemoGrowthLinkTimeout="), Timeout);
-    if (!FParse::Value(FCommandLine::Get(), TEXT("LDDemoGrowthLinkOutput="), Probe->Output)
-        || !FParse::Value(FCommandLine::Get(), TEXT("LDDemoGrowthLinkRole="), Probe->Role)
-        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1")) || Timeout < 60 || Timeout > 600
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
+    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoGrowthLink"), Probe->Output, Probe->Role, Timeout)
+        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1")) || Timeout < 60 || Timeout > 600)
     {
         UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_GROWTH_LINK_PROBE Invalid isolated test arguments."));
         FPlatformMisc::RequestExitWithStatus(false, 2);

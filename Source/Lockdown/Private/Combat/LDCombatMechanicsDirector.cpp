@@ -16,7 +16,7 @@
 namespace LDCombatMechanicsDetail
 {
     double Cm(const FLDDemoRational& Value)
-    { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
+    { return Value.ToDouble(); }
 
     const FLDDemoEffectDefinition* FindOp(const FLDDemoAbilityValues& Values, ELDDemoEffectOp Op)
     { return Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==Op; }); }

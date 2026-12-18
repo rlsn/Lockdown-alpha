@@ -10,7 +10,7 @@ namespace
 {
     bool PlaceFail(FString& Error, const FString& Message) { Error = Message; return false; }
 
-    double PlaceValue(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : -1.; }
+    double PlaceValue(const FLDDemoRational& Value) { return Value.ToDouble(-1.); }
 
     double PlaceDistance2D(const FBox& Box, const FVector& Point)
     {

@@ -11,7 +11,7 @@ const FLDDemoAbilityDefinition* WorkshopAbility(const FLDDemoContentDefinitions*
 {
     if(!Content||Id.IsNone()){return nullptr;}
     const FString Text=Id.ToString();
-    return Content->Abilities.FindByPredicate([&Text](const FLDDemoAbilityDefinition& D){return D.Id==Text;});
+    return Content->FindAbility(Text);
 }
 ELDDemoElement WorkshopEffectElement(const FLDDemoEffectDefinition& Effect)
 {
@@ -189,7 +189,7 @@ int32 WorkshopCount(const TArray<FLDDemoEffectDefinition>& Effects,ELDDemoEffect
 FString LDWorkshop::CopyStackNote(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Mode,FName Card,int32 CopiesAfter)
 {
     const FString Id=Card.ToString();
-    const FLDDemoCardDefinition* Definition=Content.Cards.FindByPredicate([&Id](const FLDDemoCardDefinition& Row){return Row.Id==Id;});
+    const FLDDemoCardDefinition* Definition=Content.FindCard(Id);
     if(!Definition||Definition->Form!=ELDCardForm::Build||CopiesAfter<2){return FString();}
     // A modifier (reshape, hp_cost …) is read by its own handler, not folded by the merge: no claim about the payload then.
     // The skill's element (skill_element) is one per skill, so a second copy's element row adds nothing.
@@ -271,7 +271,7 @@ TArray<FString> LDWorkshop::CardTargetNotes(const FLDDemoContentDefinitions& Con
 {
     TArray<FString> Out;
     const FString Id=Card.ToString();
-    const FLDDemoCardDefinition* Definition=Content.Cards.FindByPredicate([&Id](const FLDDemoCardDefinition& Row){return Row.Id==Id;});
+    const FLDDemoCardDefinition* Definition=Content.FindCard(Id);
     if(!Definition){return Out;}
     for(const FLDDemoEffectDefinition& Effect:Definition->Effects)
     {

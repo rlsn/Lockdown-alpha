@@ -12,7 +12,7 @@ bool Keepouts(const FLDDemoWorldGeometry& Geometry, const FLDDemoContentSnapshot
 {
     Out.Reset();
     const auto Rational = [](const FLDDemoRational& Value)
-    { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : -1.; };
+    { return Value.ToDouble(-1.); };
     const auto& Defs = Content.Get();
     for (const auto& Anchor : Geometry.Anchors)
     {

@@ -1,6 +1,7 @@
 #include "Probes/LDUICoverageProbe.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeReport.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/EditableTextBox.h"
 #include "Components/TextBlock.h"
@@ -112,9 +113,8 @@ public:
 
     void Check(bool bPassed,const FString& Name,const FString& Detail=FString())
     {
-        auto Row=MakeShared<FJsonObject>();Row->SetStringField(TEXT("name"),Name);Row->SetBoolField(TEXT("passed"),bPassed);
+        const TSharedRef<FJsonObject> Row=LDProbeReport::AddCheck(Checks,Name,bPassed);
         if(!Detail.IsEmpty()){Row->SetStringField(TEXT("detail"),Detail);}
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
         if(!bPassed&&Error.IsEmpty()){Error=Name+TEXT(": ")+Detail;}
     }
     bool Finish()
@@ -125,9 +125,7 @@ public:
         Report->SetArrayField(TEXT("checks"),Checks);Report->SetArrayField(TEXT("screenshots"),Shots);
         TArray<TSharedPtr<FJsonValue>> MissedRows;for(const FString& Name:Missed){MissedRows.Add(MakeShared<FJsonValueString>(Name));}
         Report->SetArrayField(TEXT("missed"),MissedRows);
-        FString Text;FJsonSerializer::Serialize(Report,TJsonWriterFactory<>::Create(&Text));
-        FFileHelper::SaveStringToFile(Text,*FPaths::Combine(Output,bFrontend?TEXT("UICoverage-Frontend.json"):bClient?TEXT("UICoverage-Client.json"):TEXT("UICoverage-Match.json")),
-            FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+        LDProbeReport::Publish(Report,FPaths::Combine(Output,bFrontend?TEXT("UICoverage-Frontend.json"):bClient?TEXT("UICoverage-Client.json"):TEXT("UICoverage-Match.json")));
         FPlatformMisc::RequestExit(false);
         return false;
     }

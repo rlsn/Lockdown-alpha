@@ -1,5 +1,6 @@
 #include "Probes/LDDemoEntryProbe.h"
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeReport.h"
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDGameMode.h"
 #include "Character/LDCharacter.h"
@@ -42,8 +43,7 @@ public:
     double TerrainPanAt=0;
     bool Check(bool b,const TCHAR* Name)
     {
-        auto R=MakeShared<FJsonObject>();R->SetStringField(TEXT("name"),Name);R->SetBoolField(TEXT("passed"),b);
-        Checks.Add(MakeShared<FJsonValueObject>(R));if(!b){Error=Name;}return b;
+        LDProbeReport::AddCheck(Checks,Name,b);if(!b){Error=Name;}return b;
     }
     bool Finish()
     {
@@ -51,8 +51,7 @@ public:
         {PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),PanKey,IE_Released,FPlatformTime::Cycles64()));}
         auto R=MakeShared<FJsonObject>();R->SetBoolField(TEXT("passed"),Error.IsEmpty());R->SetStringField(TEXT("error"),Error);
         R->SetNumberField(TEXT("stage"),Stage);R->SetArrayField(TEXT("checks"),Checks);
-        FString Text;FJsonSerializer::Serialize(R,TJsonWriterFactory<>::Create(&Text));
-        FFileHelper::SaveStringToFile(Text,*Output,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+        LDProbeReport::Publish(R,Output);
         FPlatformMisc::RequestExit(false);return false;
     }
     bool Camera(ALDPlayerController& PC,const TCHAR* Label)

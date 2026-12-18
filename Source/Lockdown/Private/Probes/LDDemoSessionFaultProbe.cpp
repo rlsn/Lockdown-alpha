@@ -157,10 +157,7 @@ public:
 
     bool Check(bool Value, const TCHAR* Name)
     {
-        auto Row = MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("name"), Name);
-        Row->SetBoolField(TEXT("passed"), Value);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
+        LDProbeReport::AddCheck(Checks, Name, Value);
         Passed &= Value;
         if (!Value && Error.IsEmpty()) { Error = Name; }
         return Value;
@@ -174,22 +171,13 @@ public:
 
     bool Mark(const FString& Name)
     {
-        auto Value = MakeShared<FJsonObject>();
-        Value->SetBoolField(TEXT("ready"), true);
-        if (Save(Value, Name)) { return true; }
+        if (LDProbeReport::PublishReady(Path(Name))) { return true; }
         Check(false, TEXT("The probe persists its stage marker"));
         Error = TEXT("Could not persist session fault marker: ") + Name;
         return false;
     }
 
-    bool AllMarkers(const TCHAR* Suffix) const
-    {
-        for (const FString& Name : Roles())
-        {
-            if (!Exists(Name + Suffix)) { return false; }
-        }
-        return true;
-    }
+    bool AllMarkers(const TCHAR* Suffix) const { return LDProbeReport::AllPublished(Output, Roles(), Suffix); }
 
     bool SaveIdentity(const FGuid& Contender)
     {
@@ -200,11 +188,9 @@ public:
 
     bool LoadIdentity(const TCHAR* Name, FGuid& Out) const
     {
-        FString Json, Text;
-        TSharedPtr<FJsonObject> Value;
-        return FFileHelper::LoadFileToString(Json, *Path(FString(Name) + TEXT("Id.json")))
-            && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Value) && Value.IsValid()
-            && Value->TryGetStringField(TEXT("contender"), Text) && FGuid::Parse(Text, Out) && Out.IsValid();
+        FString Text;
+        const TSharedPtr<FJsonObject> Value = LDProbeReport::Load(Path(FString(Name) + TEXT("Id.json")));
+        return Value.IsValid() && Value->TryGetStringField(TEXT("contender"), Text) && FGuid::Parse(Text, Out) && Out.IsValid();
     }
 
     bool Finish()
@@ -842,8 +828,7 @@ void Start(ALDPlayerController& Controller)
             && ModeText != TEXT("Refuse") && ModeText != TEXT("Race") && ModeText != TEXT("HostLeave") && ModeText != TEXT("HostQuit"))
         || Timeout < 120 || Timeout > 900 || (Probe->Mode == ELDSessionFaultMode::Join && (Probe->ClosedPort < 1 || Probe->ClosedPort > 65535))
         || (bLiveHostJoiner && bJoiner && (Probe->HostPort < 1 || Probe->HostPort > 65535))
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
+        || !LDProbeReport::IsUnderArtifacts(Probe->Output))
     {
         UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_SESSION_FAULT_PROBE Invalid isolated test arguments."));
         FPlatformMisc::RequestExitWithStatus(false, 2);

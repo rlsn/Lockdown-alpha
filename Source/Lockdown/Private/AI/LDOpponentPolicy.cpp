@@ -26,7 +26,7 @@ using EReason = ELDOpponentReason;
 
 double ToDouble(const FLDDemoRational& Value)
 {
-    return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.;
+    return Value.ToDouble();
 }
 
 // Value / Max >= Bp / 10000, exact for catalog-bounded P2 resources.
@@ -270,7 +270,7 @@ bool ResolveSource(const FLDOpponentSource& Source, const FLDOpponentSelf& Self,
         for (const FLDOpponentCard& Owned : Self.Cards)
         {
             if (!Owned.IsInstalled() || Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Learned->DefinitionId) { continue; }
-            const FLDDemoCardDefinition* Held = Catalog.Get().Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Row) { return Row.Id == Owned.DefinitionId; });
+            const FLDDemoCardDefinition* Held = Catalog.Get().FindCard(Owned.DefinitionId);
             Out.bHeadOn |= Held && Held->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
                 { return Effect.GetOp() == ELDDemoEffectOp::HeadOn; });
         }
@@ -3598,7 +3598,7 @@ TArray<int64> MilestonePoints(const FLDOpponentSelf& Self, const FLDDemoContentS
     for (const FLDOpponentCard& Card : Self.Cards)
     {
         if (!Card.IsInstalled()) { continue; }
-        const FLDDemoCardDefinition* Row = Catalog.Get().Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Each) { return Each.Id == Card.DefinitionId; });
+        const FLDDemoCardDefinition* Row = Catalog.Get().FindCard(Card.DefinitionId);
         const int32 Index = Row ? Order.IndexOfByPredicate([Row](const FLDDemoStatDefinition* Stat) { return Stat && Stat->GetNativeId() == Row->GetStat(); }) : INDEX_NONE;
         if (Out.IsValidIndex(Index)) { ++Out[Index]; }
     }
@@ -3682,8 +3682,7 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
         if (!Owned.IsInstalled()) { continue; }
-        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate(
-            [&Owned](const FLDDemoCardDefinition& Row) { return Row.Id == Owned.DefinitionId; });
+        const FLDDemoCardDefinition* Card = Content.FindCard(Owned.DefinitionId);
         if (!Card) { continue; }
         if ((Card->VocabMask & BasicSpeedCritVocab) != 0)
         {
@@ -4772,13 +4771,13 @@ TOptional<TPair<FLDCardTarget, double>> BuildCardPlace(const FLDOpponentSelf& Se
 
 bool IsBuildCard(const FLDDemoContentDefinitions& Content, const FString& Id)
 {
-    const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; });
+    const FLDDemoCardDefinition* Card = Content.FindCard(Id);
     return Card && Card->Form == ELDCardForm::Build;
 }
 
 const FLDDemoCardDefinition* FindCardRow(const FLDDemoContentDefinitions& Content, const FString& Id)
 {
-    return Content.Cards.FindByPredicate([&Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; });
+    return Content.FindCard(Id);
 }
 
 // What an owned or offered card adds to the build on one scale: a build card its BuildCardGain on its host (with Serial
@@ -4804,7 +4803,7 @@ double OpponentCardFit(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot
 // distance grew).
 bool Strengthens(const FLDDemoEffectDefinition& Before, const FLDDemoEffectDefinition& After)
 {
-    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.ToDouble(); };
     return After.BaseP2 > Before.BaseP2 || After.ADRatioBp > Before.ADRatioBp || After.APRatioBp > Before.APRatioBp
         || After.MaxHPRatioBp > Before.MaxHPRatioBp || After.Count > Before.Count
         || After.RatioBp > Before.RatioBp || After.DurationMs > Before.DurationMs || Cm(After.DistanceCm) > Cm(Before.DistanceCm);
@@ -4880,14 +4879,13 @@ static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoConte
                 / double(FMath::Max<int64>(After.Values.CooldownMs, 1));
         // Synergy with the host (the vocabulary its row and build cards share with the card, the delivery the card leans to)
         // against piling on one host: every build card already there past two weighs the card down.
-        const FLDDemoAbilityDefinition* HostRow = Content.Abilities.FindByPredicate([Active](const FLDDemoAbilityDefinition& Row)
-            { return Row.Id == Active->DefinitionId; });
+        const FLDDemoAbilityDefinition* HostRow = Content.FindAbility(Active->DefinitionId);
         uint32 HostVocab = HostRow ? HostRow->VocabMask : 0u;
         int32 OnHost = 0;
         for (const FLDOpponentCard& Owned : Without.Cards)
         {
             if (Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Active->DefinitionId) { continue; }
-            const FLDDemoCardDefinition* Held = Content.Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Row) { return Row.Id == Owned.DefinitionId; });
+            const FLDDemoCardDefinition* Held = Content.FindCard(Owned.DefinitionId);
             if (!Held || Held->Form != ELDCardForm::Build) { continue; }
             ++OnHost;
             HostVocab |= Held->VocabMask;
@@ -4994,36 +4992,39 @@ bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
 static double ComputeSwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card)
 {
     const FLDDemoContentDefinitions& Content = Catalog.Get();
-    const FLDDemoCardDefinition* Definition = Content.Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Row) { return Row.Id == Card; });
+    const FLDDemoCardDefinition* Definition = Content.FindCard(Card);
     if (!Definition || Definition->Form != ELDCardForm::Build) { return -1.; }
     static const ELDDemoTargetMode Modes[] = {ELDDemoTargetMode::Unit, ELDDemoTargetMode::GroundPoint,
         ELDDemoTargetMode::DirectionProjectile, ELDDemoTargetMode::Self};
+    const FLDGrowthBuild Build = OpponentBuild(Self, Content);
     double Best = -1.;
     for (int32 Index = 0; Index < Self.Actives.Num(); ++Index)
     {
         const FLDOpponentActive& Active = Self.Actives[Index];
-        const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate([&Active](const FLDDemoAbilityDefinition& Each)
-            { return Each.Id == Active.DefinitionId; });
+        const FLDDemoAbilityDefinition* Row = Content.FindAbility(Active.DefinitionId);
         if (!Row || Active.Slot > 2) { continue; }
         for (const ELDDemoTargetMode Mode : Modes)
         {
             const FName Other = LDProgression::CraftedRow(Content, Active.Slot, Mode);
             if (Mode == Row->Target.Mode || Other.IsNone() || !LDSkillCraft::Fits(Mode, *Definition)) { continue; }
-            // The build after the change: the slot holds the other row, its cards that delivery carries move with it, the
-            // rest go back to the library (ApplySetDelivery).
+            // The build after the change, as the server swaps it (LDProgression::SwapSlotDelivery): the slot holds the other
+            // row, the cards it carries move with it, the rest go back to the library.
+            FLDGrowthBuild After;
+            FName Replaced;
+            TArray<uint16> Reclaimed;
+            if (LDProgression::SwapSlotDelivery(Content, Build, Active.Slot, Other, After, Replaced, Reclaimed) != ELDGrowthReason::None)
+            {
+                continue;
+            }
             FLDOpponentSelf Swapped = Self;
             Swapped.Actives[Index].DefinitionId = Other.ToString();
             for (FLDOpponentCard& Owned : Swapped.Cards)
             {
-                if (Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Active.DefinitionId) { continue; }
-                const FLDDemoCardDefinition* Held = Content.Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Each)
-                    { return Each.Id == Owned.DefinitionId; });
-                if (Held && Held->Form == ELDCardForm::Build && LDSkillCraft::Fits(Mode, *Held)) { Owned.TargetActive = Other.ToString(); }
-                else
-                {
-                    Owned.TargetKind = ELDCardTargetKind::None;
-                    Owned.TargetActive.Reset();
-                }
+                const FLDCardInstance* Moved = After.FindCard(Owned.Serial);
+                if (!Moved || (Moved->Target.Kind == Owned.TargetKind && Moved->Target.Active == FName(*Owned.TargetActive))) { continue; }
+                Owned.TargetKind = Moved->Target.Kind;
+                Owned.TargetActive = Moved->Target.Active.IsNone() ? FString() : Moved->Target.Active.ToString();
+                Owned.Element = Moved->Target.Element;
             }
             FLDCardTarget Host;
             double Gain = 0;
@@ -5108,14 +5109,14 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
         if (!Held || Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Held->DefinitionId) { continue; }
-        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Row) { return Row.Id == Owned.DefinitionId; });
+        const FLDDemoCardDefinition* Card = Content.FindCard(Owned.DefinitionId);
         if (Card && Card->Form == ELDCardForm::Build && LDSkillCraft::Fits(Mode, *Card)) { Moving.Add(Card); }
     }
     const uint16 ModeTerms = ModeAbility ? LDSkillCraft::Provided(Mode, ModeAbility->Values, Moving, Held && Held->bNonAttack) : 0;
     double Score = 0;
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
-        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Row) { return Row.Id == Owned.DefinitionId; });
+        const FLDDemoCardDefinition* Card = Content.FindCard(Owned.DefinitionId);
         if (!Card || Card->Form != ELDCardForm::Build) { continue; }
         const bool bFits = LDSkillCraft::Fits(Mode, *Card);
         if (Held && Owned.TargetKind == ELDCardTargetKind::Skill && Owned.TargetActive == Held->DefinitionId)
@@ -5142,8 +5143,7 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
     for (const FLDOpponentActive& Other : Self.Actives)
     {
         if (Other.Slot == Slot) { continue; }
-        const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate([&Other](const FLDDemoAbilityDefinition& Each)
-            { return Each.Id == Other.DefinitionId; });
+        const FLDDemoAbilityDefinition* Row = Content.FindAbility(Other.DefinitionId);
         if (Row && Row->Target.Mode == Mode) { Score -= .25; }
     }
     // The stat focus asks for its delivery on W or E, once in the pair: it weighs like one fitting card on the slot, so a
@@ -5153,8 +5153,7 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
         && !Self.Actives.ContainsByPredicate([&Content, Slot, Focus](const FLDOpponentActive& Other)
         {
             if (Other.Slot == Slot || (Other.Slot != 1 && Other.Slot != 2)) { return false; }
-            const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate([&Other](const FLDDemoAbilityDefinition& Each)
-                { return Each.Id == Other.DefinitionId; });
+            const FLDDemoAbilityDefinition* Row = Content.FindAbility(Other.DefinitionId);
             return Row && Row->Target.Mode == Focus;
         }))
     { Score += 2.; }
@@ -5208,8 +5207,7 @@ bool SelectDelivery(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
     constexpr double SwapMargin = 1.;
     for (const FLDOpponentActive& Active : Self.Actives)
     {
-        const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate([&Active](const FLDDemoAbilityDefinition& Each)
-            { return Each.Id == Active.DefinitionId; });
+        const FLDDemoAbilityDefinition* Row = Content.FindAbility(Active.DefinitionId);
         if (!Row || Active.Slot > 2) { continue; }
         FName Other;
         double Score = 0;

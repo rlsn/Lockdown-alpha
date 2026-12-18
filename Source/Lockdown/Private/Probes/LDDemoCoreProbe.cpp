@@ -154,10 +154,7 @@ public:
 
     bool Check(bool Value, const TCHAR* Name)
     {
-        auto Row=MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("name"),Name);
-        Row->SetBoolField(TEXT("passed"),Value);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
+        LDProbeReport::AddCheck(Checks,Name,Value);
         Passed&=Value;
         if (!Value && Error.IsEmpty()) { Error=Name; }
         return Value;
@@ -168,22 +165,13 @@ public:
 
     bool Mark(const FString& Name)
     {
-        auto Value=MakeShared<FJsonObject>();
-        Value->SetBoolField(TEXT("ready"),true);
-        if (Save(Value,Name)) { return true; }
+        if (LDProbeReport::PublishReady(FPaths::Combine(Output,Name))) { return true; }
         Error=TEXT("Could not persist isolated native probe marker: ")+Name;
         Passed=false;
         return false;
     }
 
-    bool AllMarkers(const TCHAR* Suffix) const
-    {
-        for (const TCHAR* Name : {TEXT("Host"),TEXT("Client1"),TEXT("Client2")})
-        {
-            if (!FPaths::FileExists(FPaths::Combine(Output,FString(Name)+Suffix))) { return false; }
-        }
-        return true;
-    }
+    bool AllMarkers(const TCHAR* Suffix) const { return LDProbeReport::AllPublished(Output,LDProbeReport::HostAndClients,Suffix); }
 
     bool Initialize(ALDGameMode& Mode, ULDMapRegistry& Registry)
     {
@@ -1008,13 +996,8 @@ void LDDemoTests::StartCoreProbe(ALDPlayerController& Controller)
     auto Probe=MakeShared<FLDDemoCoreProbe>();
     Probe->bEarlyRestReady=FParse::Param(FCommandLine::Get(),TEXT("LDDemoCoreReady"));
     int32 Timeout=600;
-    FParse::Value(FCommandLine::Get(),TEXT("LDDemoCoreTimeout="),Timeout);
-    if (!FParse::Value(FCommandLine::Get(),TEXT("LDDemoCoreOutput="),Probe->Output)
-        || !FParse::Value(FCommandLine::Get(),TEXT("LDDemoCoreRole="),Probe->Role)
-        || (Probe->Role!=TEXT("Host") && Probe->Role!=TEXT("Client1") && Probe->Role!=TEXT("Client2"))
-        || Timeout<30 || Timeout>600
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(),TEXT("Artifacts"))))
+    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoCore"),Probe->Output,Probe->Role,Timeout)
+        || !LDProbeReport::IsHostOrClient(Probe->Role) || Timeout<30 || Timeout>600)
     {
         UE_LOG(LogLDTest,Error,TEXT("LD_DEMO_CORE_PROBE Invalid isolated test arguments."));
         FPlatformMisc::RequestExitWithStatus(false,2);

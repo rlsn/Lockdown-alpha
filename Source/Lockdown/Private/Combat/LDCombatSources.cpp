@@ -48,7 +48,7 @@ namespace LDCombatSourcesDetail
 
 
     double RationalValue(const FLDDemoRational& Value)
-    { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
+    { return Value.ToDouble(); }
 
     int32 DisplayCm(double Cm)
     {
@@ -400,7 +400,7 @@ int64 LDCombatSourceRules::RefreshReadyAt(int64 ReadyAtMs, int64 NowMs, int64 Fl
 int32 LDCombatSourceRules::SlotOf(const FLDDemoContentDefinitions& Content, FName DefinitionId)
 {
     const FString Id=DefinitionId.ToString();
-    const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([&Id](const FLDDemoAbilityDefinition& Row) { return Row.Id==Id; });
+    const FLDDemoAbilityDefinition* Ability=Content.FindAbility(Id);
     return Ability ? LDProgression::CraftedSlot(*Ability) : INDEX_NONE;
 }
 
@@ -414,7 +414,7 @@ LDCombatSourceRules::FLDWallImpactOutcome LDCombatSourceRules::WallImpactOutcome
 {
     FLDWallImpactOutcome Out;
     const FLDDemoRational& Min=Grammar.PinMinRemainingCm;
-    const double MinCm=Min.Denominator>0 ? double(Min.Numerator)/double(Min.Denominator) : 0.;
+    const double MinCm=Min.ToDouble();
     if (!FMath::IsFinite(RemainingCm) || RemainingCm<MinCm || RemainingCm<=0.) { return Out; }
     Out.bPinned=true;
     if (UpgradeStunMs>0) { Out.StunMs=UpgradeStunMs; }
@@ -460,7 +460,7 @@ int64 LDCombatSourceRules::CommitWindowMs(const FLDDemoGrammarParameters& Gramma
 bool LDCombatSourceRules::ApplyCommitWindow(const FLDDemoContentParameters& Parameters, FLDCombatActiveTerms& Terms)
 {
     const FLDDemoRational& Displace=Parameters.Grammar.CommitDisplaceCm;
-    const double DisplaceCm=Displace.Denominator>0 ? double(Displace.Numerator)/double(Displace.Denominator) : 0.;
+    const double DisplaceCm=Displace.ToDouble();
     if (!LDCastLook::HeavyMoveOf(Terms.Values,DisplaceCm,Terms.bAceEmpowered).bHeavy) { return false; }
     const int64 WindowMs=CommitWindowMs(Parameters.Grammar,Terms.Target.Mode);
     if (WindowMs<=Terms.WindupMs) { return false; }
@@ -817,7 +817,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     View.ProjectileRadiusCm=float(Geometry.FlightHalfWidthCm);
     for (const FLDDemoEffectDefinition& Effect : Values->Effects)
     {
-        const auto Cm=[](const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; };
+        const auto Cm=[](const FLDDemoRational& Value) { return Value.ToDouble(); };
         // A wall's blocker runs its length plus its half thickness at each end (ShapeBagBlocker), grown by 越杀越大 and held to
         // its cap as the release raises it (GrownBagOf).
         if (Effect.GetOp()==ELDDemoEffectOp::Tape)

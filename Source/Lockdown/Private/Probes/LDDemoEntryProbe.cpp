@@ -2,6 +2,7 @@
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeReport.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDDemoEntry.h"
 #include "Dom/JsonObject.h"
@@ -211,9 +212,7 @@ void LDDemoTests::ProbeRejectedEntry(UWorld& World)
     Report->SetNumberField(TEXT("rejected_attempt_services"), Attempt.Services);
     Report->SetNumberField(TEXT("registry_creations"), Attempt.RegistryCreations);
     Report->SetNumberField(TEXT("registry_activations"), Attempt.RegistryActivations);
-    FString Json;
-    const bool Written = FJsonSerializer::Serialize(Report, TJsonWriterFactory<>::Create(&Json))
-        && FFileHelper::SaveStringToFile(Json, *Output, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+    const bool Written = LDProbeReport::Publish(Report, Output);
     UE_LOG(LogLDTest, Display, TEXT("LD_DEMO_ENTRY_PROBE passed=%d pawns=%d legacy_modes=%d services=%d"), Passed && Written, Pawns, LegacyModes, Services);
     FPlatformMisc::RequestExitWithStatus(false, Passed && Written ? 0 : 1);
 }

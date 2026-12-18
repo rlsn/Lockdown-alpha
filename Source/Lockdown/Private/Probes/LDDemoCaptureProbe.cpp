@@ -102,11 +102,7 @@ public:
 
     bool Check(bool bValue, const TCHAR* Id, const TCHAR* Description)
     {
-        auto Row = MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("id"), Id);
-        Row->SetStringField(TEXT("name"), Description);
-        Row->SetBoolField(TEXT("passed"), bValue);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
+        LDProbeReport::AddCheck(Checks, Description, bValue, Id);
         if (!bValue) { bPassed = false; if (Error.IsEmpty()) { Error = FString(Id) + TEXT(": ") + Description; } }
         return bValue;
     }
@@ -474,12 +470,8 @@ void LDDemoTests::StartCaptureProbe(ALDPlayerController& Controller)
     Probe->HumanCount = FParse::Param(FCommandLine::Get(), TEXT("LDCaptureAllHuman")) ? 6 : 3;
     Probe->bRenderHost = FParse::Param(FCommandLine::Get(), TEXT("LDCaptureRenderHost"));
     int32 Timeout = 1800;
-    FParse::Value(FCommandLine::Get(), TEXT("LDDemoCaptureTimeout="), Timeout);
-    if (!FParse::Value(FCommandLine::Get(), TEXT("LDDemoCaptureOutput="), Probe->Output)
-        || !FParse::Value(FCommandLine::Get(), TEXT("LDDemoCaptureRole="), Probe->Role)
-        || Timeout < 120 || Timeout > 1800
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
+    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoCapture"), Probe->Output, Probe->Role, Timeout)
+        || Timeout < 120 || Timeout > 1800)
     {
         UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_CAPTURE_PROBE Invalid isolated test arguments."));
         FPlatformMisc::RequestExitWithStatus(false, 2);

@@ -152,7 +152,7 @@ bool FLDObservedCatalog::Build(const FLDDemoContentSnapshot& Content, FString& E
     *this = FLDObservedCatalog();
     const FLDDemoContentDefinitions& Definitions = Content.Get();
     const auto& Radius = Definitions.Parameters.CampClearOrbRadiusCm;
-    RecoveryPackRadiusCm = Radius.Denominator > 0 ? double(Radius.Numerator) / double(Radius.Denominator) : 0.;
+    RecoveryPackRadiusCm = Radius.ToDouble();
     if (Definitions.Progression.MaxLevel < 1 || Definitions.Progression.MaxLevel > MAX_uint8)
     {
         Error = TEXT("Observed level validation requires the approved progression maximum.");

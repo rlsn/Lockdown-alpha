@@ -2,6 +2,7 @@
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeReport.h"
 #include "Probes/LDSlateProbeInput.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDGameMode.h"
@@ -110,10 +111,7 @@ namespace
 
         bool Check(bool Passed, const FString& Name)
         {
-            auto Entry = MakeShared<FJsonObject>();
-            Entry->SetStringField(TEXT("name"), Name);
-            Entry->SetBoolField(TEXT("passed"), Passed);
-            Checks.Add(MakeShared<FJsonValueObject>(Entry));
+            LDProbeReport::AddCheck(Checks, Name, Passed);
             Failed |= !Passed;
             return Passed;
         }
@@ -142,9 +140,7 @@ namespace
             Report->SetArrayField(TEXT("checks"), Checks);
             Report->SetArrayField(TEXT("screenshots"), Images);
             if (MotionOnly) { Report->SetArrayField(TEXT("motion_frames"), MotionFrames); }
-            FString Json;
-            const bool Written = FJsonSerializer::Serialize(Report, TJsonWriterFactory<>::Create(&Json))
-                && FFileHelper::SaveStringToFile(Json, *(Directory / TEXT("FrontendSettings.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+            const bool Written = LDProbeReport::Publish(Report, Directory / TEXT("FrontendSettings.json"));
             UE_LOG(LogLDTest, Display, TEXT("LD_DEMO_FRONTEND_UI_PROBE passed=%d report=%s"), !Failed && Written, *(Directory / TEXT("FrontendSettings.json")));
             FPlatformMisc::RequestExitWithStatus(false, !Failed && Written ? 0 : 1);
             return false;

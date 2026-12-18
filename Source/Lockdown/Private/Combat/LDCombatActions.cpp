@@ -35,7 +35,7 @@ namespace LDCA
     constexpr int64 MonsterBasicADRatioBp=10000;
 
     double ToDouble(const FLDDemoRational& Value)
-    { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
+    { return Value.ToDouble(); }
 
     bool IsContenderEntry(ELDCombatEntry Entry)
     {
@@ -1617,7 +1617,7 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
     if (!Flights.IsEmpty() && TargetActor)
     {
         const FLDDemoEffectDefinition& Flight=Flights[0].Effect;
-        const auto Cm=[](const FLDDemoRational& V) { return V.Denominator>0 ? double(V.Numerator)/double(V.Denominator) : 0.; };
+        const auto Cm=[](const FLDDemoRational& V) { return V.ToDouble(); };
         FLDCombatProjectile Projectile;
         Projectile.EffectId=Hit.EffectId;
         Projectile.FlightId=FGuid::NewGuid();
@@ -3069,7 +3069,7 @@ double ALDCombatDirector::BodySeparationCapCmPerSec() const
     if (!Content) { return 0.; }
     const auto& P=Content->Get().Parameters;
     const FLDDemoRational& Base=P.MoveSpeedCmPerSec.Base;
-    const double Speed=Base.Denominator>0 ? double(Base.Numerator)/double(Base.Denominator) : 0.;
+    const double Speed=Base.ToDouble();
     return FMath::Max(0.,Speed)*double(FMath::Clamp<int64>(P.BodySeparationSpeedBp,0,10000))/10000.;
 }
 

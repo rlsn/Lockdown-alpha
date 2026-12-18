@@ -169,35 +169,9 @@ const TCHAR* LDLog::StatusId(uint8 Status)
 {
     switch (static_cast<ELDDemoStatusId>(Status))
     {
-    case ELDDemoStatusId::Root: return TEXT("root");
-    case ELDDemoStatusId::Shield: return TEXT("shield");
-    case ELDDemoStatusId::CampReturning: return TEXT("camp_returning");
-    case ELDDemoStatusId::CampEnraged: return TEXT("camp_enraged");
-    case ELDDemoStatusId::CampGuarding: return TEXT("camp_guarding");
-    case ELDDemoStatusId::RespawnProtection: return TEXT("respawn_protection");
-    case ELDDemoStatusId::Slow: return TEXT("slow");
-    case ELDDemoStatusId::StatBoost: return TEXT("stat_boost");
-    case ELDDemoStatusId::Exposed: return TEXT("exposed");
-    case ELDDemoStatusId::Taunt: return TEXT("taunt");
-    case ELDDemoStatusId::Disarm: return TEXT("disarm");
-    case ELDDemoStatusId::Stun: return TEXT("stun");
-    case ELDDemoStatusId::Empowered: return TEXT("empowered");
-    case ELDDemoStatusId::Knockback: return TEXT("knockback");
-    case ELDDemoStatusId::Silence: return TEXT("silence");
-    case ELDDemoStatusId::Burn: return TEXT("burn");
-    case ELDDemoStatusId::AttackSlowed: return TEXT("attack_slowed");
-    case ELDDemoStatusId::Wet: return TEXT("wet");
-    case ELDDemoStatusId::Electrified: return TEXT("electrified");
-    case ELDDemoStatusId::Braced: return TEXT("braced");
-    case ELDDemoStatusId::Chilled: return TEXT("chilled");
-    case ELDDemoStatusId::Rotten: return TEXT("rotten");
-    case ELDDemoStatusId::ControlGuarded: return TEXT("control_guarded");
-    case ELDDemoStatusId::PushResist: return TEXT("push_resist");
-    case ELDDemoStatusId::FlopReady: return TEXT("flop_ready");
-    case ELDDemoStatusId::LockFree: return TEXT("lock_free");
-    case ELDDemoStatusId::Juggled: return TEXT("juggled");
-    case ELDDemoStatusId::Shattered: return TEXT("shattered");
-    case ELDDemoStatusId::Tethered: return TEXT("tethered");
+#define LD_STATUS_CASE(Value, Name) case ELDDemoStatusId::Value: return TEXT(Name);
+    LD_DEMO_STATUS_LIST(LD_STATUS_CASE)
+#undef LD_STATUS_CASE
     default: return nullptr;
     }
 }

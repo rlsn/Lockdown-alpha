@@ -1,5 +1,6 @@
 #include "Probes/LDDemoCampProbe.h"
 #include "Probes/LDProbeReport.h"
+#include "Probes/LDProbeObservation.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -45,7 +46,6 @@
 // builds merge files.
 namespace LDDemoCampScenario
 {
-const TCHAR* const CampRoles[] = {TEXT("Host"), TEXT("Client1"), TEXT("Client2")};
 constexpr double CampApproachArrivalCm = 150.0;
 constexpr double CampTargetSearchCm = 600.0;
 // Local placement offsets reach 100.344 cm from a member home.
@@ -71,15 +71,6 @@ bool CampLowClearReward(const ALDPlayerController& Owner, uint8 Segment, int64& 
     { return false; }
     OutXP = PerMonster * Monster->CountPerCamp;
     return OutXP > 0;
-}
-
-// The owner's current authorized frame, or null while it is unavailable or stale.
-const FLDWorldView* CampCurrentFrame(const ALDPlayerController& Owner)
-{
-    const ALDWorldViewRelay* Relay = Owner.LocalView();
-    if (!Relay) { return nullptr; }
-    const FLDObservedFrameRead Read = Relay->ReadObservedFrame();
-    return Read.Status == ELDObservedViewStatus::Current ? Read.Frame : nullptr;
 }
 
 bool CampSpeciesIs(uint8 Creature,ELDDemoMonsterId Reference)
@@ -157,11 +148,7 @@ public:
 
     bool Check(bool bValue, const TCHAR* Id, const FString& Name)
     {
-        auto Row = MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("id"), Id);
-        Row->SetStringField(TEXT("name"), Name);
-        Row->SetBoolField(TEXT("passed"), bValue);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
+        LDProbeReport::AddCheck(Checks, Name, bValue, Id);
         Passed &= bValue;
         if (!bValue && Error.IsEmpty()) { Error = FString(Id) + TEXT(" ") + Name; }
         return bValue;
@@ -178,31 +165,16 @@ public:
 
     bool Mark(const FString& Name, const TSharedRef<FJsonObject>& Value = MakeShared<FJsonObject>())
     {
-        Value->SetBoolField(TEXT("ready"), true);
-        if (Save(Value, Name)) { return true; }
+        if (LDProbeReport::PublishReady(FPaths::Combine(Output, Name), Value)) { return true; }
         Check(false, TEXT("#C1"), TEXT("The isolated scenario could not persist its marker ") + Name);
         return false;
     }
 
     bool Exists(const FString& Name) const { return FPaths::FileExists(FPaths::Combine(Output, Name)); }
 
-    TSharedPtr<FJsonObject> Load(const FString& Name) const
-    {
-        FString Text;
-        TSharedPtr<FJsonObject> Value;
-        if (!FFileHelper::LoadFileToString(Text, *FPaths::Combine(Output, Name))
-            || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Value)) { return nullptr; }
-        return Value;
-    }
+    TSharedPtr<FJsonObject> Load(const FString& Name) const { return LDProbeReport::Load(FPaths::Combine(Output, Name)); }
 
-    bool AllMarkers(const TCHAR* Suffix) const
-    {
-        for (const TCHAR* Name : CampRoles)
-        {
-            if (!Exists(FString(Name) + Suffix)) { return false; }
-        }
-        return true;
-    }
+    bool AllMarkers(const TCHAR* Suffix) const { return LDProbeReport::AllPublished(Output, LDProbeReport::HostAndClients, Suffix); }
 
     bool TickJoin(const UWorld& InWorld, ALDPlayerController& Owner, const FLDLobbyView& Lobby, const UNetDriver* Driver)
     {
@@ -525,7 +497,7 @@ public:
             bIdleConfirmed = true;
         }
         bTookDamage |= Owner.OwnerState.Hp < Owner.OwnerState.MaxHp;
-        const FLDWorldView* Frame = CampCurrentFrame(Owner);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(Owner);
         if (Frame)
         {
             for (const FLDObservedUnitView& Unit : Frame->Units)
@@ -651,7 +623,7 @@ public:
             if (Shot < 0) { return Fail(TEXT("#C9"), TEXT("The rendered owner wrote no screenshot within 10 s")); }
             if (Shot == 0) { return true; }
         }
-        const FLDWorldView* Frame = CampCurrentFrame(Owner);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(Owner);
         const FLDObservedUnitView* Returning = Frame ? ScanReturningCue(*Frame) : nullptr;
         switch (HighStep)
         {
@@ -798,7 +770,7 @@ public:
     bool TickHostRune(double Now, const ALDGameMode& Mode, ALDPlayerController& Owner)
     {
         if (bRunePickupVerified || Mode.GetTimeline().GetFieldSegment() != 0) { return true; }
-        const FLDWorldView* Frame = CampCurrentFrame(Owner);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(Owner);
         const uint8 Active = Mode.Combat->ActiveRunes(Owner.OwnerState.ContenderId, Mode.GetAuthorityNowMs());
         if (Active != 0)
         {
@@ -1132,13 +1104,8 @@ void LDDemoTests::StartCampProbe(ALDPlayerController& Controller)
         || UWorld::RemovePIEPrefix(Controller.GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap) { return; }
     const TSharedRef<FLDDemoCampProbe> Probe = MakeShared<FLDDemoCampProbe>();
     int32 Timeout = 300;
-    FParse::Value(FCommandLine::Get(), TEXT("LDDemoCampTimeout="), Timeout);
-    if (!FParse::Value(FCommandLine::Get(), TEXT("LDDemoCampOutput="), Probe->Output)
-        || !FParse::Value(FCommandLine::Get(), TEXT("LDDemoCampRole="), Probe->Role)
-        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1") && Probe->Role != TEXT("Client2"))
-        || Timeout < 120 || Timeout > 900
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
+    if (!LDProbeReport::ReadRoleArguments(TEXT("LDDemoCamp"), Probe->Output, Probe->Role, Timeout)
+        || !LDProbeReport::IsHostOrClient(Probe->Role) || Timeout < 120 || Timeout > 900)
     {
         UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_CAMP_PROBE Invalid isolated test arguments."));
         FPlatformMisc::RequestExitWithStatus(false, 2);

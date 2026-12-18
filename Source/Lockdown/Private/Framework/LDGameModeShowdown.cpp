@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Character/LDCharacter.h"
 #include "Combat/LDCombatDirector.h"
 #include "ProfilingDebugging/MiscTrace.h"
@@ -375,7 +376,7 @@ bool ALDGameMode::SettleMintRewards(const FLDGameplayWritePermit& Permit, FStrin
     PendingMintRewards.Reset();
     for (const FLDMintReward& Reward : Due)
     {
-        if (!PayFieldReward(Reward.Sprayer, TEXT("final_spray"), Reward.Emblem, 0, ELDFieldRewardKind::FinalSpray, Permit, Error))
+        if (!PayFieldReward(Reward.Sprayer, LDFieldRewardEvent::FinalSpray, Reward.Emblem, 0, ELDFieldRewardKind::FinalSpray, Permit, Error))
         { return false; }
     }
     return true;
