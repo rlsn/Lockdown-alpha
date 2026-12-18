@@ -215,7 +215,8 @@ void LDCursor::Install(UGameViewportClient& Viewport)
         const auto Cursor=static_cast<EMouseCursor::Type>(Type);
         Viewport.SetSoftwareCursorWidget(Cursor,Plain);
 #if PLATFORM_WINDOWS
-        if(bHasMenuArrow&&Cursor!=EMouseCursor::Default)
+        // Custom is the shape Windows shows under a software cursor widget: it stays empty, or the arrow shows twice in a match.
+        if(bHasMenuArrow&&Cursor!=EMouseCursor::Default&&Cursor!=EMouseCursor::Custom)
         {Viewport.SetHardwareCursor(Cursor,MenuArrow,HotSpot);}
 #endif
     }
