@@ -764,6 +764,24 @@ bool FLDChaseRouteGridTest::RunTest(const FString&)
     }
     Build(false).Routes(A, B, 2, 400., 650., Routes);
     bGood &= TestEqual(TEXT("One street, one route"), Routes.Num(), 1);
+
+    // Walk nodes are whole (cell, layer) identities: sixteen separate low floors under cell (0,0) put the shared plane at its
+    // layer 16, and the step from (0,0,16) to the neighbouring (0,1,0) is still a walk (a packed int64 key let them collide).
+    LDFieldEscort::FRouteGrid Stacked;
+    for (int32 Floor = 0; Floor < 16; ++Floor)
+    {
+        const double Z = -1000. - 100. * Floor;
+        Stacked.Add(TArray<FVector>{FVector(10, 10, Z), FVector(40, 10, Z), FVector(40, 40, Z), FVector(10, 40, Z)});
+    }
+    Stacked.Add(Rect(10, 10, 40, 90));
+    const FVector Low(25, 25, 0), High(25, 75, 0);
+    Stacked.Routes(Low, High, 1, 400., 650., Routes);
+    bGood &= TestEqual(TEXT("A walk links layer 16 of one cell to layer 0 of its neighbour"), Routes.Num(), 1);
+    if (Routes.Num() == 1)
+    {
+        bGood &= TestTrue(TEXT("The walk goes straight from the stacked cell's plane to its neighbour's"),
+            Routes[0].Num() == 2 && Routes[0][0].Equals(Low) && Routes[0].Last().Equals(High));
+    }
     return bGood;
 }
 #endif
