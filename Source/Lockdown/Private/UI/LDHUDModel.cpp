@@ -1409,6 +1409,7 @@ void LDHUD::FSonarEchoes::Observe(uint64 Key,bool bCarried,const FVector& Marker
     {
         Echoes.Add({Key,Seen->At,NowMs,Seen->PeriodMs});
     }
+    if(Seen&&Seen->PulseAtMs!=Ping.PulseAtMs&&!Ping.bLive){++Waves;WaveAt=MarkerCm;}
     FLast& Now=Last.FindOrAdd(Key);
     Now.PulseAtMs=Ping.PulseAtMs;
     Now.PeriodMs=FMath::Max<int64>(0,Ping.NextPulseAtMs-Ping.PulseAtMs);
@@ -1901,6 +1902,11 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         // The panel's composition row: the fatal skill, its cards with their copies counted (×N), the extra ones as +N.
         FDeathAttackerRow& Composed=View.Attackers.AddDefaulted_GetRef();
         Composed.bComposition=true;Composed.bFatal=true;Composed.Name=Skill;Composed.Tag=TEXT("致命");
+        if(!Recap.FatalRecipe.IsNone())
+        {
+            Composed.Recipe=ContentName(Content,Recap.FatalRecipe.ToString());
+            if(Composed.Recipe.IsEmpty()){Composed.Recipe=Recap.FatalRecipe.ToString();}
+        }
         TArray<TPair<FString,int32>> Copies;
         for(const FName CardId:Recap.FatalCards)
         {

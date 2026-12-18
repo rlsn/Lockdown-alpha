@@ -605,6 +605,26 @@ float LDWorldLabels::RingFraction(FRingSpan& Span,int64 ExpiresAtMs,int64 NowMs)
     return Span.SpanMs>0?FMath::Clamp(float(double(Remaining)/double(Span.SpanMs)),0.f,1.f):0.f;
 }
 
+bool LDWorldLabels::GreetPeddler(bool& bNear,double DistanceCm)
+{
+    if(bNear){if(DistanceCm>PeddlerLeaveCm){bNear=false;}return false;}
+    if(DistanceCm<=PeddlerGreetCm){bNear=true;return true;}
+    return false;
+}
+
+float LDWorldLabels::PeddlerGreetScale(double Age)
+{
+    constexpr double PopSeconds=.28;
+    if(Age<0.||Age>=PopSeconds){return 1.f;}
+    return 1.f+.24f*float(FMath::Sin(UE_DOUBLE_PI*Age/PopSeconds));
+}
+
+FVector2f LDWorldLabels::BossPulse(double Seconds)
+{
+    const double T=FMath::Frac(FMath::Max(0.,Seconds)/BossPulseSeconds);
+    return FVector2f(float(T),float(.55*(1.-T)+.18));
+}
+
 TArray<float> LDWorldLabels::SpreadEdgeAngles(TConstArrayView<float> Angles,float MinGap)
 {
     const auto Wrap=[](double Angle)
@@ -1960,6 +1980,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     {
         LDWorldLabels::FLabel Label;
         int64 CurrentHPP2=0,MaxHPP2=0,ShieldP2=0;
+        bool bPeddler=false;
         bool bHasMomentum=false;
         float MomentumFrac=0.f;
         bool bEmpowerReady=false;
@@ -2172,6 +2193,33 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const FVector UnitFeet=Centre-FVector(0.,0.,88.);
                 const double UnitHeightCm=bContender?176.:WorldLabelHeadroomCm(Label)+48.;
                 const double UnitRadiusCm=bContender?38.:44.;
+                if(bBossLabel&&Unit.Health.CurrentP2!=0)
+                {
+                    // B3: the living Boss stands in a slow dark-gold pulse: a steady inner band and a swelling, fading outer one.
+                    const FVector2f Pulse=LDWorldLabels::BossPulse(UiNow);
+                    const FLinearColor DarkGold(.62f,.44f,.10f,1.f);
+                    const auto FootRing=[&](double RadiusCm,const FLinearColor& Ink,float Thick)
+                    {
+                        constexpr int32 Steps=48;
+                        TArray<FVector2f> Ring;
+                        for(int32 Step=0;Step<=Steps;++Step)
+                        {
+                            const double Angle=UE_DOUBLE_TWO_PI*double(Step)/double(Steps);
+                            FVector2D Screen;
+                            if(!Projector.Project(UnitFeet+FVector(FMath::Cos(Angle)*RadiusCm,FMath::Sin(Angle)*RadiusCm,3.),Screen)){return;}
+                            Ring.Add(FVector2f(float(Screen.X*ToLocalX),float(Screen.Y*ToLocalY)));
+                        }
+                        FSlateDrawElement::MakeLines(E,Base+1,G.ToPaintGeometry(),Ring,ESlateDrawEffect::None,Faded(Ink),true,Thick);
+                    };
+                    FootRing(LDWorldLabels::BossRingCm,DarkGold.CopyWithNewOpacity(.55f),2.5f);
+                    FootRing(LDWorldLabels::BossRingCm+LDWorldLabels::BossRingSwellCm*Pulse.X,DarkGold.CopyWithNewOpacity(Pulse.Y),3.5f);
+                }
+                if(Unit.bPeddler)
+                {
+                    Entry.bPeddler=true;
+                    const FVector OwnFeetNow=IsValid(OwnBody)?OwnBody->PresentedLocation():(PC->GetPawn()?PC->GetPawn()->GetActorLocation():FVector(UE_BIG_NUMBER));
+                    if(LDWorldLabels::GreetPeddler(bPeddlerNear,FVector::Dist2D(OwnFeetNow,Centre))){PeddlerGreetAt=UiNow;}
+                }
                 if(bContender&&!Label.bPeaceful)
                 {
                     LDWorldLabels::FOcclusionSample& Occ=UnitOcclusions.FindOrAdd(Unit.Handle);
@@ -2590,7 +2638,19 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const FLinearColor Ink=Label.bContender?(Label.Presentation<8?LDBroadcast::SeatInk(Label.Presentation):WorldLabelContenderInk)
                 :Label.CampTier==int8(ELDDemoCampTier::Boss)?WorldBossNameInk
                 :Label.CampTier>=0?FLinearColor::White:WorldLabelCampInk;
-            Line(Label.Name,Label.bContender?ContenderFont:CampFont,Ink,CentreX,Bottom);
+            const double GreetAge=Entry.bPeddler&&PeddlerGreetAt>=0.?UiNow-PeddlerGreetAt:-1.;
+            if(GreetAge>=0.&&GreetAge<LDWorldLabels::PeddlerGreetSeconds)
+            {
+                // B3: the greeted peddler's name pops and a shop-green sheen crosses it.
+                FSlateFontInfo Popped=CampFont;
+                Popped.Size=FMath::Max(1.f,float(Popped.Size)*LDWorldLabels::PeddlerGreetScale(GreetAge));
+                const float NameBottom=Bottom;
+                Line(Label.Name,Popped,Ink,CentreX,Bottom);
+                const FVector2f Extent=LDRingPaint::MeasureKept(Label.Name,Popped);
+                const FBox2D NameBox(FVector2D(CentreX-Extent.X*.5f-4.f,Bottom-1.f),FVector2D(CentreX+Extent.X*.5f+4.f,NameBottom+1.f));
+                LDFx::Sheen(Fx(),Base+6,NameBox,GreetAge,LDBroadcast::DockGreen,LDWorldLabels::PeddlerGreetSeconds,true);
+            }
+            else{Line(Label.Name,Label.bContender?ContenderFont:CampFont,Ink,CentreX,Bottom);}
         }
         LDWorldLabels::FMarkTrack* Track=Label.Handle.IsValid()?UnitMarks.Find(Label.Handle):nullptr;
         if(Track){PaintLeaving(*Track,FVector2f(Entry.CentreX,Entry.Bottom));}

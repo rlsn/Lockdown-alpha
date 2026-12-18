@@ -298,6 +298,18 @@ namespace LDWorldLabels
     // move. Returned in input order, each in (-PI, PI].
     constexpr float EdgeMarkMinGapRad=UE_PI/15.f;
     LOCKDOWN_API TArray<float> SpreadEdgeAngles(TConstArrayView<float> Angles,float MinGap=EdgeMarkMinGapRad);
+
+    // B3: the own body stepping within PeddlerGreetCm of the peddler greets once (its [贩] name pops and a green sheen
+    // crosses it); it may greet again only after stepping beyond PeddlerLeaveCm. Returns true on the step in.
+    constexpr double PeddlerGreetCm=600.,PeddlerLeaveCm=720.,PeddlerGreetSeconds=.55;
+    LOCKDOWN_API bool GreetPeddler(bool& bNear,double DistanceCm);
+    // The pop of the greeted name, 1 at rest.
+    LOCKDOWN_API float PeddlerGreetScale(double Age);
+    // B3: the living Boss's dark-gold ring under its feet breathes once every BossPulseSeconds: radius share (0..1 of its swell)
+    // and opacity at Seconds.
+    constexpr double BossPulseSeconds=1.6;
+    constexpr double BossRingCm=150.,BossRingSwellCm=40.;
+    LOCKDOWN_API FVector2f BossPulse(double Seconds);
 }
 
 // Full-viewport layer under the HUD that is never hit-tested or focused; ULDUIRoot shows it exactly while the in-match
@@ -347,6 +359,9 @@ private:
     mutable uint32 OwnLevelMatch=0;
     mutable uint8 OwnLevelSeen=0;
     mutable double OwnLevelAt=-1.;
+    // B3: the peddler greeting (LDWorldLabels::GreetPeddler).
+    mutable bool bPeddlerNear=false;
+    mutable double PeddlerGreetAt=-1.;
     mutable TMap<FGuid,LDWorldLabels::FBarTrailState> UnitTrails;
     mutable LDWorldLabels::FOcclusionSample OwnOcclusion;
     mutable TMap<FGuid,LDWorldLabels::FOcclusionSample> UnitOcclusions;

@@ -6,6 +6,8 @@
 #include "UI/LDTween.h"
 #include "UI/LDUIInks.h"
 #include "UI/LDUIPaint.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Slate/WidgetTransform.h"
 
 namespace
 {
@@ -128,6 +130,46 @@ void LDRecapChain::PaintAttackers(const LDUIPaint::FContext& P,TConstArrayView<L
         }
         Top+=RecapRowH*S;
     }
+    // B4: the hovered fatal row's callout (the composition's recipe and cards).
+    if(!FSlateApplication::IsInitialized()){return;}
+    const int32 Composition=Rows.IndexOfByPredicate([](const LDHUD::FDeathAttackerRow& Row){return Row.bComposition;});
+    if(Composition==INDEX_NONE){return;}
+    const FVector2D Cursor=P.Geometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
+    if(Cursor.X<0.||Cursor.X>W){return;}
+    const int32 Hovered=AttackerRowAt(Cursor.Y,Rows.Num(),Scale);
+    if(Hovered==INDEX_NONE||!(Hovered==Composition||(Rows[Hovered].bFatal&&!Rows[Hovered].bComposition))){return;}
+    const LDHUD::FDeathAttackerRow& Composed=Rows[Composition];
+    const FString Title=FString(TEXT("★ "))+(Composed.Recipe.IsEmpty()?FString(TEXT("未成配方 · "))+Composed.Name:Composed.Recipe);
+    const FString Cards=FString::Join(Composed.Moves,TEXT("  ·  "));
+    const FSlateFontInfo TitleFontB=LDBroadcastPaint::LabelFont(17.f,true,Scale);
+    const FSlateFontInfo CardFont=LDBroadcastPaint::LabelFont(RecapTagPx,false,Scale);
+    const FVector2D TitleSize=LDBroadcastPaint::Measure(Title,TitleFontB),CardSize=LDBroadcastPaint::Measure(Cards,CardFont);
+    const double PadX=12.*S,PadY=6.*S,BoxW=FMath::Max(TitleSize.X,CardSize.X)+2.*PadX,BoxH=TitleSize.Y+CardSize.Y+3.*PadY;
+    const double RowTop=(RecapTitleH+Hovered*RecapRowH)*S;
+    const FVector2D Min(FMath::Clamp(Cursor.X+14.*S,0.,FMath::Max(0.,W-BoxW)),FMath::Max(0.,RowTop-BoxH-4.*S));
+    const FBox2D Box(Min,Min+FVector2D(BoxW,BoxH));
+    const int32 Top2=Layer+20;
+    LDBroadcastPaint::FillSlab(P,Top2,Box,LDBroadcast::Ink.CopyWithNewOpacity(.92f));
+    LDBroadcastPaint::Frame(P,Top2+1,Box,LDBroadcast::Gold,2.f);
+    // The recipe name leans like the build's 配方 plates.
+    const FVector2D TitleAt=Min+FVector2D(PadX,PadY);
+    const FVector2f LocalSize(P.Geometry.GetLocalSize());
+    const FVector2f Pivot(float((TitleAt.X+TitleSize.X*.5)/FMath::Max(1.f,LocalSize.X)),float((TitleAt.Y+TitleSize.Y*.5)/FMath::Max(1.f,LocalSize.Y)));
+    const FGeometry Leaned=P.Geometry.MakeChild(LocalSize,FSlateLayoutTransform(),
+        FWidgetTransform(FVector2D::ZeroVector,FVector2D(1.,1.),FVector2D(-12.,0.),0.f).ToSlateRenderTransform(),Pivot);
+    const LDUIPaint::FContext Lean(P.Elements,P.Layer,Leaned,P.Opacity);
+    LDBroadcastPaint::Text(Lean,Top2+2,Title,TitleFontB,TitleAt,Composed.Recipe.IsEmpty()?LDHUDStyle::TextSecondary:LDBroadcast::Gold,FVector2D::ZeroVector);
+    if(!Cards.IsEmpty())
+    {LDBroadcastPaint::Text(P,Top2+2,Cards,CardFont,TitleAt+FVector2D(0.,TitleSize.Y+PadY),LDHUDStyle::UIText,FVector2D::ZeroVector);}
+}
+
+int32 LDRecapChain::AttackerRowAt(double Y,int32 Rows,float Scale)
+{
+    const double S=FMath::Max(Scale,.5f);
+    const double Local=Y/S-RecapTitleH;
+    if(Rows<=0||Local<0.){return INDEX_NONE;}
+    const int32 Row=FMath::FloorToInt32(Local/RecapRowH);
+    return Row<Rows?Row:INDEX_NONE;
 }
 
 void LDRecapChain::PaintControlSources(const LDUIPaint::FContext& P,TConstArrayView<LDHUD::FDeathControlSource> Sources,float Scale)

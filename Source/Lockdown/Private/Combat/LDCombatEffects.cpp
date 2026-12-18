@@ -1797,7 +1797,17 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
                         && Content->FindCardByName(Installed.CardId,Card,CardError) && Card->Form==ELDCardForm::Build)
                     { Death.FatalCards.Add(Installed.CardId); }
                 }
-                if (!Death.FatalCards.IsEmpty()) { Death.FatalSource=Hit.Source; }
+                if (!Death.FatalCards.IsEmpty())
+                {
+                    Death.FatalSource=Hit.Source;
+                    const FLDDemoAbilityDefinition* Skill=nullptr;
+                    FString SkillError;
+                    if (Content->FindAbilityByName(Hit.Source.DefinitionId,Skill,SkillError) && Skill)
+                    {
+                        if (const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::SkillRecipe(Killer->Projection,Hit.Source.DefinitionId,Content->Get(),Skill->Target.Mode))
+                        { Death.FatalRecipe=FName(*Recipe->Id); }
+                    }
+                }
             }
         }
         if (!Hit.CreditOwner.IsValid() && Hit.SourceBody.Victim.Kind==ELDVictimKind::CampMember)

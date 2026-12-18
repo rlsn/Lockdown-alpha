@@ -259,4 +259,36 @@ namespace LDHudNext
     LOCKDOWN_API int32 DeliverUrgeBeat(float Progress,int64 DeliverMs);
     // Each beat a semitone and a half higher than the one before.
     LOCKDOWN_API float DeliverUrgePitch(int32 Beat);
+
+    // ---- A4: a taken card flies into its slot ----
+    // The slot a card sits on (Kind: its ELDCardTargetKind value): 0..2 its skill's Q/W/E (the active slot of the learned
+    // definition), 3 the dash, 4 the body; INDEX_NONE in the library or on an active not in Actives.
+    inline constexpr int32 BodyInstallSlot=4;
+    LOCKDOWN_API int32 InstallSlotOf(uint8 Kind,FName Active,TConstArrayView<TPair<FName,int32>> Actives);
+    // Fed the installed cards (serial, slot) each sample: Observe returns the slots of the cards installed since the last
+    // sample of the same match; a new match (or the first sample) only remembers what is there.
+    struct LOCKDOWN_API FInstallWatch
+    {
+        TArray<int32> Observe(uint32 Match,TConstArrayView<TPair<int32,int32>> Installed);
+    private:
+        uint32 SeenMatch=0;
+        bool bSeeded=false;
+        TMap<int32,int32> Seen;
+    };
+    inline constexpr double SlotFlightSeconds=.24;
+    inline constexpr double SlotLandSheenSeconds=.5;
+    LOCKDOWN_API void PaintSlotFlight(const LDUIPaint::FContext& P,int32 Layer,FVector2D From,FVector2D To,const FLinearColor& Ink,double Age);
+
+    // ---- A6: a stat tier opened ----
+    // One bit per stat (ELDMilestoneStat order) whose tier went up between two samples.
+    LOCKDOWN_API uint8 RisenTiers(TConstArrayView<uint8> Before,TConstArrayView<uint8> After);
+    inline constexpr double TierRiseSeconds=.9;
+    // The halo round the chest and the cell's rim burst.
+    LOCKDOWN_API void PaintTierHalo(const LDUIPaint::FContext& P,int32 Layer,FVector2D Chest,const FLinearColor& Ink,double Age);
+
+    // ---- B2: a sonar pulse's wavefront ----
+    // A thin gold arc round the own body, centred on the heading to the pulse's place (Heading in screen radians), sweeping
+    // in towards the body over SonarWaveSeconds.
+    inline constexpr double SonarWaveSeconds=.45;
+    LOCKDOWN_API void PaintSonarWave(const LDUIPaint::FContext& P,int32 Layer,FVector2D Body,float Heading,double Age);
 }

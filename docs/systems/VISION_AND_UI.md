@@ -311,6 +311,16 @@
   - 赛点与读条（A1）：赛点持章者的脊线席位牌改为流动金红描边，闸机与加速带呼吸加快；`TURF.DeliverKillAdvanceSec` 推条时闸机爆金环（`LDObjectiveProps::GateGlow`），读条最后 1 秒叠渐快上扬紧迫音（`LDHUDNext::DeliverUrgeBeat`）。
   - 决胜封条（A2，`ULDResultReport::SealOf`）：分出冠军后结算横幅前先压暗四角，砸下 0.45 s 金底黑字斜封条，交章决胜写「绝杀交章 · 定局！」，超时写「终局落定！」。
   - 背负物（A3，`LDObjectiveProps::CarryJostle`/`CarriedGlow`）：背章/背箱随移速颠簸；徽章过热时自发光转赤红并微颤；被掏兜叠层时背章歪晃一次并迸金点（只在攻击者本机可见）。
+- **拿牌、复盘与街区活体**（Phase 2 体验批次 3，纯表现，冻结构筑页只改 `OnPaint`/`RenderTransform`）：
+  - 拿牌飞槽（A4，`LDHudNext::FInstallWatch`/`InstallSlotOf`）：本人新装或换槽的牌从选牌面板中心（面板已关则屏幕中心）飞一颗金色光球 0.24 s 落入对应 `Q/W/E/D/体` 槽，落槽弹跳并扫光。
+  - 重随翻切（A5，`LDWorkshop`）：候选卡刷新时 160 ms 错峰横向翻转；翻出能直接凑成配方的牌时扫金光并响泛音（按 `Radar.Completes` 判断）。
+  - 档位觉醒（A6，`LDHudNext::RisenTiers`）：本人五维升档时胸前迸代表色光环，生命/劲条扫同色光，状态栏新档位图标回落并外框爆闪。
+  - 街具（B1，`ALDBreakableProp`）：受击未碎时无碰撞副本模型做 140 ms 阻尼侧倾（±3.5°）；引爆前最后 0.65 s 地面危险圈橙黄频闪。
+  - 声呐涟漪（B2）：迷雾外持章/背箱者的脉冲到达时，朝脉冲源方向扫一道 0.45 s 金色波前弧；只在脉冲时刻，本人携带时不画。
+  - Boss 与贩子（B3，`LDWorldLabels::BossPulse`/`GreetPeddler`）：画饼老板存活时脚下暗金双圈脉冲；本人进入二手贩子 6 m（离开 7.2 m 才复位）时铭牌弹一下并扫绿光。
+  - 死因透视（B4，`FatalRecipe`）：死亡回放的致命技能行悬停时，用 ★ 与斜体金字列出凶手该槽当时的配方与核心牌。
+  - 构筑蓝图（B5，`ULDBlueprintPanel`/`LDBuildPin::PinLanes`）：蓝图改为牌面槽位、连线与金章；「钉为下局路标」时金印砸落（`PinStampScale`）。
+  - 房间与结算（B6）：席位切换准备时斜切闩锁合拢并扫光；结算左下 `Q/W/E/普他` 实伤 0.55 s 滚动涨条，输出第一的槽亮金边。
 
 ## 检查入口
 

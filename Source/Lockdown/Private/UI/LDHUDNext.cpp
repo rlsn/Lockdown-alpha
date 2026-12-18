@@ -6,6 +6,7 @@
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDHitFeel.h"
 #include "Combat/LDCombatCues.h"
+#include "Combat/LDMilestones.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Components/Border.h"
 #include "Components/SizeBox.h"
@@ -25,12 +26,16 @@
 #include "Region/LDMapRegistry.h"
 #include "UI/LDBroadcastPaint.h"
 #include "UI/LDBroadcastStyle.h"
+#include "UI/LDBuildRingPaint.h"
+#include "UI/LDChoicesPanel.h"
 #include "UI/LDControlSettings.h"
 #include "UI/LDFxPaint.h"
 #include "UI/LDHUD.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDMinimapRaster.h"
+#include "UI/LDMotion.h"
+#include "UI/LDStatBar.h"
 #include "UI/LDTerms.h"
 #include "UI/LDTween.h"
 #include "UI/LDUIIcons.h"
@@ -619,6 +624,98 @@ void LDHudNext::PaintChainBadge(const LDUIPaint::FContext& P,int32 Layer,FVector
 // ---- ULDHUD: what feeds and paints the above ----
 namespace
 {
+// Points along a circle about Centre from Heading-Half to Heading+Half (radians, screen space: +X right, +Y down).
+TArray<FVector2D> NextArcPoints(FVector2D Centre,float Radius,float Heading,float Half,int32 Steps=16)
+{
+    TArray<FVector2D> Out;
+    Out.Reserve(Steps+1);
+    for(int32 Step=0;Step<=Steps;++Step)
+    {
+        const float Angle=Heading-Half+2.f*Half*float(Step)/float(Steps);
+        Out.Add(Centre+FVector2D(FMath::Cos(Angle),FMath::Sin(Angle))*Radius);
+    }
+    return Out;
+}
+}
+
+int32 LDHudNext::InstallSlotOf(uint8 Kind,FName Active,TConstArrayView<TPair<FName,int32>> Actives)
+{
+    switch(Kind)
+    {
+    case 3: return 3;
+    case 4: return BodyInstallSlot;
+    case 2:
+        for(const TPair<FName,int32>& Each:Actives){if(Each.Key==Active&&Each.Value>=0&&Each.Value<=2){return Each.Value;}}
+        return INDEX_NONE;
+    default: return INDEX_NONE;
+    }
+}
+TArray<int32> LDHudNext::FInstallWatch::Observe(uint32 Match,TConstArrayView<TPair<int32,int32>> Installed)
+{
+    TArray<int32> Out;
+    const bool bFresh=!bSeeded||Match!=SeenMatch;
+    TMap<int32,int32> Now;
+    for(const TPair<int32,int32>& Each:Installed)
+    {
+        Now.Add(Each.Key,Each.Value);
+        if(bFresh){continue;}
+        // A new serial, or one moved to another slot, flies in.
+        const int32* Was=Seen.Find(Each.Key);
+        if(!Was||*Was!=Each.Value){Out.AddUnique(Each.Value);}
+    }
+    Seen=MoveTemp(Now);
+    SeenMatch=Match;
+    bSeeded=true;
+    return Out;
+}
+void LDHudNext::PaintSlotFlight(const LDUIPaint::FContext& P,int32 Layer,FVector2D From,FVector2D To,const FLinearColor& Ink,double Age)
+{
+    if(Age<0.||Age>=SlotFlightSeconds){return;}
+    const float T=LDTween::Progress(Age,SlotFlightSeconds,LDTween::ECurve::EaseIn);
+    const float Lift=float(FMath::Min(220.,FVector2D::Distance(From,To)*.35));
+    // The trail: five fading orbs behind the head along the same arc.
+    for(int32 Step=4;Step>=1;--Step)
+    {
+        const float Back=FMath::Max(0.f,T-.06f*float(Step));
+        LDFx::Orb(P.WithOpacity(.55f-.1f*float(Step)),Layer,LDFx::Flight(From,To,Back,Lift),Ink,7.f-float(Step));
+    }
+    LDFx::Orb(P,Layer+1,LDFx::Flight(From,To,T,Lift),Ink,9.f);
+    LDFx::Orb(P,Layer+2,LDFx::Flight(From,To,T,Lift),FLinearColor::White,4.f);
+}
+uint8 LDHudNext::RisenTiers(TConstArrayView<uint8> Before,TConstArrayView<uint8> After)
+{
+    uint8 Out=0;
+    for(int32 Index=0;Index<FMath::Min3(Before.Num(),After.Num(),8);++Index){if(After[Index]>Before[Index]){Out|=uint8(1u<<Index);}}
+    return Out;
+}
+void LDHudNext::PaintTierHalo(const LDUIPaint::FContext& P,int32 Layer,FVector2D Chest,const FLinearColor& Ink,double Age)
+{
+    if(Age<0.||Age>=TierRiseSeconds){return;}
+    // Two rings leave the chest one after the other and fade as they widen.
+    for(int32 Ring=0;Ring<2;++Ring)
+    {
+        const double RingAge=Age-.14*double(Ring);
+        if(RingAge<0.){continue;}
+        const float T=LDTween::Progress(RingAge,TierRiseSeconds-.14,LDTween::ECurve::EaseOut);
+        const float Radius=18.f+90.f*T;
+        P.WithOpacity(1.f-T).Stroke(Layer+Ring,NextArcPoints(Chest,Radius,0.f,UE_PI,40),Ink,4.f*(1.f-.6f*T));
+    }
+    const float Core=1.f-LDTween::Progress(Age,.3,LDTween::ECurve::EaseOut);
+    LDFx::Orb(P.WithOpacity(Core),Layer+2,Chest,Ink,16.f);
+}
+void LDHudNext::PaintSonarWave(const LDUIPaint::FContext& P,int32 Layer,FVector2D Body,float Heading,double Age)
+{
+    if(Age<0.||Age>=SonarWaveSeconds){return;}
+    const float T=LDTween::Progress(Age,SonarWaveSeconds,LDTween::ECurve::EaseOut);
+    // It comes in from the pulse's side: from far out towards the body, a 60 degree front that fades as it lands.
+    const float Radius=FMath::Lerp(260.f,90.f,T);
+    const float Fade=FMath::Min(1.f,4.f*T)*(1.f-T);
+    P.WithOpacity(Fade).Stroke(Layer,NextArcPoints(Body,Radius,Heading,UE_PI/6.f),LDBroadcast::Gold,3.f);
+    P.WithOpacity(.4f*Fade).Stroke(Layer,NextArcPoints(Body,Radius+10.f,Heading,UE_PI/7.f),LDBroadcast::Gold,1.5f);
+}
+
+namespace
+{
 // From the strip's foot up to the notices' top (LDHUD.cpp: the safe margin, the strip, the lane's gap and refusal room), and
 // one notice row: the control's mark stands above all of them.
 constexpr float NextLaneFoot=149.f,NextLaneRow=34.f;
@@ -691,6 +788,7 @@ void ULDHUD::ObserveNext(ALDPlayerController& PC)
     }
     if(bAlive){ObservePerfectDodge(PC,Now);}
     else{PerfectDodge.Reset();}
+    ObserveInstalls(PC,Now);
     // Below the strip's low threshold the heart is heard on each beat the screen's edges show.
     SetHeart(bOwnLowHealth&&bAlive&&!bFrozenForTeardown&&Band&&Band->IsVisible());
     if(bHeartBeats)
@@ -700,6 +798,57 @@ void ULDHUD::ObserveNext(ALDPlayerController& PC)
             HeartBeatSeen=Beat;
             LDWidgets::PlayCue(this,ELDAudioCue::LowHealthHeart);
         }
+    }
+}
+
+UWidget* ULDHUD::InstallSlotWidget(int32 SlotIndex) const
+{
+    if(SlotIndex==LDHudNext::BodyInstallSlot){return BodySlot;}
+    return ActionSlots.IsValidIndex(SlotIndex)?ActionSlots[SlotIndex].Box.Get():nullptr;
+}
+
+void ULDHUD::ObserveInstalls(const ALDPlayerController& PC,double Now)
+{
+    const FLDProgressionView* Progression=PC.ReadOwnProgression();
+    if(Progression&&Progression->bValid)
+    {
+        TArray<TPair<FName,int32>> Actives;
+        for(const FLDActiveSlotView& Active:Progression->Actives){Actives.Emplace(Active.DefinitionId,int32(Active.Slot));}
+        TArray<TPair<int32,int32>> Installed;
+        for(const FLDCardInstanceView& Card:Progression->Cards)
+        {
+            const int32 Into=LDHudNext::InstallSlotOf(uint8(Card.Target.Kind),Card.Target.Active,Actives);
+            if(Into!=INDEX_NONE){Installed.Emplace(int32(Card.Serial),Into);}
+        }
+        // A4: from the offer (where it was picked) or, with the panel shut, the screen's middle.
+        FVector2D From=FVector2D::ZeroVector;
+        if(ChoicesPanel&&ChoicesPanel->IsVisible())
+        {
+            const FGeometry& Geometry=ChoicesPanel->GetCachedGeometry();
+            From=Geometry.LocalToAbsolute(Geometry.GetLocalSize()*.5);
+        }
+        else
+        {
+            const FGeometry& Geometry=GetCachedGeometry();
+            From=Geometry.LocalToAbsolute(Geometry.GetLocalSize()*.5);
+        }
+        for(const int32 Into:InstallWatch.Observe(PC.OwnerState.Match,Installed))
+        {
+            SlotFlights.RemoveAll([Into](const FSlotFlight& Flight){return Flight.Slot==Into;});
+            SlotFlights.Add({Into,From,Now,false});
+        }
+    }
+    for(int32 Index=SlotFlights.Num()-1;Index>=0;--Index)
+    {
+        FSlotFlight& Flight=SlotFlights[Index];
+        if(Now-Flight.At<LDHudNext::SlotFlightSeconds){continue;}
+        if(!Flight.bLanded)
+        {
+            Flight.bLanded=true;
+            if(UWidget* Target=InstallSlotWidget(Flight.Slot)){LDMotion::Pop(Target,1.16f);}
+            if(Flight.Slot>=0&&Flight.Slot<5){SlotLandedAt[Flight.Slot]=Now;}
+        }
+        SlotFlights.RemoveAt(Index);
     }
 }
 
@@ -869,6 +1018,9 @@ void ULDHUD::PaintSlotOver(const LDUIPaint::FContext& P,int32 Index,const FBox2D
     // S6: a perfect dodge sweeps the D slot.
     if(Index==3&&PerfectDodge.At>=0.&&Now-PerfectDodge.At<.5)
     {LDFx::Sheen(P,P.Layer+1,Box,Now-PerfectDodge.At,LDInk::QuickWit.CopyWithNewOpacity(.85f),.5);}
+    // A4: a card just flown into this slot sweeps it once.
+    if(Index>=0&&Index<4&&SlotLandedAt[Index]>=0.&&Now-SlotLandedAt[Index]<LDHudNext::SlotLandSheenSeconds)
+    {LDFx::Sheen(P,P.Layer+1,Box,Now-SlotLandedAt[Index],LDBroadcast::Gold.CopyWithNewOpacity(.9f),LDHudNext::SlotLandSheenSeconds);}
     if(Age<0.){return;}
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(Index==3)
@@ -1042,6 +1194,65 @@ void ULDHUD::PaintNext(const LDUIPaint::FContext& P,const FVector2D& Size,double
             const FGeometry& Geometry=Last->GetCachedGeometry();
             const FVector2D TopRight=P.Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D(Geometry.GetLocalSize().X,0.)));
             LDHudNext::PaintChainBadge(P,P.Layer+12,TopRight,ChainBadge,Now,TextScale);
+        }
+    }
+    // A4: the picked cards' orbs on their way into the slots.
+    for(const FSlotFlight& Flight:SlotFlights)
+    {
+        const UWidget* Target=InstallSlotWidget(Flight.Slot);
+        if(!Target||!Target->IsVisible()){continue;}
+        const FGeometry& Geometry=Target->GetCachedGeometry();
+        const FVector2D To=P.Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(Geometry.GetLocalSize()*.5));
+        LDHudNext::PaintSlotFlight(P,P.Layer+14,P.Geometry.AbsoluteToLocal(Flight.FromAbs),To,LDBroadcast::Gold,Now-Flight.At);
+    }
+    const double BodyLanded=SlotLandedAt[LDHudNext::BodyInstallSlot];
+    if(BodySlot&&BodySlot->IsVisible()&&BodyLanded>=0.&&Now-BodyLanded<LDHudNext::SlotLandSheenSeconds)
+    {
+        const FGeometry& Geometry=BodySlot->GetCachedGeometry();
+        const FBox2D Box(P.Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D::ZeroVector)),
+            P.Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(Geometry.GetLocalSize())));
+        LDFx::Sheen(P,P.Layer+12,Box,Now-BodyLanded,LDBroadcast::Gold.CopyWithNewOpacity(.9f),LDHudNext::SlotLandSheenSeconds);
+    }
+    if(bWorkshop||!PC){return;}
+    const APawn* Body=PC->GetPawn();
+    int32 ViewW=0,ViewH=0;
+    PC->GetViewportSize(ViewW,ViewH);
+    if(!Body||ViewW<=0||ViewH<=0){return;}
+    const FLDWorldProjector Projector(PC);
+    const FVector2D Fit=Size/FVector2D(ViewW,ViewH);
+    // A6: a stat tier opened: its colour rings out from the chest and sweeps the health strip; its cell bursts.
+    if(TierRiseAt>=0.&&Now-TierRiseAt<LDHudNext::TierRiseSeconds&&TierRiseStat!=INDEX_NONE)
+    {
+        const FLinearColor Ink=LDRingPaint::StatInk(FName(*LDMilestones::StatIdOf(ELDMilestoneStat(TierRiseStat))),LDBroadcast::Gold);
+        FVector2D Screen;
+        if(Projector.Project(Body->GetActorLocation()+FVector(0.,0.,90.),Screen)){LDHudNext::PaintTierHalo(P,P.Layer+13,Screen*Fit,Ink,Now-TierRiseAt);}
+        const auto BoxOf=[&P](const UWidget* W)
+        {
+            const FGeometry& Geometry=W->GetCachedGeometry();
+            return FBox2D(P.Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D::ZeroVector)),
+                P.Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(Geometry.GetLocalSize())));
+        };
+        if(HealthBarSpot&&HealthBarSpot->IsVisible()){LDFx::Sheen(P,P.Layer+12,BoxOf(HealthBarSpot),Now-TierRiseAt,Ink.CopyWithNewOpacity(.85f),.6);}
+        if(StatBar)
+        {
+            if(const UWidget* Cell=StatBar->MilestoneCell(TierRiseStat);Cell&&Cell->IsVisible())
+            {LDFx::Burst(P,P.Layer+12,BoxOf(Cell),Ink,Now-TierRiseAt);}
+        }
+    }
+    // B2: a carried marker's pulse sweeps a gold front in from its side (only at the pulse; nothing between pulses).
+    if(SonarWaveAt>=0.&&Now-SonarWaveAt<LDHudNext::SonarWaveSeconds)
+    {
+        FVector2D Screen;
+        const FVector2D Flat(SonarWaveFrom-Body->GetActorLocation());
+        if(!Flat.IsNearlyZero()&&Projector.Project(Body->GetActorLocation(),Screen))
+        {
+            FVector2D Far;
+            const FVector Toward=Body->GetActorLocation()+FVector(Flat.GetSafeNormal()*400.,0.);
+            if(Projector.Project(Toward,Far))
+            {
+                const FVector2D Dir=(Far-Screen)*Fit;
+                if(!Dir.IsNearlyZero()){LDHudNext::PaintSonarWave(P,P.Layer+11,Screen*Fit,float(FMath::Atan2(Dir.Y,Dir.X)),Now-SonarWaveAt);}
+            }
         }
     }
 }

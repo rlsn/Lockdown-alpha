@@ -2849,10 +2849,19 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(SonarMatch!=Public.Generation){SonarEchoes.Reset();SonarMatch=Public.Generation;}
         if(bClock)
         {
-            for(const FLDEmblemView& Emblem:Public.Emblems){SonarEchoes.Observe(Emblem.Serial,Emblem.Carrier.IsValid(),Emblem.PositionCm,Emblem.Ping,NowMs);}
+            for(const FLDEmblemView& Emblem:Public.Emblems)
+            {
+                const uint32 WavesBefore=SonarEchoes.Waves;
+                SonarEchoes.Observe(Emblem.Serial,Emblem.Carrier.IsValid(),Emblem.PositionCm,Emblem.Ping,NowMs);
+                // B2: another carrier's pulse sweeps a wavefront in from its side (the own carry is not told to its carrier).
+                if(SonarEchoes.Waves!=WavesBefore&&Emblem.Carrier!=O.ContenderId){SonarWaveFrom=SonarEchoes.WaveAt;SonarWaveAt=FPlatformTime::Seconds();}
+            }
             for(const FLDObjectiveView& Goal:Public.Objectives)
             {
-                if(Goal.Kind==ELDObjectiveKind::Escort){SonarEchoes.Observe(~uint64(Goal.Serial),Goal.Phase==ELDObjectivePhase::Open&&Goal.Carrier.IsValid(),Goal.BoxCm,Goal.Ping,NowMs);}
+                if(Goal.Kind!=ELDObjectiveKind::Escort){continue;}
+                const uint32 WavesBefore=SonarEchoes.Waves;
+                SonarEchoes.Observe(~uint64(Goal.Serial),Goal.Phase==ELDObjectivePhase::Open&&Goal.Carrier.IsValid(),Goal.BoxCm,Goal.Ping,NowMs);
+                if(SonarEchoes.Waves!=WavesBefore&&Goal.Carrier!=O.ContenderId){SonarWaveFrom=SonarEchoes.WaveAt;SonarWaveAt=FPlatformTime::Seconds();}
             }
             bReadModelLive|=!SonarEchoes.Echoes.IsEmpty();
         }
@@ -3649,6 +3658,15 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             // A tier lost (a refund, an uninstall, a delivery change) is told in words, not only by its cue.
             for(const FString& Line:LDHUD::MilestoneLossNotices(ToldMilestones,Tiers)){PushNotice(Line,ENoticeTone::Milestone);}
             LDWidgets::PlayCue(this,LDHUD::MilestoneCue(ToldMilestones,Tiers));
+            // A6: the newest stat whose tier rose glows at the chest; its cell settles and bursts.
+            const uint8 Risen=LDHudNext::RisenTiers(MakeArrayView(ToldMilestones.Tiers),MakeArrayView(Tiers.Tiers));
+            for(int32 Stat=0;Stat<5;++Stat)
+            {
+                if((Risen&(1u<<Stat))==0){continue;}
+                TierRiseStat=Stat;
+                TierRiseAt=FPlatformTime::Seconds();
+                if(StatBar){if(UWidget* Cell=StatBar->MilestoneCell(Stat)){LDMotion::Pop(Cell,1.4f,.32f);}}
+            }
         }
         ToldMilestoneMatch=O.Match;
         ToldMilestones=Tiers;
@@ -5567,7 +5585,8 @@ void ULDHUD::AnimateResult()
     if(ResultReport){ResultReport->SetAge(float(Age));}
     const float Actions=LDTween::Progress(Age-.25,LDHUDStyle::MotionInstallLand+.08,LDTween::ECurve::EaseOut);
     LDTween::SetOpacity(ResultActionsBox,Actions);LDTween::SetTranslation(ResultActionsBox,FVector2D(0.f,(1.f-Actions)*16.f));
-    if(Age>.25+LDHUDStyle::MotionInstallLand+.08){ResultShownAt=-1.;if(ResultReport){ResultReport->SetAge(-1.f);}}
+    // The page keeps its clock until the slot panel has rolled up and its leader's sweep has run (B6).
+    if(Age>FMath::Max(.25+LDHUDStyle::MotionInstallLand+.08,double(ULDResultReport::SkillRollSeconds)+.45)){ResultShownAt=-1.;if(ResultReport){ResultReport->SetAge(-1.f);}}
 }
 void ULDHUD::RollFigure(UTextBlock* Text,LDHudFx::FFigure& Figure,double Now)
 {

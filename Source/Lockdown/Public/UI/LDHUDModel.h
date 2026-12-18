@@ -545,9 +545,11 @@ namespace LDHUD
         FString Tag;
         bool bFatal=false;
         bool bComposition=false;
+        // A composition row: the recipe its cards completed (display name; empty without one), the hover callout's title.
+        FString Recipe;
         bool operator==(const FDeathAttackerRow& Other) const
         {return Name==Other.Name&&Seat==Other.Seat&&bCamp==Other.bCamp&&Amount==Other.Amount&&Share==Other.Share&&HealthShare==Other.HealthShare
-            &&ShieldShare==Other.ShieldShare&&Moves==Other.Moves&&Tag==Other.Tag&&bFatal==Other.bFatal&&bComposition==Other.bComposition;}
+            &&ShieldShare==Other.ShieldShare&&Moves==Other.Moves&&Tag==Other.Tag&&bFatal==Other.bFatal&&bComposition==Other.bComposition&&Recipe==Other.Recipe;}
     };
     struct FDamageListView
     {
@@ -784,6 +786,9 @@ namespace LDHUD
         // Opacity in [0,1] of an echo at NowMs (0 once faded).
         static float Alpha(const FEcho& Echo,int64 NowMs);
         void Reset(){Echoes.Reset();Last.Reset();}
+        // B2: counts every new pulse of a carried marker that is not live (the place it came from in WaveAt).
+        uint32 Waves=0;
+        FVector WaveAt=FVector::ZeroVector;
     private:
         struct FLast { int64 PulseAtMs=0; int64 PeriodMs=0; FVector At=FVector::ZeroVector; };
         TMap<uint64,FLast> Last;

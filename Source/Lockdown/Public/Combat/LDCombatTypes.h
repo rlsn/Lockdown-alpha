@@ -305,6 +305,8 @@ struct FLDCommittedDeath
     // at the fatal hit (one per copy), the composition the public cast look never shows.
     FLDCombatSourceRef FatalSource;
     TArray<FName> FatalCards;
+    // The headline recipe those cards completed on that skill at the fatal hit (LDSkillCraft::SkillRecipe); none without one.
+    FName FatalRecipe;
     FName KillerMonsterId;
     ELDDeathCause Cause=ELDDeathCause::Damage;
     double OccurredAtSeconds=0;           // raw authority time of the fatal hit

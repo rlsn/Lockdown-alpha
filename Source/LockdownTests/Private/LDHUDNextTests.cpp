@@ -5,6 +5,8 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Framework/LDPacingTypes.h"
+#include "UI/LDBlueprintPanel.h"
+#include "UI/LDBuildPin.h"
 #include "UI/LDFxPaint.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDHUDNext.h"
@@ -293,6 +295,42 @@ bool FLDHUDNextShowcaseTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A deciding delivery seals 绝杀交章"),ULDResultReport::SealOf(Result),FString(LDTerms::SealDelivery));
     Result.Decider=ELDResultDecider::Score;
     TestEqual(TEXT("A timeout crown seals 终局落定"),ULDResultReport::SealOf(Result),FString(LDTerms::SealTimeout));
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextRitualsTest,"Lockdown.Rules.HUDNext.Rituals",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextRitualsTest::RunTest(const FString& Parameters)
+{
+    // A4: a card's slot: its skill's Q/W/E, the dash, the body; the library flies nowhere.
+    const TArray<TPair<FName,int32>> Actives{{FName(TEXT("craft_q")),0},{FName(TEXT("craft_w")),1}};
+    TestEqual(TEXT("A skill card sits on its active's slot"),LDHudNext::InstallSlotOf(2,TEXT("craft_w"),Actives),1);
+    TestEqual(TEXT("an unknown active on none"),LDHudNext::InstallSlotOf(2,TEXT("craft_e"),Actives),int32(INDEX_NONE));
+    TestEqual(TEXT("A dash card on D"),LDHudNext::InstallSlotOf(3,NAME_None,Actives),3);
+    TestEqual(TEXT("A body card on the body"),LDHudNext::InstallSlotOf(4,NAME_None,Actives),LDHudNext::BodyInstallSlot);
+    TestEqual(TEXT("A library card on none"),LDHudNext::InstallSlotOf(0,NAME_None,Actives),int32(INDEX_NONE));
+
+    LDHudNext::FInstallWatch Watch;
+    TestTrue(TEXT("The first sample only remembers"),Watch.Observe(1,TArray<TPair<int32,int32>>{{10,0},{11,3}}).IsEmpty());
+    const TArray<int32> Taken=Watch.Observe(1,TArray<TPair<int32,int32>>{{10,0},{11,3},{12,4}});
+    TestTrue(TEXT("A newly installed card flies to its slot"),Taken.Num()==1&&Taken[0]==LDHudNext::BodyInstallSlot);
+    const TArray<int32> Moved=Watch.Observe(1,TArray<TPair<int32,int32>>{{10,2},{11,3},{12,4}});
+    TestTrue(TEXT("A card moved to another slot flies there"),Moved.Num()==1&&Moved[0]==2);
+    TestTrue(TEXT("Nothing new, nothing flies"),Watch.Observe(1,TArray<TPair<int32,int32>>{{10,2},{11,3},{12,4}}).IsEmpty());
+    TestTrue(TEXT("A new match only remembers"),Watch.Observe(2,TArray<TPair<int32,int32>>{{20,0}}).IsEmpty());
+
+    // A6: one bit per stat whose tier rose.
+    const TArray<uint8> Before{0,1,0,2,0},After{1,1,0,1,2};
+    TestEqual(TEXT("Only risen tiers light"),int32(LDHudNext::RisenTiers(Before,After)),int32((1<<0)|(1<<4)));
+    TestEqual(TEXT("No change, no light"),int32(LDHudNext::RisenTiers(Before,Before)),0);
+
+    // B5: the pin's cards in five lanes, and the stamp's drop.
+    FLDBuildPin Pin;
+    Pin.Cards={FLDBuildPinCard{TEXT("a"),0},FLDBuildPinCard{TEXT("b"),3},FLDBuildPinCard{TEXT("c"),0},FLDBuildPinCard{TEXT("d"),4}};
+    const TArray<TArray<FName>> Lanes=ULDBlueprintPanel::PinLanes(Pin);
+    TestTrue(TEXT("Five lanes, each in the pin's order"),Lanes.Num()==5&&Lanes[0]==TArray<FName>{TEXT("a"),TEXT("c")}
+        &&Lanes[1].IsEmpty()&&Lanes[3]==TArray<FName>{TEXT("b")}&&Lanes[4]==TArray<FName>{TEXT("d")});
+    TestEqual(TEXT("The stamp starts large"),ULDBlueprintPanel::PinStampScale(0.),ULDBlueprintPanel::StampFrom);
+    TestEqual(TEXT("lands at its size"),ULDBlueprintPanel::PinStampScale(ULDBlueprintPanel::StampLand+.1),1.f);
+    TestEqual(TEXT("and is gone after its stay"),ULDBlueprintPanel::PinStampScale(ULDBlueprintPanel::StampStay),0.f);
     return true;
 }
 #endif

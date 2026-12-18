@@ -2376,6 +2376,18 @@ void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self,bool 
                 const float Stay=1.f-LDTween::Progress(At-ReadyAt-.32,.38,LDTween::ECurve::EaseOut);
                 LDBroadcastPaint::Block(Paint,Paint.Layer+1,FBox2D(Box.Min,FVector2D(FMath::Lerp(Box.Min.X,Box.Max.X,Across),Box.Max.Y)),Ink.CopyWithNewOpacity(.85f*Stay));
                 LDFx::Burst(Paint,Paint.Layer+2,Box,Ink,At-ReadyAt-.16,1.25f);
+                // B6: two slanted bolts close over the plate's ends in 180 ms (the latch), then one sheen runs across.
+                const double Latch=LDTween::Progress(At-ReadyAt,.18,LDTween::ECurve::EaseOut);
+                const float Bolt=FMath::Min(Box.GetSize().Y*.9f,22.f)*float(Latch);
+                const float H=float(Box.GetSize().Y),Lean=H*.35f;
+                for(const int32 Side:{-1,1})
+                {
+                    const float Edge=Side<0?float(Box.Min.X):float(Box.Max.X);
+                    const float Inner=Edge-float(Side)*Bolt;
+                    TArray<FVector2D> Wedge={FVector2D(Edge,Box.Min.Y),FVector2D(Inner+Lean*.5f,Box.Min.Y),FVector2D(Inner-Lean*.5f,Box.Max.Y),FVector2D(Edge,Box.Max.Y),FVector2D(Edge,Box.Min.Y)};
+                    Paint.Stroke(Paint.Layer+3,Wedge,LDBroadcast::White.CopyWithNewOpacity(.8f*Stay),2.f);
+                }
+                LDFx::Sheen(Paint,Paint.Layer+3,Box,At-ReadyAt-.18,LDBroadcast::White.CopyWithNewOpacity(.5f));
             }
             const float Wipe=LDTween::Progress(At-ChangedAt,LDBroadcast::SlideIn,LDTween::ECurve::EaseOut);
             Paint.Line(Paint.Layer+1,{14,10},{10,10+20*Wipe},Ink,7);

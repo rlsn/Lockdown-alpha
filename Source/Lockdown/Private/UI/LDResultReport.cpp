@@ -512,6 +512,22 @@ float ULDResultReport::CountIn(float Age)
     return Age<0.f?1.f:LDTween::Progress(Age,RevealSeconds,LDTween::ECurve::EaseOut);
 }
 
+float ULDResultReport::SkillRollIn(float Age)
+{
+    return Age<0.f?1.f:LDTween::Progress(Age,SkillRollSeconds,LDTween::ECurve::EaseOut);
+}
+
+int32 ULDResultReport::TopSkillSlot(const FSkillDamage& Skills)
+{
+    if(!Skills.bAvailable){return INDEX_NONE;}
+    int32 Top=INDEX_NONE;
+    for(int32 Index=0;Index<LDDamageRecap::SkillSlots;++Index)
+    {
+        if(Skills.P2[Index]>0&&(Top==INDEX_NONE||Skills.P2[Index]>Skills.P2[Top])){Top=Index;}
+    }
+    return Top;
+}
+
 bool ULDResultReport::SourcesOf(const FGuid& Contender,TArray<FString>& OutNames,TArray<FString>& OutPercents,TArray<float>* OutWidths) const
 {
     OutNames.Reset();OutPercents.Reset();
@@ -960,7 +976,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             constexpr float W=250.f,TextX=66.f,Pitch=48.f,RowsTop=724.f;
             if(!Seat){Text(Layer+2,TEXT("点上面任一行对比"),Label(18.f,false),At(X,708.f),LDBroadcast::Mute);return;}
             const FSkillDamage& Skills=Seat->Skills;
-            const float Counted=bSelfColumn?CountIn(Reveal):FacingBars;
+            const float Counted=bSelfColumn?SkillRollIn(Reveal):FacingBars;
             const auto Rolled=[Counted](int64 Value){return Counted>=1.f?Value:FMath::FloorToInt64(double(Value)*double(Counted));};
             const FSlateFontInfo TotalFont=Figure(18.f);
             const FString Total=Skills.bAvailable?ResultSkillFigure(Rolled(Skills.TotalP2)):FString();
@@ -998,6 +1014,14 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
                 LDBroadcastPaint::Block(RowPen,Layer+2,Box(X+TextX,Y+31.f,X+W,Y+35.f),LDBroadcast::Raised);
                 const float BarW=(W-TextX)*Skills.Share[Key]*Counted;
                 if(BarW>0.f){LDBroadcastPaint::Block(RowPen,Layer+3,Box(X+TextX,Y+31.f,X+TextX+BarW,Y+35.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));}
+                // B6: the leading slot lights a gold edge once its figure has rolled up, swept once as it lands.
+                if(Counted>=1.f&&Key==TopSkillSlot(Skills))
+                {
+                    const FBox2D Lead=Box(X-6.f,Y+2.f,X+W+6.f,Y+40.f);
+                    LDBroadcastPaint::Frame(RowPen,Layer+4,Lead,LDBroadcast::Gold.CopyWithNewOpacity(.85f),1.5f*S);
+                    const double Landed=bSelfColumn?(Reveal<0.f?10.:double(Reveal)-SkillRollSeconds):CrossAge-CrossOut-BarsIn;
+                    LDFx::Sheen(RowPen,Layer+5,Lead,Landed,LDBroadcast::Gold.CopyWithNewOpacity(.55f),.42);
+                }
             }
             Pen=ColumnPen;
         };

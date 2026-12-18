@@ -148,6 +148,9 @@ constexpr double GhostTime=.2;         // the options of a batch that left
 constexpr double StampTime=.16;        // 已买 coming down
 constexpr double FlipTime=.2;          // one shelf item turning over, and the next one's delay
 constexpr double FlipStagger=.045;
+constexpr double RedrawTime=.16;       // A5: one rerolled card turning over, the next one this much later
+constexpr double RedrawStagger=.05;
+constexpr double RedrawSweep=.42;      // the gold sweep over a redrawn card that completes a recipe at once
 constexpr double ShakeTime=.3;
 // A recipe completing, inside its row: the gold line round the row, the icon turning over (half and half) and its name with it,
 // then the link between its cards. A new bolt shape every LinkBeat.
@@ -958,6 +961,7 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     {
         FlyMatch=Input.Match;Flies.Reset();
         Flights.Reset();Ghosts.Reset();RecipeRuns.Reset();MarkedRecipe=NAME_None;SoldAt.Reset();OldShelf.Reset();ShelfAt=-1.;Sent=FSent();
+        RerollSent.Invalidate();RedrawnOffer.Invalidate();RedrawnOld.Reset();RedrawnAt=-1.;
     }
     else if(LastEarned>=0&&Earned>LastEarned&&Input.bShown&&Input.Mode==EMode::Closed)
     {
@@ -2761,7 +2765,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
             LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
         }
         return;
-    case EHit::Reroll: if(const FBatch* Batch=BatchOf(Hit.Host);Batch&&Tray){NotePick(FGuid(),INDEX_NONE,FBox2D(ForceInit));Tray->RerollCards(Batch->Offer);}return;
+    case EHit::Reroll: if(const FBatch* Batch=BatchOf(Hit.Host);Batch&&Tray){NotePick(FGuid(),INDEX_NONE,FBox2D(ForceInit));RerollSent=Batch->Offer;Tray->RerollCards(Batch->Offer);}return;
     case EHit::Skip: if(const FBatch* Batch=BatchOf(Hit.Host);Batch&&Tray){NotePick(FGuid(),INDEX_NONE,FBox2D(ForceInit));Tray->SkipCards(Batch->Offer);}return;
     case EHit::Stash:
         // Stash: the batch folds and goes to the end of the list; its cards wait.
@@ -4194,7 +4198,29 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
             {
                 const FOption& Option=Batch->Options[Each.Hit.Index];
                 const bool bHot=Shown0==Each.Hit||(bDragging&&DraggedOption==Each.Hit);
+                // A5: a redrawn batch turns over card by card (RenderScale.X only), the old card folding shut, the new one opening.
+                if(RedrawnAt>=0.&&Batch->Offer==RedrawnOffer)
+                {
+                    const float Turn=float((Now-RedrawnAt-Each.Hit.Index*RedrawStagger)/RedrawTime);
+                    if(Turn<1.f)
+                    {
+                        const bool bOld=Turn<.5f&&RedrawnOld.IsValidIndex(Each.Hit.Index);
+                        const float Open=FMath::Max(.02f,FMath::Abs(1.f-2.f*FMath::Max(0.f,Turn)));
+                        PaintMoved(P,Each.Box.GetCenter(),FWidgetTransform(FVector2D::ZeroVector,FVector2D(Open,1.),FVector2D::ZeroVector,0.f),
+                            [&](FPainter& Q){PaintOption(Q,Each.Box,bOld?RedrawnOld[Each.Hit.Index]:Option,bOpen,false);});
+                        continue;
+                    }
+                }
                 PaintRaised(P,Each.Box,Each.Hit,bOpen?LiftBy:3.f,true,[&](FPainter& Q){PaintOption(Q,Each.Box,Option,bOpen,bHot);});
+                if(RedrawnAt>=0.&&Batch->Offer==RedrawnOffer&&Option.Radar.Kind==ERadar::Completes)
+                {
+                    const double Opened=Now-RedrawnAt-Each.Hit.Index*RedrawStagger-RedrawTime;
+                    if(Opened>=0.&&Opened<RedrawSweep)
+                    {
+                        const LDUIPaint::FContext Fx=FxOver(P);
+                        LDFx::Sheen(Fx,Fx.Layer,Each.Box,Opened,RecipeGold.CopyWithNewOpacity(.85f),RedrawSweep,true);
+                    }
+                }
             }
         }
         P.Opacity=Saved;
@@ -5597,6 +5623,25 @@ void ULDWorkshop::TrackMoves(const FView& Before)
         if(const FBox2D Box=BoxOf(FHit{EHit::Shop,INDEX_NONE,Old});Box.bIsValid&&!Item.Id.IsNone()){Gained=Item.Id;GainedFrom=ShelfTile(Box,U);}
     }
     if(bRestocked&&Tab==ETab::Shop){OldShelf=Before.Shop;ShelfAt=Now;}
+    // A5: the rerolled batch left and one batch no earlier view held took its place: that one is the redraw.
+    if(RerollSent.IsValid())
+    {
+        const auto Holds=[](const FView& View,const FGuid& Offer){return View.Batches.ContainsByPredicate([&Offer](const FBatch& Each){return Each.Offer==Offer;});};
+        const int32 OldAt=Before.Batches.IndexOfByPredicate([this](const FBatch& Each){return Each.Offer==RerollSent;});
+        if(OldAt!=INDEX_NONE&&!Holds(Ring,RerollSent))
+        {
+            for(const FBatch& Live:Ring.Batches)
+            {
+                if(Holds(Before,Live.Offer)){continue;}
+                RedrawnOffer=Live.Offer;RedrawnOld=Before.Batches[OldAt].Options;RedrawnAt=Now;
+                if(Live.Options.ContainsByPredicate([](const FOption& Each){return Each.Radar.Kind==ERadar::Completes;}))
+                {LDWidgets::PlayCue(this,ELDAudioCue::UIRecipe);}
+                break;
+            }
+            RerollSent.Invalidate();
+        }
+        else if(OldAt==INDEX_NONE){RerollSent.Invalidate();}
+    }
     const auto Fly=[&](const FCard& Card,int32 Host)
     {
         for(const FName Key:Card.Keys)
@@ -5633,6 +5678,7 @@ void ULDWorkshop::TickMoves()
     Flights.RemoveAll([Now](const FFlight& Each){return Now-Each.At>=FlightTime+LandTime;});
     Ghosts.RemoveAll([Now](const FGhost& Each){return Now-Each.At>=GhostTime;});
     if(ShelfAt>=0.&&Now-ShelfAt>=FlipTime+FlipStagger*Ring.Shop.Num()){ShelfAt=-1.;OldShelf.Reset();}
+    if(RedrawnAt>=0.&&Now-RedrawnAt>=RedrawTime+RedrawStagger*RedrawnOld.Num()+RedrawSweep+.1){RedrawnAt=-1.;RedrawnOld.Reset();}
     for(FRecipeRun& Each:RecipeRuns)
     {
         if(Each.bCued||(IsOpen()&&Now<Each.At+TurnDelay)){continue;}

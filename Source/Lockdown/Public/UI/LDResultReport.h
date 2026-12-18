@@ -61,6 +61,11 @@ public:
     // How far (0..1) the row at Place has come in and how far the figures have counted, Age seconds into the reveal (<0: 1).
     static float RowIn(float Age,int32 Place);
     static float CountIn(float Age);
+    // B6: the slot panel's own roll (SkillRollSeconds, eased) and the slot that led a seat's skill damage (the highest positive
+    // figure, the first on ties; INDEX_NONE when nothing was dealt), which gets the gold sweep once rolled up.
+    static constexpr float SkillRollSeconds=.55f;
+    static float SkillRollIn(float Age);
+    static int32 TopSkillSlot(const FSkillDamage& Skills);
     // The winner moment's banner instead of the page, Age seconds into it (<0: the page).
     void SetMoment(float Age);
     bool IsShowingMoment() const {return MomentAge>=0.f;}

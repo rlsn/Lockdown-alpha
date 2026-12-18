@@ -1071,7 +1071,12 @@ bool FLDDamageRecapControlSourcesTest::RunTest(const FString& Parameters)
     const LDHUD::FDamageListView List = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
     TestTrue(TEXT("The fatal cast's composition closes the attacker list"), List.Attackers.Num() == 2 && List.Attackers.Num() == List.Rows.Num()
         && List.Attackers.Last().bComposition && List.Attackers.Last().Name == TEXT("active_test_fatal") && List.Attackers.Last().Tag == TEXT("致命")
-        && List.Attackers.Last().Moves == TArray<FString>({TEXT("card_test_a×2"), TEXT("card_test_b")}));
+        && List.Attackers.Last().Moves == TArray<FString>({TEXT("card_test_a×2"), TEXT("card_test_b")}) && List.Attackers.Last().Recipe.IsEmpty());
+    // B4: the recipe those cards completed rides the composition row for the hover callout.
+    Recap.FatalRecipe = TEXT("recipe_test_combo");
+    const LDHUD::FDamageListView Recipe = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
+    TestTrue(TEXT("The composition row names the fatal recipe"), Recipe.Attackers.Num() == 2 && Recipe.Attackers.Last().bComposition
+        && Recipe.Attackers.Last().Recipe == TEXT("recipe_test_combo") && Recipe.Attackers[0].Recipe.IsEmpty());
     return true;
 }
 
@@ -1315,6 +1320,9 @@ bool FLDDamageRecapSkillSlotPageTest::RunTest(const FString& Parameters)
         && ULDResultReport::SkillDamageText(Mine.P2[1], Mine.Share[1]) == TEXT("3,000 · 37%")
         && ULDResultReport::SkillDamageText(Mine.P2[3], Mine.Share[3]) == TEXT("0 · 0%"));
     const ULDResultReport::FSkillDamage Theirs = ULDResultReport::SkillDamageOf(Summary, Result, Rival);
+    TestTrue(TEXT("B6: the leading slot gets the gold edge, a seat that dealt nothing none"), ULDResultReport::TopSkillSlot(Mine) == 0
+        && ULDResultReport::TopSkillSlot(Theirs) == INDEX_NONE && ULDResultReport::SkillRollIn(ULDResultReport::SkillRollSeconds) == 1.f
+        && ULDResultReport::SkillRollIn(ULDResultReport::SkillRollSeconds * .5f) < 1.f);
     TestTrue(TEXT("A seat without final damage still reads the final field, all at zero"), Theirs.bAvailable && !Theirs.bWholeMatch
         && Theirs.TotalP2 == 0 && Theirs.P2[0] == 0 && Theirs.Share[0] == 0.f);
     FString Title, Subtitle;

@@ -280,6 +280,16 @@ const UWidget* ULDStatBar::Hovered(LDHUD::FActionDetailView& Out) const
     return Cell.Box;
 }
 
+UWidget* ULDStatBar::MilestoneCell(int32 MilestoneIndex) const
+{
+    for(const FCell& Cell:Cells)
+    {
+        ELDMilestoneStat Stat=ELDMilestoneStat::Count;
+        if(LDMilestones::StatOf(Cell.StatId.ToString(),Stat)&&int32(Stat)==MilestoneIndex){return Cell.Box;}
+    }
+    return nullptr;
+}
+
 int32 ULDStatBar::MilestonePoints(int32 Index,int32 Allocated) const
 {
     if(!Cells.IsValidIndex(Index)||!LatestContent){return Allocated;}

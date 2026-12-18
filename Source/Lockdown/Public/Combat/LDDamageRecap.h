@@ -23,6 +23,8 @@ struct FLDDeathRecapView
     // The fatal hit's crafted skill and its build cards (FLDCommittedDeath::FatalCards); empty for any other fatal hit.
     UPROPERTY() FLDCombatSourceRef FatalSource;
     UPROPERTY() TArray<FName> FatalCards;
+    // The recipe the fatal skill's cards completed (FLDCommittedDeath::FatalRecipe); none without one.
+    UPROPERTY() FName FatalRecipe;
     // ST-03 timeline of the same window (LDDamageRecap::Timeline), oldest first: at most MaxHits hits and MaxControls
     // controls received. MaxHealthP2 is the dead life's max health at the fatal hit (the chart's scale).
     UPROPERTY() int64 MaxHealthP2 = 0;
