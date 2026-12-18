@@ -13216,17 +13216,22 @@ bool FLDRecipeEffectsTest::RunTest(const FString&)
         Shove.KnockbackSource.Kind = ELDCombatSourceKind::Basic;
         Shove.KnockbackCm = 100;
         Shove.KnockbackMs = 100;
+        // Each push lands as its own control (a fresh effect, after the last one ended) inside one displacement window.
+        int64 At = 1000;
         const auto Pushed = [&](bool bLeg)
         {
+            At += 150;
+            F.Now(At);
             Shove.HitId = FGuid::NewGuid();
+            Shove.EffectId = FGuid::NewGuid();
             Shove.bReboundLeg = bLeg;
-            return FAccess::Knockback(*F.Driver, F.Actor(Target), F.Body(Target), Shove, 1000, Error);
+            return FAccess::Knockback(*F.Driver, F.Actor(Target), F.Body(Target), Shove, At, Error);
         };
         if (!TestTrue(TEXT("body_rebound: the push and its legs resolve: ") + Error, Pushed(false) && Pushed(true) && Pushed(true))) { return false; }
         bGood &= TestTrue(TEXT("body_rebound: a push and two rebounds are one link"), F.Body(Target).Displacement.Count == 1
-            && F.Body(Target).Displacement.SteadyUntilMs <= 1000);
+            && F.Body(Target).Displacement.SteadyUntilMs <= At);
         if (!TestTrue(TEXT("body_rebound: two more pushes resolve: ") + Error, Pushed(false) && Pushed(false))) { return false; }
-        bGood &= TestTrue(TEXT("body_rebound: the third real push steadies"), F.Body(Target).Displacement.SteadyUntilMs > 1000);
+        bGood &= TestTrue(TEXT("body_rebound: the third real push steadies"), F.Body(Target).Displacement.SteadyUntilMs > At);
         const auto Cut = [&](int64& Out) { return FAccess::IceDashCut(*F.Driver, F.Body(Holder), Out, Error); };
         int64 Bp = -1;
         bGood &= TestTrue(TEXT("ice_dash: nothing off plain ground: ") + Error, Cut(Bp) && Bp == 0);
