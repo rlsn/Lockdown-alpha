@@ -4782,7 +4782,7 @@ bool FLDHUDSlotRefusalShakeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The Phase 1 refusal flash still reads 缺劲"),Short.RefusalFlash==TEXT("缺劲")&&Short.RefusalFlashAt==50.);
     Refused.DirectSequence=72;Refused.Entry=ELDCombatEntry::W;Refused.Reject=ELDCombatReject::Cooldown;
     HUD->ShowSkillRefusal(Refused,1,TEXT("W"),{},51.);
-    TestTrue(TEXT("A cooldown refusal opens no gap flash"),HUD->ActionSlots[1].GapShakeAt<0.&&HUD->ActionSlots[1].ShakeAt<0.);
+    TestTrue(TEXT("A cooldown refusal shakes its slot but opens no gap flash"),HUD->ActionSlots[1].GapShakeAt<0.&&HUD->ActionSlots[1].ShakeAt==51.);
     return true;
 }
 

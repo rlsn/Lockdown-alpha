@@ -567,21 +567,6 @@ void HudPaintSlotLight(const LDUIPaint::FContext& P,const FLDHUDActionSlot& Entr
     LDFx::Burst(P,P.Layer,Box,Entry.FxInk,Age(Entry.ReadyAt),1.42f,.42,3.f);
     LDFx::Burst(P,P.Layer,Box,LDBroadcast::Orange,Age(Entry.AffordAt),1.26f,.36,3.f);
 }
-// P1-B 拒收有声快闪: the refusal's two characters on a compact live-red capsule above the slot (Box: LDHUD::FSlotFaceLayout::Refusal
-// in the slot's own units, outside the face, so it covers no badge, charge or countdown), fading at the end.
-void HudPaintRefusalCapsule(const LDUIPaint::FContext& P,const FLDHUDActionSlot& Entry,const FBox2D& Box,double UiNow)
-{
-    if(Entry.RefusalFlashAt<0.||Entry.RefusalFlash.IsEmpty()){return;}
-    const double Age=UiNow-Entry.RefusalFlashAt;
-    if(Age<0.||Age>=LDHUD::RefusalFlashSeconds){return;}
-    const double Hold=LDHUD::RefusalFlashSeconds*.7;
-    const float Fade=Age<Hold?1.f:float(1.-(Age-Hold)/(LDHUD::RefusalFlashSeconds-Hold));
-    const FSlateFontInfo Font=LDBroadcastPaint::LabelFont(14.f,true);
-    const double Half=FMath::Max(Box.GetSize().X,LDBroadcastPaint::Measure(Entry.RefusalFlash,Font).X+16.)*.5;
-    const FBox2D Capsule(FVector2D(Box.GetCenter().X-Half,Box.Min.Y),FVector2D(Box.GetCenter().X+Half,Box.Max.Y));
-    P.Fill(P.Layer,Capsule,LDBroadcast::LiveRed.CopyWithNewOpacity(.92f*Fade),float(Capsule.GetSize().Y*.5));
-    LDBroadcastPaint::Text(P,P.Layer+1,Entry.RefusalFlash,Font,Capsule.GetCenter(),LDBroadcast::White.CopyWithNewOpacity(Fade),FVector2D(.5,.5));
-}
 // A dark wedge over Box from 12 o'clock clockwise to Degrees: a status icon's used time (the status row, the target card).
 void HudPaintWedge(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,float Degrees,const FLinearColor& Ink)
 {
@@ -1866,7 +1851,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                     if(!ActionSlots.IsValidIndex(SlotIndex)||!GetWorld()){return;}
                     PaintSlotOver(P,SlotIndex,Capsule);
                     HudPaintSlotLight(P,ActionSlots[SlotIndex],GetWorld()->GetRealTimeSeconds());
-                    HudPaintRefusalCapsule(P,ActionSlots[SlotIndex],Capsule,GetWorld()->GetRealTimeSeconds());
                 };
                 FillLayer(Stack->AddChildToOverlay(Refusal));
             }
@@ -4667,10 +4651,10 @@ void ULDHUD::ShowSkillRefusal(const FLDCombatActionReceipt& Receipt,int32 Index,
     // P1-B 拒收有声快闪: two characters over the slot's top for LDHUD::RefusalFlashSeconds (the thud sounds from ObserveAudio).
     Action.RefusalFlash=LDHUD::RefusalFlashLabel(Receipt.Reject);
     Action.RefusalFlashAt=Action.RefusalFlash.IsEmpty()?-1.:Now;
-    // P3-A: a refused short press shakes its slot for SlotRefusalShakeSeconds and meanwhile flashes the missing momentum in
-    // its cost corner (LDHUD::SlotFace); the slot never shows a gap otherwise.
-    if(Receipt.Reject==ELDCombatReject::MomentumShort)
-    {Action.ShakeAt=Now;Action.ShakeSeconds=LDHUD::SlotRefusalShakeSeconds;Action.GapShakeAt=Now;}
+    // P3-A: a refused press shakes its slot for SlotRefusalShakeSeconds (with its red ring and thud, no words); a short one
+    // meanwhile flashes the missing momentum in its cost corner (LDHUD::SlotFace); the slot never shows a gap otherwise.
+    if(!Action.RefusalFlash.IsEmpty()){Action.ShakeAt=Now;Action.ShakeSeconds=LDHUD::SlotRefusalShakeSeconds;}
+    if(Receipt.Reject==ELDCombatReject::MomentumShort){Action.GapShakeAt=Now;}
     PushNotice(Reason,ENoticeTone::Reject,Key);
 }
 
