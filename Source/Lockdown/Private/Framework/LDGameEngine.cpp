@@ -42,9 +42,9 @@ EBrowseReturnVal::Type ULDGameEngine::Browse(FWorldContext& Context, FURL URL, F
                 UPackage* Package = LoadPackage(nullptr, *URL.Map, LOAD_None);
                 const UWorld* World = Package ? UWorld::FindWorldInPackage(Package) : nullptr;
                 const AWorldSettings* Settings = World ? World->GetWorldSettings() : nullptr;
-                if (!Settings) { Rejection = TEXT("无法加载请求的 Demo 入口世界。"); }
+                if (!Settings) { Rejection = TEXT("无法加载请求的入口地图。"); }
                 else if (Settings->DefaultGameMode && Settings->DefaultGameMode != LDDemoEntry::ExpectedGameMode(World))
-                { Rejection = TEXT("Demo 世界保存了已退役的 GameMode，必须使用 LDGameMode。"); }
+                { Rejection = TEXT("地图保存了已退役的 GameMode，必须使用 LDGameMode。"); }
             }
         }
         if (!Rejection.IsEmpty())

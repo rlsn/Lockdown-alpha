@@ -459,7 +459,7 @@ bool ULDControlSettings::ValidateLocalSettings(FString& Error) const
     const auto Missing = MissingActions(Bindings);
     if (Unknown.Num() || Missing.Num())
     {
-        Error = TEXT("按键绑定与 Demo 操作不一致");
+        Error = TEXT("按键绑定与当前游戏操作不一致");
         if (Unknown.Num()) { Error += TEXT("；已退役或未知的动作：") + DescribeActions(Unknown); }
         if (Missing.Num()) { Error += TEXT("；缺少的动作：") + DescribeActions(Missing); }
         Error += TEXT("。请恢复默认按键。");
@@ -890,7 +890,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         const bool PreferencesValid = LegacyZoomValid && Settings->ValidatePreferences(Error);
         FString Message = TEXT("已保存的按键来自旧版操作布局");
         if (!Retired.IsEmpty()) { Message += TEXT("（已退役动作：") + Retired + TEXT("）"); }
-        Message += TEXT("。没有加载或转换任何旧按键；当前使用 Demo 默认按键，旧文件保持不变。");
+        Message += TEXT("。没有加载或转换任何旧按键；当前使用默认按键，旧文件保持不变。");
         Message += PreferencesValid ? TEXT("有效的镜头与文字偏好已保留。") : TEXT("其镜头或文字偏好也无效，未保留。");
         return { ELDLocalSettingsLoadStatus::UnsupportedSchema, nullptr, PreferencesValid ? Settings : nullptr, Message };
     }

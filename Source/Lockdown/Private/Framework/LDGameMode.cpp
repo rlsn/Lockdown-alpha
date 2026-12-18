@@ -42,7 +42,7 @@ void ALDGameMode::InitGame(const FString& MapName,const FString& Options,FString
     const FString Package=UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
     if (!LDDemoEntry::ValidateSelection(Package,Options,ErrorMessage) || GetClass()!=LDDemoEntry::ExpectedGameMode(GetWorld()))
     {
-        if (ErrorMessage.IsEmpty()) { ErrorMessage=TEXT("Retired GameMode override. Demo uses the native LDGameMode only."); }
+        if (ErrorMessage.IsEmpty()) { ErrorMessage=TEXT("Retired GameMode override. Only the native LDGameMode is supported."); }
         EntryFailure=ErrorMessage;
         UE_LOG(LogLDMatch,Error,TEXT("LD_DEMO_ENTRY_REJECTED %s"),*ErrorMessage);
         return;
@@ -64,7 +64,7 @@ void ALDGameMode::InitGame(const FString& MapName,const FString& Options,FString
     auto* Instance=GetGameInstance<ULDGameInstance>();
     if (!Instance || !Instance->AllocateMatchGeneration(MatchContext.Generation,ErrorMessage))
     {
-        if (ErrorMessage.IsEmpty()) { ErrorMessage=TEXT("Demo requires the native LDGameInstance."); }
+        if (ErrorMessage.IsEmpty()) { ErrorMessage=TEXT("The game requires the native LDGameInstance."); }
         EntryFailure=ErrorMessage;
         return;
     }
@@ -99,7 +99,7 @@ void ALDGameMode::StartPlay()
         FString Error;
         if (!Registry || !Registry->Ensure(Error))
         {
-            EntryFailure=Error.IsEmpty()?TEXT("Demo world registry is unavailable."):Error;
+            EntryFailure=Error.IsEmpty()?TEXT("The match world registry is unavailable."):Error;
             MatchPhase=ELDMatchPhase::Faulted;
             UE_LOG(LogLDMatch,Error,TEXT("LD_DEMO_WORLD_ENTRY_REJECTED %s"),*EntryFailure);
         }
@@ -122,7 +122,7 @@ void ALDGameMode::PreLogin(const FString& Options,const FString& Address,const F
     // The Demo's own refusals run first and carry stable codes the client maps to its reason. The engine session's
     // capacity check (MaxPlayers) would otherwise answer a full room with an uncoded "Server full.".
     if (!IsDemoRoom())
-    { ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomNotReady,TEXT("this world is not an initialized Demo room.")); return; }
+    { ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomNotReady,TEXT("this world is not an initialized match room.")); return; }
     if (!ValidateSelection(GetWorld()->GetOutermost()->GetName(),Options,ErrorMessage)) { return; }
 #if WITH_DEV_AUTOMATION_TESTS
     // A remote client keeps its own content snapshot and cannot follow the Host's per-match reload.
@@ -154,13 +154,13 @@ void ALDGameMode::PreLogin(const FString& Options,const FString& Address,const F
     if (!bResume && !IsVFXTestMode() && MatchPhase==ELDMatchPhase::Lobby && Contenders.Num()+LobbyAISlots.Num()>=LDMatchLifecycle::MaxContenders)
     { ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomFull,TEXT("房间的八个参赛位置已满。")); return; }
     if (UGameplayStatics::ParseOption(Options,TEXT("LDWire"))!=LexToString(WireProtocol))
-    { ErrorMessage=MakeJoinRefusal(JoinRefusal::ProtocolMismatch,TEXT("use the same Demo network build as the Host.")); return; }
+    { ErrorMessage=MakeJoinRefusal(JoinRefusal::ProtocolMismatch,TEXT("use the same network build as the Host.")); return; }
     FString Version;
     if (!ReadProductVersion(Version,ErrorMessage)) { return; }
     if (UGameplayStatics::ParseOption(Options,TEXT("LDProduct"))!=Version)
     { ErrorMessage=MakeJoinRefusal(JoinRefusal::ProductMismatch,TEXT("use the same product version as the Host.")); return; }
     if (EntryCatalogDigest.IsEmpty() || UGameplayStatics::ParseOption(Options,TEXT("LDCatalog"))!=EntryCatalogDigest)
-    { ErrorMessage=MakeJoinRefusal(JoinRefusal::ContentMismatch,TEXT("use the same approved Demo content as the Host.")); return; }
+    { ErrorMessage=MakeJoinRefusal(JoinRefusal::ContentMismatch,TEXT("use the same approved game content as the Host.")); return; }
     FString Name;
     if (!LDMatchLifecycle::ResolveContenderName(Options,Name,ErrorMessage)) { return; }
     Super::PreLogin(Options,Address,UniqueId,ErrorMessage);

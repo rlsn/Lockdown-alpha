@@ -56,19 +56,21 @@ bool FLDDemoEntryTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Address cannot inject travel options or an invalid port"), LDDemoEntry::ValidateAddress(Address, Error));
     }
     // A Host's PreLogin refusal travels as "<Code>: <English detail>"; only a known code becomes the shown reason.
-    const TPair<const TCHAR*, const TCHAR*> Refusals[] = {
+    const struct { const TCHAR* Code; const TCHAR* Reason; bool bSuggestMatchingVersion = false; } Refusals[] = {
         {LDDemoEntry::JoinRefusal::MatchAlreadyStarted, TEXT("对局已开始")}, {LDDemoEntry::JoinRefusal::RoomFull, TEXT("房间已满")},
-        {LDDemoEntry::JoinRefusal::ProtocolMismatch, TEXT("网络协议不同")}, {LDDemoEntry::JoinRefusal::ProductMismatch, TEXT("产品版本不同")},
-        {LDDemoEntry::JoinRefusal::ContentMismatch, TEXT("内容数据不同")}, {LDDemoEntry::JoinRefusal::RoomNotReady, TEXT("尚未就绪")},
+        {LDDemoEntry::JoinRefusal::ProtocolMismatch, TEXT("网络协议不同"), true}, {LDDemoEntry::JoinRefusal::ProductMismatch, TEXT("产品版本不同"), true},
+        {LDDemoEntry::JoinRefusal::ContentMismatch, TEXT("内容数据不同"), true}, {LDDemoEntry::JoinRefusal::RoomNotReady, TEXT("尚未就绪")},
         {LDDemoEntry::JoinRefusal::InvalidName, TEXT("玩家名称")}};
     TSet<FString> RefusalReasons;
-    for (const TPair<const TCHAR*, const TCHAR*>& Refusal : Refusals)
+    for (const auto& Refusal : Refusals)
     {
         FString Reason;
         TestTrue(TEXT("A coded refusal maps to its own reason, naming the code but not the English detail"),
-            LDDemoEntry::DescribeJoinRefusal(LDDemoEntry::MakeJoinRefusal(Refusal.Key, TEXT("English detail")), Reason)
-            && Reason.Contains(Refusal.Value) && Reason.Contains(FString::Printf(TEXT("（%s）"), Refusal.Key))
+            LDDemoEntry::DescribeJoinRefusal(LDDemoEntry::MakeJoinRefusal(Refusal.Code, TEXT("English detail")), Reason)
+            && Reason.Contains(Refusal.Reason) && Reason.Contains(FString::Printf(TEXT("（%s）"), Refusal.Code))
             && !Reason.Contains(TEXT("English detail")));
+        TestEqual(TEXT("Only compatibility refusals ask the player to match the host's game version"),
+            Reason.EndsWith(TEXT("请使用与房主相同的游戏版本。")), Refusal.bSuggestMatchingVersion);
         RefusalReasons.Add(Reason);
     }
     TestEqual(TEXT("Every refusal code has a distinct reason"), RefusalReasons.Num(), int32(UE_ARRAY_COUNT(Refusals)));

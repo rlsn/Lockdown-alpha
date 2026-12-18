@@ -935,7 +935,7 @@ void MinimapResolveRevision(FLDMinimapStatic& Cache,const UWorld* World,const FB
     if(!Cache.bValid)
     {
         Cache.Areas.Reset();Cache.Sites.Reset();Cache.Field=FBox2D(ForceInit);Cache.Rest=FBox2D(ForceInit);
-        const FString Reason=Cache.Content?Error:TEXT("Approved Demo content unavailable: ")+Cache.ContentError;
+        const FString Reason=Cache.Content?Error:TEXT("Approved game content unavailable: ")+Cache.ContentError;
         UE_LOG(LogLDUI,Warning,TEXT("LD_MINIMAP_STATIC_UNAVAILABLE %s %s"),*Cache.World.MapId.ToString(),*Reason);
     }
 }
@@ -1156,7 +1156,7 @@ bool ULDMinimap::Gesture(FVector2D P,bool Move)
     if(bFrozenForTeardown||!World||World->bIsTearingDown||!PC||PC->IsFrontend()||!PC->Navigation){return false;}
     // Death keeps camera operations (MOVEMENT_INPUT_AND_CAMERA input ownership); a ground order still needs the controller's world-command gate.
     if(Move&&!PC->CanWorldCommand()){if(PC->IsAwaitingRespawn()){PC->PostIntentNotice(FString(LDTerms::Dead)+TEXT("，不能移动"));}return false;}
-    FBox2D Ground(ForceInit);if(!MinimapGroundBounds(World,Ground)){PC->PostIntentNotice(TEXT("小地图不可用：未加载 Demo 世界"));return false;}
+    FBox2D Ground(ForceInit);if(!MinimapGroundBounds(World,Ground)){PC->PostIntentNotice(TEXT("小地图不可用：未加载对局地图"));return false;}
     const FBox2D Region=MinimapRegion(*PC,MinimapCache(StaticMap),World,Ground);
     const LDMinimap::FView View=MinimapLiveView(*PC,Region,FrameSize);
     if(!View.IsValid()){PC->PostIntentNotice(TEXT("小地图不可用：尚未完成布局"));return false;}

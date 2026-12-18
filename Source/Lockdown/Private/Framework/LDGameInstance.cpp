@@ -166,12 +166,12 @@ AGameModeBase* ULDGameInstance::CreateGameModeForURL(FURL URL, UWorld* World)
     const auto* Settings = World ? World->GetWorldSettings() : nullptr;
     if (!World || !Settings)
     {
-        Error = TEXT("Demo 世界缺少有效的 WorldSettings，无法进入房间。");
+        Error = TEXT("地图缺少有效的 WorldSettings，无法进入房间。");
     }
     else if (LDDemoEntry::ValidateSelection(World->GetOutermost()->GetName(), Options, Error)
         && Settings->DefaultGameMode && Settings->DefaultGameMode != LDDemoEntry::ExpectedGameMode(World))
     {
-        Error = TEXT("Demo 世界保存了已退役的 GameMode，必须使用 LDGameMode。");
+        Error = TEXT("地图保存了已退役的 GameMode，必须使用 LDGameMode。");
     }
     if (!Error.IsEmpty())
     {

@@ -39,7 +39,7 @@ namespace
         case ELDSessionReject::ReceiptExpired: return TEXT("这个请求早于已保留的回执，不会再次执行。");
         case ELDSessionReject::MatchClosed: return TEXT("本局结果已锁定。");
         case ELDSessionReject::SpawnBlocked: return TEXT("开局出生位置无法放置，已回到房间。");
-        case ELDSessionReject::MissingDemoDefinition: return TEXT("当前版本无法开始 Demo 对局，已回到房间。");
+        case ELDSessionReject::MissingDemoDefinition: return TEXT("当前版本无法开始对局，已回到房间。");
         case ELDSessionReject::AuthorityFault: return TEXT("房间因权威错误已停止，请离开房间并返回主菜单。");
         case ELDSessionReject::None: return TEXT("");
         default: return TEXT("无效的房间命令。");
