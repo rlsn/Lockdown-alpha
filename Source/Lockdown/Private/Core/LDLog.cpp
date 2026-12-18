@@ -165,13 +165,15 @@ FString LDLog::Id(const FGuid& Value)
     return Value.IsValid() ? Value.ToString(EGuidFormats::Digits) : FString(TEXT("-"));
 }
 
-FString LDLog::StatusName(uint8 StatusId)
+const TCHAR* LDLog::StatusId(uint8 Status)
 {
-    switch (static_cast<ELDDemoStatusId>(StatusId))
+    switch (static_cast<ELDDemoStatusId>(Status))
     {
     case ELDDemoStatusId::Root: return TEXT("root");
     case ELDDemoStatusId::Shield: return TEXT("shield");
     case ELDDemoStatusId::CampReturning: return TEXT("camp_returning");
+    case ELDDemoStatusId::CampEnraged: return TEXT("camp_enraged");
+    case ELDDemoStatusId::CampGuarding: return TEXT("camp_guarding");
     case ELDDemoStatusId::RespawnProtection: return TEXT("respawn_protection");
     case ELDDemoStatusId::Slow: return TEXT("slow");
     case ELDDemoStatusId::StatBoost: return TEXT("stat_boost");
@@ -183,8 +185,27 @@ FString LDLog::StatusName(uint8 StatusId)
     case ELDDemoStatusId::Knockback: return TEXT("knockback");
     case ELDDemoStatusId::Silence: return TEXT("silence");
     case ELDDemoStatusId::Burn: return TEXT("burn");
-    default: return FString::FromInt(StatusId);
+    case ELDDemoStatusId::AttackSlowed: return TEXT("attack_slowed");
+    case ELDDemoStatusId::Wet: return TEXT("wet");
+    case ELDDemoStatusId::Electrified: return TEXT("electrified");
+    case ELDDemoStatusId::Braced: return TEXT("braced");
+    case ELDDemoStatusId::Chilled: return TEXT("chilled");
+    case ELDDemoStatusId::Rotten: return TEXT("rotten");
+    case ELDDemoStatusId::ControlGuarded: return TEXT("control_guarded");
+    case ELDDemoStatusId::PushResist: return TEXT("push_resist");
+    case ELDDemoStatusId::FlopReady: return TEXT("flop_ready");
+    case ELDDemoStatusId::LockFree: return TEXT("lock_free");
+    case ELDDemoStatusId::Juggled: return TEXT("juggled");
+    case ELDDemoStatusId::Shattered: return TEXT("shattered");
+    case ELDDemoStatusId::Tethered: return TEXT("tethered");
+    default: return nullptr;
     }
+}
+
+FString LDLog::StatusName(uint8 Status)
+{
+    const TCHAR* Word = StatusId(Status);
+    return Word ? FString(Word) : FString::FromInt(Status);
 }
 
 FString LDLog::Source(const FLDCombatSourceRef& Source)

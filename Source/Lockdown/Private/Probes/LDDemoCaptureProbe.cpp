@@ -1,4 +1,5 @@
 #include "Probes/LDDemoCaptureProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -79,11 +80,7 @@ public:
     }
 
     bool Save(const TSharedRef<FJsonObject>& Object, const FString& File) const
-    {
-        FString Text;
-        return FJsonSerializer::Serialize(Object, TJsonWriterFactory<>::Create(&Text))
-            && FFileHelper::SaveStringToFile(Text, *FPaths::Combine(Output, File));
-    }
+    { return LDProbeReport::Publish(Object, FPaths::Combine(Output, File)); }
 
     bool Mark(const TCHAR* Suffix)
     {

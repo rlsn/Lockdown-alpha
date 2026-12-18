@@ -8,26 +8,6 @@
 
 namespace
 {
-// The projected attribute a per-point bonus adds to.
-uint8 RingBonusAttribute(ELDDemoBonusStat Bonus)
-{
-    using A=ELDProjectedAttribute;
-    switch(Bonus)
-    {
-    case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return uint8(A::AD);
-    case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return uint8(A::AP);
-    case ELDDemoBonusStat::MaxHPFlat: return uint8(A::MaxHP);
-    case ELDDemoBonusStat::ResistFlat: return uint8(A::Resist);
-    case ELDDemoBonusStat::CooldownHasteFlat: return uint8(A::CooldownHaste);
-    case ELDDemoBonusStat::AttackRangeCmFlat: return uint8(A::AttackRange);
-    case ELDDemoBonusStat::AttackSpeedBonusRatio: return uint8(A::AttackSpeed);
-    case ELDDemoBonusStat::MoveSpeedBonusRatio: return uint8(A::MoveSpeed);
-    case ELDDemoBonusStat::CritChanceBonusRatio: return uint8(A::CritChance);
-    case ELDDemoBonusStat::HPRegenFlat: return uint8(A::HPRegen);
-    case ELDDemoBonusStat::MomentumRegenFlat: return uint8(A::MomentumRegen);
-    }
-    return uint8(A::Count);
-}
 // Where a plain click installs a card (LDProgression::DefaultCardTarget): the host index; INDEX_NONE when no place takes it
 // now. Click routing only, never drawn.
 int32 RingTarget(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& Build,const FLDProgressionView& Progression,FName Definition,
@@ -110,7 +90,7 @@ TArray<FIntPoint> LDBuildRing::StatAttributes(const FLDDemoContentDefinitions* C
     {
         for(const FLDDemoStatBonus& Bonus:Stats[Index]->PerPoint)
         {
-            const uint8 Attribute=RingBonusAttribute(Bonus.Stat);
+            const uint8 Attribute=uint8(LDAttributeProjection::BonusAttribute(Bonus.Stat));
             if(Attribute<uint8(ELDProjectedAttribute::Count)&&!Out.ContainsByPredicate([Attribute](const FIntPoint& Row){return Row.Y==Attribute;}))
             {Out.Add(FIntPoint(Index,Attribute));}
         }

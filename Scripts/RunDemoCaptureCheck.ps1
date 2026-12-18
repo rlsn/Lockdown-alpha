@@ -64,7 +64,7 @@ function Get-CaptureFailure {
         }
         $file = Join-Path $evidence "$role.json"
         if (Test-Path -LiteralPath $file) {
-            $report = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+            $report = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
             if (-not $report.passed) { return "$role reported: $($report.detail)" }
         }
     }

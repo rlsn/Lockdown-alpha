@@ -1568,6 +1568,10 @@ public:
     bool HasBufferedDirectSequence(const FGuid& Entity, uint64 DirectSequence) const;
     void BufferPreInputIntent(const FGuid& Entity, FPendingCombatIntent&& Intent);
     void ClearPreInputQueue(const FGuid& Entity, ELDCombatReject DirectReason, ELDOrderFailure OrderFailure);
+    // Answers one buffered press that will never fire: a Direct press stores and sends its Rejected receipt (Reason); a
+    // spatial cast order is answered through Navigation with OrderFailure beside the same Reason.
+    void DropBufferedIntent(FLDCombatEntityRecord& Record, const FGuid& Entity, const FPendingCombatIntent& Intent,
+        ELDCombatReject Reason, ELDOrderFailure OrderFailure);
     bool FlushPreInputQueues(const FLDGameplayWritePermit& Permit, FString& Error);
     // A newer AttackUnit order of the same life aimed at the same observed target takes over the unreleased basic
     // of the order it replaces (re-clicking the chased target does not throw the committed swing away). The swing is

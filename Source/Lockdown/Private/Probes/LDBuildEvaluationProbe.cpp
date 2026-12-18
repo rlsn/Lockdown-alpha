@@ -1,4 +1,5 @@
 #include "Probes/LDBuildEvaluationProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -706,13 +707,7 @@ public:
     }
 
     bool Save(const TSharedRef<FJsonObject>& Value, const FString& Relative) const
-    {
-        FString Json;
-        const FString File = FPaths::Combine(Output, Relative);
-        return FJsonSerializer::Serialize(Value, TJsonWriterFactory<>::Create(&Json))
-            && FFileHelper::SaveStringToFile(Json, *(File + TEXT(".tmp")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-            && IFileManager::Get().Move(*File, *(File + TEXT(".tmp")), true, true);
-    }
+    { return LDProbeReport::Publish(Value, FPaths::Combine(Output, Relative)); }
 
     bool FinishRun()
     {

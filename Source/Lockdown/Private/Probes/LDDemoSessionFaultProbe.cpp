@@ -1,4 +1,5 @@
 #include "Probes/LDDemoSessionFaultProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -169,13 +170,7 @@ public:
     bool Exists(const FString& Name) const { return FPaths::FileExists(Path(Name)); }
 
     bool Save(const TSharedRef<FJsonObject>& Value, const FString& Name) const
-    {
-        FString Json;
-        const FString File = Path(Name);
-        return FJsonSerializer::Serialize(Value, TJsonWriterFactory<>::Create(&Json))
-            && FFileHelper::SaveStringToFile(Json, *(File + TEXT(".tmp")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-            && IFileManager::Get().Move(*File, *(File + TEXT(".tmp")), true, true);
-    }
+    { return LDProbeReport::Publish(Value, Path(Name)); }
 
     bool Mark(const FString& Name)
     {

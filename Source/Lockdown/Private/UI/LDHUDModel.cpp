@@ -104,42 +104,6 @@ void HudReportMissingText(const FString& Id)
     bool bAlready=false;Reported.Add(Id,&bAlready);
     if(!bAlready){UE_LOG(LogLDUI,Error,TEXT("LD_HUD_DISPLAY_TEXT_MISSING %s: the approved DemoContent display text is not registered; showing the stable id."),*Id);}
 }
-const TCHAR* HudStatusContentId(uint8 Id)
-{
-    switch(static_cast<ELDDemoStatusId>(Id))
-    {
-    case ELDDemoStatusId::Root: return TEXT("root");
-    case ELDDemoStatusId::Shield: return TEXT("shield");
-    case ELDDemoStatusId::CampReturning: return TEXT("camp_returning");
-    case ELDDemoStatusId::CampEnraged: return TEXT("camp_enraged");
-    case ELDDemoStatusId::CampGuarding: return TEXT("camp_guarding");
-    case ELDDemoStatusId::RespawnProtection: return TEXT("respawn_protection");
-    case ELDDemoStatusId::Slow: return TEXT("slow");
-    case ELDDemoStatusId::StatBoost: return TEXT("stat_boost");
-    case ELDDemoStatusId::Exposed: return TEXT("exposed");
-    case ELDDemoStatusId::Taunt: return TEXT("taunt");
-    case ELDDemoStatusId::Disarm: return TEXT("disarm");
-    case ELDDemoStatusId::Stun: return TEXT("stun");
-    case ELDDemoStatusId::Empowered: return TEXT("empowered");
-    case ELDDemoStatusId::Knockback: return TEXT("knockback");
-    case ELDDemoStatusId::Silence: return TEXT("silence");
-    case ELDDemoStatusId::Burn: return TEXT("burn");
-    case ELDDemoStatusId::AttackSlowed: return TEXT("attack_slowed");
-    case ELDDemoStatusId::Wet: return TEXT("wet");
-    case ELDDemoStatusId::Electrified: return TEXT("electrified");
-    case ELDDemoStatusId::Braced: return TEXT("braced");
-    case ELDDemoStatusId::Chilled: return TEXT("chilled");
-    case ELDDemoStatusId::Rotten: return TEXT("rotten");
-    case ELDDemoStatusId::ControlGuarded: return TEXT("control_guarded");
-    case ELDDemoStatusId::PushResist: return TEXT("push_resist");
-    case ELDDemoStatusId::FlopReady: return TEXT("flop_ready");
-    case ELDDemoStatusId::LockFree: return TEXT("lock_free");
-    case ELDDemoStatusId::Juggled: return TEXT("juggled");
-    case ELDDemoStatusId::Shattered: return TEXT("shattered");
-    case ELDDemoStatusId::Tethered: return TEXT("tethered");
-    default: return nullptr;
-    }
-}
 int64 HudWholePoints(int64 P2,bool bRoundUp)
 {
     return bRoundUp&&P2>0?(P2+99)/100:P2>=0?P2/100:-((-P2)/100);
@@ -193,12 +157,12 @@ FString LDHUD::ContentIconId(const FLDDemoContentDefinitions* Content,const FStr
 }
 FString LDHUD::StatusName(const FLDDemoContentDefinitions* Content,uint8 StatusId)
 {
-    const TCHAR* Id=HudStatusContentId(StatusId);
+    const TCHAR* Id=LDLog::StatusId(StatusId);
     return Id?ContentName(Content,Id):FString::Printf(TEXT("未知状态 #%d"),StatusId);
 }
 FString LDHUD::StatusIconId(const FLDDemoContentDefinitions* Content,uint8 StatusId)
 {
-    const TCHAR* Id=HudStatusContentId(StatusId);
+    const TCHAR* Id=LDLog::StatusId(StatusId);
     return Id?ContentIconId(Content,Id):FString();
 }
 bool LDHUD::StatusIsHardControl(uint8 StatusId)
@@ -3069,30 +3033,10 @@ bool LDHUD::AppliedStatFeedback(const FLDBuildReceipt& Receipt,uint32 Match,uint
 }
 TArray<LDHUD::FStatEffectView> LDHUD::StatEffects(const FLDDemoStatDefinition& Stat,const TArray<FLDCombatAttributeRowView>& Attributes)
 {
-    // The projected attribute each per-point bonus adds to (ratios add to their attribute's percent term).
-    const auto Target=[](ELDDemoBonusStat Bonus)
-    {
-        switch(Bonus)
-        {
-        case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return ELDProjectedAttribute::AD;
-        case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return ELDProjectedAttribute::AP;
-        case ELDDemoBonusStat::MaxHPFlat: return ELDProjectedAttribute::MaxHP;
-
-        case ELDDemoBonusStat::ResistFlat: return ELDProjectedAttribute::Resist;
-        case ELDDemoBonusStat::CooldownHasteFlat: return ELDProjectedAttribute::CooldownHaste;
-        case ELDDemoBonusStat::AttackRangeCmFlat: return ELDProjectedAttribute::AttackRange;
-        case ELDDemoBonusStat::AttackSpeedBonusRatio: return ELDProjectedAttribute::AttackSpeed;
-        case ELDDemoBonusStat::MoveSpeedBonusRatio: return ELDProjectedAttribute::MoveSpeed;
-        case ELDDemoBonusStat::CritChanceBonusRatio: return ELDProjectedAttribute::CritChance;
-        case ELDDemoBonusStat::HPRegenFlat: return ELDProjectedAttribute::HPRegen;
-        case ELDDemoBonusStat::MomentumRegenFlat: return ELDProjectedAttribute::MomentumRegen;
-        }
-        return ELDProjectedAttribute::Count;
-    };
     TArray<FStatEffectView> Effects;
     for(const FLDDemoStatBonus& Bonus:Stat.PerPoint)
     {
-        const uint8 Attribute=uint8(Target(Bonus.Stat));
+        const uint8 Attribute=uint8(LDAttributeProjection::BonusAttribute(Bonus.Stat));
         const FLDCombatAttributeRowView* Row=Attributes.FindByPredicate([Attribute](const FLDCombatAttributeRowView& R){return R.Attribute==Attribute;});
         FLDCombatAttributeRowView Named;Named.Attribute=Attribute;
         FStatEffectView& Effect=Effects.AddDefaulted_GetRef();
@@ -3111,24 +3055,6 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
     FStatHoverPreview Out;
     const int32 Step=FMath::Max(1,AddStep);
     const FString StatName=ContentName(&Content,Stat.Id);
-    const auto Target=[](ELDDemoBonusStat Bonus)
-    {
-        switch(Bonus)
-        {
-        case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return ELDProjectedAttribute::AD;
-        case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return ELDProjectedAttribute::AP;
-        case ELDDemoBonusStat::MaxHPFlat: return ELDProjectedAttribute::MaxHP;
-        case ELDDemoBonusStat::ResistFlat: return ELDProjectedAttribute::Resist;
-        case ELDDemoBonusStat::CooldownHasteFlat: return ELDProjectedAttribute::CooldownHaste;
-        case ELDDemoBonusStat::AttackRangeCmFlat: return ELDProjectedAttribute::AttackRange;
-        case ELDDemoBonusStat::AttackSpeedBonusRatio: return ELDProjectedAttribute::AttackSpeed;
-        case ELDDemoBonusStat::MoveSpeedBonusRatio: return ELDProjectedAttribute::MoveSpeed;
-        case ELDDemoBonusStat::CritChanceBonusRatio: return ELDProjectedAttribute::CritChance;
-        case ELDDemoBonusStat::HPRegenFlat: return ELDProjectedAttribute::HPRegen;
-        case ELDDemoBonusStat::MomentumRegenFlat: return ELDProjectedAttribute::MomentumRegen;
-        }
-        return ELDProjectedAttribute::Count;
-    };
 
     // Reuse authoritative LDAttributeProjection::Project + ApplyTemporary so CritChance probability points (0% -> 0.4%),
     // percentage multipliers (ADBonusRatio / APBonusRatio / Y13 ArmorToHp), rounding and catalog caps match authority 100%.
@@ -3258,7 +3184,7 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
     TArray<ELDProjectedAttribute,TInlineAllocator<6>> ShownAttrs;
     for(const FLDDemoStatBonus& Bonus:Stat.PerPoint)
     {
-        const ELDProjectedAttribute AttrEnum=Target(Bonus.Stat);
+        const ELDProjectedAttribute AttrEnum=LDAttributeProjection::BonusAttribute(Bonus.Stat);
         if(AttrEnum==ELDProjectedAttribute::Count||ShownAttrs.Contains(AttrEnum)){continue;}
         ShownAttrs.Add(AttrEnum);
         const uint8 AttrId=uint8(AttrEnum);
@@ -3299,7 +3225,7 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
         double Ratio=1.+ToDouble(Row->PercentBonus)+ToDouble(Row->DevPercent)+ToDouble(Row->TemporaryPercent);
         for(const FLDDemoStatBonus& SameAttr:Stat.PerPoint)
         {
-            if(Target(SameAttr.Stat)!=AttrEnum){continue;}
+            if(LDAttributeProjection::BonusAttribute(SameAttr.Stat)!=AttrEnum){continue;}
             if(SameAttr.Stat==ELDDemoBonusStat::CritChanceBonusRatio){Flat+=double(SameAttr.Amount*int64(Step))/10000.;}
             else if(CardRatioStat(SameAttr.Stat)){Ratio+=double(SameAttr.Amount*int64(Step))/10000.;}
             else if(CardRationalStat(SameAttr.Stat)){Flat+=ToDouble({SameAttr.Cm.Numerator*int64(Step),SameAttr.Cm.Denominator});}
@@ -7137,7 +7063,17 @@ FString LDHUD::FieldRewardEventName(FName Event)
     if(Event==FName(TEXT("locker"))){return LDTerms::Locker;}
     if(Event==FName(TEXT("peddler"))){return LDTerms::Peddler;}
     if(Event==FName(TEXT("camp_commission"))){return LDTerms::Commission;}
-    return FString::Printf(TEXT("未知事件 %s"),*Event.ToString());
+    if(Event==FName(TEXT("final_spray"))){return LDTerms::TurfGoalSpray;}
+    // Rain drops key their reward by segment (daily_airdrop_1..3); a camp affix clear by "<affix id>_<camp id>".
+    if(Event==FName(TEXT("daily_airdrop_1"))||Event==FName(TEXT("daily_airdrop_2"))||Event==FName(TEXT("daily_airdrop_3")))
+    {return LDTerms::DailyName(ELDDailyModifier::AirdropRain);}
+    const FString Id=Event.ToString();
+    for(int32 Index=1;Index<=LDPacing::CampAffixes;++Index)
+    {
+        const FString Prefix=FString(LDPacing::AffixId(ELDCampAffix(Index)))+TEXT("_");
+        if(Id.Len()>Prefix.Len()&&Id.StartsWith(Prefix)){return LDTerms::AffixName(ELDCampAffix(Index));}
+    }
+    return FString::Printf(TEXT("未知事件 %s"),*Id);
 }
 FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoContentDefinitions* Content)
 {
@@ -7517,25 +7453,6 @@ TArray<uint8> LDHUD::AttributeViewOrder()
 }
 namespace
 {
-// The projected attribute a stat bonus raises (Count for none).
-ELDProjectedAttribute HudBonusAttribute(ELDDemoBonusStat Bonus)
-{
-    switch(Bonus)
-    {
-    case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return ELDProjectedAttribute::AD;
-    case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return ELDProjectedAttribute::AP;
-    case ELDDemoBonusStat::MaxHPFlat: return ELDProjectedAttribute::MaxHP;
-    case ELDDemoBonusStat::ResistFlat: return ELDProjectedAttribute::Resist;
-    case ELDDemoBonusStat::CooldownHasteFlat: return ELDProjectedAttribute::CooldownHaste;
-    case ELDDemoBonusStat::AttackRangeCmFlat: return ELDProjectedAttribute::AttackRange;
-    case ELDDemoBonusStat::AttackSpeedBonusRatio: return ELDProjectedAttribute::AttackSpeed;
-    case ELDDemoBonusStat::MoveSpeedBonusRatio: return ELDProjectedAttribute::MoveSpeed;
-    case ELDDemoBonusStat::CritChanceBonusRatio: return ELDProjectedAttribute::CritChance;
-    case ELDDemoBonusStat::HPRegenFlat: return ELDProjectedAttribute::HPRegen;
-    case ELDDemoBonusStat::MomentumRegenFlat: return ELDProjectedAttribute::MomentumRegen;
-    default: return ELDProjectedAttribute::Count;
-    }
-}
 double HudValue(const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;}
 // What granted a temporary bonus, by its display name (天降外卖 for the airdrop's speed); a generic word for anything else.
 FString HudTemporaryName(const FLDDemoContentDefinitions* Content,FName Source)
@@ -7594,7 +7511,7 @@ TArray<LDHUD::FTemporaryView> LDHUD::TemporaryViews(const FLDDemoContentDefiniti
         for(const FLDDemoStatBonus& Stat:Bonus.Stats){Parts.Add(StatLine(Stat));}
         Row.Effect=FString::Join(Parts,TEXT("、"));
         Row.LeftMs=Bonus.ExpiresAtMs-At;
-        Row.Attribute=uint8(HudBonusAttribute(Bonus.Stats[0].Stat));
+        Row.Attribute=uint8(LDAttributeProjection::BonusAttribute(Bonus.Stats[0].Stat));
     }
     // The strongest live slow of each kind (LDTactical::StrongestSlowBp), with the time its row has left.
     const auto Slow=[&](const TArray<FLDCombatPreviewSlow>& Rows,ELDProjectedAttribute Attribute,const TCHAR* What)
@@ -7736,7 +7653,7 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
             for(const FLDDemoStatDefinition* Stat:StatDefs)
             {
                 const int32 Count=StatPointsOf(View,FName(*Stat->Id));
-                const FLDDemoStatBonus* Bonus=Count>0?Stat->PerPoint.FindByPredicate([&Place](const FLDDemoStatBonus& Each){return HudBonusAttribute(Each.Stat)==Place.Attribute;}):nullptr;
+                const FLDDemoStatBonus* Bonus=Count>0?Stat->PerPoint.FindByPredicate([&Place](const FLDDemoStatBonus& Each){return LDAttributeProjection::BonusAttribute(Each.Stat)==Place.Attribute;}):nullptr;
                 if(Bonus){Named.Add(FString::Printf(TEXT("%s %d × %s"),*ContentName(&Definitions,Stat->Id),Count,*HudBonusAmount(*Bonus).Replace(TEXT("+"),TEXT(""))));}
             }
             Row.Steps.Add({EStatSource::Points,Named.IsEmpty()?FString(TEXT("加点")):TEXT("加点 ")+FString::Join(Named,TEXT("、")),Points});
@@ -7750,7 +7667,7 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
                 if(!Card.IsInstalled()){continue;}
                 const FString StatId=CardStatId(&Definitions,Card.DefinitionId);
                 const FLDDemoStatDefinition* const* Stat=StatId.IsEmpty()?nullptr:StatDefs.FindByPredicate([&StatId](const FLDDemoStatDefinition* Each){return Each->Id==StatId;});
-                if(Stat&&(*Stat)->PerPoint.ContainsByPredicate([&Place](const FLDDemoStatBonus& Each){return HudBonusAttribute(Each.Stat)==Place.Attribute;}))
+                if(Stat&&(*Stat)->PerPoint.ContainsByPredicate([&Place](const FLDDemoStatBonus& Each){return LDAttributeProjection::BonusAttribute(Each.Stat)==Place.Attribute;}))
                 {++PerStat.FindOrAdd(ContentName(&Definitions,StatId));}
             }
             TArray<FString> Named;
@@ -7776,7 +7693,7 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
                     if(Bonus.ExpiresAtMs<=At){continue;}
                     for(const FLDDemoStatBonus& Stat:Bonus.Stats)
                     {
-                        if(HudBonusAttribute(Stat.Stat)!=Place.Attribute){continue;}
+                        if(LDAttributeProjection::BonusAttribute(Stat.Stat)!=Place.Attribute){continue;}
                         Row.Steps.Add({EStatSource::Temporary,FString::Printf(TEXT("临时 %s · %s 秒后消失"),*HudTemporaryName(&Definitions,Bonus.SourceDefinition),
                             *HudWholeSeconds(Bonus.ExpiresAtMs-At)),HudBonusAmount(Stat)});
                         bNamed=true;
@@ -8103,7 +8020,7 @@ LDHUD::FSelfIconsView LDHUD::SelfIcons(const FLDCombatOwnerView* Combat,bool bCl
             Icon.Kind=Status.ControlBlocks!=0?ESelfIconKind::Control:ESelfIconKind::Temporary;
             Icon.bPositive=StatusIsPositive(Status.StatusId);
             Icon.Glyph=IconGlyph(Name);Icon.Tip=Name;Icon.Source=ESelfIconSource::Status;Icon.StatusId=Status.StatusId;
-            if(const TCHAR* Id=HudStatusContentId(Status.StatusId)){Icon.ContentId=Id;Icon.IconId=ContentIconId(Content,Icon.ContentId);}
+            if(const TCHAR* Id=LDLog::StatusId(Status.StatusId)){Icon.ContentId=Id;Icon.IconId=ContentIconId(Content,Icon.ContentId);}
             Icon.Key=FName(*FString::Printf(TEXT("Status.%d"),int32(Status.StatusId)));
             Icon.ExpiresAtMs=FMath::Max<int64>(0,Status.ExpiresAtMs);Icon.Stacks=Status.Stacks;
             if(Status.Stacks>1){Icon.Tip+=FString::Printf(TEXT(" ×%d"),int32(Status.Stacks));}

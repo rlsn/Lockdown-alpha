@@ -1,4 +1,5 @@
 #include "Probes/LDDemoEntryProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -66,13 +67,7 @@ struct FRoomProbe
 };
 
 bool Save(const TSharedRef<FJsonObject>& Report, const FString& File)
-{
-    FString Json;
-    const FString Temporary = File + TEXT(".tmp");
-    return FJsonSerializer::Serialize(Report, TJsonWriterFactory<>::Create(&Json))
-        && FFileHelper::SaveStringToFile(Json, *Temporary, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-        && IFileManager::Get().Move(*File, *Temporary, true, true);
-}
+{ return LDProbeReport::Publish(Report, File); }
 
 struct FDeathParticleCounts
 {

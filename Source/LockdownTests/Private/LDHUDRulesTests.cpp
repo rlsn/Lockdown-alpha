@@ -2956,6 +2956,21 @@ bool FLDHUDFieldRewardNoticesTest::RunTest(const FString& Parameters)
     TestEqualSensitive(TEXT("XP alone is still told"),LDHUD::FieldRewardNotice(Reward(TEXT("airdrop"),7,200,ELDFieldRewardResult::None),nullptr),
         FString(LDTerms::Airdrop)+TEXT("：")+XP);
     TestTrue(TEXT("An unknown event is named as unknown, never as another event"),LDHUD::FieldRewardEventName(TEXT("hud_fixture_event")).StartsWith(TEXT("未知事件")));
+    // Every event the authority pays names its own source.
+    TestEqualSensitive(TEXT("The final turf spray names its event"),LDHUD::FieldRewardEventName(TEXT("final_spray")),FString(LDTerms::TurfGoalSpray));
+    for(const TCHAR* Rain:{TEXT("daily_airdrop_1"),TEXT("daily_airdrop_2"),TEXT("daily_airdrop_3")})
+    {
+        TestEqualSensitive(FString::Printf(TEXT("%s names the rain hotspot"),Rain),LDHUD::FieldRewardEventName(Rain),
+            FString(LDTerms::DailyName(ELDDailyModifier::AirdropRain)));
+    }
+    for(const ELDCampAffix Affix:{ELDCampAffix::Fridge,ELDCampAffix::Bonus,ELDCampAffix::Audit})
+    {
+        const FString Event=FString::Printf(TEXT("%s_camp_hud_fixture"),LDPacing::AffixId(Affix));
+        TestEqualSensitive(FString::Printf(TEXT("%s names its camp affix"),*Event),LDHUD::FieldRewardEventName(FName(*Event)),
+            FString(LDTerms::AffixName(Affix)));
+    }
+    TestTrue(TEXT("A bare affix id with no camp stays unknown"),LDHUD::FieldRewardEventName(TEXT("ca_fridge_")).StartsWith(TEXT("未知事件")));
+    TestTrue(TEXT("A rain drop past the third segment stays unknown"),LDHUD::FieldRewardEventName(TEXT("daily_airdrop_4")).StartsWith(TEXT("未知事件")));
     TestTrue(TEXT("Nothing to tell is empty"),LDHUD::FieldRewardNotice(Reward(TEXT("airdrop"),9,0,ELDFieldRewardResult::None),nullptr).IsEmpty());
 
     // New entries since a known count, oldest first.
