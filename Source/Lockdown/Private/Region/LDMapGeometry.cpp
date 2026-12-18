@@ -38,13 +38,14 @@ const TCHAR* OptionalPrefix(ELDDemoWorldAnchorKind Kind)
     {
     case ELDDemoWorldAnchorKind::MiniFlag: return MiniFlagPrefix();
     case ELDDemoWorldAnchorKind::Locker: return LockerPrefix();
+    case ELDDemoWorldAnchorKind::FinalBoost: return FinalBoostPrefix();
     default: return nullptr;
     }
 }
 
 bool OptionalKindOf(const FString& Id, ELDDemoWorldAnchorKind& Out)
 {
-    for (const ELDDemoWorldAnchorKind Kind : {ELDDemoWorldAnchorKind::MiniFlag, ELDDemoWorldAnchorKind::Locker})
+    for (const ELDDemoWorldAnchorKind Kind : {ELDDemoWorldAnchorKind::MiniFlag, ELDDemoWorldAnchorKind::Locker, ELDDemoWorldAnchorKind::FinalBoost})
     {
         if (Id.StartsWith(OptionalPrefix(Kind), ESearchCase::CaseSensitive) && Id.Len() > FCString::Strlen(OptionalPrefix(Kind)))
         {
@@ -832,6 +833,7 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         else if (Kind.Equals(TEXT("FinalSpawn"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalSpawn; }
         else if (Kind.Equals(TEXT("FinalDelivery"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalDelivery; }
         else if (Kind.Equals(TEXT("FinalRespawn"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalRespawn; }
+        else if (Kind.Equals(TEXT("FinalBoost"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalBoost; }
         else { return Check.Require(false, Anchor.Id, TEXT("unknown anchor kind")); }
         bool KnownId = false;
         // The Boss patrol order is canonical, optional points carry their kind prefix; every other anchor is named by the
@@ -996,13 +998,14 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         default: return {};
         }
     };
-    int32 Airdrops = 0, Waypoints = 0, MiniFlags = 0, Lockers = 0;
+    int32 Airdrops = 0, Waypoints = 0, MiniFlags = 0, Lockers = 0, FinalBoosts = 0;
     for (const auto& Zone : Out.Anchors)
     {
         Waypoints += Zone.Kind == ELDDemoWorldAnchorKind::BossWaypoint ? 1 : 0;
         Airdrops += Zone.Kind == ELDDemoWorldAnchorKind::Airdrop ? 1 : 0;
         MiniFlags += Zone.Kind == ELDDemoWorldAnchorKind::MiniFlag ? 1 : 0;
         Lockers += Zone.Kind == ELDDemoWorldAnchorKind::Locker ? 1 : 0;
+        FinalBoosts += Zone.Kind == ELDDemoWorldAnchorKind::FinalBoost ? 1 : 0;
         if (Zone.Kind == ELDDemoWorldAnchorKind::Capture || Zone.Kind == ELDDemoWorldAnchorKind::Camp || !ZoneRadius(Zone.Kind).IsSet())
         {
             continue;
@@ -1034,7 +1037,10 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         || !Check.Require(Lockers >= LDDemoWorld::MinLockers && Lockers <= LDDemoWorld::MaxLockers
             && Lockers >= Content.Parameters.Explore.LockerCount, Root.Path,
             FString::Printf(TEXT("the level holds %d locker_* points; delivery lockers need %d to %d and at least EXPLORE.LockerCount"),
-                Lockers, LDDemoWorld::MinLockers, LDDemoWorld::MaxLockers)))
+                Lockers, LDDemoWorld::MinLockers, LDDemoWorld::MaxLockers))
+        || !Check.Require(FinalBoosts >= LDDemoWorld::MinFinalBoosts && FinalBoosts <= LDDemoWorld::MaxFinalBoosts, Root.Path,
+            FString::Printf(TEXT("the level holds %d final_boost_* points; the final's boost pads allow at most %d"), FinalBoosts,
+                LDDemoWorld::MaxFinalBoosts)))
     {
         return false;
     }

@@ -1,6 +1,7 @@
 #include "Probes/LDUICoverageProbe.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeReport.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/EditableTextBox.h"
 #include "Components/TextBlock.h"
@@ -54,9 +55,17 @@
 #include "World/LDCampDirector.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Engine/UserInterfaceSettings.h"
 
 namespace LDDemoTests
 {
+// Phase 2B: the probe pages read the segment's first objective row (F1's slot-0 flag, the arena).
+static const FLDObjectiveView& FirstObjective(const FLDPublicMatchView& View)
+{
+    static const FLDObjectiveView None;
+    return View.Objectives.IsEmpty() ? None : View.Objectives[0];
+}
+
 class FUICoverageProbe:public TSharedFromThis<FUICoverageProbe>
 {
 public:
@@ -68,7 +77,7 @@ public:
     double PageAt=0.,Due=0.;
     int32 Page=0,Combo=0,Step=0;
     int32 Width=0,Height=0;
-    bool bCapturing=false,bFrontend=false,bClient=false,bAllSizes=false;
+    bool bCapturing=false,bFrontend=false,bClient=false,bAllSizes=false,bWide=false;
     TArray<FString> Missed;
     TWeakObjectPtr<UNiagaraComponent> ArtTestSmoke;
     bool bResearchSampleReceived=false,bResearchHostDenied=false;
@@ -78,6 +87,8 @@ public:
     // -LDUICoveragePages=A,B: only pages whose name starts with one of these are shot. The pages before them still run
     // (they are how the match gets there) without their shots, and the run ends after the last wanted page.
     TArray<FString> Wanted;
+    FGuid BeforeVoteOffer;
+    bool bReopenedVote=false;
     bool IsWanted(const FString& Name) const
     {
         if(Wanted.IsEmpty()){return true;}
@@ -96,14 +107,14 @@ public:
         int32 Only=-1;
     };
     TArray<FPage> Pages;
-    struct FCombo {int32 W,H;float Text;const TCHAR* Tag;};
-    const FCombo Combos[4]={{1920,1080,1.f,TEXT("1080_100")},{1920,1080,1.25f,TEXT("1080_125")},{1280,720,1.f,TEXT("720_100")},{1280,720,1.25f,TEXT("720_125")}};
+    struct FCombo {int32 W,H;float Text;const TCHAR* Tag;float Interface=1.f;};
+    const FCombo Combos[6]={{1920,1080,1.f,TEXT("1080_100")},{1920,1080,1.25f,TEXT("1080_125")},{1280,720,1.f,TEXT("720_100")},{1280,720,1.25f,TEXT("720_125")},
+        {2560,1080,1.f,TEXT("wide_100")},{1920,1080,1.f,TEXT("1080_ui110"),1.1f}};
 
     void Check(bool bPassed,const FString& Name,const FString& Detail=FString())
     {
-        auto Row=MakeShared<FJsonObject>();Row->SetStringField(TEXT("name"),Name);Row->SetBoolField(TEXT("passed"),bPassed);
+        const TSharedRef<FJsonObject> Row=LDProbeReport::AddCheck(Checks,Name,bPassed);
         if(!Detail.IsEmpty()){Row->SetStringField(TEXT("detail"),Detail);}
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
         if(!bPassed&&Error.IsEmpty()){Error=Name+TEXT(": ")+Detail;}
     }
     bool Finish()
@@ -114,9 +125,7 @@ public:
         Report->SetArrayField(TEXT("checks"),Checks);Report->SetArrayField(TEXT("screenshots"),Shots);
         TArray<TSharedPtr<FJsonValue>> MissedRows;for(const FString& Name:Missed){MissedRows.Add(MakeShared<FJsonValueString>(Name));}
         Report->SetArrayField(TEXT("missed"),MissedRows);
-        FString Text;FJsonSerializer::Serialize(Report,TJsonWriterFactory<>::Create(&Text));
-        FFileHelper::SaveStringToFile(Text,*FPaths::Combine(Output,bFrontend?TEXT("UICoverage-Frontend.json"):bClient?TEXT("UICoverage-Client.json"):TEXT("UICoverage-Match.json")),
-            FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+        LDProbeReport::Publish(Report,FPaths::Combine(Output,bFrontend?TEXT("UICoverage-Frontend.json"):bClient?TEXT("UICoverage-Client.json"):TEXT("UICoverage-Match.json")));
         FPlatformMisc::RequestExit(false);
         return false;
     }
@@ -250,8 +259,8 @@ public:
     int32 ArenaAhead(ALDPlayerController& PC) const
     {
         const FLDPublicMatchView* View=Match(PC);
-        if(!View||View->Objective.Kind!=ELDObjectiveKind::Arena
-            ||(View->Objective.Phase!=ELDObjectivePhase::Announced&&View->Objective.Phase!=ELDObjectivePhase::Open)){return INDEX_NONE;}
+        if(!View||FirstObjective(*View).Kind!=ELDObjectiveKind::Arena
+            ||(FirstObjective(*View).Phase!=ELDObjectivePhase::Announced&&FirstObjective(*View).Phase!=ELDObjectivePhase::Open)){return INDEX_NONE;}
         const int32 Index=Pages.FindLastByPredicate([](const FPage& Planned){return Planned.Name==TEXT("Match_Arena");});
         return Index>Page?Index:INDEX_NONE;
     }
@@ -270,6 +279,17 @@ public:
     {
         // A fresh UserDir opens 怎么玩 by itself the first time the main menu shows.
         Pages.Add({TEXT("Front_HowTo"),[this](ALDPlayerController& PC,double Now){return PC.RootUI&&Settled(Now,3.);}});
+        if(Wanted.Contains(TEXT("Front_HowTo")))
+        {
+            for(int32 I=1;I<6;++I)
+            {
+                Pages.Add({FString::Printf(TEXT("Front_HowTo%d"),I+1),[this,I](ALDPlayerController& PC,double Now)
+                {
+                    if(Once(Now,0)){Check(Click(PC.RootUI,*FString::Printf(TEXT("Lesson%d"),I)),TEXT("Lesson topic is selectable"));}
+                    return Settled(Now,.5);
+                }});
+            }
+        }
         Pages.Add({TEXT("Front_Menu"),[this](ALDPlayerController& PC,double Now)
             {if(Once(Now,0)){Click(PC.RootUI,TEXT("HowToBack"));}return Settled(Now,1.);}});
         Pages.Add({TEXT("Front_MenuHover"),[this](ALDPlayerController& PC,double Now)
@@ -308,10 +328,21 @@ public:
                     if(auto* Name=Cast<UEditableTextBox>(PC.RootUI->WidgetTree->FindWidget(TEXT("PlayerName")))){Name->SetText(FText::FromString(TEXT("雾港街溜子")));}
                 }
                 if(Once(Now,1,1.5)){Click(PC.RootUI,TEXT("Start"));}
-                if(Once(Now,3,1.8)){if(ULDCommandButton* Host=FindButton(PC.RootUI,TEXT("Host"))){Host->SetKeyboardFocus();}}
+                if(Once(Now,3,1.8)){Click(PC.RootUI,TEXT("HostTab"));if(ULDCommandButton* Host=FindButton(PC.RootUI,TEXT("Host"))){Host->SetKeyboardFocus();}}
+                if(Index==0&&Once(Now,5,2.2))
+                {
+                    Check(!FindButton(PC.RootUI,TEXT("StartAIFewer"))&&!FindButton(PC.RootUI,TEXT("StartAIMore")),
+                        TEXT("The host page has no AI stepper: 创建房间 opens the room with the default AI count"));
+                }
                 return Settled(Now,2.8);
             }});
             Start.Only=Index;
+            FPage& Join=Pages.Add_GetRef({TEXT("Front_Join"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){Click(PC.RootUI,TEXT("JoinTab"));}
+                return Settled(Now,.6);
+            }});
+            Join.Only=Index;
         }
         Pages.Add({TEXT("Front_Exit"),[this](ALDPlayerController& PC,double Now)
             {
@@ -347,6 +378,24 @@ public:
     }
     bool WantsFinal() const
     {return Wanted.ContainsByPredicate([](const FString& Prefix){return Prefix.StartsWith(TEXT("Match_Final"));});}
+    bool WaitForResult(ALDPlayerController& PC,double Now)
+    {
+        const auto* View=Match(PC);
+        if(!View){return false;}
+        if(View->Phase==ELDMatchPhase::Results){return true;}
+        if(View->Timeline.bCountdownPaused)
+        {
+            if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
+            return false;
+        }
+        // DEV AdvanceCountdown moves both final timestamps. A direct run has almost no earlier field time
+        // to borrow; never shift the published final start before the match start or the end before opening.
+        if(!View->Showdown.bStarted||!Once(Now,100+int32((Now-PageAt)/3.),2.)){return false;}
+        const int64 SafeMs=FMath::Min(View->Showdown.StartedAtMs-View->StartedAtMs,
+            View->Showdown.EndsAtMs-FMath::Max(View->OpenAtMs,View->ServerNowMs)-1000);
+        if(SafeMs>=1000){Dev(PC,ELDDevTestOp::AdvanceCountdown,SafeMs/1000);}
+        return false;
+    }
     void PlanDirectResults()
     {
         TArray<FPage> Direct;
@@ -363,7 +412,7 @@ public:
                         const bool bField=InPhase(PC,ELDMatchPhase::Development)&&PC.OwnerState.LifePhase==ELDLifePhase::Alive;
                         if(!bField){if(Once(Now,100+int32((Now-PageAt)/3.),1.)){Dev(PC,ELDDevTestOp::SkipPreparation,0);}return false;}
                         // A max-level sample build, so the results have a build to show.
-                        if(HeldAt<0.){HeldAt=Now;Dev(PC,ELDDevTestOp::ApplyBreakoutPreset,0,TEXT("breakout_element_loop"));}
+                        if(HeldAt<0.){HeldAt=Now;Dev(PC,ELDDevTestOp::ApplyBreakoutPreset,0,TEXT("breakout_reactor"));}
                         return Now-HeldAt>=2.;
                     },60.,false});
                 if(WantsFinal()){continue;}
@@ -374,7 +423,8 @@ public:
                         return bResults;
                     },30.,false});
             }
-            else if(Planned.Name==TEXT("Lobby_Solo")||Planned.Name.StartsWith(TEXT("Match_Results"))||Planned.Name.StartsWith(TEXT("Match_Final")))
+            else if(Planned.Name==TEXT("Lobby_Solo")||Planned.Name.StartsWith(TEXT("Match_Results"))
+                ||(WantsFinal()&&Planned.Name.StartsWith(TEXT("Match_Final"))))
             {Direct.Add(Planned);}
         }
         Pages=MoveTemp(Direct);DealerPages.Reset();
@@ -494,7 +544,7 @@ public:
                 ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
                 if(Ring&&Ring->IsOpen()&&Once(Now,3,.5)){PC.HUDUI->ToggleWorkshop();}
                 // Past the spawn protection, with the hotspot running.
-                return View&&View->Daily.Active==ELDDailyModifier::Tether&&Now-HeldAt>=5.;
+                return View&&View->Daily.Has(ELDDailyModifier::Tether)&&Now-HeldAt>=5.;
             },90.,false});
         Pages.Add({TEXT("Match_TetherOwn"),[this](ALDPlayerController& PC,double Now)
             {
@@ -562,10 +612,30 @@ public:
                 if(Once(Now,0)){PC.SetDemoAICount(6);}
                 return Guests(PC)==1&&GuestReady(PC)&&Settled(Now,2.5);
             },90.});
+        // The Host's room address eye: open shows the full IP:Port and the room code, closed again the masked address.
+        Pages.Add({TEXT("Lobby_AddressShown"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){Check(Click(PC.RootUI,TEXT("ToggleShowAddress")),TEXT("The Host's room address eye opens"));}
+                return Settled(Now,.6);
+            },10.});
+        Pages.Add({TEXT("Lobby_AddressHidden"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){Check(Click(PC.RootUI,TEXT("ToggleShowAddress")),TEXT("The Host's room address eye closes"));}
+                return Settled(Now,.6);
+            },10.});
+        Pages.Add({TEXT("Lobby_Rules"),[this](ALDPlayerController& PC,double Now)
+            {if(Once(Now,0)){Click(PC.RootUI,TEXT("LobbyRules"));}return PC.RootUI&&PC.RootUI->IsRulesOpen()&&Settled(Now,.6);},10.});
+        Pages.Add({TEXT("Lobby_Close"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){Click(PC.RootUI,TEXT("RulesBack"));}
+                if(Once(Now,1,.4)){Click(PC.RootUI,TEXT("LeaveRoom"));}
+                return PC.RootUI&&!PC.RootUI->IsRulesOpen()&&Settled(Now,1.);
+            },10.});
         Pages.Add({TEXT("Lobby_ButtonPressed"),[this](ALDPlayerController& PC,double Now)
             {
-                if(Once(Now,0)){LDSlateProbeInput::Pointer(FindButton(PC.RootUI,TEXT("LobbyBuildBlueprint")),EKeys::LeftMouseButton,true,false);}
-                return Settled(Now,.6);
+                if(Once(Now,0)){Click(PC.RootUI,TEXT("CancelLeave"));}
+                if(Once(Now,1,.4)){LDSlateProbeInput::Pointer(FindButton(PC.RootUI,TEXT("LobbyBuildBlueprint")),EKeys::LeftMouseButton,true,false);}
+                return Settled(Now,1.);
             },10.,false});
         Pages.Add({TEXT("Lobby_Blueprint"),[this](ALDPlayerController& PC,double Now)
             {
@@ -599,6 +669,35 @@ public:
                 if(Ring&&Ring->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
                 return Ring&&!Ring->IsOpen()&&Settled(Now,1.);
             }});
+        if(Wanted.Contains(TEXT("Match_VoteInput")))
+        {
+            Pages.Add({TEXT("Match_VoteInput"),[this](ALDPlayerController& PC,double Now)
+            {
+                auto* HUD=PC.HUDUI.Get();
+                const auto* State=PC.GetWorld()->GetGameState<ALDGameState>();
+                if(!HUD||!State||!PC.Controls||!HUD->Workshop){return false;}
+                const auto* Progression=PC.ReadOwnProgression();
+                const auto* Ballot=State->PublicMatch.Daily.Ballots.FindByPredicate([&PC](const FLDDailyBallotView& B)
+                    {return B.Contender==PC.OwnerState.ContenderId;});
+                if(Once(Now,0))
+                {
+                    Check(Progression&&Progression->bHasCardOffer,TEXT("Vote starts with an unclaimed batch"));
+                    if(Progression){BeforeVoteOffer=Progression->CardOffer.OfferId;}
+                    for(int32 I:{0,1})
+                    {Check(HUD->HandleContextualKeyPress(PC.BindingKey(LDControlActions::Picks()[I]),false,false,false),TEXT("Ballot and repeated key are consumed"));}
+                    return false;
+                }
+                if(!Ballot||!Progression){return false;}
+                if(Ballot->Choice==0&&HUD->Workshop->IsOpen()&&Once(Now,1,.5))
+                {bReopenedVote=Click(HUD,TEXT("HUDRevote"));Check(bReopenedVote,TEXT("The vote chip reopens the ballot"));return false;}
+                if(Ballot->Choice==0&&bReopenedVote&&!HUD->Workshop->IsOpen()&&Once(Now,2,1.5))
+                {Check(Click(HUD,TEXT("HUDDailyVote2")),TEXT("A different ballot can be cast explicitly"));return false;}
+                if(!Fired.Contains(2)||!Settled(Now,2.5)){return false;}
+                Check(Ballot->Choice==2,TEXT("The published ballot reflects the explicit change"),FString::FromInt(Ballot->Choice));
+                Check(bReopenedVote&&BeforeVoteOffer.IsValid()&&Progression->bHasCardOffer&&BeforeVoteOffer==Progression->CardOffer.OfferId,TEXT("Voting never consumes a card"));
+                return true;
+            },12.});
+        }
         if (Wanted.Num()==1 && Wanted[0]==TEXT("Match_RestArtPerformance"))
         {
             PlanArtPerformance();
@@ -818,8 +917,7 @@ public:
                 return Workshop->IsOpen()&&Settled(Now,2.);
             },20.});
         // A real death: the level-1 host, not invulnerable, stands in DEV ownerless fire and miasma at its feet until it
-        // falls; the death panel follows from the authority. First with the build page open as death opens it (the small
-        // panel between its columns), then a second death with the page closed (the full death view: recap and spawn choice).
+        // falls; open the build page on the first death, leave it closed on the second.
         const auto Burn=[this](ALDPlayerController& PC,double Now,int32 First)
         {
             for(int32 Try=0;Try<30;++Try)
@@ -836,7 +934,16 @@ public:
                 if(PC.OwnerState.LifePhase==ELDLifePhase::Dead)
                 {
                     if(Ring&&!Ring->IsOpen()&&Once(Now,40)){PC.HUDUI->ToggleWorkshop();}
-                    return Ring&&Ring->IsOpen()&&Now-DeadAt>=.8;
+                    if(!Ring||!Ring->IsOpen()){return false;}
+                    if(Once(Now,41)){Ring->ShowTab(ULDWorkshop::ETab::Offers);}
+                    if(Now-DeadAt>=.5&&Once(Now,42))
+                    {
+                        Check(!Ring->View().Batches.IsEmpty(),TEXT("Death build has a pending offer"));
+                        Check(Click(PC.HUDUI,TEXT("HUDSpawnChoice2")),TEXT("The second spawn can be clicked alongside the build"));
+                    }
+                    if(Now-DeadAt<1.){return false;}
+                    Check(PC.OwnerState.Pacing.SpawnChosen==1,TEXT("The server selected the second spawn while building"));
+                    return true;
                 }
                 DeadAt=Now;
                 Burn(PC,Now,0);
@@ -982,7 +1089,7 @@ public:
         FieldSite(TEXT("Match_Airdrop"),[](const FLDPublicMatchView& View,FVector& Site)
             {Site=View.Airdrop.PositionCm;return View.Airdrop.Phase==ELDAirdropPhase::Announced||View.Airdrop.Phase==ELDAirdropPhase::Landed;},40.);
         FieldSite(TEXT("Match_Objective"),[](const FLDPublicMatchView& View,FVector& Site)
-            {Site=View.Objective.CentreCm;return View.Objective.Phase==ELDObjectivePhase::Announced||View.Objective.Phase==ELDObjectivePhase::Open;},70.);
+            {Site=FirstObjective(View).CentreCm;return FirstObjective(View).Phase==ELDObjectivePhase::Announced||FirstObjective(View).Phase==ELDObjectivePhase::Open;},70.);
         // The open flag: the host steps inside (DEV teleport) while the guest client does the same, so the flag is
         // contested; the guest leaves again a few seconds later and the host's own spray runs.
         {
@@ -990,7 +1097,7 @@ public:
             {
                 const FLDPublicMatchView* View=Match(PC);
                 if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);HeldAt=-1.;Resize(PC,1920,1080);}
-                if(!View||View->Objective.Kind!=ELDObjectiveKind::MiniFlag||View->Objective.Phase!=ELDObjectivePhase::Open){return false;}
+                if(!View||FirstObjective(*View).Kind!=ELDObjectiveKind::MiniFlag||FirstObjective(*View).Phase!=ELDObjectivePhase::Open){return false;}
                 if(HeldAt<0.){HeldAt=Now;}
                 static const FVector Within[]={FVector(-60,0,0),FVector(0,70,0),FVector(60,40,0)};
                 for(int32 Try=0;Try<3;++Try)
@@ -998,32 +1105,32 @@ public:
                     if(Now-HeldAt>=.2+Try*1.&&Once(Now,1+Try))
                     {
                         const APawn* Self=PC.GetPawn();
-                        if(Self&&FVector::Dist2D(Self->GetActorLocation(),View->Objective.CentreCm)<110.){break;}
+                        if(Self&&FVector::Dist2D(Self->GetActorLocation(),FirstObjective(*View).CentreCm)<110.){break;}
                         ELDGrowthReason Reason=ELDGrowthReason::None;
-                        PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,View->Objective.CentreCm+Within[Try]+FVector(0,0,120));
+                        PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,FirstObjective(*View).CentreCm+Within[Try]+FVector(0,0,120));
                     }
                 }
-                return View->Objective.bContested&&Now-HeldAt>=1.2;
+                return FirstObjective(*View).bContested&&Now-HeldAt>=1.2;
             },45.});
             Contested.Only=0;
             FPage& Spray=Pages.Add_GetRef({TEXT("Match_FlagSpray"),[this](ALDPlayerController& PC,double Now)
             {
                 const FLDPublicMatchView* View=Match(PC);
                 if(Once(Now,0)){Resize(PC,1920,1080);}
-                if(!View||View->Objective.Phase!=ELDObjectivePhase::Open){return false;}
+                if(!View||FirstObjective(*View).Phase!=ELDObjectivePhase::Open){return false;}
                 // The DEV teleport may have set the host on a prop top inside the flag with no route back to the field: the
                 // body unstuck moves it out after 5 s (LD_BODY_UNSTUCK reason=NoRoute), often as the guest leaves. Back
                 // inside, once a second, at another point of the flag's ring.
                 const APawn* Self=PC.GetPawn();
                 const int32 Try=int32(Now-PageAt);
-                if(Self&&FVector::Dist2D(Self->GetActorLocation(),View->Objective.CentreCm)>=150.&&Once(Now,10+Try))
+                if(Self&&FVector::Dist2D(Self->GetActorLocation(),FirstObjective(*View).CentreCm)>=150.&&Once(Now,10+Try))
                 {
                     const double Angle=.7+Try*2.4;
                     ELDGrowthReason Reason=ELDGrowthReason::None;
                     PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,
-                        View->Objective.CentreCm+FVector(FMath::Cos(Angle)*110.,FMath::Sin(Angle)*110.,120.));
+                        FirstObjective(*View).CentreCm+FVector(FMath::Cos(Angle)*110.,FMath::Sin(Angle)*110.,120.));
                 }
-                return !View->Objective.bContested&&View->Objective.SprayMs>=900;
+                return !FirstObjective(*View).bContested&&FirstObjective(*View).SprayMs>=900;
             },30.});
             Spray.Only=0;
         }
@@ -1144,7 +1251,7 @@ public:
         FieldSite(TEXT("Match_Locker"),[](const FLDPublicMatchView& View,FVector& Site)
             {if(View.Lockers.IsEmpty()){return false;}Site=View.Lockers[0].PositionCm;return true;},85.,true);
         FieldSite(TEXT("Match_Arena"),[](const FLDPublicMatchView& View,FVector& Site)
-            {Site=View.Objective.CentreCm;return View.Objective.Kind==ELDObjectiveKind::Arena&&(View.Objective.Phase==ELDObjectivePhase::Announced||View.Objective.Phase==ELDObjectivePhase::Open);},110.);
+            {Site=FirstObjective(View).CentreCm;return FirstObjective(View).Kind==ELDObjectiveKind::Arena&&(FirstObjective(View).Phase==ELDObjectivePhase::Announced||FirstObjective(View).Phase==ELDObjectivePhase::Open);},110.);
         // The second-hand dealer: the match plans its time and camp (ALDGameMode::GetPeddler; anywhere from the end of the
         // first field to the third, out for about a minute), so its three pages are not at a fixed place: Tick puts them
         // in front of the next page as soon as it is out in a field (after the host's preset). The host jumps beside its
@@ -1303,8 +1410,7 @@ public:
             {
                 if(Once(Now,0)&&PC.RootUI){PC.RootUI->CloseTopModal();PC.RootUI->CloseTopPanel();if(PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}}
                 if(Once(Now,9)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
-                if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,10,1.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
-                if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,11,40.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
+                if(InPhase(PC,ELDMatchPhase::Development)&&Match(PC)&&!Match(PC)->Showdown.bStarted&&Once(Now,10,1.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
                 // The shot is taken while the turf is still locked (the opening's steps show only then).
                 const FLDPublicMatchView* View=Match(PC);
                 const bool bLocked=View&&View->Showdown.bStarted&&View->TurfRadiusCm>0&&View->CircleState==ELDCircleState::NotOpen;
@@ -1317,8 +1423,7 @@ public:
                 if(Once(Now,0)&&PC.RootUI){PC.RootUI->CloseTopModal();PC.RootUI->CloseTopPanel();if(PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}}
                 if(Once(Now,9)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
                 // One request; a second one while the queued opening is pending is refused (StaleContext) and toasts.
-                if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,10,1.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
-                if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,11,40.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
+                if(InPhase(PC,ELDMatchPhase::Development)&&Match(PC)&&!Match(PC)->Showdown.bStarted&&Once(Now,10,1.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
                 return InPhase(PC,ELDMatchPhase::CaptureOpen)&&Settled(Now,10.);
             },120.});
         // The final with the wave's emblem out (carried or on the ground): the objective bar's emblem line and its clock.
@@ -1329,17 +1434,33 @@ public:
                 if(HeldAt<0.){HeldAt=Now;}
                 return Now-HeldAt>=.6;
             },120.});
+        if(Wanted.Contains(TEXT("Match_FinalDeath")))
+        {
+            Pages.Add({TEXT("Match_FinalDeath"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetInvulnerable,0);}
+                if(Once(Now,1,1.)){Dev(PC,ELDDevTestOp::KillSelf,0);}
+                if(!PC.HUDUI||!PC.HUDUI->Workshop||PC.OwnerState.LifePhase!=ELDLifePhase::Dead){return false;}
+                if(!PC.HUDUI->Workshop->IsOpen()&&Once(Now,2)){PC.HUDUI->ToggleWorkshop();}
+                if(!PC.HUDUI->Workshop->IsOpen()||!Settled(Now,2.)){return false;}
+                Check(PC.OwnerState.Pacing.SpawnCandidates.Num()==5&&Click(PC.HUDUI,TEXT("HUDSpawnChoice5")),TEXT("All five final spawn choices are available alongside the build"));
+                return true;
+            },20.});
+        }
+        if(Wanted.Contains(TEXT("Match_ResultsMoment")))
+        {
+            Pages.Add({TEXT("Match_ResultsMoment"),[this](ALDPlayerController& PC,double Now)
+            {
+                return WaitForResult(PC,Now)&&PC.ActiveWinnerMoment()!=nullptr;
+            },900.});
+        }
         Pages.Add({TEXT("Match_Results"),[this](ALDPlayerController& PC,double Now)
             {
 
                 // The result is locked by the final field's ordinary end; only its clock is brought forward.
-                if(!InPhase(PC,ELDMatchPhase::Results))
-                {
-                    if(Once(Now,100+int32((Now-PageAt)/3.),2.)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);Dev(PC,ELDDevTestOp::AdvanceCountdown,3600);}
-                    ResultsSeen=-1.;return false;
-                }
+                if(!WaitForResult(PC,Now)){ResultsSeen=-1.;return false;}
                 if(ResultsSeen<0.){ResultsSeen=Now;}
-                return Now-ResultsSeen>=3.;
+                return !PC.ActiveWinnerMoment()&&Now-ResultsSeen>=3.;
             },900.});
         Pages.Add({TEXT("Match_ResultsReplay"),[this](ALDPlayerController& PC,double Now)
             {
@@ -1359,6 +1480,15 @@ public:
                 if(PC.BuildBlueprints&&!PC.BuildBlueprints->IsViewerOpen()&&Once(Now,0,.5)){PC.BuildBlueprints->ToggleViewer();}
                 return PC.BuildBlueprints&&PC.BuildBlueprints->IsViewerOpen()&&Settled(Now,1.6);
             }});
+        // A focused presentation run does not depend on a particular sequence of random field sites or kills.
+        if(Wanted.Contains(TEXT("Match_Scoreboard")))
+        {
+            const int32 Start=Pages.IndexOfByPredicate([](const FPage& P){return P.Name==TEXT("Match_Respawned");})+1;
+            const int32 End=Pages.IndexOfByPredicate([](const FPage& P){return P.Name==TEXT("Match_Scoreboard");});
+            if(Start>0&&End>Start&&!MakeArrayView(Pages).Slice(Start,End-Start).ContainsByPredicate([this](const FPage& P){return IsWanted(P.Name);})
+                &&!DealerPages.ContainsByPredicate([this](const FPage& P){return IsWanted(P.Name);}))
+            {Pages.RemoveAt(Start,End-Start);DealerPages.Reset();}
+        }
     }
     double ResultsSeen=-1.;
     static int32 Guests(ALDPlayerController& PC)
@@ -1435,7 +1565,7 @@ public:
                 const FLDPublicMatchView* View=Match(PC);
                 if(Once(Now,0)){HeldAt=-1.;Resize(PC,1920,1080);}
                 // It steps in only once somebody is spraying (the host): alone it would simply win the flag.
-                if(!View||View->Objective.Kind!=ELDObjectiveKind::MiniFlag||View->Objective.Phase!=ELDObjectivePhase::Open||View->Objective.SprayMs<=0){return false;}
+                if(!View||FirstObjective(*View).Kind!=ELDObjectiveKind::MiniFlag||FirstObjective(*View).Phase!=ELDObjectivePhase::Open||FirstObjective(*View).SprayMs<=0){return false;}
                 if(HeldAt<0.){HeldAt=Now;}
                 static const FVector Within[]={FVector(50,-60,0),FVector(-40,-70,0),FVector(70,0,0)};
                 for(int32 Try=0;Try<3;++Try)
@@ -1443,9 +1573,9 @@ public:
                     if(Now-HeldAt>=.1+Try*1.&&Once(Now,1+Try))
                     {
                         const APawn* Self=PC.GetPawn();
-                        if(Self&&FVector::Dist2D(Self->GetActorLocation(),View->Objective.CentreCm)<120.){break;}
+                        if(Self&&FVector::Dist2D(Self->GetActorLocation(),FirstObjective(*View).CentreCm)<120.){break;}
                         ELDGrowthReason Reason=ELDGrowthReason::None;
-                        PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,View->Objective.CentreCm+Within[Try]+FVector(0,0,120));
+                        PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,FirstObjective(*View).CentreCm+Within[Try]+FVector(0,0,120));
                     }
                 }
                 return Now-HeldAt>=5.;
@@ -1457,7 +1587,7 @@ public:
                 const FLDPublicMatchView* View=Match(PC);
                 if(Once(Now,0)){HeldAt=-1.;}
                 const APawn* Self=PC.GetPawn();
-                const bool bOut=View&&Self&&FVector::Dist2D(Self->GetActorLocation(),View->Objective.CentreCm)>double(View->Objective.RadiusCm)+100.;
+                const bool bOut=View&&Self&&FVector::Dist2D(Self->GetActorLocation(),FirstObjective(*View).CentreCm)>double(FirstObjective(*View).RadiusCm)+100.;
                 // The way out: eight bearings 7.6 m from the centre, the next one tried while the last found no surface to
                 // stand on (a flag next to a building leaves some of them inside it).
                 for(int32 Try=0;Try<8&&View&&View->Phase==ELDMatchPhase::Development&&!bOut;++Try)
@@ -1467,7 +1597,7 @@ public:
                         const double Angle=.4+UE_DOUBLE_TWO_PI*Try/8.;
                         ELDGrowthReason Reason=ELDGrowthReason::None;
                         PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,
-                            View->Objective.CentreCm+FVector(FMath::Cos(Angle)*760.,FMath::Sin(Angle)*760.,120.));
+                            FirstObjective(*View).CentreCm+FVector(FMath::Cos(Angle)*760.,FMath::Sin(Angle)*760.,120.));
                         break;
                     }
                 }
@@ -1555,20 +1685,25 @@ public:
             if(!IsWanted(Current.Name)){Step=0;Combo=0;++Page;return true;}
             Step=2;Combo=0;
         }
-        // Every page at 1920x1080 and 100 % text; -LDUICoverageAllSizes adds 1280x720 and 125 % text.
-        const int32 Count=Current.bAllSizes&&Current.Only<0&&bAllSizes?4:1;
+        // Every page at 1920x1080 and 100 % text; -LDUICoverageAllSizes adds 1280x720 and 125 % text;
+        // -LDUICoverageWide adds a 21:9 window and the interface at 110 % instead.
+        const bool bMoment=Current.Name==TEXT("Match_ResultsMoment");
+        const bool bSizes=Current.bAllSizes&&Current.Only<0;
+        const int32 Count=bSizes&&bWide?(bMoment?2:3):bSizes&&bAllSizes?(bMoment?2:4):1;
         if(Combo>=Count){Step=0;Combo=0;++Page;return true;}
-        const FCombo& Next=Combos[Current.Only>=0?Current.Only:Combo];
+        const FCombo& Next=Combos[Current.Only>=0?Current.Only:bWide&&Combo>0?Combo+3:Combo];
         if(Step==2)
         {
             if(Current.Only<0)
             {
                 Resize(*PC,Next.W,Next.H);
                 if(PC->Controls){PC->Controls->TextScale=Next.Text;}
+                if(bWide){if(auto* Interface=GetMutableDefault<UUserInterfaceSettings>()){Interface->ApplicationScale=Next.Interface;}}
             }
             Due=FMath::Max(Due,Now+.6);Step=3;return true;
         }
         if(Now<Due){return true;}
+        if(bMoment&&!bCapturing){Check(PC->ActiveWinnerMoment()!=nullptr,TEXT("The winner moment is still on screen"),Next.Tag);}
         if(!bCapturing&&Current.Name.StartsWith(TEXT("Match_Research"))&&PC->HUDUI&&PC->HUDUI->DevTestPanel)
         {CheckResearchLayout(*PC->HUDUI->DevTestPanel,Current.Name+TEXT("_")+Next.Tag);}
         if(Capture(FString::Printf(TEXT("%s_%s.png"),*Current.Name,Next.Tag))){return true;}
@@ -1593,6 +1728,7 @@ void StartUICoverageProbe(ALDPlayerController& PC)
     // states only.
     FSlateApplication::Get().SetAllowTooltips(false);
     Probe->bClient=bClient;
+    Probe->bWide=FParse::Param(FCommandLine::Get(),TEXT("LDUICoverageWide"));
     Probe->bAllSizes=FParse::Param(FCommandLine::Get(),TEXT("LDUICoverageAllSizes"));
     FString Names;
     if(FParse::Value(FCommandLine::Get(),TEXT("LDUICoveragePages="),Names,false)){Names.ParseIntoArray(Probe->Wanted,TEXT(","));}

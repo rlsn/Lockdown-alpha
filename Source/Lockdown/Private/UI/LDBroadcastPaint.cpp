@@ -2,6 +2,7 @@
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Core/LDLog.h"
 #include "UI/LDBroadcastStyle.h"
+#include "UI/LDFxPaint.h"
 #include "UI/LDUIBackgrounds.h"
 #include "UI/LDUIFonts.h"
 #include "Engine/Texture2D.h"
@@ -153,6 +154,7 @@ void LDBroadcastPaint::Bar(const LDUIPaint::FContext& P,int32 Layer,const FBox2D
     };
     Run(0.f,1.f,In.Track,Layer);
     if(In.Trail>In.Fraction){Run(In.Fraction,In.Trail,LDBroadcast::White.CopyWithNewOpacity(.85f),Layer+1);}
+    if(In.Lead>In.Fraction){Run(In.Fraction,In.Lead,FMath::Lerp(In.Fill,LDBroadcast::White,.65f).CopyWithNewOpacity(.9f),Layer+1);}
     Run(0.f,In.Fraction,In.Fill,Layer+2);
     if(In.Shield>0.f)
     {
@@ -164,6 +166,8 @@ void LDBroadcastPaint::Bar(const LDUIPaint::FContext& P,int32 Layer,const FBox2D
             P.Line(Layer+3,FVector2D(X,Box.Min.Y),FVector2D(X,Box.Max.Y),LDBroadcast::Ink,2.f);
         }
     }
+    const float FillEnd=FMath::Clamp(In.Fraction+FMath::Max(0.f,In.Shield),0.f,1.f);
+    if(In.Time>=0.){LDFx::Gloss(P,Layer+3,FBox2D(Box.Min,FVector2D(BarX(Box,FillEnd),Box.Max.Y)),In.Time,In.bLean);}
     if(In.Segment>.01f)
     {
         // Cuts in the track colour: the bar reads as countable blocks of health.
@@ -188,6 +192,7 @@ void LDBroadcastPaint::Bar(const LDUIPaint::FContext& P,int32 Layer,const FBox2D
         const FLinearColor Ink=In.Fraction>=At?LDBroadcast::Ink.CopyWithNewOpacity(.75f):LDBroadcast::White.CopyWithNewOpacity(.7f);
         P.Line(Layer+4,FVector2D(X+Shift,Box.Min.Y),FVector2D(X-Shift,Box.Max.Y),Ink,2.f);
     }
+    if(In.CutAge>=0.){LDFx::Cut(P,Layer+4,Box,FillEnd,In.CutAge);}
     if(In.Notch>=0.f&&In.Notch<=1.f)
     {
         const float Height=float(Box.Max.Y-Box.Min.Y);

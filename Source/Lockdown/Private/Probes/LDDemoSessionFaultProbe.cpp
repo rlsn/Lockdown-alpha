@@ -1,7 +1,9 @@
 #include "Probes/LDDemoSessionFaultProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeSession.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDGameMode.h"
@@ -9,6 +11,7 @@
 #include "Framework/LDPlayerController.h"
 #include "UI/LDHUD.h"
 #include "UI/LDUIRoot.h"
+#include "Vision/LDWorldViewRelay.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/EditableTextBox.h"
@@ -31,23 +34,27 @@
 // Unity builds merge anonymous namespaces across files, so every internal name stays in this namespace.
 namespace LDSessionFaultProbeInternal
 {
-// Leave: Client2 cancels a Lobby leave, loses its connection, reconnects and then leaves through the in-match menu.
+// Leave: Client2 cancels a Lobby leave, loses its connection, reconnects and then leaves through the in-match menu. P4-B:
+// the Host sees the disconnected body parked once its settlement window passes, and Client2 reconnects only after that.
 // HostLoss: two humans start normally; the runner kills the Host and Client1 must land on an interrupted menu.
 // Join: a frontend client presses Join for a closed port and for an unresolvable host.
-// Refuse: a live Host refuses real Join presses for another product version, a full room and a started match.
-// Race: a real Join passes PreLogin, then the Host starts while that client loads the room; the final admission check
-// refuses it with the started-match reason.
+// Refuse: a live Host refuses real Join presses for another product version, a full room and (P4-B) a started match that
+// would take a late friend onto the bench but still refuses an incompatible version.
+// Race: a real Join passes PreLogin, then the Host starts while that client loads the room; P4-B: the final admission
+// check seats it on the bench (bodiless, following one public focus) instead of refusing it.
 // HostLeave: the Listen Host leaves mid-match through its real in-match menu; its client lands on the frontend with
 // the Host-left reason, never a lost-connection notice.
 // HostQuit: the Listen Host's process quits normally mid-match (as closing its window does) while its client is still
 // connected; the Host tears its world down without an authority fault and the client lands on an interrupted menu.
 enum class ELDSessionFaultMode : uint8 { Leave, HostLoss, Join, Refuse, Race, HostLeave, HostQuit };
-enum class ELDSessionFaultStage : uint8 { Join, Lobby, Starting, Match, Ending, Frontend, Done };
+enum class ELDSessionFaultStage : uint8 { Join, Lobby, Starting, Match, Ending, Frontend, Bench, Done };
 
 const TCHAR* const LeaveRequested = TEXT("Client2LeaveRequested.json");
 const TCHAR* const DisconnectRequested = TEXT("Client2DisconnectRequested.json");
 const TCHAR* const ReconnectRequested = TEXT("Client2ReconnectRequested.json");
 const TCHAR* const Reconnected = TEXT("Client2Reconnected.json");
+// P4-B: the Host saw the disconnected leaver's body parked after its settlement window.
+const TCHAR* const LeaverParked = TEXT("HostLeaverParked.json");
 const TCHAR* const HostLeaveRequested = TEXT("HostLeaveRequested.json");
 const TCHAR* const HostQuitRequested = TEXT("HostQuitRequested.json");
 const TCHAR* const HostLeftText = TEXT("房主已离开");
@@ -120,11 +127,11 @@ class FLDDemoSessionFaultProbe;
 // Every failed join reopens the frontend with a new controller; the one Join probe continues across them.
 TWeakPtr<FLDDemoSessionFaultProbe> JoinProbe;
 
-class FLDDemoSessionFaultProbe : public TSharedFromThis<FLDDemoSessionFaultProbe>
+class FLDDemoSessionFaultProbe : public TSharedFromThis<FLDDemoSessionFaultProbe>, public LDProbeSession::FProbeFiles
 {
 public:
     TWeakObjectPtr<ALDPlayerController> Controller;
-    FString Output, Role, Error;
+    FString Role, Error;
     ELDSessionFaultMode Mode = ELDSessionFaultMode::Leave;
     ELDSessionFaultStage Stage = ELDSessionFaultStage::Join;
     int32 ClosedPort = 0, HostPort = 0, Attempt = 0;
@@ -151,45 +158,23 @@ public:
 
     bool Check(bool Value, const TCHAR* Name)
     {
-        auto Row = MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("name"), Name);
-        Row->SetBoolField(TEXT("passed"), Value);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
+        LDProbeReport::AddCheck(Checks, Name, Value);
         Passed &= Value;
         if (!Value && Error.IsEmpty()) { Error = Name; }
         return Value;
     }
 
     FString Path(const FString& Name) const { return FPaths::Combine(Output, Name); }
-    bool Exists(const FString& Name) const { return FPaths::FileExists(Path(Name)); }
-
-    bool Save(const TSharedRef<FJsonObject>& Value, const FString& Name) const
-    {
-        FString Json;
-        const FString File = Path(Name);
-        return FJsonSerializer::Serialize(Value, TJsonWriterFactory<>::Create(&Json))
-            && FFileHelper::SaveStringToFile(Json, *(File + TEXT(".tmp")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-            && IFileManager::Get().Move(*File, *(File + TEXT(".tmp")), true, true);
-    }
 
     bool Mark(const FString& Name)
     {
-        auto Value = MakeShared<FJsonObject>();
-        Value->SetBoolField(TEXT("ready"), true);
-        if (Save(Value, Name)) { return true; }
+        if (LDProbeReport::PublishReady(Path(Name))) { return true; }
         Check(false, TEXT("The probe persists its stage marker"));
         Error = TEXT("Could not persist session fault marker: ") + Name;
         return false;
     }
 
-    bool AllMarkers(const TCHAR* Suffix) const
-    {
-        for (const FString& Name : Roles())
-        {
-            if (!Exists(Name + Suffix)) { return false; }
-        }
-        return true;
-    }
+    bool AllMarkers(const TCHAR* Suffix) const { return LDProbeReport::AllPublished(Output, Roles(), Suffix); }
 
     bool SaveIdentity(const FGuid& Contender)
     {
@@ -200,11 +185,9 @@ public:
 
     bool LoadIdentity(const TCHAR* Name, FGuid& Out) const
     {
-        FString Json, Text;
-        TSharedPtr<FJsonObject> Value;
-        return FFileHelper::LoadFileToString(Json, *Path(FString(Name) + TEXT("Id.json")))
-            && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Value) && Value.IsValid()
-            && Value->TryGetStringField(TEXT("contender"), Text) && FGuid::Parse(Text, Out) && Out.IsValid();
+        FString Text;
+        const TSharedPtr<FJsonObject> Value = LDProbeReport::Load(Path(FString(Name) + TEXT("Id.json")));
+        return Value.IsValid() && Value->TryGetStringField(TEXT("contender"), Text) && FGuid::Parse(Text, Out) && Out.IsValid();
     }
 
     bool Finish()
@@ -283,6 +266,8 @@ public:
     bool TickMatch(ALDPlayerController& PC, UWorld& World, ALDGameState& Public);
     bool TickFrontend(ALDPlayerController& PC, UWorld& World);
     bool TickRefused(ALDPlayerController& PC, UWorld& World);
+    bool TickBench(ALDPlayerController& PC, UWorld& World);
+    bool ObserveParked(UWorld& World);
     bool CheckLeaveResult(ALDPlayerController& PC, const ALDGameState& Public);
     bool ObserveDeparture(ALDPlayerController& PC, bool bDisconnected);
 };
@@ -308,6 +293,48 @@ bool FLDDemoSessionFaultProbe::ObserveDeparture(ALDPlayerController& PC, bool bD
         : TEXT("The HUD shows one confirmed exit for the departing seat"))) { return false; }
     if (Role == TEXT("Client1")) { FScreenshotRequest::RequestScreenshot(Path(Role + Suffix + TEXT(".png")), true, false); }
     return Mark(Marker);
+}
+
+bool FLDDemoSessionFaultProbe::ObserveParked(UWorld& World)
+{
+    if (Exists(LeaverParked)) { return true; }
+    const ALDGameMode* Authority = World.GetAuthGameMode<ALDGameMode>();
+    // P4-B: through its settlement window the disconnected body is an ordinary target; past it, parked until it resumes.
+    if (!Authority || !Authority->IsContenderDisconnected(LeaverId)) { return false; }
+    if (!Authority->IsContenderParked(LeaverId))
+    {
+        if (Authority->DisconnectParkAtMs(LeaverId) > Authority->GetAuthorityNowMs()) { return false; }
+        return Check(false, TEXT("A disconnected contender is parked untargetable after its settlement window"));
+    }
+    if (!Check(Authority->IsContenderProtected(LeaverId) && Authority->DisconnectParkAtMs(LeaverId) <= Authority->GetAuthorityNowMs(),
+        TEXT("A disconnected contender is parked untargetable after its settlement window"))) { return false; }
+    Summary->SetNumberField(TEXT("parked_at_ms"), double(Authority->DisconnectParkAtMs(LeaverId)));
+    return Mark(LeaverParked);
+}
+
+// P4-B 候补席: the Race joiner lands in the running match bodiless on the bench, following one public focus's legal view.
+bool FLDDemoSessionFaultProbe::TickBench(ALDPlayerController& PC, UWorld& World)
+{
+    const auto* Public = World.GetGameState<ALDGameState>();
+    if (!Public || !PC.IsLocalController()) { return true; }
+    const FLDLobbyView& Lobby = Public->DemoLobby;
+    const ELDMatchPhase Phase = Public->PublicMatch.Phase;
+    const bool bInMatch = Phase == ELDMatchPhase::Rest || Phase == ELDMatchPhase::Development || Phase == ELDMatchPhase::CaptureOpen;
+    const ALDWorldViewRelay* Relay = PC.LocalView();
+    const FLDObservedFrameRead Frame = Relay ? Relay->ReadObservedFrame() : FLDObservedFrameRead();
+    const FLDLobbyMember* Focus = PC.BenchFocus.IsValid() ? Lobby.Members.FindByPredicate([&PC](const FLDLobbyMember& Row)
+        { return Row.ContenderId == PC.BenchFocus && Row.Kind == ELDContenderKind::Human; }) : nullptr;
+    if (!bInMatch || !PC.bBenchSpectator || Lobby.Bench.Num() != 1 || !Focus || !Frame.Frame
+        || Frame.Status != ELDObservedViewStatus::Current || Frame.Frame->Footprint.SourceStatus != ELDObservationSource::ActiveBody)
+    { return true; }
+    Check(World.GetNetMode() == NM_Client && UWorld::RemovePIEPrefix(World.GetOutermost()->GetName()) == LDDemoEntry::WorldMap
+        && !PC.GetPawn() && !PC.OwnerState.ContenderId.IsValid()
+        && !Lobby.Members.ContainsByPredicate([](const FLDLobbyMember& Row) { return Row.Name == TEXT("拒绝测试"); }),
+        TEXT("A join that loses the race to the match start waits on the bench without a body or a seat"));
+    Check(Lobby.Bench[0] == TEXT("拒绝测试") && Focus->ContenderId.IsValid(),
+        TEXT("The bench follows one public focus's legal view"));
+    Summary->SetStringField(TEXT("race_notice"), FString::Printf(TEXT("候补席 · 正在跟播 %s"), *Focus->Name));
+    return Finish();
 }
 
 bool FLDDemoSessionFaultProbe::CheckLeaveResult(ALDPlayerController& PC, const ALDGameState& Public)
@@ -336,12 +363,7 @@ bool FLDDemoSessionFaultProbe::Tick()
     ALDPlayerController* PC = Controller.Get();
     // A match instance that handed its role to the frontend retires with its world.
     if (HandedOff && !PC) { return false; }
-    if (Written)
-    {
-        if (Role != TEXT("Host") && Exists(TEXT("FinishClients"))) { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-        if (Role == TEXT("Host") && Exists(TEXT("Finish"))) { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-        return true;
-    }
+    if (Written) { return LDProbeSession::AwaitRelease(Output, Role == TEXT("Host")); }
     if (FPlatformTime::Seconds() >= Deadline)
     {
         Check(false, TEXT("The session fault stage completed within its bounded deadline"));
@@ -351,6 +373,7 @@ bool FLDDemoSessionFaultProbe::Tick()
     UWorld* World = PC ? PC->GetWorld() : nullptr;
     if (!PC || !World) { return true; }
     if (Stage == ELDSessionFaultStage::Frontend) { return TickFrontend(*PC, *World); }
+    if (Stage == ELDSessionFaultStage::Bench) { return TickBench(*PC, *World); }
     auto* Public = World->GetGameState<ALDGameState>();
     return Public ? TickMatch(*PC, *World, *Public) : true;
 }
@@ -466,12 +489,22 @@ bool FLDDemoSessionFaultProbe::TickMatch(ALDPlayerController& PC, UWorld& World,
     case ELDSessionFaultStage::Match:
         if (Mode == ELDSessionFaultMode::Refuse || Mode == ELDSessionFaultMode::Race)
         {
-            // The fillers only hold the room; the Host checks that no refused join reached the running match.
+            // The fillers only hold the room; the Host checks that no refused join reached the running match, and (P4-B)
+            // that the Race's late join waits on the bench without a seat or a body.
             if (Role != TEXT("Host")) { return Finish(); }
             if (!Exists(TEXT("Joiner.json"))) { return true; }
             auto* Authority = World.GetAuthGameMode<ALDGameMode>();
-            Check(Authority && Authority->IsGameplayWriteOpen(Authority->GetMatchContext())
-                && RemoteControllers(World) == ExpectedHumans() - 1, TEXT("Refused joins never enter the room or its running match"));
+            const bool bLive = Authority && Authority->IsGameplayWriteOpen(Authority->GetMatchContext());
+            if (Mode == ELDSessionFaultMode::Refuse)
+            {
+                Check(bLive && RemoteControllers(World) == ExpectedHumans() - 1 && Authority->BenchCount() == 0,
+                    TEXT("Refused joins never enter the room or its running match"));
+                return Finish();
+            }
+            const int32 Seated = Lobby.Members.FilterByPredicate([](const FLDLobbyMember& Row) { return Row.Kind == ELDContenderKind::Human; }).Num();
+            Check(bLive && Authority->BenchCount() == 1 && Lobby.Bench.Num() == 1 && Seated == ExpectedHumans()
+                && RemoteControllers(World) == ExpectedHumans(),
+                TEXT("A late join waits on the bench without a seat in the running match"));
             return Finish();
         }
         if (Mode == ELDSessionFaultMode::HostLoss || Mode == ELDSessionFaultMode::HostLeave || Mode == ELDSessionFaultMode::HostQuit)
@@ -537,6 +570,7 @@ bool FLDDemoSessionFaultProbe::TickMatch(ALDPlayerController& PC, UWorld& World,
             return true;
         }
         if (!ObserveDeparture(PC, true)) { return Passed ? true : Finish(); }
+        if (Role == TEXT("Host") && !ObserveParked(World)) { return Passed ? true : Finish(); }
         if (!Exists(Reconnected) || !ObserveDeparture(PC, false)) { return Passed ? true : Finish(); }
         if (Role == TEXT("Client1"))
         {
@@ -583,7 +617,7 @@ bool FLDDemoSessionFaultProbe::TickFrontend(ALDPlayerController& PC, UWorld& Wor
     if (Mode == ELDSessionFaultMode::Leave && !Exists(LeaveRequested))
     {
         if (Exists(ReconnectRequested) || !Exists(TEXT("HostDisconnectNotice.json"))
-            || !Exists(TEXT("Client1DisconnectNotice.json"))) { return true; }
+            || !Exists(TEXT("Client1DisconnectNotice.json")) || !Exists(LeaverParked)) { return true; }
         UButton* Reconnect = FindIn<UButton>(Root, TEXT("Reconnect"));
         if (!Instance->CanReconnect() || !Reconnect || !Reconnect->GetIsEnabled()) { return true; }
         if (!Mark(ReconnectRequested)) { return Finish(); }
@@ -688,11 +722,12 @@ bool FLDDemoSessionFaultProbe::TickRefused(ALDPlayerController& PC, UWorld& Worl
             TEXT("A version mismatch is refused with its own reason"), TEXT("version_mismatch_notice"), TEXT("JoinerMismatch.json")},
         {TEXT("HostFull.json"), LDDemoEntry::JoinRefusal::RoomFull, TEXT("房间已满"),
             TEXT("A full room is refused with its own reason"), TEXT("room_full_notice"), TEXT("JoinerFull.json")},
-        {TEXT("HostInMatch.json"), LDDemoEntry::JoinRefusal::MatchAlreadyStarted, TEXT("对局已开始"),
-            TEXT("A started match is refused with its own reason"), TEXT("match_started_notice"), nullptr}};
+        // P4-B: a started match would take a late friend onto the bench, but never past the version check.
+        {TEXT("HostInMatch.json"), LDDemoEntry::JoinRefusal::ProductMismatch, TEXT("版本与房主不兼容"),
+            TEXT("A started match still refuses an incompatible version"), TEXT("match_started_notice"), nullptr}};
     static const FRefusal Raced[] = {
         {TEXT("HostRaceReady.json"), LDDemoEntry::JoinRefusal::MatchAlreadyStarted, TEXT("对局已开始"),
-            TEXT("A join that loses the race to the match start is refused with its own reason"), TEXT("race_notice"), nullptr}};
+            TEXT("A join that loses the race to the match start waits on the bench without a body or a seat"), TEXT("race_notice"), nullptr}};
     const bool bRace = Mode == ELDSessionFaultMode::Race;
     const TArrayView<const FRefusal> Refusals = bRace ? TArrayView<const FRefusal>(Raced) : TArrayView<const FRefusal>(Refused);
     UUserWidget* Root = PC.RootUI;
@@ -734,8 +769,17 @@ bool FLDDemoSessionFaultProbe::TickRefused(ALDPlayerController& PC, UWorld& Worl
     }
     if (Notice.IsEmpty() || Notice.StartsWith(ConnectingPrefix)) { return true; }
     Summary->SetStringField(Expected.Field, Notice);
-    Check((Notice.StartsWith(JoinFailedPrefix) || (bRace && Notice.StartsWith(ReturnedPrefix))) && Notice.Contains(Expected.Reason)
-        && Notice.Contains(FString::Printf(TEXT("（%s）"), Expected.Code)), Expected.CheckName);
+    // P4-B: the Race join must land on the bench (TickBench); any refusal back on the frontend is a failure.
+    if (bRace)
+    {
+        Check(false, TEXT("A join that loses the race to the match start waits on the bench without a body or a seat"));
+        return Finish();
+    }
+    // The page line shows the plain reason; its code sits in the notice's 详情 (SplitNotice), i.e. in the session's message.
+    const auto* Instance = World.GetGameInstance<ULDGameInstance>();
+    const FString CodeText = FString::Printf(TEXT("（%s）"), Expected.Code);
+    Check(Notice.StartsWith(JoinFailedPrefix) && Notice.Contains(Expected.Reason)
+        && (Notice.Contains(CodeText) || (Instance && Instance->ConnectionMessage.Contains(CodeText))), Expected.CheckName);
     Check(UWorld::RemovePIEPrefix(World.GetOutermost()->GetName()) == LDDemoEntry::FrontendMap, TEXT("A refused join stays on the frontend"));
     Check(Join->GetIsEnabled(), TEXT("The Join control is usable again after a refusal"));
     if (!Passed || (Expected.Marker && !Mark(Expected.Marker))) { return Finish(); }
@@ -776,8 +820,7 @@ void Start(ALDPlayerController& Controller)
             && ModeText != TEXT("Refuse") && ModeText != TEXT("Race") && ModeText != TEXT("HostLeave") && ModeText != TEXT("HostQuit"))
         || Timeout < 120 || Timeout > 900 || (Probe->Mode == ELDSessionFaultMode::Join && (Probe->ClosedPort < 1 || Probe->ClosedPort > 65535))
         || (bLiveHostJoiner && bJoiner && (Probe->HostPort < 1 || Probe->HostPort > 65535))
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
+        || !LDProbeReport::IsUnderArtifacts(Probe->Output))
     {
         UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_SESSION_FAULT_PROBE Invalid isolated test arguments."));
         FPlatformMisc::RequestExitWithStatus(false, 2);
@@ -808,13 +851,18 @@ void Start(ALDPlayerController& Controller)
     }
     else if (Map == LDDemoEntry::WorldMap && bFrontendJoiner)
     {
-        // Only the Race joiner briefly loads the room before its refusal; a Refuse joiner that reaches it means a
-        // refusal failed, and its one probe reports and exits.
+        // P4-B: the Race joiner loads the room and stays on its bench; a Refuse joiner that reaches it means a refusal
+        // failed, and its one probe reports and exits.
         const TSharedPtr<FLDDemoSessionFaultProbe> Active = JoinProbe.Pin();
         if (Active && Probe->Mode == ELDSessionFaultMode::Refuse)
         {
             Active->Check(false, TEXT("A refused join never enters the room"));
             Active->Finish();
+        }
+        else if (Active && Probe->Mode == ELDSessionFaultMode::Race)
+        {
+            Active->Controller = &Controller;
+            Active->Stage = ELDSessionFaultStage::Bench;
         }
         return;
     }

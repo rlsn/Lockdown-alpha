@@ -4,6 +4,7 @@
 #include "Combat/LDAttributeProjection.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDGameMode.h"
+#include "Framework/LDVFXTestGameMode.h"
 
 // Rest phases: the Combat side of the phase-boundary resource policy and of the combat-free rest on the city map. Field
 // bodies have no isolation group; rest lives share one group and never affect one another or the frozen world. A frozen
@@ -21,7 +22,12 @@ bool ALDCombatDirector::IsIsolated(const FGuid& SourceEntity, const FLDBodyComba
     if (const auto* Mode = Core(); Mode && Mode->IsDevPeaceful(Target.Victim.EntityId)
         && SourceEntity != Target.Victim.EntityId) { return true; }
 #endif
+    // P4-C 好友斗牛: outside a duel the practice room's humans never hurt one another.
+    if (const auto* Practice = Cast<ALDVFXTestGameMode>(Core()); Practice && Practice->IsolatesPracticeHit(SourceEntity, Target.Victim.EntityId))
+    { return true; }
     if (IsOutOfGroup(SourceEntity,Target)) { return true; }
+    // Phase 2B 弹簧假人: a rest sandbag is its owner's alone.
+    if (Target.RestDummyOwner.IsValid()) { return SourceEntity!=Target.RestDummyOwner; }
     // #406 rest training: the camps of a rest are training targets and fight back, but PvP stays off: a rest life is
     // reached only by a camp member's effect (never another rest life's, nor its own released effect).
     if (Target.IsolationGroup != ALDGameMode::RestIsolationGroup() || Target.Victim.Kind != ELDVictimKind::Contender) { return false; }
@@ -77,6 +83,25 @@ bool ALDCombatDirector::SetRestIsolation(const FLDCombatBodyRef& Ref, bool bRest
         ++Body->StateRevision;
         MarkViewChanged(Ref.Victim.EntityId);
     }
+    Error.Reset();
+    return true;
+}
+
+bool ALDCombatDirector::MarkRestDummy(const FLDCombatBodyRef& Ref, const FGuid& Holder, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    const ALDGameMode* Mode=Core();
+    FLDBodyCombatState* Body=FindBody(Ref);
+    if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::RespawnsAndWorld)!=ELDCommitReject::None
+        || !Body || Body->bPendingDeath || Ref.Victim.Kind!=ELDVictimKind::CampMember || !Holder.IsValid())
+    {
+        Error=TEXT("A rest dummy needs a living camp body, its owner and the current RespawnsAndWorld permit.");
+        return false;
+    }
+    Body->IsolationGroup=ALDGameMode::RestIsolationGroup();
+    Body->bInfiniteDummyHealth=true;
+    Body->RestDummyOwner=Holder;
+    ++Body->StateRevision;
+    MarkViewChanged(Ref.Victim.EntityId);
     Error.Reset();
     return true;
 }
@@ -191,6 +216,7 @@ bool ALDCombatDirector::ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter
     // The card state of the old phase: watches, marks, budgets, focus, idle and an open dash segment (Y03's stand stays
     // used for the life).
     Body.PendingImpact.Reset();
+    Body.RunUp.Reset();
     Body.SetupMarks.Reset();
     Body.EffectBudgets.Reset();
     Body.FocusTarget=FLDCombatBodyRef();
@@ -216,9 +242,6 @@ bool ALDCombatDirector::ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter
     Body.ScholarBasicUntilMs=0;
     Body.ScholarSkillUntilMs=0;
     Body.IdleSinceMs=NowMs;
-    Body.SplitDashLeft=0;
-    Body.SplitDashUntilMs=0;
-    Body.SplitDashSkill=NAME_None;
     // K06: a repeat queued in the old phase never fires into the new one.
     const FGuid Entity=Body.Victim.EntityId;
     AutoRecasts.RemoveAll([&Entity](const FLDCombatAutoRecast& Row) { return Row.Body.Victim.EntityId==Entity; });

@@ -26,6 +26,14 @@ struct FLDMoveIdentity
 UENUM()
 enum class ELDSpatialOrderKind : uint8 { MoveGround, AttackUnit, AttackMove, CastUnit, CastPoint, AttackProp, KickBag };
 
+// P1-B 地面投掷超射程规则 (拍板项 1, the player's Settings choice, LDOrderRules::GroundCastPlan): a ground-point skill clicked
+// beyond its range. Smart (the default, and the AI's): a precise placement (FLDCombatEntryView::bPrecisePlacement, a wall,
+// mine, tape or stake) walks into range and lands on the clicked point; every other ground skill casts at once on its range's
+// rim toward the click. ClampAll casts every one at the rim at once; ApproachAll walks every one into range. Carried by a
+// CastPoint request as a byte (FLDSpatialOrderRequest::GroundOverreach) that the server checks against Count.
+UENUM()
+enum class ELDGroundOverreach : uint8 { Smart, ClampAll, ApproachAll, Count UMETA(Hidden) };
+
 // Exactly one target arm is meaningful for each kind; the others must stay at their defaults.
 USTRUCT()
 struct FLDSpatialOrderRequest
@@ -42,10 +50,14 @@ struct FLDSpatialOrderRequest
     // Shift (2026-11-06 user decision): wait behind the current order and the steps already queued instead of
     // replacing them (ULDNavigationComponent shift queue, LDOrderRules::MaxQueuedSteps).
     UPROPERTY() bool bQueue=false;
+    // CastPoint only: the sender's ELDGroundOverreach (0 = Smart); any other kind keeps 0.
+    UPROPERTY() uint8 GroundOverreach=0;
 
     bool HasValidShape() const
     {
         if (!Identity.Order || GroundCm.ContainsNaN()) { return false; }
+        if (GroundOverreach!=0 && (Kind!=ELDSpatialOrderKind::CastPoint || GroundOverreach>=uint8(ELDGroundOverreach::Count)))
+        { return false; }
         switch (Kind)
         {
         case ELDSpatialOrderKind::MoveGround:
@@ -66,7 +78,7 @@ struct FLDSpatialOrderRequest
     {
         return Identity==Other.Identity && Kind==Other.Kind && FVector(GroundCm)==FVector(Other.GroundCm)
             && SurfaceHint==Other.SurfaceHint && Observed==Other.Observed
-            && ObservationEpoch==Other.ObservationEpoch && bQueue==Other.bQueue;
+            && ObservationEpoch==Other.ObservationEpoch && bQueue==Other.bQueue && GroundOverreach==Other.GroundOverreach;
     }
     bool IsAggressive() const
     {
@@ -111,6 +123,10 @@ struct FLDOrderReceipt
     UPROPERTY() float AcceptanceCm=0;
     // Within range and handing basic attacks to Combat: the owner stops its local steering.
     UPROPERTY() bool bEngaged=false;
+    // AttackUnit / AttackMove: this owner's handle of the unit its order goes for (one it currently sees); none before an
+    // attack-move finds one. The owner's quick cast falls back to it (ULDNavigationComponent::ReadRecentAttackTarget).
+    UPROPERTY() FGuid Target;
+    UPROPERTY() uint32 TargetEpoch=0;
     UPROPERTY() bool bProtectionRemoved=false;
     UPROPERTY() uint64 LifeRevision=0;
 };

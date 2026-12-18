@@ -2,6 +2,7 @@
 #include "LDEditorLog.h"
 #include "UI/LDBuildRingModel.h"
 #include "UI/LDUIBackgrounds.h"
+#include "UI/LDTerms.h"
 #include "UI/LDUIFonts.h"
 #include "UI/LDUIIcons.h"
 #include "Framework/LDDemoEntry.h"
@@ -47,6 +48,10 @@ namespace
     {
         if (Id == LDUIBackgrounds::TitleId) { return LDUIBackgrounds::TitlePackage; }
         if (Id == LDUIBackgrounds::LobbyId) { return LDUIBackgrounds::LobbyPackage; }
+        for(int32 Index=0;Index<LDTerms::HowToCards;++Index)
+        {
+            if(Id==FString::Printf(TEXT("lesson_%d"),Index+1)){return LDUIBackgrounds::LessonPackage(Index);}
+        }
         for (int32 Seat = 0; Seat < 8; ++Seat) { if (Id == LDUIBackgrounds::SeatId(Seat)) { return LDUIBackgrounds::SeatPackage(Seat); } }
         for (int32 Seat = 0; Seat < 8; ++Seat) { if (Id == LDUIBackgrounds::AvatarId(Seat)) { return LDUIBackgrounds::AvatarPackage(Seat); } }
         // The build ring's own art (LDBuildRing::Art).

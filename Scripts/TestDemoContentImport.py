@@ -386,6 +386,9 @@ class DemoContentImport(unittest.TestCase):
 
     def test_integer_overflow_and_checked_multiply_refuse(self):
         mutations = (
+            # At L16 the fixture's 5% generic step fits; the 15% blank step does not.
+            lambda data: next(row for row in data["abilities"] if row["id"] == "craft_q_directional")
+                ["effects"][0]["base"].update(value=3 * 10 ** 12),
             lambda data: data["camps"]["monsters"][0].update(reward_xp=demo.INT64_MAX),
             lambda data: data["parameters"].update({"XP.BaseToNext": demo.INT64_MAX}),
             lambda data: data["parameters"].update({"REWARD.PlayerXP.PerLevel": demo.INT64_MAX}),
@@ -399,6 +402,8 @@ class DemoContentImport(unittest.TestCase):
 
     def test_invalid_quantities_and_units_refuse(self):
         mutations = (
+            lambda data: data["parameters"].update({"OBJECTIVE.ArenaEntrantsPerPoint": 0}),
+            lambda data: data["parameters"]["SKILL.BlankDamageGrowthPerLevel"].update(value=1.0001),
             lambda data: data["parameters"]["STAT.AD.Base"].update(unit="hp"),
             lambda data: data["parameters"]["STAT.CritChance.Base"].update(value=1.0001),
             lambda data: data["parameters"]["STAT.CritChance.Base"].update(value=0.00001),
@@ -783,6 +788,32 @@ class DemoContentImport(unittest.TestCase):
         texts = {row["id"]: row["description_text"] for row in json.loads(demo.compile_content(self.root).outputs[demo.CONTENT_OUTPUT])["display"]}
         self.assertIn("[per_point.HPRegenFlat]", texts["stat_physique"])
 
+    def test_card_foot_and_detail_lines_are_card_only_plain_prose(self):
+        # P3-D: the face's foot line and the hover's supplementary line.
+        def display(data, identity):
+            return next(row for row in data["display"] if row["id"] == identity)
+
+        for mutation, pattern in (
+            (lambda data: display(data, "craft_q_directional").update(foot_text="说明"), "DisplayReference"),
+            (lambda data: display(data, "stat_brains").update(detail_text="说明"), "DisplayReference"),
+            (lambda data: display(data, "card_live_wire").update(foot_text="装本体第2拳挂元素"), "DisplayText"),
+            (lambda data: display(data, "card_live_wire").update(detail_text="挂[burn.duration]秒"), "CardTemplate"),
+            (lambda data: display(data, "card_live_wire").update(detail_text=" 说明"), "DisplayText"),
+            (lambda data: display(data, "card_live_wire").update(foot_text="说" * 33), "StringLength"),
+            (lambda data: display(data, "card_live_wire").update(detail_text="说" * 161), "StringLength"),
+            (lambda data: display(data, "card_live_wire").update(foot_text=""), "StringLength"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(pattern=pattern):
+                self.assert_refused(mutation, pattern)
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(lambda data: display(data, "card_live_wire").update(foot_text="可装技能 · 装本体改为第二拳起挂烫",
+                                                                   detail_text="补充说明"))
+        rows = {row["id"]: row for row in json.loads(demo.compile_content(self.root).outputs[demo.CONTENT_OUTPUT])["display"]}
+        self.assertEqual((rows["card_live_wire"]["foot_text"], rows["card_live_wire"]["detail_text"]),
+                         ("可装技能 · 装本体改为第二拳起挂烫", "补充说明"))
+        self.assertNotIn("foot_text", rows["card_third_breath"])
+
     def test_display_rows_refuse_effect_cost_and_notes_lines(self):
         def display(data, identity):
             return next(row for row in data["display"] if row["id"] == identity)
@@ -1015,7 +1046,7 @@ class DemoContentImport(unittest.TestCase):
         self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"Unit", "DirectionProjectile"})
         # A build card's own cooldown refund, host refresh, propagation, host-local amps and bound health and self slow.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
-        self.edit(build([{"op": "hit_refund", "ratio": r(0.3)}, {"op": "takedown_reset"},
+        self.edit(build([{"op": "hit_refund", "ratio": r(0.3), "fresh_ratio": r(0.6), "mark": sec(4), "window": sec(4)}, {"op": "takedown_reset"},
                          {"op": "projectile_pierce", "count": 1, "damage_ratio": r(0.6)},
                          {"op": "delivery_amp", "delivery": "DirectionProjectile", "speed_ratio": r(0.3)},
                          {"op": "craft_cost", "hp": r(0.05), "slow": r(0.2), "slow_duration": sec(1)}]))
@@ -1065,7 +1096,7 @@ class DemoContentImport(unittest.TestCase):
                          {"op": "low_hp_amp", "ratio": r(0.06)}]))
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
                          [1, 311, 318, 321, 322])
-        # A timed self buff may carry stats; host terms and an exclusive key on a build card.
+        # A timed self buff may carry stats; host terms on a build card.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
 
         def terms(change_row):
@@ -1073,7 +1104,7 @@ class DemoContentImport(unittest.TestCase):
                 build([{"op": "self_buff", "duration": sec(4), "stats": {"AttackSpeedBonusRatio": r(0.3)}}])(data)
                 change_row(next(row for row in data["cards"] if row["id"] == "build_blaze"))
             return change
-        self.edit(terms(lambda row: row.update(requires=["damage", "displace"], exclusive="pay")))
+        self.edit(terms(lambda row: row.update(requires=["damage", "displace"])))
         self.assertEqual(demo.compile_content(self.root).catalog.definition("build_blaze")["effects"][0]["opcode"], 177)
         for change_row, code in ((lambda row: row.update(requires=["damage", "damage"]), "InvalidReference"),
                                  (lambda row: row.update(requires=["tether"]), "UnknownEnum")):
@@ -1087,7 +1118,7 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "swap"}], "MissingHandler"),
             ([{"op": "dash", "distance": cm(300), "duration": sec(0.2), "ghost": sec(0.1)}], "ObjectShape"),
             ([{"op": "hp_damage", "limit": {"unit": "points", "value": 100}}], "IneffectiveEffect"),
-            ([{"op": "hit_refund", "ratio": r(1)}], "NumericDomain"),
+            ([{"op": "hit_refund", "ratio": r(1), "fresh_ratio": r(0.85), "mark": sec(4), "window": sec(4)}], "NumericDomain"),
             ([{"op": "flight", "speed_ratio": r(1)}], "NumericDomain"),
             ([{"op": "all_in", "max_ratio": r(1)}], "NumericDomain"),
             ([{"op": "demolish", "ratio": r(1)}], "SchemaVariant"),
@@ -1097,6 +1128,10 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "cleanse"}, {"op": "craft_cost", "slow": r(0.2)}], "ObjectShape"),
             ([{"op": "stat_scale", "stat": "Resist", "term": "shield", "ratio": r(0.5)}], "ObjectShape"),
             ([{"op": "stat_scale", "stat": "Speed", "term": "damage", "ratio": r(0.5)}], "SchemaVariant"),
+            ([{"op": "stat_scale", "stat": "AD", "term": "damage", "ratio": r(0.3),
+               "duration": sec(1.5), "distance": cm(240)}], "ObjectShape"),
+            ([{"op": "juggle", "ratio": r(0.5), "landing_ratio": r(0.25)}], "ObjectShape"),
+            ([{"op": "juggle", "ratio": r(0.5), "window": sec(0.75)}], "ObjectShape"),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(code=code, effects=effects):
@@ -1133,10 +1168,23 @@ class DemoContentImport(unittest.TestCase):
             ([{**good, "effects": [{"op": "zone_wet"}]}], "InvalidReference"),
             ([{**good, "effects": [{"op": "ground_mark"}]}], "CardElementChoice"),
             ([{**good, "ground_element": "chill"}], "CardElementChoice"),
+            # Phase 4 P4-A body recipes: body cards only, body-card rows only, no ground.
+            ([{"id": "recipe_body", "delivery": "body", "cards": [{"card": "build_blaze", "copies": 2}],
+               "effects": [{"op": "thorns", "ratio": {"unit": "ratio", "value": 0.1}}]}], "InvalidReference"),
+            ([{"id": "recipe_body", "delivery": "body", "cards": [{"card": "card_live_wire", "copies": 1},
+                                                                   {"card": "card_third_breath", "copies": 1}],
+               "effects": [{"op": "zone_attach"}]}], "CardForm"),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(code=code, rows=rows):
                 self.assert_refused(recipes(rows), code)
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        body = {"id": "recipe_body", "delivery": "body", "cards": [{"card": "card_live_wire", "copies": 1},
+                                                                    {"card": "card_third_breath", "copies": 1}],
+                "effects": [{"op": "thorns", "ratio": {"unit": "ratio", "value": 0.1}}]}
+        self.edit(recipes([good, body]))
+        imported = demo.compile_content(self.root).catalog.data["recipes"]
+        self.assertEqual([(row["id"], row["delivery"]) for row in imported], [("recipe_test", "Self"), ("recipe_body", "body")])
 
     def test_schema_keywords_revisions_and_quantity_storage_are_not_silent(self):
         original = (self.root / demo.SCHEMA_SOURCE).read_bytes()

@@ -1,4 +1,5 @@
 #include "Character/LDBodyMotion.h"
+#include "Audio/LDAudioFeel.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDHitFeel.h"
 #include "Character/LDHumanoidVisualComponent.h"
@@ -11,16 +12,17 @@
 #include "Combat/LDCombatEvaluationTypes.h"
 #include "Development/LDDemoContentIds.h"
 #include "Vision/LDViewTypes.h"
+#include "Vision/LDThrownProps.h"
+#include "Vision/LDTetherRope.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Character/LDCastLook.h"
 #include "Engine/Engine.h"
 #include "Engine/PrimaryAssetLabel.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
-#include "Misc/ScopeExit.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Art/LDArtCatalog.h"
@@ -179,16 +181,67 @@ bool FLDBodyMotionTimelinesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A stale receipt still advances its watermark"), SeenReceipt==1400);
     LDHitFeel::FTuning Tuning;
     Tuning.StopSeconds=.06f;Tuning.CritStopSeconds=.1f;Tuning.KillStopSeconds=.16f;Tuning.BreakStopSeconds=.09f;
-    Tuning.KickCm=6.f;Tuning.KillKickScale=2.f;Tuning.SparkScale=1.4f;Tuning.CritSparkScale=2.2f;
+    Tuning.KickCm=6.f;Tuning.KillPushShare=.04f;Tuning.SparkScale=1.4f;Tuning.CritSparkScale=2.2f;
     const LDHitFeel::FConfirm Plain=LDHitFeel::ConfirmOf(Tuning,0), Crit=LDHitFeel::ConfirmOf(Tuning,LDObservation::Critical),
         Break=LDHitFeel::ConfirmOf(Tuning,LDObservation::ShieldBroken),
         Kill=LDHitFeel::ConfirmOf(Tuning,LDObservation::Critical|LDCombatCues::DealtLethal);
     TestTrue(TEXT("A critical hit holds, flares and kicks harder"),
         Plain.Tier==LDHitFeel::ETier::Normal && Plain.StopSeconds==.06f && Plain.KickCm==6.f
         && Crit.Tier==LDHitFeel::ETier::Critical && Crit.StopSeconds==.1f && Crit.SparkScale==2.2f && Crit.KickCm==9.f);
-    TestTrue(TEXT("A kill outweighs a critical hit and a broken shield sits between"),
-        Kill.Tier==LDHitFeel::ETier::Kill && Kill.StopSeconds==.16f && Kill.KickCm==12.f
+    TestTrue(TEXT("A kill outweighs a critical hit, pushes in instead of kicking, and a broken shield sits between"),
+        Kill.Tier==LDHitFeel::ETier::Kill && Kill.StopSeconds==.16f && Kill.KickCm==0.f && Kill.PushShare==.04f && Crit.PushShare==0.f
         && Break.Tier==LDHitFeel::ETier::ShieldBreak && Break.StopSeconds==.09f);
+    // A supersonic skill flight's hit holds like a critical hit and kicks the camera twice the base (12 cm at 6 cm).
+    const LDHitFeel::FConfirm Sonic=LDHitFeel::ConfirmOf(Tuning,0,true), SonicKill=LDHitFeel::ConfirmOf(Tuning,LDCombatCues::DealtLethal,true);
+    TestTrue(TEXT("A supersonic hit holds 100 ms and kicks 12 cm; a kill keeps its own longer hold and its push-in"),
+        Sonic.StopSeconds==.1f && Sonic.SparkScale==2.2f && Sonic.KickCm==12.f && SonicKill.StopSeconds==.16f
+        && SonicKill.KickCm==0.f && SonicKill.PushShare==.04f
+        && LDHitFeel::ConfirmOf(Tuning,0,false).KickCm==Plain.KickCm);
+    // The 王牌·E unlock rite: a new match primes; the third slot opening plays once; the first E release after it kicks back
+    // once; a Q release in between and a later E release do nothing.
+    {
+        LDHitFeel::FAceRite Rite;
+        using EStep=LDHitFeel::EAceRiteStep;
+        const bool bPrimed=LDHitFeel::AdvanceAceRite(Rite,7,2,1000,false)==EStep::None;
+        const bool bUnlocked=LDHitFeel::AdvanceAceRite(Rite,7,3,1000,false)==EStep::Unlocked
+            &&LDHitFeel::AdvanceAceRite(Rite,7,3,1000,false)==EStep::None;
+        const bool bQFirst=LDHitFeel::AdvanceAceRite(Rite,7,3,2000,false)==EStep::None;
+        const bool bShot=LDHitFeel::AdvanceAceRite(Rite,7,3,3000,true)==EStep::FirstShot
+            &&LDHitFeel::AdvanceAceRite(Rite,7,3,4000,true)==EStep::None;
+        const bool bJoined=LDHitFeel::AdvanceAceRite(Rite,8,3,0,false)==EStep::None&&LDHitFeel::AdvanceAceRite(Rite,8,3,500,true)==EStep::None;
+        TestTrue(TEXT("The ace rite plays its unlock once and its recoil on the first E release only"),
+            bPrimed&&bUnlocked&&bQFirst&&bShot&&bJoined&&LDHitFeel::AceRecoilKickCm==-10.f);
+        float Pitch=1.f;
+        TestTrue(TEXT("The rite's voices are the lowered toggle click and prop blast"),
+            LDAudioFeel::AceRiteCue(false,Pitch)==ELDAudioCue::UIToggleAttack&&Pitch<1.f
+            &&LDAudioFeel::AceRiteCue(true,Pitch)==ELDAudioCue::PropBlast&&Pitch<1.f);
+    }
+    // 战术专精: the release of a slot set to it carries the Tactical mark, and every observer tints it the shield's cyan-white
+    // (its element moves to the accent).
+    {
+        FLDDemoTargetDefinition Target;
+        Target.Mode=ELDDemoTargetMode::Self;
+        FLDDemoAbilityValues Values;
+        const FLDObservedCastView Loud=LDCastLook::Compose(Target,Values,10000,{},LDCastLook::FThreatTerms());
+        const FLDObservedCastView Quiet=LDCastLook::Compose(Target,Values,10000,{},LDCastLook::FThreatTerms(),{},true);
+        const LDHitVfx::FSkillLook LoudLook=LDHitVfx::CastLookOf(Loud),QuietLook=LDHitVfx::CastLookOf(Quiet);
+        TestTrue(TEXT("A 战术专精 cast is marked and tinted cyan-white"),!LDCastLook::Marks(Loud,LDCastLook::Tactical)
+            &&LDCastLook::Marks(Quiet,LDCastLook::Tactical)&&QuietLook.bElement&&QuietLook.Tint.Equals(LDHitVfx::TacticalTint)
+            &&!LoudLook.Tint.Equals(LDHitVfx::TacticalTint));
+    }
+    // The speed look of a directional flight (LDSliceVfx::FlightTierLookOf): heavy is fatter and drops dust, fast and
+    // supersonic trail a wake, only supersonic bursts its ring.
+    {
+        const LDSliceVfx::FFlightTierLook Standard=LDSliceVfx::FlightTierLookOf(0),Heavy=LDSliceVfx::FlightTierLookOf(1),
+            Fast=LDSliceVfx::FlightTierLookOf(2),Supersonic=LDSliceVfx::FlightTierLookOf(3);
+        TestTrue(TEXT("The standard flight is the authored one"),Standard.WidthScale==1.f&&Standard.DustEverySeconds==0.f
+            &&Standard.WakeWidth==0.f&&Standard.BoomRingScale==0.f);
+        TestTrue(TEXT("A heavy flight is fatter and rolls dust"),Heavy.WidthScale>1.f&&Heavy.DustEverySeconds>0.f&&Heavy.DustScale>0.f
+            &&Heavy.WakeWidth==0.f&&Heavy.BoomRingScale==0.f);
+        TestTrue(TEXT("A fast flight is thinner in a wake, without a ring"),Fast.WidthScale<1.f&&Fast.WakeWidth>0.f&&Fast.BoomRingScale==0.f);
+        TestTrue(TEXT("A supersonic flight is thinnest, its wake widest, and it rings"),Supersonic.WidthScale<Fast.WidthScale
+            &&Supersonic.WakeWidth>Fast.WakeWidth&&Supersonic.BoomRingScale>0.f);
+    }
     TestTrue(TEXT("The authority keeps the strongest receipt of one instant: kill, critical, broken shield, then any hit"),
         LDCombatCues::DealtRank(LDCombatCues::DealtLethal)>LDCombatCues::DealtRank(LDObservation::Critical|LDObservation::ShieldBroken)
         && LDCombatCues::DealtRank(LDObservation::Critical)>LDCombatCues::DealtRank(LDObservation::ShieldBroken)
@@ -293,13 +346,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChargeWindupVisualTest, "Lockdown.Rules.Demo
 bool FLDChargeWindupVisualTest::RunTest(const FString&)
 {
     const bool bRendering = FApp::CanEverRender() && !FParse::Param(FCommandLine::Get(), TEXT("nullrhi"));
-    UWorld::InitializationValues Init;
-    Init.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(bRendering);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
+    FLDTestWorld ChargeWorld(true, LDTestWorld::Bare().RequiresHitProxies(false).CreatePhysicsScene(true).CreateFXSystem(bRendering));
+    UWorld* World = ChargeWorld.World;
     if (!TestNotNull(TEXT("Charge presentation test world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
 
     ULDImpactFxSubsystem* Fx = World->GetSubsystem<ULDImpactFxSubsystem>();
     if (!TestNotNull(TEXT("Charge presentation subsystem"), Fx)) { return false; }
@@ -649,6 +698,211 @@ bool FLDBodyMotionHitLayersTest::RunTest(const FString& Parameters)
         for (int32 Mask=0; Mask<int32(EMask::Count); ++Mask)
         { if (FCString::Strlen(MaskId(EMask(Mask)))==0 || !TexturePackage(MaskId(EMask(Mask))).StartsWith(Folder)) { return false; } }
         return true; }());
+    return true;
+}
+
+// P1-D: the fog silhouette a unit leaving sight leaves, and the control-immunity stance's shell, plate and resist sparks.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBodyMotionFogAndImmuneLooksTest, "Lockdown.Rules.DemoBodyMotion.FogAndImmuneLooks",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDBodyMotionFogAndImmuneLooksTest::RunTest(const FString& Parameters)
+{
+    using namespace LDHitVfx;
+    const float NaN=std::numeric_limits<float>::quiet_NaN();
+    const FGhosts Fog=FogSilhouetteOf(1.f), DimFog=FogSilhouetteOf(.45f);
+    TestTrue(TEXT("The fog silhouette is a rim shell gone after its quarter second"), Fog.bShow && Fog.bShell
+        && FMath::IsNearlyEqual(Fog.Seconds,.25f) && GhostFade(Fog,0.f)>GhostFade(Fog,.2f) && GhostFade(Fog,.25f)==0.f);
+    TestTrue(TEXT("It is cold grey-blue, never hidden by reduced effects, only dimmer"), Fog.Glow.B>Fog.Glow.G && Fog.Glow.G>Fog.Glow.R
+        && DimFog.bShow && DimFog.Glow.B<Fog.Glow.B && FogSilhouetteOf(0.f).bShow);
+    TestTrue(TEXT("It slides along the last presented velocity, capped, and stands still for a broken one"),
+        FogSilhouetteDrift(FVector(300,0,0)).Equals(FVector(300,0,0))
+        && FMath::IsNearlyEqual(FogSilhouetteDrift(FVector(0,5000,0)).Size(),FogSilhouetteMaxSpeedCmPerSec)
+        && FogSilhouetteDrift(FVector(NaN,0,0)).IsZero());
+    const FImmuneLook Own=ImmuneLookOf(true,1.f), Other=ImmuneLookOf(false,1.f);
+    TestTrue(TEXT("The immunity stance wears an amber shell that never gaps and a hexagon plate"), Own.bShow && Own.Shell.bShow
+        && Own.Shell.bShell && Own.Shell.Seconds>Own.PulseSeconds && Own.PulseSeconds>0.f && Own.BaseMask==EMask::Hex && Own.BaseSizeCm>0.f
+        && Own.Shell.Glow.R>Own.Shell.Glow.G && Own.Shell.Glow.G>Own.Shell.Glow.B && Own.BaseFade>0.f);
+    TestTrue(TEXT("Another body's stance is dimmer; zero effect strength shows none"), Other.bShow && Other.Shell.Glow.R<Own.Shell.Glow.R
+        && Other.BaseFade<Own.BaseFade && !ImmuneLookOf(true,0.f).bShow && !ImmuneLookOf(true,NaN).bShow);
+    const FBurst Sparks=ImmuneSparksOf(1.f), FewSparks=ImmuneSparksOf(.45f);
+    TestTrue(TEXT("A resisted control bursts falling gold sparks without smoke; reduced effects thin them"), !Sparks.IsEmpty()
+        && Sparks.Smoke==0 && Sparks.Gravity.Z<0. && Sparks.SparkColour.R>=Sparks.SparkColour.G && Sparks.SparkColour.G>Sparks.SparkColour.B
+        && FewSparks.Sparks<Sparks.Sparks && FewSparks.Sparks>0 && ImmuneSparksOf(0.f).IsEmpty());
+    TestTrue(TEXT("急眼了 and the budget immunity hold control immunity; a steady stance or a commit tell does not"),
+        LDObservation::HoldsControlImmunity(LDObservation::ProtoAgencyGuard) && LDObservation::HoldsControlImmunity(LDObservation::ControlImmune)
+        && !LDObservation::HoldsControlImmunity(LDObservation::PushSteady|LDObservation::CommitWindup|LDObservation::CardAuraMask));
+    const LDAudioFeel::FBodyEventVoice Clang=LDAudioFeel::BodyEventVoiceOf(LDObservation::EventResisted);
+    TestTrue(TEXT("A resist and a nullified hit clang alike: the parry's ring and the finisher's thud, both lowered"),
+        Clang.Ring==ELDAudioCue::SelfParry && Clang.RingPitch<1.f && Clang.RingGain>0.f && Clang.Thud==ELDAudioCue::HitFinisher
+        && Clang.ThudPitch<1.f && Clang.ThudGain>0.f && Clang.ThudGain<Clang.RingGain
+        && LDAudioFeel::BodyEventVoiceOf(LDObservation::EventImmune).Ring==Clang.Ring);
+    TestTrue(TEXT("Every other body event keeps its own sound"), LDAudioFeel::BodyEventVoiceOf(LDObservation::EventRebound).Ring==ELDAudioCue::None
+        && LDAudioFeel::BodyEventVoiceOf(LDObservation::EventAttached).Thud==ELDAudioCue::None
+        && LDAudioFeel::BodyEventVoiceOf(LDObservation::EventRelocated).Ring==ELDAudioCue::None);
+    return true;
+}
+
+// P1-E: the directional flight's authored core runs at the approved native flight speed (gameplay data, never a Niagara or
+// label default), and a label's runtime layers come from the asset registry with the label itself left out (loading a label
+// object in a game process re-registers its rules: "Duplicate Rule overrides found for asset PrimaryAssetLabel:...").
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDImpactFxRuntimeLabelLayersTest, "Lockdown.Rules.DemoBodyMotion.RuntimeLabelLayers",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDImpactFxRuntimeLabelLayersTest::RunTest(const FString&)
+{
+    FLDDemoContentDefinitions Fixture;
+    FLDDemoAbilityDefinition& Blank = Fixture.Abilities.AddDefaulted_GetRef();
+    Blank.Id = TEXT("craft_q_directional");
+    Blank.NativeId = uint8(ELDDemoAbilityId::CraftQDirectional);
+    Blank.Target.Mode = ELDDemoTargetMode::DirectionProjectile;
+    Blank.Target.ProjectileSpeedCmPerSec = {9000, 2};
+    TestEqual(TEXT("The native flight speed is the Q directional blank's projectile speed"),
+        ULDImpactFxSubsystem::NativeFlightSpeedCmPerSec(&Fixture), 4500.);
+    FLDDemoContentDefinitions Other = Fixture;
+    Other.Abilities[0].NativeId = uint8(ELDDemoAbilityId::CraftWDirectional);
+    TestTrue(TEXT("Without that row (or without content) the observation contract's core speed stands in"),
+        ULDImpactFxSubsystem::NativeFlightSpeedCmPerSec(&Other) == LDObservation::SkillFlightCoreSpeedCmPerSecond
+        && ULDImpactFxSubsystem::NativeFlightSpeedCmPerSec(nullptr) == LDObservation::SkillFlightCoreSpeedCmPerSecond);
+    TSharedPtr<const FLDDemoContentSnapshot> Approved;
+    FString Error;
+    const FLDDemoAbilityDefinition* Approval = nullptr;
+    if (TestTrue(TEXT("The approved content and its Q directional blank are readable: ") + Error,
+        LDDemoEntry::LoadRuntimeContent(Approved, Error) && Approved && Approved->FindAbility(TEXT("craft_q_directional"), Approval, Error)
+        && Approval && Approval->Target.ProjectileSpeedCmPerSec.Denominator > 0))
+    {
+        const FLDDemoRational& Speed = Approval->Target.ProjectileSpeedCmPerSec;
+        TestEqual(TEXT("The game reads the approved projectile_speed as the native flight"),
+            ULDImpactFxSubsystem::NativeFlightSpeedCmPerSec(&Approved->Get()), double(Speed.Numerator) / double(Speed.Denominator));
+    }
+
+    TArray<FSoftObjectPath> LabelLayers;
+    ULDImpactFxSubsystem::RuntimeLabelLayers(TEXT("特效_方向技能_飞行"), LabelLayers);
+    TestTrue(TEXT("The flight label's one layer comes from the registry, the label left out"), LabelLayers.Num() == 1
+        && LabelLayers[0] == FSoftObjectPath(TEXT("/Game/Gunsmith_VFX_Pack/VFX/Perfect_Shot_VFX/NS_Perfect_Projectile1.NS_Perfect_Projectile1")));
+    ULDImpactFxSubsystem::RuntimeLabelLayers(TEXT("特效_玩家阵亡"), LabelLayers);
+    TestTrue(TEXT("The death splat label's one layer"), LabelLayers.Num() == 1
+        && LabelLayers[0] == FSoftObjectPath(TEXT("/Game/Gunsmith_VFX_Pack/VFX/Global_Gun_VFX/NS_Blood_Hit1.NS_Blood_Hit1")));
+    ULDImpactFxSubsystem::RuntimeLabelLayers(TEXT("特效_不存在的标签"), LabelLayers);
+    TestTrue(TEXT("An unknown label has no layers"), LabelLayers.IsEmpty());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDThrownPropLookTest, "Lockdown.Rules.DemoBodyMotion.ThrownProps",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDThrownPropLookTest::RunTest(const FString& Parameters)
+{
+    using ELook = ELDObservedProjectileLook;
+    const UEnum* Looks = StaticEnum<ELook>();
+    if (!TestNotNull(TEXT("The projectile look enum is reflected"), Looks)) { return true; }
+    // Phase 5A contract: the prop each thrown flight shows by its main element (ELDDemoElement 0..5).
+    const TCHAR* const ChalkByElement[] = {LDThrownProps::Chalk, LDThrownProps::Thermos, LDThrownProps::Boba, LDThrownProps::Stool,
+        LDThrownProps::Boba, LDThrownProps::Sock};
+    TSet<FString> Used;
+    int32 Checked = 0, Wrong = 0;
+    for (int32 Entry = 0; Entry < Looks->NumEnums() - 1; ++Entry)
+    {
+        const ELook Look = static_cast<ELook>(Looks->GetValueByIndex(Entry));
+        const bool bSock = Look == ELook::Sock || Look == ELook::SockReturn;
+        const bool bChalk = Look == ELook::Chalk || Look == ELook::ChalkReturn;
+        for (int32 Packed = 0; Packed <= MAX_uint8; ++Packed)
+        {
+            if (!LDObservation::IsElementsByte(uint8(Packed))) { continue; }
+            const TCHAR* Prop = LDThrownProps::PropOf(Look, uint8(Packed));
+            const TCHAR* Expected = bSock ? LDThrownProps::Sock : bChalk ? ChalkByElement[LDObservation::MainElementOf(uint8(Packed))] : nullptr;
+            ++Checked;
+            if ((Prop == nullptr) != (Expected == nullptr) || (Prop && FCString::Strcmp(Prop, Expected) != 0))
+            {
+                if (++Wrong <= 3) { AddError(FString::Printf(TEXT("Look %s with elements %d shows %s"), *Looks->GetNameStringByIndex(Entry), Packed, Prop ? Prop : TEXT("nothing"))); }
+            }
+            if (Prop) { Used.Add(Prop); }
+        }
+    }
+    TestTrue(TEXT("Every look with every legal element byte was checked"), Checked > 0 && Wrong == 0);
+    TestEqual(TEXT("Every contract thrown prop is shown by some flight"), Used.Num(), 5);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTetherTapeTilingTest, "Lockdown.Rules.DemoBodyMotion.TetherTapeTiling",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDTetherTapeTilingTest::RunTest(const FString& Parameters)
+{
+    constexpr double Piece = 100.;
+    // A piece's two ends in world space for a mesh whose length is centred at CentreX on its X axis.
+    const auto Ends = [Piece](const FTransform& Each, double CentreX, FVector& Start, FVector& Finish)
+    {
+        Start = Each.TransformPosition(FVector(CentreX - Piece * .5, 0, 0));
+        Finish = Each.TransformPosition(FVector(CentreX + Piece * .5, 0, 0));
+    };
+    int32 Cases = 0, Wrong = 0;
+    const auto Fail = [&](const FString& What) { if (++Wrong <= 3) { AddError(What); } };
+    for (double Apart = 60.; Apart <= 1500.; Apart += 35.)
+    {
+        for (const double Slack : {1., 1.25, 2.})
+        {
+            ++Cases;
+            const FVector A(120, -40, 75), B = A + FVector(Apart * .8, Apart * .6, 0);
+            const double Length = Apart * Slack;
+            const double Arc = LDTetherRope::ArcCm(A, B, Length);
+            const int32 Count = LDTetherRope::TapePieces(Arc, Piece);
+            LDTetherRope::FShape Centred, FromZero;
+            LDTetherRope::TapeLayout(A, B, Length, Piece, 0., Centred);
+            LDTetherRope::TapeLayout(A, B, Length, Piece, 50., FromZero);
+            const FString Case = FString::Printf(TEXT("apart %.0f cm, slack %.2f"), Apart, Slack);
+            if (Centred.Segments.Num() != Count || FromZero.Segments.Num() != Count || Count < 1)
+            { Fail(Case + TEXT(": the piece count is not the arc over the piece length")); continue; }
+            if (Count < LDTetherRope::MaxTapePieces && FMath::Abs(Count * Piece - Arc) > Piece * .5 + .01)
+            { Fail(Case + TEXT(": the pieces do not cover the arc within half a piece")); }
+            const bool bStraight = Slack == 1.;
+            FVector PreviousEnd = FVector::ZeroVector, PreviousWay = FVector::ZeroVector;
+            for (int32 Index = 0; Index < Count; ++Index)
+            {
+                const FTransform& Each = Centred.Segments[Index];
+                FVector Start, Finish, OtherStart, OtherFinish;
+                Ends(Each, 0., Start, Finish);
+                Ends(FromZero.Segments[Index], 50., OtherStart, OtherFinish);
+                if (!Each.GetScale3D().Equals(FVector::OneVector, 1.e-6)) { Fail(Case + TEXT(": a piece is stretched")); }
+                if (!Start.Equals(OtherStart, .01) || !Finish.Equals(OtherFinish, .01)) { Fail(Case + TEXT(": the pivot convention moves the tape")); }
+                // Straight, the pieces meet end to end; hanging, each overlaps the last at its bend and never opens a gap.
+                if (Index > 0 && (bStraight ? !Start.Equals(PreviousEnd, .01) : FVector::DotProduct(Start - PreviousEnd, PreviousWay) > .01))
+                { Fail(Case + TEXT(": consecutive pieces leave a gap")); }
+                if (Each.GetRotation().GetUpVector().Z <= 0. || FMath::Abs(Each.GetRotation().GetRightVector().Z) > 1.e-6)
+                { Fail(Case + TEXT(": a piece's face does not look up with its width level")); }
+                PreviousEnd = Finish;
+                PreviousWay = Each.GetRotation().GetForwardVector();
+            }
+            FVector First, Unused;
+            Ends(Centred.Segments[0], 0., First, Unused);
+            if (bStraight && Count < LDTetherRope::MaxTapePieces
+                && (FVector::Dist(First, A) > Piece * .25 + .01 || FVector::Dist(PreviousEnd, B) > Piece * .25 + .01))
+            { Fail(Case + TEXT(": the run is not centred within a quarter piece of each end")); }
+        }
+    }
+    TestTrue(TEXT("Tape pieces keep one print repeat per piece at every distance and slack"), Cases > 0 && Wrong == 0);
+    TestEqual(TEXT("A very long rope stops at the piece cap"), LDTetherRope::TapePieces(1.e6, Piece), LDTetherRope::MaxTapePieces);
+    TestEqual(TEXT("A short rope still shows one piece"), LDTetherRope::TapePieces(20., Piece), 1);
+    LDTetherRope::FShape None;
+    LDTetherRope::TapeLayout(FVector::ZeroVector, FVector(.5, 0, 0), 300., Piece, 0., None);
+    TestTrue(TEXT("Ends closer than a centimetre draw nothing"), None.Segments.IsEmpty());
+    LDTetherRope::TapeLayout(FVector::ZeroVector, FVector(300, 0, 0), 300., 0., 0., None);
+    TestTrue(TEXT("A tape without length draws nothing"), None.Segments.IsEmpty());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDashLeanEchoTest, "Lockdown.Rules.DemoBodyMotion.DashLeanEchoes",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDashLeanEchoTest::RunTest(const FString& Parameters)
+{
+    TestTrue(TEXT("A body at rest does not lean"), LDBodyMotion::DashLean(false, 9000.f).IsNearlyZero());
+    const FRotator Straight = LDBodyMotion::DashLean(true, 0.f), Hard = LDBodyMotion::DashLean(true, 1.e6f), Left = LDBodyMotion::DashLean(true, -2000.f);
+    TestTrue(TEXT("A dash leans forward into the run"), Straight.Pitch == LDBodyMotion::DashPitchDeg && Straight.Roll == 0.f);
+    TestTrue(TEXT("and banks at most its roll into a turn, to the turn's side"), Hard.Roll == LDBodyMotion::DashRollDeg && Left.Roll < 0.f && Left.Roll > -LDBodyMotion::DashRollDeg);
+    TestEqual(TEXT("No echo before the first beat"), LDBodyMotion::DashEchoesDue(.02f, 0), 0);
+    TestEqual(TEXT("The first echo at 35 ms"), LDBodyMotion::DashEchoesDue(.04f, 0), 1);
+    TestEqual(TEXT("Both by 95 ms"), LDBodyMotion::DashEchoesDue(.1f, 0), 2);
+    TestEqual(TEXT("An echo already left is not left again"), LDBodyMotion::DashEchoesDue(.1f, 1), 1);
+    TestEqual(TEXT("Never more than two"), LDBodyMotion::DashEchoesDue(5.f, 2), 0);
     return true;
 }
 

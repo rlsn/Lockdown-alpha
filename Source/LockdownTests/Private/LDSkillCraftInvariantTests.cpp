@@ -145,6 +145,21 @@ namespace LDSkillCraftInvariantDetail
         return Set.Cards.FilterByPredicate([&Blank](const FLDDemoCardDefinition* Card) { return LDSkillCraft::Fits(Blank.Target.Mode, *Card); });
     }
 
+    // 配方 1C 成方免代价: how many of Copies copies of Card on a skill of Mode are component copies of the recipes they complete
+    // (LDSkillCraft::MatchRecipes, RecipeWaivers): the composer charges their craft_cost no momentum and no windup.
+    int32 WaivedCopies(const FLDDemoContentDefinitions& Content, ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Card, int32 Copies)
+    {
+        TArray<FName> Ids;
+        Ids.Init(FName(*Card.Id), Copies);
+        TArray<const FLDDemoRecipeDefinition*> Completed;
+        LDSkillCraft::MatchRecipes(Content.Recipes, Mode, Ids, {}, Completed);
+        TArray<bool> Waived;
+        LDSkillCraft::RecipeWaivers(Completed, Ids, {}, Waived);
+        int32 Out = 0;
+        for (const bool bWaived : Waived) { Out += bWaived ? 1 : 0; }
+        return Out;
+    }
+
     // A payment card rewrites the bound cost instead of adding to it (梭哈 pays the whole bar), so the cost sums and floors
     // below leave it out.
     bool RewritesCost(const FLDDemoCardDefinition& Card)
@@ -253,8 +268,9 @@ bool FLDSkillCraftInvariantOrderTest::RunTest(const FString& Parameters)
 }
 
 // (c) N copies of one card cost exactly N x its bound cost and follow each payload's merge rule (COMBAT_AND_GROWTH 白板技能合成):
-// damage, zone damage, shield and heal packages, burn/breach/zone-burn stacks, stun/slow durations, knockback, pull and
-// dash-back distances and momentum gains add N times; an area takes the largest radius with its duration and pulses N
+// damage, zone damage, shield and heal packages, stun/slow durations, knockback, pull and dash-back distances and momentum
+// gains add once per copy (Phase 2E: the second and later copies at CARDS.DuplicateCopyShare unless their recipe asks for them);
+// burn/breach/zone-burn stacks add N times; an area takes the largest radius with its duration and pulses N
 // times; a bag adds its duration, a trap lays one mine per copy with one copy's life, both keep their largest radius and
 // the throw's impact; a shield keeps its longest duration; elements and the other once-only payloads stay one row. (d) The composed cost
 // and times never fall below the blank's.
@@ -286,9 +302,35 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                 FComposed Composed;
                 FString Error;
                 if (!TestTrue(Label + TEXT(" composes ") + Error, Compose(*Content, *Blank, Copies, Level, Composed, Error))) { bGood = false; continue; }
-                bGood &= TestEqual(Label + TEXT(": momentum"), Composed.Values.MomentumCostP2, Base->MomentumCostP2 + N * Cost.MomentumP2);
+                // Phase 2E 同名双卡: the second and later copies add CARDS.DuplicateCopyShare of their amounts, unless the recipe
+                // these copies complete asks for them (LDSkillCraft::CopyShareBp); counts, radii and costs stay whole.
+                TArray<FName> Ids;
+                Ids.Init(FName(*Card->Id), int32(N));
+                TArray<const FLDDemoRecipeDefinition*> Completed;
+                LDSkillCraft::MatchRecipes(Content->Get().Recipes, Blank->Target.Mode, Ids, {}, Completed);
+                const int32 RecipeCopies = LDSkillCraft::RecipesCopiesOf(Completed, FName(*Card->Id));
+                TArray<int64> Shares;
+                int64 ShareSumBp = 0;
+                for (int32 Copy = 0; Copy < int32(N); ++Copy)
+                {
+                    Shares.Add(LDSkillCraft::CopyShareBp(Copy, RecipeCopies, Content->Get().Parameters.Cards.DuplicateCopyShareBp));
+                    ShareSumBp += Shares.Last();
+                }
+                const auto Total = [&Shares](int64 Value, bool bTime = false)
+                {
+                    int64 Sum = 0;
+                    for (const int64 Bp : Shares)
+                    {
+                        const int64 Part = Bp >= 10000 || Value <= 0 ? Value : Value / 10000 * Bp + Value % 10000 * Bp / 10000;
+                        Sum += bTime && Value > 0 ? FMath::Max<int64>(1, Part) : Part;
+                    }
+                    return Sum;
+                };
+                // 配方 1C: the component copies of a completed recipe bind no craft_cost momentum or windup; their cooldown stays.
+                const int64 Paying = N - WaivedCopies(Content->Get(), Blank->Target.Mode, *Card, int32(N));
+                bGood &= TestEqual(Label + TEXT(": momentum"), Composed.Values.MomentumCostP2, Base->MomentumCostP2 + Paying * Cost.MomentumP2);
                 bGood &= TestEqual(Label + TEXT(": cooldown"), Composed.Values.CooldownMs, Base->CooldownMs + N * Cost.CooldownMs);
-                bGood &= TestEqual(Label + TEXT(": windup"), Composed.WindupMs, Blank->WindupMs + N * Cost.WindupMs);
+                bGood &= TestEqual(Label + TEXT(": windup"), Composed.WindupMs, Blank->WindupMs + Paying * Cost.WindupMs);
                 bGood &= TestTrue(Label + TEXT(": nothing falls below the blank"), Floors(Composed, *Base, Blank->WindupMs));
                 for (const FLDDemoEffectDefinition& Authored : Card->Effects)
                 {
@@ -301,14 +343,14 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                     switch (Op)
                     {
                     case ELDDemoEffectOp::Shield:
-                        bGood &= TestEqual(Row + TEXT("shield base"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + N * Authored.BaseP2);
+                        bGood &= TestEqual(Row + TEXT("shield base"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + Total(Authored.BaseP2));
                         bGood &= TestEqual(Row + TEXT("shield duration is the longest"), Got->DurationMs,
                             FMath::Max(Had ? Had->DurationMs : 0, Authored.DurationMs));
                         break;
                     case ELDDemoEffectOp::Heal:
                     case ELDDemoEffectOp::MomentumGain:
                     case ELDDemoEffectOp::MomentumSteal:
-                        bGood &= TestEqual(Row + TEXT("amount"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + N * Authored.BaseP2);
+                        bGood &= TestEqual(Row + TEXT("amount"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + Total(Authored.BaseP2));
                         break;
                     case ELDDemoEffectOp::Zone:
                         bGood &= TestTrue(Row + TEXT("zone radius is the largest"), SameCm(Got->RadiusCm,
@@ -339,9 +381,12 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                         break;
                     case ELDDemoEffectOp::Pull:
                     case ELDDemoEffectOp::DashBack:
+                    case ELDDemoEffectOp::Knockback:
                     {
+                        // Distances add: N x the card's own (over its denominator) plus the blank's.
                         FLDDemoRational Want = Authored.DistanceCm;
-                        Want.Numerator *= N;
+                        Want.Numerator *= ShareSumBp;
+                        Want.Denominator *= 10000;
                         if (Had && Had->DistanceCm.Denominator > 0)
                         {
                             Want.Numerator = Want.Numerator * Had->DistanceCm.Denominator + Had->DistanceCm.Numerator * Want.Denominator;
@@ -355,30 +400,17 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                         break;
                     case ELDDemoEffectOp::Damage:
                     case ELDDemoEffectOp::ZoneDamage:
-                        bGood &= TestEqual(Row + TEXT("base"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + N * Authored.BaseP2);
-                        bGood &= TestEqual(Row + TEXT("AD"), Got->ADRatioBp, (Had ? Had->ADRatioBp : 0) + N * Authored.ADRatioBp);
-                        bGood &= TestEqual(Row + TEXT("AP"), Got->APRatioBp, (Had ? Had->APRatioBp : 0) + N * Authored.APRatioBp);
-                        bGood &= TestEqual(Row + TEXT("max HP"), Got->MaxHPRatioBp, (Had ? Had->MaxHPRatioBp : 0) + N * Authored.MaxHPRatioBp);
+                        bGood &= TestEqual(Row + TEXT("base"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + Total(Authored.BaseP2));
+                        bGood &= TestEqual(Row + TEXT("AD"), Got->ADRatioBp, (Had ? Had->ADRatioBp : 0) + Total(Authored.ADRatioBp));
+                        bGood &= TestEqual(Row + TEXT("AP"), Got->APRatioBp, (Had ? Had->APRatioBp : 0) + Total(Authored.APRatioBp));
+                        bGood &= TestEqual(Row + TEXT("max HP"), Got->MaxHPRatioBp, (Had ? Had->MaxHPRatioBp : 0) + Total(Authored.MaxHPRatioBp));
                         break;
                     case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Breach:
                         bGood &= TestEqual(Row + TEXT("stacks"), int64(Got->Count), int64(Had ? Had->Count : 0) + N * int64(Authored.Count));
                         break;
                     case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Slow:
-                        bGood &= TestEqual(Row + TEXT("duration"), Got->DurationMs, (Had ? Had->DurationMs : 0) + N * Authored.DurationMs);
+                        bGood &= TestEqual(Row + TEXT("duration"), Got->DurationMs, (Had ? Had->DurationMs : 0) + Total(Authored.DurationMs, true));
                         break;
-                    case ELDDemoEffectOp::Knockback:
-                    {
-                        // Distances add: N x the card's own (over its denominator) plus the blank's.
-                        FLDDemoRational Want = Authored.DistanceCm;
-                        Want.Numerator *= N;
-                        if (Had && Had->DistanceCm.Denominator > 0)
-                        {
-                            Want.Numerator = Want.Numerator * Had->DistanceCm.Denominator + Had->DistanceCm.Numerator * Want.Denominator;
-                            Want.Denominator *= Had->DistanceCm.Denominator;
-                        }
-                        bGood &= TestTrue(Row + TEXT("distance"), SameCm(Got->DistanceCm, Want));
-                        break;
-                    }
                     default:
                         // Elements are present once however many copies name them.
                         bGood &= TestEqual(Row + TEXT("one row"), Composed.Values.Effects.FilterByPredicate(
@@ -434,7 +466,7 @@ bool FLDSkillCraftInvariantCostFloorTest::RunTest(const FString& Parameters)
 }
 
 // (e) As many copies as the top-level workshop holds, at the top level, still compose inside the nonnegative int64 domains
-// with exact (unwrapped) bound costs.
+// with exact (unwrapped) bound costs; a momentum cost past the bar is a full bar plus its excess as cooldown.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftInvariantDomainsTest, "Lockdown.Rules.SkillCraft.InvariantDomains",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -468,9 +500,21 @@ bool FLDSkillCraftInvariantDomainsTest::RunTest(const FString& Parameters)
             if (!TestTrue(Label + TEXT(" composes ") + Error, Compose(*Content, *Blank, Copies, Level, Composed, Error))) { bGood = false; continue; }
             bGood &= TestTrue(Label + TEXT(": every amount stays in its nonnegative domain"), InDomain(Composed));
             const FCardSums Cost = CraftCosts(*Card);
-            bGood &= TestEqual(Label + TEXT(": the bound momentum is exact"), Composed.Values.MomentumCostP2, Base->MomentumCostP2 + Capacity * Cost.MomentumP2);
-            bGood &= TestEqual(Label + TEXT(": the bound cooldown is exact"), Composed.Values.CooldownMs, Base->CooldownMs + Capacity * Cost.CooldownMs);
-            bGood &= TestEqual(Label + TEXT(": the bound windup is exact"), Composed.WindupMs, Blank->WindupMs + Capacity * Cost.WindupMs);
+            // Product decision 2026-12: a composed cost past MOMENTUM.Max is paid as a full bar, and every whole momentum point
+            // past it (and each part of one) adds MILESTONE.InstallmentSecPerMomentum of cooldown, rounded up to the millisecond.
+            const int64 BarP2 = Definitions.Parameters.Momentum.MaxP2;
+            const int64 MsPerPoint = Definitions.Parameters.Milestone.InstallmentMsPerMomentum;
+            // 配方 1C: the component copies of the recipes the copies complete pay no craft_cost momentum or windup.
+            const int64 Paying = Capacity - WaivedCopies(Definitions, Blank->Target.Mode, *Card, Capacity);
+            const int64 Uncapped = Base->MomentumCostP2 + Paying * Cost.MomentumP2;
+            const int64 ExcessP2 = FMath::Max<int64>(Uncapped - BarP2, 0);
+            const int64 PartMs = ExcessP2 % 100 * MsPerPoint;
+            const int64 OverMs = ExcessP2 / 100 * MsPerPoint + PartMs / 100 + (PartMs % 100 != 0 ? 1 : 0);
+            bGood &= TestEqual(Label + TEXT(": the bound momentum is exact, at most a full bar"), Composed.Values.MomentumCostP2,
+                FMath::Min(Uncapped, BarP2));
+            bGood &= TestEqual(Label + TEXT(": the bound cooldown is exact, with the cost past the bar as cooldown"), Composed.Values.CooldownMs,
+                Base->CooldownMs + Capacity * Cost.CooldownMs + OverMs);
+            bGood &= TestEqual(Label + TEXT(": the bound windup is exact"), Composed.WindupMs, Blank->WindupMs + Paying * Cost.WindupMs);
         }
     }
     return bGood;

@@ -249,7 +249,7 @@ enum class ELDAudioCue : uint8
     AmbienceCoast,
     AmbienceMountain,
     AmbienceSchool,
-    // While any emblem is carried in the final, every FLDAudioCueTracker::CarrierPingMs: the carrier markers going public again.
+    // Each sonar pulse (Phase 2F, FLDCarrierPingView) of a carried final emblem or F3 box: its carrier's place went public again.
     CarrierPing,
     // The weather beds, one per weather daily modifier (LDAudio::WeatherCue): looping 2D sounds on the ambience bus, layered
     // over the area bed while their modifier holds.
@@ -261,6 +261,10 @@ enum class ELDAudioCue : uint8
     // appearing), and a chill damage-over-time tick on a visible body.
     ShieldLoop,
     FrostTick,
+    // The own kill, over the room's KillNotice: its pitch climbs with each kill in a row (LDHudNext::StreakPitch).
+    SelfKill,
+    // One double beat of the own heart while the own health is low, in step with the screen edges (LDFx::Heartbeat).
+    LowHealthHeart,
     Count UMETA(Hidden)
 };
 

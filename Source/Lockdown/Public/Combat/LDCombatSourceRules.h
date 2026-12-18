@@ -11,12 +11,18 @@ struct FLDDemoAbilityValues;
 
 struct FLDCombatEntityRecord;
 struct FLDCombatActiveTerms;
+struct FLDCombatHit;
 struct FLDPassiveEffectRef;
 struct FLDDemoPolicies;
 struct FLDDemoContentParameters;
+struct FLDDemoGrammarParameters;
 enum class ELDMilestoneStat : uint8;
 class FLDDemoContentSnapshot;
 class FLDCompileContent;
+
+// The material class of the wall a push struck (the pin's sparks and thud only): a player-built wall or bag, a blocker
+// that stops bodies but not sight (a rail or fence), or anything else (concrete).
+enum class ELDWallSurface : uint8 { Concrete, Rail, Creation };
 
 // The executable terms of the innate D dash (D19).
 struct FLDInnateDashTerms
@@ -79,8 +85,41 @@ enum class ELDDirectSequenceVerdict : uint8
     Expired     // at or below the high-water mark and no longer recorded: never judged again
 };
 
+// P1-C 单一权威几何: one release's radii (cm) as the authority hits with them. The owner's entry view
+// (FLDCombatEntryView::AreaRadiusCm, ZoneRadiusCm, ProjectileRadiusCm), every observer's public cast look (LDCastLook::Compose)
+// and the ground impact's landing preview carry these values; no reader recomputes them from the ability rows.
+struct FLDReleaseGeometry
+{
+    // The self area round the caster's feet (its first self_area), the ground impact (its first ground_impact) and that
+    // impact's inner ring, the widest zone the release leaves and a directional flight's half width; 0 where it has none.
+    double SelfAreaCm=0.;
+    double ImpactCm=0.;
+    double ImpactInnerCm=0.;
+    double ZoneCm=0.;
+    double FlightHalfWidthCm=0.;
+    // The caster's body growth in them: SelfScale on the self area (大块头有威慑 beside the cards' reshapes, and 越杀越大),
+    // GrowScale (越杀越大 alone) on every other radius (LDCombatSourceRules::GrownZoneCm for each zone layer).
+    double SelfScale=1.;
+    double GrowScale=1.;
+};
+
 namespace LDCombatSourceRules
 {
+    // 越杀越大: the radius multiplier of a body's kill growth in percent (DAILY.GrowPerKill per stack; 1 without stacks).
+    LOCKDOWN_API double KillGrowScale(int32 GrowPct);
+    // The geometry of a release from its compiled terms (Target and Values already carry the cards and reshapes) grown by
+    // its caster's body: SelfScale on the self area, GrowScale on the impact, its inner ring, the zones and the flight width.
+    LOCKDOWN_API FLDReleaseGeometry ReleaseGeometryOf(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values,
+        double SelfScale, double GrowScale);
+    // One zone layer's radius as the authority lays it: its compiled radius grown by 越杀越大 (FLDReleaseGeometry::GrowScale).
+    LOCKDOWN_API double GrownZoneCm(const FLDDemoEffectDefinition& Zone, double GrowScale);
+    // build_wall 筑墙 (SKILL.WallLengthCap): the whole length a wall of the composed Values may grow to under its area terms
+    // (its run plus a body thickness at each end, as ShapeBagBlocker stands it): CapBp of its composed whole length, exact;
+    // zero (Numerator 0) without a wall or a cap.
+    LOCKDOWN_API FLDDemoRational WallLengthCap(const FLDDemoAbilityValues& Values, int64 CapBp);
+    // Holds every wall of Values to Cap of whole length: past it its run shortens to Cap less its two end thicknesses (at
+    // least 1 cm, so it stays a wall); its thickness and blast keep their growth. Nothing with a zero Cap.
+    LOCKDOWN_API void CapWallLength(FLDDemoAbilityValues& Values, const FLDDemoRational& Cap);
     // The receipt window is consulted first, so a refusal recorded above the high-water mark (Navigation refused it
     // before Combat judged it) replays. A shift-queued step was checked unseen when it was queued and runs once from
     // the queue, so a newer sequence judged meanwhile does not expire it.
@@ -157,6 +196,9 @@ namespace LDCombatSourceRules
     // Grows a release's area by AreaBp: its flight or line width, a cone's reach, every area and creation radius (an impact's
     // and a trap's inner ring, a bag's body and wall). Terms.AreaBp multiplies by it.
     LOCKDOWN_API void ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 AreaBp);
+    // The same with the radii (LDQuantity::EAreaShape::Radius, Terms.AreaBp) grown by RadiusBp and the band widths (Band,
+    // Terms.BandAreaBp) by BandBp: an area grown as covered ground (战术专精 面积) passes the root of its factor for the radii.
+    LOCKDOWN_API void ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 RadiusBp, int64 BandBp);
     // 糖葫芦 on a locked release: the flight that goes on through its target takes the slot's directional flight (Flight) as
     // this release grows it: its radius by the release's area (Terms.AreaBp), its speed by what the release sends travelling
     // (Terms.TravelSpeedBonusCmPerSec).
@@ -170,6 +212,7 @@ namespace LDCombatSourceRules
     LOCKDOWN_API ELDCombatElement ReleaseElement(const FLDDemoAbilityValues& Values);
     // Apply a directional projectile's compiled flight shape to its current cast reach.
     LOCKDOWN_API double FlightRangeCm(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Values, double CastReachCm);
+    LOCKDOWN_API double FlightSpeedCmPerSec(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values);
     LOCKDOWN_API bool CastRangeCm(const FLDDemoContentSnapshot& Content, const FLDAttributeProjection& Projection,
         const FLDDemoTargetDefinition& Target, double& OutCm);
     // ControlBlocked for the entry's own action, Busy (admission only), Cooldown, MomentumShort, then ControlBlocked
@@ -198,6 +241,56 @@ namespace LDCombatSourceRules
     // a cooling track ends AmountMs earlier but never before NowMs; MAX_int64 makes it ready now. A ready track
     // (ReadyAtMs <= NowMs) is unchanged and a non-positive amount changes nothing.
     LOCKDOWN_API int64 ReduceReadyAt(int64 ReadyAtMs, int64 NowMs, int64 AmountMs);
+    // The same cut that also stops at FloorAtMs, the slot's shortest reuse after its last release (FLDCombatTrack::
+    // ReuseFloorAtMs): a track never ends before it, and a cut never makes a track end later than it did.
+    LOCKDOWN_API int64 ReduceReadyAt(int64 ReadyAtMs, int64 NowMs, int64 AmountMs, int64 FloorAtMs);
+    // A refresh ("ready now") that still respects FloorAtMs: the track ends at the later of now and the floor, never later
+    // than it did.
+    LOCKDOWN_API int64 RefreshReadyAt(int64 ReadyAtMs, int64 NowMs, int64 FloorAtMs);
+    // The Q/W/E slot of a learned skill (LDProgression::CraftedSlot of its row; INDEX_NONE otherwise).
+    LOCKDOWN_API int32 SlotOf(const FLDDemoContentDefinitions& Content, FName DefinitionId);
+    // Its slot's shortest interval between two releases (SKILL.<Q|W|E>MinReuseSec; 0 outside a Q/W/E slot): no haste, cut,
+    // refund or refresh brings the next release of that slot closer to the last one.
+    LOCKDOWN_API int64 MinReuseMs(const FLDDemoContentDefinitions& Content, FName DefinitionId);
+    // 白板五维线性共鸣: the blank's own direct damage (its ap_ratio share RatioBp) reads every stat by the points invested in
+    // it, each point SKILL.BlankScale<Stat>PerPoint of ability power, plus the ability power the brains points do not explain
+    // (kill growth, timed buffs). All points in brains give RatioBp x AP as before; no point gives RatioBp x AP too.
+    // BrainsAPPerPointP2: the ability power one brains point gives (its stat row's APFlat).
+    LOCKDOWN_API int64 BlankScaleTermP2(const LDMilestones::FStatPoints& Points, const FLDProjectedAttributes& Final,
+        const FLDDemoSlotParameters& Slots, int64 BrainsAPPerPointP2, int64 RatioBp);
+    // The ability power one point of brains gives in this catalog (0 when the stat has none).
+    LOCKDOWN_API int64 BrainsAPPerPointP2(const FLDDemoContentDefinitions& Content);
+    // What a pushed body takes when a wall (never a body) stops its push (Phase 2C 重推钉墙壁咚): with at least
+    // PinMinRemainingCm of the push still to go (RemainingCm) it is pinned: impact damage (PinImpact), the material's sparks
+    // and thud, and its push window held PinMs longer (a displacement extension: not a Stun, no diminishing returns or
+    // control budget, no broken delivery read). A push carrying an upgrade (UpgradeStunMs: FLDCombatHit::KnockbackWallStunMs,
+    // set only by 拿你当球踢, 王牌·E and the reworked 千斤重锤) stuns that long instead (a true Stun). A shorter push into a
+    // wall changes nothing. The one seam for wall impacts.
+    struct FLDWallImpactOutcome
+    {
+        bool bPinned=false;
+        int64 PinMs=0;
+        int64 StunMs=0;
+    };
+    LOCKDOWN_API FLDWallImpactOutcome WallImpactOutcome(const FLDDemoGrammarParameters& Grammar, double RemainingCm, int64 UpgradeStunMs);
+    // The pin's impact damage before resistances: PinImpactP2 + PinImpactADRatioBp x the pusher's AD.
+    LOCKDOWN_API int64 PinImpactP2(const FLDDemoGrammarParameters& Grammar, int64 PusherADP2);
+    // Passive push resistance (Phase 2C): every passive source adds its share into ResistSumBp, and a push keeps
+    // 1 / (1 + sum) of its distance, never below FloorBp (COMBAT.PassivePushKeepFloor). Only an active stance (扎马步) stops
+    // a push whole, outside this formula.
+    LOCKDOWN_API int64 PassivePushKeepBp(int64 ResistSumBp, int64 FloorBp);
+    // 千斤重锤 (Phase 2E): the third punch's damage and push bonus (bp) from attack speed past the card's threshold. Every whole
+    // percent the uncapped rate stands above ThresholdPerSec adds RatioBpSum (the copies' convert_ratio, 65% for a second copy),
+    // CARDS.MalletHandsShare when 手比脑快 also converts (ShareBp), at most CapBp (max_ratio). No crit is granted any more.
+    LOCKDOWN_API int64 MalletBonusBp(double UncappedPerSec, double ThresholdPerSec, int64 RatioBpSum, int64 CapBp, int64 ShareBp);
+    // A heavy move's commitment window by its carrier (COMBAT.Commit*): a flight or a line CommitProjectileMs, a ground point,
+    // cone or self area CommitGroundMs, a locked target CommitLockMs; 0 for a dash.
+    LOCKDOWN_API int64 CommitWindowMs(const FLDDemoGrammarParameters& Grammar, ELDDemoTargetMode Mode);
+    // A release's terms after the commitment rule: a heavy move (LDCastLook::HeavyMoveOf over its composed values at
+    // COMBAT.CommitDisplaceCm, a 王牌·E release included) winds up at least its carrier's window; an ordinary push keeps its own
+    // windup, and so does a quick skill whose only control a completed recipe added (配方豁免). True when the windup grew.
+    LOCKDOWN_API bool ApplyCommitWindow(const FLDDemoContentParameters& Parameters, FLDCombatActiveTerms& Terms);
+    LOCKDOWN_API ELDWallSurface WallSurfaceOf(bool bCreation, bool bBlocksSight);
 
     // Skill charges: a skill that keeps N live placed objects of its own (N4 bags: the bag count; N2 fans: one) holds N
     // charges, so it can place them back to back; Y12 adds one per copy to both. Every other skill holds one.
@@ -228,4 +321,45 @@ namespace LDCombatSourceRules
     // The absolute ms from which a contender whose last combat action was at LastUnsafeAtMs (0 = none) is safe to build
     // again: LastUnsafeAtMs + WindowMs, or 0 without an action.
     LOCKDOWN_API int64 BuildSafeAtMs(int64 LastUnsafeAtMs, int64 WindowMs);
+
+    // Phase 2E action cards (the pure rules of LDCombatCards2E.cpp; docs/systems/COMBAT_AND_GROWTH.md).
+    // 手感火热: whether a host hit sits in its delivery's sweet spot: a flight past FlightBp of its range (MeasureBp: flown /
+    // range), a ground impact inside InnerBp of its radius, a self area from OuterBp of its radius out (MeasureBp: distance /
+    // radius), a locked hit on its target's back (bBehind). Delivery is ELDDemoTargetMode.
+    LOCKDOWN_API bool InSweetSpot(ELDDemoTargetMode Delivery, int64 MeasureBp, bool bBehind, int64 FlightBp, int64 InnerBp, int64 OuterBp);
+    // 一群人一起挨: the damage and push growth of a release that struck Contenders enemy contenders: RatioBp per one past the
+    // first, at most MaxBp.
+    LOCKDOWN_API int64 CrowdSurgeBp(int32 Contenders, int64 RatioBp, int64 MaxBp);
+    // 吨位碾压: whether the holder's health share stands above the struck body's.
+    LOCKDOWN_API bool HealthShareLeads(int64 HolderHpP2, int64 HolderMaxP2, int64 TargetHpP2, int64 TargetMaxP2);
+    // 脑子转得快: the momentum cut (bp) at cooldown haste HasteP2: RatioBp at none, rising linearly to MaxBp at HasteMaxP2
+    // (STAT.CooldownHaste.Max) and beyond.
+    LOCKDOWN_API int64 QuickWitBp(int64 RatioBp, int64 MaxBp, int64 HasteP2, int64 HasteMaxP2);
+    // 脑子转得快 (Review1-A): a momentum cost after a quick-wit cut of CutBp (floored, never below 0).
+    LOCKDOWN_API int64 QuickWitCostP2(int64 CostP2, int64 CutBp);
+    // 再给我来一下: the share of the remaining cooldown a release returns: FreshBp on a contender without the holder's mark while
+    // the slot's fresh window is open, else BaseBp.
+    LOCKDOWN_API int64 RefreshShareBp(bool bFreshContender, bool bWindowOpen, int64 BaseBp, int64 FreshBp);
+    // 连珠炮: the shots of a barrage: Count, MaxCount when its caster attacks at ThresholdPerSec or faster.
+    LOCKDOWN_API int32 BarrageShots(int32 Count, int32 MaxCount, double AttacksPerSec, double ThresholdPerSec);
+    // 连胜赌注: one event's growth in hundredths of a layer (UnitsC per event, x (1 + RateBonusBp)), and the layers a death
+    // leaves: LossBp of them lost, never below KeepBp of PeakC (and never more than before).
+    LOCKDOWN_API int64 GrowthStepC(int64 UnitsC, int64 RateBonusBp);
+    LOCKDOWN_API int64 GrowthAfterDeathC(int64 LayersC, int64 PeakC, int64 LossBp, int64 KeepBp);
+    // 碰瓷 / 打回去: what a stance answers in Hit from another body: a non-derived third primary punch of a contender (Punch),
+    // a dash contact of a contender (Dash), any other direct hit it already answered (Skill), or nothing.
+    enum class EStanceAnswer : uint8 { None, Punch, Dash, Skill };
+    LOCKDOWN_API EStanceAnswer StanceAnswerOf(const FLDCombatHit& Hit);
+    // The Phase 2E card looks a body wears (LDObservation::MendAura, ChaseRing cue flags): 回春's ring while its rest is
+    // pending (MendRestP2 > 0 before MendUntilMs); 补一脚's chase ring while a juggle mark is held (bJuggleHeld: a holder on
+    // the current push) and open: in flight before JuggleUntilMs while the push still moves the body, or landed
+    // (bJuggleLanded) up to JuggleLateMs after it.
+    struct FCardAuraFacts
+    {
+        int64 NowMs = 0;
+        int64 MendRestP2 = 0, MendUntilMs = 0;
+        bool bJuggleHeld = false, bJuggleMoving = false, bJuggleLanded = false;
+        int64 JuggleUntilMs = 0, JuggleLateMs = 0;
+    };
+    LOCKDOWN_API uint8 CardAuraFlags(const FCardAuraFacts& Facts);
 }

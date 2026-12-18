@@ -7,6 +7,8 @@
 // LD_UI_BACKGROUND_MISSING and the page shows its plain backing instead of the picture.
 namespace LDUIBackgrounds
 {
+    inline FString LessonPackage(int32 Index)
+    {return FString::Printf(TEXT("/Game/Lockdown/Art/UI/T_Lesson%d"),Index+1);}
     inline constexpr TCHAR TitleId[] = TEXT("title_background");
     inline constexpr TCHAR LobbyId[] = TEXT("lobby_background");
     inline constexpr TCHAR TitlePackage[] = TEXT("/Game/Lockdown/Art/UI/T_TitleBackground");

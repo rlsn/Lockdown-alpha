@@ -84,9 +84,68 @@ function Resolve-LDEngine {
 
 function New-LDArtifactDirectory {
     param([Parameter(Mandatory)][string]$Name)
+    Assert-LDHeavyToolBudget -Name $Name
     $outputPath = Join-Path (Get-LDProjectRoot) ('Artifacts/{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'), $Name)
     New-Item -ItemType Directory -Path $outputPath -Force | Out-Null
     $outputPath
+}
+
+# Heavy tool budget per commit (AGENTS.md 工程与验证硬纪律): batch the whole change, then verify once.
+$script:LDHeavyToolLimits = [ordered]@{ Build = 3; Bootstrap = 2; Automation = 3; Telemetry = 2 }
+
+function Get-LDHeavyToolBucket {
+    param([Parameter(Mandatory)][string]$Name)
+    if ($Name -like 'BuildEditor*' -or $Name -like 'BuildGame*') { return 'Build' }
+    if ($Name -like 'Bootstrap-*') { return 'Bootstrap' }
+    if ($Name -eq 'Automation') { return 'Automation' }
+    if ($Name -like 'DemoOpponent-Telemetry*' -or $Name -like 'DemoOpponent-BotMatch*') { return 'Telemetry' }
+    return $null
+}
+
+# Counts the heavy runs of the current HEAD in Artifacts/HeavyToolBudget.json (a new HEAD starts from zero) and throws
+# before any directory or engine process exists once a bucket is spent. CI, steps run by LocalVerification.py
+# (LD_VERIFICATION_ORCHESTRATED=1), packaging and whatever a packaging run calls are exempt; a non-empty
+# LD_BUDGET_REASON lets one run through and records it in Artifacts/HeavyToolBudgetOverrides.log.
+# LD_HEAVY_BUDGET_FILE / LD_HEAVY_BUDGET_OVERRIDE_LOG point the records elsewhere (tests only).
+function Assert-LDHeavyToolBudget {
+    param([Parameter(Mandatory)][string]$Name)
+    if ($Name -like 'Package*') { return }
+    $bucket = Get-LDHeavyToolBucket -Name $Name
+    if (-not $bucket) { return }
+    if ($env:CI -eq 'true' -or $env:GITHUB_ACTIONS -eq 'true' -or $env:LD_VERIFICATION_ORCHESTRATED -eq '1') { return }
+    if (@(Get-PSCallStack | Where-Object { $_.ScriptName -and (Split-Path -Leaf $_.ScriptName) -like 'Package*.ps1' }).Count) { return }
+    $root = Get-LDProjectRoot
+    $head = & git -C $root rev-parse HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $head) {
+        Write-Warning 'Heavy tool budget skipped: HEAD does not resolve.'
+        return
+    }
+    $head = "$head".Trim()
+    if ($env:LD_BUDGET_REASON) {
+        $log = if ($env:LD_HEAVY_BUDGET_OVERRIDE_LOG) { $env:LD_HEAVY_BUDGET_OVERRIDE_LOG } else { Join-Path $root 'Artifacts/HeavyToolBudgetOverrides.log' }
+        New-Item -ItemType Directory -Path (Split-Path -Parent $log) -Force | Out-Null
+        Add-Content -LiteralPath $log -Encoding UTF8 -Value ("{0}`tHEAD={1}`t{2}`t{3}" -f (Get-Date -Format 'o'), $head, $Name, $env:LD_BUDGET_REASON)
+        return
+    }
+    $path = if ($env:LD_HEAVY_BUDGET_FILE) { $env:LD_HEAVY_BUDGET_FILE } else { Join-Path $root 'Artifacts/HeavyToolBudget.json' }
+    $counts = @{}
+    if (Test-Path -LiteralPath $path) {
+        try {
+            $state = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($state.head -eq $head -and $state.counts) {
+                foreach ($property in $state.counts.PSObject.Properties) { $counts[$property.Name] = [int]$property.Value }
+            }
+        } catch { Write-Warning "Heavy tool budget record unreadable, starting over: $path" }
+    }
+    $used = if ($counts.ContainsKey($bucket)) { $counts[$bucket] } else { 0 }
+    $limit = $script:LDHeavyToolLimits[$bucket]
+    if ($used -ge $limit) {
+        throw ("触发防碎步硬熔断：当前 HEAD {0} 下 {1}（{2}）已调用 {3} 次，上限 {4} 次。" -f $head.Substring(0, 9), $bucket, $Name, $used, $limit) +
+            '请一次性完成本批全部代码/数据修改后使用 .\Scripts\Verify.ps1 -Rules Auto 合并验证；确需突破请设置 $env:LD_BUDGET_REASON 说明原因。'
+    }
+    $counts[$bucket] = $used + 1
+    New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
+    [ordered]@{ head = $head; counts = $counts } | ConvertTo-Json | Set-Content -LiteralPath $path -Encoding UTF8
 }
 
 function Invoke-LDTool {

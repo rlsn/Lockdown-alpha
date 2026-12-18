@@ -1,5 +1,6 @@
 #include "Framework/LDPlayerController.h"
 #include "Audio/LDAudioSubsystem.h"
+#include "Audio/LDAudioFeel.h"
 #include "Core/LDLog.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDGameState.h"
@@ -234,6 +235,8 @@ void ALDPlayerController::V05Back()
     if (RootUI->CloseTopModal()) { return; }
     // The winner moment: Esc ends only this machine's moment and opens the results page.
     if (SkipWinnerMoment()) { return; }
+    // S0: Esc while a skill key is held cancels that press with the cancel tick; its release then casts nothing.
+    if (HasAnyQuickCastHold() && CancelQuickCastHolds()) { LDAudioFeel::AimCancel(*this); CancelArmedCombat(); return; }
     if (CancelArmedCombat()) { return; }
     if (HUDUI && HUDUI->CancelStorage()) { return; }
     if (RootUI->CloseTopPanel()) { return; }
@@ -290,6 +293,15 @@ void ALDPlayerController::V05Pressed(FName Action)
             { UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT dropped action=Select reason=over-ui armed=%u"),uint32(ArmedEntry)); }
             return;
         }
+        // S0: a left click while a skill key is held casts it at once by the release's own aim rules (a unit snaps near the
+        // pointer, a self skill heads to it), and its hold ends so the key's later release sends nothing more.
+        if (!bAttackMoveArmed && ArmedEntry!=ELDCombatEntry::None && IsQuickCastHolding(ArmedEntry))
+        {
+            const ELDCombatEntry HeldEntry=ArmedEntry;
+            ClearQuickCastHold(HeldEntry);
+            ExecuteQuickCastAim(HeldEntry);
+            return;
+        }
         // A dragged ground skill armed by its key: the left press pins its line, the left release lays it (V05Released).
         if (!bAttackMoveArmed && ArmedEntry!=ELDCombatEntry::None && !IsQuickCastHolding(ArmedEntry) && PinLineAnchor(ArmedEntry)) { return; }
         if (ConfirmArmedCombat()) { return; }
@@ -300,18 +312,13 @@ void ALDPlayerController::V05Pressed(FName Action)
     }
     else if (Action==TEXT("Navigate"))
     {
-        // A right click cancels only >= 0.18s previewed QuickCast holds (and any unheld manual aim / AttackMove), keeping any
-        // newer < 0.18s tap alive and restoring ArmedEntry from remaining holds.
+        // A right click while a Q/W/E key is held cancels each press whose aim already shows (QuickCastHoldPreviewSeconds), so
+        // its release casts nothing; the slot flashes and a light cancel tick sounds (LDAudioFeel::AimCancel). A tap younger than
+        // that is a walk click and still casts on release. Without a held key it cancels any unheld manual aim or AttackMove.
         if (RootUI && RootUI->PointerOverUI()) { return; }
         if (HasAnyQuickCastHold())
         {
-            if (CancelPreviewedQuickCastHolds())
-            {
-                if (auto* GI=GetGameInstance())
-                {
-                    if (auto* Audio=GI->GetSubsystem<ULDAudioSubsystem>()) { Audio->Play(ELDAudioCue::UIReject); }
-                }
-            }
+            if (CancelQuickCastHolds(true)) { LDAudioFeel::AimCancel(*this); }
         }
         else
         {

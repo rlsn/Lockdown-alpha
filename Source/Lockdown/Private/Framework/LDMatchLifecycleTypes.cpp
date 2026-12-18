@@ -127,20 +127,34 @@ ELDLobbyProjectionResult LDMatchLifecycle::AcceptLobbyView(const FLDLobbyView& C
     // The results page's room state exists only in Results; every vote is a listed human, once, in order.
     const bool bResults = Candidate.Phase == ELDMatchPhase::Results;
     if (!FMath::IsFinite(Candidate.WinnerMomentEndsAt) || Candidate.WinnerMomentEndsAt < 0.
+        || !FMath::IsFinite(Candidate.RematchReturnAt) || Candidate.RematchReturnAt < 0.
         || Candidate.RematchHumans > Humans || Candidate.RematchVotes.Num() > Candidate.RematchHumans
-        || (!bResults && (Candidate.WinnerMomentEndsAt > 0. || Candidate.RematchHumans || !Candidate.RematchVotes.IsEmpty())))
+        || Candidate.RematchExtended.Num() > Candidate.RematchHumans
+        || (!bResults && (Candidate.WinnerMomentEndsAt > 0. || Candidate.RematchHumans || !Candidate.RematchVotes.IsEmpty()
+            || Candidate.RematchReturnAt > 0. || !Candidate.RematchExtended.IsEmpty())))
     {
         Error = TEXT("Invalid results-page room state.");
         return ELDLobbyProjectionResult::Malformed;
     }
-    for (int32 Index = 0; Index < Candidate.RematchVotes.Num(); ++Index)
+    // P4-B: the bench exists only around a match and shares the room's eight places with the seated humans.
+    if ((Candidate.Phase == ELDMatchPhase::Lobby && !Candidate.Bench.IsEmpty()) || Humans + Candidate.Bench.Num() > MaxContenders
+        || (bVFXTest && !Candidate.Bench.IsEmpty())
+        || Candidate.Bench.ContainsByPredicate([](const FString& Name) { return Name.IsEmpty() || Name.Len() > 64 || Name.Len() != FCString::Strlen(*Name); }))
     {
-        const FGuid& Vote = Candidate.RematchVotes[Index];
-        if ((Index > 0 && !(Candidate.RematchVotes[Index - 1] < Vote)) || !Candidate.Members.ContainsByPredicate(
-            [&Vote](const FLDLobbyMember& Member) { return Member.ContenderId == Vote && Member.Kind == ELDContenderKind::Human; }))
+        Error = TEXT("Invalid bench spectators.");
+        return ELDLobbyProjectionResult::Malformed;
+    }
+    for (const TArray<FGuid>* Listed : {&Candidate.RematchVotes, &Candidate.RematchExtended})
+    {
+        for (int32 Index = 0; Index < Listed->Num(); ++Index)
         {
-            Error = TEXT("A rematch vote names no listed human, or the votes are out of order.");
-            return ELDLobbyProjectionResult::Malformed;
+            const FGuid& Vote = (*Listed)[Index];
+            if ((Index > 0 && !((*Listed)[Index - 1] < Vote)) || !Candidate.Members.ContainsByPredicate(
+                [&Vote](const FLDLobbyMember& Member) { return Member.ContenderId == Vote && Member.Kind == ELDContenderKind::Human; }))
+            {
+                Error = TEXT("A rematch vote or wait names no listed human, or the list is out of order.");
+                return ELDLobbyProjectionResult::Malformed;
+            }
         }
     }
     if (Candidate.Generation < Latest.Generation

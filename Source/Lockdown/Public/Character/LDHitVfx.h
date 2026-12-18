@@ -43,8 +43,9 @@ namespace LDSliceVfx
         WaterFlow, WaterDrop, WaterWet, SoftPuff, FireTongue, FireChar, IceShard, IceFrost, RotMurk, RotBubble, Count
     };
     // The combo's three slash ribbons, then the props a skill's observed proxy is drawn with (a thrown takeout, a dropped
-    // slipper, a school bag, a brick, a paper flyer, a metre of barrier tape). A prop has two material slots, body and trim.
-    enum class EMesh : uint8 { Slash1, Slash2, Slash3, PropTakeout, PropSlipper, PropBag, PropBrick, PropFlyer, PropTape, Count };
+    // slipper, a school bag, a brick, a paper flyer, a metre of barrier tape), then the final's boost pad plate (the runway
+    // marker, ALDShowdownRingMarker). A prop has two material slots, body and trim.
+    enum class EMesh : uint8 { Slash1, Slash2, Slash3, PropTakeout, PropSlipper, PropBag, PropBrick, PropFlyer, PropTape, SpeedPad, Count };
     inline constexpr int32 SlashMeshCount = 3;
     // The manifest id ("fb_hit_basic", "SM_LD_SlashCombo1") and the package (Folder/T_fb_hit_basic, Folder/SM_LD_SlashCombo1).
     LOCKDOWN_API const TCHAR* TexId(ETex Tex);
@@ -116,6 +117,29 @@ namespace LDSliceVfx
     // A visible flight's or placed area's own looping system (ELDObservedProjectileLook): Start where it is, End a metre
     // ahead along its heading, Width its radius. OutTint its ink. ESystem::Count for a look without one yet.
     LOCKDOWN_API ESystem EffectSystemOf(uint8 ProjectileLook, FLinearColor& OutTint);
+    // A directional skill flight's speed look (LDObservation::FlightTierOf, LDSkillCraft::EFlightTier), made of the shared
+    // flight system and existing layers only: the flight body's scale across its path; a heavy flight drops a small DustRing
+    // under itself every DustEverySeconds (0: never); a fast or supersonic one trails a DashWake of WakeTint (WakeWidth 0:
+    // none); a supersonic one bursts a DustRing smoke ring of BoomRingScale across its path at launch (0: none).
+    struct FFlightTierLook
+    {
+        float WidthScale = 1.f;
+        float DustEverySeconds = 0.f;
+        float DustScale = 0.f;
+        float WakeWidth = 0.f;
+        FLinearColor WakeTint = FLinearColor::White;
+        float BoomRingScale = 0.f;
+    };
+    LOCKDOWN_API FFlightTierLook FlightTierLookOf(uint8 Tier);
+    // A body pinned on a wall (Phase 2C, ELDWallSurface order: concrete, rail, creation), from existing systems only: the
+    // wall-impact body event always, a DustRing puff of DustScale (concrete grit, a creation's debris; 0 none) and a
+    // LightningHit crackle of SparkScale for the sparks off a metal rail (0 none). Untested in engine.
+    struct FWallPinLook
+    {
+        float DustScale = 0.f;
+        float SparkScale = 0.f;
+    };
+    LOCKDOWN_API FWallPinLook WallPinLookOf(uint8 Surface);
     // Point-in-time events on a visible character. Each binding may play several Niagara systems.
     enum class EBodyEvent : uint8
     {
@@ -292,6 +316,12 @@ namespace LDHitVfx
     constexpr const TCHAR* ShellMaterial = TEXT("/Game/Lockdown/Art/VFX/Hit/M_LDHitShell");
     // Translucent fresnel ghost for skeletal afterimages: emissive = Glow x (rim + 0.3), opacity = Fade x (0.25 + 0.75 rim).
     constexpr const TCHAR* GhostMaterial = TEXT("/Game/Lockdown/Art/VFX/Hit/M_LDHitGhost");
+    // The hovered or locked enemy's outline (LDBodyOutline), an overlay on the body's own meshes: the mesh pushed out along its
+    // normals by OutlineCm, whose far side is the line (opacity Fade) and whose near side tints the body (opacity Fill), both in
+    // Glow. Translucent and depth tested, so a wall still hides it.
+    constexpr const TCHAR* OutlineMaterial = TEXT("/Game/Lockdown/Art/VFX/Hit/M_LDBodyOutline");
+    constexpr const TCHAR* FillParameter = TEXT("Fill");
+    constexpr const TCHAR* OutlineWidthParameter = TEXT("OutlineCm");
     constexpr const TCHAR* MaskParameter = TEXT("Mask");
     constexpr const TCHAR* InkParameter = TEXT("Ink");
     constexpr const TCHAR* GlowParameter = TEXT("Glow");
@@ -387,6 +417,53 @@ namespace LDHitVfx
         bool bElement = false;
     };
     LOCKDOWN_API FSkillLook CastLookOf(const FLDObservedCastView& Cast);
+    // 战术专精's cast tint (LDCastLook::Tactical): a high-key cyan-white, the shield's blue at full brightness.
+    inline const FLinearColor TacticalTint = FLinearColor(.72f, .95f, 1.f);
+    // 二阶形态 (LDCastLook::Evolved, Phase 2E): the cast's release layers grow EvolvedScale and a gold ring opens at its feet;
+    // a cast without an accent takes the gold as its accent. Existing systems only, re-sized and re-tinted.
+    constexpr float EvolvedScale = 1.25f;
+    inline const FLinearColor EvolvedGold = FLinearColor(1.f, .78f, .22f);
+    // Phase 2E action cards (ELDObservedBodyHitFx::Card*, LDCombatCards2E.cpp): one generated System on the shown body's floor
+    // (bFloor) or chest, re-tinted, sized Width for Seconds, and an optional third-party Pack burst of PackScale; or (bCross)
+    // 再给我来一下's graffiti cross on the floor (RefreshCrossOf: two strokes of Width for Seconds). Existing systems and slice
+    // textures only; untested in engine. Kind is the ELDObservedBodyHitFx value; an unknown kind has no System and no Pack.
+    // 回春's ring and 补一脚's chase ring are worn on the body while they last (CardAuraLookOf), so their events only sound.
+    struct FCardFxLook
+    {
+        LDSliceVfx::ESystem System = LDSliceVfx::ESystem::Count;
+        bool bFloor = true;
+        bool bCross = false;
+        FLinearColor Tint = FLinearColor::White;
+        float Width = 0.f;
+        float Seconds = 0.f;
+        LDSliceVfx::EPack Pack = LDSliceVfx::EPack::Count;
+        float PackScale = 0.f;
+    };
+    LOCKDOWN_API FCardFxLook CardFxLookOf(uint8 Kind);
+    // 再给我来一下's "×" under the marked body: two ground strokes of Look.Width crossing at Feet in Look.Tint, the second
+    // painted in just after the first (CrossStrokeSeconds each), both held for Look.Seconds (the card's 4 s mark) and left
+    // where they were drawn. Empty without bCross.
+    constexpr float CrossStrokeSeconds = .12f;
+    constexpr float CrossStrokeWidthCm = 16.f;
+    LOCKDOWN_API LDSliceVfx::FRecipe RefreshCrossOf(const FVector& Feet, const FCardFxLook& Look);
+    // Phase 2E card looks worn on a body while their cue bit lasts (LDObservation::MendAura, ChaseRing; one bit per call):
+    // one generated System looping at its feet and following it, in Tint, sized Width (the ring's radius, cm) at Intensity;
+    // another body's at CardAuraOtherDim of it. ESystem::Count for any other bit.
+    struct FCardAuraLook
+    {
+        LDSliceVfx::ESystem System = LDSliceVfx::ESystem::Count;
+        FLinearColor Tint = FLinearColor::White;
+        float Width = 0.f;
+        float Intensity = 0.f;
+    };
+    LOCKDOWN_API FCardAuraLook CardAuraLookOf(uint8 Flag);
+    // P3-C (FFA 回春): the look as the viewer sees it. 回春 on the own body is the caster's inward dashed jade ring (RingNext at
+    // MendOwnRingCm); on another body it is only a soft jade glow hugging the ankles (OwnMark's wash, MendOtherGlowCm across),
+    // never a ground ring another contender could read as a pad or a zone. Every other bit looks the same to everyone.
+    constexpr float MendOwnRingCm = 70.f;
+    constexpr float MendOtherGlowCm = 60.f;
+    LOCKDOWN_API FCardAuraLook CardAuraLookOf(uint8 Flag, bool bOwnBody);
+    constexpr float CardAuraOtherDim = .75f;
 
     // A visible skill effect (ELDObservedProjectileLook): a ground zone's looping particles (NS_LDZone) sized to its
     // radius, a flight's ribbon trail (NS_LDSwingTrail), and the bursts it lands, launches and ends with.
@@ -426,6 +503,40 @@ namespace LDHitVfx
     };
     LOCKDOWN_API FGhosts GhostsOf(const FLinearColor& Tint, float EffectScale);
     LOCKDOWN_API float GhostFade(const FGhosts& Ghosts, float AgeSeconds);
+    // P1-D 迷雾消隐剪影: a unit leaving sight (LDObservedPresentation::LeavesSilhouette) leaves an untextured cold grey-blue rim
+    // shell of its last pose (bShell) that belongs to no body: it is never picked, hovered, labelled or targeted, slides along
+    // the last presented velocity (FogSilhouetteDrift, never a newer position) and is gone after FogSilhouetteSeconds. Reduced
+    // effects only dim it: where the unit slipped away is information, not decoration.
+    constexpr float FogSilhouetteSeconds = .25f;
+    inline const FLinearColor FogSilhouetteGlow = FLinearColor(.36f, .46f, .58f);
+    LOCKDOWN_API FGhosts FogSilhouetteOf(float EffectScale);
+    // The slide: the last presented velocity, at most FogSilhouetteMaxSpeedCmPerSec (a dash shows its direction, not a jump);
+    // zero for a non-finite velocity.
+    constexpr double FogSilhouetteMaxSpeedCmPerSec = 1000.;
+    LOCKDOWN_API FVector FogSilhouetteDrift(const FVector& LastVelocity);
+
+    // P1-D 免控霸体 (「急眼了」 and the ST-01 control immunity, LDObservation::HoldsControlImmunity): a body in it wears a
+    // hard-edged amber rim shell (Shell, re-laid every PulseSeconds so two always overlap) and a hexagon anchor plate flat at its
+    // feet (the hit layer material with the Hex mask, BaseSizeCm wide, BaseGlow / BaseInk at BaseFade). Existing material, mask
+    // and shell only, re-tinted and re-sized; another body's at ImmuneOtherDim. bShow false when the effect strength is zero.
+    inline const FLinearColor ImmuneAmber = FLinearColor(1.f, .62f, .08f);
+    constexpr float ImmuneOtherDim = .75f;
+    struct FImmuneLook
+    {
+        bool bShow = false;
+        FGhosts Shell;
+        float PulseSeconds = 0.f;
+        EMask BaseMask = EMask::Hex;
+        float BaseSizeCm = 0.f;
+        FLinearColor BaseGlow = FLinearColor::Black;
+        FLinearColor BaseInk = FLinearColor::Black;
+        float BaseFade = 0.f;
+    };
+    LOCKDOWN_API FImmuneLook ImmuneLookOf(bool bOwnBody, float EffectScale);
+    // A hard control or push turned away (EventResisted) or a hostile hit nullified (EventImmune) on a visible body: a burst of
+    // fast, falling gold sparks off the chest (the Strike preset re-tinted, no smoke). Empty when the effect strength is zero.
+    inline const FLinearColor ImmuneSparkGold = FLinearColor(1.f, .8f, .25f);
+    LOCKDOWN_API FBurst ImmuneSparksOf(float EffectScale);
 
     // An element reaction on a body other than conduct (LDSliceVfx::Conduct) (ELDCombatElement 1..6, the element that set
     // it off; spec 12 floats its name in the same colour): a cross flash and a ground ring in that colour plus the

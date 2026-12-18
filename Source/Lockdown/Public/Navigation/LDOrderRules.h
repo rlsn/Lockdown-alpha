@@ -60,6 +60,39 @@ namespace LDOrderRules
     LOCKDOWN_API bool ShouldCoalesceClickMove(double NowSeconds, double LastSentSeconds, const FVector& LastGroundCm,
         const FVector& GroundCm, const FLDMoveIdentity& CurrentLocal, const FLDMoveIdentity& CachedMoveIdentity,
         int32 QueuedStepCount = 0);
+    // P1-A knockback hold: a spatial order its body cannot plan while a push carries it through the air (the knockback's root
+    // motion, or the fall it leaves the body in) is neither refused nor steered mid-air: it waits as the pending request,
+    // tried again in the first Actions phase after the body stands again, unless it waited longer than KnockbackOrderFreshMs
+    // since it first could not plan. A newer order replaces it (newest pending).
+    // The window is judged first: past it the held order Expired (dropped with a KnockedBack refusal, even on the very step
+    // the body lands, so an intent older than the window never runs late); within it Retry once landed, else Hold.
+    constexpr int64 KnockbackOrderFreshMs = 350;
+    enum class EAirborneOrder : uint8 { Hold, Retry, Expired };
+    LOCKDOWN_API bool AirborneOrderFresh(int64 HeldSinceMs, int64 NowMs);
+    LOCKDOWN_API EAirborneOrder AirborneOrderStep(bool bAirborne, int64 HeldSinceMs, int64 NowMs);
+    // P1-B 地面投掷超射程规则 (拍板项 1): what a ground-point skill aimed at PointCm from FootCm does, the one rule the server's
+    // CastPoint admission and the owner's aim preview both follow. Within RangeCm (planar) it lands on the point (InReach).
+    // Beyond it, under ApproachAll, or under Smart for a precise placement (FLDCombatEntryView::bPrecisePlacement), the body
+    // walks into range and lands it on the point (Approach, OutPoint the point); otherwise it casts at once from where it
+    // stands on the range's rim toward the point (ClampToRange, OutPoint there, at the foot's height). A point already
+    // clamped to the castable ground (the shore or a wall's foot along the cast, LDGroundLanding) is what this rule sees.
+    enum class EGroundCast : uint8 { InReach, ClampToRange, Approach };
+    LOCKDOWN_API bool GroundOverreachApproaches(ELDGroundOverreach Policy, bool bPrecisePlacement);
+    LOCKDOWN_API EGroundCast GroundCastPlan(const FVector& FootCm, const FVector& PointCm, double RangeCm, ELDGroundOverreach Policy,
+        bool bPrecisePlacement, FVector& OutPoint);
+    // A received overreach byte: a known ELDGroundOverreach value (Out), or false for anything else.
+    LOCKDOWN_API bool ReadGroundOverreach(uint8 Wire, ELDGroundOverreach& Out);
+    // The hold preview of a rim cast (ClampToRange): the arc of the range ring drawn heavier, centred on the aim, this wide.
+    constexpr double OverreachArcDegrees = 30.;
+    // A quick tap's (under the hold preview time) landing mark flashes this long where the cast lands.
+    constexpr double TapImprintSeconds = .15;
+    // blink_back: inside its window a cooling key with no ready charge dashes back to what its release left.
+    LOCKDOWN_API bool BlinkRecastReady(int64 BlinkUntilMs, int64 ReadyAtMs, int32 Charges, int64 CooldownMs, int64 NowMs);
+    // S0: what a bound Q/W/E key does when it goes down. Blink: a blink_back recast is sent at once whatever the skill aims
+    // with (no hold, no preview); Hold: a self skill, or an aimed one under QuickCast, waits for its release, a left click
+    // or a cancel; Activate: the ordinary press (the D, an empty slot, an aimed skill without QuickCast arms).
+    enum class ESkillPress : uint8 { Activate, Hold, Blink };
+    LOCKDOWN_API ESkillPress SkillPressStep(bool bHeld, bool bSelf, bool bAimed, bool bFiresOnPress, bool bQuickCast, bool bBlinkReady);
     // #335 §1.2: intersects a pointer ray with horizontal plane Z = PlaneZ (ignoring walls/roofs) and resolves the
     // planar aim direction from CasterFeet; within AimDeadzoneCm (8 cm) of CasterFeet it falls back to CasterForward.
     constexpr double AimDeadzoneCm = 8.;

@@ -1,4 +1,6 @@
 #include "Framework/LDGameMode.h"
+#include "Framework/LDFieldRewardEvents.h"
+#include "AI/LDOpponentPolicy.h"
 #include "Evaluation/LDEvaluationSeeds.h"
 #include "Core/LDLog.h"
 #include "Combat/LDCombatDirector.h"
@@ -28,11 +30,22 @@ uint64 SeedOf(const FGuid& Match, uint64 Salt)
 
 double Cm(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
 
-// One line per objective phase change, its end included. At the arena's close: how many contenders stood alive inside and
-// how many had scored damage inside, so a winnerless arena tells an empty circle from one nobody fought in.
-void LogObjective(const FLDObjectiveState& Objective, int64 T, const TArray<LDFieldPacing::FPresence>* Living = nullptr)
+// One line per objective row's phase change, its end included. At the arena's close: how many contenders stood alive inside
+// and how many had scored damage inside, so a winnerless arena tells an empty circle from one nobody fought in.
+const TCHAR* KindName(ELDObjectiveKind Kind)
 {
-    const FLDObjectiveView& View = Objective.View;
+    switch (Kind)
+    {
+    case ELDObjectiveKind::Arena: return TEXT("arena");
+    case ELDObjectiveKind::Escort: return TEXT("escort");
+    case ELDObjectiveKind::MiniFlag: return TEXT("mini_flag");
+    default: return TEXT("none");
+    }
+}
+
+void LogObjectiveRow(const FLDObjectiveState& Objective, const FLDObjectiveView& View, int64 T,
+    const TArray<LDFieldPacing::FPresence>* Living = nullptr)
+{
     FString Close;
     if (Living)
     {
@@ -44,9 +57,14 @@ void LogObjective(const FLDObjectiveState& Objective, int64 T, const TArray<LDFi
         Close = FString::Printf(TEXT(" inside=%d entrants=%d scorers=%d close=%s"), Inside, Objective.ArenaEntrants.Num(), Objective.ArenaDamageP2.Num(),
             T >= View.ClosesAtT ? TEXT("timeout") : View.Winner.IsValid() ? TEXT("last_standing") : TEXT("empty"));
     }
-    UE_LOG(LogLDWorld, Display, TEXT("LD_OBJECTIVE serial=%u kind=%s phase=%u anchor=%s field_t_ms=%lld winner=%s%s"), View.Serial,
-        View.Kind == ELDObjectiveKind::Arena ? TEXT("arena") : TEXT("mini_flag"), uint32(View.Phase), *View.AnchorId.ToString(), T,
+    UE_LOG(LogLDWorld, Display, TEXT("LD_OBJECTIVE serial=%u slot=%u kind=%s phase=%u anchor=%s rows=%d field_t_ms=%lld winner=%s%s"),
+        View.Serial, uint32(View.Slot), KindName(View.Kind), uint32(View.Phase), *View.AnchorId.ToString(), Objective.Views.Num(), T,
         *LDLog::Id(View.Winner), *Close);
+}
+
+void LogObjective(const FLDObjectiveState& Objective, int64 T)
+{
+    for (const FLDObjectiveView& View : Objective.Views) { LogObjectiveRow(Objective, View, T); }
 }
 }
 
@@ -73,7 +91,12 @@ void ALDGameMode::ResetPacing()
     PotatoSegment = -1;
     PotatoSerial = 0;
     bDailyArmed = false;
+    OvertimeDaily = ELDDailyModifier::None;
+    OvertimeDailyAtMs = 0;
     Objective = FLDObjectiveState();
+    Escort.Reset();
+    PacingLockerPoints.Reset();
+    RestDummies.Reset();
     bObjectiveRewardOwed = false;
     ObjectiveRewardScale = 1;
     Lockers = FLDLockerState();
@@ -87,7 +110,11 @@ void ALDGameMode::ResetPacing()
     PacingCheckedAtMs = 0;
     BountyDeaths.Reset();
     TrendingRuns.Reset();
-    TrendingPointsOwed.Reset();
+    BountyPools.Reset();
+    ArenaFloorOwed.Reset();
+    PointOrbEvents.Reset();
+    PointOrbOwners.Reset();
+    PendingOrbBursts.Reset();
 }
 
 bool ALDGameMode::InitializePacing(FString& Error)
@@ -125,15 +152,18 @@ bool ALDGameMode::InitializePacing(FString& Error)
         Flags.Add({Id, Binding->Position});
     }
     const FLDMapBinding* Capture = Registry->Resolve(FName(*Content.World.CaptureId), Registry->Generation);
+    FLDObjectiveState::FPlan Acts;
     if (!Capture
-        || !Objective.Begin(P, Flags, Capture->Position, SeedOf(MatchContext.LedgerMatch, 0x0B1E), Error)
         || !LDFieldEcology::ResolveLockerPoints(*Registry, *DemoContent, LockerPoints, Error)
         || !Lockers.Begin(P, LockerPoints, SeedOf(MatchContext.LedgerMatch, 0x10CC), Error)
+        || !PlanObjectiveActs(Flags, LockerPoints, Acts, Error)
+        || !Objective.Begin(P, Flags, Capture->Position, SeedOf(MatchContext.LedgerMatch, 0x0B1E), Error, &Acts)
         || !Peddler.Plan(P, CampAnchors, SeedOf(MatchContext.LedgerMatch, 0x9EDD), Error))
     {
         if (Error.IsEmpty()) { Error = TEXT("Field pacing needs the flagpole anchor."); }
         return false;
     }
+    PacingLockerPoints = LockerPoints;
     FString Stocked;
     for (const FLDLockerState::FLocker& Locker : Lockers.Lockers) { Stocked += (Stocked.IsEmpty() ? TEXT("") : TEXT(",")) + Locker.Point.Id.ToString(); }
     UE_LOG(LogLDWorld, Display, TEXT("LD_PACING_BEGIN generation=%u hotspots=%d lockers=%s peddler_t_ms=%lld peddler_camp=%s"),
@@ -151,7 +181,18 @@ int64 ALDGameMode::NextPacingDueMs() const
     if (!Peddler.bSpawned && Peddler.AppearT > T) { Due = FMath::Min(Due, Peddler.AppearT); }
     if (Peddler.bSpawned && !Peddler.bGone && Peddler.LeaveT > T) { Due = FMath::Min(Due, Peddler.LeaveT); }
     Due = FMath::Min(Due, NextDailyTriggerT(T));
-    return Due == MAX_int64 ? MAX_int64 : FieldDueAuthorityMs(Due);
+    for (const FPendingOrbBurst& Burst : PendingOrbBursts) { Due = FMath::Min(Due, FMath::Max(Burst.DueT, T + 1)); }
+    int64 DueMs = Due == MAX_int64 ? MAX_int64 : FieldDueAuthorityMs(Due);
+    // Phase 2B escort: its dock read and the box's life land on their own authority instants, like the final's emblem.
+    if (Escort.IsRunning())
+    {
+        for (const auto& Pair : Escort.Rush.GetDeliveries())
+        {
+            if (Pair.Value.DueAtMs > AuthorityNowMs) { DueMs = FMath::Min(DueMs, Pair.Value.DueAtMs); }
+        }
+        if (const FLDEmblem* Box = Escort.Box(); Box && Box->ExpireAtMs > AuthorityNowMs) { DueMs = FMath::Min(DueMs, Box->ExpireAtMs); }
+    }
+    return DueMs;
 }
 
 void ALDGameMode::BuildPacingPresence(TArray<LDFieldPacing::FPresence>& Out) const
@@ -170,12 +211,19 @@ void ALDGameMode::BuildPacingPresence(TArray<LDFieldPacing::FPresence>& Out) con
         Presence.bSprayHeld = Presence.bControlled && !PacingSprayBroken.Contains(Id);
         Presence.bDamaged = Combat && Combat->TookDamageSince(Body, PacingCheckedAtMs);
     }
-    // 画地: a zone of a contender's own over the open mini flag contests it like standing inside.
-    if (Combat && Objective.View.Kind == ELDObjectiveKind::MiniFlag && Objective.View.Phase == ELDObjectivePhase::Open)
+    // 画地: a zone of a contender's own over an open mini flag contests it like standing inside.
+    if (Combat)
     {
-        TArray<FGuid> Contesting;
-        Combat->ReadZoneContests(FVector2D(Objective.View.CentreCm), Objective.View.RadiusCm, AuthorityNowMs, Contesting);
-        for (LDFieldPacing::FPresence& Presence : Out) { Presence.bZoneContest = Contesting.Contains(Presence.Contender); }
+        for (const FLDObjectiveView& View : Objective.Views)
+        {
+            if (!View.IsOpenFlag()) { continue; }
+            TArray<FGuid> Contesting;
+            Combat->ReadZoneContests(FVector2D(View.CentreCm), View.RadiusCm, AuthorityNowMs, Contesting);
+            for (LDFieldPacing::FPresence& Presence : Out)
+            {
+                if (Contesting.Contains(Presence.Contender)) { Presence.ZoneContestSlots |= uint8(1u << FMath::Min<uint8>(View.Slot, 7)); }
+            }
+        }
     }
 }
 
@@ -196,17 +244,33 @@ bool ALDGameMode::AdvanceFieldPacing(const FLDGameplayWritePermit& Permit, FStri
         LogObjective(Objective, T);
     }
     // Judge after the whole death batch, never while processing an individual kill (a mutual KO has no survivor).
-    if (Objective.View.IsOpenArena())
+    if (const FLDObjectiveView* Arena = Objective.ArenaView(); Arena && Arena->IsOpenArena())
     {
         TArray<LDFieldPacing::FPresence> Living;
         BuildPacingPresence(Living);
         if (Objective.SettleArena(T, Living))
         {
-            bObjectiveRewardOwed = Objective.View.Winner.IsValid();
+            const FLDObjectiveView& Settled = *Objective.ArenaView();
+            bObjectiveRewardOwed = Settled.Winner.IsValid();
             ObjectiveRewardScale = FMath::Max(1, Objective.ArenaEntrants.Num());
+            // Phase 2D: every other entrant whose damage inside reached OBJECTIVE.ArenaFloorDamage keeps the floor share.
+            ArenaFloorOwed.Reset();
+            if (P.Objective.ArenaFloorPoints > 0)
+            {
+                Objective.ArenaFloorEarners(Settled.Winner, P.Objective.ArenaFloorDamageP2, ArenaFloorOwed);
+                ArenaFloorOwed.RemoveAll([this](const FGuid& Entrant) { return !IsMemberPresent(Entrant); });
+            }
             bPublicMatchDirty = true;
-            LogObjective(Objective, T, &Living);
+            LogObjectiveRow(Objective, Settled, T, &Living);
         }
+    }
+    // Phase 2D: point orb bursts whose field T came (the Boss's fall).
+    for (int32 Index = 0; Index < PendingOrbBursts.Num();)
+    {
+        if (T < PendingOrbBursts[Index].DueT) { ++Index; continue; }
+        const FPendingOrbBurst Burst = PendingOrbBursts[Index];
+        PendingOrbBursts.RemoveAt(Index);
+        BurstPointOrbsNow(Burst);
     }
     // Spec §11.3: the dealer comes out once beside a camp, and leaves unkilled.
     if (!Peddler.bSpawned && T >= Peddler.AppearT && T < Peddler.LeaveT && T >= Peddler.RetryT)
@@ -242,17 +306,6 @@ bool ALDGameMode::AdvanceFieldPacing(const FLDGameplayWritePermit& Permit, FStri
     return true;
 }
 
-bool ALDGameMode::PayPacingReward(const FGuid& Recipient, FName Event, uint64 Serial, ELDFieldRewardKind Offer,
-    const FLDGameplayWritePermit& Permit, FString& Error, int32 PointScale)
-{
-    if (!Development)
-    {
-        Error = TEXT("A field pacing reward needs the development domain.");
-        return false;
-    }
-    return PayFieldReward(Recipient, Event, Serial, 0, Offer, Permit, Error, PointScale);
-}
-
 bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     using namespace LDGameModePacingDetail;
@@ -277,24 +330,49 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
     const int64 T = Timeline.FieldMsAt(AtMs);
     TArray<LDFieldPacing::FPresence> Living;
     BuildPacingPresence(Living);
-    // Mini flag spray.
+    // Mini flag spray on every open flag (F1: two at once).
     bool bChanged = false;
-    if (Objective.StepFlag(T, Living, bChanged))
+    TArray<int32> Won;
+    if (Objective.StepFlag(T, Living, bChanged, &Won))
     {
-        const FLDObjectiveView& View = Objective.View;
-        LogObjective(Objective, T);
-        if (!PayPacingReward(View.Winner, TEXT("mini_flag"), View.Serial, ELDFieldRewardKind::MiniFlagOffer,
-            Permit, Error)) { return false; }
+        for (const int32 Index : Won)
+        {
+            const FLDObjectiveView View = Objective.Views[Index];
+            LogObjectiveRow(Objective, View, T);
+            // Phase 2D headline: the sprayer's points and XP, then the flag's point orbs burst around it for anyone. Each flag
+            // of a segment is its own event (its serial carries the slot).
+            const uint64 Serial = uint64(View.Serial) | uint64(View.Slot) << 8;
+            UE_LOG(LogLDWorld, Display, TEXT("LD_EVENT_REWARD event=mini_flag serial=%llu slot=%u contender=%s xp=%lld points=%d orbs=%d field_t_ms=%lld"),
+                Serial, uint32(View.Slot), *LDLog::Id(View.Winner), P.Objective.FlagRewardXP, P.Objective.FlagPoints, P.Objective.FlagOrbs, T);
+            if (!PayEventHeadline(View.Winner, LDFieldRewardEvent::MiniFlag, Serial, P.Objective.FlagRewardXP, ELDFieldRewardKind::MiniFlagOffer,
+                View.CentreCm, P.Objective.FlagOrbs, 0, Permit, Error)) { return false; }
+        }
     }
     if (bChanged) { bPublicMatchDirty = true; }
-    // The arena winner's points.
-    if (bObjectiveRewardOwed)
+    // The arena winner's points and XP, and every qualifying entrant's floor share.
+    const FLDObjectiveView* Arena = Objective.ArenaView();
+    if (bObjectiveRewardOwed && Arena)
     {
-        const FLDObjectiveView& View = Objective.View;
-        if (!PayPacingReward(View.Winner, TEXT("arena"), View.Serial, ELDFieldRewardKind::ArenaOffer, Permit, Error, ObjectiveRewardScale))
+        UE_LOG(LogLDWorld, Display, TEXT("LD_EVENT_REWARD event=arena serial=%u contender=%s xp=%lld points=%lld entrants=%d field_t_ms=%lld"),
+            uint32(Arena->Serial), *LDLog::Id(Arena->Winner), P.Objective.ArenaRewardXP, P.Objective.ArenaWinnerPoints(ObjectiveRewardScale),
+            ObjectiveRewardScale, T);
+        if (!PayFieldReward(Arena->Winner, LDFieldRewardEvent::Arena, Arena->Serial, P.Objective.ArenaRewardXP, ELDFieldRewardKind::ArenaOffer,
+            Permit, Error, ObjectiveRewardScale))
         { return false; }
         bObjectiveRewardOwed = false;
     }
+    for (const FGuid& Entrant : ArenaFloorOwed)
+    {
+        const int32 Seat = RosterOrder.IndexOfByKey(Entrant);
+        if (Seat == INDEX_NONE || !Arena) { continue; }
+        UE_LOG(LogLDWorld, Display, TEXT("LD_EVENT_REWARD event=arena_floor serial=%u contender=%s xp=0 points=%d field_t_ms=%lld"),
+            uint32(Arena->Serial), *LDLog::Id(Entrant), P.Objective.ArenaFloorPoints, T);
+        if (!PayFieldReward(Entrant, LDFieldRewardEvent::ArenaFloor, uint64(Arena->Serial) << 8 | uint64(Seat + 1), 0,
+            ELDFieldRewardKind::ArenaFloor, Permit, Error)) { return false; }
+    }
+    ArenaFloorOwed.Reset();
+    // Phase 2B F3: the black-box escort.
+    if (!StepEscort(Permit, T, Error)) { return false; }
     // Lockers: the public ones that are out, their channels and openings.
     TArray<TPair<int32, FGuid>> Opened;
     bool bLockerChanged = false;
@@ -304,9 +382,18 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
     for (const TPair<int32, FGuid>& Open : Opened)
     {
         const FLDLockerState::FLocker& Locker = Lockers.Lockers[Open.Key];
-        UE_LOG(LogLDWorld, Display, TEXT("LD_LOCKER_OPEN locker=%s contender=%s prize=cards field_t_ms=%lld"), *Locker.Point.Id.ToString(),
+        if (Locker.bCold)
+        {
+            // Phase 2B 冷区肥柜: the cold zone's high-value locker pays its XP and points (no card).
+            UE_LOG(LogLDWorld, Display, TEXT("LD_LOCKER_OPEN locker=%s contender=%s prize=cold xp=%lld points=%d field_t_ms=%lld"),
+                *Locker.Point.Id.ToString(), *LDLog::Id(Open.Value), P.Explore.ColdLockerRewardXP, P.Explore.ColdLockerPoints, T);
+            if (!PayFieldReward(Open.Value, LDFieldRewardEvent::ColdLocker, uint64(Open.Key) + 1, P.Explore.ColdLockerRewardXP,
+                ELDFieldRewardKind::ColdLocker, Permit, Error)) { return false; }
+            continue;
+        }
+        UE_LOG(LogLDWorld, Display, TEXT("LD_LOCKER_OPEN locker=%s contender=%s prize=points field_t_ms=%lld"), *Locker.Point.Id.ToString(),
             *LDLog::Id(Open.Value), T);
-        if (!PayPacingReward(Open.Value, TEXT("locker"), uint64(Open.Key) + 1, ELDFieldRewardKind::LockerOffer, Permit, Error))
+        if (!PayFieldReward(Open.Value, LDFieldRewardEvent::Locker, uint64(Open.Key) + 1, 0, ELDFieldRewardKind::LockerOffer, Permit, Error))
         { return false; }
     }
     Error.Reset();
@@ -315,8 +402,8 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
 
 void ALDGameMode::RefreshOwnArenas()
 {
-    const bool bOpen = Objective.View.Kind == ELDObjectiveKind::Arena && Objective.View.Phase == ELDObjectivePhase::Open
-        && IsFieldRunning() && !IsShowdown();
+    const FLDObjectiveView* Arena = Objective.ArenaView();
+    const bool bOpen = Arena && Arena->IsOpenArena() && IsFieldRunning() && !IsShowdown();
     if (!bOpen && OwnArenas.IsEmpty()) { return; }
     TArray<LDFieldPacing::FPresence> Living;
     if (bOpen) { BuildPacingPresence(Living); }
@@ -350,19 +437,32 @@ void ALDGameMode::RefreshLockerOpeners()
 
 void ALDGameMode::NoteContenderDamage(const FGuid& Attacker, const FGuid& Victim, int64 DamageP2)
 {
-    if (Objective.View.Kind != ELDObjectiveKind::Arena || Objective.View.Phase != ELDObjectivePhase::Open || !IsFieldRunning()) { return; }
+    const FLDObjectiveView* Arena = Objective.ArenaView();
+    if (!Arena || !Arena->IsOpenArena() || !IsFieldRunning()) { return; }
     FLDCombatBodyRef AttackerBody, VictimBody;
     FVector AttackerFoot, VictimFoot;
     // Spec §10.3: only damage dealt while both stand inside the circle counts.
     if (Attacker == Victim || !ReadLivingBody(Attacker, AttackerBody, AttackerFoot) || !ReadLivingBody(Victim, VictimBody, VictimFoot)
-        || !Objective.IsInside(AttackerFoot) || !Objective.IsInside(VictimFoot)) { return; }
+        || !Arena->ContainsFoot(AttackerFoot) || !Arena->ContainsFoot(VictimFoot)) { return; }
     Objective.NoteArenaDamage(Attacker, DamageP2, GetFieldNowMs());
 }
 
 const FLDObjectiveView* ALDGameMode::ArenaFenceFor(const FLDCombatBodyRef& Body) const
 {
-    return Objective.View.IsOpenArena() && Body.Victim.Kind == ELDVictimKind::Contender && IsFieldRunning() && !IsShowdown()
-        && !RestLives.Contains(Body.Victim.EntityId) ? &Objective.View : nullptr;
+    const FLDObjectiveView* Arena = Objective.ArenaView();
+    return Arena && Arena->IsOpenArena() && Body.Victim.Kind == ELDVictimKind::Contender && IsFieldRunning() && !IsShowdown()
+        && !RestLives.Contains(Body.Victim.EntityId) ? Arena : nullptr;
+}
+
+int64 ALDGameMode::ArenaCooldownHasteBp(const FGuid& Contender) const
+{
+    // Phase 2B 擂台战意: every contender standing in the open arena (entered through the rails, alive on the field).
+    const FLDObjectiveView* Arena = Objective.ArenaView();
+    FLDCombatBodyRef Body;
+    FVector Foot;
+    if (!DemoContent || !Arena || !Arena->IsOpenArena() || !IsFieldRunning() || IsShowdown() || RestLives.Contains(Contender)
+        || !ReadLivingBody(Contender, Body, Foot) || !Arena->ContainsFoot(Foot)) { return 0; }
+    return FMath::Max<int64>(0, DemoContent->Get().Parameters.Objective.ArenaCooldownHasteBp);
 }
 
 bool ALDGameMode::ArenaBlocksTeleport(const FLDCombatBodyRef& Body, const FVector& FromFoot, const FVector& ToFoot) const
@@ -387,6 +487,9 @@ void ALDGameMode::OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtM
         Choice.Candidates.Reset();
         for (int32 Index = 0; Index < LDDemoWorld::FinalRespawns; ++Index) { Choice.Candidates.Add(FName(*LDDemoWorld::FinalRespawnId(Index))); }
         Choice.DeadlineMs = AtMs + ShowdownRules.RespawnMs;
+        // SHOWDOWN.RespawnGate*: the ones beside a gate an emblem threatens are sealed (re-judged every boundary until it
+        // stands up); they stay listed, so every row keeps its number and its key.
+        GuardFinalSpawnChoice(Contender);
     }
     else
     {
@@ -405,36 +508,122 @@ void ALDGameMode::OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtM
         Choice.Candidates.IsValidIndex(1) ? *Choice.Candidates[1].ToString() : TEXT("-"));
 }
 
+bool ALDGameMode::GuardFinalSpawnChoice(const FGuid& Contender)
+{
+    FLDSpawnChoice* Choice = SpawnChoices.Find(Contender);
+    const FLDLifeRecord* Record = Lives.Find(Contender);
+    const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
+    if (!Choice || !Record || Record->Phase != ELDLifePhase::Dead || Choice->Life != Record->Life || !Showdown.bStarted
+        || !TurfRush.IsActive() || !DemoContent || !Registry) { return false; }
+    const FLDDemoContentParameters& P = DemoContent->Get().Parameters;
+    const auto RationalCm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    // SC-06: only what every player sees: each emblem's public place (a carried one at its public sonar marker, exactly as
+    // FLDEmblemView::PositionCm publishes it) and the gates a carrier reads at (public: FLDEmblemView's delivery fields).
+    TArray<FVector> EmblemsCm;
+    for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
+    {
+        const FVector* Marker = Emblem.IsCarried() ? TurfMarkerCm.Find(Emblem.Serial) : nullptr;
+        EmblemsCm.Add(Marker ? *Marker : Emblem.PositionCm);
+    }
+    TArray<FName> ReadingGates;
+    for (const auto& Pair : TurfRush.GetDeliveries()) { ReadingGates.Add(Pair.Value.Gate); }
+    TArray<FVector2D> Threatened;
+    LDTurfRush::ThreatenedGates(TurfRush.GetGates(), EmblemsCm, ReadingGates, RationalCm(P.ShowdownRespawnGateThreatCm), Threatened);
+    TArray<FName> RouteRespawns;
+    TArray<FVector> RespawnsCm;
+    for (int32 Index = 0; Index < LDDemoWorld::FinalRespawns; ++Index)
+    {
+        const FName Anchor(*LDDemoWorld::FinalRespawnId(Index));
+        RouteRespawns.Add(Anchor);
+        const FLDMapBinding* Binding = Registry->Resolve(Anchor, Registry->Generation);
+        RespawnsCm.Add(Binding ? Binding->Position : FVector(MAX_flt));
+    }
+    TArray<int32> Kept;
+    LDTurfRush::GuardRespawns(RespawnsCm, Threatened, RationalCm(P.ShowdownRespawnGateGuardCm),
+        int32(FMath::Clamp<int64>(P.ShowdownRespawnGateKeepCount, 1, LDDemoWorld::FinalRespawns)), Kept);
+    static_assert(LDPacing::MaxSpawnChoices <= 8, "The sealed mask holds one bit per spawn candidate.");
+    uint8 Sealed = 0;
+    for (int32 Index = 0; Index < RespawnsCm.Num(); ++Index) { if (!Kept.Contains(Index)) { Sealed |= uint8(1u << Index); } }
+    // A choice opened before the final takes the route's respawns. His pick stays while it is open; a sealed one moves to the
+    // first open respawn unless he picks again.
+    const bool bRouteTaken = Choice->Candidates != RouteRespawns;
+    if (bRouteTaken)
+    {
+        Choice->Candidates = MoveTemp(RouteRespawns);
+        Choice->Chosen = INDEX_NONE;
+    }
+    if (!Choice->Seal(Sealed) && !bRouteTaken) { return false; }
+    FString Names;
+    for (const int32 Index : Kept) { Names += (Names.IsEmpty() ? TEXT("") : TEXT(",")) + Choice->Candidates[Index].ToString(); }
+    UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_RESPAWN_GUARD contender=%s life=%u threatened_gates=%d candidates=%s chosen=%s"),
+        *LDLog::Id(Contender), Choice->Life, Threatened.Num(), *Names, *Choice->Resolved().ToString());
+    return true;
+}
+
 ELDSpawnChoiceResult ALDGameMode::ChooseSpawnForAI(const FGuid& Contender)
 {
     FLDSpawnChoice* Choice = SpawnChoices.Find(Contender);
     const ULDMapRegistry* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     if (!Choice || !Registry || Choice->Candidates.IsEmpty()) { return ELDSpawnChoiceResult::NoChoice; }
+    // Only the open candidates are judged (a sealed final respawn is listed, never used); OpenAt holds their numbers.
     TArray<FVector> Positions, Goals;
-    for (const FName& Id : Choice->Candidates)
+    TArray<int32> OpenAt;
+    for (int32 Index = 0; Index < Choice->Candidates.Num(); ++Index)
     {
-        const FLDMapBinding* Binding = Registry->Resolve(Id, Registry->Generation);
+        if (Choice->IsSealed(Index)) { continue; }
+        const FLDMapBinding* Binding = Registry->Resolve(Choice->Candidates[Index], Registry->Generation);
         Positions.Add(Binding ? Binding->Position : FVector(MAX_flt));
+        OpenAt.Add(Index);
     }
+    if (OpenAt.IsEmpty()) { return ELDSpawnChoiceResult::NoChoice; }
     // The nearest public goal: in the final a loose emblem or a carried one's public marker (so 跑没影 still delays it),
     // else the turf; on the field an announced or open objective, else the flagpole.
     if (Showdown.bStarted)
     {
+        // Phase 2F 预判复活点拦截: while a rival carries the emblem, the respawn ahead of his public marker on the main route
+        // (his marker's age at the public base speed plus AI.InterceptLeadCm), else the one nearest the gate.
+        const FLDEmblem* Carried = TurfRush.GetEmblems().FindByPredicate([&Contender](const FLDEmblem& Row)
+            { return Row.IsCarried() && Row.Carrier != Contender; });
+        const FVector* CarrierMarker = Carried ? TurfMarkerCm.Find(Carried->Serial) : nullptr;
+        const FLDCarrierPing* Ping = Carried ? Chase.Pings.Find(Carried->Serial) : nullptr;
+        if (CarrierMarker && DemoContent && !Chase.Routes.IsEmpty() && Chase.Routes[0].HasMain())
+        {
+            const FLDDemoContentParameters& P = DemoContent->Get().Parameters;
+            const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+            const int64 AgeMs = Ping && !Ping->bLive ? FMath::Max<int64>(0, AuthorityNowMs - Ping->PulseAtMs) : 0;
+            const int32 Pick = LDOpponentPolicy::InterceptRespawn(Positions, Chase.Routes[0].Main, *CarrierMarker, AgeMs, Cm(P.MoveSpeedCmPerSec.Base),
+                Cm(P.AI.InterceptLeadCm));
+            if (OpenAt.IsValidIndex(Pick))
+            {
+                if (Choice->Chosen != OpenAt[Pick])
+                {
+                    UE_LOG(LogLDAI, Display, TEXT("LD_AI_RESPAWN_INTERCEPT t=%lld contender=%s carrier=%s prize=%llu respawn=%s marker=%s marker_age_ms=%lld respawn_along_cm=%.0f marker_along_cm=%.0f"),
+                        AuthorityNowMs, *Contender.ToString(), *Carried->Carrier.ToString(), Carried->Serial, *Choice->Candidates[OpenAt[Pick]].ToString(),
+                        *LDLog::Cm(*CarrierMarker), AgeMs, LDFieldEscort::ProjectAlongCm(Chase.Routes[0].Main, Positions[Pick]),
+                        LDFieldEscort::ProjectAlongCm(Chase.Routes[0].Main, *CarrierMarker));
+                }
+                Choice->Chosen = OpenAt[Pick];
+                return ELDSpawnChoiceResult::Chosen;
+            }
+        }
         for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
         {
             const FVector* Marker = Emblem.IsCarried() ? TurfMarkerCm.Find(Emblem.Serial) : nullptr;
             Goals.Add(Marker ? *Marker : Emblem.PositionCm);
         }
     }
-    else if (Objective.View.Phase == ELDObjectivePhase::Announced || Objective.View.Phase == ELDObjectivePhase::Open)
+    else
     {
-        Goals.Add(Objective.View.CentreCm);
+        for (const FLDObjectiveView& View : Objective.Views)
+        {
+            if (View.IsLive()) { Goals.Add(View.GoalCm()); }
+        }
     }
     if (Goals.IsEmpty() && DemoContent)
     {
         if (const FLDMapBinding* Capture = Registry->Resolve(FName(*DemoContent->Get().World.CaptureId), Registry->Generation)) { Goals.Add(Capture->Position); }
     }
-    Choice->Chosen = FMath::Max(0, LDFieldPacing::NearestCandidate(Positions, Goals));
+    Choice->Chosen = OpenAt[FMath::Clamp(LDFieldPacing::NearestCandidate(Positions, Goals), 0, OpenAt.Num() - 1)];
     return ELDSpawnChoiceResult::Chosen;
 }
 
@@ -451,6 +640,7 @@ ELDSpawnChoiceResult ALDGameMode::SubmitSpawnChoice(ALDPlayerController& Control
     }
     if (Choice->Life != Life || Record->Life != Life) { return ELDSpawnChoiceResult::StaleLife; }
     if (!Choice->Candidates.IsValidIndex(Index)) { return ELDSpawnChoiceResult::OutOfRange; }
+    if (Choice->IsSealed(Index)) { return ELDSpawnChoiceResult::Sealed; }
     Choice->Chosen = Index;
     UE_LOG(LogLDMatch, Display, TEXT("LD_SPAWN_CHOICE contender=%s life=%u anchor=%s"), *LDLog::Id(Id), Life, *Choice->Candidates[Index].ToString());
     SyncOwner(&Controller);
@@ -467,6 +657,35 @@ ELDDailyModifier ALDGameMode::ActiveDaily() const
     if (!Timeline.IsActive() || MatchPhase == ELDMatchPhase::Rest || !Timeline.IsFieldRunning()) { return ELDDailyModifier::None; }
     const int32 Segment = Timeline.GetFieldSegment();
     return SegmentDaily.IsValidIndex(Segment) ? SegmentDaily[Segment] : ELDDailyModifier::None;
+}
+
+ELDDailyModifier ALDGameMode::SecondaryDaily() const
+{
+    return Showdown.bStarted && IsShowdown() && MatchPhase != ELDMatchPhase::Rest ? OvertimeDaily : ELDDailyModifier::None;
+}
+
+bool ALDGameMode::AdvanceOvertimeDaily(const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    using namespace LDGameModePacingDetail;
+    if (ValidateWritePermit(Permit, ELDCommitPhase::RespawnsAndWorld) != ELDCommitReject::None)
+    {
+        Error = TEXT("The final's second hotspot joins only under the current RespawnsAndWorld permit.");
+        return false;
+    }
+    Error.Reset();
+    if (!bDailyArmed || !DemoContent || !Showdown.bStarted || !IsShowdown() || Timeline.IsCountdownPaused()) { return true; }
+    // The hotspots this match already played (the final's own included) are drawn last.
+    TArray<ELDDailyModifier> Played;
+    for (const ELDDailyModifier Each : SegmentDaily) { if (Each != ELDDailyModifier::None) { Played.Add(Each); } }
+    const int64 NowMs = Permit.GetBoundary().AtMs;
+    const ELDDailyModifier Primary = ActiveDaily();
+    if (!LDPacing::StepOvertimeDaily(NowMs, Showdown.EndsAtMs, DemoContent->Get().Parameters.ShowdownOvertimeDailyRemainingMs,
+        SeedOf(MatchContext.LedgerMatch, 0x0DA1), Primary, Played, OvertimeDaily)) { return true; }
+    OvertimeDailyAtMs = NowMs;
+    bPublicMatchDirty = true;
+    UE_LOG(LogLDMatch, Display, TEXT("LD_DAILY_OVERTIME generation=%u active=%s secondary=%s at_ms=%lld ends_at_ms=%lld"),
+        MatchContext.Generation, LDPacing::DailyId(Primary), LDPacing::DailyId(OvertimeDaily), NowMs, Showdown.EndsAtMs);
+    return true;
 }
 
 void ALDGameMode::CountDailyVoters(int32& Humans, int32& Voted) const
@@ -921,6 +1140,8 @@ void ALDGameMode::BuildDailyView(FLDDailyView& Out) const
     Out.VoteClosesAtMs = DailyVote.bOpen ? DailyVote.ClosesAtMs : 0;
     Out.Result = DailyVote.Result;
     Out.Active = ActiveDaily();
+    Out.SecondaryActive = SecondaryDaily();
+    Out.SecondaryAtMs = Out.SecondaryActive != ELDDailyModifier::None ? OvertimeDailyAtMs : 0;
     Out.Wind = DailyWind;
     Out.SwapPairs = DailySwapPairs;
     Out.SwapAtCm = DailySwapAtCm;

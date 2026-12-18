@@ -26,15 +26,16 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
     Build.Level = 5;
     LDProgression::NormalizeBuild(Build);
-    // Field offers come only from level-ups and kills: every field event and marked camp pays attribute points (placeholder
-    // values), the Boss its stat bonus, and only the bounty
-    // kill still queues an offer.
+    // Field offers come only from level-ups and kills: every field event, marked camp and (Phase 2D) the Boss pays attribute
+    // points, and only the bounty kill still queues an offer.
     const FLDDemoContentParameters& P = Content.Parameters;
     const TPair<ELDFieldRewardKind, int64> Paying[] = {
         {ELDFieldRewardKind::BuildDraw, 2}, {ELDFieldRewardKind::HighMarker, 1}, {ELDFieldRewardKind::CardOffer, 2},
-        {ELDFieldRewardKind::BuildCardOffer, 1}, {ELDFieldRewardKind::MiniFlagOffer, 1}, {ELDFieldRewardKind::ArenaOffer, 3},
+        {ELDFieldRewardKind::BuildCardOffer, 1}, {ELDFieldRewardKind::MiniFlagOffer, 2}, {ELDFieldRewardKind::ArenaOffer, 5},
         {ELDFieldRewardKind::LockerOffer, 1}, {ELDFieldRewardKind::PeddlerOffer, 2}, {ELDFieldRewardKind::FridgeOffer, 1},
-        {ELDFieldRewardKind::BonusOffer, 2}};
+        {ELDFieldRewardKind::BonusOffer, 2}, {ELDFieldRewardKind::BossKill, 2}, {ELDFieldRewardKind::ArenaFloor, 2},
+        {ELDFieldRewardKind::Escort, 4}, {ELDFieldRewardKind::PointOrb, 1}, {ELDFieldRewardKind::CommissionElite, 2},
+        {ELDFieldRewardKind::CommissionMid, 1}, {ELDFieldRewardKind::ColdLocker, 2}};
     for (const TPair<ELDFieldRewardKind, int64>& Row : Paying)
     {
         LDProgression::FFieldGrant Grant;
@@ -45,9 +46,6 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
     }
     bGood &= Test.TestTrue(TEXT("The approved placeholders sit in content"), P.AirdropRewardPoints == 2 && P.CampMarkHighPoints == 1
         && P.CampMarkElitePoints == 2 && P.Affix.AuditPoints == 1);
-    LDProgression::FFieldGrant Boss;
-    LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::BossKill, 7, Boss);
-    bGood &= Test.TestTrue(TEXT("The Boss kill keeps its stat bonus and gives no offer"), Boss.Result == ELDFieldRewardResult::StatBonus);
     LDProgression::FFieldGrant Bounty;
     LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::BountyOffer, 7, Bounty);
     bGood &= Test.TestTrue(TEXT("The bounty kill still queues its offer"),
@@ -70,12 +68,17 @@ bool FieldTestRunCardOffer(FAutomationTestBase& Test)
     bGood &= FieldTestReason(Test, TEXT("The arena points are granted"), LDProgression::ApplyFieldGrant(Content, Grant,
         TEXT("arena"), 2, 0, Build, Progression), ELDGrowthReason::None);
     bGood &= Test.TestTrue(TEXT("The points are awarded, no offer is queued and the reward is recorded with its points"),
-        Progression.CardQueue.Num() == QueuedBefore && Build.AwardedPoints == 3 && Progression.FieldRewards.Num() == 1
-        && Progression.FieldRewards[0].Result == ELDFieldRewardResult::Points && Progression.FieldRewards[0].Points == 3);
+        Progression.CardQueue.Num() == QueuedBefore && Build.AwardedPoints == 5 && Progression.FieldRewards.Num() == 1
+        && Progression.FieldRewards[0].Result == ELDFieldRewardResult::Points && Progression.FieldRewards[0].Points == 5);
     LDProgression::FFieldGrant Crowd;
-    bGood &= FieldTestReason(Test, TEXT("The arena award scales with its entrants"),
-        LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::ArenaOffer, 7, Crowd, 5), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Five entrants pay five times the arena points"), Crowd.Points, int64(15));
+    // 3 base plus one per full pair of entrants, held to the Phase 2D range 5-7.
+    const int64 Expected[] = {5, 5, 5, 5, 5, 6, 6, 7, 7, 7};
+    for (int32 Entrants = 1; Entrants <= UE_ARRAY_COUNT(Expected); ++Entrants)
+    {
+        bGood &= FieldTestReason(Test, TEXT("The arena award uses complete groups of entrants"),
+            LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::ArenaOffer, 7, Crowd, Entrants), ELDGrowthReason::None);
+        bGood &= Test.TestEqual(FString::Printf(TEXT("Award for %d entrants"), Entrants), Crowd.Points, Expected[Entrants - 1]);
+    }
     bGood &= FieldTestReason(Test, TEXT("A zero entrant scale is refused"),
         LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::ArenaOffer, 7, Crowd, 0), ELDGrowthReason::DataInvalid);
     LDProgression::FFieldGrant Stats;

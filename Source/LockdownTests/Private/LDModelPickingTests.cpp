@@ -2,10 +2,8 @@
 #include "Art/LDArtCatalog.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 
@@ -198,12 +196,8 @@ bool FLDPresentedModelPickingTest::RunTest(const FString& Parameters)
     FString Error;
     if (!TestNotNull(TEXT("Real imported Demo art"),Catalog)
         || !TestTrue(TEXT("All meshes retain CPU picking data: ")+Error,Catalog->Resolve(Resolved,Error))) { return false; }
-    const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    FLDTestWorld Fixture(true);UWorld* World=Fixture.World;
     if (!TestNotNull(TEXT("Presented model fixture world"),World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     for (const FLDArtCharacter& Look:Catalog->Characters)
     {
         AActor* Actor=World->SpawnActor<AActor>();
@@ -309,6 +303,38 @@ bool FLDPresentedModelPickingTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("A fallen model has no pick volume"),Visual->PresentedPickVolume(Foot,Top,Radius));
         Actor->Destroy();
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSnapThreatPriorityTest, "Lockdown.Rules.DemoControlFeel.SnapThreatPriority",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// P1-B 空地吸附威胁优先级: among snap candidates nearly as near as the nearest (within 15 degrees of its angle), an enemy
+// carrier beats an enemy contender, who beats the boss, who beats any other camp member; a farther one never jumps the queue.
+bool FLDSnapThreatPriorityTest::RunTest(const FString& Parameters)
+{
+    using namespace LDModelPicking;
+    const auto Rad = [](double Degrees) { return FMath::DegreesToRadians(Degrees); };
+    const auto Candidate = [](double Angle, ESnapThreat Threat)
+    {
+        FSnapCandidate Row;
+        Row.Angle = Angle;
+        Row.Threat = Threat;
+        Row.Handle = FGuid::NewGuid();
+        return Row;
+    };
+    TestEqual(TEXT("No candidates, no pick"), PickSnapCandidate(TConstArrayView<FSnapCandidate>()), int32(INDEX_NONE));
+    const TArray<FSnapCandidate> Crowd = {Candidate(Rad(1.), ESnapThreat::Camp), Candidate(Rad(4.), ESnapThreat::Boss),
+        Candidate(Rad(6.), ESnapThreat::Contender), Candidate(Rad(9.), ESnapThreat::Carrier)};
+    TestEqual(TEXT("A carrier within the window wins over a nearer contender, boss and camp member"), PickSnapCandidate(Crowd), 3);
+    const TArray<FSnapCandidate> NoCarrier = {Crowd[0], Crowd[1], Crowd[2]};
+    TestEqual(TEXT("Then a contender over the boss"), PickSnapCandidate(NoCarrier), 2);
+    const TArray<FSnapCandidate> BossAndCamp = {Crowd[0], Crowd[1]};
+    TestEqual(TEXT("Then the boss over a camp member"), PickSnapCandidate(BossAndCamp), 1);
+    const TArray<FSnapCandidate> FarCarrier = {Candidate(Rad(1.), ESnapThreat::Camp), Candidate(Rad(16.5), ESnapThreat::Carrier)};
+    TestEqual(TEXT("A carrier 15 degrees or more past the nearest does not jump the queue"), PickSnapCandidate(FarCarrier), 0);
+    const TArray<FSnapCandidate> TwoContenders = {Candidate(Rad(5.), ESnapThreat::Contender), Candidate(Rad(2.), ESnapThreat::Contender)};
+    TestEqual(TEXT("Of equal threats the nearer wins"), PickSnapCandidate(TwoContenders), 1);
     return true;
 }
 #endif

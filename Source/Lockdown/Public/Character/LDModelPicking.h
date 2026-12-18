@@ -22,6 +22,20 @@ namespace LDModelPicking
     // to its closest approach; only that approach within MaxDistance counts.
     LOCKDOWN_API bool NearVolume(const FVector& Start, const FVector& Direction, double MaxDistance, const FVector& Foot,
         const FVector& Top, double RadiusCm, double AngleTolerance, double& OutAngle, double& OutDistance);
+    // P1-B 空地吸附威胁优先级: with no model under the pointer, the lenient pick (NearVolume) takes the candidate whose volume the
+    // ray passes nearest (Angle, radians; equal angles the smaller handle), unless another passes within SnapThreatCloseDegrees
+    // of that one's angle with a more urgent public threat: an enemy emblem or escort carrier, then an enemy contender, then
+    // the 画饼老板 boss, then any other camp member; among those the nearest angle (then the smaller handle) wins. A model
+    // surface under the pointer is always picked first and never ranked. INDEX_NONE for no candidates.
+    enum class ESnapThreat : uint8 { Carrier, Contender, Boss, Camp };
+    struct FSnapCandidate
+    {
+        double Angle = 0.;
+        ESnapThreat Threat = ESnapThreat::Camp;
+        FGuid Handle;
+    };
+    constexpr double SnapThreatCloseDegrees = 15.;
+    LOCKDOWN_API int32 PickSnapCandidate(TConstArrayView<FSnapCandidate> Candidates);
 
     // One mesh bone's share of a vertex, as the renderer's CPU skinning applies it (weights are not renormalised).
     struct FInfluence

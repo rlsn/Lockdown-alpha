@@ -70,9 +70,12 @@ void LDAudio::SelectWeather(const FLDMusicInput& Input, TArray<ELDAudioCue>& Out
 {
     Out.Reset();
     if (!BedsPlay(Input)) { return; }
-    // Only the segment's live hotspot sets the weather (APP_SPEC §2.1); rests have none.
-    const ELDAudioCue Cue = WeatherCue(Input.Public->Daily.Active);
-    if (Cue != ELDAudioCue::None) { Out.Add(Cue); }
+    // Only the segment's live hotspots set the weather (APP_SPEC §2.1), the final's second one (终局狂潮) too; rests have none.
+    for (const ELDDailyModifier Live : {Input.Public->Daily.Active, Input.Public->Daily.SecondaryActive})
+    {
+        const ELDAudioCue Cue = WeatherCue(Live);
+        if (Cue != ELDAudioCue::None) { Out.AddUnique(Cue); }
+    }
 }
 
 FLDMusicRequest LDAudio::SelectMusic(const FLDMusicInput& Input)

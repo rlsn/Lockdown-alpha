@@ -11,7 +11,7 @@ const FLDDemoAbilityDefinition* WorkshopAbility(const FLDDemoContentDefinitions*
 {
     if(!Content||Id.IsNone()){return nullptr;}
     const FString Text=Id.ToString();
-    return Content->Abilities.FindByPredicate([&Text](const FLDDemoAbilityDefinition& D){return D.Id==Text;});
+    return Content->FindAbility(Text);
 }
 ELDDemoElement WorkshopEffectElement(const FLDDemoEffectDefinition& Effect)
 {
@@ -74,7 +74,8 @@ LDWorkshop::FColumnHead LDWorkshop::ColumnHead(LDHUD::EStorageColumn Column,FNam
         }
         return Head;
     }
-    if(Active.IsNone()){Head.bEmpty=true;Head.Name=LDTerms::ColumnEmptySlot;return Head;}
+    // An empty slot shows as empty: no name.
+    if(Active.IsNone()){Head.bEmpty=true;return Head;}
     Head.Name=LDHUD::ContentName(Content,Active.ToString());
     Head.IconId=LDHUD::ContentIconId(Content,Active.ToString());
     Head.Glyph=LDHUD::IconGlyph(Head.Name);
@@ -189,7 +190,7 @@ int32 WorkshopCount(const TArray<FLDDemoEffectDefinition>& Effects,ELDDemoEffect
 FString LDWorkshop::CopyStackNote(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Mode,FName Card,int32 CopiesAfter)
 {
     const FString Id=Card.ToString();
-    const FLDDemoCardDefinition* Definition=Content.Cards.FindByPredicate([&Id](const FLDDemoCardDefinition& Row){return Row.Id==Id;});
+    const FLDDemoCardDefinition* Definition=Content.FindCard(Id);
     if(!Definition||Definition->Form!=ELDCardForm::Build||CopiesAfter<2){return FString();}
     // A modifier (reshape, hp_cost …) is read by its own handler, not folded by the merge: no claim about the payload then.
     // The skill's element (skill_element) is one per skill, so a second copy's element row adds nothing.
@@ -271,7 +272,7 @@ TArray<FString> LDWorkshop::CardTargetNotes(const FLDDemoContentDefinitions& Con
 {
     TArray<FString> Out;
     const FString Id=Card.ToString();
-    const FLDDemoCardDefinition* Definition=Content.Cards.FindByPredicate([&Id](const FLDDemoCardDefinition& Row){return Row.Id==Id;});
+    const FLDDemoCardDefinition* Definition=Content.FindCard(Id);
     if(!Definition){return Out;}
     for(const FLDDemoEffectDefinition& Effect:Definition->Effects)
     {
@@ -306,4 +307,55 @@ FString LDWorkshop::UndoLapsedLine(const FLDProgressionView& Before,const FLDPro
     const FString What=Before.UndoKind==ELDBuildCommandKind::ShopBuy?FString::Printf(TEXT("购买「%s」"),*First)
         :Before.UndoCards.Num()==1?FString::Printf(TEXT("出售「%s」"),*First):FString::Printf(TEXT("出售 %d 张牌"),Before.UndoCards.Num());
     return LDTerms::UndoLapsed(What);
+}
+
+namespace
+{
+// The first number of a figure text and the words around it.
+struct FWorkshopFigure
+{
+    FString Before,After;
+    double Value=0.;
+    int32 Decimals=0;
+    bool bValid=false;
+};
+FWorkshopFigure WorkshopFigureOf(const FString& Text)
+{
+    FWorkshopFigure Out;
+    int32 Start=0;
+    while(Start<Text.Len()&&!FChar::IsDigit(Text[Start])){++Start;}
+    if(Start==Text.Len()){return Out;}
+    int32 End=Start,Point=INDEX_NONE;
+    for(;End<Text.Len();++End)
+    {
+        if(FChar::IsDigit(Text[End])){continue;}
+        if(Text[End]!=TEXT('.')||Point!=INDEX_NONE||End+1>=Text.Len()||!FChar::IsDigit(Text[End+1])){break;}
+        Point=End;
+    }
+    Out.Before=Text.Left(Start);Out.After=Text.Mid(End);Out.Value=FCString::Atod(*Text.Mid(Start,End-Start));
+    Out.Decimals=Point==INDEX_NONE?0:FMath::Min(2,End-Point-1);
+    Out.bValid=true;
+    return Out;
+}
+FString WorkshopFigureText(double Value,int32 Decimals)
+{
+    return Decimals<=0?FString::Printf(TEXT("%.0f"),Value):Decimals==1?FString::Printf(TEXT("%.1f"),Value):FString::Printf(TEXT("%.2f"),Value);
+}
+bool WorkshopFiguresMatch(const FWorkshopFigure& A,const FWorkshopFigure& B){return A.bValid&&B.bValid&&A.Before==B.Before&&A.After==B.After;}
+}
+FString LDWorkshop::RollFigure(const FString& From,const FString& To,float K)
+{
+    const FWorkshopFigure A=WorkshopFigureOf(From),B=WorkshopFigureOf(To);
+    if(K>=1.f||!WorkshopFiguresMatch(A,B)){return To;}
+    return B.Before+WorkshopFigureText(FMath::Lerp(A.Value,B.Value,double(FMath::Max(0.f,K))),FMath::Max(A.Decimals,B.Decimals))+B.After;
+}
+FString LDWorkshop::FigureDelta(const FString& From,const FString& To)
+{
+    const FWorkshopFigure A=WorkshopFigureOf(From),B=WorkshopFigureOf(To);
+    if(!WorkshopFiguresMatch(A,B)||FMath::IsNearlyEqual(A.Value,B.Value,1e-6)){return FString();}
+    FString Amount=WorkshopFigureText(FMath::Abs(B.Value-A.Value),FMath::Max(A.Decimals,B.Decimals));
+    if(Amount.Contains(TEXT("."))){while(Amount.EndsWith(TEXT("0"))){Amount.LeftChopInline(1);}Amount.RemoveFromEnd(TEXT("."));}
+    // A figure after a minus sign falls as its number grows.
+    const bool bRises=(B.Value>A.Value)!=(B.Before.EndsWith(TEXT("-"))||B.Before.EndsWith(TEXT("−")));
+    return (bRises?TEXT("+"):TEXT("−"))+Amount+(B.After.StartsWith(TEXT("%"))?TEXT("%"):TEXT(""));
 }

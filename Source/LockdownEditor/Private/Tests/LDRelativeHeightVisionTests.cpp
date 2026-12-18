@@ -479,3 +479,74 @@ bool FLDLazyCoverageParity::RunTest(const FString& Parameters)
     UEditorLoadingAndSavingUtils::NewBlankMap(false);
     return bGood;
 }
+
+// P1-D 坡道视线对称: the native walkable profile joins real stairs and floor pieces with a seam a single ray falls through,
+// while a 50 cm lip and a face steeper than the walkable floor still break it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWalkableSightProfile, "Lockdown.Rules.StaticScene.WalkableSightProfile",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDWalkableSightProfile::RunTest(const FString& Parameters)
+{
+    auto* World = UEditorLoadingAndSavingUtils::NewBlankMap(false);
+    ON_SCOPE_EXIT { UEditorLoadingAndSavingUtils::NewBlankMap(false); };
+    auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+    if (!TestNotNull(TEXT("Native cube collision fixture"), Cube)) { return false; }
+    const auto Place = [&](const FVector& At, const FVector& Scale)
+    {
+        auto* Actor = World->SpawnActor<AStaticMeshActor>();
+        auto* Part = Actor->GetStaticMeshComponent();
+        Part->SetStaticMesh(Cube); Part->SetCollisionProfileName(TEXT("BlockAll"));
+        Part->SetCollisionResponseToChannel(ECC_GameTraceChannel2, ECR_Ignore);
+        Actor->Tags.Add(LDDemoWorld::TerrainTag);
+        Actor->SetActorScale3D(Scale); Actor->SetActorLocation(At);
+        return Actor;
+    };
+    Place(FVector(0,0,-50), FVector(100,100,1));
+    // Eight 20 cm risers on 24 cm treads, shorter than the profile's sample spacing, then a landing.
+    constexpr double StairTread = 24, StairRiser = 20;
+    constexpr int32 StairSteps = 8;
+    const double StairEnd = StairSteps * StairTread + 200;
+    for (int32 StairStep = 1; StairStep <= StairSteps; ++StairStep)
+    {
+        Place(FVector((StairStep * StairTread + StairEnd) * .5, 0, StairStep * StairRiser * .5),
+            FVector((StairEnd - StairStep * StairTread) / 100., 8, StairStep * StairRiser / 100.));
+    }
+    // Two floor pieces 50 cm up with a 3 cm seam right under the middle sample of the line across them.
+    Place(FVector(-150.75, 1000, 25), FVector(2.985, 8, .5));
+    Place(FVector(150.75, 1000, 25), FVector(2.985, 8, .5));
+    // A 50 cm lip, as the Demo world's cliffs.
+    Place(FVector(150, -1000, 25), FVector(3, 8, .5));
+    // A 60 degree face up to a 104 cm landing.
+    const FVector SteepAlong(60, 0, 104);
+    const FQuat SteepRotation = FRotationMatrix::MakeFromXZ(SteepAlong, FVector::UpVector).ToQuat();
+    auto* SteepFace = Place(FVector(0, -2000, 52) - SteepRotation.GetAxisZ() * 50, FVector(SteepAlong.Size() / 100., 8, 1));
+    SteepFace->SetActorRotation(SteepRotation);
+    Place(FVector(180, -2000, 52), FVector(3, 8, 1.04));
+    FLDDemoWorldGeometry Geometry;
+    Geometry.LevelStepCm = {50,1}; Geometry.SightSampleHeightCm = {120,1};
+    auto& Surface = Geometry.Surfaces.AddDefaulted_GetRef(); Surface.Id = TEXT("test_floor");
+    Surface.MinCm.X = {-5000,1}; Surface.MinCm.Y = {-5000,1};
+    Surface.MaxCm.X = {5000,1}; Surface.MaxCm.Y = {5000,1};
+    FLDDemoVisionRangeParameters Range;
+    Range.NeutralHeightCm={35,1}; Range.FullHeightCm={120,1};
+    Range.UphillRadiusBp=7500; Range.DownhillRadiusBp=12500;
+    FString Error;
+    LDDemoWorld::FTerrain Terrain;
+    if (!TestTrue(TEXT("The profile scene's terrain builds: ") + Error, Terrain.Build(Geometry, Error))) { return false; }
+    Terrain.BindScene(*World, FBox(FVector(-5000,-5000,-100), FVector(5000,5000,1500)));
+    FLDSightGeometry Sight;
+    if (!TestTrue(TEXT("The profile scene binds: ") + Error,
+        Sight.Build(Geometry, {TEXT("walkable_sight"),1,1}, {1400,1}, Range, Error, World, &Terrain))) { return false; }
+    const FVector StairLow(-100, 0, 0), StairHigh(StairEnd - 100, 0, StairSteps * StairRiser);
+    TestTrue(TEXT("Stairs with treads shorter than the sample spacing join both ways"),
+        Sight.WalkableConnection(StairLow, StairHigh) && Sight.WalkableConnection(StairHigh, StairLow));
+    TestEqual(TEXT("Terrain sight up and down those stairs is mutual"), Sight.Trace(StairLow, StairHigh), Sight.Trace(StairHigh, StairLow));
+    TestTrue(TEXT("A seam between floor pieces does not break the connection"),
+        Sight.WalkableConnection(FVector(-200, 1000, 50), FVector(200, 1000, 50)));
+    TestTrue(TEXT("A 50 cm lip breaks the connection both ways"),
+        !Sight.WalkableConnection(FVector(-200, -1000, 0), FVector(200, -1000, 50))
+        && !Sight.WalkableConnection(FVector(200, -1000, 50), FVector(-200, -1000, 0)));
+    TestTrue(TEXT("A face steeper than the walkable floor breaks the connection both ways"),
+        !Sight.WalkableConnection(FVector(-150, -2000, 0), FVector(150, -2000, 104))
+        && !Sight.WalkableConnection(FVector(150, -2000, 104), FVector(-150, -2000, 0)));
+    return true;
+}

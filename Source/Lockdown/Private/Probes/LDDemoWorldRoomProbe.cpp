@@ -1,7 +1,9 @@
 #include "Probes/LDDemoEntryProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeSession.h"
 #include "Combat/LDCombatElements.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDHumanoidVisualComponent.h"
@@ -27,6 +29,10 @@
 #include "UI/LDChoicesPanel.h"
 #include "UI/LDHUD.h"
 #include "UI/LDDevTestPanel.h"
+#include "UI/LDWorkshop.h"
+#include "Framework/LDPracticeRoom.h"
+#include "Development/LDProgressionRules.h"
+#include "World/LDShowdownRingMarker.h"
 #include "UI/LDUIRoot.h"
 #include "UnrealClient.h"
 #include "Framework/LDPlayerController.h"
@@ -62,13 +68,7 @@ struct FRoomProbe
 };
 
 bool Save(const TSharedRef<FJsonObject>& Report, const FString& File)
-{
-    FString Json;
-    const FString Temporary = File + TEXT(".tmp");
-    return FJsonSerializer::Serialize(Report, TJsonWriterFactory<>::Create(&Json))
-        && FFileHelper::SaveStringToFile(Json, *Temporary, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-        && IFileManager::Get().Move(*File, *Temporary, true, true);
-}
+{ return LDProbeReport::Publish(Report, File); }
 
 struct FDeathParticleCounts
 {
@@ -175,7 +175,8 @@ struct FPlayerWornFxProbe
         UNiagaraComponent* Active = nullptr;
         for (auto* Fx : Components)
         {
-            if (!Fx->IsActive() || !Fx->GetAsset() || Fx->GetAsset()->GetPackage()->GetName() != Test.Asset) { continue; }
+            // A parked worn system (paused and hidden for reuse, ULDImpactFxSubsystem::RestLoop) is not worn.
+            if (!Fx->IsActive() || Fx->IsPaused() || !Fx->IsVisible() || !Fx->GetAsset() || Fx->GetAsset()->GetPackage()->GetName() != Test.Asset) { continue; }
             if (Active) { return Finish(false, FString(TEXT("Duplicate worn system ")) + Test.Asset); }
             Active = Fx;
         }
@@ -610,6 +611,14 @@ struct FPracticeRoomProbe
     double MonsterDeadline = 0., MonsterDeathAt = 0., MonsterArrivedAt = 0., NextMonsterOrder = 0.;
     bool bMonsterEngaged = false, bMonsterStruck = false, bMonsterAttackCue = false, bMonsterCastCue = false;
     bool bMonsterShotRequested = false, bMonstersChecked = false;
+    // P4-C: the 后街练功场 strip and its three toggles, driven through the strip's own buttons.
+    bool bTogglesChecked = false, bStripChecked = false, bBudgetChecked = false;
+    bool bSawDuelOn = false, bSawDuelOff = false, bSawReset = false, bSawStill = false, bSawFight = false;
+    int32 BudgetStep = 0;
+    double StripSince = 0.;
+    // Phase 4R 模拟持章冲圈 AI: the mode seen with its ring, the host's watch of a round, and the teardown seen.
+    bool bSawRunner = false, bSawRunnerOff = false, bRunnerWatched = false, bRunnerCarried = false;
+    double RunnerSince = 0., RunnerRingSince = 0., RunnerMovedCm = 0.;
 
     bool IsHost() const { return Role == TEXT("Host"); }
     bool IsCaster() const { return Role == TEXT("Client1"); }
@@ -661,6 +670,14 @@ struct FPracticeRoomProbe
         Humans.Sort();
         const int32 Local = Humans.IndexOfByKey(PC.OwnerState.ContenderId);
         if (Humans.Num() != 3 || Local == INDEX_NONE) { return End(false, TEXT("Concurrent VFX requires three distinct owners.")); }
+        // P4-C: the humans hurt one another only with 好友斗牛 PK on.
+        const ALDPracticeRoomState* Room = ALDPracticeRoomState::Find(World);
+        if (!Room || !Room->bDuel)
+        {
+            ELDGrowthReason Refusal;
+            if (IsHost() && CanSend(Now)) { PC.SubmitDevTest(ELDDevTestOp::SetPracticeDuel, 1, Refusal); }
+            return true;
+        }
         const FString Site = File(TEXT("VfxSite"));
         if (IsHost() && !FPaths::FileExists(Site))
         {
@@ -671,10 +688,8 @@ struct FPracticeRoomProbe
         }
         if (!Exists(Role + TEXT("-VfxPositioned")))
         {
-            FString Text;
-            TSharedPtr<FJsonObject> Note;
-            if (!FFileHelper::LoadFileToString(Text, *Site) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Note))
-            { return true; }
+            const TSharedPtr<FJsonObject> Note = LDProbeReport::Load(Site);
+            if (!Note) { return true; }
             FVector Centre;
             FString Foot;
             if (!Note->TryGetStringField(TEXT("foot"), Foot) || !Centre.InitFromString(Foot))
@@ -791,6 +806,205 @@ struct FPracticeRoomProbe
                 Mark(TEXT("ConcurrentVfx"));
             }
         }
+        return true;
+    }
+    // Phase 4R (every role): this role's painted ring of 模拟持章冲圈 AI is the final's delivery radius (TURF.DeliveryRadiusCm)
+    // at the replicated centre and its runner one of the room's AI seats; the host also checks the route band and that the
+    // runner is a registered dummy seat. False only once End reported a failure.
+    bool CheckRunnerRing(ALDPlayerController& PC, const ALDPracticeRoomState& Room, const ALDShowdownRingMarker& Painted)
+    {
+        TSharedPtr<const FLDDemoContentSnapshot> Approved;
+        FString Refusal;
+        if (!LDDemoEntry::LoadRuntimeContent(Approved, Refusal) || !Approved)
+        { return End(false, Refusal.IsEmpty() ? FString(TEXT("No approved content for the emblem runner check.")) : Refusal); }
+        const FLDDemoRational& Radius = Approved->Get().Parameters.TurfDeliveryRadiusCm;
+        const double ApprovedCm = Radius.ToDouble();
+        const auto* GS = PC.GetWorld()->GetGameState<ALDGameState>();
+        const bool bAI = GS && GS->DemoLobby.Members.ContainsByPredicate([&Room](const FLDLobbyMember& M)
+            { return M.ContenderId == Room.Runner && M.Kind == ELDContenderKind::OpponentAI; });
+        Report->SetNumberField(TEXT("practice_runner_ring_cm"), Painted.GetSafeRadius());
+        Report->SetNumberField(TEXT("practice_runner_ring_data_cm"), ApprovedCm);
+        Report->SetBoolField(TEXT("practice_runner_ai"), bAI);
+        if (!(ApprovedCm > 0.) || !FMath::IsNearlyEqual(Painted.GetSafeRadius(), ApprovedCm, .5)
+            || !FMath::IsNearlyEqual(double(Room.RingRadiusCm), ApprovedCm, .5) || !Painted.GetCentre().Equals(Room.RingCentreCm, 1.) || !bAI)
+        {
+            return End(false, FString::Printf(TEXT("The emblem runner's ring is %.1f cm (approved %.1f cm) or its runner is no AI seat."),
+                Painted.GetSafeRadius(), ApprovedCm));
+        }
+        if (IsHost())
+        {
+            const auto* Mode = PC.GetWorld()->GetAuthGameMode<ALDVFXTestGameMode>();
+            const FVector RouteStart = Mode ? Mode->GetRunnerLoop().GetStart() : FVector::ZeroVector;
+            Report->SetNumberField(TEXT("practice_runner_span_cm"), FVector::Dist2D(RouteStart, Room.RingCentreCm));
+            if (!Mode || !Mode->IsDummy(Room.Runner) || !Mode->GetRunnerLoop().IsActive()
+                || !LDPracticeRoom::IsRunnerSpan(RouteStart, Room.RingCentreCm))
+            { return End(false, TEXT("The emblem runner is not a registered dummy seat, or its ring lies outside the route band.")); }
+        }
+        return true;
+    }
+    // Phase 4R (host): watches 模拟持章冲圈 AI for at most 30 s, until the runner carried its badge and a round finished
+    // (delivered, interrupted, killed or expired). False only once End reported a failure; bRunnerWatched when done.
+    bool WatchRunner(ALDPlayerController& PC, const ALDPracticeRoomState& Room, double Now)
+    {
+        if (RunnerSince == 0.) { RunnerSince = Now; }
+        const auto* Mode = PC.GetWorld()->GetAuthGameMode<ALDVFXTestGameMode>();
+        if (!Mode || !Mode->GetRunnerLoop().IsActive()) { return End(false, TEXT("The emblem runner's loop is not running.")); }
+        FLDCombatBodyRef RunnerBody;
+        FVector RunnerFoot = FVector::ZeroVector;
+        if (Mode->ReadLivingBody(Room.Runner, RunnerBody, RunnerFoot))
+        { RunnerMovedCm = FMath::Max(RunnerMovedCm, FVector::Dist2D(RunnerFoot, Mode->GetRunnerLoop().GetStart())); }
+        bRunnerCarried |= Room.RunnerPhase == ELDPracticeRunnerPhase::Run || Room.RunnerPhase == ELDPracticeRunnerPhase::Read
+            || Room.RunnerDeliveries > 0 || Room.RunnerOutcome == ELDPracticeRunnerOutcome::Interrupted;
+        if (!(bRunnerCarried && Room.RunnerFinished > 0) && Now - RunnerSince < 30.) { return true; }
+        const TCHAR* Outcome = Room.RunnerOutcome == ELDPracticeRunnerOutcome::Delivered ? TEXT("delivered")
+            : Room.RunnerOutcome == ELDPracticeRunnerOutcome::Interrupted ? TEXT("interrupted")
+            : Room.RunnerOutcome == ELDPracticeRunnerOutcome::Killed ? TEXT("killed")
+            : Room.RunnerOutcome == ELDPracticeRunnerOutcome::Expired ? TEXT("expired") : TEXT("none");
+        Report->SetBoolField(TEXT("practice_runner_carried"), bRunnerCarried);
+        Report->SetNumberField(TEXT("practice_runner_rounds"), Room.RunnerFinished);
+        Report->SetNumberField(TEXT("practice_runner_deliveries"), Room.RunnerDeliveries);
+        Report->SetNumberField(TEXT("practice_runner_moved_cm"), RunnerMovedCm);
+        Report->SetStringField(TEXT("practice_runner_outcome"), Outcome);
+        if (!bRunnerCarried) { return End(false, TEXT("The emblem runner never picked up its badge.")); }
+        bRunnerWatched = true;
+        return true;
+    }
+    // Phase 4R (Client2): after L16 -> L8 the contender stands at exactly L8: the level, its threshold XP and exactly the
+    // points L8 earns, all unspent (the rebuild refunded every allocation). False only once End reported a failure.
+    bool CheckDowngrade(const FLDProgressionView& Own)
+    {
+        TSharedPtr<const FLDDemoContentSnapshot> Approved;
+        FString Refusal;
+        if (!LDDemoEntry::LoadRuntimeContent(Approved, Refusal) || !Approved)
+        { return End(false, Refusal.IsEmpty() ? FString(TEXT("No approved content for the downgrade check.")) : Refusal); }
+        int64 Earned = 0;
+        const bool bEarned = LDProgression::EarnedPoints(Approved->Get(), Own.Level, Own.CumulativeXP, Earned) == ELDGrowthReason::None;
+        const bool bExactXP = Own.CumulativeXP == Own.LevelThresholdXP;
+        Report->SetNumberField(TEXT("practice_budget_downgrade_level"), Own.Level);
+        Report->SetBoolField(TEXT("practice_budget_downgrade_exact_xp"), bExactXP);
+        Report->SetNumberField(TEXT("practice_budget_downgrade_points"), double(Own.UnspentPoints));
+        Report->SetNumberField(TEXT("practice_budget_downgrade_points_expected"), bEarned ? double(Earned) : -1.);
+        if (Own.Level != LDPracticeRoom::BudgetLevels[0] || !bExactXP || !bEarned || Own.UnspentPoints != Earned || Own.ShopSpentPoints != 0)
+        {
+            return End(false, FString::Printf(TEXT("L16 -> L8 left level %u, %lld XP (threshold %lld), %lld unspent points (L8 earns %lld)."),
+                uint32(Own.Level), Own.CumulativeXP, Own.LevelThresholdXP, Own.UnspentPoints, Earned));
+        }
+        return true;
+    }
+    // P4-C (every role): the strip shows its three toggles (the room ones for the host only); Client2 runs its 连招 cycle
+    // (L8 → 无限连招 → L8 → L16 → L8: the real level, then unlimited, then real cooldowns again, then up to L16 and, Phase 4R,
+    // back down to exactly L8); the host turns 好友斗牛 on and off, resets the block once and switches the sparring to 木桩, back
+    // to 野怪反击, to 模拟持章冲圈 AI (Phase 4R: a round watched) and back to 野怪反击, and every role sees each room state replicate.
+    // False only once End reported a failure; bTogglesChecked when this role is done.
+    bool CheckToggles(ALDPlayerController& PC, double Now)
+    {
+        ULDDevTestPanel* Panel = PC.HUDUI ? PC.HUDUI->DevTestPanel.Get() : nullptr;
+        if (!Panel) { return End(false, TEXT("The practice field has no strip panel.")); }
+        const auto Button = [Panel](const TCHAR* Name) { return Cast<ULDCommandButton>(Panel->GetWidgetFromName(Name)); };
+        const ALDPracticeRoomState* Room = ALDPracticeRoomState::Find(PC.GetWorld());
+        if (!bStripChecked)
+        {
+            if (StripSince == 0.) { StripSince = Now; }
+            UWidget* Strip = Panel->GetWidgetFromName(TEXT("PracticeStrip"));
+            ULDWorkshop* Page = PC.HUDUI->Workshop.Get();
+            if (Page && Page->IsOpen() && CanSend(Now)) { PC.HUDUI->ToggleWorkshop(); }
+            if (!Strip || !Strip->IsVisible() || !Room)
+            {
+                if (Now - StripSince > 20.) { return End(false, TEXT("The practice strip never showed.")); }
+                return true;
+            }
+            for (const TCHAR* Name : {TEXT("PracticeBudget0"), TEXT("PracticeBudget1"), TEXT("PracticeBudget2"), TEXT("PracticeSparring0"),
+                TEXT("PracticeSparring1"), TEXT("PracticeSparring2"), TEXT("PracticeReset"), TEXT("PracticeDuel")})
+            {
+                if (!Button(Name)) { return End(false, FString::Printf(TEXT("The practice strip lacks %s."), Name)); }
+            }
+            // Phase 4R: 模拟持章冲圈 AI is offered like the other room toggles, to the host only.
+            if (Button(TEXT("PracticeReset"))->GetIsEnabled() != IsHost() || Button(TEXT("PracticeDuel"))->GetIsEnabled() != IsHost()
+                || Button(TEXT("PracticeSparring2"))->GetIsEnabled() != IsHost() || !Button(TEXT("PracticeBudget1"))->GetIsEnabled())
+            { return End(false, TEXT("The practice strip's room toggles (the emblem runner included) are not host-only.")); }
+            if (Room->Sparring != ELDPracticeSparring::MonstersFightBack || Room->bDuel || Room->RunnerPhase != ELDPracticeRunnerPhase::Off)
+            { return End(false, TEXT("The practice room did not start with monsters fighting back, the duel off and no emblem runner.")); }
+            bStripChecked = true;
+            Report->SetBoolField(TEXT("practice_strip"), true);
+            Mark(TEXT("Strip"));
+        }
+        if (!All(TEXT("Strip")) || !Room) { return true; }
+        // Every role watches the room state replicate in order.
+        bSawDuelOn |= Room->bDuel;
+        bSawDuelOff |= bSawDuelOn && !Room->bDuel;
+        bSawReset |= Room->ResetSerial > 0;
+        bSawStill |= Room->Sparring == ELDPracticeSparring::Dummies;
+        bSawFight |= bSawStill && Room->Sparring == ELDPracticeSparring::MonstersFightBack;
+        if (bSawDuelOn) { Mark(TEXT("DuelOn")); }
+        if (bSawStill) { Mark(TEXT("Still")); }
+        // Phase 4R: every role sees 模拟持章冲圈 AI with its ring painted locally, then its teardown (no ring, no badge).
+        const ALDShowdownRingMarker* RunnerRing = Room->GetRingMarker();
+        if (!bSawRunner && bSawFight && Room->Sparring == ELDPracticeSparring::EmblemRunner)
+        {
+            if (RunnerRingSince == 0.) { RunnerRingSince = Now; }
+            if (Room->Runner.IsValid() && RunnerRing && RunnerRing->GetGeneration() == Room->RunnerSerial)
+            {
+                if (!CheckRunnerRing(PC, *Room, *RunnerRing)) { return false; }
+                bSawRunner = true;
+                Mark(TEXT("Runner"));
+            }
+            else if (Now - RunnerRingSince > 20.) { return End(false, TEXT("The emblem runner's ring was never painted.")); }
+        }
+        if (bSawRunner && !bSawRunnerOff && Room->Sparring == ELDPracticeSparring::MonstersFightBack
+            && Room->RunnerPhase == ELDPracticeRunnerPhase::Off && !Room->bBadgeShown && !RunnerRing)
+        {
+            bSawRunnerOff = true;
+            Report->SetBoolField(TEXT("practice_runner_teardown"), true);
+        }
+        if (IsHost())
+        {
+            if (!bSawDuelOn) { if (CanSend(Now)) { Button(TEXT("PracticeDuel"))->OnClicked.Broadcast(); } return true; }
+            if (!All(TEXT("DuelOn"))) { return true; }
+            if (!bSawDuelOff) { if (CanSend(Now)) { Button(TEXT("PracticeDuel"))->OnClicked.Broadcast(); } return true; }
+            if (!bSawReset) { if (CanSend(Now)) { Button(TEXT("PracticeReset"))->OnClicked.Broadcast(); } return true; }
+            if (!bSawStill) { if (CanSend(Now)) { Button(TEXT("PracticeSparring0"))->OnClicked.Broadcast(); } return true; }
+            if (!All(TEXT("Still"))) { return true; }
+            if (!bSawFight) { if (CanSend(Now)) { Button(TEXT("PracticeSparring1"))->OnClicked.Broadcast(); } return true; }
+            if (!bSawRunner)
+            {
+                if (Room->Sparring != ELDPracticeSparring::EmblemRunner && CanSend(Now)) { Button(TEXT("PracticeSparring2"))->OnClicked.Broadcast(); }
+                return true;
+            }
+            if (!All(TEXT("Runner"))) { return true; }
+            if (!bRunnerWatched)
+            {
+                if (!WatchRunner(PC, *Room, Now)) { return false; }
+                if (!bRunnerWatched) { return true; }
+            }
+            if (!bSawRunnerOff)
+            {
+                if (Room->Sparring == ELDPracticeSparring::EmblemRunner && CanSend(Now)) { Button(TEXT("PracticeSparring1"))->OnClicked.Broadcast(); }
+                return true;
+            }
+        }
+        if (Role == TEXT("Client2") && !bBudgetChecked)
+        {
+            const FLDProgressionView* Own = PC.ReadOwnProgression();
+            if (!Own) { return true; }
+            const bool bUnlimited = PC.CombatView.bUnlimitedSkills;
+            const int64 CheckLevel = LDPracticeRoom::BudgetLevels[0], TopLevel = LDPracticeRoom::BudgetLevels[1];
+            const TCHAR* Next = BudgetStep == 1 ? TEXT("PracticeBudget0") : BudgetStep == 3 ? TEXT("PracticeBudget2") : TEXT("PracticeBudget1");
+            const bool bDone = BudgetStep == 1 ? bUnlimited
+                : BudgetStep == 3 ? !bUnlimited && Own->Level >= TopLevel
+                : BudgetStep == 4 ? !bUnlimited && Own->Level == CheckLevel
+                : !bUnlimited && Own->Level >= CheckLevel;
+            if (!bDone) { if (CanSend(Now)) { Button(Next)->OnClicked.Broadcast(); } return true; }
+            if (BudgetStep == 0) { Report->SetNumberField(TEXT("practice_budget_level"), Own->Level); }
+            if (BudgetStep == 3) { Report->SetNumberField(TEXT("practice_budget_peak_level"), Own->Level); }
+            if (BudgetStep == 4 && !CheckDowngrade(*Own)) { return false; }
+            if (++BudgetStep < 5) { return true; }
+            bBudgetChecked = true;
+        }
+        if (!bSawDuelOff || !bSawReset || !bSawFight || !bSawRunnerOff) { return true; }
+        Report->SetBoolField(TEXT("practice_toggles"), true);
+        Report->SetNumberField(TEXT("practice_reset_serial"), Room->ResetSerial);
+        bTogglesChecked = true;
+        Mark(TEXT("Toggles"));
         return true;
     }
     bool CheckOrdinaryMenu(ALDPlayerController& PC, const FLDLobbyView& Lobby)
@@ -1131,6 +1345,12 @@ struct FPracticeRoomProbe
         }
         if (bFieldChecked) { Mark(TEXT("FieldChecked")); }
         if (!All(TEXT("FieldChecked"))) { return true; }
+        if (!bTogglesChecked)
+        {
+            if (!CheckToggles(*PC, Now)) { return false; }
+            if (!bTogglesChecked) { return true; }
+        }
+        if (!All(TEXT("Toggles"))) { return true; }
         if (FParse::Param(FCommandLine::Get(), TEXT("LDPracticeConcurrentVfx")))
         {
             if (!CheckConcurrentVfx(*PC, Lobby, Now)) { return false; }
@@ -1179,10 +1399,7 @@ bool TickRoom(const TSharedRef<FRoomProbe>& Probe)
     bool Passed = !TimedOut;
     const auto Check = [&](bool Value, const TCHAR* Name)
     {
-        auto Row = MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("name"), Name);
-        Row->SetBoolField(TEXT("passed"), Value);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
+        LDProbeReport::AddCheck(Checks, Name, Value);
         Passed &= Value;
     };
     Check(!TimedOut, TEXT("Normal owned connection and world reached readiness before the deadline"));
@@ -1269,7 +1486,7 @@ void LDDemoTests::StartWorldRoomProbe(ALDPlayerController& Controller)
         if (!bWorn && !ALDVFXTestGameMode::IsTestWorld(Controller.GetWorld())) { return; }
         FString Output;
         if (!FParse::Value(FCommandLine::Get(), bWorn ? TEXT("LDPlayerWornVfxOutput=") : TEXT("LDPracticeHitVfxOutput="), Output)
-            || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Output), FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts")))
+            || !LDProbeReport::IsUnderArtifacts(Output)
             || !IFileManager::Get().MakeDirectory(*Output, true))
         {
             UE_LOG(LogLDTest, Error, TEXT("The player VFX probe requires a project Artifacts output directory."));
@@ -1297,18 +1514,7 @@ void LDDemoTests::StartWorldRoomProbe(ALDPlayerController& Controller)
         || UWorld::RemovePIEPrefix(Controller.GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap) { return; }
     auto Probe = MakeShared<FRoomProbe>();
     int32 Timeout = 120;
-    FParse::Value(FCommandLine::Get(), TEXT("LDDemoWorldRoomTimeout="), Timeout);
-    if (!FParse::Value(FCommandLine::Get(), TEXT("LDDemoWorldRoomOutput="), Probe->Output)
-        || !FParse::Value(FCommandLine::Get(), TEXT("LDDemoWorldRoomRole="), Probe->Role)
-        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1") && Probe->Role != TEXT("Client2"))
-        || Timeout < 30 || Timeout > 300
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
-    {
-        UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_ROOM_PROBE Invalid isolated test arguments."));
-        FPlatformMisc::RequestExitWithStatus(false, 2);
-        return;
-    }
+    if (!LDProbeSession::ReadArguments(TEXT("LDDemoWorldRoom"), TEXT("LD_DEMO_ROOM_PROBE"), Probe->Output, Probe->Role, Timeout, 30, 300)) { return; }
     if (bPractice)
     {
         static bool bStarted = false;

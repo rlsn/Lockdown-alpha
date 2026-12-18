@@ -1,8 +1,10 @@
 #include "Character/LDCharacter.h"
 #include "Core/LDLog.h"
+#include "Character/LDCameraMotion.h"
 #include "Character/LDCameraSettings.h"
 #include "Character/LDCharacterMovementComponent.h"
 #include "Character/LDHitFeel.h"
+#include "Character/LDCastLook.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDImpactFx.h"
 #include "Audio/LDAudioFeel.h"
@@ -14,11 +16,13 @@
 #include "Components/CapsuleComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "Framework/LDPlayerController.h"
+#include "Vision/LDWorldViewRelay.h"
 #include "Framework/LDGameState.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDControlSettings.h"
 #include "Framework/LDDemoEntry.h"
 #include "Combat/LDCombatCues.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDMomentum.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
@@ -215,6 +219,16 @@ void ALDCharacter::Tick(float Delta)
     }
     bShownPredicted=bPredicted;
     Body->SetElementStates(Statuses);
+    // Phase 2E card looks on the own body: the observer's own flags of the current frame (this match and life).
+    uint8 OwnAuras=0;
+    if (const ALDWorldViewRelay* Relay=bCurrentView ? PC->LocalView() : nullptr)
+    {
+        const FLDObservedFrameRead Read=Relay->ReadObservedFrame();
+        if (Read.Frame && Read.Status==ELDObservedViewStatus::Current && Read.Frame->MatchGeneration==PC->OwnerState.Match
+            && Read.Frame->ObserverLife==PC->OwnerState.Life) { OwnAuras=Read.Frame->OwnProtoFlags; }
+    }
+    Body->SetCardAuras(OwnAuras);
+    Body->SetControlImmune(LDObservation::HoldsControlImmunity(OwnAuras));
     if (const FLDProgressionView* Progression=PC->ReadOwnProgression(); Progression && Progression->bValid) { Body->SetLevel(Progression->Level); }
     Body->SetGrowPct(PC->CombatView.Life==PC->OwnerState.Life ? PC->CombatView.GrowPct : 0);
     // The shown cast's public look, composed from the own build the way Combat publishes it to observers (LDCastLook): the
@@ -232,7 +246,7 @@ void ALDCharacter::Tick(float Delta)
                 { return Each.DefinitionId==Facts.CastDefinitionId; });
             TOptional<double> FlightRangeCm;
             if (Entry && Entry->RangeCm>0) { FlightRangeCm=double(Entry->RangeCm); }
-            OwnCast=LDHUD::OwnCastView(Content->Get(),*Own,Facts.CastDefinitionId,LDHUD::CardStatsOf(Own->Level,View.Attributes,&Content->Get().Parameters),FlightRangeCm);
+            OwnCast=LDHUD::OwnCastView(Content->Get(),*Own,Facts.CastDefinitionId,LDHUD::CardStatsOf(Own->Level,View.Attributes,&Content->Get().Parameters),FlightRangeCm,Entry);
         }
     }
     Body->SetCast(OwnCast);
@@ -247,10 +261,14 @@ void ALDCharacter::Tick(float Delta)
     }
     Body->SetComboStep(ComboStep);
     Body->SetOwnBody(true);
+    bool bHeavyHit=false;
+    const int64 NowVitalsP2=View.HPP2+View.ShieldP2;
     if (bCurrentView && View.Cues.LastHitAtMs>0 && NowMs>=View.Cues.LastHitAtMs)
     {
         const bool bFresh=Body->SetHitReaction(float(NowMs-View.Cues.LastHitAtMs)/1000.f,
             static_cast<ELDObservedHitLook>(View.Cues.LastHitLook),View.Cues.LastHitFlags,View.Cues.LastHitId,View.Cues.LastHitAtMs);
+        bHeavyHit=bFresh && NowMs-View.Cues.LastHitAtMs<LDHitFeel::FreshMs
+            && LDCameraMotion::IsHeavyHit(View.Cues.LastHitFlags,VitalsLife==View.Life ? VitalsP2-NowVitalsP2 : 0,View.MaxHPP2);
         // Taking a hit tints the screen edge faintly red; a stronger flash of the own hit still playing wins.
         ULDImpactFxSubsystem* Hurt=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
         FLinearColor Playing;
@@ -266,8 +284,11 @@ void ALDCharacter::Tick(float Delta)
     if (bCurrentView && View.Cues.LastEventCue!=0 && View.Cues.LastEventCueAtMs>0 && NowMs>=View.Cues.LastEventCueAtMs)
     { Body->SetBodyEvent(View.Cues.LastEventCue,float(NowMs-View.Cues.LastEventCueAtMs)/1000.f,double(View.Cues.LastEventCueAtMs)/1000.0); }
     // The own hit confirmation (LDHitFeel): each fresh receipt of a hit this body landed holds its striking pose, flares
-    // its hand and kicks its camera along its facing. Hits it takes never move this camera or its pose.
+    // its hand and kicks its camera along its facing; a kill pushes the camera in instead. A heavy hit it takes nudges the
+    // camera away from a striker it sees (StepHitNudge); no other hit it takes moves this camera.
     const bool bReduced=PC->Controls && PC->Controls->bReduceCombatEffects;
+    if (bCurrentView) { VitalsP2=NowVitalsP2; VitalsLife=View.Life; }
+    StepHitNudge(*PC,bHeavyHit,bReduced,Delta);
     if (bCurrentView)
     {
         if (LDHitFeel::TakeFreshReceipt(RecoveryPackAtMs, View.Cues.LastRecoveryPackAtMs, NowMs))
@@ -280,21 +301,72 @@ void ALDCharacter::Tick(float Delta)
         }
         if (LDHitFeel::TakeFreshReceipt(ConfirmedAtMs,View.Cues.LastDealtAtMs,NowMs))
         {
-            const LDHitFeel::FConfirm Confirm=LDHitFeel::ConfirmOf(LDHitFeel::Read(),View.Cues.LastDealtFlags);
+            const LDHitFeel::FConfirm Confirm=LDHitFeel::ConfirmOf(LDHitFeel::Read(),View.Cues.LastDealtFlags,View.Cues.bLastDealtSupersonic);
             // The server time only judges the receipt; the layers start now, together with the confirmation sounds.
             Body->SetConfirm(0.f,Confirm.StopSeconds,Confirm.SparkScale);
             KickAge=0.f;
             KickCm=Confirm.KickCm*(bReduced ? .45f : 1.f);
+            if (Confirm.PushShare>0.f)
+            {
+                PushAge=0.f;
+                PushShare=Confirm.PushShare*(bReduced ? .45f : 1.f);
+            }
             // A kill, critical hit or broken shield flashes the screen edge and fringes the lens (off when reduced).
             if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr)
             { Impacts->FlashScreen(LDHitVfx::ScreenFlashOf(View.Cues.LastDealtFlags,bReduced)); }
             LDAudioFeel::Confirm(*this,View.Cues.LastDealtFlags,Feel.ConfirmVolume);
         }
+        // The 王牌·E unlock rite: the gold wave and racked bolt as R2 opens E, the recoil and low boom of its first release.
+        if (const FLDProgressionView* RiteView=PC->ReadOwnProgression(); RiteView && RiteView->bValid)
+        {
+            bool bAceRelease=false;
+            if (AceRite.bArmed && Facts.ReleasedAtMs>AceRite.SeenReleaseAtMs && !Facts.bReleasedBasic && !Facts.CastDefinitionId.IsNone())
+            {
+                TSharedPtr<const FLDDemoContentSnapshot> RiteContent;
+                FString RiteError;
+                bAceRelease=LDDemoEntry::LoadRuntimeContent(RiteContent,RiteError) && RiteContent.IsValid()
+                    && LDCombatSourceRules::SlotOf(RiteContent->Get(),Facts.CastDefinitionId)==FLDDemoSlotParameters::AceSlot;
+            }
+            const LDHitFeel::EAceRiteStep Rite=LDHitFeel::AdvanceAceRite(AceRite,RiteView->Generation,RiteView->Actives.Num(),
+                Facts.ReleasedAtMs,bAceRelease);
+            if (Rite==LDHitFeel::EAceRiteStep::Unlocked)
+            {
+                if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr)
+                {
+                    const FVector Foot=PresentedLocation()-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::LevelUp,Impacts->FloorUnder(Foot));
+                }
+                LDAudioFeel::AceRite(*this,false,PresentedLocation());
+            }
+            else if (Rite==LDHitFeel::EAceRiteStep::FirstShot)
+            {
+                KickAge=0.f;
+                KickCm=LDHitFeel::AceRecoilKickCm*(bReduced ? .45f : 1.f);
+                LDAudioFeel::AceRite(*this,true,PresentedLocation());
+            }
+            // 二阶形态跃迁 (Phase 2E): the first evolved release of each skill this match bursts the gold wave with a raised fanfare.
+            const bool bEvolvedRelease=!Facts.bReleasedBasic && !Facts.CastDefinitionId.IsNone()
+                && LDCastLook::IsCast(OwnCast) && LDCastLook::Marks(OwnCast,LDCastLook::Evolved);
+            if (LDHitFeel::AdvanceEvolveRite(EvolveRite,RiteView->Generation,Facts.ReleasedAtMs,
+                Facts.bReleasedBasic ? NAME_None : Facts.CastDefinitionId,bEvolvedRelease))
+            {
+                if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr)
+                {
+                    const FVector Foot=PresentedLocation()-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::LevelUp,Impacts->FloorUnder(Foot));
+                }
+                LDAudioFeel::EvolveRite(*this,PresentedLocation());
+            }
+        }
     }
     Body->Animate(GetVelocity(),Delta);
     KickAge+=Delta;
-    const float Kick=PC->Controls && PC->Controls->bCameraShake ? LDBodyMotion::KickOffset(KickAge,KickCm,LDHitFeel::Read().KickSeconds) : 0.f;
-    Camera->SetRelativeLocation(CameraArm->GetComponentRotation().UnrotateVector(GetActorForwardVector().GetSafeNormal2D()*Kick));
+    const bool bShake=PC->Controls && PC->Controls->bCameraShake;
+    // Aged here, read in CalcCamera; without the shake switch no knock moves the camera.
+    PushAge=bShake ? PushAge+Delta : LDCameraMotion::KillSeconds;
+    const float Kick=bShake ? LDBodyMotion::KickOffset(KickAge,KickCm,LDHitFeel::Read().KickSeconds) : 0.f;
+    const FVector Knock=bShake ? NudgeCm*LDCameraMotion::Nudge(NudgeAge) : FVector::ZeroVector;
+    Camera->SetRelativeLocation(CameraArm->GetComponentRotation().UnrotateVector(GetActorForwardVector().GetSafeNormal2D()*Kick+Knock));
     const ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
     const float Fringe=Impacts && !bReduced ? Impacts->ScreenFringe() : 0.f;
     // The play camera owns lens fringe and grain: a level post-process volume (L_Demo's PostProcessVolume_4 sets fringe 30
@@ -303,6 +375,34 @@ void ALDCharacter::Tick(float Delta)
     Camera->PostProcessSettings.SceneFringeIntensity=Fringe;
     Camera->PostProcessSettings.bOverride_FilmGrainIntensity=true;
     Camera->PostProcessSettings.FilmGrainIntensity=0.f;
+}
+
+void ALDCharacter::StepHitNudge(const ALDPlayerController& PC, bool bHeavy, bool bReduced, float Delta)
+{
+    NudgeAge+=Delta;
+    const double Now=FPlatformTime::Seconds();
+    // The notice of who struck and the own view of the loss travel apart; a moment is enough for both.
+    constexpr double WaitSeconds=.1,BlowSeconds=.5;
+    if (bHeavy) { NudgeWaitUntil=Now+WaitSeconds; }
+    if (NudgeWaitUntil<0.) { return; }
+    FVector Along=FVector::ZeroVector;
+    double Newest=Now-BlowSeconds;
+    if (const ALDWorldViewRelay* Relay=PC.LocalView())
+    {
+        // Only blows of units this player sees ever arrive here.
+        for (const ALDWorldViewRelay::FIncomingBlow& Blow : Relay->ReadIncomingBlows())
+        {
+            if (Blow.AtSeconds<=Newest) { continue; }
+            Newest=Blow.AtSeconds;
+            Along=LDCameraMotion::BlowDirection(Blow.FromCm,PresentedLocation());
+        }
+    }
+    if (Along.IsNearlyZero() && Now<NudgeWaitUntil) { return; }
+    // A blow out of the dark: always straight back, so the camera never points at an unseen striker.
+    if (Along.IsNearlyZero()) { Along=-GetActorForwardVector().GetSafeNormal2D(); }
+    NudgeWaitUntil=-1.;
+    NudgeAge=0.f;
+    NudgeCm=Along*LDCameraMotion::NudgeCm*(bReduced ? .45f : 1.f);
 }
 
 bool ALDCharacter::PresentationOwnerView(const FLDCombatOwnerView& View, const FLDOwnerState& Owner, bool bHasClock)
@@ -339,7 +439,10 @@ void ALDCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     Camera->GetCameraView(DeltaTime,OutResult);
     // The fixed, collision-free arm's tick may precede movement. Evaluate its pose at camera time, not last tick.
     FVector Origin=CameraArm->GetComponentLocation();
-    float ArmLength=CameraArm->TargetArmLength;
+    // The saved zoom stays in TargetArmLength; the kill's push-in and the delivery's step back only scale what is shown.
+    float ArmLength=CameraArm->TargetArmLength*LDCameraMotion::KillArmFactor(PushAge,PushShare);
+    const auto* PC=Cast<ALDPlayerController>(GetController());
+    if (PC && PC->Navigation) { ArmLength*=PC->Navigation->DeliveryArm(); }
     const FTransform Pose=DefaultArmCameraPose(Origin,ArmLength);
     OutResult.Location=Pose.TransformPosition(Camera->GetRelativeLocation());
     OutResult.Rotation=Pose.Rotator();

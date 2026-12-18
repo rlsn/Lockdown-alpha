@@ -16,6 +16,8 @@
 // roster/content labels, never a canonical actor or another player's owner state.
 // Player-visible Chinese follows APP_SPEC 1.2; identifiers, enums and content keys keep their technical names.
 class FLDDemoContentSnapshot;
+class ULDMapRegistry;
+struct FCollisionShape;
 struct FLDAttributeProjection;
 struct FLDProjectedAttributes;
 struct FLDDemoContentDefinitions;
@@ -103,6 +105,9 @@ namespace LDHUD
         // The attack speed before its cap (attacks/s x 10000), which 千斤重锤 and 先出手 convert, as Combat reads it from the
         // contributions; 0 falls back to AttackSpeedP2.
         int64 AttackSpeedUncappedP2=0;
+        bool bHeavyMalletInstalled=false;
+        // P1-E: 先出手 sits on the body too (千斤重锤's hover then folds its conversion by CARDS.MalletHandsShare).
+        bool bHandsFirstInstalled=false;
         TOptional<int64> CurrentShieldP2;
         // Max HP above the character's own base and level growth: what damage coefficients read.
         int64 BonusMaxHPP2=0;
@@ -116,8 +121,13 @@ namespace LDHUD
         bool bShowScalingFormula=false;
         // A learned skill's current card damage factor (10000 = none), applied to its damage numbers.
         int64 DamageFactorBp=10000;
+        // The owner's projected points of each stat (LDMilestones::FStatPoints order; LDHUD::SetStatPoints), which the blank's
+        // five-stat scale reads; all zero when unknown.
+        int32 StatPoints[5]={};
         bool operator==(const FCardStats& Other) const=default;
     };
+    // Fills Stats.StatPoints with the owner's projected points (LDHUD::OwnMilestonePoints).
+    LOCKDOWN_API void SetStatPoints(FCardStats& Stats,const FLDProgressionView& Progression,const FLDDemoContentDefinitions& Content);
     // Whether two owner projections hold the same values, for presenters that rebuild their view only on a change.
     LOCKDOWN_API bool SameProgression(const FLDProgressionView& A,const FLDProgressionView& B);
     LOCKDOWN_API bool SameAttributes(const TArray<FLDCombatAttributeRowView>& A,const TArray<FLDCombatAttributeRowView>& B);
@@ -126,9 +136,11 @@ namespace LDHUD
     LOCKDOWN_API FCardStats CardStatsOf(uint8 Level,const TArray<FLDCombatAttributeRowView>& Attributes,
         const FLDDemoContentParameters* Tuning=nullptr);
     // CARDS.SkillScale* (bBasic false: a card on a skill) or CARDS.BasicScale* (bBasic true: on the body) as a hover line
-    // with its current value and formula; empty when the card's stat adds nothing.
+    // with its current value and, with bExpandFormula, its formula; empty when the card's stat adds nothing.
     LOCKDOWN_API FString CardScaleLine(const FLDDemoContentParameters& Tuning,const FLDDemoCardDefinition& Card,const FCardStats& Stats,
-        bool bBasic);
+        bool bBasic,bool bExpandFormula=false);
+    // What raises a number, after it: " [↑最大生命·抗性]", each attribute once; empty for none.
+    LOCKDOWN_API FString ScaleTag(const TArray<FString>& Names);
     struct FCardText
     {
         FString Rich;
@@ -140,7 +152,7 @@ namespace LDHUD
         // Each placeholder's value, in template order ("?" when it reads nothing).
         TArray<FString> Values;
     };
-    // Renders an active's card template (LDDemoCardText) against its value set grown for Stats.Level (G(L)). The glossary
+    // Renders a card template against its generically grown effects. ActiveCard handles delivery growth. The glossary
     // keywords (LDTerms::CardKeywords) are wrapped in <b>…</> in Rich.
     LOCKDOWN_API FCardText CardText(const FString& Template,const FLDDemoAbilityValues& Values,const FCardStats& Stats,
         int64 GrowthPerLevelBp);
@@ -211,10 +223,10 @@ namespace LDHUD
         bool bMax=false;
     };
     // Thresholds are cumulative XP from the approved progression; the cap shows MAX instead of an eleventh level. At the cap
-    // XP still buys GROWTH.MaxLevelPoints per full MaxLevelPointsXP past the top threshold: with both given, the bar is the
-    // progress to the next of those points.
+    // XP still buys GROWTH.MaxLevelPoints per overflow step past the top threshold (the Phase 2D ladder: MaxLevelPointsXp,
+    // then MaxLevelPointsXpStep more for each next step): with both given, the bar is the progress to the next grant.
     LOCKDOWN_API FLevelView Level(int32 Level,int32 MaxLevel,int64 CumulativeXp,int64 LevelThresholdXp,bool bHasNext,int64 NextThresholdXp,
-        int64 MaxLevelPointsXp=0,int32 MaxLevelPoints=0);
+        int64 MaxLevelPointsXp=0,int32 MaxLevelPoints=0,int64 MaxLevelPointsXpStep=0);
     // FL-03: a camp member's growth stage, read back from its public max health: the one stage whose grown body (with the
     // spawn's affix terms) has exactly that health. INDEX_NONE when none matches (a camp card changed it) or data is missing.
     LOCKDOWN_API int32 CampStageOf(const FLDDemoContentDefinitions* Content,const FLDDemoMonsterDefinition& Base,ELDCampAffix Affix,bool bPeddler,
@@ -333,8 +345,9 @@ namespace LDHUD
     inline constexpr double DailyResultCentreSec=4.;
     LOCKDOWN_API EDailyResultPlace DailyResultPlace(bool bRest,bool bVoteOpen,ELDDailyModifier Result,double ShownForSec,bool bBuildOpen);
     // The open arena's own line under the top centre while the own foot stands in the circle: "擂台：你 120 伤害 · 第 1 名",
-    // alone "擂台：圈内无对手，不计分"; empty outside the circle or any open arena.
-    LOCKDOWN_API FString ArenaLine(const FLDOwnerPacingView& Pacing);
+    // alone "擂台：圈内无对手，不计分"; empty outside the circle, outside the field, in the final field and whenever the F2 cage
+    // arena is not open (Phase 4 A1).
+    LOCKDOWN_API FString ArenaLine(const FLDPublicMatchView& Public,const FLDOwnerPacingView& Pacing);
     // FL-06 field site plates (world labels): each names what it is and the attribute points it pays (from content), or
     // instead the one state the player cannot read off the world: the own protected foot in an open circle (保护中不算), a
     // contested mini flag (争抢中 · 暂停) or the own locker channel (你在开). Points come from content; none without it.
@@ -363,6 +376,9 @@ namespace LDHUD
     // The receipts of CardTriggers to tell now: serial above Told and no older than FreshMs at NowMs (a late view or a
     // first view after a reconnect tells nothing stale), oldest first. Told advances past every receipt seen.
     LOCKDOWN_API TArray<FLDCardTriggerCue> FreshCardTriggers(TConstArrayView<FLDCardTriggerCue> CardTriggers,uint32& Told,int64 NowMs,int64 FreshMs);
+    // Whether a card trigger flashes the skill slot it rode gold: a punch's free cast does; an encore's repeat (Phase 2E) and a
+    // trigger without a host skill do not.
+    LOCKDOWN_API bool CardTriggerFlashesSlot(const FLDCardTriggerCue& Cue);
     // One-line answer to a refused hotspot ballot.
     LOCKDOWN_API FString DailyVoteText(ELDDailyVoteResult Result);
     // The eight-way compass word of a ground direction (world -Y is north, +X east, as the minimap's 固定正北); empty for zero.
@@ -387,6 +403,10 @@ namespace LDHUD
         bool bLocked=false;
         int32 Locked=INDEX_NONE;
         bool bDefaulted=false;
+        // Bit n: candidate n is sealed now (a threatened gate stands beside it, FLDOwnerPacingView::SpawnSealedMask): its row
+        // stays, grey and struck through, and cannot be chosen.
+        uint8 SealedMask=0;
+        bool IsSealed(int32 Index) const {return Index>=0&&Index<8&&(SealedMask&(1u<<Index))!=0;}
         // The panel's title: the open choice with its seconds and default, or the settled place.
         FString Title;
     };
@@ -422,11 +442,12 @@ namespace LDHUD
     LOCKDOWN_API FLinearColor MarkerColor();
     // D3: the personal commission colour (own camps only), kept apart from the public marker violet.
     LOCKDOWN_API FLinearColor CommissionColor();
-    // D27 (#79): the public 上热搜 line: who is named and the bounty points his killer takes; the own player is told that his
-    // place is public and how often staying alive on the list pays a point (numbers from content, left out without it).
-    // Empty when nobody is named.
+    // D27 (#79) / Phase 2D: the public 上热搜 line: who is named and the bounty his killer takes (its saved Pool clamped to
+    // REWARD.BountyPoints..BountyMaxPoints, with the bounty assist share); the own player is told that his place is public
+    // and how often staying alive on the list adds a pool point (numbers from content, left out without it). Empty when
+    // nobody is named.
     LOCKDOWN_API FString LeaderLine(const FGuid& Trending,const FGuid& Self,const FString& LeaderName,
-        const FLDDemoContentDefinitions* Content=nullptr);
+        const FLDDemoContentDefinitions* Content=nullptr,int32 Pool=0);
     // Public contender death notice; names come from the public roster and camp tiers from approved display text.
     // A contender kill lists its assisters after the line (AssisterNames in the notice's order).
     LOCKDOWN_API FString KillLine(const FLDKillNotice& Notice,const FString& VictimName,const FString& KillerName,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const TArray<FString>& AssisterNames=TArray<FString>());
@@ -466,7 +487,11 @@ namespace LDHUD
     // Source and State show the imported IconId (Glyph on a plain square when it has none); Reaction, Amount, Tag and Rest
     // are short text chips. Name is the node's full name for hover text. Link says what is drawn before the node: an arrow
     // (who triggered → what it consumed → what it produced) or a gap between two entries of one row.
-    enum class ERecapNode:uint8{Attacker,Source,Setter,State,Reaction,Amount,Tag,Rest};
+    // P1-E: Ledger is the attacker's 72×8 (at 20 px icons) twin-lane micro bar, the cyan shield it broke (ShieldShare) over
+    // the red health it really took (HealthShare), both shares of one scale (the dead life's max health, or the window's total
+    // lost health or broken shield when larger); Fatal is the bright red 致命 diamond
+    // beside the bar of the attacker that landed the last hit.
+    enum class ERecapNode:uint8{Attacker,Source,Setter,State,Reaction,Amount,Tag,Rest,Ledger,Fatal};
     enum class ERecapLink:uint8{None,Arrow,Gap};
     struct FRecapNode
     {
@@ -476,8 +501,11 @@ namespace LDHUD
         FString Glyph;
         FString Text;
         FString Name;
+        float HealthShare=0.f;
+        float ShieldShare=0.f;
         bool operator==(const FRecapNode& Other) const
-        {return Kind==Other.Kind&&Link==Other.Link&&IconId==Other.IconId&&Glyph==Other.Glyph&&Text==Other.Text&&Name==Other.Name;}
+        {return Kind==Other.Kind&&Link==Other.Link&&IconId==Other.IconId&&Glyph==Other.Glyph&&Text==Other.Text&&Name==Other.Name
+            &&HealthShare==Other.HealthShare&&ShieldShare==Other.ShieldShare;}
     };
     struct FRecapChain
     {
@@ -495,6 +523,43 @@ namespace LDHUD
         // 0: basic, 1: active skill, 2: dash, 3: card, 4: reaction/other.
         uint8 Kind=0;
     };
+    // The death panel's attacker list (combat death recap, readable at a fixed type size): one row per attacker in the recap's
+    // order, the rest summed into one 其他 N 个攻击者 row, then the fatal cast's composition. Amount is what its hits really
+    // removed (health lost plus shield broken, the fatal overkill excluded, as the tally), Share its part of the window's total;
+    // HealthShare and ShieldShare are that total's two lanes as shares of the whole window (all rows add up to one), so one
+    // bar per row reads both how much and through which pool. Moves are its largest DeathAttackerMovesMax moves (the reaction
+    // it set off, else the ground or burn, else the skill, card or basic). Tag is 击杀 or 助攻; bFatal marks the last hit's
+    // attacker. A composition row (bComposition) names the fatal skill and lists its build cards (copies as ×N) as Moves.
+    inline constexpr int32 DeathAttackerMovesMax=3;
+    struct FDeathAttackerRow
+    {
+        FString Name;
+        int32 Seat=INDEX_NONE;
+        bool bCamp=false;
+        FString Amount;
+        FString Share;
+        float HealthShare=0.f;
+        float ShieldShare=0.f;
+        TArray<FString> Moves;
+        FString Tag;
+        bool bFatal=false;
+        bool bComposition=false;
+        // A composition row: the recipe its cards completed (display name; empty without one), the hover callout's title.
+        FString Recipe;
+        // B4 死因透视: the hover callout of any row that has a composition (the composition row: the fatal skill; an attacker
+        // row: the skill it hurt this life with most, FLDDeathRecapView::Builds). Cards are the card names (copies as ×N),
+        // CardIcons their icon ids in the same order (empty: no picture). bCallout false: hovering the row shows nothing.
+        bool bCallout=false;
+        FString CalloutSkill;
+        FString CalloutRecipe;
+        TArray<FString> CalloutCards;
+        TArray<FString> CalloutIcons;
+        bool operator==(const FDeathAttackerRow& Other) const
+        {return Name==Other.Name&&Seat==Other.Seat&&bCamp==Other.bCamp&&Amount==Other.Amount&&Share==Other.Share&&HealthShare==Other.HealthShare
+            &&ShieldShare==Other.ShieldShare&&Moves==Other.Moves&&Tag==Other.Tag&&bFatal==Other.bFatal&&bComposition==Other.bComposition&&Recipe==Other.Recipe
+            &&bCallout==Other.bCallout&&CalloutSkill==Other.CalloutSkill&&CalloutRecipe==Other.CalloutRecipe&&CalloutCards==Other.CalloutCards
+            &&CalloutIcons==Other.CalloutIcons;}
+    };
     struct FDamageListView
     {
         // False: no statistic was delivered for this death or this result; the caller says so instead of showing zeros.
@@ -503,6 +568,8 @@ namespace LDHUD
         TArray<FString> Rows;
         // The death recap only: Rows[i] as an icon chain (same order and content).
         TArray<FRecapChain> Chains;
+        // The death recap only: Rows[i] as the death panel's attacker list row (same order).
+        TArray<FDeathAttackerRow> Attackers;
         // The result damage breakdown: per-source icon, amount and share bar.
         TArray<FDamageShareRow> Shares;
     };
@@ -521,23 +588,50 @@ namespace LDHUD
     // consumed nothing on this body: Source → Reaction). The setter node is 你 for the dead player's own state, the
     // setter's name (未列名参赛者 when unlisted) for another contender's, and absent when unnamed or the attacker itself.
     LOCKDOWN_API void ReactionChainNodes(const FLDDemoContentDefinitions* Content,const FLDDamageLine& Line,const FGuid& Self,const FString& SetterName,TArray<FRecapNode>& Out);
-    // The heading reads 近 N 秒　承受 X, then 　护盾吸收 Y and 　被控 Z 秒 when the timeline has any (Z: overlapping controls once).
+    // The heading is the death panel's tally. P1-E: when the server sent the ledger (every line HasLedger) it reads
+    // 近N秒：实扣血 H · 破盾 S · 被控总计 Z.Z秒 (H: the health really lost, the sum of HealthLostP2, which is the dead life's
+    // health before the window when nothing healed, the fatal overkill excluded; S: the shield broken, the sum of
+    // ShieldBrokenP2; Z: the time under at least one control, overlapping controls once), every attacker row gets its Ledger
+    // bar right after its total and the attacker of the last timeline hit its Fatal diamond (the row text says 破盾 S 扣血 H
+    // and 【致命】 there). Without a ledger the heading reads 近 N 秒　承受 X, then 　护盾吸收 Y and 　被控 Z 秒 when the
+    // timeline has any, and the rows read as before.
     LOCKDOWN_API FDamageListView DeathRecap(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby,const FLDDemoContentDefinitions* Content);
     // ST-03 (mock C1) timeline chart of the same recap. X runs 0 (the window's start) to 1 (the fatal hit); Health and Shield
     // are shares of the chart height (the max health, or more when health and shield stood above it). Each step holds from
     // its X until the next step. A tick is one (merged) hit in its attacker's seat colour (camp: grey, otherwise unnamed:
-    // white); heavy hits (a tenth of the scale, or the largest) carry -amount. A span is one received control under the axis.
+    // white); heavy hits (a tenth of the scale, or the largest) carry -amount. A span is one received control with its name
+    // and seconds. Axis holds only the -15秒, -10秒, -5秒 and 阵亡 marks (those inside the window).
+    // The merged control band over the chart (Band, no labels) is one row without overlaps: each piece of the window under
+    // control takes the source of the latest control begun there, and touching pieces of one source join.
+    // Sources (控制来源) are the controls per source, largest first (ties keep their first appearance), at most
+    // DeathControlSourcesMax: a contender by its public roster name (未列名参赛者 when unlisted) and seat, a camp member by its
+    // approved display name, a control the server did not name for the victim (SC-06: an applier he never met in the window
+    // and no assister) as 不明来源. Kinds are its control names in ELDControlKind order; Ms its controlled time with its own
+    // overlaps once (Seconds: "1.5秒"); Share that time against the largest source's.
     struct FDeathTimelineStep{float X=0.f;float Health=0.f;float Shield=0.f;};
     struct FDeathTimelineTick{float X=0.f;int32 Seat=INDEX_NONE;bool bCamp=false;bool bHeavy=false;FString Label;};
     struct FDeathTimelineSpan{float X=0.f;float Width=0.f;int32 Seat=INDEX_NONE;bool bCamp=false;FString Label;};
     struct FDeathTimelineMark{float X=0.f;FString Label;};
+    inline constexpr int32 DeathControlSourcesMax=4;
+    struct FDeathControlSource
+    {
+        FString Name;
+        int32 Seat=INDEX_NONE;
+        bool bCamp=false;
+        TArray<FString> Kinds;
+        int64 Ms=0;
+        FString Seconds;
+        float Share=0.f;
+    };
     struct FDeathTimelineView
     {
         bool bAvailable=false;
         TArray<FDeathTimelineStep> Steps;
         TArray<FDeathTimelineTick> Ticks;
         TArray<FDeathTimelineSpan> Spans;
+        TArray<FDeathTimelineSpan> Band;
         TArray<FDeathTimelineMark> Axis;
+        TArray<FDeathControlSource> Sources;
         int64 TakenP2=0;
         int64 ShieldP2=0;
         int64 ControlledMs=0;
@@ -563,12 +657,12 @@ namespace LDHUD
         TArray<FDeathSourceRow> Rows;
     };
     LOCKDOWN_API FDeathSourcesView DeathSources(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby,const FLDDemoContentDefinitions* Content);
-    // Rows of control spans the chart draws under its axis; later spans share the last row.
-    inline constexpr int32 DeathTimelineLanes=2;
     // 定身, 眩晕, 缴械, 嘲讽, 击退, 沉默 (ELDControlKind); empty for a slow or an unknown kind.
     LOCKDOWN_API FString RecapControlName(uint8 Kind);
-    // Available only for the recap of exactly the dead life shown, with at least one hit or control.
-    LOCKDOWN_API FDeathTimelineView DeathTimeline(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby);
+    // Available only for the recap of exactly the dead life shown, with at least one hit or control. Content names camp
+    // control sources (without it they read their definition id).
+    LOCKDOWN_API FDeathTimelineView DeathTimeline(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby,
+        const FLDDemoContentDefinitions* Content=nullptr);
     // The result page's own damage: available only for the summary of exactly the result shown. One row per source.
     LOCKDOWN_API FDamageListView DamageSummary(const FLDDamageSummaryView& Summary,const FLDResultView& Result,const FLDDemoContentDefinitions* Content);
     // Any seat's damage of the shown result (FLDDamageSummaryView::Seats, the sender's largest sources plus their summed
@@ -597,6 +691,19 @@ namespace LDHUD
     // minimap. Spray: no emblem is out (the turf is open, or Wait while it is locked or closed until it reopens); Intercept:
     // another contender carries the emblem; Deliver: the player carries it; Pickup: it lies on the ground.
     enum class ETurfGoal : uint8 { None, Spray, Wait, Intercept, Deliver, Pickup };
+    LOCKDOWN_API const TCHAR* TurfGlyph(ETurfGoal Goal);
+    enum class EStageHint : uint8 { None, Flag, Turf, Gate, Arena, Escort };
+    struct LOCKDOWN_API FStageHints
+    {
+        uint8 Told=0;
+        EStageHint Pending=EStageHint::None;
+        bool bCarrier=false;
+        // Phase 2B F1: more than one flag is open (the stage card names the nearest-flag pointer).
+        bool bMultiFlag=false;
+        uint64 Serial=0;
+        // Keep a blocked hint only while this same opening or emblem remains relevant.
+        EStageHint Observe(const FLDPublicMatchView& Match,const FGuid& Self,int64 NowMs,bool bCanShow);
+    };
     // One contender on the strip, in roster order: his seat, the emblems he delivered and his spray on the turf.
     struct FTurfSeatView
     {
@@ -623,6 +730,8 @@ namespace LDHUD
         bool bShown=false;
         ETurfGoal Goal=ETurfGoal::None;
         FString Head;
+        // The field guide's line (LDHudNext::PickFieldSite) leads with its site's own glyph; empty for the final's goals.
+        FString Glyph;
         int32 SelfSeat=INDEX_NONE;
         int32 Score=0;
         int32 WinScore=0;
@@ -645,11 +754,82 @@ namespace LDHUD
         FString Distance;
         bool bCarrying=false;
         bool bDelivering=false;
+        bool bGateFeedback=false;
         bool bHasGoal=false;
         FVector GoalCm=FVector::ZeroVector;
         float GoalRadiusCm=0.f;
         // The seats one delivery from the win that carry the emblem now (their plates glow gold).
         TArray<int32> MatchPointSeats;
+        // Phase 4 A2: every contender with at least one delivered emblem (public turf scores), in roster order; the spine's
+        // right end draws a compact seat-ink ◆ for each so the match point reads without Tab.
+        TArray<int32> PointMarkSeats;
+        // Phase 2F: the carried emblem's sonar pulse as the strip reads it (Intercept: the next pulse or the live exposure;
+        // Deliver: the own exposure and overheat), and whether the own carry overheated.
+        FString Sonar;
+        bool bOwnOverheated=false;
+    };
+    // Phase 2F 声呐脉冲 (public view only): how a carried marker reads now. Ring is the 3.5 s countdown ring under the marker,
+    // 1 right after a pulse down to 0 at the next one (below zero: no ring: not carried, live, or no clock). Tag is the plate's
+    // word for it: the seconds to the next pulse, 实时 while live (reading at a gate), 过热 while overheated.
+    struct FSonarLook
+    {
+        bool bShown=false;
+        bool bLive=false;
+        bool bOverheated=false;
+        bool bZoneHeld=false;
+        float Ring=-1.f;
+        FString Tag;
+    };
+    LOCKDOWN_API FSonarLook SonarLook(const FLDCarrierPingView& Ping,bool bCarried,bool bClock,int64 NowMs);
+    // Review1-B: the carrier's own countdown ring at his feet, 1 right after a pulse down to 0 at the next one; below zero
+    // (no ring) for anyone else, while he shows live (reading, overheated) or without a pulse clock.
+    LOCKDOWN_API float OwnSonarRing(const FLDCarrierPingView& Ping,bool bOwnCarrier,int64 NowMs);
+    // The fading footprints the sonar leaves: each pulse's marker stays as an echo after the next pulse moved it, fading out
+    // over one pulse period (its own NextPulseAtMs - PulseAtMs). Fed every frame with the public markers (Key: the emblem
+    // serial, or the escort row); a key no longer carried forgets its pulses.
+    struct LOCKDOWN_API FSonarEchoes
+    {
+        struct FEcho { uint64 Key=0; FVector At=FVector::ZeroVector; int64 FromMs=0; int64 FadeMs=0; };
+        TArray<FEcho> Echoes;
+        void Observe(uint64 Key,bool bCarried,const FVector& MarkerCm,const FLDCarrierPingView& Ping,int64 NowMs);
+        // Opacity in [0,1] of an echo at NowMs (0 once faded).
+        static float Alpha(const FEcho& Echo,int64 NowMs);
+        void Reset(){Echoes.Reset();Last.Reset();}
+        // B2: counts every new pulse of a carried marker that is not live (the place it came from in WaveAt).
+        uint32 Waves=0;
+        FVector WaveAt=FVector::ZeroVector;
+    private:
+        struct FLast { int64 PulseAtMs=0; int64 PeriodMs=0; FVector At=FVector::ZeroVector; };
+        TMap<uint64,FLast> Last;
+    };
+    struct LOCKDOWN_API FTurfDefense
+    {
+        uint32 Match=0,Life=0;
+        FGuid Self,Carrier;
+        uint64 Serial=0;
+        const TCHAR* Observe(const FLDPublicMatchView& Public,const FLDOwnerState& Own,const FVector* Feet,int64 NowMs);
+    };
+    // P1-C 圈界预警 (the own body only): the delivery circle the own carrier stands in now, a final gate while he carries the
+    // emblem or the green-lit F3 dock while he carries the black box (both FLDTurfRush reads, the D0 rule: only stepping out
+    // or an unheld stun clears the read). ToEdgeCm: the way left to its edge; bWarn within WarnCm of it; FacingRad: the plan
+    // heading from its centre to the own feet (the arc of the edge facing him centres on it). Public facts and the own feet only.
+    struct FRimTether
+    {
+        bool bShown=false;
+        FVector CentreCm=FVector::ZeroVector;
+        float RadiusCm=0.f;
+        double ToEdgeCm=0.;
+        bool bWarn=false;
+        double FacingRad=0.;
+    };
+    LOCKDOWN_API FRimTether RimTether(const FLDPublicMatchView& Public,const FGuid& Self,const FVector& OwnFeet,double WarnCm);
+    // The frames of one tether: Observe is true once, in the frame the own carrier's feet leave the circle it was shown in while
+    // he still carries (the line snaps); a delivery, a drop or a death never snaps it.
+    struct LOCKDOWN_API FRimTetherWatch
+    {
+        FRimTether Last;
+        bool Observe(const FRimTether& Now,const FLDPublicMatchView& Public,const FGuid& Self,const FVector& OwnFeet);
+        void Reset(){Last=FRimTether();}
     };
     // Every contender one delivery from the win who carries the emblem now (public scores and carriers), in emblem order.
     LOCKDOWN_API TArray<FGuid> MatchPointCarriers(const FLDPublicMatchView& Public);
@@ -680,11 +860,9 @@ namespace LDHUD
         int64 ReadyAtMs=0;        // this source's own track end on the authority clock
         int64 CooldownMs=0;       // duration last issued on this track, for the sweep only (one charge's recovery)
         int64 InstallmentMs=0;    // 分期: the part of CooldownMs the last release added for its momentum shortfall
-        int32 Charges=1;          // the skill's charges (LDCombatSourceRules::SkillCharges)
+        int32 Charges=1;          // the active's charges (LDCombatSourceRules::SkillCharges, D05's dash charges)
         int64 BlinkUntilMs=0;     // blink_back: the cooling key dashes back (free) until this authority time
-        // D05: the split dash's free later segments still open and until when; the slot reads ready with their count.
-        uint8 SplitLeft=0;
-        int64 SplitUntilMs=0;
+        int64 QuickWitUntilMs=0;  // 脑子转得快: this skill's next release is cut until this authority time (0 = none)
         int32 RangeCm=0;          // the active's current reach (the dash distance for D)
         bool bControlled=false;   // an own control status forbids this entry kind
         FString ControlLabel;     // short specific control badge when controlled (e.g. "定身", "沉默", "眩晕")
@@ -724,11 +902,14 @@ namespace LDHUD
         float InstallmentFraction=0.f;
         FString Countdown;        // CooldownText of the remainder; empty when not cooling
         FString Cost;             // the active's momentum cost rounded like the shown bar, number only, e.g. "30"; empty without one
-        FString Gap;              // momentum short: the missing momentum, e.g. "-12"; empty otherwise
+        FString Gap;              // momentum short: the missing momentum, e.g. "差12" (SlotFace shows it only in a refused press's shake); empty otherwise
         FString LockBadge;        // short slot badge when controlled or phase-locked (e.g. "定身", "沉默", "眩晕", "禁"); empty otherwise
         FString Charges;          // a charged skill's ready charges, e.g. "2"; empty for a single-charge skill; the split dash's open segments
         FString IconId;           // the icon texture id (LDUIIcons); empty without a source
         FString Glyph;            // shown only when IconId has no texture: the name's first character; empty without a source
+        // 脑子转得快 (Phase 2E): a bound Q/W/E whose next release takes the quick-wit cut now (another slot's hit armed it):
+        // cyan arcs round the face until QuickWitUntilMs.
+        bool bQuickWitArc=false;
     };
     LOCKDOWN_API FString ControlStatusBadge(TConstArrayView<FLDCombatStatusView> Statuses,uint8 ControlMask);
     LOCKDOWN_API FActionView Action(const FActionInput& Input,const FActionContext& Context);
@@ -749,6 +930,49 @@ namespace LDHUD
     // slot outranks arming; an armed entry outranks its remaining limits, then control, cooldown, momentum and server reasons.
     enum class EActionLook : uint8 { Ready, Armed, Cooling, MomentumShort, Controlled, Empty, Blocked };
     LOCKDOWN_API EActionLook ActionLook(const FActionView& View,bool bArmed);
+    // P3-A 一区一职 (the 84 px slot keeps its size): each zone of a slot face does one job. The centre shows exactly one thing,
+    // by strict priority: the specific control tag (LockBadge: 定身 / 沉默 / 缴械 ..., never a generic lock picture), else the
+    // cooldown seconds, else the rest that opens an unopened slot (UnopenedRest: R1 / R2); a cooldown under a control tag
+    // shows its seconds beside the tag on the centre's one compact row (EdgeSeconds). The bottom-right corner always carries the effective momentum cost,
+    // grey while the bar is short of it (never the danger red), and only while a refused press of a short slot shakes
+    // (GapShakeAge in [0, SlotRefusalShakeSeconds); below zero: no shake) the missing momentum ("差N") instead. A slot short of
+    // momentum dims as a whole (bDimmed, LDHUDStyle::SlotShortDim); no gap plate or refill line is drawn in the slot.
+    enum class ESlotCentre : uint8 { None, Control, Cooldown, Unopened };
+    enum class ESlotCorner : uint8 { None, Cost, CostShort, Gap };
+    struct FSlotFace
+    {
+        ESlotCentre Centre=ESlotCentre::None;
+        FString CentreText;
+        FString EdgeSeconds;
+        ESlotCorner Corner=ESlotCorner::None;
+        FString CornerText;
+        bool bDimmed=false;
+    };
+    constexpr double SlotRefusalShakeSeconds=.5;
+    LOCKDOWN_API FSlotFace SlotFace(const FActionView& View,const FString& UnopenedRest,double GapShakeAge);
+    // The slot face's fixed zones, in local px of its FaceSide square inside the Rule wide frame (the 84 px slot: an 80 px
+    // face): the element badge top-left, the ready charges top-right, the main card's emblem flush in the bottom-left corner,
+    // half the face a side, the cost flush in the bottom-right one (wide enough for 差NN) and the centre band between the
+    // badge and cost rows for the one centre item (a cooldown at SlotCooldownFontPx, a control tag and its seconds on one row
+    // at SlotControlFontPx, an unopened rest). Only the centre band runs over another zone: the emblem is a picture on the
+    // face, under the cooldown mask, and the centre item stands over both. Refusal is the refusal flash's red capsule
+    // (RefusalFlashLabel),
+    // centred SlotRefusalCapsuleGap above the slot's outer edge: outside the face, over none of its zones.
+    struct FSlotFaceLayout
+    {
+        FBox2D Element=FBox2D(ForceInit);
+        FBox2D Charge=FBox2D(ForceInit);
+        FBox2D Centre=FBox2D(ForceInit);
+        FBox2D Emblem=FBox2D(ForceInit);
+        FBox2D Cost=FBox2D(ForceInit);
+        FBox2D Refusal=FBox2D(ForceInit);
+    };
+    inline constexpr float SlotCooldownFontPx=26.f;
+    inline constexpr float SlotControlFontPx=15.f;
+    inline constexpr float SlotRefusalCapsuleW=52.f;
+    inline constexpr float SlotRefusalCapsuleH=18.f;
+    inline constexpr float SlotRefusalCapsuleGap=3.f;
+    LOCKDOWN_API FSlotFaceLayout SlotFaceLayout(float FaceSide,float Rule);
     // The hover description of a slot, laid out like the growth panel's popups: the name, "<kind> [<key>] · <state>", then
     // the active's card sentence with the owner's current numbers, the targeting and the cost (the dash: its reach).
     struct FActionDetailView
@@ -801,6 +1025,12 @@ namespace LDHUD
         };
         bool bActives=false;
         FActiveChip Actives[3];
+        // P3-A compact card: the public shield as a share of the maximum health (LDObservation::ShieldBar, 0 without a known
+        // health), the public cue flags (免控 / 站稳, LDObservation::ECueFlags) and the contender's held milestone top tiers by
+        // name (MilestoneTopMask, public; the lower tiers never reach an observer).
+        float Shield=0.f;
+        uint8 CueFlags=0;
+        TArray<FString> TopMilestones;
     };
     // SC-07 whitelist only: name, level, HP, MP, public statuses and the Q/W/E actives.
     LOCKDOWN_API FObservedCard ObservedCard(const FLDObservedUnitView& Unit,const FString& ContenderName,const FLDDemoContentDefinitions* Content,double SampledAtServerSec);
@@ -808,6 +1038,22 @@ namespace LDHUD
     // The target card's status row within MaxShown squares: harmful statuses (control among them) before helpful ones, each
     // group in its own order; past the budget the rest fold into one "+N" square whose tooltip names them all. None is lost.
     LOCKDOWN_API TArray<FObservedCard::FStatusChip> FoldStatusChips(TConstArrayView<FObservedCard::FStatusChip> Chips,int32 MaxShown);
+    // P3-A compact target card: only the key public states, no status wall. Hard controls first (never folded), then the
+    // protections that change what a hit does (架招 Braced, 复活保护) and the public short windows (免控, 站稳, 急眼了 from
+    // CueFlags); at most MaxShown of them (more only when hard controls alone exceed it), then one "+N" square for every
+    // other public status and any key state past the budget, its tooltip naming them all. None is lost.
+    LOCKDOWN_API TArray<FObservedCard::FStatusChip> KeyStatusChips(const FObservedCard& Card,int32 MaxShown);
+    // P3-A 顶栏: the top-centre stack in 1080p units. With the final's broadcast spine it stands at SafeTop, TopSpineH tall,
+    // and the target card TopRowGap under it; without, the card takes SafeTop. Spine and card never overlap and the whole
+    // stack stays within LDHUDStyle::TopStackMaxH.
+    struct FTopStack
+    {
+        float SpineTop=0.f;
+        float SpineBottom=0.f;
+        float CardTop=0.f;
+        float CardBottom=0.f;
+    };
+    LOCKDOWN_API FTopStack TopStack(bool bSpine,float SafeTop);
 
     // Screen zones (VISION_AND_UI.md 界面分区与共存): pure placement rules, in one screen space.
     // An explanation of Size for Source: above it, below it, right of it, left of it (each kept on screen inside Edge), the first
@@ -972,7 +1218,8 @@ namespace LDHUD
     enum class EChannelShield : uint8 { None, Held, Broken };
     LOCKDOWN_API EChannelShield ChannelShield(const FLDCombatOwnerView* Combat);
     // The one-line milestone notices since the last frame of this match (游斗, 接盘, 掏兜), oldest first.
-    struct FMilestoneNoticeCounts { uint32 LeashHeld=0; uint32 Takeovers=0; uint32 Knocked=0; uint32 KnockedOff=0; };
+    struct FMilestoneNoticeCounts { uint32 LeashHeld=0; uint32 Takeovers=0; uint32 Knocked=0; uint32 KnockedOff=0;
+    uint32 ZoneChannelHolds=0; uint32 HeavyCarryCuts=0; uint32 Boosts=0; };
     LOCKDOWN_API TArray<FString> MilestoneNotices(const FMilestoneNoticeCounts& Before,const FMilestoneNoticeCounts& After);
     // The cue of those notices: a takeover (接盘) or an emblem the player knocked off (掏兜); None for the others.
     LOCKDOWN_API ELDAudioCue MilestoneNoticeCue(const FMilestoneNoticeCounts& Before,const FMilestoneNoticeCounts& After);
@@ -1052,6 +1299,10 @@ namespace LDHUD
         FString Sentence;
         FString SentencePlain;
         TArray<FString> Keywords;
+        // P3-D: the face's bottom foot line ("可装技能 · 装本体改为第二拳起挂烫") and the hover's dark supplementary line (the
+        // edge cases the two-line sentence leaves out), plain text from the display row; empty when the card has none.
+        FString Foot;
+        FString Detail;
         // The popup's category line: "普攻 · 触发 · +1 体格".
         FString KindLine;
         // The stat one installed copy adds a point to (drawn with LDRingPaint::StatGlyph).
@@ -1155,15 +1406,13 @@ namespace LDHUD
     // The drop of Drops a pointer over Column (and over the installed Host there, or None) selects: the host's own drop when
     // it takes one, else the column's own; null when neither does.
     LOCKDOWN_API const FCardDrop* FindDrop(const TArray<FCardDrop>& Drops,EStorageColumn Column,FName Host);
-    // The hover line of a stored card: the columns its Drops reach ("可装：普攻、Q"), or that it has no place now.
-    LOCKDOWN_API FString DropColumnsText(const TArray<FCardDrop>& Drops);
     // Whether every capacity slot holds an installed card.
     LOCKDOWN_API bool WorkshopFull(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content);
     // Why the card Key cannot go on the learned skill shown in Column (InstallFitReason); empty when it can, or when Column
     // holds no learned skill.
     LOCKDOWN_API FString InstallRefusal(FName Key,EStorageColumn Column,const FLDProgressionView& Progression,
         const FLDDemoContentDefinitions* Content);
-    // The where line of a stored card's popup: the columns it reaches, or that the workshop is full.
+    // The full-build line of a stored card that has no place now (with or without a card to replace); empty otherwise.
     LOCKDOWN_API FString StoredPlaceText(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content);
 
     // Crafted skills (白板技能合成, docs/systems/COMBAT_AND_GROWTH.md): a crafted Q/W/E skill is its delivery blank
@@ -1176,8 +1425,33 @@ namespace LDHUD
     // The element each of InstalledBuildCards was installed with, in the same order (None for a card without a choice).
     LOCKDOWN_API TArray<ELDDemoElement> InstalledBuildElements(const FLDProgressionView& Progression,FName Active,
         const FLDDemoContentDefinitions* Content);
+    // InstalledBuildCards and InstalledBuildElements in one pass, with each copy's definition (never null).
+    struct FInstalledBuild
+    {
+        TArray<FName> Cards;
+        TArray<ELDDemoElement> Elements;
+        TArray<const FLDDemoCardDefinition*> Definitions;
+    };
+    LOCKDOWN_API FInstalledBuild InstalledBuild(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content);
     // Whether Active sits in a slot of the own view set to 非攻击.
     LOCKDOWN_API bool IsNonAttack(const FLDProgressionView& Progression,FName Active);
+    // Phase 2E action cards on the own build: the first Op effect of a build card installed on Active (null without one),
+    // and whether a bound Q/W/E carries one.
+    LOCKDOWN_API const FLDDemoEffectDefinition* SkillCardEffect(const FLDProgressionView& Progression,FName Active,
+        const FLDDemoContentDefinitions* Content,ELDDemoEffectOp Op);
+    LOCKDOWN_API bool HoldsSkillCardOp(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,ELDDemoEffectOp Op);
+    // 手感火热 (Phase 2E): the gold ticks of a skill's sweet spot (Sweet: its sweet_spot effect) on its aim preview, the same
+    // measures the authority judges (LDCombatSourceRules::InSweetSpot). A flight's band runs along its aim from FlightFromCm
+    // (flight_ratio of its range ReachCm) to FlightToCm (the range); a landing's inner_ratio ring of its radius RadiusCm round
+    // the landing point, and a self area's band from outer_ratio of its radius to its rim round the feet, are RingsCm. A
+    // locked skill draws none (its back hit shows when it lands). Empty without a positive measure.
+    struct FSweetSpotTicks
+    {
+        double FlightFromCm=-1.,FlightToCm=-1.;
+        TArray<double,TInlineAllocator<2>> RingsCm;
+        bool IsEmpty() const { return FlightToCm<0.&&RingsCm.IsEmpty(); }
+    };
+    LOCKDOWN_API FSweetSpotTicks SweetSpotTicks(ELDDemoTargetMode Mode,const FLDDemoEffectDefinition& Sweet,double ReachCm,double RadiusCm);
     // A crafted skill's release terms for an owner at Level: the blank grown like its card text (G(L), rank 1), each card's
     // level-grown payload and bound cost folded in by LDSkillCraft::AddCopy (the growth LDSkillCraft::Compose applies), and
     // the cards' reshape area; on a 非攻击 slot (bNonAttack) its direct damage zeroed, its cost share and its delivery's
@@ -1199,15 +1473,22 @@ namespace LDHUD
         bool bPackageClamped=false;
         // A release paid in health instead of momentum (build_blood_pact: HPCostBpPerMomentum).
         bool bHealthCost=false;
+        // 势大力沉 (FLDCombatActiveTerms::KineticDamageBp, KineticPushBp): the flight damage and first-contact push its speed
+        // above the slot's blank adds (bp).
+        int64 KineticDamageBp=0,KineticPushBp=0;
+        // 王牌·E's native empowerment (FLDCombatActiveTerms::bAceEmpowered): a heavy move whatever it carries.
+        bool bAce=false;
     };
     // Final: the owner's final attributes, which the cards that grow with a stat (stat_scale: 膀大腰圆, 助跑) read; null
     // without them (those cards then add nothing). Release: the owner's state at release (momentum paid, health), which the
     // release-time cards read; null for the compiled terms alone. Elements: the element each of Cards holds (as
     // InstalledBuildElements; empty: none chose one), which a recipe asking for one reads, so the preview completes the same
-    // recipe (LDSkillCraft::SkillRecipe) the server compiles.
+    // recipe (LDSkillCraft::SkillRecipe) the server compiles. Points: the owner's projected points of each stat, which the
+    // blank's five-stat scale reads (LDCombatSourceRules::BlankScaleTermP2); null reads as none.
     LOCKDOWN_API FCraftTerms CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
         TConstArrayView<FName> Cards,bool bNonAttack=false,const FLDProjectedAttributes* Final=nullptr,
-        const LDCombatSourceRules::FLDReleaseGrowthInput* Release=nullptr,TConstArrayView<ELDDemoElement> Elements={});
+        const LDCombatSourceRules::FLDReleaseGrowthInput* Release=nullptr,TConstArrayView<ELDDemoElement> Elements={},
+        const LDMilestones::FStatPoints* Points=nullptr);
     // One release of a crafted skill against the owner's stats (zero where it has none).
     struct FCraftNumbers
     {
@@ -1225,6 +1506,9 @@ namespace LDHUD
         double RadiusCm=0.;
         int64 ImpactDelayMs=0;
         double RangeCm=0.;
+        double FlightSpeedCmPerSec=0.;
+        // 势大力沉: the flight damage its speed adds on a hit (bp; one multiplier with 让子弹飞, SKILL.FlightDamageCap).
+        int64 KineticDamageBp=0;
         int64 MomentumCostP2=0;
         // Paid in health instead (FCraftTerms::bHealthCost): MomentumCostP2 is the nominal cost, no momentum is taken.
         bool bHealthCost=false;
@@ -1279,8 +1563,9 @@ namespace LDHUD
     // what rides on the hit, what the release leaves or gives the caster. Empty with no build card installed.
     LOCKDOWN_API FString CraftBehavior(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
         const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false,TConstArrayView<ELDDemoElement> Elements={});
-    // A recipe the skill is exactly one card copy short of (LDSkillCraft::MatchRecipe would name it with that copy), sharing at
-    // least one installed card: the recipe and the card (with the element its copy must hold). Invalid when none is.
+    // A recipe the skill is exactly one card copy short of (LDSkillCraft::MatchRecipes would complete it with that copy, beside
+    // the ones it completes already), sharing at least one installed card: the recipe and the card (with the element its copy
+    // must hold). Invalid when none is.
     struct FRecipeHint
     {
         FName Recipe;
@@ -1290,6 +1575,25 @@ namespace LDHUD
     };
     LOCKDOWN_API FRecipeHint RecipeOneAway(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Delivery,TConstArrayView<FName> Cards,
         TConstArrayView<ELDDemoElement> Elements={});
+    // P4-A body recipes (FLDDemoRecipeDefinition::bBody) on a body card's hover, in the skill recipe hint's words: "配方：<名>"
+    // when the body cards Body (copies repeated, Elements as in LDSkillCraft::MatchBodyRecipe) complete a body recipe using Card,
+    // else "还差一张凑成 <名>" for a body recipe using Card that they are one copy short of (LDSkillCraft::BodyRecipeMissing);
+    // empty otherwise.
+    LOCKDOWN_API FString BodyRecipeLine(const FLDDemoContentDefinitions& Content,FName Card,TConstArrayView<FName> Body,
+        TConstArrayView<ELDDemoElement> Elements={});
+    // A card's face tags, read from its rows: where it goes and its stat point ("技能 · 脑力+1"), at most two attributes that
+    // raise it ("↑技能强度"), and what it costs its skill or caster ("劲+12", "前摇+0.3s"); no card is exclusive (product
+    // decision 2026-12).
+    struct FCardQuickTags
+    {
+        FString PlaceBadge;
+        TArray<FString> ScaleTags;
+        TArray<FString> CostTags;
+    };
+    LOCKDOWN_API FCardQuickTags CardQuickTags(const FLDDemoContentDefinitions* Content,FName Card);
+    // What a card goes with, at the foot of its hover: at most two recipes it belongs to, the nearest first ("配方：地雷 +
+    // 引力（已有）=【陷坑】（限投掷）"), then one line of partners ("需要前置：重击 / 钩索 / 引力（提供位移）").
+    LOCKDOWN_API TArray<FString> CardSynergyLines(const FLDDemoContentDefinitions& Content,FName CardId,const FLDProgressionView& Progression);
     // bNonAttack: the slot is set to 非攻击 (CraftTerms); the target line says so and no damage line shows. Release: as in
     // CraftTerms (the numbers then are a release's now).
     LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
@@ -1337,10 +1641,17 @@ namespace LDHUD
     // A crafted skill's shown name: its delivery's name and its main build card's ("投掷·烈焰"); the main card is the one with
     // the most copies installed, ties to the lowest card native id; no build card leaves the delivery's name. Cards are
     // definition ids, one per copy (InstalledBuildCards); an empty list (another contender's skill) names the delivery only.
-    // A named recipe the cards complete (LDSkillCraft::MatchRecipe, Elements: InstalledBuildElements) names it instead. The one
-    // place a crafted skill is named.
+    // A named recipe the cards complete (LDSkillCraft::MatchRecipes, Elements: InstalledBuildElements) names it instead, every
+    // one they complete joined by "·" (RecipeNames). The one place a crafted skill is named.
     LOCKDOWN_API FString CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
         TConstArrayView<FName> Cards,TConstArrayView<ELDDemoElement> Elements={});
+    // The names of completed recipes joined by "·", the one asking the most copies first (then table order).
+    LOCKDOWN_API FString RecipeNames(const FLDDemoContentDefinitions& Content,TConstArrayView<const FLDDemoRecipeDefinition*> Recipes);
+    // 成方免代价 (配方 1C): the momentum a crafted skill of Delivery with Cards (Elements as in CraftedName) no longer pays because
+    // its recipes waive their component copies' craft_cost (LDSkillCraft::CardWaivers): LDSkillCraft::Castable without the
+    // waiver less with it, at the 非攻击 share when bNonAttack. The number the hover's "成方免代价：省 X 劲" states.
+    LOCKDOWN_API int64 RecipeSavedMomentumP2(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
+        TConstArrayView<FName> Cards,TConstArrayView<ELDDemoElement> Elements={},bool bNonAttack=false);
     // The own cast's public look (LDCastLook::Compose) from the own build, as Combat publishes it to observers; empty for a
     // skill that is no crafted skill or whose terms do not compose.
     // A Q/W/E skill's icon composed from existing icons: the base (a named recipe's, else the delivery's or a fixed skill's
@@ -1352,23 +1663,44 @@ namespace LDHUD
         FString EmblemIconId;
         FString EmblemGlyph;
         uint8 Element=0;
+        // A completed recipe gives the base icon.
+        bool bRecipe=false;
     };
     LOCKDOWN_API FComposedIcon ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
+    // The named recipe the own cards on a Q/W/E skill complete (the one ComposedIcon pictures); null when none or unknown.
+    LOCKDOWN_API const FLDDemoRecipeDefinition* SlotRecipe(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // A delivery's stand-in picture while the crafted skills' own art is pending: an existing skill icon of that delivery
     // (a landing, a flight, a targeted strike, a self cast). Empty for any other mode.
     LOCKDOWN_API FString DeliveryPlaceholderIcon(ELDDemoTargetMode Mode);
-    // Stats: the owner's projected attributes (its threat tier weighs the release against them, as Combat does).
+    // Stats: the owner's projected attributes (its threat tier weighs the release against them, as Combat does). Authority:
+    // the skill's own entry view, whose true radii (P1-C, ReleaseGeometryOf) the look carries instead of the composed ones.
     LOCKDOWN_API FLDObservedCastView OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId,
-        const FCardStats& Stats,TOptional<double> EffectiveFlightRangeCm = {});
+        const FCardStats& Stats,TOptional<double> EffectiveFlightRangeCm = {},const FLDCombatEntryView* Authority = nullptr);
+    // P1-C 单一权威几何: the radii the own aim preview draws for a Q/W/E, all from the authority's entry view
+    // (FLDCombatEntryView::AreaRadiusCm, ZoneRadiusCm, ProjectileRadiusCm), never from the ability rows: the rings round a
+    // ground skill's or a flight's landing (its impact, then the widest zone it leaves; a dash's area and zone), ascending, a
+    // flight's corridor half width and a self skill's ring round the feet (its area).
+    struct FAimRadii
+    {
+        TArray<float,TInlineAllocator<2>> LandingRingsCm;
+        float HalfWidthCm=0.f;
+        float SelfRingCm=0.f;
+    };
+    LOCKDOWN_API FAimRadii AimRadiiOf(const FLDCombatEntryView& Entry);
+    // P1-B legal ground: where the own preview of a ground-point cast draws its landing (the aim rings, the quick tap's mark, an
+    // unpinned wall's line): the same LDGroundLanding::Resolve the authority lands the release with, from CasterFoot within
+    // ReachCm with the caster's Capsule, so on a shore or a cliff's edge it marks the standable ground the cast lands on
+    // (bOutLanded true), not the air over the water. Requested unchanged without a registered ground or when nothing lands.
+    LOCKDOWN_API FVector PreviewGroundLanding(const ULDMapRegistry* Registry,const FVector& CasterFoot,const FVector& Requested,
+        double ReachCm,const FCollisionShape& Capsule,bool* bOutLanded=nullptr);
     // Card preview: what one build card (an offer's or a library copy) would do on each learned Q/W/E slot, before the player
     // tries. A slot that cannot take it says why: an empty slot, a fixed skill, then the server's install rule
     // (LDProgression::CheckInstall: a delivery that cannot carry its payload, the other target rules, host terms the card
-    // requires and the skill lacks, an exclusive card already there, a cost past the bar, a full workshop). One that can lists
+    // requires and the skill lacks, a full workshop; Exclusive and Momentum are no longer produced). One that can lists
     // the changes ("伤害 45 → 75", "冷却 6s → 7s", "前摇 +0.15s") and the skill's cost once it is on.
     enum class ECraftFit : uint8 { Fits, Empty, Fixed, Delivery, Refused, Terms, Exclusive, Momentum, Full };
     LOCKDOWN_API FString CraftFitText(ECraftFit Fit);
-    // The slot fit of an install check, and its reason line: the missing terms ("缺少元素、位移"), the exclusive card held
-    // ("已装「血契」，同类只能装一张"), the cost past the bar ("装上后劲耗 120，超过劲条 100"), the capacity ("构筑满了 6/6").
+    // The slot fit of an install check, and its reason line: the missing terms ("缺少元素、位移"), the capacity ("构筑满了 6/6").
     LOCKDOWN_API ECraftFit CraftFitOf(const LDProgression::FInstallCheck& Check);
     LOCKDOWN_API FString InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,
         int32 Installed,int32 Capacity);
@@ -1380,10 +1712,16 @@ namespace LDHUD
     // its live cap; Copies (installed or after the install) add as the craft merge does. Stack: a line naming the copies
     // when there are more than one; empty otherwise. NonAttack: the delivery target of a 非攻击 place (null: an attack place);
     // its terms apply as in CraftTerms (damage zeroed with one line saying so, then the delivery's compensation).
+    // bExpandFormula (Alt held): the equations above; otherwise each reads as its result and the attributes that raise it
+    // ("流血每层每跳 29 [↑攻击力] · 分 4 跳，每 1s"). Folds (折算) show either way.
     struct FCardFormula
     {
         TArray<FString> Lines;
         FString Stack;
+        // One per line: the result it states ("185", "+24"), empty on a line that states none.
+        TArray<FString> Totals;
+        // Some line shows only its result; bExpandFormula shows the equation behind it.
+        bool bFolded=false;
         // Rule A: on a host of HostMode carrying HostShape (ELDSkillHost bits: a creation under a locked target, a self move),
         // the parts of a build card that do nothing there ("范围更大", "更快"), joined with 、 (empty: every part acts, or no host).
         FString Inert;
@@ -1395,10 +1733,12 @@ namespace LDHUD
         TArray<FString> Costs;
     };
     LOCKDOWN_API FCardFormula CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
-        const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF);
+        const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF,
+        bool bExpandFormula=false);
     // The same over a definition (a card, or the rows a recipe adds as one build card).
     LOCKDOWN_API FCardFormula CardFormula(const FLDDemoContentDefinitions* Content,const FLDDemoCardDefinition& Card,const FCardStats& Stats,
-        int32 Copies,const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF);
+        int32 Copies,const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF,
+        bool bExpandFormula=false);
     // A completed recipe's section of its skill's hover card: "配方 · 黑洞：<its sentence>", then every number of the rows it
     // adds (CardFormula), the rows a skill of HostMode cannot deliver last, each "在这个技能上不生效：…".
     LOCKDOWN_API TArray<FString> RecipeLines(const FLDDemoContentDefinitions& Content,const FLDDemoRecipeDefinition& Recipe,
@@ -1416,9 +1756,10 @@ namespace LDHUD
     // an effect's by its family (damage, control, guard, movement), what it reads or changes of yours (生命上限, 移速, 劲,
     // 冷却, 范围, 更远, 刷新 …) as stats, the placed and flying things (书包, 陷阱, 飞行物 …) as things; a glossary keyword
     // (LDTerms::CardKeywords) is flagged so the face can mark it as explained on hover. Plain runs fill the rest.
-    // The attribute inks (AttackDamage … Crit) are the formula lines' (FormulaRuns), one per attribute.
+    // The attribute inks (AttackDamage … Crit) are the formula lines' (FormulaRuns), one per attribute. Fold is the P1-E
+    // 折算 badge (FoldBadge), high-contrast amber wherever a formula line is drawn.
     enum class ECardInk : uint8 { Plain, Fire, Water, Shock, Chill, Rot, Element, Damage, Control, Guard, Move, Stat, Thing,
-        AttackDamage, AbilityPower, Health, Resist, AttackSpeed, MoveSpeed, Haste, Crit };
+        AttackDamage, AbilityPower, Health, Resist, AttackSpeed, MoveSpeed, Haste, Crit, Fold };
     struct FCardRun
     {
         FString Text;
@@ -1428,16 +1769,28 @@ namespace LDHUD
     };
     LOCKDOWN_API TArray<FCardRun> CardRuns(const FString& Text);
     // A formula line (CardFormula) in runs: each attribute name in its own ink together with its ratio and current value
-    // ("35% 攻击力 (120)", "4% × 最大生命 (500)", "移速 × 0.15"); plain runs fill the rest.
+    // ("35% 攻击力 (120)", "4% × 最大生命 (500)", "移速 × 0.15"); plain runs fill the rest. A 折算 badge (FoldBadge, from 【折算
+    // to its 】) is one ECardInk::Fold run.
     LOCKDOWN_API TArray<FCardRun> FormulaRuns(const FString& Text);
-    // The rich-text style tag of a formula attribute ink ("ad", "ap", "hp", "mr", "as", "ms", "ha", "cr"); null for plain.
+    // P1-E 折算角标: the badge a folded amount wears inside a formula line, "【折算 ×25%】", or with the value it folds to,
+    // "【折算 ×25% → 2.5%】". ShareBp is the kept share (CARDS.MalletHandsShare for 千斤重锤 with 先出手, CARDS.DuplicateCopyShare
+    // for a further copy of one card).
+    LOCKDOWN_API FString FoldBadge(int64 ShareBp,const FString& FinalText=FString());
+    // The badge of Copies copies of one card when some of them fold: the first copy and every copy a completed recipe asks
+    // for (RecipeCopies) stay whole, each further one adds DuplicateShareBp; the value is the copies' total ("合计 ×1.65").
+    // Empty when no copy folds.
+    LOCKDOWN_API FString CopyFoldBadge(int32 Copies,int32 RecipeCopies,int64 DuplicateShareBp);
+    // The rich-text style tag of a formula attribute ink ("ad", "ap", "hp", "mr", "as", "ms", "ha", "cr") or of the 折算 badge
+    // ("fold"); null for plain.
     LOCKDOWN_API const TCHAR* FormulaInkTag(ECardInk Ink);
     // A formula line as rich-text markup: each FormulaRuns attribute run wrapped in its ink's tag, the rest escaped (and
     // wrapped in PlainTag when one is given).
     LOCKDOWN_API FString FormulaMarkup(const FString& Text,const TCHAR* PlainTag=nullptr);
     // A formula line broken to fit MaxWidth (Measure gives a piece's width): only in front of a " + ", " = ", " × ", " · " or
     // " → " or after a full-width comma, never inside an attribute run (FormulaRuns), so a figure like "(150)" never stands
-    // alone. Continuation lines keep the line's indent and two more spaces. A piece no break can shorten stays whole.
+    // alone. Continuation lines keep the line's indent and two more spaces. Phase 4 A3: a piece no term break can shorten
+    // takes a soft break (after a full-width colon or 、, else between two CJK characters, else at a space; never inside an
+    // attribute run or before closing punctuation); only a piece that is one unbreakable run stays whole.
     LOCKDOWN_API TArray<FString> WrapFormulaLine(const FString& Line,float MaxWidth,TFunctionRef<float(const FString&)> Measure);
     // What a skill popup formula line is, for its ink: the plain grey, a section head, a card's own factor, a release-time
     // growth, the temporary part and what it becomes once it ends, a cost.
@@ -1453,12 +1806,24 @@ namespace LDHUD
         ECraftFit Fit=ECraftFit::Empty;
         FString Reason;
         TArray<FString> Changes;
+        FString Impact,RecipeChange;
+        // The recipe the card completes here (with RecipeElement, the element a choosing card must take), else the recipe it
+        // leaves one card short and that card.
+        FString RecipeName,NextCard,NextRecipe;
+        ELDDemoElement RecipeElement=ELDDemoElement::None;
+        int64 CostP2=0,CooldownMs=0,WindupMs=0;
+        bool bHealthCost=false;
+        bool bChooseElement=false;
         // The skill's cost once the card is on ("装上后 劲 30 · 冷却 6s · 前摇 0.3s"); empty for a slot that cannot take it.
         FString After;
         // LDProgression::DefaultCardTarget's host: where a plain pick installs it.
         bool bDefault=false;
-        // "Q 投掷：伤害 45 → 75 · 前摇 +0.15s（装上后 劲 30 · 冷却 6s · 前摇 0.3s）", or "W 锁定：<reason>".
+        // "[Q 投掷] 伤害 +30 · 范围 +25%（劲 34→46） ★配成【陷坑】": what changes, the costs only when they do; or
+        // "[W 锁定] × <reason>".
         LOCKDOWN_API FString Line() const;
+        // P1-E: the 折算 badge its changes open with (a further copy past the recipe's, FoldBadge), drawn at the end of the
+        // build page's pre-pick row in the fold amber (ECardInk::Fold); empty when the card adds whole.
+        LOCKDOWN_API FString Fold() const;
     };
     struct FCraftPreview
     {
@@ -1467,7 +1832,7 @@ namespace LDHUD
         TArray<FCraftSlotPreview> Slots;
         // "构筑格 5/6 → 6/6", or "构筑格 6/6 已满".
         FString Capacity;
-        // A line for each slot that takes it, then one line per refusal reason naming its slots ("W E：只能装在白板技能上");
+        // A line for each slot that takes it, then one line per refusal reason naming its slots ("[W E] × 只能装在白板技能上");
         // empty slots and the capacity are left out.
         LOCKDOWN_API TArray<FString> Lines() const;
     };
@@ -1490,11 +1855,13 @@ namespace LDHUD
         FString IconId;
         bool bCurrent=false;
         // Swapping to it: the installed build cards that move over and the ones that go back to the library (one definition
-        // id per copy), as ApplySetDelivery decides (LDSkillCraft::Fits on the new row; past the momentum bar the last
-        // movers go back first).
+        // id per copy, in serial order), as the server's LDProgression::SwapSlotDelivery decides (the cards the new row cannot
+        // carry, then the ones left missing a term; a cost past the momentum bar sends none back). OverBarMs: the extra
+        // cooldown the kept cards' cost past the bar becomes there (LDSkillCraft::OverBarMs, 0 at or below the bar).
         TArray<FName> Keep;
         TArray<FName> Back;
-        // "当前", "保留 2 张", "保留 1 张 · 退回 烈焰 ×2".
+        int64 OverBarMs=0;
+        // "当前", "保留 2 张", "保留 1 张 · 退回 烈焰 ×2", "保留 3 张 · 劲耗过条，冷却 +0.3 秒".
         LOCKDOWN_API FString Line(const FLDDemoContentDefinitions* Content) const;
     };
     struct FDeliveryPicker
@@ -1529,10 +1896,6 @@ namespace LDHUD
     // and what its build part gave (a blueprint, a card offer or a held blueprint).
     LOCKDOWN_API FString FieldRewardEventName(FName Event);
     LOCKDOWN_API FString FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoContentDefinitions* Content);
-    // A field reward whose event the event feed already tells this machine as its own claim (the drop, the Boss, the camp
-    // markers, the mini flag and the arena): the HUD's personal lane leaves it to the feed, so one event reaches one notice
-    // layer (APP_SPEC §7).
-    LOCKDOWN_API bool FieldRewardInFeed(FName Event);
     // The field rewards listed past the first Known entries of the own view (the list only grows within a match).
     LOCKDOWN_API TArray<FLDFieldRewardView> NewFieldRewards(const FLDProgressionView& Progression,int32 Known);
     // Tells each field reward once: the first valid view of a match primes (a reconnect never replays old rewards), later
@@ -1722,6 +2085,24 @@ namespace LDHUD
     // status that blocks the slot's gates (ControlMask, ELDCombatControlBlock bits; 0: cast for Q/W/E, displacement for the
     // dash) when Statuses carries one ("沉默中，无法使用").
     LOCKDOWN_API FString CombatReceiptSlotNotice(const FLDCombatActionReceipt& Receipt,TConstArrayView<FLDCombatStatusView> Statuses={},uint8 ControlMask=0);
+    // P1-B 拒收有声快闪: the two characters flashed RefusalFlashSeconds on a red capsule above a slot whose press the server refused
+    // (冷却 / 被控 / 缺劲, and the nearest two for the other final refusals); empty when it flashes nothing (a cancel, a
+    // non-refusal, a protocol or service refusal, which the lane line explains).
+    constexpr double RefusalFlashSeconds=.6;
+    LOCKDOWN_API FString RefusalFlashLabel(ELDCombatReject Reject);
+    // P1-B 预输入上膛: a slot's chambered press (the Queued receipt the server sends as it buffers it, bBuffered). Step answers
+    // one receipt of the slot's entry: true when it chambers a press newly (sound it once); any later receipt of the chambered
+    // request (accepted, released, finished, refused) ends it. Shown while chambered and at most PrimedSeconds old (the
+    // pre-input queue's hold window, LDCombatPreInput::HoldSeconds, and a little slack), so a lost answer never leaves the ring
+    // turning.
+    struct FSlotPrime
+    {
+        uint64 Sequence=0;
+        double At=-1;
+    };
+    constexpr double PrimedSeconds=.5;
+    LOCKDOWN_API bool StepSlotPrime(FSlotPrime& Prime,const FLDCombatActionReceipt& Receipt,double Now);
+    LOCKDOWN_API bool SlotPrimed(const FSlotPrime& Prime,double Now);
     // The toast line for every own receipt that arrived since the last frame, oldest first: each distinct notice once, in
     // arrival order. Receipts of another match or life tell nothing; the lost protection is told once per life revision.
     LOCKDOWN_API FString CombatReceiptsNotice(const TArray<FLDCombatActionReceipt>& Arrived,uint32 Match,uint32 Life,uint64& ToldProtectionLifeRevision);
@@ -1785,11 +2166,22 @@ namespace LDHUD
         double LocalSeconds=0;
         FString LowCampName,HighCampName,EliteCampName,BossName;
     };
+    // The room-public contest events a feed line can announce (VISION_AND_UI 事件播报): F1's flags, the F2 arena and its
+    // cold-zone locker, the F3 black box, a landed drop, the Boss appearing, a newly named hot-search contender, a camp marker,
+    // the final's second hotspot joining (终局狂潮).
+    enum class EPublicEvent : uint8 { None, Flags, Arena, Escort, Airdrop, ColdLocker, Boss, Leader, CampMark, Overtime };
     struct FEventLine
     {
         FString Text;
         bool bSelf=false;   // the line is about the player (said with 你), so the feed can highlight it
         double At=0;        // local presentation time it was first shown
+        uint64 Serial=0;    // the feed's own count of the lines it told (client-local, never reset), so each is seen once
+        // A public contest event: shown in the live feed without Tab (ShowsInLiveFeed) and called out once under the top bar
+        // (FEventCallouts) by its short title and, when the place is public, the nearest of its sites (CalloutText).
+        bool bPublicEvent=false;
+        EPublicEvent PublicEvent=EPublicEvent::None;
+        FString CalloutTitle;
+        TArray<FVector> EventSites;
         uint64 AirdropClaimSerial=0;  // a drop claim line: relabelled while shown, as the owner view may arrive later
         // The own mid-field win (mini_flag / arena and its serial): its points are added once the own receipt is seen.
         FName RewardEvent;
@@ -1814,6 +2206,7 @@ namespace LDHUD
         FString SourceName;
         uint8 Reaction=0;
         int32 DepartureSeat=INDEX_NONE;
+        bool bWarning=false;
         // A Turf Rush emblem line, drawn as the actor's plate and name, then the event's glyphs: Minted, Picked and Dropped
         // the emblem (struck through when dropped), Delivered the emblem and the score pips against the win.
         enum class EEmblem : uint8 { None, Minted, Picked, Dropped, Delivered };
@@ -1828,7 +2221,7 @@ namespace LDHUD
     // event is a change between two observations of the same match: the first observation of a match only records the
     // state, so a screen that joins mid-match never replays what already happened. Told events: the flagpole opening, a
     // drop landing, being claimed and expiring, the Boss appearing, going down and leaving, camp markers being revealed,
-    // claimed and expiring, a new 上热搜 leader, the mini flag's and the arena's winner, each typhoon gust's warning (once, while it runs), and the final's emblem minted, picked up, dropped, delivered or expired and
+    // claimed and expiring, a new 上热搜 leader, the mini flag's and the arena's winner, each typhoon gust's warning (once, while it runs), the final's second hotspot joining (终局狂潮), and the final's emblem minted, picked up, dropped, delivered or expired and
     // each match point. An own reaction prompt of this match and the own current life is told
     // like a kill (but only as AssistPrompt, for the HUD's personal lane, never as a feed line), also on the first observation
     // of a match and when it was kept before the feed's first observation;
@@ -1843,12 +2236,16 @@ namespace LDHUD
         static constexpr int64 StaleKillMs=6000;
         void Observe(const FEventFeedInput& Input);
         const TArray<FEventLine>& Lines() const {return Shown;}
+        TConstArrayView<FEventLine> RecentEmblems(uint32 Match) const
+        {return Match==Generation?MakeArrayView(EmblemHistory):TConstArrayView<FEventLine>();}
         // The reaction assists told by the last Observe, oldest first; empty when none was.
         const TArray<FString>& AssistPrompts() const {return Prompts;}
     private:
         TArray<FEventLine> Shown;
+        TArray<FEventLine> EmblemHistory;
         TArray<FString> Prompts;
         uint64 ReactionAssistSerial=0;
+        uint64 LineSerial=0;
         uint32 Generation=0;
         bool bPrimed=false;
         uint64 KillSerial=0;
@@ -1856,9 +2253,11 @@ namespace LDHUD
         uint64 AirdropSerial=0;
         ELDAirdropPhase AirdropPhase=ELDAirdropPhase::None;
         ELDBossPhase BossPhase=ELDBossPhase::None;
-        // The mid-field objective as last observed.
-        uint8 ObjectiveSerial=0;
-        ELDObjectivePhase ObjectivePhase=ELDObjectivePhase::None;
+        // The mid-field objective rows as last observed (serial << 8 | slot -> phase), the escort's carrier and whether the
+        // cold-zone locker was out.
+        TMap<uint16,ELDObjectivePhase> ObjectivePhases;
+        FGuid EscortCarrier;
+        bool bColdLockerSeen=false;
         // The camp markers as last observed: their segment and the High / Elite phases.
         uint8 MarkerSegment=0;
         ELDFieldMarkerPhase MarkerPhases[2]={ELDFieldMarkerPhase::None,ELDFieldMarkerPhase::None};
@@ -1878,6 +2277,42 @@ namespace LDHUD
         TSet<FGuid> MatchPointWas;
         // 台风: the gust whose warning (its trigger time) was last told.
         int64 TyphoonToldAtMs=0;
+        // 终局狂潮: the final's second hotspot as last observed.
+        ELDDailyModifier OvertimeDaily=ELDDailyModifier::None;
+    };
+    // The live feed without Tab (the hold-Tab board shows every recent line): warnings, seat departures, the non-kill lines
+    // about the player, every public contest event (FEventLine::bPublicEvent) and another contender's kill (IsKillRow).
+    LOCKDOWN_API bool ShowsInLiveFeed(const FEventLine& Line);
+    // A contender's kill as the live feed's picture row (killer, then victim), LiveKillSeconds long. The own kill never enters
+    // the feed (it is the centre K.O.), and a death no contender dealt stays on the board.
+    LOCKDOWN_API bool IsKillRow(const FEventLine& Line);
+    constexpr double LiveKillSeconds=2.5;
+    // L_Demo's compass (north is world -Y, east +X, south +Y): the eight-way word (北 东北 东 东南 南 西南 西 西北) for To seen
+    // from From on the ground plane; empty when To lies within MinCm.
+    LOCKDOWN_API FString CompassWord(const FVector& From,const FVector& To,double MinCm=100.);
+    // A distance in whole metres, compact ("42m"), for the event callout and the off-screen edge marks.
+    LOCKDOWN_API FString CompactMetres(double Cm);
+    // The event callout's words: the line's callout title (its text without one), then for the site nearest OwnFeet its compass
+    // word and compact metres (「空投外卖落地 · 东北 42m」); the title alone without a public site or the own feet.
+    LOCKDOWN_API FString CalloutText(const FEventLine& Line,const FVector* OwnFeet);
+    // The event callouts under the top bar (VISION_AND_UI 事件播报): every public event line the feed tells (by its Serial) is
+    // queued and shown one at a time for ShowSeconds of local presentation time, the next starting when it ends; beyond
+    // MaxQueued waiting lines the oldest waiting one leaves. A new match starts empty. Local presentation only.
+    class LOCKDOWN_API FEventCallouts
+    {
+    public:
+        static constexpr double ShowSeconds=2.8;
+        static constexpr int32 MaxQueued=4;
+        void Observe(TConstArrayView<FEventLine> Lines,uint32 Match,double Now);
+        // The callout shown since StartedAt (null when none).
+        const FEventLine* Current() const {return Queue.IsEmpty()?nullptr:&Queue[0];}
+        double StartedAt() const {return Started;}
+        bool IsBusy() const {return !Queue.IsEmpty();}
+    private:
+        TArray<FEventLine> Queue;
+        uint32 Generation=0;
+        uint64 SeenSerial=0;
+        double Started=-1.;
     };
 
     // ---- On-air broadcast chrome (APP_SPEC §7) ----
@@ -1951,6 +2386,9 @@ namespace LDHUD
         TArray<EFormulaKind> FormulaKinds;
         // The package multiplier a release now settles with (CraftTerms' PackageBp).
         int64 ReleasePackageBp=10000;
+        // P1-E: the amber 折算 chip the popup's top right wears while a further copy of a card on this skill folds ("折算 ×65%",
+        // CARDS.DuplicateCopyShare); empty otherwise.
+        FString FoldCorner;
     };
     // PV-04: the numbers are current (temporary terms in); with the catalog Snapshot, while a temporary term changes the damage
     // the damage line says 含临时 and the next line gives the damage on the permanent stats (临时结束后).

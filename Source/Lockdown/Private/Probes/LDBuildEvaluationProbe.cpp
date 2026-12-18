@@ -1,4 +1,5 @@
 #include "Probes/LDBuildEvaluationProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -706,13 +707,7 @@ public:
     }
 
     bool Save(const TSharedRef<FJsonObject>& Value, const FString& Relative) const
-    {
-        FString Json;
-        const FString File = FPaths::Combine(Output, Relative);
-        return FJsonSerializer::Serialize(Value, TJsonWriterFactory<>::Create(&Json))
-            && FFileHelper::SaveStringToFile(Json, *(File + TEXT(".tmp")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-            && IFileManager::Get().Move(*File, *(File + TEXT(".tmp")), true, true);
-    }
+    { return LDProbeReport::Publish(Value, FPaths::Combine(Output, Relative)); }
 
     bool FinishRun()
     {
@@ -1230,11 +1225,10 @@ void LDDemoTests::StartBuildEvaluation(ALDPlayerController& Controller)
     bStarted = true;
     auto Probe = MakeShared<FLDBuildEvaluationProbe>();
     FString InputPath, Json, Error;
-    const FString Artifacts = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"));
     if (!FParse::Value(FCommandLine::Get(), TEXT("LDBuildEvalInput="), InputPath)
         || !FParse::Value(FCommandLine::Get(), TEXT("LDBuildEvalOutput="), Probe->Output)
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output), Artifacts)
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(InputPath), Artifacts)
+        || !LDProbeReport::IsUnderArtifacts(Probe->Output)
+        || !LDProbeReport::IsUnderArtifacts(InputPath)
         || !FFileHelper::LoadFileToString(Json, *InputPath)
         || !LDBuildEvaluation::ParseInput(Json, Probe->Input, Error))
     {

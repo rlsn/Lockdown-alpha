@@ -275,7 +275,10 @@ bool ALDGameMode::RetireMatch(bool bAbortedStart, FString& Error)
     ReleasePhasePrepared(PreparedFieldReturn);
     MatchContext = Next;
     MatchPhase = ELDMatchPhase::Lobby;
+    ParkAtMs.Reset();
     if (!AdvanceRoster(Error)) { return false; }
+    // P4-B: the late friends on the bench take real seats in the room that just opened.
+    SeatBenchMembers();
     bPublicMatchDirty = true;
     bLobbyDirty = true;
     PublishMatchOutcome();

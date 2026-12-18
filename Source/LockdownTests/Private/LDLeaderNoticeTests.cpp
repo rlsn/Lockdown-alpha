@@ -1,5 +1,6 @@
 #include "World/LDLeaderNotice.h"
 #include "Framework/LDCaptureTypes.h"
+#include "LDTestSchedule.h"
 #include "Misc/AutomationTest.h"
 #include <limits>
 
@@ -35,17 +36,7 @@ LDLeaderNotice::FCandidate Candidate(uint32 Id, uint8 Level, uint64 Kills, bool 
 
 FLDPublicMatchView ViewAt(const FLDLeaderState& State, int64 NowMs)
 {
-    FLDPublicMatchView View;
-    View.Generation = 1;
-    View.PublicRevision = 1;
-    View.Phase = ELDMatchPhase::Development;
-    View.ServerNowMs = NowMs;
-    View.StartedAtMs = State.Rules.StartedAtMs;
-    View.OpenAtMs = 1000000;
-    // #198: world schedules are field progress T; a field running since T=0 at authority 0 makes T equal NowMs.
-    View.Timeline.Generation = View.Generation;
-    View.Timeline.Stage = ELDMatchStage::FinalField;
-    View.Timeline.FieldEndT = -1;
+    FLDPublicMatchView View = LDTestSchedule::ViewAt(NowMs, State.Rules.StartedAtMs);
     View.Leader = State.View();
     return View;
 }

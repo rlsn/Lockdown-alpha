@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Character/LDCastLook.h"
 #include "Combat/LDSkillCraft.h"
 #include "Framework/LDLifeAuthority.h"
 #include "Framework/LDPacingTypes.h"
@@ -375,6 +376,132 @@ int64 LDCombatSourceRules::ReduceReadyAt(int64 ReadyAtMs, int64 NowMs, int64 Amo
     return AmountMs>=ReadyAtMs-NowMs ? NowMs : ReadyAtMs-AmountMs;
 }
 
+int64 LDCombatSourceRules::ReduceReadyAt(int64 ReadyAtMs, int64 NowMs, int64 AmountMs, int64 FloorAtMs)
+{
+    const int64 Cut=ReduceReadyAt(ReadyAtMs,NowMs,AmountMs);
+    return Cut==ReadyAtMs ? ReadyAtMs : FMath::Max(Cut,FMath::Min(ReadyAtMs,FloorAtMs));
+}
+
+void FLDCombatTrack::CutReadyAt(int64 NowMs, int64 AmountMs)
+{
+    ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(ReadyAtMs,NowMs,AmountMs,ReuseFloorAtMs);
+}
+
+void FLDCombatTrack::RefreshReadyAt(int64 NowMs)
+{
+    ReadyAtMs=LDCombatSourceRules::RefreshReadyAt(ReadyAtMs,NowMs,ReuseFloorAtMs);
+}
+
+int64 LDCombatSourceRules::RefreshReadyAt(int64 ReadyAtMs, int64 NowMs, int64 FloorAtMs)
+{
+    return ReadyAtMs<=NowMs ? ReadyAtMs : FMath::Min(ReadyAtMs,FMath::Max(NowMs,FloorAtMs));
+}
+
+int32 LDCombatSourceRules::SlotOf(const FLDDemoContentDefinitions& Content, FName DefinitionId)
+{
+    const FString Id=DefinitionId.ToString();
+    const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([&Id](const FLDDemoAbilityDefinition& Row) { return Row.Id==Id; });
+    return Ability ? LDProgression::CraftedSlot(*Ability) : INDEX_NONE;
+}
+
+int64 LDCombatSourceRules::MinReuseMs(const FLDDemoContentDefinitions& Content, FName DefinitionId)
+{
+    return FMath::Max<int64>(Content.Parameters.Slots.MinReuseMs(SlotOf(Content,DefinitionId)),0);
+}
+
+LDCombatSourceRules::FLDWallImpactOutcome LDCombatSourceRules::WallImpactOutcome(const FLDDemoGrammarParameters& Grammar, double RemainingCm,
+    int64 UpgradeStunMs)
+{
+    FLDWallImpactOutcome Out;
+    const FLDDemoRational& Min=Grammar.PinMinRemainingCm;
+    const double MinCm=Min.Denominator>0 ? double(Min.Numerator)/double(Min.Denominator) : 0.;
+    if (!FMath::IsFinite(RemainingCm) || RemainingCm<MinCm || RemainingCm<=0.) { return Out; }
+    Out.bPinned=true;
+    if (UpgradeStunMs>0) { Out.StunMs=UpgradeStunMs; }
+    else { Out.PinMs=FMath::Max<int64>(Grammar.PinMs,0); }
+    return Out;
+}
+
+int64 LDCombatSourceRules::PinImpactP2(const FLDDemoGrammarParameters& Grammar, int64 PusherADP2)
+{
+    const int64 AD=FMath::Max<int64>(PusherADP2,0), RatioBp=FMath::Max<int64>(Grammar.PinImpactADRatioBp,0);
+    return FMath::Max<int64>(Grammar.PinImpactP2,0)+AD/10000*RatioBp+AD%10000*RatioBp/10000;
+}
+
+int64 LDCombatSourceRules::PassivePushKeepBp(int64 ResistSumBp, int64 FloorBp)
+{
+    const int64 Floor=FMath::Clamp<int64>(FloorBp,0,10000);
+    const int64 Sum=FMath::Max<int64>(ResistSumBp,0);
+    return FMath::Max(Floor,int64(10000)*10000/(10000+Sum));
+}
+
+int64 LDCombatSourceRules::MalletBonusBp(double UncappedPerSec, double ThresholdPerSec, int64 RatioBpSum, int64 CapBp, int64 ShareBp)
+{
+    if (!(ThresholdPerSec>0.) || !FMath::IsFinite(UncappedPerSec) || UncappedPerSec<=ThresholdPerSec || RatioBpSum<=0) { return 0; }
+    // Whole percents over the threshold, bounded so the product stays inside int64 long before the cap.
+    const int64 ExcessPercent=FMath::Min<int64>(int64(FMath::FloorToDouble((UncappedPerSec-ThresholdPerSec)/ThresholdPerSec*100.+1e-9)),1000000);
+    const int64 Raw=ExcessPercent*FMath::Min<int64>(RatioBpSum,1000000);
+    const int64 Shared=Raw/10000*FMath::Clamp<int64>(ShareBp,0,10000)+Raw%10000*FMath::Clamp<int64>(ShareBp,0,10000)/10000;
+    return FMath::Clamp<int64>(Shared,0,FMath::Max<int64>(CapBp,0));
+}
+
+int64 LDCombatSourceRules::CommitWindowMs(const FLDDemoGrammarParameters& Grammar, ELDDemoTargetMode Mode)
+{
+    switch (Mode)
+    {
+    case ELDDemoTargetMode::DirectionProjectile: case ELDDemoTargetMode::DirectionLine: return FMath::Max<int64>(Grammar.CommitProjectileMs,0);
+    case ELDDemoTargetMode::GroundPoint: case ELDDemoTargetMode::DirectionCone: case ELDDemoTargetMode::Self:
+        return FMath::Max<int64>(Grammar.CommitGroundMs,0);
+    case ELDDemoTargetMode::Unit: return FMath::Max<int64>(Grammar.CommitLockMs,0);
+    default: return 0;
+    }
+}
+
+bool LDCombatSourceRules::ApplyCommitWindow(const FLDDemoContentParameters& Parameters, FLDCombatActiveTerms& Terms)
+{
+    const FLDDemoRational& Displace=Parameters.Grammar.CommitDisplaceCm;
+    const double DisplaceCm=Displace.Denominator>0 ? double(Displace.Numerator)/double(Displace.Denominator) : 0.;
+    if (!LDCastLook::HeavyMoveOf(Terms.Values,DisplaceCm,Terms.bAceEmpowered).bHeavy) { return false; }
+    const int64 WindowMs=CommitWindowMs(Parameters.Grammar,Terms.Target.Mode);
+    if (WindowMs<=Terms.WindupMs) { return false; }
+    Terms.WindupMs=WindowMs;
+    return true;
+}
+
+ELDWallSurface LDCombatSourceRules::WallSurfaceOf(bool bCreation, bool bBlocksSight)
+{
+    return bCreation ? ELDWallSurface::Creation : bBlocksSight ? ELDWallSurface::Concrete : ELDWallSurface::Rail;
+}
+
+int64 LDCombatSourceRules::BrainsAPPerPointP2(const FLDDemoContentDefinitions& Content)
+{
+    const FString Brains=LDMilestones::StatIdOf(ELDMilestoneStat::Brains);
+    for (const FLDDemoStatDefinition& Stat : Content.Stats)
+    {
+        if (Stat.Id!=Brains) { continue; }
+        int64 Out=0;
+        for (const FLDDemoStatBonus& Bonus : Stat.PerPoint) { if (Bonus.Stat==ELDDemoBonusStat::APFlat) { Out+=FMath::Max<int64>(Bonus.Amount,0); } }
+        return Out;
+    }
+    return 0;
+}
+
+int64 LDCombatSourceRules::BlankScaleTermP2(const LDMilestones::FStatPoints& Points, const FLDProjectedAttributes& Final,
+    const FLDDemoSlotParameters& Slots, int64 BrainsAPPerPointP2, int64 RatioBp)
+{
+    if (RatioBp<=0) { return 0; }
+    const int64 PerPoint[LDMilestones::StatCount]={Slots.PhysiquePerPointP2,Slots.ThickSkinPerPointP2,Slots.StrengthPerPointP2,
+        Slots.BrainsPerPointP2,Slots.AgilityPerPointP2};
+    double ScaleP2=0.;
+    for (int32 Stat=0; Stat<LDMilestones::StatCount; ++Stat)
+    { ScaleP2+=double(FMath::Max(Points.Points[Stat],0))*double(FMath::Max<int64>(PerPoint[Stat],0)); }
+    // The ability power no brains point explains still scales the blank as it always did.
+    const double PointAPP2=double(FMath::Max(Points.Of(ELDMilestoneStat::Brains),0))*double(FMath::Max<int64>(BrainsAPPerPointP2,0));
+    ScaleP2+=FMath::Max(double(FMath::Max<int64>(Final.APP2,0))-PointAPP2,0.);
+    const double TermP2=FMath::FloorToDouble(ScaleP2*double(RatioBp)/10000.+1.e-6);
+    return TermP2>=double(MAX_int64/2) ? MAX_int64/2 : int64(TermP2);
+}
+
 FVector LDCombatSourceRules::CraftDashHeading(const FVector& AimDirection, ELDDemoTargetMode Mode, const FVector& Foot,
     const FVector& TargetPoint, const FVector& TargetFoot, const FVector& Facing)
 {
@@ -526,7 +653,7 @@ bool ALDCombatDirector::ResolveEntry(const FLDCombatEntityRecord& Record, ELDCom
 }
 
 bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
-    const FLDDemoAbilityDefinition* Ability, FLDCombatActiveTerms& Out) const
+    const FLDDemoAbilityDefinition* Ability, FLDCombatActiveTerms& Out, const FLDRunUpSample* LockedRunUp) const
 {
     Out=FLDCombatActiveTerms();
     const FLDDemoContentSnapshot* Content=Catalog();
@@ -555,6 +682,13 @@ bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDC
     const FLDAttributeProjection* Compiled=&Record.Projection;
     FLDAttributeProjection Live;
     const FLDBodyCombatState* Body=FindEntityBody(Record.Entity);
+    if (LockedRunUp) { Out.RunUp=*LockedRunUp; }
+    else if (Body && !Body->bPendingDeath && Record.Projection.RunUpWindowMs>0)
+    {
+        const auto* Mode=Core();
+        if (!Mode || !EffectiveMoveSpeed(*Body,Out.RunUp.SpeedCmPerSec)) { return false; }
+        Out.RunUp.NetCm=Body->RunUp.NetCm(double(Mode->GetAuthorityNowMs())/1000.,Record.Projection.RunUpWindowMs);
+    }
     if (Body && !Body->bPendingDeath && (Body->AttributeProjection.Final.AttackSpeed.Numerator!=Record.Projection.Final.AttackSpeed.Numerator
         || Body->AttributeProjection.Final.AttackSpeed.Denominator!=Record.Projection.Final.AttackSpeed.Denominator))
     {
@@ -609,6 +743,9 @@ bool ALDCombatDirector::AbilityCooldownMs(const FLDDemoContentSnapshot& Content,
     {
         if (Life && Life->HasDaily(ELDDailyModifier::Bumper))
         { Out=LDPacing::CutCooldownMs(Out,Params.Daily.BumperDashCooldownCutBp); }
+        int64 IceCutBp=0;
+        if (!IceDashCutBp(Body,IceCutBp,Error)) { return false; }
+        if (IceCutBp>0) { Out=LDPacing::CutCooldownMs(Out,IceCutBp); }
     }
     else
     {
@@ -616,6 +753,12 @@ bool ALDCombatDirector::AbilityCooldownMs(const FLDDemoContentSnapshot& Content,
             Content.Get().Formulas.HasteScaleP2,Out,Error)) { return false; }
         if (Life && Life->HasDaily(ELDDailyModifier::FreeSkills))
         { Out=LDPacing::CutCooldownMs(Out,Params.Daily.FreeSkillCooldownCutBp); }
+        // Phase 2B 擂台战意: a learned cooldown started inside the open arena runs OBJECTIVE.ArenaCooldownHaste faster; the
+        // slot's shortest reuse (Track.ReuseFloorAtMs) still holds.
+        if (Life && Body.Victim.Kind==ELDVictimKind::Contender)
+        {
+            if (const int64 HasteBp=Life->ArenaCooldownHasteBp(Body.Victim.EntityId); HasteBp>0) { Out=LDPacing::HasteCooldownMs(Out,HasteBp); }
+        }
     }
     if (IsRestContender(Body)) { Out=LDPacing::CutCooldownMs(Out,RestCooldownReductionBp); }
     // Respect the technical floor of a learned active's animation and networking.
@@ -665,16 +808,24 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     const FLDDemoAbilityValues* Values=&Terms.Values;
     View.TargetMode=static_cast<uint8>(Target->Mode);
     View.MomentumCostP2=Values->MomentumCostP2;
+    View.bPrecisePlacement=Target->Mode==ELDDemoTargetMode::GroundPoint && LDSkillCraft::PrecisePlacement(Values->Effects);
+    // P1-C 单一权威几何: the radii this release would hit with now (its body's growth once it has one).
+    const FLDReleaseGeometry Geometry=Body ? ReleaseGeometryOf(*Body,Terms)
+        : LDCombatSourceRules::ReleaseGeometryOf(Terms.Target,Terms.Values,1.,1.);
+    View.AreaRadiusCm=float(Target->Mode==ELDDemoTargetMode::Self || Geometry.ImpactCm<=0. ? Geometry.SelfAreaCm : Geometry.ImpactCm);
+    View.ZoneRadiusCm=float(Geometry.ZoneCm);
+    View.ProjectileRadiusCm=float(Geometry.FlightHalfWidthCm);
     for (const FLDDemoEffectDefinition& Effect : Values->Effects)
     {
         const auto Cm=[](const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; };
-        // A wall's blocker runs its length plus its half thickness at each end (ShapeBagBlocker).
+        // A wall's blocker runs its length plus its half thickness at each end (ShapeBagBlocker), grown by 越杀越大 and held to
+        // its cap as the release raises it (GrownBagOf).
         if (Effect.GetOp()==ELDDemoEffectOp::Tape)
         { View.TapeLengthCm=FMath::Max(View.TapeLengthCm,int32(FMath::RoundToDouble(Cm(Effect.DistanceCm)))); }
         else if (Effect.GetOp()==ELDDemoEffectOp::Bag && Effect.ExtraDistanceCm.Numerator>0)
         {
-            View.WallLengthCm=FMath::Max(View.WallLengthCm,
-                int32(FMath::RoundToDouble(Cm(Effect.ExtraDistanceCm)+Cm(Effect.DistanceCm)*2.)));
+            View.WallLengthCm=FMath::Max(View.WallLengthCm,int32(FMath::RoundToDouble(
+                GrownBagOf(Effect,Geometry.GrowScale,Terms.WallLengthCap).WholeLengthCm())));
         }
     }
     // The owner's card text reads what this release would do now: its damage factors and its hasted cooldown.
@@ -703,7 +854,10 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
             int64 DurationMs=0;
             FString CooldownError;
             if (AbilityCooldownMs(Content,*Body,false,Values->CooldownMs,DurationMs,CooldownError))
-            { View.NextCooldownMs=DurationMs; }
+            {
+                View.NextCooldownMs=IsRestContender(*Body) ? DurationMs
+                    : FMath::Max(DurationMs,LDCombatSourceRules::MinReuseMs(Content.Get(),Source.DefinitionId));
+            }
         }
     }
     // A dash has no authored target range; its reach is the Dash effect distance of the active.
@@ -728,7 +882,9 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
             View.Unavailable=ELDCombatReject::AuthorityDataUnavailable;
             return View;
         }
-        View.RangeCm=int32(FMath::RoundToDouble(double(LDCombatSourcesDetail::DisplayCm(LDCombatSourcesDetail::RationalValue(Innate.DistanceCm)))*double(Terms.DashScaleBp)/10000.));
+        // D05: one dash of the charged D runs the card's distance (ScaleInnateDash).
+        const FLDDemoRational& RangeBase=Terms.DashExtraCharges>0 && Terms.DashChargeDistanceCm.Denominator>0 ? Terms.DashChargeDistanceCm : Innate.DistanceCm;
+        View.RangeCm=int32(FMath::RoundToDouble(double(LDCombatSourcesDetail::DisplayCm(LDCombatSourcesDetail::RationalValue(RangeBase)))*double(Terms.DashScaleBp)/10000.));
         View.MomentumCostP2=0;
         if (const auto* Content=Catalog(); Body && Content && !Record.bUnlimitedSkills)
         {
@@ -747,27 +903,20 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         }
     }
     if (Body) { View.BlinkUntilMs=BlinkUntilMs(*Body,Source,NowMs); }
+    if (Body && QuickWitCutBp(*Body,Source,NowMs)>0) { View.QuickWitUntilMs=Body->QuickWitUntilMs; }
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Body || Body->bPendingDeath || !Content) { View.Unavailable=ELDCombatReject::Dead; return View; }
-    // The cost the release would take now (ReleaseAbility): nothing for the innate dash or a K12 health payment.
-    if (Source.Kind==ELDCombatSourceKind::Innate || Terms.HPCostBpPerMomentum>0) { View.MomentumCostP2=0; }
+    // The cost the release would take now (ReleaseAbility): nothing for the innate dash or a K12 health payment, the
+    // quick-wit cut taken off (EffectiveMomentumCostP2, the admission's price), so the owner and the AI read what it pays.
+    View.MomentumCostP2=EffectiveMomentumCostP2(*Body,Source,Terms,NowMs);
     FLDActiveGateInput Gate;
     Gate.NowMs=NowMs;
     Gate.ReadyAtMs=View.ReadyAtMs;
-    // D05: while a later segment of the split dash is open, its key (D or the skill's) is ready for it (free, keeping the
-    // cooldown).
-    const bool bSplitOpen=Body->SplitOpenFor(Source,NowMs);
-    if (bSplitOpen)
     {
-        View.SplitLeft=uint8(FMath::Clamp(Body->SplitDashLeft,1,255));
-        View.SplitUntilMs=Body->SplitDashUntilMs;
-        Gate.ReadyAtMs=NowMs;
-    }
-    if (Source.Kind!=ELDCombatSourceKind::Innate)
-    {
+        // D05's dash charges ride on the D track too; a Q/W/E reads its own charges (ActiveChargesOf).
         FString ChargeError;
         int32 Charges=1;
-        if (!SkillChargesOf(*Body,Source,*Values,Charges,ChargeError))
+        if (!ActiveChargesOf(*Body,Source,Terms,Charges,ChargeError))
         {
             View.Unavailable=ELDCombatReject::AuthorityDataUnavailable;
             return View;
@@ -782,7 +931,6 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     if (InstallmentApplies(*Body,Source.Kind==ELDCombatSourceKind::Innate,Terms.HPCostBpPerMomentum>0,
             Gate.MomentumCostP2))
     { Gate.MomentumCostP2=Gate.MomentumP2; }
-    if (bSplitOpen) { Gate.MomentumCostP2=0; }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*Values);
     Gate.Roots=&Body->Roots;
@@ -790,7 +938,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     Gate.bDisplacementBlocked=IsActionBlocked(*Body,ELDCombatControlAction::Displacement);
     View.Unavailable=LDCombatSourceRules::ActiveGate(Gate,Content->Get().Policies);
     // 技能不要钱: a Q/W/E the body cannot pay DAILY.FreeSkillHPCost for and live is refused (the AI and the key read it).
-    if (View.Unavailable==ELDCombatReject::None && Source.Kind!=ELDCombatSourceKind::Innate && !bSplitOpen)
+    if (View.Unavailable==ELDCombatReject::None && Source.Kind!=ELDCombatSourceKind::Innate)
     {
         const ILDLifeAuthority* DailyMode=Authority();
         if (DailyMode && DailyMode->HasDaily(ELDDailyModifier::FreeSkills)
@@ -800,7 +948,8 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     // blink_back: inside its release's window the cooling key stays pressable (ProcessDirect turns the press into the blink).
     if (View.Unavailable==ELDCombatReject::Cooldown && !Gate.bControlBlocked && !Gate.bDisplacementBlocked && HasBlinkBack(*Body,Source,NowMs))
     { View.Unavailable=ELDCombatReject::None; }
-    if (View.Unavailable==ELDCombatReject::None && Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability)
+    if (View.Unavailable==ELDCombatReject::None && Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability
+        && !DashCancelsOwnWindup(*Body,Entry,NowMs))
     { View.Unavailable=ELDCombatReject::Busy; }
     return View;
 }
@@ -813,6 +962,15 @@ bool ALDCombatDirector::SkillChargesOf(const FLDBodyCombatState& Body, const FLD
     TArray<FLDPassiveEffectRef> Stalls;
     if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Source, Stalls, Error)) { return false; }
     Out=LDCombatSourceRules::SkillCharges(Values, Stalls.Num(), bCrafted);
+    return true;
+}
+
+bool ALDCombatDirector::ActiveChargesOf(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
+    int32& Out, FString& Error) const
+{
+    Out=1;
+    if (Source.Kind!=ELDCombatSourceKind::Innate && !SkillChargesOf(Body,Source,Terms.Values,Out,Error)) { return false; }
+    Out=FMath::Max(Out,1)+FMath::Max(Terms.DashExtraCharges,0);
     return true;
 }
 
@@ -1091,8 +1249,8 @@ bool ALDCombatDirector::OwnerCardStacks(const FLDCombatEntityRecord& Record, con
     if (!CollectPassiveEffects(Projection,ELDDemoEffectOp::SkillGrowth,Refs,Error)) { return false; }
     for (const FLDPassiveEffectRef& Ref : Refs)
     {
-        const int32* Hits=Record.CardGrowth.SkillHits.Find(Ref.Serial);
-        Add(Ref,Hits ? *Hits : 0);
+        const int64* HostLayers=Record.CardGrowth.SkillLayersC.Find(Ref.Serial);
+        Add(Ref,HostLayers ? *HostLayers/100 : 0);
     }
     if (!Body) { return true; }
     // K16: whole intervals the host stood ready and idle (ReleaseFactors).
@@ -1197,6 +1355,9 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
     Out.LeashHeldCount=Record->LeashHeldCount;
     Out.KnockedCount=Record->KnockedCount;
     Out.KnockedOffCount=Record->KnockedOffCount;
+    Out.ZoneChannelHoldCount=Record->ZoneChannelHoldCount;
+    Out.HeavyCarryCount=Record->HeavyCarryCount;
+    Out.BoostCount=Record->BoostCount;
     Out.BuildSafeAtMs=LDCombatSourceRules::BuildSafeAtMs(Record->LastBuildUnsafeAtMs,Content->Get().Parameters.BuildSafeWindowMs);
     // The chain history belongs to the contender: an eliminated one without a body still receives its last chain ends.
     ReadOwnerChains(Caller.EntityId,Out.Chains);
@@ -1370,6 +1531,12 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
                 Out.ActionPhase=ELDCombatPhase::Accepted;
                 Out.ActionToken=Body->Action->Token;
                 Out.ActionReleaseAtMs=Body->Action->ReleaseAtMs;
+            }
+            // 连珠炮 (Review1-A): the open barrage the owner client keeps aiming (ServerBarrageAim) until its last shot.
+            if (Body->BarrageAim.BarrageId.IsValid() && Body->BarrageAim.DirectSequence>0 && Body->BarrageAim.UntilMs>=NowMs)
+            {
+                Out.BarrageSequence=Body->BarrageAim.DirectSequence;
+                Out.BarrageUntilMs=Body->BarrageAim.UntilMs;
             }
             Out.Cues=CueFactsOf(*Body);
             if (const TArray<FLDCardTriggerCue>* Triggers=CardTriggerCues.Find(Body->Victim.EntityId)) { Out.Cues.CardTriggers=*Triggers; }

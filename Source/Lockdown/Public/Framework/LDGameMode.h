@@ -16,6 +16,8 @@
 #include "World/LDWorldQueryTypes.h"
 #include "World/LDLeaderNotice.h"
 #include "World/LDFieldPacing.h"
+#include "World/LDFieldEscort.h"
+#include "World/LDRestDummy.h"
 #include "Framework/LDPacingTypes.h"
 #include "Vision/LDViewTypes.h"
 #include "Core/LDLog.h"
@@ -24,6 +26,7 @@
 #include "LDGameMode.generated.h"
 
 class ALDVisionDirector;
+enum class ELDControlKind : uint8;
 class ALDCombatDirector;
 class ALDPlayerController;
 class ALDCharacter;
@@ -169,14 +172,12 @@ public:
     // Transactions (growth applies only there or in DeathsAndRewards): the first living contender inside the pickup disk
     // of a landed drop claims it through the growth reward composite. False only on an authority fault.
     bool ClaimAirdrop(const FLDGameplayWritePermit& Permit, FString& Error);
-    // One drop's claim: the first unprotected toucher of a landed drop takes the airdrop reward. Tag names it in logs.
-    bool ClaimDrop(FLDAirdropState& Drop, const TCHAR* Tag, const FLDGameplayWritePermit& Permit, FString& Error);
+    // One drop's claim: the first unprotected toucher of a landed drop takes the airdrop reward Event (LDFieldRewardEvent).
+    bool ClaimDrop(FLDAirdropState& Drop, FName Event, const FLDGameplayWritePermit& Permit, FString& Error);
     // A whole camp clear leaves a recovery orb on its anchor; the first living contender to touch it takes it.
     void DropCampPickups(const FVector& PositionCm, FName CampId, ELDDemoCampTier Tier);
     bool ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FString& Error);
     const TArray<FLDRecoveryOrbView>& GetRecoveryOrbs() const { return RecoveryOrbs; }
-    // Transactions: grants the trending survival points counted so far; one that fails stays owed.
-    bool PayTrendingPoints(const FLDGameplayWritePermit& Permit, FString& Error);
     // Driver step planning: the next airdrop announcement or landing boundary, MAX_int64 when none.
     int64 NextAirdropDueMs() const;
     // #198 outer §5 camp markers (World/LDFieldMarkers.h, Framework/LDGameModeFieldMarkers.cpp), keyed to field progress T.
@@ -206,9 +207,18 @@ public:
     int64 NextLeaderDueMs() const;
     const FLDLeaderState& GetLeaderNotice() const { return LeaderNotice; }
     // ---- P6 field pacing (Framework/LDGameModePacing.cpp; World/LDFieldPacing.h) ----
-    // APP_SPEC §2.1: the hotspot ruling the running field segment (None in a rest or before a vote decided it).
-    virtual bool HasDaily(ELDDailyModifier Modifier) const override { return Modifier != ELDDailyModifier::None && ActiveDaily() == Modifier; }
+    // APP_SPEC §2.1: the hotspot ruling the running field segment (None in a rest or before a vote decided it), or the final's
+    // second hotspot 终局狂潮 (SecondaryDaily) once it joined.
+    virtual bool HasDaily(ELDDailyModifier Modifier) const override { return LDPacing::DailyHas(ActiveDaily(), SecondaryDaily(), Modifier); }
+    virtual int64 ArenaCooldownHasteBp(const FGuid& Contender) const override;
     ELDDailyModifier ActiveDaily() const;
+    // 终局狂潮 (SHOWDOWN.OvertimeDailyRemainingSec): the final's second hotspot, None before it joined or outside the final.
+    // It is always one the final may offer, so the timed-field hotspot machinery (typhoon, swap, bounty, potato, rain,
+    // tether), which reads ActiveDaily alone, never needs it.
+    ELDDailyModifier SecondaryDaily() const;
+    // RespawnsAndWorld, only in the final field: picks the second hotspot once the final has
+    // SHOWDOWN.OvertimeDailyRemainingSec left. False only on an authority fault.
+    bool AdvanceOvertimeDaily(const FLDGameplayWritePermit& Permit, FString& Error);
     // The hotspot each segment was voted (None until decided); index 3 is the final.
     const TArray<ELDDailyModifier>& GetSegmentDaily() const { return SegmentDaily; }
     ELDDailyVoteResult SubmitDailyVote(ALDPlayerController& Controller, uint32 Generation, uint8 Segment, uint8 Choice);
@@ -244,10 +254,29 @@ public:
     // Spec §10.4: the dead contender's candidate spawns and its choice; null without one.
     const FLDSpawnChoice* FindSpawnChoice(const FGuid& Contender) const { return SpawnChoices.Find(Contender); }
     ELDSpawnChoiceResult SubmitSpawnChoice(ALDPlayerController& Controller, uint32 Generation, uint32 Life, uint8 Index);
-    // Spec §13 (AI): the AI's choice, the candidate nearer the nearest public goal.
+    // Spec §13 (AI): the AI's choice, the candidate nearer the nearest public goal; in the final while a rival carries the
+    // emblem, the respawn ahead of his public marker on the main route (LDOpponentPolicy::InterceptRespawn, Phase 2F).
     ELDSpawnChoiceResult ChooseSpawnForAI(const FGuid& Contender);
+    // Phase 2F: the final's routes from the turf to each gate (main and side), as BeginShowdown extracted them from the
+    // static map (public geometry every opponent reads, OPPONENT_AI.md).
+    const TArray<LDFieldEscort::FRoutePair>& GetFinalRoutes() const { return Chase.Routes; }
     // Spec §10.4: whether a committed death was a trending contender's (its killer and assisters take the bounty).
     bool IsBountyDeath(const FLDDeathKey& Key) const { return BountyDeaths.Contains(Key); }
+    // Phase 2D bounty pool: the points a trending contender's death pays its killer, its saved pool clamped to
+    // REWARD.BountyPoints..BountyMaxPoints (0 for any other death).
+    int64 BountyPointsOf(const FLDDeathKey& Key) const;
+    // Phase 2D: the bounty pool a trending contender has saved up now (LEADER.SurvivalPointSec per point), 0 for anyone else.
+    int32 BountyPoolOf(const FGuid& Contender) const;
+    // Phase 2D 饥饿猎场 (World/LDCampActivation.h): the camps that stand in timed field segment Segment (0-based); null when
+    // the match plans none (the test field stands every camp).
+    const TArray<FName>* ActiveCampsOf(uint8 Segment) const;
+    // Phase 2D headline events: pays Recipient the headline (XP and Kind's points) through PayFieldReward, then bursts Orbs
+    // point orbs (属性回血球) around CentreCm onto legal ground; one contender picks at most PickLimit of them (0: any).
+    bool PayEventHeadline(const FGuid& Recipient, FName Event, uint64 Serial, int64 XP, ELDFieldRewardKind Kind,
+        const FVector& CentreCm, int32 Orbs, int32 PickLimit, const FLDGameplayWritePermit& Permit, FString& Error, int32 PointScale = 1);
+    // Bursts Count point orbs of the event (Event, Serial) around CentreCm, at most PickLimit per contender (0: any). DelayMs
+    // of field progress later when positive (the Boss's fall), else now.
+    void BurstPointOrbs(FName Event, uint64 Serial, const FVector& CentreCm, int32 Count, int32 PickLimit, int64 DelayMs = 0);
     // Whether a contender of this match is an opponent AI (AI.XPBonus scales its XP).
     bool IsOpponentAI(const FGuid& ContenderId) const;
     // A world owner (the camp director's Boss) changed what the public match view shows.
@@ -262,10 +291,8 @@ public:
     ELDCommitReject PublishCaptureMotion(const FLDGameplayWritePermit& Permit, const FLDNativeMotionBatch& Batch);
     // Life provider: Joined/Respawned/ProtectionEnded/Died facts; Left is core-only.
     ELDCommitReject PublishCaptureEligibility(const FLDGameplayWritePermit& Permit, const FLDCaptureEligibilityEvent& Event);
-    // Combat's control path (Actions or Effects permit): a root, stun, taunt or knockback just committed on this
-    // living contender body at the permit's boundary instant. It clears that body's spray progress; disarm, slow
-    // and plain damage never reach it.
-    ELDCommitReject PublishCaptureInterrupt(const FLDGameplayWritePermit& Permit, const FLDCombatBodyRef& Body);
+    // Committed root, stun, taunt, silence or knockback interrupts spray. Only a stun also interrupts delivery.
+    ELDCommitReject PublishCaptureInterrupt(const FLDGameplayWritePermit& Permit, const FLDCombatBodyRef& Body, ELDControlKind Kind);
     void NotifyLifeCommitted(const FLDLifeNotice& Notice);
     FLDPublicMatchView ReadPublicMatch() const;
     FLDAIRegistrationResult RegisterAIContender(AController& Controller, uint8 RosterSlot, const FLDMatchContext& Match);
@@ -295,8 +322,25 @@ public:
         const FLDCombatBodyRef& Body, const FLDAggressiveIntent& Intent, const FLDGameplayWritePermit& Permit);
     // Current contender controller binding (human or registered opponent AI); never a camp member.
     ALDPlayerController* FindContenderController(const FGuid& ContenderId) const;
-    // Life-domain protection (immune to damage and control); Combat reads it at the hit point.
+    // Life-domain protection (immune to damage and control); Combat reads it at the hit point. A parked disconnected
+    // contender (IsContenderParked) is protected too.
     virtual bool IsContenderProtected(const FGuid& ContenderId) const override;
+    // ---- P4-B 断线 3 秒清算 + 脱战保护 (Framework/LDGameModeSession.cpp) ----
+    // A human whose connection dropped unexpectedly and who has not resumed (its parked controller holds the seat).
+    bool IsContenderDisconnected(const FGuid& ContenderId) const;
+    // Past its settlement window (LIFE.DisconnectSettleSec after the disconnect) the living body is parked: untargetable,
+    // undamageable, out of crowds and objectives, publicly 重连中, until the same process resumes it in place.
+    bool IsContenderParked(const FGuid& ContenderId) const;
+    // The authority ms at which a disconnected contender's park begins; 0 when none is pending.
+    int64 DisconnectParkAtMs(const FGuid& ContenderId) const { const int64* At = ParkAtMs.Find(ContenderId); return At ? *At : 0; }
+    // ---- P4-B 候补席 (Framework/LDGameModeSession.cpp) ----
+    // The one public focus a bench spectator follows: the final's emblem carrier, then the escort box's carrier, then the
+    // public trending leader (alive), then the Lobby Host. Invalid outside a match.
+    FGuid ReadBenchFocus() const;
+    // The connected bench spectators (bodiless late joiners), in arrival order.
+    void ReadBenchViewers(TArray<ALDPlayerController*>& Out) const;
+    bool IsBenchViewer(const ALDPlayerController* Controller) const;
+    int32 BenchCount() const { return Bench.Num(); }
     // Camps: registers members on first use and commits one whole group's new lives atomically
     // inside RespawnsAndWorld (no partial group). Bodies are prepared, hidden and unpossessed by camps.
     bool SpawnCampMembers(const TArray<FLDCampMemberSpawn>& Spawns, const FLDGameplayWritePermit& Permit,
@@ -360,6 +404,8 @@ private:
     friend class FLDCaptureSessionTest;
     friend class FLDDemoCoreTest;
     friend class FLDReconnectProtectionTest;
+    friend class FLDPartySessionTest;
+    friend class FLDPartyParkTest;
     friend class FLDControlFeelElevationAimAndClipTest;
     friend bool LDTestRunDashOrderRetention(class FAutomationTestBase&);
     friend class FLDDemoCoreProbe;
@@ -373,7 +419,9 @@ private:
     friend class FLDDemoAssistSettlementTest;
     friend class FLDDemoGrowthBuildCommandsTest;
     friend class FLDGrowthRestOffersTest;
+    friend struct FLDGrowthTestAuthority;
     friend struct FLDBuildPrimitivesAccess;
+friend struct FLDChaseAccess;
     friend class FLDRestPhaseTest;
     friend class FLDRestCampTrainingTest;
     friend class FLDDevSceneToolsTest;
@@ -462,16 +510,53 @@ private:
     TMap<FGuid, FGuid> PreviousLobbyAI;
     // ---- the results page (App Spec §7, Framework/LDGameModeSession.cpp) ----
     // The present humans' 再来一局 votes on the locked result and the winner moment's end in server world seconds (0 when
-    // the match content gave none). The page has no automatic return: the room goes back once every present human votes,
-    // or when the Host returns it.
+    // the match content gave none). The room goes back once every present human votes, when the Host returns it, or (P4-B
+    // 柔性回房) when the automatic return that lit once half of them voted runs out.
     TSet<FGuid> RematchVotes;
     double WinnerMomentEndsAt = 0;
     FTimerHandle RematchVoteTimer;
+    // P4-B: the automatic return's end in server world seconds (0 while it does not count down), who asked 等我十秒 for
+    // this result, and the timer that fires at its end.
+    double RematchReturnAt = 0;
+    TSet<FGuid> RematchExtenders;
+    FTimerHandle RematchCountdownTimer;
     // Starts the winner moment of the result that just locked.
     void OpenRematch();
     void ClearRematch();
     // Every present, connected human voted 再来一局 (and there is at least one).
     bool RematchAgreed() const;
+    // P4-B: the present connected humans and how many of them voted.
+    void CountRematch(int32& OutHumans, int32& OutVotes) const;
+    // Lights, keeps or ends the automatic return from the current votes (before a lobby publication reads it).
+    void RefreshRematchCountdown();
+    // The automatic return is lit, still has its majority and its end is reached.
+    bool RematchCountdownDue() const;
+    void ScheduleRematchCountdown();
+    // P4-B 断线: the authority ms each disconnected contender's park begins (its settlement window's end).
+    TMap<FGuid, int64> ParkAtMs;
+    // The settlement window of a disconnect (LIFE.DisconnectSettleSec), from the match content.
+    int64 DisconnectSettleMs() const;
+    // A disconnect: the window starts now and the contender leaves the spray at once; a resume ends both.
+    void BeginDisconnectPark(const FGuid& ContenderId);
+    void EndDisconnectPark(const FGuid& ContenderId);
+    // Tells the spray reducer that a disconnected contender stopped (or a resumed one again) counts as inside the turf,
+    // at the receipt instant; its motion keeps the physical track either way.
+    void QueueCapturePresence(const FGuid& ContenderId, bool bInside);
+    // ---- P4-B 候补席: bodiless late joiners of a started match, seated at the next return to the room ----
+    struct FLDBenchRecord
+    {
+        FString Name;
+        uint64 Order = 0;
+    };
+    TMap<TWeakObjectPtr<ALDPlayerController>, FLDBenchRecord> Bench;
+    uint64 NextBenchOrder = 0;
+    // Humans holding a seat of this match: connected or disconnected, not left.
+    int32 SeatedHumans() const;
+    // Whether a late joiner can wait on the bench now; Code and Reason (Chinese) when it cannot.
+    bool CanAdmitBench(const TCHAR*& OutCode, FString& OutReason) const;
+    bool AdmitBenchMember(ALDPlayerController* Controller, FString& Reason);
+    // The room is back in the Lobby: every bench spectator takes a real seat, each retiring one AI slot when any is left.
+    void SeatBenchMembers();
     // The rest build step ends early once every connected human on the roster is ready (FL-09: a disconnected human holds
     // nobody); Humans counts them, false with none.
     bool RestReadyAgreed(int32& Humans) const;
@@ -570,6 +655,22 @@ private:
     // 掏兜: carriers a full pickpocket stack (from Source) knocked down at an instant, settled by the next StepTurfRush.
     struct FLDEmblemKnock { FGuid Carrier; int64 AtMs = 0; FGuid Source; };
     TArray<FLDEmblemKnock> PendingEmblemKnocks;
+    // TURF.DeliverKillAdvanceSec: a reading carrier's kill of a contender standing in his gate (bKill), or his push or pull
+    // that moved one out of it, advances his read at the next StepTurfRush.
+    struct FLDDeliveryAdvance { FGuid Carrier; FGuid Victim; bool bKill = false; };
+    TArray<FLDDeliveryAdvance> PendingDeliveryAdvances;
+    void NoteDeliveryKill(const FGuid& Killer, const FGuid& Victim, const FVector& VictimFootCm);
+    // The last push or pull each contender took (Source: its credited contender) and the end of its window; the bodies
+    // StepTurfRush sampled at its last boundary and that boundary's instant (negative: none yet).
+    struct FLDTurfShove { FGuid Source; int64 UntilMs = 0; };
+    TMap<FGuid, FLDTurfShove> TurfShoves;
+    void NoteTurfShove(const FGuid& Victim, const FGuid& Source, int64 UntilMs);
+    TMap<FGuid, FLDTurfBodySample> TurfPrevBodies;
+    int64 TurfPrevStepAtMs = -1;
+    // SHOWDOWN.RespawnGate*: seals the respawns of a dead contender's final choice beside a gate under threat
+    // (LDTurfRush::GuardRespawns; FLDSpawnChoice::Seal): all five stay listed, his pick stays while it is open and else moves
+    // to the first open one; true when the seals changed.
+    bool GuardFinalSpawnChoice(const FGuid& Contender);
     // 跑没影: each carried emblem's feet since its pickup, the source of its carrier's delayed public marker.
     LDTurfRush::FEmblemTrails CarrierTrails;
     // The winner moment's delivery: each contender's latest delivered emblem number.
@@ -632,18 +733,50 @@ private:
         int64 XP = 0;
         ELDFieldRewardKind Kind = ELDFieldRewardKind::None;
         int32 PointScale = 1;
+        // The soft cap's segment, fixed when the reward is earned (LDProgression::NoFieldSegment outside a timed segment).
+        int32 FieldSegment = LDProgression::NoFieldSegment;
     };
     TArray<FLDOwedFieldReward> OwedFieldRewards;
     bool CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const FLDGameplayWritePermit& Permit, FString& Error);
     FLDLeaderState LeaderNotice;
-    // The current trending leader's unbroken run (since its first refresh as leader) and how many survival points it has
-    // been paid for it; another leader or a death starts over.
-    // LEADER.SurvivalPointSec: each trending contender's unbroken run (field ms it began, points owed so far) and the points
-    // owed but not yet granted; RespawnsAndWorld counts them, Transactions grants them (PayTrendingPoints).
+    // LEADER.SurvivalPointSec (Phase 2D bounty pool): each trending contender's unbroken run (field ms it began, pool points
+    // saved so far); leaving the trending set or dying ends the run. RespawnsAndWorld counts them.
     struct FTrendingRun { int64 SinceMs = 0; int32 Counted = 0; };
     TMap<FGuid, FTrendingRun> TrendingRuns;
-    struct FTrendingPoint { FGuid Contender; FGuid AwardId; };
-    TArray<FTrendingPoint> TrendingPointsOwed;
+    // Phase 2D: a trending contender's run saves one bounty pool point per LEADER.SurvivalPointSec (FTrendingRun::Counted);
+    // its death latches the pool here for the killer's reward.
+    TMap<FLDDeathKey, int32> BountyPools;
+    // Phase 2D 饥饿猎场: the plan of each timed field segment (index 0..2): its active camps (id order), its hotspot
+    // centres and the hot zone radius, and when its hotspot opens (field T) for the minimap's smoke column.
+    struct FCampPlan
+    {
+        TArray<FName> Active;
+        // The active camps' anchors (draw order; Phase 2B's cold-zone locker reads where the segment's camps gather).
+        TArray<FVector> ActiveCm;
+        TArray<FVector> Hotspots;
+        double HotRadiusCm = 0;
+        int64 HotspotOpensT = 0;
+    };
+    TArray<FCampPlan> CampPlans;
+    bool PlanCampActivation(FString& Error);
+    // Phase 2D point orbs: the event each live orb (by serial) belongs to (World/LDFieldPacing.h FLDPointOrbEvent); a burst
+    // waiting for its field T (the Boss's fall).
+    TArray<FLDPointOrbEvent> PointOrbEvents;
+    TMap<uint64, int32> PointOrbOwners;
+    struct FPendingOrbBurst
+    {
+        int64 DueT = 0;
+        FName Event;
+        uint64 Serial = 0;
+        FVector CentreCm = FVector::ZeroVector;
+        int32 Count = 0;
+        int32 PickLimit = 0;
+    };
+    TArray<FPendingOrbBurst> PendingOrbBursts;
+    void BurstPointOrbsNow(const FPendingOrbBurst& Burst);
+    // Phase 2D arena: the entrants (besides the winner) whose damage inside reached the floor at the close, paid their
+    // floor share at the next Transactions boundary.
+    TArray<FGuid> ArenaFloorOwed;
     // ---- P6 field pacing state (Framework/LDGameModePacing.cpp) ----
     // APP_SPEC §2.1 hotspots: the voted hotspot of each segment, the vote of the current (or last) rest, and the periodic
     // triggers of the running segment.
@@ -688,6 +821,9 @@ private:
     int64 DailyFiredT = -1;
     int64 DailyWarnedT = -1;
     bool bDailyArmed = false;
+    // 终局狂潮: the final's second hotspot (None until it joined) and the authority instant it joined.
+    ELDDailyModifier OvertimeDaily = ELDDailyModifier::None;
+    int64 OvertimeDailyAtMs = 0;
     // Human contenders still in the match, and how many of them hold a ballot in the open vote.
     void CountDailyVoters(int32& Humans, int32& Voted) const;
     // The timed segment the field T belongs to and its bounds; false in the final field or outside the timed field.
@@ -702,6 +838,71 @@ private:
     bool AdvanceDailyField(int64 T, const FLDGameplayWritePermit& Permit, FString& Error);
     void BuildDailyView(FLDDailyView& Out) const;
     FLDObjectiveState Objective;
+    // Phase 2B F3: the black-box escort (a second FLDTurfRush beside the final's), opened with the third segment's objective.
+    FLDEscortState Escort;
+    // Phase 2B: steps the escort (Transactions): opens the box with its row, drops, knocks, pickups, the dock read, the
+    // public marker and the delivery's headline reward.
+    bool StepEscort(const FLDGameplayWritePermit& Permit, int64 T, FString& Error);
+    void LogEscortEvents(const TArray<FLDTurfEvent>& Events, int64 T) const;
+    void LogObjectiveRowForEscort(const FLDObjectiveView& View, int64 T) const;
+    // ---- Phase 2F carrier chase (LDGameModeChase.cpp, APP_SPEC §2.2): one sonar pulse rule, one stall overheat, the final's
+    // 画地为牢 holds, 加速带 pads and two routes. Every distance is a complete map-registry walk, never a straight line.
+    struct FLDChaseFinal
+    {
+        // Each carried emblem's public ping and its carrier's overheat watch (by emblem serial).
+        TMap<uint64, FLDCarrierPing> Pings;
+        TMap<uint64, FLDCarrierHeat> Heats;
+        TMap<uint64, int64> PathSampledAtMs;
+        // A walk that could not be measured pauses the stall clock until the next one can.
+        TMap<uint64, bool> PathBlind;
+        FLDZoneChannelHolds ZoneHolds;
+        // 加速带: the pads (final_boost_*, none when the level places none) and the pad each body stood on at the last boundary.
+        struct FPad { FName Id; FVector CentreCm = FVector::ZeroVector; };
+        TArray<FPad> Pads;
+        double PadRadiusCm = 0;
+        TMap<FGuid, int32> OnPad;
+        // The turf -> gate main and side routes (one per gate), for the opponents and the telemetry.
+        TArray<LDFieldEscort::FRoutePair> Routes;
+    };
+    FLDChaseFinal Chase;
+    int64 EscortPathSampledAtMs = 0;
+    bool bEscortPathBlind = false;
+    FLDCarrierLocator ChaseLocator() const;
+    FLDCarrierHeatParams ChaseHeatParams() const;
+    // The complete walk between two feet at the content capsule (false: none) and an aim's walkable foot.
+    bool ChaseWalk(const FVector& FromCm, const FVector& ToCm, TArray<FVector>& OutPoints) const;
+    bool ChaseFoot(const FVector& AimCm, FVector& OutFootCm) const;
+    // The walk from a foot to a goal in cm (negative: no walk).
+    double ChaseWalkCm(const FVector& FromCm, const FVector& ToCm) const;
+    // The field navigation linked to TurfCm as the traversal audit's route grid (false: no navigation there).
+    bool ReadFieldRouteGrid(const FVector& TurfCm, LDFieldEscort::FRouteGrid& Out) const;
+    // Review1-B 切北坡: a foot's distance to the nearest final side route (negative: none); its walk left along a side route
+    // whose corridor (CHASE.RouteSeparationCm) it stands in (negative: off every corridor); whether it is on a side route's
+    // own stretch (in its corridor and out of the main route's).
+    double ChaseSideOffCm(const FVector& FootCm) const;
+    double ChaseSideLeftCm(const FVector& FootCm) const;
+    bool ChaseOnSideRoute(const FVector& FootCm) const;
+    // Showdown entry: the pads and the routes of the registered final (no pad is fine: 加速带 off).
+    void BeginChase(const TArray<FLDTurfGate>& Gates);
+    // Capture, before the rush steps: the 画地为牢 holds on the gates (FLDTurfBodySample::bZoneHeld) and the 加速带 pads.
+    bool StepChaseBeforeRush(const FLDGameplayWritePermit& Permit, int64 AtMs, TArray<FLDTurfBodySample>& Bodies, FString& Error);
+    // After the rush stepped: the carriers' overheat (its faster emblem life) and their sonar pings (the public markers).
+    void StepChaseAfterRush(int64 AtMs, bool& bInOutChanged);
+    // The escort's overheat watch at its dock and its life burn (Transactions, before the box's marker refreshes).
+    void StepEscortHeat(int64 AtMs);
+    // The overheat of a carrier of the final's emblem or the escort's box (掏兜 then knocks at one stack).
+    bool IsCarrierOverheated(const FGuid& Contender) const;
+    // Phase 4R: a sandbox carrier outside the final (the practice field's 模拟持章冲圈 AI) takes the final's own D0 breaks:
+    // 掏兜 stacks count on him (ALDCombatDirector::NotePickpocket) and an unheld stun is reported (InterruptSpray).
+    virtual bool IsSandboxCarrier(const FGuid& Contender) const { return false; }
+    virtual void NoteSandboxStun(const FGuid& Contender) {}
+    int64 NextChaseDueMs() const;
+    // Phase 2B: plans F1's flag pair and F3's dock from the semantic layout and complete walks (InitializePacing), and the
+    // F2 cold-zone locker from the camp plan (after PlanCampActivation).
+    bool PlanObjectiveActs(const TArray<LDFieldPacing::FPoint>& Flags, const TArray<LDFieldPacing::FPoint>& LockerPoints,
+        FLDObjectiveState::FPlan& Out, FString& Error) const;
+    bool PlanColdLocker(FString& Error);
+    TArray<LDFieldPacing::FPoint> PacingLockerPoints;
     FLDLockerState Lockers;
     FLDPeddlerPlan Peddler;
     TMap<FGuid, FLDSpawnChoice> SpawnChoices;
@@ -715,7 +916,7 @@ private:
     // The authority ms of the last Transactions pacing pass (damage since then interrupts a locker).
     int64 PacingCheckedAtMs = 0;
     TSet<FLDDeathKey> BountyDeaths;
-    // The arena winner judged at its close, paid at the next Transactions boundary: ArenaPoints per entrant of that opening.
+    // The arena winner and distinct entrant count lock at close, before the next Transactions boundary.
     bool bObjectiveRewardOwed = false;
     int32 ObjectiveRewardScale = 1;
     // Draws the daily modifiers and plans the objectives, lockers and dealer of a new match. False on a fault.
@@ -724,8 +925,6 @@ private:
     // Spec §10.4: draws the candidate spawns of a field death (RespawnsAndWorld/DeathsAndRewards, from the life commit).
     void OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtMs, int64 RespawnAtMs);
     void BuildPacingPresence(TArray<LDFieldPacing::FPresence>& Out) const;
-    bool PayPacingReward(const FGuid& Recipient, FName Event, uint64 Serial, ELDFieldRewardKind Offer,
-        const FLDGameplayWritePermit& Permit, FString& Error, int32 PointScale = 1);
     TMap<FGuid, FLDCaptureTrack> CaptureTracks;
     TOptional<FLDTurfWin> PendingCapture;
     // The boundary whose Capture decided PendingCapture.
@@ -758,6 +957,28 @@ private:
     // stood, at the nearest legal ground; a contender without a body or legal ground nearby takes a planned field spawn.
     // Blocked rest placements wait here until they stand; a spot a body holds moves (MoveBlockedRestSpot).
     TMap<FGuid, FLDLegalGround> PendingRestSpots;
+    // Phase 2B 弹簧假人: each rest life's own sandbag (owner -> its body, home ground, judge and whether one of the owner's
+    // skills hit it since the last step); the mid rests (R1-R3) stand them, the field entry retires them.
+    struct FRestDummyRow
+    {
+        FLDCombatBodyRef Body;
+        FLDLegalGround Home;
+        FLDRestDummyState Judge;
+        bool bSkillHit = false;
+        int64 RetryAtMs = 0;
+        // Grounds this rest refused because the sandbag would not settle there (Phase 4R); never picked again this rest.
+        TArray<FVector> RefusedCm;
+    };
+    TMap<FGuid, FRestDummyRow> RestDummies;
+    bool AdvanceRestDummies(const FLDGameplayWritePermit& Permit, FString& Error);
+    bool RetireRestDummies(const FLDGameplayWritePermit& Permit, FString& Error);
+    bool PlaceRestDummy(const FGuid& Holder, const FVector& HolderFootCm, FLDLegalGround& Out) const;
+public:
+    // Combat (Effects): a hit of the owner's own skill landed on the rest sandbag DummyEntity.
+    void NoteRestDummyHit(const FGuid& DummyEntity, int64 AtMs);
+    const FLDRestDummyView* RestDummyViewOf(const FGuid& Holder) const
+    { const FRestDummyRow* Row = RestDummies.Find(Holder); return Row ? &Row->Judge.View : nullptr; }
+private:
     bool PlanStandSpots(uint8 Segment, TConstArrayView<FGuid> Order, TMap<FGuid, FLDLegalGround>& Out, FString& Error) const;
     // The nearest legal stand spot to FootCm (the foot first, then the registered spawn offsets) clear of the Taken feet;
     // bAvoidPawns also skips a spot a body stands on now (a camp member that stood up on a planned field point).

@@ -4,26 +4,13 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
+#include "UI/LDHUDStyle.h"
+#include "UI/LDUIInks.h"
+#include "UI/LDUIPaint.h"
 
 namespace
 {
 FColor RingSrgb(const FLinearColor& Color){return Color.ToFColor(true);}
-FSlateResourceHandle RingHandle(UTexture2D* Texture)
-{
-    if(!FSlateApplication::IsInitialized()){return FSlateResourceHandle();}
-    FSlateRenderer* Renderer=FSlateApplication::Get().GetRenderer();
-    if(!Renderer){return FSlateResourceHandle();}
-    if(!Texture){return Renderer->GetResourceHandle(*FCoreStyle::Get().GetBrush(TEXT("GenericWhiteBox")));}
-    // One brush per texture for the life of the process: the handle refers to it.
-    static TMap<TWeakObjectPtr<UTexture2D>,TSharedPtr<FSlateBrush>> Brushes;
-    TSharedPtr<FSlateBrush>& Brush=Brushes.FindOrAdd(Texture);
-    if(!Brush.IsValid())
-    {
-        Brush=MakeShared<FSlateBrush>();Brush->SetResourceObject(Texture);Brush->DrawAs=ESlateBrushDrawType::Image;
-        Brush->ImageSize=FVector2D(Texture->GetSizeX(),Texture->GetSizeY());
-    }
-    return Renderer->GetResourceHandle(*Brush);
-}
 // A textured primitive's vertices and indices: one scratch pair that keeps its capacity (primitives are built and drawn
 // one after another on the game thread; MakeCustomVerts copies what it is given).
 TArray<FSlateVertex>& RingScratchVertices(){static TArray<FSlateVertex> Scratch;return Scratch;}
@@ -59,7 +46,7 @@ struct FRingMesh
         const int32 Layer=Painter.Next();
         if(!Texture){if(Painter.WaitingLayer==INDEX_NONE){Painter.WaitingLayer=Layer;}return;}
         if(Indices.IsEmpty()){return;}
-        FSlateDrawElement::MakeCustomVerts(Painter.Elements,Layer,RingHandle(Texture),Vertices,Indices,nullptr,0,0);
+        FSlateDrawElement::MakeCustomVerts(Painter.Elements,Layer,LDUIPaint::TextureHandle(Texture),Vertices,Indices,nullptr,0,0);
     }
 };
 FVector2D RingCentre(const TArray<FVector2D>& Points)
@@ -201,7 +188,7 @@ void LDRingPaint::FPainter::Flush()
 {
     if(WaitingLayer!=INDEX_NONE&&!WaitingIndices.IsEmpty())
     {
-        FSlateDrawElement::MakeCustomVerts(Elements,WaitingLayer,RingHandle(nullptr),Waiting,WaitingIndices,nullptr,0,0);
+        FSlateDrawElement::MakeCustomVerts(Elements,WaitingLayer,LDUIPaint::TextureHandle(nullptr),Waiting,WaitingIndices,nullptr,0,0);
         RingWaitingVertices=FMath::Max(RingWaitingVertices,Waiting.Num());RingWaitingIndices=FMath::Max(RingWaitingIndices,WaitingIndices.Num());
     }
     Waiting.Reset();WaitingIndices.Reset();WaitingLayer=INDEX_NONE;
@@ -380,11 +367,11 @@ void AppendCubic(TArray<FVector2D>& Out,FVector2D P0,FVector2D P1,FVector2D P2,F
 
 FLinearColor LDRingPaint::StatInk(FName StatId,const FLinearColor& Fallback)
 {
-    if(StatId==TEXT("stat_brains")){return FLinearColor(FColor(0xB0,0x7C,0xFF));}
-    if(StatId==TEXT("stat_strength")){return FLinearColor(FColor(0xF2,0x5F,0x4C));}
-    if(StatId==TEXT("stat_physique")){return FLinearColor(FColor(0x4A,0xDE,0x80));}
-    if(StatId==TEXT("stat_thick_skin")){return FLinearColor(FColor(0x94,0xA3,0xB8));}
-    if(StatId==TEXT("stat_agility")){return FLinearColor(FColor(0x2D,0xD4,0xBF));}
+    if(StatId==TEXT("stat_brains")){return LDInk::Brains;}
+    if(StatId==TEXT("stat_strength")){return LDInk::Strength;}
+    if(StatId==TEXT("stat_physique")){return LDHUDStyle::StatHealth;}
+    if(StatId==TEXT("stat_thick_skin")){return LDInk::ThickSkin;}
+    if(StatId==TEXT("stat_agility")){return LDInk::Agility;}
     return Fallback;
 }
 

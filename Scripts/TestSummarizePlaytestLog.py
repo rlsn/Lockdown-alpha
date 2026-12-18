@@ -87,6 +87,20 @@ class SummarizePlaytestLogTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_growth_splits_xp_by_source_and_names_boss_rewards(self):
+        # Phase 2D ledger: source= sorts the XP; an older line without it is sorted by victim_kind / cause.
+        boss = "0000000000000000000000000000000E"
+        log = HOST_LOG[:6] + [
+            line(31, "LogLDMatch", "Log", f"LD_CAMP_DEATH member={boss} life=1 monster=monster_dean t=21000 killer={HOST} fatal=basic no_reward=None"),
+            line(31, "LogLDGrowth", "Log", f"LD_REWARD t=21000 contender={HOST} cause=death role=killer xp=800 xp_after=800 level=1->6 victim={boss} victim_life=1 victim_kind=boss source=event"),
+            line(32, "LogLDGrowth", "Log", f"LD_REWARD t=22000 contender={HOST} cause=death role=killer xp=100 xp_after=900 level=6->6 victim={CAMP} victim_life=1 victim_kind=camp"),
+            line(33, "LogLDGrowth", "Log", f"LD_REWARD t=23000 contender={HOST} cause=death role=killer xp=100 xp_after=1000 level=6->6 victim={AI} victim_life=1 victim_kind=contender source=pvp"),
+        ]
+        path = self.root / "Ledger.log"
+        path.write_text("\n".join(log) + "\n", encoding="utf-8")
+        growth = summarize(collect([str(path)])).split("### Growth")[1].split("###")[0]
+        self.assertIn("+800 xp (death killer of boss:", growth)
+        self.assertIn("- XP by source: camp 100 (10%), event 800 (80%), pvp 100 (10%)", growth)
     def test_parse_line_reads_ue_prefix_fields_and_quotes(self):
         event = parse_line(line(3.25, "LogLDMatch", "Display", 'LD_X a=1 name="A \\"b\\" c" empty="" tail=x=y'), "Host")
         self.assertEqual((event.category, event.verbosity, event.tag), ("LogLDMatch", "Display", "LD_X"))

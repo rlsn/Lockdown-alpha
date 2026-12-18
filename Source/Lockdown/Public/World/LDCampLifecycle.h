@@ -166,6 +166,10 @@ public:
     TArray<FLDCampPublicView> BuildPublicViews() const;
 
     bool CanSpawnInitial(int32 Camp, FString& Error) const;
+    // Phase 2D 饥饿猎场: a dormant camp never stands (no initial spawn, reset or refresh is due for it) and has no public
+    // record. Dormant holds one flag per camp; an empty array wakes every camp.
+    void SetDormant(TConstArrayView<bool> Dormant);
+    bool IsDormant(int32 Camp) const { return DormantCamps.IsValidIndex(Camp) && DormantCamps[Camp]; }
     // Choices holds one index per pool of the camp's lineup in field segment Segment. The first call for a whole-group new
     // life fixes the lineup and the draw; a retry after a blocked placement returns the same draw whatever it passes.
     bool SelectSpecies(int32 Camp, uint8 Segment, TConstArrayView<int32> Choices, TArray<FName>& Out, FString& Error);
@@ -213,6 +217,7 @@ private:
     TSharedPtr<const FLDCampRoster> Roster;
     TArray<FLDCampGroupState> Camps;
     TMap<FGuid, FIntPoint> MemberIndex;
+    TArray<bool> DormantCamps;
 };
 
 namespace LDCamp

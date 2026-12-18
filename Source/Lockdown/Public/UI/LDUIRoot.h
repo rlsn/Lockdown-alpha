@@ -1,10 +1,13 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/DateTime.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Types/SlateEnums.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIFonts.h"
+#include "UI/LDPracticeSteps.h"
 #include "LDUIRoot.generated.h"
 
 class UBorder;
@@ -18,12 +21,14 @@ class UVerticalBox;
 class ULDCommandButton;
 class ULDPanel;
 class ULDWorldLabels;
+class ULDBigMap;
 class ULDWorldFeedback;
 class ALDPlayerController;
 class ALDGameState;
 class FLDDemoContentSnapshot;
 struct FLDDemoContentDefinitions;
 struct FLDPublicMatchView;
+namespace LDUIPaint { struct FContext; }
 
 // Local navigation only (VISION_AND_UI navigation; MOVEMENT_INPUT_AND_CAMERA input ownership): one main panel at a time, each with at most one child confirmation.
 UENUM()
@@ -51,6 +56,85 @@ namespace LDLobbyLine
     }
 }
 
+// The lobby's room address line (Host only). Masked (LDRoomCode::MaskEndpoint) unless bFull; full, it is the endpoint and,
+// when it has one, its room code (「192.168.1.23:7777 · FG-Q91H-819S」).
+namespace LDRoomAddress
+{
+    LOCKDOWN_API FString Shown(const FString& Endpoint, bool bFull);
+}
+
+// The 进场片花's two leaning slabs, the HUD's stage change in miniature. Over a lobby they close from the left (CloseSec) and
+// travel on (OpenSec), leaving the bumper's picture; when the bumper is released they cross once more inside FadeSec, so the
+// moment it is gone is the one it always had.
+namespace LDBumper
+{
+    inline constexpr double CloseSec = .24;
+    inline constexpr double OpenSec = .28;
+    inline constexpr double FadeSec = .3;
+    inline constexpr double ExitCloseSec = .11;
+    // Shares of the way across, 0 (not started) .. 1 (through): the screen is covered from Closing 1 until Opening starts.
+    struct FWipe
+    {
+        double Closing = 0.;
+        double Opening = 1.;
+        // The bumper's picture is up (under the slabs while they travel on); false while the lobby or the field is behind them.
+        bool bPicture = true;
+        bool bSlabs = false;
+    };
+    // SinceWipe: seconds since the lobby began to close (negative: no lobby to close); SinceRelease: since the bumper was
+    // released (negative: still held).
+    inline FWipe Wipe(double SinceWipe, double SinceRelease)
+    {
+        FWipe Out;
+        if (SinceRelease >= 0.)
+        {
+            Out.bPicture = SinceRelease < ExitCloseSec;
+            Out.Closing = FMath::Clamp(SinceRelease / ExitCloseSec, 0., 1.);
+            Out.Opening = FMath::Clamp((SinceRelease - ExitCloseSec) / (FadeSec - ExitCloseSec), 0., 1.);
+            Out.bSlabs = SinceRelease < FadeSec;
+        }
+        else if (SinceWipe >= 0. && SinceWipe < CloseSec + OpenSec)
+        {
+            Out.bPicture = SinceWipe >= CloseSec;
+            Out.Closing = FMath::Clamp(SinceWipe / CloseSec, 0., 1.);
+            Out.Opening = FMath::Clamp((SinceWipe - CloseSec) / OpenSec, 0., 1.);
+            Out.bSlabs = true;
+        }
+        return Out;
+    }
+}
+
+// The open tab's block on its way from the tab that was open before.
+struct FLDTabGlide
+{
+    static constexpr double Seconds = .14;
+    int32 From = INDEX_NONE;
+    double At = -1.;
+    void Start(int32 Old) { From = Old; At = FPlatformTime::Seconds(); }
+    bool IsMoving() const { return At >= 0. && FPlatformTime::Seconds() - At < Seconds; }
+};
+
+// One member's place in the lobby line-up, kept while the member stays: its figure, plate and last build, what each was built
+// from, and the local times its own motion runs on (ULDUIRoot::AnimateLobby). A place whose member left fades out and goes.
+struct FLDLobbyPlace
+{
+    FGuid Member;
+    TWeakObjectPtr<USizeBox> Figure, Plate, Previous;
+    uint32 FigureKey = 0, PlateKey = 0, PreviousKey = 0;
+    bool bReady = false;
+    // Where it stands (a share of the stage's width) and how tall the figure is, and what it glides from.
+    float X = .5f, FromX = .5f, Height = 0.f, FromHeight = 0.f;
+    double MovedAt = -1., LandAt = -1., ReadyAt = -1., LeftAt = -1.;
+};
+
+// A codex row found since the page was last open: its dashed hole turns over into the chain once.
+struct FLDCodexFlip
+{
+    TWeakObjectPtr<UWidget> Tile, Hole;
+    double At = 0.;
+    bool bTurned = false;
+};
+
 // UE reloads the frontend map after a failed join or host, so the typed endpoint, the open page and the attempt
 // outcome must outlive the root widget. Held by the GameInstance for this process only; never written to disk.
 UCLASS()
@@ -59,12 +143,16 @@ class ULDStartPageDraft : public UGameInstanceSubsystem
     GENERATED_BODY()
 public:
     FString Address, Port, Endpoint, Notice, SeenConnection;
-    // The AI opponents the start page's 我开房 asks for (the lobby's range, 0..MaxOpponents).
+    // The AI opponents a room the start page's 创建房间 opens starts with (no start-page stepper; the Host changes them in
+    // the lobby, 0..MaxOpponents).
     int32 AICount = 3;
     ELDFrontendAttempt Attempt = ELDFrontendAttempt::None;
     // The attempt Notice reports, so the start page shows it on that card; None shows it under the page.
     ELDFrontendAttempt NoticeFor = ELDFrontendAttempt::None;
     bool bStartPage = false;
+    bool bJoinTab = false;
+    // When this process last had the codex open (its start before that): chains found later turn over once on the page.
+    int64 CodexSeenUnix = FDateTime::UtcNow().ToUnixTimestamp();
 };
 
 UCLASS()
@@ -107,35 +195,72 @@ public:
     // it is not rendered. Called from the owning controller's tick, which runs before the frame's viewport draw, so the
     // world is back in the very frame the lobby picture goes away (no black frame entering the match).
     void SyncWorldRendering();
+    // The enlarged map stops reading the world that is about to go (ULDGameInstance::ReturnAfterFailure).
+    void FreezeForWorldTeardown();
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual void NativeTick(const FGeometry& Geometry, float Delta) override;
     virtual void NativeDestruct() override;
     virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+    virtual FReply NativeOnMouseWheel(const FGeometry& Geometry,const FPointerEvent& Event) override;
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 private:
     // Overhead unit names: the bottom layer of the world canvas, shown exactly while the in-match HUD is.
     UPROPERTY() TObjectPtr<ULDWorldLabels> WorldLabels;
     // Floating numbers, own rewards and level-up/kill confirmations over the bodies; above the names, shown like them.
     UPROPERTY() TObjectPtr<ULDWorldFeedback> WorldFeedback;
-    // The left column (LIVE, the logo, the main menu or, in its place, the start content, and the general notice line).
+    // The death glide's mark and the practice rings' names (LDWorldMoments), in the same bottom layer and shown like the labels.
+    UPROPERTY() TObjectPtr<UWidget> WorldMoments;
+    // 按住放大小地图, in the viewport over the HUD (made with the first played frame).
+    UPROPERTY() TObjectPtr<ULDBigMap> BigMap;
+    void TickBigMap(ALDPlayerController& PC,bool bPlaying);
+    // 练功场's five steps at the left, over the world and under the HUD, away while the build page, the stat ring or a panel is up.
+    UPROPERTY() TObjectPtr<UWidget> PracticeCard;
+    LDPracticeSteps::FTracker PracticeSteps;
+    void TickPracticeSteps(const ALDPlayerController& PC,bool bShown);
+    // Title and room entry share the left edge, not the match workshop's layout.
     UPROPERTY() TObjectPtr<USizeBox> FrontendPage;
     UPROPERTY() TObjectPtr<UVerticalBox> MainMenu;
     UPROPERTY() TObjectPtr<UWidget> StartPage;
     // The two logo lines; they step aside while the start content shows.
     UPROPERTY() TObjectPtr<UWidget> FrontendLogo;
-    // The start page's solid dark band behind the left column (shown with the start content only).
-    UPROPERTY() TObjectPtr<UWidget> StartBand;
-    // Main menu rows (poster column, approved candidate A): each row's button, caption and grey state on its right; the
-    // hovered or focused plain row turns into the white block, so the tick recolours its words.
-    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> MenuRowButtons;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> MenuRowCaptions;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> MenuRowStates;
-    UPROPERTY() TObjectPtr<UTextBlock> CodexState;
-    UPROPERTY() TObjectPtr<UTextBlock> BlueprintState;
-    // The nickname corner (bottom left) and its name.
-    UPROPERTY() TObjectPtr<UWidget> NameCorner;
-    UPROPERTY() TObjectPtr<UTextBlock> NameCornerText;
+    // The title and the main menu; the start content takes its place.
+    UPROPERTY() TObjectPtr<UVerticalBox> HomePage;
+    // The main menu's items the white hover rule travels between: the home page's own, and the corner links every page keeps.
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> HomeItems;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> CornerItems;
+    UPROPERTY() TObjectPtr<ULDCommandButton> ReconnectCard;
+    // The title screen still has to come in (TickFrontend waits for the first painted frame).
+    bool bFrontIntro = true;
+    FVector2D BackdropAt = FVector2D::ZeroVector;
+    void PlayFrontIntro();
+    void PaintItemRule(const LDUIPaint::FContext& Paint, const UWidget* Layer) const;
+    mutable TWeakObjectPtr<const UWidget> RuleOn;
+    mutable FBox2D RuleFrom = FBox2D(ForceInit), RuleLast = FBox2D(ForceInit);
+    mutable double RuleAt = -1., RuleSeenAt = -1.;
+    // Shows the front page and its corners exactly while no other page covers them.
+    void PresentFrontend();
+    // A start action that could not run or failed: its field (or the name's) shakes once and keeps a red line until the typed
+    // text changes or the next attempt runs.
+    UPROPERTY() TObjectPtr<UWidget> NameField;
+    UPROPERTY() TObjectPtr<UWidget> AddressField;
+    ELDFrontendAttempt StartFaultKind = ELDFrontendAttempt::None;
+    bool bStartFaultName = false;
+    bool bStartFaultDue = false;
+    double StartFaultAt = -1.;
+    FString StartFaultText;
+    void RefuseStart(ELDFrontendAttempt Kind, bool bName = false);
+    void TickStartFault();
+    void PaintStartFault(const LDUIPaint::FContext& Paint) const;
+    void PaintStartAction(const LDUIPaint::FContext& Paint, ELDFrontendAttempt Kind) const;
+    UPROPERTY() TObjectPtr<UHorizontalBox> FrontLinks;
+    UPROPERTY() TObjectPtr<UWidget> HomePatch;
+    UPROPERTY() TObjectPtr<UTextBlock> JoinHint;
+    UPROPERTY() TObjectPtr<UVerticalBox> HostFields;
+    UPROPERTY() TObjectPtr<UVerticalBox> JoinFields;
+    UPROPERTY() TObjectPtr<ULDCommandButton> HostTab;
+    UPROPERTY() TObjectPtr<ULDCommandButton> JoinTab;
+    void SelectStartTab(bool bJoin);
     // A failure notice reads as one plain sentence; the engine's codes wait behind 详情.
     UPROPERTY() TObjectPtr<ULDCommandButton> NoticeDetailButton;
     UPROPERTY() TObjectPtr<UTextBlock> NoticeDetail;
@@ -147,19 +272,11 @@ private:
     bool bNoticeDetailOpen = false;
     UPROPERTY() TArray<TObjectPtr<UWidget>> FrontendCorners;
     UPROPERTY() TObjectPtr<UWidget> FrontendBackground;
-    // The title's low fog layer and the logo's neon glow copies, animated in TickFrontend (interface motion only).
-    UPROPERTY() TObjectPtr<UWidget> FrontendFog;
-    UPROPERTY() TArray<TObjectPtr<UWidget>> FrontendNeon;
     double FrontendShownAt=-1.;
     UPROPERTY() TObjectPtr<UEditableTextBox> NameBox;
     UPROPERTY() TObjectPtr<UEditableTextBox> AddressBox;
     // Never shown: the join port stays the default unless the typed address names one (host:port). Probes set it.
     UPROPERTY() TObjectPtr<UEditableTextBox> PortBox;
-    // The start page's AI stepper (− count +).
-    UPROPERTY() TObjectPtr<ULDCommandButton> StartAIFewer;
-    UPROPERTY() TObjectPtr<ULDCommandButton> StartAIMore;
-    UPROPERTY() TObjectPtr<UTextBlock> StartAIFigure;
-    void StepStartAI(int32 Delta);
     UPROPERTY() TObjectPtr<ULDCommandButton> StartButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> HostButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> JoinButton;
@@ -175,20 +292,43 @@ private:
     // Full-screen picture behind the lobby page (LDUIBackgrounds), shown exactly while the lobby is; null when missing.
     UPROPERTY() TObjectPtr<UWidget> LobbyBackground;
     // Lobby (approved candidate C, the group photo): the stage the figures and their plates stand on, the room line beside
-    // the title, the rule lines read from the content, the ready count, its label and what still blocks the start; per seat
-    // the stamp of who sits there and whether they are ready, and when it last changed (the plate's 200 ms wipe).
+    // the title, the rule lines read from the content, the ready count, its label and what still blocks the start.
     UPROPERTY() TObjectPtr<UTextBlock> LobbyRoomLine;
     UPROPERTY() TObjectPtr<UVerticalBox> LobbyRules;
+    UPROPERTY() TObjectPtr<UTextBlock> RoomCount;
+    UPROPERTY() TObjectPtr<UTextBlock> LobbyLeaveCaption;
+    UPROPERTY() TObjectPtr<UTextBlock> LeaveTitle;
+    UPROPERTY() TObjectPtr<UWidget> PauseColumn;
     bool bLobbyRulesBuilt = false;
     UPROPERTY() TObjectPtr<UTextBlock> LobbyMeterFigure;
     UPROPERTY() TObjectPtr<UTextBlock> LobbyMeterLabel;
     UPROPERTY() TObjectPtr<UWidget> AIRow;
     UPROPERTY() TObjectPtr<UWidget> PracticeRow;
     UPROPERTY() TObjectPtr<UTextBlock> PracticeState;
-    uint32 SeatCardKeys[8]={};
-    double SeatCardAt[8]={};
+    // The line-up's places (RebuildRoster changes only the ones that changed) and the two 「+ AI」 places, right and left.
+    TArray<FLDLobbyPlace> LobbySeats;
+    FLDLobbyPlace LobbyGhosts[2];
+    uint32 LobbySeatsGeneration = 0;
+    void ResetLobbyStage();
+    void AnimateLobby(double Now);
+    // Stands in for the line-up until the roster of this room is here.
+    UPROPERTY() TObjectPtr<UWidget> LobbySync;
+    // The last counts shown (INDEX_NONE before the first) and when the ready count moved, everyone was ready, the start became
+    // possible and the own ready button changed sides.
+    int32 SeenGuestsReady = INDEX_NONE;
+    bool bSeenAllReady = false;
+    double MeterTickAt = -1.;
+    double AllReadyAt = -1.;
+    double CanStartAt = -1.;
+    double ReadySwapAt = -1.;
+    // This world was reached from the start page's own attempt: the arrival sounds once.
+    bool bArrivedFromStart = false;
     UPROPERTY() TObjectPtr<UHorizontalBox> RoomAddressRow;
     UPROPERTY() TObjectPtr<UTextBlock> RoomAddressLabel;
+    // The eye between the address and 复制: closed (slashed) shows the masked address, open shows the full IP:Port and the
+    // room code (LDRoomAddress::Shown). Masked again whenever the room is left or its address changes.
+    UPROPERTY() TObjectPtr<ULDCommandButton> ToggleShowAddressButton;
+    bool bShowFullRoomAddress = false;
     UPROPERTY() TObjectPtr<ULDCommandButton> CopyAddressButton;
     UPROPERTY() TObjectPtr<UCanvasPanel> LobbyStage;
     UPROPERTY() TObjectPtr<ULDCommandButton> AIFewerButton;
@@ -205,6 +345,9 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> CodexCount;
     UPROPERTY() TObjectPtr<UVerticalBox> CodexRows;
     UPROPERTY() TObjectPtr<ULDCommandButton> CodexBack;
+    UPROPERTY() TObjectPtr<UWidget> CodexCard;
+    TArray<FLDCodexFlip> CodexFlips;
+    void TickCodexFlips(double Now);
     bool bCodexOpen = false;
     // 怎么玩: a small card at the right of the main menu, one of six at a time (its index, title and key lines), paged with
     // 上一张/下一张. It opens by itself the first time this computer shows the main menu (a local flag) and from its button
@@ -214,6 +357,12 @@ private:
     UPROPERTY() TObjectPtr<UVerticalBox> HowToLines;
     UPROPERTY() TObjectPtr<UTextBlock> HowToCount;
     UPROPERTY() TObjectPtr<ULDCommandButton> HowToBack;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> LessonTabs;
+    UPROPERTY() TObjectPtr<class UImage> LessonImage;
+    UPROPERTY() TObjectPtr<UWidget> LessonPhoto;
+    FLDTabGlide LessonGlide;
+    UPROPERTY() TObjectPtr<ULDCommandButton> LessonNext;
+    UPROPERTY() TObjectPtr<ULDCommandButton> LessonPrevious;
     bool bHowToOpen = false;
     int32 HowToIndex = 0;
     UPROPERTY() TObjectPtr<UTextBlock> MenuPause;
@@ -231,6 +380,7 @@ private:
     UPROPERTY() TObjectPtr<UDataTable> RulesTableStyles;
     float RulesStylesScale = 0.f;
     int32 RulesTab = 0;
+    FLDTabGlide RulesGlide;
     void ToggleRules();
     void ShowRulesTab(int32 Tab);
     // The 元素 tab as a table (one row per element, its numbers from content) and the 元素反应 tab as a grid (elements on both axes).
@@ -243,8 +393,17 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> BumperHeadline;
     UPROPERTY() TObjectPtr<UTextBlock> BumperFormat;
     UPROPERTY() TObjectPtr<UHorizontalBox> BumperSeats;
-    UPROPERTY() TObjectPtr<UTextBlock> BumperHowTo;
     UPROPERTY() TObjectPtr<UTextBlock> BumperProblem;
+    // The picture and its words, and over them the slabs that bring it in and take it away (LDBumper::Wipe).
+    UPROPERTY() TObjectPtr<UWidget> BumperPicture;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> BumperSeatStates;
+    // Per seat tile: who it names and when its plate turns over into light (negative: still loading).
+    TArray<FGuid> BumperSeatIds;
+    TArray<double> BumperSeatLitAt;
+    void PaintBumperWipe(const LDUIPaint::FContext& Paint) const;
+    // When the lobby began to close under the bumper; negative when there was no lobby to close.
+    double BumperWipeAt = -1.;
+    bool bBumperLeaving = false;
     uint32 BumperSeatsKey = 0;
     double BumperShownAt = -1.;
     double BumperReleasedAt = -1.;
@@ -261,6 +420,7 @@ private:
     // The Notice dialog's title and line.
     UPROPERTY() TObjectPtr<UTextBlock> NoticeTitle;
     UPROPERTY() TObjectPtr<UTextBlock> NoticeBody;
+    UPROPERTY() TObjectPtr<ULDCommandButton> RetryConnection;
     // The Notice confirmation's sentence.
     FString ConfirmNotice;
     TWeakObjectPtr<ULDPanel> MainPanels[2];
@@ -295,12 +455,15 @@ private:
     UFUNCTION() void StartMatch();
     UFUNCTION() void Host();
     UFUNCTION() void Join();
+    // 练功场: straight from the main menu into this computer's own practice field, no room page between.
+    void EnterPracticeField();
     UFUNCTION() void Resume();
     UFUNCTION() void Leave();
     UFUNCTION() void Exit();
     UFUNCTION() void TextCommitted(const FText& Text, ETextCommit::Type Method);
     UFUNCTION() void AddressTextCommitted(const FText& Text, ETextCommit::Type Method);
     void CopyRoomAddress();
+    void ShowLobbyLine(const FString& Line, bool bRefused);
     FString ResolveRoomEndpoint() const;
     FString CachedRoomEndpoint;
     uint32 CachedRoomGeneration = 0;
@@ -323,7 +486,6 @@ private:
     const FLDDemoContentDefinitions* ResultDefinitions();
     void BuildBumper(UCanvasPanel& Canvas);
     void RefreshBumper(const ALDPlayerController& PC, const ALDGameState* Public, const FLDPublicMatchView* Match);
-    void RefreshMenuStates();
     void BuildLobbyRules();
     LDTerms::FHowToKeys HowToKeys() const;
     // The Back key as bound (the keycaps' "Esc").
@@ -343,6 +505,9 @@ private:
     void RestoreFrontendPage(ALDPlayerController& PC);
     void OpenMenu();
     void CloseMenu();
+    // The menu card drops in from above and leaves the same way, the rule reference with it when it closes.
+    void PresentMenu(bool bShown);
+    void PlaceMenu();
     void OpenConfirm(ELDRootConfirm Kind);
     void CloseConfirm();
     bool CloseMainPanelsExcept(ELDUIMainPanel Keep);

@@ -33,8 +33,10 @@ namespace LDLog
     LOCKDOWN_API FString Cm(const FVector& Value);
     // The 32-digit form every LD line uses for identities; '-' for an invalid id.
     LOCKDOWN_API FString Id(const FGuid& Value);
-    // Status id (ELDDemoStatusId) as a stable lower-case word; the number for an unknown id.
-    LOCKDOWN_API FString StatusName(uint8 StatusId);
+    // Status id (ELDDemoStatusId) as its stable lower-case content id (the HUD's display row key); nullptr for an unknown id.
+    LOCKDOWN_API const TCHAR* StatusId(uint8 Status);
+    // StatusId for a log line; the number for an unknown id.
+    LOCKDOWN_API FString StatusName(uint8 Status);
     // A combat source: basic, learned:<ability>, gear:<item>, innate:<id>, or none for a sourceless effect.
     LOCKDOWN_API FString Source(const FLDCombatSourceRef& Source);
     // The source revision of this build, read once per process: a packaged build reads the PackageManifest.json that

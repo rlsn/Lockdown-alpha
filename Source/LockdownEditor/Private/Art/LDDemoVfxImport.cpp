@@ -22,6 +22,9 @@
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionFresnel.h"
+#include "Materials/MaterialExpressionLinearInterpolate.h"
+#include "Materials/MaterialExpressionTwoSidedSign.h"
+#include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
@@ -302,16 +305,25 @@ namespace
         return Expression;
     }
 
-    enum class EVfxMaterial : uint8 { Layer, Shell, Ghost };
+    enum class EVfxMaterial : uint8 { Layer, Shell, Ghost, Outline };
+    constexpr EVfxMaterial VfxMaterials[] = {EVfxMaterial::Layer, EVfxMaterial::Shell, EVfxMaterial::Ghost, EVfxMaterial::Outline};
 
     const TCHAR* VfxPackageOf(EVfxMaterial Kind)
     {
-        return Kind == EVfxMaterial::Layer ? LDHitVfx::LayerMaterial : Kind == EVfxMaterial::Shell ? LDHitVfx::ShellMaterial : LDHitVfx::GhostMaterial;
+        switch (Kind)
+        {
+        case EVfxMaterial::Layer: return LDHitVfx::LayerMaterial;
+        case EVfxMaterial::Shell: return LDHitVfx::ShellMaterial;
+        case EVfxMaterial::Ghost: return LDHitVfx::GhostMaterial;
+        default: return LDHitVfx::OutlineMaterial;
+        }
     }
 
     // Layer: translucent unlit, emissive = Glow x Mask.r + Ink, opacity = Mask.a x Fade (two-sided sprites and marks).
     // Shell: additive unlit sphere, emissive = Glow x Fade x (tiled Mask.r + fresnel rim).
     // Ghost: translucent unlit skeletal afterimage, emissive = Glow x (rim + 0.3), opacity = Fade x (0.25 + 0.75 rim).
+    // Outline: translucent unlit two-sided overlay hull, position + normal x OutlineCm, emissive = Glow, opacity = Fade on the
+    // far side (TwoSidedSign -1) and Fill on the near one.
     // Scratch: build the same graph into a transient material instead (the reference VfxCheckMaterial compares with).
     UMaterial* VfxBuildMaterial(EVfxMaterial Kind, UTexture2D* DefaultMask, FString& Error, UMaterial* Scratch = nullptr)
     {
@@ -365,6 +377,42 @@ namespace
             Inputs->Opacity.Connect(0, Opacity);
             Material->BlendMode = BLEND_Translucent;
             Material->TwoSided = false;
+            Material->SetUsageByFlag(MATUSAGE_SkeletalMesh, true);
+        }
+        else if (Kind == EVfxMaterial::Outline)
+        {
+            auto* Tint = VfxAdd<UMaterialExpressionVectorParameter>(*Material);
+            Tint->ParameterName = LDHitVfx::GlowParameter;
+            Tint->DefaultValue = FLinearColor::White;
+            auto* Line = VfxAdd<UMaterialExpressionScalarParameter>(*Material);
+            Line->ParameterName = LDHitVfx::FadeParameter;
+            Line->DefaultValue = 0.f;
+            auto* Fill = VfxAdd<UMaterialExpressionScalarParameter>(*Material);
+            Fill->ParameterName = LDHitVfx::FillParameter;
+            Fill->DefaultValue = 0.f;
+            auto* Width = VfxAdd<UMaterialExpressionScalarParameter>(*Material);
+            Width->ParameterName = LDHitVfx::OutlineWidthParameter;
+            Width->DefaultValue = 0.f;
+            auto* Side = VfxAdd<UMaterialExpressionTwoSidedSign>(*Material);
+            auto* Halved = VfxAdd<UMaterialExpressionMultiply>(*Material);
+            Halved->A.Connect(0, Side);
+            Halved->ConstB = .5f;
+            auto* Near = VfxAdd<UMaterialExpressionAdd>(*Material);
+            Near->A.Connect(0, Halved);
+            Near->ConstB = .5f;
+            auto* Opacity = VfxAdd<UMaterialExpressionLinearInterpolate>(*Material);
+            Opacity->A.Connect(0, Line);
+            Opacity->B.Connect(0, Fill);
+            Opacity->Alpha.Connect(0, Near);
+            auto* Normal = VfxAdd<UMaterialExpressionVertexNormalWS>(*Material);
+            auto* Push = VfxAdd<UMaterialExpressionMultiply>(*Material);
+            Push->A.Connect(0, Normal);
+            Push->B.Connect(0, Width);
+            Inputs->EmissiveColor.Connect(0, Tint);
+            Inputs->Opacity.Connect(0, Opacity);
+            Inputs->WorldPositionOffset.Connect(0, Push);
+            Material->BlendMode = BLEND_Translucent;
+            Material->TwoSided = true;
             Material->SetUsageByFlag(MATUSAGE_SkeletalMesh, true);
         }
         else
@@ -470,7 +518,7 @@ namespace
             }
             Out += TEXT("|");
         }
-        for (const EMaterialProperty Property : {MP_EmissiveColor, MP_Opacity, MP_OpacityMask, MP_BaseColor})
+        for (const EMaterialProperty Property : {MP_EmissiveColor, MP_Opacity, MP_OpacityMask, MP_BaseColor, MP_WorldPositionOffset})
         { Out += Link(const_cast<UMaterial&>(Material).GetExpressionInputForProperty(Property)); }
         return Out;
     }
@@ -478,7 +526,7 @@ namespace
     bool VfxCheckMaterial(const UMaterial* Material, EVfxMaterial Kind, FString& Error)
     {
         const TCHAR* PackageName = VfxPackageOf(Kind);
-        const bool bShell = Kind == EVfxMaterial::Shell, bGhost = Kind == EVfxMaterial::Ghost;
+        const bool bShell = Kind == EVfxMaterial::Shell, bGhost = Kind == EVfxMaterial::Ghost, bOutline = Kind == EVfxMaterial::Outline;
         if (!Material) { return VfxFail(Error, FString(PackageName) + TEXT(" is missing; run ImportDemoArt.ps1 -Mode ImportVFX.")); }
         TArray<FName> Parameters;
         for (const UMaterialExpression* Expression : Material->GetExpressions())
@@ -486,15 +534,17 @@ namespace
             if (Expression && !Expression->GetParameterName().IsNone()) { Parameters.Add(Expression->GetParameterName()); }
         }
         TArray<FName> Expected{LDHitVfx::GlowParameter, LDHitVfx::FadeParameter};
-        if (!bGhost) { Expected.Add(LDHitVfx::MaskParameter); }
+        if (!bGhost && !bOutline) { Expected.Add(LDHitVfx::MaskParameter); }
+        if (bOutline) { Expected.Add(LDHitVfx::FillParameter); Expected.Add(LDHitVfx::OutlineWidthParameter); }
         if (Kind == EVfxMaterial::Layer) { Expected.Add(LDHitVfx::InkParameter); }
         Parameters.Sort(FNameLexicalLess());
         Expected.Sort(FNameLexicalLess());
         const UMaterialEditorOnlyData* Inputs = Material->GetEditorOnlyData();
-        const bool bGraph = Inputs && Parameters == Expected && Material->GetExpressions().Num() == (bGhost ? 8 : bShell ? 8 : 7)
+        const bool bGraph = Inputs && Parameters == Expected && Material->GetExpressions().Num() == (bOutline ? 10 : bGhost || bShell ? 8 : 7)
             && Inputs->EmissiveColor.IsConnected() && Inputs->Opacity.IsConnected() == !bShell
             && Material->BlendMode == (bShell ? BLEND_Additive : BLEND_Translucent) && Material->GetShadingModels().HasOnlyShadingModel(MSM_Unlit)
-            && (!bGhost || Material->GetUsageByFlag(MATUSAGE_SkeletalMesh));
+            && ((!bGhost && !bOutline) || Material->GetUsageByFlag(MATUSAGE_SkeletalMesh))
+            && (!bOutline || Inputs->WorldPositionOffset.IsConnected());
         // The whole graph must equal a freshly generated one: a rewired link or a changed constant fails and is rebuilt.
         if (bGraph)
         {
@@ -604,7 +654,8 @@ namespace
         {
             return VfxFail(Error, Spec.Package + TEXT(" was not imported from the current bytes of SourceData/VFX/") + Spec.File + TEXT("; run ImportDemoArt.ps1 -Mode ImportVFX."));
         }
-        // A prop (a skill proxy's body) has no swing to check; it keeps its two slots, body and trim.
+        // A prop (a skill proxy's body, or the boost pad's plate SM_LD_SpeedPad) has no swing to check; it keeps its two
+        // slots, body and trim.
         if (int32(Spec.Mesh) >= LDSliceVfx::SlashMeshCount)
         {
             return Mesh->GetStaticMaterials().Num() == 2 ? true
@@ -1098,7 +1149,7 @@ bool LDDemoVfxImport::Import(FString& Error)
         }
         if (Spec.Id == LDHitVfx::MaskId(LDHitVfx::EMask::Star)) { Star = Texture; }
     }
-    for (const EVfxMaterial Kind : {EVfxMaterial::Layer, EVfxMaterial::Shell, EVfxMaterial::Ghost})
+    for (const EVfxMaterial Kind : VfxMaterials)
     {
         // A material already holding the importer's graph is left as it is, so a re-import does not churn its bytes.
         FString Ignored;
@@ -1133,7 +1184,7 @@ bool LDDemoVfxImport::Validate(FString& Error)
                 + TEXT(".png; run ImportDemoArt.ps1 -Mode ImportVFX."));
         }
     }
-    for (const EVfxMaterial Kind : {EVfxMaterial::Layer, EVfxMaterial::Shell, EVfxMaterial::Ghost})
+    for (const EVfxMaterial Kind : VfxMaterials)
     {
         if (!VfxCheckMaterial(VfxLoad<UMaterial>(VfxPackageOf(Kind)), Kind, Error)) { return false; }
     }

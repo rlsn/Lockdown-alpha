@@ -42,21 +42,22 @@ bool FLDAudioCuePublicTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The first sample of a match only primes"),AudioSample(Tracker,Frame).IsEmpty());
 
     // The mid-field mini flag: announced, opened, sprayed, contested, won.
-    Public.Objective.Serial=1;Public.Objective.Kind=ELDObjectiveKind::MiniFlag;Public.Objective.Phase=ELDObjectivePhase::Announced;Frame.LocalSeconds=10.5;
+    Public.Objectives.SetNum(1);FLDObjectiveView& Objective=Public.Objectives[0];
+    Objective.Serial=1;Objective.Kind=ELDObjectiveKind::MiniFlag;Objective.Phase=ELDObjectivePhase::Announced;Frame.LocalSeconds=10.5;
     TestTrue(TEXT("Announcing the objective sounds once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::ObjectiveAnnounced}));
     TestTrue(TEXT("A held announcement does not repeat"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.Objective.Phase=ELDObjectivePhase::Open;Frame.LocalSeconds=11;
+    Objective.Phase=ELDObjectivePhase::Open;Frame.LocalSeconds=11;
     TestTrue(TEXT("Opening the mini flag sounds once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureOpened}));
     TestTrue(TEXT("The same public state never repeats a cue"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.Objective.Sprayer=Other;Frame.LocalSeconds=12.5;
+    Objective.Sprayer=Other;Frame.LocalSeconds=12.5;
     TestTrue(TEXT("A new sole sprayer sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureStarted}));
-    Public.Objective.bContested=true;Frame.LocalSeconds=14;
+    Objective.bContested=true;Frame.LocalSeconds=14;
     TestTrue(TEXT("A contest sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureContested}));
-    Public.Objective.bContested=false;Public.Objective.Sprayer=Self;Frame.LocalSeconds=14.4;
+    Objective.bContested=false;Objective.Sprayer=Self;Frame.LocalSeconds=14.4;
     TestTrue(TEXT("A flap inside the repeat limit stays silent"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.LocalSeconds=20;
     TestTrue(TEXT("A limited change is not replayed later"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.Objective.Phase=ELDObjectivePhase::Won;Public.Objective.Winner=Self;Frame.LocalSeconds=20.2;
+    Objective.Phase=ELDObjectivePhase::Won;Objective.Winner=Self;Frame.LocalSeconds=20.2;
     TestTrue(TEXT("Winning the mini flag sounds even inside the repeat limit"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureDone}));
     TestTrue(TEXT("The same win does not sound again"),AudioSample(Tracker,Frame).IsEmpty());
 
@@ -290,6 +291,17 @@ bool FLDAudioFeelSyncTest::RunTest(const FString& Parameters)
         &&LDAudioFeel::CreationEdgeCue(false,ELook::Sock,true)==ELDAudioCue::DropLand&&LDAudioFeel::CreationEdgeCue(false,ELook::FistWind,true)==ELDAudioCue::None
         &&LDAudioFeel::CreationEdgeCue(false,ELook::ShardBurst,true)==ELDAudioCue::None);
     TestTrue(TEXT("A creation burst keeps its own blast"),LDAudioFeel::CreationEdgeCue(false,ELook::CreationBurst,false)==ELDAudioCue::None);
+    // A directional skill flight's speed look (LDObservation::FlightTierOf): a fast flight whistles, a supersonic one whistles
+    // higher and booms; standard and heavy flights add nothing.
+    {
+        const LDAudioFeel::FFlightTierVoice Standard=LDAudioFeel::FlightTierVoiceOf(0),Heavy=LDAudioFeel::FlightTierVoiceOf(1),
+            Fast=LDAudioFeel::FlightTierVoiceOf(2),Supersonic=LDAudioFeel::FlightTierVoiceOf(3);
+        TestTrue(TEXT("Standard and heavy flights stay silent"),Standard.Whistle==ELDAudioCue::None&&Standard.Boom==ELDAudioCue::None
+            &&Heavy.Whistle==ELDAudioCue::None&&Heavy.Boom==ELDAudioCue::None);
+        TestTrue(TEXT("A fast flight whistles above the plain pass"),Fast.Whistle==ELDAudioCue::FlightPass&&Fast.WhistlePitch>1.f&&Fast.Boom==ELDAudioCue::None);
+        TestTrue(TEXT("A supersonic flight whistles higher and booms low"),Supersonic.Whistle==ELDAudioCue::FlightPass
+            &&Supersonic.WhistlePitch>Fast.WhistlePitch&&Supersonic.Boom!=ELDAudioCue::None&&Supersonic.BoomPitch<1.f);
+    }
 
     // The match start: only the first field segment after the opening rest, never replayed for a late joiner.
     {
@@ -345,6 +357,17 @@ bool FLDActionMotionFamiliesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Jab and cross wind and snap in opposite directions"),JabRelease.YawDeg<0&&CrossRelease.YawDeg>0&&JabWind.YawDeg>0&&CrossWind.YawDeg<0
         &&FMath::Abs(CrossRelease.YawDeg)>FMath::Abs(JabRelease.YawDeg)&&CrossRelease.SideCm>0&&JabRelease.SideCm==0);
     TestTrue(TEXT("The finisher drives in hardest"),LDActionMotion::ShapeOf(EFamily::Finisher,.18f,.18f).LungeScale>CrossRelease.LungeScale);
+    // S1: the slam crouches squashed through its load, springs up stretched to the release, lands squashed and settles.
+    {
+        const float I=.4f;
+        const LDActionMotion::FShape Load=LDActionMotion::ShapeOf(EFamily::HeavySlam,.5f*I,I),Spring=LDActionMotion::ShapeOf(EFamily::HeavySlam,I,I),
+            Land=LDActionMotion::ShapeOf(EFamily::HeavySlam,I+.1f,I),Rest=LDActionMotion::ShapeOf(EFamily::HeavySlam,I+LDActionMotion::SettleSeconds+.01f,I);
+        TestTrue(TEXT("The slam loads low and squashed"),Load.ZCm<0.f&&Load.ScaleZ<1.f&&Load.ScaleXY>1.f);
+        TestTrue(TEXT("and is up and stretched at the release"),FMath::IsNearlyEqual(Spring.ZCm,16.f)&&Spring.ScaleZ>1.f&&Spring.ScaleXY<1.f);
+        TestTrue(TEXT("It lands squashed wide"),Land.ScaleXY>1.f&&Land.ScaleZ<1.f&&FMath::IsNearlyZero(Land.ZCm,1.f));
+        TestTrue(TEXT("and rests after its settle"),Rest.ZCm==0.f&&Rest.ScaleXY==1.f&&Rest.ScaleZ==1.f);
+        TestTrue(TEXT("Other families never squash"),LDActionMotion::ShapeOf(EFamily::Jab,.18f,.18f).ScaleZ==1.f);
+    }
     // An instant cast still shows its gesture: the release lands on the impact and the follow-through plays at FollowRate;
     // a basic's windup (warp under MaxWarp) keeps its own scale.
     {
@@ -422,6 +445,11 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     Public.Lockers={Locker};AudioSample(Tracker,Frame);
     Public.Lockers[0].bChanneling=true;TestTrue(TEXT("Holding a locker has no cue"),Silent());
     Public.Lockers.Empty();TestTrue(TEXT("A held locker that is gone was opened"),Is({ELDAudioCue::LockerOpen}));
+    // Phase 2B 冷区肥柜: the F2 cold-zone locker coming out sounds the camp marker's reveal sting once.
+    FLDLockerView Cold;Cold.AnchorId=TEXT("locker_cold");Cold.bCold=true;Public.Lockers={Cold};
+    TestTrue(TEXT("The cold-zone locker appearing sounds"),Is({ELDAudioCue::CampMarked}));
+    TestTrue(TEXT("The cold-zone locker standing is silent"),Silent());
+    Public.Lockers.Empty();TestTrue(TEXT("An unheld cold-zone locker leaving is silent"),Silent());
     Public.Leader.Leader=Other;TestTrue(TEXT("Another contender named on hot search"),Is({ELDAudioCue::HotSearchNew}));
     TestTrue(TEXT("The same leader refreshed is silent"),Silent());
     Public.Leader.Leader=Self;TestTrue(TEXT("The own naming on hot search has its own cue"),Is({ELDAudioCue::HotSearchSelf}));
@@ -455,7 +483,11 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     Public.CircleState=ELDCircleState::Closed;Public.Sprays.Reset();
     TestTrue(TEXT("A full spray sounds the turf taken and the emblem in the sprayer's hand"),Is({ELDAudioCue::TurfCaptured,ELDAudioCue::BadgeProduced}));
     Public.Emblems[0].DeliverDueAtMs=500000;TestTrue(TEXT("A delivery read starting sounds"),Is({ELDAudioCue::DeliverStart}));
-    Public.Emblems[0].DeliverDueAtMs=0;TestTrue(TEXT("A broken delivery read sounds"),Is({ELDAudioCue::DeliverBreak}));
+    Public.Emblems[0].DeliverDueAtMs=0;Public.Emblems[0].bDeliverHeld=true;
+    TestTrue(TEXT("Holding delivery brakes with ice, never a break (Phase 2F)"),Is({ELDAudioCue::GroundIceStart}));
+    Public.Emblems[0].bDeliverHeld=false;Public.Emblems[0].DeliverDueAtMs=501000;
+    TestTrue(TEXT("Resuming delivery is not a new start"),Silent());
+    Public.Emblems[0].DeliverDueAtMs=0;TestTrue(TEXT("A broken delivery read shatters (Phase 2F)"),Is({ELDAudioCue::ReactionShatter}));
     Public.Emblems[0].Carrier.Invalidate();TestTrue(TEXT("A dropped emblem sounds"),Is({ELDAudioCue::BadgeDrop}));
     Public.Emblems[0].Carrier=Self;TestTrue(TEXT("An ordinary pickup sounds"),Is({ELDAudioCue::BadgePickup}));
     Public.Emblems[0].Carrier.Invalidate();AudioSample(Tracker,Frame);
@@ -465,17 +497,19 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     Public.CircleState=ELDCircleState::Empty;
     TestTrue(TEXT("The turf reopening for the next wave sounds"),Is({ELDAudioCue::TurfUnlock}));
 
-    // The carrier ping: every CarrierPingMs on the shared clock while any emblem is carried, the first that long after the pickup.
-    const int64 Ping=FLDAudioCueTracker::CarrierPingMs;
-    Emblem.Serial=2;Public.Emblems={Emblem};Public.CircleState=ELDCircleState::Closed;Frame.NowMs=200000;
+    // Phase 2F 声呐脉冲: the carrier ping sounds each published pulse (the pickup's own pulse sounds the pickup), never a live
+    // marker's refresh, and never on a clock of its own.
+    Emblem.Serial=2;Emblem.Ping=FLDCarrierPingView();Emblem.Ping.PulseAtMs=200000;Emblem.Ping.NextPulseAtMs=203500;Public.Emblems={Emblem};
+    Public.CircleState=ELDCircleState::Closed;Frame.NowMs=200000;
     TestTrue(TEXT("A carried emblem does not ping on its mint"),Is({ELDAudioCue::TurfCaptured,ELDAudioCue::BadgeProduced}));
-    Frame.NowMs=200000+Ping-1;TestTrue(TEXT("The carrier ping waits its interval"),Silent());
-    Frame.NowMs=200000+Ping;TestTrue(TEXT("The carrier pings after its interval"),Is({ELDAudioCue::CarrierPing}));
-    Frame.NowMs=200000+2*Ping;TestTrue(TEXT("The carrier pings again each interval"),Is({ELDAudioCue::CarrierPing}));
-    Frame.NowMs=300000;TestTrue(TEXT("A long gap pings once"),Is({ELDAudioCue::CarrierPing}));
-    Frame.NowMs=300001;TestTrue(TEXT("A long gap does not catch up missed pings"),Silent());
-    Frame.NowMs=300000+Ping;TestTrue(TEXT("The beat restarts from the late ping"),Is({ELDAudioCue::CarrierPing}));
-    Public.Emblems[0].Carrier.Invalidate();Frame.NowMs=301000+Ping;TestTrue(TEXT("Dropping the emblem sounds the drop"),Is({ELDAudioCue::BadgeDrop}));
+    Frame.NowMs=203499;TestTrue(TEXT("No pulse, no ping"),Silent());
+    Public.Emblems[0].Ping.PulseAtMs=203500;Public.Emblems[0].Ping.NextPulseAtMs=207000;Frame.NowMs=203500;
+    TestTrue(TEXT("A sonar pulse pings"),Is({ELDAudioCue::CarrierPing}));
+    Frame.NowMs=260000;TestTrue(TEXT("Time alone never pings"),Silent());
+    Public.Emblems[0].Ping.PulseAtMs=207000;Public.Emblems[0].Ping.bLive=true;
+    TestTrue(TEXT("A live marker has no pulse to tell"),Silent());
+    Public.Emblems[0].Ping.bLive=false;
+    Public.Emblems[0].Carrier.Invalidate();Frame.NowMs=301000;TestTrue(TEXT("Dropping the emblem sounds the drop"),Is({ELDAudioCue::BadgeDrop}));
     Frame.NowMs=320000;TestTrue(TEXT("An emblem on the ground does not ping"),Silent());
     Frame.NowMs=890000;TestTrue(TEXT("The final field warns before it ends with its first countdown tick"),Is({ELDAudioCue::FieldEnding,ELDAudioCue::CountdownTick}));
     Frame.NowMs=899000;TestTrue(TEXT("The final field ticks its last second"),Is({ELDAudioCue::CountdownTick}));
@@ -584,6 +618,102 @@ bool FLDAudioCueWorldMomentsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A claimed bounty sounds over the kill"),AudioIs(AudioSample(Public,Room),{ELDAudioCue::KillNotice,ELDAudioCue::BountyClaim}));
     FLDKillNotice Plain=Bounty;Plain.Serial=2;Plain.CreatureName.Reset();Feed.Notices.Add(Plain);
     TestTrue(TEXT("An ordinary kill is no bounty"),AudioIs(AudioSample(Public,Room),{ELDAudioCue::KillNotice}));
+    return true;
+}
+
+// P3-C: the sonar pulse is told apart from the delivery read's chain (a read starting or breaking on a pulse's frame sounds
+// both, the start and the break stay one or the other), and the four-tier mix: an alarm plays undimmed and ducks the combat
+// and ambient noise -4 dB once (a second alarm only restarts the release), a crowd of three within 8 m lowers others' basic
+// attacks and the ground loops, never the own body's sounds.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDAudioMixTiersTest,"Lockdown.Rules.AudioMixTiers",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDAudioMixTiersTest::RunTest(const FString& Parameters)
+{
+    FLDAudioCueTracker Tracker;
+    const FGuid Self=FGuid::NewGuid();
+    FLDPublicMatchView Public;Public.Generation=9;Public.Phase=ELDMatchPhase::CaptureOpen;
+    Public.Timeline.Stage=ELDMatchStage::FinalField;Public.Timeline.FieldSegment=3;Public.Showdown.bStarted=true;Public.Showdown.WinScore=3;
+    Public.CircleState=ELDCircleState::Closed;
+    FLDEmblemView Emblem;Emblem.Serial=1;Emblem.Carrier=Self;Emblem.Ping.PulseAtMs=100000;Emblem.Ping.NextPulseAtMs=103500;Public.Emblems={Emblem};
+    FLDAudioFrame Frame;Frame.Public=&Public;Frame.Self=Self;Frame.bClock=true;Frame.NowMs=100000;Frame.LocalSeconds=1;
+    TestTrue(TEXT("The first sample of a match only primes"),AudioSample(Tracker,Frame).IsEmpty());
+    Public.Emblems[0].DeliverDueAtMs=106000;Public.Emblems[0].Ping.PulseAtMs=103500;Public.Emblems[0].Ping.NextPulseAtMs=107000;Frame.NowMs=103500;
+    TestTrue(TEXT("A read starting on a pulse's frame sounds the start and the ping"),
+        AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::DeliverStart,ELDAudioCue::CarrierPing}));
+    Public.Emblems[0].DeliverDueAtMs=0;Public.Emblems[0].Ping.PulseAtMs=107000;Public.Emblems[0].Ping.NextPulseAtMs=110500;Frame.NowMs=107000;
+    TestTrue(TEXT("A read breaking on a pulse's frame sounds the break and the ping, never the start"),
+        AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::ReactionShatter,ELDAudioCue::CarrierPing}));
+
+    // The tiers.
+    using LDAudioFeel::EMixTier;
+    TestTrue(TEXT("The final's and the own life's moments are alarms"),
+        LDAudioFeel::MixTierOf(ELDAudioCue::TurfPaused,false)==EMixTier::Alarm&&LDAudioFeel::MixTierOf(ELDAudioCue::DeliverStart,false)==EMixTier::Alarm
+        &&LDAudioFeel::MixTierOf(ELDAudioCue::CarrierPing,false)==EMixTier::Alarm&&LDAudioFeel::MixTierOf(ELDAudioCue::ReactionShatter,false)==EMixTier::Alarm
+        &&LDAudioFeel::MixTierOf(ELDAudioCue::SelfShieldBreak,false)==EMixTier::Alarm&&LDAudioFeel::MixTierOf(ELDAudioCue::ControlApplied,false)==EMixTier::Alarm);
+    TestTrue(TEXT("Another body's reaction, hit or ground loop is not"),
+        LDAudioFeel::MixTierOf(ELDAudioCue::ReactionShatter,true)==EMixTier::Event&&LDAudioFeel::MixTierOf(ELDAudioCue::HitBasic,true)==EMixTier::Combat
+        &&LDAudioFeel::MixTierOf(ELDAudioCue::GroundFire,true)==EMixTier::Ambient&&LDAudioFeel::MixTierOf(ELDAudioCue::HitBasic,false)==EMixTier::Event);
+
+    // The duck: once, never deeper, released AlarmDuckSeconds after the last alarm.
+    const float Duck=LDAudioFeel::DbGain(LDAudioFeel::AlarmDuckDb);
+    TestTrue(TEXT("-4 dB is about 0.63"),FMath::IsNearlyEqual(Duck,.631f,.001f));
+    LDAudioFeel::FAlarmDuck Alarm;
+    TestTrue(TEXT("Nothing is ducked before an alarm"),Alarm.GainAt(10.)==1.f);
+    TestTrue(TEXT("An alarm starts the duck"),Alarm.Trigger(10.)&&FMath::IsNearlyEqual(Alarm.GainAt(10.1),Duck));
+    TestFalse(TEXT("A second alarm inside the window starts no second duck"),Alarm.Trigger(10.2));
+    TestTrue(TEXT("Two alarms duck -4 dB, not -8"),FMath::IsNearlyEqual(Alarm.GainAt(10.3),Duck));
+    TestTrue(TEXT("The release waits 0.35 s after the last alarm"),Alarm.IsDucking(10.54)&&!Alarm.IsDucking(10.56)&&Alarm.GainAt(10.56)==1.f);
+    TestTrue(TEXT("An alarm after the release ducks again"),Alarm.Trigger(11.));
+    TestTrue(TEXT("An alarm and the own sounds are never ducked"),
+        LDAudioFeel::MixGain(EMixTier::Alarm,false,false,true,true)==1.f&&LDAudioFeel::MixGain(EMixTier::Event,true,false,true,true)==1.f);
+    TestTrue(TEXT("Combat and ambient noise take the duck"),
+        FMath::IsNearlyEqual(LDAudioFeel::MixGain(EMixTier::Combat,false,false,true,false),Duck)
+        &&FMath::IsNearlyEqual(LDAudioFeel::MixGain(EMixTier::Ambient,false,true,true,false),Duck));
+
+    // The crowd: three bodies fighting within 8 m of one another, lately.
+    LDAudioFeel::FCrowdMeter Crowd;
+    Crowd.Note(1,FVector(0.,0.,0.),20.);Crowd.Note(2,FVector(500.,0.,0.),20.1);
+    TestFalse(TEXT("Two fighters are no crowd"),Crowd.IsCrowded(20.2));
+    Crowd.Note(2,FVector(600.,0.,0.),20.2);
+    TestFalse(TEXT("The same body again is no third fighter"),Crowd.IsCrowded(20.2));
+    Crowd.Note(3,FVector(300.,700.,0.),20.3);
+    TestTrue(TEXT("A third within 8 m makes a crowd"),Crowd.IsCrowded(20.3));
+    TestFalse(TEXT("A crowd that stopped fighting is gone"),Crowd.IsCrowded(22.));
+    LDAudioFeel::FCrowdMeter Spread;
+    Spread.Note(1,FVector(0.,0.,0.),5.);Spread.Note(2,FVector(900.,0.,0.),5.);Spread.Note(3,FVector(1800.,0.,0.),5.);
+    TestFalse(TEXT("Three fights 9 m apart are no crowd"),Spread.IsCrowded(5.));
+    const float Basic=LDAudioFeel::DbGain(LDAudioFeel::CrowdBasicDb);
+    TestTrue(TEXT("In a crowd others' basic attacks and the ground loops are lowered"),
+        FMath::IsNearlyEqual(LDAudioFeel::MixGain(EMixTier::Combat,true,false,false,true),Basic)
+        &&FMath::IsNearlyEqual(LDAudioFeel::MixGain(EMixTier::Ambient,false,true,false,true),LDAudioFeel::DbGain(LDAudioFeel::CrowdGroundDb)));
+    TestTrue(TEXT("Not their skill hits, nor the own body's"),
+        LDAudioFeel::MixGain(EMixTier::Combat,false,false,false,true)==1.f&&LDAudioFeel::MixGain(EMixTier::Event,true,false,false,true)==1.f
+        &&LDAudioFeel::IsBasicNoise(ELDAudioCue::HitBasic)&&!LDAudioFeel::IsBasicNoise(ELDAudioCue::HitMagic));
+
+    // P4 A6: sounds already playing follow the duck at its start and its release, not only new plays and the ground loops.
+    LDAudioFeel::FLiveMix Live;
+    Live.Add(1,EMixTier::Combat,false,.9f,1.f);
+    Live.Add(2,EMixTier::Combat,true,.7f,1.f);
+    Live.Add(3,EMixTier::Ambient,false,.55f,1.f);
+    Live.Add(4,EMixTier::Alarm,false,1.f,1.f);
+    Live.Add(5,EMixTier::Event,false,1.f,1.f);
+    TestTrue(TEXT("Only combat and ambient sounds are live-mixed; an alarm and the own sounds never are"),
+        Live.Num()==3&&Live.GainOf(4)<0.f&&Live.GainOf(5)<0.f);
+    TArray<LDAudioFeel::FLiveMix::FRetune> Retuned;
+    Live.Retune(true,false,Retuned);
+    const auto VolumeOf=[&Retuned](uint64 Key){const auto* Found=Retuned.FindByPredicate([Key](const auto& Each){return Each.Key==Key;});return Found?Found->Volume:-1.f;};
+    TestTrue(TEXT("The duck's start re-gains every playing combat and ambient sound -4 dB from its own volume"),
+        Retuned.Num()==3&&FMath::IsNearlyEqual(VolumeOf(1),.9f*Duck)&&FMath::IsNearlyEqual(VolumeOf(2),.7f*Duck)&&FMath::IsNearlyEqual(VolumeOf(3),.55f*Duck));
+    Live.Retune(true,false,Retuned);
+    TestTrue(TEXT("A further alarm inside the window changes nothing (no deeper duck)"),Retuned.IsEmpty());
+    Live.Add(6,EMixTier::Combat,false,.8f,Duck);
+    Live.Retune(false,false,Retuned);
+    TestTrue(TEXT("The release restores every live sound, one started inside the duck too"),
+        Retuned.Num()==4&&FMath::IsNearlyEqual(VolumeOf(1),.9f)&&FMath::IsNearlyEqual(VolumeOf(3),.55f)&&FMath::IsNearlyEqual(VolumeOf(6),.8f));
+    Live.Retune(false,true,Retuned);
+    TestTrue(TEXT("A crowd lowers only a live basic attack's noise"),Retuned.Num()==1&&FMath::IsNearlyEqual(VolumeOf(2),.7f*Basic));
+    Live.Remove(2);
+    Live.Retune(true,true,Retuned);
+    TestTrue(TEXT("A sound that stopped leaves the live mix"),Live.Num()==3&&VolumeOf(2)<0.f&&Retuned.Num()==3);
     return true;
 }
 

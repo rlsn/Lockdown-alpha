@@ -64,6 +64,14 @@ namespace
     constexpr uint32 AmbiencelessSchema = 27;
     // Schema 28 has the current layout; its key list predates the rebindable number keys (picks, quick picks, spawn choice).
     constexpr uint32 NumberKeylessSchema = 28;
+    // Schema 29 has the current layout and key list but predates the ground-overreach rule (it starts at 智能分化).
+    constexpr uint32 OverreachlessSchema = 29;
+    // Schema 30 has the current layout and key list but predates the local build pin (P4-C; it starts empty).
+    constexpr uint32 PinlessSchema = 30;
+    // Schema 31 has the current key list but predates the interface size (it starts at 100 %).
+    constexpr uint32 ScalelessSchema = 31;
+    // Schema 32 predates the 野外指引 switch (it starts on) and the hold-to-enlarge minimap key.
+    constexpr uint32 GuidelessSchema = 32;
     constexpr float LegacyMinZoom = 1100.f;
     constexpr float LegacyMaxZoom = 1700.f;
     constexpr float NearZoomMax = 1900.f;
@@ -73,6 +81,7 @@ namespace
     const FName SkillEAction(TEXT("SkillE"));
     const FName DetailsAction(TEXT("Details"));
     const FName WorkshopAction(TEXT("Workshop"));
+    const FName BigMapAction(TEXT("BigMap"));
     const FName RetiredItemActions[] = {FName(TEXT("Item1")), FName(TEXT("Item2"))};
     const FName RetiredAttributesAction(TEXT("Attributes"));
     constexpr int64 MaxSettingsBytes = 65536;
@@ -80,6 +89,9 @@ namespace
 
     bool IsSupportedOrientation(ELDMinimapOrientation Value)
     { return Value == ELDMinimapOrientation::Camera || Value == ELDMinimapOrientation::Facing || Value == ELDMinimapOrientation::North; }
+
+    bool IsSupportedOverreach(ELDGroundOverreach Value)
+    { return Value == ELDGroundOverreach::Smart || Value == ELDGroundOverreach::ClampAll || Value == ELDGroundOverreach::ApproachAll; }
 
     bool IsRegistered(FName Action)
     { return ULDControlSettings::Definitions().ContainsByPredicate([&](const FLDControlBinding& B) { return B.Action == Action; }); }
@@ -222,7 +234,7 @@ const TArray<FLDControlBinding>& ULDControlSettings::Definitions()
     static const TArray<FLDControlBinding> Values={
         {TEXT("Select"),TEXT("选择 / 确认目标"),EKeys::LeftMouseButton},
         {TEXT("Navigate"),TEXT("移动 / 攻击"),EKeys::RightMouseButton},
-        {TEXT("AttackMove"),TEXT("攻击移动（再左键确认地面）"),EKeys::A},
+        {TEXT("AttackMove"),TEXT("攻击移动"),EKeys::A},
         {TEXT("Skill1"),TEXT("角色主动 Q"),EKeys::Q},{TEXT("Skill2"),TEXT("角色主动 W"),EKeys::W},
         {TEXT("SkillE"),TEXT("角色主动 E"),EKeys::E},
         {TEXT("Dash"),FString(LDTerms::Dash),EKeys::D},
@@ -230,6 +242,7 @@ const TArray<FLDControlBinding>& ULDControlSettings::Definitions()
         {TEXT("Details"),TEXT("按住打开加点环"),EKeys::C},
         {TEXT("Workshop"),TEXT("打开/收起构筑"),EKeys::B},
         {TEXT("Scoreboard"),FString(TEXT("按住显示"))+LDTerms::Scoreboard,EKeys::Tab},
+        {TEXT("BigMap"),TEXT("按住放大小地图"),EKeys::V},
         {TEXT("Mark"),TEXT("标记此刻（写入试玩日志）"),EKeys::F9},
         {TEXT("PanUp"),TEXT("镜头上移"),EKeys::Up},{TEXT("PanDown"),TEXT("镜头下移"),EKeys::Down},
         {TEXT("PanLeft"),TEXT("镜头左移"),EKeys::Left},{TEXT("PanRight"),TEXT("镜头右移"),EKeys::Right},
@@ -239,9 +252,9 @@ const TArray<FLDControlBinding>& ULDControlSettings::Definitions()
         {TEXT("Pick1"),TEXT("构筑页拿选项 1"),EKeys::One,false,ELDKeyChord::None,true},
         {TEXT("Pick2"),TEXT("构筑页拿选项 2"),EKeys::Two,false,ELDKeyChord::None,true},
         {TEXT("Pick3"),TEXT("构筑页拿选项 3"),EKeys::Three,false,ELDKeyChord::None,true},
-        {TEXT("QuickPick1"),TEXT("快速拿三选一 1"),EKeys::One,false,ELDKeyChord::Alt,true},
-        {TEXT("QuickPick2"),TEXT("快速拿三选一 2"),EKeys::Two,false,ELDKeyChord::Alt,true},
-        {TEXT("QuickPick3"),TEXT("快速拿三选一 3"),EKeys::Three,false,ELDKeyChord::Alt,true},
+        {TEXT("QuickPick1"),TEXT("构筑页选项 1 仅入包"),EKeys::One,false,ELDKeyChord::Alt,true},
+        {TEXT("QuickPick2"),TEXT("构筑页选项 2 仅入包"),EKeys::Two,false,ELDKeyChord::Alt,true},
+        {TEXT("QuickPick3"),TEXT("构筑页选项 3 仅入包"),EKeys::Three,false,ELDKeyChord::Alt,true},
         {TEXT("Spawn1"),TEXT("选复活点 1"),EKeys::One,false,ELDKeyChord::Shift,true},
         {TEXT("Spawn2"),TEXT("选复活点 2"),EKeys::Two,false,ELDKeyChord::Shift,true},
         {TEXT("Spawn3"),TEXT("选复活点 3"),EKeys::Three,false,ELDKeyChord::Shift,true},
@@ -410,6 +423,8 @@ bool ULDControlSettings::ValidatePreferences(FString& Error) const
     if (!FMath::IsFinite(TextScale) || TextScale < 1 || TextScale > 1.25
         || !LDCamera::IsValidArmLength(Zoom))
     { Error = TEXT("镜头缩放或文字大小超出当前支持范围。"); return false; }
+    if (!FMath::IsFinite(InterfaceScale) || InterfaceScale < MinInterfaceScale || InterfaceScale > MaxInterfaceScale)
+    { Error = TEXT("界面大小超出 80–110% 的支持范围。"); return false; }
     if (!FMath::IsFinite(MasterVolume) || MasterVolume < 0 || MasterVolume > 1)
     { Error = TEXT("主音量超出 0–100% 的支持范围。"); return false; }
     if (!FMath::IsFinite(MusicVolume) || MusicVolume < 0 || MusicVolume > 1)
@@ -425,10 +440,13 @@ bool ULDControlSettings::ValidatePreferences(FString& Error) const
     }
     if (!IsSupportedOrientation(MinimapOrientation))
     { Error = TEXT("小地图朝向不是支持的选项（跟随镜头、跟随角色朝向或固定正北）。"); return false; }
+    if (!IsSupportedOverreach(GroundOverreach))
+    { Error = TEXT("地面技能超射程规则不是支持的选项（智能分化、全部锁最大射程瞬发或全部走近精准投放）。"); return false; }
     // An empty name is a valid unset name; only a chosen name must pass the local format check.
     FString NameError;
     if (!PlayerName.IsEmpty() && !ValidatePlayerName(PlayerName, NameError))
     { Error = TEXT("名称无效：") + NameError; return false; }
+    if (!LDBuildPin::Validate(BuildPin, Error)) { return false; }
     Error.Empty();
     return true;
 }
@@ -483,6 +501,7 @@ void ULDControlSettings::CopyPreferences(const ULDControlSettings& Other)
     bEdgePan = Other.bEdgePan;
     bStartFollowing = Other.bStartFollowing;
     TextScale = Other.TextScale;
+    InterfaceScale = Other.InterfaceScale;
     Zoom = Other.Zoom;
     PlayerName = Other.PlayerName;
     MasterVolume = Other.MasterVolume;
@@ -494,11 +513,25 @@ void ULDControlSettings::CopyPreferences(const ULDControlSettings& Other)
     MinimapOrientation = Other.MinimapOrientation;
     bQuickCast = Other.bQuickCast;
     bAutoAttackAfterCast = Other.bAutoAttackAfterCast;
+    GroundOverreach = Other.GroundOverreach;
     bShowNetworkDiagnostics = Other.bShowNetworkDiagnostics;
     bShowFPS = Other.bShowFPS;
     bReduceCombatEffects = Other.bReduceCombatEffects;
     bCameraShake = Other.bCameraShake;
     bColorblindMode = Other.bColorblindMode;
+    bFieldGuide = Other.bFieldGuide;
+    // The build pin is no preference: a settings draft never carries it, so applying a draft keeps the pin set meanwhile.
+}
+
+bool ULDControlSettings::SetAppliedBuildPin(const FLDBuildPin& Pin, FString& Error)
+{
+    if (Phase == ELDLocalSettingsPhase::EditingDraft)
+    { Error = TEXT("构筑路标未保存：只能修改当前生效的本地设置，不能修改草稿。"); return false; }
+    if (!LDBuildPin::Validate(Pin, Error)) { return false; }
+    BuildPin = Pin;
+    Phase = ELDLocalSettingsPhase::ConfirmedApplied;
+    Error.Empty();
+    return true;
 }
 
 ULDControlSettings* ULDControlSettings::CreateSessionSettings(const FLDLocalSettingsStorage& InStorage)
@@ -605,6 +638,18 @@ FString ULDControlSettings::MinimapOrientationLabel(ELDMinimapOrientation Value)
     return FString();
 }
 
+FString ULDControlSettings::GroundOverreachLabel(ELDGroundOverreach Value)
+{
+    switch (Value)
+    {
+    case ELDGroundOverreach::Smart: return TEXT("智能分化");
+    case ELDGroundOverreach::ClampAll: return TEXT("全部锁最大射程瞬发");
+    case ELDGroundOverreach::ApproachAll: return TEXT("全部走近精准投放");
+    default: break;
+    }
+    return FString();
+}
+
 void ULDControlSettings::SetAppliedFollowing(bool Value)
 {
     bStartFollowing = Value;
@@ -671,6 +716,7 @@ void ULDControlSettings::ResetPreferenceGroup(ELDPreferenceGroup Group)
     case ELDPreferenceGroup::Controls:
         bQuickCast = CurrentDefaults->bQuickCast;
         bAutoAttackAfterCast = CurrentDefaults->bAutoAttackAfterCast;
+        GroundOverreach = CurrentDefaults->GroundOverreach;
         ResetBindings();
         break;
     case ELDPreferenceGroup::Camera:
@@ -681,12 +727,14 @@ void ULDControlSettings::ResetPreferenceGroup(ELDPreferenceGroup Group)
         break;
     case ELDPreferenceGroup::Interface:
         TextScale = CurrentDefaults->TextScale;
+        InterfaceScale = CurrentDefaults->InterfaceScale;
         MinimapOrientation = CurrentDefaults->MinimapOrientation;
         bShowNetworkDiagnostics = CurrentDefaults->bShowNetworkDiagnostics;
         bShowFPS = CurrentDefaults->bShowFPS;
         bReduceCombatEffects = CurrentDefaults->bReduceCombatEffects;
         bCameraShake = CurrentDefaults->bCameraShake;
         bColorblindMode = CurrentDefaults->bColorblindMode;
+        bFieldGuide = CurrentDefaults->bFieldGuide;
         break;
     }
 }
@@ -732,7 +780,9 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
             || SavedSchema == AutoAttacklessSchema || SavedSchema == SkillElessSchema || SavedSchema == MusiclessSchema
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
             || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
-            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema);
+            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema
+            || SavedSchema == OverreachlessSchema || SavedSchema == PinlessSchema || SavedSchema == ScalelessSchema
+            || SavedSchema == GuidelessSchema);
     if (Magic == LegacySaveGameMagic || (Magic == LocalSettingsMagic && SavedSchema != CurrentSchema && !RetiredRegistry && !Migrating))
     { return { ELDLocalSettingsLoadStatus::UnsupportedSchema, nullptr, nullptr, TEXT("不支持此本地设置格式。请在设置中使用恢复操作明确替换。") }; }
     if (Magic != LocalSettingsMagic || Checksum != FCrc::MemCrc32(Bytes.GetData() + 12, Bytes.Num() - 12))
@@ -745,7 +795,8 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     uint8 Quick = SavedSchema <= QuickCastlessSchema ? 0 : (Settings->bQuickCast ? 1 : 0);
     uint8 Network = 0, FPS = 0, AutoAttack = Settings->bAutoAttackAfterCast ? 1 : 0;
     uint8 ReduceEffects = Settings->bReduceCombatEffects ? 1 : 0, CameraShake = Settings->bCameraShake ? 1 : 0;
-    uint8 Colorblind = Settings->bColorblindMode ? 1 : 0;
+    uint8 Colorblind = Settings->bColorblindMode ? 1 : 0, FieldGuide = Settings->bFieldGuide ? 1 : 0;
+    uint8 Overreach = uint8(Settings->GroundOverreach);
     int32 Count = 0;
     FString SavedName;
     if (RetiredRegistry) { Reader << RetiredSelector; }
@@ -765,9 +816,32 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     if (SavedSchema > ColorblindlessSchema) { Reader << Colorblind; }
     if (SavedSchema > BuslessSchema) { Reader << Settings->SfxVolume << Settings->UiVolume; }
     if (SavedSchema > AmbiencelessSchema) { Reader << Settings->AmbienceVolume; }
+    if (SavedSchema > OverreachlessSchema) { Reader << Overreach; }
+    if (SavedSchema > ScalelessSchema) { Reader << Settings->InterfaceScale; }
+    if (SavedSchema > GuidelessSchema) { Reader << FieldGuide; }
+    // Schema 31: the local build pin (name, source, then each card id and its slot), between the preferences and the keys.
+    int32 PinCount = 0;
+    bool bPinShape = true;
+    if (SavedSchema > PinlessSchema)
+    {
+        Reader << Settings->BuildPin.Name << Settings->BuildPin.Source << PinCount;
+        bPinShape = !Reader.IsError() && PinCount >= 0 && PinCount <= LDBuildPin::MaxCards;
+        for (int32 Index = 0; bPinShape && Index < PinCount; ++Index)
+        {
+            FString CardId;
+            uint8 PinSlot = 0;
+            Reader << CardId << PinSlot;
+            bPinShape = !Reader.IsError() && !CardId.IsEmpty() && CardId.Len() <= LDBuildPin::MaxTextChars
+                && CardId.Len() == FCString::Strlen(*CardId);
+            if (bPinShape) { Settings->BuildPin.Cards.Add({FName(*CardId), PinSlot}); }
+        }
+    }
     Reader << Count;
+    if (!bPinShape)
+    { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, TEXT("已保存的构筑路标格式错误。文件未被替换。") }; }
     if (Reader.IsError() || Edge > 1 || Follow > 1 || Quick > 1 || Network > 1 || FPS > 1 || AutoAttack > 1
-        || ReduceEffects > 1 || CameraShake > 1 || Colorblind > 1 || Count < 0 || Count > MaxBindingCount)
+        || ReduceEffects > 1 || CameraShake > 1 || Colorblind > 1 || FieldGuide > 1 || Overreach >= uint8(ELDGroundOverreach::Count)
+        || Count < 0 || Count > MaxBindingCount)
     { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, TEXT("本地设置内容格式错误。文件未被替换。") }; }
     if (SavedName.Len() != FCString::Strlen(*SavedName))
     { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, TEXT("已保存的名称格式错误。文件未被替换。") }; }
@@ -780,6 +854,8 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     Settings->bReduceCombatEffects = ReduceEffects != 0;
     Settings->bCameraShake = CameraShake != 0;
     Settings->bColorblindMode = Colorblind != 0;
+    Settings->bFieldGuide = FieldGuide != 0;
+    Settings->GroundOverreach = ELDGroundOverreach(Overreach);
     Settings->PlayerName = SavedName;
     // Kept as stored: an unsupported value is rejected by the preference validation below, like an out-of-range zoom.
     Settings->MinimapOrientation = static_cast<ELDMinimapOrientation>(Orientation);
@@ -830,19 +906,20 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     }
     if (Migrating && SavedSchema <= AttributeKeySchema && Settings->Bindings.Remove(RetiredAttributesAction) > 0)
     { MigrationNotes += TEXT("属性切换键已移除：按住加点环键加点。"); }
-    // Missing actions use an unclaimed default; hold-details and the workshop key can also use an unclaimed fallback.
+    // Missing actions use an unclaimed default; hold-details, the workshop and the big map can also use an unclaimed fallback.
     struct FAddedAction { FName Action; uint32 LastWithout; const TCHAR* Name; };
     for (const FAddedAction& Added : { FAddedAction{DashAction, DashlessSchema, LDTerms::Dash},
         FAddedAction{ScoreboardAction, ScoreboardlessSchema, LDTerms::Scoreboard},
         FAddedAction{MarkAction, MarklessSchema, TEXT("标记")},
         FAddedAction{SkillEAction, SkillElessSchema, TEXT("角色主动 E")},
         FAddedAction{DetailsAction, DetailslessSchema, TEXT("构筑详情")},
-        FAddedAction{WorkshopAction, WorkshoplessSchema, TEXT("构筑")} })
+        FAddedAction{WorkshopAction, WorkshoplessSchema, TEXT("构筑")},
+        FAddedAction{BigMapAction, GuidelessSchema, TEXT("放大小地图")} })
     {
         if (!Migrating || SavedSchema > Added.LastWithout || Settings->Bindings.Contains(Added.Action)) { continue; }
         const FLDControlBinding* Default = Definitions().FindByPredicate([&Added](const FLDControlBinding& B) { return B.Action == Added.Action; });
         FKey NewKey = Default ? Default->Key : FKey();
-        if ((Added.Action == DetailsAction || Added.Action == WorkshopAction) && Settings->Bindings.FindKey(NewKey))
+        if ((Added.Action == DetailsAction || Added.Action == WorkshopAction || Added.Action == BigMapAction) && Settings->Bindings.FindKey(NewKey))
         {
             for (const FKey& Candidate : {EKeys::F10, EKeys::F11, EKeys::F12, EKeys::F8, EKeys::F7, EKeys::F6,
                 EKeys::F5, EKeys::F4, EKeys::F3, EKeys::F2, EKeys::F1, EKeys::B, EKeys::F, EKeys::G, EKeys::H,
@@ -918,10 +995,17 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         if (SavedSchema < CombatFeelSchema) { MigrationNotes += TEXT("降低战斗特效关闭、镜头震动开启。"); }
         if (SavedSchema <= BuslessSchema) { MigrationNotes += TEXT("音效与界面音量使用默认值 100%。"); }
         if (SavedSchema <= AmbiencelessSchema) { MigrationNotes += TEXT("环境音量使用默认值 100%。"); }
+        if (SavedSchema <= OverreachlessSchema)
+        { MigrationNotes += TEXT("地面技能超射程规则使用默认值“") + GroundOverreachLabel(Settings->GroundOverreach) + TEXT("”。"); }
+        if (SavedSchema <= PinlessSchema) { MigrationNotes += TEXT("构筑路标尚未设置。"); }
+        if (SavedSchema <= ScalelessSchema) { MigrationNotes += TEXT("界面大小使用默认值 100%。"); }
+        if (SavedSchema <= GuidelessSchema) { MigrationNotes += TEXT("野外指引默认开启。"); }
         if (SavedSchema == AutoAttacklessSchema || SavedSchema == SkillElessSchema || SavedSchema == MusiclessSchema
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
             || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
-            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema)
+            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema
+            || SavedSchema == OverreachlessSchema || SavedSchema == PinlessSchema || SavedSchema == ScalelessSchema
+            || SavedSchema == GuidelessSchema)
         {
             const FString Preserved = SavedSchema >= WorkshoplessSchema
                 ? TEXT("已从旧版本设置迁移：全部偏好与按键已保留，下次保存时写入新格式。")
@@ -972,17 +1056,32 @@ FLDLocalSettingsSaveResult ULDControlSettings::SaveLocalSettings()
 
     // Deliberate field whitelist: UObject/SaveGame serialization would also write unrelated properties.
     // Current schema order: edge, follow, text scale, zoom, player name, master volume, camera pan speed, minimap orientation,
-    // quick cast, diagnostics, auto attack after cast, music volume, combat effects reduction, camera shake, bindings.
+    // quick cast, diagnostics, auto attack after cast, music volume, combat effects reduction, camera shake, colorblind mode,
+    // SFX, interface and ambience volumes, the ground-overreach rule (schema 30), the interface size (schema 32), the field guide (schema 33), the local build pin (schema 31), bindings.
     FBufferArchive Payload;
     uint8 Edge = bEdgePan ? 1 : 0, Follow = bStartFollowing ? 1 : 0, SavedOrientation = uint8(MinimapOrientation), SavedQuick = bQuickCast ? 1 : 0;
     uint8 Network = bShowNetworkDiagnostics ? 1 : 0, FPS = bShowFPS ? 1 : 0, AutoAttack = bAutoAttackAfterCast ? 1 : 0;
     uint8 ReduceEffects = bReduceCombatEffects ? 1 : 0, CameraShake = bCameraShake ? 1 : 0, Colorblind = bColorblindMode ? 1 : 0;
+    uint8 SavedFieldGuide = bFieldGuide ? 1 : 0;
+    uint8 SavedOverreach = uint8(GroundOverreach);
+    float SavedInterfaceScale = InterfaceScale;
     float SavedTextScale = TextScale, SavedZoom = Zoom, SavedVolume = MasterVolume, SavedPanSpeed = CameraPanCmPerSec, SavedMusic = MusicVolume;
     float SavedSfx = SfxVolume, SavedUi = UiVolume, SavedAmbience = AmbienceVolume;
     FString SavedName = PlayerName;
     int32 Count = Definitions().Num();
     Payload << Edge << Follow << SavedTextScale << SavedZoom << SavedName << SavedVolume << SavedPanSpeed << SavedOrientation
-        << SavedQuick << Network << FPS << AutoAttack << SavedMusic << ReduceEffects << CameraShake << Colorblind << SavedSfx << SavedUi << SavedAmbience << Count;
+        << SavedQuick << Network << FPS << AutoAttack << SavedMusic << ReduceEffects << CameraShake << Colorblind << SavedSfx << SavedUi << SavedAmbience
+        << SavedOverreach << SavedInterfaceScale << SavedFieldGuide;
+    FString SavedPinName = BuildPin.Name, SavedPinSource = BuildPin.Source;
+    int32 SavedPinCount = BuildPin.Cards.Num();
+    Payload << SavedPinName << SavedPinSource << SavedPinCount;
+    for (const FLDBuildPinCard& Pinned : BuildPin.Cards)
+    {
+        FString CardId = Pinned.CardId.ToString();
+        uint8 PinSlot = Pinned.Slot;
+        Payload << CardId << PinSlot;
+    }
+    Payload << Count;
     for (const auto& Binding : Definitions())
     {
         FString Action = Binding.Action.ToString(), KeyName = Key(Binding.Action).GetFName().ToString();

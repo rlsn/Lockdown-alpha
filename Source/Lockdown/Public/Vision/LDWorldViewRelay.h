@@ -47,6 +47,8 @@ struct LOCKDOWN_API FLDObservedCatalog
     uint8 MaxLevel = 0;
     double RecoveryPackRadiusCm = 0.;
     TSet<uint8> Creatures;
+    // P1-B 空地吸附威胁优先级: the creatures of the 画饼老板 boss row (ELDDemoCampTier::Boss), ranked above other camp members.
+    TSet<uint8> BossCreatures;
     // #198: every approved ability is a Q/W/E active, a cast source or a slot a visible contender shows.
     TSet<uint8> Abilities;
     bool Build(const FLDDemoContentSnapshot& Content, FString& Error);
@@ -186,6 +188,9 @@ namespace LDObservedPresentation
     // room for the next spike long after the delay has come back down. A wide timeout costs no latency.
     constexpr double TimeoutShrinkPerSecond = .01;
     LOCKDOWN_API double TrackTimeout(double Applied, double Target, double DeltaSeconds);
+    // P1-D 迷雾消隐剪影: only a unit leaving sight (a concealment, or a full frame that no longer lists it) leaves its fog
+    // silhouette; a death falls, and a timeout, reset, disconnect, match end or refused frame removes the body with nothing.
+    LOCKDOWN_API bool LeavesSilhouette(ELDObservedClearReason Reason);
 }
 
 // Client-only fading of tall props that stand between the gameplay camera and a body the player must see (A4), or that
@@ -244,6 +249,9 @@ public:
     bool PresentImmediateHit(float AgeSeconds, ELDObservedHitLook HitLook, uint8 HitFlags, const FGuid& HitId, int64 HitAtMs);
     // An authorized observed death: leaves a client-only falling copy of this body before the proxy is removed.
     void PlayDeathFall() const;
+    // P1-D: leaving sight: leaves the body's fog silhouette (ULDHumanoidVisualComponent::LeaveFogSilhouette) sliding along its
+    // last presented velocity, before the proxy is removed in the same frame.
+    void LeaveSilhouette() const;
     bool TracePresentedModel(const FVector& Start, const FVector& End, double& OutFraction) const;
     bool PresentedPickVolume(FVector& OutFoot, FVector& OutTop, double& OutRadiusCm) const;
     const ULDHumanoidVisualComponent* PresentedBody() const { return Body.Get(); }
@@ -261,8 +269,21 @@ private:
     TArray<LDObservedPresentation::FPoint, TInlineAllocator<8>> Points;
     TArray<LDObservedPresentation::FFacts, TInlineAllocator<8>> Facts;
     double ShownAt = -1;
+    // The velocity of the pose Present last showed (the fog silhouette's slide).
+    FVector ShownVelocity = FVector::ZeroVector;
     uint16 Look = MAX_uint16;
     bool bPlaced = false;
+    // Phase 5A 休整弹簧假人: a rest dummy (FLDObservedUnitView::bRestDummy) draws the catalog's wooden dummy prop in place of
+    // its camp body (ULDHumanoidVisualComponent::SetStandIn), flashing with the body's hit flash and rocking on its base
+    // after a hit; without the prop the camp body shows as before. Presentation only: the authority body, its collision,
+    // the push-out ring and picking are unchanged.
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> RestDummy;
+    bool bRestDummy = false;
+    // World time of the last hit the dummy rocks from (negative for none).
+    double RestDummyHitAt = -1.;
+    void ShowRestDummy(bool bDummy);
+    void NoteRestDummyHit(float AgeSeconds);
+    void PresentRestDummy();
 };
 
 // Client-only presentation of one visible skill effect. Only a bag or a wall collides, and only on a remote client (its
@@ -284,6 +305,8 @@ public:
     void End(double LocalSeconds, bool bNaturalEnd = false);
     bool HasNaturalEnd() const { return bNaturalEnd; }
     bool FinishSkillFlightParticles();
+    // P3-F: the fading tail's particles finished (OnFlightParticlesFinished); the relay parks it back into its pool.
+    bool IsFlightFadeDone() const { return bFlightFadeDone; }
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     // The last authorized position and the one its path heads to next (equal for a still effect).
     bool LastPath(FVector& Last, FVector& Next) const;
@@ -324,6 +347,15 @@ private:
     FLinearColor TrimColor=FLinearColor::Black;
     // The outline and straps: one box instance per segment, in EffectTint.
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Shape;
+    // P3-C: another contender's zone wears the danger-red dark-flame skirt outside its outline (FFA, LDGroundRing::SkirtRed);
+    // a zone holding a contested read (画地为牢, LDGroundRing::HoldsRead) stands its low fence on its edge.
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Skirt;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Fence;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SkirtTint;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FenceTint;
+    bool bFenceShown=false;
+    float FenceRadius=-1.f;
+    void PresentFence();
     UPROPERTY() TObjectPtr<ULDFlightTrailComponent> Trail;
     // The look's particles (LDHitVfx::TrailOf / ZoneOf), rebuilt with the look.
     UPROPERTY() TObjectPtr<class UNiagaraComponent> Particles;
@@ -333,8 +365,26 @@ private:
     double FlightPresentationOffset = -1.;
     float FlightSimulatedAge = 0.f;
     double FlightCoreSpeedCmPerSec = LDObservation::SkillFlightCoreSpeedCmPerSecond;
+    // A directional skill flight's speed look (LDObservation::FlightTierOf, LDSliceVfx::FlightTierLookOf): its golden wake and
+    // when its next dust puff drops (heavy).
+    UPROPERTY() TObjectPtr<class UNiagaraComponent> FlightWake;
+    static constexpr double FlightWakeLengthCm = 160.;
+    uint8 ShownFlightTier = 0;
+    double NextFlightDustAtSec = -1.;
+    void PlayFlightTier(const FLDObservedProjectileView& Projectile, const FVector& At);
+    void PresentFlightTier(const FVector& At, double AtServerSec);
+    void ClearFlightWake();
     UFUNCTION()
     void OnFlightParticlesFinished(UNiagaraComponent* Component);
+    // P3-F 连珠炮: the skill flight's component is parked here when its flight leaves this proxy (a new effect, Park) and
+    // reused by the next skill flight of the same system, reset and re-parameterised, instead of a new component per shot;
+    // it leaves with the proxy (EndPlay). StashFlightParticles moves Particles there, stopped, hidden and unbound.
+    UPROPERTY() TObjectPtr<class UNiagaraComponent> SpareFlight;
+    void StashFlightParticles();
+    bool bFlightFadeDone = false;
+    // The most simulation steps one frame spends catching the flight up to its presentation age (a long frame advances the
+    // same time in coarser steps).
+    static constexpr int32 MaxFlightCatchUpSteps = 4;
     FRotator ShownHeading = FRotator::ZeroRotator;
     bool bNaturalEnd = false;
     void ApplyLook(const FLDObservedProjectileView& Effect);
@@ -386,6 +436,7 @@ public:
     // effect (ULDImpactFxSubsystem::ShowGround).
     static void Outline(const FLDObservedGroundState& Ground, TArray<FVector>& Out);
     int32 OutlineShown() const { return ShownOutline; }
+    int32 SkirtShown() const;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     const class UNiagaraComponent* GetParticles() const { return Particles; }
     // The relay's idle pool, as for ALDObservedProjectileProxy: Park hides and silences it; Wake shows it again.
@@ -403,6 +454,13 @@ private:
     void ShowParticles();
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Rim;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SeatTint;
+    // P3-C: another contender's field wears the danger-red dark-flame skirt outside its rim (FFA); a fire floor stands its
+    // sparse half-body rim jets (LDImpactFx::FireRimFlames) round its ankle-high interior.
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Skirt;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SkirtTint;
+    UPROPERTY() TArray<TObjectPtr<class UNiagaraComponent>> RimFlames;
+    void LaySkirt();
+    void ShowRimFlames();
     FLDObservedGroundState Shown;
     bool bShown=false;
     double ExpiresAtServerSec=0, LifeSeconds=1;
@@ -447,6 +505,15 @@ public:
     // current frame lists this handle and epoch and its proxy is placed, so callers never label a hidden or stale unit.
     bool ReadPresentedLocation(const FGuid& Handle, uint32 ObservationEpoch, FVector& OutWorld, bool* bRecentAttacker = nullptr) const;
     const ULDHumanoidVisualComponent* ReadPresentedBody(const FGuid& Handle, uint32 ObservationEpoch) const;
+    // The blows this body just took from units it sees, one per unit (its latest): when, in local seconds, and where that
+    // unit stood. A blow out of the dark never gets here (ALDVisionDirector::SendVisibleHit), so nothing hidden is told.
+    struct FIncomingBlow
+    {
+        FGuid Handle;
+        double AtSeconds = 0.;
+        FVector FromCm = FVector::ZeroVector;
+    };
+    TConstArrayView<FIncomingBlow> ReadIncomingBlows() const { return IncomingBlows; }
     bool ReadGroundIndicator(const FGuid& Handle, FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color) const;
     // The unit whose shown model the ray hits first; failing any surface hit, the unit whose pick volume (model height,
     // root ring footprint) passes closest to the ray within AngleTolerance radians. Sight blockers stop both.
@@ -470,6 +537,7 @@ private:
     bool IsShuttingDown() const;
     uint32 Timeouts = 0;
     uint32 AcceptedImmediateHits = 0;
+    TArray<FIncomingBlow> IncomingBlows;
     void Present(const TArray<FLDObservedClear>& Cleared);
     void Refuse(const FString& Error);
     bool EnsureCatalog(FString& Error);
@@ -485,6 +553,8 @@ private:
     // Marks this viewer's own living body with a local ring; hides it while dead or bodiless.
     void AttachFog();
     void UpdateGroundFog(const ALDPlayerController& Owning, double Now);
+    // P4-B: a bench spectator's fog is its followed focus's coverage in the current frame (no local scan: it has no body).
+    void UpdateBenchFog();
     void UploadFog();
     void BlendFog(float Delta);
     // Delayed authority time at which proxies and flights are posed.

@@ -24,6 +24,7 @@ LDCastLook::FThreatTerms LDCastLook::ThreatTermsOf(const FLDDemoContentParameter
     Out.AreaDamageBp = Parameters.ThreatAreaDamageBp;
     Out.WideAreaRadiusCm = CastCm(Parameters.ThreatWideAreaRadiusCm);
     Out.DisplaceCm = CastCm(Parameters.ThreatDisplaceCm);
+    Out.CommitDisplaceCm = CastCm(Parameters.Grammar.CommitDisplaceCm);
     return Out;
 }
 
@@ -58,6 +59,151 @@ int64 LDCastLook::ThreatDamageP2(const FLDDemoAbilityValues& Values, const FThre
         }
     }
     return Damage + ZoneDamage * Pulses;
+}
+
+LDCastLook::FHeavyMove LDCastLook::HeavyMoveOf(const FLDDemoAbilityValues& Values, double CommitDisplaceCm, bool bAce)
+{
+    FHeavyMove Out;
+    for (const FLDDemoEffectDefinition& Effect : Values.Effects)
+    {
+        // 配方豁免 (PO 2026-12): only the delivery's own rows and the installed cards' count; what a completed recipe added
+        // (FLDDemoEffectDefinition::RecipeShareBp) never makes a heavy move.
+        const int64 OwnBp = 10000 - FMath::Clamp<int64>(Effect.RecipeShareBp, 0, 10000);
+        if (OwnBp <= 0) { continue; }
+        switch (Effect.GetOp())
+        {
+        case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Swap: case ELDDemoEffectOp::Tether: Out.bControl = true; break;
+        case ELDDemoEffectOp::GroundImpact: Out.bControl |= Effect.ExtraDurationMs > 0; break;
+        case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Pull:
+            Out.bControl |= CommitDisplaceCm > 0. && double(CastCm(Effect.DistanceCm)) * (double(OwnBp) / 10000.) >= CommitDisplaceCm;
+            break;
+        default: break;
+        }
+    }
+    Out.bHeavy = Out.bControl || bAce;
+    return Out;
+}
+
+LDCastLook::FDangerTerms LDCastLook::DangerTermsOf(const FLDDemoContentParameters& Parameters)
+{
+    FDangerTerms Out;
+    Out.FarCm = CastCm(Parameters.Grammar.ThreatFarCm);
+    Out.FarDim = float(FMath::Clamp<int64>(Parameters.Grammar.ThreatFarDimBp, 0, 10000)) / 10000.f;
+    Out.LiftCm = CastCm(Parameters.Grammar.ThreatFrameLiftCm);
+    return Out;
+}
+
+FLinearColor LDCastLook::CrimsonInk() { return FLinearColor(FColor(0xDC, 0x14, 0x3C)); }
+FLinearColor LDCastLook::BurntOrangeInk() { return FLinearColor(FColor(0xCC, 0x55, 0x00)); }
+
+LDCastLook::FDangerFrame LDCastLook::DangerFrameOf(const FLDObservedCastView& Cast, bool bOwn, const FDangerProbe& Probe, const FDangerTerms& Terms)
+{
+    FDangerFrame Out;
+    // Review1-A: only a heavy move (its Commit mark) frames; a heavy tier alone (a push under COMBAT.CommitDisplaceCm, high
+    // damage) does not.
+    if (!IsCast(Cast) || !Marks(Cast, Commit)) { return Out; }
+    Out.bFrame = true;
+    Out.bControl = Marks(Cast, CommitControl) || Marks(Cast, Control);
+    Out.Ink = Out.bControl ? CrimsonInk() : BurntOrangeInk();
+    Out.LiftCm = FMath::Max(0., Terms.LiftCm);
+    // P3-C: a far caster dims only when its danger shape stays clear of the local body; one reaching it keeps full alarm.
+    const bool bReaches = Probe.ClearanceCm >= 0. && Probe.ClearanceCm <= DangerNearCm;
+    if (!bOwn && Terms.FarCm > 0. && Probe.CasterCm > Terms.FarCm && !bReaches)
+    {
+        Out.Opacity = FMath::Clamp(Terms.FarDim, 0.f, 1.f);
+        Out.bMuted = true;
+    }
+    return Out;
+}
+
+LDCastLook::FDangerFrame LDCastLook::DangerFrameOf(const FLDObservedCastView& Cast, bool bOwn, double ObserverCm, const FDangerTerms& Terms)
+{
+    FDangerProbe Probe;
+    Probe.CasterCm = ObserverCm;
+    Probe.ClearanceCm = DangerEnvelopeClearanceCm(Cast, ObserverCm, LocalBodyRadiusCm);
+    return DangerFrameOf(Cast, bOwn, Probe, Terms);
+}
+
+LDCastLook::FDangerShape LDCastLook::DangerShapeOf(const FLDObservedCastView& Cast, const FVector& CasterFeet, const FVector& Forward,
+    const FVector* LandingCm, bool bLocksObserver)
+{
+    FDangerShape Out;
+    Out.Mode = IsCast(Cast) ? Delivery(Cast) : ELDDemoTargetMode::Self;
+    Out.Origin = FVector2D(CasterFeet);
+    const FVector2D Facing(Forward);
+    Out.Forward = Facing.IsNearlyZero() ? FVector2D(1., 0.) : Facing.GetSafeNormal();
+    Out.ReachCm = double(Cast.ReachCm);
+    Out.WidthCm = double(Cast.WidthCm);
+    if (LandingCm && !LandingCm->ContainsNaN()) { Out.Landing = FVector2D(*LandingCm); }
+    Out.bLocksObserver = bLocksObserver;
+    return Out;
+}
+
+double LDCastLook::DangerClearanceCm(const FDangerShape& Shape, const FVector& BodyFeet, double BodyRadiusCm)
+{
+    // P4 A6: a C-12 incoming lock on the local body is inside the danger whatever the delivery's shape or its caster's distance.
+    if (Shape.bLocksObserver) { return 0.; }
+    const FVector2D Body(BodyFeet);
+    const double Radius = FMath::Max(BodyRadiusCm, 0.);
+    const auto Clear = [Radius](double GapCm) { return FMath::Max(0., GapCm - Radius); };
+    const auto Band = [&](double HalfWidthCm)
+    {
+        const FVector2D End = Shape.Origin + Shape.Forward * FMath::Max(Shape.ReachCm, 0.);
+        const FVector2D Along = End - Shape.Origin;
+        const double Length2 = Along.SizeSquared();
+        const double T = Length2 > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Body - Shape.Origin, Along) / Length2, 0., 1.) : 0.;
+        return Clear(FVector2D::Distance(Body, Shape.Origin + Along * T) - FMath::Max(HalfWidthCm, 0.));
+    };
+    switch (Shape.Mode)
+    {
+    case ELDDemoTargetMode::DirectionProjectile:
+    case ELDDemoTargetMode::DirectionLine: return Band(Shape.WidthCm);
+    // A charge sweeps at least the charging body's width along its path.
+    case ELDDemoTargetMode::DirectionDash: return Band(FMath::Max(Shape.WidthCm, LocalBodyRadiusCm));
+    case ELDDemoTargetMode::DirectionCone:
+    {
+        const FVector2D Offset = Body - Shape.Origin;
+        const double Distance = Offset.Size();
+        const double Reach = FMath::Max(Shape.ReachCm, 0.);
+        const double Half = FMath::Clamp(Shape.ConeHalfAngleRad, 0., UE_DOUBLE_PI);
+        const double Angle = Distance > UE_DOUBLE_SMALL_NUMBER
+            ? FMath::Acos(FMath::Clamp(FVector2D::DotProduct(Offset / Distance, Shape.Forward), -1., 1.)) : 0.;
+        if (Angle <= Half) { return Clear(Distance - Reach); }
+        // Outside its sides: the nearer edge.
+        const double Side = FVector2D::CrossProduct(Shape.Forward, Offset) >= 0. ? 1. : -1.;
+        const FVector2D Edge = Shape.Forward.GetRotated(FMath::RadiansToDegrees(Side * Half));
+        const double T = FMath::Clamp(FVector2D::DotProduct(Offset, Edge), 0., Reach);
+        return Clear(FVector2D::Distance(Offset, Edge * T));
+    }
+    case ELDDemoTargetMode::GroundPoint:
+        if (Shape.Landing.IsSet()) { return Clear(FVector2D::Distance(Body, Shape.Landing.GetValue()) - FMath::Max(Shape.WidthCm, 0.)); }
+        return Clear(FVector2D::Distance(Body, Shape.Origin) - FMath::Max(Shape.ReachCm, 0.) - FMath::Max(Shape.WidthCm, 0.));
+    case ELDDemoTargetMode::Unit: return TNumericLimits<double>::Max();
+    default: return Clear(FVector2D::Distance(Body, Shape.Origin) - FMath::Max(Shape.ReachCm, 0.));
+    }
+}
+
+bool LDCastLook::LocksObserver(const FLDWorldView& Frame, const FGuid& CasterHandle)
+{
+    return CasterHandle.IsValid() && Frame.IncomingLocks.ContainsByPredicate(
+        [&CasterHandle](const FLDObservedIncomingLock& Lock) { return Lock.SourceHandle == CasterHandle; });
+}
+
+double LDCastLook::DangerEnvelopeClearanceCm(const FLDObservedCastView& Cast, double CasterCm, double BodyRadiusCm)
+{
+    if (CasterCm < 0. || !IsCast(Cast)) { return -1.; }
+    const double Reach = double(Cast.ReachCm), Width = double(Cast.WidthCm);
+    double Envelope = Reach;
+    switch (Delivery(Cast))
+    {
+    case ELDDemoTargetMode::DirectionProjectile: case ELDDemoTargetMode::DirectionLine: case ELDDemoTargetMode::GroundPoint:
+        Envelope = Reach + Width; break;
+    case ELDDemoTargetMode::DirectionDash: Envelope = Reach + FMath::Max(Width, LocalBodyRadiusCm); break;
+    // A locked target's own observer is told by the lock (C-12); by distance alone it is the caster's.
+    case ELDDemoTargetMode::Unit: return -1.;
+    default: break;
+    }
+    return FMath::Max(0., CasterCm - Envelope - FMath::Max(BodyRadiusCm, 0.));
 }
 
 uint16 LDCastLook::ModuleOf(ELDDemoEffectOp Op)
@@ -159,14 +305,41 @@ TArray<ELDDemoElement, TInlineAllocator<5>> LDCastLook::Accents(uint8 Packed)
 }
 
 FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, int64 AreaBp,
-    TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm)
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm,
+    bool bTactical, bool bAce, bool bEvolved)
+{
+    // The composed radii x AreaBp (the widest of each kind); the flight keeps its authored half width.
+    const double Area = double(FMath::Max<int64>(AreaBp, 0)) / 10000.;
+    FLDReleaseGeometry Geometry;
+    for (const FLDDemoEffectDefinition& Effect : Values.Effects)
+    {
+        switch (Effect.GetOp())
+        {
+        case ELDDemoEffectOp::Zone: Geometry.ZoneCm = FMath::Max<double>(Geometry.ZoneCm, CastCm(Effect.RadiusCm) * Area); break;
+        case ELDDemoEffectOp::SelfArea: Geometry.SelfAreaCm = FMath::Max<double>(Geometry.SelfAreaCm, CastCm(Effect.RadiusCm) * Area); break;
+        case ELDDemoEffectOp::GroundImpact: Geometry.ImpactCm = FMath::Max<double>(Geometry.ImpactCm, CastCm(Effect.RadiusCm) * Area); break;
+        default: break;
+        }
+    }
+    Geometry.FlightHalfWidthCm = CastCm(Target.ProjectileRadiusCm);
+    return ComposeWithRadii(Target, Values, Geometry, Cards, Threat, EffectiveFlightRangeCm, bTactical, bAce, bEvolved);
+}
+
+FLDObservedCastView LDCastLook::ComposeWithRadii(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values,
+    const FLDReleaseGeometry& Geometry, TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat,
+    TOptional<double> EffectiveFlightRangeCm, bool bTactical, bool bAce, bool bEvolved)
 {
     FLDObservedCastView Out;
     Out.Delivery = uint8(Target.Mode) + 1;
+    if (bTactical) { Out.Threat |= Tactical; }
+    if (bEvolved) { Out.Threat |= Evolved; }
+    if (const FHeavyMove Heavy = HeavyMoveOf(Values, Threat.CommitDisplaceCm, bAce); Heavy.bHeavy)
+    { Out.Threat |= uint8(Commit | (Heavy.bControl ? CommitControl : 0)); }
     Out.Elements = ElementsOf(Cards);
-    const double Area = double(FMath::Max<int64>(AreaBp, 0)) / 10000.;
     bool bDamage = false, bHarm = false, bControl = false, bSwap = false;
-    double SelfRadius = 0, ImpactRadius = 0, ZoneRadius = 0, MoveCm = 0;
+    const double SelfRadius = FMath::Max(Geometry.SelfAreaCm, 0.), ImpactRadius = FMath::Max(Geometry.ImpactCm, 0.);
+    const double ZoneRadius = FMath::Max(Geometry.ZoneCm, 0.);
+    double MoveCm = 0;
     for (const FLDDemoEffectDefinition& Effect : Values.Effects)
     {
         const ELDDemoEffectOp Op = Effect.GetOp();
@@ -181,10 +354,8 @@ FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, c
         case ELDDemoEffectOp::Charge: Out.Threat |= ChargeWindup; break;
         case ELDDemoEffectOp::Stun: bControl = true; break;
         case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::ZoneSlow: case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap:
+        case ELDDemoEffectOp::Zone:
             bHarm = true; break;
-        case ELDDemoEffectOp::Zone: bHarm = true; ZoneRadius = FMath::Max<double>(ZoneRadius, CastCm(Effect.RadiusCm) * Area); break;
-        case ELDDemoEffectOp::SelfArea: SelfRadius = FMath::Max<double>(SelfRadius, CastCm(Effect.RadiusCm) * Area); break;
-        case ELDDemoEffectOp::GroundImpact: ImpactRadius = FMath::Max<double>(ImpactRadius, CastCm(Effect.RadiusCm) * Area); break;
         default: break;
         }
     }
@@ -194,7 +365,7 @@ FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, c
     case ELDDemoTargetMode::DirectionProjectile:
         Out.ReachCm = CastWire(EffectiveFlightRangeCm.IsSet() ? *EffectiveFlightRangeCm
             : LDCombatSourceRules::FlightRangeCm(Target.Mode, Values, CastCm(Target.RangeCm)));
-        Out.WidthCm = CastWire(CastCm(Target.ProjectileRadiusCm));
+        Out.WidthCm = CastWire(Geometry.FlightHalfWidthCm);
         break;
     case ELDDemoTargetMode::DirectionLine:
         Out.ReachCm = CastWire(CastCm(Target.RangeCm));

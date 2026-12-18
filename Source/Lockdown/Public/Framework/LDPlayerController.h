@@ -51,6 +51,12 @@ public:
     void ReturnDemoToLobby();
     // Any present human on the results page: vote 再来一局 on the locked result, or withdraw the vote.
     void VoteRematch(bool bVote);
+    // P4-B 等我十秒: a present human who has not voted asks once per result to extend the automatic return.
+    void ExtendRematch();
+    // P4-B 候补席 (server-set, owner-only like every controller property): this connection joined a started match and waits
+    // bodiless for the next one, following BenchFocus, the one public focus whose legal view its relay mirrors.
+    UPROPERTY(Replicated) bool bBenchSpectator=false;
+    UPROPERTY(Replicated) FGuid BenchFocus;
     // The locked result while its winner moment (App Spec §7) runs on this machine: the public room names the moment's
     // end in server world seconds, so every client ends it together; Esc skips only the local one. Null otherwise.
     const struct FLDResultView* ActiveWinnerMoment() const;
@@ -90,6 +96,9 @@ public:
     UPROPERTY(ReplicatedUsing=OnRep_OwnerState) FLDOwnerState OwnerState;
     UFUNCTION() void OnRep_OwnerState();
     void PresentBodyHitFx(ELDObservedBodyHitFx Kind, const FVector& Torso, const FGuid& Handle, uint32 Epoch, uint32 OwnLife);
+    // 连珠炮's rising shots (presentation only): the shot of the current burst and when the last one sounded.
+    int32 RapidFireStep = 0;
+    double RapidFireAtSeconds = -1000.;
     UFUNCTION(Client,Reliable) void ClientBodyHitFx(ELDObservedBodyHitFx Kind, FVector_NetQuantize Torso, const FGuid& Handle, uint32 Epoch, uint32 OwnLife);
     UFUNCTION(Client,Reliable) void ClientPlayerDashFx(FVector_NetQuantize Centre, FVector_NetQuantizeNormal Direction);
     UFUNCTION(Client,Reliable) void ClientPlayerSpawnFx(FVector_NetQuantize Foot);
@@ -201,7 +210,7 @@ public:
     // Input half: the menu or Settings, a child confirmation or text edit, or keys still held since a menu, focus or
     // mapping change. It blocks new world commands only; accepted orders keep moving and sending heartbeats (MOVEMENT_INPUT_AND_CAMERA input ownership).
     bool IsWorldInputSuppressed() const;
-    static constexpr double QuickCastHoldPreviewSeconds = 0.18;
+    static constexpr double QuickCastHoldPreviewSeconds = 0.10;
     // Hotkeys and HUD icons share this entry. Self sends now; Unit/Direction arm and wait for a
     // left-click confirmation; right click or Back cancels the armed entry without a world command.
     // A resolved press aim uses the same confirmation path without requiring a mouse viewport (owning input probes).
@@ -210,6 +219,10 @@ public:
     // True when an armed entry or AttackMove should show its world aim preview and CastAim cursor: suppressed during a
     // < 0.18s keyboard QuickCast tap, and shown once held >= 0.18s (or whenever armed via non-QuickCast / HUD click).
     bool ShouldShowArmedPreview() const;
+    // P1-B: a quick tap (released under QuickCastHoldPreviewSeconds) of a ground skill flashes where it lands for
+    // LDOrderRules::TapImprintSeconds: the planned point (LDOrderRules::GroundCastPlan: the click, or the range's rim) and whether
+    // the body walks there first; OutShare is how much of the flash has passed (0..1). False once it is over or without one.
+    bool ReadTapImprint(FVector& OutPointCm, ELDCombatEntry& OutEntry, bool& bOutApproach, float& OutShare) const;
     // The armed skill last cancelled without a cast (a right click, S, Back, a menu, a new life) and how many were: the
     // HUD flashes that slot once per cancel.
     uint32 GetArmedCancelSerial() const { return ArmedCancelSerial; }
@@ -277,6 +290,12 @@ public:
         return EmpowerHostRefusedSequence;
     }
     UFUNCTION(Server,Reliable) void ServerSetEmpowerHost(uint32 Generation,uint64 Sequence,ELDCombatEntry Host);
+    // 连珠炮 (Review1-A): while the own barrage fires (CombatView.BarrageSequence / BarrageUntilMs) the owner client sends its
+    // pointer heading and ground point every BarrageAimIntervalSeconds (SyncBarrageAim); the server takes it only for the
+    // current life and barrage (ALDCombatDirector::SubmitBarrageAim). Never sent outside that window.
+    UFUNCTION(Server,Unreliable) void ServerBarrageAim(uint32 Generation,uint32 Life,uint64 DirectSequence,FVector_NetQuantizeNormal Direction,
+        FVector_NetQuantize Point);
+    static constexpr double BarrageAimIntervalSeconds=.05;
     UFUNCTION(Client,Reliable) void ClientEmpowerHostRefused(uint64 Sequence,const FString& Reason);
     UFUNCTION(Client,Reliable) void ClientCombatReceipt(const FLDCombatActionReceipt& Receipt);
     UPROPERTY(ReplicatedUsing=OnRep_CombatView) FLDCombatOwnerView CombatView;
@@ -299,6 +318,10 @@ private:
     // The last refused host request (its sequence and reason; 0 = none yet).
     uint64 EmpowerHostRefusedSequence=0;
     FString EmpowerHostRefusal;
+    // 连珠炮 (Review1-A): the owner client's aim sync for its own open barrage, throttled (the next send no earlier than this
+    // real time).
+    void SyncBarrageAim();
+    double NextBarrageAimSeconds=0.;
     void InitializeLocalUI();
     void UpdateV05Inputs(float Delta);
     void V05Pressed(FName Action);
@@ -358,6 +381,15 @@ private:
     void ClearWinnerBody();
     // True while it holds the view.
     bool UpdateWinnerCamera(float DeltaSeconds);
+    // While the own body is down in play the view loses part of its colour (never its light: the fight stays readable), and
+    // gets it back as the body stands again. It writes only the saturation of the camera being looked through.
+    void UpdateDownedView(float DeltaSeconds);
+    float DownedMix=0.f;
+    TWeakObjectPtr<class UCameraComponent> DownedCamera;
+    // P4-B 候补席: the bodiless bench view follows the followed focus's foot from its relay frame; false without a current
+    // frame of a living focus (the waiting camera keeps the last pose).
+    UPROPERTY() TObjectPtr<ACameraActor> BenchCamera;
+    bool UpdateBenchCamera();
     UPROPERTY() TObjectPtr<ACameraActor> DevFreeCamera;
     TOptional<double> DevCameraGroundZ;
     uint32 DevCameraMatch = 0, DevCameraLife = 0;
@@ -406,13 +438,31 @@ private:
         double PressSec=0.;
     };
     FQuickCastSlotHold QuickCastHolds[3];
+    // The newest ground-point cast order sent (its Direct sequence, entry and aimed point), and a tap's landing flash.
+    struct FLastGroundCast
+    {
+        uint64 Sequence=0;
+        ELDCombatEntry Entry=ELDCombatEntry::None;
+        FVector PointCm=FVector::ZeroVector;
+    };
+    FLastGroundCast LastGroundCast;
+    struct FTapImprint
+    {
+        ELDCombatEntry Entry=ELDCombatEntry::None;
+        FVector PointCm=FVector::ZeroVector;
+        bool bApproach=false;
+        double AtSeconds=0.;
+    };
+    FTapImprint TapImprint;
+    void NoteTapImprint(ELDCombatEntry Entry, const FVector& PointCm);
     static int32 QuickCastSlotIndex(ELDCombatEntry Entry);
     bool IsQuickCastHolding(ELDCombatEntry Entry, double* OutPressSec=nullptr) const;
     bool HasAnyQuickCastHold() const;
     bool HasPreviewedQuickCastHold() const;
-    // Right-click during mixed overlaps cancels only >= 0.18s previewed holds (and any unheld manual aim), keeping newer
-    // < 0.18s taps alive and restoring ArmedEntry from remaining holds; true if any QuickCast hold was cancelled.
-    bool CancelPreviewedQuickCastHolds();
+    // A right click while any Q/W/E key is held (once its aim shows; S and Esc at any time) cancels every held QuickCast press and
+    // any unheld manual aim, so no held key fires on its release; true if any QuickCast hold was cancelled.
+    // bShownOnly (a right click, which also walks): only holds whose aim already shows (QuickCastHoldPreviewSeconds) cancel.
+    bool CancelQuickCastHolds(bool bShownOnly=false);
     void ClearQuickCastHold(ELDCombatEntry Entry);
     void ClearAllQuickCastHolds();
     void SyncArmedEntryFromQuickCastHolds();

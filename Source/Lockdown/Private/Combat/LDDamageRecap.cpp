@@ -1,6 +1,7 @@
 #include "Combat/LDDamageRecap.h"
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatControlRules.h"
+#include "Combat/LDCombatSourceRules.h"
 
 namespace LDDamageRecapDetail
 {
@@ -227,9 +228,21 @@ void LDDamageRecap::Summarize(const TArray<FLDDamageSample>& Log, int64 DeathAtM
     {
         if (Sample.Line.DamageP2<=0 || Sample.AtMs>DeathAtMs || DeathAtMs-Sample.AtMs>WindowMs) { continue; }
         const FLDDamageLine& Hit=Sample.Line;
-        if (FLDDamageLine* Row=Out.FindByPredicate([&Hit](const FLDDamageLine& Candidate) { return Candidate.SameKey(Hit); }))
-        { Row->DamageP2+=Hit.DamageP2; }
-        else { Out.Add(Hit); }
+        // P1-E ledger: what the hit really took from each pool (overkill is not health). An unknown amount falls back to
+        // the mitigated split of the committed damage, as the timeline does.
+        const int64 ShieldShareP2=FMath::Clamp<int64>(Sample.ShieldP2,0,Hit.DamageP2);
+        const int64 HealthP2=Sample.HealthLostP2>=0 ? Sample.HealthLostP2 : Hit.DamageP2-ShieldShareP2;
+        const int64 BrokenP2=Sample.ShieldDrainedP2>=0 ? Sample.ShieldDrainedP2 : ShieldShareP2;
+        FLDDamageLine* Row=Out.FindByPredicate([&Hit](const FLDDamageLine& Candidate) { return Candidate.SameKey(Hit); });
+        if (Row) { Row->DamageP2+=Hit.DamageP2; }
+        else
+        {
+            Row=&Out.Add_GetRef(Hit);
+            Row->HealthLostP2=0;
+            Row->ShieldBrokenP2=0;
+        }
+        Row->HealthLostP2+=HealthP2;
+        Row->ShieldBrokenP2+=BrokenP2;
         if (FLDDamageLine* Total=Attackers.FindByPredicate([&Hit](const FLDDamageLine& Candidate) { return Candidate.SameAttacker(Hit); }))
         { Total->DamageP2+=Hit.DamageP2; }
         else { Attackers.Add(Hit); }
@@ -286,6 +299,37 @@ void LDDamageRecap::SortTotals(TArray<FLDDamageLine>& Totals)
     { return A.DamageP2!=B.DamageP2 ? A.DamageP2>B.DamageP2 : LDDamageRecapDetail::SourceLess(A.Source,B.Source); });
 }
 
+TArray<TPair<FGuid,FLDCombatSourceRef>> LDDamageRecap::MainSkills(const TArray<FLDDamageLine>& Lines, const FGuid& Victim)
+{
+    struct FBest { FGuid Attacker; FLDCombatSourceRef Source; int64 P2 = 0; };
+    TArray<FBest> Best;
+    for (const FLDDamageLine& Line : Lines)
+    {
+        if (!Line.Contender.IsValid() || Line.Contender == Victim || Line.Source.Kind != ELDCombatSourceKind::Learned
+            || Line.Source.DefinitionId.IsNone() || Line.DamageP2 <= 0) { continue; }
+        FBest* Row = Best.FindByPredicate([&Line](const FBest& Each) { return Each.Attacker == Line.Contender; });
+        if (!Row)
+        {
+            Row = &Best.AddDefaulted_GetRef();
+            Row->Attacker = Line.Contender;
+        }
+        // The same skill over several lines (reactions it set off apart) adds up before it is compared.
+        int64 Sum = 0;
+        for (const FLDDamageLine& Other : Lines)
+        {
+            if (Other.Contender == Line.Contender && Other.Source == Line.Source && Other.DamageP2 > 0) { Sum += Other.DamageP2; }
+        }
+        if (Sum > Row->P2) { Row->P2 = Sum; Row->Source = Line.Source; }
+    }
+    TArray<TPair<FGuid,FLDCombatSourceRef>> Out;
+    for (const FBest& Row : Best)
+    {
+        if (Out.Num() >= MaxBuilds) { break; }
+        Out.Emplace(Row.Attacker, Row.Source);
+    }
+    return Out;
+}
+
 FLDSeatDamageView LDDamageRecap::SeatDamage(const FGuid& Contender, const TArray<FLDDamageLine>& SortedTotals)
 {
     FLDSeatDamageView Seat;
@@ -297,6 +341,76 @@ FLDSeatDamageView LDDamageRecap::SeatDamage(const FGuid& Contender, const TArray
         else { Seat.RestP2+=FMath::Max<int64>(0,SortedTotals[Index].DamageP2); }
     }
     return Seat;
+}
+
+int32 LDDamageRecap::SkillSlotOf(const FLDCombatSourceRef& Source, const FLDBuildProjectionInput& Build, const FLDDemoContentDefinitions& Content)
+{
+    const auto SkillSlot=[&Build,&Content](FName Skill) -> int32
+    {
+        if (Skill.IsNone()) { return int32(INDEX_NONE); }
+        if (const FLDLearnedActiveValue* Held=Build.Actives.FindByPredicate([Skill](const FLDLearnedActiveValue& Each) { return Each.AbilityId==Skill; }))
+        {
+            switch (Held->Entry)
+            {
+            case ELDCombatEntry::Q: return 0;
+            case ELDCombatEntry::W: return 1;
+            case ELDCombatEntry::E: return 2;
+            default: break;
+            }
+        }
+        return LDCombatSourceRules::SlotOf(Content,Skill);
+    };
+    int32 Slot=INDEX_NONE;
+    if (Source.Kind==ELDCombatSourceKind::Learned) { Slot=SkillSlot(Source.DefinitionId); }
+    else if (Source.Kind==ELDCombatSourceKind::Card && !Source.DefinitionId.IsNone())
+    {
+        for (const FLDInstalledCardValue& Installed : Build.Cards)
+        {
+            if (Installed.CardId!=Source.DefinitionId) { continue; }
+            const int32 Hosted=Installed.TargetKind==ELDCardTargetKind::Skill ? SkillSlot(Installed.Active) : INDEX_NONE;
+            // A copy off the skills, or copies on two slots: the card's damage belongs to no one slot.
+            if (Hosted==INDEX_NONE || (Slot!=INDEX_NONE && Slot!=Hosted)) { return SlotOther; }
+            Slot=Hosted;
+        }
+    }
+    return Slot>=0 && Slot<SlotOther ? Slot : SlotOther;
+}
+
+bool LDDamageRecap::AddSlotDamage(FSlotDamage& Into, int32 Slot, bool bContenderVictim, bool bFinalField, int64 HealthLostP2,
+    int64 ShieldDrainedP2)
+{
+    const int64 AmountP2=FMath::Max<int64>(0,HealthLostP2)+FMath::Max<int64>(0,ShieldDrainedP2);
+    if (!bContenderVictim || AmountP2<=0) { return false; }
+    const int32 Index=Slot>=0 && Slot<SkillSlots ? Slot : SlotOther;
+    Into.MatchP2[Index]+=AmountP2;
+    if (bFinalField) { Into.FinalP2[Index]+=AmountP2; }
+    return true;
+}
+
+void LDDamageRecap::WriteSlotDamage(const FSlotDamage& Damage, FLDSeatDamageView& Seat)
+{
+    Seat.SlotFinalP2=TArray<int64>(Damage.FinalP2,SkillSlots);
+    Seat.SlotMatchP2=TArray<int64>(Damage.MatchP2,SkillSlots);
+}
+
+bool LDDamageRecap::ValidateSlotDamage(const FLDSeatDamageView& Seat, FString& Error)
+{
+    if (Seat.SlotFinalP2.IsEmpty() && Seat.SlotMatchP2.IsEmpty()) { return true; }
+    if (!Seat.bAvailable) { Error=TEXT("A seat without a statistic carries slot damage."); return false; }
+    if (Seat.SlotFinalP2.Num()!=SkillSlots || Seat.SlotMatchP2.Num()!=SkillSlots)
+    {
+        Error=FString::Printf(TEXT("A seat's slot damage has %d and %d entries, not %d."),Seat.SlotFinalP2.Num(),Seat.SlotMatchP2.Num(),SkillSlots);
+        return false;
+    }
+    for (int32 Slot=0; Slot<SkillSlots; ++Slot)
+    {
+        if (Seat.SlotFinalP2[Slot]<0 || Seat.SlotFinalP2[Slot]>Seat.SlotMatchP2[Slot])
+        {
+            Error=FString::Printf(TEXT("A seat's slot %d damage is negative or its final field exceeds its match."),Slot);
+            return false;
+        }
+    }
+    return true;
 }
 
 bool LDDamageRecap::ValidateLines(const TArray<FLDDamageLine>& Lines, FString& Error)
@@ -312,6 +426,12 @@ bool LDDamageRecap::ValidateLines(const TArray<FLDDamageLine>& Lines, FString& E
         if (Line.DamageP2<=0)
         {
             Error=TEXT("A damage line has no positive amount.");
+            return false;
+        }
+        // The ledger is either unknown (-1) or a real share: health lost never exceeds the committed damage.
+        if (Line.HealthLostP2<-1 || Line.ShieldBrokenP2<-1 || Line.HealthLostP2>Line.DamageP2)
+        {
+            Error=TEXT("A damage line has a malformed health and shield ledger.");
             return false;
         }
         if (Line.Consumed>LDDamageRecapDetail::LastElement || Line.Reaction>LDDamageRecapDetail::LastReaction

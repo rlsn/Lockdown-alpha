@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Character/LDCharacter.h"
 #include "Combat/LDCombatDirector.h"
 #include "ProfilingDebugging/MiscTrace.h"
@@ -48,6 +49,7 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
     Rush.DeliverMs = Settings.DeliverMs;
     Rush.LifeMs = Settings.EmblemLifeMs;
     Rush.PickupRadiusCm = Settings.PickupRadiusCm;
+    Rush.PickupFloorMs = Settings.EmblemPickupFloorMs;
     CaptureReducer.SetRatchets(Settings.SprayFloorsMs);
     if (!TurfRush.Begin(Rush, Gates, Error)) { return false; }
     // The streets hold only the final: the field's monsters leave (the rest already cleared recovery packs, airdrops and
@@ -57,6 +59,10 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
     TurfLastDelivery.Reset();
     TurfMarkerCm.Reset();
     PendingEmblemKnocks.Reset();
+    PendingDeliveryAdvances.Reset();
+    TurfShoves.Reset();
+    TurfPrevBodies.Reset();
+    TurfPrevStepAtMs = -1;
     PendingMintRewards.Reset();
     CarrierTrails.Reset();
     TurfMarkerAtMs = 0;
@@ -69,6 +75,8 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
     Showdown.DeliverMs = Settings.DeliverMs;
     Showdown.EmblemLifeMs = Settings.EmblemLifeMs;
     Showdown.WinScore = Settings.WinScore;
+    // Phase 2F: the 加速带 pads the level placed (none: off) and the turf -> gate main and side routes.
+    BeginChase(Gates);
     bShowdownClosePending = false;
     int64 OpensAt = 0;
     if (!LDMatchLifecycle::AddDurationMs(Showdown.StartedAtMs, Settings.UnlockDelayMs, OpensAt, Error)
@@ -91,6 +99,15 @@ int64 ALDGameMode::NextShowdownDueMs() const
     for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
     {
         if (Emblem.ExpireAtMs > AuthorityNowMs) { Due = FMath::Min(Due, Emblem.ExpireAtMs); }
+    }
+    // Phase 2F: every sonar pulse and the end of a 画地为牢 hold land on their instants.
+    const int64 ChaseDue = NextChaseDueMs();
+    if (ChaseDue > AuthorityNowMs) { Due = FMath::Min(Due, ChaseDue); }
+    // 终局狂潮: the second hotspot joins on its exact instant, SHOWDOWN.OvertimeDailyRemainingSec before the end.
+    if (bDailyArmed && OvertimeDaily == ELDDailyModifier::None && DemoContent)
+    {
+        const int64 RemainingMs = DemoContent->Get().Parameters.ShowdownOvertimeDailyRemainingMs;
+        if (RemainingMs > 0 && Showdown.EndsAtMs - RemainingMs > AuthorityNowMs) { Due = FMath::Min(Due, Showdown.EndsAtMs - RemainingMs); }
     }
     return Due;
 }
@@ -174,6 +191,8 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
         FVector Foot;
         if (!IsMemberPresent(Id) || !Life || !ReadLivingBody(Id, Body, Foot)) { continue; }
         TurfLastFoot.Add(Id, Foot);
+        // P4-B: a disconnected carrier counts as gone at once (the emblem drops where he stands); he picks nothing up.
+        if (IsContenderDisconnected(Id)) { continue; }
         FLDTurfBodySample& Row = Bodies.AddDefaulted_GetRef();
         Row.Contender = Id;
         Row.Life = Body.Victim.Life;
@@ -181,6 +200,7 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
         Row.bAlive = true;
         Row.bProtected = Life->ProtectedUntilMs > AtMs;
         Row.Seat = Seat;
+        Row.PushSerial = Combat ? Combat->ReadKnockbackSerial(Body) : 0;
     }
     TArray<FLDTurfEvent> Events;
     // A full spray mints the wave's emblem at its own instant inside the step; the sprayer carries it from his foot. His
@@ -201,14 +221,19 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
         if (Spray <= uint32(FMath::Clamp<int64>(ShowdownRules.SprayPointCap, 0, MAX_uint32)))
         { PendingMintRewards.Add({Mint.Owner, Minted->Emblem, Spray}); }
     }
-    // A carrier who died or left since the last boundary drops it where he was last alive.
+    // A carrier who died or left since the last boundary drops it where he was last alive (P3-E: 击落 or left, for the
+    // result's wave story).
     TArray<FGuid> Fallen;
     for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
     {
         if (Emblem.IsCarried() && !Bodies.ContainsByPredicate([&](const FLDTurfBodySample& Row) { return Row.Contender == Emblem.Carrier; }))
         { Fallen.Add(Emblem.Carrier); }
     }
-    for (const FGuid& Id : Fallen) { TurfRush.Drop(Id, TurfLastFoot.FindRef(Id), AtMs, Events); }
+    for (const FGuid& Id : Fallen)
+    {
+        TurfRush.Drop(Id, TurfLastFoot.FindRef(Id), AtMs, Events,
+            IsMemberPresent(Id) && !IsContenderDisconnected(Id) ? ELDTurfLoss::Shot : ELDTurfLoss::Left);
+    }
     // 掏兜: a full pickpocket stack knocks a living carrier's emblem down at his feet; he cannot take it back at once.
     const int64 RegrabMs = DemoContent ? DemoContent->Get().Parameters.Milestone.PickpocketRegrabMs : 0;
     for (const FLDEmblemKnock& Knock : PendingEmblemKnocks)
@@ -221,6 +246,42 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
         }
     }
     PendingEmblemKnocks.Reset();
+    // Phase 2F: 画地为牢 holds on the gate and the 加速带 pads, before the reads step.
+    if (!StepChaseBeforeRush(Permit, AtMs, Bodies, Error)) { return false; }
+    // TURF.DeliverKillAdvanceSec: a reading carrier's push or pull that moved a rival standing in his gate out of it since
+    // the last boundary, like his kill of one standing in it (NoteDeliveryKill), advances his read before the reads step,
+    // so a read it completes with nobody left in the gate delivers at once.
+    for (const auto& Pair : TurfRush.GetDeliveries())
+    {
+        const FLDTurfDelivery& OpenRead = Pair.Value;
+        const FLDTurfGate* ReadGate = OpenRead.bLeftGate ? nullptr
+            : TurfRush.GetGates().FindByPredicate([&OpenRead](const FLDTurfGate& Each) { return Each.Id == OpenRead.Gate; });
+        if (!ReadGate) { continue; }
+        for (const FLDTurfBodySample& Row : Bodies)
+        {
+            const FLDTurfBodySample* Earlier = TurfPrevBodies.Find(Row.Contender);
+            const FLDTurfShove* Shove = TurfShoves.Find(Row.Contender);
+            if (Row.Contender == Pair.Key || !Earlier || Earlier->Life != Row.Life || Earlier->bProtected
+                || !ReadGate->Contains(Earlier->FootCm) || ReadGate->Contains(Row.FootCm)
+                || !Shove || Shove->Source != Pair.Key || Shove->UntilMs < TurfPrevStepAtMs) { continue; }
+            PendingDeliveryAdvances.Add({Pair.Key, Row.Contender, false});
+        }
+    }
+    TurfPrevBodies.Reset();
+    for (const FLDTurfBodySample& Row : Bodies) { TurfPrevBodies.Add(Row.Contender, Row); }
+    TurfPrevStepAtMs = AtMs;
+    bool bAdvanced = false;
+    const int64 KillAdvanceMs = DemoContent ? DemoContent->Get().Parameters.TurfDeliverKillAdvanceMs : 0;
+    for (const FLDDeliveryAdvance& Advance : PendingDeliveryAdvances)
+    {
+        if (!TurfRush.AdvanceDelivery(Advance.Carrier, KillAdvanceMs, AtMs)) { continue; }
+        bAdvanced = true;
+        const FLDTurfDelivery& AdvancedRead = TurfRush.GetDeliveries().FindChecked(Advance.Carrier);
+        UE_LOG(LogLDMatch, Display, TEXT("LD_TURF_DELIVER_ADVANCE generation=%u contender=%s victim=%s cause=%s gate=%s held=%d kept_ms=%lld due_ms=%lld advance_ms=%lld at_ms=%lld"),
+            MatchContext.Generation, *LDLog::Id(Advance.Carrier), *LDLog::Id(Advance.Victim), Advance.bKill ? TEXT("kill") : TEXT("knockout"),
+            *AdvancedRead.Gate.ToString(), AdvancedRead.bHeld ? 1 : 0, AdvancedRead.KeptMs, AdvancedRead.DueAtMs, KillAdvanceMs, AtMs);
+    }
+    PendingDeliveryAdvances.Reset();
     TArray<FGuid> Reached;
     if (!TurfRush.Step(AtMs, Bodies, Events, Reached, Error)) { return false; }
     LogTurfEvents(Events);
@@ -228,7 +289,8 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
     {
         if (Event.Kind == ELDTurfEventKind::Delivered) { TurfLastDelivery.Add(Event.Contender, Event.Score); }
     }
-    bOutChanged = !Events.IsEmpty();
+    // 交章读条停表: a read held the emblem's life still, so its public expiry moved on with this boundary.
+    bOutChanged = !Events.IsEmpty() || TurfRush.GetFrozenMs() > 0 || bAdvanced;
     // The wave ends once its emblem is gone (delivered or expired): the closed turf reopens a cooldown later.
     if (CaptureReducer.GetState() == ELDCircleState::Closed && CaptureReducer.GetReopenAtMs() == 0 && !TurfRush.HasEmblem())
     {
@@ -239,24 +301,17 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
             AtMs, ReopenAt);
         bOutChanged = true;
     }
-    // 跑没影: each carried emblem's feet since its pickup; the agility top tier publishes where he stood GhostDelayMs ago.
-    const int64 GhostMs = DemoContent ? DemoContent->Get().Parameters.Milestone.GhostDelayMs : 0;
-    LDTurfRush::RecordTrails(CarrierTrails, TurfRush.GetEmblems(), [this](const FGuid& Id) { return TurfLastFoot.FindRef(Id); }, AtMs, GhostMs);
-    // The carrier markers refresh on their public cadence or whenever an emblem changed hands.
-    if (bOutChanged || AtMs >= TurfMarkerAtMs + LDTurfRush::MarkerRefreshMs)
+    // Phase 2F: the carriers' 8 s stall overheat and their sonar pulses (FLDCarrierLocator, shared with the F3 escort): a
+    // marker every CHASE.SonarPulseSec at where he stood CHASE.SonarDelaySec ago (跑没影: MILESTONE.GhostDelaySec), live while
+    // he reads at a gate or overheats.
+    StepChaseAfterRush(AtMs, bOutChanged);
+    // SHOWDOWN.RespawnGate*: the dead contenders' final respawn choices follow the threat on the gates.
+    TArray<FGuid> Choosing;
+    SpawnChoices.GetKeys(Choosing);
+    for (const FGuid& Id : Choosing)
     {
-        TMap<uint64, FVector> Markers;
-        for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
-        {
-            if (!Emblem.IsCarried()) { continue; }
-            const bool bGhost = GhostMs > 0 && Combat
-                && Combat->MilestoneTierOf(Emblem.Carrier, ELDMilestoneStat::Agility) >= LDMilestones::TopTier;
-            const LDTurfRush::FEmblemTrail* Trail = CarrierTrails.Find(Emblem.Serial);
-            Markers.Add(Emblem.Serial, LDTurfRush::MarkerFoot(Trail ? &Trail->Feet : nullptr, TurfLastFoot.FindRef(Emblem.Carrier), bGhost));
-        }
-        bOutChanged |= !Markers.IsEmpty() || !TurfMarkerCm.IsEmpty();
-        TurfMarkerCm = MoveTemp(Markers);
-        TurfMarkerAtMs = AtMs;
+        if (!GuardFinalSpawnChoice(Id)) { continue; }
+        if (ALDPlayerController* Controller = FindContenderController(Id)) { SyncOwner(Controller); }
     }
     if (!Reached.IsEmpty())
     {
@@ -264,6 +319,22 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
         Proposal = FLDTurfWin{Reached[0], AtMs};
     }
     return true;
+}
+
+void ALDGameMode::NoteDeliveryKill(const FGuid& Killer, const FGuid& Victim, const FVector& VictimFootCm)
+{
+    const FLDTurfDelivery* OpenRead = TurfRush.IsActive() ? TurfRush.GetDeliveries().Find(Killer) : nullptr;
+    const FLDTurfGate* ReadGate = OpenRead && !OpenRead->bLeftGate
+        ? TurfRush.GetGates().FindByPredicate([OpenRead](const FLDTurfGate& Each) { return Each.Id == OpenRead->Gate; }) : nullptr;
+    if (ReadGate && Killer != Victim && ReadGate->Contains(VictimFootCm)) { PendingDeliveryAdvances.Add({Killer, Victim, true}); }
+}
+
+void ALDGameMode::NoteTurfShove(const FGuid& Victim, const FGuid& Source, int64 UntilMs)
+{
+    if (!TurfRush.IsActive() || !Source.IsValid() || Source == Victim) { return; }
+    FLDTurfShove& Shove = TurfShoves.FindOrAdd(Victim);
+    Shove.Source = Source;
+    Shove.UntilMs = UntilMs;
 }
 
 bool ALDGameMode::CloseShowdownIfDue(const FLDGameplayWritePermit& Permit, FString& Error)
@@ -305,7 +376,7 @@ bool ALDGameMode::SettleMintRewards(const FLDGameplayWritePermit& Permit, FStrin
     PendingMintRewards.Reset();
     for (const FLDMintReward& Reward : Due)
     {
-        if (!PayFieldReward(Reward.Sprayer, TEXT("final_spray"), Reward.Emblem, 0, ELDFieldRewardKind::FinalSpray, Permit, Error))
+        if (!PayFieldReward(Reward.Sprayer, LDFieldRewardEvent::FinalSpray, Reward.Emblem, 0, ELDFieldRewardKind::FinalSpray, Permit, Error))
         { return false; }
     }
     return true;

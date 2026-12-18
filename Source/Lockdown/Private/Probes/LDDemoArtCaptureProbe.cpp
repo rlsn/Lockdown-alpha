@@ -1,4 +1,5 @@
 #include "Probes/LDDemoArtCaptureProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "Audio/LDAudioFeel.h"
 #include "Audio/LDAudioSubsystem.h"
@@ -217,10 +218,7 @@ namespace
 
         bool Check(bool Passed, const FString& Name)
         {
-            auto Entry = MakeShared<FJsonObject>();
-            Entry->SetStringField(TEXT("name"), Name);
-            Entry->SetBoolField(TEXT("passed"), Passed);
-            Checks.Add(MakeShared<FJsonValueObject>(Entry));
+            LDProbeReport::AddCheck(Checks, Name, Passed);
             Failed |= !Passed;
             if (!Passed) { UE_LOG(LogLDTest, Error, TEXT("LD_ART_CAPTURE_CHECK_FAILED %s"), *Name); }
             return Passed;
@@ -246,10 +244,8 @@ namespace
             if (!ChainRuns.IsEmpty()) { Report->SetArrayField(TEXT("chain_runs"), ChainRuns); }
             if (!ChainPerf.IsEmpty()) { Report->SetArrayField(TEXT("chain_perf"), ChainPerf); }
             FApp::SetUseFixedTimeStep(false);
-            FString Json;
             const FString Path = Directory / TEXT("DemoArt.json");
-            const bool Written = FJsonSerializer::Serialize(Report, TJsonWriterFactory<>::Create(&Json))
-                && FFileHelper::SaveStringToFile(Json, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+            const bool Written = LDProbeReport::Publish(Report, Path);
             UE_LOG(LogLDTest, Display, TEXT("LD_DEMO_ART_CAPTURE passed=%d report=%s"), !Failed && Written, *Path);
             FPlatformMisc::RequestExitWithStatus(false, !Failed && Written ? 0 : 1);
             return false;
@@ -398,7 +394,7 @@ namespace
                 return;
             }
             const FLDDemoRational& Radius = Content->Get().Parameters.CollisionRadiusCm;
-            const double Body = Radius.Denominator > 0 ? double(Radius.Numerator) / double(Radius.Denominator) : 0.;
+            const double Body = Radius.ToDouble();
             // #97: feet stand on the terrain; ramps are left out of the sweep.
             LDDemoWorld::FTerrain Terrain;
             if (!Check(Terrain.Build(*Layout, Error), TEXT("The world terrain builds for the occlusion sweep ") + Error)) { return; }
@@ -532,7 +528,7 @@ namespace
                 return false;
             }
             const FLDDemoRational& Reach = Content->Get().Parameters.CaptureRadiusCm;
-            const double FlagReach = Reach.Denominator > 0 ? double(Reach.Numerator) / double(Reach.Denominator) : 0.;
+            const double FlagReach = Reach.ToDouble();
             // The visuals as the loaded level places them now (an author may move, copy or delete them without
             // refreshing the art catalog): each component's world bounds.
             TArray<FBox> Visuals;
@@ -1159,6 +1155,7 @@ namespace
                     TEXT("fire"),
                     TEXT("chill"),
                     TEXT("states"),
+                    TEXT("cardlooks"),
                     TEXT("lifecycle"),
                     TEXT("shock-state"),
                     TEXT("shatter"), TEXT("conduct"), TEXT("corrode"), TEXT("methane"),
@@ -1578,7 +1575,7 @@ namespace
                                 TEXT("The legacy flight meshes stay hidden"));
                         };
                         // A short unobstructed segment leaves the author's live debris behind when its range ends.
-                        const double Speed=ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec();
+                        const double Speed=FlightWorld->GetSubsystem<ULDImpactFxSubsystem>()->GetSkillProjectileSpeedCmPerSec();
                         constexpr float EndTime=.1f;
                         TArray<FSeqStep> Steps{{0.f, Place(A, ELDObservedProjectileLook::SkillProjectile, 0.f, 0.f, 60.)}};
                         Steps.Add({1.f/30.f, Fly(1.f/30.f,Speed)});
@@ -2656,6 +2653,74 @@ namespace
                         {4.f, [SetShock]() { SetShock(false); }},
                         {4.25f, [CheckOrb]() { CheckOrb(TEXT("Removing electrified stops the orb"), false); }}},
                         nullptr, [Move, SetShock]() { SetShock(false); Move(FVector::ZeroVector); }, false, 1.f, .7f, 114});
+                }
+                else if (Look == TEXT("cardlooks"))
+                {
+                    // Phase 2E worn card looks (LDHitVfx::CardAuraLookOf) on stage bodies no character drives: V2 wears 回春's
+                    // jade ring, V3 补一脚's chase ring and walks 175 cm while wearing it, a 再给我来一下 "×" is painted under A2
+                    // (LDHitVfx::RefreshCrossOf) and stays 4 s; V2's ring then breaks into its shards. Frames every 0.5 s to 4.3 s.
+                    const auto Wear = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, uint8 Bits)
+                    { return [Body, Bits]() { if (auto* B = Body.Get()) { B->SetCardAuras(Bits); } }; };
+                    UWorld* const CardWorld = &Target;
+                    // The worn ring of System on Body (its generated or editable asset, as the subsystem loaded it).
+                    const auto RingOn = [CardWorld](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, LDSliceVfx::ESystem System) -> const UNiagaraComponent*
+                    {
+                        const ULDImpactFxSubsystem* Effects = CardWorld->GetSubsystem<ULDImpactFxSubsystem>();
+                        const UNiagaraSystem* Wanted = Effects ? Effects->GetSystem(System) : nullptr;
+                        if (!Wanted || !Body.IsValid() || !Body->GetOwner()) { return nullptr; }
+                        const TInlineComponentArray<UNiagaraComponent*> Components(Body->GetOwner());
+                        for (const UNiagaraComponent* Effect : Components)
+                        {
+                            if (Effect->IsActive() && Effect->GetAsset() == Wanted) { return Effect; }
+                        }
+                        return nullptr;
+                    };
+                    const FVector V3Home = V3.IsValid() ? V3->GetOwner()->GetActorLocation() : FVector::ZeroVector;
+                    const auto MoveV3 = [V3, V3Home](const FVector& Offset) { if (auto* B = V3.Get()) { B->GetOwner()->SetActorLocation(V3Home + Offset); } };
+                    const auto Paint = [CardWorld, A2]()
+                    {
+                        ULDImpactFxSubsystem* Effects = CardWorld->GetSubsystem<ULDImpactFxSubsystem>();
+                        FVector Foot, Top;
+                        double Radius = 0;
+                        if (Effects && A2.IsValid() && A2->PresentedPickVolume(Foot, Top, Radius))
+                        {
+                            const LDHitVfx::FCardFxLook Mark = LDHitVfx::CardFxLookOf(uint8(ELDObservedBodyHitFx::CardRefreshMark));
+                            Effects->Slice(nullptr, LDHitVfx::RefreshCrossOf(Effects->FloorUnder(Foot), Mark), 0.f);
+                        }
+                    };
+                    const auto Break = [CardWorld, V2]()
+                    {
+                        ULDImpactFxSubsystem* Effects = CardWorld->GetSubsystem<ULDImpactFxSubsystem>();
+                        FVector Foot, Top;
+                        double Radius = 0;
+                        if (Effects && V2.IsValid() && V2->PresentedPickVolume(Foot, Top, Radius))
+                        {
+                            V2->SetCardAuras(0);
+                            const LDHitVfx::FCardFxLook Shards = LDHitVfx::CardFxLookOf(uint8(ELDObservedBodyHitFx::CardMendBreak));
+                            const FVector Chest = (Foot + Top) * .5;
+                            Effects->PlayFree(Shards.System, Chest, Chest + FVector(0, 0, 1), Shards.Tint, Shards.Width, Shards.Seconds, LDSliceVfx::FLook());
+                        }
+                    };
+                    const auto Follows = [this, RingOn, V3]()
+                    {
+                        const UNiagaraComponent* Ring = RingOn(V3, LDSliceVfx::ESystem::RingNext);
+                        FVector Foot, Top;
+                        double Radius = 0;
+                        const FVector3f Start = Ring ? Ring->GetOverrideParameters().GetParameterValue<FVector3f>(
+                            FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("User.Start"))) : FVector3f::ZeroVector;
+                        Check(Ring && V3->PresentedPickVolume(Foot, Top, Radius) && FVector::Dist2D(FVector(Start), Foot) < 5.,
+                            TEXT("The chase ring follows the moved body's feet"));
+                    };
+                    ChainJobs.Add({Look, TEXT("cardlooks-worn"), {
+                        {0.f, Wear(V2, LDObservation::MendAura)}, {0.f, Wear(V3, LDObservation::ChaseRing)}, {.1f, Paint},
+                        {.8f, [this, RingOn, V2, V3]() { Check(RingOn(V2, LDSliceVfx::ESystem::RingBand) && RingOn(V3, LDSliceVfx::ESystem::RingNext),
+                            TEXT("The worn mend ring and chase ring show on their bodies")); }},
+                        {1.f, [MoveV3]() { MoveV3(FVector(0., 175., 0.)); }},
+                        {1.6f, Follows},
+                        {2.5f, Break},
+                        {2.8f, [this, RingOn, V2]() { Check(!RingOn(V2, LDSliceVfx::ESystem::RingBand), TEXT("A broken mend ring is gone at once")); }}},
+                        nullptr, [Wear, MoveV3, V2, V3]() { Wear(V2, 0)(); Wear(V3, 0)(); MoveV3(FVector::ZeroVector); }, false, .8f, .3f, 9});
+                    ChainJobs.Last().CaptureEverySteps = 15;
                 }
                 else if (Look == TEXT("states"))
                 {

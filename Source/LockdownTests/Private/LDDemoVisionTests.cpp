@@ -11,8 +11,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "UObject/CoreNet.h"
 #include "UObject/UnrealType.h"
 #include "Algo/Reverse.h"
@@ -438,7 +437,17 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     })));
     TestFalse(TEXT("A commit tell without a cue is refused"), Encodes(Mutated([](FLDWorldView& V)
     { V.Units[0].CueFlags = LDObservation::CommitWindup; })));
-    TestFalse(TEXT("Unknown cue flags are refused"), Encodes(Mutated([](FLDWorldView& V) { V.Units[0].CueFlags = 16; })));
+    TestFalse(TEXT("Unknown cue flags are refused"), Encodes(Mutated([](FLDWorldView& V) { V.Units[0].CueFlags = 128; })));
+    TestFalse(TEXT("Reconnecting is a contender-only flag"), Encodes(Mutated([](FLDWorldView& V)
+    { V.Units[1].CueFlags = LDObservation::Reconnecting; })));
+    TestTrue(TEXT("Phase 2E card looks encode on a contender, the chase ring on a camp member and both as own flags"),
+        Encodes(Mutated([](FLDWorldView& V)
+    {
+        V.Units[0].CueFlags = LDObservation::MendAura | LDObservation::ChaseRing;
+        V.Units[1].CueFlags = LDObservation::ChaseRing;
+        V.OwnProtoFlags = LDObservation::MendAura | LDObservation::ChaseRing;
+    })));
+    TestFalse(TEXT("A camp member wears no mend ring"), Encodes(Mutated([](FLDWorldView& V) { V.Units[1].CueFlags = LDObservation::MendAura; })));
     TestTrue(TEXT("Control immunity and push steadiness encode on any body kind (ST-01)"), Encodes(Mutated([](FLDWorldView& V)
     {
         V.Units[1].CueFlags = LDObservation::ControlImmune | LDObservation::PushSteady;
@@ -642,7 +651,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     Exact(FLDObservedUnitView::StaticStruct(), {TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("StateRevision"), TEXT("AuthorizedFieldMask"),
         TEXT("Kind"), TEXT("Presentation"), TEXT("FeetCm"), TEXT("Facing"), TEXT("ActionCue"), TEXT("ActionCueAgeMs"), TEXT("ActionCueImpactDelayMs"), TEXT("HitLook"), TEXT("RecentHitAgePlusOneMs"), TEXT("RecentHitId"), TEXT("HitFlags"), TEXT("ActionAbility"), TEXT("ActionCast"), TEXT("ContenderId"), TEXT("CreatureId"),
         TEXT("Level"), TEXT("MilestoneTopMask"), TEXT("GrowPct"), TEXT("Health"), TEXT("DummyHitDamageP2"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
-        TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"), TEXT("LookVariant"), TEXT("CampCards"), TEXT("CampCardElement"),
+        TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"), TEXT("bRestDummy"), TEXT("LookVariant"), TEXT("CampCards"), TEXT("CampCardElement"),
         TEXT("CueFlags"), TEXT("EmpowerReady"), TEXT("EventCue"), TEXT("EventCueAgePlusOneMs"), TEXT("RecentCleanseAgePlusOneMs")});
     Exact(FLDObservedHitReceipt::StaticStruct(), {TEXT("MatchGeneration"), TEXT("ObserverLife"), TEXT("Generation"),
         TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("HitId"), TEXT("OccurredAtMs"), TEXT("HitLook"), TEXT("HitFlags"), TEXT("bIncoming")});
@@ -650,7 +659,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     // creation, what just happened to it and from where).
     Exact(FLDObservedProjectileView::StaticStruct(), {TEXT("Handle"), TEXT("PositionCm"), TEXT("Heading"), TEXT("Look"),
         TEXT("RadiusCm"), TEXT("InnerRadiusCm"), TEXT("AngleDegrees"), TEXT("LengthCm"), TEXT("bOwn"), TEXT("WarningRemainingMs"), TEXT("Elements"),
-        TEXT("Cue"), TEXT("CueAgePlusOneMs"), TEXT("CueFromCm"), TEXT("FlightVisual")});
+        TEXT("Cue"), TEXT("CueAgePlusOneMs"), TEXT("CueFromCm"), TEXT("FlightVisual"), TEXT("bRecipe")});
     Exact(FLDObservedResource::StaticStruct(), {TEXT("CurrentP2"), TEXT("MaxP2")});
     Exact(FLDObservedStatus::StaticStruct(), {TEXT("StatusId"), TEXT("Stacks"), TEXT("ExpiresAtServerMs")});
     // #112 §10, #198: the Q/W/E active ids only; no rank, cooldown or momentum field.
@@ -961,6 +970,76 @@ bool FLDDemoVisionHandlesTest::RunTest(const FString& Parameters)
     // With fresh random handles, each check below fails with probability 2^-63.
     TestTrue(TEXT("Frame position does not follow canonical body order"), CanonicalFirst > 0 && CanonicalFirst < Cycles);
     TestTrue(TEXT("Epoch order does not follow canonical body order"), CanonicalLowerEpoch > 0 && CanonicalLowerEpoch < Cycles);
+    return true;
+}
+
+// P1-D: a resisted control or a nullified hit (EventResisted / EventImmune) reaches only an observer that is its source or
+// sees its source as well; other events and sourceless ones follow the body's own sight.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionBodyEventSourceTest, "Lockdown.Rules.DemoVision.BodyEventSource",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoVisionBodyEventSourceTest::RunTest(const FString& Parameters)
+{
+    FString Error;
+    bool bReset = false;
+    TArray<FGuid> Removed;
+    TArray<FLDObservedUnitView> Units;
+    const FGuid Watcher = FGuid::NewGuid();
+    FLDObservedTarget Victim = Target(FVector(100, 0, 2)), Caster = Target(FVector(300, 0, 2));
+    Victim.Presented.EventCue = LDObservation::EventResisted;
+    Victim.Presented.EventCueAgePlusOneMs = 20;
+    Victim.EventSourceEntity = Caster.Body.Victim.EntityId;
+    FLDObserverLedger Ledger;
+    TestTrue(TEXT("Ledger alive"), Ledger.Begin(7, Error) && Ledger.Bind(ELDLifePhase::Alive, 1, bReset, Error));
+    TestTrue(TEXT("A resist whose source the observer does not see is left out"),
+        Ledger.Sample({&Victim}, Removed, Units, Error, Watcher) && Units.Num() == 1 && Units[0].EventCue == 0
+        && Units[0].EventCueAgePlusOneMs == 0);
+    const uint32 Revision = Units.Num() == 1 ? Units[0].StateRevision : 0;
+    TestTrue(TEXT("Leaving it out does not advance the state revision"),
+        Ledger.Sample({&Victim}, Removed, Units, Error, Watcher) && Units.Num() == 1 && Units[0].StateRevision == Revision);
+    TestTrue(TEXT("It shows while the observer sees both bodies"),
+        Ledger.Sample({&Victim, &Caster}, Removed, Units, Error, Watcher) && Units.Num() == 2
+        && UnitOf(Units, Victim).EventCue == LDObservation::EventResisted && UnitOf(Units, Victim).EventCueAgePlusOneMs == 20);
+    FLDObserverLedger Source;
+    TestTrue(TEXT("Source ledger alive"), Source.Begin(7, Error) && Source.Bind(ELDLifePhase::Alive, 1, bReset, Error));
+    TestTrue(TEXT("The observer that tried the control sees its own resist"),
+        Source.Sample({&Victim}, Removed, Units, Error, Caster.Body.Victim.EntityId) && Units.Num() == 1
+        && Units[0].EventCue == LDObservation::EventResisted);
+    const auto Shown = [&](uint8 Event, const FGuid& EventSource)
+    {
+        FLDObservedTarget Body = Target(FVector(500, 0, 2));
+        Body.Presented.EventCue = Event;
+        Body.Presented.EventCueAgePlusOneMs = 30;
+        Body.EventSourceEntity = EventSource;
+        FLDObserverLedger Fresh;
+        bool bFreshReset = false;
+        TArray<FGuid> FreshRemoved;
+        TArray<FLDObservedUnitView> FreshUnits;
+        FString FreshError;
+        return Fresh.Begin(7, FreshError) && Fresh.Bind(ELDLifePhase::Alive, 1, bFreshReset, FreshError)
+            && Fresh.Sample({&Body}, FreshRemoved, FreshUnits, FreshError, Watcher) && FreshUnits.Num() == 1
+            && FreshUnits[0].EventCue == Event;
+    };
+    TestFalse(TEXT("A nullified hit from a hidden source is left out too"), Shown(LDObservation::EventImmune, FGuid::NewGuid()));
+    TestTrue(TEXT("A resist without a source follows the body's sight"), Shown(LDObservation::EventResisted, FGuid()));
+    TestTrue(TEXT("A rebound follows the body's sight whatever its source"), Shown(LDObservation::EventRebound, FGuid::NewGuid()));
+    TestTrue(TEXT("A relocation follows the body's sight"), Shown(LDObservation::EventRelocated, FGuid()));
+    return true;
+}
+
+// P1-D 迷雾消隐剪影: only leaving sight leaves a silhouette; the receiver's clear reasons decide it, never a later position.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionFogSilhouetteTest, "Lockdown.Rules.DemoVision.FogSilhouette",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoVisionFogSilhouetteTest::RunTest(const FString& Parameters)
+{
+    using LDObservedPresentation::LeavesSilhouette;
+    TestTrue(TEXT("A concealment and a full frame without the unit leave a silhouette"),
+        LeavesSilhouette(ELDObservedClearReason::Conceal) && LeavesSilhouette(ELDObservedClearReason::FullSetRemoved));
+    for (const ELDObservedClearReason Reason : {ELDObservedClearReason::ObservedDeath, ELDObservedClearReason::Timeout,
+        ELDObservedClearReason::ObserverReset, ELDObservedClearReason::MatchReset, ELDObservedClearReason::Disconnected,
+        ELDObservedClearReason::MatchEnded, ELDObservedClearReason::ProtocolRejected})
+    {
+        TestFalse(FString::Printf(TEXT("Clear reason %d leaves no silhouette"), int32(Reason)), LeavesSilhouette(Reason));
+    }
     return true;
 }
 
@@ -1295,6 +1374,55 @@ bool FLDDemoVisionTieredSightTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// P1-D 坡道视线对称 (方案 A): feet joined by the ramp's walkable ground see each other both ways, each line still within
+// its own uphill or downhill range; across a cliff only the high side sees, and prop occlusion keeps its direction.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionRampMutualSightTest, "Lockdown.Rules.DemoVision.RampMutualSight",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoVisionRampMutualSightTest::RunTest(const FString& Parameters)
+{
+    FLDSightGeometry Sight, Screened;
+    FString Error;
+    FLDDemoWorldGeometry ScreenedGeometry = TieredGeometry();
+    // A sight-only screen bodies walk through, just past the ramp approach: its top (121 cm) is below the approach eye's
+    // line up to the plateau but above the plateau eye's line down to the approach.
+    FLDDemoWorldBlocker Screen;
+    Screen.Id = TEXT("screen_0");
+    Screen.SurfaceId = ScreenedGeometry.Surfaces[0].Id;
+    Screen.PolygonCm = {Ground(1550, -50), Ground(1570, -50), Ground(1570, 50), Ground(1550, 50)};
+    Screen.HeightCm = Whole(121);
+    Screen.BlocksMovement = false;
+    Screen.BlocksSight = true;
+    ScreenedGeometry.Blockers.Add(Screen);
+    if (!TestTrue(TEXT("Tiered geometry builds"), Sight.Build(TieredGeometry(), DemoRevision(), Whole(1400), LDVisionTestRange(), Error))
+        || !TestTrue(TEXT("Screened tiered geometry builds"),
+            Screened.Build(ScreenedGeometry, DemoRevision(), Whole(1400), LDVisionTestRange(), Error))) { return false; }
+    // The approach eye's line up the ramp grazes its crest, which the plateau eye looks straight down past.
+    const FVector Approach(1500, 0, 0), PastCrest(2100, 0, 150);
+    TestTrue(TEXT("The ramp joins its approach and the plateau with walkable ground"),
+        Sight.WalkableConnection(Approach, PastCrest) && Sight.WalkableConnection(PastCrest, Approach));
+    TestTrue(TEXT("The ramp's approach and the plateau past its crest see each other both ways"),
+        Sight.Trace(Approach, PastCrest) == ELDSightResult::Visible && Sight.Trace(PastCrest, Approach) == ELDSightResult::Visible);
+    // Downhill the plateau eye's line grazes the crest, which the eye on the ramp looks straight up past.
+    const FVector Plateau(2300, 0, 150), RampMiddle(1850, 0, 75);
+    TestTrue(TEXT("The plateau and the middle of its ramp see each other both ways"),
+        Sight.Trace(Plateau, RampMiddle) == ELDSightResult::Visible && Sight.Trace(RampMiddle, Plateau) == ELDSightResult::Visible);
+    TestTrue(TEXT("Mutual terrain sight never lends the shorter uphill line the downhill range"),
+        Sight.Trace(FVector(1000, 0, 0), PastCrest) == ELDSightResult::OutOfRange
+        && Sight.Trace(PastCrest, FVector(1000, 0, 0)) == ELDSightResult::Visible);
+    const FVector BelowCliff(1500, -300, 0), AboveCliff(2100, -300, 150);
+    TestFalse(TEXT("A cliff breaks the walkable connection"), Sight.WalkableConnection(BelowCliff, AboveCliff));
+    TestTrue(TEXT("Across a cliff only the high side sees"),
+        Sight.Trace(BelowCliff, AboveCliff) == ELDSightResult::Blocked && Sight.Trace(AboveCliff, BelowCliff) == ELDSightResult::Visible);
+    TestTrue(TEXT("Prop occlusion is never made mutual"),
+        Screened.Trace(Approach, PastCrest) == ELDSightResult::Visible && Screened.Trace(PastCrest, Approach) == ELDSightResult::Blocked);
+    TArray<uint8> Bits;
+    Sight.Coverage(Approach, Bits);
+    const int32 Cell = CoverageCellAt(Sight, PastCrest.X, PastCrest.Y);
+    TestTrue(TEXT("Coverage authorizes exactly what the mutual trace does"),
+        LDObservation::CoverageBit(Bits, Cell) == (Sight.Trace(Approach, FVector(Sight.CellCentre(Cell), 0)) == ELDSightResult::Visible));
+    return true;
+}
+
 // #97: a tree is an upright cylinder; its closed disc blocks sight like a polygon blocker's closed outline.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionTreeSightTest, "Lockdown.Rules.DemoVision.TreeSight",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -1587,16 +1715,32 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
         FLDWorldView Sent = Full;
         auto& Bolt = Sent.Projectiles[0];
         Bolt.Look = ELDObservedProjectileLook::SkillProjectile;
-        Bolt.FlightVisual = LDObservation::ExtendedSkillFlight | LDObservation::OngoingSkillFlight;
+        Bolt.FlightVisual = LDObservation::ExtendedSkillFlight | LDObservation::OngoingSkillFlight
+            | uint8(3 << LDObservation::FlightTierShift);
         FLDWorldView Received;
-        TestTrue(TEXT("Visible directional flight retains both visual flags on the wire"),
-            Wire(Sent, Received) && !Received.Projectiles.IsEmpty() && Received.Projectiles[0].FlightVisual == Bolt.FlightVisual);
+        TestTrue(TEXT("Visible directional flight retains its visual flags and speed look on the wire"),
+            Wire(Sent, Received) && !Received.Projectiles.IsEmpty() && Received.Projectiles[0].FlightVisual == Bolt.FlightVisual
+            && LDObservation::FlightTierOf(Received.Projectiles[0].FlightVisual) == 3);
         FString Reason;
         Bolt.Look = ELDObservedProjectileLook::Chalk;
         TestFalse(TEXT("Other flight looks decline directional visual flags"), LDObservation::ValidateProjectile(Bolt, Reason));
         Bolt.Look = ELDObservedProjectileLook::SkillProjectile;
-        Bolt.FlightVisual = 4;
+        Bolt.FlightVisual = 16;
         TestFalse(TEXT("Unknown flight presentation bits are refused"), LDObservation::ValidateProjectile(Bolt, Reason));
+    }
+    {
+        // S3 (schema 49): a recipe's area keeps its gold-rim mark on the wire; no other look may carry it.
+        FLDWorldView Sent = Full;
+        auto& Area = Sent.Projectiles[0];
+        Area.Look = ELDObservedProjectileLook::AreaMagic;
+        Area.RadiusCm = 240.f;
+        Area.bRecipe = true;
+        FLDWorldView Received;
+        TestTrue(TEXT("A recipe area keeps its mark on the wire"), Wire(Sent, Received) && !Received.Projectiles.IsEmpty()
+            && Received.Projectiles[0].bRecipe && !Received.Projectiles[1].bRecipe);
+        FString Reason;
+        Area.Look = ELDObservedProjectileLook::Chalk;
+        TestFalse(TEXT("A flight carries no recipe mark"), LDObservation::ValidateProjectile(Area, Reason));
     }
     TestTrue(TEXT("A full set of flights round-trips"), Wire(Full, Read) && Read.Projectiles.Num() == LDObservation::MaxProjectiles);
     bool bSame = Read.Projectiles.Num() == Full.Projectiles.Num();
@@ -2294,11 +2438,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionDelayedHistoryTest, "Lockdown.Rule
 bool FLDDemoVisionDelayedHistoryTest::RunTest(const FString& Parameters)
 {
     namespace P = LDObservedPresentation;
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(false); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("Delayed history fixture world"), World)) { return false; }
-    ON_SCOPE_EXIT { World->DestroyWorld(false); };
     auto* Flight = World->SpawnActor<ALDObservedProjectileProxy>();
     if (!TestNotNull(TEXT("Flight proxy"), Flight)) { return false; }
     // After a jitter burst the arrivals recover at 20 Hz while the slewed delay still holds the clock the longest delay
@@ -2333,11 +2474,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionPooledProxyTest, "Lockdown.Rules.D
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDDemoVisionPooledProxyTest::RunTest(const FString& Parameters)
 {
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(false); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("Pooled proxy fixture world"), World)) { return false; }
-    ON_SCOPE_EXIT { World->DestroyWorld(false); };
     // A parked flight keeps nothing of its last effect; woken for another, it starts from that effect's first sample.
     auto* Flight = World->SpawnActor<ALDObservedProjectileProxy>();
     if (!TestNotNull(TEXT("Flight proxy"), Flight)) { return false; }

@@ -42,10 +42,21 @@ void LDQuantity::ForEachTarget(ELDQty Qty, FLDDemoTargetDefinition& Target, TFun
         if (CastRangeTakesReach(Target.Mode)) { Visit(Target.RangeCm); }
         return;
     }
-    Visit(Target.ProjectileRadiusCm);
-    Visit(Target.LineHalfWidthCm);
+    ForEachTargetArea(Target, [&Visit](FLDDemoRational& Cm, EAreaShape) { Visit(Cm); });
+}
+
+LDQuantity::EAreaShape LDQuantity::AreaShapeOf(ELDDemoEffectOp Op)
+{
+    const LDEffectOps::EFields Fields = LDEffectOps::Of(Op).Area;
+    return Fields == LDEffectOps::EFields::Length || Fields == LDEffectOps::EFields::Move ? EAreaShape::Band : EAreaShape::Radius;
+}
+
+void LDQuantity::ForEachTargetArea(FLDDemoTargetDefinition& Target, TFunctionRef<void(FLDDemoRational&, EAreaShape)> Visit)
+{
+    Visit(Target.ProjectileRadiusCm, EAreaShape::Band);
+    Visit(Target.LineHalfWidthCm, EAreaShape::Band);
     // A cone's area is its reach.
-    if (Target.Mode == ELDDemoTargetMode::DirectionCone) { Visit(Target.RangeCm); }
+    if (Target.Mode == ELDDemoTargetMode::DirectionCone) { Visit(Target.RangeCm, EAreaShape::Radius); }
 }
 
 void LDQuantity::ForEachEffect(ELDQty Qty, FLDDemoAbilityValues& Values,

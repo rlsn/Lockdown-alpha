@@ -1,7 +1,43 @@
 #include "Navigation/LDPathSteering.h"
+#include "Combat/LDCombatBagBlocker.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPathSteeringCreationExitTest, "Lockdown.Rules.DemoPathSteering.CreationExit",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// P1-A: a route end a wall now covers moves out to the wall's nearest face, a body radius and the arrival tolerance past it;
+// of the two long faces, as near as each other from the wall's middle, the one on the walker's side.
+bool FLDPathSteeringCreationExitTest::RunTest(const FString& Parameters)
+{
+    using namespace LDPathSteering;
+    FLDCreationFootprint Wall;
+    Wall.Centre = FVector(1000, 2000, 50);
+    Wall.Along = FVector2D(1, 0);
+    Wall.HalfLengthCm = 150;
+    Wall.HalfWidthCm = 15;
+    const double R = 35, Out = Wall.HalfWidthCm + R + WaypointToleranceCm;
+    TArray<FVector2D> Exits;
+    CreationExits(Wall, Wall.Centre, Wall.Centre - FVector(0, 300, 0), R, WaypointToleranceCm, Exits);
+    TestTrue(TEXT("An end in the wall's middle leaves by the long face on the walker's side"),
+        Exits.Num() == 4 && Exits[0].Equals(FVector2D(1000, 2000 - Out), .01) && Exits[1].Equals(FVector2D(1000, 2000 + Out), .01));
+    CreationExits(Wall, Wall.Centre, Wall.Centre + FVector(0, 300, 0), R, WaypointToleranceCm, Exits);
+    TestTrue(TEXT("and by the other long face for a walker on the other side"), Exits.Num() == 4 && Exits[0].Equals(FVector2D(1000, 2000 + Out), .01));
+    CreationExits(Wall, Wall.Centre + FVector(100, 5, 0), Wall.Centre - FVector(0, 300, 0), R, WaypointToleranceCm, Exits);
+    TestTrue(TEXT("An end off the middle leaves by its nearest face whichever side the walker is on"),
+        Exits.Num() == 4 && Exits[0].Equals(FVector2D(1100, 2000 + Out), .01));
+    CreationExits(Wall, Wall.Centre + FVector(130, 0, 0), Wall.Centre - FVector(0, 300, 0), R, WaypointToleranceCm, Exits);
+    TestTrue(TEXT("Short of the wall's end the long face is still nearer than the short one"), Exits.Num() == 4
+        && Exits[0].Equals(FVector2D(1130, 2000 - Out), .01) && Exits.Last().Equals(FVector2D(1000 - (Wall.HalfLengthCm + R + WaypointToleranceCm), 2000), .01));
+    CreationExits(Wall, Wall.Centre + FVector(140, 0, 0), Wall.Centre - FVector(0, 300, 0), R, WaypointToleranceCm, Exits);
+    TestTrue(TEXT("By its end the short face is nearer"), Exits.Num() == 4
+        && Exits[0].Equals(FVector2D(1000 + Wall.HalfLengthCm + R + WaypointToleranceCm, 2000), .01));
+    Wall.Along = FVector2D(0, 1);
+    CreationExits(Wall, Wall.Centre, Wall.Centre - FVector(300, 0, 0), R, WaypointToleranceCm, Exits);
+    TestTrue(TEXT("A wall turned square leaves square to its own faces"), Exits.Num() == 4 && Exits[0].Equals(FVector2D(1000 - Out, 2000), .01));
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPathSteeringHeldGoalTest, "Lockdown.Rules.DemoPathSteering.HeldGoal",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

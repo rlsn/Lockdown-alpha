@@ -6,6 +6,7 @@
 #include "Combat/LDCombatControlRules.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatPreInput.h"
+#include "Combat/LDSkillCraft.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
@@ -22,8 +23,7 @@
 #include "UI/LDControlSettings.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
-#include "Engine/World.h"
-#include "Misc/ScopeExit.h"
+#include "LDTestWorld.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -52,6 +52,128 @@ bool FLDControlFeelHeldMoveTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A non-finite clock or point repeats nothing"),
         ShouldRepeatHeldMove(NaN, 10.0, Sent, Far) || ShouldRepeatHeldMove(20.0, NaN, Sent, Far)
         || ShouldRepeatHeldMove(20.0, 10.0, Sent, FVector(NaN, 0, 0)));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDControlFeelKnockbackOrderHoldTest, "Lockdown.Rules.DemoControlFeel.KnockbackOrderHold",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDControlFeelBlinkPressTest, "Lockdown.Rules.DemoControlFeel.BlinkPress",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// S0 x blink_back: inside the window a cooling key recasts at once whatever its skill aims with; outside it a self skill and
+// a QuickCast aimed skill hold for the preview.
+bool FLDControlFeelBlinkPressTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOrderRules;
+    const int64 Now = 10000;
+    TestTrue(TEXT("A cooling key inside its window with no charge ready recasts"), BlinkRecastReady(Now + 3000, Now + 5000, 1, 8000, Now));
+    TestFalse(TEXT("A closed window does not"), BlinkRecastReady(Now, Now + 5000, 1, 8000, Now));
+    TestFalse(TEXT("A ready key casts anew instead"), BlinkRecastReady(Now + 3000, Now, 1, 8000, Now));
+    TestFalse(TEXT("A spare charge casts anew instead"), BlinkRecastReady(Now + 3000, Now + 1000, 2, 8000, Now));
+    TestTrue(TEXT("A ground skill under QuickCast in the window blinks, never holding a slam preview"),
+        SkillPressStep(true, false, true, false, true, true) == ESkillPress::Blink);
+    TestTrue(TEXT("An aimed skill without QuickCast in the window blinks too, never arming"),
+        SkillPressStep(true, false, true, false, false, true) == ESkillPress::Blink);
+    TestTrue(TEXT("A self skill in the window blinks"), SkillPressStep(true, true, false, false, false, true) == ESkillPress::Blink);
+    TestTrue(TEXT("Outside it a QuickCast aimed skill holds"), SkillPressStep(true, false, true, false, true, false) == ESkillPress::Hold);
+    TestTrue(TEXT("Outside it a self skill holds"), SkillPressStep(true, true, false, false, false, false) == ESkillPress::Hold);
+    TestTrue(TEXT("Without QuickCast an aimed skill arms"), SkillPressStep(true, false, true, false, false, false) == ESkillPress::Activate);
+    TestTrue(TEXT("The D still fires on its press"), SkillPressStep(true, false, true, true, true, true) == ESkillPress::Activate);
+    TestTrue(TEXT("An empty slot goes to the server as before"), SkillPressStep(false, false, false, false, true, true) == ESkillPress::Activate);
+    return true;
+}
+
+// P1-A: a spatial order a push left unplannable waits mid-air, then is tried in the first pass after the landing; an intent
+// older than the fresh window is dropped instead of executed late, even when the body lands on that same step.
+bool FLDControlFeelKnockbackOrderHoldTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOrderRules;
+    const int64 Since = 10000;
+    TestTrue(TEXT("Still off its feet within the window: the order waits, never steering the body"),
+        AirborneOrderStep(true, Since, Since) == EAirborneOrder::Hold
+        && AirborneOrderStep(true, Since, Since + KnockbackOrderFreshMs) == EAirborneOrder::Hold);
+    TestTrue(TEXT("Landed: the newest held order is tried in that same pass"), AirborneOrderStep(false, Since, Since + 1) == EAirborneOrder::Retry);
+    TestTrue(TEXT("Still in the air past the window: it expires instead of waiting on"),
+        AirborneOrderStep(true, Since, Since + KnockbackOrderFreshMs + 1) == EAirborneOrder::Expired);
+    TestTrue(TEXT("Held 349 ms, landing on that step: admitted"), AirborneOrderStep(false, Since, Since + 349) == EAirborneOrder::Retry);
+    TestTrue(TEXT("Held 351 ms, landing on that step: expired, never admitted late"),
+        AirborneOrderStep(false, Since, Since + 351) == EAirborneOrder::Expired);
+    TestTrue(TEXT("A clock behind the hold is no fresh window"), AirborneOrderStep(false, Since, Since - 1) == EAirborneOrder::Expired);
+    TestTrue(TEXT("Only an order at most the window old is fresh"), AirborneOrderFresh(Since, Since + KnockbackOrderFreshMs)
+        && !AirborneOrderFresh(Since, Since + KnockbackOrderFreshMs + 1) && !AirborneOrderFresh(Since, Since - 1));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDControlFeelGroundOverreachTest, "Lockdown.Rules.DemoControlFeel.GroundOverreach",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// P1-B 地面投掷超射程规则 (拍板项 1): the one rule the server's CastPoint admission and the owner's aim preview share, the
+// precise-placement judgement by effect op, and the overreach byte the order carries.
+bool FLDControlFeelGroundOverreachTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOrderRules;
+    const FVector Foot(100., 200., 50.);
+    const double Range = 650.;
+    const FVector Near = Foot + FVector(300., 400., 30.);   // 500 cm away
+    const FVector Far = Foot + FVector(600., 800., -20.);   // 1000 cm away
+    FVector Out;
+    TestTrue(TEXT("Within range every rule lands on the clicked point"),
+        GroundCastPlan(Foot, Near, Range, ELDGroundOverreach::Smart, false, Out) == EGroundCast::InReach && Out.Equals(Near)
+        && GroundCastPlan(Foot, Near, Range, ELDGroundOverreach::ClampAll, true, Out) == EGroundCast::InReach && Out.Equals(Near)
+        && GroundCastPlan(Foot, Near, Range, ELDGroundOverreach::ApproachAll, false, Out) == EGroundCast::InReach && Out.Equals(Near));
+    TestTrue(TEXT("Smart: a bombardment beyond range casts at once on the rim toward the click"),
+        GroundCastPlan(Foot, Far, Range, ELDGroundOverreach::Smart, false, Out) == EGroundCast::ClampToRange
+        && FMath::IsNearlyEqual(FVector::Dist2D(Foot, Out), Range, 1e-6)
+        && FVector(Out - Foot).GetSafeNormal2D().Equals(FVector(Far - Foot).GetSafeNormal2D(), 1e-9)
+        && FMath::IsNearlyEqual(Out.Z, Foot.Z));
+    TestTrue(TEXT("Smart: a wall, mine, tape or stake beyond range walks in and keeps the clicked point"),
+        GroundCastPlan(Foot, Far, Range, ELDGroundOverreach::Smart, true, Out) == EGroundCast::Approach && Out.Equals(Far));
+    TestTrue(TEXT("ClampAll casts even a precise placement on the rim"),
+        GroundCastPlan(Foot, Far, Range, ELDGroundOverreach::ClampAll, true, Out) == EGroundCast::ClampToRange
+        && FMath::IsNearlyEqual(FVector::Dist2D(Foot, Out), Range, 1e-6));
+    TestTrue(TEXT("ApproachAll walks every ground skill in"),
+        GroundCastPlan(Foot, Far, Range, ELDGroundOverreach::ApproachAll, false, Out) == EGroundCast::Approach && Out.Equals(Far));
+    TestTrue(TEXT("The walk-in rule follows the setting and the placement alone"),
+        !GroundOverreachApproaches(ELDGroundOverreach::Smart, false) && GroundOverreachApproaches(ELDGroundOverreach::Smart, true)
+        && !GroundOverreachApproaches(ELDGroundOverreach::ClampAll, true) && GroundOverreachApproaches(ELDGroundOverreach::ApproachAll, false));
+
+    ELDGroundOverreach Read = ELDGroundOverreach::ClampAll;
+    TestTrue(TEXT("Every known overreach byte reads back"), ReadGroundOverreach(0, Read) && Read == ELDGroundOverreach::Smart
+        && ReadGroundOverreach(2, Read) && Read == ELDGroundOverreach::ApproachAll);
+    TestTrue(TEXT("An unknown overreach byte is refused and read as Smart"),
+        !ReadGroundOverreach(uint8(ELDGroundOverreach::Count), Read) && Read == ELDGroundOverreach::Smart && !ReadGroundOverreach(200, Read));
+    FLDSpatialOrderRequest Cast;
+    Cast.Identity.Order = 1;
+    Cast.Kind = ELDSpatialOrderKind::CastPoint;
+    Cast.GroundOverreach = uint8(ELDGroundOverreach::ApproachAll);
+    TestTrue(TEXT("A ground cast order carries a known overreach rule"), Cast.HasValidShape());
+    Cast.GroundOverreach = uint8(ELDGroundOverreach::Count);
+    TestFalse(TEXT("A ground cast order with an unknown overreach rule is malformed"), Cast.HasValidShape());
+    FLDSpatialOrderRequest Move;
+    Move.Identity.Order = 1;
+    Move.Kind = ELDSpatialOrderKind::MoveGround;
+    Move.GroundOverreach = uint8(ELDGroundOverreach::ClampAll);
+    TestFalse(TEXT("Only a ground cast order may carry an overreach rule"), Move.HasValidShape());
+    FLDSpatialOrderRequest Other = Cast;
+    Other.GroundOverreach = uint8(ELDGroundOverreach::ClampAll);
+    Cast.GroundOverreach = uint8(ELDGroundOverreach::Smart);
+    TestFalse(TEXT("A replayed order with another overreach rule is not the same terms"), Other.SameTerms(Cast));
+
+    const auto Effects = [](std::initializer_list<ELDDemoEffectOp> Ops)
+    {
+        TArray<FLDDemoEffectDefinition> Rows;
+        for (const ELDDemoEffectOp Op : Ops) { Rows.AddDefaulted_GetRef().Opcode = uint16(Op); }
+        return Rows;
+    };
+    TestTrue(TEXT("A wall, a mine, a tape and a link stake are precise placements"),
+        LDSkillCraft::PrecisePlacement(Effects({ELDDemoEffectOp::GroundImpact, ELDDemoEffectOp::Damage, ELDDemoEffectOp::Bag}))
+        && LDSkillCraft::PrecisePlacement(Effects({ELDDemoEffectOp::ContactTrap}))
+        && LDSkillCraft::PrecisePlacement(Effects({ELDDemoEffectOp::Tape}))
+        && LDSkillCraft::PrecisePlacement(Effects({ELDDemoEffectOp::LinkLine})));
+    TestFalse(TEXT("An impact, a lasting zone or a ground mark casts at the rim"),
+        LDSkillCraft::PrecisePlacement(Effects({ELDDemoEffectOp::GroundImpact, ELDDemoEffectOp::Damage, ELDDemoEffectOp::Zone,
+            ELDDemoEffectOp::ZoneDamage, ELDDemoEffectOp::ZoneSlow, ELDDemoEffectOp::GroundMark, ELDDemoEffectOp::Knockback})));
     return true;
 }
 
@@ -123,28 +245,23 @@ bool FLDControlFeelPreInputTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Hard CC outlasting the remaining windup by > 450ms clears the buffer"),
         !ShouldClearForHardControl(1650, 1200) && ShouldClearForHardControl(1651, 1200));
 
-    // Close-range innate dash clamp: stops at 135cm from an engaged enemy in a 220cm +-30deg forward cone unless card_pass_through is installed.
-    const double Clamped = ClampInnateDashDistance(450.0, FVector::ZeroVector, FVector(1, 0, 0), FVector(200, 0, 0), false);
-    TestTrue(TEXT("Dashing straight at an enemy 200cm ahead clamps 450cm dash to 65cm (stopping at 135cm)"),
-        FMath::IsNearlyEqual(Clamped, 65.0, 1e-4));
-    TestTrue(TEXT("Dashing at an enemy already at or inside 135cm clamps to 0cm in-place stop instead of pushing closer"),
-        FMath::IsNearlyEqual(ClampInnateDashDistance(450.0, FVector::ZeroVector, FVector(1, 0, 0), FVector(135, 0, 0), false), 0.0, 1e-6)
-        && FMath::IsNearlyEqual(ClampInnateDashDistance(450.0, FVector::ZeroVector, FVector(1, 0, 0), FVector(100, 0, 0), false), 0.0, 1e-6));
+    // D 丝滑档: the innate D no longer stops short of an engaged enemy (LDBuildPrimitivesTests DashEngagedStop); a dash that
+    // did not move at all (no legal ground ahead) still completes at its end.
     FLDCombatVoluntaryDash ClampedZeroDash;
     ClampedZeroDash.StartFootCm = FVector::ZeroVector;
     ClampedZeroDash.EndMs = 1001;
     ClampedZeroDash.bClampedStop = true;
     TestTrue(TEXT("A zero-displacement clamped stop dash still completes naturally at EndMs"),
         LDCombatControl::DashCompleted(ClampedZeroDash, 1001, FVector::ZeroVector));
-    TestTrue(TEXT("card_pass_through preserves the full 450cm dash through the enemy"),
-        FMath::IsNearlyEqual(ClampInnateDashDistance(450.0, FVector::ZeroVector, FVector(1, 0, 0), FVector(200, 0, 0), true), 450.0, 1e-4));
-    TestTrue(TEXT("Dashing away into open ground preserves the full 450cm dash"),
-        FMath::IsNearlyEqual(ClampInnateDashDistance(450.0, FVector::ZeroVector, FVector(-1, 0, 0), FVector(200, 0, 0), false), 450.0, 1e-4));
-    // CB-02: the last basic target pins the dash only while that swing is inside the combat window.
-    TestTrue(TEXT("A basic target attacked within the combat window still pins the dash"),
-        AttackTargetStillEngaged(1000, 6000, 5000) && AttackTargetStillEngaged(1000, 1000, 5000));
-    TestTrue(TEXT("A target abandoned past the combat window, or never attacked, no longer pins the dash"),
-        !AttackTargetStillEngaged(1000, 6001, 5000) && !AttackTargetStillEngaged(0, 10, 5000) && !AttackTargetStillEngaged(2000, 1000, 5000));
+    // D 冲刺取消: D pressed in the own unreleased Q/W/E windup cancels it and dashes now.
+    TestTrue(TEXT("D pressed while the own Q/W/E windup has not released cancels it"),
+        DashCancelsWindup(ELDCombatEntry::Dash, true, ELDCombatEntry::Q, 1200, 1000)
+        && DashCancelsWindup(ELDCombatEntry::Dash, true, ELDCombatEntry::E, 1001, 1000));
+    TestFalse(TEXT("Nothing cancels a released windup, a basic swing (interrupted anyway), the D itself, or for another key"),
+        DashCancelsWindup(ELDCombatEntry::Dash, true, ELDCombatEntry::W, 1200, 1200)
+        || DashCancelsWindup(ELDCombatEntry::Dash, false, ELDCombatEntry::Basic, 1200, 1000)
+        || DashCancelsWindup(ELDCombatEntry::Dash, true, ELDCombatEntry::Dash, 1200, 1000)
+        || DashCancelsWindup(ELDCombatEntry::Q, true, ELDCombatEntry::W, 1200, 1000));
     return true;
 }
 
@@ -153,11 +270,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDControlFeelSourceBufferTest, "Lockdown.Rules
 
 bool FLDControlFeelSourceBufferTest::RunTest(const FString& Parameters)
 {
-    const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    FLDTestWorld Fixture(false);UWorld* World=Fixture.World;
     if (!TestNotNull(TEXT("Source buffer fixture world"),World)) { return false; }
-    ON_SCOPE_EXIT { World->DestroyWorld(false); };
     auto* PC=World->SpawnActor<ALDPlayerController>();
     if (!TestNotNull(TEXT("Source buffer controller"),PC)) { return false; }
     PC->OwnerState.Match=1;
@@ -339,11 +453,8 @@ bool FLDControlFeelAutoAttackAfterCastTest::RunTest(const FString& Parameters)
             CastFollowUpStep(ELDOrderStatus::Completed, Failure, true, true) == ECastFollowUp::Drop);
     }
 
-    const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    FLDTestWorld Fixture(false);UWorld* World=Fixture.World;
     if (!TestNotNull(TEXT("Follow-up receipt fixture world"),World)) { return false; }
-    ON_SCOPE_EXIT { World->DestroyWorld(false); };
     auto* PC=World->SpawnActor<ALDPlayerController>();
     if (!TestNotNull(TEXT("Follow-up receipt controller"),PC)) { return false; }
     PC->Player=NewObject<ULocalPlayer>(GEngine);
@@ -430,6 +541,62 @@ bool FLDControlFeelAutoAttackAfterCastTest::RunTest(const FString& Parameters)
     Remember(AutoAttack);
     Receive(AutoAttack,ELDOrderStatus::Rejected,ELDOrderFailure::TargetUnavailable);
     TestEqual(TEXT("An ordinary attack refusal still posts its notice"),PC->FeedbackSerial(),NoticeBefore+1);
+
+    RefusedCast.Identity={1,1,8,2};
+    Remember(RefusedCast);
+    Receive(RefusedCast,ELDOrderStatus::Activated,ELDOrderFailure::None);
+    Nav.Local={1,1,9,2};
+    Nav.bLocalPending=true;
+    const uint32 BeforeInterrupt=PC->FeedbackSerial();
+    Receive(RefusedCast,ELDOrderStatus::Cancelled,ELDOrderFailure::Superseded);
+    TestTrue(TEXT("A new order interrupting an approach explains the missing cast even while pending"),
+        PC->FeedbackSerial()==BeforeInterrupt+1&&PC->IntentFeedback.Contains(TEXT("施法")));
+    Nav.ResetLife();
+
+    // 2026-12-15 decision: a unit skill cast with no unit near the pointer falls back to the latest own attack's unit, which
+    // kiting moves keep and an attack-move's receipt names.
+    {
+        const auto Recent=[&Nav](const FGuid& Unit,uint32 UnitEpoch)
+        { return Nav.RecentAttack.Observed==Unit&&Nav.RecentAttack.ObservationEpoch==UnitEpoch; };
+        const auto Activate=[&](const FLDSpatialOrderRequest& Request,const FGuid& Unit,uint32 UnitEpoch)
+        {
+            FLDOrderReceipt Receipt;
+            Receipt.Identity=Request.Identity;
+            Receipt.Kind=Request.Kind;
+            Receipt.Status=ELDOrderStatus::Progress;
+            Receipt.Failure=ELDOrderFailure::None;
+            Receipt.ReceiptSerial=++ReceiptSerial;
+            Receipt.Target=Unit;
+            Receipt.TargetEpoch=UnitEpoch;
+            Nav.ClientOrderReceipt_Implementation(Receipt);
+        };
+        FLDSpatialOrderRequest Attack=AttackA;
+        Attack.Identity={1,1,20,3};
+        Remember(Attack);
+        TestTrue(TEXT("A sent right-click attack is the recent attack target at once"),Recent(SkillTarget,7));
+        FLDSpatialOrderRequest Walk;
+        Walk.Identity={1,1,21,3};
+        Walk.Kind=ELDSpatialOrderKind::MoveGround;
+        Remember(Walk);
+        Activate(Walk,FGuid(),0);
+        TestTrue(TEXT("A ground move after the attack keeps it"),Recent(SkillTarget,7));
+        FLDSpatialOrderRequest Sweep;
+        Sweep.Identity={1,1,22,3};
+        Sweep.Kind=ELDSpatialOrderKind::AttackMove;
+        Remember(Sweep);
+        Activate(Sweep,FGuid(),0);
+        TestTrue(TEXT("An attack-move that has found nobody yet keeps it"),Recent(SkillTarget,7));
+        Activate(Sweep,Prior,3);
+        TestTrue(TEXT("The unit an attack-move engages, named by its receipt, becomes the recent attack target"),Recent(Prior,3));
+        Activate(Attack,SkillTarget,7);
+        TestTrue(TEXT("An older order's late receipt does not take it back"),Recent(Prior,3));
+        FGuid Fallback;
+        uint32 FallbackEpoch=0;
+        TestFalse(TEXT("Without a unit this owner still sees there is nothing to fall back to"),
+            Nav.ReadRecentAttackTarget(Fallback,FallbackEpoch)||Fallback.IsValid());
+        Nav.ResetLife();
+        TestFalse(TEXT("A new life forgets it"),Nav.RecentAttack.Observed.IsValid());
+    }
 
     // CB-01 review: a press that replaces a walk into cast range also drops the Shift steps behind that walk, as a newer
     // non-Shift order does; none of them may start while the press winds up.
@@ -573,15 +740,22 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("and a full start ratio is EaseOutCubic"), bFullIsEaseOut);
     TestNearlyEqual(TEXT("A start ratio sets the start speed (in mean speeds)"),
         LDDashCurve::BlendedProgress(1e-6, .3) / 1e-6, .9, 1e-3);
+    // D 丝滑档: a 450 cm / 0.18 s dash hands over to a 240 cm/s walk where its speed falls to it, at 82.1% of its time; a
+    // landing cut short (the same speed) hands over at the same share; without a walk, or a dash no faster than walking, it runs
+    // whole; a slow dash only loses its tail.
+    const double Release = LDDashCurve::ReleaseFraction(450., .18, 240.);
+    TestNearlyEqual(TEXT("The dash releases at 1 - sqrt(v T / 3 D)"), Release, 1. - FMath::Sqrt(240. * .18 / (3. * 450.)), 1e-9);
+    TestNearlyEqual(TEXT("where its EaseOutCubic speed is the walking speed"), 3. * 450. / .18 * FMath::Square(1. - Release), 240., 1e-6);
+    TestTrue(TEXT("The release share holds for a shortened landing and runs whole without a walk or a fast dash"),
+        FMath::IsNearlyEqual(LDDashCurve::ReleaseFraction(225., .09, 240.), Release, 1e-9)
+        && LDDashCurve::ReleaseFraction(450., .18, 0.) == 1. && LDDashCurve::ReleaseFraction(30., 1., 240.) == 1.
+        && LDDashCurve::ReleaseFraction(150., 1., 240.) == LDDashCurve::MinReleaseFraction);
 
-    // UX-01 / INPUT-02 (#329 §3.1): Default bQuickCast == true + 0.18s tap/hold release-cast & right-click kiting vs cancel.
+    // UX-01 / INPUT-02 (#329 §3.1): Default bQuickCast == true + 0.10s (S0, was 0.18s) tap/hold release-cast & right-click kiting vs cancel.
     {
         TestTrue(TEXT("bQuickCast defaults to true on fresh ULDControlSettings"), GetDefault<ULDControlSettings>()->bQuickCast);
-        const auto WorldValues = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-            .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-        UWorld* QCWorld = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &WorldValues);
+        FLDTestWorld QCFixture(false); UWorld* QCWorld = QCFixture.World;
         if (!TestNotNull(TEXT("QuickCast feel fixture world"), QCWorld)) { return false; }
-        ON_SCOPE_EXIT { QCWorld->DestroyWorld(false); };
         auto* Public = QCWorld->SpawnActor<ALDGameState>();
         auto* PC = QCWorld->SpawnActor<ALDPlayerController>();
         auto* Body = QCWorld->SpawnActor<ALDCharacter>();
@@ -619,20 +793,20 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         PC->CancelArmedCombat();
         const uint32 CancelBase = PC->GetArmedCancelSerial();
 
-        // (b) < 0.18s tap + mid-tap right-click does NOT cancel the QuickCast, hides preview during tap, and fires on release.
+        // (b) As League's quick cast with indicator (PO 2026-12-18 "参考lol"): a right click before the aim shows (here 60 ms, under
+        // QuickCastHoldPreviewSeconds) is a walk click: the hold stays and its release casts. S and Esc still cancel any hold.
         PC->QuickCastTestClockSec = 10.00;
         PC->PressSkill(ELDCombatEntry::Q);
         TestTrue(TEXT("PressSkill arms QuickCast hold while suppressing < 0.18s preview"),
             PC->IsQuickCastHolding(ELDCombatEntry::Q) && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::Q
             && !PC->ShouldShowArmedPreview());
-        PC->QuickCastTestClockSec = 10.06; // 60ms < 180ms
+        PC->QuickCastTestClockSec = 10.06; // 60 ms: the aim does not show yet
         PC->V05Pressed(TEXT("Navigate"));
-        TestTrue(TEXT("Mid-tap (< 0.18s) right-click kiting keeps QuickCast alive without cancelling"),
-            PC->IsQuickCastHolding(ELDCombatEntry::Q) && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::Q
-            && PC->GetArmedCancelSerial() == CancelBase);
-        PC->QuickCastTestClockSec = 10.09; // 90ms < 180ms
+        TestTrue(TEXT("A right click before the aim shows keeps the tap"),
+            PC->IsQuickCastHolding(ELDCombatEntry::Q) && PC->GetArmedCancelSerial() == CancelBase);
+        PC->QuickCastTestClockSec = 10.09;
         PC->ReleaseSkill(ELDCombatEntry::Q);
-        TestTrue(TEXT("Releasing < 0.18s tap fires the skill request immediately"),
+        TestTrue(TEXT("Releasing the tap after the walk click fires the skill request"),
             !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed) && PC->NextDirectSequence == 1);
 
         // (c) >= 0.18s hold reveals aim indicator, right-click cancels cleanly, and releasing afterwards does NOT fire.
@@ -682,7 +856,8 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Releasing W sends W and leaves nothing armed"),
             PC->NextDirectSequence == 3 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
 
-        // Overlapping PressSkill(Q) -> Dash -> Self E -> ReleaseSkill(Q) fires Dash (4), Self E (5), and still fires Q on release (6).
+        // S0 (user-approved 2026-12-18 "长按技能键不松开的时候展示范围"): a self key holds like an aimed one. Overlapping
+        // PressSkill(Q) -> Dash -> PressSkill(E) fires Dash (4) at once, holds E, then each release fires its own: Q (5), E (6).
         PC->QuickCastTestClockSec = 40.00;
         PC->PressSkill(ELDCombatEntry::Q);
         PC->QuickCastTestClockSec = 40.02;
@@ -692,37 +867,46 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
             && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::Q);
         PC->QuickCastTestClockSec = 40.04;
         PC->PressSkill(ELDCombatEntry::E);
-        TestTrue(TEXT("Self skill E fires immediately without clearing unreleased Q tap"),
-            PC->NextDirectSequence == 5 && PC->IsQuickCastHolding(ELDCombatEntry::Q)
-            && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::Q);
+        TestTrue(TEXT("Self skill E holds on its press without firing or clearing the unreleased Q tap"),
+            PC->NextDirectSequence == 4 && PC->IsQuickCastHolding(ELDCombatEntry::Q) && PC->IsQuickCastHolding(ELDCombatEntry::E)
+            && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::E);
         PC->QuickCastTestClockSec = 40.07;
         PC->ReleaseSkill(ELDCombatEntry::Q);
-        TestTrue(TEXT("Releasing Q after overlapping Dash and Self E still fires Q"),
+        TestTrue(TEXT("Releasing Q after overlapping Dash and held Self E fires Q and leaves E armed"),
+            PC->NextDirectSequence == 5 && PC->IsQuickCastHolding(ELDCombatEntry::E)
+            && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::E);
+        PC->QuickCastTestClockSec = 40.09;
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestTrue(TEXT("Releasing Self E fires it and leaves nothing armed"),
             PC->NextDirectSequence == 6 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
 
-        // Unheld manual aim (HUD click) followed by Self E clears the stale unheld aim cleanly.
+        // Unheld manual aim (HUD click) followed by a Self E tap clears the stale unheld aim cleanly.
         PC->ActivateCombatEntry(ELDCombatEntry::Q);
         TestTrue(TEXT("Manual HUD click arms Q without a QuickCast hold"),
             PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::Q && !PC->HasAnyQuickCastHold());
+        PC->QuickCastTestClockSec = 45.00;
         PC->PressSkill(ELDCombatEntry::E);
-        TestTrue(TEXT("Self skill clears stale unheld ArmedEntry instead of leaving it armed"),
+        PC->QuickCastTestClockSec = 45.04;
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestTrue(TEXT("A Self tap fires on release and clears the stale unheld ArmedEntry instead of leaving it armed"),
             PC->NextDirectSequence == 7 && !PC->ReadArmedCombatEntry(Armed));
 
-        // (e) Mixed-duration overlap: hold Q 230ms (>= 180ms), press W, right-click 30ms later -> cancels Q only, keeps W tap alive!
+        // (e) As (b): mixed-duration overlap: hold Q 230 ms (its aim shows), press W, right-click 30 ms later -> cancels the shown
+        // Q only; the W tap (no aim yet) stays and casts on its release.
         PC->QuickCastTestClockSec = 50.00;
         PC->PressSkill(ELDCombatEntry::Q);
-        PC->QuickCastTestClockSec = 50.23; // Q held 230ms >= 180ms
+        PC->QuickCastTestClockSec = 50.23; // Q held 230 ms: its aim shows
         PC->PressSkill(ELDCombatEntry::W);
-        PC->QuickCastTestClockSec = 50.26; // Q at 260ms (>= 180ms), W at 30ms (< 180ms)
+        PC->QuickCastTestClockSec = 50.26; // Q at 260 ms, W at 30 ms (no aim yet)
         PC->V05Pressed(TEXT("Navigate"));
-        TestTrue(TEXT("Mixed-duration right-click cancels >= 0.18s Q hold while preserving < 0.18s W tap"),
+        TestTrue(TEXT("Mixed-duration right-click cancels the shown Q hold and keeps the W tap"),
             !PC->IsQuickCastHolding(ELDCombatEntry::Q) && PC->IsQuickCastHolding(ELDCombatEntry::W)
-            && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::W && !PC->ShouldShowArmedPreview());
+            && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::W);
         PC->QuickCastTestClockSec = 50.29;
         PC->ReleaseSkill(ELDCombatEntry::Q);
-        TestEqual(TEXT("Releasing cancelled Q sends nothing"), PC->NextDirectSequence, uint64(7));
+        TestEqual(TEXT("Releasing the cancelled Q sends nothing"), PC->NextDirectSequence, uint64(7));
         PC->ReleaseSkill(ELDCombatEntry::W);
-        TestTrue(TEXT("Releasing preserved W tap fires W"),
+        TestTrue(TEXT("Releasing the kept W tap fires W"),
             PC->NextDirectSequence == 8 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
 
         // (f) Unresolvable elevation aim (e.g. pointer off-viewport) on release sends Missing through confirmation path,
@@ -740,7 +924,8 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         PC->CancelArmedCombat();
         PC->Navigation->DevSetAimRay(TPair<FVector, FVector>(FVector(0., -800., 1200.), FVector(0.3, 0.8, -0.5).GetSafeNormal()));
 
-        // (g) The bar never changes the input: a full-momentum self skill fires on its press, and its release sends nothing more.
+        // (g) The bar never changes the input; S0: a full-momentum self skill holds on its press (its area showing once held
+        // QuickCastHoldPreviewSeconds) and is sent once, on its release.
         PC->CombatView.MomentumP2 = 10000;
         PC->CombatView.Entries[2].MomentumCostP2 = 2500;
         PC->CombatView.Entries[2].ReadyAtMs = 0;
@@ -748,10 +933,48 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         const uint64 SeqBeforeSelf = PC->NextDirectSequence;
         PC->QuickCastTestClockSec = 90.00;
         PC->PressSkill(ELDCombatEntry::E);
-        TestEqual(TEXT("A full-momentum self skill is sent on its press"), PC->NextDirectSequence, SeqBeforeSelf + 1);
+        TestTrue(TEXT("A self skill's press sends nothing and hides its area under 0.10s"),
+            PC->NextDirectSequence == SeqBeforeSelf && PC->IsQuickCastHolding(ELDCombatEntry::E) && !PC->ShouldShowArmedPreview());
+        PC->QuickCastTestClockSec = 90.12;
+        TestTrue(TEXT("Held 0.10s the self skill shows its area"),
+            PC->ShouldShowArmedPreview() && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::E);
         PC->QuickCastTestClockSec = 90.50;
         PC->ReleaseSkill(ELDCombatEntry::E);
-        TestEqual(TEXT("Its release sends nothing more"), PC->NextDirectSequence, SeqBeforeSelf + 1);
+        TestTrue(TEXT("Its release sends it once and leaves nothing armed"),
+            PC->NextDirectSequence == SeqBeforeSelf + 1 && !PC->ReadArmedCombatEntry(Armed));
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestEqual(TEXT("A second release sends nothing more"), PC->NextDirectSequence, SeqBeforeSelf + 1);
+
+        // S0: a left click while a self key is held casts it at once; the key's later release sends nothing more.
+        PC->QuickCastTestClockSec = 91.00;
+        PC->PressSkill(ELDCombatEntry::E);
+        PC->QuickCastTestClockSec = 91.15;
+        PC->V05Pressed(TEXT("Select"));
+        TestTrue(TEXT("A left click during a self hold casts it at once and ends the hold"),
+            PC->NextDirectSequence == SeqBeforeSelf + 2 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
+        PC->QuickCastTestClockSec = 91.30;
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestEqual(TEXT("Releasing the key after the left-click cast sends nothing"), PC->NextDirectSequence, SeqBeforeSelf + 2);
+
+        // S0: a right click or S while a self key is held cancels it; its release casts nothing.
+        const uint32 SelfCancelBase = PC->GetArmedCancelSerial();
+        PC->QuickCastTestClockSec = 92.00;
+        PC->PressSkill(ELDCombatEntry::E);
+        PC->QuickCastTestClockSec = 92.20;
+        PC->V05Pressed(TEXT("Navigate"));
+        PC->QuickCastTestClockSec = 92.30;
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestTrue(TEXT("A right click cancels a held self skill and its release sends nothing"),
+            PC->NextDirectSequence == SeqBeforeSelf + 2 && PC->GetArmedCancelSerial() == SelfCancelBase + 1
+            && PC->GetArmedCancelEntry() == ELDCombatEntry::E && !PC->HasAnyQuickCastHold());
+        PC->QuickCastTestClockSec = 93.00;
+        PC->PressSkill(ELDCombatEntry::E);
+        PC->QuickCastTestClockSec = 93.20;
+        PC->V05Pressed(TEXT("Stop"));
+        PC->QuickCastTestClockSec = 93.30;
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestTrue(TEXT("S cancels a held self skill and its release sends nothing"),
+            PC->NextDirectSequence == SeqBeforeSelf + 2 && PC->GetArmedCancelSerial() == SelfCancelBase + 2 && !PC->HasAnyQuickCastHold());
 
         // (h) Overlapping dragged ground skills (a tape, a wall) keep their own pins: Q pinned at one point, W at another;
         // releasing W leaves Q armed on its own pin, and Q's release lays its line from there.

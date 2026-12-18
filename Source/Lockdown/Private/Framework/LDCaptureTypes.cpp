@@ -3,6 +3,9 @@
 #include "Development/LDGrowthProtocol.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatElements.h"
+#include "Combat/LDMilestones.h"
+#include "Combat/LDSkillCraft.h"
+#include "UI/LDTerms.h"
 
 namespace
 {
@@ -53,6 +56,23 @@ ELDKillCause LDCapture::CampKillCause(ELDDemoCampTier Tier)
     }
 }
 
+bool LDCapture::HotspotSmokeLive(const FLDPublicMatchView& View, int64 ServerNowMs)
+{
+    const FLDCampActivationView& Rotation = View.CampActivation;
+    if (!Rotation.bPlanned || Rotation.Hotspots.IsEmpty() || !(Rotation.HotRadiusCm > 0.f) || View.Showdown.bStarted
+        || View.Timeline.Stage != ELDMatchStage::Field || Rotation.SmokeUntilT <= Rotation.SmokeFromT) { return false; }
+    const int64 FieldNow = LDMatchTimeline::FieldNowFromView(View.Timeline, ServerNowMs);
+    return FieldNow >= Rotation.SmokeFromT && FieldNow < Rotation.SmokeUntilT;
+}
+
+bool LDCapture::HotspotRingLive(const FLDPublicMatchView& View, int64 ServerNowMs)
+{
+    const FLDCampActivationView& Rotation = View.CampActivation;
+    if (!Rotation.bPlanned || Rotation.Hotspots.IsEmpty() || !(Rotation.HotRadiusCm > 0.f) || View.Showdown.bStarted
+        || View.Timeline.Stage != ELDMatchStage::Field || Rotation.SmokeUntilT <= Rotation.SmokeFromT) { return false; }
+    return LDMatchTimeline::FieldNowFromView(View.Timeline, ServerNowMs) >= Rotation.SmokeFromT;
+}
+
 bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString& Error)
 {
     if (!View.Generation || !View.PublicRevision || !LDMatchLifecycle::IsKnownPhase(View.Phase)
@@ -71,8 +91,8 @@ bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString&
     if (Final.bStarted && (View.TurfCentreCm.ContainsNaN() || !FMath::IsFinite(View.TurfRadiusCm) || View.TurfRadiusCm <= 0))
     { return FailCaptureView(Error, TEXT("Invalid public turf circle.")); }
     if (View.Sprays.Num() > CaptureResultRowsMax || View.Gates.Num() > 8 || View.Emblems.Num() > 1
-        || View.Scores.Num() > CaptureResultRowsMax)
-    { return FailCaptureView(Error, TEXT("Too many public sprays, gates, emblems or scores.")); }
+        || View.Scores.Num() > CaptureResultRowsMax || View.Objectives.Num() > 4)
+    { return FailCaptureView(Error, TEXT("Too many public sprays, gates, emblems, scores or objective rows.")); }
     // Sprays exist only on an open turf; a Closed turf has none and names its reopening only after the emblem left.
     const bool bSpraying = View.CircleState == ELDCircleState::Spraying;
     if (bSpraying == View.Sprays.IsEmpty() || (View.CircleState != ELDCircleState::Closed && View.ReopenAtMs != 0)
@@ -138,6 +158,13 @@ bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString&
         { return FailCaptureView(Error, TEXT("A camp marker does not match its segment, kind, phase or the field clock.")); }
     }
     const FLDBossView& Boss = View.Boss;
+    // Phase 2D: a camp plan names a timed segment, finite hotspots and a finite hot zone, and its smoke window is ordered.
+    const FLDCampActivationView& Rotation = View.CampActivation;
+    if ((Rotation.bPlanned ? (Rotation.Segment >= FLDTimelineParameters::TimedSegments || Rotation.ActiveCamps.Num() > 256
+            || Rotation.ActiveCamps.Contains(NAME_None) || Rotation.Hotspots.ContainsByPredicate([](const FVector& At) { return At.ContainsNaN(); })
+            || !FMath::IsFinite(Rotation.HotRadiusCm) || Rotation.HotRadiusCm < 0.f || Rotation.SmokeFromT < 0 || Rotation.SmokeUntilT < Rotation.SmokeFromT)
+        : (!Rotation.ActiveCamps.IsEmpty() || !Rotation.Hotspots.IsEmpty() || Rotation.HotRadiusCm != 0.f)))
+    { return FailCaptureView(Error, TEXT("The camp rotation does not name a timed segment, its camps or a finite hot zone.")); }
     if (Boss.Phase == ELDBossPhase::None ? (Boss.AppearAtMs != 0 || Boss.LeaveAtMs != 0 || Boss.KilledBy.IsValid() || Boss.DownAtMs != 0)
         : (Boss.AppearAtMs <= 0 || Boss.LeaveAtMs <= Boss.AppearAtMs || uint8(Boss.Phase) > uint8(ELDBossPhase::Left)
             // A blocked appearance stays Pending past its time and retries; Pending never names a killer.
@@ -179,7 +206,7 @@ bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString&
         if (View.CircleState != ELDCircleState::NotOpen || View.ResultId.IsValid()
             || View.ServerNowMs || View.StartedAtMs || View.OpenAtMs || View.CaptureEpoch || bDrop
             || Named.Leader.IsValid() || Boss.Phase != ELDBossPhase::None || Line.Stage != ELDMatchStage::None
-            || !View.Markers.IsEmpty())
+            || !View.Markers.IsEmpty() || Rotation.bPlanned)
         { return FailCaptureView(Error, TEXT("Rooms outside an active match publish no spray state.")); }
         break;
     }
@@ -302,6 +329,11 @@ bool LDCapture::ValidateResultView(const FLDResultView& View, FString& Error, bo
         { return FailCaptureView(Error, TEXT("Invalid or duplicate result row.")); }
         if (!ValidateResultBuild(Row.Build, Error)) { return false; }
         if (!ValidResultReport(Row)) { return FailCaptureView(Error, TEXT("Invalid result report.")); }
+        // P3-E: no reach instant without a score; a style title is a short tag.
+        if (Row.TurfScore < 0 || Row.TurfReachedAtMs < 0
+            || (Row.TurfScore == 0 && Row.TurfReachedAtMs != 0)
+            || Row.StyleTitle.Len() > StyleTitleLengthMax || Row.StyleTitle.Len() != FCString::Strlen(*Row.StyleTitle))
+        { return FailCaptureView(Error, TEXT("Invalid result turf standing or style title.")); }
         Ids.Add(Row.ContenderId);
         Humans += Row.Kind == ELDContenderKind::Human ? 1 : 0;
         if (Row.ContenderId == View.Winner)
@@ -313,8 +345,70 @@ bool LDCapture::ValidateResultView(const FLDResultView& View, FString& Error, bo
     if (!WinnerListed || Humans < 1 || Humans > (bVFXTest ? LDMatchLifecycle::VFXMaxPlayers : LDMatchLifecycle::MaxContenders)
         || View.Rows.Num() - Humans > (bVFXTest ? LDMatchLifecycle::VFXDummyCount : LDMatchLifecycle::MaxOpponents))
     { return FailCaptureView(Error, TEXT("Result winner or roster composition is inconsistent.")); }
+    // P3-E: the frozen waves, oldest first, minted inside the match, closed after their mint and naming only roster seats.
+    if (View.Waves.Num() > MaxResultWaves) { return FailCaptureView(Error, TEXT("Too many result waves.")); }
+    const int32 SeatCount = View.Rows.Num();
+    const auto ValidSeat = [SeatCount](int8 Seat) { return Seat == INDEX_NONE || (Seat >= 0 && Seat < SeatCount); };
+    int32 PreviousWave = 0;
+    for (const FLDResultWaveSummary& Wave : View.Waves)
+    {
+        const bool bClosed = Wave.Outcome == ELDResultWaveOutcome::Delivered || Wave.Outcome == ELDResultWaveOutcome::Expired;
+        if (Wave.Wave <= PreviousWave
+            || uint8(Wave.FirstLoss) > uint8(ELDResultWaveLoss::Left) || uint8(Wave.LastLoss) > uint8(ELDResultWaveLoss::Left)
+            || uint8(Wave.Outcome) > uint8(ELDResultWaveOutcome::Expired)
+            || !ValidSeat(Wave.SprayerSeat) || !ValidSeat(Wave.FirstLoserSeat) || !ValidSeat(Wave.LastLoserSeat) || !ValidSeat(Wave.OutcomeSeat)
+            || (Wave.FirstLoss == ELDResultWaveLoss::None) != (Wave.LastLoss == ELDResultWaveLoss::None)
+            || (Wave.FirstLoss == ELDResultWaveLoss::None && (Wave.FirstLoserSeat != INDEX_NONE || Wave.LastLoserSeat != INDEX_NONE))
+            || (Wave.Outcome == ELDResultWaveOutcome::Delivered && (Wave.OutcomeSeat == INDEX_NONE || Wave.ShortMs != INDEX_NONE))
+            || Wave.MintedAtMs < View.StartedAtMs || (bClosed ? Wave.OutcomeAtMs < Wave.MintedAtMs : Wave.OutcomeAtMs != 0)
+            || Wave.ShortMs < INDEX_NONE)
+        { return FailCaptureView(Error, TEXT("Invalid result wave.")); }
+        PreviousWave = Wave.Wave;
+    }
     Error.Reset();
     return true;
+}
+
+FString LDCapture::StyleTitle(const FLDResultBuild& Build, const FLDDemoContentDefinitions& Content)
+{
+    if (!Build.bAvailable) { return FString(); }
+    const auto Short = [](const FString& Title) { return Title.Len() <= StyleTitleLengthMax ? Title : FString(); };
+    // A completed recipe on a learned skill, Q then W then E.
+    for (uint8 Slot = 0; Slot < 3; ++Slot)
+    {
+        const FLDResultBuildActive* Active = Build.Actives.FindByPredicate([Slot](const FLDResultBuildActive& Each) { return Each.Slot == Slot; });
+        if (!Active) { continue; }
+        const FString ActiveId = Active->DefinitionId.ToString();
+        const FLDDemoAbilityDefinition* Ability = Content.FindAbility(ActiveId);
+        if (!Ability) { continue; }
+        TArray<FName> Installed;
+        TArray<ELDDemoElement> Elements;
+        for (const FLDResultBuildCard& Card : Build.Cards)
+        {
+            if (Card.Target != ELDResultBuildTarget::Active || Card.TargetId != Active->DefinitionId) { continue; }
+            Installed.Add(Card.DefinitionId);
+            Elements.Add(Card.Element);
+        }
+        if (Installed.IsEmpty()) { continue; }
+        const FLDDemoRecipeDefinition* Recipe = LDSkillCraft::MatchRecipe(Content.Recipes, Ability->Target.Mode, Installed, Elements);
+        const FLDDemoDisplayDefinition* Display = Recipe ? Content.FindDisplay(Recipe->Id) : nullptr;
+        const FString Named = Display ? Short(Display->NameText) : FString();
+        if (!Named.IsEmpty()) { return Named; }
+    }
+    // Else a top-tier milestone: allocated points plus one per installed card naming the stat.
+    LDMilestones::FStatPoints Points;
+    const TArray<const FLDDemoStatDefinition*> Stats = Content.StatsInDesignOrder();
+    for (int32 Index = 0; Index < Stats.Num() && Index < Build.StatPoints.Num(); ++Index)
+    {
+        if (Stats[Index] && Build.StatPoints[Index] > 0) { LDMilestones::AddAllocated(Points, Stats[Index]->Id, Build.StatPoints[Index]); }
+    }
+    for (const FLDResultBuildCard& Card : Build.Cards) { LDMilestones::AddCard(Points, Content, Card.DefinitionId); }
+    const FLDMilestoneTiers Tiers = LDMilestones::TiersOf(Content.Parameters.Milestone, Points);
+    for (int32 Stat = 0; Stat < LDMilestones::StatCount; ++Stat)
+    {
+        if (Tiers.Has(ELDMilestoneStat(Stat), LDMilestones::TopTier)) { return Short(LDTerms::MilestoneName(Stat, LDMilestones::TopTier)); }
+    }
+    return FString();
 }
 
 const FLDResultRow* LDCapture::PreviousLobbyResult(const FLDResultView& Result, const FLDLobbyView& Lobby,

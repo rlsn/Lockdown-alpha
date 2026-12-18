@@ -10,6 +10,7 @@ class UCameraComponent;
 class ULDHumanoidVisualComponent;
 class FLDDemoContentSnapshot;
 struct FLDCombatOwnerView;
+class ALDPlayerController;
 
 UCLASS()
 class LOCKDOWN_API ALDCharacter : public ACharacter
@@ -62,6 +63,21 @@ private:
     int64 RecoveryPackAtMs = 0;
     float KickAge = 1.f;
     float KickCm = 0.f;
+    // The own kill's push-in (LDCameraMotion::KillArmFactor), applied to the arm in CalcCamera.
+    float PushAge = 1.f;
+    float PushShare = 0.f;
+    // A heavy hit on the own body nudges the camera along the blow: its age, its ground offset, and how long it still
+    // waits for the notice of who struck.
+    float NudgeAge = 1.f;
+    FVector NudgeCm = FVector::ZeroVector;
+    double NudgeWaitUntil = -1.;
+    int64 VitalsP2 = 0;
+    uint32 VitalsLife = 0;
+    void StepHitNudge(const ALDPlayerController& PC, bool bHeavy, bool bReduced, float Delta);
+    // The 王牌·E unlock rite (LDHitFeel::AdvanceAceRite): the R2 unlock and the first E release after it.
+    LDHitFeel::FAceRite AceRite;
+    // 二阶形态跃迁 (LDHitFeel::AdvanceEvolveRite): the first evolved release of each own skill in a match.
+    LDHitFeel::FEvolveRite EvolveRite;
     // The own predicted swing (LDHitFeel::AdvanceSwing) for SwingLife, and the content's basic windup it shows until the
     // authority reports one.
     LDHitFeel::FSwingPrediction Swing;

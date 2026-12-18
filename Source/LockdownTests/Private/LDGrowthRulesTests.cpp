@@ -20,7 +20,9 @@
 #include "Development/LDSkillGrowth.h"
 #include "AI/LDOpponentPolicy.h"
 #include "Combat/LDSkillCraft.h"
+#include "Combat/LDMilestones.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDStatBar.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Framework/LDGameMode.h"
@@ -31,9 +33,59 @@
 #include "Misc/ScopeExit.h"
 #include "UObject/Class.h"
 #include "LDTestApprovedFixture.h"
+#include "LDTestWorld.h"
 #include "UObject/UnrealType.h"
 #include "Vision/LDViewTypes.h"
 #include "Framework/LDPacingTypes.h"
+
+// An isolated authority match (context Generation) with the growth domain open for Roster; Leaver, when set, has left.
+// Outside the anonymous namespace: ALDGameMode and ALDGrowthDirector befriend it.
+struct FLDGrowthTestAuthority
+{
+    FLDTestWorld Fixture{true};
+    ALDGameMode* Mode = nullptr;
+    ALDCombatDirector* Driver = nullptr;
+    ALDGrowthDirector* Growth = nullptr;
+    ALDDevelopmentDirector* Development = nullptr;
+
+    bool Open(FAutomationTestBase& Test, const TCHAR* What, uint32 Generation, const TSharedPtr<const FLDDemoContentSnapshot>& Catalog,
+        const TArray<FGuid>& Roster, FString& Error, const FGuid& Leaver = FGuid())
+    {
+        UWorld* World = Fixture.World;
+        if (!Test.TestNotNull(What, World)) { return false; }
+        Mode = World->SpawnActor<ALDGameMode>();
+        ALDGameState* GameState = World->SpawnActor<ALDGameState>();
+        Driver = World->SpawnActor<ALDCombatDirector>();
+        Growth = World->SpawnActor<ALDGrowthDirector>();
+        Development = World->SpawnActor<ALDDevelopmentDirector>();
+        if (!Mode || !GameState || !Driver || !Growth || !Development) { Test.AddError(TEXT("Fixture actors failed to spawn")); return false; }
+        Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
+        Mode->GameState = GameState;
+        // The directors resolve the core through the world's authority game mode, exactly as in a hosted match.
+        World->CopyGameState(Mode, GameState);
+        Mode->MatchContext = {Generation, FGuid::NewGuid()};
+        Mode->MatchPhase = ELDMatchPhase::Development;
+        Mode->Combat = Driver;
+        Mode->Growth = Growth;
+        Mode->Development = Development;
+        Mode->DemoContent = Catalog;
+        Mode->AuthorityStep = {Mode->MatchContext, 1, 0, 0};
+        for (const FGuid& Id : Roster)
+        {
+            auto& Life = Mode->Lives.Add(Id);
+            Life.Kind = ELDVictimKind::Contender;
+            Life.Phase = Leaver.IsValid() && Id == Leaver ? ELDLifePhase::Left : ELDLifePhase::Unspawned;
+            Life.Life = 1;
+            Life.Revision = 2;
+        }
+        Growth->Match = Mode->MatchContext;
+        Growth->Roster = Roster;
+        Growth->Content = Catalog;
+        if (!Test.TestTrue(TEXT("Growth opens for the roster"), Development->BeginMatch(Mode->MatchContext, Roster, Catalog, Error)))
+        { Test.AddError(Error); return false; }
+        return true;
+    }
+};
 
 namespace
 {
@@ -452,18 +504,19 @@ bool GrowthTestReadFixture(FAutomationTestBase& Test, TSharedPtr<const FLDDemoCo
     }
     const FLDDemoContentParameters& Tuning = OutCatalog->Get().Parameters;
     const FLDDemoProgressionDefinition& Curve = OutCatalog->Get().Progression;
-    const TArray<int64> ApprovedThresholds = {0, 90, 215, 375, 570, 800, 1065, 1365, 1700, 2070,
-        2515, 3035, 3630, 4800, 6045, 7365};
+    // Phase 2D: the curve scaled to L16 = 9,000 XP.
+    const TArray<int64> ApprovedThresholds = {0, 110, 263, 459, 698, 980, 1305, 1673, 2084, 2538,
+        3084, 3722, 4452, 5876, 7392, 9000};
     bool bApproved = Test.TestTrue(TEXT("Fixture carries the approved 16-level cumulative XP thresholds"),
         Curve.XPStart == 0 && Curve.XPThresholds == ApprovedThresholds);
     bApproved &= Test.TestTrue(TEXT("Fixture carries MaxLevel 16 and three active slots"),
         Curve.MaxLevel == 16 && Curve.ActiveSlots == 3);
-    bApproved &= Test.TestTrue(TEXT("Fixture carries REWARD.PlayerXP 70 + 20/level and the level-gap factor 12% per level in [0.4, 1.6]"),
-        Tuning.PlayerXPBase == 70 && Tuning.PlayerXPPerLevel == 20 && Tuning.LevelGapXPStepBp == 1200
+    bApproved &= Test.TestTrue(TEXT("Fixture carries REWARD.PlayerXP 75 + 22/level and the level-gap factor 12% per level in [0.4, 1.6]"),
+        Tuning.PlayerXPBase == 75 && Tuning.PlayerXPPerLevel == 22 && Tuning.LevelGapXPStepBp == 1200
         && Tuning.LevelGapXPMinBp == 4000 && Tuning.LevelGapXPMaxBp == 16000);
-    bApproved &= Test.TestTrue(TEXT("Fixture carries 3 opening points, 3 per level, 2 per 1500 XP past level 16 and a 4 s safe window"),
-        Tuning.OpeningPoints == 3 && Tuning.PointsPerLevel == 3 && Tuning.MaxLevelPoints == 2 && Tuning.MaxLevelPointsXP == 1500
-        && Tuning.BuildSafeWindowMs == 4000);
+    bApproved &= Test.TestTrue(TEXT("Fixture carries 3 opening points, 3 per level, 1 per overflow step of 1500 / 3000 / 4500 XP past level 16 and a 4 s safe window"),
+        Tuning.OpeningPoints == 3 && Tuning.PointsPerLevel == 3 && Tuning.MaxLevelPoints == 1 && Tuning.MaxLevelPointsXP == 1500
+        && Tuning.MaxLevelPointsXPStep == 1500 && Tuning.BuildSafeWindowMs == 4000);
     bApproved &= Test.TestTrue(TEXT("Fixture carries the five point-bought stats"), OutCatalog->Get().Stats.Num() == 5);
     return bApproved;
 }
@@ -516,8 +569,8 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     const FLDDemoProgressionDefinition& Curve = Approved.Progression;
     bool bGood = true;
 
-    const TPair<int64, int32> LevelCases[] = {{0, 1}, {89, 1}, {90, 2}, {374, 3}, {375, 4}, {2069, 9},
-        {2070, 10}, {7364, 15}, {7365, 16}, {MAX_int64, 16}};
+    const TPair<int64, int32> LevelCases[] = {{0, 1}, {109, 1}, {110, 2}, {458, 3}, {459, 4}, {2537, 9},
+        {2538, 10}, {8999, 15}, {9000, 16}, {MAX_int64, 16}};
     for (const TPair<int64, int32>& LevelCase : LevelCases)
     {
         uint8 Level = 0;
@@ -540,17 +593,17 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
         bGood &= Test.TestEqual(FString::Printf(TEXT("Three slots open at level %d after R2"), Level),
             int32(LDProgression::UnlockedSlots(Approved, AtLevel)), 3);
     }
-    bGood &= GrowthTestPlan(Test, Curve, 0, 1, 89, 1, TEXT("89 XP at level 1 stays at level 1"));
-    bGood &= GrowthTestPlan(Test, Curve, 0, 1, 90, 2, TEXT("90 XP reaches level 2"));
-    bGood &= GrowthTestPlan(Test, Curve, 90, 2, 125, 3, TEXT("125 more XP reaches level 3"));
-    bGood &= GrowthTestPlan(Test, Curve, 0, 1, 800, 6, TEXT("800 XP crosses several levels at once"));
-    bGood &= GrowthTestPlan(Test, Curve, 2070, 10, 1560, 13, TEXT("1560 XP at level 10 reaches level 13"));
-    bGood &= GrowthTestPlan(Test, Curve, 7365, 16, 5000, 16, TEXT("XP keeps accumulating at the top level"));
+    bGood &= GrowthTestPlan(Test, Curve, 0, 1, 109, 1, TEXT("109 XP at level 1 stays at level 1"));
+    bGood &= GrowthTestPlan(Test, Curve, 0, 1, 110, 2, TEXT("110 XP reaches level 2"));
+    bGood &= GrowthTestPlan(Test, Curve, 110, 2, 153, 3, TEXT("153 more XP reaches level 3"));
+    bGood &= GrowthTestPlan(Test, Curve, 0, 1, 980, 6, TEXT("980 XP crosses several levels at once"));
+    bGood &= GrowthTestPlan(Test, Curve, 2538, 10, 1914, 13, TEXT("1914 XP at level 10 reaches level 13"));
+    bGood &= GrowthTestPlan(Test, Curve, 9000, 16, 5000, 16, TEXT("XP keeps accumulating at the top level"));
     LDProgression::FExperienceChange Change;
     bGood &= GrowthTestReason(Test, TEXT("1 XP past the int64 bound"), LDProgression::PlanExperience(Curve, MAX_int64, 16, 1, Change),
         ELDGrowthReason::ArithmeticOverflow);
     bGood &= Test.TestTrue(TEXT("An overflowing plan carries no partial result"), Change.NewXP == 0 && Change.LevelAfter == 0);
-    bGood &= GrowthTestReason(Test, TEXT("100 XP recorded as level 1"), LDProgression::PlanExperience(Curve, 100, 1, 20, Change),
+    bGood &= GrowthTestReason(Test, TEXT("120 XP recorded as level 1"), LDProgression::PlanExperience(Curve, 120, 1, 20, Change),
         ELDGrowthReason::DataInvalid);
     bGood &= GrowthTestReason(Test, TEXT("A negative XP grant"), LDProgression::PlanExperience(Curve, 0, 1, -1, Change),
         ELDGrowthReason::DataInvalid);
@@ -559,13 +612,13 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     LDProgression::FRewardAmounts Reward;
     bGood &= GrowthTestReason(Test, TEXT("A level 1 contender kill"),
         LDProgression::ContenderKillReward(Approved.Parameters, MaxLevel, 1, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Level 1 contender kill XP"), Reward.XP, int64(70));
+    bGood &= Test.TestEqual(TEXT("Level 1 contender kill XP"), Reward.XP, int64(75));
     bGood &= GrowthTestReason(Test, TEXT("A level 10 contender kill"),
         LDProgression::ContenderKillReward(Approved.Parameters, MaxLevel, 10, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Level 10 contender kill XP"), Reward.XP, int64(250));
+    bGood &= Test.TestEqual(TEXT("Level 10 contender kill XP"), Reward.XP, int64(273));
     bGood &= GrowthTestReason(Test, TEXT("A level 16 contender kill"),
         LDProgression::ContenderKillReward(Approved.Parameters, MaxLevel, 16, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("Level 16 contender kill XP"), Reward.XP, int64(370));
+    bGood &= Test.TestEqual(TEXT("Level 16 contender kill XP"), Reward.XP, int64(405));
     // REWARD.LevelGapXP: 12% per level of gap, clamped to [0.4, 1.6], rounded down.
     int64 Scaled = 0;
     const auto Gap = [&](int64 Base, uint8 Killer, uint8 Victim, int64 Expected)
@@ -590,18 +643,18 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     }
     bGood &= GrowthTestReason(Test, TEXT("A monster_scavenger kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_scavenger")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_scavenger XP"), Reward.XP, int64(16));
+    bGood &= Test.TestEqual(TEXT("monster_scavenger XP"), Reward.XP, int64(24));
     bGood &= GrowthTestReason(Test, TEXT("A monster_guardian kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_guardian")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_guardian XP"), Reward.XP, int64(96));
+    bGood &= Test.TestEqual(TEXT("monster_guardian XP"), Reward.XP, int64(128));
     bGood &= GrowthTestReason(Test, TEXT("A monster_advisor kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_advisor")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_advisor XP"), Reward.XP, int64(450));
-    // #97/#345 camp growth: +25% of the base XP per stage that life spawned with, floored.
+    bGood &= Test.TestEqual(TEXT("monster_advisor XP"), Reward.XP, int64(395));
+    // #97/#345 camp growth (Review1-C: 12%): +12% of the base XP per stage that life spawned with, floored.
     for (const auto& [Monster, Stage, XP] : TArray<TTuple<const TCHAR*, uint8, int64>>{
-        {TEXT("monster_scavenger"), 3, 28}, {TEXT("monster_guardian"), 5, 216},
-        {TEXT("monster_advisor"), 10, 1575}, {TEXT("monster_scavenger"), 10, 56},
-        {TEXT("monster_director"), 0, 810}, {TEXT("monster_director"), 6, 2025}, {TEXT("monster_property"), 10, 2835}})
+        {TEXT("monster_scavenger"), 3, 32}, {TEXT("monster_guardian"), 5, 204},
+        {TEXT("monster_advisor"), 10, 869}, {TEXT("monster_scavenger"), 10, 52},
+        {TEXT("monster_director"), 0, 700}, {TEXT("monster_director"), 6, 1204}, {TEXT("monster_property"), 10, 1540}})
     {
         bGood &= GrowthTestReason(Test, FString::Printf(TEXT("A stage %u %s kill"), Stage, Monster),
             LDProgression::MonsterKillReward(*Catalog, FName(Monster), Stage, Reward), ELDGrowthReason::None);
@@ -614,15 +667,16 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
 
     // ---- #198 points: derived from the level and XP, never stored ----
     bGood &= GrowthTestPoints(Test, Approved, 1, 0, 3, TEXT("The opening grants 3 points"));
-    bGood &= GrowthTestPoints(Test, Approved, 2, 90, 6, TEXT("Level 2 adds 3"));
-    bGood &= GrowthTestPoints(Test, Approved, 10, 2070, 30, TEXT("Level 10 holds 3 + 9 x 3"));
-    bGood &= GrowthTestPoints(Test, Approved, 15, 7364, 45, TEXT("Level 15 one XP short of the top earns no XP grant"));
-    bGood &= GrowthTestPoints(Test, Approved, 16, 7365, 48, TEXT("Level 16 at its threshold holds 3 + 15 x 3"));
-    bGood &= GrowthTestPoints(Test, Approved, 16, 8864, 48, TEXT("1499 XP past level 16 grants nothing yet"));
-    bGood &= GrowthTestPoints(Test, Approved, 16, 8865, 50, TEXT("Every full 1500 XP past level 16 grants 2"));
-    bGood &= GrowthTestPoints(Test, Approved, 16, 10364, 50, TEXT("A partial second 1500 XP grants nothing more"));
-    bGood &= GrowthTestPoints(Test, Approved, 16, 10365, 52, TEXT("The second full 1500 XP grants 2 more"));
-    bGood &= GrowthTestPoints(Test, Approved, 16, 22365, 68, TEXT("Ten full 1500 XP past level 16"));
+    bGood &= GrowthTestPoints(Test, Approved, 2, 110, 6, TEXT("Level 2 adds 3"));
+    bGood &= GrowthTestPoints(Test, Approved, 10, 2538, 30, TEXT("Level 10 holds 3 + 9 x 3"));
+    bGood &= GrowthTestPoints(Test, Approved, 15, 8999, 45, TEXT("Level 15 one XP short of the top earns no XP grant"));
+    bGood &= GrowthTestPoints(Test, Approved, 16, 9000, 48, TEXT("Level 16 at its threshold holds 3 + 15 x 3"));
+    // Phase 2D overflow ladder: the k-th point needs 1500 x k more XP than the one before.
+    bGood &= GrowthTestPoints(Test, Approved, 16, 10499, 48, TEXT("1499 XP past level 16 grants nothing yet"));
+    bGood &= GrowthTestPoints(Test, Approved, 16, 10500, 49, TEXT("The first 1500 XP past level 16 grants 1"));
+    bGood &= GrowthTestPoints(Test, Approved, 16, 13499, 49, TEXT("The second step needs 3000 more"));
+    bGood &= GrowthTestPoints(Test, Approved, 16, 13500, 50, TEXT("1500 + 3000 XP past level 16 grants 2"));
+    bGood &= GrowthTestPoints(Test, Approved, 16, 91500, 58, TEXT("Ten ladder steps (82500 XP) past level 16"));
     int64 Earned = -1;
     bGood &= GrowthTestReason(Test, TEXT("A level that does not match its XP"), LDProgression::EarnedPoints(Approved, 2, 0, Earned),
         ELDGrowthReason::DataInvalid);
@@ -655,7 +709,7 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
         LDProgression::UnspentPoints(Approved, GrowthTestBuild(Approved, 1, {}, {1, 0, 2, 0, 0}), 0, Unspent)
             == ELDGrowthReason::None && Unspent == 0);
     bGood &= Test.TestTrue(TEXT("Points earned past level 16 are unspent until allocated"),
-        LDProgression::UnspentPoints(Approved, GrowthTestBuild(Approved, 16, {}, {40, 0, 0, 0, 8}), 9600, Unspent)
+        LDProgression::UnspentPoints(Approved, GrowthTestBuild(Approved, 16, {}, {40, 0, 0, 0, 8}), 13500, Unspent)
             == ELDGrowthReason::None && Unspent == 2);
     bGood &= GrowthTestReason(Test, TEXT("More allocated than earned is a broken authority record"),
         LDProgression::UnspentPoints(Approved, GrowthTestBuild(Approved, 1, {}, {2, 0, 2, 0, 0}), 0, Unspent),
@@ -712,15 +766,12 @@ bool GrowthTestRunDevFixture(FAutomationTestBase& Test)
         && !LDDevGrowthFixture::AdmitsLevelCards(true, true, false) && !LDDevGrowthFixture::AdmitsLevelCards(false, true, false)
         && LDDevGrowthFixture::AdmitsLevelCards(false, true, true) && LDDevGrowthFixture::AdmitsLevelCards(true, true, true));
     {
-        const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-            .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-        UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+        FLDTestWorld Fixture(true);
+        UWorld* World = Fixture.World;
         if (!Test.TestNotNull(TEXT("An isolated world for the fixture entries"), World))
         {
             return false;
         }
-        GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-        ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
         ALDDevelopmentDirector* Development = World->SpawnActor<ALDDevelopmentDirector>();
         ALDGrowthDirector* Growth = World->SpawnActor<ALDGrowthDirector>();
         if (!Test.TestNotNull(TEXT("A development director"), Development) || !Test.TestNotNull(TEXT("A growth director"), Growth))
@@ -1014,8 +1065,8 @@ bool GrowthTestRunBuildRules(FAutomationTestBase& Test)
         Allocate(Empty, 0, {0, 0, 0, 3, 0}, Dead) == ELDGrowthReason::None && Out.StatPoints == TArray<int32>({0, 0, 0, 3, 0}));
     const FLDGrowthBuild Top = GrowthTestBuild(Content, 16, {}, {40, 0, 0, 0, 8});
     bGood &= Test.TestTrue(TEXT("The XP grant past level 16 is allocated like any other point"),
-        Allocate(Top, 8865, {0, 2, 0, 0, 0}, Safe) == ELDGrowthReason::None && Out.StatPoints == TArray<int32>({40, 2, 0, 0, 8}));
-    bGood &= Refused(TEXT("Points not yet granted past level 16"), Allocate(Top, 8864, {0, 1, 0, 0, 0}, Safe),
+        Allocate(Top, 13500, {0, 2, 0, 0, 0}, Safe) == ELDGrowthReason::None && Out.StatPoints == TArray<int32>({40, 2, 0, 0, 8}));
+    bGood &= Refused(TEXT("Points not yet granted past level 16"), Allocate(Top, 10499, {0, 1, 0, 0, 0}, Safe),
         ELDGrowthReason::NotEnoughPoints, Top);
     bGood &= Refused(TEXT("An allocation on a build that spent more than it earned"),
         Allocate(GrowthTestBuild(Content, 1, {}, {4, 0, 0, 0, 0}), 0, {0, 1, 0, 0, 0}, Safe), ELDGrowthReason::AuthorityFault,
@@ -1066,19 +1117,21 @@ bool GrowthTestRunSkillGrowth(FAutomationTestBase& Test)
     FLDDemoAbilityValues Level0;
     bGood &= Test.TestFalse(TEXT("Level 0 is no level"), LDSkillGrowth::GrowValues(Authored, Step, 0, Level0));
 
-    // The snapshot serves every active's one value set for every level, grown by the approved step, and refuses anything else.
+    // Compare the entire delivery catalog against independent linear steps, including the P2 floor.
     for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
     {
         for (int32 Level = 1; Level <= Content.Progression.MaxLevel; ++Level)
         {
             const FLDDemoAbilityValues* Served = Catalog->FindValues(Ability, uint8(Level));
-            FLDDemoAbilityValues Expected;
-            const bool bExpected = LDSkillGrowth::GrowValues(Ability.Values, Step, uint8(Level), Expected);
-            bool bSame = Served && bExpected && Served->Effects.Num() == Expected.Effects.Num()
+            bool bSame = Served && Served->Effects.Num() == Ability.Values.Effects.Num()
                 && Served->MomentumCostP2 == Ability.Values.MomentumCostP2 && Served->CooldownMs == Ability.Values.CooldownMs;
-            for (int32 Index = 0; bSame && Index < Expected.Effects.Num(); ++Index)
+            for (int32 Index = 0; bSame && Index < Ability.Values.Effects.Num(); ++Index)
             {
-                bSame = Served->Effects[Index].BaseP2 == Expected.Effects[Index].BaseP2;
+                const auto& Row = Ability.Values.Effects[Index];
+                const auto& Actual = Served->Effects[Index];
+                const int64 Rate = Row.GetOp() == ELDDemoEffectOp::Damage ? 2050 : 900;
+                bSame = Actual.BaseP2 == Row.BaseP2 * (10000 + Rate * (Level - 1)) / 10000
+                    && Actual.APRatioBp == Row.APRatioBp && Actual.ADRatioBp == Row.ADRatioBp;
             }
             if (!bSame)
             {
@@ -1564,45 +1617,16 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
         ProjectWith({DevTerm(ELDDemoBonusStat::MaxHPFlat, Bounds.MaxHP.MaxP2)}), ELDAttributeProjectionError::OutOfBounds);
 
     // ---- Authority: isolated match with the growth domain ----
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
-    if (!TestNotNull(TEXT("Isolated DEV test world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
-    auto* Mode = World->SpawnActor<ALDGameMode>();
-    auto* Public = World->SpawnActor<ALDGameState>();
-    auto* Driver = World->SpawnActor<ALDCombatDirector>();
-    auto* Growth = World->SpawnActor<ALDGrowthDirector>();
-    auto* Development = World->SpawnActor<ALDDevelopmentDirector>();
-    if (!Mode || !Public || !Driver || !Growth || !Development) { AddError(TEXT("Fixture actors failed to spawn")); return false; }
-    Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
-    Mode->GameState = Public;
-    // The directors resolve the core through the world's authority game mode, exactly as in a hosted match.
-    World->CopyGameState(Mode, Public);
-    Mode->MatchContext = {4, FGuid::NewGuid()};
-    Mode->MatchPhase = ELDMatchPhase::Development;
-    Mode->Combat = Driver;
-    Mode->Growth = Growth;
-    Mode->Development = Development;
-    Mode->DemoContent = Catalog;
-    Mode->AuthorityStep = {Mode->MatchContext, 1, 0, 0};
     const FGuid Tester(0xD7, 0, 0, 0x10);
     const FGuid Leaver(0xD7, 0, 0, 0x20);
-    for (const FGuid& Id : {Tester, Leaver})
-    {
-        auto& Life = Mode->Lives.Add(Id);
-        Life.Kind = ELDVictimKind::Contender;
-        Life.Phase = Id == Leaver ? ELDLifePhase::Left : ELDLifePhase::Unspawned;
-        Life.Life = 1;
-        Life.Revision = 2;
-    }
     FString Error;
-    Growth->Match = Mode->MatchContext;
-    Growth->Roster = {Tester, Leaver};
-    Growth->Content = Catalog;
-    if (!TestTrue(TEXT("Growth opens for the roster"), Development->BeginMatch(Mode->MatchContext, Growth->Roster, Catalog, Error)))
-    { AddError(Error); return false; }
+    FLDGrowthTestAuthority Auth;
+    if (!Auth.Open(*this, TEXT("Isolated DEV test world"), 4, Catalog, {Tester, Leaver}, Error, Leaver)) { return false; }
+    UWorld* World = Auth.Fixture.World;
+    ALDGameMode* Mode = Auth.Mode;
+    ALDCombatDirector* Driver = Auth.Driver;
+    ALDGrowthDirector* Growth = Auth.Growth;
+    ALDDevelopmentDirector* Development = Auth.Development;
     // The tester's persistent combat record: one learned track still cooling down, another one already ready.
     FLDCombatEntityRecord& CombatRecord = Driver->Records.Add(Tester);
     CombatRecord.Kind = ELDVictimKind::Contender;
@@ -1987,6 +2011,37 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
             return true;
         });
     };
+    const int64 BeforeArena = GrowthBuild().AwardedPoints;
+    if (!RunPhase(ELDCommitPhase::Transactions, [&](const FLDGameplayWritePermit& Permit)
+    {
+        EventOutcome = Growth->CommitFieldReward(Tester, TEXT("arena"), 2, 0, ELDFieldRewardKind::ArenaOffer,
+            Permit, EventReceipt, EventReason, 5);
+        return true;
+    })) { return false; }
+    const auto& Rewards = Development->FindProgression(Tester)->FieldRewards;
+    TestTrue(TEXT("A five-entrant arena pays five points in the build, transaction and owner record"),
+        EventOutcome == ELDRewardOutcome::Granted && GrowthBuild().AwardedPoints == BeforeArena + 5
+        && EventReceipt.FieldPoints == 5 && !Rewards.IsEmpty() && Rewards.Last().Points == 5);
+    if (!ClaimEvent(Leaver, TEXT("arena"), 2, EventXP)) { return false; }
+    TestTrue(TEXT("Replaying that arena for another recipient cannot pay it twice"),
+        EventReason == ELDGrowthReason::FieldRewardDuplicate && GrowthBuild().AwardedPoints == BeforeArena + 5);
+    {
+        // Phase 2D soft cap: a reward owed across a boundary counts against the segment it was earned in, not the one its
+        // retry settles in (LDGameMode::FLDOwedFieldReward::FieldSegment).
+        const int32 OwedSegmentNow = int32(Mode->Timeline.GetFieldSegment());
+        const int32 OwedSegmentEarned = OwedSegmentNow == 0 ? 1 : 0;
+        const auto& OwedTally = Development->FindProgression(Tester)->EventPointsInSegment;
+        const int64 OwedNowBefore = OwedTally[OwedSegmentNow], OwedEarnedBefore = OwedTally[OwedSegmentEarned];
+        if (!RunPhase(ELDCommitPhase::Transactions, [&](const FLDGameplayWritePermit& Permit)
+        {
+            EventOutcome = Growth->CommitFieldReward(Tester, TEXT("arena"), 3, 0, ELDFieldRewardKind::ArenaOffer,
+                Permit, EventReceipt, EventReason, 5, OwedSegmentEarned);
+            return true;
+        })) { return false; }
+        const auto& OwedAfter = Development->FindProgression(Tester)->EventPointsInSegment;
+        TestTrue(TEXT("An owed field reward's points count in the segment it was earned in, not the current one"),
+            EventOutcome == ELDRewardOutcome::Granted && OwedAfter[OwedSegmentEarned] == OwedEarnedBefore + 5 && OwedAfter[OwedSegmentNow] == OwedNowBefore);
+    }
     const int64 EventXPBefore = XP(Tester);
     uint8 EventLevel = 0;
     if (!TestTrue(TEXT("The level after the event XP is defined by the approved curve"),
@@ -2075,13 +2130,16 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
     Owed.RewardBasis.NoRewardReason = ELDNoRewardReason::None;
     Owed.OccurredAtMs = StepAtMs + 1;
     const int64 LeaverXPBeforeKill = XP(Leaver);
+    // Review1-C: the leaver's own camp kill carries his catch-up XP when he stands far below the median.
+    const int64 OwedXP = MonsterReward.XP + MonsterReward.XP
+        * LDProgression::CatchupXPBp(Catalog->Get().Parameters, Growth->LevelsBehindMedian(Leaver)) / 10000;
     FLDRewardReceipt Owing;
     if (!RunPhase(ELDCommitPhase::DeathsAndRewards,
         [&](const FLDGameplayWritePermit& Permit) { Owing = Growth->CommitDeathReward(Owed, Permit); return true; }))
     { return false; }
     TestTrue(TEXT("The locked camp kill is granted to the contender who left"),
-        Owing.Outcome == ELDRewardOutcome::Granted && Owing.Recipient == Leaver && Owing.XPDelta == MonsterReward.XP
-        && XP(Leaver) == LeaverXPBeforeKill + MonsterReward.XP);
+        Owing.Outcome == ELDRewardOutcome::Granted && Owing.Recipient == Leaver && Owing.XPDelta == OwedXP
+        && XP(Leaver) == LeaverXPBeforeKill + OwedXP);
     TestTrue(TEXT("The kill raised his level, and no Combat record was made for a body he no longer has"),
         Owing.LevelAfter > Owing.LevelBefore && Development->FindBuild(Leaver)->Level == Owing.LevelAfter
         && !Driver->Records.Contains(Leaver));
@@ -2090,8 +2148,8 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
         [&](const FLDGameplayWritePermit& Permit) { Retried = Growth->CommitDeathReward(Owed, Permit); return true; }))
     { return false; }
     TestTrue(TEXT("The retried fact answers with the original receipt and pays nothing again"),
-        Retried.Outcome == ELDRewardOutcome::Granted && Retried.XPDelta == MonsterReward.XP
-        && XP(Leaver) == LeaverXPBeforeKill + MonsterReward.XP);
+        Retried.Outcome == ELDRewardOutcome::Granted && Retried.XPDelta == OwedXP
+        && XP(Leaver) == LeaverXPBeforeKill + OwedXP);
 
     FLDDevTestCommand Research = Command(Gen, 1, 28, ELDDevTestOp::ApplyResearchBuild, 0);
     Research.ResearchBuild = LDResearch::Capture(*Development->FindBuild(Tester), *Development->FindProgression(Tester));
@@ -2179,45 +2237,17 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("An active without a Q/W/E entry is refused"), ALDCombatDirector::PublicActivesOf(Unbound, *Catalog, Public));
 
     // ---- Authority fixture ----
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
-    if (!TestNotNull(TEXT("Isolated assist world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
-    auto* Mode = World->SpawnActor<ALDGameMode>();
-    auto* GameState = World->SpawnActor<ALDGameState>();
-    auto* Driver = World->SpawnActor<ALDCombatDirector>();
-    auto* Growth = World->SpawnActor<ALDGrowthDirector>();
-    auto* Development = World->SpawnActor<ALDDevelopmentDirector>();
-    if (!Mode || !GameState || !Driver || !Growth || !Development) { AddError(TEXT("Fixture actors failed to spawn")); return false; }
-    Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
-    Mode->GameState = GameState;
-    World->CopyGameState(Mode, GameState);
-    Mode->MatchContext = {5, FGuid::NewGuid()};
-    Mode->MatchPhase = ELDMatchPhase::Development;
-    Mode->Combat = Driver;
-    Mode->Growth = Growth;
-    Mode->Development = Development;
-    Mode->DemoContent = Catalog;
-    Mode->AuthorityStep = {Mode->MatchContext, 1, 0, 0};
     // Sorted ids keep the expected assister order readable: A1 < A2.
     const FGuid Killer(0xA5, 0, 0, 0x10), A1(0xA5, 0, 0, 0x20), A2(0xA5, 0, 0, 0x30), Victim(0xA5, 0, 0, 0x40);
     const TArray<FGuid> Roster = {Killer, A1, A2, Victim};
-    for (const FGuid& Id : Roster)
-    {
-        auto& Life = Mode->Lives.Add(Id);
-        Life.Kind = ELDVictimKind::Contender;
-        Life.Phase = ELDLifePhase::Unspawned;
-        Life.Life = 1;
-        Life.Revision = 2;
-    }
     FString Error;
-    Growth->Match = Mode->MatchContext;
-    Growth->Roster = Roster;
-    Growth->Content = Catalog;
-    if (!TestTrue(TEXT("Growth opens for the roster"), Development->BeginMatch(Mode->MatchContext, Roster, Catalog, Error)))
-    { AddError(Error); return false; }
+    FLDGrowthTestAuthority Auth;
+    if (!Auth.Open(*this, TEXT("Isolated assist world"), 5, Catalog, Roster, Error)) { return false; }
+    UWorld* World = Auth.Fixture.World;
+    ALDGameMode* Mode = Auth.Mode;
+    ALDCombatDirector* Driver = Auth.Driver;
+    ALDGrowthDirector* Growth = Auth.Growth;
+    ALDDevelopmentDirector* Development = Auth.Development;
     for (const FGuid& Id : Roster)
     {
         FLDCombatEntityRecord& Record = Driver->Records.Add(Id);
@@ -2407,6 +2437,94 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Kills three to five of a segment pay one stat point each and the sixth pays none"),
         PointSteps == TArray<int64>({1, 2, 3, 3}));
 
+    // Review1-C: a bounty assister also takes REWARD.BountyAssistXPPerPoint for every point of the victim's bounty pool.
+    World->Tick(LEVELTICK_TimeOnly, .025f);
+    TestTrue(TEXT("The approved bounty assist XP is 65 per pool point"), Tuning.BountyAssistXPPerPoint == 65);
+    FLDCommittedDeath Hunted = ContenderDeath(13, {A1, A2});
+    Hunted.BountyAssisters = {A1};
+    Mode->BountyDeaths.Add(Hunted.Key);
+    Mode->BountyPools.Add(Hunted.Key, 4);
+    const int64 HuntPool = Mode->BountyPointsOf(Hunted.Key);
+    const int64 A1BeforeHunt = XP(A1), A2BeforeHunt = XP(A2), A1PointsBeforeHunt = Development->FindBuild(A1)->AwardedPoints;
+    FLDRewardReceipt HuntReceipt;
+    if (!Settle(Hunted, HuntReceipt)) { return false; }
+    TestTrue(FString::Printf(TEXT("The bounty assister takes %lld XP more than the plain assister (pool %lld)"),
+        HuntPool * Tuning.BountyAssistXPPerPoint, HuntPool), HuntReceipt.Outcome == ELDRewardOutcome::Granted && HuntPool > 0
+        && HuntReceipt.Assists.Num() == 2
+        && HuntReceipt.Assists[0].XPDelta - HuntReceipt.Assists[1].XPDelta == HuntPool * Tuning.BountyAssistXPPerPoint
+        && XP(A1) - A1BeforeHunt == HuntReceipt.Assists[0].XPDelta && XP(A2) - A2BeforeHunt == HuntReceipt.Assists[1].XPDelta
+        && Development->FindBuild(A1)->AwardedPoints - A1PointsBeforeHunt >= Tuning.AssistPoints + Tuning.BountyAssistPoints);
+
+    // Review1-C 温和逆风追赶: the median and the approved steps.
+    TestTrue(TEXT("The approved catch-up: from 3 levels behind, +25% per level, capped at +75%"),
+        Tuning.CatchupXPMinLevelGap == 3 && Tuning.CatchupXPRatioPerLevelBp == 2500 && Tuning.CatchupXPRatioMaxBp == 7500);
+    const uint8 Levels[] = {1, 4, 5, 9};
+    TestEqual(TEXT("An even field takes the mean of its middle two levels, floored (4.5 - 1 = 3)"),
+        LDProgression::LevelsBehindMedian(1, Levels), 3);
+    TestEqual(TEXT("At or above the median nothing is behind"), LDProgression::LevelsBehindMedian(5, Levels), 0);
+    {
+        // The final's AI level floor: the highest level - 2, the exact XP to its threshold, nothing at or above it.
+        const FLDDemoProgressionDefinition& Ladder = Catalog->Get().Progression;
+        TestTrue(TEXT("The floor sits two below the highest contender and never below level 1"),
+            LDProgression::ShowdownFloorLevel(Ladder, 12) == 10 && LDProgression::ShowdownFloorLevel(Ladder, 2) == 1
+            && LDProgression::ShowdownFloorLevel(Ladder, Ladder.MaxLevel) == Ladder.MaxLevel - 2);
+        const int64 Partial = Ladder.XPThresholds[6] + 5;
+        TestTrue(TEXT("A contender below the floor takes exactly the XP to the floor's threshold, one at it nothing"),
+            LDProgression::FloorTopUpXP(Ladder, 10, 7, Partial) == Ladder.XPThresholds[9] - Partial
+            && LDProgression::FloorTopUpXP(Ladder, 10, 10, Ladder.XPThresholds[9]) == 0
+            && LDProgression::FloorTopUpXP(Ladder, 10, 12, Ladder.XPThresholds[11]) == 0);
+    }
+    TestTrue(TEXT("2 behind pays nothing; 3, 4 and 5 behind pay +25%, +50%, +75%; 8 behind stays at the cap"),
+        LDProgression::CatchupXPBp(Tuning, 2) == 0 && LDProgression::CatchupXPBp(Tuning, 3) == 2500
+        && LDProgression::CatchupXPBp(Tuning, 4) == 5000 && LDProgression::CatchupXPBp(Tuning, 5) == 7500
+        && LDProgression::CatchupXPBp(Tuning, 8) == 7500);
+    // The others race ahead on map events; the victim, far below the median, takes the catch-up on his own map event and
+    // camp kill: XP only (no field points), and none on a contender kill share.
+    const auto Field = [&](const FGuid& Recipient, uint64 Serial, int64 GrantXP, FLDRewardReceipt& Out)
+    {
+        ELDRewardOutcome Outcome = ELDRewardOutcome::None;
+        ELDGrowthReason Why = ELDGrowthReason::None;
+        ++StepAtMs;
+        const bool bRan = Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, StepAtMs) == ELDCommitReject::None
+            && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [](const auto&) { return true; }, Error)
+            && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::DeathsAndRewards, [&](const FLDGameplayWritePermit& Permit)
+                { Outcome = Growth->CommitFieldReward(Recipient, TEXT("catchup_fixture"), Serial, GrantXP, ELDFieldRewardKind::None,
+                    Permit, Out, Why); return true; }, Error)
+            && Mode->FinishAuthorityStep(*Driver, Error);
+        if (!bRan) { AddError(Error); }
+        return bRan && Outcome == ELDRewardOutcome::Granted;
+    };
+    FLDRewardReceipt Ahead;
+    if (!TestTrue(TEXT("The killer and both assisters take a large map event"), Field(Killer, 1, 6000, Ahead)
+        && Field(A1, 2, 6000, Ahead) && Field(A2, 3, 6000, Ahead))) { return false; }
+    const int32 Behind = Growth->LevelsBehindMedian(Victim);
+    const int64 CatchupBp = LDProgression::CatchupXPBp(Tuning, Behind);
+    TestTrue(FString::Printf(TEXT("The level-1 victim stands %d levels below the median and earns the capped +75%%"), Behind),
+        Behind >= 5 && CatchupBp == 7500);
+    FLDRewardReceipt Caught;
+    if (!TestTrue(TEXT("The victim's own map event is granted"), Field(Victim, 4, 100, Caught))) { return false; }
+    TestTrue(FString::Printf(TEXT("100 XP pays %lld: +75%% catch-up XP and no field points"), Caught.XPDelta),
+        Caught.XPDelta == 175 && Caught.FieldPoints == 0 && XP(Victim) == 175);
+    FLDCommittedDeath OwnCamp;
+    OwnCamp.Key = {Mode->MatchContext.LedgerMatch, {ELDVictimKind::CampMember, FGuid::NewGuid(), 1}};
+    OwnCamp.CreditOwner = Victim;
+    OwnCamp.RewardBasis.RewardDefinitionId = FName(*Catalog->Get().Monsters[0].Id);
+    OwnCamp.RewardBasis.bCreditOwnerEligibleAtDeath = true;
+    OwnCamp.RewardBasis.NoRewardReason = ELDNoRewardReason::None;
+    LDProgression::FRewardAmounts CampBase;
+    GrowthTestReason(*this, TEXT("The camp reward derives"),
+        LDProgression::MonsterKillReward(*Catalog, OwnCamp.RewardBasis.RewardDefinitionId, 0, CampBase), ELDGrowthReason::None);
+    const int64 CampCatchupBp = LDProgression::CatchupXPBp(Tuning, Growth->LevelsBehindMedian(Victim));
+    FLDRewardReceipt CampReceipt;
+    if (!Settle(OwnCamp, CampReceipt)) { return false; }
+    TestTrue(FString::Printf(TEXT("The victim's own camp kill pays %lld = %lld + its catch-up"), CampReceipt.XPDelta, CampBase.XP),
+        CampReceipt.Outcome == ELDRewardOutcome::Granted && CampCatchupBp > 0
+        && CampReceipt.XPDelta == CampBase.XP + CampBase.XP * CampCatchupBp / 10000);
+    // The killer reaches the top level before the final, so its final kill pays points while the assisters still level.
+    const uint8 TopLevel = uint8(Catalog->Get().Progression.MaxLevel);
+    if (!TestTrue(TEXT("The killer reaches the top level on a map event"), Field(Killer, 5, 20000, Ahead)
+        && Development->FindBuild(Killer)->Level >= TopLevel)) { return false; }
+
     FLDTimelineParameters TimelineParameters;
     TArray<FLDTimelineEvent> TimelineEvents;
     if (!TestTrue(TEXT("Create a timeline for the final field"),
@@ -2419,17 +2537,43 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
         && Mode->Timeline.Advance(Mode->Timeline.NextDueMs(), true, true, TimelineEvents, Error)))
     { AddError(Error); return false; }
 
-    const int64 BeforeFinalDeath = TotalXP();
-    const FLDCommittedDeath FinalDeath = ContenderDeath(13, {A1, A2});
+    const int64 KillerXPBeforeFinal = XP(Killer);
+    const int64 A1XPBeforeFinal = XP(A1);
+    const int64 A2XPBeforeFinal = XP(A2);
+    const bool bA1Top = Development->FindBuild(A1)->Level >= TopLevel;
+    const bool bA2Top = Development->FindBuild(A2)->Level >= TopLevel;
+    const FLDCommittedDeath FinalDeath = ContenderDeath(16, {A1, A2});
+    const int64 KillerPointsBeforeFinal = Development->FindBuild(Killer)->AwardedPoints;
+    const int64 A1PointsBeforeFinal = Development->FindBuild(A1)->AwardedPoints;
+    const int64 A2PointsBeforeFinal = Development->FindBuild(A2)->AwardedPoints;
+    uint8 KillsBeforeFinal[4];
+    FMemory::Memcpy(KillsBeforeFinal, Development->FindProgression(Killer)->PvPKillsInSegment, sizeof(KillsBeforeFinal));
+    if (!TestTrue(TEXT("The approved final kill pays attribute points"), Tuning.ShowdownKillPoints > 0)) { return false; }
     FLDRewardReceipt FinalReceipt;
     if (!Settle(FinalDeath, FinalReceipt)) { return false; }
-    TestTrue(TEXT("A final-field kill and its assists grant no growth"),
-        FinalReceipt.Outcome == ELDRewardOutcome::NoReward && FinalReceipt.Reason == ELDGrowthReason::PhaseClosed
-        && FinalReceipt.Recipient == Killer && TotalXP() == BeforeFinalDeath);
+    TestTrue(FString::Printf(TEXT("A final-field kill pays the top-level killer %lld attribute points and no XP"),
+        Tuning.ShowdownKillPoints),
+        FinalReceipt.Outcome == ELDRewardOutcome::Granted && FinalReceipt.Recipient == Killer && FinalReceipt.XPDelta == 0
+        && XP(Killer) == KillerXPBeforeFinal
+        && Development->FindBuild(Killer)->AwardedPoints == KillerPointsBeforeFinal + Tuning.ShowdownKillPoints);
+    const auto AssistPaid = [&](const FGuid& Who, bool bTop, int64 XPBefore, int64 PointsBefore)
+    {
+        const FLDRewardShareReceipt* Part = FinalReceipt.Assists.FindByPredicate(
+            [&](const FLDRewardShareReceipt& Each) { return Each.Recipient == Who; });
+        return Part && (bTop ? Part->XPDelta == 0 && XP(Who) == XPBefore
+                && Development->FindBuild(Who)->AwardedPoints == PointsBefore + Tuning.AssistPoints
+            : Part->XPDelta > 0 && XP(Who) == XPBefore + Part->XPDelta);
+    };
+    TestTrue(TEXT("Each final-field assister takes its XP share below the top level, REWARD.AssistPoints at it"),
+        FinalReceipt.Assists.Num() == 2 && AssistPaid(A1, bA1Top, A1XPBeforeFinal, A1PointsBeforeFinal)
+        && AssistPaid(A2, bA2Top, A2XPBeforeFinal, A2PointsBeforeFinal));
+    const int64 BeforeFinalDeath = TotalXP();
+    TestTrue(TEXT("The final kill never counts toward the field's per-segment kill points"),
+        FMemory::Memcmp(KillsBeforeFinal, Development->FindProgression(Killer)->PvPKillsInSegment, sizeof(KillsBeforeFinal)) == 0);
     if (!Settle(FinalDeath, Replay)) { return false; }
-    TestTrue(TEXT("A final-field death replay preserves its no-reward receipt"),
-        Replay.Outcome == ELDRewardOutcome::NoReward && Replay.Reason == ELDGrowthReason::PhaseClosed
-        && TotalXP() == BeforeFinalDeath);
+    TestTrue(TEXT("A final-field death replay returns its receipt and pays the points only once"),
+        Replay.Outcome == ELDRewardOutcome::Granted && Replay.Recipient == Killer && TotalXP() == BeforeFinalDeath
+        && Development->FindBuild(Killer)->AwardedPoints == KillerPointsBeforeFinal + Tuning.ShowdownKillPoints);
     ELDRewardOutcome FieldOutcome = ELDRewardOutcome::Granted;
     ELDGrowthReason FieldReason = ELDGrowthReason::None;
     FLDRewardReceipt FieldReceipt;
@@ -2582,7 +2726,7 @@ bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
 
     // A plain card fits: the preview lists the skill's cost once it is on, and the AI takes it.
     const FLDDemoCardDefinition* Plain = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row)
-        { return Fits(Row) && Row.ExclusiveKey.IsNone() && !Lacks(Row); });
+        { return Fits(Row) && !Lacks(Row); });
     if (TestNotNull(TEXT("A plain build card fits Q"), Plain))
     {
         LDProgression::FInstallCheck Check;
@@ -2591,15 +2735,15 @@ bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("and the check says it fits, with its composed cost"), Check.Fit == LDProgression::EInstallFit::Fits && Check.CostP2 > 0);
         const LDHUD::FCraftPreview Preview = LDHUD::CraftPreview(FName(*Plain->Id), View(Start), &Content, LDHUD::FCardStats(), LDHUD::FSlotKeys());
         const LDHUD::FCraftSlotPreview* Row = QRow(Preview);
-        bGood &= TestTrue(TEXT("The preview shows Q's cost after the install"), Row && Row->Fit == LDHUD::ECraftFit::Fits && !Row->After.IsEmpty()
-            && Row->Line().Contains(Row->After));
+        bGood &= TestTrue(TEXT("The preview knows Q's cost after the install; its line shows only what changes"), Row && Row->Fit == LDHUD::ECraftFit::Fits
+            && !Row->After.IsEmpty() && !Row->Line().Contains(Row->After) && !Row->Line().Contains(TEXT("装上后")));
         FLDCardTarget AIHost;
         double Gain = 0;
         bGood &= TestTrue(TEXT("The AI may put it on Q"), LDOpponentPolicy::BuildCardGain(Self, *Catalog, Plain->Id, AIHost, Gain) && AIHost.Active == Q->Id);
     }
 
     // A card whose required host terms the skill lacks: refused with the missing terms, by the server, the HUD and the AI.
-    const FLDDemoCardDefinition* Needy = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row) { return Fits(Row) && Row.ExclusiveKey.IsNone() && Lacks(Row); });
+    const FLDDemoCardDefinition* Needy = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row) { return Fits(Row) && Lacks(Row); });
     if (TestNotNull(TEXT("A build card requires a term Q's blank lacks"), Needy))
     {
         LDProgression::FInstallCheck Check;
@@ -2616,35 +2760,31 @@ bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
         bGood &= TestFalse(TEXT("The AI does not put it on Q"), LDOpponentPolicy::BuildCardGain(Self, *Catalog, Needy->Id, AIHost, Gain));
     }
 
-    // Two cards of one exclusive key: the second is refused, naming the first.
-    const FLDDemoCardDefinition* First = nullptr;
-    const FLDDemoCardDefinition* Second = nullptr;
-    for (const FLDDemoCardDefinition& Row : Content.Cards)
-    {
-        if (!Fits(Row) || Row.ExclusiveKey.IsNone() || Lacks(Row)) { continue; }
-        const FLDDemoCardDefinition* Pair = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Other)
-            { return &Other != &Row && Fits(Other) && Other.ExclusiveKey == Row.ExclusiveKey && !Lacks(Other); });
-        if (Pair) { First = &Row; Second = Pair; break; }
-    }
-    if (TestTrue(TEXT("Two build cards share an exclusive key"), First && Second))
+    // Product decision 2026-12: cards that once shared a single-copy key stack (血契 beside 梭哈, a second copy of either): each
+    // installs on the server, and the HUD preview says it fits.
+    const auto CardOf = [&Content](const TCHAR* Id) { return Content.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); };
+    const FLDDemoCardDefinition* First = CardOf(TEXT("build_blood_pact"));
+    const FLDDemoCardDefinition* Second = CardOf(TEXT("build_all_in"));
+    if (TestTrue(TEXT("血契 and 梭哈 fit Q"), First && Second && Fits(*First) && Fits(*Second) && !Lacks(*First)))
     {
         LDProgression::FInstallCheck Check;
-        FLDGrowthBuild WithFirst, After;
-        bGood &= GrowthTestReason(*this, TEXT("The first installs"), Try(Start, FName(*First->Id), Check, WithFirst), ELDGrowthReason::None);
-        bGood &= GrowthTestReason(*this, TEXT("The second is refused"), Try(WithFirst, FName(*Second->Id), Check, After), ELDGrowthReason::InvalidTarget);
-        bGood &= TestTrue(TEXT("as exclusive with the first"), Check.Fit == LDProgression::EInstallFit::Exclusive && Check.ExclusiveWith == FName(*First->Id));
+        FLDGrowthBuild WithFirst, WithBoth, After;
+        bGood &= GrowthTestReason(*this, TEXT("血契 installs"), Try(Start, FName(*First->Id), Check, WithFirst), ELDGrowthReason::None);
         const LDHUD::FCraftPreview Preview = LDHUD::CraftPreview(FName(*Second->Id), View(WithFirst), &Content, LDHUD::FCardStats(), LDHUD::FSlotKeys());
         const LDHUD::FCraftSlotPreview* Row = QRow(Preview);
-        bGood &= TestTrue(TEXT("The preview names the card already there"), Row && Row->Fit == LDHUD::ECraftFit::Exclusive
-            && Row->Reason.Contains(LDHUD::ContentName(&Content, First->Id)));
+        bGood &= TestTrue(TEXT("The preview says 梭哈 fits beside it"), Row && Row->Fit == LDHUD::ECraftFit::Fits);
+        bGood &= GrowthTestReason(*this, TEXT("梭哈 installs beside it"), Try(WithFirst, FName(*Second->Id), Check, WithBoth), ELDGrowthReason::None);
+        bGood &= GrowthTestReason(*this, TEXT("and a second 血契 too"), Try(WithBoth, FName(*First->Id), Check, After), ELDGrowthReason::None);
+        bGood &= TestTrue(TEXT("each check fits"), Check.Fit == LDProgression::EInstallFit::Fits);
     }
 
     // A skill winding up refuses the change (BuildChangeTouchesWindup): the player is told so, not an unknown reason.
     bGood &= TestFalse(TEXT("SkillWindingUp has its own line"), LDHUD::GrowthReasonText(ELDGrowthReason::SkillWindingUp).StartsWith(TEXT("未知原因")));
 
-    // Copies of a momentum-cost card stack until the skill costs more than a full bar: that copy is refused as uncastable.
+    // Product decision 2026-12: copies of a momentum-cost card stack past a full bar: the copy still installs, and the part of
+    // the cost past the bar becomes cooldown (the one formula, LDSkillCraft::OverBarMs).
     const FLDDemoCardDefinition* Costly = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row)
-        { return Fits(Row) && Row.ExclusiveKey.IsNone() && !Lacks(Row) && LDSkillCraft::MomentumCostP2(Row) > 0; });
+        { return Fits(Row) && !Lacks(Row) && LDSkillCraft::MomentumCostP2(Row) > 0; });
     if (TestNotNull(TEXT("A build card costs momentum"), Costly))
     {
         FLDGrowthBuild Stack = Start;
@@ -2655,11 +2795,16 @@ bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
             LDProgression::ReceiveCard(Content, Stack, FName(*Costly->Id), 0, Serial);
             Check = LDProgression::CheckInstall(Content, Stack, FName(*Costly->Id), OnQ, Serial);
             if (Check.Fit != LDProgression::EInstallFit::Fits && Check.Fit != LDProgression::EInstallFit::Full) { break; }
-            // Past the capacity too: only the cost decides here.
+            // Past the capacity too: only the cost matters here.
             Stack.FindCard(Serial)->Target = OnQ;
+            if (Check.CostP2 > Content.Parameters.Momentum.MaxP2) { break; }
         }
-        bGood &= TestTrue(TEXT("A copy past the bar is uncastable"), Check.Fit == LDProgression::EInstallFit::Uncastable
-            && Check.CostP2 > Content.Parameters.Momentum.MaxP2 && Check.Reason == ELDGrowthReason::InvalidTarget);
+        bGood &= TestTrue(TEXT("A copy past the bar still installs"), (Check.Fit == LDProgression::EInstallFit::Fits
+            || Check.Fit == LDProgression::EInstallFit::Full) && Check.CostP2 > Content.Parameters.Momentum.MaxP2);
+        bGood &= TestTrue(TEXT("and its excess becomes cooldown"),
+            LDSkillCraft::OverBarMs(Check.CostP2, Content.Parameters.Momentum.MaxP2, Content.Parameters.Milestone)
+                == LDMilestones::InstallmentMs(Content.Parameters.Milestone, Check.CostP2 - Content.Parameters.Momentum.MaxP2)
+            && LDSkillCraft::OverBarMs(Check.CostP2, Content.Parameters.Momentum.MaxP2, Content.Parameters.Milestone) > 0);
     }
     {
         // An installed card moves to another skill in one commit; naming its own place again, or a move with a replacement, is refused.
@@ -3348,44 +3493,15 @@ bool FLDGrowthRestOffersTest::RunTest(const FString& Parameters)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!GrowthTestReadFixture(*this, Catalog)) { return false; }
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
-    if (!TestNotNull(TEXT("Isolated rest world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
-    auto* Mode = World->SpawnActor<ALDGameMode>();
-    auto* GameState = World->SpawnActor<ALDGameState>();
-    auto* Driver = World->SpawnActor<ALDCombatDirector>();
-    auto* Growth = World->SpawnActor<ALDGrowthDirector>();
-    auto* Development = World->SpawnActor<ALDDevelopmentDirector>();
-    if (!Mode || !GameState || !Driver || !Growth || !Development) { AddError(TEXT("Fixture actors failed to spawn")); return false; }
-    Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
-    Mode->GameState = GameState;
-    World->CopyGameState(Mode, GameState);
-    Mode->MatchContext = {6, FGuid::NewGuid()};
-    Mode->MatchPhase = ELDMatchPhase::Development;
-    Mode->Combat = Driver;
-    Mode->Growth = Growth;
-    Mode->Development = Development;
-    Mode->DemoContent = Catalog;
-    Mode->AuthorityStep = {Mode->MatchContext, 1, 0, 0};
     const FGuid A(0xB7, 0, 0, 0x10), B(0xB7, 0, 0, 0x20);
     const TArray<FGuid> Roster = {A, B};
-    for (const FGuid& Id : Roster)
-    {
-        auto& Life = Mode->Lives.Add(Id);
-        Life.Kind = ELDVictimKind::Contender;
-        Life.Phase = ELDLifePhase::Unspawned;
-        Life.Life = 1;
-        Life.Revision = 2;
-    }
     FString Error;
-    Growth->Match = Mode->MatchContext;
-    Growth->Roster = Roster;
-    Growth->Content = Catalog;
-    if (!TestTrue(TEXT("Growth opens for the roster"), Development->BeginMatch(Mode->MatchContext, Roster, Catalog, Error)))
-    { AddError(Error); return false; }
+    FLDGrowthTestAuthority Auth;
+    if (!Auth.Open(*this, TEXT("Isolated rest world"), 6, Catalog, Roster, Error)) { return false; }
+    UWorld* World = Auth.Fixture.World;
+    ALDGameMode* Mode = Auth.Mode;
+    ALDCombatDirector* Driver = Auth.Driver;
+    ALDDevelopmentDirector* Development = Auth.Development;
     World->Tick(LEVELTICK_TimeOnly, .025f);
     const FLDProgressionState Before = *Development->FindProgression(A);
     const bool Ran = Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, 1) == ELDCommitReject::None
@@ -3403,6 +3519,22 @@ bool FLDGrowthRestOffersTest::RunTest(const FString& Parameters)
         && Sources.Contains(ELDCardOfferSource::Rest) && Sources.Contains(ELDCardOfferSource::RestMechanism)
         && After.Revision > Before.Revision && Development->FindProgression(B)->CardOffersEarned == Before.CardOffersEarned + RestOffers);
     return true;
+}
+
+// Playtest 0.17.0: 20+ single-point refunds. A Shift press on a stat's add or take-back moves up to five points, never past
+// what it may move (the free points to add, the allocated ones to refund, the staged ones to undo); a plain press moves one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDStatShiftStepTest, "Lockdown.Rules.Growth.StatShiftStep",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDStatShiftStepTest::RunTest(const FString& Parameters)
+{
+    bool bGood = true;
+    bGood &= TestEqual(TEXT("A plain press moves one point"), LDStatSteps::ModifierStep(false, 12), 1);
+    bGood &= TestEqual(TEXT("Shift moves five"), LDStatSteps::ModifierStep(true, 12), 5);
+    bGood &= TestEqual(TEXT("Shift never moves past the points it may move"), LDStatSteps::ModifierStep(true, 3), 3);
+    bGood &= TestEqual(TEXT("Exactly five is five"), LDStatSteps::ModifierStep(true, LDStatSteps::ShiftBurst), LDStatSteps::ShiftBurst);
+    bGood &= TestTrue(TEXT("Nothing to move moves nothing"), LDStatSteps::ModifierStep(true, 0) == 0 && LDStatSteps::ModifierStep(false, 0) == 0
+        && LDStatSteps::ModifierStep(true, -2) == 0);
+    return bGood;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -42,15 +42,10 @@ namespace
         if (!C.bEliteVoid && C.Elite.IsSet() && !C.Elite.bDone) { return C.Elite.Camp.CampId; }
         for (const FLDCommissionSlot& Slot : C.Mid)
         {
-            if (!C.bMidVoid && Slot.IsSet() && !Slot.bDone) { return Slot.Camp.CampId; }
+            if (!C.bMidVoid && Slot.IsSet() && !Slot.bDone && !Slot.bVoid) { return Slot.Camp.CampId; }
         }
         return NAME_None;
     }
-}
-
-FName LDFieldCommissions::RewardEvent()
-{
-    return FName(TEXT("camp_commission"));
 }
 
 uint64 LDFieldCommissions::RewardSerial(uint8 Segment, uint8 Seat)
@@ -119,7 +114,8 @@ bool FLDFieldCommissionState::Assign(const FLDFieldMarkerSchedule& Schedule, uin
             Slot.Camp = HighPool[High];
             Excluded.Add(Slot.Camp.CampId);
         }
-        if (!C.Mid[0].IsSet() || !C.Mid[1].IsSet()) { C.bMidVoid = true; C.Mid[0] = C.Mid[1] = {}; }
+        // Phase 2D: one assigned High camp is already a route (either completes it).
+        if (!C.Mid[0].IsSet()) { C.bMidVoid = true; C.Mid[0] = C.Mid[1] = {}; }
         if (C.Elite.IsSet())
         {
             Out.Add({ELDCommissionEventKind::Assign, C.Contender, ELDCommissionRoute::Elite, C.Elite.Camp.CampId, FGuid(), TEXT(""),
@@ -130,7 +126,7 @@ bool FLDFieldCommissionState::Assign(const FLDFieldMarkerSchedule& Schedule, uin
             if (Slot.IsSet())
             {
                 Out.Add({ELDCommissionEventKind::Assign, C.Contender, ELDCommissionRoute::Mid, Slot.Camp.CampId, FGuid(), TEXT(""),
-                    0, 2, RewardXP(Segment, ELDCommissionRoute::Mid)});
+                    0, 1, RewardXP(Segment, ELDCommissionRoute::Mid)});
             }
         }
         if (C.bEliteVoid && C.bMidVoid)
@@ -174,21 +170,22 @@ bool FLDFieldCommissionState::OnClear(FName CampId, const FGuid& ClearOwner, int
         {
             for (FLDCommissionSlot& Slot : C.Mid)
             {
-                if (!Slot.IsSet() || Slot.bDone || Slot.Camp.CampId != CampId) { continue; }
+                if (!Slot.IsSet() || Slot.bDone || Slot.bVoid || Slot.Camp.CampId != CampId) { continue; }
                 bChanged = true;
                 if (bOwner)
                 {
+                    // Phase 2D 先清先结: either High camp completes the commission.
                     Slot.bDone = true;
-                    Out.Add({ELDCommissionEventKind::Progress, C.Contender, ELDCommissionRoute::Mid, CampId, ClearOwner, TEXT(""),
-                        C.MidDone(), 2});
-                    if (C.MidDone() == 2) { Done = ELDCommissionRoute::Mid; }
+                    Out.Add({ELDCommissionEventKind::Progress, C.Contender, ELDCommissionRoute::Mid, CampId, ClearOwner, TEXT(""), 1, 1});
+                    Done = ELDCommissionRoute::Mid;
                 }
                 else
                 {
-                    C.bMidVoid = true;
-                    C.MidVoidBy = ClearOwner;
-                    Out.Add({ELDCommissionEventKind::Lost, C.Contender, ELDCommissionRoute::Mid, CampId, ClearOwner, TEXT("stolen"),
-                        C.MidDone(), 2});
+                    Slot.bVoid = true;
+                    Slot.VoidBy = ClearOwner;
+                    Out.Add({ELDCommissionEventKind::Lost, C.Contender, ELDCommissionRoute::Mid, CampId, ClearOwner, TEXT("stolen"), 0, 1});
+                    // The High route ends only when no High camp of it still counts.
+                    if (!C.Mid[0].IsSet() || C.Mid[0].bVoid) { if (!C.Mid[1].IsSet() || C.Mid[1].bVoid) { C.bMidVoid = true; C.MidVoidBy = ClearOwner; } }
                 }
                 break;
             }
@@ -197,8 +194,8 @@ bool FLDFieldCommissionState::OnClear(FName CampId, const FGuid& ClearOwner, int
         {
             C.Phase = ELDCommissionPhase::Completed;
             C.Completed = Done;
-            Out.Add({ELDCommissionEventKind::Complete, C.Contender, Done, CampId, ClearOwner, TEXT(""), Done == ELDCommissionRoute::Mid ? 2 : 1,
-                Done == ELDCommissionRoute::Mid ? 2 : 1, RewardXP(Segment, Done), LDFieldCommissions::RewardSerial(Segment, C.Seat)});
+            Out.Add({ELDCommissionEventKind::Complete, C.Contender, Done, CampId, ClearOwner, TEXT(""), 1, 1, RewardXP(Segment, Done),
+                LDFieldCommissions::RewardSerial(Segment, C.Seat)});
         }
         else if (C.bEliteVoid && C.bMidVoid)
         {
@@ -217,7 +214,7 @@ bool FLDFieldCommissionState::EndSegment(TArray<FLDCommissionEvent>& Out)
         if (C.Phase != ELDCommissionPhase::Open) { continue; }
         C.Phase = ELDCommissionPhase::Expired;
         Out.Add({ELDCommissionEventKind::Expire, C.Contender, ELDCommissionRoute::None, FirstOpenCamp(C), FGuid(), TEXT("segment_end"),
-            C.MidDone(), 2});
+            C.MidDone(), 1});
         bAny = true;
     }
     return bAny;
@@ -253,7 +250,7 @@ void FLDFieldCommissionState::View(const FGuid& Contender, FLDCommissionView& Ou
     if (C->Elite.IsSet()) { Add(C->Elite, true, C->bEliteVoid, C->EliteVoidBy); }
     for (const FLDCommissionSlot& Slot : C->Mid)
     {
-        if (Slot.IsSet()) { Add(Slot, false, C->bMidVoid, C->MidVoidBy); }
+        if (Slot.IsSet()) { Add(Slot, false, C->bMidVoid || Slot.bVoid, Slot.bVoid ? Slot.VoidBy : C->MidVoidBy); }
     }
 }
 

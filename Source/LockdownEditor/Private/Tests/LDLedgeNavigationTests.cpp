@@ -225,8 +225,20 @@ bool FLDReachableFieldResources::RunTest(const FString& Parameters)
     TestFalse(TEXT("The flat platform cannot receive an airdrop"), Sampler.Resolve(FVector2D(Top), Ground, 200.));
     if (!TestTrue(TEXT("Other reachable lockers still supply the draw"),
         LDFieldEcology::ResolveLockerPoints(*Registry, *Content, Points, Error))) { AddInfo(Error); return false; }
-    TestFalse(TEXT("The isolated locker is excluded before drawing"),
-        Points.ContainsByPredicate([&](const LDFieldPacing::FPoint& Point) { return Point.Id == IsolatedId; }));
+    // 3B (product decision 2026-12): an anchor with no complete route (a rooftop) is not drawn where it was authored; it
+    // stands on the nearest reachable flat street foot instead (LD_LOCKER_POINT_RELOCATED), or is skipped.
+    const auto Reachable = [&](const LDFieldPacing::FPoint& Point, FLDLegalGround& OutGround)
+    {
+        const FLDMapBinding* Binding = Registry->Resolve(Point.Id, Registry->Generation);
+        if (!Binding) { return false; }
+        FString Reason;
+        return FVector2D::Distance(FVector2D(Binding->Position), FVector2D(Point.PositionCm)) <= 1.
+            ? Sampler.ResolveAnchor(*Binding, OutGround, Reason)
+            : Sampler.Resolve(FVector2D(Point.PositionCm), OutGround, LDFieldEcology::LockerRelocateFlatCm);
+    };
+    const LDFieldPacing::FPoint* Isolated = Points.FindByPredicate([&](const LDFieldPacing::FPoint& Point) { return Point.Id == IsolatedId; });
+    TestTrue(TEXT("The isolated locker is never drawn on its unreachable platform"), !Isolated || (Isolated->PositionCm.Z < Top.Z - 500.
+        && Reachable(*Isolated, Ground)));
 
     FLDLockerState Draw;
     if (!TestTrue(TEXT("Stock lockers using the filtered pool"), Draw.Begin(Content->Get().Parameters, Points, 445, Error)))
@@ -236,7 +248,7 @@ bool FLDReachableFieldResources::RunTest(const FString& Parameters)
         const auto& Locker = Draw.Lockers[Index];
         const auto* Binding = Registry->Resolve(Locker.Point.Id, Registry->Generation);
         if (!TestNotNull(TEXT("Stocked locker keeps its authored binding"), Binding)
-            || !TestTrue(TEXT("A player has a complete route to the stocked locker"), Sampler.ResolveAnchor(*Binding, Ground, Error)))
+            || !TestTrue(TEXT("A player has a complete route to the stocked locker"), Reachable(Locker.Point, Ground)))
         { AddInfo(Error); return false; }
         const FGuid Player = FGuid::NewGuid();
         const LDFieldPacing::FPresence Presence{Player, Ground.SurfaceCm};
@@ -249,11 +261,21 @@ bool FLDReachableFieldResources::RunTest(const FString& Parameters)
     }
 
     for (auto* Locker : Lockers) { Locker->SetActorLocation(Top); }
-    if (!TestTrue(TEXT("All relocated lockers still have local floor support"), Registry->Rebuild(Error)))
+    if (!TestTrue(TEXT("All relocated lockers still have local floor support"), Registry->Rebuild(Error))
+        || !TestTrue(TEXT("Reinitialize the field sampler on the rebuilt revision"), Sampler.Initialize(*Registry, *Content, Error)))
     { AddInfo(Error); return false; }
-    TestFalse(TEXT("An entirely unreachable locker pool fails explicitly"),
-        LDFieldEcology::ResolveLockerPoints(*Registry, *Content, Points, Error));
-    TestTrue(TEXT("Failure reports the shortage and returns no partial candidates"),
-        Error.Contains(TEXT("only 0 have a complete route")) && Points.IsEmpty());
+    if (!TestTrue(TEXT("An entirely rooftop locker pool still stocks from relocated street feet"),
+        LDFieldEcology::ResolveLockerPoints(*Registry, *Content, Points, Error))) { AddInfo(Error); return false; }
+    for (int32 Index = 0; Index < Points.Num(); ++Index)
+    {
+        const LDFieldPacing::FPoint& Point = Points[Index];
+        TestTrue(FString::Printf(TEXT("Relocated %s leaves the platform for reachable ground"), *Point.Id.ToString()),
+            Point.PositionCm.Z < Top.Z - 500. && Reachable(Point, Ground));
+        for (int32 Other = Index + 1; Other < Points.Num(); ++Other)
+        {
+            TestTrue(TEXT("Relocated lockers keep their spacing"),
+                FVector2D::Distance(FVector2D(Point.PositionCm), FVector2D(Points[Other].PositionCm)) >= LDFieldEcology::LockerRelocateSpacingCm);
+        }
+    }
     return !HasAnyErrors();
 }

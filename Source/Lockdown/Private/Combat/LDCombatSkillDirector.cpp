@@ -128,9 +128,38 @@ bool ALDCombatDirector::IsAggressiveEntry(const FLDCombatBodyRef& Ref, ELDCombat
     return !Phases.IsEmpty();
 }
 
+void FLDRunUpHistory::Record(const FLDNativeMotionBatch& Batch, int64 WindowMs)
+{
+    const double Cutoff=Batch.Step.EndServerSeconds-double(WindowMs)/1000.;
+    int32 Old=0;
+    while (Old<Steps.Num() && Steps[Old].End<=Cutoff) { ++Old; }
+    if (Old) { Steps.RemoveAt(0,Old,EAllowShrinking::No); }
+    for (const auto& Move : Batch.Records)
+    {
+        if (Move.bActiveWalk && Move.Kind==ELDNativeMotionRecordKind::Movement && !Move.RootMotion
+            && Move.EndServerSeconds>Move.StartServerSeconds && Move.EndServerSeconds>Cutoff)
+        { Steps.Add({Move.StartServerSeconds,Move.EndServerSeconds,FVector2D(Move.ToFootCm-Move.FromFootCm)}); }
+    }
+}
+
+double FLDRunUpHistory::NetCm(double NowSeconds, int64 WindowMs) const
+{
+    const double Cutoff=NowSeconds-double(WindowMs)/1000.;
+    FVector2D Net=FVector2D::ZeroVector;
+    for (const auto& Step : Steps)
+    {
+        if (Step.End<=Cutoff) { continue; }
+        // Clip the oldest segment, not the whole frame, when the window starts partway through a walk.
+        Net+=Step.Delta*((Step.End-FMath::Max(Step.Start,Cutoff))/(Step.End-Step.Start));
+    }
+    return Net.Size();
+}
+
 void ALDCombatDirector::CaptureSkillMotion(TSharedPtr<const FLDNativeMotionBatch> Batch)
 {
-    const auto* Body=FindBody(Batch->Body);
+    auto* Body=FindBody(Batch->Body);
+    if (Body && !Body->bPendingDeath && Body->BuildProjection.RunUpWindowMs>0)
+    { Body->RunUp.Record(*Batch,Body->BuildProjection.RunUpWindowMs); }
     ContactMotion.Add({MoveTemp(Batch), Body ? Body->DashContact : nullptr});
 }
 
@@ -172,6 +201,10 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     // projectile_fan on a ground release: three landings (GroundFanSpots).
     const FLDDemoEffectDefinition* GroundFan=Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery
         ? Op(Values, ELDDemoEffectOp::ProjectileFan) : nullptr;
+    // P1-C: the impact and every creation land with the radii their preview and their public look showed (越杀越大 included):
+    // the impact's own, a trap's trigger and blast and a bag's or wall's size grow by the same GrowScale (a wall still held
+    // to its cap, GrownBagOf).
+    const FLDReleaseGeometry Geometry=ReleaseGeometryOf(Body, Terms);
     // N4: the bag stands at the target point.
     if (Bag)
     {
@@ -181,7 +214,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         // flight's bag steps past its impact so the impact still lands.
         FVector Along=Payload.CastLedger.IsValid() ? Payload.CastLedger->LineAlong : FVector::ZeroVector;
         const bool bDragged=!Along.IsNearlyZero();
-        if (Impact && bLandingDelivery) { Centre+=Aim*Cm(Impact->RadiusCm); }
+        if (Impact && bLandingDelivery) { Centre+=Aim*Geometry.ImpactCm; }
         if (!bDragged)
         {
             const FVector Throw=(Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery) || bLocked
@@ -200,7 +233,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         for (int32 SpotIndex=0; SpotIndex < Spots.Num(); ++SpotIndex)
         {
             // PlaceBag appends the new bag (after dropping the oldest at the cap) or fails.
-            if (!PlaceBag(Body, Payload, *Bag, Spots[SpotIndex], NowMs, Error, false, Along.RotateAngleAxis(Yaws[SpotIndex], FVector::UpVector)))
+            if (!PlaceBag(Body, Payload, *Bag, Spots[SpotIndex], NowMs, Error, false, Along.RotateAngleAxis(Yaws[SpotIndex], FVector::UpVector),
+                Geometry.GrowScale, Terms.WallLengthCap))
             { return false; }
             // wall_bounce: its slides turn off walls, and it turns the knocked bodies and flights that strike it.
             if (Bounce)
@@ -233,12 +267,14 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
                 Ground.CentreCm=Action.Landing->CentreCm;
                 Ground.ObservedKey=Action.Landing->ObservedKey;
             }
-            // A trap keeps its own observed key (a crafted release may leave a zone under the same effect id), as does each
-            // fanned landing.
-            else if (bAsTrap || SpotIndex > 0) { Ground.ObservedKey=FGuid::NewGuid(); }
-            Ground.RadiusCm=Cm(Shape.RadiusCm);
-            Ground.InnerRadiusCm=Cm(Shape.DistanceCm);
-            Ground.OuterRatioBp=bAsTrap ? Shape.SecondaryRatioBp : Shape.RatioBp;
+            // Every other ground effect keeps its own observed key: a crafted release may leave a zone, a tape or a trap under
+            // the same effect id, and a 再来一遍 repeat lays its impact without the first release's previewed landing.
+            else { Ground.ObservedKey=FGuid::NewGuid(); }
+            // An impact strikes its whole radius alike; a trap's blast is its damage_ratio of the skill payload. A trap's trigger
+            // and blast grow with 越杀越大 as the impact does.
+            Ground.RadiusCm=bAsTrap ? Cm(Shape.RadiusCm)*Geometry.GrowScale : Geometry.ImpactCm;
+            Ground.InnerRadiusCm=bAsTrap ? Cm(Shape.DistanceCm)*Geometry.GrowScale : Geometry.ImpactInnerCm;
+            Ground.OuterRatioBp=bAsTrap ? Shape.SecondaryRatioBp : 10000;
             Ground.bTrap=bAsTrap;
             Ground.Origin=bAsTrap ? ELDCombatGroundOrigin::Trap : ELDCombatGroundOrigin::Impact;
             if (bAsTrap)
@@ -268,6 +304,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             }
             else if (!LDMatchLifecycle::AddDurationMs(NowMs, Shape.DelayMs, Ground.ReadyAtMs, Error)
                 || !LDMatchLifecycle::AddDurationMs(Ground.ReadyAtMs, Shape.DurationMs, Ground.ExpiresAtMs, Error)) { return false; }
+            NoteBlinkAnchor(Ground.Payload.SourceEntity,Ground.Payload.EffectId,Ground.ReadyAtMs);
             GroundEffects.Add(MoveTemp(Ground));
             bHandled=Target.Mode==ELDDemoTargetMode::GroundPoint;
         }
@@ -283,7 +320,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         const FVector Throw=FVector(Point.X-SelfFoot.X, Point.Y-SelfFoot.Y, 0.).GetSafeNormal2D();
         const FVector Facing=Throw.IsNearlyZero() || bSelf ? Aim : Throw;
         const FVector Side(-Facing.Y, Facing.X, 0.);
-        const double Spacing=2.*Cm(Trap->DistanceCm);
+        const double Spacing=2.*Cm(Trap->DistanceCm)*Geometry.GrowScale;
         TArray<FVector> Laid;
         for (const FVector& Spot : GroundSpots)
         {
@@ -363,19 +400,16 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
             auto Hit=Fired.Payload;
             Hit.HitId=FGuid::NewGuid();
             Hit.Target=Ref;
-            if (!Fired.bTrap && FVector::Dist2D(Fired.CentreCm, FootOf(*Target)) > Fired.InnerRadiusCm)
-            {
-                Hit.DeliveryScaleBp=Hit.DeliveryScaleBp/10000*Fired.OuterRatioBp+Hit.DeliveryScaleBp%10000*Fired.OuterRatioBp/10000;
-                Hit.RootDurationMs=0;
-            }
+            // 手感火热 (Phase 2E) reads where the body stood in the blast.
+            Hit.AreaCentreCm=Fired.CentreCm;
+            Hit.AreaRadiusCm=Fired.RadiusCm;
             // A blast pushes away from its own point; a centre pull (an anchored pull) gathers toward it.
             if (Hit.KnockbackCm > 0 && (!Hit.bKnockbackPull || Hit.bKnockbackFromAnchor))
             { Hit.bKnockbackFromAnchor=true; Hit.KnockbackAnchorCm=Fired.CentreCm; }
             PendingHits.Add(MoveTemp(Hit));
         }
         if (!HitBagsInCircle(Fired.CentreCm, Fired.RadiusCm, Fired.Payload, NowMs, Error, &Index)) { return false; }
-        LDPropHits::Circle(*GetWorld(), Fired.CentreCm, Fired.RadiusCm, Fired.Payload,
-            Fired.InnerRadiusCm, Fired.bTrap || Fired.OuterRatioBp>0);
+        LDPropHits::Circle(*GetWorld(), Fired.CentreCm, Fired.RadiusCm, Fired.Payload);
         if (Fired.bTrap)
         {
             BurstCreation(Fired.ObservedKey.IsValid() ? Fired.ObservedKey : Fired.Payload.EffectId, Fired.Payload, Fired.CentreCm,
@@ -413,7 +447,7 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
                     || Step.EndServerSeconds*1000. < Dash.StartMs || Step.StartServerSeconds*1000. > Dash.EndMs) { continue; }
                 double Fraction=1.;
                 if (auto* Prop=ALDBreakableProp::FirstOnSegment(*GetWorld(),Step.FromFootCm,Step.ToFootCm,SourceRadius,Fraction))
-                { Prop->AcceptDamage(Dash.EffectId); }
+                { Prop->AcceptDamage(Dash.EffectId, Dash.NativeHit->DemolishBp>0, Dash.NativeHit->CreditOwner); }
             }
         }
         for (const auto& TargetFrame : ContactMotion)
@@ -592,7 +626,7 @@ bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashCon
         {
             if (TargetKind==ELDVictimKind::Contender)
             {
-                Track->ReadyAtMs=NowMs;
+                Track->RefreshReadyAt(NowMs);
                 // Only the D dash gets its momentum back; a skill's dash gets its cooldown back and nothing else.
                 if (Dash.Source.Kind==ELDCombatSourceKind::Innate && Dash.PaidMomentumP2>0)
                 {
@@ -601,7 +635,7 @@ bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashCon
             }
             else
             {
-                Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Track->LastDurationMs/2);
+                Track->CutReadyAt(NowMs,Track->LastDurationMs/2);
             }
             MarkViewChanged(Body.Victim.EntityId);
             LedgerCardTriggered(Body, FName(TEXT("card_bump_reset")));

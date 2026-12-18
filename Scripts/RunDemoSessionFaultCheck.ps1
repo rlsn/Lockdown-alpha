@@ -24,7 +24,8 @@ $departureNotices = @('The HUD shows one reconnectable interruption for the depa
 $required = @{
     'Leave/Host' = @($connection, 'Every provider is wired: the ready room may start normally', 'The match continues for the remaining contenders after a leave',
         'Leaving publishes no death notice', 'A Host-ended match records no winner', 'The result keeps the leaver as left, not dead',
-        'Leaving credits no kill and marks no one else as left') + $departureNotices
+        'Leaving credits no kill and marks no one else as left',
+        'A disconnected contender is parked untargetable after its settlement window') + $departureNotices
     'Leave/Client1' = @($connection, 'A Host-ended match records no winner', 'The result keeps the leaver as left, not dead',
         'Leaving credits no kill and marks no one else as left') + $departureNotices
     'Leave/Client2Lobby' = @($connection, 'The Lobby leave action is labelled; its prompt names the destination',
@@ -46,13 +47,13 @@ $required = @{
     'Refuse/Client1' = @($connection)
     'Refuse/Client2' = @($connection)
     'Refuse/Joiner' = @('The frontend offers the name, address, port and Join controls', 'A version mismatch is refused with its own reason',
-        'A full room is refused with its own reason', 'A started match is refused with its own reason', 'A refused join stays on the frontend',
+        'A full room is refused with its own reason', 'A started match still refuses an incompatible version', 'A refused join stays on the frontend',
         'The Join control is usable again after a refusal')
-    'Race/Host' = @($connection, 'Every provider is wired: the ready room may start normally', 'Refused joins never enter the room or its running match')
+    'Race/Host' = @($connection, 'Every provider is wired: the ready room may start normally', 'A late join waits on the bench without a seat in the running match')
     'Race/Client1' = @($connection)
     'Race/Joiner' = @('The frontend offers the name, address, port and Join controls',
-        'A join that loses the race to the match start is refused with its own reason', 'A refused join stays on the frontend',
-        'The Join control is usable again after a refusal')
+        'A join that loses the race to the match start waits on the bench without a body or a seat',
+        'The bench follows one public focus''s legal view')
     'HostLeave/HostMatch' = @($connection, 'The Host is exempt from Ready and starts once guests are ready',
         'Every provider is wired: the ready room may start normally',
         'The Host holds a live match with its owning client before it leaves', 'The in-match menu has no separate end-match action',
@@ -210,8 +211,9 @@ try {
     }
 
     # Phase 4: a live Host refuses real Join presses, each with its own coded reason: another product version, a full
-    # room of three humans and five AI (all eight seats), then a started match. The joiner announces another version, so any attempt that passed the
-    # room checks would still be refused, never admitted.
+    # room of three humans and five AI (all eight seats), then a started match (P4-B: its bench would take a late friend, but
+    # never past the version check). The joiner announces another version, so any attempt that passed the room checks would
+    # still be refused, never admitted.
     $directory = Join-Path $launch.ProbeOutput 'Refuse'
     New-Item -ItemType Directory -Path $directory | Out-Null
     $port = New-LoopbackPort
@@ -239,8 +241,8 @@ try {
     Assert-FaultLogs 'Refuse' @('Joiner')
 
     if (-not $RefuseOnly) {
-    # Phase 5: a real Join passes PreLogin, then the Host starts while that client loads the room. The final admission
-    # check refuses it, and the client shows the started-match reason rather than a lost session.
+    # Phase 5: a real Join passes PreLogin, then the Host starts while that client loads the room. P4-B: the final admission
+    # check seats it on the bench (bodiless, following one public focus) instead of refusing it.
     $directory = Join-Path $launch.ProbeOutput 'Race'
     New-Item -ItemType Directory -Path $directory | Out-Null
     $port = New-LoopbackPort
@@ -253,8 +255,8 @@ try {
     $null = Read-FaultReport 'Race' 'Client1'
     $raceReport = Read-FaultReport 'Race' 'Joiner'
     if (-not $raceHostReport.summary.started_while_join_loads) { throw "The Race Host did not start while the join was loading the room: $output" }
-    if (-not (Select-String -LiteralPath (Join-Path $output 'Race-Host.log') -Pattern 'LD_DEMO_ADMISSION_REJECTED MatchAlreadyStarted:' -SimpleMatch -Quiet)) {
-        throw "The Race refusal did not come from the Host's final admission check: $output"
+    if (-not (Select-String -LiteralPath (Join-Path $output 'Race-Host.log') -Pattern 'LD_DEMO_BENCH_ADMITTED' -SimpleMatch -Quiet)) {
+        throw "The Race join was not seated on the bench by the Host's final admission check: $output"
     }
     Set-Content -LiteralPath (Join-Path $directory 'FinishClients') -Value 'Disconnect owning clients'
     Stop-Role $raceFiller 'Race filling client'
@@ -322,7 +324,7 @@ try {
     Write-Host ("DEV-only session faults passed on the ${kind}: mid-match menu leave (match continued, no death notice, Host-ended result marks the leaver left with no kill credited); " +
         "Host killed mid-match -> client menu shows '$($orphanReport.summary.notice)'; failed joins -> '$($joinReport.summary.closed_port_notice)' and '$($joinReport.summary.unresolvable_host_notice)'; " +
         "refused joins -> '$($refuseReport.summary.version_mismatch_notice)', '$($refuseReport.summary.room_full_notice)' and '$($refuseReport.summary.match_started_notice)'; " +
-        "a join that lost the race to the start -> '$($raceReport.summary.race_notice)'; " +
+        "a join that lost the race to the start -> bench '$($raceReport.summary.race_notice)'; Leave parked the disconnected body at $($leaveHostReport.summary.parked_at_ms) ms; " +
         "Host left through its menu -> client menu shows '$($hostLeftReport.summary.notice)'; " +
         "Host quit with its client connected -> no authority fault, client menu shows '$($hostQuitReport.summary.notice)'. " +
         "All on one machine's loopback: not LAN or public internet. Evidence: $output")

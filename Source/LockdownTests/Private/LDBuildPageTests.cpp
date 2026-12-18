@@ -6,20 +6,19 @@
 #include "UI/LDComponentStorage.h"
 #include "UI/LDTerms.h"
 #include "UI/LDWorkshop.h"
+#include "UI/LDControlSettings.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentDefinitions.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 #include "Input/HittestGrid.h"
 #include "Layout/ArrangedChildren.h"
 #include "Layout/WidgetPath.h"
 #include "Widgets/SWindow.h"
-#include "Internationalization/StringTableCore.h"
-#include "Internationalization/StringTableRegistry.h"
 #include "LDTestApprovedDisplay.h"
 #include "LDTestApprovedFixture.h"
 #include "Misc/AutomationTest.h"
@@ -27,33 +26,10 @@
 
 namespace
 {
-// The approved display names, registered for the faces when this editor session has none (like the HUD tests).
-bool PageRegisterNames(FAutomationTestBase& Test,const FLDDemoContentDefinitions& Content,FName& OutTable)
+// UWorld::CreateWorld's own default values for a game world.
+UWorld::InitializationValues PageGameWorld()
 {
-    OutTable=NAME_None;
-    TMap<FString,FString> Names;
-    if(!LDTestApprovedDisplay::Names(Test,Names)||Content.Display.IsEmpty()){return false;}
-    const FName Namespace(*Content.Display[0].Namespace);
-    if(FStringTableRegistry::Get().FindStringTable(Namespace).IsValid()){return true;}
-    OutTable=Namespace;
-    FStringTableRef Table=FStringTable::NewStringTable();Table->SetNamespace(OutTable.ToString());
-    for(const FLDDemoDisplayDefinition& Row:Content.Display)
-    {
-        const FString* Name=Names.Find(Row.Id);
-        if(!Name||Row.Namespace!=OutTable.ToString()){continue;}
-        const auto Put=[&](const FString& Key,const FString& Value)
-        {
-            if(Key.IsEmpty()){return;}
-#if WITH_EDITORONLY_DATA
-            Table->SetSourceString(FTextKey(*Key),Value,FString());
-#else
-            Table->SetSourceString(FTextKey(*Key),Value);
-#endif
-        };
-        Put(Row.NameKey,*Name);Put(Row.DescriptionKey,Row.DescriptionText);
-    }
-    FStringTableRegistry::Get().RegisterStringTable(OutTable,Table);
-    return true;
+    return UWorld::InitializationValues().ShouldSimulatePhysics(false).EnableTraceCollision(true).CreateNavigation(false).CreateAISystem(false);
 }
 // A level-8 own view over the approved catalog in a rest: Q and W crafted (their default deliveries), E not open yet, body
 // cards installed (one twice), a build card on Q, two cards in the library, four banked card batches (the head and three
@@ -134,6 +110,70 @@ bool PageSitOnTier1(FLDProgressionView& View,const FLDDemoContentDefinitions& Co
 }
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildPinRingTargetTest,"Lockdown.Rules.BuildPinRingTarget",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDBuildPinRingTargetTest::RunTest(const FString& Parameters)
+{
+    // P4-C Build Pin C1: a pinned card's plain pick (DefaultCardTarget's host on the page) turns to its pinned row when that row
+    // takes it now, and nothing else on the page moves: the same rows, batches, options and library, every other target kept.
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    const FLDProgressionView View=PageFixtureView(Content);
+    const LDHUD::FStorageView Storage=LDHUD::CardStorage(View,&Content);
+    LDBuildRing::FInputs In;In.Progression=&View;In.Storage=&Storage;In.Content=&Content;
+    const LDBuildRing::FView Base=LDBuildRing::Build(In);
+    if(!TestTrue(TEXT("The unpinned page builds"),Base.bValid&&!Base.Batches.IsEmpty())){return false;}
+    int32 Redirected=0;
+    for(const LDBuildRing::FBatch& Batch:Base.Batches)
+    {
+        for(const LDBuildRing::FOption& Option:Batch.Options)
+        {
+            if(Option.Form!=ELDCardForm::Build||(Option.TargetHost!=1&&Option.TargetHost!=2)){continue;}
+            FLDBuildPin Pin;Pin.Name=TEXT("路标");Pin.Source=TEXT("template:test");
+            Pin.Cards.Add({Option.Id,uint8(Option.TargetHost==1?1:0)});
+            In.Pin=&Pin;
+            const LDBuildRing::FView Pinned=LDBuildRing::Build(In);
+            In.Pin=nullptr;
+            TestTrue(TEXT("A pin keeps the page's rows, batches and library"),Pinned.Hosts.Num()==Base.Hosts.Num()
+                &&Pinned.Batches.Num()==Base.Batches.Num()&&Pinned.Hand.Num()==Base.Hand.Num());
+            for(int32 B=0;B<Base.Batches.Num()&&B<Pinned.Batches.Num();++B)
+            {
+                for(int32 O=0;O<Base.Batches[B].Options.Num()&&O<Pinned.Batches[B].Options.Num();++O)
+                {
+                    const LDBuildRing::FOption& Before=Base.Batches[B].Options[O];
+                    const LDBuildRing::FOption& After=Pinned.Batches[B].Options[O];
+                    if(After.Id==Option.Id){continue;}
+                    TestTrue(TEXT("An unpinned option keeps its default place"),After.TargetHost==Before.TargetHost&&!After.bPinned);
+                }
+            }
+            const LDBuildRing::FOption* Shown=nullptr;
+            for(const LDBuildRing::FBatch& Each:Pinned.Batches)
+            {Shown=Each.Options.FindByPredicate([&Option](const LDBuildRing::FOption& Row){return Row.Id==Option.Id;});if(Shown){break;}}
+            if(!TestNotNull(TEXT("The pinned option stays on the page"),Shown)){continue;}
+            const int32 PinnedHost=Option.TargetHost==1?2:1;
+            if(Shown->bPinned)
+            {
+                ++Redirected;
+                TestTrue(TEXT("A pinned pick goes to the pinned row, which takes it"),Shown->TargetHost==PinnedHost&&Shown->bSuggestedFits);
+            }
+            else{TestEqual(TEXT("A pinned row that cannot take the card keeps the default place"),Shown->TargetHost,Option.TargetHost);}
+        }
+    }
+    TestTrue(TEXT("At least one pinned option moves to its pinned row"),Redirected>0);
+    // A pin on the E row, not open in this rest, never moves a card.
+    for(const LDBuildRing::FOption& Option:Base.Batches[0].Options)
+    {
+        FLDBuildPin Pin;Pin.Name=TEXT("路标");Pin.Source=TEXT("template:test");Pin.Cards.Add({Option.Id,2});
+        In.Pin=&Pin;
+        const LDBuildRing::FView Pinned=LDBuildRing::Build(In);
+        In.Pin=nullptr;
+        const LDBuildRing::FOption* Shown=Pinned.Batches.IsEmpty()?nullptr
+            :Pinned.Batches[0].Options.FindByPredicate([&Option](const LDBuildRing::FOption& Row){return Row.Id==Option.Id;});
+        TestTrue(TEXT("A pin on a closed row keeps the default place"),Shown&&!Shown->bPinned&&Shown->TargetHost==Option.TargetHost);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildPageLayoutTest,"Lockdown.Rules.BuildPageLayout",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
 {
@@ -144,13 +184,10 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!PageRegisterNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
     if(!FSlateApplication::IsInitialized()){AddError(TEXT("The page layout needs Slate."));return false;}
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    FLDTestWorld Fixture(false,PageGameWorld());UWorld* World=Fixture.World;
     if(!TestNotNull(TEXT("The layout fixture has a world"),World)){return false;}
-    ON_SCOPE_EXIT{World->DestroyWorld(false);};
     ULDWorkshop* Page=NewObject<ULDWorkshop>(World);Page->Initialize();
     UWidgetTree* Tree=NewObject<UWidgetTree>();
     auto* Root=Tree->ConstructWidget<UOverlay>();Tree->RootWidget=Root;
@@ -189,20 +226,20 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     const auto Count=[Page](ULDWorkshop::EHit Kind){int32 N=0;for(const auto& Each:Page->Layout.Boxes){N+=Each.Hit.Kind==Kind&&(!Each.bBoard||Page->IsOpen());}return N;};
     for(const FCase& Case:{FCase{FVector2D(1920,1080),1.f},FCase{FVector2D(1920,1080),1.25f},FCase{FVector2D(1280,720),1.f},FCase{FVector2D(1280,720),1.25f}})
     // The build always on the left (the stats, a block per skill); one tab of the right workspace at a time.
-    for(const ULDWorkshop::ETab Shown:{ULDWorkshop::ETab::Offers,ULDWorkshop::ETab::Library,ULDWorkshop::ETab::Shop,ULDWorkshop::ETab::Stats})
+    for(const ULDWorkshop::ETab Shown:{ULDWorkshop::ETab::Offers,ULDWorkshop::ETab::Library,ULDWorkshop::ETab::Shop,ULDWorkshop::ETab::Stats,ULDWorkshop::ETab::Recipes})
     {
         Page->ShowTab(Shown);
         Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
         Frame(Case);
         const TCHAR* Name=Shown==ULDWorkshop::ETab::Offers?TEXT("offers"):Shown==ULDWorkshop::ETab::Library?TEXT("library")
-            :Shown==ULDWorkshop::ETab::Shop?TEXT("shop"):TEXT("stats");
+            :Shown==ULDWorkshop::ETab::Shop?TEXT("shop"):Shown==ULDWorkshop::ETab::Stats?TEXT("stats"):TEXT("recipes");
         const FString At=FString::Printf(TEXT("%s %.0fx%.0f text %.2f"),Name,Case.Pixels.X,Case.Pixels.Y,Case.Text);
         const TArray<FString> Problems=Page->LayoutProblems();
         TestTrue(At+TEXT(": the layout has no faults ")+FString::Join(Problems,TEXT("; ")),Problems.IsEmpty());
         const auto& L=Page->Layout;
         TestTrue(At+TEXT(": the build has the Q, W, E and 本体 blocks"),L.Rows.Num()>=4&&L.Rows[0].bIsValid&&L.Rows[1].bIsValid&&L.Rows[2].bIsValid&&L.Rows[3].bIsValid);
         TestEqual(At+TEXT(": the five stats"),Count(ULDWorkshop::EHit::Stat),Page->View().Stats.Num());
-        TestEqual(At+TEXT(": the four tabs"),Count(ULDWorkshop::EHit::Tab),4);
+        TestEqual(At+TEXT(": the five tabs"),Count(ULDWorkshop::EHit::Tab),5);
         TestEqual(At+TEXT(": element help is available without leaving the build"),Count(ULDWorkshop::EHit::Rules),2);
         for(int32 Reference=0;Reference<2;++Reference)
         {
@@ -215,6 +252,14 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
                 {return Box.Hit.Kind!=ULDWorkshop::EHit::Tab||L.Card.Min.Y>=Box.Box.Max.Y;}));
         }
         Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
+        Page->ProbeClick(ULDWorkshop::EHit::Rules,INDEX_NONE,1);
+        Frame(Case);
+        TestEqual(At+TEXT(": both element choices plus back and the shield are hit-testable"),Count(ULDWorkshop::EHit::Pair),12);
+        Page->ProbeClick(ULDWorkshop::EHit::Pair,0,1);
+        Page->ProbeClick(ULDWorkshop::EHit::Pair,1,3);
+        Frame(Case);
+        TestTrue(At+TEXT(": pair preview fits above the action bar"),L.Tree.bIsValid&&(!L.Band.bIsValid||L.Tree.Max.Y<L.Band.Min.Y));
+        TestTrue(At+TEXT(": escape returns to the same tab"),Page->CancelInteraction()&&Page->ShownTab()==Shown);
         Frame(Case);
         TestTrue(At+TEXT(": the smallest text (15 design px) keeps 10 physical px"),15.f*L.F*L.K>=9.9f);
         if(Shown==ULDWorkshop::ETab::Offers)
@@ -227,8 +272,106 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
             const TArray<FString> Hovered=Page->LayoutProblems();
             TestTrue(At+TEXT(": the hovered layout has no faults ")+FString::Join(Hovered,TEXT("; ")),Hovered.IsEmpty());
             TestTrue(At+TEXT(": the hover card stands left of the right wing"),L.Card.bIsValid&&L.Card.Max.X<=L.Right.Min.X);
+            const auto Saved=View.CardOffer;
+            const auto SavedStats=Input.Stats;
+            const auto SavedBody=View.Cards[2];
+            Input.Stats=LDHUD::CardStatsOf(View.Level,Input.Attributes,&Content.Parameters);
+            Input.Stats.AttackSpeedUncappedP2=23000;
+            View.Cards[2].DefinitionId=TEXT("card_heavy_mallet");
+            ++View.BuildRevision;
+            for(const TCHAR* Id:{TEXT("build_juggle"),TEXT("build_run_hit"),TEXT("build_wave"),TEXT("build_rot"),
+                TEXT("build_gang"),TEXT("build_demolish"),TEXT("card_hands_first")})
+            {
+                View.CardOffer.Options[1]=FName(Id);
+                View.CardOffer.Source=FName(Id)==TEXT("card_hands_first")?ELDCardOfferSource::LevelUp:ELDCardOfferSource::BuildCard;
+                ++View.CardOffer.OfferRevision;++View.ProgressionRevision;
+                Frame(Case);
+                const FString NameAt=At+TEXT(" ")+Id;
+                const auto Lines=Page->ProbeOptionLines(0,1);
+                const auto Face=LDHUD::CardFace(FName(Id),&Content,Input.Stats);
+                const auto Faults=Page->LayoutProblems();
+                TestTrue(NameAt+TEXT(": entire sentence without truncation"),Face.bKnown&&!Lines.IsEmpty()&&FString::Join(Lines,TEXT(""))==Face.SentencePlain);
+                TestTrue(NameAt+TEXT(": hover fits ")+FString::Join(Faults,TEXT("; ")),L.Card.bIsValid&&Faults.IsEmpty());
+                if(FName(Id)==TEXT("card_hands_first"))
+                {
+                    const auto Hover=Page->InfoOf({ULDWorkshop::EHit::Option,0,1});
+                    TestTrue(NameAt+TEXT(": the installed mallet is reflected in the offer"),
+                        FString::Join(Hover.Formula,TEXT(" ")).Contains(TEXT("当前和「千斤重锤」同装：【折算 ×25% → 2.5%】")));
+                }
+                AddInfo(NameAt+TEXT(": ")+FString::Join(Lines,TEXT(" | ")));
+            }
+            // P3-D: every card's short face (≤20 characters) shows whole on the frozen option, never "…": in two lines at 100%
+            // text, the third reserved line allowed at 125%; the foot line carries the card's whole foot (≤9 characters) at both
+            // sizes; the hover keeps the foot and the supplementary line; a card without them shows neither.
+            int32 ThirdLines=0;
+            for(const FLDDemoCardDefinition& CardRow:Content.Cards)
+            {
+                View.CardOffer.Options[1]=FName(*CardRow.Id);
+                View.CardOffer.Source=CardRow.Form==ELDCardForm::Build?ELDCardOfferSource::BuildCard:ELDCardOfferSource::LevelUp;
+                ++View.CardOffer.OfferRevision;++View.ProgressionRevision;
+                Frame(Case);
+                const FString CardAt=At+TEXT(" ")+CardRow.Id;
+                const TArray<FString> FaceLines=Page->ProbeOptionLines(0,1);
+                const LDHUD::FCardFaceView ShortFace=LDHUD::CardFace(FName(*CardRow.Id),&Content,Input.Stats);
+                const LDBuildRing::FOption* Offered=Page->OptionOf(ULDWorkshop::FHit{ULDWorkshop::EHit::Option,0,1});
+                const int32 MaxFaceLines=Case.Text>1.f?3:2;
+                if(!TestTrue(FString::Printf(TEXT("%s: the whole face sentence within %d lines: %s"),*CardAt,MaxFaceLines,*FString::Join(FaceLines,TEXT(" | "))),
+                    ShortFace.bKnown&&Offered&&Offered->Id==FName(*CardRow.Id)&&!FaceLines.IsEmpty()&&FaceLines.Num()<=MaxFaceLines
+                    &&FString::Join(FaceLines,TEXT(""))==Offered->Text)){continue;}
+                ThirdLines+=FaceLines.Num()>2?1:0;
+                const FString FootShown=Page->ProbeOptionFoot(0,1);
+                const bool bRefused=!Offered->bFits&&!Offered->Miss.IsEmpty();
+                using ERadar=LDBuildRing::ERadar;
+                if(bRefused){TestTrue(CardAt+TEXT(": a refusal says why: ")+FootShown,Offered->Radar.Kind==ERadar::Refused&&FootShown.StartsWith(TEXT("× ")));}
+                else
+                {
+                    // Whole, in one of its wordings; a card that only fits says nothing beyond its own foot (the lit slots show where).
+                    TestTrue(CardAt+TEXT(": the foot line is whole: ")+FootShown,FootShown.IsEmpty()?Offered->Radar.Lines.IsEmpty():Offered->Radar.Lines.Contains(FootShown));
+                    TestTrue(CardAt+TEXT(": a card that only fits shows just its own foot: ")+FootShown,
+                        Offered->Radar.Kind!=ERadar::Fits||Offered->Radar.Lines==(ShortFace.Foot.IsEmpty()?TArray<FString>():TArray<FString>{ShortFace.Foot}));
+                    if(Offered->Radar.Kind==ERadar::Fits&&!ShortFace.Foot.IsEmpty())
+                    {TestTrue(CardAt+TEXT(": the foot line carries the card's own foot: ")+FootShown,FootShown.EndsWith(ShortFace.Foot));}
+                }
+                const ULDWorkshop::FInfo CardHover=Page->InfoOf(ULDWorkshop::FHit{ULDWorkshop::EHit::Option,0,1});
+                TArray<FString> Expected;
+                if(!ShortFace.Foot.IsEmpty()){Expected.Add(ShortFace.Foot);}
+                if(!ShortFace.Detail.IsEmpty()){Expected.Add(ShortFace.Detail);}
+                TestTrue(CardAt+TEXT(": the hover's dim lines are the foot and the detail: ")+FString::Join(CardHover.Details,TEXT(" | ")),CardHover.Details==Expected);
+                // Results by default, the equations with Alt; never a glossary or the fixed click tutorial.
+                TestFalse(CardAt+TEXT(": the hover shows no equation: ")+FString::Join(CardHover.Formula,TEXT(" | ")),
+                    CardHover.Formula.ContainsByPredicate([](const FString& Row){return Row.Contains(TEXT(" = "));}));
+                TestFalse(CardAt+TEXT(": the hover repeats no click tutorial"),CardHover.Hint.Contains(TEXT("点击装到")));
+                if(CardHover.bFolded)
+                {
+                    Page->PinFormula(true);
+                    const ULDWorkshop::FInfo Spelled=Page->InfoOf(ULDWorkshop::FHit{ULDWorkshop::EHit::Option,0,1});
+                    TestTrue(CardAt+TEXT(": Alt spells the numbers out"),!Spelled.bFolded&&(Spelled.Formula!=CardHover.Formula||Spelled.Costs!=CardHover.Costs));
+                    Frame(Case);
+                    const TArray<FString> SpelledFaults=Page->LayoutProblems();
+                    TestTrue(CardAt+TEXT(": the spelled-out hover fits ")+FString::Join(SpelledFaults,TEXT("; ")),SpelledFaults.IsEmpty());
+                    Page->PinFormula(false);
+                    Frame(Case);
+                }
+                const TArray<FString> CardFaults=Page->LayoutProblems();
+                TestTrue(CardAt+TEXT(": the hover with its detail fits ")+FString::Join(CardFaults,TEXT("; ")),L.Card.bIsValid&&CardFaults.IsEmpty());
+            }
+            AddInfo(FString::Printf(TEXT("%s: %d of %d card faces take the option's third line"),*At,ThirdLines,Content.Cards.Num()));
+            Input.Stats=SavedStats;View.Cards[2]=SavedBody;++View.BuildRevision;
+            View.CardOffer=Saved;++View.ProgressionRevision;
+            Frame(Case);
         }
         else if(Shown==ULDWorkshop::ETab::Library){TestEqual(At+TEXT(": every library card shows"),Count(ULDWorkshop::EHit::Hand),Page->View().Hand.Num());}
+        else if(Shown==ULDWorkshop::ETab::Recipes)
+        {
+            // Every recipe has a line, over pages; a click marks one and a second click lets it go.
+            const int32 Lines=Count(ULDWorkshop::EHit::Recipe);
+            TestTrue(At+TEXT(": recipes show and the rest page"),Lines>0&&(Lines==Page->View().Recipes.Num()||Count(ULDWorkshop::EHit::Page)==2));
+            Page->PinHover(ULDWorkshop::EHit::Recipe,INDEX_NONE,0);
+            Frame(Case);
+            const TArray<FString> Told=Page->LayoutProblems();
+            TestTrue(At+TEXT(": a recipe's hover fits without faults ")+FString::Join(Told,TEXT("; ")),Told.IsEmpty()&&L.Card.bIsValid);
+            Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
+        }
         else if(Shown==ULDWorkshop::ETab::Stats)
         {
             // PV-03: every attribute row and the 现在 / 只看永久 switch; a row's sources open beside the wing without faults.
@@ -393,12 +536,9 @@ bool FLDBuildPageIntentTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!PageRegisterNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
+    FLDTestWorld Fixture(false,PageGameWorld());UWorld* World=Fixture.World;
     if(!TestNotNull(TEXT("The intent fixture has a world"),World)){return false;}
-    ON_SCOPE_EXIT{World->DestroyWorld(false);};
     ULDWorkshop* Page=NewObject<ULDWorkshop>(World);Page->Initialize();Page->TakeWidget();
     ULDComponentStorage* Storage=NewObject<ULDComponentStorage>(World);
     ULDChoicesPanel* Tray=NewObject<ULDChoicesPanel>(World);
@@ -471,12 +611,29 @@ bool FLDBuildPageIntentTest::RunTest(const FString& Parameters)
     Page->Click(ULDWorkshop::FHit{EHit::Installed,0,0},false);
     TestTrue(TEXT("A click on an installed card sends the storage's uninstall"),Sent.Num()==Before+2&&Sent.Last().Kind==ELDBuildCommandKind::UninstallCard);
     Answer();
+    ULDControlSettings* Controls=NewObject<ULDControlSettings>();
+    Controls->ResetBindings();
+    FString KeyError;
+    if(!TestTrue(TEXT("The two actions rebind independently"),Controls->Rebind(TEXT("Pick1"),EKeys::Z,KeyError)
+        &&Controls->Rebind(TEXT("QuickPick1"),EKeys::X,KeyError))){return false;}
+    Page->Present(Input);
+    Page->ComputeLayout(FGeometry::MakeRoot(FVector2D(1920,1080),FSlateLayoutTransform()));
+    const int32 Batch=Page->KeyBatch();
+    if(!TestTrue(TEXT("The offer page has a keyboard batch"),Batch!=INDEX_NONE)){return false;}
+    TestTrue(TEXT("The actionable card's hover teaches no keys"),Page->InfoOf(ULDWorkshop::FHit{EHit::Option,Batch,0}).Hint.IsEmpty());
+    TestTrue(TEXT("The shown Alt chord collects without installing"),Page->HandleKey(Controls->SlotOf(LDControlActions::QuickPicks(),EKeys::X),true)
+        &&Sent.Num()==Before+3&&!Sent.Last().bInstallIfPossible);
+    Answer();
+    TestTrue(TEXT("The shown plain binding requests the recommended slot"),Page->HandleKey(Controls->SlotOf(LDControlActions::Picks(),EKeys::Z),false)
+        &&Sent.Num()==Before+4&&Sent.Last().bInstallIfPossible==(Page->View().Batches[Batch].Options[0].TargetHost!=INDEX_NONE));
+    Answer();
     // The death wait's shop refuses locally.
+    const int32 BeforeDeath=Sent.Num();
     Input.RestIndex=INDEX_NONE;View.LifePhase=ELDLifePhase::Dead;Input.Stage=LDProgression::EMatchStage::Live;
     Page->Present(Input);
     Lines.Reset();
     Page->Click(ULDWorkshop::FHit{EHit::Shop,INDEX_NONE,0},false);
-    TestTrue(TEXT("The death wait's shop sends nothing and says why"),Sent.Num()==Before+2&&Lines.Num()==1);
+    TestTrue(TEXT("The death wait's shop sends nothing and says why"),Sent.Num()==BeforeDeath&&Lines.Num()==1);
     // Respawning closes the death-wait page while a card press may still own Slate's pointer.
     const TSharedRef<SWidget> PageWidget=Page->TakeWidget();
     const TSharedRef<SWindow> Window=SNew(SWindow).ClientSize(FVector2D(1920,1080))[PageWidget];
@@ -505,12 +662,9 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!PageRegisterNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
+    FLDTestWorld Fixture(false,PageGameWorld());UWorld* World=Fixture.World;
     if(!TestNotNull(TEXT("The fixture has a world"),World)){return false;}
-    ON_SCOPE_EXIT{World->DestroyWorld(false);};
     ULDWorkshop* Page=NewObject<ULDWorkshop>(World);Page->Initialize();Page->TakeWidget();
     ULDComponentStorage* Storage=NewObject<ULDComponentStorage>(World);
     ULDChoicesPanel* Tray=NewObject<ULDChoicesPanel>(World);
@@ -548,8 +702,7 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
     };
     Show();
 
-    // Item 7/8: an offered card assumes no skill. Its hover has no before → after of a skill and no row preview; a build card
-    // with a craft cost states it once, as its own rule ("劲 +6").
+    // The comparison belongs to the receiving skill, not to the card's own explanation.
     {
         const LDBuildRing::FView& Model=Page->View();
         bool bCost=false;
@@ -572,9 +725,9 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         }
         if(!bCost){AddInfo(TEXT("No offered build card has a craft cost; the cost line was not exercised."));}
         Page->PinHover(EHit::Option,0,0);
-        TestEqual(TEXT("A hovered option previews on no row"),Page->PreviewOf().Host,int32(INDEX_NONE));
+        TestEqual(TEXT("A body card never predicts a skill change"),Page->PreviewOf().Host,int32(INDEX_NONE));
         Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
-        // The card sentence's keywords reach the hover, explained and without rich markup.
+        // The hover states each fact once: no glossary paragraph under the numbers, whose lines already carry the values.
         for(int32 Batch=0;Batch<Model.Batches.Num();++Batch)
         {
             for(int32 Option=0;Option<Model.Batches[Batch].Options.Num();++Option)
@@ -582,9 +735,11 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
                 const LDHUD::FCardFaceView Face=LDHUD::CardFace(Model.Batches[Batch].Options[Option].Id,&Content,LDHUD::FCardStats());
                 if(!Face.bKnown){continue;}
                 const ULDWorkshop::FInfo Info=Page->InfoOf(ULDWorkshop::FHit{EHit::Option,Batch,Option});
-                TestEqual(Face.Name+TEXT(": the hover explains each keyword of its sentence"),Info.Keywords.Num(),Face.Keywords.Num());
-                TestFalse(Face.Name+TEXT(": the keyword lines carry no markup"),
-                    Info.Keywords.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("<b>"))||Line.Contains(TEXT("</>"));}));
+                TArray<FString> Said=Info.Formula;Said.Append(Info.Details);Said.Append(Info.Synergy);Said.Append(Info.Places);
+                TestFalse(Face.Name+TEXT(": the hover copies no keyword explanation"),
+                    Said.ContainsByPredicate([&Face](const FString& Line){return Face.Keywords.Contains(Line)||Line.Contains(TEXT("<b>"));}));
+                TestTrue(Face.Name+TEXT(": a build card compares the skills it could join, a body card none"),
+                    Face.Form==ELDCardForm::Build?!Info.Places.IsEmpty():Info.Places.IsEmpty());
             }
         }
         // PV-02: the open page's stat hover reads before → after.
@@ -593,6 +748,74 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
             Stat.Changes.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("→"));}));
     }
 
+    {
+        const auto Saved=View.BankedOffers[0].Options;
+        const int32 Installed=Page->View().Installed;
+        View.BankedOffers[0].Options[0]=TEXT("build_blaze");++View.BankedOffers[0].OfferRevision;++View.ProgressionRevision;Show();
+        Page->ShowTab(ULDWorkshop::ETab::Offers);
+        const int32 Recommended=Page->View().Batches[1].Options[0].TargetHost;
+        const int32 Before=Sent.Num();
+        Page->PinHover(EHit::Option,1,0);
+        const auto Hover=Page->PreviewOf();
+        if(!TestTrue(TEXT("Hover follows the actual click target, including its behavior and cost"),
+            Recommended>0&&Hover.Host==Recommended&&Hover.Slot&&Hover.Slot->bDefault&&!Hover.Slot->Impact.IsEmpty()
+            &&Hover.Slot->WindupMs>Page->View().Hosts[Recommended].WindupMs)){return false;}
+        Page->PinDrag(1,0,Recommended==1?2:1);
+        TestEqual(TEXT("Dragging overrides the recommendation"),Page->PreviewOf().Host,Recommended==1?2:1);
+        Page->PinDrag(1,0,3);
+        TestEqual(TEXT("A locked target never falls back to the suggested skill"),Page->PreviewOf().Host,INDEX_NONE);
+        Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+        TestTrue(TEXT("Escape consumes the drag, not the open page"),Page->CancelInteraction()&&!Page->CancelInteraction()&&Page->IsOpen());
+        TestTrue(TEXT("Cancel clears the row without submitting or changing the build"),!Page->PreviewOf().Slot&&Sent.Num()==Before
+            &&Page->View().Installed==Installed);
+        Page->PinHover(EHit::Option,1,0);Input.bReadOnly=true;Show();
+        TestFalse(TEXT("Read-only offers never promise an install"),Page->PreviewOf().Slot!=nullptr);
+        Input.bReadOnly=false;Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+        View.BankedOffers[0].Options=Saved;++View.BankedOffers[0].OfferRevision;++View.ProgressionRevision;Show();
+        FLDProgressionView RecipeView=View;
+        RecipeView.Cards.Reset();
+        const auto PreviewMine=[&](){return LDHUD::CraftPreview(TEXT("build_mine"),RecipeView,&Content,Input.Stats,Input.Keys);};
+        const auto First=PreviewMine();
+        TestTrue(TEXT("One mine on a ground skill leaves a recipe one copy away"),
+            First.Slots.IsValidIndex(1)&&First.Slots[1].RecipeChange.StartsWith(TEXT("再加 ")));
+        auto& Mine=RecipeView.Cards.AddDefaulted_GetRef();Mine.Serial=1;Mine.DefinitionId=TEXT("build_mine");
+        Mine.Target.Kind=ELDCardTargetKind::Skill;Mine.Target.Active=RecipeView.Actives[1].DefinitionId;
+        const auto Second=PreviewMine();
+        TestTrue(TEXT("The second mine previews the recipe actually chosen by the matcher"),
+            Second.Slots.IsValidIndex(1)&&Second.Slots[1].RecipeChange==TEXT("配成 ")+LDHUD::ContentName(&Content,TEXT("recipe_minefield")));
+        // The offered face says the same: one mine names the copy that would finish a recipe, the second names the recipe.
+        {
+            const auto Offered=[&](const FLDProgressionView& Of)
+            {
+                FLDProgressionView Offer=Of;
+                Offer.bHasCardOffer=true;Offer.CardOffer.Options={FName(TEXT("build_mine"))};
+                Offer.CardOffer.Source=ELDCardOfferSource::BuildCard;
+                const LDHUD::FStorageView Bag=LDHUD::CardStorage(Offer,&Content);
+                LDBuildRing::FInputs In;In.Progression=&Offer;In.Storage=&Bag;In.Content=&Content;In.Stats=Input.Stats;In.Keys=Input.Keys;
+                const LDBuildRing::FView Built=LDBuildRing::Build(In);
+                return Built.Batches.IsEmpty()?LDBuildRing::FRadar():Built.Batches[0].Options[0].Radar;
+            };
+            FLDProgressionView NoMine=RecipeView;NoMine.Cards.Reset();
+            const LDBuildRing::FRadar Away=Offered(NoMine),Done=Offered(RecipeView);
+            TestTrue(TEXT("One card short, the foot names the missing card and the recipe: ")+FString::Join(Away.Lines,TEXT(" | ")),
+                Away.Kind==LDBuildRing::ERadar::OneAway&&!Away.Lines.IsEmpty()&&Away.Lines[0].StartsWith(TEXT("◆ 装["))&&Away.Lines[0].Contains(TEXT("再配「"))
+                &&Away.Lines[0].Contains(TEXT("」→【")));
+            TestTrue(TEXT("Completing it, the foot names the recipe: ")+FString::Join(Done.Lines,TEXT(" | ")),
+                Done.Kind==LDBuildRing::ERadar::Completes&&!Done.Lines.IsEmpty()
+                &&Done.Lines[0].Contains(TEXT("配成【")+LDHUD::ContentName(&Content,TEXT("recipe_minefield"))+TEXT("】")));
+        }
+        // P1-E: the copies the recipe asks for stay whole (no 折算 badge); one more folds by CARDS.DuplicateCopyShare.
+        TestTrue(TEXT("The recipe's own second mine shows no 折算 badge"),Second.Slots.IsValidIndex(1)
+            &&!Second.Slots[1].Changes.ContainsByPredicate([](const FString& Change){return Change.StartsWith(TEXT("【折算"));}));
+        FLDCardInstanceView MineTwo=Mine;MineTwo.Serial=2;RecipeView.Cards.Add(MineTwo);
+        const auto Third=PreviewMine();
+        if(Third.Slots.IsValidIndex(1)&&Third.Slots[1].Fit==LDHUD::ECraftFit::Fits&&!Third.Slots[1].Changes.IsEmpty())
+        {
+            TestEqual(TEXT("A third mine past the recipe opens its changes with the 折算 badge"),Third.Slots[1].Changes[0],
+                LDHUD::FoldBadge(Content.Parameters.Cards.DuplicateCopyShareBp));
+        }
+        else{AddInfo(TEXT("A third mine changes nothing on this ground skill; its 折算 badge is not shown"));}
+    }
     // FB-06: a price the points do not cover greys with its reason; the build-card offer says it cannot be taken back.
     {
         View.UnspentPoints=1;Input.Progression=&View;Show();
@@ -793,13 +1016,16 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         }
         View.CardCapacity=Capacity;
         Input.Progression=&View;Show();
+        Page->PinHover(EHit::Option,1,0);
+        TestTrue(TEXT("A full build does not preview a skill for a stored pick"),!Page->PreviewOf().Slot);
+        Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
         const LDBuildRing::FView& Model=Page->View();
         const int32 Option=Model.Batches[0].Options.IndexOfByPredicate([](const LDBuildRing::FOption& Each){return Each.Form==ELDCardForm::Body&&Each.TargetHost!=INDEX_NONE;});
         if(TestTrue(TEXT("The first batch offers a body card"),Option!=INDEX_NONE))
         {
             const LDBuildRing::FOption& Each=Model.Batches[0].Options[Option];
             TestTrue(TEXT("On a full build a body option goes to the bag"),Each.bToBag&&!Each.bFits&&!Each.Miss.IsEmpty());
-            TestTrue(TEXT("Its hover says the click puts it in the bag"),Page->InfoOf(ULDWorkshop::FHit{EHit::Option,0,Option}).Hint.Contains(TEXT("构筑满了")));
+            TestTrue(TEXT("Its hover carries no click tutorial"),Page->InfoOf(ULDWorkshop::FHit{EHit::Option,0,Option}).Hint.IsEmpty());
             Lines.Reset();
             Page->Click(ULDWorkshop::FHit{EHit::Option,0,Option},false);
             if(TestTrue(TEXT("The click picks it"),!Sent.IsEmpty()&&Sent.Last().Kind==ELDBuildCommandKind::PickCard))
@@ -830,32 +1056,6 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
                 &&Sent.Last().Kind==ELDBuildCommandKind::InstallCard&&Sent.Last().ReplacingSerial!=0);
             Answer();
         }
-        // Review A: an exclusive card replaces the one it excludes on a skill (when the catalog has such a pair Q carries).
-        const FName QActive=View.Actives[0].DefinitionId;
-        const FLDGrowthBuild Shape=LDProgression::BuildFromView(Content,PageFixtureView(Content));
-        bool bTested=false;
-        for(const FLDDemoCardDefinition& A:Content.Cards)
-        {
-            if(bTested||A.Form!=ELDCardForm::Build||A.ExclusiveKey.IsNone()){continue;}
-            const FLDDemoCardDefinition* B=Content.Cards.FindByPredicate([&A](const FLDDemoCardDefinition& Each)
-                {return &Each!=&A&&Each.Form==ELDCardForm::Build&&Each.ExclusiveKey==A.ExclusiveKey;});
-            FLDCardTarget OnQ;OnQ.Kind=ELDCardTargetKind::Skill;OnQ.Active=QActive;
-            OnQ.Element=A.ChooseElements.IsEmpty()?ELDDemoElement::None:A.ChooseElements[0];
-            if(!B||LDProgression::CheckInstall(Content,Shape,FName(*A.Id),OnQ).Reason!=ELDGrowthReason::None){continue;}
-            // B alone must fit Q too: then only A stands in its way.
-            FLDCardTarget BOnQ=OnQ;BOnQ.Element=B->ChooseElements.IsEmpty()?ELDDemoElement::None:B->ChooseElements[0];
-            if(LDProgression::CheckInstall(Content,Shape,FName(*B->Id),BOnQ).Reason!=ELDGrowthReason::None){continue;}
-            FLDProgressionView Exclusive=PageFixtureView(Content);
-            FLDCardInstanceView& Held=Exclusive.Cards.AddDefaulted_GetRef();Held.Serial=300;Held.DefinitionId=FName(*A.Id);
-            Held.Target.Kind=ELDCardTargetKind::Skill;Held.Target.Active=QActive;Held.Target.Element=OnQ.Element;
-            FLDCardInstanceView& Stored=Exclusive.Cards.AddDefaulted_GetRef();Stored.Serial=301;Stored.DefinitionId=FName(*B->Id);
-            const FName Key=LDHUD::CardKey(Stored.DefinitionId,Stored.Serial);
-            const TArray<LDHUD::FCardDrop> Replaces=LDHUD::ColumnReplaceDrops(Key,LDHUD::EStorageColumn::SlotQ,Exclusive,&Content);
-            bTested=true;
-            TestTrue(FString::Printf(TEXT("%s replaces the %s it excludes on Q"),*B->Id,*A.Id),Replaces.ContainsByPredicate([](const LDHUD::FCardDrop& Drop)
-                {return LDHUD::CardSerial(Drop.Replacing)==300;}));
-        }
-        if(!bTested){AddInfo(TEXT("No exclusive build-card pair fits Q in this catalog; the exclusive replace case was not exercised."));}
     }
     return true;
 }
@@ -892,12 +1092,9 @@ bool FLDBuildPageStatsTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
-    FName Table;
-    if(!PageRegisterNames(*this,Content,Table)){return false;}
-    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
+    FLDTestWorld Fixture(false,PageGameWorld());UWorld* World=Fixture.World;
     if(!TestNotNull(TEXT("The stats fixture has a world"),World)){return false;}
-    ON_SCOPE_EXIT{World->DestroyWorld(false);};
     ULDWorkshop* Page=NewObject<ULDWorkshop>(World);Page->Initialize();Page->TakeWidget();
     FLDProgressionView View=PageFixtureView(Content);
     // The library's build card is one whose damage scales with 攻击力.
@@ -993,5 +1190,64 @@ bool FLDBuildPageStatsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A click pins the row's sources"),Page->SheetPinned==AD&&Page->Focus()==ULDWorkshop::FHit{EHit::Sheet,INDEX_NONE,AD});
     Page->Click(ULDWorkshop::FHit{EHit::Sheet,INDEX_NONE,AD},false);
     TestEqual(TEXT("Another click lets it go"),Page->SheetPinned,int32(INDEX_NONE));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildPageClosedPreviewTest,"Lockdown.Rules.BuildPageClosedPreview",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDBuildPageClosedPreviewTest::RunTest(const FString& Parameters)
+{
+    // P3-F: the closed pick page runs no CraftPreview for its hidden batches; opening it builds every preview exactly as a page
+    // open from the start, and while open a live shield tick alone keeps the fits without previewing again.
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
+    FLDTestWorld Fixture(false,PageGameWorld());UWorld* World=Fixture.World;
+    if(!TestNotNull(TEXT("The fixture has a world"),World)){return false;}
+    FLDProgressionView View=PageFixtureView(Content);
+    ULDWorkshop::FInput Input;Input.Mode=ULDWorkshop::EMode::Closed;Input.bShown=true;Input.Progression=&View;Input.Match=1;Input.Content=&Content;
+    Input.Stage=LDProgression::EMatchStage::Rest;Input.RestIndex=1;Input.Snapshot=Catalog.Get();
+    Input.Stats.CurrentShieldP2=int64(12000);
+    const auto SameFits=[](const LDBuildRing::FView& A,const LDBuildRing::FView& B,bool bFaces)
+    {
+        if(A.Batches.Num()!=B.Batches.Num()){return false;}
+        for(int32 Batch=0;Batch<A.Batches.Num();++Batch)
+        {
+            const TArray<LDBuildRing::FOption>& Left=A.Batches[Batch].Options;
+            const TArray<LDBuildRing::FOption>& Right=B.Batches[Batch].Options;
+            if(A.Batches[Batch].Offer!=B.Batches[Batch].Offer||Left.Num()!=Right.Num()){return false;}
+            for(int32 Option=0;Option<Left.Num();++Option)
+            {
+                const LDBuildRing::FOption& L=Left[Option];
+                const LDBuildRing::FOption& R=Right[Option];
+                if(L.Id!=R.Id||L.bFits!=R.bFits||L.Miss!=R.Miss||L.Needs!=R.Needs||L.TargetHost!=R.TargetHost
+                    ||L.bSuggestedFits!=R.bSuggestedFits||L.bToBag!=R.bToBag){return false;}
+                if(bFaces&&(L.Text!=R.Text||L.Foot!=R.Foot)){return false;}
+            }
+        }
+        return true;
+    };
+    ULDWorkshop* Lazy=NewObject<ULDWorkshop>(World);Lazy->Initialize();
+    Lazy->Present(Input);
+    TestTrue(TEXT("The closed page builds its batches without one CraftPreview"),
+        Lazy->View().bValid&&!Lazy->View().Batches.IsEmpty()&&Lazy->View().BatchPreviews==0);
+    Input.Mode=ULDWorkshop::EMode::Open;
+    Lazy->Present(Input);
+    ULDWorkshop* Eager=NewObject<ULDWorkshop>(World);Eager->Initialize();
+    Eager->Present(Input);
+    TestTrue(FString::Printf(TEXT("Opening previews every build option once (%d, open from the start %d)"),Lazy->View().BatchPreviews,Eager->View().BatchPreviews),
+        Lazy->View().BatchPreviews>0&&Lazy->View().BatchPreviews==Eager->View().BatchPreviews);
+    TestTrue(TEXT("The opened page shows exactly what a page open from the start shows"),SameFits(Lazy->View(),Eager->View(),true));
+    Input.Stats.CurrentShieldP2=int64(3000);
+    Lazy->Present(Input);
+    TestTrue(TEXT("A shield tick alone on the open page keeps the fits without a CraftPreview"),
+        Lazy->View().BatchPreviews==0&&SameFits(Lazy->View(),Eager->View(),false));
+    Input.Mode=ULDWorkshop::EMode::Closed;
+    Lazy->Present(Input);
+    TestEqual(TEXT("Closing the page suspends the previews again"),Lazy->View().BatchPreviews,0);
+    Input.Mode=ULDWorkshop::EMode::Open;
+    Lazy->Present(Input);Eager->Present(Input);
+    TestTrue(TEXT("Opening again previews afresh and matches the page that stayed open"),
+        Lazy->View().BatchPreviews>0&&SameFits(Lazy->View(),Eager->View(),true));
     return true;
 }

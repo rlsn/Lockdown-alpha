@@ -151,7 +151,9 @@ namespace
 
     FString ArtSourceRoot() { return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("SourceData"), TEXT("Art"))); }
 
-    FString ArtAbsolute(const FString& Relative) { return FPaths::Combine(ArtSourceRoot(), Relative); }
+    // Manifest paths are relative to SourceData\Art (ArtSafeRelative rejects drive letters); the local-only props pass
+    // absolute paths into the linked store, which are used as they are.
+    FString ArtAbsolute(const FString& Relative) { return FPaths::IsRelative(Relative) ? FPaths::Combine(ArtSourceRoot(), Relative) : Relative; }
 
     bool ArtSafeRelative(const FString& Path)
     {
@@ -795,10 +797,11 @@ namespace
             && Texture.CompressionSettings == (bSmooth ? TC_Default : TC_EditorIcon) && Texture.SRGB;
     }
 
-    UTexture2D* ArtImportTexture(const FString& Relative, bool bSmooth, TArray<UObject*>& Assets, FString& Error)
+    // TextureRoot: a local-only prop's own folder (its images never enter the tracked texture folder), named by file.
+    UTexture2D* ArtImportTexture(const FString& Relative, bool bSmooth, TArray<UObject*>& Assets, FString& Error, const TCHAR* TextureRoot = nullptr)
     {
-        const FString Name = TEXT("T_") + ArtAssetName(Relative);
-        UPackage* Package = CreatePackage(*(FString(ArtTextureRoot) + Name));
+        const FString Name = TEXT("T_") + ArtAssetName(TextureRoot ? FPaths::GetCleanFilename(Relative) : Relative);
+        UPackage* Package = CreatePackage(*(TextureRoot ? FString(TextureRoot) / Name : FString(ArtTextureRoot) + Name));
         Package->FullyLoad();
         auto* Factory = NewObject<UTextureFactory>(GetTransientPackage());
         Factory->AddToRoot();
@@ -983,7 +986,8 @@ namespace
     // Replaces every imported slot with an art material instance: the source colour (or the manifest override) and image.
     template<typename TSlot>
     bool ArtAssignMaterials(TArray<TSlot>& Slots, const TMap<FString, FArtSourceMaterial>& Sources, const TMap<FString, FLinearColor>& Colors,
-        const TMap<EArtSurface, UMaterial*>& Masters, bool bFadeable, const FString& Folder, const FString& Owner, TArray<UObject*>& Assets, FString& Error)
+        const TMap<EArtSurface, UMaterial*>& Masters, bool bFadeable, const FString& Folder, const FString& Owner, TArray<UObject*>& Assets, FString& Error,
+        const TCHAR* TextureRoot = nullptr)
     {
         TSet<FString> Seen;
         for (TSlot& Slot : Slots)
@@ -996,7 +1000,7 @@ namespace
             UTexture2D* Texture = nullptr;
             if (!Source->Image.IsEmpty())
             {
-                Texture = ArtImportTexture(Source->Image, Source->bSmooth, Assets, Error);
+                Texture = ArtImportTexture(Source->Image, Source->bSmooth, Assets, Error, TextureRoot);
                 if (!Texture) { return false; }
             }
             const FLinearColor* Override = Colors.Find(Name);
@@ -1015,7 +1019,7 @@ namespace
 
     template<typename TSlot>
     bool ArtCheckMaterials(const TArray<TSlot>& Slots, const TMap<FString, FArtSourceMaterial>& Sources, const TMap<FString, FLinearColor>& Colors,
-        const FString& Folder, const FString& Owner, bool bFadeable, FString& Error)
+        const FString& Folder, const FString& Owner, bool bFadeable, FString& Error, const TCHAR* TextureRoot = nullptr)
     {
         for (const TSlot& Slot : Slots)
         {
@@ -1051,6 +1055,10 @@ namespace
                 if (!Image || !ArtTextureMatches(*Image, Source->bSmooth))
                 {
                     return ArtFail(Error, FString::Printf(TEXT("%s slot %s image is not sampled as its glTF asks (%s)."), *Owner, *Name, Source->bSmooth ? TEXT("smooth") : TEXT("palette")));
+                }
+                if (TextureRoot && !Image->GetPathName().StartsWith(FString(TextureRoot) + TEXT("/")))
+                {
+                    return ArtFail(Error, FString::Printf(TEXT("%s slot %s image must stay in its local-only folder %s."), *Owner, *Name, TextureRoot));
                 }
             }
         }
@@ -1150,6 +1158,91 @@ namespace
         Prop.Id = Spec.Id;
         Prop.bFadeable = Spec.bFadeable;
         Prop.Mesh = Mesh;
+        return true;
+    }
+
+    // Local-only props (docs/systems/THIRD_PARTY_ASSETS.md §2-4): CC BY models with the Sketchfab NoAI tag, processed by
+    // SourceData/ThirdParty/Blender/p5a_props.py into the linked store and imported by path and name only. They are no
+    // catalog entry: the runtime loads them by soft path (LDLocalArt) and keeps its tracked look without them.
+    const TCHAR* const ArtLocalOnlyRoot = TEXT("/Game/ThirdParty/Fab/_Adapted/P5A");
+    struct FArtLocalOnlyProp { const TCHAR* Source; const TCHAR* Asset; };
+    const FArtLocalOnlyProp ArtLocalOnlyProps[] = {
+        {TEXT("ThirdParty/Fab/SketchfabP5A_NoAI/Processed/SM_P5A_Basketball.gltf"), TEXT("SM_P5A_Basketball")},
+        {TEXT("ThirdParty/Fab/SketchfabP5A_NoAI/Processed/SM_P5A_CautionTape.gltf"), TEXT("SM_P5A_CautionTape")},
+    };
+
+    FString ArtLocalOnlySource(const FArtLocalOnlyProp& Prop)
+    {
+        return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectContentDir(), Prop.Source));
+    }
+
+    FString ArtLocalOnlyMeshPath(const FArtLocalOnlyProp& Prop) { return FString(ArtLocalOnlyRoot) / Prop.Asset + TEXT(".") + Prop.Asset; }
+
+    bool ArtLocalOnlyInstalled(const FArtLocalOnlyProp& Prop)
+    {
+        if (FPaths::FileExists(ArtLocalOnlySource(Prop))) { return true; }
+        UE_LOG(LogLDEditor, Display, TEXT("LD_DEMO_ART_LOCAL_ONLY_SKIPPED %s: %s is not in this checkout (link the local store with ")
+            TEXT("Scripts/ThirdPartyAssets.py link, then run SourceData/ThirdParty/Blender/p5a_props.py); the game keeps its fallback look."),
+            Prop.Asset, *ArtLocalOnlySource(Prop));
+        return false;
+    }
+
+    bool ArtImportLocalOnlyProps(const TMap<EArtSurface, UMaterial*>& Masters, TArray<UObject*>& Assets, FString& Error)
+    {
+        for (const FArtLocalOnlyProp& Prop : ArtLocalOnlyProps)
+        {
+            if (!ArtLocalOnlyInstalled(Prop)) { continue; }
+            const FString Source = ArtLocalOnlySource(Prop);
+            TMap<FString, FArtSourceMaterial> Sources;
+            TArray<UObject*> Imported;
+            if (!ArtReadSourceMaterials(Source, Sources, Error) || !ArtInterchange(Source, ArtLocalOnlyRoot, false, Imported, Error)) { return false; }
+            TArray<UStaticMesh*> Meshes;
+            for (UObject* Object : Imported) { if (auto* Mesh = Cast<UStaticMesh>(Object)) { Meshes.Add(Mesh); } }
+            if (Meshes.Num() != 1 || Meshes[0]->GetPathName() != ArtLocalOnlyMeshPath(Prop))
+            {
+                return ArtFail(Error, FString::Printf(TEXT("%s must import as the single mesh %s (%d meshes, first %s)."), *Source,
+                    *ArtLocalOnlyMeshPath(Prop), Meshes.Num(), Meshes.IsEmpty() ? TEXT("none") : *Meshes[0]->GetPathName()));
+            }
+            UStaticMesh* Mesh = Meshes[0];
+            if (UBodySetup* Body = Mesh->GetBodySetup())
+            {
+                Body->RemoveSimpleCollision();
+                Body->CollisionTraceFlag = CTF_UseSimpleAsComplex;
+            }
+            Mesh->bHasNavigationData = false;
+            if (!ArtAssignMaterials(Mesh->GetStaticMaterials(), Sources, {}, Masters, false, ArtLocalOnlyRoot, Prop.Asset, Assets, Error, ArtLocalOnlyRoot))
+            {
+                return false;
+            }
+            Mesh->PostEditChange();
+            Mesh->MarkPackageDirty();
+            Assets.Add(Mesh);
+            UE_LOG(LogLDEditor, Display, TEXT("LD_DEMO_ART_LOCAL_ONLY_PROP %s bounds=%s"), *Mesh->GetPathName(), *Mesh->GetBoundingBox().ToString());
+        }
+        return true;
+    }
+
+    // A linked store's local-only props must be imported from its current bytes; a checkout without them passes.
+    bool ArtValidateLocalOnlyProps(FString& Error)
+    {
+        for (const FArtLocalOnlyProp& Prop : ArtLocalOnlyProps)
+        {
+            if (!ArtLocalOnlyInstalled(Prop)) { continue; }
+            const FString Source = ArtLocalOnlySource(Prop);
+            auto* Mesh = LoadObject<UStaticMesh>(nullptr, *ArtLocalOnlyMeshPath(Prop));
+            TMap<FString, FArtSourceMaterial> Sources;
+            if (!Mesh) { return ArtFail(Error, ArtLocalOnlyMeshPath(Prop) + TEXT(" is missing although its local source is installed; run ImportDemoArt.ps1 -Mode ImportProps.")); }
+            if (Mesh->bHasNavigationData || (Mesh->GetBodySetup() && Mesh->GetBodySetup()->AggGeom.GetElementCount() > 0))
+            {
+                return ArtFail(Error, TEXT("Local-only prop carries collision/navigation data: ") + Mesh->GetPathName());
+            }
+            if (!ArtImportedFromCurrentBytes(Mesh->GetAssetImportData(), Source, Mesh->GetPathName(), Error)
+                || !ArtReadSourceMaterials(Source, Sources, Error)
+                || !ArtCheckMaterials(Mesh->GetStaticMaterials(), Sources, {}, FString(ArtLocalOnlyRoot) + TEXT("/"), Prop.Asset, false, Error, ArtLocalOnlyRoot))
+            {
+                return false;
+            }
+        }
         return true;
     }
 }
@@ -1544,6 +1637,7 @@ bool LDDemoArtImport::Import(FString& Error, bool bPropsOnly)
     {
         if (!ArtImportProp(Spec, Masters, *Catalog, Assets, Error)) { return false; }
     }
+    if (!ArtImportLocalOnlyProps(Masters, Assets, Error)) { return false; }
     if (!bPropsOnly && !ArtReadSavedScene(*Catalog, Catalog->Decorations, Catalog->HiddenBlockers, Error)) { return false; }
     Catalog->AirdropProp = Manifest.AirdropProp;
     if (!ArtAirdropTransform(Manifest, *Catalog, Catalog->AirdropTransform, Error)) { return false; }
@@ -1647,6 +1741,7 @@ bool LDDemoArtImport::Validate(FString& Error)
             return false;
         }
     }
+    if (!ArtValidateLocalOnlyProps(Error)) { return false; }
     Error.Reset();
     return true;
 }

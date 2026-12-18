@@ -1,0 +1,183 @@
+Phase 5A Sketchfab props: 15 models, each licensed CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+The files in this folder are modified derivatives made by SourceData/ThirdParty/Blender/p5a_props.py from the
+unchanged originals in Content/ThirdParty/CCBY/SketchfabP5A; that folder's CREDITS.md records every change.
+
+=== 01_emblem_spraycan (p5a_emblem_spraycan) ===
+Model Information:
+* title:	Spray Paint Can
+* source:	https://sketchfab.com/3d-models/spray-paint-can-7223f972a1b44194abdc8f84b896086d
+* author:	Isuk (https://sketchfab.com/Isuk)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Spray Paint Can" (https://sketchfab.com/3d-models/spray-paint-can-7223f972a1b44194abdc8f84b896086d) by Isuk (https://sketchfab.com/Isuk) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 02_gate_turnstile (p5a_gate_turnstile) ===
+Model Information:
+* title:	Subway Turnstile
+* source:	https://sketchfab.com/3d-models/subway-turnstile-eed7f05ffcff4251a3f1cbef98342093
+* author:	Gunnar Correa (https://sketchfab.com/gunnarcorrea)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Subway Turnstile" (https://sketchfab.com/3d-models/subway-turnstile-eed7f05ffcff4251a3f1cbef98342093) by Gunnar Correa (https://sketchfab.com/gunnarcorrea) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 03_airdrop_delivery_bag (p5a_airdrop_bag) ===
+Model Information:
+* title:	Magnit insulated bag
+* source:	https://sketchfab.com/3d-models/magnit-insulated-bag-3527644bfd5f4d338b407b0aa718e589
+* author:	PepeGames (https://sketchfab.com/PepeGames)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Magnit insulated bag" (https://sketchfab.com/3d-models/magnit-insulated-bag-3527644bfd5f4d338b407b0aa718e589) by PepeGames (https://sketchfab.com/PepeGames) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 04a_locker_smart (p5a_locker_smart) ===
+Model Information:
+* title:	Pick Locker (Parcel Locker Station)
+* source:	https://sketchfab.com/3d-models/pick-locker-parcel-locker-station-0354ddbcd791427d808b1f61382dc221
+* author:	prakashph (https://sketchfab.com/prakashph)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Pick Locker (Parcel Locker Station)" (https://sketchfab.com/3d-models/pick-locker-parcel-locker-station-0354ddbcd791427d808b1f61382dc221) by prakashph (https://sketchfab.com/prakashph) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 04b_cold_locker_iron (p5a_cold_locker) ===
+Model Information:
+* title:	Old iron safe
+* source:	https://sketchfab.com/3d-models/old-iron-safe-8f5ed6f1b2f0400f8630349e7b484a99
+* author:	Kirilllucas (https://sketchfab.com/Kirill_Rostovtsev)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Old iron safe" (https://sketchfab.com/3d-models/old-iron-safe-8f5ed6f1b2f0400f8630349e7b484a99) by Kirilllucas (https://sketchfab.com/Kirill_Rostovtsev) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 05a_escort_hardcase (p5a_escort_case) ===
+Model Information:
+* title:	Pelican Case Game Ready
+* source:	https://sketchfab.com/3d-models/pelican-case-game-ready-39d2111d3ef040cb918d31023ad14bab
+* author:	polbrainstorm (https://sketchfab.com/polbrainstorm)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Pelican Case Game Ready" (https://sketchfab.com/3d-models/pelican-case-game-ready-39d2111d3ef040cb918d31023ad14bab) by polbrainstorm (https://sketchfab.com/polbrainstorm) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 05b_escort_pos_dock (p5a_escort_dock) ===
+Model Information:
+* title:	Korean POS Checkout Set (한국 계산대 포스기)
+* source:	https://sketchfab.com/3d-models/korean-pos-checkout-set-8449da58e7884f07bf4e267d029c56ec
+* author:	jjj0605 (https://sketchfab.com/jjj0605)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Korean POS Checkout Set (한국 계산대 포스기)" (https://sketchfab.com/3d-models/korean-pos-checkout-set-8449da58e7884f07bf4e267d029c56ec) by jjj0605 (https://sketchfab.com/jjj0605) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 06_miniflag_banner (p5a_miniflag_banner) ===
+Model Information:
+* title:	Street advertising banner
+* source:	https://sketchfab.com/3d-models/street-advertising-banner-0ddf216bcec1412ea46e1da9aaae8eba
+* author:	Unka II (https://sketchfab.com/UnkaII)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Street advertising banner" (https://sketchfab.com/3d-models/street-advertising-banner-0ddf216bcec1412ea46e1da9aaae8eba) by Unka II (https://sketchfab.com/UnkaII) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 07_arena_fence_banner (p5a_arena_fence) ===
+Model Information:
+* title:	Crowd control barrier. Metallic rusty old. Fence
+* source:	https://sketchfab.com/3d-models/crowd-control-barrier-metallic-rusty-old-fence-3a3345997371447fb74362c066f254ac
+* author:	Rylae Shylna (https://sketchfab.com/risteralline)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Crowd control barrier. Metallic rusty old. Fence" (https://sketchfab.com/3d-models/crowd-control-barrier-metallic-rusty-old-fence-3a3345997371447fb74362c066f254ac) by Rylae Shylna (https://sketchfab.com/risteralline) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 08_rest_dummy_wingchun (p5a_rest_dummy) ===
+Model Information:
+* title:	Wing Chun Dummy
+* source:	https://sketchfab.com/3d-models/wing-chun-dummy-8203d0f2ad4548828dc2045982874e98
+* author:	aleksandarpaskas (https://sketchfab.com/aleksandarpaskas)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Wing Chun Dummy" (https://sketchfab.com/3d-models/wing-chun-dummy-8203d0f2ad4548828dc2045982874e98) by aleksandarpaskas (https://sketchfab.com/aleksandarpaskas) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 10b_thrown_dirty_sock (p5a_thrown_sock) ===
+Model Information:
+* title:	Dirty Socks
+* source:	https://sketchfab.com/3d-models/dirty-socks-a717efd5da814696a2b4c1876da1bb56
+* author:	robfitzy (https://sketchfab.com/robfitzy)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Dirty Socks" (https://sketchfab.com/3d-models/dirty-socks-a717efd5da814696a2b4c1876da1bb56) by robfitzy (https://sketchfab.com/robfitzy) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 10b_thrown_thermos (p5a_thrown_thermos) ===
+Model Information:
+* title:	Thermos
+* source:	https://sketchfab.com/3d-models/thermos-db12f86eea324db298416aeedc7c8ef8
+* author:	Toonz Media Group (https://sketchfab.com/taipl)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Thermos" (https://sketchfab.com/3d-models/thermos-db12f86eea324db298416aeedc7c8ef8) by Toonz Media Group (https://sketchfab.com/taipl) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 10b_thrown_boba_tea (p5a_thrown_boba) ===
+Model Information:
+* title:	Macha Bubble Tea
+* source:	https://sketchfab.com/3d-models/macha-bubble-tea-68e89a16259742788160a2b73f982fd8
+* author:	Ethan Buot (https://sketchfab.com/ethan.buot)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Macha Bubble Tea" (https://sketchfab.com/3d-models/macha-bubble-tea-68e89a16259742788160a2b73f982fd8) by Ethan Buot (https://sketchfab.com/ethan.buot) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 10b_thrown_plastic_stool (p5a_thrown_stool) ===
+Model Information:
+* title:	Vietnamese Red Plastic Stool — Game-ready PBR
+* source:	https://sketchfab.com/3d-models/vietnamese-red-plastic-stool-game-ready-pbr-f07bfecbffa648c3b61227760901942b
+* author:	Saigon Sidewalk Assets (https://sketchfab.com/trangiahung159)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Vietnamese Red Plastic Stool — Game-ready PBR" (https://sketchfab.com/3d-models/vietnamese-red-plastic-stool-game-ready-pbr-f07bfecbffa648c3b61227760901942b) by Saigon Sidewalk Assets (https://sketchfab.com/trangiahung159) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).
+
+=== 10b_thrown_chalk (p5a_thrown_chalk) ===
+Model Information:
+* title:	Chalk
+* source:	https://sketchfab.com/3d-models/chalk-69d8ae1b8bea4f56a0654f5dedf0b7e8
+* author:	Kroko.blend (https://sketchfab.com/jaromir.ternavskiy)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Chalk" (https://sketchfab.com/3d-models/chalk-69d8ae1b8bea4f56a0654f5dedf0b7e8) by Kroko.blend (https://sketchfab.com/jaromir.ternavskiy) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); modified for Lockdown (see CREDITS.md).

@@ -3,7 +3,8 @@
 
 // Presentation design system of the "on air" direction: the match is framed as a street-ball broadcast. Black and white
 // carry everything; one ball orange marks "me" and "can act now"; live red marks danger only. Shapes are 12 degree
-// parallelogram bars and square blocks with 2 px white rules; no rounded corners, soft shadows or glow on HUD chrome.
+// parallelogram bars and square blocks with 2 px white rules; no rounded corners or soft shadows on HUD chrome. Light on it
+// (LDFxPaint: a bar's finish, a burst, a sheen) always answers a game event or state and is never decoration.
 // The build ring (ULDWorkshop) keeps its approved street-paint card materials and may use Gold for legendary, milestone and
 // selection highlights; every other interface uses these tokens. Combat colours that already have meaning in LDHUDStyle
 // (own/enemy health, shield, momentum) stay there.
@@ -24,6 +25,10 @@ namespace LDBroadcast
     inline const FLinearColor Orange = FLinearColor(FColor(0xFF, 0x6B, 0x1A));
     inline const FLinearColor LiveRed = FLinearColor(FColor(0xE8, 0x00, 0x2E));
     inline const FLinearColor Gold = FLinearColor(FColor(0xFF, 0xD2, 0x3D));
+    // Phase 2B F3: the escort's industrial hazard yellow (black-and-yellow box) and its dock's green light, apart from the
+    // final's gold emblem.
+    inline const FLinearColor HazardYellow = FLinearColor(FColor(0xF2, 0xB8, 0x00));
+    inline const FLinearColor DockGreen = FLinearColor(FColor(0x3D, 0xDC, 0x84));
 
     // Elements (ELDCombatElement order: none, fire, water, shock, chill, rot). Shared by HUD chips, the build ring's
     // reaction table and the combat VFX tint, so one element reads as one colour everywhere.

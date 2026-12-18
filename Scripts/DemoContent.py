@@ -186,6 +186,8 @@ DISPLAY_TEXT_FORBIDDEN = re.compile(
 DISPLAY_TEXT_EDGE = frozenset((" ", "\u3000"))
 # Numbers shown to players come from typed fields, never from description prose.
 DISPLAY_DESCRIPTION_DIGIT = re.compile("[0-9\uff10-\uff19]")
+# P3-D: a card's optional foot line and hover supplementary line.
+CARD_SUPPLEMENT_FIELDS = ("foot_text", "detail_text")
 
 
 class ContentError(ValueError):
@@ -619,7 +621,7 @@ _NEW_OP_MAGNITUDES = {
 
 # #147 optional terms that only come in pairs (the native importer refuses the same shapes).
 _PAIRED_FIELDS = {
-    "lifesteal": (("hp_below", "low_hp_multiplier"),),
+    "heal": (("first_ratio", "window"),),
     "triggered_shield": (("burst_ratio", "burst_radius"),),
 }
 
@@ -644,9 +646,6 @@ def _validate_new_effect(effect, path):
     if effect["op"] == "contact_trap":
         require(0 < quantity(effect["damage_ratio"]) <= 1, "NumericDomain", path,
                 "a trap blast is a positive part of its skill payload")
-    if effect["op"] == "ground_impact":
-        require(0 < quantity(effect["outer_ratio"]) < 1, "NumericDomain", path,
-                "outer damage must be a positive fraction of central damage")
     # Issue #287 P4 (CONTENT_AND_BALANCE §4.4).
     if effect["op"] == "rot" and "ratio" in effect:
         require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", path, "a rot cut is strictly between zero and one")
@@ -714,14 +713,14 @@ _CARD_MAGNITUDES = {
     "missing_hp_attack_speed": ("ratio",), "haste_momentum": ("haste", "momentum"),
     "idle_charge": ("ratio",), "element_aura": ("radius",), "reaction_factor": ("ratio", "radius"),
     "dash_ice": ("width", "duration"), "ground_growth": ("ratio", "interval"),
-    "idle_ready_amp": ("ratio",), "thorns": ("ratio",), "skill_lifesteal": ("ratio",), "lifesteal": ("ratio",),
+    "idle_ready_amp": ("ratio",), "thorns": ("ratio",), "skill_lifesteal": ("ratio",), "lifesteal": ("max_hp_ratio",),
     "basic_projectile": ("distance", "speed", "radius"), "combo_sweep": ("angle", "ratio"),
     "speed_factor": ("ratio",), "control_amp": ("ratio",), "shield_spend": ("ratio",), "shield_damage": ("ratio",), "recent_cast_amp": ("ratio",),
     "dash_ram": ("ratio", "distance"), "tally": ("base",),
     "shield_burst_break": ("radius",),
     "brain_speed": ("ap_step", "attack_speed_ratio", "base"),
     "spellblade_echo": ("ap_ratio", "radius"),
-    "heavy_mallet": ("threshold", "convert_ratio"),
+    "heavy_mallet": ("threshold", "convert_ratio", "max_ratio", "wall_stun"),
     "projectile_flight_amp": ("distance", "ratio", "max_ratio"),
     "eagle_stance": ("distance",),
     "runaway_train": ("speed_ratio", "distance_ratio", "wall_refund"),
@@ -739,6 +738,9 @@ _CARD_MAGNITUDES = {
     "blink_back": ("window",),
     "chase_steal": ("ratio", "resist_ratio"), "element_handoff": ("window",), "juggle": ("ratio",),
     "bulk_shove": ("distance",), "hp_paid_damage": ("ratio",),
+    "rapid_fire": ("ratio",), "sweet_spot": ("flight_ratio", "inner_ratio", "outer_ratio"), "head_on": ("ratio",),
+    "hp_lead": ("distance",), "guard_rebound": ("distance", "refund"), "crowd_surge": ("ratio", "max_ratio"),
+    "quick_wit": ("ratio", "max_ratio"),
 }
 def _validate_build_card(row, ops, zone_interval):
     """Modular skill crafting: a build card is a self-contained bundle in the plain forms LDSkillCraft merges (the native
@@ -809,8 +811,8 @@ def _validate_cards(data):
         ops = _effect_set(row["effects"], identity)
         require(ops <= FORM_OPS[row["form"]], "CardForm", identity,
                 f"a {row['form']} card cannot carry {sorted(ops - FORM_OPS[row['form']])}")
-        require(row["form"] == "build" or ("requires" not in row and "exclusive" not in row), "CardForm", identity,
-                "only a build card requires host terms or excludes other cards")
+        require(row["form"] == "build" or "requires" not in row, "CardForm", identity,
+                "only a build card requires host terms")
         if "requires" in row:
             require(len(set(row["requires"])) == len(row["requires"]), "InvalidReference", identity, "a required term is named once")
         require(row["form"] == "skill" or ("host_hit_types" not in row and "host_control" not in row), "CardForm", identity,
@@ -871,6 +873,13 @@ def _validate_cards(data):
                         "a health share names a positive share and a positive cap against monsters")
             if effect["op"] == "stat_scale":
                 require(quantity(effect["ratio"]) > 0, "IneffectiveEffect", identity, "a stat scaling names a positive ratio")
+                if "duration" in effect or "distance" in effect:
+                    require(effect["stat"] == "MoveSpeed" and effect["term"] == "knockback_distance"
+                            and "duration" in effect and "distance" in effect and quantity(effect["distance"]) > 0,
+                            "ObjectShape", identity, "a run-up needs both a walk window and a full-charge distance")
+            if effect["op"] == "juggle":
+                require(("window" in effect) == ("landing_ratio" in effect),
+                        "ObjectShape", identity, "a landing bonus needs both a ratio and a window")
             if effect["op"] == "flight":
                 factors = [quantity(effect[key]) for key in ("speed_ratio", "radius_ratio", "range_ratio") if key in effect]
                 require(factors and all(0.1 <= factor <= 10 and factor != 1 for factor in factors), "NumericDomain", identity,
@@ -998,12 +1007,18 @@ def _validate_recipes(data):
                         identity, f"{entry['card']} does not offer the element {entry['element']}")
         require(sum(entry["copies"] for entry in row["cards"]) >= 2, "NumericDomain", identity,
                 "a recipe names a combination of at least two copies")
-        modes = set(CRAFT_MODES) if row["delivery"] == "any" else {row["delivery"]}
+        # Phase 4 P4-A: a body recipe (delivery "body") names body cards the body holds (LDSkillCraft::BodyRecipe).
+        body = row["delivery"] == "body"
+        modes = set(CRAFT_MODES) if row["delivery"] == "any" else set() if body else {row["delivery"]}
         for name in names:
+            if body:
+                require(name in cards and cards[name]["form"] == "body", "InvalidReference", identity,
+                        f"{name} is not a body card")
+                continue
             require(name in cards and cards[name]["form"] == "build", "InvalidReference", identity,
                     f"{name} is not a build card")
             modes &= build_card_deliveries(cards[name])
-        require(bool(modes), "InvalidReference", identity, "no delivery fits every card of the recipe")
+        require(body or bool(modes), "InvalidReference", identity, "no delivery fits every card of the recipe")
         signature = (row["delivery"], frozenset((entry["card"], entry.get("element"), entry["copies"]) for entry in row["cards"]))
         require(signature not in signatures, "DuplicateId", identity, "an earlier recipe has the same delivery and cards")
         signatures.add(signature)
@@ -1018,6 +1033,12 @@ def _validate_recipe_effects(row, cards, zone_interval):
     identity = row["id"]
     effects = row["effects"]
     ops = _effect_set(effects, identity)
+    if row["delivery"] == "body":
+        require(ops <= FORM_OPS["body"] - {"craft_cost", "hp_cost"}, "CardForm", identity,
+                "a body recipe adds body-card operations and costs nothing")
+        require("layer_card" not in row and "ground_element" not in row, "InvalidReference", identity,
+                "a body recipe joins no ground layer and leaves no ground")
+        return
     require(ops <= FORM_OPS["build"] - {"craft_cost"}, "CardForm", identity, "a recipe adds build-card operations and costs nothing")
     require(not ops & (BUILD_RIDER_OPS | {"pull"}), "MissingHandler", identity,
             "a recipe adds no rider that needs a hit or a push of its own")
@@ -1153,6 +1174,14 @@ def validate_definitions(data, ids):
             require("portrait_icon_id" not in row, "DisplayReference", identity, "portrait belongs only to character")
         for field in ("name_text", "description_text"):
             display_text(row[field], f"{identity}.{field}", field == "name_text")
+        # P3-D: a card's face sentence keeps to two lines; its foot line and the hover's supplementary line carry what the
+        # face leaves out. Both are plain prose (no digits, no placeholders) and only cards have them.
+        for field in CARD_SUPPLEMENT_FIELDS:
+            if field in row:
+                require(identity in cards, "DisplayReference", identity, f"{field} belongs only to cards")
+                display_text(row[field], f"{identity}.{field}", False)
+                require("[" not in row[field] and "]" not in row[field], "CardTemplate", f"{identity}.{field}",
+                        "supplementary card text has no placeholders")
         if identity in abilities:
             card_template(row["description_text"], abilities[identity]["effects"], f"{identity}.description_text")
         elif identity in cards:
@@ -1166,7 +1195,7 @@ def validate_definitions(data, ids):
 
 CARD_FIELDS = frozenset(("amount", "duration", "ratio", "count", "radius", "distance", "interval", "delay",
                          "secondary_ratio", "secondary_duration", "basic_count", "refund", "burst", "limit",
-                         "multiplier", "angle", "cost_ratio", "extra_duration", "step", "threshold"))
+                         "multiplier", "angle", "cost_ratio", "extra_duration", "step", "threshold", "growth"))
 CARD_PLACEHOLDER = re.compile(r"\[([a-z_]+)\.([A-Za-z_]+)\]")
 # A stat card names one bonus of its single point: [per_point.<Stat>].
 PER_POINT = "per_point"
@@ -1246,7 +1275,10 @@ def validate_numbers(data):
                 "DAILY.TyphoonPushCm", "DAILY.BumperPushCm", "DAILY.ContagionRadiusCm", "DAILY.TetherReachCm", "DAILY.TetherLengthCm", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm",
                 "FIELD.SpawnPatrolMarginCm", "FIELD.MapRecoverySeparationCm", "FIELD.MapRecoverySightCm",
                 "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm",
-                "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm"):
+                "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm", "PRESENTATION.ThreatFarCm",
+                "PRESENTATION.ThreatFrameLiftCm", "COMBAT.PinMinRemainingCm", "COMBAT.CommitDisplaceCm",
+                "OBJECTIVE.EscortDockPushMinCm", "OBJECTIVE.EscortDockPushMaxCm", "OBJECTIVE.EscortDockPushStepCm",
+                "OBJECTIVE.EscortDockCoreClearCm", "CHASE.RouteThroatCm", "CHASE.BoostTwinDetourCm", "AI.RouteSwitchBacktrackCm"):
         require(p(key) > 0, "InvalidGeometry", key, "distance must be positive")
     require(0 < params["PRESENTATION.ThreatAreaDamageRatio"]["bp"] <= params["PRESENTATION.ThreatHeavyDamageRatio"]["bp"],
             "NumericDomain", "PRESENTATION.ThreatAreaDamageRatio", "the wide-area damage bar must be positive and not above the heavy one")
@@ -1331,6 +1363,24 @@ def validate_numbers(data):
                 "GROUND.MiasmaRadiusCm", "GROUND.FieldRadiusCm"):
         require(p(key) > 0, "InvalidGeometry", key, "element and ground-state distances must be positive")
     require(p("COMBAT.BagKickCm") > 0, "InvalidGeometry", "COMBAT.BagKickCm", "a kicked bag slides a positive distance")
+    # Phase 2C: a heavy move's commitment windows grow from a flight to a ground or self area to a locked target; passive
+    # push resistance keeps a positive part of a push below a whole one, and rot cuts a shield at least as much as a heal.
+    require(p("COMBAT.CommitProjectileSec") <= p("COMBAT.CommitGroundSec") <= p("COMBAT.CommitLockSec"), "InvalidTiming",
+            "COMBAT.CommitLockSec", "the commitment windows grow from a flight to a ground area to a locked target")
+    require(0 < p("COMBAT.PassivePushKeepFloor") < 1, "NumericDomain", "COMBAT.PassivePushKeepFloor",
+            "passive push resistance keeps a positive part of a push")
+    require(p("COMBAT.RotHealCut") <= p("COMBAT.RotShieldCut") < 1, "NumericDomain", "COMBAT.RotShieldCut",
+            "rot cuts a new shield at least as much as a heal and never removes it whole")
+    # Phase 2E: a press into a cooldown's or a hard control's last moments waits inside the 450 ms pre-input hold
+    # (LDCombatPreInput::HoldWindowMs); a second copy of a card keeps a positive share of its numbers.
+    for key in ("COMBAT.PreInputCooldownTailSec", "COMBAT.PreInputControlTailSec"):
+        require(0 < p(key) < 0.45, "InvalidTiming", key, "a pre-input tail is positive and inside the 450 ms hold")
+    # Phase 2E 连胜赌注 and 街头当身: a death keeps part of the layers; a blocked third punch slows, never stops.
+    require(0 <= p("CARDS.GrowthDeathLoss") < 1 and 0 <= p("CARDS.GrowthPeakKeep") <= 1, "NumericDomain", "CARDS.GrowthDeathLoss",
+            "a death loses part of the growth layers and keeps at most all of the peak")
+    require(0 < p("CARDS.StanceCounterSlow") < 1, "NumericDomain", "CARDS.StanceCounterSlow", "a slow must keep something")
+    require(0 < p("CARDS.DuplicateCopyShare") <= 1, "NumericDomain", "CARDS.DuplicateCopyShare",
+            "a further copy of a card keeps a positive share of its numbers, never more than a whole one")
     for key in ("COMBAT.WetSlow", "COMBAT.ConductSlow", "COMBAT.ChillAttackSlow", "COMBAT.ChillMoveSlow", "COMBAT.RotHealCut",
                 "COMBAT.FermentHealCut", "COMBAT.FrostbiteAttackSlow", "GROUND.IceAccelScale"):
         require(0 < p(key) < 1, "NumericDomain", key, "a slow or cut must be strictly between zero and one")
@@ -1341,6 +1391,12 @@ def validate_numbers(data):
         require(p(tick) <= p(life), "InvalidTiming", tick, "a ticking element or ground state ticks inside its life")
     require(params["GROUND.MaxPerOwner"] <= params["GROUND.MaxTotal"] <= 40, "NumericDomain", "GROUND.MaxTotal",
             "the ground-state caps fit the observation bound of 40")
+    # P4-D street props (the native PropParameters refuses the same).
+    for key in ("PROP.HydrantWetRadiusCm", "PROP.OverloadRadiusCm", "PROP.CoolerIceRadiusCm", "PROP.CaptureClearCm",
+                "PROP.DeliveryClearCm", "PROP.BridgeClearWidthCm", "PROP.LayoutKeepClearCm", "PROP.LayoutLaneClearCm"):
+        require(p(key) > 0, "InvalidGeometry", key, "street prop distances must be positive")
+    require(0 < p("PROP.PushThroughKeep") <= 1, "NumericDomain", "PROP.PushThroughKeep",
+            "a push through a fragile prop keeps a positive share of its distance, never more than all of it")
     require(p("COMBAT.FogIntervalSec") <= p("COMBAT.FogSec"), "InvalidTiming", "COMBAT.FogIntervalSec",
             "fog pulses must fall inside the fog")
     require(params["COMBAT.OverloadBreachStacks"] <= params["COMBAT.BreachMaxStacks"], "NumericDomain",
@@ -1348,6 +1404,22 @@ def validate_numbers(data):
     require(p("AIRDROP.HealMaxHPRatio") > 0 and p("AIRDROP.Momentum") > 0
             and p("AIRDROP.MoveSpeedRatio") > 0 and p("AIRDROP.MoveSpeedSec") > 0,
             "InvalidPolicy", "AIRDROP", "healing, momentum and move-speed rewards must all be positive")
+    # Phase 2D headline events and their shares: ordered ranges, a pick limit inside the Boss's orbs, a bounty assist inside
+    # the assist window and an overflow that keeps at most the whole.
+    require(params["OBJECTIVE.ArenaPointsMin"] <= params["OBJECTIVE.ArenaPointsMax"], "NumericDomain", "OBJECTIVE.ArenaPointsMin",
+            "the arena winner's point range is ordered")
+    require(params["REWARD.BountyPoints"] <= params["REWARD.BountyMaxPoints"], "NumericDomain", "REWARD.BountyMaxPoints",
+            "the bounty pool payout range is ordered")
+    require(p("REWARD.CatchupXPRatioPerLevel") <= p("REWARD.CatchupXPRatioMax"), "NumericDomain", "REWARD.CatchupXPRatioMax",
+            "the catch-up XP step fits its cap")
+    require(p("REWARD.BountyAssistWindowSec") <= p("REWARD.AssistWindowSec"), "InvalidTiming", "REWARD.BountyAssistWindowSec",
+            "a bounty assist is an assist: its window fits the assist window")
+    require(params["BOSS.OrbPickLimit"] <= max(1, params["BOSS.Orbs"]), "NumericDomain", "BOSS.OrbPickLimit",
+            "the Boss orb pick limit fits its orbs")
+    require(p("ORB.ScatterRadiusCm") > 0, "InvalidGeometry", "ORB.ScatterRadiusCm", "point orbs scatter a positive distance")
+    require(params["CAMP.ActiveMinHigh"] + 4 * (params["CAMP.ActiveQuadrantUpper"] + params["CAMP.ActiveQuadrantLower"])
+            <= params["CAMP.ActivePerSegment"], "NumericDomain", "CAMP.ActivePerSegment",
+            "the active camp floors fit the active camp count")
     spray_ratchets = [quantity(v) for v in params["SHOWDOWN.SprayRatchetSec"]]
     require(0 < spray_ratchets[0] < spray_ratchets[1] < p("CAPTURE.SpraySec"),
             "InvalidTiming", "SHOWDOWN.SprayRatchetSec", "turf progress floors must ascend strictly inside the spray duration")
@@ -1385,8 +1457,9 @@ def validate_numbers(data):
                 "REWARD.PlayerXP")
     require(0 < p("REWARD.LevelGapXPMin") <= 1 <= p("REWARD.LevelGapXPMax"), "NumericDomain", "REWARD.LevelGapXP",
             "the level-gap XP factor must be clamped around 1")
-    # #198 points: the opening grant and one grant per level-up to the cap stay inside int64; past the cap every full
-    # GROWTH.MaxLevelPointsXP beyond the top threshold grants GROWTH.MaxLevelPoints.
+    # #198 points: the opening grant and one grant per level-up to the cap stay inside int64; past the cap the k-th
+    # overflow step needs GROWTH.MaxLevelPointsXP + (k - 1) x GROWTH.MaxLevelPointsXPStep more XP and grants
+    # GROWTH.MaxLevelPoints (Phase 2D ladder).
     checked_add(params["GROWTH.OpeningPoints"], checked_mul(level_steps, params["GROWTH.PointsPerLevel"], "GROWTH.PointsPerLevel"),
                 "GROWTH.OpeningPoints")
     # Spec §3.12: capacity grows one slot every CARDS.LevelsPerSlot levels; an offer shows CARDS.OfferSize distinct cards.
@@ -1522,6 +1595,21 @@ def _validate_pacing(data, timed_field):
     require(0 < p("EXPLORE.LockerEarliestSec") <= p("EXPLORE.LockerLatestSec")
             and p("EXPLORE.LockerLatestSec") + p("EXPLORE.LockerStaySec") <= timed_field,
             "InvalidTiming", "EXPLORE.Locker", "every locker comes out and leaves inside the timed field")
+    # Phase 2B match loop: the escort fits its segment, the dock and dummy bands are ordered, the hotspot rows name cards.
+    require(start + p("OBJECTIVE.EscortSec") <= segment, "InvalidTiming", "OBJECTIVE.EscortSec", "the escort ends inside its segment")
+    require(p("OBJECTIVE.ArenaMinOpenSec") < p("OBJECTIVE.ArenaSec"), "InvalidTiming", "OBJECTIVE.ArenaMinOpenSec",
+            "the arena's 收人 window ends before it closes")
+    require(p("OBJECTIVE.EscortDockMinCm") < p("OBJECTIVE.EscortDockMaxCm"), "InvalidGeometry", "OBJECTIVE.EscortDock",
+            "the escort dock band is ordered")
+    require(p("OBJECTIVE.EscortDockPushMinCm") <= p("OBJECTIVE.EscortDockPushMaxCm"), "InvalidGeometry", "OBJECTIVE.EscortDockPush",
+            "the escort dock push range is ordered")
+    require(p("REST.DummyMinCm") < p("REST.DummyMaxCm"), "InvalidGeometry", "REST.Dummy", "the rest dummy band is ordered")
+    card_ids = {row["id"] for row in data["cards"]}
+    hotspots = [row["hotspot"] for row in params["AI.HotspotCards"]]
+    require(len(hotspots) == len(set(hotspots)), "DuplicateId", "AI.HotspotCards", "one row per hotspot")
+    for row in params["AI.HotspotCards"]:
+        require(set(row["cards"]) <= card_ids and row["cards"] == sorted(set(row["cards"])) and (row["cards"] or row["vocab"]),
+                "InvalidReference", "AI.HotspotCards", "a hotspot row weighs sorted catalog cards or vocabulary keys")
 
 
 def _validate_momentum(data):
@@ -1538,6 +1626,16 @@ def _validate_momentum(data):
     ratios = [quantity(value) for value in params["COMBO.StepRatios"]]
     require(all(ratio > 0 for ratio in ratios), "NumericDomain", "COMBO.StepRatios", "every combo step deals damage")
     require(params["SKILL.CooldownFloorSec"]["ms"] > 0, "NumericDomain", "SKILL.CooldownFloorSec", "the floor must be positive")
+    # The Q/W/E slot skeletons: each slot's shortest reuse holds above the technical floor, the ace's native empowerment
+    # only grows its shape, and 战术专精 shortens the cooldown it keeps.
+    for slot in "QWE":
+        require(params[f"SKILL.{slot}MinReuseSec"]["ms"] >= params["SKILL.CooldownFloorSec"]["ms"], "NumericDomain",
+                f"SKILL.{slot}MinReuseSec", "a slot's shortest reuse cannot undercut the technical cooldown floor")
+    require(p("SKILL.AceShapeScale") >= 1, "NumericDomain", "SKILL.AceShapeScale", "the ace's native empowerment only grows its shape")
+    require(1 <= p("SKILL.WallLengthCap") <= 10, "NumericDomain", "SKILL.WallLengthCap",
+            "a wall's area may grow its whole length up to this share of its composed length, never shorten it")
+    require(0 < p("SKILL.NonAttackCooldownRatio") <= 1, "NumericDomain", "SKILL.NonAttackCooldownRatio",
+            "战术专精 keeps a positive part of the cooldown")
     # The auto-empower experiment (EMPOWER.*): its price fits under its threshold, both fit the bar, and its shapes only grow.
     require(0 < p("EMPOWER.Cost") <= p("EMPOWER.Threshold") <= top, "NumericDomain", "EMPOWER",
             "the empower cost fits under its threshold and the threshold fits the bar")
@@ -1556,11 +1654,14 @@ def _validate_build_envelope(data):
     max_ap = params["STAT.AP.Max"]["p2"]
     max_hp = params["STAT.MaxHP.Max"]["p2"]
     max_resist = params["STAT.Resist.Max"]["p2"]
-    # G(L) = 1 + SKILL.GrowthPerLevel x (L - 1).
     top_level = data["progression"]["max_level"]
-    factor = checked_add(10000, checked_mul(top_level - 1, params["SKILL.GrowthPerLevel"]["bp"], "SKILL.GrowthPerLevel"),
-                         "SKILL.GrowthPerLevel")
-    grow = lambda amount, path: checked_mul(amount, factor, path) // 10000
+
+    def top_factor(key):
+        return checked_add(10000, checked_mul(top_level - 1, params[key]["bp"], key), key)
+
+    factor = top_factor("SKILL.GrowthPerLevel")
+    blank_factor = top_factor("SKILL.BlankDamageGrowthPerLevel")
+    grow = lambda amount, path, scale=factor: checked_mul(amount, scale, path) // 10000
     checked_add(grow(params["COMBAT.BurnPerSec"]["p2"], "COMBAT.BurnPerSec"),
                 checked_mul(max_ap, params["COMBAT.BurnAPRatioPerSec"]["bp"], "COMBAT.BurnAPRatioPerSec") // 10000, "COMBAT.BurnPerSec")
     # #198 reaction R = Base + (L - 1) x PerLevel + APRatio x AP; it never grows with G.
@@ -1569,10 +1670,12 @@ def _validate_build_envelope(data):
                            "COMBAT.ReactionBase")
     checked_add(reaction, checked_mul(max_ap, params["COMBAT.ReactionAPRatio"]["bp"], "COMBAT.ReactionAPRatio") // 10000,
                 "COMBAT.ReactionAPRatio")
+    deliveries = {row["id"] for row in data["abilities"]}
     for row in (*data["abilities"], *data["cards"], *data["recipes"]):
         for effect in all_effects(row):
             base = effect["base"]["p2"] if "base" in effect else 0
-            base = grow(base, row["id"])
+            blank_damage = row["id"] in deliveries and effect["op"] == "damage"
+            base = grow(base, row["id"], blank_factor if blank_damage else factor)
             if effect["op"] == "timed_stat_bonus":
                 for stat in effect.get("stats", {}).values():
                     for storage in ("p2", "bp"):

@@ -44,7 +44,7 @@ public:
     // The camp whose anchor id is Anchor, or null.
     const FLDDemoCampPlacement* FindCampByAnchor(FName Anchor) const;
     bool FindDisplay(const FString& Id, const FLDDemoDisplayDefinition*& Out, FString& Error) const;
-    // Skill growth: Ability's value set as its owner at Level uses it (LDSkillGrowth::GrowValues with SKILL.GrowthPerLevel).
+    // The owner's level-grown delivery before card composition (LDSkillGrowth::GrowDelivery).
     // Null for an ability outside this snapshot or a level outside 1..MaxLevel. Stable for the snapshot's life.
     const FLDDemoAbilityValues* FindValues(const FLDDemoAbilityDefinition& Ability, uint8 Level) const;
 

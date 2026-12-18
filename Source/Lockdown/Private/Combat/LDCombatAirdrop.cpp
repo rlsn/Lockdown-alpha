@@ -5,6 +5,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDLifeAuthority.h"
 #include "World/LDAirdrop.h"
+#include "Core/LDLog.h"
 
 namespace
 {
@@ -205,6 +206,51 @@ bool ALDCombatDirector::ApplyAirdropReward(const FGuid& Contender, const FLDGame
     Out.MomentumAfterP2 = Body->Resources.MomentumP2;
     Out.MoveSpeedBonusUntilMs = Bonus.ExpiresAtMs;
     bOutApplied = true;
+    Error.Reset();
+    return true;
+}
+
+bool ALDCombatDirector::GrantChaseBoost(const FLDCombatBodyRef& Ref, int64 SpeedBp, int64 DurationMs, int32 SlowWards,
+    const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    ILDLifeAuthority* Mode = Authority();
+    if (!Mode || Mode->ValidateWritePermit(Permit, ELDCommitPhase::Capture) != ELDCommitReject::None)
+    {
+        Error = TEXT("A boost pad lands only with the current Capture permit.");
+        return false;
+    }
+    ALDCharacter* Actor = nullptr;
+    FLDBodyCombatState* Body = FindBody(Ref, &Actor);
+    if (!Body || !Actor || Body->bPendingDeath || Body->Victim.Kind != ELDVictimKind::Contender || DurationMs <= 0) { Error.Reset(); return true; }
+    return ApplyChaseBoost(*Body, *Actor, SpeedBp, DurationMs, SlowWards, Permit.GetBoundary().AtMs, Error);
+}
+
+bool ALDCombatDirector::ApplyChaseBoost(FLDBodyCombatState& Target, ALDCharacter& Actor, int64 SpeedBp, int64 DurationMs, int32 SlowWards,
+    int64 Now, FString& Error)
+{
+    FLDBodyCombatState* Body = &Target;
+    FLDCombatTimedBonus Bonus;
+    Bonus.SourceDefinition = FName(TEXT("final_boost"));
+    Bonus.EffectId = FGuid::NewGuid();
+    if (SpeedBp > 0)
+    {
+        FLDDemoStatBonus& Stat = Bonus.Stats.AddDefaulted_GetRef();
+        Stat.Stat = ELDDemoBonusStat::MoveSpeedBonusRatio;
+        Stat.Amount = SpeedBp;
+    }
+    if (!LDMatchLifecycle::AddDurationMs(Now, DurationMs, Bonus.ExpiresAtMs, Error)) { return false; }
+    const TArray<FLDCombatTimedBonus> Previous = Body->TimedBonuses;
+    LDTactical::ApplyTimedBonus(Body->TimedBonuses, Bonus);
+    if (!Bonus.Stats.IsEmpty() && !RefreshTemporary(*Body, &Actor, Now, Error))
+    {
+        Body->TimedBonuses = Previous;
+        return false;
+    }
+    Body->BoostSlowWards = FMath::Max(0, SlowWards);
+    Body->BoostWardUntilMs = SlowWards > 0 ? Bonus.ExpiresAtMs : 0;
+    ++Body->StateRevision;
+    if (FLDCombatEntityRecord* Record = FindRecord(Body->Victim.EntityId)) { ++Record->BoostCount; }
+    MarkViewChanged(Body->Victim.EntityId);
     Error.Reset();
     return true;
 }

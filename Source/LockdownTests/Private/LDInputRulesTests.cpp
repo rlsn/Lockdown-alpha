@@ -71,4 +71,15 @@ bool FLDLobbyLineTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Serial 0 is never a refusal"),LDLobbyLine::Refused(1,0,0));
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDRoomAddressLineTest,"Lockdown.Rules.LobbyRoomAddress",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDRoomAddressLineTest::RunTest(const FString& Parameters)
+{
+    TestEqual(TEXT("The closed eye shows the masked address with its port"),LDRoomAddress::Shown(TEXT("192.168.1.23:7777"),false),
+        FString(TEXT("***.***.***.***:7777")));
+    TestEqual(TEXT("The open eye shows the full address and its room code"),LDRoomAddress::Shown(TEXT("192.168.1.23:7777"),true),
+        FString(TEXT("192.168.1.23:7777 · FG-Q91H-819S")));
+    TestEqual(TEXT("An address without a code shows alone when open"),LDRoomAddress::Shown(TEXT("localhost:7777"),true),
+        FString(TEXT("localhost:7777")));
+    return true;
+}
 #endif

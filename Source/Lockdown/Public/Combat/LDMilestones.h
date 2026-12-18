@@ -54,4 +54,22 @@ namespace LDMilestones
     LOCKDOWN_API int64 LeashReturnHpP2(int64 HpBeforeP2, int64 MaxHpP2, int64 RegainBp);
     // Share of a P2 amount in basis points, floored without overflow.
     LOCKDOWN_API int64 ShareP2(int64 ValueP2, int64 Bp);
+
+    // 掏兜 (Phase 2E): whether a committed hit lays a stack. Only a contender's own third primary basic punch (not an extra
+    // strike, a rider or a derived copy) on a carrier does, and one basic action (Token) lays at most one stack, so no copy of
+    // the same punch landing in the same instant lays a second.
+    struct FPickpocketHit
+    {
+        bool bThirdPrimary = false;
+        bool bExtraStrike = false;
+        bool bRider = false;
+        bool bDerived = false;
+        uint64 Token = 0;
+    };
+    LOCKDOWN_API bool PickpocketCounts(const FPickpocketHit& Hit, uint64 LastToken, bool bSameCarrierInWindow);
+    // The stacks that knock a carrier's emblem down: MILESTONE.PickpocketStacks, or MILESTONE.PickpocketOverheatStacks on a
+    // carrier Phase 2F's 8 s stall overheated (never more than a cool carrier needs).
+    LOCKDOWN_API int32 PickpocketStacksToKnock(const FLDDemoMilestoneParameters& P, bool bOverheated);
+    // 重装接盘 (Phase 2F): the passive push resistance (bp, a term of 1 / (1 + sum)) that cuts a push by CutBp on its own.
+    LOCKDOWN_API int64 HeavyCarryResistBp(int64 CutBp);
 }

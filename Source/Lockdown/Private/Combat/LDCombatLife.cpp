@@ -9,6 +9,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
 #include "Framework/LDLifeAuthority.h"
+#include "Framework/LDGameMode.h"
 #include "Framework/LDVFXTestGameMode.h"
 #include "Engine/World.h"
 
@@ -317,6 +318,37 @@ void ALDCombatDirector::RemoveRegisteredBody(const FLDCombatBodyRef& Ref)
         }
     }
     UE_LOG(LogLDCombat,Error,TEXT("LD_DEMO_BODY_RETIRE_MISMATCH"));
+}
+
+bool ALDCombatDirector::SyncParkedContenders(const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    const ALDGameMode* Mode=Core();
+    if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::RespawnsAndWorld)!=ELDCommitReject::None)
+    {
+        Error=TEXT("The disconnect park follows the core only under the current RespawnsAndWorld permit.");
+        return false;
+    }
+    const int64 NowMs=Mode->GetAuthorityNowMs();
+    for (auto& Pair : Bodies)
+    {
+        FLDBodyCombatState& Body=Pair.Value;
+        // Camp members use suspension for the rest freeze; only contenders follow the park.
+        if (Body.Victim.Kind!=ELDVictimKind::Contender || Body.bPendingDeath) { continue; }
+        const bool bParked=Mode->IsContenderParked(Body.Victim.EntityId);
+        if (Body.bSuspended==bParked) { continue; }
+        // A parked body releases nothing it had started; already released effects follow their own rules.
+        if (bParked) { AbandonAction(Body,ELDCombatReject::Cancelled); }
+        Body.bSuspended=bParked;
+        // Nothing accrues while parked (RegenerateBodies consumes the interval): a resume restarts the out-of-combat clock.
+        Body.RegenThroughMs=FMath::Max(Body.RegenThroughMs,NowMs);
+        if (!bParked) { Body.LastCombatAtMs=NowMs; }
+        ++Body.StateRevision;
+        MarkViewChanged(Body.Victim.EntityId);
+        UE_LOG(LogLDCombat,Display,TEXT("LD_CONTENDER_PARK entity=%s parked=%d hp_p2=%lld at_ms=%lld"),*LDLog::Id(Body.Victim.EntityId),
+            bParked ? 1 : 0,Body.Resources.HpP2,NowMs);
+    }
+    Error.Reset();
+    return true;
 }
 
 void ALDCombatDirector::CancelEntityEffects(const FGuid& Entity)

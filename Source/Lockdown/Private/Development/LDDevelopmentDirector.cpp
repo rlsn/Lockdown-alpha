@@ -1517,7 +1517,7 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::DevPrepareEvaluationExperience(co
 #endif
 
 FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareFieldReward(const FGuid& ContenderId, int64 GrantXP, ELDFieldRewardKind Kind,
-    FName Event, uint64 Serial, int32 PointScale) const
+    FName Event, uint64 Serial, int32 PointScale, int32 FieldSegment) const
 {
     FLDPrepareGrowthResult Result = PrepareExperience(ContenderId, GrantXP);
     if (!Result.IsSuccess())
@@ -1558,6 +1558,25 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareFieldReward(const FGuid& C
     if (DrawReason != ELDGrowthReason::None)
     {
         return DevelopmentPrepareFailure(DrawReason, TEXT("The field reward does not draw from the approved supply."));
+    }
+    // Phase 2D: past FIELD.EventPointSoftCap within one timed field segment an event's points pay half (the final spray and
+    // the bounty card offer are not field event points). A reward owed across boundaries counts against the segment it was
+    // earned in (FieldSegment), not the one its retry settles in.
+    if (Grant.Result == ELDFieldRewardResult::Points && Kind != ELDFieldRewardKind::FinalSpray)
+    {
+        const ALDGameMode* GameMode = Mode();
+        const int32 Segment = FieldSegment != LDProgression::FieldSegmentNow ? FieldSegment
+            : GameMode && GameMode->GetTimeline().GetStage() == ELDMatchStage::Field
+                ? int32(GameMode->GetTimeline().GetFieldSegment()) : LDProgression::NoFieldSegment;
+        if (Segment >= 0 && Segment < int32(UE_ARRAY_COUNT(Prepared.NewProgression.EventPointsInSegment)))
+        {
+            int64& Tally = Prepared.NewProgression.EventPointsInSegment[Segment];
+            const int64 Raw = Grant.Points;
+            Grant.Points = LDProgression::CapEventPoints(Tally, Raw, Definitions.Parameters.Economy.EventPointSoftCap,
+                Definitions.Parameters.Economy.EventPointOverflowBp);
+            Tally = Raw > MAX_int64 - Tally ? MAX_int64 : Tally + Raw;
+            Grant.RawPoints = Raw;
+        }
     }
     const FLDGrowthBuild BuildBefore = Prepared.NewBuild;
     const uint16 EarnedBefore = Prepared.NewProgression.CardOffersEarned;

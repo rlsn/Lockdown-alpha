@@ -171,6 +171,60 @@
       "height": 128,
       "purpose": "Seat 8's avatar: head and jersey of its lobby portrait, shown wherever the HUD names the seat",
       "provenance": "Cut from SourceData/UI/lobby_seat_8.png by Scripts/MakeLobbySeats.py. No third-party art."
+    },
+    {
+      "id": "lesson_1",
+      "path": "lesson_1.png",
+      "sha256": "734d5826a458f3a1aad5bf705087c88ee9d499519d37d97d5c12976e55b302c9",
+      "width": 960,
+      "height": 330,
+      "purpose": "How to play: emblem",
+      "provenance": "Cropped from Lockdown in-game capture Match_FinalEmblem_1080_100.png"
+    },
+    {
+      "id": "lesson_2",
+      "path": "lesson_2.png",
+      "sha256": "ccb0bb8c03bfc4ca79d5a8f11c9282d1eda0dda0e49f82d9774b3594987f0f0b",
+      "width": 960,
+      "height": 330,
+      "purpose": "How to play: movement",
+      "provenance": "Cropped from Lockdown in-game capture Match_Field2_1080_100.png"
+    },
+    {
+      "id": "lesson_3",
+      "path": "lesson_3.png",
+      "sha256": "883dc89efaaeb11caab79e648015bf99464554019d3fbe14b4f452909af0166f",
+      "width": 960,
+      "height": 165,
+      "purpose": "How to play: skills",
+      "provenance": "Cropped from Lockdown in-game capture Match_Scoreboard_1080_100.png"
+    },
+    {
+      "id": "lesson_4",
+      "path": "lesson_4.png",
+      "sha256": "91b6148ef62417bbb9efeea2804fd58aa3ba99165350977f8e6dd4025c24175d",
+      "width": 922,
+      "height": 330,
+      "purpose": "How to play: build",
+      "provenance": "Cropped from Lockdown in-game capture Page_Rest_Batches_1920x1080_100.png"
+    },
+    {
+      "id": "lesson_5",
+      "path": "lesson_5.png",
+      "sha256": "4060a86d6de08c511bc6d9b0a8f4872b8c461cc1adc45279f71ed2204857cfe6",
+      "width": 842,
+      "height": 330,
+      "purpose": "How to play: level",
+      "provenance": "Cropped from Lockdown in-game capture Page_Field_Stats_1920x1080.png"
+    },
+    {
+      "id": "lesson_6",
+      "path": "lesson_6.png",
+      "sha256": "6700c93d1842d0e959014c453bac6297f026aa42a5f7af3d9ef40fc337774d61",
+      "width": 542,
+      "height": 330,
+      "purpose": "How to play: elements",
+      "provenance": "Cropped from Lockdown in-game capture Page_Rest_Pair_1280x720_125.png"
     }
   ]
 }

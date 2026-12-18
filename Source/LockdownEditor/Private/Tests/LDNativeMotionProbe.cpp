@@ -1053,6 +1053,17 @@ bool FLDNativeDashProbe::RunTest(const FString& Parameters)
         Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor() && Move->Velocity.Size2D()<1.);
     TestFalse(TEXT("A heading straight into touching geometry is refused before release"),Move->CanStartDash(FVector(1,0,0),20));
     TestTrue(TEXT("Turning away from the wall the dash may start"),Move->CanStartDash(FVector(-1,0,0),20));
+    // D 丝滑档: only a dead end refuses a nearly head-on dash; one 5 or 20 degrees off slides along the open wall.
+    TestTrue(TEXT("5 degrees off head-on, the dash slides along the open wall"),
+        Move->CanStartDash(FVector(1,0,0).RotateAngleAxis(5.,FVector::UpVector),20));
+    TestTrue(TEXT("20 degrees off head-on, the dash slides along the wall"),
+        Move->CanStartDash(FVector(1,0,0).RotateAngleAxis(20.,FVector::UpVector),20));
+    // A side wall 5 cm beside the capsule closes the +Y slide: a dead corner.
+    if (!TestNotNull(TEXT("Side wall"),Fixture.Box({WallFaceX-60.,CapsuleRadius+15.,200.},{60.,10.,200.}))) { return false; }
+    TestFalse(TEXT("Nearly head-on into a dead corner (no slide room that way) is refused"),
+        Move->CanStartDash(FVector(1,0,0).RotateAngleAxis(5.,FVector::UpVector),20));
+    TestTrue(TEXT("The same angle toward the open side still slides"),
+        Move->CanStartDash(FVector(1,0,0).RotateAngleAxis(-5.,FVector::UpVector),20));
     return true;
 }
 

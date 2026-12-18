@@ -1,4 +1,5 @@
 #include "Audio/LDAudioCueTracker.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Vision/LDViewTypes.h"
 #include "Development/LDDemoContentIds.h"
 
@@ -122,22 +123,33 @@ void FLDAudioCueTracker::ObserveFieldEvents(const FLDAudioFrame& Frame, const FL
         { LDAudio::AddUnique(Out, ELDAudioCue::CampFirstClear); }
     }
 
-    // The mid-field objective (mini flag or arena): opening, a new sole sprayer, a contest and the win.
-    const FLDObjectiveView& Objective = Public.Objective;
-    if (Objective.Serial != 0)
+    // The mid-field objectives (F1's two flags, the arena, the F3 escort), each row by its serial and slot: opening, a new
+    // sole sprayer or carrier, a contest (a held dock read) and the win.
+    for (const FLDObjectiveView& Objective : Public.Objectives)
     {
-        const bool bSame = Objective.Serial == ObjectiveSeen.Serial;
-        const bool bWasOpen = bSame && ObjectiveSeen.Phase == ELDObjectivePhase::Open;
-        if (Objective.Phase == ELDObjectivePhase::Announced && (!bSame || ObjectiveSeen.Phase != ELDObjectivePhase::Announced))
+        if (Objective.Serial == 0) { continue; }
+        const FLDObjectiveView* Seen = ObjectivesSeen.FindByPredicate([&Objective](const FLDObjectiveView& Row)
+            { return Row.Serial == Objective.Serial && Row.Slot == Objective.Slot; });
+        const FLDObjectiveView Was = Seen ? *Seen : FLDObjectiveView();
+        const bool bSame = Seen != nullptr;
+        const bool bWasOpen = bSame && Was.Phase == ELDObjectivePhase::Open;
+        if (Objective.Phase == ELDObjectivePhase::Announced && (!bSame || Was.Phase != ELDObjectivePhase::Announced))
         { LDAudio::AddUnique(Out, ELDAudioCue::ObjectiveAnnounced); }
         else if (Objective.Phase == ELDObjectivePhase::Open && !bWasOpen) { LDAudio::AddUnique(Out, ELDAudioCue::CaptureOpened); }
-        else if (Objective.Phase == ELDObjectivePhase::Won && (!bSame || ObjectiveSeen.Phase != ELDObjectivePhase::Won))
+        else if (Objective.Phase == ELDObjectivePhase::Won && (!bSame || Was.Phase != ELDObjectivePhase::Won))
         { LDAudio::AddUnique(Out, ELDAudioCue::CaptureDone); }
         else if (Objective.Phase == ELDObjectivePhase::Open)
         {
-            if (Objective.bContested && !ObjectiveSeen.bContested) { CaptureCue(Frame, ELDAudioCue::CaptureContested, Out); }
-            else if (!Objective.bContested && Objective.Sprayer.IsValid() && Objective.Sprayer != ObjectiveSeen.Sprayer)
-            { CaptureCue(Frame, ELDAudioCue::CaptureStarted, Out); }
+            const FGuid& Holder = Objective.Kind == ELDObjectiveKind::Escort ? Objective.Carrier : Objective.Sprayer;
+            const FGuid& HolderWas = Objective.Kind == ELDObjectiveKind::Escort ? Was.Carrier : Was.Sprayer;
+            if (Objective.bContested && !Was.bContested) { CaptureCue(Frame, ELDAudioCue::CaptureContested, Out); }
+            else if (!Objective.bContested && Holder.IsValid() && Holder != HolderWas) { CaptureCue(Frame, ELDAudioCue::CaptureStarted, Out); }
+            // Phase 2F: the box carrier's sonar pulse sounds like the final's (P3-C: apart from the contest chain, never swallowed).
+            if (Objective.Kind == ELDObjectiveKind::Escort && Holder.IsValid() && Holder == HolderWas && Was.Ping.PulseAtMs > 0
+                && Objective.Ping.PulseAtMs != Was.Ping.PulseAtMs && !Objective.Ping.bLive)
+            {
+                LDAudio::AddUnique(Out, ELDAudioCue::CarrierPing);
+            }
         }
     }
 
@@ -147,6 +159,11 @@ void FLDAudioCueTracker::ObserveFieldEvents(const FLDAudioFrame& Frame, const FL
         if (Was.bChanneling && !Public.Lockers.ContainsByPredicate([&Was](const FLDLockerView& Now) { return Now.AnchorId == Was.AnchorId; }))
         { LDAudio::AddUnique(Out, ELDAudioCue::LockerOpen); }
     }
+    // Phase 2B 冷区肥柜: the F2 cold-zone locker coming out is a public high-value target; it reuses the camp marker's reveal
+    // sting (no sound of its own).
+    const auto IsCold = [](const FLDLockerView& Locker) { return Locker.bCold; };
+    if (Public.Lockers.ContainsByPredicate(IsCold) && !LockersSeen.ContainsByPredicate(IsCold))
+    { LDAudio::AddUnique(Out, ELDAudioCue::CampMarked); }
 
     // 上热搜: a newly named leader; the player hears his own naming apart from another's.
     const FGuid& Leader = Public.Leader.Leader;
@@ -208,11 +225,19 @@ void FLDAudioCueTracker::ObserveTurfRush(const FLDAudioFrame& Frame, const FLDPu
         else if (!Emblem.Carrier.IsValid() && Was->Carrier.IsValid()) { LDAudio::AddUnique(Out, ELDAudioCue::BadgeDrop); }
         else if (Emblem.Carrier.IsValid())
         {
-            // A channel held by someone in the gate is still a channel: holding and resuming make no sound.
+            // Phase 2F: the read's rising charge whistle as it starts, an icy brake the instant it is held (a rival or a 画地为牢
+            // zone; resuming is silent) and a crisp shatter when it breaks (D0: leaving the gate or an unheld stun).
             const bool bChannel = Emblem.DeliverDueAtMs > 0 || Emblem.bDeliverHeld;
             const bool bWasChannel = Was->DeliverDueAtMs > 0 || Was->bDeliverHeld;
             if (bChannel && !bWasChannel) { LDAudio::AddUnique(Out, ELDAudioCue::DeliverStart); }
-            else if (!bChannel && bWasChannel) { LDAudio::AddUnique(Out, ELDAudioCue::DeliverBreak); }
+            else if (!bChannel && bWasChannel) { LDAudio::AddUnique(Out, ELDAudioCue::ReactionShatter); }
+            else if (bChannel && Emblem.bDeliverHeld && !Was->bDeliverHeld) { LDAudio::AddUnique(Out, ELDAudioCue::GroundIceStart); }
+            // 声呐脉冲: the "滴—" of each pulse that publishes the carrier's place (a live marker has no pulse to tell). P3-C: apart
+            // from the read's chain, so a pulse landing on the frame a read starts or breaks still sounds.
+            if (Emblem.Ping.PulseAtMs != Was->Ping.PulseAtMs && Was->Ping.PulseAtMs > 0 && !Emblem.Ping.bLive)
+            {
+                LDAudio::AddUnique(Out, ELDAudioCue::CarrierPing);
+            }
         }
     }
     for (const FLDTurfScoreView& Row : Public.Scores)
@@ -231,7 +256,6 @@ void FLDAudioCueTracker::ObserveClock(const FLDAudioFrame& Frame, const FLDPubli
     {
         ClockGeneration = Public.Generation;
         ClockSeenAtMs = Frame.bClock ? Frame.NowMs : -1;
-        CarrierPingAtMs = -1;
         return;
     }
     const auto Crossed = [this, &Frame](int64 At) { return ClockSeenAtMs < At && Frame.NowMs >= At; };
@@ -257,17 +281,6 @@ void FLDAudioCueTracker::ObserveClock(const FLDAudioFrame& Frame, const FLDPubli
             if (Crossed(Timeline.StepEndsAtMs - Second * 1000)) { LDAudio::AddUnique(Out, ELDAudioCue::CountdownTick); }
         }
     }
-    // The carrier ping: everyone hears it every CarrierPingMs while any emblem is carried (the pickup sounds on its own).
-    const bool bCarried = Public.Phase == ELDMatchPhase::CaptureOpen
-        && Public.Emblems.ContainsByPredicate([](const FLDEmblemView& Emblem) { return Emblem.Carrier.IsValid(); });
-    if (!bCarried) { CarrierPingAtMs = -1; }
-    else if (CarrierPingAtMs < 0) { CarrierPingAtMs = Frame.NowMs + CarrierPingMs; }
-    else if (Frame.NowMs >= CarrierPingAtMs)
-    {
-        LDAudio::AddUnique(Out, ELDAudioCue::CarrierPing);
-        // A long gap between samples rings once and restarts the beat from now instead of catching up.
-        CarrierPingAtMs = CarrierPingAtMs + CarrierPingMs > Frame.NowMs ? CarrierPingAtMs + CarrierPingMs : Frame.NowMs + CarrierPingMs;
-    }
     ClockSeenAtMs = FMath::Max(ClockSeenAtMs, Frame.NowMs);
 }
 
@@ -276,7 +289,7 @@ void FLDAudioCueTracker::Remember(const FLDPublicMatchView& Public)
     TimelineSeen = Public.Timeline;
     AirdropSeen = Public.Airdrop;
     MarkersSeen = Public.Markers;
-    ObjectiveSeen = Public.Objective;
+    ObjectivesSeen = Public.Objectives;
     LockersSeen = Public.Lockers;
     LeaderSeen = Public.Leader.Leader;
     BossSeen = Public.Boss.Phase;
@@ -421,7 +434,7 @@ void FLDAudioCueTracker::ObserveOwn(const FLDAudioFrame& Frame, TArray<ELDAudioC
             // The peddler has no public use event: the own claimed offer is its reward row.
             for (int32 Index = FMath::Max(0, GrowthRewards); Index < Growth->FieldRewards.Num(); ++Index)
             {
-                if (Growth->FieldRewards[Index].Event == FName(TEXT("peddler"))) { LDAudio::AddUnique(Out, ELDAudioCue::VendorUse); }
+                if (Growth->FieldRewards[Index].Event == FName(LDFieldRewardEvent::Peddler)) { LDAudio::AddUnique(Out, ELDAudioCue::VendorUse); }
             }
             GrowthRewards = Growth->FieldRewards.Num();
         }
@@ -459,7 +472,8 @@ void FLDAudioCueTracker::ObserveCombatRefusal(const FLDCombatActionReceipt& Rece
         || Receipt.Entry == ELDCombatEntry::Dash || Receipt.Entry == ELDCombatEntry::Basic;
     if (!bSlot || Receipt.Phase != ELDCombatPhase::Rejected || Receipt.Origin != ELDCombatRequestOrigin::Direct
         || Receipt.Reject == ELDCombatReject::None || Receipt.Reject == ELDCombatReject::Cancelled) { return; }
-    if (LocalSeconds - LastRejectAt < RejectRepeatSeconds) { return; }
+    // Compared as an end time, not a difference, so a refusal exactly one window later is heard (10.12 - 10.0 < 0.12 in doubles).
+    if (LocalSeconds < LastRejectAt + RejectRepeatSeconds) { return; }
     LastRejectAt = LocalSeconds;
     LDAudio::AddUnique(Out, ELDAudioCue::UIReject);
 }

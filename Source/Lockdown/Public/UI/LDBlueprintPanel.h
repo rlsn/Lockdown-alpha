@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "UI/LDWidgets.h"
 #include "Development/LDBuildBlueprint.h"
+#include "UI/LDBuildPin.h"
 #include "LDBlueprintPanel.generated.h"
 class UBorder;
 class UScrollBox;
@@ -25,14 +26,40 @@ public:
     virtual bool ClosePanel() override;
     // Player-facing text of one valid record (also used for an imported file).
     static FString Describe(const FLDBlueprintRecord& Record, const FLDDemoContentDefinitions* Definitions);
+    // B5: the shown pin's cards in five lanes (Q, W, E, the dash, the body), each lane in the pin's order; the visual strip
+    // draws one lane per slot, its cards linked by a bolt.
+    static TArray<TArray<FName>> PinLanes(const FLDBuildPin& Pin);
+    // B5: the 路标 stamp's scale Age seconds after pinning: it drops from StampFrom to 1 within StampLand (an Arrive), stays,
+    // and is gone (0) after StampStay.
+    static constexpr float StampFrom=1.7f;
+    static constexpr double StampLand=.22;
+    static constexpr double StampStay=1.6;
+    static float PinStampScale(double Age);
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaSeconds) override;
     virtual UWidget* FocusScope() const override;
     virtual UWidget* HitArea() const override;
 private:
-    // Match: this match's record is the one shown; List: none is chosen; Imported: a saved file is shown.
-    enum class EMode : uint8 { Match, List, Imported };
+    // Match: this match's record is the one shown; List: none is chosen; Imported: a saved file is shown; Template: one of the
+    // five built-in street templates (P4-C Build Pin C1).
+    enum class EMode : uint8 { Match, List, Imported, Template };
+    // P4-C Build Pin C1: the street template Index on the right, read-only.
+    void ShowTemplate(int32 Index);
+    // The pin the right side offers (a template's, this match's or a saved file's build; empty: none) and the current pin's line.
+    FLDBuildPin ShownPin;
+    int32 SelectedTemplate=INDEX_NONE;
+    void RefreshPin();
+    // 钉为下局路标 (or, when the shown build is already the pin, 取消下局路标): written to the local settings only.
+    void PinShown();
+    // B5: paints the visual strip (lanes, bolts, the name stamp and the 路标 seal).
+    void PaintStrip(const LDUIPaint::FContext& P);
+    UPROPERTY() TObjectPtr<UVerticalBox> TemplateList;
+    UPROPERTY() TObjectPtr<UTextBlock> PinText;
+    UPROPERTY() TObjectPtr<ULDCommandButton> PinButton;
+    // B5: the visual strip over the shown build and when the shown build was last pinned (-1: no stamp).
+    UPROPERTY() TObjectPtr<UWidget> PinStrip;
+    double PinnedAt=-1.;
     void ShowMatch();
     // Reads the saved files again into the left column.
     void ShowList();
@@ -42,14 +69,16 @@ private:
     void RefreshMatch();
     void SetAction(const FString& Text);
     void ShowRecord(const FLDBlueprintRecord& Record,const FLDDemoContentDefinitions* Local);
+    FLDBlueprintRecord DisplayRecord;
+    void ShowVersion(int32 Index,const FLDDemoContentDefinitions* Local);
     ULDBuildBlueprintComponent* Channel() const;
     const FLDDemoContentDefinitions* Definitions();
     UPROPERTY() TObjectPtr<UWidget> MainPanel;
+    UPROPERTY() TObjectPtr<UWidget> DialogFace;
     UPROPERTY() TObjectPtr<UWidget> MatchSection;
     UPROPERTY() TObjectPtr<UVerticalBox> MatchTile;
     UPROPERTY() TObjectPtr<UWidget> PastSection;
     UPROPERTY() TObjectPtr<UScrollBox> FileScroll;
-    UPROPERTY() TObjectPtr<UWidget> Placeholder;
     UPROPERTY() TObjectPtr<UWidget> DetailColumn;
     // The saved file shown on the right (Imported).
     FString SelectedPath;

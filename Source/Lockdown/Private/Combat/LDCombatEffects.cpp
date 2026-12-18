@@ -12,6 +12,7 @@
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Development/LDDemoContentCatalog.h"
+#include "Development/LDProgressionRules.h"
 #include "Development/LDSkillGrowth.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDLifeAuthority.h"
@@ -197,6 +198,11 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         if (!TryFlop(*Body,Hit,NowMs,bVoided,Error)) { return false; }
         if (bVoided) { return true; }
     }
+    // Phase 2E: a direct hit from another contender breaks 回春's pending rest; a host's native hit takes its action cards'
+    // terms (sweet spot, head-on, health lead, crowd surge) before its crit and damage resolve.
+    if (!bProtected) { BreakMend(*Body,Hit,NowMs); }
+    if (Source && !bProtected && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId
+        && !ApplyActionCardTerms(Hit,*Body,*Source,NowMs,Error)) { return false; }
     // A primary basic crits (its whole package), sampled once at its release; a skill hit crits only through Y09 or its own
     // stat_scale crit card, which let a native skill hit sample its own (once per HitId), before a tab defers it whole.
     if (!Hit.bCritical && Source && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId)
@@ -216,10 +222,17 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     {
         if (Hit.TetherMs>0 && (!Hit.CastLedger || !Hit.CastLedger->bTethered))
         {
-            if (Hit.CastLedger) { Hit.CastLedger->bTethered=true; }
-            StartTether(Hit,NowMs);
+            // A release that ties several bodies ties each once.
+            const bool bTied=Hit.TetherCount>1 && Tethers.ContainsByPredicate([&Hit](const FLDCombatTether& Row)
+            { return Row.Caster==Hit.SourceBody && Row.EffectId==Hit.EffectId && Row.Target==Hit.Target; });
+            if (!bTied)
+            {
+                if (Hit.CastLedger) { Hit.CastLedger->bTethered=++Hit.CastLedger->Ties>=Hit.TetherCount; }
+                StartTether(Hit,NowMs);
+            }
         }
     }
+    if (Source && !bProtected && !OnLeashedHit(*Source,Hit,NowMs,Error)) { return false; }
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
@@ -259,26 +272,44 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Hit.TargetHPRatioBp=0;
     }
     const bool bDirectFromOther=IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId;
-    // juggle: another skill of the holder striking the body its host knocked, still in flight, hits harder and pushes it
-    // again as far as the host did (once per flight; the new push marks it again for the skill that dealt it).
-    // The mark holds only while the push it rides still moves the body: a wall that stopped it early or a later knockback
-    // voids it.
+    // One mark for the source life and slot, even when several copies multiply the bonus.
     TOptional<FLDDamageFactor> JuggleFactor;
     const auto* Flying=Cast<ULDCharacterMovementComponent>(Actor->GetCharacterMovement());
-    const bool bJuggled=Body->JuggleUntilMs>=NowMs && Body->JuggleSerial==Body->KnockbackSerial && Flying && Flying->IsDashing();
-    if (!Hit.RecordedDamageP2.IsSet() && Source && bDirectFromOther && Hit.Source.Kind==ELDCombatSourceKind::Learned && bJuggled
-        && Body->JuggleHolder==Source->Victim.EntityId && Body->JuggleFrom!=Hit.Source.DefinitionId && !bProtected)
+    const bool bWithLanding=Body->JuggleLateWindowMs>0;
+    const bool bInFlight=NowMs<=Body->JuggleUntilMs && Flying && Flying->IsDashing()
+        && (!bWithLanding || (NowMs<Body->JuggleUntilMs && Flying->IsKnockbackMotion()));
+    const bool bLanded=Body->bJuggleLanded && NowMs>Body->JuggleUntilMs && NowMs-Body->JuggleUntilMs<=Body->JuggleLateWindowMs;
+    if ((bInFlight || bLanded) && Body->JuggleSerial==Body->KnockbackSerial && !Hit.RecordedDamageP2.IsSet()
+        && Source && bDirectFromOther && Body->JuggleHolder==Source->Victim.EntityId
+        && (!bWithLanding || (Body->JuggleHolderBody==Source->Identity && !Hit.bDotTick && !Hit.bPeriodic
+            && !(Hit.CastLedger && Hit.CastLedger->bAutoRecast)))
+        && Body->JuggleFrom!=Hit.Source.DefinitionId && !bProtected)
     {
-        JuggleFactor=FLDDamageFactor{Body->JuggleCard,Body->JuggleBonusBp};
-        if (!Hit.bKnockbackPull && Hit.KnockbackCm<Body->JuggleKnockCm)
+        const FLDDemoAbilityDefinition *Host=nullptr, *Follow=nullptr;
+        if (bWithLanding && (!Content->FindAbilityByName(Body->JuggleFrom,Host,Error)
+            || !Content->FindAbilityByName(Hit.Source.DefinitionId,Follow,Error))) { return false; }
+        if (!bWithLanding || LDProgression::CraftedSlot(*Host)!=LDProgression::CraftedSlot(*Follow))
         {
-            Hit.KnockbackCm=Body->JuggleKnockCm;
-            Hit.KnockbackMs=FMath::Max<int64>(Hit.KnockbackMs,Body->JuggleKnockMs);
-            Hit.KnockbackSource=Hit.Source;
+            JuggleFactor=FLDDamageFactor{Body->JuggleCard,bInFlight ? Body->JuggleBonusBp : Body->JuggleLateBp};
+            if (bInFlight && !Hit.bKnockbackPull && Hit.KnockbackCm<Body->JuggleKnockCm)
+            {
+                Hit.KnockbackCm=Body->JuggleKnockCm;
+                Hit.KnockbackMs=FMath::Max<int64>(Hit.KnockbackMs,Body->JuggleKnockMs);
+                Hit.KnockbackSource=Hit.Source;
+            }
+            // The airborne push takes over the marked push's slide instead of dropping what it had still to go.
+            if (bInFlight && !Hit.bKnockbackPull && Hit.KnockbackCm>0)
+            {
+                Hit.bJuggleCarry=true;
+                Hit.JuggleCarryLiftMs=Body->JuggleLiftMs;
+            }
+            LedgerCardTriggered(*Source,Body->JuggleCard);
+            if (!RefundJuggle(*Source,Body->JuggleFrom,NowMs,Error)) { return false; }
+            Body->JuggleHolder.Invalidate();
+            Body->JuggleUntilMs=0;
+            // The chase ring the follow-up waited for shatters (its worn ring goes with the mark).
+            ShowCardFx(*Body,ELDObservedBodyHitFx::CardJuggleBreak);
         }
-        LedgerCardTriggered(*Source,Body->JuggleCard);
-        Body->JuggleHolder.Invalidate();
-        Body->JuggleUntilMs=0;
     }
     const bool bRecordedDamage=Hit.RecordedDamageP2.IsSet();
     const bool bCritical=Hit.bCritical;
@@ -447,23 +478,18 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Damage.OverkillP2=0;
         Damage.RemainingHPP2=FloorP2;
     }
-    // Vamp of this hit: on-hit lifesteal (Y17, already at its on-hit coefficient) on the HP actually lost, only the hit's
-    // own share of it (merged empowered packages never feed it), never the shield's share. Every source adds up; no cap.
-    int64 VampBp=0;
-    if (Source && !Hit.bReflect && !Hit.bBurnTick && !Hit.bStatusSettle && Damage.HPLostP2>0 && Hit.OnHitScaleBp>0 && Hit.bLifesteal)
-    {
-        VampBp=Hit.LifestealRatioBp;
-    }
+    // 揍人续命 (Phase 2E): only a contender's third primary punch that landed heals its puncher a fixed share of its own max HP
+    // (its monster share against a body that is not a contender); the damage, a crit and the first two punches heal nothing.
     int64 HealP2=0;
-    if (VampBp>0)
+    if (Source && !bProtected && Hit.bLifesteal && Hit.OnHitScaleBp>0 && Hit.HitClass==ELDCombatHitClass::BasicPrimary
+        && Hit.ComboStep==3 && Source->Victim.Kind==ELDVictimKind::Contender && !Hit.bReflect && !Hit.bDerived && !Hit.bRider
+        && !Hit.bExtraStrike && !Hit.bAttackSpeedStrike && !Hit.bAddedDamage && Damage.DamageP2>0
+        && Hit.SourceEntity!=Body->Victim.EntityId)
     {
-        if (VampBp<0 || Damage.HPLostP2>MAX_int64/VampBp || Hit.LifestealShareBp<0 || Hit.LifestealShareBp>10000)
-        {
-            Error=TEXT("Vamp scaling is outside the checked numeric domain.");
-            return false;
-        }
-        HealP2=Damage.HPLostP2*VampBp/10000;
-        HealP2=HealP2/10000*Hit.LifestealShareBp+HealP2%10000*Hit.LifestealShareBp/10000;
+        const int64 ShareBp=Body->Victim.Kind==ELDVictimKind::Contender ? Hit.LifestealRatioBp
+            : Hit.LifestealRatioBp/10000*Hit.LifestealMonsterBp+Hit.LifestealRatioBp%10000*Hit.LifestealMonsterBp/10000;
+        const int64 MaxHp=FMath::Max<int64>(Source->Resources.MaxHpP2,0);
+        HealP2=MaxHp/10000*ShareBp+MaxHp%10000*ShareBp/10000;
     }
 
     const int64 HPBefore=Body->Resources.HpP2;
@@ -594,16 +620,24 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             { Body->Cues.LastHitFlags|=LDObservation::BasicWound; }
         }
         MarkViewChanged(Body->Victim.EntityId);
+        // Phase 2B 弹簧假人: a hit of the owner's own skill on his rest sandbag lights its ring (judged by the rest owner).
+        if (Body->RestDummyOwner.IsValid() && Hit.Source.Kind==ELDCombatSourceKind::Learned)
+        {
+            if (ALDGameMode* DummyMode=Core()) { DummyMode->NoteRestDummyHit(Body->Victim.EntityId,NowMs); }
+        }
         if (Source && LDCombatCues::ConfirmsDealt(Hit,Damage.DamageP2))
         {
             const uint8 Dealt=LDCombatCues::ClassifyDealt(bCritical,ShieldBeforeP2,Damage,
                 HPBefore>0 && Body->Resources.HpP2==0);
             // One receipt per authority instant: an area release confirms its strongest hit whatever the target order.
+            const bool bSupersonic=Hit.FlightTier==uint8(LDSkillCraft::EFlightTier::Supersonic);
             if (Source->Cues.LastDealtAtMs!=NowMs || LDCombatCues::DealtRank(Dealt)>LDCombatCues::DealtRank(Source->Cues.LastDealtFlags))
             {
                 Source->Cues.LastDealtLook=uint8(LDCombatCues::ClassifyHit(Hit));
                 Source->Cues.LastDealtFlags=Dealt;
+                Source->Cues.bLastDealtSupersonic=bSupersonic || (Source->Cues.LastDealtAtMs==NowMs && Source->Cues.bLastDealtSupersonic);
             }
+            else if (bSupersonic) { Source->Cues.bLastDealtSupersonic=true; }
             Source->Cues.LastDealtAtMs=NowMs;
             MarkViewChanged(Source->Victim.EntityId);
             bSendOwnHit=true;
@@ -627,7 +661,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     }
     // ST-02: a hostile hit that respawn protection nullified shows "免疫" on the body instead of nothing.
     else if (bProtected && Hit.SourceEntity!=Body->Victim.EntityId && !Hit.bSilent && !Hit.bPeriodic)
-    { CueBody(*Body,LDObservation::EventImmune,NowMs); }
+    { CueBody(*Body,LDObservation::EventImmune,NowMs,Hit.SourceEntity); }
     // Camp retaliation consumes the committed hostile damage or control; misses and zero contact never aggro.
     if ((Damage.DamageP2>0 || bControlled) && Hit.Target.Victim.Kind==ELDVictimKind::CampMember)
     {
@@ -673,7 +707,11 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         FString HealError;
         HealBody(*Source,HealP2,Vamp.IsSet() ? Vamp->Source : FLDCombatSourceRef(),&VampHealedP2,FGuid(),&HealError);
         if (!HealError.IsEmpty()) { Error=MoveTemp(HealError); return false; }
-        if (Vamp.IsSet() && VampHealedP2>0) { LedgerCardTriggered(*Source,Vamp->Key); }
+        if (Vamp.IsSet() && VampHealedP2>0)
+        {
+            LedgerCardTriggered(*Source,Vamp->Key);
+            ShowCardFx(*Source,ELDObservedBodyHitFx::CardPunchHeal);
+        }
     }
     // Host playtest record of this committed hit (docs/DEVELOPMENT.md): every term the player could ask about afterwards.
     if (UE_LOG_ACTIVE(LogLDCombat,Log))
@@ -724,7 +762,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             && !ApplyBranchRiders(Hit,*Source,*Body,NowMs,Error)) { return false; }
         // hit_refund: one of the release's creations reaching someone is the skill hitting them too.
         if (!bProtected && Hit.bCreationContact && Hit.bDirectAbilityDamage && Hit.SourceEntity!=Body->Victim.EntityId)
-        { RefundReleaseCooldown(Hit,*Source,NowMs); }
+        { RefundReleaseCooldown(Hit,*Source,Body,NowMs); }
     }
     if (!bProtected && !OnBranchHitTaken(Hit,*Body,Damage.DamageP2,bShieldBroken,NowMs,Error)) { return false; }
     // The re-routing cards on this committed hit (zone_attach, share_yield).
@@ -797,14 +835,18 @@ bool ALDCombatDirector::SnapshotOnHit(const FLDBodyCombatState& Source, int64 Sc
     InOut.OnHitScaleBp=FMath::Max<int64>(0,ScaleBp);
     InOut.bLifesteal=false;
     InOut.LifestealRatioBp=0;
+    InOut.LifestealMonsterBp=10000;
     Error.Reset();
     if (InOut.OnHitScaleBp==0) { return true; }
     TArray<FLDPassiveEffectRef> Effects;
     if (!CollectPassiveEffects(Source.AttributeProjection,ELDDemoEffectOp::Lifesteal,Effects,Error)) { return false; }
+    // 揍人续命 (Phase 2E): copies add their max-HP shares (65% for a second, CollectPassiveEffects); the monster share is the
+    // smallest one.
     for (const FLDPassiveEffectRef& Ref : Effects)
     {
         InOut.bLifesteal=true;
-        InOut.LifestealRatioBp+=Ref.Effect.RatioBp*InOut.OnHitScaleBp/10000;
+        InOut.LifestealRatioBp+=Ref.Effect.MaxHPRatioBp;
+        InOut.LifestealMonsterBp=FMath::Min(InOut.LifestealMonsterBp,Ref.Effect.SecondaryRatioBp);
     }
     return true;
 }
@@ -1039,7 +1081,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             {
                 Projectile.PropsStruck.Add(Prop);
                 const bool bStops = Prop->StopsShots();
-                if (LDPropHits::CanDamage(Projectile.Payload)) { Prop->AcceptDamage(Projectile.FlightId); }
+                if (LDPropHits::CanDamage(Projectile.Payload)) { Prop->AcceptDamage(Projectile.FlightId, Projectile.Payload.DemolishBp>0, Projectile.Payload.CreditOwner); }
                 if (!bStops) { continue; }
                 EndAt=FMath::Lerp(SegmentFrom,Stop,PropAt);
                 // A flight stopped by a prop leaves what it carries beside the prop, on the ground there.
@@ -1074,11 +1116,16 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
 #if WITH_DEV_AUTOMATION_TESTS
             if (Projectile.bSkillProjectile && FParse::Param(FCommandLine::Get(), TEXT("LDFanDuel")))
             {
-                UE_LOG(LogLDCombat, Log, TEXT("LD_FAN_CONTACT t=%lld flight=%s victim=%s at=%s centre=%s"), NowMs, *Projectile.FlightId.ToString(),
-                    *Contact.Target.Victim.EntityId.ToString(), *HitAt.ToString(), *Targets[Struck].Actor->GetActorLocation().ToString());
+                UE_LOG(LogLDCombat, Log, TEXT("LD_FAN_CONTACT t=%lld flight=%s victim=%s at=%s centre=%s frame=%llu"), NowMs, *Projectile.FlightId.ToString(),
+                    *Contact.Target.Victim.EntityId.ToString(), *HitAt.ToString(), *Targets[Struck].Actor->GetActorLocation().ToString(), GFrameCounter);
             }
 #endif
             Contact.FlightDistanceCm=Projectile.PriorTravelCm+Projectile.TravelledCm+FVector::Dist2D(From,HitAt);
+            // 手感火热 (Phase 2E): the whole reach the flight had (its earlier legs and this one).
+            Contact.FlightRangeCm=Projectile.PriorTravelCm+Projectile.RangeCm;
+            // 势大力沉: the first body a fast flight strikes is pushed farther (a pull or a carry keeps its own distance).
+            if (bFirstContact && Projectile.KineticPushBp>0 && !Projectile.bCarry && !Contact.bKnockbackPull && Contact.KnockbackCm>0)
+            { Contact.KnockbackCm*=double(10000+Projectile.KineticPushBp)/10000.; }
             // A centre pull gathers on the body the flight strikes (the zone it leaves where it stops pulls toward its own centre).
             if (Contact.bKnockbackFromAnchor) { Contact.KnockbackAnchorCm=Targets[Struck].FootCm; }
             // projectile_carry: the struck body is pushed along the flight for the reach it has left.
@@ -1130,6 +1177,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             if (bFirstContact && Projectile.Bounce.IsSet()
                 && !StartChain(Contact,Targets[Struck].Body,Targets[Struck].FootCm,*Projectile.Bounce,NowMs,Error)) { return false; }
             Projectile.Struck.Add(Targets[Struck].Body.Victim.EntityId);
+            Projectile.bStruckAny=true;
             const FVector At=FMath::Lerp(SegmentFrom,Stop,StruckAt);
             Projectile.LandingCm=OnGround(At);
             if (Projectile.bCarry)
@@ -1261,6 +1309,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
 #endif
         if (ClearFraction<1 || bReachesRange)
         {
+            if (ClearFraction>=1 && Projectile.bReturned && !CatchReturnedFlight(Projectile,Stop,NowMs,Error)) { return false; }
             Finished.Add(Index);
             continue;
         }
@@ -1516,6 +1565,7 @@ bool ALDCombatDirector::InstallBodyProjection(FLDBodyCombatState& Body, ALDChara
     const FLDAttributeProjection& Projection, int64 NowMs, FString& Error)
 {
     const FLDMilestoneTiers Before=Body.BuildProjection.Milestones;
+    if (!Projection.RunUpWindowMs || !Body.BuildProjection.RunUpWindowMs) { Body.RunUp.Reset(); }
     Body.BuildProjection=Projection;
     Body.AttributeProjection=Projection;
     Body.AppliedTemporary={};
@@ -1718,6 +1768,9 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
         LDAssist::SelectAssisters(Body.AssistContributions,Hit.CreditOwner,Body.Victim.EntityId,Mode->GetAuthorityNowMs(),
             Content->Get().Parameters.AssistWindowMs,[Mode](const FGuid& Contender) { return Mode->IsContenderPresent(Contender); },
             Death.Assisters);
+        LDAssist::SelectAssisters(Body.AssistContributions,Hit.CreditOwner,Body.Victim.EntityId,Mode->GetAuthorityNowMs(),
+            FMath::Min(Content->Get().Parameters.BountyAssistWindowMs,Content->Get().Parameters.AssistWindowMs),
+            [Mode](const FGuid& Contender) { return Mode->IsContenderPresent(Contender); },Death.BountyAssisters);
     }
     // The owner's recap of this death: the same window as the assists, the fatal hit included.
     if (Body.Victim.Kind==ELDVictimKind::Contender)
@@ -1731,22 +1784,46 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
         LDDamageRecap::Timeline(Body.DamageLog,Body.ControlLog,Mode->GetAuthorityNowMs(),Death.RecapWindowMs,Body.Victim.EntityId,
             Death.Assisters,Death.RecapHits,Death.RecapControls);
         Death.RecapMaxHealthP2=Body.Resources.MaxHpP2;
+        // A crafted skill's composition on its holder: the build cards installed on it (one per copy) and their recipe.
+        const auto Compose=[&Content](const FLDCombatEntityRecord& Holder, FName SkillId, TArray<FName>& OutCards, FName& OutRecipe)
+        {
+            for (const FLDInstalledCardValue& Installed : Holder.Build.Cards)
+            {
+                const FLDDemoCardDefinition* Card=nullptr;
+                FString CardError;
+                if (OutCards.Num()<LDDamageRecap::MaxFatalCards && Installed.TargetKind==ELDCardTargetKind::Skill && Installed.Active==SkillId
+                    && Content->FindCardByName(Installed.CardId,Card,CardError) && Card->Form==ELDCardForm::Build)
+                { OutCards.Add(Installed.CardId); }
+            }
+            if (OutCards.IsEmpty()) { return; }
+            const FLDDemoAbilityDefinition* Skill=nullptr;
+            FString SkillError;
+            if (Content->FindAbilityByName(SkillId,Skill,SkillError) && Skill)
+            {
+                if (const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::SkillRecipe(Holder.Projection,SkillId,Content->Get(),Skill->Target.Mode))
+                { OutRecipe=FName(*Recipe->Id); }
+            }
+        };
         // The fatal cast's composition, for the dead player alone: the killer's crafted skill and its installed build cards.
         if (Hit.Source.Kind==ELDCombatSourceKind::Learned && Hit.SourceBody.Victim.Kind==ELDVictimKind::Contender
             && Hit.CreditOwner.IsValid() && Hit.CreditOwner!=Death.VictimContender)
         {
             if (const FLDCombatEntityRecord* Killer=FindRecord(Hit.SourceBody.Victim.EntityId))
             {
-                for (const FLDInstalledCardValue& Installed : Killer->Build.Cards)
-                {
-                    const FLDDemoCardDefinition* Card=nullptr;
-                    FString CardError;
-                    if (Installed.TargetKind==ELDCardTargetKind::Skill && Installed.Active==Hit.Source.DefinitionId
-                        && Content->FindCardByName(Installed.CardId,Card,CardError) && Card->Form==ELDCardForm::Build)
-                    { Death.FatalCards.Add(Installed.CardId); }
-                }
+                Compose(*Killer,Hit.Source.DefinitionId,Death.FatalCards,Death.FatalRecipe);
                 if (!Death.FatalCards.IsEmpty()) { Death.FatalSource=Hit.Source; }
             }
+        }
+        // B4: every other contender in the window too, through the skill it hurt this life with most.
+        for (const TPair<FGuid,FLDCombatSourceRef>& Main : LDDamageRecap::MainSkills(Death.Recap,Death.VictimContender))
+        {
+            const FLDCombatEntityRecord* Holder=FindRecord(Main.Key);
+            if (!Holder) { continue; }
+            FLDRecapBuild Build;
+            Build.Attacker=Main.Key;
+            Build.Source=Main.Value;
+            Compose(*Holder,Main.Value.DefinitionId,Build.Cards,Build.Recipe);
+            if (!Build.Cards.IsEmpty()) { Death.RecapBuilds.Add(MoveTemp(Build)); }
         }
         if (!Hit.CreditOwner.IsValid() && Hit.SourceBody.Victim.Kind==ELDVictimKind::CampMember)
         {

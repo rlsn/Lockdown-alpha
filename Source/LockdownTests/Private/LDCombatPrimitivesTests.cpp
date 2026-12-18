@@ -5,10 +5,8 @@
 #include "Combat/LDControlRules.h"
 #include "Combat/LDTacticalRules.h"
 #include "Framework/LDGameMode.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -106,6 +104,17 @@ bool FLDCombatReduceReadyAtTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A ready track is unchanged"), ReduceReadyAt(3000, 4000, 1000), int64(3000));
     TestEqual(TEXT("A non-positive cut changes nothing"), ReduceReadyAt(10000, 4000, 0), int64(10000));
     TestEqual(TEXT("A negative cut changes nothing"), ReduceReadyAt(10000, 4000, -500), int64(10000));
+    // Phase 2A: a slot's shortest reuse (FloorAtMs) stops every cut and refresh, and never makes a track end later.
+    TestEqual(TEXT("A deep cut stops at the slot's shortest reuse"), ReduceReadyAt(10000, 4000, 9000, 7000), int64(7000));
+    TestEqual(TEXT("A shallow cut above the floor is whole"), ReduceReadyAt(10000, 4000, 1000, 7000), int64(9000));
+    TestEqual(TEXT("A cut never lengthens a track already ending before the floor"), ReduceReadyAt(6000, 4000, 1000, 7000), int64(6000));
+    TestEqual(TEXT("A ready track is unchanged under a floor"), ReduceReadyAt(3000, 4000, 1000, 7000), int64(3000));
+    TestEqual(TEXT("A spent floor lets the cut reach now"), ReduceReadyAt(10000, 4000, MAX_int64, 2000), int64(4000));
+    using LDCombatSourceRules::RefreshReadyAt;
+    TestEqual(TEXT("A refresh waits for the floor"), RefreshReadyAt(10000, 4000, 7000), int64(7000));
+    TestEqual(TEXT("A refresh without a floor is ready now"), RefreshReadyAt(10000, 4000, 0), int64(4000));
+    TestEqual(TEXT("A refresh never lengthens a track"), RefreshReadyAt(5000, 4000, 7000), int64(5000));
+    TestEqual(TEXT("A ready track stays ready"), RefreshReadyAt(3000, 4000, 7000), int64(3000));
     return true;
 }
 
@@ -133,12 +142,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatCommitControlTest, "Lockdown.Rules.Dem
 
 bool FLDCombatCommitControlTest::RunTest(const FString& Parameters)
 {
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("An isolated control world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     ALDCombatDirector* Director = World->SpawnActor<ALDCombatDirector>();
     ALDGameMode* Mode = World->SpawnActor<ALDGameMode>();
     if (!TestNotNull(TEXT("A combat director"), Director) || !TestNotNull(TEXT("A core"), Mode)) { return false; }

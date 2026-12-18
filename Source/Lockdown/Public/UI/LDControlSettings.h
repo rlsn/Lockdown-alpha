@@ -5,6 +5,8 @@
 #include "Scalability.h"
 #include "Character/LDCameraSettings.h"
 #include "Audio/LDAudioTypes.h"
+#include "Navigation/LDOrderTypes.h"
+#include "UI/LDBuildPin.h"
 #include "LDControlSettings.generated.h"
 
 class ULDControlSettings;
@@ -134,25 +136,29 @@ UENUM() enum class ELDMinimapOrientation : uint8 { Camera=0, Facing=1, North=2 }
 enum class ELDPreferenceGroup : uint8
 {
     Audio,      // MasterVolume, MusicVolume, SfxVolume, UiVolume, AmbienceVolume
-    Controls,   // Bindings, bQuickCast, bAutoAttackAfterCast
+    Controls,   // Bindings, bQuickCast, bAutoAttackAfterCast, GroundOverreach
     Camera,     // Zoom, bEdgePan, bStartFollowing, CameraPanCmPerSec
-    Interface   // TextScale, MinimapOrientation, bShowNetworkDiagnostics, bShowFPS, combat effects and camera feedback
+    Interface   // TextScale, InterfaceScale, MinimapOrientation, bShowNetworkDiagnostics, bShowFPS, combat effects and camera feedback, bFieldGuide
 };
 UCLASS()
 class LOCKDOWN_API ULDControlSettings : public USaveGame
 {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentSchema = 29;
+    static constexpr int32 CurrentSchema = 33;
     static constexpr int32 MaxPlayerNameChars = 16;
     // Camera-only pan speed domain in cm/s, defined by the UI settings module (MOVEMENT_INPUT_AND_CAMERA local settings).
     static constexpr float MinCameraPanCmPerSec = 900;
     static constexpr float MaxCameraPanCmPerSec = 3600;
+    static constexpr float MinInterfaceScale = .8f;
+    static constexpr float MaxInterfaceScale = 1.1f;
     UPROPERTY(SaveGame) int32 Schema=CurrentSchema;
     UPROPERTY(SaveGame) TMap<FName,FKey> Bindings;
     UPROPERTY(SaveGame) bool bEdgePan=true;
     UPROPERTY(SaveGame) bool bStartFollowing=true;
     UPROPERTY(SaveGame) float TextScale=1;
+    // The whole interface's size on top of the screen-size scale (schema 32); text size stays its own preference.
+    UPROPERTY(SaveGame) float InterfaceScale=1;
     UPROPERTY(SaveGame) float Zoom=LDCamera::DefaultArmLength;
     // Empty means the player has not chosen a name yet; no default name is ever invented.
     UPROPERTY(SaveGame) FString PlayerName;
@@ -177,12 +183,24 @@ public:
     // the owning client sends an ordinary attack order at the skill's unit target, or, for a ground/direction skill, at the
     // unit it was attacking before the cast while that unit is still visible. Client intent only; the server validates it.
     UPROPERTY(SaveGame) bool bAutoAttackAfterCast=true;
+    // P1-B 地面投掷超射程规则 (拍板项 1, the user's decision): what a ground skill clicked beyond its range does, sent with each
+    // ground cast order and read by its aim preview (LDOrderRules::GroundCastPlan). Smart, the default: a wall, mine, tape or
+    // stake walks into range and lands on the click, every other ground skill casts at once on the range's rim.
+    UPROPERTY(SaveGame) ELDGroundOverreach GroundOverreach=ELDGroundOverreach::Smart;
     UPROPERTY(SaveGame) bool bShowNetworkDiagnostics=false;
     UPROPERTY(SaveGame) bool bShowFPS=false;
     // Local presentation-only accessibility options; they never affect authority or replicated state.
     UPROPERTY(SaveGame) bool bReduceCombatEffects=false;
     UPROPERTY(SaveGame) bool bCameraShake=true;
     UPROPERTY(SaveGame) bool bColorblindMode=false;
+    // 野外指引 (schema 33): the field's one goal line and the arrow at the own feet. On by default; presentation only.
+    UPROPERTY(SaveGame) bool bFieldGuide=true;
+    // P4-C Build Pin C1 (schema 31): the build pinned as the next match's 路标 on the blueprint page, local only (never sent
+    // to the server, never read by a draw). No preference group owns it: restoring defaults keeps it, like the player name.
+    FLDBuildPin BuildPin;
+    const FLDBuildPin& GetBuildPin() const { return BuildPin; }
+    // An empty pin clears it; an invalid one or a draft is refused with a reason.
+    bool SetAppliedBuildPin(const FLDBuildPin& Pin, FString& Error);
     // The single Demo action registry; every binding, label and saved file uses it.
     static const TArray<FLDControlBinding>& Definitions();
     static FLDLocalSettingsLoadResult LoadLocalSettings(const FLDLocalSettingsStorage& Storage);
@@ -200,7 +218,11 @@ public:
     bool SetAppliedMinimapOrientation(ELDMinimapOrientation Value, FString& Error);
     ELDMinimapOrientation GetMinimapOrientation() const { return MinimapOrientation; }
     bool GetQuickCast() const { return bQuickCast; }
+    bool FieldGuideShown() const { return bFieldGuide; }
     bool GetAutoAttackAfterCast() const { return bAutoAttackAfterCast; }
+    ELDGroundOverreach GetGroundOverreach() const { return GroundOverreach; }
+    // Player-facing name of an overreach rule (智能分化 / 全部锁最大射程瞬发 / 全部走近精准投放); empty for any other value.
+    static FString GroundOverreachLabel(ELDGroundOverreach Value);
     // Player-facing name of an orientation (跟随镜头 / 跟随角色朝向 / 固定正北); empty for any other value.
     static FString MinimapOrientationLabel(ELDMinimapOrientation Value);
     void SetAppliedFollowing(bool Value);

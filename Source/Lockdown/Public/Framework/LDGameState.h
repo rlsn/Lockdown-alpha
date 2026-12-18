@@ -44,6 +44,8 @@ public:
     void ShowViewerZoneContests(uint8 Mask, const FLinearColor& Ink) const;
     // Local presentation only: the current public airdrop (D26, #79), never replicated.
     const ALDAirdropMarker* GetAirdropMarker() const { return AirdropMarker.Get(); }
+    // 3A: the 外卖雨 daily's extra hotspot drop (PublicMatch.Daily.RainDrop), drawn like the field airdrop.
+    const ALDAirdropMarker* GetRainAirdropMarker() const { return RainAirdropMarker.Get(); }
 private:
     // The match phases whose public world events (airdrop, charms) are drawn in the scene of this machine.
     bool ShowsWorldEvents() const;
@@ -58,6 +60,26 @@ private:
     void SyncAirdropMarker();
     TWeakObjectPtr<ALDAirdropMarker> AirdropMarker;
     uint32 AirdropMarkerFailedGeneration = 0;
+    void SyncDropMarker(const FLDAirdropView& Drop, TWeakObjectPtr<ALDAirdropMarker>& Slot, uint32& FailedGeneration);
+    TWeakObjectPtr<ALDAirdropMarker> RainAirdropMarker;
+    uint32 RainAirdropMarkerFailedGeneration = 0;
+    // Phase 2B F3: the black box's crate on its hazard-yellow ring (the airdrop crate, re-tinted), following the public box;
+    // the crate stands only while the box lies on the ground (Review1-B).
+    void SyncEscortMarker();
+    // Review1-B 街口预告烟柱 (client presentation only): the amber smoke ring over each hotspot centre while
+    // LDCapture::HotspotSmokeLive holds; a looping local timer re-judges the window while a camp rotation is planned.
+    void SyncHotspotSmoke();
+    TWeakObjectPtr<class ALDHotspotSmokeMarker> HotspotSmoke;
+    FTimerHandle HotspotSmokeTimer;
+    TWeakObjectPtr<ALDAirdropMarker> EscortMarker;
+    uint32 EscortMarkerFailedGeneration = 0;
+    // Phase 5A (client presentation only): the final's emblem prop hovering where it lies (ALDEmblemMarker; a carried one is worn
+    // by its carrier's shown body), and the public lockers' smart / cold locker props (ALDLockerMarker).
+    void SyncEmblemMarker();
+    TWeakObjectPtr<class ALDEmblemMarker> EmblemMarker;
+    uint32 EmblemMarkerFailedGeneration = 0;
+    void SyncLockerMarker();
+    TWeakObjectPtr<class ALDLockerMarker> LockerMarker;
     FLDLobbyView LatestDemoLobby;
     FLDDemoClockView LatestDemoClock;
     FLDPublicMatchView LatestPublicMatch;

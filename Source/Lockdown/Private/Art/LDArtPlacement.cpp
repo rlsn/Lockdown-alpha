@@ -64,7 +64,8 @@ bool LDArt::CheckPlacements(const ULDArtCatalog& Catalog, const FLDDemoWorldGeom
         // P6: a mini flag or locker point is a judgment disk its own marker draws; collision-free props there
         // neither block nor hide a body, like at a dorm.
         if (Anchor.Kind == ELDDemoWorldAnchorKind::Dorm || Anchor.Kind == ELDDemoWorldAnchorKind::BossWaypoint
-            || Anchor.Kind == ELDDemoWorldAnchorKind::MiniFlag || Anchor.Kind == ELDDemoWorldAnchorKind::Locker) { continue; }
+            || Anchor.Kind == ELDDemoWorldAnchorKind::MiniFlag || Anchor.Kind == ELDDemoWorldAnchorKind::Locker
+            || Anchor.Kind == ELDDemoWorldAnchorKind::FinalBoost) { continue; }
         FPlaceKeepOut& KeepOut = KeepOuts.AddDefaulted_GetRef();
         KeepOut.Id = Anchor.Id;
         KeepOut.Kind = Anchor.Kind;

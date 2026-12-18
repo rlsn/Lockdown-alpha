@@ -133,4 +133,24 @@ int64 LeashReturnHpP2(int64 HpBeforeP2, int64 MaxHpP2, int64 RegainBp)
     if (RegainBp >= 10000) { return MaxHpP2; }
     return FMath::Clamp<int64>(HpBeforeP2 + ShareP2(MaxHpP2, RegainBp), 1, MaxHpP2);
 }
+
+bool PickpocketCounts(const FPickpocketHit& Hit, uint64 LastToken, bool bSameCarrierInWindow)
+{
+    if (!Hit.bThirdPrimary || Hit.bExtraStrike || Hit.bRider || Hit.bDerived) { return false; }
+    // The same punch already laid its stack on this carrier in this window.
+    return !(bSameCarrierInWindow && Hit.Token != 0 && Hit.Token == LastToken);
+}
+
+int32 PickpocketStacksToKnock(const FLDDemoMilestoneParameters& P, bool bOverheated)
+{
+    const int32 Cool = FMath::Max<int32>(1, int32(P.PickpocketStacks));
+    return bOverheated ? FMath::Clamp<int32>(int32(P.PickpocketOverheatStacks), 1, Cool) : Cool;
+}
+
+int64 HeavyCarryResistBp(int64 CutBp)
+{
+    // A cut of CutBp keeps 1 - cut; as a passive resistance in 1 / (1 + sum) that is cut / (1 - cut), rounded down.
+    const int64 Cut = FMath::Clamp<int64>(CutBp, 0, 9999);
+    return Cut * 10000 / (10000 - Cut);
+}
 }

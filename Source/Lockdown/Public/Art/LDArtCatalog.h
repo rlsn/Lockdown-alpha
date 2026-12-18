@@ -137,6 +137,9 @@ struct LOCKDOWN_API FLDArtResolved
     // The airdrop crate and its transform relative to the drop point (footprint centre on the ground).
     const FLDArtProp* AirdropCrate = nullptr;
     FTransform AirdropTransform;
+    // Every catalog prop by id (Phase 5A objective and thrown props look theirs up; null when absent).
+    TMap<FString, const FLDArtProp*> PropsById;
+    const FLDArtProp* FindProp(const FString& Id) const;
     // Null for a seat outside the roster or an unknown camp tier.
     const FLDArtCharacter* ForSeat(uint8 Seat) const;
     const FLDArtCharacter* ForMonster(uint8 CreatureId) const;

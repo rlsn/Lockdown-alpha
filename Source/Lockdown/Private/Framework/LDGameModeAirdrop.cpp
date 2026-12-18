@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Misc/Crc.h"
 #include "Core/LDLog.h"
 #include "Development/LDDevelopmentDirector.h"
@@ -52,18 +53,16 @@ bool ALDGameMode::AdvanceAirdrop(const FLDGameplayWritePermit& Permit, FString& 
 bool ALDGameMode::ClaimAirdrop(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (!Airdrop.IsActive()) { Error = TEXT("The airdrop claim requires an active schedule."); return false; }
-    return ClaimDrop(Airdrop, TEXT("airdrop"), Permit, Error);
+    return ClaimDrop(Airdrop, LDFieldRewardEvent::Airdrop, Permit, Error);
 }
 
 bool ALDGameMode::ClaimRainDrop(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (ActiveDaily() != ELDDailyModifier::AirdropRain || !RainDrop.IsActive()) { Error.Reset(); return true; }
-    // Each segment's drops count from one again, so the reward key names the segment.
-    static const TCHAR* const RainTags[] = {TEXT("daily_airdrop_1"), TEXT("daily_airdrop_2"), TEXT("daily_airdrop_3")};
-    return ClaimDrop(RainDrop, RainTags[FMath::Clamp(RainSegment, 0, 2)], Permit, Error);
+    return ClaimDrop(RainDrop, LDFieldRewardEvent::DailyAirdrop(RainSegment), Permit, Error);
 }
 
-bool ALDGameMode::ClaimDrop(FLDAirdropState& Drop, const TCHAR* Tag, const FLDGameplayWritePermit& Permit, FString& Error)
+bool ALDGameMode::ClaimDrop(FLDAirdropState& Drop, FName Event, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None || !Drop.IsActive()
         || !Combat || !Growth || !DemoContent)
@@ -83,13 +82,13 @@ bool ALDGameMode::ClaimDrop(FLDAirdropState& Drop, const TCHAR* Tag, const FLDGa
     const auto& Parameters = DemoContent->Get().Parameters;
     FLDRewardReceipt Receipt;
     ELDGrowthReason Reason = ELDGrowthReason::None;
-    // #198 outer §5: 200 XP and one build reward draw (50% active blueprint / 50% scarce component) in one commit.
-    const ELDRewardOutcome Outcome = Growth->CommitFieldReward(Claimer, Tag, Drop.Serial,
-        Parameters.AirdropRewardXP, ELDFieldRewardKind::BuildDraw, Permit, Receipt, Reason);
+    // #198 outer §5 / Phase 2D: the segment's airdrop XP (220 / 380 / 550) and its points in one commit.
+    const ELDRewardOutcome Outcome = Growth->CommitFieldReward(Claimer, Event, Drop.Serial,
+        Parameters.AirdropRewardXPFor(int32(Timeline.GetFieldSegment())), ELDFieldRewardKind::BuildDraw, Permit, Receipt, Reason);
     if (Outcome == ELDRewardOutcome::RetryableNotCommitted)
     {
         // Nothing was installed; the drop stays on the ground for the next boundary's first toucher.
-        UE_LOG(LogLDWorld, Warning, TEXT("LD_AIRDROP_CLAIM_DEFERRED kind=%s serial=%llu contender=%s reason=%s"), Tag, Drop.Serial,
+        UE_LOG(LogLDWorld, Warning, TEXT("LD_AIRDROP_CLAIM_DEFERRED kind=%s serial=%llu contender=%s reason=%s"), *Event.ToString(), Drop.Serial,
             *Claimer.ToString(), LDGrowthWire::ReasonName(Reason));
         return true;
     }
@@ -110,7 +109,7 @@ bool ALDGameMode::ClaimDrop(FLDAirdropState& Drop, const TCHAR* Tag, const FLDGa
     }
     bPublicMatchDirty = true;
     UE_LOG(LogLDWorld, Display, TEXT("LD_AIRDROP_CLAIM kind=%s serial=%llu point=%s contender=%s xp=%lld build=%u hp=%s->%s momentum=%s->%s move_speed_until_ms=%lld field_t_ms=%lld"),
-        Tag, Drop.Serial, *Point->Id.ToString(), *Claimer.ToString(), Receipt.XPDelta, uint32(Receipt.FieldResult),
+        *Event.ToString(), Drop.Serial, *Point->Id.ToString(), *Claimer.ToString(), Receipt.XPDelta, uint32(Receipt.FieldResult),
         *LDLog::P2(Effects.HpBeforeP2), *LDLog::P2(Effects.HpAfterP2),
         *LDLog::P2(Effects.MomentumBeforeP2), *LDLog::P2(Effects.MomentumAfterP2), Effects.MoveSpeedBonusUntilMs, NowMs);
     return true;
@@ -184,12 +183,17 @@ bool ALDGameMode::ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FStrin
     for (int32 Index = RecoveryOrbs.Num() - 1; Index >= 0; --Index)
     {
         const FLDRecoveryOrbView Orb = RecoveryOrbs[Index];
+        // Phase 2D: a point orb takes anyone (health full or not) still under its event's pick limit.
+        const int32* OwnerIndex = Orb.Kind == ELDFieldPickupKind::PointOrb ? PointOrbOwners.Find(Orb.Serial) : nullptr;
+        FLDPointOrbEvent* OrbEvent = OwnerIndex && PointOrbEvents.IsValidIndex(*OwnerIndex) ? &PointOrbEvents[*OwnerIndex] : nullptr;
         TArray<LDAirdrop::FCandidate, TInlineAllocator<6>> Eligible;
         for (const LDAirdrop::FCandidate& Candidate : Candidates)
         {
             if (FVector::DistSquared(Orb.PositionCm, Candidate.FootCm) > FMath::Square(PickupCm)) { continue; }
             const FLDLifeRecord* Life = Lives.Find(Candidate.Contender);
             if (!Life || (Orb.Kind == ELDFieldPickupKind::Recovery && !Combat->CanUseRecoveryPack(Life->Body))) { continue; }
+            if (Orb.Kind == ELDFieldPickupKind::PointOrb
+                && (!OrbEvent || !OrbEvent->CanPick(Candidate.Contender))) { continue; }
             Eligible.Add({Candidate.Contender, Candidate.FootCm, false});
         }
         FGuid Claimer;
@@ -197,6 +201,20 @@ bool ALDGameMode::ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FStrin
         if (NowMs < Orb.ExpireAtMs && LDAirdrop::PickClaimer(Orb.PositionCm, PickupCm, Eligible, uint32(Orb.Serial), Claimer))
         {
             const FLDLifeRecord& Life = Lives.FindChecked(Claimer);
+            if (Orb.Kind == ELDFieldPickupKind::PointOrb)
+            {
+                // The recovery orb's heal, then one attribute point through the growth composite (the event point soft cap
+                // applies); the pick counts against the event's limit.
+                if (!Combat->RecoverContender(Life.Body, 0, Parameters.CampClearHealMaxBp, Parameters.CampClearMomentumP2, Permit, Error,
+                    Parameters.CampClearHealFlatP2)) { return false; }
+                OrbEvent->NotePick(Claimer);
+                UE_LOG(LogLDWorld, Display, TEXT("LD_POINT_ORB_CLAIM serial=%llu event=%s event_serial=%llu contender=%s picks=%d field_t_ms=%lld"),
+                    Orb.Serial, *OrbEvent->Event.ToString(), OrbEvent->Serial, *LDLog::Id(Claimer), OrbEvent->Picks.FindRef(Claimer), NowMs);
+                RecoveryOrbs.RemoveAt(Index);
+                PointOrbOwners.Remove(Orb.Serial);
+                if (!PayFieldReward(Claimer, LDFieldRewardEvent::PointOrb, Orb.Serial, 0, ELDFieldRewardKind::PointOrb, Permit, Error)) { return false; }
+                continue;
+            }
             if (Orb.Kind == ELDFieldPickupKind::Recovery)
             {
                 if (!Combat->RecoverContender(Life.Body, 0, Parameters.CampClearHealMaxBp,
@@ -215,6 +233,7 @@ bool ALDGameMode::ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FStrin
         else if (NowMs >= Orb.ExpireAtMs)
         {
             RecoveryOrbs.RemoveAt(Index);
+            PointOrbOwners.Remove(Orb.Serial);
         }
     }
     return true;

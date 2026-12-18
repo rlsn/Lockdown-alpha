@@ -55,19 +55,20 @@ bool ProgressionValidTable(const FLDDemoProgressionDefinition& P)
 
 const FLDDemoAbilityDefinition* ProgressionFindAbility(const FLDDemoContentDefinitions& Content, FName Id)
 {
-    return Content.Abilities.FindByPredicate([&](const FLDDemoAbilityDefinition& Row) { return FName(*Row.Id) == Id; });
+    return Content.FindAbility(Id.ToString());
 }
 
 const FLDDemoCardDefinition* ProgressionFindCard(const FLDDemoContentDefinitions& Content, FName Id)
 {
-    return Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Id; });
+    return Content.FindCard(Id.ToString());
 }
 
-// Modular skill crafting: whether the crafted skill Active of Build can still be released from a full bar, from its
-// compiled cost (LDSkillCraft::Castable over every card installed on it, copies repeated). The one gate of every install on
-// a crafted host, every delivery swap and ValidateBuild. An unknown skill: true (ValidateBuild refuses it). An unknown card
-// definition: false.
-bool ProgressionCraftedCastable(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Active)
+// Modular skill crafting: whether the crafted skill Active of Build holds a legal card set: every card installed on it
+// (copies repeated) composes onto its delivery (LDSkillCraft::Composes) and finds the host terms it requires
+// (LDSkillCraft::Legal). Product decision 2026-12: no cost ceiling, exclusive key or exclusion refuses a set (a cost past the
+// bar folds into cooldown, LDSkillCraft::FoldOverBar). The one gate of every install on a crafted host, every delivery swap
+// and ValidateBuild. An unknown skill: true (ValidateBuild refuses it). An unknown card definition: false.
+bool ProgressionCraftedLegal(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Active)
 {
     const FLDDemoAbilityDefinition* Host = ProgressionFindAbility(Content, Active);
     if (!Host) { return true; }
@@ -80,7 +81,6 @@ bool ProgressionCraftedCastable(const FLDDemoContentDefinitions& Content, const 
         Cards.Add(Held);
     }
     int64 CostP2 = 0;
-    // Every card's required host terms are present and no exclusive key repeats (LDSkillCraft::Legal).
     int32 Offending = INDEX_NONE;
     const bool bNonAttack = LDProgression::IsNonAttack(Build, Active);
     return LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, CostP2,
@@ -89,8 +89,9 @@ bool ProgressionCraftedCastable(const FLDDemoContentDefinitions& Content, const 
         && LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, bNonAttack);
 }
 
-// After a card leaves the crafted skill Active, the cards that no longer have the host terms they require go back to the
-// library, the newest first, until the skill is legal again; their serials join OutReclaimed.
+// After a card leaves the crafted skill Active (or its delivery or toggle changes), the cards that no longer have the host
+// terms they require go back to the library, the newest first, until the skill is legal again. Their serials join
+// OutReclaimed.
 void ProgressionReclaimDependents(const FLDDemoContentDefinitions& Content, FLDGrowthBuild& Build, FName Active,
     TArray<uint16>* OutReclaimed)
 {
@@ -108,8 +109,7 @@ void ProgressionReclaimDependents(const FLDDemoContentDefinitions& Content, FLDG
             Cards.Add(ProgressionFindCard(Content, Card.Id));
         }
         int32 Offending = INDEX_NONE;
-        if (LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, LDProgression::IsNonAttack(Build, Active))
-            || Offending == INDEX_NONE) { return; }
+        if (LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, LDProgression::IsNonAttack(Build, Active))) { return; }
         FLDCardInstance& Returned = Build.Cards[Indices[Offending]];
         Returned.Target = FLDCardTarget();
         if (OutReclaimed) { OutReclaimed->Add(Returned.Serial); }
@@ -271,6 +271,34 @@ ELDGrowthReason LDProgression::LevelGapXP(const FLDDemoContentParameters& Parame
     return ELDGrowthReason::None;
 }
 
+int32 LDProgression::ShowdownFloorLevel(const FLDDemoProgressionDefinition& Progression, int32 MaxContenderLevel)
+{
+    return FMath::Clamp(MaxContenderLevel - 2, 1, FMath::Max(Progression.MaxLevel, 1));
+}
+
+int64 LDProgression::FloorTopUpXP(const FLDDemoProgressionDefinition& Progression, int32 FloorLevel, uint8 Level, int64 CumulativeXP)
+{
+    if (int32(Level) >= FloorLevel || !Progression.XPThresholds.IsValidIndex(FloorLevel - 1)) { return 0; }
+    return FMath::Max<int64>(Progression.XPThresholds[FloorLevel - 1] - CumulativeXP, 0);
+}
+
+int32 LDProgression::LevelsBehindMedian(uint8 Level, TConstArrayView<uint8> Levels)
+{
+    if (Levels.IsEmpty()) { return 0; }
+    TArray<uint8> Sorted(Levels.GetData(), Levels.Num());
+    Sorted.Sort();
+    const int32 TwiceMedian = int32(Sorted[(Sorted.Num() - 1) / 2]) + int32(Sorted[Sorted.Num() / 2]);
+    const int32 TwiceBehind = TwiceMedian - 2 * int32(Level);
+    return TwiceBehind > 0 ? TwiceBehind / 2 : 0;
+}
+
+int64 LDProgression::CatchupXPBp(const FLDDemoContentParameters& Parameters, int32 LevelsBehind)
+{
+    const int64 MinGap = Parameters.CatchupXPMinLevelGap;
+    if (MinGap <= 0 || LevelsBehind < MinGap || Parameters.CatchupXPRatioPerLevelBp <= 0) { return 0; }
+    return FMath::Min<int64>(Parameters.CatchupXPRatioMaxBp, (int64(LevelsBehind) - MinGap + 1) * Parameters.CatchupXPRatioPerLevelBp);
+}
+
 ELDGrowthReason LDProgression::MonsterKillReward(const FLDDemoContentSnapshot& Catalog, FName MonsterId, uint8 Stage,
     FRewardAmounts& Out)
 {
@@ -297,7 +325,8 @@ ELDGrowthReason LDProgression::EarnedPoints(const FLDDemoContentDefinitions& Con
     {
         return Reason;
     }
-    if (XPLevel != Level || P.OpeningPoints < 0 || P.PointsPerLevel < 0 || P.MaxLevelPoints < 0 || P.MaxLevelPointsXP <= 0)
+    if (XPLevel != Level || P.OpeningPoints < 0 || P.PointsPerLevel < 0 || P.MaxLevelPoints < 0 || P.MaxLevelPointsXP <= 0
+        || P.MaxLevelPointsXPStep < 0)
     {
         return ELDGrowthReason::DataInvalid;
     }
@@ -308,8 +337,9 @@ ELDGrowthReason LDProgression::EarnedPoints(const FLDDemoContentDefinitions& Con
     }
     if (int32(Level) == Progression.MaxLevel)
     {
-        // Every full MaxLevelPointsXP past the top threshold grants MaxLevelPoints more; XP keeps accumulating.
-        Grants = (XP - Progression.XPThresholds[Progression.MaxLevel - 1]) / P.MaxLevelPointsXP;
+        // Phase 2D ladder: each overflow step past the top threshold grants MaxLevelPoints and costs MaxLevelPointsXPStep
+        // more than the one before; XP keeps accumulating.
+        Grants = OverflowGrants(P.MaxLevelPointsXP, P.MaxLevelPointsXPStep, XP - Progression.XPThresholds[Progression.MaxLevel - 1]);
         if (!ProgressionCheckedMul(P.MaxLevelPoints, Grants, Extra) || !ProgressionCheckedAdd(Earned, Extra, Earned))
         {
             return ELDGrowthReason::ArithmeticOverflow;
@@ -317,6 +347,39 @@ ELDGrowthReason LDProgression::EarnedPoints(const FLDDemoContentDefinitions& Con
     }
     Out = Earned;
     return ELDGrowthReason::None;
+}
+
+int64 LDProgression::CapEventPoints(int64 Before, int64 Raw, int64 Cap, int64 OverBp)
+{
+    if (Raw <= 0) { return 0; }
+    Before = FMath::Max<int64>(0, Before);
+    const auto Kept = [Cap, OverBp](int64 Total)
+    {
+        const int64 Over = FMath::Max<int64>(0, Total - FMath::Max<int64>(0, Cap));
+        return Total - Over + Over / 10000 * OverBp + Over % 10000 * OverBp / 10000;
+    };
+    return FMath::Max<int64>(0, Kept(Before + Raw) - Kept(Before));
+}
+
+int64 LDProgression::OverflowStepStartXP(int64 FirstXP, int64 StepXP, int64 Grant)
+{
+    // Grant k (0-based) starts after k steps: k x First + k (k - 1) / 2 x Step, saturating at MAX_int64.
+    if (Grant <= 0 || FirstXP <= 0 || StepXP < 0) { return 0; }
+    const double Exact = double(Grant) * double(FirstXP) + double(Grant) * double(Grant - 1) / 2. * double(StepXP);
+    if (Exact >= 9.e18) { return MAX_int64; }
+    return Grant * FirstXP + Grant * (Grant - 1) / 2 * StepXP;
+}
+
+int64 LDProgression::OverflowGrants(int64 FirstXP, int64 StepXP, int64 OverflowXP)
+{
+    if (OverflowXP <= 0 || FirstXP <= 0 || StepXP < 0) { return 0; }
+    if (StepXP == 0) { return OverflowXP / FirstXP; }
+    // The largest k with OverflowStepStartXP(k) <= OverflowXP; the root bounds the search to a handful of steps.
+    const double A = double(StepXP) / 2., B = double(FirstXP) - double(StepXP) / 2.;
+    int64 Grants = FMath::Max<int64>(0, int64((-B + FMath::Sqrt(B * B + 4. * A * double(OverflowXP))) / (2. * A)) - 1);
+    while (OverflowStepStartXP(FirstXP, StepXP, Grants + 1) <= OverflowXP) { ++Grants; }
+    while (Grants > 0 && OverflowStepStartXP(FirstXP, StepXP, Grants) > OverflowXP) { --Grants; }
+    return Grants;
 }
 
 ELDGrowthReason LDProgression::UnspentPoints(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int64 XP,
@@ -405,10 +468,10 @@ ELDGrowthReason LDProgression::ValidateBuild(const FLDDemoContentDefinitions& Co
     {
         return ELDGrowthReason::DataInvalid;
     }
-    // Every crafted skill stays castable.
+    // Every crafted skill stays legal.
     for (const FLDLearnedActive& Active : Build.Actives)
     {
-        if (!ProgressionCraftedCastable(Content, Build, Active.Id)) { return ELDGrowthReason::DataInvalid; }
+        if (!ProgressionCraftedLegal(Content, Build, Active.Id)) { return ELDGrowthReason::DataInvalid; }
     }
     return ELDGrowthReason::None;
 }
@@ -735,6 +798,24 @@ ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions&
     {
         return Reason;
     }
+    return SwapSlotDelivery(Content, Current, Slot, Delivery, Out, OutReplaced, OutReclaimed);
+}
+
+ELDGrowthReason LDProgression::SwapSlotDelivery(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+    uint8 Slot, FName Delivery, FLDGrowthBuild& Out, FName& OutReplaced, TArray<uint16>& OutReclaimed)
+{
+    Out = Current;
+    OutReplaced = NAME_None;
+    OutReclaimed.Reset();
+    if (Slot >= 3)
+    {
+        return ELDGrowthReason::InvalidRequest;
+    }
+    const FLDDemoAbilityDefinition* Row = ProgressionFindAbility(Content, Delivery);
+    if (!Row || CraftedSlot(*Row) != int32(Slot))
+    {
+        return ELDGrowthReason::InvalidOption;
+    }
     const int32 Index = Current.ActiveInSlot(Slot);
     if (Index == INDEX_NONE)
     {
@@ -753,10 +834,11 @@ ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions&
     Out.Actives[Index].Id = Delivery;
     ProgressionTransferOrReclaimAttachments(Content, Out, OutReplaced, Delivery, OutReclaimed);
     // A moved card that misses a term the new delivery's skill lacks (a locked skill's area without a creation under its
-    // target) goes back first, so the cost pass below never returns a card in its place.
+    // target) goes back, the newest first.
     ProgressionReclaimDependents(Content, Out, Delivery, &OutReclaimed);
-    // Like an install, a move never leaves a skill that cannot be released (ProgressionCraftedCastable): the newest moved
-    // build cards go back to the library until it fits, then the newest other moved cards (a cost ratio).
+    // Like an install, a move never leaves an illegal skill (ProgressionCraftedLegal; a cost past the bar is legal and folds
+    // into cooldown): should one remain, the newest moved build cards go back to the library until it is legal, then the
+    // newest other moved cards.
     TArray<int32> Moved;
     for (const bool bBuildPass : {false, true})
     {
@@ -768,13 +850,13 @@ ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions&
             if (Definition && (Definition->Form == ELDCardForm::Build) == bBuildPass) { Moved.Add(CardIndex); }
         }
     }
-    for (int32 Last = Moved.Num() - 1; Last >= 0 && !ProgressionCraftedCastable(Content, Out, Delivery); --Last)
+    for (int32 Last = Moved.Num() - 1; Last >= 0 && !ProgressionCraftedLegal(Content, Out, Delivery); --Last)
     {
         FLDCardInstance& Card = Out.Cards[Moved[Last]];
         Card.Target = FLDCardTarget();
         OutReclaimed.Add(Card.Serial);
     }
-    if (!ProgressionCraftedCastable(Content, Out, Delivery)) { return ELDGrowthReason::InvalidOption; }
+    if (!ProgressionCraftedLegal(Content, Out, Delivery)) { return ELDGrowthReason::InvalidOption; }
     OutReclaimed.Sort();
     return ELDGrowthReason::None;
 }
@@ -815,8 +897,8 @@ ELDGrowthReason LDProgression::ApplySetNonAttack(const FLDDemoContentDefinitions
     Out.Actives[Index].bNonAttack = bNonAttack;
     // To 非攻击: the cards that require the damage term go back, the newest first (the delivery change's rule).
     if (bNonAttack) { ProgressionReclaimDependents(Content, Out, Active, &OutReclaimed); }
-    // Back to 攻击 nothing is reclaimed: a skill that would no longer fit a full bar keeps its toggle.
-    if (!ProgressionCraftedCastable(Content, Out, Active))
+    // Back to 攻击 nothing is reclaimed (a cost past the bar folds into cooldown, LDSkillCraft::FoldOverBar).
+    if (!ProgressionCraftedLegal(Content, Out, Active))
     {
         Out = Current;
         OutReclaimed.Reset();
@@ -903,43 +985,38 @@ LDProgression::FInstallCheck LDProgression::CheckInstall(const FLDDemoContentDef
     if (Host && Definition)
     {
         TArray<const FLDDemoCardDefinition*> Cards;
+        TArray<ELDDemoElement> Elements;
         for (const FLDCardInstance& Card : Trial.Cards)
         {
             if (Card.Target.Kind != ELDCardTargetKind::Skill || Card.Target.Active != Target.Active) { continue; }
             const FLDDemoCardDefinition* Held = ProgressionFindCard(Content, Card.Id);
             if (!Held) { return Refuse(EInstallFit::Target, ELDGrowthReason::DataInvalid); }
             Cards.Add(Held);
+            Elements.Add(Card.Target.Element);
         }
         Cards.Add(Definition);
+        Elements.Add(Target.Element);
         int32 Offending = INDEX_NONE;
         const bool bNonAttack = IsNonAttack(Trial, Target.Active);
         if (!LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, bNonAttack))
         {
             const FLDDemoCardDefinition* Bad = Cards.IsValidIndex(Offending) ? Cards[Offending] : Definition;
             if (Offending != Cards.Num() - 1 && Cards.IsValidIndex(Offending)) { Out.Broken = FName(*Bad->Id); }
-            if (!Bad->ExclusiveKey.IsNone())
-            {
-                for (int32 Index = 0; Index < Cards.Num(); ++Index)
-                {
-                    if (Index == Offending || Cards[Index]->ExclusiveKey != Bad->ExclusiveKey) { continue; }
-                    Out.ExclusiveWith = FName(*Cards[Index]->Id);
-                    return Refuse(EInstallFit::Exclusive, ELDGrowthReason::InvalidTarget);
-                }
-            }
             Out.MissingTerms = LDSkillCraft::Missing(Host->Target.Mode, Host->Values, Cards, *Bad, bNonAttack);
             Out.bNeedsRam = (Out.MissingTerms & (1u << uint8(ELDSkillClause::SelfMove))) != 0 && LDSkillCraft::NeedsRam(*Bad);
             Out.bNoCost = Out.MissingTerms == 0 && LDSkillCraft::PaysWithCost(*Bad) && LDSkillCraft::CostsNothing(Host->Values, Cards);
             return Refuse(EInstallFit::MissingTerms, ELDGrowthReason::InvalidTarget);
         }
+        // Product decision 2026-12: no cost ceiling, exclusive key or exclusion refuses a card that fits. The composed cost is
+        // only reported (a part past the bar folds into cooldown, LDSkillCraft::FoldOverBar; the component copies of the
+        // recipes the set completes pay no craft_cost momentum, LDSkillCraft::CardWaivers); a malformed set is data.
+        TArray<bool> Waived;
+        LDSkillCraft::CardWaivers(Content.Recipes, Host->Target.Mode, Cards, Elements, Waived);
         if (!LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, Out.CostP2,
-            bNonAttack ? Content.Parameters.NonAttack.CostBp : 10000))
+                bNonAttack ? Content.Parameters.NonAttack.CostBp : 10000, nullptr, Waived)
+            || !LDSkillCraft::Composes(Host->Target.Mode, Host->Values, Cards))
         {
-            return Refuse(EInstallFit::Uncastable, ELDGrowthReason::InvalidTarget);
-        }
-        // A set the composer refuses never compiles: the skill would never release.
-        if (!LDSkillCraft::Composes(Host->Target.Mode, Host->Values, Cards))
-        {
-            return Refuse(EInstallFit::Overstacked, ELDGrowthReason::InvalidTarget);
+            return Refuse(EInstallFit::Target, ELDGrowthReason::DataInvalid);
         }
     }
     if (InstalledCards(Content, Trial) >= CardCapacity(Content.Parameters, Trial.Level))
@@ -1030,7 +1107,7 @@ bool LDProgression::DefaultCardTarget(const FLDDemoContentDefinitions& Content, 
             FLDCardTarget Candidate = Out;
             Candidate.Active = Active.Id;
             if (Definition->Form == ELDCardForm::Build && CardTargetReason(Content, Build, Id, Candidate) != ELDGrowthReason::None) { continue; }
-            // An element card the body also takes skips a skill it could not really go on (its cost past the bar, say), so it
+            // An element card the body also takes skips a skill it could not really go on (a term it misses there, say), so it
             // falls back to the body below.
             if (LDSkillCraft::SitsOnBody(*Definition))
             {
@@ -1109,6 +1186,22 @@ bool LDProgression::FitsBody(const FLDDemoContentDefinitions& Content, const FLD
     return Fit == EInstallFit::Fits || Fit == EInstallFit::Full;
 }
 
+bool LDProgression::IsMechanismBuild(const FLDDemoCardDefinition& Card)
+{
+    // Phase 4 P4-A: the caster's own moves and the tactical guards and rebounds count too, so every stat holds some of the
+    // rest mechanism offer's first slot.
+    constexpr uint32 Mechanics = (1u << uint8(ELDSkillClause::Displace)) | (1u << uint8(ELDSkillClause::Creation))
+        | (1u << uint8(ELDSkillClause::Element)) | (1u << uint8(ELDSkillClause::SelfGain)) | (1u << uint8(ELDSkillClause::SelfMove));
+    if (Card.Form != ELDCardForm::Build) { return false; }
+    return (LDSkillCraft::Clauses(ELDDemoTargetMode::Self, Card.Effects) & Mechanics) != 0
+        || Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+        {
+            const ELDDemoEffectOp Op = Effect.GetOp();
+            return Op == ELDDemoEffectOp::GuardRebound || Op == ELDDemoEffectOp::ReflectStance
+                || Op == ELDDemoEffectOp::ControlGuard || Op == ELDDemoEffectOp::PushRebound;
+        });
+}
+
 int32 LDProgression::CardOfferSize(const FLDDemoContentParameters& Parameters, ELDCardOfferSource Source)
 {
     switch (Source)
@@ -1146,12 +1239,7 @@ bool ProgressionInPool(const FLDDemoCardDefinition& Card, EProgressionDrawPool P
     case EProgressionDrawPool::Any: return Card.Form == ELDCardForm::Body || Card.Form == ELDCardForm::Build;
     case EProgressionDrawPool::Build: return Card.Form == ELDCardForm::Build;
     case EProgressionDrawPool::ElementBuild: return Card.Form == ELDCardForm::Build && Card.Type == ELDCardType::Element;
-    case EProgressionDrawPool::MechanismBuild:
-    {
-        constexpr uint32 Mechanics = (1u << uint8(ELDSkillClause::Displace)) | (1u << uint8(ELDSkillClause::Creation))
-            | (1u << uint8(ELDSkillClause::Element)) | (1u << uint8(ELDSkillClause::SelfGain));
-        return Card.Form == ELDCardForm::Build && (LDSkillCraft::Clauses(ELDDemoTargetMode::Self, Card.Effects) & Mechanics) != 0;
-    }
+    case EProgressionDrawPool::MechanismBuild: return LDProgression::IsMechanismBuild(Card);
     }
     return false;
 }
@@ -2083,15 +2171,23 @@ ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& 
     case ELDFieldRewardKind::CardOffer: return Points(P.CampMarkElitePoints);
     case ELDFieldRewardKind::BuildCardOffer: return Points(P.Affix.AuditPoints);
     case ELDFieldRewardKind::MiniFlagOffer: return Points(P.Objective.FlagPoints);
-    case ELDFieldRewardKind::ArenaOffer: return Points(P.Objective.ArenaPoints);
+    case ELDFieldRewardKind::ArenaOffer:
+        Out.Result = ELDFieldRewardResult::Points;
+        Out.Points = P.Objective.ArenaWinnerPoints(PointScale);
+        return Out.Points > 0 ? ELDGrowthReason::None : ELDGrowthReason::DataInvalid;
     case ELDFieldRewardKind::LockerOffer: return Points(P.Explore.LockerPoints);
     case ELDFieldRewardKind::PeddlerOffer: return Points(P.Explore.PeddlerPoints);
     case ELDFieldRewardKind::FridgeOffer: return Points(P.Affix.FridgePoints);
     case ELDFieldRewardKind::BonusOffer: return Points(P.Affix.BonusPoints);
     case ELDFieldRewardKind::FinalSpray: return Points(P.TurfSprayPoints);
-    case ELDFieldRewardKind::BossKill:
-        Out.Result = ELDFieldRewardResult::StatBonus;
-        return ELDGrowthReason::None;
+    // Phase 2D: the Boss's last hit pays REWARD.BossStatPoints attribute points (no longer that many in every stat).
+    case ELDFieldRewardKind::BossKill: return Points(P.BossStatPoints);
+    case ELDFieldRewardKind::ArenaFloor: return Points(P.Objective.ArenaFloorPoints);
+    case ELDFieldRewardKind::Escort: return Points(P.Objective.EscortPoints);
+    case ELDFieldRewardKind::PointOrb: return Points(P.Economy.PointOrbPoints);
+    case ELDFieldRewardKind::CommissionElite: return Points(P.CommissionElitePoints);
+    case ELDFieldRewardKind::CommissionMid: return Points(P.CommissionMidPoints);
+    case ELDFieldRewardKind::ColdLocker: return Points(P.Explore.ColdLockerPoints);
     case ELDFieldRewardKind::BountyOffer:
         Out.Result = ELDFieldRewardResult::CardOffer;
         Out.OfferSource = ELDCardOfferSource::Bounty;
@@ -2128,7 +2224,7 @@ ELDGrowthReason LDProgression::ApplyFieldGrant(const FLDDemoContentDefinitions& 
         break;
     }
     case ELDFieldRewardResult::Points:
-        if (Grant.Points <= 0 || Build.AwardedPoints > MAX_int64 - Grant.Points) { return ELDGrowthReason::ArithmeticOverflow; }
+        if (Grant.Points < 0 || Build.AwardedPoints > MAX_int64 - Grant.Points) { return ELDGrowthReason::ArithmeticOverflow; }
         Build.AwardedPoints += Grant.Points;
         break;
     // The Boss kill: REWARD.BossStatPoints allocated points in every stat.

@@ -24,7 +24,7 @@ const LDHitFeel::FField HitFeelFields[] =
     { TEXT("ld.Feel.BreakHitStopMs"), TEXT("破盾"), StopSection, 90.f, 10.f, 300.f, EUnit::Ms },
     { TEXT("ld.Feel.KickCm"), TEXT("推镜距离"), CameraSection, 6.f, 1.f, 30.f, EUnit::Cm },
     { TEXT("ld.Feel.KickMs"), TEXT("推镜时长"), CameraSection, 120.f, 10.f, 400.f, EUnit::Ms },
-    { TEXT("ld.Feel.KillKickScale"), TEXT("击杀推镜倍数"), CameraSection, 2.f, .25f, 5.f, EUnit::Scale },
+    { TEXT("ld.Feel.KillPushPct"), TEXT("击杀推近"), CameraSection, 4.f, .5f, 12.f, EUnit::Percent },
     { TEXT("ld.Feel.SparkScale"), TEXT("普通闪光"), HandSection, 1.4f, .1f, 4.f, EUnit::Scale },
     { TEXT("ld.Feel.CritSparkScale"), TEXT("暴击与击杀闪光"), HandSection, 2.2f, .1f, 4.f, EUnit::Scale },
     { TEXT("ld.Feel.ImpactScale"), TEXT("整体大小"), ImpactSection, 1.8f, .1f, 3.f, EUnit::Scale },
@@ -82,7 +82,7 @@ LDHitFeel::FTuning LDHitFeel::Read()
     Tuning.BreakStopSeconds = Clamped(3) / 1000.f;
     Tuning.KickCm = Clamped(4);
     Tuning.KickSeconds = Clamped(5) / 1000.f;
-    Tuning.KillKickScale = Clamped(6);
+    Tuning.KillPushShare = Clamped(6) / 100.f;
     Tuning.SparkScale = Clamped(7);
     Tuning.CritSparkScale = Clamped(8);
     Tuning.ImpactScale = Clamped(9);
@@ -124,6 +124,7 @@ FString LDHitFeel::Current(int32 Index)
     case EUnit::Cm: return FString::Printf(TEXT("%.2f 米"), Shown / 100.f);
     case EUnit::Count: return FString::Printf(TEXT("%.0f 个"), Shown);
     case EUnit::Speed: return FString::Printf(TEXT("%.1f 米/秒"), Shown / 100.f);
+    case EUnit::Percent: return FString::Printf(TEXT("%.1f%%"), Shown);
     case EUnit::Switch: return Shown >= .5f ? TEXT("开") : TEXT("关");
     default: return FString::Printf(TEXT("%.2g×"), Shown);
     }
@@ -179,7 +180,7 @@ LDHitFeel::FConfirm LDHitFeel::ConfirmOf(const FTuning& Tuning, uint8 HitFlags)
     case ETier::Kill:
         Confirm.StopSeconds = Tuning.KillStopSeconds;
         Confirm.SparkScale = Tuning.CritSparkScale;
-        Confirm.KickCm = Tuning.KickCm * Tuning.KillKickScale;
+        Confirm.PushShare = Tuning.KillPushShare;
         break;
     case ETier::Critical:
         Confirm.StopSeconds = Tuning.CritStopSeconds;
@@ -198,6 +199,61 @@ LDHitFeel::FConfirm LDHitFeel::ConfirmOf(const FTuning& Tuning, uint8 HitFlags)
         break;
     }
     return Confirm;
+}
+
+LDHitFeel::FConfirm LDHitFeel::ConfirmOf(const FTuning& Tuning, uint8 HitFlags, bool bSupersonic)
+{
+    FConfirm Confirm = ConfirmOf(Tuning, HitFlags);
+    if (bSupersonic)
+    {
+        Confirm.StopSeconds = FMath::Max(Confirm.StopSeconds, Tuning.CritStopSeconds);
+        Confirm.SparkScale = FMath::Max(Confirm.SparkScale, Tuning.CritSparkScale);
+        if (Confirm.Tier != ETier::Kill) { Confirm.KickCm = FMath::Max(Confirm.KickCm, Tuning.KickCm * 2.f); }
+    }
+    return Confirm;
+}
+
+LDHitFeel::EAceRiteStep LDHitFeel::AdvanceAceRite(FAceRite& Rite, uint32 Match, int32 Slots, int64 ReleasedAtMs, bool bAceRelease)
+{
+    if (Match == 0) { return EAceRiteStep::None; }
+    if (Rite.Match != Match)
+    {
+        Rite = FAceRite();
+        Rite.Match = Match;
+        Rite.Slots = Slots;
+        Rite.SeenReleaseAtMs = ReleasedAtMs;
+        return EAceRiteStep::None;
+    }
+    if (Slots >= AceSlots && Rite.Slots >= 0 && Rite.Slots < AceSlots)
+    {
+        Rite.Slots = Slots;
+        Rite.bArmed = true;
+        Rite.SeenReleaseAtMs = FMath::Max(Rite.SeenReleaseAtMs, ReleasedAtMs);
+        return EAceRiteStep::Unlocked;
+    }
+    Rite.Slots = FMath::Max(Rite.Slots, Slots);
+    if (ReleasedAtMs <= Rite.SeenReleaseAtMs) { return EAceRiteStep::None; }
+    Rite.SeenReleaseAtMs = ReleasedAtMs;
+    if (!Rite.bArmed || !bAceRelease) { return EAceRiteStep::None; }
+    Rite.bArmed = false;
+    return EAceRiteStep::FirstShot;
+}
+
+bool LDHitFeel::AdvanceEvolveRite(FEvolveRite& Rite, uint32 Match, int64 ReleasedAtMs, FName Skill, bool bEvolved)
+{
+    if (Match == 0) { return false; }
+    if (Rite.Match != Match)
+    {
+        Rite = FEvolveRite();
+        Rite.Match = Match;
+        Rite.SeenReleaseAtMs = ReleasedAtMs;
+        return false;
+    }
+    if (ReleasedAtMs <= Rite.SeenReleaseAtMs) { return false; }
+    Rite.SeenReleaseAtMs = ReleasedAtMs;
+    if (!bEvolved || Skill.IsNone() || Rite.Evolved.Contains(Skill)) { return false; }
+    Rite.Evolved.Add(Skill);
+    return true;
 }
 
 FString LDHitFeel::Word(uint8 HitFlags)

@@ -202,6 +202,20 @@ bool LDFieldEcology::FGroundSampler::CheckRoute(const FLDLegalGround& Ground, ER
         Capsule, Path, Failure, Error);
 }
 
+void LDFieldEcology::LockerRelocationCandidates(const FVector2D& Anchor, TArray<FVector2D>& Out)
+{
+    Out.Reset();
+    if (Anchor.ContainsNaN()) { return; }
+    for (double Radius = LockerRelocateStepCm; Radius <= LockerRelocateMaxCm + .5; Radius += LockerRelocateStepCm)
+    {
+        for (int32 Direction = 0; Direction < LockerRelocateDirections; ++Direction)
+        {
+            const double Angle = UE_DOUBLE_TWO_PI * Direction / LockerRelocateDirections;
+            Out.Add(Anchor + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
+        }
+    }
+}
+
 bool LDFieldEcology::ResolveLockerPoints(const ULDMapRegistry& Registry, const FLDDemoContentSnapshot& Content,
     TArray<LDFieldPacing::FPoint>& Out, FString& Error)
 {
@@ -225,8 +239,30 @@ bool LDFieldEcology::ResolveLockerPoints(const ULDMapRegistry& Registry, const F
         if (Sampler.ResolveAnchor(*Binding, Ground, Reason))
         {
             Points.Add({Id, Ground.SurfaceCm});
+            continue;
         }
-        else
+        // 3B: the bind stands on ground with no complete route (a rooftop); the nearest reachable flat street foot apart
+        // from the lockers already placed stands in for it.
+        TArray<FVector2D> Candidates;
+        LockerRelocationCandidates(FVector2D(Binding->Position), Candidates);
+        bool bMoved = false;
+        for (const FVector2D& Candidate : Candidates)
+        {
+            const bool bCrowded = Points.ContainsByPredicate([&Candidate](const LDFieldPacing::FPoint& Placed)
+                { return FVector2D::Distance(FVector2D(Placed.PositionCm), Candidate) < LockerRelocateSpacingCm; });
+            if (bCrowded) { continue; }
+            // A roof beside the street has no route either; skip it before paying for a path query.
+            FVector Foot;
+            if (!Registry.ResolveWalkableGround(Candidate, Foot) || Foot.Z > Sampler.Capture().SurfaceCm.Z + LockerRelocateRiseCm) { continue; }
+            if (!Sampler.Resolve(Candidate, Ground, LockerRelocateFlatCm)) { continue; }
+            UE_LOG(LogLDWorld, Display, TEXT("LD_LOCKER_POINT_RELOCATED id=%s world=%s from=%s to=%s moved_cm=%.0f reason=%s"), *Anchor.Id,
+                *GetPathNameSafe(Registry.GetWorld()), *Binding->Position.ToString(), *Ground.SurfaceCm.ToString(),
+                FVector2D::Distance(FVector2D(Binding->Position), FVector2D(Ground.SurfaceCm)), *Reason);
+            Points.Add({Id, Ground.SurfaceCm});
+            bMoved = true;
+            break;
+        }
+        if (!bMoved)
         {
             UE_LOG(LogLDWorld, Display, TEXT("LD_LOCKER_POINT_SKIPPED id=%s world=%s pos=%s reason=%s"), *Anchor.Id,
                 *GetPathNameSafe(Registry.GetWorld()), *Binding->Position.ToString(), *Reason);

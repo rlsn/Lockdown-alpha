@@ -8,12 +8,17 @@
 #include "Navigation/LDPathSteering.h"
 #include "World/LDWorldQueryTypes.h"
 #include "Core/LDLog.h"
+#include "Character/LDCameraMotion.h"
+#include "Vision/LDSightMemory.h"
+#include "Character/LDBodyOutline.h"
 #include "LDNavigationComponent.generated.h"
 
 class ALDPlayerController;
 class ALDCharacter;
 class ALDGameMode;
 class ALDPointerFeedback;
+class ULDHumanoidVisualComponent;
+class UMaterialInstanceDynamic;
 class FLDDemoContentSnapshot;
 struct FLDAuthorityTargetSample;
 struct FLDWorldView;
@@ -64,6 +69,10 @@ public:
     bool AimPoint(double FallbackPlaneZ, FVector& OutWorldPoint) const;
     // The visible unit a right click would attack now (the hover ring and attack cursor); false when none.
     bool ReadHovered(FGuid& OutHandle, uint32& OutEpoch) const;
+    // The unit this life's latest own attack order went for (a right-click attack, or the unit an attack-move engaged),
+    // while this owner still sees it. A ground move after it keeps it; Stop and a new life forget it. A unit skill cast with
+    // no unit near the pointer falls back to it (2026-12-15 decision).
+    bool ReadRecentAttackTarget(FGuid& OutHandle, uint32& OutEpoch) const;
     // DEV scenarios (WITH_DEV_AUTOMATION_TESTS) stand in for the mouse; an empty value restores it. Inert otherwise.
     void DevSetPointer(const TOptional<FVector2D>& Pointer);
     void DevSetAimRay(const TOptional<TPair<FVector, FVector>>& Ray);
@@ -78,6 +87,13 @@ public:
     // Called after movement/replay, immediately before the local camera is evaluated.
     void UpdateLocalCamera(float Delta);
     bool bFollowCamera=true,bEdgePan=true;
+    // The owner camera's arm length factor while the own delivery reads (LDCameraMotion::DeliveryFactor); 1 at rest.
+    float DeliveryArm() const {return LDCameraMotion::DeliveryFactor(DeliveryProgress);}
+    // What this player's own authorized frames last showed of the other contenders (the minimap's ghosts).
+    const LDSight::FMemory& SightMemory() const {return Sight;}
+    // The running glide to where the killer was last seen, and its state now; nothing is shown while it is not running.
+    const LDCameraMotion::FDeathGlide& DeathGlide() const {return Glide;}
+    LDCameraMotion::FGlide DeathGlideNow() const;
     bool IsFollowing() const {return bFollowing;}
     bool HasMoveOrder() const {return bLocalActive;}
     // Owning client: heartbeats sent so far by this controller (monotonic).
@@ -188,6 +204,10 @@ private:
         FLDCombatActionRequest Cast;
         // A non-Shift cast: the steps queued before it (serials below this) are dropped once it is admitted; 0 drops none.
         uint64 QueueCut=0;
+        // P1-A knockback hold (LDOrderRules::AirborneOrderStep): the order arrived (or could not plan) under a push and waits
+        // for the landing, since AirborneSinceMs.
+        bool bAirborneHold=false;
+        int64 AirborneSinceMs=0;
     };
     struct FActiveOrder
     {
@@ -220,6 +240,8 @@ private:
         bool bHumanLease=false, bPinned=false, bEngaged=false, bCloseIn=false;
         bool bReplanned=false, bForceReplan=false, bProgressReplan=false;
         bool bProtectionRemoved=false, bSentGoal=false, bSentEngaged=false;
+        FGuid SentTarget;
+        uint32 SentTargetEpoch=0;
         // Pursuit while the next basic beat is not ready yet: the target is in range but walking away, so the body
         // keeps following instead of holding at the range edge (no stop-and-go when chasing at a similar speed).
         bool bPress=false;
@@ -285,6 +307,20 @@ private:
     void ClearPointer();
     void TickHeldMove();
     ALDPointerFeedback* EnsurePointer();
+    // P1-A: the ground marker of a sent move or attack-move: at the local route check's planned end (a clamp to the reachable
+    // shore or wall foot shows as one, ALDPointerFeedback::ShowMoveSnap, with LDAudioFeel::ShoreSnap), or the red cross where
+    // that check already fails. Without a local answer (the body off its feet) no ring is guessed at the clicked point: the
+    // marker waits for the server's receipt of that order (ShowReceiptMark: its planned goal, or the cross on a refusal).
+    void ShowGroundMark(const FVector& ClickedCm, bool bAttack);
+    void ShowPlannedMark(const FVector& ClickedCm, const FVector& PlannedCm, bool bAttack);
+    void ShowReceiptMark(const FLDOrderReceipt& Receipt);
+    struct FDeferredMark
+    {
+        FLDMoveIdentity Identity;
+        FVector ClickedCm=FVector::ZeroVector;
+        bool bAttack=false;
+    };
+    FDeferredMark DeferredMark;
     TWeakObjectPtr<ALDPointerFeedback> Pointer;
     TOptional<FVector2D> DevPointer;
     TOptional<TPair<FVector, FVector>> DevAimRay;
@@ -361,6 +397,9 @@ private:
     bool AdmitOrder(ALDGameMode& Mode, ALDCharacter& Body, const FLDGameplayWritePermit& Permit, FActiveOrder& Order,
         ELDOrderFailure& Failure, FString& Error);
     bool AdvanceActive(ALDGameMode& Mode, ALDCharacter& Body, const FLDGameplayWritePermit& Permit, FString& Error);
+    // The owner's next Nav attack cycle; false when the order ended instead (owner lost or cycles exhausted).
+    bool StartOrderAttack(ALDGameMode& Mode, const FLDGameplayWritePermit& Permit, class ALDBreakableProp* Prop, const FGuid& KickBag,
+        FLDCombatActionReceipt& Out);
     // Taunted body: refuses its own orders and chases the taunter through this observer's current view.
     bool AdvanceForced(ALDGameMode& Mode, ALDCharacter& Body, const FLDCombatBodyRef& Self, const FLDCombatBodyRef& Taunter,
         const FLDGameplayWritePermit& Permit, FString& Error);
@@ -377,8 +416,9 @@ private:
     void RefuseCast(const FLDCombatActionRequest& Cast, ELDCombatReject Reason);
     // Readiness of a cast order at receipt (non-Shift) and at activation: refuses (CastRefused, with the Combat reason sent)
     // a skill that could not be cast anyway or does not take Modes' aim; OutReachCm is the body's current reach minus
-    // CastMarginCm.
-    bool CastReady(ALDGameMode& Mode, const FLDCombatActionRequest& Cast, bool bUnit, double& OutReachCm, ELDOrderFailure& Failure);
+    // CastMarginCm. OutEntry, when given, receives the skill's current availability (its target mode, range and placement).
+    bool CastReady(ALDGameMode& Mode, const FLDCombatActionRequest& Cast, bool bUnit, double& OutReachCm, ELDOrderFailure& Failure,
+        FLDCombatEntryView* OutEntry=nullptr);
     // Judges the cast now (ALDCombatDirector::StartNavCast). A final outcome ends the order (bRetry false); otherwise
     // Reject says why it must close in (OutOfRange/Blocked) or wait (Busy).
     bool TryNavCast(ALDGameMode& Mode, const FLDCombatActionRequest& Request, const FLDGameplayWritePermit& Permit,
@@ -424,6 +464,9 @@ private:
         uint32 ObservationEpoch=0;
     };
     TArray<FAttackIntent> SentAttackTargets;
+    // ReadRecentAttackTarget: the latest own attack's unit; Identity names the order (and so the match and life) it came from.
+    FAttackIntent RecentAttack;
+    void NoteRecentAttack(const FLDMoveIdentity& Identity, const FGuid& Observed, uint32 ObservationEpoch);
     // The follow-up of a non-Shift cast, and the last automatic attack whose refusal is no extra toast.
     FAttackIntent CastFollowUp;
     FLDMoveIdentity AutoAttackIdentity;
@@ -460,6 +503,32 @@ private:
     int32 PointIndex=0;
     FVector ActiveGoal=FVector::ZeroVector;
     FVector CameraCentre=FVector::ZeroVector;
+    // Local presentation around that centre (LDCameraMotion): the delivery's step back, the memory of what was seen and the
+    // glide after the own death. The glide only offsets the shown centre, so stopping or ending it leaves CameraCentre.
+    float DeliveryProgress=0.f;
+    LDSight::FMemory Sight;
+    // The outline of the enemy under the pointer and of the attack order's target (LDBodyOutline), at most three bodies while
+    // one of them still fades. A unit that left the view loses it at once.
+    struct FOutlined
+    {
+        LDBodyOutline::FTrack Track;
+        uint32 Epoch = 0;
+        TWeakObjectPtr<const ULDHumanoidVisualComponent> Body;
+        int32 Paint = INDEX_NONE;
+    };
+    TArray<FOutlined> Outlined;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> OutlinePaints;
+    bool bOutlineRefused = false;
+    void UpdateOutlines(const ALDPlayerController& PC, float Delta);
+    void ClearOutlines();
+    LDCameraMotion::FDeathGlide Glide;
+    double DeathSeenAt=-1.;
+    float GlideZoom=0.f;
+    void ObserveSight(const ALDPlayerController& PC);
+    void UpdateDeliveryPull(const ALDPlayerController& PC,float Delta);
+    void UpdateDeathGlide(const ALDPlayerController& PC,bool bDeathView);
+    // Player camera input ends the glide where the camera stands now.
+    void TakeOverGlide();
     float AcceptanceRadius=float(GoalAcceptanceCm),ActiveAcceptance=float(GoalAcceptanceCm);
     double LastHeartbeatSent=-1000,LastProgress=0,BestProgress=0,LocalSentAt=0;
     TWeakObjectPtr<ALDCharacter> LastPawn;

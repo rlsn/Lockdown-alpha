@@ -5,6 +5,7 @@
 #include "Development/LDGrowthDirector.h"
 #include "Development/LDGrowthProtocol.h"
 #include "Framework/LDPlayerController.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "World/LDCampDirector.h"
 
 // #198 outer §5 camp markers and map event reward payment. The reveal schedule, draws and claim identity are the pure
@@ -167,8 +168,14 @@ bool ALDGameMode::ConsumeCampClear(FName CampId, const FGuid& ClearOwner, int64 
         FieldCommissions.OnClear(CampId, Clearer, FieldMs, Events);
         for (const FLDCommissionEvent& E : Events)
         {
-            if (E.Kind == ELDCommissionEventKind::Complete
-                && !PayFieldReward(E.Contender, LDFieldCommissions::RewardEvent(), E.Serial, E.RewardXP, ELDFieldRewardKind::None, Permit, Error))
+            if (E.Kind != ELDCommissionEventKind::Complete) { continue; }
+            // Phase 2D: the commission's XP and its points (COMMISSION.ElitePoints / MidPoints) in one map event reward.
+            const auto& P = DemoContent->Get().Parameters;
+            const bool bElite = E.Route == ELDCommissionRoute::Elite;
+            const int64 Points = bElite ? P.CommissionElitePoints : P.CommissionMidPoints;
+            const ELDFieldRewardKind Kind = Points <= 0 ? ELDFieldRewardKind::None
+                : bElite ? ELDFieldRewardKind::CommissionElite : ELDFieldRewardKind::CommissionMid;
+            if (!PayFieldReward(E.Contender, LDFieldRewardEvent::CampCommission, E.Serial, E.RewardXP, Kind, Permit, Error))
             {
                 return false;
             }
@@ -211,7 +218,8 @@ bool ALDGameMode::PayFieldReward(const FGuid& Recipient, FName Event, uint64 Ser
         Error = TEXT("A map event reward needs the current DeathsAndRewards or Transactions permit, the growth domain and its identity.");
         return false;
     }
-    return CommitOwedFieldReward({Recipient, Event, Serial, XP, Kind, PointScale}, Permit, Error);
+    const int32 Segment = Timeline.GetStage() == ELDMatchStage::Field ? int32(Timeline.GetFieldSegment()) : LDProgression::NoFieldSegment;
+    return CommitOwedFieldReward({Recipient, Event, Serial, XP, Kind, PointScale, Segment}, Permit, Error);
 }
 
 bool ALDGameMode::CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const FLDGameplayWritePermit& Permit, FString& Error)
@@ -219,7 +227,7 @@ bool ALDGameMode::CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const 
     FLDRewardReceipt Receipt;
     ELDGrowthReason Reason = ELDGrowthReason::None;
     const ELDRewardOutcome Outcome = Growth->CommitFieldReward(Reward.Recipient, Reward.Event, Reward.Serial, Reward.XP, Reward.Kind,
-        Permit, Receipt, Reason, Reward.PointScale);
+        Permit, Receipt, Reason, Reward.PointScale, Reward.FieldSegment);
     if (Outcome == ELDRewardOutcome::RetryableNotCommitted)
     {
         // Nothing was installed; the reward stays owed to the same recipient.

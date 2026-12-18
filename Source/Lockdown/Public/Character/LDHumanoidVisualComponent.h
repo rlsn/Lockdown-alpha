@@ -8,6 +8,7 @@
 #include "LDHumanoidVisualComponent.generated.h"
 
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UMeshComponent;
 class UNiagaraComponent;
 class USkeletalMeshComponent;
@@ -90,6 +91,22 @@ public:
     const FLDObservedCastView& GetCast() const { return ShownCast; }
     // C-09: the shown windup is a committing start (an observed unit's public commit tell).
     void SetCommitTell(bool bCommit) { bCommitTell = bCommit; }
+    // Phase 2E card looks worn on the body (LDObservation::CardAuraMask bits of its cue flags; the own body's from its own
+    // flags): 回春's jade ring and 补一脚's orange chase ring follow the body at its feet while their bit lasts.
+    void SetCardAuras(uint8 CueFlags) { CardAuras = CueFlags & LDObservation::CardAuraMask; }
+    uint8 GetCardAuras() const { return CardAuras; }
+    // P1-D 免控霸体: the body is in its hard-control immunity (LDObservation::HoldsControlImmunity of its cue flags; the own
+    // body's from its own flags): it wears the amber shell and hexagon anchor plate (LDHitVfx::ImmuneLookOf) and a knock-back
+    // shows no flinch clip or lean.
+    void SetControlImmune(bool bImmune) { bControlImmune = bImmune; }
+    bool IsControlImmune() const { return bControlImmune; }
+    // P1-D 迷雾消隐剪影: the owner of this shown body stops presenting it now (it left the local player's sight); a cold
+    // grey-blue silhouette of its current pose that belongs to no body slides along Velocity (its last presented velocity)
+    // and fades (LDHitVfx::FogSilhouetteOf). Nothing when the body cannot show an impact now.
+    void LeaveFogSilhouette(const FVector& Velocity) const;
+    // Draws Outline (a LDHitVfx::OutlineMaterial instance) over every mesh of the shown body; null takes it off. Called each
+    // frame while it shows, so a part the look gained since wears it too. Nothing else uses the meshes' overlay.
+    void WearOutline(UMaterialInterface* Outline) const;
     // The combo step (1..3) of the shown basic attack (FLDObservedUnitView::ActionComboStep; the own body's from its
     // projection): its slash shape and, on the third, the finisher's hit tier. 0 shows the first stage's shape.
     void SetComboStep(uint8 Step) { ComboStep = Step; }
@@ -122,10 +139,31 @@ public:
         FVector Feet, Forward;
         FLDObservedCastView Cast;
         float Progress = 0.f;
+        // The whole windup to the impact (the closing caliper shows on one of LDHudNext::CaliperMinSeconds or more).
+        float WindupSeconds = 0.f;
         uint8 ComboStep = 0;
         bool bCommit = false;
     };
     bool ReadGroundWindup(FGroundWindup& Out) const;
+    // The platform time (FPlatformTime::Seconds) this body's latest dash launched at; -1 before any. The HUD's perfect dodge
+    // watch takes a new value as the own dash.
+    double DashLaunchedAt() const { return DashLaunchPlatform; }
+    // P4 A6: whether this shown body's unit holds a C-12 incoming lock on the local player's living body now: the local
+    // relay's current frame (the same frame the world layer's ground ink reads) lists its handle (LDCastLook::LocksObserver).
+    // False for the own body, without a current frame, or when this body is not the frame's presented unit.
+    bool LocksLocalObserver() const;
+    // Phase 5A: the public objective this body's contender carries (the final's emblem, the F3 black box; LDObjectiveProps::
+    // CarriedBy) is worn on its back, only while the local observer sees this body: the own body, or one the local relay presents
+    // from its current frame (LDObjectiveProps::WearsCarried). Never on a fall puppet, an unpresented body or through fog.
+    bool IsCarriedShown() const;
+    // ---- Phase 5A rest dummy stand-in (ALDObservedEntityProxy); kept apart from the look and worn-part code ----
+    // Draws InStandIn (a static mesh the caller owns) in place of this body: the skeletal body, its worn parts and its ball
+    // stop rendering but keep posing, picking and anchoring every marker and effect; the stand-in hangs from the inner pivot
+    // at the feet (so it appears, lunges and sinks with the body) and its materials take the body's hit flash. Call it again
+    // after a new look; null draws the body again.
+    void SetStandIn(UStaticMeshComponent* InStandIn);
+    bool HasStandIn() const { return StandIn != nullptr; }
+    // ---- end Phase 5A rest dummy stand-in ----
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FLDPresentedModelPickingTest;
@@ -175,6 +213,27 @@ private:
     static constexpr int32 GuardStates = 13;
     bool GuardOn[GuardStates] = {};
     UPROPERTY() TObjectPtr<UNiagaraComponent> GuardEffects[GuardStates];
+    // One looping card look per LDObservation::CardAuraMask bit (MendAura, ChaseRing), while it is set.
+    static constexpr int32 CardAuraLooks = 2;
+    uint8 CardAuras = 0;
+    UPROPERTY() TObjectPtr<UNiagaraComponent> CardAuraEffects[CardAuraLooks];
+    // P1-D 免控霸体 (SetControlImmune): when the amber shell next pulses, and the hexagon plate at the feet (made on first use).
+    bool bControlImmune = false;
+    double ImmuneShellAt = -1;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ImmuneBase;
+    void UpdateImmuneStance(bool bShow, const FVector& Feet, float EffectScale);
+    // Phase 5A (IsCarriedShown): the carried item's prop on Mesh (made on first use), what it shows (LDObjectiveProps::ECarried)
+    // and the body look it was mounted for.
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> CarriedProp;
+    uint8 CarriedShown = 0;
+    const FLDArtCharacter* CarriedMountedFor = nullptr;
+    float CarriedMountedHeight = 0.f;
+    // A3: Speed is the body's ground speed for the stride bounce.
+    void UpdateCarried(float Speed, float EffectScale);
+    FTransform CarriedBase = FTransform::Identity;
+    double CarriedJoltAt = -1;
+    int32 CarriedPickStacks = 0;
+    void HideCarried();
     UPROPERTY() TObjectPtr<UNiagaraComponent> DashTrail;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ChargeEffect;
     double ChargeEffectOnset = -1.;
@@ -188,6 +247,8 @@ private:
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Paints;
     // The resolved catalog entry; valid while the game instance's art catalog lives.
     const FLDArtCharacter* Art = nullptr;
+    // The identity tint Art was last applied in (ApplyLook skips re-applying the same look in the same tint).
+    FLinearColor AppliedIdentity = FLinearColor::Transparent;
     // Eased toward the action timeline, so an ending cue settles instead of snapping to rest.
     LDBodyMotion::FChannels Shown;
     LDBodyMotion::EAction Action = LDBodyMotion::EAction::None;
@@ -238,6 +299,10 @@ private:
     FLDObservedCastView ShownCast;
     bool bDashing = false;
     double LastGhostAt = -1;
+    // S2: the current dash's launch, its launch echoes left so far and whether it already sparked through a body.
+    double DashLaunchAt = -1, DashLaunchPlatform = -1;
+    int32 DashEchoes = 0;
+    bool bDashSparked = false, bDashRung = false;
     double ReactionOnset = -1, ReactionAtServerSec = -1;
     uint8 ShownReaction = 0, PendingReactionElement = 0;
     TArray<double> PendingMeltOnsets;
@@ -273,4 +338,10 @@ private:
     mutable TSharedPtr<const LDModelPicking::FSkinnedModel> PickingModel;
     mutable LDModelPicking::FSkinnedPose PickingPose;
     mutable uint64 PickingFrame = MAX_uint64;
+    // ---- Phase 5A rest dummy stand-in (SetStandIn) ----
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> StandIn;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> StandInPaints;
+    // The shadow setting of each part the stand-in stopped drawing, restored when the body draws again.
+    TArray<TPair<TWeakObjectPtr<UMeshComponent>, bool>> StandInShadows;
+    // ---- end Phase 5A rest dummy stand-in ----
 };

@@ -5,6 +5,7 @@
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDProgressionRules.h"
+#include "Framework/LDCaptureTypes.h"
 #include "Framework/LDPacingTypes.h"
 #include "Misc/AutomationTest.h"
 #include "World/LDLeaderNotice.h"
@@ -56,45 +57,45 @@ bool FLDPacingFlagTest::RunTest(const FString& Parameters)
     FString Error;
     const TArray<LDFieldPacing::FPoint> Flags = Points(TEXT("mini_flag"), 3);
     if (!TestTrue(TEXT("The objectives begin"), State.Begin(P, Flags, FVector(5000, 5000, 0), 77, Error))) { AddError(Error); return false; }
-    bGood &= TestTrue(TEXT("Segments 0 and 2 hold a mini flag, segment 1 the arena"),
+    bGood &= TestTrue(TEXT("Phase 2B: segment 0 holds the mini flags, segment 1 the arena, segment 2 the escort (a flag without a dock)"),
         LDFieldPacing::KindOfSegment(0) == ELDObjectiveKind::MiniFlag && LDFieldPacing::KindOfSegment(1) == ELDObjectiveKind::Arena
-        && LDFieldPacing::KindOfSegment(2) == ELDObjectiveKind::MiniFlag);
+        && LDFieldPacing::KindOfSegment(2) == ELDObjectiveKind::Escort && State.SegmentKind(2) == ELDObjectiveKind::MiniFlag);
     bGood &= TestEqual(TEXT("The first boundary is the announcement"), State.NextDueT(0), int64(90000));
     bGood &= TestFalse(TEXT("Nothing before the announcement"), State.Advance(89999));
     bGood &= TestTrue(TEXT("The announcement draws one mini flag point"), State.Advance(90000)
-        && State.View.Phase == ELDObjectivePhase::Announced && State.View.Kind == ELDObjectiveKind::MiniFlag && State.View.Serial == 1
-        && Flags.ContainsByPredicate([&State](const LDFieldPacing::FPoint& Point) { return Point.Id == State.View.AnchorId; }));
+        && State.Views[0].Phase == ELDObjectivePhase::Announced && State.Views[0].Kind == ELDObjectiveKind::MiniFlag && State.Views[0].Serial == 1
+        && Flags.ContainsByPredicate([&State](const LDFieldPacing::FPoint& Point) { return Point.Id == State.Views[0].AnchorId; }));
     FLDObjectiveState Same;
     Same.Begin(P, Flags, FVector(5000, 5000, 0), 77, Error);
     Same.Advance(90000);
-    bGood &= TestTrue(TEXT("The draw is fixed by the seed"), Same.View.AnchorId == State.View.AnchorId);
-    bGood &= TestTrue(TEXT("It opens at 100 s, closing 30 s later"), State.Advance(100000) && State.View.Phase == ELDObjectivePhase::Open
-        && State.View.ClosesAtT == 130000 && State.View.SprayNeedMs == 3000);
-    const FVector Centre = State.View.CentreCm;
+    bGood &= TestTrue(TEXT("The draw is fixed by the seed"), Same.Views[0].AnchorId == State.Views[0].AnchorId);
+    bGood &= TestTrue(TEXT("It opens at 100 s, closing 30 s later"), State.Advance(100000) && State.Views[0].Phase == ELDObjectivePhase::Open
+        && State.Views[0].ClosesAtT == 130000 && State.Views[0].SprayNeedMs == 3000);
+    const FVector Centre = State.Views[0].CentreCm;
     const FVector Away = Centre + FVector(500, 0, 0);
     bool bChanged = false;
     bGood &= TestFalse(TEXT("Alone in the circle starts a spray"), State.StepFlag(100000, {At(1, Centre), At(2, Away)}, bChanged));
-    bGood &= TestTrue(TEXT("The sole sprayer is public"), bChanged && State.View.Sprayer == At(1, Centre).Contender && State.View.SprayMs == 0);
+    bGood &= TestTrue(TEXT("The sole sprayer is public"), bChanged && State.Views[0].Sprayer == At(1, Centre).Contender && State.Views[0].SprayMs == 0);
     State.StepFlag(101000, {At(1, Centre), At(2, Centre)}, bChanged);
-    bGood &= TestTrue(TEXT("A second contender inside contests and pauses it"), State.View.bContested && State.View.SprayMs == 0);
+    bGood &= TestTrue(TEXT("A second contender inside contests and pauses it"), State.Views[0].bContested && State.Views[0].SprayMs == 0);
     State.StepFlag(102000, {At(1, Centre), At(2, Away)}, bChanged);
-    bGood &= TestTrue(TEXT("Alone again it runs on"), !State.View.bContested && State.View.SprayMs == 1000);
+    bGood &= TestTrue(TEXT("Alone again it runs on"), !State.Views[0].bContested && State.Views[0].SprayMs == 1000);
     State.StepFlag(103000, {At(1, Centre, true), At(2, Away)}, bChanged);
-    bGood &= TestTrue(TEXT("A hard control clears the spray"), !State.View.Sprayer.IsValid() && State.View.SprayMs == 0);
+    bGood &= TestTrue(TEXT("A hard control clears the spray"), !State.Views[0].Sprayer.IsValid() && State.Views[0].SprayMs == 0);
     State.StepFlag(104000, {At(1, Away), At(2, Centre)}, bChanged);
     bGood &= TestTrue(TEXT("Leaving hands the circle to the next sole sprayer from zero"),
-        State.View.Sprayer == At(2, Centre).Contender && State.View.SprayMs == 0);
+        State.Views[0].Sprayer == At(2, Centre).Contender && State.Views[0].SprayMs == 0);
     bGood &= TestFalse(TEXT("2 s are not enough"), State.StepFlag(106000, {At(2, Centre)}, bChanged));
     bGood &= TestTrue(TEXT("3 s alone win the flag"), State.StepFlag(107000, {At(2, Centre)}, bChanged)
-        && State.View.Phase == ELDObjectivePhase::Won && State.View.Winner == At(2, Centre).Contender);
+        && State.Views[0].Phase == ELDObjectivePhase::Won && State.Views[0].Winner == At(2, Centre).Contender);
 
     // An unsprayed flag expires with its window.
     FLDObjectiveState Idle;
     Idle.Begin(P, Flags, FVector(5000, 5000, 0), 9, Error);
     Idle.Advance(100000);
-    bGood &= TestTrue(TEXT("A flag nobody sprayed expires at its close"), Idle.Advance(130000) && Idle.View.Phase == ELDObjectivePhase::Expired);
-    bGood &= TestTrue(TEXT("Segment 2 draws its own flag"), Idle.Advance(LDPacing::FieldSegmentStartMs(P, 2) + 90000) && Idle.View.Serial == 3
-        && Idle.View.Kind == ELDObjectiveKind::MiniFlag);
+    bGood &= TestTrue(TEXT("A flag nobody sprayed expires at its close"), Idle.Advance(130000) && Idle.Views[0].Phase == ELDObjectivePhase::Expired);
+    bGood &= TestTrue(TEXT("Segment 2 draws its own flag"), Idle.Advance(LDPacing::FieldSegmentStartMs(P, 2) + 90000) && Idle.Views[0].Serial == 3
+        && Idle.Views[0].Kind == ELDObjectiveKind::MiniFlag);
     FLDObjectiveState Bad;
     bGood &= TestFalse(TEXT("No mini flag point refuses the objectives"), Bad.Begin(P, {}, FVector::ZeroVector, 1, Error) || Error.IsEmpty());
     return bGood;
@@ -108,24 +109,41 @@ bool FLDPacingArenaTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestTrue(TEXT("Approved: a 40 s arena of 900 cm; its winner takes 3 points, the mini flag 1"),
+    bool bGood = TestTrue(TEXT("Approved: a 40 s arena of 900 cm; base 3 plus one per pair (Phase 2D: held to 5-7), the mini flag 2"),
         P.Objective.ArenaMs == 40000 && P.Objective.ArenaRadiusCm.Numerator == 900 * P.Objective.ArenaRadiusCm.Denominator
-        && P.Objective.ArenaPoints == 3 && P.Objective.FlagPoints == 1);
+        && P.Objective.ArenaPoints == 3 && P.Objective.ArenaEntrantsPerPoint == 2 && P.Objective.ArenaPointsMin == 5
+        && P.Objective.ArenaPointsMax == 7 && P.Objective.FlagPoints == 2);
     FLDObjectiveState State;
     FString Error;
     const FVector Flagpole(4000, 2000, 0);
     if (!TestTrue(TEXT("The objectives begin"), State.Begin(P, Points(TEXT("mini_flag"), 3), Flagpole, 5, Error))) { return false; }
     const int64 Open = LDPacing::FieldSegmentStartMs(P, 1) + P.Objective.StartMs;
     State.Advance(Open);
-    bGood &= TestTrue(TEXT("Segment 1 opens the arena around the flagpole"), State.View.Kind == ELDObjectiveKind::Arena
-        && State.View.Phase == ELDObjectivePhase::Open && State.View.CentreCm.Equals(Flagpole) && State.View.ClosesAtT == Open + 40000);
+    bGood &= TestTrue(TEXT("Segment 1 opens the arena around the flagpole"), State.Views[0].Kind == ELDObjectiveKind::Arena
+        && State.Views[0].Phase == ELDObjectivePhase::Open && State.Views[0].CentreCm.Equals(Flagpole) && State.Views[0].ClosesAtT == Open + 40000);
     bGood &= TestTrue(TEXT("The circle is the approved radius"), State.IsInside(Flagpole + FVector(900, 0, 0))
         && !State.IsInside(Flagpole + FVector(901, 0, 0)));
+    FLDObjectiveState Scoreless = State;
+    const TArray<LDFieldPacing::FPresence> Pair = {At(1, Flagpole), At(2, Flagpole)};
+    bGood &= TestTrue(TEXT("Two entrants still inside without scoring time out with no reward"),
+        !Scoreless.SettleArena(Open, Pair) && Scoreless.SettleArena(Scoreless.Views[0].ClosesAtT, Pair)
+        && Scoreless.Views[0].Phase == ELDObjectivePhase::Expired && !Scoreless.Views[0].Winner.IsValid());
     State.NoteArenaDamage(At(1, Flagpole).Contender, 500, Open + 1000);
     State.NoteArenaDamage(At(2, Flagpole).Contender, 300, Open + 2000);
     State.NoteArenaDamage(At(2, Flagpole).Contender, 200, Open + 3000);
     State.NoteArenaDamage(At(3, Flagpole).Contender, 900, Open + 4000);
     const FVector Inside = Flagpole + FVector(100, 0, 0), Outside = Flagpole + FVector(2000, 0, 0);
+    FLDObjectiveState Crowd = State;
+    Crowd.NoteArenaDamage(At(4, Inside).Contender, 100, Open + 5000);
+    const TArray<LDFieldPacing::FPresence> Four = {At(1, Inside), At(2, Inside), At(3, Inside), At(4, Inside)};
+    Crowd.NoteArenaEntry(At(5, Inside).Contender, Inside);
+    Crowd.NoteArenaEntry(At(1, Inside).Contender, Inside);
+    bGood &= TestTrue(TEXT("Five distinct entrants, four survivors and scorers; a repeat entry does not add a sixth"),
+        !Crowd.SettleArena(Open + 6000, Four) && Crowd.SettleArena(Crowd.Views[0].ClosesAtT, Four)
+        && Crowd.Views[0].Winner == At(3, Inside).Contender && Crowd.ArenaEntrants.Num() == 5
+        && P.Objective.ArenaWinnerPoints(Crowd.ArenaEntrants.Num()) == 5);
+    Crowd.NoteArenaEntry(At(6, Inside).Contender, Inside);
+    bGood &= TestEqual(TEXT("The closed arena ignores late arrivals"), Crowd.ArenaEntrants.Num(), 5);
     bGood &= TestEqual(TEXT("The most damage inside wins"), State.ArenaWinner({At(1, Inside), At(2, Inside), At(3, Inside)}),
         At(3, Inside).Contender);
     bGood &= TestEqual(TEXT("A tie goes to the earlier last hit"), State.ArenaWinner({At(1, Inside), At(2, Inside), At(3, Outside)}),
@@ -147,22 +165,29 @@ bool FLDPacingArenaTest::RunTest(const FString& Parameters)
     bGood &= TestFalse(TEXT("An unvisited arena stays available"), Single.SettleArena(Open, {At(2, Outside)}));
     bGood &= TestFalse(TEXT("A solo entrant waits even after repeated steps"), Single.SettleArena(Open + 1, {At(4, Inside)})
         || Single.SettleArena(Open + 2, {At(4, Inside), At(2, Outside)}));
-    bGood &= TestTrue(TEXT("If even the solo entrant is eliminated, empty rails open without paying"),
-        Single.SettleArena(Open + 3, {At(2, Outside)}) && Single.View.Phase == ELDObjectivePhase::Expired);
+    // Review1-C: the door stays open OBJECTIVE.ArenaMinOpenSec (12 s) before a last survivor or an emptied cage settles it.
+    const int64 Door = Open + P.Objective.ArenaMinOpenMs;
+    bGood &= TestEqual(TEXT("Approved: a 12 s 收人 window"), P.Objective.ArenaMinOpenMs, int64(12000));
+    bGood &= TestTrue(TEXT("Inside the window the emptied cage still waits; at its end empty rails open without paying"),
+        !Single.SettleArena(Open + 3, {At(2, Outside)}) && Single.Views[0].IsOpenArena()
+        && Single.SettleArena(Door, {At(2, Outside)}) && Single.Views[0].Phase == ELDObjectivePhase::Expired);
     FLDObjectiveState Duel = State;
     bGood &= TestFalse(TEXT("Two present entrants fight on"), Duel.SettleArena(Open + 1, {At(1, Inside), At(4, Inside)}));
     FLDObjectiveState MutualKO = Duel, Deadline = Duel;
-    bGood &= TestTrue(TEXT("A last survivor wins immediately even without damage; an outside spectator cannot win"),
-        Duel.SettleArena(Open + 2, {At(4, Inside), At(2, Outside)}) && Duel.View.Phase == ELDObjectivePhase::Won
-        && Duel.View.Winner == At(4, Inside).Contender && !Duel.SettleArena(Open + 3, {At(4, Inside)}));
-    bGood &= TestTrue(TEXT("Both knocked out or left in one batch: nobody wins"), MutualKO.SettleArena(Open + 2, {At(2, Outside)})
-        && MutualKO.View.Phase == ELDObjectivePhase::Expired && !MutualKO.View.Winner.IsValid());
+    bGood &= TestFalse(TEXT("4.6 s in, the last of two early entrants does not lock the door"),
+        Duel.SettleArena(Open + 4600, {At(4, Inside), At(2, Outside)}) || !Duel.Views[0].IsOpenArena());
+    bGood &= TestTrue(TEXT("Once the window closes a last survivor wins even without damage; an outside spectator cannot win"),
+        Duel.SettleArena(Door, {At(4, Inside), At(2, Outside)}) && Duel.Views[0].Phase == ELDObjectivePhase::Won
+        && Duel.Views[0].Winner == At(4, Inside).Contender && !Duel.SettleArena(Door + 1, {At(4, Inside)}));
+    bGood &= TestTrue(TEXT("Both knocked out or left in one batch: nobody wins"), MutualKO.SettleArena(Door, {At(2, Outside)})
+        && MutualKO.Views[0].Phase == ELDObjectivePhase::Expired && !MutualKO.Views[0].Winner.IsValid());
+    bGood &= TestEqual(TEXT("The window's end is a pacing instant"), State.NextDueT(Open), Door);
     bGood &= TestTrue(TEXT("At the bell, no damage no award, even to the last entrant left"),
-        Deadline.SettleArena(Deadline.View.ClosesAtT, {At(4, Inside)}) && Deadline.View.Phase == ELDObjectivePhase::Expired);
+        Deadline.SettleArena(Deadline.Views[0].ClosesAtT, {At(4, Inside)}) && Deadline.Views[0].Phase == ELDObjectivePhase::Expired);
     FLDObjectiveState SameStep = State;
     SameStep.NoteArenaEntry(At(1, Inside).Contender, Inside);
     bGood &= TestTrue(TEXT("A new entrant killed before the world phase still participated"),
-        SameStep.SettleArena(Open + 1, {At(4, Inside)}) && SameStep.View.Winner == At(4, Inside).Contender);
+        SameStep.SettleArena(Door, {At(4, Inside)}) && SameStep.Views[0].Winner == At(4, Inside).Contender);
     return bGood;
 }
 
@@ -248,26 +273,26 @@ bool FLDPacingMilestoneTest::RunTest(const FString& Parameters)
     FString Error;
     if (!TestTrue(TEXT("The objectives begin"), State.Begin(P, Points(TEXT("mini_flag"), 3), FVector(5000, 5000, 0), 77, Error))) { return false; }
     State.Advance(P.Objective.StartMs);
-    const FVector Centre = State.View.CentreCm, Away = Centre + FVector(5000, 0, 0);
+    const FVector Centre = State.Views[0].CentreCm, Away = Centre + FVector(5000, 0, 0);
     bool bChanged = false;
     State.StepFlag(P.Objective.StartMs, {At(1, Centre), At(2, Away)}, bChanged);
     State.StepFlag(P.Objective.StartMs + 1000, {At(1, Centre), At(2, Away)}, bChanged);
     LDFieldPacing::FPresence Held = At(1, Centre, true);
     Held.bSprayHeld = true;
     State.StepFlag(P.Objective.StartMs + 1200, {Held, At(2, Away)}, bChanged);
-    bool bGood = TestTrue(TEXT("盾在人在 keeps the spray through a control"), State.View.Sprayer == Held.Contender && State.View.SprayMs == 1200);
+    bool bGood = TestTrue(TEXT("盾在人在 keeps the spray through a control"), State.Views[0].Sprayer == Held.Contender && State.Views[0].SprayMs == 1200);
     LDFieldPacing::FPresence Zone = At(2, Away);
     Zone.bZoneContest = true;
     State.StepFlag(P.Objective.StartMs + 1400, {At(1, Centre), Zone}, bChanged);
-    bGood &= TestTrue(TEXT("画地 contests and pauses the spray"), State.View.bContested && State.View.SprayMs == 1200
-        && State.View.Sprayer == Held.Contender);
+    bGood &= TestTrue(TEXT("画地 contests and pauses the spray"), State.Views[0].bContested && State.Views[0].SprayMs == 1200
+        && State.Views[0].Sprayer == Held.Contender);
     State.StepFlag(P.Objective.StartMs + 1600, {At(1, Centre), At(2, Away)}, bChanged);
-    bGood &= TestTrue(TEXT("Without the zone it runs on"), !State.View.bContested && State.View.SprayMs == 1400);
+    bGood &= TestTrue(TEXT("Without the zone it runs on"), !State.Views[0].bContested && State.Views[0].SprayMs == 1400);
     // 接盘: 2 kills 1 in the circle and starts his own spray from three quarters of it.
     State.NoteTakeover(At(1, Centre).Contender, At(2, Away).Contender, Centre, 7500);
     State.StepFlag(P.Objective.StartMs + 1700, {At(2, Centre)}, bChanged);
-    bGood &= TestTrue(TEXT("接盘 starts the killer's spray from the share taken over"), State.View.Sprayer == At(2, Centre).Contender
-        && State.View.SprayMs == 1050);
+    bGood &= TestTrue(TEXT("接盘 starts the killer's spray from the share taken over"), State.Views[0].Sprayer == At(2, Centre).Contender
+        && State.Views[0].SprayMs == 1050);
 
     // Arena: the victim's damage share moves to the killer.
     FLDObjectiveState Arena;
@@ -301,7 +326,7 @@ bool FLDPacingObjectiveKeptTest::RunTest(const FString& Parameters)
     const int64 Open = LDPacing::FieldSegmentStartMs(P, 1) + P.Objective.StartMs;
     // Segment 0: announced, opened, expired; segment 1: announced, opened.
     bGood &= TestEqual(TEXT("Each objective boundary changes the view once"), Changes, 5);
-    bGood &= TestTrue(TEXT("The arena is open"), State.View.Serial == 2 && State.View.Phase == ELDObjectivePhase::Open);
+    bGood &= TestTrue(TEXT("The arena is open"), State.Views[0].Serial == 2 && State.Views[0].Phase == ELDObjectivePhase::Open);
     State.NoteArenaDamage(At(1, Flagpole).Contender, 500, Open + 1000);
     for (int64 T = Open + 1050; T < Open + P.Objective.ArenaMs; T += 50)
     {
@@ -310,7 +335,7 @@ bool FLDPacingObjectiveKeptTest::RunTest(const FString& Parameters)
     bGood &= TestEqual(TEXT("The arena's damage is kept to its close"), State.ArenaWinner({At(1, Flagpole)}), At(1, Flagpole).Contender);
     const int64 FlagOpen = LDPacing::FieldSegmentStartMs(P, 2) + P.Objective.StartMs;
     State.Advance(FlagOpen);
-    const FVector Centre = State.View.CentreCm;
+    const FVector Centre = State.Views[0].CentreCm;
     bool bChanged = false;
     bool bWon = false;
     for (int64 T = FlagOpen; T <= FlagOpen + P.Objective.FlagSprayMs && !bWon; T += 50)
@@ -318,16 +343,16 @@ bool FLDPacingObjectiveKeptTest::RunTest(const FString& Parameters)
         bGood &= TestFalse(TEXT("A later step of the flag changes nothing"), T > FlagOpen && State.Advance(T));
         bWon = State.StepFlag(T, {At(2, Centre)}, bChanged);
     }
-    bGood &= TestTrue(TEXT("A sole sprayer stepped every frame wins the flag"), bWon && State.View.Phase == ELDObjectivePhase::Won
-        && State.View.Winner == At(2, Centre).Contender && State.View.Serial == 3);
+    bGood &= TestTrue(TEXT("A sole sprayer stepped every frame wins the flag"), bWon && State.Views[0].Phase == ELDObjectivePhase::Won
+        && State.Views[0].Winner == At(2, Centre).Contender && State.Views[0].Serial == 3);
     // A won objective stays won through every later step: its reward (once per serial) is never owed again.
     for (int64 T = FlagOpen + P.Objective.FlagSprayMs + 50; T <= LDPacing::TimedFieldMs(P); T += 50)
     {
         bGood &= TestFalse(TEXT("A later step after the win changes nothing"), State.Advance(T)
             || State.StepFlag(T, {At(2, Centre)}, bChanged));
     }
-    bGood &= TestTrue(TEXT("The flag is still won by its sprayer"), State.View.Phase == ELDObjectivePhase::Won
-        && State.View.Winner == At(2, Centre).Contender && State.View.Serial == 3);
+    bGood &= TestTrue(TEXT("The flag is still won by its sprayer"), State.Views[0].Phase == ELDObjectivePhase::Won
+        && State.Views[0].Winner == At(2, Centre).Contender && State.Views[0].Serial == 3);
     // The arena too: settled by its owner at the close, reported once, and later steps of its segment keep it.
     FLDObjectiveState Arena;
     Arena.Begin(P, Points(TEXT("mini_flag"), 3), Flagpole, 5, Error);
@@ -336,20 +361,20 @@ bool FLDPacingObjectiveKeptTest::RunTest(const FString& Parameters)
     const int64 Close = Open + P.Objective.ArenaMs;
     bGood &= TestFalse(TEXT("The arena does not settle before its close"), Arena.SettleArena(Close - 1, {At(1, Flagpole)}));
     bGood &= TestTrue(TEXT("Its close settles it won, reported once"), Arena.SettleArena(Close, {At(1, Flagpole)})
-        && Arena.View.Phase == ELDObjectivePhase::Won && Arena.View.Winner == At(1, Flagpole).Contender);
+        && Arena.Views[0].Phase == ELDObjectivePhase::Won && Arena.Views[0].Winner == At(1, Flagpole).Contender);
     for (int64 T = Close; T < LDPacing::FieldSegmentEndMs(P, 1); T += 50)
     {
         bGood &= TestFalse(TEXT("A later step after the arena's win changes nothing"), Arena.Advance(T)
             || Arena.SettleArena(T, {At(1, Flagpole)}));
     }
-    bGood &= TestTrue(TEXT("The arena is still won"), Arena.View.Phase == ELDObjectivePhase::Won && Arena.View.Serial == 2
-        && Arena.View.Winner == At(1, Flagpole).Contender);
+    bGood &= TestTrue(TEXT("The arena is still won"), Arena.Views[0].Phase == ELDObjectivePhase::Won && Arena.Views[0].Serial == 2
+        && Arena.Views[0].Winner == At(1, Flagpole).Contender);
     // An arena nobody fought in ends too: expired at its close, once.
     FLDObjectiveState Empty;
     Empty.Begin(P, Points(TEXT("mini_flag"), 3), Flagpole, 5, Error);
     Empty.Advance(Open);
     bGood &= TestTrue(TEXT("An arena without damage expires at its close"), Empty.SettleArena(Close, {At(1, Flagpole)})
-        && Empty.View.Phase == ELDObjectivePhase::Expired && !Empty.View.Winner.IsValid());
+        && Empty.Views[0].Phase == ELDObjectivePhase::Expired && !Empty.Views[0].Winner.IsValid());
     bGood &= TestFalse(TEXT("An expired arena is not settled again"), Empty.SettleArena(Close + 50, {At(1, Flagpole)}));
     return bGood;
 }
@@ -500,6 +525,66 @@ bool FLDPacingDailyTest::RunTest(const FString& Parameters)
         bGood &= TestEqual(*FString::Printf(TEXT("Hotspot %d round-trips its id"), Id), LDPacing::DailyFromId(LDPacing::DailyId(Modifier)), Modifier);
     }
     bGood &= TestEqual(TEXT("An unknown id is none"), LDPacing::DailyFromId(TEXT("dm_unknown")), ELDDailyModifier::None);
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPacingOvertimeDailyTest, "Lockdown.Rules.DemoRest.OvertimeHotspot",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPacingOvertimeDailyTest::RunTest(const FString& Parameters)
+{
+    // 终局狂潮: with SHOWDOWN.OvertimeDailyRemainingSec left in the final a second final hotspot joins the voted one, once.
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDPacingRulesTesting::Approved(*this, Catalog)) { return false; }
+    const int64 RemainingMs = Catalog->Get().Parameters.ShowdownOvertimeDailyRemainingMs;
+    bool bGood = TestEqual(TEXT("Approved: the second hotspot joins with 90 s left"), RemainingMs, int64(90000));
+    const int64 EndsAtMs = 600000;
+    const ELDDailyModifier Voted = ELDDailyModifier::Pinball;
+    const TArray<ELDDailyModifier> Played = {ELDDailyModifier::Typhoon, ELDDailyModifier::Ice, ELDDailyModifier::Bounty, Voted};
+    ELDDailyModifier Joined = ELDDailyModifier::None;
+    bGood &= TestFalse(TEXT("Before the threshold no second hotspot joins"),
+        LDPacing::StepOvertimeDaily(EndsAtMs - RemainingMs - 1, EndsAtMs, RemainingMs, 5, Voted, Played, Joined));
+    bGood &= TestEqual(TEXT("and none is set"), Joined, ELDDailyModifier::None);
+    bGood &= TestTrue(TEXT("At the threshold the second hotspot joins"),
+        LDPacing::StepOvertimeDaily(EndsAtMs - RemainingMs, EndsAtMs, RemainingMs, 5, Voted, Played, Joined));
+    bGood &= TestTrue(TEXT("It is a final hotspot, not the voted one and not one played earlier"), Joined != ELDDailyModifier::None
+        && Joined != Voted && LDPacing::DailyAllowed(Joined, LDPacing::DailySegments - 1) && !Played.Contains(Joined));
+    bGood &= TestEqual(TEXT("It is the seed's pick"), Joined, LDPacing::PickOvertimeDaily(5, Voted, Played));
+    bGood &= TestTrue(TEXT("Both the voted and the second hotspot rule, nothing else"), LDPacing::DailyHas(Voted, Joined, Voted)
+        && LDPacing::DailyHas(Voted, Joined, Joined) && !LDPacing::DailyHas(Voted, Joined, ELDDailyModifier::Ice)
+        && !LDPacing::DailyHas(Voted, ELDDailyModifier::None, ELDDailyModifier::None));
+    const ELDDailyModifier Kept = Joined;
+    bGood &= TestFalse(TEXT("It is never picked again"), LDPacing::StepOvertimeDaily(EndsAtMs - 1000, EndsAtMs, RemainingMs, 99, Voted, Played, Joined));
+    bGood &= TestEqual(TEXT("and keeps its pick"), Joined, Kept);
+    ELDDailyModifier Late = ELDDailyModifier::None;
+    bGood &= TestFalse(TEXT("An ended final picks none"), LDPacing::StepOvertimeDaily(EndsAtMs, EndsAtMs, RemainingMs, 5, Voted, Played, Late));
+    bGood &= TestFalse(TEXT("No threshold, no second hotspot"), LDPacing::StepOvertimeDaily(EndsAtMs - 1, EndsAtMs, 0, 5, Voted, Played, Late));
+    // Over many seeds: fixed by the seed, only unplayed final hotspots, and each of them drawn.
+    TSet<ELDDailyModifier> Drawn;
+    bool bSame = true, bFresh = true;
+    for (uint64 Seed = 1; Seed <= 200; ++Seed)
+    {
+        const ELDDailyModifier Pick = LDPacing::PickOvertimeDaily(Seed, Voted, Played);
+        bSame &= Pick == LDPacing::PickOvertimeDaily(Seed, Voted, Played);
+        bFresh &= Pick != ELDDailyModifier::None && Pick != Voted && !Played.Contains(Pick) && LDPacing::DailyAllowed(Pick, LDPacing::DailySegments - 1);
+        Drawn.Add(Pick);
+    }
+    bGood &= TestTrue(TEXT("The pick is fixed by the seed"), bSame);
+    bGood &= TestTrue(TEXT("Unplayed final hotspots are preferred"), bFresh);
+    bGood &= TestEqual(TEXT("Every unplayed final hotspot can join"), Drawn.Num(), 5);
+    // Every final hotspot already played: any of them but the voted one, still fixed by the seed.
+    TArray<ELDDailyModifier> AllPlayed;
+    for (int32 Id = 1; Id <= LDPacing::DailyModifiers; ++Id)
+    {
+        if (LDPacing::DailyAllowed(ELDDailyModifier(Id), LDPacing::DailySegments - 1)) { AllPlayed.Add(ELDDailyModifier(Id)); }
+    }
+    const ELDDailyModifier Fallback = LDPacing::PickOvertimeDaily(7, Voted, AllPlayed);
+    bGood &= TestTrue(TEXT("With all played, another final hotspot from the seed"), Fallback != ELDDailyModifier::None && Fallback != Voted
+        && LDPacing::DailyAllowed(Fallback, LDPacing::DailySegments - 1) && Fallback == LDPacing::PickOvertimeDaily(7, Voted, AllPlayed));
+    // The public view reads the same rule.
+    FLDDailyView View;
+    View.Active = Voted;
+    View.SecondaryActive = Kept;
+    bGood &= TestTrue(TEXT("The public view rules both"), View.Has(Voted) && View.Has(Kept) && !View.Has(ELDDailyModifier::None));
     return bGood;
 }
 

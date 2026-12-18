@@ -25,6 +25,11 @@ int32 FLDDemoContentDefinitions::StatDesignIndex(const FString& StatId) const
         { return Stat->Id.Equals(StatId, ESearchCase::IgnoreCase); });
 }
 
+template <typename RowType> static const RowType* FindContentRow(const TArray<RowType>& Rows, FStringView Id)
+{ return Rows.FindByPredicate([Id](const RowType& Row) { return FStringView(Row.Id).Equals(Id, ESearchCase::IgnoreCase); }); }
+const FLDDemoCardDefinition* FLDDemoContentDefinitions::FindCard(FStringView Id) const { return FindContentRow(Cards, Id); }
+const FLDDemoAbilityDefinition* FLDDemoContentDefinitions::FindAbility(FStringView Id) const { return FindContentRow(Abilities, Id); }
+
 const FLDDemoDisplayDefinition* FLDDemoContentDefinitions::FindDisplay(const FString& Id) const
 {
     if (DisplayIndexedRows != Display.Num())
@@ -214,8 +219,7 @@ FLDDemoContentSnapshot::FLDDemoContentSnapshot(FLDDemoContentDefinitions&& In) :
             // Content validation proves every grown amount fits; a level that does not stays unset so FindValues refuses it
             // instead of guessing.
             FLDDemoAbilityValues Row;
-            if (LDSkillGrowth::GrowValues(Definitions.Abilities[Index].Values, Definitions.Parameters.SkillGrowthPerLevelBp,
-                uint8(Level), Row))
+            if (LDSkillGrowth::GrowDelivery(Definitions.Abilities[Index], Definitions.Parameters, uint8(Level), Row))
             {
                 Grown[Level - 1] = MoveTemp(Row);
             }

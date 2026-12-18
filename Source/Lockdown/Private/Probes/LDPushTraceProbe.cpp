@@ -29,6 +29,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Probes/LDProbeReport.h"
 #include "Region/LDMapRegistry.h"
 #include "Vision/LDWorldViewRelay.h"
 
@@ -94,8 +95,9 @@ public:
             TEXT("visual_step_cm,mesh_x,mesh_y,mesh_step_cm,shown_minus_capsule_cm,dashing,velocity_along\n");
         Text+=FString::Join(Rows,TEXT("\n"));
         FFileHelper::SaveStringToFile(Text,*FPaths::Combine(Output,TEXT("PushTrace.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-        FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\"passed\":%s,\"error\":\"%s\",\"rows\":%d}"),Error.IsEmpty()?TEXT("true"):TEXT("false"),
-            *Error.ReplaceCharWithEscapedChar(),Rows.Num()),*FPaths::Combine(Output,TEXT("PushTrace.json")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+        const TSharedRef<FJsonObject> Report=MakeShared<FJsonObject>();
+        Report->SetBoolField(TEXT("passed"),Error.IsEmpty());Report->SetStringField(TEXT("error"),Error);Report->SetNumberField(TEXT("rows"),Rows.Num());
+        LDProbeReport::Publish(Report,FPaths::Combine(Output,TEXT("PushTrace.json")));
         UE_LOG(LogTemp,Display,TEXT("LD_PUSH_TRACE_DONE rows=%d error=%s"),Rows.Num(),*Error);
         FPlatformMisc::RequestExit(false);
         return false;

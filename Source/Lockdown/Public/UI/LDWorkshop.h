@@ -2,13 +2,17 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Development/LDGrowthProtocol.h"
+#include "Slate/WidgetTransform.h"
 #include "UI/LDBuildRingModel.h"
 #include "UI/LDBuildRingPaint.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDMotion.h"
+#include "UI/LDTween.h"
 #include "UI/LDWorkshopModel.h"
 #include "LDWorkshop.generated.h"
 
 class ULDChoicesPanel;
+class ULDControlSettings;
 class ULDComponentStorage;
 class ULDStatBar;
 class UTexture2D;
@@ -42,7 +46,7 @@ class LOCKDOWN_API ULDWorkshop : public UUserWidget
 public:
     enum class EMode : uint8 { Closed, Open };
     // The right wing's tabs: the banked batches, the library, the shop and the attribute sheet (PV-03 属性).
-    enum class ETab : uint8 { Offers, Library, Shop, Stats };
+    enum class ETab : uint8 { Offers, Library, Shop, Stats, Recipes };
     struct FInput
     {
         EMode Mode=EMode::Closed;
@@ -102,18 +106,26 @@ public:
     TFunction<void()> OpenPage;
     void ApplyTextScale(float Scale);
     void AllocationApplied(const FLDBuildReceipt& Receipt);
+    // In a fight the field chip dims and waits (hovered or knocked it is full again); it stays clickable.
+    void SetFieldChipQuiet(bool bQuiet){bChipQuiet=bQuiet;}
+    // Something arrived at the field chip: it pops once with a ring.
+    void KnockFieldChip();
     // The pointer's parts. Host is a row (LDHUD::EStorageColumn) or a batch's place in the shown order; Index a card, option,
     // delivery, stat or shop item.
     // Index of a Tab is its ETab; of a More (+N) its strip group; of a Page the step (-1, +1). Toggle: the 攻击/非攻击 node
     // of an open delivery tree. Deliveries: a Q/W/E row's skill icon (opens its tree). Choice: a node of the open tree (Host
     // its row, Index the option). Sheet: a row of the 属性 tab (Index its row); SheetMode: its 现在 (0) / 只看永久 (1) switch.
+    // Recipe: a line of the 配方 tab (Index in the view's Recipes); a click marks the cards it asks for wherever they are.
     enum class EHit : uint8 { None, Batch, Option, Reroll, Stash, Tab, Hand, Row, Deliveries, Installed, Stat, Respec, Shop,
-        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice, Rules, Sheet, SheetMode, Skip };
+        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice, Rules, Sheet, SheetMode, Skip, Pair, Recipe };
+    bool CancelInteraction();
     // Back: closes the open tree (nothing is sent). False when none was open.
     bool CloseTree();
     // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, show a
     // tab and fold a batch open or shut.
     void PinHover(EHit Kind,int32 Host,int32 Index);
+    // Probes: hold Host's recipe moment at Age seconds (<0 releases it).
+    void PinRecipe(int32 Host,double Age);
     // Probes: hold the stat ring open as if the ring key were held (false releases it); LocalOrigin >= 0 pins its local anchor.
     void PinRing(bool bHeld,FVector2D LocalOrigin=FVector2D(-1.,-1.)){bPinnedRing=bHeld;PinnedRingOrigin=bHeld?LocalOrigin:FVector2D(-1.,-1.);}
     // The stat ring is up (its key held, or pinned): the camera wheel leaves the view alone while it is.
@@ -131,6 +143,10 @@ public:
     void ExpandBatch(int32 ShownIndex,bool bOpen);
     // Probes: show the drag of an option onto a row as it would be mid-drag (ShownIndex INDEX_NONE releases it).
     void PinDrag(int32 ShownIndex,int32 Option,int32 OverHost);
+    // The same for a library card (an invalid Index releases it).
+    void PinDragHand(int32 Index,int32 OverHost);
+    // Probes and tests: show the hover's equations as if Alt were held.
+    void PinFormula(bool bHeld){bPinnedFormula=bHeld;}
     const LDBuildRing::FView& View() const {return Ring;}
     // The current layout's faults: empty when every part is inside the screen, the wings keep the centre clear, no row
     // overlaps another, nothing reaches the HUD band and the hover card covers neither the hovered part nor its row (probes
@@ -150,6 +166,11 @@ protected:
     virtual int32 NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Culling,FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool bEnabled) const override;
 private:
     friend class FLDBuildPageLayoutTest;
+#if WITH_DEV_AUTOMATION_TESTS
+    TArray<FString> ProbeOptionLines(int32 Batch,int32 Index) const;
+    // The open option's foot line as painted (OptionFoot at its laid-out width); empty when it shows none.
+    FString ProbeOptionFoot(int32 Batch,int32 Index) const;
+#endif
     friend class FLDBuildPageIntentTest;
     friend class FLDHUDStatWheelTest;
     friend class FLDBuildPagePredictableTest;
@@ -187,6 +208,8 @@ private:
         TArray<FBox2D> Batches;
         FBox2D PageBar=FBox2D(ForceInit);
         float BodyTop=0.f;
+        // 属性: the attributes' five-sided shape under the legend (empty: no room for it).
+        FBox2D Shape=FBox2D(ForceInit);
         // A block's card strip: up to two groups (element and build cards, or the body's passives), each its label's left
         // edge, copies and +N chip; the rule between them; the previewed card's place (empty: none).
         struct FStrip
@@ -249,10 +272,10 @@ private:
     // Each strip group's first shown card (key Host*2+group) when its cards do not fit: the +N chip pages through them.
     TMap<int32,int32> StripFrom;
     // A press on this part keeps an open tree (its nodes and the icon that opened it); any other press only closes it.
-    static bool KeepsTreeOpen(EHit Kind){return Kind==EHit::Choice||Kind==EHit::Toggle||Kind==EHit::Deliveries;}
+    static bool KeepsTreeOpen(EHit Kind){return Kind==EHit::Choice||Kind==EHit::Toggle||Kind==EHit::Deliveries||Kind==EHit::Pair;}
     // A drag released or held over this part lands on its host's row (the skill icon is part of the row).
     static bool IsRowTarget(EHit Kind){return Kind==EHit::Row||Kind==EHit::Installed||Kind==EHit::Deliveries;}
-    // The batch the player opened by its head last (it keeps its room when the others fold), and the batch keys 1/2/3 take:
+    // The batch the player opened by its head last (it keeps its room when the others fold), and the batch the pick keys take:
     // the first shown open on the current page (INDEX_NONE: none).
     FGuid OpenedOffer;
     bool bFollowOpened=false;
@@ -264,8 +287,10 @@ private:
     // card face first appeared (or gained a copy), installed or stored.
     struct FHostNumbers{int64 CostP2=0;int64 CooldownMs=0;int64 WindupMs=0;};
     TArray<FHostNumbers> LastNumbers;
-    // Each host's recipe as last built: a different named recipe forming sounds UIRecipe.
-    TArray<FString> LastRecipes;
+    // Each host's recipes, icon and name as last built: a recipe it did not have starts the moment below, which turns the old
+    // look over to the new one.
+    struct FHostLook{TArray<FName> Recipes;FString IconId;FString Name;};
+    TArray<FHostLook> LastLooks;
     TArray<double> NumbersAt;
     TMap<FName,int32> KnownCopies;
     TMap<FName,double> BornAt;
@@ -357,6 +382,8 @@ private:
         int64 Gain=0;
         double At=0.;
         FVector2D From=FVector2D(-1.,-1.);
+        // It reached the chip and knocked it.
+        bool bLanded=false;
     };
     TArray<FFly> Flies;
     uint32 FlyMatch=0;
@@ -372,6 +399,14 @@ private:
     bool bDragFromRow=false;
     FHit DraggedOption;
     int32 PinnedOver=INDEX_NONE;
+    // The row under the held card (a probe's pin first), INDEX_NONE over none.
+    int32 HeldOver() const;
+    // The recipes the held card (dragged or picked up), else the hovered offered, library or shelf card, would complete.
+    const TArray<LDRecipeView::FJoin>* ShownJoins(bool& bOutHeld) const;
+    // The row the held card completes a recipe on right now, and since when.
+    int32 JoinOver=INDEX_NONE;
+    double JoinOverAt=-1.;
+    void TrackJoin();
     void BeginDrag();
     void DropAt(const FHit& Target);
     // The rows a held card or option can go on (bit per host index), and the one it would go on by a click.
@@ -382,8 +417,9 @@ private:
     // The tree under a row: the element of a card going onto it (from a batch's option or a library copy), or its delivery.
     struct FTree
     {
-        enum class EKind : uint8 { None, Element, Delivery };
+        enum class EKind : uint8 { None, Element, Delivery, Pair };
         EKind Kind=EKind::None;
+        int32 HeldElement=INDEX_NONE,IncomingElement=INDEX_NONE;
         int32 Host=INDEX_NONE;
         FName Card;
         FGuid Offer;
@@ -398,6 +434,7 @@ private:
     bool AskElement(int32 Host,FName Definition,const FGuid& Offer,int32 Option,FName Key);
     void Choose(int32 Index);
     void PaintTree(LDRingPaint::FPainter& P) const;
+    void PaintElementPair(LDRingPaint::FPainter& P) const;
     // The delivery choice of each Q/W/E skill (LDHUD::DeliveryPicker, memoized on ModelSerial), shown in its tree.
     const LDHUD::FDeliveryPicker* PickerOf(int32 HostIndex) const;
     mutable TArray<LDHUD::FDeliveryPicker> Pickers;
@@ -407,6 +444,7 @@ private:
     mutable FName PreviewMemoCard;
     mutable uint32 PreviewMemoModel=0;
     mutable LDHUD::FCraftPreview PreviewMemo;
+    bool bPinnedFormula=false;
     // What a card's own +1 stat point does once it is on (LDHUD::StatHoverPreview of one point of its stat over the own build):
     // the before → after values, the tier it unlocks and the stats its skill's numbers scale with. False for a card naming no stat.
     bool CardPointPreview(FName Card,LDHUD::FStatHoverPreview& Out) const;
@@ -433,22 +471,163 @@ private:
         int32 RestIndex=INDEX_NONE;
         bool bOwnStorage=false;
         bool bCanShop=false;
+        // P3-F: built for a closed page (the batches' CraftPreview skipped, FInputs::bSkipBatchPreview).
+        bool bSkipBatchPreview=false;
         TArray<FName> StoredCards;
         TBitArray<> StoredFresh;
+        // P4-C Build Pin C1: the local pin the model was built with (LDBuildRing::FInputs::Pin).
+        FLDBuildPin Pin;
     };
     FModelKey ModelKey;
+    // P4-C Build Pin C1: the owner's local pin (ULDControlSettings::GetBuildPin), null while none is set.
+    const FLDBuildPin* LocalPin() const;
     uint32 ModelSerial=0;
     // What an installed growth or conversion card does right now, from the owner's own combat view: a corner count
     // (INDEX_NONE: none) and a line for the hover card. False for a card whose live numbers the client is not sent.
     bool LiveOf(const LDBuildRing::FCard& Card,int32& Badge,FString& Line) const;
     double UiNow() const;
     float OpenAmount() const;
+    // ---- Motion of cards and confirmed changes: painted only. The parts' boxes and the model never wait for it. ----
+    // The card under the pointer lifts and the one before it settles; From is where either started.
+    struct FLift
+    {
+        FHit Hit;
+        double At=-1.;
+        float From=0.f;
+    };
+    FLift Lifted,Lowered;
+    FVector2D PointerLocal=FVector2D::ZeroVector;
+    FHit LastCardCue;
+    double LastCardCueAt=-1.;
+    float LiftOf(const FHit& Hit) const;
+    void TrackLift();
+    // Where Box is drawn while Hit is lifted by up to Rise design px, leaning toward the pointer.
+    FWidgetTransform RaisedBy(const FBox2D& Box,const FHit& Hit,float Rise,bool bFace) const;
+    // Body painted lifted; a card face (bFace) also takes the thick white rule and one band of light.
+    void PaintRaised(LDRingPaint::FPainter& P,const FBox2D& Box,const FHit& Hit,float Rise,bool bFace,TFunctionRef<void(LDRingPaint::FPainter&)> Body) const;
+    // The card last sent from the page, so its picture starts from where the player let go of it: a batch's option or an
+    // owned copy, and the drop place (invalid: from the part itself).
+    struct FSent
+    {
+        FName Key;
+        FGuid Offer;
+        int32 Option=INDEX_NONE;
+        FBox2D From=FBox2D(ForceInit);
+        double At=-1.;
+    };
+    FSent Sent;
+    void NotePick(const FGuid& Offer,int32 Option,const FBox2D& From);
+    // A card's picture flying to the place the new build gives it (Host INDEX_NONE: the library).
+    struct FFlight
+    {
+        FName Key;
+        FName Definition;
+        FString IconId,Name;
+        ELDCardForm Form=ELDCardForm::Body;
+        int32 Host=INDEX_NONE;
+        FBox2D From=FBox2D(ForceInit);
+        double At=0.;
+    };
+    TArray<FFlight> Flights;
+    // The options of a batch that left: the taken one fades where it was (its picture flies), the others drop.
+    struct FGhost
+    {
+        LDBuildRing::FOption Option;
+        FBox2D Box=FBox2D(ForceInit);
+        bool bOpen=false;
+        bool bTaken=false;
+        double At=0.;
+    };
+    TArray<FGhost> Ghosts;
+    // A recipe just completed on Host (描金翻面): a gold line draws round its row, the icon turns over to the recipe's, the
+    // name changes to gold italics and the link between its cards lights. All of it stays inside the row.
+    struct FRecipeRun
+    {
+        int32 Host=INDEX_NONE;
+        double At=0.;
+        FString OldIcon,OldName;
+        bool bCued=false;
+        // Probes: held at this age instead of running (<0: it runs).
+        double Held=-1.;
+    };
+    TArray<FRecipeRun> RecipeRuns;
+    const FRecipeRun* RecipeRunOf(int32 Host) const;
+    // Seconds into Host's recipe moment; past its end when none runs.
+    double RecipeAge(int32 Host) const;
+    // The row's gold edge (drawn once round while the recipe is new) and the lightning between each recipe's shown cards.
+    void PaintRecipeEdge(LDRingPaint::FPainter& P,int32 Host) const;
+    void PaintRecipeLinks(LDRingPaint::FPainter& P) const;
+    // A card that completes a recipe with the installed ones: a light runs round its gold edge and the recipe's picture sits on
+    // Badge.
+    void PaintJoinMark(LDRingPaint::FPainter& P,const FBox2D& Box,const FBox2D& Badge,float Radius,const TArray<LDRecipeView::FJoin>& Joins) const;
+    // The installed cards it goes with light up; over the right row, lightning runs to them from the held card at From.
+    void PaintJoins(LDRingPaint::FPainter& P,FVector2D From) const;
+    void PaintRecipes(LDRingPaint::FPainter& P) const;
+    // The recipe picked on the 配方 tab: its cards are marked in the library, the shop, the offers and the rows.
+    FName MarkedRecipe;
+    bool IsMarked(FName Card) const;
+    // Compares the build shown until now with the new one (the layout still describes the old one) and starts the above.
+    void TrackMoves(const LDBuildRing::FView& Before);
+    // The model the layout was computed for.
+    uint32 LayoutModel=0;
+    FBox2D PlaceOf(FName Key,int32 Host) const;
+    FBox2D HomeOf(int32 Host) const;
+    // 0 once a picture landed on one of these copies' place just now, rising to 1 at rest.
+    float Landing(const TArray<FName>& Keys) const;
+    void PaintMoves(LDRingPaint::FPainter& P) const;
+    void TickMoves();
+    // The shop: when each slot sold (its stamp), the shelf before the last refresh (it flips item by item) and the price a
+    // press could not pay (ShakeRefresh: the refresh button's).
+    static constexpr int32 ShakeRefresh=-2;
+    TMap<int32,double> SoldAt;
+    TArray<LDBuildRing::FShopItem> OldShelf;
+    double ShelfAt=-1.;
+    // A5: a reroll sent for RerollSent; its redrawn batch (RedrawnOffer) turns its cards over one by one from the old ones
+    // (RedrawnOld), and a card that completes a recipe at once gets a gold sweep as it opens.
+    FGuid RerollSent;
+    FGuid RedrawnOffer;
+    TArray<LDBuildRing::FOption> RedrawnOld;
+    double RedrawnAt=-1.;
+    int32 ShakeSlot=INDEX_NONE;
+    double ShakeAt=-1.;
+    float PriceShake(int32 ShopSlot) const;
+    // The spendable points as drawn on the open page: they roll to the balance.
+    mutable LDMotion::FRoll UnspentRoll;
+    int64 RolledUnspent() const;
+    // The figures of each row's costs and of the 属性 rows, rolling to the value or the preview shown.
+    struct FRowRolls{LDWorkshop::FFigureRoll Cost,Cooldown,Windup;};
+    mutable TArray<FRowRolls> RowRolls;
+    mutable TArray<LDWorkshop::FFigureRoll> SheetRolls;
+    // The shape's corners now and with the previewed points, each on its way to its value.
+    mutable LDTween::FFollow ShapeNow[5],ShapeNext[5];
+    void PaintStatShape(LDRingPaint::FPainter& P,const LDHUD::FStatSheet* Preview) const;
+    mutable bool bSheetWaited=false;
+    mutable double SheetAt=-1.;
+    // The stat (design order) the pointed or held card gives a point of; INDEX_NONE: none.
+    int32 CardStatShown() const;
+    // The 属性 sheet with the pointed stat's next points (or the held card's point) on: the sheet's own projection of the same
+    // preview the hover card states. Null without a preview.
+    const LDHUD::FStatSheet* PreviewSheet() const;
+    mutable LDHUD::FStatSheet PreviewSheetMemo;
+    mutable int32 PreviewSheetStat=INDEX_NONE;
+    mutable int32 PreviewSheetStep=0;
+    mutable uint32 PreviewSheetModel=0;
+    mutable uint64 PreviewSheetRevision=0;
+    mutable int64 PreviewSheetSecond=0;
+    // The field chip: dimmed in a fight, knocked by an arrival.
+    bool bChipQuiet=false;
+    LDTween::FTrack ChipDim;
+    double ChipKnockAt=-1.;
+    int32 LastBatches=0;
+    void PaintChip(LDRingPaint::FPainter& P) const;
     void Rebuild();
     void ComputeLayout(const FGeometry& Geometry);
     void LayoutCard();
     FHit HitAt(FVector2D Local) const;
     void Click(const FHit& Hit,bool bRight);
     void Tell(const FString& Text) const;
+    // A refusal: its line with the refusal cue.
+    void TellRefusal(const FString& Text) const;
     // The chip's page key ("B 构筑") while the page is closed where the build can change; empty otherwise.
     FString BuildKeyChip() const;
     // A part whose click would change the build (refused on the read-only page).
@@ -469,13 +648,27 @@ private:
     {
         FString Name,Kind,Body;
         TArray<FString> Gains,Costs;
+        // The recipes this row completes, or this installed card is part of: name and sentence, in gold italics under the title.
+        TArray<LDRecipeView::FFormed> Recipes;
+        // Craft costs a completed recipe frees the card of, struck through before 已免.
+        FString Waived;
+        // The element help: a line per element instead of prose.
+        TArray<LDRecipeView::FElementRow> Elements;
         // A stat hover's before → after values (PV-02); ember.
         TArray<FString> Changes;
         TArray<FString> Formula;
         // Rule A: the parts of the card that do nothing on this skill (LDHUD::FCardFormula::Inert), one dim line.
         FString Inert;
-        // The card sentence's keywords, each "name：explanation" (LDHUD::KeywordLines without the markup), small and dim.
-        TArray<FString> Keywords;
+        // P3-D: the card's foot (unless its body note already says it) and its supplementary line (LDHUD::FCardFaceView::Foot,
+        // Detail), dim like Inert: the rule facts its short face sentence leaves out.
+        TArray<FString> Details;
+        // Some of the numbers show only their result (LDHUD::FCardFormula::bFolded): one dim line says Alt spells them out.
+        bool bFolded=false;
+        // A build card not installed yet: what it changes on each Q/W/E skill, or why it does not go there
+        // (LDHUD::FCraftPreview::Lines).
+        TArray<FString> Places;
+        // The recipes and partners it goes with (LDHUD::CardSynergyLines), at the foot.
+        TArray<FString> Synergy;
         // PV-04: the Formula lines that tell the current value under a permanent one (cyan, plain).
         TArray<int32> NowLines;
         // PV-03: a 属性 row's waterfall and its rule (the card then shows these instead of the other parts), in its ink.
@@ -485,6 +678,10 @@ private:
         // What the pointer does with this part (click, drag, right click): one dim line at the foot of the hover card.
         FString Hint;
     };
+    // An offered card's foot line: the fullest wording of its FRadar that fits Width; the last is ellipsised.
+    FString RadarLine(const LDBuildRing::FRadar& Radar,float Width) const;
+    // Alt held (or pinned by a probe): the hover card spells its equations out.
+    bool ShowsFormula() const;
     FInfo InfoOf(const FHit& Hit) const;
     // The row preview while an option or a library card is hovered, held or dragged: its row and the install preview there.
     struct FRowPreview
@@ -501,10 +698,12 @@ private:
     void PaintInstalled(LDRingPaint::FPainter& P) const;
     void PaintTabs(LDRingPaint::FPainter& P) const;
     void PaintBatches(LDRingPaint::FPainter& P) const;
+    void PaintOption(LDRingPaint::FPainter& P,const FBox2D& Box,const LDBuildRing::FOption& Option,bool bOpen,bool bHot) const;
     void PaintPageBar(LDRingPaint::FPainter& P) const;
     void PaintLibrary(LDRingPaint::FPainter& P) const;
     void PaintStats(LDRingPaint::FPainter& P) const;
     void PaintShop(LDRingPaint::FPainter& P) const;
+    void PaintShopItem(LDRingPaint::FPainter& P,const FBox2D& Box,const LDBuildRing::FShopItem& Item,bool bHot) const;
     void PaintSheet(LDRingPaint::FPainter& P) const;
     // PV-03: the 属性 tab's model (LDHUD::StatSheet, memoized on the model, the owner view's revision and the clock's second),
     // whether it shows the permanent values only, and the row a click pinned open (INDEX_NONE: none).
@@ -534,7 +733,7 @@ private:
     const FLDDemoContentSnapshot* SnapshotOf() const;
     void PaintCard(LDRingPaint::FPainter& P) const;
     void PaintClosed(LDRingPaint::FPainter& P) const;
-    void PaintStatCell(LDRingPaint::FPainter& P,const FBox2D& Cell,int32 Stat) const;
+    void PaintStatCell(LDRingPaint::FPainter& P,const FBox2D& Cell,int32 Stat,int32 CardStat) const;
     void PaintRing(LDRingPaint::FPainter& P) const;
     void PaintFlies(LDRingPaint::FPainter& P) const;
     // A card face: its icon (or the name's first character), the element strip, the 2 px rule (3 px white when held or

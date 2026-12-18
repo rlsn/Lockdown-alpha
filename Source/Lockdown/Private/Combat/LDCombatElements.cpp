@@ -34,6 +34,7 @@ FLDElementTerms FLDElementTerms::From(const FLDDemoContentParameters& Parameters
     Terms.ChillMoveSlowBp=E.ChillMoveSlowBp;
     Terms.RotMs=E.RotMs;
     Terms.RotHealCutBp=E.RotHealCutBp;
+    Terms.RotShieldCutBp=E.RotShieldCutBp;
     Terms.RotPerSecP2=E.RotPerSecP2;
     Terms.RotAPRatioPerSecBp=E.RotAPRatioPerSecBp;
     Terms.RotTickMs=E.RotTickMs;
@@ -122,6 +123,21 @@ bool FLDGroundTerms::IsUsable() const
 
 namespace LDCombatElements
 {
+    ELDCombatElement WaveRelay(ELDCombatElement Held, TConstArrayView<ELDCombatElement> Legal)
+    {
+        using E=ELDCombatElement;
+        static constexpr E Ring[]={E::Water,E::Chill,E::Fire,E::Rot,E::Shock};
+        const int32 Start=MakeArrayView(Ring).IndexOfByKey(Held);
+        if (Start==INDEX_NONE) { return E::None; }
+        const int32 Count=UE_ARRAY_COUNT(Ring);
+        for (int32 Step=1; Step<Count; ++Step)
+        {
+            const E Candidate=Ring[(Start+Step)%Count];
+            if (Legal.Contains(Candidate)) { return Candidate; }
+        }
+        return E::None;
+    }
+
     ELDCombatReaction ReactionOf(ELDCombatElement Held, ELDCombatElement Incoming)
     {
         using E=ELDCombatElement;
@@ -258,6 +274,14 @@ namespace LDCombatElements
         if (AmountP2<=0) { return 0; }
         if (Mark.Kind!=ELDCombatElement::Rot || !MarkActive(Mark,AtMs) || Mark.HealCutBp<=0) { return AmountP2; }
         return AmountP2-LDCombatElementsDetail::Share(AmountP2,FMath::Min<int64>(Mark.HealCutBp,10000));
+    }
+
+    int64 AfterRotShieldP2(int64 AmountP2, const FLDCombatElementMark& Mark, int64 AtMs)
+    {
+        if (AmountP2<=0) { return 0; }
+        const int64 CutBp=FMath::Max(Mark.ShieldCutBp,Mark.HealCutBp);
+        if (Mark.Kind!=ELDCombatElement::Rot || !MarkActive(Mark,AtMs) || CutBp<=0) { return AmountP2; }
+        return AmountP2-LDCombatElementsDetail::Share(AmountP2,FMath::Min<int64>(CutBp,10000));
     }
 
     FGroundConversion GroundConversion(ELDGroundStateKind Kind, ELDCombatElement Incoming)

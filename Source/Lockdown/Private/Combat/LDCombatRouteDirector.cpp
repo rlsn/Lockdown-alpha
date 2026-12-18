@@ -44,7 +44,8 @@ bool ALDCombatDirector::QueueDerived(const TSharedPtr<FLDCombatCastLedger>& Ledg
     Hit.HitId=FGuid::NewGuid();
     Hit.Target=Target;
     Hit.bDerived=true;
-    Hit.bCreationContact=Kind==ELDDemoEffectOp::Tape || Kind==ELDDemoEffectOp::LinkLine || Kind==ELDDemoEffectOp::CreationBurst;
+    Hit.bCreationContact=Kind==ELDDemoEffectOp::Tape || Kind==ELDDemoEffectOp::LinkLine || Kind==ELDDemoEffectOp::CreationBurst
+        || Kind==ELDDemoEffectOp::BurstAgain;
     Hit.ChainDepth=uint8(FMath::Min<int32>(int32(Hit.ChainDepth)+1,255));
     // A share stays a delivery share; a scale above the whole payload (a stored shield's burst) multiplies the package.
     if (ScaleBp<=10000) { Hit.DeliveryScaleBp=Share(Hit.DeliveryScaleBp,ScaleBp); }
@@ -103,6 +104,8 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
         PushMs+=int64(double(PushMs)*Push.KnockbackSlideCm/Push.KnockbackCm);
         PushCm+=Push.KnockbackSlideCm;
     }
+    // 重装接盘 (Phase 2F): the push before and after the keep, when another body's push got through a stance.
+    double HeavyFullCm=-1., HeavyKeptCm=0.;
     if (Push.SourceEntity!=Body.Victim.EntityId)
     {
         bool bVoided=false;
@@ -111,9 +114,11 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
         if (!bKept)
         {
             const int64 KeepBp=DisplacementKeepBp(Body,NowMs);
+            const double FullCm=PushCm;
             PushCm*=double(KeepBp)/10000.;
             // ST-01: a stance that refuses the push floats "抵抗".
-            if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs); }
+            if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs,Push.SourceEntity); }
+            else { HeavyFullCm=FullCm; HeavyKeptCm=PushCm; }
         }
     }
     if (Body.bOnEnemyIce)
@@ -130,6 +135,8 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
         UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_FORCED_PUSH_REFUSED victim=%s error=%s"),*LDLog::Id(Body.Victim.EntityId),*MoveError);
         return true;
     }
+    // The wave's first push that moved the carrier spent its cut.
+    if (HeavyFullCm>=0.) { SpendHeavyCarry(Body,*Move,HeavyFullCm,HeavyKeptCm,NowMs); }
     // A juggle mark rode the motion this push replaces (ApplyKnockback): it ends with it.
     Body.JuggleHolder.Invalidate();
     Body.JuggleUntilMs=0;
@@ -280,14 +287,18 @@ bool ALDCombatDirector::CreationEnded(const FLDCombatHit& Payload, const FVector
     }
     Near.Sort([](const TPair<double,FLDCombatBodyRef>& A, const TPair<double,FLDCombatBodyRef>& B) { return A.Key<B.Key; });
     int32 Shards=0;
+    FLDCombatBodyRef Carrier;
     for (const TPair<double,FLDCombatBodyRef>& Row : Near)
     {
         if (Shards>=FMath::Max(Burst->Count,1)) { break; }
-        Shards+=QueueDerived(Ledger,ELDDemoEffectOp::CreationBurst,Row.Value,Burst->RatioBp,Centre) ? 1 : 0;
+        if (!QueueDerived(Ledger,ELDDemoEffectOp::CreationBurst,Row.Value,Burst->RatioBp,Centre)) { continue; }
+        ++Shards;
+        // burst_again jumps to the nearest struck body, another one than the creation rode when there is one.
+        if (!Carrier.Victim.EntityId.IsValid() || Carrier==Ledger->AttachTo) { Carrier=Row.Value; }
     }
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_CREATION_BURST owner=%s via=%s at=%s shards=%d"),*LDLog::Id(Payload.SourceEntity),
         *LDLog::Source(Payload.Source),*Centre.ToCompactString(),Shards);
-    return true;
+    return Shards==0 || QueueSecondBurst(Payload,Carrier,Error);
 }
 
 void ALDCombatDirector::WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs, int64 DamageP2)
@@ -346,6 +357,9 @@ void ALDCombatDirector::SettleTabs(const FLDCombatHit& Hit, FLDBodyCombatState& 
         Target.Tabs.RemoveAt(Index);
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TAB_SETTLE t=%lld src=%s victim=%s"),NowMs,*LDLog::Id(Hit.SourceEntity),
             *LDLog::Id(Target.Victim.EntityId));
+        FString HealError;
+        if (!HealSettledTab(Settle,HealError))
+        { UE_LOG(LogLDCombat,Error,TEXT("LD_COMBAT_TAB_HEAL_FAILED t=%lld error=%s"),NowMs,*HealError); }
         PendingHits.Add(MoveTemp(Settle));
     }
     ++Target.StateRevision;
@@ -412,6 +426,7 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
                 FLDCombatHit Settle=*Tab.Withheld;
                 Settle.HitId=FGuid::NewGuid();
                 Settle.Target={Target.Victim,Target.Identity};
+                if (!Target.bPendingDeath && !HealSettledTab(Settle,Error)) { return false; }
                 PendingHits.Add(MoveTemp(Settle));
             }
             Target.Tabs.RemoveAt(Index);
@@ -419,6 +434,7 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
         }
         if (bChanged) { ++Target.StateRevision; }
     }
+    if (!SettleSecondBursts(NowMs,Error)) { return false; }
     // Slingshot: a pulled body is flung on the way it was pulled (its caster's facing when the pull carried no heading).
     for (int32 Index=Flings.Num()-1; Index>=0; --Index)
     {
@@ -674,9 +690,47 @@ bool ALDCombatDirector::BlinkSpot(const FLDBodyCombatState& Body, const FGuid& E
             { return Row.EffectId==EffectId && Row.SourceEntity==Body.Victim.EntityId; })) { continue; }
         Consider(FootOf(*Knocked),Knocked->GetCapsuleComponent()->GetScaledCapsuleRadius()+BlinkStandOffCm);
     }
+    // Every live body the release pushed stays an anchor for the window, long after its slide ended.
+    if (const FLDBodyCombatState::FBlinkBack* Row=Body.BlinkBacks.FindByPredicate([&EffectId](const FLDBodyCombatState::FBlinkBack& Each)
+        { return Each.EffectId==EffectId; }))
+    {
+        for (const FLDCombatBodyRef& Ref : Row->Knocked)
+        {
+            ALDCharacter* Knocked=nullptr;
+            const FLDBodyCombatState* Pushed=FindBody(Ref,&Knocked);
+            if (!Pushed || !Knocked || Pushed->bPendingDeath || Pushed==&Body) { continue; }
+            Consider(FootOf(*Knocked),Knocked->GetCapsuleComponent()->GetScaledCapsuleRadius()+BlinkStandOffCm);
+        }
+    }
     if (!Spot.IsSet()) { return false; }
     OutSpot=Spot.GetValue();
     return true;
+}
+
+void ALDCombatDirector::NoteBlinkAnchor(const FGuid& SourceEntity, const FGuid& EffectId, int64 AtMs, const FLDBodyCombatState* Knocked)
+{
+    if (!SourceEntity.IsValid() || !EffectId.IsValid()) { return; }
+    for (auto& Pair : Bodies)
+    {
+        FLDBodyCombatState& Caster=Pair.Value;
+        if (Caster.bPendingDeath || Caster.Victim.EntityId!=SourceEntity) { continue; }
+        FLDBodyCombatState::FBlinkBack* Row=Caster.BlinkBacks.FindByPredicate([&EffectId](const FLDBodyCombatState::FBlinkBack& Each)
+        { return Each.EffectId==EffectId; });
+        if (!Row) { return; }
+        if (Knocked && Knocked!=&Caster && !Knocked->bPendingDeath)
+        {
+            const FLDCombatBodyRef Ref{Knocked->Victim,Knocked->Identity};
+            if (Ref.IsValid()) { Row->Knocked.AddUnique(Ref); }
+        }
+        const int64 Until=AtMs+Row->WindowMs;
+        if (Until>Row->UntilMs)
+        {
+            Row->UntilMs=Until;
+            ++Caster.StateRevision;
+            MarkViewChanged(Caster.Victim.EntityId);
+        }
+        return;
+    }
 }
 
 int64 ALDCombatDirector::BlinkUntilMs(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const

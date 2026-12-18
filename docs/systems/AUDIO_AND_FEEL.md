@@ -31,10 +31,20 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 | 前摇 / 出手 | `ULDHumanoidVisualComponent` 的 `ActionOnset` 与 `ActionImpactSeconds`（权威前摇） |
 | 命中标记 | 同一次命中的标志（`LDAudioFeel::HitMarks`）：普攻扣血的飞血、交换落位、胶带或连线、本人没打出的暴击；不受特效强度影响 |
 | 状态开始 | 增益（架势、强化普攻）、减益（减速、攻速降低、易伤）、缴械与沉默、嘲讽，和硬控同样一次一响；可见身体（含本人）升级随 `SetLevel` 上升响 `LevelUpOther`，本人另有升级提示 |
-| 造物与世界 | 造物出现或自然结束（`LDAudioFeel::CreationEdgeCue`：碎片、火场、书包、传单、他人的飞行物进入视野、投掷物落地）；破坏物开始爆开（`StartBurst`，按视野）；他人阵亡血爆在 0.5 s 内进入视野，本人没有活着的身体或就在血爆处时不响；电场每次咬人在第一个被咬的身体上响一下 |
+| 造物与世界 | 造物出现或自然结束（`LDAudioFeel::CreationEdgeCue`：碎片、火场、书包、传单、他人的飞行物进入视野、投掷物落地）；破坏物开始爆开（`StartBurst`，按视野；P4-D 战术旧车 / 配电箱的爆炸声推迟到超载爆开那一刻，碎裂时只响电火花）；他人阵亡血爆在 0.5 s 内进入视野，本人没有活着的身体或就在血爆处时不响；电场每次咬人在第一个被咬的身体上响一下 |
+| 王牌·E 开放仪式 | 本人 R2 开放 E 时播放降调的 `UIToggleAttack`（上膛声，`LDAudioFeel::AceBoltPitch`），之后第一次放 E 播放降调的 `PropBlast`（低频炮口音，`LDAudioFeel::AceMuzzlePitch`），时机由 `LDHitFeel::AdvanceAceRite` 决定。复用现有录音，只改音高；未实机试听 |
+| 二阶形态（Phase 2E） | `LDCastLook::Evolved` 的释放在技能出手声上叠一声升调的 `UIGain`（`LDAudioFeel::EvolvedAccentPitch` ×1.25，增益 0.45）；每局每个技能第一次以二阶释放时本人另播升调的 `LevelUp`（`LDAudioFeel::EvolveRite`，×1.18）。复用现有录音，只改音高；未实机试听 |
+| 弹道速度外观 | 方向技能弹道进入视野时按速度档（`LDAudioFeel::FlightTierVoiceOf`，档位见[技能架构](SKILL_ARCHITECTURE.md#构筑预览与弹速)）：破风是升调的 `FlightPass` 啸叫，超音速是更高的啸叫加降调的 `PropBlast` 音爆；标准与重慢不加声。复用现有录音，只改音高 |
+| 钉墙闷响（Phase 2C） | 被钉墙的身体（`ELDObservedBodyHitFx::WallPin*`，只发给看得见它的观察者）：降调的 `HitFinisher` 闷响（×0.62）叠材质点缀（`LDAudioFeel::WallPinVoiceOf`：水泥墙降调 `PropBreak`、栏杆 `PropSparks` 火花、筑墙降调 `BagLand`）。复用现有录音，只改音高；未实机试听 |
+| 免控钝铁弹开（P1-D） | 可见身体的 `EventResisted`（硬控 / 推动被免控期、递减、站稳或扎马步挡下或缩短）与 `EventImmune`（敌对命中被复活保护抵消）：厚重实心的钝铁「铛」——降调的 `SelfParry` 金属环（×0.72，增益 1）叠降调的 `HitFinisher` 闷底（×0.8，增益 0.55）（`LDAudioFeel::BodyEventVoiceOf`，`BodyEvent`），与胸口金色火花同帧；本人 2D，他人在身体处按危险级 `OtherDangerGain`。事件有来源时只发给就是来源或也看得见来源的观察者（[视野与界面手册](VISION_AND_UI.md)），被控者本人从自己的回执听到。复用现有录音，只改音高与增益；未实机试听 |
+| 界外磁吸贴边（P1-A） | 本人右键或攻击移动的点击被路线钳制到岸边或墙根（计划终点离点击点超过 `ALDPointerFeedback::SnapMinCm`）时，与翡翠绿卡扣环同帧播放降调降音量的 `UIClick`（`LDAudioFeel::ShoreSnap`：×0.62，增益 0.35，2D，仅本人）。复用现有录音，只改音高与增益；未实机试听 |
+| 操控零盲区（P1-B） | 按住 Q/W/E 时右键取消：升调降音量的 `UIClick`（`LDAudioFeel::AimCancel`：×1.3，增益 0.45），技能格同时红闪；预输入上膛：服务器把按键放进预输入队列的 `bBuffered` 回执到达时，升调降音量的 `UIToggleAttack`（`LDAudioFeel::PreInputPrimed`：×1.25，增益 0.3），技能格转金边；服务端拒收（`FLDAudioCueTracker::ObserveCombatRefusal`，限频 `RejectRepeatSeconds` 由 0.5 s 改为 120 ms，用户批准）：降调的 `UIReject` 闷阻音（`LDAudioFeel::RefusalThud`：×0.7，增益 0.7），槽顶同时快闪 0.6 s 两字原因。全部 2D、仅本人，复用现有录音，只改音高与增益；未实机试听 |
+| 交章圈边预警（P1-C） | 本人扛着徽章 / 黑箱站在交章圈或 F3 卸货口里、离圈边不足 35 cm 时（`LDHUD::RimTether`，`ULDHUD` 的 `RimLoop`）另起一条 `TurfSprayLoop` 并升调到 ×1.45（`HudRimWarnPitch`），离开警戒区淡出；仍扛着却踏出圈的那一帧连线崩断，播降调的 `TurfPaused` 失压音（×0.62，`HudRimSnapPitch`）。2D、仅本人，复用现有录音，只改音高；未实机试听 |
+| 重招危险框静音（Phase 2C，P3-C 修正） | 他人重招的前摇只有在施法者离本人身体超过 `PRESENTATION.ThreatFarCm` 400 cm 且本人受击体离这次释放真实危险形状超过 `LDCastLook::DangerNearCm` 150 cm（有向距离，形状内为 0）时才不放蓄力声 `CastCharge`（`LDCastLook::DangerFrameOf` 的 `bMuted`），与地面危险框压暗同一判定；能打中本人的远处重招（大圈正中、近边 150 cm 内、飞行 / 冲锋路径盖过本人）满音量蓄力，并按危险形状判定走 Tier 0 警报声道（`LDAudioFeel::Charge`） |
+| 动作化构筑牌（Phase 2E） | 随 `ELDObservedBodyHitFx::Card*` 特效（`LDAudioFeel::CardFxVoiceOf`）：碰瓷 / 打回去 `SelfParry` 升调金属架势；铁头功、护身气浪、一群人一起挨降调 `HitFinisher`（越多人越低沉）；回春 `UIGain`、碎裂 `SelfShieldBreak`；揍人续命降调 `UIGain`；补一脚升调 `SwingLight`；手感火热 `SelfDealtCrit`；连珠炮 `HitElectric` 每发音高递升 ×0.12（机枪递升）；吨位碾压降调 `HitBasic`；再给我来一下 `UIClick`；脑子转得快高调 `HitElectric`。复用现有录音，只改音高与增益；未实机试听 |
 | 脚步 | 可见身体奔跑时按跑步片段的步频（片段长度 × 跑速 / 2 一步），冲刺、击退、定身与倒地不响 |
 | 命中 | 受击身体的已结算命中（`SetHitReaction` → `PendingImpacts`）；攻击者确认是本人回执 `LastDealtAtMs`。都由服务器结算，从不预测 |
-| 反应 / 击杀 | `SetReaction`；击杀只有公开击杀播报（`KillNotice`）：任何人被击杀，全场不分位置都响同一个声音，本人击杀与本人阵亡没有另外的声音 |
+| 反应 / 击杀 | `SetReaction`；击杀只有公开击杀播报（`KillNotice`）：任何人被击杀，全场不分位置都响同一个声音；本人击杀另有 `SelfKill`，连杀时每次升 3 个半音、最多一个八度；本人阵亡没有另外的声音。本人生命低于 30% 时播放与屏幕压边同拍的 `LowHealthHeart`，期间环境声压到 35% |
 | 冻 / 馊命中、他人冲刺、硬控、野怪 | 冻与馊命中取匹配施法的主元素（`LDAudioFeel::ImpactCue`）；他人冲刺在 `UpdateDash` 起步，本人冲刺仍由回执；定身、眩晕与野怪激怒、回家随公开状态开始，与元素状态同样一次一响；野怪倒地在 `PlayFall` |
 | 地面状态 | 新铺下的（`bFresh`）响开始声；离开视野时最后样本剩余不超过 `ExpiryWindowMs` 的算自然消散，响结束声；走出视野的不响 |
 | 治疗与护盾 | 世界反馈数字呈现时（`LDWorldFeedback::CueOf`）；他人治疗随延迟姿态在其位置空间化。他人护盾出现响 `ShieldGain`；可见身体身上有护盾时循环 `ShieldLoop`（本人 2D，他人跟随身体） |
@@ -42,13 +52,14 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 | 升级、开局、胜负、场地流程、野外事件、终局地盘与徽章 | `FLDAudioCueTracker` 采样的本人成长、本人战斗投影（拾取血包或回复球、符文生效回执 `LastRuneAtMs`（同种刷新也响）、掏兜层数上升、复活保护结束、技能槽开放、二手贩子回执）与公开数据（`FLDPublicMatchView`、击杀播报里的悬赏），每场首个样本只做基线 |
 | Boss 起手 | 可见营地身体的施法起手，外观是 Boss 档怪物时加 `BossTell` |
 | Boss 交战音乐（用户批准） | 游走的画饼老板受到已结算伤害命中（护盾吸收也算）时开始循环 `BossCombat`；每次命中刷新计时，连续 5 s 未命中就停止。纯控制、落空不触发；死亡、离场、休息与对局结束立即停止 |
-| 属性档位、构筑页与菜单 | HUD 的档位提示（`LDHUD::MilestoneCue`）、终局提示（`LDHUD::MilestoneNoticeCue`、盾在人在从有到破）、构筑回执（`LDHUD::BuildAppliedCue`）、工坊里技能凑成另一个配方（`UIRecipe`）、每段野外标题卡首次出现该段热点（`DailyReveal`）、冷却就绪的闪光、加点飞入、席位离开的 RPC 与界面本地状态 |
+| 属性档位、构筑页与菜单 | HUD 的档位提示（`LDHUD::MilestoneCue`）、终局提示（`LDHUD::MilestoneNoticeCue`、盾在人在从有到破）、构筑回执（`LDHUD::BuildAppliedCue`）、工坊里技能凑成另一个配方（`UIRecipe`）、每段野外标题卡首次出现该段热点与终局狂潮第二热点徽章加入时（`DailyReveal`）、冷却就绪的闪光、加点飞入、席位离开的 RPC 与界面本地状态 |
 | 本人喷漆 | 本人在终局地盘的喷漆推进期间循环 `TurfSprayLoop`；被他人画地停表时停下并响 `TurfPaused`（离圈、喷满不响） |
 | 阶段倒计时 | 按共享时钟：野外段与终局结束前 `EndingWarnMs` 响 `FieldEnding`，最后 `FieldCountdownTicks` 个整秒各响一次 `CountdownTick`（第一下与警告同时）；休息的返场倒计时最后 `CountdownTicks` 个整秒各一下，暂停时不响。两次样本间跨过的几秒只响一下 |
-| 携带者提示 | 终局里只要有人带着徽章，所有人按共享时钟每 `FLDAudioCueTracker::CarrierPingMs` 听一次 `CarrierPing`（拾取本身不响它）；样本间隔过长只补一声，从那一刻重新计时 |
+| 携带者提示 | Phase 2F 声呐脉冲：终局徽章与 F3 黑箱的携带者每次公开脉冲（`FLDCarrierPingView::PulseAtMs` 变化）所有人听一次 `CarrierPing`「滴—」（拾取的那次由拾取声代替，实时显形期间不响）；没有独立的本地计时。P3-C：声呐不再挂在读条开始 / 暂停 / 断读的互斥链上，与它们同帧时两个都响（开始与断读仍互斥）。交章读条开始仍响 `DeliverStart`（攀升），被暂停（对手进圈或画地为牢）响 `GroundIceStart` 作冰白急刹，断读改响 `ReactionShatter` 清脆碎裂（复用现有素材，专属音效待制作） |
 
 - 声音瞬态与 VFX、动作关键帧对齐在一帧内；对不齐的层宁可不播，也不延后。落空从不补造命中。
 - 停顿与推镜只是本人表现，不暂停输入、移动或权威时间（`ld.Feel.*`，设置页可调）；受击方从不推镜。
+  超音速弹道打中时，本人回执带 `bLastDealtSupersonic`：至少按暴击档停顿（`ld.Feel.CritHitStopMs`，默认 100 ms）与闪光，推镜取基础推镜的 2 倍（默认 12 cm，`LDHitFeel::ConfirmOf`）。
 - 他人的声音只来自视野授权的代理，空间化；本人声音 2D。降低战斗特效只减弱推镜与闪光，不去掉命中声。
 - **Boss 交战音乐是迷雾例外（用户批准）**：不依赖可见身体；本地视角目标与 Boss 的距离 10 m 内全音量，10–30 m 线性衰减，30 m 起静音，摄像机缩放不影响。
   服务器仅向 30 m 内的存活听者通过 owner-only 视野中继发布 `FLDBossMusicView`（声源位置与权威毫秒时钟），不放进全房间公开状态，也不授予显示、选中或攻击权限。
@@ -62,6 +73,13 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 - **总线**（`ELDAudioBus`）：`SC_DemoMaster` 下恰好 `SC_DemoMusic`、`SC_DemoSfx`、`SC_DemoUI`、`SC_DemoAmbience`，用户音量经 `SMix_DemoUser` 施加；线索名以 `UI` 开头归界面轨，环境声床归环境轨（`ULDAudioCatalog::BusOf`）。没有语音轨。
 - **接口**：[音量设置](../../Source/Lockdown/Public/Framework/LDGameInstance.h#L48)、[播放与试听](../../Source/Lockdown/Public/Audio/LDAudioSubsystem.h#L24)。
 - **并发**：每个声音一个并发组，超出停最旧的，同一声音短时间内重触发合并；高频被动连锁只会顶掉自己。地面循环每种有数量上限，离听者最远的让位。
+- **混战四级混音**（P3-C，`LDAudioFeel::EMixTier` / `MixTierOf` / `MixGain`，`ULDAudioSubsystem` 的每次播放都经过它；数值为暂用版）：
+  Tier 0 生死警报——`TurfPaused`、交章读条开始 / 暂停 / 断读（`DeliverStart`、2D 的 `GroundIceStart` / `ReactionShatter`）、`CarrierPing`、本人被硬控（2D 的 `ControlApplied`）或护盾被打破（2D 的 `SelfShieldBreak`、`MilestoneShieldBreak`）、
+  危险形状够得着本人的敌方重招蓄力（`LDAudioFeel::Charge`）与免控钝铁铛声（`BodyEvent`）——走独立并发组（`Alarm` 前缀，不与同一声音的其他播放抢声部），从不被压低，并让 Tier 2（他人的挥击、命中、技能出手与命中）
+  与 Tier 3（地面循环、身上状态、脚步）压低 `AlarmDuckDb` −4 dB `AlarmDuckSeconds` 0.35 s：窗口内再来警报只把恢复时刻顺延（恢复去抖），不会压得更深（不叠加）；
+  Tier 1（本人动作、界面、对局事件）不压。≥ `CrowdFighters` 3 人在 `CrowdRadiusCm` 8 m 内互相交战（各自最近 `CrowdFightSeconds` 1.5 s 内挥击、命中或出手，`LDAudioFeel::FCrowdMeter`，`ULDAudioSubsystem::NoteFighter`）时，
+  他人的普攻声（挥击、普通与终结命中、血花，`IsBasicNoise`）降 `CrowdBasicDb` −3 dB，地面循环降 `CrowdGroundDb` −3 dB；本人声音从不降。一次性声音在播放时取增益，地面循环由 `RefreshMix` 随窗口与混战状态更新，
+  其他循环在开始时不取压低。P4 A6：Tier 2 / Tier 3 的播放与蓄力（不含警报、Tier 1 与地面循环）都保留播放组件进 `LDAudioFeel::FLiveMix`，压低开始、恢复与混战变化时 `RefreshMix` 按各自原音量 × 新增益改正在播放的声音（`FLiveMix::Retune`），窗口内再来警报不再改动；被 C-12 锁定在本人身上的敌方重招无论多远都算够得着本人（`ULDHumanoidVisualComponent::LocksLocalObserver` 读与世界层相同的 `IncomingLocks`），蓄力不静音并触发 Tier 0。未实机试听。
 - **技能声音按施法的公开组合分层**（`LDAudioFeel::VoiceOf`）：投送层 + 主元素层 + 一个模块层；模块到释放时刻才公开，所有人听到的层相同。不按牌或技能 id 做声音。
 - **背景音乐**：菜单与房间共用一首，休息与终局各一首；每个计时野外段从农场曲池选一首，所有客户端相同、同局不重复；每阶段只循环一首，结算不放。
   有预定结束时刻的阶段（野外段、休息的返场倒计时、终局）提前淡出，下阶段开始时上一首已静音；中途加入续播。曲目映射、选曲与时钟偏移见[实现](../../Source/Lockdown/Private/Audio/LDMusicSelection.cpp#L17)。
@@ -70,7 +88,7 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
   成品素材增益为 `0.333403`，较最初的 `0.5` 降低约 3.52 dB；按 EBU R128 综合响度对齐五首野外曲的中位数，默认音乐音量 60%、距离不超过 10 m 时约为 -24.4 LUFS（Boss 单轨，不含叠加背景与音效）。
 - **环境声**（`LDAudio::SelectAmbience`）：休息、野外段与终局时，听者（本地视角目标）听离它平面距离最近的地名或环境标记（`ALDLayoutPoint::Ambience`）的声床，没有标记时是街道；其他阶段与前端不放。
   四张声床（街道、海边、山地、学校）各一条 64 s 无缝循环，热闹与安静成段交替；换区时 `AmbienceFadeSec` 交叉淡化，从循环里随机位置进入。
-- **天气声**（`LDAudio::SelectWeather`）：区域声床在放时，当前野外段的热点若是天气类（路面结冰放寒潮声床、台风放台风声床），叠一条天气声床，同在环境轨；其他热点和休整没有。天气声床同样是 64 s 无缝循环，从随机位置淡入，热点结束或离开可放阶段时淡出。
+- **天气声**（`LDAudio::SelectWeather`）：区域声床在放时，当前野外段的热点（含终局狂潮追加的第二热点）若是天气类（路面结冰放寒潮声床、台风放台风声床），叠一条天气声床，同在环境轨；其他热点和休整没有。天气声床同样是 64 s 无缝循环，从随机位置淡入，热点结束或离开可放阶段时淡出。
 - `-LDAudioEventLog` 时每次播放记一行 `LD_AUDIO_EVENT`，用于证据对时。
 
 ## 4. 生产流程

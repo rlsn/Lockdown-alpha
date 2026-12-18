@@ -6,6 +6,8 @@ param([string]$EngineRoot,[string]$PackageRoot,[ValidateSet('Frontend','Match','
     [string[]]$Pages,
     # Also 1280x720 and 125% text for every page (four shots a page instead of one).
     [switch]$AllSizes,
+    # Also a 21:9 window and the interface size at 110% for every page (three shots a page); wins over -AllSizes.
+    [switch]$Wide,
     # The recorded-foot trace in the host log (hundreds of MB a run).
     [switch]$TraceFoot,
     # The real-time overlap probe (-LDUIAudit) runs in every process; its LD_UI_OVERLAP lines are listed per log at the end.
@@ -26,6 +28,7 @@ $launch=Get-LDGameLaunch -EngineRoot $EngineRoot -PackageRoot $PackageRoot -Outp
 $runs=@()
 $probe=''
 if($AllSizes -and -not $RecordGame){$probe+=' -LDUICoverageAllSizes'}
+if($Wide -and -not $RecordGame){$probe+=' -LDUICoverageWide'}
 if($UIAudit){$probe+=' -LDUIAudit'}
 if($Pages){
     $probe+=' -LDUICoveragePages='+($Pages -join ',')
@@ -65,8 +68,8 @@ foreach($run in $runs){
     $process=$null;$client=$null
     try {
         $process=Start-Process -FilePath $launch.Binary -ArgumentList (Format-LDGameArguments -Launch $launch -Url $run.Url -Arguments $arguments) -WindowStyle Hidden -PassThru
-        # Results-only pages, the daily tether pages (the host is its own third party) and the local art-performance check need no guest.
-        $solo=($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Results*'}).Count -eq 0) -or
+        # Match the native WantsOnlyResults plan: final and results pages start directly with AI, without a guest.
+        $solo=($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Results*' -and $_ -notlike 'Match_Final*'}).Count -eq 0) -or
             ($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Tether*'}).Count -eq 0) -or
             ($Pages -and $Pages.Count -eq 1 -and $Pages[0] -eq 'Match_RestArtPerformance')
         if($run.Name -eq 'Match' -and -not $solo){

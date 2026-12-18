@@ -105,6 +105,8 @@ namespace LDPopup
     };
     struct FFrameArgs
     {
+        enum class ESurface : uint8 { Standard, Guide, Match, Paper };
+        ESurface Surface=ESurface::Standard;
         FString Title;
         FString Sub;
         float Width=ConfirmWidth;

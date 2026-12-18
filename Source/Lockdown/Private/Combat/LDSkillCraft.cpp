@@ -1,5 +1,6 @@
 #include "Combat/LDSkillCraft.h"
 #include "Combat/LDEffectOps.h"
+#include "Combat/LDMilestones.h"
 #include "Combat/LDReleaseQuantity.h"
 
 #include "Combat/LDAttributeProjection.h"
@@ -20,6 +21,13 @@ namespace LDSkillCraftDetail
         if (Amount<0 || InOut<0 || InOut>MAX_int32-Amount) { return false; }
         InOut+=Amount;
         return true;
+    }
+
+    // A cost term adds, held at the numeric domain's end instead of refusing the card (a negative term adds nothing).
+    void AddHeld(int64& InOut, int64 Amount)
+    {
+        if (Amount<=0) { return; }
+        InOut=FMath::Max<int64>(InOut,0)>MAX_int64-Amount ? MAX_int64 : FMath::Max<int64>(InOut,0)+Amount;
     }
 
     // A + B as an exact rational; both are nonnegative lengths in cm.
@@ -75,11 +83,44 @@ namespace LDSkillCraftDetail
         return Mode==ELDDemoTargetMode::Self || Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile
             || Mode==ELDDemoTargetMode::GroundPoint;
     }
+
+    // 配方豁免 (PO 2026-12): marks what one completed recipe added to a skill (FLDDemoEffectDefinition::RecipeShareBp). Before:
+    // the skill's rows before the recipe merged in; After: the same rows after it (AddCopy keeps them in order and appends the
+    // rows it lays). A row the recipe laid is wholly the recipe's; a push or pull it lengthened keeps the cards' part of its
+    // distance (rounded toward the cards, so a card's own heavy push stays heavy); a centre stun it gave a ground impact is
+    // the recipe's. Another row it merged into keeps its own (its cards already carry that control).
+    void MarkRecipeShare(const FLDDemoAbilityValues& Before, FLDDemoAbilityValues& After)
+    {
+        const auto RowCm=[](const FLDDemoRational& Value)
+        { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; };
+        for (int32 Index=0; Index<After.Effects.Num(); ++Index)
+        {
+            FLDDemoEffectDefinition& Row=After.Effects[Index];
+            if (!Before.Effects.IsValidIndex(Index)) { Row.RecipeShareBp=10000; continue; }
+            const FLDDemoEffectDefinition& Was=Before.Effects[Index];
+            switch (Row.GetOp())
+            {
+            case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Pull:
+            {
+                const double FromCm=RowCm(Was.DistanceCm), ToCm=RowCm(Row.DistanceCm);
+                if (!(ToCm>FromCm) || !(ToCm>0.)) { break; }
+                const double CardsCm=FromCm*double(10000-FMath::Min<int32>(Was.RecipeShareBp,10000))/10000.;
+                Row.RecipeShareBp=uint16(FMath::Clamp<int64>(FMath::FloorToInt64((1.-CardsCm/ToCm)*10000.),0,10000));
+                break;
+            }
+            case ELDDemoEffectOp::GroundImpact:
+                if (Was.ExtraDurationMs<=0 && Row.ExtraDurationMs>0) { Row.RecipeShareBp=10000; }
+                break;
+            default: break;
+            }
+        }
+    }
 }
 
 void LDSkillCraft::ApplyNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDDemoAbilityValues& Values)
 {
     Values.MomentumCostP2=LDSkillCraftDetail::ScaleCost(Values.MomentumCostP2,Parameters.CostBp);
+    Values.CooldownMs=LDSkillCraftDetail::ScaleCost(Values.CooldownMs,Parameters.CooldownBp);
     for (FLDDemoEffectDefinition& Row : Values.Effects)
     {
         // The direct damage: the ops that give a skill the damage term (Clauses; Provided drops it on a 非攻击 slot).
@@ -91,27 +132,52 @@ void LDSkillCraft::ApplyNonAttack(const FLDDemoNonAttackParameters& Parameters, 
     }
 }
 
-void LDSkillCraft::AddNonAttack(const FLDDemoNonAttackParameters& Parameters, ELDDemoTargetMode Mode, FLDSkillPassiveTerms& Terms)
+void LDSkillCraft::AddNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDSkillPassiveTerms& Terms)
 {
-    switch (Mode)
-    {
-    case ELDDemoTargetMode::Unit: Terms.ReachBp+=Parameters.UnitRangeBp; break;
-    case ELDDemoTargetMode::DirectionProjectile:
-        Terms.ReachBp+=Parameters.DirectionRangeBp;
-        Terms.FlightBp+=Parameters.DirectionSpeedBp;
-        break;
-    case ELDDemoTargetMode::GroundPoint: Terms.AreaBp+=Parameters.GroundAreaBp; break;
-    case ELDDemoTargetMode::Self:
-        Terms.RestoreBp+=Parameters.SelfGainBp;
-        Terms.BuffBp+=Parameters.SelfGainBp;
-        break;
-    default: break;
-    }
+    // 战术专精 grows the same terms on every delivery: shields and heals, the covered ground of its areas, push and pull
+    // distances and the creations' health.
+    Terms.RestoreBp+=Parameters.GainBp;
+    Terms.SurfaceBp+=Parameters.GainBp;
+    Terms.PushBp+=Parameters.GainBp;
+    Terms.HealthBp+=Parameters.GainBp;
+}
+
+int64 LDSkillCraft::RadiusDeltaBp(int64 SurfaceDeltaBp)
+{
+    if (SurfaceDeltaBp<=0) { return 0; }
+    return FMath::RoundToInt64((FMath::Sqrt(1.+double(SurfaceDeltaBp)/10000.)-1.)*10000.);
 }
 
 bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
 {
     return (LDEffectOps::Of(Op).Flags & LDEffectOps::Payload)!=0;
+}
+
+LDSkillCraft::FKinetic LDSkillCraft::Kinetic(const FLDDemoFlightParameters& P, double SpeedCmPerSec, double BlankCmPerSec)
+{
+    FKinetic Out;
+    if (P.KineticStepBp<=0 || !(BlankCmPerSec>0.) || !FMath::IsFinite(SpeedCmPerSec) || SpeedCmPerSec<=BlankCmPerSec) { return Out; }
+    // Whole steps only; the epsilon keeps an exact multiple (4,000 x 1.6) from flooring a step short.
+    const double AboveBp=(SpeedCmPerSec/BlankCmPerSec-1.)*10000.;
+    Out.Steps=int64(FMath::FloorToDouble(FMath::Min(AboveBp,1.e12)/double(P.KineticStepBp)+1.e-6));
+    Out.DamageBp=FMath::Min(Out.Steps*P.KineticDamagePerStepBp,P.FlightDamageCapBp);
+    Out.PushBp=FMath::Min(Out.Steps*P.KineticPushPerStepBp,P.KineticPushCapBp);
+    return Out;
+}
+
+int64 LDSkillCraft::FlightDamageBp(const FLDDemoFlightParameters& P, int64 FlightAmpBp, int64 KineticBp)
+{
+    return FMath::Min(FMath::Max<int64>(FlightAmpBp,0)+FMath::Max<int64>(KineticBp,0),P.FlightDamageCapBp);
+}
+
+LDSkillCraft::EFlightTier LDSkillCraft::FlightTierOf(const FLDDemoFlightParameters& P, double SpeedCmPerSec, double BlankCmPerSec)
+{
+    if (!(BlankCmPerSec>0.) || !FMath::IsFinite(SpeedCmPerSec) || SpeedCmPerSec<=0.) { return EFlightTier::Standard; }
+    const double RatioBp=SpeedCmPerSec/BlankCmPerSec*10000.+1.e-6;
+    if (P.SupersonicFromBp>0 && RatioBp>=double(P.SupersonicFromBp)) { return EFlightTier::Supersonic; }
+    if (P.FastFromBp>0 && RatioBp>=double(P.FastFromBp)) { return EFlightTier::Fast; }
+    if (RatioBp<double(P.HeavyBelowBp)) { return EFlightTier::Heavy; }
+    return EFlightTier::Standard;
 }
 
 // Which deliveries deliver each payload, and why: the Deliveries of its LDEffectOps row.
@@ -170,6 +236,8 @@ bool LDSkillCraft::EffectActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinit
                 || (Effect.MultiplierBp>0 && SpeedActs(Mode,Host)) || Effect.CostRatioBp>0);
     case ELDDemoEffectOp::StatScale:
         return Effect.ScaleTerm!=uint8(ELDSkillScaleTerm::Area) || AreaActs(Mode,Host);
+    // Phase 2E 人堆增压: it counts the contenders one release strikes, so it needs an area to strike several.
+    case ELDDemoEffectOp::CrowdSurge: return AreaActs(Mode,Host);
     // An element card's body row acts only when the card sits on the body.
     case ELDDemoEffectOp::SkillElement: return false;
     // A shove rides a move that carries the caster into bodies (a dash's contacts, a leap's landing); a recoil leaves them.
@@ -262,6 +330,16 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
     return Out;
 }
 
+bool LDSkillCraft::PrecisePlacement(TConstArrayView<FLDDemoEffectDefinition> Effects)
+{
+    return Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+    {
+        const ELDDemoEffectOp Op=Effect.GetOp();
+        return Op==ELDDemoEffectOp::Bag || Op==ELDDemoEffectOp::ContactTrap || Op==ELDDemoEffectOp::Tape
+            || Op==ELDDemoEffectOp::LinkLine;
+    });
+}
+
 uint16 LDSkillCraft::Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
     TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack)
 {
@@ -348,15 +426,11 @@ bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Bla
     TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard, bool bNonAttack)
 {
     OutCard=INDEX_NONE;
-    TSet<FName> Keys;
     const bool bFree=CostsNothing(Blank,Cards);
     for (int32 Index=0; Index<Cards.Num(); ++Index)
     {
         const FLDDemoCardDefinition* Card=Cards[Index];
-        if (!Card) { OutCard=Index; continue; }
-        bool bDuplicate=false;
-        if (!Card->ExclusiveKey.IsNone()) { Keys.Add(Card->ExclusiveKey,&bDuplicate); }
-        if (bDuplicate || Missing(Mode,Blank,Cards,*Card,bNonAttack)!=0 || (bFree && PaysWithCost(*Card))) { OutCard=Index; }
+        if (!Card || Missing(Mode,Blank,Cards,*Card,bNonAttack)!=0 || (bFree && PaysWithCost(*Card))) { OutCard=Index; }
     }
     return OutCard==INDEX_NONE;
 }
@@ -438,7 +512,17 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
         switch (Effect.GetOp())
         {
         case ELDDemoEffectOp::Zone: Lengthen(Effect,Terms.LifeBp+Terms.ZoneBp); break;
-        case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap: case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::EscortBag:
+        case ELDDemoEffectOp::Bag:
+            Lengthen(Effect,Terms.LifeBp);
+            Effect.BaseP2=Grow(Effect.BaseP2,Terms.HealthBp);
+            Effect.LimitP2=Grow(Effect.LimitP2,Terms.HealthBp);
+            Effect.MaxHPRatioBp=Grow(Effect.MaxHPRatioBp,Terms.HealthBp);
+            break;
+        case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::EscortBag:
+            Lengthen(Effect,Terms.LifeBp);
+            Effect.BaseP2=Grow(Effect.BaseP2,Terms.HealthBp);
+            break;
+        case ELDDemoEffectOp::ContactTrap:
             Lengthen(Effect,Terms.LifeBp);
             break;
         // A tape lives longer, and its stun and slow hold longer.
@@ -547,6 +631,20 @@ int64 LDSkillCraft::ScaleDeltaBp(int64 StatP2, int64 RatioBp)
     return Points>10000/RatioBp ? 10000 : FMath::Min<int64>(Points*RatioBp,10000);
 }
 
+int64 LDSkillCraft::BagLifeP2(const FLDDemoEffectDefinition& Bag, int64 Level, int64 CasterMaxHpP2)
+{
+    const auto Part=[](int64 ValueP2, int64 Bp) { return ValueP2<=0 || Bp<=0 ? int64(0) : ValueP2/10000*Bp+ValueP2%10000*Bp/10000; };
+    int64 HpP2=FMath::Max<int64>(Bag.BaseP2,0)+FMath::Max<int64>(Bag.LimitP2,0)*(FMath::Max<int64>(Level,1)-1)
+        +Part(CasterMaxHpP2,FMath::Min<int64>(Bag.MaxHPRatioBp,10000));
+    if (Bag.RatioBp>0) { HpP2=Part(HpP2,Bag.RatioBp); }
+    return FMath::Max<int64>(HpP2,0);
+}
+
+int64 LDSkillCraft::ShieldStoreFallbackP2(const FLDDemoEffectDefinition& Store, int64 CasterMaxHpP2, int64 CasterResistP2)
+{
+    const auto Part=[](int64 ValueP2, int64 Bp) { return ValueP2<=0 || Bp<=0 ? int64(0) : ValueP2/10000*Bp+ValueP2%10000*Bp/10000; };
+    return Part(CasterMaxHpP2,Store.MaxHPRatioBp)+Part(CasterResistP2,Store.ResistRatioBp);
+}
 int64 LDSkillCraft::RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2)
 {
     return FMath::Clamp<int64>(FMath::Min(AmountP2,CapP2-RefundedP2),0,MAX_int64);
@@ -555,29 +653,18 @@ int64 LDSkillCraft::RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2)
 const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
     ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements)
 {
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    MatchRecipes(Recipes,Delivery,Installed,Elements,Completed);
     const FLDDemoRecipeDefinition* Best=nullptr;
     int32 BestCopies=0;
-    for (const FLDDemoRecipeDefinition& Recipe : Recipes)
+    for (const FLDDemoRecipeDefinition* Recipe : Completed)
     {
-        if (!Recipe.bAnyDelivery && Recipe.Delivery!=Delivery) { continue; }
         int32 Copies=0;
-        bool bHeld=true;
-        for (const FLDDemoRecipeCard& Card : Recipe.Cards)
-        {
-            int32 Held=0;
-            for (int32 Index=0; Index<Installed.Num(); ++Index)
-            {
-                const ELDDemoElement Chosen=Elements.IsValidIndex(Index) ? Elements[Index] : ELDDemoElement::None;
-                Held+=Installed[Index]==Card.Card && (Card.Element==ELDDemoElement::None || Card.Element==Chosen) ? 1 : 0;
-            }
-            bHeld&=Held>=Card.Copies;
-            Copies+=Card.Copies;
-        }
-        if (!bHeld) { continue; }
+        for (const FLDDemoRecipeCard& Card : Recipe->Cards) { Copies+=Card.Copies; }
         // Strictly more specific only: an equal row later in the table never takes over.
-        if (!Best || Copies>BestCopies || (Copies==BestCopies && Best->bAnyDelivery && !Recipe.bAnyDelivery))
+        if (!Best || Copies>BestCopies || (Copies==BestCopies && Best->bAnyDelivery && !Recipe->bAnyDelivery))
         {
-            Best=&Recipe;
+            Best=Recipe;
             BestCopies=Copies;
         }
     }
@@ -587,7 +674,7 @@ const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemo
 int32 LDSkillCraft::RecipeMissing(const FLDDemoRecipeDefinition& Recipe, ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed,
     TConstArrayView<ELDDemoElement> Elements)
 {
-    if (!Recipe.bAnyDelivery && Recipe.Delivery!=Delivery) { return INDEX_NONE; }
+    if (Recipe.bBody || (!Recipe.bAnyDelivery && Recipe.Delivery!=Delivery)) { return INDEX_NONE; }
     int32 Missing=0;
     for (const FLDDemoRecipeCard& Card : Recipe.Cards)
     {
@@ -622,6 +709,196 @@ const FLDDemoRecipeDefinition* LDSkillCraft::SkillRecipe(const FLDAttributeProje
     return Recipe;
 }
 
+void LDSkillCraft::SkillRecipes(const FLDAttributeProjection& Projection, FName Active, const FLDDemoContentDefinitions& Content,
+    ELDDemoTargetMode Delivery, TArray<const FLDDemoRecipeDefinition*>& Out, uint8* OutLevel)
+{
+    Out.Reset();
+    if (Content.Recipes.IsEmpty() || Active.IsNone()) { return; }
+    TArray<FName, TInlineAllocator<16>> Ids;
+    TArray<ELDDemoElement, TInlineAllocator<16>> Elements;
+    uint8 Level=MAX_uint8;
+    for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
+    {
+        if (Term.TargetKind!=ELDCardTargetKind::Skill || Term.Active!=Active) { continue; }
+        Ids.Add(Term.CardId);
+        Elements.Add(Term.Element);
+        Level=FMath::Min(Level,Term.Level);
+    }
+    if (Ids.Num()<2) { return; }
+    MatchRecipes(Content.Recipes,Delivery,Ids,Elements,Out);
+    if (!Out.IsEmpty() && OutLevel) { *OutLevel=Level; }
+}
+
+namespace LDSkillCraftDetail
+{
+    // The copies of Card (holding its Element, when it names one) among Installed.
+    int32 HeldCopies(const FLDDemoRecipeCard& Card, TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements)
+    {
+        int32 Held=0;
+        for (int32 Index=0; Index<Installed.Num(); ++Index)
+        {
+            const ELDDemoElement Chosen=Elements.IsValidIndex(Index) ? Elements[Index] : ELDDemoElement::None;
+            Held+=Installed[Index]==Card.Card && (Card.Element==ELDDemoElement::None || Card.Element==Chosen) ? 1 : 0;
+        }
+        return Held;
+    }
+}
+
+bool LDSkillCraft::Supersedes(const FLDDemoRecipeDefinition& Wider, const FLDDemoRecipeDefinition& Narrower)
+{
+    if (&Wider==&Narrower || Wider.bBody || Narrower.bBody) { return false; }
+    int32 WiderCopies=0, NarrowerCopies=0;
+    for (const FLDDemoRecipeCard& Card : Wider.Cards) { WiderCopies+=Card.Copies; }
+    for (const FLDDemoRecipeCard& Card : Narrower.Cards)
+    {
+        NarrowerCopies+=Card.Copies;
+        // The copies Wider asks that also complete this entry (any element where it names none).
+        int32 Asked=0;
+        for (const FLDDemoRecipeCard& Other : Wider.Cards)
+        {
+            Asked+=Other.Card==Card.Card && (Card.Element==ELDDemoElement::None || Other.Element==Card.Element) ? Other.Copies : 0;
+        }
+        if (Asked<Card.Copies) { return false; }
+    }
+    return WiderCopies>NarrowerCopies || (WiderCopies==NarrowerCopies && Narrower.bAnyDelivery && !Wider.bAnyDelivery);
+}
+
+void LDSkillCraft::MatchRecipes(TConstArrayView<FLDDemoRecipeDefinition> Recipes, ELDDemoTargetMode Delivery,
+    TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements, TArray<const FLDDemoRecipeDefinition*>& Out)
+{
+    Out.Reset();
+    TArray<const FLDDemoRecipeDefinition*, TInlineAllocator<8>> Held;
+    for (const FLDDemoRecipeDefinition& Recipe : Recipes)
+    {
+        if (Recipe.bBody || (!Recipe.bAnyDelivery && Recipe.Delivery!=Delivery)) { continue; }
+        bool bHeld=true;
+        for (const FLDDemoRecipeCard& Card : Recipe.Cards) { bHeld&=LDSkillCraftDetail::HeldCopies(Card,Installed,Elements)>=Card.Copies; }
+        if (bHeld) { Held.Add(&Recipe); }
+    }
+    // A completed row another completed row strictly contains gives way to it; independent rows all stand.
+    for (const FLDDemoRecipeDefinition* Candidate : Held)
+    {
+        const bool bSuperseded=Held.ContainsByPredicate([Candidate](const FLDDemoRecipeDefinition* Other)
+            { return Supersedes(*Other,*Candidate); });
+        if (!bSuperseded) { Out.Add(Candidate); }
+    }
+}
+
+void LDSkillCraft::RecipeWaivers(TConstArrayView<const FLDDemoRecipeDefinition*> Completed, TConstArrayView<FName> Installed,
+    TConstArrayView<ELDDemoElement> Elements, TArray<bool>& Out)
+{
+    Out.Init(false,Installed.Num());
+    TArray<bool, TInlineAllocator<16>> Taken;
+    for (const FLDDemoRecipeDefinition* Recipe : Completed)
+    {
+        if (!Recipe) { continue; }
+        Taken.Init(false,Installed.Num());
+        // The entries naming an element take their copies first, so an entry naming none never takes the copy they need.
+        for (const bool bNamed : {true, false})
+        {
+            for (const FLDDemoRecipeCard& Card : Recipe->Cards)
+            {
+                if ((Card.Element!=ELDDemoElement::None)!=bNamed) { continue; }
+                int32 Left=Card.Copies;
+                for (int32 Index=0; Index<Installed.Num() && Left>0; ++Index)
+                {
+                    const ELDDemoElement Chosen=Elements.IsValidIndex(Index) ? Elements[Index] : ELDDemoElement::None;
+                    if (Taken[Index] || Installed[Index]!=Card.Card || (bNamed && Card.Element!=Chosen)) { continue; }
+                    Taken[Index]=true;
+                    Out[Index]=true;
+                    --Left;
+                }
+            }
+        }
+    }
+}
+
+void LDSkillCraft::CardWaivers(TConstArrayView<FLDDemoRecipeDefinition> Recipes, ELDDemoTargetMode Delivery,
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, TConstArrayView<ELDDemoElement> Elements, TArray<bool>& Out)
+{
+    TArray<FName, TInlineAllocator<16>> Ids;
+    for (const FLDDemoCardDefinition* Card : Cards) { Ids.Add(Card ? FName(*Card->Id) : NAME_None); }
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    if (Ids.Num()>=2) { MatchRecipes(Recipes,Delivery,Ids,Elements,Completed); }
+    RecipeWaivers(Completed,Ids,Elements,Out);
+}
+
+bool LDSkillCraft::WaiveCraftCost(FLDDemoEffectDefinition& Row)
+{
+    if (Row.GetOp()!=ELDDemoEffectOp::CraftCost) { return false; }
+    if (Row.BaseP2>0) { Row.BaseP2=0; }
+    if (Row.DelayMs>0) { Row.DelayMs=0; }
+    Row.RatioBp=0;
+    return true;
+}
+
+const FLDDemoRecipeDefinition* LDSkillCraft::MatchBodyRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
+    TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements)
+{
+    const FLDDemoRecipeDefinition* Best=nullptr;
+    int32 BestCopies=0;
+    for (const FLDDemoRecipeDefinition& Recipe : Recipes)
+    {
+        if (!Recipe.bBody) { continue; }
+        int32 Copies=0;
+        bool bHeld=true;
+        for (const FLDDemoRecipeCard& Card : Recipe.Cards)
+        {
+            bHeld&=LDSkillCraftDetail::HeldCopies(Card,Installed,Elements)>=Card.Copies;
+            Copies+=Card.Copies;
+        }
+        // Strictly more specific only: an equal row later in the table never takes over.
+        if (bHeld && (!Best || Copies>BestCopies))
+        {
+            Best=&Recipe;
+            BestCopies=Copies;
+        }
+    }
+    return Best;
+}
+
+void LDSkillCraft::MatchBodyRecipes(TConstArrayView<FLDDemoRecipeDefinition> Recipes, TConstArrayView<FName> Installed,
+    TConstArrayView<ELDDemoElement> Elements, TArray<const FLDDemoRecipeDefinition*>& Out)
+{
+    Out.Reset();
+    for (const FLDDemoRecipeDefinition& Recipe : Recipes)
+    {
+        if (Recipe.bBody && BodyRecipeMissing(Recipe,Installed,Elements)==0) { Out.Add(&Recipe); }
+    }
+}
+
+int32 LDSkillCraft::BodyRecipeMissing(const FLDDemoRecipeDefinition& Recipe, TConstArrayView<FName> Installed,
+    TConstArrayView<ELDDemoElement> Elements)
+{
+    if (!Recipe.bBody) { return INDEX_NONE; }
+    int32 Missing=0;
+    for (const FLDDemoRecipeCard& Card : Recipe.Cards)
+    {
+        Missing+=FMath::Max(0,Card.Copies-LDSkillCraftDetail::HeldCopies(Card,Installed,Elements));
+    }
+    return Missing;
+}
+
+void LDSkillCraft::BodyRecipes(const FLDAttributeProjection& Projection, const FLDDemoContentDefinitions& Content,
+    TArray<const FLDDemoRecipeDefinition*>& Out, uint8* OutLevel)
+{
+    Out.Reset();
+    if (!Content.Recipes.ContainsByPredicate([](const FLDDemoRecipeDefinition& Recipe) { return Recipe.bBody; })) { return; }
+    TArray<FName, TInlineAllocator<16>> Ids;
+    TArray<ELDDemoElement, TInlineAllocator<16>> Elements;
+    uint8 Level=MAX_uint8;
+    for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
+    {
+        if (Term.TargetKind!=ELDCardTargetKind::Body) { continue; }
+        Ids.Add(Term.CardId);
+        Elements.Add(Term.Element);
+        Level=FMath::Min(Level,Term.Level);
+    }
+    if (Ids.Num()<2) { return; }
+    MatchBodyRecipes(Content.Recipes,Ids,Elements,Out);
+    if (!Out.IsEmpty() && OutLevel) { *OutLevel=Level; }
+}
+
 bool LDSkillCraft::RecipeRowActs(ELDDemoTargetMode Delivery, const FLDDemoEffectDefinition& Row)
 {
     // blink_back needs somewhere to return to (the anchor a card asks for with requires): a recipe has no requires, so its
@@ -649,42 +926,134 @@ bool LDSkillCraft::RecipeRows(const FLDDemoRecipeDefinition& Recipe, ELDDemoTarg
     return true;
 }
 
+int32 LDSkillCraft::RecipeCopiesOf(const FLDDemoRecipeDefinition* Recipe, FName Card)
+{
+    int32 Copies=0;
+    if (Recipe)
+    {
+        for (const FLDDemoRecipeCard& Row : Recipe->Cards) { Copies+=Row.Card==Card ? Row.Copies : 0; }
+    }
+    return Copies;
+}
+
+int32 LDSkillCraft::RecipesCopiesOf(TConstArrayView<const FLDDemoRecipeDefinition*> Recipes, FName Card)
+{
+    int32 Copies=0;
+    for (const FLDDemoRecipeDefinition* Recipe : Recipes) { Copies=FMath::Max(Copies,RecipeCopiesOf(Recipe,Card)); }
+    return Copies;
+}
+
+int64 LDSkillCraft::CopyShareBp(int32 CopyIndex, int32 RecipeCopies, int64 DuplicateShareBp)
+{
+    if (CopyIndex<=0 || CopyIndex<RecipeCopies) { return 10000; }
+    return FMath::Clamp<int64>(DuplicateShareBp,1,10000);
+}
+
+bool LDSkillCraft::HasEvolvedPair(TConstArrayView<FName> Cards, const FLDDemoRecipeDefinition* Recipe)
+{
+    TArray<const FLDDemoRecipeDefinition*, TInlineAllocator<1>> One;
+    if (Recipe) { One.Add(Recipe); }
+    return HasEvolvedPairOf(Cards,One);
+}
+
+bool LDSkillCraft::HasEvolvedPairOf(TConstArrayView<FName> Cards, TConstArrayView<const FLDDemoRecipeDefinition*> Recipes)
+{
+    for (int32 Index=0; Index<Cards.Num(); ++Index)
+    {
+        int32 Copies=0;
+        for (const FName Card : Cards) { Copies+=Card==Cards[Index] ? 1 : 0; }
+        if (Copies>=2 && Copies>RecipesCopiesOf(Recipes,Cards[Index])) { return true; }
+    }
+    return false;
+}
+
+bool LDSkillCraft::SkillEvolved(const FLDAttributeProjection& Projection, FName Active, const FLDDemoContentDefinitions& Content,
+    ELDDemoTargetMode Delivery)
+{
+    TArray<FName, TInlineAllocator<16>> Ids;
+    for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
+    {
+        if (Term.TargetKind==ELDCardTargetKind::Skill && Term.Active==Active) { Ids.Add(Term.CardId); }
+    }
+    if (Ids.Num()<2) { return false; }
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    SkillRecipes(Projection,Active,Content,Delivery,Completed);
+    return HasEvolvedPairOf(Ids,Completed);
+}
+
 bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
-    int64 MaxMomentumP2, int64& OutCostP2, int64 CostShareBp)
+    int64 MaxMomentumP2, int64& OutCostP2, int64 CostShareBp, int64* OutPaidP2, TConstArrayView<bool> Waived)
 {
     using namespace LDSkillCraftDetail;
     OutCostP2=Blank.MomentumCostP2;
     if (OutCostP2<0) { return false; }
-    int64 HPCostBp=0, BoundHPBp=0;
-    for (const FLDDemoCardDefinition* Card : Cards)
+    for (int32 Index=0; Index<Cards.Num(); ++Index)
     {
+        const FLDDemoCardDefinition* Card=Cards[Index];
         if (!Card) { return false; }
+        const bool bWaived=Waived.IsValidIndex(Index) && Waived[Index];
         for (const FLDDemoEffectDefinition& Effect : Card->Effects)
         {
-            switch (Effect.GetOp())
-            {
-            case ELDDemoEffectOp::CraftCost:
-                // The bound health of every copy stays below the caster's whole health (AddCopy refuses the rest).
-                if (Card->Form!=ELDCardForm::Build || !AddInto(OutCostP2,Effect.BaseP2) || !AddInto(BoundHPBp,Effect.RatioBp)
-                    || BoundHPBp>=10000) { return false; }
-                break;
-            case ELDDemoEffectOp::HpCost:
-                if (!AddInto(HPCostBp,Effect.RatioBp)) { return false; }
-                break;
-            default:
-                break;
-            }
+            // The momentum every build copy binds (none for a recipe's component copy); its health and the K12 health cost
+            // never refuse (CastHealthCostP2 clamps).
+            if (Effect.GetOp()!=ELDDemoEffectOp::CraftCost || Card->Form!=ELDCardForm::Build) { continue; }
+            FLDDemoEffectDefinition Bound=Effect;
+            if (bWaived) { WaiveCraftCost(Bound); }
+            if (!AddInto(OutCostP2,Bound.BaseP2)) { return false; }
         }
     }
     // A 非攻击 slot pays its share of the bound cost (ApplyNonAttack).
     if (CostShareBp!=10000) { OutCostP2=ScaleCost(OutCostP2,CostShareBp); }
-    // K12: the release pays MaxHp x HPCostBp x cost / 100 / 10000 health and is refused unless the body keeps some.
-    if (HPCostBp>0)
+    // Past the bar the skill still releases from a full bar; the rest is cooldown (FoldOverBar).
+    if (OutPaidP2) { *OutPaidP2=MaxMomentumP2>0 ? FMath::Min(OutCostP2,MaxMomentumP2) : OutCostP2; }
+    return true;
+}
+
+int32 LDSkillCraft::CastRepeats(int32 Repeats, int32 BarrageShots)
+{
+    const int32 Shots=FMath::Clamp(BarrageShots,1,MaxProjectilesPerCast);
+    return FMath::Clamp(Repeats,0,FMath::Max(0,MaxProjectilesPerCast/Shots-1));
+}
+
+int32 LDSkillCraft::CastFlightCap(int32 Repeats, int32 BarrageShots)
+{
+    const int32 Shots=FMath::Clamp(BarrageShots,1,MaxProjectilesPerCast);
+    return FMath::Max(1,MaxProjectilesPerCast/((1+CastRepeats(Repeats,Shots))*Shots));
+}
+
+void LDSkillCraft::CapFan(FLDDemoAbilityValues& Values, int32 FlightCap)
+{
+    for (FLDDemoEffectDefinition& Effect : Values.Effects)
     {
-        if (OutCostP2>0 && HPCostBp>MAX_int64/OutCostP2) { return false; }
-        return HPCostBp*OutCostP2/100<10000;
+        if (Effect.GetOp()==ELDDemoEffectOp::ProjectileFan) { Effect.Count=FMath::Clamp(Effect.Count,1,FMath::Max(FlightCap,1)); }
     }
-    return OutCostP2<=MaxMomentumP2;
+}
+
+int64 LDSkillCraft::OverBarMs(int64 CostP2, int64 MaxMomentumP2, const FLDDemoMilestoneParameters& Milestone)
+{
+    if (MaxMomentumP2<=0 || CostP2<=MaxMomentumP2) { return 0; }
+    return LDMilestones::InstallmentMs(Milestone,CostP2-MaxMomentumP2);
+}
+
+void LDSkillCraft::FoldOverBar(FLDDemoAbilityValues& Values, int64 MaxMomentumP2, const FLDDemoMilestoneParameters& Milestone)
+{
+    if (MaxMomentumP2<=0 || Values.MomentumCostP2<=MaxMomentumP2) { return; }
+    LDSkillCraftDetail::AddHeld(Values.CooldownMs,OverBarMs(Values.MomentumCostP2,MaxMomentumP2,Milestone));
+    Values.MomentumCostP2=MaxMomentumP2;
+}
+
+int64 LDSkillCraft::CastHealthCostP2(int64 MaxHpP2, int64 HPCostBpPerMomentum, int64 CostP2, int64 OtherBp, int64 AvailableHpP2)
+{
+    if (MaxHpP2<=0 || HPCostBpPerMomentum<=0 || CostP2<=0) { return 0; }
+    const int64 CapBp=FMath::Max<int64>(0,MaxCastHealthBp-FMath::Max<int64>(OtherBp,0));
+    // The cap: 90% of max health less the bound health, and never past one whole point of the health the body has left.
+    int64 CapP2=ShareP2(MaxHpP2,CapBp);
+    if (AvailableHpP2>=0) { CapP2=FMath::Clamp<int64>(AvailableHpP2-MinCastHealthLeftP2,0,CapP2); }
+    // The whole share of max health the cost asks (bp); from the cap on, the cap.
+    if (HPCostBpPerMomentum>MAX_int64/CostP2 || HPCostBpPerMomentum*CostP2/100>=CapBp) { return CapP2; }
+    // MaxHp x HPCostBpPerMomentum x cost / 100 / 10000, its terms in the order the authority always paid them.
+    const int64 AmountP2=MaxHpP2/10000*HPCostBpPerMomentum*CostP2/100+MaxHpP2%10000*HPCostBpPerMomentum/10000*CostP2/100;
+    return FMath::Min(AmountP2,CapP2);
 }
 
 bool LDSkillCraft::Composes(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards)
@@ -726,17 +1095,16 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             return false;
         }
     }
+    // A deliverable copy always folds in: a term past its numeric domain is held there instead of refusing the copy
+    // (combination limits are runtime caps: FoldOverBar, MaxCastHealthBp, MaxProjectilesPerCast).
     for (const FLDDemoEffectDefinition& Effect : Effects)
     {
         const ELDDemoEffectOp Op=Effect.GetOp();
         if (Op==ELDDemoEffectOp::CraftCost)
         {
-            if (!AddInto(Values.MomentumCostP2,Effect.BaseP2) || !AddInto(Values.CooldownMs,Effect.AmountMs)
-                || !AddInto(WindupMs,Effect.DelayMs))
-            {
-                Error=TEXT("A build card's cost overflows its host.");
-                return false;
-            }
+            AddHeld(Values.MomentumCostP2,Effect.BaseP2);
+            AddHeld(Values.CooldownMs,Effect.AmountMs);
+            AddHeld(WindupMs,Effect.DelayMs);
             // The health and self slow it binds are paid at release (ReleaseAbility reads the host's one craft_cost row).
             if (Effect.RatioBp>0 || Effect.SecondaryRatioBp>0 || Effect.MultiplierBp>0)
             {
@@ -745,13 +1113,11 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 Bound.SecondaryRatioBp=FMath::Max(Bound.SecondaryRatioBp,Effect.SecondaryRatioBp);
                 // Self vulnerability: the strongest share, durations add.
                 Bound.MultiplierBp=FMath::Max(Bound.MultiplierBp,Effect.MultiplierBp);
-                if (!AddInto(Bound.RatioBp,Effect.RatioBp) || !AddInto(Bound.SecondaryDurationMs,Effect.SecondaryDurationMs)
-                    || !AddInto(Bound.ExtraDurationMs,Effect.ExtraDurationMs)
-                    || Bound.RatioBp>=10000)
-                {
-                    Error=TEXT("A build card's health cost reaches its host's whole health.");
-                    return false;
-                }
+                AddHeld(Bound.SecondaryDurationMs,Effect.SecondaryDurationMs);
+                AddHeld(Bound.ExtraDurationMs,Effect.ExtraDurationMs);
+                // The bound health of every copy adds, held at MaxCastHealthBp of max health (never the whole of it).
+                AddHeld(Bound.RatioBp,Effect.RatioBp);
+                Bound.RatioBp=FMath::Min(Bound.RatioBp,MaxCastHealthBp);
             }
             continue;
         }
@@ -760,13 +1126,10 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         if (!IsPayloadOp(Op)) { continue; }
         if (Op==ELDDemoEffectOp::Damage)
         {
-            // One damage package: the face's and every card's damage add into one row and resolve as one hit.
+            // One damage package: the face's and every card's damage add into one row and resolve as one hit (a term past the
+            // numeric domain stops where it was).
             bool bDamageAdded=false;
-            if (!AddPackage(FindOrAdd(Values,Op,bDamageAdded),Effect))
-            {
-                Error=TEXT("A build card's damage overflows its host.");
-                return false;
-            }
+            AddPackage(FindOrAdd(Values,Op,bDamageAdded),Effect);
             continue;
         }
         if (Op==ELDDemoEffectOp::GroundMark)
@@ -775,11 +1138,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             if (FLDDemoEffectDefinition* Same=Values.Effects.FindByPredicate([&Effect](const FLDDemoEffectDefinition& Row)
                 { return Row.GetOp()==ELDDemoEffectOp::GroundMark && Row.Element==Effect.Element; }))
             {
-                if (!AddCount(Same->Count,1))
-                {
-                    Error=TEXT("A build card's ground overflows its host.");
-                    return false;
-                }
+                AddCount(Same->Count,1);
             }
             else
             {
@@ -813,14 +1172,18 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             break;
         case ELDDemoEffectOp::Heal:
             bFits=AddPackage(Into,Effect);
+            // 回春's split (Phase 2E): one first share and one window, whatever the copies.
+            Into.RatioBp=FMath::Max(Into.RatioBp,Effect.RatioBp);
+            Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             break;
         case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Breach: case ELDDemoEffectOp::ZoneBurn:
             bFits=AddCount(Into.Count,Effect.Count);
-            // Every build card's burn zone beats at the one build-card zone interval (content validation).
+            // Every build card's burn zone beats at the one build-card zone interval (content validation); another rhythm
+            // beats at the faster of the two.
             if (Op==ELDDemoEffectOp::ZoneBurn)
             {
-                if (bAdded) { Into.IntervalMs=Effect.IntervalMs; }
-                else if (Into.IntervalMs!=Effect.IntervalMs) { bFits=false; }
+                if (bAdded || Into.IntervalMs<=0) { Into.IntervalMs=Effect.IntervalMs; }
+                else if (Effect.IntervalMs>0) { Into.IntervalMs=FMath::Min(Into.IntervalMs,Effect.IntervalMs); }
             }
             break;
         case ELDDemoEffectOp::Slow:
@@ -908,11 +1271,12 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             break;
         case ELDDemoEffectOp::Zone:
-            // One zone per release: the largest radius, the pulses of every copy back to back at the one interval.
+            // One zone per release: the largest radius, the pulses of every copy back to back at the one interval (another
+            // rhythm, never in approved data, beats at the faster one).
             bFits=MaxCm(Into.RadiusCm,Effect.RadiusCm) && AddInto(Into.DurationMs,Effect.DurationMs) && AddCount(Into.Count,Effect.Count);
             Into.DelayMs=FMath::Max(Into.DelayMs,Effect.DelayMs);
-            if (bAdded) { Into.IntervalMs=Effect.IntervalMs; }
-            else if (Into.IntervalMs!=Effect.IntervalMs) { bFits=false; }
+            if (bAdded || Into.IntervalMs<=0) { Into.IntervalMs=Effect.IntervalMs; }
+            else if (Effect.IntervalMs>0) { Into.IntervalMs=FMath::Min(Into.IntervalMs,Effect.IntervalMs); }
             break;
         case ELDDemoEffectOp::ZoneSlow:
             Into.RatioBp=FMath::Max(Into.RatioBp,Effect.RatioBp);
@@ -921,6 +1285,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             break;
         case ELDDemoEffectOp::Bag:
             bFits=AddInto(Into.DurationMs,Effect.DurationMs) && AddInto(Into.BaseP2,Effect.BaseP2) && AddInto(Into.LimitP2,Effect.LimitP2)
+                && AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp)
                 && MaxCm(Into.RadiusCm,Effect.RadiusCm) && MaxCm(Into.DistanceCm,Effect.DistanceCm)
                 && MaxCm(Into.ExtraDistanceCm,Effect.ExtraDistanceCm);
             Into.Count=FMath::Max(Into.Count,Effect.Count);
@@ -936,16 +1301,16 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             break;
         case ELDDemoEffectOp::Flight:
         {
-            // Shape factors multiply (an unset factor is x1).
+            // Shape factors multiply (an unset factor is x1), each held within the authored domain of one factor
+            // (MinFlightFactorBp..MaxFlightFactorBp) however many copies multiply.
             const auto Mul=[bAdded](int64& Held, int64 Bp)
             {
                 const int64 From=bAdded || Held<=0 ? 10000 : Held;
-                Held=Bp<=0 ? From : From*Bp/10000;
+                Held=Bp<=0 ? From : FMath::Clamp<int64>(From*Bp/10000,MinFlightFactorBp,MaxFlightFactorBp);
             };
             Mul(Into.MultiplierBp,Effect.MultiplierBp);
             Mul(Into.RatioBp,Effect.RatioBp);
             Mul(Into.SecondaryRatioBp,Effect.SecondaryRatioBp);
-            bFits=Into.MultiplierBp>0 && Into.RatioBp>0 && Into.SecondaryRatioBp>0;
             break;
         }
         case ELDDemoEffectOp::WallBounce:
@@ -1030,6 +1395,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 break;
             case ELDDemoEffectOp::Leap: case ELDDemoEffectOp::Tether:
                 Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
+                if (Op==ELDDemoEffectOp::Tether) { Into.Count=FMath::Max(Into.Count,Effect.Count); }
                 break;
             case ELDDemoEffectOp::CreationBurst:
                 // Copies add their shards.
@@ -1040,9 +1406,11 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 // Copies add their share (the cap of a stored burst too).
                 bFits=AddInto(Into.RatioBp,Effect.RatioBp) && AddInto(Into.MultiplierBp,Effect.MultiplierBp)
                     && AddInto(Into.SecondaryRatioBp,Effect.SecondaryRatioBp);
+                // A tab stays open as long as its longest row.
+                if (Op==ELDDemoEffectOp::Tab) { Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs); }
                 if (bFits && Op==ELDDemoEffectOp::ShieldStore)
                 {
-                    bFits=AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp);
+                    bFits=AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp) && AddInto(Into.ResistRatioBp,Effect.ResistRatioBp);
                     Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
                 }
                 break;
@@ -1050,7 +1418,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 bFits=AddInto(Into.DurationMs,Effect.DurationMs);
                 break;
             default:
-                // dual_damage, zone_attach, charge (its exclusive key keeps it to one copy): present once.
+                // dual_damage, zone_attach, charge: present once (a further copy adds its costs only).
                 break;
             }
             break;
@@ -1074,11 +1442,8 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             // wet, electrify, chill, zone_wet, dispel_slow, cleanse, swap: present once.
             break;
         }
-        if (!bFits)
-        {
-            Error=FString::Printf(TEXT("A build card's effect %d overflows or mismatches its host."),int32(Op));
-            return false;
-        }
+        // A term past the numeric domain stops where it was; the copy's other effects still fold in.
+        if (!bFits) { continue; }
         // A trap or a bag lands beside the throw's own impact, which keeps striking (StartSkillDelivery).
     }
     return true;
@@ -1088,9 +1453,28 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
     ELDDemoTargetMode Mode, FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error)
 {
     const int64 PerLevelBp=Content.Get().Parameters.SkillGrowthPerLevelBp;
+    // Phase 2E 同名双卡: a further copy no completed recipe asks for adds CARDS.DuplicateCopyShare of its numbers.
+    uint8 RecipeLevel=0;
+    TArray<const FLDDemoRecipeDefinition*> Recipes;
+    SkillRecipes(Projection,Active,Content.Get(),Mode,Recipes,&RecipeLevel);
+    // 成方免代价: the component copies of the completed recipes bind no craft_cost momentum, health or windup.
+    TArray<FName, TInlineAllocator<16>> SkillIds;
+    TArray<ELDDemoElement, TInlineAllocator<16>> SkillElements;
     for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
     {
         if (Term.TargetKind!=ELDCardTargetKind::Skill || Term.Active!=Active) { continue; }
+        SkillIds.Add(Term.CardId);
+        SkillElements.Add(Term.Element);
+    }
+    TArray<bool> Waived;
+    RecipeWaivers(Recipes,SkillIds,SkillElements,Waived);
+    int32 SkillIndex=0;
+    TMap<FName,int32, TInlineSetAllocator<16>> CopiesSeen;
+    for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
+    {
+        if (Term.TargetKind!=ELDCardTargetKind::Skill || Term.Active!=Active) { continue; }
+        const bool bWaived=Waived.IsValidIndex(SkillIndex) && Waived[SkillIndex];
+        ++SkillIndex;
         const FLDDemoCardDefinition* Card=nullptr;
         FString LookupError;
         if (!Content.FindCardByName(Term.CardId,Card,LookupError) || !Card)
@@ -1099,6 +1483,8 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
             return false;
         }
         if (Card->Form!=ELDCardForm::Build) { continue; }
+        const int64 CopyBp=CopyShareBp(CopiesSeen.FindOrAdd(Term.CardId)++,RecipesCopiesOf(Recipes,Term.CardId),
+            Content.Get().Parameters.Cards.DuplicateCopyShareBp);
         // Fixed amounts grow with the holder's level like the host's own; ratios, times and costs do not.
         const int64 Factor=LDSkillGrowth::FactorBp(PerLevelBp,Term.Level);
         TArray<FLDDemoEffectDefinition> Grown;
@@ -1111,6 +1497,8 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
                 Error=FString::Printf(TEXT("Installed card %s does not grow for level %u."),*Term.CardId.ToString(),uint32(Term.Level));
                 return false;
             }
+            LDEffectOps::ScaleCopy(Each,CopyBp);
+            if (bWaived) { WaiveCraftCost(Each); }
             // ground_mark leaves the element this copy was installed with.
             if (Each.GetOp()==ELDDemoEffectOp::GroundMark) { Each.Element=Term.Element; }
         }
@@ -1120,10 +1508,10 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
             return false;
         }
     }
-    // The recipe the cards complete adds its payload rows once (its modifier rows reach their handlers through
-    // CollectCardEffects). Recipes are free and never refuse a card: rows that do not merge leave the skill as its cards made it.
-    uint8 RecipeLevel=0;
-    if (const FLDDemoRecipeDefinition* Recipe=SkillRecipe(Projection,Active,Content.Get(),Mode,&RecipeLevel))
+    // Every recipe the cards complete adds its payload rows once (its modifier rows reach their handlers through
+    // CollectCardEffects). Recipes are free and never refuse a card: rows that do not merge leave the skill as its cards and
+    // the other recipes made it.
+    for (const FLDDemoRecipeDefinition* Recipe : Recipes)
     {
         TArray<FLDDemoEffectDefinition> Rows;
         if (RecipeRows(*Recipe,Mode,PerLevelBp,RecipeLevel,Rows))
@@ -1134,11 +1522,15 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
             FString Unmerged;
             if (!Rows.IsEmpty() && AddCopy(Mode,Rows,Merged,MergedWindupMs,Unmerged,Recipe->LayerCard))
             {
+                // 配方豁免: what the recipe added never makes the skill a heavy move (LDCastLook::HeavyMoveOf).
+                LDSkillCraftDetail::MarkRecipeShare(Values,Merged);
                 Values=MoveTemp(Merged);
                 WindupMs=MergedWindupMs;
             }
         }
     }
     if (Projection.NonAttackActives.Contains(Active)) { ApplyNonAttack(Content.Get().Parameters.NonAttack,Values); }
+    // A cost past the bar releases from a full bar and its excess becomes cooldown (FoldOverBar).
+    FoldOverBar(Values,Content.Get().Parameters.Momentum.MaxP2,Content.Get().Parameters.Milestone);
     return true;
 }

@@ -8,6 +8,7 @@ RunBuildEvaluation.ps1.
 import hashlib
 import json
 import copy
+import re
 import sys
 import tempfile
 import unittest
@@ -20,8 +21,8 @@ import BuildEvaluationLockdown as lockdown  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 S, O, H, CAMP = "1" * 32, "2" * 32, "3" * 32, "4" * 32
 CONTENT_ROOT = hashlib.sha256((ROOT / "Content/Lockdown/Data/Demo/manifest.json").read_bytes()).hexdigest()
-# 1365 XP reaches level 8: Q from the start, W from level 2 and E from level 5.
-SUPPLY = 1365
+# 1673 XP reaches level 8 (Phase 2D curve): Q from the start, W from level 2 and E from level 5.
+SUPPLY = 1673
 # The stats' design order (ascending native id), the order of every per-stat row and points= list.
 STATS = ("stat_physique", "stat_thick_skin", "stat_strength", "stat_brains", "stat_agility")
 
@@ -110,9 +111,9 @@ def trace(*extra, drop=()):
         ("field", "LD_FIELD_ENTER generation=2 segment=0 at_ms=5000 field_t_ms=0 final=0"),
         ("s_spawn", f"LD_EVAL_FIELD_SPAWN t=5000 generation=2 contender={S} life=2 pos=100,0,0"),
         ("o_spawn", f"LD_EVAL_FIELD_SPAWN t=5000 generation=2 contender={O} life=2 pos=-100,5,0"),
-        ("s_reward", f"LD_REWARD t=60 contender={S} cause=dev_fixture role=recipient xp=1365 xp_after=1365 level=1->8 "),
+        ("s_reward", f"LD_REWARD t=60 contender={S} cause=dev_fixture role=recipient xp=1673 xp_after=1673 level=1->8 "),
         ("s_level", f"LD_LEVEL_UP t=60 contender={S} level=1->8 choices_earned=2 unspent_points=5"),
-        ("o_reward", f"LD_REWARD t=60 contender={O} cause=dev_fixture role=recipient xp=1365 xp_after=1365 level=1->8 "),
+        ("o_reward", f"LD_REWARD t=60 contender={O} cause=dev_fixture role=recipient xp=1673 xp_after=1673 level=1->8 "),
         ("o_level", f"LD_LEVEL_UP t=60 contender={O} level=1->8 choices_earned=2 unspent_points=5"),
         ("s_fill_w", delivery(5033, S, "W", DEFAULTS["W"], level=8)),
         ("o_fill_w", delivery(5033, O, "W", DEFAULTS["W"], level=8)),
@@ -140,7 +141,7 @@ NO_CASTS = ("s_cast", "o_cast")
 
 # Workshop: the subject owns its build. The level cards arrive with the supply in the opening rest, where Q changes to the
 # ground delivery, three points go to strength, build_blaze goes onto Q, comes off, Y25 goes onto the body with fire and
-# build_blaze goes back onto Q; on the field (points only) the other 21 go to physique: every one of the 24 points 1365 XP
+# build_blaze goes back onto Q; on the field (points only) the other 21 go to physique: every one of the 24 points 1673 XP
 # earns.
 WORKSHOP = {
     "level_cards": list(LEVEL8_CARDS),
@@ -154,7 +155,7 @@ WORKSHOP = {
         {"step": "allocate_points", "at": "field", "points": {"stat_physique": 21}},
     ],
 }
-REWARD_LINE = f"LD_REWARD t=60 contender={S} cause=dev_fixture role=recipient xp=1365 xp_after=1365 level=1->8 "
+REWARD_LINE = f"LD_REWARD t=60 contender={S} cause=dev_fixture role=recipient xp=1673 xp_after=1673 level=1->8 "
 PRESET_LINE = f"LD_EVAL_CARD_PRESET t=10 contender={S} ticket=1 cards={','.join(LEVEL8_CARDS)}"
 
 
@@ -264,8 +265,58 @@ class CapabilitiesTest(AdapterCase):
         self.assertEqual((duel["parameters"]["opening_points"], duel["parameters"]["points_per_level"]),
                          (self.content["parameters"]["GROWTH.OpeningPoints"], self.content["parameters"]["GROWTH.PointsPerLevel"]))
         self.assertEqual(duel["evidence_level"], "NativeSpatial")
-        self.assertEqual(lockdown.level_for(self.content["progression"], 375), 4)
-        self.assertEqual(lockdown.level_for(self.content["progression"], 250), 3)
+        self.assertEqual(lockdown.level_for(self.content["progression"], 459), 4)
+        self.assertEqual(lockdown.level_for(self.content["progression"], 458), 3)
+
+    def test_card_fits_are_the_native_skill_compile_pairs(self):
+        # The native skill-compile golden (LDSkillCompileGoldenTests) lists every crafted blank with each build card
+        # LDSkillCraft::Fits it: the adapter's fits are exactly those pairs.
+        golden = (ROOT / "Source/LockdownTests/Golden/SkillCompile.txt").read_text(encoding="utf-8")
+        native = set(re.findall(r"^(craft_\w+) \+ (\w+) x1$", golden, re.MULTILINE))
+        rows = self.caps["mechanics"]
+        mirrored = {(blank, card) for card, row in rows.items() if row["kind"] == "card"
+                    for blank, host in rows.items() if host["kind"] == "delivery" and host["target_mode"] in row["fits"]}
+        self.assertTrue(native)
+        self.assertEqual(mirrored, native)
+
+    def test_skill_costs_are_the_native_compile_golden(self):
+        # The native skill-compile golden lists every crafted blank with one and two copies of each build card it fits and the
+        # momentum the compile charges (LDSkillCraft::Compose: craft_cost momentum, the component copies of a completed recipe
+        # waived, paid up to a full bar): the adapter's skill_costs charges exactly that.
+        golden = (ROOT / "Source/LockdownTests/Golden/SkillCompile.txt").read_text(encoding="utf-8")
+        rows = re.findall(r"^(craft_\w+) \+ (\w+) x(\d)\n  target [^\n]*\n  cost=(\d+) ", golden, re.MULTILINE)
+        self.assertTrue(rows)
+        for blank, card, copies, cost in rows:
+            with self.subTest(blank=blank, card=card, copies=copies):
+                self.assertEqual(lockdown.skill_costs(self.content, blank, [card] * int(copies))["paid_momentum_p2"], int(cost))
+
+    def test_completed_recipes_waive_their_component_copies(self):
+        # 配方 1C: 吸血 x2 completes 吸血鬼, whose two copies pay no momentum; a third copy pays its own.
+        leech = self.caps["mechanics"]["build_leech"]["momentum_cost_p2"]
+        bare = lockdown.skill_costs(self.content, "craft_q_targeted", [])["momentum_cost_p2"]
+        costs = [lockdown.skill_costs(self.content, "craft_q_targeted", ["build_leech"] * copies) for copies in (1, 2, 3)]
+        self.assertGreater(leech, 0)
+        self.assertEqual([row["momentum_cost_p2"] for row in costs], [bare + leech, bare, bare + leech])
+        self.assertEqual((costs[1]["recipes"], costs[1]["waived"], costs[1]["waived_momentum_p2"]),
+                         (["recipe_vampire"], [True, True], 2 * leech))
+        # The bound health and the windup are waived too; 血契's hp_cost is no craft cost.
+        self.assertEqual([lockdown.skill_costs(self.content, "craft_q_targeted", ["build_pump"] * copies)["bound_hp_bp"]
+                          for copies in (1, 2)], [self.caps["mechanics"]["build_pump"]["bound_hp_bp"], 0])
+        pact = lockdown.skill_costs(self.content, "craft_q_targeted", ["build_blood_pact"])
+        letting = lockdown.skill_costs(self.content, "craft_q_targeted", ["build_blood_pact", "build_leech"])
+        self.assertEqual((letting["recipes"], letting["windup_ms"], letting["momentum_cost_p2"]), (["recipe_bloodletting"], 0, bare))
+        self.assertGreater(pact["windup_ms"], 0)
+        self.assertGreater(self.caps["mechanics"]["build_blood_pact"]["hp_cost_bp"], 0)
+        # Two independent recipes both complete (the one 引力 counts toward each); a wider one supersedes the one it contains.
+        both = lockdown.skill_costs(self.content, "craft_q_ground", ["build_gravity", "build_ice", "build_ice"], [None, "fire", "water"])
+        self.assertEqual((both["recipes"], both["waived"]), (["recipe_black_hole", "recipe_whirlpool"], [True, True, True]))
+        wide = lockdown.skill_costs(self.content, "craft_q_ground", ["build_gravity", "build_gravity", "build_ice"], [None, None, "fire"])
+        self.assertEqual(wide["recipes"], ["recipe_event_horizon"])
+        recipes = {row["id"]: row for row in self.content["recipes"]}
+        self.assertTrue(lockdown.recipe_supersedes(recipes["recipe_event_horizon"], recipes["recipe_black_hole"]))
+        self.assertFalse(lockdown.recipe_supersedes(recipes["recipe_black_hole"], recipes["recipe_event_horizon"]))
+        self.assertEqual(set(self.caps["recipes"]), set(recipes))
+        self.assertTrue(self.caps["recipes"]["recipe_vampire"]["waives_component_craft_cost"])
 
 
 class PlanTest(AdapterCase):
@@ -483,6 +534,100 @@ class PlanTest(AdapterCase):
             with self.subTest(expected=expected):
                 problems = self.requirements(subject)["problems"]
                 self.assertTrue(any(expected in item and item.startswith("IllegalDecision") for item in problems), problems)
+
+    def test_a_displace_card_needs_a_pushing_host(self):
+        # Review1-A: 补一脚 (requires displace) on a host without a push is refused before the run (it used to end every Case
+        # Invalid); a push installed on that host first lets it on.
+        build = WORKSHOP["build"]
+        cards = ["build_juggle", "build_heavy", "card_third_breath", "card_hang_on"]
+        deliver, opening, points = build[0], build[1], build[6]
+        juggle = {"step": "install", "at": "opening_rest", "card": "build_juggle", "target": "craft_q_ground"}
+        heavy = {**juggle, "card": "build_heavy"}
+        alone = self.requirements({"level_cards": cards, "build": [deliver, opening, juggle, points]})["problems"]
+        self.assertTrue(any("requires a host that displaces" in item and item.startswith("IllegalDecision") for item in alone), alone)
+        hosted = self.requirements({"level_cards": cards, "build": [deliver, opening, heavy, juggle, points]})["problems"]
+        self.assertFalse(any("displaces" in item for item in hosted), hosted)
+        removed = self.requirements({"level_cards": cards, "build": [deliver, opening, heavy,
+                                                                    {"step": "uninstall", "at": "opening_rest", "card": "build_heavy"},
+                                                                    juggle, points]})["problems"]
+        self.assertTrue(any("requires a host that displaces" in item for item in removed), removed)
+
+    def test_a_delivery_change_moves_the_cards_its_new_delivery_carries(self):
+        # PR #487 review: ApplySetDelivery moves 重击 from craft_q_ground to craft_q_directional, so 补一脚 (requires displace)
+        # finds its push on the new host.
+        build = WORKSHOP["build"]
+        cards = ["build_heavy", "build_juggle", "card_third_breath", "card_hang_on"]
+        deliver, opening, points = build[0], build[1], build[6]
+        steps = [deliver, opening, {"step": "install", "at": "opening_rest", "card": "build_heavy", "target": "craft_q_ground"},
+                 {"step": "deliver", "at": "opening_rest", "delivery": "craft_q_directional", "slot": "Q"},
+                 {"step": "install", "at": "opening_rest", "card": "build_juggle", "target": "craft_q_directional"}, points]
+        self.assertEqual(self.requirements({"level_cards": cards, "build": steps})["problems"], [])
+        self.assertEqual(lockdown.planned_cards(steps, self.caps, cards),
+                         {("build_heavy", "Skill", "craft_q_directional", "None"): 1,
+                          ("build_juggle", "Skill", "craft_q_directional", "None"): 1})
+        stale = [*steps[:4], {**steps[4], "target": "craft_q_ground"}, points]
+        problems = self.requirements({"level_cards": cards, "build": stale})["problems"]
+        self.assertTrue(any("cannot prove craft_q_ground is held here" in item for item in problems), problems)
+
+    def test_a_delivery_change_reclaims_the_cards_its_new_delivery_cannot_carry(self):
+        # 天女散花 fans a flight or a throw, never a locked hit: the targeted delivery sends it back to the library, 重击 moves.
+        build = WORKSHOP["build"]
+        cards = ["build_fan_shot", "build_heavy", "card_third_breath", "card_hang_on"]
+        deliver, opening, points = build[0], build[1], build[6]
+        fan = {"step": "install", "at": "opening_rest", "card": "build_fan_shot", "target": "craft_q_ground"}
+        steps = [deliver, opening, fan, {**fan, "card": "build_heavy"},
+                 {"step": "deliver", "at": "opening_rest", "delivery": "craft_q_targeted", "slot": "Q"}, points]
+        self.assertEqual(self.requirements({"level_cards": cards, "build": steps})["problems"], [])
+        self.assertEqual(lockdown.planned_cards(steps, self.caps, cards), {("build_heavy", "Skill", "craft_q_targeted", "None"): 1})
+        for expected, step in {"cannot carry build_fan_shot": {**fan, "target": "craft_q_targeted"},
+                               "no copy of build_fan_shot is installed": {"step": "uninstall", "at": "opening_rest",
+                                                                          "card": "build_fan_shot"}}.items():
+            with self.subTest(expected=expected):
+                problems = self.requirements({"level_cards": cards, "build": [*steps[:5], step, points]})["problems"]
+                self.assertTrue(any(expected in item and item.startswith("IllegalDecision") for item in problems), problems)
+
+    def test_a_delivery_change_past_the_bar_keeps_every_moved_card(self):
+        # craft_q_ground costs 20 and craft_q_targeted 24: 80 of cards fill the ground bar and overflow the targeted one.
+        # Product decision 2026-12: a cost past the bar folds into cooldown, so every moved card stays (泼水 included).
+        cards = ["build_heavy"] * 6 + ["card_encore", "build_soak"]
+        params = self.caps["scenarios"]["duel_site"]["parameters"]
+        supply = lockdown.cumulative_xp({"xp_to_next": params["xp_to_next"]})[-1]
+        earned = params["opening_points"] + params["points_per_level"] * (lockdown.level_for({"xp_to_next": params["xp_to_next"]}, supply) - 1)
+        on_ground = [{"step": "install", "at": "opening_rest", "card": card, "target": "craft_q_ground"}
+                     for card in ("build_soak", "card_encore", *["build_heavy"] * 6)]
+        steps = [WORKSHOP["build"][0], *on_ground, {"step": "deliver", "at": "opening_rest", "delivery": "craft_q_targeted", "slot": "Q"},
+                 {"step": "allocate_points", "at": "opening_rest", "points": {"stat_physique": earned}}]
+        self.assertEqual(self.requirements({"level_cards": cards, "build": steps}, supply=supply)["problems"], [])
+        self.assertEqual(lockdown.planned_cards(steps, self.caps, cards),
+                         {("build_heavy", "Skill", "craft_q_targeted", "None"): 6, ("card_encore", "Skill", "craft_q_targeted", "None"): 1,
+                          ("build_soak", "Skill", "craft_q_targeted", "None"): 1})
+        # A ninth card past the bar installs as well: nothing is refused for its cost.
+        more = ["build_heavy"] * 7 + ["card_encore", "build_soak"]
+        extra = [*steps[:-1], {"step": "install", "at": "opening_rest", "card": "build_heavy", "target": "craft_q_targeted"}, steps[-1]]
+        problems = self.requirements({"level_cards": more, "build": extra}, supply=supply)["problems"]
+        self.assertFalse(any("momentum bar" in item for item in problems), problems)
+
+    def test_rapid_fire_shares_a_skill_with_a_repeat_or_a_fan(self):
+        # Product decision 2026-12: 连珠炮 goes beside 再来一遍 and 天女散花 in either order, and copies of a card that once held
+        # a single-copy key (血契, 梭哈) stack; the plan raises no problem for them.
+        build = WORKSHOP["build"]
+        deliver, opening, points = build[0], build[1], build[6]
+
+        def install(card):
+            return {"step": "install", "at": "opening_rest", "card": card, "target": "craft_q_ground"}
+
+        for first, second in (("card_encore", "build_rapid_fire"), ("build_rapid_fire", "card_encore"),
+                              ("build_fan_shot", "build_rapid_fire"), ("build_rapid_fire", "build_fan_shot"),
+                              ("build_blood_pact", "build_all_in"), ("build_blood_pact", "build_blood_pact")):
+            with self.subTest(first=first, second=second):
+                cards = [first, second, "card_third_breath", "card_hang_on"]
+                self.assertEqual(self.requirements({"level_cards": cards,
+                                                    "build": [deliver, opening, install(first), install(second), points]})["problems"], [])
+        self.assertNotIn("exclusive", self.caps["mechanics"]["build_blood_pact"])
+        cards = ["card_encore", "build_fan_shot", "card_encore", "card_hang_on"]
+        self.assertEqual(self.requirements({"level_cards": cards, "build": [deliver, opening, install("card_encore"),
+                                                                          install("build_fan_shot"), install("card_encore"),
+                                                                          points]})["problems"], [])
 
     def test_workshop_step_shapes_are_strict(self):
         base = {"step": "install", "at": "opening_rest", "card": "build_blaze", "target": "craft_q_ground"}
@@ -963,7 +1108,7 @@ class EvidenceTest(AdapterCase):
         traces = (
             trace().replace("LD_DEATH_RECEIPT contender=", "LD_DEATH_RECEIPT missing=", 1).replace("t=20000 killer=", "t=bad killer=", 1),
             trace().replace("LD_HIT t=10000", "LD_HIT t=missing", 1),
-            trace().replace("cause=dev_fixture role=recipient xp=1365", "cause=dev_fixture role=recipient xp=bad", 1),
+            trace().replace("cause=dev_fixture role=recipient xp=1673", "cause=dev_fixture role=recipient xp=bad", 1),
         )
         for text in traces:
             with self.subTest(trace=text[:60]):

@@ -7,8 +7,13 @@
 #include "Combat/LDDamageRecap.h"
 #include "UI/LDWorldFeedback.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDHUDFx.h"
+#include "UI/LDHUDNext.h"
+#include "AI/LDCampThreat.h"
+#include "UI/LDTween.h"
 #include "UI/LDUIPaint.h"
 #include "Framework/LDPacingTypes.h"
+#include "World/LDCampDecorMarker.h"
 #include "LDHUD.generated.h"
 class UBorder;
 class UHorizontalBox;
@@ -81,8 +86,8 @@ struct FLDHUDActionSlot
     UPROPERTY() TObjectPtr<USizeBox> Box;
     UPROPERTY() TObjectPtr<ULDCommandButton> Button;
     UPROPERTY() TObjectPtr<UBorder> Frame;
-    // The bound entry's icon (LDUIIcons) on a rounded square in the entry kind's colour; without the texture the square
-    // shows the name's first character instead.
+    // The bound entry's icon (LDUIIcons) filling the square face (no rounding) on one constant ink backing in every state;
+    // without the texture the square shows the name's first character instead.
     UPROPERTY() TObjectPtr<UBorder> Icon;
     UPROPERTY() TObjectPtr<UImage> Picture;
     UPROPERTY() TObjectPtr<UTextBlock> Glyph;
@@ -94,12 +99,15 @@ struct FLDHUDActionSlot
     UPROPERTY() TObjectPtr<UImage> ElementPicture;
     UPROPERTY() TObjectPtr<UTextBlock> ElementGlyph;
     uint8 AppliedElement=255;
-    // A crafted skill's main build card as an emblem on the face's lower left corner (LDHUD::ComposedIcon): its picture, or
-    // its name's first character while the picture is pending.
+    // A crafted skill's main build card as an emblem on the face's lower left corner (LDHUD::ComposedIcon): its picture only;
+    // while the picture is not imported the corner stays empty (no bare character over the icon).
     UPROPERTY() TObjectPtr<UBorder> EmblemChip;
     UPROPERTY() TObjectPtr<UImage> EmblemPicture;
     UPROPERTY() TObjectPtr<UTextBlock> EmblemGlyph;
     FString AppliedEmblem;
+    // The face's colour (ULDHUD::PaintSlotFace): the main element (0: the neutral ink), and a completed recipe's gold rim.
+    uint8 FaceElement=0;
+    bool bFaceRecipe=false;
     // A charged skill's ready charges, a figure in the face's top right corner.
     UPROPERTY() TObjectPtr<UBorder> ChargeChip;
     UPROPERTY() TObjectPtr<UTextBlock> ChargeCount;
@@ -109,23 +117,25 @@ struct FLDHUDActionSlot
     UPROPERTY() TObjectPtr<UTextBlock> ControlBadge;
     // A skill is bound: only such a slot can be dragged onto another (#97).
     bool bHasSource=false;
-    // Over the icon: the cooldown mask (a clock sweep shrinking with the remainder, its leading edge lit; a full dim while
-    // momentum is short; a light sheen crossing the face when it comes back), its remaining time and the ready flash.
+    // Over the icon: the cooldown mask (a clock sweep shrinking with the remainder, its leading edge lit; a light sheen crossing
+    // the face when it comes back), its remaining time and the ready flash.
     UPROPERTY() TObjectPtr<ULDPaintLayer> Cooldown;
     float CooldownFraction=0.f;
+    // The cooldown left as last shown, for a refusal's figure beside the pointer.
+    int64 CooldownLeftMs=0;
     // 分期: the extra cooldown's share still to run, painted momentum orange at the head of the sweep.
     float InstallmentFraction=0.f;
-    bool bMomentumShort=false;
+    // 脑子转得快 (LDHUD::FActionView::bQuickWitArc): cyan arcs crawl round the face while the cut waits for this slot.
+    bool bQuickWitArc=false;
+    // P3-A 一区一职 (LDHUD::SlotFace, LDHUD::SlotFaceLayout): the centre's one figure (cooldown seconds), the seconds beside a
+    // control tag on the centre's compact row, and the bottom-right corner's state as last applied (LDHUD::ESlotCorner) and the badges' dim.
     UPROPERTY() TObjectPtr<UTextBlock> Countdown;
+    UPROPERTY() TObjectPtr<UTextBlock> EdgeCountdown;
     UPROPERTY() TObjectPtr<UBorder> Flash;
-    // The missing momentum ("差N") on its ink plate over a dimmed face.
-    UPROPERTY() TObjectPtr<UTextBlock> Gap;
-    UPROPERTY() TObjectPtr<UBorder> GapChip;
-    // Momentum short: the share of the cost the bar holds, drawn as a progress line across the face (combat HUD review C).
-    float MomentumNeed=0.f;
+    uint8 AppliedCorner=255;
+    float AppliedDim=1.f;
     // A Q/W/E slot not open yet: the rest that opens it (R1, R2) in small grey.
     UPROPERTY() TObjectPtr<UTextBlock> LockLabel;
-    bool bCostShort=false;
     // Local presentation only (real time): the applied look, the ready flash and the last rejected press of this slot.
     int32 AppliedLook=-1;
     FString AppliedIcon;
@@ -135,15 +145,59 @@ struct FLDHUDActionSlot
     uint32 CoolingMatch=0;
     uint32 CoolingLife=0;
     double FlashAt=-1;
-    // An encore's repeat of this slot's skill: the next flash is gold instead of the ready flash's ink.
+    // A punch's free cast of this slot's skill (LDHUD::CardTriggerFlashesSlot): the next flash is gold instead of the ready
+    // flash's ink. An encore's repeat flashes nothing (Phase 2E).
     bool bFlashGold=false;
     double RejectedAt=-1;
     // The control gates this slot answers to (ELDCombatControlBlock bits), as last presented.
     uint8 ControlMask=0;
     // The armed aim of this slot was cancelled without a cast: one short red flash.
     double CancelledAt=-1;
-    // A quick cast with no target near the pointer: the slot shakes.
+    // A quick cast with no target near the pointer: the slot shakes for ShakeSeconds; a momentum refusal shakes it for
+    // LDHUD::SlotRefusalShakeSeconds and flashes the missing momentum in its cost corner meanwhile (GapShakeAt, P3-A).
     double ShakeAt=-1;
+    double ShakeSeconds=.35;
+    double GapShakeAt=-1;
+    // P1-B 预输入上膛: the press of this slot the server holds in its pre-input queue (a gold run turning round the face).
+    LDHUD::FSlotPrime Prime;
+    // P1-B 拒收有声快闪: the two characters of the last refusal (LDHUD::RefusalFlashLabel), on a red capsule above the slot
+    // (LDHUD::FSlotFaceLayout::Refusal, outside the face) for LDHUD::RefusalFlashSeconds from RefusalFlashAt.
+    FString RefusalFlash;
+    double RefusalFlashAt=-1;
+    // The slot's light (LDHUD.cpp HudPaintSlotLight): when its cooldown began (a cast), when it came back and when the
+    // momentum bar last reached its cost again, in the bound skill's element ink (white without one).
+    double CastAt=-1;
+    double ReadyAt=-1;
+    double AffordAt=-1;
+    bool bShort=false;
+    FLinearColor FxInk=FLinearColor::White;
+};
+
+// P3-F 工坊动静缓存拆离: the card stats the build page (ULDWorkshop) is presented with. Everything static (level, attributes,
+// points, the scaling formula) passes through at once; the live current shield, which moves with every hit and decay, reaches
+// the page only while it is visible. While the pick page is closed (or veiled) the shield of its last refresh stays, so a
+// shield tick alone never changes the page's model key and never rebuilds the hidden batches' CraftPreview; on opening, the
+// page sees the live shield again whenever the shield moved since (ShownRevision behind LiveRevision) and refreshes once.
+struct FLDWorkshopStatsGate
+{
+    LDHUD::FCardStats Gate(const LDHUD::FCardStats& Live,bool bVisible)
+    {
+        if(!bSeen||Live.CurrentShieldP2!=LiveShield){LiveShield=Live.CurrentShieldP2;++LiveRevision;bSeen=true;}
+        if(bVisible||ShownRevision==0){ShownShield=LiveShield;ShownRevision=LiveRevision;}
+        LDHUD::FCardStats Out=Live;
+        Out.CurrentShieldP2=ShownShield;
+        return Out;
+    }
+    // Whether the shown shield lags the live one (a closed page that will refresh on opening).
+    bool IsStale() const { return ShownRevision!=LiveRevision; }
+    uint64 GetLiveRevision() const { return LiveRevision; }
+    uint64 GetShownRevision() const { return ShownRevision; }
+private:
+    TOptional<int64> LiveShield;
+    TOptional<int64> ShownShield;
+    uint64 LiveRevision=0;
+    uint64 ShownRevision=0;
+    bool bSeen=false;
 };
 
 UCLASS()
@@ -174,6 +228,9 @@ public:
     void ReportOwnStatusRects(TArray<FSlateRect> AbsoluteRects) const {OwnStatusHitRects=MoveTemp(AbsoluteRects);}
     // LDHUD::SelfIconsNotice: "状态同步中" in place of the marks while the own projection is missing; painted, never hit-tested.
     const FString& GetOwnStatusNotice() const {return OwnStatusNotice;}
+    const LDHUD::FTurfDefense& GetTurfDefense() const {return TurfDefense;}
+    // Phase 2F: the sonar's fading footprints, shared by the world labels and the minimap.
+    const LDHUD::FSonarEchoes& GetSonarEchoes() const {return SonarEchoes;}
     UPROPERTY() TObjectPtr<ULDMinimap> Minimap;
     // The normal main panels (VISION_AND_UI navigation) with DevTestPanel below. The HUD owns them; ULDUIRoot opens one at a
     // time. ChoicesPanel is the 构筑 panel: open, the build ring is open; it holds the offer, rest service and shop commands.
@@ -257,15 +314,20 @@ private:
         FLinearColor CreatureInk=FLinearColor::Gray;
         bool bHealth=false;
         float Health=0.f;
+        float Shield=0.f;
         FLinearColor HealthInk=FLinearColor::White;
         bool bMomentum=false;
         float Momentum=0.f;
     } TargetPaint;
     // The white damage trail behind the target's bar, kept for one target.
     mutable FLDHudTrail TargetTrail;
+    // When this target took the card, when its health last fell, and the health that was seen then.
+    double TargetAt=-1.,TargetHitAt=-1.;
+    float TargetSeenHealth=-1.f;
     FGuid TargetTrailHandle;
-    // The target's public statuses as icon squares (a wrap row, no text line): each tile, its picture, its fallback glyph
-    // and its stack count, grown on demand and collapsed when unused.
+    // P3-A compact card: only the target's key public states (LDHUD::KeyStatusChips: hard controls, 架招, 免控 / 站稳) as icon
+    // squares, the rest in one "+N" square (no status wall): each tile, its picture, its fallback glyph and its stack count,
+    // grown on demand and collapsed when unused.
     UPROPERTY() TObjectPtr<class UWrapBox> TargetStatusRow;
     UPROPERTY() TArray<TObjectPtr<UWidget>> TargetStatusTiles;
     UPROPERTY() TArray<TObjectPtr<UBorder>> TargetStatusRims;
@@ -292,6 +354,11 @@ private:
     // Each tile's main element badge (FActiveChip::Element) on its upper left corner.
     UPROPERTY() TArray<TObjectPtr<UBorder>> TargetActiveElements;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> TargetActiveElementGlyphs;
+    // P3-A (SC-06 public only): the contender's held milestone top tiers as gold pills ("★盾在人在"), at most a couple and a
+    // "+N" pill whose tooltip names the rest.
+    UPROPERTY() TObjectPtr<UHorizontalBox> TargetMilestoneRow;
+    UPROPERTY() TArray<TObjectPtr<UBorder>> TargetMilestonePills;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> TargetMilestoneNames;
     UPROPERTY() TObjectPtr<UBorder> PhaseBanner;
     // The top-centre stack (the banner and the rest actions); the full workshop moves it to the top-right corner.
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> TopCentreSlot;
@@ -332,7 +399,9 @@ private:
     void SubmitRestReady();
     void ShowRestAnswer(const FString& Text);
     // APP_SPEC §6: the field death's spawn choice, an owner intent the server decides (ALDPlayerController::SubmitSpawnChoice).
-    // The full death view lists the candidates (SpawnRows); the plate over the open build page names the one it returns at.
+    UPROPERTY() TObjectPtr<UWidget> SpawnChoicePanel;
+    UPROPERTY() TObjectPtr<UTextBlock> SpawnChoiceTitle;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> SpawnChoiceButtons;
     bool bSpawnChoiceInFlight=false;
     int32 HoveredSpawn=INDEX_NONE;
     void SubmitSpawnChoice(int32 Index);
@@ -342,9 +411,17 @@ private:
     // trigger; the rule is its tooltip.
     UPROPERTY() TObjectPtr<UWidget> DailyBadge;
     UPROPERTY() TObjectPtr<UTextBlock> DailyBadgeGlyph;
+    // The hotspot's imported icon (T_icon_dm_*, LDUIIcons::DailyIcon) before its name; collapsed while the texture is missing.
+    UPROPERTY() TObjectPtr<UImage> DailyBadgeIcon;
     UPROPERTY() TObjectPtr<UTextBlock> DailyBadgeClock;
     ELDDailyModifier ShownDailyBadge=ELDDailyModifier::None;
     FString ShownDailyBadgeTip;
+    // 终局狂潮 (SHOWDOWN.OvertimeDailyRemainingSec): the final's second hotspot as a second slab of the same make beside the
+    // first (icon, full name; the rule is its tooltip), shown while FLDDailyView::SecondaryActive rules.
+    UPROPERTY() TObjectPtr<UWidget> SecondaryDailyBadge;
+    UPROPERTY() TObjectPtr<UTextBlock> SecondaryDailyBadgeGlyph;
+    UPROPERTY() TObjectPtr<UImage> SecondaryDailyBadgeIcon;
+    ELDDailyModifier ShownSecondaryDailyBadge=ELDDailyModifier::None;
     // When the current closed vote's result (segment, modifier) was first shown centred, in real seconds (-1: not yet);
     // LDHUD::DailyResultPlace folds it into the badge after DailyResultCentreSec.
     double DailyResultSeenAtS=-1.;
@@ -359,9 +436,11 @@ private:
     UPROPERTY() TObjectPtr<USizeBox> DailyVoteWidth;
     UPROPERTY() TObjectPtr<UTextBlock> DailyVoteSegment;
     UPROPERTY() TObjectPtr<UTextBlock> DailyVoteClock;
-    UPROPERTY() TObjectPtr<class UWrapBox> DailyVoteRow;
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> DailyVoteCards;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyVoteGlyphs;
+    // Each card's hotspot icon (LDUIIcons::DailyIcon); its one-character glyph chip shows only while the texture is missing.
+    UPROPERTY() TArray<TObjectPtr<UImage>> DailyVoteIcons;
+    UPROPERTY() TArray<TObjectPtr<UWidget>> DailyVoteGlyphChips;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyVoteNames;
     UPROPERTY() TArray<TObjectPtr<UWidget>> DailyVoteKeys;
     UPROPERTY() TArray<TObjectPtr<URichTextBlock>> DailyVoteRules;
@@ -375,8 +454,10 @@ private:
     bool bDailyVoteKeys=false;
     // A ballot sent by key and not yet seen in the public vote (cleared by a refusal, the own ballot or the vote's end).
     bool bDailyBallotPending=false;
+    int32 PendingBallot=INDEX_NONE;
     // The build page over an open vote: "投票 0:17" beside the score clock.
     UPROPERTY() TObjectPtr<UWidget> DailyVoteChip;
+    UPROPERTY() TObjectPtr<ULDCommandButton> VoteBuildButton;
     UPROPERTY() TObjectPtr<UTextBlock> DailyVoteChipText;
     // This frame: the vote is open, it waits for the own ballot (the page does not open by itself), the band shows; and
     // the same of the last frame. The page opens once the ballot lands or the shown vote ends.
@@ -423,11 +504,22 @@ private:
     // Local world rings, never replicated: the final showdown's street closure and the mid-field objective's circle.
     // Turf Rush: one painted ring per delivery gate.
     TArray<TWeakObjectPtr<class ALDShowdownRingMarker>> GateRings;
-    TWeakObjectPtr<class ALDShowdownRingMarker> ObjectiveRing;
+    TArray<TWeakObjectPtr<class ALDShowdownRingMarker>> ObjectiveRings;
+    // Review1-B 加速带: one green ground ring of the pad radius per final pad (FLDShowdownView::BoostPadsCm).
+    TArray<TWeakObjectPtr<class ALDShowdownRingMarker>> BoostRings;
+    // Phase 2B 弹簧假人: the own sandbag's ring and the last push already told with its 叮.
+    TWeakObjectPtr<class ALDShowdownRingMarker> RestDummyRing;
+    uint32 RestDummyToldSerial=0;
+    void SyncRestDummyRing(const FLDPublicMatchView& Public,const FLDRestDummyView* Dummy);
     uint32 RingFailedMatch=0;
     uint32 RingFailedKey=0;
     void SyncGateRings(const FLDPublicMatchView& Public,bool bOwnMatch);
+    void SyncBoostRings(const FLDPublicMatchView& Public,bool bOwnMatch);
     void SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch);
+    // 3C camp props: the affixed, bounty and commission camps' street props, on this machine only.
+    TWeakObjectPtr<class ALDCampDecorMarker> CampDecor;
+    LDCampDecor::FAffixMemory CampAffixSeen;
+    void SyncCampDecor(class ALDPlayerController& PC,const FLDPublicMatchView& Public,bool bOwnMatch);
     // Keeps Ring built for (generation, key, centre) or destroys it; false when no ring can be shown.
     bool KeepRing(TWeakObjectPtr<class ALDShowdownRingMarker>& Ring,bool bShow,const FLDPublicMatchView& Public,uint32 Key,const FVector& Centre,const FLinearColor& Tint);
 private:
@@ -452,18 +544,42 @@ private:
     UPROPERTY() TObjectPtr<UBorder> EventFeedPanel;
     UPROPERTY() TObjectPtr<USizeBox> EventFeedSpot;
     LDHUD::FEventFeed EventFeed;
+    TArray<LDHUD::FEventLine> LiveAlerts;
     // The own roster name: a feed row naming the player writes it in orange.
     FString FeedSelfName;
+    // 事件播报: the public contest event callout under the top bar (LDHUD::FEventCallouts), its words with the compass word and
+    // metres from the own feet (LDHUD::CalloutText) and its kind, painted by PaintMoments; the painted box (absolute) keeps the
+    // world labels and edge marks off it (WorldLabelReservedAreas).
+    LDHUD::FEventCallouts EventCallouts;
+    FString CalloutWords;
+    LDHUD::EPublicEvent CalloutKind=LDHUD::EPublicEvent::None;
+    mutable FBox2D CalloutPainted=FBox2D(ForceInit);
+    mutable uint64 CalloutPaintedFrame=0;
     void PaintFeed(const LDUIPaint::FContext& P) const;
     // #328 §4.4: the hold-Tab tactical scoreboard (seat plate, crown, last-seen level, final spray bar, K/D/A, Q/W/E icons, final mod),
     // painted from ScoreBoard by PaintScoreboard.
     UPROPERTY() TObjectPtr<UBorder> ScorePanel;
+    UPROPERTY() TObjectPtr<UHorizontalBox> MatchLinks;
+    UPROPERTY() TObjectPtr<ULDCommandButton> ScoreToggle;
+    bool bBoardPinned=false;
     // The world shaded 40% under the open board (combat HUD review §7).
     UPROPERTY() TObjectPtr<UBorder> ScoreShade;
     // The final field: the 喷漆 and 徽章 columns have content and draw; before it they stay off.
     bool bScoreFinal=false;
     UPROPERTY() TObjectPtr<USizeBox> ScoreSpot;
     TArray<LDHUD::FTacticalScoreRow> ScoreBoard;
+    // When the board opened, and each row's shown place by seat, so a change of rank glides.
+    double ScoreOpenAt=-1.;
+    struct FScoreRowMotion
+    {
+        LDTween::FTrack Place;
+        int32 Rank=INDEX_NONE;
+        int32 Moved=0;
+        double MovedAt=-1.;
+        // Kills, deaths, assists and the final's emblems, each rolling over when it changed.
+        LDHudFx::FRollingText Figures[4];
+    };
+    mutable TMap<int32,FScoreRowMotion> ScoreRows;
     void PaintScoreboard(const LDUIPaint::FContext& P) const;
     TMap<FGuid,LDHUD::FTacticalSighting> ScoreSightings;
     uint32 ScoreSightingsMatch=0;
@@ -480,53 +596,30 @@ private:
     FString ShownCommissionTip;
     // The Host's 「关闭房间」 ends the room for everyone: the first press arms it until this real time, the second closes.
     double CloseRoomArmedUntil=-1.;
-    // APP_SPEC §6/§7 阵亡画面 (menus redesign 2026-12-12). With the build page open (it opens by itself on death) only a
-    // small plate in the page's centre gap (after/DeathBuild): the countdown, who knocked the player down and the B key
-    // with the spawn point it returns at. With the page closed the full view (after/Death): the world greyed and shaded,
-    // the killer line and the big countdown in the centre, then 谁打的 (the recap's largest sources) and 选复活点 (one row
-    // per candidate; a click or its number key picks it). Not choosing keeps the default; the countdown never waits.
     UPROPERTY() TObjectPtr<UBorder> DeathBanner;
-    UPROPERTY() TObjectPtr<UTextBlock> DeathPlateSeconds;
-    UPROPERTY() TObjectPtr<UTextBlock> DeathPlateCaption;
-    UPROPERTY() TObjectPtr<URichTextBlock> DeathPlateKiller;
-    UPROPERTY() TObjectPtr<UWidget> DeathPlateSpawn;
-    UPROPERTY() TObjectPtr<UWidget> DeathPlateKey;
-    UPROPERTY() TObjectPtr<URichTextBlock> DeathPlatePlace;
-    UPROPERTY() TObjectPtr<UWidget> DeathView;
-    UPROPERTY() TObjectPtr<UWidget> DeathViewCentre;
-    UPROPERTY() TObjectPtr<UCanvasPanelSlot> DeathViewCentreSlot;
-    UPROPERTY() TObjectPtr<URichTextBlock> DeathViewKiller;
-    UPROPERTY() TObjectPtr<UTextBlock> DeathViewSeconds;
-    UPROPERTY() TObjectPtr<UTextBlock> DeathViewCaption;
-    UPROPERTY() TObjectPtr<UWidget> DeathViewPanels;
-    UPROPERTY() TObjectPtr<UCanvasPanelSlot> DeathViewPanelsSlot;
-    UPROPERTY() TObjectPtr<UWidget> DeathSourcesPanel;
-    UPROPERTY() TArray<TObjectPtr<UWidget>> DeathSourceRows;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> DeathSourceLabels;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> DeathSourceAmounts;
-    LDHUD::FDeathSourcesView DeathSourcesShown;
-    // Shown when the recap has no source (its heading says so).
-    UPROPERTY() TObjectPtr<UTextBlock> DeathSourcesEmpty;
-    UPROPERTY() TObjectPtr<UWidget> SpawnPanel;
-    UPROPERTY() TObjectPtr<UTextBlock> SpawnPanelTitle;
-    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> SpawnRows;
-    UPROPERTY() TArray<TObjectPtr<UWidget>> SpawnRowKeys;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> SpawnRowNames;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> SpawnRowDistances;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> SpawnRowUnits;
-    // The lit row (the chosen or settled candidate, else the default first); INDEX_NONE without candidates.
-    int32 SpawnLit=INDEX_NONE;
-    // The full view shows: the number keys pick a spawn point.
+    UPROPERTY() TObjectPtr<UTextBlock> DeathTitle;
+    UPROPERTY() TObjectPtr<UTextBlock> DeathCauseText;
+    // The killer's seat plate before the cause (a contender's kill only).
+    UPROPERTY() TObjectPtr<UWidget> DeathKillerPlate;
+    int32 DeathKillerSeat=INDEX_NONE;
+    UPROPERTY() TObjectPtr<UTextBlock> DeathCountdown;
+    // The ring beside the countdown: the share of the wait still to run (<0: unknown, no sweep).
+    float DeathRingFraction=-1.f;
+    // The recap of the death shown: the tally heading, the 控制来源 block, the timeline and the attacker list.
+    UPROPERTY() TObjectPtr<UTextBlock> DeathRecapHeading;
+    UPROPERTY() TObjectPtr<UWidget> DeathRecapContainer;
+    UPROPERTY() TObjectPtr<ULDCommandButton> DeathWorkshopButton;
+    // The attacker list and the control sources (LDRecapChain), painted from DeathAttackersShown and DeathTimelineShown at a
+    // fixed readable size; each box takes the height of its rows at the current text scale (DeathAttackersH, DeathControlH).
+    UPROPERTY() TObjectPtr<USizeBox> DeathAttackersBox;
+    TArray<LDHUD::FDeathAttackerRow> DeathAttackersShown;
+    float DeathAttackersH=-1.f;
+    UPROPERTY() TObjectPtr<USizeBox> DeathControlBox;
+    float DeathControlH=-1.f;
+    // ST-03 (mock C1): the health-line timeline of the recap window, painted from DeathTimelineShown.
+    UPROPERTY() TObjectPtr<UWidget> DeathTimelineChart;
+    LDHUD::FDeathTimelineView DeathTimelineShown;
     bool bDeathViewShown=false;
-    // The greyed world: the view target's camera whose colour the full view took, and its settings to give back.
-    TWeakObjectPtr<class UCameraComponent> GreyCamera;
-    bool bGreyHadSaturation=false,bGreyHadGain=false;
-    FVector4 GreySaturation=FVector4(1,1,1,1),GreyGain=FVector4(1,1,1,1);
-    void SetWorldGrey(bool bGrey);
-    // The name lines' style sets (a grey sentence around a bold name) at RichStylesScale; rebuilt when the text scale changes.
-    UPROPERTY() TObjectPtr<UDataTable> DeathPlateKillerStyles;
-    UPROPERTY() TObjectPtr<UDataTable> DeathPlatePlaceStyles;
-    UPROPERTY() TObjectPtr<UDataTable> DeathViewKillerStyles;
     float RichStylesScale=0.f;
     void ApplyRichScale(float Scale);
     UPROPERTY() TObjectPtr<UBorder> MapColumn;
@@ -568,6 +661,19 @@ private:
         int32 Combo=0;
     } StripPaint;
     mutable FLDHudTrail StripTrail;
+    // The band's answers to the own facts (LDHudFx::FOwnWatch), and the figures and bars that roll to their values.
+    LDHudFx::FOwnWatch OwnFx;
+    LDHudFx::FFigure HealthFigure,MomentumCount,TargetFigure;
+    mutable LDMotion::FRoll HealthLead;
+    LDMotion::FRoll LevelRoll;
+    float LevelFraction=0.f;
+    // The level column steps back in a fight (0 calm .. 1 quiet); so does the build page's field chip.
+    UPROPERTY() TObjectPtr<UWidget> LevelColumn;
+    float QuietMix=0.f;
+    double FxTickAt=-1.;
+    void RollFigure(UTextBlock* Text,LDHudFx::FFigure& Figure,double Now);
+    // Every frame: the rolling figures, the band giving under a hit and sliding back at a respawn, the quiet corners.
+    void AnimateCombatFx(double Now,bool bReduced);
     void PaintStrip(const LDUIPaint::FContext& P) const;
     // On-air moments, painted over the whole screen and never hit-tested (local real time, from real own events only):
     // an own kill (LDWorldFeedback Kill) wipes a compact K.O. plate with the own and the victim's plates in under the score
@@ -580,11 +686,21 @@ private:
     bool bOwnLowHealth=false;
     FLinearColor OwnLowHealthInk=FLinearColor::Transparent;
     int32 KillMomentVictimSeat=INDEX_NONE;
+    // What else the plate says: which own kill in a row it is (×2 and up beside it) and what a final-field kill paid.
+    struct FKillShow
+    {
+        int32 Streak=1;
+        LDHudNext::FKillPay Pay;
+    };
+    FKillShow KillMomentShow;
+    LDHudNext::FKillStreak KillStreak;
     // The names under the K.O.'s two plates (the own name, the victim's).
     FString KillMomentKillerName,KillMomentVictimName;
     double LevelFlipAt=-1.;
     int32 LevelFlipLevel=0;
     int64 LevelFlipPoints=0;
+    // When the own body last gained experience: a K.O.'s points fly to the level bar only when they were paid.
+    double ExperienceAt=-1.;
     // Stage change (field <-> rest, the final field): the stage last seen, when its title card began, and this frame's
     // countdown figure, beat (1 as a second lands, falling to 0), closing wipe (0..1) and the title of the stage ahead.
     static constexpr double StageCardSeconds=1.1;
@@ -596,13 +712,156 @@ private:
     FDailyStrip StageHot;
     // The final's goal, centred at the top while the flag is open: the holder's seat (INDEX_NONE: nobody), the holder's
     // name, the flag's state line (the circle head) and its bar.
-    // The final field's top-centre bar (LDHUD::TurfBar), painted by PaintMoments.
+    // The final field's top-centre broadcast spine (LDHUD::TurfBar, P3-A: one 36 px line), painted by PaintMoments; the live
+    // hotspot's name and countdown to its next trigger at its right end (empty without one).
     LDHUD::FTurfBarView TurfBarView;
+    // The field's one goal on the same spine and ground arrow (RefreshFieldGuide): the nearest open contest point, else the
+    // nearest camp the own build beats. Shown only in a field segment with the field guide on.
+    LDHUD::FTurfBarView GuideBarView;
+    const LDHUD::FTurfBarView& SpineView() const {return TurfBarView.bShown?TurfBarView:GuideBarView;}
+    void RefreshFieldGuide(const class ALDPlayerController& PC,const struct FLDPublicMatchView& Public,bool bOwnMatch,bool bClock,int64 NowMs);
+    struct FFieldCamp
+    {
+        FName Id;
+        FVector AtCm=FVector::ZeroVector;
+        ELDDemoCampTier Tier=ELDDemoCampTier(0);
+    };
+    // The static camps of the loaded world and content, joined once per world revision.
+    TArray<FFieldCamp> FieldCamps;
+    FString FieldCampsKey;
+    FName FieldGoal;
+    uint32 FieldGoalMatch=0;
+    FLDCampThreatCache FieldThreat;
+    // The delivery's jump a kill gives (TURF.DeliverKillAdvanceSec).
+    LDHudNext::FDeliveryJump DeliveryJump;
+    FString DeliveryJumpText;
+    // The own spray or delivery bar eases to its value; crossing one of its floors flashes it.
+    mutable LDMotion::FRoll TurfRoll;
+    mutable float TurfSeen=-1.f;
+    mutable double TurfFloorAt=-1.;
+    mutable uint8 TurfGoalSeen=255;
+    // The painted box (this layer's units) of a widget of the HUD; invalid while it has none.
+    FBox2D BoxOn(const LDUIPaint::FContext& P,const UWidget* Of) const;
+    // The folded vote result on its way from the centre to the badge, and when it landed there.
+    mutable FBox2D DailyStripPaintedBox=FBox2D(ForceInit);
+    ELDDailyModifier DailyFlyModifier=ELDDailyModifier::None;
+    double DailyFlyAt=-1.,DailyLandAt=-1.;
+    bool bDailyStripShown=false;
+    static constexpr double DailyFlySeconds=.42;
+    // The vote: when the band was dealt, each card's count as last shown and when each voter's square landed on its card.
+    TArray<int32> DailyVoteSeen;
+    mutable TMap<int32,TPair<int32,double>> DailyVoterLanded;
+    // The rest's ready answer: when it was accepted.
+    double RestReadyAt=-1.;
+    // The death panel: when its timeline began to draw, the seconds last beaten, and the rule gliding to the chosen spawn.
+    double DeathTimelineAt=-1.;
+    int32 DeathBeat=INDEX_NONE;
+    int32 SpawnMark=INDEX_NONE;
+    bool bSpawnLocked=false;
+    double SpawnLockedAt=-1.;
+    mutable LDTween::FTrack SpawnRule;
+    void PaintSpawnRule(const LDUIPaint::FContext& P) const;
+    // Final respawns a threatened gate sealed (LDHUD::FSpawnChoiceView::SealedMask), and when the newest seal fell.
+    uint8 SpawnSealed=0;
+    double SpawnSealedAt=-1.;
+    // ---- ui-next-20 (LDHudNext, painted from LDHUDNext.cpp) ----
+    // Every sample: the own control, a windup the dash cancelled, and the heart.
+    void ObserveNext(class ALDPlayerController& PC);
+    void SetHeart(bool bBeats);
+    // Under the moments: the edges the hits came over, the incoming heavy casts and the own control's mark; over them: the
+    // refusal beside the pointer.
+    void PaintNext(const LDUIPaint::FContext& P,const FVector2D& Size,double Now) const;
+    void PaintOffscreenThreats(const LDUIPaint::FContext& P,const FVector2D& Size,double Now) const;
+    // A slot's face under its icon (the main element's colour) and what lies over the slot (the recipe's gold rim, the
+    // cancelled windup's flash, word and recast ring).
+    void PaintSlotFace(const LDUIPaint::FContext& P,int32 Index) const;
+    void PaintSlotOver(const LDUIPaint::FContext& P,int32 Index,const FBox2D& Capsule) const;
+    LDHudNext::FControlWatch ControlWatch;
+    FString ControlName;
+    LDHudNext::FDashCancelWatch DashCancel;
+    // When each off-screen caster's wedge came in.
+    mutable TMap<FGuid,double> IncomingSince;
+    // S5: the newest own hit receipt's mark round the pointer, and the span each blink window was first seen with.
+    int64 HitmarkSeenMs=0;
+    uint8 HitmarkFlags=0;
+    double HitmarkAt=-1.;
+    int64 BlinkSeenUntilMs=0,BlinkSpanMs=0;
+    LDHudNext::FPointerArcs PointerArcs;
+    // S6: the own dash leaving a heavy release's shape just before it lands, and the dash launch last taken.
+    LDHudNext::FPerfectDodgeWatch PerfectDodge;
+    double PerfectDodgeLaunchSeen=-1.;
+    void ObservePerfectDodge(const class ALDPlayerController& PC,double Now);
+    // S3: each recipe's first landed blow this match names it over the head once.
+    LDHudNext::FRecipeDebuts RecipeDebut;
+    void ObserveRecipeDebut(const class ALDPlayerController& PC,FName DefinitionId,double Now);
+    // S4: the newest own chain end of four steps or more, by the action bar.
+    LDHudNext::FChainBadge ChainBadge;
+    // A4: cards installed since the last sample fly from the offer into their slot (0..3 the action slots, 4 the body).
+    LDHudNext::FInstallWatch InstallWatch;
+    struct FSlotFlight { int32 Slot=INDEX_NONE; FVector2D FromAbs=FVector2D::ZeroVector; double At=-1.; bool bLanded=false; FLinearColor Ink=FLinearColor::White; };
+    TArray<FSlotFlight> SlotFlights;
+    double SlotLandedAt[5]={-1.,-1.,-1.,-1.,-1.};
+    UWidget* InstallSlotWidget(int32 SlotIndex) const;
+    void ObserveInstalls(const class ALDPlayerController& PC,double Now);
+    // A6: the newest stat tier that opened (its ELDMilestoneStat index) and when.
+    int32 TierRiseStat=INDEX_NONE;
+    double TierRiseAt=-1.;
+    // B2: the newest sonar pulse's place and when it came.
+    FVector SonarWaveFrom=FVector::ZeroVector;
+    double SonarWaveAt=-1.;
+    // A1: the own delivery's last second ticks rising; the last quarter-second beat ticked.
+    int32 DeliverUrgeBeat=-1;
+    int64 HeartBeatSeen=-1;
+    bool bHeartBeats=false;
+    // The return countdown's whole span as first seen, its seconds last beaten, and the votes' places with when each landed.
+    double RematchSpan=0.,RematchLeft=-1.;
+    int32 RematchBeat=INDEX_NONE;
+    int32 RematchRoom=0;
+    TArray<int32> RematchSeats;
+    mutable TMap<int32,double> RematchLanded;
+    // 首局引导: the control the shown hint is about; a white frame beats round it, no word added.
+    enum class EGuideFocus : uint8 { None, Build, Spawn, Turf };
+    EGuideFocus GuideFocus=EGuideFocus::None;
+    double GuideFocusAt=-1.;
+    void FocusGuide(EGuideFocus On);
+    // The lane's rows move between refreshes: each row's fade, rise and the glide to the place a new line pushed it to.
+    void AnimateLane(double UiNow);
+    // Wide screens: what hangs on the left and right edges keeps to the middle 16:9 (LDHUD.cpp HudSafeInset).
+    float SafeInset=0.f;
+    void ApplySafeInset();
+    UPROPERTY() TArray<TObjectPtr<UCanvasPanelSlot>> SideSlots;
+    TArray<float> SideRest;
+    FString SpineHotClock;
+    FString ChannelClock;
+    uint64 ReadingEmblem=0;
+    // Phase 2F: the sonar's footprints, and the own carry's overheat as last told (the notice on each change).
+    LDHUD::FSonarEchoes SonarEchoes;
+    uint32 SonarMatch=0;
+    bool bToldOwnOverheat=false;
+    LDHUD::FTurfDefense TurfDefense;
     // 盾在人在 on the own spray or delivery bar of the top-centre turf bar.
     LDHUD::EChannelShield TurfChannelShield=LDHUD::EChannelShield::None;
     // The match and field segment whose hotspot was announced (DailyReveal), and the own turf spray's playing loop.
     uint64 DailyToldKey=0;
     TWeakObjectPtr<class UAudioComponent> SprayLoop;
+    // P1-C 圈界预警 (own body only): the delivery circle the own carrier stands in (the ground line from his feet to its
+    // centre, the edge arc facing him), its frames (the snap), the snapped line's last ends and when it snapped (<0 none),
+    // and the TurfSprayLoop take raised in pitch while he is within the warning of its edge.
+    LDHUD::FRimTether RimView;
+    LDHUD::FRimTetherWatch RimWatch;
+    FVector RimSnapFeet=FVector::ZeroVector,RimSnapCentre=FVector::ZeroVector;
+    double RimSnapAt=-1.;
+    // P1-B legal ground: the own ground-cast preview's last landings (LDHUD::PreviewGroundLanding), each kept while its foot,
+    // its aim and its reach hold within a couple of centimetres: the aim rings', an unpinned or pinned wall line's, and the
+    // quick tap's mark.
+    struct FLandingMemo
+    {
+        FVector Foot=FVector::ZeroVector,Aim=FVector::ZeroVector,At=FVector::ZeroVector;
+        double ReachCm=-1.;
+    };
+    mutable FLandingMemo AimLanding,LineLanding,TapLanding;
+    FVector LegalLandingOf(FLandingMemo& Memo,const class ALDCharacter& Self,const FVector& Foot,const FVector& Aim,double ReachCm) const;
+    TWeakObjectPtr<class UAudioComponent> RimLoop;
     float StageBeat=0.f,StagePreCover=0.f;
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).
     int32 StageWipeBeat=0;
@@ -624,6 +883,8 @@ public:
     }
     // When the last own-kill moment began (local seconds), <0 before the first.
     double MomentKillAt() const {return KillMomentAt;}
+    // The own windup and its break by the dash, for the cast bar under the own overhead bars (ULDWorldLabels).
+    const LDHudNext::FDashCancelWatch& OwnWindup() const {return DashCancel;}
     // The own health is low right now (the world layer turns the own overhead bar to the same ink).
     bool IsOwnHealthLow() const {return bOwnLowHealth;}
     // When the last stage title card began (local seconds), <0 before the first; whether a stage countdown shows now.
@@ -657,6 +918,11 @@ private:
     // Each painted icon's absolute box and its BarStatusItems index (hover).
     mutable TArray<TPair<FSlateRect,int32>> BarStatusHits;
     void PaintBarStatus(const LDUIPaint::FContext& P) const;
+    // Each status icon's own motion by its key: it lands, knocks when its stacks rise, blinks at the end and shrinks away.
+    mutable TMap<FName,LDHudFx::FStatusTile> BarStatusMotion;
+    // The authority instant and the local second the row was last read at: its last two seconds run on between refreshes.
+    int64 BarStatusAsOfMs=0;
+    double BarStatusAsOf=0.;
     UPROPERTY() TObjectPtr<UTextBlock> HealthText;
     UPROPERTY() TObjectPtr<UTextBlock> HealthMaxText;
     UPROPERTY() TObjectPtr<UTextBlock> MomentumText;
@@ -666,6 +932,11 @@ private:
     // The seat block's box: the storage's body column follows it.
     UPROPERTY() TObjectPtr<USizeBox> BodySlot;
     UPROPERTY() TArray<FLDHUDActionSlot> ActionSlots;
+    friend class FLDCombatRefusalFeedbackTest;
+    friend class FLDCombatPrimeAndRefusalFlashTest;
+    friend class FLDHUDSlotRefusalShakeTest;
+    void ShowSkillRefusal(const FLDCombatActionReceipt& Receipt,int32 Index,const FString& Key,
+        TConstArrayView<FLDCombatStatusView> Statuses,double Now);
     // The hovered slot's full description (#328 §3 live skill tooltip + Alt/C expandable formula breakdown).
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> ActionDetailSlot;
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailName;
@@ -679,6 +950,9 @@ private:
     FSlateFontInfo FormulaFont;
     void BuildFormulaStyles(float TextScale);
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailFooter;
+    // P1-E: the amber 折算 chip over the popup's top right (FLiveSkillTooltip::FoldCorner); collapsed when nothing folds.
+    UPROPERTY() TObjectPtr<UBorder> ActionDetailFoldChip;
+    UPROPERTY() TObjectPtr<UTextBlock> ActionDetailFold;
     // The explanation's placed box (HUD local), invalid while none shows: the personal lane yields above it.
     FBox2D ExplainBox=FBox2D(ForceInit);
     // The TurfBar as last painted (absolute), so world labels keep off it; cleared whenever the bar is not shown.
@@ -687,8 +961,6 @@ private:
     // fades over RangeRingFade from when that last changed (local real time).
     mutable bool bRangeRingNear=false;
     mutable double RangeRingChangedAt=-1.;
-    // The hold-Tab board waiting for the C ring's release (LDHUD::EScoreboardHold::ReleaseRing): its one-line hint.
-    UPROPERTY() TObjectPtr<UWidget> ScoreWaitHint;
     UPROPERTY() TMap<FName,TObjectPtr<ULDCommandButton>> Commands;
     // The bottom-right key plate (测试 in a DEV test room); the stat rows and the batches' count are the build page's field chip.
     UPROPERTY() TObjectPtr<UBorder> PromptFrame;
@@ -698,7 +970,7 @@ private:
     // line already shown counts up (×N) and moves to the newest row instead of taking a new one. Each
     // row is a lead block (the tone's ink, or a first-match hint's key cap) and one line on an ink slab (local real time).
     // Layer ① is PaintMoments (stage title card, own K.O., the winner moment), layer ③ the event feed.
-    enum class ENoticeTone : uint8 { Info, Gain, Milestone, Reject, Guide, Card };
+    enum class ENoticeTone : uint8 { Info, Gain, Milestone, Reject, Guide, Card, Stage };
     // A build card trigger: at most this many rows of the lane, so triggers never push other lines out.
     static constexpr int32 PersonalLaneCardRows=2;
     // The newest card trigger receipt already told (LDHUD::FreshCardTriggers), for the match generation that numbered it.
@@ -713,6 +985,11 @@ private:
         // When it entered the lane (its rise) and when it was last told (its time runs from there).
         double BornAt=0.;
         double At=0.;
+        // Its place from the lane's foot as last shown, the glide from the old one (rows, +down) and when a repeat knocked it.
+        int32 Place=INDEX_NONE;
+        float From=0.f;
+        double MovedAt=-1.;
+        int32 Knocked=1;
     };
     static constexpr int32 PersonalLaneRows=4;
     TArray<FPersonalNotice> PersonalNotices;
@@ -741,13 +1018,17 @@ private:
     void PresentPersonalLane(double UiNow,bool bShown);
     // 首局引导 (LDFirstMatchGuide): each hint once per match while the guide is active; the Results phase seen once per match.
     uint32 GuideMatch=0;
-    bool bGuideRestTold=false;
-    bool bGuidePointsTold=false;
+    // P3-D 首局三幕: the acts told this match (LDFirstMatchGuide::NextAct's mask).
+    uint8 GuideActsTold=0;
+    bool bGuideDeathTold=false;
+    FString DeathGuide;
+    LDHUD::FStageHints StageHints;
     uint32 GuideFinishedMatch=0;
     // Layer ①: own K.O.s waiting for the centre (a stage title card or an earlier K.O. holds it), by victim seat.
     TArray<int32> PendingKillSeats;
     // The victims' roster names, alongside PendingKillSeats.
     TArray<FString> PendingKillNames;
+    TArray<FKillShow> PendingKillShows;
     // FL-10: the own kills seen in the current field segment (key: match << 8 | segment).
     uint64 OwnKillSegmentKey=0;
     int64 OwnKillsInSegment=0;
@@ -759,7 +1040,6 @@ private:
     uint32 SeenArmedCancel=0;
     uint32 SeenNoTarget=0;
     // Set when a field death begins; spent when the build page opens by itself for a waiting card batch.
-    bool bDeathAutoOpenArmed=false;
     UPROPERTY() TArray<TObjectPtr<UBorder>> HitPanels;
     // The controller's intent feedback already handed to the personal lane.
     FString SeenIntent;
@@ -804,12 +1084,29 @@ private:
     // return countdown); whether the result still moves with time (the winner moment, the countdown).
     UPROPERTY() TObjectPtr<ULDCommandButton> RematchButton;
     UPROPERTY() TObjectPtr<UTextBlock> RematchLine;
+    // One plate per present human: a vote lights its seat, the rest stay blank.
+    UPROPERTY() TObjectPtr<USizeBox> RematchPlates;
+    // The results table's shape while its rows are still on their way.
+    UPROPERTY() TObjectPtr<UWidget> ResultSyncPage;
+    // P4-B 等我十秒: shown beside 再来一局 while the automatic return counts down, for a present human who has not voted
+    // and has not asked yet.
+    UPROPERTY() TObjectPtr<ULDCommandButton> RematchWaitButton;
+    // P4-B: the top-right session notice under the match links: the non-blocking reconnect countdown once the Host has been
+    // silent for LDMatchLifecycle::SignalHintAfterSeconds (the engine's own timeouts unchanged), and a bench spectator's line.
+    UPROPERTY() TObjectPtr<UBorder> SessionNoticePanel;
+    UPROPERTY() TObjectPtr<UTextBlock> SessionNoticeText;
+    bool bSignalHintLogged=false;
+    void RefreshSessionNotice(const class ALDPlayerController& PC);
+    // P4-B 重连中 over every presented contender parked for reconnect (LDObservation::Reconnecting).
+    void PaintReconnectTags(const FGeometry& Geometry,FSlateWindowElementList& Elements,int32 Layer) const;
     bool bResultTicking=false;
     // The local winner moment was showing at the last refresh: the page fades in from its end.
     bool bMomentShown=false;
     float AppliedScale=0;
     // The last known owner level and stats for the growth panel's card numbers (#147).
     LDHUD::FCardStats ChoiceStats;
+    // P3-F: the build page's view of ChoiceStats (the live shield only while the page shows).
+    FLDWorkshopStatsGate WorkshopStatsGate;
     // Approved public definitions used only for display labels; loaded once per widget.
     TSharedPtr<const FLDDemoContentSnapshot> DisplayContent;
     bool bDisplayContentTried=false;

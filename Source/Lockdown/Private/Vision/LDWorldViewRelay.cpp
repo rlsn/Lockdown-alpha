@@ -22,11 +22,14 @@
 #include "Character/LDBodyPuppet.h"
 #include "Character/LDFlightTrailComponent.h"
 #include "Vision/LDTetherRope.h"
+#include "Vision/LDThrownProps.h"
 #include "Character/LDCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDGameState.h"
+#include "World/LDCaptureMarker.h"
+#include "UObject/UObjectIterator.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Framework/LDDemoEntry.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -94,6 +97,15 @@ bool IsObservedArea(ELDObservedProjectileLook Look)
         || Look==ELDObservedProjectileLook::ShardBurst || Look==ELDObservedProjectileLook::CreationBurst;
 }
 
+// A zone a skill leaves on the ground (LDCombatObservation's zones and a hit's release areas), apart from a creation's burst.
+bool IsObservedZone(ELDObservedProjectileLook Look)
+{
+    return Look==ELDObservedProjectileLook::AreaPlain || Look==ELDObservedProjectileLook::AreaMagic
+        || Look==ELDObservedProjectileLook::AreaFire || Look==ELDObservedProjectileLook::AreaWater
+        || Look==ELDObservedProjectileLook::AreaElectric || Look==ELDObservedProjectileLook::AreaChill
+        || Look==ELDObservedProjectileLook::AreaRot;
+}
+
 bool UsesSlateIndicator(ELDObservedProjectileLook Look)
 {
     using ELook = ELDObservedProjectileLook;
@@ -147,7 +159,11 @@ bool FLDObservedCatalog::Build(const FLDDemoContentSnapshot& Content, FString& E
         return false;
     }
     MaxLevel = uint8(Definitions.Progression.MaxLevel);
-    for (const FLDDemoMonsterDefinition& Monster : Definitions.Monsters) { Creatures.Add(Monster.NativeId); }
+    for (const FLDDemoMonsterDefinition& Monster : Definitions.Monsters)
+    {
+        Creatures.Add(Monster.NativeId);
+        if (Monster.Tier == ELDDemoCampTier::Boss) { BossCreatures.Add(Monster.NativeId); }
+    }
     for (const FLDDemoAbilityDefinition& Ability : Definitions.Abilities) { Abilities.Add(Ability.NativeId); }
     Error.Reset();
     return true;
@@ -459,6 +475,11 @@ double LDObservedPresentation::TrackTimeout(double Applied, double Target, doubl
     return Target >= Applied ? Target : FMath::Max(Target, Applied - FMath::Max(0.0, DeltaSeconds) * TimeoutShrinkPerSecond);
 }
 
+bool LDObservedPresentation::LeavesSilhouette(ELDObservedClearReason Reason)
+{
+    return Reason == ELDObservedClearReason::Conceal || Reason == ELDObservedClearReason::FullSetRemoved;
+}
+
 bool LDPropFade::Occludes(const FBox& Bounds, const FVector& Camera, const FVector& Target)
 {
     if (!Bounds.IsValid) { return false; }
@@ -516,6 +537,12 @@ ALDObservedEntityProxy::ALDObservedEntityProxy()
     RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
     Body = CreateDefaultSubobject<ULDHumanoidVisualComponent>(TEXT("ObservedBody"));
     Body->SetupAttachment(RootComponent);
+    RestDummy = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ObservedRestDummy"));
+    RestDummy->SetupAttachment(RootComponent);
+    RestDummy->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    RestDummy->SetGenerateOverlapEvents(false);
+    RestDummy->SetCanEverAffectNavigation(false);
+    RestDummy->SetVisibility(false);
     Blocker = CreateDefaultSubobject<UCapsuleComponent>(TEXT("BodyBlocker"));
     Blocker->SetupAttachment(RootComponent);
     Blocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -553,6 +580,7 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
         Points.Reset();
         Facts.Reset();
         ShownAt = -1;
+        ShownVelocity = FVector::ZeroVector;
         Body->SetLevel(0);
         SetActorLocationAndRotation(Point.Location, FRotator(0, Point.Yaw, 0));
         bPlaced = true;
@@ -589,12 +617,16 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
     Body->SetCampBody(bCamp);
     // Contenders wear their stable roster-slot tint; camp NPCs have their own look and never a contender colour.
     const uint16 NextLook = bCamp ? uint16(0x100 | Unit.CreatureId) : uint16(Unit.Presentation);
-    if (Look != NextLook)
+    const bool bNewLook = Look != NextLook;
+    if (bNewLook)
     {
         Look = NextLook;
         if (bCamp) { Body->ApplyMonsterLook(Unit.CreatureId, Unit.LookVariant); }
         else { Body->ApplyPalette(Unit.Presentation); }
     }
+    // A new look rebuilds the body's parts, which the stand-in hides again.
+    const bool bDummy = bCamp && Unit.bRestDummy;
+    if (bNewLook || bDummy != bRestDummy) { ShowRestDummy(bDummy); }
     if (!bCamp) { Body->SetGrowPct((Unit.AuthorizedFieldMask & LDObservation::Level) ? Unit.GrowPct : 0); }
     // Body height comes from the art catalog's mesh transform (Combat's visual); the proxy never rescales it.
 }
@@ -618,6 +650,8 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
         Body->SetCast(Reached.Cue == ELDObservedActionCue::Cast ? Reached.ActionCast : FLDObservedCastView());
         Body->SetComboStep(Reached.Cue == ELDObservedActionCue::Attack ? Reached.ActionComboStep : 0);
         Body->SetCommitTell((Reached.CueFlags & LDObservation::CommitWindup) != 0);
+        Body->SetCardAuras(Reached.CueFlags);
+        Body->SetControlImmune(LDObservation::HoldsControlImmunity(Reached.CueFlags));
         if (Reached.RecentReactionAgePlusOneMs)
         {
             const double ReactionAge = double(Reached.RecentReactionAgePlusOneMs - 1) / 1000.0;
@@ -637,9 +671,11 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
                 Points[Pose.Reached].At - EventAge);
         }
         if (Reached.RecentHitAgePlusOneMs)
-        { Body->SetHitReaction(LDObservedPresentation::HitAgeSeconds(Reached.RecentHitAgePlusOneMs,
-            AtServerSec-Points[Pose.Reached].At), Reached.HitLook, Reached.HitFlags, Reached.RecentHitId,
-            FMath::RoundToInt64(Points[Pose.Reached].At * 1000.0) - (Reached.RecentHitAgePlusOneMs - 1)); }
+        {
+            const float HitAge = LDObservedPresentation::HitAgeSeconds(Reached.RecentHitAgePlusOneMs, AtServerSec-Points[Pose.Reached].At);
+            if (Body->SetHitReaction(HitAge, Reached.HitLook, Reached.HitFlags, Reached.RecentHitId,
+                FMath::RoundToInt64(Points[Pose.Reached].At * 1000.0) - (Reached.RecentHitAgePlusOneMs - 1))) { NoteRestDummyHit(HitAge); }
+        }
         ShownAt = Points[Pose.Reached].At;
     }
     // One point before the reached one stays: SampleBody's velocity at the reached point reads the segment into it.
@@ -648,15 +684,82 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
         Points.RemoveAt(0, Pose.Reached - 1);
         Facts.RemoveAt(0, Pose.Reached - 1);
     }
-    Body->Animate(Pose.Velocity.GetClampedToMaxSize(1000.0), Delta);
+    ShownVelocity = Pose.Velocity.GetClampedToMaxSize(1000.0);
+    Body->Animate(ShownVelocity, Delta);
+    PresentRestDummy();
+}
+
+namespace LDRestDummyDetail
+{
+    constexpr const TCHAR* PropId = TEXT("p5a_rest_dummy");
+    // A hit rocks the dummy on its base: RockDegrees at first, ringing at RockHz and dying away within RockSeconds.
+    constexpr double RockDegrees = 6., RockHz = 3.5, RockSeconds = .6;
+    float RockPitch(double AgeSeconds)
+    {
+        if (!(AgeSeconds >= 0.) || AgeSeconds >= RockSeconds) { return 0.f; }
+        const double Fade = 1. - AgeSeconds / RockSeconds;
+        return float(RockDegrees * Fade * Fade * FMath::Sin(2. * UE_DOUBLE_PI * RockHz * AgeSeconds));
+    }
+}
+
+void ALDObservedEntityProxy::ShowRestDummy(bool bDummy)
+{
+    bRestDummy = bDummy;
+    RestDummyHitAt = -1.;
+    const FLDArtResolved* Art = bDummy ? ULDArtSubsystem::Get(this) : nullptr;
+    const FLDArtProp* Prop = Art ? Art->FindProp(LDRestDummyDetail::PropId) : nullptr;
+    if (bDummy && (!Prop || !Prop->Mesh))
+    {
+        static bool bLogged = false;
+        if (!bLogged)
+        {
+            bLogged = true;
+            UE_LOG(LogLDContent, Display, TEXT("LD_REST_DUMMY_PROP_MISSING %s is not in the art catalog; rest dummies keep their camp body."),
+                LDRestDummyDetail::PropId);
+        }
+    }
+    if (!Prop || !Prop->Mesh)
+    {
+        Body->SetStandIn(nullptr);
+        RestDummy->SetVisibility(false);
+        RestDummy->SetStaticMesh(nullptr);
+        return;
+    }
+    RestDummy->SetStaticMesh(Prop->Mesh);
+    RestDummy->EmptyOverrideMaterials();
+    RestDummy->SetRelativeRotation(FRotator::ZeroRotator);
+    RestDummy->SetVisibility(true);
+    Body->SetStandIn(RestDummy);
+}
+
+void ALDObservedEntityProxy::NoteRestDummyHit(float AgeSeconds)
+{
+    if (const UWorld* World = GetWorld(); World && Body->HasStandIn()) { RestDummyHitAt = World->GetTimeSeconds() - AgeSeconds; }
+}
+
+void ALDObservedEntityProxy::PresentRestDummy()
+{
+    const UWorld* World = GetWorld();
+    if (RestDummyHitAt < 0. || !World || !Body->HasStandIn()) { return; }
+    const double Age = World->GetTimeSeconds() - RestDummyHitAt;
+    if (Age >= LDRestDummyDetail::RockSeconds) { RestDummyHitAt = -1.; }
+    RestDummy->SetRelativeRotation(FRotator(LDRestDummyDetail::RockPitch(Age), 0.f, 0.f));
 }
 
 void ALDObservedEntityProxy::PlayDeathFall() const
 {
+    // A rest dummy's falling copy would be its hidden camp body; the dummy just goes.
+    if (IsValid(Body) && Body->HasStandIn()) { return; }
     if (IsValid(Body) && Body->PaletteSlot() == MAX_uint8 && !ALDBodyPuppet::SpawnFall(*Body))
     {
         UE_LOG(LogLDWorld, Warning, TEXT("LD_OBSERVATION_DEATH_FALL_UNAVAILABLE The observed death is shown without a falling body."));
     }
+}
+
+void ALDObservedEntityProxy::LeaveSilhouette() const
+{
+    // The fog silhouette is the body's pose; a rest dummy's would be its hidden camp body.
+    if (bPlaced && IsValid(Body) && !IsHidden() && !Body->HasStandIn()) { Body->LeaveFogSilhouette(ShownVelocity); }
 }
 
 bool ALDObservedEntityProxy::PresentImmediateHit(float AgeSeconds, ELDObservedHitLook HitLook, uint8 HitFlags,
@@ -664,7 +767,7 @@ bool ALDObservedEntityProxy::PresentImmediateHit(float AgeSeconds, ELDObservedHi
 {
     if (bPlaced && IsValid(Body) && !IsHidden())
     {
-        Body->SetHitReaction(AgeSeconds, HitLook, HitFlags, HitId, HitAtMs);
+        if (Body->SetHitReaction(AgeSeconds, HitLook, HitFlags, HitId, HitAtMs)) { NoteRestDummyHit(AgeSeconds); }
         return true;
     }
     return false;
@@ -693,6 +796,82 @@ ALDObservedGroundProxy::ALDObservedGroundProxy()
     Rim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Rim->SetCanEverAffectNavigation(false);
     Rim->SetCastShadow(false);
+    Skirt = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("GroundSkirt"));
+    Skirt->SetupAttachment(RootComponent);
+    Skirt->SetStaticMesh(Box.Object);
+    Skirt->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Skirt->SetCanEverAffectNavigation(false);
+    Skirt->SetCastShadow(false);
+}
+
+namespace LDGroundProxyDetail
+{
+    // The local body's roster seat (its palette slot), MAX_uint8 without one.
+    uint8 LocalSeat(const UWorld* World)
+    {
+        for (TObjectIterator<ULDHumanoidVisualComponent> It; It && World; ++It)
+        {
+            if (It->GetWorld() == World && It->IsOwnBody()) { return It->PaletteSlot(); }
+        }
+        return MAX_uint8;
+    }
+}
+
+int32 ALDObservedGroundProxy::SkirtShown() const
+{
+    return Skirt ? Skirt->GetInstanceCount() : 0;
+}
+
+void ALDObservedGroundProxy::LaySkirt()
+{
+    // P3-C (FFA): another contender's field wears the danger-red skirt just outside its rim; the own one does not.
+    Skirt->ClearInstances();
+    if (!bShown || RimPoints.Num() < 2 || !LDGroundRing::IsEnemyField(Shown.OwnerSeat, LDGroundProxyDetail::LocalSeat(GetWorld()))) { return; }
+    if (!SkirtTint)
+    {
+        UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Lockdown/Generated/Materials/M_Character.M_Character"));
+        if (!Material) { return; }
+        SkirtTint = UMaterialInstanceDynamic::Create(Material, this);
+        SkirtTint->SetVectorParameterValue(TEXT("Tint"), LDGroundRing::SkirtRed());
+        Skirt->SetMaterial(0, SkirtTint);
+    }
+    TArray<FVector> Line;
+    LDGroundRing::SkirtOutline(RimPoints, Line);
+    for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+    {
+        Skirt->AddInstance(LDGroundRing::StrokeTransform(Line[Index], Line[Index + 1], LDGroundRing::SkirtWidthCm, 2., 2.));
+    }
+}
+
+void ALDObservedGroundProxy::ShowRimFlames()
+{
+    ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
+    const bool bFire = bShown && Shown.Kind == uint8(ELDGroundStateKind::Fire) && RimPoints.Num() >= 2;
+    double RimCm = 0.;
+    for (int32 Index = 0; bFire && Index + 1 < RimPoints.Num(); ++Index) { RimCm += FVector::Dist2D(RimPoints[Index], RimPoints[Index + 1]); }
+    const int32 Count = Impacts && bFire ? LDImpactFx::FireRimFlames(float(RimCm), Impacts->LocalEffectScale()) : 0;
+    for (int32 Index = Count; Index < RimFlames.Num(); ++Index)
+    {
+        if (IsValid(RimFlames[Index])) { RimFlames[Index]->DestroyComponent(); }
+    }
+    RimFlames.SetNum(Count);
+    // Evenly round the rim: the point a (Index + 1/2) / Count share of its length along the outline.
+    for (int32 Index = 0; Index < Count; ++Index)
+    {
+        double Left = RimCm * (double(Index) + .5) / double(Count);
+        FVector Local = RimPoints[0];
+        for (int32 Step = 0; Step + 1 < RimPoints.Num(); ++Step)
+        {
+            const double Span = FVector::Dist2D(RimPoints[Step], RimPoints[Step + 1]);
+            if (Left <= Span || Step + 2 == RimPoints.Num())
+            {
+                Local = FMath::Lerp(RimPoints[Step], RimPoints[Step + 1], Span > 0. ? FMath::Clamp(Left / Span, 0., 1.) : 0.);
+                break;
+            }
+            Left -= Span;
+        }
+        RimFlames[Index] = Impacts->ShowFireRim(*RootComponent, RimFlames[Index], GetActorTransform().TransformPosition(Local));
+    }
 }
 
 void ALDObservedGroundProxy::Outline(const FLDObservedGroundState& Ground, TArray<FVector>& Out)
@@ -763,7 +942,11 @@ void ALDObservedGroundProxy::Apply(const FLDObservedGroundState& Ground, double 
     }
     Shown = Ground;
     bShown = true;
-    if (bShape) { ShowParticles(); }
+    if (bShape)
+    {
+        ShowParticles();
+        LaySkirt();
+    }
     // Its sound: one quiet loop at its centre while it is shown (AUDIO_AND_FEEL).
     if (ULDAudioSubsystem* Audio = bNewKind && GetGameInstance() ? GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr)
     { Audio->StartGroundLoop(*this, Ground.Kind, GetActorLocation()); }
@@ -785,6 +968,7 @@ void ALDObservedGroundProxy::ShowParticles()
     ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
     if (!Impacts || !bShown) { return; }
     ParticleScale = Impacts->LocalEffectScale();
+    ShowRimFlames();
     // A kind with its own designed effect (ULDImpactFxSubsystem::ShowGround, laid in Present) has no kit particles.
     if (ULDImpactFxSubsystem::GroundSystem(Shown.Kind) != LDSliceVfx::ESystem::Count)
     {
@@ -832,8 +1016,11 @@ void ALDObservedGroundProxy::Park(bool bFinishGround)
     if (ULDAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr) { Audio->StopGroundLoop(*this); }
     if (ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr) { Impacts->ClearForActor(*this); }
     if (IsValid(Particles)) { Particles->DeactivateImmediate(); }
+    for (UNiagaraComponent* Flame : RimFlames) { if (IsValid(Flame)) { Flame->DestroyComponent(); } }
+    RimFlames.Reset();
     SetActorHiddenInGame(true);
     Rim->ClearInstances();
+    Skirt->ClearInstances();
     RimPoints.Reset();
     ShownOutline = -1;
     bShown = false;
@@ -888,6 +1075,27 @@ void ALDObservedGroundProxy::Present(double AtServerSec)
     for (int32 Index = 0; Index < Keep; ++Index) { Rim->AddInstance(SegmentTransform(RimPoints[Index], RimPoints[Index + 1], 5.)); }
 }
 
+namespace LDThrownPropDetail
+{
+    // The catalog's thrown prop for a flight (LDThrownProps::PropOf); null without one, which is logged once per prop and
+    // keeps the flight's plain look.
+    const FLDArtProp* Find(const UObject& Context, ELDObservedProjectileLook Look, uint8 Elements)
+    {
+        const TCHAR* Id = LDThrownProps::PropOf(Look, Elements);
+        if (!Id) { return nullptr; }
+        const FLDArtResolved* Art = ULDArtSubsystem::Get(&Context);
+        const FLDArtProp* Prop = Art ? Art->FindProp(Id) : nullptr;
+        if (Prop && Prop->Mesh) { return Prop; }
+        static TSet<FString> Logged;
+        if (!Logged.Contains(Id))
+        {
+            Logged.Add(Id);
+            UE_LOG(LogLDContent, Display, TEXT("LD_THROWN_PROP_MISSING %s is not in the art catalog; its flights keep their plain look."), Id);
+        }
+        return nullptr;
+    }
+}
+
 ALDObservedProjectileProxy::ALDObservedProjectileProxy()
 {
     bReplicates = false;
@@ -923,6 +1131,15 @@ ALDObservedProjectileProxy::ALDObservedProjectileProxy()
     Shape->SetStaticMesh(Box.Object);
     Shape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Shape->SetCanEverAffectNavigation(false);
+    for (TObjectPtr<UInstancedStaticMeshComponent>* Part : {&Skirt, &Fence})
+    {
+        *Part = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Part == &Skirt ? TEXT("ObservedSkirt") : TEXT("ObservedFence"));
+        (*Part)->SetupAttachment(RootComponent);
+        (*Part)->SetStaticMesh(Box.Object);
+        (*Part)->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        (*Part)->SetCanEverAffectNavigation(false);
+        (*Part)->SetCastShadow(false);
+    }
 }
 
 void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effect)
@@ -936,6 +1153,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     const FLinearColor Color=Effect.bOwn ? FMath::Lerp(ObservedEffectColor(Effect.Look),FLinearColor(.08f,.85f,.6f),.5f)
         : ObservedEffectColor(Effect.Look);
     if (ShownLook==ELook::SkillProjectile && !bSkillFlight) { Trail->Restart(bFlight); }
+    if (!bSkillFlight) { ClearFlightWake(); }
     ShownLook=Effect.Look;
     ShownRadius=Effect.RadiusCm; ShownInnerRadius=Effect.InnerRadiusCm; ShownAngle=Effect.AngleDegrees;
     ShownLength=Effect.LengthCm;bShownOwn=Effect.bOwn;ShownElements=Effect.Elements;
@@ -946,6 +1164,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         Chalk->SetVisibility(false);
         Accent->SetVisibility(false);
         Shape->ClearInstances();
+        Skirt->ClearInstances();
         Trail->SetVisibility(false, true);
         ParticleScale = -1.f;
         if (bSkillFlight)
@@ -959,21 +1178,41 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
             { Particles->DestroyComponent(); Particles=nullptr; }
             if (Flight && !IsValid(Particles))
             {
-                Particles=NewObject<UNiagaraComponent>(this,NAME_None,RF_Transient);
-                Particles->SetAutoActivate(false);
-                Particles->SetAsset(Flight);
+                // P3-F: the flight component this proxy parked (same system) serves the next flight, reset by Activate(true)
+                // with every parameter set again below; only a first flight or another system builds a component.
+                if (IsValid(SpareFlight) && SpareFlight->GetAsset()==Flight)
+                {
+                    Particles=SpareFlight;
+                    SpareFlight=nullptr;
+                    Particles->SetComponentTickEnabled(true);
+                    Particles->SetVisibility(true);
+                }
+                else
+                {
+                    if (IsValid(SpareFlight)) { SpareFlight->DestroyComponent(); }
+                    SpareFlight=nullptr;
+                    Particles=NewObject<UNiagaraComponent>(this,NAME_None,RF_Transient);
+                    Particles->SetAutoActivate(false);
+                    Particles->SetAsset(Flight);
+                    Particles->SetupAttachment(RootComponent);
+                    // Its core travels in local +Y at the artist's speed. Present() positions the source, not the mesh.
+                    Particles->SetAbsolute(true,true,false);
+                    Particles->SetForceSolo(true);
+                    Particles->RegisterComponent();
+                }
                 Particles->SetVariableBool(TEXT("User.ExtendFlightCore"),(Effect.FlightVisual & LDObservation::ExtendedSkillFlight)!=0);
-                FlightCoreSpeedCmPerSec=ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec();
+                FlightCoreSpeedCmPerSec=Impacts->GetSkillProjectileSpeedCmPerSec();
                 Particles->SetVariableFloat(TEXT("User.ProjectileSpeedCmPerSec"),float(FlightCoreSpeedCmPerSec));
-                Particles->SetupAttachment(RootComponent);
-                // Its core travels in local +Y at the artist's speed. Present() positions the source, not the mesh.
-                Particles->SetAbsolute(true,true,false);
+                // The speed look fattens or thins the body across its local +Y heading only, so its core keeps its travel.
+                ShownFlightTier=LDObservation::FlightTierOf(Effect.FlightVisual);
+                const float Width=LDSliceVfx::FlightTierLookOf(ShownFlightTier).WidthScale;
+                Particles->SetRelativeScale3D(FVector(Width,1.f,Width));
                 Particles->SetWorldLocationAndRotation(GetActorLocation(),FRotator(0,ShownHeading.Yaw-90,0));
-                Particles->SetForceSolo(true);
                 Particles->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
                 Particles->SetSeekDelta(1.f/120.f);
                 Particles->SetLockDesiredAgeDeltaTimeToSeekDelta(false);
-                Particles->RegisterComponent();
+                // A reused component must not seek to its last flight's age.
+                Particles->SetDesiredAge(0.f);
                 Particles->Activate(true);
                 // A cold Niagara system ticks itself while it waits for compilation. Present takes over as soon as the
                 // activated instance exists. Disabling that pending tick would prevent activation altogether.
@@ -1018,7 +1257,17 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     if (Flyer) { Chalk->SetRelativeLocation(FVector(0,0,-3)); Chalk->SetRelativeRotation(FRotator(0,20,0)); }
     if (bCone) { Chalk->SetRelativeLocation(FVector(Effect.RadiusCm*.35,0,100)); }
     if (bArea) { Chalk->SetRelativeLocation(FVector(0,0,7)); }
+    // Phase 5A: a thrown flight whose catalog prop exists draws it in its own materials at its own size along the heading.
+    if (const FLDArtProp* Thrown=bFlight ? LDThrownPropDetail::Find(*this,Effect.Look,Effect.Elements) : nullptr)
+    {
+        Chalk->SetStaticMesh(Thrown->Mesh);
+        Chalk->EmptyOverrideMaterials();
+        Chalk->SetRelativeLocation(FVector::ZeroVector);
+        Chalk->SetRelativeRotation(FRotator::ZeroRotator);
+        Chalk->SetRelativeScale3D(FVector::OneVector);
+    }
     Shape->ClearInstances();
+    Skirt->ClearInstances();
     const auto Piece=[&](const FVector& At,const FRotator& Turn,const FVector& Scale)
     {
         Shape->AddInstance(FTransform(Turn,At,Scale));
@@ -1114,6 +1363,29 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     {
         Arc(Effect.RadiusCm,0,2.*PI);
         if (Effect.InnerRadiusCm>0) { Arc(Effect.InnerRadiusCm,0,2.*PI); }
+    }
+    // P3-C (FFA): another contender's zone wears the danger-red dark-flame skirt just outside its outline.
+    if (IsObservedZone(Effect.Look) && !Effect.bOwn && Effect.RadiusCm>0.f)
+    {
+        if (!SkirtTint)
+        {
+            if (UMaterialInterface* Material=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Lockdown/Generated/Materials/M_Character.M_Character")))
+            {
+                SkirtTint=UMaterialInstanceDynamic::Create(Material,this);
+                SkirtTint->SetVectorParameterValue(TEXT("Tint"),LDGroundRing::SkirtRed());
+                Skirt->SetMaterial(0,SkirtTint);
+            }
+        }
+        // The outline's 4 cm line sits on the radius; the skirt runs SkirtGapCm beyond its outer face.
+        const double SkirtCm=Effect.RadiusCm+2.+LDGroundRing::SkirtGapCm+LDGroundRing::SkirtWidthCm*.5;
+        FVector Previous(SkirtCm,0.,0.);
+        for (int32 Index=1; Index<=Segments; ++Index)
+        {
+            const double Angle=2.*PI*Index/Segments;
+            const FVector Next(SkirtCm*FMath::Cos(Angle),SkirtCm*FMath::Sin(Angle),0.);
+            Skirt->AddInstance(LDGroundRing::StrokeTransform(Previous,Next,LDGroundRing::SkirtWidthCm,2.,1.));
+            Previous=Next;
+        }
     }
 }
 
@@ -1264,12 +1536,14 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
     {
         if (bPlaced && ShownLook==ELDObservedProjectileLook::SkillProjectile && IsValid(Particles))
         {
-            Particles->DestroyComponent();
-            Particles=nullptr;
+            StashFlightParticles();
         }
         Points.Reset();
         FlightPresentationOffset=-1.;
         FlightSimulatedAge=0.f;
+        ClearFlightWake();
+        ShownFlightTier=0;
+        NextFlightDustAtSec=-1.;
         FlightVisualStartSec=SampledAtServerSec - ((Projectile.FlightVisual & LDObservation::OngoingSkillFlight)
             ? LDObservation::SkillFlightEntryAgeSeconds : 0.);
         SetActorLocationAndRotation(Point.Location, FRotator(0, Point.Yaw, 0));
@@ -1311,6 +1585,7 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
         || ShownInnerRadius!=Projectile.InnerRadiusCm || ShownAngle!=Projectile.AngleDegrees
         || ShownLength!=Projectile.LengthCm || bShownOwn!=Projectile.bOwn || ShownElements!=Projectile.Elements) { ApplyLook(Projectile); }
     if ((bAppear || bWasAreaWarning) && !bAreaWarning) { PlayBurst(false); }
+    if (bAppear && Projectile.Look==ELDObservedProjectileLook::SkillProjectile) { PlayFlightTier(Projectile, Point.Location); }
     if (ObservedHandle != Projectile.Handle) { ShownCue=0; ShownCueAtServerSec=-1; }
     PlayCue(Projectile, SampledAtServerSec);
     ObservedHandle = Projectile.Handle;
@@ -1374,10 +1649,12 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
         {
             Particles->SetComponentTickEnabled(false);
             // The native activation tick may already have simulated a frame. Catch up from its real age exactly once.
+            // P3-F: after a long frame the catch-up takes at most MaxFlightCatchUpSteps coarser steps, never up to 60
+            // full simulations in one frame.
             const float Delta=Age-Controller->GetAge();
             if (Delta>UE_SMALL_NUMBER)
             {
-                const int32 Steps=FMath::Clamp(FMath::CeilToInt(Delta*60.f-1.e-4f),1,60);
+                const int32 Steps=FMath::Clamp(FMath::CeilToInt(Delta*60.f-1.e-4f),1,MaxFlightCatchUpSteps);
                 Particles->AdvanceSimulation(Steps,Delta/float(Steps));
             }
             FlightSimulatedAge=FMath::Max(Age,Controller->GetAge());
@@ -1386,6 +1663,7 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
             if (FlightSimulatedAge>Age+UE_SMALL_NUMBER)
             { Particles->SetWorldLocation(Pose.Location-ShownHeading.Vector()*(FlightCoreSpeedCmPerSec*FlightSimulatedAge)); }
         }
+        PresentFlightTier(Pose.Location, AtServerSec);
     }
     else if (const ULDImpactFxSubsystem* Follow=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr; Follow && IsValid(Particles))
     { Follow->MoveEffect(Particles,IsObservedFlight(ShownLook)&&Trail ? Trail->GetComponentLocation() : GetActorLocation(),ShownHeading); }
@@ -1413,7 +1691,38 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
         if (!ReadFootprint(Print) || !Print.Holds(LDProjectileProxyDetail::FootOf(*Body),Body->GetCapsuleComponent()->GetScaledCapsuleRadius()+2.))
         { ReleaseGhost(); }
     }
+    PresentFence();
     if (Pose.Reached > 0) { Points.RemoveAt(0, Pose.Reached); }
+}
+
+void ALDObservedProjectileProxy::PresentFence()
+{
+    // P3-C 画地为牢: a zone holding a contested read (from the public match only) stands its low fence on its edge.
+    const UWorld* World=GetWorld();
+    const ALDGameState* State=World ? World->GetGameState<ALDGameState>() : nullptr;
+    const bool bHold=State && Fence && !IsHidden() && !bAreaWarning && IsObservedZone(ShownLook) && ShownRadius>0.f
+        && LDGroundRing::HoldsRead(GetActorLocation(),ShownRadius,State->PublicMatch);
+    if (bHold==bFenceShown && (!bHold || FenceRadius==ShownRadius)) { return; }
+    bFenceShown=bHold;
+    FenceRadius=bHold ? ShownRadius : -1.f;
+    Fence->ClearInstances();
+    if (!bHold) { return; }
+    if (!FenceTint)
+    {
+        UMaterialInterface* Material=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Lockdown/Generated/Materials/M_Character.M_Character"));
+        if (!Material) { return; }
+        FenceTint=UMaterialInstanceDynamic::Create(Material,this);
+        Fence->SetMaterial(0,FenceTint);
+    }
+    FenceTint->SetVectorParameterValue(TEXT("Tint"),ShownColor);
+    TArray<FTransform> Parts;
+    if (!LDGroundRing::FenceTransforms(ShownRadius,Parts)) { return; }
+    // The proxy stands Lift over the ground; the fence stands on it.
+    for (FTransform& Part : Parts)
+    {
+        Part.AddToTranslation(FVector(0.,0.,-LDProjectileProxyDetail::Lift));
+        Fence->AddInstance(Part);
+    }
 }
 
 bool ALDObservedProjectileProxy::ReadGroundIndicator(FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color) const
@@ -1525,6 +1834,47 @@ void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
     else { Impacts->Kit(GetActorLocation(),Burst,*this); }
 }
 
+void ALDObservedProjectileProxy::ClearFlightWake()
+{
+    if (IsValid(FlightWake)) { FlightWake->DestroyComponent(); }
+    FlightWake=nullptr;
+}
+
+void ALDObservedProjectileProxy::PlayFlightTier(const FLDObservedProjectileView& Projectile, const FVector& At)
+{
+    ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
+    if (!Impacts || IsHidden()) { return; }
+    const uint8 Tier=LDObservation::FlightTierOf(Projectile.FlightVisual);
+    // Its whistle and boom play whatever the effect strength, as a creation's sound does.
+    LDAudioFeel::FlightTier(*this, Projectile.bOwn, Tier, At);
+    // The sonic ring only at a launch seen from its start, across the path (its ring plane faces the heading).
+    const LDSliceVfx::FFlightTierLook Look=LDSliceVfx::FlightTierLookOf(Tier);
+    if (Look.BoomRingScale>0.f && (Projectile.FlightVisual & LDObservation::OngoingSkillFlight)==0)
+    {
+        const float Yaw=float(Projectile.Heading)/65536.f*360.f;
+        Impacts->PlayPack(LDSliceVfx::EPack::DustRing, At, Look.BoomRingScale, FRotator(90.f, Yaw, 0.f));
+    }
+}
+
+void ALDObservedProjectileProxy::PresentFlightTier(const FVector& At, double AtServerSec)
+{
+    const LDSliceVfx::FFlightTierLook Look=LDSliceVfx::FlightTierLookOf(ShownFlightTier);
+    ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
+    // Decoration under the relay's budget (ShowDecor): dropped first in a crowded fight, never the flight's body.
+    if (!Impacts || IsHidden() || !bDecorShown || Impacts->LocalEffectScale()<=0.f) { ClearFlightWake(); return; }
+    if (Look.WakeWidth>0.f)
+    {
+        const FVector Behind=At-ShownHeading.Vector().GetSafeNormal2D()*FlightWakeLengthCm;
+        FlightWake=Impacts->ShowLoop(*RootComponent, FlightWake, LDSliceVfx::ESystem::DashWake, Behind, At, Look.WakeTint, Look.WakeWidth,
+            1.f, .4f, bShownOwn);
+    }
+    if (Look.DustEverySeconds>0.f && AtServerSec>=NextFlightDustAtSec)
+    {
+        NextFlightDustAtSec=AtServerSec+Look.DustEverySeconds;
+        Impacts->PlayPack(LDSliceVfx::EPack::DustRing, Impacts->FloorUnder(At)+FVector(0,0,4), Look.DustScale);
+    }
+}
+
 void ALDObservedProjectileProxy::PlayCue(const FLDObservedProjectileView& Effect, double SampledAtServerSec)
 {
     if (UsesSlateIndicator(Effect.Look) || bAreaWarning || Effect.Cue==0 || Effect.CueAgePlusOneMs==0) { return; }
@@ -1576,7 +1926,24 @@ void ALDObservedProjectileProxy::EndPlay(const EEndPlayReason::Type Reason)
     ReleaseGhost();
     // Its launch or landing burst leaves with it; only a natural end's burst (PlayBurst(true)) plays on alone.
     if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr) { Impacts->ClearForActor(*this); }
+    // P3-F: the parked flight component leaves with the view.
+    if (IsValid(SpareFlight)) { SpareFlight->DestroyComponent(); }
+    SpareFlight=nullptr;
     Super::EndPlay(Reason);
+}
+
+void ALDObservedProjectileProxy::StashFlightParticles()
+{
+    UNiagaraComponent* Parked=Particles;
+    Particles=nullptr;
+    if (!IsValid(Parked)) { return; }
+    // Nothing of this flight survives into the next one: no finish callback, no simulation, nothing drawn.
+    Parked->OnSystemFinished.RemoveDynamic(this,&ALDObservedProjectileProxy::OnFlightParticlesFinished);
+    Parked->DeactivateImmediate();
+    Parked->SetVisibility(false);
+    Parked->SetComponentTickEnabled(false);
+    if (IsValid(SpareFlight) && SpareFlight!=Parked) { SpareFlight->DestroyComponent(); }
+    SpareFlight=Parked;
 }
 
 bool ALDObservedProjectileProxy::FinishSkillFlightParticles()
@@ -1590,6 +1957,7 @@ bool ALDObservedProjectileProxy::FinishSkillFlightParticles()
 
     // Retire the gameplay handle now. The same emitter instances keep their existing particles and world transform.
     ObservedHandle.Invalidate();
+    ClearFlightWake();
     SetActorHiddenInGame(false);
     for (const auto& Emitter : Instance->GetEmitters())
     {
@@ -1599,7 +1967,7 @@ bool ALDObservedProjectileProxy::FinishSkillFlightParticles()
             Emitter->HandleCompletion(true);
         }
     }
-    Particles->OnSystemFinished.AddDynamic(this,&ALDObservedProjectileProxy::OnFlightParticlesFinished);
+    Particles->OnSystemFinished.AddUniqueDynamic(this,&ALDObservedProjectileProxy::OnFlightParticlesFinished);
     SetLifeSpan(6.f);
     Particles->SetAgeUpdateMode(ENiagaraAgeUpdateMode::TickDeltaTime);
     Particles->SetComponentTickEnabled(true);
@@ -1609,7 +1977,8 @@ bool ALDObservedProjectileProxy::FinishSkillFlightParticles()
 
 void ALDObservedProjectileProxy::OnFlightParticlesFinished(UNiagaraComponent* Component)
 {
-    Destroy();
+    // P3-F: the relay parks the finished tail back into its idle pool (ALDWorldViewRelay::SyncProxies).
+    bFlightFadeDone=true;
 }
 
 void ALDObservedProjectileProxy::Park()
@@ -1619,8 +1988,11 @@ void ALDObservedProjectileProxy::Park()
     if (IsValid(Particles))
     {
         Particles->DeactivateImmediate();
-        if (ShownLook==ELDObservedProjectileLook::SkillProjectile) { Particles->DestroyComponent(); Particles=nullptr; }
+        if (ShownLook==ELDObservedProjectileLook::SkillProjectile) { StashFlightParticles(); }
     }
+    // A finished fading tail comes back here: its safety lifespan and fade state end with it.
+    SetLifeSpan(0.f);
+    bFlightFadeDone=false;
     SetActorHiddenInGame(true);
     Chalk->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Shape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -1629,9 +2001,16 @@ void ALDObservedProjectileProxy::Park()
     ReleaseGhost();
     for (UNiagaraComponent* Loop : ElementLoops) { if (IsValid(Loop)) { Loop->DestroyComponent(); } }
     ElementLoops.Reset();
+    ClearFlightWake();
+    ShownFlightTier=0;
+    NextFlightDustAtSec=-1.;
     bDecorShown=true;
     LaidAt=FVector(TNumericLimits<double>::Max());
     Shape->ClearInstances();
+    Skirt->ClearInstances();
+    Fence->ClearInstances();
+    bFenceShown=false;
+    FenceRadius=-1.f;
     Trail->Restart(false);
     Points.Reset();
     bPlaced=false;
@@ -1840,7 +2219,12 @@ void ALDWorldViewRelay::ClientPresentedHit_Implementation(const FLDObservedHitRe
     ALDObservedEntityProxy* Proxy = Found ? Found->Get() : nullptr;
     if (IsValid(Proxy) && Proxy->ObservedHandle == Hit.Handle && Proxy->ObservedEpoch == Hit.ObservationEpoch)
     {
-        if (Hit.bIncoming) { Proxy->AttackerMarkUntil = FMath::Max(Proxy->AttackerMarkUntil, Arrival + LDObservedPresentation::AttackerMarkSeconds - Age); }
+        if (Hit.bIncoming)
+        {
+            Proxy->AttackerMarkUntil = FMath::Max(Proxy->AttackerMarkUntil, Arrival + LDObservedPresentation::AttackerMarkSeconds - Age);
+            IncomingBlows.RemoveAll([&Hit, Arrival](const FIncomingBlow& Each) { return Each.Handle == Hit.Handle || Arrival - Each.AtSeconds > LDObservedPresentation::AttackerMarkSeconds; });
+            IncomingBlows.Add({Hit.Handle, Arrival - Age, Proxy->GetActorLocation()});
+        }
         else if (Proxy->PresentImmediateHit(Age, Hit.HitLook, Hit.HitFlags, Hit.HitId, Hit.OccurredAtMs)) { ++AcceptedImmediateHits; }
     }
 }
@@ -1878,8 +2262,10 @@ void ALDWorldViewRelay::Present(const TArray<FLDObservedClear>& Cleared)
     {
         TObjectPtr<ALDObservedEntityProxy> Proxy;
         if (!Proxies.RemoveAndCopyValue(Clear.Handle, Proxy) || !IsValid(Proxy)) { continue; }
-        // Only an authorized observed death falls; leaving sight, timeouts and resets simply remove the body.
+        // Only an authorized observed death falls; leaving sight leaves a fog silhouette that belongs to no body (P1-D: the
+        // label, ring and pick volume go with the proxy this frame); timeouts and resets simply remove the body.
         if (Clear.Reason == ELDObservedClearReason::ObservedDeath) { Proxy->PlayDeathFall(); }
+        else if (LDObservedPresentation::LeavesSilhouette(Clear.Reason)) { Proxy->LeaveSilhouette(); }
         Proxy->Destroy();
     }
     SyncProxies();
@@ -1899,7 +2285,7 @@ void ALDWorldViewRelay::PresentTetherRopes(const ALDPlayerController& Owning)
     const ALDGameState* Public = World ? World->GetGameState<ALDGameState>() : nullptr;
     const FLDObservedFrameRead Read = Receiver.Read();
     const FLDWorldView* Frame = Read.Status == ELDObservedViewStatus::Current ? Read.Frame : nullptr;
-    if (Public && FApp::CanEverRender() && Public->PublicMatch.Daily.Active == ELDDailyModifier::Tether)
+    if (Public && FApp::CanEverRender() && Public->PublicMatch.Daily.Has(ELDDailyModifier::Tether))
     {
         const FGuid Own = Owning.OwnerState.ContenderId;
         const APawn* OwnBody = Owning.GetPawn();
@@ -1998,9 +2384,19 @@ bool ALDWorldViewRelay::PickPresentedUnit(const FVector& RayStart, const FVector
     }
     if (OutHandle.IsValid()) { return true; }
     if (bOwnModelFirst) { return false; }
-    // No model surface under the pointer: the nearest pick volume around it on screen, never through a sight blocker.
+    // No model surface under the pointer: the nearest pick volume around it on screen, never through a sight blocker; among
+    // volumes nearly as near, the most urgent public threat (P1-B, LDModelPicking::PickSnapCandidate).
     const double Reach = (End - RayStart).Size() * (Obstruction.bBlockingHit ? Obstruction.Time : 1.);
-    double Best = TNumericLimits<double>::Max();
+    TArray<FGuid, TInlineAllocator<4>> Carriers;
+    const ALDGameState* Public = GetWorld()->GetGameState<ALDGameState>();
+    if (Public && Public->PublicMatch.Generation == Read.Frame->MatchGeneration)
+    {
+        for (const FLDEmblemView& Emblem : Public->PublicMatch.Emblems) { if (Emblem.Carrier.IsValid()) { Carriers.Add(Emblem.Carrier); } }
+        for (const FLDObjectiveView& Goal : Public->PublicMatch.Objectives)
+        { if (Goal.Kind == ELDObjectiveKind::Escort && Goal.Carrier.IsValid()) { Carriers.Add(Goal.Carrier); } }
+    }
+    TArray<LDModelPicking::FSnapCandidate, TInlineAllocator<8>> Candidates;
+    TArray<uint32, TInlineAllocator<8>> Epochs;
     for (const FLDObservedUnitView& Unit : Read.Frame->Units)
     {
         const auto* Proxy = Proxies.Find(Unit.Handle);
@@ -2010,12 +2406,20 @@ bool ALDWorldViewRelay::PickPresentedUnit(const FVector& RayStart, const FVector
         if (!(*Proxy)->PresentedPickVolume(Foot, Top, Radius)
             || !LDModelPicking::NearVolume(RayStart, RayDirection, Reach, Foot, Top, Radius, AngleTolerance, Angle, Along))
         { continue; }
-        if (Angle < Best || (Angle == Best && OutHandle.IsValid() && Unit.Handle < OutHandle))
-        {
-            Best = Angle;
-            OutHandle = Unit.Handle;
-            OutEpoch = Unit.ObservationEpoch;
-        }
+        LDModelPicking::FSnapCandidate& Candidate = Candidates.AddDefaulted_GetRef();
+        Candidate.Angle = Angle;
+        Candidate.Handle = Unit.Handle;
+        Candidate.Threat = Unit.Kind == ELDObservedUnitKind::Contender
+            ? (Unit.ContenderId.IsValid() && Carriers.Contains(Unit.ContenderId) ? LDModelPicking::ESnapThreat::Carrier
+                : LDModelPicking::ESnapThreat::Contender)
+            : Catalog.BossCreatures.Contains(Unit.CreatureId) ? LDModelPicking::ESnapThreat::Boss : LDModelPicking::ESnapThreat::Camp;
+        Epochs.Add(Unit.ObservationEpoch);
+    }
+    const int32 Picked = LDModelPicking::PickSnapCandidate(Candidates);
+    if (Picked != INDEX_NONE)
+    {
+        OutHandle = Candidates[Picked].Handle;
+        OutEpoch = Epochs[Picked];
     }
     return OutHandle.IsValid();
 }
@@ -2034,8 +2438,9 @@ void ALDWorldViewRelay::SyncProxies()
     FadingFlights.RemoveAllSwap([&](const TWeakObjectPtr<ALDObservedProjectileProxy>& Tail)
     {
         if (!Tail.IsValid()) { return true; }
-        if (bCurrent && CoversPoint(*Snapshot.Frame,Tail->GetActorLocation())) { return false; }
-        Tail->Destroy();
+        if (!Tail->IsFlightFadeDone() && bCurrent && CoversPoint(*Snapshot.Frame,Tail->GetActorLocation())) { return false; }
+        // P3-F: a finished tail, or one that left sight, goes back to the idle pool with its flight component parked.
+        ParkProjectileProxy(Tail.Get());
         return true;
     });
     TSet<FGuid> Shown;
@@ -2307,14 +2712,56 @@ const TArray<uint8>* ALDWorldViewRelay::ReadGroundFog(uint64& OutSerial) const
     OutSerial = GroundFogSerial;
     if (!GroundFog || GroundFog->DisplayCoverage.IsEmpty()) { return nullptr; }
     const auto* Owning = Cast<ALDPlayerController>(GetOwner());
+    // P4-B: a bench spectator has no body; its fog is the followed focus's legal coverage from the current frame.
+    if (Owning && Owning->bBenchSpectator) { return &GroundFog->DisplayCoverage; }
     return Owning && Owning->OwnerState.LifePhase == ELDLifePhase::Alive
         && Owning->OwnerState.Match == GroundFog->Match && Owning->OwnerState.Life == GroundFog->Life
         && Owning->GetPawn() == GroundFog->Pawn.Get() ? &GroundFog->DisplayCoverage : nullptr;
 }
 
+void ALDWorldViewRelay::UpdateBenchFog()
+{
+    const auto Clear = [this]()
+    {
+        if (!GroundFog || GroundFog->DisplayCoverage.IsEmpty()) { return; }
+        GroundFog->DisplayCoverage.Reset();
+        ++GroundFogSerial;
+    };
+    UWorld* World = GetWorld();
+    const auto* Registry = World ? World->GetSubsystem<ULDMapRegistry>() : nullptr;
+    const auto Snapshot = ReadObservedFrame();
+    if (!Registry || !Registry->Enabled() || Snapshot.Status != ELDObservedViewStatus::Current || !Snapshot.Frame
+        || Snapshot.Frame->Footprint.SourceStatus != ELDObservationSource::ActiveBody
+        || Snapshot.Frame->Footprint.CurrentBits.Num() != LDObservation::CoverageBytes)
+    { Clear(); return; }
+    if (!GroundFog) { GroundFog = MakeShared<FLDLocalGroundFog>(); }
+    auto& Fog = *GroundFog;
+    // The coverage raster's bounds come from the same registered sight the frame was sampled against.
+    if (Fog.BuildRevision != Registry->Revision() || !Fog.Sight.IsValid())
+    {
+        Clear();
+        Fog.Sight = FLDSightGeometry();
+        Fog.BuildRevision = Registry->Revision();
+        TSharedPtr<const FLDDemoContentSnapshot> Content;
+        FString Error;
+        if (!LDDemoEntry::LoadRuntimeContent(Content, Error) || !Content)
+        { UE_LOG(LogLDWorld, Warning, TEXT("Bench ground fog: %s"), *Error); return; }
+        const auto& Parameters = Content->Get().Parameters;
+        if (!Fog.Sight.Build(*Registry->GetGeometry(), Fog.BuildRevision, Parameters.VisionRadiusCm, Parameters.VisionRange,
+            Error, World, &Registry->GetTerrain(), true))
+        { UE_LOG(LogLDWorld, Warning, TEXT("Bench ground fog: %s"), *Error); return; }
+    }
+    if (Fog.DisplayCoverage != Snapshot.Frame->Footprint.CurrentBits)
+    {
+        Fog.DisplayCoverage = Snapshot.Frame->Footprint.CurrentBits;
+        ++GroundFogSerial;
+    }
+}
+
 void ALDWorldViewRelay::UpdateGroundFog(const ALDPlayerController& Owning, double Now)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDLocalGroundFog);
+    if (Owning.bBenchSpectator) { UpdateBenchFog(); return; }
     UWorld* World = GetWorld();
     const auto* Registry = World->GetSubsystem<ULDMapRegistry>();
     const auto* Game = World->GetGameState<ALDGameState>();

@@ -155,6 +155,9 @@ struct FLDProgressionState
     FLDShopState Shop;
     // Contender kills rewarded in each field segment: the first REWARD.KillPointsPerSegment pay one stat point each.
     uint8 PvPKillsInSegment[4] = {};
+    // Phase 2D: the raw event points received in each timed field segment, the running total the event point soft cap
+    // (FIELD.EventPointSoftCap) reads.
+    int64 EventPointsInSegment[4] = {};
 };
 
 namespace LDProgression
@@ -194,6 +197,10 @@ namespace LDProgression
 
     // Whether the body takes Id (CheckInstall without the capacity, which a replace frees).
     LOCKDOWN_API bool FitsBody(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id);
+    // A mechanism build card, the first slot of a rest's mechanism offer (RestMechanism): it displaces, creates, adds an
+    // element, gains for its caster or moves its caster (dash, leap, backstep), or it is a tactical guard or rebound
+    // (guard_rebound, reflect_stance, control_guard, push_rebound; Phase 4 P4-A).
+    LOCKDOWN_API bool IsMechanismBuild(const FLDDemoCardDefinition& Card);
 
     // Context is inside a rest build window, where the rest-only services and rebuilds are allowed.
     LOCKDOWN_API bool IsRestWindow(const FBuildContext& Context);
@@ -208,6 +215,16 @@ namespace LDProgression
     // REWARD.LevelGapXP: BaseXP scaled by the clamped level-gap factor, rounded down.
     LOCKDOWN_API ELDGrowthReason LevelGapXP(const FLDDemoContentParameters& Parameters, int64 BaseXP, uint8 KillerLevel,
         uint8 VictimLevel, int64& Out);
+    // Review1-C 温和逆风追赶: how many whole levels Level stands below the median of Levels (the levels of the contenders in
+    // the match, Level's own among them; an even count takes the mean of the middle two); 0 at or above it.
+    LOCKDOWN_API int32 LevelsBehindMedian(uint8 Level, TConstArrayView<uint8> Levels);
+    // The final's AI level floor: the highest contender level - 2, never below 1 nor above the cap. FloorTopUpXP is the exact
+    // XP a contender at CumulativeXP needs to reach FloorLevel; 0 at or above it (or for a threshold the content lacks).
+    LOCKDOWN_API int32 ShowdownFloorLevel(const FLDDemoProgressionDefinition& Progression, int32 MaxContenderLevel);
+    LOCKDOWN_API int64 FloorTopUpXP(const FLDDemoProgressionDefinition& Progression, int32 FloorLevel, uint8 Level, int64 CumulativeXP);
+    // The catch-up XP share in bp for a contender LevelsBehind levels below the median: 0 under REWARD.CatchupXPMinLevelGap,
+    // else REWARD.CatchupXPRatioPerLevel for that gap and each level past it, capped at REWARD.CatchupXPRatioMax.
+    LOCKDOWN_API int64 CatchupXPBp(const FLDDemoContentParameters& Parameters, int32 LevelsBehind);
     // REWARD.PlayerXP at the frozen victim level.
     LOCKDOWN_API ELDGrowthReason ContenderKillReward(const FLDDemoContentParameters& Parameters, uint8 MaxLevel,
         uint8 VictimLevel, FRewardAmounts& Out);
@@ -217,8 +234,22 @@ namespace LDProgression
         FRewardAmounts& Out);
 
     // Points earned by a contender at Level with cumulative XP: GROWTH.OpeningPoints, GROWTH.PointsPerLevel for every level
-    // crossed, at the top level GROWTH.MaxLevelPoints for every full GROWTH.MaxLevelPointsXP past its threshold.
+    // crossed, at the top level GROWTH.MaxLevelPoints for every overflow step past its threshold (OverflowGrants).
     LOCKDOWN_API ELDGrowthReason EarnedPoints(const FLDDemoContentDefinitions& Content, uint8 Level, int64 XP, int64& Out);
+    // Phase 2D overflow ladder: the k-th grant (1-based) needs FirstXP + (k - 1) x StepXP more XP than the one before
+    // (1,500 / 3,000 / 4,500 ...). OverflowStepStartXP: the overflow XP at which grant Grant + 1's step starts (0 for the
+    // first, saturating). OverflowGrants: how many grants OverflowXP past the top threshold has paid.
+    LOCKDOWN_API int64 OverflowStepStartXP(int64 FirstXP, int64 StepXP, int64 Grant);
+    LOCKDOWN_API int64 OverflowGrants(int64 FirstXP, int64 StepXP, int64 OverflowXP);
+    // Phase 2D event point soft cap (FIELD.EventPointSoftCap / EventPointOverflowRatio): the points a contender keeps of Raw
+    // more event points in a segment where it already received Before raw ones; past Cap the running total pays OverBp of
+    // itself, rounded down over the total.
+    LOCKDOWN_API int64 CapEventPoints(int64 Before, int64 Raw, int64 Cap, int64 OverBp);
+    // The soft cap's segment of a field reward: a timed field segment (0..), NoFieldSegment (no segment: paid uncapped), or
+    // FieldSegmentNow (the segment the timeline is in when the reward is prepared). A reward owed across boundaries carries
+    // the segment it was earned in, so its retry counts against that segment's ledger.
+    inline constexpr int32 NoFieldSegment = INDEX_NONE;
+    inline constexpr int32 FieldSegmentNow = -2;
     // Earned (with the awarded points) minus allocated and minus what the shop took; AuthorityFault when they exceed what was
     // earned.
     LOCKDOWN_API ELDGrowthReason UnspentPoints(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int64 XP,
@@ -264,10 +295,14 @@ namespace LDProgression
     LOCKDOWN_API ELDGrowthReason ApplySetDelivery(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         uint8 Slot, FName Delivery, const FBuildContext& Context, FLDGrowthBuild& Out, FName& OutReplaced,
         TArray<uint16>& OutReclaimed);
+    // ApplySetDelivery's swap itself, without its build check and command gate: what the slot, its cards and the library
+    // become (the delivery picker and the opponent read it before asking). The same reasons after the gate.
+    LOCKDOWN_API ELDGrowthReason SwapSlotDelivery(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+        uint8 Slot, FName Delivery, FLDGrowthBuild& Out, FName& OutReplaced, TArray<uint16>& OutReclaimed);
     // SetNonAttack: Slot's toggle to bNonAttack (the same gate as SetDelivery). To 非攻击, the cards on the slot's skill that
     // require the damage term go back to the library, from the last one that followed (OutReclaimed); back to 攻击 nothing is
-    // reclaimed, and a skill whose cards would then cost more than a full bar is refused (InvalidOption). InvalidRequest for a
-    // slot outside 0..2, SlotLocked for a locked slot, InvalidOption when the slot already holds that toggle.
+    // reclaimed (a cost past the bar folds into cooldown, LDSkillCraft::FoldOverBar). InvalidRequest for a slot outside 0..2,
+    // SlotLocked for a locked slot, InvalidOption when the slot already holds that toggle.
     LOCKDOWN_API ELDGrowthReason ApplySetNonAttack(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         uint8 Slot, bool bNonAttack, const FBuildContext& Context, FLDGrowthBuild& Out, TArray<uint16>& OutReclaimed);
     // Whether the learned skill Active of Build sits in a 非攻击 slot.
@@ -307,13 +342,13 @@ namespace LDProgression
     // card Id on Target would be refused, in this order. Target: CardTargetReason refuses it (Delivery when it is a build card
     // whose crafted host's delivery cannot carry its payload, LDSkillCraft::Fits). On a crafted skill, with every card on it
     // plus this one: MissingTerms (MissingTerms: the ELDSkillClause bits the offending card requires that no card or the
-    // blank provides; Broken: a card already there that this one leaves without its terms, None when it is this card) or Exclusive
-    // (the card shares its exclusive key with ExclusiveWith) when LDSkillCraft::Legal refuses the
-    // set; Uncastable when LDSkillCraft::Castable does (the composed momentum cost CostP2 past a full bar, or a health cost
-    // reaching the whole max HP); Overstacked when the composer cannot fold the set (LDSkillCraft::Composes: a flight
-    // factor multiplied past its bounds). Full past the shared capacity. Serial (an owned copy) leaves its place first, so a move or
-    // a re-target counts only once. Reason: what the server returns (None when it Fits).
-    enum class EInstallFit : uint8 { Fits, Target, Delivery, MissingTerms, Exclusive, Uncastable, Overstacked, Full };
+    // blank provides; Broken: a card already there that this one leaves without its terms, None when it is this card) when
+    // LDSkillCraft::Legal refuses the set. Full past the shared capacity. Product decision 2026-12: nothing else refuses a
+    // card whose prerequisites hold: copies of any card stack, any cards share a skill (no exclusive key or exclusion), a
+    // composed cost past the bar folds into cooldown (LDSkillCraft::FoldOverBar; CostP2 reports the cost before the fold), a
+    // health cost is held at LDSkillCraft::MaxCastHealthBp and a stacked term at its domain. Serial (an owned copy) leaves its
+    // place first, so a move or a re-target counts only once. Reason: what the server returns (None when it Fits).
+    enum class EInstallFit : uint8 { Fits, Target, Delivery, MissingTerms, Full };
     struct FInstallCheck
     {
         EInstallFit Fit = EInstallFit::Fits;
@@ -324,16 +359,16 @@ namespace LDProgression
         // The offending card is paid with the skill's momentum cost (梭哈) and the skill costs none (LDSkillCraft::CostsNothing).
         bool bNoCost = false;
         FName Broken;
-        FName ExclusiveWith;
-        // The composed momentum cost with the card on the skill (0 off a skill, or before the cost is reached).
+        // The composed momentum cost with the card on the skill, before the part past the bar folds into cooldown (0 off a
+        // skill, or before the cost is reached).
         int64 CostP2 = 0;
     };
     LOCKDOWN_API FInstallCheck CheckInstall(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         const FLDCardTarget& Target, uint16 Serial = 0);
     // The place a picked card goes when the picker names none: its form's only place, or for a skill card the learned skill it
     // suits best (shared vocabulary with the delivery counts double, with the build cards already there once; ties go to the
-    // skill holding fewer build cards, then Q/W/E order); a Y25 card takes its first element. False when no legal place exists
-    // now (a skill card without a learned skill).
+    // skill holding fewer build cards, then Q/W/E order);
+    // a Y25 card takes its first element. False when no legal place exists now (a skill card without a learned skill).
     LOCKDOWN_API bool DefaultCardTarget(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         FLDCardTarget& Out);
     // Up to Size distinct cards (CardOfferSize of the offer's source), deterministic in Seed, each a legal card (a build card
@@ -484,8 +519,10 @@ namespace LDProgression
         ELDFieldRewardResult Result = ELDFieldRewardResult::None;
         // CardOffer: the source the queued offer carries (its size).
         ELDCardOfferSource OfferSource = ELDCardOfferSource::FieldReward;
-        // Points: the attribute points the reward adds to the awarded ones.
+        // Points: the attribute points the reward adds to the awarded ones (after the Phase 2D event point soft cap; zero
+        // when the cap kept none), and RawPoints what the event paid before that cap.
         int64 Points = 0;
+        int64 RawPoints = 0;
     };
     // The number of cards an offer of Source shows: CARDS.OfferSize, or a P6 source's own size.
     // Card offers queued by levelling from Before to After: one per level crossed that CARDS.OfferEveryLevels divides.
@@ -496,7 +533,7 @@ namespace LDProgression
     LOCKDOWN_API int32 CardOfferSize(const FLDDemoContentParameters& Parameters, ELDCardOfferSource Source);
     // Kind's build part for Build: one card offer of the kind's source (BuildDraw, HighMarker and CardOffer the ordinary
     // field reward offer). DataInvalid for None.
-    // PointScale multiplies an attribute-point result (the arena pays per entrant); every other reward passes 1.
+    // For the arena PointScale is the distinct entrants locked at close; for other rewards it multiplies points.
     LOCKDOWN_API ELDGrowthReason DrawFieldReward(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
         ELDFieldRewardKind Kind, uint64 Seed, FFieldGrant& Out, int32 PointScale = 1);
     // Private per-event random material of one recipient's field reward.

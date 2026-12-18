@@ -44,6 +44,7 @@ bool Configured(const LDDemoCardText::FToken& Token, const FLDDemoEffectDefiniti
     case EField::CostRatio: return Effect.CostRatioBp != 0;
     case EField::Step: return Effect.StepRate.Numerator != 0;
     case EField::Threshold: return Effect.ExtraDistanceCm.Numerator != 0;
+    case EField::Growth: return Effect.MultiplierBp > 10000;
     case EField::Stat:
     {
         const FLDDemoStatBonus* Stat = Effect.Stats.FindByPredicate([&Token](const FLDDemoStatBonus& S) { return S.Stat == Token.Stat; });
@@ -144,7 +145,7 @@ bool FLDHUDCardSelfCheckTest::RunTest(const FString& Parameters)
         TestTrue(Stat.Id + TEXT(": the card shows a per-point bonus"), Shown.Num() > 0);
         Checked.Add(Stat.Id);
     }
-    // Cards: every placeholder reads a non-zero authored number of the card's own effects.
+    // Resolve the same typed defaults as the face, including COMBAT.RotSec and COMBAT.RotHealCut.
     for (const FLDDemoCardDefinition& Card : Content.Cards)
     {
         const FLDDemoDisplayDefinition* Display = DisplayOf(Content, Card.Id);
@@ -160,10 +161,11 @@ bool FLDHUDCardSelfCheckTest::RunTest(const FString& Parameters)
         {
             continue;
         }
+        const auto Values = LDDemoCardText::FaceValues(Card, Content.Parameters);
         for (const LDDemoCardText::FToken& Token : Tokens)
         {
             if (!Token.bValue) { continue; }
-            const FLDDemoEffectDefinition* Effect = LDDemoCardText::FindEffect(Card.Effects, Token);
+            const FLDDemoEffectDefinition* Effect = LDDemoCardText::FindEffect(Values, Token);
             TestTrue(FString::Printf(TEXT("%s: every placeholder reads a non-zero authored number of its effects"), *Card.Id),
                 !Token.bPerPoint && Effect && Configured(Token, *Effect));
         }

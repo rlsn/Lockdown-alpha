@@ -21,9 +21,12 @@
 | 角色附着寒气 | `NS_AttachIceChill` | 从当前角色的骨骼网格表面采样，状态解除时停止 |
 | 角色带电 | `NS_Electric_Orb` | 电球随角色身体中心移动，状态解除时停止 |
 | 技能生成瘴气地面 | `NS_AOE_PoisonCarousel` | 贴地覆盖玩法给出的范围，地面到期后已有粒子自然消散 |
-| 技能生成火焰地面 | `NS_Fire_Jet_Trial` | 在地面中心上方 87.5 厘米（约半身高）按原件大小持续喷发，地面消失时停止 |
+| 技能生成火焰地面 | `NS_Fire_Jet_Trial` | 地面中心的主喷口按 `LDImpactFx::FireAnkleScale`（25 / 87.5，锚点同比降低）压到脚踝高 25 cm 内持续喷发；边缘另按每 320 cm 周长 1 个（2–6 个，乘本地特效强度，减少特效时更少、为 0 时不画）立几个半身高 50 cm 的稀疏火舌（`ShowFireRim`）；地面消失时停止（P3-C） |
 
 角色战斗事件的绑定放在 `/Game/Lockdown/Art/VFX/Niagara/Effects` 下的 `特效_角色升级`、`特效_净化`、`特效_过载`、`特效_破盾`、`特效_暴击`。每个资产的 Explicit Assets 列表直接引用原始 Niagara System，并将其纳入烘焙。升级从角色脚底播放，其余从目标胶囊中心播放。同一列表中的所有层在同一帧、同一位置启动。`特效_普攻受击` 在普攻扣除玩家生命时播放 `飞血1`，落点是躯干或头部网格在当前姿势下的一个随机顶点。普攻的特效显示在受击者身上。
+
+运行时（P1-E）从不加载这些标签资产本身：`ULDImpactFxSubsystem::RuntimeLabelLayers` 经 `UAssetManager::GetPrimaryAssetLoadList`（`Explicit` 包）从资产注册表读出各层路径，去掉标签自身后随世界的后台请求异步加载，预热时解析成 Niagara 系统并保持引用；`特效_玩家阵亡`（`ALDPlayerDeathFx`）同样由该子系统给出。原因：编辑器版 `-game` 进程每次（被 GC 回收后）重新加载 `UPrimaryAssetLabel`，`UPrimaryDataAsset::PostLoad → UPrimaryAssetLabel::UpdateAssetBundleData → UAssetManager::SetPrimaryAssetRules` 都会再登记一次规则，第二次起打出 `LogAssetManager: Error: Duplicate Rule overrides found for asset PrimaryAssetLabel:…`，让遥测与界面覆盖门禁误挂红灯。`CheckOfflineContracts.py` 拦截运行时源码再引入标签加载（`Probes/` 采集工具除外）。
+方向技能飞行核心的速度 `User.ProjectileSpeedCmPerSec` 不再读 Niagara 或标签里的默认值，而是玩法数据：Q 方向白板（`craft_q_directional`）的 `projectile_speed`（`ULDImpactFxSubsystem::NativeFlightSpeedCmPerSec`，当前 4000 cm/s），代理按它反向偏移发射源；`-LDFanSpeed` 改写资产参数的探针开关因此不再影响画面。
 
 火＋毒在角色身上触发沼气爆时，同时在目标脚下播放 `N_ExplosionGround_012`，在身体中央播放 `NS_AOE_PoisonCarousel2`。
 
@@ -48,7 +51,16 @@
 
 **混战预算**（`LDImpactFx`）：瞬时特效池按命中、释放、前摇分别封顶，超出先淘汰他人最旧的装饰，前摇的危险层从不淘汰；同一系统同一身体短时间内的重复合并。
 持续飞行物与区域的装饰按离镜头远近保留，本体、轮廓与预警始终显示。
+P3-F：持续地面状态的内部特效（`ShowGround` 的循环系统）也计入 `LDImpactFx::MaxBursts`（48）的总池，作为不被淘汰的保留项，短特效在它周围腾位；同时最多显示 `MaxGroundDecor`（12）个，本人的优先、其次离镜头近的，其余暂停并隐藏、有空位再恢复（`GroundDecorShown`）。
+危险边界（地面代理的轮廓、FFA 裙边与边缘火苗）不经过这套预算，始终显示。没有施法来源的破盾与暴击（`PlayBodyEvent` 的 `ShieldBreak` / `Critical`）计入命中预算，淘汰时他人的先于本人的。
+**原版特效 + 性能保护**（2026-12-17 实测终局 840 ms 尖峰后，用户要求：同事做的特效一个不丢）：`NS_BodyFire_NF_Trial`（燃烧）、`NS_Spawn_Ninja_Root_Trial`（腐蚀）与全部 `特效_*` 层照常加载并使用，不禁用 Grid3D；只改什么时候、给谁跑原版。
+- 视锥裁剪：本地相机视锥向外放宽 `ViewMarginCm`（450 cm）。瞬时特效（`Play` 中 2 秒以内、非前摇的效果，`PlayBodyEvent` 的瞬时事件 `CullsOutOfView`）在框外开始就跳过；持续区域（过载、沼气脚底、发酵、冻结凝冰、融化）与本人专属事件（升级、出生、冲刺、蓄力、撞墙、方向飞行）始终播放。身上燃烧/腐蚀在框外（或身体被隐藏）时暂停并隐藏，回到框内继续。框内画面与原版一致；没有本地视角（服务器、无玩家的探针）时不裁剪。
+- 英雄焦点与复用：框内本人身体加离视角焦点最近的 `HeroFluidOthers`（4）个燃烧/腐蚀目标始终跑原版流体系统；第 5 个起改用已有的轻量层 `NS_状态_燃烧` / `NS_状态_腐蚀`（`ESystem::BurnState/RotState`，无 Grid3D），一有空位立即升回原版；已占位的目标只有在新目标近 `HeroStickCm`（300 cm）以上时才让位，避免两人距离相近时来回切换。状态刷新绝不对运行中的流体 `Activate(true)`；结束、降级或出框的流体实例暂停并隐藏，留在原身体上复用（不重新分配 Grid3D 数据，也不换身体，以免网格采样上一具身体的骨骼）；每种最多 `FluidPoolCap`（8）个实例，超出先释放停放最久的，停放超过 `FluidParkedSeconds`（20 秒）释放显存。复用实例从暂停处继续，不重新点燃。
+- 预载与预热：燃烧、腐蚀流体系统与全部 `特效_*` 层在世界开始时随其他特效异步预载；预热时两套流体系统在地下生成一帧后销毁（编译/PSO 预热，不白跑网格），其余系统沿用 1 秒预热。
+- 反应去重：元素反应的瞬时爆发走 `PlayReactionEvent`。只有真正重复（同一反应的同一部位，150 cm、80 ms 以内）合并为一次完整原版特效；同一次反应的不同部位（脚底 + 躯干）都显示。安全上限 `MaxReactionBursts`（32）远高于正常混战，到达时先结束视野外的、再最远的、再最旧的，本人或本人造成的最后才动。
+连珠炮等方向技能的飞行 Niagara 组件按代理复用（`ALDObservedProjectileProxy` 的备用组件）：收走时停止、隐藏并解绑，下一发同一系统时以 `Activate(true)` 重置并重设全部参数（期望年龄归零）；拖尾放完的代理回到闲置池，代理销毁时一并释放。长帧后单帧追赶飞行年龄最多 4 步（`MaxFlightCatchUpSteps`，总时长不变、步长变粗）。
 本人刚受直接伤害时，只有当前可见的攻击者会短暂显示橙色角标（最长 1.5 秒）；丢失视野即消失，不指向迷雾。
+重招危险框的两色、扫描与远处压暗规则见 §5「重招危险框」。
 
 ## 2. 批准目录（视觉回归基准）
 
@@ -103,10 +115,98 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
 - **造物互动**：书包或陷阱引爆是一条短命的 `CreationBurst` 记录（带元素；墙的还带墙线方向与长度，代理沿墙线分几处播放同一爆炸）；自己的造物被挪动、弹回、粘附、被电链跳到时，记录带 `Cue` 与起点 `CueFromCm`；
   身体被架势弹回或被附着认领是单位的 `EventCue`；穿过胶带或连线吃到的命中带 `Threaded` 标志。表现全部复用现有系统与声音，映射在 `ALDObservedProjectileProxy::PlayCue`、
   `ULDHumanoidVisualComponent::SetBodyEvent` 与 `LDAudioFeel::CreationCue`。墙、书包与封条的记录带所属释放的元素，代理沿线在地面上循环播放身体元素状态的同一套系统（`LayElements`），这些循环与区域内部装饰一样计入 `LDImpactFx::DecorShown` 的预算。
-- **参赛者阵亡**：死亡提交时移除角色并向所有在局客户端广播一次地面位置、法线和飞溅方向。本地通过 `特效_玩家阵亡` 运行 `NS_Blood_Hit1`，每个死亡实例在自己的地面落点生成一枚深度遮挡的血迹。当前视野控制整套系统的渲染，视野外的系统继续按资产时序运行，视野抵达时显示仍存续的血迹。
+- **街头摆件**（P4-D，`ALDBreakableProp`，只随复制的公开 `FLDBreakableState` 与本地视野覆盖 `CanPresentBreak` 表现）：碎片飞散后连淡出共存续 2.5 s：1.85 s 开始淡出（0.65 s），2.5 s 完全消失，不再在地上躺 20 s；消防栓的喷水柱仍持续 5 s，原 20 s 假水渍 `NS_消防栓_破坏水渍` 不再生成（战术消防栓的水由标准水地面代理表现）。
+  战术旧车 / 配电箱被流弹打碎时，脚下用 `LDGroundRing::Glow` 的 `RingDanger` 画猩红预警圈（半径即超载范围），到点才播 `NS_汽车_破坏爆炸` 与爆炸声；碎裂瞬间只播电火花与烟尘，强制瞬爆时圈与爆炸同帧。战术冷饮箱的回劲球用 `RingNext` 琥珀光环标在拾取半径上，被拾取或过期即灭。冰面与水地都是标准地面状态的现有表现。未做实机截图验证。- **参赛者阵亡**：死亡提交时移除角色并向所有在局客户端广播一次地面位置、法线和飞溅方向。本地通过 `特效_玩家阵亡` 运行 `NS_Blood_Hit1`，每个死亡实例在自己的地面落点生成一枚深度遮挡的血迹。当前视野控制整套系统的渲染，视野外的系统继续按资产时序运行，视野抵达时显示仍存续的血迹。
 - **白板技能按公开组合分层表现**（`LDCastLook`）：服务器把投送、元素、威胁标记、威胁档与范围随施法提示公开（`FLDObservedCastView`），效果模块到释放时刻才公开（`LDCastLook::PublicAt`）；
   本人按自己的构筑合成同一份。表现只按它取，不按牌、配方或技能 id，没有按组合单独做的资产；大小取合成后的几何。
+- **战术专精的施法染色**（Phase 2A，`LDCastLook::Tactical`，`Threat` 字节第 4 位，观察协议 43）：槽设为战术专精的释放由服务器标记（`LDCombatObservation`，按 `NonAttackActives`），
+  本人按自己的构筑同样标记；`LDHitVfx::CastLookOf` 把整段施法的默认墨色换成高明度青白 `LDHitVfx::TacticalTint`（护盾蓝提亮），原元素色降为点缀。
+  重档的热环仍按控制 / 位移标记着色。弹道本身（`FLDObservedProjectileView`）不带此标记，未染色——未实机验证。
+- **二阶形态**（Phase 2E，`LDCastLook::Evolved`，`Threat` 字节第 7 位，观察协议 45）：没有配方要求的 2 张同名牌装在同一技能上时（`LDSkillCraft::SkillEvolved`），
+  服务器与本人构筑都标记这次释放；`ULDHumanoidVisualComponent::UpdateRelease` 把出手各层宽度 ×`LDHitVfx::EvolvedScale` 1.25 并在脚下开一圈金色 `RingBand`，
+  `LDHitVfx::CastLookOf` 在没有副色时取金色 `EvolvedGold` 作副色；每局每个技能第一次以二阶释放时本人另播升级金浪（`LDHitFeel::AdvanceEvolveRite`）。
+  只复用现有系统改尺寸与颜色，方案没给具体形态，未实机验证。
+- **王牌·E 开放仪式**（仅本人，`LDHitFeel::AdvanceAceRite`，`ALDCharacter`）：同一局里第三个技能槽开放（R2）时在脚下播放升级的金色 `LevelUp` 身体事件；
+  此后第一次放 E 镜头向后推 10 cm（`LDHitFeel::AceRecoilKickCm`，减少效果时 ×0.45）。只复用现有资源，未实机验证。
 - **威胁档**（`LDCastLook::Compose`，阈值在 `content.json` 的 `PRESENTATION.Threat*`）：重 `Heavy` = 有控制或位移标记，或伤害占比 / 大范围伤害达到阈值；打击 `Strike` = 其余有伤害或区域的；无害 `None`。
-- 前摇与释放层由 `LDSliceVfx::CastLayers` 合成，层数有上限；他人看到的前摇与本人完全相同，只减装饰层。
+- **重招危险框**（Phase 2C，`LDCastLook::DangerFrameOf`，世界地面墨线 `LDWorldLabels` 的 `PaintWindup`）：只有重招（`Commit`：王牌·E、显式硬控 / 抓投、
+  推拉至少 `COMBAT.CommitDisplaceCm` 320 cm，Review1-A；前摇至少按载体 0.35 / 0.45 / 0.50 s，见 `docs/systems/COMBAT_AND_GROWTH.md`）的前摇画危险框；
+  只因 150 cm 位移或伤害占比进重档的施法仍是重档命中特效，但不画框。防视觉污染三原则：
+  ① 不画实心色块：只画细外框（1.7 px），内部一条扫描线随前摇进度从脚下扫到射程（直线带）或从圆心扫到半径（圆环），扫过的 1/4、1/2、3/4 处留 30% 淡线；
+  ② 只用两色：硬控（`CommitControl`，或控制标记）猩红 `LDCastLook::CrimsonInk`，其余（无控制的王牌·E）焦橙 `BurntOrangeInk`，框内各层不再用元素色；
+  他人的框只有在施法者离本人身体超过 `PRESENTATION.ThreatFarCm` 400 cm、**且**本人受击体（胶囊）到这次释放真实危险形状的有向距离超过 `LDCastLook::DangerNearCm` 150 cm（形状内为 0）时，
+  透明度才乘 `PRESENTATION.ThreatFarDim` 0.4 并静音蓄力声（压暗系数为待 PO 确认的假设，方案未给数值）；P3-C：圆（自身范围、已公开落点的着陆圈）、直线 / 飞行带、冲锋路径（至少施法者身宽）、
+  锥形与锁定目标（只对被 C-12 锁定的本人）都按 P1-C 已公开的单一权威几何（`FLDObservedCastView::ReachCm` / `WidthCm`）算距离（`LDCastLook::DangerShapeOf` / `DangerClearanceCm`），
+  圈内或近边 150 cm 以内（含飞行 / 冲锋路径盖过本人）一律满亮红框 + 满蓄力警报，绝不压暗；只知道施法者距离时按释放能到达的最大包络保守豁免（`DangerEnvelopeClearanceCm`，着陆点未公开的落点按射程 + 落点半径）；
+  P4 A6：本人被这次释放 C-12 锁定（本帧 `FLDWorldView::IncomingLocks` 列出施法者句柄，`LDCastLook::LocksObserver`）时，任何投送形状的距离都按 0 计（`DangerShapeOf` 的 `bLocksObserver`），世界层红框、蓄力声与 Tier 0 警报共用这一来源，4 m 外也满亮、不静音；
+  ③ 框整体比普通地面墨线再抬高 `PRESENTATION.ThreatFrameLiftCm` 4 cm，盖过元素地面贴花。框只随施法者可见时的施法外观出现（观察规则不变：看不见施法者的观察者收不到）。
+  未做实机截图验证。
+- **钉墙火花与闷响**（Phase 2C，`ELDObservedBodyHitFx::WallPin*`，只发给看得见被钉身体的观察者 `ForEachBodyFxViewer`）：都播撞墙身体事件 `PlayerWallImpact`，
+  再按材质叠一层现有素材（`LDSliceVfx::WallPinLookOf`）：水泥墙 `DustRing` ×0.3 灰尘，栏杆（挡人不挡视线的阻挡）`LightningHit` ×0.3 火花，筑墙 / 书包 `DustRing` ×0.22 碎屑。
+  材质由被撞组件判定（`ULDCharacterMovementComponent::SurfaceOf`）。未实机验证。
+- **免控霸体与抵抗火花**（P1-D，`ULDHumanoidVisualComponent::UpdateImmuneStance`，挂在 `UpdateStates` 的 Guards 循环之后）：身体处于「急眼了」守护期或 ST-01 预算免控期
+  （公开 `CueFlags` 的 `ProtoAgencyGuard` / `ControlImmune`，本人读 `OwnProtoFlags`，`LDObservation::HoldsControlImmunity`）时，
+  每 0.25 s 叠一层持续 0.5 s 的琥珀金 `bShell` 边光壳（`LDHitVfx::ImmuneLookOf`，复用 `BodyGlowMaterial`，两层交叠不留空档），脚下贴地一块 130 cm 的六边形重锚底座
+  （复用命中图层材质 `M_LDHitLayer` 与 `hit_hex` 遮罩，`ULDImpactFxSubsystem::MakeLayerPaint` / `LayerPlane`，每帧放到 `FloorUnder` 脚下）；他人身上 ×0.75 亮度，特效强度为 0 时不画。
+  免控期内被推不播受击后仰片段、不加推力倾斜（`PlayClip` / `Animate`），位移本身照常显示。被抵抗的硬控 / 推动或被复活保护抵消的敌对命中（`EventResisted` / `EventImmune`）
+  在胸口爆一团无烟、下坠的金色火花（`LDHitVfx::ImmuneSparksOf`，复用 `Strike` 预设改色），声音见[音频与手感](AUDIO_AND_FEEL.md)；这两个事件只发给看得见来源的观察者，
+  见[视野与界面手册](VISION_AND_UI.md)。只复用现有材质、遮罩、壳与粒子，未实机验证画面。
+- **迷雾消隐剪影**（P1-D，`ULDImpactFxSubsystem::FogSilhouette`）：单位离开视野时复制它当前姿态成一具冷灰蓝 `bShell` 边光剪影（`LDHitVfx::FogSilhouetteOf`，无纹理，
+  减少特效只压暗不关），剪影不属于任何身体（`FLiveGhost::bFree`，代理销毁不清掉它），沿最后显示速度（`FogSilhouetteDrift`，上限 1000 cm/s）滑行 0.25 s 淡出后回到对象池。
+  规则见[视野与界面手册](VISION_AND_UI.md)。未实机验证画面。
+- **动作化构筑牌**（Phase 2E 第 2 部分，`ELDObservedBodyHitFx::Card*`，只发给看得见该身体的观察者）：全部复用现有系统重新着色、缩放和定时（`LDHitVfx::CardFxLookOf`，`LDPlayerController` 渲染）：
+  碰瓷 / 打回去冷白环带 + 小电火花；铁头功脚下红色危险框 0.5 s；回春碎裂为绿色碎片；护身破盾淡白气浪 + 尘环；揍人续命粗红挥弧；
+  一群人一起挨琥珀冲击环 + 重尘环；补一脚的追击被补上时环碎成橙色碎片（`CardJuggleBreak`）；手感火热金色暴击；连珠炮每发小枪口火花；吨位碾压脚下尘印；脑子转得快青色电弧。
+  再给我来一下在目标脚下用两道地面笔划（`LDHitVfx::RefreshCrossOf`，切片纹理 `ChainBScorchDash`，先后各 0.12 s 喷出）画金黄「×」，留在原地持续到标记的 4 s 结束。
+  持续类身上牌效（Phase 2E 第 3 部分）跟随身体：回春 2.5 s 翠绿标记与补一脚橙色追击环（`RingNext`）由公开 `CueFlags` 的 `MendAura` / `ChaseRing`
+  驱动（服务器 `LDCombatSourceRules::CardAuraFlags`），`ULDHumanoidVisualComponent` 每帧把循环特效放在脚下地面（`LDHitVfx::CardAuraLookOf`，他人身上 ×0.75 亮度），
+  位清掉的那一帧消失；回春被选手直击打断时位清掉并播碎片，追击环在追击窗口（空中或落地 0.75 s）结束或被补上时消失。
+  P3-C（FFA 回春，`LDHitVfx::CardAuraLookOf(Flag, bOwnBody)`）：只有施法者本人看到自己脚下 70 cm 的翠绿虚线环（`RingNext`）；他人身上只是贴着脚踝、直径 60 cm 的淡翠绿微光（`OwnMark` 的柔光盘，强度 1.1），
+  绝不画成别人会误读为加速垫或区域的地面绿圈。“向内收拢上升”的虚线运动需要改 `RingNext` 资产，当前只复用其静态虚线；`ULDHumanoidVisualComponent` 改用这个重载之前仍按旧外观绘制。
+  本人的「重锤」小标、操作条青色电弧与瞄准预览金色刻线见[视野与界面手册](VISION_AND_UI.md)。表现参数在 `LDHitVfx`（`CardFxLookOf`、`CardAuraLookOf`、`CrossStroke*`）与 `LDHUD.cpp`（`HudQuickWitArc*`、`HudSweetTick*`）。
+  `Scripts\CaptureDemoArt.ps1 -VfxProof cardlooks` 在演示图舞台身体上检查两种环出现、随身体移动、碎裂即消失与「×」4 s 后释放（只是表现探针，不是画面验收）。未实机验证画面。
+- **方向技能弹道的速度外观**（`FLDObservedProjectileView::FlightVisual` 第 2–3 位，服务器按整段弹速比该槽白板裸速与 `PRESENTATION.Flight*` 分档，`LDSkillCraft::FlightTierOf`）：
+  只用现有资源参数化（`LDSliceVfx::FlightTierLookOf`，代理 `ALDObservedProjectileProxy::PresentFlightTier`）——重慢（低于 0.8×）飞行体横向加粗、沿途每 70 ms 在地面落一个小 `DustRing` 尘烟；标准（0.8×–1.25×）是原样的 `特效_方向技能_飞行`；
+  破风（1.25× 起）飞行体变细、身后拖一段金色 `DashWake`；超音速（1.6× 起）更细、拖白金尾迹，出手处（从起点看见时）横向爆一圈 `DustRing` 烟环。
+  飞行系统只公开 `User.ProjectileSpeedCmPerSec`，颜色无法直接改，故“金锥”由金色尾迹层表达；只改横向缩放，核心沿飞行方向的运动不变。尾迹与尘烟算装饰，受 `DecorShown` 预算与特效强度约束。
+- **四类地面几何语法**（P3-C，`LDGroundRing`，只用现有立方体、`M_Character` 与已生成的 Niagara 系统，不新增资产）：不靠背颜色，靠形状与高度 0.1 秒分清该踩还是该躲。
+  ① 争夺目标圈（中心喷涂圈 `ALDCaptureMarker`、交章 250 cm 栈桥 / F3 卸货口、迷你旗、擂台，`ALDShowdownRingMarker` 按 HUD 的圈键 `LDGroundRing::GrammarOfKey` 判为 `Contested`）：
+  在批准半径内侧铺一条静态暖金 #FFD23D 双轨底座（`BaseTrackTransforms`：外轨外缘恰为批准半径、宽 5 cm，内轨再向内 14 cm），整体抬高 `BaseLiftCm` 4 cm 盖过地面墨线与元素贴花，火海压到脚踝后不再被吞没；
+  ② 危险 / 封锁区：持续火海见 §0 表（主喷口压到脚踝 ≤ 25 cm，边缘稀疏半身火舌，遵守本地特效强度）；FFA 中他人来源的地面状态（`ALDObservedGroundProxy`，按 `OwnerSeat` 与本人座位 `IsEnemyField`）
+  与他人技能区域（`ALDObservedProjectileProxy`，`!bOwn`）在外缘外 4 cm 加一圈 2 px（5 cm）危险红 #E8002E 暗焰裙边（`SkirtOutline` / `SkirtRed`）；
+  画地为牢：区域盖住被区域暂停的交章读条（`bDeliverHeld` + `FLDCarrierPingView::bZoneHeld`）或被冻结的喷涂圈时，沿区域边缘立 40 cm 立面矮栅（`FenceTransforms`，柱 + 顶栏，区域本色）。
+  观察协议没有公开“这是画地为牢区域”的标记，这是按公开暂停事实反推的过渡做法，同一处若叠着别的区域也会被画栅，正式做法需要观察协议公开区域标记；
+  ③ 增益 / 地形装置：终局加速带不画圆圈、不再用引擎方块拼白模，改为一块雾港街道改装气压导流板 `SM_LD_SpeedPad`（`SourceData/VFX/Blender/slice_props.py` 生成，`LDSliceVfx::EMesh::SpeedPad`，
+  `ImportDemoArt.ps1 -Mode ImportVFX` 导入）：超低贴地切角暗铁甲板（边缘 3 cm 斜坡不绊脚）、铆钉侧翼与进气百叶为 Body（`M_Character` 暗铁 `RunwayIron`）；三组内嵌前掠流线双折光槽、两条边灯线与出风鳍片为 Trim，
+  用切片材质 `M_LDSlice` 读 `tex_slash_edge`：光槽 UV 落在白热芯（Core = 薄荷青 #2DD4BF），鳍片与边灯落在墨线带（Ink = 街道金 `RunwayGold`），两处 UV 都选在 V 翻转前后读值相同的行；
+  Trim 以 `RunwayBreath`（0.8 Hz，1–1.8 倍，本机降特效时减弱、关特效时不动）呼吸。导流板沿服务器落座时给出的路面前进方向与坡度摆放（`FLDShowdownView::BoostPadForwards`、`LDGroundRing::RunwayAlong` /
+  `RunwayPlateRotation`；没有时退回 `RunwayForward` 的「喷涂圈经此垫绕路最少的交章门」方向；不写死坐标，`L_Demo` 正北是世界 −Y），+X 即加速方向；板上再沿路面贴地吹一道低空 `DashWake` 气流（按本机特效强度，关特效时不放）。
+  导流板未导入时由一张贴花顶替（`MI_Vfx_Decal_Simple_Circle4` 父材质 `M_Vfx_Decal_Simple` + `T_Vfx_Mark_Arrow01` 双人字，青色箭头压在略大、向后错开的金色底纹上），两者都不碰撞、不影响导航与投影；
+  落座规则见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)。FFA 回春见上条；
+  ④ 声呐脉冲环由界面层 `LDWorldLabels` 绘制（本批未改），目标是冷蓝白 #93C5FD、1.5 px 单线、扫过即散、不铺地，见[视野与界面手册](VISION_AND_UI.md)。全部未实机验证画面。- 前摇与释放层由 `LDSliceVfx::CastLayers` 合成，层数有上限；他人看到的前摇与本人完全相同，只减装饰层。
+- **目标道具**（Phase 5A，`LDObjectiveProps`，美术目录 `FLDArtResolved::FindProp` 的成品道具，按真实厘米 1:1、底面中心为原点；`OnFootprint` 兜底把不在底面中心的模型摆回足迹中心）：
+  全部纯表现——不碰撞、不重叠、不影响导航、不投影、不收贴花，只读公开视图摆放；某件道具不在目录里时保留它之前的外观，并按道具各记一次 `LD_OBJECTIVE_PROP_MISSING`（Display 级），规则与半径一概不变。
+  ① 终局徽章 `p5a_emblem_spraycan`：无人持有时由 `ALDEmblemMarker`（`ALDGameState::SyncEmblemMarker`）在公开落点上方悬浮 38 cm、上下浮动 7 cm、每秒转 55°，`Flash` 金色呼吸发光（`EmblemHover` / `EmblemGlow`）；
+  被持有时改由持章者的身体（`ULDHumanoidVisualComponent::IsCarriedShown`）背在身后（最长边 34 cm、斜挂 18°，金光减半），F3 黑箱 `p5a_escort_case` 同样背成约 52 cm 的小箱（`BackMount`：薄边贴背、离身体中线 15 cm、跟随身体朝向、前倾与体型）。
+  只有本机观察者已经看得见的身体才背：本人身体，或本机视野中继在当前观察帧里正呈现的选手代理（`LDObjectiveProps::WearsCarried`，SC-06）；迷雾外、未呈现、倒地木偶都不画，持有者是谁只读公开视图。
+  ② 交章点 `p5a_gate_turnstile` 与 F3 卸货口 `p5a_escort_dock`：`ALDShowdownRingMarker` 按圈心认出交章门或已开放的卸货口，在圈边朝圈心立一台（`EdgeFacingCentre`；交章门立在朝喷涂圈一侧，卸货口立在朝黑箱起点一侧，高度贴可走地面）；
+  读条进行中门体 `Flash` 快速鼓动（交章金、卸货口绿），被别人在圈里压住时慢闪危险红（`GateRead` / `DockRead` / `ReadGlow`）；终局只有一个交章门时才亮，因为读条不公开门号；开放的卸货口平时留一层淡绿灯。
+  ③ F1 迷你旗 `p5a_miniflag_banner` 立在旗圈中心，名字含 cloth / banner / tint 的材质槽染成当前独占喷涂者（没有则为胜者）的席位色，无人时为中性米白（`FlagTint`）；模型没有这类槽时改用该色的淡 `Flash`。
+  ④ 天降外卖：目录的空投道具已是 `p5a_airdrop_bag` 时直接用它的足迹变换，否则找到外卖袋就把它摆在落点足迹中心，都没有时仍是原木箱；F3 黑箱落地时为 `p5a_escort_case`，缺失时退回空投木箱。
+  ⑤ 快递柜：`ALDLockerMarker`（`ALDGameState::SyncLockerMarker`）在每个公开在场的快递柜位置立 `p5a_locker_smart`（正面朝旗杆），冷区肥柜为 `p5a_cold_locker`（缺失时用普通柜体加更亮的冰蓝灯代替，仍和普通柜分得清）；
+  未开时门灯常亮（普通柜橙、冷区柜冰蓝），有人在开时快速闪；在关闭时刻前离开公开视图的柜子判为已被打开（`LockerOpened`），留在原地压暗到一半、歪 7° 下沉 1.5 cm，直到本段野外结束；到点消失的直接撤掉。
+  ⑥ F2 擂台围栏 `p5a_arena_fence`：`ALDArenaFenceMarker` 用约 240 cm 一段的横幅围栏首尾相接围满批准半径（`FenceSegments`：每段是圆上相邻两点的弦，段数 `ceil(2πR/240)` 且不少于 6，段长不超过模型），接缝处留亮色小帽；
+  预告期是 26 cm 矮桩，开打时 0.6 s 升到满高；缺道具时仍是原来的 32 根立柱加两道横栏。全部未实机验证画面。
 - **素材包系统**作为一层播放：`ULDImpactFxSubsystem::PlayPack(LDSliceVfx::EPack, …)`，路径表 `LDSliceVfx::PackPath`；只改整体缩放、公开的 User 参数与按名字关闭发射器（`PackMutedEmitters`），
   缺失时记一次 `LD_PACK_FX missing` 并跳过。按路径加载的素材不会被引用带进打包：新增 `EPack` 时把它的目录加进 `Config/DefaultGame.ini` 的 `DirectoriesToAlwaysCook`。
+- **Phase 5A 道具外观**（纯表现，权威身体、碰撞、视野与投射物合法性 SC-06 不变；缺任何一件都记一次日志并保持原外观）：
+  ① 投掷物：`LDThrownProps::PropOf` 按外观与主元素选目录道具（`FLDArtResolved::FindProp`）——袜子（含回收）与腐蚀元素的粉笔投掷用 `p5a_thrown_sock`，火用 `p5a_thrown_thermos`，水 / 冰用 `p5a_thrown_boba`，
+  电用 `p5a_thrown_stool`，其余粉笔（含回收）用 `p5a_thrown_chalk`；道具以原点为中心、+X 朝飞行方向，按目录尺寸、自带材质画在 `ObservedChalk` 上，尾迹与爆点不变；
+  目录缺件时仍是原圆柱 / 外卖盒。观察协议对粉笔投掷没有公开“重型物理投掷”标记，凳子只由电元素触发；原圆柱不旋转，道具也只沿朝向、不自转。
+  ② 休整弹簧假人：观察单位带 `bRestDummy` 时，`ALDObservedEntityProxy` 把 `p5a_rest_dummy`（底部居中）挂在身体内枢轴的脚下（`ULDHumanoidVisualComponent::SetStandIn`），
+  原怪物身体、穿戴件与球只停止渲染，仍负责姿态、拾取、标记与命中特效；假人材质跟着身体受击闪光，受击后绕底座摆动 0.6 s（6°、3.5 Hz，待验收）；推出圈由界面层照旧绘制。
+  假人倒下不留怪物尸体、离开视野不留怪物剪影（元素状态的边光壳仍按隐藏身体的姿态生成，未处理）。
+  ③ 篮球与栓绳用本机 NoAI 素材（只按软路径与名称加载，见[第三方素材](THIRD_PARTY_ASSETS.md) §2，`LDLocalArt`）：`ULDBasketballAnimInstance::Bind` 在有 `SM_P5A_Basketball` 时换下导入时绑定的引擎球体，
+  去掉覆盖材质、按标定半径 `BallRadiusCm`（12 cm）缩放；连体婴栓绳在有 `SM_P5A_CautionTape` 时改画警戒带：每段严格取网格自身沿 X 的长度、不拉伸，段数为弧长除以段长取整
+  （`LDTetherRope::TapePieces`，1–32 段），整串居中，两端最多差四分之一段、落在髋部身体内；带面朝上、宽度水平。警戒带用自带材质，不再有麻绳的粗细与颜色绷紧提示，只保留垂度。
+  缺本机素材时分别保留球体与三股圆柱麻绳。全部未实机验证画面，外观由用户验收。

@@ -150,6 +150,7 @@ struct FLDAttributeProjection
     int64 MissingHPAttackSpeedBp = 0;
     // Every installed card, sorted by serial.
     TArray<FLDInstalledCardTerm> InstalledCards;
+    int64 RunUpWindowMs = 0;
     // The effect operations InstalledCards carry, filled by LDAttributeProjection::Project (bCardOpsIndexed); a card-effect
     // read of an operation none carries returns at once. A projection assembled by hand is read card by card.
     static constexpr int32 CardOpWords = 8;
@@ -226,4 +227,7 @@ namespace LDAttributeProjection
     // One final-maximum conversion, floor(OldCurrent x NewMax / OldMax); life eligibility stays with the caller.
     LOCKDOWN_API FLDResourceMaxChangeResult ResourceMaxChange(
         const FLDResourceMaxChangeInput& Input, const FLDDemoContentSnapshot& Catalog);
+    // The projected attribute a typed bonus raises (a ratio adds to its percent term; crit chance takes probability points);
+    // Count for an unsupported stat. The one mapping the projection, the HUD and the build ring read.
+    LOCKDOWN_API ELDProjectedAttribute BonusAttribute(ELDDemoBonusStat Stat);
 }

@@ -2,6 +2,8 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Audio/LDAudioTypes.h"
+#include "Audio/LDAudioFeel.h"
+#include "Engine/TimerHandle.h"
 #include "UObject/ObjectKey.h"
 #include "LDAudioSubsystem.generated.h"
 
@@ -33,6 +35,10 @@ public:
     // audio device of every new world. The effective gain of a bus is Master x its own.
     void ApplyBusVolume(ELDAudioBus Bus, float Linear);
     float GetBusVolume(ELDAudioBus Bus) const;
+    // Presentation only: holds the ambience bus at Share (0..1) of the player's volume, fading over AmbienceDuckFadeSec, while
+    // the own heart is heard; 1 releases it. GetBusVolume keeps the player's own value.
+    void SetAmbienceDuck(float Share);
+    static constexpr float AmbienceDuckFadeSec = .4f;
     // One short representative sound on Bus for the settings slider (Master and Sfx: a combo hit; UI: a click). Music and
     // ambience have none (they already play). False without a catalog or an audio device.
     bool PlayBusPreview(ELDAudioBus Bus);
@@ -52,15 +58,25 @@ public:
     // its loop and fades in over LDAudio::AmbienceFadeSec, each one no longer listed fades out; those listed keep playing.
     void SetWeather(TConstArrayView<ELDAudioCue> Beds);
     // A 2D take of Cue. The multiplier is clamped to 0..2 and the pitch to 0.5..2; false for a non-finite value, a
-    // missing catalog or no audio device.
+    // missing catalog or no audio device. P3-C: every play goes through the mix (LDAudioFeel::MixTierOf of the cue, 2D or at
+    // a place, and LDAudioFeel::MixGain); an alarm plays on its own voices, never ducked, and ducks the combat and ambient noise.
     bool Play(ELDAudioCue Cue, float VolumeMultiplier = 1.f, float Pitch = 1.f);
     // A take of Cue at a world location with the body attenuation (only for bodies the local player sees).
     bool PlayAt(ELDAudioCue Cue, const FVector& Location, float VolumeMultiplier = 1.f, float Pitch = 1.f);
+    // A take of Cue in a tier its caller knows (an immune clang's alarm, the own blow's shield break), 2D or at Location.
+    bool PlayTier(LDAudioFeel::EMixTier Tier, ELDAudioCue Cue, bool bSpatial, const FVector& Location, float VolumeMultiplier = 1.f,
+        float Pitch = 1.f);
     // A skill voice's release (ELDSkillVoice), 2D (bSpatial false) or at Location; a voice without its own sound releases
     // with CastRelease.
     bool PlaySkillRelease(ELDSkillVoice Voice, bool bSpatial, const FVector& Location, float VolumeMultiplier = 1.f);
     // A cue that its caller may cut short (a cast charge): the playing component, or null when nothing plays.
     UAudioComponent* Start(ELDAudioCue Cue, bool bSpatial, const FVector& Location, float VolumeMultiplier = 1.f);
+    UAudioComponent* StartTier(LDAudioFeel::EMixTier Tier, ELDAudioCue Cue, bool bSpatial, const FVector& Location, float VolumeMultiplier = 1.f);
+    // A visible body (its presentation object) swinging, hitting, releasing or struck at At: the crowd the mix lowers others'
+    // basic attacks and the ground loops in (LDAudioFeel::FCrowdMeter).
+    void NoteFighter(const UObject& Body, const FVector& At);
+    // The mix's current gain on the ground loops (the alarm's duck and the crowd).
+    float GetGroundLoopGain() const { return GroundLoopGain; }
     bool HasOwnSkillRelease(ELDSkillVoice Voice) const;
     // A skill voice's hit at a visible body's location; false (nothing played) when the voice has no hit of its own.
     bool PlaySkillHit(ELDSkillVoice Voice, const FVector& Location, float VolumeMultiplier = 1.f);
@@ -107,6 +123,7 @@ private:
     float BusVolumes[LDAudio::BusCount] = { 1.f, .6f, 1.f, 1.f, 1.f };
     // Last volumes handed to the device's class overrides; -1 until the first push.
     float AppliedVolumes[LDAudio::BusCount] = { -1.f, -1.f, -1.f, -1.f, -1.f };
+    float AmbienceDuck = 1.f;
     bool bMixPushed = false;
     uint32 PushedDevice = 0;
     bool bReportedUnavailable = false;
@@ -122,11 +139,34 @@ private:
     UWorld* ReadyWorld(const FString& What);
     // A take index into Takes that differs from Last when there is a choice; INDEX_NONE for none.
     int32 PickTake(const TArray<int32>& Pool, int32& Last);
-    // Plays one take (logged first under -LDAudioEventLog); with Keep, a component the caller may stop is returned there.
+    // Plays one take (logged first under -LDAudioEventLog); with Keep, a component the caller may stop is returned there. An
+    // alarm (bAlarm) takes its own voices, apart from the same sound's other plays.
     bool Emit(const FString& What, int32 Take, bool bSpatial, const FVector& Location, float Volume, float Pitch, bool bInterface,
-        UAudioComponent** Keep = nullptr);
+        UAudioComponent** Keep = nullptr, bool bAlarm = false);
     // The sound's own voice limit (AUDIO_AND_FEEL §3): interface 2, element states and reactions 3, every other sound 4;
     // the oldest voice of the group stops, and a retrigger inside 25 ms is one sound.
     USoundConcurrency* ConcurrencyOf(const FString& What, bool bInterface);
     void StopMusic();
+    // P3-C mix: the gain a play of Cue in Tier takes now (an alarm triggers the duck and takes 1); RefreshMix re-applies the
+    // duck and the crowd to the ground loops and the live sounds (P4 A6) and looks again while either lasts.
+    float MixVolume(LDAudioFeel::EMixTier Tier, ELDAudioCue Cue);
+    void RefreshMix();
+    // P4 A6: a play of a take in Tier (the mix gain of MixCue, an alarm on its own voices); a duckable one keeps its component
+    // in the live mix (TrackLive), so RefreshMix re-gains it while it plays.
+    bool EmitMixed(const FString& What, int32 Take, bool bSpatial, const FVector& Location, float VolumeMultiplier, float Pitch,
+        bool bInterface, LDAudioFeel::EMixTier Tier, ELDAudioCue MixCue);
+    // StartTier's work; bLiveMix false for a ground loop, which keeps GroundLoopGain instead.
+    UAudioComponent* StartMixed(LDAudioFeel::EMixTier Tier, ELDAudioCue Cue, bool bSpatial, const FVector& Location, float VolumeMultiplier,
+        bool bLiveMix);
+    void TrackLive(UAudioComponent* Playing, LDAudioFeel::EMixTier Tier, bool bBasicNoise, float BaseVolume, float Gain);
+    // Forgets live sounds that stopped or destroyed themselves.
+    void PruneLive();
+    static constexpr int32 LiveSoundPrune = 48;
+    LDAudioFeel::FLiveMix LiveMix;
+    TMap<uint64, TWeakObjectPtr<UAudioComponent>> LiveSounds;
+    uint64 NextLiveKey = 0;
+    LDAudioFeel::FAlarmDuck AlarmDuck;
+    LDAudioFeel::FCrowdMeter Crowd;
+    float GroundLoopGain = 1.f;
+    FTimerHandle MixTimer;
 };

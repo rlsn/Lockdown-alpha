@@ -11,7 +11,6 @@
 
 class ULDHumanoidVisualComponent;
 class ULDCombatVfxCatalog;
-class UPrimaryAssetLabel;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UMaterialInterface;
@@ -21,6 +20,7 @@ class UPoseableMeshComponent;
 class USkeletalMeshComponent;
 class UMaterialInstanceDynamic;
 class FLDDemoContentSnapshot;
+struct FLDDemoContentDefinitions;
 class UTexture2D;
 
 namespace LDImpactFx
@@ -42,6 +42,90 @@ namespace LDImpactFx
     constexpr int32 MaxAreaDecorPerLook = 4;
     struct FDecorCandidate { uint8 Look = 0; bool bFlight = false; double DistanceSq = 0.; };
     LOCKDOWN_API TArray<bool> DecorShown(TConstArrayView<FDecorCandidate> Candidates);
+    // P3-F: a lasting ground state's interior (ULDImpactFxSubsystem::ShowGround's looping system) shares the MaxBursts pool
+    // and never stands outside it: at most MaxGroundDecor interiors show at once, the local player's own first, then nearest
+    // the view; a trimmed interior pauses hidden until there is room again. Its danger edge (the observed ground proxy's
+    // outline, skirt and rim jets) is drawn apart from this and always shows. A shown interior counts in the pool as a kept
+    // entry of kind EBudget::Count: the short effects make room around it and never evict it.
+    constexpr int32 MaxGroundDecor = 12;
+    struct FGroundDecorCandidate { bool bOwn = false; double DistanceSq = 0.; };
+    LOCKDOWN_API TArray<bool> GroundDecorShown(TConstArrayView<FGroundDecorCandidate> Candidates);
+    // P3-C 火海压脚踝: a lasting fire floor's jet (NS_Fire_Jet_Trial, authored FireJetAuthoredCm tall) is scaled to burn no higher
+    // than FireAnkleCm over the floor, so a contested circle's gold base under it stays readable; only a sparse few half-body
+    // jets (FireRimCm) stand on its edge, one per FireRimSpacingCm of rim (FireRimMin..FireRimMax), times the local effect
+    // strength (none at 0).
+    constexpr float FireJetAuthoredCm = 87.5f;
+    constexpr float FireAnkleCm = 25.f;
+    constexpr float FireRimCm = 50.f;
+    constexpr float FireRimSpacingCm = 320.f;
+    constexpr int32 FireRimMin = 2;
+    constexpr int32 FireRimMax = 6;
+    inline float FireAnkleScale() { return FireAnkleCm / FireJetAuthoredCm; }
+    inline float FireRimScale() { return FireRimCm / FireJetAuthoredCm; }
+    LOCKDOWN_API int32 FireRimFlames(float RimCm, float EffectScale);
+
+    // View culling: instant effects and the worn burn/rot loops are checked against the local camera's view grown by
+    // ViewMarginCm on every side. An instant effect starting outside it is skipped; a worn loop outside it pauses hidden and
+    // resumes when it comes back. Inside it every effect looks as authored. No local view (a server, a probe without a
+    // player): nothing is culled.
+    constexpr double ViewMarginCm = 450.;
+    struct FViewVolume
+    {
+        bool bValid = false;
+        bool bOrtho = false;
+        FVector Origin = FVector::ZeroVector;
+        FVector Forward = FVector::ForwardVector, Right = FVector::RightVector, Up = FVector::UpVector;
+        // Perspective: the tangents of the horizontal and vertical half angles. Orthographic: the half extents (cm).
+        double HalfX = 1., HalfY = 1.;
+    };
+    // The camera's view (UE axes: X forward, Y right, Z up); Aspect is width over height. Invalid for a degenerate input.
+    LOCKDOWN_API FViewVolume MakeViewVolume(const FVector& Origin, const FRotator& Rotation, float HorizontalFovDegrees, double Aspect,
+        bool bOrtho = false, float OrthoWidth = 0.f);
+    LOCKDOWN_API bool InView(const FViewVolume& View, const FVector& At, double MarginCm = ViewMarginCm);
+    // A band from Start to End, ExtraCm wide, is in view when a point along it is (sampled one margin apart, at most 16 steps).
+    LOCKDOWN_API bool SpanInView(const FViewVolume& View, const FVector& Start, const FVector& End, double ExtraCm);
+    // A Play effect lasting longer than this (or a telegraph) is not instant: it starts even out of view.
+    constexpr float InstantMaxSeconds = 2.f;
+    // Whether a body event is skipped when it starts out of view: the instant ones. Lasting ones (an overload's or methane's
+    // zone, a ferment, the freeze's ice, a melt) and the own player's events (level up, spawn, dash, charge, wall impact,
+    // the directional flight) always play.
+    LOCKDOWN_API bool CullsOutOfView(LDSliceVfx::EBodyEvent Event);
+
+    // Hero focus for the worn fluid systems (BurnBody NS_BodyFire_NF_Trial, RotBodySmoke NS_Spawn_Ninja_Root_Trial): in view,
+    // the own body and the HeroFluidOthers nearest other bodies wearing a burn or a rot wear the original systems; a further
+    // one wears the light layer (ESystem::BurnState / RotState) and is upgraded as soon as a slot frees. A body holding a slot
+    // keeps it against a newcomer less than HeroStickCm nearer, so two bodies at about the same distance never flicker.
+    constexpr int32 HeroFluidOthers = 4;
+    constexpr double HeroStickCm = 300.;
+    struct FHeroCandidate { bool bOwn = false; bool bInView = true; bool bHero = false; double Distance = 0.; };
+    LOCKDOWN_API TArray<bool> HeroFluidShown(TConstArrayView<FHeroCandidate> Candidates);
+    // A worn fluid instance is never reset while it runs: an ended, hidden, out-of-view or demoted one parks (paused and
+    // hidden, its Grid3D data kept) on its body for reuse. At most FluidPoolCap instances of a kind live at once (the longest
+    // parked goes first) and one parked for FluidParkedSeconds is released.
+    constexpr int32 FluidPoolCap = 8;
+    constexpr double FluidParkedSeconds = 20.;
+
+    // Reaction bursts (ULDImpactFxSubsystem::PlayReactionEvent): only a true duplicate merges, the same reaction's same part
+    // within ReactionMergeCm and ReactionMergeSeconds of a live one (one full original effect shows). A safety cap far above a
+    // normal fight keeps at most MaxReactionBursts alive.
+    constexpr double ReactionMergeCm = 150.;
+    constexpr double ReactionMergeSeconds = .08;
+    constexpr int32 MaxReactionBursts = 32;
+    struct FReactionBurst
+    {
+        uint8 Reaction = 0;
+        uint8 Part = 0;
+        FVector At = FVector::ZeroVector;
+        double StartedAt = 0.;
+        bool bPriority = false;  // the own body's, or one the local player caused
+        bool bInView = true;
+        double DistanceSq = 0.;  // from the local view's focus
+    };
+    // The live burst Arrived duplicates, or INDEX_NONE.
+    LOCKDOWN_API int32 FindDuplicateBurst(TConstArrayView<FReactionBurst> Live, const FReactionBurst& Arrived);
+    // With MaxReactionBursts alive, the one to end for Arrived (Live.Num(): Arrived itself is not shown): an ordinary one
+    // before a priority one, then out of view before in view, then the farthest, then the oldest. INDEX_NONE under the cap.
+    LOCKDOWN_API int32 PickReactionDrop(TConstArrayView<FReactionBurst> Live, const FReactionBurst& Arrived);
 }
 
 // Local, observation-owned Niagara bursts. Hiding or removing the presented source immediately removes its effects.
@@ -73,6 +157,14 @@ public:
     float LocalEffectScale() const;
     // One afterimage of Source's current pose (LDHitVfx::FGhosts), cleared with Owner. Pooled up to MaxGhosts.
     void Ghost(const USkeletalMeshComponent& Source, const LDHitVfx::FGhosts& Ghosts, const ULDHumanoidVisualComponent& Owner);
+    // P1-D 迷雾消隐剪影: a copy of Source's current pose in Look (LDHitVfx::FogSilhouetteOf) that belongs to no body, so the
+    // body it came from may go at once: it slides Drift (cm/s) from where Source stands and is released when it has faded.
+    // Never a target: it is only a pooled ghost copy, outside every presented-unit lookup.
+    void FogSilhouette(const USkeletalMeshComponent& Source, const LDHitVfx::FGhosts& Look, const FVector& Drift);
+    // P1-D: a new paint of the hit layer material (LDHitVfx::LayerMaterial) showing Mask, owned by Outer, and the plane it
+    // lays on, for a mark a body wears flat at its feet; null until the layer assets have loaded.
+    UMaterialInstanceDynamic* MakeLayerPaint(UObject& Outer, LDHitVfx::EMask Mask);
+    UStaticMesh* LayerPlane();
     int32 LiveGhostCount() const { return LiveGhosts.Num(); }
     static constexpr int32 MaxGhosts = 24;
     // A looping zone (LDHitVfx::FZone) on Owner, centred Offset from it: created, updated, or removed when the zone shows nothing.
@@ -142,6 +234,8 @@ public:
     // A looping generated system owned by the caller (a ground state, a status on a body, a flight): made on Owner's actor
     // and attached to Owner, its user parameters (world space) set on every call. ESystem::Count, a missing asset or a
     // render-less process removes Existing and returns null. The caller keeps the result and destroys it with itself.
+    // A body's burn or rot (bBodyStatus) wears the original fluid system under the hero focus and view culling
+    // (LDImpactFx::HeroFluidShown); the caller then keeps a stable handle and ends it with RestLoop.
     UNiagaraComponent* ShowLoop(USceneComponent& Owner, UNiagaraComponent* Existing, LDSliceVfx::ESystem System, const FVector& Start,
         const FVector& End, const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bFocus, bool bBodyStatus = false);
     // A generated system bound to nothing (a fall's knockout plays out after the body is gone), stopped after Seconds.
@@ -153,6 +247,14 @@ public:
     void PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest);
     void PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At, USceneComponent* Anchor = nullptr,
         const ULDHumanoidVisualComponent* CastSource = nullptr, float AgeSeconds = 0.f, const FRotator& Rotation = FRotator::ZeroRotator);
+    // One part of an element reaction's original burst (PlayBodyEvent's layers) under the reaction budget: a true duplicate
+    // (LDImpactFx::FindDuplicateBurst) merges into the live one, an instant part out of view is skipped, and over
+    // LDImpactFx::MaxReactionBursts the first of PickReactionDrop ends. Whether it showed. bPriority: the own body's or one
+    // the local player caused.
+    bool PlayReactionEvent(uint8 Reaction, LDSliceVfx::EBodyEvent Part, const FVector& At, bool bPriority, float AgeSeconds = 0.f);
+    // Ends a loop ShowLoop returned (its state is over or its body cannot show it): a worn burn or rot parks its original
+    // system for reuse (LDImpactFx::FluidPoolCap), any other loop deactivates at once.
+    void RestLoop(UNiagaraComponent* Effect);
     // A third-party pack system at At, scaled; it plays out and frees itself. Loaded on first use: a missing pack is logged
     // once and the layer is skipped (the game runs without it). Scale follows the local effect strength.
     UNiagaraComponent* PlayPack(LDSliceVfx::EPack Pack, const FVector& At, float Scale, const FRotator& Rotation = FRotator::ZeroRotator);
@@ -168,6 +270,9 @@ public:
     // at its authoritative radius; Alpha <= 0 removes it. OwnerSeat: the own body's seat shows the decoration in full.
     void ShowGround(const AActor& Owner, uint8 Kind, const FVector& Centre, float RadiusCm, float Alpha, uint8 OwnerSeat,
         const FVector4& Layout = FVector4(0, 0, 0, 0));
+    // P3-C: one of a fire floor's sparse half-body rim jets (LDImpactFx::FireRimScale) on the floor under At, owned by the
+    // caller like ShowLoop; null (Existing removed) where it cannot show.
+    UNiagaraComponent* ShowFireRim(USceneComponent& Owner, UNiagaraComponent* Existing, const FVector& At);
     void FinishMiasma(const AActor& Owner);
     // The generated system of a ground state kind; ESystem::Count for a kind without one.
     static LDSliceVfx::ESystem GroundSystem(uint8 Kind);
@@ -186,9 +291,22 @@ public:
     // Elements: a crafted flight's (FLDObservedProjectileView::Elements); its main element inks the designed look.
     UNiagaraComponent* ShowEffect(USceneComponent& Owner, UNiagaraComponent* Existing, ELDObservedProjectileLook Look,
         float RadiusCm, const FRotator& Heading, uint8 Elements = 0);
-    static UNiagaraSystem* GetSkillProjectileFlight();
+    // P1-E: the directional flight's Niagara system, resolved with the other body-event layers (EnsureLoaded); null until
+    // they resolved or where nothing renders. A label object is never loaded at runtime (RuntimeLabelLayers).
+    UNiagaraSystem* GetSkillProjectileFlight() const;
     UNiagaraSystem* GetChargeSystem() const;
-    static double GetSkillProjectileSpeedCmPerSec();
+    // The player death splat (特效_玩家阵亡's one layer, LDPlayerDeathFx), streamed with the world's effects.
+    UNiagaraSystem* GetPlayerDeathSystem() const;
+    // P1-E: the speed the flight's authored core runs at (User.ProjectileSpeedCmPerSec, the proxy's source offset): gameplay
+    // data, the approved native directional flight (NativeFlightSpeedCmPerSec), never a Niagara or label default.
+    double GetSkillProjectileSpeedCmPerSec() const;
+    // The approved projectile_speed (cm/s) of the Q directional blank (ELDDemoAbilityId::CraftQDirectional), the native flight
+    // every directional skill starts from; LDObservation::SkillFlightCoreSpeedCmPerSecond without that row.
+    static double NativeFlightSpeedCmPerSec(const FLDDemoContentDefinitions* Definitions);
+    // A body-event label's Explicit layers (PrimaryAssetLabel:LabelName) from the asset registry's bundle data, the label
+    // itself left out: loading a label object in a game process re-registers its rules on every load (UPrimaryDataAsset::
+    // PostLoad → UPrimaryAssetLabel::UpdateAssetBundleData → UAssetManager::SetPrimaryAssetRules, "Duplicate Rule overrides").
+    static void RuntimeLabelLayers(const TCHAR* LabelName, TArray<FSoftObjectPath>& Out);
     UNiagaraSystem* GetBurstSystem() const { EnsureLoaded(); return BurstSystem; }
     UNiagaraSystem* GetZoneSystem() const { EnsureLoaded(); return ZoneSystem; }
     void ClearFor(const ULDHumanoidVisualComponent& Source);
@@ -225,16 +343,20 @@ private:
         float NextBite = 0;
         // A standing ground state's kind (ShowGround; 0 for every other effect) and what it last showed.
         uint8 Ground = 0;
+        // P3-F: a ground interior over LDImpactFx::MaxGroundDecor, paused and hidden (TrimGroundDecor).
+        bool bGroundTrimmed = false;
         FVector GroundCentre = FVector::ZeroVector;
         float GroundRadius = 0, GroundStrength = 0;
         FVector4 GroundLayout = FVector4(0, 0, 0, 0);
     };
-    // Keeps the short effects under LDImpactFx::MaxBursts: the oldest goes. Standing ground states are outside the cap
-    // (the observation protocol bounds them), so a full load of them never evicts one another.
+    // Keeps the short effects under LDImpactFx::MaxBursts: the oldest goes. Standing ground states are never evicted: their
+    // shown interiors count in the pool and the excess pauses hidden (TrimGroundDecor, P3-F).
     void MakeRoom();
     // Removes what Live's entries of Budget exceed its cap by (after a new one joined it).
     void EnforceBudget(LDImpactFx::EBudget Budget);
     TArray<LDImpactFx::FBudgetEntry> BudgetEntries(TArray<int32>& OutIndex) const;
+    // P3-F: pauses and hides the ground interiors LDImpactFx::GroundDecorShown leaves out, and shows those it keeps.
+    void TrimGroundDecor();
     struct FLiveLayer
     {
         TWeakObjectPtr<const ULDHumanoidVisualComponent> Source;
@@ -302,8 +424,14 @@ private:
         int32 Slot = INDEX_NONE;
         float Age = 0;
         LDHitVfx::FGhosts Look;
+        // A fog silhouette (FogSilhouette): no owner; it slides Drift from From instead of following any pose.
+        bool bFree = false;
+        FVector From = FVector::ZeroVector;
+        FVector Drift = FVector::ZeroVector;
     };
     void ReleaseGhost(int32 Index);
+    // A pooled copy of Source's current pose painted for Ghosts (shown), or INDEX_NONE when none can be shown.
+    int32 TakeGhostSlot(const USkeletalMeshComponent& Source, const LDHitVfx::FGhosts& Ghosts);
     bool LoadLayerAssets();
     // Slot kinds: a hit layer plane, a shield shell sphere, a slice quad, then one per slash mesh.
     enum ESlotKind : uint8 { SlotPlane, SlotShell, SlotQuad, SlotSlash };
@@ -311,7 +439,12 @@ private:
     void Configure(int32 Slot, uint8 Kind);
     void PlaceLayer(FLiveLayer& Live, float Brightness);
     UPROPERTY() TObjectPtr<ULDCombatVfxCatalog> Catalog;
-    UPROPERTY() TObjectPtr<UPrimaryAssetLabel> BodyEventLabels[int32(LDSliceVfx::EBodyEvent::Count)];
+    // Every body event's Niagara layers in label order, the event's run starting at BodyEventFirst[event] (the last entry
+    // closes the final run); resolved at warm-up from RuntimeLabelLayers and kept loaded.
+    UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> BodyEventSystems;
+    int32 BodyEventFirst[int32(LDSliceVfx::EBodyEvent::Count) + 1] = {};
+    TConstArrayView<TObjectPtr<UNiagaraSystem>> BodyEventLayers(int32 Event) const;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> PlayerDeathSystem;
     UPROPERTY() TObjectPtr<AActor> LayerHost;
     UPROPERTY() TObjectPtr<UStaticMesh> PlaneMesh;
     UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
@@ -368,4 +501,57 @@ private:
     void Track(UNiagaraComponent* Effect, const ULDHumanoidVisualComponent* Source, float AgeSeconds, const AActor* OwnerActor = nullptr);
     UNiagaraComponent* SpawnKit(const FVector& At, const LDHitVfx::FBurst& Burst);
     TArray<FLive> Live;
+    // PlayBodyEvent's layers without the view check; OutSpawned (a reaction burst) collects the components, which are then
+    // never pooled, so a destroyed one stays gone.
+    void PlayBodyEventLayers(LDSliceVfx::EBodyEvent Event, const FVector& At, USceneComponent* Anchor, const ULDHumanoidVisualComponent* CastSource,
+        float AgeSeconds, const FRotator& Rotation, TArray<TWeakObjectPtr<UNiagaraComponent>>* OutSpawned);
+    // The local view this frame (LDImpactFx::FViewVolume, invalid without one) and the point "nearest" is measured from.
+    const LDImpactFx::FViewVolume& CurrentView() const;
+    mutable LDImpactFx::FViewVolume CachedView;
+    mutable FVector CachedFocus = FVector::ZeroVector;
+    mutable uint64 ViewFrame = MAX_uint64;
+    // One body's worn burn or rot (ShowLoop with bBodyStatus): the original fluid system while it is a hero in view, else the
+    // light layer, which is also the caller's stable handle.
+    struct FFluidWearer
+    {
+        TWeakObjectPtr<USceneComponent> Owner;
+        bool bBurn = true;
+        TWeakObjectPtr<UNiagaraComponent> Fluid;
+        TWeakObjectPtr<UNiagaraComponent> Light;
+        FVector Start = FVector::ZeroVector, End = FVector::ZeroVector;
+        FLinearColor Tint = FLinearColor::White;
+        float Width = 0.f, Intensity = 0.f, Seconds = 0.f;
+        bool bOwn = false;
+        bool bWorn = false;
+        bool bInView = true;
+        bool bHero = false;
+        // World seconds its fluid instance was parked; negative while it shows (or there is none).
+        double ParkedAt = -1.;
+        // World seconds of its last ShowLoop: a wearer without a light layer gives the caller no handle to rest, so it ends
+        // when it is not shown for a second.
+        double SeenAt = 0.;
+    };
+    TArray<FFluidWearer> Wearers;
+    UNiagaraComponent* ShowBodyFluid(USceneComponent& Owner, UNiagaraComponent* Existing, bool bBurn, const FVector& Start, const FVector& End,
+        const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bOwn);
+    // Shows, parks or switches a wearer's systems for its current state; bParameters also writes its latest look.
+    void ApplyWearer(FFluidWearer& Wearer, bool bParameters);
+    void AssignHeroes();
+    // Per frame: drops wearers whose body is gone, releases long-parked instances, re-checks the view and the hero slots.
+    void UpdateWearers();
+    // Room for one more fluid instance of a kind under LDImpactFx::FluidPoolCap.
+    void MakeFluidRoom(bool bBurn);
+    struct FReactionLive
+    {
+        LDImpactFx::FReactionBurst Burst;
+        TArray<TWeakObjectPtr<UNiagaraComponent>> Effects;
+    };
+    TArray<FReactionLive> Reactions;
+    void PruneReactions();
+    void EndReaction(int32 Index);
+    // The fluid systems warm for a few frames (their Grid3D shaders and PSOs), then go.
+    static constexpr uint64 FluidWarmMinFrames = 8;
+    static constexpr uint64 FluidWarmMaxFrames = 240;
+    TArray<TWeakObjectPtr<UNiagaraComponent>> WarmingFluid;
+    uint64 WarmFluidFrame = 0;
 };

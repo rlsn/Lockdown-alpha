@@ -3,10 +3,12 @@
 #include "Widgets/SLeafWidget.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Input/SButton.h"
+#include "Components/Border.h"
 #include "Components/ButtonSlot.h"
 #include "Framework/LDPlayerController.h"
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDHUDStyle.h"
+#include "UI/LDMotion.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/TextBlock.h"
@@ -69,6 +71,9 @@ namespace
                 const TOptional<EFocusCause> FocusCause=HasAnyUserFocus();
                 State.bFocused=FocusCause.IsSet()&&FocusCause.GetValue()!=EFocusCause::Mouse;
                 State.Fade=WidgetStyle.GetColorAndOpacityTint().A;
+                const double Now=FPlatformTime::Seconds();
+                if(!State.bHovered){HoverAt=-1.;}else if(HoverAt<0.){HoverAt=Now;}
+                State.HoverAge=HoverAt<0.?-1.:Now-HoverAt;
                 LDUIPaint::Button(Elements,Layer,Geometry,FBox2D(FVector2D::ZeroVector,Geometry.GetLocalSize()),Button->Look,State);
                 Layer+=2;
             }
@@ -76,6 +81,7 @@ namespace
         }
     private:
         TWeakObjectPtr<ULDCommandButton> Owner;
+        mutable double HoverAt=-1.;
     };
 }
 namespace
@@ -148,13 +154,14 @@ void LDWidgets::SetLook(ULDCommandButton* Button,LDUIPaint::EButton Look)
 void ULDCommandButton::EnableFeel()
 {
     SetRenderTransformPivot(FVector2D(.5f,.5f));
+    SetCursor(EMouseCursor::Hand);
     OnHovered.AddUniqueDynamic(this,&ULDCommandButton::FeelHovered);OnUnhovered.AddUniqueDynamic(this,&ULDCommandButton::FeelUnhovered);
     OnPressed.AddUniqueDynamic(this,&ULDCommandButton::FeelPressed);OnReleased.AddUniqueDynamic(this,&ULDCommandButton::FeelReleased);
 }
 void ULDCommandButton::FeelHovered(){PlayCue(ELDAudioCue::UIHover);Animate(IsPressed()?LDHUDStyle::PressScale:LDHUDStyle::HoverScale,LDHUDStyle::MotionHover);}
 void ULDCommandButton::FeelUnhovered(){Animate(1.f,LDHUDStyle::MotionHover);}
-void ULDCommandButton::FeelPressed(){Animate(LDHUDStyle::PressScale,LDHUDStyle::MotionSnap);}
-void ULDCommandButton::FeelReleased(){Animate(IsHovered()?LDHUDStyle::HoverScale:1.f,LDHUDStyle::MotionSnap);}
+void ULDCommandButton::FeelPressed(){SetCursor(EMouseCursor::GrabHandClosed);Animate(LDHUDStyle::PressScale,LDHUDStyle::MotionSnap);}
+void ULDCommandButton::FeelReleased(){SetCursor(EMouseCursor::Hand);Animate(IsHovered()?LDHUDStyle::HoverScale:1.f,LDHUDStyle::MotionSnap);}
 void ULDCommandButton::PlayCue(ELDAudioCue Cue) const
 {
     const UWorld* World=GetWorld();UGameInstance* Instance=World?World->GetGameInstance():nullptr;
@@ -165,6 +172,21 @@ void LDWidgets::PlayCue(const UObject* Context,ELDAudioCue Cue)
     if(Cue==ELDAudioCue::None){return;}
     const UWorld* World=Context?Context->GetWorld():nullptr;UGameInstance* Instance=World?World->GetGameInstance():nullptr;
     if(auto* Audio=Instance?Instance->GetSubsystem<ULDAudioSubsystem>():nullptr){Audio->Play(Cue);}
+}
+void LDWidgets::SetTip(UWidget* Widget,const FString& Value)
+{
+    if(!Widget||Widget->GetToolTipText().ToString()==Value){return;}
+    const FText Label=FText::FromString(Value);
+    Widget->SetToolTipText(Label);
+    if(Value.IsEmpty()){Widget->SetToolTip(nullptr);return;}
+    // The card belongs to the widget it explains, so both go together.
+    auto* Card=NewObject<UBorder>(Widget);
+    Card->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White,0.f,LDBroadcast::White.CopyWithNewOpacity(.35f),1.f));
+    Card->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.96f));Card->SetPadding(FMargin(14.f,9.f));
+    auto* Text=NewObject<UTextBlock>(Card);
+    Text->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Body,LDHUDStyle::TypeBody));Text->SetColorAndOpacity(LDHUDStyle::TextPrimary);
+    Text->SetText(Label);Text->SetWrapTextAt(420.f);Card->SetContent(Text);
+    Widget->SetToolTip(Card);
 }
 void ULDCommandButton::Animate(float Target,double Duration)
 {
@@ -217,7 +239,6 @@ void ULDCommandButton::RepeatReleased(){StopTicker(RepeatTicker);if(!IsHovered()
 #include "Components/EditableTextBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/Slider.h"
-#include "Components/Border.h"
 #include "Layout/Clipping.h"
 #include "Rendering/DrawElements.h"
 UWidget* ULDPanel::FocusScope() const{return WidgetTree?WidgetTree->RootWidget:nullptr;}
@@ -247,7 +268,7 @@ TArray<UWidget*> ULDPanel::PanelFocusTargets() const
     TArray<UWidget*> Result;
     TFunction<void(UWidget*)> Visit=[&](UWidget* W)
     {
-        if(!W||!W->IsVisible()||!W->GetIsEnabled()){return;}
+        if(!W||!W->IsVisible()||!W->GetIsEnabled()||LDMotion::IsLeaving(W)){return;}
         if((Cast<UButton>(W)&&CastChecked<UButton>(W)->GetIsFocusable())||(Cast<USlider>(W)&&CastChecked<USlider>(W)->IsFocusable)
             ||Cast<UEditableTextBox>(W)){Result.Add(W);}
         if(auto* Panel=Cast<UPanelWidget>(W)){for(int32 I=0;I<Panel->GetChildrenCount();++I){Visit(Panel->GetChildAt(I));}}
@@ -300,7 +321,18 @@ int32 ULDPanel::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlateR
         const UScrollBox* List=nullptr;
         for(const UWidget* Parent=W->GetParent();Parent&&!List;Parent=Parent->GetParent()){List=Cast<UScrollBox>(Parent);}
         if(List){E.PushClip(FSlateClippingZone(List->GetCachedGeometry()));}
-        FSlateDrawElement::MakeLines(E,Base+1,G.ToPaintGeometry(),{P,FVector2D(Q.X,P.Y),Q,FVector2D(P.X,Q.Y),P},ESlateDrawEffect::None,
+        // The outline travels from the control it left; the first one closes in from just outside.
+        const double Now=FPlatformTime::Seconds();
+        const FBox2D Target(P,Q);
+        if(RingOn.Get()!=W)
+        {
+            RingFrom=RingSeenAt>=0.&&Now-RingSeenAt<.3&&RingLast.bIsValid?RingLast:Target.ExpandBy(10.);
+            RingOn=W;RingAt=Now;
+        }
+        const double T=LDTween::Progress(Now-RingAt,.12,LDTween::ECurve::EaseOut);
+        const FBox2D Box(FMath::Lerp(RingFrom.Min,Target.Min,T),FMath::Lerp(RingFrom.Max,Target.Max,T));
+        RingLast=Box;RingSeenAt=Now;
+        FSlateDrawElement::MakeLines(E,Base+1,G.ToPaintGeometry(),{Box.Min,FVector2D(Box.Max.X,Box.Min.Y),Box.Max,FVector2D(Box.Min.X,Box.Max.Y),Box.Min},ESlateDrawEffect::None,
             LDBroadcast::White.CopyWithNewOpacity(Opacity(W)),true,3);
         if(List){E.PopClip();}
         break;

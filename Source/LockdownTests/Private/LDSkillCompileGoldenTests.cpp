@@ -44,6 +44,11 @@ namespace LDSkillCompileGoldenDetail
         Projection.Final.MoveSpeedCmPerSec.Denominator = 1;
     }
 
+    const FLDDemoCardDefinition* GoldenCard(const FLDDemoContentSnapshot& Content, const TCHAR* Id)
+    { return Content.Get().Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); }
+    const FLDDemoAbilityDefinition* GoldenBlank(const FLDDemoContentSnapshot& Content, const TCHAR* Id)
+    { return Content.Get().Abilities.FindByPredicate([Id](const FLDDemoAbilityDefinition& Row) { return Row.Id == Id; }); }
+
     bool Compile(const FLDDemoContentSnapshot& Content, const FLDDemoAbilityDefinition& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack, FLDCombatActiveTerms& Terms, FString& Error)
     {
@@ -78,7 +83,7 @@ namespace LDSkillCompileGoldenDetail
         // The multipliers the release still applies on its own; stage 4 folds them into the compile.
         Out += FString::Printf(TEXT(" package=%lld dash=%lld cd=%lld area=%lld crit=%lld speed=%.2f push=%lld split=%d/%s recast=%d/%lld\n"),
             Terms.PackageScaleBp, Terms.DashScaleBp, Terms.CooldownScaleBp, Terms.AreaBp, Terms.SkillCritChanceBp,
-            Terms.TravelSpeedBonusCmPerSec, Terms.TravelPushDeltaBp, Terms.SplitSegments, *Cm(Terms.SplitDistanceCm),
+            Terms.TravelSpeedBonusCmPerSec, Terms.TravelPushDeltaBp, Terms.DashExtraCharges, *Cm(Terms.DashChargeDistanceCm),
             Terms.AutoRecasts, Terms.AutoRecastScaleBp);
         for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { Out += TEXT("  effect ") + Fields(Effect) + TEXT("\n"); }
         if (Terms.PullTerms.IsSet()) { Out += TEXT("  pull ") + Fields(Terms.PullTerms.GetValue()) + TEXT("\n"); }
@@ -202,13 +207,9 @@ bool FLDSkillReachAreaTest::RunTest(const FString& Parameters)
     using namespace LDSkillCompileGoldenDetail;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
-    const auto Card = [&Content](const TCHAR* Id)
-    { return Content->Get().Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); };
-    const auto Blank = [&Content](const TCHAR* Id)
-    { return Content->Get().Abilities.FindByPredicate([Id](const FLDDemoAbilityDefinition& Row) { return Row.Id == Id; }); };
-    const FLDDemoCardDefinition* Bolt = Card(TEXT("build_bolt"));
-    const FLDDemoCardDefinition* Reach = Card(TEXT("card_long_reach"));
-    const FLDDemoAbilityDefinition* Throw = Blank(TEXT("craft_q_directional"));
+    const FLDDemoCardDefinition* Bolt = GoldenCard(*Content, TEXT("build_bolt"));
+    const FLDDemoCardDefinition* Reach = GoldenCard(*Content, TEXT("card_long_reach"));
+    const FLDDemoAbilityDefinition* Throw = GoldenBlank(*Content, TEXT("craft_q_directional"));
     if (!TestTrue(TEXT("The fixture has the cards and the direction skill"), Bolt && Reach && Throw)) { return false; }
     const auto DashOf = [](const FLDCombatActiveTerms& Terms)
     {
@@ -237,18 +238,14 @@ bool FLDSkillAreaReachTest::RunTest(const FString& Parameters)
     using namespace LDSkillCompileGoldenDetail;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
-    const auto Card = [&Content](const TCHAR* Id)
-    { return Content->Get().Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); };
-    const auto Blank = [&Content](const TCHAR* Id)
-    { return Content->Get().Abilities.FindByPredicate([Id](const FLDDemoAbilityDefinition& Row) { return Row.Id == Id; }); };
     const auto CmOf = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
     const auto Row = [](const FLDCombatActiveTerms& Terms, ELDDemoEffectOp Op)
     { return Terms.Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Op; }); };
-    const FLDDemoCardDefinition* Gravity = Card(TEXT("build_gravity"));
-    const FLDDemoCardDefinition* Contagion = Card(TEXT("build_contagion"));
-    const FLDDemoCardDefinition* Bulk = Card(TEXT("build_bulk"));
-    const FLDDemoAbilityDefinition* Ground = Blank(TEXT("craft_q_ground"));
-    const FLDDemoAbilityDefinition* Locked = Blank(TEXT("craft_q_targeted"));
+    const FLDDemoCardDefinition* Gravity = GoldenCard(*Content, TEXT("build_gravity"));
+    const FLDDemoCardDefinition* Contagion = GoldenCard(*Content, TEXT("build_contagion"));
+    const FLDDemoCardDefinition* Bulk = GoldenCard(*Content, TEXT("build_bulk"));
+    const FLDDemoAbilityDefinition* Ground = GoldenBlank(*Content, TEXT("craft_q_ground"));
+    const FLDDemoAbilityDefinition* Locked = GoldenBlank(*Content, TEXT("craft_q_targeted"));
     if (!TestTrue(TEXT("The fixture has the cards and the skills"), Gravity && Contagion && Bulk && Ground && Locked)) { return false; }
     FString Error;
     FLDCombatActiveTerms Plain, Grown;
@@ -321,15 +318,11 @@ bool FLDSkillPierceFlightTest::RunTest(const FString& Parameters)
     using namespace LDSkillCompileGoldenDetail;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
-    const auto Card = [&Content](const TCHAR* Id)
-    { return Content->Get().Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); };
-    const auto Blank = [&Content](const TCHAR* Id)
-    { return Content->Get().Abilities.FindByPredicate([Id](const FLDDemoAbilityDefinition& Row) { return Row.Id == Id; }); };
-    const FLDDemoCardDefinition* Skewer = Card(TEXT("build_skewer"));
-    const FLDDemoCardDefinition* Contagion = Card(TEXT("build_contagion"));
-    const FLDDemoCardDefinition* Bulk = Card(TEXT("build_bulk"));
-    const FLDDemoAbilityDefinition* Locked = Blank(TEXT("craft_q_targeted"));
-    const FLDDemoAbilityDefinition* Flight = Blank(TEXT("craft_q_directional"));
+    const FLDDemoCardDefinition* Skewer = GoldenCard(*Content, TEXT("build_skewer"));
+    const FLDDemoCardDefinition* Contagion = GoldenCard(*Content, TEXT("build_contagion"));
+    const FLDDemoCardDefinition* Bulk = GoldenCard(*Content, TEXT("build_bulk"));
+    const FLDDemoAbilityDefinition* Locked = GoldenBlank(*Content, TEXT("craft_q_targeted"));
+    const FLDDemoAbilityDefinition* Flight = GoldenBlank(*Content, TEXT("craft_q_directional"));
     if (!TestTrue(TEXT("The fixture has the cards and the skills"), Skewer && Contagion && Bulk && Locked && Flight)) { return false; }
     FLDCombatActiveTerms Terms;
     FString Error;
@@ -367,8 +360,11 @@ bool FLDSkillShoveTermsTest::RunTest(const FString& Parameters)
     FLDCombatActiveTerms Terms;
     FString Error;
     if (!TestTrue(TEXT("开溜 + 挤开 + 助跑 compiles: ") + Error, Compile(*Content, *Throw, {Bolt, Shove, Run}, false, Terms, Error))) { return false; }
-    // 助跑's knockback term: 15% of 400 cm/s.
-    TestTrue(FString::Printf(TEXT("助跑's flat push joins the shove (%.1f cm)"), Terms.PushAddCm), FMath::IsNearlyEqual(Terms.PushAddCm, 60., .01));
+    TestTrue(TEXT("Standing still accelerates the dash without extending the shove"), Terms.PushAddCm == 0. && Terms.TravelSpeedBonusCmPerSec > 0.);
+    Terms = {};
+    Terms.RunUp = {120., 400.};
+    if (!Compile(*Content, *Throw, {Bolt, Shove, Run}, false, Terms, Error)) { AddError(Error); return false; }
+    TestTrue(TEXT("Half a run adds 60 cm to the shove"), FMath::IsNearlyEqual(Terms.PushAddCm, 60., .01));
     LDCombatSourceRules::ScaleReleaseEffects(Terms, 15000, true);
     TestTrue(TEXT("\"效果变大\" grows it too"), Terms.PushScaleBp == 15000 && FMath::IsNearlyEqual(Terms.PushAddCm, 90., .01));
 
@@ -534,10 +530,8 @@ bool FLDSkillDashSpeedFoldTest::RunTest(const FString& Parameters)
     using namespace LDSkillCompileGoldenDetail;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
-    const auto Card = [&Content](const TCHAR* Id)
-    { return Content->Get().Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); };
-    const FLDDemoCardDefinition* Bolt = Card(TEXT("build_bolt"));
-    const FLDDemoCardDefinition* Run = Card(TEXT("build_run_hit"));
+    const FLDDemoCardDefinition* Bolt = GoldenCard(*Content, TEXT("build_bolt"));
+    const FLDDemoCardDefinition* Run = GoldenCard(*Content, TEXT("build_run_hit"));
     const FLDDemoAbilityDefinition* Skill = Content->Get().Abilities.FindByPredicate(
         [](const FLDDemoAbilityDefinition& Row) { return Row.Id == TEXT("craft_q_directional"); });
     if (!TestTrue(TEXT("The fixture has the cards and the skill"), Bolt && Run && Skill)) { return false; }

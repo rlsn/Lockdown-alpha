@@ -347,6 +347,12 @@ void FLDCampMatchState::End()
     Roster.Reset();
     Camps.Reset();
     MemberIndex.Reset();
+    DormantCamps.Reset();
+}
+
+void FLDCampMatchState::SetDormant(TConstArrayView<bool> Dormant)
+{
+    DormantCamps = TArray<bool>(Dormant.GetData(), Dormant.Num());
 }
 
 const FLDCampMemberState* FLDCampMatchState::FindMember(const FGuid& EntityId, int32* OutCamp, int32* OutSlot) const
@@ -382,6 +388,7 @@ TArray<FLDCampPublicView> FLDCampMatchState::BuildPublicViews() const
     if (!Roster) { return Out; }
     for (int32 Camp = 0; Camp < Camps.Num(); ++Camp)
     {
+        if (IsDormant(Camp)) { continue; }
         const FLDCampSpec& Spec = Lineup(Camp);
         Out.Add({Spec.CampId, Spec.MonsterId, Spec.Tier, FVector2D(Spec.AnchorCm.X, Spec.AnchorCm.Y)});
     }
@@ -426,16 +433,17 @@ bool FLDCampMatchState::CanSpawnInitial(int32 Camp, FString& Error) const
 bool FLDCampMatchState::IsRespawnDue(int32 Camp, int64 NowMs) const
 {
     const FLDCampGroupState* Group = IsActive() ? FindCamp(Camp) : nullptr;
-    return Group && Group->bRespawnPending && NowMs >= Group->RespawnDueMs;
+    return Group && !IsDormant(Camp) && Group->bRespawnPending && NowMs >= Group->RespawnDueMs;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
 int32 FLDCampMatchState::DevRefreshNow(int64 NowMs)
 {
     int32 Waiting = 0;
-    for (FLDCampGroupState& Group : Camps)
+    for (int32 Camp = 0; Camp < Camps.Num(); ++Camp)
     {
-        if (IsActive() && Group.Generation != 0 && !Group.Members.ContainsByPredicate([](const auto& M) { return M.bAlive; }))
+        FLDCampGroupState& Group = Camps[Camp];
+        if (IsActive() && !IsDormant(Camp) && Group.Generation != 0 && !Group.Members.ContainsByPredicate([](const auto& M) { return M.bAlive; }))
         {
             Group.RespawnDueMs = Group.bRespawnPending ? FMath::Min(Group.RespawnDueMs, NowMs) : NowMs;
             Group.bRespawnPending = true;
@@ -483,9 +491,9 @@ int64 FLDCampMatchState::NextRespawnDueMs() const
 {
     int64 Due = MAX_int64;
     if (!IsActive()) { return Due; }
-    for (const FLDCampGroupState& Group : Camps)
+    for (int32 Camp = 0; Camp < Camps.Num(); ++Camp)
     {
-        if (Group.bRespawnPending) { Due = FMath::Min(Due, Group.RespawnDueMs); }
+        if (Camps[Camp].bRespawnPending && !IsDormant(Camp)) { Due = FMath::Min(Due, Camps[Camp].RespawnDueMs); }
     }
     return Due;
 }

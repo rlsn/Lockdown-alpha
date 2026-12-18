@@ -133,6 +133,8 @@ AI 数量与地图沿大厅流程配置，局内仅控制现有 AI；不支持�
   全界面巡检：`.\Scripts\CaptureUICoverage.ps1 -UIAudit [-PackageRoot <打包目录>]` 给前端、房主和客人进程都加上探针，结束时按日志列出 `LD_UI_OVERLAP` 条数；覆盖截图优先，探针只在没有待截的覆盖图时截自己的图。
 - **帧率**：`.\Scripts\RunPerfBudget.ps1 -Match -PackageRoot <打包目录>`（结论以打包版为准；不加 `-PackageRoot` 是编辑器 `-game`，波动大只用于定位）。
   `-Trace` 录 Unreal Insights，`-ExtraArguments '-ExecCmds="<cvar> <值>"'` 做单项 A/B；整局追踪用 `RunDemoOpponentCheck.ps1 -Trace`，追踪那一局不作帧率结论。
+  `-Audio` 用真实音频设备代替 `-nosound`；`-Pacing`（隐含 `-Match` 与 `-Audio`）改跑真负载节奏：真实对局走过 R1 入场与返场转场和终局 6 人以上弹幕，报告转场最大帧与弹幕 P99（见[验证：真负载节奏](systems/VERIFICATION.md#真负载节奏)）。
+  这两项只有提议阈值（转场 50 ms、P99 33.3 ms），超出只发告警、不判失败，批准前不作门禁。
   无界面导出计时表：`UnrealInsights.exe -OpenTraceFile="<utrace>" -ExecOnAnalysisCompleteCmd="TimingInsights.ExportTimerStatistics <csv> -threads=GameThread" -AutoQuit -NoUI`。
   权威阶段（`LDPhase_*`）、视野、HUD 等已有 `LD*` 追踪区段；按身体触发的代码不加区段（一局会多出上千万个事件）。
 

@@ -4,8 +4,12 @@
 #include "Character/LDHitFeel.h"
 #include "UI/LDControlSettings.h"
 #include "UI/LDBroadcastPaint.h"
+#include "UI/LDFxPaint.h"
+#include "UI/LDMotion.h"
 #include "UI/LDPopup.h"
+#include "UI/LDTween.h"
 #include "UI/LDHUDStyle.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDWidgets.h"
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDGameInstance.h"
@@ -43,7 +47,7 @@ namespace
 
     // Local presentation of the settings page only (the popup kit's tokens, LDPopup); no rule or value lives here. Orange is
     // only the open tab, the chosen option, a switch that is on, the capturing key and an available primary action.
-    const FLinearColor NoteInk=FLinearColor(FColor(0x7F,0x86,0x96));
+    const FLinearColor NoteInk=LDInk::NoteGrey;
     const FLinearColor ChangedInk=LDPopup::Accent;
     const FLinearColor ProblemInk=LDHUDStyle::TextWarning;
     // 1080p sizes of the mock (menus redesign, Settings): type in px, then the rail, the page's side padding, the row and the
@@ -130,6 +134,15 @@ namespace
     }
     FName OrientationButton(ELDMinimapOrientation Value)
     {return Value==ELDMinimapOrientation::Facing?FName(TEXT("MinimapFacing")):Value==ELDMinimapOrientation::North?FName(TEXT("MinimapNorth")):FName(TEXT("MinimapCamera"));}
+    constexpr int32 InterfaceScales[]={80,90,100,110};
+    FName InterfaceScaleButton(int32 Percent){return FName(*FString::Printf(TEXT("InterfaceScale%d"),Percent));}
+    // P1-B 地面投掷超射程规则: the three rules in Settings order, their automation names and their short segment captions.
+    struct FOverreachOption { ELDGroundOverreach Value; const TCHAR* Button; const TCHAR* Caption; };
+    constexpr FOverreachOption OverreachOptions[] = {
+        { ELDGroundOverreach::Smart, TEXT("GroundOverreachSmart"), TEXT("智能分化") },
+        { ELDGroundOverreach::ClampAll, TEXT("GroundOverreachClamp"), TEXT("全部锁射程瞬发") },
+        { ELDGroundOverreach::ApproachAll, TEXT("GroundOverreachApproach"), TEXT("全部走近投放") }
+    };
 
     // A text line at a 1080p pixel size (the kit's type), optionally under a stable name.
     UTextBlock* MakeText(UWidgetTree* Tree,const FString& Value,float Px,const FLinearColor& Color,LDUIFonts::ERole Role=LDUIFonts::ERole::Body,
@@ -207,17 +220,21 @@ namespace
         ULDCommandButton* Button=Bare(Tree,Value,MoveTemp(Action),Name,Words);
         Words->SetFont(LDPopup::BodyFont(ChoicePx,1.f,true));Words->SetColorAndOpacity(FSlateColor(LDPopup::GhostInk));
         TWeakObjectPtr<UButton> Weak(Button);
-        Button->SetContent(Painted(Tree,Words,FMargin(18.f,7.f),[Weak,IsChosen](const LDUIPaint::FContext& P)
+        const TSharedRef<LDTween::FFollow> Landed=MakeShared<LDTween::FFollow>();
+        Button->SetContent(Painted(Tree,Words,FMargin(18.f,7.f),[Weak,IsChosen,Landed](const LDUIPaint::FContext& P)
         {
             const FLook Look=LookOf(Weak);
             const FBox2D Box=Whole(P);
-            if(IsChosen&&IsChosen())
+            const bool bChosen=IsChosen&&IsChosen();
+            const float Across=Landed->To(bChosen?1.f:0.f,FPlatformTime::Seconds(),.16);
+            if(bChosen)
             {
-                LDBroadcastPaint::FillSlab(P,P.Layer,Box,Look.bHot?LDPopup::SlabFillHot:LDPopup::SlabFill);
+                LDBroadcastPaint::FillSlab(P,P.Layer,FBox2D(Box.Min,FVector2D(FMath::Lerp(Box.Min.X+FMath::Min(16.,Box.GetSize().X),Box.Max.X,double(Across)),Box.Max.Y)),
+                    Look.bHot?LDPopup::SlabFillHot:LDPopup::SlabFill);
                 if(Look.bFocus){StrokeSlab(P,P.Layer+1,Box,FLinearColor::White,2.f);}
                 return;
             }
-            if(Look.bHot||Look.bDown){LDBroadcastPaint::FillSlab(P,P.Layer,Box,FLinearColor(1,1,1,Look.bDown?.04f:.08f));}
+            if(Look.bHot||Look.bDown){LDBroadcastPaint::FillSlab(P,P.Layer,Box,LDInk::Light(Look.bDown?.04f:.08f));}
             StrokeSlab(P,P.Layer+1,Box,Look.bOff?LDPopup::Hole:Look.bHot||Look.bFocus?LDPopup::Soft:LDPopup::GhostEdge,Look.bFocus?2.f:1.5f);
         }));
         return Button;
@@ -229,16 +246,21 @@ namespace
         ULDCommandButton* Button=Bare(Tree,TEXT(""),MoveTemp(Action),Name,Unused);
         TWeakObjectPtr<UButton> Weak(Button);
         auto* Track=Tree->ConstructWidget<USizeBox>();Track->SetWidthOverride(52.f);Track->SetHeightOverride(26.f);
-        Track->SetContent(PaintOnly(Tree,[Weak,IsOn](const LDUIPaint::FContext& P)
+        const TSharedRef<LDTween::FFollow> Slide=MakeShared<LDTween::FFollow>();
+        Track->SetContent(PaintOnly(Tree,[Weak,IsOn,Slide](const LDUIPaint::FContext& P)
         {
             const FLook Look=LookOf(Weak);
             const FBox2D Box=Whole(P);
             const bool bOn=IsOn&&IsOn();
-            LDBroadcastPaint::Block(P,P.Layer,Box,bOn?(Look.bHot?LDPopup::SlabFillHot:LDPopup::SlabFill):LDPopup::Divider);
+            // The knob slides and pours the orange in behind it.
+            const float Across=Slide->To(bOn?1.f:0.f,FPlatformTime::Seconds(),.15);
             if(!bOn||Look.bFocus){LDBroadcastPaint::Frame(P,P.Layer+1,Box,Look.bFocus?FLinearColor::White:Look.bHot?LDPopup::Soft:LDPopup::GhostEdge,Look.bFocus?2.f:1.f);}
             const double Knob=Box.GetSize().Y-8.;
-            const double X=bOn?Box.Max.X-4.-Knob:Box.Min.X+4.;
-            LDBroadcastPaint::Block(P,P.Layer+2,FBox2D(FVector2D(X,Box.Min.Y+4.),FVector2D(X+Knob,Box.Max.Y-4.)),bOn?LDPopup::SlabInk:LDPopup::Sub);
+            const double X=FMath::Lerp(Box.Min.X+4.,Box.Max.X-4.-Knob,double(Across));
+            LDBroadcastPaint::Block(P,P.Layer,Box,LDPopup::Divider);
+            if(Across>.001f)
+            {LDBroadcastPaint::Block(P,P.Layer,FBox2D(Box.Min,FVector2D(FMath::Min(Box.Max.X,X+Knob+4.),Box.Max.Y)),Look.bHot?LDPopup::SlabFillHot:LDPopup::SlabFill);}
+            LDBroadcastPaint::Block(P,P.Layer+2,FBox2D(FVector2D(X,Box.Min.Y+4.),FVector2D(X+Knob,Box.Max.Y-4.)),FMath::Lerp(LDPopup::Sub,LDPopup::SlabInk,Across));
         }));
         auto* Line=Tree->ConstructWidget<UHorizontalBox>();
         Line->AddChildToHorizontalBox(Track)->SetVerticalAlignment(VAlign_Center);
@@ -259,7 +281,7 @@ namespace
         Box->SetContent(Painted(Tree,Words,FMargin(0.f,0.f,0.f,3.f),[Weak](const LDUIPaint::FContext& P)
         {
             const FLook Look=LookOf(Weak);
-            if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),FLinearColor(1,1,1,Look.bDown?.04f:.08f));}
+            if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),LDInk::Light(Look.bDown?.04f:.08f));}
             LDBroadcastPaint::Frame(P,P.Layer+1,Whole(P),Look.bFocus?FLinearColor::White:Look.bOff?LDPopup::Hole:Look.bHot?LDPopup::Soft:LDPopup::GhostEdge,Look.bFocus?2.f:1.5f);
         },true));
         Button->SetContent(Box);
@@ -294,7 +316,7 @@ namespace
         {
             const FLook Look=LookOf(Weak);
             if(IsCapturing&&IsCapturing()){P.Fill(P.Layer,Whole(P),LDPopup::SlabFill,4.f);}
-            else if(Look.bHot||Look.bDown){P.Fill(P.Layer,Whole(P),FLinearColor(1,1,1,.08f),4.f);}
+            else if(Look.bHot||Look.bDown){P.Fill(P.Layer,Whole(P),LDInk::Light(.08f),4.f);}
             P.Frame(P.Layer+1,LDUIPaint::EShape::Rounded,Whole(P),Look.bFocus?FLinearColor::White:Look.bOff?LDPopup::Hole:Look.bHot?LDPopup::Soft:LDPopup::Faint,
                 Look.bFocus?2.f:1.5f,4.f);
         },true));
@@ -310,7 +332,7 @@ namespace
         return Painted(Tree,Limit,FMargin(14.f,6.f),[Weak](const LDUIPaint::FContext& P)
         {
             const FLook Look=LookOf(Weak);
-            if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),FLinearColor(1,1,1,.06f));}
+            if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),LDInk::Light(.06f));}
             LDBroadcastPaint::Frame(P,P.Layer+1,Whole(P),Look.bFocus?FLinearColor::White:Look.bHot?LDPopup::Soft:LDPopup::GhostEdge,Look.bFocus?2.f:1.f);
         });
     }
@@ -326,9 +348,24 @@ namespace
     // One setting: its name (and a note under it, when there is one) on the left, its control right-aligned in a fixed right
     // column so every control ends on the same edge; at least 58 px with the row rule under it. Returns the note, which a row
     // may later rewrite with its current state.
-    UTextBlock* AddRow(UWidgetTree* Tree,UVerticalBox* Page,const FString& Name,const FString& Note,UWidget* Control)
+    // IsEdited, when given, marks a row whose value is changed but not applied yet with a white rule at its left.
+    UTextBlock* AddRow(UWidgetTree* Tree,UVerticalBox* Page,const FString& Name,const FString& Note,UWidget* Control,TFunction<bool()> IsEdited=nullptr)
     {
         auto* Line=Tree->ConstructWidget<UHorizontalBox>();
+        if(IsEdited)
+        {
+            const TSharedRef<LDTween::FFollow> Grown=MakeShared<LDTween::FFollow>();
+            auto* Mark=Tree->ConstructWidget<USizeBox>();Mark->SetWidthOverride(5.f);Mark->SetVisibility(ESlateVisibility::HitTestInvisible);
+            Mark->SetContent(PaintOnly(Tree,[IsEdited=MoveTemp(IsEdited),Grown](const LDUIPaint::FContext& P)
+            {
+                const float Tall=Grown->To(IsEdited()?1.f:0.f,FPlatformTime::Seconds(),.18);
+                if(Tall<=.001f){return;}
+                const FBox2D Box=Whole(P);const double Mid=Box.GetCenter().Y,Half=Box.GetSize().Y*.5*Tall;
+                LDBroadcastPaint::Block(P,P.Layer,FBox2D(FVector2D(Box.Min.X,Mid-Half),FVector2D(Box.Max.X,Mid+Half)),FLinearColor::White);
+            }));
+            // It hangs in the page's side padding and takes no room of the row.
+            auto* MarkSlot=Line->AddChildToHorizontalBox(Mark);MarkSlot->SetPadding(FMargin(-16.f,0.f,11.f,0.f));MarkSlot->SetVerticalAlignment(VAlign_Fill);
+        }
         auto* Words=Tree->ConstructWidget<UVerticalBox>();
         Words->AddChildToVerticalBox(MakeText(Tree,Name,SettingNamePx,LDPopup::TextInk,LDUIFonts::ERole::Body,true));
         auto* NoteText=MakeText(Tree,Note,NotePx,NoteInk,LDUIFonts::ERole::Body,true);
@@ -383,6 +420,7 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
         AddLayer(Shade);
         LDPopup::FFrameArgs Args;
         Args.Title=TEXT("设置");Args.Width=LDPopup::PageWidth;Args.Height=PageHeight;Args.BodyPad=FMargin(0);
+        Args.Surface=LDPopup::FFrameArgs::ESurface::Guide;
         Args.OnClose=[this](){Close();};Args.CloseName=TEXT("CloseKey");
         const LDPopup::FFrame Dialog=LDPopup::Frame(Tree,Args,1.f);
         // Esc itself closes; keyboard order starts at the rail, not at the keycap.
@@ -391,7 +429,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
         // The 1400x840 page shrinks to fit a smaller window (1280x720, 4:3); at 125% text its pages scroll.
         auto* FitBox=Tree->ConstructWidget<UScaleBox>();FitBox->SetStretch(EStretch::ScaleToFit);FitBox->SetStretchDirection(EStretchDirection::DownOnly);
-        FitBox->SetContent(Dialog.Root);Shade->SetContent(FitBox);
+        FitBox->SetContent(Dialog.Root);Shade->SetContent(FitBox);DialogFace=Dialog.Root;
 
         // Title bar, right: the match notice, then the local storage state as one small button (only while storage needs an
         // answer) or the last result for a few seconds.
@@ -417,7 +455,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
         for(int32 Index=0;Index<CategoryCount;++Index)
         {
             const ECategory Target=static_cast<ECategory>(Index);
-            ULDCommandButton* Tab=LDPopup::RailTab(Tree,Categories[Index].Title,[this,Target](){ShowCategory(Target);},Categories[Index].Tab,
+            ULDCommandButton* Tab=LDPopup::RailTab(Tree,FString::Printf(TEXT("%02d    %s"),Index+1,*FString(Categories[Index].Title)),[this,Target](){ShowCategory(Target);},Categories[Index].Tab,
                 [this,Index](){return int32(Category)==Index;},1.f);
             RailTabs.Add(Tab);Rail->AddChildToVerticalBox(Tab);
             // The hit-feel tuning page is a development tool: a shipping build has no 特效 tab.
@@ -471,21 +509,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
                     EditDisplayDraft();
                 });
             }
-            WindowModeNote=AddRow(Tree,DisplayRows,TEXT("窗口模式"),TEXT(""),ModeSegs);
+            WindowModeNote=AddRow(Tree,DisplayRows,TEXT("窗口模式"),TEXT(""),ModeSegs,[this](){return bDisplayDraftDirty&&AppliedDisplay.WindowMode!=DisplayDraft.WindowMode;});
             ResolutionNote=AddRow(Tree,DisplayRows,TEXT("分辨率"),TEXT(""),
                 Stepper(Tree,TEXT("ResolutionDraftLower"),TEXT("ResolutionDraftHigher"),TEXT("ResolutionDraftValue"),
-                    [this](){StepResolution(-1);},[this](){StepResolution(1);}));
+                    [this](){StepResolution(-1);},[this](){StepResolution(1);}),
+                [this](){return bDisplayDraftDirty&&AppliedDisplay.Resolution!=DisplayDraft.Resolution;});
             auto* FpsSegs=Tree->ConstructWidget<UHorizontalBox>();
             for(const auto& Opt:FrameRateOptions)
             {
                 const float Limit=Opt.Value;
                 AddSegment(FpsSegs,Opt.Button,Opt.Label,[this,Limit](){DisplayDraft.FrameRateLimit=Limit;EditDisplayDraft();});
             }
-            FrameRateNote=AddRow(Tree,DisplayRows,TEXT("帧率上限"),TEXT(""),FpsSegs);
+            FrameRateNote=AddRow(Tree,DisplayRows,TEXT("帧率上限"),TEXT(""),FpsSegs,
+                [this](){return bDisplayDraftDirty&&!FMath::IsNearlyEqual(AppliedDisplay.FrameRateLimit,DisplayDraft.FrameRateLimit,.01f);});
             VSyncNote=AddRow(Tree,DisplayRows,TEXT("垂直同步"),VSyncHint,
-                MakeSwitch(TEXT("VSyncDraft"),[this](){DisplayDraft.bVSync=!DisplayDraft.bVSync;EditDisplayDraft();}));
+                MakeSwitch(TEXT("VSyncDraft"),[this](){DisplayDraft.bVSync=!DisplayDraft.bVSync;EditDisplayDraft();}),
+                [this](){return bDisplayDraftDirty&&AppliedDisplay.bVSync!=DisplayDraft.bVSync;});
             QualityNote=AddRow(Tree,DisplayRows,TEXT("画质"),QualityHint(DisplayDraft.Quality),Stepper(Tree,TEXT("QualityDraftLower"),TEXT("QualityDraftHigher"),
-                TEXT("QualityDraftValue"),[this](){StepQuality(-1);},[this](){StepQuality(1);}));
+                TEXT("QualityDraftValue"),[this](){StepQuality(-1);},[this](){StepQuality(1);}),
+                [this](){return bDisplayDraftDirty&&!(AppliedDisplay.Quality==DisplayDraft.Quality);});
             // The apply bar: what the draft changes (or the last display result), then retry save, revert and apply.
             auto* BarColumn=Tree->ConstructWidget<UVerticalBox>();
             BarColumn->AddChildToVerticalBox(LDPopup::Hairline(Tree,LDPopup::Divider));
@@ -541,10 +583,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
                 SliderStyle.BarThickness=8;Slider->SetWidgetStyle(SliderStyle);
                 TWeakObjectPtr<USlider> WeakSlider(Slider);
                 auto* Track=Tree->ConstructWidget<UOverlay>();
-                UOverlaySlot* PaintSlot=Track->AddChildToOverlay(PaintOnly(Tree,[WeakSlider](const LDUIPaint::FContext& P)
+                UOverlaySlot* PaintSlot=Track->AddChildToOverlay(PaintOnly(Tree,[WeakSlider,Bubble=MakeShared<LDTween::FFollow>()](const LDUIPaint::FContext& P)
                 {
                     if(!WeakSlider.IsValid()){return;}
-                    LDPopup::PaintSlider(P,P.Layer,Whole(P),WeakSlider->GetValue(),WeakSlider->IsHovered()||WeakSlider->HasKeyboardFocus());
+                    const bool bHeld=WeakSlider->HasMouseCapture()||WeakSlider->HasKeyboardFocus();
+                    const FBox2D Box=Whole(P);
+                    LDPopup::PaintSlider(P,P.Layer,Box,WeakSlider->GetValue(),WeakSlider->IsHovered()||bHeld);
+                    // While it is held its value rides above the thumb.
+                    const float Up=Bubble->To(bHeld?1.f:0.f,FPlatformTime::Seconds(),.12);
+                    if(Up<=.001f){return;}
+                    const LDUIPaint::FContext Rising=P.WithOpacity(Up);
+                    const double X=FMath::Lerp(Box.Min.X+7.,Box.Max.X-7.,double(FMath::Clamp(WeakSlider->GetValue(),0.f,1.f))),Foot=Box.GetCenter().Y-16.-2.*Up;
+                    LDBroadcastPaint::FillSlab(Rising,P.Layer+3,FBox2D(FVector2D(X-30.,Foot-28.),FVector2D(X+30.,Foot)),LDPopup::SlabFill);
+                    LDBroadcastPaint::Text(Rising,P.Layer+4,FString::Printf(TEXT("%d%%"),FMath::RoundToInt(100.f*WeakSlider->GetValue())),
+                        LDBroadcastPaint::FigureFont(20.f),FVector2D(X,Foot-14.),LDPopup::SlabInk,FVector2D(.5,.5));
                 }));
                 PaintSlot->SetHorizontalAlignment(HAlign_Fill);PaintSlot->SetVerticalAlignment(VAlign_Fill);
                 UOverlaySlot* InputSlot=Track->AddChildToOverlay(Slider);InputSlot->SetHorizontalAlignment(HAlign_Fill);InputSlot->SetVerticalAlignment(VAlign_Fill);
@@ -579,6 +631,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
             // Auto attack after cast (on by default): a completed Q/W cast order continues with an ordinary attack order.
             AddRow(Tree,Content,TEXT("施法后自动攻击"),TEXT("对单位技能打其目标；地面/方向技能打施法前的目标"),
                 MakeSwitch(TEXT("ToggleAutoAttackAfterCast"),[this](){ChangePreference([](auto& S){S.bAutoAttackAfterCast=!S.bAutoAttackAfterCast;});}));
+            // P1-B 地面投掷超射程规则: what a ground skill clicked beyond its range does; the aim preview shows the same rule.
+            auto* Overreach=Tree->ConstructWidget<UHorizontalBox>();
+            for(const FOverreachOption& Option:OverreachOptions)
+            {
+                const ELDGroundOverreach Value=Option.Value;
+                AddSegment(Overreach,Option.Button,Option.Caption,[this,Value](){ChangePreference([Value](auto& S){S.GroundOverreach=Value;});});
+            }
+            AddRow(Tree,Content,TEXT("地面技能超射程"),TEXT("智能分化：墙、地雷、封条等走近放到点上，其余锁最大射程原地施放"),Overreach);
             AddSection(Tree,Content,TEXT("按键"));
             for(const FLDControlBinding& Binding:ULDControlSettings::Definitions())
             {
@@ -610,7 +670,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
             AddRow(Tree,Content,TEXT("镜头距离"),FString::Printf(TEXT("推荐 %.1f 米"),LDCamera::DefaultArmLength/100.f),Distance);
             AddRow(Tree,Content,TEXT("边缘平移"),TEXT(""),
                 MakeSwitch(TEXT("ToggleEdgePan"),[this](){ChangePreference([](auto& S){S.bEdgePan=!S.bEdgePan;});}));
-            FollowNote=AddRow(Tree,Content,TEXT("开局镜头跟随"),TEXT(""),
+            AddRow(Tree,Content,TEXT("开局镜头跟随"),TEXT(""),
                 MakeSwitch(TEXT("ToggleStartFollow"),[this](){ChangePreference([](auto& S){S.bStartFollowing=!S.bStartFollowing;});}));
             AddRow(Tree,Content,TEXT("镜头平移速度"),TEXT(""),Stepper(Tree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),
                 [this](){ChangePreference([](auto& S){S.CameraPanCmPerSec=FMath::Max(S.CameraPanCmPerSec-PanStepCmPerSec,ULDControlSettings::MinCameraPanCmPerSec);});},
@@ -632,6 +692,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
             AddSegment(Sizes,TEXT("TextScale100"),TEXT("100%"),[this](){ChangePreference([](auto& S){S.TextScale=1;});});
             AddSegment(Sizes,TEXT("TextScale125"),TEXT("125%"),[this](){ChangePreference([](auto& S){S.TextScale=1.25f;});});
             AddRow(Tree,Content,TEXT("文字大小"),TEXT(""),Sizes);
+            auto* Scales=Tree->ConstructWidget<UHorizontalBox>();
+            for(const int32 Percent:InterfaceScales)
+            {
+                AddSegment(Scales,InterfaceScaleButton(Percent),FString::Printf(TEXT("%d%%"),Percent),
+                    [this,Percent](){ChangePreference([Percent](auto& S){S.InterfaceScale=float(Percent)/100.f;});});
+            }
+            AddRow(Tree,Content,TEXT("界面大小"),TEXT(""),Scales);
             auto* Orientation=Tree->ConstructWidget<UHorizontalBox>();
             for(const ELDMinimapOrientation Option:Orientations)
             {
@@ -641,6 +708,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
             AddRow(Tree,Content,TEXT("小地图朝向"),TEXT(""),Orientation);
             AddRow(Tree,Content,TEXT("色盲友好血条（红绿色弱）"),TEXT("己方蓝、敌方橙"),
                 MakeSwitch(TEXT("ToggleColorblind"),[this](){ChangePreference([](auto& S){S.bColorblindMode=!S.bColorblindMode;});}));
+            AddRow(Tree,Content,TEXT("野外指引"),TEXT("野外段显示目标行和脚下箭头"),
+                MakeSwitch(TEXT("ToggleFieldGuide"),[this](){ChangePreference([](auto& S){S.bFieldGuide=!S.bFieldGuide;});}));
             AddRow(Tree,Content,TEXT("首局引导"),TEXT(""),
                 SmallGhost(TEXT("重置首局引导"),TEXT("ResetFirstMatchGuide"),[this]()
                 {
@@ -740,11 +809,18 @@ void ULDControlsPanel::ShowCategory(ECategory Next)
     if(!Capture.IsNone()){EndCapture();}
     // A display trial waits for its own answer (or its countdown) on any page.
     if(Child!=EChildConfirmation::None&&Child!=EChildConfirmation::DisplayTrial){ShowChild(EChildConfirmation::None);}
+    const int32 Way=FMath::Sign(int32(Next)-int32(Category));
     Category=Next;
     for(int32 Index=0;Index<CategoryCount;++Index)
     {
         const bool bShown=Index==int32(Next);
         Show(Pages[Index],bShown);
+        if(bShown&&Way!=0&&bOpen)
+        {
+            // The new page comes in from the side of the rail it was chosen on.
+            LDMotion::FPresence How;How.From=Way>0?LDMotion::EFrom::Right:LDMotion::EFrom::Left;How.Travel=56.f;How.In=.18;How.Shown=ESlateVisibility::Visible;
+            LDMotion::Enter(Pages[Index],How);LDWidgets::PlayCue(this,ELDAudioCue::UITab);
+        }
         if(RailTabs.IsValidIndex(Index)){LDPopup::RefreshRailTab(RailTabs[Index],bShown,24.f,AppliedTextScale);}
     }
     if(!bFeedbackProblem){ShowPageHint();}
@@ -813,18 +889,21 @@ void ULDControlsPanel::PopulatePreferences()
     if(ArtPerformanceRow){Show(ArtPerformanceRow,!UE_BUILD_SHIPPING&&PC->HUDUI&&!PC->HUDUI->IsFrozenForTeardown());}
     SetSwitch(TEXT("ToggleCameraShake"),Applied.bCameraShake);
     SetSwitch(TEXT("ToggleColorblind"),Applied.bColorblindMode);
+    SetSwitch(TEXT("ToggleFieldGuide"),Applied.FieldGuideShown());
     for(int32 Bus=0;Bus<int32(ELDAudioBus::Count);++Bus)
     {BusValues[Bus]->SetText(FText::FromString(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(100*Applied.BusVolume(ELDAudioBus(Bus))))));}
     ZoomValue->SetText(FText::FromString(FString::Printf(TEXT("%.1f 米"),Applied.Zoom/100.f)));
     Find(WidgetTree,TEXT("UseRecommendedCameraZoom"))->SetIsEnabled(Applied.Zoom!=LDCamera::DefaultArmLength);
-    SetNote(FollowNote,FString::Printf(TEXT("对局中按 %s 切换"),*Applied.Label(TEXT("Follow"))),NoteInk);
     const float Pan=Applied.GetCameraPanCmPerSec();
     SetStepper(WidgetTree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),FString::Printf(TEXT("%.0f 米/秒"),Pan/100.f),
         Pan>ULDControlSettings::MinCameraPanCmPerSec,Pan<ULDControlSettings::MaxCameraPanCmPerSec);
     MarkChosen(TEXT("TextScale100"),Applied.TextScale<=1);
     MarkChosen(TEXT("TextScale125"),Applied.TextScale>1);
+    for(const int32 Percent:InterfaceScales){MarkChosen(InterfaceScaleButton(Percent),FMath::RoundToInt(100.f*Applied.InterfaceScale)==Percent);}
     for(const ELDMinimapOrientation Option:Orientations)
     {MarkChosen(OrientationButton(Option),Option==Applied.GetMinimapOrientation());}
+    for(const FOverreachOption& Option:OverreachOptions)
+    {MarkChosen(Option.Button,Option.Value==Applied.GetGroundOverreach());}
     MarkChosen(TEXT("CombatEffectsFull"),!Applied.bReduceCombatEffects);
     MarkChosen(TEXT("CombatEffectsReduced"),Applied.bReduceCombatEffects);
 }
@@ -899,7 +978,7 @@ void ULDControlsPanel::PopulateFooter()
         const FString Shown=bResult?FeedbackMessage:FString(Rest);
         if(Words&&!Words->GetText().ToString().Equals(Shown,ESearchCase::CaseSensitive)){Words->SetText(FText::FromString(Shown));}
         if(Words){Words->SetColorAndOpacity(FSlateColor(bResult&&bFeedbackProblem?ProblemInk:LDPopup::Sub));}
-        if(!Button->GetToolTipText().ToString().Equals(StorageTip,ESearchCase::CaseSensitive)){Button->SetToolTipText(FText::FromString(StorageTip));}
+        if(!Button->GetToolTipText().ToString().Equals(StorageTip,ESearchCase::CaseSensitive)){LDWidgets::SetTip(Button,StorageTip);}
     };
     ShowChip(TEXT("RetryLocalSave"),bShownRetrySave,TEXT("设置未保存 · 立即保存"));
     ShowChip(TEXT("RecoverLocalSettings"),bShownRecover,TEXT("仅本次运行有效 · 恢复设置文件"));
@@ -913,7 +992,7 @@ void ULDControlsPanel::PopulateFooter()
         :Category==ECategory::Display&&!bDisplayAvailable?TEXT("画面设置现在改不了"):TEXT("");
     UButton* ResetButton=Find(WidgetTree,TEXT("ResetCategoryDefaults"));
     ResetButton->SetIsEnabled(ResetWhy.IsEmpty());
-    if(!ResetButton->GetToolTipText().ToString().Equals(ResetWhy,ESearchCase::CaseSensitive)){ResetButton->SetToolTipText(FText::FromString(ResetWhy));}
+    if(!ResetButton->GetToolTipText().ToString().Equals(ResetWhy,ESearchCase::CaseSensitive)){LDWidgets::SetTip(ResetButton,ResetWhy);}
 }
 
 void ULDControlsPanel::ChangePreference(TFunction<void(ULDControlSettings&)> Change)
@@ -944,6 +1023,12 @@ void ULDControlsPanel::ApplyBusVolume(ELDAudioBus Bus,float Value)
     SetFeedback(Result.Message,Result.Status==ELDLocalSettingsSaveStatus::Invalid);PopulatePreferences();PopulateFooter();
     if(Result.Status==ELDLocalSettingsSaveStatus::Invalid){return;}
     bVolumeSavePending=true;PreviewBus=Bus;
+    // A drag ticks at every 5%.
+    if(const int32 Mark=FMath::RoundToInt(Linear*20.f);Mark!=VolumeTick)
+    {
+        VolumeTick=Mark;
+        if(bVolumeMouseCapture){LDWidgets::PlayCue(this,ELDAudioCue::UIHover);}
+    }
     if(!bVolumeMouseCapture&&!bVolumeControllerCapture){PreviewBusVolume();}
 }
 void ULDControlsPanel::HandleVolumeMouseCaptureBegin(){bVolumeMouseCapture=true;}
@@ -965,11 +1050,18 @@ void ULDControlsPanel::ShowChild(EChildConfirmation Which)
     if(!CloseRows){Child=Which;return;}
     if(Which==EChildConfirmation::None&&bOpen&&ConfirmLayer->HasFocusedDescendants()){SetKeyboardFocus();}
     Child=Which;
-    auto Toggle=[Which](UWidget* Box,EChildConfirmation Kind){Show(Box,Which==Kind);};
+    const auto Toggle=[Which](UWidget* Box,EChildConfirmation Kind)
+    {
+        LDMotion::FPresence How;How.From=LDMotion::EFrom::Small;How.Shown=ESlateVisibility::Visible;
+        LDMotion::Present(Box,Which==Kind,How);
+    };
+    const bool bAsked=LDMotion::IsShown(ConfirmLayer);
+    if(bOpen&&bAsked!=(Which!=EChildConfirmation::None)){LDWidgets::PlayCue(this,bAsked?ELDAudioCue::UIWorkshopClose:ELDAudioCue::UIMenuOpen);}
     CloseDraftPrompt->SetText(FText::FromString(CloseDraftText));
     Toggle(ResetRows,EChildConfirmation::LocalReset);Toggle(RecoveryRows,EChildConfirmation::Recovery);Toggle(CloseRows,EChildConfirmation::CloseDraft);
     Toggle(TrialRows,EChildConfirmation::DisplayTrial);
-    Show(ConfirmLayer,Which!=EChildConfirmation::None);
+    LDMotion::FPresence Dim;Dim.From=LDMotion::EFrom::Nowhere;Dim.In=.12;Dim.Shown=ESlateVisibility::Visible;
+    LDMotion::Present(ConfirmLayer,Which!=EChildConfirmation::None,Dim);
     // The safe answer takes keyboard focus once the card is arranged: keep for a reset or a recovery, apply for the close
     // prompt while the draft can still be applied.
     PendingFocus=Which==EChildConfirmation::LocalReset?FName(TEXT("KeepLocalPreferences"))
@@ -1003,13 +1095,14 @@ void ULDControlsPanel::AskReset()
         Scope=FString::Printf(TEXT("总音量 %d%%、音乐 %d%%、音效 %d%%、界面 %d%%、环境 %d%%。"),FMath::RoundToInt(100*Defaults->MasterVolume),FMath::RoundToInt(100*Defaults->MusicVolume),
             FMath::RoundToInt(100*Defaults->SfxVolume),FMath::RoundToInt(100*Defaults->UiVolume),FMath::RoundToInt(100*Defaults->AmbienceVolume));break;
     case ECategory::Controls:
-        Scope=FString::Printf(TEXT("全部按键恢复为默认键，快速施法 %s，施法后自动攻击 %s。"),OnOff(Defaults->bQuickCast),OnOff(Defaults->bAutoAttackAfterCast));break;
+        Scope=FString::Printf(TEXT("全部按键恢复为默认键，快速施法 %s，施法后自动攻击 %s，地面技能超射程 %s。"),OnOff(Defaults->bQuickCast),
+            OnOff(Defaults->bAutoAttackAfterCast),*ULDControlSettings::GroundOverreachLabel(Defaults->GroundOverreach));break;
     case ECategory::Camera:
         Scope=FString::Printf(TEXT("镜头距离 %.1f 米、边缘平移 %s、开局镜头跟随 %s、镜头平移速度 %.1f 米/秒。"),
             Defaults->Zoom/100.f,OnOff(Defaults->bEdgePan),OnOff(Defaults->bStartFollowing),Defaults->CameraPanCmPerSec/100.f);break;
     case ECategory::Interface:
-        Scope=FString::Printf(TEXT("战斗特效降低 %s、镜头震动 %s、色盲友好血条 %s、文字大小 %.0f%%、小地图朝向 %s、网络诊断 %s、FPS 显示 %s。"),
-            OnOff(Defaults->bReduceCombatEffects),OnOff(Defaults->bCameraShake),OnOff(Defaults->bColorblindMode),100*Defaults->TextScale,
+        Scope=FString::Printf(TEXT("战斗特效降低 %s、镜头震动 %s、色盲友好血条 %s、野外指引 %s、文字大小 %.0f%%、小地图朝向 %s、网络诊断 %s、FPS 显示 %s。"),
+            OnOff(Defaults->bReduceCombatEffects),OnOff(Defaults->bCameraShake),OnOff(Defaults->bColorblindMode),OnOff(Defaults->bFieldGuide),100*Defaults->TextScale,
             *ULDControlSettings::MinimapOrientationLabel(Defaults->MinimapOrientation),OnOff(Defaults->bShowNetworkDiagnostics),OnOff(Defaults->bShowFPS));break;
     case ECategory::Effects:
         Scope=TEXT("全部特效调参恢复试玩初值。");break;
@@ -1155,7 +1248,7 @@ void ULDControlsPanel::PopulateDisplay()
     Find(WidgetTree,TEXT("ApplyDisplayAndReturn"))->SetIsEnabled(CanApply);
     // The display tab carries a marker while its page holds changes that are not applied yet.
     LDPopup::CaptionOf(RailTabs[int32(ECategory::Display)])->SetText(FText::FromString(
-        Available&&bDisplayDraftDirty?FString(TEXT("画面 ●")):FString(Categories[int32(ECategory::Display)].Title)));
+        FString::Printf(TEXT("%02d    %s%s"),int32(ECategory::Display)+1,CategoryTitle(ECategory::Display),Available&&bDisplayDraftDirty?TEXT(" ●"):TEXT(""))));
     Show(DisplayRows,Available);Show(DisplayBar,Available);
     SetNote(DisplayUnavailable,Available?FString():DisplayMessage,ProblemInk);
     PopulateFooter();
@@ -1365,7 +1458,14 @@ void ULDControlsPanel::Open()
     if(bOpen){SetKeyboardFocus();return;}
     bOpen=true;Capture=NAME_None;LastCapture=NAME_None;CaptureResult.Reset();bCaptureProblem=false;bFeedbackProblem=false;
     SettingsInstance=GetGameInstance<ULDGameInstance>();
-    SetVisibility(ESlateVisibility::Visible);
+    {
+        // The shade dims in and the page grows to its place.
+        LDMotion::FPresence Dim;Dim.From=LDMotion::EFrom::Nowhere;Dim.In=.12;Dim.Shown=ESlateVisibility::Visible;
+        LDMotion::Present(this,true,Dim);
+        LDMotion::FPresence Grow;Grow.From=LDMotion::EFrom::Small;Grow.Shown=ESlateVisibility::Visible;
+        LDMotion::Enter(DialogFace,Grow);
+        LDWidgets::PlayCue(this,ELDAudioCue::UIMenuOpen);
+    }
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC){return;}
     PC->SetMenuOpen(true);
@@ -1430,7 +1530,9 @@ void ULDControlsPanel::ForceClose()
     Capture=NAME_None;bOpen=false;bDisplayDraftDirty=false;bDisplayDraftRejected=false;ShowChild(EChildConfirmation::None);PendingFocus=NAME_None;PendingRevealRow=nullptr;
     // The flush above already settled any pending volume save; a capture still open on the hidden slider ends silently.
     bVolumeSavePending=false;bVolumeMouseCapture=false;bVolumeControllerCapture=false;
-    SetVisibility(ESlateVisibility::Collapsed);
+    if(LDMotion::IsShown(this)){LDWidgets::PlayCue(this,ELDAudioCue::UIWorkshopClose);}
+    LDMotion::FPresence Dim;Dim.From=LDMotion::EFrom::Nowhere;Dim.Shown=ESlateVisibility::Visible;
+    LDMotion::Present(this,false,Dim);
     if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer()))
     {
         PC->SetMenuOpen(false);
@@ -1547,7 +1649,7 @@ FReply ULDControlsPanel::NativeOnKeyDown(const FGeometry& G,const FKeyEvent& E)
 UWidget* ULDControlsPanel::FocusScope() const
 {
     // A child confirmation is modal: keyboard order stays inside it.
-    if(ConfirmLayer&&ConfirmLayer->IsVisible()){return ConfirmLayer;}
+    if(ConfirmLayer&&LDMotion::IsShown(ConfirmLayer)){return ConfirmLayer;}
     return Super::FocusScope();
 }
 UWidget* ULDControlsPanel::HitArea() const{return WidgetTree?WidgetTree->RootWidget:nullptr;}

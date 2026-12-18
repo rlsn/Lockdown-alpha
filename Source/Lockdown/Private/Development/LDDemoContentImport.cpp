@@ -11,6 +11,7 @@
 #include "Development/LDCampGrowth.h"
 #include "Framework/LDMatchTimeline.h"
 #include "../World/LDDemoWorldContract.h"
+#include "Algo/Find.h"
 
 namespace LDDemoContent
 {
@@ -178,35 +179,9 @@ const FNativeId NativeIds[] =
     DEMO_ID("monsters", "monster_cook", ELDDemoMonsterId, MonsterCook),
     DEMO_ID("monsters", "monster_dumper", ELDDemoMonsterId, MonsterDumper),
     DEMO_ID("monsters", "monster_fumigator", ELDDemoMonsterId, MonsterFumigator),
-    DEMO_ID("statuses", "root", ELDDemoStatusId, Root),
-    DEMO_ID("statuses", "shield", ELDDemoStatusId, Shield),
-    DEMO_ID("statuses", "camp_returning", ELDDemoStatusId, CampReturning),
-    DEMO_ID("statuses", "camp_enraged", ELDDemoStatusId, CampEnraged),
-    DEMO_ID("statuses", "camp_guarding", ELDDemoStatusId, CampGuarding),
-    DEMO_ID("statuses", "respawn_protection", ELDDemoStatusId, RespawnProtection),
-    DEMO_ID("statuses", "slow", ELDDemoStatusId, Slow),
-    DEMO_ID("statuses", "stat_boost", ELDDemoStatusId, StatBoost),
-    DEMO_ID("statuses", "exposed", ELDDemoStatusId, Exposed),
-    DEMO_ID("statuses", "taunt", ELDDemoStatusId, Taunt),
-    DEMO_ID("statuses", "disarm", ELDDemoStatusId, Disarm),
-    DEMO_ID("statuses", "stun", ELDDemoStatusId, Stun),
-    DEMO_ID("statuses", "empowered", ELDDemoStatusId, Empowered),
-    DEMO_ID("statuses", "knockback", ELDDemoStatusId, Knockback),
-    DEMO_ID("statuses", "silence", ELDDemoStatusId, Silence),
-    DEMO_ID("statuses", "burn", ELDDemoStatusId, Burn),
-    DEMO_ID("statuses", "attack_slowed", ELDDemoStatusId, AttackSlowed),
-    DEMO_ID("statuses", "wet", ELDDemoStatusId, Wet),
-    DEMO_ID("statuses", "electrified", ELDDemoStatusId, Electrified),
-    DEMO_ID("statuses", "braced", ELDDemoStatusId, Braced),
-    DEMO_ID("statuses", "chilled", ELDDemoStatusId, Chilled),
-    DEMO_ID("statuses", "rotten", ELDDemoStatusId, Rotten),
-    DEMO_ID("statuses", "control_guarded", ELDDemoStatusId, ControlGuarded),
-    DEMO_ID("statuses", "push_resist", ELDDemoStatusId, PushResist),
-    DEMO_ID("statuses", "flop_ready", ELDDemoStatusId, FlopReady),
-    DEMO_ID("statuses", "lock_free", ELDDemoStatusId, LockFree),
-    DEMO_ID("statuses", "juggled", ELDDemoStatusId, Juggled),
-    DEMO_ID("statuses", "shattered", ELDDemoStatusId, Shattered),
-    DEMO_ID("statuses", "tethered", ELDDemoStatusId, Tethered),
+#define LD_STATUS_NATIVE_ID(Value, Name) DEMO_ID("statuses", Name, ELDDemoStatusId, Value),
+    LD_DEMO_STATUS_LIST(LD_STATUS_NATIVE_ID)
+#undef LD_STATUS_NATIVE_ID
 };
 #undef DEMO_ID
 
@@ -480,6 +455,7 @@ bool ElementParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("COMBAT.ChillMoveSlow"), TEXT("ratio"), TEXT("bp"), &E.ChillMoveSlowBp, 1, 9999},
         {TEXT("COMBAT.RotSec"), TEXT("ms"), TEXT("ms"), &E.RotMs, 1, MAX_int64},
         {TEXT("COMBAT.RotHealCut"), TEXT("ratio"), TEXT("bp"), &E.RotHealCutBp, 1, 9999},
+        {TEXT("COMBAT.RotShieldCut"), TEXT("ratio"), TEXT("bp"), &E.RotShieldCutBp, 0, 10000},
         {TEXT("COMBAT.RotPerSec"), TEXT("points"), TEXT("p2"), &E.RotPerSecP2, 0, MAX_int64},
         {TEXT("COMBAT.RotAPRatioPerSec"), TEXT("ratio"), TEXT("bp"), &E.RotAPRatioPerSecBp, 0, 10000},
         {TEXT("COMBAT.ElementSkillRatio"), TEXT("ratio"), TEXT("bp"), &E.ElementSkillRatioBp, 0, 10000},
@@ -554,6 +530,51 @@ bool ElementParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         && Check.Require(E.ShockEveryNthHit <= 64 && G.MaxPerOwner <= G.MaxTotal
             && G.MaxTotal <= LDObservation::MaxGroundStates, F.Path,
             TEXT("element counts are small and the ground-state caps fit the observation bound"));
+}
+
+// P4-D street props (PROP.*): the push-through share, the three real-element props and the clearance gate (FLDDemoPropParameters).
+// Every key is required; a missing one fails the import here.
+bool PropParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
+{
+    FLDDemoPropParameters& R = P.Props;
+    struct FFixedField { const TCHAR* Key; const TCHAR* Unit; const TCHAR* Storage; int64* Out; int64 Min; int64 Max; };
+    const FFixedField Fixed[] =
+    {
+        {TEXT("PROP.PushThroughKeep"), TEXT("ratio"), TEXT("bp"), &R.PushThroughKeepBp, 1, 10000},
+        {TEXT("PROP.HydrantPuddleSec"), TEXT("ms"), TEXT("ms"), &R.HydrantPuddleMs, 1, MAX_int32},
+        {TEXT("PROP.OverloadFuseSec"), TEXT("ms"), TEXT("ms"), &R.OverloadFuseMs, 1, MAX_int32},
+        {TEXT("PROP.CoolerIceSec"), TEXT("ms"), TEXT("ms"), &R.CoolerIceMs, 1, MAX_int32},
+        {TEXT("PROP.CoolerOrbMomentum"), TEXT("momentum"), TEXT("p2"), &R.CoolerOrbMomentumP2, 1, MAX_int64},
+    };
+    for (const auto& Field : Fixed)
+    {
+        if (!F.Fixed(Field.Key, Field.Unit, Field.Storage, *Field.Out, Field.Min, Field.Max))
+        {
+            return false;
+        }
+    }
+    struct FCmField { const TCHAR* Key; FLDDemoRational* Out; };
+    for (const auto& Field : {
+        FCmField{TEXT("PROP.HydrantWetRadiusCm"), &R.HydrantWetRadiusCm}, {TEXT("PROP.OverloadRadiusCm"), &R.OverloadRadiusCm},
+        {TEXT("PROP.CoolerIceRadiusCm"), &R.CoolerIceRadiusCm}, {TEXT("PROP.CaptureClearCm"), &R.CaptureClearCm},
+        {TEXT("PROP.DeliveryClearCm"), &R.DeliveryClearCm}, {TEXT("PROP.BridgeClearWidthCm"), &R.BridgeClearWidthCm},
+        {TEXT("PROP.LayoutKeepClearCm"), &R.LayoutKeepClearCm}, {TEXT("PROP.LayoutLaneClearCm"), &R.LayoutLaneClearCm}})
+    {
+        if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Out, true))
+        {
+            return false;
+        }
+    }
+    if (!F.Int(TEXT("PROP.OverloadBurnStacks"), R.OverloadBurnStacks, 1) || !F.Int(TEXT("PROP.LayoutCount"), R.LayoutCount, 1, 16))
+    {
+        return false;
+    }
+    const auto Positive = [](const FLDDemoRational& Cm) { return Cm.Numerator > 0 && Cm.Denominator > 0; };
+    return Check.Require(Positive(R.HydrantWetRadiusCm) && Positive(R.OverloadRadiusCm) && Positive(R.CoolerIceRadiusCm)
+            && Positive(R.CaptureClearCm) && Positive(R.DeliveryClearCm) && Positive(R.BridgeClearWidthCm)
+            && Positive(R.LayoutKeepClearCm) && Positive(R.LayoutLaneClearCm), F.Path,
+            TEXT("street prop distances must be positive"))
+        && Check.Require(R.OverloadBurnStacks <= 64, F.Path, TEXT("an overload burst lays a small number of fire layers"));
 }
 
 // A fixed-length-bounded array of field instants ({"unit": "ms", "ms": n}), strictly positive.
@@ -651,7 +672,8 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     }
     for (const auto& Field : {
         TPair<const TCHAR*, int32*>(TEXT("LIFE.SpawnChoiceCount"), &P.SpawnChoiceCount), {TEXT("OBJECTIVE.FlagPoints"), &O.FlagPoints},
-        {TEXT("OBJECTIVE.ArenaPoints"), &O.ArenaPoints}, {TEXT("DAILY.VoteCandidates"), &D.VoteCandidates},
+        {TEXT("OBJECTIVE.ArenaPoints"), &O.ArenaPoints}, {TEXT("OBJECTIVE.ArenaEntrantsPerPoint"), &O.ArenaEntrantsPerPoint},
+        {TEXT("DAILY.VoteCandidates"), &D.VoteCandidates},
         {TEXT("DAILY.PinballBounceCount"), &D.PinballBounceCount}, {TEXT("DAILY.GrowMaxStacks"), &D.GrowMaxStacks}, {TEXT("AFFIX.FridgePoints"), &A.FridgePoints},
         {TEXT("AFFIX.BonusPoints"), &A.BonusPoints},
         {TEXT("AFFIX.AuditSkillPointsMax"), &A.AuditSkillPointsMax}, {TEXT("AFFIX.AuditPoints"), &A.AuditPoints},
@@ -673,6 +695,200 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
             TEXT("every locker comes out, can be opened and leaves inside the timed field"));
 }
 
+// Phase 2D economy: the headline event rewards, the camp rotation, the point orbs, the event point soft cap, the overflow
+// ladder step, the bounty pool and the commission points (CONTENT_AND_BALANCE).
+bool EconomyParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
+{
+    FLDDemoObjectiveParameters& O = P.Objective;
+    FLDDemoEconomyParameters& E = P.Economy;
+    struct FSmallField { const TCHAR* Key; int32* Value; int32 Min; int32 Max; };
+    for (const FSmallField& Field : {
+        FSmallField{TEXT("OBJECTIVE.FlagOrbs"), &O.FlagOrbs, 0, 16}, {TEXT("OBJECTIVE.ArenaPointsMin"), &O.ArenaPointsMin, 1, 64},
+        {TEXT("OBJECTIVE.ArenaPointsMax"), &O.ArenaPointsMax, 1, 64}, {TEXT("OBJECTIVE.ArenaFloorPoints"), &O.ArenaFloorPoints, 0, 64},
+        {TEXT("OBJECTIVE.EscortPoints"), &O.EscortPoints, 1, 64}, {TEXT("OBJECTIVE.EscortOrbs"), &O.EscortOrbs, 0, 16},
+        {TEXT("OBJECTIVE.EscortExpireOrbs"), &O.EscortExpireOrbs, 0, 16},
+        {TEXT("BOSS.Orbs"), &E.BossOrbs, 0, 16}, {TEXT("BOSS.OrbPickLimit"), &E.BossOrbPickLimit, 1, 16},
+        {TEXT("ORB.PointOrbPoints"), &E.PointOrbPoints, 1, 64},
+        {TEXT("CAMP.ActivePerSegment"), &E.ActivePerSegment, 1, 256}, {TEXT("CAMP.ActiveMinHigh"), &E.ActiveMinHigh, 0, 256},
+        {TEXT("CAMP.ActiveQuadrantUpper"), &E.ActiveQuadrantUpper, 0, 64}, {TEXT("CAMP.ActiveQuadrantLower"), &E.ActiveQuadrantLower, 0, 64},
+        {TEXT("COMMISSION.ElitePoints"), &P.CommissionElitePoints, 0, 64}, {TEXT("COMMISSION.MidPoints"), &P.CommissionMidPoints, 0, 64}})
+    {
+        if (!F.SmallInt(Field.Key, *Field.Value, Field.Min, Field.Max)) { return false; }
+    }
+    struct FIntField { const TCHAR* Key; int64* Value; int64 Min; };
+    for (const FIntField& Field : {
+        FIntField{TEXT("OBJECTIVE.FlagRewardXP"), &O.FlagRewardXP, 0}, {TEXT("OBJECTIVE.ArenaRewardXP"), &O.ArenaRewardXP, 0},
+        {TEXT("OBJECTIVE.EscortRewardXP"), &O.EscortRewardXP, 0}, {TEXT("FIELD.EventPointSoftCap"), &E.EventPointSoftCap, 0},
+        {TEXT("GROWTH.MaxLevelPointsXPStep"), &P.MaxLevelPointsXPStep, 0}, {TEXT("AI.MaxLevelPointXP"), &P.AI.MaxLevelPointXP, 1},
+        {TEXT("AIRDROP.RewardXPF2"), &P.AirdropRewardXPF2, 1}, {TEXT("AIRDROP.RewardXPF3"), &P.AirdropRewardXPF3, 1},
+        {TEXT("REWARD.BountyMaxPoints"), &P.BountyMaxPoints, 0}, {TEXT("REWARD.BountyAssistPoints"), &P.BountyAssistPoints, 0},
+        {TEXT("REWARD.BountyAssistXPPerPoint"), &P.BountyAssistXPPerPoint, 0}, {TEXT("REWARD.CatchupXPMinLevelGap"), &P.CatchupXPMinLevelGap, 1}})
+    {
+        if (!F.Int(Field.Key, *Field.Value, Field.Min, MAX_int32)) { return false; }
+    }
+    struct FFixedField { const TCHAR* Key; const TCHAR* Unit; const TCHAR* Storage; int64* Out; int64 Min; int64 Max; };
+    for (const FFixedField& Field : {
+        FFixedField{TEXT("OBJECTIVE.ArenaFloorDamage"), TEXT("hp"), TEXT("p2"), &O.ArenaFloorDamageP2, 1, MAX_int64},
+        {TEXT("REWARD.CatchupXPRatioPerLevel"), TEXT("ratio"), TEXT("bp"), &P.CatchupXPRatioPerLevelBp, 0, 10000},
+        {TEXT("REWARD.CatchupXPRatioMax"), TEXT("ratio"), TEXT("bp"), &P.CatchupXPRatioMaxBp, 0, 10000},
+        {TEXT("BOSS.OrbDelaySec"), TEXT("ms"), TEXT("ms"), &E.BossOrbDelayMs, 0, MAX_int32},
+        {TEXT("CAMP.HotspotSmokeLeadSec"), TEXT("ms"), TEXT("ms"), &E.HotspotSmokeLeadMs, 1, MAX_int32},
+        {TEXT("CAMP.ActiveHotspotShare"), TEXT("ratio"), TEXT("bp"), &E.ActiveHotspotShareBp, 0, 10000},
+        {TEXT("FIELD.EventPointOverflowRatio"), TEXT("ratio"), TEXT("bp"), &E.EventPointOverflowBp, 0, 10000},
+        {TEXT("REWARD.BountyAssistWindowSec"), TEXT("ms"), TEXT("ms"), &P.BountyAssistWindowMs, 1, MAX_int64}})
+    {
+        if (!F.Fixed(Field.Key, Field.Unit, Field.Storage, *Field.Out, Field.Min, Field.Max)) { return false; }
+    }
+    if (!F.Fraction(TEXT("ORB.ScatterRadiusCm"), TEXT("cm"), E.OrbScatterRadiusCm, true)) { return false; }
+    return Check.Require(O.ArenaPointsMin <= O.ArenaPointsMax, F.Path, TEXT("the arena winner's point range is ordered"))
+        && Check.Require(P.BountyPoints <= P.BountyMaxPoints, F.Path, TEXT("the bounty pool payout range is ordered"))
+        && Check.Require(P.CatchupXPRatioPerLevelBp <= P.CatchupXPRatioMaxBp, F.Path,
+            TEXT("the catch-up XP step fits its cap"))
+        && Check.Require(P.BountyAssistWindowMs <= P.AssistWindowMs, F.Path,
+            TEXT("a bounty assist is an assist: its window fits the assist window"))
+        && Check.Require(E.BossOrbPickLimit <= FMath::Max(1, E.BossOrbs), F.Path, TEXT("the Boss orb pick limit fits its orbs"));
+}
+
+bool Ids(const FValue& Value, TArray<FString>& Out, FCheck& Check, const FString& Path, int32 Min, int32 Max);
+bool VocabField(FFields& F, uint32& Out, int32 MinKeys, FCheck& Check, const FString& Path);
+
+// Phase 2B match loop (CONTENT_AND_BALANCE): 擂台战意, the F3 escort's black box and dock, the cold-zone locker, the rest
+// spring dummy and the AI's hotspot card weights.
+bool MatchLoopParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
+{
+    FLDDemoObjectiveParameters& O = P.Objective;
+    FLDDemoExploreParameters& X = P.Explore;
+    if (!F.Fixed(TEXT("OBJECTIVE.ArenaCooldownHaste"), TEXT("ratio"), TEXT("bp"), O.ArenaCooldownHasteBp, 0, 100000)
+        || !F.Fixed(TEXT("OBJECTIVE.EscortSec"), TEXT("ms"), TEXT("ms"), O.EscortMs, 1, MAX_int32)
+        || !F.Fixed(TEXT("OBJECTIVE.ArenaMinOpenSec"), TEXT("ms"), TEXT("ms"), O.ArenaMinOpenMs, 0, MAX_int32)
+        || !F.Fixed(TEXT("REST.DummyResetSec"), TEXT("ms"), TEXT("ms"), X.RestDummyResetMs, 1, MAX_int32)
+        || !F.Int(TEXT("EXPLORE.ColdLockerRewardXP"), X.ColdLockerRewardXP, 0, MAX_int32)
+        || !F.SmallInt(TEXT("EXPLORE.ColdLockerPoints"), X.ColdLockerPoints, 1, 64))
+    {
+        return false;
+    }
+    for (const auto& Field : {TPair<const TCHAR*, FLDDemoRational*>(TEXT("OBJECTIVE.EscortDockMinCm"), &O.EscortDockMinCm),
+        {TEXT("OBJECTIVE.EscortDockMaxCm"), &O.EscortDockMaxCm}, {TEXT("OBJECTIVE.EscortRouteSeparationCm"), &O.EscortRouteSeparationCm},
+        {TEXT("OBJECTIVE.EscortDockPushMinCm"), &O.EscortDockPushMinCm}, {TEXT("OBJECTIVE.EscortDockPushMaxCm"), &O.EscortDockPushMaxCm},
+        {TEXT("OBJECTIVE.EscortDockPushStepCm"), &O.EscortDockPushStepCm}, {TEXT("OBJECTIVE.EscortDockCoreClearCm"), &O.EscortDockCoreClearCm},
+        {TEXT("REST.DummyMinCm"), &X.RestDummyMinCm}, {TEXT("REST.DummyMaxCm"), &X.RestDummyMaxCm}})
+    {
+        if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Value, true)) { return false; }
+    }
+    using EHot = ELDDailyModifier;
+    static const TPair<const TCHAR*, EHot> Hotspots[] = {{TEXT("ice"), EHot::Ice}, {TEXT("typhoon"), EHot::Typhoon},
+        {TEXT("bumper"), EHot::Bumper}, {TEXT("pinball"), EHot::Pinball}, {TEXT("swap"), EHot::Swap}, {TEXT("contagion"), EHot::Contagion},
+        {TEXT("overtime"), EHot::Overtime}, {TEXT("patrol"), EHot::Patrol}, {TEXT("hide_and_seek"), EHot::HideAndSeek},
+        {TEXT("bounty"), EHot::Bounty}, {TEXT("hot_potato"), EHot::HotPotato}, {TEXT("tether"), EHot::Tether},
+        {TEXT("free_skills"), EHot::FreeSkills}, {TEXT("airdrop_rain"), EHot::AirdropRain}, {TEXT("grow_on_kill"), EHot::GrowOnKill}};
+    const FString TablePath = F.Path + TEXT(".AI.HotspotCards");
+    const TArray<FValue>* Rows;
+    if (!Array(F.Take(TEXT("AI.HotspotCards")), Rows, Check, TablePath, 0, 32)) { return false; }
+    P.AI.HotspotCards.Reset();
+    for (const FValue& Value : *Rows)
+    {
+        FFields Row(Check, Value, TablePath);
+        FLDDemoHotspotCards& Out = P.AI.HotspotCards.AddDefaulted_GetRef();
+        FString Name;
+        if (!Row.Identifier(TEXT("hotspot"), Name)) { return false; }
+        const auto* Found = Algo::FindByPredicate(Hotspots, [&Name](const TPair<const TCHAR*, EHot>& Each)
+            { return Name.Equals(Each.Key, ESearchCase::CaseSensitive); });
+        if (!Check.Require(Found && !P.AI.HotspotCards.ContainsByPredicate([&](const FLDDemoHotspotCards& Other)
+                { return &Other != &Out && Other.Hotspot == uint8(Found->Value); }), Row.Path, TEXT("unknown or repeated hotspot"))
+            || !VocabField(Row, Out.VocabMask, 0, Check, Row.Path)
+            || !Ids(Row.Take(TEXT("cards")), Out.Cards, Check, Row.Path + TEXT(".cards"), 0, 16)
+            || !Row.Int(TEXT("score"), Out.Score, 1, 1000) || !Row.Done()
+            || !Check.Require(Out.VocabMask != 0 || !Out.Cards.IsEmpty(), Row.Path, TEXT("a hotspot row weighs some card")))
+        {
+            return false;
+        }
+        Out.Hotspot = uint8(Found->Value);
+    }
+    return Check.Require(O.EscortDockMinCm.Numerator * O.EscortDockMaxCm.Denominator < O.EscortDockMaxCm.Numerator * O.EscortDockMinCm.Denominator,
+            F.Path, TEXT("the escort dock band is ordered"))
+        && Check.Require(O.EscortDockPushMinCm.Numerator * O.EscortDockPushMaxCm.Denominator <= O.EscortDockPushMaxCm.Numerator * O.EscortDockPushMinCm.Denominator,
+            F.Path, TEXT("the escort dock push range is ordered"))
+        && Check.Require(X.RestDummyMinCm.Numerator * X.RestDummyMaxCm.Denominator < X.RestDummyMaxCm.Numerator * X.RestDummyMinCm.Denominator,
+            F.Path, TEXT("the rest dummy band is ordered"))
+        && Check.Require(O.StartMs + O.EscortMs <= LDPacing::ShortestFieldSegmentMs(P), F.Path,
+            TEXT("the escort ends inside its segment"))
+        && Check.Require(O.ArenaMinOpenMs < O.ArenaMs, F.Path, TEXT("the arena's 收人 window ends before it closes"));
+}
+
+// Phase 2F carrier chase (CONTENT_AND_BALANCE): the sonar pulse, the final's side route, the final_boost_* pads, the stall
+// overheat and the 39-point final upgrades of 力道 (overheated 掏兜), 脑力 (画地为牢) and 体格 (重装接盘).
+bool ChaseParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
+{
+    FLDDemoChaseParameters& C = P.Chase;
+    FLDDemoMilestoneParameters& M = P.Milestone;
+    struct FFixedField { const TCHAR* Key; const TCHAR* Unit; const TCHAR* Storage; int64* Out; int64 Min; int64 Max; };
+    for (const FFixedField& Field : {
+        FFixedField{TEXT("CHASE.SonarPulseSec"), TEXT("ms"), TEXT("ms"), &C.SonarPulseMs, 1, MAX_int32},
+        {TEXT("CHASE.SonarDelaySec"), TEXT("ms"), TEXT("ms"), &C.SonarDelayMs, 0, MAX_int32},
+        {TEXT("CHASE.BoostSec"), TEXT("ms"), TEXT("ms"), &C.BoostMs, 1, MAX_int32},
+        {TEXT("CHASE.BoostCarrierSec"), TEXT("ms"), TEXT("ms"), &C.BoostCarrierMs, 1, MAX_int32},
+        {TEXT("CHASE.BoostCarrierSpeedRatio"), TEXT("ratio"), TEXT("bp"), &C.BoostCarrierSpeedBp, 0, 10000},
+        {TEXT("CHASE.BoostChaserSpeedRatio"), TEXT("ratio"), TEXT("bp"), &C.BoostChaserSpeedBp, 0, 10000},
+        {TEXT("CHASE.OverheatStallSec"), TEXT("ms"), TEXT("ms"), &C.OverheatStallMs, 1, MAX_int32},
+        {TEXT("CHASE.OverheatLifeBurnScale"), TEXT("ratio"), TEXT("bp"), &C.OverheatLifeBurnBp, 10000, 100000},
+        {TEXT("MILESTONE.ZoneChannelHoldSec"), TEXT("ms"), TEXT("ms"), &M.ZoneChannelHoldMs, 1, MAX_int32},
+        {TEXT("MILESTONE.ZoneChannelCooldownSec"), TEXT("ms"), TEXT("ms"), &M.ZoneChannelCooldownMs, 0, MAX_int32},
+        {TEXT("MILESTONE.HeavyCarryPushCutRatio"), TEXT("ratio"), TEXT("bp"), &M.HeavyCarryPushCutBp, 0, 9999}})
+    {
+        if (!F.Fixed(Field.Key, Field.Unit, Field.Storage, *Field.Out, Field.Min, Field.Max)) { return false; }
+    }
+    for (const auto& Field : {TPair<const TCHAR*, FLDDemoRational*>(TEXT("CHASE.RouteSeparationCm"), &C.RouteSeparationCm),
+        {TEXT("CHASE.OverheatProgressCm"), &C.OverheatProgressCm}, {TEXT("CHASE.OverheatGateDistanceCm"), &C.OverheatGateDistanceCm},
+        {TEXT("CHASE.RouteThroatCm"), &C.RouteThroatCm}, {TEXT("CHASE.BoostTwinDetourCm"), &C.BoostTwinDetourCm}})
+    {
+        if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Value, true)) { return false; }
+    }
+    if (!F.SmallInt(TEXT("CHASE.BoostSlowWards"), C.BoostSlowWards, 0, 9)
+        || !F.Int(TEXT("MILESTONE.PickpocketOverheatStacks"), M.PickpocketOverheatStacks, 1, 9))
+    {
+        return false;
+    }
+    return Check.Require(M.PickpocketOverheatStacks <= M.PickpocketStacks, F.Path,
+            TEXT("an overheated carrier never needs more 掏兜 stacks than a cool one"))
+        && Check.Require(C.SonarDelayMs <= M.GhostDelayMs, F.Path, TEXT("跑没影's sonar delay is at least everyone's"));
+}
+
+// Phase 2F 终局 AI (OPPONENT_AI.md): the interrupt reserve, the read rush margin, the route detours, the pulse turn, the stall
+// guard, the ambush and interception offsets and the dead prize margin.
+bool FinalAIParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
+{
+    FLDDemoAIParameters& A = P.AI;
+    struct FFixedField { const TCHAR* Key; const TCHAR* Unit; const TCHAR* Storage; int64* Out; int64 Min; int64 Max; };
+    for (const FFixedField& Field : {
+        FFixedField{TEXT("AI.ReserveReleaseHPRatio"), TEXT("ratio"), TEXT("bp"), &A.ReserveReleaseHPBp, 0, 10000},
+        {TEXT("AI.ReserveExecuteHPRatio"), TEXT("ratio"), TEXT("bp"), &A.ReserveExecuteHPBp, 0, 10000},
+        {TEXT("AI.ChannelEtaMarginSec"), TEXT("ms"), TEXT("ms"), &A.ChannelEtaMarginMs, 0, MAX_int32},
+        {TEXT("AI.PulseTurnWindowSec"), TEXT("ms"), TEXT("ms"), &A.PulseTurnWindowMs, 1, MAX_int32},
+        {TEXT("AI.CarryStallGuardSec"), TEXT("ms"), TEXT("ms"), &A.CarryStallGuardMs, 1, MAX_int32},
+        {TEXT("AI.DeadEmblemMarginSec"), TEXT("ms"), TEXT("ms"), &A.DeadEmblemMarginMs, 0, MAX_int32},
+        {TEXT("AI.ArenaStayCapSec"), TEXT("ms"), TEXT("ms"), &A.ArenaStayCapMs, 1, MAX_int32},
+        {TEXT("AI.ArenaOutmatchMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &A.ArenaOutmatchMaxHPBp, 10000, 100000},
+        {TEXT("AI.CampFinishHPRatio"), TEXT("ratio"), TEXT("bp"), &A.CampFinishHPBp, 0, 10000},
+        {TEXT("AI.BehindCampReserveHPRatio"), TEXT("ratio"), TEXT("bp"), &A.BehindCampReserveHPBp, 0, 10000},
+        {TEXT("AI.OpenWeakTargetHPRatio"), TEXT("ratio"), TEXT("bp"), &A.OpenWeakTargetHPBp, 0, 10000}})
+    {
+        if (!F.Fixed(Field.Key, Field.Unit, Field.Storage, *Field.Out, Field.Min, Field.Max)) { return false; }
+    }
+    for (const auto& Field : {TPair<const TCHAR*, FLDDemoRational*>(TEXT("AI.RouteBlockRadiusCm"), &A.RouteBlockRadiusCm),
+        {TEXT("AI.RouteSwitchBacktrackCm"), &A.RouteSwitchBacktrackCm},
+        {TEXT("AI.AmbushGateOffsetCm"), &A.AmbushGateOffsetCm}, {TEXT("AI.InterceptLeadCm"), &A.InterceptLeadCm}})
+    {
+        if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Value, true)) { return false; }
+    }
+    if (!F.SmallInt(TEXT("AI.RouteBlockCount"), A.RouteBlockCount, 1, 8) || !F.SmallInt(TEXT("AI.BridgeBrawlCount"), A.BridgeBrawlCount, 1, 8))
+    {
+        return false;
+    }
+    return Check.Require(A.CarryStallGuardMs < P.Chase.OverheatStallMs, F.Path,
+            TEXT("the carrier's stall guard acts before the overheat"))
+        && Check.Require(A.PulseTurnWindowMs <= P.Chase.SonarPulseMs, F.Path, TEXT("the pulse turn window fits one sonar period"));
+}
+
 bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
 {
     FFields F(Check, Value, TEXT("content.parameters"));
@@ -681,7 +897,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         || !P2Bounds(F, TEXT("AP"), TEXT("points"), P.AP, false)
         || !P2Bounds(F, TEXT("Resist"), TEXT("points"), P.Resist)
         || !RateBounds(F, TEXT("HPRegen"), TEXT("hp/s"), P.HPRegen)
-        || !CoreParameters(F, P, Check) || !ElementParameters(F, P, Check))
+        || !CoreParameters(F, P, Check) || !ElementParameters(F, P, Check) || !PropParameters(F, P, Check))
     {
         return false;
     }
@@ -707,12 +923,39 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("STAT.CooldownHaste.Base"), TEXT("points"), TEXT("p2"), &P.CooldownHasteBaseP2, 0, MAX_int64},
         {TEXT("STAT.CooldownHaste.Max"), TEXT("points"), TEXT("p2"), &P.CooldownHasteMaxP2, 0, MAX_int64},
         {TEXT("SKILL.GrowthPerLevel"), TEXT("ratio"), TEXT("bp"), &P.SkillGrowthPerLevelBp, 0, 10000},
+        {TEXT("SKILL.BlankDamageGrowthPerLevel"), TEXT("ratio"), TEXT("bp"), &P.BlankDamageGrowthPerLevelBp, 0, 10000},
         {TEXT("SKILL.NonAttackCostRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.CostBp, 1, 10000},
-        {TEXT("SKILL.NonAttackUnitRangeRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.UnitRangeBp, 0, 10000},
-        {TEXT("SKILL.NonAttackDirectionRangeRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.DirectionRangeBp, 0, 10000},
-        {TEXT("SKILL.NonAttackDirectionSpeedRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.DirectionSpeedBp, 0, 10000},
-        {TEXT("SKILL.NonAttackGroundAreaRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.GroundAreaBp, 0, 10000},
-        {TEXT("SKILL.NonAttackSelfGainRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.SelfGainBp, 0, 10000},
+        {TEXT("SKILL.NonAttackCooldownRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.CooldownBp, 1, 10000},
+        {TEXT("SKILL.NonAttackGainRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.GainBp, 0, 10000},
+        {TEXT("SKILL.QMinReuseSec"), TEXT("ms"), TEXT("ms"), &P.Slots.QMinReuseMs, 1, MAX_int32},
+        {TEXT("SKILL.WMinReuseSec"), TEXT("ms"), TEXT("ms"), &P.Slots.WMinReuseMs, 1, MAX_int32},
+        {TEXT("SKILL.EMinReuseSec"), TEXT("ms"), TEXT("ms"), &P.Slots.EMinReuseMs, 1, MAX_int32},
+        {TEXT("SKILL.AceShapeScale"), TEXT("ratio"), TEXT("bp"), &P.Slots.AceShapeScaleBp, 10000, 100000},
+        {TEXT("SKILL.AceWallStunSec"), TEXT("ms"), TEXT("ms"), &P.Slots.AceWallStunMs, 0, MAX_int32},
+        {TEXT("SKILL.WallLengthCap"), TEXT("ratio"), TEXT("bp"), &P.Slots.WallLengthCapBp, 10000, 100000},
+        {TEXT("SKILL.BlankScalePhysiquePerPoint"), TEXT("points"), TEXT("p2"), &P.Slots.PhysiquePerPointP2, 0, 1000000},
+        {TEXT("SKILL.BlankScaleThickSkinPerPoint"), TEXT("points"), TEXT("p2"), &P.Slots.ThickSkinPerPointP2, 0, 1000000},
+        {TEXT("SKILL.BlankScaleStrengthPerPoint"), TEXT("points"), TEXT("p2"), &P.Slots.StrengthPerPointP2, 0, 1000000},
+        {TEXT("SKILL.BlankScaleBrainsPerPoint"), TEXT("points"), TEXT("p2"), &P.Slots.BrainsPerPointP2, 0, 1000000},
+        {TEXT("SKILL.BlankScaleAgilityPerPoint"), TEXT("points"), TEXT("p2"), &P.Slots.AgilityPerPointP2, 0, 1000000},
+        {TEXT("SKILL.KineticSpeedStepRatio"), TEXT("ratio"), TEXT("bp"), &P.Flight.KineticStepBp, 1, 10000},
+        {TEXT("SKILL.KineticDamagePerStep"), TEXT("ratio"), TEXT("bp"), &P.Flight.KineticDamagePerStepBp, 0, 10000},
+        {TEXT("SKILL.KineticPushPerStep"), TEXT("ratio"), TEXT("bp"), &P.Flight.KineticPushPerStepBp, 0, 10000},
+        {TEXT("SKILL.FlightDamageCap"), TEXT("ratio"), TEXT("bp"), &P.Flight.FlightDamageCapBp, 0, 10000},
+        {TEXT("SKILL.KineticPushCap"), TEXT("ratio"), TEXT("bp"), &P.Flight.KineticPushCapBp, 0, 10000},
+        {TEXT("PRESENTATION.FlightHeavyBelowRatio"), TEXT("ratio"), TEXT("bp"), &P.Flight.HeavyBelowBp, 1, 10000},
+        {TEXT("COMBAT.CommitProjectileSec"), TEXT("ms"), TEXT("ms"), &P.Grammar.CommitProjectileMs, 0, MAX_int32},
+        {TEXT("COMBAT.CommitGroundSec"), TEXT("ms"), TEXT("ms"), &P.Grammar.CommitGroundMs, 0, MAX_int32},
+        {TEXT("COMBAT.CommitLockSec"), TEXT("ms"), TEXT("ms"), &P.Grammar.CommitLockMs, 0, MAX_int32},
+        {TEXT("COMBAT.PinSec"), TEXT("ms"), TEXT("ms"), &P.Grammar.PinMs, 0, MAX_int32},
+        {TEXT("COMBAT.PinImpact"), TEXT("points"), TEXT("p2"), &P.Grammar.PinImpactP2, 0, MAX_int32},
+        {TEXT("COMBAT.PinImpactADRatio"), TEXT("ratio"), TEXT("bp"), &P.Grammar.PinImpactADRatioBp, 0, 100000},
+        {TEXT("COMBAT.PassivePushKeepFloor"), TEXT("ratio"), TEXT("bp"), &P.Grammar.PushKeepFloorBp, 1, 10000},
+        {TEXT("PRESENTATION.ThreatFarDim"), TEXT("ratio"), TEXT("bp"), &P.Grammar.ThreatFarDimBp, 0, 10000},
+        {TEXT("COMBAT.PreInputCooldownTailSec"), TEXT("ms"), TEXT("ms"), &P.Grammar.PreInputCooldownTailMs, 1, 449},
+        {TEXT("COMBAT.PreInputControlTailSec"), TEXT("ms"), TEXT("ms"), &P.Grammar.PreInputControlTailMs, 1, 449},
+        {TEXT("PRESENTATION.FlightFastRatio"), TEXT("ratio"), TEXT("bp"), &P.Flight.FastFromBp, 10000, MAX_int32},
+        {TEXT("PRESENTATION.FlightSupersonicRatio"), TEXT("ratio"), TEXT("bp"), &P.Flight.SupersonicFromBp, 10000, MAX_int32},
         {TEXT("UNIT.BasicAttackWindupSec"), TEXT("ms"), TEXT("ms"), &P.BasicAttackWindupMs, 1, MAX_int64},
         {TEXT("CAPTURE.SpraySec"), TEXT("ms"), TEXT("ms"), &P.CaptureSprayMs, 1, MAX_int64},
         {TEXT("VISION.SightGraceSec"), TEXT("ms"), TEXT("ms"), &P.VisionSightGraceMs, 1, MAX_int64},
@@ -731,9 +974,16 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("REST.ReturnSec"), TEXT("ms"), TEXT("ms"), &P.RestReturnMs, 1, MAX_int64},
         {TEXT("REST.EntryReadyTimeoutSec"), TEXT("ms"), TEXT("ms"), &P.RestEntryReadyTimeoutMs, 1, MAX_int64},
         {TEXT("MATCH.WinnerMomentSec"), TEXT("ms"), TEXT("ms"), &P.WinnerMomentMs, 1, MAX_int32},
+        {TEXT("LIFE.DisconnectSettleSec"), TEXT("ms"), TEXT("ms"), &P.DisconnectSettleMs, 1, MAX_int32},
+        {TEXT("MATCH.RematchCountdownSec"), TEXT("ms"), TEXT("ms"), &P.RematchCountdownMs, 1, MAX_int32},
+        {TEXT("MATCH.RematchExtendSec"), TEXT("ms"), TEXT("ms"), &P.RematchExtendMs, 1, MAX_int32},
         {TEXT("LIFE.ProtectionSec"), TEXT("ms"), TEXT("ms"), &P.ProtectionMs, 0, MAX_int64},
         {TEXT("SHOWDOWN.KillHealMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.ShowdownKillHealMaxHPBp, 1, 10000},
         {TEXT("SHOWDOWN.KillMomentum"), TEXT("momentum"), TEXT("p2"), &P.ShowdownKillMomentumP2, 1, MAX_int64},
+        {TEXT("SHOWDOWN.OvertimeDailyRemainingSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownOvertimeDailyRemainingMs, 1, MAX_int32},
+        {TEXT("SHOWDOWN.EmblemPickupFloorSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownEmblemPickupFloorMs, 1, MAX_int32},
+        {TEXT("TURF.DeliverKillAdvanceSec"), TEXT("ms"), TEXT("ms"), &P.TurfDeliverKillAdvanceMs, 1, MAX_int32},
+        {TEXT("COMBAT.DashCancelRecastSec"), TEXT("ms"), TEXT("ms"), &P.DashCancelRecastMs, 1, MAX_int32},
         {TEXT("PRESENTATION.ThreatHeavyDamageRatio"), TEXT("ratio"), TEXT("bp"), &P.ThreatHeavyDamageBp, 1, 10000},
         {TEXT("PRESENTATION.ThreatAreaDamageRatio"), TEXT("ratio"), TEXT("bp"), &P.ThreatAreaDamageBp, 1, 10000},
         {TEXT("REGEN.OutOfCombatDelaySec"), TEXT("ms"), TEXT("ms"), &P.OutOfCombatRegenDelayMs, 1, MAX_int64},
@@ -815,6 +1065,12 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("CARDS.BasicScaleThickSkinResist"), TEXT("ratio"), TEXT("bp"), &P.Cards.BasicScaleThickSkinResistBp, 0, 100000},
         {TEXT("CARDS.BasicScaleAgilityAttackSpeed"), TEXT("points"), TEXT("p2"), &P.Cards.BasicScaleAgilityP2, 0, 1000000},
         {TEXT("CARDS.MalletHandsShare"), TEXT("ratio"), TEXT("bp"), &P.Cards.MalletHandsShareBp, 0, 10000},
+        {TEXT("CARDS.DuplicateCopyShare"), TEXT("ratio"), TEXT("bp"), &P.Cards.DuplicateCopyShareBp, 1, 10000},
+        {TEXT("CARDS.GrowthRateBonus"), TEXT("ratio"), TEXT("bp"), &P.Cards.GrowthRateBonusBp, 0, 100000},
+        {TEXT("CARDS.GrowthDeathLoss"), TEXT("ratio"), TEXT("bp"), &P.Cards.GrowthDeathLossBp, 0, 10000},
+        {TEXT("CARDS.GrowthPeakKeep"), TEXT("ratio"), TEXT("bp"), &P.Cards.GrowthPeakKeepBp, 0, 10000},
+        {TEXT("CARDS.StanceCounterSlow"), TEXT("ratio"), TEXT("bp"), &P.Cards.StanceCounterSlowBp, 1, 9999},
+        {TEXT("CARDS.StanceCounterSlowSec"), TEXT("ms"), TEXT("ms"), &P.Cards.StanceCounterSlowMs, 1, MAX_int64},
         {TEXT("COMBAT.BreachSec"), TEXT("ms"), TEXT("ms"), &P.BreachMs, 1, MAX_int64},
         {TEXT("COMBAT.BurnPerSec"), TEXT("points"), TEXT("p2"), &P.BurnPerSecP2, 0, MAX_int64},
         {TEXT("COMBAT.BurnAPRatioPerSec"), TEXT("ratio"), TEXT("bp"), &P.BurnAPRatioBp, 0, 10000},
@@ -897,7 +1153,10 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("AIRDROP.FieldClearanceCm"), &P.AirdropFieldClearanceCm},
         {TEXT("AIRDROP.FieldSeparationCm"), &P.AirdropFieldSeparationCm},
         {TEXT("PRESENTATION.ThreatWideAreaRadiusCm"), &P.ThreatWideAreaRadiusCm}, {TEXT("PRESENTATION.ThreatDisplaceCm"), &P.ThreatDisplaceCm},
+        {TEXT("PRESENTATION.ThreatFarCm"), &P.Grammar.ThreatFarCm}, {TEXT("PRESENTATION.ThreatFrameLiftCm"), &P.Grammar.ThreatFrameLiftCm},
+        {TEXT("COMBAT.PinMinRemainingCm"), &P.Grammar.PinMinRemainingCm}, {TEXT("COMBAT.CommitDisplaceCm"), &P.Grammar.CommitDisplaceCm},
         {TEXT("TURF.DeliveryRadiusCm"), &P.TurfDeliveryRadiusCm}, {TEXT("TURF.PickupRadiusCm"), &P.TurfPickupRadiusCm},
+        {TEXT("SHOWDOWN.RespawnGateThreatCm"), &P.ShowdownRespawnGateThreatCm}, {TEXT("SHOWDOWN.RespawnGateGuardCm"), &P.ShowdownRespawnGateGuardCm},
         {TEXT("MILESTONE.MileageDistanceCm"), &P.Milestone.MileageDistanceCm}})
     {
         if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Out, true))
@@ -916,6 +1175,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("XP.TailFromLevel"), &P.XPTailFromLevel, 2}, {TEXT("XP.TailExtraPerLevel"), &P.XPTailExtraPerLevel, 0},
         {TEXT("TURF.WinScore"), &P.TurfWinScore, 1, 9},
         {TEXT("TURF.SprayPoints"), &P.TurfSprayPoints, 1, 9}, {TEXT("TURF.SprayPointCap"), &P.TurfSprayPointCap, 1, 9},
+        {TEXT("SHOWDOWN.KillPoints"), &P.ShowdownKillPoints, 0, MAX_int32}, {TEXT("SHOWDOWN.RespawnGateKeepCount"), &P.ShowdownRespawnGateKeepCount, 1, 64},
         {TEXT("REWARD.PlayerXP.Base"), &P.PlayerXPBase, 0}, {TEXT("REWARD.PlayerXP.PerLevel"), &P.PlayerXPPerLevel, 0}, {TEXT("REWARD.BountyXP"), &P.BountyXP, 0}, {TEXT("REWARD.BountyCardOffer"), &P.BountyCardOffer, 1},
         {TEXT("REWARD.BountyPoints"), &P.BountyPoints, 0}, {TEXT("REWARD.AssistPoints"), &P.AssistPoints, 0},
         // The per-segment kill counter is a uint8.
@@ -948,6 +1208,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("GROWTH.MilestoneTier3Points"), &P.Milestone.Tier3Points, 1}, {TEXT("MILESTONE.PickpocketStacks"), &P.Milestone.PickpocketStacks, 2, 9},
         {TEXT("COMBAT.OverloadBreachStacks"), &P.OverloadBreachStacks, 1},
         {TEXT("AI.CardVocabScore"), &P.AI.CardVocabScore, 1}, {TEXT("AI.RecipeScore"), &P.AI.RecipeScore, 1},
+        {TEXT("AI.RecipeCompleteScore"), &P.AI.RecipeCompleteScore, 0},
         {TEXT("AI.BreakoutCardScore"), &P.AI.BreakoutCardScore, 1},
         {TEXT("AI.LeaderHuntMaxLevelGap"), &P.AI.LeaderHuntMaxLevelGap, 0}})
     {
@@ -1014,7 +1275,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         return false;
     }
     if (!Check.Require(P.VisionRange.IsValid(),F.Path,TEXT("vision height thresholds and radius scales must form a valid range"))) { return false; }
-    if (!PacingParameters(F, P, Check)) { return false; }
+    if (!PacingParameters(F, P, Check) || !EconomyParameters(F, P, Check) || !MatchLoopParameters(F, P, Check)
+        || !ChaseParameters(F, P, Check) || !FinalAIParameters(F, P, Check)) { return false; }
     FLDShowdownParameters Showdown;
     FString ShowdownError;
     if (!FLDShowdownParameters::FromContent(P, Showdown, ShowdownError))
@@ -1025,7 +1287,9 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
             && P.FogRadiusCm.Numerator > 0 && P.ConductRadiusCm.Numerator > 0
             && P.OverloadRadiusCm.Numerator > 0, F.Path,
             TEXT("element reactions need positive radii, overload stacks within the breach cap and fog pulses inside the fog"))
-        || !Check.Require(P.BagKickCm.Numerator > 0, F.Path, TEXT("a kicked bag slides a positive distance")))
+        || !Check.Require(P.BagKickCm.Numerator > 0, F.Path, TEXT("a kicked bag slides a positive distance"))
+        || !Check.Require(P.Flight.SupersonicFromBp > P.Flight.FastFromBp, F.Path,
+            TEXT("a supersonic flight look starts above the fast one")))
     {
         return false;
     }
@@ -1415,6 +1679,8 @@ bool EffectRules(const FLDDemoEffectDefinition& Out, bool bCard, FCheck& Check, 
 {
     switch (Out.GetOp())
     {
+    case ELDDemoEffectOp::Juggle:
+        return Check.Require((Out.DurationMs > 0) == (Out.SecondaryRatioBp > 0), Path, TEXT("a landing bonus needs both a ratio and a window"));
     case ELDDemoEffectOp::Damage:
     case ELDDemoEffectOp::Shield:
         return Check.Require(Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.ADRatioBp > 0 || Out.MaxHPRatioBp > 0 || Out.ResistRatioBp > 0,
@@ -1423,11 +1689,15 @@ bool EffectRules(const FLDDemoEffectDefinition& Out, bool bCard, FCheck& Check, 
         return Check.Require(Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.ADRatioBp > 0, Path, TEXT("ineffective effect"));
     case ELDDemoEffectOp::HpDamage:
         return Check.Require(Out.MaxHPRatioBp > 0 || Out.RatioBp > 0, Path, TEXT("a health share names a positive share"));
-    case ELDDemoEffectOp::Heal:
-        return Check.Require(Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.MaxHPRatioBp > 0, Path, TEXT("ineffective heal"));
     case ELDDemoEffectOp::Lifesteal:
-        return Check.Require((Out.SecondaryRatioBp > 0) == (Out.MultiplierBp > 0), Path,
-            TEXT("a low-HP lifesteal needs its threshold and multiplier"));
+        return true;
+    case ELDDemoEffectOp::RapidFire:
+        return Check.Require(Out.BasicCount >= Out.Count, Path, TEXT("a barrage's fast count is at least its count"));
+    case ELDDemoEffectOp::QuickWit:
+        return Check.Require(Out.SecondaryRatioBp >= Out.RatioBp, Path, TEXT("a cost cut grows from its ratio up to its max_ratio"));
+    case ELDDemoEffectOp::Heal:
+        return Check.Require((Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.MaxHPRatioBp > 0) && (Out.RatioBp > 0) == (Out.DurationMs > 0),
+            Path, TEXT("ineffective heal, or a split heal without both its first share and its window"));
     case ELDDemoEffectOp::Zone:
         return Check.Require(Out.DelayMs + Out.IntervalMs * (Out.Count - 1) <= Out.DurationMs, Path,
             TEXT("a zone needs a positive radius and its pulses inside its duration"));
@@ -1564,8 +1834,9 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("delay"), TEXT("ms"), TEXT("ms"), Out.DelayMs, bImpact ? 0 : 1)
             || !Check.Require(Numbers.LE(Numbers.Value(Out.DistanceCm), Numbers.Value(Out.RadiusCm)), Path,
                 TEXT("inner/trigger radius must fit the effect radius"))) { return false; }
-        if (bImpact ? !F.Fixed(TEXT("outer_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-                    : !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
+        // P1-C: an impact strikes its whole radius alike (its inner ring is only its landing's preview mark); a trap's blast
+        // is its damage_ratio of the skill payload.
+        if (!bImpact && !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
         if (!bImpact && !F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)) { return false; }
         break;
     }
@@ -1623,6 +1894,13 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !Check.Require(TermIndex != INDEX_NONE, Path + TEXT(".term"), TEXT("unknown scaled term"))) { return false; }
         Out.ScaleStat = uint8(StatIndex);
         Out.ScaleTerm = uint8(TermIndex);
+        if (F.Has(TEXT("duration")) || F.Has(TEXT("distance")))
+        {
+            if (!Check.Require(StatIndex == int32(ELDSkillScaleStat::MoveSpeed) && TermIndex == int32(ELDSkillScaleTerm::KnockbackDistance),
+                    Path, TEXT("only a move-speed push can use a run-up"))
+                || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+                || !F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)) { return false; }
+        }
         break;
     }
     case ELDDemoEffectOp::DeliveryAmp:
@@ -2041,7 +2319,7 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
             Out.HostHitTypes |= uint8(1u << Index);
         }
     }
-    // Modular skill crafting: the host terms a build card requires and its exclusive key.
+    // Modular skill crafting: the host terms a build card requires.
     if (F.Has(TEXT("requires")))
     {
         static const TCHAR* const Clauses[] = {TEXT("damage"), TEXT("displace"), TEXT("hard_control"), TEXT("slow"), TEXT("element"),
@@ -2061,14 +2339,8 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
             Out.RequiresMask |= uint16(1u << Index);
         }
     }
-    if (F.Has(TEXT("exclusive")))
-    {
-        FString Key;
-        if (!String(F.Take(TEXT("exclusive")), Key, Check, Path + TEXT(".exclusive"), 1, 63)) { return false; }
-        Out.ExclusiveKey = FName(*Key);
-    }
-    if (!Check.Require(Out.Form == ELDCardForm::Build || (Out.RequiresMask == 0 && Out.ExclusiveKey.IsNone()), Path,
-        TEXT("only a build card requires host terms or excludes other cards"))) { return false; }
+    if (!Check.Require(Out.Form == ELDCardForm::Build || Out.RequiresMask == 0, Path,
+        TEXT("only a build card requires host terms"))) { return false; }
     if (!OptionalFlag(F, TEXT("host_control"), Out.bHostControl)) { return false; }
     if (!OptionalFlag(F, TEXT("camp"), Out.bCamp)) { return false; }
     if (!Check.Require(Out.Form == ELDCardForm::Skill || (Out.HostHitTypes == 0 && !Out.bHostControl), Path,
@@ -2138,7 +2410,8 @@ bool Cards(const FValue& Value, TArray<FLDDemoCardDefinition>& Out, FCheck& Chec
 }
 
 // Recipes (LDSkillCraft::MatchRecipe), in author order: each names its delivery (or any) and the build cards a skill must
-// hold, each at least its copies (a card with element choices may name the element its copies hold);
+// hold, each at least its copies (a card with element choices may name the element its copies hold); a body recipe
+// (delivery "body", Phase 4 P4-A, LDSkillCraft::BodyRecipe) names body cards the body must hold and adds body-card rows.
 // DemoContent._validate_recipes refuses the same rows.
 bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TArray<FLDDemoRecipeDefinition>& Out, FCheck& Check)
 {
@@ -2173,22 +2446,23 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
         {
             return false;
         }
+        Row.bBody = Delivery.Equals(TEXT("body"), ESearchCase::CaseSensitive);
         Row.bAnyDelivery = Delivery.Equals(TEXT("any"), ESearchCase::CaseSensitive);
         int32 Named = INDEX_NONE;
         for (int32 M = 0; M < UE_ARRAY_COUNT(ModeNames); ++M)
         {
             if (Delivery.Equals(ModeNames[M], ESearchCase::CaseSensitive)) { Named = M; }
         }
-        if (!Check.Require(Row.bAnyDelivery || Named != INDEX_NONE, Path + TEXT(".delivery"), TEXT("unknown crafted delivery")))
+        if (!Check.Require(Row.bBody || Row.bAnyDelivery || Named != INDEX_NONE, Path + TEXT(".delivery"), TEXT("unknown crafted delivery")))
         {
             return false;
         }
-        if (!Row.bAnyDelivery) { Row.Delivery = Modes[Named]; }
-        // The deliveries that fit every card of the row.
+        if (Named != INDEX_NONE) { Row.Delivery = Modes[Named]; }
+        // The deliveries that fit every card of the row (a body recipe has none: its cards sit on the body).
         TArray<ELDDemoTargetMode> Fitting;
         for (const ELDDemoTargetMode Mode : Modes)
         {
-            if (Row.bAnyDelivery || Mode == Row.Delivery) { Fitting.Add(Mode); }
+            if (!Row.bBody && (Row.bAnyDelivery || Mode == Row.Delivery)) { Fitting.Add(Mode); }
         }
         int32 Copies = 0;
         for (int32 E = 0; E < Entries->Num(); ++E)
@@ -2206,7 +2480,8 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
             }
             const FLDDemoCardDefinition* Definition = Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Item) { return Item.Id == Card; });
             const FName Name(*Card);
-            if (!Check.Require(Definition && Definition->Form == ELDCardForm::Build, Entry.Path, TEXT("a recipe names build cards"))
+            if (!Check.Require(Definition && Definition->Form == (Row.bBody ? ELDCardForm::Body : ELDCardForm::Build), Entry.Path,
+                    Row.bBody ? TEXT("a body recipe names body cards") : TEXT("a recipe names build cards"))
                 || !Check.Require(Element == ELDDemoElement::None || Definition->ChooseElements.Contains(Element), Entry.Path,
                     TEXT("a recipe names only an element its card offers"))
                 || !Check.Require(!Row.Cards.ContainsByPredicate([&Name, Element](const FLDDemoRecipeCard& Other)
@@ -2214,13 +2489,14 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
             {
                 return false;
             }
-            Fitting.RemoveAll([Definition](ELDDemoTargetMode Mode) { return !LDSkillCraft::Fits(Mode, *Definition); });
+            if (!Row.bBody) { Fitting.RemoveAll([Definition](ELDDemoTargetMode Mode) { return !LDSkillCraft::Fits(Mode, *Definition); }); }
             Row.Cards.Add({Name, Count, Element});
             Copies += Count;
         }
         const bool bSame = Out.ContainsByPredicate([&Row](const FLDDemoRecipeDefinition& Other)
         {
-            if (Other.bAnyDelivery != Row.bAnyDelivery || (!Row.bAnyDelivery && Other.Delivery != Row.Delivery)
+            if (Other.bBody != Row.bBody || Other.bAnyDelivery != Row.bAnyDelivery
+                || (!Row.bBody && !Row.bAnyDelivery && Other.Delivery != Row.Delivery)
                 || Other.Cards.Num() != Row.Cards.Num()) { return false; }
             for (const FLDDemoRecipeCard& Card : Row.Cards)
             {
@@ -2230,7 +2506,7 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
             return true;
         });
         if (!Check.Require(Copies >= 2, Path, TEXT("a recipe names a combination of at least two copies"))
-            || !Check.Require(!Fitting.IsEmpty(), Path, TEXT("no delivery fits every card of the recipe"))
+            || !Check.Require(Row.bBody || !Fitting.IsEmpty(), Path, TEXT("no delivery fits every card of the recipe"))
             || !Check.Require(!bSame, Path, TEXT("an earlier recipe has the same delivery and cards")))
         {
             return false;
@@ -2246,8 +2522,23 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
             return false;
         }
         FOpMask Mask;
-        if (!Effects(F.Take(TEXT("effects")), Row.Effects, true, Mask, Check, Path + TEXT(".effects"), true)) { return false; }
+        if (!Effects(F.Take(TEXT("effects")), Row.Effects, true, Mask, Check, Path + TEXT(".effects"), !Row.bBody)) { return false; }
         const auto HasOp = [&Mask](ELDDemoEffectOp Op) { return (Mask & OpBit(Op)).Any(); };
+        // A body recipe adds body-card rows, free of cost, and no ground: its rows act as one more body card (BodyRecipe).
+        if (Row.bBody)
+        {
+            if (!Check.Require(!HasOp(ELDDemoEffectOp::CraftCost) && !HasOp(ELDDemoEffectOp::HpCost)
+                    && !(Mask & ~FormOps[int32(ELDCardForm::Body)]).Any(), Path + TEXT(".effects"),
+                    TEXT("a body recipe adds body-card operations and costs nothing"))
+                || !Check.Require(LayerName.IsEmpty() && Row.GroundElement == ELDDemoElement::None, Path,
+                    TEXT("a body recipe joins no ground layer and leaves no ground")))
+            {
+                return false;
+            }
+            if (!F.Done()) { return false; }
+            Out.Add(MoveTemp(Row));
+            continue;
+        }
         const FOpMask ZonePayloads = OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow)
             | OpBit(ELDDemoEffectOp::ZoneBurn) | OpBit(ELDDemoEffectOp::ZoneWet);
         const FOpMask Riders = OpBit(ELDDemoEffectOp::MomentumGain) | OpBit(ELDDemoEffectOp::MomentumSteal)
@@ -2644,6 +2935,22 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
         {
             return false;
         }
+        // P3-D: a card's optional foot line and hover supplementary line, plain prose without placeholders.
+        const bool bCard = Out.Cards.ContainsByPredicate([&D](const FLDDemoCardDefinition& Each) { return Each.Id == D.Id; });
+        const auto Supplement = [&Fields, &C, &Path, bCard](const TCHAR* SupplementKey, FString& SupplementText, int32 SupplementMax)
+        {
+            const FString SupplementPath = Path + TEXT(".") + SupplementKey;
+            return !Fields.Has(SupplementKey)
+                || (C.Require(bCard, SupplementPath, TEXT("supplementary text belongs only to cards"))
+                    && Fields.Text(SupplementKey, SupplementText, 1, SupplementMax)
+                    && ValidateDisplayText(SupplementText, false, C, SupplementPath)
+                    && C.Require(!SupplementText.Contains(TEXT("[")) && !SupplementText.Contains(TEXT("]")), SupplementPath,
+                        TEXT("supplementary card text has no placeholders")));
+        };
+        if (!Supplement(TEXT("foot_text"), D.FootText, 32) || !Supplement(TEXT("detail_text"), D.DetailText, 160))
+        {
+            return false;
+        }
         return Fields.Done();
     };
     TArray<uint8> DisplayBytes;
@@ -2863,7 +3170,8 @@ bool LDDemoCardText::Parse(const FString& Template, TArray<FToken>& Out, FString
         {TEXT("secondary_duration"), EField::SecondaryDuration}, {TEXT("basic_count"), EField::BasicCount},
         {TEXT("refund"), EField::Refund}, {TEXT("burst"), EField::Burst}, {TEXT("limit"), EField::Limit},
         {TEXT("multiplier"), EField::Multiplier}, {TEXT("angle"), EField::Angle}, {TEXT("cost_ratio"), EField::CostRatio},
-        {TEXT("extra_duration"), EField::ExtraDuration}, {TEXT("step"), EField::Step}, {TEXT("threshold"), EField::Threshold}};
+        {TEXT("extra_duration"), EField::ExtraDuration}, {TEXT("step"), EField::Step}, {TEXT("threshold"), EField::Threshold},
+        {TEXT("growth"), EField::Growth}};
     int32 Index = 0;
     while (Index < Template.Len())
     {

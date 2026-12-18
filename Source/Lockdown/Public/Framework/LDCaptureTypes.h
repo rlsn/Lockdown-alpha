@@ -102,6 +102,26 @@ struct FLDLeaderView
     // Spec §11.1 rumor day: the second trending contender and its own blurred circle (invalid otherwise).
     UPROPERTY() FGuid RunnerUp;
     UPROPERTY() FVector RunnerUpCentreCm = FVector::ZeroVector;
+    // Phase 2D: the bounty pool each trending contender has saved up (its killer takes it, clamped to the bounty range).
+    UPROPERTY() uint8 BountyPool = 0;
+    UPROPERTY() uint8 RunnerUpBountyPool = 0;
+};
+
+// Phase 2D 饥饿猎场, public to every connection: the timed field segment (0..2) whose camp plan this is (the running one, or
+// in a rest the coming one), its active camps (dormant camps show no icon), the hotspot centres with the hot zone radius
+// the minimap shades, and the field T window of the street-corner smoke column before the hotspot opens.
+USTRUCT()
+struct FLDCampActivationView
+{
+    GENERATED_BODY()
+    UPROPERTY() uint8 Segment = 0;
+    UPROPERTY() bool bPlanned = false;
+    UPROPERTY() TArray<FName> ActiveCamps;
+    UPROPERTY() TArray<FVector> Hotspots;
+    UPROPERTY() float HotRadiusCm = 0.f;
+    UPROPERTY() int64 SmokeFromT = 0;
+    UPROPERTY() int64 SmokeUntilT = 0;
+    bool IsDormant(FName CampId) const { return bPlanned && !ActiveCamps.Contains(CampId); }
 };
 
 // The approved fog-independent Boss soundtrack. Only listeners in range receive its acoustic position;
@@ -159,7 +179,7 @@ struct FLDDeliveryGateView
     UPROPERTY() float RadiusCm = 0;
 };
 
-// The wave's emblem: carried (Carrier valid, PositionCm his foot at the last public refresh; DeliverDueAtMs while his
+// The wave's emblem: carried (Carrier valid, PositionCm his place at the last sonar pulse, or his live foot while Ping.bLive; DeliverDueAtMs while his
 // delivery channel runs, bDeliverHeld with the kept DeliverKeptMs while someone else in the gate holds it) or on the
 // ground. It vanishes at ExpireAtMs, counted from its mint, carried or not. A carrier's marker never makes his body
 // visible or targetable.
@@ -174,6 +194,8 @@ struct FLDEmblemView
     UPROPERTY() int64 DeliverDueAtMs = 0;
     UPROPERTY() int64 DeliverKeptMs = 0;
     UPROPERTY() bool bDeliverHeld = false;
+    // Phase 2F: a carried emblem's sonar pulse, live exposure, overheat and 画地为牢 hold (PositionCm is the pulse's marker).
+    UPROPERTY() FLDCarrierPingView Ping;
 };
 
 // Every contender's delivered score in roster order (final field only).
@@ -245,6 +267,12 @@ struct FLDDailyView
     // The vote's winner once closed.
     UPROPERTY() ELDDailyModifier Result = ELDDailyModifier::None;
     UPROPERTY() ELDDailyModifier Active = ELDDailyModifier::None;
+    // 终局狂潮 (SHOWDOWN.OvertimeDailyRemainingSec): the final's second hotspot, ruling beside Active once it joined (None
+    // before, and outside the final), and the authority instant it joined (0 when none).
+    UPROPERTY() ELDDailyModifier SecondaryActive = ELDDailyModifier::None;
+    UPROPERTY() int64 SecondaryAtMs = 0;
+    // Whether Modifier rules now, as Active or SecondaryActive (LDPacing::DailyHas, the authority's own rule).
+    bool Has(ELDDailyModifier Modifier) const { return LDPacing::DailyHas(Active, SecondaryActive, Modifier); }
     // Typhoon and swap: when the next trigger fires (authority ms, 0 when none is due this segment) and its warning starts.
     // 连体婴 has no trigger: its ties form whenever two contenders come close (Tethers).
     UPROPERTY() int64 NextTriggerAtMs = 0;
@@ -303,6 +331,8 @@ struct FLDPublicMatchView
     UPROPERTY() FLDBossView Boss;
     // #198 outer §5: the camp markers of the current (or, until the next reveal, the last) timed field segment.
     UPROPERTY() TArray<FLDFieldMarkerView> Markers;
+    // Phase 2D: the camp rotation of the running (or coming) timed field segment.
+    UPROPERTY() FLDCampActivationView CampActivation;
     // #198: the outer timeline (rest steps, field segment and T).
     UPROPERTY() FLDTimelineView Timeline;
     UPROPERTY() FLDShowdownView Showdown;
@@ -310,10 +340,10 @@ struct FLDPublicMatchView
     UPROPERTY() TArray<FLDDeliveryGateView> Gates;
     UPROPERTY() TArray<FLDEmblemView> Emblems;
     UPROPERTY() TArray<FLDTurfScoreView> Scores;
-    // APP_SPEC §2.1/§10.3/§11.3 (P6): the hotspot vote and active hotspot, the current (or last) mid-field objective and the
-    // delivery lockers out now.
+    // APP_SPEC §2.1/§10.3/§11.3 (P6, Phase 2B): the hotspot vote and active hotspot, the current (or last) segment's
+    // mid-field objective rows (F1's two flags, F2's arena, F3's escort) and the delivery lockers out now.
     UPROPERTY() FLDDailyView Daily;
-    UPROPERTY() FLDObjectiveView Objective;
+    UPROPERTY() TArray<FLDObjectiveView> Objectives;
     UPROPERTY() TArray<FLDLockerView> Lockers;
     // Every downed contender's respawn instant, in roster order.
     UPROPERTY() TArray<FLDRespawnView> Respawns;
@@ -420,10 +450,49 @@ struct FLDResultRow
     UPROPERTY() uint32 CompletedSprays = 0;
     // Turf Rush: emblems delivered.
     UPROPERTY() int32 TurfScore = 0;
+    // P3-E: the authority instant TurfScore was reached (the timeout tiebreak); 0 at zero emblems.
+    UPROPERTY() int64 TurfReachedAtMs = 0;
+    // P3-E: the seat's short style title at the result (LDCapture::StyleTitle: a completed recipe, else a top-tier
+    // milestone); empty without one.
+    UPROPERTY() FString StyleTitle;
     UPROPERTY() FLDResultBuild Build;
     UPROPERTY() FLDResultCombat Combat;
     // Opening and R1–R3 include the following field segment. The last entry is the final field.
     UPROPERTY() TArray<FLDResultGrowthPhase> Growth;
+};
+
+// P3-E: how an emblem left a carrier's hands (击落: he died; 掏兜: a pickpocket stack knocked it down; Left: he left the room)
+// and how its wave ended (Unfinished: the emblem was still out when the result locked).
+UENUM()
+enum class ELDResultWaveLoss : uint8 { None, Shot, Pickpocket, Left };
+UENUM()
+enum class ELDResultWaveOutcome : uint8 { Unfinished, Delivered, Expired };
+
+// P3-E: one final emblem wave as the authority recorded it, frozen once with the locked result (nothing of it is sent before).
+// Seats index FLDResultView::Rows (the locked roster order); INDEX_NONE is nobody.
+USTRUCT()
+struct FLDResultWaveSummary
+{
+    GENERATED_BODY()
+    // The wave's number in the final, from 1.
+    UPROPERTY() int32 Wave = 0;
+    // Who sprayed it out (INDEX_NONE: an emblem placed without a spray).
+    UPROPERTY() int8 SprayerSeat = INDEX_NONE;
+    // Pickups by a contender other than the carrier before him.
+    UPROPERTY() uint8 HandChanges = 0;
+    // The first and the last time it left a carrier's hands, and whose.
+    UPROPERTY() ELDResultWaveLoss FirstLoss = ELDResultWaveLoss::None;
+    UPROPERTY() int8 FirstLoserSeat = INDEX_NONE;
+    UPROPERTY() ELDResultWaveLoss LastLoss = ELDResultWaveLoss::None;
+    UPROPERTY() int8 LastLoserSeat = INDEX_NONE;
+    UPROPERTY() ELDResultWaveOutcome Outcome = ELDResultWaveOutcome::Unfinished;
+    // Delivered: the deliverer. Expired or Unfinished: the carrier at that instant (INDEX_NONE: it lay on the ground).
+    UPROPERTY() int8 OutcomeSeat = INDEX_NONE;
+    UPROPERTY() int64 MintedAtMs = 0;
+    // Delivered or Expired: the authority instant; Unfinished: 0.
+    UPROPERTY() int64 OutcomeAtMs = 0;
+    // Expired or Unfinished while its carrier read at a gate: the read time he still lacked; INDEX_NONE otherwise.
+    UPROPERTY() int32 ShortMs = INDEX_NONE;
 };
 
 // Frozen public result. Rows follow the locked start roster; statistics never choose the winner.
@@ -446,6 +515,8 @@ struct FLDResultView
     UPROPERTY() ELDResultDecider Decider = ELDResultDecider::None;
     UPROPERTY() int32 DecidingEmblem = 0;
     UPROPERTY() FVector WinnerAtCm = FVector::ZeroVector;
+    // P3-E: the final's latest emblem waves, oldest first, at most LDCapture::MaxResultWaves (the narrative strip).
+    UPROPERTY() TArray<FLDResultWaveSummary> Waves;
 };
 
 USTRUCT()
@@ -531,10 +602,24 @@ struct FLDCaptureEligibilityEvent
 namespace LDCapture
 {
     inline constexpr int32 MaxKillNotices = 8;
+    // P3-E: the narrative strip keeps the final's latest waves, and a style title fits a short tag beside the name.
+    inline constexpr int32 MaxResultWaves = 8;
+    inline constexpr int32 StyleTitleLengthMax = 8;
+    // P3-E: a seat's style title from its frozen build: the name of the first recipe its cards complete on a learned skill
+    // (Q, W, E order), else its first top-tier milestone (design stat order, allocated points plus one per installed card);
+    // empty without either. Both are public once the result is locked.
+    LOCKDOWN_API FString StyleTitle(const FLDResultBuild& Build, const FLDDemoContentDefinitions& Content);
     // Highest ELDKillCause wire value; causes are appended, so range checks compare against this.
     inline constexpr ELDKillCause LastKillCause = ELDKillCause::CampUpper;
     // The public cause of a death to a camp member of Tier, or to the Boss.
     LOCKDOWN_API ELDKillCause CampKillCause(ELDDemoCampTier Tier);
+    // Review1-B 街口预告烟柱: whether the street-corner smoke over the segment's hotspots shows at ServerNowMs: a planned camp
+    // rotation with hotspots and a hot zone, a timed field segment running (not the final), and the field T inside
+    // [SmokeFromT, SmokeUntilT).
+    LOCKDOWN_API bool HotspotSmokeLive(const FLDPublicMatchView& View, int64 ServerNowMs);
+    // 3E: the hot zone's amber ground band stands from the smoke lead on for the rest of the segment's field (only the column
+    // folds away once the hotspot opens); none in a rest or the final.
+    LOCKDOWN_API bool HotspotRingLive(const FLDPublicMatchView& View, int64 ServerNowMs);
     // A match has at most this many contenders, so the scoreboard at most this many rows.
     inline constexpr int32 MaxScoreRows = LDMatchLifecycle::MaxContenders;
     LOCKDOWN_API bool ValidatePublicMatchView(const FLDPublicMatchView& View, FString& Error);

@@ -113,7 +113,7 @@ bool ReadPublicPOIs(const FLDDemoWorldGeometry& World, const FLDDemoContentSnaps
         // Rest-only places are supplied separately and never considered by field decisions.
         if (Anchor.Kind == ELDDemoWorldAnchorKind::RestSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::RestService
             || Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery
-            || Anchor.Kind == ELDDemoWorldAnchorKind::FinalRespawn) { continue; }
+            || Anchor.Kind == ELDDemoWorldAnchorKind::FinalRespawn || Anchor.Kind == ELDDemoWorldAnchorKind::FinalBoost) { continue; }
         FLDOpponentPOI POI;
         POI.Id = FName(*Anchor.Id);
         POI.SurfaceId = FName(*Anchor.SurfaceId);
@@ -243,10 +243,12 @@ void ReadRecoveryOrbs(const FLDWorldView& View, FName Surface, TArray<FLDOpponen
     if (Surface.IsNone()) { return; }
     for (const FLDObservedRecoveryOrb& Orb : View.RecoveryOrbs)
     {
-        if (Orb.Kind != ELDFieldPickupKind::Recovery) { continue; }
+        // Phase 2D: a point orb (属性回血球) is a place of its own kind; runes are not walked to.
+        const bool bPoint = Orb.Kind == ELDFieldPickupKind::PointOrb;
+        if (Orb.Kind != ELDFieldPickupKind::Recovery && !bPoint) { continue; }
         FLDOpponentPOI& Place = InOut.AddDefaulted_GetRef();
-        Place.Id = FName(*FString::Printf(TEXT("recovery_orb_%llu"), Orb.Serial));
-        Place.Kind = ELDOpponentPOIKind::RecoveryOrb;
+        Place.Id = FName(*FString::Printf(TEXT("%s_orb_%llu"), bPoint ? TEXT("point") : TEXT("recovery"), Orb.Serial));
+        Place.Kind = bPoint ? ELDOpponentPOIKind::PointOrb : ELDOpponentPOIKind::RecoveryOrb;
         Place.SurfaceId = Surface;
         Place.FootCm = Orb.PositionCm;
     }
@@ -264,11 +266,15 @@ bool ReadObservedUnits(const FLDWorldView& View, uint32 MatchGeneration, const F
     }
     for (const auto& Unit : View.Units)
     {
+        // Phase 2B: a rest sandbag (弹簧假人) is no one to fight, train on or avoid.
+        if (Unit.bRestDummy) { continue; }
         FLDOpponentUnit Mapped;
         Mapped.Handle = Unit.Handle;
         Mapped.Epoch = Unit.ObservationEpoch;
         Mapped.FootCm = Unit.FeetCm;
         Mapped.bPeddler = Unit.bPeddler;
+        // P4-B 脱战保护: a parked reconnecting contender can be neither targeted nor hurt.
+        Mapped.bProtected |= (Unit.CueFlags & LDObservation::Reconnecting) != 0;
         if (Unit.AuthorizedFieldMask & LDObservation::Health)
         {
             Mapped.HpP2 = Unit.Health.CurrentP2;
@@ -443,11 +449,12 @@ bool ReadOwnCombat(const FLDCombatOwnerView& Combat, int64 NowMs, FLDOpponentSel
         const bool bCharged = LDCombatSourceRules::ChargesReady(Entry.ReadyAtMs, NowMs, Entry.Charges, Entry.CooldownMs) > 0;
         const bool bSilenced = Entry.SourceKind == ELDCombatSourceKind::Learned && SilencedUntilMs > NowMs;
         Source.bReady = Entry.Unavailable == ELDCombatReject::None && bCharged && !bSilenced;
-        // The view keeps a cooling learned skill pressable inside its blink_back window (or its open split dash segment, which
-        // the policy does not press).
+        // The view keeps a cooling learned skill pressable inside its blink_back window.
         Source.bBlinkBack = Entry.SourceKind == ELDCombatSourceKind::Learned && Entry.Unavailable == ELDCombatReject::None
-            && !bCharged && !bSilenced && Entry.SplitLeft == 0;
+            && !bCharged && !bSilenced;
         Source.RangeCm = Entry.RangeCm;
+        // The price the authority would take now (ALDCombatDirector::EffectiveMomentumCostP2: 脑子转得快's cut included), the one
+        // every affordability check of the policy reads.
         Source.MomentumCostP2 = Entry.MomentumCostP2;
         Out.Sources.Add(MoveTemp(Source));
     }

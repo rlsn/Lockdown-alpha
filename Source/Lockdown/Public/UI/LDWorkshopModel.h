@@ -73,6 +73,28 @@ namespace LDWorkshop
     // The confirm line's tail when cards go back with the change: " · 连带卸下 2 张牌".
     LOCKDOWN_API FString ReturnedTail(int32 Returned);
 
+    // ---- Rolling figures: two texts the page already states, never a value of their own. ----
+    // From on its way to To (K 0..1): the first number of each is mixed when the words around it agree; otherwise, and from
+    // K 1 on, To itself.
+    LOCKDOWN_API FString RollFigure(const FString& From,const FString& To,float K);
+    // To's number minus From's ("+1.5%", "−3"); empty when they agree or the words around the numbers differ.
+    LOCKDOWN_API FString FigureDelta(const FString& From,const FString& To);
+    // A figure that rolls to each new text it is asked to show; the first is taken at once.
+    struct FFigureRoll
+    {
+        FString From,To;
+        double At=-1.;
+        FString Shown(const FString& Target,double Now,double Duration=.2)
+        {
+            if(To.IsEmpty()){To=Target;}
+            else if(!To.Equals(Target,ESearchCase::CaseSensitive)){From=Mixed(Now,Duration);To=Target;At=Now;}
+            return Mixed(Now,Duration);
+        }
+    private:
+        FString Mixed(double Now,double Duration) const
+        {return At<0.||Now-At>=Duration?To:RollFigure(From,To,1.f-FMath::Square(1.f-FMath::Clamp(float((Now-At)/Duration),0.f,1.f)));}
+    };
+
     // What one more copy of a build card adds on a skill of delivery Mode, by the craft merge itself (LDSkillCraft::AddCopy of
     // CopiesAfter-1 then CopiesAfter copies): a line when that copy changes no effect (only its cost and a slot), when some of
     // its rows stay as they were (a swap, a cleanse: named), or when its breach or burn layers pass the per-hit cap (COMBAT.BreachMaxStacks, BurnMaxStacks); empty otherwise, or when the card

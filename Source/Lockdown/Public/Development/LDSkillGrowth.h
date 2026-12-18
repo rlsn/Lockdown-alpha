@@ -4,10 +4,10 @@
 
 struct FLDDemoEffectDefinition;
 struct FLDDemoAbilityValues;
+struct FLDDemoAbilityDefinition;
+struct FLDDemoContentParameters;
 
-// Skill growth (CONTENT_AND_BALANCE §3.6): the fixed base amounts of a skill's value set grow with
-// G(L) = 1 + SKILL.GrowthPerLevel x (L - 1). Momentum costs and grants, durations, cooldowns, ranges and stack counts never
-// grow.
+// Linear level growth applies to fixed amounts, not coefficients, costs, momentum grants, durations, ranges or stacks.
 namespace LDSkillGrowth
 {
     // G(L) in basis points; 0 for a level below 1 or a negative step.
@@ -21,6 +21,9 @@ namespace LDSkillGrowth
     LOCKDOWN_API bool ScaleRatios(FLDDemoEffectDefinition& InOut, int64 RatioBp);
     // Every effect of Values: its growing amounts times BaseBp and its ratios times RatioBp (a share of a release).
     LOCKDOWN_API bool ScaleValues(FLDDemoAbilityValues& InOut, int64 BaseBp, int64 RatioBp);
-    // The value set an owner at Level uses: the authored set grown by G(L); false on overflow.
+    // Generic growth for card effects.
     LOCKDOWN_API bool GrowValues(const FLDDemoAbilityValues& Authored, int64 PerLevelBp, uint8 Level, FLDDemoAbilityValues& Out);
+    // Grow the delivery before composition: only a Q/W/E blank's own damage uses the dedicated step.
+    LOCKDOWN_API bool GrowDelivery(const FLDDemoAbilityDefinition& Ability, const FLDDemoContentParameters& Parameters,
+        uint8 Level, FLDDemoAbilityValues& Out);
 }

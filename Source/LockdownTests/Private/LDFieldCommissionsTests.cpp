@@ -2,6 +2,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDMatchTimeline.h"
 #include "Framework/LDPacingTypes.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
 
@@ -57,9 +58,9 @@ const FLDCommissionEvent* Last(const TArray<FLDCommissionEvent>& Events, ELDComm
 
 // D3 personal commissions (approved): one Elite plus two High camps per present contender at the F2/F3 marker reveal,
 // drawn independently per contender (shared camps race) and clear of the public markers; only the owner's own clear
-// counts and anyone else's first clear voids that route; the first completed route ends it; expiry at the segment end
-// or when both routes are void; the reward is the segment's grown
-// Elite monster XP (60% for the two High camps) paid once per (event, serial).
+// counts and anyone else's first clear voids that camp; Phase 2D 先清先结: the owner's first clear of the Elite camp or of
+// either High camp ends it; expiry at the segment end or when every camp is void; the reward is the segment's grown
+// Elite monster XP (60% for a High camp) paid once per (event, serial).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDFieldCommissionsTest, "Lockdown.Rules.DemoFieldCommissions",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
@@ -75,13 +76,13 @@ bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
     FString Error;
     if (!TestTrue(TEXT("Resolves"), LDFieldCommissions::Resolve(P, Schedule, State, Error) && State.IsActive())) { return false; }
 
-    // Rewards: 225 grown like a camp spawned at the F2 / F3 reveal (stages 3 and 6 at 25% per stage).
+    // Rewards: 225 grown like a camp spawned at the F2 / F3 reveal (stages 3 and 6 at the Review1-C 12% per stage).
     bGood &= TestTrue(TEXT("No commission in F1 or the final field"), !State.Offers(1) && State.Offers(2) && State.Offers(3)
         && !State.Offers(4) && State.RewardXP(1, ELDCommissionRoute::Elite) == 0);
-    bGood &= TestEqual(TEXT("F2 Elite reward"), State.RewardXP(2, ELDCommissionRoute::Elite), int64(393));
-    bGood &= TestEqual(TEXT("F3 Elite reward"), State.RewardXP(3, ELDCommissionRoute::Elite), int64(562));
-    bGood &= TestEqual(TEXT("F2 Mid reward (60%, floored)"), State.RewardXP(2, ELDCommissionRoute::Mid), int64(235));
-    bGood &= TestEqual(TEXT("F3 Mid reward (60%, floored)"), State.RewardXP(3, ELDCommissionRoute::Mid), int64(337));
+    bGood &= TestEqual(TEXT("F2 Elite reward"), State.RewardXP(2, ELDCommissionRoute::Elite), int64(306));
+    bGood &= TestEqual(TEXT("F3 Elite reward"), State.RewardXP(3, ELDCommissionRoute::Elite), int64(387));
+    bGood &= TestEqual(TEXT("F2 Mid reward (60%, floored)"), State.RewardXP(2, ELDCommissionRoute::Mid), int64(183));
+    bGood &= TestEqual(TEXT("F3 Mid reward (60%, floored)"), State.RewardXP(3, ELDCommissionRoute::Mid), int64(232));
     TSet<uint64> Serials;
     for (uint8 Segment = 2; Segment <= 3; ++Segment)
     {
@@ -92,7 +93,7 @@ bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
     }
     bGood &= TestTrue(TEXT("Serials are unique per (segment, seat) and never 0"), Serials.Num() == 2 * LDFieldCommissions::MaxSeats
         && !Serials.Contains(0));
-    bGood &= TestEqual(TEXT("Reward event"), LDFieldCommissions::RewardEvent(), FName(TEXT("camp_commission")));
+    bGood &= TestEqual(TEXT("Reward event"), FName(LDFieldRewardEvent::CampCommission), FName(TEXT("camp_commission")));
 
     TSet<FName> Cleared;
     const auto IsCleared = [&Cleared](FName Camp) { return Cleared.Contains(Camp); };
@@ -144,7 +145,7 @@ bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
     FLDCommissionView View;
     State.View(FGuid(1, 2, 3, 1), View);
     bGood &= TestTrue(TEXT("The owner's view lists its three camps"), View.IsOpen() && View.Camps.Num() == 3 && View.Segment == 2
-        && View.EliteRewardXP == 393 && View.MidRewardXP == 235 && View.EndsAtT == EndAt);
+        && View.EliteRewardXP == 306 && View.MidRewardXP == 183 && View.EndsAtT == EndAt);
     State.View(FGuid(9, 9, 9, 9), View);
     bGood &= TestTrue(TEXT("Nobody else's commission is visible"), View.Segment == 0 && View.Camps.IsEmpty());
 
@@ -159,7 +160,7 @@ bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
         E.OnClear(AElite, A, RevealAt + 1000, Out);
         const FLDCommissionEvent* Done = Last(Out, ELDCommissionEventKind::Complete);
         bGood &= TestTrue(TEXT("A clearing its Elite camp completes the Elite route with the full reward and its serial"),
-            Done && Done->Contender == A && Done->Route == ELDCommissionRoute::Elite && Done->RewardXP == 393 && Done->By == A
+            Done && Done->Contender == A && Done->Route == ELDCommissionRoute::Elite && Done->RewardXP == 306 && Done->By == A
             && Done->Serial == LDFieldCommissions::RewardSerial(2, A0.Seat) && E.Find(A)->Phase == ELDCommissionPhase::Completed);
         Out.Reset();
         E.OnClear(AMid0, A, RevealAt + 2000, Out);
@@ -167,7 +168,8 @@ bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
         bGood &= TestEqual(TEXT("Routes are exclusive"), Count(Out, ELDCommissionEventKind::Complete), 0);
     }
 
-    // Someone else clearing A's Elite camp first voids that route (no transfer); the Mid route stays open and completes.
+    // Someone else clearing A's Elite camp first voids that route (no transfer); the Mid route stays open and A's first own
+    // High clear completes it.
     {
         FLDFieldCommissionState S = State;
         TArray<FLDCommissionEvent> Out;
@@ -178,29 +180,32 @@ bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
             && Lost->Camp == AElite && Lost->By == B && FCString::Strcmp(Lost->Reason, TEXT("stolen")) == 0
             && S.Find(A)->bEliteVoid && !S.Find(A)->bMidVoid && S.Find(A)->Phase == ELDCommissionPhase::Open);
         Out.Reset();
-        S.OnClear(AMid0, A, RevealAt + 2000, Out);
-        const FLDCommissionEvent* Progress = Last(Out, ELDCommissionEventKind::Progress);
-        bGood &= TestTrue(TEXT("A's own Mid clear is progress 1/2"), Progress && Progress->Done == 1 && Progress->Need == 2
-            && Count(Out, ELDCommissionEventKind::Complete) == 0);
-        Out.Reset();
-        S.OnClear(AMid1, A, RevealAt + 3000, Out);
+        S.OnClear(AMid1, A, RevealAt + 2000, Out);
         const FLDCommissionEvent* MidDone = Last(Out, ELDCommissionEventKind::Complete);
-        bGood &= TestTrue(TEXT("Two own High clears complete the Mid route at 235 XP"), MidDone && MidDone->Contender == A
-            && MidDone->Route == ELDCommissionRoute::Mid && MidDone->RewardXP == 235
-            && MidDone->Serial == LDFieldCommissions::RewardSerial(2, A0.Seat));
+        bGood &= TestTrue(TEXT("A's first own High clear (either camp) completes the Mid route at 183 XP"), MidDone
+            && MidDone->Contender == A && MidDone->Route == ELDCommissionRoute::Mid && MidDone->RewardXP == 183
+            && MidDone->Serial == LDFieldCommissions::RewardSerial(2, A0.Seat) && S.Find(A)->Phase == ELDCommissionPhase::Completed);
+        Out.Reset();
+        S.OnClear(AMid0, A, RevealAt + 3000, Out);
+        bGood &= TestEqual(TEXT("The other High camp pays nothing more"), Count(Out, ELDCommissionEventKind::Complete), 0);
     }
 
-    // Someone else's clear of a commissioned High camp voids the Mid route; an ownerless Elite clear then voids the
-    // other route and the commission expires.
+    // Someone else's clear of a commissioned High camp voids only that camp; once both are gone the Mid route is void, and
+    // an ownerless Elite clear then voids the other route and the commission expires.
     {
         FLDFieldCommissionState S = State;
         TArray<FLDCommissionEvent> Out;
-        S.OnClear(AMid0, A, RevealAt + 1000, Out);
+        S.OnClear(AMid0, C, RevealAt + 1000, Out);
+        bGood &= TestTrue(TEXT("C clearing one of A's High camps leaves the other one live"), Out.ContainsByPredicate([&A](const FLDCommissionEvent& E)
+            { return E.Kind == ELDCommissionEventKind::Lost && E.Contender == A && E.Route == ELDCommissionRoute::Mid; })
+            && !S.Find(A)->bMidVoid && S.Find(A)->Phase == ELDCommissionPhase::Open);
         Out.Reset();
         S.OnClear(AMid1, C, RevealAt + 2000, Out);
-        const FLDCommissionEvent* Lost = Last(Out, ELDCommissionEventKind::Lost);
+        const FLDCommissionEvent* Lost = Out.FindByPredicate([&A](const FLDCommissionEvent& E)
+            { return E.Kind == ELDCommissionEventKind::Lost && E.Contender == A; });
         bGood &= TestTrue(TEXT("C clearing A's second High camp voids A's Mid route without paying"), Lost
-            && Lost->Route == ELDCommissionRoute::Mid && Lost->By == C && Count(Out, ELDCommissionEventKind::Complete) == 0
+            && Lost->Route == ELDCommissionRoute::Mid && Lost->By == C
+            && !Out.ContainsByPredicate([&A](const FLDCommissionEvent& E) { return E.Kind == ELDCommissionEventKind::Complete && E.Contender == A; })
             && S.Find(A)->bMidVoid && S.Find(A)->Phase == ELDCommissionPhase::Open);
         Out.Reset();
         S.OnClear(AElite, FGuid(), RevealAt + 3000, Out);

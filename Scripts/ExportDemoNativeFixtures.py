@@ -5,7 +5,7 @@ must be a new directory under this worktree's ignored Artifacts directory.
 
 With --cache the export is kept under that directory, keyed by the hash of every input it reads (this script and the
 Scripts modules it imports, SourceData, the generated Demo data and the native id and contract headers), and reused
-while the key and every exported file's hash still match. The runtime profile writes only the four cases needed by
+while the key and every exported file's hash still match. The runtime profile writes only the cases needed by
 rules outside the heavy data-import group; the full profile writes every valid mutation and refusal case.
 """
 import argparse
@@ -101,7 +101,7 @@ def expected_world_projection(compilation):
             # ELDDemoWorldAnchorKind numbers (10 and 12-15 are retired).
             "Id": row["id"], "Kind": {"Spawn": 0, "Camp": 1, "Capture": 2, "Dorm": 3, "Airdrop": 4, "BossWaypoint": 5,
                                       "MiniFlag": 6, "Locker": 7, "RestSpawn": 8, "RestService": 9, "FinalSpawn": 11,
-                                      "FinalDelivery": 16, "FinalRespawn": 17}[row["kind"]],
+                                      "FinalDelivery": 16, "FinalRespawn": 17, "FinalBoost": 18}[row["kind"]],
             "SurfaceId": row["surface_id"], "PositionCm": point(row["position_cm"]), "PrototypeId": "",
             "Members": [{"Id": member["id"], "PositionCm": point(member["position_cm"]), "PrototypeId": ""}
                         for member in row.get("members", [])],
@@ -159,7 +159,8 @@ def effect(value):
         "MultiplierBp": 0, "Count": 0, "BasicCount": 0, "SecondaryRatioBp": 0, "SecondaryDurationMs": 0,
         "LimitP2": 0, "Element": 0, "AngleDegrees": rational(), "CostRatioBp": 0,
         "ExtraDurationMs": 0, "ExtraDistanceCm": rational(),
-        "bCenterOnly": False, "bReverse": False, "bAsDash": False, "bAlwaysCrit": False, "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
+        "bCenterOnly": False, "bReverse": False, "bAsDash": False, "bAlwaysCrit": False, "bRelay": False,
+        "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
         "ByStat": [],
     }
     # An op read from its registry field rows lands each field in the member its row names.
@@ -180,7 +181,7 @@ def effect(value):
         ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
         ("duration", "DurationMs"), ("delay", "DelayMs"), ("ratio", "RatioBp"), ("interval", "IntervalMs"),
         ("cooldown", "AmountMs"), ("momentum", "BaseP2"), ("slow", "SecondaryRatioBp"), ("slow_duration", "SecondaryDurationMs"),
-        ("burst_ratio", "SecondaryRatioBp"), ("outer_ratio", "RatioBp"), ("stun_duration", "SecondaryDurationMs"),
+        ("burst_ratio", "SecondaryRatioBp"), ("stun_duration", "SecondaryDurationMs"),
         ("chance", "RatioBp"), ("damage_ratio", "SecondaryRatioBp"), ("last_stun", "ExtraDurationMs"),
     ):
         if source in value:
@@ -242,6 +243,11 @@ def values(value):
     }
 
 
+# ELDDailyModifier (Framework/LDPacingTypes.h) by hotspot id, as LDDemoContentImport.cpp maps AI.HotspotCards.
+HOTSPOT_IDS = {"ice": 1, "typhoon": 3, "bumper": 4, "pinball": 5, "swap": 6, "contagion": 8, "overtime": 10, "patrol": 11,
+    "hide_and_seek": 12, "bounty": 13, "hot_potato": 14, "tether": 15, "free_skills": 16, "airdrop_rain": 17, "grow_on_kill": 18}
+
+
 def vocab_mask(keys):
     return sum(1 << demo.CARD_VOCAB.index(key) for key in keys)
 
@@ -254,7 +260,6 @@ def card(row, stat_ids):
         "HostHitTypes": sum(1 << HIT_TYPES.index(kind) for kind in row.get("host_hit_types", [])),
         "bHostControl": bool(row.get("host_control", False)), "bCamp": bool(row.get("camp", False)),
         "RequiresMask": sum(1 << demo.SKILL_CLAUSES.index(key) for key in row.get("requires", [])),
-        "ExclusiveKey": row.get("exclusive", "None"),
         "Effects": [effect(value) for value in row["effects"]],
     }
 
@@ -292,6 +297,7 @@ def parameter_projection(parameters):
         ("STAT.AttackSpeedPerLevelRatio", "AttackSpeedPerLevelBp"), ("STAT.CritChance.Base", "CritChanceBaseBp"),
         ("STAT.CritMultiplier", "CritMultiplierBp"), ("STAT.CooldownHaste.Base", "CooldownHasteBaseP2"),
         ("STAT.CooldownHaste.Max", "CooldownHasteMaxP2"), ("SKILL.GrowthPerLevel", "SkillGrowthPerLevelBp"),
+        ("SKILL.BlankDamageGrowthPerLevel", "BlankDamageGrowthPerLevelBp"),
         ("UNIT.BasicAttackWindupSec", "BasicAttackWindupMs"),
         ("CAPTURE.SpraySec", "CaptureSprayMs"), ("VISION.SightGraceSec", "VisionSightGraceMs"),
         ("SHOWDOWN.UnlockDelaySec", "ShowdownUnlockDelayMs"), ("SHOWDOWN.DurationSec", "ShowdownDurationMs"),
@@ -300,13 +306,16 @@ def parameter_projection(parameters):
         ("TURF.MintShieldMaxHPRatio", "TurfMintShieldMaxHPBp"),
         ("REST.OpeningBuildSec", "RestOpeningBuildMs"), ("REST.BuildSec", "RestBuildMs"),
         ("REST.ReturnSec", "RestReturnMs"), ("REST.EntryReadyTimeoutSec", "RestEntryReadyTimeoutMs"),
-        ("MATCH.WinnerMomentSec", "WinnerMomentMs"),
+        ("MATCH.WinnerMomentSec", "WinnerMomentMs"), ("LIFE.DisconnectSettleSec", "DisconnectSettleMs"),
+        ("MATCH.RematchCountdownSec", "RematchCountdownMs"), ("MATCH.RematchExtendSec", "RematchExtendMs"),
         ("SHOWDOWN.KillHealMaxHPRatio", "ShowdownKillHealMaxHPBp"), ("SHOWDOWN.KillMomentum", "ShowdownKillMomentumP2"),
+        ("SHOWDOWN.OvertimeDailyRemainingSec", "ShowdownOvertimeDailyRemainingMs"), ("SHOWDOWN.EmblemPickupFloorSec", "ShowdownEmblemPickupFloorMs"), ("TURF.DeliverKillAdvanceSec", "TurfDeliverKillAdvanceMs"),
+        ("COMBAT.DashCancelRecastSec", "DashCancelRecastMs"),
         ("PRESENTATION.ThreatHeavyDamageRatio", "ThreatHeavyDamageBp"), ("PRESENTATION.ThreatAreaDamageRatio", "ThreatAreaDamageBp"),
         ("LIFE.RespawnBaseSec", "RespawnBaseMs"), ("LIFE.RespawnPerLevelSec", "RespawnPerLevelMs"),
         ("LIFE.SpawnChoiceSec", "SpawnChoiceMs"),
         ("LIFE.ProtectionSec", "ProtectionMs"),
-        ("REGEN.OutOfCombatDelaySec", "OutOfCombatRegenDelayMs"), ("REWARD.AssistWindowSec", "AssistWindowMs"), ("REWARD.AssistXPRatio", "AssistXPRatioBp"), ("REWARD.LevelGapXPStep", "LevelGapXPStepBp"), ("REWARD.LevelGapXPMin", "LevelGapXPMinBp"), ("REWARD.LevelGapXPMax", "LevelGapXPMaxBp"), 
+        ("REGEN.OutOfCombatDelaySec", "OutOfCombatRegenDelayMs"), ("REWARD.AssistWindowSec", "AssistWindowMs"), ("REWARD.AssistXPRatio", "AssistXPRatioBp"), ("REWARD.CatchupXPRatioPerLevel", "CatchupXPRatioPerLevelBp"), ("REWARD.CatchupXPRatioMax", "CatchupXPRatioMaxBp"), ("REWARD.LevelGapXPStep", "LevelGapXPStepBp"), ("REWARD.LevelGapXPMin", "LevelGapXPMinBp"), ("REWARD.LevelGapXPMax", "LevelGapXPMaxBp"), 
         ("GROWTH.BuildSafeWindowSec", "BuildSafeWindowMs"),
         ("REGEN.OutOfCombatMaxHPRatioPerSec", "OutOfCombatMaxHPRegenBp"),
         ("DORM.OutOfCombatDelaySec", "DormRegenDelayMs"),
@@ -316,6 +325,7 @@ def parameter_projection(parameters):
         ("CAMP.GrowthResistPerStage", "CampGrowthResistPerStageP2"), ("CAMP.GrowthRewardXPRatioPerStage", "CampGrowthRewardXPPerStageBp"), ("CAMP.ThornsShare", "CampThornsShareBp"), ("CAMP.ThreatRiskyHPLoss", "CampThreatRiskyHPLossBp"), ("CAMP.ThreatCannotHPLoss", "CampThreatCannotHPLossBp"), ("UNIT.BodySeparationSpeedRatio", "BodySeparationSpeedBp"), ("CAMP.ClearHealMaxRatio", "CampClearHealMaxBp"), ("CAMP.ClearHealFlat", "CampClearHealFlatP2"), ("CAMP.ClearMomentum", "CampClearMomentumP2"), ("CAMP.ClearOrbSec", "CampClearOrbMs"),
         ("AIRDROP.ExpireSec", "AirdropExpireMs"), ("CAMPMARK.RevealSec", "CampMarkRevealMs"), ("COMMISSION.MidRewardRatio", "CommissionMidRewardBp"),
         ("AIRDROP.AnnounceLeadSec", "AirdropAnnounceLeadMs"), ("LEADER.RefreshSec", "LeaderRefreshMs"), ("LEADER.SurvivalPointSec", "LeaderSurvivalPointMs"),
+        ("REWARD.BountyAssistWindowSec", "BountyAssistWindowMs"),
         ("RUNE.GroundSec", "RuneGroundMs"),
         ("RUNE.LowDrop", "RuneLowDropBp"),
         ("RUNE.MidDrop", "RuneMidDropBp"),
@@ -374,6 +384,7 @@ def parameter_projection(parameters):
         ("AIRDROP.FieldSeparationCm", "AirdropFieldSeparationCm"),
         ("PRESENTATION.ThreatWideAreaRadiusCm", "ThreatWideAreaRadiusCm"), ("PRESENTATION.ThreatDisplaceCm", "ThreatDisplaceCm"),
         ("TURF.DeliveryRadiusCm", "TurfDeliveryRadiusCm"), ("TURF.PickupRadiusCm", "TurfPickupRadiusCm"),
+        ("SHOWDOWN.RespawnGateThreatCm", "ShowdownRespawnGateThreatCm"), ("SHOWDOWN.RespawnGateGuardCm", "ShowdownRespawnGateGuardCm"),
     ):
         result[dest] = rational(parameters[source])
     for source, dest in (
@@ -394,12 +405,28 @@ def parameter_projection(parameters):
         ("COMBAT.OverloadBreachStacks", "OverloadBreachStacks"),
         ("GROWTH.OpeningPoints", "OpeningPoints"), ("GROWTH.PointsPerLevel", "PointsPerLevel"),
         ("TURF.WinScore", "TurfWinScore"), ("TURF.SprayPoints", "TurfSprayPoints"), ("TURF.SprayPointCap", "TurfSprayPointCap"),
+        ("SHOWDOWN.KillPoints", "ShowdownKillPoints"), ("SHOWDOWN.RespawnGateKeepCount", "ShowdownRespawnGateKeepCount"),
         ("GROWTH.MaxLevelPointsXP", "MaxLevelPointsXP"), ("GROWTH.MaxLevelPoints", "MaxLevelPoints"),
+        ("GROWTH.MaxLevelPointsXPStep", "MaxLevelPointsXPStep"),
+        ("AIRDROP.RewardXPF2", "AirdropRewardXPF2"), ("AIRDROP.RewardXPF3", "AirdropRewardXPF3"),
+        ("COMMISSION.ElitePoints", "CommissionElitePoints"), ("COMMISSION.MidPoints", "CommissionMidPoints"),
+        ("REWARD.BountyMaxPoints", "BountyMaxPoints"), ("REWARD.BountyAssistPoints", "BountyAssistPoints"),
+        ("REWARD.BountyAssistXPPerPoint", "BountyAssistXPPerPoint"), ("REWARD.CatchupXPMinLevelGap", "CatchupXPMinLevelGap"),
         ("LIFE.SpawnChoiceCount", "SpawnChoiceCount"),
         ("CHAIN.MaxDepth", "ChainMaxDepth"), ("CHAIN.MaxEffectsPerStep", "ChainMaxEffectsPerStep"),
         ("CHAIN.MinKeySteps", "ChainMinKeySteps"),
     ):
         result[dest] = parameters[source]
+    result["Grammar"] = {dest: scalar(parameters[source]) for source, dest in (
+        ("COMBAT.CommitProjectileSec", "CommitProjectileMs"), ("COMBAT.CommitGroundSec", "CommitGroundMs"),
+        ("COMBAT.CommitLockSec", "CommitLockMs"), ("COMBAT.PinSec", "PinMs"), ("COMBAT.PinImpact", "PinImpactP2"),
+        ("COMBAT.PinImpactADRatio", "PinImpactADRatioBp"), ("COMBAT.PassivePushKeepFloor", "PushKeepFloorBp"),
+        ("COMBAT.PreInputCooldownTailSec", "PreInputCooldownTailMs"), ("COMBAT.PreInputControlTailSec", "PreInputControlTailMs"),
+        ("PRESENTATION.ThreatFarDim", "ThreatFarDimBp"))}
+    result["Grammar"].update({dest: rational(parameters[source]) for source, dest in (
+        ("COMBAT.PinMinRemainingCm", "PinMinRemainingCm"), ("COMBAT.CommitDisplaceCm", "CommitDisplaceCm"),
+        ("PRESENTATION.ThreatFarCm", "ThreatFarCm"),
+        ("PRESENTATION.ThreatFrameLiftCm", "ThreatFrameLiftCm"))})
     for group in ("Elements", "Ground"):
         result[group] = {}
     for source, kind, dest in (
@@ -412,6 +439,7 @@ def parameter_projection(parameters):
         ("COMBAT.ChillMoveSlow", "ratio", "Elements.ChillMoveSlowBp"),
         ("COMBAT.RotSec", "s", "Elements.RotMs"),
         ("COMBAT.RotHealCut", "ratio", "Elements.RotHealCutBp"),
+        ("COMBAT.RotShieldCut", "ratio", "Elements.RotShieldCutBp"),
         ("COMBAT.RotPerSec", "points", "Elements.RotPerSecP2"),
         ("COMBAT.RotAPRatioPerSec", "ratio", "Elements.RotAPRatioPerSecBp"),
         ("COMBAT.ElementSkillRatio", "ratio", "Elements.ElementSkillRatioBp"),
@@ -458,6 +486,20 @@ def parameter_projection(parameters):
         group, field = dest.split(".")
         value = parameters[source]
         result[group][field] = rational(value) if kind == "cm" else value if kind == "int" else scalar(value)
+    # P4-D street props (FLDDemoPropParameters).
+    result["Props"] = {}
+    for source, kind, dest in (
+        ("PushThroughKeep", "ratio", "PushThroughKeepBp"), ("HydrantWetRadiusCm", "cm", "HydrantWetRadiusCm"),
+        ("HydrantPuddleSec", "s", "HydrantPuddleMs"), ("OverloadFuseSec", "s", "OverloadFuseMs"),
+        ("OverloadRadiusCm", "cm", "OverloadRadiusCm"), ("OverloadBurnStacks", "int", "OverloadBurnStacks"),
+        ("CoolerIceRadiusCm", "cm", "CoolerIceRadiusCm"), ("CoolerIceSec", "s", "CoolerIceMs"),
+        ("CoolerOrbMomentum", "momentum", "CoolerOrbMomentumP2"), ("CaptureClearCm", "cm", "CaptureClearCm"),
+        ("DeliveryClearCm", "cm", "DeliveryClearCm"), ("BridgeClearWidthCm", "cm", "BridgeClearWidthCm"),
+        ("LayoutCount", "int", "LayoutCount"), ("LayoutKeepClearCm", "cm", "LayoutKeepClearCm"),
+        ("LayoutLaneClearCm", "cm", "LayoutLaneClearCm"),
+    ):
+        value = parameters["PROP." + source]
+        result["Props"][dest] = rational(value) if kind == "cm" else value if kind == "int" else scalar(value)
     m = lambda key: parameters["MILESTONE." + key]
     result["Milestone"] = {
         "Tier1Points": parameters["GROWTH.MilestoneTier1Points"], "Tier2Points": parameters["GROWTH.MilestoneTier2Points"],
@@ -473,6 +515,8 @@ def parameter_projection(parameters):
         "PickpocketRegrabMs": scalar(m("PickpocketRegrabSec")), "GhostDelayMs": scalar(m("GhostDelaySec")),
         "AgilityTier2AttackSpeedBp": scalar(m("AgilityTier2AttackSpeedRatio")),
         "AgilityTier3AttackSpeedBp": scalar(m("AgilityTier3AttackSpeedRatio")),
+        "PickpocketOverheatStacks": m("PickpocketOverheatStacks"), "ZoneChannelHoldMs": scalar(m("ZoneChannelHoldSec")),
+        "ZoneChannelCooldownMs": scalar(m("ZoneChannelCooldownSec")), "HeavyCarryPushCutBp": scalar(m("HeavyCarryPushCutRatio")),
     }
     result["DamageFactorTechCapBp"] = scalar(parameters["DAMAGE.FactorTechCap"])
     result["ChainEndMs"] = scalar(parameters["CHAIN.EndSec"])
@@ -483,7 +527,7 @@ def parameter_projection(parameters):
     result["Cards"]["RestMechanismOffers"] = parameters["REST.MechanismOffers"]
     result["Cards"]["VocabWeightBp"] = scalar(parameters["CARDS.VocabWeight"])
     result["Cards"]["OfferScoreWeightBp"] = scalar(parameters["CARDS.OfferScoreWeight"])
-    for source, dest in (('SkillScaleStrengthAD', 'SkillScaleStrengthADBp'), ('SkillScaleBrainsAP', 'SkillScaleBrainsAPBp'), ('SkillScalePhysiqueMaxHP', 'SkillScalePhysiqueMaxHPBp'), ('SkillScaleThickSkinResist', 'SkillScaleThickSkinResistBp'), ('SkillScaleAgilityAttackSpeed', 'SkillScaleAgilityP2'), ('BasicScaleStrengthAD', 'BasicScaleStrengthADBp'), ('BasicScaleBrainsAP', 'BasicScaleBrainsAPBp'), ('BasicScalePhysiqueMaxHP', 'BasicScalePhysiqueMaxHPBp'), ('BasicScaleThickSkinResist', 'BasicScaleThickSkinResistBp'), ('BasicScaleAgilityAttackSpeed', 'BasicScaleAgilityP2'), ('MalletHandsShare', 'MalletHandsShareBp')):
+    for source, dest in (('SkillScaleStrengthAD', 'SkillScaleStrengthADBp'), ('SkillScaleBrainsAP', 'SkillScaleBrainsAPBp'), ('SkillScalePhysiqueMaxHP', 'SkillScalePhysiqueMaxHPBp'), ('SkillScaleThickSkinResist', 'SkillScaleThickSkinResistBp'), ('SkillScaleAgilityAttackSpeed', 'SkillScaleAgilityP2'), ('BasicScaleStrengthAD', 'BasicScaleStrengthADBp'), ('BasicScaleBrainsAP', 'BasicScaleBrainsAPBp'), ('BasicScalePhysiqueMaxHP', 'BasicScalePhysiqueMaxHPBp'), ('BasicScaleThickSkinResist', 'BasicScaleThickSkinResistBp'), ('BasicScaleAgilityAttackSpeed', 'BasicScaleAgilityP2'), ('MalletHandsShare', 'MalletHandsShareBp'), ('DuplicateCopyShare', 'DuplicateCopyShareBp'), ('GrowthRateBonus', 'GrowthRateBonusBp'), ('GrowthDeathLoss', 'GrowthDeathLossBp'), ('GrowthPeakKeep', 'GrowthPeakKeepBp'), ('StanceCounterSlow', 'StanceCounterSlowBp'), ('StanceCounterSlowSec', 'StanceCounterSlowMs')):
         result["Cards"][dest] = scalar(parameters["CARDS." + source])
     result["Cards"]["IdleCarryMs"] = scalar(parameters["CARDS.IdleCarrySec"])
     result["Cards"]["FistSkillShareBp"] = scalar(parameters["CARDS.FistSkillShare"])
@@ -493,6 +537,36 @@ def parameter_projection(parameters):
         "StartMs": scalar(o("StartSec")), "AnnounceLeadMs": scalar(o("AnnounceLeadSec")), "FlagWindowMs": scalar(o("FlagWindowSec")),
         "FlagRadiusCm": rational(o("FlagRadiusCm")), "FlagSprayMs": scalar(o("FlagSpraySec")), "FlagPoints": o("FlagPoints"),
         "ArenaMs": scalar(o("ArenaSec")), "ArenaRadiusCm": rational(o("ArenaRadiusCm")), "ArenaPoints": o("ArenaPoints"),
+        "ArenaEntrantsPerPoint": o("ArenaEntrantsPerPoint"),
+        "FlagRewardXP": o("FlagRewardXP"), "FlagOrbs": o("FlagOrbs"), "ArenaRewardXP": o("ArenaRewardXP"),
+        "ArenaPointsMin": o("ArenaPointsMin"), "ArenaPointsMax": o("ArenaPointsMax"), "ArenaFloorPoints": o("ArenaFloorPoints"),
+        "ArenaFloorDamageP2": scalar(o("ArenaFloorDamage")), "ArenaMinOpenMs": scalar(o("ArenaMinOpenSec")), "EscortPoints": o("EscortPoints"),
+        "EscortRewardXP": o("EscortRewardXP"), "EscortOrbs": o("EscortOrbs"), "EscortExpireOrbs": o("EscortExpireOrbs"),
+        "ArenaCooldownHasteBp": scalar(o("ArenaCooldownHaste")), "EscortMs": scalar(o("EscortSec")),
+        "EscortDockMinCm": rational(o("EscortDockMinCm")), "EscortDockMaxCm": rational(o("EscortDockMaxCm")),
+        "EscortRouteSeparationCm": rational(o("EscortRouteSeparationCm")),
+        "EscortDockPushMinCm": rational(o("EscortDockPushMinCm")), "EscortDockPushMaxCm": rational(o("EscortDockPushMaxCm")),
+        "EscortDockPushStepCm": rational(o("EscortDockPushStepCm")), "EscortDockCoreClearCm": rational(o("EscortDockCoreClearCm")),
+    }
+    c = lambda key: parameters["CHASE." + key]
+    result["Chase"] = {
+        "SonarPulseMs": scalar(c("SonarPulseSec")), "SonarDelayMs": scalar(c("SonarDelaySec")),
+        "RouteSeparationCm": rational(c("RouteSeparationCm")), "BoostMs": scalar(c("BoostSec")),
+        "BoostCarrierMs": scalar(c("BoostCarrierSec")), "RouteThroatCm": rational(c("RouteThroatCm")),
+        "BoostTwinDetourCm": rational(c("BoostTwinDetourCm")),
+        "BoostCarrierSpeedBp": scalar(c("BoostCarrierSpeedRatio")), "BoostChaserSpeedBp": scalar(c("BoostChaserSpeedRatio")),
+        "BoostSlowWards": c("BoostSlowWards"), "OverheatStallMs": scalar(c("OverheatStallSec")),
+        "OverheatProgressCm": rational(c("OverheatProgressCm")), "OverheatGateDistanceCm": rational(c("OverheatGateDistanceCm")),
+        "OverheatLifeBurnBp": scalar(c("OverheatLifeBurnScale")),
+    }
+    result["Economy"] = {
+        "ActivePerSegment": parameters["CAMP.ActivePerSegment"], "ActiveHotspotShareBp": scalar(parameters["CAMP.ActiveHotspotShare"]),
+        "ActiveMinHigh": parameters["CAMP.ActiveMinHigh"], "ActiveQuadrantUpper": parameters["CAMP.ActiveQuadrantUpper"],
+        "ActiveQuadrantLower": parameters["CAMP.ActiveQuadrantLower"], "HotspotSmokeLeadMs": scalar(parameters["CAMP.HotspotSmokeLeadSec"]),
+        "BossOrbDelayMs": scalar(parameters["BOSS.OrbDelaySec"]), "BossOrbs": parameters["BOSS.Orbs"],
+        "BossOrbPickLimit": parameters["BOSS.OrbPickLimit"], "PointOrbPoints": parameters["ORB.PointOrbPoints"],
+        "OrbScatterRadiusCm": rational(parameters["ORB.ScatterRadiusCm"]), "EventPointSoftCap": parameters["FIELD.EventPointSoftCap"],
+        "EventPointOverflowBp": scalar(parameters["FIELD.EventPointOverflowRatio"]),
     }
     d = lambda key: parameters["DAILY." + key]
     result["Daily"] = {
@@ -524,6 +598,9 @@ def parameter_projection(parameters):
         "PeddlerStayMs": scalar(x("PeddlerStaySec")), "PeddlerPoints": x("PeddlerPoints"),
         "LockerEarliestMs": scalar(x("LockerEarliestSec")), "LockerLatestMs": scalar(x("LockerLatestSec")),
         "LockerStayMs": scalar(x("LockerStaySec")),
+        "ColdLockerRewardXP": x("ColdLockerRewardXP"), "ColdLockerPoints": x("ColdLockerPoints"),
+        "RestDummyMinCm": rational(parameters["REST.DummyMinCm"]), "RestDummyMaxCm": rational(parameters["REST.DummyMaxCm"]),
+        "RestDummyResetMs": scalar(parameters["REST.DummyResetSec"]),
     }
     result["Shop"] = {dest: parameters["SHOP." + dest] for dest in (
         "CardSlots", "VocabCardSlots", "CardPrice", "RefreshPrice", "RefreshStep",
@@ -542,16 +619,33 @@ def parameter_projection(parameters):
     result["AI"]["RetryMaxAttempts"] = parameters["AI.RetryPolicy.MaxAttempts"]
     result["AI"]["CardVocabScore"] = parameters["AI.CardVocabScore"]
     result["AI"]["RecipeScore"] = parameters["AI.RecipeScore"]
+    result["AI"]["RecipeCompleteScore"] = parameters["AI.RecipeCompleteScore"]
     result["AI"]["LeaderHuntMaxLevelGap"] = parameters["AI.LeaderHuntMaxLevelGap"]
     result["AI"]["BreakoutChanceBp"] = scalar(parameters["AI.BreakoutChance"])
     result["AI"]["BreakoutCardScore"] = parameters["AI.BreakoutCardScore"]
     result["AI"]["XPBonusBp"] = scalar(parameters["AI.XPBonus"])
+    result["AI"]["MaxLevelPointXP"] = parameters["AI.MaxLevelPointXP"]
     result["AI"]["DodgeChanceBp"] = scalar(parameters["AI.DodgeChance"])
     result["AI"]["EnemyGroundPathCostBp"] = scalar(parameters["AI.EnemyGroundPathCost"])
     result["AI"]["ObjectiveEntryHPBp"] = scalar(parameters["AI.ObjectiveEntryHPRatio"])
     result["AI"]["OrbDetourMissingBp"] = scalar(parameters["AI.OrbDetourMissingRatio"])
     result["AI"]["ObjectiveReachCm"] = rational(parameters["AI.ObjectiveReachCm"])
     result["AI"]["CardSkipChanceBp"] = scalar(parameters["AI.CardSkipChance"])
+    result["AI"]["HotspotCards"] = [{"Hotspot": HOTSPOT_IDS[row["hotspot"]], "VocabMask": vocab_mask(row["vocab"]),
+        "Cards": list(row["cards"]), "Score": row["score"]} for row in parameters["AI.HotspotCards"]]
+    for source, dest in (
+        ("ReserveReleaseHPRatio", "ReserveReleaseHPBp"), ("ReserveExecuteHPRatio", "ReserveExecuteHPBp"),
+        ("ChannelEtaMarginSec", "ChannelEtaMarginMs"), ("PulseTurnWindowSec", "PulseTurnWindowMs"),
+        ("CarryStallGuardSec", "CarryStallGuardMs"), ("DeadEmblemMarginSec", "DeadEmblemMarginMs"),
+        ("ArenaStayCapSec", "ArenaStayCapMs"), ("ArenaOutmatchMaxHPRatio", "ArenaOutmatchMaxHPBp"),
+        ("CampFinishHPRatio", "CampFinishHPBp"), ("BehindCampReserveHPRatio", "BehindCampReserveHPBp"),
+        ("OpenWeakTargetHPRatio", "OpenWeakTargetHPBp"),
+    ):
+        result["AI"][dest] = scalar(parameters["AI." + source])
+    result["AI"]["RouteBlockCount"] = parameters["AI.RouteBlockCount"]
+    result["AI"]["BridgeBrawlCount"] = parameters["AI.BridgeBrawlCount"]
+    for key in ("RouteBlockRadiusCm", "RouteSwitchBacktrackCm", "AmbushGateOffsetCm", "InterceptLeadCm"):
+        result["AI"][key] = rational(parameters["AI." + key])
     result["Momentum"] = {
         "MaxP2": scalar(parameters["MOMENTUM.Max"]), "StartP2": scalar(parameters["MOMENTUM.Start"]),
         "CombatPerSec": rational(parameters["MOMENTUM.CombatPerSec"]),
@@ -594,8 +688,18 @@ def parameter_projection(parameters):
         "CooldownFloorMs": scalar(parameters["SKILL.CooldownFloorSec"]),
     }
     result["NonAttack"] = {dest: scalar(parameters["SKILL.NonAttack" + source]) for source, dest in (
-        ("CostRatio", "CostBp"), ("UnitRangeRatio", "UnitRangeBp"), ("DirectionRangeRatio", "DirectionRangeBp"),
-        ("DirectionSpeedRatio", "DirectionSpeedBp"), ("GroundAreaRatio", "GroundAreaBp"), ("SelfGainRatio", "SelfGainBp"))}
+        ("CostRatio", "CostBp"), ("CooldownRatio", "CooldownBp"), ("GainRatio", "GainBp"))}
+    result["Slots"] = {dest: scalar(parameters[source]) for source, dest in (
+        ("SKILL.QMinReuseSec", "QMinReuseMs"), ("SKILL.WMinReuseSec", "WMinReuseMs"), ("SKILL.EMinReuseSec", "EMinReuseMs"),
+        ("SKILL.AceShapeScale", "AceShapeScaleBp"), ("SKILL.AceWallStunSec", "AceWallStunMs"), ("SKILL.WallLengthCap", "WallLengthCapBp"),
+        ("SKILL.BlankScalePhysiquePerPoint", "PhysiquePerPointP2"), ("SKILL.BlankScaleThickSkinPerPoint", "ThickSkinPerPointP2"),
+        ("SKILL.BlankScaleStrengthPerPoint", "StrengthPerPointP2"), ("SKILL.BlankScaleBrainsPerPoint", "BrainsPerPointP2"),
+        ("SKILL.BlankScaleAgilityPerPoint", "AgilityPerPointP2"))}
+    result["Flight"] = {dest: scalar(parameters[source]) for source, dest in (
+        ("SKILL.KineticSpeedStepRatio", "KineticStepBp"), ("SKILL.KineticDamagePerStep", "KineticDamagePerStepBp"),
+        ("SKILL.KineticPushPerStep", "KineticPushPerStepBp"), ("SKILL.FlightDamageCap", "FlightDamageCapBp"),
+        ("SKILL.KineticPushCap", "KineticPushCapBp"), ("PRESENTATION.FlightHeavyBelowRatio", "HeavyBelowBp"),
+        ("PRESENTATION.FlightFastRatio", "FastFromBp"), ("PRESENTATION.FlightSupersonicRatio", "SupersonicFromBp"))}
     return result
 
 
@@ -659,7 +763,8 @@ def expected_projection(compilation):
         "Cards": [card(row, {stat["id"]: stat["native_id"] for stat in data["stats"]}) for row in data["cards"]],
         "Recipes": [{
             "Id": row["id"], "bAnyDelivery": row["delivery"] == "any",
-            "Delivery": 0 if row["delivery"] == "any" else TARGETS.index(row["delivery"]),
+            "Delivery": 0 if row["delivery"] in ("any", "body") else TARGETS.index(row["delivery"]),
+            "bBody": row["delivery"] == "body",
             "Cards": [{"Card": entry["card"], "Copies": entry["copies"],
                        "Element": ELEMENTS.index(entry["element"]) if "element" in entry else 0} for entry in row["cards"]],
             "Effects": [effect(value) for value in row["effects"]],
@@ -677,6 +782,7 @@ def expected_projection(compilation):
         "Display": [{
             "Id": row["id"], "Namespace": row["namespace"], "NameKey": row["name_key"], "NameText": row["name_text"],
             "DescriptionKey": row["description_key"], "DescriptionText": row["description_text"],
+            "FootText": row.get("foot_text", ""), "DetailText": row.get("detail_text", ""),
             "IconId": row["icon_id"], "PortraitIconId": row.get("portrait_icon_id", ""),
         } for row in data["display"]],
     }
@@ -1050,9 +1156,14 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     bad_content("unknown_effect_field", lambda d: d["abilities"][0]["effects"][0].update({"unexpected": 1}), "unknown field")
     bad_content("retired_effect_op", lambda d: d["abilities"][0]["effects"].append({"op": "pierce", "opcode": 73}), "opcode")
     bad_content("wrong_target", lambda d: bolt(d).update({"target": {"mode": "Self"}}), "wrong definition target")
-    # #147: fits ungrown, overflows once grown for the top level.
     bad_content("grown_base_overflow", lambda d: bolt(d)["effects"][0]["base"].update({"p2": 6 * 10 ** 14}),
                 "multiplication overflow")
+    # Fits the generic top-level step but overflows the blank's direct damage growth.
+    bad_content("blank_damage_overflow", lambda d: bolt(d)["effects"][0]["base"].update({"p2": 3 * 10 ** 14}),
+                "multiplication overflow")
+    bad_content("arena_zero_group", lambda d: d["parameters"].update({"OBJECTIVE.ArenaEntrantsPerPoint": 0}), "integer outside")
+    bad_content("blank_growth_limit", lambda d: d["parameters"]["SKILL.BlankDamageGrowthPerLevel"].update({"bp": 10001}),
+                "integer outside")
     bad_content("wrong_family", lambda d: d["abilities"][0].update({"cooldown_family": "cd_wrong"}), "cooldown family")
     bad_content("zero_cooldown", lambda d: d["abilities"][0]["cooldown"].update({"ms": 0}), "integer outside")
     bad_content("negative_cost", lambda d: d["abilities"][0]["momentum_cost"].update({"p2": -1}), "integer outside")
@@ -1141,6 +1252,13 @@ def _export_cases(output, index, base, value_mutations, valid, written):
                 "card placeholder")
     bad_content("card_absent_effect", lambda d: display(d, "card_third_breath").update({"description_text": "[slow.duration]"}),
                 "card placeholder")
+    # P3-D: foot and hover supplementary lines are card-only plain prose.
+    bad_content("supplement_on_active", lambda d: display(d, "craft_q_directional").update({"foot_text": "\u8bf4\u660e"}),
+                "belongs only to cards")
+    bad_content("supplement_digit", lambda d: display(d, "card_encore").update({"detail_text": "\u7b2c2\u62f3"}), "contains digits")
+    bad_content("supplement_placeholder", lambda d: display(d, "card_encore").update({"detail_text": "\u6302[burn.duration]"}),
+                "no placeholders")
+    bad_content("long_supplement_foot", lambda d: display(d, "card_encore").update({"foot_text": "\u8bf4" * 33}), "string length")
     bad_content("unapproved_metadata", lambda d: d["identity"]["approval"].update({"status": "candidate"}), "approval metadata")
     bad_content("bad_policy", lambda d: d["policies"].update({"MissingSourceCooldown": "Disallowed"}), "unsupported constant")
     bad_content("bad_boolean_policy", lambda d: d["policies"].update({"CampGroupRetaliation": False}), "boolean policy")

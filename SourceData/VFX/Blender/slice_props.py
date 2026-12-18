@@ -8,34 +8,52 @@
 #   * SM_LD_PropFlyer    a sheet of paper lying on the floor with two curled corners, its print as trim (origin on the floor)
 #   * SM_LD_PropTape     a metre of barrier tape hanging between its ends at z = 0 with a sag and a slight twist, striped
 #                        Body / Trim along its length (origin at its middle; scaled along X to the span)
+#   * SM_LD_SpeedPad     the final's 加速带: a Fogport street air-pressure guide plate lying flat on the road, +X the way it
+#                        boosts. An ultra-low chamfered dark-iron deck (edge ramps 3 cm high, so nobody trips) with riveted
+#                        side wings, intake louvre grilles at the back and in the wings (Body); three inset forward-swept
+#                        double-chevron light channels, two edge light lines and outlet fins (Trim). Footprint inside the
+#                        150 cm pickup circle: x -135..135, deck y -82.5..82.5 with 37.5 cm cut corners, wings to y +-100,
+#                        at most 5.6 cm high; origin on the ground at its centre. Its Trim faces carry UVs into
+#                        tex_slash_edge (the slice material's mask): the chevrons on the white-hot core (the material's
+#                        Core colour, the runway teal), the fins and edge lines on the ink band (its Ink colour, gold).
 # Centimetres, X forward, Z up, flat shaded. Run from the repository root (writes SourceData/VFX/Slice/*.fbx and prints
-# every file's SHA-256, geometry SHA-256 and counts for slice_manifest.py):
-#   blender -b --factory-startup -P SourceData/VFX/Blender/slice_props.py -- SourceData/VFX/Slice [previewDir]
+# every file's SHA-256, geometry SHA-256 and counts for slice_manifest.py; a third argument builds only the listed props,
+# comma separated, leaving the other FBX files untouched):
+#   blender -b --factory-startup -P SourceData/VFX/Blender/slice_props.py -- SourceData/VFX/Slice [previewDir] [names]
 import hashlib, math, os, sys
 import bpy, bmesh
 from mathutils import Matrix, Vector
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = os.path.abspath(ARGS[0] if ARGS else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Slice"))
-PREVIEW = os.path.abspath(ARGS[1]) if len(ARGS) > 1 else None
+PREVIEW = os.path.abspath(ARGS[1]) if len(ARGS) > 1 and ARGS[1] else None
+ONLY = set(ARGS[2].split(",")) if len(ARGS) > 2 and ARGS[2] else None
 os.makedirs(OUT, exist_ok=True)
 
 BODY, TRIM = 0, 1
+# Trim UVs into tex_slash_edge, each chosen to read the same whether or not the FBX import flips V: its white-hot core
+# on the middle row (14 px clear either way; the slice material's Core colour) and its ink band along both the top and
+# the bottom row (G = 0 with full coverage; the slice material's Ink colour).
+UV_CORE, UV_INK = (0.0283, 0.5), (0.0107, 0.999)
 
 
 class part:
-    """Faces made inside the block take the material slot."""
+    """Faces made inside the block take the material slot (and, when given, every loop the UV)."""
 
-    def __init__(self, bm, slot):
-        self.bm, self.slot = bm, slot
+    def __init__(self, bm, slot, uv=None):
+        self.bm, self.slot, self.uv = bm, slot, uv
 
     def __enter__(self):
         self.before = set(self.bm.faces)
 
     def __exit__(self, *exc):
+        layer = self.bm.loops.layers.uv.active
         for face in self.bm.faces:
             if face not in self.before:
                 face.material_index = self.slot
+                if self.uv is not None and layer is not None:
+                    for loop in face.loops:
+                        loop[layer].uv = self.uv
 
 
 def box(bm, size, at, bevel=0.0, taper=1.0, segments=2, turn=None):
@@ -171,6 +189,114 @@ def flyer(bm):
             patch(0.08, 0.8 if v > 0.2 else 0.55, v, v + 0.07, 0.5)
 
 
+def prism(bm, outline, z0, z1):
+    """A closed solid standing on a plan outline (counter-clockwise points) from z0 to z1."""
+    low = [bm.verts.new((x, y, z0)) for x, y in outline]
+    high = [bm.verts.new((x, y, z1)) for x, y in outline]
+    n = len(outline)
+    for k in range(n):
+        bm.faces.new([low[k], low[(k + 1) % n], high[(k + 1) % n], high[k]])
+    bm.faces.new(list(reversed(low)))
+    bm.faces.new(high)
+
+
+def frustum(bm, outline, inset, z0, z1):
+    """A chamfered slab: the outline on z0 rising to the outline pulled `inset` toward its centre on z1 (edge ramps)."""
+    cx = sum(x for x, _ in outline) / len(outline)
+    cy = sum(y for _, y in outline) / len(outline)
+    top = []
+    for x, y in outline:
+        dx, dy = x - cx, y - cy
+        d = max(math.hypot(dx, dy), 1e-6)
+        top.append((x - dx / d * inset, y - dy / d * inset))
+    low = [bm.verts.new((x, y, z0)) for x, y in outline]
+    high = [bm.verts.new((x, y, z1)) for x, y in top]
+    n = len(outline)
+    for k in range(n):
+        bm.faces.new([low[k], low[(k + 1) % n], high[(k + 1) % n], high[k]])
+    bm.faces.new(list(reversed(low)))
+    bm.faces.new(high)
+
+
+def chevron(tip, depth, spread, thick, steps=6):
+    """A streamlined chevron pointing +X: curved arms from the tip back to (tip - depth, +-spread), `thick` along X.
+    Counter-clockwise outline: the outer edge from the back right to the tip to the back left, then the inner edge back."""
+    def edge(shift, side):
+        points = []
+        for i in range(steps + 1):
+            t = i / steps
+            # The arm leaves the tip swept back and bends outward into the stroke: an ogive, never a hard V.
+            x = tip - shift - depth * t ** 1.15
+            y = side * spread * math.sin(t * math.pi / 2)
+            points.append((x, y))
+        return points
+    outer = list(reversed(edge(0.0, -1))) + edge(0.0, 1)[1:]
+    inner = list(reversed(edge(thick, 1))) + edge(thick, -1)[1:]
+    return outer + inner
+
+
+def ring(bm, outer, inner, z0, z1):
+    """A closed band between two outlines of the same count (a bezel round an inset light channel)."""
+    n = len(outer)
+    ob = [bm.verts.new((x, y, z0)) for x, y in outer]
+    ot = [bm.verts.new((x, y, z1)) for x, y in outer]
+    ib = [bm.verts.new((x, y, z0)) for x, y in inner]
+    it = [bm.verts.new((x, y, z1)) for x, y in inner]
+    for k in range(n):
+        j = (k + 1) % n
+        bm.faces.new([ob[k], ob[j], ot[j], ot[k]])
+        bm.faces.new([it[k], it[j], ib[j], ib[k]])
+        bm.faces.new([ot[k], ot[j], it[j], it[k]])
+        bm.faces.new([ib[k], ib[j], ob[j], ob[k]])
+
+
+def speedpad(bm):
+    # The deck: a cut-corner plate 270 x 165 (corners cut 37.5, inside the 150 cm pickup circle) ramping 3 cm up over its
+    # outer 12 cm, so its edge is a low chamfer a foot rolls over.
+    half_x, half_y, cut, deck = 135.0, 82.5, 37.5, 3.0
+    outline = [(-half_x + cut, -half_y), (half_x - cut, -half_y), (half_x, -half_y + cut), (half_x, half_y - cut),
+               (half_x - cut, half_y), (-half_x + cut, half_y), (-half_x, half_y - cut), (-half_x, -half_y + cut)]
+    with part(bm, BODY):
+        frustum(bm, outline, 12.0, 0.0, deck)
+        # Riveted side wings: low chamfered plates outboard of the deck, each with a louvre grille and a rivet row.
+        for side in (-1, 1):
+            wing = [(-88.0, side * 78.0), (88.0, side * 78.0), (74.0, side * 100.0), (-74.0, side * 100.0)]
+            if side < 0:
+                wing = list(reversed(wing))
+            frustum(bm, wing, 4.0, 0.0, 1.8)
+            for k in range(7):
+                x = -54.0 + 18.0 * k
+                box(bm, (4.5, 13.0, 1.0), (x, side * 89.0, 2.1), turn=Matrix.Rotation(math.radians(28.0), 3, "Y"))
+            for k in range(7):
+                x = -66.0 + 22.0 * k
+                prism(bm, [(x + 1.7 * math.cos(math.radians(60 * a)), side * 96.5 + 1.7 * math.sin(math.radians(60 * a))) for a in range(6)], 1.5, 2.4)
+            for x in (-80.0, 80.0):
+                prism(bm, [(x + 1.7 * math.cos(math.radians(60 * a)), side * 80.5 + 1.7 * math.sin(math.radians(60 * a))) for a in range(6)], 2.6, 3.6)
+        # The intake at the back: a louvre grille of four slats across the deck, leaning back.
+        box(bm, (22.0, 104.0, 0.8), (-115.0, 0.0, deck + 0.4))
+        for k in range(4):
+            box(bm, (4.0, 96.0, 1.0), (-123.0 + 6.0 * k, 0.0, deck + 1.2), turn=Matrix.Rotation(math.radians(-30.0), 3, "Y"))
+        # Bezels round the three double-chevron channels: the light sits 0.7 cm below their rims.
+        for unit in range(3):
+            tip = 92.0 - 58.0 * unit
+            for lane in (0.0, 20.0):
+                ring(bm, chevron(tip - lane + 2.0, 40.0, 54.0, 12.0 + 4.0), chevron(tip - lane, 40.0, 52.0, 12.0), deck - 0.5, deck + 0.8)
+    # The light channels: three forward-swept double chevrons in the runway teal (the mask's white-hot core).
+    with part(bm, TRIM, UV_CORE):
+        for unit in range(3):
+            tip = 92.0 - 58.0 * unit
+            for lane in (0.0, 20.0):
+                prism(bm, chevron(tip - lane, 40.0, 52.0, 12.0), deck - 0.5, deck + 0.1)
+    # Gold: the two edge light lines along the deck and the outlet fins at the front, splayed a little outward.
+    with part(bm, TRIM, UV_INK):
+        for side in (-1, 1):
+            line = [(-96.0, side * 66.0), (96.0, side * 66.0), (88.0, side * 69.5), (-88.0, side * 69.5)]
+            prism(bm, line if side > 0 else list(reversed(line)), deck - 0.2, deck + 0.4)
+        for y in (-36.0, -18.0, 0.0, 18.0, 36.0):
+            splay = Matrix.Rotation(math.radians(0.22 * y), 3, "Z")
+            box(bm, (30.0, 3.4, 2.5), (108.0, y, deck + 1.25), bevel=0.6, taper=0.55, segments=1, turn=splay)
+
+
 def tape(bm):
     # A metre of tape between x = -50 and x = 50: 14 cm tall, sagging 9 cm at the middle with a twist that runs along
     # it; alternate segments are Body and Trim (the stripes). Both faces are drawn.
@@ -193,7 +319,7 @@ def tape(bm):
 
 
 PROPS = {"SM_LD_PropTakeout": takeout, "SM_LD_PropSlipper": slipper, "SM_LD_PropBag": bag, "SM_LD_PropBrick": brick, "SM_LD_PropFlyer": flyer,
-         "SM_LD_PropTape": tape}
+         "SM_LD_PropTape": tape, "SM_LD_SpeedPad": speedpad}
 
 
 def build(name, make):
@@ -261,12 +387,63 @@ def preview(objects, out_path):
     bpy.ops.render.render(write_still=True)
 
 
+def pad_previews(obj, folder):
+    """Workbench views of the speed pad on a paving square: the gameplay camera, top, a grazing side and the front.
+    Preview only: a copy whose gold Trim faces (UV_INK) take a third colour; the exported mesh is untouched."""
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.render.resolution_x, scene.render.resolution_y = 1400, 900
+    scene.render.image_settings.file_format = "PNG"
+    scene.display.shading.light = "STUDIO"
+    scene.display.shading.color_type = "MATERIAL"
+    scene.display.shading.show_cavity = True
+    scene.display.shading.show_shadows = True
+    for other in scene.objects:
+        other.hide_render = True
+    colours = {"Body": (0.07, 0.075, 0.085, 1.0), "Trim": (0.18, 0.83, 0.75, 1.0), "PreviewGold": (0.91, 0.69, 0.29, 1.0),
+               "PreviewGround": (0.45, 0.47, 0.5, 1.0)}
+    for name, colour in colours.items():
+        (bpy.data.materials.get(name) or bpy.data.materials.new(name)).diffuse_color = colour
+    shown = obj.copy()
+    shown.data = obj.data.copy()
+    shown.data.materials.append(bpy.data.materials["PreviewGold"])
+    layer = shown.data.uv_layers.active
+    for poly in shown.data.polygons:
+        uv = layer.data[poly.loop_start].uv
+        if poly.material_index == TRIM and abs(uv[0] - UV_INK[0]) < 1e-3 and abs(uv[1] - UV_INK[1]) < 1e-3:
+            poly.material_index = 2
+    scene.collection.objects.link(shown)
+    shown.hide_render = False
+    ground = bpy.data.meshes.new("PreviewGround")
+    ground.from_pydata([(-260, -200, -0.05), (260, -200, -0.05), (260, 200, -0.05), (-260, 200, -0.05)], [], [(0, 1, 2, 3)])
+    ground.materials.append(bpy.data.materials["PreviewGround"])
+    floor = bpy.data.objects.new("PreviewGround", ground)
+    scene.collection.objects.link(floor)
+    cam = bpy.data.cameras.new("PadView")
+    cam.type = "ORTHO"
+    rig = bpy.data.objects.new("PadView", cam)
+    scene.collection.objects.link(rig)
+    scene.camera = rig
+    views = {"gameplay": (55.0, -35.0, 380.0), "top": (0.0, 0.0, 330.0), "side_grazing": (84.0, 90.0, 300.0), "front": (70.0, 180.0, 300.0),
+             "front_quarter": (62.0, -140.0, 360.0)}
+    for name, (tilt, yaw, scale) in views.items():
+        cam.ortho_scale = scale
+        # Looking down `tilt` degrees from vertical, from the side `yaw` degrees round from -X (behind the pad).
+        direction = Matrix.Rotation(math.radians(yaw), 4, "Z") @ Vector((-math.sin(math.radians(tilt)), 0.0, math.cos(math.radians(tilt))))
+        rig.location = Vector((0, 0, 2)) + direction * 900.0
+        rig.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
+        scene.render.filepath = os.path.join(folder, "speedpad_%s.png" % name)
+        bpy.ops.render.render(write_still=True)
+
+
 def main():
     bpy.context.scene.unit_settings.scale_length = 0.01
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
     built = []
     for name, make in PROPS.items():
+        if ONLY is not None and name not in ONLY:
+            continue
         obj = build(name, make)
         path = os.path.join(OUT, name + ".fbx")
         export_fbx(obj, path)
@@ -276,7 +453,12 @@ def main():
         built.append(obj)
     if PREVIEW:
         os.makedirs(PREVIEW, exist_ok=True)
-        preview(built, os.path.join(PREVIEW, "props.png"))
+        row = [obj for obj in built if obj.name != "SM_LD_SpeedPad"]
+        pads = [obj for obj in built if obj.name == "SM_LD_SpeedPad"]
+        if row:
+            preview(row, os.path.join(PREVIEW, "props.png"))
+        if pads:
+            pad_previews(pads[0], PREVIEW)
 
 
 main()

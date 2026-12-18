@@ -1,4 +1,5 @@
 #include "Combat/LDSkillCraft.h"
+#include "Character/LDCastLook.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -12,6 +13,7 @@
 #include "Misc/AutomationTest.h"
 #include "Algo/Count.h"
 #include "LDTestApprovedFixture.h"
+#include "LDTestSkillCraft.h"
 
 namespace LDSkillCraftTestDetail
 {
@@ -205,27 +207,7 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("The blank has level-1 values"), Base)) { return false; }
 
     const auto Compile = [&](std::initializer_list<FName> Cards, FLDCombatActiveTerms& Terms)
-    {
-        FLDAttributeProjection Projection;
-        uint16 Serial = 1;
-        for (const FName Card : Cards)
-        {
-            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
-            Term.CardId = Card;
-            Term.Serial = Serial++;
-            Term.TargetKind = ELDCardTargetKind::Skill;
-            Term.Active = Ground;
-            Term.Level = Level;
-        }
-        Terms = FLDCombatActiveTerms();
-        Terms.Target = Host->Target;
-        Terms.WindupMs = Host->WindupMs;
-        Terms.Values = *Base;
-        FLDCombatSourceRef Source;
-        Source.Kind = ELDCombatSourceKind::Learned;
-        Source.DefinitionId = Ground;
-        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
-    };
+    { return LDTestSkillCraft::CompileOn(*Content, *Host, *Base, Ground, LDTestSkillCraft::Projection(Ground, Level, Cards), Terms, Error); };
     const auto Grown = [&](const FLDDemoCardDefinition& Card, ELDDemoEffectOp Op)
     {
         FLDDemoEffectDefinition Out;
@@ -249,8 +231,10 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     // The blaze's damage joins the face's one package.
     const FLDDemoEffectDefinition* BuiltBlaze = FindLike(Built.Values, BlazeDamage);
     const FLDDemoEffectDefinition* BaseBlaze = FindLike(Base[0], BlazeDamage);
-    TestEqual(TEXT("Two blazes add their damage twice"), BuiltBlaze ? BuiltBlaze->BaseP2 : 0,
-        (BaseBlaze ? BaseBlaze->BaseP2 : 0) + 2 * BlazeDamage.BaseP2);
+    // Phase 2E 同名双卡: the second blaze adds 65% of its damage (CARDS.DuplicateCopyShare); its burn stacks are counts and add whole.
+    const int64 SecondBlazeP2 = BlazeDamage.BaseP2 / 10000 * 6500 + BlazeDamage.BaseP2 % 10000 * 6500 / 10000;
+    TestEqual(TEXT("Two blazes add their damage once and 65% again"), BuiltBlaze ? BuiltBlaze->BaseP2 : 0,
+        (BaseBlaze ? BaseBlaze->BaseP2 : 0) + BlazeDamage.BaseP2 + SecondBlazeP2);
     TestEqual(TEXT("Two blazes add their burn twice"), Find(Built.Values, ELDDemoEffectOp::Burn) ? Find(Built.Values, ELDDemoEffectOp::Burn)->Count : 0,
         2 * BlazeBurn.Count);
     TestNotNull(TEXT("The frost's chill rides the same hit"), Find(Built.Values, ELDDemoEffectOp::Chill));
@@ -339,31 +323,7 @@ bool FLDSkillCraftChargeTest::RunTest(const FString& Parameters)
 
     const uint8 Level = 1;
     const auto Compile = [&](FName Active, std::initializer_list<FName> Cards, FLDCombatActiveTerms& Terms)
-    {
-        const FLDDemoAbilityDefinition* Host = nullptr;
-        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
-        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
-        if (!Base) { return false; }
-        FLDAttributeProjection Projection;
-        uint16 Serial = 1;
-        for (const FName Id : Cards)
-        {
-            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
-            Term.CardId = Id;
-            Term.Serial = Serial++;
-            Term.TargetKind = ELDCardTargetKind::Skill;
-            Term.Active = Active;
-            Term.Level = Level;
-        }
-        Terms = FLDCombatActiveTerms();
-        Terms.Target = Host->Target;
-        Terms.WindupMs = Host->WindupMs;
-        Terms.Values = *Base;
-        FLDCombatSourceRef Source;
-        Source.Kind = ELDCombatSourceKind::Learned;
-        Source.DefinitionId = Active;
-        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
-    };
+    { return LDTestSkillCraft::Compile(*Content, Active, Level, LDTestSkillCraft::Projection(Active, Level, Cards), Terms, Error); };
     const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
     const double Grow = 1. + Charge->RatioBp / 10000.;
 
@@ -391,15 +351,15 @@ bool FLDSkillCraftChargeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A charged knockback pushes further"), Push && ChargedKnock
         && FMath::IsNearlyEqual(Cm(ChargedKnock->DistanceCm), Cm(Push->DistanceCm) * Grow, 0.01));
 
-    // 限 1: a second copy on the same skill is refused (the charge key is exclusive).
+    // Product decision 2026-12: copies stack, a second charge on the same skill is legal.
     const FLDDemoAbilityDefinition* GroundHost = nullptr;
     if (Content->FindAbilityByName(Ground, GroundHost, Error) && GroundHost)
     {
         int32 Offending = INDEX_NONE;
         const FLDDemoAbilityValues* Base = Content->FindValues(*GroundHost, Level);
         TestTrue(TEXT("One charge is legal"), Base && LDSkillCraft::Legal(GroundHost->Target.Mode, *Base, {Card}, Offending));
-        TestTrue(TEXT("A second charge is refused"), Base && !LDSkillCraft::Legal(GroundHost->Target.Mode, *Base, {Card, Card}, Offending)
-            && Offending == 1);
+        TestTrue(TEXT("A second charge is legal too"), Base && LDSkillCraft::Legal(GroundHost->Target.Mode, *Base, {Card, Card}, Offending)
+            && Offending == INDEX_NONE);
     }
     return true;
 }
@@ -605,7 +565,12 @@ bool FLDSkillCraftLibraryMergeTest::RunTest(const FString& Parameters)
     OtherRhythm[0].Count = 3;
     OtherRhythm[2].IntervalMs = 1000;
     TestTrue(TEXT("One area composes"), LDSkillCraft::AddCopy(Ground, FireArea(), Odd, OddWindup, Error));
-    TestFalse(TEXT("An area of another rhythm is refused"), LDSkillCraft::AddCopy(Ground, OtherRhythm, Odd, OddWindup, Error));
+    // Product decision 2026-12: an area of another rhythm composes; the merged area beats at the faster interval.
+    TestTrue(TEXT("An area of another rhythm composes"), LDSkillCraft::AddCopy(Ground, OtherRhythm, Odd, OddWindup, Error));
+    const FLDDemoEffectDefinition* OddZone = Find(Odd, ELDDemoEffectOp::Zone);
+    const FLDDemoEffectDefinition* OddBurn = Find(Odd, ELDDemoEffectOp::ZoneBurn);
+    TestTrue(TEXT("and beats at the faster interval"), OddZone && OddBurn && OddZone->IntervalMs == FireArea()[0].IntervalMs
+        && OddZone->IntervalMs < 1000 && OddBurn->IntervalMs == 500);
 
     // Survival: shields and heals add, the shield keeps its longest life; a cleanse is present once.
     TArray<FLDDemoEffectDefinition> LongGuard = Guard();
@@ -769,8 +734,8 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// The install rule's castability answer: the compiled momentum cost of a crafted skill (blank + craft_cost) against the
-// bar, or the health an hp_cost skill pays.
+// The install rule's cost answer: the compiled momentum cost of a crafted skill (blank + craft_cost), what the release pays
+// of it from the bar (the rest folds into cooldown), the health cap of an hp_cost skill and the per-cast flight cap.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftCastableTest, "Lockdown.Rules.SkillCraft.Castable",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -802,20 +767,65 @@ bool FLDSkillCraftCastableTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Every build copy adds its craft cost"), LDSkillCraft::Castable(Blank, {&Build, &Build}, 10000, Cost) && Cost == 5000);
     const TArray<const FLDDemoCardDefinition*> Seven{&Build, &Build, &Build, &Build, &Build, &Build, &Build};
     TestTrue(TEXT("A cost equal to the bar is castable"), LDSkillCraft::Castable(Blank, Seven, 10000, Cost) && Cost == 10000);
-    TestFalse(TEXT("A cost over the bar is not castable"), LDSkillCraft::Castable(Blank, Seven, 9999, Cost));
-    TArray<const FLDDemoCardDefinition*> Paid = Seven;
-    Paid.Append({&Build, &Build, &Build, &Blood});
-    TestTrue(TEXT("A skill paid in health is castable over the bar while the health stays below max HP"),
-        LDSkillCraft::Castable(Blank, Paid, 10000, Cost) && Cost == 13000);
+    // Product decision 2026-12: past the bar the skill still installs; the release pays the bar and the rest is cooldown.
+    int64 Paid = 0;
+    TestTrue(TEXT("A cost over the bar is castable from a full bar"), LDSkillCraft::Castable(Blank, Seven, 9999, Cost, 10000, &Paid)
+        && Cost == 10000 && Paid == 9999);
+    TArray<const FLDDemoCardDefinition*> Bled = Seven;
+    Bled.Append({&Build, &Build, &Build, &Blood});
+    TestTrue(TEXT("A skill paid in health is castable over the bar"), LDSkillCraft::Castable(Blank, Bled, 10000, Cost) && Cost == 13000);
     FLDDemoAbilityValues Dear;
     Dear.MomentumCostP2 = 30000;
-    TestFalse(TEXT("A health cost of the whole max HP is not castable"), LDSkillCraft::Castable(Dear, {&Blood}, 100000, Cost));
+    TestTrue(TEXT("A health cost past the whole max HP still installs (the release holds it, CastHealthCostP2)"),
+        LDSkillCraft::Castable(Dear, {&Blood}, 100000, Cost));
     TestFalse(TEXT("A negative craft cost is refused"), LDSkillCraft::Castable(Blank, {&Refund}, 10000, Cost));
     TestFalse(TEXT("A missing card is refused"), LDSkillCraft::Castable(Blank, {nullptr}, 10000, Cost));
+
+    // The one over-bar formula: the part past the bar becomes cooldown at the 分期 rate (LDMilestones::InstallmentMs).
+    FLDDemoMilestoneParameters Milestone;
+    Milestone.InstallmentMsPerMomentum = 150;
+    TestEqual(TEXT("At the bar nothing folds"), LDSkillCraft::OverBarMs(10000, 10000, Milestone), int64(0));
+    TestEqual(TEXT("30 momentum past the bar is 4.5 s"), LDSkillCraft::OverBarMs(13000, 10000, Milestone), int64(4500));
+    FLDDemoAbilityValues Over;
+    Over.MomentumCostP2 = 13000;
+    Over.CooldownMs = 2000;
+    LDSkillCraft::FoldOverBar(Over, 10000, Milestone);
+    TestTrue(TEXT("The fold pays the bar and adds the excess as cooldown"), Over.MomentumCostP2 == 10000 && Over.CooldownMs == 6500);
+    FLDDemoAbilityValues Under;
+    Under.MomentumCostP2 = 9000;
+    Under.CooldownMs = 2000;
+    LDSkillCraft::FoldOverBar(Under, 10000, Milestone);
+    TestTrue(TEXT("Under the bar the fold changes nothing"), Under.MomentumCostP2 == 9000 && Under.CooldownMs == 2000);
+
+    // 血契: the health one release pays, held at 90% of max health (with the craft_cost health it binds).
+    TestEqual(TEXT("One copy pays 0.4% of max HP per momentum"), LDSkillCraft::CastHealthCostP2(100000, 40, 3000, 0), int64(12000));
+    TestEqual(TEXT("Stacked copies hold at 90% of max HP"), LDSkillCraft::CastHealthCostP2(100000, 400, 10000, 0),
+        int64(100000 * LDSkillCraft::MaxCastHealthBp / 10000));
+    TestEqual(TEXT("Bound health shares the 90%"), LDSkillCraft::CastHealthCostP2(100000, 400, 10000, 2000), int64(70000));
+    // Never refused for health: the cost is held to the health past one whole point the body has left.
+    TestEqual(TEXT("At 30% health the cast pays all but 1 HP"), LDSkillCraft::CastHealthCostP2(100000, 400, 10000, 0, 30000),
+        int64(30000 - LDSkillCraft::MinCastHealthLeftP2));
+    TestEqual(TEXT("A cost below what is left is paid whole"), LDSkillCraft::CastHealthCostP2(100000, 40, 3000, 0, 30000), int64(12000));
+    TestEqual(TEXT("At 1 HP it casts for free"), LDSkillCraft::CastHealthCostP2(100000, 40, 3000, 0, LDSkillCraft::MinCastHealthLeftP2),
+        int64(0));
+
+    // The anti-crash cap: repeats x barrage shots x fanned flights of one cast stay within MaxProjectilesPerCast.
+    TestEqual(TEXT("Repeats beside a 4-shot barrage keep (1 + repeats) x 4 within the cap"), LDSkillCraft::CastRepeats(20, 4),
+        LDSkillCraft::MaxProjectilesPerCast / 4 - 1);
+    TestEqual(TEXT("A plain repeat count stays"), LDSkillCraft::CastRepeats(2, 4), 2);
+    const int32 Cap = LDSkillCraft::CastFlightCap(2, 4);
+    TestTrue(TEXT("Each release of a 3 x 4 cast fans at most 4 flights"), Cap == LDSkillCraft::MaxProjectilesPerCast / 12
+        && 3 * 4 * Cap <= LDSkillCraft::MaxProjectilesPerCast);
+    FLDDemoAbilityValues Fanned;
+    FLDDemoEffectDefinition& Fan = Fanned.Effects.Add_GetRef(Row(ELDDemoEffectOp::ProjectileFan));
+    Fan.Count = 9;
+    LDSkillCraft::CapFan(Fanned, Cap);
+    TestEqual(TEXT("The fan narrows to the cap"), Fanned.Effects[0].Count, Cap);
     return true;
 }
 
-// A build card offer only draws cards that some crafted slot can still pay for once the card is added.
+// Product decision 2026-12: a cost past the bar folds into cooldown, so a build card stays on offer however many copies its
+// skill already holds (the offer reads CheckInstall, the capacity aside).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftOfferCastableTest, "Lockdown.Rules.SkillCraft.OfferCastable",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -838,17 +848,22 @@ bool FLDSkillCraftOfferCastableTest::RunTest(const FString& Parameters)
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
     Build.Actives = {{Ground, 0}};
     TestTrue(TEXT("With room on the bar the card can be offered"), LDProgression::HasValidSkillHost(Content, Build, Id));
-    // Install copies until one more would leave the skill unable to be released from a full bar.
-    for (int32 Copies = 0; Copies < 64 && LDProgression::HasValidSkillHost(Content, Build, Id); ++Copies)
+    // Copies until the skill costs well past a full bar.
+    int64 CostP2 = 0;
+    const FLDDemoAbilityDefinition* Host = Content.Abilities.FindByPredicate([Ground](const FLDDemoAbilityDefinition& Row) { return FName(*Row.Id) == Ground; });
+    TArray<const FLDDemoCardDefinition*> Held;
+    for (int32 Copies = 0; Copies < 64 && Host && CostP2 <= 2 * Content.Parameters.Momentum.MaxP2; ++Copies)
     {
         FLDCardInstance& Copy = Build.Cards.AddDefaulted_GetRef();
         Copy.Serial = uint16(Copies + 1);
         Copy.Id = Id;
         Copy.Target.Kind = ELDCardTargetKind::Skill;
         Copy.Target.Active = Ground;
+        Held.Add(Costly);
+        LDSkillCraft::Castable(Host->Values, Held, Content.Parameters.Momentum.MaxP2, CostP2);
     }
-    TestFalse(TEXT("When every fitting slot is too expensive for one more copy the card is not offered"),
-        LDProgression::HasValidSkillHost(Content, Build, Id));
+    TestTrue(TEXT("The stacked skill costs past the bar"), CostP2 > Content.Parameters.Momentum.MaxP2);
+    TestTrue(TEXT("and the card is still offered (a further copy folds into cooldown)"), LDProgression::HasValidSkillHost(Content, Build, Id));
     return true;
 }
 
@@ -1142,15 +1157,17 @@ bool FLDSkillCraftAtomsTest::RunTest(const FString& Parameters)
     int64 WholeWindup = 0;
     FLDDemoEffectDefinition Ruin = Bound;
     Ruin.RatioBp = 6000;
-    TestFalse(TEXT("Bound health never reaches the whole of it"), LDSkillCraft::AddCopy(Self, {Ruin}, Whole, WholeWindup, Error)
-        && LDSkillCraft::AddCopy(Self, {Ruin}, Whole, WholeWindup, Error));
+    const FLDDemoEffectDefinition* R = nullptr;
+    TestTrue(TEXT("Stacked bound health is held at 90% of max health instead of refusing the copy"),
+        LDSkillCraft::AddCopy(Self, {Top, Ruin}, Whole, WholeWindup, Error) && LDSkillCraft::AddCopy(Self, {Top, Ruin}, Whole, WholeWindup, Error)
+        && (R = Find(Whole, ELDDemoEffectOp::CraftCost)) != nullptr && R->RatioBp == LDSkillCraft::MaxCastHealthBp);
 
     const FLDDemoCardDefinition Pact = Card({Ruin});
     const TArray<const FLDDemoCardDefinition*> OnePact = {&Pact}, TwoPacts = {&Pact, &Pact};
     FLDDemoAbilityValues Blank;
     int64 BlankCost = 0;
     TestTrue(TEXT("One copy of bound health installs"), LDSkillCraft::Castable(Blank, OnePact, 10000, BlankCost));
-    TestFalse(TEXT("Bound health that reaches the whole of it never installs"), LDSkillCraft::Castable(Blank, TwoPacts, 10000, BlankCost));
+    TestTrue(TEXT("Two copies install too (the release holds the health)"), LDSkillCraft::Castable(Blank, TwoPacts, 10000, BlankCost));
 
     // hp_damage: 5% of 2000 max HP and 10% of 800 current HP; a monster takes at most the cap.
     TestEqual(TEXT("A contender takes both shares"), LDSkillCraft::PercentHealthP2(200000, 80000, 500, 1000, true, 5000), int64(18000));
@@ -1231,8 +1248,8 @@ bool FLDSkillCraftCrowdProtectionTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// Build card host terms: a card's requirements come from its blank or any card on the skill (itself included); an exclusive
-// key holds one card per skill.
+// Build card host terms: a card's requirements come from its blank or any card on the skill (itself included); copies and
+// cards of one kind stack (product decision 2026-12: no exclusive key).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRequiresTest, "Lockdown.Rules.SkillCraft.Requires",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1241,55 +1258,53 @@ bool FLDSkillCraftRequiresTest::RunTest(const FString& Parameters)
     using namespace LDSkillCraftTestDetail;
     const ELDDemoTargetMode Ground = ELDDemoTargetMode::GroundPoint;
     const auto Bit = [](ELDSkillClause Clause) { return uint16(1u << uint8(Clause)); };
-    const auto MakeCard = [](TArray<FLDDemoEffectDefinition> Effects, uint16 Requires, FName Key)
+    const auto MakeCard = [](TArray<FLDDemoEffectDefinition> Effects, uint16 Requires)
     {
         FLDDemoCardDefinition Out;
         Out.Form = ELDCardForm::Build;
         Out.Effects = MoveTemp(Effects);
         Out.RequiresMask = Requires;
-        Out.ExclusiveKey = Key;
         return Out;
     };
     const FLDDemoAbilityValues Face = Blank();
     TestEqual(TEXT("A blank provides damage"), LDSkillCraft::Clauses(Ground, Face.Effects), Bit(ELDSkillClause::Damage));
     TestTrue(TEXT("A flight provides the projectile term"),
         (LDSkillCraft::Clauses(ELDDemoTargetMode::DirectionProjectile, {}) & Bit(ELDSkillClause::Projectile)) != 0);
-    const FLDDemoCardDefinition Amp = MakeCard({Row(ELDDemoEffectOp::Wet)}, Bit(ELDSkillClause::Displace), NAME_None);
-    const FLDDemoCardDefinition Push = MakeCard(Heavy(), 0, NAME_None);
-    const FLDDemoCardDefinition Hybrid = MakeCard(Heavy(), Bit(ELDSkillClause::Displace), NAME_None);
-    const FLDDemoCardDefinition OnDamage = MakeCard({Row(ELDDemoEffectOp::Wet)}, Bit(ELDSkillClause::Damage), NAME_None);
+    const FLDDemoCardDefinition Amp = MakeCard({Row(ELDDemoEffectOp::Wet)}, Bit(ELDSkillClause::Displace));
+    const FLDDemoCardDefinition Push = MakeCard(Heavy(), 0);
+    const FLDDemoCardDefinition Hybrid = MakeCard(Heavy(), Bit(ELDSkillClause::Displace));
+    const FLDDemoCardDefinition OnDamage = MakeCard({Row(ELDDemoEffectOp::Wet)}, Bit(ELDSkillClause::Damage));
     int32 Offending = INDEX_NONE;
     TestFalse(TEXT("A modifier without its term is refused"), LDSkillCraft::Legal(Ground, Face, {&Amp}, Offending));
     TestEqual(TEXT("and named"), Offending, 0);
     TestTrue(TEXT("Another card provides the term"), LDSkillCraft::Legal(Ground, Face, {&Push, &Amp}, Offending));
     TestTrue(TEXT("A hybrid card provides its own term"), LDSkillCraft::Legal(Ground, Face, {&Hybrid}, Offending));
     TestTrue(TEXT("The blank's terms count"), LDSkillCraft::Legal(Ground, Face, {&OnDamage}, Offending));
-    const FLDDemoCardDefinition Pay = MakeCard(Frost(), 0, FName(TEXT("pay"))), Other = MakeCard(Blaze(), 0, FName(TEXT("pay")));
-    TestTrue(TEXT("One card of a key is legal"), LDSkillCraft::Legal(Ground, Face, {&Pay}, Offending));
-    TestFalse(TEXT("Two cards of a key are not"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Other}, Offending));
-    TestEqual(TEXT("the newer one is named"), Offending, 1);
-    TestFalse(TEXT("A card of its own key is one per skill"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Pay}, Offending));
+    const FLDDemoCardDefinition Pay = MakeCard(Frost(), 0), Other = MakeCard(Blaze(), 0);
+    TestTrue(TEXT("Two cards of one kind share a skill"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Other}, Offending));
+    TestTrue(TEXT("Copies of one card stack"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Pay, &Pay}, Offending)
+        && Offending == INDEX_NONE);
     // double_stall keeps one more of whatever the skill leaves on the field: a ground mark counts as well as a creation.
-    const FLDDemoCardDefinition Stall = MakeCard({Row(ELDDemoEffectOp::DoubleStall)}, Bit(ELDSkillClause::Zone), NAME_None);
-    const FLDDemoCardDefinition Mark = MakeCard({Row(ELDDemoEffectOp::GroundMark)}, 0, NAME_None);
-    const FLDDemoCardDefinition Sack = MakeCard({Row(ELDDemoEffectOp::Bag)}, 0, NAME_None);
+    const FLDDemoCardDefinition Stall = MakeCard({Row(ELDDemoEffectOp::DoubleStall)}, Bit(ELDSkillClause::Zone));
+    const FLDDemoCardDefinition Mark = MakeCard({Row(ELDDemoEffectOp::GroundMark)}, 0);
+    const FLDDemoCardDefinition Sack = MakeCard({Row(ELDDemoEffectOp::Bag)}, 0);
     TestFalse(TEXT("A field keeper needs something left on the field"), LDSkillCraft::Legal(Ground, Face, {&Stall}, Offending));
     TestTrue(TEXT("A ground mark is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Mark, &Stall}, Offending));
     TestTrue(TEXT("A creation is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Sack, &Stall}, Offending));
     // A leap is its caster's own move as a dash is (a shove rides it), and a ground mark gives the element term.
-    const FLDDemoCardDefinition Leap = MakeCard({Row(ELDDemoEffectOp::Leap)}, 0, NAME_None);
-    const FLDDemoCardDefinition Shove = MakeCard({Row(ELDDemoEffectOp::BulkShove)}, Bit(ELDSkillClause::SelfMove), NAME_None);
+    const FLDDemoCardDefinition Leap = MakeCard({Row(ELDDemoEffectOp::Leap)}, 0);
+    const FLDDemoCardDefinition Shove = MakeCard({Row(ELDDemoEffectOp::BulkShove)}, Bit(ELDSkillClause::SelfMove));
     TestFalse(TEXT("A shove needs its caster's own move"), LDSkillCraft::Legal(Ground, Face, {&Shove}, Offending));
     TestTrue(TEXT("A leap is its caster's own move"), LDSkillCraft::Legal(Ground, Face, {&Leap, &Shove}, Offending));
     TestTrue(TEXT("A ground mark gives the element term"), (LDSkillCraft::Clauses(Ground, Mark.Effects) & Bit(ELDSkillClause::Element)) != 0);
     return true;
 }
 
-// 非攻击 (a slot's toggle) through the real release-terms compiler: every direct damage (damage, zone_damage, hp_damage, bleed)
-// is zeroed while burn, rot, the elements and the other payloads stay; the momentum pays SKILL.NonAttackCostRatio and the
-// cooldown never changes; each delivery gets its own compensation (锁定 range, 方向 range and flight speed, 投掷 area, 自身
-// shield and self_buff stats). The install rules read the slot: a card requiring damage is not legal there, and its cost
-// share is what Castable checks.
+// 战术专精 (a slot's toggle, the former 非攻击) through the real release-terms compiler: it replaces the slot's table. Every direct
+// damage (damage, zone_damage, hp_damage, bleed) is zeroed while burn, rot, the elements and the other payloads stay; the momentum
+// pays SKILL.NonAttackCostRatio and the cooldown SKILL.NonAttackCooldownRatio; shields and heals, areas, push and pull distances
+// and the creations' health grow by SKILL.NonAttackGainRatio on every delivery, and no cast range, flight speed or self_buff
+// changes. The install rules read the slot: a card requiring damage is not legal there, and its cost share is what Castable checks.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftNonAttackTest, "Lockdown.Rules.SkillCraft.NonAttack",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1299,37 +1314,16 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
     const FLDDemoNonAttackParameters& P = Content->Get().Parameters.NonAttack;
-    if (!TestTrue(TEXT("The approved terms lower the cost and compensate every delivery"), P.CostBp > 0 && P.CostBp < 10000
-        && P.UnitRangeBp > 0 && P.DirectionRangeBp > 0 && P.DirectionSpeedBp > 0 && P.GroundAreaBp > 0 && P.SelfGainBp > 0))
+    if (!TestTrue(TEXT("The approved table halves the cost, cuts the cooldown and grows the gains"), P.CostBp == 5000
+        && P.CooldownBp == 7000 && P.GainBp == 4500))
     { return false; }
     const uint8 Level = 3;
     FString Error;
     const auto Compile = [&](FName Active, std::initializer_list<FName> Cards, bool bNonAttack, FLDCombatActiveTerms& Terms)
     {
-        const FLDDemoAbilityDefinition* Host = nullptr;
-        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
-        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
-        if (!Base) { return false; }
-        FLDAttributeProjection Projection;
-        uint16 Serial = 1;
-        for (const FName Id : Cards)
-        {
-            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
-            Term.CardId = Id;
-            Term.Serial = Serial++;
-            Term.TargetKind = ELDCardTargetKind::Skill;
-            Term.Active = Active;
-            Term.Level = Level;
-        }
-        if (bNonAttack) { Projection.NonAttackActives.Add(Active); }
-        Terms = FLDCombatActiveTerms();
-        Terms.Target = Host->Target;
-        Terms.WindupMs = Host->WindupMs;
-        Terms.Values = *Base;
-        FLDCombatSourceRef Source;
-        Source.Kind = ELDCombatSourceKind::Learned;
-        Source.DefinitionId = Active;
-        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
+        FLDAttributeProjection NonAttackBuild = LDTestSkillCraft::Projection(Active, Level, Cards);
+        if (bNonAttack) { NonAttackBuild.NonAttackActives.Add(Active); }
+        return LDTestSkillCraft::Compile(*Content, Active, Level, NonAttackBuild, Terms, Error);
     };
     const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
     const auto Grown = [](double Value, int64 Bp) { return Value * (10000 + Bp) / 10000.; };
@@ -1363,27 +1357,53 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The burn stays"), Count(Support.Values, ELDDemoEffectOp::Burn), Count(Attack.Values, ELDDemoEffectOp::Burn));
     TestNotNull(TEXT("The rot stays"), Find(Support.Values, ELDDemoEffectOp::Rot));
     TestNotNull(TEXT("The impact still lands"), Find(Support.Values, ELDDemoEffectOp::GroundImpact));
-    TestEqual(TEXT("The cooldown never changes"), Support.Values.CooldownMs, Attack.Values.CooldownMs);
+    TestEqual(TEXT("The cooldown keeps its share"), Support.Values.CooldownMs, Shared(Attack.Values.CooldownMs, P.CooldownBp));
     TestEqual(TEXT("The windup never changes"), Support.WindupMs, Attack.WindupMs);
     TestEqual(TEXT("The momentum pays its share"), Support.Values.MomentumCostP2, Shared(Attack.Values.MomentumCostP2, P.CostBp));
     const FLDDemoEffectDefinition* AttackImpact = Find(Attack.Values, ELDDemoEffectOp::GroundImpact);
     const FLDDemoEffectDefinition* SupportImpact = Find(Support.Values, ELDDemoEffectOp::GroundImpact);
-    TestTrue(TEXT("投掷 grows its area"), AttackImpact && SupportImpact
-        && FMath::IsNearlyEqual(Cm(SupportImpact->RadiusCm), Grown(Cm(AttackImpact->RadiusCm), P.GroundAreaBp), 0.01));
+    // Review1-A: 区域面积 +45% grows the covered ground, so a circle's radius grows by sqrt(1.45) (1.2042 at bp precision).
+    const int64 RadiusBp = LDSkillCraft::RadiusDeltaBp(P.GainBp);
+    TestEqual(TEXT("A +45% area is a x1.2042 radius"), RadiusBp, int64(2042));
+    TestTrue(TEXT("投掷 grows its area by 45% (its radius by the root)"), AttackImpact && SupportImpact
+        && FMath::IsNearlyEqual(Cm(SupportImpact->RadiusCm), Grown(Cm(AttackImpact->RadiusCm), RadiusBp), 0.01)
+        && FMath::IsNearlyEqual(FMath::Square(Cm(SupportImpact->RadiusCm) / Cm(AttackImpact->RadiusCm)), 1. + P.GainBp / 10000., 0.001)
+        && FMath::IsNearlyEqual(Cm(SupportImpact->DistanceCm), Grown(Cm(AttackImpact->DistanceCm), RadiusBp), 0.01));
     TestTrue(TEXT("投掷 keeps its cast range"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Cm(Attack.Target.RangeCm), 0.01));
 
-    // 锁定 and 方向: the cast range, and a flight's speed.
+    // 锁定 and 方向: neither the cast range nor a flight's speed changes; a push goes farther.
     const std::initializer_list<FName> BlazeOnly = {FName(TEXT("build_blaze"))};
     if (!TestTrue(TEXT("The unit skill compiles both ways"), Compile(QTargeted, BlazeOnly, false, Attack) && Compile(QTargeted, BlazeOnly, true, Support)))
     { AddError(Error); return false; }
-    TestTrue(TEXT("锁定 reaches further"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Grown(Cm(Attack.Target.RangeCm), P.UnitRangeBp), 0.01));
+    TestTrue(TEXT("锁定 keeps its reach"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Cm(Attack.Target.RangeCm), 0.01));
     TestEqual(TEXT("锁定 keeps its burn"), Count(Support.Values, ELDDemoEffectOp::Burn), Count(Attack.Values, ELDDemoEffectOp::Burn));
     if (!TestTrue(TEXT("The flight compiles both ways"), Compile(QDirectional, BlazeOnly, false, Attack) && Compile(QDirectional, BlazeOnly, true, Support)))
     { AddError(Error); return false; }
-    TestTrue(TEXT("方向 reaches further"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Grown(Cm(Attack.Target.RangeCm), P.DirectionRangeBp), 0.01));
-    TestTrue(TEXT("方向 flies faster"), FMath::IsNearlyEqual(Cm(Support.Target.ProjectileSpeedCmPerSec),
-        Grown(Cm(Attack.Target.ProjectileSpeedCmPerSec), P.DirectionSpeedBp), 0.01));
-    TestEqual(TEXT("方向 keeps its cooldown"), Support.Values.CooldownMs, Attack.Values.CooldownMs);
+    TestTrue(TEXT("方向 keeps its reach"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Cm(Attack.Target.RangeCm), 0.01));
+    TestTrue(TEXT("方向 keeps its flight speed"), FMath::IsNearlyEqual(Cm(Support.Target.ProjectileSpeedCmPerSec),
+        Cm(Attack.Target.ProjectileSpeedCmPerSec), 0.01));
+    // A flight's covered ground is a band along its reach: its width grows by the whole 45%.
+    TestTrue(TEXT("方向 widens its band by 45%"), Cm(Attack.Target.ProjectileRadiusCm) > 0.
+        && FMath::IsNearlyEqual(Cm(Support.Target.ProjectileRadiusCm), Grown(Cm(Attack.Target.ProjectileRadiusCm), P.GainBp), 0.01)
+        && Support.BandAreaBp == 10000 + P.GainBp && Support.AreaBp == 10000 + RadiusBp);
+    const std::initializer_list<FName> Heavy = {FName(TEXT("build_heavy"))};
+    if (!TestTrue(TEXT("The push compiles both ways"), Compile(QDirectional, Heavy, false, Attack) && Compile(QDirectional, Heavy, true, Support)))
+    { AddError(Error); return false; }
+    const FLDDemoEffectDefinition* AttackPush = Find(Attack.Values, ELDDemoEffectOp::Knockback);
+    const FLDDemoEffectDefinition* SupportPush = Find(Support.Values, ELDDemoEffectOp::Knockback);
+    TestTrue(TEXT("战术专精 pushes farther"), AttackPush && SupportPush
+        && FMath::IsNearlyEqual(Cm(SupportPush->DistanceCm), Grown(Cm(AttackPush->DistanceCm), P.GainBp), 0.01));
+    const std::initializer_list<FName> Wall = {FName(TEXT("build_wall"))};
+    if (!TestTrue(TEXT("The wall compiles both ways"), Compile(QGround, Wall, false, Attack) && Compile(QGround, Wall, true, Support)))
+    { AddError(Error); return false; }
+    const FLDDemoEffectDefinition* AttackBag = Find(Attack.Values, ELDDemoEffectOp::Bag);
+    const FLDDemoEffectDefinition* SupportBag = Find(Support.Values, ELDDemoEffectOp::Bag);
+    TestTrue(TEXT("战术专精 builds a sturdier wall"), AttackBag && SupportBag && AttackBag->BaseP2 > 0
+        && SupportBag->BaseP2 == AttackBag->BaseP2 / 10000 * (10000 + P.GainBp) + AttackBag->BaseP2 % 10000 * (10000 + P.GainBp) / 10000);
+    // A wall grows whole (its body and its length): each by the root, so its footprint grows by 45%.
+    TestTrue(TEXT("战术专精 grows a wall's footprint by 45%"), AttackBag && SupportBag && Cm(AttackBag->RadiusCm) > 0.
+        && FMath::IsNearlyEqual(Cm(SupportBag->RadiusCm), Grown(Cm(AttackBag->RadiusCm), RadiusBp), 0.01)
+        && FMath::IsNearlyEqual(Cm(SupportBag->ExtraDistanceCm), Grown(Cm(AttackBag->ExtraDistanceCm), RadiusBp), 0.01));
 
     // 自身: the shield and the self_buff stats.
     const std::initializer_list<FName> Gains = {FName(TEXT("build_guard")), FName(TEXT("build_pump"))};
@@ -1392,13 +1412,13 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     const FLDDemoEffectDefinition* AttackShield = Find(Attack.Values, ELDDemoEffectOp::Shield);
     const FLDDemoEffectDefinition* SupportShield = Find(Support.Values, ELDDemoEffectOp::Shield);
     TestTrue(TEXT("自身 shields more"), AttackShield && SupportShield && AttackShield->BaseP2 > 0
-        && SupportShield->BaseP2 == AttackShield->BaseP2 / 10000 * (10000 + P.SelfGainBp) + AttackShield->BaseP2 % 10000 * (10000 + P.SelfGainBp) / 10000);
+        && SupportShield->BaseP2 == AttackShield->BaseP2 / 10000 * (10000 + P.GainBp) + AttackShield->BaseP2 % 10000 * (10000 + P.GainBp) / 10000);
     const FLDDemoEffectDefinition* AttackBuff = Find(Attack.Values, ELDDemoEffectOp::SelfBuff);
     const FLDDemoEffectDefinition* SupportBuff = Find(Support.Values, ELDDemoEffectOp::SelfBuff);
-    TestTrue(TEXT("自身 buffs more, every stat's package"), AttackBuff && SupportBuff && AttackBuff->ByStat.Num() == 5
+    TestTrue(TEXT("自身 keeps its self_buff (no longer part of the table)"), AttackBuff && SupportBuff && AttackBuff->ByStat.Num() == 5
         && SupportBuff->ByStat.Num() == 5 && SupportBuff->DurationMs == AttackBuff->DurationMs
-        && SupportBuff->ByStat[0].ReceiveBp > AttackBuff->ByStat[0].ReceiveBp
-        && SupportBuff->ByStat[4].Stats.Num() == 2 && SupportBuff->ByStat[4].Stats[0].Amount > AttackBuff->ByStat[4].Stats[0].Amount);
+        && SupportBuff->ByStat[0].ReceiveBp == AttackBuff->ByStat[0].ReceiveBp
+        && SupportBuff->ByStat[4].Stats.Num() == 2 && SupportBuff->ByStat[4].Stats[0].Amount == AttackBuff->ByStat[4].Stats[0].Amount);
 
     // The install rules read the slot.
     FLDDemoCardDefinition OnDamage;
@@ -1731,7 +1751,7 @@ bool FLDSkillCraftCommonSenseTest::RunTest(const FString& Parameters)
             Out.DistanceCm.Denominator > 0 && FMath::IsNearlyEqual(double(Out.DistanceCm.Numerator) / Out.DistanceCm.Denominator, 455., 1e-6)
             && Out.DurationMs == 260 * 10000 / 16000);
     }
-    // E: 串串电 needed an operation that does not exist; PO 2026-12-09 took it out with the other such recipes.
+    // E: the old 串串电 (糖葫芦 + 电弧) needed an operation that does not exist and stays unmatched; Phase 2E names 糖葫芦 + 传染 so.
     const TArray<FName> Skewer{FName(TEXT("build_skewer")), FName(TEXT("build_spark"))};
     bGood &= TestNull(TEXT("串串电 is gone"), LDSkillCraft::MatchRecipe(Content->Get().Recipes, EMode::Unit, Skewer));
     return bGood;
@@ -1750,36 +1770,9 @@ bool FLDSkillCraftRecipeEffectsTest::RunTest(const FString& Parameters)
     const FLDDemoContentDefinitions& Definitions = Content->Get();
     const uint8 Level = 3;
     FString Error;
-    const auto Projection = [&](FName Active, std::initializer_list<FName> Cards)
-    {
-        FLDAttributeProjection Out;
-        uint16 Serial = 1;
-        for (const FName Id : Cards)
-        {
-            FLDInstalledCardTerm& Term = Out.InstalledCards.AddDefaulted_GetRef();
-            Term.CardId = Id;
-            Term.Serial = Serial++;
-            Term.TargetKind = ELDCardTargetKind::Skill;
-            Term.Active = Active;
-            Term.Level = Level;
-        }
-        return Out;
-    };
+    const auto Projection = [&](FName Active, std::initializer_list<FName> Cards) { return LDTestSkillCraft::Projection(Active, Level, Cards); };
     const auto Compile = [&](FName Active, const FLDAttributeProjection& Build, FLDCombatActiveTerms& Terms)
-    {
-        const FLDDemoAbilityDefinition* Host = nullptr;
-        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
-        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
-        if (!Base) { return false; }
-        Terms = FLDCombatActiveTerms();
-        Terms.Target = Host->Target;
-        Terms.WindupMs = Host->WindupMs;
-        Terms.Values = *Base;
-        FLDCombatSourceRef Source;
-        Source.Kind = ELDCombatSourceKind::Learned;
-        Source.DefinitionId = Active;
-        return LDCombatSourceRules::CompileCardActive(Build, Source, Content.Get(), Terms, Error);
-    };
+    { return LDTestSkillCraft::Compile(*Content, Active, Level, Build, Terms, Error); };
     bool bGood = true;
 
     // 地雷阵: two mines on a ground skill throw a fan of them; one mine does not.
@@ -1830,11 +1823,13 @@ bool FLDSkillCraftRecipeEffectsTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(FString::Printf(TEXT("%s adds rows and no cost"), *Recipe.Id), !Recipe.Effects.IsEmpty()
             && !Recipe.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Row) { return Row.GetOp() == ELDDemoEffectOp::CraftCost; }));
     }
-    for (const TCHAR* Removed : {TEXT("recipe_inferno"), TEXT("recipe_meteor"), TEXT("recipe_spring"), TEXT("recipe_steam"),
+    // Phase 2E reuses the retired ids (and their icons) for two-card recipes built from existing operations
+    // (SkillCraft.NewRecipes checks each one).
+    for (const TCHAR* Reused : {TEXT("recipe_inferno"), TEXT("recipe_meteor"), TEXT("recipe_spring"), TEXT("recipe_steam"),
         TEXT("recipe_pickpocket"), TEXT("recipe_fire_and_water"), TEXT("recipe_switcheroo"), TEXT("recipe_live_skewer"), TEXT("recipe_blood_bull")})
     {
-        bGood &= TestFalse(FString::Printf(TEXT("%s is gone"), Removed),
-            Definitions.Recipes.ContainsByPredicate([Removed](const FLDDemoRecipeDefinition& Recipe) { return Recipe.Id == Removed; }));
+        const FLDDemoRecipeDefinition* Row = Definitions.Recipes.FindByPredicate([Reused](const FLDDemoRecipeDefinition& Recipe) { return Recipe.Id == Reused; });
+        bGood &= TestTrue(FString::Printf(TEXT("%s names two cards"), Reused), Row && Row->Cards.Num() == 2);
     }
     bGood &= TestTrue(TEXT("The AI weighs a recipe"), Definitions.Parameters.AI.RecipeScore > 0);
     // 游击's blink_back needs somewhere to return to: it acts on a flight and nowhere else, in the hover and the composed skill.
@@ -1896,6 +1891,596 @@ bool FLDSkillCraftCardStatScaleTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Two agility body copies count once, the physique card adds its own"), BodyP2,
         P.Cards.BasicScaleAgilityP2 + Share(300000, P.Cards.BasicScalePhysiqueMaxHPBp));
     return true;
+}
+
+// Phase 4 P4-A five-stat pool: the 115 ids re-homed to 31:25:21:19:19; the thick-skin shields grow with resistance; 筑墙's
+// wall life takes a share of its caster's max HP; 拴狗绳 gives its caster one layer of resistance shield; 沉肩闷撞 knocks back
+// from the zone 炼狱 still burns; the three new physique / thick-skin recipes resolve and add their rows.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftPhase4PoolTest, "Lockdown.Rules.SkillCraft.Phase4Pool",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftPhase4PoolTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const uint8 Level = 3;
+    FString Error;
+    const auto Projection = [&](FName Active, std::initializer_list<FName> Cards) { return LDTestSkillCraft::Projection(Active, Level, Cards); };
+    const auto Compile = [&](FName Active, const FLDAttributeProjection& Build, FLDCombatActiveTerms& Terms)
+    { return LDTestSkillCraft::Compile(*Content, Active, Level, Build, Terms, Error); };
+    bool bGood = true;
+
+    // The five-stat split (each installed copy adds a point to its card's stat and milestones).
+    const auto Owned = [&Definitions](ELDDemoStatId Stat)
+    { return int32(Algo::CountIf(Definitions.Cards, [Stat](const FLDDemoCardDefinition& Card) { return Card.GetStat() == Stat; })); };
+    bGood &= TestTrue(TEXT("115 cards split 31 brains : 25 agility : 21 strength : 19 thick skin : 19 physique"),
+        Definitions.Cards.Num() == 115 && Owned(ELDDemoStatId::StatBrains) == 31 && Owned(ELDDemoStatId::StatAgility) == 25
+        && Owned(ELDDemoStatId::StatStrength) == 21 && Owned(ELDDemoStatId::StatThickSkin) == 19 && Owned(ELDDemoStatId::StatPhysique) == 19);
+    bGood &= TestEqual(TEXT("The 34 recipes of Phase 4 plus the ten of 2026-12-18"), Definitions.Recipes.Num(), 44);
+
+    const FName Ground(TEXT("craft_q_ground")), Targeted(TEXT("craft_q_targeted")), Self(TEXT("craft_q_self"));
+    const FName Guard(TEXT("build_guard")), Strike(TEXT("build_shield_strike")), Leash(TEXT("build_leash")), Wall(TEXT("build_wall"));
+    const FName Shove(TEXT("build_shove_through")), Leap(TEXT("build_leap")), Rot(TEXT("build_rot")), Tonnage(TEXT("build_tonnage"));
+    const FName Shoulder(TEXT("build_no_loitering")), Blaze(TEXT("build_blaze"));
+
+    // Thick-skin shields: a resistance share beside the AP share (twice it: a thick-skin point is 3 resistance, a brains one 6 AP).
+    FLDCombatActiveTerms Guarded, Struck, Leashed, Shakedown;
+    if (!TestTrue(TEXT("The shield skills compile"), Compile(Self, Projection(Self, {Guard}), Guarded)
+        && Compile(Targeted, Projection(Targeted, {Strike}), Struck) && Compile(Targeted, Projection(Targeted, {Leash}), Leashed)
+        && Compile(Targeted, Projection(Targeted, {Leash, Guard}), Shakedown))) { AddError(Error); return false; }
+    const FLDDemoEffectDefinition* GuardShield = Find(Guarded.Values, ELDDemoEffectOp::Shield);
+    bGood &= TestTrue(TEXT("护身's shield reads resistance at 50% beside its 25% AP"),
+        GuardShield && GuardShield->ResistRatioBp == 5000 && GuardShield->APRatioBp == 2500);
+    const FLDDemoEffectDefinition* StrikeShield = Find(Struck.Values, ELDDemoEffectOp::Shield);
+    bGood &= TestTrue(TEXT("盾厚拳硬's shield reads resistance at 30% beside its 15% AP"),
+        StrikeShield && StrikeShield->ResistRatioBp == 3000 && StrikeShield->APRatioBp == 1500);
+    // 拴狗绳: the tether, and one resistance shield for the caster as long as the tether holds.
+    const FLDDemoEffectDefinition* LeashShield = Find(Leashed.Values, ELDDemoEffectOp::Shield);
+    bGood &= TestTrue(TEXT("拴狗绳 tethers and shields its caster from resistance alone"), Find(Leashed.Values, ELDDemoEffectOp::Tether)
+        && LeashShield && LeashShield->ResistRatioBp == 6000 && LeashShield->BaseP2 == 0 && LeashShield->APRatioBp == 0
+        && LeashShield->DurationMs == 2500);
+    // 街头讹人: 拴狗绳 + 护身 stack into the one shield layer and stand firm.
+    const FLDDemoEffectDefinition* Layer = Find(Shakedown.Values, ELDDemoEffectOp::Shield);
+    bGood &= TestTrue(TEXT("拴狗绳 + 护身 hold one shield row with both resistance shares"), Layer && Layer->ResistRatioBp == 11000
+        && Layer->DurationMs == 3000 && int32(Algo::CountIf(Shakedown.Values.Effects, [](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::Shield; })) == 1);
+    const FLDAttributeProjection ShakedownBuild = Projection(Targeted, {Leash, Guard});
+    const FLDDemoRecipeDefinition* Extortion = LDSkillCraft::SkillRecipe(ShakedownBuild, Targeted, Definitions, ELDDemoTargetMode::Unit);
+    bGood &= TestTrue(TEXT("拴狗绳 + 护身 complete 街头讹人, which stands firm"), Extortion && Extortion->Id == TEXT("recipe_shakedown")
+        && Find(Shakedown.Values, ELDDemoEffectOp::DisplaceResist));
+
+    // 筑墙: the composed wall carries its max-HP share (a copy adds 65% of it), and its life reads it.
+    FLDCombatActiveTerms OneWall, TwoWalls;
+    if (!TestTrue(TEXT("The wall skills compile"), Compile(Ground, Projection(Ground, {Wall}), OneWall)
+        && Compile(Ground, Projection(Ground, {Wall, Wall}), TwoWalls))) { AddError(Error); return false; }
+    const FLDDemoEffectDefinition* Built = Find(OneWall.Values, ELDDemoEffectOp::Bag);
+    const FLDDemoEffectDefinition* Doubled = Find(TwoWalls.Values, ELDDemoEffectOp::Bag);
+    bGood &= TestTrue(TEXT("One wall takes 10% of its caster's max HP, two take 16.5%"),
+        Built && Built->MaxHPRatioBp == 1000 && Doubled && Doubled->MaxHPRatioBp == 1650);
+    FLDDemoEffectDefinition Life = Row(ELDDemoEffectOp::Bag);
+    Life.BaseP2 = 20000;
+    Life.LimitP2 = 2000;
+    bGood &= TestEqual(TEXT("A wall without a share keeps base + per level"), LDSkillCraft::BagLifeP2(Life, 5, 300000), int64(28000));
+    Life.MaxHPRatioBp = 1000;
+    bGood &= TestEqual(TEXT("A level 5 wall of a 3000 HP caster: 200 + 4 x 20 + 300"), LDSkillCraft::BagLifeP2(Life, 5, 300000), int64(58000));
+    bGood &= TestEqual(TEXT("Level 0 reads as level 1"), LDSkillCraft::BagLifeP2(Life, 0, 300000), int64(50000));
+    Life.RatioBp = 5000;
+    bGood &= TestEqual(TEXT("A dynamite bag keeps its share of the whole life"), LDSkillCraft::BagLifeP2(Life, 5, 300000), int64(29000));
+    // 存着别浪费: with no live shield to store into, the fallback shield reads max HP and resistance.
+    const FLDDemoCardDefinition* Store = nullptr;
+    const FLDDemoEffectDefinition* StoreRow = Content->FindCardByName(FName(TEXT("build_shield_store")), Store, Error) && Store
+        ? Store->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::ShieldStore; })
+        : nullptr;
+    bGood &= TestTrue(TEXT("存着别浪费's fallback: 5% of max HP + 50% of resistance"), StoreRow && StoreRow->MaxHPRatioBp == 500
+        && StoreRow->ResistRatioBp == 5000 && LDSkillCraft::ShieldStoreFallbackP2(*StoreRow, 300000, 7200) == 15000 + 3600);
+    FLDDemoEffectDefinition NoResist = StoreRow ? *StoreRow : Row(ELDDemoEffectOp::ShieldStore);
+    NoResist.ResistRatioBp = 0;
+    bGood &= TestEqual(TEXT("Without resist_ratio the fallback stays the max-HP share"),
+        LDSkillCraft::ShieldStoreFallbackP2(NoResist, 300000, 7200), NoResist.MaxHPRatioBp * 30);
+
+    // 封街夜市: a physique ground skill (筑墙 + 挤开, which a leap carries) raises a crowded slow ring round its wall.
+    const FLDAttributeProjection MarketBuild = Projection(Ground, {Wall, Shove, Leap});
+    FLDCombatActiveTerms Market;
+    if (!TestTrue(TEXT("The market skill compiles"), Compile(Ground, MarketBuild, Market))) { AddError(Error); return false; }
+    const FLDDemoRecipeDefinition* NightMarket = LDSkillCraft::SkillRecipe(MarketBuild, Ground, Definitions, ELDDemoTargetMode::GroundPoint);
+    bGood &= TestTrue(TEXT("筑墙 + 挤开 complete 封街夜市 with a slow ring"), NightMarket && NightMarket->Id == TEXT("recipe_night_market")
+        && Find(Market.Values, ELDDemoEffectOp::Zone) && Find(Market.Values, ELDDemoEffectOp::ZoneSlow));
+    TArray<const FLDDemoCardDefinition*> MarketCards;
+    for (const FName Id : {Wall, Shove, Leap})
+    {
+        const FLDDemoCardDefinition* Card = nullptr;
+        if (Content->FindCardByName(Id, Card, Error) && Card) { MarketCards.Add(Card); }
+    }
+    const FLDDemoAbilityDefinition* GroundBlank = nullptr;
+    int32 Offending = INDEX_NONE;
+    bGood &= TestTrue(TEXT("空降 carries 挤开's self move, so the market is a legal physique skill"), MarketCards.Num() == 3
+        && Content->FindAbilityByName(Ground, GroundBlank, Error) && GroundBlank
+        && LDSkillCraft::Legal(ELDDemoTargetMode::GroundPoint, GroundBlank->Values, MarketCards, Offending));
+
+    // 腐骨重拳: 馊掉 + 吨位碾压 on a locked skill breaches and jumps on (2026-12-18: no stun).
+    const FLDAttributeProjection FistBuild = Projection(Targeted, {Rot, Tonnage});
+    FLDCombatActiveTerms Fist;
+    if (!TestTrue(TEXT("The rotten fist compiles"), Compile(Targeted, FistBuild, Fist))) { AddError(Error); return false; }
+    const FLDDemoRecipeDefinition* RottenFist = LDSkillCraft::SkillRecipe(FistBuild, Targeted, Definitions, ELDDemoTargetMode::Unit);
+    bGood &= TestTrue(TEXT("馊掉 + 吨位碾压 complete 腐骨重拳, which jumps on and stuns nobody"), RottenFist && RottenFist->Id == TEXT("recipe_rotten_fist")
+        && Find(Fist.Values, ELDDemoEffectOp::ChainBounce) && !Find(Fist.Values, ELDDemoEffectOp::Stun));
+
+    // 沉肩闷撞 (build_no_loitering, upgraded in place): it knocks back and keeps the zone 炼狱 sets alight.
+    FLDCombatActiveTerms Shouldered, Inferno;
+    const FLDAttributeProjection InfernoBuild = Projection(Ground, {Blaze, Shoulder});
+    if (!TestTrue(TEXT("The shoulder skills compile"), Compile(Ground, Projection(Ground, {Shoulder}), Shouldered)
+        && Compile(Ground, InfernoBuild, Inferno))) { AddError(Error); return false; }
+    const FLDDemoEffectDefinition* Push = Find(Shouldered.Values, ELDDemoEffectOp::Knockback);
+    bGood &= TestTrue(TEXT("沉肩闷撞 knocks 2 m back and still lays its hurting zone"), Push
+        && Push->DistanceCm.Numerator == 200 * Push->DistanceCm.Denominator && Find(Shouldered.Values, ELDDemoEffectOp::Zone)
+        && Find(Shouldered.Values, ELDDemoEffectOp::ZoneDamage));
+    const FLDDemoRecipeDefinition* Burning = LDSkillCraft::SkillRecipe(InfernoBuild, Ground, Definitions, ELDDemoTargetMode::GroundPoint);
+    bGood &= TestTrue(TEXT("炼狱 still burns 沉肩闷撞's zone"), Burning && Burning->Id == TEXT("recipe_inferno")
+        && Find(Inferno.Values, ELDDemoEffectOp::ZoneBurn));
+    return bGood;
+}
+
+// Phase 4 P4-A body recipes: 滚刀刺猬 (浑身带刺 + 扎手 on the body) matches only on the body and adds its thorns as one more
+// body card; no skill delivery matches a body row; several body recipes stand at once; every one of the 41 skill recipes
+// still resolves from its own cards.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftBodyRecipeTest, "Lockdown.Rules.SkillCraft.BodyRecipe",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftBodyRecipeTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const FName Wire(TEXT("card_live_wire")), Spiky(TEXT("card_spiky_hide"));
+    const TArray<FName> Both{Wire, Spiky}, OnlySpiky{Spiky};
+    const TArray<ELDDemoElement> Fire{ELDDemoElement::Fire, ELDDemoElement::None};
+    const FLDDemoRecipeDefinition* Thorn = LDSkillCraft::MatchBodyRecipe(Definitions.Recipes, Both, Fire);
+    bool bGood = TestTrue(TEXT("浑身带刺 + 扎手 on the body complete 滚刀刺猬"), Thorn && Thorn->Id == TEXT("recipe_thorn_ball") && Thorn->bBody);
+    bGood &= TestEqual(TEXT("Three body recipes in the catalog"), int32(Algo::CountIf(Definitions.Recipes,
+        [](const FLDDemoRecipeDefinition& Recipe) { return Recipe.bBody; })), 3);
+    bGood &= TestNull(TEXT("One of its cards completes nothing"), LDSkillCraft::MatchBodyRecipe(Definitions.Recipes, OnlySpiky));
+    bGood &= TestTrue(TEXT("It is one copy short with one of its cards"), Thorn
+        && LDSkillCraft::BodyRecipeMissing(*Thorn, OnlySpiky) == 1 && LDSkillCraft::BodyRecipeMissing(*Thorn, Both) == 0
+        && LDSkillCraft::RecipeMissing(*Thorn, ELDDemoTargetMode::Self, Both) == INDEX_NONE);
+    for (const ELDDemoTargetMode Mode : {ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile, ELDDemoTargetMode::Unit,
+        ELDDemoTargetMode::Self})
+    {
+        bGood &= TestNull(TEXT("No skill delivery matches a body recipe"), LDSkillCraft::MatchRecipe(Definitions.Recipes, Mode, Both, Fire));
+    }
+
+    // The body's two cards (the body recipe's rows grow with their level; thorns has no fixed amount, so its ratio stands).
+    const auto Body = [](std::initializer_list<FName> Cards, ELDCardTargetKind Kind)
+    {
+        FLDAttributeProjection Out;
+        uint16 Serial = 1;
+        for (const FName Id : Cards)
+        {
+            FLDInstalledCardTerm& Term = Out.InstalledCards.AddDefaulted_GetRef();
+            Term.CardId = Id;
+            Term.Serial = Serial++;
+            Term.TargetKind = Kind;
+            Term.Active = Kind == ELDCardTargetKind::Skill ? FName(TEXT("craft_q_self")) : NAME_None;
+            Term.Element = Id == TEXT("card_live_wire") ? ELDDemoElement::Fire : ELDDemoElement::None;
+            Term.Level = 5;
+        }
+        return Out;
+    };
+    const FLDAttributeProjection Held = Body({Wire, Spiky}, ELDCardTargetKind::Body);
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    LDSkillCraft::BodyRecipes(Held, Definitions, Completed);
+    bGood &= TestTrue(TEXT("The projection's body completes 滚刀刺猬 alone"), Completed.Num() == 1 && Completed[0] == Thorn);
+    FString Error;
+    // A second pair on the same body stands beside it: both rebounds collect.
+    const FLDAttributeProjection TwoPairs = Body({Wire, Spiky, FName(TEXT("card_third_shove")), FName(TEXT("card_head_down"))}, ELDCardTargetKind::Body);
+    LDSkillCraft::BodyRecipes(TwoPairs, Definitions, Completed);
+    TArray<FLDPassiveEffectRef> Rebounds;
+    bGood &= TestTrue(TEXT("Two body pairs complete two body recipes, each with its own row: ") + Error, Completed.Num() == 2
+        && LDCombatSourceRules::CollectCardEffects(TwoPairs, ELDDemoEffectOp::BodyRebound, Content.Get(), Rebounds, Error) && Rebounds.Num() == 2
+        && Rebounds.ContainsByPredicate([](const FLDPassiveEffectRef& Ref) { return Ref.Key == FName(TEXT("recipe_thorn_ball")); })
+        && Rebounds.ContainsByPredicate([](const FLDPassiveEffectRef& Ref) { return Ref.Key == FName(TEXT("recipe_get_lost")); }));
+    TArray<FLDPassiveEffectRef> Thorns, Alone;
+    if (!TestTrue(TEXT("The thorn rows collect: ") + Error,
+        LDCombatSourceRules::CollectCardEffects(Held, ELDDemoEffectOp::Thorns, Content.Get(), Thorns, Error)
+        && LDCombatSourceRules::CollectCardEffects(Body({Spiky}, ELDCardTargetKind::Body), ELDDemoEffectOp::Thorns, Content.Get(),
+            Alone, Error))) { return false; }
+    const FLDPassiveEffectRef* Extra = Thorns.FindByPredicate([](const FLDPassiveEffectRef& Ref) { return Ref.Key == FName(TEXT("recipe_thorn_ball")); });
+    bGood &= TestTrue(TEXT("滚刀刺猬 adds 30% thorns as one more body card"), Extra && Extra->TargetKind == ELDCardTargetKind::Body
+        && Extra->Serial == 0 && Extra->Effect.RatioBp == 3000 && Thorns.Num() == Alone.Num() + 1);
+    bGood &= TestFalse(TEXT("扎手 alone completes nothing"), Alone.ContainsByPredicate([](const FLDPassiveEffectRef& Ref)
+        { return Ref.Key == FName(TEXT("recipe_thorn_ball")); }));
+
+    // The skill recipes: each resolves from its own cards on a delivery it names that fits them all.
+    int32 Skill = 0;
+    for (const FLDDemoRecipeDefinition& Recipe : Definitions.Recipes)
+    {
+        if (Recipe.bBody) { continue; }
+        ++Skill;
+        TArray<FName> Cards;
+        TArray<ELDDemoElement> Elements;
+        TArray<const FLDDemoCardDefinition*> Rows;
+        for (const FLDDemoRecipeCard& Card : Recipe.Cards)
+        {
+            const FLDDemoCardDefinition* Row = nullptr;
+            if (!Content->FindCardByName(Card.Card, Row, Error) || !Row) { continue; }
+            for (int32 Copy = 0; Copy < Card.Copies; ++Copy) { Cards.Add(Card.Card); Elements.Add(Card.Element); }
+            Rows.Add(Row);
+        }
+        bool bResolved = false;
+        for (const ELDDemoTargetMode Mode : {ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile, ELDDemoTargetMode::Unit,
+            ELDDemoTargetMode::Self})
+        {
+            if ((!Recipe.bAnyDelivery && Recipe.Delivery != Mode)
+                || Rows.ContainsByPredicate([Mode](const FLDDemoCardDefinition* Row) { return !LDSkillCraft::Fits(Mode, *Row); })) { continue; }
+            bResolved = LDSkillCraft::MatchRecipe(Definitions.Recipes, Mode, Cards, Elements) == &Recipe;
+            break;
+        }
+        bGood &= TestTrue(FString::Printf(TEXT("%s still resolves from its own cards"), *Recipe.Id), bResolved);
+    }
+    bGood &= TestEqual(TEXT("41 skill recipes"), Skill, 41);
+    return bGood;
+}
+
+// Product decision 2026-12: 连珠炮 shares a skill with 再来一遍, 天女散花 and a fanning recipe (two 地雷), in any order: the
+// server, the workshop reason and the pick's default place take them, a delivery change keeps them, and the compile fires the
+// barrage beside them (every shot fans, 再来一遍 replays the whole barrage) within LDSkillCraft::MaxProjectilesPerCast.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftBarrageCombosTest, "Lockdown.Rules.SkillCraft.BarrageCombos",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftBarrageCombosTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    FString Error;
+    const FName RapidId(TEXT("build_rapid_fire")), EncoreId(TEXT("card_encore")), FanId(TEXT("build_fan_shot"));
+    const FName SelfQ(TEXT("craft_q_self")), FlightQ(TEXT("craft_q_directional")), FlightW(TEXT("craft_w_directional"));
+    const FLDDemoCardDefinition *Rapid = nullptr, *Encore = nullptr, *Fan = nullptr;
+    const FLDDemoAbilityDefinition *SelfHost = nullptr, *FlightHost = nullptr;
+    if (!TestTrue(TEXT("The approved catalog holds 连珠炮, 再来一遍, 天女散花 and the Q blanks"),
+        Content->FindCardByName(RapidId, Rapid, Error) && Content->FindCardByName(EncoreId, Encore, Error)
+        && Content->FindCardByName(FanId, Fan, Error) && Content->FindAbilityByName(SelfQ, SelfHost, Error)
+        && Content->FindAbilityByName(FlightQ, FlightHost, Error) && Rapid && Encore && Fan && SelfHost && FlightHost))
+    { return false; }
+    bool bGood = true;
+    const auto LegalOn = [](const FLDDemoAbilityDefinition& Host, TArray<const FLDDemoCardDefinition*> Cards)
+    {
+        int32 Offending = INDEX_NONE;
+        return LDSkillCraft::Legal(Host.Target.Mode, Host.Values, Cards, Offending) && Offending == INDEX_NONE;
+    };
+    bGood &= TestTrue(TEXT("连珠炮 beside 再来一遍 and 天女散花 is legal in any order"), LegalOn(*SelfHost, {Encore, Encore, Rapid})
+        && LegalOn(*SelfHost, {Rapid, Encore}) && LegalOn(*FlightHost, {Fan, Rapid}) && LegalOn(*FlightHost, {Rapid, Fan})
+        && LegalOn(*FlightHost, {Rapid, Encore, Fan}));
+
+    FLDGrowthBuild Build = LDProgression::StartBuild(Definitions);
+    Build.Actives = {{SelfQ, 0}};
+    const auto Own = [](FLDGrowthBuild& Into, FName Id, FName Place)
+    {
+        FLDCardInstance& Card = Into.Cards.AddDefaulted_GetRef();
+        Card.Serial = Into.NextCardSerial++;
+        Card.Id = Id;
+        if (!Place.IsNone()) { Card.Target.Kind = ELDCardTargetKind::Skill; Card.Target.Active = Place; }
+        return Card.Serial;
+    };
+    const auto On = [](FName Active)
+    {
+        FLDCardTarget Target;
+        Target.Kind = ELDCardTargetKind::Skill;
+        Target.Active = Active;
+        return Target;
+    };
+    const auto Takes = [](const LDProgression::FInstallCheck& Check)
+    { return Check.Fit == LDProgression::EInstallFit::Fits && Check.Reason == ELDGrowthReason::None; };
+    FLDGrowthBuild Encored = Build;
+    Own(Encored, EncoreId, SelfQ);
+    Own(Encored, EncoreId, SelfQ);
+    const uint16 Stored = Own(Encored, RapidId, NAME_None);
+    bGood &= TestTrue(TEXT("The server takes 连珠炮 on a skill holding two 再来一遍"),
+        Takes(LDProgression::CheckInstall(Definitions, Encored, RapidId, On(SelfQ), Stored)));
+    FLDGrowthBuild Installed;
+    const LDProgression::FBuildContext Rest{LDProgression::EMatchStage::Rest, ELDLifePhase::Alive};
+    bGood &= TestEqual(TEXT("The authoritative install takes it too"), int32(LDProgression::ApplyInstallCard(Definitions, Encored, Stored,
+        On(SelfQ), Rest, Installed)), int32(ELDGrowthReason::None));
+    FLDGrowthBuild Barraged = Build;
+    Own(Barraged, RapidId, SelfQ);
+    bGood &= TestTrue(TEXT("再来一遍 and a second 连珠炮 go on a skill holding 连珠炮"),
+        Takes(LDProgression::CheckInstall(Definitions, Barraged, EncoreId, On(SelfQ)))
+        && Takes(LDProgression::CheckInstall(Definitions, Barraged, RapidId, On(SelfQ))));
+    FLDGrowthBuild Fanned = Build;
+    Fanned.Actives = {{FlightQ, 0}};
+    Own(Fanned, FanId, FlightQ);
+    bGood &= TestTrue(TEXT("连珠炮 goes on a skill holding 天女散花"), Takes(LDProgression::CheckInstall(Definitions, Fanned, RapidId, On(FlightQ))));
+    FLDCardTarget Default;
+    bGood &= TestTrue(TEXT("The default place of 连珠炮 may be the skill holding 再来一遍"),
+        LDProgression::DefaultCardTarget(Definitions, Encored, RapidId, Default) && Default.Active == SelfQ);
+
+    // Two 地雷 complete recipe_minefield on a throw, whose row fans it: 连珠炮 goes on either way, and a delivery change onto
+    // the throw keeps it.
+    const FName GroundQ(TEXT("craft_q_ground")), MineId(TEXT("build_mine"));
+    FLDGrowthBuild Mined = Build;
+    Mined.Actives = {{GroundQ, 0}};
+    Own(Mined, MineId, GroundQ);
+    Own(Mined, MineId, GroundQ);
+    bGood &= TestTrue(TEXT("连珠炮 goes on a minefield"), Takes(LDProgression::CheckInstall(Definitions, Mined, RapidId, On(GroundQ))));
+    FLDGrowthBuild OneMine = Build;
+    OneMine.Actives = {{GroundQ, 0}};
+    Own(OneMine, MineId, GroundQ);
+    Own(OneMine, RapidId, GroundQ);
+    bGood &= TestTrue(TEXT("The 地雷 completing the minefield goes on beside 连珠炮"),
+        Takes(LDProgression::CheckInstall(Definitions, OneMine, MineId, On(GroundQ))));
+    FLDGrowthBuild Flying = Build;
+    Flying.Actives = {{FlightQ, 0}};
+    Own(Flying, MineId, FlightQ);
+    Own(Flying, MineId, FlightQ);
+    Own(Flying, RapidId, FlightQ);
+    FLDGrowthBuild Thrown;
+    FName Replaced;
+    TArray<uint16> Reclaimed;
+    bGood &= TestEqual(TEXT("The delivery change applies"), int32(LDProgression::ApplySetDelivery(Definitions, Flying, 0, GroundQ, Rest,
+        Thrown, Replaced, Reclaimed)), int32(ELDGrowthReason::None));
+    bGood &= TestTrue(TEXT("连珠炮 and both 地雷 move to the throw"), Reclaimed.IsEmpty()
+        && Algo::CountIf(Thrown.Cards, [&GroundQ](const FLDCardInstance& Card) { return Card.Target.Active == GroundQ; }) == 3);
+
+    // The compile fires the barrage beside a repeat and a fan; however many copies stack, the cast stays within the cap.
+    const auto Compile = [&](FName Active, TArray<FName> Cards, FLDCombatActiveTerms& Terms)
+    { return LDTestSkillCraft::Compile(*Content, Active, 1, LDTestSkillCraft::Projection(Active, 1, Cards), Terms, Error); };
+    const auto FanOf = [](const FLDCombatActiveTerms& Terms)
+    {
+        const FLDDemoEffectDefinition* Row = Terms.Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+            { return Effect.GetOp() == ELDDemoEffectOp::ProjectileFan; });
+        return Row ? FMath::Max(Row->Count, 1) : 1;
+    };
+    const auto Spawned = [&FanOf](const FLDCombatActiveTerms& Terms)
+    { return (1 + Terms.AutoRecasts) * FMath::Max(Terms.BarrageShots, 1) * FanOf(Terms); };
+    FLDCombatActiveTerms Combo, Piled;
+    if (!TestTrue(TEXT("连珠炮 + 再来一遍 + 天女散花 compiles: ") + Error, Compile(FlightQ, {RapidId, EncoreId, FanId}, Combo))) { return false; }
+    bGood &= TestTrue(TEXT("It fires a barrage, repeats it and fans every shot"), Combo.BarrageShots > 1 && Combo.AutoRecasts == 1
+        && FanOf(Combo) > 1 && Spawned(Combo) <= LDSkillCraft::MaxProjectilesPerCast);
+    TArray<FName> Pile = {RapidId};
+    for (int32 Copy = 0; Copy < 6; ++Copy) { Pile.Add(EncoreId); Pile.Add(FanId); }
+    if (!TestTrue(TEXT("A pile of repeats and fans compiles: ") + Error, Compile(FlightQ, Pile, Piled))) { return false; }
+    bGood &= TestTrue(FString::Printf(TEXT("The pile stays within the cap (%d releases x %d flights)"),
+        (1 + Piled.AutoRecasts) * Piled.BarrageShots, FanOf(Piled)), Piled.BarrageShots > 1 && Piled.AutoRecasts >= 1
+        && Spawned(Piled) <= LDSkillCraft::MaxProjectilesPerCast);
+    return bGood;
+}
+
+namespace LDSkillCraftTestDetail
+{
+    // A level-1 crafted skill Active of the approved catalog with Cards (copies repeat; Elements in the same order) compiled the
+    // way the server compiles a release (LDCombatSourceRules::CompileCardActive).
+    bool CompileApproved(const TSharedPtr<const FLDDemoContentSnapshot>& Content, FName Active, TConstArrayView<FName> Cards,
+        TConstArrayView<ELDDemoElement> Elements, FLDCombatActiveTerms& Terms, FString& Error)
+    {
+        return LDTestSkillCraft::Compile(*Content, Active, 1, LDTestSkillCraft::Projection(Active, 1, Cards, Elements), Terms, Error,
+            TEXT("no level-1 values"));
+    }
+}
+
+// 配方 1C (PO 2026-12): every recipe a skill's cards complete acts (one card copy counts toward each); a wider completed recipe
+// supersedes one it contains; the compiled skill carries the rows of each and the HUD names them all.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRecipeStackingTest, "Lockdown.Rules.SkillCraft.RecipeStacking",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftRecipeStackingTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const auto RecipeOf = [&Definitions](const TCHAR* Id)
+    { return Definitions.Recipes.FindByPredicate([Id](const FLDDemoRecipeDefinition& Recipe) { return Recipe.Id == Id; }); };
+    const FLDDemoRecipeDefinition* BlackHole = RecipeOf(TEXT("recipe_black_hole"));
+    const FLDDemoRecipeDefinition* Whirlpool = RecipeOf(TEXT("recipe_whirlpool"));
+    const FLDDemoRecipeDefinition* Horizon = RecipeOf(TEXT("recipe_event_horizon"));
+    if (!TestTrue(TEXT("The catalog holds 黑洞, 漩涡 and 奇点"), BlackHole && Whirlpool && Horizon)) { return false; }
+    const FName Ground(TEXT("craft_q_ground")), Gravity(TEXT("build_gravity")), Ice(TEXT("build_ice"));
+    const ELDDemoTargetMode Mode = ELDDemoTargetMode::GroundPoint;
+
+    // Two independent recipes on one skill: 引力 + 冰(火) is 黑洞, 引力 + 冰(水) is 漩涡; the one 引力 counts toward both.
+    const TArray<FName> Both{Gravity, Ice, Ice};
+    const TArray<ELDDemoElement> BothElements{ELDDemoElement::None, ELDDemoElement::Fire, ELDDemoElement::Water};
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    LDSkillCraft::MatchRecipes(Definitions.Recipes, Mode, Both, BothElements, Completed);
+    bool bGood = TestTrue(TEXT("Both independent recipes complete"), Completed.Num() == 2 && Completed.Contains(BlackHole)
+        && Completed.Contains(Whirlpool));
+    bGood &= TestFalse(TEXT("Neither contains the other"), LDSkillCraft::Supersedes(*BlackHole, *Whirlpool)
+        || LDSkillCraft::Supersedes(*Whirlpool, *BlackHole));
+    TArray<bool> Waived;
+    LDSkillCraft::RecipeWaivers(Completed, Both, BothElements, Waived);
+    bGood &= TestTrue(TEXT("Every card of both recipes is a component copy"), Waived == TArray<bool>{true, true, true});
+
+    // A wider recipe supersedes the one it contains: 引力 x2 + 冰(火) completes 奇点 alone, not 黑洞 beside it.
+    const TArray<FName> Wide{Gravity, Gravity, Ice};
+    const TArray<ELDDemoElement> WideElements{ELDDemoElement::None, ELDDemoElement::None, ELDDemoElement::Fire};
+    LDSkillCraft::MatchRecipes(Definitions.Recipes, Mode, Wide, WideElements, Completed);
+    bGood &= TestTrue(TEXT("奇点 supersedes 黑洞"), Completed.Num() == 1 && Completed[0] == Horizon
+        && LDSkillCraft::Supersedes(*Horizon, *BlackHole) && !LDSkillCraft::Supersedes(*BlackHole, *Horizon));
+    bGood &= TestTrue(TEXT("The headline recipe is the widest"), LDSkillCraft::MatchRecipe(Definitions.Recipes, Mode, Wide, WideElements) == Horizon);
+
+    // The compiled skill carries both recipes' rows: 黑洞's burning, crushing ground and 漩涡's soaking on the one 引力 zone.
+    FLDCombatActiveTerms Terms;
+    FString Error;
+    if (!TestTrue(TEXT("Both recipes compile: ") + Error, CompileApproved(Content, Ground, Both, BothElements, Terms, Error))) { return false; }
+    bGood &= TestTrue(TEXT("黑洞's and 漩涡's ground rows are both on the skill"), Find(Terms.Values, ELDDemoEffectOp::ZoneBurn)
+        && Find(Terms.Values, ELDDemoEffectOp::ZoneDamage) && Find(Terms.Values, ELDDemoEffectOp::ZoneWet));
+    const FLDDemoAbilityDefinition* Host = nullptr;
+    if (!TestTrue(TEXT("The ground Q exists"), Content->FindAbilityByName(Ground, Host, Error) && Host)) { return false; }
+    bGood &= TestEqual(TEXT("The crafted name joins both recipe names"), LDHUD::CraftedName(Definitions, *Host, Both, BothElements),
+        LDHUD::ContentName(&Definitions, BlackHole->Id) + TEXT("·") + LDHUD::ContentName(&Definitions, Whirlpool->Id));
+    return bGood;
+}
+
+// 配方 1C 成方免代价 (PO 2026-12): the component copies of a completed recipe pay no craft_cost momentum, bound health or windup
+// on that skill (a further copy pays); 血契's hp_cost stays; the server's compile, the HUD preview and hover, the install check
+// and the hover's saving read the one rule (LDSkillCraft::WaiveCraftCost).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRecipeCostWaiverTest, "Lockdown.Rules.SkillCraft.RecipeCostWaiver",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftRecipeCostWaiverTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    // The rule on one row.
+    FLDDemoEffectDefinition Cost = Row(ELDDemoEffectOp::CraftCost);
+    Cost.BaseP2 = 600;
+    Cost.RatioBp = 400;
+    Cost.DelayMs = 150;
+    Cost.AmountMs = 1000;
+    Cost.SecondaryRatioBp = 3000;
+    Cost.SecondaryDurationMs = 3000;
+    Cost.MultiplierBp = 1500;
+    bool bGood = TestTrue(TEXT("A craft_cost row binds no momentum, health or windup once waived"), LDSkillCraft::WaiveCraftCost(Cost)
+        && Cost.BaseP2 == 0 && Cost.RatioBp == 0 && Cost.DelayMs == 0);
+    bGood &= TestTrue(TEXT("Its cooldown, self slow and vulnerability stay"), Cost.AmountMs == 1000 && Cost.SecondaryRatioBp == 3000
+        && Cost.SecondaryDurationMs == 3000 && Cost.MultiplierBp == 1500);
+    FLDDemoEffectDefinition PactCost = Row(ELDDemoEffectOp::HpCost);
+    PactCost.RatioBp = 30;
+    bGood &= TestTrue(TEXT("血契's hp_cost is no craft cost"), !LDSkillCraft::WaiveCraftCost(PactCost) && PactCost.RatioBp == 30);
+    // The component copies: an entry naming an element takes its copy first; a surplus copy pays.
+    FLDDemoRecipeDefinition Named;
+    const FName Y(TEXT("test_y"));
+    Named.Cards = {FLDDemoRecipeCard(Y, 1), FLDDemoRecipeCard(Y, 1, ELDDemoElement::Fire)};
+    const FLDDemoRecipeDefinition* NamedOnly[] = {&Named};
+    TArray<bool> Waived;
+    LDSkillCraft::RecipeWaivers(NamedOnly, {Y, Y, Y}, {ELDDemoElement::Water, ELDDemoElement::Fire, ELDDemoElement::None}, Waived);
+    bGood &= TestTrue(TEXT("The fire entry takes the fire copy, the other entry the first left, the third copy pays"),
+        Waived == TArray<bool>{true, true, false});
+
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const FName Targeted(TEXT("craft_q_targeted")), Leech(TEXT("build_leech")), Pump(TEXT("build_pump")), Pact(TEXT("build_blood_pact"));
+    const FLDDemoCardDefinition* LeechCard = nullptr;
+    const FLDDemoAbilityDefinition* Host = nullptr;
+    FString Error;
+    if (!TestTrue(TEXT("The catalog holds 吸血 and the targeted Q"), Content->FindCardByName(Leech, LeechCard, Error) && LeechCard
+        && Content->FindAbilityByName(Targeted, Host, Error) && Host)) { return false; }
+    const int64 Each = LDSkillCraft::MomentumCostP2(*LeechCard);
+    // 吸血 x2 completes 吸血鬼: both copies' momentum is waived; a third copy past the recipe pays its own.
+    FLDCombatActiveTerms Bare, One, Two, Three;
+    if (!TestTrue(TEXT("The leech skills compile: ") + Error, CompileApproved(Content, Targeted, {}, {}, Bare, Error)
+        && CompileApproved(Content, Targeted, {Leech}, {}, One, Error) && CompileApproved(Content, Targeted, {Leech, Leech}, {}, Two, Error)
+        && CompileApproved(Content, Targeted, {Leech, Leech, Leech}, {}, Three, Error))) { return false; }
+    bGood &= TestTrue(TEXT("One 吸血 pays its momentum"), Each > 0 && One.Values.MomentumCostP2 == Bare.Values.MomentumCostP2 + Each);
+    bGood &= TestEqual(TEXT("吸血鬼's two copies pay none"), Two.Values.MomentumCostP2, Bare.Values.MomentumCostP2);
+    bGood &= TestEqual(TEXT("A third copy past the recipe pays its own"), Three.Values.MomentumCostP2, Bare.Values.MomentumCostP2 + Each);
+    // 振奋 x2 completes 杀红眼: the health both copies bind is waived.
+    FLDCombatActiveTerms OnePump, TwoPumps;
+    if (!TestTrue(TEXT("The pump skills compile: ") + Error, CompileApproved(Content, Targeted, {Pump}, {}, OnePump, Error)
+        && CompileApproved(Content, Targeted, {Pump, Pump}, {}, TwoPumps, Error))) { return false; }
+    const auto BoundHealth = [](const FLDCombatActiveTerms& Terms)
+    {
+        const FLDDemoEffectDefinition* Bound = Find(Terms.Values, ELDDemoEffectOp::CraftCost);
+        return Bound ? Bound->RatioBp : int64(0);
+    };
+    bGood &= TestTrue(TEXT("杀红眼 waives the health 振奋 binds"), BoundHealth(OnePump) > 0 && BoundHealth(TwoPumps) == 0);
+    // 血契 + 吸血 complete 放血: the windup 血契 adds and 吸血's momentum are waived, 血契's health payment stays.
+    FLDCombatActiveTerms PactOnly, Bloodletting;
+    if (!TestTrue(TEXT("The pact skills compile: ") + Error, CompileApproved(Content, Targeted, {Pact}, {}, PactOnly, Error)
+        && CompileApproved(Content, Targeted, {Pact, Leech}, {}, Bloodletting, Error))) { return false; }
+    bGood &= TestTrue(TEXT("放血 keeps 血契's health payment"), PactOnly.HPCostBpPerMomentum > 0
+        && Bloodletting.HPCostBpPerMomentum == PactOnly.HPCostBpPerMomentum);
+    bGood &= TestTrue(TEXT("放血 pays no extra windup or momentum"), PactOnly.WindupMs > One.WindupMs && Bloodletting.WindupMs == One.WindupMs
+        && Bloodletting.Values.MomentumCostP2 == Bare.Values.MomentumCostP2);
+
+    // One formula: the HUD preview and hover charge what the server compiles, the install check quotes it, and the hover says
+    // how much the recipe saved.
+    const TArray<FName> Pair{Leech, Leech};
+    const LDHUD::FCraftTerms Preview = LDHUD::CraftTerms(Definitions, *Host, 1, Pair);
+    bGood &= TestTrue(TEXT("The HUD preview charges what the server compiles"), Preview.bValid
+        && Preview.Values.MomentumCostP2 == Two.Values.MomentumCostP2 && Preview.WindupMs == Two.WindupMs);
+    const LDHUD::FCraftDescription Hover = LDHUD::CraftDescription(Definitions, *Host, LDHUD::FCardStats(), Pair);
+    bGood &= TestTrue(TEXT("The hover's cost is the compiled one and states the saving"), Hover.bKnown
+        && Hover.Numbers.MomentumCostP2 == Two.Values.MomentumCostP2
+        && Hover.Lines.ContainsByPredicate([](const FString& Line) { return Line.StartsWith(TEXT("成方免代价：省 ")); }));
+    bGood &= TestEqual(TEXT("The saving is both copies' momentum"), LDHUD::RecipeSavedMomentumP2(Definitions, *Host, Pair), 2 * Each);
+    FLDGrowthBuild Build = LDProgression::StartBuild(Definitions);
+    Build.Actives = {{Targeted, 0}};
+    FLDCardInstance& Held = Build.Cards.AddDefaulted_GetRef();
+    Held.Serial = Build.NextCardSerial++;
+    Held.Id = Leech;
+    Held.Target.Kind = ELDCardTargetKind::Skill;
+    Held.Target.Active = Targeted;
+    FLDCardTarget OnQ;
+    OnQ.Kind = ELDCardTargetKind::Skill;
+    OnQ.Active = Targeted;
+    const LDProgression::FInstallCheck Check = LDProgression::CheckInstall(Definitions, Build, Leech, OnQ);
+    bGood &= TestTrue(TEXT("The install check quotes the compiled cost"), Check.Fit == LDProgression::EInstallFit::Fits
+        && Check.CostP2 == Two.Values.MomentumCostP2);
+    return bGood;
+}
+
+// 配方豁免 (PO 2026-12): only the delivery's own rows, the installed build cards and 王牌·E make a heavy move; a stun, push or
+// any control a completed recipe adds never raises a quick Q/W to its carrier's commitment window nor marks its look. The
+// server's windup, the Commit mark every observer reads and the build page preview share the one rule (LDCastLook::HeavyMoveOf
+// over the composed rows, FLDDemoEffectDefinition::RecipeShareBp).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRecipeHeavyExemptTest, "Lockdown.Rules.SkillCraft.RecipeHeavyExempt",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftRecipeHeavyExemptTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const LDCastLook::FThreatTerms Threat = LDCastLook::ThreatTermsOf(Definitions.Parameters, 1, 0, 0, 0);
+    const int64 GroundWindowMs = LDCombatSourceRules::CommitWindowMs(Definitions.Parameters.Grammar, ELDDemoTargetMode::GroundPoint);
+    const auto IsHeavy = [&Threat](const FLDCombatActiveTerms& Terms)
+    { return LDCastLook::HeavyMoveOf(Terms.Values, Threat.CommitDisplaceCm, Terms.bAceEmpowered).bHeavy; };
+    const auto Commits = [&Threat](const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, bool bAce)
+    { return LDCastLook::Marks(LDCastLook::Compose(Target, Values, 10000, {}, Threat, {}, false, bAce), LDCastLook::Commit); };
+    const FName QGround(TEXT("craft_q_ground")), WGround(TEXT("craft_w_ground")), EGround(TEXT("craft_e_ground"));
+    const FName Mine(TEXT("build_mine")), Snare(TEXT("build_snare")), Leap(TEXT("build_leap")), Ice(TEXT("build_ice")),
+        Shove(TEXT("build_heavy"));
+    FString Error;
+    bool bGood = TestTrue(TEXT("The ground window is the carrier's commitment"), GroundWindowMs > 0);
+
+    // 地雷 x2 completes 地雷阵, whose stun lands: on a quick Q or W it keeps the light windup (both mines are its component
+    // copies, so the blank's own), no Commit mark, and the preview and hover show the windup the server compiles.
+    for (const FName Quick : {QGround, WGround})
+    {
+        const FLDDemoAbilityDefinition* QuickHost = nullptr;
+        FLDCombatActiveTerms Minefield;
+        if (!TestTrue(Quick.ToString() + TEXT(" with two mines compiles: ") + Error, Content->FindAbilityByName(Quick, QuickHost, Error)
+            && QuickHost && CompileApproved(Content, Quick, {Mine, Mine}, {}, Minefield, Error))) { return false; }
+        const FLDDemoEffectDefinition* Stun = Find(Minefield.Values, ELDDemoEffectOp::Stun);
+        bGood &= TestTrue(Quick.ToString() + TEXT(": 地雷阵's stun lands"), Stun && Stun->DurationMs > 0);
+        bGood &= TestTrue(Quick.ToString() + TEXT(": the recipe's stun keeps the light windup"),
+            QuickHost->WindupMs < GroundWindowMs && Minefield.WindupMs == QuickHost->WindupMs);
+        bGood &= TestTrue(Quick.ToString() + TEXT(": no heavy move, no Commit mark"), !Minefield.bAceEmpowered && !IsHeavy(Minefield)
+            && !Commits(Minefield.Target, Minefield.Values, false));
+        const TArray<FName> Cards{Mine, Mine};
+        const LDHUD::FCraftTerms Preview = LDHUD::CraftTerms(Definitions, *QuickHost, 1, Cards);
+        bGood &= TestTrue(Quick.ToString() + TEXT(": the build page preview winds up as the server and marks no heavy move"),
+            Preview.bValid && Preview.WindupMs == Minefield.WindupMs && !Preview.bAce
+            && !Commits(Preview.Target, Preview.Values, Preview.bAce));
+        const LDHUD::FCraftDescription Hover = LDHUD::CraftDescription(Definitions, *QuickHost, LDHUD::FCardStats(), Cards);
+        bGood &= TestTrue(Quick.ToString() + TEXT(": the hover winds up as the server"), Hover.bKnown
+            && Hover.Numbers.WindupMs == Minefield.WindupMs);
+    }
+
+    // 陨石 lengthens a card's 200 cm push past COMBAT.CommitDisplaceCm and stuns: only the card's own part of the push counts, so
+    // the skill winds up as the card alone does.
+    FLDCombatActiveTerms Meteor, Pushed;
+    if (!TestTrue(TEXT("The meteor skills compile: ") + Error, CompileApproved(Content, QGround, {Leap, Ice, Shove}, {}, Meteor, Error)
+        && CompileApproved(Content, QGround, {Shove}, {}, Pushed, Error))) { return false; }
+    const FLDDemoEffectDefinition* Push = Find(Meteor.Values, ELDDemoEffectOp::Knockback);
+    const double PushCm = Push && Push->DistanceCm.Denominator > 0 ? double(Push->DistanceCm.Numerator) / double(Push->DistanceCm.Denominator) : 0.;
+    bGood &= TestTrue(TEXT("陨石's push carries the card's past the heavy threshold, and stuns"), PushCm >= Threat.CommitDisplaceCm
+        && Find(Meteor.Values, ELDDemoEffectOp::Stun) != nullptr);
+    bGood &= TestTrue(TEXT("Only the card's push counts: as light as the card alone"), !IsHeavy(Meteor) && !IsHeavy(Pushed)
+        && Meteor.WindupMs == Pushed.WindupMs && Meteor.WindupMs < GroundWindowMs && !Commits(Meteor.Target, Meteor.Values, false));
+
+    // An installed heavy card stays heavy beside the recipe (绊索's own stun), and so does any 王牌·E release.
+    FLDCombatActiveTerms Snared, Ace;
+    if (!TestTrue(TEXT("The heavy skills compile: ") + Error, CompileApproved(Content, QGround, {Mine, Mine, Snare}, {}, Snared, Error)
+        && CompileApproved(Content, EGround, {Mine, Mine}, {}, Ace, Error))) { return false; }
+    bGood &= TestTrue(TEXT("A card's own stun still commits the ground window"), IsHeavy(Snared) && Snared.WindupMs >= GroundWindowMs
+        && Commits(Snared.Target, Snared.Values, false));
+    bGood &= TestTrue(TEXT("王牌·E's 地雷阵 still commits the ground window"), Ace.bAceEmpowered && IsHeavy(Ace)
+        && Ace.WindupMs == GroundWindowMs && Commits(Ace.Target, Ace.Values, true));
+    return bGood;
 }
 
 #endif

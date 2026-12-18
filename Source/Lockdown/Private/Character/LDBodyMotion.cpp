@@ -137,3 +137,17 @@ LDBodyMotion::FLife LDBodyMotion::Fall(float T, float LieSeconds)
     Life.bGone = T >= Lie + FadeSeconds;
     return Life;
 }
+
+FRotator LDBodyMotion::DashLean(bool bDashing, float LateralAccel)
+{
+    if (!bDashing || !FMath::IsFinite(LateralAccel)) { return FRotator::ZeroRotator; }
+    return FRotator(DashPitchDeg, 0.f, FMath::Clamp(LateralAccel / 4000.f, -1.f, 1.f) * DashRollDeg);
+}
+
+int32 LDBodyMotion::DashEchoesDue(float Age, int32 Shown)
+{
+    if (!FMath::IsFinite(Age) || Age < 0.f) { return 0; }
+    int32 Due = 0;
+    for (int32 I = FMath::Max(Shown, 0); I < 2; ++I) { if (Age >= DashEchoSeconds[I]) { ++Due; } }
+    return Due;
+}

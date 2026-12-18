@@ -75,6 +75,10 @@ namespace LDHUDStyle
     inline const FLinearColor CastRead=FLinearColor(FColor(0xE9,0xD5,0xFF));
     // A minimap camp diamond is its verdict ink this much darker, so the own marker and contenders stand above the camps.
     constexpr float MinimapCampShade=.72f;
+    // P3-C ground grammar ④: the carrier sonar's rings (the pulse countdown, the carrier's own clock and the fading echoes) are
+    // one cold blue-white single line that passes and fades, never a fill and never the objective gold.
+    inline const FLinearColor SonarBlue=FLinearColor(FColor(0x93,0xC5,0xFD));
+    constexpr float SonarLineWidth=1.5f;
 
     // Health bar tick marks, LoL-style (the overhead bars and the action bar): a thin tick every Step HP, a heavy one every
     // Heavy HP. Step starts at 100 and moves up through 250, 500, 1000 and 2500 while two ticks would sit closer than
@@ -103,12 +107,34 @@ namespace LDHUDStyle
     inline const FLinearColor DamageTaken(1.f,.36f,.30f);
     // A critical hit's number and word (LDBroadcast::Gold).
     inline const FLinearColor DamageCritical=FLinearColor(FColor(0xFF,0xD2,0x3D));
+    // P1-E: the death recap's 【致命】 diamond beside the last hit's ledger bar.
+    inline const FLinearColor RecapFatal=FLinearColor(FColor(0xFF,0x2A,0x3A));
+    // P1-E: the high-contrast amber of a 折算 badge (LDHUD::FoldBadge) in a formula line and the skill popup's corner chip.
+    inline const FLinearColor FoldAmber=FLinearColor(FColor(0xFF,0xB3,0x1A));
     inline const FLinearColor Heal(.45f,.95f,.50f);
     inline const FLinearColor ShieldGain(.45f,.90f,1.f);
     inline const FLinearColor ExperienceGain(.80f,.66f,1.f);
     inline const FLinearColor Celebration(1.f,.86f,.36f);
 
     inline const FLinearColor SlotReadyFlash(1.f,.92f,.55f);
+    // P3-A 一区一职 (84 px slot): a slot short of momentum draws its picture, glyph square and corner badges at this share
+    // of their brightness (the momentum cost corner stays full, its figure grey); the cost corner's grey.
+    constexpr float SlotShortDim=.42f;
+    inline const FLinearColor SlotCostShort=FLinearColor(FColor(0x94,0xA3,0xB8));
+    // The stroke through a sealed respawn's row.
+    inline const FLinearColor SpawnSealed=FLinearColor(FColor(0x6B,0x70,0x79));
+
+    // P3-A 顶栏 (1080p units): the final's single-line broadcast spine, the compact target card under it and the gap
+    // between; together never taller than TopStackMaxH (LDHUD::TopStack).
+    constexpr float TopSpineH=36.f;
+    constexpr float TopCardH=46.f;
+    constexpr float TopRowGap=6.f;
+    constexpr float TopStackMaxH=88.f;
+    inline const FLinearColor TopSpineRule=FLinearColor(FColor(0xB4,0x53,0x09));
+    // The hover detail popup's width (1080p units, times TextScale) and the Alt formula dock's inset inside it: the dock's lines
+    // break at DetailPopupW x scale - FormulaDockInset (LDHUD::WrapFormulaLine), so no formula line runs past its right edge.
+    constexpr float DetailPopupW=300.f;
+    constexpr float FormulaDockInset=52.f;
 
     // Build interface palette (sRGB hex, converted to linear): the raised surface, the text, the action, legal, replace and
     // reject marks, and one colour per component type. Combat colours above stay separate.
@@ -168,6 +194,10 @@ namespace LDHUDStyle
     constexpr double MotionHover=.08;
     constexpr double MotionSnap=.10;
     constexpr double MotionInstallLand=.16;
+    // A page, panel or card entering and leaving (LDMotion), and a short knock that answers an event.
+    constexpr double MotionEnter=.16;
+    constexpr double MotionLeave=.11;
+    constexpr double MotionPulse=.22;
     constexpr float HoverScale=1.04f;
     constexpr float PressScale=.97f;
     constexpr float ReadyPopScale=1.08f;

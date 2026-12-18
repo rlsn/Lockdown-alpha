@@ -407,6 +407,81 @@ double LDObservation::HeightRadiusScale(const FLDDemoVisionRangeParameters& Para
 
 namespace
 {
+// A riser or a face too steep to walk is resolved to pieces this short (a fraction of the body's 40 cm capsule).
+constexpr double SightWalkablePieceCm = 2.;
+
+// One WalkableProfile pass along the line, in order from its first foot.
+struct FSightWalkableProfile
+{
+    TFunctionRef<bool(const FVector2D& Point, double LowZ, double HighZ, double& OutZ)> GroundAt;
+    LDObservation::FWalkableBreak* OutBreak = nullptr;
+    double StepCm = 0, Rise = 0;
+    // Signed height of the steep pieces since the last walkable one: a riser, or a slope steeper than the body walks.
+    double SteepRun = 0;
+
+    bool Stop(const FVector2D& Point, double PreviousZ, double Z, bool bSupported) const
+    {
+        if (OutBreak) { OutBreak->Point = Point; OutBreak->PreviousZ = PreviousZ; OutBreak->Z = Z; OutBreak->bSupported = bSupported; }
+        return false;
+    }
+
+    // A piece is walkable ground when it rises no steeper than the body walks and by at most half a step, so a steep face
+    // straddling two such pieces stays under a step. Otherwise it is bisected down to SightWalkablePieceCm, where a steep
+    // piece adds to the run; the run may not exceed one step. After a steep run the following ground is also resolved
+    // until it turns walkable, so a face continuing into the next piece is counted whole.
+    bool Piece(const FVector2D& From, double FromZ, const FVector2D& To, double ToZ)
+    {
+        const double Length = FVector2D::Distance(From, To), Change = ToZ - FromZ;
+        const bool bGentle = FMath::Abs(Change) <= FMath::Min(Length * Rise, StepCm * .5) + UE_KINDA_SMALL_NUMBER;
+        if (bGentle && (SteepRun == 0. || Length <= SightWalkablePieceCm)) { SteepRun = 0; return true; }
+        if (Length <= SightWalkablePieceCm)
+        {
+            if (SteepRun * Change < 0.) { SteepRun = 0; }
+            SteepRun += Change;
+            return FMath::Abs(SteepRun) <= StepCm || Stop(To, FromZ, ToZ, true);
+        }
+        const FVector2D Middle = (From + To) * .5;
+        double MiddleZ = 0;
+        if (!GroundAt(Middle, FMath::Min(FromZ, ToZ) - StepCm, FMath::Max(FromZ, ToZ) + StepCm, MiddleZ))
+        { return Stop(Middle, FromZ, 0., false); }
+        return Piece(From, FromZ, Middle, MiddleZ) && Piece(Middle, MiddleZ, To, ToZ);
+    }
+};
+}
+
+bool LDObservation::WalkableProfile(const FVector& FromGround, const FVector& ToGround,
+    TFunctionRef<bool(const FVector2D& Point, double LowZ, double HighZ, double& OutZ)> GroundAt, FWalkableBreak* OutBreak)
+{
+    const auto& Walk = *GetDefault<ALDCharacter>()->GetCharacterMovement();
+    const double WalkableZ = FMath::Max(double(Walk.GetWalkableFloorZ()), .01);
+    // A step the body takes, with the floor-distance tolerance its movement also accepts.
+    FSightWalkableProfile Profile{GroundAt, OutBreak, Walk.MaxStepHeight + UCharacterMovementComponent::MAX_FLOOR_DIST,
+        FMath::Sqrt(FMath::Max(0., 1. - WalkableZ * WalkableZ)) / WalkableZ};
+    if (!(Walk.MaxStepHeight > 0.f)) { return Profile.Stop(FVector2D(FromGround), FromGround.Z, FromGround.Z, false); }
+    const FVector2D ProfileFrom(FromGround), ProfileTo(ToGround);
+    // At this spacing the steepest walkable slope rises at most MaxStepHeight between neighbouring samples; a sample may
+    // still stand a step above that (two risers of a short-treaded stair), which Piece then resolves.
+    const double ProfileLength = FVector2D::Distance(ProfileFrom, ProfileTo);
+    const int32 ProfileIntervals = FMath::Max(1, FMath::CeilToInt32(ProfileLength * Profile.Rise / Walk.MaxStepHeight));
+    const double ProfileReach = Profile.StepCm + ProfileLength / ProfileIntervals * Profile.Rise;
+    FVector2D PreviousPoint = ProfileFrom;
+    double PreviousProfileZ = FromGround.Z;
+    for (int32 ProfileIndex = 1; ProfileIndex <= ProfileIntervals; ++ProfileIndex)
+    {
+        const bool bLast = ProfileIndex == ProfileIntervals;
+        const FVector2D ProfilePoint = bLast ? ProfileTo : FMath::Lerp(ProfileFrom, ProfileTo, double(ProfileIndex) / ProfileIntervals);
+        double ProfileZ = ToGround.Z;
+        if (!bLast && !GroundAt(ProfilePoint, PreviousProfileZ - ProfileReach, PreviousProfileZ + ProfileReach, ProfileZ))
+        { return Profile.Stop(ProfilePoint, PreviousProfileZ, 0., false); }
+        if (!Profile.Piece(PreviousPoint, PreviousProfileZ, ProfilePoint, ProfileZ)) { return false; }
+        PreviousPoint = ProfilePoint;
+        PreviousProfileZ = ProfileZ;
+    }
+    return true;
+}
+
+namespace
+{
 bool SightClipPolygon(const FVector2D& From, const FVector2D& To, const TArray<FVector2D>& Polygon, double& Lo, double& Hi)
 {
     Lo = 0.; Hi = 1.;
@@ -477,7 +552,7 @@ void FLDSightGeometry::PrepareNativeScope(const FVector2D& From) const
     Diagnostics.ScopeSeconds+=FPlatformTime::Seconds()-Started;
 }
 
-bool FLDSightGeometry::SegmentBlocked(const FVector& Source, const FVector& Target,
+bool FLDSightGeometry::TerrainBlocked(const FVector& Source, const FVector& Target,
     const FHitResult& SourceSupport, const FHitResult& TargetSupport, double DistanceFractionSquared) const
 {
     const FVector2D From(Source), To(Target);
@@ -495,7 +570,6 @@ bool FLDSightGeometry::SegmentBlocked(const FVector& Source, const FVector& Targ
     CellRange(Low, High, X0, Y0, X1, Y1);
     if (const UWorld* Native = Scene.Get())
     {
-        PrepareNativeScope(From);
         const bool bDownhill=Target.Z<Source.Z-SightSurfaceOffsetCm;
         auto* SourcePart=SourceSupport.GetComponent();auto* TargetPart=TargetSupport.GetComponent();
         const auto ExtraPart=[&](UPrimitiveComponent* Part)
@@ -651,31 +725,7 @@ bool FLDSightGeometry::SegmentBlocked(const FVector& Source, const FVector& Targ
                 }
             }
         }
-        const auto NeedsIgnore = [&](UPrimitiveComponent* Part)
-        {
-            return Part && !NativeTerrainParts.Contains(FObjectKey(Part))
-                && Part->GetCollisionResponseToChannel(ECC_GameTraceChannel2)==ECR_Block
-                && !LDSceneTags::NoViewBlock(*Part) && !LDSceneTags::NoCollision(*Part);
-        };
-        const bool bIgnoreSource=NeedsIgnore(SourcePart),bIgnoreTarget=NeedsIgnore(TargetPart);
-        // Reuse the already-normalized ignore list. Adding duplicate terrain ids per cell re-sorts a large list.
-        if (!bIgnoreSource && !bIgnoreTarget)
-        { return Native->LineTraceTestByChannel(Eye,GroundEnd,ECC_GameTraceChannel2,LocalPropQuery); }
-        const TPair<FObjectKey,FObjectKey> Key(bIgnoreSource?FObjectKey(SourcePart):FObjectKey(),
-            bIgnoreTarget?FObjectKey(TargetPart):FObjectKey());
-        auto* Query=NativePropQueries.Find(Key);
-        if(!Query)
-        {
-            const double PreparationStarted=FPlatformTime::Seconds();++Diagnostics.PropBuilds;
-            // Bound geometry-filter memory; no visibility result or actor state is cached here.
-            if(NativePropQueries.Num()>=256){NativePropQueries.Reset();}
-            Query=&NativePropQueries.Add(Key,LocalPropQuery);
-            if(bIgnoreSource){Query->AddIgnoredComponent(SourcePart);}
-            if(bIgnoreTarget){Query->AddIgnoredComponent(TargetPart);}
-            Query->GetIgnoredComponents();
-            Diagnostics.PropBuildSeconds+=FPlatformTime::Seconds()-PreparationStarted;
-        }
-        return Native->LineTraceTestByChannel(Eye, GroundEnd, ECC_GameTraceChannel2, *Query);
+        return false;
     }
 
     double Departure=0;
@@ -721,6 +771,51 @@ bool FLDSightGeometry::SegmentBlocked(const FVector& Source, const FVector& Targ
                     ||Height(Hi)>FMath::Lerp(Eye.Z,GroundEnd.Z,Hi))){return true;}
             }
         }
+    } }
+    return false;
+}
+
+bool FLDSightGeometry::PropBlocked(const FVector& Source, const FVector& Target,
+    const FHitResult& SourceSupport, const FHitResult& TargetSupport) const
+{
+    const FVector2D From(Source), To(Target);
+    const FVector Eye = Source + FVector(0, 0, SampleHeightCm);
+    const FVector GroundEnd = Target + FVector(0, 0, SightSurfaceOffsetCm);
+    if (const UWorld* Native = Scene.Get())
+    {
+        auto* SourcePart=SourceSupport.GetComponent();auto* TargetPart=TargetSupport.GetComponent();
+        const auto NeedsIgnore = [&](UPrimitiveComponent* Part)
+        {
+            return Part && !NativeTerrainParts.Contains(FObjectKey(Part))
+                && Part->GetCollisionResponseToChannel(ECC_GameTraceChannel2)==ECR_Block
+                && !LDSceneTags::NoViewBlock(*Part) && !LDSceneTags::NoCollision(*Part);
+        };
+        const bool bIgnoreSource=NeedsIgnore(SourcePart),bIgnoreTarget=NeedsIgnore(TargetPart);
+        // Reuse the already-normalized ignore list. Adding duplicate terrain ids per cell re-sorts a large list.
+        if (!bIgnoreSource && !bIgnoreTarget)
+        { return Native->LineTraceTestByChannel(Eye,GroundEnd,ECC_GameTraceChannel2,LocalPropQuery); }
+        const TPair<FObjectKey,FObjectKey> Key(bIgnoreSource?FObjectKey(SourcePart):FObjectKey(),
+            bIgnoreTarget?FObjectKey(TargetPart):FObjectKey());
+        auto* Query=NativePropQueries.Find(Key);
+        if(!Query)
+        {
+            const double PreparationStarted=FPlatformTime::Seconds();++Diagnostics.PropBuilds;
+            // Bound geometry-filter memory; no visibility result or actor state is cached here.
+            if(NativePropQueries.Num()>=256){NativePropQueries.Reset();}
+            Query=&NativePropQueries.Add(Key,LocalPropQuery);
+            if(bIgnoreSource){Query->AddIgnoredComponent(SourcePart);}
+            if(bIgnoreTarget){Query->AddIgnoredComponent(TargetPart);}
+            Query->GetIgnoredComponents();
+            Diagnostics.PropBuildSeconds+=FPlatformTime::Seconds()-PreparationStarted;
+        }
+        return Native->LineTraceTestByChannel(Eye, GroundEnd, ECC_GameTraceChannel2, *Query);
+    }
+    const FVector2D Low(FMath::Min(From.X, To.X), FMath::Min(From.Y, To.Y));
+    const FVector2D High(FMath::Max(From.X, To.X), FMath::Max(From.Y, To.Y));
+    int32 X0, Y0, X1, Y1;
+    CellRange(Low, High, X0, Y0, X1, Y1);
+    for (int32 Y = Y0; Y <= Y1; ++Y) { for (int32 X = X0; X <= X1; ++X)
+    {
         for (const int32 I : CellPolygons[Y * GridWidth + X])
         {
             double Lo, Hi;
@@ -780,8 +875,45 @@ ELDSightResult FLDSightGeometry::TracePrepared(const FVector& From, const FVecto
     const double RangeSquared = FMath::Square(FixedRangeCm > 0. ? FixedRangeCm : RadiusForHeights(From.Z, To.Z));
     const double DistanceSquared = FVector::DistSquared2D(From, To);
     if (DistanceSquared > RangeSquared) { return ELDSightResult::OutOfRange; }
-    return SegmentBlocked(From, To, SourceSupport, TargetSupport, DistanceSquared / RangeSquared)
-        ? ELDSightResult::Blocked : ELDSightResult::Visible;
+    // Every reverse-line query stays on this segment, inside the forward source cell's envelope.
+    if (Scene.IsValid()) { PrepareNativeScope(FVector2D(From)); }
+    if (TerrainBlocked(From, To, SourceSupport, TargetSupport, DistanceSquared / RangeSquared))
+    {
+        // P1-D 坡道视线对称: across walkable ground (a ramp, a stair, a slope) terrain hides a line only when it hides it
+        // both ways. The reverse eye judges the same segment at its own range fraction, capped at its range edge; the
+        // cheaper reverse test runs first, so a mutually hidden line never samples the ground profile.
+        const double ReverseRangeSquared = FMath::Square(FixedRangeCm > 0. ? FixedRangeCm : RadiusForHeights(To.Z, From.Z));
+        if (TerrainBlocked(To, From, TargetSupport, SourceSupport, FMath::Min(1., DistanceSquared / ReverseRangeSquared))
+            || !WalkableGround(From, To)) { return ELDSightResult::Blocked; }
+    }
+    return PropBlocked(From, To, SourceSupport, TargetSupport) ? ELDSightResult::Blocked : ELDSightResult::Visible;
+}
+
+bool FLDSightGeometry::WalkableGround(const FVector& From, const FVector& To, LDObservation::FWalkableBreak* OutBreak) const
+{
+    const bool bNativeGround = Scene.IsValid();
+    return LDObservation::WalkableProfile(From, To,
+        [this, bNativeGround](const FVector2D& Point, double LowZ, double HighZ, double& OutZ)
+        {
+            if (!bNativeGround) { FVector Normal; Terrain.Ground(Point, OutZ, Normal); return true; }
+            // The topmost support within the band, so a deck or roof overhead never joins two floors. The sphere rests on
+            // the nearer edge of a seam or nosing a ray would fall through; past a real edge it still finds nothing.
+            const FVector Lift(0, 0, WalkableProbeRadiusCm);
+            FHitResult Floor;
+            if (!Terrain.SweepScene(FVector(Point, HighZ + SightSurfaceOffsetCm) + Lift, FVector(Point, LowZ - SightSurfaceOffsetCm) + Lift,
+                FCollisionShape::MakeSphere(float(WalkableProbeRadiusCm)), Floor) || Floor.bStartPenetrating) { return false; }
+            OutZ = Floor.ImpactPoint.Z;
+            return true;
+        }, OutBreak);
+}
+
+bool FLDSightGeometry::WalkableConnection(const FVector& SourceFootCm, const FVector& TargetFootCm,
+    LDObservation::FWalkableBreak* OutBreak) const
+{
+    if (!IsValid() || !InBounds(SourceFootCm) || !InBounds(TargetFootCm)) { return false; }
+    FVector From, To; FHitResult SourceSupport, TargetSupport;
+    ResolveFoot(SourceFootCm, From, SourceSupport); ResolveFoot(TargetFootCm, To, TargetSupport);
+    return WalkableGround(From, To, OutBreak);
 }
 
 ELDSightResult FLDSightGeometry::Trace(const FVector& SourceFootCm, const FVector& TargetFootCm, double FixedRangeCm) const
@@ -1117,8 +1249,60 @@ bool FLDObserverLedger::AllocateRevision(uint32& Out, FString& Error)
     return true;
 }
 
+bool LDObservation::HidesBodyEvent(uint8 Event, const FGuid& Source, const FGuid& Observer,
+    TConstArrayView<const FLDObservedTarget*> Visible)
+{
+    if ((Event != EventResisted && Event != EventImmune) || !Source.IsValid() || Source == Observer) { return false; }
+    return !Visible.ContainsByPredicate([&Source](const FLDObservedTarget* Other) { return Other && Other->Body.Victim.EntityId == Source; });
+}
+
+bool LDObservation::BenchView(const FLDWorldView& Followed, const FLDObservedUnitView* Focus, uint32 Generation, uint32 Revision,
+    double LimitRadiusCm, FLDWorldView& Out, FString& Error)
+{
+    if (Generation == 0 || Revision == 0 || !FMath::IsFinite(LimitRadiusCm))
+    {
+        Error = TEXT("A bench frame needs its own generation and revision.");
+        return false;
+    }
+    Out = Followed;
+    Out.Generation = Generation;
+    Out.Revision = Revision;
+    // Its recent deaths belong to the bench's interval now (the client orders them inside one generation).
+    for (FLDObservedUnitTermination& Termination : Out.RecentTerminations) { Termination.Generation = Generation; }
+    // What only the followed body itself may know: what locks it, its own guards, runes and the own-effect marks.
+    Out.IncomingLocks.Reset();
+    Out.OwnProtoFlags = 0;
+    Out.OwnRuneFlags = 0;
+    for (FLDObservedProjectileView& Projectile : Out.Projectiles) { Projectile.bOwn = false; }
+    // The followed observer's empty-camp memory outlives its sight (it gathers over the segment, rune sight included): the
+    // bench never inherits it, whatever the radius limit or the followed body's state.
+    Out.WitnessedEmptyCamps.Reset();
+    const bool bActive = Out.Footprint.SourceStatus == ELDObservationSource::ActiveBody;
+    if (bActive && LimitRadiusCm > 0.)
+    {
+        const FVector2D Source(Out.Footprint.SourceFeetCm.X, Out.Footprint.SourceFeetCm.Y);
+        const double LimitSquared = FMath::Square(LimitRadiusCm);
+        const auto Far = [&Source, LimitSquared](const FVector& At) { return FVector2D::DistSquared(Source, FVector2D(At.X, At.Y)) > LimitSquared; };
+        Out.Units.RemoveAll([&Far](const FLDObservedUnitView& Unit) { return Far(Unit.FeetCm); });
+        Out.Projectiles.RemoveAll([&Far](const FLDObservedProjectileView& Projectile) { return Far(Projectile.PositionCm); });
+        Out.GroundStates.RemoveAll([&Far](const FLDObservedGroundState& Ground) { return Far(Ground.CentreCm); });
+        Out.RecoveryOrbs.RemoveAll([&Far](const FLDObservedRecoveryOrb& Orb) { return Far(Orb.PositionCm); });
+    }
+    if (Focus)
+    {
+        if (!bActive || Focus->Kind != ELDObservedUnitKind::Contender
+            || Out.Units.ContainsByPredicate([Focus](const FLDObservedUnitView& Unit) { return Unit.Handle == Focus->Handle; }))
+        {
+            Error = TEXT("A bench frame shows its followed body only while that body lives, once.");
+            return false;
+        }
+        Out.Units.Add(*Focus);
+    }
+    return ValidateView(Out, Error);
+}
+
 bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, TArray<FGuid>& Removed,
-    TArray<FLDObservedUnitView>& Units, FString& Error)
+    TArray<FLDObservedUnitView>& Units, FString& Error, const FGuid& ObserverEntity)
 {
     Removed.Reset();
     Units.Reset();
@@ -1138,6 +1322,10 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
         return false;
     }
     // Every check runs before any binding changes, so a provider gap or exhausted counter leaves no partial interval.
+    // Each target as this observer may see it (P1-D: a resist whose source it does not see is left out, before revisions
+    // compare, so it neither shows nor advances the state revision).
+    TArray<FLDObservedUnitView> Scoped;
+    Scoped.Reserve(Visible.Num());
     int32 Opening = 0;
     for (int32 Index = 0; Index < Visible.Num(); ++Index)
     {
@@ -1148,14 +1336,20 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
             Error = TEXT("Visible observation targets require unique complete body references.");
             return false;
         }
-        FLDObservedUnitView Probe = Target->Presented;
+        FLDObservedUnitView& Shown = Scoped.Add_GetRef(Target->Presented);
+        if (LDObservation::HidesBodyEvent(Shown.EventCue, Target->EventSourceEntity, ObserverEntity, Visible))
+        {
+            Shown.EventCue = 0;
+            Shown.EventCueAgePlusOneMs = 0;
+        }
+        FLDObservedUnitView Probe = Shown;
         Probe.Handle = FGuid(1, 1, 1, 1);
         Probe.ObservationEpoch = 1;
         Probe.StateRevision = 1;
         if (!LDObservation::ValidateUnit(Probe, Error)) { return false; }
         const FBinding* Existing = Bindings.FindByPredicate([Target](const FBinding& Binding) { return Binding.Body == Target->Body; });
         if (!Existing) { ++Opening; }
-        else if (Existing->StateRevision == MAX_uint32 && (!SameObservedPresentation(Existing->LastPresented, Target->Presented)
+        else if (Existing->StateRevision == MAX_uint32 && (!SameObservedPresentation(Existing->LastPresented, Shown)
             || Existing->LastVisibleCleanseMs != Existing->VisibleCleanse(*Target)))
         {
             Error = TEXT("Observed state revision exhausted.");
@@ -1175,8 +1369,10 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
         Bindings.RemoveAt(Index);
     }
     TArray<int32> Opened;
-    for (const FLDObservedTarget* Target : Visible)
+    for (int32 VisibleIndex = 0; VisibleIndex < Visible.Num(); ++VisibleIndex)
     {
+        const FLDObservedTarget* Target = Visible[VisibleIndex];
+        const FLDObservedUnitView& Shown = Scoped[VisibleIndex];
         const int32 Index = Bindings.IndexOfByPredicate([Target](const FBinding& Binding) { return Binding.Body == Target->Body; });
         if (Index == INDEX_NONE)
         {
@@ -1184,27 +1380,28 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
             Fresh.Body = Target->Body;
             Fresh.Handle = FGuid::NewGuid();
             Fresh.StateRevision = 1;
-            Fresh.LastPresented = Target->Presented;
+            Fresh.LastPresented = Shown;
             // An event already in progress on first sight belongs to the previous visibility interval.
             if (Target->Presented.RecentCleanseAgePlusOneMs > 1) { Fresh.CleanseBeforeSightMs = Target->CleanseAtMs; }
             Fresh.LastVisibleCleanseMs = Fresh.VisibleCleanse(*Target);
             Opened.Add(Bindings.Add(MoveTemp(Fresh)));
         }
-        else if (!SameObservedPresentation(Bindings[Index].LastPresented, Target->Presented)
+        else if (!SameObservedPresentation(Bindings[Index].LastPresented, Shown)
             || Bindings[Index].LastVisibleCleanseMs != Bindings[Index].VisibleCleanse(*Target))
         {
             ++Bindings[Index].StateRevision;
-            Bindings[Index].LastPresented = Target->Presented;
+            Bindings[Index].LastPresented = Shown;
             Bindings[Index].LastVisibleCleanseMs = Bindings[Index].VisibleCleanse(*Target);
         }
     }
     // Intervals opened together take epochs in random handle order, never in canonical body order.
     Opened.Sort([this](int32 A, int32 B) { return Bindings[A].Handle < Bindings[B].Handle; });
     for (const int32 Index : Opened) { Bindings[Index].Epoch = ++NextEpoch; }
-    for (const FLDObservedTarget* Target : Visible)
+    for (int32 VisibleIndex = 0; VisibleIndex < Visible.Num(); ++VisibleIndex)
     {
+        const FLDObservedTarget* Target = Visible[VisibleIndex];
         const FBinding* Binding = Bindings.FindByPredicate([Target](const FBinding& Candidate) { return Candidate.Body == Target->Body; });
-        FLDObservedUnitView Unit = Target->Presented;
+        FLDObservedUnitView Unit = Scoped[VisibleIndex];
         Unit.Handle = Binding->Handle;
         Unit.ObservationEpoch = Binding->Epoch;
         Unit.StateRevision = Binding->StateRevision;
@@ -1278,6 +1475,7 @@ bool FLDObserverLedger::SampleProjectiles(const TArray<const FLDObservedProjecti
         View.WarningRemainingMs = Fact->WarningRemainingMs;
         View.Elements = Fact->Elements;
         View.FlightVisual = Fact->FlightVisual;
+        View.bRecipe = Fact->bRecipe;
         View.Cue = Fact->Cue;
         View.CueAgePlusOneMs = Fact->Cue != 0 ? Fact->CueAgePlusOneMs : 0;
         View.CueFromCm = Fact->Cue == 0 ? FVector::ZeroVector
@@ -1521,6 +1719,8 @@ void FLDObserverLedger::RecentTerminations(TArray<FLDObservedUnitTermination>& O
 }
 namespace
 {
+ELDObservedResolve VisionRefuse(FString* Diagnostic, ELDObservedResolve Result, const FString& Detail)
+{ if (Diagnostic) { *Diagnostic = Detail; } return Result; }
 bool ObserverHasLiveBinding(const FLDObserverLedger& Ledger, const FLDContenderLifeRead& Life)
 {
     return Life.Phase == ELDLifePhase::Alive && Ledger.Phase() == ELDLifePhase::Alive && Ledger.ObserverLife() == Life.Life;
@@ -1612,6 +1812,11 @@ void ALDVisionDirector::EndMatch()
         if (auto* Relay = Observer.Relay.Get(); Relay && bWorldAlive) { Relay->Destroy(); }
     }
     Observers.Reset();
+    for (FBenchViewer& Viewer : BenchViewers)
+    {
+        if (auto* Relay = Viewer.Relay.Get(); Relay && bWorldAlive) { Relay->Destroy(); }
+    }
+    BenchViewers.Reset();
     Content.Reset();
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDVision_SightRelease);
@@ -1781,6 +1986,7 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             && NowMs - Facts.EventCueAtMs < LDObservation::RecentHitWindowMs;
         Unit.EventCue = bEvent ? Facts.EventCue : 0;
         Unit.EventCueAgePlusOneMs = bEvent ? uint16(NowMs - Facts.EventCueAtMs + 1) : 0;
+        Target.EventSourceEntity = bEvent ? Facts.EventSourceEntity : FGuid();
         Unit.RecentCleanseAgePlusOneMs = Facts.LastCleanseAtMs >= 0 ? uint16(NowMs - Facts.LastCleanseAtMs + 1) : 0;
         Target.CleanseAtMs = Facts.LastCleanseAtMs;
         Unit.ActionCueAgeMs = Facts.ActionCue == ELDObservedActionCue::None ? 0 : uint16(FMath::Min<int64>(NowMs - Facts.ActionCueAtMs, MAX_uint16));
@@ -1842,6 +2048,7 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             Unit.CreatureId = CreatureId;
             Unit.CampAffix = Facts.CampAffix;
             Unit.bPeddler = Facts.bPeddler;
+    Unit.bRestDummy = Facts.bRestDummy;
             // Cosmetic only: a byte of the member's identity hash, never the identity itself.
             Unit.LookVariant = uint8(1 + GetTypeHash(Ref.Victim.EntityId) % 255);
             Unit.CampCards = Facts.CampCards;
@@ -1927,7 +2134,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     }
     TArray<FGuid> Removed;
     TArray<FLDObservedUnitView> Units;
-    if (!LD_TRACED(LDVisionObserverLedger, Observer.Ledger.Sample(Visible, Removed, Units, Error))) { return false; }
+    if (!LD_TRACED(LDVisionObserverLedger, Observer.Ledger.Sample(Visible, Removed, Units, Error, Observer.ContenderId))) { return false; }
     // #198 R15: a skill effect has its source's body permissions: hidden across isolation groups; a flight that left sight
     // or ended is concealed with the units.
     FGuid ObserverGroup;
@@ -2235,6 +2442,126 @@ bool ALDVisionDirector::PublishAuthority(const FLDMatchContext& InMatch, FString
     {
         if (!SampleObserver(Observer, Targets, Flights, Grounds, bPublish, Error)) { return false; }
     }
+    // P4-B: the bench mirrors what its followed observers just published, nothing sampled for itself.
+    if (bPublish && !PublishBench(Targets, Error)) { return false; }
+    Error.Reset();
+    return true;
+}
+
+bool ALDVisionDirector::PublishBench(const TArray<FLDObservedTarget>& Targets, FString& Error)
+{
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionPublishBench);
+    auto* Core = AuthorityMode();
+    if (!Core) { Error = TEXT("The bench follows the core's room."); return false; }
+    TArray<ALDPlayerController*> Waiting;
+    Core->ReadBenchViewers(Waiting);
+    for (int32 Index = BenchViewers.Num() - 1; Index >= 0; --Index)
+    {
+        ALDPlayerController* Viewer = BenchViewers[Index].Controller.Get();
+        if (Viewer && Waiting.Contains(Viewer)) { continue; }
+        if (auto* Relay = BenchViewers[Index].Relay.Get()) { Relay->Destroy(); }
+        BenchViewers.RemoveAt(Index);
+    }
+    for (ALDPlayerController* Viewer : Waiting)
+    {
+        if (BenchViewers.ContainsByPredicate([Viewer](const FBenchViewer& Existing) { return Existing.Controller.Get() == Viewer; })) { continue; }
+        // A bench spectator is always a remote friend: only a real connection presents a frame.
+        if (!Viewer->GetNetConnection() && !Viewer->GetLocalPlayer()) { continue; }
+        FActorSpawnParameters Params;
+        Params.Owner = Viewer;
+        FBenchViewer& Added = BenchViewers.AddDefaulted_GetRef();
+        Added.Controller = Viewer;
+        Added.Relay = GetWorld()->SpawnActor<ALDWorldViewRelay>(ALDWorldViewRelay::StaticClass(), FTransform::Identity, Params);
+        if (!Added.Relay.IsValid())
+        {
+            Error = TEXT("The bench spectator's owner-only relay could not be created.");
+            return false;
+        }
+    }
+    const int64 NowMs = Core->GetAuthorityNowMs();
+    const FGuid Desired = Core->ReadBenchFocus();
+    for (FBenchViewer& Viewer : BenchViewers)
+    {
+        ALDPlayerController* Controller = Viewer.Controller.Get();
+        ALDWorldViewRelay* Relay = Viewer.Relay.Get();
+        if (!Controller || !Relay) { continue; }
+        const FObserver* Current = Viewer.Focus.IsValid()
+            ? Observers.FindByPredicate([&Viewer](const FObserver& Each) { return Each.ContenderId == Viewer.Focus; }) : nullptr;
+        if (LDMatchLifecycle::BenchFocusSwitch(Viewer.Focus.IsValid(), Current != nullptr, Desired == Viewer.Focus, Desired.IsValid(),
+            NowMs, Viewer.SwitchedAtMs))
+        {
+            Viewer.Focus = Desired;
+            Viewer.SwitchedAtMs = NowMs;
+            Viewer.FocusGeneration = 0;
+            Viewer.bSelfShown = false;
+            Controller->BenchFocus = Desired;
+            Controller->ForceNetUpdate();
+            Current = Observers.FindByPredicate([&Viewer](const FObserver& Each) { return Each.ContenderId == Viewer.Focus; });
+            UE_LOG(LogLDNet, Display, TEXT("LD_BENCH_FOCUS focus=%s at_ms=%lld"), *LDLog::Id(Desired), NowMs);
+        }
+        if (!Current || !Current->bHasLatest) { continue; }
+        const FLDWorldView& Followed = Current->Latest;
+        // A new focus or a new life of the focus is a new bench interval: the client clears and starts over.
+        if (Viewer.FocusGeneration != Followed.Generation || Viewer.Generation == 0)
+        {
+            if (Viewer.Generation == MAX_uint32) { Error = TEXT("Bench observation generation exhausted."); return false; }
+            ++Viewer.Generation;
+            Viewer.FocusGeneration = Followed.Generation;
+            Viewer.Revision = 0;
+            Viewer.bSelfShown = false;
+        }
+        // The followed body as anyone who sees it sees it, under a handle of this bench interval.
+        const FLDObservedTarget* Self = Followed.Footprint.SourceStatus == ELDObservationSource::ActiveBody
+            ? Targets.FindByPredicate([&Viewer, &Followed](const FLDObservedTarget& Each)
+                { return Each.Body.Victim.EntityId == Viewer.Focus && Each.Body.Victim.Life == Followed.ObserverLife; })
+            : nullptr;
+        FLDObservedUnitView Shown;
+        if (Self)
+        {
+            Shown = Self->Presented;
+            Shown.EventCue = 0;
+            Shown.EventCueAgePlusOneMs = 0;
+            if (!Viewer.SelfHandle.IsValid() || Viewer.SelfLife != Self->Body.Victim.Life || !Viewer.bSelfShown)
+            {
+                if (Viewer.SelfEpoch == MAX_uint32) { Error = TEXT("Bench observation epoch exhausted."); return false; }
+                Viewer.SelfHandle = FGuid::NewGuid();
+                Viewer.SelfLife = Self->Body.Victim.Life;
+                ++Viewer.SelfEpoch;
+                Viewer.SelfRevision = 1;
+                Viewer.SelfShown = Shown;
+                Viewer.bSelfShown = true;
+            }
+            else if (!SameObservedPresentation(Viewer.SelfShown, Shown))
+            {
+                if (Viewer.SelfRevision == MAX_uint32) { Error = TEXT("Bench observed state revision exhausted."); return false; }
+                ++Viewer.SelfRevision;
+                Viewer.SelfShown = Shown;
+            }
+            Shown.Handle = Viewer.SelfHandle;
+            Shown.ObservationEpoch = Viewer.SelfEpoch;
+            Shown.StateRevision = Viewer.SelfRevision;
+            if (Shown.RecentHitId.IsValid())
+            {
+                Shown.RecentHitId = LDObservation::ScopedHitId(Shown.Handle, Shown.RecentHitId);
+                if (!Shown.RecentHitId.IsValid()) { Error = TEXT("Could not scope a bench hit identity."); return false; }
+            }
+        }
+        // A followed rune sight is the focus's own power: the bench still sees only around the focus, never the whole map.
+        const bool bRuneSight = (Followed.OwnRuneFlags & LDObservation::RuneSightFlag) != 0;
+        const double Limit = bRuneSight ? Sight.Radius() : 0.;
+        if (Viewer.Revision == MAX_uint32) { Error = TEXT("Bench observation revision exhausted."); return false; }
+        FLDWorldView View;
+        if (!LDObservation::BenchView(Followed, Self ? &Shown : nullptr, Viewer.Generation, ++Viewer.Revision, Limit, View, Error))
+        { return false; }
+        // A followed opponent AI has no relay, so its sampled coverage is the codec's empty raster: the bench then draws the
+        // plain sight disk around the focus instead (display only; units, flights and orbs stay exactly the focus's).
+        if ((bRuneSight || !Current->Relay.IsValid()) && View.Footprint.SourceStatus == ELDObservationSource::ActiveBody)
+        {
+            View.Footprint.CurrentBits.Init(0, LDObservation::CoverageBytes);
+            Sight.AddDisk(View.Footprint.SourceFeetCm, Sight.Radius(), View.Footprint.CurrentBits);
+        }
+        Relay->ClientFullView(View);
+    }
     Error.Reset();
     return true;
 }
@@ -2298,33 +2625,39 @@ bool ALDVisionDirector::RecordObservedDeath(const FLDGameplayWritePermit& Permit
     return true;
 }
 
+ELDObservedResolve ALDVisionDirector::BindObserved(const ALDPlayerController& RegisteredCaller, const FGuid& Handle, uint32 ObservationEpoch,
+    const FObserver*& Observer, ALDGameMode*& Core, FVector& Foot, FLDCombatBodyRef& Target, ALDCharacter*& TargetBody, FString* Diagnostic) const
+{
+    Observer = FindObserver(RegisteredCaller);
+    Core = AuthorityMode();
+    if (!bActive || !Core || !Observer) { return VisionRefuse(Diagnostic, ELDObservedResolve::ObserverUnavailable, TEXT("The caller is not a registered observer.")); }
+    FLDContenderLifeRead Life;
+    FString Error;
+    if (!ReadObserver(*Observer, Life, Foot, Error)) { return VisionRefuse(Diagnostic, ELDObservedResolve::AuthorityFault, Error); }
+    if (!ObserverHasLiveBinding(Observer->Ledger, Life))
+    { return VisionRefuse(Diagnostic, ELDObservedResolve::ObserverUnavailable, TEXT("The observer has no living body bound to its current observation generation.")); }
+    if (!Observer->Ledger.FindBinding(Handle, ObservationEpoch, Target))
+    { return VisionRefuse(Diagnostic, ELDObservedResolve::TargetUnavailable, TEXT("No current observation interval matches this handle and epoch.")); }
+    TargetBody = nullptr;
+    if (Core->ResolveBody(ActiveMatch, Target, TargetBody) != ELDCommitReject::None || !TargetBody)
+    { return VisionRefuse(Diagnostic, ELDObservedResolve::TargetUnavailable, TEXT("The observed life has no current registered body.")); }
+    return ELDObservedResolve::Resolved;
+}
+
 ELDObservedResolve ALDVisionDirector::ResolveObservedUnit(const ALDPlayerController& RegisteredCaller, const FGuid& Handle,
     uint32 ObservationEpoch, ELDObservationPurpose Purpose, FLDAuthorityTargetSample& Out, FString* Diagnostic) const
 {
     // Purpose never widens authorization: every purpose requires current sight; range rules stay with their owners.
-    auto Refuse = [Diagnostic](ELDObservedResolve Result, const FString& Detail)
-    {
-        if (Diagnostic) { *Diagnostic = Detail; }
-        return Result;
-    };
-    const FObserver* Observer = FindObserver(RegisteredCaller);
-    auto* Core = AuthorityMode();
-    if (!bActive || !Core || !Observer) { return Refuse(ELDObservedResolve::ObserverUnavailable, TEXT("The caller is not a registered observer.")); }
-    FLDContenderLifeRead Life;
+    const FObserver* Observer = nullptr;
+    ALDGameMode* Core = nullptr;
     FVector Foot;
-    FString Error;
-    if (!ReadObserver(*Observer, Life, Foot, Error)) { return Refuse(ELDObservedResolve::AuthorityFault, Error); }
-    if (!ObserverHasLiveBinding(Observer->Ledger, Life))
-    { return Refuse(ELDObservedResolve::ObserverUnavailable, TEXT("The observer has no living body bound to its current observation generation.")); }
     FLDCombatBodyRef Target;
-    if (!Observer->Ledger.FindBinding(Handle, ObservationEpoch, Target))
-    { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("No current observation interval matches this handle and epoch.")); }
     ALDCharacter* TargetBody = nullptr;
-    if (Core->ResolveBody(ActiveMatch, Target, TargetBody) != ELDCommitReject::None || !TargetBody)
-    { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("The observed life has no current registered body.")); }
+    if (const ELDObservedResolve Bound = BindObserved(RegisteredCaller, Handle, ObservationEpoch, Observer, Core, Foot, Target, TargetBody, Diagnostic);
+        Bound != ELDObservedResolve::Resolved) { return Bound; }
     const FVector TargetFoot = FootOf(*TargetBody);
     if (Core->Combat && Core->Combat->IsHiddenFrom(Observer->ContenderId, Target))
-    { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("The target is hidden from this observer.")); }
+    { return VisionRefuse(Diagnostic, ELDObservedResolve::TargetUnavailable, TEXT("The target is hidden from this observer.")); }
     ELDSightResult Sighted = CurrentObservation(Foot, *TargetBody);
     if ((Sighted == ELDSightResult::Blocked || Sighted == ELDSightResult::OutOfRange)
         && Core->Combat && Core->Combat->HasRuneSight(Observer->ContenderId))
@@ -2333,9 +2666,9 @@ ELDObservedResolve ALDVisionDirector::ResolveObservedUnit(const ALDPlayerControl
     }
     const ELDObservedResolve Outcome = LDObservation::ResolveFromSight(Sighted);
     if (Outcome == ELDObservedResolve::AuthorityFault)
-    { return Refuse(Outcome, FString::Printf(TEXT("Observation sight failed at this authority moment (%u)."), uint32(Sighted))); }
+    { return VisionRefuse(Diagnostic, Outcome, FString::Printf(TEXT("Observation sight failed at this authority moment (%u)."), uint32(Sighted))); }
     if (Outcome != ELDObservedResolve::Resolved && !InSightGrace(*Observer, Target, Foot, TargetFoot))
-    { return Refuse(Outcome, TEXT("The target is not visible at this authority moment.")); }
+    { return VisionRefuse(Diagnostic, Outcome, TEXT("The target is not visible at this authority moment.")); }
     Out.Target = Target;
     Out.FootCm = TargetFoot;
     Out.World = Sight.Revision();
@@ -2347,36 +2680,24 @@ ELDObservedResolve ALDVisionDirector::ResolveObservedUnit(const ALDPlayerControl
 ELDObservedResolve ALDVisionDirector::ResolvePresentedUnit(const ALDPlayerController& RegisteredCaller, const FGuid& Handle,
     uint32 ObservationEpoch, FLDAuthorityTargetSample& Out, FString* Diagnostic) const
 {
-    const auto Refuse = [Diagnostic](ELDObservedResolve Result, const FString& Detail)
-    {
-        if (Diagnostic) { *Diagnostic = Detail; }
-        return Result;
-    };
-    const FObserver* Observer = FindObserver(RegisteredCaller);
-    ALDGameMode* Core = AuthorityMode();
-    if (!bActive || !Core || !Observer) { return Refuse(ELDObservedResolve::ObserverUnavailable, TEXT("The caller is not a registered observer.")); }
-    FLDContenderLifeRead Life;
+    const FObserver* Observer = nullptr;
+    ALDGameMode* Core = nullptr;
     FVector Foot;
-    FString Error;
-    if (!ReadObserver(*Observer, Life, Foot, Error)) { return Refuse(ELDObservedResolve::AuthorityFault, Error); }
-    if (!ObserverHasLiveBinding(Observer->Ledger, Life))
-    { return Refuse(ELDObservedResolve::ObserverUnavailable, TEXT("The observer has no living body bound to its current observation generation.")); }
     FLDCombatBodyRef Target;
-    if (!Observer->Ledger.FindBinding(Handle, ObservationEpoch, Target))
-    { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("No current observation interval matches this handle and epoch.")); }
     ALDCharacter* TargetBody = nullptr;
-    if (Core->ResolveBody(ActiveMatch, Target, TargetBody) != ELDCommitReject::None || !TargetBody)
-    { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("The observed life has no current registered body.")); }
+    FString Error;
+    if (const ELDObservedResolve Bound = BindObserved(RegisteredCaller, Handle, ObservationEpoch, Observer, Core, Foot, Target, TargetBody, Diagnostic);
+        Bound != ELDObservedResolve::Resolved) { return Bound; }
     const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     if (!Registry || !Sight.IsValid() || Registry->Revision() != Sight.Revision())
-    { return Refuse(ELDObservedResolve::AuthorityFault, TEXT("The registered world changed under observation.")); }
+    { return VisionRefuse(Diagnostic, ELDObservedResolve::AuthorityFault, TEXT("The registered world changed under observation.")); }
     const FVector TargetFoot = FootOf(*TargetBody);
     const ELDObservedResolve Outcome = Core->Combat && Core->Combat->HasRuneSight(Observer->ContenderId)
         && !Core->Combat->IsHiddenFrom(Observer->ContenderId, Target)
         ? ELDObservedResolve::Resolved
         : PresentationSight(Core->Combat.Get(), Observer->ContenderId, Foot, Target, TargetFoot, Sight, Error);
     if (Outcome != ELDObservedResolve::Resolved)
-    { return Refuse(Outcome, Outcome == ELDObservedResolve::AuthorityFault ? Error : TEXT("The target is not currently presentable.")); }
+    { return VisionRefuse(Diagnostic, Outcome, Outcome == ELDObservedResolve::AuthorityFault ? Error : TEXT("The target is not currently presentable.")); }
     Out.Target = Target;
     Out.FootCm = TargetFoot;
     Out.World = Sight.Revision();

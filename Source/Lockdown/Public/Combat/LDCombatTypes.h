@@ -54,6 +54,12 @@ struct FLDDamageLine
     // from, and a burn tick. The death recap names these instead of a bare 'other source'.
     UPROPERTY() uint8 Ground = 0;
     UPROPERTY() bool bBurn = false;
+    // P1-E 诚实血盾账本, the owner's death recap only (LDDamageRecap::Summarize): the health these hits really took (overkill
+    // past zero excluded) and what they drained from the shield pool, in pool points. -1 everywhere else (match totals,
+    // build stats, result seats): not known there, and never derived from DamageP2.
+    UPROPERTY() int64 HealthLostP2 = -1;
+    UPROPERTY() int64 ShieldBrokenP2 = -1;
+    bool HasLedger() const { return HealthLostP2 >= 0 && ShieldBrokenP2 >= 0; }
     bool SameAttacker(const FLDDamageLine& Other) const { return Contender == Other.Contender && MonsterId == Other.MonsterId; }
     bool SameKey(const FLDDamageLine& Other) const
     {
@@ -62,6 +68,17 @@ struct FLDDamageLine
     }
 };
 
+// B4 死因透视: one contender attacker of a death recap and the crafted skill it hurt the dead life with most in the window
+// (Source), with the build cards installed on it at the death (one per copy) and the recipe they completed (none without one).
+USTRUCT()
+struct FLDRecapBuild
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid Attacker;
+    UPROPERTY() FLDCombatSourceRef Source;
+    UPROPERTY() TArray<FName> Cards;
+    UPROPERTY() FName Recipe;
+};
 // One point of a death recap's timeline (ST-03): hits of one attacker and source landing within LDDamageRecap's merge
 // window, placed at the latest of them, BeforeMs before the fatal hit. HealthP2 + ShieldP2 is the committed damage
 // (FLDDamageLine::DamageP2, overkill included), ShieldP2 the part the shield absorbed. HealthAfterP2/ShieldAfterP2 are the
@@ -207,6 +224,9 @@ struct FLDCombatActionReceipt
     UPROPERTY() int64 MissCooldownMs=INDEX_NONE;
     UPROPERTY() bool bProtectionRemoved=false;
     UPROPERTY() uint64 LifeRevision=0;
+    // P1-B 预输入上膛: a Queued receipt sent the moment the press (a Direct request or a cast order's Direct request) joined the
+    // pre-input queue (ALDCombatDirector::BufferPreInputIntent); its slot shows it chambered until it fires or is refused.
+    UPROPERTY() bool bBuffered=false;
 };
 
 // ---------------------------------------------------------------- aggressive intent and respawn protection
@@ -281,6 +301,9 @@ struct FLDCommittedDeath
     // Contender victims with an eligible killer only: the other contenders still in the match whose latest assist
     // contribution fell within REWARD.AssistWindowSec before the fatal hit, sorted. Frozen with the fact.
     TArray<FGuid> Assisters;
+    // Phase 2D: the assisters whose latest contribution fell within REWARD.BountyAssistWindowSec (a trending victim's bounty
+    // assist share), sorted; a subset of Assisters.
+    TArray<FGuid> BountyAssisters;
     // Contender victims only: the damage this life took within RecapWindowMs (REWARD.AssistWindowSec, the assist window)
     // before the fatal hit (LDDamageRecap::Summarize); the camp member definition of a fatal camp hit names that killer.
     TArray<FLDDamageLine> Recap;
@@ -293,6 +316,10 @@ struct FLDCommittedDeath
     // at the fatal hit (one per copy), the composition the public cast look never shows.
     FLDCombatSourceRef FatalSource;
     TArray<FName> FatalCards;
+    // The headline recipe those cards completed on that skill at the fatal hit (LDSkillCraft::SkillRecipe); none without one.
+    FName FatalRecipe;
+    // B4: every contender attacker's main crafted skill of the recap window and its composition (LDDamageRecap::MaxBuilds).
+    TArray<FLDRecapBuild> RecapBuilds;
     FName KillerMonsterId;
     ELDDeathCause Cause=ELDDeathCause::Damage;
     double OccurredAtSeconds=0;           // raw authority time of the fatal hit
@@ -474,6 +501,18 @@ struct FLDCombatEntryView
     // the tape's length, 0 when it lays none. Its HUD preview and drag (ALDPlayerController::LineAimLengthCm).
     UPROPERTY() int32 WallLengthCm=0;
     UPROPERTY() int32 TapeLengthCm=0;
+    // P1-B 地面投掷超射程规则: a ground skill whose release places a standing creation the player sets on a spot (a wall, a
+    // mine, a tape, a stake: LDSkillCraft::PrecisePlacement of its composed effects). Under the Smart overreach rule it walks
+    // into range and lands on the clicked point; every other ground skill casts at once on its range's rim.
+    UPROPERTY() bool bPrecisePlacement=false;
+    // P1-C 单一权威几何: the radii (cm) this release would hit with now, as the authority lays them (ALDCombatDirector::
+    // ReleaseGeometryOf: the cards and reshapes, 大块头有威慑 on a self area, 越杀越大 on every radius). AreaRadiusCm: a self
+    // skill's area round the feet, any other skill's ground impact (a flight's landing impact), else its self area;
+    // ZoneRadiusCm: the widest zone it leaves; ProjectileRadiusCm: a directional flight's half width. 0 where it has none.
+    // The aim preview reads only these (LDHUD::AimRadiiOf).
+    UPROPERTY() float AreaRadiusCm=0.f;
+    UPROPERTY() float ZoneRadiusCm=0.f;
+    UPROPERTY() float ProjectileRadiusCm=0.f;
     UPROPERTY() int64 MomentumCostP2=0;
     // A learned Q/W/E as it would release now: the product of its card damage factors (K09/K12/K16/K17/K18 and an armed
     // K05; 10000 = none) and the cooldown its next release would issue after haste and cards (0 when unknown).
@@ -487,14 +526,14 @@ struct FLDCombatEntryView
     UPROPERTY() int64 CooldownMs=0;                  // duration last issued on this track, for the UI ratio
     // 分期: the part of CooldownMs the last release added for its momentum shortfall (0 = none).
     UPROPERTY() int64 InstallmentMs=0;
-    // Skill charges (LDCombatSourceRules::SkillCharges); the ready ones follow from ReadyAtMs and CooldownMs at any instant
+    // Skill charges (LDCombatSourceRules::SkillCharges, and D05's dash charges on D or a dashing skill); the ready ones follow from ReadyAtMs and CooldownMs at any instant
     // (LDCombatSourceRules::ChargesReady).
     UPROPERTY() uint8 Charges=1;
     // blink_back: until this authority time the cooling key dashes back to the release's creation (free); 0 = no window.
     UPROPERTY() int64 BlinkUntilMs=0;
-    // D05 on the innate dash: the free later segments still open and until when (0 = none); D is ready for them meanwhile.
-    UPROPERTY() uint8 SplitLeft=0;
-    UPROPERTY() int64 SplitUntilMs=0;
+    // 脑子转得快 (Phase 2E): until this authority time this learned skill's next release takes the quick-wit momentum cut
+    // (another skill's hit armed it); 0 = none. The action bar's cyan arcs.
+    UPROPERTY() int64 QuickWitUntilMs=0;
     UPROPERTY() ELDCombatReject Unavailable=ELDCombatReject::None; // current blocking reason, display only
 };
 
@@ -585,6 +624,9 @@ struct FLDCombatCueFacts
     UPROPERTY() int64 LastDealtAtMs=0;               // 0 = nothing landed in this life
     UPROPERTY() uint8 LastDealtLook=0;               // ELDObservedHitLook
     UPROPERTY() uint8 LastDealtFlags=0;              // LDObservation::EHitFlags
+    // The receipt's blow came from a supersonic skill flight (LDSkillCraft::EFlightTier): it holds and kicks like a critical
+    // hit (LDHitFeel::ConfirmOf).
+    UPROPERTY() bool bLastDealtSupersonic=false;
     // Owner-only receipts of damage over time (burn ticks, periodic pulses), which never stamp the receipt above. Each is a
     // ring of LDCombatCues::PeriodicSlots rows written at Serial % slots (Serial counts every row of this life), so a
     // replication carries only the rows that changed.
@@ -678,6 +720,10 @@ struct FLDCombatOwnerView
     UPROPERTY() uint32 LeashHeldCount=0;
     UPROPERTY() uint32 KnockedCount=0;
     UPROPERTY() uint32 KnockedOffCount=0;
+    // Phase 2F: 画地为牢 held a carrier's read for this contender; 重装接盘 cut a push on him; a 加速带 pad sped him.
+    UPROPERTY() uint32 ZoneChannelHoldCount=0;
+    UPROPERTY() uint32 HeavyCarryCount=0;
+    UPROPERTY() uint32 BoostCount=0;
     // Current effective HP regeneration in points/second; owner-only display, not writable resource state.
     UPROPERTY() double HPRegenPerSec=0;
     // The combo step of the last released basic (0 = none) and its AttackStart; a start after COMBO.ResetSec is step 1.
@@ -705,6 +751,10 @@ struct FLDCombatOwnerView
     UPROPERTY() ELDCombatPhase ActionPhase=ELDCombatPhase::Finished; // Accepted while a windup is pending
     UPROPERTY() uint64 ActionToken=0;
     UPROPERTY() int64 ActionReleaseAtMs=0;
+    // 连珠炮 (Review1-A): the direct request whose barrage is still firing and its last shot's authority time (0 = none): the
+    // owner client syncs its aim for it meanwhile (ALDPlayerController::ServerBarrageAim, throttled).
+    UPROPERTY() uint64 BarrageSequence=0;
+    UPROPERTY() int64 BarrageUntilMs=0;
     // Voluntary movement is blocked (Root or Stun); the client movement prediction reads it.
     UPROPERTY() bool bRooted=false;
     UPROPERTY() float MoveSpeedCmPerSec=0;

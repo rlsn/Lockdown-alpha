@@ -65,6 +65,19 @@ void ALDPlayerController::VoteRematch(bool bVote)
     SendDemoSessionCommand(ELDSessionCommand::VoteRematch, bVote, 0, Public->MatchResult.ResultId);
 }
 
+void ALDPlayerController::ExtendRematch()
+{
+    const auto* Public = GetWorld()->GetGameState<ALDGameState>();
+    if (!Public || !Public->MatchResult.ResultId.IsValid() || Public->MatchResult.Generation != Public->DemoLobby.Generation
+        || Public->DemoLobby.Phase != ELDMatchPhase::Results || Public->DemoLobby.RematchReturnAt <= 0.)
+    {
+        IntentFeedback = TEXT("现在没有自动回房倒数，不用等。");
+        ++IntentFeedbackSerial;
+        return;
+    }
+    SendDemoSessionCommand(ELDSessionCommand::ExtendRematch, false, 0, Public->MatchResult.ResultId);
+}
+
 const FLDResultView* ALDPlayerController::ActiveWinnerMoment() const
 {
     const auto* Public = GetWorld() ? GetWorld()->GetGameState<ALDGameState>() : nullptr;

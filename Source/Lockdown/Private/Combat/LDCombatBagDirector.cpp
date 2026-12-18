@@ -2,6 +2,7 @@
 #include "LDPropHits.h"
 #include "Combat/LDCombatBagBlocker.h"
 #include "Combat/LDCombatElements.h"
+#include "Combat/LDSkillCraft.h"
 #include "Core/LDLog.h"
 #include "Character/LDCharacter.h"
 #include "Components/CapsuleComponent.h"
@@ -41,27 +42,46 @@ bool ALDCombatDirector::BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Sourc
     return bBag == bSource && (!bBag || BagGroup == SourceGroup);
 }
 
+ALDCombatDirector::FGrownBag ALDCombatDirector::GrownBagOf(const FLDDemoEffectDefinition& Bag, double GrowScale,
+    const FLDDemoRational& WallCap)
+{
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
+    const double Grow = FMath::IsFinite(GrowScale) && GrowScale > 0. ? GrowScale : 1.;
+    FGrownBag Out;
+    Out.BodyCm = Cm(Bag.DistanceCm) * Grow;
+    Out.BlastCm = Cm(Bag.RadiusCm) * Grow;
+    double RunCm = Cm(Bag.ExtraDistanceCm) * Grow;
+    const double CapCm = Cm(WallCap);
+    if (RunCm > 0. && CapCm > 0. && RunCm + 2. * Out.BodyCm > CapCm)
+    {
+        const double HeldCm = CapCm - 2. * Out.BodyCm;
+        RunCm = HeldCm > 0. ? HeldCm : 1.;
+    }
+    Out.HalfLengthCm = RunCm * .5;
+    return Out;
+}
+
 bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
-    const FVector& Centre, int64 NowMs, FString& Error, bool bStake, const FVector& Along)
+    const FVector& Centre, int64 NowMs, FString& Error, bool bStake, const FVector& Along, double GrowScale, const FLDDemoRational& WallCap)
 {
     UWorld* World = GetWorld();
     if (!World) { Error = TEXT("A bag needs the authority world."); return false; }
-    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
     FLDCombatBag Bag;
     Bag.Payload = Payload;
     Bag.ObservedKey = FGuid::NewGuid();
     Bag.CentreCm = Centre;
-    Bag.BodyRadiusCm = Cm(Effect.DistanceCm);
-    Bag.BlastRadiusCm = Cm(Effect.RadiusCm);
-    Bag.HalfLengthCm = Cm(Effect.ExtraDistanceCm) * .5;
+    const FGrownBag Grown = GrownBagOf(Effect, GrowScale, WallCap);
+    Bag.BodyRadiusCm = Grown.BodyCm;
+    Bag.BlastRadiusCm = Grown.BlastCm;
+    Bag.HalfLengthCm = Grown.HalfLengthCm;
     Bag.Along = FVector(Along.X, Along.Y, 0.).GetSafeNormal();
     if (Bag.Along.IsNearlyZero()) { Bag.Along = FVector(1, 0, 0); }
     Bag.CreatedSerial = ++NextAreaSerial;
     Bag.bStake = bStake;
-    // Life: base + per level above the first, at the caster's level now; a dynamite bag (B) keeps RatioBp of it.
+    // Life: base + per level above the first + a share of the caster's max HP (筑墙), at the caster's level now; a dynamite
+    // bag (B) keeps RatioBp of it (LDSkillCraft::BagLifeP2).
     const int64 Level = FMath::Max(GrowthLevelOf(Body), 1);
-    int64 HpP2 = Effect.BaseP2 + Effect.LimitP2 * (Level - 1);
-    if (Effect.RatioBp > 0) { HpP2 = HpP2 / 10000 * Effect.RatioBp + HpP2 % 10000 * Effect.RatioBp / 10000; }
+    int64 HpP2 = LDSkillCraft::BagLifeP2(Effect, Level, Body.Resources.MaxHpP2);
     {
         TArray<FLDPassiveEffectRef> Rogue;
         if (!CollectPassiveEffects(Body.AttributeProjection, ELDDemoEffectOp::RogueWorks, Rogue, Error)) { return false; }
@@ -109,6 +129,7 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG t=%lld owner=%s via=%s centre=%s hp=%lld blast=%.0f until=%lld length=%.0f along=%s bouncy=%d"), NowMs,
         *LDLog::Id(Body.Victim.EntityId), *LDLog::Source(Payload.Source), *Centre.ToCompactString(), Bag.HpP2, Bag.BlastRadiusCm,
         Bag.ExpiresAtMs, Bag.HalfLengthCm * 2., *Bag.Along.ToCompactString(), Bag.bBouncy ? 1 : 0);
+    NoteBlinkAnchor(Bag.Payload.SourceEntity, Bag.Payload.EffectId, NowMs);
     Bags.Add(MoveTemp(Bag));
     return true;
 }
@@ -270,42 +291,6 @@ bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, 
     if (!TouchOwnTraps(Centre, RadiusCm, Payload, NowMs, Error, HalfLine)) { return false; }
     // demolish: the area also ends the enemy traps and zones it reaches.
     if (Payload.DemolishBp > 0) { DemolishInCircle(Centre, RadiusCm, Payload, NowMs, InOutUnvisitedGroundCount, HalfLine); }
-    return true;
-}
-
-bool ALDCombatDirector::HitBagsInCone(const FVector& Origin, const FVector& Direction, double RangeCm, double AngleDegrees,
-    const FLDCombatHit& Payload, int64 NowMs, FString& Error)
-{
-    const double CosHalf = FMath::Cos(FMath::DegreesToRadians(AngleDegrees * .5));
-    const FVector Facing = Direction.GetSafeNormal2D();
-    for (FLDCombatBag& Bag : Bags)
-    {
-        const bool bEnemy = BagIsEnemyOf(Bag, Payload.SourceEntity);
-        const bool bOwn = IsOwnCreationHit(Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId);
-        if (!bEnemy && !bOwn) { continue; }
-        // The cone reaches the bag where any point of its body line (sampled along a wall) lies in range and angle.
-        const auto Inside = [&](const FVector& Point)
-        {
-            const FVector Offset(Point.X - Origin.X, Point.Y - Origin.Y, 0);
-            return Offset.Size() <= RangeCm + Bag.BodyRadiusCm
-                && (Offset.IsNearlyZero() || FVector::DotProduct(Facing, Offset.GetSafeNormal()) >= CosHalf);
-        };
-        FVector Near = BagNearest(Bag, Origin);
-        bool bReached = Inside(Near);
-        const int32 Samples = Bag.HalfLengthCm > 0 ? FMath::CeilToInt32(Bag.HalfLengthCm * 2. / 40.) : 0;
-        for (int32 Sample = 0; !bReached && Sample <= Samples; ++Sample)
-        {
-            const FVector Point = Bag.CentreCm + Bag.Along * (-Bag.HalfLengthCm + Bag.HalfLengthCm * 2. * Sample / FMath::Max(Samples, 1));
-            if (Inside(Point)) { Near = Point; bReached = true; }
-        }
-        if (!bReached) { continue; }
-        bool bSees = false;
-        if (!AreaSees(Origin, Near, bSees, Error)) { return false; }
-        if (!bSees) { continue; }
-        if (bEnemy) { DamageBag(Bag, Payload, NowMs); continue; }
-        if (!OwnBagRiders(Bag, Payload, NowMs, Error)) { return false; }
-        TouchOwnBag(Bag, Payload, Origin, NowMs);
-    }
     return true;
 }
 

@@ -43,10 +43,10 @@ public:
     static constexpr int32 CountdownTicks = 3;
     // A timed field segment and the final field tick on each of their last whole seconds, the first with the ending warning.
     static constexpr int32 FieldCountdownTicks = 10;
-    // While any emblem is carried, the carrier ping sounds this often, the first one this long after the pickup.
-    static constexpr int64 CarrierPingMs = 5000;
     // FB-05: a server refusal of an own slot press sounds the reject cue at most this often, so a held key cannot spam it.
-    static constexpr double RejectRepeatSeconds = 0.5;
+    // P1-B (user-approved 120 ms): short enough that every deliberate re-press is heard, played as the muffled thud
+    // (LDAudioFeel::RefusalThud).
+    static constexpr double RejectRepeatSeconds = 0.12;
 
     void Observe(const FLDAudioFrame& Frame, TArray<ELDAudioCue>& Out);
     void ObserveCombatReceipt(const FLDCombatActionReceipt& Receipt, uint32 OwnMatch, uint32 OwnLife, TArray<ELDAudioCue>& Out);
@@ -74,12 +74,11 @@ private:
     FGuid ResultId;
     uint32 ClockGeneration = 0;
     int64 ClockSeenAtMs = -1;
-    int64 CarrierPingAtMs = -1;     // the next carrier ping on the shared clock; -1 while no emblem is carried
     // The last sample's public facts (same match only).
     FLDTimelineView TimelineSeen;
     FLDAirdropView AirdropSeen;
     TArray<FLDFieldMarkerView> MarkersSeen;
-    FLDObjectiveView ObjectiveSeen;
+    TArray<FLDObjectiveView> ObjectivesSeen;
     TArray<FLDLockerView> LockersSeen;
     FGuid LeaderSeen;
     ELDBossPhase BossSeen = ELDBossPhase::None;

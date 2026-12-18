@@ -7,7 +7,10 @@
 #include "AI/LDOpponentRequests.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDSkillCraft.h"
+#include "Combat/LDCombatSourceRules.h"
+#include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatTypes.h"
+#include "Combat/LDTacticalRules.h"
 #include "Development/LDBreakoutPresets.h"
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -21,6 +24,17 @@
 #include "Region/LDMapGeometry.h"
 #include "LDTestApprovedFixture.h"
 #include "Vision/LDViewTypes.h"
+#include "World/LDFieldEscort.h"
+
+namespace
+{
+// One decision from a fresh policy state.
+FLDOpponentDecision LDOpponentPolicyTestDecide(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog)
+{
+    FLDOpponentPolicyState State;
+    return LDOpponentPolicy::Decide(Frame, Catalog, State);
+}
+}
 
 namespace LDOpponentPolicyTests
 {
@@ -213,8 +227,9 @@ bool RunCampCostBuild(FAutomationTestBase& Test)
     {
         const FLDCampCardExpectation Elite =
             LDOpponentPolicy::CampCardExpectation(Catalog->Get(), ELDDemoCampTier::Elite, High->ResistP2);
-        bGood &= Test.TestTrue(TEXT("An elite camp expects reflection, leech and a last stand"),
-            Elite.ReflectBp > 0 && Elite.LeechBp > 0 && Elite.ExtraMsPerMember > 0);
+        // Phase 2E 揍人续命 heals only a contender's third punch: a camp member's copy leeches nothing.
+        bGood &= Test.TestTrue(TEXT("An elite camp expects reflection and a last stand, and no leech"),
+            Elite.ReflectBp > 0 && Elite.LeechBp == 0 && Elite.ExtraMsPerMember > 0);
         FLDDemoContentDefinitions Whole = Catalog->Get();
         Whole.Parameters.CampThornsShareBp = 10000;
         const int64 Full = LDOpponentPolicy::CampCardExpectation(Whole, ELDDemoCampTier::Elite, High->ResistP2).ReflectBp;
@@ -742,11 +757,7 @@ bool RunPriorities(FAutomationTestBase& Test)
     using EBody = ELDOpponentBodyKind;
     FLDOpponentDecisionFrame Base;
     if (!BaseFrame(Test, C, Base)) { return false; }
-    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Frame, C, State);
-    };
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame) { return LDOpponentPolicyTestDecide(Frame, C); };
 
     auto Frame = Base;
     Frame.Public.Phase = ELDMatchPhase::Lobby;
@@ -905,6 +916,67 @@ bool RunPriorities(FAutomationTestBase& Test)
     bGood &= Expect(Test, TEXT("Without authority readiness the basic attack order continues"), Decide(Frame), EMode::Engage,
         EBody::AttackUnit);
 
+    // Lead aim: two sightings 250 ms apart show the target walking +Y at the base move speed; the flight then goes where the
+    // target will be and meets it (projectile radius plus body radius), where an aim at its foot would trail it.
+    {
+        const FLDDemoAbilityDefinition* BoltAbility = nullptr;
+        FString Error;
+        if (!Test.TestTrue(TEXT("The crafted E flight is in the catalog"), C.FindAbility(BoltRow.ToString(), BoltAbility, Error) && BoltAbility))
+        { return false; }
+        const double Speed = LDCombatSourceRules::FlightSpeedCmPerSec(BoltAbility->Target, BoltAbility->Values);
+        const double Walk = double(C.Get().Parameters.MoveSpeedCmPerSec.Base.Numerator) / double(FMath::Max<int64>(C.Get().Parameters.MoveSpeedCmPerSec.Base.Denominator, 1));
+        const double Reach = double(BoltAbility->Target.RangeCm.Numerator) / double(FMath::Max<int64>(BoltAbility->Target.RangeCm.Denominator, 1));
+        const double Tolerance = double(BoltAbility->Target.ProjectileRadiusCm.Numerator) / double(FMath::Max<int64>(BoltAbility->Target.ProjectileRadiusCm.Denominator, 1))
+            + double(C.Get().Parameters.CollisionRadiusCm.Numerator) / double(FMath::Max<int64>(C.Get().Parameters.CollisionRadiusCm.Denominator, 1));
+        // Inside the acquire radius (twice the basic reach) so the rival is engaged.
+        const double X = FMath::Min(Reach - 100., 480.);
+        Frame = Base;
+        Frame.Self.Actives = {Active(*BoltRow.ToString(), 2)};
+        Frame.Self.Sources = {Bolt};
+        FLDOpponentPolicyState Seen;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, X, 0)};
+        LDOpponentPolicy::Decide(Frame, C, Seen);
+        Frame.Public.NowMs += 250;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, X, Walk * .25)};
+        const FLDOpponentDecision Led = LDOpponentPolicy::Decide(Frame, C, Seen);
+        const FLDOpponentDecision Plain = Decide(Frame);
+        bGood &= Test.TestTrue(TEXT("The sightings show the walk"),
+            LDOpponentPolicy::SightedVelocity(Seen, Frame.Units[0]).Equals(FVector(0, Walk, 0), 1.e-3));
+        // The closest the flight (leaving after the windup) comes to the walking target's centre within its reach.
+        const auto Closest = [&](const FVector& Direction)
+        {
+            double Best = TNumericLimits<double>::Max();
+            for (double T = 0.; T <= double(BoltAbility->WindupMs) / 1000. + Reach / Speed; T += .001)
+            {
+                const double Flown = FMath::Max(0., T - double(BoltAbility->WindupMs) / 1000.) * Speed;
+                if (Flown <= 0.) { continue; }
+                Best = FMath::Min(Best, FVector::Dist2D(Direction * Flown, FVector(X, Walk * (.25 + T), 0)));
+            }
+            return Best;
+        };
+        bGood &= Test.TestTrue(TEXT("Both release the flight"), Led.Body.Kind == EBody::Activate && Plain.Body.Kind == EBody::Activate
+            && Led.Body.TargetMode == ELDDemoTargetMode::DirectionProjectile);
+        bGood &= Test.TestTrue(TEXT("The lead aims ahead of the walking target"), Led.Body.Direction.Y > Plain.Body.Direction.Y + 1.e-3);
+        bGood &= Test.TestTrue(FString::Printf(TEXT("The led flight meets the target (closest %.1f cm, tolerance %.1f cm)"),
+            Closest(Led.Body.Direction), Tolerance), Closest(Led.Body.Direction) <= Tolerance);
+        bGood &= Test.TestTrue(TEXT("and passes closer than an aim at its foot"), Closest(Led.Body.Direction) < Closest(Plain.Body.Direction));
+        Frame.Units[0].Epoch = 2;
+        bGood &= Test.TestTrue(TEXT("A new visibility interval forgets the earlier sighting"),
+            (LDOpponentPolicy::ObserveMotion(Frame, Seen), LDOpponentPolicy::SightedVelocity(Seen, Frame.Units[0]).IsNearlyZero()));
+        // At the edge of its reach a sprinting target (400 cm/s) slips an aim at its foot; the lead point still meets it.
+        const FVector Far(Reach - 40., 0, 0), Sprint(0, 400, 0);
+        const FVector Point = LDOpponentPolicy::LeadPoint(FVector::ZeroVector, Far, Sprint, BoltAbility->WindupMs, Speed);
+        const auto Meets = [&](const FVector& Direction)
+        {
+            double Best = TNumericLimits<double>::Max();
+            for (double T = double(BoltAbility->WindupMs) / 1000.; T <= double(BoltAbility->WindupMs) / 1000. + Reach / Speed; T += .001)
+            { Best = FMath::Min(Best, FVector::Dist2D(Direction * (T - double(BoltAbility->WindupMs) / 1000.) * Speed, Far + Sprint * T)); }
+            return Best;
+        };
+        bGood &= Test.TestTrue(TEXT("A sprinting target at the reach's edge: the lead meets it, the foot aim misses"),
+            Meets(Point.GetSafeNormal2D()) <= Tolerance && Meets(Far.GetSafeNormal2D()) > Tolerance);
+    }
+
     FLDOpponentPolicyState State;
     Frame = Base;
     Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, 300, 0)};
@@ -927,11 +999,7 @@ bool RunPickFights(FAutomationTestBase& Test)
     using EBody = ELDOpponentBodyKind;
     FLDOpponentDecisionFrame Base;
     if (!BaseFrame(Test, C, Base)) { return false; }
-    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Frame, C, State);
-    };
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame) { return LDOpponentPolicyTestDecide(Frame, C); };
     const int64 SelfHp = Base.Self.HpP2;
 
     auto Frame = Base;
@@ -941,9 +1009,48 @@ bool RunPickFights(FAutomationTestBase& Test)
     bool bGood = Expect(Test, TEXT("A rival with more health now but a smaller pool is neither fought nor fled"), Decide(Frame),
         EMode::Farm, EBody::MoveGround, TEXT("l1"));
     Frame.Units[0].MaxHpP2 = Frame.Self.MaxHpP2 * 2;
+    Frame.Units[0].HpP2 = Frame.Units[0].MaxHpP2.GetValue() * 9 / 10;
     auto Decision = Decide(Frame);
     bGood &= Expect(Test, TEXT("A rival stronger on both health bars is stepped away from"), Decision, EMode::Disengage,
         EBody::MoveGround) && Test.TestTrue(TEXT("Avoid reason"), Decision.Reason == ELDOpponentReason::AvoidStronger);
+    // Review1-C 围猎: the same pool at most AI.OpenWeakTargetHPRatio (70%) of its health, the trending leader, or a rival
+    // already fighting a third contender is no stronger rival to flee. Review1-D: only for a body not itself at a
+    // disadvantage (a rival pool at most AI.ArenaOutmatchMaxHPRatio 1.6x of the own, own health at least AI.ResumeFarmHPRatio).
+    {
+        auto Soft = Frame;
+        Soft.Units[0].MaxHpP2 = Soft.Self.MaxHpP2 * 3 / 2;
+        Soft.Units[0].HpP2 = Soft.Units[0].MaxHpP2.GetValue() * 9 / 10;
+        bGood &= Test.TestTrue(TEXT("A rival 1.5x the pool and stronger on both bars is stepped away from"),
+            Decide(Soft).Reason == ELDOpponentReason::AvoidStronger);
+        auto Worn = Soft;
+        Worn.Units[0].HpP2 = Worn.Units[0].MaxHpP2.GetValue() * 69 / 100;
+        bGood &= Test.TestTrue(TEXT("A bigger pool at 69% of its health is not fled"), Worn.Units[0].HpP2.GetValue() > SelfHp
+            && Decide(Worn).Reason != ELDOpponentReason::AvoidStronger);
+        auto Leader = Soft;
+        Leader.Public.Leader = Leader.Units[0].ContenderId;
+        Leader.Public.LeaderLevel = 6;
+        bGood &= Test.TestTrue(TEXT("The trending leader is not fled"), Decide(Leader).Reason != ELDOpponentReason::AvoidStronger);
+        auto Brawl = Soft;
+        Brawl.Units.Add(Unit(3, ELDOpponentUnitKind::Contender, 400, 150));
+        bGood &= Test.TestTrue(TEXT("A rival fighting a third contender is not fled"), Decide(Brawl).Reason != ELDOpponentReason::AvoidStronger);
+        // Review1-D regression: a weak body still flees them all (the brawl's third contender is weaker than the own body and
+        // would draw a healthy one into a fight of its own, so it is only checked under the resume line).
+        for (auto* Case : {&Worn, &Leader})
+        {
+            auto Outmatched = *Case;
+            Outmatched.Units[0].MaxHpP2 = Outmatched.Self.MaxHpP2 * 2;
+            Outmatched.Units[0].HpP2 = FMath::Max<int64>(Outmatched.Units[0].HpP2.GetValue(), SelfHp + 1);
+            bGood &= Test.TestTrue(TEXT("A rival above 1.6x the own pool is fled even when soft"),
+                Decide(Outmatched).Reason == ELDOpponentReason::AvoidStronger);
+        }
+        for (auto* Case : {&Worn, &Leader, &Brawl})
+        {
+            auto Hurt = *Case;
+            Hurt.Self.HpP2 = Hurt.Self.MaxHpP2 * (C.Get().Parameters.AI.ResumeFarmHPBp - 100) / 10000;
+            bGood &= Test.TestTrue(TEXT("Under the resume line a soft rival stronger on both bars is fled"),
+                Decide(Hurt).Reason == ELDOpponentReason::AvoidStronger);
+        }
+    }
     Frame.Units[0].FootCm = FVector(1000, 0, 0);
     bGood &= Expect(Test, TEXT("A stronger rival beyond the acquisition radius does not divert farming"), Decide(Frame),
         EMode::Farm, EBody::MoveGround, TEXT("l1"));
@@ -1897,14 +2004,21 @@ bool RunAirdrop(FAutomationTestBase& Test)
     bool bGood = Expect(Test, TEXT("Without a public drop the healthy body farms"),
         LDOpponentPolicy::Decide(Frame, C, Farmer), EMode::Farm, EBody::MoveGround);
     {
-        // Utility errands: on the point long before the landing, the camp next door pays more than standing there.
+        // Utility errands: the wait for the landing is part of the drop's time. Phase 2D made the first-field drop 220 XP + 2
+        // points (~293 XP at L1, ~6.5 XP/s over the 45 s wait), which already outpays an L1 clear of the scavenger camp
+        // beside the point, so the body holds the point; without the drop it farms that camp.
         auto Early = Base;
         Early.Public.AirdropPOI = TEXT("airdrop_s");
         Early.Self.FootCm = FVector(20, -3300, 0);
         Early.Public.FieldNowMs = 0;
         FLDOpponentPolicyState Idle;
-        bGood &= Test.TestEqual(TEXT("Long before the landing the body farms the camp beside the point"),
-            LDOpponentPolicy::Decide(Early, C, Idle).Mode, EMode::Farm);
+        bGood &= Test.TestEqual(TEXT("Phase 2D: 45 s before the landing the head prize outpays the L1 camp beside the point"),
+            LDOpponentPolicy::Decide(Early, C, Idle).Mode, EMode::Airdrop);
+        auto NoDrop = Early;
+        NoDrop.Public.AirdropPOI = NAME_None;
+        FLDOpponentPolicyState Farming;
+        bGood &= Test.TestEqual(TEXT("Without the drop the same body farms the camp beside the point"),
+            LDOpponentPolicy::Decide(NoDrop, C, Farming).Mode, EMode::Farm);
     }
     // The mechanics below hold a drop about to land, which pays more per second than any camp.
     Base.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 1000;
@@ -1957,6 +2071,27 @@ bool RunAirdrop(FAutomationTestBase& Test)
         FLDOpponentPolicyState Outside;
         bGood &= Expect(Test, TEXT("Outside the pickup radius the body walks in"),
             LDOpponentPolicy::Decide(Short, C, Outside), EMode::Airdrop, EBody::MoveGround, TEXT("airdrop_s"));
+    }
+    {
+        // Review1-D: a visible rival nearer to the drop with a pool above AI.ArenaOutmatchMaxHPRatio (1.6x) of the own takes
+        // it from this body (the arena's outmatch rule); an even rival there does not.
+        auto Even = Base;
+        Even.Public.AirdropPOI = TEXT("airdrop_s");
+        Even.Units = {Unit(2, ELDOpponentUnitKind::Contender, 0, -3000)};
+        Even.Units[0].MaxHpP2 = Even.Units[0].HpP2 = Even.Self.MaxHpP2;
+        FLDOpponentPolicyState EvenState;
+        bGood &= Test.TestTrue(TEXT("An even rival nearer to the drop does not turn the body away"),
+            LDOpponentPolicy::Decide(Even, C, EvenState).Reason == ELDOpponentReason::ContestAirdrop);
+        auto Outmatched = Even;
+        Outmatched.Units[0].MaxHpP2 = Outmatched.Units[0].HpP2 = Outmatched.Self.MaxHpP2 * 2;
+        FLDOpponentPolicyState OutmatchedState;
+        bGood &= Test.TestTrue(TEXT("A rival above 1.6x the own pool nearer to the drop turns the body away from it"),
+            LDOpponentPolicy::Decide(Outmatched, C, OutmatchedState).Reason != ELDOpponentReason::ContestAirdrop);
+        auto Hurt = Outmatched;
+        Hurt.Self.HpP2 = Hurt.Self.MaxHpP2 / 5;
+        FLDOpponentPolicyState HurtState;
+        bGood &= Test.TestTrue(TEXT("Nor does a hurt body take that drop to recover"),
+            LDOpponentPolicy::Decide(Hurt, C, HurtState).Reason != ELDOpponentReason::ContestAirdrop);
     }
 
     Frame = Base;
@@ -2333,22 +2468,23 @@ bool RunObjective(FAutomationTestBase& Test)
         && Test.TestEqual(TEXT("The approved entry health is 60 %"), C.Get().Parameters.AI.ObjectiveEntryHPBp, int64(6000));
 
     auto Frame = Base;
-    Frame.Public.Objective.Serial = 1;
-    Frame.Public.Objective.Kind = ELDObjectiveKind::MiniFlag;
-    Frame.Public.Objective.Phase = ELDObjectivePhase::Open;
-    Frame.Public.Objective.AnchorId = TEXT("mini_flag_0");
-    Frame.Public.Objective.CentreCm = FVector(1000, -1500, 0);
-    Frame.Public.Objective.RadiusCm = 200.f;
+    Frame.Public.Objectives.SetNum(1);
+    Frame.Public.Objectives[0].Serial = 1;
+    Frame.Public.Objectives[0].Kind = ELDObjectiveKind::MiniFlag;
+    Frame.Public.Objectives[0].Phase = ELDObjectivePhase::Open;
+    Frame.Public.Objectives[0].AnchorId = TEXT("mini_flag_0");
+    Frame.Public.Objectives[0].CentreCm = FVector(1000, -1500, 0);
+    Frame.Public.Objectives[0].RadiusCm = 200.f;
     FLDOpponentPolicyState Runner;
     const auto Run = LDOpponentPolicy::Decide(Frame, C, Runner);
     bGood &= Expect(Test, TEXT("An open mini flag in reach draws a healthy body to its point"), Run, EMode::Objective,
         EBody::MoveGround, TEXT("mini_flag_0"))
         && Test.TestTrue(TEXT("Going for the objective is its own reason"), Run.Reason == ELDOpponentReason::ContestObjective);
-    Frame.Public.Objective.Phase = ELDObjectivePhase::Announced;
+    Frame.Public.Objectives[0].Phase = ELDObjectivePhase::Announced;
     FLDOpponentPolicyState Early;
     bGood &= Test.TestTrue(TEXT("An announced objective draws the body ahead of its opening"),
         LDOpponentPolicy::Decide(Frame, C, Early).Reason == ELDOpponentReason::ContestObjective);
-    Frame.Public.Objective.Phase = ELDObjectivePhase::Open;
+    Frame.Public.Objectives[0].Phase = ELDObjectivePhase::Open;
     Frame.Self.FootCm = FVector(1020, -1490, 0);
     FLDOpponentPolicyState Holder;
     bGood &= Expect(Test, TEXT("On the point the body holds inside the circle instead of re-ordering the walk"),
@@ -2366,13 +2502,13 @@ bool RunObjective(FAutomationTestBase& Test)
     Frame.Self.HpP2 = Frame.Self.MaxHpP2;
     for (const ELDObjectivePhase Over : {ELDObjectivePhase::Won, ELDObjectivePhase::Expired})
     {
-        Frame.Public.Objective.Phase = Over;
+        Frame.Public.Objectives[0].Phase = Over;
         FLDOpponentPolicyState Done;
         bGood &= Test.TestTrue(TEXT("A won or expired objective draws nobody"),
             LDOpponentPolicy::Decide(Frame, C, Done).Reason != ELDOpponentReason::ContestObjective);
     }
-    Frame.Public.Objective.Phase = ELDObjectivePhase::Open;
-    Frame.Public.Objective.AnchorId = TEXT("l1");
+    Frame.Public.Objectives[0].Phase = ELDObjectivePhase::Open;
+    Frame.Public.Objectives[0].AnchorId = TEXT("l1");
     FLDOpponentPolicyState Stray;
     bGood &= Test.TestTrue(TEXT("A mini flag that names no public mini flag point is ignored"),
         LDOpponentPolicy::Decide(Frame, C, Stray).Reason != ELDOpponentReason::ContestObjective);
@@ -2380,12 +2516,13 @@ bool RunObjective(FAutomationTestBase& Test)
     // The arena surrounds the flagpole: its place is the capture point.
     Frame = Base;
     Frame.Self.FootCm = FVector(0, 1500, 0);
-    Frame.Public.Objective.Serial = 2;
-    Frame.Public.Objective.Kind = ELDObjectiveKind::Arena;
-    Frame.Public.Objective.Phase = ELDObjectivePhase::Open;
-    Frame.Public.Objective.CentreCm = FVector(0, 3000, 0);
-    Frame.Public.Objective.RadiusCm = 900.f;
-    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + C.Get().Parameters.Objective.ArenaMs;
+    Frame.Public.Objectives.SetNum(1);
+    Frame.Public.Objectives[0].Serial = 2;
+    Frame.Public.Objectives[0].Kind = ELDObjectiveKind::Arena;
+    Frame.Public.Objectives[0].Phase = ELDObjectivePhase::Open;
+    Frame.Public.Objectives[0].CentreCm = FVector(0, 3000, 0);
+    Frame.Public.Objectives[0].RadiusCm = 900.f;
+    Frame.Public.Objectives[0].ClosesAtT = Frame.Public.FieldNowMs + C.Get().Parameters.Objective.ArenaMs;
     FLDOpponentPolicyState Arena;
     bGood &= Expect(Test, TEXT("An open arena in reach draws the body to the flagpole"), LDOpponentPolicy::Decide(Frame, C, Arena),
         EMode::Objective, EBody::MoveGround, TEXT("capture"));
@@ -2400,7 +2537,7 @@ bool RunObjective(FAutomationTestBase& Test)
         bGood &= Expect(Test, TEXT("A healthy farmer can leave a camp for a reachable arena beyond local pickup range"),
             LDOpponentPolicy::Decide(Farming, C, Farmer), EMode::Objective, EBody::MoveGround, TEXT("capture"));
         auto Closing = Frame;
-        Closing.Public.FieldNowMs = Closing.Public.Objective.ClosesAtT - 1;
+        Closing.Public.FieldNowMs = Closing.Public.Objectives[0].ClosesAtT - 1;
         FLDOpponentPolicyState Late;
         bGood &= Test.TestTrue(TEXT("A body outside does not commit to a ring it cannot reach before the bell"),
             LDOpponentPolicy::Decide(Closing, C, Late).Reason != ELDOpponentReason::ContestObjective);
@@ -2422,10 +2559,74 @@ bool RunObjective(FAutomationTestBase& Test)
     Frame.Public.AirdropPOI = TEXT("airdrop_s");
     Frame.POIs.Add(POI(TEXT("airdrop_s"), ELDOpponentPOIKind::Airdrop, 0, 1000));
     Frame.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 1000;
-    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + C.Get().Parameters.Objective.ArenaMs;
+    Frame.Public.Objectives[0].ClosesAtT = Frame.Public.FieldNowMs + C.Get().Parameters.Objective.ArenaMs;
     FLDOpponentPolicyState Drop;
     bGood &= Test.TestTrue(TEXT("A drop about to land pays more per second than holding the arena"),
         LDOpponentPolicy::Decide(Frame, C, Drop).Reason == ELDOpponentReason::ContestAirdrop);
+    // Review1-C: the arena adds its 2-point 参与保底 and caps the expected stay at AI.ArenaStayCapSec (18 s). L1 (a point is
+    // 110 / 3 XP): 400 XP + the two-entrant 5 points and the 2 floor points (~657 XP) over the walk plus at most 18 s, against
+    // a first-field drop of 220 XP + 2 points (~293 XP) in 10 s (break-even ~22.4 s).
+    bGood &= Test.TestEqual(TEXT("The approved arena stay cap is 18 s"), C.Get().Parameters.AI.ArenaStayCapMs, int64(18000));
+    Frame.Self.Level = 1;
+    Frame.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 10000;
+    Frame.Public.Objectives[0].ClosesAtT = Frame.Public.FieldNowMs + 60000;
+    FLDOpponentPolicyState Patient;
+    bGood &= Test.TestTrue(TEXT("With a minute left the capped stay beside the cage still beats the drop"),
+        LDOpponentPolicy::Decide(Frame, C, Patient).Reason == ELDOpponentReason::ContestObjective);
+    auto Remote = Frame;
+    Remote.Self.FootCm = FVector(0, -4000, 0);
+    Remote.POIs.Last().FootCm = FVector(0, -3600, 0);
+    FLDOpponentPolicyState Distant;
+    bGood &= Test.TestTrue(TEXT("A long walk to the cage loses to a drop landing beside the body"),
+        LDOpponentPolicy::Decide(Remote, C, Distant).Reason == ELDOpponentReason::ContestAirdrop);
+    // Outside the cage only a rival whose pool is above 1.6x the own turns the body away (the own health is above the line).
+    auto Watched = Frame;
+    Watched.Public.AirdropPOI = NAME_None;
+    Watched.Units = {Unit(2, ELDOpponentUnitKind::Contender, 0, 3200)};
+    Watched.Units[0].MaxHpP2 = Watched.Self.MaxHpP2 * 3 / 2;
+    Watched.Units[0].HpP2 = Watched.Units[0].MaxHpP2;
+    FLDOpponentPolicyState Bold;
+    bGood &= Test.TestTrue(TEXT("A rival inside with more health now and a 1.5x pool does not turn the body away"),
+        LDOpponentPolicy::Decide(Watched, C, Bold).Reason == ELDOpponentReason::ContestObjective);
+    Watched.Units[0].MaxHpP2 = Watched.Self.MaxHpP2 * 17 / 10;
+    Watched.Units[0].HpP2 = Watched.Units[0].MaxHpP2;
+    FLDOpponentPolicyState Wary;
+    bGood &= Test.TestTrue(TEXT("A 1.7x pool inside does"), LDOpponentPolicy::Decide(Watched, C, Wary).Reason != ELDOpponentReason::ContestObjective);
+    // The cold-zone locker is the far end's choice: a body bound for the cage keeps to it while the locker is farther.
+    auto Cold = Frame;
+    Cold.Public.AirdropPOI = NAME_None;
+    FLDOpponentPOI& Locker = Cold.POIs.Add_GetRef(POI(TEXT("locker_cold"), ELDOpponentPOIKind::Locker, 0, -1500));
+    Locker.bColdLocker = true;
+    FLDOpponentPolicyState Bound;
+    bGood &= Test.TestTrue(TEXT("A far cold locker does not pull a body bound for the cage"),
+        LDOpponentPolicy::Decide(Cold, C, Bound).Reason == ELDOpponentReason::ContestObjective);
+    Cold.Self.FootCm = FVector(0, 300, 0);
+    FLDOpponentPolicyState Corner;
+    bGood &= Test.TestTrue(TEXT("Nearer the locker than the cage, the body takes the locker"),
+        LDOpponentPolicy::Decide(Cold, C, Corner).Reason == ELDOpponentReason::OpenLocker);
+    Cold.Units = {Unit(2, ELDOpponentUnitKind::Contender, 0, -1400), Unit(3, ELDOpponentUnitKind::Contender, 100, -1450)};
+    for (FLDOpponentUnit& Each : Cold.Units) { Each.bProtected = true; }
+    FLDOpponentPolicyState Raced;
+    bGood &= Test.TestTrue(TEXT("Two rivals nearer the locker divide its rate: the body goes for the cage"),
+        LDOpponentPolicy::Decide(Cold, C, Raced).Reason == ELDOpponentReason::ContestObjective);
+    // A Boss outside the cage that is not upon the body (beyond its own attack range) does not stop the trip to the arena.
+    auto Trip = Frame;
+    Trip.Public.AirdropPOI = NAME_None;
+    FLDOpponentUnit Boss = Unit(7, ELDOpponentUnitKind::CampMember, 400, 1500, *C.Get().Boss.Id);
+    Boss.HpP2 = Boss.MaxHpP2 = 550000;
+    Trip.Units = {Boss};
+    const auto OnTheWay = [&](const FLDOpponentDecisionFrame& At)
+    {
+        FLDOpponentPolicyState Going;
+        Going.Generation = At.Generation;
+        Going.Life = At.Self.Life;
+        Going.Mode = EMode::Objective;
+        return LDOpponentPolicy::Decide(At, C, Going);
+    };
+    bGood &= Test.TestTrue(TEXT("A Boss in its band but out of reach does not stop a body bound for the cage"),
+        OnTheWay(Trip).Reason == ELDOpponentReason::ContestObjective);
+    Trip.Units[0].FootCm = FVector(150, 1500, 0);
+    bGood &= Test.TestTrue(TEXT("A Boss upon the body still does"), OnTheWay(Trip).Reason != ELDOpponentReason::ContestObjective);
     return bGood;
 }
 
@@ -2786,11 +2987,7 @@ bool RunRestRebuilds(FAutomationTestBase& Test)
     // The default skill is adaptive and follows the larger of strength and brains, so strength leads here.
     Frame.Self.Actives = {LDOpponentPolicyTests::DefaultSkill(C, 0)};
     Frame.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{TEXT("stat_strength"), 3}, {TEXT("stat_brains"), 2}});
-    const auto Decide = [&C](const FLDOpponentDecisionFrame& Input)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Input, C, State);
-    };
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Input) { return LDOpponentPolicyTestDecide(Input, C); };
     FLDOpponentDecision Decision = Decide(Frame);
     bool bGood = Test.TestTrue(TEXT("In the rest build window the respec is sent at once, without a walk"),
         Decision.Build.Kind == EBuild::Respec && Decision.Body.Kind != EBody::MoveGround);
@@ -2811,11 +3008,7 @@ bool RunRestRoam(FAutomationTestBase& Test)
     const FLDOpponentUnit Rival = LDOpponentPolicyTests::Unit(7, ELDOpponentUnitKind::Contender, 60, 0);
     Base.Public.Roster = {Base.Self.ContenderId, Rival.ContenderId};
     Base.Units = {Rival};
-    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Frame, C, State);
-    };
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame) { return LDOpponentPolicyTestDecide(Frame, C); };
     const auto IsCamp = [&Base](FName POI)
     {
         return Base.POIs.ContainsByPredicate([POI](const FLDOpponentPOI& Place) { return Place.Id == POI && Place.Kind == ELDOpponentPOIKind::Camp; });
@@ -3218,11 +3411,7 @@ bool FLDDemoOpponentTurfRushTest::RunTest(const FString& Parameters)
     const FVector Turf = Frame.Public.TurfCentreCm;
     const FLDDeliveryGateView Gate = Frame.Public.Gates[0];
     const double Attack = double(Frame.Self.Attributes.AttackRangeCm.Numerator) / double(Frame.Self.Attributes.AttackRangeCm.Denominator);
-    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Input, *Catalog, State);
-    };
+    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input) { return LDOpponentPolicyTestDecide(Input, *Catalog); };
     const auto WalksTo = [](const FLDOpponentDecision& Decision, const FVector& Point)
     { return Decision.Body.Kind == EBody::MoveGround && Decision.Body.Point.Equals(Point, 1.e-3); };
     const auto Says = [this](const TCHAR* Label, const FLDOpponentDecision& Decision, bool bBody, EReason Reason)
@@ -3620,6 +3809,16 @@ bool FLDDemoOpponentBreakoutGoalTest::RunTest(const FString& Parameters)
     TArray<uint8> Counts;
     TestTrue(TEXT("The goal stat is the primary milestone stat"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error, BloodBull) && ById(C, Counts).FindRef(Skin) == 3);
+    {
+        const int32 Tier1 = int32(C.Get().Parameters.Milestone.Tier1Points);
+        FLDOpponentSelf Tank = Spender;
+        Tank.StatPoints = StatRows(C, {{Skin, Tier1}});
+        TestTrue(TEXT("A defensive goal funds the damage stat's first tier right after its own"),
+            LDOpponentPolicy::AllocatePoints(Tank, C, Counts, Error, BloodBull) && ById(C, Counts).FindRef(Strength) == 3);
+        Tank.StatPoints = StatRows(C, {{Skin, Tier1}, {Strength, 4}});
+        TestFalse(TEXT("Points toward the damage stat's first tier are never refunded"),
+            LDOpponentPolicy::WantsRespec(Tank, C, Error, BloodBull));
+    }
     Spender.StatPoints = StatRows(C, {{Skin, 6}});
     TestFalse(TEXT("Points in the goal stat are never refunded"), LDOpponentPolicy::WantsRespec(Spender, C, Error, BloodBull));
 
@@ -3737,8 +3936,20 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
         if (!TestTrue(Host.Id + TEXT(": the bare blank resolves ") + Error, LDOpponentPolicy::EffectiveActive(Self, Self.Actives[0], C, Bare, Error)))
         { bGood = false; continue; }
         const FLDDemoAbilityValues* Base = C.FindValues(Host, 1);
+        // Phase 2C: a heavy move (any 王牌·E release included) winds up at least its carrier's commitment window.
+        const auto Committed = [&C, &Host](const FLDDemoAbilityValues& Values, int64 WindupMs)
+        {
+            FLDCombatActiveTerms Terms;
+            Terms.Target = Host.Target;
+            Terms.Values = Values;
+            Terms.WindupMs = WindupMs;
+            Terms.bAceEmpowered = LDProgression::CraftedSlot(Host) == FLDDemoSlotParameters::AceSlot;
+            LDCombatSourceRules::ApplyCommitWindow(C.Get().Parameters, Terms);
+            return Terms.WindupMs;
+        };
         bGood &= TestTrue(Host.Id + TEXT(": a bare crafted slot is its blank"), Bare.bCrafted && Base && Bare.Values.Effects.Num() == Base->Effects.Num()
-            && Bare.Values.MomentumCostP2 == Base->MomentumCostP2 && Bare.WindupMs == Host.WindupMs && Bare.Target.Mode == Host.Target.Mode);
+            && Bare.Values.MomentumCostP2 == Base->MomentumCostP2 && Bare.WindupMs == Committed(*Base, Host.WindupMs)
+            && Bare.Target.Mode == Host.Target.Mode);
         Self.Cards = {InstalledOn(1, Card->Id, Host.Id)};
         if (!TestTrue(Host.Id + TEXT(" + ") + Card->Id + TEXT(" resolves ") + Error,
             LDOpponentPolicy::EffectiveActive(Self, Self.Actives[0], C, Built, Error)))
@@ -3748,6 +3959,23 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
         int64 ExpectedWindup = Host.WindupMs;
         bGood &= TestTrue(Host.Id + TEXT(": the composer folds the card"),
             LDSkillCraft::AddCopy(Host.Target.Mode, Card->Effects, Expected, ExpectedWindup, Error));
+        // 白板五维线性共鸣: the blank's own ap_ratio leaves the row for its five-stat term, which the installed card's own stat
+        // point feeds (no allocated point and no power here).
+        if (const FLDDemoEffectDefinition* BlankRow = Base ? Base->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Row)
+            { return Row.GetOp() == ELDDemoEffectOp::Damage; }) : nullptr)
+        {
+            if (FLDDemoEffectDefinition* Row = Expected.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Each)
+                { return Each.GetOp() == ELDDemoEffectOp::Damage; }))
+            {
+                const int64 RatioBp = FMath::Min(BlankRow->APRatioBp, Row->APRatioBp);
+                LDMilestones::FStatPoints Points;
+                LDMilestones::AddCard(Points, C.Get(), FName(*Card->Id));
+                Row->APRatioBp -= RatioBp;
+                Row->BaseP2 += LDCombatSourceRules::BlankScaleTermP2(Points, Self.Attributes, C.Get().Parameters.Slots,
+                    LDCombatSourceRules::BrainsAPPerPointP2(C.Get()), RatioBp);
+            }
+        }
+        ExpectedWindup = Committed(Expected, ExpectedWindup);
         bool bSame = Built.Values.MomentumCostP2 == Expected.MomentumCostP2 && Built.Values.CooldownMs == Expected.CooldownMs
             && Built.WindupMs == ExpectedWindup && Built.Values.Effects.Num() == Expected.Effects.Num();
         // Rows pair in order: a card's own damage component is a second Damage row.
@@ -3778,11 +4006,26 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
             && Elsewhere.Values.MomentumCostP2 == Bare.Values.MomentumCostP2);
     }
     bGood &= TestTrue(TEXT("The approved catalog has a crafted blank with a fitting build card"), Checked > 0);
+    FLDOpponentSelf MaxLevel;
+    MaxLevel.Level = 16;
+    MaxLevel.Actives = {Active(TEXT("craft_q_targeted"), 0)};
+    MaxLevel.Cards = {InstalledOn(1, TEXT("build_blaze"), TEXT("craft_q_targeted"))};
+    FLDOpponentActiveTerms Locked;
+    FString LookupError;
+    // 白板五维线性共鸣: the blank's 0.75 share leaves the row; blaze's own stat point feeds its five-stat term.
+    LDMilestones::FStatPoints BlazePoints;
+    LDMilestones::AddCard(BlazePoints, C.Get(), FName(TEXT("build_blaze")));
+    const int64 BlazeTermP2 = LDCombatSourceRules::BlankScaleTermP2(BlazePoints, MaxLevel.Attributes, C.Get().Parameters.Slots,
+        LDCombatSourceRules::BrainsAPPerPointP2(C.Get()), 7500);
+    bGood &= TestTrue(TEXT("The AI evaluates the grown blank plus the separately grown card"),
+        LDOpponentPolicy::EffectiveActive(MaxLevel, MaxLevel.Actives[0], C, Locked, LookupError)
+        && !Locked.Values.Effects.IsEmpty() && BlazeTermP2 > 0 && Locked.Values.Effects[0].BaseP2 == 30562 + 7050 + BlazeTermP2
+        && Locked.Values.Effects[0].APRatioBp == 10500 - 7500);
     return bGood;
 }
 
 // The AI takes a build card from an offer and installs it on a crafted slot it fits (duplicates included), never on a fixed
-// skill, and never one that would leave the slot costing more than a full bar.
+// skill; a cost past a full bar folds into cooldown (product decision 2026-12).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCraftedCardsTest, "Lockdown.Rules.DemoOpponentPolicy.CraftedCards",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -3835,23 +4078,24 @@ bool FLDDemoOpponentCraftedCardsTest::RunTest(const FString& Parameters)
     bGood &= TestFalse(TEXT("Without a crafted skill a build card has no place"), LDOpponentPolicy::CardTarget(Skillless, C, Card->Id, Target));
     bGood &= TestFalse(TEXT("so it stays stored"), LDOpponentPolicy::SelectCardInstall(Skillless, C, Serial, Target));
 
-    // A build card with a momentum cost stops at a full bar.
+    // Product decision 2026-12: a build card with a momentum cost is not held back at a full bar (the cost past it folds into
+    // cooldown): one copy past the bar still installs, and the slot the AI reads costs at most a full bar.
     const FLDDemoCardDefinition* Costly = FittingBuildCard(C, *Host, [](const FLDDemoCardDefinition& Row) { return LDSkillCraft::MomentumCostP2(Row) > 0; });
     const FLDDemoAbilityValues* Base = C.FindValues(*Host, 1);
     const int64 MaxP2 = C.Get().Parameters.Momentum.MaxP2;
     if (Costly && Base && Base->MomentumCostP2 <= MaxP2)
     {
         const int64 Each = LDSkillCraft::MomentumCostP2(*Costly);
-        const int64 Copies = (MaxP2 - Base->MomentumCostP2) / Each;
+        const int64 Copies = (MaxP2 - Base->MomentumCostP2) / Each + 1;
         FLDOpponentSelf Full;
         Full.Level = 1;
         Full.CardCapacity = int32(Copies) + 2;
         Full.Actives = {Active(*Host->Id, 1)};
         for (int64 Index = 0; Index < Copies; ++Index) { Full.Cards.Add(InstalledOn(uint16(Index + 1), Costly->Id, Host->Id)); }
-        Full.Cards.Add(Stored(uint16(Copies + 1), Costly->Id));
-        bGood &= TestFalse(FString::Printf(TEXT("After %lld copies of %s one more would cost beyond a full bar"), Copies, *Costly->Id),
-            LDOpponentPolicy::CardTarget(Full, C, Costly->Id, Target));
-        bGood &= TestFalse(TEXT("so the stored copy is not installed"), LDOpponentPolicy::SelectCardInstall(Full, C, Serial, Target));
+        FLDOpponentActiveTerms Past;
+        FString PastError;
+        bGood &= TestTrue(FString::Printf(TEXT("%lld copies of %s cost past the bar and the slot reads a full bar's cost"), Copies, *Costly->Id),
+            LDOpponentPolicy::EffectiveActive(Full, Full.Actives[0], C, Past, PastError) && Past.Values.MomentumCostP2 == MaxP2);
     }
     return bGood;
 }
@@ -4937,6 +5181,1330 @@ bool FLDDemoOpponentMovementMechanicsTest::RunTest(const FString& Parameters)
         else { AddWarning(TEXT("No backward escape card fits a self delivery.")); }
     }
     else { AddWarning(TEXT("The catalog has no self delivery on W.")); }
+    return bGood;
+}
+
+// Phase 2B: F1's two flags (the nearer one, a flag a rival already sprays counting a reach farther) and F3's black box (the
+// loose box is taken, the own box is carried to the dock).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFieldActsTest, "Lockdown.Rules.DemoOpponentPolicy.FieldActs",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentFieldActsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    using EMode = ELDOpponentMode;
+    using EBody = ELDOpponentBodyKind;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    WithoutCamps(Base);
+    Base.POIs.Add(POI(TEXT("mini_flag_0"), ELDOpponentPOIKind::MiniFlag, 1000, -1500));
+    Base.POIs.Add(POI(TEXT("mini_flag_1"), ELDOpponentPOIKind::MiniFlag, -1500, 500));
+    Base.Self.FootCm = FVector(500, -500, 0);
+    auto Frame = Base;
+    Frame.Public.Objectives.SetNum(2);
+    for (int32 Slot = 0; Slot < 2; ++Slot)
+    {
+        FLDObjectiveView& Row = Frame.Public.Objectives[Slot];
+        Row.Serial = 1;
+        Row.Slot = uint8(Slot);
+        Row.Kind = ELDObjectiveKind::MiniFlag;
+        Row.Phase = ELDObjectivePhase::Open;
+        Row.AnchorId = Slot == 0 ? TEXT("mini_flag_0") : TEXT("mini_flag_1");
+        Row.CentreCm = Slot == 0 ? FVector(1000, -1500, 0) : FVector(-1500, 500, 0);
+        Row.RadiusCm = 200.f;
+    }
+    FLDOpponentPolicyState Near;
+    bool bGood = Expect(*this, TEXT("Two open flags: the nearer one"), LDOpponentPolicy::Decide(Frame, C, Near), EMode::Objective,
+        EBody::MoveGround, TEXT("mini_flag_0"));
+    Frame.Public.Objectives[0].Sprayer = FGuid(0xE0, 0, 0, 7);
+    FLDOpponentPolicyState Split;
+    bGood &= Expect(*this, TEXT("A rival already spraying the nearer flag sends the body to the other"),
+        LDOpponentPolicy::Decide(Frame, C, Split), EMode::Objective, EBody::MoveGround, TEXT("mini_flag_1"));
+
+    Frame = Base;
+    Frame.Public.FieldNowMs = 520000;
+    Frame.Public.Objectives.SetNum(1);
+    FLDObjectiveView& Box = Frame.Public.Objectives[0];
+    Box.Serial = 3;
+    Box.Kind = ELDObjectiveKind::Escort;
+    Box.Phase = ELDObjectivePhase::Open;
+    Box.AnchorId = TEXT("locker_dock");
+    Box.CentreCm = FVector(-3000, -3000, 0);
+    Box.RadiusCm = 250.f;
+    Box.SprayNeedMs = C.Get().Parameters.TurfDeliverMs;
+    Box.OriginCm = Box.BoxCm = FVector(0, 0, 0);
+    Box.BoxExpireAtMs = Frame.Public.NowMs + C.Get().Parameters.Objective.EscortMs;
+    Box.ClosesAtT = Frame.Public.FieldNowMs + C.Get().Parameters.Objective.EscortMs;
+    FLDOpponentPolicyState Taker;
+    const FLDOpponentDecision Take = LDOpponentPolicy::Decide(Frame, C, Taker);
+    bGood &= TestTrue(FString::Printf(TEXT("A loose black box nearby is taken (reason %u body %u)"), uint8(Take.Reason), uint8(Take.Body.Kind)),
+        Take.Reason == ELDOpponentReason::TakeEmblem && Take.Body.Kind == EBody::MoveGround);
+    Box.Carrier = Frame.Self.ContenderId;
+    Box.BoxCm = Frame.Self.FootCm;
+    FLDOpponentPolicyState Carrier;
+    const FLDOpponentDecision Carry = LDOpponentPolicy::Decide(Frame, C, Carrier);
+    bGood &= TestTrue(FString::Printf(TEXT("The own box is carried to the dock (reason %u body %u)"), uint8(Carry.Reason), uint8(Carry.Body.Kind)),
+        Carry.Reason == ELDOpponentReason::CarryEmblem && Carry.Body.Kind == EBody::MoveGround);
+    Box.Phase = ELDObjectivePhase::Expired;
+    Box.Carrier.Invalidate();
+    FLDOpponentPolicyState After;
+    const FLDOpponentDecision Void = LDOpponentPolicy::Decide(Frame, C, After);
+    bGood &= TestTrue(TEXT("An expired box draws nobody"), Void.Reason != ELDOpponentReason::TakeEmblem && Void.Reason != ELDOpponentReason::CarryEmblem);
+    return bGood;
+}
+
+// Review1-C 押运优先 (Review1-B telemetry: no F3 box reached its dock in three matches; the carriers stopped to fight a tethered
+// partner, kept an old target, retreated on low health, detoured for recovery orbs and dashed out of the dock mid-read): the
+// own black box goes to the dock before all of those, and a carrier reading in the dock only dodges where it stays inside.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentEscortCarrierTest, "Lockdown.Rules.DemoOpponentPolicy.EscortCarrier",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentEscortCarrierTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    using EBody = ELDOpponentBodyKind;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    WithoutCamps(Base);
+    Base.Self.FootCm = FVector(500, -500, 0);
+    Base.Public.FieldNowMs = 520000;
+    FLDObjectiveView& Box = Base.Public.Objectives.AddDefaulted_GetRef();
+    Box.Serial = 3;
+    Box.Kind = ELDObjectiveKind::Escort;
+    Box.Phase = ELDObjectivePhase::Open;
+    Box.AnchorId = TEXT("locker_dock");
+    Box.CentreCm = FVector(-2500, -2500, 0);
+    Box.RadiusCm = 250.f;
+    Box.SprayNeedMs = C.Get().Parameters.TurfDeliverMs;
+    Box.OriginCm = FVector::ZeroVector;
+    Box.Carrier = Base.Self.ContenderId;
+    Box.BoxCm = Base.Self.FootCm;
+    Box.BoxExpireAtMs = Base.Public.NowMs + C.Get().Parameters.Objective.EscortMs;
+    Box.ClosesAtT = Base.Public.FieldNowMs + C.Get().Parameters.Objective.EscortMs;
+    const auto Carries = [&C](const FLDOpponentDecisionFrame& Frame, FLDOpponentPolicyState State = FLDOpponentPolicyState())
+    {
+        const FLDOpponentDecision Decision = LDOpponentPolicy::Decide(Frame, C, State);
+        return Decision.Reason == ELDOpponentReason::CarryEmblem && Decision.Body.Kind == ELDOpponentBodyKind::MoveGround;
+    };
+    bool bGood = TestTrue(TEXT("The plain carrier walks the box to the dock"), Carries(Base));
+    {
+        // The box's life stands still while its carrier reads in the dock (FLDTurfRush): only the walk (and
+        // AI.DeadEmblemMarginSec) has to fit in it, not the read.
+        const FLDDemoRational& Move = Base.Self.Attributes.MoveSpeedCmPerSec;
+        const double WalkMs = (FVector::Dist2D(Base.Self.FootCm, Box.CentreCm) - Box.RadiusCm)
+            / (double(Move.Numerator) / double(FMath::Max<int64>(Move.Denominator, 1))) * 1000.;
+        const int64 ReachMs = int64(WalkMs) + C.Get().Parameters.AI.DeadEmblemMarginMs;
+        auto Tight = Base;
+        Tight.Public.Objectives[0].BoxExpireAtMs = Tight.Public.NowMs + ReachMs + 500;
+        bGood &= TestTrue(TEXT("A box whose life covers the walk but not the read is still carried"),
+            Box.SprayNeedMs > 500 && Carries(Tight));
+        Tight.Public.Objectives[0].BoxExpireAtMs = Tight.Public.NowMs + ReachMs - 500;
+        bGood &= TestFalse(TEXT("One whose life ends before the dock is given up"), Carries(Tight));
+    }
+
+    auto Tied = Base;
+    const FLDOpponentUnit Partner = Unit(2, ELDOpponentUnitKind::Contender, 800, -500);
+    Tied.Units = {Partner};
+    Tied.Public.Daily = ELDDailyModifier::Tether;
+    FLDDailyTetherView Rope;
+    Rope.A = Partner.ContenderId;
+    Rope.B = Tied.Self.ContenderId;
+    Rope.EndsAtMs = Tied.Public.NowMs + 8000;
+    Rope.LengthCm = 600.f;
+    Tied.Public.Tethers = {Rope};
+    bGood &= TestTrue(TEXT("Tied to a visible partner, the carrier drags it along to the dock instead of fighting it"), Carries(Tied));
+
+    auto Hurt = Base;
+    Hurt.Self.HpP2 = Hurt.Self.MaxHpP2 / 5;
+    Hurt.Units = {Unit(2, ELDOpponentUnitKind::Contender, 1600, -500)};
+    bGood &= TestTrue(TEXT("Below the retreat line with a rival in sight, the carrier still carries"), Carries(Hurt));
+
+    auto Old = Base;
+    Old.Units = {Unit(2, ELDOpponentUnitKind::Contender, 700, -500)};
+    Old.Units[0].HpP2 = 1;
+    FLDOpponentPolicyState Fighting;
+    Fighting.Generation = Old.Generation;
+    Fighting.Life = Old.Self.Life;
+    Fighting.TargetHandle = Old.Units[0].Handle;
+    Fighting.TargetEpoch = Old.Units[0].Epoch;
+    Fighting.TargetEngagedAtMs = Old.Public.NowMs - 100;
+    bGood &= TestTrue(TEXT("An old fight (even a nearly dead rival in reach) does not hold the carrier"), Carries(Old, Fighting));
+
+    auto Orb = Base;
+    Orb.Self.HpP2 = Orb.Self.MaxHpP2 * 6 / 10;
+    Orb.POIs.Add(POI(TEXT("orb_clear"), ELDOpponentPOIKind::RecoveryOrb, 700, -300));
+    bGood &= TestTrue(TEXT("A recovery orb beside the carrier does not pull it off the walk"), Carries(Orb));
+
+    // In the dock, reading: a telegraph on the foot with the dash ready is taken rather than dashed out of the dock.
+    auto Dock = Base;
+    Dock.Self.FootCm = Box.CentreCm;
+    Dock.Public.Objectives[0].BoxCm = Box.CentreCm;
+    Dock.Public.Objectives[0].DeliverDueAtMs = Dock.Public.NowMs + 1500;
+    FLDOpponentSource Dash;
+    Dash.Slot = ELDOpponentSourceSlot::Dash;
+    Dash.DefinitionId = TEXT("innate_dash");
+    Dash.bReady = true;
+    Dash.RangeCm = 450;
+    Dock.Self.Sources = {Dash};
+    FLDOpponentWarning Disc;
+    // A warning whose stable dodge roll (AI.DodgeChance) passes for this body, so the street check below shows a dodge.
+    for (uint32 Salt = 1; Salt < 256; ++Salt)
+    {
+        Disc.Handle = FGuid(0xF4, 0, 0, Salt);
+        if (int64(HashCombine(GetTypeHash(Disc.Handle), GetTypeHash(Dock.Self.ContenderId)) % 10000) < C.Get().Parameters.AI.DodgeChanceBp) { break; }
+    }
+    Disc.CentreCm = Box.CentreCm + FVector(-50, 0, 0);
+    Disc.RadiusCm = 200;
+    Disc.RemainingMs = 300;
+    Dock.Warnings = {Disc};
+    FLDOpponentPolicyState Reading;
+    const FLDOpponentDecision Stay = LDOpponentPolicy::Decide(Dock, C, Reading);
+    bGood &= TestTrue(FString::Printf(TEXT("A reading carrier does not dash out of its dock (body %u)"), uint8(Stay.Body.Kind)),
+        !(Stay.Body.Kind == EBody::Activate && Stay.Body.Source == ELDOpponentSourceSlot::Dash));
+    auto Street = Dock;
+    Street.Self.FootCm = FVector(500, -500, 0);
+    Street.Public.Objectives[0].BoxCm = Street.Self.FootCm;
+    Street.Public.Objectives[0].DeliverDueAtMs = 0;
+    Street.Warnings[0].CentreCm = Street.Self.FootCm + FVector(-50, 0, 0);
+    FLDOpponentPolicyState Walking;
+    const FLDOpponentDecision Dodge = LDOpponentPolicy::Decide(Street, C, Walking);
+    bGood &= TestTrue(TEXT("On the street the carrier still dodges"), Dodge.Body.Kind == EBody::Activate
+        && Dodge.Body.Source == ELDOpponentSourceSlot::Dash);
+    return bGood;
+}
+
+// Review1-C 断粮死锁 (OPPONENT_AI.md「营地」): the Mid tier waits for no level (its cost estimate decides); with no ordinary camp
+// feasible a body far below the median lowers its Low/Mid reserve to AI.BehindCampReserveHPRatio; a camp member under
+// AI.CampFinishHPRatio of its health is finished before a rival at the sight's edge sends the body away.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCampFloorTest, "Lockdown.Rules.DemoOpponentPolicy.CampFloor",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentCampFloorTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    using EMode = ELDOpponentMode;
+    using EBody = ELDOpponentBodyKind;
+    const FLDDemoAIParameters& AI = C.Get().Parameters.AI;
+    bool bGood = TestTrue(TEXT("Approved: a 5% catch-up reserve, the 35% camp finish and a hunt gap of 5 levels"),
+        AI.BehindCampReserveHPBp == 500 && AI.CampFinishHPBp == 3500 && AI.LeaderHuntMaxLevelGap == 5);
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame, FLDOpponentPolicyState State = FLDOpponentPolicyState())
+    { return LDOpponentPolicy::Decide(Frame, C, State); };
+
+    // A level-1 body strong enough for a Mid camp takes it: no level lock, only the estimate.
+    auto Mid = Base;
+    WithoutCamps(Mid);
+    Mid.POIs.Add(POI(TEXT("m1"), ELDOpponentPOIKind::Camp, 1500, 0, TEXT("monster_rider"), ELDDemoCampTier::Mid));
+    if (!ProjectLevel(*this, C, 10, Mid.Self.Attributes)) { return false; }
+    Mid.Self.HpP2 = Mid.Self.MaxHpP2 = Mid.Self.Attributes.MaxHPP2;
+    bGood &= Expect(*this, TEXT("A level-1 body that can clear the Mid camp goes for it"), Decide(Mid), EMode::Farm, EBody::MoveGround,
+        TEXT("m1"));
+
+    // The Low reserve: at 14% of the health left after the worst Low clear, the ordinary 15% reserve refuses every camp.
+    auto Low = Base;
+    Low.POIs.RemoveAll([](const FLDOpponentPOI& Place) { return Place.Kind == ELDOpponentPOIKind::Camp && Place.Tier != ELDDemoCampTier::Low; });
+    FLDCampCostInput Full;
+    Full.CurrentHpP2 = Full.MaxHpP2 = Low.Self.MaxHpP2;
+    Full.Attributes = Low.Self.Attributes;
+    Full.EngagementBudgetMs = AI.EngagementBudgetMs;
+    int64 Loss = 0;
+    for (const FLDDemoMonsterDefinition& Species : C.Get().Monsters)
+    {
+        if (Species.Tier != ELDDemoCampTier::Low) { continue; }
+        const FLDCampCostEstimate Cost = LDOpponentPolicy::EstimateSpeciesCost(Full, Low.Self, Species, 0, 10000, C);
+        Loss = FMath::Max(Loss, Cost.DamageTakenP2);
+    }
+    Low.Self.HpP2 = Loss + Low.Self.MaxHpP2 * 14 / 100;
+    bGood &= TestTrue(TEXT("The fixture body stands above the retreat line"), Loss > 0 && Low.Self.HpP2 < Low.Self.MaxHpP2
+        && Low.Self.HpP2 * 10000 >= Low.Self.MaxHpP2 * AI.RetreatHPBp);
+    bGood &= TestTrue(TEXT("Level with the field, no camp fits the ordinary reserve"), Decide(Low).Mode != EMode::Farm);
+    Low.Self.LevelsBehind = 2;
+    bGood &= TestTrue(TEXT("Two levels behind still is not enough"), Decide(Low).Mode != EMode::Farm);
+    Low.Self.LevelsBehind = 3;
+    bGood &= Expect(*this, TEXT("Three levels behind the median, the body farms a Low camp at the 5% reserve"), Decide(Low), EMode::Farm,
+        EBody::MoveGround);
+
+    // A nearly finished camp member is not left for a stronger rival at the sight's edge; one in attack range still is.
+    auto Finish = Base;
+    Finish.Self.FootCm = FVector(1900, 0, 0);
+    FLDOpponentUnit Member = Unit(5, ELDOpponentUnitKind::CampMember, 2000, 0, TEXT("monster_scavenger"));
+    Member.MaxHpP2 = 12000;
+    Member.HpP2 = 3600;
+    FLDOpponentUnit Rival = Unit(6, ELDOpponentUnitKind::Contender, 1900, 400);
+    Rival.MaxHpP2 = Finish.Self.MaxHpP2 * 2;
+    Rival.HpP2 = Rival.MaxHpP2.GetValue() * 9 / 10;
+    Finish.Units = {Member, Rival};
+    FLDOpponentPolicyState Visit;
+    Visit.Generation = Finish.Generation;
+    Visit.Life = Finish.Self.Life;
+    Visit.VisitPOI = TEXT("l1");
+    Visit.VisitEngagedAtMs = Finish.Public.NowMs - 1000;
+    Visit.TargetHandle = Member.Handle;
+    Visit.TargetEpoch = Member.Epoch;
+    Visit.TargetEngagedAtMs = Finish.Public.NowMs - 1000;
+    const FLDOpponentDecision Kept = Decide(Finish, Visit);
+    bGood &= TestTrue(FString::Printf(TEXT("At 30%% the member is finished first (mode %u reason %u body %u)"), uint8(Kept.Mode),
+        uint8(Kept.Reason), uint8(Kept.Body.Kind)), Kept.Mode == EMode::Farm && Kept.Reason == ELDOpponentReason::FarmCamp);
+    auto Healthy = Finish;
+    Healthy.Units[0].HpP2 = 9000;
+    bGood &= TestTrue(TEXT("At 75% the stronger rival is stepped away from as before"),
+        Decide(Healthy, Visit).Reason == ELDOpponentReason::AvoidStronger);
+    auto Upon = Finish;
+    Upon.Units[1].FootCm = FVector(1900, 150, 0);
+    bGood &= TestTrue(TEXT("A stronger rival already in attack range is stepped away from"),
+        Decide(Upon, Visit).Reason == ELDOpponentReason::AvoidStronger);
+    return bGood;
+}
+
+
+// ---- Phase 2F 终局 AI (OPPONENT_AI.md「终局」): focused decisions over constructed public frames. ----
+namespace LDOpponentPolicyTests
+{
+double Num(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
+
+// The final with two routes from the turf (0, 3000) to the gate (-9000, 0): the main route over the bridge, and the side
+// route that leaves it at (-3000, 3000) for the north slope and comes down to the gate. The turf is closed (an emblem is out).
+void ChaseFrame(FLDOpponentDecisionFrame& Frame)
+{
+    FinalFrame(Frame);
+    Frame.Public.TurfState = ELDCircleState::Closed;
+    Frame.Public.DeliverMs = 2500;
+    FLDOpponentRoute& Route = Frame.Public.FinalRoutes.AddDefaulted_GetRef();
+    Route.Main = {FVector(0, 3000, 0), FVector(-3000, 3000, 0), FVector(-9000, 0, 0)};
+    Route.Side = {FVector(0, 3000, 0), FVector(-3000, 3000, 0), FVector(-3000, 6000, 0), FVector(-9000, 6000, 0), FVector(-9000, 0, 0)};
+}
+
+// The wave's emblem carried by Carrier, his public marker at Marker, pulsed just now.
+FLDEmblemView& CarriedEmblem(FLDOpponentDecisionFrame& Frame, const FGuid& Carrier, const FVector& Marker)
+{
+    FLDEmblemView& Row = Frame.Public.Emblems.AddDefaulted_GetRef();
+    Row.Serial = 7;
+    Row.Carrier = Carrier;
+    Row.PositionCm = Marker;
+    Row.ExpireAtMs = Frame.Public.NowMs + 60000;
+    Row.Ping.PulseAtMs = Frame.Public.NowMs;
+    Row.Ping.NextPulseAtMs = Frame.Public.NowMs + 3500;
+    return Row;
+}
+
+const FLDOpponentFinalNote* FindNote(const FLDOpponentDecision& Decision, ELDOpponentFinalEvent Event)
+{
+    return Decision.Notes.FindByPredicate([Event](const FLDOpponentFinalNote& Row) { return Row.Event == Event; });
+}
+
+bool WalksToPoint(const FLDOpponentDecision& Decision, const FVector& Point, double ToleranceCm = 1.)
+{
+    return Decision.Body.Kind == ELDOpponentBodyKind::MoveGround && FVector::Dist2D(Decision.Body.Point, Point) <= ToleranceCm;
+}
+}
+
+// IsHighValueChannel: a rival reading at the gate is the top interrupt target and the stun goes at once (IsSprayer missed it);
+// the same carrier walking keeps the stun in hand as the 打断底牌 (LD_AI_RESERVE) unless the own health is below 30% or he is
+// nearly dead; the F3 dock reads the same.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFinalChannelBreakTest, "Lockdown.Rules.DemoOpponentPolicy.FinalChannelBreak",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentFinalChannelBreakTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    {
+        // The result watch: a carrier who stays in the gate reads again at once, so the reset shows only as a longer remainder.
+        const FGuid Carrier = FGuid::NewGuid();
+        const auto Verdict = [&Carrier](int64 DueAtMs, bool bHeld, int64 NowMs, int64& MinLeft, const FGuid* Other = nullptr)
+        { return FString(ALDOpponentController::ChannelBreakVerdict(Carrier, Other ? *Other : Carrier, DueAtMs, bHeld, NowMs, MinLeft)); };
+        int64 MinLeft = MAX_int64;
+        TestTrue(TEXT("A read still running has no result yet"), Verdict(2000, false, 500, MinLeft).IsEmpty() && MinLeft == 1500);
+        TestTrue(TEXT("It keeps running as its remainder falls"), Verdict(2000, false, 900, MinLeft).IsEmpty() && MinLeft == 1100);
+        TestEqual(TEXT("A read that started over within one step was broken"), Verdict(3400, false, 1000, MinLeft), FString(TEXT("broken")));
+        MinLeft = MAX_int64;
+        TestEqual(TEXT("A cleared read is broken"), Verdict(0, false, 1000, MinLeft), FString(TEXT("broken")));
+        TestEqual(TEXT("A paused read is held"), Verdict(0, true, 1000, MinLeft), FString(TEXT("held")));
+        MinLeft = 1100;
+        TestTrue(TEXT("A resumed read keeps its remainder and is no break"), Verdict(2200, false, 1100, MinLeft).IsEmpty());
+        const FGuid Thief = FGuid::NewGuid();
+        TestEqual(TEXT("A new carrier ends the watch"), Verdict(2000, false, 500, MinLeft, &Thief), FString(TEXT("carrier_changed")));
+    }
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, *Catalog, Base)) { return false; }
+    const FLDDemoAIParameters& AI = Catalog->Get().Parameters.AI;
+    bool bGood = TestTrue(TEXT("The approved 打断底牌 release: below 30% own health"), AI.ReserveReleaseHPBp == 3000);
+    ChaseFrame(Base);
+    if (!TestTrue(TEXT("A stun build card composes"), CraftedWithOp(*Catalog, ELDDemoEffectOp::Stun, {ELDDemoTargetMode::Unit,
+        ELDDemoTargetMode::DirectionProjectile, ELDDemoTargetMode::DirectionLine, ELDDemoTargetMode::DirectionCone,
+        ELDDemoTargetMode::GroundPoint}, Base.Self))) { return false; }
+    FLDOpponentActiveTerms Terms;
+    FString Error;
+    if (!TestTrue(TEXT("Its skill compiles"), LDOpponentPolicy::EffectiveActive(Base.Self, Base.Self.Actives[0], *Catalog, Terms, Error))) { return false; }
+    const ELDOpponentSourceSlot Slot = Base.Self.Sources[0].Slot;
+    const double Attack = Num(Base.Self.Attributes.AttackRangeCm);
+    const double Gap = Attack + 30.;
+    bGood &= TestTrue(TEXT("The stun reaches past the basic attack"), Num(Terms.Target.RangeCm) > Gap);
+    const FGuid Rival(0xE0, 0, 0, 3);
+    const auto Casts = [Slot](const FLDOpponentDecision& Decision)
+    { return Decision.Body.Kind == ELDOpponentBodyKind::Activate && Decision.Body.Source == Slot; };
+    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input) { return LDOpponentPolicyTestDecide(Input, *Catalog); };
+
+    // He reads at the gate (live): the stun is the read's interrupt.
+    auto Reading = Base;
+    const FVector Gate = Reading.Public.Gates[0].CentreCm;
+    Reading.Units = {Unit(3, ELDOpponentUnitKind::Contender, Gate.X, Gate.Y)};
+    Reading.Self.FootCm = Gate + FVector(Gap, 0, 0);
+    FLDEmblemView& Read = CarriedEmblem(Reading, Rival, Gate);
+    Read.DeliverDueAtMs = Reading.Public.NowMs + 1500;
+    Read.Ping.bLive = true;
+    FLDOpponentDecision Decision = Decide(Reading);
+    const FLDOpponentFinalNote* Break = FindNote(Decision, ELDOpponentFinalEvent::ChannelBreak);
+    bGood &= TestTrue(FString::Printf(TEXT("A reading carrier is stunned at once (body %u)"), uint8(Decision.Body.Kind)), Casts(Decision)
+        && Break && Break->Slot == Slot && Break->Carrier == Rival && Break->Serial == 7 && !Break->bEscort);
+
+    // The same carrier on his way: the stun stays in hand, a basic attack instead.
+    auto Walking = Base;
+    const FVector Street(-1000, 3000, 0);
+    Walking.Units = {Unit(3, ELDOpponentUnitKind::Contender, Street.X, Street.Y)};
+    Walking.Self.FootCm = Street + FVector(Gap, 0, 0);
+    CarriedEmblem(Walking, Rival, Street);
+    Decision = Decide(Walking);
+    const FLDOpponentFinalNote* Held = FindNote(Decision, ELDOpponentFinalEvent::ReserveHeld);
+    bGood &= TestTrue(FString::Printf(TEXT("A walking carrier does not draw the 打断底牌 (body %u)"), uint8(Decision.Body.Kind)),
+        !Casts(Decision) && Decision.Body.Kind == ELDOpponentBodyKind::AttackUnit && Held && Held->Slot == Slot
+        && Decision.Reason == ELDOpponentReason::ChaseCarrier);
+    auto Low = Walking;
+    Low.Self.HpP2 = Low.Self.MaxHpP2 / 5;
+    bGood &= TestTrue(TEXT("Below 30% own health the 打断底牌 is free"), Casts(Decide(Low)));
+    auto Weak = Walking;
+    Weak.Units[0].HpP2 = Weak.Units[0].MaxHpP2.GetValue() / 5;
+    bGood &= TestTrue(TEXT("A nearly dead carrier is worth the 打断底牌"), Casts(Decide(Weak)));
+    // Without a rival carrier nothing is kept back.
+    auto Free = Walking;
+    Free.Public.Emblems.Reset();
+    Free.Public.TurfState = ELDCircleState::Empty;
+    Free.Public.TurfCentreCm = Street;
+    Free.Self.FootCm = Street + FVector(Gap, 0, 0);
+    bGood &= TestTrue(TEXT("With no prize carried the stun is an ordinary cast"), FindNote(Decide(Free), ELDOpponentFinalEvent::ReserveHeld) == nullptr);
+
+    // F3: a rival reading in the black box's dock.
+    auto Dock = Base;
+    Dock.Public = FLDOpponentPublicMatch();
+    Dock.Public.Phase = ELDMatchPhase::Development;
+    Dock.Public.NowMs = Base.Public.NowMs;
+    Dock.Public.FieldNowMs = 520000;
+    Dock.POIs = {POI(TEXT("capture"), ELDOpponentPOIKind::Capture, 0, 3000)};
+    FLDObjectiveView& Box = Dock.Public.Objectives.AddDefaulted_GetRef();
+    Box.Serial = 3;
+    Box.Kind = ELDObjectiveKind::Escort;
+    Box.Phase = ELDObjectivePhase::Open;
+    Box.CentreCm = FVector(2000, 0, 0);
+    Box.RadiusCm = 250.f;
+    Box.SprayNeedMs = 2500;
+    Box.Carrier = Rival;
+    Box.BoxCm = Box.CentreCm;
+    Box.BoxExpireAtMs = Dock.Public.NowMs + 60000;
+    Box.DeliverDueAtMs = Dock.Public.NowMs + 1500;
+    Box.Ping.bLive = true;
+    Dock.Units = {Unit(3, ELDOpponentUnitKind::Contender, Box.CentreCm.X, Box.CentreCm.Y)};
+    Dock.Self.FootCm = Box.CentreCm + FVector(Gap, 0, 0);
+    Decision = Decide(Dock);
+    Break = FindNote(Decision, ELDOpponentFinalEvent::ChannelBreak);
+    bGood &= TestTrue(FString::Printf(TEXT("A carrier reading in the F3 dock is stunned too (reason %u body %u)"), uint8(Decision.Reason),
+        uint8(Decision.Body.Kind)), Casts(Decision) && Break && Break->bEscort && Break->Serial == 3);
+    return bGood;
+}
+
+// The read's ETA rule: the own walk into the gate plus AI.ChannelEtaMarginSec against what is left of the read (a held read
+// always waits); in time the body rushes in, too late it plays for the next wave at the turf.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFinalChannelEtaTest, "Lockdown.Rules.DemoOpponentPolicy.FinalChannelEta",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentFinalChannelEtaTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, *Catalog, Base)) { return false; }
+    ChaseFrame(Base);
+    const double Speed = Num(Base.Self.Attributes.MoveSpeedCmPerSec);
+    const FLDDeliveryGateView Gate = Base.Public.Gates[0];
+    FLDEmblemView& Read = CarriedEmblem(Base, FGuid(0xE0, 0, 0, 3), Gate.CentreCm);
+    Read.DeliverDueAtMs = Base.Public.NowMs + 2500;
+    Read.Ping.bLive = true;
+    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input) { return LDOpponentPolicyTestDecide(Input, *Catalog); };
+    bool bGood = TestTrue(TEXT("A body walks"), Speed > 0);
+    auto Near = Base;
+    Near.Self.FootCm = Gate.CentreCm + FVector(Gate.RadiusCm + Speed, 0, 0);
+    FLDOpponentDecision Decision = Decide(Near);
+    const FLDOpponentFinalNote* Rush = FindNote(Decision, ELDOpponentFinalEvent::ChannelRush);
+    bGood &= TestTrue(FString::Printf(TEXT("1 s from the gate with 2.5 s of read left: rush in (reason %u)"), uint8(Decision.Reason)),
+        WalksToPoint(Decision, Gate.CentreCm) && Decision.Reason == ELDOpponentReason::ChaseCarrier && Rush
+        && FMath::Abs(Rush->EtaMs - 1000) <= 2 && Rush->RemainMs == 2500);
+    auto Far = Base;
+    Far.Self.FootCm = Gate.CentreCm + FVector(Gate.RadiusCm + 5. * Speed, 0, 0);
+    Decision = Decide(Far);
+    bGood &= TestTrue(FString::Printf(TEXT("5 s away: the read is given up for the turf (reason %u)"), uint8(Decision.Reason)),
+        WalksToPoint(Decision, Base.Public.TurfCentreCm) && Decision.Reason == ELDOpponentReason::ContestCapture
+        && FindNote(Decision, ELDOpponentFinalEvent::ChannelLate) && !FindNote(Decision, ELDOpponentFinalEvent::ChannelRush));
+    auto Held = Far;
+    Held.Public.Emblems[0].DeliverDueAtMs = 0;
+    Held.Public.Emblems[0].bDeliverHeld = true;
+    Decision = Decide(Held);
+    bGood &= TestTrue(TEXT("A held read waits for anyone: rush in"), WalksToPoint(Decision, Gate.CentreCm)
+        && FindNote(Decision, ELDOpponentFinalEvent::ChannelRush));
+    auto Inside = Base;
+    Inside.Self.FootCm = Gate.CentreCm + FVector(Gate.RadiusCm * .5, 0, 0);
+    Decision = Decide(Inside);
+    bGood &= TestTrue(TEXT("In the gate the body stands: its presence holds the read"), Decision.Body.Kind == ELDOpponentBodyKind::None
+        && Decision.Reason == ELDOpponentReason::ChaseCarrier);
+    return bGood;
+}
+
+// 推人几何预判: the push keeps the 58% passive floor for a hidden build, a static wall stops it (a pin is no break, D0) and
+// only an upgraded push turns the wall into a stun; a push build's interrupt at a reading carrier follows that forecast.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFinalPushForecastTest, "Lockdown.Rules.DemoOpponentPolicy.FinalPushForecast",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentFinalPushForecastTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoGrammarParameters& Grammar = Catalog->Get().Parameters.Grammar;
+    bool bGood = TestEqual(TEXT("The approved passive push floor is 58%"), Grammar.PushKeepFloorBp, int64(5800));
+    const FVector Centre = FVector::ZeroVector, West(-1, 0, 0);
+    LDOpponentPolicy::FLDPushForecast F = LDOpponentPolicy::ForecastPush(Grammar, Centre, West, 400., {}, {}, 0, Centre, 250.);
+    bGood &= TestTrue(TEXT("A hidden build keeps at least 58%: 232 cm stays inside a 250 cm gate"),
+        FMath::IsNearlyEqual(F.TravelCm, 232., .01) && !F.bLeavesCircle && !F.Breaks());
+    F = LDOpponentPolicy::ForecastPush(Grammar, Centre, West, 400., TOptional<int64>(0), {}, 0, Centre, 250.);
+    bGood &= TestTrue(TEXT("Without resistance the whole push leaves it"), FMath::IsNearlyEqual(F.TravelCm, 400., .01) && F.Breaks());
+    F = LDOpponentPolicy::ForecastPush(Grammar, Centre, West, 400., TOptional<int64>(10000), {}, 0, Centre, 250.);
+    bGood &= TestTrue(TEXT("1 / (1 + Σ): a 100% resistance would halve it; the 58% floor holds"), FMath::IsNearlyEqual(F.TravelCm, 232., .01));
+    const FVector Edge(-100, 0, 0);
+    F = LDOpponentPolicy::ForecastPush(Grammar, Edge, West, 400., {}, {}, 0, Centre, 250.);
+    bGood &= TestTrue(TEXT("From near the edge it leaves the gate"), F.bLeavesCircle && F.Breaks());
+    F = LDOpponentPolicy::ForecastPush(Grammar, Edge, West, 400., {}, TOptional<double>(40.), 0, Centre, 250.);
+    bGood &= TestTrue(TEXT("A wall 40 cm behind pins him inside: no break (D0)"), F.bPinned && F.StunMs == 0 && !F.bLeavesCircle && !F.Breaks()
+        && FMath::IsNearlyEqual(F.TravelCm, 40., .01));
+    F = LDOpponentPolicy::ForecastPush(Grammar, Edge, West, 400., {}, TOptional<double>(40.), 600, Centre, 250.);
+    bGood &= TestTrue(TEXT("An upgraded push turns the wall into a stun that breaks the read"), F.StunMs == 600 && F.Breaks());
+
+    // A push build at a reading carrier: the interrupt (LD_AI_CHANNEL_BREAK) only where the forecast leaves the gate.
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, *Catalog, Base)) { return false; }
+    ChaseFrame(Base);
+    if (!CraftedWithOp(*Catalog, ELDDemoEffectOp::Knockback, {ELDDemoTargetMode::DirectionProjectile, ELDDemoTargetMode::DirectionLine,
+        ELDDemoTargetMode::DirectionCone, ELDDemoTargetMode::Unit}, Base.Self))
+    {
+        AddInfo(TEXT("No push build card composes; the policy half is skipped."));
+        return bGood;
+    }
+    FLDOpponentActiveTerms Terms;
+    FString Error;
+    if (!TestTrue(TEXT("Its skill compiles"), LDOpponentPolicy::EffectiveActive(Base.Self, Base.Self.Actives[0], *Catalog, Terms, Error))) { return false; }
+    double PushCm = 0.;
+    for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+    {
+        if (Effect.GetOp() == ELDDemoEffectOp::Knockback) { PushCm = FMath::Max(PushCm, Num(Effect.DistanceCm)); }
+    }
+    const FLDDeliveryGateView Gate = Base.Public.Gates[0];
+    const double Gap = FMath::Min(Num(Terms.Target.RangeCm) - 20., 150.);
+    for (const double Offset : {0., -(double(Gate.RadiusCm) - 20.)})
+    {
+        auto Frame = Base;
+        const FVector Foot = Gate.CentreCm + FVector(Offset, 0, 0);
+        Frame.Units = {Unit(3, ELDOpponentUnitKind::Contender, Foot.X, Foot.Y)};
+        Frame.Self.FootCm = Foot + FVector(Gap, 0, 0);
+        FLDEmblemView& Read = CarriedEmblem(Frame, FGuid(0xE0, 0, 0, 3), Foot);
+        Read.DeliverDueAtMs = Frame.Public.NowMs + 1500;
+        Read.Ping.bLive = true;
+        const bool bBreaks = LDOpponentPolicy::ForecastPush(Grammar, Foot, West, PushCm, {}, {}, 0, Gate.CentreCm, Gate.RadiusCm).Breaks();
+        FLDOpponentPolicyState State;
+        const FLDOpponentDecision Decision = LDOpponentPolicy::Decide(Frame, *Catalog, State);
+        bGood &= TestEqual(FString::Printf(TEXT("A push of %.0f cm from %.0f cm off the centre is an interrupt only if it leaves the gate"),
+            PushCm, -Offset), FindNote(Decision, ELDOpponentFinalEvent::ChannelBreak) != nullptr, bBreaks);
+    }
+    return bGood;
+}
+
+// The carrier's route: with ≥2 rivals on the main route ahead it turns onto the side route in the window right after a sonar
+// pulse (or at once when the fork comes before the next pulse), takes the 加速带 on the way, and stays on the main walk
+// otherwise; the 8 s overheat is headed off by walking straight for the gate.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFinalCarrierRouteTest, "Lockdown.Rules.DemoOpponentPolicy.FinalCarrierRoute",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentFinalCarrierRouteTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, *Catalog, Base)) { return false; }
+    const FLDDemoAIParameters& AI = Catalog->Get().Parameters.AI;
+    bool bGood = TestTrue(TEXT("The approved block: two rivals on the bridge"), AI.RouteBlockCount == 2 && AI.BridgeBrawlCount == 2);
+    ChaseFrame(Base);
+    const FVector Gate = Base.Public.Gates[0].CentreCm;
+    const int64 Now = Base.Public.NowMs;
+    Base.Self.FootCm = FVector(-500, 3000, 0);
+    CarriedEmblem(Base, Base.Self.ContenderId, Base.Self.FootCm);
+    Base.Units = {Unit(3, ELDOpponentUnitKind::Contender, -5000, 2000), Unit(4, ELDOpponentUnitKind::Contender, -6000, 1500)};
+    const auto Pulse = [Now](FLDOpponentDecisionFrame& Frame, int64 AgoMs, int64 NextMs)
+    {
+        Frame.Public.Emblems[0].Ping.PulseAtMs = Now - AgoMs;
+        Frame.Public.Emblems[0].Ping.NextPulseAtMs = Now + NextMs;
+    };
+    // Just after a pulse: onto the side route.
+    auto Window = Base;
+    Pulse(Window, 200, 3300);
+    FLDOpponentPolicyState Kept;
+    FLDOpponentDecision Decision = LDOpponentPolicy::Decide(Window, *Catalog, Kept);
+    const FLDOpponentFinalNote* Detour = FindNote(Decision, ELDOpponentFinalEvent::Detour);
+    bGood &= TestTrue(FString::Printf(TEXT("Two rivals on the bridge, a pulse just gone: the side route (to %s)"), *Decision.Body.Point.ToString()),
+        WalksToPoint(Decision, FVector(-3000, 3000, 0)) && Decision.Reason == ELDOpponentReason::CarryEmblem
+        && Detour && Detour->Route == 1 && Detour->Cause == 0 && Detour->Count == 2);
+    // The turn holds through the next decisions.
+    auto Later = Window;
+    Later.Self.FootCm = FVector(-2900, 3000, 0);
+    Later.Public.Emblems[0].PositionCm = Later.Self.FootCm;
+    Pulse(Later, 2500, 1000);
+    Decision = LDOpponentPolicy::Decide(Later, *Catalog, Kept);
+    bGood &= TestTrue(TEXT("Once turned the carrier keeps to the side route"), WalksToPoint(Decision, FVector(-3000, 6000, 0)));
+    // Mid-pulse with the fork still far: the plain walk to the gate (the turn waits for the next pulse).
+    auto Mid = Base;
+    Pulse(Mid, 2000, 1500);
+    FLDOpponentPolicyState Fresh;
+    Decision = LDOpponentPolicy::Decide(Mid, *Catalog, Fresh);
+    bGood &= TestTrue(TEXT("Mid-pulse the turn waits: the main walk"), WalksToPoint(Decision, Gate) && !FindNote(Decision, ELDOpponentFinalEvent::Detour));
+    // The fork comes before the next pulse: turn now.
+    auto AtFork = Mid;
+    AtFork.Self.FootCm = FVector(-2800, 3000, 0);
+    FLDOpponentPolicyState Fork;
+    Decision = LDOpponentPolicy::Decide(AtFork, *Catalog, Fork);
+    bGood &= TestTrue(TEXT("At the fork the turn does not wait"), WalksToPoint(Decision, FVector(-3000, 6000, 0)) && FindNote(Decision, ELDOpponentFinalEvent::Detour));
+    // The 加速带 on the side route's entry is stepped on first.
+    auto Pad = Window;
+    Pad.Self.FootCm = FVector(-2900, 3000, 0);
+    Pad.Public.BoostPadsCm = {FVector(-3000, 3500, 0)};
+    Pad.Public.BoostRadiusCm = 150.;
+    FLDOpponentPolicyState Boost;
+    Decision = LDOpponentPolicy::Decide(Pad, *Catalog, Boost);
+    bGood &= TestTrue(TEXT("The pad on the way is taken"), WalksToPoint(Decision, FVector(-3000, 3500, 0)));
+    // Review1-B: no lock at the start: already 6 m past the fork onto the bridge (within AI.RouteSwitchBacktrackCm 8 m) the
+    // blocked carrier still turns back to the side route; 10 m past it, on the bridge's point of no return, he walks on.
+    const FVector Along = (FVector(-9000, 0, 0) - FVector(-3000, 3000, 0)).GetSafeNormal();
+    auto Past = Window;
+    Past.Self.FootCm = FVector(-3000, 3000, 0) + Along * 600.;
+    Past.Public.Emblems[0].PositionCm = Past.Self.FootCm;
+    FLDOpponentPolicyState Turn;
+    Decision = LDOpponentPolicy::Decide(Past, *Catalog, Turn);
+    bGood &= TestTrue(TEXT("6 m past the fork, blocked: back to the side route"), FindNote(Decision, ELDOpponentFinalEvent::Detour) && Turn.CarryRoute == 1
+        && WalksToPoint(Decision, FVector(-3000, 6000, 0)));
+    auto Beyond = Window;
+    Beyond.Self.FootCm = FVector(-3000, 3000, 0) + Along * 1000.;
+    Beyond.Public.Emblems[0].PositionCm = Beyond.Self.FootCm;
+    FLDOpponentPolicyState Committed;
+    Decision = LDOpponentPolicy::Decide(Beyond, *Catalog, Committed);
+    bGood &= TestTrue(TEXT("10 m past the fork: no turning back"), !FindNote(Decision, ELDOpponentFinalEvent::Detour) && Committed.CarryRoute == 0
+        && WalksToPoint(Decision, Gate));
+    // One rival is no block.
+    auto One = Window;
+    One.Units.SetNum(1);
+    FLDOpponentPolicyState Single;
+    Decision = LDOpponentPolicy::Decide(One, *Catalog, Single);
+    bGood &= TestTrue(TEXT("One rival on the bridge: the main walk"), WalksToPoint(Decision, Gate));
+    // Review1-B 切北坡: up the side route his walk to the gate grows, but every 5 m along it is progress: no stall guard.
+    auto Slope = One;
+    Slope.Self.FootCm = FVector(-3000, 4000, 0);
+    Slope.GatePathCm = 8000.;
+    FLDOpponentPolicyState Climb;
+    LDOpponentPolicy::Decide(Slope, *Catalog, Climb);
+    Climb.CarryRoute = 1;
+    Slope.Public.NowMs = Now + AI.CarryStallGuardMs - 1000;
+    Slope.Self.FootCm = FVector(-3000, 4600, 0);
+    Slope.GatePathCm = 8300.;
+    LDOpponentPolicy::Decide(Slope, *Catalog, Climb);
+    Slope.Public.NowMs = Now + AI.CarryStallGuardMs + 500;
+    Slope.Self.FootCm = FVector(-3000, 4700, 0);
+    Slope.GatePathCm = 8400.;
+    Decision = LDOpponentPolicy::Decide(Slope, *Catalog, Climb);
+    bGood &= TestTrue(TEXT("Progress along the side route keeps the stall guard off"), !FindNote(Decision, ELDOpponentFinalEvent::StallGuard)
+        && !Climb.bStallGuard && Climb.CarryRoute == 1 && !WalksToPoint(Decision, Gate));
+    Slope.Public.NowMs = Now + 2 * AI.CarryStallGuardMs;
+    Decision = LDOpponentPolicy::Decide(Slope, *Catalog, Climb);
+    bGood &= TestTrue(TEXT("Standing on the side route still trips it"), FindNote(Decision, ELDOpponentFinalEvent::StallGuard) && WalksToPoint(Decision, Gate));
+
+    // Stall guard: no 500 cm of progress for AI.CarryStallGuardSec while far from the gate: straight for the gate.
+    auto Stall = One;
+    Stall.GatePathCm = 8000.;
+    FLDOpponentPolicyState Watch;
+    Watch.CarryRoute = 1;
+    LDOpponentPolicy::Decide(Stall, *Catalog, Watch);
+    Watch.CarryRoute = 1;
+    Stall.Public.NowMs = Now + AI.CarryStallGuardMs - 1000;
+    Stall.GatePathCm = 7900.;
+    Decision = LDOpponentPolicy::Decide(Stall, *Catalog, Watch);
+    bGood &= TestTrue(TEXT("Before the guard the side route holds"), !WalksToPoint(Decision, Gate) && !FindNote(Decision, ELDOpponentFinalEvent::StallGuard));
+    Stall.Public.NowMs = Now + AI.CarryStallGuardMs;
+    Stall.GatePathCm = 7800.;
+    Decision = LDOpponentPolicy::Decide(Stall, *Catalog, Watch);
+    const FLDOpponentFinalNote* Guard = FindNote(Decision, ELDOpponentFinalEvent::StallGuard);
+    bGood &= TestTrue(TEXT("At the guard the carrier walks straight for the gate"), WalksToPoint(Decision, Gate) && Guard
+        && Guard->EtaMs >= AI.CarryStallGuardMs && Guard->Count == 0 && Watch.CarryRoute == 0);
+    auto Hot = One;
+    Hot.Public.Emblems[0].Ping.bOverheated = true;
+    FLDOpponentPolicyState Overheated;
+    Decision = LDOpponentPolicy::Decide(Hot, *Catalog, Overheated);
+    Guard = FindNote(Decision, ELDOpponentFinalEvent::StallGuard);
+    bGood &= TestTrue(TEXT("An overheated carrier walks straight for the gate"), WalksToPoint(Decision, Gate) && Guard && Guard->Count == 1);
+    return bGood;
+}
+
+// 死章止损: an emblem that cannot be walked to the gate before it expires (its life stands still through the read), or walked
+// there and read before the final ends, is given up for the turf, by its carrier and by the bodies chasing it; the F3 box
+// likewise stops being an errand.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFinalDeadEmblemTest, "Lockdown.Rules.DemoOpponentPolicy.FinalDeadEmblem",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentFinalDeadEmblemTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, *Catalog, Base)) { return false; }
+    ChaseFrame(Base);
+    const FVector Turf = Base.Public.TurfCentreCm;
+    const int64 Now = Base.Public.NowMs;
+    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input) { return LDOpponentPolicyTestDecide(Input, *Catalog); };
+    Base.Self.FootCm = FVector(-500, 3000, 0);
+    auto Carrier = Base;
+    CarriedEmblem(Carrier, Carrier.Self.ContenderId, Carrier.Self.FootCm);
+    FLDOpponentDecision Decision = Decide(Carrier);
+    bool bGood = TestTrue(TEXT("A live emblem is carried"), Decision.Reason == ELDOpponentReason::CarryEmblem
+        && !FindNote(Decision, ELDOpponentFinalEvent::DeadEmblem));
+    Carrier.Public.Emblems[0].ExpireAtMs = Now + 3000;
+    Decision = Decide(Carrier);
+    const FLDOpponentFinalNote* Dead = FindNote(Decision, ELDOpponentFinalEvent::DeadEmblem);
+    bGood &= TestTrue(FString::Printf(TEXT("3 s left for a 90 m walk and a 2.5 s read: back to the turf (reason %u)"), uint8(Decision.Reason)),
+        WalksToPoint(Decision, Turf) && Decision.Reason == ELDOpponentReason::ContestCapture && Dead && Dead->Cause == 0
+        && Dead->RemainMs == 3000 && Dead->EtaMs > 3000);
+    auto Ending = Carrier;
+    Ending.Public.Emblems[0].ExpireAtMs = Now + 60000;
+    Ending.Public.ShowdownEndsAtMs = Now + 3000;
+    Decision = Decide(Ending);
+    bGood &= TestTrue(TEXT("The final's end counts like the emblem's"), Decision.Reason == ELDOpponentReason::ContestCapture
+        && FindNote(Decision, ELDOpponentFinalEvent::DeadEmblem));
+    auto Chaser = Base;
+    CarriedEmblem(Chaser, FGuid(0xE0, 0, 0, 3), FVector(1000, 3000, 0)).ExpireAtMs = Now + 3000;
+    Decision = Decide(Chaser);
+    Dead = FindNote(Decision, ELDOpponentFinalEvent::DeadEmblem);
+    bGood &= TestTrue(TEXT("A rival's dead emblem is not chased: the turf"), Decision.Reason == ELDOpponentReason::ContestCapture && Dead && Dead->Cause == 1);
+    // The emblem's life stands still while its carrier reads at the gate (FLDTurfRush): only the walk and
+    // AI.DeadEmblemMarginSec must fit in it; the final's end still needs the read too.
+    const FLDDeliveryGateView Gate = Base.Public.Gates[0];
+    const double Speed = Num(Base.Self.Attributes.MoveSpeedCmPerSec);
+    const int64 Margin = Catalog->Get().Parameters.AI.DeadEmblemMarginMs;
+    auto Close = Base;
+    Close.Self.FootCm = Gate.CentreCm + FVector(Gate.RadiusCm + Speed, 0, 0);
+    CarriedEmblem(Close, Close.Self.ContenderId, Close.Self.FootCm).ExpireAtMs = Now + 1000 + Margin + 500;
+    Decision = Decide(Close);
+    bGood &= TestTrue(FString::Printf(TEXT("1 s from the gate, life for the walk but not the %lld ms read: carried (reason %u)"),
+        Close.Public.DeliverMs, uint8(Decision.Reason)), Close.Public.DeliverMs > 500
+        && Decision.Reason == ELDOpponentReason::CarryEmblem && !FindNote(Decision, ELDOpponentFinalEvent::DeadEmblem));
+    auto CloseEnding = Close;
+    CloseEnding.Public.Emblems[0].ExpireAtMs = Now + 60000;
+    CloseEnding.Public.ShowdownEndsAtMs = Now + 1000 + Margin + 500;
+    Decision = Decide(CloseEnding);
+    Dead = FindNote(Decision, ELDOpponentFinalEvent::DeadEmblem);
+    bGood &= TestTrue(TEXT("The same walk with the final ending before the read is done: given up"),
+        Decision.Reason == ELDOpponentReason::ContestCapture && Dead && Dead->RemainMs == 1000 + Margin + 500
+        && FMath::Abs(Dead->EtaMs - (1000 + Margin + CloseEnding.Public.DeliverMs)) <= 2);
+    return bGood;
+}
+
+// 设伏: a creation build lays its trap on the choke the carrier must still pass and it reaches first (the routes' fork while he
+// has not reached it, the gate mouth of his route after), once per choke; anyone heading for the gate past ≥2 bodies brawling
+// on the bridge goes by the side route; a carrier farther from the gate than the body is cut off ahead on his route.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFinalAmbushTest, "Lockdown.Rules.DemoOpponentPolicy.FinalAmbush",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentFinalAmbushTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, *Catalog, Base)) { return false; }
+    ChaseFrame(Base);
+    const FVector Gate = Base.Public.Gates[0].CentreCm;
+    const FGuid Rival(0xE0, 0, 0, 9);
+    const FLDOpponentRoute Route = Base.Public.FinalRoutes[0];
+    bool bGood = true;
+
+    // Bridge brawl and the route interception need no creation.
+    auto Brawl = Base;
+    Brawl.Self.FootCm = FVector(-500, 3000, 0);
+    CarriedEmblem(Brawl, Rival, FVector(-8500, 250, 0));
+    Brawl.Units = {Unit(3, ELDOpponentUnitKind::Contender, -5000, 2000), Unit(4, ELDOpponentUnitKind::Contender, -6000, 1500)};
+    FLDOpponentPolicyState Detour;
+    FLDOpponentDecision Decision = LDOpponentPolicy::Decide(Brawl, *Catalog, Detour);
+    const FLDOpponentFinalNote* Side = FindNote(Decision, ELDOpponentFinalEvent::Detour);
+    bGood &= TestTrue(FString::Printf(TEXT("Two bodies brawling on the bridge: the ambush walk goes by the side route (to %s)"),
+        *Decision.Body.Point.ToString()), WalksToPoint(Decision, FVector(-3000, 3000, 0)) && Decision.Reason == ELDOpponentReason::AmbushGate
+        && Side && Side->Cause == 1 && Side->Count == 2);
+    auto Clear = Brawl;
+    Clear.Units.SetNum(1);
+    FLDOpponentPolicyState Straight;
+    Decision = LDOpponentPolicy::Decide(Clear, *Catalog, Straight);
+    bGood &= TestTrue(TEXT("One body on the bridge: straight to the gate"), WalksToPoint(Decision, Gate) && !FindNote(Decision, ELDOpponentFinalEvent::Detour));
+
+    auto Cut = Base;
+    Cut.Self.FootCm = FVector(-6000, 1500, 0);
+    CarriedEmblem(Cut, Rival, FVector(-500, 3000, 0));
+    FLDOpponentPolicyState Intercept;
+    Decision = LDOpponentPolicy::Decide(Cut, *Catalog, Intercept);
+    const FLDOpponentFinalNote* Ahead = FindNote(Decision, ELDOpponentFinalEvent::RouteIntercept);
+    const double Along = LDFieldEscort::ProjectAlongCm(Route.Main, Decision.Body.Point);
+    bGood &= TestTrue(FString::Printf(TEXT("A carrier behind the body is cut off ahead on his route (%.0f cm along)"), Along),
+        Decision.Body.Kind == ELDOpponentBodyKind::MoveGround && LDFieldEscort::DistanceToPolylineCm(Decision.Body.Point, Route.Main) < 1.
+        && Along >= 500. + Num(Catalog->Get().Parameters.AI.InterceptLeadCm) - 1. && Ahead && Ahead->Route == 0
+        && Decision.Reason == ELDOpponentReason::ChaseCarrier);
+
+    // A creation build.
+    if (!TestTrue(TEXT("A contact trap build card composes"), CraftedWithOp(*Catalog, ELDDemoEffectOp::ContactTrap, {ELDDemoTargetMode::GroundPoint}, Base.Self)))
+    {
+        return false;
+    }
+    const ELDOpponentSourceSlot Slot = Base.Self.Sources[0].Slot;
+    auto Fork = Base;
+    Fork.Self.FootCm = FVector(-3000, 3200, 0);
+    CarriedEmblem(Fork, Rival, FVector(-500, 3000, 0));
+    FLDOpponentPolicyState Trap;
+    Decision = LDOpponentPolicy::Decide(Fork, *Catalog, Trap);
+    const FLDOpponentFinalNote* Laid = FindNote(Decision, ELDOpponentFinalEvent::Ambush);
+    bGood &= TestTrue(FString::Printf(TEXT("The trap goes on the routes' fork ahead of him (at %s)"), *Decision.Body.Point.ToString()),
+        Decision.Body.Kind == ELDOpponentBodyKind::Activate && Decision.Body.Source == Slot && Decision.Body.TargetMode == ELDDemoTargetMode::GroundPoint
+        && FMath::Abs(Decision.Body.Point.X + 3000.) < 1. && FMath::Abs(Decision.Body.Point.Y - 3000.) <= 80.
+        && Decision.Reason == ELDOpponentReason::AmbushGate && Laid && Laid->Cause == 0 && Laid->Slot == Slot);
+    Decision = LDOpponentPolicy::Decide(Fork, *Catalog, Trap);
+    bGood &= TestTrue(TEXT("One trap per choke"), Decision.Body.Kind != ELDOpponentBodyKind::Activate && !FindNote(Decision, ELDOpponentFinalEvent::Ambush));
+    auto Late = Base;
+    Late.Self.FootCm = FVector(-3000, 4500, 0);
+    CarriedEmblem(Late, Rival, FVector(-2900, 3000, 0));
+    FLDOpponentPolicyState Slow;
+    Decision = LDOpponentPolicy::Decide(Late, *Catalog, Slow);
+    bGood &= TestTrue(TEXT("A choke he reaches first is no ambush"), !FindNote(Decision, ELDOpponentFinalEvent::Ambush) && Decision.Body.Kind != ELDOpponentBodyKind::Activate);
+    auto Mouth = Base;
+    const double MouthAlong = LDFieldEscort::Length2DCm(Route.Main) - (Mouth.Public.Gates[0].RadiusCm + Num(Catalog->Get().Parameters.AI.AmbushGateOffsetCm));
+    const FVector MouthPoint = LDFieldEscort::PointAlong(Route.Main, MouthAlong);
+    Mouth.Self.FootCm = MouthPoint + FVector(0, 100, 0);
+    CarriedEmblem(Mouth, Rival, FVector(-4000, 2500, 0));
+    FLDOpponentPolicyState Gateway;
+    Decision = LDOpponentPolicy::Decide(Mouth, *Catalog, Gateway);
+    Laid = FindNote(Decision, ELDOpponentFinalEvent::Ambush);
+    bGood &= TestTrue(FString::Printf(TEXT("Past the fork the trap goes on his route's gate mouth (at %s)"), *Decision.Body.Point.ToString()),
+        Decision.Body.Kind == ELDOpponentBodyKind::Activate && FVector::Dist2D(Decision.Body.Point, MouthPoint) < 1. && Laid && Laid->Cause == 1);
+    return bGood;
+}
+
+// 预判复活点拦截: the final respawn ahead of the carrier's estimated place (his marker, its age at the base speed, and
+// AI.InterceptLeadCm) along the main route; none ahead, the one nearest the gate.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFinalRespawnInterceptTest, "Lockdown.Rules.DemoOpponentPolicy.FinalRespawnIntercept",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentFinalRespawnInterceptTest::RunTest(const FString& Parameters)
+{
+    const TArray<FVector> Route{FVector(0, 3000, 0), FVector(-3000, 3000, 0), FVector(-9000, 0, 0)};
+    TArray<FVector> Respawns;
+    for (const double Along : {0., 2400., 4800., 7200., 9600.}) { Respawns.Add(LDFieldEscort::PointAlong(Route, Along)); }
+    const FVector Marker = LDFieldEscort::PointAlong(Route, 2000.);
+    bool bGood = TestEqual(TEXT("2000 cm along, 1 s old at 500 cm/s, 600 cm lead: the respawn at 4800 cm"),
+        LDOpponentPolicy::InterceptRespawn(Respawns, Route, Marker, 1000, 500., 600.), 2);
+    bGood &= TestEqual(TEXT("A fresh marker with no lead: the next respawn ahead"),
+        LDOpponentPolicy::InterceptRespawn(Respawns, Route, Marker, 0, 500., 0.), 1);
+    bGood &= TestEqual(TEXT("Past the last respawn: the one nearest the gate"),
+        LDOpponentPolicy::InterceptRespawn(Respawns, Route, LDFieldEscort::PointAlong(Route, 9000.), 1000, 500., 600.), 4);
+    bGood &= TestEqual(TEXT("No route, no pick"), LDOpponentPolicy::InterceptRespawn(Respawns, {}, Marker, 0, 500., 0.), int32(INDEX_NONE));
+    return bGood;
+}
+
+// Playtest 0.17.0 (the human out-farmed every AI several times over): in a quiet window (no objective act open, no rival)
+// a body bound for an errand that is no fight clears an active camp on its way first, when that camp's XP per ms of the walk
+// it adds plus its clear beats the errand. The same camp the same walk away but off the way (behind the body) does not.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentWaysideCampTest, "Lockdown.Rules.DemoOpponentPolicy.WaysideCamp",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentWaysideCampTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    WithoutCamps(Base);
+    Base.Self.FootCm = FVector::ZeroVector;
+    Base.Public.FieldNowMs = 0;
+    Base.POIs.Add(POI(TEXT("mini_flag_0"), ELDOpponentPOIKind::MiniFlag, 2000, 0));
+    Base.Public.Objectives.SetNum(1);
+    FLDObjectiveView& Flag = Base.Public.Objectives[0];
+    Flag.Serial = 1;
+    Flag.Kind = ELDObjectiveKind::MiniFlag;
+    Flag.Phase = ELDObjectivePhase::Announced;
+    Flag.AnchorId = TEXT("mini_flag_0");
+    Flag.CentreCm = FVector(2000, 0, 0);
+    Flag.RadiusCm = 200.f;
+    // One scavenger camp 1200 cm from the body either way: on the walk to the flag, or behind the body (1200 cm off that
+    // walk, outside its 900 cm leash). Farming it from here pays the same either way.
+    FLDOpponentDecisionFrame OnWay = Base, Behind = Base;
+    OnWay.POIs.Add(POI(TEXT("l1"), ELDOpponentPOIKind::Camp, 1200, 0, TEXT("monster_scavenger")));
+    Behind.POIs.Add(POI(TEXT("l1"), ELDOpponentPOIKind::Camp, -1200, 0, TEXT("monster_scavenger")));
+    // The flag's opening swept from far off toward now: the first one whose errand outpays farming that camp, so the
+    // errand beats the farm by at most one step (5 %).
+    int64 Threshold = -1;
+    bool bFarmedFirst = false;
+    for (double Wait = 600000.; Wait >= 1000.; Wait *= .95)
+    {
+        Behind.Public.Objectives[0].OpensAtT = int64(Wait);
+        FLDOpponentPolicyState State;
+        const FLDOpponentDecision Decision = LDOpponentPolicy::Decide(Behind, C, State);
+        if (Wait == 600000.) { bFarmedFirst = Decision.Mode == ELDOpponentMode::Farm && Decision.Body.POI == FName(TEXT("l1")); }
+        if (Decision.Reason == ELDOpponentReason::ContestObjective)
+        {
+            Threshold = int64(Wait);
+            break;
+        }
+    }
+    bool bGood = TestTrue(TEXT("A flag opening ten minutes away does not outpay farming the camp"), bFarmedFirst);
+    if (!TestTrue(TEXT("A nearer opening outpays farming the camp: the body behind it walks to the flag"), Threshold > 0)) { return false; }
+    OnWay.Public.Objectives[0].OpensAtT = Threshold;
+    FLDOpponentPolicyState Quiet;
+    bGood &= Expect(*this, TEXT("A quiet body bound for the flag clears the camp on its way first"), LDOpponentPolicy::Decide(OnWay, C, Quiet),
+        ELDOpponentMode::Farm, ELDOpponentBodyKind::MoveGround, TEXT("l1"));
+    bGood &= TestTrue(TEXT("and visits that camp"), Quiet.VisitPOI == FName(TEXT("l1")));
+    // An open act is no quiet window: the errand goes first.
+    FLDOpponentDecisionFrame Running = OnWay;
+    Running.Public.Objectives[0].Phase = ELDObjectivePhase::Open;
+    FLDOpponentPolicyState Busy;
+    bGood &= TestTrue(TEXT("With the flag open the body goes for it, not the camp on its way"),
+        LDOpponentPolicy::Decide(Running, C, Busy).Reason == ELDOpponentReason::ContestObjective);
+    return bGood;
+}
+
+// Playtest 0.17.0 (every AI kept W ground, E projectile): a rest window changes W or E to the delivery of the build's stat
+// focus (strength the targeted strike, physique the burst round the body), so different builds field different W/E kits.
+// A build whose focus delivery the default kit already holds keeps it, a tied or empty build has no focus, and the cards on
+// a slot still outweigh the focus.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentStatFocusDeliveryTest, "Lockdown.Rules.DemoOpponentPolicy.StatFocusDelivery",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentStatFocusDeliveryTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const FLDDemoContentDefinitions& Content = C.Get();
+    if (!TestTrue(TEXT("The approved catalog has crafted deliveries"), LDOpponentPolicy::HasCraftedDeliveries(C))) { return false; }
+    const auto ModeOf = [&C](const FString& Id)
+    {
+        const FLDDemoAbilityDefinition* Found = nullptr;
+        FString Ignored;
+        return C.FindAbility(Id, Found, Ignored) && Found ? Found->Target.Mode : ELDDemoTargetMode::DirectionCone;
+    };
+    const auto Focused = [&C](const TMap<FString, int32>& Points)
+    {
+        FLDOpponentSelf Self;
+        Self.Level = 10;
+        Self.Actives = {DefaultSkill(C, 0), DefaultSkill(C, 1), DefaultSkill(C, 2)};
+        Self.StatPoints = StatRows(C, Points);
+        return Self;
+    };
+    // The W and E a build fields after its rest windows: each change SelectDelivery sends, until it sends none.
+    const auto Kit = [&](FLDOpponentSelf Self, int32& OutChanges)
+    {
+        OutChanges = 0;
+        uint8 Slot = 0;
+        FString Row;
+        while (OutChanges < 4 && LDOpponentPolicy::SelectDelivery(Self, C, false, true, Slot, Row))
+        {
+            ++OutChanges;
+            for (FLDOpponentActive& Held : Self.Actives) { if (Held.Slot == Slot) { Held.DefinitionId = Row; } }
+        }
+        return TPair<ELDDemoTargetMode, ELDDemoTargetMode>(ModeOf(Self.Actives[1].DefinitionId), ModeOf(Self.Actives[2].DefinitionId));
+    };
+    const ELDDemoTargetMode DefaultW = ModeOf(LDProgression::DefaultDelivery(Content, 1).ToString());
+    const ELDDemoTargetMode DefaultE = ModeOf(LDProgression::DefaultDelivery(Content, 2).ToString());
+    int32 StrengthChanges = 0, PhysiqueChanges = 0, BrainsChanges = 0, TiedChanges = 0, EmptyChanges = 0;
+    const auto Strength = Kit(Focused({{TEXT("stat_strength"), 6}}), StrengthChanges);
+    const auto Physique = Kit(Focused({{TEXT("stat_physique"), 6}}), PhysiqueChanges);
+    const auto Brains = Kit(Focused({{TEXT("stat_brains"), 6}}), BrainsChanges);
+    Kit(Focused({{TEXT("stat_strength"), 3}, {TEXT("stat_brains"), 3}}), TiedChanges);
+    Kit(Focused({}), EmptyChanges);
+    bool bGood = TestTrue(TEXT("A strength build changes one of W and E to the targeted strike, once"),
+        StrengthChanges == 1 && (Strength.Key == ELDDemoTargetMode::Unit) != (Strength.Value == ELDDemoTargetMode::Unit));
+    bGood &= TestTrue(TEXT("A physique build changes one of W and E to the burst round the body, once"),
+        PhysiqueChanges == 1 && (Physique.Key == ELDDemoTargetMode::Self) != (Physique.Value == ELDDemoTargetMode::Self));
+    bGood &= TestTrue(TEXT("A brains build keeps the default kit: it already throws its area"),
+        BrainsChanges == 0 && Brains.Key == DefaultW && Brains.Value == DefaultE && DefaultW == ELDDemoTargetMode::GroundPoint);
+    const auto Same = [](const TPair<ELDDemoTargetMode, ELDDemoTargetMode>& A, const TPair<ELDDemoTargetMode, ELDDemoTargetMode>& B)
+    { return A.Key == B.Key && A.Value == B.Value; };
+    bGood &= TestTrue(TEXT("Different builds field different W/E kits"), !Same(Strength, Physique) && !Same(Strength, Brains) && !Same(Physique, Brains));
+    bGood &= TestTrue(TEXT("A tied or empty build has no focus and keeps the default kit"), TiedChanges == 0 && EmptyChanges == 0);
+    // A build card on W that the focus delivery cannot carry keeps W.
+    if (const FLDDemoCardDefinition* Grounded = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Card)
+        { return Card.Form == ELDCardForm::Build && LDSkillCraft::Fits(DefaultW, Card) && !LDSkillCraft::Fits(ELDDemoTargetMode::Unit, Card); }))
+    {
+        FLDOpponentSelf Carded = Focused({{TEXT("stat_strength"), 6}});
+        Carded.CardCapacity = 6;
+        Carded.Cards = {InstalledOn(1, Grounded->Id, Carded.Actives[1].DefinitionId)};
+        uint8 Slot = 0;
+        FString Row;
+        const bool bChanged = LDOpponentPolicy::SelectDelivery(Carded, C, false, true, Slot, Row);
+        bGood &= TestFalse(TEXT("A card on W the targeted strike cannot carry keeps W"), bChanged && Slot == 1);
+    }
+    else { AddWarning(TEXT("No build card fits W's default but not the targeted strike; the card case is skipped.")); }
+    // The production build step sends the change in a rest window, like a player's SetDelivery.
+    FLDOpponentDecisionFrame Frame;
+    if (!BaseFrame(*this, C, Frame)) { return false; }
+    Frame.Public.Phase = ELDMatchPhase::Rest;
+    Frame.Public.Timeline.Stage = ELDMatchStage::Rest;
+    Frame.Public.Timeline.Step = ELDRestStep::Build;
+    Frame.Public.Timeline.RestIndex = 1;
+    Frame.Self.Actives = {DefaultSkill(C, 0), DefaultSkill(C, 1), DefaultSkill(C, 2)};
+    Frame.Self.StatPoints = StatRows(C, {{TEXT("stat_strength"), 6}});
+    FLDOpponentPolicyState State;
+    const FLDOpponentDecision Decision = LDOpponentPolicy::Decide(Frame, C, State);
+    bGood &= TestTrue(TEXT("A strength AI's rest sends SetDelivery to the targeted strike on W or E"),
+        Decision.Build.Kind == ELDOpponentBuildKind::SetDelivery && (Decision.Build.Slot == 1 || Decision.Build.Slot == 2)
+        && ModeOf(Decision.Build.Option) == ELDDemoTargetMode::Unit);
+    return bGood;
+}
+
+namespace LDOpponentPolicyTests
+{
+// The own basic swing timing at the frame's attack speed (the same EvaluateBasicTiming the policy reads).
+bool BasicTiming(FAutomationTestBase& Test, const FLDDemoContentSnapshot& Catalog, const FLDOpponentDecisionFrame& Frame,
+    int64& OutIntervalMs, int64& OutWindupMs)
+{
+    const FLDDemoContentParameters& P = Catalog.Get().Parameters;
+    FLDBasicTimingInput Timing;
+    Timing.BaseAttackSpeed = P.AttackSpeed.Base;
+    Timing.CurrentAttackSpeed = Frame.Self.Attributes.AttackSpeed;
+    Timing.BaseWindupMs = P.BasicAttackWindupMs;
+    const auto Basic = LDTactical::EvaluateBasicTiming(Timing, Catalog);
+    if (!Test.TestTrue(TEXT("The basic swing timing evaluates"), Basic.IsSuccess())) { return false; }
+    OutIntervalMs = Basic.Value->IntervalMs;
+    OutWindupMs = Basic.Value->WindupMs;
+    return true;
+}
+}
+
+// Review 0.17.0 走位 (the playtest's AIs stood still between their keys): between swings (the own swing landed, the next a
+// decision or more away) a melee body circles its rival on a short arc at its reach, off the line the rival faces it on; a
+// ranged build backs off diagonally from a rival inside its basic reach. The side is a stable draw (the same frame steps the
+// same way), the other side when the first ends in a telegraph; a step under way is kept; inside a swing it strikes.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCombatFootworkTest, "Lockdown.Rules.DemoOpponentPolicy.CombatFootwork",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentCombatFootworkTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    int64 IntervalMs = 0, WindupMs = 0;
+    if (!BasicTiming(*this, C, Base, IntervalMs, WindupMs)) { return false; }
+    const double Attack = Num(Base.Self.Attributes.AttackRangeCm);
+    const FVector Rival(Attack - 50., 0, 0);
+    Base.Units = {Unit(2, ELDOpponentUnitKind::Contender, Rival.X, Rival.Y)};
+    // The swing just landed: the next one is IntervalMs - WindupMs away.
+    Base.Self.BasicReadyAtMs = Base.Public.NowMs + IntervalMs - WindupMs;
+    bool bGood = TestTrue(TEXT("The gap between swings outlasts a decision"), IntervalMs - WindupMs >= C.Get().Parameters.AI.DecisionIntervalMs);
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame) { return LDOpponentPolicyTestDecide(Frame, C); };
+
+    // Melee: a lateral arc at the reach, out of the straight line, never further than the arc allows.
+    const FLDOpponentDecision Arc = Decide(Base);
+    const FVector Back(-1, 0, 0);
+    const FVector ArcWay = (Arc.Body.Point - Rival).GetSafeNormal2D();
+    const double ArcDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(ArcWay, Back), -1., 1.)));
+    bGood &= TestTrue(FString::Printf(TEXT("Melee between swings: a side step round the rival (body %u, %.1f deg at %.0f cm)"),
+        uint8(Arc.Body.Kind), ArcDeg, FVector::Dist2D(Arc.Body.Point, Rival)), Arc.Body.Kind == EBody::MoveGround
+        && Arc.Mode == ELDOpponentMode::Engage && FMath::Abs(Arc.Body.Point.Y) > 1. && ArcDeg > 1. && ArcDeg <= LDOpponentPolicy::FootworkArcMaxDeg + 1.e-3
+        && FVector::Dist2D(Arc.Body.Point, Rival) <= Attack - LDOpponentPolicy::CloseInMarginCm + 1.);
+    const FLDOpponentDecision Again = Decide(Base);
+    bGood &= TestTrue(TEXT("Deterministic: the same frame steps the same way"), Again.Body.Kind == EBody::MoveGround
+        && Again.Body.Point.Equals(Arc.Body.Point, 1.e-6));
+    // A telegraph on that side: the other side.
+    auto Warned = Base;
+    FLDOpponentWarning Disc;
+    Disc.Handle = FGuid(0xF5, 0, 0, 1);
+    Disc.CentreCm = Arc.Body.Point;
+    Disc.RadiusCm = 40;
+    Disc.RemainingMs = 2000;
+    Warned.Warnings = {Disc};
+    const FLDOpponentDecision Other = Decide(Warned);
+    bGood &= TestTrue(TEXT("A telegraph on the first side: the step goes to the other side"), Other.Body.Kind == EBody::MoveGround
+        && Other.Body.Point.Y * Arc.Body.Point.Y < 0. && !LDOpponentPolicy::WarningCovers(Disc, Other.Body.Point));
+    // A step under way is kept.
+    FLDOpponentPolicyState Stepping;
+    LDOpponentPolicy::Decide(Base, C, Stepping);
+    auto Walking = Base;
+    Walking.Order.Kind = ELDOpponentOrderKind::MoveGround;
+    Walking.Order.Status = ELDOpponentOrderStatus::Active;
+    bGood &= TestTrue(TEXT("The step under way is kept, not re-sent"), LDOpponentPolicy::Decide(Walking, C, Stepping).Body.Kind == EBody::Keep);
+    // Inside a swing (its windup not past) or with the next swing due within a decision: the basic attack.
+    auto Winding = Base;
+    Winding.Self.BasicReadyAtMs = Base.Public.NowMs + IntervalMs - WindupMs / 2;
+    bGood &= TestTrue(TEXT("A swing still winding up is not walked out of"), Decide(Winding).Body.Kind == EBody::AttackUnit);
+    auto Due = Base;
+    Due.Self.BasicReadyAtMs = Base.Public.NowMs + C.Get().Parameters.AI.DecisionIntervalMs - 1;
+    bGood &= TestTrue(TEXT("The next swing due within a decision: strike"), Decide(Due).Body.Kind == EBody::AttackUnit);
+
+    // Ranged (a flight build, its skill cooling down): a diagonal step back from the rival inside its basic reach.
+    auto Ranged = Base;
+    const FName BoltRow = LDProgression::CraftedRow(C.Get(), 2, ELDDemoTargetMode::DirectionProjectile);
+    Ranged.Self.Actives = {Active(*BoltRow.ToString(), 2)};
+    FLDOpponentSource Bolt;
+    Bolt.Slot = ELDOpponentSourceSlot::E;
+    Bolt.DefinitionId = BoltRow.ToString();
+    Bolt.bReady = false;
+    Ranged.Self.Sources = {Bolt};
+    const FLDOpponentDecision Kite = Decide(Ranged);
+    const FVector KiteWay = (Kite.Body.Point - Ranged.Self.FootCm).GetSafeNormal2D();
+    bGood &= TestTrue(FString::Printf(TEXT("Ranged between swings: a diagonal kite away (body %u to %s)"), uint8(Kite.Body.Kind),
+        *Kite.Body.Point.ToString()), Kite.Body.Kind == EBody::MoveGround
+        && FVector::Dist2D(Kite.Body.Point, Rival) > FVector::Dist2D(Ranged.Self.FootCm, Rival)
+        && FMath::IsNearlyEqual(FVector::DotProduct(KiteWay, Back), FMath::Cos(FMath::DegreesToRadians(LDOpponentPolicy::FootworkKiteTurnDeg)), 1.e-3));
+    return bGood;
+}
+
+// Review 0.17.0 走出预警: with D cooling down, a telegraph on the own foot the body can walk out of before it lands is walked
+// out of by the shortest way (outward from a disc); one landing too soon is not; with D ready the dash still answers it; a
+// walk out under way is kept.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentWalkOutWarningTest, "Lockdown.Rules.DemoOpponentPolicy.WalkOutWarning",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentWalkOutWarningTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    FLDOpponentDecisionFrame Frame;
+    if (!BaseFrame(*this, *Catalog, Frame)) { return false; }
+    FLDOpponentSource Dash;
+    Dash.Slot = ELDOpponentSourceSlot::Dash;
+    Dash.DefinitionId = TEXT("innate_dash");
+    Dash.bReady = false;
+    Dash.RangeCm = 450;
+    Frame.Self.Sources = {Dash};
+    FLDOpponentWarning Disc;
+    Disc.Handle = FGuid(0xF6, 0, 0, 1);
+    Disc.CentreCm = FVector(-50, 0, 0);
+    Disc.RadiusCm = 200;
+    Disc.RemainingMs = 1500;
+    Frame.Warnings = {Disc};
+    const double Clear = Num(Catalog->Get().Parameters.CollisionRadiusCm);
+    FLDOpponentPolicyState State;
+    const TOptional<FLDOpponentBodyIntent> Out = LDOpponentPolicy::DodgeWarning(Frame, *Catalog, State);
+    bool bGood = TestTrue(FString::Printf(TEXT("D cooling down: walk straight out of the disc (to %s)"),
+        Out.IsSet() ? *Out->Point.ToString() : TEXT("none")), Out.IsSet() && Out->Kind == EBody::MoveGround && Out->Point.X > 0.
+        && FMath::Abs(Out->Point.Y) < 1. && !LDOpponentPolicy::WarningCovers(Disc, Out->Point)
+        && FVector::Dist2D(Out->Point, Disc.CentreCm) <= Disc.RadiusCm + LDOpponentPolicy::GroundPathSampleCm + Clear + 1.);
+    auto Walking = Frame;
+    Walking.Order.Kind = ELDOpponentOrderKind::MoveGround;
+    Walking.Order.Status = ELDOpponentOrderStatus::Active;
+    const TOptional<FLDOpponentBodyIntent> Kept = LDOpponentPolicy::DodgeWarning(Walking, *Catalog, State);
+    bGood &= TestTrue(TEXT("The walk out under way is kept"), Kept.IsSet() && Kept->Kind == EBody::Keep);
+    auto Soon = Frame;
+    Soon.Warnings[0].RemainingMs = 200;
+    FLDOpponentPolicyState Late;
+    bGood &= TestFalse(TEXT("Landing before the walk could leave it: no walk"), LDOpponentPolicy::DodgeWarning(Soon, *Catalog, Late).IsSet());
+    auto Ready = Frame;
+    Ready.Self.Sources[0].bReady = true;
+    Ready.Warnings[0].RemainingMs = 300;
+    FLDOpponentPolicyState Dashing;
+    const TOptional<FLDOpponentBodyIntent> Dodge = LDOpponentPolicy::DodgeWarning(Ready, *Catalog, Dashing);
+    bGood &= TestTrue(TEXT("With D ready the dash answers it"), Dodge.IsSet() && Dodge->Kind == EBody::Activate
+        && Dodge->Source == ELDOpponentSourceSlot::Dash);
+    return bGood;
+}
+
+// Review 0.17.0: a ground throw at a walking rival lands where he will be: his foot plus his sighted velocity times the
+// throw's windup and landing delay (no sighting: his foot), inside the throw's range.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentGroundLeadTest, "Lockdown.Rules.DemoOpponentPolicy.GroundLead",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentGroundLeadTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    const FName GroundRow = LDProgression::CraftedRow(C.Get(), 0, ELDDemoTargetMode::GroundPoint);
+    if (!TestFalse(TEXT("The Q has a crafted ground throw"), GroundRow.IsNone())) { return false; }
+    Base.Self.Actives = {Active(*GroundRow.ToString(), 0)};
+    FLDOpponentActiveTerms Terms;
+    FString Error;
+    if (!TestTrue(TEXT("Its skill compiles"), LDOpponentPolicy::EffectiveActive(Base.Self, Base.Self.Actives[0], C, Terms, Error))) { return false; }
+    int64 DelayMs = 0;
+    for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+    {
+        if (Effect.GetOp() == ELDDemoEffectOp::GroundImpact || Effect.GetOp() == ELDDemoEffectOp::Zone) { DelayMs = FMath::Max(DelayMs, Effect.DelayMs); }
+    }
+    const double Range = Num(Terms.Target.RangeCm);
+    FLDOpponentSource Throw;
+    Throw.Slot = ELDOpponentSourceSlot::Q;
+    Throw.DefinitionId = GroundRow.ToString();
+    Throw.bReady = true;
+    Throw.RangeCm = int32(Range);
+    Base.Self.Sources = {Throw};
+    const double Walk = Num(C.Get().Parameters.MoveSpeedCmPerSec.Base);
+    const double X = Num(Base.Self.Attributes.AttackRangeCm) - 10.;
+    FLDOpponentPolicyState Seen;
+    auto Frame = Base;
+    Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, X, 0)};
+    LDOpponentPolicy::Decide(Frame, C, Seen);
+    Frame.Public.NowMs += 250;
+    Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, X, Walk * .25)};
+    const FLDOpponentDecision Led = LDOpponentPolicy::Decide(Frame, C, Seen);
+    FLDOpponentPolicyState Fresh;
+    const FLDOpponentDecision Plain = LDOpponentPolicy::Decide(Frame, C, Fresh);
+    const double LeadMs = FMath::Min(double(Terms.WindupMs + DelayMs), double(LDOpponentPolicy::MaxLeadMs));
+    const FVector Expected = Frame.Units[0].FootCm + FVector(0, Walk * LeadMs / 1000., 0);
+    bool bGood = TestTrue(TEXT("Both throw at the ground"), Led.Body.Kind == EBody::Activate && Plain.Body.Kind == EBody::Activate
+        && Led.Body.TargetMode == ELDDemoTargetMode::GroundPoint && DelayMs > 0);
+    bGood &= TestTrue(TEXT("Unsighted, the throw lands on his foot"), FVector::Dist2D(Plain.Body.Point, Frame.Units[0].FootCm) < 1.);
+    bGood &= TestTrue(FString::Printf(TEXT("Sighted walking, it lands his windup + delay (%.0f ms) ahead (at %s, expected %s)"), LeadMs,
+        *Led.Body.Point.ToString(), *Expected.ToString()), FVector::Dist2D(Led.Body.Point, Expected) < 1.
+        && FVector::Dist2D(Led.Body.Point, Frame.Self.FootCm) <= Range + 1.e-3);
+    return bGood;
+}
+
+// Review 0.17.0 配方意识: a build card that completes a recipe with the cards installed on its host gains the recipe's compiled
+// rows as riders and AI.RecipeScore plus AI.RecipeCompleteScore on top, against the same card where the host's installed
+// element leaves the recipe incomplete; an element card is placed with the element that completes one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentRecipeCompleteTest, "Lockdown.Rules.DemoOpponentPolicy.RecipeComplete",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentRecipeCompleteTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const FLDDemoAIParameters& AI = C.Get().Parameters.AI;
+    bool bGood = TestTrue(TEXT("The approved recipe weights: AI.RecipeScore 2, AI.RecipeCompleteScore 5"), AI.RecipeScore == 2 && AI.RecipeCompleteScore == 5);
+    const FName GroundRow = LDProgression::CraftedRow(C.Get(), 0, ELDDemoTargetMode::GroundPoint);
+    if (!TestFalse(TEXT("The Q has a crafted ground throw"), GroundRow.IsNone())) { return false; }
+    const FString Host = GroundRow.ToString();
+    FLDOpponentSelf Self;
+    Self.Level = 1;
+    Self.CardCapacity = 6;
+    Self.Actives = {Active(*Host, 0)};
+    // 火墙 (build_wall + build_ice of fire) on a ground throw: the ice is installed, the wall offered.
+    const auto WallGain = [&](ELDDemoElement IceElement, double& OutScore)
+    {
+        FLDOpponentSelf With = Self;
+        FLDOpponentCard Ice = InstalledOn(1, TEXT("build_ice"), Host);
+        Ice.Element = IceElement;
+        With.Cards = {Ice};
+        FLDCardTarget Place;
+        return LDOpponentPolicy::BuildCardGain(With, C, TEXT("build_wall"), Place, OutScore) && Place.Active == GroundRow;
+    };
+    double Completes = 0., Short = 0.;
+    bGood &= TestTrue(TEXT("The wall scores on the ground throw over a fire ice and an electric one"),
+        WallGain(ELDDemoElement::Fire, Completes) && WallGain(ELDDemoElement::Electric, Short));
+    // The compiled skill (EffectiveActive, the combat compile) folds a completed recipe's rows in: with the fire ice the wall
+    // finishes 火墙 and the throw gains its zone and zone_burn; the electric ice's build has neither and differs in nothing else.
+    const auto Payload = [&](ELDDemoElement IceElement, TSet<ELDDemoEffectOp>& Out)
+    {
+        FLDOpponentSelf With = Self;
+        FLDOpponentCard Ice = InstalledOn(1, TEXT("build_ice"), Host);
+        Ice.Element = IceElement;
+        With.Cards = {Ice, InstalledOn(2, TEXT("build_wall"), Host)};
+        FLDOpponentActiveTerms Terms;
+        FString Error;
+        if (!LDOpponentPolicy::EffectiveActive(With, With.Actives[0], C, Terms, Error)) { return false; }
+        for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+        {
+            if (LDSkillCraft::IsPayloadOp(Effect.GetOp())) { Out.Add(Effect.GetOp()); }
+        }
+        return true;
+    };
+    TSet<ELDDemoEffectOp> FireOps, ElectricOps;
+    bGood &= TestTrue(TEXT("Both builds compile"), Payload(ELDDemoElement::Fire, FireOps) && Payload(ELDDemoElement::Electric, ElectricOps));
+    const TSet<ELDDemoEffectOp> Gained = FireOps.Difference(ElectricOps);
+    bGood &= TestTrue(TEXT("Only 火墙's rows set the two skills apart: zone and zone_burn"), ElectricOps.Difference(FireOps).IsEmpty()
+        && Gained.Num() == 2 && Gained.Contains(ELDDemoEffectOp::Zone) && Gained.Contains(ELDDemoEffectOp::ZoneBurn));
+    // BuildCardGain's composition: those rows are riders of the compiled gain (a zone is a whole mechanic, two riders;
+    // zone_burn one) at AI.CardVocabScore each, and the completion adds AI.RecipeScore + AI.RecipeCompleteScore where the
+    // electric build, one fire ice short of 火墙 (and one water ice short of 护城河), earns half AI.RecipeScore.
+    const double Expected = 3. * double(AI.CardVocabScore) + double(AI.RecipeScore) + double(AI.RecipeCompleteScore) - .5 * double(AI.RecipeScore);
+    const double Lift = Completes - Short;
+    bGood &= TestTrue(FString::Printf(TEXT("Completing the recipe lifts the wall by %.2f (expected %.2f)"), Lift, Expected),
+        FMath::IsNearlyEqual(Lift, Expected, 1.e-6));
+    // The ice offered with the wall installed goes on with an element that completes a recipe (fire: 火墙, water: 护城河).
+    FLDOpponentSelf Walled = Self;
+    Walled.Cards = {InstalledOn(1, TEXT("build_wall"), Host)};
+    FLDCardTarget IcePlace;
+    double IceScore = 0.;
+    bGood &= TestTrue(FString::Printf(TEXT("The ice takes a completing element (element %u, score %.2f)"), uint8(IcePlace.Element), IceScore),
+        LDOpponentPolicy::BuildCardGain(Walled, C, TEXT("build_ice"), IcePlace, IceScore) && IcePlace.Active == GroundRow
+        && (IcePlace.Element == ELDDemoElement::Fire || IcePlace.Element == ELDDemoElement::Water)
+        && IceScore >= double(AI.RecipeScore + AI.RecipeCompleteScore) - 2. * double(AI.CardVocabScore));
+    return bGood;
+}
+
+// Review 0.17.0 终点拦截: a rival carrier running for the gate out of the own reach is not trailed over the bridge by a body
+// nearer the gate (or a 加速带) than the bridge: it cuts him off at the gate, or over the pad when that gets there sooner; a
+// body on the bridge behind him still chases.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentFinalGateCutOffTest, "Lockdown.Rules.DemoOpponentPolicy.FinalGateCutOff",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoOpponentFinalGateCutOffTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, *Catalog, Base)) { return false; }
+    ChaseFrame(Base);
+    const FVector Gate = Base.Public.Gates[0].CentreCm;
+    // He runs the bridge (the main route's own stretch), seen 40 m from the body.
+    const FVector Bridge(-5000, 2000, 0);
+    CarriedEmblem(Base, FGuid(0xE0, 0, 0, 3), Bridge);
+    Base.Units = {Unit(3, ELDOpponentUnitKind::Contender, Bridge.X, Bridge.Y)};
+    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input) { return LDOpponentPolicyTestDecide(Input, *Catalog); };
+    auto Near = Base;
+    Near.Self.FootCm = FVector(-9000, 1200, 0);
+    FLDOpponentDecision Decision = Decide(Near);
+    bool bGood = TestTrue(FString::Printf(TEXT("Nearer the gate than the bridge: cut him off at the gate (body %u to %s, reason %u)"),
+        uint8(Decision.Body.Kind), *Decision.Body.Point.ToString(), uint8(Decision.Reason)),
+        WalksToPoint(Decision, Gate) && Decision.Reason == ELDOpponentReason::AmbushGate);
+    auto Pad = Base;
+    Pad.Self.FootCm = FVector(-9000, 2400, 0);
+    const FVector PadCm(-9000, 2200, 0);
+    Pad.Public.BoostPadsCm = {PadCm};
+    Pad.Public.BoostRadiusCm = 150.;
+    Decision = Decide(Pad);
+    bGood &= TestTrue(FString::Printf(TEXT("A pad on the way to the gate gets there sooner: over the pad (to %s)"), *Decision.Body.Point.ToString()),
+        WalksToPoint(Decision, PadCm) && Decision.Reason == ELDOpponentReason::AmbushGate);
+    auto Behind = Base;
+    Behind.Self.FootCm = FVector(-4000, 2500, 0);
+    Decision = Decide(Behind);
+    bGood &= TestTrue(FString::Printf(TEXT("On the bridge behind him: the chase (body %u)"), uint8(Decision.Body.Kind)),
+        Decision.Body.Kind == ELDOpponentBodyKind::AttackUnit && Decision.Body.Handle == Base.Units[0].Handle
+        && Decision.Reason == ELDOpponentReason::ChaseCarrier);
     return bGood;
 }
 

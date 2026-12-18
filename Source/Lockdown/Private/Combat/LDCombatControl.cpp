@@ -129,7 +129,7 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
             Victim.ControlBudget=Budget;
             // ST-01: a hard control refused by the budget immunity floats "抵抗" over the body (camp members ignore taunts anyway).
             if (App.Kind!=ELDControlKind::Taunt || Victim.Victim.Kind==ELDVictimKind::Contender)
-            { CueBody(Victim,LDObservation::EventResisted,NowMs); }
+            { CueBody(Victim,LDObservation::EventResisted,NowMs,App.SourceEntity); }
             return true;
         }
     }
@@ -180,6 +180,16 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
     }
     case ELDControlKind::Slow:
     {
+        // Phase 2F 加速带: a ward the pad gave turns another body's slow away while the boost lasts.
+        if (App.SourceEntity!=Victim.Victim.EntityId && Victim.BoostSlowWards>0 && NowMs<Victim.BoostWardUntilMs)
+        {
+            --Victim.BoostSlowWards;
+            ++Victim.StateRevision;
+            CueBody(Victim,LDObservation::EventResisted,NowMs,App.SourceEntity);
+            UE_LOG(LogLDCombat,Display,TEXT("LD_FINAL_BOOST_SLOW_WARD t=%lld victim=%s source=%s left=%d"),NowMs,
+                *LDLog::Id(Victim.Victim.EntityId),*LDLog::Id(App.SourceEntity),Victim.BoostSlowWards);
+            return true;
+        }
         FLDCombatSlow Slow;
         Slow.EffectId=App.EffectId;
         Slow.SourceEntity=App.SourceEntity;
@@ -206,13 +216,21 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
         return false;
     }
     if (!bApplied) { return true; }
+    // blink_back: a push of a blink release keeps the pushed body as its anchor for the whole window from this hit.
+    if (App.Kind==ELDControlKind::Knockback) { NoteBlinkAnchor(App.SourceEntity,App.EffectId,NowMs,&Victim); }
+    // TURF.DeliverKillAdvanceSec: who last pushed or pulled a contender, for a reading carrier who moves a rival out of his gate.
+    if (App.Kind==ELDControlKind::Knockback && Victim.Victim.Kind==ELDVictimKind::Contender)
+    {
+        if (ALDGameMode* ShoveMode=Core())
+        { ShoveMode->NoteTurfShove(Victim.Victim.EntityId,App.CreditOwner.IsValid() ? App.CreditOwner : App.SourceEntity,ExpiresAtMs); }
+    }
     // ST-03: the owner's death recap shows each hard control and knockback that took its agency (a rolled push did not).
     if (!bRoll) { RecapControlCommitted(Victim,App,DurationMs,NowMs); }
     if (const int64 WeightBp=bAgency && !bRoll ? LDCombatControl::AgencyWeightBp(App.Kind,Proto.Agency) : 0; WeightBp>0)
     { Victim.Agency.Losses.Add({NowMs,ExpiresAtMs,WeightBp}); }
     if (bHard) { Victim.HardControl=Chain; Victim.ControlBudget=Budget; }
     // ST-01: a hard control shortened by diminishing returns, the budget or a guard floats "抵抗" over the body.
-    if (bHard && DurationMs<BaseDurationMs && App.SourceEntity!=Victim.Victim.EntityId) { CueBody(Victim,LDObservation::EventResisted,NowMs); }
+    if (bHard && DurationMs<BaseDurationMs && App.SourceEntity!=Victim.Victim.EntityId) { CueBody(Victim,LDObservation::EventResisted,NowMs,App.SourceEntity); }
     if (bGuardedControl && Victim.GuardLeft>0 && --Victim.GuardLeft==0) { Victim.GuardUntilMs=NowMs; }
     // #198 build safe window: a hard control or a knockback received is a combat action of its victim; a slow is not.
     if (bHard || App.Kind==ELDControlKind::Knockback) { MarkBuildUnsafe(Victim.Victim.EntityId,NowMs); }
@@ -221,7 +239,7 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
     // Root, stun, taunt, knockback and (#147 D10) silence reset the victim's spray progress at the moment they land;
     // disarm and slow do not.
     if ((App.Kind==ELDControlKind::Root || App.Kind==ELDControlKind::Stun || App.Kind==ELDControlKind::Taunt
-        || (App.Kind==ELDControlKind::Knockback && !bRoll) || App.Kind==ELDControlKind::Silence) && !InterruptSpray(Victim,Error))
+        || (App.Kind==ELDControlKind::Knockback && !bRoll) || App.Kind==ELDControlKind::Silence) && !InterruptSpray(Victim,App.Kind,Error))
     { return false; }
     // Every committed control or slow is its owner's assist contribution on this life.
     RecordAssistContribution(Victim,App.CreditOwner,NowMs);
@@ -282,7 +300,7 @@ bool ALDCombatDirector::ReduceCooldown(const FGuid& Entity, ELDCombatEntry Entry
     FLDCombatEntityRecord* Record=FindRecord(Entity);
     FLDCombatTrack* Track=Record ? TrackFor(*Record,Entry) : nullptr;
     if (!Mode || !Track) { return false; }
-    const int64 Ready=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,Mode->GetAuthorityNowMs(),AmountMs);
+    const int64 Ready=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,Mode->GetAuthorityNowMs(),AmountMs,Track->ReuseFloorAtMs);
     if (Ready!=Track->ReadyAtMs)
     {
         Track->ReadyAtMs=Ready;
@@ -299,7 +317,7 @@ bool ALDCombatDirector::ReduceLearnedCooldown(const FGuid& Entity, FName Definit
     FLDCombatTrack* Track=Record->Tracks.FindByPredicate([DefinitionId](const FLDCombatTrack& Candidate)
     { return Candidate.Kind==ELDCombatSourceKind::Learned && Candidate.DefinitionId==DefinitionId; });
     if (!Track) { return false; }
-    const int64 Ready=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,Mode->GetAuthorityNowMs(),AmountMs);
+    const int64 Ready=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,Mode->GetAuthorityNowMs(),AmountMs,Track->ReuseFloorAtMs);
     if (Ready!=Track->ReadyAtMs)
     {
         Track->ReadyAtMs=Ready;
@@ -308,7 +326,7 @@ bool ALDCombatDirector::ReduceLearnedCooldown(const FGuid& Entity, FName Definit
     return true;
 }
 
-bool ALDCombatDirector::InterruptSpray(const FLDBodyCombatState& Target, FString& Error)
+bool ALDCombatDirector::InterruptSpray(const FLDBodyCombatState& Target, ELDControlKind Kind, FString& Error)
 {
     auto* Mode=Core();
     if (!Mode) { Error=TEXT("A spray interruption requires the current core."); return false; }
@@ -322,6 +340,8 @@ bool ALDCombatDirector::InterruptSpray(const FLDBodyCombatState& Target, FString
             *LDLog::P2(Target.Resources.ShieldP2));
         return true;
     }
+    // Phase 4R: the practice field's sandbox carrier takes the final's D0 stun break too (a stun only, never a pin).
+    if (Kind==ELDControlKind::Stun && Target.Victim.Kind==ELDVictimKind::Contender) { Mode->NoteSandboxStun(Target.Victim.EntityId); }
     // Rule fixtures without a spray zone, camp bodies and rest-space bodies (#198: a rest life or a training dummy)
     // carry no spray progress.
     if (Target.Victim.Kind!=ELDVictimKind::Contender || Target.IsolationGroup.IsValid()
@@ -331,7 +351,7 @@ bool ALDCombatDirector::InterruptSpray(const FLDBodyCombatState& Target, FString
         Error=TEXT("A spray interruption must be committed inside a gameplay permit.");
         return false;
     }
-    const ELDCommitReject Reject=Mode->PublishCaptureInterrupt(*Mode->ActiveWritePermit,{Target.Victim,Target.Identity});
+    const ELDCommitReject Reject=Mode->PublishCaptureInterrupt(*Mode->ActiveWritePermit,{Target.Victim,Target.Identity},Kind);
     if (Reject!=ELDCommitReject::None)
     {
         Error=FString::Printf(TEXT("The spray zone refused the interruption of %s (reject %u)."),*Target.Victim.EntityId.ToString(),uint32(Reject));

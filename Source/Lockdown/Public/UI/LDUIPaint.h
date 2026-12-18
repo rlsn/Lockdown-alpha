@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Rendering/DrawElements.h"
+#include "Rendering/SlateResourceHandle.h"
 #include "UI/LDUIShapes.h"
 
 class UTexture2D;
@@ -58,6 +59,9 @@ namespace LDUIPaint
     // An inner glow: Color at the edge fading towards the inside over Reach.
     LOCKDOWN_API void InnerHalo(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,
         const FLinearColor& Color,float Reach);
+    // The renderer's handle for Texture's image (Slate's white box without one, nothing before Slate runs): one brush per
+    // texture for the life of the process, shared by every painter.
+    LOCKDOWN_API FSlateResourceHandle TextureHandle(UTexture2D* Texture);
     // Texture covering the shape (cropped to cover, like object-fit: cover), clipped to it.
     LOCKDOWN_API void Picture(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,
         UTexture2D* Texture,const FLinearColor& Tint=FLinearColor::White);
@@ -67,6 +71,8 @@ namespace LDUIPaint
     // A dashed outline along the shape.
     LOCKDOWN_API void DashedEdge(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,
         const FLinearColor& Color,float Width=2.f,float Dash=6.f,float Gap=5.f);
+    // Colour gathering at the edges of an area of Size from the geometry's origin: clear over the middle, full at the corners.
+    LOCKDOWN_API void Vignette(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,const FVector2D& Size,const FLinearColor& Color);
     // A straight line with feathered sides; EndColor (when given) fades it along its length.
     LOCKDOWN_API void Line(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,FVector2D From,FVector2D To,const FLinearColor& Color,
         float Width,const FLinearColor& EndColor=FLinearColor(0,0,0,-1));
@@ -89,6 +95,8 @@ namespace LDUIPaint
         FLinearColor Tint=FLinearColor::Transparent;
         // The opacity inherited from the widget tree (render opacity and fading parents).
         float Fade=1.f;
+        // Seconds since the pointer came over the face: one band of light crosses it. Negative while not hovered.
+        double HoverAge=-1.;
     };
     LOCKDOWN_API void Button(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,const FBox2D& Box,EButton Look,const FButtonState& State);
     // A dark round-ended chip (the momentum cost and cooldown pills).

@@ -112,7 +112,6 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> BusValues[int32(ELDAudioBus::Count)];
     ELDAudioBus PreviewBus=ELDAudioBus::Master;
     UPROPERTY() TObjectPtr<UTextBlock> ZoomValue;
-    UPROPERTY() TObjectPtr<UTextBlock> FollowNote;
     // Built once in ULDControlSettings::Definitions() order, so a rebind keeps focus and every name stays stable.
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> BindingKeys;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> BindingNotes;
@@ -133,6 +132,9 @@ private:
     bool bDisplayMessageProblem = false;
     // Mouse and controller captures are tracked apart: grabbing the handle with the mouse ends a controller capture first.
     bool bVolumeMouseCapture=false;
+    // The last 5% mark a dragged slider ticked at.
+    int32 VolumeTick=INDEX_NONE;
+    UPROPERTY() TObjectPtr<UWidget> DialogFace;
     bool bVolumeControllerCapture=false;
     // USlider::SetValue broadcasts OnValueChanged; syncing the slider from the applied value must not apply it again.
     bool bSyncingVolume=false;

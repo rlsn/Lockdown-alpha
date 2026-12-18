@@ -2,6 +2,7 @@
 
 #include "Development/LDDemoContentDefinitions.h"
 #include "Framework/LDPacingTypes.h"
+#include "Framework/LDPracticeRoom.h"
 #include "Combat/LDAttributeProjection.h"
 #include "UI/LDTerms.h"
 #include "Combat/LDCombatElements.h"
@@ -56,6 +57,10 @@ bool LDDevTest::IsKnownOp(ELDDevTestOp Op)
     case ELDDevTestOp::SetHealthPercent:
     case ELDDevTestOp::ApplyElement:
     case ELDDevTestOp::ClearGroundStates:
+    case ELDDevTestOp::SetPracticeBudget:
+    case ELDDevTestOp::SetPracticeSparring:
+    case ELDDevTestOp::ResetPracticeBlock:
+    case ELDDevTestOp::SetPracticeDuel:
         return true;
     default:
         return false;
@@ -104,6 +109,10 @@ const TCHAR* LDDevTest::OpName(ELDDevTestOp Op)
     case ELDDevTestOp::SetHealthPercent: return TEXT("SetHealthPercent");
     case ELDDevTestOp::ApplyElement: return TEXT("ApplyElement");
     case ELDDevTestOp::ClearGroundStates: return TEXT("ClearGroundStates");
+    case ELDDevTestOp::SetPracticeBudget: return TEXT("SetPracticeBudget");
+    case ELDDevTestOp::SetPracticeSparring: return TEXT("SetPracticeSparring");
+    case ELDDevTestOp::ResetPracticeBlock: return TEXT("ResetPracticeBlock");
+    case ELDDevTestOp::SetPracticeDuel: return TEXT("SetPracticeDuel");
     default: return TEXT("Unknown");
     }
 }
@@ -115,13 +124,20 @@ bool LDDevTest::IsPracticeOp(ELDDevTestOp Op)
         || Op == ELDDevTestOp::SetSkill || Op == ELDDevTestOp::InstallCard || Op == ELDDevTestOp::ClearCards;
 }
 
+bool LDDevTest::IsPracticeRoomOnly(ELDDevTestOp Op)
+{
+    return Op == ELDDevTestOp::SetPracticeBudget || Op == ELDDevTestOp::SetPracticeSparring || Op == ELDDevTestOp::ResetPracticeBlock
+        || Op == ELDDevTestOp::SetPracticeDuel;
+}
+
 bool LDDevTest::IsMatchWide(ELDDevTestOp Op)
 {
     return Op == ELDDevTestOp::RefreshCamps || Op == ELDDevTestOp::OpenCapture || Op == ELDDevTestOp::SkipPreparation
         || Op == ELDDevTestOp::SetDailyPreset || Op == ELDDevTestOp::SetDummyInfiniteHealth
         || Op == ELDDevTestOp::SetCountdownPaused || Op == ELDDevTestOp::AdvanceCountdown || Op == ELDDevTestOp::DecideMatch
         || Op == ELDDevTestOp::SetResearchAIPaused || Op == ELDDevTestOp::SetResearchSpeed || Op == ELDDevTestOp::BringResearchAI
-        || Op == ELDDevTestOp::ClearGroundStates;
+        || Op == ELDDevTestOp::ClearGroundStates || Op == ELDDevTestOp::SetPracticeSparring || Op == ELDDevTestOp::ResetPracticeBlock
+        || Op == ELDDevTestOp::SetPracticeDuel;
 }
 
 bool LDDevTest::IsResearchAI(const FLDLobbyView& Lobby, const FGuid& Target)
@@ -178,7 +194,14 @@ ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
     case ELDDevTestOp::SetCountdownPaused:
     case ELDDevTestOp::SetDummyInfiniteHealth:
     case ELDDevTestOp::SetNoCooldown:
+    case ELDDevTestOp::SetPracticeDuel:
         bAmountValid = Command.Amount == 0 || Command.Amount == 1;
+        break;
+    case ELDDevTestOp::SetPracticeBudget:
+        bAmountValid = LDPracticeRoom::IsBudget(Command.Amount);
+        break;
+    case ELDDevTestOp::SetPracticeSparring:
+        bAmountValid = Command.Amount >= 0 && Command.Amount <= int64(ELDPracticeSparring::EmblemRunner);
         break;
     case ELDDevTestOp::SpawnGroundState:
         bAmountValid = Command.Amount >= 1 && Command.Amount < LDGroundStateKindCount;
@@ -356,6 +379,10 @@ const TCHAR* LDDevTest::OpLabel(ELDDevTestOp Op)
     case ELDDevTestOp::SetHealthPercent: { static const FString Label=FString(TEXT("设置"))+LDTerms::Health; return *Label; }
     case ELDDevTestOp::ApplyElement: return TEXT("给自己上元素");
     case ELDDevTestOp::ClearGroundStates: return TEXT("清除地面状态");
+    case ELDDevTestOp::SetPracticeBudget: return TEXT("连招档位");
+    case ELDDevTestOp::SetPracticeSparring: return TEXT("陪练");
+    case ELDDevTestOp::ResetPracticeBlock: return TEXT("一键复原街区");
+    case ELDDevTestOp::SetPracticeDuel: return TEXT("好友斗牛 PK");
     default: return TEXT("未知操作");
     }
 }

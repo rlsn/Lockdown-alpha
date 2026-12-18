@@ -24,6 +24,7 @@ struct FLDNativeMotionRecord
     double EndServerSeconds=0;
     bool RootMotion=false;
     FLDNativeSupportSample Support;
+    bool bActiveWalk=false;
 };
 
 // Immutable after native scope completion. Record sequence is not a published

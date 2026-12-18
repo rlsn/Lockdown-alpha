@@ -11,6 +11,26 @@
 // the same way.
 namespace LDDemoCardText
 {
+    // Basic rot inherits its duration and cut from combat unless the effect supplies its own.
+    inline FLDDemoAbilityValues FaceValues(const FLDDemoCardDefinition& Card, const FLDDemoContentParameters& Tuning)
+    {
+        FLDDemoAbilityValues Values;
+        Values.Effects = Card.Effects;
+        for (FLDDemoEffectDefinition& Effect : Values.Effects)
+        {
+            // 拳里带招 and 熟能生巧 keep their shares in CARDS.*: [combo_cast.ratio] is the free cast's effect share,
+            // [hit_growth.ratio] the share of the layers a death takes.
+            if (Effect.GetOp() == ELDDemoEffectOp::ComboCast && Effect.RatioBp == 0) { Effect.RatioBp = Tuning.Cards.FistSkillShareBp; }
+            if (Effect.GetOp() == ELDDemoEffectOp::HitGrowth && Effect.RatioBp == 0) { Effect.RatioBp = Tuning.Cards.GrowthDeathLossBp; }
+            if (Effect.GetOp() != ELDDemoEffectOp::Rot) { continue; }
+            if (Effect.DurationMs == 0) { Effect.DurationMs = Tuning.Elements.RotMs; }
+            if (Effect.RatioBp == 0) { Effect.RatioBp = Tuning.Elements.RotHealCutBp; }
+            // 馊掉: [rot.secondary_ratio] reads the new-shield cut (never less than the heal cut).
+            if (Effect.SecondaryRatioBp == 0) { Effect.SecondaryRatioBp = FMath::Max(Tuning.Elements.RotShieldCutBp, Effect.RatioBp); }
+        }
+        return Values;
+    }
+
     enum class EField : uint8
     {
         // BaseP2 plus the coefficients times the owner's AD, AP, max HP and resistance, grown for the owner's level.
@@ -28,7 +48,9 @@ namespace LDDemoCardText
         // A card's attack-speed step (StepRate) in attacks per second.
         Step,
         // A05's flight speed and A10's attack-speed threshold (ExtraDistanceCm) as a plain number.
-        Threshold
+        Threshold,
+        // What a whole multiplier (reshape's area, x1.25) adds, in percent: MultiplierBp less 100%.
+        Growth
     };
 
     struct FToken

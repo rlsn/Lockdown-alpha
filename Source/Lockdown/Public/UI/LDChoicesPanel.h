@@ -44,6 +44,17 @@ public:
     // with the reason it toasts.
     static constexpr uint8 BodySlot=0xFF;
     bool PickCardOn(const FGuid& Offer,int32 Index,uint8 Slot,ELDDemoElement Element=ELDDemoElement::None);
+    // A4: the latest pick sent: its place among the batch's Options (left to right), the card and the element it went in with,
+    // at FPlatformTime seconds (-1: none yet). The HUD's slot flight starts from that card's place in its colour.
+    struct FPickNote
+    {
+        int32 Index=INDEX_NONE;
+        int32 Options=0;
+        FName Card;
+        ELDDemoElement Element=ELDDemoElement::None;
+        double At=-1.;
+    };
+    const FPickNote& LastPick() const {return Picked;}
     // The skill row's delivery strip: puts the crafted row Row into server slot Slot (SetDelivery), open whenever learning is.
     bool SetDelivery(uint8 Slot,FName Row);
     // The skill row's 攻击/非攻击 toggle: sets server slot Slot to 非攻击 (bNonAttack) or back (SetNonAttack), open whenever a
@@ -105,6 +116,7 @@ private:
     FString ResultLine;
     // A pick that asked to install on a full build: the card goes to the bag, and its receipt says so (FB-02).
     FName PickedToBag;
+    FPickNote Picked;
     // The build revision an undo was sent from: the undo itself is no lapse of the undo (LDWorkshop::UndoLapsedLine).
     uint64 UndoSentRevision=0;
 };

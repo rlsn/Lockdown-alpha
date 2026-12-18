@@ -2,6 +2,7 @@
 
 Not a native or play-balance test, and nothing here pins the current map layout.
 """
+import collections
 from copy import deepcopy
 from decimal import Decimal
 from fractions import Fraction
@@ -137,8 +138,36 @@ RECIPE_NAMES = {
     "recipe_guerrilla": "游击",
     "recipe_heavy_armor": "重甲",
     "recipe_battering_ram": "撞城锤",
-    "recipe_fired_up": "杀红眼"}
-# Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s); every slot holds the same four.
+    "recipe_fired_up": "杀红眼",
+    # Phase 2E: ten two-card recipes from existing operations (docs/demo/CONTENT_AND_BALANCE.md).
+    "recipe_inferno": "炼狱",
+    "recipe_steam": "蒸汽",
+    "recipe_meteor": "陨石",
+    "recipe_switcheroo": "调包",
+    "recipe_pickpocket": "扒手",
+    "recipe_live_skewer": "串串电",
+    "recipe_blood_bull": "放血枪",
+    "recipe_fire_and_water": "火水两重天",
+    "recipe_spring": "清泉",
+    "recipe_bulwark": "铁桶阵",
+    # Phase 4 P4-A: physique and thick-skin two-card recipes.
+    "recipe_night_market": "封街夜市",
+    "recipe_rotten_fist": "腐骨重拳",
+    "recipe_shakedown": "街头讹人",
+    "recipe_thorn_ball": "滚刀刺猬",
+    # 2026-12-18 expansion: ten more recipes (docs/demo/CONTENT_AND_BALANCE.md).
+    "recipe_ping_pong": "乒乓",
+    "recipe_strike": "全中",
+    "recipe_matryoshka": "套娃",
+    "recipe_mountain_cow": "隔山打牛阵",
+    "recipe_double_harpoon": "连环叉",
+    "recipe_debt_collector": "讨债",
+    "recipe_pursuit": "追身",
+    "recipe_fake_fall": "假摔",
+    "recipe_get_lost": "滚远点",
+    "recipe_ice_drift": "冰上漂"}
+# Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s) before its slot's Phase 2A
+# skeleton scales it (test_all_crafted_delivery_values).
 CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 25, 5), "directional": ("DirectionProjectile", 800, r(".2"), 25, 5),
                 "targeted": ("Unit", 420, r(".15"), 30, 6), "self": ("Self", None, r(".15"), 25, 6)}
 
@@ -149,7 +178,7 @@ def skill_damage(base, ratio):
 
 # Every delivery's effects in authored order and author units; "base" grows with the owner's level at runtime.
 CRAFT_EFFECTS = {
-    "ground": [("ground_impact", {"delay": r(".35"), "inner_radius": 220, "outer_ratio": r(".6"), "radius": 220}),
+    "ground": [("ground_impact", {"delay": r(".35"), "inner_radius": 220, "radius": 220}),
                skill_damage(81, ".9")],
     "directional": [skill_damage(100, "1")],
     "targeted": [skill_damage(75, ".75")],
@@ -216,7 +245,7 @@ CARD_FRAMES = {
     "card_hands_first": ("手比脑快", "body", "convert"),
     "build_pass_it_on": ("顺手", "build", "trigger"),
     "build_juggle": ("补一脚", "build", "trigger"),
-    "build_no_loitering": ("别站这儿", "build", "modify"),
+    "build_no_loitering": ("沉肩闷撞", "build", "modify"),
     "build_shove_through": ("挤开", "build", "modify"),
     "build_blood_money": ("血本", "build", "convert"),
 }
@@ -292,10 +321,21 @@ class ApprovedDemoData(unittest.TestCase):
             ("STAT.CooldownHaste.Base", "points", "0"), ("STAT.CooldownHaste.Max", "points", "400"),
             # Momentum, combo and overdrive (issue #287 spec §3.3-§3.5, approved with every P1 number).
             ("SKILL.GrowthPerLevel", "ratio", "0.09"), ("SKILL.CooldownFloorSec", "ms", ".3"),
-            # A non-attack slot: its momentum share and the compensation of each delivery.
-            ("SKILL.NonAttackCostRatio", "ratio", ".6"), ("SKILL.NonAttackUnitRangeRatio", "ratio", ".3"),
-            ("SKILL.NonAttackDirectionRangeRatio", "ratio", ".25"), ("SKILL.NonAttackDirectionSpeedRatio", "ratio", ".6"),
-            ("SKILL.NonAttackGroundAreaRatio", "ratio", ".35"), ("SKILL.NonAttackSelfGainRatio", "ratio", ".35"),
+            ("SKILL.BlankDamageGrowthPerLevel", "ratio", "0.205"),
+            # 战术专精 (the non-attack toggle) replaces its slot's table: its momentum and cooldown shares and the +45% gain.
+            ("SKILL.NonAttackCostRatio", "ratio", ".5"), ("SKILL.NonAttackCooldownRatio", "ratio", ".7"),
+            ("SKILL.NonAttackGainRatio", "ratio", ".45"),
+            # Phase 2A slot skeletons: each slot's shortest reuse, the ace's native empowerment and the blank's five-stat scale.
+            ("SKILL.QMinReuseSec", "ms", "1.7"), ("SKILL.WMinReuseSec", "ms", "2.4"), ("SKILL.EMinReuseSec", "ms", "3.5"),
+            ("SKILL.AceShapeScale", "ratio", "1.3"), ("SKILL.AceWallStunSec", "ms", ".65"),
+            # P1-C: a wall grows with its area to at most 1.35 x its composed whole length.
+            ("SKILL.WallLengthCap", "ratio", "1.35"),
+            ("SKILL.BlankScalePhysiquePerPoint", "points", "6"), ("SKILL.BlankScaleThickSkinPerPoint", "points", "6"),
+            ("SKILL.BlankScaleStrengthPerPoint", "points", "6"), ("SKILL.BlankScaleBrainsPerPoint", "points", "6"),
+            ("SKILL.BlankScaleAgilityPerPoint", "points", "6"),
+            # 势大力沉: the flight speed step, its damage and first-contact push per step and the caps.
+            ("SKILL.KineticSpeedStepRatio", "ratio", ".1"), ("SKILL.KineticDamagePerStep", "ratio", ".05"),
+            ("SKILL.KineticPushPerStep", "ratio", ".03"), ("SKILL.FlightDamageCap", "ratio", ".65"), ("SKILL.KineticPushCap", "ratio", ".2"),
             ("MOMENTUM.Max", "momentum", "100"), ("MOMENTUM.Start", "momentum", "50"),
             ("MOMENTUM.CombatPerSec", "momentum/s", "5"), ("MOMENTUM.BasicPerRefInterval", "momentum", "7.5"),
             ("MOMENTUM.BasicRefIntervalSec", "ms", "1.334"), ("MOMENTUM.SkillHit", "momentum", "5"),
@@ -316,10 +356,10 @@ class ApprovedDemoData(unittest.TestCase):
             ("EMPOWER.ElementWaterSlow", "ratio", ".45"), ("EMPOWER.ElementWaterSlowSec", "ms", "1.5"),
             ("EMPOWER.ElementShockReactionRatio", "ratio", ".5"), ("EMPOWER.ElementRotDurationScale", "ratio", "2"),
             ("EMPOWER.ElementChillRootSec", "ms", ".6"),
-            ("AI.DodgeChance", "ratio", ".5"), ("AI.EnemyGroundPathCost", "ratio", "3"), ("AI.BreakoutChance", "ratio", "1"), ("AI.XPBonus", "ratio", ".38"),
+            ("AI.DodgeChance", "ratio", ".5"), ("AI.EnemyGroundPathCost", "ratio", "3"), ("AI.BreakoutChance", "ratio", "1"), ("AI.XPBonus", "ratio", ".22"),
             ("AI.CardSkipChance", "ratio", ".3"),
             ("CHAIN.EndSec", "ms", "3"), ("CARDS.IdleCarrySec", "ms", "5"), ("CARDS.FistSkillShare", "ratio", ".45"), ("CARDS.FistSkillCooldownSec", "ms", "3"),
-            ("DAMAGE.FactorTechCap", "ratio", "1000"), ("AIRDROP.Momentum", "momentum", "40"),
+            ("DAMAGE.FactorTechCap", "ratio", "1000"), ("AIRDROP.Momentum", "momentum", "80"),
             ("UNIT.MoveSpeedCmPerSec", "cm/s", "240"), ("STAT.MoveSpeed.Min", "cm/s", "138.4"), ("STAT.MoveSpeed.Max", "cm/s", "540"),
             ("UNIT.CollisionRadiusCm", "cm", "40"), ("UNIT.BasicAttackRangeCm", "cm", "250"),
             ("STAT.AttackRange.Min", "cm", "80"), ("STAT.AttackRange.Max", "cm", "1000"),
@@ -337,10 +377,14 @@ class ApprovedDemoData(unittest.TestCase):
             ("REST.ReturnSec", "ms", "3"),
             ("REST.EntryReadyTimeoutSec", "ms", "30"),
             # APP_SPEC §7: the winner moment before the results page.
-            ("MATCH.WinnerMomentSec", "ms", "4"),
+            ("MATCH.WinnerMomentSec", "ms", "4"), ("MATCH.RematchCountdownSec", "ms", "15"), ("MATCH.RematchExtendSec", "ms", "10"),
             # The rest PK (R1 and R2): sign-up inside the build step, then draw+betting, ready, fight, and settlement+payout.
             # Issue #287 spec §10-§11 (P6): the showdown kill reward, respawn, objectives, hotspots, affixes and hidden things.
-            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.25"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
+            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.35"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("PRESENTATION.ThreatFarCm", "cm", "400"), ("PRESENTATION.ThreatFarDim", "ratio", ".4"), ("PRESENTATION.ThreatFrameLiftCm", "cm", "4"), ("PRESENTATION.FlightHeavyBelowRatio", "ratio", ".8"), ("PRESENTATION.FlightFastRatio", "ratio", "1.25"), ("PRESENTATION.FlightSupersonicRatio", "ratio", "1.6"), ("SHOWDOWN.KillMomentum", "momentum", "100"),
+            # PO 「好玩 2 倍」: the final-field kill points, overtime second hotspot, gate respawn guard and delivery kill advance.
+            ("SHOWDOWN.OvertimeDailyRemainingSec", "ms", "90"), ("SHOWDOWN.EmblemPickupFloorSec", "ms", "15"), ("SHOWDOWN.RespawnGateThreatCm", "cm", "4500"),
+            ("SHOWDOWN.RespawnGateGuardCm", "cm", "1400"), ("TURF.DeliverKillAdvanceSec", "ms", ".8"),
+            ("COMBAT.DashCancelRecastSec", "ms", "1"),
             ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.8"), ("LIFE.SpawnChoiceSec", "ms", "6"),
             ("OBJECTIVE.StartSec", "ms", "100"), ("OBJECTIVE.AnnounceLeadSec", "ms", "10"), ("OBJECTIVE.FlagWindowSec", "ms", "30"),
             ("OBJECTIVE.FlagRadiusCm", "cm", "200"), ("OBJECTIVE.FlagSpraySec", "ms", "3"), ("OBJECTIVE.ArenaSec", "ms", "40"),
@@ -357,14 +401,24 @@ class ApprovedDemoData(unittest.TestCase):
             ("EXPLORE.PeddlerEarliestSec", "ms", "135"), ("EXPLORE.PeddlerLatestSec", "ms", "570"), ("EXPLORE.PeddlerOffsetCm", "cm", "600"),
             ("EXPLORE.PeddlerHP", "hp", "1800"), ("EXPLORE.PeddlerMoveSpeed", "cm/s", "224"), ("EXPLORE.PeddlerStaySec", "ms", "60"),
             ("AI.ObjectiveEntryHPRatio", "ratio", "0.6"), ("AI.OrbDetourMissingRatio", "ratio", "0.2"), ("AI.ObjectiveReachCm", "cm", "2500"),
-            ("LIFE.ProtectionSec", "ms", "3"),
+            # Phase 2F 终局 AI (PO-approved master plan §06: the 30% low-health release; the rest are AI tuning pending PO review).
+            ("AI.ReserveReleaseHPRatio", "ratio", "0.3"), ("AI.ReserveExecuteHPRatio", "ratio", "0.25"),
+            ("AI.ChannelEtaMarginSec", "ms", "0.25"), ("AI.RouteBlockRadiusCm", "cm", "300"), ("AI.PulseTurnWindowSec", "ms", "1"),
+            # Review1-B: a body may still turn to the side route up to 800 cm past the fork.
+            ("AI.RouteSwitchBacktrackCm", "cm", "800"),
+            # Review1-C: the arena stay cap, the 1.6x outmatch pool, the 35% camp finish, the 5% catch-up reserve and the 70% opening.
+            ("AI.ArenaStayCapSec", "ms", "18"), ("AI.ArenaOutmatchMaxHPRatio", "ratio", "1.6"), ("AI.CampFinishHPRatio", "ratio", ".35"),
+            ("AI.BehindCampReserveHPRatio", "ratio", ".05"), ("AI.OpenWeakTargetHPRatio", "ratio", ".7"),
+            ("AI.CarryStallGuardSec", "ms", "5"), ("AI.AmbushGateOffsetCm", "cm", "500"), ("AI.InterceptLeadCm", "cm", "600"),
+            ("AI.DeadEmblemMarginSec", "ms", "1"),
+            ("LIFE.ProtectionSec", "ms", "3"), ("LIFE.DisconnectSettleSec", "ms", "3"),
             ("REGEN.OutOfCombatDelaySec", "ms", "5"), ("REGEN.OutOfCombatMaxHPRatioPerSec", "ratio", ".015"),
             ("DORM.RadiusCm", "cm", "400"), ("DORM.OutOfCombatDelaySec", "ms", "3"),
             ("DORM.MaxHPRatioPerSec", "ratio", ".1"),
             ("CAMP.ResetArrivalRadiusCm", "cm", "100"),
             ("CAMP.ReturnDeadEndSec", "ms", "6"),
             ("CAMP.GrowthHPRatioPerStage", "ratio", ".3"), ("CAMP.GrowthAttackRatioPerStage", "ratio", ".16"),
-            ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".25"), ("CAMP.ThornsShare", "ratio", ".3333"), ("CAMP.ThreatRiskyHPLoss", "ratio", ".4"), ("CAMP.ThreatCannotHPLoss", "ratio", ".8"), ("UNIT.BodySeparationSpeedRatio", "ratio", ".5"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
+            ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".12"), ("CAMP.ThornsShare", "ratio", ".3333"), ("CAMP.ThreatRiskyHPLoss", "ratio", ".4"), ("CAMP.ThreatCannotHPLoss", "ratio", ".8"), ("UNIT.BodySeparationSpeedRatio", "ratio", ".5"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
             ("AIRDROP.ExpireSec", "ms", "30"), ("CAMPMARK.RevealSec", "ms", "11"), ("COMMISSION.MidRewardRatio", "ratio", ".6"),
             ("FIELD.SpawnSeparationCm", "cm", "2400"),
             ("FIELD.SpawnCaptureDistanceCm", "cm", "2000"),
@@ -397,10 +451,27 @@ class ApprovedDemoData(unittest.TestCase):
             ("AIRDROP.FieldSeparationCm", "cm", "1800"),
             ("AIRDROP.AnnounceLeadSec", "ms", "15"), ("AIRDROP.PickupRadiusCm", "cm", "150"),
             ("AIRDROP.HealMaxHPRatio", "ratio", ".20"),
-            ("AIRDROP.MoveSpeedRatio", "ratio", ".20"), ("AIRDROP.MoveSpeedSec", "ms", "6"),
-            ("LEADER.RefreshSec", "ms", "10"), ("LEADER.SurvivalPointSec", "ms", "120"), ("LEADER.CircleRadiusCm", "cm", "1500"),
+            ("AIRDROP.MoveSpeedRatio", "ratio", ".20"), ("AIRDROP.MoveSpeedSec", "ms", "8"),
+            ("LEADER.RefreshSec", "ms", "10"), ("LEADER.SurvivalPointSec", "ms", "90"), ("LEADER.CircleRadiusCm", "cm", "1500"),
             ("LEADER.CircleMaxOffsetCm", "cm", "1000"),
-            ("REWARD.AssistWindowSec", "ms", "15"), ("REWARD.AssistXPRatio", "ratio", "0.3"), ("REWARD.LevelGapXPStep", "ratio", ".12"), ("REWARD.LevelGapXPMin", "ratio", ".4"), ("REWARD.LevelGapXPMax", "ratio", "1.6"), ("ELEMENT.KillDropChance", "ratio", "0.15"), ("GROWTH.BuildSafeWindowSec", "ms", "4"),
+            # Phase 2D economy: the camp rotation, the headline orbs, the event point soft cap and the bounty assist window.
+            ("CAMP.ActiveHotspotShare", "ratio", ".4"), ("CAMP.HotspotSmokeLeadSec", "ms", "15"),
+            ("OBJECTIVE.ArenaFloorDamage", "hp", "180"),
+            # Review1-C: the arena keeps its door open 12 s before a last survivor settles it.
+            ("OBJECTIVE.ArenaMinOpenSec", "ms", "12"), ("BOSS.OrbDelaySec", "ms", "1.2"), ("ORB.ScatterRadiusCm", "cm", "300"),
+            ("FIELD.EventPointOverflowRatio", "ratio", ".5"), ("REWARD.BountyAssistWindowSec", "ms", "8"),
+            # Review1-C 温和逆风追赶: +15% XP per level from 3 behind the median, capped at +45%.
+            ("REWARD.CatchupXPRatioPerLevel", "ratio", ".25"), ("REWARD.CatchupXPRatioMax", "ratio", ".75"),
+            # Phase 2B match loop: 擂台战意, the F3 escort and dock band, and the rest spring dummy.
+            ("OBJECTIVE.ArenaCooldownHaste", "ratio", ".2"), ("OBJECTIVE.EscortSec", "ms", "55"),
+            ("OBJECTIVE.EscortDockMinCm", "cm", "4000"), ("OBJECTIVE.EscortDockMaxCm", "cm", "5500"),
+            ("OBJECTIVE.EscortRouteSeparationCm", "cm", "400"),
+            # Review1-B: a wall-hugging locker pushes its dock 80-200 cm (40 cm steps) out to a clear 140 cm core.
+            ("OBJECTIVE.EscortDockPushMinCm", "cm", "80"), ("OBJECTIVE.EscortDockPushMaxCm", "cm", "200"),
+            ("OBJECTIVE.EscortDockPushStepCm", "cm", "40"), ("OBJECTIVE.EscortDockCoreClearCm", "cm", "140"),
+            ("REST.DummyMinCm", "cm", "300"), ("REST.DummyMaxCm", "cm", "1200"),
+            ("REST.DummyResetSec", "ms", "1.5"),
+            ("REWARD.AssistWindowSec", "ms", "15"), ("REWARD.AssistXPRatio", "ratio", "0.30"), ("REWARD.LevelGapXPStep", "ratio", ".12"), ("REWARD.LevelGapXPMin", "ratio", ".4"), ("REWARD.LevelGapXPMax", "ratio", "1.6"), ("ELEMENT.KillDropChance", "ratio", "0.15"), ("GROWTH.BuildSafeWindowSec", "ms", "4"),
             ("AI.RetreatHPRatio", "ratio", ".25"), ("AI.ResumeFarmHPRatio", "ratio", ".45"),
             ("AI.HighCampEntryHPRatio", "ratio", ".80"), ("AI.HighCampReserveHPRatio", "ratio", ".35"),
             ("AI.LowCampReserveHPRatio", "ratio", ".15"), ("AI.CaptureReactionBudgetSec", "ms", "2"),
@@ -414,7 +485,9 @@ class ApprovedDemoData(unittest.TestCase):
             ("CARDS.SkillScaleAgilityAttackSpeed", "points", "24"), ("CARDS.BasicScaleStrengthAD", "ratio", ".05"),
             ("CARDS.BasicScaleBrainsAP", "ratio", ".05"), ("CARDS.BasicScalePhysiqueMaxHP", "ratio", ".0015"),
             ("CARDS.BasicScaleThickSkinResist", "ratio", ".055"), ("CARDS.BasicScaleAgilityAttackSpeed", "points", "6"),
-            ("CARDS.MalletHandsShare", "ratio", ".25"),
+            ("CARDS.MalletHandsShare", "ratio", ".25"), ("CARDS.DuplicateCopyShare", "ratio", ".65"),
+            ("CARDS.GrowthRateBonus", "ratio", ".35"), ("CARDS.GrowthDeathLoss", "ratio", ".35"), ("CARDS.GrowthPeakKeep", "ratio", ".5"),
+            ("CARDS.StanceCounterSlow", "ratio", ".3"), ("CARDS.StanceCounterSlowSec", "ms", ".6"),
             ("COMBAT.BurnPerSec", "points", "4.5"), ("COMBAT.BurnAPRatioPerSec", "ratio", ".03"),
             ("COMBAT.BurnTickSec", "ms", ".5"), ("COMBAT.BurnSec", "ms", "3"),
             ("MILESTONE.StockpileShieldMaxHPRatio", "ratio", ".2"), ("MILESTONE.DamagedMomentumRatio", "ratio", ".75"),
@@ -427,6 +500,14 @@ class ApprovedDemoData(unittest.TestCase):
             ("MILESTONE.PickpocketWindowSec", "ms", "5"), ("MILESTONE.PickpocketRegrabSec", "ms", "1.5"),
             ("MILESTONE.GhostDelaySec", "ms", "6"), ("MILESTONE.AgilityTier2AttackSpeedRatio", "ratio", ".2"),
             ("MILESTONE.AgilityTier3AttackSpeedRatio", "ratio", ".45"),
+            # Phase 2F 终局猫鼠 (PO-approved master plan §06/§02): the 3.5 s sonar pulse (跑没影 keeps 6 s), the 400 cm side route,
+            # the final_boost_* pad, the 8 s stall overheat, 画地为牢 holding a read 2.5 s with a 6 s cooldown, 重装接盘 35%.
+            ("CHASE.SonarPulseSec", "ms", "3.5"), ("CHASE.SonarDelaySec", "ms", "0"), ("CHASE.RouteSeparationCm", "cm", "400"),
+            ("CHASE.BoostSec", "ms", "2.5"), ("CHASE.BoostCarrierSec", "ms", "4"), ("CHASE.BoostCarrierSpeedRatio", "ratio", ".35"),
+            ("CHASE.RouteThroatCm", "cm", "3200"), ("CHASE.BoostTwinDetourCm", "cm", "3500"), ("CHASE.BoostChaserSpeedRatio", "ratio", ".1"),
+            ("CHASE.OverheatStallSec", "ms", "8"), ("CHASE.OverheatProgressCm", "cm", "500"), ("CHASE.OverheatGateDistanceCm", "cm", "1200"),
+            ("CHASE.OverheatLifeBurnScale", "ratio", "2"), ("MILESTONE.ZoneChannelHoldSec", "ms", "2.5"),
+            ("MILESTONE.ZoneChannelCooldownSec", "ms", "6"), ("MILESTONE.HeavyCarryPushCutRatio", "ratio", ".35"),
             # #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
             ("COMBAT.WetSec", "ms", "4"), ("COMBAT.WetSlow", "ratio", ".25"),
             ("COMBAT.ReactionBase", "points", "30"), ("COMBAT.ReactionPerLevel", "points", "4"),
@@ -441,6 +522,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("COMBAT.ChillMoveSlow", "ratio", ".15"),
             ("COMBAT.RotSec", "ms", "4"),
             ("COMBAT.RotHealCut", "ratio", ".25"),
+            # Phase 2C 馊掉: a live rot halves every new shield.
+            ("COMBAT.RotShieldCut", "ratio", ".5"),
             ("COMBAT.RotPerSec", "points", "3"),
             ("COMBAT.RotAPRatioPerSec", "ratio", ".03"),
             ("COMBAT.ElementSkillRatio", "ratio", ".5"),
@@ -448,6 +531,13 @@ class ApprovedDemoData(unittest.TestCase):
             ("COMBAT.RotSkillRatioPerSec", "ratio", ".05"),
             ("COMBAT.RotTickSec", "ms", ".5"),
             ("COMBAT.PushSec", "ms", ".12"),
+            # Phase 2C combat grammar: the heavy-move commitment windows by carrier, the wall pin and the passive push floor.
+            ("COMBAT.CommitProjectileSec", "ms", ".35"), ("COMBAT.CommitGroundSec", "ms", ".45"), ("COMBAT.CommitLockSec", "ms", ".5"),
+            # Review1-A: only a push or pull of at least 320 cm commits (decoupled from the 150 cm threat look).
+            ("COMBAT.CommitDisplaceCm", "cm", "320"), ("COMBAT.PinMinRemainingCm", "cm", "80"), ("COMBAT.PinSec", "ms", ".25"), ("COMBAT.PinImpact", "points", "30"),
+            ("COMBAT.PinImpactADRatio", "ratio", ".3"), ("COMBAT.PassivePushKeepFloor", "ratio", ".58"),
+            # Phase 2E pre-input tails: a press inside a cooldown's last 0.2 s or a hard control's last 0.25 s waits and fires.
+            ("COMBAT.PreInputCooldownTailSec", "ms", ".2"), ("COMBAT.PreInputControlTailSec", "ms", ".25"),
             ("COMBAT.ConductRatio", "ratio", "1.5"),
             ("COMBAT.OverloadRatio", "ratio", "1.5"),
             ("COMBAT.MeltRatio", "ratio", "2"),
@@ -479,41 +569,61 @@ class ApprovedDemoData(unittest.TestCase):
             ("GROUND.FieldSec", "ms", "4"),
             ("GROUND.FieldTickSec", "ms", ".5"),
             ("GROUND.FieldRatio", "ratio", "0.15"),
+            # P4-D street props (approved).
+            ("PROP.PushThroughKeep", "ratio", "0.7"), ("PROP.HydrantWetRadiusCm", "cm", "250"), ("PROP.HydrantPuddleSec", "ms", "4"),
+            ("PROP.OverloadFuseSec", "ms", ".65"), ("PROP.OverloadRadiusCm", "cm", "300"), ("PROP.CoolerIceRadiusCm", "cm", "300"),
+            ("PROP.CoolerIceSec", "ms", "4"), ("PROP.CoolerOrbMomentum", "momentum", "20"), ("PROP.CaptureClearCm", "cm", "900"),
+            ("PROP.DeliveryClearCm", "cm", "600"), ("PROP.BridgeClearWidthCm", "cm", "500"),
+            ("PROP.LayoutKeepClearCm", "cm", "800"), ("PROP.LayoutLaneClearCm", "cm", "600"),
             ("CARDS.VocabWeight", "ratio", "1.2"),
             ("CARDS.OfferScoreWeight", "ratio", ".2"),
             ("SHOP.VocabWeight", "ratio", "1.8"),
         ):
             expected[key] = (unit, value)
         for key, value in (
-            ("XP.BaseToNext", 90), ("XP.IncreasePerLevel", 35), ("XP.SteepFromLevel", 11), ("XP.SteepExtraPerLevel", 40), ("XP.TailFromLevel", 14), ("XP.TailExtraPerLevel", 500),
+            ("XP.BaseToNext", 110), ("XP.IncreasePerLevel", 43), ("XP.SteepFromLevel", 11), ("XP.SteepExtraPerLevel", 49), ("XP.TailFromLevel", 14), ("XP.TailExtraPerLevel", 602),
             ("TURF.WinScore", 2), ("TURF.SprayPoints", 1), ("TURF.SprayPointCap", 3),
+            ("SHOWDOWN.KillPoints", 2), ("SHOWDOWN.RespawnGateKeepCount", 2),
             ("EMPOWER.Enabled", 0), ("EMPOWER.SkillHitTargets", 3), ("EMPOWER.DashContactCap", 3), ("EMPOWER.ExtraCount", 2),
             ("EMPOWER.ElementFireBurnStacks", 3),
-            ("REWARD.PlayerXP.Base", 70), ("REWARD.PlayerXP.PerLevel", 20), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
+            ("REWARD.PlayerXP.Base", 75), ("REWARD.PlayerXP.PerLevel", 22), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
             ("REWARD.BountyPoints", 3), ("REWARD.AssistPoints", 1), ("REWARD.KillPointsPerSegment", 5), ("REWARD.BossStatPoints", 2),
             ("REST.BuildOffers", 1), ("REST.MechanismOffers", 1), ("CARDS.SellPoints", 1),
             ("CARDS.HitGrowthContenderProgress", 2), ("CARDS.HitGrowthMonsterProgress", 1),
             ("RUNE.MapCount", 3),
             ("FIELD.SpawnPoolMin", 18), ("FIELD.MapRecoveryCount", 10),
             ("CAMP.ReturnDeadEndPlans", 3), ("CAMP.MidCards", 0), ("CAMP.UpperCards", 1), ("CAMP.HighCards", 1), ("CAMP.EliteCards", 2), ("CAMP.AncientCards", 2),
-            ("CAMP.CardBaseLevel", 4), ("CAMP.CardLevelsPerStage", 1), ("CAMP.GrowthStagesPerSegment", 3), ("CAMP.GrowthMaxStage", 10), ("AIRDROP.RewardXP", 100), ("AIRDROP.RewardPoints", 2),
-            ("CAMP.UpperOpenSegment", 2), ("CAMP.EliteOpenSegment", 2), ("CAMP.AncientOpenSegment", 3),
+            ("CAMP.CardBaseLevel", 4), ("CAMP.CardLevelsPerStage", 1), ("CAMP.GrowthStagesPerSegment", 3), ("CAMP.GrowthMaxStage", 10), ("AIRDROP.RewardXP", 260), ("AIRDROP.RewardXPF2", 440), ("AIRDROP.RewardXPF3", 620), ("AIRDROP.RewardPoints", 2),
+            ("CAMP.UpperOpenSegment", 2), ("CAMP.EliteOpenSegment", 3), ("CAMP.AncientOpenSegment", 3),
             ("CAMPMARK.HighPoints", 1), ("CAMPMARK.ElitePoints", 2), ("COMMISSION.FirstSegment", 2), ("COMMISSION.BaseXP", 225),
             ("LEADER.MinLevel", 5),
             ("COMBAT.BreachMaxStacks", 5), ("COMBAT.BurnMaxStacks", 5), ("COMBAT.OverloadBreachStacks", 2),
-            ("COMBAT.ShockEveryNthHit", 3), ("COMBAT.MethaneBurnStacks", 2), ("COMBAT.CorrodeBreachStacks", 3), ("GROUND.FireBurnStacks", 1), ("GROUND.MaxPerOwner", 6), ("GROUND.MaxTotal", 40),
-            ("GROWTH.OpeningPoints", 3), ("GROWTH.PointsPerLevel", 3), ("GROWTH.MaxLevelPointsXP", 1500), ("GROWTH.MaxLevelPoints", 2),
+            ("COMBAT.ShockEveryNthHit", 3), ("COMBAT.MethaneBurnStacks", 2), ("COMBAT.CorrodeBreachStacks", 3), ("GROUND.FireBurnStacks", 1), ("GROUND.MaxPerOwner", 6), ("GROUND.MaxTotal", 40), ("PROP.OverloadBurnStacks", 1), ("PROP.LayoutCount", 14),
+            ("GROWTH.OpeningPoints", 3), ("GROWTH.PointsPerLevel", 3), ("GROWTH.MaxLevelPointsXP", 1500), ("GROWTH.MaxLevelPoints", 1),
+            # Phase 2D: the overflow ladder (1,500 / 3,000 / 4,500 ...), the AI's own point value, the headline events, the
+            # camp rotation, the bounty pool and the commission points.
+            ("GROWTH.MaxLevelPointsXPStep", 1500), ("AI.MaxLevelPointXP", 750),
+            ("OBJECTIVE.FlagRewardXP", 300), ("OBJECTIVE.FlagOrbs", 2), ("OBJECTIVE.ArenaRewardXP", 550), ("OBJECTIVE.ArenaPointsMin", 5),
+            ("OBJECTIVE.ArenaPointsMax", 7), ("OBJECTIVE.ArenaFloorPoints", 2), ("OBJECTIVE.EscortPoints", 4), ("OBJECTIVE.EscortRewardXP", 680),
+            ("OBJECTIVE.EscortOrbs", 3), ("OBJECTIVE.EscortExpireOrbs", 2), ("BOSS.Orbs", 4), ("BOSS.OrbPickLimit", 2), ("ORB.PointOrbPoints", 1), ("FIELD.EventPointSoftCap", 6),
+            ("CAMP.ActivePerSegment", 32), ("CAMP.ActiveMinHigh", 4), ("CAMP.ActiveQuadrantUpper", 1), ("CAMP.ActiveQuadrantLower", 2),
+            ("REWARD.BountyMaxPoints", 5), ("REWARD.BountyAssistPoints", 2), ("COMMISSION.ElitePoints", 2), ("COMMISSION.MidPoints", 1),
+            # Review1-C: 95 XP per bounty pool point to each bounty assister (pending PO confirmation); catch-up from 3 levels behind.
+            ("REWARD.BountyAssistXPPerPoint", 65), ("REWARD.CatchupXPMinLevelGap", 3),
             # Issue #287 spec §10-§11 (P6) counts.
-            ("LIFE.SpawnChoiceCount", 3), ("OBJECTIVE.FlagPoints", 1), ("OBJECTIVE.ArenaPoints", 3),
+            ("LIFE.SpawnChoiceCount", 3), ("OBJECTIVE.FlagPoints", 2), ("OBJECTIVE.ArenaPoints", 3),
+            ("OBJECTIVE.ArenaEntrantsPerPoint", 2),
             ("DAILY.VoteCandidates", 3), ("DAILY.PinballBounceCount", 1), ("DAILY.GrowMaxStacks", 10), ("AFFIX.FridgePoints", 1),
             ("AFFIX.BonusPoints", 2), ("AFFIX.AuditSkillPointsMax", 1), ("AFFIX.AuditPoints", 1), ("EXPLORE.LockerCount", 4),
-            ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2),
+            ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2), ("EXPLORE.ColdLockerRewardXP", 550), ("EXPLORE.ColdLockerPoints", 2),
             ("GROWTH.MilestoneTier1Points", 13), ("GROWTH.MilestoneTier2Points", 26), ("GROWTH.MilestoneTier3Points", 39),
-            ("MILESTONE.PickpocketStacks", 2),
+            ("MILESTONE.PickpocketStacks", 2), ("MILESTONE.PickpocketOverheatStacks", 1), ("CHASE.BoostSlowWards", 1),
+            # Phase 2F 终局 AI: ≥2 rivals on the main route make a carrier detour, ≥2 brawling on the bridge send others by the side.
+            ("AI.RouteBlockCount", 2), ("AI.BridgeBrawlCount", 2),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
             ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
             ("CARDS.RerollsPerRest", 1), ("CARDS.RerollWeightFade", 2),
-            ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.RecipeScore", 2), ("AI.LeaderHuntMaxLevelGap", 2), ("AI.BreakoutCardScore", 5),
+            ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.RecipeScore", 2), ("AI.RecipeCompleteScore", 5), ("AI.LeaderHuntMaxLevelGap", 5), ("AI.BreakoutCardScore", 5),
             # Spec §3.13, §6.5 and §13 (P5): offer skips, the rest shop (in stat points), chain ends and the AI's skip.
             ("CARDS.SkipPoints", 1), ("CARDS.OfferEveryLevels", 2), ("SHOP.CardSlots", 4), ("SHOP.VocabCardSlots", 2), ("SHOP.CardPrice", 3), ("SHOP.RefreshPrice", 0), ("SHOP.RefreshStep", 1), ("SHOP.SkillPointPrice", 3), ("SHOP.SkillPointMaxPerMatch", 2), ("CHAIN.MinKeySteps", 3),
         ):
@@ -522,8 +632,15 @@ class ApprovedDemoData(unittest.TestCase):
         expected["AIRDROP.LandSec"] = ("ms", ("45", "124", "240", "345", "495", "626"))
         expected["MATCH.FieldSegmentSec"] = ("ms", ("180", "240", "300"))
         expected["SHOWDOWN.SprayRatchetSec"] = ("ms", ("3", "6"))
+        # Phase 2B 热点选牌加权: the plan's two examples (弹球机局重击/筑墙, 技能不要钱局回春/护盾).
+        expected["AI.HotspotCards"] = ("table", (
+            {"hotspot": "pinball", "vocab": ("knockback", "wall_impact"), "cards": ("build_heavy", "build_wall"), "score": 3},
+            {"hotspot": "free_skills", "vocab": ("heal", "shield"), "cards": ("build_guard", "build_mend"), "score": 3}))
         self.assertEqual(set(self.data["parameters"]), set(expected))
         for key, (unit, value) in expected.items():
+            if unit == "table":
+                self.assertEqual(tuple(self.catalog.parameter(key)), value)
+                continue
             with self.subTest(key=key):
                 actual = self.catalog.parameter(key)
                 if unit is None and type(value) is tuple:
@@ -653,9 +770,18 @@ class ApprovedDemoData(unittest.TestCase):
 
     def test_all_crafted_delivery_values(self):
         # Every ability is a crafted delivery row of one slot carrying one value set at G=1; a slot's rows share its family.
+        # Phase 2A slot skeletons on each delivery's frame: Q 4.0 s / 20 momentum (x0.8 / x0.8) with its windup -15% (whole ms
+        # down), W 5.5 s / 25 (x1.1 / x1) with reach and radii +12%, E 8.0 s / 35 (x1.6 / x1.4); a delivery keeps its own premium.
+        skeletons = {"q": (r(".8"), r(".8"), r(".85"), 1), "w": (r("1.1"), 1, 1, r("1.12")), "e": (r("1.6"), r("1.4"), 1, 1)}
         for identity in CRAFTED_NAMES:
             delivery = identity.split("_", 2)[2]
             mode, reach, windup, momentum, cooldown = CRAFT_FRAMES[delivery]
+            cooldown_share, momentum_share, windup_share, reach_share = skeletons[identity[6]]
+            cooldown, momentum = cooldown * cooldown_share, momentum * momentum_share
+            windup = Fraction(math.floor(windup * windup_share * 1000), 1000)
+            reach = None if reach is None else reach * reach_share
+            effects = [(op, {key: value * reach_share if key in ("radius", "inner_radius") else value for key, value in terms.items()})
+                       for op, terms in CRAFT_EFFECTS[delivery]]
             with self.subTest(identity=identity):
                 row = self.catalog.definition(identity)
                 self.assertFalse({"ranks", "branches", "opening", "crafted", "kind", "draftable"} & set(row))
@@ -663,9 +789,11 @@ class ApprovedDemoData(unittest.TestCase):
                                  (mode, windup, "cd_" + identity[:7]))
                 self.assertEqual(amount(row["target"]["range"]) if "range" in row["target"] else None, reach)
                 self.assertEqual((amount(row["momentum_cost"]), amount(row["cooldown"])), (momentum, cooldown))
-                self.assertEqual([(effect["op"], author_units(effect)) for effect in row["effects"]], CRAFT_EFFECTS[delivery])
+                self.assertEqual([(effect["op"], author_units(effect)) for effect in row["effects"]], effects)
         bolt = self.catalog.definition("craft_q_directional")["target"]
-        self.assertEqual((amount(bolt["projectile_radius"]), amount(bolt["projectile_speed"])), (55, 9000))
+        self.assertEqual((amount(bolt["projectile_radius"]), amount(bolt["projectile_speed"])), (55, 4000))
+        wide = self.catalog.definition("craft_w_directional")["target"]
+        self.assertEqual(amount(wide["projectile_radius"]), r("61.6"))
 
     def test_progression_fields(self):
         # Q, W and E open in the rests R0-R2 (no level opens a slot).
@@ -675,15 +803,45 @@ class ApprovedDemoData(unittest.TestCase):
         self.assertEqual([row["id"] for row in self.data["cards"]],
                          sorted([*CARD_FRAMES, *BUILD_FRAMES], key=lambda identity: self.catalog.definition(identity)["native_id"]))
         self.assertEqual([row["id"] for row in self.data["recipes"]], list(RECIPE_NAMES))
-        # PO 2026-12-09: every recipe has a real effect (no name-only recipe); the ones whose ops do not exist yet are out.
+        # PO 2026-12-09: every recipe has a real effect (no name-only recipe). Phase 2E reuses the nine ids then removed for
+        # two-card recipes built from existing operations; none of them names a card the next subtask reworks.
         for row in self.data["recipes"]:
             with self.subTest(recipe=row["id"]):
                 self.assertTrue(row["effects"] and all("opcode" in effect for effect in row["effects"]))
                 self.assertNotIn("craft_cost", {effect["op"] for effect in row["effects"]})
-        for removed in ("recipe_inferno", "recipe_meteor", "recipe_spring", "recipe_steam", "recipe_pickpocket",
-                        "recipe_fire_and_water", "recipe_switcheroo", "recipe_live_skewer", "recipe_blood_bull"):
-            self.assertNotIn(removed, {row["id"] for row in self.data["recipes"]})
-            self.assertNotIn(removed, {row["id"] for row in self.data["display"]})
+        reworked = {"build_rapid_fire", "build_hot_hand", "build_flop", "build_hit_back", "build_iron_head", "build_refresh",
+                    "build_tonnage", "build_mend", "card_punch_heal", "card_crowd_hit", "build_quick_brain", "build_juggle",
+                    "card_kill_streak", "card_muscle_memory", "card_practice"}
+        for row in self.data["recipes"][20:30]:
+            with self.subTest(recipe=row["id"]):
+                self.assertEqual(len(row["cards"]), 2)
+                self.assertFalse(reworked & {entry["card"] for entry in row["cards"]})
+        # Phase 4 P4-A: the physique and thick-skin pairs the approved plan names (腐骨重拳 deliberately takes 吨位碾压).
+        self.assertEqual({row["id"]: tuple(entry["card"] for entry in row["cards"]) for row in self.data["recipes"][30:34]},
+                         {"recipe_night_market": ("build_wall", "build_shove_through"),
+                          "recipe_rotten_fist": ("build_rot", "build_tonnage"),
+                          "recipe_shakedown": ("build_leash", "build_guard"),
+                          "recipe_thorn_ball": ("card_live_wire", "card_spiky_hide")})
+        # The 2026-12-18 expansion, with the delivery each one needs.
+        self.assertEqual({row["id"]: (row["delivery"], tuple(entry["card"] for entry in row["cards"])) for row in self.data["recipes"][34:]},
+                         {"recipe_ping_pong": ("DirectionProjectile", ("build_boomerang", "build_bouncy")),
+                          "recipe_strike": ("DirectionProjectile", ("build_bowling", "build_bulldozer")),
+                          "recipe_matryoshka": ("GroundPoint", ("build_gift", "build_unpack")),
+                          "recipe_mountain_cow": ("any", ("build_charge", "build_ap_push")),
+                          "recipe_double_harpoon": ("DirectionProjectile", ("build_hook", "build_heavy", "build_snare")),
+                          "recipe_debt_collector": ("Unit", ("build_tab", "build_desperado")),
+                          "recipe_pursuit": ("Unit", ("build_on_my_way", "build_juggle")),
+                          "recipe_fake_fall": ("Self", ("build_flop", "build_hit_back")),
+                          "recipe_get_lost": ("body", ("card_third_shove", "card_head_down")),
+                          "recipe_ice_drift": ("body", ("card_ice_trail", "card_skate_blade"))})
+        # The expansion adds no stun of its own: 连环叉 keeps 鱼叉's crash, 碎冰 and 腐骨重拳 lost theirs.
+        effects = {row["id"]: {effect["op"] for effect in row["effects"]} for row in self.data["recipes"]}
+        self.assertFalse([identity for identity in list(effects)[34:] if "stun" in effects[identity]])
+        self.assertFalse([identity for identity in ("recipe_shatter", "recipe_rotten_fist") if "stun" in effects[identity]])
+        # The body recipes (their two body cards sit on the body; LDSkillCraft::BodyRecipes).
+        self.assertEqual([row["id"] for row in self.data["recipes"] if row["delivery"] == "body"],
+                         ["recipe_thorn_ball", "recipe_get_lost", "recipe_ice_drift"])
+        self.assertGreaterEqual(len({entry["card"] for row in self.data["recipes"] for entry in row["cards"]}), 34)
         for identity, (_, form, kind) in BUILD_FRAMES.items():
             self.assertEqual((self.catalog.definition(identity)["form"], self.catalog.definition(identity)["type"]), (form, kind))
         previous = 199
@@ -696,6 +854,20 @@ class ApprovedDemoData(unittest.TestCase):
                 self.assertTrue(1 <= len(row["vocab"]) <= 4 and set(row["vocab"]) <= set(content.CARD_VOCAB))
                 self.assertEqual("choose_element" in row, identity == "card_live_wire")
         self.assertEqual(len(CARD_FRAMES), 52)
+
+    def test_five_stat_card_split(self):
+        # Phase 4 P4-A: 115 stable ids re-homed to 31:25:21:19:19 (brains, agility, strength, thick skin, physique).
+        split = collections.Counter(row["stat"] for row in self.data["cards"])
+        self.assertEqual(split, {"stat_brains": 31, "stat_agility": 25, "stat_strength": 21, "stat_thick_skin": 19,
+                                 "stat_physique": 19})
+        homes = {row["id"]: row["stat"] for row in self.data["cards"]}
+        for identity in ("build_rot", "build_wall", "build_bulldozer", "build_charge", "build_leap", "build_double_stall",
+                         "build_all_in", "build_tonnage", "build_shove_through"):
+            self.assertEqual(homes[identity], "stat_physique", identity)
+        for identity in ("card_live_wire", "build_leash", "build_turf", "build_drain", "build_demolish", "build_guard",
+                         "build_shield_strike", "card_spiky_hide"):
+            self.assertEqual(homes[identity], "stat_thick_skin", identity)
+        self.assertEqual(homes["build_no_loitering"], "stat_agility")
 
     def test_retired_content_ids_stay_reserved_and_absent(self):
         ids = content.parse_json((content.ROOT / content.IDS_SOURCE).read_bytes(), "native IDs")
@@ -792,7 +964,6 @@ class ApprovedDemoData(unittest.TestCase):
         author, schema, ids = self.approved_projection_inputs()
         cases = (
             ("craft_q_ground", "ground_impact", "inner_radius", {"unit": "cm", "numerator": 221, "denominator": 1}, "InvalidGeometry"),
-            ("craft_q_ground", "ground_impact", "outer_ratio", {"unit": "ratio", "bp": 10000}, "NumericDomain"),
         )
         for identity, op, field, value, error in cases:
             projected = content.project_author(schema, author)
@@ -809,7 +980,7 @@ class ApprovedDemoData(unittest.TestCase):
         # D19/D20: the innate D dash belongs to the character.
         dash = self.data["character"]["dash"]
         self.assertNotIn("momentum_cost", dash)
-        self.assertEqual((dash["cooldown"]["ms"], amount(dash["distance"]), dash["duration"]["ms"]), (9000, 450, 180))
+        self.assertEqual((dash["cooldown"]["ms"], amount(dash["distance"]), dash["duration"]["ms"]), (6000, 450, 180))
 
     def test_retired_mechanics_refuse_on_actives(self):
         # #198 deletes the advanced-rank changes end to end: their operations and fields no longer exist.
@@ -862,17 +1033,17 @@ class ApprovedDemoData(unittest.TestCase):
 
     def test_monster_and_progression_values(self):
         self.assertEqual(self.data["progression"]["xp_thresholds"],
-                         (0, 90, 215, 375, 570, 800, 1065, 1365, 1700, 2070, 2515, 3035, 3630, 4800, 6045, 7365))
+                         (0, 110, 263, 459, 698, 980, 1305, 1673, 2084, 2538, 3084, 3722, 4452, 5876, 7392, 9000))
         self.assertEqual(self.data["progression"]["xp_to_next"],
-                         (90, 125, 160, 195, 230, 265, 300, 335, 370, 445, 520, 595, 1170, 1245, 1320))
+                         (110, 153, 196, 239, 282, 325, 368, 411, 454, 546, 638, 730, 1424, 1516, 1608))
         self.assertEqual((self.data["progression"]["max_level"], self.data["progression"]["active_slots"]), (16, 3))
         for identity, tier, count, hp, resist, attack, rate, windup, reach, speed, leash, grace, xp, interval in (
-            ("monster_scavenger", "Low", 3, 120, 8, 14, ".80", 350, 150, 192, 900, 3000, 16, 1250),
-            ("monster_rider", "Mid", 2, 630, 14, 20, ".70", 450, 160, 200, 975, 3500, 60, 1429),
-            ("monster_guardian", "High", 2, 945, 20, 35, ".65", 500, 175, 208, 1050, 4000, 96, 1539),
-            ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 150, 1667),
-            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 450, 1667),
-            ("monster_director", "Ancient", 1, 6300, 40, 182, ".55", 500, 175, 208, 1050, 4000, 810, 1819),
+            ("monster_scavenger", "Low", 3, 120, 8, 14, ".80", 350, 150, 192, 900, 3000, 24, 1250),
+            ("monster_rider", "Mid", 2, 630, 14, 20, ".70", 450, 160, 200, 975, 3500, 84, 1429),
+            ("monster_guardian", "High", 2, 945, 20, 35, ".65", 500, 175, 208, 1050, 4000, 128, 1539),
+            ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 140, 1667),
+            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 395, 1667),
+            ("monster_director", "Ancient", 1, 6300, 40, 182, ".55", 500, 175, 208, 1050, 4000, 700, 1819),
         ):
             row = self.catalog.definition(identity)
             self.assertEqual((row["tier"], row["count_per_camp"], row["reward_xp"]), (tier, count, xp))
@@ -891,7 +1062,7 @@ class ApprovedDemoData(unittest.TestCase):
                               ("move_speed", 180), ("collision_radius", 40), ("aggro_radius", 400)):
             self.assertEqual(amount(boss[key]), expected, key)
         self.assertEqual((boss["attack_interval"]["ms"], boss["attack_windup"]["ms"], boss["attacker_memory"]["ms"],
-                          boss["appear_at"]["ms"], boss["leave_at"]["ms"], boss["reward_xp"]), (1500, 500, 5000, 255000, 720000, 650))
+                          boss["appear_at"]["ms"], boss["leave_at"]["ms"], boss["reward_xp"]), (1500, 500, 5000, 255000, 720000, 800))
         self.assertNotIn("approval", boss)
 
     def test_world_identity_and_shared_values(self):

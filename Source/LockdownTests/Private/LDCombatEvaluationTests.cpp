@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Combat/LDAttributeProjection.h"
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
 
@@ -155,6 +156,20 @@ bool FLDDemoDamageEvaluationTest::RunTest(const FString& Parameters)
     Input.TargetResistanceP2 = int64(20000);
     if (!CheckDamage(*this, TEXT("Resistance uses the same points formula"), Input, *Catalog,
         {3333, 0, 3333, 0, 82667, 0})) { return false; }
+    const auto MaxLevel = LDAttributeProjection::Project(FLDAttributeBuildValues(16, {}), *Catalog);
+    if (!TestTrue(TEXT("A bare L16 build projects"), MaxLevel.IsSuccess())) { return false; }
+    const auto& Final = MaxLevel.Value->Final;
+    const auto* Top = Catalog->FindValues(*Snark, 16);
+    if (!TestTrue(TEXT("The L16 directional blank has damage"), Top && !Top->Effects.IsEmpty())) { return false; }
+    const auto& Row = Top->Effects[0];
+    Input.Definition.Emplace(Row.BaseP2, Row.ADRatioBp, Row.APRatioBp, Row.MaxHPRatioBp);
+    Input.SourceAPP2 = Final.APP2;
+    Input.TargetResistanceP2 = Final.ResistP2;
+    Input.TargetHPP2 = Final.MaxHPP2;
+    const auto Hit = LDTactical::EvaluateDamage(Input, *Catalog);
+    if (!TestTrue(TEXT("The same-level unshielded hit resolves"), Hit.IsSuccess())) { return false; }
+    const double Retained = double(Hit.Value->HPLostP2) * Catalog->Get().Parameters.MaxHP.BaseP2 / (8474. * Final.MaxHPP2);
+    TestTrue(TEXT("At L16 the blank retains about 55% of its L1 share of HP"), Retained >= 0.55 && Retained < 0.56);
     return true;
 }
 

@@ -6,6 +6,7 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
 #include "UI/LDBroadcastStyle.h"
+#include "Vision/LDViewTypes.h"
 
 namespace LDHitVfxDetail
 {
@@ -131,6 +132,7 @@ const TCHAR* LDSliceVfx::MeshId(EMesh Mesh)
     case EMesh::PropBrick: return TEXT("SM_LD_PropBrick");
     case EMesh::PropFlyer: return TEXT("SM_LD_PropFlyer");
     case EMesh::PropTape: return TEXT("SM_LD_PropTape");
+    case EMesh::SpeedPad: return TEXT("SM_LD_SpeedPad");
     default: return TEXT("");
     }
 }
@@ -306,6 +308,36 @@ LDSliceVfx::ESystem LDSliceVfx::EffectSystemOf(uint8 ProjectileLook, FLinearColo
     case ELDObservedProjectileLook::AreaRot: OutTint = ElementInk(uint8(ELDCombatElement::Rot)); return ESystem::MiasmaGround;
     default: return ESystem::Count;
     }
+}
+
+LDSliceVfx::FFlightTierLook LDSliceVfx::FlightTierLookOf(uint8 Tier)
+{
+    FFlightTierLook Look;
+    switch (Tier)
+    {
+    // 重慢尘烟轮: a fatter, heavier body rolling a trail of dust puffs.
+    case 1: Look.WidthScale = 1.35f; Look.DustEverySeconds = .07f; Look.DustScale = .28f; break;
+    // 破风金锥: a narrower body in a golden wake.
+    case 2: Look.WidthScale = .85f; Look.WakeWidth = 26.f; Look.WakeTint = FLinearColor(1.f, .78f, .22f); break;
+    // 超音速: a needle in a hot white-gold wake, bursting a smoke ring across its path at launch.
+    case 3: Look.WidthScale = .7f; Look.WakeWidth = 34.f; Look.WakeTint = FLinearColor(1.f, .92f, .62f);
+        Look.BoomRingScale = .75f; break;
+    default: break;
+    }
+    return Look;
+}
+
+LDSliceVfx::FWallPinLook LDSliceVfx::WallPinLookOf(uint8 Surface)
+{
+    FWallPinLook Look;
+    switch (Surface)
+    {
+    // Concrete: a grey grit puff off the wall. A rail: sparks off the metal. A creation: its debris, a smaller puff.
+    case 1: Look.SparkScale = .3f; break;
+    case 2: Look.DustScale = .22f; break;
+    default: Look.DustScale = .3f; break;
+    }
+    return Look;
 }
 
 const TCHAR* LDSliceVfx::PackPath(EPack Pack)
@@ -827,6 +859,15 @@ LDHitVfx::FSkillLook LDHitVfx::CastLookOf(const FLDObservedCastView& Cast)
     }
     const TArray<ELDDemoElement, TInlineAllocator<5>> Others = LDCastLook::Accents(Cast.Elements);
     if (!Others.IsEmpty()) { Out.Accent = ElementTint(uint8(Others[0])); }
+    // 战术专精: the whole cast takes the high-key cyan-white of a shield (its element, when it has one, stays as the accent).
+    if (LDCastLook::Marks(Cast, LDCastLook::Tactical))
+    {
+        if (Out.bElement && Others.IsEmpty()) { Out.Accent = Out.Tint; }
+        Out.bElement = true;
+        Out.Tint = TacticalTint;
+    }
+    // 二阶形态: a gold accent where the cast has none of its own.
+    if (LDCastLook::Marks(Cast, LDCastLook::Evolved) && Out.Accent.A <= 0.f) { Out.Accent = EvolvedGold; }
     return Out;
 }
 
@@ -955,6 +996,53 @@ float LDHitVfx::GhostFade(const FGhosts& Ghosts, float AgeSeconds)
     return .88f * (1.f - AgeSeconds / Ghosts.Seconds);
 }
 
+LDHitVfx::FGhosts LDHitVfx::FogSilhouetteOf(float EffectScale)
+{
+    FGhosts G;
+    G.bShow = true;
+    G.bShell = true;
+    G.Seconds = FogSilhouetteSeconds;
+    G.Glow = FogSilhouetteGlow * (FMath::IsFinite(EffectScale) && EffectScale < 1.f ? .7f : 1.f);
+    return G;
+}
+
+FVector LDHitVfx::FogSilhouetteDrift(const FVector& LastVelocity)
+{
+    return LastVelocity.ContainsNaN() ? FVector::ZeroVector : LastVelocity.GetClampedToMaxSize(FogSilhouetteMaxSpeedCmPerSec);
+}
+
+LDHitVfx::FImmuneLook LDHitVfx::ImmuneLookOf(bool bOwnBody, float EffectScale)
+{
+    FImmuneLook Look;
+    if (!FMath::IsFinite(EffectScale) || EffectScale <= 0.f) { return Look; }
+    const float Dim = (bOwnBody ? 1.f : ImmuneOtherDim) * FMath::Clamp(EffectScale, .45f, 1.f);
+    Look.bShow = true;
+    Look.PulseSeconds = .25f;
+    Look.Shell.bShow = true;
+    Look.Shell.bShell = true;
+    Look.Shell.Seconds = .5f;
+    Look.Shell.Glow = LDHitVfxDetail::Hot(ImmuneAmber, 2.2f) * Dim;
+    Look.BaseMask = EMask::Hex;
+    Look.BaseSizeCm = 130.f;
+    Look.BaseGlow = LDHitVfxDetail::Hot(ImmuneAmber, 1.6f) * Dim;
+    Look.BaseInk = FLinearColor(.08f, .05f, .01f);
+    Look.BaseFade = .85f * Dim;
+    return Look;
+}
+
+LDHitVfx::FBurst LDHitVfx::ImmuneSparksOf(float EffectScale)
+{
+    FBurst B = BurstOf(EBurst::Strike, ImmuneSparkGold, EffectScale);
+    if (B.IsEmpty()) { return B; }
+    B.Sparks = FMath::Max(1, FMath::RoundToInt(24.f * FMath::Clamp(EffectScale, 0.f, 1.f)));
+    B.Smoke = 0;
+    B.Speed = 1.6f;
+    B.Life = .6f;
+    B.Drag = .9f;
+    B.Gravity = FVector(0, 0, -1600);
+    return B;
+}
+
 FLinearColor LDHitVfx::ElementTint(uint8 Element) { return LDSliceVfx::ElementInk(Element); }
 
 LDHitVfx::EBurst LDHitVfx::ElementBurst(uint8 Element)
@@ -1027,4 +1115,106 @@ bool LDHitVfx::GroundAppearBurstOf(uint8 Kind, EBurst& Out, FLinearColor& Tint)
     // The electric field fades in as the Niagara Field (ULDImpactFxSubsystem::ShowGroundField).
     default: return false;
     }
+}
+
+LDHitVfx::FCardFxLook LDHitVfx::CardFxLookOf(uint8 Kind)
+{
+    using LDSliceVfx::ESystem;
+    using LDSliceVfx::EPack;
+    FCardFxLook Out;
+    const auto Set=[&Out](ESystem System, bool bFloor, const FLinearColor& Tint, float Width, float Seconds, EPack Pack=EPack::Count, float PackScale=0.f)
+    {
+        Out.System=System;
+        Out.bFloor=bFloor;
+        Out.Tint=Tint;
+        Out.Width=Width;
+        Out.Seconds=Seconds;
+        Out.Pack=Pack;
+        Out.PackScale=PackScale;
+    };
+    switch (static_cast<ELDObservedBodyHitFx>(Kind))
+    {
+    // 碰瓷 / 打回去: a cold-white guard outline round the chest and a small crackle where the blow stopped.
+    case ELDObservedBodyHitFx::CardParry: Set(ESystem::RingBand,false,FLinearColor(.82f,.93f,1.f),60.f,.4f,EPack::LightningHit,.35f); break;
+    // 铁头功: a red danger frame for half a second at the struck body's feet.
+    case ELDObservedBodyHitFx::CardHeadOn: Set(ESystem::RingDanger,true,FLinearColor(1.f,.16f,.12f),85.f,.5f); break;
+    // 回春: its jade ring is worn while the rest is pending (CardAuraLookOf); green shards when another contender's hit breaks it.
+    case ELDObservedBodyHitFx::CardMend: break;
+    case ELDObservedBodyHitFx::CardMendBreak: Set(ESystem::ShardBurst,false,FLinearColor(.25f,.95f,.55f),70.f,.45f); break;
+    // 护身: the shield breaking into a pale air wave with a dust ring.
+    case ELDObservedBodyHitFx::CardGuardBurst: Set(ESystem::RingBand,true,FLinearColor(.86f,.95f,1.f),300.f,.45f,EPack::DustRing,1.2f); break;
+    // 揍人续命: a thick red arc of blood over the puncher.
+    case ELDObservedBodyHitFx::CardPunchHeal: Set(ESystem::Swing3,false,FLinearColor(.86f,.05f,.08f),70.f,.35f); break;
+    // 一群人一起挨: an amber shock wave with a heavy dust ring.
+    case ELDObservedBodyHitFx::CardCrowdQuake: Set(ESystem::RingBand,true,FLinearColor(1.f,.62f,.16f),220.f,.5f,EPack::DustRing,1.6f); break;
+    // 补一脚: the bright orange chase ring is worn while the chase is open (CardAuraLookOf); the follow-up it waited for
+    // shatters it in orange shards.
+    case ELDObservedBodyHitFx::CardJuggle: break;
+    case ELDObservedBodyHitFx::CardJuggleBreak: Set(ESystem::ShardBurst,false,FLinearColor(1.f,.5f,.05f),60.f,.4f); break;
+    // 手感火热: a fine bright-gold critical burst.
+    case ELDObservedBodyHitFx::CardSweetSpot: Set(ESystem::CritBurst,false,FLinearColor(1.f,.84f,.3f),45.f,.35f); break;
+    // 连珠炮: a muzzle spark per shot.
+    case ELDObservedBodyHitFx::CardRapidFire: Set(ESystem::CritBurst,false,FLinearColor(1.f,.86f,.55f),25.f,.15f,EPack::LightningHit,.2f); break;
+    // 吨位碾压: a heavy dust stamp under the pressed body.
+    case ELDObservedBodyHitFx::CardHpLead: Set(ESystem::RingDanger,true,FLinearColor(.95f,.7f,.3f),70.f,.4f,EPack::DustRing,.8f); break;
+    // 再给我来一下: the graffiti cross painted under the marked body, left there for the mark's 4 s (RefreshCrossOf).
+    case ELDObservedBodyHitFx::CardRefreshMark: Set(ESystem::Count,true,FLinearColor(1.f,.92f,.2f),110.f,4.f); Out.bCross=true; break;
+    // 脑子转得快: a cyan arc over the holder.
+    case ELDObservedBodyHitFx::CardQuickWit: Set(ESystem::ReturnState,false,FLinearColor(.2f,.95f,1.f),50.f,.6f); break;
+    default: break;
+    }
+    return Out;
+}
+
+LDSliceVfx::FRecipe LDHitVfx::RefreshCrossOf(const FVector& Feet, const FCardFxLook& Look)
+{
+    namespace Slice = LDSliceVfx;
+    Slice::FRecipe Recipe;
+    if (!Look.bCross || Feet.ContainsNaN() || Look.Width <= 0.f || Look.Seconds <= CrossStrokeSeconds) { return Recipe; }
+    // Two strokes across the floor at 45 degrees to the world axes, each painted in from its tail like a spray can.
+    const float Half = Look.Width * .5f;
+    for (int32 Stroke = 0; Stroke < 2; ++Stroke)
+    {
+        const FVector Along = FVector(1., Stroke == 0 ? 1. : -1., 0.).GetSafeNormal();
+        Slice::FLayer Layer;
+        Layer.Tex = Slice::ETex::ChainBScorchDash;
+        Layer.Place = Slice::EPlace::GroundStrip;
+        Layer.At = Feet - Along * Half;
+        Layer.End = Feet + Along * Half;
+        Layer.Dir = Along;
+        Layer.SizeCm = CrossStrokeWidthCm;
+        Layer.DelaySeconds = Stroke * CrossStrokeSeconds;
+        Layer.Seconds = Look.Seconds - Layer.DelaySeconds;
+        Layer.RevealSeconds = CrossStrokeSeconds;
+        Layer.FadeInSeconds = 0.f;
+        Layer.FadeOutSeconds = .35f;
+        Layer.Glow = LDSliceVfxDetail::Hdr(Look.Tint, 1.8f);
+        Layer.Core = LDSliceVfxDetail::Hdr(Look.Tint, 2.4f);
+        Layer.Ink = LDSliceVfxDetail::InkEdge;
+        Recipe.Layers.Add(Layer);
+    }
+    return Recipe;
+}
+
+LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint8 Flag)
+{
+    FCardAuraLook Out;
+    switch (Flag)
+    {
+    // 回春: a jade-green band floating round the holder's feet while the rest is pending.
+    case LDObservation::MendAura: Out = {LDSliceVfx::ESystem::RingBand, FLinearColor(.25f, .95f, .55f), 70.f, 2.f}; break;
+    // 补一脚: a bright orange dashed chase ring under the lifted body while a follow-up can still land.
+    case LDObservation::ChaseRing: Out = {LDSliceVfx::ESystem::RingNext, FLinearColor(1.f, .5f, .05f), 60.f, 2.2f}; break;
+    default: break;
+    }
+    return Out;
+}
+
+LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint8 Flag, bool bOwnBody)
+{
+    if (Flag != LDObservation::MendAura) { return CardAuraLookOf(Flag); }
+    const FLinearColor Jade(.25f, .95f, .55f);
+    // The caster's own: the dashed ring drawing in round its feet. Another's: a faint ankle glow (radius half its width).
+    return bOwnBody ? FCardAuraLook{LDSliceVfx::ESystem::RingNext, Jade, MendOwnRingCm, 2.f}
+        : FCardAuraLook{LDSliceVfx::ESystem::OwnMark, Jade, MendOtherGlowCm * .5f, 1.1f};
 }

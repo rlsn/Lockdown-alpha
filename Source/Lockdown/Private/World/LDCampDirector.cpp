@@ -1,4 +1,5 @@
 #include "World/LDCampDirector.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Core/LDLog.h"
 #include "World/LDCampMember.h"
 #include "World/LDCampDecision.h"
@@ -17,6 +18,7 @@
 #include "Framework/LDMatchProviders.h"
 #include "Framework/LDVFXTestGameMode.h"
 #include "Misc/ScopeExit.h"
+#include "HAL/PlatformTime.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Navigation/LDPathSteering.h"
 #include "Navigation/LDBodyUnstuck.h"
@@ -135,37 +137,133 @@ bool ALDCampDirector::FreezeForRest(bool bTraining, const FLDGameplayWritePermit
     State.ForgetTargetsForRest(Mode->GetAuthorityNowSeconds());
     Returns.Reset();
     RestTrainees.Reset();
+    PendingTrainees.Reset();
+    RestEntry.End();
+    RestEntryRetryFrame = MAX_uint64;
+    FieldExit.End();
     bRestTraining = bTraining;
-    if (bTraining)
-    {
-        for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
-        {
-            if (!RetireCampForReset(Camp, Permit, Error)) { return false; }
-            bool bBlocked = false;
-            if (!StandResetGroup(Camp, Permit, bBlocked, Error, true)) { return false; }
-        }
-    }
-    int32 Frozen = 0, Training = 0;
-    // Every registered world body of this director: a training camp member joins the rest group, the rest freeze.
+    int32 Frozen = 0;
+    // Every registered world body of this director freezes first: no field member acts in the rest, and in a mid rest the
+    // training groups only start once all of them stand (P3-F, AdvanceRestEntry).
     for (const auto& Pair : Bodies)
     {
         FLDCombatBodyRef Ref;
         const ALDCampMemberCharacter* Body = Pair.Value.Get();
         if (!Body || !Mode->ReadBodyRef(*Body, Ref)) { continue; }
         StopMotion(Pair.Key);
-        if (RestTrainees.Contains(Pair.Key))
-        {
-            if (!Mode->Combat->SetRestIsolation(Ref, true, Permit, Error)) { return false; }
-            ++Training;
-            continue;
-        }
         if (!Mode->Combat->SetBodySuspended(Ref, true, Permit, Error)) { return false; }
         ++Frozen;
     }
     bRestFrozen = true;
-    UE_LOG(LogLDWorld, Display, TEXT("LD_WORLD_FROZEN bodies=%d training=%d field_t_ms=%lld"), Frozen, Training, Mode->GetFieldNowMs());
+    if (bTraining)
+    {
+        // Phase 2D: the training camps are the coming segment's active camps, as the public plan already shows them.
+        ApplyCampPlan(Mode->GetTimeline().GetRestIndex());
+        // P3-F: each camp retires its field members and stands its training group up suspended, in roster order, from the
+        // next frame on within the per-frame budget; this boundary already moved every contender.
+        RestEntry.Begin(State.NumCamps(), TransitionFrame());
+    }
+    UE_LOG(LogLDWorld, Display, TEXT("LD_WORLD_FROZEN bodies=%d training_camps=%d field_t_ms=%lld"), Frozen,
+        bTraining ? State.NumCamps() : 0, Mode->GetFieldNowMs());
     Error.Reset();
     return true;
+}
+
+uint64 ALDCampDirector::TransitionFrame() const
+{
+    return GFrameCounter + DevTransitionFrameOffset;
+}
+
+bool ALDCampDirector::AdvanceRestEntry(const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    ALDGameMode* Mode = AuthorityMode();
+    const uint64 Frame = TransitionFrame();
+    while (RestEntry.MayRun(Frame))
+    {
+        const double SliceStarted = FPlatformTime::Seconds();
+        const int32 Camp = RestEntry.NextUnit();
+        // The old field members leave without a death or reward; their aggro and hostile sources go with them.
+        if (!RetireCampForReset(Camp, Permit, Error)) { return false; }
+        if (!State.IsDormant(Camp))
+        {
+            bool bBlocked = false;
+            // Suspended: a blocked group stays pending and holds the barrier below until it stands.
+            if (!StandResetGroup(Camp, Permit, bBlocked, Error)) { return false; }
+            if (!bBlocked) { HoldTrainees(Camp); }
+        }
+        RestEntry.Ran(Frame, FPlatformTime::Seconds() - SliceStarted);
+    }
+    if (!RestEntry.MayRelease(Frame))
+    {
+        Error.Reset();
+        return true;
+    }
+    // P4 A5: the barrier opens only once every training group stands. A group blocked at its slice retries here, at most
+    // once per frame, while every other group stays frozen behind the barrier; its retired field members already left
+    // without a death, reward or aggro.
+    int32 Blocked = 0;
+    // Phase 4R: past the hold's bound every retry stands on the deterministic fallback search (FindGround's bFallback), so
+    // the blocked groups stand before the barrier opens.
+    const bool bHoldExpired = RestEntry.HoldExpired(Frame);
+    int32 Fallback = 0;
+    for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
+    {
+        if (State.IsDormant(Camp) || !State.FindCamp(Camp)->bRespawnPending) { continue; }
+        bool bBlocked = Frame == RestEntryRetryFrame;
+        if (!bBlocked)
+        {
+            if (!StandResetGroup(Camp, Permit, bBlocked, Error, false, bHoldExpired)) { return false; }
+            if (!bBlocked) { HoldTrainees(Camp); Fallback += bHoldExpired ? 1 : 0; }
+        }
+        if (bBlocked) { ++Blocked; }
+    }
+    RestEntryRetryFrame = Frame;
+    // Only an engineering safety valve (twice the bound, with the fallback's last body-sharing stage on legal ground failing
+    // every frame) ever releases the standing groups without a blocked one; it then trains from its own later stand.
+    const bool bValve = Blocked > 0 && RestEntry.HeldFrames(Frame) >= 2 * FLDCampTransitionSlices::MaxBarrierHoldFrames;
+    if (Blocked > 0 && !bValve)
+    {
+        Error.Reset();
+        return true;
+    }
+    if (bHoldExpired)
+    {
+        if (Blocked > 0)
+        {
+            UE_LOG(LogLDWorld, Warning, TEXT("LD_CAMP_TRANSITION_HOLD_EXPIRED kind=rest_entry fallback=%d blocked=%d held_frames=%d"),
+                Fallback, Blocked, RestEntry.HeldFrames(Frame));
+        }
+        else
+        {
+            UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_TRANSITION_HOLD_EXPIRED kind=rest_entry fallback=%d blocked=0 held_frames=%d"),
+                Fallback, RestEntry.HeldFrames(Frame));
+        }
+    }
+    // The barrier: every training group joins the rest group in the same step.
+    int32 Training = 0;
+    for (const FLDCombatBodyRef& Trainee : PendingTrainees)
+    {
+        if (!State.FindLiving(Trainee)) { continue; }
+        if (!Mode->Combat->SetRestIsolation(Trainee, true, Permit, Error)
+            || !Mode->Combat->SetBodySuspended(Trainee, false, Permit, Error)) { return false; }
+        RestTrainees.Add(Trainee.Victim.EntityId);
+        ++Training;
+    }
+    UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_TRANSITION kind=rest_entry camps=%d training=%d frames=%d field_t_ms=%lld held_frames=%d blocked=%d"),
+        RestEntry.NumUnits(), Training, RestEntry.FramesUsed(), Mode->GetFieldNowMs(), RestEntry.HeldFrames(Frame), Blocked);
+    PendingTrainees.Reset();
+    RestEntry.End();
+    RestEntryRetryFrame = MAX_uint64;
+    Error.Reset();
+    return true;
+}
+
+void ALDCampDirector::HoldTrainees(int32 Camp)
+{
+    for (const FLDCampMemberState& Member : State.FindCamp(Camp)->Members)
+    {
+        if (Member.bAlive) { PendingTrainees.Add(Member.Body); }
+    }
 }
 
 bool ALDCampDirector::ResetForFieldSegment(uint8 SegmentIndex, const FLDGameplayWritePermit& Permit,
@@ -181,25 +279,90 @@ bool ALDCampDirector::ResetForFieldSegment(uint8 SegmentIndex, const FLDGameplay
     }
     if (PreparedFieldSegment != SegmentIndex)
     {
+        // A rest entry still standing its training groups gives way: the exit retires every camp anyway.
+        RestEntry.End();
+        PendingTrainees.Reset();
         CampAffixes.Reset();
         BlockedRefresh.Reset();
-        // Training bodies remain in place until field entry, then all retire before the new groups stand.
+        // P3-F: nothing of the rest acts again. Training bodies remain in place until field entry, frozen from its first
+        // step; then all retire before the new groups stand, sliced by the per-frame budget while the entry holds.
         for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
         {
-            if (!RetireCampForReset(Camp, Permit, Error)) { return false; }
+            for (const FLDCampMemberState& Member : State.FindCamp(Camp)->Members)
+            {
+                if (!Member.bAlive) { continue; }
+                StopMotion(Member.EntityId);
+                if (!AuthorityMode()->Combat->SetBodySuspended(Member.Body, true, Permit, Error)) { return false; }
+            }
         }
+        RestTrainees.Reset();
         PreparedFieldSegment = SegmentIndex;
+        bFieldExitReady = false;
+        FieldExit.Begin(2 * State.NumCamps(), TransitionFrame());
+        if (State.NumCamps() == 0) { ApplyCampPlan(SegmentIndex); }
+    }
+    const uint64 Frame = TransitionFrame();
+    while (FieldExit.MayRun(Frame))
+    {
+        const double SliceStarted = FPlatformTime::Seconds();
+        const int32 Unit = FieldExit.NextUnit();
+        if (Unit < State.NumCamps())
+        {
+            if (!RetireCampForReset(Unit, Permit, Error)) { return false; }
+        }
+        else
+        {
+            // Phase 2D: only the segment's active camps stand up again; the dormant ones stay empty and unlisted.
+            if (Unit == State.NumCamps()) { ApplyCampPlan(SegmentIndex); }
+            const int32 Camp = Unit - State.NumCamps();
+            if (State.FindCamp(Camp)->bRespawnPending && !State.IsDormant(Camp))
+            {
+                bool bBlocked = false;
+                // A blocked group stays pending; the retries below run once every slice did.
+                if (!StandResetGroup(Camp, Permit, bBlocked, Error)) { return false; }
+            }
+        }
+        FieldExit.Ran(Frame, FPlatformTime::Seconds() - SliceStarted);
+    }
+    // The contenders' joint field placement never shares a frame with the camp slices.
+    if (!FieldExit.MayRelease(Frame))
+    {
+        Error.Reset();
+        return true;
     }
     bReady = true;
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
     {
-        if (!State.FindCamp(Camp)->bRespawnPending) { continue; }
+        if (!State.FindCamp(Camp)->bRespawnPending || State.IsDormant(Camp)) { continue; }
         bool bBlocked = false;
         if (!StandResetGroup(Camp, Permit, bBlocked, Error)) { return false; }
         if (bBlocked) { bReady = false; }
     }
+    if (bReady && !bFieldExitReady)
+    {
+        bFieldExitReady = true;
+        UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_TRANSITION kind=rest_exit segment=%u units=%d frames=%d bodies=%d"),
+            uint32(SegmentIndex), FieldExit.NumUnits(), FieldExit.FramesUsed(), Bodies.Num());
+    }
     Error.Reset();
     return true;
+}
+
+void ALDCampDirector::ApplyCampPlan(uint8 Segment)
+{
+    const ALDGameMode* Mode = AuthorityMode();
+    const TArray<FName>* Active = Mode && !bTestField ? Mode->ActiveCampsOf(Segment) : nullptr;
+    const FLDCampRoster* Roster = State.GetRoster();
+    if (!Active || !Roster)
+    {
+        State.SetDormant({});
+        return;
+    }
+    TArray<bool> Dormant;
+    for (const FLDCampSpec& Camp : Roster->Camps) { Dormant.Add(!Active->Contains(Camp.CampId)); }
+    State.SetDormant(Dormant);
+    UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_ACTIVE segment=%u active=%d dormant=%d"), uint32(Segment), Active->Num(),
+        Dormant.FilterByPredicate([](bool bDormant) { return bDormant; }).Num());
 }
 
 bool ALDCampDirector::RetireCampForReset(int32 Camp, const FLDGameplayWritePermit& Permit, FString& Error)
@@ -223,10 +386,12 @@ bool ALDCampDirector::RetireCampForReset(int32 Camp, const FLDGameplayWritePermi
     return true;
 }
 
-bool ALDCampDirector::StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bTraining)
+bool ALDCampDirector::StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bTraining,
+    bool bFallback)
 {
-    bBlocked = false;
-    if (!SpawnGroup(Camp, Permit, bBlocked, Error)) { return false; }
+    bBlocked = !bFallback && DevBlockedStands.Contains(Camp);
+    if (bBlocked) { Error = TEXT("rules test: the camp's reset placement is held blocked"); }
+    else if (!SpawnGroup(Camp, Permit, bBlocked, Error, bFallback)) { return false; }
     if (bBlocked)
     {
         if (!BlockedRefresh.Contains(Camp))
@@ -238,6 +403,7 @@ bool ALDCampDirector::StandResetGroup(int32 Camp, const FLDGameplayWritePermit& 
         Error.Reset();
         return true;
     }
+    BlockedRefresh.Remove(Camp);
     for (const FLDCampMemberState& Member : State.FindCamp(Camp)->Members)
     {
         if (!Member.bAlive) { continue; }
@@ -268,6 +434,9 @@ bool ALDCampDirector::ClearForFinal(const FLDGameplayWritePermit& Permit, FStrin
         return false;
     }
     if (!RetirePeddler(Permit, Error)) { return false; }
+    RestEntry.End();
+    FieldExit.End();
+    PendingTrainees.Reset();
     bRestFrozen = false;
     bRestTraining = false;
     bFinalCleared = true;
@@ -283,6 +452,10 @@ bool ALDCampDirector::ThawAfterRest(const FLDGameplayWritePermit& Permit, FStrin
     ALDGameMode* Mode = AuthorityMode();
     // The field never opens on a partial world: initial camps still missing stand up (frozen) before the thaw.
     if (!SpawnInitialBatch(MAX_int32, Permit, Error)) { return false; }
+    // A rest entry cut short (a dev skip) leaves its frozen groups to the ordinary thaw below.
+    RestEntry.End();
+    PendingTrainees.Reset();
+    FieldExit.End();
     bRestFrozen = false;
     bRestTraining = false;
     // Members keep their HP and stand where they were frozen; they forget targets and paths and choose again. One beyond
@@ -310,9 +483,24 @@ bool ALDCampDirector::ThawAfterRest(const FLDGameplayWritePermit& Permit, FStrin
 bool ALDCampDirector::AdvanceRestTraining(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
+    // P3-F: a held rest exit owns every camp until the thaw; a rest entry trains nobody before its barrier opens.
+    if (FieldExit.IsActive())
+    {
+        Error.Reset();
+        return true;
+    }
+    if (RestEntry.IsActive())
+    {
+        if (!AdvanceRestEntry(Permit, Error)) { return false; }
+        if (RestEntry.IsActive())
+        {
+            Error.Reset();
+            return true;
+        }
+    }
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
     {
-        if (bRestTraining && State.FindCamp(Camp)->bRespawnPending)
+        if (bRestTraining && State.FindCamp(Camp)->bRespawnPending && !State.IsDormant(Camp))
         {
             bool bBlocked = false;
             if (!StandResetGroup(Camp, Permit, bBlocked, Error, true)) { return false; }
@@ -382,6 +570,8 @@ bool ALDCampDirector::SpawnInitialCamps(const FLDGameplayWritePermit& Permit, FS
     }
     NextInitialCamp = 0;
     InitialBatchFrame = GFrameCounter;
+    // Phase 2D: the first field segment's plan decides which camps stand at all.
+    ApplyCampPlan(0);
     return SpawnInitialBatch(InitialGroupsPerFrame, Permit, Error);
 }
 
@@ -407,6 +597,12 @@ bool ALDCampDirector::SpawnInitialBatch(int32 Count, const FLDGameplayWritePermi
     for (int32 Spawned = 0; Spawned < Count && HasPendingInitialCamps(); ++Spawned)
     {
         const int32 Camp = NextInitialCamp;
+        if (State.IsDormant(Camp))
+        {
+            ++NextInitialCamp;
+            --Spawned;
+            continue;
+        }
         bool bBlocked = false;
         if (!State.CanSpawnInitial(Camp, Error) || !SpawnGroup(Camp, Permit, bBlocked, Error)) { return false; }
         ++NextInitialCamp;
@@ -444,6 +640,16 @@ bool ALDCampDirector::SpawnInitialBatch(int32 Count, const FLDGameplayWritePermi
     }
     Error.Reset();
     return true;
+}
+
+namespace LDCampStanding
+{
+    // Standing still on walkable floor that is not its registered support (not falling or flung).
+    bool OffSupport(const ACharacter* Body, bool bGrounded)
+    {
+        const UCharacterMovementComponent* Move = Body ? Body->GetCharacterMovement() : nullptr;
+        return !bGrounded && Move && Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor();
+    }
 }
 
 bool ALDCampDirector::ReadMember(const FLDCampSpec& Spec, const FLDCombatBodyRef& Ref, FMemberRead& Out, FString& Error) const
@@ -503,8 +709,11 @@ bool ALDCampDirector::BuildCandidates(const FLDCampMemberState& Member, const FM
         Error = TEXT("Camp perception needs the core, the vision owner and the registered world.");
         return false;
     }
+    // P4-C 陪练「木桩」: the practice room's camp members never pick a target.
+    const auto* Practice = Cast<ALDVFXTestGameMode>(Mode);
     for (const FLDCombatBodyRef& Source : Member.HostileSources)
     {
+        if (Practice && Practice->MonstersStandStill()) { break; }
 #if WITH_DEV_AUTOMATION_TESTS
         if (Mode->IsDevPeaceful(Source.Victim.EntityId)) { continue; }
 #endif
@@ -610,14 +819,22 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
     ALDGameMode* Mode = AuthorityMode();
     ALDCampMemberCharacter* Body = Bodies.FindRef(Ref.Victim.EntityId).Get();
     ALDCharacter* Resolved = nullptr;
-    if ((!State.FindLiving(Ref) && !Boss.IsBody(Ref) && Ref != PeddlerBody) || !Body || Mode->ResolveBody(Step.Match, Ref, Resolved) != ELDCommitReject::None
+    if ((!State.FindLiving(Ref) && !Boss.IsBody(Ref) && Ref != PeddlerBody && !IsRestDummy(Ref)) || !Body
+        || Mode->ResolveBody(Step.Match, Ref, Resolved) != ELDCommitReject::None
         || Resolved != Body)
     {
         Error = TEXT("Camp motion was issued for a stale or unregistered camp body.");
         return false;
     }
     FMotion& Track = Motion.FindOrAdd(Ref.Victim.EntityId);
-    if (Track.bActive) { LDPathSteering::RouteAroundCreations(Track.Points, Track.Index, *Body); }
+    if (Track.bActive && !Track.Points.IsEmpty())
+    {
+        // P1-A: a wall raised on a walk's end (a member's home included) moves that end out beside the wall; the walk arrives
+        // there, and the home proof's arrival radius takes the member from there.
+        const FVector PlannedEnd = Track.Points.Last();
+        LDPathSteering::RouteAroundCreations(Track.Points, Track.Index, *Body);
+        if (!Track.bChase && !Track.Points.Last().Equals(PlannedEnd, .01)) { Track.bEndMoved = true; }
+    }
     FVector Input = Track.bActive ? LDPathSteering::Steering(Track.Points, Track.Index, *Body) : FVector::ZeroVector;
     // Bodies pass each other while walking (soft collision) and separate when they overlap, so a member walks its route
     // through camp mates instead of steering round them.
@@ -629,7 +846,8 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
     }
     else if (!Movement->AdvanceAuthorityMovement(Step, Ref, Input, Permit, Error)) { return false; }
     if (!Track.bActive) { return true; }
-    if (LDPathSteering::AtGoal(*Body, Track.Goal, CampGoalToleranceCm) || (Track.bChase && LDPathSteering::BlockedAtHeldGoal(*Body, Track.Goal)))
+    if (LDPathSteering::AtGoal(*Body, Track.Goal, CampGoalToleranceCm) || (Track.bChase && LDPathSteering::BlockedAtHeldGoal(*Body, Track.Goal))
+        || (Track.bEndMoved && !Track.Points.IsEmpty() && LDPathSteering::AtGoal(*Body, Track.Points.Last(), CampGoalToleranceCm)))
     {
         StopMotion(Ref.Victim.EntityId);
         return true;
@@ -876,8 +1094,11 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
                     UE_LOG(LogLDWorld, Warning, TEXT("LD_CAMP_RETURN_BLOCKED camp=%s slot=%d epoch=%llu %s"),
                         *Spec.CampId.ToString(), Slot, Epoch, *PlanError);
                 }
-                // Refused plans are spaced by the stall interval, so the limit spans seconds rather than ticks.
-                if (Watch->PlanRefused(Now, DeadEndPlans, CampStallSeconds)) { DeadEnd(TEXT("refused_plans")); }
+                // Refused plans are spaced by the stall interval, so the limit spans seconds rather than ticks. A member off its
+                // registered support already failed the swept way back (PlanPath's terrain exit): it is a dead end at once, so
+                // the reset moves it onto ground with a way home without seconds of standing stranded.
+                if (LDCampStanding::OffSupport(Self.Body, Self.bGrounded)) { Watch->bDeadEnd = true; DeadEnd(TEXT("off_support")); }
+                else if (Watch->PlanRefused(Now, DeadEndPlans, CampStallSeconds)) { DeadEnd(TEXT("refused_plans")); }
                 break;
             }
             case ELDCampIntent::RequestBasicAttack:
@@ -1054,7 +1275,7 @@ bool ALDCampDirector::ProcessBoss(const FLDGameplayWritePermit& Permit, FString&
 bool ALDCampDirector::OnCombatHostileContact(const FLDCombatHostileContact& Fact, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (!CheckPermit(Permit, ELDCommitPhase::Effects, Error)) { return false; }
-    if (Fact.VictimBody == PeddlerBody)
+    if (Fact.VictimBody == PeddlerBody || RestDummyBodies.Contains(Fact.VictimBody))
     {
         Error.Reset();
         return true;
@@ -1082,6 +1303,15 @@ bool ALDCampDirector::OnCombatHostileContact(const FLDCombatHostileContact& Fact
 bool ALDCampDirector::ConsumeMemberDeath(const FLDCommittedDeath& Fact, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (!CheckPermit(Permit, ELDCommitPhase::DeathsAndRewards, Error)) { return false; }
+    // Phase 2B: a rest dummy holds full health; should one ever fall it simply leaves, paying nothing.
+    if (RestDummyBodies.Contains(Fact.VictimBody))
+    {
+        if (ALDCampMemberCharacter* Body = Bodies.FindRef(Fact.VictimBody.Victim.EntityId).Get()) { Body->Destroy(); }
+        Bodies.Remove(Fact.VictimBody.Victim.EntityId);
+        RestDummyBodies.Remove(Fact.VictimBody);
+        Error.Reset();
+        return true;
+    }
     if (PeddlerBody.IsValid() && Fact.VictimBody == PeddlerBody)
     {
         const FGuid Entity = Fact.VictimBody.Victim.EntityId;
@@ -1098,10 +1328,19 @@ bool ALDCampDirector::ConsumeMemberDeath(const FLDCommittedDeath& Fact, const FL
         const FGuid Entity = Fact.VictimBody.Victim.EntityId;
         Boss.Died(Fact.VictimBody, Fact.CreditOwner, AuthorityMode()->GetTimeline().FieldMsAt(Fact.OccurredAtMs));
         Motion.Remove(Entity);
-        if (ALDCampMemberCharacter* Body = Bodies.FindRef(Entity).Get()) { Body->Destroy(); }
+        FVector FallCm = Boss.Rules.Waypoints.IsEmpty() ? FVector::ZeroVector : Boss.Rules.Waypoints[0];
+        if (ALDCampMemberCharacter* Body = Bodies.FindRef(Entity).Get())
+        {
+            const UCharacterMovementComponent* Move = Body->GetCharacterMovement();
+            FallCm = Move ? Move->GetActorFeetLocation() : Body->GetActorLocation();
+            Body->Destroy();
+        }
         Bodies.Remove(Entity);
         AuthorityMode()->MarkPublicMatchDirty();
         UE_LOG(LogLDWorld, Display, TEXT("LD_BOSS_DOWN killer=%s at_ms=%lld"), *Fact.CreditOwner.ToString(), Fact.OccurredAtMs);
+        // Phase 2D: BOSS.OrbDelaySec after the fall its point orbs burst around where it fell, whoever dealt the last hit.
+        const FLDDemoEconomyParameters& Economy = Content->Get().Parameters.Economy;
+        AuthorityMode()->BurstPointOrbs(TEXT("boss"), 1, FallCm, Economy.BossOrbs, Economy.BossOrbPickLimit, Economy.BossOrbDelayMs);
         return RewardBossKill(Fact.CreditOwner, Permit, Error);
     }
     int32 Camp = INDEX_NONE;
@@ -1169,7 +1408,7 @@ void ALDCampDirector::ReadScoutCamps(TArray<FLDScoutCampView>& Out) const
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
     {
         const FLDCampGroupState* Group = State.FindCamp(Camp);
-        if (!Group) { continue; }
+        if (!Group || State.IsDormant(Camp)) { continue; }
         TArray<LDFieldPacing::FScoutMember> Members;
         for (const FLDCampMemberState& Member : Group->Members)
         {
@@ -1248,20 +1487,22 @@ bool ALDCampDirector::TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePer
     // HomeProof: true same-surface support within the approved arrival radius of the fixed home.
     const bool bHome = Self.bGrounded && Self.SurfaceId == Spec.SurfaceId
         && FVector::DistSquared2D(Self.FootCm, Spec.Members[Slot].HomeCm) <= Arrival * Arrival;
-    // #28 dead end: a return with no legal way home resets where the member stands, on real support only.
+    // #28 dead end: a return with no legal way home first moves the member to nearby ground with a complete way home, and
+    // otherwise resets where it stands, on real support only. A member stranded off its registered support (a ledge or a box
+    // top beside the camp, a pier edge under the walking surface) is moved the same way rather than left there for good.
     const FLDCampReturnWatch* Watch = Returns.Find(Ref.Victim.EntityId);
-    const bool bInPlace = !bHome && Self.bGrounded && Watch && Watch->bDeadEnd
-        && Watch->Epoch == State.FindCamp(Camp)->Members[Slot].ReturnEpoch;
-    if (!bHome && !bInPlace)
-    {
-        Error.Reset();
-        return true;
-    }
-    if (bInPlace)
+    const bool bDeadEnd = !bHome && Watch && Watch->bDeadEnd && Watch->Epoch == State.FindCamp(Camp)->Members[Slot].ReturnEpoch;
+    const bool bInPlace = bDeadEnd && Self.bGrounded;
+    if (bInPlace || (bDeadEnd && LDCampStanding::OffSupport(Self.Body, Self.bGrounded)))
     {
         bool bMoved = false;
         if (!RelocateStranded(Spec, Slot, Ref, Self, Permit, bMoved, Error)) { return false; }
         if (bMoved) { return true; }
+    }
+    if (!bHome && !bInPlace)
+    {
+        Error.Reset();
+        return true;
     }
     FLDCampResetKey Key;
     FLDCombatBodyRead Body;
@@ -1437,7 +1678,7 @@ bool ALDCampDirector::RewardBossKill(const FGuid& Killer, const FLDGameplayWrite
         Error = TEXT("The boss final-mod reward requires the development domain.");
         return false;
     }
-    return Mode->PayFieldReward(Killer, TEXT("boss"), 1, 0, ELDFieldRewardKind::BossKill, Permit, Error);
+    return Mode->PayFieldReward(Killer, LDFieldRewardEvent::Boss, 1, 0, ELDFieldRewardKind::BossKill, Permit, Error);
 }
 
 bool ALDCampDirector::LeaveBossIfDue(const FLDGameplayWritePermit& Permit, FString& Error)
@@ -1470,14 +1711,14 @@ bool ALDCampDirector::LeaveBossIfDue(const FLDGameplayWritePermit& Permit, FStri
 }
 
 bool ALDCampDirector::FindPlacement(const FLDCampSpec& Spec, int32 Slot, const TArray<FVector>& Reserved,
-    FLDLegalGround& Out, bool& bBlocked, FString& Error) const
+    FLDLegalGround& Out, bool& bBlocked, FString& Error, bool bFallback) const
 {
     return FindGround(Spec.Members[Slot].HomeCm, Spec.SurfaceId, FString::Printf(TEXT("camp %s member %d"), *Spec.CampId.ToString(), Slot),
-        Reserved, Out, bBlocked, Error);
+        Reserved, Out, bBlocked, Error, bFallback);
 }
 
 bool ALDCampDirector::FindGround(const FVector& HomeCm, FName SurfaceId, const FString& Label, const TArray<FVector>& Reserved,
-    FLDLegalGround& Out, bool& bBlocked, FString& Error) const
+    FLDLegalGround& Out, bool& bBlocked, FString& Error, bool bFallback) const
 {
     bBlocked = false;
     ALDGameMode* Mode = AuthorityMode();
@@ -1491,11 +1732,29 @@ bool ALDCampDirector::FindGround(const FVector& HomeCm, FName SurfaceId, const F
     }
     const double Separation = 2. * Capsule.GetCapsuleRadius();
     TArray<FString> PlacementRefusals;
+    // The ordinary local placement offsets, or (bFallback) a deterministic search outwards: the same offsets (home spot
+    // excluded) pushed out to 2x, 3x, 4x, 6x and 8x, in that order, each with every check; then, last, the ordinary offsets
+    // (home spot included) on legal ground clear of static geometry and of this group's own reserved feet, sharing room with
+    // other bodies (bodies ignore pawn collision), so a rest entry's expired hold always stands the group.
+    struct FStage { double Scale; bool bShareBodies; };
+    static constexpr FStage OrdinaryStages[] = {{1., false}};
+    static constexpr FStage FallbackStages[] = {{2., false}, {3., false}, {4., false}, {6., false}, {8., false}, {1., true}};
+    const TArrayView<const FStage> Stages = bFallback ? TArrayView<const FStage>(FallbackStages) : TArrayView<const FStage>(OrdinaryStages);
+    for (const FStage& Stage : Stages)
     for (const FLDDemoWorldPoint& OffsetPoint : Geometry->SpawnOffsetsCm)
     {
         FVector Offset;
         if (!OffsetPoint.ToVector(Offset, Error)) { return false; }
-        const FVector Foot = HomeCm + FVector(Offset.X, Offset.Y, 0);
+        // The home spot itself (a zero offset) belongs to the ordinary placement and the last, body-sharing stage only.
+        if (bFallback && !Stage.bShareBodies && Offset.SizeSquared2D() < 1.) { continue; }
+        // Rules tests: the 2x and 3x rings count as taken (DevBlockedFallbackRings).
+        if (bFallback && DevBlockedFallbackRings && !Stage.bShareBodies && Stage.Scale <= 3.)
+        {
+            PlacementRefusals.Add(FString::Printf(TEXT("scale=%g rules test: ring held"), Stage.Scale));
+            continue;
+        }
+        const double Scale = Stage.Scale;
+        const FVector Foot = HomeCm + FVector(Scale * Offset.X, Scale * Offset.Y, 0);
         FLDLegalGround Ground;
         ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
         FString GroundError;
@@ -1516,7 +1775,7 @@ bool ALDCampDirector::FindGround(const FVector& HomeCm, FName SurfaceId, const F
             { return FVector::DistSquared2D(Other, Foot) < Separation * Separation; });
         bool bClear = !StaticBlocked && !ReservedBlocked;
         FString OccupantName;
-        for (TActorIterator<ALDCharacter> It(GetWorld()); bClear && It; ++It)
+        for (TActorIterator<ALDCharacter> It(GetWorld()); bClear && !Stage.bShareBodies && It; ++It)
         {
             FLDCombatBodyRef Occupant;
             bClear = It->IsActorBeingDestroyed() || !Mode->ReadBodyRef(**It, Occupant)
@@ -1525,6 +1784,7 @@ bool ALDCampDirector::FindGround(const FVector& HomeCm, FName SurfaceId, const F
         }
         if (bClear)
         {
+            if (bFallback) { DevLastFallbackScale = Stage.bShareBodies ? 0. : Scale; }
             Out = MoveTemp(Ground);
             Error.Reset();
             return true;
@@ -1539,7 +1799,7 @@ bool ALDCampDirector::FindGround(const FVector& HomeCm, FName SurfaceId, const F
     return true;
 }
 
-bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error)
+bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bFallback)
 {
     bBlocked = false;
     ALDGameMode* Mode = AuthorityMode();
@@ -1596,7 +1856,7 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
     for (int32 Slot = 0; Slot < SlotCount; ++Slot)
     {
         FLDLegalGround Ground;
-        if (!FindPlacement(Spec, Slot, Reserved, Ground, bBlocked, Error)) { return false; }
+        if (!FindPlacement(Spec, Slot, Reserved, Ground, bBlocked, Error, bFallback)) { return false; }
         if (bBlocked) { return true; }
         Reserved.Add(Ground.FootCm);
         Grounds.Add(MoveTemp(Ground));
@@ -1653,9 +1913,10 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
 }
 
 bool ALDCampDirector::CreateBody(const FLDLegalGround& Ground, const FLDDemoMonsterDefinition& Monster, const FString& Label,
-    ALDCampMemberCharacter*& Out, FString& Error)
+    ALDCampMemberCharacter*& Out, FString& Error, bool* OutUnstable)
 {
     Out = nullptr;
+    if (OutUnstable) { *OutUnstable = false; }
     FCollisionShape Capsule;
     if (!ULDMapRegistry::ContentCapsule(*Content, Capsule, Error)) { return false; }
     const FVector Origin = LDSpawnPlacement::StandingOrigin(Ground);
@@ -1691,6 +1952,7 @@ bool ALDCampDirector::CreateBody(const FLDLegalGround& Ground, const FLDDemoMons
             *GetPathNameSafe(Ground.Floor.Get()), *Body->GetActorLocation().ToString(), *Origin.ToString(),
             FVector::Dist2D(Body->GetActorLocation(),Origin),Body->GetActorLocation().Z-Origin.Z,
             Movement->CurrentFloor.GetDistanceToFloor(),Movement->CurrentFloor.HitResult.bStartPenetrating);
+        if (OutUnstable) { *OutUnstable = true; }
         return false;
     }
     Error.Reset();
@@ -1718,6 +1980,7 @@ void ALDCampDirector::EndMatch()
     MemberCards.Reset();
     PeddlerEntity.Invalidate();
     PeddlerBody = {};
+    RestDummyBodies.Reset();
     AuditPointsPaid.Reset();
     bBossBlockedLogged = false;
     BossSequence = 0;
@@ -1726,6 +1989,10 @@ void ALDCampDirector::EndMatch()
     bRestTraining = false;
     InitialBatchFrame = MAX_uint64;
     PreparedFieldSegment = 0;
+    RestEntry.End();
+    FieldExit.End();
+    bFieldExitReady = false;
+    PendingTrainees.Reset();
     State.End();
     Content.Reset();
 }
@@ -1766,6 +2033,16 @@ bool ALDCampDirector::AppendObservedFacts(const FLDMatchContext& Match, const FL
             return false;
         }
         InOut.CreatureId = Boss.Rules.CreatureId;
+        Error.Reset();
+        return true;
+    }
+    // Phase 2B: a rest dummy shows the creature it wears, named as the owner's sandbag.
+    if (RestDummyBodies.Contains(Body))
+    {
+        const FLDDemoMonsterDefinition* Monster = Content->Get().Monsters.FindByPredicate(
+            [](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::Low; });
+        InOut.CreatureId = Monster ? Monster->NativeId : 0;
+        InOut.bRestDummy = true;
         Error.Reset();
         return true;
     }
@@ -1868,6 +2145,94 @@ bool ALDCampDirector::RetirePeddler(const FLDGameplayWritePermit& Permit, FStrin
     return true;
 }
 
+bool ALDCampDirector::SpawnRestDummy(const FGuid& Holder, const FLDLegalGround& Ground, const FLDGameplayWritePermit& Permit,
+    FLDCombatBodyRef& Out, bool& bOutRefused, FString& Error)
+{
+    Out = {};
+    bOutRefused = false;
+    if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
+    ALDGameMode* Mode = AuthorityMode();
+    // The sandbag wears the first Low-tier species of the approved content, like the dealer; it never acts.
+    const FLDDemoMonsterDefinition* Monster = Content->Get().Monsters.FindByPredicate(
+        [](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::Low; });
+    if (!Mode || !Mode->Combat || !Monster || !Holder.IsValid())
+    {
+        Error = TEXT("The rest dummy needs the core, Combat, its owner and an approved Low-tier body.");
+        return false;
+    }
+    ALDCampMemberCharacter* Body = nullptr;
+    bool bCommitted = false;
+    ON_SCOPE_EXIT { if (!bCommitted && IsValid(Body)) { Body->Destroy(); } };
+    bool bUnstable = false;
+    if (!CreateBody(Ground, *Monster, TEXT("rest_dummy"), Body, Error, &bUnstable))
+    {
+        if (!bUnstable) { return false; }
+        // An optional sandbag that would slide off its ground (a ledge or step edge) is never a fault of the match: the
+        // prepared body goes (scope exit) and the owner's rest places it elsewhere on a later retry.
+        UE_LOG(LogLDWorld, Display, TEXT("LD_REST_DUMMY_REFUSED owner=%s at=%s %s"), *LDLog::Id(Holder), *LDLog::Cm(Ground.FootCm), *Error);
+        bOutRefused = true;
+        Error.Reset();
+        return true;
+    }
+    const FGuid Entity = FGuid::NewGuid();
+    FLDCampMemberSpawn Spawn{Entity, Body, FName(*Monster->Id), 0, ELDCampAffix::None, false};
+    TArray<FLDCombatBodyRef> Refs;
+    if (!Mode->SpawnCampMembers({Spawn}, Permit, Refs, Error)) { return false; }
+    bCommitted = true;
+    if (Refs.Num() != 1 || !Mode->Combat->MarkRestDummy(Refs[0], Holder, Permit, Error))
+    {
+        if (Error.IsEmpty()) { Error = TEXT("Core committed a rest dummy life the camp owner did not request."); }
+        return false;
+    }
+    Out = Refs[0];
+    RestDummyBodies.Add(Out);
+    Bodies.Add(Entity, Body);
+    Body->SetActorHiddenInGame(false);
+    Error.Reset();
+    return true;
+}
+
+bool ALDCampDirector::SpringRestDummy(const FLDCombatBodyRef& Ref, const FLDLegalGround& Home, const FLDGameplayWritePermit& Permit,
+    FString& Error)
+{
+    if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
+    ALDGameMode* Mode = AuthorityMode();
+    ALDCampMemberCharacter* Body = RestDummyBodies.Contains(Ref) ? Bodies.FindRef(Ref.Victim.EntityId).Get() : nullptr;
+    auto* Movement = Body ? Body->GetCharacterMovement() : nullptr;
+    if (!Mode || !Body || !Movement)
+    {
+        Error = TEXT("Only a standing rest dummy springs back home.");
+        return false;
+    }
+    // A blocked spring waits for the next reset rather than faulting the rest.
+    if (!Body->TeleportTo(LDSpawnPlacement::StandingOrigin(Home), Body->GetActorRotation(), false, true)) { Error.Reset(); return true; }
+    Movement->StopMovementImmediately();
+    Movement->SetMovementMode(MOVE_Walking);
+    return Mode->RebaseBodyMotion(Ref, Permit.GetBoundary().AtMs, ELDCommitPhase::RespawnsAndWorld, Error);
+}
+
+bool ALDCampDirector::RetireRestDummy(const FLDCombatBodyRef& Ref, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
+    if (!RestDummyBodies.Contains(Ref)) { Error.Reset(); return true; }
+    ALDGameMode* Mode = AuthorityMode();
+    if (!Mode->RetireCampBody(Ref, Permit, Error)) { return false; }
+    if (ALDCampMemberCharacter* Body = Bodies.FindRef(Ref.Victim.EntityId).Get()) { Body->Destroy(); }
+    Bodies.Remove(Ref.Victim.EntityId);
+    RestDummyBodies.Remove(Ref);
+    Error.Reset();
+    return true;
+}
+
+bool ALDCampDirector::ReadRestDummyFoot(const FLDCombatBodyRef& Ref, FVector& OutFootCm) const
+{
+    const ALDCampMemberCharacter* Body = RestDummyBodies.Contains(Ref) ? Bodies.FindRef(Ref.Victim.EntityId).Get() : nullptr;
+    const UCharacterMovementComponent* Movement = Body ? Body->GetCharacterMovement() : nullptr;
+    if (!Movement) { return false; }
+    OutFootCm = Movement->GetActorFeetLocation();
+    return true;
+}
+
 bool ALDCampDirector::ProcessPeddler(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (!PeddlerBody.IsValid()) { Error.Reset(); return true; }
@@ -1922,7 +2287,7 @@ bool ALDCampDirector::RewardPeddlerKill(const FGuid& Killer, const FLDGameplayWr
         Error.Reset();
         return true;
     }
-    return Mode->PayFieldReward(Killer, TEXT("peddler"), 1, 0, ELDFieldRewardKind::PeddlerOffer, Permit, Error);
+    return Mode->PayFieldReward(Killer, LDFieldRewardEvent::Peddler, 1, 0, ELDFieldRewardKind::PeddlerOffer, Permit, Error);
 }
 
 bool ALDCampDirector::PayAffixClear(ELDCampAffix Affix, ELDDemoCampTier Tier, FName CampId, const FGuid& Clearer,
@@ -1937,7 +2302,7 @@ bool ALDCampDirector::PayAffixClear(ELDCampAffix Affix, ELDDemoCampTier Tier, FN
     }
     const auto& P = Content->Get().Parameters;
     const uint64 Serial = uint64(State.FindCamp(State.GetRoster()->Camps.IndexOfByPredicate([&CampId](const FLDCampSpec& S) { return S.CampId == CampId; }))->Generation);
-    const FName Event(*FString::Printf(TEXT("%s_%s"), LDPacing::AffixId(Affix), *CampId.ToString()));
+    const FName Event = LDFieldRewardEvent::CampAffix(Affix, CampId);
     UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_AFFIX_CLEAR camp=%s affix=%s owner=%s"), *CampId.ToString(), LDPacing::AffixId(Affix), *Clearer.ToString());
     switch (Affix)
     {

@@ -28,6 +28,14 @@ namespace LDQuantity
     // Visits the target fields carrying Qty for this target's mode.
     LOCKDOWN_API void ForEachTarget(ELDQty Qty, FLDDemoTargetDefinition& Target, TFunctionRef<void(FLDDemoRational&)> Visit);
 
+    // How a field carrying Area covers ground (Review1-A, 战术专精's 面积): a Radius spans a circle (a zone, an impact and its
+    // ring, a cone's reach, a creation grown whole), so the ground it covers grows with its square; a Band is one side of a
+    // strip whose other side stays (a flight's or a line's width along its reach, a tape's length), so the ground grows with it.
+    enum class EAreaShape : uint8 { Radius, Band };
+    LOCKDOWN_API EAreaShape AreaShapeOf(ELDDemoEffectOp Op);
+    // ForEachTarget(Area) with each field's shape.
+    LOCKDOWN_API void ForEachTargetArea(FLDDemoTargetDefinition& Target, TFunctionRef<void(FLDDemoRational&, EAreaShape)> Visit);
+
     // Visits every effect field carrying Qty, in effect order then field order.
     LOCKDOWN_API void ForEachEffect(ELDQty Qty, FLDDemoAbilityValues& Values,
         TFunctionRef<void(FLDDemoEffectDefinition&, FLDDemoRational&)> Visit);

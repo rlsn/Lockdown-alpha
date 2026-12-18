@@ -46,7 +46,19 @@ LDActionMotion::FShape LDActionMotion::ShapeOf(EFamily Family, float Age, float 
     // The finisher sinks back through the windup and drives forward hardest.
     case EFamily::Finisher: Out.YawDeg = -6.f * Snap; Out.LungeScale = 1.8f; break;
     case EFamily::OneHandThrow: Out.YawDeg = 8.f * Wind - 18.f * Snap; break;
-    case EFamily::HeavySlam: Out.LungeScale = 1.6f; break;
+    case EFamily::HeavySlam:
+    {
+        // S1: crouch and load to 70 % of the windup, spring up stretched to the release, land squashed and rebound.
+        Out.LungeScale = 1.6f;
+        const FVector Crouch(-12.f, 1.05f, .92f), Rise(16.f, .94f, 1.08f), Land(0.f, 1.07f, .93f), Rest(0.f, 1.f, 1.f);
+        FVector Pose;
+        if (Age <= .7f * Impact) { Pose = FMath::Lerp(Rest, Crouch, FMath::SmoothStep(0.f, .7f * Impact, Age)); }
+        else if (Age <= Impact) { Pose = FMath::Lerp(Crouch, Rise, FMath::SmoothStep(.7f * Impact, Impact, Age)); }
+        else if (Age <= Impact + SlamLandSeconds) { Pose = FMath::Lerp(Rise, Land, FMath::SmoothStep(Impact, Impact + .05f, Age)); }
+        else { Pose = FMath::Lerp(Land, Rest, FMath::SmoothStep(Impact + SlamLandSeconds, Impact + SettleSeconds, Age)); }
+        Out.ZCm = float(Pose.X); Out.ScaleXY = float(Pose.Y); Out.ScaleZ = float(Pose.Z);
+        break;
+    }
     default: break;
     }
     return Out;

@@ -7,10 +7,11 @@
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Development/LDDemoContentDefinitions.h"
-#include "Internationalization/StringTableCore.h"
-#include "Internationalization/StringTableRegistry.h"
+#include "LDTestApprovedDisplay.h"
 #include "Misc/AutomationTest.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDRecapChain.h"
+#include "UI/LDResultReport.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIIcons.h"
 #include "Vision/LDViewTypes.h"
@@ -242,25 +243,20 @@ bool FLDDamageRecapChainDisplayTest::RunTest(const FString& Parameters)
         && Is(View.Chains[1].Nodes.Last(), ERecapNode::Tag, ERecapLink::Gap, LDTerms::Assist) && View.Chains[2].Nodes.Num() == 4);
 
     // A private string table names the fixture rows, so no display text is reported missing.
-    const FName Table(TEXT("LDDamageRecapChainFixture"));
-    FStringTableRef Names = FStringTable::NewStringTable();
-    Names->SetNamespace(Table.ToString());
+    LDTestApprovedDisplay::FScopedTable Names;
+    Names.Begin(FName(TEXT("LDDamageRecapChainFixture")));
     FLDDemoContentDefinitions Content;
     for (const TCHAR* Id : {TEXT("zap"), TEXT("wet")})
     {
         FLDDemoDisplayDefinition Display;
         Display.Id = Id;
-        Display.Namespace = Table.ToString();
+        Display.Namespace = Names.Table.ToString();
         Display.NameKey = FString(Id) + TEXT(".name");
         Display.IconId = FString(TEXT("icon_")) + Id;
         Content.Display.Add(Display);
-#if WITH_EDITORONLY_DATA
-        Names->SetSourceString(FTextKey(*Display.NameKey), Id, FString());
-#else
-        Names->SetSourceString(FTextKey(*Display.NameKey), Id);
-#endif
+        Names.Put(Display.NameKey, Id);
     }
-    FStringTableRegistry::Get().RegisterStringTable(Table, Names);
+    Names.Register();
     TArray<LDHUD::FRecapNode> Icons;
     LDHUD::ReactionChainNodes(&Content, Fatal, Self, TEXT("阿强"), Icons);
     TestTrue(TEXT("The source and the consumed state show their content icons"), Icons.Num() == 4
@@ -287,7 +283,7 @@ bool FLDDamageRecapChainDisplayTest::RunTest(const FString& Parameters)
     LDHUD::ReactionChainNodes(&Content, Chain(Killer, Zap, 100, FGuid(), 2, 2), Self, FString(), Icons);
     TestTrue(TEXT("An unnamed setter leaves the state alone after the arrow"), Icons.Num() == 3
         && Icons[1].Kind == ERecapNode::State && Icons[1].Link == ERecapLink::Arrow);
-    FStringTableRegistry::Get().UnregisterStringTable(Table);
+    Names.Unregister();
     FLDDamageLine SelfSet = Chain(Killer, Zap, 100, Killer, 1, 1);
     TestEqual(TEXT("The attacker's own setup names nobody"), LDHUD::ReactionChainText(nullptr, SelfSet, Self, TEXT("老王")),
         FString::Printf(TEXT("zap → burn → %s"), LDTerms::ReactionFog));
@@ -621,7 +617,7 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
     FLDDamageSummaryView None = Summary;
     None.Lines.Reset();
     View = LDHUD::DamageSummary(None, Result, nullptr);
-    TestTrue(TEXT("A delivered empty summary says no damage was dealt"), View.bAvailable && View.Rows.IsEmpty() && View.Heading == TEXT("你本局没有造成伤害"));
+    TestTrue(TEXT("A delivered empty summary shows an empty list with no heading"), View.bAvailable && View.Rows.IsEmpty() && View.Heading.IsEmpty());
     FLDDamageSummaryView Many = Summary;
     Many.Lines.Reset();
     for (int32 Index = 0; Index < LDHUD::DamageSummarySourcesMax + 2; ++Index)
@@ -641,9 +637,44 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
             && Seat.Lines.Num() == LDDamageRecap::SeatLines && Seat.Lines[0].DamageP2 == 2000 && Seat.RestP2 == 1200 + 1100 + 1000);
         FLDDamageSummaryView Shared = Summary;
         Shared.Seats = {Seat};
+        FLDResultView PageResult = Result;
+        PageResult.Rows.AddDefaulted_GetRef().ContenderId = Killer;
+        PageResult.Rows.AddDefaulted_GetRef().ContenderId = Rival;
+        {
+            FLDResultView Unclaimed = PageResult;
+            Unclaimed.Winner.Invalidate();
+            Unclaimed.Reason = ELDMatchEndReason::NoChampion;
+            FString Title, WinnerName, Reason;
+            ULDResultReport::MomentLines(Unclaimed, Title, WinnerName, Reason);
+            TestTrue(TEXT("A scoreless finish explains that nobody delivered"), WinnerName.IsEmpty() && Reason.Contains(TEXT("没人交成")));
+            for (auto& Row : Unclaimed.Rows) { Row.TurfScore = 1; }
+            ULDResultReport::MomentLines(Unclaimed, Title, WinnerName, Reason);
+            TestFalse(TEXT("A scored tie is not a scoreless finish"), Reason.Contains(TEXT("没人交成")));
+            Unclaimed.Reason = ELDMatchEndReason::HostEnded;
+            ULDResultReport::MomentLines(Unclaimed, Title, WinnerName, Reason);
+            TestTrue(TEXT("A host stop is not a timeout"), Reason.Contains(TEXT("房主")) && !Reason.Contains(TEXT("时间到")));
+            Unclaimed.Reason = ELDMatchEndReason::ScoreTimeout;
+            Unclaimed.Decider = ELDResultDecider::EarlierScore;
+            Unclaimed.Winner = Rival;
+            Unclaimed.Rows.Last().Name = TEXT("先交者");
+            ULDResultReport::MomentLines(Unclaimed, Title, WinnerName, Reason);
+            TestTrue(TEXT("The tie-break identifies the champion independently of the last visible event"),
+                WinnerName == TEXT("先交者") && Reason.Contains(WinnerName));
+        }
+        ULDResultReport* Page = NewObject<ULDResultReport>();
+        Shared.Lines = {Line(FGuid(), Bolt, 8000), Line(FGuid(), Basic, 2000)};
+        Page->Present(PageResult, Killer, Shared, nullptr);
+        TArray<FString> Names, Percents;
+        TArray<float> Widths;
+        TestTrue(TEXT("An 80 percent leader fills only 80 percent of the report track"),
+            Page->SourcesOf(Killer, Names, Percents, &Widths) && Widths.Num()==2 && Percents[0]==TEXT("80%")
+            && FMath::IsNearlyEqual(Widths[0],148.f*.8f));
         View = LDHUD::SeatDamageSummary(Shared, Result, Rival, nullptr);
         int64 AllP2 = 0;
         for (const FLDDamageLine& Each : Totals) { AllP2 += Each.DamageP2; }
+        TestTrue(TEXT("The other column uses the same track and includes undisplayed damage in its denominator"),
+            Page->SourcesOf(Rival, Names, Percents, &Widths) && Widths.Num()==4
+            && FMath::IsNearlyEqual(Widths[0],148.f*2000.f/float(AllP2),.001f));
         TestTrue(TEXT("Another seat's breakdown counts its summed rest in the total and the last cell"),
             View.bAvailable && View.Heading == FString::Printf(TEXT("造成的伤害 %lld"), AllP2 / 100)
             && View.Rows.Num() == LDHUD::DamageSummarySourcesMax && View.Rows.Last().StartsWith(TEXT("其他 ")));
@@ -657,7 +688,7 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
         Silent.bAvailable = true;
         Shared.Seats = {Silent};
         View = LDHUD::SeatDamageSummary(Shared, Result, Rival, nullptr);
-        TestTrue(TEXT("A seat without damage says so"), View.bAvailable && View.Rows.IsEmpty() && View.Heading == TEXT("本局没有造成伤害"));
+        TestTrue(TEXT("A seat without damage shows an empty list with no heading"), View.bAvailable && View.Rows.IsEmpty() && View.Heading.IsEmpty());
     }
     return true;
 }
@@ -890,8 +921,8 @@ bool FLDDamageRecapTimelineViewTest::RunTest(const FString& Parameters)
     LDDamageRecap::Timeline(Log, Controls, TimelineDeath, TimelineWindow, TimelineVictim, Recap.Assisters, Recap.Hits, Recap.Controls);
 
     const LDHUD::FDamageListView List = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
-    TestEqual(TEXT("The heading reads taken, shield-absorbed and controlled time (overlaps once)"), List.Heading,
-        FString(TEXT("近 15 秒　承受 980　护盾吸收 120　被控 2.3 秒")));
+    TestEqual(TEXT("The tally reads the health really lost, the shield broken and the controlled time (overlaps once)"), List.Heading,
+        FString(TEXT("近15秒：实扣血 860 · 破盾 120 · 被控总计 2.3秒")));
     TestTrue(TEXT("Attacker rows: the killer and the assister tagged, the camp rider last"), List.Rows.Num() == 3
         && List.Rows[0].StartsWith(TEXT("老王 682")) && List.Rows[0].EndsWith(TEXT("击杀"))
         && List.Rows[1].StartsWith(TEXT("阿强 238")) && List.Rows[1].EndsWith(LDTerms::Assist) && List.Rows[2].StartsWith(TEXT("monster_rider 60")));
@@ -914,8 +945,46 @@ bool FLDDamageRecapTimelineViewTest::RunTest(const FString& Parameters)
         && Chart.Spans[0].Label == TEXT("定身 1.5秒") && Chart.Spans[0].Seat == 2 && FMath::IsNearlyEqual(Chart.Spans[0].Width, .1f, 1e-4f)
         && Chart.Spans[1].Label == TEXT("眩晕 0.8秒") && Chart.Spans[1].Seat == 1
         && Chart.Spans[2].Seat == INDEX_NONE && !Chart.Spans[2].bCamp);
-    TestTrue(TEXT("The axis marks every 5 seconds back to the death"), Chart.Axis.Num() == 4 && Chart.Axis[0].Label == TEXT("-15秒")
-        && Chart.Axis.Last().Label == TEXT("0") && FMath::IsNearlyEqual(Chart.Axis[1].X, 1.f / 3.f, 1e-4f));
+    TestTrue(TEXT("The axis holds exactly the -15, -10 and -5 second marks and the death"), Chart.Axis.Num() == 4 && Chart.Axis[0].Label == TEXT("-15秒")
+        && Chart.Axis[1].Label == TEXT("-10秒") && Chart.Axis[2].Label == TEXT("-5秒") && Chart.Axis[3].Label == TEXT("阵亡")
+        && FMath::IsNearlyEqual(Chart.Axis[0].X, 0.f) && FMath::IsNearlyEqual(Chart.Axis[1].X, 1.f / 3.f, 1e-4f)
+        && FMath::IsNearlyEqual(Chart.Axis[2].X, 2.f / 3.f, 1e-4f) && FMath::IsNearlyEqual(Chart.Axis[3].X, 1.f));
+
+    // 控制来源: per source, largest first, its kinds and its own seconds; the third root's applier stays unnamed (SC-06).
+    TestTrue(TEXT("Control sources: the assister's root, the killer's stun, then the unnamed applier"), Chart.Sources.Num() == 3
+        && Chart.Sources[0].Name == TEXT("阿强") && Chart.Sources[0].Seat == 2 && Chart.Sources[0].Kinds == TArray<FString>{TEXT("定身")}
+        && Chart.Sources[0].Ms == 1500 && Chart.Sources[0].Seconds == TEXT("1.5秒") && FMath::IsNearlyEqual(Chart.Sources[0].Share, 1.f)
+        && Chart.Sources[1].Name == TEXT("老王") && Chart.Sources[1].Seat == 1 && Chart.Sources[1].Kinds == TArray<FString>{TEXT("眩晕")}
+        && Chart.Sources[1].Seconds == TEXT("0.8秒") && FMath::IsNearlyEqual(Chart.Sources[1].Share, 800.f / 1500.f, 1e-4f)
+        && Chart.Sources[2].Name == TEXT("不明来源") && Chart.Sources[2].Seat == INDEX_NONE && !Chart.Sources[2].bCamp && Chart.Sources[2].Ms == 500);
+    // The band: one row, the overlap taken by the stun begun later, its pieces never overlapping and adding up to 被控.
+    float BandWidth = 0.f;
+    bool bApart = true;
+    for (int32 Index = 0; Index < Chart.Band.Num(); ++Index)
+    {
+        BandWidth += Chart.Band[Index].Width;
+        bApart &= Chart.Band[Index].Label.IsEmpty() && (Index == 0 || Chart.Band[Index - 1].X + Chart.Band[Index - 1].Width <= Chart.Band[Index].X + 1e-4f);
+    }
+    TestTrue(TEXT("The merged control band has one piece per source run, without words or overlaps"), Chart.Band.Num() == 3 && bApart
+        && Chart.Band[0].Seat == 2 && FMath::IsNearlyEqual(Chart.Band[0].X, 6400.f / 15000.f, 1e-4f) && FMath::IsNearlyEqual(Chart.Band[0].Width, 1000.f / 15000.f, 1e-4f)
+        && Chart.Band[1].Seat == 1 && FMath::IsNearlyEqual(Chart.Band[1].X, 7400.f / 15000.f, 1e-4f) && FMath::IsNearlyEqual(Chart.Band[1].Width, 800.f / 15000.f, 1e-4f)
+        && Chart.Band[2].Seat == INDEX_NONE && FMath::IsNearlyEqual(BandWidth, float(Chart.ControlledMs) / 15000.f, 1e-4f));
+
+    // The attacker list: seat, the amount really removed and its share, the bar's two lanes, the largest moves and the tags.
+    TestTrue(TEXT("The attacker list follows the rows with seats, amounts and shares"), List.Attackers.Num() == 3
+        && List.Attackers[0].Name == TEXT("老王") && List.Attackers[0].Seat == 1 && List.Attackers[0].Amount == TEXT("682") && List.Attackers[0].Share == TEXT("70%")
+        && List.Attackers[0].Tag == TEXT("击杀") && List.Attackers[0].bFatal
+        && List.Attackers[1].Name == TEXT("阿强") && List.Attackers[1].Seat == 2 && List.Attackers[1].Share == TEXT("24%") && List.Attackers[1].Tag == LDTerms::Assist
+        && !List.Attackers[1].bFatal && List.Attackers[2].bCamp && List.Attackers[2].Seat == INDEX_NONE && List.Attackers[2].Share == TEXT("6%"));
+    float Lanes = 0.f;
+    for (const LDHUD::FDeathAttackerRow& Row : List.Attackers) { Lanes += Row.HealthShare + Row.ShieldShare; }
+    TestTrue(TEXT("Each bar splits its share into health lost and shield broken; all bars add up to the window"), List.Attackers.Num() == 3
+        && FMath::IsNearlyEqual(List.Attackers[0].HealthShare, 68200.f / 98000.f, 1e-4f) && FMath::IsNearlyEqual(List.Attackers[0].ShieldShare, 0.f)
+        && FMath::IsNearlyEqual(List.Attackers[1].HealthShare, 17800.f / 98000.f, 1e-4f) && FMath::IsNearlyEqual(List.Attackers[1].ShieldShare, 6000.f / 98000.f, 1e-4f)
+        && FMath::IsNearlyEqual(List.Attackers[2].HealthShare, 0.f) && FMath::IsNearlyEqual(Lanes, 1.f, 1e-4f));
+    TestTrue(TEXT("An attacker's moves come largest first"), List.Attackers.Num() == 3
+        && List.Attackers[0].Moves == TArray<FString>{TEXT("active_lock"), LDTerms::BasicAttack}
+        && List.Attackers[1].Moves == TArray<FString>{TEXT("active_freeze"), LDTerms::BasicAttack});
 
     FLDOwnerState NextLife = Own;
     NextLife.Life = 3;
@@ -930,6 +999,389 @@ bool FLDDamageRecapTimelineViewTest::RunTest(const FString& Parameters)
     const UFunction* Rpc = ALDPlayerController::StaticClass()->FindFunctionByName(TEXT("ClientDeathRecap"));
     TestTrue(TEXT("The recap, timeline included, is a reliable client RPC to the owning connection only"),
         Rpc && Rpc->HasAllFunctionFlags(FUNC_Net | FUNC_NetClient | FUNC_NetReliable) && !Rpc->HasAnyFunctionFlags(FUNC_NetMulticast));
+    return true;
+}
+
+// The death panel's 控制来源 (combat death recap): overlapping controls count once in 被控总计 and within each source; the
+// sources come largest first with their kinds in ELDControlKind order, at most DeathControlSourcesMax; a camp member reads its
+// definition. The fatal cast's composition is the attacker list's last row.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDamageRecapControlSourcesTest, "Lockdown.Rules.DamageRecap.ControlSources",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDamageRecapControlSourcesTest::RunTest(const FString& Parameters)
+{
+    FLDLobbyView Lobby;
+    for (const TPair<FGuid, const TCHAR*>& Each : {TPair<FGuid, const TCHAR*>(Killer, TEXT("老王")), TPair<FGuid, const TCHAR*>(Helper, TEXT("阿强")),
+        TPair<FGuid, const TCHAR*>(Third, TEXT("小李")), TPair<FGuid, const TCHAR*>(Fifth, TEXT("小周"))})
+    {
+        FLDLobbyMember& Row = Lobby.Members.AddDefaulted_GetRef();
+        Row.ContenderId = Each.Key;
+        Row.Name = Each.Value;
+    }
+    FLDOwnerState Own;
+    Own.Match = 3;
+    Own.Life = 2;
+    Own.ContenderId = TimelineVictim;
+    Own.LifePhase = ELDLifePhase::Dead;
+    FLDDeathRecapView Recap;
+    Recap.Match = 3;
+    Recap.Life = 2;
+    Recap.WindowMs = TimelineWindow;
+    const auto Control = [&Recap](const FGuid& Who, const TCHAR* Monster, ELDControlKind Kind, int32 BeforeMs, int32 DurationMs)
+    {
+        FLDRecapControl& Row = Recap.Controls.AddDefaulted_GetRef();
+        Row.Contender = Who;
+        if (Monster) { Row.MonsterId = FName(Monster); }
+        Row.Kind = uint8(Kind);
+        Row.BeforeMs = BeforeMs;
+        Row.DurationMs = DurationMs;
+    };
+    // The killer's stun and knockback overlap by 0.5 s, the assister's root overlaps the knockback by 0.5 s: 6..9 s once.
+    Control(Killer, nullptr, ELDControlKind::Knockback, 8500, 1000);
+    Control(Killer, nullptr, ELDControlKind::Stun, 9000, 1000);
+    Control(Helper, nullptr, ELDControlKind::Root, 8000, 2000);
+    Control(FGuid(), TEXT("monster_rider"), ELDControlKind::Knockback, 3000, 500);
+    Control(Fifth, nullptr, ELDControlKind::Silence, 2000, 300);
+    Control(Third, nullptr, ELDControlKind::Disarm, 1000, 200);
+    const LDHUD::FDeathTimelineView Chart = LDHUD::DeathTimeline(Recap, Own, Lobby);
+    int64 RawMs = 0;
+    for (const FLDRecapControl& Each : Recap.Controls) { RawMs += Each.DurationMs; }
+    TestTrue(TEXT("被控总计 counts overlapping controls once"), Chart.bAvailable && RawMs == 5000 && Chart.ControlledMs == 4000);
+    TestTrue(TEXT("Sources come by their own controlled time, the smallest beyond the bound left out"), Chart.Sources.Num() == LDHUD::DeathControlSourcesMax
+        && Chart.Sources[0].Name == TEXT("阿强") && Chart.Sources[0].Ms == 2000 && Chart.Sources[1].Name == TEXT("老王")
+        && Chart.Sources[2].Name == TEXT("monster_rider") && Chart.Sources[2].bCamp && Chart.Sources[2].Ms == 500
+        && Chart.Sources[3].Name == TEXT("小周") && Chart.Sources[3].Seconds == TEXT("0.3秒")
+        && !Chart.Sources.ContainsByPredicate([](const LDHUD::FDeathControlSource& Each) { return Each.Name == TEXT("小李"); }));
+    TestTrue(TEXT("One source's overlapping controls count once and list each kind in order"), Chart.Sources.Num() == LDHUD::DeathControlSourcesMax
+        && Chart.Sources[1].Ms == 1500 && Chart.Sources[1].Seconds == TEXT("1.5秒") && Chart.Sources[1].Seat == 0
+        && Chart.Sources[1].Kinds == TArray<FString>({TEXT("眩晕"), TEXT("击退")}) && FMath::IsNearlyEqual(Chart.Sources[1].Share, .75f, 1e-4f));
+    float BandWidth = 0.f;
+    for (const LDHUD::FDeathTimelineSpan& Piece : Chart.Band) { BandWidth += Piece.Width; }
+    TestTrue(TEXT("The band covers the controlled time once"), FMath::IsNearlyEqual(BandWidth, 4000.f / 15000.f, 1e-4f));
+
+    // The composition row: the fatal skill, its cards with their copies counted.
+    Recap.Lines = {Line(Killer, Source(ELDCombatSourceKind::Learned, TEXT("active_test_fatal")), 5000)};
+    Recap.Killer = Killer;
+    Recap.FatalSource = Source(ELDCombatSourceKind::Learned, TEXT("active_test_fatal"));
+    Recap.FatalCards = {TEXT("card_test_a"), TEXT("card_test_a"), TEXT("card_test_b")};
+    const LDHUD::FDamageListView List = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
+    TestTrue(TEXT("The fatal cast's composition closes the attacker list"), List.Attackers.Num() == 2 && List.Attackers.Num() == List.Rows.Num()
+        && List.Attackers.Last().bComposition && List.Attackers.Last().Name == TEXT("active_test_fatal") && List.Attackers.Last().Tag == TEXT("致命")
+        && List.Attackers.Last().Moves == TArray<FString>({TEXT("card_test_a×2"), TEXT("card_test_b")}) && List.Attackers.Last().Recipe.IsEmpty());
+    // B4: the recipe those cards completed rides the composition row for the hover callout.
+    Recap.FatalRecipe = TEXT("recipe_test_combo");
+    const LDHUD::FDamageListView Recipe = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
+    TestTrue(TEXT("The composition row names the fatal recipe"), Recipe.Attackers.Num() == 2 && Recipe.Attackers.Last().bComposition
+        && Recipe.Attackers.Last().Recipe == TEXT("recipe_test_combo") && Recipe.Attackers[0].Recipe.IsEmpty());
+    TestTrue(TEXT("The composition row's callout names the fatal skill, recipe and cards once each"), Recipe.Attackers.Last().bCallout
+        && Recipe.Attackers.Last().CalloutSkill == TEXT("active_test_fatal") && Recipe.Attackers.Last().CalloutRecipe == TEXT("recipe_test_combo")
+        && Recipe.Attackers.Last().CalloutCards == TArray<FString>({TEXT("card_test_a×2"), TEXT("card_test_b")})
+        && Recipe.Attackers.Last().CalloutIcons.Num() == 2);
+
+    // B4 死因透视: every contender attacker's main crafted skill (the one that hurt most, basics never) carries its own callout.
+    Recap.Lines = {Line(Helper, Source(ELDCombatSourceKind::Learned, TEXT("active_test_main")), 7000),
+        Line(Helper, Source(ELDCombatSourceKind::Basic), 9000), Line(Helper, Source(ELDCombatSourceKind::Learned, TEXT("active_test_side")), 2000),
+        Line(Killer, Source(ELDCombatSourceKind::Learned, TEXT("active_test_fatal")), 5000), Line(TimelineVictim, Source(ELDCombatSourceKind::Learned, TEXT("active_test_self")), 900)};
+    const TArray<TPair<FGuid, FLDCombatSourceRef>> Mains = LDDamageRecap::MainSkills(Recap.Lines, TimelineVictim);
+    TestTrue(TEXT("Each contender attacker's main skill, in the lines' order, never the victim's own"), Mains.Num() == 2
+        && Mains[0].Key == Helper && Mains[0].Value.DefinitionId == TEXT("active_test_main") && Mains[1].Key == Killer
+        && Mains[1].Value.DefinitionId == TEXT("active_test_fatal"));
+    FLDRecapBuild HelperBuild;
+    HelperBuild.Attacker = Helper;
+    HelperBuild.Source = Source(ELDCombatSourceKind::Learned, TEXT("active_test_main"));
+    HelperBuild.Cards = {TEXT("card_test_b"), TEXT("card_test_b")};
+    HelperBuild.Recipe = TEXT("recipe_test_helper");
+    Recap.Builds = {HelperBuild};
+    const LDHUD::FDamageListView Builds = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
+    const int32 HelperRow = Builds.Attackers.IndexOfByPredicate([](const LDHUD::FDeathAttackerRow& Row) { return Row.CalloutSkill == TEXT("active_test_main"); });
+    TestTrue(TEXT("A non-fatal attacker row shows its own composition"), Builds.Attackers.IsValidIndex(HelperRow) && !Builds.Attackers[HelperRow].bComposition
+        && Builds.Attackers[HelperRow].CalloutRecipe == TEXT("recipe_test_helper")
+        && Builds.Attackers[HelperRow].CalloutCards == TArray<FString>({TEXT("card_test_b×2")})
+        && LDRecapChain::CalloutRowOf(Builds.Attackers, HelperRow) == HelperRow);
+    TArray<LDHUD::FDeathAttackerRow> Hover;
+    Hover.AddDefaulted(3);
+    Hover[1].bFatal = true;
+    Hover[2].bComposition = Hover[2].bFatal = Hover[2].bCallout = true;
+    TestTrue(TEXT("The fatal attacker without its own composition shows the fatal one; a plain row shows none"),
+        LDRecapChain::CalloutRowOf(Hover, 1) == 2 && LDRecapChain::CalloutRowOf(Hover, 0) == INDEX_NONE
+        && LDRecapChain::CalloutRowOf(Hover, 2) == 2 && LDRecapChain::CalloutRowOf(Hover, 5) == INDEX_NONE);
+    return true;
+}
+
+// P1-E honest ledger: each attacker line carries the health its hits really took (the fatal overkill excluded) and the
+// shield they broke; over one death the health adds up to what the dead life had before the window, never to the overkill
+// total. Every attacker row draws its twin-lane bar on one scale, and the last hit's attacker gets the 致命 diamond.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDamageRecapLedgerTest, "Lockdown.Rules.DamageRecap.Ledger",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDamageRecapLedgerTest::RunTest(const FString& Parameters)
+{
+    const FLDCombatSourceRef Basic = Source(ELDCombatSourceKind::Basic);
+    const FLDCombatSourceRef Bolt = Source(ELDCombatSourceKind::Learned, TEXT("ability_bolt"));
+    constexpr int64 HealthBeforeP2 = 50000, ShieldBeforeP2 = 8000;
+    TArray<FLDDamageSample> Log;
+    // Helper's hit is resisted: 6000 of damage drain all 8000 of the shield. The camp bite takes 20000 of health. The killer's
+    // bolt lands 100000 on the last 30000: 70000 of it is overkill.
+    LDDamageRecap::Record(Log, Line(Helper, Basic, 6000), TimelineDeath - 10000, TimelineWindow, 6000, HealthBeforeP2, 0, 0, ShieldBeforeP2);
+    LDDamageRecap::Record(Log, Line(FGuid(), Basic, 20000, TEXT("monster_low")), TimelineDeath - 5000, TimelineWindow, 0, 30000, 0, 20000, 0);
+    LDDamageRecap::Record(Log, Line(Killer, Bolt, 100000), TimelineDeath, TimelineWindow, 0, 0, 0, 30000, 0);
+    FLDDeathRecapView Recap;
+    Recap.Match = 3;
+    Recap.Life = 2;
+    Recap.WindowMs = TimelineWindow;
+    Recap.Killer = Killer;
+    Recap.Assisters = {Helper};
+    Recap.MaxHealthP2 = HealthBeforeP2;
+    LDDamageRecap::Summarize(Log, TimelineDeath, TimelineWindow, Recap.Lines);
+    LDDamageRecap::Timeline(Log, {}, TimelineDeath, TimelineWindow, TimelineVictim, Recap.Assisters, Recap.Hits, Recap.Controls);
+    int64 DamageP2 = 0, HealthLostP2 = 0, ShieldBrokenP2 = 0;
+    bool bLedger = true;
+    for (const FLDDamageLine& Each : Recap.Lines)
+    {
+        DamageP2 += Each.DamageP2;
+        HealthLostP2 += Each.HealthLostP2;
+        ShieldBrokenP2 += Each.ShieldBrokenP2;
+        bLedger &= Each.HasLedger();
+    }
+    TestTrue(TEXT("Every summarized line carries its ledger"), bLedger && Recap.Lines.Num() == 3);
+    TestEqual(TEXT("The health lost adds up to the health the dead life had, overkill excluded"), HealthLostP2, HealthBeforeP2);
+    TestEqual(TEXT("The shield broken adds up to the whole pool, resistance not taken off"), ShieldBrokenP2, ShieldBeforeP2);
+    TestTrue(TEXT("The committed damage still counts the overkill"), DamageP2 == 126000 && Recap.Lines.Num() == 3
+        && Recap.Lines[0].Contender == Killer && Recap.Lines[0].DamageP2 == 100000 && Recap.Lines[0].HealthLostP2 == 30000);
+    FString Error;
+    TestTrue(TEXT("A ledgered recap is a valid list"), LDDamageRecap::ValidateLines(Recap.Lines, Error));
+    {
+        TArray<FLDDamageLine> Bad = Recap.Lines;
+        Bad[0].HealthLostP2 = Bad[0].DamageP2 + 1;
+        TestFalse(TEXT("More health lost than damage is refused"), LDDamageRecap::ValidateLines(Bad, Error));
+        Bad = Recap.Lines;
+        Bad[1].ShieldBrokenP2 = -2;
+        TestFalse(TEXT("A negative ledger other than unknown is refused"), LDDamageRecap::ValidateLines(Bad, Error));
+    }
+    {
+        // Samples without the pools' amounts (older callers) fall back to the mitigated split of the damage.
+        TArray<FLDDamageSample> Plain;
+        LDDamageRecap::Record(Plain, Line(Killer, Basic, 5000), TimelineDeath, TimelineWindow, 2000);
+        TArray<FLDDamageLine> Lines;
+        LDDamageRecap::Summarize(Plain, TimelineDeath, TimelineWindow, Lines);
+        TestTrue(TEXT("An unknown ledger reads the shield share and the rest as health"), Lines.Num() == 1
+            && Lines[0].ShieldBrokenP2 == 2000 && Lines[0].HealthLostP2 == 3000);
+    }
+
+    FLDLobbyView Lobby;
+    for (const TPair<FGuid, const TCHAR*>& Each : {TPair<FGuid, const TCHAR*>(TimelineVictim, TEXT("我")),
+        TPair<FGuid, const TCHAR*>(Killer, TEXT("老王")), TPair<FGuid, const TCHAR*>(Helper, TEXT("阿强"))})
+    {
+        FLDLobbyMember& Row = Lobby.Members.AddDefaulted_GetRef();
+        Row.ContenderId = Each.Key;
+        Row.Name = Each.Value;
+    }
+    FLDOwnerState Own;
+    Own.Match = 3;
+    Own.Life = 2;
+    Own.ContenderId = TimelineVictim;
+    Own.LifePhase = ELDLifePhase::Dead;
+    const LDHUD::FDamageListView View = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
+    TestEqual(TEXT("The tally is what the hits really removed (health lost and shield broken, the fatal overkill excluded)"), View.Heading,
+        FString(TEXT("近15秒：实扣血 500 · 破盾 80 · 被控总计 0.0秒")));
+    TestEqual(TEXT("That total is exactly the bars' health and shield lanes"), HealthLostP2 + ShieldBrokenP2, int64(58000));
+    TestTrue(TEXT("Each row and source amount reads what it broke and really took; the last hit is 致命"), View.Rows.Num() == 3
+        && View.Rows[0] == TEXT("老王 300 · 破盾 0 扣血 300 · 【致命】 · ability_bolt 300 · 击杀")
+        && View.Rows[1] == FString::Printf(TEXT("monster_low 200 · 破盾 0 扣血 200 · %s 200"), LDTerms::BasicAttack)
+        && View.Rows[2] == FString::Printf(TEXT("阿强 80 · 破盾 80 扣血 0 · %s 80 · %s"), LDTerms::BasicAttack, LDTerms::Assist));
+    using LDHUD::ERecapNode;
+    const auto Find = [](const LDHUD::FRecapChain& Chain, ERecapNode Kind) { return Chain.Nodes.FindByPredicate([Kind](const LDHUD::FRecapNode& Node) { return Node.Kind == Kind; }); };
+    TestTrue(TEXT("Every attacker row draws its bar right after its total"), View.Chains.Num() == 3
+        && View.Chains[0].Nodes.Num() == 7 && View.Chains[0].Nodes[2].Kind == ERecapNode::Ledger && View.Chains[0].Nodes[2].Link == LDHUD::ERecapLink::Gap
+        && View.Chains[1].Nodes[2].Kind == ERecapNode::Ledger && View.Chains[2].Nodes[2].Kind == ERecapNode::Ledger);
+    TestTrue(TEXT("The 致命 diamond sits beside the last hit's bar, on no other row"), View.Chains.Num() == 3
+        && View.Chains[0].Nodes[3].Kind == ERecapNode::Fatal && View.Chains[0].Nodes[3].Link == LDHUD::ERecapLink::None
+        && !Find(View.Chains[1], ERecapNode::Fatal) && !Find(View.Chains[2], ERecapNode::Fatal));
+    float HealthShares = 0.f;
+    for (const LDHUD::FRecapChain& Chain : View.Chains) { if (const LDHUD::FRecapNode* Bar = Find(Chain, ERecapNode::Ledger)) { HealthShares += Bar->HealthShare; } }
+    TestTrue(TEXT("Both lanes share one scale: the red lanes fill the life once, the cyan lane is the broken pool"), View.Chains.Num() == 3
+        && FMath::IsNearlyEqual(HealthShares, 1.f, 1e-4f) && FMath::IsNearlyEqual(View.Chains[0].Nodes[2].HealthShare, .6f, 1e-4f)
+        && FMath::IsNearlyEqual(View.Chains[0].Nodes[2].ShieldShare, 0.f) && FMath::IsNearlyEqual(View.Chains[2].Nodes[2].ShieldShare, .16f, 1e-4f)
+        && FMath::IsNearlyEqual(View.Chains[2].Nodes[2].HealthShare, 0.f));
+    FLDDeathRecapView Legacy = Recap;
+    for (FLDDamageLine& Each : Legacy.Lines) { Each.HealthLostP2 = Each.ShieldBrokenP2 = -1; }
+    const LDHUD::FDamageListView Old = LDHUD::DeathRecap(Legacy, Own, Lobby, nullptr);
+    TestTrue(TEXT("Without a ledger the rows keep their plain form and draw no bar"), Old.Chains.Num() == 3
+        && !Find(Old.Chains[0], ERecapNode::Ledger) && !Find(Old.Chains[0], ERecapNode::Fatal) && Old.Heading == TEXT("近 15 秒　承受 1260　护盾吸收 60"));
+    return true;
+}
+
+// 终局技能输出: a contender's damage counts for the slot of the skill that dealt it. A delivery swap keeps the slot (the
+// crafted row's slot, never the delivery), a card on a skill counts for that skill's slot, and basic attacks, the dash, body
+// cards, a card split over two slots or one no longer installed count as 普/他. Only another contender's loss counts (health
+// lost plus shield drained), and the final field's bucket takes the final field's hits alone.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDamageRecapSkillSlotsTest, "Lockdown.Rules.DamageRecap.SkillSlots",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDamageRecapSkillSlotsTest::RunTest(const FString& Parameters)
+{
+    FLDDemoContentDefinitions Content;
+    const auto Ability = [&Content](const TCHAR* Id, ELDDemoAbilityId Native)
+    {
+        FLDDemoAbilityDefinition& Row = Content.Abilities.AddDefaulted_GetRef();
+        Row.Id = Id;
+        Row.NativeId = uint8(Native);
+    };
+    Ability(TEXT("craft_q_ground"), ELDDemoAbilityId::CraftQGround);
+    Ability(TEXT("craft_q_targeted"), ELDDemoAbilityId::CraftQTargeted);
+    Ability(TEXT("craft_w_self"), ELDDemoAbilityId::CraftWSelf);
+    Ability(TEXT("craft_e_directional"), ELDDemoAbilityId::CraftEDirectional);
+    const auto Learn = [](FLDBuildProjectionInput& Build, const TCHAR* Id, ELDCombatEntry Entry)
+    {
+        FLDLearnedActiveValue& Row = Build.Actives.AddDefaulted_GetRef();
+        Row.AbilityId = Id;
+        Row.Entry = Entry;
+    };
+    const auto Install = [](FLDBuildProjectionInput& Build, const TCHAR* Card, ELDCardTargetKind Kind, const TCHAR* On = nullptr)
+    {
+        FLDInstalledCardValue& Row = Build.Cards.AddDefaulted_GetRef();
+        Row.CardId = Card;
+        Row.Serial = uint16(Build.Cards.Num());
+        Row.TargetKind = Kind;
+        if (On) { Row.Active = On; }
+    };
+    FLDBuildProjectionInput Before;
+    Learn(Before, TEXT("craft_q_ground"), ELDCombatEntry::Q);
+    Learn(Before, TEXT("craft_w_self"), ELDCombatEntry::W);
+    Learn(Before, TEXT("craft_e_directional"), ELDCombatEntry::E);
+    Install(Before, TEXT("card_encore"), ELDCardTargetKind::Skill, TEXT("craft_q_ground"));
+    Install(Before, TEXT("card_hang_on"), ELDCardTargetKind::Body);
+    Install(Before, TEXT("card_split"), ELDCardTargetKind::Skill, TEXT("craft_w_self"));
+    Install(Before, TEXT("card_split"), ELDCardTargetKind::Skill, TEXT("craft_e_directional"));
+    const FLDCombatSourceRef QGround = Source(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+    const FLDCombatSourceRef QTargeted = Source(ELDCombatSourceKind::Learned, TEXT("craft_q_targeted"));
+    const FLDCombatSourceRef Encore = Source(ELDCombatSourceKind::Card, TEXT("card_encore"));
+    using LDDamageRecap::SkillSlotOf;
+    using LDDamageRecap::SlotOther;
+    TestTrue(TEXT("Each learned skill counts for its own entry"), SkillSlotOf(QGround, Before, Content) == 0
+        && SkillSlotOf(Source(ELDCombatSourceKind::Learned, TEXT("craft_w_self")), Before, Content) == 1
+        && SkillSlotOf(Source(ELDCombatSourceKind::Learned, TEXT("craft_e_directional")), Before, Content) == 2);
+    TestTrue(TEXT("A card on a skill counts for that skill's slot"), SkillSlotOf(Encore, Before, Content) == 0);
+    TestTrue(TEXT("Basic attacks, the dash, a body card, a card on two slots, an uninstalled card and an unknown skill are 普/他"),
+        SkillSlotOf(Source(ELDCombatSourceKind::Basic), Before, Content) == SlotOther
+        && SkillSlotOf(Source(ELDCombatSourceKind::Innate, TEXT("dash")), Before, Content) == SlotOther
+        && SkillSlotOf(Source(ELDCombatSourceKind::Card, TEXT("card_hang_on")), Before, Content) == SlotOther
+        && SkillSlotOf(Source(ELDCombatSourceKind::Card, TEXT("card_split")), Before, Content) == SlotOther
+        && SkillSlotOf(Source(ELDCombatSourceKind::Card, TEXT("card_gone")), Before, Content) == SlotOther
+        && SkillSlotOf(Source(ELDCombatSourceKind::Learned, TEXT("ability_bolt")), Before, Content) == SlotOther
+        && SkillSlotOf(FLDCombatSourceRef(), Before, Content) == SlotOther);
+    // The Q delivery is swapped mid-match and its card moves with it: the new delivery, the old one's lingering hits and the
+    // card all stay one Q.
+    FLDBuildProjectionInput After = Before;
+    After.Actives[0].AbilityId = TEXT("craft_q_targeted");
+    After.Cards[0].Active = TEXT("craft_q_targeted");
+    TestTrue(TEXT("A delivery swap keeps every Q hit on Q"), SkillSlotOf(QTargeted, After, Content) == 0
+        && SkillSlotOf(QGround, After, Content) == 0 && SkillSlotOf(Encore, After, Content) == 0);
+
+    LDDamageRecap::FSlotDamage Damage;
+    TestTrue(TEXT("A Q hit before the final field counts for the match"),
+        LDDamageRecap::AddSlotDamage(Damage, SkillSlotOf(QGround, Before, Content), true, false, 30000, 10000));
+    TestFalse(TEXT("A camp member's loss is no damage to players"), LDDamageRecap::AddSlotDamage(Damage, 0, false, true, 50000, 0));
+    TestFalse(TEXT("A hit that took nothing counts nothing"), LDDamageRecap::AddSlotDamage(Damage, 1, true, true, 0, 0));
+    LDDamageRecap::AddSlotDamage(Damage, SkillSlotOf(QTargeted, After, Content), true, true, 20000, 0);
+    LDDamageRecap::AddSlotDamage(Damage, SkillSlotOf(Encore, After, Content), true, true, 5000, 0);
+    LDDamageRecap::AddSlotDamage(Damage, 1, true, true, 12000, 3000);
+    LDDamageRecap::AddSlotDamage(Damage, SkillSlotOf(Source(ELDCombatSourceKind::Basic), After, Content), true, true, 8000, 0);
+    TestTrue(TEXT("The final field holds its own hits only, one Q row across the swap"), Damage.FinalP2[0] == 25000
+        && Damage.FinalP2[1] == 15000 && Damage.FinalP2[2] == 0 && Damage.FinalP2[SlotOther] == 8000);
+    TestTrue(TEXT("The match holds every hit on a contender, health lost plus shield drained"), Damage.MatchP2[0] == 65000
+        && Damage.MatchP2[1] == 15000 && Damage.MatchP2[2] == 0 && Damage.MatchP2[SlotOther] == 8000);
+
+    FLDSeatDamageView Seat;
+    Seat.Contender = Killer;
+    Seat.bAvailable = true;
+    LDDamageRecap::WriteSlotDamage(Damage, Seat);
+    FString Error;
+    TestTrue(TEXT("The seat carries both spans, Q to 普/他"), LDDamageRecap::ValidateSlotDamage(Seat, Error)
+        && Seat.SlotFinalP2.Num() == LDDamageRecap::SkillSlots && Seat.SlotMatchP2.Num() == LDDamageRecap::SkillSlots
+        && Seat.SlotFinalP2[0] == 25000 && Seat.SlotMatchP2[0] == 65000);
+    FLDSeatDamageView Bad = Seat;
+    Bad.SlotFinalP2[1] = Bad.SlotMatchP2[1] + 1;
+    TestFalse(TEXT("A final field above the match is refused"), LDDamageRecap::ValidateSlotDamage(Bad, Error));
+    Bad = Seat;
+    Bad.SlotMatchP2.SetNum(LDDamageRecap::SkillSlots - 1);
+    TestFalse(TEXT("A slot list of another length is refused"), LDDamageRecap::ValidateSlotDamage(Bad, Error));
+    Bad = Seat;
+    Bad.bAvailable = false;
+    TestFalse(TEXT("A seat without a statistic carries no slot damage"), LDDamageRecap::ValidateSlotDamage(Bad, Error));
+    return true;
+}
+
+// 终局技能输出 on the results page: every seat reads the final field's slot damage, Q / W / E / 普/他 always in place with its
+// figure and its share of the seat's own total; a page whose final field saw no damage reads the whole match and says so.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDamageRecapSkillSlotPageTest, "Lockdown.Rules.DamageRecap.SkillSlotPage",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDamageRecapSkillSlotPageTest::RunTest(const FString& Parameters)
+{
+    TestEqual(TEXT("Below ten thousand the figure is grouped by thousands"), ULDResultReport::SkillDamageText(428000, 428.f / 820.f),
+        FString(TEXT("4,280 · 52%")));
+    TestEqual(TEXT("From ten thousand it reads in thousands"), ULDResultReport::SkillDamageText(1240000, .61f), FString(TEXT("12.4k · 61%")));
+    TestEqual(TEXT("A slot that dealt nothing reads 0 · 0%"), ULDResultReport::SkillDamageText(0, 0.f), FString(TEXT("0 · 0%")));
+    TestEqual(TEXT("A small figure stays whole"), ULDResultReport::SkillDamageText(92000, 92.f / 820.f), FString(TEXT("920 · 11%")));
+
+    const FGuid Me(0xD7, 0, 0, 2), Rival(0xD7, 0, 0, 3);
+    FLDResultView Result;
+    Result.Generation = 4;
+    Result.ResultId = FGuid(0xD7, 0, 0, 1);
+    Result.Rows.AddDefaulted_GetRef().ContenderId = Me;
+    Result.Rows.AddDefaulted_GetRef().ContenderId = Rival;
+    const auto Seat = [](const FGuid& Id, const TArray<int64>& FinalP2, const TArray<int64>& MatchP2)
+    {
+        FLDSeatDamageView Out;
+        Out.Contender = Id;
+        Out.bAvailable = true;
+        Out.SlotFinalP2 = FinalP2;
+        Out.SlotMatchP2 = MatchP2;
+        return Out;
+    };
+    FLDDamageSummaryView Summary;
+    Summary.Match = 4;
+    Summary.ResultId = Result.ResultId;
+    Summary.Seats = {Seat(Me, {428000, 300000, 92000, 0}, {600000, 400000, 92000, 50000}), Seat(Rival, {0, 0, 0, 0}, {10000, 0, 0, 0})};
+    ULDResultReport::FSkillDamage Mine = ULDResultReport::SkillDamageOf(Summary, Result, Me);
+    TestTrue(TEXT("The final field's slots, each with its share of the seat's own total"), Mine.bAvailable && !Mine.bWholeMatch
+        && Mine.TotalP2 == 820000 && Mine.P2[0] == 428000 && Mine.P2[3] == 0
+        && ULDResultReport::SkillDamageText(Mine.P2[0], Mine.Share[0]) == TEXT("4,280 · 52%")
+        && ULDResultReport::SkillDamageText(Mine.P2[1], Mine.Share[1]) == TEXT("3,000 · 37%")
+        && ULDResultReport::SkillDamageText(Mine.P2[3], Mine.Share[3]) == TEXT("0 · 0%"));
+    const ULDResultReport::FSkillDamage Theirs = ULDResultReport::SkillDamageOf(Summary, Result, Rival);
+    TestTrue(TEXT("B6: the leading slot gets the gold edge, a seat that dealt nothing none"), ULDResultReport::TopSkillSlot(Mine) == 0
+        && ULDResultReport::TopSkillSlot(Theirs) == INDEX_NONE && ULDResultReport::SkillRollIn(ULDResultReport::SkillRollSeconds) == 1.f
+        && ULDResultReport::SkillRollIn(ULDResultReport::SkillRollSeconds * .5f) < 1.f);
+    TestTrue(TEXT("A seat without final damage still reads the final field, all at zero"), Theirs.bAvailable && !Theirs.bWholeMatch
+        && Theirs.TotalP2 == 0 && Theirs.P2[0] == 0 && Theirs.Share[0] == 0.f);
+    FString Title, Subtitle;
+    ULDResultReport::SkillDamageHeading(Mine.bWholeMatch, Title, Subtitle);
+    TestTrue(TEXT("The final field's panel says so"), Title == TEXT("终局技能输出 · Q / W / E") && Subtitle == TEXT("终局技能伤害"));
+    ULDResultReport* Page = NewObject<ULDResultReport>();
+    Page->Present(Result, Me, Summary, nullptr);
+    ULDResultReport::FSkillDamage Shown;
+    TestTrue(TEXT("The page holds the same slots for the own and the compared seat"), Page->SkillsOf(Me, Shown) && Shown.TotalP2 == 820000
+        && Page->Compared() == Rival && Page->SkillsOf(Rival, Shown) && Shown.TotalP2 == 0);
+
+    // Nobody dealt damage on the final field (it ended before, a host stop): the whole match, labelled honestly.
+    FLDDamageSummaryView Early = Summary;
+    Early.Seats = {Seat(Me, {0, 0, 0, 0}, {1240000, 0, 0, 0}), Seat(Rival, {0, 0, 0, 0}, {0, 0, 0, 0})};
+    Mine = ULDResultReport::SkillDamageOf(Early, Result, Me);
+    TestTrue(TEXT("Without final damage the page falls back to the whole match"), Mine.bAvailable && Mine.bWholeMatch
+        && ULDResultReport::SkillDamageText(Mine.P2[0], Mine.Share[0]) == TEXT("12.4k · 100%"));
+    TestTrue(TEXT("Every seat of that page reads the whole match"), ULDResultReport::SkillDamageOf(Early, Result, Rival).bWholeMatch);
+    ULDResultReport::SkillDamageHeading(Mine.bWholeMatch, Title, Subtitle);
+    TestTrue(TEXT("The fallback is named the whole match"), Title == TEXT("整局技能输出 · Q / W / E") && Subtitle == TEXT("整局技能伤害"));
+    FLDDamageSummaryView Quiet = Summary;
+    Quiet.Seats = {Seat(Me, {0, 0, 0, 0}, {0, 0, 0, 0})};
+    TestFalse(TEXT("A match without any damage to players keeps the final field's label"),
+        ULDResultReport::SkillDamageOf(Quiet, Result, Me).bWholeMatch);
+
+    FLDResultView Other = Result;
+    Other.ResultId = FGuid(0xD7, 0, 0, 9);
+    TestFalse(TEXT("Another result's summary is not available"), ULDResultReport::SkillDamageOf(Summary, Other, Me).bAvailable);
+    FLDDamageSummaryView Bare = Summary;
+    Bare.Seats[0].SlotFinalP2.Reset();
+    Bare.Seats[0].SlotMatchP2.Reset();
+    TestFalse(TEXT("A seat without slot damage is not available, never zeros"), ULDResultReport::SkillDamageOf(Bare, Result, Me).bAvailable);
     return true;
 }
 }

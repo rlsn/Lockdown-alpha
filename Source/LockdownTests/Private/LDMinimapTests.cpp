@@ -1,11 +1,11 @@
 #include "UI/LDMinimap.h"
 #include "UI/LDMinimapRaster.h"
+#include "Framework/LDCaptureTypes.h"
 #include "Region/LDMapGeometry.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
-#include "Engine/World.h"
-#include "Misc/ScopeExit.h"
+#include "LDTestWorld.h"
 #include "Misc/AutomationTest.h"
 #include <limits>
 #if WITH_DEV_AUTOMATION_TESTS
@@ -320,11 +320,8 @@ bool FLDMinimapStaticInvalidationTest::RunTest(const FString& Parameters)
     }
     UStaticMesh* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
     if(!TestNotNull(TEXT("Basic Cube static mesh loads for live ramp test"),Cube)){return false;}
-    const auto WorldValues=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&WorldValues);
+    FLDTestWorld Fixture(false,LDTestWorld::Bare().CreatePhysicsScene(true));UWorld* World=Fixture.World;
     if(!TestNotNull(TEXT("Minimap scene ramp fixture world"),World)){return false;}
-    ON_SCOPE_EXIT{World->DestroyWorld(false);};
     auto SpawnTerrainSlab=[&](const FVector& Location,const FRotator& Rotation,const FVector& Scale)
     {
         auto* Actor=World->SpawnActor<AStaticMeshActor>();
@@ -404,6 +401,170 @@ bool FLDMinimapCoverageTextureTest::RunTest(const FString& Parameters)
     TestNull(TEXT("Another life is hidden"),LDMinimapRaster::AuthorizedFrame(true,4,10,Read));
     Read.Status=ELDObservedViewStatus::Stale;
     TestNull(TEXT("Expired coverage is hidden"),LDMinimapRaster::AuthorizedFrame(true,4,9,Read));
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMinimapEventPingTest,"Lockdown.Rules.Minimap.EventPing",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDMinimapEventPingTest::RunTest(const FString& Parameters)
+{
+    using namespace LDMinimapPing;
+    TestFalse(TEXT("No alert before it starts"),WaveAt(-.01).bShown);
+    const FWave Opening=WaveAt(0.);
+    TestTrue(TEXT("A wave opens on the wide thin outer ring"),Opening.bShown&&Opening.Index==0
+        &&FMath::IsNearlyEqual(Opening.Radius,OuterRadius)&&FMath::IsNearlyEqual(Opening.Width,OuterWidth));
+    const FWave Half=WaveAt(WaveSeconds*.5);
+    TestTrue(TEXT("Half way through a wave the ring is half way in and half way thick, without the flash"),
+        FMath::IsNearlyEqual(Half.Radius,24.f,1e-3f)&&FMath::IsNearlyEqual(Half.Width,3.25f,1e-3f)&&Half.Flash==0.f);
+    const FWave Closed=WaveAt(WaveSeconds*.99);
+    TestTrue(TEXT("A closing ring nears the centre at full width and flares white"),
+        Closed.Radius<InnerRadius+1.f&&Closed.Width>InnerWidth-.1f&&Closed.Flash>.9f);
+    bool bThickens=true;
+    for(int32 Step=1;Step<16;++Step)
+    {
+        const FWave Before=WaveAt(WaveSeconds*(Step-1)/16.),After=WaveAt(WaveSeconds*Step/16.);
+        bThickens&=After.Radius<Before.Radius&&After.Width>Before.Width;
+    }
+    TestTrue(TEXT("The ring thickens as it shrinks"),bThickens);
+    const FWave Second=WaveAt(WaveSeconds*1.25),Third=WaveAt(WaveSeconds*2.25);
+    TestTrue(TEXT("Three waves each restart from the outer ring"),Second.Index==1&&Third.Index==2
+        &&FMath::IsNearlyEqual(Second.Radius,WaveAt(WaveSeconds*.25).Radius,1e-3f)&&FMath::IsNearlyEqual(Third.Radius,Second.Radius,1e-3f));
+    TestTrue(TEXT("The alert is three waves of 0.8 s, 2.4 s in all"),FMath::IsNearlyEqual(AlertSeconds,2.4)
+        &&WaveAt(AlertSeconds-.01).bShown&&WaveAt(AlertSeconds-.01).Index==Waves-1&&!WaveAt(AlertSeconds).bShown);
+    TestTrue(TEXT("The centre dot blinks"),WaveAt(.1).bDot&&!WaveAt(.3).bDot&&WaveAt(.5).bDot);
+
+    FLDPublicMatchView Match;Match.Generation=7;
+    Match.Objectives.AddDefaulted(2);
+    for(int32 Slot=0;Slot<2;++Slot)
+    {
+        FLDObjectiveView& Flag=Match.Objectives[Slot];
+        Flag.Serial=1;Flag.Slot=uint8(Slot);Flag.Kind=ELDObjectiveKind::MiniFlag;Flag.Phase=ELDObjectivePhase::Announced;
+        Flag.CentreCm=FVector(100.*(Slot+1),200.,0.);
+    }
+    FQueue Queue;double Now=10.;
+    const auto Observe=[&](const FVector* BossAt=nullptr){Queue.Observe(Match.Generation,PublicEvents(Match,BossAt),Now);};
+    // Clears every alert started up to Now. A small margin past AlertSeconds: (Now+AlertSeconds)-Now is not exactly
+    // AlertSeconds in doubles for every Now (e.g. 14 + 2.4 - 14 < 2.4), so an exact boundary would keep the last alert.
+    const auto Drain=[&](){Queue.Expire(Now+AlertSeconds+.001);};
+    Observe();
+    TestTrue(TEXT("The first observation of a match only records, never replays"),Queue.Live().IsEmpty());
+    for(FLDObjectiveView& Flag:Match.Objectives){Flag.Phase=ELDObjectivePhase::Open;}
+    Now=11.;Observe();
+    TestTrue(TEXT("Both F1 flags opening ping their own points in gold"),Queue.Live().Num()==2
+        &&Queue.Live()[0].Cm==FVector(100.,200.,0.)&&Queue.Live()[1].Cm==FVector(200.,200.,0.)
+        &&Queue.Live()[0].Tint==ETint::Gold&&Queue.Live()[0].StartedAt==11.);
+    Now=11.5;Observe();
+    TestEqual(TEXT("An unchanged state pings only once"),Queue.Live().Num(),2);
+    Queue.Expire(11.+AlertSeconds-.01);
+    TestEqual(TEXT("An alert runs its whole time"),Queue.Live().Num(),2);
+    Queue.Expire(11.+AlertSeconds+.001);
+    TestTrue(TEXT("An alert leaves after AlertSeconds"),Queue.Live().IsEmpty());
+    for(FLDObjectiveView& Flag:Match.Objectives){Flag.Phase=ELDObjectivePhase::Won;}
+    Now=12.;Observe();
+    TestTrue(TEXT("A won flag does not ping"),Queue.Live().IsEmpty());
+    Match.Objectives.SetNum(1);
+    {
+        FLDObjectiveView& Cage=Match.Objectives[0];
+        Cage=FLDObjectiveView();Cage.Serial=2;Cage.Kind=ELDObjectiveKind::Arena;Cage.Phase=ELDObjectivePhase::Announced;Cage.CentreCm=FVector(500.,500.,0.);
+    }
+    Now=13.;Observe();
+    TestTrue(TEXT("The F2 cage announced pings red"),Queue.Live().Num()==1&&Queue.Live()[0].Tint==ETint::Red);
+    Drain();
+    {
+        FLDObjectiveView& Escort=Match.Objectives[0];
+        Escort=FLDObjectiveView();Escort.Serial=3;Escort.Kind=ELDObjectiveKind::Escort;Escort.Phase=ELDObjectivePhase::Open;
+        Escort.CentreCm=FVector(900.,100.,0.);Escort.BoxCm=FVector(400.,400.,0.);
+    }
+    Now=14.;Observe();
+    TestTrue(TEXT("F3 opening pings the dock in teal and the black box in gold"),Queue.Live().Num()==2
+        &&Queue.Live()[0].Tint==ETint::Teal&&Queue.Live()[0].Cm==FVector(900.,100.,0.)
+        &&Queue.Live()[1].Tint==ETint::Gold&&Queue.Live()[1].Cm==FVector(400.,400.,0.));
+    Drain();
+    Match.Objectives[0].BoxCm=FVector(450.,400.,0.);
+    Now=15.;Observe();
+    TestTrue(TEXT("The black box moving is no new event"),Queue.Live().IsEmpty());
+    Match.Airdrop.Serial=4;Match.Airdrop.Phase=ELDAirdropPhase::Announced;Match.Airdrop.PositionCm=FVector(300.,300.,0.);
+    Now=16.;Observe();
+    TestTrue(TEXT("An announced airdrop pings orange"),Queue.Live().Num()==1&&Queue.Live()[0].Tint==ETint::Orange);
+    Match.Airdrop.Phase=ELDAirdropPhase::Landed;
+    Now=17.;Observe();
+    TestEqual(TEXT("Its landing pings again"),Queue.Live().Num(),2);
+    Drain();
+    Match.Airdrop.Phase=ELDAirdropPhase::Claimed;
+    Now=18.;Observe();
+    TestTrue(TEXT("A claimed drop does not ping"),Queue.Live().IsEmpty());
+    {
+        FLDLockerView& Ordinary=Match.Lockers.AddDefaulted_GetRef();Ordinary.AnchorId=TEXT("locker_a");
+    }
+    Now=19.;Observe();
+    TestTrue(TEXT("An ordinary locker does not ping"),Queue.Live().IsEmpty());
+    {
+        FLDLockerView& Cold=Match.Lockers.AddDefaulted_GetRef();Cold.AnchorId=TEXT("locker_cold");Cold.bCold=true;Cold.PositionCm=FVector(700.,0.,0.);
+    }
+    Now=20.;Observe();
+    TestTrue(TEXT("The cold-zone locker coming out pings teal"),Queue.Live().Num()==1&&Queue.Live()[0].Tint==ETint::Teal&&Queue.Live()[0].Cm==FVector(700.,0.,0.));
+    Drain();
+    const FVector BossAt(50.,60.,0.);
+    {
+        FQueue Fogged;
+        Match.Boss.Phase=ELDBossPhase::Pending;
+        Fogged.Observe(Match.Generation,PublicEvents(Match,nullptr),Now);
+        Match.Boss.Phase=ELDBossPhase::Alive;
+        Fogged.Observe(Match.Generation,PublicEvents(Match,nullptr),Now);
+        TestTrue(TEXT("Without a public point the Boss never pings"),Fogged.Live().IsEmpty());
+        Match.Boss.Phase=ELDBossPhase::Pending;
+    }
+    Now=21.;Observe(&BossAt);
+    Match.Boss.Phase=ELDBossPhase::Alive;
+    Now=22.;Observe(&BossAt);
+    TestTrue(TEXT("The Boss appearing pings red on its first public patrol point"),Queue.Live().Num()==1
+        &&Queue.Live()[0].Tint==ETint::Red&&Queue.Live()[0].Cm==BossAt);
+    Drain();
+    Match.Leader.Leader=FGuid::NewGuid();Match.Leader.CircleCentreCm=FVector(800.,800.,0.);
+    Now=23.;Observe(&BossAt);
+    TestTrue(TEXT("A newly named hot-search contender pings red at the public circle"),Queue.Live().Num()==1&&Queue.Live()[0].Cm==FVector(800.,800.,0.));
+    Drain();
+    Match.Leader.CircleCentreCm=FVector(820.,800.,0.);
+    Now=24.;Observe(&BossAt);
+    TestTrue(TEXT("The same leader's refresh does not ping"),Queue.Live().IsEmpty());
+    Match.Leader.RunnerUp=FGuid::NewGuid();Match.Leader.RunnerUpCentreCm=FVector(10.,800.,0.);
+    Now=25.;Observe(&BossAt);
+    TestTrue(TEXT("A newly named runner-up pings"),Queue.Live().Num()==1&&Queue.Live()[0].Cm==FVector(10.,800.,0.));
+    Drain();
+    {
+        FLDEmblemView& Emblem=Match.Emblems.AddDefaulted_GetRef();Emblem.Serial=9;Emblem.PositionCm=FVector(600.,600.,0.);
+    }
+    Now=26.;Observe(&BossAt);
+    TestTrue(TEXT("A minted emblem pings gold"),Queue.Live().Num()==1&&Queue.Live()[0].Tint==ETint::Gold);
+    Drain();
+    Match.Emblems[0].Carrier=FGuid::NewGuid();
+    Now=27.;Observe(&BossAt);
+    TestTrue(TEXT("Picking the emblem up does not ping"),Queue.Live().IsEmpty());
+    Match.Emblems[0].Carrier.Invalidate();Match.Emblems[0].PositionCm=FVector(610.,600.,0.);
+    Now=28.;Observe(&BossAt);
+    TestTrue(TEXT("A dropped emblem pings where it fell"),Queue.Live().Num()==1&&Queue.Live()[0].Cm==FVector(610.,600.,0.));
+    Drain();
+    // 终局狂潮: the final's second hotspot joining rings the public turf centre once.
+    Match.Showdown.bStarted=true;Match.TurfCentreCm=FVector(-300.,40.,0.);
+    Match.Daily.Active=ELDDailyModifier::Ice;Match.Daily.SecondaryActive=ELDDailyModifier::Pinball;
+    Now=28.5;Observe(&BossAt);
+    TestTrue(TEXT("The second final hotspot joining pings red at the turf centre"),Queue.Live().Num()==1
+        &&Queue.Live()[0].Tint==ETint::Red&&Queue.Live()[0].Cm==FVector(-300.,40.,0.));
+    Drain();
+    Now=28.7;Observe(&BossAt);
+    TestTrue(TEXT("It pings only once"),Queue.Live().IsEmpty());
+    Match.Objectives.SetNum(MaxPings+2);
+    for(int32 Slot=0;Slot<Match.Objectives.Num();++Slot)
+    {
+        FLDObjectiveView& Flag=Match.Objectives[Slot];
+        Flag=FLDObjectiveView();Flag.Serial=5;Flag.Slot=uint8(Slot);Flag.Kind=ELDObjectiveKind::MiniFlag;Flag.Phase=ELDObjectivePhase::Open;
+        Flag.CentreCm=FVector(double(Slot),0.,0.);
+    }
+    Now=29.;Observe(&BossAt);
+    TestTrue(TEXT("Beyond MaxPings the oldest alerts leave first"),Queue.Live().Num()==MaxPings
+        &&Queue.Live()[0].Cm==FVector(2.,0.,0.)&&Queue.Live().Last().Cm==FVector(double(MaxPings+1),0.,0.));
+    Drain();
+    Match.Generation=8;Match.Emblems[0].Serial=10;
+    Now=30.;Observe(&BossAt);
+    TestTrue(TEXT("A new match starts empty and only records"),Queue.Live().IsEmpty());
     return true;
 }
 #endif

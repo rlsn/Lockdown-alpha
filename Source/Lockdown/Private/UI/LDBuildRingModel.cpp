@@ -8,32 +8,14 @@
 
 namespace
 {
-// The projected attribute a per-point bonus adds to.
-uint8 RingBonusAttribute(ELDDemoBonusStat Bonus)
-{
-    using A=ELDProjectedAttribute;
-    switch(Bonus)
-    {
-    case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return uint8(A::AD);
-    case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return uint8(A::AP);
-    case ELDDemoBonusStat::MaxHPFlat: return uint8(A::MaxHP);
-    case ELDDemoBonusStat::ResistFlat: return uint8(A::Resist);
-    case ELDDemoBonusStat::CooldownHasteFlat: return uint8(A::CooldownHaste);
-    case ELDDemoBonusStat::AttackRangeCmFlat: return uint8(A::AttackRange);
-    case ELDDemoBonusStat::AttackSpeedBonusRatio: return uint8(A::AttackSpeed);
-    case ELDDemoBonusStat::MoveSpeedBonusRatio: return uint8(A::MoveSpeed);
-    case ELDDemoBonusStat::CritChanceBonusRatio: return uint8(A::CritChance);
-    case ELDDemoBonusStat::HPRegenFlat: return uint8(A::HPRegen);
-    case ELDDemoBonusStat::MomentumRegenFlat: return uint8(A::MomentumRegen);
-    }
-    return uint8(A::Count);
-}
 // Where a plain click installs a card (LDProgression::DefaultCardTarget): the host index; INDEX_NONE when no place takes it
 // now. Click routing only, never drawn.
-int32 RingTarget(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& Build,const FLDProgressionView& Progression,FName Definition)
+int32 RingTarget(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& Build,const FLDProgressionView& Progression,FName Definition,
+    bool* SuggestedFits=nullptr)
 {
     FLDCardTarget Target;
     if(!LDProgression::DefaultCardTarget(Content,Build,Definition,Target)){return INDEX_NONE;}
+    if(SuggestedFits){*SuggestedFits=LDProgression::CheckInstall(Content,Build,Definition,Target).Fit==LDProgression::EInstallFit::Fits;}
     if(Target.Kind==ELDCardTargetKind::Body){return int32(LDHUD::EStorageColumn::Body);}
     if(Target.Kind!=ELDCardTargetKind::Skill){return INDEX_NONE;}
     for(const FLDActiveSlotView& Active:Progression.Actives)
@@ -41,6 +23,28 @@ int32 RingTarget(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& 
         if(Active.DefinitionId==Target.Active&&Active.Slot<3){return int32(Active.Slot)+1;}
     }
     return INDEX_NONE;
+}
+// P4-C Build Pin C1: the host the local pin gives Definition (its pinned Q/W/E row or the body) when that place takes it now
+// (CheckInstall with the default place's element), else INDEX_NONE. A dash pin keeps the default place.
+int32 RingPinned(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& Build,const FLDProgressionView& Progression,FName Definition,
+    const FLDBuildPin* Pin)
+{
+    const FLDBuildPinCard* Pinned=Pin?Pin->Find(Definition):nullptr;
+    if(!Pinned){return INDEX_NONE;}
+    FLDCardTarget Target;
+    if(Pinned->Slot==LDBuildPin::BodySlot){Target.Kind=ELDCardTargetKind::Body;}
+    else if(Pinned->Slot<LDBuildPin::DashSlot)
+    {
+        const uint8 PinnedSlot=Pinned->Slot;
+        const FLDActiveSlotView* Active=Progression.Actives.FindByPredicate([PinnedSlot](const FLDActiveSlotView& Each){return Each.Slot==PinnedSlot;});
+        if(!Active||Active->DefinitionId.IsNone()){return INDEX_NONE;}
+        Target.Kind=ELDCardTargetKind::Skill;Target.Active=Active->DefinitionId;
+    }
+    else{return INDEX_NONE;}
+    FLDCardTarget Default;
+    if(LDProgression::DefaultCardTarget(Content,Build,Definition,Default)){Target.Element=Default.Element;}
+    return LDProgression::CheckInstall(Content,Build,Definition,Target).Fit==LDProgression::EInstallFit::Fits
+        ?LDBuildPin::HostOfSlot(Pinned->Slot):INDEX_NONE;
 }
 LDBuildRing::FCard RingCard(const FLDDemoContentDefinitions* Content,const LDHUD::FCardStats& Stats,FName Key,const TArray<FName>& Keys,int32 Copies)
 {
@@ -86,7 +90,7 @@ TArray<FIntPoint> LDBuildRing::StatAttributes(const FLDDemoContentDefinitions* C
     {
         for(const FLDDemoStatBonus& Bonus:Stats[Index]->PerPoint)
         {
-            const uint8 Attribute=RingBonusAttribute(Bonus.Stat);
+            const uint8 Attribute=uint8(LDAttributeProjection::BonusAttribute(Bonus.Stat));
             if(Attribute<uint8(ELDProjectedAttribute::Count)&&!Out.ContainsByPredicate([Attribute](const FIntPoint& Row){return Row.Y==Attribute;}))
             {Out.Add(FIntPoint(Index,Attribute));}
         }
@@ -173,7 +177,9 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
     View.Rerolls=Progression->CardRerolls;
     View.SkipPoints=Content->Parameters.Cards.SkipPoints;
 
-    // The rows, each with its installed cards in serial order.
+    // The rows, each with its installed cards in serial order; each crafted skill's build cards are collected once.
+    TArray<LDHUD::FInstalledBuild> HostBuilds;
+    HostBuilds.SetNum(LDHUD::StorageColumnCount);
     for(int32 Index=0;Index<LDHUD::StorageColumnCount;++Index)
     {
         FHost& Host=View.Hosts.AddDefaulted_GetRef();
@@ -196,8 +202,9 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         if(const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Host.Active))
         {
             // A crafted skill: its name, its delivery's icon and the numbers it casts with now.
-            const TArray<FName> Held=LDHUD::InstalledBuildCards(*Progression,Host.Active,Content);
-            const TArray<ELDDemoElement> HeldElements=LDHUD::InstalledBuildElements(*Progression,Host.Active,Content);
+            const LDHUD::FInstalledBuild& Installed=HostBuilds[Index]=LDHUD::InstalledBuild(*Progression,Host.Active,Content);
+            const TArray<FName>& Held=Installed.Cards;
+            const TArray<ELDDemoElement>& HeldElements=Installed.Elements;
             Host.Name=LDHUD::CraftedName(*Content,*Crafted,Held,HeldElements);
             Host.Mode=Crafted->Target.Mode;
             const LDHUD::FComposedIcon Composed=LDHUD::ComposedIcon(Content,Progression,Host.Active);
@@ -205,29 +212,78 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             Host.bNonAttack=LDHUD::IsNonAttack(*Progression,Host.Active);
             const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Lasting,Held,Host.bNonAttack,HeldElements);
             Host.Behavior=LDHUD::CraftBehavior(*Content,*Crafted,Lasting,Held,Host.bNonAttack,HeldElements);
-            if(const FLDDemoRecipeDefinition* Matched=LDSkillCraft::MatchRecipe(Content->Recipes,Host.Mode,Held,HeldElements)){Host.Recipe=Matched->Id;}
-            if(const LDHUD::FRecipeHint Hint=LDHUD::RecipeOneAway(*Content,Host.Mode,Held,HeldElements);Hint.IsValid())
-            {
-                FString Card=LDHUD::ContentName(Content,Hint.Card.ToString());
-                if(Hint.Element!=ELDDemoElement::None){Card+=TEXT("（")+LDHUD::ElementName(Hint.Element)+TEXT("）");}
-                // What the recipe adds, its one sentence without the full stop.
-                FString Adds;
-                LDHUD::ContentText(Content,Hint.Recipe.ToString(),true,Adds);
-                Adds.RemoveFromEnd(TEXT("。"));
-                Host.RecipeHint=FString::Printf(TEXT("再 1 张 %s → 「%s」%s"),*Card,*LDHUD::ContentName(Content,Hint.Recipe.ToString()),
-                    *(Adds.IsEmpty()?FString():TEXT("：")+Adds));
-            }
             Host.CostP2=Craft.Numbers.MomentumCostP2;Host.bHealthCost=Craft.Numbers.bHealthCost;Host.CooldownMs=Craft.Numbers.CooldownMs;Host.WindupMs=Craft.Numbers.WindupMs;
-            TArray<const FLDDemoCardDefinition*> Cards;
-            for(const FName Card:Held){if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card)){Cards.Add(Definition);}}
+            // The component copies of the recipes the cards complete pay no craft_cost momentum (LDSkillCraft::CardWaivers).
+            TArray<bool> Waived;
+            LDSkillCraft::CardWaivers(Content->Recipes,Host.Mode,Installed.Definitions,HeldElements,Waived);
             int64 CostP2=0;
-            Host.bCastable=LDSkillCraft::Castable(Crafted->Values,Cards,Content->Parameters.Momentum.MaxP2,CostP2,
-                Host.bNonAttack?Content->Parameters.NonAttack.CostBp:10000);
+            Host.bCastable=LDSkillCraft::Castable(Crafted->Values,Installed.Definitions,Content->Parameters.Momentum.MaxP2,CostP2,
+                Host.bNonAttack?Content->Parameters.NonAttack.CostBp:10000,nullptr,Waived);
         }
         if(!Column){continue;}
-        for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add(RingCard(Content,Lasting,Entry.Card,Entry.Keys,Entry.Copies));}
+        for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add_GetRef(RingCard(Content,Lasting,Entry.Card,Entry.Keys,Entry.Copies)).Element=Entry.Note;}
         // A skill row lists its element cards first; the page draws a rule before the other build cards.
         Host.Cards.StableSort([](const FCard& A,const FCard& B){return A.Group==ECardGroup::Element&&B.Group!=ECardGroup::Element;});
+        // The recipes these faces complete, and which copies they free of their craft cost.
+        TArray<LDRecipeView::FFace> Faces;
+        for(const FCard& Card:Host.Cards){Faces.Add({Card.Definition,Card.Element});}
+        if(Host.Column==LDHUD::EStorageColumn::Body){Host.Recipes=LDRecipeView::OnBody(*Content,*Progression,Faces);}
+        else if(LDHUD::CraftedAbility(Content,Host.Active))
+        {
+            const LDHUD::FInstalledBuild& Installed=HostBuilds[Index];
+            Host.Recipes=LDRecipeView::OnSkill(*Content,Host.Mode,Installed.Cards,Installed.Elements,Faces);
+            const TArray<int32> Waived=LDRecipeView::Waived(*Content,Host.Mode,Installed.Cards,Installed.Elements,Faces);
+            for(int32 Face=0;Face<Waived.Num();++Face){Host.Cards[Face].Waived=Waived[Face];}
+        }
+    }
+    // The recipes a card would complete on the rows that could take it (a full build still says so: a replace makes the room).
+    // Own: the row it leaves; Chosen: the element its copy already holds.
+    const auto JoinsOf=[&](FName Id,int32 Own,ELDDemoElement Chosen)
+    {
+        TArray<LDRecipeView::FJoin> Out;
+        const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Id);
+        if(In.bSkipBatchPreview||!Definition){return Out;}
+        const auto FacesOf=[&View](int32 Index)
+        {
+            TArray<LDRecipeView::FFace> Faces;
+            for(const FCard& Card:View.Hosts[Index].Cards){Faces.Add({Card.Definition,Card.Element});}
+            return Faces;
+        };
+        if(Definition->Form==ELDCardForm::Body)
+        {
+            if(Own!=0){Out=LDRecipeView::JoinBody(*Content,*Progression,FacesOf(0),Id);}
+            for(LDRecipeView::FJoin& Each:Out){Each.Host=0;}
+            return Out;
+        }
+        if(Definition->Form!=ELDCardForm::Build){return Out;}
+        TArray<ELDDemoElement> Choices(Definition->ChooseElements);
+        if(Chosen!=ELDDemoElement::None){Choices.Reset();Choices.Add(Chosen);}
+        for(int32 Index=1;Index<=3;++Index)
+        {
+            const FHost& Host=View.Hosts[Index];
+            if(Index==Own||Host.bLocked||!LDHUD::CraftedAbility(Content,Host.Active)){continue;}
+            TArray<LDRecipeView::FJoin> Found=LDRecipeView::JoinSkill(*Content,Host.Mode,HostBuilds[Index].Cards,HostBuilds[Index].Elements,
+                FacesOf(Index),Id,Choices);
+            for(LDRecipeView::FJoin& Each:Found)
+            {
+                FLDCardTarget Target;
+                Target.Kind=ELDCardTargetKind::Skill;Target.Active=Host.Active;
+                Target.Element=Choices.IsEmpty()||Choices.Contains(Each.Element)?Each.Element:Choices[0];
+                const LDProgression::EInstallFit Fit=LDProgression::CheckInstall(*Content,Build,Id,Target).Fit;
+                if(Fit!=LDProgression::EInstallFit::Fits&&Fit!=LDProgression::EInstallFit::Full){continue;}
+                Each.Host=Index;Out.Add(MoveTemp(Each));
+            }
+        }
+        return Out;
+    };
+    for(int32 Index=0;Index<View.Hosts.Num();++Index)
+    {
+        for(FCard& Card:View.Hosts[Index].Cards)
+        {
+            const FLDCardInstanceView* Copy=Progression->Cards.FindByPredicate([&Card](const FLDCardInstanceView& Each)
+                {return Each.DefinitionId==Card.Definition&&Each.Target.Element!=ELDDemoElement::None&&LDHUD::ElementName(Each.Target.Element)==Card.Element;});
+            Card.Joins=JoinsOf(Card.Definition,Index,Copy?Copy->Target.Element:ELDDemoElement::None);
+        }
     }
     // The library: every stored definition once, by group, the storage's order within each.
     for(const LDHUD::FStoredView& Stored:Storage.Stored)
@@ -235,6 +291,8 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         FCard Card=RingCard(Content,Lasting,Stored.Card,Stored.Keys,Stored.Copies);
         Card.bFresh=Stored.bFresh;
         Card.TargetHost=RingTarget(*Content,Build,*Progression,Card.Definition);
+        if(const int32 Pinned=RingPinned(*Content,Build,*Progression,Card.Definition,In.Pin);Pinned!=INDEX_NONE){Card.TargetHost=Pinned;Card.bPinned=true;}
+        Card.Joins=JoinsOf(Card.Definition,INDEX_NONE,ELDDemoElement::None);
         View.Hand.Add(MoveTemp(Card));
     }
     View.Hand.StableSort([](const FCard& A,const FCard& B){return A.Group<B.Group;});
@@ -270,6 +328,83 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             else if(Attribute==uint8(ELDProjectedAttribute::AttackSpeed)){Derived.Value+=TEXT("/分");}
         }
     }
+    // How an offered build card meets the skills it could join (its own preview of each).
+    const auto BuildRadar=[](const LDHUD::FCraftPreview& Preview,const FString& Foot)
+    {
+        FRadar Out;
+        const LDHUD::FCraftSlotPreview* Away=nullptr;
+        FString Places;
+        for(const LDHUD::FCraftSlotPreview& Each:Preview.Slots)
+        {
+            if(Each.Fit!=LDHUD::ECraftFit::Fits){continue;}
+            const FString Place=TEXT("[")+Each.Key+TEXT("]");
+            if(!Each.RecipeName.IsEmpty())
+            {
+                const FString Picks=Each.RecipeElement!=ELDDemoElement::None?TEXT("选")+LDHUD::ElementName(Each.RecipeElement):FString();
+                const FString Name=TEXT("【")+Each.RecipeName+TEXT("】");
+                Out.Kind=ERadar::Completes;
+                Out.Lines={TEXT("★ 装")+Place+Picks+TEXT("配成")+Name,TEXT("★ ")+Place+Picks+TEXT("配成")+Name,TEXT("★ ")+Place+Picks+Name};
+                return Out;
+            }
+            if(!Away&&!Each.NextRecipe.IsEmpty()){Away=&Each;}
+            Places+=Place;
+        }
+        if(Away)
+        {
+            const FString Place=TEXT("[")+Away->Key+TEXT("]");
+            Out.Kind=ERadar::OneAway;
+            Out.Lines={TEXT("◆ 装")+Place+TEXT("再配「")+Away->NextCard+TEXT("」→【")+Away->NextRecipe+TEXT("】"),
+                TEXT("◆ ")+Place+TEXT("差")+Away->NextCard+TEXT(" → ")+Away->NextRecipe,TEXT("◆ 差")+Away->NextCard+TEXT(" → ")+Away->NextRecipe,
+                TEXT("◆ 差")+Away->NextCard};
+            return Out;
+        }
+        if(Places.IsEmpty()){return Out;}
+        // That it fits shows on the board (the lit slots); only the card's own foot is worth words.
+        Out.Kind=ERadar::Fits;
+        if(!Foot.IsEmpty()){Out.Lines={Foot};}
+        return Out;
+    };
+    // The same for a body card: the body recipe it completes or leaves a card short of, else its own foot.
+    const auto BodyRadar=[Content,Progression](FName Id,const FString& Foot)
+    {
+        FRadar Out;
+        TArray<FName> Held;TArray<ELDDemoElement> Elements;
+        for(const FLDCardInstanceView& Each:Progression->Cards)
+        {
+            if(Each.Target.Kind==ELDCardTargetKind::Body){Held.Add(Each.DefinitionId);Elements.Add(Each.Target.Element);}
+        }
+        TArray<const FLDDemoRecipeDefinition*> Was,Then;
+        LDSkillCraft::MatchBodyRecipes(Content->Recipes,Held,Elements,Was);
+        TArray<FName> With=Held;With.Add(Id);
+        Elements.Add(ELDDemoElement::None);
+        LDSkillCraft::MatchBodyRecipes(Content->Recipes,With,Elements,Then);
+        if(const auto* Now=Then.FindByPredicate([&Was](const FLDDemoRecipeDefinition* Each){return !Was.Contains(Each);}))
+        {
+            const FString Name=TEXT("【")+LDHUD::ContentName(Content,(*Now)->Id)+TEXT("】");
+            Out.Kind=ERadar::Completes;
+            Out.Lines={TEXT("★ 装本体配成")+Name,TEXT("★ 配成")+Name,TEXT("★ ")+Name};
+            return Out;
+        }
+        for(const FLDDemoRecipeDefinition& Recipe:Content->Recipes)
+        {
+            if(!Recipe.bBody||!Recipe.Cards.ContainsByPredicate([Id](const FLDDemoRecipeCard& Row){return Row.Card==Id;})
+                ||LDSkillCraft::BodyRecipeMissing(Recipe,With,Elements)!=1){continue;}
+            const FLDDemoRecipeCard* Short=Recipe.Cards.FindByPredicate([&With](const FLDDemoRecipeCard& Row)
+            {
+                int32 Count=0;
+                for(const FName Each:With){Count+=Each==Row.Card?1:0;}
+                return Count<Row.Copies;
+            });
+            if(!Short){continue;}
+            const FString Missing=LDHUD::ContentName(Content,Short->Card.ToString()),Name=LDHUD::ContentName(Content,Recipe.Id);
+            Out.Kind=ERadar::OneAway;
+            Out.Lines={TEXT("◆ 再配「")+Missing+TEXT("」→【")+Name+TEXT("】"),TEXT("◆ 差")+Missing+TEXT(" → ")+Name,TEXT("◆ 差")+Missing};
+            return Out;
+        }
+        if(!Foot.IsEmpty()){Out.Kind=ERadar::Fits;Out.Lines={Foot};}
+        return Out;
+    };
+    const auto Refuse=[](const FString& Reason){FRadar Out;Out.Kind=ERadar::Refused;Out.Lines={TEXT("× ")+Reason};return Out;};
     // The banked batches: the head, then the banked ones in queue order.
     const auto AddBatch=[&](const FLDCardOfferView& Offer)
     {
@@ -280,23 +415,35 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         {
             const LDHUD::FCardFaceView Face=LDHUD::CardFace(Id,Content,Lasting);
             FOption& Option=Batch.Options.AddDefaulted_GetRef();
-            Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Form=Face.Form;
-            Option.TargetHost=RingTarget(*Content,Build,*Progression,Id);
+            Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Foot=Face.Foot;Option.Form=Face.Form;
+            Option.Tags=LDHUD::CardQuickTags(Content,Id);
+            Option.Joins=JoinsOf(Id,INDEX_NONE,ELDDemoElement::None);
+            Option.TargetHost=RingTarget(*Content,Build,*Progression,Id,&Option.bSuggestedFits);
+            if(const int32 Pinned=RingPinned(*Content,Build,*Progression,Id,In.Pin);Pinned!=INDEX_NONE)
+            {Option.TargetHost=Pinned;Option.bSuggestedFits=true;Option.bPinned=true;}
             // A full build installs nothing new: a click keeps the card in the bag (ULDChoicesPanel::PickCard), so the option
             // says so instead of naming a place.
-            Option.bToBag=Option.TargetHost!=INDEX_NONE&&View.Capacity>0&&View.Installed>=View.Capacity;
+            Option.bToBag=View.Installed>=View.Capacity;
             if(Face.Form!=ELDCardForm::Build)
             {
-                Option.bFits=Option.TargetHost!=INDEX_NONE&&!Option.bToBag;
+                Option.bFits=Option.bSuggestedFits&&!Option.bToBag;
                 if(Option.bToBag){Option.Miss=LDTerms::WorkshopFullHint(View.Capacity);}
+                Option.Radar=Option.bToBag?Refuse(Option.Miss):BodyRadar(Id,Face.Foot);
                 continue;
             }
             Option.Needs=LDHUD::CardNeeds(Content,Id);
+            if(In.bSkipBatchPreview){Option.bFits=Option.bSuggestedFits&&!Option.bToBag;continue;}
+            ++View.BatchPreviews;
             const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,*Progression,Content,Lasting,In.Keys);
             // Whether any row takes it; with none, the first open row's reason.
-            if(Preview.Slots.ContainsByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit==LDHUD::ECraftFit::Fits;})){Option.bFits=true;continue;}
+            if(Preview.Slots.ContainsByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit==LDHUD::ECraftFit::Fits;}))
+            {
+                Option.bFits=true;
+                Option.Radar=BuildRadar(Preview,Face.Foot);
+                continue;
+            }
             const LDHUD::FCraftSlotPreview* Refused=Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit!=LDHUD::ECraftFit::Empty;});
-            if(Refused){Option.Miss=Refused->Reason.IsEmpty()?LDHUD::CraftFitText(Refused->Fit):Refused->Reason;}
+            if(Refused){Option.Miss=Refused->Reason.IsEmpty()?LDHUD::CraftFitText(Refused->Fit):Refused->Reason;Option.Radar=Refuse(Option.Miss);}
         }
     };
     if(Progression->bHasCardOffer){AddBatch(Progression->CardOffer);}
@@ -319,6 +466,13 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             Item.IconId=Face.bKnown?Face.IconId:LDHUD::ContentIconId(Content,Row.DefinitionId.ToString());
             Item.Note=Face.SentencePlain;
             Item.bAffordable=Item.bSold||In.Unspent>=Item.Price;
+            if(!Face.bKnown){continue;}
+            Item.Tags=LDHUD::CardQuickTags(Content,Row.DefinitionId);
+            if(!Item.bSold){Item.Joins=JoinsOf(Row.DefinitionId,INDEX_NONE,ELDDemoElement::None);}
+            // The shelf shows only on the open page; a sold or full place has nothing to advise.
+            if(In.bSkipBatchPreview||Item.bSold||View.Installed>=View.Capacity){continue;}
+            if(Face.Form!=ELDCardForm::Build){Item.Radar=BodyRadar(Row.DefinitionId,Face.Foot);continue;}
+            Item.Radar=BuildRadar(LDHUD::CraftPreview(Row.DefinitionId,*Progression,Content,Lasting,In.Keys),Face.Foot);
         }
         FShopItem& Point=View.Shop.AddDefaulted_GetRef();
         Point.Slot=FLDBuildCommand::ShopSkillPointSlot;Point.Name=TEXT("构筑牌三选一");Point.Price=Shop.SkillPointPrice;
@@ -326,6 +480,17 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         Point.Note=FString::Printf(TEXT("限购 %d"),FMath::Max(0,Shop.SkillPointsMax-Shop.SkillPointsBought));
         Point.bFinal=true;
         Point.bAffordable=Point.bSold||In.Unspent>=Point.Price;
+    }
+    {
+        TArray<TArray<FName>> FormedOn;
+        for(const FHost& Host:View.Hosts)
+        {
+            TArray<FName>& Ids=FormedOn.AddDefaulted_GetRef();
+            for(const LDRecipeView::FFormed& Formed:Host.Recipes){Ids.Add(Formed.Id);}
+        }
+        TSet<FName> OnSale;
+        for(const FShopItem& Item:View.Shop){if(!Item.bSold&&!Item.Id.IsNone()){OnSale.Add(Item.Id);}}
+        View.Recipes=LDRecipeView::Book(*Content,*Progression,FormedOn,OnSale);
     }
     return View;
 }

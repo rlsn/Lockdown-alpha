@@ -33,7 +33,8 @@ bool FLDMapTraversalAuditTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("All 200 deterministic standable pairs have complete native paths"),int32(Report->GetNumberField(TEXT("path_pairs_passed"))),200);
     TestTrue(TEXT("Path samples use physically standable native capsule feet"),Report->GetNumberField(TEXT("standable_nav_samples"))>=2);
     for(const TCHAR* Field:{TEXT("blocked_narrow_passages"),TEXT("curb_candidates"),
-        TEXT("airwall_violations"),TEXT("hidden_collision"),TEXT("unreadable_visual_meshes"),TEXT("pocket_path_errors"),TEXT("coastal_sight_failures")})
+        TEXT("airwall_violations"),TEXT("hidden_collision"),TEXT("unreadable_visual_meshes"),TEXT("pocket_path_errors"),TEXT("coastal_sight_failures"),
+        TEXT("ramp_sight_asymmetries")})
     {TestEqual(FString(TEXT("No native map violations: "))+Field,Report->GetArrayField(Field).Num(),0);}
     AddInfo(FString::Printf(TEXT("Layout diagnostics: %d narrow passages and %d single-exit regions. See MapTraversalAudit/Native.json."),
         Report->GetArrayField(TEXT("narrow_passages")).Num(), Report->GetArrayField(TEXT("single_exit_pockets")).Num()));
@@ -50,6 +51,32 @@ bool FLDMapTraversalAuditTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Every final turf and gate is checked for separate routes"),Report->GetBoolField(TEXT("final_routes_passed")));
     TestTrue(TEXT("Below-zero playable coastal cells were actually sampled"),Report->GetNumberField(TEXT("negative_coastal_cells"))>0);
     TestTrue(TEXT("Open continuous coastal paths have bidirectional native sight"),Report->GetNumberField(TEXT("coastal_visible_pairs"))>0);
+    // P1-D: high-low walkable connections (ramps, piers, shore slopes) found from the terrain layering were sampled densely,
+    // the coastal ones included, and every open pair sees the same both ways (ramp_sight_asymmetries above).
+    AddInfo(FString::Printf(TEXT("Ramp sight: %d connections (%d coastal), %d open pairs (%d coastal), %d blocked both ways."),
+        int32(Report->GetNumberField(TEXT("ramp_sight_zones"))),int32(Report->GetNumberField(TEXT("ramp_sight_coastal_zones"))),
+        int32(Report->GetNumberField(TEXT("ramp_sight_pairs"))),int32(Report->GetNumberField(TEXT("ramp_sight_coastal_pairs"))),
+        int32(Report->GetNumberField(TEXT("ramp_sight_blocked_pairs")))));
+    int32 Listed=0;
+    for(const auto& Value:Report->GetArrayField(TEXT("ramp_sight_asymmetries")))
+    {
+        if(++Listed>12){break;}
+        const auto Row=Value->AsObject();const auto& From=Row->GetArrayField(TEXT("from"));const auto& To=Row->GetArrayField(TEXT("to"));
+        AddInfo(FString::Printf(TEXT("One-way ramp sight (%g, %g, %g) -> (%g, %g, %g): forward %d, backward %d; at one common range %d / %d; walkable connection %s. See MapTraversalAudit/Native.json."),
+            From[0]->AsNumber(),From[1]->AsNumber(),From[2]->AsNumber(),To[0]->AsNumber(),To[1]->AsNumber(),To[2]->AsNumber(),
+            int32(Row->GetNumberField(TEXT("forward"))),int32(Row->GetNumberField(TEXT("backward"))),
+            int32(Row->GetNumberField(TEXT("forward_common_range"))),int32(Row->GetNumberField(TEXT("backward_common_range"))),
+            Row->GetBoolField(TEXT("walkable_connection"))?TEXT("yes"):TEXT("no")));
+        if(Row->HasField(TEXT("walkable_break")))
+        {
+            const auto& At=Row->GetArrayField(TEXT("walkable_break"));
+            AddInfo(FString::Printf(TEXT("  walkable profile stopped at (%g, %g, %g) from height %g (%s)."),
+                At[0]->AsNumber(),At[1]->AsNumber(),At[2]->AsNumber(),Row->GetNumberField(TEXT("walkable_break_previous_z")),
+                Row->GetBoolField(TEXT("walkable_break_supported"))?TEXT("a step too tall"):TEXT("no support within a step")));
+        }
+    }
+    TestTrue(TEXT("High-low walkable connections were sampled for two-way sight"),Report->GetNumberField(TEXT("ramp_sight_pairs"))>0);
+    TestTrue(TEXT("Coastal high-low connections were sampled for two-way sight"),Report->GetNumberField(TEXT("ramp_sight_coastal_pairs"))>0);
     const FString Placement=ULDSceneAuthoringLibrary::GameplayPlacementAudit(World,true);
     FFileHelper::SaveStringToFile(Placement,*FPaths::Combine(Folder,TEXT("Placements.json")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
     TSharedPtr<FJsonObject> Homes;

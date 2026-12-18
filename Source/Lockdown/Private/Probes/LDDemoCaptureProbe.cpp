@@ -1,7 +1,9 @@
 #include "Probes/LDDemoCaptureProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeSession.h"
 #include "Character/LDCharacter.h"
 #include "Framework/LDDemoEntry.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -79,11 +81,7 @@ public:
     }
 
     bool Save(const TSharedRef<FJsonObject>& Object, const FString& File) const
-    {
-        FString Text;
-        return FJsonSerializer::Serialize(Object, TJsonWriterFactory<>::Create(&Text))
-            && FFileHelper::SaveStringToFile(Text, *FPaths::Combine(Output, File));
-    }
+    { return LDProbeReport::Publish(Object, FPaths::Combine(Output, File)); }
 
     bool Mark(const TCHAR* Suffix)
     {
@@ -105,11 +103,7 @@ public:
 
     bool Check(bool bValue, const TCHAR* Id, const TCHAR* Description)
     {
-        auto Row = MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("id"), Id);
-        Row->SetStringField(TEXT("name"), Description);
-        Row->SetBoolField(TEXT("passed"), bValue);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
+        LDProbeReport::AddCheck(Checks, Description, bValue, Id);
         if (!bValue) { bPassed = false; if (Error.IsEmpty()) { Error = FString(Id) + TEXT(": ") + Description; } }
         return bValue;
     }
@@ -229,29 +223,16 @@ public:
         if (ShotHandle.IsValid())
         { UGameViewportClient::OnScreenshotCaptured().Remove(ShotHandle); ShotHandle.Reset(); }
         auto Report = MakeShared<FJsonObject>();
-        Report->SetBoolField(TEXT("passed"), bPassed);
-        Report->SetStringField(TEXT("role"), Role);
-        Report->SetStringField(TEXT("detail"), Error);
         Report->SetStringField(TEXT("scope"), HumanCount == 6
             ? TEXT("Normal three-field timeline, six real owning connections, independent FIN selection and build lock, frontend reconnect after selection, registered six-entry final arena, objective termination, growth freeze, Lobby return and fresh second start. Not graphical quality or exhaustive respawn/cutoff choreography.")
             : TEXT("Normal three-field timeline, three owning connections plus three production AI, independent FIN selection and build lock, registered six-entry final arena, objective termination, growth freeze, Lobby return and fresh second start. Not graphical quality or exhaustive respawn/cutoff choreography."));
-        Report->SetArrayField(TEXT("checks"), Checks);
         Report->SetObjectField(TEXT("summary"), Summary);
-        bWritten = Save(Report, Role + TEXT(".json"));
-        UE_LOG(LogLDTest, Display, TEXT("LD_DEMO_CAPTURE_PROBE role=%s passed=%d detail=%s"), *Role, bPassed && bWritten, *Error);
-        if (!bPassed || !bWritten) { FPlatformMisc::RequestExitWithStatus(false, 2); return false; }
-        return true;
+        return LDProbeSession::PublishRole(Report, Output, Role, Error, bPassed, Checks, bWritten, TEXT("LD_DEMO_CAPTURE_PROBE"));
     }
 
     bool Tick()
     {
-        if (bWritten)
-        {
-            const TCHAR* FinishFile = Role == TEXT("Host") ? TEXT("Finish") : TEXT("FinishClients");
-            if (FPaths::FileExists(FPaths::Combine(Output, FinishFile)))
-            { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-            return true;
-        }
+        if (bWritten) { return LDProbeSession::AwaitRelease(Output, Role == TEXT("Host")); }
         const double Local = FPlatformTime::Seconds();
         if (Local >= Deadline)
         {
@@ -477,17 +458,8 @@ void LDDemoTests::StartCaptureProbe(ALDPlayerController& Controller)
     Probe->HumanCount = FParse::Param(FCommandLine::Get(), TEXT("LDCaptureAllHuman")) ? 6 : 3;
     Probe->bRenderHost = FParse::Param(FCommandLine::Get(), TEXT("LDCaptureRenderHost"));
     int32 Timeout = 1800;
-    FParse::Value(FCommandLine::Get(), TEXT("LDDemoCaptureTimeout="), Timeout);
-    if (!FParse::Value(FCommandLine::Get(), TEXT("LDDemoCaptureOutput="), Probe->Output)
-        || !FParse::Value(FCommandLine::Get(), TEXT("LDDemoCaptureRole="), Probe->Role)
-        || Timeout < 120 || Timeout > 1800
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
-    {
-        UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_CAPTURE_PROBE Invalid isolated test arguments."));
-        FPlatformMisc::RequestExitWithStatus(false, 2);
-        return;
-    }
+    if (!LDProbeSession::ReadArguments(TEXT("LDDemoCapture"), TEXT("LD_DEMO_CAPTURE_PROBE"), Probe->Output, Probe->Role, Timeout, 120, 1800,
+        [](const FString&) { return true; })) { return; }
     bool bValidRole = Probe->Role == TEXT("Host");
     for (int32 Index = 1; Index < Probe->HumanCount; ++Index)
     { bValidRole |= Probe->Role == FString::Printf(TEXT("Client%d"), Index); }

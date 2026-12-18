@@ -32,9 +32,12 @@
 | 位置 | 内容 | Git |
 | --- | --- | --- |
 | `Content/ThirdParty/CCBY/<包>/` | CC-BY 原始素材，原样；同目录 `CREDITS.md` 写作者、链接、许可与修改记录 | 提交（LFS） |
+| `SourceData/Art/<包>/` | 美术导入器读取的模型副本：CC0 原件，或 CC-BY 原件经确定性脚本（如 [`p5a_props.py`](../../SourceData/ThirdParty/Blender/p5a_props.py)）处理后的 glTF；每个文件在 `art_assets.json` 登记哈希 | 提交（LFS） |
 | `Content/ThirdParty/Fab/<包>/` | 不允许公开再分发的素材（Fab 标准许可、NoAI） | `.gitignore` 忽略 |
 | `Content/ThirdParty/Fab/_Adapted/` | 含上述素材内容的项目改造副本 | 忽略 |
 | 各领域生成目录（如 `Content/Lockdown/Art/VFX/Niagara/Generated/`） | 只属于各自生成器 | 提交；第三方素材不得放入 |
+
+带 NoAI 标签的 CC-BY 模型（如 Phase 5A 的 Sketchfab 篮球与警戒带，`sketchfab-p5a-noai`）虽然许可允许再分发，仍按 NoAI 只放本机：原件在 `Fab/<包>/Source/`，脚本只按对象名、材质名与包围盒数值处理，贴图原样复制、不渲染预览，产物在 `Fab/<包>/Processed/`；`ImportDemoArt.ps1 -Mode Import` 或 `ImportProps` 把它们导入 `/Game/ThirdParty/Fab/_Adapted/P5A/`，不进美术目录；缺本机素材时记 `LD_DEMO_ART_LOCAL_ONLY_SKIPPED` 后跳过，CI 照常通过。署名同样写进该包的 `CREDITS.md` 与总清单。
 
 本机素材库：环境变量 `LD_THIRDPARTY_ROOT` 指向一个工作区以外的目录，内含 `Fab/<包>/`。`python -B Scripts/ThirdPartyAssets.py link` 把当前工作区的 `Content/ThirdParty/Fab` 建成指向 `$LD_THIRDPARTY_ROOT/Fab` 的目录联接，所有工作区共用一份，并报告清单里哪些本机素材缺失。新工作区在 `git lfs pull` 之后、首次构建之前运行一次。
 

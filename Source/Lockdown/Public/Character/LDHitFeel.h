@@ -18,7 +18,8 @@ namespace LDHitFeel
         float BreakStopSeconds = 0;
         float KickCm = 0;
         float KickSeconds = 0;
-        float KillKickScale = 0;
+        // An own kill pushes the picture in by this share instead of kicking (LDCameraMotion::KillArmFactor).
+        float KillPushShare = 0;
         float SparkScale = 0;
         float CritSparkScale = 0;
         float ImpactScale = 0;
@@ -39,7 +40,7 @@ namespace LDHitFeel
     };
     LOCKDOWN_API FTuning Read();
 
-    enum class EUnit : uint8 { Ms, Cm, Scale, Count, Speed, Switch };
+    enum class EUnit : uint8 { Ms, Cm, Scale, Count, Speed, Percent, Switch };
     // One tunable as the effects tab lists it, in FTuning order: its section, its starting value, its step and the upper
     // end of its range (the lower end is 0).
     struct FField
@@ -67,7 +68,7 @@ namespace LDHitFeel
     LOCKDOWN_API bool TakeFreshReceipt(int64& SeenAtMs, int64 ReceiptAtMs, int64 NowMs);
 
     // The weight of one receipt by its flags (LDObservation::EHitFlags plus LDCombatCues::DealtLethal), heaviest first:
-    // a kill holds longest and kicks hardest, then a critical hit, then a broken shield, then an ordinary hit.
+    // a kill holds longest and pushes the camera in, then a critical hit, then a broken shield, then an ordinary hit.
     enum class ETier : uint8 { Normal, ShieldBreak, Critical, Kill };
     LOCKDOWN_API ETier TierOf(uint8 HitFlags);
     struct FConfirm
@@ -75,11 +76,46 @@ namespace LDHitFeel
         float StopSeconds = 0;
         float SparkScale = 0;
         float KickCm = 0;
+        // The camera's push-in share; only a kill has one, and it takes the place of the kick.
+        float PushShare = 0;
         ETier Tier = ETier::Normal;
     };
     LOCKDOWN_API FConfirm ConfirmOf(const FTuning& Tuning, uint8 HitFlags);
+    // A receipt whose blow came from a supersonic skill flight (FLDCombatCueFacts::bLastDealtSupersonic): at least a critical
+    // hit's hold and spark, and twice the base camera kick (12 cm at the starting values); a kill keeps its push-in alone.
+    LOCKDOWN_API FConfirm ConfirmOf(const FTuning& Tuning, uint8 HitFlags, bool bSupersonic);
     // The onomatopoeia of one receipt: "啪！", a shield's "铛！", "破盾！", "暴击！" and a kill's "终结！".
     LOCKDOWN_API FString Word(uint8 HitFlags);
+
+    // The 王牌·E unlock rite (presentation only, Phase 2A): the third Q/W/E slot opening within one match (the R2 rest) bursts a
+    // gold wave and racks a bolt; the next E release of that match recoils the camera AceRecoilKickCm (backwards) with a low
+    // muzzle boom (LDAudioFeel::AceRite). Existing assets only: the level-up burst, the toggle click and the prop blast.
+    struct FAceRite
+    {
+        uint32 Match = 0;
+        int32 Slots = -1;
+        bool bArmed = false;
+        int64 SeenReleaseAtMs = 0;
+    };
+    enum class EAceRiteStep : uint8 { None, Unlocked, FirstShot };
+    // Slots: the own open Q/W/E slots (FLDProgressionView::Actives); ReleasedAtMs the own last release (FLDCombatCueFacts) and
+    // bAceRelease whether it was an E skill's. A new match primes the watermarks without playing anything.
+    LOCKDOWN_API EAceRiteStep AdvanceAceRite(FAceRite& Rite, uint32 Match, int32 Slots, int64 ReleasedAtMs, bool bAceRelease);
+    inline constexpr int32 AceSlots = 3;
+    inline constexpr float AceRecoilKickCm = -10.f;
+
+    // 二阶形态跃迁 (presentation only, Phase 2E): the first release in a match of each own skill in its evolved form
+    // (LDCastLook::Evolved) bursts the level-up gold wave and a raised fanfare (LDAudioFeel::EvolveRite); later releases only
+    // carry the evolved look. A skill that loses its pair and regains it in the same match plays nothing again.
+    struct FEvolveRite
+    {
+        uint32 Match = 0;
+        int64 SeenReleaseAtMs = 0;
+        TArray<FName> Evolved;
+    };
+    // ReleasedAtMs the own last release, Skill its learned skill (None for a basic), bEvolved whether its cast was evolved.
+    // True once per skill per match, on a release newer than every one seen.
+    LOCKDOWN_API bool AdvanceEvolveRite(FEvolveRite& Rite, uint32 Match, int64 ReleasedAtMs, FName Skill, bool bEvolved);
 
     // The own swing prediction (presentation only): while the accepted attack order stands in reach of its target and
     // the basic attack's cadence is due, the own body starts its swing at once instead of a round trip later. The

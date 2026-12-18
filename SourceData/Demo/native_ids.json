@@ -304,6 +304,21 @@
     "element_handoff": 338,
     "juggle": 339,
     "bulk_shove": 340,
-    "hp_paid_damage": 341
+    "hp_paid_damage": 341,
+    "rapid_fire": 342,
+    "sweet_spot": 343,
+    "head_on": 344,
+    "hp_lead": 345,
+    "guard_rebound": 346,
+    "crowd_surge": 347,
+    "quick_wit": 348,
+    "leash_haste": 349,
+    "catch_refund": 350,
+    "tab_heal": 351,
+    "juggle_refund": 352,
+    "stance_burst": 353,
+    "burst_again": 354,
+    "body_rebound": 355,
+    "ice_dash": 356
   }
 }

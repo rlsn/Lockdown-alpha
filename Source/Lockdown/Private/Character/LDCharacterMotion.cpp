@@ -5,6 +5,7 @@
 #include "Core/LDLog.h"
 #include "Engine/World.h"
 #include "Framework/LDDemoEntry.h"
+#include "World/LDBreakableProp.h"
 #include "World/LDFieldPacing.h"
 #include "HAL/IConsoleManager.h"
 
@@ -262,9 +263,8 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
     // PO 2026-12-11 (supersedes #97's "bodies block each other" for walking): no body hard-blocks another's own movement.
     // Walking, falling and dashing sweeps ignore other bodies (overlapping ones are pushed apart, BodySeparation); the
     // capsule ignores them for this body's own movement step (PerformMovement: its floor and step-up sweeps too). A dash's
-    // path slow still hits the bodies it crosses.
-    // Issue #329 §4.1: innate dashes without card_pass_through clamp their root-motion distance to 135cm before an engaged
-    // enemy in the 220cm +-30deg forward cone (LDCombatPreInput::ClampInnateDashDistance), while keeping sweep pass-through.
+    // path slow still hits the bodies it crosses. The innate D dash runs its whole way however close an enemy stands (D 丝滑档;
+    // the old #329 §4.1 stop short of an engaged enemy is gone); an overlap where it ends is pushed apart.
     // #198 F: a forced push (knockback) is still blocked by bodies; C02 reads its first real block.
     const bool bPushing=IsDashing()&&bKnockbackMotion;
     const bool bThroughBodies=Sweep&&UpdatedPrimitive&&!bPushing&&UpdatedPrimitive->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block;
@@ -278,6 +278,7 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
         if (Limited != Goal)
         {
             AllowedDelta = Limited - Foot;
+            if (bPushing) { bKnockbackCutShort=true; }
             // A push stopped by the rail did not hit the wall originally predicted beyond it.
             if (bPushing && ClampedBlock && PlannedWallHit && MovementFence->FenceTravel(Foot, PlannedWallFoot) != PlannedWallFoot)
             {
@@ -294,8 +295,11 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
         const UPrimitiveComponent* Blocking=Hit->GetComponent();
         AActor* Blocker=Hit->GetActor();
         const bool bBody=Cast<ALDCharacter>(Blocker)!=nullptr;
-        // A bag's blocker (a wall) stops a push as static geometry does.
-        const bool bStatic=(Blocking && Blocking->Mobility==EComponentMobility::Static) || Cast<ALDCombatBagBlocker>(Blocker)!=nullptr;
+        // A bag's blocker (a wall) stops a push as static geometry does; P4-D: so does an intact breakable prop on the push's
+        // path (ALDCombatDirector shatters a fragile one and the push flies on, or pins the body on a sturdy one).
+        const ALDBreakableProp* Prop=Cast<ALDBreakableProp>(Blocker);
+        const bool bStatic=(Blocking && Blocking->Mobility==EComponentMobility::Static) || Cast<ALDCombatBagBlocker>(Blocker)!=nullptr
+            || (Prop && !Prop->IsBroken());
         // Only a surface facing the push stops it; a grazing contact lets the native movement slide on.
         if (!Heading.IsNearlyZero() && (bBody || bStatic)
             && FVector::DotProduct(FVector(Hit->Normal.X,Hit->Normal.Y,0).GetSafeNormal(),Heading)<=-.1)
@@ -304,6 +308,14 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
             KnockbackBlock->bBody=bBody;
             KnockbackBlock->Blocker=Blocker;
             KnockbackBlock->Direction=Heading;
+            // What the push had still to go: this step's unswept part, the running push's rest and the landing's shortfall.
+            FVector LeftVelocity;
+            double LeftSeconds=0;
+            const double StepLeftCm=FVector(AllowedDelta.X,AllowedDelta.Y,0).Size()*FMath::Clamp(1.-double(Hit->Time),0.,1.);
+            const double RunLeftCm=KnockbackLeft(LeftVelocity,LeftSeconds) ? LeftVelocity.Size2D()*LeftSeconds : 0.;
+            KnockbackBlock->RemainingCm=StepLeftCm+RunLeftCm+KnockbackShortCm;
+            KnockbackBlock->Surface=SurfaceOf(*Hit);
+            KnockbackBlock->Contact=Hit->ImpactPoint;
             bWatchKnockbackBlock=false;
         }
     }
@@ -349,6 +361,8 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
         Record.StartServerSeconds=Begin;
         Record.EndServerSeconds=Capture.Cursor;
         Record.RootMotion=HasRootMotionSources() || HasAnimRootMotion();
+        Record.bActiveWalk=Capture.Walking && !Adjustment && !Record.RootMotion && !bStationaryAuthorityInput
+            && !Acceleration.IsNearlyZero() && AppliedSeparation.IsZero();
         Capture.Append(MoveTemp(Record));
     }
     Capture.LastFoot=To;

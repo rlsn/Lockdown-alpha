@@ -9,7 +9,7 @@
 #include "Character/LDCharacter.h"
 #include "Character/LDNativeMotionTypes.h"
 #include "Engine/Engine.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Components/BoxComponent.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
@@ -121,12 +121,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoCoreTest, "Lockdown.Rules.DemoCore.Scope
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDDemoCoreTest::RunTest(const FString& Parameters)
 {
-    const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    FLDTestWorld Fixture(true);UWorld* World=Fixture.World;
     if (!TestNotNull(TEXT("Isolated core permission world"),World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     auto* Mode=World->SpawnActor<ALDGameMode>();
     auto* Public=World->SpawnActor<ALDGameState>();
     auto* Driver=World->SpawnActor<ALDCombatDirector>();
@@ -311,8 +307,6 @@ bool FLDReconnectProtectionTest::RunTest(const FString& Parameters)
     for (int32 Case=0; Case<7; ++Case)
     {
         const FString Context=FString::Printf(TEXT("Reconnect debt case %d: "),Case);
-        const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-            .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
         // A fresh PIE-prefixed Demo package selects the map registry whose revision native motion is checked against.
         uint32 Instance=200;
         FString Short,PackageName;
@@ -322,11 +316,8 @@ bool FLDReconnectProtectionTest::RunTest(const FString& Parameters)
             PackageName=FPackageName::GetLongPackagePath(LDDemoEntry::WorldMap)/Short;
         }
         while (FindPackage(nullptr,*PackageName));
-        UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,FName(*Short),CreatePackage(*PackageName),true,
-            ERHIFeatureLevel::Num,&Values);
+        FLDTestWorld Fixture(true,LDTestWorld::Bare(),FName(*Short),CreatePackage(*PackageName));UWorld* World=Fixture.World;
         if (!TestNotNull(Context+TEXT("world"),World)) { return false; }
-        GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-        ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
         auto* Mode=World->SpawnActor<ALDGameMode>();
         auto* Public=World->SpawnActor<ALDGameState>();
         auto* Driver=World->SpawnActor<ALDCombatDirector>();
@@ -472,8 +463,7 @@ bool FLDRewardSettlementTest::RunTest(const FString& Parameters)
     // An open match whose sole contender is named the winner (DEV DecideMatch) at exactly 11 ms.
     const auto Open=[&](FMatch& Out)
     {
-        const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-            .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
+        const auto Values=LDTestWorld::Bare();
         UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
         if (!World) { return false; }
         GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
@@ -719,12 +709,8 @@ bool FLDCaptureInsideStepTest::RunTest(const FString& Parameters)
     FLDMatchProviderHooks Progression;
     Progression.ReadFinalLevel=[](const ALDGameMode&,const FGuid&,uint8& Level,FString&) { Level=2; return true; };
     LDMatchProviders::FScopedTestTable Providers({{ELDMatchProvider::Progression,Progression}});
-    const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    FLDTestWorld Fixture(true);UWorld* World=Fixture.World;
     if (!TestNotNull(TEXT("Fixture world"),World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     auto* Mode=World->SpawnActor<ALDGameMode>();
     auto* Public=World->SpawnActor<ALDGameState>();
     auto* Driver=World->SpawnActor<ALDCombatDirector>();
@@ -792,9 +778,9 @@ bool FLDCaptureInsideStepTest::RunTest(const FString& Parameters)
                 && Fact(ELDCaptureEventKind::Presence,RivalBody,.004,ELDCommitPhase::Motion,true);
         })
         && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Actions,[&](const FLDGameplayWritePermit& Permit)
-            { StaleInterrupt=Mode->PublishCaptureInterrupt(Permit,{{ELDVictimKind::Contender,Rival,2},RivalBody.BodyIdentity}); return true; },Error)
+            { StaleInterrupt=Mode->PublishCaptureInterrupt(Permit,{{ELDVictimKind::Contender,Rival,2},RivalBody.BodyIdentity},ELDControlKind::Stun); return true; },Error)
         && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Effects,[&](const FLDGameplayWritePermit& Permit)
-            { EffectsInterrupt=Mode->PublishCaptureInterrupt(Permit,RivalBody); return true; },Error)
+            { EffectsInterrupt=Mode->PublishCaptureInterrupt(Permit,RivalBody,ELDControlKind::Root); return true; },Error)
         && Capture();
     if (!TestTrue(FString::Printf(TEXT("Spray step: %s"),*Error),Sprayed)) { return false; }
     TestTrue(TEXT("Only the current living body can be interrupted; the control path is accepted inside its permit"),

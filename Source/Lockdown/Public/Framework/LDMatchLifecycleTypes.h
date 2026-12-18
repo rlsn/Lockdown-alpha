@@ -12,6 +12,32 @@ namespace LDMatchLifecycle
     inline constexpr int32 VFXMaxContenders = VFXMaxPlayers + VFXDummyCount;
 
     constexpr int32 RosterLimit(bool bVFXTest) { return bVFXTest ? VFXMaxContenders : MaxContenders; }
+
+    // ---- P4-B party robustness (APP_SPEC §1 房间, VISION_AND_UI 候补席) ----
+    // A bench spectator's followed public focus changes at most this often (an anti-flicker presentation rule, not balance).
+    inline constexpr int64 BenchFocusCooldownMs = 3000;
+    // A late joiner fits while the seated humans (connected or disconnected, not left) and the bench stay within the room.
+    constexpr bool BenchHasRoom(int32 SeatedHumans, int32 Bench) { return SeatedHumans >= 0 && Bench >= 0 && SeatedHumans + Bench < MaxContenders; }
+    // Whether the bench moves to Desired now: at once when it follows nobody or its focus is gone, never to nobody, and
+    // otherwise only once the cooldown since its last switch has passed.
+    constexpr bool BenchFocusSwitch(bool bHasFocus, bool bFocusAvailable, bool bSameFocus, bool bDesiredValid, int64 NowMs, int64 SwitchedAtMs)
+    {
+        return bDesiredValid && !bSameFocus && (!bHasFocus || !bFocusAvailable || NowMs - SwitchedAtMs >= BenchFocusCooldownMs);
+    }
+    // The results page's 柔性回房: at least half of the present connected humans pressed 再来一局 (and there is one).
+    constexpr bool RematchMajority(int32 Votes, int32 Humans) { return Humans > 0 && Votes >= 0 && Votes <= Humans && 2 * Votes >= Humans; }
+    // The in-match signal hint: after this much silence from the Host a client shows a non-blocking reconnect countdown. It
+    // never shortens the engine's own connection timeouts (initial connect, map change, ConnectionTimeout).
+    inline constexpr double SignalHintAfterSeconds = 3.5;
+    // Whether the hint shows after SilenceSeconds without a packet, and the whole seconds left until the connection's own
+    // TimeoutSeconds gives up (0 once it is due).
+    inline bool SignalHint(double SilenceSeconds, double TimeoutSeconds, int32& OutSecondsLeft)
+    {
+        OutSecondsLeft = 0;
+        if (!FMath::IsFinite(SilenceSeconds) || !FMath::IsFinite(TimeoutSeconds) || SilenceSeconds < SignalHintAfterSeconds) { return false; }
+        OutSecondsLeft = FMath::Max(0, FMath::CeilToInt(TimeoutSeconds - SilenceSeconds));
+        return true;
+    }
 }
 
 struct FLDMatchContext
@@ -159,7 +185,10 @@ private:
 
 UENUM()
 // VoteRematch (appended): a present human's 再来一局 vote on the results page (Ready = vote, false withdraws it).
-enum class ELDSessionCommand : uint8 { SetReady, SetAICount, StartMatch, EndMatch, ReturnToLobby, SetPracticeMode, ReturnFromPractice, VoteRematch };
+// ExtendRematch (appended, P4-B): a present human who has not voted asks once per result for 等我十秒 while the automatic
+// return counts down.
+enum class ELDSessionCommand : uint8 { SetReady, SetAICount, StartMatch, EndMatch, ReturnToLobby, SetPracticeMode, ReturnFromPractice, VoteRematch,
+    ExtendRematch };
 
 UENUM()
 enum class ELDSessionOutcome : uint8 { Pending, Committed, Rejected };
@@ -211,6 +240,7 @@ struct FLDSessionRequest
         case ELDSessionCommand::EndMatch: return !Ready && AICount == 0 && !ExpectedResult.IsValid();
         case ELDSessionCommand::ReturnToLobby: return !Ready && AICount == 0 && ExpectedResult.IsValid();
         case ELDSessionCommand::VoteRematch: return AICount == 0 && ExpectedResult.IsValid();
+        case ELDSessionCommand::ExtendRematch: return !Ready && AICount == 0 && ExpectedResult.IsValid();
         default: return false;
         }
     }
@@ -262,10 +292,17 @@ struct FLDLobbyView
     UPROPERTY() bool DevContentReload = false;
     // Only in Results (App Spec §7): when the winner moment ends and the results page opens, in server world seconds
     // (AGameStateBase::GetServerWorldTimeSeconds; 0 when the match's content could not give it); the present connected
-    // humans and those of them who voted 再来一局 (sorted). The page has no automatic return.
+    // humans and those of them who voted 再来一局 (sorted).
     UPROPERTY() double WinnerMomentEndsAt = 0;
     UPROPERTY() uint8 RematchHumans = 0;
     UPROPERTY() TArray<FGuid> RematchVotes;
+    // P4-B 柔性回房 (Results only): once at least half of RematchHumans voted, the server world second at which the room returns
+    // by itself (0 while it does not count down), and the present humans who already asked 等我十秒 for this result (sorted).
+    UPROPERTY() double RematchReturnAt = 0;
+    UPROPERTY() TArray<FGuid> RematchExtended;
+    // P4-B 候补席 (outside the Lobby): the chosen names of the late joiners waiting bodiless for the next match, in arrival order.
+    // A name only, like a roster row: never a body, a build or a position.
+    UPROPERTY() TArray<FString> Bench;
 };
 
 enum class ELDSessionWindowResult : uint8 { NewRequest, ExistingResult };

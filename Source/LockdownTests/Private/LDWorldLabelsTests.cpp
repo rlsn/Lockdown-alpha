@@ -2,7 +2,7 @@
 #include "Character/LDCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDTerms.h"
@@ -11,10 +11,7 @@
 #include "Development/LDDemoContentIds.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Vision/LDViewTypes.h"
-#include "Internationalization/StringTableCore.h"
-#include "Internationalization/StringTableRegistry.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "LDTestApprovedDisplay.h"
 #if WITH_DEV_AUTOMATION_TESTS
 namespace
@@ -37,25 +34,6 @@ FLDDemoContentDefinitions WorldLabelFixtureContent()
     FLDDemoMonsterDefinition Scavenger;Scavenger.Id=TEXT("monster_scavenger");Scavenger.NativeId=uint8(ELDDemoMonsterId::MonsterScavenger);Content.Monsters.Add(Scavenger);
     FLDDemoMonsterDefinition Guardian;Guardian.Id=TEXT("monster_guardian");Guardian.NativeId=uint8(ELDDemoMonsterId::MonsterGuardian);Content.Monsters.Add(Guardian);
     return Content;
-}
-bool WorldLabelRegisterFixtureTable(FAutomationTestBase& Test)
-{
-    if(!LDTestApprovedDisplay::Names(Test,WorldLabelFixtureNames)){return false;}
-    FStringTableRef Table=FStringTable::NewStringTable();Table->SetNamespace(WorldLabelFixtureTable.ToString());
-    for(const TCHAR* Id:WorldLabelFixtureIds)
-    {
-        const FString* Name=WorldLabelFixtureNames.Find(Id);
-        if(!Name){Test.AddError(FString::Printf(TEXT("The approved catalog has no display name for %s."),Id));return false;}
-        const FString Key=FString(Id)+TEXT(".name");
-        // Development game targets also compile these tests; only editor builds have the dev-notes overload.
-#if WITH_EDITORONLY_DATA
-        Table->SetSourceString(FTextKey(*Key),*Name,FString());
-#else
-        Table->SetSourceString(FTextKey(*Key),*Name);
-#endif
-    }
-    FStringTableRegistry::Get().RegisterStringTable(WorldLabelFixtureTable,Table);
-    return true;
 }
 FLDObservedStatus WorldLabelStatus(ELDDemoStatusId Id,int64 ExpiresAtServerMs,uint8 Stacks=1)
 {FLDObservedStatus Status;Status.StatusId=uint8(Id);Status.ExpiresAtServerMs=ExpiresAtServerMs;Status.Stacks=Stacks;return Status;}
@@ -92,8 +70,7 @@ FLDCombatOwnerView WorldLabelOwnCombat()
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsContenderNameTest,"Lockdown.Rules.WorldLabels.ContenderName",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDWorldLabelsContenderNameTest::RunTest(const FString& Parameters)
 {
-    if(!WorldLabelRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(WorldLabelFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,WorldLabelFixtureTable,WorldLabelFixtureIds,WorldLabelFixtureNames)){return false;}
     const FLDDemoContentDefinitions Content=WorldLabelFixtureContent();
     const FLDObservedUnitView Rival=WorldLabelRival();
     FLDLobbyView Lobby;FLDLobbyMember Member;Member.ContenderId=Rival.ContenderId;Member.Name=TEXT("玩家甲");Lobby.Members.Add(Member);
@@ -111,8 +88,7 @@ bool FLDWorldLabelsContenderNameTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsCampMemberNameTest,"Lockdown.Rules.WorldLabels.CampMemberName",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDWorldLabelsCampMemberNameTest::RunTest(const FString& Parameters)
 {
-    if(!WorldLabelRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(WorldLabelFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,WorldLabelFixtureTable,WorldLabelFixtureIds,WorldLabelFixtureNames)){return false;}
     const FLDDemoContentDefinitions Content=WorldLabelFixtureContent();
     const LDWorldLabels::FLabel Teacher=LDWorldLabels::Build(WorldLabelCampMember(ELDDemoMonsterId::MonsterGuardian),TEXT("玩家甲"),&Content,0.);
     TestEqualSensitive(TEXT("A camp member is labelled with its approved display name, never a roster name"),Teacher.Name,WorldLabelName(TEXT("monster_guardian")));
@@ -128,8 +104,7 @@ bool FLDWorldLabelsCampMemberNameTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsStatusLineTest,"Lockdown.Rules.WorldLabels.StatusLine",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDWorldLabelsStatusLineTest::RunTest(const FString& Parameters)
 {
-    if(!WorldLabelRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(WorldLabelFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,WorldLabelFixtureTable,WorldLabelFixtureIds,WorldLabelFixtureNames)){return false;}
     const FLDDemoContentDefinitions Content=WorldLabelFixtureContent();
     auto Status=[&Content](const FLDObservedUnitView& Unit,double SampledAtServerSec){return LDWorldLabels::Build(Unit,TEXT("玩家甲"),&Content,SampledAtServerSec).Status;};
     FLDObservedUnitView Rival=WorldLabelRival();Rival.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::RespawnProtection,11401));
@@ -161,8 +136,7 @@ bool FLDWorldLabelsStatusLineTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsWhitelistTest,"Lockdown.Rules.WorldLabels.Whitelist",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDWorldLabelsWhitelistTest::RunTest(const FString& Parameters)
 {
-    if(!WorldLabelRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(WorldLabelFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,WorldLabelFixtureTable,WorldLabelFixtureIds,WorldLabelFixtureNames)){return false;}
     const FLDDemoContentDefinitions Content=WorldLabelFixtureContent();
     FLDObservedUnitView Rival=WorldLabelRival();Rival.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::Root,12500));
     const LDWorldLabels::FLabel Label=LDWorldLabels::Build(Rival,TEXT("玩家甲"),&Content,10.);
@@ -194,8 +168,7 @@ bool FLDWorldLabelsWhitelistTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsHealthBarTest,"Lockdown.Rules.WorldLabels.HealthBar",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDWorldLabelsHealthBarTest::RunTest(const FString& Parameters)
 {
-    if(!WorldLabelRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(WorldLabelFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,WorldLabelFixtureTable,WorldLabelFixtureIds,WorldLabelFixtureNames)){return false;}
     const FLDDemoContentDefinitions Content=WorldLabelFixtureContent();
     auto Labelled=[&Content](const FLDObservedUnitView& Unit){return LDWorldLabels::Build(Unit,TEXT("玩家甲"),&Content,10.);};
     FLDObservedUnitView Rival=WorldLabelRival();Rival.Health.CurrentP2=15000;Rival.Health.MaxP2=60000;
@@ -370,11 +343,8 @@ bool FLDWorldLabelsSegmentedTrailTest::RunTest(const FString& Parameters)
     // Wall-hugging occlusion (#341 review): a static wall immediately in front of the character (within the final 4% of
     // the camera-to-chest ray, Hit.Time > 0.96) still triggers the silhouette, while pawns/movable proxies do not.
     {
-        const auto WorldValues=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-            .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-        UWorld* OccWorld=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&WorldValues);
+        FLDTestWorld OccFixture(false,LDTestWorld::Bare().CreatePhysicsScene(true));UWorld* OccWorld=OccFixture.World;
         if(!TestNotNull(TEXT("Occlusion physics fixture world"),OccWorld)){return false;}
-        ON_SCOPE_EXIT{OccWorld->DestroyWorld(false);};
 
         const FVector CamPos(0.,-2000.,1200.);
         const FVector UnitFeet(0.,0.,0.);
@@ -481,6 +451,12 @@ bool FLDWorldLabelsStatusLanguageTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("免控 and 站稳 are two helping marks"),Cues.Num()==2&&Cues[0].Glyph==TEXT("免")&&Cues[1].Glyph==TEXT("稳")
         &&Cues[0].Tone==ETone::Helps&&Cues[1].Tone==ETone::Helps);
     TestTrue(TEXT("No cue flag, no mark"),LDWorldLabels::CueParts(0).IsEmpty());
+    // P1-D 免控霸体: the gilded frame wins over the Boss's and a target's while the immunity lasts.
+    using EFrame=LDWorldLabels::EBarFrame;
+    TestTrue(TEXT("急眼了 or 免控 gild the bar over any other frame"),LDWorldLabels::BarFrameOf(LDObservation::ProtoAgencyGuard,true,true)==EFrame::Immune
+        &&LDWorldLabels::BarFrameOf(LDObservation::ControlImmune,false,false)==EFrame::Immune);
+    TestTrue(TEXT("Without it the Boss, then a target, then nothing frames the bar"),LDWorldLabels::BarFrameOf(LDObservation::PushSteady,true,true)==EFrame::Boss
+        &&LDWorldLabels::BarFrameOf(0,false,true)==EFrame::Target&&LDWorldLabels::BarFrameOf(0,false,false)==EFrame::None);
     return true;
 }
 
@@ -504,6 +480,165 @@ bool FLDWorldLabelsAdaptiveTicksTest::RunTest(const FString& Parameters)
         if(Index>0){MinGap=FMath::Min(MinGap,Ticks[Index].X-Ticks[Index-1].X);}
     }
     TestTrue(TEXT("9697 HP draws 19 ticks at least 6 px apart, 9 of them heavy"),Ticks.Num()==19&&Major==9&&MinGap>=6.f);
+    return true;
+}
+
+// P3-B CrowdLOD: no unbounded stacking. Three or more contenders within the crowd radius fold their supporting bodies in place
+// (the focus layer and the own body never fold, hysteresis keeps a fold a little longer); what overlap is left moves by a
+// rigid nudge of at most 12 px sideways and 14 px up or down, held while still near the best; key states are never folded.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsCrowdLodTest,"Lockdown.Rules.WorldLabels.CrowdLOD",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDWorldLabelsCrowdLodTest::RunTest(const FString& Parameters)
+{
+    using FMember=LDWorldLabels::FCrowdMember;
+    const auto Member=[](float X,float Y,bool bFocus,bool bWasFolded=false)
+    {FMember Each;Each.Anchor=FVector2f(X,Y);Each.bFocus=bFocus;Each.bWasFolded=bWasFolded;return Each;};
+    TestTrue(TEXT("Three within the radius: the supporting bodies fold, the own body never"),
+        LDWorldLabels::CrowdFold({Member(500.f,400.f,true),Member(560.f,410.f,false),Member(620.f,395.f,false)})==TArray<bool>({false,true,true}));
+    TestTrue(TEXT("A focused body (hover, lock, carrier, heavy windup) stays full in the crowd"),
+        LDWorldLabels::CrowdFold({Member(500.f,400.f,true),Member(560.f,410.f,true),Member(620.f,395.f,false)})==TArray<bool>({false,false,true}));
+    TestTrue(TEXT("Two bodies are no crowd"),LDWorldLabels::CrowdFold({Member(500.f,400.f,false),Member(560.f,400.f,false)})==TArray<bool>({false,false}));
+    TestTrue(TEXT("Bodies spread past the radius never fold"),
+        LDWorldLabels::CrowdFold({Member(0.f,0.f,false),Member(200.f,0.f,false),Member(400.f,0.f,false)})==TArray<bool>({false,false,false}));
+    // 170 px apart: past the radius but within its hysteresis reach.
+    TestTrue(TEXT("A loose crowd does not fold anew"),
+        LDWorldLabels::CrowdFold({Member(0.f,0.f,false),Member(170.f,0.f,false),Member(85.f,140.f,false)})==TArray<bool>({false,false,false}));
+    TestTrue(TEXT("A folded body keeps folding while its crowd stays within the hysteresis reach"),
+        LDWorldLabels::CrowdFold({Member(0.f,0.f,false,true),Member(170.f,0.f,false),Member(85.f,140.f,false)})==TArray<bool>({true,false,false}));
+
+    const FSlateRect Label(100.f,100.f,228.f,130.f);
+    TestTrue(TEXT("A free label stays on its body"),LDWorldLabels::CrowdNudge(Label,{},nullptr).IsNearlyZero());
+    const TArray<FSlateRect> Under{FSlateRect(100.f,124.f,228.f,160.f)};
+    const FVector2f Up=LDWorldLabels::CrowdNudge(Label,Under,nullptr);
+    TestTrue(TEXT("A small overlap clears with the shortest upward move"),Up.Equals(FVector2f(0.f,-6.f),.01f));
+    TArray<FSlateRect> Tower;
+    for(int32 Row=0;Row<5;++Row){Tower.Add(FSlateRect(90.f,60.f+10.f*Row,240.f,140.f+10.f*Row));}
+    const FVector2f Bounded=LDWorldLabels::CrowdNudge(Label,Tower,nullptr);
+    TestTrue(TEXT("A buried label never leaves the rigid bounds (no tower)"),
+        FMath::Abs(Bounded.X)<=12.f&&FMath::Abs(Bounded.Y)<=14.f);
+    const FVector2f Near(0.f,-8.f);
+    TestTrue(TEXT("A held offset near the best is kept (no jitter)"),LDWorldLabels::CrowdNudge(Label,Under,&Near).Equals(Near,.01f));
+    const FVector2f Far(30.f,-30.f);
+    const FVector2f Replaced=LDWorldLabels::CrowdNudge(Label,Under,&Far);
+    TestTrue(TEXT("A held offset far from the best yields to it, within bounds"),Replaced.Equals(Up,.01f));
+
+    // Key states (hard controls, 架招, 免控 / 站稳) stay on a folded bar and never fold into "+N".
+    FLDObservedUnitView Rival=WorldLabelRival();
+    for(const ELDDemoStatusId Id:{ELDDemoStatusId::Burn,ELDDemoStatusId::Wet,ELDDemoStatusId::Shield,ELDDemoStatusId::Slow,ELDDemoStatusId::Braced,ELDDemoStatusId::Stun})
+    {Rival.Statuses.Add(WorldLabelStatus(Id,11000));}
+    TArray<LDWorldLabels::FLabel::FStatusPart> Parts=LDWorldLabels::Build(Rival,TEXT("玩家甲"),nullptr,10.).StatusParts;
+    Parts.Append(LDWorldLabels::CueParts(LDObservation::ControlImmune|LDObservation::PushSteady));
+    int32 Keys=0;
+    for(const LDWorldLabels::FLabel::FStatusPart& Part:Parts){Keys+=Part.bKey?1:0;}
+    TestEqual(TEXT("Stun, 架招, 免控 and 站稳 are the key states"),Keys,4);
+    int32 Hidden=-1;
+    const TArray<int32> FoldedRow=LDWorldLabels::CrowdStatusOrder(Parts,LDWorldLabels::UnfocusedStatusMax,true,Hidden);
+    bool bOnlyKeys=true;
+    for(const int32 Index:FoldedRow){bOnlyKeys&=Parts[Index].bKey;}
+    TestTrue(TEXT("A folded bar keeps its key states only, control first"),FoldedRow.Num()==Keys&&Hidden==0&&bOnlyKeys
+        &&Parts[FoldedRow[0]].Tone==LDWorldLabels::EStatusTone::Control);
+    const TArray<int32> FullRow=LDWorldLabels::CrowdStatusOrder(Parts,LDWorldLabels::UnfocusedStatusMax,false,Hidden);
+    int32 KeptKeys=0;
+    for(const int32 Index:FullRow){KeptKeys+=Parts[Index].bKey?1:0;}
+    TestTrue(TEXT("An unfocused full row never folds a key state into +N"),KeptKeys==Keys&&Hidden==Parts.Num()-FullRow.Num()&&Hidden>0);
+    const TArray<int32> FocusRow=LDWorldLabels::CrowdStatusOrder(Parts,0,false,Hidden);
+    TestTrue(TEXT("The focus layer shows every mark"),FocusRow.Num()==Parts.Num()&&Hidden==0);
+
+    // Phase 4 A4 (a): every visible bar-carrying unit counts toward a crowd, contenders, camp monsters and the Boss alike, so
+    // two contenders and a monster pile fold too; a bar-less label or a public service plate never counts.
+    const LDWorldLabels::FLabel RivalLabel=LDWorldLabels::Build(WorldLabelRival(),TEXT("玩家甲"),nullptr,10.);
+    const LDWorldLabels::FLabel CampLabel=LDWorldLabels::Build(WorldLabelCampMember(ELDDemoMonsterId::MonsterScavenger),FString(),nullptr,10.);
+    const LDWorldLabels::FLabel BossLabel=LDWorldLabels::Build(WorldLabelCampMember(ELDDemoMonsterId::MonsterDean),FString(),nullptr,10.);
+    FLDObservedUnitView Barless=WorldLabelCampMember(ELDDemoMonsterId::MonsterScavenger);Barless.Health.MaxP2=0;Barless.Health.CurrentP2=0;
+    const LDWorldLabels::FLabel BarlessLabel=LDWorldLabels::Build(Barless,FString(),nullptr,10.);
+    TestTrue(TEXT("Contenders, camp monsters and the Boss all count toward a crowd"),LDWorldLabels::CountsInCrowd(RivalLabel,false)
+        &&LDWorldLabels::CountsInCrowd(CampLabel,false)&&LDWorldLabels::CountsInCrowd(BossLabel,false));
+    TestTrue(TEXT("A bar-less label and a public service plate never count"),!LDWorldLabels::CountsInCrowd(BarlessLabel,false)
+        &&!LDWorldLabels::CountsInCrowd(CampLabel,true));
+    {
+        // The own body (focus), one rival and two monsters within the radius: the non-focus rival and monsters fold.
+        TArray<FMember> Pile{Member(500.f,400.f,true)};
+        const TArray<TPair<const LDWorldLabels::FLabel*,float>> PileLabels{TPair<const LDWorldLabels::FLabel*,float>(&RivalLabel,560.f),
+            TPair<const LDWorldLabels::FLabel*,float>(&CampLabel,610.f),TPair<const LDWorldLabels::FLabel*,float>(&CampLabel,470.f),
+            TPair<const LDWorldLabels::FLabel*,float>(&BarlessLabel,530.f)};
+        for(const TPair<const LDWorldLabels::FLabel*,float>& Each:PileLabels)
+        {if(LDWorldLabels::CountsInCrowd(*Each.Key,false)){Pile.Add(Member(Each.Value,405.f,false));}}
+        TestTrue(TEXT("A rival and monsters crowding the own body fold, the bar-less one is no member"),
+            LDWorldLabels::CrowdFold(Pile)==TArray<bool>({false,true,true,true}));
+        TestTrue(TEXT("Two contenders and one monster are already a crowd"),
+            LDWorldLabels::CrowdFold({Member(500.f,400.f,true),Member(560.f,410.f,false),Member(620.f,395.f,false)})==TArray<bool>({false,true,true}));
+    }
+
+    // (b) HUD chrome never pushes a bar off its body: the chrome step stays inside the rigid bounds of the head anchor, a
+    // label buried in a HUD block fades in place instead of moving, and chrome plus crowd offsets clamp to the same bounds.
+    {
+        const FSlateRect Hud(0.f,0.f,400.f,120.f);
+        const auto Meets=[&Hud](const FSlateRect& Rect)
+        {
+            return [&Hud,Rect](const FVector2f& By)
+            {return Rect.Left+By.X<Hud.Right&&Rect.Right+By.X>Hud.Left&&Rect.Top+By.Y<Hud.Bottom&&Rect.Bottom+By.Y>Hud.Top;};
+        };
+        const FSlateRect Clear(100.f,200.f,228.f,240.f);
+        const LDWorldLabels::FChromeStep Free=LDWorldLabels::ChromeStep(Meets(Clear));
+        TestTrue(TEXT("A label clear of the HUD stays on its body, full ink"),Free.Offset.IsNearlyZero()&&!Free.bFade);
+        const FSlateRect Grazing(100.f,114.f,228.f,154.f);
+        const LDWorldLabels::FChromeStep Step=LDWorldLabels::ChromeStep(Meets(Grazing));
+        TestTrue(TEXT("A grazing label clears with the smallest rigid step down, inside the bounds"),!Step.bFade
+            &&Step.Offset.Equals(FVector2f(0.f,6.f),.01f)&&!Meets(Grazing)(Step.Offset));
+        const FSlateRect Buried(100.f,40.f,228.f,90.f);
+        const LDWorldLabels::FChromeStep Deep=LDWorldLabels::ChromeStep(Meets(Buried));
+        TestTrue(TEXT("A label buried in a HUD block never leaves its body: it fades in place"),Deep.bFade&&Deep.Offset.IsNearlyZero());
+        const FVector2f Whole=LDWorldLabels::RigidOffset(FVector2f(10.f,-12.f),FVector2f(8.f,-10.f));
+        TestTrue(TEXT("Chrome step and crowd nudge together never pass the rigid bounds"),Whole.Equals(FVector2f(12.f,-14.f),.01f)
+            &&LDWorldLabels::RigidOffset(FVector2f(0.f,6.f),FVector2f(-4.f,2.f)).Equals(FVector2f(-4.f,8.f),.01f));
+    }
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsEdgeSpreadTest,"Lockdown.Rules.WorldLabels.EdgeMarkSpread",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDWorldLabelsEdgeSpreadTest::RunTest(const FString& Parameters)
+{
+    // Every public contest target off screen has its edge mark: arrows towards nearby goals spread round the screen's middle.
+    const float Gap=LDWorldLabels::EdgeMarkMinGapRad;
+    const auto Apart=[](float A,float B){const float D=FMath::Abs(FMath::Fmod(A-B+3.f*UE_PI,2.f*UE_PI)-UE_PI);return D;};
+    const TArray<float> Lone=LDWorldLabels::SpreadEdgeAngles(TArray<float>{.4f});
+    TestTrue(TEXT("A lone mark keeps its angle"),Lone.Num()==1&&FMath::IsNearlyEqual(Lone[0],.4f,1e-5f));
+    const TArray<float> Clear=LDWorldLabels::SpreadEdgeAngles(TArray<float>{-1.f,.5f,2.f});
+    TestTrue(TEXT("Marks already apart do not move"),FMath::IsNearlyEqual(Clear[0],-1.f,1e-5f)&&FMath::IsNearlyEqual(Clear[1],.5f,1e-5f)&&FMath::IsNearlyEqual(Clear[2],2.f,1e-5f));
+    // Three stacked arrows (F1's two flags and the cold locker behind them) and a fourth clear of them.
+    const TArray<float> Stack=LDWorldLabels::SpreadEdgeAngles(TArray<float>{.1f,0.f,.05f,1.5f});
+    TestTrue(TEXT("Stacked arrows stand at least the gap apart"),Apart(Stack[0],Stack[2])>=Gap-1e-4f&&Apart(Stack[2],Stack[1])>=Gap-1e-4f);
+    TestTrue(TEXT("Their order round the screen is kept"),Stack[1]<Stack[2]&&Stack[2]<Stack[0]);
+    TestTrue(TEXT("They spread round their own mean"),FMath::IsNearlyEqual((Stack[0]+Stack[1]+Stack[2])/3.f,.05f,1e-4f));
+    TestTrue(TEXT("A mark clear of the cluster stays put"),FMath::IsNearlyEqual(Stack[3],1.5f,1e-5f));
+    // Across the back of the circle (+PI / -PI) they still spread, and every angle stays within (-PI, PI].
+    const TArray<float> Back=LDWorldLabels::SpreadEdgeAngles(TArray<float>{UE_PI-.02f,-UE_PI+.02f});
+    TestTrue(TEXT("Arrows meeting behind the screen's middle spread too"),Apart(Back[0],Back[1])>=Gap-1e-4f);
+    TestTrue(TEXT("Spread angles stay within one turn"),Back[0]>-UE_PI&&Back[0]<=UE_PI&&Back[1]>-UE_PI&&Back[1]<=UE_PI);
+    // More marks than fit: an even share of the turn.
+    TArray<float> Many;for(int32 Index=0;Index<40;++Index){Many.Add(.001f*Index);}
+    const TArray<float> Crowd=LDWorldLabels::SpreadEdgeAngles(Many);
+    float Closest=UE_PI;
+    for(int32 A=0;A<Crowd.Num();++A){for(int32 B=A+1;B<Crowd.Num();++B){Closest=FMath::Min(Closest,Apart(Crowd[A],Crowd[B]));}}
+    TestTrue(TEXT("Too many marks share the turn evenly"),Closest>=2.f*UE_PI/40.f-1e-3f);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsStreetLifeTest,"Lockdown.Rules.WorldLabels.StreetLife",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDWorldLabelsStreetLifeTest::RunTest(const FString& Parameters)
+{
+    // B3: the peddler greets once on the step in, and again only after the own body stepped well away.
+    bool bNear=false;
+    TestFalse(TEXT("Far off: no greeting"),LDWorldLabels::GreetPeddler(bNear,900.));
+    TestTrue(TEXT("Stepping in greets"),LDWorldLabels::GreetPeddler(bNear,LDWorldLabels::PeddlerGreetCm-1.)&&bNear);
+    TestFalse(TEXT("Staying near greets no more"),LDWorldLabels::GreetPeddler(bNear,100.));
+    TestFalse(TEXT("Lingering at the edge neither leaves nor greets"),LDWorldLabels::GreetPeddler(bNear,LDWorldLabels::PeddlerLeaveCm-1.)
+        ||LDWorldLabels::GreetPeddler(bNear,LDWorldLabels::PeddlerGreetCm-1.));
+    TestFalse(TEXT("Stepping away leaves"),LDWorldLabels::GreetPeddler(bNear,LDWorldLabels::PeddlerLeaveCm+1.)||bNear);
+    TestTrue(TEXT("and stepping back greets again"),LDWorldLabels::GreetPeddler(bNear,200.));
+    TestTrue(TEXT("The name pops, then rests"),LDWorldLabels::PeddlerGreetScale(.14)>1.2f&&LDWorldLabels::PeddlerGreetScale(1.)==1.f
+        &&LDWorldLabels::PeddlerGreetScale(-1.)==1.f);
+    // The Boss's ring swells and fades once a period.
+    const FVector2f Start=LDWorldLabels::BossPulse(0.),Late=LDWorldLabels::BossPulse(LDWorldLabels::BossPulseSeconds*.9);
+    TestTrue(TEXT("A pulse starts tight and bright"),Start.X==0.f&&Start.Y>Late.Y&&Late.X>.85f);
+    TestTrue(TEXT("and repeats"),LDWorldLabels::BossPulse(LDWorldLabels::BossPulseSeconds*1.5).Equals(LDWorldLabels::BossPulse(LDWorldLabels::BossPulseSeconds*.5),1e-4f));
     return true;
 }
 #endif

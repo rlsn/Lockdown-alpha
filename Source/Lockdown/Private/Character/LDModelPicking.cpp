@@ -418,6 +418,28 @@ bool LDModelPicking::NearVolume(const FVector& Start, const FVector& Direction, 
     return OutAngle <= AngleTolerance;
 }
 
+int32 LDModelPicking::PickSnapCandidate(TConstArrayView<FSnapCandidate> Candidates)
+{
+    const auto Nearer = [](const FSnapCandidate& A, const FSnapCandidate& B)
+    { return A.Angle < B.Angle || (A.Angle == B.Angle && A.Handle < B.Handle); };
+    int32 Nearest = INDEX_NONE;
+    for (int32 Index = 0; Index < Candidates.Num(); ++Index)
+    {
+        if (Nearest == INDEX_NONE || Nearer(Candidates[Index], Candidates[Nearest])) { Nearest = Index; }
+    }
+    if (Nearest == INDEX_NONE) { return INDEX_NONE; }
+    const double Close = FMath::DegreesToRadians(SnapThreatCloseDegrees);
+    int32 Picked = Nearest;
+    for (int32 Index = 0; Index < Candidates.Num(); ++Index)
+    {
+        const FSnapCandidate& Each = Candidates[Index];
+        if (Each.Angle - Candidates[Nearest].Angle >= Close) { continue; }
+        const FSnapCandidate& Held = Candidates[Picked];
+        if (uint8(Each.Threat) < uint8(Held.Threat) || (Each.Threat == Held.Threat && Nearer(Each, Held))) { Picked = Index; }
+    }
+    return Picked;
+}
+
 bool LDModelPicking::Trace(TConstArrayView<FVector3f> Vertices, TConstArrayView<uint32> Indices,
     const FVector& Start, const FVector& End, double& OutFraction)
 {

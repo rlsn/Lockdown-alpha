@@ -1,5 +1,6 @@
 #include "UI/LDWorldFeedback.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDWorldLabels.h"
 #include "UI/LDWorldProject.h"
 #include "UI/LDBroadcastStyle.h"
@@ -31,6 +32,8 @@ static_assert(LDWorldFeedback::UnitHoldMaxSeconds>LDObservedPresentation::MaxDel
 #include "Framework/LDPlayerController.h"
 #include "Audio/LDAudioFeel.h"
 #include "Audio/LDAudioSubsystem.h"
+#include "UI/LDFxPaint.h"
+#include "UI/LDTween.h"
 #include "UI/LDWidgets.h"
 #include "Vision/LDViewTypes.h"
 #include "Vision/LDWorldViewRelay.h"
@@ -447,6 +450,12 @@ float LDWorldFeedback::DamageTierScale(int32 Tier)
     return Scales[FMath::Clamp(Tier,0,3)];
 }
 
+float LDWorldFeedback::NumberScale(double Age,float LifeProgress)
+{
+    if(Age<SettleSeconds){return FMath::Lerp(BirthScale,1.f,LDTween::Progress(Age,SettleSeconds,LDTween::ECurve::EaseOut));}
+    return FMath::Lerp(1.f,LeaveScale,FMath::Clamp((LifeProgress-.6f)/.4f,0.f,1.f));
+}
+
 FString LDWorldFeedback::Text(const FEvent& Event)
 {
     switch(Event.Kind)
@@ -572,18 +581,18 @@ FWorldFeedbackLook WorldFeedbackLookOf(LDWorldFeedback::EKind Kind)
     case LDWorldFeedback::EKind::DamageTaken: return {LDHUDStyle::DamageTaken,LDHUDStyle::TypeTitle};
     // The own dealt damage is full size, like the damage taken (other units' damage never floats).
     case LDWorldFeedback::EKind::UnitDamage: return {LDHUDStyle::DamageDealt,LDHUDStyle::TypeTitle};
-    case LDWorldFeedback::EKind::RecoveryPack: return {FLinearColor(.25f, 1.f, .45f), LDHUDStyle::TypeTitle};
+    case LDWorldFeedback::EKind::RecoveryPack: return {LDInk::FloatRecovery, LDHUDStyle::TypeTitle};
     case LDWorldFeedback::EKind::Heal: case LDWorldFeedback::EKind::UnitHeal: return {LDHUDStyle::Heal,LDHUDStyle::TypeLabel};
     case LDWorldFeedback::EKind::ShieldGain: return {LDHUDStyle::ShieldGain,LDHUDStyle::TypeLabel};
     case LDWorldFeedback::EKind::ShieldAbsorbed: return {LDHUDStyle::Shield,LDHUDStyle::TypeLabel};
     case LDWorldFeedback::EKind::Experience: return {LDHUDStyle::ExperienceGain,LDHUDStyle::TypeBody};
-    case LDWorldFeedback::EKind::UnitCast: return {FLinearColor(.85f,.55f,1.f),LDHUDStyle::TypeTitle};
-    case LDWorldFeedback::EKind::UnitReaction: return {FLinearColor(1.f,.85f,.35f),LDHUDStyle::TypeTitle};
-    case LDWorldFeedback::EKind::ChainEnd: return {FLinearColor(1.f,.6f,.2f),LDHUDStyle::TypeTitle};
-    case LDWorldFeedback::EKind::Resisted: case LDWorldFeedback::EKind::Immune: return {FLinearColor(.75f,.9f,1.f),LDHUDStyle::TypeLabel};
+    case LDWorldFeedback::EKind::UnitCast: return {LDInk::FloatCast,LDHUDStyle::TypeTitle};
+    case LDWorldFeedback::EKind::UnitReaction: return {LDInk::FloatReaction,LDHUDStyle::TypeTitle};
+    case LDWorldFeedback::EKind::ChainEnd: return {LDInk::FloatChainEnd,LDHUDStyle::TypeTitle};
+    case LDWorldFeedback::EKind::Resisted: case LDWorldFeedback::EKind::Immune: return {LDInk::FloatResist,LDHUDStyle::TypeLabel};
     case LDWorldFeedback::EKind::Absorbed: return {LDHUDStyle::Shield,LDHUDStyle::TypeLabel};
     case LDWorldFeedback::EKind::Missed: case LDWorldFeedback::EKind::DashStopped: case LDWorldFeedback::EKind::Relocated:
-        return {FLinearColor(.8f,.8f,.8f),LDHUDStyle::TypeLabel};
+        return {LDInk::FloatPlain,LDHUDStyle::TypeLabel};
     default: return {LDHUDStyle::Celebration,LDHUDStyle::TypeBanner};
     }
 }
@@ -591,8 +600,8 @@ FWorldFeedbackLook WorldFeedbackLookOf(LDWorldFeedback::EKind Kind)
 // cue: the pair alone cannot tell which side came last).
 FLinearColor WorldFeedbackReactionInk(uint8 Element)
 {
-    static const FLinearColor Inks[]={FLinearColor::White,FLinearColor(1.f,.45f,.12f),FLinearColor(.3f,.65f,1.f),FLinearColor(.75f,.45f,1.f),
-        FLinearColor(.45f,.95f,1.f),FLinearColor(.55f,.9f,.25f),FLinearColor(.85f,.9f,.95f)};
+    static const FLinearColor Inks[]={FLinearColor::White,LDInk::FloatFire,LDInk::FloatWater,LDInk::FloatShock,
+        LDInk::FloatChill,LDInk::FloatRot,LDInk::FloatPhysical};
     return Element<UE_ARRAY_COUNT(Inks)?Inks[Element]:FLinearColor::White;
 }
 bool WorldFeedbackIsReward(LDWorldFeedback::EKind Kind){return Kind==LDWorldFeedback::EKind::Experience;}
@@ -603,11 +612,12 @@ float WorldFeedbackEaseOut(float Progress)
     const float Rest=1.f-FMath::Clamp(Progress,0.f,1.f);
     return 1.f-Rest*Rest*Rest;
 }
-// Pop-in scale in tenths, so a growing line rasterizes only a few glyph sizes.
+// Pop-in scale. It is drawn as a render transform over the line's one rasterized size, so a smooth pop adds no glyph sizes
+// to the font atlas.
 float WorldFeedbackPop(double Age,double Seconds,float From)
 {
     if(Age<0.||Age>=Seconds){return 1.f;}
-    return FMath::RoundToFloat(FMath::Lerp(From*10.f,10.f,float(Age/Seconds)))/10.f;
+    return FMath::Lerp(From,1.f,float(Age/Seconds));
 }
 // The interface's bold figures at the local text scale. The outline fades with the line: Slate draws a text
 // outline in its own colour, not the tint's opacity.
@@ -627,6 +637,7 @@ void ULDWorldFeedback::ClearShown()
 {
     Held.Reset();
     Floaters.Reset();
+    Sparks.Reset();
     LevelUpAt=-1.;
 }
 
@@ -682,6 +693,9 @@ void ULDWorldFeedback::Present(const LDWorldFeedback::FEvent& Event,double Now)
         const bool bOwnTick=Tracker.PeriodicDealtOn(Event.Handle,Event.HitId);
         if(!bOwnTick&&!(Event.HitAtMs>0&&Tracker.DealtAt(Event.HitAtMs))){return;}
         bRolling=bOwnTick&&Event.Kind==EKind::UnitDamage;
+        // A blow of the own body sparks on the unit it struck; its damage-over-time ticks do not.
+        if(!bOwnTick&&!Sparks.ContainsByPredicate([&Event,Now](const LDWorldFeedback::FSpark& Shown){return Shown.Handle==Event.Handle&&Now-Shown.BornAt<.08;}))
+        {Sparks.Add(LDWorldFeedback::FSpark{Event.Handle,Event.Epoch,Now});}
     }
     else if(Event.bOwn&&Event.Kind==EKind::DamageTaken&&Event.PeriodicSource!=0){bRolling=true;}
     if(bRolling)
@@ -839,6 +853,7 @@ void ULDWorldFeedback::NativeTick(const FGeometry& Geometry,float Delta)
         return Now-(Shown.bRolling?Shown.LastAddAt:Shown.BornAt)>=LDHUDStyle::FloatSeconds
             ||(!Shown.Event.bOwn&&(!Frame||!Relay->ReadPresentedLocation(Shown.Event.Handle,Shown.Event.Epoch,Presented)));
     });
+    Sparks.RemoveAll([Now](const LDWorldFeedback::FSpark& Shown){return Now-Shown.BornAt>=LDWorldFeedback::SparkRingSeconds;});
     if(LevelUpAt>=0.&&Now-LevelUpAt>=WorldFeedbackEffectSeconds){LevelUpAt=-1.;}
 }
 
@@ -860,7 +875,7 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
             FSlateDrawElement::MakeBox(E,Base+1,G.ToPaintGeometry(),&EdgeBrush,ESlateDrawEffect::None,Edge);
         }
     }
-    if(Floaters.IsEmpty()&&LevelUpAt<0.){return Base;}
+    if(Floaters.IsEmpty()&&Sparks.IsEmpty()&&LevelUpAt<0.){return Base;}
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     const ALDGameState* Public=World?World->GetGameState<ALDGameState>():nullptr;
     FSlateRenderer* Renderer=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetRenderer():nullptr;
@@ -888,12 +903,15 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
     const float TextScale=PC->Controls?PC->Controls->TextScale:1.f;
     const TSharedRef<FSlateFontMeasure> FontMeasure=Renderer->GetFontMeasureService();
     // One line whose bottom edge rests on Anchor.Y; AlignX 0, .5 or 1 puts Anchor.X at its left edge, centre or right
-    // edge, and Scale grows the line from that point. Returns the unscaled extent.
+    // edge, and Scale grows the line from that point. Returns the unscaled extent. Scale is a render transform: Slate
+    // rasterizes text at its layout scale only, so a pop never adds glyph sizes to the font atlas (a full atlas flushes the
+    // font cache and invalidates every widget).
     auto Draw=[&](int32 Layer,const FString& Line,const FSlateFontInfo& Font,const FLinearColor& Ink,const FVector2f& Anchor,float AlignX,float Scale)
     {
         const FVector2f Extent=FontMeasure->Measure(Line,Font);
-        const FVector2f Corner(Anchor.X-Extent.X*Scale*AlignX,Anchor.Y-Extent.Y*Scale);
-        FSlateDrawElement::MakeText(E,Base+Layer,G.ToPaintGeometry(Extent,FSlateLayoutTransform(Scale,Corner)),Line,Font,ESlateDrawEffect::None,Ink);
+        const FVector2f Corner(Anchor.X-Extent.X*AlignX,Anchor.Y-Extent.Y);
+        FSlateDrawElement::MakeText(E,Base+Layer,G.ToPaintGeometry(Extent,FSlateLayoutTransform(Corner),FSlateRenderTransform(Scale),FVector2f(AlignX,1.f)),
+            Line,Font,ESlateDrawEffect::None,Ink);
         return Extent;
     };
     // UI-18: a float that would sit on the HUD chrome (the reserved areas the world labels and edge marks avoid) steps
@@ -971,6 +989,35 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
         }
     }
 
+    // The spark of each own blow stands at the struck unit's chest, under the numbers.
+    if(bUnits)
+    {
+        const float Strength=PC->Controls&&PC->Controls->bReduceCombatEffects?.45f:1.f;
+        const LDUIPaint::FContext SparkPaint(E,Base,G,Strength);
+        for(const LDWorldFeedback::FSpark& Spark:Sparks)
+        {
+            FVector Presented;FVector2f Struck;
+            if(!Relay->ReadPresentedLocation(Spark.Handle,Spark.Epoch,Presented)||!Project(Presented+FVector(0.,0.,WorldFeedbackUnitNumberCm),Struck)||!OnScreen(Struck)){continue;}
+            const double Since=Now-Spark.BornAt;
+            const FVector2D Middle(Struck);
+            constexpr double CoreRadius=11.;
+            LDFx::Burst(SparkPaint,Base+1,FBox2D(Middle-FVector2D(CoreRadius,CoreRadius),Middle+FVector2D(CoreRadius,CoreRadius)),LDHUDStyle::DamageDealt,
+                Since,LDWorldFeedback::SparkRingGrowth,LDWorldFeedback::SparkRingSeconds,3.f,true);
+            if(Since<0.||Since>=LDWorldFeedback::SparkRaySeconds){continue;}
+            const float Out=LDTween::Progress(Since,LDWorldFeedback::SparkRaySeconds,LDTween::ECurve::EaseOut);
+            const FLinearColor RayInk=LDHUDStyle::DamageDealt.CopyWithNewOpacity(1.f-Out*Out);
+            // Each unit's rays keep their own turn for the spark's life.
+            const double Turn=double(GetTypeHash(Spark.Handle)%72u)*UE_DOUBLE_TWO_PI/72.+Spark.BornAt;
+            for(int32 Ray=0;Ray<LDWorldFeedback::SparkRays;++Ray)
+            {
+                const double Angle=Turn+UE_DOUBLE_TWO_PI*double(Ray)/double(LDWorldFeedback::SparkRays);
+                const FVector2D Way(FMath::Cos(Angle),FMath::Sin(Angle));
+                const double Tip=double(FMath::Lerp(14.f,38.f,Out));
+                SparkPaint.Line(Base+1,Middle+Way*(Tip-double(FMath::Lerp(10.f,3.f,Out))),Middle+Way*Tip,RayInk,3.f);
+            }
+        }
+    }
+
     // Floating numbers rise with an ease-out, pop in and fade over their last 40%. Own numbers start above the own bars;
     // a unit's start at its chest beside the body and rise into its head area, ending below its label rows; rewards
     // stack in rows beside the own body and drift up less.
@@ -986,7 +1033,7 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
             const bool bCritical=(Floater.Event.HitFlags&LDObservation::Critical)!=0;
             const bool bHeavy=bCritical||(Floater.Event.HitFlags&LDCombatCues::DealtLethal)!=0;
             // A critical hit gold, else warm white.
-            FLinearColor WordInk=bCritical?LDHUDStyle::DamageCritical:FLinearColor(1.f,.93f,.72f);
+            FLinearColor WordInk=bCritical?LDHUDStyle::DamageCritical:LDInk::FloatDamage;
             WordInk.A*=WordAlpha;
             const FSlateFontInfo WordFont=WorldFeedbackFont(bHeavy?LDHUDStyle::TypeBanner:LDHUDStyle::TypeTitle,TextScale,3,WordAlpha);
             FVector2f WordAnchor(WordAt.X,WordAt.Y-WorldFeedbackWordRise*TextScale*WorldFeedbackEaseOut(WordProgress));
@@ -1095,7 +1142,11 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
             const float Shake=float(1.-Age/.35)*4.f*TextScale;
             Anchor.X+=Shake*FMath::Sin(float(Age)*90.f);Anchor.Y+=Shake*FMath::Cos(float(Age)*70.f);
         }
-        Draw(2,Floater.Text,Font,Ink,SteppedOffChrome(Floater,Font,Anchor,AlignX,1.3f),AlignX,WorldFeedbackPop(Now-Floater.PopAt,WorldFeedbackPopSeconds,1.3f));
+        // A reward line stands in a row of words: it keeps the small pop. A merged number pops small too, it only lands once.
+        const bool bBorn=!bReward&&Floater.PopAt==Floater.BornAt;
+        const float NumberPop=bReward?1.f:LDWorldFeedback::NumberScale(bBorn?Age:LDWorldFeedback::SettleSeconds,LifeProgress);
+        Draw(2,Floater.Text,Font,Ink,SteppedOffChrome(Floater,Font,Anchor,AlignX,1.3f),AlignX,
+            NumberPop*(bBorn?1.f:WorldFeedbackPop(Now-Floater.PopAt,WorldFeedbackPopSeconds,1.3f)));
     }
     // Text outlines draw one layer under their fill.
     return Base+6;

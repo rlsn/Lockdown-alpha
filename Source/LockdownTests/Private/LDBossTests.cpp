@@ -14,6 +14,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
+#include "LDTestSchedule.h"
 #include "UObject/UnrealType.h"
 #include <limits>
 
@@ -73,17 +74,7 @@ FLDCombatBodyRef BossBody(const FLDBossState& State)
 
 FLDPublicMatchView ViewAt(const FLDBossState& State, int64 NowMs)
 {
-    FLDPublicMatchView View;
-    View.Generation = 1;
-    View.PublicRevision = 1;
-    View.Phase = ELDMatchPhase::Development;
-    View.ServerNowMs = NowMs;
-    View.StartedAtMs = State.Rules.StartedAtMs;
-    View.OpenAtMs = 1000000;
-    // #198: world schedules are field progress T; a field running since T=0 at authority 0 makes T equal NowMs.
-    View.Timeline.Generation = View.Generation;
-    View.Timeline.Stage = ELDMatchStage::FinalField;
-    View.Timeline.FieldEndT = -1;
+    FLDPublicMatchView View = LDTestSchedule::ViewAt(NowMs, State.Rules.StartedAtMs);
     View.Boss = State.View();
     return View;
 }
@@ -270,9 +261,9 @@ bool FLDBossFieldLifecycleTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("Its combat values stay as approved (5500 HP, 210 attack)"),
         Row && Row->HPP2 == 550000 && Row->AttackP2 == 21000);
     LDProgression::FRewardAmounts Amounts;
-    bGood &= TestTrue(TEXT("The last hit's DeathReward is the approved 650 XP"),
+    bGood &= TestTrue(TEXT("The last hit's DeathReward is the approved 800 XP"),
         LDProgression::MonsterKillReward(*Catalog, FName(*Rules.Id), 0, Amounts) == ELDGrowthReason::None
-        && Amounts.XP == 650);
+        && Amounts.XP == 800);
     bGood &= TestTrue(TEXT("The Boss is not a camp and never takes a camp growth stage"),
         LDProgression::MonsterKillReward(*Catalog, FName(*Rules.Id), 1, Amounts) == ELDGrowthReason::DataInvalid
         && Amounts.XP == 0);

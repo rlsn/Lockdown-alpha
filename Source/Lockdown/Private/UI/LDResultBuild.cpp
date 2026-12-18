@@ -85,7 +85,7 @@ UWidget* BoardIcon(UWidgetTree* Tree, const FLDDemoContentDefinitions* Content, 
         Slot->SetHorizontalAlignment(HAlign_Center);
         Slot->SetVerticalAlignment(VAlign_Center);
     }
-    if (!Name.IsEmpty()) { Box->SetToolTipText(FText::FromString(Name)); }
+    LDWidgets::SetTip(Box, Name);
     return Box;
 }
 }
@@ -169,7 +169,7 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
                 { return A.DefinitionId == Column.Active; });
                 if (FoundActive)
                 {
-                    Icon->SetToolTipText(FText::FromString(LDHUD::ContentName(Content, Column.Active.ToString())));
+                    LDWidgets::SetTip(Icon, LDHUD::ContentName(Content, Column.Active.ToString()));
                 }
             }
         }
@@ -183,8 +183,8 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
         {
             const LDHUD::FEquippedView& Entry = Column.Entries[EntryIndex];
             UWidget* Tile = BoardIcon(Tree, Content, Entry.Card, TileSize, true);
-            if (Entry.Copies > 1) { Tile->SetToolTipText(FText::FromString(LDHUD::ContentName(Content, LDHUD::CardDefinition(Entry.Card).ToString())
-                + TEXT(" ") + LDTerms::CopiesBadge(Entry.Copies))); }
+            if (Entry.Copies > 1) { LDWidgets::SetTip(Tile, LDHUD::ContentName(Content, LDHUD::CardDefinition(Entry.Card).ToString())
+                + TEXT(" ") + LDTerms::CopiesBadge(Entry.Copies)); }
             Grid->AddChildToWrapBox(Tile);
         }
         if (Visible < Column.Entries.Num())
@@ -195,7 +195,7 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
             TArray<FString> Names;
             for(int32 EntryIndex=Visible;EntryIndex<Column.Entries.Num();++EntryIndex)
             {Names.Add(LDHUD::ContentName(Content,LDHUD::CardDefinition(Column.Entries[EntryIndex].Card).ToString()));}
-            More->SetToolTipText(FText::FromString(FString::Join(Names,TEXT("\n"))));
+            LDWidgets::SetTip(More,FString::Join(Names,TEXT("\n")));
             Grid->AddChildToWrapBox(More);
         }
     }

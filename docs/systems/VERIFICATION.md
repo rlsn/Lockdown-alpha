@@ -25,6 +25,7 @@
 | 指令、回执、视图同步等真实拥有连接行为 | 对应的 `RunDemo*Check.ps1` 最小场景 | GrowthLink 约 1 分钟，Combat 约 4 分钟，Core、Camp、Vision 3–6 分钟，Capture 约 11 分钟 | 改到该行为的一批，一次 |
 | 满房真实连接 | `RunDemoOpponentCheck.ps1`（实时整局） | 约 15 分钟 | 只在集成 |
 | 帧率 | `RunPerfBudget.ps1 -Match -PackageRoot <打包目录>` | 约 1.5 分钟，另加打包 | 只在集成 |
+| 真负载节奏（转场尖峰、终局弹幕尾帧） | `RunPerfBudget.ps1 -Pacing -PackageRoot <打包目录>`（见[真负载节奏](#真负载节奏)） | 约 3–4 分钟，另加打包 | 改营地转场、特效预算或飞行特效的一批，集成时一次 |
 | 打包 | `PackageWin64.ps1`（只改 C++ 用 `-SkipCook`，改了少量资产用 `-Iterate`） | 本机热工作区全量约 2–3 分钟，`-Iterate` 约 1.5 分钟，`-SkipCook` 约 1 分钟；新工作区首次约 6 分钟 | 只在集成 |
 
 ### 成长的四层验证
@@ -49,7 +50,23 @@
 - 每个 AI 都放过技能卡面且经验有增长。
 
 `LogLD*: Warning: LD_*` 一类的游戏告警（如营地回位受阻 `LD_CAMP_RETURN_DEAD_END`、Boss 寻路被拒 `LD_BOSS_PATH_REJECTED`）按标识计数并列出，不判失败。
+引擎错误行照常判失败：历史上的 `LogAssetManager: Error: Duplicate Rule overrides found for asset PrimaryAssetLabel:特效_方向技能_飞行`（以及界面覆盖里的 `特效_玩家阵亡`）来自运行时反复同步加载标签资产（P1-E 已改为只读注册表里的层，见 [VFX](VFX.md)），由 `CheckOfflineContracts.py` 的运行时标签加载检查防止回归。
 等级、击杀数、胜者与任何平衡数值都不判；它只有 Host 一个进程，没有远端连接，不能代替真实拥有连接的满房检查（不带 `-BotMatch` 的原入口）。
+
+### 真负载节奏
+
+`RunPerfBudget.ps1 -Pacing`（探针 `LDDemoPerfBudgetProbe.cpp` 的 `-LDDemoPerfBudgetPacing`，隐含 `-Match` 与 `-Audio`）：真实对局、满房 AI、开真实音频（不带 `-nosound`；其他模式加 `-Audio` 也可开声）、高画质，
+房主经 DEV 跳过（`SkipPreparation`、`AdvanceCountdown`、`OpenCapture`，只缩短两个测量窗之间的等待）依次走完三个窗：
+
+| 窗 | 范围 | 指标 |
+| --- | --- | --- |
+| `rest_entry` | F1 末尾到 R1 训练营地分帧就绪、放开屏障后 3 秒 | 最大帧（`frame_max_ms`） |
+| `rest_exit` | R1 返场倒计时开始到 F2 开场后 3 秒（含营地分帧退役与站起的入场保持） | 最大帧 |
+| `final_barrage` | 终局开场 3 秒后，房主（DEV 免伤、每秒传送到其余参赛者中心南侧）身边 15 m 内至少 6 名存活参赛者的帧，满 600 帧或 120 秒止，少于 300 帧判测量无效 | 99 分位帧（`frame_p99_ms`） |
+
+仓库里批准过的帧率预算只有满员人群的平均帧（[内容与数值：性能预算](../demo/CONTENT_AND_BALANCE.md#性能预算)），没有转场最大帧与混战 P99 的批准值。
+所以这三个窗只报告、不判失败：报告 `PerfBudget.json` 的 `pacing` 列出每窗的值与**提议阈值**（`proposed_threshold_ms`：转场最大帧 50 ms，即高画质 60 FPS 预算的 3 帧；弹幕 P99 33.3 ms，即 2 帧），`gated=false`；
+超出提议值或窗内有着色器编译帧时脚本只发警告。测量本身失效（缺窗、帧数不足、没有真实音频设备、检查失败）照常失败。提议阈值经 PO 批准后再改为门禁。
 
 ### 数据导入测试组
 

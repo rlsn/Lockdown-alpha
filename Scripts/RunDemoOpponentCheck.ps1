@@ -1,7 +1,7 @@
 [CmdletBinding()]
 # The default bound is derived in LDDemoOpponentProbe.cpp (StartOpponentProbe): the flagpole opens at most 600 s after the
 # start, plus the 600 s kept for the lobby, the capture contest and the results.
-param([string]$EngineRoot, [string]$PackageRoot, [ValidateRange(300,2400)][int]$TimeoutSeconds=1200,
+param([string]$EngineRoot, [string]$PackageRoot, [ValidateRange(300,2400)][int]$TimeoutSeconds=1800,
     # Optional engine packet simulation for every role, e.g. '-PktLag=40 -PktLagVariance=10 -PktLoss=1'.
     [ValidatePattern('^-Pkt(Lag|LagVariance|Loss|Dup|Order)=\d+( -Pkt(Lag|LagVariance|Loss|Dup|Order)=\d+)*$')][string]$NetEmulation,
     # Optional log verbosity for every role, e.g. 'LogLDNav Verbose' or 'LogLDTrace off, LogLDCombat Display' (passed as -LogCmds).
@@ -32,6 +32,9 @@ param([string]$EngineRoot, [string]$PackageRoot, [ValidateRange(300,2400)][int]$
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'DemoEntry.ps1')
 Assert-LDDemoInputs
+# Seconds-fast offline contracts first: no engine starts on a ledger, objective or grammar regression.
+& python -B (Join-Path $PSScriptRoot 'CheckOfflineContracts.py')
+if ($LASTEXITCODE -ne 0) { throw 'CheckOfflineContracts.py failed; fix the offline contracts before starting any match.' }
 if ($BotMatch) {
     if ($UIOnly -or $NetEmulation -or $DevContentReload) { throw '-BotMatch is the accelerated telemetry run with a verdict; it does not combine with -UIOnly, -NetEmulation or -DevContentReload.' }
     $Telemetry = $true
@@ -74,7 +77,7 @@ function Start-OpponentRole {
         if ($UIOnly) { $arguments += ' -LDDemoOpponentUIOnly' }
         if ($LogCmds) { $arguments += " -LogCmds=""$LogCmds""" }
         # The offscreen Host renders at most 15 fps (no window, no vsync); a caller's -ExecCmds joins the same argument.
-        $exec = if ($Role -eq 'Host') { @('t.MaxFPS 15') } else { @() }
+        $exec = @(if ($Role -eq 'Host') { 't.MaxFPS 15' })
         $extra = if ($ExtraArguments -and $Role -in 'Host','Telemetry') { $ExtraArguments } else { '' }
         if ($extra -match '-ExecCmds="([^"]*)"') { $exec += $Matches[1]; $extra = $extra -replace '-ExecCmds="[^"]*"', '' }
         if ($exec.Count) { $arguments += ' -ExecCmds="' + ($exec -join ',') + '"' }

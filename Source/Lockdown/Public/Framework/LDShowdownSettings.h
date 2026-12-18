@@ -19,6 +19,12 @@ struct LOCKDOWN_API FLDShowdownView
     UPROPERTY() int64 DeliverMs = 0;
     UPROPERTY() int64 EmblemLifeMs = 0;
     UPROPERTY() int32 WinScore = 0;
+    // Phase 2F 加速带: the final's final_boost_* pads on the streets (none: the pads are off) and the disk a body steps on.
+    UPROPERTY() TArray<FVector> BoostPadsCm;
+    // P3-C: each pad's forward along its road (unit, pitched with the slope, towards the gate its route leads to), one per
+    // BoostPadsCm entry (LDFieldEscort::SeatBoostPads); the runway's chevrons and air flow point this way.
+    UPROPERTY() TArray<FVector> BoostPadForwards;
+    UPROPERTY() float BoostRadiusCm = 0.f;
 };
 
 struct LOCKDOWN_API FLDShowdownParameters
@@ -32,6 +38,8 @@ struct LOCKDOWN_API FLDShowdownParameters
     int64 RespawnMs = 0;
     int64 DeliverMs = 0;
     int64 EmblemLifeMs = 0;
+    // SHOWDOWN.EmblemPickupFloorSec: the life a dropped emblem's new carrier is guaranteed (FLDTurfRushParams::PickupFloorMs).
+    int64 EmblemPickupFloorMs = 0;
     int32 WinScore = 0;
     double DeliveryRadiusCm = 0;
     double PickupRadiusCm = 0;

@@ -11,6 +11,7 @@
 #include "UI/LDHUD.h"
 #include "UI/LDChoicesPanel.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDWorkshop.h"
 #include "UI/LDTerms.h"
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDHUDStyle.h"
@@ -22,6 +23,8 @@
 #include "Components/EditableTextBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
@@ -30,6 +33,7 @@
 #include "Components/WidgetSwitcher.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Misc/Paths.h"
 #include "Framework/Application/SlateApplication.h"
 
@@ -177,6 +181,8 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     auto* Root=WidgetTree->ConstructWidget<UVerticalBox>();
     auto* Top=Row(Root);
     auto* Title=Text(TEXT("研究工作台"),25);Title->SetColorAndOpacity(Bright);
+    auto* Scope=Text(TEXT("仅测试房间"),16);Scope->SetColorAndOpacity(LDBroadcast::Orange);
+    auto* ScopeSlot=Top->AddChildToHorizontalBox(Scope);ScopeSlot->SetVerticalAlignment(VAlign_Center);ScopeSlot->SetPadding(FMargin(0,0,18,0));
     Top->AddChildToHorizontalBox(Title)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     Button(Top,TEXT("关闭 · Ctrl+回车"),[this](){ClosePanel();},TEXT("DevTestClose"));
     StatusText=Text(TEXT("等级 同步中"));Root->AddChildToVerticalBox(StatusText);
@@ -190,7 +196,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     {if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer())){PC->ReturnFromPractice();}},TEXT("VFXTestReturnToLobby"));
 
     VFXSection=WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(),TEXT("VFXPracticeSection"));Root->AddChildToVerticalBox(VFXSection);
-    Heading(VFXSection,TEXT("特效测试场 · 练习控制"));
+    Heading(VFXSection,TEXT("后街练功场 · 更多练习控制（三个常用开关在屏幕顶部）"));
     {
         auto* Line=Row(VFXSection);auto* Points=Field(TEXT("1"),TEXT("VFXTestPointAmount"));Line->AddChildToHorizontalBox(Points);
         Button(Line,TEXT("给予属性点"),[this,Points](){SendAmount(ELDDevTestOp::GrantTestPoints,Points->GetText().ToString());},TEXT("VFXTestGrantPoints"));
@@ -250,7 +256,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         if(Presets.IsValidIndex(I)){Send(ELDDevTestOp::ApplyBreakoutPreset,0,FName(Presets[I].Id));}
         else{ShowFeedback(TEXT("先选择质变样板。"));}
     },TEXT("ResearchApplyBreakout"));
-    ApplyBreakout->SetToolTipText(FText::FromString(TEXT("用所选质变样板替换本人构筑；原子草稿仍在构筑页。")));
+    LDWidgets::SetTip(ApplyBreakout,TEXT("用所选质变样板替换本人构筑；原子草稿仍在构筑页。"));
     FullControls.Add(ApplyBreakout);
     auto* Research=WidgetTree->ConstructWidget<UVerticalBox>();ResearchBody=Research;Root->AddChildToVerticalBox(Research);
     auto* Nav=Row(Research);
@@ -457,7 +463,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Button(Line,TEXT("记录 A"),[this](){Sample(false,2);},TEXT("ResearchTrialA"));
         Button(Line,TEXT("记录 B"),[this](){Sample(false,3);},TEXT("ResearchTrialB"));
         TelemetryDetails=Text(TEXT("等待权威样本"),14);TelemetryDetails->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
-        TelemetryDetails->SetToolTipText(FText::FromString(TEXT("复用正式 Combat ledger：不计休息训练与隔离组。DPS 按真实模拟时间，包含所选区间内的等待；切换构筑不会清除已释放效果。")));
+        LDWidgets::SetTip(TelemetryDetails,TEXT("复用正式 Combat ledger：不计休息训练与隔离组。DPS 按真实模拟时间，包含所选区间内的等待；切换构筑不会清除已释放效果。"));
         L->AddChildToVerticalBox(TelemetryDetails);
         Heading(R,TEXT("伤害来源 · 本次测量区间"));
         SourceDetails=Text(TEXT("尚无伤害"),15,true);R->AddChildToVerticalBox(SourceDetails);
@@ -473,7 +479,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Button(Line,TEXT("帧耗时"),[this](){if(auto* PC=GetOwningPlayer()){PC->ConsoleCommand(TEXT("stat unit"));}});
         Line=Row(R);auto* Network=Picker();
         for(const TCHAR* T:{TEXT("正常网络"),TEXT("延迟 100ms"),TEXT("200ms ＋ 丢包 5%")}){Network->AddOption(T);}
-        Network->SetToolTipText(FText::FromString(TEXT("只设置本进程；房主网络驱动的模拟可能影响所有相连客户端。")));
+        LDWidgets::SetTip(Network,TEXT("只设置本进程；房主网络驱动的模拟可能影响所有相连客户端。"));
         Network->SetSelectedIndex(0);Line->AddChildToHorizontalBox(Network);
         Button(Line,TEXT("应用到本机"),[this,Network]()
         {
@@ -496,19 +502,28 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     auto* FeedbackHeight=WidgetTree->ConstructWidget<USizeBox>();FeedbackHeight->SetMinDesiredHeight(44);FeedbackHeight->SetContent(FeedbackLine);
     Root->AddChildToVerticalBox(FeedbackHeight)->SetPadding(FMargin(0,6,0,0));
     Root->AddChildToVerticalBox(Text(TEXT("试验房间不计无作弊对局。仅改变本人；整局和 AI 控制限房主。"),13,true));
-    MainPanel=LDWidgets::Panel(WidgetTree,Root,FMargin(20));
+    MainPanel=LDWidgets::Panel(WidgetTree,Root,FMargin(28,20));
+    MainPanel->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White,10.f,Bright.CopyWithNewOpacity(.22f),1.f));
+    MainPanel->SetBrushColor(FLinearColor(FColor(10,15,21,222)));
     auto* Width=WidgetTree->ConstructWidget<USizeBox>();Width->SetWidthOverride(1600);Width->SetContent(MainPanel);
     auto* Fit=LDWidgets::Fit(WidgetTree,Width);
     auto* Frame=WidgetTree->ConstructWidget<UBorder>();Frame->SetBrushColor(FLinearColor::Transparent);
     Frame->SetPadding(FMargin(16));Frame->SetHorizontalAlignment(HAlign_Center);Frame->SetVerticalAlignment(VAlign_Center);Frame->SetContent(Fit);
-    WidgetTree->RootWidget=Frame;SetVisibility(bOpen?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
+    // P4-C: the drawer and, over it at the top centre, the practice strip; each shows on its own (ApplyVisibility).
+    MainFrame=Frame;
+    auto* Layers=WidgetTree->ConstructWidget<UOverlay>();
+    UOverlaySlot* FrameLayer=Layers->AddChildToOverlay(Frame);FrameLayer->SetHorizontalAlignment(HAlign_Fill);FrameLayer->SetVerticalAlignment(VAlign_Fill);
+    PracticeStrip=BuildStrip();
+    UOverlaySlot* StripLayer=Layers->AddChildToOverlay(PracticeStrip);StripLayer->SetHorizontalAlignment(HAlign_Center);StripLayer->SetVerticalAlignment(VAlign_Top);
+    StripLayer->SetPadding(FMargin(0,LDDevPanel::StripTop,0,0));
+    WidgetTree->RootWidget=Layers;ApplyVisibility();
     return Super::RebuildWidget();
 }
 
 UWidget* ULDDevTestPanel::FocusScope() const{return MainPanel;}
 UWidget* ULDDevTestPanel::HitArea() const{return MainPanel;}
-void ULDDevTestPanel::OpenPanel(){bOpen=true;SetVisibility(ESlateVisibility::SelfHitTestInvisible);}
-bool ULDDevTestPanel::ClosePanel(){bOpen=false;SetVisibility(ESlateVisibility::Collapsed);return true;}
+void ULDDevTestPanel::OpenPanel(){bOpen=true;ApplyVisibility();}
+bool ULDDevTestPanel::ClosePanel(){bOpen=false;ApplyVisibility();return true;}
 void ULDDevTestPanel::ShowPage(int32 I)
 {
     if(!Pages||I<0||I>=Pages->GetNumWidgets()){return;}
@@ -566,6 +581,14 @@ void ULDDevTestPanel::Present(const FLDProgressionView* P,const FLDCombatOwnerVi
 {
     if(!MainPanel){return;}Catalog=Content;if(Content){BuildCatalog(*Content);}
     const bool Practice=ALDVFXTestGameMode::IsTestWorld(GetWorld());
+    {
+        const auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer());
+        const ULDWorkshop* Page=Owner&&Owner->HUDUI?Owner->HUDUI->Workshop.Get():nullptr;
+        const bool bBuildUp=Page&&(Page->IsOpen()||Page->IsOpening()||Page->IsRingActive());
+        const bool bShow=LDDevPanel::StripShown(Practice,bBuildUp,bOpen);
+        if(bShow!=bStripShown){bStripShown=bShow;ApplyVisibility();}
+        if(bStripShown){PresentStrip(P,C,Host);}
+    }
     ResearchShow(VFXSection,Practice);ResearchShow(ResearchBody,!Practice);
     for(const auto& W:FullControls){ResearchShow(W,!Practice);}
     if(DummyHealthButton){DummyHealthButton->SetIsEnabled(Host);}
@@ -729,7 +752,7 @@ void ULDDevTestPanel::RefreshDraft()
             ?TEXT(" → ")+LDHUD::ContentName(Catalog,Card.Target.Active.ToString()):FString();
         const FString Label=FString::Printf(TEXT("%d · %s · %s%s · %s"),Index+1,*LDHUD::ContentName(Catalog,Card.DefinitionId.ToString()),
             *Target,*Pick,Elements[uint8(Card.Target.Element)]);
-        SetText(DraftCardLabels[I],Label);DraftCardLabels[I]->SetToolTipText(FText::FromString(Label+TEXT("\n")+Card.DefinitionId.ToString()));
+        SetText(DraftCardLabels[I],Label);LDWidgets::SetTip(DraftCardLabels[I],Label+TEXT("\n")+Card.DefinitionId.ToString());
     }
     SetText(CardPageLabel,FString::Printf(TEXT(" %d / %d · %d 张 "),CardPage+1,FMath::Max(1,FMath::DivideAndRoundUp(Draft.Cards.Num(),ResearchCardsPerPage)),Draft.Cards.Num()));
     FLDGrowthBuild Preview;FString Error;const auto Reason=LDResearch::Compile(*Catalog,Draft,1,Preview,Error);
@@ -944,4 +967,108 @@ void ULDDevTestPanel::ExportTelemetry()
     for(int32 I=0;I<Interval.Facts.Num();++I){Interval.Facts[I]-=Baseline.Facts[I];}
     Append(TEXT("interval"),Interval);Append(TEXT("A"),TrialA);Append(TEXT("B"),TrialB);
     FPlatformApplicationMisc::ClipboardCopy(*CSV);ShowFeedback(TEXT("已复制 CSV；金额列保留 P2，计数列为整数。"));
+}
+int32 LDDevPanel::BudgetSegment(bool bUnlimited,int32 Level)
+{
+    if(bUnlimited){return 0;}
+    // The highest real-check level at or below the player's level lights (a real check sets exactly its level).
+    for(int32 Index=int32(UE_ARRAY_COUNT(LDPracticeRoom::BudgetLevels))-1;Index>=0;--Index)
+    {
+        if(Level>=LDPracticeRoom::BudgetLevels[Index]){return Index+1;}
+    }
+    return INDEX_NONE;
+}
+bool LDDevPanel::StripShown(bool bPractice,bool bBuildPageUp,bool bDrawerOpen)
+{
+    return bPractice&&!bBuildPageUp&&!bDrawerOpen;
+}
+UWidget* ULDDevTestPanel::BuildStrip()
+{
+    // Three toggles on the dark glass of the drawer: world buttons, so a click never takes keyboard focus from the game.
+    auto* Row=WidgetTree->ConstructWidget<UHorizontalBox>();
+    const auto Segment=[this,Row](const FString& Label,TFunction<void()> Action,FName Name,float Gap)
+    {
+        ULDCommandButton* Button=LDWidgets::Button(WidgetTree,Label,MoveTemp(Action),true,Name);
+        auto Style=Button->GetStyle();Style.NormalPadding=FMargin(12,6);Style.PressedPadding=Style.NormalPadding;Button->SetStyle(Style);
+        UHorizontalBoxSlot* Place=Row->AddChildToHorizontalBox(Button);Place->SetPadding(FMargin(0,0,Gap,0));Place->SetVerticalAlignment(VAlign_Center);
+        return Button;
+    };
+    const auto Caption=[this,Row](const FString& Label,float Left)
+    {
+        UTextBlock* Words=LDWidgets::Text(WidgetTree,Label,15);Words->SetColorAndOpacity(DevPanelAccent);
+        UHorizontalBoxSlot* Place=Row->AddChildToHorizontalBox(Words);Place->SetPadding(FMargin(Left,0,8,0));Place->SetVerticalAlignment(VAlign_Center);
+    };
+    Caption(TEXT("连招"),0.f);
+    const int64 Budgets[]={LDPracticeRoom::UnlimitedBudget,LDPracticeRoom::BudgetLevels[0],LDPracticeRoom::BudgetLevels[1]};
+    for(int32 Index=0;Index<int32(UE_ARRAY_COUNT(Budgets));++Index)
+    {
+        const int64 Amount=Budgets[Index];
+        BudgetButtons.Add(Segment(LDPracticeRoom::BudgetLabel(Amount),[this,Amount](){Send(ELDDevTestOp::SetPracticeBudget,Amount);},
+            FName(*FString::Printf(TEXT("PracticeBudget%d"),Index)),Index+1<int32(UE_ARRAY_COUNT(Budgets))?4.f:0.f));
+    }
+    Caption(TEXT("陪练"),22.f);
+    for(int32 Index=0;Index<=int32(ELDPracticeSparring::EmblemRunner);++Index)
+    {
+        const ELDPracticeSparring Mode=ELDPracticeSparring(Index);
+        ULDCommandButton* Button=Segment(LDPracticeRoom::SparringLabel(Mode),[this,Index](){Send(ELDDevTestOp::SetPracticeSparring,Index);},
+            FName(*FString::Printf(TEXT("PracticeSparring%d"),Index)),Index<int32(ELDPracticeSparring::EmblemRunner)?4.f:0.f);
+        SparringButtons.Add(Button);
+    }
+    Caption(TEXT("街区"),22.f);
+    ResetButton=Segment(TEXT("一键复原街区"),[this](){Send(ELDDevTestOp::ResetPracticeBlock);},TEXT("PracticeReset"),4.f);
+    DuelButton=Segment(TEXT("好友斗牛 PK：关"),[this]()
+    {
+        const ALDPracticeRoomState* Room=ALDPracticeRoomState::Find(GetWorld());
+        Send(ELDDevTestOp::SetPracticeDuel,Room&&Room->bDuel?0:1);
+    },TEXT("PracticeDuel"),0.f);
+    auto* StripGlass=WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(),TEXT("PracticeStrip"));
+    StripGlass->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White,10.f,Bright.CopyWithNewOpacity(.22f),1.f));
+    StripGlass->SetBrushColor(FLinearColor(FColor(10,15,21,222)));
+    StripGlass->SetPadding(FMargin(18,8));StripGlass->SetContent(Row);
+    return StripGlass;
+}
+void ULDDevTestPanel::PresentStrip(const FLDProgressionView* P,const FLDCombatOwnerView* C,bool bHost)
+{
+    const int32 Lit=LDDevPanel::BudgetSegment(C&&C->bUnlimitedSkills,P&&P->bValid?int32(P->Level):0);
+    for(int32 Index=0;Index<BudgetButtons.Num();++Index)
+    {
+        if(BudgetButtons[Index]){LDWidgets::SetLook(BudgetButtons[Index],Index==Lit?LDUIPaint::EButton::TagOn:LDUIPaint::EButton::Normal);}
+    }
+    const ALDPracticeRoomState* Room=ALDPracticeRoomState::Find(GetWorld());
+    for(int32 Index=0;Index<SparringButtons.Num();++Index)
+    {
+        ULDCommandButton* Button=SparringButtons[Index];
+        if(!Button){continue;}
+        const ELDPracticeSparring Mode=ELDPracticeSparring(Index);
+        const bool bAvailable=LDPracticeRoom::IsSparringAvailable(Mode);
+        LDWidgets::SetLook(Button,Room&&Room->Sparring==Mode?LDUIPaint::EButton::TagOn:LDUIPaint::EButton::Normal);
+        if(Button->GetIsEnabled()!=(bHost&&bAvailable)){Button->SetIsEnabled(bHost&&bAvailable);}
+        if(!bAvailable){LDWidgets::SetTip(Button,TEXT("这块练功场暂时开不了这个陪练"));}
+        else if(!bHost){LDWidgets::SetTip(Button,TEXT("陪练由房主切换"));}
+    }
+    for(ULDCommandButton* Button:{ResetButton.Get(),DuelButton.Get()})
+    {
+        if(Button&&Button->GetIsEnabled()!=bHost){Button->SetIsEnabled(bHost);if(!bHost){LDWidgets::SetTip(Button,TEXT("由房主操作"));}}
+    }
+    if(DuelButton)
+    {
+        const bool bDuel=Room&&Room->bDuel;
+        LDWidgets::SetLook(DuelButton,bDuel?LDUIPaint::EButton::TagOn:LDUIPaint::EButton::Normal);
+        SetText(Cast<UTextBlock>(DuelButton->GetContent()),bDuel?TEXT("好友斗牛 PK：开"):TEXT("好友斗牛 PK：关"));
+    }
+}
+void ULDDevTestPanel::ApplyVisibility()
+{
+    const auto Show=[](UWidget* Widget,bool bShow)
+    {
+        const ESlateVisibility Wanted=bShow?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed;
+        if(Widget&&Widget->GetVisibility()!=Wanted){Widget->SetVisibility(Wanted);}
+    };
+    Show(MainFrame,bOpen);
+    Show(PracticeStrip,bStripShown);
+    const ESlateVisibility Whole=bOpen||bStripShown?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed;
+    if(GetVisibility()!=Whole){SetVisibility(Whole);}
+}bool ULDDevTestPanel::IsStripHit(FVector2D Absolute) const
+{
+    return bStripShown&&PracticeStrip&&PracticeStrip->IsVisible()&&PracticeStrip->GetCachedGeometry().IsUnderLocation(Absolute);
 }

@@ -110,6 +110,34 @@ ELDDailyModifier LDPacing::TallyDailyVote(const TArray<ELDDailyModifier>& Candid
     return Candidates[Decider->Choice];
 }
 
+bool LDPacing::DailyHas(ELDDailyModifier Active, ELDDailyModifier Secondary, ELDDailyModifier Modifier)
+{
+    return Modifier != ELDDailyModifier::None && (Active == Modifier || Secondary == Modifier);
+}
+
+ELDDailyModifier LDPacing::PickOvertimeDaily(uint64 Seed, ELDDailyModifier Active, const TArray<ELDDailyModifier>& Used)
+{
+    TArray<ELDDailyModifier> Fresh, Every;
+    for (int32 Index = 1; Index <= DailyModifiers; ++Index)
+    {
+        const ELDDailyModifier Candidate = ELDDailyModifier(Index);
+        if (Candidate == Active || !DailyAllowed(Candidate, DailySegments - 1)) { continue; }
+        Every.Add(Candidate);
+        if (!Used.Contains(Candidate)) { Fresh.Add(Candidate); }
+    }
+    const TArray<ELDDailyModifier>& Pool = Fresh.IsEmpty() ? Every : Fresh;
+    return Pool.IsEmpty() ? ELDDailyModifier::None : Pool[int32(LDAirdrop::Mix(Seed) % uint64(Pool.Num()))];
+}
+
+bool LDPacing::StepOvertimeDaily(int64 NowMs, int64 EndsAtMs, int64 RemainingMs, uint64 Seed, ELDDailyModifier Active,
+    const TArray<ELDDailyModifier>& Used, ELDDailyModifier& InOutSecondary)
+{
+    if (InOutSecondary != ELDDailyModifier::None || RemainingMs <= 0 || EndsAtMs <= 0 || NowMs >= EndsAtMs
+        || EndsAtMs - NowMs > RemainingMs) { return false; }
+    InOutSecondary = PickOvertimeDaily(Seed, Active, Used);
+    return InOutSecondary != ELDDailyModifier::None;
+}
+
 namespace LDPacingDetail
 {
 // The cumulative ends of the timed segments, or false when the lengths are not the approved three positive values.
@@ -210,6 +238,14 @@ int64 LDPacing::ShareBp(int64 Amount, int64 Bp)
 int64 LDPacing::CutCooldownMs(int64 DurationMs, int64 CutBp)
 {
     return FMath::Max<int64>(1, ShareBp(DurationMs, 10000 - FMath::Clamp<int64>(CutBp, 0, 10000)));
+}
+
+int64 LDPacing::HasteCooldownMs(int64 DurationMs, int64 HasteBp)
+{
+    if (DurationMs <= 0 || HasteBp <= 0) { return DurationMs; }
+    const int64 Divisor = 10000 + FMath::Min<int64>(HasteBp, 1000000);
+    // DurationMs stays far below MAX_int64 / 10000 (a cooldown is at most a match long).
+    return FMath::Max<int64>(1, (DurationMs * 10000 + Divisor - 1) / Divisor);
 }
 
 void LDPacing::RainLandOffsets(int64 SegmentMs, int64 IntervalMs, TArray<int64>& Out)

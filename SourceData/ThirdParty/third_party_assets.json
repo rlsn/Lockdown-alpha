@@ -881,6 +881,328 @@
       ],
       "modifications": "See SourceData/Art/SketchfabMonsters/LICENSE.txt.",
       "domain_manifest": "SourceData/Art/art_assets.json#packs/sketchfab-monsters"
+    },
+    {
+      "id": "sketchfab-p5a",
+      "name": "Sketchfab Phase 5A props (15 CC BY 4.0 models)",
+      "author": "Isuk, Gunnar Correa, PepeGames, prakashph, Kirilllucas, polbrainstorm, jjj0605, Unka II, Rylae Shylna, aleksandarpaskas, robfitzy, Toonz Media Group, Ethan Buot, Saigon Sidewalk Assets, Kroko.blend (see Content/ThirdParty/CCBY/SketchfabP5A/CREDITS.md)",
+      "domains": [
+        "art"
+      ],
+      "source": {
+        "kind": "web",
+        "url": "https://sketchfab.com/",
+        "acquired": "2026-12-17"
+      },
+      "license": {
+        "name": "CC BY 4.0 (Creative Commons Attribution 4.0)",
+        "file": "SketchfabP5A/LICENSE.txt"
+      },
+      "rights": {
+        "acquisition_cost": "free (Sketchfab download)",
+        "commercial_use": "yes (CC BY 4.0, with attribution)",
+        "ai_input": "allowed",
+        "ai_training": "not evaluated",
+        "public_source_redistribution": "yes, with attribution (CC BY 4.0)",
+        "private_collaborator_sharing": "yes"
+      },
+      "storage": "tracked",
+      "original_path": "Content/ThirdParty/CCBY/SketchfabP5A",
+      "adapted_paths": [
+        "SourceData/Art/SketchfabP5A",
+        "Content/Lockdown/Art/Props/p5a_emblem_spraycan",
+        "Content/Lockdown/Art/Props/p5a_gate_turnstile",
+        "Content/Lockdown/Art/Props/p5a_airdrop_bag",
+        "Content/Lockdown/Art/Props/p5a_locker_smart",
+        "Content/Lockdown/Art/Props/p5a_cold_locker",
+        "Content/Lockdown/Art/Props/p5a_escort_case",
+        "Content/Lockdown/Art/Props/p5a_escort_dock",
+        "Content/Lockdown/Art/Props/p5a_miniflag_banner",
+        "Content/Lockdown/Art/Props/p5a_arena_fence",
+        "Content/Lockdown/Art/Props/p5a_rest_dummy",
+        "Content/Lockdown/Art/Props/p5a_thrown_sock",
+        "Content/Lockdown/Art/Props/p5a_thrown_thermos",
+        "Content/Lockdown/Art/Props/p5a_thrown_boba",
+        "Content/Lockdown/Art/Props/p5a_thrown_stool",
+        "Content/Lockdown/Art/Props/p5a_thrown_chalk"
+      ],
+      "modifications": "Deterministic Blender script SourceData/ThirdParty/Blender/p5a_props.py (logo removal, scale, pivot, decimation); per-model record in Content/ThirdParty/CCBY/SketchfabP5A/CREDITS.md.",
+      "domain_manifest": "SourceData/Art/art_assets.json#packs/sketchfab-p5a",
+      "files": [
+        {
+          "slot": "01_emblem_spraycan",
+          "title": "Spray Paint Can",
+          "author": "Isuk",
+          "author_url": "https://sketchfab.com/Isuk",
+          "url": "https://sketchfab.com/3d-models/spray-paint-can-7223f972a1b44194abdc8f84b896086d",
+          "uid": "7223f972a1b44194abdc8f84b896086d",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "01_emblem_spraycan.glb",
+          "sha256": "f5cfa7f78fb825d6a7fe02a41f32a3046582974b75ce294bef39640556b41dc1",
+          "faces": 4324,
+          "asset": "/Game/Lockdown/Art/Props/p5a_emblem_spraycan"
+        },
+        {
+          "slot": "02_gate_turnstile",
+          "title": "Subway Turnstile",
+          "author": "Gunnar Correa",
+          "author_url": "https://sketchfab.com/gunnarcorrea",
+          "url": "https://sketchfab.com/3d-models/subway-turnstile-eed7f05ffcff4251a3f1cbef98342093",
+          "uid": "eed7f05ffcff4251a3f1cbef98342093",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "02_gate_turnstile.glb",
+          "sha256": "952cbf84911f1d77cf035346cf4f86b940b72bfbc71d93799223a5952210bd52",
+          "faces": 1872,
+          "asset": "/Game/Lockdown/Art/Props/p5a_gate_turnstile"
+        },
+        {
+          "slot": "03_airdrop_delivery_bag",
+          "title": "Magnit insulated bag",
+          "author": "PepeGames",
+          "author_url": "https://sketchfab.com/PepeGames",
+          "url": "https://sketchfab.com/3d-models/magnit-insulated-bag-3527644bfd5f4d338b407b0aa718e589",
+          "uid": "3527644bfd5f4d338b407b0aa718e589",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "03_airdrop_delivery_bag.glb",
+          "sha256": "bdf3bfae0c1245a02e439d7b0a369b6ed8f6615ee446cbf819b02e39f7206bb2",
+          "faces": 8224,
+          "asset": "/Game/Lockdown/Art/Props/p5a_airdrop_bag"
+        },
+        {
+          "slot": "04a_locker_smart",
+          "title": "Pick Locker (Parcel Locker Station)",
+          "author": "prakashph",
+          "author_url": "https://sketchfab.com/prakashph",
+          "url": "https://sketchfab.com/3d-models/pick-locker-parcel-locker-station-0354ddbcd791427d808b1f61382dc221",
+          "uid": "0354ddbcd791427d808b1f61382dc221",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "04a_locker_smart.glb",
+          "sha256": "9808edd9103caa37ce1a612491696fd288ff0cf1c13a8358310e98173b204a85",
+          "faces": 478332,
+          "asset": "/Game/Lockdown/Art/Props/p5a_locker_smart"
+        },
+        {
+          "slot": "04b_cold_locker_iron",
+          "title": "Old iron safe",
+          "author": "Kirilllucas",
+          "author_url": "https://sketchfab.com/Kirill_Rostovtsev",
+          "url": "https://sketchfab.com/3d-models/old-iron-safe-8f5ed6f1b2f0400f8630349e7b484a99",
+          "uid": "8f5ed6f1b2f0400f8630349e7b484a99",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "04b_cold_locker_iron.glb",
+          "sha256": "f347c6d93459229d55b2153d928909679085b01cd91f0357d2b15ba0f5cbdd1b",
+          "faces": 1090,
+          "asset": "/Game/Lockdown/Art/Props/p5a_cold_locker"
+        },
+        {
+          "slot": "05a_escort_hardcase",
+          "title": "Pelican Case Game Ready",
+          "author": "polbrainstorm",
+          "author_url": "https://sketchfab.com/polbrainstorm",
+          "url": "https://sketchfab.com/3d-models/pelican-case-game-ready-39d2111d3ef040cb918d31023ad14bab",
+          "uid": "39d2111d3ef040cb918d31023ad14bab",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "05a_escort_hardcase.glb",
+          "sha256": "11e6b706e1958599b1555057cf9737c9bc3296e8fb9fdd615843c073e2be5b46",
+          "faces": 5032,
+          "asset": "/Game/Lockdown/Art/Props/p5a_escort_case"
+        },
+        {
+          "slot": "05b_escort_pos_dock",
+          "title": "Korean POS Checkout Set (한국 계산대 포스기)",
+          "author": "jjj0605",
+          "author_url": "https://sketchfab.com/jjj0605",
+          "url": "https://sketchfab.com/3d-models/korean-pos-checkout-set-8449da58e7884f07bf4e267d029c56ec",
+          "uid": "8449da58e7884f07bf4e267d029c56ec",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "05b_escort_pos_dock.glb",
+          "sha256": "be46f78bcb046f3b13347f40e9c609fef2f3a9d19eac6a922507e8bd25bc6a0b",
+          "faces": 8638,
+          "asset": "/Game/Lockdown/Art/Props/p5a_escort_dock"
+        },
+        {
+          "slot": "06_miniflag_banner",
+          "title": "Street advertising banner",
+          "author": "Unka II",
+          "author_url": "https://sketchfab.com/UnkaII",
+          "url": "https://sketchfab.com/3d-models/street-advertising-banner-0ddf216bcec1412ea46e1da9aaae8eba",
+          "uid": "0ddf216bcec1412ea46e1da9aaae8eba",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "06_miniflag_banner.glb",
+          "sha256": "3ec75ea1f2871448c6ba18eb3851a0df837c1cef6662149661fb3ade80231edb",
+          "faces": 80,
+          "asset": "/Game/Lockdown/Art/Props/p5a_miniflag_banner"
+        },
+        {
+          "slot": "07_arena_fence_banner",
+          "title": "Crowd control barrier. Metallic rusty old. Fence",
+          "author": "Rylae Shylna",
+          "author_url": "https://sketchfab.com/risteralline",
+          "url": "https://sketchfab.com/3d-models/crowd-control-barrier-metallic-rusty-old-fence-3a3345997371447fb74362c066f254ac",
+          "uid": "3a3345997371447fb74362c066f254ac",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "07_arena_fence_banner.glb",
+          "sha256": "57a25350c15090c4b0d58a1921d2ee3135b3a52d55d1ba1338104cc25980a62b",
+          "faces": 2304,
+          "asset": "/Game/Lockdown/Art/Props/p5a_arena_fence"
+        },
+        {
+          "slot": "08_rest_dummy_wingchun",
+          "title": "Wing Chun Dummy",
+          "author": "aleksandarpaskas",
+          "author_url": "https://sketchfab.com/aleksandarpaskas",
+          "url": "https://sketchfab.com/3d-models/wing-chun-dummy-8203d0f2ad4548828dc2045982874e98",
+          "uid": "8203d0f2ad4548828dc2045982874e98",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "08_rest_dummy_wingchun.glb",
+          "sha256": "9f2a63323bae6ee484a607b296cf67c5f2de6192797d65ea8997ebbe66399b9e",
+          "faces": 4308,
+          "asset": "/Game/Lockdown/Art/Props/p5a_rest_dummy"
+        },
+        {
+          "slot": "10b_thrown_dirty_sock",
+          "title": "Dirty Socks",
+          "author": "robfitzy",
+          "author_url": "https://sketchfab.com/robfitzy",
+          "url": "https://sketchfab.com/3d-models/dirty-socks-a717efd5da814696a2b4c1876da1bb56",
+          "uid": "a717efd5da814696a2b4c1876da1bb56",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "10b_thrown_dirty_sock.glb",
+          "sha256": "5ac246ad89ad33b97ab587c7ff9cf3c4a92b0418d417be838170055c879b1c1b",
+          "faces": 128,
+          "asset": "/Game/Lockdown/Art/Props/p5a_thrown_sock"
+        },
+        {
+          "slot": "10b_thrown_thermos",
+          "title": "Thermos",
+          "author": "Toonz Media Group",
+          "author_url": "https://sketchfab.com/taipl",
+          "url": "https://sketchfab.com/3d-models/thermos-db12f86eea324db298416aeedc7c8ef8",
+          "uid": "db12f86eea324db298416aeedc7c8ef8",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "10b_thrown_thermos.glb",
+          "sha256": "1be255f3b62b1d7fa38e57a72cd98bf681e84a66f273b3f34264e65d64c88c66",
+          "faces": 3708,
+          "asset": "/Game/Lockdown/Art/Props/p5a_thrown_thermos"
+        },
+        {
+          "slot": "10b_thrown_boba_tea",
+          "title": "Macha Bubble Tea",
+          "author": "Ethan Buot",
+          "author_url": "https://sketchfab.com/ethan.buot",
+          "url": "https://sketchfab.com/3d-models/macha-bubble-tea-68e89a16259742788160a2b73f982fd8",
+          "uid": "68e89a16259742788160a2b73f982fd8",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "10b_thrown_boba_tea.glb",
+          "sha256": "1b5367f9ed7982d591dc1145de4703f816f7e145a4e2f5dc45bb6580ef940e33",
+          "faces": 478,
+          "asset": "/Game/Lockdown/Art/Props/p5a_thrown_boba"
+        },
+        {
+          "slot": "10b_thrown_plastic_stool",
+          "title": "Vietnamese Red Plastic Stool — Game-ready PBR",
+          "author": "Saigon Sidewalk Assets",
+          "author_url": "https://sketchfab.com/trangiahung159",
+          "url": "https://sketchfab.com/3d-models/vietnamese-red-plastic-stool-game-ready-pbr-f07bfecbffa648c3b61227760901942b",
+          "uid": "f07bfecbffa648c3b61227760901942b",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "10b_thrown_plastic_stool.glb",
+          "sha256": "f508738154e267ada10ef8ff57a15bf3b04e0ebfa8b7cf442f0b1003a36293a0",
+          "faces": 1500,
+          "asset": "/Game/Lockdown/Art/Props/p5a_thrown_stool"
+        },
+        {
+          "slot": "10b_thrown_chalk",
+          "title": "Chalk",
+          "author": "Kroko.blend",
+          "author_url": "https://sketchfab.com/jaromir.ternavskiy",
+          "url": "https://sketchfab.com/3d-models/chalk-69d8ae1b8bea4f56a0654f5dedf0b7e8",
+          "uid": "69d8ae1b8bea4f56a0654f5dedf0b7e8",
+          "license": "CC BY 4.0",
+          "ai_input": "allowed",
+          "original": "10b_thrown_chalk.glb",
+          "sha256": "1e33d9560f072d5e0b10ffd7343c95443722f2e24883196cba168e246c688167",
+          "faces": 648,
+          "asset": "/Game/Lockdown/Art/Props/p5a_thrown_chalk"
+        }
+      ]
+    },
+    {
+      "id": "sketchfab-p5a-noai",
+      "name": "Sketchfab Phase 5A NoAI props (basketball, caution tape; CC BY 4.0)",
+      "author": "Marek Picheta, AMINE (see Content/ThirdParty/Fab/SketchfabP5A_NoAI/CREDITS.md)",
+      "domains": [
+        "art"
+      ],
+      "source": {
+        "kind": "web",
+        "url": "https://sketchfab.com/",
+        "acquired": "2026-12-17",
+        "noai_tag": true
+      },
+      "license": {
+        "name": "CC BY 4.0 (Creative Commons Attribution 4.0)",
+        "file": "Content/ThirdParty/Fab/SketchfabP5A_NoAI/CREDITS.md"
+      },
+      "rights": {
+        "acquisition_cost": "free (Sketchfab download)",
+        "commercial_use": "yes (CC BY 4.0, with attribution)",
+        "ai_input": "forbidden (Sketchfab NoAI tag)",
+        "ai_training": "forbidden",
+        "public_source_redistribution": "no (kept local-only for the Sketchfab NoAI tag; CC BY 4.0 alone would allow it with attribution)",
+        "private_collaborator_sharing": "yes"
+      },
+      "storage": "local-only",
+      "original_path": "Content/ThirdParty/Fab/SketchfabP5A_NoAI/Source",
+      "adapted_paths": [
+        "Content/ThirdParty/Fab/SketchfabP5A_NoAI/Processed",
+        "Content/ThirdParty/Fab/_Adapted/P5A"
+      ],
+      "modifications": "Deterministic Blender script SourceData/ThirdParty/Blender/p5a_props.py by names and bounding boxes only (scale, pivot, one strip kept, laid flat); images unedited. Imported by LDDemoArtImport (Import and ImportProps) to /Game/ThirdParty/Fab/_Adapted/P5A when the local store is linked; skipped with a log line otherwise. Runtime loads them by soft path (LDLocalArt) with a logged fallback.",
+      "files": [
+        {
+          "slot": "09_basketball_light",
+          "title": "Basketball",
+          "author": "Marek Picheta",
+          "author_url": "https://sketchfab.com/imarcos",
+          "url": "https://sketchfab.com/3d-models/basketball-b7357866e35e4e1181e7488ae0577bdb",
+          "uid": "b7357866e35e4e1181e7488ae0577bdb",
+          "license": "CC BY 4.0",
+          "ai_input": "forbidden",
+          "original": "09_basketball_light.glb",
+          "sha256": "5e5bd521b20c99237ca7a161edb2f06a879c7c94f631117eeae3f5fb9b5914ac",
+          "faces": 560,
+          "asset": "SM_P5A_Basketball"
+        },
+        {
+          "slot": "10a_tether_caution_tape",
+          "title": "Caution Tapes",
+          "author": "AMINE",
+          "author_url": "https://sketchfab.com/amineloop",
+          "url": "https://sketchfab.com/3d-models/caution-tapes-a082d307df38402d8eaed443c2e42501",
+          "uid": "a082d307df38402d8eaed443c2e42501",
+          "license": "CC BY 4.0",
+          "ai_input": "forbidden",
+          "original": "10a_tether_caution_tape.glb",
+          "sha256": "156d88b5f91fe3fb22dd78d311724f25eb3bd2301ab1c5aa76e4301dbf1472f8",
+          "faces": 384,
+          "asset": "SM_P5A_CautionTape"
+        }
+      ]
     }
   ]
 }

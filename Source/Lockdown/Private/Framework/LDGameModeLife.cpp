@@ -155,7 +155,7 @@ bool ALDGameMode::IsContenderProtected(const FGuid& ContenderId) const
 {
     const auto* Life = Lives.Find(ContenderId);
     return Life && Life->Kind == ELDVictimKind::Contender && Life->Phase == ELDLifePhase::Alive
-        && AuthorityNowMs < Life->ProtectedUntilMs;
+        && (AuthorityNowMs < Life->ProtectedUntilMs || IsContenderParked(ContenderId));
 }
 
 int64 ALDGameMode::NextLifeDueMs() const
@@ -168,6 +168,11 @@ int64 ALDGameMode::NextLifeDueMs() const
         const int64 At = Life.Phase == ELDLifePhase::Alive ? Life.ProtectedUntilMs
             : Life.Phase == ELDLifePhase::Dead ? Life.RespawnAtMs : 0;
         if (At > AuthorityNowMs) { Due = FMath::Min(Due, At); }
+    }
+    // P4-B: a disconnect's settlement window ends on its exact boundary.
+    for (const auto& Pair : ParkAtMs)
+    {
+        if (Pair.Value > AuthorityNowMs) { Due = FMath::Min(Due, Pair.Value); }
     }
     return Due;
 }
@@ -481,6 +486,7 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     const bool bTestDummy = TestMode && TestMode->IsDummy(Id);
     const int64 WaitMs = bTestDummy ? ALDVFXTestGameMode::DummyRespawnWaitMs : bRestLife ? 0 : bFinal
         ? ShowdownRules.RespawnMs
+        : TestMode ? TestMode->PracticeRespawnWaitMs(Id, FieldRespawnWaitMs(DeadBuild ? DeadBuild->Level : 1))
         : FieldRespawnWaitMs(DeadBuild ? DeadBuild->Level : 1);
     if (Life->Revision == MAX_uint64 || (!bRestLife && WaitMs <= 0)
         || !LDMatchLifecycle::AddDurationMs(AuthorityNowMs, WaitMs, RespawnAt, Error))
@@ -531,6 +537,11 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
         }
         bPublicMatchDirty = true;
     }
+    // TURF.DeliverKillAdvanceSec: a carrier reading at a gate who kills a contender standing in it advances his read.
+    if (bFinal && Died.KillCause == ELDKillCause::Contender && Died.CreditContender.IsValid())
+    {
+        NoteDeliveryKill(Died.CreditContender, Id, Life->MotionLastFoot);
+    }
     // Orders and unreleased actions die with the life; released independent effects keep running.
     if (Controller) { Controller->Navigation->EndLifeOrders(); }
     Combat->RemoveRegisteredBody(Life->Body);
@@ -547,7 +558,12 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     // App Spec §2.2: a final death chooses among the route respawns the same way.
     if (!TestMode && !bRestLife && RespawnAt > 0) { OpenSpawnChoice(Id, Life->Life, Fact.OccurredAtMs, RespawnAt); }
     // Spec §10.4: a trending contender's death pays its killer and assisters the bounty (latched before LeaderDied clears LeaderNotice).
-    if (bTrendingDeath) { BountyDeaths.Add(Fact.Key); }
+    if (bTrendingDeath)
+    {
+        BountyDeaths.Add(Fact.Key);
+        // Phase 2D: the pool this run saved latches with the death; the killer takes it (BountyPointsOf).
+        BountyPools.Add(Fact.Key, BountyPoolOf(Id));
+    }
     Life->Body = {};
     if (auto* Body = Life->Actor.Get())
     {
@@ -733,7 +749,14 @@ bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife
         const FLDMapBinding* Site = Start ? Registry->Resolve(Start->PlayerStartTag, Registry->Generation) : nullptr;
         if (!Site) { Error = TEXT("The contender's VFX test spawn is unavailable."); return false; }
         SpawnRotation.Yaw = Start->GetActorRotation().Yaw;
-        if (!Registry->ReserveSpawnAt(Request, Site->Position, Site->Surface, Capsule, Permit, Out.Reservation, Error))
+        // P4-C 好友斗牛: a practice human stands again where his body fell (its start when that ground is taken).
+        bool bReserved = false;
+        if (TestMode->RespawnsInPlace(Contender) && !Life->MotionLastFoot.IsZero())
+        {
+            bReserved = Registry->ReserveSpawnAt(Request, Life->MotionLastFoot, Site->Surface, Capsule, Permit, Out.Reservation, Error);
+            if (!bReserved) { Error.Reset(); }
+        }
+        if (!bReserved && !Registry->ReserveSpawnAt(Request, Site->Position, Site->Surface, Capsule, Permit, Out.Reservation, Error))
         { return false; }
     }
     else if (Target.Kind == FLDPlacementTarget::EKind::Exact)
@@ -1090,6 +1113,11 @@ bool ALDGameMode::RespawnDueContenders(const FLDGameplayWritePermit& Permit, FSt
         // App Spec §2.2: a final AI re-aims at the emblem's current public marker when it actually stands up.
         if (Showdown.bStarted)
         {
+            // SHOWDOWN.RespawnGate*: the respawns offered now, judged at the instant it stands up.
+            if (GuardFinalSpawnChoice(Id))
+            {
+                if (ALDPlayerController* GuardedPC = FindContenderController(Id)) { SyncOwner(GuardedPC); }
+            }
             for (const auto& Pair : Contenders)
             {
                 if (Pair.Value.State.ContenderId == Id && Pair.Value.Kind != ELDContenderKind::Human) { ChooseSpawnForAI(Id); }

@@ -4,6 +4,7 @@
 #include "Framework/LDCombatReceiptLog.h"
 #include "Misc/AutomationTest.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDHUD.h"
 #include "UI/LDTerms.h"
 #if WITH_DEV_AUTOMATION_TESTS
 namespace
@@ -106,6 +107,14 @@ bool FLDCombatReceiptBurstTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatRefusalFeedbackTest,"Lockdown.Rules.CombatRefusalFeedback",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDCombatRefusalFeedbackTest::RunTest(const FString& Parameters)
 {
+    auto* HUD=NewObject<ULDHUD>();
+    HUD->ActionSlots.SetNum(4);
+    HUD->bLaneInCombat=true;
+    HUD->ShowSkillRefusal(BurstReceipt(41,ELDCombatEntry::W,ELDCombatPhase::Rejected,ELDCombatReject::Cooldown),1,TEXT("R"),{},10.);
+    TestTrue(TEXT("A rejected skill explains the cooldown immediately on the rebound key"),
+        HUD->PersonalNotices.Num()==1&&HUD->PersonalNotices[0].Lead==TEXT("R")&&HUD->PersonalNotices[0].Text.Contains(TEXT("冷却")));
+    HUD->ShowSkillRefusal(BurstReceipt(42,ELDCombatEntry::W,ELDCombatPhase::Rejected,ELDCombatReject::Cancelled),1,TEXT("R"),{},11.);
+    TestEqual(TEXT("Cancelling does not add a refusal"),HUD->PersonalNotices.Num(),1);
     // FB-05: a server refusal of a slot press sounds the reject cue, throttled so a held key cannot spam it.
     FLDAudioCueTracker Tracker;
     TArray<ELDAudioCue> Out;
@@ -147,6 +156,58 @@ bool FLDCombatRefusalFeedbackTest::RunTest(const FString& Parameters)
         &&!LDHUD::CombatReceiptNotice(Unlockable).Contains(TEXT("打空")));
     TestTrue(TEXT("The slot flash of a whiff says it whiffed"),
         LDHUD::CombatReceiptSlotNotice(Whiff,{},0).Contains(TEXT("打空")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatPrimeAndRefusalFlashTest,"Lockdown.Rules.CombatPrimeAndRefusalFlash",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDCombatPrimeAndRefusalFlashTest::RunTest(const FString& Parameters)
+{
+    // P1-B 拒收有声快闪: a refusal flashes two characters over its slot top for RefusalFlashSeconds; the three named reasons read
+    // 冷却 / 被控 / 缺劲, and a cancel flashes nothing.
+    auto* HUD=NewObject<ULDHUD>();
+    HUD->ActionSlots.SetNum(4);
+    HUD->bLaneInCombat=true;
+    HUD->ShowSkillRefusal(BurstReceipt(51,ELDCombatEntry::Q,ELDCombatPhase::Rejected,ELDCombatReject::Cooldown),0,TEXT("Q"),{},30.);
+    TestTrue(TEXT("A cooldown refusal flashes 冷却 on its slot from the refusal on"),
+        HUD->ActionSlots[0].RefusalFlash==TEXT("冷却")&&HUD->ActionSlots[0].RefusalFlashAt==30.);
+    HUD->ShowSkillRefusal(BurstReceipt(52,ELDCombatEntry::W,ELDCombatPhase::Rejected,ELDCombatReject::Cancelled),1,TEXT("W"),{},31.);
+    TestTrue(TEXT("A cancel flashes nothing"),HUD->ActionSlots[1].RefusalFlash.IsEmpty()&&HUD->ActionSlots[1].RefusalFlashAt<0.);
+    TestTrue(TEXT("Control and momentum refusals read 被控 and 缺劲"),
+        LDHUD::RefusalFlashLabel(ELDCombatReject::ControlBlocked)==TEXT("被控")&&LDHUD::RefusalFlashLabel(ELDCombatReject::MomentumShort)==TEXT("缺劲"));
+    bool bTwo=true;
+    for(const ELDCombatReject Reject:{ELDCombatReject::HealthShort,ELDCombatReject::Busy,ELDCombatReject::OutOfRange,ELDCombatReject::Blocked,
+        ELDCombatReject::TargetUnavailable,ELDCombatReject::LockMissOutOfRange,ELDCombatReject::Dead})
+    {bTwo&=LDHUD::RefusalFlashLabel(Reject).Len()==2;}
+    TestTrue(TEXT("Every other final refusal a slot can meet flashes two characters"),bTwo);
+    TestTrue(TEXT("A protocol refusal flashes nothing (its lane line explains it)"),
+        LDHUD::RefusalFlashLabel(ELDCombatReject::StaleRequest).IsEmpty()&&LDHUD::RefusalFlashLabel(ELDCombatReject::None).IsEmpty());
+    TestTrue(TEXT("An empty slot's refusal flashes no word (the slot already looks empty)"),
+        LDHUD::RefusalFlashLabel(ELDCombatReject::SourceUnavailable).IsEmpty()&&LDHUD::RefusalFlashLabel(ELDCombatReject::StaleSource).IsEmpty());
+    // The muffled thud repeats at most every 120 ms (user-approved P1-B), so a deliberate re-press is heard.
+    FLDAudioCueTracker Tracker;
+    TArray<ELDAudioCue> Out;
+    Tracker.ObserveCombatRefusal(BurstReceipt(61,ELDCombatEntry::Q,ELDCombatPhase::Rejected,ELDCombatReject::Cooldown),4,1,40.,Out);
+    TestEqual(TEXT("The first refusal sounds"),Out.Num(),1);
+    Out.Reset();
+    Tracker.ObserveCombatRefusal(BurstReceipt(62,ELDCombatEntry::Q,ELDCombatPhase::Rejected,ELDCombatReject::Cooldown),4,1,40.13,Out);
+    TestEqual(TEXT("A refusal 130 ms later sounds again"),Out.Num(),1);
+
+    // P1-B 预输入上膛: the chambered Queued receipt turns the slot's ring once; the same request's later answer ends it.
+    LDHUD::FSlotPrime Prime;
+    FLDCombatActionReceipt Chambered=BurstReceipt(70,ELDCombatEntry::E,ELDCombatPhase::Queued,ELDCombatReject::None);
+    Chambered.bBuffered=true;
+    const FLDCombatActionReceipt PlainQueued=BurstReceipt(71,ELDCombatEntry::E,ELDCombatPhase::Queued,ELDCombatReject::None);
+    TestFalse(TEXT("An ordinary Queued receipt chambers nothing"),LDHUD::StepSlotPrime(Prime,PlainQueued,50.)||LDHUD::SlotPrimed(Prime,50.));
+    TestTrue(TEXT("A buffered receipt chambers the press and sounds once"),LDHUD::StepSlotPrime(Prime,Chambered,50.)&&LDHUD::SlotPrimed(Prime,50.1));
+    TestFalse(TEXT("Its repeat (the stored Queued copy) sounds no second time"),LDHUD::StepSlotPrime(Prime,Chambered,50.05));
+    LDHUD::StepSlotPrime(Prime,BurstReceipt(69,ELDCombatEntry::E,ELDCombatPhase::Finished,ELDCombatReject::None),50.1);
+    TestTrue(TEXT("Another request's answer leaves it chambered"),LDHUD::SlotPrimed(Prime,50.15));
+    LDHUD::StepSlotPrime(Prime,BurstReceipt(70,ELDCombatEntry::E,ELDCombatPhase::Accepted,ELDCombatReject::None),50.2);
+    TestFalse(TEXT("Its own acceptance ends the chamber"),LDHUD::SlotPrimed(Prime,50.25));
+    LDHUD::FSlotPrime Lost;
+    LDHUD::StepSlotPrime(Lost,Chambered,60.);
+    TestTrue(TEXT("A chamber whose answer never comes stops turning after PrimedSeconds"),
+        LDHUD::SlotPrimed(Lost,60.+LDHUD::PrimedSeconds-.01)&&!LDHUD::SlotPrimed(Lost,60.+LDHUD::PrimedSeconds));
     return true;
 }
 #endif

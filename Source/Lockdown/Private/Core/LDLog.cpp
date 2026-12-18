@@ -165,26 +165,21 @@ FString LDLog::Id(const FGuid& Value)
     return Value.IsValid() ? Value.ToString(EGuidFormats::Digits) : FString(TEXT("-"));
 }
 
-FString LDLog::StatusName(uint8 StatusId)
+const TCHAR* LDLog::StatusId(uint8 Status)
 {
-    switch (static_cast<ELDDemoStatusId>(StatusId))
+    switch (static_cast<ELDDemoStatusId>(Status))
     {
-    case ELDDemoStatusId::Root: return TEXT("root");
-    case ELDDemoStatusId::Shield: return TEXT("shield");
-    case ELDDemoStatusId::CampReturning: return TEXT("camp_returning");
-    case ELDDemoStatusId::RespawnProtection: return TEXT("respawn_protection");
-    case ELDDemoStatusId::Slow: return TEXT("slow");
-    case ELDDemoStatusId::StatBoost: return TEXT("stat_boost");
-    case ELDDemoStatusId::Exposed: return TEXT("exposed");
-    case ELDDemoStatusId::Taunt: return TEXT("taunt");
-    case ELDDemoStatusId::Disarm: return TEXT("disarm");
-    case ELDDemoStatusId::Stun: return TEXT("stun");
-    case ELDDemoStatusId::Empowered: return TEXT("empowered");
-    case ELDDemoStatusId::Knockback: return TEXT("knockback");
-    case ELDDemoStatusId::Silence: return TEXT("silence");
-    case ELDDemoStatusId::Burn: return TEXT("burn");
-    default: return FString::FromInt(StatusId);
+#define LD_STATUS_CASE(Value, Name) case ELDDemoStatusId::Value: return TEXT(Name);
+    LD_DEMO_STATUS_LIST(LD_STATUS_CASE)
+#undef LD_STATUS_CASE
+    default: return nullptr;
     }
+}
+
+FString LDLog::StatusName(uint8 Status)
+{
+    const TCHAR* Word = StatusId(Status);
+    return Word ? FString(Word) : FString::FromInt(Status);
 }
 
 FString LDLog::Source(const FLDCombatSourceRef& Source)

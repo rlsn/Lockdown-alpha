@@ -140,6 +140,31 @@ private:
         uint64 DirectSequence = 0;
         int64 SentAtMs = 0;
     };
+    // 连珠炮 (Review1-A): a barrage skill sent at a visible target: until its last shot can fire the adapter keeps leading
+    // that target from its own observation (its last sighting and the motion its sightings show) and syncs the lead as the
+    // barrage's live aim (ALDCombatDirector::SubmitBarrageAim) every BarrageAimEveryMs.
+    struct FBarrageTrack
+    {
+        bool bHas = false;
+        uint64 DirectSequence = 0;
+        uint32 Life = 0;
+        FGuid Handle;
+        uint32 Epoch = 0;
+        ELDDemoTargetMode Mode = ELDDemoTargetMode::Self;
+        double FlightSpeedCmPerSec = 0.;
+        int64 FixedMs = 0;
+        int64 UntilMs = 0;
+        int64 NextAimAtMs = 0;
+        FVector LastFootCm = FVector::ZeroVector;
+        int64 LastSeenAtMs = -1;
+        FVector VelocityCm = FVector::ZeroVector;
+    };
+    static constexpr int64 BarrageAimEveryMs = 50;
+    // Slack past the windup and window for the request's admission and the authority step of the last shot.
+    static constexpr int64 BarrageAimSlackMs = 250;
+    void SteerBarrage(ALDGameMode& Mode, int64 NowMs);
+    void TrackBarrage(const FLDOpponentDecisionFrame& Frame, const FLDOpponentBodyIntent& Intent, uint64 Sequence, uint32 Life,
+        int64 NowMs);
     // The one build command awaiting its final receipt; a second build change is never sent meanwhile.
     struct FBuildTrack
     {
@@ -193,6 +218,30 @@ private:
     // B01: one LD_AI_DODGE line per enemy warning that covered the own foot: when a dash out of it is sent, or when it
     // ends (landed or out of sight) undodged, with what held the dash back at the last decision inside its window.
     void WatchDodges(const FLDOpponentDecisionFrame& Frame, const FLDOpponentDecision& Decision, int64 NowMs);
+    // Phase 2F 终局遥测 (OPPONENT_AI.md「终局遥测」): one LD_AI_* line per final note of the decision, and the result of every
+    // interrupt cast at a reading carrier as the public row shows it within BreakWatchMs (LD_AI_CHANNEL_BREAK state=result).
+    void ReportFinalNotes(const FLDOpponentDecisionFrame& Frame, const FLDOpponentDecision& Decision, int64 NowMs);
+    struct FBreakWatch
+    {
+        uint64 Serial = 0;
+        bool bEscort = false;
+        FGuid Carrier;
+        uint8 Slot = 0;
+        int64 AtMs = 0;
+        // The least read time left seen while the read ran: a later, longer remainder means the progress was lost and the
+        // carrier started over within one decision step (broken), which a pause and resume never does.
+        int64 MinLeftMs = MAX_int64;
+    };
+    TArray<FBreakWatch> BreakWatches;
+    static constexpr int64 BreakWatchMs = 2000;
+    // A read left longer than the least seen by more than this restarted (clock steps and rounding stay below it).
+    static constexpr int64 BreakRestartSlackMs = 200;
+public:
+    // LD_AI_CHANNEL_BREAK state=result: what the public row shows of a watched read now ("carrier_changed", "broken", "held"),
+    // or null while it still runs (InOutMinLeftMs keeps the least read time left seen).
+    static const TCHAR* ChannelBreakVerdict(const FGuid& WatchedCarrier, const FGuid& Carrier, int64 DueAtMs, bool bHeld,
+        int64 NowMs, int64& InOutMinLeftMs);
+private:
     void ReportTally();
 
     FLDAIContenderBinding Binding;
@@ -203,6 +252,7 @@ private:
     FOrderTrack Candidate;
     FStopTrack StopTrack;
     FActionTrack Action;
+    FBarrageTrack Barrage;
     FBuildTrack Build;
     FLDMoveIdentity LastIdentity;
     // Life whose body-scoped requests are tracked; a change drops them without teaching the policy.

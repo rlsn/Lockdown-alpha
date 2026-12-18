@@ -3,6 +3,8 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDGrowthProtocol.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDRecipeView.h"
+#include "UI/LDBuildPin.h"
 
 struct FLDCombatAttributeRowView;
 
@@ -54,7 +56,15 @@ namespace LDBuildRing
         // Where a plain click installs a stored card (LDProgression::DefaultCardTarget's host; INDEX_NONE: none takes it now).
         // Never drawn: a card relates to a skill only once installed.
         int32 TargetHost=INDEX_NONE;
+        // P4-C Build Pin C1: TargetHost is the local pin's slot for this card (LDBuildPin), which takes it now.
+        bool bPinned=false;
         bool bFresh=false;
+        // The element its copies were installed with ("火"), empty when none was chosen.
+        FString Element;
+        // Copies on this row that pay no craft cost because a completed recipe asks for them.
+        int32 Waived=0;
+        // The recipes it would complete on a row it is not on (empty while FInputs::bSkipBatchPreview).
+        TArray<LDRecipeView::FJoin> Joins;
     };
     // One row of the skill table: 本体, the Q/W/E slot of that server slot, or 冲刺 (no row: no card is a dash card).
     struct FHost
@@ -85,12 +95,10 @@ namespace LDBuildRing
         bool bNonAttack=false;
         TArray<FCard> Cards;
         ELDCardForm Form=ELDCardForm::Body;
-        // A crafted skill: what it does now (LDHUD::CraftBehavior) and the recipe one card away (LDHUD::RecipeOneAway), as
-        // "再 1 张 引力 → 「黑洞」"; each empty when there is none.
+        // A crafted skill: what it does now (LDHUD::CraftBehavior); empty when it does nothing more than its delivery.
         FString Behavior;
-        FString RecipeHint;
-        // The named recipe the installed cards form now (LDSkillCraft::MatchRecipe), empty when none.
-        FString Recipe;
+        // The named recipes the installed cards complete now, the one asking the most copies first.
+        TArray<LDRecipeView::FFormed> Recipes;
     };
     struct FStat
     {
@@ -110,23 +118,41 @@ namespace LDBuildRing
         FString Value;
         int32 Source=INDEX_NONE;
     };
+    // What the foot of an offered card says about the build it would join, most urgent first: no place takes it, it completes a
+    // recipe, it leaves one a card short, or where it goes.
+    enum class ERadar : uint8 { None, Refused, Completes, OneAway, Fits };
+    struct FRadar
+    {
+        ERadar Kind=ERadar::None;
+        // The same message from its fullest wording to its shortest; the face takes the first that fits its line.
+        TArray<FString> Lines;
+    };
     struct FOption
     {
         FName Id;
         FString Name;
         FString IconId;
         FString Text;
+        // P3-D: the card's own foot line (LDHUD::FCardFaceView::Foot), shown on the option's foot after what it needs.
+        FString Foot;
         ELDCardForm Form=ELDCardForm::Body;
-        // Where a plain click installs it (LDProgression::DefaultCardTarget's host; INDEX_NONE: none takes it now). Never drawn:
-        // an offered card assumes no skill.
+        // The actual click suggestion. A suggested target can still fail CheckInstall and leave the card in the bag.
         int32 TargetHost=INDEX_NONE;
+        bool bSuggestedFits=false;
+        // P4-C Build Pin C1: TargetHost is the local pin's slot (LDBuildPin), which takes the card now; a plain pick goes there.
+        bool bPinned=false;
         // A build card: the host terms it requires ("飞出去的东西"); whether any row takes it, or, when none does, why
         // ("缺少飞出去的东西").
         FString Needs;
         bool bFits=false;
         FString Miss;
-        // A click would install it, but the build is full: it goes to the bag (FB-02).
+        // A full build stores any new pick (FB-02).
         bool bToBag=false;
+        // Its place, what raises it and what it costs (LDHUD::CardQuickTags), and how it meets the build (FRadar).
+        LDHUD::FCardQuickTags Tags;
+        FRadar Radar;
+        // The recipes it completes with the installed cards, per row.
+        TArray<LDRecipeView::FJoin> Joins;
     };
     // One banked card batch (the head first, then the banked ones in queue order): its source (Lv6, 击杀 …), its kind (牌 or
     // 构筑牌) and its options. Each is taken, rerolled or stashed on its own.
@@ -152,6 +178,9 @@ namespace LDBuildRing
         bool bAffordable=true;
         // Bought, it cannot be taken back (the build-card offer); a shelf card can, until the next build command.
         bool bFinal=false;
+        LDHUD::FCardQuickTags Tags;
+        FRadar Radar;
+        TArray<LDRecipeView::FJoin> Joins;
     };
     struct FView
     {
@@ -171,6 +200,8 @@ namespace LDBuildRing
         bool bShop=false;
         bool bShopOpen=false;
         TArray<FShopItem> Shop;
+        // Every named recipe, the completed first, then by the copies missing (LDRecipeView::Book).
+        TArray<LDRecipeView::FEntry> Recipes;
         int32 RefreshPrice=0;
         int32 Level=0;
         int32 Installed=0;
@@ -179,6 +210,8 @@ namespace LDBuildRing
         // The points that open milestone tiers 1-3 (GROWTH.MilestoneTier<n>Points).
         int32 TierPoints[3]={};
         int32 Fresh=0;
+        // P3-F: how many batch options this build ran LDHUD::CraftPreview for (0 while FInputs::bSkipBatchPreview).
+        int32 BatchPreviews=0;
     };
     struct FInputs
     {
@@ -197,6 +230,12 @@ namespace LDBuildRing
         // The rest's index (R0..R3) while in a rest, else INDEX_NONE.
         int32 RestIndex=INDEX_NONE;
         bool bCanShop=false;
+        // P3-F: the batches are not on screen (the pick page closed): a build card option skips its CraftPreview and reads
+        // its suggested fit (bFits, no Miss) until the page opens and builds again. Nothing reads an option's fit meanwhile.
+        bool bSkipBatchPreview=false;
+        // P4-C Build Pin C1: the local pin (ULDControlSettings; null: none). A pinned card's TargetHost is its pinned Q/W/E row
+        // or the body when that place takes it now (LDProgression::CheckInstall), else the default place; nothing else moves.
+        const FLDBuildPin* Pin=nullptr;
     };
     LOCKDOWN_API FView Build(const FInputs& In);
     // The open skills' momentum costs added up, when they exceed the bar (MaxP2): "Q W E 劲耗合计 140 ＞ 劲条 100", then what

@@ -2,7 +2,7 @@
   "abilities": [
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 8000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_e",
@@ -32,7 +32,7 @@
       "hit_type": "projectile",
       "id": "craft_e_directional",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 3500,
         "unit": "momentum"
       },
       "native_id": 146,
@@ -45,7 +45,7 @@
         },
         "projectile_speed": {
           "denominator": 1,
-          "numerator": 9000,
+          "numerator": 4000,
           "unit": "cm/s"
         },
         "range": {
@@ -65,7 +65,7 @@
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 8000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_e",
@@ -82,10 +82,6 @@
           },
           "op": "ground_impact",
           "opcode": 79,
-          "outer_ratio": {
-            "bp": 6000,
-            "unit": "ratio"
-          },
           "radius": {
             "denominator": 1,
             "numerator": 220,
@@ -117,7 +113,7 @@
       "hit_type": "area",
       "id": "craft_e_ground",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 3500,
         "unit": "momentum"
       },
       "native_id": 145,
@@ -140,7 +136,7 @@
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 9600,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_e",
@@ -179,7 +175,7 @@
       "hit_type": "area",
       "id": "craft_e_self",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 3500,
         "unit": "momentum"
       },
       "native_id": 148,
@@ -196,7 +192,7 @@
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 9600,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_e",
@@ -226,7 +222,7 @@
       "hit_type": "targeted",
       "id": "craft_e_targeted",
       "momentum_cost": {
-        "p2": 3000,
+        "p2": 4200,
         "unit": "momentum"
       },
       "native_id": 147,
@@ -248,7 +244,7 @@
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 4000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_q",
@@ -278,7 +274,7 @@
       "hit_type": "projectile",
       "id": "craft_q_directional",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 2000,
         "unit": "momentum"
       },
       "native_id": 138,
@@ -291,7 +287,7 @@
         },
         "projectile_speed": {
           "denominator": 1,
-          "numerator": 9000,
+          "numerator": 4000,
           "unit": "cm/s"
         },
         "range": {
@@ -305,13 +301,13 @@
         "range"
       ],
       "windup": {
-        "ms": 200,
+        "ms": 170,
         "unit": "ms"
       }
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 4000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_q",
@@ -328,10 +324,6 @@
           },
           "op": "ground_impact",
           "opcode": 79,
-          "outer_ratio": {
-            "bp": 6000,
-            "unit": "ratio"
-          },
           "radius": {
             "denominator": 1,
             "numerator": 220,
@@ -363,7 +355,7 @@
       "hit_type": "area",
       "id": "craft_q_ground",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 2000,
         "unit": "momentum"
       },
       "native_id": 137,
@@ -380,13 +372,13 @@
         "area"
       ],
       "windup": {
-        "ms": 250,
+        "ms": 212,
         "unit": "ms"
       }
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 4800,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_q",
@@ -425,7 +417,7 @@
       "hit_type": "area",
       "id": "craft_q_self",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 2000,
         "unit": "momentum"
       },
       "native_id": 140,
@@ -436,13 +428,13 @@
         "area"
       ],
       "windup": {
-        "ms": 150,
+        "ms": 127,
         "unit": "ms"
       }
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 4800,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_q",
@@ -472,7 +464,7 @@
       "hit_type": "targeted",
       "id": "craft_q_targeted",
       "momentum_cost": {
-        "p2": 3000,
+        "p2": 2400,
         "unit": "momentum"
       },
       "native_id": 139,
@@ -488,13 +480,13 @@
         "range"
       ],
       "windup": {
-        "ms": 150,
+        "ms": 127,
         "unit": "ms"
       }
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 5500,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_w",
@@ -531,18 +523,18 @@
       "target": {
         "mode": "DirectionProjectile",
         "projectile_radius": {
-          "denominator": 1,
-          "numerator": 55,
+          "denominator": 5,
+          "numerator": 308,
           "unit": "cm"
         },
         "projectile_speed": {
           "denominator": 1,
-          "numerator": 9000,
+          "numerator": 4000,
           "unit": "cm/s"
         },
         "range": {
           "denominator": 1,
-          "numerator": 800,
+          "numerator": 896,
           "unit": "cm"
         }
       },
@@ -557,7 +549,7 @@
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 5500,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_w",
@@ -568,19 +560,15 @@
             "unit": "ms"
           },
           "inner_radius": {
-            "denominator": 1,
-            "numerator": 220,
+            "denominator": 5,
+            "numerator": 1232,
             "unit": "cm"
           },
           "op": "ground_impact",
           "opcode": 79,
-          "outer_ratio": {
-            "bp": 6000,
-            "unit": "ratio"
-          },
           "radius": {
-            "denominator": 1,
-            "numerator": 220,
+            "denominator": 5,
+            "numerator": 1232,
             "unit": "cm"
           }
         },
@@ -617,7 +605,7 @@
         "mode": "GroundPoint",
         "range": {
           "denominator": 1,
-          "numerator": 650,
+          "numerator": 728,
           "unit": "cm"
         }
       },
@@ -632,7 +620,7 @@
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 6600,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_w",
@@ -642,7 +630,7 @@
           "opcode": 14,
           "radius": {
             "denominator": 1,
-            "numerator": 300,
+            "numerator": 336,
             "unit": "cm"
           }
         },
@@ -688,7 +676,7 @@
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 6600,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_w",
@@ -725,8 +713,8 @@
       "target": {
         "mode": "Unit",
         "range": {
-          "denominator": 1,
-          "numerator": 420,
+          "denominator": 5,
+          "numerator": 2352,
           "unit": "cm"
         }
       },
@@ -794,7 +782,7 @@
       "p2": 3000,
       "unit": "points"
     },
-    "reward_xp": 650
+    "reward_xp": 800
   },
   "camps": {
     "monsters": [
@@ -866,7 +854,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 450,
+        "reward_xp": 395,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1019,7 +1007,7 @@
           "p2": 2000,
           "unit": "points"
         },
-        "reward_xp": 96,
+        "reward_xp": 128,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1172,7 +1160,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 450,
+        "reward_xp": 395,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1325,7 +1313,7 @@
           "p2": 3000,
           "unit": "points"
         },
-        "reward_xp": 450,
+        "reward_xp": 395,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1478,7 +1466,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 150,
+        "reward_xp": 140,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1631,7 +1619,7 @@
           "p2": 800,
           "unit": "points"
         },
-        "reward_xp": 16,
+        "reward_xp": 24,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1784,7 +1772,7 @@
           "p2": 1400,
           "unit": "points"
         },
-        "reward_xp": 60,
+        "reward_xp": 84,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -1937,7 +1925,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 810,
+        "reward_xp": 700,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2090,7 +2078,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 150,
+        "reward_xp": 140,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2243,7 +2231,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 810,
+        "reward_xp": 700,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2396,7 +2384,7 @@
           "p2": 2500,
           "unit": "points"
         },
-        "reward_xp": 150,
+        "reward_xp": 140,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2549,7 +2537,7 @@
           "p2": 2000,
           "unit": "points"
         },
-        "reward_xp": 96,
+        "reward_xp": 128,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2702,7 +2690,7 @@
           "p2": 2000,
           "unit": "points"
         },
-        "reward_xp": 96,
+        "reward_xp": 128,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -2855,7 +2843,7 @@
           "p2": 800,
           "unit": "points"
         },
-        "reward_xp": 16,
+        "reward_xp": 24,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -3008,7 +2996,7 @@
           "p2": 4000,
           "unit": "points"
         },
-        "reward_xp": 810,
+        "reward_xp": 700,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -3161,7 +3149,7 @@
           "p2": 1400,
           "unit": "points"
         },
-        "reward_xp": 60,
+        "reward_xp": 84,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -3314,7 +3302,7 @@
           "p2": 800,
           "unit": "points"
         },
-        "reward_xp": 16,
+        "reward_xp": 24,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -3467,7 +3455,7 @@
           "p2": 1400,
           "unit": "points"
         },
-        "reward_xp": 60,
+        "reward_xp": 84,
         "skill": {
           "angle": 60,
           "echo_delay": {
@@ -3889,11 +3877,23 @@
       "effects": [
         {
           "area": {
-            "bp": 13500,
+            "bp": 12500,
             "unit": "ratio"
           },
           "op": "reshape",
           "opcode": 249
+        },
+        {
+          "max_ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          },
+          "op": "crowd_surge",
+          "opcode": 347,
+          "ratio": {
+            "bp": 2000,
+            "unit": "ratio"
+          }
         },
         {
           "momentum": {
@@ -4030,12 +4030,8 @@
         {
           "distance": {
             "denominator": 1,
-            "numerator": 260,
+            "numerator": 300,
             "unit": "cm"
-          },
-          "duration": {
-            "ms": 1000,
-            "unit": "ms"
           },
           "op": "dash_split",
           "opcode": 212
@@ -4213,12 +4209,16 @@
       "camp": true,
       "effects": [
         {
-          "op": "lifesteal",
-          "opcode": 7,
-          "ratio": {
-            "bp": 1500,
+          "max_hp_ratio": {
+            "bp": 450,
             "unit": "ratio"
-          }
+          },
+          "monster_ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "op": "lifesteal",
+          "opcode": 7
         }
       ],
       "form": "body",
@@ -4284,7 +4284,7 @@
       "form": "body",
       "id": "card_live_wire",
       "native_id": 280,
-      "stat": "stat_brains",
+      "stat": "stat_thick_skin",
       "type": "element",
       "vocab": [
         "element",
@@ -4331,12 +4331,20 @@
             "bp": 30,
             "unit": "ratio"
           },
+          "max_ratio": {
+            "bp": 10000,
+            "unit": "ratio"
+          },
           "op": "heavy_mallet",
           "opcode": 265,
           "threshold": {
             "denominator": 5,
             "numerator": 6,
             "unit": "attacks/s"
+          },
+          "wall_stun": {
+            "ms": 600,
+            "unit": "ms"
           }
         }
       ],
@@ -4347,7 +4355,7 @@
       "type": "convert",
       "vocab": [
         "combo3",
-        "crit",
+        "wall_impact",
         "knockback",
         "basic_hit"
       ]
@@ -4846,6 +4854,10 @@
             "numerator": 440,
             "unit": "cm"
           },
+          "max_hp_ratio": {
+            "bp": 1000,
+            "unit": "ratio"
+          },
           "op": "bag",
           "opcode": 242,
           "radius": {
@@ -4871,7 +4883,7 @@
       "form": "build",
       "id": "build_wall",
       "native_id": 313,
-      "stat": "stat_brains",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "ground"
@@ -4893,7 +4905,29 @@
             "unit": "ms"
           },
           "op": "shield",
-          "opcode": 2
+          "opcode": 2,
+          "resist_ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 200,
+            "unit": "cm"
+          },
+          "op": "guard_rebound",
+          "opcode": 346,
+          "radius": {
+            "denominator": 1,
+            "numerator": 300,
+            "unit": "cm"
+          },
+          "refund": {
+            "bp": 4500,
+            "unit": "ratio"
+          }
         },
         {
           "cooldown": {
@@ -4920,12 +4954,20 @@
             "p2": 5000,
             "unit": "hp"
           },
+          "first_ratio": {
+            "bp": 3500,
+            "unit": "ratio"
+          },
           "max_hp_ratio": {
             "bp": 1000,
             "unit": "ratio"
           },
           "op": "heal",
-          "opcode": 280
+          "opcode": 280,
+          "window": {
+            "ms": 2500,
+            "unit": "ms"
+          }
         },
         {
           "op": "dispel_slow",
@@ -5150,7 +5192,7 @@
       "form": "build",
       "id": "build_drain",
       "native_id": 321,
-      "stat": "stat_brains",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "momentum",
@@ -5176,7 +5218,6 @@
           }
         }
       ],
-      "exclusive": "pay",
       "form": "build",
       "id": "build_blood_pact",
       "native_id": 323,
@@ -5285,7 +5326,7 @@
       "form": "build",
       "id": "build_rot",
       "native_id": 325,
-      "stat": "stat_brains",
+      "stat": "stat_physique",
       "type": "element",
       "vocab": [
         "element",
@@ -5359,6 +5400,23 @@
           },
           "op": "damage",
           "opcode": 1
+        },
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 160,
+            "unit": "cm"
+          },
+          "op": "hp_lead",
+          "opcode": 345,
+          "slow": {
+            "bp": 3000,
+            "unit": "ratio"
+          },
+          "slow_duration": {
+            "ms": 1500,
+            "unit": "ms"
+          }
         },
         {
           "momentum": {
@@ -5465,6 +5523,14 @@
           }
         },
         {
+          "op": "head_on",
+          "opcode": 344,
+          "ratio": {
+            "bp": 20000,
+            "unit": "ratio"
+          }
+        },
+        {
           "cooldown": {
             "ms": 1000,
             "unit": "ms"
@@ -5496,10 +5562,19 @@
           "term": "flight_speed"
         },
         {
+          "distance": {
+            "denominator": 1,
+            "numerator": 240,
+            "unit": "cm"
+          },
+          "duration": {
+            "ms": 1500,
+            "unit": "ms"
+          },
           "op": "stat_scale",
           "opcode": 291,
           "ratio": {
-            "bp": 1500,
+            "bp": 3000,
             "unit": "ratio"
           },
           "stat": "MoveSpeed",
@@ -5530,14 +5605,20 @@
     {
       "effects": [
         {
-          "op": "stat_scale",
-          "opcode": 291,
-          "ratio": {
-            "bp": 10000,
+          "flight_ratio": {
+            "bp": 6500,
             "unit": "ratio"
           },
-          "stat": "CritChance",
-          "term": "crit"
+          "inner_ratio": {
+            "bp": 4000,
+            "unit": "ratio"
+          },
+          "op": "sweet_spot",
+          "opcode": 343,
+          "outer_ratio": {
+            "bp": 7000,
+            "unit": "ratio"
+          }
         },
         {
           "momentum": {
@@ -5584,14 +5665,20 @@
           "opcode": 1
         },
         {
-          "op": "stat_scale",
-          "opcode": 291,
-          "ratio": {
-            "bp": 2500,
+          "max_ratio": {
+            "bp": 7500,
             "unit": "ratio"
           },
-          "stat": "CooldownHaste",
-          "term": "momentum"
+          "op": "quick_wit",
+          "opcode": 348,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "window": {
+            "ms": 3000,
+            "unit": "ms"
+          }
         },
         {
           "op": "craft_cost",
@@ -5618,14 +5705,27 @@
     {
       "effects": [
         {
-          "op": "stat_scale",
-          "opcode": 291,
+          "break_ratio": {
+            "bp": 12000,
+            "unit": "ratio"
+          },
+          "count": 3,
+          "max_count": 4,
+          "op": "rapid_fire",
+          "opcode": 342,
           "ratio": {
             "bp": 4000,
             "unit": "ratio"
           },
-          "stat": "AttackSpeed",
-          "term": "damage"
+          "threshold": {
+            "denominator": 5,
+            "numerator": 6,
+            "unit": "attacks/s"
+          },
+          "window": {
+            "ms": 300,
+            "unit": "ms"
+          }
         },
         {
           "momentum": {
@@ -5684,7 +5784,6 @@
           "opcode": 279
         }
       ],
-      "exclusive": "swap",
       "form": "build",
       "id": "build_swap",
       "native_id": 335,
@@ -5914,11 +6013,23 @@
     {
       "effects": [
         {
+          "fresh_ratio": {
+            "bp": 8500,
+            "unit": "ratio"
+          },
+          "mark": {
+            "ms": 4000,
+            "unit": "ms"
+          },
           "op": "hit_refund",
           "opcode": 290,
           "ratio": {
-            "bp": 8000,
+            "bp": 4000,
             "unit": "ratio"
+          },
+          "window": {
+            "ms": 4000,
+            "unit": "ms"
           }
         },
         {
@@ -5930,7 +6041,6 @@
           "opcode": 279
         }
       ],
-      "exclusive": "refresh",
       "form": "build",
       "id": "build_refresh",
       "native_id": 350,
@@ -6121,7 +6231,7 @@
       "form": "build",
       "id": "build_turf",
       "native_id": 358,
-      "stat": "stat_brains",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "ground",
@@ -6193,7 +6303,6 @@
           "opcode": 279
         }
       ],
-      "exclusive": "return",
       "form": "build",
       "id": "build_boomerang",
       "native_id": 360,
@@ -6241,7 +6350,7 @@
       "form": "build",
       "id": "build_bulldozer",
       "native_id": 361,
-      "stat": "stat_agility",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "area",
@@ -6345,7 +6454,7 @@
       "requires": [
         "zone"
       ],
-      "stat": "stat_brains",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "ground"
@@ -6391,11 +6500,10 @@
           "opcode": 303
         }
       ],
-      "exclusive": "pay",
       "form": "build",
       "id": "build_all_in",
       "native_id": 367,
-      "stat": "stat_brains",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "momentum"
@@ -6454,7 +6562,8 @@
       "effects": [
         {
           "op": "reaction_element",
-          "opcode": 218
+          "opcode": 218,
+          "relay": true
         },
         {
           "cooldown": {
@@ -6671,6 +6780,26 @@
           "opcode": 312
         },
         {
+          "ap_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 0,
+            "unit": "hp"
+          },
+          "duration": {
+            "ms": 2500,
+            "unit": "ms"
+          },
+          "op": "shield",
+          "opcode": 2,
+          "resist_ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          }
+        },
+        {
           "cooldown": {
             "ms": 3500,
             "unit": "ms"
@@ -6679,15 +6808,15 @@
           "opcode": 279
         }
       ],
-      "exclusive": "tether",
       "form": "build",
       "id": "build_leash",
       "native_id": 380,
-      "stat": "stat_brains",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "skill_hit",
-        "control"
+        "control",
+        "shield"
       ]
     },
     {
@@ -6786,11 +6915,10 @@
           "opcode": 279
         }
       ],
-      "exclusive": "demolish",
       "form": "build",
       "id": "build_demolish",
       "native_id": 386,
-      "stat": "stat_brains",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -6863,11 +6991,10 @@
           }
         }
       ],
-      "exclusive": "leap",
       "form": "build",
       "id": "build_leap",
       "native_id": 388,
-      "stat": "stat_agility",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "dash",
@@ -7046,11 +7173,10 @@
           }
         }
       ],
-      "exclusive": "charge",
       "form": "build",
       "id": "build_charge",
       "native_id": 394,
-      "stat": "stat_agility",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -7087,6 +7213,10 @@
           "ratio": {
             "bp": 5000,
             "unit": "ratio"
+          },
+          "resist_ratio": {
+            "bp": 5000,
+            "unit": "ratio"
           }
         },
         {
@@ -7098,7 +7228,6 @@
           "opcode": 279
         }
       ],
-      "exclusive": "payload_route",
       "form": "build",
       "id": "build_shield_store",
       "native_id": 395,
@@ -7124,7 +7253,6 @@
           "opcode": 279
         }
       ],
-      "exclusive": "gift",
       "form": "build",
       "id": "build_gift",
       "native_id": 396,
@@ -7200,7 +7328,6 @@
           "opcode": 279
         }
       ],
-      "exclusive": "self_yield",
       "form": "build",
       "id": "build_share",
       "native_id": 399,
@@ -7279,7 +7406,6 @@
           "opcode": 279
         }
       ],
-      "exclusive": "payload_route",
       "form": "build",
       "id": "build_tab",
       "native_id": 402,
@@ -7341,7 +7467,11 @@
             "unit": "ms"
           },
           "op": "shield",
-          "opcode": 2
+          "opcode": 2,
+          "resist_ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          }
         },
         {
           "op": "shield_damage",
@@ -7667,11 +7797,23 @@
     {
       "effects": [
         {
+          "extend": {
+            "ms": 250,
+            "unit": "ms"
+          },
+          "landing_ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          },
           "op": "juggle",
           "opcode": 339,
           "ratio": {
             "bp": 5000,
             "unit": "ratio"
+          },
+          "window": {
+            "ms": 750,
+            "unit": "ms"
           }
         },
         {
@@ -7737,6 +7879,19 @@
           "opcode": 54
         },
         {
+          "distance": {
+            "denominator": 1,
+            "numerator": 200,
+            "unit": "cm"
+          },
+          "duration": {
+            "ms": 200,
+            "unit": "ms"
+          },
+          "op": "knockback",
+          "opcode": 40
+        },
+        {
           "cooldown": {
             "ms": 1500,
             "unit": "ms"
@@ -7748,11 +7903,12 @@
       "form": "build",
       "id": "build_no_loitering",
       "native_id": 418,
-      "stat": "stat_brains",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "area",
-        "ground"
+        "ground",
+        "knockback"
       ]
     },
     {
@@ -7846,7 +8002,7 @@
     },
     "dash": {
       "cooldown": {
-        "ms": 9000,
+        "ms": 6000,
         "unit": "ms"
       },
       "distance": {
@@ -7883,7 +8039,7 @@
     },
     {
       "description_key": "build_all_in.description",
-      "description_text": "释放时付出全部劲，付得越多效果越大。",
+      "description_text": "一把付光全部劲，付得越多效果越大。",
       "icon_id": "icon_build_all_in",
       "id": "build_all_in",
       "name_key": "build_all_in.name",
@@ -7892,7 +8048,7 @@
     },
     {
       "description_key": "build_ap_push.description",
-      "description_text": "击退距离和撞击伤害随你的技能强度提高。",
+      "description_text": "技能强度越高，击退越远、撞击越疼。",
       "icon_id": "icon_build_ap_push",
       "id": "build_ap_push",
       "name_key": "build_ap_push.name",
@@ -7901,7 +8057,7 @@
     },
     {
       "description_key": "build_ball_kick.description",
-      "description_text": "被击退的敌人撞到墙或单位时，两边都受到伤害并眩晕。",
+      "description_text": "被击退的敌人撞上单位，两边都受伤眩晕。",
       "icon_id": "icon_build_ball_kick",
       "id": "build_ball_kick",
       "name_key": "build_ball_kick.name",
@@ -7910,7 +8066,8 @@
     },
     {
       "description_key": "build_blaze.description",
-      "description_text": "命中时，挂灼烧。装在本体上时，改为普攻第二拳起挂上这个元素。",
+      "description_text": "命中挂烫，持续灼烧掉血。",
+      "foot_text": "装本体第二拳挂烫",
       "icon_id": "icon_build_blaze",
       "id": "build_blaze",
       "name_key": "build_blaze.name",
@@ -7919,7 +8076,7 @@
     },
     {
       "description_key": "build_bleed.description",
-      "description_text": "普攻每打中一下挂一层流血，每层自己跳完；攻速越快身上层数越多，攻击力越高每层越疼。",
+      "description_text": "普攻每中一下挂层流血，各层自己跳完。",
       "icon_id": "icon_build_bleed",
       "id": "build_bleed",
       "name_key": "build_bleed.name",
@@ -7928,7 +8085,7 @@
     },
     {
       "description_key": "build_blood_money.description",
-      "description_text": "这个技能付的血，在第一下命中时变成伤害。",
+      "description_text": "本招付的血，第一下命中时变成伤害。",
       "icon_id": "icon_build_blood_money",
       "id": "build_blood_money",
       "name_key": "build_blood_money.name",
@@ -7946,7 +8103,7 @@
     },
     {
       "description_key": "build_bolt.description",
-      "description_text": "释放时，朝瞄准方向冲刺。",
+      "description_text": "释放时朝瞄准方向冲刺。",
       "icon_id": "icon_build_bolt",
       "id": "build_bolt",
       "name_key": "build_bolt.name",
@@ -7955,7 +8112,8 @@
     },
     {
       "description_key": "build_boomerang.description",
-      "description_text": "技能送出去的都会回来：飞行物、被推走的人，连你自己冲出去、跳出去也会回到起点。",
+      "description_text": "送出去的都会回来：飞行物、被推的人和你。",
+      "detail_text": "你冲出去、跳出去也会回到起点",
       "icon_id": "icon_build_boomerang",
       "id": "build_boomerang",
       "name_key": "build_boomerang.name",
@@ -7964,7 +8122,8 @@
     },
     {
       "description_key": "build_bouncy.description",
-      "description_text": "飞行物和被击退的敌人撞墙时反弹；撞上你的墙也会被弹开。",
+      "description_text": "飞行物和被击退的敌人撞墙就反弹。",
+      "detail_text": "撞上你立的墙也会弹开",
       "icon_id": "icon_build_bouncy",
       "id": "build_bouncy",
       "name_key": "build_bouncy.name",
@@ -7982,7 +8141,7 @@
     },
     {
       "description_key": "build_breach.description",
-      "description_text": "普攻命中时，挂一层破防。",
+      "description_text": "普攻命中挂一层破防。",
       "icon_id": "icon_build_breach",
       "id": "build_breach",
       "name_key": "build_breach.name",
@@ -7991,7 +8150,7 @@
     },
     {
       "description_key": "build_bulk.description",
-      "description_text": "范围和摆件大小随你的生命上限变大。",
+      "description_text": "生命上限越高，范围和摆件越大。",
       "icon_id": "icon_build_bulk",
       "id": "build_bulk",
       "name_key": "build_bulk.name",
@@ -8000,7 +8159,7 @@
     },
     {
       "description_key": "build_bulldozer.description",
-      "description_text": "飞行物变慢变大，推着路上的敌人和摆件走。",
+      "description_text": "弹道变宽变慢，一路推走沿途敌人与摆件。",
       "icon_id": "icon_build_bulldozer",
       "id": "build_bulldozer",
       "name_key": "build_bulldozer.name",
@@ -8009,7 +8168,7 @@
     },
     {
       "description_key": "build_burn_guard.description",
-      "description_text": "命中时，按实际伤害获得护盾；不消耗伤害，持续伤害不转盾。",
+      "description_text": "命中按实际伤害得护盾，伤害照打不扣。",
       "icon_id": "icon_build_burn_guard",
       "id": "build_burn_guard",
       "name_key": "build_burn_guard.name",
@@ -8018,7 +8177,7 @@
     },
     {
       "description_key": "build_charge.description",
-      "description_text": "前摇变长，效果全面变大。",
+      "description_text": "蓄力加长前摇，伤害范围推距加[charge.ratio]%。",
       "icon_id": "icon_build_charge",
       "id": "build_charge",
       "name_key": "build_charge.name",
@@ -8027,7 +8186,7 @@
     },
     {
       "description_key": "build_contagion.description",
-      "description_text": "命中时，跳向附近下一个敌人。",
+      "description_text": "命中后弹向附近下一个敌人。",
       "icon_id": "icon_build_contagion",
       "id": "build_contagion",
       "name_key": "build_contagion.name",
@@ -8036,7 +8195,7 @@
     },
     {
       "description_key": "build_demolish.description",
-      "description_text": "命中摆件时，立刻引爆它，包括敌人的。",
+      "description_text": "墙、书包、地雷谁放的都能引爆，只炸敌人。",
       "icon_id": "icon_build_demolish",
       "id": "build_demolish",
       "name_key": "build_demolish.name",
@@ -8045,7 +8204,7 @@
     },
     {
       "description_key": "build_desperado.description",
-      "description_text": "你的生命越低，这个技能伤害越高。",
+      "description_text": "你血越少，本招伤害越高。",
       "icon_id": "icon_build_desperado",
       "id": "build_desperado",
       "name_key": "build_desperado.name",
@@ -8054,7 +8213,7 @@
     },
     {
       "description_key": "build_double_stall.description",
-      "description_text": "这个技能的区域在你脚下再放一份。",
+      "description_text": "本招的区域，在你脚下再放一份。",
       "icon_id": "icon_build_double_stall",
       "id": "build_double_stall",
       "name_key": "build_double_stall.name",
@@ -8063,7 +8222,7 @@
     },
     {
       "description_key": "build_drain.description",
-      "description_text": "命中时，造成额外伤害并偷劲；回的劲最多回本。",
+      "description_text": "命中打出额外伤害并偷劲，最多回本。",
       "icon_id": "icon_build_drain",
       "id": "build_drain",
       "name_key": "build_drain.name",
@@ -8072,7 +8231,8 @@
     },
     {
       "description_key": "build_escort.description",
-      "description_text": "释放时，身后跟一块板，把飞来的东西弹回去；人能直接穿过。",
+      "description_text": "释放时身后跟块板，弹回飞来的东西。",
+      "detail_text": "人能直接穿过这块板",
       "icon_id": "icon_build_escort",
       "id": "build_escort",
       "name_key": "build_escort.name",
@@ -8081,7 +8241,7 @@
     },
     {
       "description_key": "build_fan_shot.description",
-      "description_text": "一个飞行物变成三个，扇形散开。",
+      "description_text": "飞行物一个变三个，扇形散开。",
       "icon_id": "icon_build_fan_shot",
       "id": "build_fan_shot",
       "name_key": "build_fan_shot.name",
@@ -8090,7 +8250,7 @@
     },
     {
       "description_key": "build_flop.description",
-      "description_text": "释放后，下一次被技能打中或推动时免伤倒地，近处出手的人眩晕；普攻照常。",
+      "description_text": "下次挨打免伤倒地，近处出手者眩晕。",
       "icon_id": "icon_build_flop",
       "id": "build_flop",
       "name_key": "build_flop.name",
@@ -8099,7 +8259,8 @@
     },
     {
       "description_key": "build_frost.description",
-      "description_text": "命中时，挂冻并减速。装在本体上时，改为普攻第二拳起挂上这个元素。",
+      "description_text": "命中挂冻并减速。",
+      "foot_text": "装本体第二拳挂冻",
       "icon_id": "icon_build_frost",
       "id": "build_frost",
       "name_key": "build_frost.name",
@@ -8108,7 +8269,7 @@
     },
     {
       "description_key": "build_gang.description",
-      "description_text": "留下一根桩；你的桩和摆件之间连线，跨过线的敌人受到这个技能的命中。",
+      "description_text": "立根桩，拉道线。敌人跨线就挨这招。",
       "icon_id": "icon_build_gang",
       "id": "build_gang",
       "name_key": "build_gang.name",
@@ -8117,7 +8278,8 @@
     },
     {
       "description_key": "build_gift.description",
-      "description_text": "这个技能留下的摆件，粘在第一个碰到它的单位身上，包括你。",
+      "description_text": "本招摆件粘到第一个碰它的单位身上。",
+      "detail_text": "自己先碰到也会粘在自己身上",
       "icon_id": "icon_build_gift",
       "id": "build_gift",
       "name_key": "build_gift.name",
@@ -8126,7 +8288,7 @@
     },
     {
       "description_key": "build_gouge.description",
-      "description_text": "普攻命中时，按目标生命上限造成额外伤害；对野怪有上限。",
+      "description_text": "普攻按目标生命上限加伤；野怪有上限。",
       "icon_id": "icon_build_gouge",
       "id": "build_gouge",
       "name_key": "build_gouge.name",
@@ -8135,7 +8297,8 @@
     },
     {
       "description_key": "build_gravity.description",
-      "description_text": "留下引力区，把敌人拉向中心；带击退时，拉到中心再甩过去。",
+      "description_text": "留引力区，把敌人吸向中心。",
+      "detail_text": "配击退时，先吸到中心再甩飞",
       "icon_id": "icon_build_gravity",
       "id": "build_gravity",
       "name_key": "build_gravity.name",
@@ -8144,7 +8307,8 @@
     },
     {
       "description_key": "build_guard.description",
-      "description_text": "释放时，获得护盾。",
+      "description_text": "得护盾；被选手打破就推开周围敌人。",
+      "detail_text": "护盾自然到期未破时，返还冷却",
       "icon_id": "icon_build_guard",
       "id": "build_guard",
       "name_key": "build_guard.name",
@@ -8153,7 +8317,7 @@
     },
     {
       "description_key": "build_heavy.description",
-      "description_text": "命中时，造成额外伤害并击退。",
+      "description_text": "命中打出额外伤害并击退。",
       "icon_id": "icon_build_heavy",
       "id": "build_heavy",
       "name_key": "build_heavy.name",
@@ -8162,7 +8326,8 @@
     },
     {
       "description_key": "build_hit_back.description",
-      "description_text": "释放后短时间内，把撞到你的东西弹回去。",
+      "description_text": "架招：弹回撞来的东西，挡第三拳和冲刺。",
+      "detail_text": "挡的是选手的第三拳和冲刺",
       "icon_id": "icon_build_hit_back",
       "id": "build_hit_back",
       "name_key": "build_hit_back.name",
@@ -8171,7 +8336,7 @@
     },
     {
       "description_key": "build_hook.description",
-      "description_text": "命中时，把敌人拉近；带击退时，拉过来再甩到你身后。",
+      "description_text": "命中把敌人拉过来；带击退就甩到你身后。",
       "icon_id": "icon_build_hook",
       "id": "build_hook",
       "name_key": "build_hook.name",
@@ -8180,7 +8345,7 @@
     },
     {
       "description_key": "build_hot_hand.description",
-      "description_text": "这个技能可以暴击；封条、桩线和拆开还有补的伤害不暴击。",
+      "description_text": "打中甜区必暴：飞满、靶心、外环、背身。",
       "icon_id": "icon_build_hot_hand",
       "id": "build_hot_hand",
       "name_key": "build_hot_hand.name",
@@ -8189,7 +8354,8 @@
     },
     {
       "description_key": "build_ice.description",
-      "description_text": "释放就留下元素地面，不用打中；每个技能只留最新一块（装上时选元素）。",
+      "description_text": "一放就留元素地面，不用打中。",
+      "detail_text": "每个技能只留最新的那一块",
       "icon_id": "icon_build_ice",
       "id": "build_ice",
       "name_key": "build_ice.name",
@@ -8198,7 +8364,7 @@
     },
     {
       "description_key": "build_iron_head.description",
-      "description_text": "命中时，按你的抗性造成额外伤害，并获得护盾。",
+      "description_text": "得抗性护盾，按抗性加伤；硬顶抬手翻倍。",
       "icon_id": "icon_build_iron_head",
       "id": "build_iron_head",
       "name_key": "build_iron_head.name",
@@ -8207,7 +8373,7 @@
     },
     {
       "description_key": "build_juggle.description",
-      "description_text": "被这个技能打飞的人还在飞时，被你别的技能打中，就再飞一次。",
+      "description_text": "打飞多滑一会儿，换招追打再推一把。",
       "icon_id": "icon_build_juggle",
       "id": "build_juggle",
       "name_key": "build_juggle.name",
@@ -8216,7 +8382,7 @@
     },
     {
       "description_key": "build_leap.description",
-      "description_text": "释放时，跳到落点；锁定技能跳到目标身边。",
+      "description_text": "释放时跳到落点；锁定技能跳到目标身边。",
       "icon_id": "icon_build_leap",
       "id": "build_leap",
       "name_key": "build_leap.name",
@@ -8225,7 +8391,7 @@
     },
     {
       "description_key": "build_leash.description",
-      "description_text": "命中时，和第一个命中的目标拴在一起。",
+      "description_text": "命中拴住第一个目标，你得一层护盾。",
       "icon_id": "icon_build_leash",
       "id": "build_leash",
       "name_key": "build_leash.name",
@@ -8234,7 +8400,7 @@
     },
     {
       "description_key": "build_leech.description",
-      "description_text": "命中时，造成额外伤害，并回复伤害的一部分。",
+      "description_text": "命中加[damage.amount]伤，按实伤回[skill_lifesteal.ratio]%血。",
       "icon_id": "icon_build_leech",
       "id": "build_leech",
       "name_key": "build_leech.name",
@@ -8270,7 +8436,8 @@
     },
     {
       "description_key": "build_mend.description",
-      "description_text": "释放时，回血并解除减速。",
+      "description_text": "解减速并先回血；气环散前没挨打回满。",
+      "detail_text": "期间被选手直击则打断后续回血",
       "icon_id": "icon_build_mend",
       "id": "build_mend",
       "name_key": "build_mend.name",
@@ -8279,7 +8446,8 @@
     },
     {
       "description_key": "build_mine.description",
-      "description_text": "留下一颗地雷，敌人踩到时炸开这个技能的效果；同一技能放新雷，旧雷当场炸。",
+      "description_text": "埋一颗雷，敌人踩中就炸开本招效果。",
+      "detail_text": "再放新雷时，旧雷当场引爆",
       "icon_id": "icon_build_mine",
       "id": "build_mine",
       "name_key": "build_mine.name",
@@ -8288,16 +8456,16 @@
     },
     {
       "description_key": "build_no_loitering.description",
-      "description_text": "留下一片会伤人的区域。",
+      "description_text": "撞退目标，原地留一片伤人的区域。",
       "icon_id": "icon_build_no_loitering",
       "id": "build_no_loitering",
       "name_key": "build_no_loitering.name",
-      "name_text": "别站这儿",
+      "name_text": "沉肩闷撞",
       "namespace": "DemoContent"
     },
     {
       "description_key": "build_on_my_way.description",
-      "description_text": "再按一次，冲到这个技能打出去的东西旁边。",
+      "description_text": "再按一次，冲到本招打出去的东西旁边。",
       "icon_id": "icon_build_on_my_way",
       "id": "build_on_my_way",
       "name_key": "build_on_my_way.name",
@@ -8306,7 +8474,7 @@
     },
     {
       "description_key": "build_pass_it_on.description",
-      "description_text": "命中后，你下一个放的其他技能也带上这个技能的元素。",
+      "description_text": "命中后，下个放的其他技能也带本招元素。",
       "icon_id": "icon_build_pass_it_on",
       "id": "build_pass_it_on",
       "name_key": "build_pass_it_on.name",
@@ -8315,7 +8483,7 @@
     },
     {
       "description_key": "build_pump.description",
-      "description_text": "释放时，加点最多的属性大幅提升。",
+      "description_text": "释放后[self_buff.duration]秒内，你加点最多的属性猛涨。",
       "icon_id": "icon_build_pump",
       "id": "build_pump",
       "name_key": "build_pump.name",
@@ -8324,7 +8492,7 @@
     },
     {
       "description_key": "build_quick_brain.description",
-      "description_text": "命中时，按你的技能急速回劲，最多回本。",
+      "description_text": "命中后下个其他技能省劲，急速越高越省。",
       "icon_id": "icon_build_quick_brain",
       "id": "build_quick_brain",
       "name_key": "build_quick_brain.name",
@@ -8333,7 +8501,7 @@
     },
     {
       "description_key": "build_rapid_fire.description",
-      "description_text": "伤害随你的攻速提高。",
+      "description_text": "连射[rapid_fire.count]发，后续每发[rapid_fire.ratio]%效果、不推人。",
       "icon_id": "icon_build_rapid_fire",
       "id": "build_rapid_fire",
       "name_key": "build_rapid_fire.name",
@@ -8342,7 +8510,7 @@
     },
     {
       "description_key": "build_reaction_refund.description",
-      "description_text": "触发反应时，回劲，最多回本。",
+      "description_text": "触发反应就回劲，最多回本。",
       "icon_id": "icon_build_reaction_refund",
       "id": "build_reaction_refund",
       "name_key": "build_reaction_refund.name",
@@ -8351,7 +8519,7 @@
     },
     {
       "description_key": "build_recoil.description",
-      "description_text": "命中时，造成额外伤害，你向后撤。",
+      "description_text": "命中打出额外伤害，你顺势后撤。",
       "icon_id": "icon_build_recoil",
       "id": "build_recoil",
       "name_key": "build_recoil.name",
@@ -8360,7 +8528,7 @@
     },
     {
       "description_key": "build_refresh.description",
-      "description_text": "命中时，返还冷却。",
+      "description_text": "命中返冷却；打脚下没“×”的选手返更多。",
       "icon_id": "icon_build_refresh",
       "id": "build_refresh",
       "name_key": "build_refresh.name",
@@ -8369,7 +8537,8 @@
     },
     {
       "description_key": "build_rot.description",
-      "description_text": "命中时，挂馊。装在本体上时，改为普攻第二拳起挂上这个元素。",
+      "description_text": "馊[rot.duration]秒掉血，回血少[rot.ratio]%，新盾少[rot.secondary_ratio]%。",
+      "foot_text": "装本体第二拳挂馊",
       "icon_id": "icon_build_rot",
       "id": "build_rot",
       "name_key": "build_rot.name",
@@ -8378,7 +8547,7 @@
     },
     {
       "description_key": "build_run_hit.description",
-      "description_text": "飞行速度和击退距离随你的移速提高。",
+      "description_text": "移速越高弹速越快、越疼；助跑后推拉更远。",
       "icon_id": "icon_build_run_hit",
       "id": "build_run_hit",
       "name_key": "build_run_hit.name",
@@ -8387,7 +8556,8 @@
     },
     {
       "description_key": "build_shake.description",
-      "description_text": "释放时，解掉定身、减速和持续伤害，随后一次硬控减半；元素和破防清不掉。",
+      "description_text": "释放解定身、减速和持续伤害。",
+      "detail_text": "元素和破防清不掉",
       "icon_id": "icon_build_shake",
       "id": "build_shake",
       "name_key": "build_shake.name",
@@ -8396,7 +8566,7 @@
     },
     {
       "description_key": "build_share.description",
-      "description_text": "护盾、回血、增益释放就给一份，每多打中一个敌人再加一些，有上限。",
+      "description_text": "护盾回血增益放就给，多打中多给。",
       "icon_id": "icon_build_share",
       "id": "build_share",
       "name_key": "build_share.name",
@@ -8405,7 +8575,7 @@
     },
     {
       "description_key": "build_shield_store.description",
-      "description_text": "这个技能的效果存进护盾；护盾破掉时，在你身边炸开。",
+      "description_text": "本招效果存进护盾；盾一破就在你身边炸开。",
       "icon_id": "icon_build_shield_store",
       "id": "build_shield_store",
       "name_key": "build_shield_store.name",
@@ -8414,7 +8584,7 @@
     },
     {
       "description_key": "build_shield_strike.description",
-      "description_text": "释放时，获得护盾。命中时，按当前护盾造成额外伤害，不消耗护盾。",
+      "description_text": "释放得护盾；命中按当前护盾加伤，盾不扣。",
       "icon_id": "icon_build_shield_strike",
       "id": "build_shield_strike",
       "name_key": "build_shield_strike.name",
@@ -8423,7 +8593,7 @@
     },
     {
       "description_key": "build_shove_through.description",
-      "description_text": "这个技能带你冲出去时，撞上的人被挤开；你比他血厚得越多，挤得越远。",
+      "description_text": "本招带你冲时撞人就挤开。",
       "icon_id": "icon_build_shove_through",
       "id": "build_shove_through",
       "name_key": "build_shove_through.name",
@@ -8441,7 +8611,7 @@
     },
     {
       "description_key": "build_skid.description",
-      "description_text": "被推动的敌人停下后，继续滑一段。",
+      "description_text": "被推的敌人停下后，再滑一段。",
       "icon_id": "icon_build_skid",
       "id": "build_skid",
       "name_key": "build_skid.name",
@@ -8450,7 +8620,7 @@
     },
     {
       "description_key": "build_snare.description",
-      "description_text": "命中时，眩晕。",
+      "description_text": "命中就眩晕。",
       "icon_id": "icon_build_snare",
       "id": "build_snare",
       "name_key": "build_snare.name",
@@ -8459,7 +8629,8 @@
     },
     {
       "description_key": "build_soak.description",
-      "description_text": "命中时，挂潮湿；范围变大。装在本体上时，改为普攻第二拳起挂上这个元素。",
+      "description_text": "命中挂湿，本招范围加[reshape.growth]%。",
+      "foot_text": "装本体第二拳挂湿",
       "icon_id": "icon_build_soak",
       "id": "build_soak",
       "name_key": "build_soak.name",
@@ -8468,7 +8639,8 @@
     },
     {
       "description_key": "build_spark.description",
-      "description_text": "命中时，挂感电。装在本体上时，改为普攻第二拳起挂上这个元素。",
+      "description_text": "命中挂麻，挨打就放电。",
+      "foot_text": "装本体第二拳挂麻",
       "icon_id": "icon_build_spark",
       "id": "build_spark",
       "name_key": "build_spark.name",
@@ -8477,7 +8649,7 @@
     },
     {
       "description_key": "build_stance.description",
-      "description_text": "释放时，短时间不会被推动，受到伤害减少。",
+      "description_text": "释放后[displace_resist.duration]秒推不动，受伤减少[self_buff.ratio]%。",
       "icon_id": "icon_build_stance",
       "id": "build_stance",
       "name_key": "build_stance.name",
@@ -8486,7 +8658,7 @@
     },
     {
       "description_key": "build_swap.description",
-      "description_text": "命中时，和第一个命中的目标交换位置。",
+      "description_text": "命中就和第一个打中的目标换位置。",
       "icon_id": "icon_build_swap",
       "id": "build_swap",
       "name_key": "build_swap.name",
@@ -8495,7 +8667,7 @@
     },
     {
       "description_key": "build_tab.description",
-      "description_text": "命中照常生效，另把这次伤害记一部分在他身上；你普攻打他或到期时兑现。",
+      "description_text": "命中另记一笔伤害，普攻或到期兑现。",
       "icon_id": "icon_build_tab",
       "id": "build_tab",
       "name_key": "build_tab.name",
@@ -8504,7 +8676,8 @@
     },
     {
       "description_key": "build_tally.description",
-      "description_text": "普攻每打中一下记一笔，攒满后下一次放技能伤害和眩晕翻倍，哪个技能都行；打空也算用掉。",
+      "description_text": "普攻每中记一笔，攒满下招伤害眩晕翻倍。",
+      "detail_text": "任意技能出手即消耗，打空也耗",
       "icon_id": "icon_build_tally",
       "id": "build_tally",
       "name_key": "build_tally.name",
@@ -8513,7 +8686,8 @@
     },
     {
       "description_key": "build_tape.description",
-      "description_text": "拉一条封条；敌人跨过时眩晕、减速，并受到这个技能的命中。",
+      "description_text": "拉一条封条，敌人跨过就眩晕减速。",
+      "detail_text": "跨过的敌人还会吃到本招的命中",
       "icon_id": "icon_build_tape",
       "id": "build_tape",
       "name_key": "build_tape.name",
@@ -8522,7 +8696,7 @@
     },
     {
       "description_key": "build_tonnage.description",
-      "description_text": "命中时，按你的生命上限造成额外伤害。",
+      "description_text": "按生命上限加伤；比他血满再震退减速。",
       "icon_id": "icon_build_tonnage",
       "id": "build_tonnage",
       "name_key": "build_tonnage.name",
@@ -8531,7 +8705,8 @@
     },
     {
       "description_key": "build_turf.description",
-      "description_text": "站在自己的摆件或区域里放时，范围、击退、控制都变大；不加伤害。",
+      "description_text": "站自家地盘里放，范围击退控制加[home_turf.ratio]%。",
+      "detail_text": "地盘指你的摆件或区域；不加伤害",
       "icon_id": "icon_build_turf",
       "id": "build_turf",
       "name_key": "build_turf.name",
@@ -8540,7 +8715,8 @@
     },
     {
       "description_key": "build_unpack.description",
-      "description_text": "这个技能的摆件消失时，附近几个敌人再挨一次这个技能的效果，威力打折。",
+      "description_text": "摆件消失时，附近敌人再吃[creation_burst.ratio]%本招效果。",
+      "detail_text": "只算本招留下的摆件",
       "icon_id": "icon_build_unpack",
       "id": "build_unpack",
       "name_key": "build_unpack.name",
@@ -8549,7 +8725,7 @@
     },
     {
       "description_key": "build_vanish.description",
-      "description_text": "释放时，向后闪开并甩掉锁定。",
+      "description_text": "释放时向后闪开，甩掉锁定。",
       "icon_id": "icon_build_vanish",
       "id": "build_vanish",
       "name_key": "build_vanish.name",
@@ -8558,7 +8734,8 @@
     },
     {
       "description_key": "build_wall.description",
-      "description_text": "立一堵墙；墙到时间或被打破时，炸开这个技能的效果。",
+      "description_text": "立一堵墙；到时或被打破就炸开本招效果。",
+      "detail_text": "墙的生命另加你最大生命的一成",
       "icon_id": "icon_build_wall",
       "id": "build_wall",
       "name_key": "build_wall.name",
@@ -8567,7 +8744,7 @@
     },
     {
       "description_key": "build_wave.description",
-      "description_text": "触发反应后，再挂一个随机元素。",
+      "description_text": "触发反应后，按顺序再补挂一种元素。",
       "icon_id": "icon_build_wave",
       "id": "build_wave",
       "name_key": "build_wave.name",
@@ -8612,7 +8789,8 @@
     },
     {
       "description_key": "card_bump_reset.description",
-      "description_text": "冲刺撞到玩家时，这次冲刺的冷却刷新，技能冲刺也算；撞野怪和摆件只减一半。",
+      "description_text": "冲刺撞中玩家刷新冷却，撞野怪减半。",
+      "detail_text": "技能带的冲刺也算，只刷新那次冲刺",
       "icon_id": "icon_card_bump_reset",
       "id": "card_bump_reset",
       "name_key": "card_bump_reset.name",
@@ -8621,7 +8799,7 @@
     },
     {
       "description_key": "card_charge_up.description",
-      "description_text": "不造成伤害时逐秒蓄势，下一次伤害更高；层数有上限。",
+      "description_text": "不出伤害逐秒蓄势，下一下更疼；层数封顶。",
       "icon_id": "icon_card_charge_up",
       "id": "card_charge_up",
       "name_key": "card_charge_up.name",
@@ -8630,7 +8808,7 @@
     },
     {
       "description_key": "card_combo_chain.description",
-      "description_text": "最近每放过一个其他技能，这个技能的伤害就更高。",
+      "description_text": "[recent_cast_amp.interval]秒内每放一个别的技能，伤害加[recent_cast_amp.ratio]%。",
       "icon_id": "icon_card_combo_chain",
       "id": "card_combo_chain",
       "name_key": "card_combo_chain.name",
@@ -8639,7 +8817,7 @@
     },
     {
       "description_key": "card_crowd_hit.description",
-      "description_text": "范围变大。",
+      "description_text": "范围加[reshape.growth]%；多中一人伤害击退加[crowd_surge.ratio]%。",
       "icon_id": "icon_card_crowd_hit",
       "id": "card_crowd_hit",
       "name_key": "card_crowd_hit.name",
@@ -8648,7 +8826,8 @@
     },
     {
       "description_key": "card_double_dash.description",
-      "description_text": "冲刺分两段。",
+      "description_text": "冲刺多一层充能，单次冲刺[dash_split.distance]米。",
+      "detail_text": "每层独立回充，备用层不会过期",
       "icon_id": "icon_card_double_dash",
       "id": "card_double_dash",
       "name_key": "card_double_dash.name",
@@ -8657,7 +8836,7 @@
     },
     {
       "description_key": "card_eagle_stance.description",
-      "description_text": "站定一会儿后，普攻射程和技能施放距离变远；挪步后短暂保留。",
+      "description_text": "站定[eagle_stance.delay]秒，普攻施法射程加[eagle_stance.distance]米。",
       "icon_id": "icon_card_eagle_stance",
       "id": "card_eagle_stance",
       "name_key": "card_eagle_stance.name",
@@ -8666,7 +8845,8 @@
     },
     {
       "description_key": "card_encore.description",
-      "description_text": "释放后，自动再放一次，效果打折；这一下不回劲，也不触发接着来。",
+      "description_text": "释放后过[auto_recast.delay]秒再放一次，效果[auto_recast.multiplier]%。",
+      "detail_text": "补放不回劲，也不触发接着来",
       "icon_id": "icon_card_encore",
       "id": "card_encore",
       "name_key": "card_encore.name",
@@ -8675,7 +8855,7 @@
     },
     {
       "description_key": "card_fist_skill.description",
-      "description_text": "第三拳命中时，免费放一次这一列技能的打折版；不付劲、不进冷却。放完要歇一会儿才能再来。",
+      "description_text": "第三拳命中，免费放本列技能，效果[combo_cast.ratio]%。",
       "icon_id": "icon_card_fist_skill",
       "id": "card_fist_skill",
       "name_key": "card_fist_skill.name",
@@ -8684,7 +8864,7 @@
     },
     {
       "description_key": "card_fuel_the_fire.description",
-      "description_text": "普攻命中时，目标身上的持续伤害额外跳一小截，原本的照常跳。",
+      "description_text": "普攻命中，目标持续伤害多结算[fuel_the_fire.duration]秒。",
       "icon_id": "icon_card_fuel_the_fire",
       "id": "card_fuel_the_fire",
       "name_key": "card_fuel_the_fire.name",
@@ -8693,7 +8873,7 @@
     },
     {
       "description_key": "card_hands_first.description",
-      "description_text": "攻速越过门槛后，每拳有几率多打一拳。",
+      "description_text": "每秒能打两拳，就有机会一拳打两下。",
       "icon_id": "icon_card_hands_first",
       "id": "card_hands_first",
       "name_key": "card_hands_first.name",
@@ -8702,7 +8882,8 @@
     },
     {
       "description_key": "card_hang_on.description",
-      "description_text": "生命降到很低还没死时，短时间内几乎不掉血；一下被打死不算，每条命一次。",
+      "description_text": "血低于[last_stand.ratio]%没死，[last_stand.duration]秒内几乎不掉血。",
+      "detail_text": "每条命限一次；单次满血秒杀无效",
       "icon_id": "icon_card_hang_on",
       "id": "card_hang_on",
       "name_key": "card_hang_on.name",
@@ -8711,7 +8892,7 @@
     },
     {
       "description_key": "card_head_down.description",
-      "description_text": "冲刺撞到敌人时，造成伤害并击退。",
+      "description_text": "冲刺撞上敌人，打出伤害并击退。",
       "icon_id": "icon_card_head_down",
       "id": "card_head_down",
       "name_key": "card_head_down.name",
@@ -8720,7 +8901,8 @@
     },
     {
       "description_key": "card_heated_up.description",
-      "description_text": "连续普攻同一个敌人时，攻速逐层提高；甩不开你就不掉，换目标才清空。",
+      "description_text": "连续普攻同一人，攻速逐层涨。",
+      "detail_text": "换目标清空；黏住不掉层",
       "icon_id": "icon_card_heated_up",
       "id": "card_heated_up",
       "name_key": "card_heated_up.name",
@@ -8729,7 +8911,7 @@
     },
     {
       "description_key": "card_heavy_mallet.description",
-      "description_text": "攻速越过一道线后，超出的部分加到普攻伤害和击退上；第三拳必定暴击。",
+      "description_text": "攻速溢出的部分，加到第三拳伤害和击退。",
       "icon_id": "icon_card_heavy_mallet",
       "id": "card_heavy_mallet",
       "name_key": "card_heavy_mallet.name",
@@ -8738,7 +8920,7 @@
     },
     {
       "description_key": "card_held_breath.description",
-      "description_text": "命中时，身上的护盾全部转为伤害。",
+      "description_text": "命中时，身上护盾全部转成伤害。",
       "icon_id": "icon_card_held_breath",
       "id": "card_held_breath",
       "name_key": "card_held_breath.name",
@@ -8747,7 +8929,8 @@
     },
     {
       "description_key": "card_hulking_presence.description",
-      "description_text": "生命上限越高，以你为中心的范围越大、第三拳越重、越难被击退。",
+      "description_text": "生命上限越高，范围越大、第三拳越重。",
+      "detail_text": "变大的是以你为中心的范围",
       "icon_id": "icon_card_hulking_presence",
       "id": "card_hulking_presence",
       "name_key": "card_hulking_presence.name",
@@ -8756,7 +8939,8 @@
     },
     {
       "description_key": "card_ice_trail.description",
-      "description_text": "冲刺路径留下元素地面；元素跟你最近放的元素技能走，没放过就是冰。",
+      "description_text": "冲刺留一路元素地面，跟你上个元素技能走。",
+      "detail_text": "没放过元素技能时，留的是冰",
       "icon_id": "icon_card_ice_trail",
       "id": "card_ice_trail",
       "name_key": "card_ice_trail.name",
@@ -8765,7 +8949,7 @@
     },
     {
       "description_key": "card_kill_streak.description",
-      "description_text": "击杀玩家时，本局永久成长；助攻算一半。",
+      "description_text": "击杀玩家叠层成长，助攻算一半。",
       "icon_id": "icon_card_kill_streak",
       "id": "card_kill_streak",
       "name_key": "card_kill_streak.name",
@@ -8774,7 +8958,7 @@
     },
     {
       "description_key": "card_live_wire.description",
-      "description_text": "近身打你的敌人挂上元素（装上时选）。",
+      "description_text": "近身打你的敌人，反挂上你的元素。",
       "icon_id": "icon_card_live_wire",
       "id": "card_live_wire",
       "name_key": "card_live_wire.name",
@@ -8783,7 +8967,7 @@
     },
     {
       "description_key": "card_long_arm.description",
-      "description_text": "普攻改为飞行物，射程更远。",
+      "description_text": "普攻变成飞行物，射程加[basic_projectile.distance]米。",
       "icon_id": "icon_card_long_arm",
       "id": "card_long_arm",
       "name_key": "card_long_arm.name",
@@ -8792,7 +8976,7 @@
     },
     {
       "description_key": "card_long_reach.description",
-      "description_text": "射程更远，飞行更快。",
+      "description_text": "射程加[reshape.ratio]%，弹速加[delivery_amp.multiplier]%。",
       "icon_id": "icon_card_long_reach",
       "id": "card_long_reach",
       "name_key": "card_long_reach.name",
@@ -8801,7 +8985,7 @@
     },
     {
       "description_key": "card_move_turf.description",
-      "description_text": "冲刺结束时，把你最新放下、还没挪过的摆件移到脚下。",
+      "description_text": "冲刺结束，把最新摆件挪到脚下。",
       "icon_id": "icon_card_move_turf",
       "id": "card_move_turf",
       "name_key": "card_move_turf.name",
@@ -8810,7 +8994,7 @@
     },
     {
       "description_key": "card_muscle_memory.description",
-      "description_text": "普攻命中时，本局永久成长。",
+      "description_text": "普攻命中永久叠攻击攻速；阵亡掉[hit_growth.ratio]%层。",
       "icon_id": "icon_card_muscle_memory",
       "id": "card_muscle_memory",
       "name_key": "card_muscle_memory.name",
@@ -8819,7 +9003,7 @@
     },
     {
       "description_key": "card_next_up.description",
-      "description_text": "命中时，其他技能冷却缩短。",
+      "description_text": "命中缩短其他技能[hit_haste_other.refund]秒冷却。",
       "icon_id": "icon_card_next_up",
       "id": "card_next_up",
       "name_key": "card_next_up.name",
@@ -8828,7 +9012,7 @@
     },
     {
       "description_key": "card_pass_through.description",
-      "description_text": "冲刺穿过敌人，并对每个穿过的敌人打一次普攻。",
+      "description_text": "冲刺穿过敌人，每穿一个补一记普攻。",
       "icon_id": "icon_card_pass_through",
       "id": "card_pass_through",
       "name_key": "card_pass_through.name",
@@ -8846,7 +9030,7 @@
     },
     {
       "description_key": "card_practice.description",
-      "description_text": "打中玩家时，这个技能的伤害本局永久变高。",
+      "description_text": "打中玩家叠层，本招伤害永久涨。",
       "icon_id": "icon_card_practice",
       "id": "card_practice",
       "name_key": "card_practice.name",
@@ -8855,7 +9039,7 @@
     },
     {
       "description_key": "card_punch_heal.description",
-      "description_text": "普攻命中时，回血。",
+      "description_text": "第三拳命中按生命上限回血，打野怪减半。",
       "icon_id": "icon_card_punch_heal",
       "id": "card_punch_heal",
       "name_key": "card_punch_heal.name",
@@ -8864,7 +9048,7 @@
     },
     {
       "description_key": "card_setup_line.description",
-      "description_text": "命中时给敌人做标记；之后另一个技能打中它时伤害提高，并消耗标记。",
+      "description_text": "命中做标记，另一技能打中它加伤。",
       "icon_id": "icon_card_setup_line",
       "id": "card_setup_line",
       "name_key": "card_setup_line.name",
@@ -8873,7 +9057,8 @@
     },
     {
       "description_key": "card_skate_blade.description",
-      "description_text": "在冰上被推着滑、或走在别人冰上的人，每滑一段受到伤害，不管谁推的；你站在冰面上时攻速、移速提高。",
+      "description_text": "站冰面加攻速移速；冰上滑行的敌人掉血。",
+      "detail_text": "被推着滑、踩别人的冰也算",
       "icon_id": "icon_card_skate_blade",
       "id": "card_skate_blade",
       "name_key": "card_skate_blade.name",
@@ -8882,7 +9067,8 @@
     },
     {
       "description_key": "card_spellblade_echo.description",
-      "description_text": "释放技能后，接下来几下普攻会在目标周围炸一圈，带上这个技能的元素。",
+      "description_text": "放技能后，下[spellblade_echo.count]拳在目标身边炸元素圈。",
+      "detail_text": "炸圈带刚放的那个技能的元素",
       "icon_id": "icon_card_spellblade_echo",
       "id": "card_spellblade_echo",
       "name_key": "card_spellblade_echo.name",
@@ -8891,7 +9077,8 @@
     },
     {
       "description_key": "card_spiky_hide.description",
-      "description_text": "被敌人直接打中时，把受到的一部分伤害反弹回去；护盾挡下的也算，抗性越高反得越多。",
+      "description_text": "被直接打中反弹部分伤害，抗性越高越多。",
+      "detail_text": "只算直接命中；护盾挡下的也算",
       "icon_id": "icon_card_spiky_hide",
       "id": "card_spiky_hide",
       "name_key": "card_spiky_hide.name",
@@ -8900,7 +9087,7 @@
     },
     {
       "description_key": "card_sticky_fists.description",
-      "description_text": "连续打同一个人，每拳偷他一点移速，你打他越打越破防；甩不开你就不掉。",
+      "description_text": "连打同一人，每拳偷他移速、越打越破防。",
       "icon_id": "icon_card_sticky_fists",
       "id": "card_sticky_fists",
       "name_key": "card_sticky_fists.name",
@@ -8909,7 +9096,8 @@
     },
     {
       "description_key": "card_takedown.description",
-      "description_text": "击杀玩家时，所有技能冷却刷新，劲回满；助攻时刷新出过力的技能。",
+      "description_text": "击杀玩家：全技能冷却刷新，劲回满。",
+      "detail_text": "助攻仅刷新参与过击杀的技能",
       "icon_id": "icon_card_takedown",
       "id": "card_takedown",
       "name_key": "card_takedown.name",
@@ -8927,7 +9115,7 @@
     },
     {
       "description_key": "card_third_breath.description",
-      "description_text": "第三拳命中时，回劲。",
+      "description_text": "第三拳打中就回劲。",
       "icon_id": "icon_card_third_breath",
       "id": "card_third_breath",
       "name_key": "card_third_breath.name",
@@ -8936,7 +9124,7 @@
     },
     {
       "description_key": "card_third_shove.description",
-      "description_text": "第三拳命中时，击退你正打的那个敌人；横扫到的不退。",
+      "description_text": "第三拳命中，击退主目标；横扫到的不退。",
       "icon_id": "icon_card_third_shove",
       "id": "card_third_shove",
       "name_key": "card_third_shove.name",
@@ -8945,7 +9133,7 @@
     },
     {
       "description_key": "card_wide_swing.description",
-      "description_text": "第三拳改为横扫身前扇形。",
+      "description_text": "第三拳改成横扫身前扇形。",
       "icon_id": "icon_card_wide_swing",
       "id": "card_wide_swing",
       "name_key": "card_wide_swing.name",
@@ -9342,7 +9530,7 @@
     },
     {
       "description_key": "recipe_battering_ram.description",
-      "description_text": "冲刺一路撞到的每个敌人都挨一下。",
+      "description_text": "冲刺一路撞到的每个敌人都挨一下；被撞飞的人撞上墙或别人时两边都受伤并眩晕。",
       "icon_id": "icon_recipe_battering_ram",
       "id": "recipe_battering_ram",
       "name_key": "recipe_battering_ram.name",
@@ -9351,7 +9539,7 @@
     },
     {
       "description_key": "recipe_black_hole.description",
-      "description_text": "引力区会点火，区里的人每跳挂一层灼烧。",
+      "description_text": "引力区变成吞噬区：每跳挂两层灼烧并造成伤害，困在里面的人几乎走不动。",
       "icon_id": "icon_recipe_black_hole",
       "id": "recipe_black_hole",
       "name_key": "recipe_black_hole.name",
@@ -9359,8 +9547,17 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_blood_bull.description",
+      "description_text": "飞行物再穿过三个人，后面的人挨打折的一下；每个被打中的人按最大生命掉一截血。",
+      "icon_id": "icon_recipe_blood_bull",
+      "id": "recipe_blood_bull",
+      "name_key": "recipe_blood_bull.name",
+      "name_text": "放血枪",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_bloodletting.description",
-      "description_text": "这次付的血，在第一下命中时变成伤害。",
+      "description_text": "这次付的血，在第一下命中时加倍变成伤害；你的血越少，这个技能打得越疼。",
       "icon_id": "icon_recipe_bloodletting",
       "id": "recipe_bloodletting",
       "name_key": "recipe_bloodletting.name",
@@ -9368,8 +9565,17 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_bulwark.description",
+      "description_text": "释放时套上一层厚护盾；护盾被选手打破时震开周围的人，并返还这个技能的冷却。",
+      "icon_id": "icon_recipe_bulwark",
+      "id": "recipe_bulwark",
+      "name_key": "recipe_bulwark.name",
+      "name_text": "铁桶阵",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_cannonball.description",
-      "description_text": "打中人后不停，推着路上的敌人和摆件一直走。",
+      "description_text": "打中人后不停，推着路上的敌人和摆件一直走；被推的人撞上墙或别人时两边都受伤并眩晕。",
       "icon_id": "icon_recipe_cannonball",
       "id": "recipe_cannonball",
       "name_key": "recipe_cannonball.name",
@@ -9377,8 +9583,26 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_debt_collector.description",
+      "description_text": "账记得更多、留得更久，你血越少记得越狠；兑现的时候，你按账上的数回血。",
+      "icon_id": "icon_recipe_debt_collector",
+      "id": "recipe_debt_collector",
+      "name_key": "recipe_debt_collector.name",
+      "name_text": "讨债",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_double_harpoon.description",
+      "description_text": "鱼叉穿过第一个人再叉第二个，两个人都被拴在你身上拖着走；叉中的人被破防，甩出去撞到墙或别人时两边都重伤眩晕。",
+      "icon_id": "icon_recipe_double_harpoon",
+      "id": "recipe_double_harpoon",
+      "name_key": "recipe_double_harpoon.name",
+      "name_text": "连环叉",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_event_horizon.description",
-      "description_text": "引力区会点火；区域结束时塌缩，附近几个敌人再挨一次这个技能的效果。",
+      "description_text": "引力区变成吞噬区：每跳挂两层灼烧并造成伤害，困在里面的人几乎走不动；区域结束时塌缩，附近更多敌人再挨一次这个技能的大半效果。",
       "icon_id": "icon_recipe_event_horizon",
       "id": "recipe_event_horizon",
       "name_key": "recipe_event_horizon.name",
@@ -9386,8 +9610,26 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_fake_fall.description",
+      "description_text": "架招的时间更长；挡下第一下的同时，把周围的人全都震开。",
+      "icon_id": "icon_recipe_fake_fall",
+      "id": "recipe_fake_fall",
+      "name_key": "recipe_fake_fall.name",
+      "name_text": "假摔",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_fire_and_water.description",
+      "description_text": "触发元素反应时回一大口劲，这个技能冷却变短，反应还会波及周围。",
+      "icon_id": "icon_recipe_fire_and_water",
+      "id": "recipe_fire_and_water",
+      "name_key": "recipe_fire_and_water.name",
+      "name_text": "火水两重天",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_fired_up.description",
-      "description_text": "被这个技能打过的人倒下（击杀或助攻），这个技能立刻转好。",
+      "description_text": "被这个技能打过的人倒下（击杀或助攻），这个技能立刻转好；每次释放后不久自动再来一遍。",
       "icon_id": "icon_recipe_fired_up",
       "id": "recipe_fired_up",
       "name_key": "recipe_fired_up.name",
@@ -9396,7 +9638,7 @@
     },
     {
       "description_key": "recipe_firewall.description",
-      "description_text": "墙立着时，墙周围一圈是火区，待在里面每跳挂一层灼烧。",
+      "description_text": "墙立着时，墙周围一大圈是火区，待在里面每跳挂三层灼烧。",
       "icon_id": "icon_recipe_firewall",
       "id": "recipe_firewall",
       "name_key": "recipe_firewall.name",
@@ -9405,7 +9647,7 @@
     },
     {
       "description_key": "recipe_frost_ring.description",
-      "description_text": "释放时在你脚下留一片冰面，被冻住的人站在上面一推就滑。",
+      "description_text": "释放范围变大，圈里的人被冻僵一下；你脚下留一片冰面，被冻住的人站在上面一推就滑。",
       "icon_id": "icon_recipe_frost_ring",
       "id": "recipe_frost_ring",
       "name_key": "recipe_frost_ring.name",
@@ -9413,8 +9655,17 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_get_lost.description",
+      "description_text": "被你推出去的人撞墙会弹回来，最多弹两次。",
+      "icon_id": "icon_recipe_get_lost",
+      "id": "recipe_get_lost",
+      "name_key": "recipe_get_lost.name",
+      "name_text": "滚远点",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_grapple.description",
-      "description_text": "命中后和他拴在一起，你走到哪他被拖到哪。",
+      "description_text": "命中后和他拴在一起更久，你走到哪他被拖到哪；被拽着撞上墙或别人时两边都受伤并眩晕。",
       "icon_id": "icon_recipe_grapple",
       "id": "recipe_grapple",
       "name_key": "recipe_grapple.name",
@@ -9423,7 +9674,7 @@
     },
     {
       "description_key": "recipe_guerrilla.description",
-      "description_text": "撤开后再按一次，冲回这个技能打出去的东西旁边。",
+      "description_text": "撤开后再按一次，冲回这个技能打出去的东西旁边；命中会返还这个技能的冷却。",
       "icon_id": "icon_recipe_guerrilla",
       "id": "recipe_guerrilla",
       "name_key": "recipe_guerrilla.name",
@@ -9432,7 +9683,7 @@
     },
     {
       "description_key": "recipe_harpoon.description",
-      "description_text": "被甩出去的敌人撞到墙或别人时，两边都受伤并眩晕。",
+      "description_text": "叉中的人被破防；被甩出去撞到墙或别人时，两边都受重伤并长时间眩晕。",
       "icon_id": "icon_recipe_harpoon",
       "id": "recipe_harpoon",
       "name_key": "recipe_harpoon.name",
@@ -9441,7 +9692,7 @@
     },
     {
       "description_key": "recipe_heavy_armor.description",
-      "description_text": "释放后一小段时间里，把撞到你的东西弹回去。",
+      "description_text": "释放后一段时间里，把撞到你的东西弹回去，你受到的伤害大幅降低。",
       "icon_id": "icon_recipe_heavy_armor",
       "id": "recipe_heavy_armor",
       "name_key": "recipe_heavy_armor.name",
@@ -9449,8 +9700,26 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_ice_drift.description",
+      "description_text": "冲刺留下的地面更宽、留得更久；站在自己的冰面上起冲刺，冲刺更快转好。",
+      "icon_id": "icon_recipe_ice_drift",
+      "id": "recipe_ice_drift",
+      "name_key": "recipe_ice_drift.name",
+      "name_text": "冰上漂",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_inferno.description",
+      "description_text": "沉肩闷撞的区烧成炼狱：待在里面每跳挂两层灼烧；命中再挂两层灼烧并破防。",
+      "icon_id": "icon_recipe_inferno",
+      "id": "recipe_inferno",
+      "name_key": "recipe_inferno.name",
+      "name_text": "炼狱",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_iron_wall.description",
-      "description_text": "护盾在身的这段时间，谁也推不动你。",
+      "description_text": "释放后很长一段时间谁也推不动你，挨到的控制减半；这个技能的效果还会存进护盾，盾被打破就在你身边炸开。",
       "icon_id": "icon_recipe_iron_wall",
       "id": "recipe_iron_wall",
       "name_key": "recipe_iron_wall.name",
@@ -9458,8 +9727,35 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_live_skewer.description",
+      "description_text": "穿过的、跳到的每个人都挂上感电，电弧还多跳几个附近的敌人。",
+      "icon_id": "icon_recipe_live_skewer",
+      "id": "recipe_live_skewer",
+      "name_key": "recipe_live_skewer.name",
+      "name_text": "串串电",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_matryoshka.description",
+      "description_text": "粘在人身上的摆件炸开后，会跳到旁边另一个挨炸的人身上，过一会儿在他身边再炸一次。",
+      "icon_id": "icon_recipe_matryoshka",
+      "id": "recipe_matryoshka",
+      "name_key": "recipe_matryoshka.name",
+      "name_text": "套娃",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_meteor.description",
+      "description_text": "空降砸地：落点的敌人挨一记重击，被震开很远并晕一下。",
+      "icon_id": "icon_recipe_meteor",
+      "id": "recipe_meteor",
+      "name_key": "recipe_meteor.name",
+      "name_text": "陨石",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_minefield.description",
-      "description_text": "一次扔到三处，扇形排开，每处都埋雷。",
+      "description_text": "一次扔到三处，扇形排开，每处都埋雷；被炸到的人晕一下。",
       "icon_id": "icon_recipe_minefield",
       "id": "recipe_minefield",
       "name_key": "recipe_minefield.name",
@@ -9468,7 +9764,7 @@
     },
     {
       "description_key": "recipe_moat.description",
-      "description_text": "墙立着时，墙周围一圈是湿的减速区。",
+      "description_text": "墙立着时，墙周围一大圈是深水：区里的人一直是湿的、走路慢一半，这个技能挂的元素不会被反应冲掉。",
       "icon_id": "icon_recipe_moat",
       "id": "recipe_moat",
       "name_key": "recipe_moat.name",
@@ -9476,8 +9772,44 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_mountain_cow.description",
+      "description_text": "被推的人停不住，再滑一大段；他撞到谁，谁也被推走。",
+      "icon_id": "icon_recipe_mountain_cow",
+      "id": "recipe_mountain_cow",
+      "name_key": "recipe_mountain_cow.name",
+      "name_text": "隔山打牛阵",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_night_market.description",
+      "description_text": "墙立着时，墙边一大圈挤满人，走路慢一半；这个技能每多打到一个敌人，伤害就更高。",
+      "icon_id": "icon_recipe_night_market",
+      "id": "recipe_night_market",
+      "name_key": "recipe_night_market.name",
+      "name_text": "封街夜市",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_pickpocket.description",
+      "description_text": "拴住他的时候，你每打中他一下，其他技能都更快转好；命中后你接下来的技能更省劲。",
+      "icon_id": "icon_recipe_pickpocket",
+      "id": "recipe_pickpocket",
+      "name_key": "recipe_pickpocket.name",
+      "name_text": "扒手",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_ping_pong.description",
+      "description_text": "飞行物来回都能多穿三个人；打中过人，再站在落点上接住飞回来的它，这个技能就快一点转好。",
+      "icon_id": "icon_recipe_ping_pong",
+      "id": "recipe_ping_pong",
+      "name_key": "recipe_ping_pong.name",
+      "name_text": "乒乓",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_pitfall.description",
-      "description_text": "炸出的引力区粘在第一个碰到它的人身上，跟着他走。",
+      "description_text": "炸出的引力区粘在第一个碰到它的人身上，跟着他走；掉进坑的人被摔晕。",
       "icon_id": "icon_recipe_pitfall",
       "id": "recipe_pitfall",
       "name_key": "recipe_pitfall.name",
@@ -9485,8 +9817,35 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_pursuit.description",
+      "description_text": "打飞他，再按一次冲到他身边，换另一个技能追打；追打命中，这个技能的冷却返还一半。",
+      "icon_id": "icon_recipe_pursuit",
+      "id": "recipe_pursuit",
+      "name_key": "recipe_pursuit.name",
+      "name_text": "追身",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_rotten_fist.description",
+      "description_text": "这一拳重重破防；锁定和方向技能还会跳到附近的敌人身上，把腐也带过去。",
+      "icon_id": "icon_recipe_rotten_fist",
+      "id": "recipe_rotten_fist",
+      "name_key": "recipe_rotten_fist.name",
+      "name_text": "腐骨重拳",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_shakedown.description",
+      "description_text": "拴住人以后一阵子，谁也推不动你；命中的人被你记上账，之后一段时间你打他更疼。",
+      "icon_id": "icon_recipe_shakedown",
+      "id": "recipe_shakedown",
+      "name_key": "recipe_shakedown.name",
+      "name_text": "街头讹人",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_shatter.description",
-      "description_text": "触发反应时，波及周围。",
+      "description_text": "触发反应时爆得更狠、波及更远；命中处结一片冰面，站在上面的人停不住，一推就滑出去老远。",
       "icon_id": "icon_recipe_shatter",
       "id": "recipe_shatter",
       "name_key": "recipe_shatter.name",
@@ -9494,8 +9853,53 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "recipe_spring.description",
+      "description_text": "释放时解掉你身上的控制和减速，并回一大口血；回满还有剩的，变成护盾。",
+      "icon_id": "icon_recipe_spring",
+      "id": "recipe_spring",
+      "name_key": "recipe_spring.name",
+      "name_text": "清泉",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_steam.description",
+      "description_text": "命中处腾起一大团滚烫蒸汽：区里的人一直是湿的，走路变慢，每跳被烫伤。",
+      "icon_id": "icon_recipe_steam",
+      "id": "recipe_steam",
+      "name_key": "recipe_steam.name",
+      "name_text": "蒸汽",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_strike.description",
+      "description_text": "被推的人撞到谁，谁就接着往前飞，一路传下去；这个技能每多打到一个选手，伤害和推力都更高。",
+      "icon_id": "icon_recipe_strike",
+      "id": "recipe_strike",
+      "name_key": "recipe_strike.name",
+      "name_text": "全中",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_switcheroo.description",
+      "description_text": "命中的敌人被晃晕好一会儿，还被记上一笔：你的下一个技能打他更疼。",
+      "icon_id": "icon_recipe_switcheroo",
+      "id": "recipe_switcheroo",
+      "name_key": "recipe_switcheroo.name",
+      "name_text": "调包",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_thorn_ball.description",
+      "description_text": "挨直接打时多反弹一大截伤害，抗性越高反弹越多；被你推出去的人撞墙会弹回来。",
+      "icon_id": "icon_recipe_thorn_ball",
+      "id": "recipe_thorn_ball",
+      "name_key": "recipe_thorn_ball.name",
+      "name_text": "滚刀刺猬",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "recipe_thunderstorm.description",
-      "description_text": "命中处下一片雨，区里的人一直是湿的。",
+      "description_text": "命中处下一大片雷雨：区里的人一直是湿的、每跳挨电；命中还会连锁跳到附近几个敌人。",
       "icon_id": "icon_recipe_thunderstorm",
       "id": "recipe_thunderstorm",
       "name_key": "recipe_thunderstorm.name",
@@ -9504,7 +9908,7 @@
     },
     {
       "description_key": "recipe_vampire.description",
-      "description_text": "命中后咬住他：一段时间里你每一拳都偷他移速，越打越破防。",
+      "description_text": "命中后咬住他：更长一段时间里你每一拳都偷他移速，越打越破防；吸到溢出的血化为护盾。",
       "icon_id": "icon_recipe_vampire",
       "id": "recipe_vampire",
       "name_key": "recipe_vampire.name",
@@ -9513,7 +9917,7 @@
     },
     {
       "description_key": "recipe_whirlpool.description",
-      "description_text": "被拉走的敌人停不住，冲过中心再滑一段。",
+      "description_text": "引力区把人卷湿；被拉走的敌人停不住，冲过中心再滑一大段，撞上墙或别人时两边都受伤并眩晕。",
       "icon_id": "icon_recipe_whirlpool",
       "id": "recipe_whirlpool",
       "name_key": "recipe_whirlpool.name",
@@ -9736,9 +10140,31 @@
       "bp": 15000,
       "unit": "ratio"
     },
+    "AI.AmbushGateOffsetCm": {
+      "denominator": 1,
+      "numerator": 500,
+      "unit": "cm"
+    },
+    "AI.ArenaOutmatchMaxHPRatio": {
+      "bp": 16000,
+      "unit": "ratio"
+    },
+    "AI.ArenaStayCapSec": {
+      "ms": 18000,
+      "unit": "ms"
+    },
+    "AI.BehindCampReserveHPRatio": {
+      "bp": 500,
+      "unit": "ratio"
+    },
     "AI.BreakoutCardScore": 5,
     "AI.BreakoutChance": {
       "bp": 10000,
+      "unit": "ratio"
+    },
+    "AI.BridgeBrawlCount": 2,
+    "AI.CampFinishHPRatio": {
+      "bp": 3500,
       "unit": "ratio"
     },
     "AI.CaptureReactionBudgetSec": {
@@ -9750,6 +10176,18 @@
       "unit": "ratio"
     },
     "AI.CardVocabScore": 2,
+    "AI.CarryStallGuardSec": {
+      "ms": 5000,
+      "unit": "ms"
+    },
+    "AI.ChannelEtaMarginSec": {
+      "ms": 250,
+      "unit": "ms"
+    },
+    "AI.DeadEmblemMarginSec": {
+      "ms": 1000,
+      "unit": "ms"
+    },
     "AI.DecisionIntervalSec": {
       "ms": 250,
       "unit": "ms"
@@ -9778,11 +10216,43 @@
       "bp": 3500,
       "unit": "ratio"
     },
-    "AI.LeaderHuntMaxLevelGap": 2,
+    "AI.HotspotCards": [
+      {
+        "cards": [
+          "build_heavy",
+          "build_wall"
+        ],
+        "hotspot": "pinball",
+        "score": 3,
+        "vocab": [
+          "knockback",
+          "wall_impact"
+        ]
+      },
+      {
+        "cards": [
+          "build_guard",
+          "build_mend"
+        ],
+        "hotspot": "free_skills",
+        "score": 3,
+        "vocab": [
+          "heal",
+          "shield"
+        ]
+      }
+    ],
+    "AI.InterceptLeadCm": {
+      "denominator": 1,
+      "numerator": 600,
+      "unit": "cm"
+    },
+    "AI.LeaderHuntMaxLevelGap": 5,
     "AI.LowCampReserveHPRatio": {
       "bp": 1500,
       "unit": "ratio"
     },
+    "AI.MaxLevelPointXP": 750,
     "AI.ObjectiveEntryHPRatio": {
       "bp": 6000,
       "unit": "ratio"
@@ -9792,11 +10262,28 @@
       "numerator": 2500,
       "unit": "cm"
     },
+    "AI.OpenWeakTargetHPRatio": {
+      "bp": 7000,
+      "unit": "ratio"
+    },
     "AI.OrbDetourMissingRatio": {
       "bp": 2000,
       "unit": "ratio"
     },
+    "AI.PulseTurnWindowSec": {
+      "ms": 1000,
+      "unit": "ms"
+    },
+    "AI.RecipeCompleteScore": 5,
     "AI.RecipeScore": 2,
+    "AI.ReserveExecuteHPRatio": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
+    "AI.ReserveReleaseHPRatio": {
+      "bp": 3000,
+      "unit": "ratio"
+    },
     "AI.ResumeFarmHPRatio": {
       "bp": 4500,
       "unit": "ratio"
@@ -9814,8 +10301,19 @@
       "ms": 500,
       "unit": "ms"
     },
+    "AI.RouteBlockCount": 2,
+    "AI.RouteBlockRadiusCm": {
+      "denominator": 1,
+      "numerator": 300,
+      "unit": "cm"
+    },
+    "AI.RouteSwitchBacktrackCm": {
+      "denominator": 1,
+      "numerator": 800,
+      "unit": "cm"
+    },
     "AI.XPBonus": {
-      "bp": 3800,
+      "bp": 2200,
       "unit": "ratio"
     },
     "AIRDROP.AnnounceLeadSec": {
@@ -9867,7 +10365,7 @@
       }
     ],
     "AIRDROP.Momentum": {
-      "p2": 4000,
+      "p2": 8000,
       "unit": "momentum"
     },
     "AIRDROP.MoveSpeedRatio": {
@@ -9875,7 +10373,7 @@
       "unit": "ratio"
     },
     "AIRDROP.MoveSpeedSec": {
-      "ms": 6000,
+      "ms": 8000,
       "unit": "ms"
     },
     "AIRDROP.PickupRadiusCm": {
@@ -9884,7 +10382,23 @@
       "unit": "cm"
     },
     "AIRDROP.RewardPoints": 2,
-    "AIRDROP.RewardXP": 100,
+    "AIRDROP.RewardXP": 260,
+    "AIRDROP.RewardXPF2": 440,
+    "AIRDROP.RewardXPF3": 620,
+    "BOSS.OrbDelaySec": {
+      "ms": 1200,
+      "unit": "ms"
+    },
+    "BOSS.OrbPickLimit": 2,
+    "BOSS.Orbs": 4,
+    "CAMP.ActiveHotspotShare": {
+      "bp": 4000,
+      "unit": "ratio"
+    },
+    "CAMP.ActiveMinHigh": 4,
+    "CAMP.ActivePerSegment": 32,
+    "CAMP.ActiveQuadrantLower": 2,
+    "CAMP.ActiveQuadrantUpper": 1,
     "CAMP.AncientCards": 2,
     "CAMP.AncientOpenSegment": 3,
     "CAMP.CardBaseLevel": 4,
@@ -9911,7 +10425,7 @@
       "unit": "ms"
     },
     "CAMP.EliteCards": 2,
-    "CAMP.EliteOpenSegment": 2,
+    "CAMP.EliteOpenSegment": 3,
     "CAMP.GrowthAttackRatioPerStage": {
       "bp": 1600,
       "unit": "ratio"
@@ -9926,11 +10440,15 @@
       "unit": "points"
     },
     "CAMP.GrowthRewardXPRatioPerStage": {
-      "bp": 2500,
+      "bp": 1200,
       "unit": "ratio"
     },
     "CAMP.GrowthStagesPerSegment": 3,
     "CAMP.HighCards": 1,
+    "CAMP.HotspotSmokeLeadSec": {
+      "ms": 15000,
+      "unit": "ms"
+    },
     "CAMP.MidCards": 0,
     "CAMP.ResetArrivalRadiusCm": {
       "denominator": 1,
@@ -9992,6 +10510,10 @@
       "unit": "ratio"
     },
     "CARDS.CapacityBase": 6,
+    "CARDS.DuplicateCopyShare": {
+      "bp": 6500,
+      "unit": "ratio"
+    },
     "CARDS.FistSkillCooldownSec": {
       "ms": 3000,
       "unit": "ms"
@@ -10001,6 +10523,18 @@
       "unit": "ratio"
     },
     "CARDS.FreeRerolls": 3,
+    "CARDS.GrowthDeathLoss": {
+      "bp": 3500,
+      "unit": "ratio"
+    },
+    "CARDS.GrowthPeakKeep": {
+      "bp": 5000,
+      "unit": "ratio"
+    },
+    "CARDS.GrowthRateBonus": {
+      "bp": 3500,
+      "unit": "ratio"
+    },
     "CARDS.HitGrowthContenderProgress": 2,
     "CARDS.HitGrowthMonsterProgress": 1,
     "CARDS.IdleCarrySec": {
@@ -10042,6 +10576,14 @@
       "unit": "ratio"
     },
     "CARDS.SkipPoints": 1,
+    "CARDS.StanceCounterSlow": {
+      "bp": 3000,
+      "unit": "ratio"
+    },
+    "CARDS.StanceCounterSlowSec": {
+      "ms": 600,
+      "unit": "ms"
+    },
     "CARDS.VocabWeight": {
       "bp": 12000,
       "unit": "ratio"
@@ -10053,6 +10595,64 @@
     "CHAIN.MaxDepth": 16,
     "CHAIN.MaxEffectsPerStep": 256,
     "CHAIN.MinKeySteps": 3,
+    "CHASE.BoostCarrierSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
+    "CHASE.BoostCarrierSpeedRatio": {
+      "bp": 3500,
+      "unit": "ratio"
+    },
+    "CHASE.BoostChaserSpeedRatio": {
+      "bp": 1000,
+      "unit": "ratio"
+    },
+    "CHASE.BoostSec": {
+      "ms": 2500,
+      "unit": "ms"
+    },
+    "CHASE.BoostSlowWards": 1,
+    "CHASE.BoostTwinDetourCm": {
+      "denominator": 1,
+      "numerator": 3500,
+      "unit": "cm"
+    },
+    "CHASE.OverheatGateDistanceCm": {
+      "denominator": 1,
+      "numerator": 1200,
+      "unit": "cm"
+    },
+    "CHASE.OverheatLifeBurnScale": {
+      "bp": 20000,
+      "unit": "ratio"
+    },
+    "CHASE.OverheatProgressCm": {
+      "denominator": 1,
+      "numerator": 500,
+      "unit": "cm"
+    },
+    "CHASE.OverheatStallSec": {
+      "ms": 8000,
+      "unit": "ms"
+    },
+    "CHASE.RouteSeparationCm": {
+      "denominator": 1,
+      "numerator": 400,
+      "unit": "cm"
+    },
+    "CHASE.RouteThroatCm": {
+      "denominator": 1,
+      "numerator": 3200,
+      "unit": "cm"
+    },
+    "CHASE.SonarDelaySec": {
+      "ms": 0,
+      "unit": "ms"
+    },
+    "CHASE.SonarPulseSec": {
+      "ms": 3500,
+      "unit": "ms"
+    },
     "COMBAT.BagKickCm": {
       "denominator": 1,
       "numerator": 400,
@@ -10104,6 +10704,23 @@
       "ms": 4000,
       "unit": "ms"
     },
+    "COMBAT.CommitDisplaceCm": {
+      "denominator": 1,
+      "numerator": 320,
+      "unit": "cm"
+    },
+    "COMBAT.CommitGroundSec": {
+      "ms": 450,
+      "unit": "ms"
+    },
+    "COMBAT.CommitLockSec": {
+      "ms": 500,
+      "unit": "ms"
+    },
+    "COMBAT.CommitProjectileSec": {
+      "ms": 350,
+      "unit": "ms"
+    },
     "COMBAT.ConductRadiusCm": {
       "denominator": 1,
       "numerator": 450,
@@ -10126,6 +10743,10 @@
       "unit": "ms"
     },
     "COMBAT.CorrodeBreachStacks": 3,
+    "COMBAT.DashCancelRecastSec": {
+      "ms": 1000,
+      "unit": "ms"
+    },
     "COMBAT.ElementSkillRatio": {
       "bp": 5000,
       "unit": "ratio"
@@ -10187,6 +10808,35 @@
       "bp": 15000,
       "unit": "ratio"
     },
+    "COMBAT.PassivePushKeepFloor": {
+      "bp": 5800,
+      "unit": "ratio"
+    },
+    "COMBAT.PinImpact": {
+      "p2": 3000,
+      "unit": "points"
+    },
+    "COMBAT.PinImpactADRatio": {
+      "bp": 3000,
+      "unit": "ratio"
+    },
+    "COMBAT.PinMinRemainingCm": {
+      "denominator": 1,
+      "numerator": 80,
+      "unit": "cm"
+    },
+    "COMBAT.PinSec": {
+      "ms": 250,
+      "unit": "ms"
+    },
+    "COMBAT.PreInputControlTailSec": {
+      "ms": 250,
+      "unit": "ms"
+    },
+    "COMBAT.PreInputCooldownTailSec": {
+      "ms": 200,
+      "unit": "ms"
+    },
     "COMBAT.PushSec": {
       "ms": 120,
       "unit": "ms"
@@ -10222,6 +10872,10 @@
     "COMBAT.RotSec": {
       "ms": 4000,
       "unit": "ms"
+    },
+    "COMBAT.RotShieldCut": {
+      "bp": 5000,
+      "unit": "ratio"
     },
     "COMBAT.RotSkillRatioPerSec": {
       "bp": 500,
@@ -10280,7 +10934,9 @@
       }
     ],
     "COMMISSION.BaseXP": 225,
+    "COMMISSION.ElitePoints": 2,
     "COMMISSION.FirstSegment": 2,
+    "COMMISSION.MidPoints": 1,
     "COMMISSION.MidRewardRatio": {
       "bp": 6000,
       "unit": "ratio"
@@ -10549,6 +11205,8 @@
       "ms": 150,
       "unit": "ms"
     },
+    "EXPLORE.ColdLockerPoints": 2,
+    "EXPLORE.ColdLockerRewardXP": 550,
     "EXPLORE.LockerChannelSec": {
       "ms": 3000,
       "unit": "ms"
@@ -10599,6 +11257,11 @@
       "ms": 60000,
       "unit": "ms"
     },
+    "FIELD.EventPointOverflowRatio": {
+      "bp": 5000,
+      "unit": "ratio"
+    },
+    "FIELD.EventPointSoftCap": 6,
     "FIELD.MapRecoveryCount": 10,
     "FIELD.MapRecoverySeparationCm": {
       "denominator": 1,
@@ -10706,8 +11369,9 @@
       "ms": 4000,
       "unit": "ms"
     },
-    "GROWTH.MaxLevelPoints": 2,
+    "GROWTH.MaxLevelPoints": 1,
     "GROWTH.MaxLevelPointsXP": 1500,
+    "GROWTH.MaxLevelPointsXPStep": 1500,
     "GROWTH.MilestoneTier1Points": 13,
     "GROWTH.MilestoneTier2Points": 26,
     "GROWTH.MilestoneTier3Points": 39,
@@ -10729,7 +11393,11 @@
       "unit": "ms"
     },
     "LEADER.SurvivalPointSec": {
-      "ms": 120000,
+      "ms": 90000,
+      "unit": "ms"
+    },
+    "LIFE.DisconnectSettleSec": {
+      "ms": 3000,
       "unit": "ms"
     },
     "LIFE.ProtectionSec": {
@@ -10763,6 +11431,14 @@
         "unit": "ms"
       }
     ],
+    "MATCH.RematchCountdownSec": {
+      "ms": 15000,
+      "unit": "ms"
+    },
+    "MATCH.RematchExtendSec": {
+      "ms": 10000,
+      "unit": "ms"
+    },
     "MATCH.WinnerMomentSec": {
       "ms": 4000,
       "unit": "ms"
@@ -10790,6 +11466,10 @@
     "MILESTONE.GhostDelaySec": {
       "ms": 6000,
       "unit": "ms"
+    },
+    "MILESTONE.HeavyCarryPushCutRatio": {
+      "bp": 3500,
+      "unit": "ratio"
     },
     "MILESTONE.HoldShieldMaxHPRatio": {
       "bp": 750,
@@ -10824,6 +11504,7 @@
       "numerator": 360,
       "unit": "cm"
     },
+    "MILESTONE.PickpocketOverheatStacks": 1,
     "MILESTONE.PickpocketRegrabSec": {
       "ms": 1500,
       "unit": "ms"
@@ -10848,6 +11529,14 @@
     "MILESTONE.TakeoverSprayRatio": {
       "bp": 7500,
       "unit": "ratio"
+    },
+    "MILESTONE.ZoneChannelCooldownSec": {
+      "ms": 6000,
+      "unit": "ms"
+    },
+    "MILESTONE.ZoneChannelHoldSec": {
+      "ms": 2500,
+      "unit": "ms"
     },
     "MOMENTUM.BasicPerRefInterval": {
       "p2": 750,
@@ -10891,22 +11580,84 @@
       "ms": 10000,
       "unit": "ms"
     },
+    "OBJECTIVE.ArenaCooldownHaste": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "OBJECTIVE.ArenaEntrantsPerPoint": 2,
+    "OBJECTIVE.ArenaFloorDamage": {
+      "p2": 18000,
+      "unit": "hp"
+    },
+    "OBJECTIVE.ArenaFloorPoints": 2,
+    "OBJECTIVE.ArenaMinOpenSec": {
+      "ms": 12000,
+      "unit": "ms"
+    },
     "OBJECTIVE.ArenaPoints": 3,
+    "OBJECTIVE.ArenaPointsMax": 7,
+    "OBJECTIVE.ArenaPointsMin": 5,
     "OBJECTIVE.ArenaRadiusCm": {
       "denominator": 1,
       "numerator": 900,
       "unit": "cm"
     },
+    "OBJECTIVE.ArenaRewardXP": 550,
     "OBJECTIVE.ArenaSec": {
       "ms": 40000,
       "unit": "ms"
     },
-    "OBJECTIVE.FlagPoints": 1,
+    "OBJECTIVE.EscortDockCoreClearCm": {
+      "denominator": 1,
+      "numerator": 140,
+      "unit": "cm"
+    },
+    "OBJECTIVE.EscortDockMaxCm": {
+      "denominator": 1,
+      "numerator": 5500,
+      "unit": "cm"
+    },
+    "OBJECTIVE.EscortDockMinCm": {
+      "denominator": 1,
+      "numerator": 4000,
+      "unit": "cm"
+    },
+    "OBJECTIVE.EscortDockPushMaxCm": {
+      "denominator": 1,
+      "numerator": 200,
+      "unit": "cm"
+    },
+    "OBJECTIVE.EscortDockPushMinCm": {
+      "denominator": 1,
+      "numerator": 80,
+      "unit": "cm"
+    },
+    "OBJECTIVE.EscortDockPushStepCm": {
+      "denominator": 1,
+      "numerator": 40,
+      "unit": "cm"
+    },
+    "OBJECTIVE.EscortExpireOrbs": 2,
+    "OBJECTIVE.EscortOrbs": 3,
+    "OBJECTIVE.EscortPoints": 4,
+    "OBJECTIVE.EscortRewardXP": 680,
+    "OBJECTIVE.EscortRouteSeparationCm": {
+      "denominator": 1,
+      "numerator": 400,
+      "unit": "cm"
+    },
+    "OBJECTIVE.EscortSec": {
+      "ms": 55000,
+      "unit": "ms"
+    },
+    "OBJECTIVE.FlagOrbs": 2,
+    "OBJECTIVE.FlagPoints": 2,
     "OBJECTIVE.FlagRadiusCm": {
       "denominator": 1,
       "numerator": 200,
       "unit": "cm"
     },
+    "OBJECTIVE.FlagRewardXP": 300,
     "OBJECTIVE.FlagSpraySec": {
       "ms": 3000,
       "unit": "ms"
@@ -10919,6 +11670,24 @@
       "ms": 100000,
       "unit": "ms"
     },
+    "ORB.PointOrbPoints": 1,
+    "ORB.ScatterRadiusCm": {
+      "denominator": 1,
+      "numerator": 300,
+      "unit": "cm"
+    },
+    "PRESENTATION.FlightFastRatio": {
+      "bp": 12500,
+      "unit": "ratio"
+    },
+    "PRESENTATION.FlightHeavyBelowRatio": {
+      "bp": 8000,
+      "unit": "ratio"
+    },
+    "PRESENTATION.FlightSupersonicRatio": {
+      "bp": 16000,
+      "unit": "ratio"
+    },
     "PRESENTATION.ThreatAreaDamageRatio": {
       "bp": 1500,
       "unit": "ratio"
@@ -10926,6 +11695,20 @@
     "PRESENTATION.ThreatDisplaceCm": {
       "denominator": 1,
       "numerator": 150,
+      "unit": "cm"
+    },
+    "PRESENTATION.ThreatFarCm": {
+      "denominator": 1,
+      "numerator": 400,
+      "unit": "cm"
+    },
+    "PRESENTATION.ThreatFarDim": {
+      "bp": 4000,
+      "unit": "ratio"
+    },
+    "PRESENTATION.ThreatFrameLiftCm": {
+      "denominator": 1,
+      "numerator": 4,
       "unit": "cm"
     },
     "PRESENTATION.ThreatHeavyDamageRatio": {
@@ -10936,6 +11719,68 @@
       "denominator": 1,
       "numerator": 357,
       "unit": "cm"
+    },
+    "PROP.BridgeClearWidthCm": {
+      "denominator": 1,
+      "numerator": 500,
+      "unit": "cm"
+    },
+    "PROP.CaptureClearCm": {
+      "denominator": 1,
+      "numerator": 900,
+      "unit": "cm"
+    },
+    "PROP.CoolerIceRadiusCm": {
+      "denominator": 1,
+      "numerator": 300,
+      "unit": "cm"
+    },
+    "PROP.CoolerIceSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
+    "PROP.CoolerOrbMomentum": {
+      "p2": 2000,
+      "unit": "momentum"
+    },
+    "PROP.DeliveryClearCm": {
+      "denominator": 1,
+      "numerator": 600,
+      "unit": "cm"
+    },
+    "PROP.HydrantPuddleSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
+    "PROP.HydrantWetRadiusCm": {
+      "denominator": 1,
+      "numerator": 250,
+      "unit": "cm"
+    },
+    "PROP.LayoutCount": 14,
+    "PROP.LayoutKeepClearCm": {
+      "denominator": 1,
+      "numerator": 800,
+      "unit": "cm"
+    },
+    "PROP.LayoutLaneClearCm": {
+      "denominator": 1,
+      "numerator": 600,
+      "unit": "cm"
+    },
+    "PROP.OverloadBurnStacks": 1,
+    "PROP.OverloadFuseSec": {
+      "ms": 650,
+      "unit": "ms"
+    },
+    "PROP.OverloadRadiusCm": {
+      "denominator": 1,
+      "numerator": 300,
+      "unit": "cm"
+    },
+    "PROP.PushThroughKeep": {
+      "bp": 7000,
+      "unit": "ratio"
     },
     "REGEN.OutOfCombatDelaySec": {
       "ms": 5000,
@@ -10948,6 +11793,20 @@
     "REST.BuildOffers": 1,
     "REST.BuildSec": {
       "ms": 117000,
+      "unit": "ms"
+    },
+    "REST.DummyMaxCm": {
+      "denominator": 1,
+      "numerator": 1200,
+      "unit": "cm"
+    },
+    "REST.DummyMinCm": {
+      "denominator": 1,
+      "numerator": 300,
+      "unit": "cm"
+    },
+    "REST.DummyResetSec": {
+      "ms": 1500,
       "unit": "ms"
     },
     "REST.EntryReadyTimeoutSec": {
@@ -10973,9 +11832,25 @@
       "unit": "ratio"
     },
     "REWARD.BossStatPoints": 2,
+    "REWARD.BountyAssistPoints": 2,
+    "REWARD.BountyAssistWindowSec": {
+      "ms": 8000,
+      "unit": "ms"
+    },
+    "REWARD.BountyAssistXPPerPoint": 65,
     "REWARD.BountyCardOffer": 3,
+    "REWARD.BountyMaxPoints": 5,
     "REWARD.BountyPoints": 3,
     "REWARD.BountyXP": 150,
+    "REWARD.CatchupXPMinLevelGap": 3,
+    "REWARD.CatchupXPRatioMax": {
+      "bp": 7500,
+      "unit": "ratio"
+    },
+    "REWARD.CatchupXPRatioPerLevel": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
     "REWARD.KillPointsPerSegment": 5,
     "REWARD.LevelGapXPMax": {
       "bp": 16000,
@@ -10989,8 +11864,8 @@
       "bp": 1200,
       "unit": "ratio"
     },
-    "REWARD.PlayerXP.Base": 70,
-    "REWARD.PlayerXP.PerLevel": 20,
+    "REWARD.PlayerXP.Base": 75,
+    "REWARD.PlayerXP.PerLevel": 22,
     "RUNE.AncientDrop": {
       "bp": 3200,
       "unit": "ratio"
@@ -11095,13 +11970,33 @@
       "ms": 330000,
       "unit": "ms"
     },
+    "SHOWDOWN.EmblemPickupFloorSec": {
+      "ms": 15000,
+      "unit": "ms"
+    },
     "SHOWDOWN.KillHealMaxHPRatio": {
-      "bp": 2500,
+      "bp": 3500,
       "unit": "ratio"
     },
     "SHOWDOWN.KillMomentum": {
-      "p2": 5000,
+      "p2": 10000,
       "unit": "momentum"
+    },
+    "SHOWDOWN.KillPoints": 2,
+    "SHOWDOWN.OvertimeDailyRemainingSec": {
+      "ms": 90000,
+      "unit": "ms"
+    },
+    "SHOWDOWN.RespawnGateGuardCm": {
+      "denominator": 1,
+      "numerator": 1400,
+      "unit": "cm"
+    },
+    "SHOWDOWN.RespawnGateKeepCount": 2,
+    "SHOWDOWN.RespawnGateThreatCm": {
+      "denominator": 1,
+      "numerator": 4500,
+      "unit": "cm"
     },
     "SHOWDOWN.SprayRatchetSec": [
       {
@@ -11117,36 +12012,92 @@
       "ms": 10000,
       "unit": "ms"
     },
+    "SKILL.AceShapeScale": {
+      "bp": 13000,
+      "unit": "ratio"
+    },
+    "SKILL.AceWallStunSec": {
+      "ms": 650,
+      "unit": "ms"
+    },
+    "SKILL.BlankDamageGrowthPerLevel": {
+      "bp": 2050,
+      "unit": "ratio"
+    },
+    "SKILL.BlankScaleAgilityPerPoint": {
+      "p2": 600,
+      "unit": "points"
+    },
+    "SKILL.BlankScaleBrainsPerPoint": {
+      "p2": 600,
+      "unit": "points"
+    },
+    "SKILL.BlankScalePhysiquePerPoint": {
+      "p2": 600,
+      "unit": "points"
+    },
+    "SKILL.BlankScaleStrengthPerPoint": {
+      "p2": 600,
+      "unit": "points"
+    },
+    "SKILL.BlankScaleThickSkinPerPoint": {
+      "p2": 600,
+      "unit": "points"
+    },
     "SKILL.CooldownFloorSec": {
       "ms": 300,
       "unit": "ms"
+    },
+    "SKILL.EMinReuseSec": {
+      "ms": 3500,
+      "unit": "ms"
+    },
+    "SKILL.FlightDamageCap": {
+      "bp": 6500,
+      "unit": "ratio"
     },
     "SKILL.GrowthPerLevel": {
       "bp": 900,
       "unit": "ratio"
     },
+    "SKILL.KineticDamagePerStep": {
+      "bp": 500,
+      "unit": "ratio"
+    },
+    "SKILL.KineticPushCap": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "SKILL.KineticPushPerStep": {
+      "bp": 300,
+      "unit": "ratio"
+    },
+    "SKILL.KineticSpeedStepRatio": {
+      "bp": 1000,
+      "unit": "ratio"
+    },
+    "SKILL.NonAttackCooldownRatio": {
+      "bp": 7000,
+      "unit": "ratio"
+    },
     "SKILL.NonAttackCostRatio": {
-      "bp": 6000,
+      "bp": 5000,
       "unit": "ratio"
     },
-    "SKILL.NonAttackDirectionRangeRatio": {
-      "bp": 2500,
+    "SKILL.NonAttackGainRatio": {
+      "bp": 4500,
       "unit": "ratio"
     },
-    "SKILL.NonAttackDirectionSpeedRatio": {
-      "bp": 6000,
-      "unit": "ratio"
+    "SKILL.QMinReuseSec": {
+      "ms": 1700,
+      "unit": "ms"
     },
-    "SKILL.NonAttackGroundAreaRatio": {
-      "bp": 3500,
-      "unit": "ratio"
+    "SKILL.WMinReuseSec": {
+      "ms": 2400,
+      "unit": "ms"
     },
-    "SKILL.NonAttackSelfGainRatio": {
-      "bp": 3500,
-      "unit": "ratio"
-    },
-    "SKILL.NonAttackUnitRangeRatio": {
-      "bp": 3000,
+    "SKILL.WallLengthCap": {
+      "bp": 13500,
       "unit": "ratio"
     },
     "STAT.AD.Base": {
@@ -11292,6 +12243,10 @@
       "ms": 3000,
       "unit": "ms"
     },
+    "TURF.DeliverKillAdvanceSec": {
+      "ms": 800,
+      "unit": "ms"
+    },
     "TURF.DeliverSec": {
       "ms": 2500,
       "unit": "ms"
@@ -11375,11 +12330,11 @@
       "bp": 7500,
       "unit": "ratio"
     },
-    "XP.BaseToNext": 90,
-    "XP.IncreasePerLevel": 35,
-    "XP.SteepExtraPerLevel": 40,
+    "XP.BaseToNext": 110,
+    "XP.IncreasePerLevel": 43,
+    "XP.SteepExtraPerLevel": 49,
     "XP.SteepFromLevel": 11,
-    "XP.TailExtraPerLevel": 500,
+    "XP.TailExtraPerLevel": 602,
     "XP.TailFromLevel": 14
   },
   "policies": {
@@ -11413,38 +12368,38 @@
     "xp_start": 0,
     "xp_thresholds": [
       0,
-      90,
-      215,
-      375,
-      570,
-      800,
-      1065,
-      1365,
-      1700,
-      2070,
-      2515,
-      3035,
-      3630,
-      4800,
-      6045,
-      7365
+      110,
+      263,
+      459,
+      698,
+      980,
+      1305,
+      1673,
+      2084,
+      2538,
+      3084,
+      3722,
+      4452,
+      5876,
+      7392,
+      9000
     ],
     "xp_to_next": [
-      90,
-      125,
-      160,
-      195,
-      230,
-      265,
-      300,
-      335,
-      370,
-      445,
-      520,
-      595,
-      1170,
-      1245,
-      1320
+      110,
+      153,
+      196,
+      239,
+      282,
+      325,
+      368,
+      411,
+      454,
+      546,
+      638,
+      730,
+      1424,
+      1516,
+      1608
     ]
   },
   "recipes": [
@@ -11469,19 +12424,51 @@
           },
           "op": "zone_burn",
           "opcode": 77,
-          "stacks": 1
+          "stacks": 2
         },
         {
-          "count": 3,
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 2000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 2500,
+            "unit": "points"
+          },
+          "op": "zone_damage",
+          "opcode": 54
+        },
+        {
+          "duration": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "interval": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "op": "zone_slow",
+          "opcode": 52,
+          "ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "count": 4,
           "op": "creation_burst",
           "opcode": 327,
           "radius": {
             "denominator": 1,
-            "numerator": 500,
+            "numerator": 600,
             "unit": "cm"
           },
           "ratio": {
-            "bp": 5000,
+            "bp": 8000,
             "unit": "ratio"
           }
         }
@@ -11510,7 +12497,39 @@
           },
           "op": "zone_burn",
           "opcode": 77,
-          "stacks": 1
+          "stacks": 2
+        },
+        {
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 2000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 2500,
+            "unit": "points"
+          },
+          "op": "zone_damage",
+          "opcode": 54
+        },
+        {
+          "duration": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "interval": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "op": "zone_slow",
+          "opcode": 52,
+          "ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          }
         }
       ],
       "id": "recipe_black_hole",
@@ -11533,14 +12552,39 @@
         {
           "distance": {
             "denominator": 1,
-            "numerator": 200,
+            "numerator": 350,
             "unit": "cm"
           },
           "op": "slide_on",
           "opcode": 304
+        },
+        {
+          "ad_ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 4000,
+            "unit": "points"
+          },
+          "body_stun": {
+            "ms": 800,
+            "unit": "ms"
+          },
+          "op": "push_crash",
+          "opcode": 309,
+          "wall_stun": {
+            "ms": 800,
+            "unit": "ms"
+          }
+        },
+        {
+          "op": "zone_wet",
+          "opcode": 94
         }
       ],
-      "id": "recipe_whirlpool"
+      "id": "recipe_whirlpool",
+      "layer_card": "build_gravity"
     },
     {
       "cards": [
@@ -11574,7 +12618,7 @@
           "opcode": 50,
           "radius": {
             "denominator": 1,
-            "numerator": 220,
+            "numerator": 260,
             "unit": "cm"
           }
         },
@@ -11585,7 +12629,7 @@
           },
           "op": "zone_burn",
           "opcode": 77,
-          "stacks": 1
+          "stacks": 3
         }
       ],
       "id": "recipe_firewall",
@@ -11623,7 +12667,7 @@
           "opcode": 50,
           "radius": {
             "denominator": 1,
-            "numerator": 220,
+            "numerator": 260,
             "unit": "cm"
           }
         },
@@ -11643,9 +12687,13 @@
           "op": "zone_slow",
           "opcode": 52,
           "ratio": {
-            "bp": 2500,
+            "bp": 5000,
             "unit": "ratio"
           }
+        },
+        {
+          "op": "element_keep",
+          "opcode": 230
         }
       ],
       "id": "recipe_moat",
@@ -11670,6 +12718,14 @@
           "extra": 2,
           "op": "projectile_fan",
           "opcode": 313
+        },
+        {
+          "duration": {
+            "ms": 600,
+            "unit": "ms"
+          },
+          "op": "stun",
+          "opcode": 21
         }
       ],
       "id": "recipe_minefield"
@@ -11690,6 +12746,14 @@
         {
           "op": "zone_attach",
           "opcode": 326
+        },
+        {
+          "duration": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "stun",
+          "opcode": 21
         }
       ],
       "id": "recipe_pitfall"
@@ -11709,23 +12773,28 @@
       "effects": [
         {
           "ad_ratio": {
-            "bp": 3000,
+            "bp": 5000,
             "unit": "ratio"
           },
           "base": {
-            "p2": 3000,
+            "p2": 6000,
             "unit": "points"
           },
           "body_stun": {
-            "ms": 600,
+            "ms": 1000,
             "unit": "ms"
           },
           "op": "push_crash",
           "opcode": 309,
           "wall_stun": {
-            "ms": 600,
+            "ms": 1000,
             "unit": "ms"
           }
+        },
+        {
+          "op": "breach",
+          "opcode": 70,
+          "stacks": 2
         }
       ],
       "id": "recipe_harpoon"
@@ -11742,6 +12811,26 @@
         {
           "op": "projectile_carry",
           "opcode": 335
+        },
+        {
+          "ad_ratio": {
+            "bp": 4000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 4000,
+            "unit": "points"
+          },
+          "body_stun": {
+            "ms": 800,
+            "unit": "ms"
+          },
+          "op": "push_crash",
+          "opcode": 309,
+          "wall_stun": {
+            "ms": 800,
+            "unit": "ms"
+          }
         }
       ],
       "id": "recipe_cannonball"
@@ -11766,7 +12855,7 @@
             "unit": "cm"
           },
           "duration": {
-            "ms": 2500,
+            "ms": 3500,
             "unit": "ms"
           },
           "length": {
@@ -11776,6 +12865,26 @@
           },
           "op": "tether",
           "opcode": 312
+        },
+        {
+          "ad_ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 4000,
+            "unit": "points"
+          },
+          "body_stun": {
+            "ms": 800,
+            "unit": "ms"
+          },
+          "op": "push_crash",
+          "opcode": 309,
+          "wall_stun": {
+            "ms": 800,
+            "unit": "ms"
+          }
         }
       ],
       "id": "recipe_grapple"
@@ -11791,11 +12900,53 @@
       "effects": [
         {
           "duration": {
-            "ms": 3000,
+            "ms": 4000,
             "unit": "ms"
           },
           "op": "displace_resist",
           "opcode": 298
+        },
+        {
+          "count": 2,
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "control_guard",
+          "opcode": 301,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cap": {
+            "bp": 15000,
+            "unit": "ratio"
+          },
+          "expiry_ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          },
+          "fallback_duration": {
+            "ms": 3000,
+            "unit": "ms"
+          },
+          "fallback_shield": {
+            "bp": 500,
+            "unit": "ratio"
+          },
+          "op": "shield_store",
+          "opcode": 325,
+          "radius": {
+            "denominator": 1,
+            "numerator": 350,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
         }
       ],
       "id": "recipe_iron_wall"
@@ -11816,6 +12967,22 @@
         {
           "op": "ground_mark",
           "opcode": 323
+        },
+        {
+          "duration": {
+            "ms": 600,
+            "unit": "ms"
+          },
+          "op": "stun",
+          "opcode": 21
+        },
+        {
+          "area": {
+            "bp": 13000,
+            "unit": "ratio"
+          },
+          "op": "reshape",
+          "opcode": 249
         }
       ],
       "ground_element": "chill",
@@ -11835,13 +13002,13 @@
       "delivery": "any",
       "effects": [
         {
-          "count": 6,
+          "count": 8,
           "delay": {
             "ms": 0,
             "unit": "ms"
           },
           "duration": {
-            "ms": 3000,
+            "ms": 4000,
             "unit": "ms"
           },
           "interval": {
@@ -11852,13 +13019,47 @@
           "opcode": 50,
           "radius": {
             "denominator": 1,
-            "numerator": 250,
+            "numerator": 300,
             "unit": "cm"
           }
         },
         {
           "op": "zone_wet",
           "opcode": 94
+        },
+        {
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 1500,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 1500,
+            "unit": "points"
+          },
+          "op": "zone_damage",
+          "opcode": 54
+        },
+        {
+          "count": 3,
+          "interval": {
+            "ms": 150,
+            "unit": "ms"
+          },
+          "op": "chain_bounce",
+          "opcode": 92,
+          "radius": {
+            "denominator": 1,
+            "numerator": 450,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
         }
       ],
       "id": "recipe_thunderstorm",
@@ -11882,15 +13083,29 @@
           "opcode": 231,
           "radius": {
             "denominator": 1,
-            "numerator": 200,
+            "numerator": 300,
             "unit": "cm"
           },
           "ratio": {
-            "bp": 6000,
+            "bp": 10000,
             "unit": "ratio"
           }
+        },
+        {
+          "op": "ground_mark",
+          "opcode": 323
+        },
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 150,
+            "unit": "cm"
+          },
+          "op": "slide_on",
+          "opcode": 304
         }
       ],
+      "ground_element": "chill",
       "id": "recipe_shatter"
     },
     {
@@ -11904,7 +13119,7 @@
       "effects": [
         {
           "duration": {
-            "ms": 2000,
+            "ms": 3000,
             "unit": "ms"
           },
           "max_stacks": 50,
@@ -11912,21 +13127,33 @@
           "opcode": 337,
           "radius": {
             "denominator": 1,
-            "numerator": 600,
+            "numerator": 700,
             "unit": "cm"
           },
           "ratio": {
-            "bp": 300,
+            "bp": 500,
             "unit": "ratio"
           },
           "resist_ratio": {
-            "bp": 120,
+            "bp": 200,
             "unit": "ratio"
           },
           "window": {
-            "ms": 4000,
+            "ms": 5000,
             "unit": "ms"
           }
+        },
+        {
+          "cap_ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          },
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "overheal_shield",
+          "opcode": 222
         }
       ],
       "id": "recipe_vampire"
@@ -11948,7 +13175,15 @@
           "op": "hp_paid_damage",
           "opcode": 341,
           "ratio": {
-            "bp": 10000,
+            "bp": 20000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "op": "low_hp_amp",
+          "opcode": 322,
+          "ratio": {
+            "bp": 800,
             "unit": "ratio"
           }
         }
@@ -11972,7 +13207,27 @@
           "op": "blink_back",
           "opcode": 333,
           "window": {
-            "ms": 3000,
+            "ms": 4000,
+            "unit": "ms"
+          }
+        },
+        {
+          "fresh_ratio": {
+            "bp": 8500,
+            "unit": "ratio"
+          },
+          "mark": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "hit_refund",
+          "opcode": 290,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "window": {
+            "ms": 4000,
             "unit": "ms"
           }
         }
@@ -11994,11 +13249,23 @@
       "effects": [
         {
           "duration": {
-            "ms": 1500,
+            "ms": 2500,
             "unit": "ms"
           },
           "op": "reflect_stance",
           "opcode": 296
+        },
+        {
+          "cut": {
+            "bp": 3000,
+            "unit": "ratio"
+          },
+          "duration": {
+            "ms": 2500,
+            "unit": "ms"
+          },
+          "op": "self_buff",
+          "opcode": 177
         }
       ],
       "id": "recipe_heavy_armor"
@@ -12024,6 +13291,26 @@
           },
           "op": "projectile_pierce",
           "opcode": 153
+        },
+        {
+          "ad_ratio": {
+            "bp": 4000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 4000,
+            "unit": "points"
+          },
+          "body_stun": {
+            "ms": 800,
+            "unit": "ms"
+          },
+          "op": "push_crash",
+          "opcode": 309,
+          "wall_stun": {
+            "ms": 800,
+            "unit": "ms"
+          }
         }
       ],
       "id": "recipe_battering_ram"
@@ -12040,9 +13327,1056 @@
         {
           "op": "takedown_reset",
           "opcode": 215
+        },
+        {
+          "damage_ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "delay": {
+            "ms": 600,
+            "unit": "ms"
+          },
+          "op": "auto_recast",
+          "opcode": 205
         }
       ],
       "id": "recipe_fired_up"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_blaze",
+          "copies": 1
+        },
+        {
+          "card": "build_no_loitering",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "interval": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "op": "zone_burn",
+          "opcode": 77,
+          "stacks": 2
+        },
+        {
+          "op": "burn",
+          "opcode": 71,
+          "stacks": 2
+        },
+        {
+          "op": "breach",
+          "opcode": 70,
+          "stacks": 2
+        }
+      ],
+      "id": "recipe_inferno",
+      "layer_card": "build_no_loitering"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_wave",
+          "copies": 1
+        },
+        {
+          "card": "build_long_soak",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "count": 8,
+          "delay": {
+            "ms": 0,
+            "unit": "ms"
+          },
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "interval": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "op": "zone",
+          "opcode": 50,
+          "radius": {
+            "denominator": 1,
+            "numerator": 280,
+            "unit": "cm"
+          }
+        },
+        {
+          "op": "zone_wet",
+          "opcode": 94
+        },
+        {
+          "duration": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "interval": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "op": "zone_slow",
+          "opcode": 52,
+          "ratio": {
+            "bp": 3500,
+            "unit": "ratio"
+          }
+        },
+        {
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 1000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 1200,
+            "unit": "points"
+          },
+          "op": "zone_damage",
+          "opcode": 54
+        }
+      ],
+      "id": "recipe_steam",
+      "layer_card": "build_wave"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_leap",
+          "copies": 1
+        },
+        {
+          "card": "build_ice",
+          "copies": 1
+        }
+      ],
+      "delivery": "GroundPoint",
+      "effects": [
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 300,
+            "unit": "cm"
+          },
+          "duration": {
+            "ms": 300,
+            "unit": "ms"
+          },
+          "op": "knockback",
+          "opcode": 40
+        },
+        {
+          "duration": {
+            "ms": 700,
+            "unit": "ms"
+          },
+          "op": "stun",
+          "opcode": 21
+        },
+        {
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 5000,
+            "unit": "points"
+          },
+          "max_hp_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "op": "damage",
+          "opcode": 1
+        }
+      ],
+      "id": "recipe_meteor"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_swap",
+          "copies": 1
+        },
+        {
+          "card": "build_vanish",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "duration": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "stun",
+          "opcode": 21
+        },
+        {
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "setup_mark",
+          "opcode": 157,
+          "ratio": {
+            "bp": 4000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_switcheroo"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_drain",
+          "copies": 1
+        },
+        {
+          "card": "build_leash",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "cooldown": {
+            "ms": 400,
+            "unit": "ms"
+          },
+          "interval": {
+            "ms": 400,
+            "unit": "ms"
+          },
+          "op": "leash_haste",
+          "opcode": 349
+        },
+        {
+          "max_ratio": {
+            "bp": 7500,
+            "unit": "ratio"
+          },
+          "op": "quick_wit",
+          "opcode": 348,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "window": {
+            "ms": 3000,
+            "unit": "ms"
+          }
+        }
+      ],
+      "id": "recipe_pickpocket"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_skewer",
+          "copies": 1
+        },
+        {
+          "card": "build_contagion",
+          "copies": 1
+        }
+      ],
+      "delivery": "DirectionProjectile",
+      "effects": [
+        {
+          "op": "electrify",
+          "opcode": 91
+        },
+        {
+          "count": 3,
+          "interval": {
+            "ms": 150,
+            "unit": "ms"
+          },
+          "op": "chain_bounce",
+          "opcode": 92,
+          "radius": {
+            "denominator": 1,
+            "numerator": 450,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_live_skewer"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_blood_money",
+          "copies": 1
+        },
+        {
+          "card": "build_let_fly",
+          "copies": 1
+        }
+      ],
+      "delivery": "DirectionProjectile",
+      "effects": [
+        {
+          "count": 3,
+          "damage_ratio": {
+            "bp": 8000,
+            "unit": "ratio"
+          },
+          "op": "projectile_pierce",
+          "opcode": 153
+        },
+        {
+          "limit": {
+            "p2": 6000,
+            "unit": "points"
+          },
+          "max_hp_ratio": {
+            "bp": 500,
+            "unit": "ratio"
+          },
+          "op": "hp_damage",
+          "opcode": 289
+        }
+      ],
+      "id": "recipe_blood_bull"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_pass_it_on",
+          "copies": 1
+        },
+        {
+          "card": "build_louder_blast",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "momentum": {
+            "p2": 2000,
+            "unit": "momentum"
+          },
+          "op": "reaction_momentum",
+          "opcode": 217
+        },
+        {
+          "cooldown": {
+            "ms": 1500,
+            "unit": "ms"
+          },
+          "op": "reaction_haste",
+          "opcode": 158
+        },
+        {
+          "op": "reaction_factor",
+          "opcode": 231,
+          "radius": {
+            "denominator": 1,
+            "numerator": 250,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 4000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_fire_and_water"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_share",
+          "copies": 1
+        },
+        {
+          "card": "build_shield_strike",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "op": "cleanse",
+          "opcode": 288
+        },
+        {
+          "op": "dispel_slow",
+          "opcode": 37
+        },
+        {
+          "base": {
+            "p2": 6000,
+            "unit": "hp"
+          },
+          "max_hp_ratio": {
+            "bp": 800,
+            "unit": "ratio"
+          },
+          "op": "heal",
+          "opcode": 280
+        },
+        {
+          "cap_ratio": {
+            "bp": 2000,
+            "unit": "ratio"
+          },
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "overheal_shield",
+          "opcode": 222
+        }
+      ],
+      "id": "recipe_spring"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_escort",
+          "copies": 1
+        },
+        {
+          "card": "build_stance",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "ap_ratio": {
+            "bp": 2000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 8000,
+            "unit": "hp"
+          },
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "shield",
+          "opcode": 2,
+          "resist_ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 250,
+            "unit": "cm"
+          },
+          "op": "guard_rebound",
+          "opcode": 346,
+          "radius": {
+            "denominator": 1,
+            "numerator": 300,
+            "unit": "cm"
+          },
+          "refund": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_bulwark"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_wall",
+          "copies": 1
+        },
+        {
+          "card": "build_shove_through",
+          "copies": 1
+        }
+      ],
+      "delivery": "GroundPoint",
+      "effects": [
+        {
+          "count": 12,
+          "delay": {
+            "ms": 0,
+            "unit": "ms"
+          },
+          "duration": {
+            "ms": 6000,
+            "unit": "ms"
+          },
+          "interval": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "op": "zone",
+          "opcode": 50,
+          "radius": {
+            "denominator": 1,
+            "numerator": 260,
+            "unit": "cm"
+          }
+        },
+        {
+          "duration": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "interval": {
+            "ms": 500,
+            "unit": "ms"
+          },
+          "op": "zone_slow",
+          "opcode": 52,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "max_ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          },
+          "op": "crowd_surge",
+          "opcode": 347,
+          "ratio": {
+            "bp": 2000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_night_market",
+      "layer_card": "build_wall"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_rot",
+          "copies": 1
+        },
+        {
+          "card": "build_tonnage",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "op": "breach",
+          "opcode": 70,
+          "stacks": 3
+        },
+        {
+          "count": 2,
+          "interval": {
+            "ms": 150,
+            "unit": "ms"
+          },
+          "op": "chain_bounce",
+          "opcode": 92,
+          "radius": {
+            "denominator": 1,
+            "numerator": 450,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_rotten_fist"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_leash",
+          "copies": 1
+        },
+        {
+          "card": "build_guard",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "duration": {
+            "ms": 3000,
+            "unit": "ms"
+          },
+          "op": "displace_resist",
+          "opcode": 298
+        },
+        {
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "tab",
+          "opcode": 332,
+          "ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_shakedown"
+    },
+    {
+      "cards": [
+        {
+          "card": "card_live_wire",
+          "copies": 1
+        },
+        {
+          "card": "card_spiky_hide",
+          "copies": 1
+        }
+      ],
+      "delivery": "body",
+      "effects": [
+        {
+          "op": "thorns",
+          "opcode": 24,
+          "ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "op": "iron_hedgehog",
+          "opcode": 273,
+          "resist_ratio": {
+            "bp": 10,
+            "unit": "ratio"
+          }
+        },
+        {
+          "count": 1,
+          "op": "body_rebound",
+          "opcode": 355,
+          "ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_thorn_ball"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_boomerang",
+          "copies": 1
+        },
+        {
+          "card": "build_bouncy",
+          "copies": 1
+        }
+      ],
+      "delivery": "DirectionProjectile",
+      "effects": [
+        {
+          "count": 3,
+          "damage_ratio": {
+            "bp": 8000,
+            "unit": "ratio"
+          },
+          "op": "projectile_pierce",
+          "opcode": 153
+        },
+        {
+          "op": "catch_refund",
+          "opcode": 350,
+          "radius": {
+            "denominator": 1,
+            "numerator": 150,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_ping_pong"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_bowling",
+          "copies": 1
+        },
+        {
+          "card": "build_bulldozer",
+          "copies": 1
+        }
+      ],
+      "delivery": "DirectionProjectile",
+      "effects": [
+        {
+          "op": "push_transfer",
+          "opcode": 310,
+          "ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "max_ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          },
+          "op": "crowd_surge",
+          "opcode": 347,
+          "ratio": {
+            "bp": 1500,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_strike"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_gift",
+          "copies": 1
+        },
+        {
+          "card": "build_unpack",
+          "copies": 1
+        }
+      ],
+      "delivery": "GroundPoint",
+      "effects": [
+        {
+          "count": 3,
+          "delay": {
+            "ms": 800,
+            "unit": "ms"
+          },
+          "op": "burst_again",
+          "opcode": 354,
+          "radius": {
+            "denominator": 1,
+            "numerator": 350,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_matryoshka"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_charge",
+          "copies": 1
+        },
+        {
+          "card": "build_ap_push",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "effects": [
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 250,
+            "unit": "cm"
+          },
+          "op": "slide_on",
+          "opcode": 304
+        },
+        {
+          "op": "push_transfer",
+          "opcode": 310,
+          "ratio": {
+            "bp": 7000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_mountain_cow"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_hook",
+          "copies": 1
+        },
+        {
+          "card": "build_heavy",
+          "copies": 1
+        },
+        {
+          "card": "build_snare",
+          "copies": 1
+        }
+      ],
+      "delivery": "DirectionProjectile",
+      "effects": [
+        {
+          "ad_ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 6000,
+            "unit": "points"
+          },
+          "body_stun": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "push_crash",
+          "opcode": 309,
+          "wall_stun": {
+            "ms": 1000,
+            "unit": "ms"
+          }
+        },
+        {
+          "op": "breach",
+          "opcode": 70,
+          "stacks": 2
+        },
+        {
+          "count": 1,
+          "damage_ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "op": "projectile_pierce",
+          "opcode": 153
+        },
+        {
+          "break": {
+            "denominator": 1,
+            "numerator": 900,
+            "unit": "cm"
+          },
+          "count": 2,
+          "duration": {
+            "ms": 2500,
+            "unit": "ms"
+          },
+          "length": {
+            "denominator": 1,
+            "numerator": 450,
+            "unit": "cm"
+          },
+          "op": "tether",
+          "opcode": 312
+        }
+      ],
+      "id": "recipe_double_harpoon"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_tab",
+          "copies": 1
+        },
+        {
+          "card": "build_desperado",
+          "copies": 1
+        }
+      ],
+      "delivery": "Unit",
+      "effects": [
+        {
+          "duration": {
+            "ms": 6000,
+            "unit": "ms"
+          },
+          "op": "tab",
+          "opcode": 332,
+          "ratio": {
+            "bp": 2000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "op": "low_hp_amp",
+          "opcode": 322,
+          "ratio": {
+            "bp": 400,
+            "unit": "ratio"
+          }
+        },
+        {
+          "op": "tab_heal",
+          "opcode": 351,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_debt_collector"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_on_my_way",
+          "copies": 1
+        },
+        {
+          "card": "build_juggle",
+          "copies": 1
+        }
+      ],
+      "delivery": "Unit",
+      "effects": [
+        {
+          "op": "juggle_refund",
+          "opcode": 352,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_pursuit"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_flop",
+          "copies": 1
+        },
+        {
+          "card": "build_hit_back",
+          "copies": 1
+        }
+      ],
+      "delivery": "Self",
+      "effects": [
+        {
+          "duration": {
+            "ms": 600,
+            "unit": "ms"
+          },
+          "op": "reflect_stance",
+          "opcode": 296
+        },
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 250,
+            "unit": "cm"
+          },
+          "op": "stance_burst",
+          "opcode": 353,
+          "radius": {
+            "denominator": 1,
+            "numerator": 300,
+            "unit": "cm"
+          }
+        }
+      ],
+      "id": "recipe_fake_fall"
+    },
+    {
+      "cards": [
+        {
+          "card": "card_third_shove",
+          "copies": 1
+        },
+        {
+          "card": "card_head_down",
+          "copies": 1
+        }
+      ],
+      "delivery": "body",
+      "effects": [
+        {
+          "count": 2,
+          "op": "body_rebound",
+          "opcode": 355,
+          "ratio": {
+            "bp": 8000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_get_lost"
+    },
+    {
+      "cards": [
+        {
+          "card": "card_ice_trail",
+          "copies": 1
+        },
+        {
+          "card": "card_skate_blade",
+          "copies": 1
+        }
+      ],
+      "delivery": "body",
+      "effects": [
+        {
+          "duration": {
+            "ms": 8000,
+            "unit": "ms"
+          },
+          "op": "dash_ice",
+          "opcode": 238,
+          "width": {
+            "denominator": 1,
+            "numerator": 260,
+            "unit": "cm"
+          }
+        },
+        {
+          "op": "ice_dash",
+          "opcode": 356,
+          "ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "id": "recipe_ice_drift"
     }
   ],
   "stats": [

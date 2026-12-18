@@ -1,4 +1,5 @@
 #include "World/LDCampLifecycle.h"
+#include "World/LDCampDirector.h"
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentIds.h"
 #include "Framework/LDVFXTestGameMode.h"
@@ -680,7 +681,7 @@ bool FLDCampSpeciesTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// App Spec §5 tier opening: Upper and Elite camps first stand in F2 and Ancient camps in F3; before that their anchors stand in
+// App Spec §5 tier opening (Review1-C 错峰解锁): Upper camps first stand in F2, Elite and Ancient camps in F3; before that their anchors stand in
 // as a lower tier (camp rebalance v2, LDCampGrowth::StandInTier): an Upper anchor as a full Low camp, an Elite or Ancient anchor
 // as a full Mid camp (a species drawn from that tier, its member count on the anchor's homes, no teambuild slot).
 // A whole-group life stands as the lineup of the segment its draw was made in.
@@ -692,8 +693,8 @@ bool FLDCampTierOpeningTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
     const FLDDemoContentDefinitions& Content = Catalog->Get();
-    bool bGood = TestTrue(TEXT("Upper and Elite camps open in F2 and Ancient camps in F3"), Content.Parameters.CampUpperOpenSegment == 2
-        && Content.Parameters.CampEliteOpenSegment == 2 && Content.Parameters.CampAncientOpenSegment == 3);
+    bool bGood = TestTrue(TEXT("Upper camps open in F2, Elite and Ancient camps in F3"), Content.Parameters.CampUpperOpenSegment == 2
+        && Content.Parameters.CampEliteOpenSegment == 3 && Content.Parameters.CampAncientOpenSegment == 3);
     bGood &= TestTrue(TEXT("Upper stands in as Low, Elite and Ancient as Mid, every other tier as itself"),
         LDCampGrowth::StandInTier(ELDDemoCampTier::Upper) == ELDDemoCampTier::Low
         && LDCampGrowth::StandInTier(ELDDemoCampTier::Elite) == ELDDemoCampTier::Mid
@@ -732,8 +733,9 @@ bool FLDCampTierOpeningTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("F1: Upper anchors stand as Low camps, Elite and Ancient anchors as Mid camps, the rest as themselves"),
         StandsAs(Roster.Lineup(UpperCamp, 0), UpperCamp, *Low) && StandsAs(Roster.Lineup(EliteCamp, 0), EliteCamp, *Mid)
         && StandsAs(Roster.Lineup(AncientCamp, 0), AncientCamp, *Mid) && StandsOwn(HighCamp, 0) && StandsOwn(MidCamp, 0));
-    bGood &= TestTrue(TEXT("F2: the Upper and Elite tiers open while the Ancient anchors still stand as Mid"),
-        StandsOwn(UpperCamp, 1) && StandsOwn(EliteCamp, 1) && StandsAs(Roster.Lineup(AncientCamp, 1), AncientCamp, *Mid));
+    bGood &= TestTrue(TEXT("F2: the Upper tier opens while the Elite and Ancient anchors still stand as Mid"),
+        StandsOwn(UpperCamp, 1) && StandsAs(Roster.Lineup(EliteCamp, 1), EliteCamp, *Mid)
+        && StandsAs(Roster.Lineup(AncientCamp, 1), AncientCamp, *Mid));
     // A Mid camp reserves no teambuild slot and places its pair on the first two of its anchor's homes; an open Upper camp's
     // teambuild member follows its own draw.
     bGood &= TestTrue(TEXT("Mid camps carry no teambuild slot; Upper camps take theirs from their own draw"),
@@ -746,7 +748,7 @@ bool FLDCampTierOpeningTest::RunTest(const FString& Parameters)
     bGood &= TestEqual(TEXT("A gated camp keeps member identities for either lineup"), Roster.SlotCount(EliteCamp),
         FMath::Max(Roster.Camps[EliteCamp].Members.Num(), int32(Mid->CountPerCamp)));
 
-    // The match: an F1 life of the Elite anchor is a Mid group; the F2 field reset draws it as Elite.
+    // The match: an F1 life of the Elite anchor is a Mid group; the F3 field reset draws it as Elite.
     FLDMatchContext Match;
     Match.Generation = 41;
     Match.LedgerMatch = FGuid(41, 42, 43, 44);
@@ -762,7 +764,7 @@ bool FLDCampTierOpeningTest::RunTest(const FString& Parameters)
         State.CommitSpawn(EliteCamp, Mids, 1., Error) && State.AppendObservedFacts(Mids.Last(), Facts, Error)
         && Facts.CreatureId == State.FindCamp(EliteCamp)->CreatureIds[0] && State.BuildPublicViews()[EliteCamp].Tier == ELDDemoCampTier::Mid);
     State.QueueFieldReset(EliteCamp);
-    bGood &= TestTrue(TEXT("The F2 draw stands the anchor as Elite"), State.SelectSpecies(EliteCamp, 1, {0}, Choice, Error)
+    bGood &= TestTrue(TEXT("The F3 draw stands the anchor as Elite"), State.SelectSpecies(EliteCamp, 2, {0}, Choice, Error)
         && State.Lineup(EliteCamp).Tier == ELDDemoCampTier::Elite && Roster.Camps[EliteCamp].Pools[0].Species.Contains(Choice[0]));
     const TArray<FLDCombatBodyRef> Elites = {Body(State.FindCamp(EliteCamp)->Members[0].EntityId, 2)};
     bGood &= TestTrue(TEXT("The Elite member takes the next life of the first slot; the Mid stand-in's extra slot stays empty: ") + Error,
@@ -854,6 +856,101 @@ bool FLDCampTestFieldRosterTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("It stands again as its next life of the same species"), State.SelectSpecies(0, 0, {0}, Draw, Error)
         && State.CommitSpawn(0, Spawned(State, 0), 13., Error) && State.FindCamp(0)->Members[0].Life == 2
         && State.FindCamp(0)->SelectedSpecies == TArray<FName>{Test.Camps[0].MonsterId} && !State.FindCamp(0)->bRespawnPending);
+    return bGood;
+}
+
+namespace LDCampLifecycleTests
+{
+// Drives one transition of Costs.Num() units (each costing its seconds) from frame Start with three authority steps per
+// frame; returns the frame its barrier opens (MAX_uint64 when it never does) and the frame each unit ran on.
+uint64 DriveTransition(const TArray<double>& Costs, uint64 Start, TArray<uint64>& RanOn, bool& bReleasedEarly)
+{
+    FLDCampTransitionSlices Slices;
+    Slices.Begin(Costs.Num(), Start);
+    RanOn.Reset();
+    bReleasedEarly = false;
+    for (uint64 Frame = Start; Frame <= Start + uint64(Costs.Num()) + 4; ++Frame)
+    {
+        for (int32 Step = 0; Step < 3; ++Step)
+        {
+            while (Slices.MayRun(Frame))
+            {
+                RanOn.Add(Frame);
+                Slices.Ran(Frame, Costs[Slices.NextUnit()]);
+            }
+            if (Slices.MayRelease(Frame))
+            {
+                bReleasedEarly = RanOn.Num() != Costs.Num() || !Slices.IsDone();
+                return Frame;
+            }
+        }
+    }
+    return MAX_uint64;
+}
+}
+
+// P3-F: a rest transition's camp work runs in roster order across frames within the per-frame budget, makes progress on
+// every frame after its start, and opens its barrier (the release of every group together) only on a frame after the last
+// unit: N units finish within N frames and release on the next.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCampTransitionSlicesTest, "Lockdown.Rules.DemoCamp.TransitionSlices",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCampTransitionSlicesTest::RunTest(const FString& Parameters)
+{
+    using namespace LDCampLifecycleTests;
+    constexpr uint64 Start = 100;
+    TArray<uint64> RanOn;
+    bool bEarly = false;
+    TArray<double> Heavy;
+    Heavy.Init(.010, 32);
+    uint64 Release = DriveTransition(Heavy, Start, RanOn, bEarly);
+    bool bOneEach = RanOn.Num() == Heavy.Num();
+    for (int32 Unit = 0; bOneEach && Unit < RanOn.Num(); ++Unit) { bOneEach = RanOn[Unit] == Start + 1 + Unit; }
+    bool bGood = TestTrue(TEXT("Units over the budget still progress one per frame, none on the boundary's own frame"), bOneEach);
+    bGood &= TestTrue(TEXT("The barrier opens on the frame after the last of N heavy units (N + 1 frames after the start)"),
+        !bEarly && Release == Start + Heavy.Num() + 1);
+
+    TArray<double> Light;
+    Light.Init(.0015, 64);
+    Release = DriveTransition(Light, Start, RanOn, bEarly);
+    bool bBudgeted = RanOn.Num() == Light.Num();
+    for (int32 Unit = 0; bBudgeted && Unit < RanOn.Num(); ++Unit) { bBudgeted = RanOn[Unit] == Start + 1 + Unit / 3; }
+    bGood &= TestTrue(TEXT("Light units share a frame until its measured cost reaches the budget, even across its steps"), bBudgeted);
+    bGood &= TestTrue(TEXT("Light units release well inside N frames"), !bEarly && Release == Start + 1 + (Light.Num() + 2) / 3);
+
+    TArray<double> Mixed;
+    for (int32 Unit = 0; Unit < 96; ++Unit) { Mixed.Add(Unit % 7 == 0 ? .020 : (Unit % 3 == 0 ? .003 : .0001)); }
+    Release = DriveTransition(Mixed, Start, RanOn, bEarly);
+    bool bOrdered = RanOn.Num() == Mixed.Num() && RanOn[0] > Start;
+    for (int32 Unit = 1; bOrdered && Unit < RanOn.Num(); ++Unit) { bOrdered = RanOn[Unit] >= RanOn[Unit - 1]; }
+    bGood &= TestTrue(TEXT("Every unit runs exactly once, in order"), bOrdered);
+    bGood &= TestTrue(TEXT("Nothing is released before every unit ran, and never on a frame that ran one"),
+        !bEarly && Release != MAX_uint64 && Release > RanOn.Last() && Release <= Start + Mixed.Num() + 1);
+
+    Release = DriveTransition({}, Start, RanOn, bEarly);
+    bGood &= TestTrue(TEXT("An empty transition still releases on the next frame, never on its own"),
+        RanOn.IsEmpty() && !bEarly && Release == Start + 1);
+
+    FLDCampTransitionSlices Slices;
+    bGood &= TestFalse(TEXT("No transition runs or releases before it begins"), Slices.IsActive() || Slices.MayRun(Start)
+        || Slices.MayRelease(Start));
+    Slices.Begin(2, Start);
+    Slices.End();
+    bGood &= TestFalse(TEXT("An ended transition neither runs nor releases"), Slices.IsActive() || Slices.MayRun(Start + 1)
+        || Slices.MayRelease(Start + 1));
+    // P4 A5: a barrier held for a blocked group counts its wait from the first release frame and expires only at the bound.
+    Slices.Begin(1, Start);
+    bGood &= TestFalse(TEXT("A transition with work left never counts a hold"), Slices.HoldExpired(Start + 500)
+        || Slices.HeldFrames(Start + 500) != 0);
+    Slices.Ran(Start + 1, 0);
+    const uint64 FirstRelease = Start + 2;
+    bGood &= TestTrue(TEXT("The hold starts at zero on the first release frame"), Slices.MayRelease(FirstRelease)
+        && Slices.HeldFrames(FirstRelease) == 0 && !Slices.HoldExpired(FirstRelease));
+    bGood &= TestFalse(TEXT("One frame short of the bound the barrier still holds"),
+        Slices.HoldExpired(FirstRelease + FLDCampTransitionSlices::MaxBarrierHoldFrames - 1));
+    bGood &= TestTrue(TEXT("At the bound the hold expires"),
+        Slices.HoldExpired(FirstRelease + FLDCampTransitionSlices::MaxBarrierHoldFrames)
+        && Slices.HeldFrames(FirstRelease + FLDCampTransitionSlices::MaxBarrierHoldFrames)
+            == FLDCampTransitionSlices::MaxBarrierHoldFrames);
     return bGood;
 }
 

@@ -20,6 +20,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Probes/LDProbeReport.h"
 #include "Serialization/JsonSerializer.h"
 #include "Slate/SceneViewport.h"
 #if PLATFORM_WINDOWS
@@ -293,9 +294,7 @@ namespace
             }
             Json->SetNumberField(TEXT("fps_cap"), Fps);
             Json->SetStringField(TEXT("source"), TEXT("game viewport back buffer (FFrameGrabber) and the game's master submix buffers; no desktop or system audio"));
-            FString Text;
-            FJsonSerializer::Serialize(Json, TJsonWriterFactory<>::Create(&Text));
-            FFileHelper::SaveStringToFile(Text, *(Folder / TEXT("recorder.json")));
+            LDProbeReport::Publish(Json, Folder / TEXT("recorder.json"));
         }
 
         void Finish()

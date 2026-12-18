@@ -327,13 +327,21 @@ bool FLDGrowthElementDropsTest::RunTest(const FString& Parameters)
     };
     // Offers and shelves hold passive and build cards only; an element drop leads with an element build card and a rest's
     // mechanism offer with a mechanism build card, the rest of either any build card; the Boss shows five build cards.
+    // Phase 4 P4-A: a mechanism also moves its caster (dash, leap, backstep) or guards and rebounds (架招, 反弹).
     bool bOfferForms = true, bShelfForms = true, bElement = true, bBoss = true, bMechanism = true, bRest = true;
     constexpr uint32 Mechanics = (1u << uint8(ELDSkillClause::Displace)) | (1u << uint8(ELDSkillClause::Creation))
-        | (1u << uint8(ELDSkillClause::Element)) | (1u << uint8(ELDSkillClause::SelfGain));
+        | (1u << uint8(ELDSkillClause::Element)) | (1u << uint8(ELDSkillClause::SelfGain)) | (1u << uint8(ELDSkillClause::SelfMove));
     const auto IsMechanism = [&Content, &Mechanics](FName Id)
     {
         const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Id; });
-        return Card && Card->Form == ELDCardForm::Build && (LDSkillCraft::Clauses(ELDDemoTargetMode::Self, Card->Effects) & Mechanics) != 0;
+        const bool bGuards = Card && Card->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+        {
+            const ELDDemoEffectOp Op = Effect.GetOp();
+            return Op == ELDDemoEffectOp::GuardRebound || Op == ELDDemoEffectOp::ReflectStance || Op == ELDDemoEffectOp::ControlGuard
+                || Op == ELDDemoEffectOp::PushRebound;
+        });
+        return Card && Card->Form == ELDCardForm::Build
+            && ((LDSkillCraft::Clauses(ELDDemoTargetMode::Self, Card->Effects) & Mechanics) != 0 || bGuards);
     };
     const int32 Size = LDProgression::CardOfferSize(Content.Parameters, ELDCardOfferSource::ElementCard);
     for (uint32 Seed = 1; Seed <= 300; ++Seed)
@@ -363,7 +371,17 @@ bool FLDGrowthElementDropsTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("Shelves sell passive and build cards only"), bShelfForms);
     bGood &= TestTrue(TEXT("An element drop offers an element build card first, then other build cards"), bElement);
     bGood &= TestTrue(TEXT("The Boss offers five distinct build cards"), bBoss);
-    bGood &= TestTrue(TEXT("A rest's mechanism offer leads with a build card that displaces, creates, adds an element or gains"), bMechanism);
+    bGood &= TestTrue(TEXT("A rest's mechanism offer leads with a build card that displaces, creates, adds an element, gains, moves its caster or guards"), bMechanism);
+    // Phase 4 P4-A: the caster's own moves and the tactical guards and rebounds join the mechanism pool; a pure modifier stays out.
+    for (const TPair<const TCHAR*, bool>& Row : TArray<TPair<const TCHAR*, bool>>{{TEXT("build_bolt"), true}, {TEXT("build_leap"), true},
+        {TEXT("build_recoil"), true}, {TEXT("build_vanish"), true}, {TEXT("build_hit_back"), true}, {TEXT("build_shake"), true},
+        {TEXT("build_bouncy"), true}, {TEXT("build_guard"), true}, {TEXT("build_gravity"), true}, {TEXT("build_leash"), true},
+        {TEXT("build_all_in"), false}, {TEXT("build_charge"), false}, {TEXT("card_live_wire"), false}})
+    {
+        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&Row](const FLDDemoCardDefinition& Def) { return Def.Id == Row.Key; });
+        bGood &= TestTrue(FString::Printf(TEXT("%s %s a mechanism build card"), Row.Key, Row.Value ? TEXT("is") : TEXT("is not")),
+            Card && LDProgression::IsMechanismBuild(*Card) == Row.Value && IsMechanism(FName(Row.Key)) == Row.Value);
+    }
     bGood &= TestTrue(TEXT("A rest's build offer shows build cards"), bRest);
     // A chance of 0 never drops; 10000 always does; the same seed decides the same way.
     bGood &= TestFalse(TEXT("A zero chance drops nothing"), LDProgression::ElementDropHits(7, 0));

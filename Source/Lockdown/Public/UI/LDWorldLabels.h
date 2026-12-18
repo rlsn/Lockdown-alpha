@@ -25,8 +25,10 @@ class FLDDemoContentSnapshot;
 // - A unit's cast in its windup reads as a bar under its bars with the cast's name (never a floating name); 免疫 / 抵抗
 //   is a pale tag right of the bar while recent (never a repeated float).
 // - Order in the row: control, hurts, helps, milestones. Outside the current target and the unit under the pointer a
-//   row shows at most UnfocusedStatusMax marks, the last one a grey "+N" for the rest; the own body and the focused unit
-//   show every mark.
+//   row shows at most UnfocusedStatusMax marks, the last one a grey "+N" for the rest (key states never fold, P3-B); the own
+//   body and the focused unit show every mark.
+// - Labels never stack upward without bound: a crowd folds its supporting bodies in place (CrowdLOD) and any overlap left is
+//   resolved by a small rigid nudge with a leader line (CrowdNudge).
 // - Map objectives are wide plates with a filled glyph block, high over their site: never a unit mark.
 namespace LDWorldLabels
 {
@@ -69,6 +71,9 @@ namespace LDWorldLabels
             // after the statuses; StatId names the stat.
             bool bMilestone=false;
             FName StatId;
+            // P3-B: a key consequence state (a hard control, 架招 Braced, 免控 / 站稳 / 急眼了): never folded into "+N" nor
+            // hidden on a crowd's folded bar (LDWorldLabels::CrowdStatusOrder).
+            bool bKey=false;
         };
         FString Name;          // empty when the public roster does not list the contender: never invented
         FString Status;        // public statuses as on the target card, without its prefix; empty when there are none
@@ -96,9 +101,60 @@ namespace LDWorldLabels
     // The short windows a body shows with no status of their own (ST-01: 免控 while its control immunity lasts, 站稳 while
     // it ignores pushes; the C-10 prototype's 急眼了), from its cue flags, as helping marks.
     LOCKDOWN_API TArray<FLabel::FStatusPart> CueParts(uint8 CueFlags);
+    // 吨位碾压 (Phase 2E): whether the card's holder (bHolder) presses Unit now: its authorized health share stands below the
+    // holder's own (OwnHpP2 / OwnMaxP2, LDCombatSourceRules::HealthShareLeads, the authority's own test). Never without a
+    // known maximum on either side.
+    LOCKDOWN_API bool PressesHealth(bool bHolder,int64 OwnHpP2,int64 OwnMaxP2,const FLDObservedUnitView& Unit);
     // The parts a row paints, as indices in priority order (EStatusTone, ties in their own order): every one when Max <= 0
     // or they fit, else the first Max - 1 with OutHidden the number left out, which one more mark ("+N") stands for.
     LOCKDOWN_API TArray<int32> ShownStatusOrder(TConstArrayView<FLabel::FStatusPart> Parts,int32 Max,int32& OutHidden);
+
+    // P3-B CrowdLOD (PO 2026-12-16): no unbounded stacking of overhead labels; every bar stays rigidly on its own body.
+    // Sizes are in the label layer's local units (the 1080p reference the DPI scale keeps). When at least CrowdMinContenders
+    // bar-carrying units' anchors (Phase 4 A4: contenders, camp monsters and the Boss alike, CountsInCrowd; the own body's
+    // among them) stand within CrowdRadiusPx of one another, each one outside the focus layer (the own body, the hovered or
+    // locked target, an emblem / bomb carrier, anyone in a heavy windup) folds in place to a FoldedBarWidth x
+    // FoldedBarHeight health/shield bar with (a contender's) seat diamond on the left and a FoldedControlLineHeight white
+    // hard-control line on top (no name, no momentum bar, no secondary marks; key states stay).
+    // Hovering a folded body makes it the focus, so it expands in place at once. A label folded last frame keeps folding
+    // while its crowd stays within CrowdRadiusPx * CrowdExitScale (hysteresis).
+    constexpr float CrowdRadiusPx=160.f;
+    constexpr int32 CrowdMinContenders=3;
+    constexpr float CrowdExitScale=1.15f;
+    constexpr float FoldedBarWidth=96.f,FoldedBarHeight=8.f,FoldedControlLineHeight=3.f,FoldedDiamondSide=8.f;
+    struct FCrowdMember
+    {
+        FVector2f Anchor=FVector2f::ZeroVector;
+        bool bFocus=false;
+        bool bWasFolded=false;
+    };
+    // One flag per member: true where it folds.
+    LOCKDOWN_API TArray<bool> CrowdFold(TConstArrayView<FCrowdMember> Members,float RadiusPx=CrowdRadiusPx);
+    // Phase 4 A4: whether a label is a crowd member: every visible unit with a bar (contender, camp monster, Boss); a public
+    // service plate or a bar-less label never is.
+    LOCKDOWN_API bool CountsInCrowd(const FLabel& Label,bool bPublicService);
+    // A label that still overlaps placed ones resolves it only by a rigid offset of at most NudgeMaxXPx sideways and
+    // NudgeMaxYPx up or down (upward preferred), the offset that leaves the least overlap for the shortest move; a short
+    // leader line then runs back to the head. Held (the last frame's offset of this label, null for none) is kept while it
+    // is within NudgeHysteresisPx of the best choice, so a crowd never jitters. The result never leaves those bounds.
+    constexpr float NudgeMaxXPx=12.f,NudgeMaxYPx=14.f,NudgeHysteresisPx=4.f;
+    LOCKDOWN_API FVector2f CrowdNudge(const FSlateRect& Rect,TConstArrayView<FSlateRect> Placed,const FVector2f* Held);
+    // Phase 4 A4: HUD chrome never pushes a bar off its body. A focus-layer label that would meet a HUD reserved area (or the
+    // open build ring) tries only rigid offsets inside NudgeMaxXPx / NudgeMaxYPx of its head anchor (MeetsChrome(Offset)
+    // tells whether the label so moved still meets chrome), the cheapest clear one with upward preferred; when none clears
+    // it stays on its body and fades to ChromeFadeOpacity instead of moving further.
+    constexpr float ChromeFadeOpacity=.35f;
+    struct FChromeStep
+    {
+        FVector2f Offset=FVector2f::ZeroVector;
+        bool bFade=false;
+    };
+    LOCKDOWN_API FChromeStep ChromeStep(TFunctionRef<bool(const FVector2f&)> MeetsChrome);
+    // A label's whole rigid offset from its head anchor: the chrome step and the crowd nudge together, clamped to the bounds.
+    LOCKDOWN_API FVector2f RigidOffset(const FVector2f& Chrome,const FVector2f& Crowd);
+    // The marks a row paints (indices, priority order like ShownStatusOrder). Folded: its key states only (OutHidden 0).
+    // Otherwise every key state stays and the rest fill the budget (Max <= 0: no budget) with one "+N" for what is left.
+    LOCKDOWN_API TArray<int32> CrowdStatusOrder(TConstArrayView<FLabel::FStatusPart> Parts,int32 Max,bool bFolded,int32& OutHidden);
 
     struct FOwnBars
     {
@@ -126,7 +182,7 @@ namespace LDWorldLabels
     LOCKDOWN_API void BuildHealthTicks(int64 MaxHPP2,int64 CurrentHPP2,int64 ShieldP2,float BarWidth,TArray<FBarTick>& OutTicks);
 
     // #328 §1.3-§1.4: per-unit local presentation state for 120ms white damage trail hold + 2.4x MaxHP/s smooth decay,
-    // 180ms heal flash, >=18% MaxHP / crit bar shake, and 240ms 6-shard shield shatter.
+    // the heal flash, the bar shake (heavier from 18% MaxHP or a crit), and 240ms 6-shard shield shatter.
     struct FBarTrailState
     {
         bool bPrimed=false;
@@ -141,9 +197,30 @@ namespace LDWorldLabels
         double LastShieldBreakAtSec=-10.;
         float ShieldBreakFraction=0.f;
         FGuid LastHitId;
+        // The last shake's reach: 4 for a heavy hit (its rim flashes white too), 3 for any other loss worth a shake.
+        float ShakePx=0.f;
+        double LastShieldHitAtSec=-10.;
+        double LastShieldGainAtSec=-10.;
+        // A shield that ran out without a hit: its run fades from here instead of breaking.
+        double LastShieldEndAtSec=-10.;
+        int64 ShieldEndP2=0;
     };
+    constexpr double BarShakeSeconds=.15,HealLeadSeconds=.35,ShieldFadeSeconds=.25;
+    // A loss of at least this share of the maximum shakes the bar, so damage-over-time ticks only light its cut edge.
+    constexpr int64 BarShakeMinPercent=3;
+    // A shield gone this soon after a hit on it or on the health was broken; otherwise it ran out.
+    constexpr double ShieldBreakWindowSeconds=.4;
     LOCKDOWN_API void AdvanceBarTrail(FBarTrailState& State,int64 CurrentHPP2,int64 MaxHPP2,int64 CurrentShieldP2,
         uint8 HitFlags,const FGuid& HitId,double NowSec);
+
+    // P1-D 免控霸体: the accent frame round a world health bar, in priority: Immune (a gilded frame with a gold halo, wider,
+    // while the body holds its control immunity, LDObservation::HoldsControlImmunity of its cue flags or the own flags),
+    // Boss (the Boss's tier frame), Target (a rival contender in focus or carrying the emblem); None otherwise.
+    enum class EBarFrame : uint8 { None, Immune, Boss, Target };
+    LOCKDOWN_API EBarFrame BarFrameOf(uint8 CueFlags,bool bBoss,bool bTargetFrame);
+    inline const FLinearColor ImmuneFrameInk=FLinearColor(1.f,.80f,.22f);
+    inline const FLinearColor ImmuneFrameGlow=FLinearColor(1.f,.72f,.12f,.55f);
+    constexpr float ImmuneFrameWidth=2.f;
 
     // A status ring's span: the view carries only a status's end instant, so the time left when an end is first seen is
     // the full ring and a later end (a refresh) restarts it; an earlier end keeps the span. Returns the remaining share
@@ -157,6 +234,53 @@ namespace LDWorldLabels
     // How long a 免疫 / 抵抗 tag stays beside a bar after the newest such event (local presentation, seconds).
     constexpr double BodyTagSeconds=1.5;
 
+    // Whether a windup shown in the last frame was cut off: the next frame shows no cast although the release was still
+    // ahead. A released cast keeps its cue LDCombatCues::ReleaseHoldMs, so frames no further apart than that always tell the
+    // two apart; a wider gap tells nothing and answers false. Times are on the authority sample scale (seconds).
+    LOCKDOWN_API bool CastCutOff(bool bWasWindup,double ImpactAtSec,double LastSampledSec,bool bStillCast,double SampledSec);
+    constexpr double CastBreakSeconds=.26;
+
+    // The motion of one status mark over a body: it pops in when its status starts, knocks when its stacks rise, blinks over
+    // its last MarkBlinkSeconds and shrinks away where it last stood. A body first seen shows its marks at rest.
+    constexpr double MarkPopSeconds=.2,MarkKnockSeconds=.22,MarkLeaveSeconds=.16,MarkBlinkSeconds=2.;
+    struct FMarkMotion
+    {
+        // What the mark showed when it started, for painting it while it leaves.
+        FLabel::FStatusPart Part;
+        double BornAt=-10.;
+        double KnockAt=-10.;
+        uint8 Stacks=1;
+        // Where the last paint drew it, from its label's anchor; Side 0: it was not drawn (folded, or in a "+N").
+        FVector2f Offset=FVector2f::ZeroVector;
+        float Side=0.f;
+    };
+    struct FMarkKey
+    {
+        uint32 Key=0;
+        uint8 Stacks=1;
+        const FLabel::FStatusPart* Part=nullptr;
+    };
+    struct FMarkTrack
+    {
+        bool bPrimed=false;
+        TMap<uint32,FMarkMotion> Held;
+        TArray<TPair<FMarkMotion,double>> Leaving;
+    };
+    // A status by its id, anything without one (a cue window, a milestone) by its text.
+    LOCKDOWN_API uint32 MarkKeyOf(uint8 StatusId,const FString& Text);
+    // Keys: every mark the body holds now, drawn or not.
+    LOCKDOWN_API void AdvanceMarks(FMarkTrack& Track,TConstArrayView<FMarkKey> Keys,double NowSec);
+    LOCKDOWN_API float MarkScale(const FMarkMotion& Motion,double NowSec);
+    // The opacity of a mark with LeftSec to go and the share Remaining of its ring: blinking near its end, except for a
+    // status too short for that to say anything.
+    LOCKDOWN_API float MarkBlink(float Remaining,float LeftSec,double NowSec);
+
+    // A newly chosen target: four brackets close on its body over TargetCloseSeconds and are gone after TargetShowSeconds.
+    constexpr double TargetCloseSeconds=.22,TargetShowSeconds=.72;
+    constexpr float TargetGapFrom=46.f,TargetGapTo=4.f;
+    // How long the bar of a unit killed in sight takes to drop away.
+    constexpr double DeathDropSeconds=.3;
+
     struct FOcclusionSample
     {
         double LastCheckedSec=-10.;
@@ -167,6 +291,25 @@ namespace LDWorldLabels
     LOCKDOWN_API bool ComputeSilhouetteBounds(const FVector2f& HeadPx,const FVector2f& FootPx,float HalfWidthPx,FSlateRect& OutRect);
     LOCKDOWN_API bool IsChestOccludedByStaticWorld(const UWorld& World,const FVector& CameraLocation,
         const FVector& PresentedFeet,const AActor* IgnoredBody=nullptr);
+
+    // Off-screen edge marks (every active public contest target): their arrows' screen angles (radians, any turn) spread so
+    // neighbours round the screen's middle stand at least MinGap apart (clamped to an even share of the turn when they cannot
+    // all fit). Order round the circle is kept; a cluster spreads evenly round its own mean and marks already clear do not
+    // move. Returned in input order, each in (-PI, PI].
+    constexpr float EdgeMarkMinGapRad=UE_PI/15.f;
+    LOCKDOWN_API TArray<float> SpreadEdgeAngles(TConstArrayView<float> Angles,float MinGap=EdgeMarkMinGapRad);
+
+    // B3: the own body stepping within PeddlerGreetCm of the peddler greets once (its [贩] name pops and a green sheen
+    // crosses it); it may greet again only after stepping beyond PeddlerLeaveCm. Returns true on the step in.
+    constexpr double PeddlerGreetCm=600.,PeddlerLeaveCm=720.,PeddlerGreetSeconds=.55;
+    LOCKDOWN_API bool GreetPeddler(bool& bNear,double DistanceCm);
+    // The pop of the greeted name, 1 at rest.
+    LOCKDOWN_API float PeddlerGreetScale(double Age);
+    // B3: the living Boss's dark-gold ring under its feet breathes once every BossPulseSeconds: radius share (0..1 of its swell)
+    // and opacity at Seconds.
+    constexpr double BossPulseSeconds=1.6;
+    constexpr double BossRingCm=150.,BossRingSwellCm=40.;
+    LOCKDOWN_API FVector2f BossPulse(double Seconds);
 }
 
 // Full-viewport layer under the HUD that is never hit-tested or focused; ULDUIRoot shows it exactly while the in-match
@@ -212,6 +355,13 @@ private:
     mutable FLDCampThreatCache CampThreat;
     mutable LDWorldLabels::FBarTrailState OwnTrail;
     mutable uint32 OwnTrailMatch=0,OwnTrailLife=0;
+    // The own level the badge last showed and when it last rose in this match (local seconds).
+    mutable uint32 OwnLevelMatch=0;
+    mutable uint8 OwnLevelSeen=0;
+    mutable double OwnLevelAt=-1.;
+    // B3: the peddler greeting (LDWorldLabels::GreetPeddler).
+    mutable bool bPeddlerNear=false;
+    mutable double PeddlerGreetAt=-1.;
     mutable TMap<FGuid,LDWorldLabels::FBarTrailState> UnitTrails;
     mutable LDWorldLabels::FOcclusionSample OwnOcclusion;
     mutable TMap<FGuid,LDWorldLabels::FOcclusionSample> UnitOcclusions;
@@ -219,4 +369,35 @@ private:
     // The pictures of the status icons in sight, kept alive while painted.
     UPROPERTY(Transient) mutable TMap<FString,TObjectPtr<UTexture2D>> StatusTextures;
     mutable TMap<FString,FSlateBrush> StatusBrushes;
+    // P3-B CrowdLOD hysteresis: the handles folded last paint and each label's last nudge (LDWorldLabels::CrowdNudge).
+    mutable TSet<FGuid> CrowdFolded;
+    mutable TMap<FGuid,FVector2f> CrowdNudges;
+    // The windup each unit in sight was last seen in, and when one was cut off (local seconds; LDWorldLabels::CastCutOff).
+    struct FCastWatch
+    {
+        bool bWindup=false;
+        double ImpactAtSec=0.;
+        double SampledSec=-1.;
+        float Frac=0.f;
+        FString Name;
+        double BrokenAt=-1.;
+    };
+    mutable TMap<FGuid,FCastWatch> UnitCasts;
+    mutable TMap<FGuid,LDWorldLabels::FMarkTrack> UnitMarks;
+    mutable LDWorldLabels::FMarkTrack OwnMarkTrack;
+    // The target (ReadInspected) the last paint saw and when it was chosen (local seconds).
+    mutable FGuid TargetShown;
+    mutable double TargetAt=-10.;
+    // Each unit's bar as the last paint drew it. Only a unit the authority reports killed in sight (RecentTerminations) leaves
+    // its bar behind for LDWorldLabels::DeathDropSeconds, standing where it died; one that left sight leaves nothing.
+    struct FShownBar
+    {
+        FVector AnchorCm=FVector::ZeroVector;
+        FVector2f Offset=FVector2f::ZeroVector;
+        FVector2f Extent=FVector2f::ZeroVector;
+        float Fraction=0.f;
+    };
+    mutable TMap<FGuid,FShownBar> ShownBars;
+    mutable TArray<TPair<FShownBar,double>> DyingBars;
+    void ForgetUnits() const;
 };

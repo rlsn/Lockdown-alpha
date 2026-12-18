@@ -247,7 +247,7 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
         if (Kind == uint8(ELDObservedUnitKind::Contender)) { Ar << Unit.ContenderId; }
         else
         {
-            Ar << Unit.CreatureId << Unit.CampAffix << Unit.bPeddler << Unit.LookVariant << Unit.CampCardElement;
+            Ar << Unit.CreatureId << Unit.CampAffix << Unit.bPeddler << Unit.bRestDummy << Unit.LookVariant << Unit.CampCardElement;
             uint8 Cards = uint8(FMath::Min(Unit.CampCards.Num(), 255));
             Ar << Cards;
             if (Ar.IsError() || Cards > LDCampGrowth::MaxCards) { return false; }
@@ -300,7 +300,13 @@ bool SerializeObservedProjectile(FArchive& Ar, UPackageMap* Map, FLDObservedProj
     if(Ar.IsLoading()){Projectile.bOwn=Own!=0;}
     Ar << Projectile.Heading << Look << Projectile.RadiusCm << Projectile.InnerRadiusCm << Projectile.AngleDegrees << Projectile.LengthCm
         << Projectile.WarningRemainingMs << Projectile.Elements << Projectile.Cue;
-    if (Look == uint8(ELDObservedProjectileLook::SkillProjectile)) { Ar.SerializeBits(&Projectile.FlightVisual, 2); }
+    if (Look == uint8(ELDObservedProjectileLook::SkillProjectile)) { Ar.SerializeBits(&Projectile.FlightVisual, 4); }
+    if (LDObservation::IsRecipeAreaLook(static_cast<ELDObservedProjectileLook>(Look)))
+    {
+        uint8 Recipe = Projectile.bRecipe ? 1 : 0;
+        Ar.SerializeBits(&Recipe, 1);
+        if (Ar.IsLoading()) { Projectile.bRecipe = Recipe != 0; }
+    }
     bool bFrom = true;
     if (Projectile.Cue != 0)
     {
@@ -449,8 +455,8 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
     { return FailObservation(Error, TEXT("An observed cast look needs its cast source and a known delivery, elements and tier.")); }
     const bool Contender = Unit.Kind == ELDObservedUnitKind::Contender;
     if ((Unit.CueFlags & ~CueFlagsMask) != 0 || ((Unit.CueFlags & CommitWindup) != 0 && Unit.ActionCue == ELDObservedActionCue::None)
-        || ((Unit.CueFlags & ProtoAgencyGuard) != 0 && !Contender))
-    { return FailObservation(Error, TEXT("A commit tell needs a cue and a prototype guard a contender.")); }
+        || ((Unit.CueFlags & (ProtoAgencyGuard | MendAura | Reconnecting)) != 0 && !Contender))
+    { return FailObservation(Error, TEXT("A commit tell needs a cue, and a prototype guard or a mend ring a contender.")); }
     if (Unit.EventCue > MaxBodyEvent || Unit.EventCue == EventCleansed || (Unit.EventCue != 0) != (Unit.EventCueAgePlusOneMs != 0)
         || Unit.EventCueAgePlusOneMs > RecentHitWindowMs || Unit.RecentCleanseAgePlusOneMs > RecentHitWindowMs)
     { return FailObservation(Error, TEXT("An observed body event needs a known kind and its recent age.")); }
@@ -463,9 +469,10 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
     { return FailObservation(Error, TEXT("Observed field authorization is not the complete applicable set for this unit kind.")); }
     if (Contender
         ? Unit.Presentation >= MaxPresentations || !Unit.ContenderId.IsValid() || Unit.CreatureId != 0 || Unit.Level == 0
-            || Unit.CampAffix != 0 || Unit.bPeddler || Unit.LookVariant != 0 || !Unit.CampCards.IsEmpty() || Unit.CampCardElement != 0
+            || Unit.CampAffix != 0 || Unit.bPeddler || Unit.bRestDummy || Unit.LookVariant != 0 || !Unit.CampCards.IsEmpty() || Unit.CampCardElement != 0
         : Unit.Presentation != 0 || Unit.ContenderId.IsValid() || !IsPublicCreatureId(Unit.CreatureId) || Unit.Level != 0
             || Unit.CampAffix > uint8(ELDCampAffix::Audit) || (Unit.bPeddler && (Unit.CampAffix != 0 || !Unit.CampCards.IsEmpty()))
+            || (Unit.bRestDummy && (Unit.bPeddler || Unit.CampAffix != 0 || !Unit.CampCards.IsEmpty()))
             || Unit.CampCards.Num() > LDCampGrowth::MaxCards || Unit.CampCards.Contains(uint16(0))
             || Unit.CampCardElement > uint8(ELDDemoElement::Rot) || (Unit.CampCardElement != 0 && Unit.CampCards.IsEmpty()))
     { return FailObservation(Error, TEXT("Observed identity, presentation or level does not match the unit kind.")); }
@@ -552,9 +559,11 @@ FLDObservedGroundState LDObservation::GroundView(const FLDObservedGroundFact& Fa
 bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projectile, FString& Error)
 {
     if (!Projectile.Handle.IsValid()) { return FailObservation(Error, TEXT("An observed projectile requires an opaque handle.")); }
-    if (Projectile.FlightVisual > (ExtendedSkillFlight | OngoingSkillFlight)
+    if ((Projectile.FlightVisual & ~FlightVisualMask) != 0
         || (Projectile.FlightVisual != 0 && Projectile.Look != ELDObservedProjectileLook::SkillProjectile))
     { return FailObservation(Error, TEXT("Flight presentation flags require a visible directional skill.")); }
+    if (Projectile.bRecipe && !IsRecipeAreaLook(Projectile.Look))
+    { return FailObservation(Error, TEXT("A recipe mark requires a skill area.")); }
     if (!IsFiniteObservedPoint(Projectile.PositionCm)) { return FailObservation(Error, TEXT("An observed projectile position is outside the finite world range.")); }
     // A road, line warning, wall or tape lies along its length; a wall's blast (CreationBurst) along its line.
     if (!FMath::IsFinite(Projectile.LengthCm) || Projectile.LengthCm<0
@@ -691,7 +700,7 @@ bool LDObservation::ValidateView(const FLDWorldView& View, FString& Error)
         bool bDupOrb = false;
         OrbSerials.Add(Orb.Serial, &bDupOrb);
         if (Orb.Serial == 0 || bDupOrb || !IsFiniteObservedPoint(Orb.PositionCm)
-            || uint8(Orb.Kind) > uint8(ELDFieldPickupKind::Damage))
+            || uint8(Orb.Kind) > uint8(ELDFieldPickupKind::PointOrb))
         {
             return FailObservation(Error, TEXT("An observed recovery orb requires a unique nonzero serial and finite position."));
         }

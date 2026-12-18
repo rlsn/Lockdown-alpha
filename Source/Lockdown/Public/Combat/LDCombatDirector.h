@@ -17,6 +17,7 @@
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDMomentum.h"
 #include "Combat/LDAutoEmpower.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Development/LDBuildBlueprint.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Vision/LDViewTypes.h"
@@ -40,6 +41,7 @@ struct FLDAirdropRewardFact
 enum class ELDMomentumBook : uint8 { Basic, Combat, Skill, Reaction, Other, Idle, Spent };
 
 class ALDCharacter;
+class ULDCharacterMovementComponent;
 class ALDGameMode;
 class ILDLifeAuthority;
 class ALDPlayerController;
@@ -69,6 +71,8 @@ struct FLDCombatCastLedger
     TArray<FLDCombatBodyRef> ControlStruck;
     // tether: the release already tied its first body.
     bool bTethered=false;
+    // The bodies it tied so far (tether count).
+    int32 Ties=0;
     // swap: the release already traded places (with a body or one of its owner's bags).
     bool bSwapped=false;
     int64 PaidMomentumP2=0;
@@ -88,6 +92,15 @@ struct FLDCombatCastLedger
     // hit_refund: the share of its own remaining cooldown the release returns on its first native hit (once).
     int64 HitRefundBp=0;
     bool bHitRefunded=false;
+    // Phase 2E 点名换人 (hit_refund): the share a contender without the holder's mark returns instead (once per release, at
+    // most once per the slot's FreshWindowMs: FLDCombatTrack::FreshRefundReadyAtMs), the mark the release's contender hits
+    // leave (RefreshMarkMs) and what the release already returned (RefundedBp of the cooldown left when it first refunded).
+    int64 FreshRefundBp=0, FreshWindowMs=0, RefreshMarkMs=0, RefundedBp=0;
+    bool bFreshRefunded=false;
+    // Phase 2E 手感火热: the release's first struck body already took (or missed) its sweet spot.
+    bool bSweetTaken=false;
+    // Phase 2E 人堆增压: the enemy contenders the release struck so far (crowd_surge counts them).
+    TArray<FLDCombatBodyRef> CrowdStruck;
     // projectile_return on the release: its 后撤 (dash_back) comes back to where it started.
     bool bRecoilReturns=false;
     // Auto-empower: the caster's serial of an empowered release (0 = none); its hits never give their caster momentum.
@@ -124,7 +137,7 @@ struct FLDCombatCastLedger
     TArray<FLDDemoEffectDefinition> Routes;
     const FLDDemoEffectDefinition* Route(ELDDemoEffectOp Op) const
     { return Routes.FindByPredicate([Op](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==Op; }); }
-    // A self-yield route defers the release's shield, heal and self buff (one at most: their exclusive key).
+    // A self-yield route defers the release's shield, heal and self buff (one row at most: copies merge in LDSkillCraft::AddCopy).
     const FLDDemoEffectDefinition* SelfYieldRoute() const
     {
         return Routes.FindByPredicate([](const FLDDemoEffectDefinition& Row)
@@ -172,6 +185,11 @@ struct FLDCombatBranchState
         // shield_store: the release whose payload copy the shield holds (StoredP2: the shield's amount when stored).
         TSharedPtr<FLDCombatCastLedger> Stored;
         int64 StoredP2=0;
+        // Phase 2E 护身 (guard_rebound): another contender breaking the shield pushes the holder's enemies off; a lapse unbroken
+        // returns a share of ReboundHost's remaining cooldown.
+        TOptional<FLDDemoEffectDefinition> Rebound;
+        FLDCombatSourceRef ReboundHost;
+        FName ReboundCard;
     };
     TArray<FShieldBranch> ShieldBranches;
     FShieldBranch& ShieldBranchFor(const FGuid& EffectId, uint32 PoolSerial)
@@ -258,10 +276,28 @@ struct FLDReleaseCardSnapshot
     TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches, Hastes, Setups, Flights;
 };
 
+struct FLDRunUpSample
+{
+    double NetCm=0;
+    double SpeedCmPerSec=0;
+};
+
+struct LOCKDOWN_API FLDRunUpHistory
+{
+    void Record(const FLDNativeMotionBatch& Batch, int64 WindowMs);
+    double NetCm(double NowSeconds, int64 WindowMs) const;
+    void Reset() { Steps.Reset(); }
+private:
+    struct FStep { double Start, End; FVector2D Delta; };
+    TArray<FStep> Steps;
+};
+
 // One learned active (or the innate D) as its release compiles it: the authored target and value set with the build and skill
 // cards on it (K08/K09 cooldown and cost, K12 health cost, K06 repeats, D05 split dash) applied.
 struct FLDCombatActiveTerms
 {
+    FLDRunUpSample RunUp;
+    bool bUsesRunUp=false;
     FLDDemoTargetDefinition Target;
     FLDDemoAbilityValues Values;
     int64 WindupMs=0;
@@ -275,20 +311,40 @@ struct FLDCombatActiveTerms
     TOptional<FLDDemoEffectDefinition> PullTerms;
     // K12: the release pays HPCostBpPerMomentum of max HP per momentum of its cost instead of momentum (copies add).
     int64 HPCostBpPerMomentum=0;
-    // K06: AutoRecasts repeats of this release, each AutoRecastDelayMs after the previous, at AutoRecastScaleBp.
+    // K06: AutoRecasts repeats of this release, each AutoRecastDelayMs after the previous, at AutoRecastScaleBp; each repeat
+    // replays the whole barrage below (ScheduleBarrage). CompileRelease holds (1 + repeats) x shots x fanned flights within
+    // LDSkillCraft::MaxProjectilesPerCast.
     int32 AutoRecasts=0;
     int64 AutoRecastDelayMs=0, AutoRecastScaleBp=0;
-    // D05: the innate dash runs in SplitSegments segments of SplitDistanceCm, the next one within SplitWindowMs.
-    int32 SplitSegments=0;
-    FLDDemoRational SplitDistanceCm;
-    int64 SplitWindowMs=0;
-    // K07: the multiplier the reshapes put into this release's areas (10000 without one).
+    // Phase 2E 连珠炮 (rapid_fire): BarrageShots shots in all over BarrageWindowMs, the ones after the first derived at
+    // BarrageScaleBp without their push; a locked one breaks past BarrageBreakBp of its cast range (0 shots: none).
+    int32 BarrageShots=0;
+    int64 BarrageWindowMs=0, BarrageScaleBp=0, BarrageBreakBp=0;
+    // D05 两段冲刺 (product decision 2026-12, charges_300cm): every copy adds DashExtraCharges one dash charge to the dash (the
+    // innate D or a learned skill that dashes its caster), each recovering on its own and never expiring; one dash then runs
+    // DashChargeDistanceCm (grown by DashScaleBp like the dash it replaces).
+    int32 DashExtraCharges=0;
+    FLDDemoRational DashChargeDistanceCm;
+    // K07: the multiplier the reshapes put into this release's areas (10000 without one): its radii. BandAreaBp: the one its
+    // band widths took (a flight's or line's width, a tape's length; LDQuantity::ELDAreaShape), the same unless an area grew
+    // as covered ground (战术专精, Review1-A).
     int64 AreaBp=10000;
+    int64 BandAreaBp=10000;
+    // build_wall 筑墙: the whole length its walls may grow to (LDCombatSourceRules::WallLengthCap of the composed terms,
+    // SKILL.WallLengthCap); every later area growth (ScaleReleaseArea, home_turf at release) holds them to it. Zero: no cap.
+    FLDDemoRational WallLengthCap;
     // stat_scale crit: the release's native hits crit at this chance (bp; FLDCombatHit::SkillCritChanceBp).
     int64 SkillCritChanceBp=0;
     // stat_scale flight_speed (rule B): what the release sends travelling goes this much faster (cm/s): its flight (already in
     // Target), its caster's dash or leap, the bags it leaves when they are kicked (FLDCombatHit::TravelSpeedBonusCmPerSec).
     double TravelSpeedBonusCmPerSec=0;
+    // 势大力沉 on a learned directional flight (LDSkillCraft::Kinetic): its slot blank's flight speed (cm/s, 0 for any other
+    // release), the flight damage its hits add (bp, FLDCombatHit::KineticDamageBp) and its first contact's push growth (bp).
+    double BlankFlightCmPerSec=0;
+    int64 KineticDamageBp=0;
+    int64 KineticPushBp=0;
+    // 王牌·E: this release is an E slot's and carries its native empowerment (SKILL.Ace*: shapes grown, push wall stun).
+    bool bAceEmpowered=false;
     // stat_scale knockback (rule B): the kick of the bags it leaves grows by this much (bp over x1; FLDCombatHit::KickPushBp).
     int64 TravelPushDeltaBp=0;
     // What grew this release's pushes (stat_scale knockback and its flat distance, charge, home_turf, "效果变大", K05): the
@@ -311,7 +367,7 @@ struct FLDCombatKnockbackImpact
     FLDCombatSourceRef PushSource;
     int64 HolderADP2=0, HolderAPP2=0;
     int64 EndMs=0;
-    // A skill branch's wall stun of this push (static geometry only).
+    // The push's wall pin upgrade (FLDCombatHit::KnockbackWallStunMs): a true Stun instead of the pin.
     int64 WallStunMs=0;
     // stat_scale impact_damage: the damage the pushed body takes when a wall or a body stops the push.
     int64 ImpactP2=0;
@@ -368,6 +424,7 @@ struct FLDCombatIncomingLock
 // One accepted, not yet released action of one body life. Dies with the life.
 struct FLDCombatAction
 {
+    FLDRunUpSample RunUp;
     ELDCombatActionKind Kind=ELDCombatActionKind::Basic;
     FLDCombatRequestKey Key;
     uint64 Token=0;
@@ -393,6 +450,10 @@ struct FLDCombatAction
     int64 AutoRecastScaleBp=10000;
     // A08: the share scales the whole effect (damage, shields, heals and control durations), not only its damage.
     bool bWholeEffectShare=false;
+    // Phase 2E 连珠炮: a barrage's follow-up shot (1.. after the release; 0 = none), its barrage and its locked break share.
+    FGuid BarrageId;
+    uint8 BarrageShot=0;
+    int64 BarrageBreakBp=0;
     // Spec §6.5: the chain a free repeat (K06, A08) continues; unset for a player's own action (it opens one).
     FGuid ChainId;
     // Auto-empower: the owner's own action of its host, started on a bar holding EMPOWER.Threshold (a repeat never is).
@@ -427,6 +488,7 @@ struct FLDSkillContribution
 
 struct FLDBodyCombatState
 {
+    FLDRunUpHistory RunUp;
     FGuid Identity;
     FLDVictimKey Victim;
     // #198 rest phases (Combat/LDCombatRest.cpp): rest lives share one group; field bodies have
@@ -434,6 +496,8 @@ struct FLDBodyCombatState
     FGuid IsolationGroup;
     bool bSuspended=false;
     bool bInfiniteDummyHealth=false;
+    // Phase 2B 弹簧假人: the rest life whose own sandbag this body is (invalid for every other body); only its owner reaches it.
+    FGuid RestDummyOwner;
     // Damage past the shield for this body's most recent visible hit while its HP was held full.
     int64 LastDummyHitP2=0;
     struct FResources
@@ -479,12 +543,20 @@ struct FLDBodyCombatState
     int64 ReflectUntilMs=0;
     // displace_resist (扎马步): until ResistUntilMs another body's forced displacement does not move this body.
     int64 ResistUntilMs=0;
+    // Phase 2F 加速带: until BoostWardUntilMs the next BoostSlowWards slows other bodies land on this body are ignored.
+    int32 BoostSlowWards=0;
+    int64 BoostWardUntilMs=0;
+    // Phase 2C wall pin: the latest pin's end (its push window held until then; never a Stun).
+    int64 PinnedUntilMs=0;
     // control_guard: from GuardFromMs until GuardUntilMs this body keeps GuardKeepBp of the hard controls other bodies land
     // on it (the next GuardLeft of them; every one while GuardLeft is negative).
     int64 GuardKeepBp=10000, GuardFromMs=0, GuardUntilMs=0;
     int32 GuardLeft=0;
     // lock_break: the locks other bodies started on this body before LockBrokenAtMs miss; no new lock until UnlockableUntilMs.
     int64 LockBrokenAtMs=0, UnlockableUntilMs=0;
+    // D 丝滑档: the start of this body's last innate D dash; it breaks the locks above, and the basic swings other bodies started
+    // at this body at or before it miss too.
+    int64 DashLockBrokenAtMs=0;
     // The bodies whose contact refreshed this body's dash, until when they cannot again (DashTargetRefreshMs).
     TMap<FGuid,int64> DashRefreshedBy;
     // takedown_reset on an assist: when each skill may be refreshed by an assist again (AssistRefreshMs).
@@ -493,6 +565,38 @@ struct FLDBodyCombatState
     // FlopStunMs on an attacker within FlopReachCm).
     int64 FlopUntilMs=0, FlopMomentumP2=0, FlopStunMs=0;
     double FlopReachCm=0;
+    // stance_burst: the row and host of the release whose stance stands until StanceBurstUntilMs; the first voided blow spends it.
+    TOptional<FLDPassiveEffectRef> StanceBurst;
+    FLDCombatSourceRef StanceBurstHost;
+    int64 StanceBurstUntilMs=0;
+    // Phase 2E 回春 (heal first_ratio/window): the rest of the release's heal, granted at MendUntilMs unless a direct hit from
+    // another contender lands first (BreakMend).
+    int64 MendRestP2=0, MendUntilMs=0;
+    FLDCombatSourceRef MendSource;
+    FGuid MendEffectId;
+    // Phase 2E 点名换人: the holders whose hit_refund marked this life, each until its instant.
+    TArray<TPair<FGuid,int64>> RefreshMarks;
+    // Phase 2E 顺势省劲 (quick_wit): the next release of a learned skill other than QuickWitFrom before QuickWitUntilMs costs
+    // QuickWitBp less momentum.
+    FName QuickWitFrom, QuickWitCard;
+    int64 QuickWitBp=0, QuickWitUntilMs=0;
+    // 连珠炮 (Review1-A): the open barrage's live aim. Its barrage, the direct request that fired it (this life's sequence)
+    // and its last shot's instant; whether a ground barrage carpets SpacingCm a shot; and the latest aim its caster synced
+    // for it (SubmitBarrageAim: the owner client's throttled pointer heading and ground point, an AI's live lead), until one
+    // arrives the shots keep the release's own aim.
+    struct FBarrageAim
+    {
+        FGuid BarrageId;
+        uint64 DirectSequence=0;
+        int64 UntilMs=0;
+        bool bGround=false;
+        double SpacingCm=0;
+        bool bAimed=false;
+        int64 AimedAtMs=0;
+        FVector Direction=FVector::ZeroVector;
+        FVector Point=FVector::ZeroVector;
+    };
+    FBarrageAim BarrageAim;
     // tally_double: the holder's basic punches since its last doubled skill release.
     int32 TallyHits=0;
     // card_fist_skill: the earliest time its next free cast may queue.
@@ -504,7 +608,8 @@ struct FLDBodyCombatState
     TArray<FTab> Tabs;
     // blink_back: until UntilMs a press of Skill's key while it cools down dashes this body to the nearest creation or zone
     // that release left (TryBlinkBack).
-    struct FBlinkBack { FName Skill; FGuid EffectId; int64 UntilMs=0; };
+    // WindowMs is the route's window; Knocked keeps every live body the release pushed (an anchor until UntilMs, after its slide).
+    struct FBlinkBack { FName Skill; FGuid EffectId; int64 UntilMs=0; int64 WindowMs=0; TArray<FLDCombatBodyRef> Knocked; };
     TArray<FBlinkBack> BlinkBacks;
     // C-10 prototype (-LDProtoAgency only): the contender's agency meter of this life.
     FLDAgencyMeter Agency;
@@ -551,6 +656,9 @@ struct FLDBodyCombatState
     int64 LastAttackTargetAtMs=0;          // when the basic at LastAttackTarget started (CB-02: it pins a dash only while fresh)
     // Released action and last landed hit of this life for the visible action cue.
     FLDCombatCueFacts Cues;
+    // P1-D, server-only: the entity that caused Cues.LastEventCue (a resisted control's or a nullified hit's source; invalid
+    // when none or the world). Observation shows a resist only to observers who see that source too.
+    FGuid LastEventSource;
     // Source of the last released action (the visible Cast cue's ability once its windup released).
     FLDCombatSourceRef ReleasedSource;
     uint64 ResetThroughEpoch=0;
@@ -574,6 +682,9 @@ struct FLDBodyCombatState
     FGuid PickpocketTarget;
     int32 PickpocketStacks=0;
     int64 PickpocketAtMs=0;
+    // Phase 2E 掏兜: the basic action (its token) that laid the last stack; one primary basic lays at most one, whatever extra
+    // strikes or copies of its hit land with it (LDMilestones::PickpocketCounts).
+    uint64 PickpocketToken=0;
     FGuid WaveAfterExemptChainId;
     // #147 build v7 keywords (LDCombatKeywords): silence instances (shaped like disarm and stun), the one shared breach
     // and burn of this life and the damage-triggered shield's rest (B09: it starts only on a granted shield).
@@ -615,15 +726,6 @@ struct FLDBodyCombatState
     bool bLastStandUsed=false;
     int64 LastStandUntilMs=0;
     int64 IdleSinceMs=0;
-    int32 SplitDashLeft=0;
-    int64 SplitDashUntilMs=0;
-    // The learned skill whose dash opened the split (None: the innate D); the newest split dash replaces an older one.
-    FName SplitDashSkill;
-    bool SplitOpenFor(const FLDCombatSourceRef& Source, int64 NowMs) const
-    {
-        return SplitDashLeft>0 && NowMs<=SplitDashUntilMs && (Source.Kind==ELDCombatSourceKind::Innate ? SplitDashSkill.IsNone()
-            : Source.Kind==ELDCombatSourceKind::Learned && SplitDashSkill==Source.DefinitionId);
-    }
     // Issue #292 P5 cards: K05's next-skill bonus (its card and window), K18's recent releases (skill and
     // instant), Y24's open tally (marks and the last mark's instant) and K03's skill contributions on this contender life.
     FName ControlAmpCard;
@@ -640,15 +742,18 @@ struct FLDBodyCombatState
     uint8 HandoffElements=0;
     int32 HandoffBurnStacks=0;
     int64 HandoffUntilMs=0;
-    // juggle (on the knocked body): the holder whose host skill knocked it, until the flight ends; another skill of the
-    // holder striking it in flight gains JuggleBonusBp and pushes it again.
     // One owner's damaging zones of one skill (key of owner and skill): the last pulse instant that struck this body.
     TMap<uint32,int64> ZonePulseAtMs;
+    // One mark per push. Only an unblocked completion can open the weaker, damage-only follow-up.
     FGuid JuggleHolder;
+    FGuid JuggleHolderBody;
     FName JuggleFrom, JuggleCard;
     int64 JuggleUntilMs=0, JuggleBonusBp=0, JuggleKnockMs=0;
+    int64 JuggleLateBp=0, JuggleLateWindowMs=0;
+    // 滞空托举: how much longer the marked push was stretched (its extend), so an airborne follow-up keeps what it delayed.
+    int64 JuggleLiftMs=0;
+    bool bJuggleLanded=false;
     double JuggleKnockCm=0;
-    // The knockback the mark rides (KnockbackSerial): another knockback, or the flight's end, voids it.
     uint64 JuggleSerial=0;
     TArray<TPair<FName,int64>> RecentCasts;
     int32 TallyMarks=0;
@@ -712,6 +817,11 @@ struct FLDCardGrowth
     TMap<uint16,int32> SkillHits;
     // A13: primary basic hits on contenders.
     int32 BasicHits=0;
+    // Phase 2E 连胜赌注: the layers the three grow cards read, in hundredths (each event adds CARDS.GrowthRateBonus more), and
+    // the highest each ever held; a death loses CARDS.GrowthDeathLoss of them, never below CARDS.GrowthPeakKeep of the peak
+    // (LDCombatSourceRules::GrowthAfterDeath). Y20 kills (assists at the card's share), A13 basic-hit progress, K17 host hits.
+    int64 KillLayersC=0, KillPeakC=0, BasicProgressC=0, BasicPeakC=0;
+    TMap<uint16,int64> SkillLayersC, SkillPeakC;
 };
 
 // Persistent cooldown identity; the entry slot is only its current binding.
@@ -724,7 +834,16 @@ struct FLDCombatTrack
     int64 LastDurationMs=0;
     // 分期: the part of LastDurationMs the release added for its momentum shortfall (after haste); 0 otherwise.
     int64 LastInstallmentMs=0;
+    // Phase 2A: the slot's shortest reuse after its last release (release + SKILL.<Q|W|E>MinReuseSec; 0 = none). No cut,
+    // refund or refresh (CutReadyAt, RefreshReadyAt) brings ReadyAtMs before it.
+    int64 ReuseFloorAtMs=0;
+    // Phase 2E 点名换人: before this instant the slot returns no fresh-target share again (hit_refund window).
+    int64 FreshRefundReadyAtMs=0;
     FGuid LastEffectId;
+    // A cooldown cut of AmountMs (LDCombatSourceRules::ReduceReadyAt with ReuseFloorAtMs).
+    LOCKDOWN_API void CutReadyAt(int64 NowMs, int64 AmountMs);
+    // "Ready now", or at ReuseFloorAtMs when that is later (LDCombatSourceRules::RefreshReadyAt).
+    LOCKDOWN_API void RefreshReadyAt(int64 NowMs);
 };
 
 struct FLDCombatDirectEntry
@@ -778,6 +897,12 @@ struct FLDCombatEntityRecord
     uint32 LeashHeldCount=0;
     uint32 KnockedCount=0;
     uint32 KnockedOffCount=0;
+    // Phase 2F notices: 画地为牢 held a carrier's read for this contender, 重装接盘 cut a push on him, a 加速带 pad sped him.
+    uint32 ZoneChannelHoldCount=0;
+    uint32 HeavyCarryCount=0;
+    uint32 BoostCount=0;
+    // 重装接盘: the wave (the final's emblem serial) whose first push it already cut (kept across lives: once per wave).
+    uint64 HeavyCarryWave=0;
 };
 
 // One committed hit waiting for the Effects phase.
@@ -806,6 +931,10 @@ struct FLDCombatHit
     int32 KnockbackRebounds=0;
     // 弹球机: the push already took the hotspot's rebound and transfer terms (its later legs keep what is left of them).
     bool bPinball=false;
+    // body_rebound: the push already took its holder's rebound (its later legs keep what is left of it).
+    bool bBodyRebound=false;
+    // A rebound leg of such a push on the same body: no new link of its displacement chain (DiminishDisplacement).
+    bool bReboundLeg=false;
     // projectile_pierce on a pushing skill: the knocked body passes through KnockbackPierce more bodies it runs into, each
     // settled by the release's payload at KnockbackPierceBp.
     int32 KnockbackPierce=0;
@@ -815,6 +944,7 @@ struct FLDCombatHit
     // tether: the first body the release strikes is tied to its caster (FLDCombatTether).
     int64 TetherMs=0;
     double TetherLengthCm=0, TetherBreakCm=0;
+    int32 TetherCount=1;
     // bleed: the damage (base + the caster's AD share, snapshotted) the struck body bleeds over BleedTicks.
     int64 BleedBaseP2=0, BleedADRatioBp=0, BleedIntervalMs=0;
     int32 BleedTicks=0;
@@ -831,8 +961,11 @@ struct FLDCombatHit
     // A contender's primary basic: its combo step (1..3) and committed attack interval (momentum income per hit).
     uint8 ComboStep=0;
     int64 BasicIntervalMs=0;
-    // A knockback that stuns when a wall stops it.
+    // The wall pin's upgrade (Phase 2C, LDCombatSourceRules::WallImpactOutcome): a push pinned on a wall stuns this long
+    // instead (a true Stun). Only an upgrade source sets it: 拿你当球踢 (push_crash wall_stun), 王牌·E (SKILL.AceWallStunSec)
+    // and the reworked 千斤重锤's third punch (UpgradeWallPin on its basic hit); every other push only pins.
     int64 KnockbackWallStunMs=0;
+    void UpgradeWallPin(int64 StunMs) { KnockbackWallStunMs=FMath::Max(KnockbackWallStunMs,StunMs); }
     // stat_scale impact_damage: what the pushed body takes when the push is stopped (the knockback's BaseP2).
     int64 KnockbackImpactP2=0;
     // Spec §3.7: the damage factors this hit carries from its source (a release's locked factors, a basic's taken ones); the
@@ -861,6 +994,9 @@ struct FLDCombatHit
     int64 OnHitScaleBp=0;
     bool bLifesteal=false;
     int64 LifestealRatioBp=0;
+    // 揍人续命 (Phase 2E): LifestealRatioBp is a share of the puncher's own max HP, healed by a third primary punch; against a
+    // body that is not a contender only LifestealMonsterBp of it.
+    int64 LifestealMonsterBp=10000;
     // B04: the share of this hit's raw package that is its own (not merged empowered packages); lifesteal heals only it.
     int64 LifestealShareBp=10000;
     // Added damage (dash contact damage): never an on-hit trigger.
@@ -871,6 +1007,10 @@ struct FLDCombatHit
     bool bSilent=false;              // a zone's periodic slow refresh: no visible hit cue
     double KnockbackCm=0;
     int64 KnockbackMs=0;
+    // 补一脚 (Review1-D): the airborne follow-up's push takes over the marked push's slide; JuggleCarryLiftMs is the marked
+    // push's 滞空托举 stretch (ApplyKnockback).
+    bool bJuggleCarry=false;
+    int64 JuggleCarryLiftMs=0;
     bool bKnockbackFromAnchor=false; // pushed away from KnockbackAnchorCm instead of the source body's foot
     FVector KnockbackAnchorCm=FVector::ZeroVector;
     // M20: the knockback pulls toward its origin instead and stops KnockbackStopCm (centre to centre) short of it.
@@ -941,6 +1081,12 @@ struct FLDCombatHit
     // #345: monster damage scale and projectile flight distance terms.
     int64 MonsterMultiplierBp=0;
     double FlightDistanceCm=0;
+    // 势大力沉: the flight damage a learned directional flight's contacts add (FLDCombatActiveTerms::KineticDamageBp); it joins
+    // projectile_flight_amp's share under one key (LDSkillCraft::FlightDamageBp) on hits that flew.
+    int64 KineticDamageBp=0;
+    // The look of the skill flight this hit came from (LDSkillCraft::EFlightTier, 0 for any other hit): a supersonic one
+    // confirms to its owner like a critical hit (FLDCombatCueFacts::bLastDealtSupersonic).
+    uint8 FlightTier=0;
     double SourceDashDistanceCm=0;
     // stat_scale flight_speed: the bags this release leaves slide this much faster when kicked (cm/s, FLDCombatActiveTerms).
     double TravelSpeedBonusCmPerSec=0;
@@ -954,6 +1100,14 @@ struct FLDCombatHit
     // A settle derived from the release's payload by a carrier it left (a tether, link line, stored shield, tab, creation
     // burst): never a native direct hit, so it starts no derived settle, rider, refund or momentum of its own.
     bool bDerived=false;
+    // Phase 2E action cards: the host release's delivery (ELDDemoTargetMode + 1; 0 none), the range of the flight a contact
+    // came from, the centre and radius of the ground impact or self area that struck it (手感火热's sweet spot), and the share
+    // of the caster's resistance its damage carries (铁头功's head-on doubles it).
+    uint8 Delivery=0;
+    double FlightRangeCm=0;
+    FVector AreaCentreCm=FVector::ZeroVector;
+    double AreaRadiusCm=0;
+    int64 ResistShareP2=0;
     // A derived settle by one of the release's creations reaching a body (a tape, a link line, a creation burst): the skill
     // hit someone, so its hit_refund still pays (RefundReleaseCooldown).
     bool bCreationContact=false;
@@ -1068,8 +1222,9 @@ struct FLDCombatBag
 enum class ELDCombatGroundOrigin : uint8 { Impact, Trap };
 
 // An S19 trap is armed from its placement until ExpiresAtMs (placement + its life); a legal enemy inside InnerRadiusCm
-// triggers it (bTriggered) and it blows over RadiusCm at its own point FuseMs later (ReadyAtMs then); an untriggered trap
-// that reaches ExpiresAtMs ends without a blast.
+// triggers it (bTriggered) and it blows over RadiusCm at its own point FuseMs later (ReadyAtMs then), its package scaled by
+// OuterRatioBp (its damage_ratio); an untriggered trap that reaches ExpiresAtMs ends without a blast. A ground impact strikes
+// its whole RadiusCm alike (P1-C; its InnerRadiusCm only marks its landing preview).
 struct FLDCombatGroundEffect
 {
     FLDCombatHit Payload;
@@ -1140,9 +1295,13 @@ struct FLDCombatProjectile
     // (no on-hit, no combo step, no lifesteal).
     bool bEmpowerPunch=false;
     // projectile_return: at the end of its reach the flight turns back toward its caster once and strikes again in full.
+    // It struck a body on either leg (catch_refund).
+    bool bStruckAny=false;
     bool bReturn=false, bReturned=false;
     // Set only on a contender's directional skill at release; preserved on turns and reflections.
     bool bSkillProjectile=false;
+    // 势大力沉: the first body this flight strikes is pushed this much farther (bp over x1). Its look is Payload.FlightTier.
+    int64 KineticPushBp=0;
     // projectile_carry: the flight goes on through every body it strikes (each takes the full package) and pushes it, and
     // each own creation it touches, along to the end of its reach.
     bool bCarry=false;
@@ -1167,6 +1326,8 @@ struct FLDCombatZone
     FGuid SourceEntity;
     FGuid CreditOwner;
     FLDCombatSourceRef Source;
+    // S3: its release's skill had a completed recipe (the observed area's gold rim, LDObservation schema 49).
+    bool bRecipe=false;
     FVector CentreCm=FVector::ZeroVector;
     double RadiusCm=0;
     int64 StartMs=0, EndMs=0, DelayMs=0, IntervalMs=0;
@@ -1225,6 +1386,14 @@ struct FLDCombatLinkSegment
 
 // tether: Target is tied to Caster until EndMs: past LengthCm both are dragged back, the lighter further (their
 // displacement keep); it breaks past BreakCm, on the caster's hard control or on either death.
+namespace LDCombatTetherRules
+{
+    inline constexpr int64 GuardMs=250;
+    // Whether a card tie snaps this step: past its break length, or its caster controlled or knocked, once its guard is over.
+    inline bool Snaps(int64 NowMs, int64 GuardUntilMs, double ApartCm, double BreakCm, bool bCasterHeld)
+    { return NowMs>=GuardUntilMs && (ApartCm>BreakCm || bCasterHeld); }
+}
+
 struct FLDCombatTether
 {
     FGuid EffectId;
@@ -1233,7 +1402,12 @@ struct FLDCombatTether
     // the caster (rule 2: settling on the bodies it runs into); the caster is not dragged.
     FGuid BagKey;
     int64 EndMs=0, NextPullMs=0;
+    // leash_haste: when the caster's next hit on the target cuts cooldowns again.
+    int64 NextHasteMs=0;
     double LengthCm=0, BreakCm=0;
+    // 顺手牵羊: until this ms a fresh card tie ignores its break length and the caster's control/knock-back (the cast's own
+    // lunge or the hit's shove used to snap it in the same step); a death or the end still lets go.
+    int64 GuardUntilMs=0;
     // 连体婴: the hotspot's tie holds for its whole time (no break length, control or knockback ends it; a death, the rest
     // space or a suspended body does). It is a continuous rope (ReelTether), never the pulsed drags of a card's tie. Once it
     // lets go the same two are not tied again for RetieMs.
@@ -1292,8 +1466,6 @@ public:
     // A reflected flight: at most this many reflections, each keeping ReflectKeepBp of the payload.
     static constexpr int32 MaxFlightReflections=2;
     static constexpr int64 ReflectKeepBp=7000;
-    // The product of a body's displacement resistances never keeps less than this share.
-    static constexpr int64 DisplacementKeepFloorBp=2500;
     // An assist refreshes the skill that took part (once per AssistRefreshMs for one skill) and returns AssistMomentumP2; a
     // kill refreshes every skill and fills the bar. One target refreshes a dash at most once per DashTargetRefreshMs.
     static constexpr int64 AssistMomentumP2=3000;
@@ -1345,6 +1517,14 @@ public:
     // older sequence changes nothing (true, already judged). Refused (false with Reason) while the experiment is off, for a
     // stale caller or for an entry that cannot host. The choice holds for the rest of the match.
     bool SubmitEmpowerHost(const FLDCombatCaller& Caller, uint64 Sequence, ELDCombatEntry Host, FString& Reason);
+    // 连珠炮 (Review1-A): the caller's live aim for its open barrage (the owner client's throttled pointer, ServerBarrageAim; an
+    // AI's lead on its target), the heading and ground point the barrage's next shots take (AimBarrageShot). Taken only for
+    // the caller's current life, for the barrage its direct request DirectSequence fired, while that barrage still has shots
+    // to fire, at most every BarrageAimMinIntervalMs; a planar unit heading or a finite ground point (either may be zero).
+    // False when refused (nothing changes).
+    bool SubmitBarrageAim(const FLDCombatCaller& Caller, uint32 Life, uint64 DirectSequence, const FVector& Direction,
+        const FVector& Point);
+    static constexpr int64 BarrageAimMinIntervalMs=30;
     // The match's EMPOWER terms while the experiment runs, else null.
     const FLDDemoEmpowerParameters* EmpowerTerms() const;
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1385,11 +1565,19 @@ public:
     // (a valid body: the taunter that replaced the order) is left to land, since the taunt still allows it.
     void CancelNavAttack(const FGuid& Entity, const FLDMoveIdentity& Move, const FLDCombatBodyRef& Keep=FLDCombatBodyRef());
     bool ShouldBufferPreInput(const FGuid& Entity, ELDCombatEntry Entry) const;
+    // Phase 2E pre-input tails (LDCombatPreInput::HoldsForTail): this Q/W/E/D is stopped now only by a cooldown with at most
+    // COMBAT.PreInputCooldownTailSec left and/or a hard control with at most COMBAT.PreInputControlTailSec left, so a press waits
+    // in the pre-input queue and fires the moment it can (no refusal is told for it).
+    bool PreInputTailHolds(const FGuid& Entity, ELDCombatEntry Entry) const;
     // CB-01: an accepted Direct press ends the owner's walk-to-cast order (it replaces the walk); a refused one keeps it.
     void SupersedeCastWalk(const FGuid& Entity, const FLDCombatActionReceipt& Receipt);
     bool HasBufferedDirectSequence(const FGuid& Entity, uint64 DirectSequence) const;
     void BufferPreInputIntent(const FGuid& Entity, FPendingCombatIntent&& Intent);
     void ClearPreInputQueue(const FGuid& Entity, ELDCombatReject DirectReason, ELDOrderFailure OrderFailure);
+    // Answers one buffered press that will never fire: a Direct press stores and sends its Rejected receipt (Reason); a
+    // spatial cast order is answered through Navigation with OrderFailure beside the same Reason.
+    void DropBufferedIntent(FLDCombatEntityRecord& Record, const FGuid& Entity, const FPendingCombatIntent& Intent,
+        ELDCombatReject Reason, ELDOrderFailure OrderFailure);
     bool FlushPreInputQueues(const FLDGameplayWritePermit& Permit, FString& Error);
     // A newer AttackUnit order of the same life aimed at the same observed target takes over the unreleased basic
     // of the order it replaces (re-clicking the chased target does not throw the committed swing away). The swing is
@@ -1398,6 +1586,8 @@ public:
         const FGuid& Observed, uint32 ObservationEpoch);
     // Voluntary movement blocked by Root or Stun (LDCombatControl matrix); a taunt forces movement instead.
     bool IsMoveBlocked(const ALDCharacter& Body) const;
+    // A skill winding up keeps the facing its release locked (its tells point where it will go); walking does not turn it.
+    bool HoldsCastFacing(const ALDCharacter& Body) const;
     // Soft body collision: a rooted or stunned body, or one in an action (a windup), is not moved apart from another.
     bool HoldsGround(const ALDCharacter& Body) const;
     // The separation speed of two fully overlapping bodies: UNIT.BodySeparationSpeedRatio of the base move speed; 0 without content.
@@ -1405,6 +1595,8 @@ public:
     // The control matrix for one registered body at the current authority time: Root/Disarm/Stun (LDCombatControl)
     // and a taunt's ban on abilities and displacement (LDControl::TauntBlocks).
     bool IsActionBlocked(const FLDBodyCombatState& Body, ELDCombatControlAction Action) const;
+    // The same matrix at AtMs (a later moment of the controls already on the body).
+    bool IsActionBlockedAt(const FLDBodyCombatState& Body, ELDCombatControlAction Action, int64 AtMs) const;
     bool ReadMoveSpeed(const ALDCharacter& Body, float& OutCmPerSec) const;
     // Spec §8.3 ice inertia: the authoritative acceleration and braking scale of Body now (GROUND.IceAccelScale on an enemy's
     // ice, 1 elsewhere); the owner view carries the same value to the owning client's movement prediction.
@@ -1459,6 +1651,9 @@ public:
     // an entity without a contender record; a contender that dealt none has an empty list.
     bool ReadResultCombat(const FGuid& Contender,struct FLDResultCombat& Out) const;
     bool DamageTotalsOf(const FGuid& Contender, TArray<FLDDamageLine>& Out) const;
+    // 终局技能输出: Contender's effective damage to other contenders by Q/W/E slot (LDDamageRecap::SkillSlotOf), on the final field
+    // and over the match, written into Seat; false like DamageTotalsOf (Seat untouched).
+    bool SlotDamageOf(const FGuid& Contender, FLDSeatDamageView& Seat) const;
     // This match's trigger count of each of Contender's cards (training excluded), by card name; false like DamageTotalsOf.
     bool CardTriggersOf(const FGuid& Contender, TArray<FLDCardTriggerRow>& Out) const;
 
@@ -1522,6 +1717,9 @@ public:
         const FLDGameplayWritePermit& Permit,FString& Error,int64 FlatHealP2 = 0);
     // Capture, at the mint: a completed final spray shields its living sprayer with MaxBp of his max HP for DurationMs.
     bool GrantMintShield(const FLDCombatBodyRef& Body,int64 MaxBp,int64 DurationMs,const FLDGameplayWritePermit& Permit,FString& Error);
+    // Capture, Phase 2F 加速带: a living contender stepping onto a final_boost_* pad moves SpeedBp faster for DurationMs and
+    // ignores the next SlowWards slows other bodies land on him meanwhile (a fresh pad refreshes both).
+    bool GrantChaseBoost(const FLDCombatBodyRef& Body,int64 SpeedBp,int64 DurationMs,int32 SlowWards,const FLDGameplayWritePermit& Permit,FString& Error);
     bool CancelCampWindup(const FLDCombatBodyRef& Body,const FLDGameplayWritePermit& Permit,FString& Error);
     FLDCampResetPrepareResult PrepareCampReset(const FLDCampResetInput& Input, const FLDGameplayWritePermit& Permit) const;
     void ApplyCampReset(FLDPreparedCampReset&& Prepared, const FLDGameplayWritePermit& Permit);
@@ -1535,8 +1733,20 @@ public:
     // contender holding the brains top tier (the zone's owner never holds himself).
     void ReadZoneHolds(const FVector2D& CentreCm, double RadiusCm, int64 NowMs, TConstArrayView<TPair<FGuid, FVector2D>> Feet,
         TArray<FGuid>& Out) const;
-    // 盾在人在: the contender holds the thick-skin top tier and a shield of at least its share of max HP, so a hard control
-    // does not break his spray or delivery channel.
+    // 画地为牢 终局联动 (Phase 2F): every live zone (holder, zone effect) of a living, unprotected brains top-tier holder that
+    // overlaps the circle (a delivery gate).
+    void ReadZoneClaims(const FVector2D& CentreCm, double RadiusCm, int64 NowMs, TArray<TPair<FGuid, FGuid>>& Out) const;
+    // Phase 2F overheat: whether the contender's body is under hard control (root, stun, disarm, taunt, silence) or a push now.
+    bool IsHardControlled(const FGuid& Contender, int64 NowMs) const;
+    // 重装接盘 (体格 39, Phase 2F): the passive resistance (bp, into 1 / (1 + sum)) the body's first push of the final's current
+    // wave takes while he carries its emblem; 0 once spent in that wave, without the tier or without an emblem.
+    int64 HeavyCarryResistBp(const FLDBodyCombatState& Body) const;
+    // Spends it on a push that moved the body (logged with the push before and after the cut): called once the push's
+    // motion has been issued, and a push that left the body where it stood (a wall right behind it) keeps the cut.
+    void SpendHeavyCarry(FLDBodyCombatState& Body, const ULDCharacterMovementComponent& Move, double PushBeforeCm, double PushAfterCm,
+        int64 NowMs);
+    void NoteZoneChannelHold(const FGuid& Holder);
+    // 盾在人在: protects spray from interrupting controls and delivery from stuns, never from leaving the circle.
     bool HoldsChannelAgainstControl(const FGuid& Contender) const;
     // 游斗: the HP share a camp member that leashed away from these hostile sources regains on its way home (10000 = all of
     // it), and the sources holding the agility first tier that held it back (OutHolders).
@@ -1588,6 +1798,14 @@ public:
     static constexpr int64 RestHPFloorP2=100;
     // Freezes or thaws a world body (camp member, Boss) for a rest; its HP stays as it is. RespawnsAndWorld permit.
     bool SetBodySuspended(const FLDCombatBodyRef& Body, bool bSuspended, const FLDGameplayWritePermit& Permit, FString& Error);
+    // P4-B 脱战保护 (Combat/LDCombatLife.cpp): every contender body follows the core's park (ALDGameMode::IsContenderParked).
+    // A parked body is suspended: out of every reach and target choice (IsIsolated), acting nothing, recovering nothing, still
+    // in sight; its unreleased action ends. Thawing it restarts the out-of-combat clock at the boundary (no free heal);
+    // cooldown tracks are absolute instants and keep running either way. RespawnsAndWorld permit.
+    bool SyncParkedContenders(const FLDGameplayWritePermit& Permit, FString& Error);
+    // Phase 2B 弹簧假人: makes a fresh camp body Owner's rest sandbag: in the rest group, full health whatever it takes, and
+    // reached only by Owner's effects (IsIsolated).
+    bool MarkRestDummy(const FLDCombatBodyRef& Body, const FGuid& Holder, const FLDGameplayWritePermit& Permit, FString& Error);
     // Phase boundary cleanup (approved §8): every in-flight effect is cancelled (CancelledByPhase, no damage, break or
     // death is invented) and every control, mark, burn, breach, shield and temporary term on every remaining body ends.
     // Returns the number of cancelled effects. RespawnsAndWorld permit.
@@ -1608,6 +1826,20 @@ public:
     // to HP, no resistance, shield, reduction, delay, reflection, trigger or reward; a lethal amount locks a normal
     // unowned death. Effects permit.
     bool ApplyEnvironmentDamage(const FLDCombatBodyRef& Body, int64 AmountP2, const FLDGameplayWritePermit& Permit, FString& Error);
+    // ---- P4-D street props (Combat/LDCombatEnvironment.cpp), Effects: every ALDBreakableProp break is settled here with standard
+    // elements and ground states only, ownerless (no credit, reward or momentum), never a hard control (a prop's water skips a
+    // body it would freeze) and never a stun: a tactical hydrant wets every body within PROP.HydrantWetRadiusCm and lays a
+    // standard water ground; a tactical vehicle or power box bursts shock and fire over PROP.OverloadRadiusCm (an overload's
+    // breach) PROP.OverloadFuseMs after a stray break, at once after a forced one (a push through it, demolition); a tactical
+    // soda cooler lays standard ice and pops one PROP.CoolerOrbMomentum momentum orb for the nearest field contender within the
+    // recovery orb's pickup radius. A prop inside the clearance gate (ALDBreakableProp::IsTacticalHere) is pure debris.
+    bool AdvanceProps(int64 NowMs, FString& Error);
+    int64 NextPropDueMs(int64 NowMs) const;
+    // P4-D push into a prop (the knockback watch's first real block, LDCombatCards.cpp): a fragile prop (HitsToBreak 1) shatters
+    // and the body flies on PROP.PushThroughKeep of the push's remaining distance (bOutThrough: the block is no wall); a sturdy
+    // one loses a hit (a forced break when it was its last) and the block stays a wall (pin, rebound, impact).
+    bool PushIntoProp(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, AActor* Blocker,
+        const FVector& Direction, double RemainingCm, int64 NowMs, bool& bOutThrough, FString& Error);
     // ---- P6 (Combat/LDCombatPacing.cpp) ----
     // Whether the body took a hit after SinceMs (a locker channel breaks on damage).
     bool TookDamageSince(const FLDCombatBodyRef& Body, int64 SinceMs) const;
@@ -1650,6 +1882,7 @@ private:
     friend class FLDGroundBossBodyTest;
     friend class FLDDemoCoreTest;
     friend class FLDReconnectProtectionTest;
+    friend class FLDPartyParkTest;
     friend class FLDControlFeelElevationAimAndClipTest;
     friend bool LDTestRunDashOrderRetention(class FAutomationTestBase&);
     friend class FLDCaptureCombatInterruptTest;
@@ -1712,6 +1945,12 @@ private:
     const FLDBodyCombatState* FindEntityBody(const FGuid& Entity, ALDCharacter** OutActor=nullptr) const;
     bool ProcessDirect(FLDCombatEntityRecord& Record, const FLDCombatActionRequest& Request,
         const FLDGameplayWritePermit& Permit, FLDCombatActionReceipt& Receipt, FString& Error);
+    // D 冲刺取消 (LDCombatPreInput::DashCancelsWindup): Entry is the innate D pressed while this contender's own Q/W/E windup
+    // has not released yet.
+    bool DashCancelsOwnWindup(const FLDBodyCombatState& Body, ELDCombatEntry Entry, int64 NowMs) const;
+    // Ends that windup for the D now: unreleased, it pays no momentum; its skill waits COMBAT.DashCancelRecastSec instead of
+    // its cooldown (a cooldown already running past that stays). A basic windup is just interrupted.
+    void CancelWindupForDash(FLDCombatEntityRecord& Record, FLDBodyCombatState& Body, int64 NowMs);
     bool ReleaseDue(const FLDGameplayWritePermit& Permit, FString& Error);
     bool ReleaseBasic(ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatAction& Action,
         ELDCombatReject& Outcome, FString& Error);
@@ -1758,8 +1997,8 @@ private:
     // ReflectKeepBp of its payload, can strike its first caster, pays its new owner no momentum and leaves no creation.
     // False when the flight was already reflected MaxFlightReflections times.
     bool ReflectFlight(FLDCombatProjectile& Flight, const FLDBodyCombatState& Reflector, const FVector& At, int64 NowMs);
-    // The share of another body's forced displacement Body keeps now: its size (hulking_presence), its resistance window
-    // (displace_resist) multiply, never below DisplacementKeepFloorBp.
+    // The share of another body's forced displacement Body keeps now: 0 inside its 扎马步 window (displace_resist, the only
+    // whole immunity), else 1 / (1 + its passive resistance, PassivePushResistBp), never below COMBAT.PassivePushKeepFloor.
     int64 DisplacementKeepBp(const FLDBodyCombatState& Body, int64 NowMs) const;
     // Whether Foot stands in one of Body's own live creations: a zone, a trap's ring or a bag's blast (a board is none).
     bool StandsInOwnCreation(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const;
@@ -1824,13 +2063,12 @@ private:
     bool TryBlinkBack(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source, int64 NowMs, bool& bBlinked,
         FString& Error);
     bool HasBlinkBack(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
-    // D05 on a learned skill's dash: Body's press of Source inside its open split window runs only the next dash segment along
-    // Heading (no cost, no cooldown, none of the skill's other effects); bDashed when it started.
-    bool TrySkillDashSegment(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
-        const FLDCombatActiveTerms& Terms, const FVector& Heading, int64 NowMs, bool& bDashed, FString& Error);
     // blink_back: the window's end while the release still left a bag, trap or zone to return to; 0 otherwise.
     int64 BlinkUntilMs(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
     bool BlinkSpot(const FLDBodyCombatState& Body, const FGuid& EffectId, const FVector& Foot, FVector& OutSpot, double& OutStandOff) const;
+    // blink_back: the release EffectId of SourceEntity left its anchor at AtMs (a bag, trap or zone landing, or a push on the live
+    // Knocked body); the window reopens for its full length from then, and a knocked body stays an anchor while it lives.
+    void NoteBlinkAnchor(const FGuid& SourceEntity, const FGuid& EffectId, int64 AtMs, const FLDBodyCombatState* Knocked=nullptr);
     // zone_attach: moves every attached zone under its rider before the zones settle this step.
     bool FollowAttachedCreations(int64 NowMs, FString& Error);
     void LinkSegments(TArray<FLDCombatLinkSegment>& Out) const;
@@ -1849,7 +2087,7 @@ private:
     // Spray interruption (APP_SPEC 2.2): called once for every root, stun, taunt or knockback committed on a body,
     // inside the current Actions/Effects permit. A contender body's spray progress clears through the capture domain;
     // camp bodies and a world without an active spray reducer are untouched. Disarm, slow and damage never call it.
-    bool InterruptSpray(const FLDBodyCombatState& Target, FString& Error);
+    bool InterruptSpray(const FLDBodyCombatState& Target, ELDControlKind Kind, FString& Error);
     // Effective speed of one body: its projection with the current temporary terms.
     bool EffectiveMoveSpeed(const FLDBodyCombatState& Body, double& OutCmPerSec) const;
     bool Regenerate(int64 NowMs, FString& Error);
@@ -1881,6 +2119,9 @@ private:
     // A crafted skill always holds one charge: its build cards (a bag's count) and passives never add charges, so an install
     // during the cooldown cannot open an extra release.
     bool SkillChargesOf(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoAbilityValues& Values, int32& Out,
+        FString& Error) const;
+    // The charges of Source's track as Terms compiled it: a Q/W/E's SkillChargesOf (the innate D's one) plus D05's dash charges.
+    bool ActiveChargesOf(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms, int32& Out,
         FString& Error) const;
     bool CollectPassiveEffects(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, TArray<FLDPassiveEffectRef>& Out,
         FString& Error) const;
@@ -2126,9 +2367,24 @@ private:
     bool AdvanceSkillContent(int64 NowMs, FString& Error);
     // N4 bags (LDCombatBagDirector.cpp).
     // bStake: a link_line stake (FLDCombatBag::bStake), kept apart from the skill's other bags. Along: the planar line a wall
-    // (a bag with length) lies along.
+    // (a bag with length) lies along. GrowScale and WallCap: its release's 越杀越大 and wall cap (GrownBagOf).
     bool PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
-        const FVector& Centre, int64 NowMs, FString& Error, bool bStake=false, const FVector& Along=FVector(1,0,0));
+        const FVector& Centre, int64 NowMs, FString& Error, bool bStake=false, const FVector& Along=FVector(1,0,0),
+        double GrowScale=1., const FLDDemoRational& WallCap=FLDDemoRational());
+public:
+    // P1-C 越杀越大 on a skill's bags and walls, as on its impact (FLDReleaseGeometry::GrowScale): Bag's body, blast and run
+    // grown by GrowScale; a wall past WallCap of whole length (SKILL.WallLengthCap, FLDCombatActiveTerms::WallLengthCap; zero:
+    // none) then has its run shortened to it as LDCombatSourceRules::CapWallLength does, its body and blast keeping their
+    // growth. The bag PlaceBag raises and the owner's entry view (FLDCombatEntryView::WallLengthCm) both read this one.
+    struct FGrownBag
+    {
+        double BodyCm=0.;
+        double BlastCm=0.;
+        double HalfLengthCm=0.;
+        double WholeLengthCm() const { return HalfLengthCm>0. ? 2.*(HalfLengthCm+BodyCm) : 0.; }
+    };
+    static FGrownBag GrownBagOf(const FLDDemoEffectDefinition& Bag, double GrowScale, const FLDDemoRational& WallCap);
+private:
     bool AdvanceBags(int64 NowMs, FString& Error);
     bool ExplodeBag(const FLDCombatBag& Bag, int64 NowMs, FString& Error);
     void RemoveBag(int32 Index);
@@ -2144,13 +2400,23 @@ private:
     // The hulking presence growth of an area. AppliedAreaBp is the multiplier the release's own reshapes already put
     // into the radius: both add into one multiplier, neither compounds.
     double HulkingAreaScaleOf(const FLDBodyCombatState& Body, int64 AppliedAreaBp = 10000) const;
-    int64 HulkingKnockbackKeepBp(const FLDBodyCombatState& Body) const;
+    // P1-C 单一权威几何: the radii Terms hit with when Body releases them (LDCombatSourceRules::ReleaseGeometryOf with
+    // HulkingAreaScaleOf on the self area and 越杀越大 on every radius). The release, the owner's entry view, the landing
+    // preview and the public cast look all read this one.
+    FLDReleaseGeometry ReleaseGeometryOf(const FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms) const;
+    // The public look of Source released by Body with Record's build at NowMs (its composed terms, the build cards on it and
+    // the caster's threat terms; the radii from ReleaseGeometryOf). False without content or the source's terms.
+    bool PublicCastLook(const FLDBodyCombatState& Body, const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
+        int64 NowMs, FLDObservedCastView& Out) const;
+    // The sum of Body's passive push resistances (bp): 大块头有威慑's knockback_cut per hp_step of bonus max HP.
+    int64 PassivePushResistBp(const FLDBodyCombatState& Body) const;
+    // The 加速带 boost itself (GrantChaseBoost after its permit): the timed move speed and the slow wards.
+    bool ApplyChaseBoost(FLDBodyCombatState& Body, ALDCharacter& Actor, int64 SpeedBp, int64 DurationMs, int32 SlowWards, int64 NowMs,
+        FString& Error);
     // Enemy bags an area reaches and sees from its anchor (the world sight bodies need, CollectAreaTargets) take its raw amount.
     // HalfLine: a wall's blast reaches from its whole line (CollectAreaTargets).
     bool HitBagsInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error,
         int32* InOutUnvisitedGroundCount = nullptr, const FVector& HalfLine = FVector::ZeroVector);
-    bool HitBagsInCone(const FVector& Origin, const FVector& Direction, double RangeCm, double AngleDegrees,
-        const FLDCombatHit& Payload, int64 NowMs, FString& Error);
     // Whether the world lets an area at Anchor reach Point (false: blocked or out of sight range); a fault fails.
     bool AreaSees(const FVector& Anchor, const FVector& Point, bool& bSees, FString& Error) const;
     // The first live bag a flight of RadiusCm meets on From -> To (its fraction in OutFraction), or INDEX_NONE: an enemy bag,
@@ -2225,7 +2491,7 @@ private:
     bool HitFactors(FLDBodyCombatState* Source, FLDBodyCombatState& Target, const FLDCombatHit& Hit, int64 NowMs,
         TArray<FLDDamageFactor>& Out, TArray<FLDCombatSetupMark>& OutTaken, FString& Error);
     // K06: queue the repeats of a release that compiled AutoRecasts; RunAutoRecasts releases the due ones (Actions).
-    bool ScheduleAutoRecasts(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
+    bool ScheduleAutoRecasts(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
         const FLDCombatAction& Action, int64 NowMs, FString& Error);
     bool RunAutoRecasts(int64 NowMs, FString& Error);
     // A committed card-relevant hit on Target from Source (LDCombatCards.cpp): skill-hit triggers (K01/K02/K04/K17, Y16, A03),
@@ -2242,6 +2508,64 @@ private:
     // Issue #292 P5 cards: D04/D09 on a perfect dodge of Body; Y06 on a broken shield of Holder; Y29 a share of the burn damage
     // Source dealt as its shield; Y24's tally of a hit of Source on Target.
     bool OnShieldBrokenCards(FLDBodyCombatState& Holder, int64 NowMs, FString& Error, int32 EmpowerSerial=0);
+    // Phase 2E action cards (LDCombatCards2E.cpp).
+    // A host native hit's terms before it resolves: 手感火热's certain crit in its sweet spot (the release's first struck body
+    // only), 铁头功's doubled share on a body in its windup, dash or swing (its combo reset), 吨位碾压's extra push and slow on a
+    // body below the holder's health share, 一群人一起挨's surge per extra enemy contender of the release, and 脑子转得快's arming.
+    bool ApplyActionCardTerms(FLDCombatHit& Hit, FLDBodyCombatState& Target, FLDBodyCombatState& Source, int64 NowMs, FString& Error);
+    // 碰瓷 / 打回去 街头当身: a stance answering another contender's non-derived third primary punch (void, its combo reset, the
+    // puncher slowed CARDS.StanceCounterSlow) or dash contact. bVoided when it answered.
+    bool TryStanceCounter(FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs, bool& bVoided, FString& Error);
+    // 回春: another contender's direct hit on Body breaks its pending rest; SettleMends grants the rests that waited out.
+    void BreakMend(FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs);
+    bool SettleMends(int64 NowMs, FString& Error);
+    // 护身: binds the host's guard_rebound to the shield Body's release (EffectId) just joined.
+    bool BindGuardRebound(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FGuid& EffectId, FString& Error);
+    // 护身: the bound shield broken by another contender pushes Holder's enemies off; one that lapses unbroken refunds its host.
+    bool GuardReboundBurst(FLDBodyCombatState& Holder, const FLDDemoEffectDefinition& Rebound, const FLDCombatSourceRef& Host,
+        FName Card, int64 NowMs, FString& Error);
+    void GuardReboundRefund(FLDBodyCombatState& Holder, const FLDDemoEffectDefinition& Rebound, const FLDCombatSourceRef& Host,
+        FName Card, int64 NowMs);
+    // ---- Recipe-only effects (LDCombatRecipes.cpp).
+    // Returns RatioBp of the Host skill's remaining cooldown to Holder; the slot's shortest reuse still holds.
+    void RefundHostCooldown(FLDBodyCombatState& Holder, const FLDCombatSourceRef& Host, int64 RatioBp, FName Card, int64 NowMs,
+        const TCHAR* Reason);
+    // leash_haste: Source's direct hit on a body it has tied cuts its other skills.
+    bool OnLeashedHit(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
+    // catch_refund: a returned Flight that struck someone ended At; its thrower standing there catches it (once per release).
+    bool CatchReturnedFlight(const FLDCombatProjectile& Flight, const FVector& At, int64 NowMs, FString& Error);
+    // tab_heal: a settling tab heals its holder for a share of its recorded damage.
+    bool HealSettledTab(const FLDCombatHit& Settle, FString& Error);
+    // juggle_refund: another skill landed the follow-up of From's juggle.
+    bool RefundJuggle(FLDBodyCombatState& Source, FName From, int64 NowMs, FString& Error);
+    // stance_burst: armed by the release that opened the stance, spent by the first blow it voids.
+    bool ArmStanceBurst(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs, FString& Error);
+    bool BurstStance(FLDBodyCombatState& Body, int64 NowMs, FString& Error);
+    // burst_again: a creation_burst sticks to Carrier and bursts around it later, once per release.
+    bool QueueSecondBurst(const FLDCombatHit& Payload, const FLDCombatBodyRef& Carrier, FString& Error);
+    bool SettleSecondBursts(int64 NowMs, FString& Error);
+    // body_rebound: Push (Holder's, on Victim) turns back off walls.
+    bool TakeBodyRebound(const FLDBodyCombatState& Holder, const FLDBodyCombatState& Victim, FLDCombatHit& Push, FString& Error) const;
+    // ice_dash: what an innate dash started now from Body's own ice cuts from its cooldown (0 elsewhere).
+    bool IceDashCutBp(const FLDBodyCombatState& Body, int64& OutBp, FString& Error) const;
+    // 连珠炮: queues the follow-up shots of a release that compiled a barrage (ScheduleAutoRecasts) and opens its live aim.
+    bool ScheduleBarrage(FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action, int64 NowMs,
+        FString& Error);
+    // 连珠炮 (Review1-A): a follow-up Shot of Body's barrage fired now aims where its caster last aimed for that barrage
+    // (BarrageAim): a flight along the latest heading, a throw at the latest ground point (its carpet step kept along it).
+    void AimBarrageShot(const FLDBodyCombatState& Body, const ALDCharacter& Actor, FLDCombatAction& Shot) const;
+    // 脑子转得快: the momentum cut Body's release of Source takes now (consumed by the release; 0 none).
+    int64 QuickWitCutBp(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
+    // Review1-A: the momentum Body's release of Source with these compiled terms costs now, the one entry the admission
+    // (ProcessDirect), the release (ReleaseAbility) and the owner read model (its price, its MomentumShort) share, so the AI
+    // frame (LDOpponentFrame::ReadOwnCombat) and policy read the same price: 0 for the innate dash or a K12 health payment,
+    // the quick-wit cut taken off (never on a free repeat, bAutoRecast). 分期, the split dash and 技能不要钱 stay with each gate.
+    int64 EffectiveMomentumCostP2(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
+        int64 NowMs, bool bAutoRecast=false) const;
+    // 连胜赌注: Entity's death loses its grow cards' layers (never below their kept peak share) and reprojects.
+    bool DecayCardGrowth(const FGuid& Entity, int64 NowMs, FString& Error);
+    // An action card's look on Body for every viewer that sees it (ALDGameMode::ShowBodyHitFx).
+    void ShowCardFx(const FLDBodyCombatState& Body, ELDObservedBodyHitFx Kind);
     bool OnDamageDealtCards(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 ActualDamageP2, int64 NowMs, FString& Error);
     bool OnTallyHit(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
     // D07: a dash (the innate D or a learned skill's) ramming Target deals the card's damage and pushes it away.
@@ -2272,7 +2596,8 @@ private:
         FString& Error);
     // hit_refund: the release's first hit on someone (a native one, or one of its creations': a tape, link line or creation
     // burst) returns its share of the skill's remaining cooldown, once per release.
-    void RefundReleaseCooldown(const FLDCombatHit& Hit, FLDBodyCombatState& Source, int64 NowMs);
+    // Phase 2E 点名换人: Target (the struck body, may be null) is marked; an unmarked contender returns the fresh share.
+    void RefundReleaseCooldown(const FLDCombatHit& Hit, FLDBodyCombatState& Source, FLDBodyCombatState* Target, int64 NowMs);
     // Shield bursts of a committed hit on Target: when this hit broke its shield (bShieldBroken), every empowered or stored
     // term bound to that shield bursts once, by its own terms.
     bool OnBranchHitTaken(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 DamageP2, bool bShieldBroken,
@@ -2297,11 +2622,19 @@ private:
         const ALDCharacter* BlockerActor, int64 NowMs, FString& Error);
     // Y08 watches and D05/K06 schedules due by NowMs (Effects).
     bool AdvanceCards(int64 NowMs, FString& Error);
+    // Phase 2C 重推钉墙壁咚: a wall stopped Impact's push with RemainingCm still to go (LDCombatSourceRules::WallImpactOutcome):
+    // a pin queues the impact damage, holds the push window and shows the Surface's sparks; an upgrade queues a true Stun.
+    bool PinOnWall(FLDBodyCombatState& Body, const ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, double RemainingCm,
+        ELDWallSurface Surface, int64 NowMs, FString& Error);
     // chase_steal terms of a holder's copies (layer shares add, the largest layer cap, radius, grace and mark window).
     struct FChaseTerms { int64 MoveBp=0, ResistBp=0, GraceMs=0, WindowMs=0; int32 MaxStacks=0; double RadiusCm=0; bool bBody=false; };
     bool ChaseTermsOf(const FLDAttributeProjection& Projection, FChaseTerms& Out, FString& Error) const;
     // card_heavy_mallet with card_hands_first: the share (bp) each keeps of its conversion; 10000 unless both are installed.
     bool MalletHandsShareBp(const FLDAttributeProjection& Projection, int64& OutBp, FString& Error) const;
+    // 千斤重锤 (Phase 2E): the third punch's damage and push bonus (LDCombatSourceRules::MalletBonusBp) and its wall-pin upgrade
+    // (wall_stun, a true Stun); OutKey names the card (None without one).
+    bool MalletThirdTerms(const FLDAttributeProjection& Projection, int64& OutBonusBp, int64& OutWallStunMs, FName& OutKey,
+        FString& Error) const;
     // The chase layers Holder keeps on Target now (0 when none), the move share they take and the resistance they ignore.
     int32 ChaseStacksOn(const FLDBodyCombatState& Holder, const FLDBodyCombatState& Target, int64 NowMs) const;
     // The strongest chase slow any holder keeps on Target (basis points, below a whole stop).
@@ -2331,17 +2664,20 @@ private:
 public:
     // C-10 prototype: whether this contender is in its agency guard now (always false without -LDProtoAgency).
     bool IsProtoAgencyGuarded(const FGuid& Entity) const;
-    // ST-01: the observer's own LDObservation flags now (prototype guard, control immunity, push steadiness).
+    // ST-01: the observer's own LDObservation flags now (prototype guard, control immunity, push steadiness; Phase 2E card looks).
     uint8 OwnObservedFlags(const FGuid& Entity) const;
     // ST-01: ControlImmune / PushSteady while this body's budget immunity or push steadiness lasts.
     static uint8 ControlWindowFlags(const FLDBodyCombatState& Body, int64 NowMs);
+    // Phase 2E: the MendAura / ChaseRing card looks this body wears now (LDCombatSourceRules::CardAuraFlags; Actor's push
+    // still moving it).
+    static uint8 CardAuraFlagsOf(const FLDBodyCombatState& Body, const ALDCharacter* Actor, int64 NowMs);
 private:
     bool ResolveEntry(const FLDCombatEntityRecord& Record, ELDCombatEntry Entry, FLDCombatSourceRef& OutSource,
         const FLDDemoAbilityDefinition*& OutAbility) const;
     // The executable active of a resolved entry: a learned active's values grown for its owner's level (#198), or the
     // innate dash, compiled with the record's installed cards (LDCombatCards.cpp); false without one.
     bool ActiveOf(const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source, const FLDDemoAbilityDefinition* Ability,
-        FLDCombatActiveTerms& Out) const;
+        FLDCombatActiveTerms& Out, const FLDRunUpSample* LockedRunUp=nullptr) const;
     // D19 innate dash terms of the approved character.
     bool InnateDashFor(FLDInnateDashTerms& Out, FString& Error) const;
     static constexpr int64 RestCooldownReductionBp=8000;
@@ -2408,11 +2744,35 @@ private:
     // FormDailyTethers' pairing at NowMs, without the permit (the rule fixture's entry).
     void PairDailyTethers(double ReachCm, double LengthCm, int64 DurationMs, int64 RetieMs, int64 NowMs);
     TArray<TPair<FGuid, int64>> PendingDailyBlasts;
+    // P4-D street props (LDCombatEnvironment.cpp): the break serial last settled per prop, the vehicle bursts waiting for their
+    // fuse, the cooler orbs on the ground (each of the match generation it fell in) and the ground states props laid (by
+    // CreatedSerial: their water never freezes a body).
+    struct FLDPropFuse { TWeakObjectPtr<class ALDBreakableProp> Prop; uint32 Serial=0; uint32 Match=0; FVector FootCm=FVector::ZeroVector; int64 DueMs=0; FGuid Credit; };
+    struct FLDPropOrb { TWeakObjectPtr<class ALDBreakableProp> Prop; uint32 Serial=0; uint32 Match=0; FVector FootCm=FVector::ZeroVector; int64 ExpiresAtMs=0; };
+    TMap<TWeakObjectPtr<class ALDBreakableProp>, uint32> PropSeen;
+    TArray<FLDPropFuse> PropFuses;
+    TArray<FLDPropOrb> PropOrbs;
+    TSet<uint64> PropGroundSerials;
+    bool SettlePropBreak(class ALDBreakableProp& Prop, bool bForced, int64 NowMs, FString& Error);
+    bool BurstPropOverload(const FVector& FootCm, const FGuid& Credit, int64 NowMs, FString& Error);
+    // One prop element on Body (ownerless); a water that would freeze the body (a hard control) is skipped.
+    bool ApplyPropElement(FLDBodyCombatState& Body, ELDCombatElement Kind, int32 FireStacks, const FGuid& Credit, int64 NowMs, FString& Error);
+    // Whether a ground state was laid by a street prop (its water never freezes a body).
+    bool IsPropGround(const FLDGroundState& Ground) const;
     // link_line: every body's foot at the previous step (a crossing is judged between the two).
     TMap<FGuid,FVector> LinkFeet;
     // Slingshot: a pulled body waiting for its fling (AdvanceRoutes).
     struct FLDCombatFling { FLDCombatBodyRef Body; FLDCombatHit Push; int64 AtMs=0; };
     TArray<FLDCombatFling> Flings;
+    // burst_again: bodies carrying a second burst (SettleSecondBursts).
+    struct FLDCombatSecondBurst
+    {
+        FLDCombatBodyRef Carrier, Holder;
+        TSharedPtr<FLDCombatCastLedger> Ledger;
+        FLDPassiveEffectRef Row;
+        int64 AtMs=0;
+    };
+    TArray<FLDCombatSecondBurst> SecondBursts;
     TArray<FLDCombatLeap> Leaps;
     TArray<FLDCombatGroundEffect> GroundEffects;
     struct FLDCombatShardBurst
@@ -2434,8 +2794,9 @@ private:
     struct FLDCombatCreationCue { uint8 Cue=0; int64 AtMs=0; FVector FromCm=FVector::ZeroVector; };
     TMap<FGuid,FLDCombatCreationCue> CreationCues;
     void CueCreation(const FGuid& Key, uint8 Cue, const FVector& FromCm, int64 NowMs);
-    // A body event without a hit (LDObservation::EBodyEvent) on the body's public cue.
-    void CueBody(FLDBodyCombatState& Body, uint8 Event, int64 NowMs);
+    // A body event without a hit (LDObservation::EBodyEvent) on the body's public cue. Source: the entity whose control,
+    // push or hit it answers (server-only, LastEventSource; invalid for none).
+    void CueBody(FLDBodyCombatState& Body, uint8 Event, int64 NowMs, const FGuid& Source = FGuid());
     // A bag's or a trap's blast, shown for a moment at its point (a wall's along its line, HalfLine); a cue its record just
     // had (a chain bounce) carries on to it.
     void BurstCreation(const FGuid& CreationKey, const FLDCombatHit& Payload, const FVector& At, double RadiusCm, int64 NowMs,
@@ -2509,6 +2870,8 @@ private:
     FLDBuildLedger BuildLedger;
     // Per contender: the match total of committed damage credited to it, one row per source.
     TMap<FGuid,TArray<FLDDamageLine>> DamageTotals;
+    // Per contender: its effective damage to other contenders by Q/W/E slot, on the final field and over the match.
+    TMap<FGuid,LDDamageRecap::FSlotDamage> SkillSlotTotals;
     struct FReportCounters
     {
         int64 HitToPlayersP2=0,ReactionToPlayersP2=0;

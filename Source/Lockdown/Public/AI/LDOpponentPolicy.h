@@ -44,7 +44,9 @@ enum class ELDOpponentReason : uint8
     // where its next field life stands.
     RestRoam,
     // A visible rival stronger on both health bars is stepped away from instead of fought.
-    AvoidStronger
+    AvoidStronger,
+    // Phase 2D: a visible point orb (属性回血球) worth more than the farm.
+    TakeOrb
 };
 
 enum class ELDOpponentSourceSlot : uint8 { Q, W, E, Dash };
@@ -96,6 +98,14 @@ struct FLDOpponentActiveTerms
     ELDDemoSkillElement Element = ELDDemoSkillElement::None;
     uint32 VocabMask = 0;
     FLDDemoAbilityValues Values;
+    // 势大力沉: the flight damage a directional skill's speed above its slot's blank adds to its hits (bp,
+    // FLDCombatActiveTerms::KineticDamageBp).
+    int64 KineticDamageBp = 0;
+    // 连珠炮 (Phase 2E): the shots of its barrage (0 none), the share each follow-up deals and the window they fire over
+    // (FLDCombatActiveTerms).
+    int32 BarrageShots = 0;
+    int64 BarrageScaleBp = 0;
+    int64 BarrageWindowMs = 0;
 };
 
 // The points the own build allocated to one catalog stat.
@@ -166,9 +176,19 @@ struct FLDOpponentSelf
     int64 OpeningPickAtMs = 0;
     // D3: the own personal commission (owner view only; Phase None when none was given).
     FLDCommissionView Commission;
+    // Review1-C: how many whole levels the own level stands below the median of the contenders in the match (the catch-up XP
+    // rule's gap, ALDGrowthDirector::LevelsBehindMedian).
+    int32 LevelsBehind = 0;
 };
 
 // Public match state shared with every participant; a sprayer never carries a position.
+// Phase 2F: one turf -> gate route pair of the final (static map geometry, LDFieldEscort::FRoutePair's points).
+struct FLDOpponentRoute
+{
+    TArray<FVector> Main;
+    TArray<FVector> Side;
+};
+
 struct FLDOpponentPublicMatch
 {
     ELDMatchPhase Phase = ELDMatchPhase::Faulted;
@@ -185,6 +205,11 @@ struct FLDOpponentPublicMatch
     bool bAirdropLanded = false;
     // APP_SPEC §2.1: the running hotspot, the 悬赏 target and the 烫手山芋 holder (public by the hotspot's rule).
     ELDDailyModifier Daily = ELDDailyModifier::None;
+    // 终局狂潮: the final's second hotspot (FLDDailyView::SecondaryActive), ruling beside Daily.
+    ELDDailyModifier DailySecondary = ELDDailyModifier::None;
+    bool HasDaily(ELDDailyModifier Modifier) const { return LDPacing::DailyHas(Daily, DailySecondary, Modifier); }
+    // The last vote's result (in a rest: the coming segment's hotspot), for Phase 2B's hotspot card weights.
+    ELDDailyModifier DailyVoted = ELDDailyModifier::None;
     FGuid Bounty;
     FGuid PotatoHolder;
     // 连体婴: every rope holding now (FLDDailyView::Tethers).
@@ -195,8 +220,11 @@ struct FLDOpponentPublicMatch
     FGuid Leader;
     uint8 LeaderLevel = 0;
     FVector LeaderCircleCentreCm = FVector::ZeroVector;
-    // P6 spec §10.3: the public mid-field objective (Serial 0: none yet this segment).
-    FLDObjectiveView Objective;
+    // Phase 2D: the leader's public bounty pool (its killer takes it, clamped to REWARD.BountyPoints..BountyMaxPoints).
+    uint8 LeaderBountyPool = 0;
+    // P6 spec §10.3 / Phase 2B: the public mid-field objective rows of the segment (F1's two flags, the arena, the F3
+    // escort), as every participant reads them.
+    TArray<FLDObjectiveView> Objectives;
     // Turf Rush (App Spec §2.2), final field only, exactly as every participant's HUD reads it: the turf circle, its state
     // and every contender's spray on it, the full spray time, the delivery gate and the wave's emblem (a carrier's at his
     // last public marker, which never makes his body visible or targetable). TurfRadiusCm is 0 outside the final.
@@ -210,6 +238,14 @@ struct FLDOpponentPublicMatch
     // The public room roster's contender ids (FLDLobbyView members), as every participant's HUD reads them; the adapter reads
     // it in a rest, where visible contender units outside it are shared training dummies (LDHUD::ObservedContenderName).
     TArray<FGuid> Roster;
+    // Phase 2F 终局 (APP_SPEC §2.2), public static geometry and rules every participant can know: the turf -> gate main and
+    // side routes (ALDGameMode::GetFinalRoutes, one row per gate; Side empty when the streets give none), the 加速带 pads
+    // (FLDShowdownView::BoostPadsCm) and their step radius, the delivery read time and the final's end.
+    TArray<FLDOpponentRoute> FinalRoutes;
+    TArray<FVector> BoostPadsCm;
+    double BoostRadiusCm = 0;
+    int64 DeliverMs = 0;
+    int64 ShowdownEndsAtMs = 0;
 };
 
 enum class ELDOpponentUnitKind : uint8 { Contender, CampMember };
@@ -234,6 +270,9 @@ struct FLDOpponentUnit
     uint8 HeldElement = 0;
     // Spec §11.3: the visible second-hand dealer (its public look).
     bool bPeddler = false;
+    // Phase 2F (final and F3 only): how far behind this visible contender, on the own body's line through his foot, the
+    // static street (a wall, a rail) stops a push; unset when nothing stands within the probe. Static map geometry only.
+    TOptional<double> WallBehindCm;
 };
 
 
@@ -249,7 +288,7 @@ struct FLDOpponentGround
 // Locker (#305): a delivery locker that is out now (the public match view); never a static place.
 // RecoveryOrb: a visible recovery pack from a camp clear or map pickup.
 // 7 (the retired PK sign-up) is reserved.
-enum class ELDOpponentPOIKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, MiniFlag, Locker, RecoveryOrb = 8 };
+enum class ELDOpponentPOIKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, MiniFlag, Locker, RecoveryOrb = 8, PointOrb = 9 };
 
 // Static public place from the approved world and content; never a live occupancy fact.
 struct FLDOpponentPOI
@@ -263,6 +302,8 @@ struct FLDOpponentPOI
     // Camps only.
     FString MonsterId;
     ELDDemoCampTier Tier = ELDDemoCampTier::Low;
+    // Lockers only: Phase 2B's cold-zone locker (FLDLockerView::bCold).
+    bool bColdLocker = false;
 };
 
 enum class ELDOpponentOrderKind : uint8 { None, MoveGround, AttackUnit, Action };
@@ -373,12 +414,45 @@ struct FLDOpponentBuildIntent
     FLDOpponentRetryKey Key;
 };
 
+// Phase 2F 终局 AI telemetry (OPPONENT_AI.md「终局遥测」): a final or F3 decision the controller logs as LD_AI_* lines. Never a
+// hidden fact: every field comes from the decision frame.
+//   ChannelRush: a rival reads at the gate and the own walk in (EtaMs) beats his remaining read (RemainMs): rushing in.
+//   ChannelLate: it does not; the body gives the read up (back to the turf).
+//   ChannelBreak: an interrupt (Slot: a stun, or a push, pull or swap forecast to break the read) cast at the reading carrier.
+//   ReserveHeld: the 打断底牌 (Slot) was kept back from an ordinary cast while a rival carries the prize.
+//   Detour: the body turned onto Route (1 the side route); Cause 0 a carrier blocked by Count rivals on the main route,
+//   1 a body heading for the gate past Count bodies brawling on the main route's own stretch.
+//   Ambush: a creation (Slot) laid at PointCm, Cause 0 the routes' fork, 1 the main route's gate mouth, 2 the side's.
+//   RouteIntercept: walking to PointCm on the carrier's route, ahead of his estimated place.
+//   DeadEmblem: the prize cannot reach its gate before it expires or the final ends (EtaMs vs RemainMs): given up.
+//   StallGuard: the carrier walks straight for the gate before the 8 s stall overheat (EtaMs: ms without progress).
+enum class ELDOpponentFinalEvent : uint8
+{
+    ChannelRush, ChannelLate, ChannelBreak, ReserveHeld, Detour, Ambush, RouteIntercept, DeadEmblem, StallGuard
+};
+
+struct FLDOpponentFinalNote
+{
+    ELDOpponentFinalEvent Event = ELDOpponentFinalEvent::ChannelRush;
+    bool bEscort = false;
+    uint64 Serial = 0;
+    FGuid Carrier;
+    ELDOpponentSourceSlot Slot = ELDOpponentSourceSlot::Q;
+    int64 EtaMs = -1;
+    int64 RemainMs = -1;
+    uint8 Route = 0;
+    uint8 Cause = 0;
+    int32 Count = 0;
+    FVector PointCm = FVector::ZeroVector;
+};
+
 struct FLDOpponentDecision
 {
     ELDOpponentMode Mode = ELDOpponentMode::Stopped;
     ELDOpponentReason Reason = ELDOpponentReason::None;
     FLDOpponentBodyIntent Body;
     FLDOpponentBuildIntent Build;
+    TArray<FLDOpponentFinalNote> Notes;
 };
 
 // What a domain's final answer to one intent teaches the failure memory (OPPONENT_AI.md §3.3).
@@ -421,6 +495,17 @@ struct FLDOpponentVisit
 {
     FName POI;
     int64 VisitedAtMs = 0;
+};
+
+// Lead aim (LDOpponentPolicy::LeadPoint): one visible unit's last sighting (its handle and epoch of this visibility interval)
+// and the velocity two sightings of that interval show; a unit out of sight is forgotten.
+struct FLDOpponentSighting
+{
+    FGuid Handle;
+    uint32 Epoch = 0;
+    FVector FootCm = FVector::ZeroVector;
+    int64 AtMs = -1;
+    FVector VelocityCm = FVector::ZeroVector;
 };
 
 // Strategy-only memory: never a second body, cooldown or camp table.
@@ -470,6 +555,28 @@ struct FLDOpponentPolicyState
     // Modular skill crafting: the window in which a held delivery was last changed (a rest: 1 + RestIndex; a field segment
     // alive: 10 + FieldSegment); one change per window.
     uint8 DeliverySwapRest = 0;
+    // Lead aim: the visible units of the last decision frames (LDOpponentPolicy::LeadPoint).
+    TArray<FLDOpponentSighting> Sightings;
+    // Phase 2F final play, per prize (the final's emblem serial, or the F3 box's with bit 62 set): which telemetry notes were
+    // already given (one bit per ELDOpponentFinalEvent), the route the body walks (0 main, 1 side) as carrier and as anyone
+    // else, the chokes its creations already hold (one bit per Ambush cause).
+    uint64 PrizeKey = 0;
+    uint32 NotedMask = 0;
+    uint8 CarryRoute = 0;
+    uint8 ChaseRoute = 0;
+    uint8 AmbushMask = 0;
+    // The carrier's own stall watch, mirroring the public overheat rule on its own walk to the gate: the best walk so far and
+    // when it last improved by CHASE.OverheatProgressCm (or came within CHASE.OverheatGateDistanceCm); whether the guard is on.
+    double CarryBestCm = -1;
+    // The best walk left along the side route since the body entered its corridor (negative: off it): getting
+    // CHASE.OverheatProgressCm farther along it is progress as well (Review1-B 切北坡).
+    double CarrySideBestCm = -1;
+    int64 CarryProgressAtMs = 0;
+    bool bStallGuard = false;
+    // Combat footwork (OPPONENT_AI.md「走位」): the ground step this body walks between its actions (a kite, a strafe arc, or with
+    // bStepOut a walk out of a telegraph) is kept while its walk is live and until StepUntilMs.
+    int64 StepUntilMs = 0;
+    bool bStepOut = false;
 };
 
 enum class ELDCampCostStatus : uint8 { Ok, NotFeasible, EstimateUnavailable };
@@ -571,6 +678,9 @@ namespace LDOpponentPolicy
     // The measured output correction (bp, 5000..20000): observed HP the own targets lost while in reach over the analytic
     // output predicted for those same moments, both sides with a prior of 300 HP so a few samples move it little.
     LOCKDOWN_API int64 OutputCorrectionBp(const FLDOpponentPolicyState& State);
+    // The XP one attribute point is worth to an AI at Level: the level's step over the points it pays; at the top level the
+    // AI's own AI.MaxLevelPointXP (Phase 2D: independent of the growing overflow ladder steps).
+    LOCKDOWN_API double PointValueXP(const FLDDemoContentDefinitions& Content, uint8 Level);
     LOCKDOWN_API FLDOpponentUsage AbilityUsage(const FLDDemoAbilityDefinition& Ability);
     // The terms Active releases with as the own build makes them, compiled like Combat's ActiveOf: the row's target and windup
     // with the values grown for Self.Level, then LDCombatSourceRules::CompileCardActive over every installed card of
@@ -582,13 +692,15 @@ namespace LDOpponentPolicy
     LOCKDOWN_API bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active,
         const FLDDemoContentSnapshot& Catalog, FLDOpponentActiveTerms& Out, FString& Error);
     // What one more copy of build card Card adds to the best learned crafted skill it may go on: the hosts are those the
-    // player's install rule accepts (LDProgression::CheckInstall: a legal target, the host terms the card requires, no
-    // exclusive clash, castable after the install), a full workshop included. OutScore is AI.CardVocabScore x (the payload operations the card
+    // player's install rule accepts (LDProgression::CheckInstall: a legal target, the delivery that carries it and the host
+    // terms the card requires; copies stack and a cost past the bar folds into cooldown), a full workshop included. OutScore is AI.CardVocabScore x (the payload operations the card
     // brings that the host lacks, an area, bag, trap, shield or heal counting two, plus one when it strengthens one the host already has) less AI.CardVocabScore x its bound
     // cost's share (added momentum over MOMENTUM.Max, added cooldown and windup over the host's composed cooldown); plus
     // AI.CardVocabScore x its synergy with the host (a quarter per vocabulary key it shares with the host's row and cards, at
     // most two, and a half when it leans to the host's delivery, CardLean) less three quarters per build card already on
-    // the host past two, so a build spreads over its slots instead of piling on one. The highest score wins, Q/W/E order on
+    // the host past two, so a build spreads over its slots instead of piling on one; plus AI.RecipeScore + AI.RecipeCompleteScore
+    // when it completes a recipe with the cards installed on the host (half AI.RecipeScore when it leaves one a copy short). An
+    // element card is placed once per offered element (OutHost.Element). The highest score wins, Q/W/E then element order on
     // ties. IgnoreSerial (an installed copy) is taken off the own build first, so an
     // installed build card scores like a stored one. False for a card that is no build card or has no such host.
     LOCKDOWN_API bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
@@ -601,7 +713,9 @@ namespace LDOpponentPolicy
     // and +2 per one no learned skill can take (BuildCardGain finds no host), a stored card counting only when the slot on
     // Mode (its row and the cards that would move) provides the host terms it requires, +1 per build card on the slot's skill that Mode
     // carries and that leans to Mode (CardLean), +0.5 for the slot's default delivery and -0.25 per other slot already
-    // holding a crafted skill of Mode.
+    // holding a crafted skill of Mode. Playtest 0.17.0: on W or E, +2 when Mode is the build's stat focus delivery (the stat
+    // with strictly the most allocated points: strength Unit, physique or thick skin Self, brains GroundPoint, agility
+    // DirectionProjectile) and the other of W and E does not already hold it.
     // What build card Card would add (BuildCardGain, at least 0) on the best crafted slot after changing that slot to another
     // delivery that carries it (its cards that delivery cannot carry back in the library); -1 when no change would host it.
     LOCKDOWN_API double SwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card);
@@ -681,8 +795,11 @@ namespace LDOpponentPolicy
     // option when neither applies), a passive its PassiveGain; AI.BreakoutCardScore more when it belongs to Goal, plus a
     // jitter in [0, 1) drawn from the offer and the card; the highest score wins (WantsCardSkip decides a skip first). Build
     // cards and passives share the capacity, so the pick weighs them on one scale. False without an offer.
+    // Phase 2B 热点选牌加权: while Hotspot runs, an option its AI.HotspotCards row lists by id or shares a vocabulary key with
+    // scores the row's Score more (HotspotCardBonus).
     LOCKDOWN_API bool SelectCard(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, FString& OutCard,
-        FString& Error);
+        FString& Error, ELDDailyModifier Hotspot = ELDDailyModifier::None);
+    LOCKDOWN_API double HotspotCardBonus(const FLDDemoContentDefinitions& Content, ELDDailyModifier Hotspot, const FLDDemoCardDefinition& Card);
     // The installed cards (each counts against CardCapacity).
     LOCKDOWN_API int32 InstalledCards(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog);
     // The place the AI puts a card (LDProgression::DefaultCardTarget over the own build; a build card's BuildCardGain host);
@@ -774,10 +891,56 @@ namespace LDOpponentPolicy
     constexpr int64 EmpowerHoldMaxMs = 3000;
     // 技能不要钱: below this share of max HP no Q/W/E is cast (each costs health); the dash stays free.
     constexpr int64 FreeSkillStopHPBp = 3000;
+    // Lead aim: a directional skill flight is aimed at where its target will be when it lands. The fastest sighted velocity
+    // it extrapolates, the longest lead and the oldest sighting it pairs with the current one (FLDOpponentSighting).
+    constexpr double MaxLeadSpeedCmPerSec = 1000.;
+    constexpr int64 MaxLeadMs = 1500;
+    constexpr int64 MaxLeadSampleGapMs = 1000;
+    // The point a release from From meets a target at TargetFoot moving at VelocityCm: its foot plus the velocity times
+    // FixedMs (windup, a ground delay) and the flight from From at SpeedCmPerSec (0: none), refined twice, at most MaxLeadMs.
+    LOCKDOWN_API FVector LeadPoint(const FVector& From, const FVector& TargetFoot, const FVector& VelocityCm, int64 FixedMs,
+        double SpeedCmPerSec);
+    // Records the frame's visible units as sightings (LDOpponentPolicy::FLDOpponentSighting): a unit seen in the same
+    // visibility interval within MaxLeadSampleGapMs gets the velocity between its two feet (capped at MaxLeadSpeedCmPerSec);
+    // every unit out of sight is dropped. Decide calls it on every running field frame.
+    LOCKDOWN_API void ObserveMotion(const FLDOpponentDecisionFrame& Frame, FLDOpponentPolicyState& State);
+    // The velocity the sightings show for Unit (zero for a unit first seen, still or out of sight).
+    LOCKDOWN_API FVector SightedVelocity(const FLDOpponentPolicyState& State, const FLDOpponentUnit& Unit);
+    // Phase 2F 推人几何预判, the one forecast every push decision of the final uses: a push of PushCm from TargetFootCm along
+    // Direction keeps LDCombatSourceRules::PassivePushKeepBp(ResistSumBp, COMBAT.PassivePushKeepFloor) of its distance (an
+    // unset resistance, as a rival's hidden build always is to an AI, takes the floor: the shortest push the rules allow); a
+    // static wall WallCm behind the target stops it there and LDCombatSourceRules::WallImpactOutcome judges the rest of the
+    // push (a pin is no stun and breaks no read, D0; only an UpgradeStunMs push stuns). bLeavesCircle: the landing lies
+    // outside the circle (its edge counts inside).
+    struct FLDPushForecast
+    {
+        double TravelCm = 0;
+        FVector LandCm = FVector::ZeroVector;
+        bool bLeavesCircle = false;
+        bool bPinned = false;
+        int64 PinMs = 0;
+        int64 StunMs = 0;
+        // Whether it breaks a delivery read in the circle (D0: leaving it, or a true stun).
+        bool Breaks() const { return bLeavesCircle || StunMs > 0; }
+    };
+    LOCKDOWN_API FLDPushForecast ForecastPush(const FLDDemoGrammarParameters& Grammar, const FVector& TargetFootCm, const FVector& Direction,
+        double PushCm, TOptional<int64> ResistSumBp, TOptional<double> WallCm, int64 UpgradeStunMs, const FVector& CircleCentreCm,
+        double CircleRadiusCm);
+    // Phase 2F 预判复活点拦截 (ALDGameMode::ChooseSpawnForAI): the final respawn (index into RespawnsCm) an AI stands up at while
+    // a rival carries the emblem: the carrier's place along Route (his public marker's, plus SpeedCmPerSec times its age
+    // MarkerAgeMs) and LeadCm more is the earliest he can be cut off; the respawn whose own place along the route lies there or
+    // beyond and nearest it wins; none ahead, the one nearest the gate (the route's end). INDEX_NONE without a route or respawn.
+    LOCKDOWN_API int32 InterceptRespawn(TConstArrayView<FVector> RespawnsCm, TConstArrayView<FVector> RouteCm, const FVector& MarkerCm,
+        int64 MarkerAgeMs, double SpeedCmPerSec, double LeadCm);
     // 烫手山芋: a body without the bomb keeps away from its holder seen within this distance.
     constexpr double PotatoKeepAwayCm = 900.;
     // A dodge clears the outline by this much, and passes no visible body's foot closer than this (two capsules).
     constexpr double DodgeClearanceCm = 90.;
+    // Combat footwork (OPPONENT_AI.md「走位」): between actions a ranged build backs off from a rival within its basic reach this
+    // many degrees off the straight retreat (diagonally), and any other body circles its rival by an arc of at most
+    // FootworkArcMaxDeg degrees.
+    constexpr double FootworkKiteTurnDeg = 45.;
+    constexpr double FootworkArcMaxDeg = 45.;
     // True when FootCm stands in Warning's public outline (a disc, a line of half-width RadiusCm, or a cone of LengthCm);
     // OutAway is the unit way out (sideways from a line or cone, outward from a disc).
     LOCKDOWN_API bool WarningCovers(const FLDOpponentWarning& Warning, const FVector& FootCm, FVector* OutAway = nullptr);
@@ -808,7 +971,8 @@ namespace LDOpponentPolicy
     LOCKDOWN_API FLDOpponentBodyIntent WalkTo(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,
         FLDOpponentPolicyState& State, FName POI);
     // The production warning dodge (Decide's first body step) without its AI.DodgeChance roll: every frame warning due
-    // within its window on the own foot is dashed out of with the ready D. Unset when none applies.
+    // within its window on the own foot is dashed out of with the ready D; with D cooling down, a warning the body can walk
+    // out of before it lands is walked out of. Unset when none applies.
     LOCKDOWN_API TOptional<FLDOpponentBodyIntent> DodgeWarning(const FLDOpponentDecisionFrame& Frame,
         const FLDDemoContentSnapshot& Catalog, FLDOpponentPolicyState& State);
 #endif

@@ -58,8 +58,16 @@ bool ALDCombatDirector::ArmBranchRelease(const FLDBodyCombatState& Body, const F
     TArray<FLDPassiveEffectRef> Refunds;
     if (Source.Kind==ELDCombatSourceKind::Learned && !CastLedger->bAutoRecast
         && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HitRefund,Source,Refunds,Error)) { return false; }
-    for (const FLDPassiveEffectRef& Ref : Refunds) { CastLedger->HitRefundBp+=Ref.Effect.RatioBp; }
+    for (const FLDPassiveEffectRef& Ref : Refunds)
+    {
+        CastLedger->HitRefundBp+=Ref.Effect.RatioBp;
+        // Phase 2E 点名换人: the fresh-target share and the mark add like the base share; the window is the longest.
+        CastLedger->FreshRefundBp+=Ref.Effect.SecondaryRatioBp;
+        CastLedger->RefreshMarkMs=FMath::Max(CastLedger->RefreshMarkMs,Ref.Effect.DurationMs);
+        CastLedger->FreshWindowMs=FMath::Max(CastLedger->FreshWindowMs,Ref.Effect.IntervalMs);
+    }
     CastLedger->HitRefundBp=FMath::Min<int64>(CastLedger->HitRefundBp,9500);
+    CastLedger->FreshRefundBp=FMath::Min<int64>(CastLedger->FreshRefundBp,9500);
     for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
     {
         if (LDCombatBranchDetail::IsRider(Effect.GetOp())) { CastLedger->Riders.Add(Effect); }
@@ -68,23 +76,62 @@ bool ALDCombatDirector::ArmBranchRelease(const FLDBodyCombatState& Body, const F
     return true;
 }
 
-void ALDCombatDirector::RefundReleaseCooldown(const FLDCombatHit& Hit, FLDBodyCombatState& Source, int64 NowMs)
+void ALDCombatDirector::RefundReleaseCooldown(const FLDCombatHit& Hit, FLDBodyCombatState& Source, FLDBodyCombatState* Target, int64 NowMs)
 {
     using namespace LDCombatBranchDetail;
     FLDCombatCastLedger* Ledger=Hit.CastLedger.Get();
-    // Once per release, so a refund never refunds again.
-    if (!Ledger || Ledger->HitRefundBp<=0 || Ledger->bHitRefunded || Hit.Source.Kind!=ELDCombatSourceKind::Learned || Source.bPendingDeath) { return; }
-    Ledger->bHitRefunded=true;
+    if (!Ledger || Ledger->HitRefundBp<=0 || Hit.Source.Kind!=ELDCombatSourceKind::Learned || Source.bPendingDeath) { return; }
+    // Phase 2E 点名换人: another contender struck, whether the holder's mark already stands under it, and the mark this hit
+    // draws (every contender hit of the release redraws it for the card's mark).
+    const FGuid Holder=Source.Victim.EntityId;
+    const bool bContender=Target && Target!=&Source && Target->Victim.Kind==ELDVictimKind::Contender && !Target->bPendingDeath;
+    bool bMarked=false;
+    if (bContender)
+    {
+        Target->RefreshMarks.RemoveAll([NowMs](const TPair<FGuid,int64>& Row) { return Row.Value<=NowMs; });
+        TPair<FGuid,int64>* Mark=Target->RefreshMarks.FindByPredicate([&Holder](const TPair<FGuid,int64>& Row) { return Row.Key==Holder; });
+        bMarked=Mark!=nullptr;
+        if (Ledger->RefreshMarkMs>0)
+        {
+            if (!Mark) { Mark=&Target->RefreshMarks.Emplace_GetRef(Holder,0); }
+            Mark->Value=FMath::Max(Mark->Value,NowMs+Ledger->RefreshMarkMs);
+            ++Target->StateRevision;
+            MarkViewChanged(Target->Victim.EntityId);
+            if (!bMarked) { ShowCardFx(*Target,ELDObservedBodyHitFx::CardRefreshMark); }
+        }
+    }
+    const bool bFresh=bContender && !bMarked && Ledger->FreshRefundBp>0;
+    // Once per release, so a refund never refunds again; a later hit of the release on an unmarked contender may still top a
+    // base return up to the fresh share.
+    if (Ledger->bHitRefunded && (Ledger->bFreshRefunded || !bFresh)) { return; }
     FLDCombatEntityRecord* Record=FindRecord(Source.Victim.EntityId);
     FLDCombatTrack* Track=Record ? Record->Tracks.FindByPredicate([&Hit](const FLDCombatTrack& Row)
     { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Hit.Source.DefinitionId; }) : nullptr;
+    const bool bWindowOpen=Track && Track->FreshRefundReadyAtMs<=NowMs;
+    const int64 TotalBp=LDCombatSourceRules::RefreshShareBp(bFresh,bWindowOpen,Ledger->HitRefundBp,Ledger->FreshRefundBp);
+    int64 ShareBp=TotalBp;
+    if (Ledger->bHitRefunded)
+    {
+        // What is left after the first return a share of: (fresh - base) / (1 - base) of it brings the total to the fresh share.
+        if (TotalBp<=Ledger->RefundedBp || Ledger->RefundedBp>=10000) { return; }
+        ShareBp=(TotalBp-Ledger->RefundedBp)*10000/(10000-Ledger->RefundedBp);
+    }
+    Ledger->bHitRefunded=true;
+    Ledger->RefundedBp=TotalBp;
     // 分期's shortfall surcharge is a paid cost, not cooldown: only the cooldown before it is refundable.
     const int64 Refundable=Track ? Track->ReadyAtMs-NowMs-FMath::Max<int64>(Track->LastInstallmentMs,0) : 0;
+    if (bFresh && bWindowOpen && TotalBp==Ledger->FreshRefundBp)
+    {
+        Ledger->bFreshRefunded=true;
+        Track->FreshRefundReadyAtMs=NowMs+Ledger->FreshWindowMs;
+    }
     if (!Track || Refundable<=0) { return; }
-    Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Share(Refundable,Ledger->HitRefundBp));
+    // 2A-2's shortest reuse still holds: no return brings the slot back before its floor (CutReadyAt).
+    Track->CutReadyAt(NowMs,Share(Refundable,ShareBp));
     MarkViewChanged(Source.Victim.EntityId);
-    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_HIT_REFUND t=%lld src=%s via=%s creation=%d ready=%lld"),NowMs,*LDLog::Id(Source.Victim.EntityId),
-        *LDLog::Source(Hit.Source),Hit.bCreationContact ? 1 : 0,Track->ReadyAtMs);
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_HIT_REFUND t=%lld src=%s via=%s creation=%d fresh=%d share_bp=%lld ready=%lld"),NowMs,
+        *LDLog::Id(Source.Victim.EntityId),*LDLog::Source(Hit.Source),Hit.bCreationContact ? 1 : 0,int32(Ledger->bFreshRefunded),
+        TotalBp,Track->ReadyAtMs);
 }
 
 bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombatState& Source, FLDBodyCombatState& Target,
@@ -96,7 +143,7 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
     // Once-per-target riders reach each body on its first native hit of the release.
     const bool bFirstOnTarget=!Ledger.RiderStruck.Contains(TargetRef);
     if (bFirstOnTarget) { Ledger.RiderStruck.Add(TargetRef); }
-    RefundReleaseCooldown(Hit,Source,NowMs);
+    RefundReleaseCooldown(Hit,Source,&Target,NowMs);
     for (const FLDDemoEffectDefinition& Effect : Ledger.Riders)
     {
         switch (Effect.GetOp())
@@ -157,14 +204,14 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
             if (NowMs<Target.Displacement.SteadyUntilMs || DisplacementKeepBp(Target,NowMs)<=0)
             {
                 // ST-01: the refused swap floats "抵抗" over its victim.
-                CueBody(Target,LDObservation::EventResisted,NowMs);
+                CueBody(Target,LDObservation::EventResisted,NowMs,Source.Victim.EntityId);
                 if (FLDCombatEntityRecord* Record=Hit.Source.Kind==ELDCombatSourceKind::Learned ? FindRecord(Source.Victim.EntityId) : nullptr)
                 {
                     FLDCombatTrack* Track=Record->Tracks.FindByPredicate([&Hit](const FLDCombatTrack& Row)
                     { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Hit.Source.DefinitionId; });
                     if (Track && Track->ReadyAtMs>NowMs)
                     {
-                        Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Share(Track->ReadyAtMs-NowMs,5000));
+                        Track->CutReadyAt(NowMs,Share(Track->ReadyAtMs-NowMs,5000));
                         MarkViewChanged(Source.Victim.EntityId);
                     }
                 }
@@ -272,6 +319,13 @@ bool ALDCombatDirector::AdvanceBranches(int64 NowMs, FString& Error)
                 Row.BreakBurst.Reset();
                 if (!EmpowerShieldBurst(Body,Burst,Exit,Serial,Error)) { return false; }
             }
+            // 护身 (Phase 2E): a shield that ran out unbroken returns a share of its host's cooldown.
+            if (Row.Rebound.IsSet() && ExpiresAtMs<=NowMs)
+            {
+                const FLDDemoEffectDefinition Rebound=Row.Rebound.GetValue();
+                Row.Rebound.Reset();
+                GuardReboundRefund(Body,Rebound,Row.ReboundHost,Row.ReboundCard,NowMs);
+            }
         }
     }
     return true;
@@ -287,7 +341,7 @@ int64 ALDCombatDirector::NextBranchDueMs(int64 NowMs) const
         if (Branch.DashEndBurst.IsSet()) { Consider(Branch.DashEndAtMs); }
         for (const FLDCombatBranchState::FShieldBranch& Row : Branch.ShieldBranches)
         {
-            if (!Row.Stored && (!Row.bBurstOnLapse || !Row.BreakBurst.IsSet())) { continue; }
+            if (!Row.Stored && (!Row.bBurstOnLapse || !Row.BreakBurst.IsSet()) && !Row.Rebound.IsSet()) { continue; }
             const FLDBodyCombatState& Body=Pair.Value;
             if (Row.PoolSerial==Body.ShieldPoolSerial && Body.Shield.IsSet()) { Consider(Body.Shield->ExpiresAtMs); }
         }
@@ -316,6 +370,19 @@ bool ALDCombatDirector::OnBranchHitTaken(const FLDCombatHit& Hit, FLDBodyCombatS
         if (!Row.BreakBurst.IsSet() || !Bound(Row)) { continue; }
         Bursts.Add({Row.BreakBurst.GetValue(),Row.Exit,Row.EmpowerSerial});
         Row.BreakBurst.Reset();
+    }
+    // 护身 (Phase 2E): another contender breaking the shield sets its rebound off (any other breaker only ends it).
+    struct FRebound { FLDDemoEffectDefinition Terms; FLDCombatSourceRef Host; FName Card; };
+    TArray<FRebound> Rebounds;
+    for (FLDCombatBranchState::FShieldBranch& Row : Branch.ShieldBranches)
+    {
+        if (!Row.Rebound.IsSet() || !Bound(Row)) { continue; }
+        if (Hit.SourceBody.Victim.Kind==ELDVictimKind::Contender) { Rebounds.Add({Row.Rebound.GetValue(),Row.ReboundHost,Row.ReboundCard}); }
+        Row.Rebound.Reset();
+    }
+    for (const FRebound& Rebound : Rebounds)
+    {
+        if (!GuardReboundBurst(Target,Rebound.Terms,Rebound.Host,Rebound.Card,NowMs,Error)) { return false; }
     }
     // shield_store: a broken shield releases its configured share.
     struct FStoredBurst { TSharedPtr<FLDCombatCastLedger> Ledger; int64 StoredP2=0; FLDCombatSourceRef Exit; };

@@ -10,6 +10,7 @@
 #include "Framework/LDPlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Probes/LDProbeReport.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonSerializer.h"
@@ -43,9 +44,8 @@ public:
 
     bool Check(bool bPassed,const FString& Name,const FString& Detail=FString())
     {
-        auto Row=MakeShared<FJsonObject>();Row->SetStringField(TEXT("name"),Name);Row->SetBoolField(TEXT("passed"),bPassed);
+        const TSharedRef<FJsonObject> Row=LDProbeReport::AddCheck(Checks,Name,bPassed);
         if(!Detail.IsEmpty()){Row->SetStringField(TEXT("detail"),Detail);}
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
         if(!bPassed&&Error.IsEmpty()){Error=Name+TEXT(": ")+Detail;}
         return bPassed;
     }
@@ -55,8 +55,7 @@ public:
         Report->SetBoolField(TEXT("passed"),Error.IsEmpty());Report->SetStringField(TEXT("error"),Error);
         Report->SetNumberField(TEXT("stage"),Stage);Report->SetArrayField(TEXT("checks"),Checks);Report->SetArrayField(TEXT("screenshots"),Shots);
         Report->SetObjectField(TEXT("facts"),Facts);
-        FString Text;FJsonSerializer::Serialize(Report,TJsonWriterFactory<>::Create(&Text));
-        FFileHelper::SaveStringToFile(Text,*FPaths::Combine(Output,TEXT("BuildRing.json")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+        LDProbeReport::Publish(Report,FPaths::Combine(Output,TEXT("BuildRing.json")));
         FPlatformMisc::RequestExit(false);
         return false;
     }
@@ -254,11 +253,12 @@ public:
             Stage=7;Step=0;At=Now;return true;
         case 7:
         {
-            // A real death: DEV fire and miasma at the feet (peace off) until the body falls; the page opens by itself.
+            // Spawn choice comes first; the build key must leave it operable.
             if(PC->OwnerState.LifePhase==ELDLifePhase::Dead)
             {
                 if(Now-At<1.5){return true;}
-                Check(Tray(*PC)&&Tray(*PC)->IsTrayOpen(),TEXT("The death wait opens the build page"));
+                if(Tray(*PC)&&!Tray(*PC)->IsTrayOpen()&&PC->HUDUI){PC->HUDUI->ToggleWorkshop();}
+                Check(Tray(*PC)&&Tray(*PC)->IsTrayOpen(),TEXT("The death wait accepts the build key"));
                 Stage=8;Step=0;Shot=0;Due=Now+.3;
                 Plan.Reset();
                 FShot& Death=Plan.AddDefaulted_GetRef();Death.Name=TEXT("Page_Death_1920x1080.png");
@@ -303,6 +303,7 @@ public:
         case 10:
             if(RunPlan(*PC,Now)){return true;}
             // The room has one human: its menu pauses the match, closing it resumes (APP_SPEC §8).
+            if(ULDWorkshop* Page=Ring(*PC)){Page->PinDrag(INDEX_NONE,INDEX_NONE,INDEX_NONE);}
             Open(*PC,false);
             Stage=11;Step=0;Shot=0;Due=Now+.5;
             Plan.Reset();
@@ -323,16 +324,24 @@ public:
         case 12:
             // The R1 hotspot vote closes first, so its band never covers the hover shots.
             if(Now-At<9.){return true;}
-            // Three library cards for the hover shots (a build card, a growing body card, an element card), one DEV request
-            // at a time.
+            // Library cards for the hover shots (a build card, a growing body card, an element card) and two that complete a
+            // recipe with the sample build (血契 on W, 钩索 on E), one DEV request at a time.
             {
-                static const TCHAR* const HoverCards[]={TEXT("build_heavy"),TEXT("card_kill_streak"),TEXT("build_blaze")};
+                static const TCHAR* const HoverCards[]={TEXT("build_heavy"),TEXT("card_kill_streak"),TEXT("build_blaze"),TEXT("build_leech"),TEXT("build_snare")};
                 if(Step<UE_ARRAY_COUNT(HoverCards))
                 {
                     if(Now-At>=9.+Step*.8&&Dev(*PC,ELDDevTestOp::GrantCard,1,FName(HoverCards[Step]))){++Step;}
                     return true;
                 }
-                if(Now-At<9.+Step*.8+.8){return true;}
+                // 护身 beside the sample's 重击 on Q completes 重甲 for the recipe captures.
+                if(Step==UE_ARRAY_COUNT(HoverCards))
+                {
+                    if(Now-At<9.+Step*.8){return true;}
+                    ELDGrowthReason Refused=ELDGrowthReason::None;
+                    if(PC->SubmitDevTest(ELDDevTestOp::InstallCard,0,Refused,TEXT("build_guard"),0,0)!=0){++Step;}
+                    return true;
+                }
+                if(Now-At<9.+Step*.8+1.2){return true;}
             }
             Open(*PC,true);
             Stage=13;Step=0;Shot=0;Due=Now+1.;
@@ -355,6 +364,56 @@ public:
                         Page.PinHover(At==INDEX_NONE?EHit::None:EHit::Hand,INDEX_NONE,At);
                     };
                 }
+                // The first row that completes a recipe: its moment held at three ages, at rest, and what its hovers say.
+                const auto FormedHost=[](const ULDWorkshop& Page)
+                {return Page.View().Hosts.IndexOfByPredicate([](const LDBuildRing::FHost& Each){return Each.Column!=LDHUD::EStorageColumn::Body&&!Each.Recipes.IsEmpty();});};
+                for(const int32 Ms:{220,480,800,0})
+                {
+                    FShot& Moment=Plan.AddDefaulted_GetRef();
+                    Moment.Name=Ms>0?FString::Printf(TEXT("Recipe_Moment_%d_1920x1080.png"),Ms):FString(TEXT("Recipe_Rest_1920x1080.png"));
+                    Moment.Setup=[this,FormedHost,Ms](ALDPlayerController&,ULDWorkshop& Page)
+                    {
+                        Page.PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+                        // The body's breakdown closes first, so the skills show their cards.
+                        if(Ms==220){Page.ProbeClick(EHit::Row,0,INDEX_NONE);}
+                        const int32 Host=FormedHost(Page);
+                        if(Check(Host!=INDEX_NONE,TEXT("The sample build completes a recipe"))){Page.PinRecipe(Host,Ms>0?Ms/1000.:-1.);}
+                    };
+                }
+                FShot& RowHover=Plan.AddDefaulted_GetRef();RowHover.Name=TEXT("Recipe_HoverSkill_1920x1080.png");
+                RowHover.Setup=[FormedHost](ALDPlayerController&,ULDWorkshop& Page){Page.PinHover(EHit::Row,FormedHost(Page),INDEX_NONE);};
+                FShot& CardHover=Plan.AddDefaulted_GetRef();CardHover.Name=TEXT("Recipe_HoverCard_1920x1080.png");
+                CardHover.Setup=[FormedHost](ALDPlayerController&,ULDWorkshop& Page)
+                {
+                    const int32 Host=FormedHost(Page);
+                    const bool bAny=Page.View().Hosts.IsValidIndex(Host)&&!Page.View().Hosts[Host].Recipes[0].Cards.IsEmpty();
+                    Page.PinHover(bAny?EHit::Installed:EHit::None,Host,bAny?Page.View().Hosts[Host].Recipes[0].Cards[0]:INDEX_NONE);
+                };
+                // The bag's card that completes a recipe: marked at rest, hovered, and dragged onto the skill it goes with.
+                const auto Joining=[](const ULDWorkshop& Page)
+                {return Page.View().Hand.IndexOfByPredicate([](const LDBuildRing::FCard& Each){return !Each.Joins.IsEmpty();});};
+                FShot& Marked=Plan.AddDefaulted_GetRef();Marked.Name=TEXT("Join_Bag_1920x1080.png");
+                Marked.Setup=[this,Joining](ALDPlayerController&,ULDWorkshop& Page)
+                {
+                    Page.ShowTab(ULDWorkshop::ETab::Library);Page.PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+                    Check(Joining(Page)!=INDEX_NONE,TEXT("A card in the bag completes a recipe with the sample build"));
+                };
+                FShot& Told=Plan.AddDefaulted_GetRef();Told.Name=TEXT("Join_Hover_1920x1080.png");
+                Told.Setup=[Joining](ALDPlayerController&,ULDWorkshop& Page){Page.PinHover(EHit::Hand,INDEX_NONE,Joining(Page));};
+                FShot& Dragged=Plan.AddDefaulted_GetRef();Dragged.Name=TEXT("Join_Drag_1920x1080.png");
+                Dragged.Setup=[Joining](ALDPlayerController&,ULDWorkshop& Page)
+                {
+                    Page.PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+                    const int32 At=Joining(Page);
+                    if(At!=INDEX_NONE){Page.PinDragHand(At,Page.View().Hand[At].Joins[0].Host);}
+                };
+                for(const float Text:{1.f,1.25f})
+                {
+                    FShot& Book=Plan.AddDefaulted_GetRef();Book.Name=FString::Printf(TEXT("Recipe_Book_1920x1080_%d.png"),FMath::RoundToInt(Text*100.f));Book.Text=Text;
+                    Book.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.PinDragHand(INDEX_NONE,INDEX_NONE);Page.ShowTab(ULDWorkshop::ETab::Recipes);Page.PinHover(EHit::Recipe,INDEX_NONE,1);};
+                }
+                FShot& Elements=Plan.AddDefaulted_GetRef();Elements.Name=TEXT("Recipe_Elements_1920x1080.png");
+                Elements.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.PinHover(EHit::Rules,INDEX_NONE,0);};
             }
             return true;
         case 13:
@@ -366,16 +425,35 @@ public:
     void BuildRestPlan()
     {
         Plan.Reset();
-        // The board: the first batch open, its middle option hovered (the row preview and the hover card).
-        for(const FIntVector& Case:{FIntVector(1920,1080,100),FIntVector(1280,720,100),FIntVector(1920,1080,125)})
+        // Prefer a real candidate with a receiving skill, without changing the offers.
+        const auto PreviewCandidate=[](ULDWorkshop& W,bool bDrag)
+        {
+            W.ShowTab(ULDWorkshop::ETab::Offers);
+            for(int32 Batch=0;Batch<W.View().Batches.Num();++Batch)
+            {
+                const auto& Options=W.View().Batches[Batch].Options;
+                const int32 Option=Options.IndexOfByPredicate([](const LDBuildRing::FOption& Card)
+                    {return Card.bSuggestedFits&&Card.TargetHost>0&&!Card.bToBag;});
+                if(Option==INDEX_NONE){continue;}
+                if(bDrag){W.PinDrag(Batch,Option,Options[Option].TargetHost==1?2:1);}
+                else{W.PinHover(EHit::Option,Batch,Option);}
+                return;
+            }
+            if(bDrag){W.PinDrag(0,0,2);}
+            else{W.PinHover(EHit::Option,0,1);}
+        };
+        for(const FIntVector& Case:{FIntVector(1920,1080,100),FIntVector(1280,720,100),FIntVector(1920,1080,125),FIntVector(1280,720,125)})
         {
             const FString Suffix=FString::Printf(TEXT("%dx%d_%d"),Case.X,Case.Y,Case.Z);
             FShot& Rest=Plan.AddDefaulted_GetRef();Rest.Name=TEXT("Page_Rest_Batches_")+Suffix+TEXT(".png");Rest.Width=Case.X;Rest.Height=Case.Y;Rest.Text=Case.Z/100.f;
-            Rest.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Offers);W.PinHover(EHit::Option,0,1);};
+            Rest.Setup=[PreviewCandidate](ALDPlayerController&,ULDWorkshop& W){PreviewCandidate(W,false);};
         }
+        // The same option with Alt held: the equations spelled out.
+        FShot& Spelled=Plan.AddDefaulted_GetRef();Spelled.Name=TEXT("Hover_option_alt_1920x1080.png");
+        Spelled.Setup=[PreviewCandidate](ALDPlayerController&,ULDWorkshop& W){PreviewCandidate(W,false);W.PinFormula(true);};
         // The card installed on Q hovered: it keeps its skill's real numbers.
         FShot& Installed=Plan.AddDefaulted_GetRef();Installed.Name=TEXT("Hover_installed_q0_1920x1080.png");
-        Installed.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Offers);W.PinHover(EHit::Installed,1,0);};
+        Installed.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.PinFormula(false);W.ShowTab(ULDWorkshop::ETab::Offers);W.PinHover(EHit::Installed,1,0);};
         // Two batches open to compare, the last one's first option hovered.
         FShot& Two=Plan.AddDefaulted_GetRef();Two.Name=TEXT("Page_Rest_TwoOpen_1920x1080_100.png");
         Two.Setup=[](ALDPlayerController&,ULDWorkshop& W)
@@ -384,9 +462,11 @@ public:
             const int32 Last=W.View().Batches.Num()-1;
             W.ExpandBatch(Last,true);W.PinHover(EHit::Option,Last,0);
         };
-        // An option dragged onto the W row.
+        // The same option dragged to the other open row, then cancelled.
         FShot& Drag=Plan.AddDefaulted_GetRef();Drag.Name=TEXT("Page_Rest_Drag_1920x1080_100.png");
-        Drag.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ExpandBatch(W.View().Batches.Num()-1,false);W.PinDrag(0,0,2);};
+        Drag.Setup=[PreviewCandidate](ALDPlayerController&,ULDWorkshop& W){W.ExpandBatch(W.View().Batches.Num()-1,false);PreviewCandidate(W,true);};
+        FShot& Cancel=Plan.AddDefaulted_GetRef();Cancel.Name=TEXT("Page_Rest_Cancel_1920x1080_100.png");
+        Cancel.Setup=[this](ALDPlayerController&,ULDWorkshop& W){Check(W.CancelInteraction(),TEXT("Escape cancels an active drag"));};
         // The W skill's detail (a click on its block) with its delivery tree open and one delivery hovered.
         FShot& Detail=Plan.AddDefaulted_GetRef();Detail.Name=TEXT("Page_Rest_Detail_1920x1080_100.png");
         Detail.Setup=[](ALDPlayerController&,ULDWorkshop& W)
@@ -394,9 +474,14 @@ public:
             W.PinDrag(INDEX_NONE,INDEX_NONE,INDEX_NONE);
             W.ProbeClick(EHit::Row,2,INDEX_NONE);W.ProbeClick(EHit::Deliveries,2,INDEX_NONE);W.PinHover(EHit::Choice,2,1);
         };
+        FShot& Pair=Plan.AddDefaulted_GetRef();Pair.Name=TEXT("Page_Rest_Pair_1280x720_125.png");Pair.Width=1280;Pair.Height=720;Pair.Text=1.25f;
+        Pair.Setup=[](ALDPlayerController&,ULDWorkshop& W)
+        {
+            W.CloseTree();W.ProbeClick(EHit::Rules,INDEX_NONE,1);W.ProbeClick(EHit::Pair,0,1);W.ProbeClick(EHit::Pair,1,3);
+        };
         // The shop tab with an item hovered.
         FShot& Shop=Plan.AddDefaulted_GetRef();Shop.Name=TEXT("Page_Rest_Shop_1920x1080_100.png");
-        Shop.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Shop);W.PinHover(EHit::Shop,INDEX_NONE,1);};
+        Shop.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.CloseTree();W.ShowTab(ULDWorkshop::ETab::Shop);W.PinHover(EHit::Shop,INDEX_NONE,1);};
         FShot& Shop720=Plan.AddDefaulted_GetRef();Shop720.Name=TEXT("Page_Rest_Shop_1280x720_100.png");Shop720.Width=1280;Shop720.Height=720;
         // The library tab by group with two cards marked for sale or trade.
         FShot& Library=Plan.AddDefaulted_GetRef();Library.Name=TEXT("Page_Rest_Library_1920x1080_100.png");
@@ -406,6 +491,48 @@ public:
             for(int32 Index=0;Index<W.View().Batches.Num();++Index){W.ExpandBatch(Index,false);}
             for(int32 Index=0;Index<2&&Index<W.View().Hand.Num();++Index){W.ProbeClick(EHit::Mark,INDEX_NONE,Index);}
         };
+        // The partner of an offered card goes on Q, then that offer: marked and hovered, and dragged onto Q. The offers are
+        // dealt at random; with no such pair in them the last two shots show a plain offer.
+        FShot& Partner=Plan.AddDefaulted_GetRef();Partner.Name=TEXT("Join_OfferBefore_1920x1080.png");
+        Partner.Setup=[](ALDPlayerController& Owner,ULDWorkshop& W)
+        {
+            W.ShowTab(ULDWorkshop::ETab::Offers);
+            if(!W.View().Hosts.IsValidIndex(1)){return;}
+            const FString Delivery=LDHUD::DeliveryName(W.View().Hosts[1].Mode);
+            for(const LDBuildRing::FBatch& Batch:W.View().Batches)
+            {
+                for(const LDBuildRing::FOption& Option:Batch.Options)
+                {
+                    for(const LDRecipeView::FEntry& Recipe:W.View().Recipes)
+                    {
+                        if(Recipe.Cards.Num()!=2||(!Recipe.Place.IsEmpty()&&Recipe.Place!=Delivery)){continue;}
+                        const int32 Own=Recipe.Cards[0].Card==Option.Id?0:Recipe.Cards[1].Card==Option.Id?1:INDEX_NONE;
+                        if(Own==INDEX_NONE||Recipe.Cards[1-Own].Element!=ELDDemoElement::None){continue;}
+                        ELDGrowthReason Refused=ELDGrowthReason::None;
+                        Owner.SubmitDevTest(ELDDevTestOp::InstallCard,0,Refused,Recipe.Cards[1-Own].Card,0,0);
+                        return;
+                    }
+                }
+            }
+        };
+        for(const bool bDrag:{false,true})
+        {
+            FShot& Offer=Plan.AddDefaulted_GetRef();Offer.Name=bDrag?TEXT("Join_OfferDrag_1920x1080.png"):TEXT("Join_Offer_1920x1080.png");
+            Offer.Setup=[bDrag](ALDPlayerController&,ULDWorkshop& W)
+            {
+                for(int32 Batch=0;Batch<W.View().Batches.Num();++Batch)
+                {
+                    const auto& Options=W.View().Batches[Batch].Options;
+                    const int32 At=Options.IndexOfByPredicate([](const LDBuildRing::FOption& Each){return !Each.Joins.IsEmpty();});
+                    if(At==INDEX_NONE){continue;}
+                    const int32 Host=Options[At].Joins[0].Host;
+                    W.ExpandBatch(Batch,true);
+                    if(bDrag){W.PinDrag(Batch,At,Host);}
+                    else{W.PinHover(EHit::Option,Batch,At);}
+                    return;
+                }
+            };
+        }
     }
 };
 

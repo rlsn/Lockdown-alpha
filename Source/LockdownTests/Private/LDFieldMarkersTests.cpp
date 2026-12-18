@@ -6,6 +6,7 @@
 #include "Misc/AutomationTest.h"
 #include "Region/LDMapGeometry.h"
 #include "LDTestApprovedFixture.h"
+#include "LDTestSchedule.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 namespace LDFieldMarkersTests
@@ -35,21 +36,7 @@ FLDFieldMarkerState MakeState(const FLDDemoContentParameters& P)
 
 FLDPublicMatchView ViewAt(const FLDFieldMarkerState& State, int64 NowMs, ELDMatchStage Stage = ELDMatchStage::FinalField)
 {
-    FLDPublicMatchView View;
-    View.Generation = 1;
-    View.PublicRevision = 1;
-    View.Phase = Stage == ELDMatchStage::Rest ? ELDMatchPhase::Rest : ELDMatchPhase::Development;
-    View.ServerNowMs = NowMs;
-    View.OpenAtMs = 10000000;
-    // A field running since T=0 at authority 0 makes T equal NowMs; a rest freezes T at NowMs.
-    View.Timeline.Generation = View.Generation;
-    View.Timeline.Stage = Stage;
-    View.Timeline.FieldEndT = -1;
-    if (Stage == ELDMatchStage::Rest)
-    {
-        View.Timeline.Step = ELDRestStep::Build;
-        View.Timeline.FieldBaseMs = NowMs;
-    }
+    FLDPublicMatchView View = LDTestSchedule::ViewAt(NowMs, 0, 10000000, Stage);
     State.View(View.Markers);
     return View;
 }
@@ -243,8 +230,11 @@ bool FLDFieldMarkersTest::RunTest(const FString& Parameters)
         && State.High.Phase == ELDFieldMarkerPhase::Expired && State.Elite.Phase == ELDFieldMarkerPhase::Expired);
 
     FLDFieldMarkerState Invalid = MakeState(P);
+    Invalid.Schedule.High[1].SetNum(1);
+    bGood &= TestFalse(TEXT("A High tier with a single camp cannot avoid repeating it"), Invalid.IsActive());
+    Invalid = MakeState(P);
     Invalid.Schedule.Elite[1].SetNum(1);
-    bGood &= TestFalse(TEXT("A tier with a single camp cannot avoid repeating it"), Invalid.IsActive());
+    bGood &= TestTrue(TEXT("Phase 2D: a lone active Elite camp is drawn as it is"), Invalid.IsActive());
     Invalid = MakeState(P);
     Invalid.Schedule.RevealOffsetMs = Invalid.Schedule.SegmentEndsMs[0];
     bGood &= TestFalse(TEXT("A reveal outside its segment is not valid"), Invalid.IsActive());
@@ -256,8 +246,8 @@ bool FLDFieldMarkersTest::RunTest(const FString& Parameters)
 
 // App Spec §5 tier opening: a marker draws among the camps standing as its tier in the segment, so F1 (no Elite camp open)
 // marks only a High camp, drawn among the High anchors alone (camp rebalance v2: an unopened Upper anchor stands as Low and an
-// unopened Elite or Ancient anchor as Mid); from F2 the Elite marker draws among the Elite anchors only and the open Upper
-// anchors are never marked.
+// unopened Elite or Ancient anchor as Mid); Review1-C 错峰解锁: F2 still marks only a High camp (its Elite anchors stand as Mid),
+// from F3 the Elite marker draws among the Elite anchors only, and the open Upper anchors are never marked.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDFieldMarkersTierOpeningTest, "Lockdown.Rules.DemoFieldMarkersTierOpening",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDFieldMarkersTierOpeningTest::RunTest(const FString& Parameters)
@@ -279,11 +269,10 @@ bool FLDFieldMarkersTierOpeningTest::RunTest(const FString& Parameters)
         Elite1.IsEmpty() && High1.Contains(HighAnchor) && !High1.Contains(UpperAnchor) && !High1.Contains(EliteAnchor) && !High1.Contains(AncientAnchor));
     bGood &= TestTrue(TEXT("From F2 an open Upper camp is never a marker candidate"),
         !High2.Contains(UpperAnchor) && !Elite2.Contains(UpperAnchor) && !High3.Contains(UpperAnchor) && !Elite3.Contains(UpperAnchor));
-    bGood &= TestTrue(TEXT("F2 draws Elite among the Elite anchors only; the Ancient anchors, standing as Mid, are no High candidate"),
-        Elite2.Num() == 4 && Elite2.Contains(EliteAnchor) && !High2.Contains(EliteAnchor) && !High2.Contains(AncientAnchor)
-        && High2.Contains(HighAnchor));
-    bGood &= TestTrue(TEXT("F3 marks only camps of their own tier: the Ancient anchors leave the High candidates"),
-        Elite3.Num() == 4 && Elite3.Includes(Elite2) && !High3.Contains(AncientAnchor) && !High3.Contains(EliteAnchor) && High3.Contains(HighAnchor));
+    bGood &= TestTrue(TEXT("F2 has no Elite candidate yet; the Elite and Ancient anchors, standing as Mid, are no High candidate"),
+        Elite2.IsEmpty() && !High2.Contains(EliteAnchor) && !High2.Contains(AncientAnchor) && High2.Contains(HighAnchor));
+    bGood &= TestTrue(TEXT("F3 draws Elite among the Elite anchors only and marks only camps of their own tier"),
+        Elite3.Num() == 4 && Elite3.Contains(EliteAnchor) && !High3.Contains(AncientAnchor) && !High3.Contains(EliteAnchor) && High3.Contains(HighAnchor));
 
     TArray<FLDFieldMarker> Revealed, Expired;
     const int64 Reveal = P.CampMarkRevealMs, Seg = LDPacing::FieldSegmentEndMs(P, 0);
@@ -296,16 +285,22 @@ bool FLDFieldMarkersTierOpeningTest::RunTest(const FString& Parameters)
         Rows.Num() == 1 && Rows[0].Kind == ELDFieldMarkerKind::High && LDCapture::ValidatePublicMatchView(ViewAt(State, Reveal + 1000), Error));
     bGood &= TestFalse(TEXT("No Elite marker can be taken in F1"), State.Claim(ELDFieldMarkerKind::Elite, FGuid(1, 0, 0, 0), Reveal + 1000));
     State.EndSegment(Expired);
-    bGood &= TestTrue(TEXT("At the F2 reveal both markers appear, the Elite one on an Elite anchor"),
-        State.Advance(Seg + Reveal, Revealed, Expired) && State.Segment == 2 && Revealed.Num() == 2
-        && State.Elite.Phase == ELDFieldMarkerPhase::Revealed && Elite2.Contains(CampOf(State, State.Elite))
+    bGood &= TestTrue(TEXT("At the F2 reveal only the High marker appears"),
+        State.Advance(Seg + Reveal, Revealed, Expired) && State.Segment == 2 && Revealed.Num() == 1
+        && Revealed[0].Kind == ELDFieldMarkerKind::High && State.Elite.Kind == ELDFieldMarkerKind::None
         && High2.Contains(CampOf(State, State.High)));
+    State.EndSegment(Expired);
+    const int64 Seg2 = LDPacing::FieldSegmentEndMs(P, 1);
+    bGood &= TestTrue(TEXT("At the F3 reveal both markers appear, the Elite one on an Elite anchor"),
+        State.Advance(Seg2 + Reveal, Revealed, Expired) && State.Segment == 3 && Revealed.Num() == 2
+        && State.Elite.Phase == ELDFieldMarkerPhase::Revealed && Elite3.Contains(CampOf(State, State.Elite))
+        && High3.Contains(CampOf(State, State.High)));
     // FL-06 B-3: a marked camp cleared with no contender to credit voids its marker at once; the other stays open.
     bGood &= TestTrue(TEXT("An uncredited clear voids the marker at once"), State.Void(ELDFieldMarkerKind::Elite)
         && State.Elite.Phase == ELDFieldMarkerPhase::Expired && State.High.Phase == ELDFieldMarkerPhase::Revealed);
     bGood &= TestTrue(TEXT("A voided marker can no longer be taken or found open"),
-        !State.Claim(ELDFieldMarkerKind::Elite, FGuid(1, 0, 0, 0), Seg + Reveal + 1000)
-        && !State.OpenMarkerFor(CampOf(State, State.Elite), Seg + Reveal + 1000) && !State.Void(ELDFieldMarkerKind::Elite));
+        !State.Claim(ELDFieldMarkerKind::Elite, FGuid(1, 0, 0, 0), Seg2 + Reveal + 1000)
+        && !State.OpenMarkerFor(CampOf(State, State.Elite), Seg2 + Reveal + 1000) && !State.Void(ELDFieldMarkerKind::Elite));
     State.View(Rows);
     bGood &= TestTrue(TEXT("The public view shows the voided marker as expired before the segment ends"),
         Rows.ContainsByPredicate([](const FLDFieldMarkerView& Row) { return Row.Kind == ELDFieldMarkerKind::Elite

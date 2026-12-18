@@ -43,12 +43,27 @@ namespace LDObservation
     // 39 adds a camp unit's LookVariant (head dye and build) after bPeddler.
     // 40 adds the directional skill flight look.
     // 41 distinguishes a flight already under way and one that outlives the authored pulse.
-    constexpr uint32 Schema = 41;
+    // 42 adds a directional skill flight's speed look (FlightTierShift).
+    // 43 adds the 战术专精 cast mark (LDCastLook::Tactical) to a cast's Threat byte.
+    // 44 adds the heavy-move marks (LDCastLook::Commit, CommitControl) to a cast's Threat byte and the wall pin body effects
+    // (ELDObservedBodyHitFx::WallPin*).
+    // 45 adds the 二阶形态 cast mark (LDCastLook::Evolved) to a cast's Threat byte.
+    // 46 adds the 回春 MendAura and 补一脚 ChaseRing cue flags (Phase 2E, also own).
+    // 47 adds a camp unit's bRestDummy (Phase 2B 弹簧假人) after bPeddler.
+    // 48 adds the Reconnecting cue flag (P4-B 脱战保护: a disconnected contender parked untargetable after its settlement window).
+    // 49 adds an area's recipe mark (FLDObservedProjectileView::bRecipe, S3: a completed recipe laid it).
+    constexpr uint32 Schema = 49;
     constexpr double SkillFlightHeightAboveFeetCm = 126.895144;
     constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
     constexpr double SkillFlightCoreLifetimeSeconds = .35;
     constexpr double SkillFlightEntryAgeSeconds = .05;
     enum EFlightVisual : uint8 { ExtendedSkillFlight = 1, OngoingSkillFlight = 2 };
+    // FlightVisual bits 2-3: the flight's look by its speed over its slot's blank (LDSkillCraft::EFlightTier: 0 standard,
+    // 1 heavy, 2 fast, 3 supersonic).
+    constexpr uint8 FlightTierShift = 2;
+    constexpr uint8 FlightTierMask = 3 << FlightTierShift;
+    constexpr uint8 FlightVisualMask = ExtendedSkillFlight | OngoingSkillFlight | FlightTierMask;
+    constexpr uint8 FlightTierOf(uint8 FlightVisual) { return uint8((FlightVisual & FlightTierMask) >> FlightTierShift); }
     constexpr uint8 RuneSightFlag = 1U << uint8(ELDFieldPickupKind::Stealth);
     constexpr uint8 RuneStealthBrokenFlag = 1U;
     constexpr uint8 RuneFlagsMask = (1U << (uint8(ELDFieldPickupKind::Damage) + 1)) - 1;
@@ -116,10 +131,19 @@ namespace LDObservation
     // until its release. ProtoAgencyGuard: a contender in its C-10 prototype guard (only with -LDProtoAgency on the server).
     // ControlImmune: the body is inside its hard-control budget immunity; PushSteady: it is steady against pushes after a
     // displacement chain (ST-01). Any body kind; also the observer's own OwnProtoFlags.
-    enum ECueFlags : uint8 { CommitWindup = 1, ProtoAgencyGuard = 2, ControlImmune = 4, PushSteady = 8 };
-    constexpr uint8 CueFlagsMask = CommitWindup | ProtoAgencyGuard | ControlImmune | PushSteady;
+    // Phase 2E card looks worn on the body (LDCombatSourceRules::CardAuraFlags): MendAura while 回春's rest is pending (a
+    // contender only), ChaseRing while 补一脚's chase mark is open (any body kind). Both also own.
+    // P4-B Reconnecting: a disconnected contender parked after its settlement window (untargetable, undamageable, out of
+    // every crowd and objective); the public overhead 重连中. A contender only, never own (the owner is the one offline).
+    enum ECueFlags : uint8 { CommitWindup = 1, ProtoAgencyGuard = 2, ControlImmune = 4, PushSteady = 8, MendAura = 16, ChaseRing = 32,
+        Reconnecting = 64 };
+    constexpr uint8 CardAuraMask = MendAura | ChaseRing;
+    constexpr uint8 CueFlagsMask = CommitWindup | ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask | Reconnecting;
     // The bits FLDWorldView::OwnProtoFlags may carry about the observer's own body.
-    constexpr uint8 OwnFlagsMask = ProtoAgencyGuard | ControlImmune | PushSteady;
+    constexpr uint8 OwnFlagsMask = ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask;
+    // P1-D 免控霸体: a body whose new hard controls do not take hold now (the C-10 prototype's 急眼了 guard or the ST-01 budget
+    // immunity), from its cue flags or the observer's own flags. Presentation reads it; no new wire bit.
+    constexpr bool HoldsControlImmunity(uint8 CueFlags) { return (CueFlags & (ProtoAgencyGuard | ControlImmune)) != 0; }
     // The public elements of one skill or cast in a byte: its main element (ELDDemoElement 1..5, 0 = none) in bits 0..2 and
     // every other element it carries at bit 2 + element. Never the cards that bring them (LDCastLook::ElementsOf).
     inline uint8 MainElementOf(uint8 Packed) { return Packed & 7; }
@@ -137,7 +161,13 @@ UENUM() enum class ELDObservedUnitKind : uint8 { Contender = 1, CampMember = 2 }
 // 3 (the retired Hit reaction cue) is a hole: a landed hit is only the RecentHit fields and never poses the body.
 UENUM() enum class ELDObservedActionCue : uint8 { None = 0, Attack = 1, Cast = 2 };
 UENUM() enum class ELDObservedHitLook : uint8 { None = 0, Magic = 1, Fire = 2, Water = 3, Electric = 4 };
-UENUM() enum class ELDObservedBodyHitFx : uint8 { FrostTick, SkillProjectileImpact, PlayerWallImpact };
+// WallPin*: a pushed body pinned on a wall (Phase 2C), by the wall's material (ELDWallSurface order).
+UENUM() enum class ELDObservedBodyHitFx : uint8 { FrostTick, SkillProjectileImpact, PlayerWallImpact, WallPinConcrete, WallPinRail, WallPinCreation,
+    // Phase 2E action cards (LDCardFx::LookOf): existing systems re-tinted, re-sized and re-pitched on the body that shows them.
+    CardParry, CardHeadOn, CardMend, CardMendBreak, CardGuardBurst, CardPunchHeal, CardCrowdQuake, CardJuggle, CardSweetSpot,
+    CardRapidFire, CardHpLead, CardRefreshMark, CardQuickWit,
+    // 补一脚's chase ring spent by the follow-up it waited for.
+    CardJuggleBreak };
 // Declared before the wire projectile record that carries it; Combat maps each projectile source to one look.
 UENUM() enum class ELDObservedProjectileLook : uint8
 {
@@ -236,6 +266,8 @@ struct FLDObservedUnitView
     // CampMember only (spec §11.2/§11.3): its camp spawn's affix (ELDCampAffix) and whether it is the second-hand dealer.
     UPROPERTY() uint8 CampAffix = 0;
     UPROPERTY() bool bPeddler = false;
+    // CampMember only (Phase 2B): a rest life's own graffiti sandbag (弹簧假人), which never acts.
+    UPROPERTY() bool bRestDummy = false;
     // CampMember only: a cosmetic variant (1..255) fixed for the member's life, picking its head dye and build so a
     // crowd of one creature reads apart from above. 0 = the base look (contenders, or a member without a variant).
     UPROPERTY() uint8 LookVariant = 0;
@@ -323,6 +355,8 @@ struct FLDObservedProjectileView
     // A crafted flight's elements (LDObservation::MainElementOf packing); 0 for every other look.
     UPROPERTY() uint8 Elements = 0;
     UPROPERTY() uint8 FlightVisual = 0; // Only presentation flags for an authorized directional flight.
+    // S3 (schema 49): a skill area a completed recipe laid (LDObservation::IsRecipeAreaLook); its rim runs gold for everyone.
+    UPROPERTY() bool bRecipe = false;
     // LDObservation::ECreationCue and 1 + its age; 0 = none within the window. CueFromCm: where a move or a bounce came from.
     UPROPERTY() uint8 Cue = 0;
     UPROPERTY() uint16 CueAgePlusOneMs = 0;
@@ -445,6 +479,7 @@ struct FLDObservedPublicFacts
     uint8 CreatureId = 0;
     uint8 CampAffix = 0;
     bool bPeddler = false;
+    bool bRestDummy = false;
     // CampMember only: the native ids of the camp cards its spawn carries and the element its element card holds (0 none).
     TArray<uint16> CampCards;
     uint8 CampCardElement = 0;
@@ -474,6 +509,8 @@ struct FLDObservedPublicFacts
     // The last LDObservation::EBodyEvent within RecentHitWindowMs, and when.
     uint8 EventCue = 0;
     int64 EventCueAtMs = 0;
+    // P1-D: the entity that caused it (invalid for none); never published, it only scopes the event to observers who see it.
+    FGuid EventSourceEntity;
     int64 LastCleanseAtMs = -1;
 };
 
@@ -508,6 +545,7 @@ struct FLDObservedProjectileFact
     uint32 WarningRemainingMs = 0;
     uint8 Elements = 0;
     uint8 FlightVisual = 0;
+    bool bRecipe = false;
     // LDObservation::ECreationCue within RecentHitWindowMs, 1 + its age and where it came from (0 = none).
     uint8 Cue = 0;
     uint16 CueAgePlusOneMs = 0;
@@ -543,6 +581,13 @@ struct FLDOwnerState
 
 namespace LDObservation
 {
+    // The looks a recipe mark may ride: a skill's standing area.
+    constexpr bool IsRecipeAreaLook(ELDObservedProjectileLook Look)
+    {
+        return Look == ELDObservedProjectileLook::AreaFire || Look == ELDObservedProjectileLook::AreaWater
+            || Look == ELDObservedProjectileLook::AreaMagic || Look == ELDObservedProjectileLook::AreaPlain;
+    }
+
     LOCKDOWN_API bool DecodeCoverageRuns(TConstArrayView<uint8> Runs, TArray<uint8>& Bits);
     // The bytes a coverage bitmap of CoverageBytes takes on the wire after its two-byte header: its runs, or the raw bitmap
     // when the runs would not be shorter. With Prior (same size) it measures the change Bits ^ Prior instead. Allocates nothing.

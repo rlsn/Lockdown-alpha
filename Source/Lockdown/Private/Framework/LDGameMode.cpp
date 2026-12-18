@@ -11,6 +11,7 @@
 #include "UI/LDHUDModel.h"
 #include "Probes/LDDemoEntryProbe.h"
 #include "Vision/LDVisionDirector.h"
+#include "World/LDPropLayout.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/NetDriver.h"
@@ -83,6 +84,8 @@ void ALDGameMode::RestartPlayer(AController* NewPlayer)
     if (!bEntryAccepted || !bDemoWorld || MatchPhase==ELDMatchPhase::Lobby) { return; }
     // PostLogin's engine restart precedes private proof; recovery rebinds the retained life instead of spawning.
     if (PendingReconnects.Contains(Cast<ALDPlayerController>(NewPlayer))) { return; }
+    // P4-B: a bench spectator stays bodiless until the next return to the room seats it.
+    if (IsBenchViewer(Cast<ALDPlayerController>(NewPlayer))) { return; }
     UE_LOG(LogLDMatch,Error,TEXT("LD_DEMO_SPAWN_REJECTED Body creation requires the committed Demo lifecycle."));
 }
 
@@ -100,6 +103,8 @@ void ALDGameMode::StartPlay()
             MatchPhase=ELDMatchPhase::Faulted;
             UE_LOG(LogLDMatch,Error,TEXT("LD_DEMO_WORLD_ENTRY_REJECTED %s"),*EntryFailure);
         }
+        // Phase 4R: L_Demo's street props, laid out once from the saved map (never in the practice field).
+        else if (!IsVFXTestMode()) { LDPropLayout::SpawnForWorld(*GetWorld()); }
         PublishLobby();
         PublishPublicMatch();
 #if WITH_DEV_AUTOMATION_TESTS
@@ -135,14 +140,19 @@ void ALDGameMode::PreLogin(const FString& Options,const FString& Address,const F
         for(const auto& Pair:Contenders)
         {bHasResume|=Pair.Value.bDisconnected&&!Pair.Value.bLeft&&Pair.Value.ReconnectTicket.IsValid();}
     }
-    if (MatchPhase!=ELDMatchPhase::Lobby&&!bHasResume)
-    { ErrorMessage=MakeJoinRefusal(JoinRefusal::MatchAlreadyStarted,TEXT("mid-match entry requires an existing disconnected participant.")); return; }
+    if (MatchPhase!=ELDMatchPhase::Lobby&&!bResume)
+    {
+        // P4-B 候补席: a started match takes a late friend onto the bench while the seated humans and the bench fit the room.
+        const TCHAR* Code=nullptr;
+        FString Why;
+        if (!CanAdmitBench(Code,Why)) { ErrorMessage=MakeJoinRefusal(Code,*Why); return; }
+    }
     if(bResume&&!bHasResume)
-    {ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomNotReady,TEXT("no disconnected participant remains in this match."));return;}
+    {ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomNotReady,TEXT("本局已没有可恢复的断线角色。"));return;}
     if (!bResume && IsVFXTestMode() && Contenders.Num() >= LDMatchLifecycle::VFXMaxPlayers)
-    { ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomFull,TEXT("all three test player slots are occupied.")); return; }
-    if (!bResume && !IsVFXTestMode() && Contenders.Num()+LobbyAISlots.Num()>=LDMatchLifecycle::MaxContenders)
-    { ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomFull,TEXT("all eight contender slots are occupied.")); return; }
+    { ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomFull,TEXT("测试场的三个真人位置已满。")); return; }
+    if (!bResume && !IsVFXTestMode() && MatchPhase==ELDMatchPhase::Lobby && Contenders.Num()+LobbyAISlots.Num()>=LDMatchLifecycle::MaxContenders)
+    { ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomFull,TEXT("房间的八个参赛位置已满。")); return; }
     if (UGameplayStatics::ParseOption(Options,TEXT("LDWire"))!=LexToString(WireProtocol))
     { ErrorMessage=MakeJoinRefusal(JoinRefusal::ProtocolMismatch,TEXT("use the same Demo network build as the Host.")); return; }
     FString Version;
@@ -225,6 +235,15 @@ void ALDGameMode::Logout(AController* Exiting)
 {
     if (bRoomTravelPending) { Super::Logout(Exiting); return; }
     auto* Controller=Cast<ALDPlayerController>(Exiting);
+    // P4-B: a bench spectator holds no seat; its place on the bench simply goes.
+    if(Controller&&Bench.Remove(Controller)>0)
+    {
+        UE_LOG(LogLDMatch,Display,TEXT("LD_DEMO_BENCH_LEFT generation=%u bench=%d"),MatchContext.Generation,Bench.Num());
+        Controller->bBenchSpectator=false;
+        PublishLobby();
+        Super::Logout(Exiting);
+        return;
+    }
     auto* Record=Contenders.Find(Controller);
     if(Controller&&CanParkDisconnectedMember(*Controller))
     {
@@ -251,6 +270,8 @@ void ALDGameMode::Logout(AController* Exiting)
         Left.Change=ELDLifeChange::Left;
         Left.OccurredAtMs=AuthorityNowMs;
         RemoveLifeBinding(Session);
+        // P4-B: a leaver has no pending park.
+        ParkAtMs.Remove(Session);
         // #198: a leaver is out of every pending rest placement.
         PendingPhasePlacement.Remove(Session);
         RestLives.Remove(Session);
@@ -361,6 +382,8 @@ void ALDGameMode::SyncOwner(ALDPlayerController* PC)
         // D3: the owner's own personal commission only.
         FieldCommissions.View(State->ContenderId,State->Pacing.Commission);
         State->Pacing.bLockerOpening=IsFieldRunning()&&!IsShowdown()&&Lockers.IsOpening(State->ContenderId);
+        // Phase 2B 弹簧假人: the own rest sandbag only.
+        if (const FLDRestDummyView* Dummy=RestDummyViewOf(State->ContenderId)) { State->Pacing.RestDummy=*Dummy; }
         if (const FLDObjectiveState::FOwnArena* Arena=OwnArenas.Find(State->ContenderId))
         {
             State->Pacing.bArenaInside=Arena->bInside;
@@ -379,6 +402,7 @@ void ALDGameMode::SyncOwner(ALDPlayerController* PC)
                 State->Pacing.SpawnCandidateCm.Add(Binding ? Binding->Position : FVector::ZeroVector);
             }
             State->Pacing.SpawnChosen=int8(Choice->Chosen);
+            State->Pacing.SpawnSealedMask=Choice->SealedMask;
             State->Pacing.SpawnChoiceEndsAtMs=Choice->DeadlineMs;
         }
         // Growth: the owner's level, XP and offer in the same publication.

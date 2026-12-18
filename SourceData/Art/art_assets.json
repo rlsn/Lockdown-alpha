@@ -163,6 +163,17 @@
       "license": "CC-BY-NC-4.0",
       "license_file": "SketchfabMonsters/LICENSE.txt",
       "license_sha256": "74ecae28c5889ccef145b7a5d3278c27786e4ff7a1f760ce119c6835b2ac9bc9"
+    },
+    {
+      "id": "sketchfab-p5a",
+      "name": "Sketchfab Phase 5A props (15 CC BY 4.0 models, processed for Lockdown)",
+      "author": "Isuk, Gunnar Correa, PepeGames, prakashph, Kirilllucas, polbrainstorm, jjj0605, Unka II, Rylae Shylna, aleksandarpaskas, robfitzy, Toonz Media Group, Ethan Buot, Saigon Sidewalk Assets, Kroko.blend (see SketchfabP5A/LICENSE.txt)",
+      "page_url": "https://sketchfab.com/",
+      "download_url": "",
+      "downloaded": "2026-12-17",
+      "license": "CC-BY-4.0",
+      "license_file": "SketchfabP5A/LICENSE.txt",
+      "license_sha256": "4ec30d7b21bfb4eaec8d5fc8573e4e824d0b71de30fbea97f6ec3dd9756991fc"
     }
   ],
   "files": [
@@ -578,6 +589,342 @@
       "pack_path": "tripo_convert_e5a46437-aea5-4d48-ac2f-14ab0faa81e9.fbm/SK_BasketballHero_UE5_roughness.JPEG",
       "sha256": "47b1b3985424117ad6df5871549209f709ccc7d59d8d917ede0cc136c0991b9a",
       "purpose": "Texture the hooper body materials sample (imported as a T_Hooper_ texture)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_emblem_spraycan.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "01_emblem_spraycan.glb (processed by p5a_props.py)",
+      "sha256": "7b574a9b76caafe77fdc4532871a98d70533230b92b94be7169d8493496b53d2",
+      "purpose": "Phase 5A emblem: gold spray can (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_emblem_spraycan.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "01_emblem_spraycan.glb (processed by p5a_props.py)",
+      "sha256": "be6bb5d7057b2500b246dd9d397a9f6d12ca10f339e8f3c89e93842c334407a7",
+      "purpose": "Phase 5A emblem: gold spray can (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_emblem_spraycan_CanGold.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "01_emblem_spraycan.glb (processed by p5a_props.py)",
+      "sha256": "6946787644d9ef944a35176d7fe68e9e5af4e545fd8aff8b530e5ec542221647",
+      "purpose": "Phase 5A emblem: gold spray can (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_gate_turnstile.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "02_gate_turnstile.glb (processed by p5a_props.py)",
+      "sha256": "5282acb01cac7f8be5a4a3d033982e2b46713596538f22470fba1a7799164c4b",
+      "purpose": "Phase 5A gate: subway turnstile (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_gate_turnstile.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "02_gate_turnstile.glb (processed by p5a_props.py)",
+      "sha256": "5f1ae357082f48dea377b6a7000d8f30f84157b5899adc347bac9d891396636d",
+      "purpose": "Phase 5A gate: subway turnstile (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_gate_turnstile_TurnstileHead.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "02_gate_turnstile.glb (processed by p5a_props.py)",
+      "sha256": "a48684e065ed2736f1a626dfcf379c7afe7cfb4fd0368ba135430c25fba86ba8",
+      "purpose": "Phase 5A gate: subway turnstile (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_gate_turnstile_TurnstileRail.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "02_gate_turnstile.glb (processed by p5a_props.py)",
+      "sha256": "1c9a2f658bbb4344f2196c3c2b6541fe5d2f5410b933b80e2202e2880f8a3e3d",
+      "purpose": "Phase 5A gate: subway turnstile (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_gate_turnstile_TurnstileRotor.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "02_gate_turnstile.glb (processed by p5a_props.py)",
+      "sha256": "8b30549c2ebc0901b36c95bc48222c314a58004956a5552ba1d3ee49e9569dc5",
+      "purpose": "Phase 5A gate: subway turnstile (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_airdrop_bag.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "03_airdrop_delivery_bag.glb (processed by p5a_props.py)",
+      "sha256": "3e563da0177ef15f7694349447ffe9e91382e4c314940f13c43f43ba9233e5c3",
+      "purpose": "Phase 5A airdrop: Fogport delivery bag (dressing airdrop_prop) (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_airdrop_bag.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "03_airdrop_delivery_bag.glb (processed by p5a_props.py)",
+      "sha256": "0255812fabbbcdf9254e1f56342bdc9140f8896dab791fa9348cbf37424c9fbc",
+      "purpose": "Phase 5A airdrop: Fogport delivery bag (dressing airdrop_prop) (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_airdrop_bag_BagShell.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "03_airdrop_delivery_bag.glb (processed by p5a_props.py)",
+      "sha256": "023a401135a97e3be237099125c191d97ceb30a78d2c8c6f2b1b12236c31a633",
+      "purpose": "Phase 5A airdrop: Fogport delivery bag (dressing airdrop_prop) (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_locker_smart.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "04a_locker_smart.glb (processed by p5a_props.py)",
+      "sha256": "54795b46f85c3b15ecb66a9ed47f79354ae5031bd6c52ed90f06c78426563a75",
+      "purpose": "Phase 5A smart parcel locker (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_locker_smart.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "04a_locker_smart.glb (processed by p5a_props.py)",
+      "sha256": "f29c87df73b16edb559a4e62024607f47bbb6ca41cb78fc6c8954c5b35403ba5",
+      "purpose": "Phase 5A smart parcel locker (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_locker_smart_LockerScan.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "04a_locker_smart.glb (processed by p5a_props.py)",
+      "sha256": "e9b3fbba62fee77bfdd543df24b87f1b0c98ff50d79b93ab4c0d9d4d85bdff9f",
+      "purpose": "Phase 5A smart parcel locker (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_cold_locker.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "04b_cold_locker_iron.glb (processed by p5a_props.py)",
+      "sha256": "144386a168361a387633433e8e71eec56b6307bd999fae1261b8403f4a4dbf2f",
+      "purpose": "Phase 5A cold locker: old iron safe (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_cold_locker.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "04b_cold_locker_iron.glb (processed by p5a_props.py)",
+      "sha256": "a75118655651682a4f9607f5a5b23e3e03e3b33695392679e04012596b5e12f3",
+      "purpose": "Phase 5A cold locker: old iron safe (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_cold_locker_SafeIron.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "04b_cold_locker_iron.glb (processed by p5a_props.py)",
+      "sha256": "32e4b0c0aa7837dc5de4020018611e0ac8f3f962c7a4237be704013a0e2d2629",
+      "purpose": "Phase 5A cold locker: old iron safe (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_escort_case.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "05a_escort_hardcase.glb (processed by p5a_props.py)",
+      "sha256": "7a5bee802f9409a64825a0d735f0221e2da1638994474bb5ab587f0b55894449",
+      "purpose": "Phase 5A escort: hazard-striped hard case (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_escort_case.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "05a_escort_hardcase.glb (processed by p5a_props.py)",
+      "sha256": "57fd8d0b3d4b505242d0c3499ccc0faf355d425986e36d3f43e321850e5b0c34",
+      "purpose": "Phase 5A escort: hazard-striped hard case (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_escort_case_CaseShell.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "05a_escort_hardcase.glb (processed by p5a_props.py)",
+      "sha256": "9fe130fc3201a881160a33cee3b86c239a89ffa4671f64300e93d3085597812c",
+      "purpose": "Phase 5A escort: hazard-striped hard case (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_escort_dock.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "05b_escort_pos_dock.glb (processed by p5a_props.py)",
+      "sha256": "646df4acbb35f07b11c99e98d2be959b5b9551bff601456fe60356d7906007d7",
+      "purpose": "Phase 5A escort dock: POS counter (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_escort_dock.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "05b_escort_pos_dock.glb (processed by p5a_props.py)",
+      "sha256": "76f850834350863b6b4bbbb84a891a4ec92e590544b9acf20b642dd3d9cb451a",
+      "purpose": "Phase 5A escort dock: POS counter (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_escort_dock_Terminal.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "05b_escort_pos_dock.glb (processed by p5a_props.py)",
+      "sha256": "2579fa89568f7ebc25b182fcf91173bc35cf3c62a1779661f6ddc851e0ab05be",
+      "purpose": "Phase 5A escort dock: POS counter (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_miniflag_banner.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "06_miniflag_banner.glb (processed by p5a_props.py)",
+      "sha256": "49ad1055518286cc6cb3038c7697a1143c68db492976a41dfd2dcbd1d85bd57e",
+      "purpose": "Phase 5A mini-flag banner (BannerCloth slot tinted per team) (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_miniflag_banner.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "06_miniflag_banner.glb (processed by p5a_props.py)",
+      "sha256": "bc05f346482265131ebf50d455b05128b18b407392c641675165a603a816149b",
+      "purpose": "Phase 5A mini-flag banner (BannerCloth slot tinted per team) (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_miniflag_banner_BannerCloth.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "06_miniflag_banner.glb (processed by p5a_props.py)",
+      "sha256": "b144112b1470e017193fa5a97d782c74297bc0bc612794abf57afa3d486014bb",
+      "purpose": "Phase 5A mini-flag banner (BannerCloth slot tinted per team) (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_miniflag_banner_Frame.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "06_miniflag_banner.glb (processed by p5a_props.py)",
+      "sha256": "b642a6bfafe15913ef4783175799d655befbfafbb9d0c9516b8e3da8bab66918",
+      "purpose": "Phase 5A mini-flag banner (BannerCloth slot tinted per team) (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_arena_fence.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "07_arena_fence_banner.glb (processed by p5a_props.py)",
+      "sha256": "5e6f9c92a8256bca53f5dbf377a26ceb6b1bbd002d69309c6ba62b4093a15545",
+      "purpose": "Phase 5A arena fence: one crowd-barrier segment (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_arena_fence.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "07_arena_fence_banner.glb (processed by p5a_props.py)",
+      "sha256": "23a7fef7149a29c7807ebb32e41a1a30ee701095a25992f951064d914f0c82ae",
+      "purpose": "Phase 5A arena fence: one crowd-barrier segment (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_arena_fence_BarrierYellow.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "07_arena_fence_banner.glb (processed by p5a_props.py)",
+      "sha256": "68564db793325846a16daf9bb394c772709763ade86ec877d34b478da441f229",
+      "purpose": "Phase 5A arena fence: one crowd-barrier segment (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_rest_dummy.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "08_rest_dummy_wingchun.glb (processed by p5a_props.py)",
+      "sha256": "36122d95b8f9862c758e58c49e06fb2ece6a2b91f46918e2993343238955a668",
+      "purpose": "Phase 5A rest-area wooden dummy (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_rest_dummy.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "08_rest_dummy_wingchun.glb (processed by p5a_props.py)",
+      "sha256": "6b55ee322cd6d70cdff0e14c582ef12085d71adf72a479917f9a5067c6495f9c",
+      "purpose": "Phase 5A rest-area wooden dummy (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_rest_dummy_DummyWood.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "08_rest_dummy_wingchun.glb (processed by p5a_props.py)",
+      "sha256": "4541fc5350c460fa7b891a93d28bebaf3f518b18015717836e1b39ac7edb29c0",
+      "purpose": "Phase 5A rest-area wooden dummy (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_sock.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_dirty_sock.glb (processed by p5a_props.py)",
+      "sha256": "39eb7fe53c4caba7a4d2a941b85e9abf285ee7b2946d5ff79ead45ca6aa58352",
+      "purpose": "Phase 5A thrown prop: dirty sock (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_sock.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_dirty_sock.glb (processed by p5a_props.py)",
+      "sha256": "e9b5183142e91b4c2974aedcb28738d068358b20793149691260665395023643",
+      "purpose": "Phase 5A thrown prop: dirty sock (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_sock_Sock.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_dirty_sock.glb (processed by p5a_props.py)",
+      "sha256": "323581f872dd3b025787b9256e2013d236da06d0f577a4612bcaccdd1d64f173",
+      "purpose": "Phase 5A thrown prop: dirty sock (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_thermos.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_thermos.glb (processed by p5a_props.py)",
+      "sha256": "f1c17bd77318ad02884050788a5a7f389ce24171131678a0a16391a7455a4f10",
+      "purpose": "Phase 5A thrown prop: thermos (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_thermos.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_thermos.glb (processed by p5a_props.py)",
+      "sha256": "4686fc71d4f3b8dcb6398a84c2cebd4ca13db3312f1422a3dd394a01767219ce",
+      "purpose": "Phase 5A thrown prop: thermos (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_thermos_Thermos.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_thermos.glb (processed by p5a_props.py)",
+      "sha256": "1c0e12e21ca7b89911d38e57a08aa3c6d326c7ec3a323cf55c81f3f92e937dc9",
+      "purpose": "Phase 5A thrown prop: thermos (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_boba.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_boba_tea.glb (processed by p5a_props.py)",
+      "sha256": "3dc1c0ad1215a9039afe430cf359240d33f9ed111b6c747c73a8da3b49c531be",
+      "purpose": "Phase 5A thrown prop: boba tea (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_boba.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_boba_tea.glb (processed by p5a_props.py)",
+      "sha256": "7d71af4b54ebdb0530ad37a59346ce20b11ee2d694ab5ad161abb5e58ea7f6dc",
+      "purpose": "Phase 5A thrown prop: boba tea (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_boba_BobaCup.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_boba_tea.glb (processed by p5a_props.py)",
+      "sha256": "34b26575f9f74f2c2d7b88dbf47a345d1ec76cb65e381240be006c2f0eb26484",
+      "purpose": "Phase 5A thrown prop: boba tea (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_stool.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_plastic_stool.glb (processed by p5a_props.py)",
+      "sha256": "b08c6472827092b1cd1c30ed8324118b1c70f287cfaed498f6477246a45848ae",
+      "purpose": "Phase 5A thrown prop: plastic stool (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_stool.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_plastic_stool.glb (processed by p5a_props.py)",
+      "sha256": "82363891d73f2e3e72a56aefa0cdf1218d97a02b6fe7b23f5327b5e3ea7f8fe9",
+      "purpose": "Phase 5A thrown prop: plastic stool (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_stool_StoolPlastic.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_plastic_stool.glb (processed by p5a_props.py)",
+      "sha256": "456fea5f7cd71d6bce79eb04a5bd16c94d55bc0909020523ef770c633ee0c01d",
+      "purpose": "Phase 5A thrown prop: plastic stool (base-colour image)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_chalk.gltf",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_chalk.glb (processed by p5a_props.py)",
+      "sha256": "1e5e76df682b67ad3ce34fae14ff80462a6e37243a4ba11c8158bd53365cca4d",
+      "purpose": "Phase 5A thrown prop: chalk (glTF)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_chalk.bin",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_chalk.glb (processed by p5a_props.py)",
+      "sha256": "a822ec47f1db34bb81a880c237f186b209909ff914f89d170127790ccad7a4ae",
+      "purpose": "Phase 5A thrown prop: chalk (buffer)"
+    },
+    {
+      "path": "SketchfabP5A/p5a_thrown_chalk_Chalk.jpg",
+      "pack": "sketchfab-p5a",
+      "pack_path": "10b_thrown_chalk.glb (processed by p5a_props.py)",
+      "sha256": "49b53c92c12d430477c7391387939f3116f741e7b2dae90474bdbbba7c5df155",
+      "purpose": "Phase 5A thrown prop: chalk (base-colour image)"
     }
   ],
   "characters": [
@@ -1541,9 +1888,84 @@
       "id": "crate",
       "source": "Quaternius/ToonShooterGameKit/Crate.glb",
       "scale": 1.0
+    },
+    {
+      "id": "p5a_emblem_spraycan",
+      "source": "SketchfabP5A/p5a_emblem_spraycan.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_gate_turnstile",
+      "source": "SketchfabP5A/p5a_gate_turnstile.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_airdrop_bag",
+      "source": "SketchfabP5A/p5a_airdrop_bag.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_locker_smart",
+      "source": "SketchfabP5A/p5a_locker_smart.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_cold_locker",
+      "source": "SketchfabP5A/p5a_cold_locker.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_escort_case",
+      "source": "SketchfabP5A/p5a_escort_case.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_escort_dock",
+      "source": "SketchfabP5A/p5a_escort_dock.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_miniflag_banner",
+      "source": "SketchfabP5A/p5a_miniflag_banner.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_arena_fence",
+      "source": "SketchfabP5A/p5a_arena_fence.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_rest_dummy",
+      "source": "SketchfabP5A/p5a_rest_dummy.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_thrown_sock",
+      "source": "SketchfabP5A/p5a_thrown_sock.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_thrown_thermos",
+      "source": "SketchfabP5A/p5a_thrown_thermos.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_thrown_boba",
+      "source": "SketchfabP5A/p5a_thrown_boba.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_thrown_stool",
+      "source": "SketchfabP5A/p5a_thrown_stool.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "p5a_thrown_chalk",
+      "source": "SketchfabP5A/p5a_thrown_chalk.gltf",
+      "scale": 1.0
     }
   ],
   "dressing": {
-    "airdrop_prop": "crate"
+    "airdrop_prop": "p5a_airdrop_bag"
   }
 }

@@ -25,9 +25,10 @@ inline constexpr TCHAR MoveSpeed[]=TEXT("移速");
 inline constexpr TCHAR Crit[]=TEXT("暴击");
 inline constexpr TCHAR Haste[]=TEXT("技能急速");
 inline constexpr TCHAR Damage[]=TEXT("伤害");
-// A Q/W/E slot's toggle (SetNonAttack): 攻击 deals the skill's damage, 非攻击 removes its direct damage.
+// A Q/W/E slot's toggle (SetNonAttack): 攻击 deals the skill's damage, 战术专精 (the former 非攻击) removes its direct damage
+// and replaces its table (shorter cooldown, half cost, +45% shields, heals, areas, pushes and creations).
 inline constexpr TCHAR Attack[]=TEXT("攻击");
-inline constexpr TCHAR NonAttack[]=TEXT("非攻击");
+inline constexpr TCHAR NonAttack[]=TEXT("战术专精");
 inline constexpr TCHAR Experience[]=TEXT("流量");
 inline FString MaxHealth(){return FString(Health)+TEXT("上限");}
 inline FString HealthRegen(){return FString(Health)+TEXT("回复");}
@@ -45,6 +46,9 @@ inline constexpr TCHAR CampElite[]=TEXT("大野");
 // The Mid tier sits between 小野 and 中野, the Upper tier between 中野 and 大野.
 inline constexpr TCHAR CampMid[]=TEXT("准中野");
 inline constexpr TCHAR CampUpper[]=TEXT("准大野");
+inline constexpr TCHAR CampAncient[]=TEXT("远古野怪");
+// The field guide's glyph for a camp.
+inline constexpr TCHAR FieldCampGlyph[]=TEXT("野");
 
 // 地图事件（#79）
 inline constexpr TCHAR Dorm[]=TEXT("躺平角");
@@ -57,19 +61,19 @@ inline FString AirdropOwnClaim(int64 XP,int64 Points)
     FString Gains;
     if(XP>0){Gains+=FString::Printf(TEXT("+%lld %s "),XP,Experience);}
     if(Points>0){Gains+=FString::Printf(TEXT("+%lld 属性点，"),Points);}
-    return FString(TEXT("你抢到了"))+Airdrop+TEXT(" · ")+Gains+TEXT("回血回劲加速");
+    return FString(TEXT("你抢到了"))+Airdrop+TEXT(" · ")+Gains+TEXT("回血满劲加速");
 }
 inline FString AirdropTaken(){return FString(Airdrop)+TEXT("被人抢走了");}
 inline constexpr TCHAR Boss[]=TEXT("画饼老板");
-// 击败画饼老板的最后一击得流量与五维加点（APP_SPEC §2.1）；数字来自内容数据。
-inline FString BossAppeared(const FString& Name,int64 StatPoints)
-{return StatPoints>0?FString::Printf(TEXT("%s 出场了 · 最后一击五维各 +%lld"),*Name,StatPoints):Name+TEXT(" 出场了");}
+// 击败画饼老板的最后一击得流量与属性点（Phase 2D，APP_SPEC §2.1）；数字来自内容数据。
+inline FString BossAppeared(const FString& Name,int64 Points)
+{return Points>0?FString::Printf(TEXT("%s 出场了 · 最后一击 +%lld 属性点，倒地还爆属性回血球"),*Name,Points):Name+TEXT(" 出场了");}
 inline FString BossLeft(const FString& Name){return Name+TEXT(" 没人放倒，收工走人");}
-inline FString BossDownSelf(const FString& Name,int64 XP,int64 StatPoints)
+inline FString BossDownSelf(const FString& Name,int64 XP,int64 Points)
 {
     TArray<FString> Gains;
     if(XP>0){Gains.Add(FString::Printf(TEXT("+%lld %s"),XP,Experience));}
-    if(StatPoints>0){Gains.Add(FString::Printf(TEXT("五维各 +%lld"),StatPoints));}
+    if(Points>0){Gains.Add(FString::Printf(TEXT("+%lld 属性点"),Points));}
     return FString(TEXT("你放倒了 "))+Name+(Gains.IsEmpty()?FString():FString(TEXT(" · "))+FString::Join(Gains,TEXT("，")));
 }
 inline FString BossDownBy(const FString& Killer,const FString& Name){return Killer+TEXT(" 放倒了 ")+Name;}
@@ -81,18 +85,22 @@ inline FString CampMarkRevealed(bool bHigh,int64 Points)
 inline FString CampMarkTaken(bool bHigh){return FString(CampMarkName(bHigh))+TEXT("被人领走了");}
 inline FString CampMarkOwnClaim(bool bHigh,int64 Points){return FString::Printf(TEXT("你领到%s · +%lld 属性点"),CampMarkName(bHigh),Points);}
 inline FString CampMarkExpired(){return FString(TEXT("挂牌没人领，作废了"));}
-// 个人委托（D3）：只给自己看的营地委托，亲手清 1 个大野，或亲手清 2 个中野；被别人抢先清掉的那条路线作废（APP_SPEC §2.1）
+// 个人委托（D3，Phase 2D 先清先结）：只给自己看的营地委托，1 个大野与 2 个中野，亲手先清掉其中任意一个就结单：大野拿满额经验与
+// 属性点，中野拿中野份额与属性点；被别人抢先清掉的那座作废（APP_SPEC §2.1）
 inline constexpr TCHAR CommissionGlyph[]=TEXT("委");
 inline constexpr TCHAR CommissionTitle[]=TEXT("个人委托");
 inline constexpr TCHAR CommissionEliteCamp[]=TEXT("委托·大野");
 inline constexpr TCHAR CommissionMidCamp[]=TEXT("委托·中野");
-inline FString CommissionGiven(int64 EliteXP,int64 MidXP)
-{return FString::Printf(TEXT("个人委托：亲手清 1 个大野 +%lld %s，或亲手清 2 个中野 +%lld %s（被人抢先清掉就作废）"),EliteXP,Experience,MidXP,Experience);}
-inline FString CommissionGivenElite(int64 EliteXP){return FString::Printf(TEXT("个人委托：亲手清 1 个大野 +%lld %s（被人抢先清掉就作废）"),EliteXP,Experience);}
-inline FString CommissionGivenMid(int64 MidXP){return FString::Printf(TEXT("个人委托：亲手清 2 个中野 +%lld %s（被人抢先清掉就作废）"),MidXP,Experience);}
-inline FString CommissionProgress(int32 Done){return FString::Printf(TEXT("委托中野 %d/2"),Done);}
-// Which route someone else's clear voided: one leaves the other open, both end the commission. By: the clearer's name, or
-// empty when unknown.
+inline FString CommissionPoints(int64 Points){return Points>0?FString::Printf(TEXT("、+%lld 属性点"),Points):FString();}
+inline FString CommissionGiven(int64 EliteXP,int64 MidXP,int64 ElitePoints=0,int64 MidPoints=0)
+{return FString::Printf(TEXT("个人委托（先清先结）：亲手清大野 +%lld %s%s，或任 1 个中野 +%lld %s%s（被人抢先清掉的那座作废）"),
+    EliteXP,Experience,*CommissionPoints(ElitePoints),MidXP,Experience,*CommissionPoints(MidPoints));}
+inline FString CommissionGivenElite(int64 EliteXP,int64 ElitePoints=0)
+{return FString::Printf(TEXT("个人委托：亲手清 1 个大野 +%lld %s%s（被人抢先清掉就作废）"),EliteXP,Experience,*CommissionPoints(ElitePoints));}
+inline FString CommissionGivenMid(int64 MidXP,int64 MidPoints=0)
+{return FString::Printf(TEXT("个人委托：亲手清任 1 个中野 +%lld %s%s（被人抢先清掉的那座作废）"),MidXP,Experience,*CommissionPoints(MidPoints));}
+// Which camps someone else's clear voided: the Elite camp leaves the High ones open, every High camp leaves the Elite one,
+// both end the commission. By: the clearer's name, or empty when unknown.
 inline FString CommissionLost(bool bEliteVoid,bool bMidVoid,const FString& By=FString())
 {
     const FString Who=By.IsEmpty()?FString(TEXT("别人")):FString(TEXT(" "))+By+TEXT(" ");
@@ -100,20 +108,31 @@ inline FString CommissionLost(bool bEliteVoid,bool bMidVoid,const FString& By=FS
     return bEliteVoid?FString::Printf(TEXT("委托大野被%s先清了 · 还能做中野"),*Who)
         :FString::Printf(TEXT("委托中野被%s先清了 · 还能做大野"),*Who);
 }
+// One High camp of two was cleared by someone else; the other still completes the commission.
+inline FString CommissionMidStolen(const FString& By=FString())
+{
+    const FString Who=By.IsEmpty()?FString(TEXT("别人")):FString(TEXT(" "))+By+TEXT(" ");
+    return FString::Printf(TEXT("一个委托中野被%s先清了 · 另一个中野或大野照样结单"),*Who);
+}
 // A segment whose commission found no camp to give.
 inline FString CommissionNone(){return FString(TEXT("这段没派个人委托：没剩能派的营地"));}
 inline constexpr TCHAR Commission[]=TEXT("委托完成");
 inline FString CommissionExpired(){return FString(TEXT("委托过期了"));}
 inline constexpr TCHAR Leader[]=TEXT("上热搜");
-// Another contender trending, with the bounty his killer takes (REWARD.BountyPoints; none when zero).
-inline FString LeaderNamed(const FString& Name,int64 BountyPoints)
-{return BountyPoints>0?FString::Printf(TEXT("%s：%s · 悬赏 +%lld 属性点"),Leader,*Name,BountyPoints):FString(Leader)+TEXT("：")+Name;}
-// The own notice: the fuzzy place is public, and each Every of unbroken life on the list pays a point (none when empty);
-// whoever kills the leader takes BountyPoints (none when zero).
+// Another contender trending, with the bounty pool his killer takes now (clamped to REWARD.BountyPoints..BountyMaxPoints;
+// none when zero).
+inline FString LeaderNamed(const FString& Name,int64 BountyPoints,int64 AssistPoints=0)
+{
+    if(BountyPoints<=0){return FString(Leader)+TEXT("：")+Name;}
+    const FString Assist=AssistPoints>0?FString::Printf(TEXT("，临死前助攻各 +%lld"),AssistPoints):FString();
+    return FString::Printf(TEXT("%s：%s · 悬赏 +%lld 属性点%s"),Leader,*Name,BountyPoints,*Assist);
+}
+// The own notice: the fuzzy place is public, and each Every of unbroken life on the list adds a point to the own bounty pool
+// (none when empty); whoever takes the leader down takes the pool (BountyPoints now; none when zero).
 inline FString LeaderSelf(const FString& Every,int64 BountyPoints=0)
 {
-    const FString Head=Every.IsEmpty()?FString(TEXT("你"))+Leader+TEXT("了 · 大概位置公开"):FString::Printf(TEXT("你%s了 · 大概位置公开，活着每 %s +1 属性点"),Leader,*Every);
-    return BountyPoints>0?Head+FString::Printf(TEXT("；谁淫了你谁拿悬赏 +%lld 属性点"),BountyPoints):Head;
+    const FString Head=Every.IsEmpty()?FString(TEXT("你"))+Leader+TEXT("了 · 大概位置公开"):FString::Printf(TEXT("你%s了 · 大概位置公开，活着每 %s 悬赏 +1"),Leader,*Every);
+    return BountyPoints>0?Head+FString::Printf(TEXT("；谁放倒你谁拿走悬赏 +%lld 属性点"),BountyPoints):Head;
 }
 
 // 状态名：与目录 display 行同名
@@ -191,12 +210,9 @@ inline constexpr TCHAR ColumnBody[]=TEXT("本体");
 inline constexpr TCHAR ColumnEmptySlot[]=TEXT("空技能槽");
 inline FString CopiesBadge(int32 Copies){return FString::Printf(TEXT("×%d"),Copies);}
 inline FString CannotGoThere(const FString& Name,const FString& Where){return FString::Printf(TEXT("%s不能装在%s"),*Name,*Where);}
-// 牌的悬停弹层：库里的牌现在能装到哪些列，没有就直说。
-inline FString CanGoOn(const FString& Columns){return FString::Printf(TEXT("可装：%s"),*Columns);}
-inline constexpr TCHAR NoPlaceNow[]=TEXT("没地方装");
 // 每张装上的牌占一格容量；等级决定格数。
 inline constexpr TCHAR WorkshopFullReason[]=TEXT("构筑满了");
-inline FString WorkshopFullHint(int32 Capacity){return FString::Printf(TEXT("构筑满了 %d/%d · 可替换已装的牌"),Capacity,Capacity);}
+inline FString WorkshopFullHint(int32 Capacity){return FString::Printf(TEXT("构筑满了 %d/%d"),Capacity,Capacity);}
 inline FString WorkshopFullNoPlace(int32 Capacity){return FString::Printf(TEXT("构筑满了 %d/%d · 没有可替换的位置"),Capacity,Capacity);}
 inline constexpr TCHAR Close[]=TEXT("关闭");
 // 十种元素反应（APP_SPEC §4.4），按 ELDCombatReaction 编号（6、9、12 已退役，留空）。
@@ -371,6 +387,10 @@ inline const TCHAR* DailyGlyph(ELDDailyModifier Modifier)
 }
 // 热点投票（休息的配装窗口开头）。
 inline constexpr TCHAR DailyVoteTitle[]=TEXT("投下一段的热点");
+// 终局狂潮（SHOWDOWN.OvertimeDailyRemainingSec）：终局最后一段追加的第二个热点，播报与比分条第二块热点牌的抬头。
+inline constexpr TCHAR OvertimeDailyHead[]=TEXT("终局狂潮");
+inline FString OvertimeDailyLine(ELDDailyModifier Modifier)
+{return FString::Printf(TEXT("%s · 追加热点：【%s】"),OvertimeDailyHead,DailyName(Modifier));}
 // 配装页盖住投票时比分条旁的小签："投票 0:17"。
 inline constexpr TCHAR DailyVoteChip[]=TEXT("投票");
 inline const TCHAR* AffixName(ELDCampAffix Affix)
@@ -400,21 +420,62 @@ inline const TCHAR* AffixGlyph(ELDCampAffix Affix)
     }
 }
 inline constexpr TCHAR MiniFlag[]=TEXT("喷漆小旗");
+inline constexpr TCHAR FlagGlyph[]=TEXT("旗");
+inline constexpr TCHAR ArenaGlyph[]=TEXT("擂");
+inline constexpr TCHAR TurfGlyph[]=TEXT("喷");
+inline constexpr TCHAR GateGlyph[]=TEXT("交");
+inline constexpr TCHAR EmblemGlyph[]=TEXT("章");
 inline constexpr TCHAR Arena[]=TEXT("擂台");
 inline constexpr TCHAR Locker[]=TEXT("快递柜");
 inline constexpr TCHAR Peddler[]=TEXT("二手贩子");
+// Phase 2B three acts: F2's cold-zone locker and 擂台战意, F3's black box and its green-lit dock (black-and-yellow, never
+// the final's gold emblem).
+inline constexpr TCHAR ColdLocker[]=TEXT("冷区肥柜");
+inline constexpr TCHAR ArenaFervor[]=TEXT("擂台战意");
+inline constexpr TCHAR EscortBox[]=TEXT("急件黑箱");
+inline constexpr TCHAR EscortDock[]=TEXT("卸货口");
+inline constexpr TCHAR EscortGlyph[]=TEXT("箱");
+inline constexpr TCHAR DockGlyph[]=TEXT("卸");
 // FL-06: the public mid-field results (APP_SPEC §7 ③), with the own points when the line is about the player.
 inline FString MiniFlagWon(const FString& Who){return Who+TEXT(" 喷下了小旗");}
 inline FString ArenaWon(const FString& Who){return Who+TEXT(" 拿下擂台");}
+inline FString EscortWon(const FString& Who){return Who+TEXT(" 把急件黑箱送进了卸货口");}
+inline FString EscortPicked(const FString& Who){return Who+TEXT(" 扛起了急件黑箱");}
+inline FString EscortDropped(const FString& Who){return Who+TEXT(" 的急件黑箱掉了");}
 // The mid-field objective opening, and running out with no winner.
 inline FString ObjectiveOpened(bool bFlag){return bFlag?FString(TEXT("喷漆小旗开喷了")):FString(TEXT("擂台开打了"));}
 inline FString ObjectiveExpired(bool bFlag){return bFlag?FString(TEXT("喷漆小旗没人喷下，作废了")):FString(TEXT("擂台没人拿下，散了"));}
+inline FString FlagsOpened(int32 Count){return Count>1?FString::Printf(TEXT("%d 面喷漆小旗同时开喷，就近去抢"),Count):ObjectiveOpened(true);}
+inline constexpr TCHAR EscortOpened[]=TEXT("急件黑箱出现在中心旗杆，扛去亮绿灯的卸货口");
+inline constexpr TCHAR EscortExpired[]=TEXT("急件黑箱超时报废，谁也没拿到");
+inline constexpr TCHAR ColdLockerOpened[]=TEXT("对角冷区刷出了防弹肥柜");
+inline constexpr TCHAR ArenaFervorHint[]=TEXT("擂台战意：笼内放技能冷却更快");
+// Phase 2B 弹簧假人: the own rest sandbag and its push verdict.
+inline constexpr TCHAR RestDummy[]=TEXT("涂鸦沙袋");
+inline constexpr TCHAR RestDummyOut[]=TEXT("叮！推出交章圈");
+inline FString RestDummyShort(double DistanceCm,double RingCm){return FString::Printf(TEXT("没推出：%.1f 米 / %.1f 米"),DistanceCm/100.,RingCm/100.);}
 // A field site plate's name with the points it pays, and the states the player cannot read off the world.
 inline FString SitePoints(const FString& Name,int64 Points){return Points>0?FString::Printf(TEXT("%s +%lld 属性点"),*Name,Points):Name;}
 inline constexpr TCHAR SiteProtected[]=TEXT("保护中不算");
 inline constexpr TCHAR FlagContested[]=TEXT("争抢中 · 暂停");
 inline constexpr TCHAR LockerOwnOpening[]=TEXT("你在开");
 inline constexpr TCHAR SpawnChoice[]=TEXT("选复活点");
+// A final respawn beside a gate the emblem threatens (SHOWDOWN.RespawnGate*): listed, not to be chosen.
+inline constexpr TCHAR SpawnSealed[]=TEXT("有章逼近 · 已封");
+// Over the D slot as the dash cancels the own windup.
+inline constexpr TCHAR DashCancelled[]=TEXT("取消");
+inline constexpr TCHAR PerfectDodge[]=TEXT("极限闪避！");
+// S4: an own chain of reactions at least four steps long, and the stamp when it sets a new longest in the codex.
+inline constexpr TCHAR ChainBadge[]=TEXT("连反应");
+inline constexpr TCHAR ChainNewRecord[]=TEXT("★ 新收录");
+// A2: the seal struck before the result opens: a deciding delivery, and a final decided when its time ran out.
+inline constexpr TCHAR SealDelivery[]=TEXT("绝杀交章 · 定局！");
+inline constexpr TCHAR SealTimeout[]=TEXT("终局落定！");
+// What a final-field kill pays, under the K.O. (the figures come from the content), and the delivery's jump it gives.
+inline constexpr TCHAR KillPayHeal[]=TEXT("回血");
+inline constexpr TCHAR KillPayPoints[]=TEXT("属性点");
+inline FString DeliveryAdvance(int64 Ms)
+{return Ms%1000==0?FString::Printf(TEXT("+%lld 秒"),Ms/1000):FString::Printf(TEXT("+%.1f 秒"),double(Ms)/1000.);}
 inline FString SpawnCandidate(int32 Index){return FString::Printf(TEXT("复活点 %d"),Index+1);}
 
 inline constexpr TCHAR Development[]=TEXT("野外发育");
@@ -425,7 +486,22 @@ inline constexpr TCHAR TurfGoalWait[]=TEXT("等开圈");
 inline constexpr TCHAR TurfGoalIntercept[]=TEXT("截住");
 inline constexpr TCHAR TurfGoalDeliver[]=TEXT("送到栈桥");
 inline constexpr TCHAR TurfDeliverHeld[]=TEXT("圈里有人 · 交章暂停");
+inline constexpr TCHAR TurfInterceptHeld[]=TEXT("已拦停交章");
+inline constexpr TCHAR TurfInterceptResumed[]=TEXT("交章已恢复");
 inline constexpr TCHAR TurfGoalPickup[]=TEXT("捡章");
+// Phase 2F 终局猫鼠: the sonar pulse, the live exposure, the overheat, 画地为牢's hold, the boost pad and 重装接盘.
+inline FString SonarNext(int64 LeftMs){return FString::Printf(TEXT("声呐 %.1f 秒"),FMath::Max<int64>(0,LeftMs)/1000.);}
+inline constexpr TCHAR SonarLive[]=TEXT("实时显形");
+inline constexpr TCHAR SonarOverheat[]=TEXT("过热 · 实时暴露");
+inline constexpr TCHAR TurfDeliverZoneHeld[]=TEXT("画地为牢 · 交章暂停");
+inline constexpr TCHAR TurfOwnOverheat[]=TEXT("过热！位置实时暴露 · 章寿加速 · 一拳掉章");
+inline constexpr TCHAR TurfOwnCooled[]=TEXT("推进了 · 过热解除");
+inline constexpr TCHAR CarrierOverheated[]=TEXT("持章者过热 · 一拳掉章");
+inline constexpr TCHAR BoostPad[]=TEXT("加速带");
+inline constexpr TCHAR BoostGlyph[]=TEXT("速");
+inline constexpr TCHAR BoostNotice[]=TEXT("【加速带】加速中");
+inline constexpr TCHAR ZoneChannelHold[]=TEXT("【画地为牢】隔空拖住了交章");
+inline constexpr TCHAR HeavyCarryCut[]=TEXT("【重装接盘】这一下击退被减免");
 // Turf Rush (App Spec §2.2) event lines.
 inline FString EmblemMinted(const FString& Owner){return Owner+TEXT(" 先喷满了，拿到徽章");}
 inline FString EmblemPicked(const FString& Carrier){return Carrier+TEXT(" 捡起了徽章");}
@@ -461,7 +537,6 @@ inline constexpr TCHAR ResultAssists[]=TEXT("助攻");
 
 // 构筑蓝图（#198 §10）：局末本人只读记录，只保存配方，不授予能力；与学习用的“图纸”不是一回事。
 inline constexpr TCHAR BuildBlueprint[]=TEXT("构筑蓝图");
-inline constexpr TCHAR BlueprintReadOnly[]=TEXT("只读记录 · 只保存配方，不授予能力，也不会恢复遗忘的技能");
 inline constexpr TCHAR BlueprintExport[]=TEXT("导出文件");
 inline constexpr TCHAR BlueprintOpenFolder[]=TEXT("打开所在文件夹");
 inline constexpr TCHAR BlueprintImport[]=TEXT("导入查看");
@@ -475,12 +550,21 @@ inline FString GuideRest(const FString& BuildKey,bool bPageOpen,int64 WinScore)
     return Goal+(bPageOpen?FString(TEXT(" · 构筑好了点准备")):FString::Printf(TEXT(" · [%s] 调整构筑"),*BuildKey));
 }
 inline FString GuidePoints(const FString& StatKey){return FString::Printf(TEXT("有属性点没加 · 按住 [%s] 加点"),*StatKey);}
+inline constexpr TCHAR GuideFlag[]=TEXT("小旗要独占 · 有人争抢就暂停喷漆");
+inline constexpr TCHAR GuideTurf[]=TEXT("地盘上各喷各的 · 先喷满的人拿章");
+inline constexpr TCHAR GuideGate[]=TEXT("带章进交章圈 · 有对手就暂停，进度保留");
+inline constexpr TCHAR GuideIntercept[]=TEXT("进交章圈能暂停对手交章 · 离开后对手可继续");
+// Phase 2B stage cards: the two flags, 擂台战意 and the escort.
+inline constexpr TCHAR GuideFlags[]=TEXT("两面小旗同时开 · HUD 指向最近的一面");
+inline constexpr TCHAR GuideArena[]=TEXT("笼内擂台战意：技能冷却加快 · 打出伤害锁保底");
+inline constexpr TCHAR GuideEscort[]=TEXT("扛急件黑箱进绿灯卸货口 · 有对手在口里就暂停，进度保留");
+inline constexpr TCHAR GuideEscortIntercept[]=TEXT("站进卸货口能暂停对手卸货 · 眩晕打断读条");
 // SpawnKeys: the spawn-choice keys as bound (ULDControlSettings::SlotsLabel), e.g. "Shift+1/2/3".
 inline FString GuideFieldDeath(const FString& BuildKey,bool bPageOpen=false,const FString& SpawnKeys=TEXT("Shift+1/2/3"))
 {return bPageOpen?FString::Printf(TEXT("挑个复活点（%s），等的时候调整构筑"),*SpawnKeys):FString::Printf(TEXT("挑个复活点（%s），等的时候按 [%s] 调整构筑"),*SpawnKeys,*BuildKey);}
 inline FString GuideFinalDeath(const FString& BuildKey,bool bPageOpen=false,const FString& SpawnKeys=TEXT("Shift+1/2/3/4/5"))
 {return bPageOpen?FString::Printf(TEXT("挑个路线上的复活点（%s），等的时候调整构筑"),*SpawnKeys):FString::Printf(TEXT("挑个路线上的复活点（%s），等的时候按 [%s] 调整构筑"),*SpawnKeys,*BuildKey);}
-inline constexpr TCHAR ReplacePickPrompt[]=TEXT("构筑满了 · 放到一张已装的牌上替换它");
+inline constexpr TCHAR ReplacePickPrompt[]=TEXT("构筑满了");
 inline const TCHAR* MilestoneName(int32 StatIndex,int32 Tier)
 {
     static constexpr const TCHAR* Names[5][3]={
@@ -546,9 +630,18 @@ inline constexpr FCardKeyword CardKeywords[]={
 };
 
 // 规则速查「元素反应」表格的格内短句（ReactionRules 的缩写），按 ELDCombatReaction 编号。
-inline constexpr const TCHAR* ReactionBriefs[]={TEXT(""),TEXT("结算灼烧，起雾弄湿"),TEXT("较高伤害、减速，连带湿的"),
-    TEXT("较高伤害、破防，波及周围"),TEXT("双倍伤害，留下水洼"),TEXT("较高伤害、复燃，波及周围"),TEXT(""),TEXT("短时定身"),
-    TEXT("挂上更久更狠的馊"),TEXT(""),TEXT("下次技能伤害大增"),TEXT("挂上几层持久破防"),TEXT(""),TEXT("攻速大幅降低")};
+inline constexpr const TCHAR* ReactionBriefs[]={TEXT(""),TEXT("立刻结算灼烧，起雾弄湿周围"),TEXT("高伤并减速，波及附近湿的目标"),
+    TEXT("高伤并破防，波及周围敌人"),TEXT("造成双倍伤害，脚下留水洼"),TEXT("高伤并重新灼烧，波及周围"),TEXT(""),TEXT("造成伤害并短暂定身"),
+    TEXT("造成伤害，挂上更久更痛的馊"),TEXT(""),TEXT("造成伤害，下次挨技能更痛"),TEXT("造成伤害，叠加多层持久破防"),TEXT(""),TEXT("造成伤害，大幅降低攻速")};
+// 死后镜头滑到击杀者最后的位置，圈上这块牌子。
+inline constexpr TCHAR KilledYou[]=TEXT("击倒你的人");
+// 按住放大的小地图：争夺点名字后面的倒数是等它开还是等它关。
+inline constexpr TCHAR MapOpensIn[]=TEXT("开");
+inline constexpr TCHAR MapClosesIn[]=TEXT("剩");
+// 主菜单的练功场入口，和场里左侧的五步清单（LDPracticeSteps）。
+inline constexpr TCHAR PracticeField[]=TEXT("练功场");
+inline constexpr TCHAR PracticeGate[]=TEXT("交章圈");
+inline constexpr const TCHAR* PracticeSteps[]={TEXT("放一次技能"),TEXT("装一张牌"),TEXT("凑成一个配方"),TEXT("喷满地盘"),TEXT("交一枚章")};
 // 规则速查「元素」表格的「效果」列：烫、湿、麻、冻、馊。
-inline constexpr const TCHAR* ElementBriefs[]={TEXT("灼烧，可叠层"),TEXT("减移速"),TEXT("挨打放电"),TEXT("减攻速和移速"),TEXT("减治疗护盾，持续伤害")};
+inline constexpr const TCHAR* ElementBriefs[]={TEXT("持续灼烧，可叠层"),TEXT("降低移速"),TEXT("挨打时放电波及周围"),TEXT("降低攻速和移速"),TEXT("削弱治疗护盾并掉血")};
 }

@@ -192,17 +192,20 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
                 // The test field: its dummies' respawns, then its monster dummies' initial batches and refreshes.
                 if (Mode->IsVFXTestMode())
                 {
-                    return Mode->RespawnDueContenders(Permit,Error) && Mode->Camps->SpawnPendingInitialCamps(Permit,Error)
-                        && Mode->Camps->AdvanceCamps(Permit,Error);
+                    return Mode->RespawnDueContenders(Permit,Error) && SyncParkedContenders(Permit,Error)
+                        && Mode->Camps->SpawnPendingInitialCamps(Permit,Error) && Mode->Camps->AdvanceCamps(Permit,Error);
                 }
                 // #198: the timeline first (rest entry/exit moves every contender), then field respawns; the world only
-                // advances while a field segment runs.
+                // advances while a field segment runs. P4-B: every new or current body then follows the disconnect park.
                 if (!LD_TRACED(LDWorld_Timeline,Mode->AdvanceTimeline(Permit,Error)) || !LD_TRACED(LDWorld_Respawns,Mode->RespawnDueContenders(Permit,Error))
+                    || !SyncParkedContenders(Permit,Error)
                     || !LD_TRACED(LDWorld_InitialCamps,Mode->Camps->SpawnPendingInitialCamps(Permit,Error))
                     || !Mode->AdvanceBodyUnstuck(Permit,Error)) { return false; }
                 // #406: in a rest only the training camps' home returns advance.
                 if (Mode->IsRestPhase(Mode->GetMatchContext())) { return Mode->Camps->AdvanceRestTraining(Permit,Error); }
-                if (!Mode->IsFieldRunning() || Mode->IsShowdown()) { return true; }
+                if (!Mode->IsFieldRunning()) { return true; }
+                // 终局狂潮: the final's second hotspot joins with SHOWDOWN.OvertimeDailyRemainingSec left.
+                if (Mode->IsShowdown()) { return Mode->AdvanceOvertimeDaily(Permit,Error); }
                 return Mode->Camps->AdvanceCamps(Permit,Error)
                     && Mode->AdvanceAirdrop(Permit,Error) && Mode->AdvanceFieldMarkers(Permit,Error)
                     && Mode->AdvanceLeaderNotice(Permit,Error) && Mode->AdvanceFieldPacing(Permit,Error);
@@ -214,7 +217,7 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
                 // The final pays only its spray rewards (and retries their owed points).
                 return (Mode->IsVFXTestMode()
                         || (Mode->IsShowdown() ? Mode->SettleMintRewards(Permit,Error) && Mode->RetryFieldRewards(Permit,Error)
-                            : Mode->ClaimAirdrop(Permit,Error) && Mode->ClaimRainDrop(Permit,Error) && Mode->ClaimRecoveryOrbs(Permit,Error) && Mode->PayTrendingPoints(Permit,Error)
+                            : Mode->ClaimAirdrop(Permit,Error) && Mode->ClaimRainDrop(Permit,Error) && Mode->ClaimRecoveryOrbs(Permit,Error)
                                 && Mode->ClaimFieldPacing(Permit,Error)
                                 && Mode->RetryFieldRewards(Permit,Error)))
                     && Mode->Growth->ProcessTransactions(Permit,Error)
@@ -432,6 +435,8 @@ bool ALDCombatDirector::RunDeaths(const FLDGameplayWritePermit& Permit, FString&
         if (!Mode->Vision->RecordObservedDeath(Permit,Fact.VictimBody,Fact.OccurredAtSeconds,Error)) { return false; }
         if (Fact.Key.Victim.Kind==ELDVictimKind::Contender)
         {
+            // Phase 2E 连胜赌注: the death loses part of the grow cards' layers before the life ends.
+            if (!DecayCardGrowth(Fact.Key.Victim.EntityId,Mode->GetAuthorityNowMs(),Error)) { return false; }
             if (!Mode->EndContenderLife(Fact,Permit,Error)) { return false; }
             continue;
         }
@@ -506,7 +511,11 @@ bool ALDCombatDirector::PublishOwnerViews(FString& Error)
             const FLDCombatEntryView& New=View.Entries[Index];
             const FLDCombatEntryView& Old=PC->CombatView.Entries[Index];
             bEntryTermsChanged=New.DamageFactorBp!=Old.DamageFactorBp || New.NextCooldownMs!=Old.NextCooldownMs
-                || New.BlinkUntilMs!=Old.BlinkUntilMs || New.WallLengthCm!=Old.WallLengthCm || New.TapeLengthCm!=Old.TapeLengthCm;
+                || New.BlinkUntilMs!=Old.BlinkUntilMs || New.WallLengthCm!=Old.WallLengthCm || New.TapeLengthCm!=Old.TapeLengthCm
+                || New.bPrecisePlacement!=Old.bPrecisePlacement
+                || New.AreaRadiusCm!=Old.AreaRadiusCm || New.ZoneRadiusCm!=Old.ZoneRadiusCm
+                || New.ProjectileRadiusCm!=Old.ProjectileRadiusCm
+                || New.QuickWitUntilMs!=Old.QuickWitUntilMs || New.MomentumCostP2!=Old.MomentumCostP2;
         }
         bool bStacksChanged=View.CardStacks.Num()!=PC->CombatView.CardStacks.Num();
         for (int32 Index=0; !bStacksChanged && Index<View.CardStacks.Num(); ++Index)

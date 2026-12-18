@@ -18,6 +18,13 @@ public:
     void Bind(ALDPlayerController& Player);
     // bAttack draws the attack-move's red ring instead of the move's green one; an unreachable point is the same red cross.
     void ShowMove(const FVector& GroundCm, bool bReachable, bool bAttack = false);
+    // P1-A 界外磁吸贴边: a click the route clamps to the reachable shore or wall foot (the sea, a roof, a wall): the clicked
+    // point flashes for SnapFlashSeconds, a thin dashed tether runs from it to the clamped point and an emerald ring with
+    // clasp brackets (red for an attack-move) settles there for MoveSeconds.
+    void ShowMoveSnap(const FVector& ClickedCm, const FVector& SnappedCm, bool bAttack = false);
+    // How far the planned end must lie from the clicked point (in plan) to show as a clamp rather than a plain marker.
+    static constexpr double SnapMinCm = 30.;
+    static constexpr float SnapFlashSeconds = .14f;
     void ShowAttack(const FGuid& Handle, uint32 ObservationEpoch);
     // An invalid handle clears the ring.
     void SetHover(const FGuid& Handle, uint32 ObservationEpoch);
@@ -66,4 +73,6 @@ private:
     double MoveFrom = -1, AttackFrom = -1;
     bool bMoveReachable = true;
     bool bMoveAttack = false;
+    bool bMoveSnap = false;
+    FVector SnapClicked = FVector::ZeroVector;
 };

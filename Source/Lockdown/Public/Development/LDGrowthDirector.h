@@ -38,9 +38,11 @@ public:
     // part Kind (ELDFieldRewardKind; None pays XP only, which must then be positive), prepared together and installed once.
     // Event + Serial is its business identity: the match pays each event once, so any second claim is refused
     // (FieldRewardDuplicate). The build part draws from private per-event random material. Needs the Transactions or
-    // DeathsAndRewards permit, where growth applies.
+    // DeathsAndRewards permit, where growth applies. FieldSegment: the soft cap's segment (LDProgression::FieldSegmentNow:
+    // the current one).
     ELDRewardOutcome CommitFieldReward(const FGuid& Recipient, FName Event, uint64 Serial, int64 XP, ELDFieldRewardKind Kind,
-        const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason, int32 PointScale = 1);
+        const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason, int32 PointScale = 1,
+        int32 FieldSegment = LDProgression::FieldSegmentNow);
     // Transactions: build commands (and DEV test commands) in server arrival order. Single rejections are receipts; false only
     // on a fault.
     bool ProcessTransactions(const FLDGameplayWritePermit& Permit, FString& Error);
@@ -54,6 +56,9 @@ public:
     bool ReadFinalLevel(const FGuid& ContenderId, uint8& Level, FString& Error) const;
     bool ReadResultBuild(const FGuid& ContenderId, FLDResultBuild& Build, FString& Error) const;
     bool ReadDevRequestCursor(const FGuid& ContenderId,uint64& Next,uint64& Pending,FString& Error) const;
+    // Review1-C 温和逆风追赶: how many whole levels this contender stands below the median level of the roster contenders
+    // still in the match (LDProgression::LevelsBehindMedian); 0 for an unknown contender.
+    int32 LevelsBehindMedian(const FGuid& ContenderId) const;
 #if WITH_DEV_AUTOMATION_TESTS
     // DEV growth fixture (LDDevGrowthFixture.h): queues an XP grant that the next Transactions phase commits through the
     // reward composite without a death fact. Returns a ticket for DevGrantStatus, or 0 with Error when the fixture,
@@ -84,6 +89,7 @@ private:
     friend class FLDDemoAssistSettlementTest;
     friend class FLDDemoGrowthBuildCommandsTest;
     friend class FLDGrowthRestOffersTest;
+    friend struct FLDGrowthTestAuthority;
     void RecordReward(const FLDRewardReceipt& Receipt);
     // One recipient's part of a composite reward; #198 G: a map event's share may carry its build part.
     struct FRewardShare
@@ -92,11 +98,20 @@ private:
         LDProgression::FRewardAmounts Amounts;
         ELDFieldRewardKind FieldKind = ELDFieldRewardKind::None;
         int32 FieldPointScale = 1;
+        int32 FieldSegment = LDProgression::FieldSegmentNow;
         FName Event;
         uint64 Serial = 0;
         int64 BonusStatPoints = 0;
         TArray<ELDCardOfferSource> ExtraOffers;
         int32 PvPKillSegment = INDEX_NONE;
+        // Review1-C 温和逆风追赶: the share is the recipient's own camp kill or map event, so a contender far below the median
+        // level takes the catch-up XP on it (LDProgression::CatchupXPBp).
+        bool bCatchup = false;
+        // SHOWDOWN.KillPoints: the killer's attribute points for a contender kill in the final field, the one death share the
+        // final pays (App Spec §2.2).
+        bool bShowdownKill = false;
+        // The AI-only final level floor (GrantShowdownLevelFloor): an exact XP top-up the final field admits.
+        bool bShowdownFloor = false;
 #if WITH_DEV_AUTOMATION_TESTS
         TArray<FName> DevLevelCards;
 #endif
@@ -113,6 +128,11 @@ private:
         const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason,
         const FString& LogDetail = FString());
     ALDGameMode* Mode() const;
+    // Once, in the first Transactions phase of the final field: every opponent AI below the highest contender level - 2
+    // (never below 1) takes the exact XP to reach that level, its level-ups paying points and card offers as usual. Human
+    // contenders never take it. False only on an authority fault.
+    bool GrantShowdownLevelFloor(const FLDGameplayWritePermit& Permit, FString& Error);
+    bool bShowdownFloorDone = false;
 #if WITH_DEV_AUTOMATION_TESTS
     // Commits every pending DEV grant in ticket order; false only on an authority fault.
     bool CommitDevGrants(const FLDGameplayWritePermit& Permit, FString& Error);

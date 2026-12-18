@@ -4,6 +4,7 @@
 #include "Framework/LDPacingTypes.h"
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
+#include "LDTestSchedule.h"
 #include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -28,17 +29,7 @@ FLDAirdropState MakeState()
 
 FLDPublicMatchView ViewAt(const FLDAirdropState& State, int64 NowMs)
 {
-    FLDPublicMatchView View;
-    View.Generation = 1;
-    View.PublicRevision = 1;
-    View.Phase = ELDMatchPhase::Development;
-    View.ServerNowMs = NowMs;
-    View.StartedAtMs = State.Schedule.StartedAtMs;
-    View.OpenAtMs = 1000000;
-    // #198: world schedules are field progress T; a field running since T=0 at authority 0 makes T equal NowMs.
-    View.Timeline.Generation = View.Generation;
-    View.Timeline.Stage = ELDMatchStage::FinalField;
-    View.Timeline.FieldEndT = -1;
+    FLDPublicMatchView View = LDTestSchedule::ViewAt(NowMs, State.Schedule.StartedAtMs);
     View.Airdrop = State.View();
     return View;
 }
@@ -237,10 +228,11 @@ bool FLDAirdropApprovedScheduleTest::RunTest(const FString& Parameters)
     const auto& P = Catalog->Get().Parameters;
     bool bGood = TestTrue(TEXT("The approved landings are T=45/124/240/345/495/626 s"),
         P.AirdropLandMs == TArray<int64>({45000, 124000, 240000, 345000, 495000, 626000}));
-    bGood &= TestTrue(TEXT("Announced 15 s early, gone 30 s after landing, 100 XP and the approved reward effects"),
-        P.AirdropAnnounceLeadMs == 15000 && P.AirdropExpireMs == 30000 && P.AirdropRewardXP == 100
-        && P.AirdropHealMaxHPBp == 2000 && P.AirdropMomentumP2 == 4000 && P.AirdropMoveSpeedBp == 2000
-        && P.AirdropMoveSpeedMs == 6000);
+    bGood &= TestTrue(TEXT("Announced 15 s early, gone 30 s after landing, 260/440/620 XP by field and the approved reward effects"),
+        P.AirdropAnnounceLeadMs == 15000 && P.AirdropExpireMs == 30000 && P.AirdropRewardXP == 260
+        && P.AirdropRewardXPF2 == 440 && P.AirdropRewardXPF3 == 620
+        && P.AirdropHealMaxHPBp == 2000 && P.AirdropMomentumP2 == 8000 && P.AirdropMoveSpeedBp == 2000
+        && P.AirdropMoveSpeedMs == 8000);
     FLDAirdropState State = LDAirdropTests::MakeState();
     State.Schedule.StartedAtMs = 0;
     State.Schedule.LandMs = P.AirdropLandMs;

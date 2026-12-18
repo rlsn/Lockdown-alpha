@@ -11,6 +11,8 @@ namespace
     const FLinearColor MoveColor(.34f, .95f, .66f);
     const FLinearColor AttackColor(1.f, .35f, .27f);
     const FLinearColor SelectedColor(.82f, .9f, 1.f);
+    // P1-A: the clamp's emerald, deeper than the plain move green.
+    const FLinearColor SnapColor(.08f, .86f, .52f);
 
     void Dash(TArray<ALDPointerFeedback::FStroke>& Out, const FVector& Centre, double Yaw,
         double Length, const FLinearColor& Color, float Thickness)
@@ -43,6 +45,14 @@ void ALDPointerFeedback::ShowMove(const FVector& GroundCm, bool bReachable, bool
     MoveFrom = Now();
     bMoveReachable = bReachable;
     bMoveAttack = bAttack;
+    bMoveSnap = false;
+}
+
+void ALDPointerFeedback::ShowMoveSnap(const FVector& ClickedCm, const FVector& SnappedCm, bool bAttack)
+{
+    ShowMove(SnappedCm, true, bAttack);
+    bMoveSnap = true;
+    SnapClicked = ClickedCm;
 }
 
 void ALDPointerFeedback::ShowAttack(const FGuid& Handle, uint32 ObservationEpoch)
@@ -149,10 +159,39 @@ void ALDPointerFeedback::ReadMarks(TArray<FStroke>& Strokes, TArray<FRing>& Ring
     {
         const float Progress = MoveAge / MoveSeconds;
         const float Fade = 1.f - FMath::Square(Progress);
-        const float Radius = FMath::Lerp(23.f, 46.f, 1.f - FMath::Square(1.f - Progress));
-        const FLinearColor Color = bMoveAttack ? AttackColor : MoveColor;
-        Rings.Add({MoveAt + FVector(0, 0, 3), Radius, Color.CopyWithNewOpacity(.88f * Fade), 1.8f});
-        Rings.Add({MoveAt + FVector(0, 0, 3), 6., Color.CopyWithNewOpacity(.65f * Fade), 1.4f});
+        if (bMoveSnap)
+        {
+            // P1-A clamp: the clicked point's brief flash, the thin dashed tether from it to the clamped point and the clasp
+            // ring settling in on the shore (shrinking where the plain marker grows).
+            const FLinearColor Color = bMoveAttack ? AttackColor : SnapColor;
+            if (MoveAge < SnapFlashSeconds)
+            {
+                const float Flash = 1.f - MoveAge / SnapFlashSeconds;
+                Rings.Add({SnapClicked + FVector(0, 0, 3), 14., FLinearColor::White.CopyWithNewOpacity(.85f * Flash), 1.6f});
+                Rings.Add({SnapClicked + FVector(0, 0, 3), 4., Color.CopyWithNewOpacity(.9f * Flash), 1.2f});
+            }
+            const FVector Span = MoveAt - SnapClicked;
+            const double Length = Span.Size2D();
+            constexpr double TetherStepCm = 28.;
+            if (Length > TetherStepCm)
+            {
+                const double Yaw = Span.Rotation().Yaw;
+                for (double Along = TetherStepCm * .5; Along <= Length - TetherStepCm * .5; Along += TetherStepCm)
+                {
+                    Dash(Strokes, SnapClicked + Span * (Along / Length), Yaw, 10., Color.CopyWithNewOpacity(.5f * Fade), 1.05f);
+                }
+            }
+            const float Radius = FMath::Lerp(46.f, 30.f, 1.f - FMath::Square(1.f - Progress));
+            Rings.Add({MoveAt + FVector(0, 0, 3), Radius, Color.CopyWithNewOpacity(.92f * Fade), 2.f, false, true});
+            Rings.Add({MoveAt + FVector(0, 0, 3), 6., Color.CopyWithNewOpacity(.7f * Fade), 1.4f});
+        }
+        else
+        {
+            const float Radius = FMath::Lerp(23.f, 46.f, 1.f - FMath::Square(1.f - Progress));
+            const FLinearColor Color = bMoveAttack ? AttackColor : MoveColor;
+            Rings.Add({MoveAt + FVector(0, 0, 3), Radius, Color.CopyWithNewOpacity(.88f * Fade), 1.8f});
+            Rings.Add({MoveAt + FVector(0, 0, 3), 6., Color.CopyWithNewOpacity(.65f * Fade), 1.4f});
+        }
     }
     else if (MoveFrom >= 0. && !bMoveReachable && MoveAge < CrossSeconds)
     {

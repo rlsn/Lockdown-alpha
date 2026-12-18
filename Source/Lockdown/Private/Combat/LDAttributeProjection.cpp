@@ -43,31 +43,12 @@ bool NonnegativeRational(const FLDDemoRational& Value)
 // Maps one typed bonus to its projected attribute and term kind; false for an unsupported stat.
 bool StatTarget(ELDDemoBonusStat Stat, EAttribute& Attribute, bool& bRatio, bool& bBasisPoints)
 {
-    bRatio = false;
-    bBasisPoints = false;
-    switch (Stat)
-    {
-    case ELDDemoBonusStat::ADFlat: Attribute = EAttribute::AD; return true;
-    case ELDDemoBonusStat::APFlat: Attribute = EAttribute::AP; return true;
-    case ELDDemoBonusStat::MaxHPFlat: Attribute = EAttribute::MaxHP; return true;
-    case ELDDemoBonusStat::ResistFlat: Attribute = EAttribute::Resist; return true;
-    case ELDDemoBonusStat::CooldownHasteFlat: Attribute = EAttribute::CooldownHaste; return true;
-    case ELDDemoBonusStat::AttackRangeCmFlat: Attribute = EAttribute::AttackRange; return true;
-    case ELDDemoBonusStat::AttackSpeedBonusRatio: Attribute = EAttribute::AttackSpeed; bRatio = bBasisPoints = true; return true;
-    case ELDDemoBonusStat::MoveSpeedBonusRatio: Attribute = EAttribute::MoveSpeed; bRatio = bBasisPoints = true; return true;
-    case ELDDemoBonusStat::ADBonusRatio: Attribute = EAttribute::AD; bRatio = bBasisPoints = true; return true;
-    case ELDDemoBonusStat::HPRegenFlat: Attribute = EAttribute::HPRegen; return true;
-    case ELDDemoBonusStat::MomentumRegenFlat: Attribute = EAttribute::MomentumRegen; return true;
-    case ELDDemoBonusStat::APBonusRatio: Attribute = EAttribute::AP; bRatio = bBasisPoints = true; return true;
-    case ELDDemoBonusStat::CritChanceBonusRatio:
-        // Probability points add to the base chance; they are not a percentage of it.
-        Attribute = EAttribute::CritChance;
-        bBasisPoints = true;
-        return true;
-    default:
-        Attribute = EAttribute::Count;
-        return false;
-    }
+    Attribute = BonusAttribute(Stat);
+    bRatio = Stat == ELDDemoBonusStat::AttackSpeedBonusRatio || Stat == ELDDemoBonusStat::MoveSpeedBonusRatio
+        || Stat == ELDDemoBonusStat::ADBonusRatio || Stat == ELDDemoBonusStat::APBonusRatio;
+    // Crit chance probability points add to the base chance; they are not a percentage of it.
+    bBasisPoints = bRatio || Stat == ELDDemoBonusStat::CritChanceBonusRatio;
+    return Attribute != EAttribute::Count;
 }
 
 // Stats whose amount is an exact rational in FLDDemoStatBonus::Cm (cm, hp/s or momentum/s) rather than a scaled integer.
@@ -224,7 +205,7 @@ private:
     }
 
     // Spec §6.1: every installed card once by serial (ascending), a catalog card on a target of its form; its effects grown
-    // for the build level (LDSkillGrowth::GrowEffect, the same rule as an active's value set).
+    // for the build level (LDSkillGrowth::GrowEffect with the generic skill step).
     bool ResolveCards()
     {
         const FLDDemoContentParameters& P = Content.Parameters;
@@ -716,28 +697,44 @@ private:
             Term.Level = Build.Level;
             for (const FLDDemoEffectDefinition& Effect : Cards[Index].Definition->Effects)
             {
+                if (Term.TargetKind == ELDCardTargetKind::Skill && Effect.GetOp() == ELDDemoEffectOp::StatScale
+                    && ELDSkillScaleTerm(Effect.ScaleTerm) == ELDSkillScaleTerm::KnockbackDistance)
+                { Out.RunUpWindowMs = FMath::Max(Out.RunUpWindowMs, Effect.DurationMs); }
                 if (Effect.Opcode < FLDAttributeProjection::CardOpWords * 64)
                 { Out.CardOps[Effect.Opcode / 64] |= uint64(1) << (Effect.Opcode % 64); }
             }
         }
-        // A completed recipe is one more build card on its skill (LDSkillCraft::SkillRecipe): its operations join the index.
+        // Every completed recipe is one more build card on its skill (LDSkillCraft::SkillRecipes): its operations join the index.
         TArray<FName, TInlineAllocator<4>> Skills;
         for (const FLDInstalledCardTerm& Term : Out.InstalledCards)
         {
             if (Term.TargetKind == ELDCardTargetKind::Skill && !Term.Active.IsNone()) { Skills.AddUnique(Term.Active); }
         }
+        TArray<const FLDDemoRecipeDefinition*> SkillCompleted;
         for (const FName Active : Skills)
         {
             const FLDDemoAbilityDefinition* Host = nullptr;
             FString LookupError;
             if (!Catalog.FindAbilityByName(Active, Host, LookupError) || !Host) { continue; }
-            if (const FLDDemoRecipeDefinition* Recipe = LDSkillCraft::SkillRecipe(Out, Active, Content, Host->Target.Mode))
+            LDSkillCraft::SkillRecipes(Out, Active, Content, Host->Target.Mode, SkillCompleted);
+            for (const FLDDemoRecipeDefinition* Recipe : SkillCompleted)
             {
                 for (const FLDDemoEffectDefinition& Effect : Recipe->Effects)
                 {
                     if (Effect.Opcode < FLDAttributeProjection::CardOpWords * 64)
                     { Out.CardOps[Effect.Opcode / 64] |= uint64(1) << (Effect.Opcode % 64); }
                 }
+            }
+        }
+        // Each completed body recipe (P4-A) is one more body card: its operations join the index too.
+        TArray<const FLDDemoRecipeDefinition*> BodyCompleted;
+        LDSkillCraft::BodyRecipes(Out, Content, BodyCompleted);
+        for (const FLDDemoRecipeDefinition* BodyRow : BodyCompleted)
+        {
+            for (const FLDDemoEffectDefinition& Effect : BodyRow->Effects)
+            {
+                if (Effect.Opcode < FLDAttributeProjection::CardOpWords * 64)
+                { Out.CardOps[Effect.Opcode / 64] |= uint64(1) << (Effect.Opcode % 64); }
             }
         }
         Out.bCardOpsIndexed = true;
@@ -1039,6 +1036,25 @@ FLDResourceMaxChangeResult ResourceMaxChange(const FLDResourceMaxChangeInput& In
     FLDResourceMaxChangeResult Result;
     Result.Value.Emplace().NewCurrentP2 = NewCurrent;
     return Result;
+}
+
+ELDProjectedAttribute BonusAttribute(ELDDemoBonusStat Stat)
+{
+    switch (Stat)
+    {
+    case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return EAttribute::AD;
+    case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return EAttribute::AP;
+    case ELDDemoBonusStat::MaxHPFlat: return EAttribute::MaxHP;
+    case ELDDemoBonusStat::ResistFlat: return EAttribute::Resist;
+    case ELDDemoBonusStat::CooldownHasteFlat: return EAttribute::CooldownHaste;
+    case ELDDemoBonusStat::AttackRangeCmFlat: return EAttribute::AttackRange;
+    case ELDDemoBonusStat::AttackSpeedBonusRatio: return EAttribute::AttackSpeed;
+    case ELDDemoBonusStat::MoveSpeedBonusRatio: return EAttribute::MoveSpeed;
+    case ELDDemoBonusStat::CritChanceBonusRatio: return EAttribute::CritChance;
+    case ELDDemoBonusStat::HPRegenFlat: return EAttribute::HPRegen;
+    case ELDDemoBonusStat::MomentumRegenFlat: return EAttribute::MomentumRegen;
+    default: return EAttribute::Count;
+    }
 }
 }
 

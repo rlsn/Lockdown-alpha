@@ -151,3 +151,13 @@ bool LDLeaderNotice::Resolve(const FLDDemoContentSnapshot& Content, int64 Starte
     Error.Reset();
     return true;
 }
+
+int32 LDLeaderNotice::SavedPool(int64 SinceMs, int64 NowMs, int64 EveryMs)
+{
+    return EveryMs > 0 && NowMs > SinceMs ? int32(FMath::Min<int64>((NowMs - SinceMs) / EveryMs, MAX_uint8)) : 0;
+}
+
+int64 LDLeaderNotice::BountyPayout(int64 Pool, int64 Min, int64 Max)
+{
+    return FMath::Clamp<int64>(Pool, Min, FMath::Max(Min, Max));
+}

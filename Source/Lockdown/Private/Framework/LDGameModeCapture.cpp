@@ -43,8 +43,12 @@ bool ALDGameMode::RejudgeCapturePresence(const FGuid& Contender, const FLDCombat
     if (FLDCaptureTrack* Track = CaptureTracks.Find(Contender))
     {
         Fact.bInside = CaptureCircle.Contains(FootCm, Support);
-        if (Track->bInside != Fact.bInside && !CaptureReducer.Enqueue(Fact, Error)) { return false; }
+        // P4-B: a disconnected contender keeps its physical track but no longer counts on the turf.
+        if (Track->bInside != Fact.bInside && !IsContenderDisconnected(Contender) && !CaptureReducer.Enqueue(Fact, Error)) { return false; }
         Track->bInside = Fact.bInside;
+        const uint64 Pushes = Combat ? Combat->ReadKnockbackSerial(Body) : 0;
+        TurfRush.NoteFoot(Contender, FootCm, Pushes);
+        if (Escort.IsRunning()) { Escort.Rush.NoteFoot(Contender, FootCm, Pushes); }
     }
     Error.Reset();
     return true;
@@ -77,8 +81,15 @@ bool ALDGameMode::InitializeCaptureMatch(FString& Error)
     TurfLastDelivery.Reset();
     TurfMarkerCm.Reset();
     PendingEmblemKnocks.Reset();
+    PendingDeliveryAdvances.Reset();
+    TurfShoves.Reset();
+    TurfPrevBodies.Reset();
+    TurfPrevStepAtMs = -1;
     PendingMintRewards.Reset();
     CarrierTrails.Reset();
+    Chase = {};
+    EscortPathSampledAtMs = 0;
+    bEscortPathBlind = false;
     ZoneContestMasks.Reset();
     OwnArenas.Reset();
     LockerOpeners.Reset();
@@ -129,11 +140,14 @@ ELDCommitReject ALDGameMode::PublishCaptureMotion(const FLDGameplayWritePermit& 
     const int64 AtMs = Permit.GetBoundary().AtMs;
     const int64 FirstOpenMs = FMath::Max<int64>(CaptureReducer.GetClosedThroughMs() + 1, 0);
     FString Error;
+    // P4-B: a disconnected contender's crossings keep its physical track; the spray reducer already counts it outside.
+    const bool bQuiet = IsContenderDisconnected(Batch.Body.Victim.EntityId);
     // The turf's crossings of this batch, enqueued in order.
     const auto Publish = [&](const FLDCaptureCircle& Circle, FLDCaptureReducer& Reducer, bool& InOutInside)
     {
         TArray<FLDCaptureCrossing> Crossings;
         if (!LDCaptureCircle::Extract(Circle, Batch, InOutInside, Crossings, Error)) { return false; }
+        if (bQuiet) { return true; }
         for (const FLDCaptureCrossing& Crossing : Crossings)
         {
             FLDCaptureEvent Fact;
@@ -158,6 +172,17 @@ ELDCommitReject ALDGameMode::PublishCaptureMotion(const FLDGameplayWritePermit& 
     }
     Track->bInside = Inside;
     Track->LastStep = Batch.Step.StepSerial;
+    const FGuid& Id = Batch.Body.Victim.EntityId;
+    const uint64 Pushes = Combat ? Combat->ReadKnockbackSerial(Batch.Body) : 0;
+    if (TurfRush.GetDeliveries().Contains(Id))
+    {
+        // The gate is a convex XY disk. A segment cannot leave it if both ends stay in, but a later segment can return.
+        for (const auto& Record : Batch.Records) { TurfRush.NoteFoot(Id, Record.ToFootCm, Pushes); }
+    }
+    if (Escort.IsRunning() && Escort.Rush.GetDeliveries().Contains(Id))
+    {
+        for (const auto& Record : Batch.Records) { Escort.Rush.NoteFoot(Id, Record.ToFootCm, Pushes); }
+    }
     return ELDCommitReject::None;
 }
 
@@ -265,6 +290,21 @@ ELDCommitReject ALDGameMode::PublishCaptureEligibility(const FLDGameplayWritePer
     {
         FLDCaptureTrack& Track = CaptureTracks.FindOrAdd(Id);
         Track = {Event.Body, Fact.bInside, AuthorityStep.StepSerial, 0};
+        // P4-B: a disconnected contender's new life (a respawn, a phase move) starts outside the spray wherever it stands.
+        if (Fact.bInside && IsContenderDisconnected(Id))
+        {
+            FLDCaptureEvent Out;
+            Out.Kind = ELDCaptureEventKind::Presence;
+            Out.Body = Event.Body;
+            Out.Time = Event.Time;
+            Out.Phase = Phase;
+            Out.bInside = false;
+            if (!CaptureReducer.Enqueue(Out, Error))
+            {
+                UE_LOG(LogLDMatch, Warning, TEXT("LD_CAPTURE_FACT_REJECTED %s"), *Error);
+                return ELDCommitReject::InvalidRequest;
+            }
+        }
     }
     else if (bKill)
     {
@@ -307,7 +347,7 @@ ELDCommitReject ALDGameMode::PublishCaptureEligibility(const FLDGameplayWritePer
     return ELDCommitReject::None;
 }
 
-ELDCommitReject ALDGameMode::PublishCaptureInterrupt(const FLDGameplayWritePermit& Permit, const FLDCombatBodyRef& Body)
+ELDCommitReject ALDGameMode::PublishCaptureInterrupt(const FLDGameplayWritePermit& Permit, const FLDCombatBodyRef& Body, ELDControlKind Kind)
 {
     const ELDCommitPhase Phase = Permit.GetPhase();
     if (Phase != ELDCommitPhase::Actions && Phase != ELDCommitPhase::Effects) { return ELDCommitReject::WrongPhase; }
@@ -327,11 +367,19 @@ ELDCommitReject ALDGameMode::PublishCaptureInterrupt(const FLDGameplayWritePermi
         UE_LOG(LogLDMatch, Warning, TEXT("LD_CAPTURE_FACT_REJECTED %s"), *Error);
         return ELDCommitReject::InvalidRequest;
     }
-    // A hard control also breaks a carrier's delivery channel.
+    if (Kind != ELDControlKind::Stun) { return ELDCommitReject::None; }
     TArray<FLDTurfEvent> Events;
     TurfRush.Interrupt(Body.Victim.EntityId, Permit.GetBoundary().AtMs, Events);
     LogTurfEvents(Events);
     bPublicMatchDirty |= !Events.IsEmpty();
+    // Phase 2B F3: the same D0 rule breaks the escort's dock read (a stun 盾在人在 did not hold; never a pin).
+    if (Escort.IsRunning())
+    {
+        TArray<FLDTurfEvent> EscortEvents;
+        Escort.Rush.Interrupt(Body.Victim.EntityId, Permit.GetBoundary().AtMs, EscortEvents);
+        LogEscortEvents(EscortEvents, GetFieldNowMs());
+        bPublicMatchDirty |= !EscortEvents.IsEmpty();
+    }
     return ELDCommitReject::None;
 }
 
@@ -362,6 +410,36 @@ void ALDGameMode::QueueLeaveFact(const FGuid& ContenderId)
         return;
     }
     CaptureTracks.Remove(ContenderId);
+}
+
+void ALDGameMode::QueueCapturePresence(const FGuid& ContenderId, bool bInside)
+{
+    if (!IsGameplayWriteOpen(MatchContext) || !CaptureReducer.IsActive()) { return; }
+    const FLDCaptureTrack* Track = CaptureTracks.Find(ContenderId);
+    // A dead or retired body has no presence to change; its next life starts its own (PublishCaptureEligibility).
+    if (!Track || !CaptureReducer.IsCommittedAliveBody(Track->Body)) { return; }
+    FLDCaptureEvent Fact;
+    Fact.Kind = ELDCaptureEventKind::Presence;
+    Fact.Phase = ELDCommitPhase::Session;
+    Fact.Body = Track->Body;
+    Fact.bInside = bInside;
+    // Like a leave, at its actual receipt instant after the last closed boundary.
+    const double WorldNow = GetWorld()->GetTimeSeconds();
+    double AtSeconds = WorldNow - AuthorityOriginWorldSeconds;
+    if (!FMath::IsFinite(AtSeconds) || AtSeconds < AuthorityNowSeconds) { AtSeconds = AuthorityNowSeconds; }
+    FString Error;
+    if (!FLDCaptureEventTime::FromSeconds(AtSeconds, Fact.Time, Error))
+    {
+        FaultAuthority(Error);
+        return;
+    }
+    Fact.Time.BucketMs = FMath::Max(Fact.Time.BucketMs, CaptureReducer.GetClosedThroughMs() + 1);
+    if (!EnqueueCaptureFact(Fact, nullptr, nullptr, Error))
+    {
+        FaultAuthority(TEXT("A disconnect could not reach the capture reducer: ") + Error);
+        return;
+    }
+    UE_LOG(LogLDMatch, Display, TEXT("LD_CAPTURE_PRESENCE_SESSION contender=%s inside=%d"), *LDLog::Id(ContenderId), bInside ? 1 : 0);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -424,10 +502,11 @@ uint8 ALDGameMode::ZoneContestMaskOf(const FGuid& Contender, int64 AtMs) const
         Combat->ReadZoneContests(CaptureCircle.CenterCm, CaptureCircle.RadiusCm, AtMs, Contesting);
         if (Contesting.Contains(Contender)) { Mask |= 1u; }
     }
-    if (Objective.View.Kind == ELDObjectiveKind::MiniFlag && Objective.View.Phase == ELDObjectivePhase::Open)
+    for (const FLDObjectiveView& View : Objective.Views)
     {
-        Combat->ReadZoneContests(FVector2D(Objective.View.CentreCm), Objective.View.RadiusCm, AtMs, Contesting);
-        if (Contesting.Contains(Contender)) { Mask |= FLDOwnerPacingView::ZoneObjectiveBit; }
+        if (!View.IsOpenFlag()) { continue; }
+        Combat->ReadZoneContests(FVector2D(View.CentreCm), View.RadiusCm, AtMs, Contesting);
+        if (Contesting.Contains(Contender)) { Mask |= FLDOwnerPacingView::ZoneObjectiveBitOf(View.Slot); }
     }
     return Mask;
 }
@@ -607,6 +686,7 @@ bool ALDGameMode::TryCloseMatch(ELDMatchEndReason Reason, const FGuid& Winner, i
         Row.Assists = Record->Assists;
         Row.CompletedSprays = CaptureReducer.GetCompletedSprays(Id);
         Row.TurfScore = TurfRush.GetScore(Id);
+        if (const FLDTurfScore* Turf = TurfRush.GetScores().Find(Id); Turf && Turf->Score > 0) { Row.TurfReachedAtMs = Turf->ReachedAtMs; }
         if (!Progression->ReadFinalLevel(*this, Id, Row.FinalLevel, Error))
         {
             if (Error.IsEmpty()) { Error = TEXT("Progression refused a committed final level."); }
@@ -614,6 +694,15 @@ bool ALDGameMode::TryCloseMatch(ELDMatchEndReason Reason, const FGuid& Winner, i
         }
     }
     FillResultDecider(View);
+    // P3-E: the final's wave story, recorded on the authority only and frozen here with the result. The story never blocks
+    // the result: a summary the validator refuses is dropped, the result locks without it.
+    TurfRush.FreezeWaves(EndedAtMs, RosterOrder, LDCapture::MaxResultWaves, View.Waves);
+    if (!View.Waves.IsEmpty() && !LDCapture::ValidateResultView(View, Error, IsVFXTestMode()))
+    {
+        UE_LOG(LogLDMatch, Warning, TEXT("LD_RESULT_WAVES_DROPPED generation=%u waves=%d reason=%s"), MatchContext.Generation,
+            View.Waves.Num(), *LDLog::Quote(Error));
+        View.Waves.Reset();
+    }
     if (!LDCapture::ValidateResultView(View, Error, IsVFXTestMode())) { return false; }
     if (GateRevision == MAX_uint64)
     {
@@ -700,6 +789,8 @@ void ALDGameMode::PublishMatchOutcome()
                 continue;
             }
             Row.Build = MoveTemp(Build);
+            // P3-E: the short style title beside the name (a completed recipe or a top-tier milestone, public now).
+            if (DemoContent) { Row.StyleTitle = LDCapture::StyleTitle(Row.Build, DemoContent->Get()); }
         }
         // The gate is already closed: providers may only cancel and clean up.
         FLDMatchClosed Closed;
@@ -802,7 +893,15 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
                     Row.DeliverDueAtMs = Delivery->DueAtMs;
                     Row.DeliverKeptMs = Delivery->KeptMs;
                     Row.bDeliverHeld = Delivery->bHeld;
+                    Row.Ping.bZoneHeld = Delivery->bHeld && Delivery->bZoneHeld;
                 }
+                if (const FLDCarrierPing* Ping = Chase.Pings.Find(Emblem.Serial); Ping && Ping->Carrier == Emblem.Carrier)
+                {
+                    Row.Ping.PulseAtMs = Ping->PulseAtMs;
+                    Row.Ping.NextPulseAtMs = Ping->NextPulseAtMs;
+                    Row.Ping.bLive = Ping->bLive;
+                }
+                Row.Ping.bOverheated = IsCarrierOverheated(Emblem.Carrier);
             }
             else { Row.PositionCm = Emblem.PositionCm; }
         }
@@ -813,10 +912,28 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
     {
         View.Airdrop = Airdrop.View();
         View.Leader = LeaderNotice.View();
+        View.Leader.BountyPool = uint8(FMath::Clamp(BountyPoolOf(View.Leader.Leader), 0, 255));
+        View.Leader.RunnerUpBountyPool = uint8(FMath::Clamp(BountyPoolOf(View.Leader.RunnerUp), 0, 255));
         View.Boss = Camps ? Camps->BossView() : FLDBossView();
         FieldMarkers.View(View.Markers);
-        // P6: the current (or last) mid-field objective and the delivery lockers out now.
-        View.Objective = Objective.View;
+        // Phase 2D: the running timed segment's camp plan, or in a rest the coming one's.
+        const int32 PlanSegment = Timeline.GetStage() == ELDMatchStage::Field ? int32(Timeline.GetFieldSegment())
+            : Timeline.GetStage() == ELDMatchStage::Rest ? int32(Timeline.GetRestIndex()) : INDEX_NONE;
+        if (CampPlans.IsValidIndex(PlanSegment))
+        {
+            const FCampPlan& Plan = CampPlans[PlanSegment];
+            FLDCampActivationView& Rotation = View.CampActivation;
+            Rotation.bPlanned = true;
+            Rotation.Segment = uint8(PlanSegment);
+            Rotation.ActiveCamps = Plan.Active;
+            Rotation.Hotspots = Plan.Hotspots;
+            Rotation.HotRadiusCm = float(Plan.HotRadiusCm);
+            const int64 Lead = DemoContent ? DemoContent->Get().Parameters.Economy.HotspotSmokeLeadMs : 0;
+            Rotation.SmokeUntilT = Plan.HotspotOpensT;
+            Rotation.SmokeFromT = FMath::Max<int64>(0, Plan.HotspotOpensT - Lead);
+        }
+        // P6 / Phase 2B: the current (or last) segment's mid-field objective rows and the delivery lockers out now.
+        View.Objectives = Objective.Views;
         Lockers.View(GetFieldNowMs(), View.Lockers);
     }
     BuildDailyView(View.Daily);

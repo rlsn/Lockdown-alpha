@@ -3,6 +3,7 @@
 #include "UI/LDHUDStyle.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIIcons.h"
+#include "UI/LDUIInks.h"
 #include "UI/LDWidgets.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Framework/LDPlayerController.h"
@@ -33,11 +34,11 @@ constexpr double StatCoalesceSeconds=.12;
 constexpr double StatAwaitTimeout=5.;
 const FLinearColor StatFill(.02f,.03f,.05f,.9f);
 const FLinearColor StatEdge(1,1,1,.18f);
-const FLinearColor StatPlusFill(FColor(0xFF,0xC8,0x3D));
-const FLinearColor StatPlusHover(FColor(0xFF,0xD8,0x66));
-const FLinearColor StatPlusPress(FColor(0xE6,0xAE,0x2A));
+const FLinearColor StatPlusFill=LDInk::PromptGold;
+const FLinearColor StatPlusHover=LDInk::PromptGoldHot;
+const FLinearColor StatPlusPress=LDInk::PromptGoldDown;
 const FLinearColor StatPlusIdle(.16f,.17f,.19f);
-const FLinearColor StatPlusInk(FColor(0x1A,0x13,0x00));
+const FLinearColor StatPlusInk=LDInk::PromptGoldWords;
 
 FSlateRoundedBoxBrush StatRound(float Radius,const FLinearColor& Edge,float Width)
 {FSlateRoundedBoxBrush Brush(FLinearColor::White,Radius,Edge,Width);Brush.OutlineSettings.bUseBrushTransparency=true;return Brush;}
@@ -57,33 +58,45 @@ void StatBold(UTextBlock* Text,int32 Outline)
 }
 int32 StatSum(const TArray<int32>& Counts){int32 Total=0;for(const int32 Count:Counts){Total+=Count;}return Total;}
 int32 StatAbsSum(const TArray<int32>& Counts){int32 Total=0;for(const int32 Count:Counts){Total+=FMath::Abs(Count);}return Total;}
+bool StatLive(ESlateVisibility Visibility){return Visibility!=ESlateVisibility::Collapsed&&Visibility!=ESlateVisibility::Hidden;}
+}
+
+int32 LDStatSteps::ModifierStep(bool bShift,int64 Limit)
+{
+    if(Limit<=0){return 0;}
+    return bShift?int32(FMath::Min<int64>(Limit,ShiftBurst)):1;
 }
 
 TSharedRef<SWidget> ULDStatBar::RebuildWidget()
 {
     // The HUD keeps the bar collapsed (the build page draws allocation): only a default-visible bar becomes hit-through.
     if(GetVisibility()==ESlateVisibility::Visible){SetVisibility(ESlateVisibility::SelfHitTestInvisible);}
+    bLive|=StatLive(GetVisibility());
     if(!Row)
     {
         auto* Root=WidgetTree->ConstructWidget<UVerticalBox>();Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);WidgetTree->RootWidget=Root;
         Row=WidgetTree->ConstructWidget<UHorizontalBox>();Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
         Root->AddChildToVerticalBox(Row);
-        // Until the catalog and the own view arrive the block says so instead of showing empty stats.
-        Syncing=LDWidgets::Text(WidgetTree,TEXT("属性同步中"),LDHUDStyle::TypeSmall);Syncing->SetAutoWrapText(false);Syncing->SetColorAndOpacity(LDHUDStyle::TextSecondary);
+        // Until the catalog and the own view arrive the block stays blank instead of showing empty stats.
+        Syncing=LDWidgets::Text(WidgetTree,TEXT(""),LDHUDStyle::TypeSmall);Syncing->SetAutoWrapText(false);Syncing->SetColorAndOpacity(LDHUDStyle::TextSecondary);
         Syncing->SetVisibility(ESlateVisibility::Collapsed);
         Root->AddChildToVerticalBox(Syncing)->SetPadding(FMargin(0,StatPlusHeight,0,0));
     }
+    Refresh();
     return Super::RebuildWidget();
 }
+void ULDStatBar::SetVisibility(ESlateVisibility InVisibility){Super::SetVisibility(InVisibility);if(StatLive(InVisibility)){Wake();}}
+void ULDStatBar::Wake(){if(!bLive||(!Cells.IsEmpty()&&!Cells[0].Box)){bLive=true;Refresh();}}
 void ULDStatBar::BuildCells()
 {
-    // Cells are built once from the catalog this process plays; a hot reload changes numbers only, never the ids.
-    if(!LatestContent||!Row||!Cells.IsEmpty()){return;}
+    // Cells are built once from the catalog this process plays; a hot reload changes numbers only, never the ids. Their
+    // widgets wait for a live bar (shown, or reached by a probe): the HUD keeps it collapsed and only queues points.
+    if(LatestContent&&Cells.IsEmpty()){for(const FLDDemoStatDefinition* Stat:LatestContent->StatsInDesignOrder()){Cells.AddDefaulted_GetRef().StatId=FName(*Stat->Id);}}
+    if(!bLive||!Row||Cells.IsEmpty()||Cells[0].Box){return;}
     const TArray<const FLDDemoStatDefinition*> StatOrder=LatestContent->StatsInDesignOrder();
-    for(int32 Index=0;Index<StatOrder.Num();++Index)
+    for(int32 Index=0;Index<Cells.Num()&&Index<StatOrder.Num();++Index)
     {
-        FCell& Cell=Cells.AddDefaulted_GetRef();
-        Cell.StatId=FName(*StatOrder[Index]->Id);
+        FCell& Cell=Cells[Index];
         // The "+" sits right above the icon in a reserved strip, so moving the pointer up to it never leaves the cell.
         Cell.Plus=LDWidgets::Button(WidgetTree,TEXT("+"),[this,Index](){Allocate(Index);},true,FName(*(TEXT("HUDStatPlus_")+StatOrder[Index]->Id)));
         // Held, it keeps adding a point at a time until the points run out.
@@ -158,7 +171,7 @@ FLDProgressionView ULDStatBar::EffectiveView() const
 }
 int32 ULDStatBar::Waiting() const{return StatAbsSum(Queued)+StatAbsSum(InFlight);}
 int32 ULDStatBar::StagedTotal() const{return StatSum(Draft);}
-ULDCommandButton* ULDStatBar::PlusButton(int32 Index) const{return Cells.IsValidIndex(Index)?Cells[Index].Plus:nullptr;}
+ULDCommandButton* ULDStatBar::PlusButton(int32 Index) const{const_cast<ULDStatBar*>(this)->Wake();return Cells.IsValidIndex(Index)?Cells[Index].Plus:nullptr;}
 
 void ULDStatBar::Present(const FLDProgressionView* View,uint32 Match,uint32 Life,LDProgression::EMatchStage Stage,ELDLifePhase LifePhase,
     const FLDDemoContentDefinitions* Content,const TArray<FLDCombatAttributeRowView>& Attributes,bool bShown,
@@ -167,7 +180,7 @@ void ULDStatBar::Present(const FLDProgressionView* View,uint32 Match,uint32 Life
     // Another match's answers never reach this one: its waiting points end with it.
     // The same inputs as the last sample, with no point waiting to change: the cells already show them.
     const bool bSame=bPresented&&Match==LatestMatch&&Life==LatestLife&&Stage==LatestStage&&LifePhase==LatestLifePhase&&Content==LatestContent
-        &&ContentSnapshot==LatestSnapshot&&Combat==LatestCombat&&bShown==bShownNow&&bLatestView==(View!=nullptr)&&!Cells.IsEmpty()
+        &&ContentSnapshot==LatestSnapshot&&Combat==LatestCombat&&bShown==bShownNow&&bLatestView==(View!=nullptr)&&!Cells.IsEmpty()&&(!bLive||Cells[0].Box)
         &&(!View||LDHUD::SameProgression(Latest,*View))&&LDHUD::SameAttributes(LatestAttributes,Attributes);
     if(bSame&&PendingRequest==0&&AwaitRevision==0&&StatAbsSum(Queued)==0){return;}
     if(Match!=LatestMatch){PendingRequest=0;AwaitRevision=0;LastBatchSentAt=-1.;Queued.Reset();InFlight.Reset();}
@@ -198,6 +211,8 @@ void ULDStatBar::Present(const FLDProgressionView* View,uint32 Match,uint32 Life
 }
 void ULDStatBar::Refresh()
 {
+    BuildCells();
+    if(!bLive||!Row){return;}
     const bool bStats=Usable();
     StatShown(Syncing,!bStats,ESlateVisibility::HitTestInvisible);
     StatShown(Row,bStats,ESlateVisibility::SelfHitTestInvisible);
@@ -237,9 +252,7 @@ void ULDStatBar::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     int32 Next=INDEX_NONE;
     if(bShownNow&&FSlateApplication::IsInitialized())
     {
-        const FVector2D Pointer=FSlateApplication::Get().GetCursorPos();
-        for(int32 Index=0;Index<Cells.Num();++Index)
-        {if(Cells[Index].Box&&Cells[Index].Box->IsVisible()&&Cells[Index].Box->GetCachedGeometry().IsUnderLocation(Pointer)){Next=Index;break;}}
+        Next=CellAt(FSlateApplication::Get().GetCursorPos());
         if(Next==INDEX_NONE&&Cells.IsValidIndex(PinnedHover)){Next=PinnedHover;}
     }
     if(Next!=HoveredIndex){HoveredIndex=Next;Refresh();}
@@ -266,11 +279,20 @@ const UWidget* ULDStatBar::Hovered(LDHUD::FActionDetailView& Out) const
     if(!Preview.MilestoneProgress.IsEmpty()){Lines.Add(Preview.MilestoneProgress);}
     if(!Preview.MilestoneRule.IsEmpty()){Lines.Add(Preview.MilestoneRule);}
     if(!Preview.UnlockNotice.IsEmpty()&&Available()>0){Lines.Add(Preview.UnlockNotice);}
-    Lines.Add(TEXT("Shift+点击：±5 属性点 · Ctrl+点击：补到下一档"));
     if(Preview.bMilestoneLossWarning&&!Preview.RefundWarning.IsEmpty()){Lines.Add(Preview.RefundWarning);}
     Out.Body=FString::Join(Lines,TEXT("\n"));
     if(Available()>0&&!Gate.bCanAllocate){Out.Body+=TEXT("\n\n现在不能加点：")+Gate.AllocateBlocked;}
     return Cell.Box;
+}
+
+UWidget* ULDStatBar::MilestoneCell(int32 MilestoneIndex) const
+{
+    for(const FCell& Cell:Cells)
+    {
+        ELDMilestoneStat Stat=ELDMilestoneStat::Count;
+        if(LDMilestones::StatOf(Cell.StatId.ToString(),Stat)&&int32(Stat)==MilestoneIndex){return Cell.Box;}
+    }
+    return nullptr;
 }
 
 int32 ULDStatBar::MilestonePoints(int32 Index,int32 Allocated) const
@@ -303,7 +325,7 @@ int32 ULDStatBar::ResolveAllocateStep(int32 Index,int32 Points,int64 Free) const
     }
     if(Mods.IsShiftDown())
     {
-        return int32(FMath::Min<int64>(Free,5));
+        return LDStatSteps::ModifierStep(true,Free);
     }
     return 1;
 }
@@ -314,13 +336,20 @@ int32 ULDStatBar::ResolveRefundStep(int32 Index) const
     const int32 Current=EffectivePoints(Index);
     if(Current<=0){return 1;}
     const FModifierKeysState Mods=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetModifierKeys():FModifierKeysState();
-    if(Mods.IsShiftDown()){return FMath::Min(Current,5);}
-    return 1;
+    return LDStatSteps::ModifierStep(Mods.IsShiftDown(),Current);
+}
+
+void ULDStatBar::TellNoResult(const FString& Why) const
+{
+    if(!Notify){return;}
+    Notify(PendingPrefix()+Why);
+    LDWidgets::PlayCue(this,ELDAudioCue::UIReject);
 }
 
 void ULDStatBar::TellRefusal(const FString& Text) const
 {
     if(NotifyRefusal){NotifyRefusal(Text);}else if(Notify){Notify(Text);}
+    LDWidgets::PlayCue(this,ELDAudioCue::UIReject);
 }
 bool ULDStatBar::CanAllocate(int32 Index) const
 {
@@ -358,10 +387,12 @@ bool ULDStatBar::AddAllocation(int32 Index,int32 RequestedCount,bool bStage)
     Refresh();
     return true;
 }
-bool ULDStatBar::UndoStagedAllocation(int32 Index)
+bool ULDStatBar::UndoStagedAllocation(int32 Index,int32 RequestedCount)
 {
-    if(!Usable()||StagedPoints(Index)<=0){return false;}
-    --Draft[Index];
+    const int32 Staged=StagedPoints(Index);
+    if(!Usable()||Staged<=0){return false;}
+    const FModifierKeysState Mods=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetModifierKeys():FModifierKeysState();
+    Draft[Index]-=RequestedCount>0?FMath::Min(RequestedCount,Staged):LDStatSteps::ModifierStep(Mods.IsShiftDown(),Staged);
     return true;
 }
 void ULDStatBar::FinishAllocationDraft(bool bCommit)
@@ -397,33 +428,18 @@ bool ULDStatBar::Refund(int32 Index,int32 RequestedCount)
     Refresh();
     return true;
 }
+int32 ULDStatBar::CellAt(const FVector2D& Position) const
+{return Cells.IndexOfByPredicate([&Position](const FCell& Cell){return Cell.Box&&Cell.Box->IsVisible()&&Cell.Box->GetCachedGeometry().IsUnderLocation(Position);});}
 FReply ULDStatBar::NativeOnMouseButtonDown(const FGeometry& Geometry,const FPointerEvent& Event)
 {
-    if(Event.GetEffectingButton()==EKeys::RightMouseButton&&bShownNow)
-    {
-        for(int32 Index=0;Index<Cells.Num();++Index)
-        {
-            if(Cells[Index].Box&&Cells[Index].Box->IsVisible()&&Cells[Index].Box->GetCachedGeometry().IsUnderLocation(Event.GetScreenSpacePosition()))
-            {
-                Refund(Index);
-                return FReply::Handled();
-            }
-        }
-    }
+    const int32 Under=Event.GetEffectingButton()==EKeys::RightMouseButton&&bShownNow?CellAt(Event.GetScreenSpacePosition()):INDEX_NONE;
+    if(Under!=INDEX_NONE){Refund(Under);return FReply::Handled();}
     return Super::NativeOnMouseButtonDown(Geometry,Event);
 }
 FReply ULDStatBar::NativeOnMouseWheel(const FGeometry& Geometry,const FPointerEvent& Event)
 {
     // The wheel over a stat icon: up adds points, down takes points back (rest only); elsewhere the bar lets it pass.
-    int32 Under=INDEX_NONE;
-    if(bShownNow)
-    {
-        for(int32 Index=0;Index<Cells.Num();++Index)
-        {
-            if(Cells[Index].Box&&Cells[Index].Box->IsVisible()&&Cells[Index].Box->GetCachedGeometry().IsUnderLocation(Event.GetScreenSpacePosition()))
-            {Under=Index;break;}
-        }
-    }
+    const int32 Under=bShownNow?CellAt(Event.GetScreenSpacePosition()):INDEX_NONE;
     if(Under==INDEX_NONE||Event.GetWheelDelta()==0.f){return Super::NativeOnMouseWheel(Geometry,Event);}
     if(Event.GetWheelDelta()>0.f){Allocate(Under);}else{Refund(Under);}
     return FReply::Handled();
@@ -552,6 +568,7 @@ void ULDStatBar::ShowFinal(const FLDBuildReceipt& Receipt)
         if(AllocationApplied&&LDHUD::AppliedStatFeedback(Receipt,LatestMatch,LatestLife,Request,Cells.Num()))
         {AllocationApplied(Receipt);}
         // A single-stat refund names what came back (a respec's own line, FB-04).
+        if(Receipt.Kind==ELDBuildCommandKind::Respec&&Receipt.PointsRefunded>0){LDWidgets::PlayCue(this,LDHUD::BuildAppliedCue(Receipt.Kind));}
         if(Receipt.Kind==ELDBuildCommandKind::Respec&&Receipt.PointsRefunded>0&&Notify)
         {Notify(LDTerms::StatRefunded(Receipt.PointsRefunded,Receipt.UnspentPointsAfter));}
         // An allocation names each stat it raised and what is left, like the refund's line.
@@ -589,10 +606,10 @@ void ULDStatBar::HandleSubmit(const FLDSubmitResult& Result)
     case ELDAdmissionStatus::Final:
         if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);return;}
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(PendingPrefix()+TEXT("请求已结束。"));}
+        TellNoResult(TEXT("请求已结束。"));
         return;
     default:
-        if(Notify){Notify(PendingPrefix()+TEXT("无法识别服务器的答复。"));}
+        TellNoResult(TEXT("无法识别服务器的答复。"));
         return;
     }
 }
@@ -606,17 +623,17 @@ void ULDStatBar::HandleReceipt(const FLDBuildReceiptQueryResult& Result)
     case ELDReceiptLookup::Final:
         if(Result.bHasReceipt){ShowFinal(Result.Receipt);return;}
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(PendingPrefix()+TEXT("回执缺少结果。"));}
+        TellNoResult(TEXT("回执缺少结果。"));
         return;
     case ELDReceiptLookup::ReceiptExpired:
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(PendingPrefix()+TEXT("回执已过期。"));}
+        TellNoResult(TEXT("回执已过期。"));
         return;
     case ELDReceiptLookup::NotFound:
-        if(Notify){Notify(PendingPrefix()+TEXT("服务器没有找到这次请求。"));}
+        TellNoResult(TEXT("服务器没有找到这次请求。"));
         return;
     default:
-        if(Notify){Notify(PendingPrefix()+TEXT("回执查询无效。"));}
+        TellNoResult(TEXT("回执查询无效。"));
         return;
     }
 }

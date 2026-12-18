@@ -24,10 +24,12 @@ GEOMETRY_SHA = {  # printed by slice_slash.py; the FBX header carries a timestam
     "SM_LD_PropBrick": "93fcecead7e1802f5d4adccaa788b069ab5e2fc58f4b465d1535752ff7b7c604",  # printed by slice_props.py
     "SM_LD_PropFlyer": "ffbc0359c4d1881549ef648997f2aef448197ec0ee1bc64fce445cafb845e098",  # printed by slice_props.py
     "SM_LD_PropTape": "de10c14f33a093c141eb0f085679387b5e0ac1a935e0276e2c4ae67e2429b281",  # printed by slice_props.py
+    "SM_LD_SpeedPad": "21eb26ec2b8521081bf4ba3297c290e9d000411099a505a9e5767eecb2d03ac2",  # printed by slice_props.py
 }
 MESH_COUNTS = {"SM_LD_SlashCombo1": (365, 576), "SM_LD_SlashCombo2": (365, 576), "SM_LD_SlashCombo3": (730, 1152),
                "SM_LD_PropTakeout": (302, 576), "SM_LD_PropSlipper": (100, 184), "SM_LD_PropBag": (310, 596),
-               "SM_LD_PropBrick": (392, 756), "SM_LD_PropFlyer": (858, 636), "SM_LD_PropTape": (160, 80)}  # vertices, triangles
+               "SM_LD_PropBrick": (392, 756), "SM_LD_PropFlyer": (858, 636), "SM_LD_PropTape": (160, 80),
+               "SM_LD_SpeedPad": (1472, 2732)}  # vertices, triangles
 
 MASK = dict(alpha_packing="RGB = glow mask (R = G = B; 0 ink only, 0.6 element body, 1.0 white-hot core), A = coverage; ink = A > 0 with RGB = 0",
             srgb=False, compression="TC_Default (BC3/DXT5 with alpha) as the existing hit masks; TC_BC7 recommended for thin-line sheets", mips="generate (TMGS_FromTextureGroup)",
@@ -141,6 +143,8 @@ ASSETS = [
          usage="StaticMeshComponent of the skill's observed proxy with the flat character material tinted by the look.", units="centimetres", orientation="forward +X, up +Z", uv="one empty UV channel (the material does not sample it)", materials="two slots, Body and Trim, tinted by the game", pivot="the floor under its centre", extents_cm="x -42..42, y -30..30, z 0..17; both faces are modelled", budget="636 triangles, two opaque surfaces"),
     dict(id="SM_LD_PropTape", kind="static_mesh", file="Slice/SM_LD_PropTape.fbx", purpose="A metre of striped barrier tape sagging between its ends: the cordon, scaled along X to its span.",
          usage="StaticMeshComponent of the skill's observed proxy with the flat character material tinted by the look.", units="centimetres", orientation="forward +X, up +Z", uv="one empty UV channel (the material does not sample it)", materials="two slots, Body and Trim, tinted by the game", pivot="the middle of the line between its ends", extents_cm="x -50..50, y -2..2, z -16..7; both faces are modelled", budget="80 triangles, two opaque surfaces"),
+    dict(id="SM_LD_SpeedPad", kind="static_mesh", file="Slice/SM_LD_SpeedPad.fbx", purpose="The final's boost pad (加速带): a Fogport street air-pressure guide plate lying flat on its road, three forward-swept double chevrons lit along the way it boosts.",
+         usage="StaticMeshComponent of the pad's runway marker (ALDShowdownRingMarker), laid along the road's seated forward and slope: Body the flat character material tinted dark iron, Trim the slice material (M_LDSlice) with tex_slash_edge as its mask, Core the runway teal and Ink street gold, breathing.", units="centimetres", orientation="forward +X (the boost direction), up +Z", uv="Body faces UV 0; Trim faces carry one UV each into tex_slash_edge, read alike whether or not the import flips V: the chevrons on its white-hot core (middle row, Core colour), the fins and edge lines on its ink band (top and bottom rows, Ink colour)", materials="two slots, Body (dark-iron deck, riveted wings, intake louvres) and Trim (glowing chevrons, edge lines, outlet fins)", pivot="the ground under its centre", extents_cm="x -135..135, y -100..100 (deck +-82.5 with 37.5 cut corners), z 0..5.6; every point inside the 150 cm pickup circle; edge ramps 3 cm", budget="2732 triangles, one opaque and one translucent surface", blender="5.3.1"),
 ]
 
 
@@ -207,7 +211,7 @@ def main():
             e["geometry_sha256"] = GEOMETRY_SHA[asset["id"]]
             e["sha256_note"] = "sha256 is the committed FBX bytes; regenerating changes it (FBX creation timestamp), geometry_sha256 is the reproducible check"
             e["vertex_count"], e["triangle_count"] = MESH_COUNTS[asset["id"]]
-            e["fbx_export"] = "Blender 5.2.4 export_scene.fbx: apply_unit_scale, scale_length 0.01, axis_forward X, axis_up Z, mesh_smooth_type FACE, no leaf bones; verify orientation after import (see HANDOFF)"
+            e["fbx_export"] = "Blender " + e.pop("blender", "5.2.4") + " export_scene.fbx: apply_unit_scale, scale_length 0.01, axis_forward X, axis_up Z, mesh_smooth_type FACE, no leaf bones; verify orientation after import (see HANDOFF)"
         else:
             img = L.read_png(path)
             e["width"], e["height"] = img.shape[1], img.shape[0]

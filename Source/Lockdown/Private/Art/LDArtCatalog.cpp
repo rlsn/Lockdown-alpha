@@ -277,6 +277,9 @@ bool ULDArtCatalog::Resolve(FLDArtResolved& Out, FString& Error) const
     if (!Out.AirdropCrate || !ArtUsableTransform(AirdropTransform))
     { return ArtFail(Error, TEXT("The airdrop crate needs a catalog prop and a usable transform, found '") + AirdropProp + TEXT("'.")); }
     Out.AirdropTransform = AirdropTransform;
+    Out.PropsById = MoveTemp(PropsById);
     Error.Reset();
     return true;
 }
+
+const FLDArtProp* FLDArtResolved::FindProp(const FString& Id) const { return PropsById.FindRef(Id); }

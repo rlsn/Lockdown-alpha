@@ -1,7 +1,9 @@
 #include "UI/LDHUDModel.h"
+#include "UI/LDHUDStyle.h"
 #include "Core/LDLog.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIIcons.h"
+#include "UI/LDUIInks.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDCastLook.h"
 #include "Development/LDDemoContentDefinitions.h"
@@ -19,10 +21,14 @@
 #include "Combat/LDTacticalRules.h"
 #include "Combat/LDDamageRecap.h"
 #include "Combat/LDSkillCraft.h"
+#include "Combat/LDEffectOps.h"
 #include "Combat/LDChainRules.h"
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatKeywords.h"
 #include "Combat/LDMilestones.h"
+#include "Combat/LDGroundLanding.h"
+#include "Region/LDMapRegistry.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Internationalization/Regex.h"
 #include "Internationalization/StringTableCore.h"
 #include "Internationalization/StringTableRegistry.h"
@@ -98,42 +104,6 @@ void HudReportMissingText(const FString& Id)
     bool bAlready=false;Reported.Add(Id,&bAlready);
     if(!bAlready){UE_LOG(LogLDUI,Error,TEXT("LD_HUD_DISPLAY_TEXT_MISSING %s: the approved DemoContent display text is not registered; showing the stable id."),*Id);}
 }
-const TCHAR* HudStatusContentId(uint8 Id)
-{
-    switch(static_cast<ELDDemoStatusId>(Id))
-    {
-    case ELDDemoStatusId::Root: return TEXT("root");
-    case ELDDemoStatusId::Shield: return TEXT("shield");
-    case ELDDemoStatusId::CampReturning: return TEXT("camp_returning");
-    case ELDDemoStatusId::CampEnraged: return TEXT("camp_enraged");
-    case ELDDemoStatusId::CampGuarding: return TEXT("camp_guarding");
-    case ELDDemoStatusId::RespawnProtection: return TEXT("respawn_protection");
-    case ELDDemoStatusId::Slow: return TEXT("slow");
-    case ELDDemoStatusId::StatBoost: return TEXT("stat_boost");
-    case ELDDemoStatusId::Exposed: return TEXT("exposed");
-    case ELDDemoStatusId::Taunt: return TEXT("taunt");
-    case ELDDemoStatusId::Disarm: return TEXT("disarm");
-    case ELDDemoStatusId::Stun: return TEXT("stun");
-    case ELDDemoStatusId::Empowered: return TEXT("empowered");
-    case ELDDemoStatusId::Knockback: return TEXT("knockback");
-    case ELDDemoStatusId::Silence: return TEXT("silence");
-    case ELDDemoStatusId::Burn: return TEXT("burn");
-    case ELDDemoStatusId::AttackSlowed: return TEXT("attack_slowed");
-    case ELDDemoStatusId::Wet: return TEXT("wet");
-    case ELDDemoStatusId::Electrified: return TEXT("electrified");
-    case ELDDemoStatusId::Braced: return TEXT("braced");
-    case ELDDemoStatusId::Chilled: return TEXT("chilled");
-    case ELDDemoStatusId::Rotten: return TEXT("rotten");
-    case ELDDemoStatusId::ControlGuarded: return TEXT("control_guarded");
-    case ELDDemoStatusId::PushResist: return TEXT("push_resist");
-    case ELDDemoStatusId::FlopReady: return TEXT("flop_ready");
-    case ELDDemoStatusId::LockFree: return TEXT("lock_free");
-    case ELDDemoStatusId::Juggled: return TEXT("juggled");
-    case ELDDemoStatusId::Shattered: return TEXT("shattered");
-    case ELDDemoStatusId::Tethered: return TEXT("tethered");
-    default: return nullptr;
-    }
-}
 int64 HudWholePoints(int64 P2,bool bRoundUp)
 {
     return bRoundUp&&P2>0?(P2+99)/100:P2>=0?P2/100:-((-P2)/100);
@@ -187,12 +157,12 @@ FString LDHUD::ContentIconId(const FLDDemoContentDefinitions* Content,const FStr
 }
 FString LDHUD::StatusName(const FLDDemoContentDefinitions* Content,uint8 StatusId)
 {
-    const TCHAR* Id=HudStatusContentId(StatusId);
+    const TCHAR* Id=LDLog::StatusId(StatusId);
     return Id?ContentName(Content,Id):FString::Printf(TEXT("未知状态 #%d"),StatusId);
 }
 FString LDHUD::StatusIconId(const FLDDemoContentDefinitions* Content,uint8 StatusId)
 {
-    const TCHAR* Id=HudStatusContentId(StatusId);
+    const TCHAR* Id=LDLog::StatusId(StatusId);
     return Id?ContentIconId(Content,Id):FString();
 }
 bool LDHUD::StatusIsHardControl(uint8 StatusId)
@@ -259,7 +229,7 @@ LDHUD::FResourceView LDHUD::ResourceP2(const FString& Label,int64 CurrentP2,int6
     return View;
 }
 LDHUD::FLevelView LDHUD::Level(int32 InLevel,int32 MaxLevel,int64 CumulativeXp,int64 LevelThresholdXp,bool bHasNext,int64 NextThresholdXp,
-    int64 MaxLevelPointsXp,int32 MaxLevelPoints)
+    int64 MaxLevelPointsXp,int32 MaxLevelPoints,int64 MaxLevelPointsXpStep)
 {
     FLevelView View;
     if(InLevel<1||MaxLevel<1||InLevel>MaxLevel||CumulativeXp<LevelThresholdXp)
@@ -270,10 +240,15 @@ LDHUD::FLevelView LDHUD::Level(int32 InLevel,int32 MaxLevel,int64 CumulativeXp,i
         View.bMax=true;
         if(MaxLevelPointsXp>0&&MaxLevelPoints>0)
         {
-            // XP past the top threshold keeps paying points: show the way to the next grant.
-            const int64 Progress=(CumulativeXp-LevelThresholdXp)%MaxLevelPointsXp;
-            View.Fraction=float(double(Progress)/double(MaxLevelPointsXp));
-            View.Experience=FString::Printf(TEXT("%s %lld/%lld → +%d 属性点"),LDTerms::Experience,Progress,MaxLevelPointsXp,MaxLevelPoints);
+            // XP past the top threshold keeps paying points: show the way to the next grant of the overflow ladder.
+            const int64 Overflow=CumulativeXp-LevelThresholdXp;
+            const int64 Step=FMath::Max<int64>(0,MaxLevelPointsXpStep);
+            const int64 Paid=LDProgression::OverflowGrants(MaxLevelPointsXp,Step,Overflow);
+            const int64 Start=LDProgression::OverflowStepStartXP(MaxLevelPointsXp,Step,Paid);
+            const int64 Need=MaxLevelPointsXp+Paid*Step;
+            const int64 Progress=FMath::Clamp<int64>(Overflow-Start,0,Need);
+            View.Fraction=float(double(Progress)/double(FMath::Max<int64>(1,Need)));
+            View.Experience=FString::Printf(TEXT("%s %lld/%lld → +%d 属性点"),LDTerms::Experience,Progress,Need,MaxLevelPoints);
             return View;
         }
         View.Fraction=1.f;View.Experience=FString(LDTerms::Experience)+TEXT(" MAX");return View;
@@ -335,12 +310,15 @@ LDHUD::FCommissionStrip LDHUD::CommissionStrip(const FLDCommissionView& Own,int6
 {
     FCommissionStrip Out;
     if(!Own.IsOpen()){return Out;}
-    bool bElite=false,bEliteVoid=false,bMid=false,bMidVoid=false;int32 MidDone=0;
+    bool bElite=false,bEliteVoid=false,bMid=false;int32 MidCount=0,MidVoid=0;
     for(const FLDCommissionCampView& Camp:Own.Camps)
     {
         if(Camp.bElite){bElite=true;bEliteVoid|=Camp.bVoid;}
-        else{bMid=true;bMidVoid|=Camp.bVoid;MidDone+=Camp.bDone?1:0;}
+        else{bMid=true;++MidCount;MidVoid+=Camp.bVoid?1:0;}
     }
+    // Phase 2D 先清先结: any one live High camp still completes it.
+    const bool bMidVoid=bMid&&MidVoid==MidCount;
+    const int32 MidLive=MidCount-MidVoid;
     const int64 Seconds=FMath::Max<int64>(0,(LeftMs+999)/1000);
     Out.Clock=FString::Printf(TEXT("%lld:%02lld"),Seconds/60,Seconds%60);
     TArray<FString> Routes,Rewards;
@@ -352,14 +330,14 @@ LDHUD::FCommissionStrip LDHUD::CommissionStrip(const FLDCommissionView& Own,int6
     }
     if(bMid)
     {
-        Routes.Add(bMidVoid?FString::Printf(TEXT("%s 作废"),LDTerms::CampHigh):FString::Printf(TEXT("%s %d/2"),LDTerms::CampHigh,MidDone));
+        Routes.Add(bMidVoid?FString::Printf(TEXT("%s 作废"),LDTerms::CampHigh):FString::Printf(TEXT("%s 任 %d 选 1"),LDTerms::CampHigh,MidLive));
         Rewards.Add(bMidVoid?FString::Printf(TEXT("%s 已作废"),LDTerms::CampHigh)
-            :FString::Printf(TEXT("%s %d/2 → +%lld %s"),LDTerms::CampHigh,MidDone,Own.MidRewardXP,LDTerms::Experience));
+            :FString::Printf(TEXT("%s 任 1 座 → +%lld %s"),LDTerms::CampHigh,Own.MidRewardXP,LDTerms::Experience));
     }
     Out.Progress=FString::Join(Routes,TEXT(" · "));
-    // A choice only while two routes are still live.
+    // Whichever live camp is cleared first ends it.
     const int32 Live=(bElite&&!bEliteVoid?1:0)+(bMid&&!bMidVoid?1:0);
-    Out.Tip=FString(LDTerms::CommissionTitle)+(Live>1?TEXT("（二选一）"):TEXT(""))+TEXT("\n")+FString::Join(Rewards,TEXT("\n"));
+    Out.Tip=FString(LDTerms::CommissionTitle)+(Live>1?TEXT("（先清先结）"):TEXT(""))+TEXT("\n")+FString::Join(Rewards,TEXT("\n"));
     return Out;
 }
 
@@ -549,11 +527,11 @@ LDHUD::FCircleView LDHUD::Circle(const FLDPublicMatchView& Public,bool bClock,in
 }
 FLinearColor LDHUD::MarkerColor()
 {
-    return FLinearColor(.74f,.48f,1.f);
+    return LDInk::MapViolet;
 }
 FLinearColor LDHUD::CommissionColor()
 {
-    return FLinearColor(.20f,.90f,.82f);
+    return LDInk::MapTeal;
 }
 FString LDHUD::BossDownLine(const FLDBossView& Boss,const FGuid& Self,const FString& KillerName,const FString& BossName,
     const FLDDemoContentDefinitions* Content)
@@ -574,13 +552,23 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
     const double Now=In.LocalSeconds;
     const uint32 Match=In.Public?In.Public->Generation:0;
     // A new match (or none) starts an empty feed whose first observation only records the state.
-    if(Match!=Generation){Generation=Match;bPrimed=false;KillSerial=0;Shown.Reset();}
+    if(Match!=Generation){Generation=Match;bPrimed=false;KillSerial=0;Shown.Reset();EmblemHistory.Reset();}
     Prompts.Reset();
     auto Add=[this,Now](const FString& Text,bool bSelf,uint64 ClaimSerial=0,ELDFieldMarkerKind MarkerKind=ELDFieldMarkerKind::None,uint8 MarkerSegment=0)
     {
         if(Text.IsEmpty()){return;}
         FEventLine& Line=Shown.AddDefaulted_GetRef();Line.Text=Text;Line.bSelf=bSelf;Line.At=Now;Line.AirdropClaimSerial=ClaimSerial;
+        Line.Serial=++LineSerial;
         Line.MarkerKind=MarkerKind;Line.MarkerSegment=MarkerSegment;
+    };
+    // A public contest event: the line is told as usual, then marked for the live feed and the callout with its sites.
+    auto TellEvent=[&](const FString& Text,bool bSelf,EPublicEvent Kind,const FString& Title,TArray<FVector> Sites)
+    {
+        const int32 Before=Shown.Num();
+        Add(Text,bSelf);
+        if(Shown.Num()==Before){return;}
+        FEventLine& Line=Shown.Last();
+        Line.bPublicEvent=true;Line.PublicEvent=Kind;Line.CalloutTitle=Title;Line.EventSites=MoveTemp(Sites);
     };
     auto Name=[&In](const FGuid& Id){return In.Lobby?RosterName(*In.Lobby,Id):FString();};
     if(Match!=0)
@@ -661,14 +649,22 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             {
                 TyphoonToldAtMs=Daily.NextTriggerAtMs;
                 Add(TyphoonWarning(Daily.Wind,Daily.NextTriggerAtMs-In.NowMs),false);
+                Shown.Last().bWarning=true;
             }
         }
         if(bPrimed)
         {
             if(Public.Phase!=Phase&&Public.Phase==ELDMatchPhase::CaptureOpen){Add(LDTerms::CaptureOpened,false);}
+            // 终局狂潮: the final's second hotspot joining is told once, called out without a place (it rules the whole map).
+            if(Public.Daily.SecondaryActive!=ELDDailyModifier::None&&Public.Daily.SecondaryActive!=OvertimeDaily)
+            {
+                const FString OvertimeLine=LDTerms::OvertimeDailyLine(Public.Daily.SecondaryActive);
+                TellEvent(OvertimeLine,false,EPublicEvent::Overtime,OvertimeLine,{});
+            }
             if(Public.Airdrop.Serial!=AirdropSerial||Public.Airdrop.Phase!=AirdropPhase)
             {
-                if(Public.Airdrop.Phase==ELDAirdropPhase::Landed){Add(LDTerms::AirdropLanded,false);}
+                if(Public.Airdrop.Phase==ELDAirdropPhase::Landed)
+                {TellEvent(LDTerms::AirdropLanded,false,EPublicEvent::Airdrop,TEXT("空投外卖落地"),{Public.Airdrop.PositionCm});}
                 // Labelled below from the own claim serial; the public view never says who took it.
                 else if(Public.Airdrop.Phase==ELDAirdropPhase::Claimed){Add(LDTerms::AirdropTaken(),false,Public.Airdrop.Serial);}
                 else if(Public.Airdrop.Phase==ELDAirdropPhase::Expired){Add(LDTerms::AirdropExpired(),false);}
@@ -676,7 +672,11 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             if(Public.Boss.Phase!=BossPhase)
             {
                 const FString Boss=In.BossName.IsEmpty()?FString(LDTerms::Boss):In.BossName;
-                if(Public.Boss.Phase==ELDBossPhase::Alive){Add(LDTerms::BossAppeared(Boss,In.Content?In.Content->Parameters.BossStatPoints:0),false);}
+                if(Public.Boss.Phase==ELDBossPhase::Alive)
+                {
+                    // Its body stays under fog: the callout names it without a place.
+                    TellEvent(LDTerms::BossAppeared(Boss,In.Content?In.Content->Parameters.BossStatPoints:0),false,EPublicEvent::Boss,Boss+TEXT("出场"),{});
+                }
                 else if(Public.Boss.Phase==ELDBossPhase::Down)
                 {Add(BossDownLine(Public.Boss,In.Self,Name(Public.Boss.KilledBy),Boss,In.Content),In.Self.IsValid()&&Public.Boss.KilledBy==In.Self);}
                 else if(Public.Boss.Phase==ELDBossPhase::Left){Add(LDTerms::BossLeft(Boss),false);}
@@ -694,7 +694,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                     if(Marker.Phase==ELDFieldMarkerPhase::Revealed)
                     {
                         const int64 Points=In.Content?(bHigh?In.Content->Parameters.CampMarkHighPoints:In.Content->Parameters.CampMarkElitePoints):0;
-                        Add(LDTerms::CampMarkRevealed(bHigh,Points),false);
+                        TellEvent(LDTerms::CampMarkRevealed(bHigh,Points),false,EPublicEvent::CampMark,LDTerms::CampMarkName(bHigh),{Marker.PositionCm});
                     }
                     // Labelled below from the own field rewards; the public view never says who took it.
                     else if(Marker.Phase==ELDFieldMarkerPhase::Claimed){Add(LDTerms::CampMarkTaken(bHigh),false,0,Marker.Kind,Marker.Segment);}
@@ -706,31 +706,63 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             for(const FGuid& Named:{Public.Leader.Leader,Public.Leader.RunnerUp})
             {
                 if(Named.IsValid()&&Named!=Leader&&Named!=RunnerUp)
-                {Add(LeaderLine(Named,In.Self,Name(Named),In.Content),In.Self.IsValid()&&Named==In.Self);}
+                {
+                    // The public fuzzy circle of another's naming; the own naming has no place to point at.
+                    const bool bOwnName=In.Self.IsValid()&&Named==In.Self;
+                    const FString Title=bOwnName?FString(TEXT("你上热搜了")):FString(TEXT("新热搜 · "))+(Name(Named).IsEmpty()?FString(TEXT("未列名参赛者")):Name(Named));
+                    TArray<FVector> Sites;
+                    if(!bOwnName){Sites.Add(Named==Public.Leader.Leader?Public.Leader.CircleCentreCm:Public.Leader.RunnerUpCentreCm);}
+                    TellEvent(LeaderLine(Named,In.Self,Name(Named),In.Content,Named==Public.Leader.Leader?Public.Leader.BountyPool:Public.Leader.RunnerUpBountyPool),
+                        bOwnName,EPublicEvent::Leader,Title,MoveTemp(Sites));
+                }
             }
             // Turf Rush: the emblem minted, picked up, dropped, delivered or expired (App Spec §2.2).
             const auto Who=[&](const FGuid& Id){const FString N=In.Self.IsValid()&&Id==In.Self?FString(TEXT("你")):Name(Id);return N.IsEmpty()?FString(TEXT("未列名参赛者")):N;};
-            // FL-06: the mini flag's and the arena's winner, told once from the public view; the own win gets its points
-            // from the own receipt below.
+            // FL-06 / Phase 2B: each objective row's winner (F1's two flags, the arena, the F3 escort), told once from the public
+            // view; the own win gets its points from the own receipt below.
             {
-                const FLDObjectiveView& Goal=Public.Objective;
-                const bool bKnown=Goal.Kind==ELDObjectiveKind::MiniFlag||Goal.Kind==ELDObjectiveKind::Arena;
-                if(bKnown&&Goal.Phase==ELDObjectivePhase::Won&&Goal.Winner.IsValid()
-                    &&(Goal.Serial!=ObjectiveSerial||ObjectivePhase!=ELDObjectivePhase::Won))
+                int32 FlagsOpening=0;
+                TArray<FVector> FlagSites;
+                for(const FLDObjectiveView& Goal:Public.Objectives)
                 {
-                    const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag;
-                    const bool bOwn=In.Self.IsValid()&&Goal.Winner==In.Self;
-                    Add(bFlag?LDTerms::MiniFlagWon(Who(Goal.Winner)):LDTerms::ArenaWon(Who(Goal.Winner)),bOwn);
-                    if(bOwn&&!Shown.IsEmpty())
-                    {Shown.Last().RewardEvent=FName(bFlag?TEXT("mini_flag"):TEXT("arena"));Shown.Last().RewardSerial=Goal.Serial;}
+                    const uint16 Key=uint16(Goal.Serial)<<8|uint16(Goal.Slot);
+                    const ELDObjectivePhase* Was=ObjectivePhases.Find(Key);
+                    const bool bKnown=Goal.Kind==ELDObjectiveKind::MiniFlag||Goal.Kind==ELDObjectiveKind::Arena||Goal.Kind==ELDObjectiveKind::Escort;
+                    const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag,bEscort=Goal.Kind==ELDObjectiveKind::Escort;
+                    if(bKnown&&Goal.Phase==ELDObjectivePhase::Won&&Goal.Winner.IsValid()&&(!Was||*Was!=ELDObjectivePhase::Won))
+                    {
+                        const bool bOwn=In.Self.IsValid()&&Goal.Winner==In.Self;
+                        Add(bFlag?LDTerms::MiniFlagWon(Who(Goal.Winner)):bEscort?LDTerms::EscortWon(Who(Goal.Winner)):LDTerms::ArenaWon(Who(Goal.Winner)),bOwn);
+                        if(bOwn&&!Shown.IsEmpty())
+                        {
+                            Shown.Last().RewardEvent=FName(bFlag?LDFieldRewardEvent::MiniFlag:bEscort?LDFieldRewardEvent::Escort:LDFieldRewardEvent::Arena);
+                            Shown.Last().RewardSerial=bFlag?(uint64(Goal.Serial)|uint64(Goal.Slot)<<8):uint64(Goal.Serial);
+                        }
+                    }
+                    // Its opening and a run-out with no winner, each told once (the flags of one act share one opening line).
+                    else if(bKnown&&(!Was||Goal.Phase!=*Was))
+                    {
+                        if(Goal.Phase==ELDObjectivePhase::Open)
+                        {
+                            if(bFlag){++FlagsOpening;FlagSites.Add(Goal.CentreCm);}
+                            else if(bEscort){TellEvent(LDTerms::EscortOpened,false,EPublicEvent::Escort,TEXT("急件黑箱出现"),{Goal.GoalCm()});}
+                            else{TellEvent(LDTerms::ObjectiveOpened(false),false,EPublicEvent::Arena,TEXT("铁笼擂台开打"),{Goal.CentreCm});}
+                        }
+                        else if(Goal.Phase==ELDObjectivePhase::Expired&&!Goal.Winner.IsValid())
+                        {Add(bEscort?FString(LDTerms::EscortExpired):LDTerms::ObjectiveExpired(bFlag),false);}
+                    }
+                    // F3: the box changing hands.
+                    if(bEscort&&Goal.Phase==ELDObjectivePhase::Open&&EscortCarrier!=Goal.Carrier)
+                    {
+                        if(Goal.Carrier.IsValid()){Add(LDTerms::EscortPicked(Who(Goal.Carrier)),In.Self.IsValid()&&Goal.Carrier==In.Self);}
+                        else if(EscortCarrier.IsValid()){Add(LDTerms::EscortDropped(Who(EscortCarrier)),In.Self.IsValid()&&EscortCarrier==In.Self);}
+                    }
                 }
-                // Its opening and a run-out with no winner, each told once.
-                else if(bKnown&&(Goal.Serial!=ObjectiveSerial||Goal.Phase!=ObjectivePhase))
-                {
-                    const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag;
-                    if(Goal.Phase==ELDObjectivePhase::Open){Add(LDTerms::ObjectiveOpened(bFlag),false);}
-                    else if(Goal.Phase==ELDObjectivePhase::Expired&&!Goal.Winner.IsValid()){Add(LDTerms::ObjectiveExpired(bFlag),false);}
-                }
+                if(FlagsOpening>0)
+                {TellEvent(LDTerms::FlagsOpened(FlagsOpening),false,EPublicEvent::Flags,FlagsOpening>1?TEXT("双旗开喷"):TEXT("喷漆小旗开喷"),MoveTemp(FlagSites));}
+                // F2: the cold-zone locker coming out.
+                const FLDLockerView* Cold=Public.Lockers.FindByPredicate([](const FLDLockerView& Locker){return Locker.bCold;});
+                if(Cold&&!bColdLockerSeen){TellEvent(LDTerms::ColdLockerOpened,false,EPublicEvent::ColdLocker,TEXT("冷区肥柜刷新"),{Cold->PositionCm});}
             }
             // Each line keeps its words (the line's text) and is drawn as the actor's plate and the event's glyphs.
             const auto Emblem=[&](FEventLine::EEmblem Kind,const FGuid& Actor)
@@ -740,6 +772,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                 Line.Emblem=Kind;Line.EmblemSeat=In.Lobby?SeatOf(*In.Lobby,Actor):INDEX_NONE;Line.EmblemName=Who(Actor);
                 return &Line;
             };
+            const int32 BeforeEmblems=Shown.Num();
             for(const FLDEmblemView& Row:Public.Emblems)
             {
                 const FGuid* Before=EmblemCarriers.Find(Row.Serial);
@@ -763,6 +796,12 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                     if(FEventLine* Line=Emblem(FEventLine::EEmblem::Delivered,Row.Contender)){Line->EmblemScore=Row.Score;Line->EmblemWin=Public.Showdown.WinScore;}
                 }
             }
+            // Retain only public transitions actually seen by this client, never infer missing links on reconnect.
+            for(int32 Index=BeforeEmblems;Index<Shown.Num();++Index)
+            {
+                EmblemHistory.Add(Shown[Index]);
+                if(EmblemHistory.Num()>4){EmblemHistory.RemoveAt(0);}
+            }
             // An emblem gone without a delivery ran out its life.
             for(const TPair<uint64,FGuid>& Before:EmblemCarriers)
             {
@@ -772,35 +811,43 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             // Match point: told once each time someone one delivery from the win takes an emblem in hand.
             // Each carrier is told once when he reaches match point with an emblem in hand, however many there are.
             for(const FGuid& Point:MatchPointCarriers(Public))
-            {if(!MatchPointWas.Contains(Point)){Add(LDTerms::MatchPoint(Who(Point)),In.Self.IsValid()&&Point==In.Self);}}
+            {
+                if(MatchPointWas.Contains(Point)){continue;}
+                Add(LDTerms::MatchPoint(Who(Point)),In.Self.IsValid()&&Point==In.Self);
+                Shown.Last().bWarning=true;
+            }
         }
         // D3: the own personal commission, in the personal lane only: given, a Mid camp done, moved or void, expired.
         if(In.OwnCommission)
         {
             const FLDCommissionView& Own=*In.OwnCommission;
-            TArray<FName> Camps;int32 MidDone=0,Void=0;bool bEliteVoid=false,bMidVoid=false;FGuid EliteBy,MidBy;
+            TArray<FName> Camps;int32 MidDone=0,Void=0,MidCount=0,MidVoid=0;bool bEliteVoid=false;FGuid EliteBy,MidBy;
             for(const FLDCommissionCampView& Camp:Own.Camps)
             {
                 Camps.Add(Camp.CampId);MidDone+=!Camp.bElite&&Camp.bDone?1:0;Void+=Camp.bVoid?1:0;
-                (Camp.bElite?bEliteVoid:bMidVoid)|=Camp.bVoid;
+                if(Camp.bElite){bEliteVoid|=Camp.bVoid;}else{++MidCount;MidVoid+=Camp.bVoid?1:0;}
                 if(Camp.bVoid&&Camp.VoidedBy.IsValid()){(Camp.bElite?EliteBy:MidBy)=Camp.VoidedBy;}
             }
-            // The clearer of the route just lost, named from the public roster (empty when unknown).
+            // Phase 2D: the High camps end only when every one of them is void.
+            const bool bMidVoid=MidCount>0&&MidVoid==MidCount;
+            // The clearer of the camp just lost, named from the public roster (empty when unknown).
             const bool bEliteJustLost=bEliteVoid&&!(Own.Segment==CommissionSegment&&bCommissionEliteVoid);
             const FString LostBy=Name(bEliteJustLost?EliteBy:MidBy);
+            const int64 ElitePoints=In.Content?In.Content->Parameters.CommissionElitePoints:0;
+            const int64 MidPoints=In.Content?In.Content->Parameters.CommissionMidPoints:0;
             if(bPrimed&&Own.Segment!=0)
             {
-                // A route someone else cleared is told as lost (which one, or the whole commission), never as the clock running out.
+                // A camp someone else cleared is told as lost (which one, or the whole commission), never as the clock running out.
                 if(Own.Segment!=CommissionSegment)
                 {
                     if(Own.Phase==ELDCommissionPhase::Open)
                     {
-                        // Only the routes actually given are offered.
+                        // Only the camps actually given are offered.
                         const bool bElite=Own.Camps.ContainsByPredicate([](const FLDCommissionCampView& Camp){return Camp.bElite&&!Camp.bVoid;});
                         const bool bMid=Own.Camps.ContainsByPredicate([](const FLDCommissionCampView& Camp){return !Camp.bElite&&!Camp.bVoid;});
-                        if(bElite&&bMid){Prompts.Add(LDTerms::CommissionGiven(Own.EliteRewardXP,Own.MidRewardXP));}
-                        else if(bElite){Prompts.Add(LDTerms::CommissionGivenElite(Own.EliteRewardXP));}
-                        else if(bMid){Prompts.Add(LDTerms::CommissionGivenMid(Own.MidRewardXP));}
+                        if(bElite&&bMid){Prompts.Add(LDTerms::CommissionGiven(Own.EliteRewardXP,Own.MidRewardXP,ElitePoints,MidPoints));}
+                        else if(bElite){Prompts.Add(LDTerms::CommissionGivenElite(Own.EliteRewardXP,ElitePoints));}
+                        else if(bMid){Prompts.Add(LDTerms::CommissionGivenMid(Own.MidRewardXP,MidPoints));}
                         if(bEliteVoid||bMidVoid){Prompts.Add(LDTerms::CommissionLost(!bElite,!bMid));}
                     }
                     else if(Own.Phase==ELDCommissionPhase::Expired&&Void>0){Prompts.Add(LDTerms::CommissionLost(true,true));}
@@ -811,13 +858,20 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                 else if(Own.Phase==ELDCommissionPhase::Completed){}
                 else if(Own.Phase!=CommissionPhase&&Own.Phase==ELDCommissionPhase::Expired)
                 {Prompts.Add(Void>CommissionVoid?LDTerms::CommissionLost(true,true,LostBy):LDTerms::CommissionExpired());}
-                else if(Own.Phase==ELDCommissionPhase::Open&&Void>CommissionVoid){Prompts.Add(LDTerms::CommissionLost(bEliteVoid,bMidVoid,LostBy));}
-                else if(Own.Phase==ELDCommissionPhase::Open&&MidDone>CommissionMidDone){Prompts.Add(LDTerms::CommissionProgress(MidDone));}
+                else if(Own.Phase==ELDCommissionPhase::Open&&Void>CommissionVoid)
+                {Prompts.Add(bEliteJustLost||bMidVoid?LDTerms::CommissionLost(bEliteVoid,bMidVoid,LostBy):LDTerms::CommissionMidStolen(LostBy));}
             }
             CommissionSegment=Own.Segment;CommissionPhase=Own.Phase;CommissionCamps=MoveTemp(Camps);CommissionMidDone=MidDone;CommissionVoid=Void;bCommissionEliteVoid=bEliteVoid;
         }
         bPrimed=true;Phase=Public.Phase;AirdropSerial=Public.Airdrop.Serial;AirdropPhase=Public.Airdrop.Phase;BossPhase=Public.Boss.Phase;
-        ObjectiveSerial=Public.Objective.Serial;ObjectivePhase=Public.Objective.Phase;
+        OvertimeDaily=Public.Daily.SecondaryActive;
+        ObjectivePhases.Reset();EscortCarrier.Invalidate();
+        for(const FLDObjectiveView& Goal:Public.Objectives)
+        {
+            ObjectivePhases.Add(uint16(Goal.Serial)<<8|uint16(Goal.Slot),Goal.Phase);
+            if(Goal.Kind==ELDObjectiveKind::Escort&&Goal.Phase==ELDObjectivePhase::Open){EscortCarrier=Goal.Carrier;}
+        }
+        bColdLockerSeen=Public.Lockers.ContainsByPredicate([](const FLDLockerView& Locker){return Locker.bCold;});
         MarkerSegment=Public.Markers.IsEmpty()?0:Public.Markers[0].Segment;MarkerPhases[0]=MarkerPhases[1]=ELDFieldMarkerPhase::None;
         for(const FLDFieldMarkerView& Marker:Public.Markers)
         {
@@ -839,7 +893,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
     {
         if(Line.MarkerKind!=ELDFieldMarkerKind::None)
         {
-            const FName Event=Line.MarkerKind==ELDFieldMarkerKind::High?FName(TEXT("camp_marker_high")):FName(TEXT("camp_marker_elite"));
+            const FName Event(Line.MarkerKind==ELDFieldMarkerKind::High?LDFieldRewardEvent::CampMarkerHigh:LDFieldRewardEvent::CampMarkerElite);
             const FLDFieldRewardView* Reward=OwnReward(Event,Line.MarkerSegment);
             const bool bHigh=Line.MarkerKind==ELDFieldMarkerKind::High;
             Line.Text=Reward?LDTerms::CampMarkOwnClaim(bHigh,Reward->Points):LDTerms::CampMarkTaken(bHigh);Line.bSelf=Reward!=nullptr;
@@ -860,7 +914,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
         if(bOwn)
         {
             // The receipt's own numbers; until it is seen, the content's.
-            const FLDFieldRewardView* Reward=OwnReward(FName(TEXT("airdrop")),Line.AirdropClaimSerial);
+            const FLDFieldRewardView* Reward=OwnReward(FName(LDFieldRewardEvent::Airdrop),Line.AirdropClaimSerial);
             const FLDDemoContentParameters* P=In.Content?&In.Content->Parameters:nullptr;
             Line.Text=LDTerms::AirdropOwnClaim(Reward?Reward->XP:P?P->AirdropRewardXP:0,Reward?Reward->Points:P?P->AirdropRewardPoints:0);
         }
@@ -869,6 +923,56 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
     }
     Shown.RemoveAll([Now](const FEventLine& Line){return Now-Line.At>=LineSeconds;});
     if(Shown.Num()>MaxLines){Shown.RemoveAt(0,Shown.Num()-MaxLines);}
+}
+bool LDHUD::ShowsInLiveFeed(const FEventLine& Line)
+{
+    return Line.bWarning||Line.DepartureSeat!=INDEX_NONE||(Line.bSelf&&!Line.bKill)||Line.bPublicEvent||IsKillRow(Line);
+}
+bool LDHUD::IsKillRow(const FEventLine& Line)
+{
+    return Line.bKill&&Line.KillerSeat!=INDEX_NONE&&Line.VictimSeat!=INDEX_NONE;
+}
+FString LDHUD::CompassWord(const FVector& From,const FVector& To,double MinCm)
+{
+    const double East=To.X-From.X,North=From.Y-To.Y;
+    if(East*East+North*North<=MinCm*MinCm){return FString();}
+    // Clockwise from north in eighths: 0 北, 1 东北, 2 东 ... 7 西北.
+    static const TCHAR* const Words[]={TEXT("北"),TEXT("东北"),TEXT("东"),TEXT("东南"),TEXT("南"),TEXT("西南"),TEXT("西"),TEXT("西北")};
+    const double Eighths=FMath::Atan2(East,North)/(UE_DOUBLE_PI/4.);
+    const int32 Index=((FMath::RoundToInt32(Eighths)%8)+8)%8;
+    return Words[Index];
+}
+FString LDHUD::CompactMetres(double Cm)
+{
+    return FString::Printf(TEXT("%lldm"),(long long)FMath::RoundToInt64(FMath::Max(0.,Cm)/100.));
+}
+FString LDHUD::CalloutText(const FEventLine& Line,const FVector* OwnFeet)
+{
+    const FString Title=Line.CalloutTitle.IsEmpty()?Line.Text:Line.CalloutTitle;
+    if(!OwnFeet||Line.EventSites.IsEmpty()){return Title;}
+    const FVector* Nearest=nullptr;
+    for(const FVector& Site:Line.EventSites)
+    {if(!Nearest||FVector::DistSquared2D(*OwnFeet,Site)<FVector::DistSquared2D(*OwnFeet,*Nearest)){Nearest=&Site;}}
+    const FString Word=CompassWord(*OwnFeet,*Nearest);
+    if(Word.IsEmpty()){return Title;}
+    return FString::Printf(TEXT("%s · %s %s"),*Title,*Word,*CompactMetres(FVector::Dist2D(*OwnFeet,*Nearest)));
+}
+void LDHUD::FEventCallouts::Observe(TConstArrayView<FEventLine> Lines,uint32 Match,double Now)
+{
+    if(Match!=Generation){Generation=Match;Queue.Reset();Started=-1.;}
+    // The one shown leaves once its time is up; the next starts now.
+    if(!Queue.IsEmpty()&&Started>=0.&&Now-Started>=ShowSeconds){Queue.RemoveAt(0);Started=-1.;}
+    uint64 Newest=SeenSerial;
+    for(const FEventLine& Line:Lines)
+    {
+        if(!Line.bPublicEvent||Line.Serial<=SeenSerial){continue;}
+        Newest=FMath::Max(Newest,Line.Serial);
+        Queue.Add(Line);
+    }
+    SeenSerial=Newest;
+    // Too many waiting: the oldest waiting one leaves, never the one already shown.
+    while(Queue.Num()>MaxQueued+1){Queue.RemoveAt(Started>=0.?1:0);}
+    if(!Queue.IsEmpty()&&Started<0.){Started=Now;}
 }
 FString LDHUD::KillLine(const FLDKillNotice& Notice,const FString& VictimName,const FString& KillerName,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const TArray<FString>& AssisterNames)
 {
@@ -990,6 +1094,133 @@ float LDHUD::SprayFraction(const FLDSprayView& Spray,int64 SprayMs,bool bClock,i
     if(Spray.bRunning){return bClock?float(FMath::Clamp(double(NowMs-Spray.SinceMs)/double(SprayMs),0.,1.)):-1.f;}
     return Spray.KeptMs>0?float(FMath::Clamp(double(Spray.KeptMs)/double(SprayMs),0.,1.)):-1.f;
 }
+const TCHAR* LDHUD::FTurfDefense::Observe(const FLDPublicMatchView& Public,const FLDOwnerState& Own,const FVector* Feet,int64 NowMs)
+{
+    // No gate id is published with the read. Never infer it from the carrier's delayed marker.
+    if(Feet&&Public.Phase==ELDMatchPhase::CaptureOpen&&Public.Showdown.bStarted&&Public.Gates.Num()==1&&Public.Emblems.Num()==1
+        &&Own.Match!=0&&Own.Match==Public.Generation&&Own.ContenderId.IsValid()&&Own.Life!=0
+        &&Own.LifePhase==ELDLifePhase::Alive&&Own.ProtectedUntilMs<=NowMs)
+    {
+        const FLDEmblemView& E=Public.Emblems[0];
+        const FLDDeliveryGateView& Gate=Public.Gates[0];
+        if(E.Serial!=0&&E.Carrier.IsValid()&&E.Carrier!=Own.ContenderId&&E.ExpireAtMs>NowMs)
+        {
+            const bool bSame=Match==Own.Match&&Life==Own.Life&&Self==Own.ContenderId&&Carrier==E.Carrier&&Serial==E.Serial;
+            if(E.bDeliverHeld)
+            {
+                if(FVector::DistSquared2D(*Feet,Gate.CentreCm)<=FMath::Square(double(Gate.RadiusCm)))
+                {
+                    Match=Own.Match;Life=Own.Life;Self=Own.ContenderId;Carrier=E.Carrier;Serial=E.Serial;
+                    return LDTerms::TurfInterceptHeld;
+                }
+                if(bSame){return TEXT("");} // Another defender may still hold the read after we leave.
+            }
+            else if(bSame&&E.DeliverDueAtMs>NowMs){return LDTerms::TurfInterceptResumed;}
+        }
+    }
+    *this=FTurfDefense();
+    return TEXT("");
+}
+
+namespace
+{
+    // The delivery circles the own carrier may read in now: every final gate while he carries an emblem, the open F3 dock
+    // while he carries the black box.
+    template<typename FVisit>
+    void HudOwnDeliveryCircles(const FLDPublicMatchView& Public,const FGuid& Self,FVisit&& Visit)
+    {
+        if(!Self.IsValid()){return;}
+        if(Public.Showdown.bStarted&&Public.Emblems.ContainsByPredicate([&Self](const FLDEmblemView& Emblem){return Emblem.Carrier==Self;}))
+        {
+            for(const FLDDeliveryGateView& Gate:Public.Gates){Visit(Gate.CentreCm,Gate.RadiusCm);}
+        }
+        for(const FLDObjectiveView& Goal:Public.Objectives)
+        {
+            if(Goal.Kind==ELDObjectiveKind::Escort&&Goal.Phase==ELDObjectivePhase::Open&&Goal.Carrier==Self){Visit(Goal.CentreCm,Goal.RadiusCm);}
+        }
+    }
+}
+
+LDHUD::FRimTether LDHUD::RimTether(const FLDPublicMatchView& Public,const FGuid& Self,const FVector& OwnFeet,double WarnCm)
+{
+    FRimTether Out;
+    HudOwnDeliveryCircles(Public,Self,[&](const FVector& Centre,float Radius)
+    {
+        const double Gap=FVector::Dist2D(OwnFeet,Centre);
+        // Inside (the authority's own test: within the radius); the one whose edge lies farthest wins an overlap.
+        if(Radius<=0.f||Gap>double(Radius)||(Out.bShown&&double(Radius)-Gap<=Out.ToEdgeCm)){return;}
+        Out.bShown=true;
+        Out.CentreCm=Centre;
+        Out.RadiusCm=Radius;
+        Out.ToEdgeCm=double(Radius)-Gap;
+        Out.FacingRad=Gap>KINDA_SMALL_NUMBER?FMath::Atan2(OwnFeet.Y-Centre.Y,OwnFeet.X-Centre.X):0.;
+    });
+    Out.bWarn=Out.bShown&&WarnCm>0.&&Out.ToEdgeCm<WarnCm;
+    return Out;
+}
+
+bool LDHUD::FRimTetherWatch::Observe(const FRimTether& Now,const FLDPublicMatchView& Public,const FGuid& Self,const FVector& OwnFeet)
+{
+    bool bStillCarrying=false;
+    HudOwnDeliveryCircles(Public,Self,[&bStillCarrying](const FVector&,float){bStillCarrying=true;});
+    const bool bSnapped=Last.bShown&&!Now.bShown&&bStillCarrying
+        &&FVector::DistSquared2D(OwnFeet,Last.CentreCm)>FMath::Square(double(Last.RadiusCm));
+    Last=Now;
+    return bSnapped;
+}
+
+const TCHAR* LDHUD::TurfGlyph(ETurfGoal Goal)
+{
+    switch(Goal)
+    {
+    case ETurfGoal::Spray: case ETurfGoal::Wait: return LDTerms::TurfGlyph;
+    case ETurfGoal::Deliver: return LDTerms::GateGlyph;
+    case ETurfGoal::Pickup: case ETurfGoal::Intercept: return LDTerms::EmblemGlyph;
+    default: return TEXT("");
+    }
+}
+
+LDHUD::EStageHint LDHUD::FStageHints::Observe(const FLDPublicMatchView& Match,const FGuid& Self,int64 NowMs,bool bCanShow)
+{
+    EStageHint Current=EStageHint::None;
+    uint64 Opening=0;
+    const int64 FieldNow=LDMatchTimeline::FieldNowFromView(Match.Timeline,NowMs);
+    const bool bField=Match.Phase==ELDMatchPhase::Development&&!Match.Showdown.bStarted;
+    for(const FLDObjectiveView& Goal:Match.Objectives)
+    {
+        if(!bField||Goal.Phase!=ELDObjectivePhase::Open||Goal.RadiusCm<=0.f||FieldNow>=Goal.ClosesAtT){continue;}
+        if(Goal.Kind==ELDObjectiveKind::MiniFlag){Current=EStageHint::Flag;Opening=Goal.Serial;}
+        else if(Goal.Kind==ELDObjectiveKind::Arena){Current=EStageHint::Arena;Opening=Goal.Serial;}
+        else if(Goal.Kind==ELDObjectiveKind::Escort){Current=EStageHint::Escort;Opening=Goal.Serial;}
+        break;
+    }
+    if(Match.Phase==ELDMatchPhase::CaptureOpen&&Match.Showdown.bStarted)
+    {
+        if(Match.Emblems.IsEmpty()&&Match.TurfRadiusCm>0.f
+            &&(Match.CircleState==ELDCircleState::Empty||Match.CircleState==ELDCircleState::Spraying))
+        {Current=EStageHint::Turf;Opening=Match.ReopenAtMs;}
+        // The carrier and the players who can intercept both need to know what holds a delivery.
+        else if(!Match.Emblems.IsEmpty()&&Self.IsValid()&&Match.Emblems[0].Carrier.IsValid()
+            &&Match.Emblems[0].ExpireAtMs>NowMs&&!Match.Gates.IsEmpty()&&Match.Gates[0].RadiusCm>0.f)
+        {Current=EStageHint::Gate;Opening=Match.Emblems[0].Serial;}
+    }
+    bCarrier=Current==EStageHint::Gate&&Match.Emblems[0].Carrier==Self;
+    bMultiFlag=Current==EStageHint::Flag&&Match.Objectives.FilterByPredicate([](const FLDObjectiveView& Goal){return Goal.Kind==ELDObjectiveKind::MiniFlag;}).Num()>1;
+    if(Current==EStageHint::Escort)
+    {
+        const FLDObjectiveView* Escort=LDFieldPacing::FindKind(Match.Objectives,ELDObjectiveKind::Escort);
+        bCarrier=Escort&&Self.IsValid()&&Escort->Carrier==Self;
+    }
+    if(Pending!=Current||Serial!=Opening)
+    {
+        if(Pending!=EStageHint::None){Told|=1u<<uint8(Pending);}
+        Pending=Current;Serial=Opening;
+    }
+    if(!bCanShow||Current==EStageHint::None||(Told&(1u<<uint8(Current)))){return EStageHint::None;}
+    Told|=1u<<uint8(Current);
+    return Current;
+}
+
 LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<int32(const FGuid&)> SeatOf,bool bClock,int64 NowMs,
     const FVector* OwnFeetCm)
 {
@@ -1012,6 +1243,7 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
         Seat.bSelf=Self.IsValid()&&Row.Contender==Self;
         Seat.bCarrier=Emblem&&Emblem->Carrier.IsValid()&&Emblem->Carrier==Row.Contender;
         Seat.bMatchPoint=Points.Contains(Row.Contender);
+        if(Row.Score>=1&&Seat.Seat!=INDEX_NONE){View.PointMarkSeats.Add(Seat.Seat);}
         if(Seat.bSelf){View.Score=Row.Score;}
         if(const FLDSprayView* Spray=Public.Sprays.FindByPredicate([&Row](const FLDSprayView& Each){return Each.Contender==Row.Contender;}))
         {
@@ -1060,23 +1292,30 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
         View.GoalCm=Emblem->PositionCm;View.GoalRadiusCm=150.f;
         return View;
     }
+    const FSonarLook Sonar=SonarLook(Emblem->Ping,true,bClock,NowMs);
+    View.Sonar=Sonar.Tag;
     if(!(Self.IsValid()&&Emblem->Carrier==Self))
     {
         View.Goal=ETurfGoal::Intercept;View.Head=LDTerms::TurfGoalIntercept;
+        // Phase 2F: the carrier's place is only as fresh as the last sonar pulse, unless he reads or overheats.
+        if(!Sonar.Tag.IsEmpty()){View.Head=FString(LDTerms::TurfGoalIntercept)+TEXT(" · ")+Sonar.Tag;}
+        if(Sonar.bOverheated){View.Head=FString(LDTerms::TurfGoalIntercept)+TEXT(" · ")+LDTerms::CarrierOverheated;}
         View.CarrierSeat=SeatOf(Emblem->Carrier);
         View.GoalCm=Emblem->PositionCm;View.GoalRadiusCm=150.f;
         return View;
     }
     View.Goal=ETurfGoal::Deliver;View.Head=LDTerms::TurfGoalDeliver;
     View.bCarrying=true;
+    View.bOwnOverheated=Sonar.bOverheated;
+    if(Sonar.bOverheated){View.Head=LDTerms::TurfOwnOverheat;}
     View.bDelivering=Emblem->DeliverDueAtMs>0||Emblem->bDeliverHeld;
     if(Emblem->bDeliverHeld&&Final.DeliverMs>0)
     {
-        // Someone else stands in the gate: the read waits at its kept progress.
+        // Someone else stands in the gate, or a rival's 画地为牢 zone covers it: the read waits at its kept progress.
         View.OwnProgress=float(FMath::Clamp(double(Emblem->DeliverKeptMs)/double(Final.DeliverMs),0.,1.));
         View.bOwnChannel=true;
         View.bOwnFrozen=true;
-        View.Head=LDTerms::TurfDeliverHeld;
+        View.Head=Emblem->Ping.bZoneHeld?LDTerms::TurfDeliverZoneHeld:LDTerms::TurfDeliverHeld;
     }
     else if(View.bDelivering&&bClock&&Final.DeliverMs>0)
     {
@@ -1095,6 +1334,56 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
     }
     else{View.bHasGoal=false;}
     return View;
+}
+LDHUD::FSonarLook LDHUD::SonarLook(const FLDCarrierPingView& Ping,bool bCarried,bool bClock,int64 NowMs)
+{
+    FSonarLook Look;
+    if(!bCarried||Ping.PulseAtMs<=0){return Look;}
+    Look.bShown=true;
+    Look.bLive=Ping.bLive;
+    Look.bOverheated=Ping.bOverheated;
+    Look.bZoneHeld=Ping.bZoneHeld;
+    if(Ping.bOverheated){Look.Tag=LDTerms::SonarOverheat;}
+    else if(Ping.bLive){Look.Tag=LDTerms::SonarLive;}
+    else if(bClock&&Ping.NextPulseAtMs>Ping.PulseAtMs)
+    {
+        const int64 Left=FMath::Clamp<int64>(Ping.NextPulseAtMs-NowMs,0,Ping.NextPulseAtMs-Ping.PulseAtMs);
+        Look.Ring=float(double(Left)/double(Ping.NextPulseAtMs-Ping.PulseAtMs));
+        Look.Tag=LDTerms::SonarNext(Left);
+    }
+    return Look;
+}
+float LDHUD::OwnSonarRing(const FLDCarrierPingView& Ping,bool bOwnCarrier,int64 NowMs)
+{
+    if(!bOwnCarrier){return -1.f;}
+    const FSonarLook Look=SonarLook(Ping,true,true,NowMs);
+    return Look.bShown&&!Look.bLive&&!Look.bOverheated?Look.Ring:-1.f;
+}
+void LDHUD::FSonarEchoes::Observe(uint64 Key,bool bCarried,const FVector& MarkerCm,const FLDCarrierPingView& Ping,int64 NowMs)
+{
+    if(!bCarried||Ping.PulseAtMs<=0)
+    {
+        Last.Remove(Key);
+        Echoes.RemoveAll([Key](const FEcho& Echo){return Echo.Key==Key;});
+        return;
+    }
+    FLast* Seen=Last.Find(Key);
+    // The previous pulse's place stays behind as a footprint once a newer pulse moved the marker (a live marker leaves none).
+    if(Seen&&Seen->PulseAtMs!=Ping.PulseAtMs&&!Ping.bLive&&Seen->PeriodMs>0&&!Seen->At.Equals(MarkerCm,1.))
+    {
+        Echoes.Add({Key,Seen->At,NowMs,Seen->PeriodMs});
+    }
+    if(Seen&&Seen->PulseAtMs!=Ping.PulseAtMs&&!Ping.bLive){++Waves;WaveAt=MarkerCm;}
+    FLast& Now=Last.FindOrAdd(Key);
+    Now.PulseAtMs=Ping.PulseAtMs;
+    Now.PeriodMs=FMath::Max<int64>(0,Ping.NextPulseAtMs-Ping.PulseAtMs);
+    Now.At=MarkerCm;
+    Echoes.RemoveAll([NowMs](const FEcho& Echo){return Alpha(Echo,NowMs)<=0.f;});
+}
+float LDHUD::FSonarEchoes::Alpha(const FEcho& Echo,int64 NowMs)
+{
+    if(Echo.FadeMs<=0){return 0.f;}
+    return float(FMath::Clamp(1.-double(NowMs-Echo.FromMs)/double(Echo.FadeMs),0.,1.));
 }
 LDHUD::FResultRowView LDHUD::ResultRow(const FLDResultRow& Row,const FGuid& Winner,const FGuid& Self)
 {
@@ -1225,14 +1514,9 @@ FString HudTimelineSeconds(int64 Ms)
     if(Text.EndsWith(TEXT(".0"))){Text.LeftChopInline(2);}
     return Text;
 }
-// ST-03 被控: the time inside the window under at least one received control (overlapping spans count once).
-int64 HudControlledMs(const FLDDeathRecapView& Recap)
+// ST-03 被控: the time under at least one of the spans (overlapping spans count once).
+int64 HudMergedMs(TArray<TPair<int64,int64>> Spans)
 {
-    TArray<TPair<int64,int64>> Spans;
-    for(const FLDRecapControl& Control:Recap.Controls)
-    {
-        if(Control.DurationMs>0){Spans.Add({int64(Control.BeforeMs)-Control.DurationMs,int64(Control.BeforeMs)});}
-    }
     Spans.Sort([](const TPair<int64,int64>& A,const TPair<int64,int64>& B){return A.Key<B.Key;});
     int64 Total=0,From=0,To=0;bool bOpen=false;
     for(const TPair<int64,int64>& Span:Spans)
@@ -1242,6 +1526,31 @@ int64 HudControlledMs(const FLDDeathRecapView& Recap)
         From=Span.Key;To=Span.Value;bOpen=true;
     }
     return bOpen?Total+To-From:Total;
+}
+// ST-03 被控: the time inside the window under at least one received control (overlapping spans count once).
+int64 HudControlledMs(const FLDDeathRecapView& Recap)
+{
+    TArray<TPair<int64,int64>> Spans;
+    for(const FLDRecapControl& Control:Recap.Controls)
+    {
+        if(Control.DurationMs>0){Spans.Add({int64(Control.BeforeMs)-Control.DurationMs,int64(Control.BeforeMs)});}
+    }
+    return HudMergedMs(MoveTemp(Spans));
+}
+// The death panel's seconds with one decimal always: "2.3", "0.0".
+FString HudTenthsSeconds(int64 Ms)
+{
+    return FString::Printf(TEXT("%.1f"),double(FMath::Max<int64>(Ms,0))/1000.);
+}
+// One move of an attacker in the death panel: the reaction it set off, else the ground or burn that did it, else its skill,
+// card or basic (as DeathSources reads it).
+FString HudRecapMove(const FLDDemoContentDefinitions* Content,const FLDDamageLine& Line)
+{
+    if(Line.Reaction!=0){return HudReactionTerm(Line.Reaction);}
+    if(Line.Ground>0&&Line.Ground<UE_ARRAY_COUNT(LDTerms::GroundNames)){return LDTerms::GroundNames[Line.Ground];}
+    if(Line.bBurn){return LDTerms::Burn;}
+    if(Line.Source.Kind!=ELDCombatSourceKind::None){return LDHUD::DamageSourceName(Content,Line.Source);}
+    return TEXT("其他来源");
 }
 }
 FString LDHUD::RecapControlName(uint8 Kind)
@@ -1257,7 +1566,8 @@ FString LDHUD::RecapControlName(uint8 Kind)
     default: return FString();
     }
 }
-LDHUD::FDeathTimelineView LDHUD::DeathTimeline(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby)
+LDHUD::FDeathTimelineView LDHUD::DeathTimeline(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby,
+    const FLDDemoContentDefinitions* Content)
 {
     FDeathTimelineView View;
     if(Own.LifePhase!=ELDLifePhase::Dead||Own.Match==0||Recap.Match!=Own.Match||Recap.Life!=Own.Life||Recap.WindowMs<=0
@@ -1298,6 +1608,12 @@ LDHUD::FDeathTimelineView LDHUD::DeathTimeline(const FLDDeathRecapView& Recap,co
         Tick.bHeavy=Amount*10>=Scale||Amount==Largest;
         if(Tick.bHeavy){Tick.Label=FString::Printf(TEXT("-%lld"),HudWholePoints(Amount,true));}
     }
+    // Each control's piece of the window (ms from its start) and the source it came from; a source is one contender, one camp
+    // definition or the one unnamed bucket (the server already cleared appliers the victim may not read, SC-06).
+    struct FControlPiece{int64 From=0;int64 To=0;int32 Source=INDEX_NONE;};
+    struct FSourceBuild{FDeathControlSource Row;FGuid Contender;FName MonsterId;TArray<uint8> KindIds;TArray<TPair<int64,int64>> Held;};
+    TArray<FControlPiece> Pieces;
+    TArray<FSourceBuild> Builds;
     for(const FLDRecapControl& Control:Recap.Controls)
     {
         const FString Name=RecapControlName(Control.Kind);
@@ -1307,13 +1623,77 @@ LDHUD::FDeathTimelineView LDHUD::DeathTimeline(const FLDDeathRecapView& Recap,co
         Span.Width=FMath::Max(X(Control.BeforeMs-Control.DurationMs)-Span.X,0.f);
         Paint(Control.Contender,Control.MonsterId,Span.Seat,Span.bCamp);
         Span.Label=FString::Printf(TEXT("%s %s秒"),*Name,*HudTimelineSeconds(Control.DurationMs));
+        const int64 From=FMath::Clamp<int64>(Recap.WindowMs-Control.BeforeMs,0,Recap.WindowMs);
+        const int64 To=FMath::Clamp<int64>(From+Control.DurationMs,From,Recap.WindowMs);
+        if(To<=From){continue;}
+        int32 SourceIndex=Builds.IndexOfByPredicate([&Control](const FSourceBuild& Each){return Each.Contender==Control.Contender&&Each.MonsterId==Control.MonsterId;});
+        if(SourceIndex==INDEX_NONE)
+        {
+            SourceIndex=Builds.Num();
+            FSourceBuild& Added=Builds.AddDefaulted_GetRef();
+            Added.Contender=Control.Contender;Added.MonsterId=Control.MonsterId;
+            Paint(Control.Contender,Control.MonsterId,Added.Row.Seat,Added.Row.bCamp);
+            if(Control.Contender.IsValid())
+            {
+                Added.Row.Name=RosterName(Lobby,Control.Contender);
+                if(Added.Row.Name.IsEmpty()){Added.Row.Name=TEXT("未列名参赛者");}
+            }
+            else if(!Control.MonsterId.IsNone()){Added.Row.Name=ContentName(Content,Control.MonsterId.ToString());}
+            if(Added.Row.Name.IsEmpty()){Added.Row.Name=TEXT("不明来源");}
+        }
+        Builds[SourceIndex].KindIds.AddUnique(Control.Kind);
+        Builds[SourceIndex].Held.Add({From,To});
+        Pieces.Add({From,To,SourceIndex});
     }
     View.ControlledMs=HudControlledMs(Recap);
-    // The axis: every 5 seconds back from the fatal hit.
-    for(int64 Back=(Recap.WindowMs/5000)*5000;Back>=0;Back-=5000)
+    // The band: cut the window at every control's edges; each piece under control takes the latest control begun there.
     {
-        View.Axis.Add({X(int32(Back)),Back>0?FString::Printf(TEXT("-%lld秒"),Back/1000):FString(TEXT("0"))});
-        if(Back==0){break;}
+        TArray<int64> Cuts;
+        for(const FControlPiece& Piece:Pieces){Cuts.AddUnique(Piece.From);Cuts.AddUnique(Piece.To);}
+        Cuts.Sort();
+        int32 BandSource=INDEX_NONE;
+        int64 BandFromMs=0,BandToMs=-1;
+        for(int32 Cut=0;Cut+1<Cuts.Num();++Cut)
+        {
+            const int64 CutFrom=Cuts[Cut],CutTo=Cuts[Cut+1];
+            const FControlPiece* Holder=nullptr;
+            for(const FControlPiece& Piece:Pieces)
+            {
+                if(Piece.From<=CutFrom&&Piece.To>=CutTo&&(!Holder||Piece.From>=Holder->From)){Holder=&Piece;}
+            }
+            if(!Holder){continue;}
+            if(!View.Band.IsEmpty()&&BandSource==Holder->Source&&BandToMs==CutFrom)
+            {
+                BandToMs=CutTo;
+                View.Band.Last().Width=float(double(BandToMs-BandFromMs)/Window);
+                continue;
+            }
+            BandSource=Holder->Source;BandFromMs=CutFrom;BandToMs=CutTo;
+            FDeathTimelineSpan& Segment=View.Band.AddDefaulted_GetRef();
+            Segment.X=float(double(CutFrom)/Window);
+            Segment.Width=float(double(CutTo-CutFrom)/Window);
+            Segment.Seat=Builds[Holder->Source].Row.Seat;
+            Segment.bCamp=Builds[Holder->Source].Row.bCamp;
+        }
+    }
+    // 控制来源: each source's kinds, its own controlled time (its overlaps once), largest first.
+    for(FSourceBuild& Build:Builds)
+    {
+        Build.KindIds.Sort();
+        for(const uint8 KindId:Build.KindIds){Build.Row.Kinds.Add(RecapControlName(KindId));}
+        Build.Row.Ms=HudMergedMs(Build.Held);
+        Build.Row.Seconds=HudTenthsSeconds(Build.Row.Ms)+TEXT("秒");
+        View.Sources.Add(Build.Row);
+    }
+    View.Sources.StableSort([](const FDeathControlSource& A,const FDeathControlSource& B){return A.Ms>B.Ms;});
+    if(View.Sources.Num()>DeathControlSourcesMax){View.Sources.SetNum(DeathControlSourcesMax);}
+    const double LongestMs=View.Sources.IsEmpty()?1.:double(FMath::Max<int64>(View.Sources[0].Ms,1));
+    for(FDeathControlSource& Source:View.Sources){Source.Share=float(FMath::Clamp(double(Source.Ms)/LongestMs,0.,1.));}
+    // The axis: only -15, -10 and -5 seconds and the death.
+    for(const int64 Back:{int64(15000),int64(10000),int64(5000),int64(0)})
+    {
+        if(Back>Recap.WindowMs){continue;}
+        View.Axis.Add({X(int32(Back)),Back>0?FString::Printf(TEXT("-%lld秒"),Back/1000):FString(TEXT("阵亡"))});
     }
     return View;
 }
@@ -1336,17 +1716,64 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         return View;
     }
     // The lines arrive grouped by attacker; each run of one attacker is one row.
-    struct FAttacker{int32 First=0,Num=0;int64 TotalP2=0;};
+    struct FAttacker{int32 First=0,Num=0;int64 TotalP2=0,HealthP2=0,ShieldP2=0;};
     TArray<FAttacker> Attackers;
-    int64 AllP2=0;
+    int64 AllP2=0,AllHealthP2=0,AllShieldP2=0;
+    bool bLedger=true;
+    // P1-E: every amount the recap prints (承受, each attacker's and each source's) is what its hits really removed (health
+    // lost and shield broken, lethal overkill excluded), so the numbers add up to the bars; a line without the ledger keeps
+    // its raw damage.
+    const auto TakenP2=[](const FLDDamageLine& Line)
+    {return Line.HasLedger()?FMath::Max<int64>(Line.HealthLostP2,0)+FMath::Max<int64>(Line.ShieldBrokenP2,0):Line.DamageP2;};
     for(int32 Index=0;Index<Recap.Lines.Num();++Index)
     {
         const FLDDamageLine& Line=Recap.Lines[Index];
         if(Attackers.IsEmpty()||!Recap.Lines[Attackers.Last().First].SameAttacker(Line)){Attackers.Add({Index,0,0});}
         FAttacker& Attacker=Attackers.Last();
-        ++Attacker.Num;Attacker.TotalP2+=Line.DamageP2;AllP2+=Line.DamageP2;
+        ++Attacker.Num;Attacker.TotalP2+=TakenP2(Line);AllP2+=TakenP2(Line);
+        bLedger&=Line.HasLedger();
+        Attacker.HealthP2+=FMath::Max<int64>(Line.HealthLostP2,0);Attacker.ShieldP2+=FMath::Max<int64>(Line.ShieldBrokenP2,0);
+        AllHealthP2+=FMath::Max<int64>(Line.HealthLostP2,0);AllShieldP2+=FMath::Max<int64>(Line.ShieldBrokenP2,0);
     }
-    View.Heading=FString::Printf(TEXT("近 %s 秒　承受 %lld"),*Window,HudWholePoints(AllP2,true))+Extra;
+    if(bLedger)
+    {
+        // P1-E tally: the health really lost (overkill never reads as health the player had), the shield broken and the time
+        // under control, overlapping controls once.
+        View.Heading=FString::Printf(TEXT("近%s秒：实扣血 %lld · 破盾 %lld · 被控总计 %s秒"),*Window,HudWholePoints(AllHealthP2,true),
+            HudWholePoints(AllShieldP2,true),*HudTenthsSeconds(ControlledMs));
+    }
+    else{View.Heading=FString::Printf(TEXT("近 %s 秒　承受 %lld"),*Window,HudWholePoints(AllP2,true))+Extra;}
+    // One scale for both lanes of every bar: the max health, or what the window drained when it was more.
+    const double LedgerScale=double(FMath::Max<int64>(FMath::Max3<int64>(Recap.MaxHealthP2,AllHealthP2,AllShieldP2),1));
+    const auto LedgerShare=[LedgerScale](int64 P2){return float(FMath::Clamp(double(P2)/LedgerScale,0.,1.));};
+    // The attacker list's bars and shares: parts of the window's whole total, so the rows add up to one.
+    const double TallyScale=double(FMath::Max<int64>(AllP2,1));
+    const auto TallyShare=[TallyScale](int64 P2){return float(FMath::Clamp(double(P2)/TallyScale,0.,1.));};
+    const auto TallyPercent=[TallyScale](int64 P2){return FString::Printf(TEXT("%d%%"),FMath::RoundToInt(float(100.*double(P2)/TallyScale)));};
+    struct FRecapMove{FString What;int64 P2=0;};
+    // The last hit's attacker: the newest timeline point (the fatal hit, or the group it closed).
+    const FLDRecapHit* LastHit=Recap.Hits.IsEmpty()?nullptr:&Recap.Hits.Last();
+    // B4: a composition's hover callout: the skill, the recipe, each card once (copies as ×N) with its icon.
+    const auto FillCallout=[Content](FDeathAttackerRow& Row,const FLDCombatSourceRef& Skill,const TArray<FName>& Cards,FName RecipeId)
+    {
+        Row.bCallout=true;
+        Row.CalloutSkill=DamageSourceName(Content,Skill);
+        if(!RecipeId.IsNone())
+        {
+            Row.CalloutRecipe=ContentName(Content,RecipeId.ToString());
+            if(Row.CalloutRecipe.IsEmpty()){Row.CalloutRecipe=RecipeId.ToString();}
+        }
+        TArray<TPair<FString,int32>> Copies;
+        for(const FName CardId:Cards)
+        {
+            FString CardName=ContentName(Content,CardId.ToString());
+            if(CardName.IsEmpty()){CardName=CardId.ToString();}
+            if(TPair<FString,int32>* Seen=Copies.FindByPredicate([&CardName](const TPair<FString,int32>& Each){return Each.Key==CardName;})){++Seen->Value;continue;}
+            Copies.Add({CardName,1});
+            Row.CalloutIcons.Add(ContentIconId(Content,CardId.ToString()));
+        }
+        for(const TPair<FString,int32>& Copy:Copies){Row.CalloutCards.Add(Copy.Value>1?FString::Printf(TEXT("%s×%d"),*Copy.Key,Copy.Value):Copy.Key);}
+    };
     // The fatal cast's composition takes the last row, inside the same bound.
     const bool bComposition=!Recap.FatalCards.IsEmpty()&&Recap.FatalSource.Kind!=ELDCombatSourceKind::None;
     const int32 RowsMax=DeathRecapAttackersMax-(bComposition?1:0);
@@ -1361,6 +1788,24 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         TArray<FRecapNode>& Nodes=View.Chains.AddDefaulted_GetRef().Nodes;
         Nodes.Add(HudRecapNode(ERecapNode::Attacker,ERecapLink::None,Name));
         Nodes.Add(HudRecapNode(ERecapNode::Amount,ERecapLink::None,FString::Printf(TEXT("%lld"),HudWholePoints(Attacker.TotalP2,true))));
+        const bool bLast=LastHit&&LastHit->Contender==Head.Contender&&LastHit->MonsterId==Head.MonsterId;
+        if(bLedger)
+        {
+            const FString LedgerText=FString::Printf(TEXT("破盾 %lld 扣血 %lld"),HudWholePoints(Attacker.ShieldP2,true),HudWholePoints(Attacker.HealthP2,true));
+            Parts.Add(LedgerText);
+            FRecapNode LedgerNode=HudRecapNode(ERecapNode::Ledger,ERecapLink::Gap,FString(),FString(),LedgerText);
+            LedgerNode.Glyph.Reset();
+            LedgerNode.HealthShare=LedgerShare(Attacker.HealthP2);
+            LedgerNode.ShieldShare=LedgerShare(Attacker.ShieldP2);
+            Nodes.Add(MoveTemp(LedgerNode));
+            if(bLast)
+            {
+                Parts.Add(TEXT("【致命】"));
+                FRecapNode FatalNode=HudRecapNode(ERecapNode::Fatal,ERecapLink::None,TEXT("致命"),FString(),TEXT("致命：最后一刀"));
+                FatalNode.Glyph.Reset();
+                Nodes.Add(MoveTemp(FatalNode));
+            }
+        }
         const int32 Sources=Attacker.Num>DeathRecapSourcesMax?DeathRecapSourcesMax-1:Attacker.Num;
         int64 RestP2=0;
         for(int32 Offset=0;Offset<Attacker.Num;++Offset)
@@ -1369,13 +1814,13 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
             if(Offset<Sources)
             {
                 const FString SetterName=Line.Setter.IsValid()?RosterName(Lobby,Line.Setter):FString();
-                Parts.Add(HudDamageEntry(ReactionChainText(Content,Line,Own.ContenderId,SetterName),Line.DamageP2));
+                Parts.Add(HudDamageEntry(ReactionChainText(Content,Line,Own.ContenderId,SetterName),TakenP2(Line)));
                 const int32 Start=Nodes.Num();
                 ReactionChainNodes(Content,Line,Own.ContenderId,SetterName,Nodes);
                 Nodes[Start].Link=ERecapLink::Gap;
-                Nodes.Add(HudRecapNode(ERecapNode::Amount,ERecapLink::None,FString::Printf(TEXT("%lld"),HudWholePoints(Line.DamageP2,true))));
+                Nodes.Add(HudRecapNode(ERecapNode::Amount,ERecapLink::None,FString::Printf(TEXT("%lld"),HudWholePoints(TakenP2(Line),true))));
             }
-            else{RestP2+=Line.DamageP2;}
+            else{RestP2+=TakenP2(Line);}
         }
         if(RestP2>0)
         {
@@ -1387,13 +1832,46 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         const FString Tag=bKiller?FString(TEXT("击杀")):Head.Contender.IsValid()&&Recap.Assisters.Contains(Head.Contender)?FString(LDTerms::Assist):FString();
         if(!Tag.IsEmpty()){Parts.Add(Tag);Nodes.Add(HudRecapNode(ERecapNode::Tag,ERecapLink::Gap,Tag));}
         View.Rows.Add(FString::Join(Parts,TEXT(" · ")));
+        FDeathAttackerRow& Row=View.Attackers.AddDefaulted_GetRef();
+        Row.Name=Name;
+        Row.Seat=Head.Contender.IsValid()?SeatOf(Lobby,Head.Contender):INDEX_NONE;
+        Row.bCamp=!Head.Contender.IsValid()&&!Head.MonsterId.IsNone();
+        Row.Amount=FString::Printf(TEXT("%lld"),HudWholePoints(Attacker.TotalP2,true));
+        Row.Share=TallyPercent(Attacker.TotalP2);
+        Row.HealthShare=TallyShare(bLedger?Attacker.HealthP2:Attacker.TotalP2);
+        Row.ShieldShare=bLedger?TallyShare(Attacker.ShieldP2):0.f;
+        Row.Tag=Tag;
+        Row.bFatal=bLast;
+        if(Head.Contender.IsValid())
+        {
+            if(const FLDRecapBuild* Build=Recap.Builds.FindByPredicate([&Head](const FLDRecapBuild& Each){return Each.Attacker==Head.Contender;}))
+            {FillCallout(Row,Build->Source,Build->Cards,Build->Recipe);}
+        }
+        TArray<FRecapMove> Moves;
+        for(int32 MoveLine=0;MoveLine<Attacker.Num;++MoveLine)
+        {
+            const FLDDamageLine& Each=Recap.Lines[Attacker.First+MoveLine];
+            const FString What=HudRecapMove(Content,Each);
+            FRecapMove* Same=Moves.FindByPredicate([&What](const FRecapMove& Known){return Known.What==What;});
+            if(!Same){Same=&Moves.AddDefaulted_GetRef();Same->What=What;}
+            Same->P2+=TakenP2(Each);
+        }
+        Moves.StableSort([](const FRecapMove& A,const FRecapMove& B){return A.P2>B.P2;});
+        for(int32 MoveIndex=0;MoveIndex<FMath::Min(Moves.Num(),DeathAttackerMovesMax);++MoveIndex){Row.Moves.Add(Moves[MoveIndex].What);}
     }
     if(Shown<Attackers.Num())
     {
-        int64 RestP2=0;
-        for(int32 Index=Shown;Index<Attackers.Num();++Index){RestP2+=Attackers[Index].TotalP2;}
+        int64 RestP2=0,RestHealthP2=0,RestShieldP2=0;
+        for(int32 Index=Shown;Index<Attackers.Num();++Index)
+        {RestP2+=Attackers[Index].TotalP2;RestHealthP2+=Attackers[Index].HealthP2;RestShieldP2+=Attackers[Index].ShieldP2;}
         View.Rows.Add(HudDamageEntry(FString::Printf(TEXT("其他 %d 个攻击者"),Attackers.Num()-Shown),RestP2));
         View.Chains.AddDefaulted_GetRef().Nodes.Add(HudRecapNode(ERecapNode::Rest,ERecapLink::None,View.Rows.Last()));
+        FDeathAttackerRow& Rest=View.Attackers.AddDefaulted_GetRef();
+        Rest.Name=FString::Printf(TEXT("其他 %d 个攻击者"),Attackers.Num()-Shown);
+        Rest.Amount=FString::Printf(TEXT("%lld"),HudWholePoints(RestP2,true));
+        Rest.Share=TallyPercent(RestP2);
+        Rest.HealthShare=TallyShare(bLedger?RestHealthP2:RestP2);
+        Rest.ShieldShare=bLedger?TallyShare(RestShieldP2):0.f;
     }
     if(bComposition)
     {
@@ -1411,6 +1889,30 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
             Nodes.Add(HudRecapNode(ERecapNode::Source,ERecapLink::Gap,FString(),ContentIconId(Content,Card.ToString()),Name));
         }
         View.Rows.Add(FString::Join(Parts,TEXT(" · ")));
+        // The panel's composition row: the fatal skill, its cards with their copies counted (×N), the extra ones as +N.
+        FDeathAttackerRow& Composed=View.Attackers.AddDefaulted_GetRef();
+        Composed.bComposition=true;Composed.bFatal=true;Composed.Name=Skill;Composed.Tag=TEXT("致命");
+        FillCallout(Composed,Recap.FatalSource,Recap.FatalCards,Recap.FatalRecipe);
+        if(!Recap.FatalRecipe.IsNone())
+        {
+            Composed.Recipe=ContentName(Content,Recap.FatalRecipe.ToString());
+            if(Composed.Recipe.IsEmpty()){Composed.Recipe=Recap.FatalRecipe.ToString();}
+        }
+        TArray<TPair<FString,int32>> Copies;
+        for(const FName CardId:Recap.FatalCards)
+        {
+            FString CardName=ContentName(Content,CardId.ToString());
+            if(CardName.IsEmpty()){CardName=CardId.ToString();}
+            if(TPair<FString,int32>* Seen=Copies.FindByPredicate([&CardName](const TPair<FString,int32>& Each){return Each.Key==CardName;})){++Seen->Value;}
+            else{Copies.Add({CardName,1});}
+        }
+        for(const TPair<FString,int32>& Copy:Copies){Composed.Moves.Add(Copy.Value>1?FString::Printf(TEXT("%s×%d"),*Copy.Key,Copy.Value):Copy.Key);}
+        if(Composed.Moves.Num()>DeathAttackerMovesMax+1)
+        {
+            const int32 More=Composed.Moves.Num()-DeathAttackerMovesMax;
+            Composed.Moves.SetNum(DeathAttackerMovesMax);
+            Composed.Moves.Add(FString::Printf(TEXT("+%d"),More));
+        }
     }
     return View;
 }
@@ -1485,7 +1987,7 @@ LDHUD::FDamageListView HudDamageShares(const TArray<FLDDamageLine>& Lines,int64 
     using namespace LDHUD;
     FDamageListView View;
     View.bAvailable=true;
-    if(Lines.IsEmpty()&&ExtraRestP2<=0){View.Heading=bOwn?TEXT("你本局没有造成伤害"):TEXT("本局没有造成伤害");return View;}
+    if(Lines.IsEmpty()&&ExtraRestP2<=0){return View;}
     int64 AllP2=FMath::Max<int64>(0,ExtraRestP2),RestP2=AllP2;
     for(const FLDDamageLine& Line:Lines){AllP2+=Line.DamageP2;}
     const int32 Cells=Lines.Num()+(RestP2>0?1:0);
@@ -1605,7 +2107,7 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     FActionView View;
     View.Slot=Input.Slot;View.Key=Context.KeyLabel;
     const bool bLearned=Input.Slot==EActionSlot::Q||Input.Slot==EActionSlot::W||Input.Slot==EActionSlot::E;
-    View.Name=!Input.bHasSource?(bLearned?FString(TEXT("空槽")):FString(LDTerms::Dash)+TEXT("不可用")):Input.Name;
+    View.Name=!Input.bHasSource?(bLearned?FString():FString(LDTerms::Dash)+TEXT("不可用")):Input.Name;
     // Only a current own context may send; a predicted execution failure never suppresses the intent itself.
     View.bCanSubmitIntent=Context.bOwnContext&&Input.bProjected&&Context.bPlaying&&Context.bAlive&&!Context.bInputCaptured;
     FString State;
@@ -1613,7 +2115,7 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     if(!Context.bOwnContext||!Input.bProjected){Block(ActionUnsynced,TEXT("未同步"));}
     if(!Context.bPlaying){Block(ActionNotPlaying,TEXT("对局未进行"));}
     else if(!Context.bAlive){Block(ActionDead,LDTerms::Dead);}
-    if(Input.bProjected&&!Input.bHasSource){Block(ActionEmpty,bLearned?TEXT("空槽"):FString(LDTerms::Dash)+TEXT("不可用"));}
+    if(Input.bProjected&&!Input.bHasSource){Block(ActionEmpty,bLearned?FString():FString(LDTerms::Dash)+TEXT("不可用"));}
     const bool bActive=Input.bProjected&&Input.bHasSource;
     // A charged skill shows its ready charges on the face and cools only while none is ready, toward the next one.
     const int32 Charges=FMath::Max(Input.Charges,1);
@@ -1622,10 +2124,7 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     // blink_back: inside the window the cooling key dashes back for free, so it reads ready.
     // Like the server, only while no charge is ready and the real cooldown runs; otherwise the press is a normal cast.
     const bool bBlink=bActive&&Context.bClock&&Input.BlinkUntilMs>Context.NowMs&&Input.ReadyAtMs>Context.NowMs&&ChargesReady<=0;
-    // D05: an open later segment of the split dash is free and ready; the face counts the segments left.
-    const bool bSplit=bActive&&Context.bClock&&Input.SplitLeft>0&&Input.SplitUntilMs>=Context.NowMs;
-    if(bSplit){View.Charges=FString::FromInt(Input.SplitLeft);}
-    if(bActive&&Input.ReadyAtMs>0&&!bBlink&&!bSplit)
+    if(bActive&&Input.ReadyAtMs>0&&!bBlink)
     {
         if(!Context.bClock){Block(ActionUnsynced,TEXT("冷却时间同步中"));}
         else if(Input.ReadyAtMs>Context.NowMs&&ChargesReady<=0)
@@ -1666,6 +2165,7 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     if(bActive&&Input.MomentumCostP2>0){View.Cost=FString::Printf(TEXT("%lld"),HudWholePoints(Input.MomentumCostP2,false));}
     if(Input.bHasSource&&!Input.Name.IsEmpty()){View.Glyph=Input.Name.Left(1);}
     if(Input.bHasSource){View.IconId=Input.IconId;}
+    View.bQuickWitArc=bActive&&bLearned&&Context.bOwnContext&&Context.bClock&&Input.QuickWitUntilMs>Context.NowMs;
     return View;
 }
 namespace { FString HudMeters(double Cm); }
@@ -1707,9 +2207,8 @@ LDHUD::FActionDetailView LDHUD::ActionDetail(const FActionView& View,const FActi
     }
     else if(bLearned&&Input.bProjected)
     {
-        // UI-11: an empty slot says how it gets a skill: a delivery chosen on the build page, once its rest has opened it.
+        // UI-11: a locked slot names the rest that opens it.
         if(Context.UnlockRest>0){Lines.Add(FString::Printf(TEXT("R%d 休息时解锁这个技能槽"),Context.UnlockRest));}
-        else if(!Context.BuildKey.IsEmpty()){Lines.Add(FString::Printf(TEXT("按 [%s] 给这个槽选投送"),*Context.BuildKey));}
     }
     Detail.Body=FString::Join(Lines,TEXT("\n"));
     return Detail;
@@ -1726,6 +2225,42 @@ LDHUD::EActionLook LDHUD::ActionLook(const FActionView& View,bool bArmed)
     if(Blocks&ActionServer){return EActionLook::Blocked;}
     return EActionLook::Ready;
 }
+LDHUD::FSlotFace LDHUD::SlotFace(const FActionView& View,const FString& UnopenedRest,double GapShakeAge)
+{
+    FSlotFace Face;
+    const bool bCooling=View.CooldownRemainingMs>0&&!View.Countdown.IsEmpty();
+    if(!View.LockBadge.IsEmpty())
+    {
+        Face.Centre=ESlotCentre::Control;Face.CentreText=View.LockBadge;
+        if(bCooling){Face.EdgeSeconds=View.Countdown;}
+    }
+    else if(bCooling){Face.Centre=ESlotCentre::Cooldown;Face.CentreText=View.Countdown;}
+    else if(!UnopenedRest.IsEmpty()){Face.Centre=ESlotCentre::Unopened;Face.CentreText=UnopenedRest;}
+    const bool bShort=!bCooling&&(View.ExecutionBlocks&ActionMomentum)!=0;
+    Face.bDimmed=bShort;
+    if(bShort&&!View.Gap.IsEmpty()&&GapShakeAge>=0.&&GapShakeAge<SlotRefusalShakeSeconds)
+    {Face.Corner=ESlotCorner::Gap;Face.CornerText=View.Gap;}
+    else if(!View.Cost.IsEmpty()){Face.Corner=bShort?ESlotCorner::CostShort:ESlotCorner::Cost;Face.CornerText=View.Cost;}
+    return Face;
+}
+LDHUD::FSlotFaceLayout LDHUD::SlotFaceLayout(float FaceSide,float Rule)
+{
+    // The corner badges' inset and side, the cost corner's reach (差NN at the small type) and the gap kept round the centre.
+    constexpr double SlotInsetPx=2.,SlotBadgePx=22.,SlotCostW=44.,SlotCostH=22.,SlotZoneGap=1.;
+    const double Side=FaceSide;
+    FSlotFaceLayout Layout;
+    Layout.Element=FBox2D(FVector2D(SlotInsetPx,SlotInsetPx),FVector2D(SlotInsetPx+SlotBadgePx,SlotInsetPx+SlotBadgePx));
+    Layout.Charge=FBox2D(FVector2D(Side-SlotInsetPx-SlotBadgePx,SlotInsetPx),FVector2D(Side-SlotInsetPx,SlotInsetPx+SlotBadgePx));
+    // Half the face a side, beside the cost (VISION_AND_UI: the main card is what tells two skills of one delivery apart).
+    const double EmblemSide=Side-SlotCostW;
+    Layout.Emblem=FBox2D(FVector2D(0.,Side-EmblemSide),FVector2D(EmblemSide,Side));
+    Layout.Cost=FBox2D(FVector2D(Side-SlotCostW,Side-SlotCostH),FVector2D(Side,Side));
+    Layout.Centre=FBox2D(FVector2D(SlotInsetPx,SlotInsetPx+SlotBadgePx+SlotZoneGap),
+        FVector2D(Side-SlotInsetPx,FMath::Min(Side-SlotInsetPx-SlotBadgePx,Side-SlotCostH)-SlotZoneGap));
+    const double Above=double(Rule)+SlotRefusalCapsuleGap;
+    Layout.Refusal=FBox2D(FVector2D(Side*.5-SlotRefusalCapsuleW*.5,-Above-SlotRefusalCapsuleH),FVector2D(Side*.5+SlotRefusalCapsuleW*.5,-Above));
+    return Layout;
+}
 
 LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const FString& ContenderName,const FLDDemoContentDefinitions* Content,double SampledAtServerSec)
 {
@@ -1738,6 +2273,15 @@ LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const F
     }
     else{Card.Title=CreatureName(Content,Unit.CreatureId);Card.Name=Card.Title;}
     Card.Health=ResourceP2(LDTerms::Health,Unit.Health.CurrentP2,Unit.Health.MaxP2,true);
+    if(Card.Health.bKnown){Card.Shield=float(Unit.ShieldBar)/float(LDObservation::ShieldBarFull);}
+    Card.CueFlags=Unit.CueFlags;
+    if(bContender)
+    {
+        for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
+        {
+            if((Unit.MilestoneTopMask&(1u<<Index))!=0){Card.TopMilestones.Add(MilestoneName(ELDMilestoneStat(Index),LDMilestones::TopTier));}
+        }
+    }
     Card.bMomentum=(Unit.AuthorizedFieldMask&LDObservation::Momentum)!=0;
     if(Card.bMomentum)
     {
@@ -1765,7 +2309,7 @@ LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const F
         Chip.StatusId=Status.StatusId;
         if(Status.ExpiresAtServerMs>0){Chip.RemainingMs=FMath::Max<int64>(0,int64(FMath::RoundToDouble(double(Status.ExpiresAtServerMs)-SampledAtServerSec*1000.)));}
     }
-    Card.Statuses=TEXT("状态：")+(Statuses.IsEmpty()?FString(TEXT("无公开状态")):Statuses);
+    Card.Statuses=Statuses.IsEmpty()?FString():TEXT("状态：")+Statuses;
     Card.bActives=bContender&&(Unit.AuthorizedFieldMask&LDObservation::Actives)!=0;
     for(int32 Index=0;Card.bActives&&Index<3;++Index)
     {
@@ -1773,7 +2317,7 @@ LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const F
         Chip.Key=SlotKey(uint8(Index));
         const uint8 Id=Unit.Actives.Abilities[Index];
         Chip.bEmpty=Id==0;
-        Chip.Name=Chip.bEmpty?FString(TEXT("空槽")):AbilityName(Content,Id);
+        Chip.Name=Chip.bEmpty?FString():AbilityName(Content,Id);
         if(!Chip.bEmpty&&Content)
         {
             if(const auto* Ability=Content->Abilities.FindByPredicate([Id](const FLDDemoAbilityDefinition& A){return A.NativeId==Id;}))
@@ -1794,14 +2338,14 @@ FString LDHUD::ObservedUnit(const FLDObservedUnitView& Unit,const FString& Conte
     const FObservedCard Card=ObservedCard(Unit,ContenderName,Content,SampledAtServerSec);
     FString Text=Card.Title+TEXT("\n")+Card.Health.Text;
     if(Card.bMomentum){Text+=TEXT(" · ")+Card.Momentum.Text;}
-    Text+=TEXT("\n")+Card.Statuses;
+    if(!Card.Statuses.IsEmpty()){Text+=TEXT("\n")+Card.Statuses;}
     if(Card.bActives)
     {
         Text+=TEXT("\n技能：");
         for(int32 Index=0;Index<3;++Index)
         {
             const FObservedCard::FActiveChip& Chip=Card.Actives[Index];
-            Text+=(Index?TEXT(" · "):TEXT(""))+Chip.Key+TEXT(" ")+Chip.Name;
+            Text+=(Index?TEXT(" · "):TEXT(""))+Chip.Key+(Chip.Name.IsEmpty()?FString():TEXT(" ")+Chip.Name);
         }
     }
     return Text;
@@ -1829,6 +2373,54 @@ TArray<LDHUD::FObservedCard::FStatusChip> LDHUD::FoldStatusChips(TConstArrayView
     }
     Shown.Add(MoveTemp(Fold));
     return Shown;
+}
+TArray<LDHUD::FObservedCard::FStatusChip> LDHUD::KeyStatusChips(const FObservedCard& Card,int32 MaxShown)
+{
+    using FChip=FObservedCard::FStatusChip;
+    TArray<FChip> Key,Rest;
+    int32 Controls=0;
+    for(const FChip& Chip:Card.StatusChips){if(Chip.bControl){Key.Add(Chip);++Controls;}}
+    for(const FChip& Chip:Card.StatusChips)
+    {
+        if(Chip.bControl){continue;}
+        const bool bProtection=Chip.StatusId==uint8(ELDDemoStatusId::Braced)||Chip.StatusId==uint8(ELDDemoStatusId::RespawnProtection);
+        (bProtection?Key:Rest).Add(Chip);
+    }
+    const auto Cue=[&Key,&Card](uint8 Flag,const TCHAR* Name,const TCHAR* Glyph)
+    {
+        if((Card.CueFlags&Flag)==0){return;}
+        FChip& Chip=Key.AddDefaulted_GetRef();
+        Chip.Glyph=Glyph;Chip.Tip=Name;Chip.bPositive=true;
+    };
+    Cue(LDObservation::ControlImmune,TEXT("免控"),TEXT("免"));
+    Cue(LDObservation::PushSteady,TEXT("站稳"),TEXT("稳"));
+    Cue(LDObservation::ProtoAgencyGuard,TEXT("急眼了"),TEXT("急"));
+    const int32 Kept=FMath::Min(Key.Num(),FMath::Max(FMath::Max(MaxShown,0),Controls));
+    TArray<FChip> Shown(Key.GetData(),Kept);
+    TArray<FChip> Folded(Key.GetData()+Kept,Key.Num()-Kept);
+    Folded.Append(Rest);
+    if(!Folded.IsEmpty())
+    {
+        FChip Fold;
+        Fold.bFolded=true;Fold.bPositive=true;
+        Fold.Glyph=FString::Printf(TEXT("+%d"),Folded.Num());
+        for(const FChip& Chip:Folded)
+        {
+            Fold.Tip+=(Fold.Tip.IsEmpty()?TEXT(""):TEXT("\n"))+Chip.Tip;
+            Fold.bPositive&=Chip.bPositive;
+        }
+        Shown.Add(MoveTemp(Fold));
+    }
+    return Shown;
+}
+LDHUD::FTopStack LDHUD::TopStack(bool bSpine,float SafeTop)
+{
+    FTopStack Stack;
+    Stack.SpineTop=SafeTop;
+    Stack.SpineBottom=bSpine?SafeTop+LDHUDStyle::TopSpineH:SafeTop;
+    Stack.CardTop=bSpine?Stack.SpineBottom+LDHUDStyle::TopRowGap:SafeTop;
+    Stack.CardBottom=Stack.CardTop+LDHUDStyle::TopCardH;
+    return Stack;
 }
 namespace
 {
@@ -1923,8 +2515,8 @@ LDHUD::FEdgeMarkPlace LDHUD::EdgeMarkPlace(const FVector2D& To,const FVector2D& 
 }
 int32 LDHUD::NoticeKeepRank(uint8 Tone)
 {
-    // Info, Gain, Milestone, Reject, Guide, Card (ULDHUD::ENoticeTone order).
-    static const int32 Ranks[]={0,1,2,3,4,0};
+    // Info, Gain, Milestone, Reject, Guide, Card, Stage (ULDHUD::ENoticeTone order).
+    static const int32 Ranks[]={0,1,2,3,4,0,1};
     return Tone<UE_ARRAY_COUNT(Ranks)?Ranks[Tone]:0;
 }
 int32 LDHUD::LaneEvictIndex(TConstArrayView<uint8> Tones,uint8 Incoming)
@@ -2089,7 +2681,8 @@ FString LDHUD::EffectLine(const FLDDemoEffectDefinition& Effect)
     {
     case ELDDemoEffectOp::Damage: return FString(LDTerms::Damage)+TEXT(" ")+HudScaling(Effect);
     case ELDDemoEffectOp::Shield: return FString(TEXT("获得"))+LDTerms::Shield+TEXT(" ")+HudScaling(Effect)+TEXT("，持续 ")+HudSeconds(Effect.DurationMs);
-    case ELDDemoEffectOp::Lifesteal: return FString(LDTerms::BasicAttack)+TEXT("打掉的")+LDTerms::Health+TEXT("的 ")+HudPercent(Effect.RatioBp)+TEXT(" 回复自身");
+    case ELDDemoEffectOp::Lifesteal: return FString(LDTerms::BasicAttack)+TEXT("第三拳命中回复自身")+LDTerms::MaxHealth()+TEXT("的 ")+HudPercent(Effect.MaxHPRatioBp)
+        +TEXT("（打野怪 ×")+HudPercent(Effect.SecondaryRatioBp)+TEXT("，不吃暴击）");
     case ELDDemoEffectOp::Dash: return TEXT("朝方向冲刺 ")+HudRationalMeters(Effect.DistanceCm)+TEXT(" 米（")+HudSeconds(Effect.DurationMs)+TEXT("）");
     case ELDDemoEffectOp::Slow:
     {
@@ -2126,7 +2719,7 @@ FString LDHUD::EffectLine(const FLDDemoEffectDefinition& Effect)
         return FString::Printf(TEXT("摆件结束时，对最多 %d 个敌人结算技能载荷的 %s，范围 %s 米"),
             Effect.Count,*HudPercent(Effect.RatioBp),*HudRationalMeters(Effect.RadiusCm));
     case ELDDemoEffectOp::Demolish:
-        return TEXT("摆件按这个技能的完整载荷爆炸；爆炸只命中敌人");
+        return TEXT("引爆敌我的墙、书包和布好的地雷，只炸敌人。敌方区域直接消失，这次刚放的摆件不引爆。");
     case ELDDemoEffectOp::AllIn:
         return TEXT("技能载荷倍率 = min（实际付出的劲 ÷ 技能劲耗，上限 ")+HudPercent(Effect.MultiplierBp)
             +TEXT("）；用生命付（血契）或劲不够走脑力「分期」时不生效");
@@ -2160,7 +2753,14 @@ FString LDHUD::CostLine(const FLDDemoAbilityValues& Values)
 {
     return FString(LDTerms::Momentum)+TEXT(" ")+HudPoints(Values.MomentumCostP2)+TEXT(" · 冷却 ")+HudSeconds(Values.CooldownMs);
 }
-FString LDHUD::CardScaleLine(const FLDDemoContentParameters& Tuning,const FLDDemoCardDefinition& Card,const FCardStats& Stats,bool bBasic)
+FString LDHUD::ScaleTag(const TArray<FString>& Names)
+{
+    TArray<FString> Once;
+    for(const FString& Name:Names){if(!Name.IsEmpty()){Once.AddUnique(Name);}}
+    return Once.IsEmpty()?FString():TEXT(" [↑")+FString::Join(Once,TEXT("·"))+TEXT("]");
+}
+FString LDHUD::CardScaleLine(const FLDDemoContentParameters& Tuning,const FLDDemoCardDefinition& Card,const FCardStats& Stats,bool bBasic,
+    bool bExpandFormula)
 {
     // The term the card's stat adds, counted once per distinct card (LDCombatSourceRules::CardStatTermP2).
     ELDMilestoneStat Stat=ELDMilestoneStat::Count;
@@ -2173,20 +2773,25 @@ FString LDHUD::CardScaleLine(const FLDDemoContentParameters& Tuning,const FLDDem
     Final.AttackSpeed.Numerator=Stats.AttackSpeedP2;Final.AttackSpeed.Denominator=10000;
     const int64 TotalP2=LDCombatSourceRules::CardStatTermP2(Final,Tuning,Stat,bBasic);
     const auto Part=[&](int64 Bp,const FString& Name,int64 StatP2){return FString::Printf(TEXT("%s %s (%s)"),*HudPercent(Bp),*Name,*Whole(StatP2));};
-    FString Formula;
+    FString Formula,Reads;
     switch(Stat)
     {
-    case ELDMilestoneStat::Strength: Formula=Part(bBuild?Scale.SkillScaleStrengthADBp:Scale.BasicScaleStrengthADBp,LDTerms::AttackDamage,Stats.ADP2);break;
-    case ELDMilestoneStat::Brains: Formula=Part(bBuild?Scale.SkillScaleBrainsAPBp:Scale.BasicScaleBrainsAPBp,LDTerms::AbilityPower,Stats.APP2);break;
-    case ELDMilestoneStat::Physique: Formula=Part(bBuild?Scale.SkillScalePhysiqueMaxHPBp:Scale.BasicScalePhysiqueMaxHPBp,LDTerms::MaxHealth(),Stats.MaxHPP2);break;
-    case ELDMilestoneStat::ThickSkin: Formula=Part(bBuild?Scale.SkillScaleThickSkinResistBp:Scale.BasicScaleThickSkinResistBp,LDTerms::Resist,Stats.ResistP2);break;
+    case ELDMilestoneStat::Strength: Reads=LDTerms::AttackDamage;Formula=Part(bBuild?Scale.SkillScaleStrengthADBp:Scale.BasicScaleStrengthADBp,LDTerms::AttackDamage,Stats.ADP2);break;
+    case ELDMilestoneStat::Brains: Reads=LDTerms::AbilityPower;Formula=Part(bBuild?Scale.SkillScaleBrainsAPBp:Scale.BasicScaleBrainsAPBp,LDTerms::AbilityPower,Stats.APP2);break;
+    case ELDMilestoneStat::Physique: Reads=LDTerms::MaxHealth();Formula=Part(bBuild?Scale.SkillScalePhysiqueMaxHPBp:Scale.BasicScalePhysiqueMaxHPBp,LDTerms::MaxHealth(),Stats.MaxHPP2);break;
+    case ELDMilestoneStat::ThickSkin: Reads=LDTerms::Resist;Formula=Part(bBuild?Scale.SkillScaleThickSkinResistBp:Scale.BasicScaleThickSkinResistBp,LDTerms::Resist,Stats.ResistP2);break;
     case ELDMilestoneStat::Agility:
+        Reads=LDTerms::AttackSpeed;
         Formula=FString::Printf(TEXT("%s × %s加成%% (%lld)"),*HudPoints((bBuild?Scale.SkillScaleAgilityP2:Scale.BasicScaleAgilityP2)/100),
             LDTerms::AttackSpeed,LDCombatSourceRules::AttackSpeedBonusBp(Final,Tuning)/100);
         break;
     default: break;
     }
     if(Formula.IsEmpty()){return FString();}
+    if(!bExpandFormula)
+    {
+        return FString::Printf(TEXT("%s %s%s · 同名只算一张"),bBuild?TEXT("技能伤害"):TEXT("普攻追加伤害"),*Whole(TotalP2),*ScaleTag({Reads}));
+    }
     return FString::Printf(TEXT("%s %s = %s · 同名只算一张"),bBuild?TEXT("技能伤害"):TEXT("普攻追加伤害"),*Whole(TotalP2),*Formula);
 }
 LDHUD::FCardStats LDHUD::CardStatsOf(uint8 Level,const TArray<FLDCombatAttributeRowView>& Attributes,
@@ -2219,7 +2824,7 @@ LDHUD::FCardStats LDHUD::CardStatsOf(uint8 Level,const TArray<FLDCombatAttribute
         Stats.AttackSpeedP2=Rate.Denominator>0&&Rate.Numerator>0&&Rate.Numerator<=MAX_int64/10000
             ?Rate.Numerator*10000/Rate.Denominator:0;
         // (every flat term) x (1 + every ratio term), unclamped, like Combat's 千斤重锤.
-        const auto R=[](const FLDDemoRational& V){return V.Denominator>0?double(V.Numerator)/double(V.Denominator):0.;};
+        const auto R=[](const FLDDemoRational& V){return V.ToDouble();};
         const double Flat=R(AttackSpeed->Base)+R(AttackSpeed->Level)+R(AttackSpeed->Choices)+R(AttackSpeed->Cards)+R(AttackSpeed->Dev)+R(AttackSpeed->Temporary);
         const double Ratio=1.+R(AttackSpeed->PercentBonus)+R(AttackSpeed->DevPercent)+R(AttackSpeed->TemporaryPercent);
         const double Uncapped=Flat*Ratio;
@@ -2295,6 +2900,7 @@ bool CardValue(const LDDemoCardText::FToken& Token,const FLDDemoAbilityValues& V
     case EField::SecondaryDuration: Out=HudDecimal(double(Effect->SecondaryDurationMs)/1000.);return true;
     case EField::Multiplier: Out=HudDecimal(double(Effect->MultiplierBp)/100.);return true;
     case EField::CostRatio: Out=HudDecimal(double(Effect->CostRatioBp)/100.);return true;
+    case EField::Growth: Out=HudDecimal(double(Effect->MultiplierBp-10000)/100.);return true;
     case EField::Angle: Out=HudRational(Effect->AngleDegrees);return true;
     // A09: the attack-speed step in attacks per second.
     case EField::Step: Out=HudRational(Effect->StepRate);return true;
@@ -2361,16 +2967,20 @@ LDHUD::FCardText CardRender(const FString& Template,TValueOf&& ValueOf)
     CardMarkKeywords(Text);
     return Text;
 }
+LDHUD::FCardText RenderGrownCard(const FString& Template,const FLDDemoAbilityValues* Grown,const LDHUD::FCardStats& Stats)
+{
+    if(!Grown)
+    {
+        LDHUD::FCardText Text;Text.bComplete=false;Text.Plain=Text.Rich=TEXT("（卡面数据缺失）");return Text;
+    }
+    return CardRender(Template,[Grown,&Stats](const LDDemoCardText::FToken& Token,FString& Out){return !Token.bPerPoint&&CardValue(Token,*Grown,Stats,Out);});
+}
 }
 LDHUD::FCardText LDHUD::CardText(const FString& Template,const FLDDemoAbilityValues& Values,const FCardStats& Stats,
     int64 GrowthPerLevelBp)
 {
     FLDDemoAbilityValues Grown;
-    if(!LDSkillGrowth::GrowValues(Values,GrowthPerLevelBp,Stats.Level,Grown))
-    {
-        FCardText Text;Text.bComplete=false;Text.Plain=Text.Rich=TEXT("（卡面数据缺失）");return Text;
-    }
-    return CardRender(Template,[&Grown,&Stats](const LDDemoCardText::FToken& Token,FString& Out){return !Token.bPerPoint&&CardValue(Token,Grown,Stats,Out);});
+    return RenderGrownCard(Template,LDSkillGrowth::GrowValues(Values,GrowthPerLevelBp,Stats.Level,Grown)?&Grown:nullptr,Stats);
 }
 LDHUD::FCardText LDHUD::StatCardText(const FString& Template,const FLDDemoStatDefinition& Stat)
 {
@@ -2404,7 +3014,7 @@ LDHUD::FActiveCardView LDHUD::ActiveCard(FName DefinitionId,const FLDDemoContent
     Card.Name=ContentName(Content,Id);
     Card.Glyph=IconGlyph(Card.Name);
     const FLDDemoDisplayDefinition* Display=Content?Content->FindDisplay(Id):nullptr;
-    const FLDDemoAbilityDefinition* Ability=Content?Content->Abilities.FindByPredicate([&Id](const FLDDemoAbilityDefinition& D){return D.Id==Id;}):nullptr;
+    const FLDDemoAbilityDefinition* Ability=Content?Content->FindAbility(Id):nullptr;
     if(Display){Card.IconId=Display->IconId;}
     if(!Ability||!Display)
     {
@@ -2412,7 +3022,9 @@ LDHUD::FActiveCardView LDHUD::ActiveCard(FName DefinitionId,const FLDDemoContent
         return Card;
     }
     const FLDDemoAbilityValues& Values=Ability->Values;
-    const FCardText Sentence=CardText(Display->DescriptionText,Values,Stats,Content->Parameters.SkillGrowthPerLevelBp);
+    FLDDemoAbilityValues Grown;
+    const bool bGrown=LDSkillGrowth::GrowDelivery(*Ability,Content->Parameters,Stats.Level,Grown);
+    const FCardText Sentence=RenderGrownCard(Display->DescriptionText,bGrown?&Grown:nullptr,Stats);
     Card.Sentence=Sentence.Rich;Card.SentencePlain=Sentence.Plain;
     Card.Keywords=KeywordLines(Sentence.Keywords,&Content->Parameters);
     Card.Target=TargetLine(Ability->Target);
@@ -2453,30 +3065,10 @@ bool LDHUD::AppliedStatFeedback(const FLDBuildReceipt& Receipt,uint32 Match,uint
 }
 TArray<LDHUD::FStatEffectView> LDHUD::StatEffects(const FLDDemoStatDefinition& Stat,const TArray<FLDCombatAttributeRowView>& Attributes)
 {
-    // The projected attribute each per-point bonus adds to (ratios add to their attribute's percent term).
-    const auto Target=[](ELDDemoBonusStat Bonus)
-    {
-        switch(Bonus)
-        {
-        case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return ELDProjectedAttribute::AD;
-        case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return ELDProjectedAttribute::AP;
-        case ELDDemoBonusStat::MaxHPFlat: return ELDProjectedAttribute::MaxHP;
-
-        case ELDDemoBonusStat::ResistFlat: return ELDProjectedAttribute::Resist;
-        case ELDDemoBonusStat::CooldownHasteFlat: return ELDProjectedAttribute::CooldownHaste;
-        case ELDDemoBonusStat::AttackRangeCmFlat: return ELDProjectedAttribute::AttackRange;
-        case ELDDemoBonusStat::AttackSpeedBonusRatio: return ELDProjectedAttribute::AttackSpeed;
-        case ELDDemoBonusStat::MoveSpeedBonusRatio: return ELDProjectedAttribute::MoveSpeed;
-        case ELDDemoBonusStat::CritChanceBonusRatio: return ELDProjectedAttribute::CritChance;
-        case ELDDemoBonusStat::HPRegenFlat: return ELDProjectedAttribute::HPRegen;
-        case ELDDemoBonusStat::MomentumRegenFlat: return ELDProjectedAttribute::MomentumRegen;
-        }
-        return ELDProjectedAttribute::Count;
-    };
     TArray<FStatEffectView> Effects;
     for(const FLDDemoStatBonus& Bonus:Stat.PerPoint)
     {
-        const uint8 Attribute=uint8(Target(Bonus.Stat));
+        const uint8 Attribute=uint8(LDAttributeProjection::BonusAttribute(Bonus.Stat));
         const FLDCombatAttributeRowView* Row=Attributes.FindByPredicate([Attribute](const FLDCombatAttributeRowView& R){return R.Attribute==Attribute;});
         FLDCombatAttributeRowView Named;Named.Attribute=Attribute;
         FStatEffectView& Effect=Effects.AddDefaulted_GetRef();
@@ -2495,24 +3087,6 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
     FStatHoverPreview Out;
     const int32 Step=FMath::Max(1,AddStep);
     const FString StatName=ContentName(&Content,Stat.Id);
-    const auto Target=[](ELDDemoBonusStat Bonus)
-    {
-        switch(Bonus)
-        {
-        case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return ELDProjectedAttribute::AD;
-        case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return ELDProjectedAttribute::AP;
-        case ELDDemoBonusStat::MaxHPFlat: return ELDProjectedAttribute::MaxHP;
-        case ELDDemoBonusStat::ResistFlat: return ELDProjectedAttribute::Resist;
-        case ELDDemoBonusStat::CooldownHasteFlat: return ELDProjectedAttribute::CooldownHaste;
-        case ELDDemoBonusStat::AttackRangeCmFlat: return ELDProjectedAttribute::AttackRange;
-        case ELDDemoBonusStat::AttackSpeedBonusRatio: return ELDProjectedAttribute::AttackSpeed;
-        case ELDDemoBonusStat::MoveSpeedBonusRatio: return ELDProjectedAttribute::MoveSpeed;
-        case ELDDemoBonusStat::CritChanceBonusRatio: return ELDProjectedAttribute::CritChance;
-        case ELDDemoBonusStat::HPRegenFlat: return ELDProjectedAttribute::HPRegen;
-        case ELDDemoBonusStat::MomentumRegenFlat: return ELDProjectedAttribute::MomentumRegen;
-        }
-        return ELDProjectedAttribute::Count;
-    };
 
     // Reuse authoritative LDAttributeProjection::Project + ApplyTemporary so CritChance probability points (0% -> 0.4%),
     // percentage multipliers (ADBonusRatio / APBonusRatio / Y13 ArmorToHp), rounding and catalog caps match authority 100%.
@@ -2642,7 +3216,7 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
     TArray<ELDProjectedAttribute,TInlineAllocator<6>> ShownAttrs;
     for(const FLDDemoStatBonus& Bonus:Stat.PerPoint)
     {
-        const ELDProjectedAttribute AttrEnum=Target(Bonus.Stat);
+        const ELDProjectedAttribute AttrEnum=LDAttributeProjection::BonusAttribute(Bonus.Stat);
         if(AttrEnum==ELDProjectedAttribute::Count||ShownAttrs.Contains(AttrEnum)){continue;}
         ShownAttrs.Add(AttrEnum);
         const uint8 AttrId=uint8(AttrEnum);
@@ -2678,12 +3252,12 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
             continue;
         }
         // Fallback when no catalog snapshot was supplied: mirror LDAttributeProjection's exact Flat*Ratio + CritChance flat + bounds.
-        auto ToDouble=[](const FLDDemoRational& R){return R.Denominator>0?double(R.Numerator)/double(R.Denominator):0.;};
+        auto ToDouble=[](const FLDDemoRational& R){return R.ToDouble();};
         double Flat=ToDouble(Row->Base)+ToDouble(Row->Level)+ToDouble(Row->Choices)+ToDouble(Row->Cards)+ToDouble(Row->Dev)+ToDouble(Row->Temporary);
         double Ratio=1.+ToDouble(Row->PercentBonus)+ToDouble(Row->DevPercent)+ToDouble(Row->TemporaryPercent);
         for(const FLDDemoStatBonus& SameAttr:Stat.PerPoint)
         {
-            if(Target(SameAttr.Stat)!=AttrEnum){continue;}
+            if(LDAttributeProjection::BonusAttribute(SameAttr.Stat)!=AttrEnum){continue;}
             if(SameAttr.Stat==ELDDemoBonusStat::CritChanceBonusRatio){Flat+=double(SameAttr.Amount*int64(Step))/10000.;}
             else if(CardRatioStat(SameAttr.Stat)){Ratio+=double(SameAttr.Amount*int64(Step))/10000.;}
             else if(CardRationalStat(SameAttr.Stat)){Flat+=ToDouble({SameAttr.Cm.Numerator*int64(Step),SameAttr.Cm.Denominator});}
@@ -2782,6 +3356,11 @@ LDMilestones::FStatPoints LDHUD::OwnMilestonePoints(const FLDProgressionView& Pr
     for(const FLDCardInstanceView& Card:Progression.Cards){if(Card.IsInstalled()){LDMilestones::AddCard(Out,Content,Card.DefinitionId);}}
     return Out;
 }
+void LDHUD::SetStatPoints(FCardStats& Stats,const FLDProgressionView& Progression,const FLDDemoContentDefinitions& Content)
+{
+    const LDMilestones::FStatPoints Points=OwnMilestonePoints(Progression,Content);
+    for(int32 Index=0;Index<LDMilestones::StatCount;++Index){Stats.StatPoints[Index]=Points.Points[Index];}
+}
 FString LDHUD::MilestoneName(ELDMilestoneStat Stat,int32 Tier)
 {
     return LDTerms::MilestoneName(int32(Stat),Tier);
@@ -2794,7 +3373,8 @@ FString LDHUD::MilestoneRule(const FLDDemoContentParameters& P,ELDMilestoneStat 
     case ELDMilestoneStat::Physique:
         if(Tier==1){return FString::Printf(TEXT("满血满劲也能捡血包和回复球，溢出的回复变成护盾，至多生命上限的 %s，打掉才消失。"),*HudPercent(M.StockpileShieldMaxHPBp));}
         if(Tier==2){return FString::Printf(TEXT("用生命付出的代价留成虚血 %s，期间造成伤害就按伤害量打回来。"),*HudSeconds(M.ReclaimMs));}
-        if(Tier==3){return FString::Printf(TEXT("在圈里被你击杀的人，他未完成喷漆进度的 %s 转给你。"),*HudPercent(M.TakeoverSprayBp));}
+        if(Tier==3){return FString::Printf(TEXT("在圈里被你击杀的人，他未完成喷漆进度的 %s 转给你；你带着徽章时，每一波第一次被击退的距离减 %s（被动抗推至少保留 %s）。"),
+            *HudPercent(M.TakeoverSprayBp),*HudPercent(M.HeavyCarryPushCutBp),*HudPercent(P.Grammar.PushKeepFloorBp));}
         break;
     case ELDMilestoneStat::ThickSkin:
         if(Tier==1){return FString::Printf(TEXT("受到伤害也会充劲，每次为普攻得劲的 %s，%s 至多一次。"),*HudPercent(M.DamagedMomentumBp),*HudSeconds(M.DamagedMomentumIntervalMs));}
@@ -2805,18 +3385,20 @@ FString LDHUD::MilestoneRule(const FLDDemoContentParameters& P,ELDMilestoneStat 
     case ELDMilestoneStat::Strength:
         if(Tier==1){return FString::Printf(TEXT("普攻打生命低于 %s 的野怪必定暴击。"),*HudPercent(M.FinisherHPBp));}
         if(Tier==2){return TEXT("普攻暴击时直接算作第三段。");}
-        if(Tier==3){return FString::Printf(TEXT("第三段普攻命中徽章携带者积一层，%s内积满 %lld 层就打落他的徽章，他 %s内捡不回来。"),
-            *HudSeconds(M.PickpocketWindowMs),M.PickpocketStacks,*HudSeconds(M.PickpocketRegrabMs));}
+        if(Tier==3){return FString::Printf(TEXT("第三段普攻命中徽章携带者积一层（一拳最多一层），%s内积满 %lld 层（过热的携带者 %lld 层）就打落他的徽章，他 %s内捡不回来。"),
+            *HudSeconds(M.PickpocketWindowMs),M.PickpocketStacks,M.PickpocketOverheatStacks,*HudSeconds(M.PickpocketRegrabMs));}
         break;
     case ELDMilestoneStat::Brains:
         if(Tier==1){return FString::Printf(TEXT("小地图显示所有营地的剩余血量和有没有人在打，每 %s 刷新。"),*HudSeconds(M.ScoutRefreshMs));}
         if(Tier==2){return FString::Printf(TEXT("劲不够也能放技能，每差 1 点劲加 %s 冷却，受技能急速缩短，「技能不要钱」那天也一起打折。"),*HudSeconds(M.InstallmentMsPerMomentum));}
-        if(Tier==3){return TEXT("你的技能区域盖到圈上时，区域里别人的喷漆停表；你自己的不会因此推进。");}
+        if(Tier==3){return FString::Printf(TEXT("你的技能区域盖到圈上时，区域里别人的喷漆停表；盖到交章圈且圈里有对手在交章时，暂停他的读条（保进度，同一区域至多 %s，同一波每 %s 一次）。"),
+            *HudSeconds(M.ZoneChannelHoldMs),*HudSeconds(M.ZoneChannelCooldownMs));}
         break;
     case ELDMilestoneStat::Agility:
         if(Tier==1){return FString::Printf(TEXT("被你拉脱的野怪回家时至多回 %s 生命。"),*HudPercent(M.LeashRegainBp));}
         if(Tier==2){return FString::Printf(TEXT("攻速 +%s；每跑 %s 米，冲刺冷却减 %s。"),*HudPercent(M.AgilityTier2AttackSpeedBp),*HudRationalMeters(M.MileageDistanceCm),*HudSeconds(M.MileageCooldownCutMs));}
-        if(Tier==3){return FString::Printf(TEXT("攻速再 +%s；你携带徽章时，公开的是你 %s前的位置。"),*HudPercent(M.AgilityTier3AttackSpeedBp),*HudSeconds(M.GhostDelayMs));}
+        if(Tier==3){return FString::Printf(TEXT("攻速再 +%s；你携带徽章时，每 %s的声呐公开的是你 %s前的位置；进交章圈读条或过热时照样实时显形。"),
+            *HudPercent(M.AgilityTier3AttackSpeedBp),*HudSeconds(P.Chase.SonarPulseMs),*HudSeconds(M.GhostDelayMs));}
         break;
     default: break;
     }
@@ -2909,6 +3491,9 @@ TArray<FString> LDHUD::MilestoneNotices(const FMilestoneNoticeCounts& Before,con
     if(After.Takeovers>Before.Takeovers){Out.Add(TEXT("【接盘】对方的进度转到你身上"));}
     if(After.Knocked>Before.Knocked){Out.Add(TEXT("【掏兜】徽章被你打落"));}
     if(After.KnockedOff>Before.KnockedOff){Out.Add(TEXT("你的徽章被【掏兜】打落"));}
+    if(After.ZoneChannelHolds>Before.ZoneChannelHolds){Out.Add(LDTerms::ZoneChannelHold);}
+    if(After.HeavyCarryCuts>Before.HeavyCarryCuts){Out.Add(LDTerms::HeavyCarryCut);}
+    if(After.Boosts>Before.Boosts){Out.Add(LDTerms::BoostNotice);}
     return Out;
 }
 ELDAudioCue LDHUD::MilestoneNoticeCue(const FMilestoneNoticeCounts& Before,const FMilestoneNoticeCounts& After)
@@ -3047,7 +3632,7 @@ const FLDDemoCardDefinition* LDHUD::CardDefinitionOf(const FLDDemoContentDefinit
 {
     if(!Content||KeyOrId.IsNone()){return nullptr;}
     const FString Id=CardDefinition(KeyOrId).ToString();
-    return Content->Cards.FindByPredicate([&Id](const FLDDemoCardDefinition& Row){return Row.Id==Id;});
+    return Content->FindCard(Id);
 }
 int32 LDHUD::OwnedCopies(const FLDProgressionView& Progression,FName Definition)
 {
@@ -3085,12 +3670,12 @@ LDHUD::FCardFaceView LDHUD::CardFace(FName DefinitionId,const FLDDemoContentDefi
     {
         Card.KindLine+=FString::Printf(TEXT(" · +1 %s"),*ContentName(Content,Card.StatId));
     }
-    // A card's fixed amounts grow with the holder's level like an active's (LDSkillGrowth), so its face renders the same way
-    // against a value set that holds only its effects.
-    FLDDemoAbilityValues Values;Values.Effects=Definition->Effects;
+    // Card payloads use generic growth, including their own damage.
+    const FLDDemoAbilityValues Values=LDDemoCardText::FaceValues(*Definition,Content->Parameters);
     const FCardText Sentence=CardText(Display->DescriptionText,Values,Stats,Content->Parameters.SkillGrowthPerLevelBp);
     Card.Sentence=Sentence.Rich;Card.SentencePlain=Sentence.Plain;
     Card.Keywords=KeywordLines(Sentence.Keywords,&Content->Parameters);
+    Card.Foot=Display->FootText;Card.Detail=Display->DetailText;
     Card.bKnown=Sentence.bComplete;
     return Card;
 }
@@ -3306,7 +3891,7 @@ LDHUD::FCardConnections LDHUD::CardConnections(FName Key,const FLDProgressionVie
     for(const FLDActiveSlotView& Active:Progression.Actives)
     {
         const FString Id=Active.DefinitionId.ToString();
-        const FLDDemoAbilityDefinition* Ability=Content->Abilities.FindByPredicate([&Id](const FLDDemoAbilityDefinition& Row){return Row.Id==Id;});
+        const FLDDemoAbilityDefinition* Ability=Content->FindAbility(Id);
         if(Ability&&(Ability->VocabMask&Definition->VocabMask)!=0){Out.Actives.AddUnique(Active.DefinitionId);}
     }
     for(const FLDCardInstanceView& Owned:Progression.Cards)
@@ -3316,16 +3901,6 @@ LDHUD::FCardConnections LDHUD::CardConnections(FName Key,const FLDProgressionVie
         if(Other&&(Other->VocabMask&Definition->VocabMask)!=0){Out.Cards.AddUnique(Owned.DefinitionId);}
     }
     return Out;
-}
-FString LDHUD::DropColumnsText(const TArray<FCardDrop>& Drops)
-{
-    TArray<FString> Columns;
-    for(int32 Position=0;Position<StorageColumnCount;++Position)
-    {
-        const EStorageColumn Column=BoardColumn(Position);
-        if(Drops.ContainsByPredicate([Column](const FCardDrop& D){return D.Column==Column;})){Columns.Add(ColumnLabel(Column));}
-    }
-    return Columns.IsEmpty()?FString(LDTerms::NoPlaceNow):LDTerms::CanGoOn(FString::Join(Columns,TEXT("、")));
 }
 bool LDHUD::WorkshopFull(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content)
 {
@@ -3352,17 +3927,14 @@ FString LDHUD::InstallRefusal(FName Key,EStorageColumn Column,const FLDProgressi
 }
 FString LDHUD::StoredPlaceText(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content)
 {
-    const TArray<FCardDrop> Drops=CardDrops(Key,Progression,Content);
-    if(Drops.IsEmpty()&&WorkshopFull(Progression,Content))
-    {
-        return ReplaceDrops(Key,Progression,Content).IsEmpty()?LDTerms::WorkshopFullNoPlace(Progression.CardCapacity)
-            :LDTerms::WorkshopFullHint(Progression.CardCapacity);
-    }
-    return DropColumnsText(Drops);
+    // Where it fits shows on the board; only a full build is worth a line.
+    if(!WorkshopFull(Progression,Content)||!CardDrops(Key,Progression,Content).IsEmpty()){return FString();}
+    return ReplaceDrops(Key,Progression,Content).IsEmpty()?LDTerms::WorkshopFullNoPlace(Progression.CardCapacity)
+        :LDTerms::WorkshopFullHint(Progression.CardCapacity);
 }
 namespace
 {
-double HudCm(const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;}
+double HudCm(const FLDDemoRational& Value){return Value.ToDouble();}
 // RatioBp of StatP2, as the card text reads a coefficient.
 int64 HudRatioTerm(int64 RatioBp,int64 StatP2){return RatioBp>0&&StatP2>0?StatP2/10000*RatioBp+StatP2%10000*RatioBp/10000:int64(0);}
 ELDDemoElement HudCraftElement(ELDDemoEffectOp Op)
@@ -3382,6 +3954,8 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
     LDHUD::FCraftNumbers Out;
     Out.MomentumCostP2=Terms.Values.MomentumCostP2;Out.bHealthCost=Terms.bHealthCost;Out.CooldownMs=Terms.Values.CooldownMs;Out.WindupMs=Terms.WindupMs;
     Out.RangeCm=LDCombatSourceRules::FlightRangeCm(Terms.Target.Mode,Terms.Values,HudCm(Terms.Target.RangeCm));
+    Out.FlightSpeedCmPerSec=LDCombatSourceRules::FlightSpeedCmPerSec(Terms.Target,Terms.Values);
+    Out.KineticDamageBp=Terms.KineticDamageBp;
     // A package as the card text reads it (CardValue): a shield or heal reads the whole max HP, damage only the part above the base.
     // Damage is the server's raw hit (LDHUD::DamagePackageP2).
     const auto Package=[&Stats,&Terms](const FLDDemoEffectDefinition& Effect,bool bWholeMaxHP,bool bFactor)
@@ -3413,8 +3987,9 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
         case ELDDemoEffectOp::ZoneBurn: Out.ZoneBurn=Effect.Count;break;
         case ELDDemoEffectOp::ZoneWet: Out.bZoneWet=true;break;
         case ELDDemoEffectOp::Bag:
-            // Its life at the owner's level: the base and the per-level part above level 1.
-            Out.BagMs=Effect.DurationMs;Out.BagHPP2=Effect.BaseP2+Effect.LimitP2*FMath::Max(0,int32(Stats.Level)-1);break;
+            // Its life at the owner's level and max HP, the server's own formula (LDSkillCraft::BagLifeP2: base, the per-level
+            // part above level 1, the 筑墙 share of the caster's max HP, a dynamite bag's ratio).
+            Out.BagMs=Effect.DurationMs;Out.BagHPP2=LDSkillCraft::BagLifeP2(Effect,int64(Stats.Level),Stats.MaxHPP2);break;
         case ELDDemoEffectOp::ContactTrap:
             Out.TrapMs=Effect.DurationMs;Out.TrapRadiusCm=HudCm(Effect.RadiusCm);
             Out.Other.AddUnique(LDHUD::EffectLine(Effect));
@@ -3455,7 +4030,7 @@ void HudWholePair(int64 AP2,int64 BP2,FString& OutA,FString& OutB)
     OutA=FString::Printf(TEXT("%lld"),(AP2+50)/100);OutB=FString::Printf(TEXT("%lld"),(BP2+50)/100);
     if(AP2!=BP2&&OutA==OutB){OutA=FString::Printf(TEXT("%.1f"),double(AP2)/100.);OutB=FString::Printf(TEXT("%.1f"),double(BP2)/100.);}
 }
-TArray<FString> HudCraftChanges(const LDHUD::FCraftNumbers& A,const LDHUD::FCraftNumbers& B)
+TArray<FString> HudCraftChanges(const LDHUD::FCraftNumbers& A,const LDHUD::FCraftNumbers& B,FString& Impact)
 {
     TArray<FString> Out;
     const auto WholeChange=[&Out](const TCHAR* Label,int64 AP2,int64 BP2)
@@ -3489,8 +4064,14 @@ TArray<FString> HudCraftChanges(const LDHUD::FCraftNumbers& A,const LDHUD::FCraf
     HudCraftChange(Out,TEXT("摆件墙"),HudSeconds(A.BagMs),HudSeconds(B.BagMs),A.BagMs<=0);
     HudCraftChange(Out,TEXT("陷阱"),HudSeconds(A.TrapMs),HudSeconds(B.TrapMs),A.TrapMs<=0);
     HudCraftChange(Out,TEXT("范围"),HudMeters(A.RadiusCm)+TEXT(" 米"),HudMeters(B.RadiusCm)+TEXT(" 米"),A.RadiusCm<=0.);
+    HudCraftChange(Out,TEXT("射程"),HudMeters(A.RangeCm)+TEXT(" 米"),HudMeters(B.RangeCm)+TEXT(" 米"),A.RangeCm<=0.);
+    HudCraftChange(Out,TEXT("飞行速度"),HudMeters(A.FlightSpeedCmPerSec)+TEXT(" 米/秒"),HudMeters(B.FlightSpeedCmPerSec)+TEXT(" 米/秒"),A.FlightSpeedCmPerSec<=0.);
+    HudCraftChange(Out,TEXT("势大力沉 命中伤害"),HudPercent(A.KineticDamageBp),HudPercent(B.KineticDamageBp),A.KineticDamageBp<=0);
     for(const FString& Line:B.Other){if(!A.Other.Contains(Line)){Out.Add(TEXT("+")+Line);}}
-    HudCraftChange(Out,TEXT("劲耗"),HudPoints(A.MomentumCostP2),HudPoints(B.MomentumCostP2),false);
+    // Prefer a changed rider to the incidental damage from the card's stat point.
+    if(!Out.IsEmpty()){Impact=Out[Out.Num()>1&&Out[0].StartsWith(TEXT("伤害"))?1:0];}
+    if(A.bHealthCost!=B.bHealthCost){Out.Add(B.bHealthCost?TEXT("劲 → 生命支付"):TEXT("生命 → 劲支付"));}
+    else if(!B.bHealthCost){HudCraftChange(Out,TEXT("劲耗"),HudPoints(A.MomentumCostP2),HudPoints(B.MomentumCostP2),false);}
     HudCraftChange(Out,LDTerms::WorkshopCooldown,HudSeconds(A.CooldownMs),HudSeconds(B.CooldownMs),false);
     // The windup reads as its delay, the cost a player feels.
     if(B.WindupMs!=A.WindupMs)
@@ -3504,47 +4085,81 @@ const FLDDemoAbilityDefinition* LDHUD::CraftedAbility(const FLDDemoContentDefini
 {
     if(!Content||Active.IsNone()){return nullptr;}
     const FString Id=Active.ToString();
-    const FLDDemoAbilityDefinition* Ability=Content->Abilities.FindByPredicate([&Id](const FLDDemoAbilityDefinition& Row){return Row.Id==Id;});
+    const FLDDemoAbilityDefinition* Ability=Content->FindAbility(Id);
     return Ability;
+}
+LDHUD::FInstalledBuild LDHUD::InstalledBuild(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content)
+{
+    FInstalledBuild Out;
+    if(!Progression.bValid||Active.IsNone()){return Out;}
+    for(const FLDCardInstanceView& Owned:Progression.Cards)
+    {
+        if(Owned.Target.Kind!=ELDCardTargetKind::Skill||Owned.Target.Active!=Active){continue;}
+        const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Owned.DefinitionId);
+        if(!Definition||Definition->Form!=ELDCardForm::Build){continue;}
+        Out.Cards.Add(Owned.DefinitionId);
+        Out.Elements.Add(Owned.Target.Element);
+        Out.Definitions.Add(Definition);
+    }
+    return Out;
 }
 TArray<FName> LDHUD::InstalledBuildCards(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content)
 {
-    TArray<FName> Out;
-    if(!Progression.bValid||Active.IsNone()){return Out;}
-    for(const FLDCardInstanceView& Owned:Progression.Cards)
-    {
-        if(Owned.Target.Kind!=ELDCardTargetKind::Skill||Owned.Target.Active!=Active){continue;}
-        const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Owned.DefinitionId);
-        if(Definition&&Definition->Form==ELDCardForm::Build){Out.Add(Owned.DefinitionId);}
-    }
-    return Out;
+    return InstalledBuild(Progression,Active,Content).Cards;
 }
 TArray<ELDDemoElement> LDHUD::InstalledBuildElements(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content)
 {
-    TArray<ELDDemoElement> Out;
-    if(!Progression.bValid||Active.IsNone()){return Out;}
-    for(const FLDCardInstanceView& Owned:Progression.Cards)
-    {
-        if(Owned.Target.Kind!=ELDCardTargetKind::Skill||Owned.Target.Active!=Active){continue;}
-        const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Owned.DefinitionId);
-        if(Definition&&Definition->Form==ELDCardForm::Build){Out.Add(Owned.Target.Element);}
-    }
-    return Out;
+    return InstalledBuild(Progression,Active,Content).Elements;
 }
 bool LDHUD::IsNonAttack(const FLDProgressionView& Progression,FName Active)
 {
     const FLDActiveSlotView* Row=Active.IsNone()?nullptr:Progression.Actives.FindByPredicate([Active](const FLDActiveSlotView& Each){return Each.DefinitionId==Active;});
     return Row&&Row->bNonAttack;
 }
+const FLDDemoEffectDefinition* LDHUD::SkillCardEffect(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content,ELDDemoEffectOp Op)
+{
+    for(const FLDDemoCardDefinition* Definition:InstalledBuild(Progression,Active,Content).Definitions)
+    {
+        if(const FLDDemoEffectDefinition* Found=Definition->Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect){return Effect.GetOp()==Op;}))
+        {return Found;}
+    }
+    return nullptr;
+}
+bool LDHUD::HoldsSkillCardOp(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,ELDDemoEffectOp Op)
+{
+    for(uint8 Slot=0;Slot<3;++Slot)
+    {
+        if(SkillCardEffect(Progression,ActiveInSlot(Progression,Slot),Content,Op)){return true;}
+    }
+    return false;
+}
+LDHUD::FSweetSpotTicks LDHUD::SweetSpotTicks(ELDDemoTargetMode Mode,const FLDDemoEffectDefinition& Sweet,double ReachCm,double RadiusCm)
+{
+    FSweetSpotTicks Out;
+    const auto Share=[](double Cm,int64 Bp){return Cm*double(FMath::Clamp<int64>(Bp,0,10000))/10000.;};
+    switch(Mode)
+    {
+    case ELDDemoTargetMode::DirectionProjectile:
+        if(ReachCm>0.&&Sweet.RatioBp>0){Out.FlightFromCm=Share(ReachCm,Sweet.RatioBp);Out.FlightToCm=ReachCm;}
+        break;
+    case ELDDemoTargetMode::GroundPoint:
+        if(RadiusCm>0.&&Sweet.SecondaryRatioBp>0){Out.RingsCm.Add(Share(RadiusCm,Sweet.SecondaryRatioBp));}
+        break;
+    case ELDDemoTargetMode::Self:
+        if(RadiusCm>0.&&Sweet.CostRatioBp>0){Out.RingsCm.Add(Share(RadiusCm,Sweet.CostRatioBp));Out.RingsCm.Add(RadiusCm);}
+        break;
+    default: break;
+    }
+    return Out;
+}
 LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
     TConstArrayView<FName> Cards,bool bNonAttack,const FLDProjectedAttributes* Final,const LDCombatSourceRules::FLDReleaseGrowthInput* Release,
-    TConstArrayView<ELDDemoElement> Elements)
+    TConstArrayView<ELDDemoElement> Elements,const LDMilestones::FStatPoints* Points)
 {
     FCraftTerms Out;
     Out.Target=Delivery.Target;Out.WindupMs=Delivery.WindupMs;
     const uint8 Grown=FMath::Max<uint8>(Level,1);
-    const int64 PerLevelBp=Content.Parameters.SkillGrowthPerLevelBp;
-    if(!LDSkillGrowth::GrowValues(Delivery.Values,PerLevelBp,Grown,Out.Values))
+    if(!LDSkillGrowth::GrowDelivery(Delivery,Content.Parameters,Grown,Out.Values))
     {
         Out.Error=FString::Printf(TEXT("%s does not grow for level %u."),*Delivery.Id,uint32(Grown));
         return Out;
@@ -3553,6 +4168,7 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
     // body cards are not part of this preview; its stats are when Final names them).
     FLDAttributeProjection Projection;
     if(Final){Projection.Final=*Final;}
+    if(Points){Projection.StatPoints=*Points;}
     uint16 Serial=1;
     const FName Host(*Delivery.Id);
     for(int32 Index=0;Index<Cards.Num();++Index)
@@ -3572,15 +4188,15 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
     if(!LDCombatSourceRules::CompileCardActive(Projection,Source,FLDCompileContent(Content),Terms,Out.Error)){return Out;}
     if(Release)
     {
-        // The authority's release-time growth on these terms (a release paid in health never goes all in).
-        LDCombatSourceRules::FLDReleaseGrowthInput At=*Release;
-        At.bAllIn&=Terms.HPCostBpPerMomentum<=0;
+        // The authority's release-time growth on these terms (beside 血契, 梭哈 still spends the bar: they settle independently).
+        const LDCombatSourceRules::FLDReleaseGrowthInput At=*Release;
         const LDCombatSourceRules::FLDReleaseGrowth Growth=LDCombatSourceRules::ReleaseGrowth(Terms.Values,At);
         Out.bPackageClamped=LDCombatSourceRules::ApplyReleaseGrowth(Terms,Growth);
         Out.AllInBp=Growth.AllInBp;Out.ChargeBp=Growth.ChargeBp;Out.AmpBp=Growth.AmpBp();
     }
     Out.PackageBp=Terms.PackageScaleBp;
     Out.bHealthCost=Terms.HPCostBpPerMomentum>0;
+    Out.KineticDamageBp=Terms.KineticDamageBp;Out.KineticPushBp=Terms.KineticPushBp;Out.bAce=Terms.bAceEmpowered;
     Out.Target=Terms.Target;Out.WindupMs=Terms.WindupMs;Out.Values=MoveTemp(Terms.Values);Out.AreaBp=Terms.AreaBp;
     // Without the owner's stats a stat_scale rider is an empty row: nothing to list.
     Out.Values.Effects.RemoveAll([](const FLDDemoEffectDefinition& Effect)
@@ -3592,6 +4208,13 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
 }
 namespace
 {
+    // The owner's projected stat points the card stats hold, for CraftTerms (the blank's five-stat scale).
+    LDMilestones::FStatPoints HudPointsOf(const LDHUD::FCardStats& Stats)
+    {
+        LDMilestones::FStatPoints Out;
+        for(int32 Index=0;Index<LDMilestones::StatCount;++Index){Out.Points[Index]=Stats.StatPoints[Index];}
+        return Out;
+    }
     // The final attributes the owner's card stats hold, for CraftTerms; unset for a blueprint, which has none.
     TOptional<FLDProjectedAttributes> HudFinalOf(const LDHUD::FCardStats& Stats)
     {
@@ -3608,17 +4231,18 @@ namespace
 FString LDHUD::FCraftDescription::Body() const
 {
     TArray<FString> All=Lines;
-    if(bKnown){All.Add(Cards.IsEmpty()?FString(TEXT("构筑：未装牌")):FString(TEXT("构筑："))+FString::Join(Cards,TEXT(" · ")));}
+    if(bKnown&&!Cards.IsEmpty()){All.Add(FString(TEXT("构筑："))+FString::Join(Cards,TEXT(" · ")));}
     return FString::Join(All,TEXT("\n"));
 }
 FString LDHUD::CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,TConstArrayView<FName> Cards,
     TConstArrayView<ELDDemoElement> Elements)
 {
-    // A named recipe (LDSkillCraft::MatchRecipe) names the whole combination.
+    // The named recipes (LDSkillCraft::MatchRecipes) name the whole combination, every one it completes.
     if(!Cards.IsEmpty())
     {
-        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content.Recipes,Delivery.Target.Mode,Cards,Elements))
-        {return ContentName(&Content,Recipe->Id);}
+        TArray<const FLDDemoRecipeDefinition*> Recipes;
+        LDSkillCraft::MatchRecipes(Content.Recipes,Delivery.Target.Mode,Cards,Elements,Recipes);
+        if(!Recipes.IsEmpty()){return RecipeNames(Content,Recipes);}
     }
     const FString Base=DeliveryName(Delivery.Target.Mode);
     const FString Head=Base.IsEmpty()?ContentName(&Content,Delivery.Id):Base;
@@ -3627,6 +4251,43 @@ FString LDHUD::CraftedName(const FLDDemoContentDefinitions& Content,const FLDDem
     const FLDDemoCardDefinition* Main=LDCastLook::MainCard(Definitions);
     return Main?Head+TEXT("·")+ContentName(&Content,Main->Id):Head;
 }
+FString LDHUD::RecipeNames(const FLDDemoContentDefinitions& Content,TConstArrayView<const FLDDemoRecipeDefinition*> Recipes)
+{
+    TArray<const FLDDemoRecipeDefinition*> Ordered;
+    for(const FLDDemoRecipeDefinition* Recipe:Recipes){if(Recipe){Ordered.Add(Recipe);}}
+    const auto CopiesOf=[](const FLDDemoRecipeDefinition& Recipe){int32 Copies=0;for(const FLDDemoRecipeCard& Row:Recipe.Cards){Copies+=Row.Copies;}return Copies;};
+    Ordered.StableSort([&CopiesOf](const FLDDemoRecipeDefinition& A,const FLDDemoRecipeDefinition& B){return CopiesOf(A)>CopiesOf(B);});
+    TArray<FString> Names;
+    for(const FLDDemoRecipeDefinition* Recipe:Ordered){Names.Add(ContentName(&Content,Recipe->Id));}
+    return FString::Join(Names,TEXT("·"));
+}
+int64 LDHUD::RecipeSavedMomentumP2(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,TConstArrayView<FName> Cards,
+    TConstArrayView<ELDDemoElement> Elements,bool bNonAttack)
+{
+    TArray<const FLDDemoCardDefinition*> Definitions;
+    TArray<ELDDemoElement> Held;
+    for(int32 Index=0;Index<Cards.Num();++Index)
+    {
+        const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Cards[Index]);
+        if(!Definition){return 0;}
+        Definitions.Add(Definition);
+        Held.Add(Elements.IsValidIndex(Index)?Elements[Index]:ELDDemoElement::None);
+    }
+    TArray<bool> Waived;
+    LDSkillCraft::CardWaivers(Content.Recipes,Delivery.Target.Mode,Definitions,Held,Waived);
+    const int64 ShareBp=bNonAttack?Content.Parameters.NonAttack.CostBp:10000;
+    int64 FullP2=0,PaidP2=0;
+    if(!LDSkillCraft::Castable(Delivery.Values,Definitions,Content.Parameters.Momentum.MaxP2,FullP2,ShareBp)
+        ||!LDSkillCraft::Castable(Delivery.Values,Definitions,Content.Parameters.Momentum.MaxP2,PaidP2,ShareBp,nullptr,Waived)){return 0;}
+    return FMath::Max<int64>(0,FullP2-PaidP2);
+}
+const FLDDemoRecipeDefinition* LDHUD::SlotRecipe(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId)
+{
+    const FLDDemoAbilityDefinition* Crafted=DefinitionId.IsNone()?nullptr:CraftedAbility(Content,DefinitionId);
+    if(!Crafted||!Progression){return nullptr;}
+    const FInstalledBuild Held=InstalledBuild(*Progression,DefinitionId,Content);
+    return Held.Cards.IsEmpty()?nullptr:LDSkillCraft::MatchRecipe(Content->Recipes,Crafted->Target.Mode,Held.Cards,Held.Elements);
+}
 LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId)
 {
     FComposedIcon Out;
@@ -3634,18 +4295,15 @@ LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Conten
     Out.BaseIconId=ContentIconId(Content,DefinitionId.ToString());
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(Content,DefinitionId);
     if(!Crafted||!Progression){return Out;}
-    const TArray<FName> Cards=InstalledBuildCards(*Progression,DefinitionId,Content);
-    if(!Cards.IsEmpty())
+    const FInstalledBuild Held=InstalledBuild(*Progression,DefinitionId,Content);
+    if(!Held.Cards.IsEmpty())
     {
-        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content->Recipes,Crafted->Target.Mode,Cards,
-            InstalledBuildElements(*Progression,DefinitionId,Content)))
-        {Out.BaseIconId=ContentIconId(Content,Recipe->Id);}
+        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content->Recipes,Crafted->Target.Mode,Held.Cards,Held.Elements))
+        {Out.BaseIconId=ContentIconId(Content,Recipe->Id);Out.bRecipe=true;}
     }
-    TArray<const FLDDemoCardDefinition*> Definitions;
-    for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(Content,Card));}
-    if(const FLDDemoCardDefinition* Main=LDCastLook::MainCard(Definitions))
+    if(const FLDDemoCardDefinition* Main=LDCastLook::MainCard(Held.Definitions))
     {Out.EmblemIconId=ContentIconId(Content,Main->Id);Out.EmblemGlyph=IconGlyph(ContentName(Content,Main->Id));}
-    Out.Element=uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Definitions)));
+    Out.Element=uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Held.Definitions)));
     if(LDUIIcons::IsPendingArt(Out.BaseIconId)){Out.BaseIconId=DeliveryPlaceholderIcon(Crafted->Target.Mode);}
     return Out;
 }
@@ -3661,31 +4319,74 @@ FString LDHUD::DeliveryPlaceholderIcon(ELDDemoTargetMode Mode)
     }
 }
 FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId,
-    const FCardStats& Stats,TOptional<double> EffectiveFlightRangeCm)
+    const FCardStats& Stats,TOptional<double> EffectiveFlightRangeCm,const FLDCombatEntryView* Authority)
 {
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(&Content,DefinitionId);
     if(!Crafted||!Progression.bValid){return FLDObservedCastView();}
-    const TArray<FName> Cards=InstalledBuildCards(Progression,DefinitionId,&Content);
+    const FInstalledBuild Held=InstalledBuild(Progression,DefinitionId,&Content);
+    const TArray<FName>& Cards=Held.Cards;
     const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(Stats);
-    const FCraftTerms Terms=CraftTerms(Content,*Crafted,Progression.Level,Cards,IsNonAttack(Progression,DefinitionId),OwnerFinal.GetPtrOrNull(),
-        nullptr,InstalledBuildElements(Progression,DefinitionId,&Content));
+    const bool bTactical=IsNonAttack(Progression,DefinitionId);
+    const LDMilestones::FStatPoints Points=OwnMilestonePoints(Progression,Content);
+    const FCraftTerms Terms=CraftTerms(Content,*Crafted,Progression.Level,Cards,bTactical,OwnerFinal.GetPtrOrNull(),
+        nullptr,Held.Elements,&Points);
     if(!Terms.bValid){return FLDObservedCastView();}
-    TArray<const FLDDemoCardDefinition*> Definitions;
-    for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
+    const TArray<const FLDDemoCardDefinition*>& Definitions=Held.Definitions;
     const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(Content.Parameters,Progression.Level,Stats.ADP2,Stats.APP2,
         Stats.ResistP2);
-    return LDCastLook::Compose(Terms.Target,Terms.Values,10000,Definitions,Threat,EffectiveFlightRangeCm);
+    // 二阶形态 (Phase 2E): the same read Combat publishes (LDSkillCraft::SkillEvolved) over the own cards on this skill.
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    LDSkillCraft::MatchRecipes(Content.Recipes,Crafted->Target.Mode,Cards,Held.Elements,Completed);
+    const bool bEvolved=Cards.Num()>=2&&LDSkillCraft::HasEvolvedPairOf(Cards,Completed);
+    if(Authority&&Authority->DefinitionId==DefinitionId)
+    {
+        // P1-C: the radii the authority hits with, as its entry view carries them (the same every observer reads).
+        FLDReleaseGeometry Geometry;
+        const bool bSelf=Terms.Target.Mode==ELDDemoTargetMode::Self;
+        Geometry.SelfAreaCm=bSelf?double(Authority->AreaRadiusCm):0.;
+        Geometry.ImpactCm=bSelf?0.:double(Authority->AreaRadiusCm);
+        Geometry.ZoneCm=double(Authority->ZoneRadiusCm);
+        Geometry.FlightHalfWidthCm=double(Authority->ProjectileRadiusCm);
+        return LDCastLook::ComposeWithRadii(Terms.Target,Terms.Values,Geometry,Definitions,Threat,EffectiveFlightRangeCm,bTactical,Terms.bAce,bEvolved);
+    }
+    return LDCastLook::Compose(Terms.Target,Terms.Values,10000,Definitions,Threat,EffectiveFlightRangeCm,bTactical,Terms.bAce,bEvolved);
 }
-FString LDHUD::CraftBehavior(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
-    const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack,TConstArrayView<ELDDemoElement> Elements)
+LDHUD::FAimRadii LDHUD::AimRadiiOf(const FLDCombatEntryView& Entry)
 {
-    if(Cards.IsEmpty()){return FString();}
-    const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(Stats);
-    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack,OwnerFinal.GetPtrOrNull(),nullptr,Elements);
-    if(!Terms.bValid){return FString();}
-    const FCraftNumbers N=HudCraftNumbers(Terms,Stats);
+    FAimRadii Out;
+    const ELDDemoTargetMode Mode=ELDDemoTargetMode(Entry.TargetMode);
+    if(Mode==ELDDemoTargetMode::Self){Out.SelfRingCm=FMath::Max(Entry.AreaRadiusCm,0.f);return Out;}
+    if(Mode==ELDDemoTargetMode::DirectionProjectile){Out.HalfWidthCm=FMath::Max(Entry.ProjectileRadiusCm,0.f);}
+    if(Mode==ELDDemoTargetMode::GroundPoint||Mode==ELDDemoTargetMode::DirectionProjectile||Mode==ELDDemoTargetMode::DirectionDash)
+    {
+        // Rings under 8 cm read as none; one within 2 cm of another is the same ring.
+        for(const float Ring:{Entry.AreaRadiusCm,Entry.ZoneRadiusCm})
+        {
+            if(Ring>8.f&&!Out.LandingRingsCm.ContainsByPredicate([Ring](float Held){return FMath::Abs(Held-Ring)<2.f;})){Out.LandingRingsCm.Add(Ring);}
+        }
+        Out.LandingRingsCm.Sort();
+    }
+    return Out;
+}
+FVector LDHUD::PreviewGroundLanding(const ULDMapRegistry* Registry,const FVector& CasterFoot,const FVector& Requested,double ReachCm,
+    const FCollisionShape& Capsule,bool* bOutLanded)
+{
+    if(bOutLanded){*bOutLanded=false;}
+    const auto* Geometry=Registry?Registry->GetGeometry():nullptr;
+    if(!Registry||!Registry->Enabled()||!Geometry||Geometry->Surfaces.IsEmpty()||!(ReachCm>0.)||!FMath::IsFinite(ReachCm)
+        ||CasterFoot.ContainsNaN()||Requested.ContainsNaN()){return Requested;}
+    TOptional<FVector> Landed;
+    FString Error;
+    if(!LDGroundLanding::Resolve(*Registry,CasterFoot,Requested,ReachCm,Capsule,Landed,Error)||!Landed.IsSet()){return Requested;}
+    if(bOutLanded){*bOutLanded=true;}
+    return Landed.GetValue();
+}
+namespace
+{
+FString HudBehavior(const LDHUD::FCraftNumbers& N,const FString& Head)
+{
     TArray<FString> Riders;
-    for(const ELDDemoElement Element:N.Elements){Riders.Add(ElementName(Element));}
+    for(const ELDDemoElement Element:N.Elements){Riders.Add(LDHUD::ElementName(Element));}
     if(N.Burn>0){Riders.Add(LDTerms::Burn);}
     if(N.Breach>0){Riders.Add(LDTerms::Breach);}
     if(N.SlowMs>0){Riders.Add(LDTerms::Slow);}
@@ -3701,22 +4402,37 @@ FString LDHUD::CraftBehavior(const FLDDemoContentDefinitions& Content,const FLDD
     if(N.BagMs>0){Made.Add(TEXT("摆件墙"));}
     if(N.TrapMs>0){Made.Add(TEXT("陷阱"));}
     TArray<FString> Chain;
-    const FString Head=DeliveryName(Delivery.Target.Mode);
     if(!Head.IsEmpty()){Chain.Add(Head);}
     if(!Riders.IsEmpty()){Chain.Add(FString::Join(Riders,TEXT("·")));}
     if(!Made.IsEmpty()){Chain.Add(FString::Join(Made,TEXT("·")));}
-    return Chain.Num()<2?FString():FString::Join(Chain,TEXT(" → "));
+    return FString::Join(Chain,TEXT(" → "));
+}
+}
+FString LDHUD::CraftBehavior(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
+    const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack,TConstArrayView<ELDDemoElement> Elements)
+{
+    if(Cards.IsEmpty()){return FString();}
+    const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(Stats);
+    const LDMilestones::FStatPoints Points=HudPointsOf(Stats);
+    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack,OwnerFinal.GetPtrOrNull(),nullptr,Elements,&Points);
+    if(!Terms.bValid){return FString();}
+    const FString Head=DeliveryName(Delivery.Target.Mode);
+    const FString Behavior=HudBehavior(HudCraftNumbers(Terms,Stats),Head);
+    return Behavior==Head?FString():Behavior;
 }
 LDHUD::FRecipeHint LDHUD::RecipeOneAway(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Delivery,TConstArrayView<FName> Cards,
     TConstArrayView<ELDDemoElement> Elements)
 {
     FRecipeHint Hint;
     if(Cards.IsEmpty()){return Hint;}
-    const FLDDemoRecipeDefinition* Now=LDSkillCraft::MatchRecipe(Content.Recipes,Delivery,Cards,Elements);
+    TArray<const FLDDemoRecipeDefinition*> Now;
+    LDSkillCraft::MatchRecipes(Content.Recipes,Delivery,Cards,Elements,Now);
     int32 BestCopies=0;
     for(const FLDDemoRecipeDefinition& Recipe:Content.Recipes)
     {
-        if((!Recipe.bAnyDelivery&&Recipe.Delivery!=Delivery)||&Recipe==Now){continue;}
+        // P4-A body recipes are never a skill's (BodyRecipeLine hints them on the body cards).
+        if(Recipe.bBody){continue;}
+        if((!Recipe.bAnyDelivery&&Recipe.Delivery!=Delivery)||Now.Contains(&Recipe)){continue;}
         int32 Missing=0,Shared=0,Copies=0;
         const FLDDemoRecipeCard* Short=nullptr;
         for(const FLDDemoRecipeCard& Row:Recipe.Cards)
@@ -3732,16 +4448,37 @@ LDHUD::FRecipeHint LDHUD::RecipeOneAway(const FLDDemoContentDefinitions& Content
             Copies+=Row.Copies;
         }
         if(Missing!=1||Shared<1||!Short||Copies<=BestCopies){continue;}
-        // Promise only what the matcher would really name once that copy is added (an earlier, equally specific row wins ties).
+        // Promise only what the matcher would really complete once that copy is added (a row a wider completed row contains
+        // gives way to it).
         TArray<FName> With(Cards.GetData(),Cards.Num());With.Add(Short->Card);
         TArray<ELDDemoElement> WithElements;
         for(int32 Index=0;Index<Cards.Num();++Index){WithElements.Add(Elements.IsValidIndex(Index)?Elements[Index]:ELDDemoElement::None);}
         WithElements.Add(Short->Element);
-        if(LDSkillCraft::MatchRecipe(Content.Recipes,Delivery,With,WithElements)!=&Recipe){continue;}
+        TArray<const FLDDemoRecipeDefinition*> Then;
+        LDSkillCraft::MatchRecipes(Content.Recipes,Delivery,With,WithElements,Then);
+        if(!Then.Contains(&Recipe)){continue;}
         BestCopies=Copies;
         Hint.Recipe=FName(*Recipe.Id);Hint.Card=Short->Card;Hint.Element=Short->Element;
     }
     return Hint;
+}
+FString LDHUD::BodyRecipeLine(const FLDDemoContentDefinitions& Content,FName Card,TConstArrayView<FName> Body,TConstArrayView<ELDDemoElement> Elements)
+{
+    const auto Uses=[Card](const FLDDemoRecipeDefinition& Recipe)
+    {return Recipe.bBody&&Recipe.Cards.ContainsByPredicate([Card](const FLDDemoRecipeCard& Row){return Row.Card==Card;});};
+    if(Card.IsNone()){return FString();}
+    TArray<const FLDDemoRecipeDefinition*> Completed;
+    LDSkillCraft::MatchBodyRecipes(Content.Recipes,Body,Elements,Completed);
+    for(const FLDDemoRecipeDefinition* Now:Completed)
+    {
+        if(Uses(*Now)){return TEXT("配方：")+ContentName(&Content,Now->Id);}
+    }
+    for(const FLDDemoRecipeDefinition& Recipe:Content.Recipes)
+    {
+        if(Uses(Recipe)&&LDSkillCraft::BodyRecipeMissing(Recipe,Body,Elements)==1)
+        {return TEXT("还差一张凑成 ")+ContentName(&Content,Recipe.Id);}
+    }
+    return FString();
 }
 LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
     const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack,TConstArrayView<ELDDemoElement> Elements,
@@ -3751,7 +4488,8 @@ LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions
     Out.Name=CraftedName(Content,Delivery,Cards,Elements);
     Out.IconId=ContentIconId(&Content,Delivery.Id);
     const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(Stats);
-    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack,OwnerFinal.GetPtrOrNull(),Release,Elements);
+    const LDMilestones::FStatPoints Points=HudPointsOf(Stats);
+    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack,OwnerFinal.GetPtrOrNull(),Release,Elements,&Points);
     if(!Terms.bValid||!Content.FindDisplay(Delivery.Id))
     {
         Out.Lines.Add(Terms.bValid?FString(TEXT("内容目录中找不到该技能")):FString(TEXT("这个技能的构筑数据无效")));
@@ -3804,10 +4542,15 @@ LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions
     if(N.TrapMs>0){Made.Add(FString::Printf(TEXT("陷阱 %s · 半径 %s 米"),*HudSeconds(N.TrapMs),*HudMeters(N.TrapRadiusCm)));}
     if(!Made.IsEmpty()){Out.Lines.Add(FString::Join(Made,TEXT(" · ")));}
     Out.Lines.Add(FString::Printf(TEXT("%s %s · 冷却 %s · 前摇 %s"),LDTerms::Momentum,*HudPoints(N.MomentumCostP2),*HudSeconds(N.CooldownMs),*HudSeconds(N.WindupMs)));
-    // The recipe the cards complete: what it adds, every number of it (its payload is in the numbers above already).
-    if(const FLDDemoRecipeDefinition* Recipe=Cards.Num()<2?nullptr:LDSkillCraft::MatchRecipe(Content.Recipes,Delivery.Target.Mode,Cards,Elements))
+    // Every recipe the cards complete: what it adds, every number of it (its payload is in the numbers above already), then
+    // the craft costs its component copies no longer pay (成方免代价).
+    if(Cards.Num()>=2)
     {
-        Out.Lines.Append(RecipeLines(Content,*Recipe,Stats,Delivery.Target.Mode));
+        TArray<const FLDDemoRecipeDefinition*> Recipes;
+        LDSkillCraft::MatchRecipes(Content.Recipes,Delivery.Target.Mode,Cards,Elements,Recipes);
+        for(const FLDDemoRecipeDefinition* Recipe:Recipes){Out.Lines.Append(RecipeLines(Content,*Recipe,Stats,Delivery.Target.Mode));}
+        if(const int64 SavedP2=RecipeSavedMomentumP2(Content,Delivery,Cards,Elements,bNonAttack);SavedP2>0)
+        {Out.Lines.Add(FString::Printf(TEXT("成方免代价：省 %s %s"),*HudPoints(SavedP2),LDTerms::Momentum));}
     }
     // Copies of one card stack into one entry.
     TArray<FName> Seen;
@@ -3829,15 +4572,17 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
     FDamageBreakdown Out;
     const FLDDemoAbilityDefinition* Ability=CraftedAbility(&Content,Active);
     if(!Ability||!Build.bValid||IsNonAttack(Build,Active)){return Out;}
-    const TArray<FName> Cards=InstalledBuildCards(Build,Active,&Content);
-    const TArray<ELDDemoElement> Elements=InstalledBuildElements(Build,Active,&Content);
+    const FInstalledBuild Installed=InstalledBuild(Build,Active,&Content);
+    const TArray<FName>& Cards=Installed.Cards;
+    const TArray<ELDDemoElement>& Elements=Installed.Elements;
     const TOptional<FLDProjectedAttributes> Final=HudFinalOf(Stats);
     FCardStats Plain=Stats;Plain.DamageFactorBp=10000;
     const FLDDemoContentParameters& P=Content.Parameters;
     // The damage of one release with these cards (no release growth, no factor) and its compiled package.
     const auto Raw=[&](TConstArrayView<FName> With,TConstArrayView<ELDDemoElement> WithElements,int64* OutPackageBp=nullptr)->int64
     {
-        const FCraftTerms Terms=CraftTerms(Content,*Ability,Stats.Level,With,false,Final.GetPtrOrNull(),nullptr,WithElements);
+        const LDMilestones::FStatPoints Points=HudPointsOf(Stats);
+        const FCraftTerms Terms=CraftTerms(Content,*Ability,Stats.Level,With,false,Final.GetPtrOrNull(),nullptr,WithElements,&Points);
         if(OutPackageBp){*OutPackageBp=Terms.bValid?Terms.PackageBp:10000;}
         return Terms.bValid?HudCraftNumbers(Terms,Plain).DamageP2:0;
     };
@@ -3943,7 +4688,7 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
         }
     }
     // The multipliers, each at the largest value this build reaches by its own rules.
-    struct FFactorRow{EBreakdownKind Kind;FName Card;int64 FactorBp;FString Detail;};
+    struct FFactorRow{EBreakdownKind Kind;FName Card;int64 FactorBp;FString Detail;FString Label;};
     TArray<FFactorRow> Factors;
     const auto CardWith=[&](ELDDemoEffectOp Op)->FName
     {
@@ -3969,10 +4714,11 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
     const int64 MaxMomentumP2=Combat&&Combat->MaxMomentumP2>0?Combat->MaxMomentumP2:Ability->Values.MomentumCostP2;
     Release.PaidP2=FMath::Max(MaxMomentumP2,Ability->Values.MomentumCostP2);
     Release.MaxHpP2=FMath::Max<int64>(Stats.MaxHPP2,100);Release.HpP2=1;
-    const FCraftTerms Grown=CraftTerms(Content,*Ability,Stats.Level,Cards,false,Final.GetPtrOrNull(),&Release,Elements);
+    const LDMilestones::FStatPoints Points=HudPointsOf(Stats);
+    const FCraftTerms Grown=CraftTerms(Content,*Ability,Stats.Level,Cards,false,Final.GetPtrOrNull(),&Release,Elements,&Points);
     if(!Grown.bValid){return Out;}
     LDCombatSourceRules::FLDReleaseGrowthInput NoTally=Release;NoTally.bTallyDue=false;
-    const FCraftTerms Untallied=CraftTerms(Content,*Ability,Stats.Level,Cards,false,Final.GetPtrOrNull(),&NoTally,Elements);
+    const FCraftTerms Untallied=CraftTerms(Content,*Ability,Stats.Level,Cards,false,Final.GetPtrOrNull(),&NoTally,Elements,&Points);
     if(Grown.AllInBp!=10000)
     {Factors.Add({EBreakdownKind::Multiplier,CardWith(ELDDemoEffectOp::AllIn),Grown.AllInBp,FString::Printf(TEXT("劲满 %lld 时"),HudWholePoints(Release.PaidP2,false))});}
     if(Grown.ChargeBp!=10000){Factors.Add({EBreakdownKind::Multiplier,CardWith(ELDDemoEffectOp::Charge),Grown.ChargeBp,TEXT("蓄满时")});}
@@ -3996,6 +4742,8 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
     int32 Others=0;
     for(const FLDActiveSlotView& Slot:Build.Actives){Others+=!Slot.DefinitionId.IsNone()&&Slot.DefinitionId!=Active?1:0;}
     TArray<FName,TInlineAllocator<8>> Done;
+    // 让子弹飞 and 势大力沉 share one flight multiplier (SKILL.FlightDamageCap); they are added after the cards.
+    int64 FlightAmpBp=0;FName FlightCard;FString FlightDetail;
     for(const FLDCardInstanceView& Instance:Build.Cards)
     {
         if(!Instance.IsInstalled()){continue;}
@@ -4024,9 +4772,9 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
             case ELDDemoEffectOp::ProjectileFlightAmp:
                 if(bHere&&Effect.RatioBp>0)
                 {
-                    Bp=Effect.SecondaryRatioBp;
-                    const double StepCm=Effect.DistanceCm.Denominator>0?double(Effect.DistanceCm.Numerator)/double(Effect.DistanceCm.Denominator):0.;
-                    Detail=FString::Printf(TEXT("飞满 %s 米"),*HudMeters(StepCm*double((Effect.SecondaryRatioBp+Effect.RatioBp-1)/Effect.RatioBp)));
+                    const double StepCm=Effect.DistanceCm.ToDouble();
+                    FlightAmpBp+=Effect.SecondaryRatioBp;FlightCard=Instance.DefinitionId;
+                    FlightDetail=FString::Printf(TEXT("飞满 %s 米"),*HudMeters(StepCm*double((Effect.SecondaryRatioBp+Effect.RatioBp-1)/Effect.RatioBp)));
                 }
                 break;
             case ELDDemoEffectOp::IdleCharge:
@@ -4048,6 +4796,17 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
             else{Factors.Add({EBreakdownKind::Multiplier,Instance.DefinitionId,10000+Bp,Detail});}
         }
         Done.Add(Instance.DefinitionId);
+    }
+    if(const int64 FlightBp=LDSkillCraft::FlightDamageBp(P.Flight,FlightAmpBp,Grown.KineticDamageBp);FlightBp>0)
+    {
+        Keyed.Add({FlightCard.IsNone()?FName(TEXT("flight_kinetic")):FlightCard,FlightBp});
+        const int64 AmpBp=FMath::Min(FlightAmpBp,FlightBp);
+        if(AmpBp>0){Factors.Add({EBreakdownKind::Multiplier,FlightCard,10000+AmpBp,FlightDetail});}
+        if(FlightBp>AmpBp)
+        {
+            Factors.Add({EBreakdownKind::Multiplier,NAME_None,(10000+FlightBp)*10000/(10000+AmpBp),
+                FString::Printf(TEXT("弹速高于白板，与让子弹飞合计上限 %s"),*HudPercent(P.Flight.FlightDamageCapBp)),TEXT("势大力沉")});
+        }
     }
     int64 FactorBp=10000;bool bCapped=false;FString FactorError;
     if(!LDTactical::DamageFactorProduct(Keyed,P.DamageFactorTechCapBp,FactorBp,bCapped,FactorError)){FactorBp=10000;}
@@ -4071,7 +4830,7 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
     {
         const int64 Next=Running/10000*Factor.FactorBp+Running%10000*Factor.FactorBp/10000;
         const FName Card=Factor.Card;
-        AddRow(Factor.Kind,Card,Card.IsNone()?FString():Name(Card),Factor.FactorBp,Next-Running,Factor.Detail);
+        AddRow(Factor.Kind,Card,!Factor.Label.IsEmpty()?Factor.Label:Card.IsNone()?FString():Name(Card),Factor.FactorBp,Next-Running,Factor.Detail);
         Running=Next;
     }
     if(Running!=Total)
@@ -4106,24 +4865,31 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
     if(!Build.bValid||Stats.ADP2<=0||!Final.IsSet()){return Out;}
     const FLDDemoContentParameters& P=Content.Parameters;
     const auto Share=[](int64 Value,int64 Bp){return Value/10000*Bp+Value%10000*Bp/10000;};
-    const auto Rate=[](const FLDDemoRational& V){return V.Denominator>0?double(V.Numerator)/double(V.Denominator):0.;};
+    const auto Rate=[](const FLDDemoRational& V){return V.ToDouble();};
     const auto Name=[&Content](FName Id){return ContentName(&Content,Id.ToString());};
     // The installed body cards, one entry per copy, their fixed amounts grown with the level as the authority grows them.
     struct FHeld{FName Card;const FLDDemoCardDefinition* Definition=nullptr;FLDDemoEffectDefinition Effect;};
     TArray<FHeld> Held;
     TArray<FName,TInlineAllocator<16>> Distinct;
     const int64 GrowBp=LDSkillGrowth::FactorBp(P.SkillGrowthPerLevelBp,Stats.Level);
+    TArray<FName,TInlineAllocator<16>> CopiesSeen;
     for(const FLDCardInstanceView& Instance:Build.Cards)
     {
         if(!Instance.IsInstalled()||Instance.Target.Kind!=ELDCardTargetKind::Body){continue;}
         const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Instance.DefinitionId);
         if(!Definition){continue;}
         Distinct.AddUnique(Instance.DefinitionId);
+        // Phase 2E 同名双卡: a further copy of a body card adds CARDS.DuplicateCopyShare of its numbers, as Combat reads it.
+        int32 CopyIndex=0;
+        for(const FName Seen:CopiesSeen){CopyIndex+=Seen==Instance.DefinitionId?1:0;}
+        CopiesSeen.Add(Instance.DefinitionId);
+        const int64 CopyBp=LDSkillCraft::CopyShareBp(CopyIndex,0,P.Cards.DuplicateCopyShareBp);
         for(const FLDDemoEffectDefinition& Authored:Definition->Effects)
         {
             FHeld& Row=Held.AddDefaulted_GetRef();
             Row.Card=Instance.DefinitionId;Row.Definition=Definition;
             if(GrowBp<=0||!LDSkillGrowth::GrowEffect(Authored,GrowBp,Row.Effect)){Row.Effect=Authored;}
+            LDEffectOps::ScaleCopy(Row.Effect,CopyBp);
         }
     }
     const auto With=[&Held](ELDDemoEffectOp Op){TArray<const FHeld*> Rows;for(const FHeld& Row:Held){if(Row.Effect.GetOp()==Op){Rows.Add(&Row);}}return Rows;};
@@ -4143,13 +4909,14 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
     // 千斤重锤 and 先出手 together keep CARDS.MalletHandsShare of their conversions.
     const TArray<const FHeld*> Mallets=With(ELDDemoEffectOp::HeavyMallet),Hands=With(ELDDemoEffectOp::OvercapExtraHit);
     const int64 PairBp=!Mallets.IsEmpty()&&!Hands.IsEmpty()?FMath::Clamp<int64>(P.Cards.MalletHandsShareBp,0,10000):10000;
+    // Phase 2E: 千斤重锤 grows the third punch only, at most its max_ratio (LDCombatSourceRules::MalletBonusBp, as Combat).
     int64 MalletBp=0;
-    for(const FHeld* Row:Mallets)
+    if(!Mallets.IsEmpty())
     {
-        const double Threshold=Rate(Row->Effect.ExtraDistanceCm);
-        if(Threshold>0.&&Overcap>Threshold){MalletBp+=int64(FMath::FloorToDouble((Overcap-Threshold)/Threshold*100.+1e-9))*Row->Effect.RatioBp;}
+        int64 RatioSum=0,CapBp=0;
+        for(const FHeld* Row:Mallets){RatioSum+=Row->Effect.RatioBp;CapBp=FMath::Max(CapBp,Row->Effect.MultiplierBp);}
+        MalletBp=LDCombatSourceRules::MalletBonusBp(Overcap,Rate(Mallets[0]->Effect.ExtraDistanceCm),RatioSum,CapBp,PairBp);
     }
-    MalletBp=Share(MalletBp,PairBp);
     int64 ExtraBp=0;
     for(const FHeld* Row:Hands)
     {
@@ -4223,14 +4990,15 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
         AddRow(EBreakdownKind::Multiplier,Card,RowName,FactorBp,Next-Running,Detail);
         Running=Next;
     };
+    // P1-E: 千斤重锤 and 先出手 together fold their conversions; both rows say so.
+    const FString PairFold=PairBp<10000?TEXT(" · ")+FoldBadge(PairBp):FString();
     if(MalletBp>0)
-    {Grow(Mallets[0]->Card,Name(Mallets[0]->Card),10000+MalletBp,FString::Printf(TEXT("攻速 %.2f 超过 %.2f"),Overcap,Rate(Mallets[0]->Effect.ExtraDistanceCm)));}
+    {Grow(Mallets[0]->Card,Name(Mallets[0]->Card),10000+MalletBp,FString::Printf(TEXT("攻速 %.2f 超过 %.2f"),Overcap,Rate(Mallets[0]->Effect.ExtraDistanceCm))+PairFold);}
     if(ChargeBp>0){Grow(With(ELDDemoEffectOp::IdleCharge)[0]->Card,Name(With(ELDDemoEffectOp::IdleCharge)[0]->Card),10000+ChargeBp,ChargeDetail);}
-    const bool bSureCrit=!Mallets.IsEmpty();
-    if((bSureCrit||Stats.CritChanceBp>0)&&CritBp>10000)
-    {Grow(NAME_None,TEXT("暴击"),CritBp,bSureCrit?FString::Printf(TEXT("第三拳必定暴击（%s）"),*Name(Mallets[0]->Card)):FString::Printf(TEXT("暴击时（暴击率 %s）"),*HudPercent(Stats.CritChanceBp)));}
+    if(Stats.CritChanceBp>0&&CritBp>10000)
+    {Grow(NAME_None,TEXT("暴击"),CritBp,FString::Printf(TEXT("暴击时（暴击率 %s）"),*HudPercent(Stats.CritChanceBp)));}
     if(ExtraBp>0)
-    {AddRow(EBreakdownKind::CardDamage,Hands[0]->Card,Name(Hands[0]->Card),10000,Share(Running,ExtraBp),FString::Printf(TEXT("多打一下 %s 的期望"),*HudPercent(ExtraBp)));}
+    {AddRow(EBreakdownKind::CardDamage,Hands[0]->Card,Name(Hands[0]->Card),10000,Share(Running,ExtraBp),FString::Printf(TEXT("多打一下 %s 的期望"),*HudPercent(ExtraBp))+PairFold);}
     if(CardTerm>0){AddRow(EBreakdownKind::CardTerm,NAME_None,FString::Printf(TEXT("卡牌加成 · %d 张"),Distinct.Num()),10000,CardTerm,FString::Join(Split,TEXT("  ")));}
     if(Crush>0)
     {
@@ -4264,15 +5032,15 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
             Shown=Up;
         }
     }
-    // The sustained rate: each step's punch with the cards that act on it, the crit at its chance (certain on the third
-    // step with 千斤重锤), 先出手's expected extra punch, plus what lands beside every punch, at the attack speed.
+    // The sustained rate: each step's punch with the cards that act on it (千斤重锤 on the third step only), the crit at its
+    // chance, 先出手's expected extra punch, plus what lands beside every punch, at the attack speed.
     const int64 ChanceBp=FMath::Clamp<int64>(Stats.CritChanceBp,0,10000);
     int64 Cycle=0;
     for(uint8 Step=1;Step<=3;++Step)
     {
         int64 Hit=Punch(Step)+Gouge;
-        if(MalletBp>0){Hit=Share(Hit,10000+MalletBp);}
-        const int64 StepCritBp=Step==3&&bSureCrit?CritBp:10000+Share(CritBp-10000,ChanceBp);
+        if(MalletBp>0&&Step==3){Hit=Share(Hit,10000+MalletBp);}
+        const int64 StepCritBp=10000+Share(CritBp-10000,ChanceBp);
         Hit=Share(Hit,StepCritBp);
         Hit+=Share(Hit,ExtraBp);
         Cycle+=Hit+CardTerm+Layer+Fuel+(Step==3?Crush:0);
@@ -4291,7 +5059,7 @@ FString LDHUD::CraftFitText(ECraftFit Fit)
     case ECraftFit::Fixed: return TEXT("只能装在白板技能上");
     case ECraftFit::Delivery: return TEXT("这种投送带不了这张牌");
     case ECraftFit::Terms: return TEXT("这个技能缺少这张牌要的词条");
-    case ECraftFit::Exclusive: return TEXT("同类牌只能装一张");
+    case ECraftFit::Exclusive: return TEXT("与已装牌冲突");
     case ECraftFit::Momentum: return TEXT("装上后劲耗超过劲条上限");
     case ECraftFit::Full: return TEXT("构筑满了");
     case ECraftFit::Refused: return TEXT("这里装不了");
@@ -4305,15 +5073,18 @@ LDHUD::ECraftFit LDHUD::CraftFitOf(const LDProgression::FInstallCheck& Check)
     case LDProgression::EInstallFit::Fits: return ECraftFit::Fits;
     case LDProgression::EInstallFit::Delivery: return ECraftFit::Delivery;
     case LDProgression::EInstallFit::MissingTerms: return ECraftFit::Terms;
-    case LDProgression::EInstallFit::Exclusive: return ECraftFit::Exclusive;
-    case LDProgression::EInstallFit::Uncastable: return ECraftFit::Momentum;
-    case LDProgression::EInstallFit::Overstacked: return ECraftFit::Refused;
     case LDProgression::EInstallFit::Full: return ECraftFit::Full;
     default: return ECraftFit::Refused;
     }
 }
 namespace
 {
+    // Phase 2E 连胜赌注: the stake line of the three grow cards (CARDS.GrowthRateBonus, GrowthDeathLoss, GrowthPeakKeep).
+    FString GrowthStakeLine(const FLDDemoCardParameters& Cards)
+    {
+        return FString::Printf(TEXT("连胜赌注：叠层快 %s；每次阵亡掉当前层数的 %s（至少保留历史最高的 %s）"),*HudPercent(Cards.GrowthRateBonusBp),
+            *HudPercent(Cards.GrowthDeathLossBp),*HudPercent(Cards.GrowthPeakKeepBp));
+    }
     // One name per ELDSkillClause bit of Mask, joined with 、.
     FString HudClauseNames(uint32 Mask,bool bRam=false)
     {
@@ -4348,10 +5119,10 @@ FString LDHUD::CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card
     return FString::Join(Parts,TEXT(" · "));
 }
 LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
-    const FLDDemoTargetDefinition* NonAttack,const ELDDemoTargetMode* HostMode,uint8 HostShape)
+    const FLDDemoTargetDefinition* NonAttack,const ELDDemoTargetMode* HostMode,uint8 HostShape,bool bExpandFormula)
 {
     const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
-    return Definition?CardFormula(Content,*Definition,Stats,Copies,NonAttack,HostMode,HostShape):FCardFormula();
+    return Definition?CardFormula(Content,*Definition,Stats,Copies,NonAttack,HostMode,HostShape,bExpandFormula):FCardFormula();
 }
 TArray<FString> LDHUD::RecipeLines(const FLDDemoContentDefinitions& Content,const FLDDemoRecipeDefinition& Recipe,const FCardStats& Stats,
     ELDDemoTargetMode HostMode)
@@ -4368,18 +5139,28 @@ TArray<FString> LDHUD::RecipeLines(const FLDDemoContentDefinitions& Content,cons
         FLDDemoEffectDefinition& Into=(LDSkillCraft::RecipeRowActs(HostMode,Row)?Acting:Inert).Effects.Add_GetRef(Row);
         if(Into.GetOp()==ELDDemoEffectOp::GroundMark){Into.Element=Recipe.GroundElement;}
     }
-    if(!Acting.Effects.IsEmpty()){Out.Append(CardFormula(&Content,Acting,Stats,1,nullptr,&HostMode).Lines);}
+    if(!Acting.Effects.IsEmpty()){Out.Append(CardFormula(&Content,Acting,Stats,1,nullptr,&HostMode,0xFF,true).Lines);}
     if(!Inert.Effects.IsEmpty())
     {
-        const FCardFormula Unused=CardFormula(&Content,Inert,Stats,1);
+        const FCardFormula Unused=CardFormula(&Content,Inert,Stats,1,nullptr,nullptr,0xFF,true);
         for(const FString& Line:Unused.Lines){Out.Add(TEXT("在这个技能上不生效：")+Line);}
     }
     return Out;
 }
 LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,const FLDDemoCardDefinition& Card,const FCardStats& Stats,
-    int32 Copies,const FLDDemoTargetDefinition* NonAttack,const ELDDemoTargetMode* HostMode,uint8 HostShape)
+    int32 Copies,const FLDDemoTargetDefinition* NonAttack,const ELDDemoTargetMode* HostMode,uint8 HostShape,bool bExpandFormula)
 {
     FCardFormula Out;
+    // A blueprint shows coefficients in place of totals, so it always needs the whole equation.
+    const bool bExpand=bExpandFormula||Stats.bShowScalingFormula;
+    // One evaluated line: its result with what raises it, or the whole equation; Total is the result both state.
+    const auto Eq=[&Out,bExpand](const FString& Compact,const FString& Full,const FString& Value=FString())
+    {
+        Out.Lines.Add(bExpand?Full:Compact);
+        Out.Totals.SetNum(Out.Lines.Num());
+        Out.Totals.Last()=Value;
+        Out.bFolded|=!bExpand;
+    };
     const FLDDemoCardDefinition* Definition=&Card;
     if(!Content){return Out;}
     // Rule A: the build card's terms its host has no use for, in the card's own words.
@@ -4411,11 +5192,11 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         }
         Out.Inert=FString::Join(Inert,TEXT("、"));
     }
-    FLDDemoAbilityValues Values;Values.Effects=Definition->Effects;
+    const FLDDemoAbilityValues Values=LDDemoCardText::FaceValues(*Definition,Content->Parameters);
     FLDDemoAbilityValues Grown;
     if(!LDSkillGrowth::GrowValues(Values,Content->Parameters.SkillGrowthPerLevelBp,Stats.Level,Grown)){return Out;}
-    // On a 非攻击 skill the server's terms as CraftTerms applies them: the damage rows zeroed (no number shown), then the
-    // delivery's compensation (a Self skill's shield and heal gain ...).
+    // On a 战术专精 skill the server's terms as CraftTerms applies them: the damage rows zeroed (no number shown), then its
+    // uniform gain (shield and heal, area, push, creation health).
     bool bDamageOff=false;
     if(NonAttack)
     {
@@ -4426,12 +5207,15 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         }
         LDSkillCraft::ApplyNonAttack(Content->Parameters.NonAttack,Grown);
         FLDSkillPassiveTerms Passives;
-        LDSkillCraft::AddNonAttack(Content->Parameters.NonAttack,NonAttack->Mode,Passives);
+        LDSkillCraft::AddNonAttack(Content->Parameters.NonAttack,Passives);
         FLDDemoTargetDefinition Target=*NonAttack;
         TOptional<FLDDemoEffectDefinition> NoPull;
         LDSkillCraft::ApplyPassives(Passives,Target,Grown,NoPull);
     }
     const int64 N=FMath::Max(1,Copies);
+    // Phase 2E 同名双卡: the second and later copies add CARDS.DuplicateCopyShare of their amounts (LDEffectOps::ScaleCopy).
+    const int64 CopiesBp=10000+(N-1)*FMath::Clamp<int64>(Content->Parameters.Cards.DuplicateCopyShareBp,1,10000);
+    const auto AllCopies=[CopiesBp](int64 Value){return Value<=0?Value:Value/10000*CopiesBp+Value%10000*CopiesBp/10000;};
     const auto Term=[](int64 RatioBp,int64 StatP2){return RatioBp>0&&StatP2>0?StatP2/10000*RatioBp+StatP2%10000*RatioBp/10000:int64(0);};
     const auto Whole=[](int64 P2){return FString::Printf(TEXT("%lld"),(P2+50)/100);};
     // A scaled amount: its live total, then base and each stat share with the stat's current value (copies add both).
@@ -4443,16 +5227,17 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         const ELDDemoEffectOp Op=Effect.GetOp();
         const bool bDamage=Op==ELDDemoEffectOp::Damage||Op==ELDDemoEffectOp::ZoneDamage;
         FLDDemoEffectDefinition Merged=Effect;
-        Merged.BaseP2*=N;Merged.ADRatioBp*=N;Merged.APRatioBp*=N;Merged.MaxHPRatioBp*=N;Merged.ResistRatioBp*=N;
+        Merged.BaseP2=AllCopies(Merged.BaseP2);Merged.ADRatioBp=AllCopies(Merged.ADRatioBp);Merged.APRatioBp=AllCopies(Merged.APRatioBp);
+        Merged.MaxHPRatioBp=AllCopies(Merged.MaxHPRatioBp);Merged.ResistRatioBp=AllCopies(Merged.ResistRatioBp);
         FCardStats Plain=Stats;Plain.DamageFactorBp=10000;
         const int64 Total=bDamage?DamagePackageP2(Merged,Plain,HudWholeMaxHP(Effect),false)
-            :N*(Effect.BaseP2+Term(Effect.ADRatioBp,Stats.ADP2)+Term(Effect.APRatioBp,Stats.APP2)+Term(Effect.MaxHPRatioBp,HP)
+            :AllCopies(Effect.BaseP2+Term(Effect.ADRatioBp,Stats.ADP2)+Term(Effect.APRatioBp,Stats.APP2)+Term(Effect.MaxHPRatioBp,HP)
                 +Term(Effect.ArmorRatioBp,Stats.ResistP2)+Term(Effect.ResistRatioBp,Stats.ResistP2));
-        TArray<FString> Parts;
-        if(Effect.BaseP2>0){Parts.Add(HudPoints(N*Effect.BaseP2));}
+        TArray<FString> Parts,Reads;
+        if(Effect.BaseP2>0){Parts.Add(HudPoints(AllCopies(Effect.BaseP2)));}
         const auto Share=[&](int64 Bp,const FString& Name,int64 StatP2)
         {
-            if(Bp>0){Parts.Add(FString::Printf(TEXT("%s %s (%s)"),*HudPercent(N*Bp),*Name,*Whole(StatP2)));}
+            if(Bp>0){Parts.Add(FString::Printf(TEXT("%s %s (%s)"),*HudPercent(AllCopies(Bp)),*Name,*Whole(StatP2)));Reads.Add(Name);}
         };
         Share(Effect.ADRatioBp,LDTerms::AttackDamage,Stats.ADP2);
         Share(Effect.APRatioBp,LDTerms::AbilityPower,Stats.APP2);
@@ -4460,7 +5245,9 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         if(!bDamage){Share(Effect.ArmorRatioBp,LDTerms::Resist,Stats.ResistP2);}
         Share(Effect.ResistRatioBp,LDTerms::Resist,Stats.ResistP2);
         if(Parts.IsEmpty()){return;}
-        Out.Lines.Add(FString::Printf(TEXT("%s %s = %s%s"),Label,*(bDamage?DamageText(Total):Whole(Total)),*FString::Join(Parts,TEXT(" + ")),*Tail));
+        const FString Amount=bDamage?DamageText(Total):Whole(Total);
+        Eq(FString::Printf(TEXT("%s %s%s%s"),Label,*Amount,*ScaleTag(Reads),*Tail),
+            FString::Printf(TEXT("%s %s = %s%s"),Label,*Amount,*FString::Join(Parts,TEXT(" + ")),*Tail),Amount);
     };
     const FLDKeywordTerms Burn=FLDKeywordTerms::From(Content->Parameters);
     // Formatting for the remaining terms: a factor (x0.35, 0.0002), a length times copies, a stat list, an AP share.
@@ -4489,7 +5276,11 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::Shield: case ELDDemoEffectOp::TriggeredShield:
             Scaled(Effect,TEXT("护盾"),Effect.DurationMs>0?FString::Printf(TEXT(" · 持续 %s"),*HudSeconds(Effect.DurationMs)):FString());
             break;
-        case ELDDemoEffectOp::Heal: Scaled(Effect,TEXT("治疗"),TEXT(" · 释放时回复自身"));break;
+        case ELDDemoEffectOp::Heal:
+            Scaled(Effect,TEXT("治疗"),Effect.RatioBp>0&&Effect.DurationMs>0
+                ?FString::Printf(TEXT(" · 释放时先回 %s，其余 %s 后才回；期间挨选手直击就断掉"),*HudPercent(Effect.RatioBp),*HudSeconds(Effect.DurationMs))
+                :FString(TEXT(" · 释放时回复自身")));
+            break;
         case ELDDemoEffectOp::Bleed:
             Scaled(Effect,TEXT("流血每层每跳"),FString::Printf(TEXT(" · 每层跳 %d 次、每 %s · 普攻每打中一下挂一层，新的一层不重置旧的 · 同一人最多 %d 层"),
                 Effect.Count,*HudSeconds(Effect.IntervalMs),ALDCombatDirector::BleedMaxLayers));
@@ -4499,32 +5290,40 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             // Each layer burns on its own: the applier's level-grown base plus an AP share, every second of its time.
             if(Effect.Count<=0||Burn.BurnMs<=0){break;}
             const int64 PerSecond=LDCombatKeywords::BurnLayerPerSecondP2(Stats.Level,Stats.APP2,Burn);
-            Out.Lines.Add(FString::Printf(TEXT("灼烧每层每秒 %s = %s + %s %s (%s) · %lld 层 · %s；技能挂上的前 %d 层每层每秒至少 %s × 该技能伤害"),
+            Eq(FString::Printf(TEXT("灼烧每层每秒 %s%s · %lld 层 · %s"),*HudPoints(PerSecond),*ScaleTag({LDTerms::AbilityPower}),N*Effect.Count,
+                *HudSeconds(Burn.BurnMs)),
+                FString::Printf(TEXT("灼烧每层每秒 %s = %s + %s %s (%s) · %lld 层 · %s；技能挂上的前 %d 层每层每秒至少 %s × 该技能伤害"),
                 *HudPoints(PerSecond),*HudPoints(PerSecond-Term(Burn.BurnAPRatioBp,Stats.APP2)),*HudPercent(Burn.BurnAPRatioBp),
                 LDTerms::AbilityPower,*Whole(Stats.APP2),N*Effect.Count,*HudSeconds(Burn.BurnMs),Burn.BurnSkillStacks,
-                *HudPercent(Burn.BurnSkillRatioPerSecBp)));
+                *HudPercent(Burn.BurnSkillRatioPerSecBp)),HudPoints(PerSecond));
             break;
         }
         case ELDDemoEffectOp::OverhealShield:
             if(Effect.RatioBp>0)
             {
                 const int64 CapBp=N*Effect.SecondaryRatioBp;
-                Out.Lines.Add(FString::Printf(TEXT("每次直接命中转盾 实扣生命与护盾 × %s · 上限 %s = %s × 最大生命 (%s) · 持续 %s；不计溢出与持续伤害"),*HudPercent(N*Effect.RatioBp),
-                    *Whole(Term(CapBp,Stats.MaxHPP2)),*HudPercent(CapBp),*Whole(Stats.MaxHPP2),*HudSeconds(Effect.DurationMs)));
+                const FString Cap=Whole(Term(CapBp,Stats.MaxHPP2));
+                Eq(FString::Printf(TEXT("每次直接命中把实扣伤害的 %s 转成盾 · 上限 %s%s · 持续 %s；不计溢出与持续伤害"),*HudPercent(N*Effect.RatioBp),
+                    *Cap,*ScaleTag({LDTerms::MaxHealth()}),*HudSeconds(Effect.DurationMs)),
+                    FString::Printf(TEXT("每次直接命中转盾 实扣生命与护盾 × %s · 上限 %s = %s × 最大生命 (%s) · 持续 %s；不计溢出与持续伤害"),*HudPercent(N*Effect.RatioBp),
+                    *Cap,*HudPercent(CapBp),*Whole(Stats.MaxHPP2),*HudSeconds(Effect.DurationMs)),Cap);
             }
             else if(Effect.MultiplierBp>0)
             {
                 const int64 CapBp=N*Effect.MultiplierBp;
-                Out.Lines.Add(FString::Printf(TEXT("溢出治疗转盾 · 上限 %s = %s × 最大生命 (%s)"),*Whole(Term(CapBp,Stats.MaxHPP2)),
-                    *HudPercent(CapBp),*Whole(Stats.MaxHPP2)));
+                const FString Cap=Whole(Term(CapBp,Stats.MaxHPP2));
+                Eq(FString::Printf(TEXT("溢出治疗转盾 · 上限 %s%s"),*Cap,*ScaleTag({LDTerms::MaxHealth()})),
+                    FString::Printf(TEXT("溢出治疗转盾 · 上限 %s = %s × 最大生命 (%s)"),*Cap,*HudPercent(CapBp),*Whole(Stats.MaxHPP2)),Cap);
             }
             break;
         case ELDDemoEffectOp::ShieldDamage:
-            Out.Lines.Add(FString::Printf(TEXT("命中额外伤害 = 当前护盾 × %s（不消耗护盾；仍按目标抗性减伤）"),*HudPercent(N*Effect.RatioBp)));
+            Eq(FString::Printf(TEXT("命中额外伤害：当前护盾的 %s（不消耗护盾；仍按目标抗性减伤）"),*HudPercent(N*Effect.RatioBp)),
+                FString::Printf(TEXT("命中额外伤害 = 当前护盾 × %s（不消耗护盾；仍按目标抗性减伤）"),*HudPercent(N*Effect.RatioBp)));
             if(Stats.CurrentShieldP2.IsSet())
             {
-                Out.Lines.Add(FString::Printf(TEXT("当前减伤前额外伤害 %s = 护盾 %s × %s"),
-                    *HudPoints(Stats.CurrentShieldP2.GetValue()*N*Effect.RatioBp/10000),*HudPoints(Stats.CurrentShieldP2.GetValue()),*HudPercent(N*Effect.RatioBp)));
+                const FString Extra=HudPoints(Stats.CurrentShieldP2.GetValue()*N*Effect.RatioBp/10000);
+                Eq(TEXT("当前减伤前额外伤害 ")+Extra,FString::Printf(TEXT("当前减伤前额外伤害 %s = 护盾 %s × %s"),*Extra,
+                    *HudPoints(Stats.CurrentShieldP2.GetValue()),*HudPercent(N*Effect.RatioBp)),Extra);
             }
             break;
         case ELDDemoEffectOp::ContactTrap:
@@ -4534,37 +5333,48 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *HudPercent(Effect.SecondaryRatioBp),*HudSeconds(Effect.DurationMs)));
             break;
         case ELDDemoEffectOp::ShieldStore:
-            Out.Lines.Add(FString::Printf(TEXT("额外结算：破盾 %s · 到期 %s · 上限 %s · 范围 %s 米 · 无盾时护盾 %s = %s × 最大生命 (%s)，持续 %s"),
+        {
+            const FString Floor=Whole(Term(N*Effect.MaxHPRatioBp,Stats.MaxHPP2));
+            const FString Head=FString::Printf(TEXT("额外结算：破盾 %s · 到期 %s · 上限 %s · 范围 %s 米 · 无盾时护盾 %s"),
                 *HudPercent(N*Effect.RatioBp),*HudPercent(N*Effect.SecondaryRatioBp),*HudPercent(N*Effect.MultiplierBp),
-                *HudRationalMeters(Effect.RadiusCm),*Whole(Term(N*Effect.MaxHPRatioBp,Stats.MaxHPP2)),
-                *HudPercent(N*Effect.MaxHPRatioBp),*Whole(Stats.MaxHPP2),*HudSeconds(Effect.DurationMs)));
+                *HudRationalMeters(Effect.RadiusCm),*Floor);
+            Eq(Head+ScaleTag({LDTerms::MaxHealth()})+TEXT("，持续 ")+HudSeconds(Effect.DurationMs),
+                Head+FString::Printf(TEXT(" = %s × 最大生命 (%s)，持续 %s"),*HudPercent(N*Effect.MaxHPRatioBp),*Whole(Stats.MaxHPP2),
+                    *HudSeconds(Effect.DurationMs)),Floor);
             break;
+        }
         case ELDDemoEffectOp::CreationBurst:
             Out.Lines.Add(FString::Printf(TEXT("摆件结束：最多 %d 个敌人 · 每个结算技能载荷的 %s · 范围 %s 米"),
                 N*Effect.Count,*HudPercent(Effect.RatioBp),*HudRationalMeters(Effect.RadiusCm)));
             break;
         case ELDDemoEffectOp::Demolish:
-            Out.Lines.Add(TEXT("摆件按这个技能的完整载荷爆炸；爆炸只命中敌人"));
+            Out.Lines.Add(TEXT("打中墙、书包或布好的地雷就能引爆，不管是谁放的。爆炸只伤敌人，还会带上这招的全部效果。"));
+            Out.Lines.Add(TEXT("敌人铺的区域会直接消失，不会爆炸。这次出手刚放下的摆件不会被一起引爆。"));
             break;
         case ELDDemoEffectOp::AllIn:
-            Out.Lines.Add(FString::Printf(TEXT("载荷倍率 = min（实际付出劲 ÷ 当前技能劲耗，上限 %s）；用生命付（血契）或劲不够走脑力「分期」时不生效"),
+            Eq(FString::Printf(TEXT("载荷倍率随实付的劲涨，上限 %s；用生命付（血契）或劲不够走脑力「分期」时不生效"),*HudPercent(Effect.MultiplierBp)),
+                FString::Printf(TEXT("载荷倍率 = min（实际付出劲 ÷ 当前技能劲耗，上限 %s）；用生命付（血契）或劲不够走脑力「分期」时不生效"),
                 *HudPercent(Effect.MultiplierBp)));
             break;
         case ELDDemoEffectOp::HpCost:
-            Out.Lines.Add(FString::Printf(TEXT("技能成本每 1 劲改付生命 %s = %s × 最大生命 (%s)，不消耗劲；梭哈不生效"),
-                *HudPoints(Term(N*Effect.RatioBp,Stats.MaxHPP2)),*HudPercent(N*Effect.RatioBp),*Whole(Stats.MaxHPP2)));
+        {
+            const FString Blood=HudPoints(Term(N*Effect.RatioBp,Stats.MaxHPP2));
+            Eq(FString::Printf(TEXT("技能成本每 1 劲改付生命 %s，不消耗劲；梭哈不生效"),*Blood),
+                FString::Printf(TEXT("技能成本每 1 劲改付生命 %s = %s × 最大生命 (%s)，不消耗劲；梭哈不生效"),*Blood,
+                *HudPercent(N*Effect.RatioBp),*Whole(Stats.MaxHPP2)),Blood);
             break;
+        }
         case ELDDemoEffectOp::HpDamage:
         {
-            FString Line=FString::Printf(TEXT("每拳额外伤害 = 目标最大生命 × %s + 目标当前生命 × %s"),
-                *HudPercent(N*Effect.MaxHPRatioBp),*HudPercent(N*Effect.RatioBp));
-            if(Effect.LimitP2>0){Line+=TEXT(" · 非参赛单位上限 ")+HudPoints(N*Effect.LimitP2);}
-            Out.Lines.Add(MoveTemp(Line));
+            const FString OfMax=HudPercent(N*Effect.MaxHPRatioBp),OfNow=HudPercent(N*Effect.RatioBp);
+            const FString Limit=Effect.LimitP2>0?TEXT(" · 非参赛单位上限 ")+HudPoints(N*Effect.LimitP2):FString();
+            Eq(FString::Printf(TEXT("每拳额外伤害：目标最大生命的 %s，再加当前生命的 %s%s"),*OfMax,*OfNow,*Limit),
+                FString::Printf(TEXT("每拳额外伤害 = 目标最大生命 × %s + 目标当前生命 × %s%s"),*OfMax,*OfNow,*Limit));
             break;
         }
         case ELDDemoEffectOp::PushCrash:
-            Scaled(Effect,TEXT("撞击伤害"),FString::Printf(TEXT(" · 撞人眩晕 %s · 撞墙眩晕 %s"),
-                *HudSeconds(Effect.DurationMs),*HudSeconds(Effect.SecondaryDurationMs)));
+            Scaled(Effect,TEXT("撞击伤害"),FString::Printf(TEXT(" · 撞人眩晕 %s · 钉墙升级为眩晕 %s（撞墙时剩余推距至少 %s）"),
+                *HudSeconds(Effect.DurationMs),*HudSeconds(Effect.SecondaryDurationMs),*Meters(Tuning.Grammar.PinMinRemainingCm,1)));
             break;
         case ELDDemoEffectOp::ImpactMagic:
             Scaled(Effect,TEXT("碰撞伤害"),FString());
@@ -4572,19 +5382,25 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::ShieldSpend:
         {
             const int64 ShareBp=FMath::Min<int64>(N*Effect.RatioBp,10000);
-            Out.Lines.Add(FString::Printf(TEXT("命中追加伤害 = 当前护盾 × %s（消耗等量护盾）"),*HudPercent(ShareBp)));
+            Eq(FString::Printf(TEXT("命中追加伤害：当前护盾的 %s（消耗等量护盾）"),*HudPercent(ShareBp)),
+                FString::Printf(TEXT("命中追加伤害 = 当前护盾 × %s（消耗等量护盾）"),*HudPercent(ShareBp)));
             if(Stats.CurrentShieldP2.IsSet())
             {
-                Out.Lines.Add(FString::Printf(TEXT("当前减伤前追加伤害 %s = 护盾 %s × %s"),
-                    *HudPoints(Stats.CurrentShieldP2.GetValue()*ShareBp/10000),*HudPoints(Stats.CurrentShieldP2.GetValue()),*HudPercent(ShareBp)));
+                const FString Extra=HudPoints(Stats.CurrentShieldP2.GetValue()*ShareBp/10000);
+                Eq(TEXT("当前减伤前追加伤害 ")+Extra,FString::Printf(TEXT("当前减伤前追加伤害 %s = 护盾 %s × %s"),*Extra,
+                    *HudPoints(Stats.CurrentShieldP2.GetValue()),*HudPercent(ShareBp)),Extra);
             }
             break;
         }
         case ELDDemoEffectOp::ProjectileFlightAmp:
-            Out.Lines.Add(FString::Printf(TEXT("飞行命中伤害：每完整飞行 %s 米 +%s · 每份上限 %s · %d 份合计上限 %s"),
+        {
+            // SKILL.FlightDamageCap: with 势大力沉 (flight speed above the slot's blank) one flight multiplier, capped together.
+            const int64 CapBp=Content->Parameters.Flight.FlightDamageCapBp;
+            Out.Lines.Add(FString::Printf(TEXT("飞行命中伤害：每完整飞行 %s 米 +%s · 每份上限 %s · %d 份合计上限 %s · 与势大力沉合计上限 %s"),
                 *HudRationalMeters(Effect.DistanceCm),*HudPercent(Effect.RatioBp),*HudPercent(Effect.SecondaryRatioBp),int32(N),
-                *HudPercent(N*Effect.SecondaryRatioBp)));
+                *HudPercent(FMath::Min(N*Effect.SecondaryRatioBp,CapBp)),*HudPercent(CapBp)));
             break;
+        }
         case ELDDemoEffectOp::TallyDouble:
         {
             const int32 Threshold=FMath::Max(3,int32(Effect.Count)-int32(N-1));
@@ -4597,7 +5413,9 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *HudPercent(N*Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::Charge:
-            Out.Lines.Add(FString::Printf(TEXT("蓄力完成：技能载荷倍率 = 100%% + %s = %s · 范围、距离与击退 +%s · 前摇期间移速 -%s"),
+            Eq(FString::Printf(TEXT("蓄力完成：技能载荷倍率 %s · 范围、距离与击退 +%s · 前摇期间移速 -%s"),*HudPercent(10000+Effect.RatioBp),
+                *HudPercent(Effect.RatioBp),*HudPercent(Effect.SecondaryRatioBp)),
+                FString::Printf(TEXT("蓄力完成：技能载荷倍率 = 100%% + %s = %s · 范围、距离与击退 +%s · 前摇期间移速 -%s"),
                 *HudPercent(Effect.RatioBp),*HudPercent(10000+Effect.RatioBp),*HudPercent(Effect.RatioBp),
                 *HudPercent(Effect.SecondaryRatioBp)));
             break;
@@ -4610,7 +5428,10 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 const FString Rate=Stats.AttackSpeedP2>0
                     ?FString::Printf(TEXT("（当前 %.0f 次/分钟）"),double(Stats.AttackSpeedP2)*60./10000.):FString();
                 const FString Amount=Stats.AttackSpeedP2>0?TEXT(" = ")+HudPoints(BonusP2):FString();
-                Out.Lines.Add(FString::Printf(TEXT("额外伤害 = 当前攻速%s × %s%s"),*Rate,*HudPercent(RatioBp),*Amount));
+                Eq(Stats.AttackSpeedP2>0?FString::Printf(TEXT("额外伤害 %s%s"),*HudPoints(BonusP2),*ScaleTag({LDTerms::AttackSpeed}))
+                    :FString::Printf(TEXT("额外伤害按攻速涨%s"),*ScaleTag({LDTerms::AttackSpeed})),
+                    FString::Printf(TEXT("额外伤害 = 当前攻速%s × %s%s"),*Rate,*HudPercent(RatioBp),*Amount),
+                    Stats.AttackSpeedP2>0?HudPoints(BonusP2):FString());
             }
             else
             {
@@ -4633,30 +5454,65 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 }
                 const FString Reading=StatNow>0?FString::Printf(TEXT("%s (%s)"),*StatName,*Whole(StatNow)):StatName;
                 const int64 FactorBp=N*Effect.RatioBp;
+                const FString Raised=ScaleTag({StatName});
+                // Move speed is known in cm/s like the flat lengths the rule adds (P2 of a centimetre is 1/10000 metre).
+                const int64 ReadP2=ScaleBy==ELDSkillScaleStat::MoveSpeed?Stats.MoveSpeedP2:StatNow;
+                const FString Longer=HudDecimal(double(Term(FactorBp,ReadP2))/10000.);
                 switch(ScaleOf)
                 {
                 case ELDSkillScaleTerm::Crit:
-                    Out.Lines.Add(FString::Printf(TEXT("这个技能可以暴击：暴击率 = 你的%s × %s"),*StatName,*HudPercent(FactorBp)));
+                    Eq(FString::Printf(TEXT("这个技能可以暴击，暴击率按你%s的 %s"),*StatName,*HudPercent(FactorBp)),
+                        FString::Printf(TEXT("这个技能可以暴击：暴击率 = 你的%s × %s"),*StatName,*HudPercent(FactorBp)));
                     break;
                 case ELDSkillScaleTerm::Area: case ELDSkillScaleTerm::Control: case ELDSkillScaleTerm::Knockback:
-                    Out.Lines.Add(FString::Printf(TEXT("%s +（%s × %s），每份最多 +100%%"),
-                        ScaleOf==ELDSkillScaleTerm::Area?TEXT("范围"):ScaleOf==ELDSkillScaleTerm::Control?TEXT("控制时长"):TEXT("击退和拉近距离"),
-                        *Reading,*Times(FactorBp)));
+                {
+                    const FString Grown1=ScaleOf==ELDSkillScaleTerm::Area?TEXT("范围"):ScaleOf==ELDSkillScaleTerm::Control?TEXT("控制时长"):TEXT("击退和拉近距离");
+                    const FString Full=FString::Printf(TEXT("%s +（%s × %s），每份最多 +100%%"),*Grown1,*Reading,*Times(FactorBp));
+                    // The share in basis points: stat points x factor, each copy at most +100%.
+                    const FString Share=HudPercent(N*FMath::Min<int64>(FMath::Max<int64>(ReadP2,0)*Effect.RatioBp/100,10000));
+                    Eq(ReadP2>0?FString::Printf(TEXT("%s +%s%s，每份最多 +100%%"),*Grown1,*Share,*Raised)
+                        :FString::Printf(TEXT("%s变大%s，每份最多 +100%%"),*Grown1,*Raised),Full,ReadP2>0?TEXT("+")+Share:FString());
                     break;
+                }
                 case ELDSkillScaleTerm::FlightSpeed: case ELDSkillScaleTerm::KnockbackDistance:
+                    if(ScaleOf==ELDSkillScaleTerm::FlightSpeed&&Definition->Id==TEXT("build_run_hit"))
+                    {
+                        Out.Lines.Add(TEXT("你的移速越高，飞行物就飞得越快。站着放也有效。"));
+                        Eq(ReadP2>0?FString::Printf(TEXT("飞行速度 +%s 米/秒%s；冲刺、后撤等随之变快。"),*Longer,*Raised)
+                            :FString::Printf(TEXT("飞行速度变快%s；冲刺、后撤等随之变快。"),*Raised),
+                            FString::Printf(TEXT("飞行速度 +（移速 × %s）米/秒；冲刺、后撤等随之变快。"),*Times(FactorBp)),ReadP2>0?TEXT("+")+Longer:FString());
+                        break;
+                    }
+                    if(ScaleOf==ELDSkillScaleTerm::KnockbackDistance&&Effect.DurationMs>0)
+                    {
+                        Out.Lines.Add(FString::Printf(TEXT("出招前跑得越远，就能把人推得越远、拉得越远。只算最近 %s，跑出 %s 就蓄满，往回跑会抵消。"),
+                            *HudSeconds(Effect.DurationMs),*Meters(Effect.DistanceCm,1)));
+                        const int64 Full=N*Term(Effect.RatioBp,Stats.MoveSpeedP2);
+                        const FString Extra=Stats.MoveSpeedP2>0?FString::Printf(TEXT("多推或多拉 %s 米"),*HudDecimal(double(Full)/10000.)):TEXT("增加推拉距离");
+                        Out.Lines.Add(FString::Printf(TEXT("站着不动，推拉距离不变。跑满后%s（出招时移速的 %s）。"),*Extra,*HudPercent(FactorBp)));
+                        Out.Lines.Add(TEXT("冲刺、被推和传送都不算。几招共用这段助跑，放出带助跑的招式才用掉，出手前被打断不算。"));
+                        break;
+                    }
                     // The rule adds stat x factor in cm (cm/s). Move speed itself reads in m/s, so its factor already reads in metres;
                     // any other stat's factor is shown per metre.
-                    Out.Lines.Add(FString::Printf(TEXT("%s +（%s × %s）米%s"),
-                        ScaleOf==ELDSkillScaleTerm::FlightSpeed?TEXT("飞行速度"):TEXT("击退距离"),*StatName,
-                        ScaleBy==ELDSkillScaleStat::MoveSpeed?*Times(FactorBp):*FString::SanitizeFloat(double(FactorBp)/1000000.,0),
-                        ScaleOf==ELDSkillScaleTerm::FlightSpeed?TEXT("/秒；冲刺、后撤等随之变快"):TEXT("")));
+                {
+                    const bool bSpeed=ScaleOf==ELDSkillScaleTerm::FlightSpeed;
+                    const TCHAR* Grows=bSpeed?TEXT("飞行速度"):TEXT("击退距离");
+                    const TCHAR* Unit=bSpeed?TEXT("/秒"):TEXT("");
+                    const TCHAR* Also=bSpeed?TEXT("；冲刺、后撤等随之变快"):TEXT("");
+                    Eq(ReadP2>0?FString::Printf(TEXT("%s +%s 米%s%s%s"),Grows,*Longer,Unit,*Raised,Also):FString::Printf(TEXT("%s增加%s%s"),Grows,*Raised,Also),
+                        FString::Printf(TEXT("%s +（%s × %s）米%s%s"),Grows,*StatName,
+                            ScaleBy==ELDSkillScaleStat::MoveSpeed?*Times(FactorBp):*FString::SanitizeFloat(double(FactorBp)/1000000.,0),Unit,Also),
+                        ReadP2>0?TEXT("+")+Longer:FString());
                     break;
+                }
                 default:
                 {
                     const TCHAR* Label=ScaleOf==ELDSkillScaleTerm::Damage?TEXT("额外伤害"):ScaleOf==ELDSkillScaleTerm::Shield?TEXT("额外护盾")
                         :ScaleOf==ELDSkillScaleTerm::ImpactDamage?TEXT("撞停伤害"):TEXT("每次命中得劲");
-                    const FString Amount=StatNow>0?FString::Printf(TEXT(" = %s"),*HudPoints(Term(FactorBp,StatNow))):FString();
-                    Out.Lines.Add(FString::Printf(TEXT("%s = %s × %s%s"),Label,*Reading,*Times(FactorBp),*Amount));
+                    const FString Value=StatNow>0?HudPoints(Term(FactorBp,StatNow)):FString();
+                    Eq(Value.IsEmpty()?Label+Raised:FString::Printf(TEXT("%s %s%s"),Label,*Value,*Raised),
+                        FString::Printf(TEXT("%s = %s × %s%s"),Label,*Reading,*Times(FactorBp),Value.IsEmpty()?TEXT(""):*(TEXT(" = ")+Value)),Value);
                     break;
                 }
                 }
@@ -4666,13 +5522,16 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::CraftCost: break;
         case ELDDemoEffectOp::Lifesteal:
         {
-            FString Text=FString::Printf(TEXT("普攻回血 = 实际扣血 × %s"),*HudPercent(Effect.RatioBp));
-            if(Effect.MultiplierBp>0){Text+=FString::Printf(TEXT(" · 目标生命低于 %s 时 ×%s"),*HudPercent(Effect.SecondaryRatioBp),*Times(Effect.MultiplierBp));}
-            Out.Lines.Add(Text);
+            const FString Back=Whole(Term(AllCopies(Effect.MaxHPRatioBp),Stats.MaxHPP2));
+            Eq(FString::Printf(TEXT("第三拳命中回血 %s%s · 打野怪 ×%s · 前两拳不回，暴击不放大"),*Back,*ScaleTag({LDTerms::MaxHealth()}),
+                *HudPercent(Effect.SecondaryRatioBp)),
+                FString::Printf(TEXT("第三拳命中回血 = 你的%s × %s · 打野怪 ×%s · 前两拳不回，暴击不放大"),*LDTerms::MaxHealth(),
+                *HudPercent(AllCopies(Effect.MaxHPRatioBp)),*HudPercent(Effect.SecondaryRatioBp)),Back);
             break;
         }
         case ELDDemoEffectOp::SkillLifesteal:
-            Out.Lines.Add(FString::Printf(TEXT("回血 = 这次实际扣血 × %s（护盾挡下的不算）"),*HudPercent(N*Effect.RatioBp)));
+            Eq(FString::Printf(TEXT("回血：这次实际扣血的 %s（护盾挡下的不算）"),*HudPercent(N*Effect.RatioBp)),
+                FString::Printf(TEXT("回血 = 这次实际扣血 × %s（护盾挡下的不算）"),*HudPercent(N*Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::Slow:
             Out.Lines.Add(FString::Printf(TEXT("%s：%s -%s · %s（多份取最强、时长相加）"),LDTerms::Slow,LDTerms::MoveSpeed,
@@ -4724,9 +5583,31 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *Meters(Tuning.Elements.ShockSplashRadiusCm,1)));
             break;
         case ELDDemoEffectOp::Rot:
-            Out.Lines.Add(FString::Printf(TEXT("馊 %s · 治疗和护盾 -%s · 每秒 %s + %s；技能挂上的每秒至少 %s × 该技能伤害"),
+            if(!bExpand)
+            {
+                const FString PerSecond=HudPoints(Tuning.Elements.RotPerSecP2+Term(Tuning.Elements.RotAPRatioPerSecBp,Stats.APP2));
+                const int64 HealCutBp=Effect.RatioBp>0?Effect.RatioBp:Tuning.Elements.RotHealCutBp;
+                const FString Full=FString::Printf(TEXT("每秒 %s%s · 馊 %s · 治疗 -%s · 新护盾 -%s，已经套上的盾不会变薄"),*PerSecond,
+                    *ScaleTag({LDTerms::AbilityPower}),*HudSeconds(Effect.DurationMs>0?Effect.DurationMs:Tuning.Elements.RotMs),*HudPercent(HealCutBp),
+                    *HudPercent(FMath::Max(Tuning.Elements.RotShieldCutBp,HealCutBp)));
+                Eq(Full,Full,PerSecond);
+                break;
+            }
+            if(Definition->Id==TEXT("build_rot"))
+            {
+                Out.Lines.Add(FString::Printf(TEXT("敌人中了「馊」，会持续掉血 %s。这期间，他的回血量减少 %s，新加的护盾减少 %s。"),
+                    *HudSeconds(Effect.DurationMs),*HudPercent(Effect.RatioBp),*HudPercent(FMath::Max(Tuning.Elements.RotShieldCutBp,Effect.RatioBp))));
+                Out.Lines.Add(TEXT("已经套上的盾不会变薄。"));
+                Out.Lines.Add(FString::Printf(TEXT("每秒 %s + %s；技能挂上的每秒至少 %s × 该技能伤害"),
+                    *HudPoints(Tuning.Elements.RotPerSecP2),*PowerShare(Tuning.Elements.RotAPRatioPerSecBp),*HudPercent(Tuning.Elements.RotSkillRatioPerSecBp)));
+                Out.Lines.Add(TEXT("装在本体上，每套普攻从第二拳起才挂「馊」，不额外附带这张牌的技能直伤。"));
+                break;
+            }
+            Out.Lines.Add(FString::Printf(TEXT("馊 %s · 治疗 -%s · 新护盾 -%s · 每秒 %s + %s；技能挂上的每秒至少 %s × 该技能伤害"),
                 *HudSeconds(Effect.DurationMs>0?Effect.DurationMs:Tuning.Elements.RotMs),
-                *HudPercent(Effect.RatioBp>0?Effect.RatioBp:Tuning.Elements.RotHealCutBp),*HudPoints(Tuning.Elements.RotPerSecP2),
+                *HudPercent(Effect.RatioBp>0?Effect.RatioBp:Tuning.Elements.RotHealCutBp),
+                *HudPercent(FMath::Max(Tuning.Elements.RotShieldCutBp,Effect.RatioBp>0?Effect.RatioBp:Tuning.Elements.RotHealCutBp)),
+                *HudPoints(Tuning.Elements.RotPerSecP2),
                 *PowerShare(Tuning.Elements.RotAPRatioPerSecBp),*HudPercent(Tuning.Elements.RotSkillRatioPerSecBp)));
             break;
         case ELDDemoEffectOp::GroundMark:
@@ -4862,18 +5743,23 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::ReflectStance:
             Out.Lines.Add(FString::Printf(TEXT("释放后 %s内弹回飞向你的敌方飞行物"),*HudSeconds(N*Effect.DurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("架招期间也挡选手的第三拳重击和冲刺：免伤，清零对方连段并%s %s · %s（派生的拳不算）"),LDTerms::Slow,
+                *HudPercent(Content->Parameters.Cards.StanceCounterSlowBp),*HudSeconds(Content->Parameters.Cards.StanceCounterSlowMs)));
             break;
         case ELDDemoEffectOp::HitHasteOther:
             Out.Lines.Add(FString::Printf(TEXT("命中时，其他技能剩余%s -%s · 每次释放一次"),LDTerms::WorkshopCooldown,*HudSeconds(N*Effect.AmountMs)));
             break;
         case ELDDemoEffectOp::HitRefund:
             Out.Lines.Add(FString::Printf(TEXT("首次命中返还剩余%s的 %s · 每次释放一次"),LDTerms::WorkshopCooldown,*HudPercent(Effect.RatioBp)));
+            Out.Lines.Add(FString::Printf(TEXT("命中的选手脚下画 %s 的“×”；打中脚下没有你的“×”的选手改为返还 %s（同一技能 %s内最多一次）"),
+                *HudSeconds(Effect.DurationMs),*HudPercent(Effect.SecondaryRatioBp),*HudSeconds(Effect.IntervalMs)));
             break;
         case ELDDemoEffectOp::AutoRecast:
             Out.Lines.Add(FString::Printf(TEXT("%s后自动再放 %lld 次，效果 %s"),*HudSeconds(Effect.DelayMs),N,*HudPercent(Effect.MultiplierBp)));
             break;
         case ELDDemoEffectOp::SkillGrowth:
             Out.Lines.Add(FString::Printf(TEXT("这个技能每命中一次，本局效果 +%s，不设上限"),*HudPercent(Effect.RatioBp)));
+            Out.Lines.Add(GrowthStakeLine(Content->Parameters.Cards));
             break;
         case ELDDemoEffectOp::FuelTheFire:
             Out.Lines.Add(FString::Printf(TEXT("普攻每拳让目标身上的灼烧、馊和流血额外跳 %s 的量，原本的照常跳"),*HudSeconds(N*Effect.DurationMs)));
@@ -4894,7 +5780,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(FString::Printf(TEXT("站在自己的造物里释放：击退、控制、范围和造物时长 +%s"),*HudPercent(N*Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::Tether:
-            Out.Lines.Add(FString::Printf(TEXT("拴住第一个命中的敌人 %s · 超过 %s 互相拉回 · 超过 %s 断开"),*HudSeconds(Effect.DurationMs),
+            Out.Lines.Add(FString::Printf(TEXT("拴住%s %s · 超过 %s 互相拉回 · 超过 %s 断开"),
+                *(Effect.Count>1?FString::Printf(TEXT("前 %d 个命中的敌人"),Effect.Count):FString(TEXT("第一个命中的敌人"))),*HudSeconds(Effect.DurationMs),
                 *Meters(Effect.DistanceCm,1),*Meters(Effect.RadiusCm,1)));
             break;
         case ELDDemoEffectOp::Tape:
@@ -4907,16 +5794,20 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *HudPoints(Effect.BaseP2),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs)));
             break;
         case ELDDemoEffectOp::Flop:
-            Out.Lines.Add(FString::Printf(TEXT("%s内下一次被打或被推：免掉，回 %s %s，%s内的出手者%s %s"),*HudSeconds(N*Effect.DurationMs),
+            Out.Lines.Add(FString::Printf(TEXT("%s内下一次被技能或冲刺打中、被推：免掉，回 %s %s，%s内的出手者%s %s"),*HudSeconds(N*Effect.DurationMs),
                 *HudPoints(Effect.BaseP2),LDTerms::Momentum,*Meters(Effect.DistanceCm,1),LDTerms::Stun,*HudSeconds(Effect.SecondaryDurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("也挡选手的第三拳重击：免伤，清零对方连段并%s %s · %s（派生的拳不算）"),LDTerms::Slow,
+                *HudPercent(Content->Parameters.Cards.StanceCounterSlowBp),*HudSeconds(Content->Parameters.Cards.StanceCounterSlowMs)));
             break;
         case ELDDemoEffectOp::ShareYield:
             Out.Lines.Add(FString::Printf(TEXT("护盾、治疗和增益按命中的人各给一份：直接命中 %s · 跳伤 %s · 最多 %d 人"),
                 *HudPercent(N*Effect.RatioBp),*HudPercent(N*Effect.SecondaryRatioBp),Effect.Count));
             break;
         case ELDDemoEffectOp::LinkLine:
-            Out.Lines.Add(FString::Printf(TEXT("留一根桩（生命 %s · 半径 %s · %s）：敌人穿过它与你其他造物的连线时吃 %s 效果"),
-                *HudPoints(Effect.BaseP2),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs),*HudPercent(N*Effect.RatioBp)));
+            Out.Lines.Add(TEXT("桩会连到你放的其他摆件上。没有摆件可连，就连到你身上。"));
+            Out.Lines.Add(FString::Printf(TEXT("敌人跨过线，会吃到这招 %s 的效果。桩有 %s 点生命，半径 %s，持续 %s。"),
+                *HudPercent(N*Effect.RatioBp),*HudPoints(Effect.BaseP2),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs)));
+            Out.Lines.Add(TEXT("得让敌人跨线，别指望甩着线扫中站着不动的人。"));
             break;
         case ELDDemoEffectOp::Tab:
             Out.Lines.Add(FString::Printf(TEXT("命中照常生效，另把这次伤害的 %s 记在每个敌人身上 %s；你普攻打中他时兑现，到期没打也自动兑现"),
@@ -4935,7 +5826,16 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(FString::Printf(TEXT("%s内放出的下一个其他技能带上这个技能的元素"),*HudSeconds(Effect.DurationMs)));
             break;
         case ELDDemoEffectOp::Juggle:
-            Out.Lines.Add(FString::Printf(TEXT("被这个技能打飞的敌人在空中吃到你别的技能：伤害 +%s，并再推一次"),*HudPercent(Effect.RatioBp)));
+            Out.Lines.Add(TEXT("这招把人打飞后，换另一个技能直接打中他。"));
+            Out.Lines.Add(Effect.ExtraDurationMs>0
+                ?FString::Printf(TEXT("还在空中（击退多滑 %s）：这一下伤害提高 %s，再推一次。"),*HudSeconds(Effect.ExtraDurationMs),*HudPercent(N*Effect.RatioBp))
+                :FString::Printf(TEXT("还在空中：这一下伤害提高 %s，再推一次。"),*HudPercent(N*Effect.RatioBp)));
+            if(Effect.DurationMs>0)
+            {
+                Out.Lines.Add(FString::Printf(TEXT("落地后 %s内：这张牌只加 %s 伤害。"),*HudSeconds(Effect.DurationMs),*HudPercent(N*Effect.SecondaryRatioBp)));
+                Out.Lines.Add(TEXT("每次击飞只能追打一次。半路撞停，或被另一记推打断，就没有落地追打的机会。"));
+                Out.Lines.Add(TEXT("持续伤害、反弹和自动重放都不算。"));
+            }
             break;
         case ELDDemoEffectOp::BulkShove:
             Scaled(Effect,TEXT("冲撞伤害"),FString::Printf(TEXT(" · 推开 %s，你的生命上限每比对方多 %s 再推 %s"),*Meters(Effect.DistanceCm,1),
@@ -4958,13 +5858,73 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::HitGrowth:
             Out.Lines.Add(FString::Printf(TEXT("普攻命中每攒满 %d 进度升一档，每档 %s，本局保留"),Effect.Count,*StatList(Effect.Stats)));
+            Out.Lines.Add(GrowthStakeLine(Content->Parameters.Cards));
             break;
         case ELDDemoEffectOp::KillGrowth: case ELDDemoEffectOp::ControlGrowth:
             Out.Lines.Add(FString::Printf(TEXT("%s每次 %s，本局保留%s"),Effect.GetOp()==ELDDemoEffectOp::KillGrowth?TEXT("击杀"):TEXT("控制敌人"),
                 *StatList(Effect.Stats),*(Effect.RatioBp>0?FString::Printf(TEXT("；助攻按 %s 计"),*HudPercent(Effect.RatioBp)):FString())));
+            if(Effect.GetOp()==ELDDemoEffectOp::KillGrowth){Out.Lines.Add(GrowthStakeLine(Content->Parameters.Cards));}
+            break;
+        // Phase 2E action cards.
+        case ELDDemoEffectOp::RapidFire:
+            Out.Lines.Add(FString::Printf(TEXT("连射：一共 %d 发（攻速达到 %s 时 %d 发），%s内打完；第 2 发起每发 %s 伤害、不带击退"),Effect.Count,
+                *AttacksPerSecond(Effect.StepRate),Effect.BasicCount,*HudSeconds(Effect.DurationMs),*HudPercent(Effect.RatioBp)));
+            Out.Lines.Add(FString::Printf(TEXT("方向：随瞄准连射 · 投掷：沿投掷线地毯连炸 · 锁定/自身：高频脉冲，目标超出 %s 射程就断 · 可与再来一遍、天女散花同装：每发都散射，再来一遍整串重放"),
+                *Times(Effect.MultiplierBp)));
+            break;
+        case ELDDemoEffectOp::SweetSpot:
+            Out.Lines.Add(FString::Printf(TEXT("甜区必暴（只对第一个打中的人）：方向飞满射程 %s 以上 · 投掷正中内圈 %s · 自身范围外环 %s–100%% · 锁定打背身"),
+                *HudPercent(Effect.RatioBp),*HudPercent(Effect.SecondaryRatioBp),*HudPercent(Effect.CostRatioBp)));
+            break;
+        case ELDDemoEffectOp::HeadOn:
+            Out.Lines.Add(FString::Printf(TEXT("打中正在前摇、冲刺或挥拳的人：按%s的额外伤害 ×%s，并清零他的普攻连段"),LDTerms::Resist,*Times(Effect.MultiplierBp)));
+            break;
+        case ELDDemoEffectOp::HpLead:
+            Out.Lines.Add(FString::Printf(TEXT("你的血量百分比高于目标时：额外%s %s，并%s %s · %s"),LDTerms::WorkshopKnockback,*Meters(Effect.DistanceCm,1),
+                LDTerms::Slow,*HudPercent(Effect.SecondaryRatioBp),*HudSeconds(Effect.SecondaryDurationMs)));
+            break;
+        case ELDDemoEffectOp::GuardRebound:
+            Out.Lines.Add(FString::Printf(TEXT("护盾被敌方选手打破：%s内的敌人被气浪推开 %s · 护盾自然到期没破：返还剩余%s的 %s"),
+                *Meters(Effect.RadiusCm,1),*Meters(Effect.DistanceCm,1),LDTerms::WorkshopCooldown,*HudPercent(Effect.RatioBp)));
+            break;
+        case ELDDemoEffectOp::CrowdSurge:
+            Out.Lines.Add(FString::Printf(TEXT("一次打中的敌方选手每多 1 人（野怪不算），这次伤害和击退 +%s，最多 +%s"),*HudPercent(Effect.RatioBp),
+                *HudPercent(Effect.MultiplierBp)));
+            break;
+        case ELDDemoEffectOp::QuickWit:
+            Out.Lines.Add(FString::Printf(TEXT("命中后 %s内，下一个其他技能的%s消耗 -%s（%s越高越多，到%s上限 -%s）"),*HudSeconds(Effect.DurationMs),
+                LDTerms::Momentum,*HudPercent(Effect.RatioBp),LDTerms::Haste,LDTerms::Haste,*HudPercent(Effect.SecondaryRatioBp)));
+            break;
+        // Recipe-only effects.
+        case ELDDemoEffectOp::LeashHaste:
+            Out.Lines.Add(FString::Printf(TEXT("拴住期间，你每次打中他，其他技能剩余%s -%s · 每 %s最多一次"),LDTerms::WorkshopCooldown,
+                *HudSeconds(Effect.AmountMs),*HudSeconds(Effect.IntervalMs)));
+            break;
+        case ELDDemoEffectOp::CatchRefund:
+            Out.Lines.Add(FString::Printf(TEXT("打中过人，飞回来时落在你 %s内算接住：返还这个技能剩余%s的 %s · 每次释放一次"),*Meters(Effect.RadiusCm,1),
+                LDTerms::WorkshopCooldown,*HudPercent(Effect.RatioBp)));
+            break;
+        case ELDDemoEffectOp::TabHeal:
+            Out.Lines.Add(FString::Printf(TEXT("记的账兑现时，你回复账上伤害的 %s"),*HudPercent(Effect.RatioBp)));
+            break;
+        case ELDDemoEffectOp::JuggleRefund:
+            Out.Lines.Add(FString::Printf(TEXT("打飞他后换另一个技能追打命中：返还这个技能剩余%s的 %s"),LDTerms::WorkshopCooldown,*HudPercent(Effect.RatioBp)));
+            break;
+        case ELDDemoEffectOp::StanceBurst:
+            Out.Lines.Add(FString::Printf(TEXT("架招挡下第一下时：%s内的敌人被推开 %s"),*Meters(Effect.RadiusCm,1),*Meters(Effect.DistanceCm,1)));
+            break;
+        case ELDDemoEffectOp::BurstAgain:
+            Out.Lines.Add(FString::Printf(TEXT("炸开后跳到一个被炸到的敌人身上，%s后在他身边再炸：最多 %d 人 · 这招效果的 %s · 范围 %s"),*HudSeconds(Effect.DelayMs),
+                Effect.Count,*HudPercent(Effect.RatioBp),*Meters(Effect.RadiusCm,1)));
+            break;
+        case ELDDemoEffectOp::BodyRebound:
+            Out.Lines.Add(FString::Printf(TEXT("被你推开的敌人撞墙弹回：剩余距离的 %s · 最多 %d 次"),*HudPercent(Effect.RatioBp),Effect.Count));
+            break;
+        case ELDDemoEffectOp::IceDash:
+            Out.Lines.Add(FString::Printf(TEXT("站在自己的冰面上起冲刺：冲刺%s -%s"),LDTerms::WorkshopCooldown,*HudPercent(Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::DashSplit:
-            Out.Lines.Add(FString::Printf(TEXT("冲刺分两段：每段 %s · 第二段要在 %s内按出"),*Meters(Effect.DistanceCm,1),*HudSeconds(Effect.DurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("冲刺充能 +1 层：每层独立回充，备用层不会过期 · 单次冲刺 %s"),*Meters(Effect.DistanceCm,1)));
             break;
         case ELDDemoEffectOp::DashRam:
             Scaled(Effect,TEXT("冲刺撞人伤害"),FString::Printf(TEXT(" · %s %s · 冲刺距离 +%s"),LDTerms::WorkshopKnockback,
@@ -4985,9 +5945,11 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             // The whole max HP then grows by the level amp (STAT.MaxHP.LevelAmpPerLevel), this part with it.
             const int64 AmpBp=10000+FMath::Max<int64>(Tuning.MaxHPLevelAmpBp,0)*FMath::Max<int64>(int64(Stats.Level)-1,0);
             const FString Amp=AmpBp>10000?FString::Printf(TEXT(" × %s"),*HudDecimal(double(AmpBp)/10000.)):FString();
-            const FString Now=Stats.ResistP2>0?FString::Printf(TEXT(" = +%s"),*Whole(Term(AmpBp,Stats.ResistP2*Effect.BaseP2/100))):FString();
-            Out.Lines.Add(FString::Printf(TEXT("%s +%s/点 × %s (%s)%s%s（抗性不减）"),*LDTerms::MaxHealth(),*HudPoints(Effect.BaseP2),LDTerms::Resist,
-                *Whole(Stats.ResistP2),*Amp,*Now));
+            const FString Gain=TEXT("+")+Whole(Term(AmpBp,Stats.ResistP2*Effect.BaseP2/100));
+            const FString Now=Stats.ResistP2>0?TEXT(" = ")+Gain:FString();
+            Eq(FString::Printf(TEXT("%s %s%s（抗性不减）"),*LDTerms::MaxHealth(),*Gain,*ScaleTag({LDTerms::Resist})),
+                FString::Printf(TEXT("%s +%s/点 × %s (%s)%s%s（抗性不减）"),*LDTerms::MaxHealth(),*HudPoints(Effect.BaseP2),LDTerms::Resist,
+                *Whole(Stats.ResistP2),*Amp,*Now),Gain);
             break;
         }
         case ELDDemoEffectOp::ElementAura:
@@ -5002,11 +5964,22 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         }
         case ELDDemoEffectOp::HeavyMallet:
-            // The excess reads the attack speed before its cap (LDCombatCards' heavy_mallet); copies add their share.
-            Out.Lines.Add(FString::Printf(TEXT("第三拳必定暴击（同一拳的额外打击也暴击）· %s超过 %s后，每超出门槛 1%% 普攻伤害和击退各 +%s（按不封顶的攻速算）· 和%s同装时按 %s"),
-                LDTerms::AttackSpeed,*AttacksPerSecond(Effect.ExtraDistanceCm),*HudPercent(N*Effect.RatioBp),
-                *ContentName(Content,TEXT("card_hands_first")),*HudPercent(Tuning.Cards.MalletHandsShareBp)));
+        {
+            // Phase 2E: the excess reads the attack speed before its cap (LDCombatCards' heavy_mallet) and grows the third punch
+            // only, at most max_ratio; a third punch pinned on a wall stuns wall_stun (no certain crit any more).
+            // P1-E: installed with 先出手, the per-percent share folds by CARDS.MalletHandsShare (amber 折算 badge, folded value).
+            const FString Hands=ContentName(Content,TEXT("card_hands_first"));
+            const int64 PairBp=FMath::Clamp<int64>(Tuning.Cards.MalletHandsShareBp,0,10000);
+            const FString Pairing=Stats.bHandsFirstInstalled
+                ?FString::Printf(TEXT("已和%s同装%s"),*Hands,*FoldBadge(PairBp,FString::Printf(TEXT("每 1%% +%s"),*HudPercent(Term(PairBp,AllCopies(Effect.RatioBp))))))
+                :FString::Printf(TEXT("和%s同装时按 %s"),*Hands,*HudPercent(PairBp));
+            Out.Lines.Add(FString::Printf(TEXT("%s超过 %s后，每超出门槛 1%% 第三拳伤害和击退各 +%s，最多 +%s（按不封顶的攻速算）· %s"),
+                LDTerms::AttackSpeed,*AttacksPerSecond(Effect.ExtraDistanceCm),*HudPercent(AllCopies(Effect.RatioBp)),
+                *HudPercent(Effect.MultiplierBp),*Pairing));
+            Out.Lines.Add(FString::Printf(TEXT("第三拳把人推到墙上钉住（推距还剩至少 %s）时，改为眩晕 %s · 推人要靠别的牌（例如%s）"),
+                *Meters(Tuning.Grammar.PinMinRemainingCm,1),*HudSeconds(Effect.ExtraDurationMs),*ContentName(Content,TEXT("card_third_shove"))));
             break;
+        }
         case ELDDemoEffectOp::SkateBlade:
             Scaled(Effect,TEXT("冰面滑行伤害"),FString::Printf(TEXT(" · 被击退的敌人在冰面上每滑 %s 结算一次 · 你站在冰面上时 %s"),
                 *Meters(Effect.DistanceCm,1),*StatList(Effect.Stats)));
@@ -5014,22 +5987,37 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::HulkingPresence:
         {
             const int64 Steps=Effect.LimitP2>0?Stats.BonusMaxHPP2/Effect.LimitP2:0;
-            Out.Lines.Add(FString::Printf(TEXT("每 %s 额外%s (%s)：范围 +%s（最多 +100%%）· 受到击退 -%s（最多 -80%%）· 当前 %lld 档"),
+            // Passive push resistance (Phase 2C): a push keeps 1 / (1 + sum), never below COMBAT.PassivePushKeepFloor.
+            const int64 KeepBp=LDCombatSourceRules::PassivePushKeepBp(Steps*N*Effect.SecondaryRatioBp,Tuning.Grammar.PushKeepFloorBp);
+            Eq(FString::Printf(TEXT("每 %s 额外%s：范围 +%s（最多 +100%%）· 抗推 +%s（推距至少留 %s）· 当前 %lld 档，被推 %s"),
+                *HudPoints(Effect.LimitP2),*LDTerms::MaxHealth(),*HudPercent(N*Effect.RatioBp),
+                *HudPercent(N*Effect.SecondaryRatioBp),*HudPercent(Tuning.Grammar.PushKeepFloorBp),Steps,*HudPercent(KeepBp)),
+                FString::Printf(TEXT("每 %s 额外%s (%s)：范围 +%s（最多 +100%%）· 抗推 +%s（推距 = 1 ÷ (1 + 抗推)，至少留 %s）· 当前 %lld 档，被推 %s"),
                 *HudPoints(Effect.LimitP2),*LDTerms::MaxHealth(),*Whole(Stats.BonusMaxHPP2),*HudPercent(N*Effect.RatioBp),
-                *HudPercent(N*Effect.SecondaryRatioBp),Steps));
+                *HudPercent(N*Effect.SecondaryRatioBp),*HudPercent(Tuning.Grammar.PushKeepFloorBp),Steps,*HudPercent(KeepBp)));
             break;
         }
         case ELDDemoEffectOp::TonnageCrush:
-            Out.Lines.Add(FString::Printf(TEXT("第三拳追加伤害 %s = %s 额外%s (%s) · 打野怪按 %s；以你为中心的范围技能命中也追加一次"),*Whole(Term(N*Effect.RatioBp,Stats.BonusMaxHPP2)),
-                *HudPercent(N*Effect.RatioBp),*LDTerms::MaxHealth(),*Whole(Stats.BonusMaxHPP2),*HudPercent(Effect.SecondaryRatioBp)));
+        {
+            const FString Crush=Whole(Term(N*Effect.RatioBp,Stats.BonusMaxHPP2));
+            const FString Tail=FString::Printf(TEXT(" · 打野怪按 %s；以你为中心的范围技能命中也追加一次"),*HudPercent(Effect.SecondaryRatioBp));
+            Eq(FString::Printf(TEXT("第三拳追加伤害 %s%s%s"),*Crush,*ScaleTag({TEXT("额外")+LDTerms::MaxHealth()}),*Tail),
+                FString::Printf(TEXT("第三拳追加伤害 %s = %s 额外%s (%s)%s"),*Crush,*HudPercent(N*Effect.RatioBp),*LDTerms::MaxHealth(),
+                *Whole(Stats.BonusMaxHPP2),*Tail),Crush);
             break;
+        }
         case ELDDemoEffectOp::Thorns:
             Out.Lines.Add(FString::Printf(TEXT("反弹直接命中伤害的 %s"),*HudPercent(N*Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::IronHedgehog:
-            Out.Lines.Add(FString::Printf(TEXT("反弹比例 + %s/点 × %s (%s) = +%s%s"),*HudPercent(Effect.RatioBp),LDTerms::Resist,*Whole(Stats.ResistP2),
-                *HudPercent(Stats.ResistP2/100*Effect.RatioBp),Copies>1?TEXT("（多张只算一次）"):TEXT("")));
+        {
+            const FString Gain=TEXT("+")+HudPercent(Stats.ResistP2/100*Effect.RatioBp);
+            const TCHAR* Once=Copies>1?TEXT("（多张只算一次）"):TEXT("");
+            Eq(FString::Printf(TEXT("反弹比例 %s%s%s"),*Gain,*ScaleTag({LDTerms::Resist}),Once),
+                FString::Printf(TEXT("反弹比例 + %s/点 × %s (%s) = %s%s"),*HudPercent(Effect.RatioBp),LDTerms::Resist,*Whole(Stats.ResistP2),
+                *Gain,Once),Gain);
             break;
+        }
         case ELDDemoEffectOp::ControlAmp:
             Out.Lines.Add(FString::Printf(TEXT("控制敌人后 %s内，下一个技能的击退和控制 +%s"),*HudSeconds(Effect.DurationMs),*HudPercent(Effect.RatioBp)));
             break;
@@ -5056,19 +6044,35 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::OvercapExtraHit:
         {
-            // The chance at the current rate: each full step past the threshold adds the ratio.
-            FString Now;
-            const double Threshold=Effect.ExtraDistanceCm.Denominator>0?double(Effect.ExtraDistanceCm.Numerator)/double(Effect.ExtraDistanceCm.Denominator):0.;
-            const double Step=Effect.StepRate.Denominator>0?double(Effect.StepRate.Numerator)/double(Effect.StepRate.Denominator):0.;
-            if(Stats.AttackSpeedP2>0&&Step>0.)
+            const double Threshold=Effect.ExtraDistanceCm.ToDouble();
+            const double Step=Effect.StepRate.ToDouble();
+            const FString First=HudDecimal(Threshold+Step);
+            const FString Mallet=ContentName(Content,TEXT("card_heavy_mallet"));
+            const int64 PerStep=N*Effect.RatioBp;
+            Out.Lines.Add(FString::Printf(TEXT("攻速达到每秒 %s 拳，每拳有 %s 的机会再打一下。攻速每提高 %s 次/秒，几率再加 %s 个百分点。"),
+                *First,*HudPercent(PerStep),*HudDecimal(Step),*HudPoints(PerStep)));
+            const FString Share=Tuning.Cards.MalletHandsShareBp==2500?FString(TEXT("四分之一")):HudPercent(Tuning.Cards.MalletHandsShareBp);
+            Out.Lines.Add(FString::Printf(TEXT("不到每秒 %s 拳不会触发。和「%s」一起装，额外出拳的几率只有单装时的%s。"),
+                *First,*Mallet,*Share));
+            const int64 RateP2=Stats.AttackSpeedUncappedP2>0?Stats.AttackSpeedUncappedP2:Stats.AttackSpeedP2;
+            if(RateP2>0&&Step>0.)
             {
-                const double Rate=double(Stats.AttackSpeedP2)/10000.;
-                const int64 Over=Rate>Threshold?int64(FMath::FloorToDouble((Rate-Threshold)/Step+1e-9)):0;
-                Now=FString::Printf(TEXT("（当前 %.0f 次/分钟 → %s）"),Rate*60.,*HudPercent(Over*Effect.RatioBp));
+                const double Rate=double(RateP2)/10000.;
+                const int64 Steps=Rate>Threshold?FMath::FloorToInt64((Rate-Threshold)/Step+1e-9):0;
+                const int64 Alone=Steps*PerStep,Paired=Term(Tuning.Cards.MalletHandsShareBp,Alone);
+                const double Needed=Threshold+(Steps+1)*Step-Rate;
+                Out.Lines.Add(FString::Printf(TEXT("当前每秒 %s 拳，还差 %s 次/秒就能升一档。"),
+                    *FString::SanitizeFloat(Rate,0),*FString::SanitizeFloat(Needed,0)));
+                const auto Chance=[](int64 Bp)
+                {
+                    if(Bp<10000){return HudPercent(Bp);}
+                    const FString More=Bp%10000?FString::Printf(TEXT("，另有 %s 的几率再打一拳"),*HudPercent(Bp%10000)):FString();
+                    return FString::Printf(TEXT("必定多打 %lld 拳%s"),Bp/10000,*More);
+                };
+                Out.Lines.Add(Stats.bHeavyMalletInstalled
+                    ?FString::Printf(TEXT("当前和「%s」同装：%s。单装时：%s。"),*Mallet,*FoldBadge(Tuning.Cards.MalletHandsShareBp,Chance(Paired)),*Chance(Alone))
+                    :FString::Printf(TEXT("当前%s%s。和「%s」同装时：%s。"),Alone<10000?TEXT("多打一拳的几率是 "):TEXT(""),*Chance(Alone),*Mallet,*Chance(Paired)));
             }
-            Out.Lines.Add(FString::Printf(TEXT("%s超过 %s后，每多 %s，每拳多打一拳的几率 +%s%s · 和%s同装时按 %s"),LDTerms::AttackSpeed,
-                *AttacksPerSecond(Effect.ExtraDistanceCm),*AttacksPerSecond(Effect.StepRate),*HudPercent(Effect.RatioBp),*Now,
-                *ContentName(Content,TEXT("card_heavy_mallet")),*HudPercent(Tuning.Cards.MalletHandsShareBp)));
             break;
         }
         // The field-less ops: the runtime's own limits (ALDCombatDirector's constants, the reaction lock) in the hover's words.
@@ -5097,6 +6101,16 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(TEXT("被这一招直接打中的人最先粘上 · 自身释放的区域直接粘在你身上 · 墙粘到别人身上后你就踢不动了 · 粘着的人倒下后留在原地"));
             break;
         case ELDDemoEffectOp::ReactionElement:
+            if(Effect.bRelay)
+            {
+                Out.Lines.Add(TEXT("看敌人原来带着哪种元素，按顺序往后接：湿 → 冻 → 烫 → 馊 → 麻 → 湿"));
+                Out.Lines.Add(TEXT("比如，敌人原本带着「湿」。你用电打出导电后，他身上就会挂上「冻」。"));
+                Out.Lines.Add(TEXT("只给主目标追加元素。下一种挂不上就跳过，从第二张牌起，每张再随机挂一种。"));
+                Out.Lines.Add(FString::Printf(TEXT("同一目标两次反应要隔 %s。这张牌补上的元素可以破例一次，你的下一招仍得等。"),
+                    *HudSeconds(Tuning.ReactionLockMs)));
+                Out.Lines.Add(TEXT("挂上「冻」不等于把人冻住。"));
+                break;
+            }
             // Y05: on the primary target, never the element just consumed, one per copy; its reaction skips the lock once per chain.
             Out.Lines.Add(FString::Printf(TEXT("随机元素挂在主目标身上，不会是刚被反应掉的那种 · 每多一份多挂一个 · 这一挂引起的反应不受 %s 反应间隔限制（每串连锁一次）"),
                 *HudSeconds(Tuning.ReactionLockMs)));
@@ -5139,10 +6153,16 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         if(Cost.DelayMs>0){Out.FlatCosts.Add(FString::Printf(TEXT("前摇 +%s"),*HudSeconds(N*Cost.DelayMs)));}
         if(Cost.RatioBp>0)
         {
-            Out.Costs.Add(Stats.MaxHPP2>0
+            if(!bExpand&&Stats.MaxHPP2>0)
+            {
+                Out.bFolded=true;
+                Out.Costs.Add(FString::Printf(TEXT("每次释放付出生命 %s；生命不够放不出来"),*Whole(Term(N*Cost.RatioBp,Stats.MaxHPP2))));
+            }
+            else if(!bExpand){Out.Costs.Add(FString::Printf(TEXT("每次释放付出最大生命的 %s；生命不够放不出来"),*HudPercent(N*Cost.RatioBp)));}
+            else{Out.Costs.Add(Stats.MaxHPP2>0
                 ?FString::Printf(TEXT("每次释放付出生命 %s = %s × 最大生命 (%s)；生命不够放不出来"),*Whole(Term(N*Cost.RatioBp,Stats.MaxHPP2)),
                     *HudPercent(N*Cost.RatioBp),*Whole(Stats.MaxHPP2))
-                :FString::Printf(TEXT("每次释放付出生命 = %s × 最大生命；生命不够放不出来"),*HudPercent(N*Cost.RatioBp)));
+                :FString::Printf(TEXT("每次释放付出生命 = %s × 最大生命；生命不够放不出来"),*HudPercent(N*Cost.RatioBp)));}
         }
         if(Cost.SecondaryRatioBp>0)
         {
@@ -5182,13 +6202,19 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
     // An element build card on the body gets its body line from the build page (CardScaleLine with bBasic).
     if((Definition->Form==ELDCardForm::Build||Definition->Form==ELDCardForm::Body)&&!NonAttack)
     {
-        const FString Scale=CardScaleLine(Tuning,*Definition,Stats,Definition->Form!=ELDCardForm::Build);
-        if(!Scale.IsEmpty()){Out.Lines.Add(Scale);}
+        const bool bOnBody=Definition->Form!=ELDCardForm::Build;
+        const FString Scale=CardScaleLine(Tuning,*Definition,Stats,bOnBody,true);
+        FString Head,Total;
+        Scale.Split(TEXT(" = "),&Head,nullptr);
+        Head.Split(TEXT(" "),nullptr,&Total);
+        if(!Scale.IsEmpty()){Eq(CardScaleLine(Tuning,*Definition,Stats,bOnBody,false),Scale,Total);}
     }
     if(bDamageOff){Out.Lines.Add(TEXT("非攻击技能上：这张牌的伤害不生效"));}
     if(Copies>1)
     {
-        Out.Stack=FString::Printf(TEXT("叠加 ×%d"),Copies);
+        // Phase 2E 同名双卡: further copies add CARDS.DuplicateCopyShare of their numbers (a recipe's own copies stay whole).
+        // P1-E: the share wears the amber 折算 badge with the copies' total.
+        Out.Stack=FString::Printf(TEXT("叠加 ×%d · 第2张起%s"),Copies,*CopyFoldBadge(Copies,0,Content->Parameters.Cards.DuplicateCopyShareBp));
     }
     if(Stats.bShowScalingFormula)
     {
@@ -5210,13 +6236,147 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         for(FString& Line:Out.Lines){Line=Coefficients(MoveTemp(Line));}
         for(FString& Line:Out.Costs){Line=Coefficients(MoveTemp(Line));}
         Out.Lines.RemoveAll([](const FString& Line){return Line.StartsWith(TEXT("当前"));});
+        Out.Totals.Reset();
     }
+    Out.Totals.SetNum(Out.Lines.Num());
     return Out;
 }
 FString LDHUD::CardNeeds(const FLDDemoContentDefinitions* Content,FName Card)
 {
     const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
     return Definition&&Definition->Form==ELDCardForm::Build?HudClauseNames(Definition->RequiresMask):FString();
+}
+LDHUD::FCardQuickTags LDHUD::CardQuickTags(const FLDDemoContentDefinitions* Content,FName Card)
+{
+    FCardQuickTags Out;
+    const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
+    if(!Definition){return Out;}
+    const bool bBuild=Definition->Form==ELDCardForm::Build;
+    Out.PlaceBadge=bBuild?TEXT("技能"):Definition->Form==ELDCardForm::Dash?TEXT("冲刺"):TEXT("本体");
+    const FLDDemoStatDefinition* Stat=Content->Stats.FindByPredicate([Definition](const FLDDemoStatDefinition& Each){return Each.GetNativeId()==Definition->GetStat();});
+    if(Stat){Out.PlaceBadge+=TEXT(" · ")+ContentName(Content,Stat->Id)+TEXT("+1");}
+    // What raises it: every owner attribute a row reads, in the rows' order (a row that reads the target's does not count).
+    TArray<FString> Reads;
+    const auto Read=[&Reads](bool bReads,const FString& Name){if(bReads){Reads.AddUnique(Name);}};
+    for(const FLDDemoEffectDefinition& Effect:Definition->Effects)
+    {
+        const ELDDemoEffectOp Op=Effect.GetOp();
+        switch(Op)
+        {
+        case ELDDemoEffectOp::CraftCost: case ELDDemoEffectOp::HpCost: case ELDDemoEffectOp::HpDamage: case ELDDemoEffectOp::ChaseSteal: continue;
+        case ELDDemoEffectOp::RapidFire: Read(true,FString(LDTerms::AttackSpeed)+TEXT("+发数"));continue;
+        case ELDDemoEffectOp::HeavyMallet: case ELDDemoEffectOp::OvercapExtraHit: Read(true,LDTerms::AttackSpeed);continue;
+        case ELDDemoEffectOp::SpellbladeEcho: case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Rot: Read(true,LDTerms::AbilityPower);continue;
+        case ELDDemoEffectOp::TonnageCrush: case ELDDemoEffectOp::HulkingPresence: Read(true,LDTerms::MaxHealth());continue;
+        case ELDDemoEffectOp::ArmorToHp: case ELDDemoEffectOp::IronHedgehog: Read(true,LDTerms::Resist);continue;
+        case ELDDemoEffectOp::QuickWit: Read(true,LDTerms::Haste);continue;
+        case ELDDemoEffectOp::ShieldDamage: case ELDDemoEffectOp::ShieldSpend: Read(true,LDTerms::Shield);continue;
+        case ELDDemoEffectOp::StatScale:
+            switch(ELDSkillScaleStat(Effect.ScaleStat))
+            {
+            case ELDSkillScaleStat::MaxHP: Read(true,LDTerms::MaxHealth());break;
+            case ELDSkillScaleStat::Resist: Read(true,LDTerms::Resist);break;
+            case ELDSkillScaleStat::MoveSpeed: Read(true,LDTerms::MoveSpeed);break;
+            case ELDSkillScaleStat::AD: Read(true,LDTerms::AttackDamage);break;
+            case ELDSkillScaleStat::AP: Read(true,LDTerms::AbilityPower);break;
+            case ELDSkillScaleStat::CritChance: Read(true,LDTerms::CritChance());break;
+            case ELDSkillScaleStat::CooldownHaste: Read(true,LDTerms::Haste);break;
+            case ELDSkillScaleStat::AttackSpeed: Read(true,LDTerms::AttackSpeed);break;
+            default: break;
+            }
+            continue;
+        default: break;
+        }
+        // A damage row never reads ArmorRatioBp (LDTactical::EvaluateDamage).
+        const bool bDamage=Op==ELDDemoEffectOp::Damage||Op==ELDDemoEffectOp::ZoneDamage;
+        Read(Effect.ADRatioBp>0,LDTerms::AttackDamage);
+        Read(Effect.APRatioBp>0,LDTerms::AbilityPower);
+        Read(Effect.MaxHPRatioBp>0,LDTerms::MaxHealth());
+        Read(Effect.ResistRatioBp>0||(!bDamage&&Effect.ArmorRatioBp>0),LDTerms::Resist);
+    }
+    for(int32 Index=0;Index<FMath::Min(Reads.Num(),2);++Index){Out.ScaleTags.Add(TEXT("↑")+Reads[Index]);}
+    // What it costs (product decision 2026-12: no card is limited to one copy or barred beside another).
+    for(const FLDDemoEffectDefinition& Cost:Definition->Effects)
+    {
+        if(Cost.GetOp()==ELDDemoEffectOp::HpCost){Out.CostTags.Add(TEXT("生命代付"));}
+        if(Cost.GetOp()!=ELDDemoEffectOp::CraftCost){continue;}
+        if(Cost.BaseP2>0){Out.CostTags.Add(FString(LDTerms::Momentum)+TEXT("+")+HudPoints(Cost.BaseP2));}
+        if(Cost.AmountMs>0){Out.CostTags.Add(FString(LDTerms::WorkshopCooldown)+TEXT("+")+HudSeconds(Cost.AmountMs).Replace(TEXT(" "),TEXT("")));}
+        if(Cost.DelayMs>0){Out.CostTags.Add(TEXT("前摇+")+HudSeconds(Cost.DelayMs).Replace(TEXT(" "),TEXT("")));}
+        if(Cost.RatioBp>0){Out.CostTags.Add(TEXT("耗血")+HudPercent(Cost.RatioBp));}
+        if(Cost.SecondaryRatioBp>0){Out.CostTags.Add(TEXT("自身减速"));}
+        if(Cost.MultiplierBp>0){Out.CostTags.Add(TEXT("自身易伤"));}
+    }
+    return Out;
+}
+TArray<FString> LDHUD::CardSynergyLines(const FLDDemoContentDefinitions& Content,FName CardId,const FLDProgressionView& Progression)
+{
+    TArray<FString> Out;
+    const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,CardId);
+    if(!Definition){return Out;}
+    const FName Id(*Definition->Id);
+    const auto Owned=[&Progression](FName Card)
+    {
+        int32 Count=0;
+        for(const FLDCardInstanceView& Each:Progression.Cards){Count+=Each.DefinitionId==Card?1:0;}
+        return Count;
+    };
+    // The recipes it belongs to, the one fewest cards away first (the hovered card counts as held).
+    struct FUse{const FLDDemoRecipeDefinition* Recipe=nullptr;int32 Missing=0;};
+    TArray<FUse> Uses;
+    for(const FLDDemoRecipeDefinition& Recipe:Content.Recipes)
+    {
+        if(!Recipe.Cards.ContainsByPredicate([Id](const FLDDemoRecipeCard& Row){return Row.Card==Id;})){continue;}
+        FUse& Use=Uses.AddDefaulted_GetRef();Use.Recipe=&Recipe;
+        for(const FLDDemoRecipeCard& Row:Recipe.Cards){Use.Missing+=FMath::Max(0,Row.Copies-Owned(Row.Card)-(Row.Card==Id?1:0));}
+    }
+    Uses.StableSort([](const FUse& A,const FUse& B){return A.Missing<B.Missing;});
+    for(int32 Index=0;Index<FMath::Min(Uses.Num(),2);++Index)
+    {
+        const FLDDemoRecipeDefinition& Recipe=*Uses[Index].Recipe;
+        TArray<FString> Names;
+        for(const FLDDemoRecipeCard& Row:Recipe.Cards)
+        {
+            FString Name=ContentName(&Content,Row.Card.ToString());
+            if(Row.Element!=ELDDemoElement::None){Name+=TEXT("·")+ElementName(Row.Element);}
+            if(Row.Copies>1){Name+=FString::Printf(TEXT(" ×%d"),Row.Copies);}
+            if(Row.Card!=Id&&Owned(Row.Card)>=Row.Copies){Name+=TEXT("（已有）");}
+            Names.Add(MoveTemp(Name));
+        }
+        Out.Add(TEXT("配方：")+FString::Join(Names,TEXT(" + "))+TEXT(" =【")+ContentName(&Content,Recipe.Id)+TEXT("】")
+            +(Recipe.bBody||Recipe.bAnyDelivery?FString():TEXT("（限")+DeliveryName(Recipe.Delivery)+TEXT("）")));
+    }
+    // One line of partners: the cards that give what it requires, else the shields or the pieces it feeds on.
+    const auto Bit=[](ELDSkillClause Clause){return uint32(1u<<uint8(Clause));};
+    const uint32 Own=LDSkillCraft::Clauses(ELDDemoTargetMode::Self,Definition->Effects);
+    const auto Has=[Definition](std::initializer_list<ELDDemoEffectOp> Ops)
+    {
+        return Definition->Effects.ContainsByPredicate([&Ops](const FLDDemoEffectDefinition& Effect)
+        {for(const ELDDemoEffectOp Op:Ops){if(Effect.GetOp()==Op){return true;}}return false;});
+    };
+    // Every skill deals damage, so a card that only needs that has no partner to name.
+    uint32 Wanted=uint32(Definition->RequiresMask)&~Bit(ELDSkillClause::Damage)&~Own;
+    FString Head,Tail;
+    if(Wanted!=0){Head=TEXT("需要前置：");Tail=TEXT("（提供")+HudClauseNames(Wanted)+TEXT("）");}
+    else if(Has({ELDDemoEffectOp::ShieldDamage,ELDDemoEffectOp::ShieldSpend,ELDDemoEffectOp::ShieldStore})){Wanted=Bit(ELDSkillClause::Shield);Head=TEXT("护盾拍档：");}
+    else if(Has({ELDDemoEffectOp::Demolish,ELDDemoEffectOp::GroundRelocate,ELDDemoEffectOp::ZoneAttach,ELDDemoEffectOp::CreationBurst}))
+    {Wanted=Bit(ELDSkillClause::Creation);Head=TEXT("摆件拍档：");}
+    if(Wanted!=0)
+    {
+        TArray<FString> Held,Others;
+        for(const FLDDemoCardDefinition& Other:Content.Cards)
+        {
+            if(Other.Id==Definition->Id||Other.Form!=ELDCardForm::Build
+                ||(uint32(LDSkillCraft::Clauses(ELDDemoTargetMode::Self,Other.Effects))&Wanted)==0){continue;}
+            const FString Name=ContentName(&Content,Other.Id);
+            if(Owned(FName(*Other.Id))>0){Held.Add(Name+TEXT("（已有）"));}
+            else{Others.Add(Name);}
+        }
+        Held.Append(Others);
+        if(Held.Num()>3){Held.SetNum(3);}
+        if(!Held.IsEmpty()){Out.Add(Head+FString::Join(Held,TEXT(" / "))+Tail);}
+    }
+    return Out;
 }
 TArray<LDHUD::FCardRun> LDHUD::CardRuns(const FString& Text)
 {
@@ -5291,6 +6451,18 @@ TArray<LDHUD::FCardRun> LDHUD::FormulaRuns(const FString& Text)
     TArray<FCardRun> Runs;
     for(int32 At=0;At<Text.Len();)
     {
+        // P1-E: a 折算 badge (FoldBadge) is one amber run, its value included.
+        if(Text.Mid(At,3)==TEXT("【折算"))
+        {
+            const int32 Close=Text.Find(TEXT("】"),ESearchCase::CaseSensitive,ESearchDir::FromStart,At);
+            if(Close!=INDEX_NONE)
+            {
+                FCardRun& Badge=Runs.AddDefaulted_GetRef();
+                Badge.Text=Text.Mid(At,Close+1-At);Badge.Ink=ECardInk::Fold;Badge.bTerm=true;
+                At=Close+1;
+                continue;
+            }
+        }
         const FStatWord* Hit=nullptr;
         int32 HitLen=0;
         for(const FStatWord& Each:StatWords)
@@ -5364,8 +6536,23 @@ const TCHAR* LDHUD::FormulaInkTag(ECardInk Ink)
     case ECardInk::MoveSpeed: return TEXT("ms");
     case ECardInk::Haste: return TEXT("ha");
     case ECardInk::Crit: return TEXT("cr");
+    case ECardInk::Fold: return TEXT("fold");
     default: return nullptr;
     }
+}
+FString LDHUD::FoldBadge(int64 ShareBp,const FString& FinalText)
+{
+    const FString Share=HudPercent(FMath::Clamp<int64>(ShareBp,0,10000));
+    return FinalText.IsEmpty()?FString::Printf(TEXT("【折算 ×%s】"),*Share):FString::Printf(TEXT("【折算 ×%s → %s】"),*Share,*FinalText);
+}
+FString LDHUD::CopyFoldBadge(int32 Copies,int32 RecipeCopies,int64 DuplicateShareBp)
+{
+    const int32 Whole=FMath::Clamp(RecipeCopies,1,FMath::Max(Copies,1));
+    const int32 Folded=Copies-Whole;
+    if(Folded<=0){return FString();}
+    const int64 ShareBp=FMath::Clamp<int64>(DuplicateShareBp,1,10000);
+    const int64 TotalBp=int64(Whole)*10000+int64(Folded)*ShareBp;
+    return FoldBadge(ShareBp,FString::Printf(TEXT("合计 ×%s"),*HudDecimal(double(TotalBp)/10000.)));
 }
 FString LDHUD::FormulaMarkup(const FString& Text,const TCHAR* PlainTag)
 {
@@ -5422,6 +6609,21 @@ TArray<FString> LDHUD::WrapFormulaLine(const FString& Line,float MaxWidth,TFunct
         if(Index>0&&!InTerm[Index]&&Line[Index]==TCHAR(0xFF08)&&Line[Index-1]!=TEXT(' ')){Breaks.Add(Index);}
     }
     Breaks.Sort();
+    // Phase 4 A3: where no term break brings a piece inside the width (a CJK sentence with few " · " parts), the last resort is
+    // a soft break: after a full-width colon or 、 first, then between two CJK characters, then at a plain space; never
+    // inside an attribute run, never in front of closing punctuation or a unit sign, never after an opening one or an operator.
+    const auto IsWide=[](TCHAR C){return (C>=0x2E80&&C<=0x9FFF)||(C>=0xF900&&C<=0xFAFF)||(C>=0xFF00&&C<=0xFF60);};
+    const auto NoStart=[](TCHAR C){return FCString::Strchr(TEXT("，。、；：！？）》」』】%·)]"),C)!=nullptr;};
+    const auto SoftTier=[&Line,&InTerm,&IsWide,&NoStart](int32 Index)->int32
+    {
+        if(Index<=0||Index>=Line.Len()||InTerm[Index]){return INDEX_NONE;}
+        const TCHAR Before=Line[Index-1],After=Line[Index];
+        if(After==TEXT(' ')||NoStart(After)||FCString::Strchr(TEXT("（《「『【([+-×=→"),Before)){return INDEX_NONE;}
+        if(Before==TCHAR(0xFF1A)||Before==TCHAR(0x3001)){return 0;}
+        // Never strand one character in front of its punctuation ("…目标 / 时：").
+        if(IsWide(Before)&&IsWide(After)&&!(Index+1<Line.Len()&&NoStart(Line[Index+1]))){return 1;}
+        return Before==TEXT(' ')?2:INDEX_NONE;
+    };
     int32 Indent=0;
     while(Indent<Line.Len()&&Line[Indent]==TEXT(' ')){++Indent;}
     const FString Lead=FString::ChrN(Indent+2,TEXT(' '));
@@ -5445,7 +6647,22 @@ TArray<FString> LDHUD::WrapFormulaLine(const FString& Line,float MaxWidth,TFunct
                 if(Break>Start&&Break<Cut&&Measure(Prefix+Line.Mid(Start,Break-Start).TrimEnd())<=MaxWidth){Cut=Break;}
             }
         }
-        if(Cut==INDEX_NONE||Measure(Prefix+Line.Mid(Start))<=MaxWidth)
+        const bool bRestFits=Measure(Prefix+Line.Mid(Start))<=MaxWidth;
+        if(!bRestFits&&(Cut==INDEX_NONE||Measure(Prefix+Line.Mid(Start,Cut-Start).TrimEnd())>MaxWidth))
+        {
+            // The furthest soft break of the best tier whose piece fits, before the term break (or the line's end).
+            const int32 End=Cut==INDEX_NONE?Line.Len():Cut;
+            int32 Soft[3]={INDEX_NONE,INDEX_NONE,INDEX_NONE};
+            for(int32 Index=Start+1;Index<End;++Index)
+            {
+                const int32 Tier=SoftTier(Index);
+                if(Tier==INDEX_NONE||Line.Mid(Start,Index-Start).TrimStart().IsEmpty()){continue;}
+                if(Measure(Prefix+Line.Mid(Start,Index-Start).TrimEnd())>MaxWidth){break;}
+                Soft[Tier]=Index;
+            }
+            for(const int32 Each:Soft){if(Each!=INDEX_NONE){Cut=Each;break;}}
+        }
+        if(Cut==INDEX_NONE||bRestFits)
         {
             Out.Add(Prefix+Line.Mid(Start));
             break;
@@ -5472,26 +6689,75 @@ FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const 
         // Another card on the skill that the new one leaves without its terms (a support card takes the damage away).
         return Check.Broken.IsNone()?Lacks:FString::Printf(TEXT("%s（%s）"),*Lacks,*ContentName(&Content,Check.Broken.ToString()));
     }
-    case LDProgression::EInstallFit::Exclusive:
-        return FString::Printf(TEXT("已装「%s」，同类只能装一张"),*ContentName(&Content,Check.ExclusiveWith.ToString()));
-    case LDProgression::EInstallFit::Uncastable:
-        if(Check.CostP2>Content.Parameters.Momentum.MaxP2)
-        {
-            return FString::Printf(TEXT("装上后%s耗 %s，超过%s条 %s"),LDTerms::Momentum,*HudPoints(Check.CostP2),LDTerms::Momentum,
-                *HudPoints(Content.Parameters.Momentum.MaxP2));
-        }
-        return TEXT("装上后耗血达到生命上限，放不出来");
-    case LDProgression::EInstallFit::Overstacked: return TEXT("叠加过多，装上后技能无法合成");
     case LDProgression::EInstallFit::Full: return FString::Printf(TEXT("构筑满了 %d/%d"),Installed,Capacity);
     default: break;
     }
     return CraftFitText(CraftFitOf(Check));
 }
+namespace
+{
+// A craft change as what it adds: "伤害 45 → 75" reads "伤害 +30", a length or speed as its share ("范围 2 米 → 2.5 米" reads
+// "范围 +25%"). Anything but one figure against one of the same unit stays whole.
+FString HudCraftDelta(const FString& Change)
+{
+    FString From,To;
+    if(!Change.Split(TEXT(" → "),&From,&To)){return Change;}
+    int32 At=0;
+    while(At<From.Len()&&!FChar::IsDigit(From[At])){++At;}
+    const FString Label=From.Left(At).TrimEnd(),Old=From.Mid(At);
+    const auto Figure=[](const FString& Text,FString& Unit)
+    {
+        int32 End=0;
+        while(End<Text.Len()&&(FChar::IsDigit(Text[End])||Text[End]==TEXT('.'))){++End;}
+        Unit=Text.Mid(End);
+        return End>0?FCString::Atod(*Text.Left(End)):-1.;
+    };
+    FString OldUnit,NewUnit;
+    const double A=Figure(Old,OldUnit),B=Figure(To,NewUnit);
+    if(Label.IsEmpty()||A<0.||B<0.||A==B||OldUnit!=NewUnit){return Change;}
+    for(const TCHAR Ch:OldUnit){if(FChar::IsDigit(Ch)){return Change;}}
+    // Something the skill did not have: its whole figure, not a rise ("陷阱 8 秒").
+    if(A==0.){return Label+TEXT(" ")+To;}
+    const TCHAR* Sign=B>A?TEXT("+"):TEXT("-");
+    const bool bShare=A>0.&&(Label==TEXT("范围")||Label==TEXT("射程")||Label==TEXT("飞行速度"));
+    if(bShare){return FString::Printf(TEXT("%s %s%.0f%%"),*Label,Sign,FMath::Abs(B-A)*100./A);}
+    return FString::Printf(TEXT("%s %s%s%s"),*Label,Sign,*HudDecimal(FMath::Abs(B-A)),*OldUnit);
+}
+}
 FString LDHUD::FCraftSlotPreview::Line() const
 {
-    const FString Head=Name.IsEmpty()?Key:Key+TEXT(" ")+Name;
-    const FString What=Fit!=ECraftFit::Fits?Reason:Changes.IsEmpty()?FString(LDTerms::WorkshopPreviewNoChange):FString::Join(Changes,TEXT(" · "));
-    return Head+TEXT("：")+What+(Fit==ECraftFit::Fits&&!After.IsEmpty()?TEXT("（")+After+TEXT("）"):FString());
+    const FString Head=TEXT("[")+(Name.IsEmpty()?Key:Key+TEXT(" ")+Name)+TEXT("] ");
+    if(Fit!=ECraftFit::Fits){return Head+TEXT("× ")+Reason;}
+    TArray<FString> Gains,Costs;
+    int32 Shown=0;
+    for(const FString& Change:Changes)
+    {
+        if(Change.StartsWith(TEXT("劲"))||Change.StartsWith(TEXT("生命 →"))||Change.StartsWith(LDTerms::WorkshopCooldown)||Change.StartsWith(TEXT("前摇")))
+        {
+            Costs.Add(Change.Replace(TEXT("劲耗"),LDTerms::Momentum).Replace(TEXT(" → "),TEXT("→")));
+            continue;
+        }
+        // The fold badge always shows; a whole sentence ("+…") is what the card's own sentence says already.
+        if(Change.StartsWith(TEXT("【折算"))){Gains.Add(Change);continue;}
+        if(Shown>=3||(Change.StartsWith(TEXT("+"))&&Change.Len()>12)){continue;}
+        ++Shown;
+        Gains.Add(HudCraftDelta(Change));
+    }
+    // That it fits says nothing new: with no change to show, the line is the slot alone.
+    FString Out=Head+(bChooseElement?Impact:FString::Join(Gains,TEXT(" · ")));
+    Out.TrimEndInline();
+    if(!Costs.IsEmpty()){Out+=TEXT("（")+FString::Join(Costs,TEXT(" · "))+TEXT("）");}
+    if(!RecipeName.IsEmpty())
+    {
+        Out+=TEXT(" ★")+(RecipeElement!=ELDDemoElement::None?TEXT("选")+ElementName(RecipeElement):FString())+TEXT("配成【")+RecipeName+TEXT("】");
+    }
+    else if(!NextRecipe.IsEmpty()){Out+=TEXT(" ◆再配「")+NextCard+TEXT("」→【")+NextRecipe+TEXT("】");}
+    return Out;
+}
+FString LDHUD::FCraftSlotPreview::Fold() const
+{
+    if(Fit!=ECraftFit::Fits||bChooseElement||Changes.IsEmpty()||!Changes[0].StartsWith(TEXT("【折算"))){return FString();}
+    return Changes[0];
 }
 TArray<FString> LDHUD::FCraftPreview::Lines() const
 {
@@ -5507,7 +6773,12 @@ TArray<FString> LDHUD::FCraftPreview::Lines() const
         if(!Group){Group=&Refused.Emplace_GetRef(Slot.Reason,TArray<FString>());}
         Group->Value.Add(Slot.Key);
     }
-    for(const TPair<FString,TArray<FString>>& Group:Refused){Out.Add(FString::Join(Group.Value,TEXT(" "))+TEXT("：")+Group.Key);}
+    for(const TPair<FString,TArray<FString>>& Group:Refused)
+    {
+        const FCraftSlotPreview* Only=Group.Value.Num()==1
+            ?Slots.FindByPredicate([&Group](const FCraftSlotPreview& Slot){return Slot.Key==Group.Value[0];}):nullptr;
+        Out.Add(Only?Only->Line():TEXT("[")+FString::Join(Group.Value,TEXT(" "))+TEXT("] × ")+Group.Key);
+    }
     return Out;
 }
 LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,
@@ -5532,8 +6803,9 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         if(Row.Active.IsNone()){Row.Fit=ECraftFit::Empty;Row.Reason=CraftFitText(Row.Fit);continue;}
         Row.bDefault=bDefault&&Default.Active==Row.Active;
         const FLDDemoAbilityDefinition* Host=CraftedAbility(Content,Row.Active);
-        const TArray<FName> Held=InstalledBuildCards(Progression,Row.Active,Content);
-        Row.Name=Host?CraftedName(*Content,*Host,Held,InstalledBuildElements(Progression,Row.Active,Content)):ContentName(Content,Row.Active.ToString());
+        const FInstalledBuild HeldBuild=InstalledBuild(Progression,Row.Active,Content);
+        const TArray<FName>& Held=HeldBuild.Cards;
+        Row.Name=Host?CraftedName(*Content,*Host,Held,HeldBuild.Elements):ContentName(Content,Row.Active.ToString());
         if(!Host){Row.Fit=ECraftFit::Fixed;Row.Reason=CraftFitText(Row.Fit);continue;}
         // The server's install rule (ApplyInstallCard), reason and all.
         const ELDDemoElement Picked=Element!=ELDDemoElement::None||Definition->ChooseElements.IsEmpty()?Element:Definition->ChooseElements[0];
@@ -5544,7 +6816,7 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         TArray<FName> With=Held;With.Add(Id);
         // The elements each copy holds, the new one with the element it would take: a recipe that asks for one completes here
         // exactly as on the server.
-        TArray<ELDDemoElement> HeldElements=InstalledBuildElements(Progression,Row.Active,Content);
+        TArray<ELDDemoElement> HeldElements=HeldBuild.Elements;
         HeldElements.SetNum(Held.Num());
         TArray<ELDDemoElement> WithElements=HeldElements;WithElements.Add(Picked);
         const bool bNonAttack=IsNonAttack(Progression,Row.Active);
@@ -5552,9 +6824,63 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         // The card's own stat point raises the stats the after numbers scale with.
         const FCraftDescription After=CraftDescription(*Content,*Host,StatsAfter?*StatsAfter:Stats,With,bNonAttack,WithElements);
         if(!Before.bKnown||!After.bKnown){Row.Fit=ECraftFit::Refused;Row.Reason=CraftFitText(Row.Fit);continue;}
-        Row.Changes=HudCraftChanges(Before.Numbers,After.Numbers);
-        Row.After=FString::Printf(TEXT("装上后 %s %s · 冷却 %s · 前摇 %s"),LDTerms::Momentum,*HudPoints(After.Numbers.MomentumCostP2),
-            *HudSeconds(After.Numbers.CooldownMs),*HudSeconds(After.Numbers.WindupMs));
+        Row.bChooseElement=Element==ELDDemoElement::None&&Definition->ChooseElements.Num()>1;
+        if(Row.bChooseElement)
+        {
+            // The first of its elements that completes a recipe here.
+            TArray<const FLDDemoRecipeDefinition*> Was;
+            LDSkillCraft::MatchRecipes(Content->Recipes,Host->Target.Mode,Held,HeldElements,Was);
+            for(const ELDDemoElement Each:Definition->ChooseElements)
+            {
+                WithElements.Last()=Each;
+                TArray<const FLDDemoRecipeDefinition*> Then,Formed;
+                LDSkillCraft::MatchRecipes(Content->Recipes,Host->Target.Mode,With,WithElements,Then);
+                for(const FLDDemoRecipeDefinition* Recipe:Then){if(!Was.Contains(Recipe)){Formed.Add(Recipe);}}
+                if(!Formed.IsEmpty()){Row.RecipeName=RecipeNames(*Content,Formed);Row.RecipeElement=Each;break;}
+            }
+            continue;
+        }
+        Row.CostP2=After.Numbers.MomentumCostP2;Row.CooldownMs=After.Numbers.CooldownMs;
+        Row.WindupMs=After.Numbers.WindupMs;Row.bHealthCost=After.Numbers.bHealthCost;
+        Row.Changes=HudCraftChanges(Before.Numbers,After.Numbers,Row.Impact);
+        const auto Mode=Host->Target.Mode;
+        const FString From=HudBehavior(Before.Numbers,FString()),To=HudBehavior(After.Numbers,FString());
+        if(!To.IsEmpty()&&To!=From)
+        {Row.Impact=(From.IsEmpty()?DeliveryName(Mode):From)+TEXT(" → ")+To;}
+        TArray<const FLDDemoRecipeDefinition*> OldRecipes,NewRecipes,Formed,Lost;
+        LDSkillCraft::MatchRecipes(Content->Recipes,Mode,Held,HeldElements,OldRecipes);
+        LDSkillCraft::MatchRecipes(Content->Recipes,Mode,With,WithElements,NewRecipes);
+        for(const FLDDemoRecipeDefinition* Recipe:NewRecipes){if(!OldRecipes.Contains(Recipe)){Formed.Add(Recipe);}}
+        for(const FLDDemoRecipeDefinition* Recipe:OldRecipes){if(!NewRecipes.Contains(Recipe)){Lost.Add(Recipe);}}
+        if(!Formed.IsEmpty())
+        {
+            Row.RecipeName=RecipeNames(*Content,Formed);
+            Row.RecipeChange=(Lost.IsEmpty()?FString(TEXT("配成 ")):RecipeNames(*Content,Lost)+TEXT(" → "))+Row.RecipeName;
+            // 成方免代价: the momentum the recipes this card forms stop charging (the composed After cost already drops by it).
+            const int64 SavedP2=RecipeSavedMomentumP2(*Content,*Host,With,WithElements,bNonAttack)
+                -RecipeSavedMomentumP2(*Content,*Host,Held,HeldElements,bNonAttack);
+            if(SavedP2>0){Row.RecipeChange+=FString::Printf(TEXT("（成方免代价：省 %s %s）"),*HudPoints(SavedP2),LDTerms::Momentum);}
+        }
+        else if(const FRecipeHint Next=RecipeOneAway(*Content,Mode,With,WithElements);Next.IsValid())
+        {
+            const FRecipeHint Old=RecipeOneAway(*Content,Mode,Held,HeldElements);
+            if(Next.Recipe!=Old.Recipe||Next.Card!=Old.Card||Next.Element!=Old.Element)
+            {
+                FString Missing=ContentName(Content,Next.Card.ToString());
+                if(Next.Element!=ELDDemoElement::None){Missing+=TEXT("（")+ElementName(Next.Element)+TEXT("）");}
+                Row.NextCard=Missing;Row.NextRecipe=ContentName(Content,Next.Recipe.ToString());
+                Row.RecipeChange=TEXT("再加 ")+Missing+TEXT(" → ")+Row.NextRecipe;
+            }
+        }
+        Row.After=FString::Printf(TEXT("装上后 %s · 冷却 %s · 前摇 %s"),
+            Row.bHealthCost?TEXT("生命支付"):*(FString(LDTerms::Momentum)+TEXT(" ")+HudPoints(Row.CostP2)),
+            *HudSeconds(Row.CooldownMs),*HudSeconds(Row.WindupMs));
+        // P1-E: a further copy of a card already on the skill adds only CARDS.DuplicateCopyShare (the copies the completed recipe
+        // asks for stay whole, as LDSkillCraft::CopyShareBp): its changes open with the 折算 badge.
+        int32 CopyIndex=0;
+        for(const FName Each:Held){CopyIndex+=Each==Id?1:0;}
+        const int64 CopyBp=LDSkillCraft::CopyShareBp(CopyIndex,LDSkillCraft::RecipesCopiesOf(NewRecipes,Id),Content->Parameters.Cards.DuplicateCopyShareBp);
+        if(CopyBp<10000&&!Row.Changes.IsEmpty()){Row.Changes.Insert(FoldBadge(CopyBp),0);}
     }
     return Out;
 }
@@ -5563,9 +6889,7 @@ uint8 LDHUD::SlotElement(const FLDDemoContentDefinitions* Content,const FLDProgr
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(Content,DefinitionId);
     if(!Crafted||!Progression){return 0;}
     // ELDDemoElement and the combat element share their numbers (1 fire .. 5 rot). The main element, as observers see it.
-    TArray<const FLDDemoCardDefinition*> Definitions;
-    for(const FName Card:InstalledBuildCards(*Progression,DefinitionId,Content)){Definitions.Add(CardDefinitionOf(Content,Card));}
-    return uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Definitions)));
+    return uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(InstalledBuild(*Progression,DefinitionId,Content).Definitions)));
 }
 FString LDHUD::DeliveryName(ELDDemoTargetMode Mode)
 {
@@ -5582,6 +6906,7 @@ FString LDHUD::FDeliveryOption::Line(const FLDDemoContentDefinitions* Content) c
 {
     if(bCurrent){return TEXT("当前");}
     FString Out=FString::Printf(TEXT("保留 %d 张"),Keep.Num());
+    if(OverBarMs>0){Out+=FString::Printf(TEXT(" · %s耗过条，冷却 +%s"),LDTerms::Momentum,*HudSeconds(OverBarMs));}
     if(Back.IsEmpty()){return Out;}
     // Copies of one card stack into one name.
     TArray<FString> Names;TArray<FName> Seen;
@@ -5605,14 +6930,14 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
     const FLDDemoAbilityDefinition* Held=CraftedAbility(Content,Current);
     if(!Current.IsNone()&&!Held){return Out;}
     Out.bShown=true;
+    const FLDGrowthBuild Build=LDProgression::BuildFromView(*Content,Progression);
     // An empty slot past the unlocked ones waits for its rest (R1 W, R2 E); a held delivery can always be swapped.
-    if(Current.IsNone()&&Slot>=LDProgression::UnlockedSlots(*Content,LDProgression::BuildFromView(*Content,Progression)))
+    if(Current.IsNone()&&Slot>=LDProgression::UnlockedSlots(*Content,Build))
     {
         Out.bLocked=true;
         Out.UnlockRest=Slot;
         return Out;
     }
-    const TArray<FName> Installed=InstalledBuildCards(Progression,Current,Content);
     const FLDActiveSlotView* HeldSlot=Progression.Actives.FindByPredicate([Slot](const FLDActiveSlotView& Row){return Row.Slot==Slot;});
     const bool bNonAttack=HeldSlot&&HeldSlot->bNonAttack;
     for(const ELDDemoTargetMode Mode:{ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self})
@@ -5623,48 +6948,50 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
         FDeliveryOption& Option=Out.Options.AddDefaulted_GetRef();
         Option.Mode=Mode;Option.Row=Row;Option.Name=DeliveryName(Mode);Option.IconId=ContentIconId(Content,Row.ToString());
         Option.bCurrent=Row==Current;
-        if(Option.bCurrent){Option.Keep=Installed;continue;}
-        int64 CostP2=Ability->Values.MomentumCostP2;
-        for(const FName Card:Installed)
+        if(Option.bCurrent){Option.Keep=InstalledBuildCards(Progression,Current,Content);continue;}
+        // The server's own swap (LDProgression::SwapSlotDelivery): the cards the new row carries move over, the rest and the
+        // ones left missing a term go back, then the last movers until the skill is legal (a cost past the bar never sends a
+        // card back: it folds into cooldown, LDSkillCraft::FoldOverBar).
+        FLDGrowthBuild After;FName Replaced;TArray<uint16> Reclaimed;
+        if(LDProgression::SwapSlotDelivery(*Content,Build,Slot,Row,After,Replaced,Reclaimed)!=ELDGrowthReason::None){continue;}
+        for(const FLDCardInstanceView& Owned:Progression.Cards)
         {
-            const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
-            if(Definition&&LDSkillCraft::Fits(Mode,*Definition)){Option.Keep.Add(Card);CostP2+=LDSkillCraft::MomentumCostP2(*Definition);}
-            else{Option.Back.Add(Card);}
+            const FLDDemoCardDefinition* Definition=Reclaimed.Contains(Owned.Serial)?CardDefinitionOf(Content,Owned.DefinitionId):nullptr;
+            if(Definition&&Definition->Form==ELDCardForm::Build){Option.Back.Add(Owned.DefinitionId);}
         }
-        // A kept card that misses a term there goes back next, the offender first (the server's ProgressionReclaimDependents).
-        for(;;)
+        // The kept cards' cost past the bar, as the compile folds it (LDSkillCraft::FoldOverBar's one formula; the component
+        // copies of the recipes they complete there pay no craft_cost momentum, LDSkillCraft::CardWaivers).
+        TArray<const FLDDemoCardDefinition*> KeptCards;
+        TArray<ELDDemoElement> KeptElements;
+        for(const FLDCardInstance& Card:After.Cards)
         {
-            TArray<const FLDDemoCardDefinition*> Kept;
-            for(const FName Card:Option.Keep){Kept.Add(CardDefinitionOf(Content,Card));}
-            int32 Offending=INDEX_NONE;
-            if(LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack)||!Option.Keep.IsValidIndex(Offending)){break;}
-            if(Kept[Offending]){CostP2-=LDSkillCraft::MomentumCostP2(*Kept[Offending]);}
-            Option.Back.Add(Option.Keep[Offending]);
-            Option.Keep.RemoveAt(Offending);
+            if(Card.Target.Kind!=ELDCardTargetKind::Skill||Card.Target.Active!=Row){continue;}
+            const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card.Id);
+            if(!Definition||Definition->Form!=ELDCardForm::Build){continue;}
+            Option.Keep.Add(Card.Id);
+            KeptCards.Add(Definition);
+            KeptElements.Add(Card.Target.Element);
         }
-        // Then, as the server's cost pass does (ApplySetDelivery), the last movers go back first until the skill is both under
-        // the momentum bar and legal (a card whose term the one sent back provided goes back too).
-        const auto KeptLegal=[&]()
+        TArray<bool> Waived;
+        LDSkillCraft::CardWaivers(Content->Recipes,Mode,KeptCards,KeptElements,Waived);
+        int64 KeptCostP2=0;
+        if(LDSkillCraft::Castable(Ability->Values,KeptCards,Content->Parameters.Momentum.MaxP2,KeptCostP2,
+            bNonAttack?Content->Parameters.NonAttack.CostBp:10000,nullptr,Waived))
         {
-            TArray<const FLDDemoCardDefinition*> Kept;
-            for(const FName Card:Option.Keep){Kept.Add(CardDefinitionOf(Content,Card));}
-            int32 Offending=INDEX_NONE;
-            return LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack);
-        };
-        while(!Option.Keep.IsEmpty()&&(CostP2>Content->Parameters.Momentum.MaxP2||!KeptLegal()))
-        {
-            const FName Last=Option.Keep.Pop();
-            if(const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Last)){CostP2-=LDSkillCraft::MomentumCostP2(*Definition);}
-            Option.Back.Insert(Last,0);
+            Option.OverBarMs=LDSkillCraft::OverBarMs(KeptCostP2,Content->Parameters.Momentum.MaxP2,Content->Parameters.Milestone);
         }
     }
     return Out;
 }
 FString LDHUD::FNonAttackToggle::Line(const FLDDemoContentDefinitions* Content) const
 {
-    if(bNonAttack){return TEXT("恢复直接伤害与原劲耗");}
+    if(bNonAttack){return TEXT("恢复直接伤害与原劲耗、原冷却");}
     FString Out=TEXT("去掉直接伤害");
-    if(Content){Out+=FString::Printf(TEXT(" · 劲耗 ×%s"),*HudPercent(Content->Parameters.NonAttack.CostBp));}
+    if(Content)
+    {
+        Out+=FString::Printf(TEXT(" · 劲耗 ×%s · 冷却 ×%s"),*HudPercent(Content->Parameters.NonAttack.CostBp),
+            *HudPercent(Content->Parameters.NonAttack.CooldownBp));
+    }
     if(!Gain.IsEmpty()){Out+=TEXT(" · ")+Gain;}
     TArray<FString> Names;
     for(const FName Card:Back){Names.Add(ContentName(Content,Card.ToString()));}
@@ -5678,16 +7005,8 @@ LDHUD::FNonAttackToggle LDHUD::NonAttackToggle(const FLDProgressionView& Progres
     if(!Content||!Progression.bValid||!Held){return Out;}
     Out.bShown=true;
     Out.bNonAttack=IsNonAttack(Progression,Active);
-    const FLDDemoNonAttackParameters& P=Content->Parameters.NonAttack;
-    switch(Held->Target.Mode)
-    {
-    case ELDDemoTargetMode::Unit: Out.Gain=FString::Printf(TEXT("射程 +%s"),*HudPercent(P.UnitRangeBp));break;
-    case ELDDemoTargetMode::DirectionProjectile:
-        Out.Gain=FString::Printf(TEXT("射程 +%s · 弹速 +%s"),*HudPercent(P.DirectionRangeBp),*HudPercent(P.DirectionSpeedBp));break;
-    case ELDDemoTargetMode::GroundPoint: Out.Gain=FString::Printf(TEXT("范围 +%s"),*HudPercent(P.GroundAreaBp));break;
-    case ELDDemoTargetMode::Self: Out.Gain=FString::Printf(TEXT("护盾、治疗、增益 +%s"),*HudPercent(P.SelfGainBp));break;
-    default: break;
-    }
+    // 战术专精 replaces the slot's table the same way on every delivery.
+    Out.Gain=FString::Printf(TEXT("护盾、治疗、范围面积、推拉距离、造物血量 +%s"),*HudPercent(Content->Parameters.NonAttack.GainBp));
     if(Out.bNonAttack){return Out;}
     // The server's rule on the own build: the cards that go back when the slot turns 非攻击.
     LDProgression::FBuildContext Preview;
@@ -5706,16 +7025,17 @@ LDHUD::FNonAttackToggle LDHUD::NonAttackToggle(const FLDProgressionView& Progres
 }
 FString LDHUD::FieldRewardEventName(FName Event)
 {
-    if(Event==FName(TEXT("airdrop"))){return LDTerms::Airdrop;}
-    if(Event==FName(TEXT("boss"))){return LDTerms::Boss;}
-    if(Event==FName(TEXT("camp_marker_high"))){return LDTerms::FieldRewardHighCamp;}
-    if(Event==FName(TEXT("camp_marker_elite"))){return LDTerms::FieldRewardEliteCamp;}
-    if(Event==FName(TEXT("bounty"))){return TEXT("终结上热搜");}
-    if(Event==FName(TEXT("mini_flag"))){return LDTerms::MiniFlag;}
-    if(Event==FName(TEXT("arena"))){return LDTerms::Arena;}
-    if(Event==FName(TEXT("locker"))){return LDTerms::Locker;}
-    if(Event==FName(TEXT("peddler"))){return LDTerms::Peddler;}
-    if(Event==FName(TEXT("camp_commission"))){return LDTerms::Commission;}
+    namespace RewardEvents=LDFieldRewardEvent;
+    static const TPair<const TCHAR*,FString> Named[]={
+        {RewardEvents::Airdrop,LDTerms::Airdrop},{RewardEvents::Boss,LDTerms::Boss},{RewardEvents::CampMarkerHigh,LDTerms::FieldRewardHighCamp},
+        {RewardEvents::CampMarkerElite,LDTerms::FieldRewardEliteCamp},{RewardEvents::Bounty,TEXT("终结上热搜")},{RewardEvents::MiniFlag,LDTerms::MiniFlag},
+        {RewardEvents::Arena,LDTerms::Arena},{RewardEvents::ArenaFloor,FString(LDTerms::Arena)+TEXT("保底")},{RewardEvents::PointOrb,TEXT("属性回血球")},
+        {RewardEvents::Escort,LDTerms::EscortBox},{RewardEvents::ColdLocker,LDTerms::ColdLocker},{RewardEvents::Locker,LDTerms::Locker},{RewardEvents::Peddler,LDTerms::Peddler},
+        {RewardEvents::CampCommission,LDTerms::Commission},{RewardEvents::FinalSpray,LDTerms::TurfGoalSpray}};
+    for(const TPair<const TCHAR*,FString>& Each:Named){if(Event==FName(Each.Key)){return Each.Value;}}
+    // Rain drops key their reward by segment (daily_airdrop_1..3); a camp affix clear by "<affix id>_<camp id>".
+    if(RewardEvents::DailyAirdropSegment(Event)>0){return LDTerms::DailyName(ELDDailyModifier::AirdropRain);}
+    if(const ELDCampAffix Affix=RewardEvents::CampAffixOf(Event);Affix!=ELDCampAffix::None){return LDTerms::AffixName(Affix);}
     return FString::Printf(TEXT("未知事件 %s"),*Event.ToString());
 }
 FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoContentDefinitions* Content)
@@ -5734,11 +7054,6 @@ FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoC
     if(Parts.IsEmpty()){return FString();}
     return FieldRewardEventName(Reward.Event)+TEXT("：")+FString::Join(Parts,TEXT("，"));
 }
-bool LDHUD::FieldRewardInFeed(FName Event)
-{
-    return Event==FName(TEXT("airdrop"))||Event==FName(TEXT("boss"))||Event==FName(TEXT("camp_marker_high"))||Event==FName(TEXT("camp_marker_elite"))
-        ||Event==FName(TEXT("mini_flag"))||Event==FName(TEXT("arena"));
-}
 TArray<FLDFieldRewardView> LDHUD::NewFieldRewards(const FLDProgressionView& Progression,int32 Known)
 {
     TArray<FLDFieldRewardView> Out;
@@ -5754,15 +7069,19 @@ TArray<FLDFieldRewardView> LDHUD::FFieldRewardWatch::Observe(const FLDProgressio
     Known=Progression->FieldRewards.Num();
     return Out;
 }
-FString LDHUD::LeaderLine(const FGuid& Trending,const FGuid& Self,const FString& LeaderName,const FLDDemoContentDefinitions* Content)
+FString LDHUD::LeaderLine(const FGuid& Trending,const FGuid& Self,const FString& LeaderName,const FLDDemoContentDefinitions* Content,int32 Pool)
 {
     if(!Trending.IsValid()){return FString();}
+    // Phase 2D: the killer takes the saved pool, clamped to REWARD.BountyPoints..BountyMaxPoints.
+    const int64 Bounty=Content?FMath::Clamp<int64>(Pool,Content->Parameters.BountyPoints,
+        FMath::Max(Content->Parameters.BountyPoints,Content->Parameters.BountyMaxPoints)):0;
     if(Self.IsValid()&&Trending==Self)
     {
         return LDTerms::LeaderSelf(Content&&Content->Parameters.LeaderSurvivalPointMs>0?HudSeconds(Content->Parameters.LeaderSurvivalPointMs):FString(),
-            Content?Content->Parameters.BountyPoints:0);
+            Bounty);
     }
-    return LDTerms::LeaderNamed(LeaderName.IsEmpty()?FString(TEXT("未列名参赛者")):LeaderName,Content?Content->Parameters.BountyPoints:0);
+    return LDTerms::LeaderNamed(LeaderName.IsEmpty()?FString(TEXT("未列名参赛者")):LeaderName,Bounty,
+        Content?Content->Parameters.BountyAssistPoints:0);
 }
 namespace
 {
@@ -5774,47 +7093,58 @@ TArray<FString> FieldRulesPage(const FLDDemoContentDefinitions* Content)
     if(!Content){Lines.Add(TEXT("内容数据同步中"));return Lines;}
     const FLDDemoContentParameters& P=Content->Parameters;
     const TCHAR* XP=LDTerms::Experience;
-    Lines.Add(FString::Printf(TEXT("%s：落地后 %s内，落点 %s 米内离得最近的人拿走（复活保护中不算）；+%lld %s、+%lld 属性点，回 %s 生命、+%s 劲，移速 +%s 持续 %s。"),
-        LDTerms::Airdrop,*HudSeconds(P.AirdropExpireMs),*HudRationalMeters(P.AirdropPickupRadiusCm),P.AirdropRewardXP,XP,P.AirdropRewardPoints,
-        *HudPercent(P.AirdropHealMaxHPBp),*HudPoints(P.AirdropMomentumP2),*HudPercent(P.AirdropMoveSpeedBp),*HudSeconds(P.AirdropMoveSpeedMs)));
-    Lines.Add(FString::Printf(TEXT("挂牌营地：每段野外开段 %s 公开一个%s挂牌，F%lld 起再挂一个%s；清空它那一击的人 +%lld / +%lld 属性点；清空时没算到任何人头上就当场作废，段末没人领也作废。"),
+    Lines.Add(FString::Printf(TEXT("%s：落地后 %s内，站在落点 %s 米内且离得最近的人拿到（处于复活保护时不算）。拿到后按野外段 +%lld / +%lld / +%lld %s、+%lld 属性点，回复 %s 最大生命、回满劲（+%s），移速 +%s 持续 %s。"),
+        LDTerms::Airdrop,*HudSeconds(P.AirdropExpireMs),*HudRationalMeters(P.AirdropPickupRadiusCm),P.AirdropRewardXP,P.AirdropRewardXPF2,P.AirdropRewardXPF3,XP,
+        P.AirdropRewardPoints,*HudPercent(P.AirdropHealMaxHPBp),*HudPoints(P.AirdropMomentumP2),*HudPercent(P.AirdropMoveSpeedBp),*HudSeconds(P.AirdropMoveSpeedMs)));
+    Lines.Add(FString::Printf(TEXT("挂牌营地：每段野外开场 %s后从本段在场营地里标出一个%s，第 %lld 段野外起还会多标一个%s。打掉营地最后一击的人拿 +%lld / +%lld 属性点；若最后一击没算到任何玩家头上，或本段结束无人清空，挂牌直接作废。"),
         *HudSeconds(P.CampMarkRevealMs),LDTerms::CampHigh,P.CampEliteOpenSegment,LDTerms::CampElite,P.CampMarkHighPoints,P.CampMarkElitePoints));
+    // Phase 2D 饥饿猎场: the camp rotation.
+    Lines.Add(FString::Printf(TEXT("饥饿猎场：每段野外只开 %d 座营地（小地图只画在场营地），约 %s 聚在本段热点附近（淡琥珀色底纹），每个象限至少留 %d 座准大野/大野和 %d 座中低野，全图至少 %d 座中野；清空后本段不再刷新。"),
+        P.Economy.ActivePerSegment,*HudPercent(P.Economy.ActiveHotspotShareBp),P.Economy.ActiveQuadrantUpper,P.Economy.ActiveQuadrantLower,P.Economy.ActiveMinHigh));
     if(P.CommissionFirstSegment>=1)
     {
-        // FL-01: the reward is COMMISSION.BaseXP grown like a camp reward for the segment, the two-camp route its MidRewardRatio
-        // (LDFieldCommissions::RewardXP).
-        Lines.Add(FString::Printf(TEXT("%s（F%lld 起每段一次）：亲手清 1 个%s拿满额 %s（%lld 起，随营地成长），或亲手清 2 个%s拿满额的 %s，二选一；别人（含 AI）先清掉委托营地，那条路线作废；本段结束没完成就过期。"),
-            LDTerms::CommissionTitle,P.CommissionFirstSegment,LDTerms::CampElite,XP,P.CommissionBaseXP,LDTerms::CampHigh,*HudPercent(P.CommissionMidRewardBp)));
+        // FL-01 / Phase 2D: the reward is COMMISSION.BaseXP grown like a camp reward for the segment, a High camp its
+        // MidRewardRatio (LDFieldCommissions::RewardXP), each with its points; the first own clear completes it.
+        Lines.Add(FString::Printf(TEXT("%s：第 %lld 段野外起每段发一次，先清先结——亲手清 1 个%s拿满额%s（%lld 起，随营地强化提升）+%d 属性点，或任 1 个%s拿满额的 %s +%d 属性点。委托营地被别人（含 AI）抢先清掉时那一座作废；本段结束未完成也会过期。"),
+            LDTerms::CommissionTitle,P.CommissionFirstSegment,LDTerms::CampElite,XP,P.CommissionBaseXP,P.CommissionElitePoints,LDTerms::CampHigh,
+            *HudPercent(P.CommissionMidRewardBp),P.CommissionMidPoints));
     }
     const auto& O=P.Objective;
-    Lines.Add(FString::Printf(TEXT("%s（F1、F3）：圈里只有一个人才喷得动，进来第二个人就暂停；离圈或被硬控清零，复活保护中不算；先喷满 %s 的人 +%d 属性点。"),
-        LDTerms::MiniFlag,*HudSeconds(O.FlagSprayMs),O.FlagPoints));
-    Lines.Add(FString::Printf(TEXT("%s（F2）：能进不能出，栏杆不挡远程攻击。至少两人入场后，最后生还者提前获胜；超时只比圈内生还者对圈内对手的伤害，平手看谁最后一击更早。胜者得 入场人数×%d 属性点。"),
-        LDTerms::Arena,O.ArenaPoints));
+    Lines.Add(FString::Printf(TEXT("%s：第 1 段野外两面同开（全图走路最远的一对，HUD 指向最近的一面）。圈内只有你一人时才会涨进度，先喷满 %s 的人 +%d 属性点、+%lld %s，旗边再弹出 %d 颗属性回血球谁捡归谁。进来第二个人就暂停，离圈或吃硬控会清空进度，复活保护期间站在圈里不算。"),
+        LDTerms::MiniFlag,*HudSeconds(O.FlagSprayMs),O.FlagPoints,O.FlagRewardXP,XP,O.FlagOrbs));
+    Lines.Add(FString::Printf(TEXT("%s：第 2 段野外开放，能进不能出，栏杆不挡远程攻击。笼内全员获得%s：在笼内放出的技能冷却加快 %s（每槽最短复用间隔不变）。至少 2 人入场后开打，最后活下来的人提前胜出；超时只比圈内活人对圈内对手的总伤害，平手看谁最后一击更早。擂主拿 %d 属性点，入场每满 %d 人再加 1 点（夹在 %d–%d 点之间，每人只计一次，阵亡也算）和 +%lld %s；其余在圈内打出过伤害的人各保底 +%d 属性点。"),
+        LDTerms::Arena,LDTerms::ArenaFervor,*HudPercent(O.ArenaCooldownHasteBp),O.ArenaPoints,O.ArenaEntrantsPerPoint,O.ArenaPointsMin,O.ArenaPointsMax,O.ArenaRewardXP,XP,O.ArenaFloorPoints));
+    Lines.Add(FString::Printf(TEXT("%s：第 3 段野外在中心旗杆刷出，%s内扛进亮绿灯的%s（站进口里读条 %s）就算送达：送达者 +%d 属性点、+%lld %s，口边弹出 %d 颗属性回血球。和终局交章同一套规则：口里有对手只暂停、进度保留；离开卸货口或吃到没被「盾在人在」挡住的眩晕才清零；扛箱人死亡或被掏兜就地掉箱。超时没送到黑箱报废，谁也不给。"),
+        LDTerms::EscortBox,*HudSeconds(O.EscortMs),LDTerms::EscortDock,*HudSeconds(P.TurfDeliverMs),O.EscortPoints,O.EscortRewardXP,XP,O.EscortOrbs));
     const auto& X=P.Explore;
-    Lines.Add(FString::Printf(TEXT("%s：在柜旁 %s 米内站 %s 打开，离开、挨打或被硬控就断；一次只能一个人开，开的人 +%d 属性点。"),
+    Lines.Add(FString::Printf(TEXT("%s：贴近柜子 %s 米内读条 %s 即可打开，成功开启 +%d 属性点。同一时间只能一人操作，中途离开范围、挨打或吃硬控都会打断。"),
         LDTerms::Locker,*HudRationalMeters(X.LockerRadiusCm),*HudSeconds(X.LockerChannelMs),X.LockerPoints));
-    Lines.Add(FString::Printf(TEXT("%s：每局一个，随机出现在某座营地旁，不还手只逃，%s后离开；最后一击 +%d 属性点。"),
+    Lines.Add(FString::Printf(TEXT("%s：擂台开打时在离热闹最远的对角冷区刷出 1 个，开法同快递柜，打开 +%lld %s、+%d 属性点，%s后撤走。"),
+        LDTerms::ColdLocker,X.ColdLockerRewardXP,XP,X.ColdLockerPoints,*HudSeconds(X.LockerStayMs)));
+    Lines.Add(FString::Printf(TEXT("%s：每局只刷 1 个，随机出现在某座营地旁，挨打不还手只会逃跑，%s后撤离；补到最后一击的人 +%d 属性点。"),
         LDTerms::Peddler,*HudSeconds(X.PeddlerStayMs),X.PeddlerPoints));
     {
         const FLDDemoMonsterDefinition* Row=Content->Monsters.FindByPredicate([Content](const FLDDemoMonsterDefinition& Each)
             {return Each.Tier==ELDDemoCampTier::Boss&&Each.Id==Content->Boss.Id;});
         FString Leave=FString::Printf(TEXT("野外 %s 时"),*HudSeconds(Content->Boss.LeaveAtMs));
         for(int32 Segment=0;Segment<FLDTimelineParameters::TimedSegments;++Segment)
-        {if(LDPacing::FieldSegmentEndMs(P,Segment)==Content->Boss.LeaveAtMs){Leave=FString::Printf(TEXT("F%d 结束"),Segment+1);}}
-        Lines.Add(FString::Printf(TEXT("%s：只认最后一击，+%lld %s、五维各 +%lld；%s还没倒就走。"),
-            LDTerms::Boss,Row?Row->RewardXP:0,XP,P.BossStatPoints,*Leave));
+        {if(LDPacing::FieldSegmentEndMs(P,Segment)==Content->Boss.LeaveAtMs){Leave=FString::Printf(TEXT("第 %d 段野外结束"),Segment+1);}}
+        Lines.Add(FString::Printf(TEXT("%s：奖励只认最后一击，补刀者拿 +%lld %s、+%lld 属性点；倒地 %s后向四周爆出 %d 颗属性回血球（每人最多捡 %d 颗）。到%s还没倒就会收工离场。"),
+            LDTerms::Boss,Row?Row->RewardXP:0,XP,P.BossStatPoints,*HudSeconds(P.Economy.BossOrbDelayMs),P.Economy.BossOrbs,P.Economy.BossOrbPickLimit,*Leave));
     }
-    Lines.Add(FString::Printf(TEXT("%s：%lld 级以上、等级唯一最高的人公开大概位置；在榜上每活 %s +1 属性点；淫掉他的人拿悬赏 +%lld %s、+%lld 属性点和一组 %lld 选一的牌。"),
-        LDTerms::Leader,P.LeaderMinLevel,*HudSeconds(P.LeaderSurvivalPointMs),P.BountyXP,XP,P.BountyPoints,P.BountyCardOffer));
+    Lines.Add(FString::Printf(TEXT("%s：达到 %lld 级且等级全场唯一最高的人会公开大概位置，在榜期间每存活 %s 头顶悬赏 +1 点。击杀他的人拿走悬赏：+%lld %s、攒下的悬赏点数（%lld–%lld 点），以及一组 %lld 选 1 的牌；他阵亡前 %s 内的助攻者各 +%lld 属性点并回满劲。"),
+        LDTerms::Leader,P.LeaderMinLevel,*HudSeconds(P.LeaderSurvivalPointMs),P.BountyXP,XP,P.BountyPoints,P.BountyMaxPoints,P.BountyCardOffer,
+        *HudSeconds(P.BountyAssistWindowMs),P.BountyAssistPoints));
+    Lines.Add(FString::Printf(TEXT("属性回血球：小旗、老板等事件弹出的金色十字，碰到即 +%d 属性点并像回复球一样回血，%s后消失。同一段野外里从事件拿到的属性点超过 %lld 点后，超出部分折半（向下取整）。"),
+        P.Economy.PointOrbPoints,*HudSeconds(P.CampClearOrbMs),P.Economy.EventPointSoftCap));
     const auto& A=P.Affix;
-    Lines.Add(FString::Printf(TEXT("营地词条（清空那一击的人拿）：%s +%d 属性点；%s +%d 属性点；%s +%d 属性点（每人每局限 %d 次）；%s %s ×%s；%s、%s只变强。"),
+    Lines.Add(FString::Printf(TEXT("营地词条：词条奖励归清空营地最后一击的人。%s +%d 属性点；%s +%d 属性点；%s +%d 属性点（每人每局最多 %d 次）；%s给 %s ×%s；%s和%s只强化野怪，不额外给奖。"),
         LDTerms::AffixName(ELDCampAffix::Fridge),A.FridgePoints,LDTerms::AffixName(ELDCampAffix::Bonus),A.BonusPoints,
         LDTerms::AffixName(ELDCampAffix::Audit),A.AuditPoints,A.AuditSkillPointsMax,LDTerms::AffixName(ELDCampAffix::Teambuild),XP,
         *HudDecimal(double(A.TeambuildXPScaleBp)/10000.),LDTerms::AffixName(ELDCampAffix::Overtime),LDTerms::AffixName(ELDCampAffix::Layoff)));
     if(P.KillPointsPerSegment>0)
     {
-        Lines.Add(FString::Printf(TEXT("击杀选手：每段野外的前 %lld 次击杀各 +1 属性点，之后只给%s；助攻 +%lld 属性点。"),P.KillPointsPerSegment,XP,P.AssistPoints));
+        Lines.Add(FString::Printf(TEXT("击杀选手：每段野外前 %lld 次击杀各 +1 属性点，超出后只给%s；每次助攻 +%lld 属性点。"),P.KillPointsPerSegment,XP,P.AssistPoints));
     }
     return Lines;
 }
@@ -5831,11 +7161,21 @@ FString LDHUD::AirdropPlateName(const FLDAirdropView& Drop,const FLDDemoContentP
 FString LDHUD::ObjectivePlateName(const FLDObjectiveView& Goal,const FLDDemoContentParameters* Parameters,bool bOwnProtectedInside)
 {
     const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag,bOpen=Goal.Phase==ELDObjectivePhase::Open;
+    if(Goal.Kind==ELDObjectiveKind::Escort)
+    {
+        // F3: the green-lit dock; the box itself is drawn at its own place.
+        const FString Dock=FString(LDTerms::EscortDock)+TEXT(" · ")+LDTerms::SitePoints(LDTerms::EscortBox,Parameters?Parameters->Objective.EscortPoints:0);
+        return bOpen&&Goal.bDeliverHeld?FString(LDTerms::EscortDock)+TEXT(" · ")+LDTerms::FlagContested:Dock;
+    }
     const TCHAR* Name=bFlag?LDTerms::MiniFlag:LDTerms::Arena;
     if(bFlag&&bOpen&&bOwnProtectedInside){return ProtectedName(Name);}
     if(bFlag&&bOpen&&Goal.bContested){return LDTerms::FlagContested;}
     const int32 Points=Parameters?(bFlag?Parameters->Objective.FlagPoints:Parameters->Objective.ArenaPoints):0;
-    const FString Reward=bFlag||Points<=0?LDTerms::SitePoints(Name,Points):FString::Printf(TEXT("%s 入场人数×%d 属性点"),Name,Points);
+    // Phase 2D: the winner's points are held to [ArenaPointsMin, ArenaPointsMax] and any damage inside earns the floor share.
+    const FLDDemoObjectiveParameters* O=Parameters?&Parameters->Objective:nullptr;
+    const FString Reward=bFlag||!O||Points<=0?LDTerms::SitePoints(Name,Points)
+        :O->ArenaPointsMin>0?FString::Printf(TEXT("%s %d–%d 属性点，打过伤害保底 %d"),Name,O->ArenaPointsMin,O->ArenaPointsMax,O->ArenaFloorPoints)
+        :FString::Printf(TEXT("%s %d 属性点，入场每满%d人+1"),Name,Points,O->ArenaEntrantsPerPoint);
     return !bFlag&&bOpen?Reward+TEXT(" · 只进不出"):Reward;
 }
 LDHUD::FSitePlate LDHUD::LockerPlate(const FLDLockerView& Locker,const FLDDemoContentParameters* Parameters,int64 FieldT,
@@ -5845,7 +7185,8 @@ LDHUD::FSitePlate LDHUD::LockerPlate(const FLDLockerView& Locker,const FLDDemoCo
     const int64 ChannelMs=Parameters?Parameters->Explore.LockerChannelMs:0;
     if(Locker.bChanneling&&ChannelMs>0){Plate.Progress=FMath::Clamp(float(double(FieldT-Locker.ChannelSinceT)/double(ChannelMs)),0.f,1.f);}
     if(bOwnOpening&&Locker.bChanneling){Plate.Name=LDTerms::LockerOwnOpening;}
-    else if(bOwnProtectedInside){Plate.Name=ProtectedName(LDTerms::Locker);}
+    else if(bOwnProtectedInside){Plate.Name=ProtectedName(Locker.bCold?LDTerms::ColdLocker:LDTerms::Locker);}
+    else if(Locker.bCold){Plate.Name=LDTerms::SitePoints(LDTerms::ColdLocker,Parameters?Parameters->Explore.ColdLockerPoints:0);}
     else{Plate.Name=LDTerms::SitePoints(LDTerms::Locker,Parameters?Parameters->Explore.LockerPoints:0);}
     return Plate;
 }
@@ -5895,8 +7236,10 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
     switch(Tab)
     {
     case ERulesTab::Flow:
-        Lines={TEXT("野外 ×3 → 每段后休息 R1–R3 → 终局抢地盘。"),TEXT("野外：打野怪升级，抢野外事件拿属性点，随时选牌和装卸。"),
-            TEXT("阵亡：等待后从几个复活点选一处复活，等待中可以构筑。"),TEXT("休息：装牌、换投送、逛商店、洗点；全员准备后提前结束。")};
+        Lines={TEXT("对局共三段野外，每段结束后休息一次，最后进入终局抢地盘。"),
+            TEXT("野外：打野升级、抢野外事件赚属性点；打野期间随时可以选牌和装卸构筑。"),
+            TEXT("阵亡：倒地后等待复活，期间可从多个复活点选一处落地，也能趁空调整构筑。"),
+            TEXT("休息：用来装牌、换技能投送、逛商店和洗点；全场玩家都点准备后提前开打。")};
         if(Content)
         {
             // FL-10: the drifts that otherwise go silent.
@@ -5904,19 +7247,19 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
             // FL-08: the wait grows with the level (spec §10.4).
             if(P.RespawnBaseMs>0)
             {
-                Lines[2]=FString::Printf(TEXT("阵亡：等 %s + 每级 %s 再复活，级越高等越久；等的时候从几个复活点选一处，也可以构筑。"),
+                Lines[2]=FString::Printf(TEXT("阵亡：基础等待 %s，每升 1 级多等 %s（等级越高越久）。等待期间可任选复活点，也能照常调整构筑。"),
                     *HudSeconds(P.RespawnBaseMs),*HudSeconds(P.RespawnPerLevelMs));
             }
             if(P.Momentum.IdleDelayMs>0)
             {
-                Lines.Add(FString::Printf(TEXT("劲：脱战 %s后慢慢回到 %s。"),*HudSeconds(P.Momentum.IdleDelayMs),*HudPoints(P.Momentum.StartP2)));
+                Lines.Add(FString::Printf(TEXT("劲：脱战 %s后，会自动慢慢回到 %s。"),*HudSeconds(P.Momentum.IdleDelayMs),*HudPoints(P.Momentum.StartP2)));
             }
         }
         if(Content&&Content->Parameters.CampGrowthMaxStage>0)
         {
             // FL-03: why a camp hits harder later, with the numbers of one stage.
             const FLDDemoContentParameters& P=Content->Parameters;
-            Lines.Add(FString::Printf(TEXT("营地会变强：每过一段野外，之后刷出的营地强化 %lld 级（每级生命 +%s、攻击 +%s、抗性 +%s，最多 %lld 级）；%s从 F%lld、%s从 F%lld 开放。"),
+            Lines.Add(FString::Printf(TEXT("营地变强：每过一段野外，新刷出的营地会强化 %lld 级（每级生命 +%s、攻击 +%s、抗性 +%s，上限 %lld 级）。%s从第 %lld 段野外开放，%s从第 %lld 段野外开放。"),
                 P.CampGrowthStagesPerSegment,*HudPercent(P.CampGrowthHPPerStageBp),*HudPercent(P.CampGrowthAttackPerStageBp),*HudPoints(P.CampGrowthResistPerStageP2),
                 P.CampGrowthMaxStage,LDTerms::CampUpper,P.CampUpperOpenSegment,LDTerms::CampElite,P.CampEliteOpenSegment));
         }
@@ -5925,28 +7268,27 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
         Lines=FieldRulesPage(Content);
         break;
     case ERulesTab::Build:
-        Lines={TEXT("每个 Q/W/E 选一种投送（投掷 / 方向 / 锁定 / 自身），构筑牌装在技能上，被动牌装在本体。"),
-            TEXT("所有已装牌共用一个容量，每升一级 +1；每张牌给它那一维 +1 属性点。"),
-            TEXT("右键只收进背包。"),
-            TEXT("闲置牌可以卖成属性点或三张换一包构筑牌；商店买牌与卖牌在下一步操作前可撤回。")};
+        Lines={TEXT("每个 Q/W/E 技能都要选一种投送方式（投掷 / 方向 / 锁定 / 自身）；构筑牌装进技能槽，被动牌装在本体上。"),
+            TEXT("所有已装的牌共用总容量，人物每升 1 级容量 +1；每装一张牌，还会给它所属那一维 +1 属性点。"),
+            TEXT("背包里的闲置牌可以卖成属性点，也能 3 张合成一包新构筑牌；商店买牌和卖牌，在做出下一步操作前都可撤回。")};
         break;
     case ERulesTab::Elements:
     {
         if(!Content){Lines.Add(TEXT("内容数据同步中"));break;}
         const FLDDemoContentParameters& P=Content->Parameters;
         const FLDDemoElementParameters& E=P.Elements;
-        Lines.Add(FString::Printf(TEXT("烫：每层每秒 %s + %s 技能强度伤害，每 %s 一跳；每层持续 %s，上限 %lld 层。技能挂上的前 %lld 层，每层每秒至少 %s × 该技能伤害。"),
+        Lines.Add(FString::Printf(TEXT("烫：持续灼烧，每层每秒造成 %s + %s 技能强度伤害（每 %s 跳一次），单层持续 %s，最多叠 %lld 层。由技能挂上的前 %lld 层，每层每秒伤害不低于该技能伤害的 %s。"),
             *HudPoints(P.BurnPerSecP2),*HudPercent(P.BurnAPRatioBp),*HudSeconds(P.BurnTickMs),*HudSeconds(P.BurnMs),P.BurnMaxStacks,
             P.BurnMaxStacks,*HudPercent(E.BurnSkillRatioPerSecBp)));
         Lines.Add(FString::Printf(TEXT("湿：移速降低 %s，持续 %s。"),*HudPercent(P.WetSlowBp),*HudSeconds(P.WetMs)));
-        Lines.Add(FString::Printf(TEXT("麻：每受到 %lld 次直接命中，对自己与 %s 米内的其他敌人造成 %s × R 伤害；持续 %s。"),
-            E.ShockEveryNthHit,*HudRationalMeters(E.ShockSplashRadiusCm),*HudPercent(E.ShockRatioBp),*HudSeconds(E.ShockMs)));
+        Lines.Add(FString::Printf(TEXT("麻：持续 %s。期间每受到 %lld 次直接命中，就会对自己和 %s 米内其他敌人造成 %s × R 伤害。"),
+            *HudSeconds(E.ShockMs),E.ShockEveryNthHit,*HudRationalMeters(E.ShockSplashRadiusCm),*HudPercent(E.ShockRatioBp)));
         Lines.Add(FString::Printf(TEXT("冻：攻速降低 %s、移速降低 %s，持续 %s。"),
             *HudPercent(E.ChillAttackSlowBp),*HudPercent(E.ChillMoveSlowBp),*HudSeconds(E.ChillMs)));
-        Lines.Add(FString::Printf(TEXT("馊：受到的治疗与护盾降低 %s；每秒 %s + %s 技能强度伤害，每 %s 一跳；持续 %s。技能挂上的每秒至少 %s × 该技能伤害。"),
-            *HudPercent(E.RotHealCutBp),*HudPoints(E.RotPerSecP2),*HudPercent(E.RotAPRatioPerSecBp),*HudSeconds(E.RotTickMs),*HudSeconds(E.RotMs),
+        Lines.Add(FString::Printf(TEXT("馊：持续 %s。期间受到的治疗减少 %s、新加的护盾减少 %s，且每秒受到 %s + %s 技能强度伤害（每 %s 跳一次）。由技能挂上的馊，每秒伤害不低于该技能伤害的 %s。"),
+            *HudSeconds(E.RotMs),*HudPercent(E.RotHealCutBp),*HudPercent(FMath::Max(E.RotShieldCutBp,E.RotHealCutBp)),*HudPoints(E.RotPerSecP2),*HudPercent(E.RotAPRatioPerSecBp),*HudSeconds(E.RotTickMs),
             *HudPercent(E.RotSkillRatioPerSecBp)));
-        Lines.Add(FString::Printf(TEXT("R = %s + %s ×（等级 − 1）+ %s 技能强度；技能挂上的元素 R 至少 %s × 该技能伤害（释放时的等级成长与牌加成，乘区与抗性之前）。"),
+        Lines.Add(FString::Printf(TEXT("R = %s + %s ×（等级 − 1）+ %s 技能强度（麻和元素反应的基准伤害）。由技能挂上的元素，其 R 不低于该技能伤害的 %s（按施法时含等级和构筑牌加成的技能伤害算，不含其他增伤与抗性）。"),
             *HudPoints(P.ReactionBaseP2),*HudPoints(P.ReactionPerLevelP2),*HudPercent(P.ReactionAPRatioBp),*HudPercent(E.ElementSkillRatioBp)));
         break;
     }
@@ -5969,25 +7311,39 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
         }
         break;
     case ERulesTab::Final:
-        Lines={TEXT("喷满拿章：圈里人人各喷各的，人多不变慢；硬控、离圈、阵亡退回已越过的台阶。"),
-            TEXT("第一个喷满的拿到徽章和一层护盾，其他人清零，地盘关到这枚徽章没了。"),
-            TEXT("送到栈桥：带着徽章在栈桥尽头的交章点站满读条交章 +1；死了或被掏兜，徽章掉在原地谁捡谁送。"),
-            TEXT("徽章从喷满起走表，到点作废。先交满的人赢；时间到比交章数、谁先交到、喷成次数。")};
-        if(Content&&Content->Parameters.TurfWinScore>0&&Content->Parameters.TurfEmblemLifeMs>0)
-        {
-            Lines.Last()=FString::Printf(TEXT("徽章喷满起 %s 作废。先交满 %lld 枚的人赢；时间到比交章数、谁先交到、喷成次数。"),
-                *HudSeconds(Content->Parameters.TurfEmblemLifeMs),Content->Parameters.TurfWinScore);
-        }
+        Lines={TEXT("喷满拿章：站在地盘圈里各自累计喷漆进度，人多也不会变慢；吃硬控、离圈或阵亡时，进度退回到最近越过的进度档。最先喷满的人拿走徽章并获得一层护盾，其他人进度清零，地盘暂时关闭直到这枚徽章消失。"),
+            TEXT("送到栈桥：带章站进栈桥尽头的圈，读条结束就交成一枚。阵亡或被掏兜会掉章，谁捡到谁就能送。"),
+            TEXT("胜负规则：徽章从喷满开始计时，超时自动作废。率先交满目标枚数的人获胜；时间到还没人交满，依次比交章数、谁先交到、喷满次数。")};
         if(Content&&Content->Parameters.TurfSprayPointCap>0&&Content->Parameters.TurfSprayPoints>0)
         {
-            Lines[1]=FString::Printf(TEXT("第一个喷满的拿到徽章和一层护盾，其他人清零，地盘关到这枚徽章没了；每人前 %lld 次喷满各 +%lld 属性点。"),
+            Lines[0]=FString::Printf(TEXT("喷满拿章：站在地盘圈里各自累计喷漆进度，人多也不会变慢；吃硬控、离圈或阵亡时，进度退回到最近越过的进度档。最先喷满的人拿走徽章并获得一层护盾（每人前 %lld 次喷满各 +%lld 属性点），其他人进度清零，地盘暂时关闭直到这枚徽章消失。"),
                 Content->Parameters.TurfSprayPointCap,Content->Parameters.TurfSprayPoints);
         }
-        Lines.Add(TEXT("终局另开一轮商店；存活和等待复活时都可以换投送、重组构筑、洗点和购物。"));
+        if(Content&&Content->Parameters.TurfWinScore>0&&Content->Parameters.TurfEmblemLifeMs>0)
+        {
+            Lines[2]=FString::Printf(TEXT("胜负规则：徽章从喷满起 %s后自动作废。率先交满 %lld 枚的人获胜；时间到还没人交满，依次比交章数、谁先交到、喷满次数。"),
+                *HudSeconds(Content->Parameters.TurfEmblemLifeMs),Content->Parameters.TurfWinScore);
+        }
+        Lines.Add(TEXT("拦住对手：进交章圈就能暂停对手的读条。你离开后，如果圈里没有别人，对手会接着读。想让他从头读，就把他推出圈，或让他眩晕。只击退、没出圈不算打断。「盾在人在」生效时，眩晕也打不断。"));
+        if(Content&&Content->Parameters.TurfDeliverKillAdvanceMs>0)
+        {
+            Lines.Add(FString::Printf(TEXT("击杀破局：读条中（含被暂停）亲手击倒圈里的对手，或把圈里的对手推出、拉出圈，读条每次推进 %s；读满时圈里没人就当场交章。"),
+                *HudSeconds(Content->Parameters.TurfDeliverKillAdvanceMs)));
+        }
+        Lines.Add(TEXT("终局构筑：进入终局会另开一轮商店；无论活着还是在等复活，都可以随时换技能投送、调整构筑、洗点和买牌。"));
         // FL-10: rewards the final field no longer pays, and what a kill gives instead.
-        Lines.Add(Content?FString::Printf(TEXT("终局只有喷满给属性点；击杀、助攻都不给%s，击杀者回 %s 最大生命和 %s 劲。"),LDTerms::Experience,
-                *HudPercent(Content->Parameters.ShowdownKillHealMaxHPBp),*HudPoints(Content->Parameters.ShowdownKillMomentumP2))
-            :FString::Printf(TEXT("终局只有喷满给属性点；击杀、助攻都不给%s。"),LDTerms::Experience));
+        if(Content&&Content->Parameters.ShowdownKillPoints>0)
+        {
+            Lines.Add(FString::Printf(TEXT("终局奖励：击杀和助攻照常按份额给%s，还能继续升级；已满级的击杀者改为 +%lld 属性点、已满级的助攻者 +%lld 属性点。击杀者并立即回复 %s 最大生命和 %s 劲。"),
+                LDTerms::Experience,Content->Parameters.ShowdownKillPoints,Content->Parameters.AssistPoints,
+                *HudPercent(Content->Parameters.ShowdownKillHealMaxHPBp),*HudPoints(Content->Parameters.ShowdownKillMomentumP2)));
+        }
+        else
+        {
+            Lines.Add(Content?FString::Printf(TEXT("终局奖励：击杀和助攻照常按份额给%s，还能继续升级；击杀者并立即回复 %s 最大生命和 %s 劲。"),LDTerms::Experience,
+                    *HudPercent(Content->Parameters.ShowdownKillHealMaxHPBp),*HudPoints(Content->Parameters.ShowdownKillMomentumP2))
+                :FString::Printf(TEXT("终局奖励：击杀和助攻照常按份额给%s。"),LDTerms::Experience));
+        }
         break;
     default: break;
     }
@@ -6054,26 +7410,7 @@ TArray<uint8> LDHUD::AttributeViewOrder()
 }
 namespace
 {
-// The projected attribute a stat bonus raises (Count for none).
-ELDProjectedAttribute HudBonusAttribute(ELDDemoBonusStat Bonus)
-{
-    switch(Bonus)
-    {
-    case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return ELDProjectedAttribute::AD;
-    case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return ELDProjectedAttribute::AP;
-    case ELDDemoBonusStat::MaxHPFlat: return ELDProjectedAttribute::MaxHP;
-    case ELDDemoBonusStat::ResistFlat: return ELDProjectedAttribute::Resist;
-    case ELDDemoBonusStat::CooldownHasteFlat: return ELDProjectedAttribute::CooldownHaste;
-    case ELDDemoBonusStat::AttackRangeCmFlat: return ELDProjectedAttribute::AttackRange;
-    case ELDDemoBonusStat::AttackSpeedBonusRatio: return ELDProjectedAttribute::AttackSpeed;
-    case ELDDemoBonusStat::MoveSpeedBonusRatio: return ELDProjectedAttribute::MoveSpeed;
-    case ELDDemoBonusStat::CritChanceBonusRatio: return ELDProjectedAttribute::CritChance;
-    case ELDDemoBonusStat::HPRegenFlat: return ELDProjectedAttribute::HPRegen;
-    case ELDDemoBonusStat::MomentumRegenFlat: return ELDProjectedAttribute::MomentumRegen;
-    default: return ELDProjectedAttribute::Count;
-    }
-}
-double HudValue(const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;}
+double HudValue(const FLDDemoRational& Value){return Value.ToDouble();}
 // What granted a temporary bonus, by its display name (天降外卖 for the airdrop's speed); a generic word for anything else.
 FString HudTemporaryName(const FLDDemoContentDefinitions* Content,FName Source)
 {
@@ -6131,7 +7468,7 @@ TArray<LDHUD::FTemporaryView> LDHUD::TemporaryViews(const FLDDemoContentDefiniti
         for(const FLDDemoStatBonus& Stat:Bonus.Stats){Parts.Add(StatLine(Stat));}
         Row.Effect=FString::Join(Parts,TEXT("、"));
         Row.LeftMs=Bonus.ExpiresAtMs-At;
-        Row.Attribute=uint8(HudBonusAttribute(Bonus.Stats[0].Stat));
+        Row.Attribute=uint8(LDAttributeProjection::BonusAttribute(Bonus.Stats[0].Stat));
     }
     // The strongest live slow of each kind (LDTactical::StrongestSlowBp), with the time its row has left.
     const auto Slow=[&](const TArray<FLDCombatPreviewSlow>& Rows,ELDProjectedAttribute Attribute,const TCHAR* What)
@@ -6273,7 +7610,7 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
             for(const FLDDemoStatDefinition* Stat:StatDefs)
             {
                 const int32 Count=StatPointsOf(View,FName(*Stat->Id));
-                const FLDDemoStatBonus* Bonus=Count>0?Stat->PerPoint.FindByPredicate([&Place](const FLDDemoStatBonus& Each){return HudBonusAttribute(Each.Stat)==Place.Attribute;}):nullptr;
+                const FLDDemoStatBonus* Bonus=Count>0?Stat->PerPoint.FindByPredicate([&Place](const FLDDemoStatBonus& Each){return LDAttributeProjection::BonusAttribute(Each.Stat)==Place.Attribute;}):nullptr;
                 if(Bonus){Named.Add(FString::Printf(TEXT("%s %d × %s"),*ContentName(&Definitions,Stat->Id),Count,*HudBonusAmount(*Bonus).Replace(TEXT("+"),TEXT(""))));}
             }
             Row.Steps.Add({EStatSource::Points,Named.IsEmpty()?FString(TEXT("加点")):TEXT("加点 ")+FString::Join(Named,TEXT("、")),Points});
@@ -6287,7 +7624,7 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
                 if(!Card.IsInstalled()){continue;}
                 const FString StatId=CardStatId(&Definitions,Card.DefinitionId);
                 const FLDDemoStatDefinition* const* Stat=StatId.IsEmpty()?nullptr:StatDefs.FindByPredicate([&StatId](const FLDDemoStatDefinition* Each){return Each->Id==StatId;});
-                if(Stat&&(*Stat)->PerPoint.ContainsByPredicate([&Place](const FLDDemoStatBonus& Each){return HudBonusAttribute(Each.Stat)==Place.Attribute;}))
+                if(Stat&&(*Stat)->PerPoint.ContainsByPredicate([&Place](const FLDDemoStatBonus& Each){return LDAttributeProjection::BonusAttribute(Each.Stat)==Place.Attribute;}))
                 {++PerStat.FindOrAdd(ContentName(&Definitions,StatId));}
             }
             TArray<FString> Named;
@@ -6313,7 +7650,7 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
                     if(Bonus.ExpiresAtMs<=At){continue;}
                     for(const FLDDemoStatBonus& Stat:Bonus.Stats)
                     {
-                        if(HudBonusAttribute(Stat.Stat)!=Place.Attribute){continue;}
+                        if(LDAttributeProjection::BonusAttribute(Stat.Stat)!=Place.Attribute){continue;}
                         Row.Steps.Add({EStatSource::Temporary,FString::Printf(TEXT("临时 %s · %s 秒后消失"),*HudTemporaryName(&Definitions,Bonus.SourceDefinition),
                             *HudWholeSeconds(Bonus.ExpiresAtMs-At)),HudBonusAmount(Stat)});
                         bNamed=true;
@@ -6422,7 +7759,7 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
             Row.PermanentText=Row.CurrentText=HudPercent(Shares[0].Bp);
             Row.PermanentSub=Row.CurrentSub=FString::Join(Parts,TEXT(" · "));
             for(const FLDPassiveEffectRef& Ref:Basics)
-            {Row.Steps.Add({EStatSource::Cards,FString::Printf(TEXT("%s（%s%s）"),*CardName(Ref),LDTerms::BasicAttack,bSkills?TEXT("和技能"):TEXT("")),TEXT("+")+HudPercent(Ref.Effect.RatioBp)});}
+            if(Ref.Effect.RatioBp>0){Row.Steps.Add({EStatSource::Cards,FString::Printf(TEXT("%s（%s%s）"),*CardName(Ref),LDTerms::BasicAttack,bSkills?TEXT("和技能"):TEXT("")),TEXT("+")+HudPercent(Ref.Effect.RatioBp)});}
             for(const FLDPassiveEffectRef& Ref:OnSkills)
             {
                 const FString Skill=Ref.Active.IsNone()?FString(TEXT("技能")):ContentName(&Definitions,Ref.Active.ToString());
@@ -6574,7 +7911,7 @@ LDHUD::FActionInput LDHUD::ActionInput(const FLDCombatEntryView& Entry,EActionSl
     Input.NextCooldownMs=Entry.NextCooldownMs;
     Input.MomentumCostP2=Entry.MomentumCostP2;
     Input.ReadyAtMs=Entry.ReadyAtMs;Input.CooldownMs=Entry.CooldownMs;Input.InstallmentMs=Entry.InstallmentMs;Input.Charges=Entry.Charges;Input.BlinkUntilMs=Entry.BlinkUntilMs;
-    Input.SplitLeft=Entry.SplitLeft;Input.SplitUntilMs=Entry.SplitUntilMs;
+    Input.QuickWitUntilMs=Entry.QuickWitUntilMs;
     Input.ServerReject=Entry.Unavailable;
     Input.ServerBlock=CombatRejectText(Entry.Unavailable);
     return Input;
@@ -6640,7 +7977,7 @@ LDHUD::FSelfIconsView LDHUD::SelfIcons(const FLDCombatOwnerView* Combat,bool bCl
             Icon.Kind=Status.ControlBlocks!=0?ESelfIconKind::Control:ESelfIconKind::Temporary;
             Icon.bPositive=StatusIsPositive(Status.StatusId);
             Icon.Glyph=IconGlyph(Name);Icon.Tip=Name;Icon.Source=ESelfIconSource::Status;Icon.StatusId=Status.StatusId;
-            if(const TCHAR* Id=HudStatusContentId(Status.StatusId)){Icon.ContentId=Id;Icon.IconId=ContentIconId(Content,Icon.ContentId);}
+            if(const TCHAR* Id=LDLog::StatusId(Status.StatusId)){Icon.ContentId=Id;Icon.IconId=ContentIconId(Content,Icon.ContentId);}
             Icon.Key=FName(*FString::Printf(TEXT("Status.%d"),int32(Status.StatusId)));
             Icon.ExpiresAtMs=FMath::Max<int64>(0,Status.ExpiresAtMs);Icon.Stacks=Status.Stacks;
             if(Status.Stacks>1){Icon.Tip+=FString::Printf(TEXT(" ×%d"),int32(Status.Stacks));}
@@ -6686,7 +8023,6 @@ LDHUD::FActionDetailView LDHUD::SelfIconDetail(const FSelfIconView& Icon,const F
     case ESelfIconSource::Passive:
         // A permanent stack: its live numbers first, then the card's text and source above; it has no time limit.
         if(!Icon.Line.IsEmpty()){Lines.Insert(Icon.Line,0);}
-        Lines.Add(TEXT("常驻 · 不限时"));
         break;
     case ESelfIconSource::OutOfCombatRegen:
     case ESelfIconSource::DormRegen:
@@ -6865,6 +8201,46 @@ FString LDHUD::CombatReceiptSlotNotice(const FLDCombatActionReceipt& Receipt,TCo
     }
     return CombatRejectText(Receipt.Reject);
 }
+FString LDHUD::RefusalFlashLabel(ELDCombatReject Reject)
+{
+    switch(Reject)
+    {
+    case ELDCombatReject::Cooldown: return TEXT("冷却");
+    case ELDCombatReject::ControlBlocked: return TEXT("被控");
+    case ELDCombatReject::MomentumShort: return TEXT("缺劲");
+    case ELDCombatReject::HealthShort: return TEXT("缺血");
+    case ELDCombatReject::Busy:
+    case ELDCombatReject::PreInputExpired: return TEXT("忙碌");
+    case ELDCombatReject::OutOfRange: return TEXT("太远");
+    case ELDCombatReject::Blocked: return TEXT("受阻");
+    case ELDCombatReject::InvalidDirection: return TEXT("方向");
+    case ELDCombatReject::TargetUnavailable:
+    case ELDCombatReject::TargetUnlockable: return TEXT("无靶");
+    case ELDCombatReject::LockMissOutOfRange:
+    case ELDCombatReject::LockMissBlocked:
+    case ELDCombatReject::LockMissBroken: return TEXT("打空");
+    case ELDCombatReject::SourceUnavailable:
+    case ELDCombatReject::StaleSource: return FString();
+    case ELDCombatReject::Dead: return TEXT("阵亡");
+    default: return FString();
+    }
+}
+bool LDHUD::StepSlotPrime(FSlotPrime& Prime,const FLDCombatActionReceipt& Receipt,double Now)
+{
+    if(Receipt.DirectSequence==0){return false;}
+    if(Receipt.Phase==ELDCombatPhase::Queued&&Receipt.bBuffered)
+    {
+        if(Prime.Sequence==Receipt.DirectSequence&&Prime.At>=0.){return false;}
+        Prime.Sequence=Receipt.DirectSequence;Prime.At=Now;
+        return true;
+    }
+    if(Receipt.Phase!=ELDCombatPhase::Queued&&Receipt.DirectSequence==Prime.Sequence){Prime.At=-1.;}
+    return false;
+}
+bool LDHUD::SlotPrimed(const FSlotPrime& Prime,double Now)
+{
+    return Prime.At>=0.&&Now>=Prime.At&&Now-Prime.At<PrimedSeconds;
+}
 FString LDHUD::CombatReceiptsNotice(const TArray<FLDCombatActionReceipt>& Arrived,uint32 Match,uint32 Life,uint64& ToldProtectionLifeRevision)
 {
     TArray<FString> Notices;
@@ -6993,12 +8369,15 @@ LDHUD::EDailyResultPlace LDHUD::DailyResultPlace(bool bRest,bool bVoteOpen,ELDDa
     if(!bRest||bVoteOpen||Result==ELDDailyModifier::None){return EDailyResultPlace::None;}
     return !bBuildOpen&&ShownForSec>=0.&&ShownForSec<DailyResultCentreSec?EDailyResultPlace::Centre:EDailyResultPlace::Badge;
 }
-FString LDHUD::ArenaLine(const FLDOwnerPacingView& Pacing)
+FString LDHUD::ArenaLine(const FLDPublicMatchView& Public,const FLDOwnerPacingView& Pacing)
 {
-    if(!Pacing.bArenaInside){return FString();}
+    // Phase 4 A1: strictly the F2 cage while it is open; the owner projection may still carry a stale row after its close.
+    const bool bField=Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen;
+    const bool bFinal=Public.Timeline.Stage==ELDMatchStage::FinalField||Public.Showdown.bStarted;
+    if(!bField||bFinal||!LDFieldPacing::FindArena(Public.Objectives,true)||!Pacing.bArenaInside){return FString();}
     if(!Pacing.bArenaRival){return TEXT("擂台：圈内无对手，不计分");}
     const FString Damage=FString::Printf(TEXT("擂台：你 %lld 伤害"),HudWholePoints(Pacing.ArenaDamageP2,false));
-    return Pacing.ArenaRank>0?Damage+FString::Printf(TEXT(" · 第 %d 名"),int32(Pacing.ArenaRank)):Damage+TEXT(" · 打圈内对手才计分");
+    return Pacing.ArenaRank>0?Damage+FString::Printf(TEXT(" · 第 %d 名"),int32(Pacing.ArenaRank)):Damage;
 }
 FString LDHUD::CardTriggerLine(const FLDDemoContentDefinitions* Content,FName Key,FString& OutGlyph)
 {
@@ -7018,6 +8397,10 @@ TArray<FLDCardTriggerCue> LDHUD::FreshCardTriggers(TConstArrayView<FLDCardTrigge
     }
     Told=Newest;
     return Out;
+}
+bool LDHUD::CardTriggerFlashesSlot(const FLDCardTriggerCue& Cue)
+{
+    return !Cue.Host.IsNone()&&Cue.Card!=FName(TEXT("card_encore"));
 }
 FString LDHUD::DailyVoteText(ELDDailyVoteResult Result)
 {
@@ -7088,11 +8471,14 @@ LDHUD::FSpawnChoiceView LDHUD::SpawnChoice(const FLDOwnerState& Own,bool bClock,
     if(Own.LifePhase!=ELDLifePhase::Dead||Pacing.SpawnCandidates.IsEmpty()||Pacing.SpawnLife!=Own.Life){return View;}
     View.Count=Pacing.SpawnCandidates.Num();
     View.Chosen=Pacing.SpawnChosen;
+    View.SealedMask=Pacing.SpawnSealedMask;
     if(bClock&&NowMs>Pacing.SpawnChoiceEndsAtMs)
     {
         View.bLocked=true;
-        View.bDefaulted=!Pacing.SpawnCandidates.IsValidIndex(Pacing.SpawnChosen);
+        View.bDefaulted=!Pacing.SpawnCandidates.IsValidIndex(Pacing.SpawnChosen)||View.IsSealed(Pacing.SpawnChosen);
         View.Locked=View.bDefaulted?0:Pacing.SpawnChosen;
+        // The server's default is the first candidate that is not sealed (FLDSpawnChoice::Resolved).
+        while(View.IsSealed(View.Locked)&&View.Locked+1<View.Count){++View.Locked;}
         // FL-08: a missed choice says the place was given, not picked.
         View.Title=View.bDefaulted?TEXT("没来得及选 · 复活点自动定了"):TEXT("复活点已定");
         return View;
@@ -7111,6 +8497,7 @@ FString LDHUD::SpawnChoiceText(ELDSpawnChoiceResult Result)
     case ELDSpawnChoiceResult::Chosen: return TEXT("复活点已选");
     case ELDSpawnChoiceResult::NoChoice: return TEXT("选择已结束");
     case ELDSpawnChoiceResult::OutOfRange: return TEXT("没有这个复活点");
+    case ELDSpawnChoiceResult::Sealed: return LDTerms::SpawnSealed;
     case ELDSpawnChoiceResult::StaleMatch: case ELDSpawnChoiceResult::StaleLife: return TEXT("这次复活已经过去");
     default: return TEXT("不能选择复活点");
     }
@@ -7133,7 +8520,7 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
         return Result;
     }
     const FString Id=Input.DefinitionId.ToString();
-    const FLDDemoAbilityDefinition* Ability=Content->Abilities.FindByPredicate([&Id](const FLDDemoAbilityDefinition& D){return D.Id==Id;});
+    const FLDDemoAbilityDefinition* Ability=Content->FindAbility(Id);
     const FLDDemoDisplayDefinition* Display=Content->FindDisplay(Id);
     if(!Ability||!Display){return Result;}
     // A crafted skill reads as its composed terms (CraftDescription); its cost and cooldown are the server's entry view, which
@@ -7141,8 +8528,10 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     FCardStats CraftStats=OwnCombat&&!OwnCombat->Attributes.IsEmpty()
         ?CardStatsOf(Build&&Build->Level>0?Build->Level:Context.Card.Level,OwnCombat->Attributes,&Content->Parameters):Context.Card;
     CraftStats.DamageFactorBp=Input.DamageFactorBp;
-    const TArray<FName> CraftCards=Build?InstalledBuildCards(*Build,Input.DefinitionId,Content):TArray<FName>();
-    const TArray<ELDDemoElement> CraftElements=Build?InstalledBuildElements(*Build,Input.DefinitionId,Content):TArray<ELDDemoElement>();
+    if(Build&&Build->bValid){SetStatPoints(CraftStats,*Build,*Content);}
+    const FInstalledBuild CraftInstalled=Build?InstalledBuild(*Build,Input.DefinitionId,Content):FInstalledBuild();
+    const TArray<FName>& CraftCards=CraftInstalled.Cards;
+    const TArray<ELDDemoElement>& CraftElements=CraftInstalled.Elements;
     const bool bCraftQuiet=Build&&IsNonAttack(*Build,Input.DefinitionId);
     // The owner's state at release (LDCombatSourceRules::ReleaseGrowth): all_in pays the whole bar, the low-health amp reads the
     // health now; the marks a tally card counts are the authority's alone, so its doubling is named, not counted in.
@@ -7167,6 +8556,7 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
         {
             Lasting=CardStatsOf(CraftStats.Level,Permanent,&Content->Parameters);
             Lasting.DamageFactorBp=CraftStats.DamageFactorBp;Lasting.CurrentShieldP2=CraftStats.CurrentShieldP2;
+            FMemory::Memcpy(Lasting.StatPoints,CraftStats.StatPoints,sizeof(Lasting.StatPoints));
             bLasting=true;
             const TArray<FTemporaryView> Temporary=TemporaryViews(Content,*OwnCombat,NowMs);
             TemporaryEnds=Temporary.Num()==1?FString::Printf(TEXT("%s %lld 秒后"),*Temporary[0].Name,FMath::Max<int64>(1,(Temporary[0].LeftMs+999)/1000))
@@ -7209,9 +8599,11 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     Result.FinalCooldownMs=CooldownMs;Result.FinalMomentumCostP2=CostP2;
     Result.PrimaryTone=Craft.Numbers.DamageP2<=0?0:2;
     Result.bHasFormula=true;
-    const TArray<FName> HeldCards=Build?InstalledBuildCards(*Build,Input.DefinitionId,Content):TArray<FName>();
+    const TArray<FName>& HeldCards=CraftCards;
     const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(CraftStats);
-    const FCraftTerms Terms=CraftTerms(*Content,*Ability,CraftStats.Level,CraftCards,bCraftQuiet,OwnerFinal.GetPtrOrNull(),&Release,CraftElements);
+    const LDMilestones::FStatPoints CraftPoints=HudPointsOf(CraftStats);
+    const FCraftTerms Terms=CraftTerms(*Content,*Ability,CraftStats.Level,CraftCards,bCraftQuiet,OwnerFinal.GetPtrOrNull(),&Release,CraftElements,
+        &CraftPoints);
     Result.ReleasePackageBp=Terms.PackageBp;
     const auto Add=[&Result](const FString& Line,EFormulaKind Kind){Result.FormulaLines.Add(Line);Result.FormulaKinds.Add(Kind);};
     // The damage's make-up (Alt): base, each attribute share at its value now (its temporary part named), the card damage
@@ -7227,7 +8619,17 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     if(bDamage&&Craft.Numbers.DamageP2>0)
     {
         Add(FString::Printf(TEXT("%s %s（暴击与减伤前）"),LDTerms::Damage,*DamageText(Craft.Numbers.DamageP2)),EFormulaKind::Head);
-        if(BaseP2>0){Add(TEXT("  基础 ")+HudPoints(BaseP2),EFormulaKind::Plain);}
+        // 白板五维线性共鸣: the blank's own share that every invested stat point scales (LDCombatSourceRules::BlankScaleTermP2).
+        int64 ResonanceP2=0;
+        if(!bCraftQuiet&&OwnerFinal.IsSet())
+        {
+            const FLDDemoEffectDefinition* BlankRow=Ability->Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::Damage;});
+            ResonanceP2=BlankRow?LDCombatSourceRules::BlankScaleTermP2(CraftPoints,*OwnerFinal,Content->Parameters.Slots,
+                LDCombatSourceRules::BrainsAPPerPointP2(*Content),BlankRow->APRatioBp):0;
+            ResonanceP2=FMath::Clamp<int64>(ResonanceP2,0,FMath::Max<int64>(BaseP2,0));
+        }
+        if(BaseP2-ResonanceP2>0){Add(TEXT("  基础 ")+HudPoints(BaseP2-ResonanceP2),EFormulaKind::Plain);}
+        if(ResonanceP2>0){Add(TEXT("  + 五维共鸣（按已投点数） ")+HudPoints(ResonanceP2),EFormulaKind::Plain);}
         const auto Share=[&](int64 RatioBp,const FString& Name,int64 NowP2,int64 LastingP2)
         {
             // A share of a stat the owner has none of adds nothing: no line.
@@ -7275,18 +8677,33 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
         {Add(FString::Printf(TEXT("%s：%s"),*TemporaryEnds,*DamageText(Result.PermanentPrimaryDamageP2)),EFormulaKind::Temporary);}
     }
     // Then each installed card's numbers (CardFormula) under its name, its costs marked as costs.
-    if(!Result.FormulaLines.IsEmpty()||!HeldCards.IsEmpty()){Result.FooterHint=TEXT("按住 Alt：算式");}
+    // P1-E: a further copy of one card folds by CARDS.DuplicateCopyShare unless the completed recipe asks for it; the popup's
+    // corner says so with or without the formulas.
+    TArray<ELDDemoElement> HeldElements=CraftElements;
+    HeldElements.SetNum(CraftCards.Num());
+    TArray<const FLDDemoRecipeDefinition*> HeldRecipes;
+    LDSkillCraft::MatchRecipes(Content->Recipes,Ability->Target.Mode,CraftCards,HeldElements,HeldRecipes);
+    const auto CopiesOf=[&HeldCards](FName Card){int32 Count=0;for(const FName Other:HeldCards){Count+=Other==Card?1:0;}return Count;};
+    for(const FName HeldCard:HeldCards)
+    {
+        const int64 LastCopyBp=LDSkillCraft::CopyShareBp(CopiesOf(HeldCard)-1,LDSkillCraft::RecipesCopiesOf(HeldRecipes,HeldCard),
+            Content->Parameters.Cards.DuplicateCopyShareBp);
+        if(LastCopyBp<10000){Result.FoldCorner=FString::Printf(TEXT("折算 ×%s"),*HudPercent(LastCopyBp));break;}
+    }
     if(!bExpandFormula){Result.FormulaLines.Reset();Result.FormulaKinds.Reset();return Result;}
     TArray<FName> Shown;
     for(const FName HeldCard:HeldCards)
     {
         if(Shown.Contains(HeldCard)){continue;}
         Shown.Add(HeldCard);
-        int32 CardCopies=0;
-        for(const FName Other:HeldCards){CardCopies+=Other==HeldCard?1:0;}
-        const FCardFormula CardNumbers=CardFormula(Content,HeldCard,CraftStats,CardCopies,bCraftQuiet?&Ability->Target:nullptr);
+        const int32 CardCopies=CopiesOf(HeldCard);
+        const FCardFormula CardNumbers=CardFormula(Content,HeldCard,CraftStats,CardCopies,bCraftQuiet?&Ability->Target:nullptr,nullptr,0xFF,
+            bExpandFormula);
         const FString CardName=ContentName(Content,HeldCard.ToString());
-        Add(CardCopies>1?FString::Printf(TEXT("「%s」×%d"),*CardName,CardCopies):FString::Printf(TEXT("「%s」"),*CardName),EFormulaKind::Head);
+        const FString CopyFold=CardCopies>1
+            ?CopyFoldBadge(CardCopies,LDSkillCraft::RecipesCopiesOf(HeldRecipes,HeldCard),Content->Parameters.Cards.DuplicateCopyShareBp):FString();
+        Add(CardCopies>1?FString::Printf(TEXT("「%s」×%d%s"),*CardName,CardCopies,*(CopyFold.IsEmpty()?FString():TEXT(" ")+CopyFold))
+            :FString::Printf(TEXT("「%s」"),*CardName),EFormulaKind::Head);
         for(const FString& Row:CardNumbers.Lines){Add(TEXT("  ")+Row,EFormulaKind::Plain);}
         for(const FString& Row:CardNumbers.FlatCosts){Add(TEXT("  代价：")+Row,EFormulaKind::Cost);}
         for(const FString& Row:CardNumbers.Costs){Add(TEXT("  代价：")+Row,EFormulaKind::Cost);}

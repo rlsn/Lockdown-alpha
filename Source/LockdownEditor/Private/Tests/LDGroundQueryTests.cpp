@@ -7,6 +7,8 @@
 #include "World/LDCampDirector.h"
 #include "World/LDCampMember.h"
 #include "World/LDSpawnPlacement.h"
+#include "World/LDFieldEcology.h"
+#include "Core/LDLog.h"
 #include "AssetCompilingManager.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -474,7 +476,46 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
         && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Actions, [](const auto&) { return true; }, Error)
         && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::RespawnsAndWorld, [&](const FLDGameplayWritePermit& Permit)
         {
+            const auto CombatOf = [&](const FLDCampMemberState& Member) -> const FLDBodyCombatState*
+            {
+                ALDCampMemberCharacter* Actor = Camps->Bodies.FindRef(Member.EntityId).Get();
+                return Actor ? Driver->Bodies.Find(Actor) : nullptr;
+            };
+            // P3-F: no camp member acts or trains while a transition's barrier is closed.
+            const auto AllFrozen = [&]()
+            {
+                bool bFrozen = Camps->RestTrainees.IsEmpty();
+                for (int32 Camp = 0; Camp < Camps->State.NumCamps(); ++Camp)
+                {
+                    for (const FLDCampMemberState& Member : Camps->State.FindCamp(Camp)->Members)
+                    {
+                        const FLDBodyCombatState* CombatState = Member.bAlive ? CombatOf(Member) : nullptr;
+                        bFrozen &= !Member.bAlive || (CombatState && CombatState->bSuspended && Member.HostileSources.IsEmpty());
+                    }
+                }
+                return bFrozen;
+            };
+            // The rest entry's camp slices run on the frames after its boundary; every training group joins the rest
+            // group only once all stand.
+            const auto FinishRestEntry = [&](const TCHAR* What)
+            {
+                bool bBarrier = TestTrue(FString(What) + TEXT(": the rest entry's boundary step trains no camp"),
+                    Camps->IsRestEntryPending() && AllFrozen());
+                const int32 Limit = Camps->State.NumCamps() + 2;
+                int32 Frames = 0;
+                while (Camps->IsRestEntryPending() && Frames < Limit)
+                {
+                    ++Camps->DevTransitionFrameOffset;
+                    ++Frames;
+                    if (!Camps->AdvanceRestTraining(Permit, Error)) { return false; }
+                    if (Camps->IsRestEntryPending()) { bBarrier &= AllFrozen(); }
+                }
+                bBarrier &= TestTrue(FString(What) + TEXT(": every camp stood frozen until the barrier"), bBarrier);
+                return TestTrue(FString::Printf(TEXT("%s: the sliced rest entry completes within camps + 1 frames (%d)"), What, Frames),
+                    !Camps->IsRestEntryPending() && Frames <= Camps->State.NumCamps() + 1) && bBarrier;
+            };
             if (!Camps->FreezeForRest(true, Permit, Error)) { return false; }
+            if (!FinishRestEntry(TEXT("First rest"))) { return false; }
             TArray<FLDCombatBodyRef> OldLives;
             for (int32 Camp = 0; Camp < FMath::Min(2, Camps->State.NumCamps()); ++Camp)
             {
@@ -493,6 +534,7 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
                 }
             }
             if (!Camps->FreezeForRest(true, Permit, Error)) { return false; }
+            if (!FinishRestEntry(TEXT("Second rest"))) { return false; }
             Passed &= TestFalse(TEXT("The fixture cleared camp members before the rest reset"), OldLives.IsEmpty());
             for (int32 Camp = 0; Camp < Camps->State.NumCamps(); ++Camp)
             {
@@ -509,6 +551,179 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
             }
             for (const FLDCombatBodyRef& Old : OldLives)
             { Passed &= TestNull(TEXT("The replaced life is no longer authoritative"), Camps->State.FindLiving(Old)); }
+            // P4 A5: one blocked camp does not wake the others early. Its stand retries behind the held barrier, every
+            // group stays frozen, and all training groups join the rest group together once it stands.
+            const auto CampHasBody = [&](int32 Camp)
+            {
+                return Camps->State.FindCamp(Camp)->Members.ContainsByPredicate([](const FLDCampMemberState& M) { return M.bAlive; });
+            };
+            const auto AllTraining = [&]()
+            {
+                bool bTraining = true;
+                for (int32 Camp = 0; Camp < Camps->State.NumCamps(); ++Camp)
+                {
+                    bTraining &= !Camps->State.FindCamp(Camp)->bRespawnPending;
+                    for (const FLDCampMemberState& Member : Camps->State.FindCamp(Camp)->Members)
+                    {
+                        const FLDBodyCombatState* CombatState = Member.bAlive ? CombatOf(Member) : nullptr;
+                        bTraining &= !Member.bAlive || (CombatState && !CombatState->bSuspended
+                            && CombatState->IsolationGroup == ALDGameMode::RestIsolationGroup()
+                            && Camps->RestTrainees.Contains(Member.EntityId));
+                    }
+                }
+                return bTraining;
+            };
+            if (Camps->State.NumCamps() > 1)
+            {
+                Camps->DevBlockedStands = {0};
+                if (!Camps->FreezeForRest(true, Permit, Error)) { return false; }
+                const int32 HeldLimit = Camps->State.NumCamps() + 8;
+                bool bHeld = Camps->IsRestEntryPending() && AllFrozen();
+                for (int32 Frame = 0; Frame < HeldLimit; ++Frame)
+                {
+                    ++Camps->DevTransitionFrameOffset;
+                    if (!Camps->AdvanceRestTraining(Permit, Error)) { return false; }
+                    bHeld &= Camps->IsRestEntryPending() && AllFrozen() && Camps->State.FindCamp(0)->bRespawnPending
+                        && !CampHasBody(0);
+                }
+                Passed &= TestTrue(TEXT("One blocked camp does not wake the others early: the barrier holds, every group frozen"),
+                    bHeld && CampHasBody(1));
+                Camps->DevBlockedStands.Reset();
+                ++Camps->DevTransitionFrameOffset;
+                if (!Camps->AdvanceRestTraining(Permit, Error)) { return false; }
+                Passed &= TestTrue(TEXT("Once the blocked camp's retry stands it, every training group thaws in the same step"),
+                    !Camps->IsRestEntryPending() && CampHasBody(0) && AllTraining());
+
+                // Phase 4R: a camp that stays blocked holds every group frozen for the full bound; then it stands once on
+                // its deterministic fallback ring and every training group joins the rest group in the same step.
+                Camps->DevBlockedStands = {0};
+                if (!Camps->FreezeForRest(true, Permit, Error)) { return false; }
+                const int32 ExpireLimit = Camps->State.NumCamps() + FLDCampTransitionSlices::MaxBarrierHoldFrames + 3;
+                int32 Frames = 0;
+                bool bFrozenUntilExpiry = true;
+                while (Camps->IsRestEntryPending() && Frames < ExpireLimit)
+                {
+                    ++Camps->DevTransitionFrameOffset;
+                    ++Frames;
+                    if (!Camps->AdvanceRestTraining(Permit, Error)) { return false; }
+                    if (Camps->IsRestEntryPending()) { bFrozenUntilExpiry &= AllFrozen(); }
+                }
+                Passed &= TestTrue(FString::Printf(TEXT("A still-blocked camp holds the barrier for the full bound (%d frames)"), Frames),
+                    !Camps->IsRestEntryPending() && bFrozenUntilExpiry
+                    && Frames > FLDCampTransitionSlices::MaxBarrierHoldFrames);
+                Passed &= TestTrue(TEXT("At the bound the blocked camp stands on its fallback ring and every group trains together"),
+                    CampHasBody(0) && AllTraining());
+                bool bOnFallbackRing = true;
+                const FLDCampSpec& Spec0 = Camps->State.Lineup(0);
+                for (const FLDCampMemberState& Member : Camps->State.FindCamp(0)->Members)
+                {
+                    const ALDCampMemberCharacter* Actor = Member.bAlive ? Camps->Bodies.FindRef(Member.EntityId).Get() : nullptr;
+                    if (!Actor) { continue; }
+                    const FVector Feet = Actor->GetActorLocation();
+                    // The fallback ring lies outside the camp's ordinary homes' closest local offset (a member on its own home
+                    // spot would mean the hold was ignored and the ordinary placement ran).
+                    bOnFallbackRing &= !Spec0.Members.ContainsByPredicate([&Feet](const FLDCampMemberSpec& Slot)
+                        { return FVector::DistSquared2D(Slot.HomeCm, Feet) < 1.; });
+                }
+                Passed &= TestTrue(TEXT("The fallback stand is not the ordinary home placement"), bOnFallbackRing);
+                Camps->DevBlockedStands.Reset();
+                // Phase 4R: with the ordinary placement and the 2x and 3x rings all taken the search goes on outwards, and
+                // the camp still stands before every group thaws together.
+                Camps->DevBlockedStands = {0};
+                Camps->DevBlockedFallbackRings = true;
+                Camps->DevLastFallbackScale = 0.;
+                if (!Camps->FreezeForRest(true, Permit, Error)) { return false; }
+                int32 OuterFrames = 0;
+                bool bOuterFrozen = true;
+                while (Camps->IsRestEntryPending() && OuterFrames < ExpireLimit)
+                {
+                    ++Camps->DevTransitionFrameOffset;
+                    ++OuterFrames;
+                    if (!Camps->AdvanceRestTraining(Permit, Error)) { return false; }
+                    if (Camps->IsRestEntryPending()) { bOuterFrozen &= AllFrozen(); }
+                }
+                Passed &= TestTrue(FString::Printf(TEXT("Ordinary and 2x/3x rings taken: the camp stands further out (scale %g) and every group trains together"),
+                    Camps->DevLastFallbackScale), !Camps->IsRestEntryPending() && bOuterFrozen && CampHasBody(0) && AllTraining()
+                    && (Camps->DevLastFallbackScale > 3. || Camps->DevLastFallbackScale == 0.));
+                Camps->DevBlockedFallbackRings = false;
+                Camps->DevBlockedStands.Reset();
+            }
+            // Phase 4R: a rest sandbag whose ground the body would slide off never faults the match: the packaged playtest's
+            // step edge by (1072, -6618, 1917) and a ground lifted off its support are refused, cleaned up and uncommitted.
+            {
+                LDFieldEcology::FGroundSampler Sampler;
+                FLDLegalGround Edge;
+                FString Why;
+                const bool bEdge = Sampler.Initialize(*Registry, *Camps->Content, Why)
+                    && Sampler.Resolve(FVector2D(1059.860, -6621.523), Edge, 0.);
+                Passed &= TestTrue(TEXT("The playtest's step edge resolves to legal ground: ") + Why, bEdge);
+                const FLDDemoMonsterDefinition* Low = Camps->Content->Get().Monsters.FindByPredicate(
+                    [](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::Low; });
+                if (bEdge && Low)
+                {
+                    // The fault's own shape, deterministically: the body cannot stand on its registered support.
+                    FLDLegalGround Unsupported = Edge;
+                    Unsupported.Floor = nullptr;
+                    for (const FLDLegalGround* Ground : {&Edge, &Unsupported})
+                    {
+                        ALDCampMemberCharacter* Probe = nullptr;
+                        bool bUnstable = false;
+                        FString ProbeError;
+                        const bool bStands = Camps->CreateBody(*Ground, *Low, TEXT("rest_dummy probe"), Probe, ProbeError, &bUnstable);
+                        if (IsValid(Probe)) { Probe->Destroy(); }
+                        if (Ground == &Edge && bStands) { AddInfo(TEXT("The sandbag settles on the step edge in the editor world: ") + LDLog::Cm(Ground->FootCm)); continue; }
+                        Passed &= TestFalse(TEXT("A ground without its registered support cannot hold the sandbag"), bStands);
+                        Passed &= TestTrue(TEXT("A failed sandbag stand is a placement refusal, not an allocation fault: ") + ProbeError, bUnstable);
+                        const int32 BodiesBefore = Camps->Bodies.Num();
+                        FLDCombatBodyRef Sandbag;
+                        bool bRefused = false;
+                        Passed &= TestTrue(TEXT("A rest sandbag that would slide off its ground never faults the match: ") + Error,
+                            Camps->SpawnRestDummy(FGuid::NewGuid(), *Ground, Permit, Sandbag, bRefused, Error));
+                        Passed &= TestTrue(TEXT("It is refused, cleaned up and never committed"), bRefused && !Sandbag.IsValid()
+                            && Camps->Bodies.Num() == BodiesBefore && Error.IsEmpty());
+                    }
+                }
+            }
+            // P3-F: the rest exit freezes every training member at its first step, retires all camps and stands the next
+            // segment's groups over the following frames, and reports ready only on a frame after its last slice.
+            TArray<FLDCombatBodyRef> Trainees;
+            for (int32 Camp = 0; Camp < Camps->State.NumCamps(); ++Camp)
+            {
+                for (const FLDCampMemberState& Member : Camps->State.FindCamp(Camp)->Members)
+                {
+                    if (Member.bAlive) { Trainees.Add(Member.Body); }
+                }
+            }
+            bool bExitReady = false;
+            if (!Camps->ResetForFieldSegment(1, Permit, bExitReady, Error)) { return false; }
+            bool bExitBarrier = !bExitReady && AllFrozen();
+            int32 ExitFrames = 0;
+            while (!bExitReady && ExitFrames < 2 * Camps->State.NumCamps() + 2)
+            {
+                ++Camps->DevTransitionFrameOffset;
+                ++ExitFrames;
+                if (!Camps->ResetForFieldSegment(1, Permit, bExitReady, Error)) { return false; }
+                // A held exit trains nobody: the rest's training step leaves every camp to the exit.
+                if (!Camps->AdvanceRestTraining(Permit, Error)) { return false; }
+                bExitBarrier &= AllFrozen();
+            }
+            Passed &= TestTrue(TEXT("The held rest exit keeps every camp frozen, without trainees or hostile sources"), bExitBarrier);
+            Passed &= TestTrue(FString::Printf(TEXT("The sliced rest exit is ready within 2 x camps + 1 frames (%d)"), ExitFrames),
+                bExitReady && ExitFrames <= 2 * Camps->State.NumCamps() + 1);
+            for (const FLDCombatBodyRef& Old : Trainees)
+            { Passed &= TestNull(TEXT("A training life never reaches the field"), Camps->State.FindLiving(Old)); }
+            bool bStood = !Trainees.IsEmpty();
+            for (int32 Camp = 0; Camp < Camps->State.NumCamps(); ++Camp)
+            {
+                bStood &= !Camps->State.FindCamp(Camp)->bRespawnPending;
+                for (const FLDCampMemberState& Member : Camps->State.FindCamp(Camp)->Members)
+                {
+                    const FLDBodyCombatState* CombatState = Member.bAlive ? CombatOf(Member) : nullptr;
+                    bStood &= !Member.bAlive || (CombatState && CombatState->Resources.HpP2 == CombatState->Resources.MaxHpP2
+                        && CombatState->bSuspended && CombatState->IsolationGroup != ALDGameMode::RestIsolationGroup());
+                }
+            }
+            Passed &= TestTrue(TEXT("The next segment's groups stand full-health and frozen, outside the rest group, until the thaw"), bStood);
             return true;
         }, Error)
         && Mode->FinishAuthorityStep(*Driver, Error);
