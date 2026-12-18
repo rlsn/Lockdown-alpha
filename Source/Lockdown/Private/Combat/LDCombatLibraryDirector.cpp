@@ -830,6 +830,7 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
         const bool bSame=&ToBody==&Body;
         Hand.KnockbackFlownCm=bSame ? Impact.PriorFlownCm+(Impact.PushCm-LeftCm) : 0.;
         Hand.bKnockbackReturn=bSame && Push.bKnockbackReturn;
+        Hand.bReboundLeg=bSame && Push.bBodyRebound;
         if (!bSame) { Hand.KnockbackReturnCm=FVector::ZeroVector; }
         Hand.KnockbackMs=FMath::Max<int64>(1,int64(double(Push.KnockbackMs)*Distance/FMath::Max(Push.KnockbackCm,1.)));
         Hand.KnockbackCm=Distance;
@@ -851,9 +852,29 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
         if (!Other || !OtherActor || Other==&Body || Other->bPendingDeath || IsIsolated(Push.SourceEntity,*Other)
             || Other->Victim.EntityId==Push.SourceEntity
             || (Lives && Other->Victim.Kind==ELDVictimKind::Contender && Lives->IsContenderProtected(Other->Victim.EntityId))) { return true; }
+        // push_crash: both are stunned; the body run into takes the impact damage too.
+        const auto CrashBoth=[&]()
+        {
+            if (Push.KnockbackBodyStunMs<=0) { return; }
+            for (const FLDCombatBodyRef& Ref : {FLDCombatBodyRef{Body.Victim,Body.Identity},FLDCombatBodyRef{Other->Victim,Other->Identity}})
+            {
+                FLDCombatHit Stun=Bare(FGuid::NewGuid(),Ref,Push.SourceBody,Push.CreditOwner,Push.KnockbackSource);
+                Stun.StunDurationMs=Push.KnockbackBodyStunMs;
+                PendingHits.Add(MoveTemp(Stun));
+            }
+            if (Impact.ImpactP2>0)
+            {
+                FLDCombatHit Crash=Bare(FGuid::NewGuid(),{Other->Victim,Other->Identity},Push.SourceBody,Push.CreditOwner,Push.KnockbackSource);
+                Crash.BaseP2=Impact.ImpactP2;
+                Crash.bAddedDamage=true;
+                PendingHits.Add(MoveTemp(Crash));
+            }
+        };
         // projectile_pierce: the knocked body passes through the body it ran into, which takes the release's payload, and flies on.
         if (Push.KnockbackPierce>0 && LeftCm>10.)
         {
+            // 连环叉 (a release that ties several bodies): its flung body crashes into the one it passes through too.
+            if (Push.TetherCount>1) { CrashBoth(); }
             if (Push.CastLedger) { QueueDerived(Push.CastLedger,ELDDemoEffectOp::ProjectilePierce,{Other->Victim,Other->Identity},
                 Push.KnockbackPierceBp>0 ? Push.KnockbackPierceBp : 10000,FootOf(*OtherActor)); }
             const double Gap=Actor.GetCapsuleComponent()->GetScaledCapsuleRadius()+OtherActor->GetCapsuleComponent()->GetScaledCapsuleRadius()+5.;
@@ -869,23 +890,7 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
                 *LDLog::Id(Other->Victim.EntityId),Push.KnockbackPierce-1);
             return HandOn(Actor,Body,Way,FMath::Max(LeftCm-Gap,0.),Push.KnockbackRebounds,Push.KnockbackPierce-1);
         }
-        // push_crash: both are stunned; the body run into takes the impact damage too.
-        if (Push.KnockbackBodyStunMs>0)
-        {
-            for (const FLDCombatBodyRef& Ref : {FLDCombatBodyRef{Body.Victim,Body.Identity},FLDCombatBodyRef{Other->Victim,Other->Identity}})
-            {
-                FLDCombatHit Stun=Bare(FGuid::NewGuid(),Ref,Push.SourceBody,Push.CreditOwner,Push.KnockbackSource);
-                Stun.StunDurationMs=Push.KnockbackBodyStunMs;
-                PendingHits.Add(MoveTemp(Stun));
-            }
-            if (Impact.ImpactP2>0)
-            {
-                FLDCombatHit Crash=Bare(FGuid::NewGuid(),{Other->Victim,Other->Identity},Push.SourceBody,Push.CreditOwner,Push.KnockbackSource);
-                Crash.BaseP2=Impact.ImpactP2;
-                Crash.bAddedDamage=true;
-                PendingHits.Add(MoveTemp(Crash));
-            }
-        }
+        CrashBoth();
         // push_transfer: what is left of the push goes on through the body run into (each body takes one release's push once).
         if (Push.KnockbackTransferBp>0 && Other->TransferredEffectId!=Push.EffectId && LeftCm*Push.KnockbackTransferBp/10000.>10.)
         {

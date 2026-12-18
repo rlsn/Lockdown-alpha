@@ -186,8 +186,10 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
             CueBody(Body,LDObservation::EventResisted,NowMs,Hit.SourceEntity);
             return true;
         }
-        const int64 KeepBp=LDCombatControl::DiminishDisplacement(Displacement,NowMs,NowMs+FMath::Max<int64>(Hit.KnockbackMs,0),
-            Hit.CastLedger);
+        // body_rebound: a push without a release (a punch, the D dash) has no ledger to know its own rebounds by; its legs keep
+        // the share its first push already took and open no new link. A steady body still refuses them.
+        const int64 KeepBp=Hit.bReboundLeg && !Hit.CastLedger.IsValid() ? (NowMs<Displacement.SteadyUntilMs ? 0 : 10000)
+            : LDCombatControl::DiminishDisplacement(Displacement,NowMs,NowMs+FMath::Max<int64>(Hit.KnockbackMs,0),Hit.CastLedger);
         if (KeepBp<=0)
         {
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_STEADY t=%lld body=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),

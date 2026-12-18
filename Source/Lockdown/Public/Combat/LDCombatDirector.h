@@ -940,6 +940,8 @@ struct FLDCombatHit
     bool bPinball=false;
     // body_rebound: the push already took its holder's rebound (its later legs keep what is left of it).
     bool bBodyRebound=false;
+    // A rebound leg of such a push on the same body: no new link of its displacement chain (DiminishDisplacement).
+    bool bReboundLeg=false;
     // projectile_pierce on a pushing skill: the knocked body passes through KnockbackPierce more bodies it runs into, each
     // settled by the release's payload at KnockbackPierceBp.
     int32 KnockbackPierce=0;
@@ -1300,6 +1302,8 @@ struct FLDCombatProjectile
     // (no on-hit, no combo step, no lifesteal).
     bool bEmpowerPunch=false;
     // projectile_return: at the end of its reach the flight turns back toward its caster once and strikes again in full.
+    // It struck a body on either leg (catch_refund).
+    bool bStruckAny=false;
     bool bReturn=false, bReturned=false;
     // Set only on a contender's directional skill at release; preserved on turns and reflections.
     bool bSkillProjectile=false;
@@ -2516,7 +2520,7 @@ private:
         const TCHAR* Reason);
     // leash_haste: Source's direct hit on a body it has tied cuts its other skills.
     bool OnLeashedHit(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
-    // catch_refund: a returned Flight ended At; its thrower standing there catches it (once per release).
+    // catch_refund: a returned Flight that struck someone ended At; its thrower standing there catches it (once per release).
     bool CatchReturnedFlight(const FLDCombatProjectile& Flight, const FVector& At, int64 NowMs, FString& Error);
     // tab_heal: a settling tab heals its holder for a share of its recorded damage.
     bool HealSettledTab(const FLDCombatHit& Settle, FString& Error);

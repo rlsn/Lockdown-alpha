@@ -5973,7 +5973,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *HudSeconds(Effect.AmountMs),*HudSeconds(Effect.IntervalMs)));
             break;
         case ELDDemoEffectOp::CatchRefund:
-            Out.Lines.Add(FString::Printf(TEXT("飞回来时落在你 %s内算接住：返还这个技能剩余%s的 %s · 每次释放一次"),*Meters(Effect.RadiusCm,1),
+            Out.Lines.Add(FString::Printf(TEXT("打中过人，飞回来时落在你 %s内算接住：返还这个技能剩余%s的 %s · 每次释放一次"),*Meters(Effect.RadiusCm,1),
                 LDTerms::WorkshopCooldown,*HudPercent(Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::TabHeal:

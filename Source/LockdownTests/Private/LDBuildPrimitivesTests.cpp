@@ -346,6 +346,9 @@ struct FLDBuildPrimitivesAccess
     // Recipe-only effects (LDCombatRecipes.cpp).
     static bool Catch(ALDCombatDirector& Driver, const FLDCombatProjectile& Flight, const FVector& At, int64 NowMs, FString& Error)
     { return Driver.CatchReturnedFlight(Flight, At, NowMs, Error); }
+    static bool PushBlock(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact,
+        bool bBody, const ALDCharacter* Blocker, int64 NowMs, FString& Error)
+    { return Driver.AnswerPushBlock(Body, Actor, Impact, bBody, Blocker, NowMs, Error, nullptr); }
     static bool RefundJuggle(ALDCombatDirector& Driver, FLDBodyCombatState& Source, FName From, int64 NowMs, FString& Error)
     { return Driver.RefundJuggle(Source, From, NowMs, Error); }
     static bool HealTab(ALDCombatDirector& Driver, const FLDCombatHit& Settle, FString& Error) { return Driver.HealSettledTab(Settle, Error); }
@@ -13030,7 +13033,8 @@ bool FLDRecipeEffectsTest::RunTest(const FString&)
         bGood &= TestEqual(TEXT("leash_haste: again after it"), Other(), int64(8200));
     }
 
-    // 乒乓 catch_refund and 追身 juggle_refund: half of the host's remaining cooldown, the catch once per release and only in reach.
+    // 乒乓 catch_refund and 追身 juggle_refund: a quarter and a half of the host's remaining cooldown; the catch needs a struck
+    // body, reach, and works once per release.
     {
         FFixture F;
         if (!F.Init(*this, true)) { return false; }
@@ -13046,12 +13050,15 @@ bool FLDRecipeEffectsTest::RunTest(const FString&)
         Back.bReturned = true;
         Back.Payload.CastLedger = LedgerOf(Holder, Flight);
         const FVector Foot = F.Foot(Holder);
+        if (!TestTrue(TEXT("catch_refund: an empty flight resolves: ") + Error, FAccess::Catch(*F.Driver, Back, Foot, 1000, Error))) { return false; }
+        bGood &= TestEqual(TEXT("catch_refund: a flight that struck nobody returns nothing"), Track.ReadyAtMs, int64(9000));
+        Back.bStruckAny = true;
         if (!TestTrue(TEXT("catch_refund: a far landing resolves: ") + Error, FAccess::Catch(*F.Driver, Back, Foot + FVector(400, 0, 0), 1000, Error))) { return false; }
         bGood &= TestEqual(TEXT("catch_refund: out of reach nothing is caught"), Track.ReadyAtMs, int64(9000));
         if (!TestTrue(TEXT("catch_refund: the catch resolves: ") + Error, FAccess::Catch(*F.Driver, Back, Foot + FVector(100, 0, 0), 1000, Error))) { return false; }
-        bGood &= TestEqual(TEXT("catch_refund: the catch returns half"), Track.ReadyAtMs, int64(5000));
+        bGood &= TestEqual(TEXT("catch_refund: the catch returns a quarter"), Track.ReadyAtMs, int64(7000));
         if (!TestTrue(TEXT("catch_refund: the second catch resolves: ") + Error, FAccess::Catch(*F.Driver, Back, Foot, 1000, Error))) { return false; }
-        bGood &= TestEqual(TEXT("catch_refund: once per release"), Track.ReadyAtMs, int64(5000));
+        bGood &= TestEqual(TEXT("catch_refund: once per release"), Track.ReadyAtMs, int64(7000));
         FLDCombatTrack& Lifted = TrackOf(F, Chaser, CardHost, 5000);
         if (!TestTrue(TEXT("juggle_refund resolves: ") + Error, FAccess::RefundJuggle(*F.Driver, F.Body(Chaser), Host, 1000, Error))) { return false; }
         bGood &= TestEqual(TEXT("juggle_refund: the follow-up returns half"), Lifted.ReadyAtMs, int64(3000));
@@ -13147,6 +13154,32 @@ bool FLDRecipeEffectsTest::RunTest(const FString&)
         }
     }
 
+    // 连环叉: its flung body crashes into the one it passes through; another piercing push (撞城锤) still only passes.
+    for (const int32 Count : {2, 1})
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Holder = F.AddBody(), Flung = F.AddBody(), Stood = F.AddBody();
+        F.Place(Holder, 0, -300); F.Place(Flung, 0, 0); F.Place(Stood, 100, 0);
+        F.Now(1000);
+        if (!TestTrue(TEXT("Movement configures: ") + Error, F.Actor(Flung).ConfigureDemoMovement(*F.Catalog, Error))) { return false; }
+        FAccess::BindMotion(*F.Mode, Flung, F.Actor(Flung));
+        FLDCombatHit Push = FFixture::Hit(Holder, Flung, 0);
+        Push.KnockbackSource = SourceOf(ELDCombatSourceKind::Learned, CardHost);
+        Push.KnockbackCm = 300; Push.KnockbackMs = 300;
+        Push.KnockbackPierce = 1; Push.KnockbackPierceBp = 5000;
+        Push.KnockbackBodyStunMs = 1000;
+        Push.TetherCount = Count;
+        FLDCombatKnockbackImpact Impact;
+        Impact.Push = MakeShared<const FLDCombatHit>(Push);
+        Impact.StartMs = 1000; Impact.EndMs = 1300; Impact.PushCm = 300;
+        Impact.Direction = FVector::ForwardVector;
+        if (!TestTrue(TEXT("The pass resolves: ") + Error, FAccess::PushBlock(*F.Driver, F.Body(Flung), F.Actor(Flung), Impact, true,
+            &F.Actor(Stood), 1000, Error))) { return false; }
+        const int32 Stuns = int32(Algo::CountIf(FAccess::PendingHits(*F.Driver), [](const FLDCombatHit& Hit) { return Hit.StunDurationMs == 1000; }));
+        bGood &= TestEqual(Count > 1 ? TEXT("连环叉 stuns both on the pass") : TEXT("Another piercing push stuns nobody on the pass"), Stuns, Count > 1 ? 2 : 0);
+    }
+
     // 滚远点 body_rebound: the holder's push takes 80% x 2 once; 冰上漂 ice_dash: 30% off on the holder's own ice only.
     {
         FFixture F;
@@ -13162,6 +13195,23 @@ bool FLDRecipeEffectsTest::RunTest(const FString&)
         Push.KnockbackRebounds = 0;
         if (!TestTrue(TEXT("body_rebound resolves: ") + Error, FAccess::BodyRebound(*F.Driver, F.Body(Holder), F.Body(Target), Push, Error))) { return false; }
         bGood &= TestEqual(TEXT("body_rebound: a later leg takes no more"), Push.KnockbackRebounds, 0);
+        // A punch's rebound legs open no new link of the displacement chain: the third shove in the window is the first to steady.
+        if (!TestTrue(TEXT("Movement configures: ") + Error, F.Actor(Target).ConfigureDemoMovement(*F.Catalog, Error))) { return false; }
+        FLDCombatHit Shove = FFixture::Hit(Holder, Target, 0);
+        Shove.KnockbackSource.Kind = ELDCombatSourceKind::Basic;
+        Shove.KnockbackCm = 100;
+        Shove.KnockbackMs = 100;
+        const auto Pushed = [&](bool bLeg)
+        {
+            Shove.HitId = FGuid::NewGuid();
+            Shove.bReboundLeg = bLeg;
+            return FAccess::Knockback(*F.Driver, F.Actor(Target), F.Body(Target), Shove, 1000, Error);
+        };
+        if (!TestTrue(TEXT("body_rebound: the push and its legs resolve: ") + Error, Pushed(false) && Pushed(true) && Pushed(true))) { return false; }
+        bGood &= TestTrue(TEXT("body_rebound: a push and two rebounds are one link"), F.Body(Target).Displacement.Count == 1
+            && F.Body(Target).Displacement.SteadyUntilMs <= 1000);
+        if (!TestTrue(TEXT("body_rebound: two more pushes resolve: ") + Error, Pushed(false) && Pushed(false))) { return false; }
+        bGood &= TestTrue(TEXT("body_rebound: the third real push steadies"), F.Body(Target).Displacement.SteadyUntilMs > 1000);
         const auto Cut = [&](int64& Out) { return FAccess::IceDashCut(*F.Driver, F.Body(Holder), Out, Error); };
         int64 Bp = -1;
         bGood &= TestTrue(TEXT("ice_dash: nothing off plain ground: ") + Error, Cut(Bp) && Bp == 0);
