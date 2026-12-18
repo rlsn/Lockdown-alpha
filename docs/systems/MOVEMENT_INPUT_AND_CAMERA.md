@@ -8,8 +8,9 @@
 本地输入按单向优先级消费，不跨层穿透：模态与主面板 → HUD 指针 → 施法瞄准（`Q/W/E`、`D`）→ 移动与攻击移动。
 阻塞面板开启期间抑制世界点击与施法，已接受的服务器移动订单继续执行，关闭时不重放期间的输入。
 
-- 快速施法的轻点 / 按住按槽独立跟踪（`QuickCastHolds`）；按住 Q/W/E 未松手时点右键（P1-B，用户批准）取消所有按住的槽，不论按了多久
-  （不足 0.10 s 的轻点也取消，松手不再放技能；`CancelQuickCastHolds`），技能格红闪一次并播放 `LDAudioFeel::AimCancel`（`UIClick` 升调降音量），且不吞掉这次右键移动。
+- 快速施法的轻点 / 按住按槽独立跟踪（`QuickCastHolds`）；按住 Q/W/E 未松手时点右键，取消已经显示瞄准的按住
+  （满 `QuickCastHoldPreviewSeconds` 0.10 s；仿 LoL 带指示器的快捷施法，PO 2026-12-18）；不足 0.10 s 的轻点不被右键取消，右键照常走位、松手照常放技能；
+  `S`、`Esc` 不论按了多久都取消（`CancelQuickCastHolds`）。取消时技能格红闪一次并播放 `LDAudioFeel::AimCancel`（`UIClick` 升调降音量），且不吞掉这次右键移动。
 - **长按显圈**（S0，用户批准）：战斗中 Q/W/E 按下一律不发射（含自施 `Self` 技能；`D` 仍按下即冲）。《说到就到》回闪窗口内的冷却键不论技能怎么瞄（自施、地面、方向、锁定）都按下即冲回，不进按住、不画预览、不先挂瞄准（`LDOrderRules::SkillPressStep` / `BlinkRecastReady`）。
   按住满 `QuickCastHoldPreviewSeconds`（0.10 s）显示范围——自施技能在脚下画 `AreaRadiusCm` 作用圈、手感火热甜区刻度；位移读该技能装牌后的编译结果（`LDHUD::CraftTerms` → `LDHudNext::SelfMoveOf`），正向牌朝指针、反向牌与后坐力背离指针，画箭头与落点。
   按住期间点左键立即按松手同款规则（单位吸附、自施朝指针）施放并结束按住，随后松键不再重发；直接松键施放；右键、`S`、`Esc` 取消并播放 `AimCancel`。

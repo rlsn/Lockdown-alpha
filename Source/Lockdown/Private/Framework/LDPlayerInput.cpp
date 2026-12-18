@@ -312,13 +312,13 @@ void ALDPlayerController::V05Pressed(FName Action)
     }
     else if (Action==TEXT("Navigate"))
     {
-        // P1-B (user-approved): a right click while a Q/W/E key is held cancels that press whatever its age (a < 0.18s tap
-        // included), so its release casts nothing; the slot flashes and a light cancel tick sounds (LDAudioFeel::AimCancel).
-        // Without a held key it cancels any unheld manual aim or AttackMove.
+        // A right click while a Q/W/E key is held cancels each press whose aim already shows (QuickCastHoldPreviewSeconds), so
+        // its release casts nothing; the slot flashes and a light cancel tick sounds (LDAudioFeel::AimCancel). A tap younger than
+        // that is a walk click and still casts on release. Without a held key it cancels any unheld manual aim or AttackMove.
         if (RootUI && RootUI->PointerOverUI()) { return; }
         if (HasAnyQuickCastHold())
         {
-            if (CancelQuickCastHolds()) { LDAudioFeel::AimCancel(*this); }
+            if (CancelQuickCastHolds(true)) { LDAudioFeel::AimCancel(*this); }
         }
         else
         {

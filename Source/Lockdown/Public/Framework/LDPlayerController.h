@@ -459,9 +459,10 @@ private:
     bool IsQuickCastHolding(ELDCombatEntry Entry, double* OutPressSec=nullptr) const;
     bool HasAnyQuickCastHold() const;
     bool HasPreviewedQuickCastHold() const;
-    // A right click while any Q/W/E key is held (P1-B, user-approved: however briefly) cancels every held QuickCast press and
+    // A right click while any Q/W/E key is held (once its aim shows; S and Esc at any time) cancels every held QuickCast press and
     // any unheld manual aim, so no held key fires on its release; true if any QuickCast hold was cancelled.
-    bool CancelQuickCastHolds();
+    // bShownOnly (a right click, which also walks): only holds whose aim already shows (QuickCastHoldPreviewSeconds) cancel.
+    bool CancelQuickCastHolds(bool bShownOnly=false);
     void ClearQuickCastHold(ELDCombatEntry Entry);
     void ClearAllQuickCastHolds();
     void SyncArmedEntryFromQuickCastHolds();

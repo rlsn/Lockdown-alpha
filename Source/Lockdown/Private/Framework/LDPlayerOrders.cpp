@@ -125,14 +125,16 @@ void ALDPlayerController::ClearQuickCastHold(ELDCombatEntry Entry)
     if (Index!=INDEX_NONE) { QuickCastHolds[Index]={}; }
 }
 
-bool ALDPlayerController::CancelQuickCastHolds()
+bool ALDPlayerController::CancelQuickCastHolds(bool bShownOnly)
 {
     static constexpr ELDCombatEntry SlotEntries[3]={ELDCombatEntry::Q,ELDCombatEntry::W,ELDCombatEntry::E};
     bool bCancelledQuickHold=false;
     for (int32 Index=0; Index<3; ++Index)
     {
-        // P1-B (user-approved): a hold of any length, a 0.02 s tap as much as a shown preview, is cancelled.
+        // As League's quick cast with indicator: S and Esc cancel a hold of any length; a right click cancels only an aim the
+        // player already sees, so a walk click right after a tap (before its indicator shows) walks and the tap still casts.
         if (!QuickCastHolds[Index].bHolding) { continue; }
+        if (bShownOnly && QuickCastClockSeconds()-QuickCastHolds[Index].PressSec<QuickCastHoldPreviewSeconds) { continue; }
         const ELDCombatEntry Entry=SlotEntries[Index];
         QuickCastHolds[Index]={};
         LineAnchors[Index].Reset();
@@ -677,7 +679,7 @@ void ALDPlayerController::PressSkill(ELDCombatEntry Entry)
     // right click, S or Esc while held cancels it. Inside a blink_back window the cooling key still dashes back at once.
     const bool bSelfHold=bHeld && Mode==ELDDemoTargetMode::Self && !LDCombatPreInput::FiresOnPress(Entry);
     // Keyboard QuickCast on an aimed skill: < 0.10s tap hides the preview and casts on release; >= 0.10s hold reveals the
-    // aim indicator and casts on release (a right click while the key is held, however briefly, cancels without firing). Tracked per entry so
+    // aim indicator and casts on release (a right click once the aim shows, or S / Esc at any time, cancels without firing). Tracked per entry so
     // overlapping Q/W/E presses preserve every pending release-cast.
     const int32 HoldSlot=QuickCastSlotIndex(Entry);
     int64 NowMs=0;

@@ -793,28 +793,20 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         PC->CancelArmedCombat();
         const uint32 CancelBase = PC->GetArmedCancelSerial();
 
-        // (b) P1-B (user-approved 2026-12-16, PHASE1_DIRECTIVE P1-B 1 "根治 <0.18s 右键假取消"): a right click while the key is still
-        // held cancels the press however short the hold (here 60 ms, under the 0.18s preview): the release then sends nothing.
-        // The old rule kept a < 0.18s tap alive through the right click and cast it on release; this assertion replaces it.
+        // (b) As League's quick cast with indicator (PO 2026-12-18 "参考lol"): a right click before the aim shows (here 60 ms, under
+        // QuickCastHoldPreviewSeconds) is a walk click: the hold stays and its release casts. S and Esc still cancel any hold.
         PC->QuickCastTestClockSec = 10.00;
         PC->PressSkill(ELDCombatEntry::Q);
         TestTrue(TEXT("PressSkill arms QuickCast hold while suppressing < 0.18s preview"),
             PC->IsQuickCastHolding(ELDCombatEntry::Q) && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::Q
             && !PC->ShouldShowArmedPreview());
-        PC->QuickCastTestClockSec = 10.06; // 60ms < 180ms
+        PC->QuickCastTestClockSec = 10.06; // 60 ms: the aim does not show yet
         PC->V05Pressed(TEXT("Navigate"));
-        TestTrue(TEXT("A right click during a < 0.18s hold cancels it at once and flashes its slot"),
-            !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed) && PC->GetArmedCancelSerial() == CancelBase + 1
-            && PC->GetArmedCancelEntry() == ELDCombatEntry::Q);
-        PC->QuickCastTestClockSec = 10.09; // 90ms < 180ms
+        TestTrue(TEXT("A right click before the aim shows keeps the tap"),
+            PC->IsQuickCastHolding(ELDCombatEntry::Q) && PC->GetArmedCancelSerial() == CancelBase);
+        PC->QuickCastTestClockSec = 10.09;
         PC->ReleaseSkill(ELDCombatEntry::Q);
-        TestEqual(TEXT("Releasing the cancelled < 0.18s hold sends nothing"), PC->NextDirectSequence, uint64(0));
-        // A < 0.18s tap with no right click still fires on its release.
-        PC->QuickCastTestClockSec = 10.20;
-        PC->PressSkill(ELDCombatEntry::Q);
-        PC->QuickCastTestClockSec = 10.26; // 60ms < 180ms
-        PC->ReleaseSkill(ELDCombatEntry::Q);
-        TestTrue(TEXT("Releasing < 0.18s tap fires the skill request immediately"),
+        TestTrue(TEXT("Releasing the tap after the walk click fires the skill request"),
             !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed) && PC->NextDirectSequence == 1);
 
         // (c) >= 0.18s hold reveals aim indicator, right-click cancels cleanly, and releasing afterwards does NOT fire.
@@ -824,7 +816,7 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Holding >= 0.18s reveals the world aim indicator"), PC->ShouldShowArmedPreview());
         PC->V05Pressed(TEXT("Navigate"));
         TestTrue(TEXT("Right-click during >= 0.18s hold explicitly cancels QuickCast and increments ArmedCancelSerial"),
-            !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed) && PC->GetArmedCancelSerial() == CancelBase + 2);
+            !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed) && PC->GetArmedCancelSerial() == CancelBase + 1);
         PC->QuickCastTestClockSec = 20.30;
         PC->ReleaseSkill(ELDCombatEntry::Q);
         TestEqual(TEXT("Releasing key after >= 0.18s right-click cancel sends nothing"), PC->NextDirectSequence, uint64(1));
@@ -899,26 +891,22 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A Self tap fires on release and clears the stale unheld ArmedEntry instead of leaving it armed"),
             PC->NextDirectSequence == 7 && !PC->ReadArmedCombatEntry(Armed));
 
-        // (e) P1-B (user-approved, as (b)): mixed-duration overlap: hold Q 230ms (>= 180ms), press W, right-click 30ms later ->
-        // cancels both held presses (the W tap included, which the old rule kept alive); neither release fires.
+        // (e) As (b): mixed-duration overlap: hold Q 230 ms (its aim shows), press W, right-click 30 ms later -> cancels the shown
+        // Q only; the W tap (no aim yet) stays and casts on its release.
         PC->QuickCastTestClockSec = 50.00;
         PC->PressSkill(ELDCombatEntry::Q);
-        PC->QuickCastTestClockSec = 50.23; // Q held 230ms >= 180ms
+        PC->QuickCastTestClockSec = 50.23; // Q held 230 ms: its aim shows
         PC->PressSkill(ELDCombatEntry::W);
-        PC->QuickCastTestClockSec = 50.26; // Q at 260ms (>= 180ms), W at 30ms (< 180ms)
+        PC->QuickCastTestClockSec = 50.26; // Q at 260 ms, W at 30 ms (no aim yet)
         PC->V05Pressed(TEXT("Navigate"));
-        TestTrue(TEXT("Mixed-duration right-click cancels the >= 0.18s Q hold and the < 0.18s W tap alike"),
-            !PC->IsQuickCastHolding(ELDCombatEntry::Q) && !PC->IsQuickCastHolding(ELDCombatEntry::W)
-            && !PC->ReadArmedCombatEntry(Armed) && !PC->ShouldShowArmedPreview());
+        TestTrue(TEXT("Mixed-duration right-click cancels the shown Q hold and keeps the W tap"),
+            !PC->IsQuickCastHolding(ELDCombatEntry::Q) && PC->IsQuickCastHolding(ELDCombatEntry::W)
+            && PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::W);
         PC->QuickCastTestClockSec = 50.29;
         PC->ReleaseSkill(ELDCombatEntry::Q);
+        TestEqual(TEXT("Releasing the cancelled Q sends nothing"), PC->NextDirectSequence, uint64(7));
         PC->ReleaseSkill(ELDCombatEntry::W);
-        TestEqual(TEXT("Releasing the cancelled Q and W sends nothing"), PC->NextDirectSequence, uint64(7));
-        PC->QuickCastTestClockSec = 50.40;
-        PC->PressSkill(ELDCombatEntry::W);
-        PC->QuickCastTestClockSec = 50.45;
-        PC->ReleaseSkill(ELDCombatEntry::W);
-        TestTrue(TEXT("A fresh W tap after the cancel fires W"),
+        TestTrue(TEXT("Releasing the kept W tap fires W"),
             PC->NextDirectSequence == 8 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
 
         // (f) Unresolvable elevation aim (e.g. pointer off-viewport) on release sends Missing through confirmation path,
