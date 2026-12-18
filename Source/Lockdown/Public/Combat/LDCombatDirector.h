@@ -1586,6 +1586,8 @@ public:
         const FGuid& Observed, uint32 ObservationEpoch);
     // Voluntary movement blocked by Root or Stun (LDCombatControl matrix); a taunt forces movement instead.
     bool IsMoveBlocked(const ALDCharacter& Body) const;
+    // A skill winding up keeps the facing its release locked (its tells point where it will go); walking does not turn it.
+    bool HoldsCastFacing(const ALDCharacter& Body) const;
     // Soft body collision: a rooted or stunned body, or one in an action (a windup), is not moved apart from another.
     bool HoldsGround(const ALDCharacter& Body) const;
     // The separation speed of two fully overlapping bodies: UNIT.BodySeparationSpeedRatio of the base move speed; 0 without content.

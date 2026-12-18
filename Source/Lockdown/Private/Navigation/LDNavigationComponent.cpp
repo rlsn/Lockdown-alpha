@@ -900,7 +900,11 @@ void ULDNavigationComponent::Face(const FVector& Direction)
 {
     auto* PC=Controller();
     auto* Body=Cast<ALDCharacter>(PC->GetPawn());
-    if (Body && !Direction.IsNearlyZero()) { Body->SetFacing(Direction.Rotation().Yaw); }
+    // A skill winding up keeps the facing its release locked, as the authority does (ALDCombatDirector::HoldsCastFacing).
+    const ELDCombatEntry Winding=PC->CombatView.ActionEntry;
+    const bool bWinding=PC->CombatView.ActionPhase==ELDCombatPhase::Accepted
+        && (Winding==ELDCombatEntry::Q || Winding==ELDCombatEntry::W || Winding==ELDCombatEntry::E);
+    if (Body && !bWinding && !Direction.IsNearlyZero()) { Body->SetFacing(Direction.Rotation().Yaw); }
 }
 
 void ULDNavigationComponent::TickComponent(float Delta, ELevelTick TickType, FActorComponentTickFunction* Function)

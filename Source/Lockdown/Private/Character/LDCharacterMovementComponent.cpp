@@ -1145,7 +1145,9 @@ bool ULDCharacterMovementComponent::AdvanceAuthorityMovement(const FLDAuthorityS
     StepWallHits.Reset();
     const uint64 Before=AuthorityIntegrationCount;
     CharacterOwner->ConsumeMovementInputVector();
-    if (!Input.IsNearlyZero()) { CharacterOwner->SetActorRotation(FRotator(0,Input.Rotation().Yaw,0)); }
+    const auto* Walker=Cast<ALDCharacter>(CharacterOwner);
+    if (!Input.IsNearlyZero() && !(Walker && Mode->Combat && Mode->Combat->HoldsCastFacing(*Walker)))
+    { CharacterOwner->SetActorRotation(FRotator(0,Input.Rotation().Yaw,0)); }
     FGuid Stream;
     const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
     {

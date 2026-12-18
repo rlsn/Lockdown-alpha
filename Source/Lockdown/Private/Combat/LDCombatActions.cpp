@@ -3055,6 +3055,12 @@ bool ALDCombatDirector::IsMoveBlocked(const ALDCharacter& Actor) const
     return Body && IsActionBlocked(*Body,ELDCombatControlAction::Move);
 }
 
+bool ALDCombatDirector::HoldsCastFacing(const ALDCharacter& Actor) const
+{
+    const auto* Body=Bodies.Find(const_cast<ALDCharacter*>(&Actor));
+    return Body && Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability;
+}
+
 bool ALDCombatDirector::HoldsGround(const ALDCharacter& Actor) const
 {
     const auto* Body=Bodies.Find(const_cast<ALDCharacter*>(&Actor));
