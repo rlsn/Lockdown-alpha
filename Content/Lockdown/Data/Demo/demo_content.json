@@ -9802,7 +9802,7 @@
     },
     {
       "description_key": "recipe_ping_pong.description",
-      "description_text": "飞行物来回都能多穿三个人；飞回来时你站在它的落点上，就把它接住，这个技能很快又能用。",
+      "description_text": "飞行物来回都能多穿三个人；打中过人，再站在落点上接住飞回来的它，这个技能就快一点转好。",
       "icon_id": "icon_recipe_ping_pong",
       "id": "recipe_ping_pong",
       "name_key": "recipe_ping_pong.name",
@@ -14029,7 +14029,7 @@
             "unit": "cm"
           },
           "ratio": {
-            "bp": 5000,
+            "bp": 2500,
             "unit": "ratio"
           }
         }
@@ -14184,7 +14184,7 @@
         {
           "count": 1,
           "damage_ratio": {
-            "bp": 8000,
+            "bp": 5000,
             "unit": "ratio"
           },
           "op": "projectile_pierce",

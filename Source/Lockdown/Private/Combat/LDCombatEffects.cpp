@@ -1177,6 +1177,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             if (bFirstContact && Projectile.Bounce.IsSet()
                 && !StartChain(Contact,Targets[Struck].Body,Targets[Struck].FootCm,*Projectile.Bounce,NowMs,Error)) { return false; }
             Projectile.Struck.Add(Targets[Struck].Body.Victim.EntityId);
+            Projectile.bStruckAny=true;
             const FVector At=FMath::Lerp(SegmentFrom,Stop,StruckAt);
             Projectile.LandingCm=OnGround(At);
             if (Projectile.bCarry)

@@ -653,7 +653,7 @@ namespace LDEffectOpsDetail
         // AmountMs, at most once per IntervalMs.
         {.Op=Op::LeashHaste, .Key=TEXT("cooldown"), .Unit=PositiveSec, .Min=1, .Fixed=&D::AmountMs},
         {.Op=Op::LeashHaste, .Key=TEXT("interval"), .Unit=PositiveSec, .Min=1, .Fixed=&D::IntervalMs},
-        // A returned flight ending within RadiusCm of its thrower returns RatioBp of the host's remaining cooldown.
+        // A returned flight that struck someone and ends within RadiusCm of its thrower returns RatioBp of the host's remaining cooldown.
         {.Op=Op::CatchRefund, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=9999, .Fixed=&D::RatioBp},
         {.Op=Op::CatchRefund, .Key=TEXT("radius"), .Unit=Cm, .Rational=&D::RadiusCm},
         // A settled tab of the host heals its holder for RatioBp of the tab's damage.

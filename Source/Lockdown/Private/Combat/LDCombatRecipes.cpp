@@ -84,7 +84,7 @@ bool ALDCombatDirector::CatchReturnedFlight(const FLDCombatProjectile& Flight, c
     ALDCharacter* Actor=nullptr;
     FLDBodyCombatState* Thrower=FindBody(Flight.SourceBody,&Actor);
     // A reflected flight belongs to its reflector: nobody catches it.
-    if (!Ledger || !Thrower || !Actor || Thrower->bPendingDeath || !(Ledger->Caster==Flight.SourceBody)) { return true; }
+    if (!Flight.bStruckAny || !Ledger || !Thrower || !Actor || Thrower->bPendingDeath || !(Ledger->Caster==Flight.SourceBody)) { return true; }
     TArray<FLDPassiveEffectRef> Catches;
     if (!CardsOn(Thrower->AttributeProjection,ELDDemoEffectOp::CatchRefund,Ledger->Exit,Catches,Error)) { return false; }
     if (Catches.IsEmpty() || FVector::Dist2D(FootOf(*Actor),At)>LDCombatRecipesDetail::CmOf(Catches[0].Effect.RadiusCm)
